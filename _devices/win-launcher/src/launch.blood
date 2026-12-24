@@ -1,0 +1,183 @@
+/// One launch: `intentic-launch --log <file> [--wait] -- <program> [args...]`.
+namespace launcher
+
+priv const LAUNCH_USAGE: str = "usage: intentic-launch --log <file> [--wait] -- <program> [args...]"
+
+/// Where the child's output goes, what to run, and whether this process outlives it.
+pub struct Launch {
+    log: std.bytes.Bytes
+    wait: bool
+    program: std.bytes.Bytes
+    arguments: Vec<std.bytes.Bytes>
+}
+
+/// Reads the command line, without the launcher's own name.
+pub fn Launch.parse(argv: Vec<std.bytes.Bytes>) -> Launch fails { Refused } {
+    if argv.len() == 0 || !is_word(argv[0], "--log") { fail Refused { why: "expected --log first. $LAUNCH_USAGE" } }
+    if argv.len() == 1 || argv[1].is_empty() { fail Refused { why: "--log needs a path. $LAUNCH_USAGE" } }
+    let wait = argv.len() > 2 && is_word(argv[2], "--wait")
+    let separator: u64 = if wait { 3 } else { 2 }
+    if argv.len() <= separator || !is_word(argv[separator], "--") {
+        fail Refused { why: "expected -- between the launcher's own flags and the program. $LAUNCH_USAGE" }
+    }
+    let program = separator + 1
+    if argv.len() <= program { fail Refused { why: "nothing to run after --. $LAUNCH_USAGE" } }
+    Launch {
+        log: argv[1].clone()
+        wait
+        program: argv[program].clone()
+        arguments: argv.slice(program + 1, argv.len())
+    }
+}
+
+priv const DUPLICATE_SAME_ACCESS: u32 = 2
+priv const STARTF_USESTDHANDLES: u32 = 0x0100
+priv const CREATE_SUSPENDED: u32 = 0x0000_0004
+priv const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000
+priv const CREATE_NO_WINDOW: u32 = 0x0800_0000
+priv const WAIT_FOREVER: u32 = 0xFFFF_FFFF
+priv const RESUME_FAILED: u32 = 0xFFFF_FFFF
+
+/// Runs the launch, and answers the code this process exits with.
+pub fn Launch.run(launch: Launch) -> u32 needs { Kernel, std.sys.Env, std.sys.Stdio } {
+    let child = try { launch.start()? } catch {
+        Refused { why } => {
+            note(launch.log, why)
+            return 1
+        }
+    }
+    // The pid, for the one caller that has a pipe on this: an agent that has to watch what it just started. Written
+    // before any waiting, so `--wait` does not hold it back, and dropped when there is no stdout.
+    let _ = (try std.sys.Stdio.write_out("${child.pid}\n")).ok()
+    if !launch.wait { return 0 }
+    // The child's own verdict, all 32 bits of it, because with `--wait` this process is standing in for it: Task
+    // Scheduler reads the action's exit code, and the machine agent's app_start reads it to say how a program ended (a
+    // missing DLL is 0xC0000135). A wait that failed is a failure, so nobody reads a dead child as one that finished.
+    // (Before 2026-11-02 a code that did not fit a byte was flattened to 1.)
+    let code: u32 = 0
+    if Kernel.wait(child.process, WAIT_FOREVER) != 0 || Kernel.exit_code(child.process, mut code) == 0 {
+        let why = last_failure()
+        note(launch.log, "lost track of ${shown(launch.program)}: $why")
+        return 1
+    }
+    code
+}
+
+/// Starts the program with the log as its stdout and stderr.
+priv fn Launch.start(launch: Launch) -> ProcessInformation needs { Kernel, std.sys.Env } fails { Refused } {
+    prepare_log(launch.log)
+    let output = open_log(launch.log, 1)?
+    defer Kernel.close(output)
+    // A handle of its own, so a child that closes its stdout keeps its stderr.
+    let errors: u64 = 0
+    let this = Kernel.current_process()
+    if Kernel.duplicate_handle(this, output, this, mut errors, 0, 1, DUPLICATE_SAME_ACCESS) == 0 {
+        let why = last_failure()
+        fail Refused { why: "could not open ${shown(launch.log)} for the child's stderr: $why" }
+    }
+    defer Kernel.close(errors)
+    let child = try { launch.spawn(output, errors)? } catch {
+        Refused { why } => fail Refused { why: "could not start ${shown(launch.program)}: $why" }
+    }
+    defer Kernel.close(child.thread)
+    if launch.wait {
+        try { bind_to_this_process(child.process)? } catch {
+            Refused { why } => note(launch.log, "$why; the agent is not ended if this launcher is")
+        }
+        if Kernel.resume_thread(child.thread) == RESUME_FAILED {
+            let why = last_failure()
+            let _ = Kernel.terminate_process(address(child.process), 1)
+            fail Refused { why: "could not start ${shown(launch.program)}: $why" }
+        }
+    }
+    child
+}
+
+/// Creates the process. With `--wait` it is left suspended, so that it is in its job before it runs its first
+/// instruction: joined later, a child that ends at once is refused by the job, and one whose launcher is killed at once
+/// outlives it.
+priv fn Launch.spawn(launch: Launch, output: u64, errors: u64) -> ProcessInformation
+    needs { Kernel, std.sys.Env } fails { Refused } {
+    let arguments = launch.arguments.map { word => wide(word) }
+    let start = start_of(launch.program, arguments)?
+    let null_device = ended(std.utf16.utf8_to_utf16(r"\\.\NUL"))
+    let inherited = SecurityAttributes { inherit: 1 }
+    let nothing = Kernel.create_file_with(null_device, GENERIC_READ, SHARE_ALL, inherited, OPEN_EXISTING, 0, 0)
+    if nothing == INVALID_HANDLE { fail Refused { why: last_failure() } }
+    defer Kernel.close(nothing)
+    let attributes = inherit_only(nothing, output, errors)?
+    defer Kernel.delete_attribute_list(attributes)
+    let startup = StartupInfoEx {
+        flags: STARTF_USESTDHANDLES
+        stdin: nothing
+        stdout: output
+        stderr: errors
+        attributes: raw(attributes)
+    }
+    let flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | (if launch.wait { CREATE_SUSPENDED } else { 0 })
+    let child = ProcessInformation {}
+    let created = Kernel.create_process(
+        start.program,
+        mut start.line,
+        .None,
+        .None,
+        1,
+        flags,
+        .None,
+        .None,
+        startup,
+        mut child,
+    )
+    if created == 0 { fail Refused { why: last_failure() } }
+    child
+}
+
+priv const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: u64 = 0x0002_0002
+priv const HEAP_ZERO_MEMORY: u32 = 8
+
+/// A process attribute list by which the child inherits these three handles and no other.
+///
+/// Without it the child gets every inheritable handle this process has, and one of those is the pipe the caller reads
+/// the pid from: a caller that reads to the end of it would then wait for as long as the agent runs. The list keeps a
+/// pointer to the handles until the process is created, so both are in one block, which is left to the system: there is
+/// one a run.
+priv fn inherit_only(stdin: u64, stdout: u64, stderr: u64) -> Option<Address> needs { Kernel } fails { Refused } {
+    let bytes: u64 = 0
+    // Asked with no list, the call fails and says how large one is.
+    let _ = Kernel.init_attribute_list(.None, 1, 0, mut bytes)
+    let block = raw(Kernel.heap_alloc(Kernel.process_heap(), HEAP_ZERO_MEMORY, HANDLES_BYTES + bytes))
+    if block == 0 { fail Refused { why: "not enough memory" } }
+    Kernel.copy_memory(address(block), [stdin, stdout, stderr], 24)
+    let list = address(block + HANDLES_BYTES)
+    if Kernel.init_attribute_list(list, 1, 0, mut bytes) == 0 { fail Refused { why: last_failure() } }
+    if Kernel.update_attribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, address(block), 24, .None, .None) == 0 {
+        fail Refused { why: last_failure() }
+    }
+    list
+}
+
+/// Room for three handles in front of the attribute list, which starts on a 16-byte boundary.
+priv const HANDLES_BYTES: u64 = 32
+
+priv const JOB_EXTENDED_LIMITS: u32 = 9
+priv const JOB_SILENT_BREAKAWAY_OK: u32 = 0x0000_1000
+priv const JOB_KILL_ON_CLOSE: u32 = 0x0000_2000
+
+/// Ties the child to this process: when this one ends, however it ends, the child is ended too.
+///
+/// The logon task supervises this process, not the agent. Before 2026-10-05 a launcher ended from Task Scheduler, or
+/// killed, left the agent running with nobody watching it, and the next watchdog start then found the agent's pidfile
+/// held and left again. So the child goes into a job that is killed when its last handle closes. That handle is never
+/// closed here on purpose: the system closes it as this process exits. The silent breakaway keeps the job to the child
+/// alone: what the agent starts to outlive itself (`ic` mid-swap, Mutagen's daemon, an upgrade) never joins it.
+priv fn bind_to_this_process(child: u64) needs { Kernel } fails { Refused } {
+    let job = Kernel.create_job(.None, .None)
+    if job == 0 { fail Refused { why: "could not create a job object (error ${Kernel.last_error()})" } }
+    let limits = JobLimits { flags: JOB_KILL_ON_CLOSE | JOB_SILENT_BREAKAWAY_OK }
+    if Kernel.set_job_limits(job, JOB_EXTENDED_LIMITS, limits, std.mem.size_of<JobLimits>().to_u32()) == 0 {
+        fail Refused { why: "could not set the job's limits (error ${Kernel.last_error()})" }
+    }
+    if Kernel.assign_to_job(job, child) == 0 {
+        fail Refused { why: "could not put the child in its job (error ${Kernel.last_error()})" }
+    }
+}

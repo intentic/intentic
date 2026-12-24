@@ -1,0 +1,21 @@
+/// A file copied into the workspace, which a message then names as an attachment.
+namespace mobile.wire
+
+/// Writes one file under the workspace from the raw bytes of the body, creating its folders: `?path=` names it, and
+/// `?offset=` places a part of a file sent in parts. Answers `{ ok: true }` (`act.Accepted`).
+pub const UPLOAD: Endpoint = Endpoint { method: .Post, path: "/workspace/upload" }
+
+/// Where the web editor puts a file attached in its composer, and so where the app puts one: a folder of its own per
+/// file, so two files of one name never meet. Visible and deletable in the workspace's tree.
+pub const ATTACHMENTS: str = ".intentic/records/artifacts/attachments"
+
+/// The query for one part of an upload to `path`, starting `offset` bytes in.
+pub fn upload_query(path: str, offset: u64) -> str { query([("path", .Some(path.clone())), ("offset", .Some("$offset"))]) }
+
+/// A file name as a workspace path's last segment: what follows the last slash, with no `..`, never empty.
+pub fn file_name(name: str) -> str {
+    let from: u64 = 0
+    for i in 0..name.len() { if name.byte(i) == '/' || name.byte(i) == '\\' { from = i + 1 } }
+    let last: view str = name[from..].trim_view()
+    if last.is_empty() || last == "." || last == ".." { "file" } else { last.to_owned() }
+}

@@ -1,0 +1,63 @@
+namespace ic.os.base.image
+
+/// The hashes over the blocks of `level`, in whole blocks.
+priv fn hashes_over(level: [u8]) -> Vec<u8> needs { awslc.Native } {
+    let hashes: Vec<u8> = []
+    for at in 0..level.len() / BLOCK {
+        let hash = awslc.sha256(level[at * BLOCK..(at + 1) * BLOCK])
+        for b in hash { hashes.push(b) }
+    }
+    while hashes.len() % BLOCK != 0 { hashes.push(0) }
+    hashes
+}
+
+/// An image over blocks each filled with one of `fills`: the blocks, then the tree from its root down.
+fn image_of(fills: [u8]) -> Vec<u8> needs { awslc.Native } {
+    let image: Vec<u8> = []
+    for fill in fills { image.append_copy(Vec.filled(BLOCK, fill)) }
+    let levels: Vec<Vec<u8>> = [hashes_over(image)]
+    while levels[levels.len() - 1].len() > BLOCK { levels.push(hashes_over(levels[levels.len() - 1])) }
+    for at in 0..levels.len() { image.append_copy(levels[levels.len() - 1 - at]) }
+    image
+}
+
+test "an image is its blocks and the tree over them" {
+    for blocks in [2u64, 128, 129, 28_900, 16_384, 16_385, 1_000_000] {
+        assert data_blocks(blocks + tree_blocks(blocks)) == blocks
+        assert parts((blocks + tree_blocks(blocks)) * BLOCK) == .Some((blocks, blocks + tree_blocks(blocks)))
+    }
+    assert tree_blocks(129) == 3
+    // Root, then the leaves.
+    assert leaves_at(129) == 130
+}
+
+test "near blocks come together and far ones apart" {
+    let have = Vec.filled(10_000, true)
+    for at in [3u64, 4, 9, 5000] { have[at] = false }
+    assert runs(have) == [(3, 10), (5000, 5001)]
+    assert runs(Vec.filled(5000, false)) == [(0, 4096), (4096, 5000)]
+    assert runs([true, true]).is_empty()
+    assert runs([]).is_empty()
+}
+
+/// The size is a stranger's word: no size may trap, and none that is not an image's may be fetched.
+test "a size no image has is none" {
+    for blocks in [0u64, 1, 2, 130, 131] { assert parts(blocks * BLOCK) is .None }
+    assert parts(3 * BLOCK) == .Some((2, 3))
+    for bytes in [1u64, 3 * BLOCK + 1, LARGEST + BLOCK, 0xffff_ffff_ffff_ffff, 0xffff_ffff_ffff_f000] { assert parts(bytes) is .None }
+}
+
+test "a block is known by all of its hash" {
+    provide { awslc.Native } {
+        let image = image_of([1, 2, 3])
+        assert image.len() == 4 * BLOCK && parts(image.len()) == .Some((3, 4))
+        let at = leaves_at(3) * BLOCK
+        let known = Known.of(image[at..at + 3 * HASH].to_vec())
+        for block in 0..3 { assert known.block(image[at + block * HASH..at + (block + 1) * HASH]) == .Some(block) }
+        let near = image[at..at + HASH].to_vec()
+        near[31] ^= 1
+        assert known.block(near) is .None
+        near[0] ^= 1
+        assert known.block(near) is .None
+    }
+}

@@ -1,0 +1,327 @@
+/// `intentic-remoted run`: what it opens, its one loop, and how it ends.
+namespace remoted.serve
+
+/// What the person closing remoted waits for its terminals' programs to be told, and for what they started to end after
+/// its SIGTERM: whatever is left then is killed (the agent kills a remoted still running 3 s after asking it to leave).
+const END_PATIENCE: u64 = 2_000_000_000
+
+/// What is written last is waited for this long: a stdout nobody reads takes nothing.
+priv const LAST_PATIENCE: u64 = 500_000_000
+
+priv const HERE: str = "intentic_remoted"
+
+pub bundle System = {
+    remoted.daemon.System, remoted.work.System, remoted.file_watch.System, std.tasks.Tasks, std.sys.Env, std.sys.Stdio,
+    remoted.media.Showings,
+}
+
+/// Serves until it is told to end, and answers the exit code. `kept` is where the log keeps its records for an adopter.
+/// The process has to end when this returns: a thread may still wait for a stdin that never does, so it is given what the
+/// end needs.
+pub fn run(
+    args: remoted.command.Args, move first: remoted.config.Config, kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>,
+    move claim: Vec<remoted.claim.Claim>,
+) -> u8 needs { System, remoted.crew.System } {
+    let version: str = remoted.VERSION
+    remoted.log.info(HERE, "intentic-remoted $version serving ${first.uplinks.len()} uplink(s)")
+    let opened: std.Result<reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, reactor.Failed> =
+        try reactor.Loop.open<remoted.daemon.Who, remoted.daemon.Told>(reactor.Config {})
+    match move opened {
+        .Err(failed) => {
+            remoted.log.error(HERE, "the event loop does not open: ${failed.kind.message()}")
+            for one in move claim { one.release() }
+            1
+        },
+        .Ok(l) => with_threads(args, move first, kept, move claim, version, move l),
+    }
+}
+
+priv fn with_threads(
+    args: remoted.command.Args, move first: remoted.config.Config, kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>,
+    move claim: Vec<remoted.claim.Claim>, version: str, move opened: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>,
+) -> u8 needs { System, remoted.crew.System } {
+    let l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told> = move opened
+    // Before there are threads: one started earlier would still take these signals the way that ends the process.
+    if (try l.heed([.Int, .Term], .Signals)) is .Err(failed) {
+        remoted.log.warn(HERE, "a signal will end it at once: ${failed.kind.message()}")
+    }
+    let jobs: std.sync.Channel<remoted.work.Job> = remoted.work.jobs()
+    let screens: std.sync.Channel<remoted.media.Order> = std.sync.Channel.unbounded<remoted.media.Order>()
+    let posts: std.sync.Channel<reactor.Post<remoted.daemon.Told>> = std.sync.Channel.unbounded<reactor.Post<remoted.daemon.Told>>()
+    ask(posts, l.post())
+    let orders: std.sync.Channel<remoted.crew.Order> = remoted.crew.orders()
+    let code: u8 = 0
+    scope {
+        let hands: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        for i in 0..remoted.work.THREADS + 2 { hands.push(fork { take_part(i, jobs, screens, posts, orders) }) }
+        code = serve(args, move first, kept, jobs, screens, orders, version, move l)
+        for one in move claim { one.release() }
+        std.sys.Process.exit(code)
+        std.sync.Channel.close(jobs)
+        std.sync.Channel.close(screens)
+        std.sync.Channel.close(posts)
+        std.sync.Channel.close(orders)
+        for hand in move hands { hand.join_ok() }
+    }
+    std.sync.Channel.close_drain(move orders) { move order => order.drop() }
+    std.sync.Channel.close_drain(move jobs) { move job => job.drop() }
+    std.sync.Channel.close_drain(move screens) { move order => order.drop() }
+    std.sync.Channel.close_drain(move posts) { move post => post.release() }
+    code
+}
+
+/// What the tasks beside the loop do: one has the screens shown, one has sound and cameras captured, and the others do what
+/// takes long.
+priv fn take_part(
+    i: u64, jobs: std.sync.Channel<remoted.work.Job>, screens: std.sync.Channel<remoted.media.Order>,
+    posts: std.sync.Channel<reactor.Post<remoted.daemon.Told>>, orders: std.sync.Channel<remoted.crew.Order>,
+) needs { System, remoted.crew.System } {
+    match i {
+        0 => remoted.media.direct(screens, posts),
+        1 => remoted.crew.run(orders),
+        _ => remoted.work.work(jobs),
+    }
+}
+
+/// Leaves a post for the task that takes it.
+priv fn ask(posts: std.sync.Channel<reactor.Post<remoted.daemon.Told>>, move post: reactor.Post<remoted.daemon.Told>) needs { System } {
+    let sent: std.Result<(), std.sync.SendError<reactor.Post<remoted.daemon.Told>>> = posts.send(move post)
+    if move sent is .Err(refused) {
+        match move refused {
+            .Full { item } => item.release(),
+            .Closed { item } => item.release(),
+        }
+    }
+}
+
+/// The configuration's file, as the loop waits for its changes.
+priv linear struct Source {
+    following: remoted.config.Following
+    watch: Option<reactor.Watch>
+    timer: reactor.Timer
+}
+
+priv fn serve(
+    args: remoted.command.Args, move first: remoted.config.Config, kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>, jobs: std.sync.Channel<remoted.work.Job>,
+    screens: std.sync.Channel<remoted.media.Order>, orders: std.sync.Channel<remoted.crew.Order>, version: str,
+    move l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>,
+) -> u8 needs { System } {
+    let d: remoted.daemon.Daemon = remoted.daemon.Daemon.new(
+        move l, remoted.work.Work.new(jobs), std.sync.Shared.share(kept), version, std.sys.Process.pid(), remoted.term.grace_ms(version),
+    )
+    remoted.media.start(mut d, remoted.media.Options.of_environment(), screens.sink())
+    d.features.crew.hire(orders)
+    let source: Source = Source.open(args, first, mut d)
+    let code: u8 = loop_until_told(mut d, mut source, args, first)
+    source.close()
+    d.shut()
+    code
+}
+
+fn Source.open(args: remoted.command.Args, first: remoted.config.Config, mut d: remoted.daemon.Daemon) -> Source needs { System } {
+    let following: remoted.config.Following = remoted.config.follow(args.config, args.named, first.clone(), d.l.now())
+    let watch: Option<reactor.Watch> = .None
+    if following.event() is .Some(fd) { watch = (try d.l.watch(fd, .Config, .Read)).ok() }
+    let timer: reactor.Timer = d.l.timer(.Config)
+    if following.due() is .Some(_) { d.l.arm(timer, 0) }
+    Source { following: move following, watch, timer }
+}
+
+fn Source.close(move s: Source) needs { System } {
+    let Source { following, .. } = move s
+    following.close()
+}
+
+/// The file changed, or it is time to look at it.
+priv fn Source.turn(mut s: Source, mut d: remoted.daemon.Daemon) needs { System } {
+    let is_changed: bool = s.following.turn(d.l.now())
+    if s.following.event() is .None && s.watch is .Some(watch) {
+        d.l.unwatch(watch)
+        s.watch = .None
+    }
+    if s.following.due() is .Some(at) { d.l.arm(s.timer, at.saturating_sub(d.l.now())) } else { d.l.disarm(s.timer) }
+    if is_changed { d.configure(s.following.follower.held.clone()) }
+}
+
+priv fn loop_until_told(mut d: remoted.daemon.Daemon, mut source: Source, args: remoted.command.Args, first: remoted.config.Config) -> u8 needs { System } {
+    let code: u8 = 0
+    let why: Option<str> = .None
+    if args.parent_stdin { follow_stdin(mut d) }
+    if args.control is .Some(endpoint) && (try remoted.adoption.open(mut d, endpoint)) is .Err(failed) {
+        remoted.log.error(HERE, "control endpoint: ${failed.said}")
+        why = .Some("its control endpoint failed")
+        code = 1
+    }
+    remoted.http.list_environments(mut d)
+    d.configure(first.clone())
+    settle(mut d)
+    while why is .None {
+        if !turn_once(mut d, mut source, .None, mut why) {
+            why = .Some("the event loop failed")
+            code = 1
+        }
+    }
+    remoted.log.info(HERE, "stopping: ${why ?? ""}")
+    leave(mut d, mut source)
+    code
+}
+
+/// Waits once and does what there is to do. False when the loop cannot wait any more.
+priv fn turn_once(mut d: remoted.daemon.Daemon, mut source: Source, patience: Option<u64>, mut why: Option<str>) -> bool needs { System } {
+    let events: Vec<reactor.Event<remoted.daemon.Who, remoted.daemon.Told>> = []
+    if (try d.l.wait(mut events, patience)) is .Err(failed) {
+        remoted.log.error(HERE, "the event loop failed: ${failed.kind.message()}")
+        return false
+    }
+    for event in move events {
+        let end: Option<str> = on_event(mut d, mut source, move event)
+        if why is .None { why = end }
+    }
+    settle(mut d)
+    true
+}
+
+/// The name an event came under.
+priv fn named(event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) -> Option<remoted.daemon.Who> {
+    match event {
+        .Accepted { who, .. } => .Some(who),
+        .Opened { who, .. } => .Some(who),
+        .Readable { who, .. } => .Some(who),
+        .Writable { who, .. } => .Some(who),
+        .Secured { who, .. } => .Some(who),
+        .Refused { who, .. } => .Some(who),
+        .Request { who, .. } => .Some(who),
+        .Response { who, .. } => .Some(who),
+        .Exchanged { who, .. } => .Some(who),
+        .Message { who, .. } => .Some(who),
+        .Ponged { who, .. } => .Some(who),
+        .Farewell { who, .. } => .Some(who),
+        .Piped { who, .. } => .Some(who),
+        .Carry { who, .. } => .Some(who),
+        .Closed { who, .. } => .Some(who),
+        .Rang { who, .. } => .Some(who),
+        .Ready { who, .. } => .Some(who),
+        .Exited { who, .. } => .Some(who),
+        .Signalled { who, .. } => .Some(who),
+        .Posted(_) | .Woken => .None,
+    }
+}
+
+/// Answers why remoted has to end, when what happened says so.
+priv fn on_event(mut d: remoted.daemon.Daemon, mut source: Source, move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) -> Option<str> needs { System } {
+    let .Some(who) = named(event) else {
+        match move event {
+            .Posted(told) => return on_told(mut d, move told),
+            .Woken => remoted.features.on_woken(mut d),
+            _ => {},
+        }
+        return .None
+    }
+    match who {
+        .Uplink { number } => d.on_uplink(number, move event),
+        .Call { uplink } => remoted.http.on_call(mut d, uplink, move event),
+        .Viewer { number } => remoted.term.on_viewer(mut d, number, move event),
+        .Terminal { number } => remoted.term.on_terminal(mut d, number),
+        .Feature { which, number } => remoted.features.on(mut d, which, number, move event),
+        .Door => if event is .Accepted { stream, .. } { remoted.adoption.on_accepted(mut d, stream) },
+        .Agent { number } => return remoted.adoption.on_agent(mut d, number, move event),
+        .Unadopted => {
+            let why: Option<str> = remoted.adoption.on_unadopted(d)
+            remoted.adoption.wait_on(mut d)
+            return why
+        },
+        .Config => source.turn(mut d),
+        .Stdin => return read_stdin(mut d, event),
+        .Signals => if event is .Signalled { signal, .. } { return .Some(if signal is .Int { "interrupted" } else { "terminated" }) },
+        // Every turn sees to the lines.
+        .Line | .Patience => {},
+    }
+    .None
+}
+
+priv const STDIN_CLOSED: str = "the machine agent closed stdin"
+
+priv fn on_told(mut d: remoted.daemon.Daemon, move told: remoted.daemon.Told) -> Option<str> needs { System } {
+    match move told {
+        .Opened => remoted.term.on_opened(mut d),
+        .Environments { names } => remoted.http.on_environments(mut d, names),
+        .Written => { d.is_writing = false },
+        .Screen(news) => remoted.media.on_news(mut d, move news),
+        .StdinEnded => return .Some(STDIN_CLOSED),
+        .Heard { number } => remoted.audio.hearing.on_heard(mut d, number),
+        .Sources { listed } => remoted.audio.hearing.on_sources(mut d, listed),
+        .Seen { number } => remoted.camera.seeing.on_seen(mut d, number),
+        .Cameras { listed } => remoted.camera.seeing.on_cameras(mut d, listed),
+        .Answered { number, answer } => remoted.camera.seeing.on_answered(mut d, number, answer),
+    }
+    .None
+}
+
+/// Waits for stdin to end. A file, and everything on Windows, cannot be watched and is read by a thread.
+priv fn follow_stdin(mut d: remoted.daemon.Daemon) needs { System } {
+    if !(std.os.target() is .Windows) {
+        let stdin: std.os.Fd = std.os.from_raw(0)
+        let is_watched: bool = (try d.l.watch(stdin, .Stdin, .Read)).is_ok()
+        // It stays open: it was never this program's to close.
+        let _ = std.os.into_raw(move stdin)
+        if is_watched { return }
+    }
+    let _ = d.work.give(d.l.post(), .Stdin)
+}
+
+priv fn read_stdin(mut d: remoted.daemon.Daemon, event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) -> Option<str> needs { System } {
+    let .Ready { watch, .. } = event else { return .None }
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    match (try std.sys.Stdio.read_in(mut bytes)) {
+        .Ok(count) => if count > 0 { return .None },
+        .Err(why) => if why.kind is .WouldBlock { return .None },
+    }
+    d.l.unwatch(watch)
+    .Some(STDIN_CLOSED)
+}
+
+/// The status as one line, for stdout and for an adopter.
+pub fn line(d: remoted.daemon.Daemon) -> str { d.status.line<std.json.Value>(remoted.features.monitors(d)) }
+
+/// What follows from everything a turn did: the log and the status go to whoever reads them, and remoted knows how long it
+/// stays unadopted.
+priv fn settle(mut d: remoted.daemon.Daemon) needs { System } {
+    remoted.features.settle(mut d)
+    remoted.adoption.pass_logs(mut d)
+    remoted.adoption.pass_status(mut d)
+    let now: u64 = d.l.now()
+    let is_known: bool = remoted.features.is_known(d)
+    if !d.is_writing && is_known && d.lines.is_due(d.status, now) { write_line(mut d) }
+    let due: Option<u64> = remoted.adoption.line_due(d)
+    if !d.is_writing && d.lines.due() is .Some(at) { due = .Some(std.num.min(at, due ?? at)) }
+    if due is .Some(at) { d.l.arm(d.line_timer, at.saturating_sub(now)) } else { d.l.disarm(d.line_timer) }
+    remoted.adoption.wait_on(mut d)
+}
+
+priv fn write_line(mut d: remoted.daemon.Daemon) {
+    // What a look finds to have changed is a line of its own.
+    let _ = remoted.features.is_fresh(mut d)
+    let text: str = line(d)
+    text.push("\n")
+    d.is_writing = d.work.give(d.l.post(), .Write { text })
+}
+
+/// Ends every terminal and stream, waits for what they started to end, and says the last of the status.
+priv fn leave(mut d: remoted.daemon.Daemon, mut source: Source) needs { System } {
+    d.is_leaving = true
+    let why: Option<str> = .None
+    remoted.term.end_all(mut d, .None, "remoted stopped")
+    remoted.features.end(mut d)
+    let until: u64 = d.l.now() + END_PATIENCE
+    while !(remoted.term.is_over(d) && remoted.features.is_over(d)) && d.l.now() < until {
+        if !turn_once(mut d, mut source, .Some(until - d.l.now()), mut why) { return }
+    }
+    // What people were told last is still on its way to them.
+    for _ in 0..3 { if !turn_once(mut d, mut source, .Some(10_000_000), mut why) { return } }
+    let last: u64 = d.l.now() + LAST_PATIENCE
+    // One line at a time. The one under way was the status before.
+    while d.is_writing && d.l.now() < last { if !turn_once(mut d, mut source, .Some(last - d.l.now()), mut why) { return } }
+    if d.is_writing { return }
+    write_line(mut d)
+    while d.is_writing && d.l.now() < last { if !turn_once(mut d, mut source, .Some(last - d.l.now()), mut why) { return } }
+}

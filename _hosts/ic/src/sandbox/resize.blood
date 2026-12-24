@@ -1,0 +1,233 @@
+/// The caps of a running sandbox changed live. A memory cap and a CPU count are numbers the kernel takes at once, as the
+/// swap is, so `ic sandbox shape … --when now` changes them in the running sandbox with `docker update` instead of
+/// recreating it for a minute. Nothing about the container's env changes, so the shape it runs with is kept where the
+/// swap's is: the override file inside it ([[ic.sandbox.containment]]), which every later read of the shape takes over
+/// the env, and which every recreate carries into the env of the container it makes. Docker keeps the updated caps itself
+/// across its own restarts of the container.
+///
+/// The values docker is updated to are the ones a restart would give it: the image's own run contract is asked for the
+/// run line of the new shape ([[ic.sandbox.recreate.planned_run]], the check a shape saved for later already passes) and
+/// `--memory`, `--memory-swap` and `--cpus` are read off it, so the contract's bounds (a cap held to the machine, a floor,
+/// the cores the engine has) and its swap arithmetic (`--memory-swap` is the cap PLUS the swap) are its own, never a copy.
+/// Inside, the sandbox follows its cap by itself: its keeper reads the root's memory.max on every pass, a minute apart,
+/// and works the workload leaf's wall and the default swap out from it; ic writes the leaf's new bounds at once besides,
+/// as it does for the swap.
+///
+/// Docker does NOT refuse a cap below what a container uses: it takes the update and the kernel reclaims, swaps and kills
+/// (a throwaway container given 200 MiB under 400 MiB of tmpfs died on 2026-12-09, `docker update` answering 0). So a cap
+/// that is lowered is checked against the working set first, and one too close to it is applied by a restart instead,
+/// which starts the sandbox's work afresh under it.
+namespace ic.sandbox.resize
+
+const GIB: u64 = 1024 * 1024 * 1024
+
+/// How long `docker update` may take: it writes a few cgroup files, so a docker that has not answered in this long is
+/// treated as a refusal, and the restart that follows sets every value whatever it did.
+const UPDATE_LIMIT: std.time.Duration = std.time.seconds(30)
+
+/// How long docker gets to say how many cores its engine has.
+const CORES_LIMIT: std.time.Duration = std.time.seconds(15)
+
+/// Why a change of the caps was not made in the running sandbox, which is then restarted onto it instead.
+@derive(Eq, Show)
+enum Fallback {
+    /// The image's run line names no memory cap for docker to be updated to.
+    NoCap,
+    /// Every core was asked for, and the engine did not say how many it has.
+    CoresUnknown,
+    /// The sandbox runs in a microVM, whose memory is sized when it boots.
+    MicroVm,
+    /// The lowered cap leaves less than the headroom above what the sandbox uses now (`leaf`: its work, against the wall
+    /// its workload leaf would have).
+    Tight { used: u64, limit: u64, leaf: bool },
+    /// The cap is lowered and what the sandbox uses now could not be read.
+    UsageUnknown,
+    /// Docker refused the update, or did not answer it.
+    Refused { said: str },
+    /// The running sandbox would not take the override that keeps the new caps for its next restart.
+    Unkept,
+}
+
+/// Why, in words, for the line that says the sandbox is restarted instead.
+fn Fallback.words(why: Fallback) -> str {
+    match why {
+        .NoCap => "its image's run line sets no memory cap to change it to",
+        .CoresUnknown => "the Docker engine did not say how many cores it has",
+        .MicroVm => "it runs in a microVM, whose memory is fixed when it starts",
+        .Tight { used, limit, leaf } => {
+            let whose = if leaf { "its work" } else { "it" }
+            let would = if leaf { "its work would" } else { "it would" }
+            let has = ic.sandbox.containment.gib_words(limit)
+            "$whose uses ${ic.sandbox.containment.gib_words(used)} now, too close to the $has $would have"
+        },
+        .UsageUnknown => "what it uses now could not be read, and a lower cap could stop what runs in it",
+        .Refused { said } => if said.trim().len() == 0 {
+            "Docker would not change it"
+        } else {
+            "Docker would not change it: ${said.trim()}"
+        },
+        .Unkept => "it did not take the record that keeps the new values",
+    }
+}
+
+/// The value of `flag` on a run line, spelled `--flag value` or `--flag=value`; the first one.
+fn flag_value(argv: [str], flag: str) -> Option<str> {
+    for i in 0..argv.len() {
+        if argv[i] == flag {
+            if i + 1 < argv.len() { return .Some(argv[i + 1].clone()) }
+            continue
+        }
+        if argv[i].starts_with("$flag=") { return .Some(argv[i][flag.len() + 1..].clone()) }
+    }
+    .None
+}
+
+/// Docker's spelling of a size (`12g`, `512m`, `1024k`, `1073741824`, a trailing `b` allowed) in bytes.
+fn bytes_of(spelled: str) -> Option<u64> {
+    let size = spelled.trim().ascii_lower_str()
+    size = size.strip_suffix("b") ?? size
+    let unit: u64 = if size.ends_with("k") {
+        1024
+    } else if size.ends_with("m") {
+        1024 * 1024
+    } else if size.ends_with("g") {
+        GIB
+    } else {
+        1
+    }
+    let digits = if unit > 1 { size[..size.len() - 1].clone() } else { size }
+    if digits.len() == 0 || !std.bytes.of_str(digits).all({ b => std.text.is_ascii_digit(b) }) { return .None }
+    (try ic.util.number(digits)?.checked_mul(unit)).ok()
+}
+
+/// The memory cap a run line sets, in bytes.
+fn planned_cap(planned: [str]) -> Option<u64> { bytes_of(flag_value(planned, "--memory")?) }
+
+/// Flags for `docker update`, or why the sandbox is restarted instead.
+@derive(Eq, Show)
+enum Flags {
+    Args { args: Vec<str> },
+    No { why: Fallback },
+}
+
+/// The `docker update` flags that take a running container from `running`'s caps to `target`'s, read off `planned`, the
+/// run line the image's contract answered for `target`. `swap_gib` is the swap the target holds its work to (the owner's
+/// number, or the default for the new cap); `engine_cpus` the cores the engine has, when known.
+///
+/// The memory flags ride when the memory or the swap moved, always together: docker refuses a `--memory` above the
+/// container's `--memory-swap`, and the pair is the contract's own (the cap, and the cap plus the swap). An image whose
+/// contract sets no `--memory-swap` gets ic's sum, the bound a recreate would hold its work to. The CPUs ride when they
+/// moved; back to every core, docker has no "none" for an update (`--cpus 0` changes nothing, and a `--cpu-quota -1`
+/// beside the NanoCpus docker keeps lets the next `docker restart` drop a later `--cpus`, seen on 2026-12-09), so they
+/// are set to every core the engine has, which bounds nothing.
+fn update_args(
+    planned: [str], running: ic.shape.Shape, target: ic.shape.Shape, swap_gib: u64, engine_cpus: Option<u64>,
+) -> Flags {
+    let args: Vec<str> = []
+    if running.memory != target.memory || running.swap != target.swap {
+        let .Some(memory) = flag_value(planned, "--memory") else { return .No { why: .NoCap } }
+        let .Some(cap) = planned_cap(planned) else { return .No { why: .NoCap } }
+        let sum = flag_value(planned, "--memory-swap") ?? "${cap.saturating_add(swap_gib.saturating_mul(GIB))}"
+        args.append_move(["--memory", memory, "--memory-swap", sum])
+    }
+    if running.cpus != target.cpus {
+        let cpus = match flag_value(planned, "--cpus") {
+            .Some(cpus) => cpus,
+            .None => {
+                let cores = engine_cpus ?? 0
+                if cores < 1 { return .No { why: .CoresUnknown } }
+                "$cores"
+            },
+        }
+        args.append_move(["--cpus", cpus])
+    }
+    .Args { args }
+}
+
+/// The room a cgroup keeps below a lowered limit, over what it uses now: 1 GiB, or an eighth of the limit where that is
+/// more. Enough for the next build or test run to start without the kernel reclaiming at once.
+fn headroom(limit: u64) -> u64 { std.num.max(limit / 8, GIB) }
+
+/// Why lowering the cap from `from` to `to` bytes leaves what runs too little room, `.None` when it fits: the sandbox's
+/// working set under the new cap, and its work's under the wall its workload leaf would have, each with [[headroom]] to
+/// spare. A raise, or a cap that stays, always fits.
+fn too_tight(from: u64, to: u64, in_use: Option<ic.sandbox.containment.InUse>) -> Option<Fallback> {
+    if from == 0 || to >= from { return .None }
+    let .Some(used) = in_use else { return .Some(.UsageUnknown) }
+    let .Some(root) = used.root else { return .Some(.UsageUnknown) }
+    if root.saturating_add(headroom(to)) > to { return .Some(.Tight { used: root, limit: to, leaf: false }) }
+    let wall = ic.sandbox.containment.workload_memory_max(to)
+    if used.workload is .Some(work) && work.saturating_add(headroom(wall)) > wall {
+        return .Some(.Tight { used: work, limit: wall, leaf: true })
+    }
+    .None
+}
+
+/// What a live change of the caps came to.
+@derive(Eq, Show)
+pub enum Resized {
+    /// The container has them: the swap it holds the sandbox's work to now, in whole GiB, and what became of the
+    /// leaf's bound.
+    Applied { swap_gib: u64, leaf: ic.sandbox.containment.Leaf },
+    /// It should be restarted onto the target instead, and why in words: with nothing changed that the restart would
+    /// not set again.
+    Restart { why: str },
+}
+
+/// Changes the caps of the RUNNING `container` from `running` to `target` with no restart: the run line the image
+/// answers for `target`, the flags read off it, what the sandbox uses when the cap goes down, `docker update`, then the
+/// override and the bounds inside. Docker is updated only after every check, and the restart that a [[Resized.Restart]]
+/// asks for recreates the container from `target` whatever an update that failed left. Fails when the image refused the
+/// shape, which a restart would too.
+pub fn apply(slug: str, container: str, running: ic.shape.Shape, target: ic.shape.Shape) -> Resized
+    needs { ic.Device } fails { ic.Fail }
+{
+    if (ic.docker.inspect(container, "{{.HostConfig.Runtime}}") ?? "").contains("kata") { return restart(.MicroVm) }
+    onto(container, ic.sandbox.recreate.planned_run(slug, target)?, running, target)
+}
+
+/// The change itself, once the image has answered `planned` for the new shape.
+fn onto(container: str, planned: [str], running: ic.shape.Shape, target: ic.shape.Shape) -> Resized
+    needs { ic.docker.Cli }
+{
+    let from = ic.util.number((ic.docker.inspect(container, "{{.HostConfig.Memory}}") ?? "").trim()) ?? 0
+    let to = planned_cap(planned)
+    let swap_gib: u64 = if ic.sandbox.containment.asked_swap_gib(target) is .Some(gib) {
+        gib
+    } else if to is .Some(cap) {
+        ic.shape.default_swap_gib(cap)
+    } else {
+        let .Some(gib) = ic.sandbox.containment.default_swap_inside(container) else { return restart(.NoCap) }
+        gib
+    }
+    let every_core = target.cpus is .None && running.cpus is .Some(_) && flag_value(planned, "--cpus") is .None
+    let cores: Option<u64> = if every_core { engine_cpus() } else { .None }
+    let args: Vec<str> = match update_args(planned, running, target, swap_gib, cores) {
+        .Args { args: read } => read,
+        .No { why } => return restart(why),
+    }
+    let resized: Option<ic.sandbox.containment.Resized> = .None
+    if args.any({ arg => arg == "--memory" }) && to is .Some(cap) && cap != from {
+        resized = .Some(ic.sandbox.containment.Resized { from, to: cap })
+        if cap < from && too_tight(from, cap, ic.sandbox.containment.in_use(container)) is .Some(why) { return restart(why) }
+    }
+    let update: Vec<str> = ["update"]
+    update.append_move(args)
+    update.push(container.clone())
+    match ic.docker.ask(update, UPDATE_LIMIT) {
+        .Said { .. } => (),
+        .Refused { why } => return restart(.Refused { said: why }),
+        .Silent => return restart(.Refused { said: "it did not answer within ${ic.util.seconds(UPDATE_LIMIT)} seconds" }),
+    }
+    match ic.sandbox.containment.write_live(container, target, swap_gib, resized) {
+        .Some(leaf) => .Applied { swap_gib, leaf },
+        .None => restart(.Unkept),
+    }
+}
+
+priv fn restart(why: Fallback) -> Resized { .Restart { why: why.words() } }
+
+/// The cores the engine has (`docker info`'s NCPU). `.None` when it did not say.
+priv fn engine_cpus() -> Option<u64> needs { ic.docker.Cli } {
+    ic.util.number(ic.docker.ask(["info", "--format", "{{.NCPU}}"], CORES_LIMIT).said()?.trim())
+}

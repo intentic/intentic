@@ -1,0 +1,280 @@
+/// `ic engine compact`: the engine's disk file given back the room its guest no longer uses. The engine stops for it, so
+/// every way out of here starts it again.
+namespace ic.engine.compact
+
+@derive(Copy)
+pub struct Args {
+    force: bool
+    yes: bool
+    wsl: bool
+    json: bool
+}
+
+/// Below this much reclaimable space in the guest, stopping the engine is not worth it.
+const MIN_RECLAIM_BYTES: u64 = 5 * 1024 * 1024 * 1024
+
+/// What a sandbox's restart intent says of the pause.
+const PAUSE_REASON: str =
+    "`ic engine compact` gives the engine disk's free space back to Windows; the engine starts again right after."
+
+/// What a compaction came to: the machine agent's document under `--json`.
+@derive(Eq, Show, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Report {
+    ok: bool = true
+    skipped: bool = false
+    reason: Option<str> = .None
+    guest_used_bytes: u64
+    estimated_reclaim_bytes: u64
+    before_vhdx_bytes: u64
+    after_vhdx_bytes: Option<u64> = .None
+    before_drive_free_bytes: u64
+    after_drive_free_bytes: Option<u64> = .None
+    drive: str
+}
+
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
+    if args.json { ic.ui.Screen.human_to_stderr() }
+    let report = try { compacted(args)? } catch {
+        e => {
+            // A failed operation is still one document.
+            if args.json {
+                let answer = ic.json.object([("error", ic.json.str(e.said)), ("ok", ic.json.bool(false))])
+                ic.ui.Screen.raw("${jsonx.encode(answer)}\n")
+            }
+            fail e
+        },
+    }
+    if args.json {
+        ic.ui.Screen.raw("${jsonx.encode(report)}\n")
+    } else if report.skipped {
+        ic.ui.Screen.quiet(report.reason ?? "compaction skipped")
+    } else {
+        let before = ic.engine.disk.human(report.before_vhdx_bytes)
+        let after = ic.engine.disk.human(report.after_vhdx_bytes ?? report.before_vhdx_bytes)
+        let free = ic.engine.disk.human(report.before_drive_free_bytes)
+        let freed = ic.engine.disk.human(report.after_drive_free_bytes ?? report.before_drive_free_bytes)
+        ic.ui.Screen.done("compacted the engine disk: $before → $after; $free drive free space → $freed.")
+    }
+}
+
+fn compacted(args: Args) -> Report needs { ic.Device } fails { ic.Fail } {
+    if !(std.os.target() is .Windows) {
+        fail ic.Fail { said: "`ic engine compact` is available only on Windows." }
+    }
+    let record = ic_client.engine.EngineRecord.load() ?? fail not_installed()
+    if !record.is_ours() { fail not_installed() }
+    ic.engine.running.start(false)?
+    let before = measured() ?? fail ic.Fail {
+        said: "could not measure the intentic engine VHDX and its Windows drive.",
+    }
+    let used = guest_used(record.distro)?
+    let report = Report {
+        guest_used_bytes: used,
+        estimated_reclaim_bytes: estimated_reclaim(before.backing_bytes, used),
+        before_vhdx_bytes: before.backing_bytes,
+        before_drive_free_bytes: before.free_bytes,
+        drive: before.drive,
+    }
+    if too_little(report.estimated_reclaim_bytes, args.force) {
+        let estimated = ic.engine.disk.human(report.estimated_reclaim_bytes)
+        let least = ic.engine.disk.human(MIN_RECLAIM_BYTES)
+        let reason = "estimated reclaim is $estimated, below the $least minimum; pass --force to compact anyway."
+        return Report { skipped: true, reason: .Some(reason), ..report }
+    }
+    let running = running_sandboxes(.Intentic { env: ic.engine.env_of(record) })?
+    if !ic.ui.confirm("Compact the intentic engine disk?", consequence(running), args.yes)? {
+        fail ic.Fail { said: "compaction cancelled; the engine was not stopped." }
+    }
+    ic.ui.Screen.note("trimming free blocks inside the running engine before compacting its VHDX.")
+    match fstrim_said(record.distro, std.time.seconds(120)) {
+        .Said { line } => ic.ui.Screen.detail(line),
+        .Not { why } => fail ic.Fail { said: why },
+    }
+    // Told through the docker ic uses, which is this engine only while it is the one in use.
+    if record.is_active() { pause(running, PAUSE_REASON) }
+    while_stopped(before.backing_path, args.wsl)?
+    let after = measured() ?? fail ic.Fail {
+        said: "the engine restarted, but its VHDX or Windows drive could not be measured afterward.",
+    }
+    Report {
+        after_vhdx_bytes: .Some(after.backing_bytes),
+        after_drive_free_bytes: .Some(after.free_bytes),
+        drive: after.drive,
+        ..report
+    }
+}
+
+priv fn not_installed() -> ic.Fail { ic.Fail { said: "the intentic engine is not installed on this device." } }
+
+priv fn measured() -> Option<ic.engine.host_disk.HostDisk> needs { ic.win.Files, std.sys.Env, std.sys.Fs } {
+    ic.engine.host_disk.measure(.Intentic)
+}
+
+/// What the person is asked to allow.
+fn consequence(running: Vec<str>) -> str {
+    let names = if running.len() == 0 {
+        "No Intentic sandboxes are running."
+    } else {
+        "Running sandboxes: ${std.text.join(running, ", ")}."
+    }
+    "The engine will stop while its VHDX is compacted; all workloads on it stop. $names They start again when the engine comes back, and their agents go on with the turns this cuts."
+}
+
+/// Compacts `disk` with the engine stopped in order, and starts it again whatever came of the stop or the compaction.
+fn while_stopped(disk: str, wsl: bool) needs { ic.Device } fails { ic.Fail } {
+    if (try ic.engine.running.stop_in_order()) is .Err(stop) {
+        let why = "could not stop the engine for compaction: ${stop.said}"
+        match (try ic.engine.running.start(false)) {
+            .Ok(_) => fail ic.Fail { said: why },
+            .Err(start) => fail ic.Fail { said: "$why. It could not be started again: ${start.said}" },
+        }
+    }
+    let went = try offline(disk, wsl)
+    let started = try ic.engine.running.start(false)
+    if went is .Err(why) {
+        if started is .Err(start) {
+            fail ic.Fail { said: "${why.said} The engine could not be started again: ${start.said}" }
+        }
+        fail ic.Fail { said: why.said.clone() }
+    }
+    if started is .Err(start) {
+        fail ic.Fail { said: "the VHDX compacted, but the engine could not be started again: ${start.said}" }
+    }
+}
+
+/// The compaction itself, on a disk nothing holds.
+priv fn offline(disk: str, wsl: bool) needs { ic.Device } fails { ic.Fail } {
+    if !ic.win.opens_alone(disk) {
+        if !wsl {
+            fail ic.Fail {
+                said: "WSL still holds the engine VHDX at $disk. Retry with `ic engine compact --wsl` to consent to `wsl --shutdown`; Docker Desktop and every other WSL distro restart too.",
+            }
+        }
+        ic.ui.Screen.note("running `wsl --shutdown` because WSL still holds the VHDX; Docker Desktop and every other WSL distro restart too.")
+        let ran = ic.engine.wsl.run_wsl(["--shutdown"], std.time.seconds(120))?
+        if !ran.success() { fail ic.Fail { said: ic.engine.distro.words_of(ran) } }
+        if !ic.win.opens_alone(disk) {
+            fail ic.Fail {
+                said: "the engine VHDX at $disk is still attached after `wsl --shutdown`; it was not compacted.",
+            }
+        }
+    }
+    ic.ui.Screen.note("Windows will show one administrator prompt to compact the VHDX. Windows Home does not include Optimize-VHD; ic uses DiskPart instead.")
+    let (code, said, log) = diskpart(disk)?
+    if code != 0 || !diskpart_succeeded(said) {
+        fail ic.Fail { said: "DiskPart did not report a successful compact (exit $code); see $log." }
+    }
+}
+
+/// Estimated free blocks that could be handed back by compaction, from the guest's used blocks and what the VHDX takes
+/// on its drive ([[ic.engine.host_disk.measure]]: allocated clusters, so a sparse disk's holes do not count as
+/// reclaimable).
+fn estimated_reclaim(vhdx_bytes: u64, guest_used_bytes: u64) -> u64 { vhdx_bytes.saturating_sub(guest_used_bytes) }
+
+fn too_little(estimated_reclaim_bytes: u64, force: bool) -> bool {
+    !force && estimated_reclaim_bytes < MIN_RECLAIM_BYTES
+}
+
+/// Diskpart's script. The disk is attached read-only: compacting a WSL VHDX safely takes that.
+fn diskpart_script(disk: str) -> str {
+    "select vdisk file=\"$disk\"\r\nattach vdisk readonly\r\ncompact vdisk\r\ndetach vdisk\r\nexit\r\n"
+}
+
+/// Whether diskpart said that it compacted the disk; its exit code alone does not.
+fn diskpart_succeeded(said: str) -> bool { said.ascii_lower_str().contains("successfully compacted") }
+
+/// The script and the log are in this account's own folder, which any program of the person's can write, and DiskPart
+/// reads and writes them as administrator: both are held in place while it runs, and the script is read back once
+/// nobody can change it.
+priv fn diskpart(disk: str) -> (u32, str, str) needs { ic.Device } fails { ic.Fail } {
+    let system = ic.win.system_folder() ?? fail ic.Fail { said: "Windows did not say where its own programs are." }
+    let log = ic.logfile.Log.create_named("engine-compact", "engine-compact")?
+    let log_path = log.path.clone()
+    log.close()
+    let log_unread = false
+    defer { if log_unread { let _ = try std.sys.Fs.remove(log_path) } }
+    let script = "$log_path.txt"
+    try { ic.files.write(script, diskpart_script(disk), 0o600)? } catch {
+        e => fail ic.Fail { said: "$script: ${bounded.words(e.kind)}" },
+    }
+    defer { let _ = try std.sys.Fs.remove(script) }
+    let elsewhere = ic.Fail { said: "another program has $script open; the VHDX was not compacted." }
+    let .Some(held_script) = ic.win.pin(script, false) else { fail elsewhere }
+    defer ic.win.Pin.release(move held_script)
+    if ic.files.text(script) != .Some(diskpart_script(disk)) { fail elsewhere }
+    let program = ic.files.join(system, "diskpart.exe")
+    let parameters = "/d /s /c \"\"$program\" /s \"$script\" > \"$log_path\" 2>&1\""
+    let code = try { ic.win.Administrator.run(ic.files.join(system, "cmd.exe"), parameters, log_path)? } catch {
+        why => {
+            // Nothing ran, so there is nothing in it to read.
+            if !(why is .Unknown) { log_unread = true }
+            fail ic.Fail { said: match why {
+                .Declined => "administrator permission was declined; the VHDX was not compacted.",
+                .Refused { error } => "could not start elevated DiskPart (Windows error $error).",
+                .Unknown => "could not read the elevated DiskPart process exit code.",
+                .LogTaken => "another program has $log_path open; the VHDX was not compacted.",
+            } }
+        },
+    }
+    (code, ic.files.text(log_path) ?? "", log_path.clone())
+}
+
+/// Bytes the guest uses, from `df -Pk`'s Used column rather than Available, which leaves out ext4's root reserve.
+fn parse_guest_used(df: str) -> Option<u64> {
+    for line in df.lines() {
+        let fields = line.split_whitespace()
+        if fields.len() < 6 { continue }
+        if ic.util.number(fields[2]) is .Some(kib) && kib <= std.u64.MAX / 1024 { return .Some(kib * 1024) }
+    }
+    .None
+}
+
+/// A PLANNED PAUSE, NOT A CRASH: every running sandbox is told why it goes down and asked to go on with the turns this
+/// cuts once it is back, before the engine ends its containers in order. Compaction used to terminate the engine under
+/// them, so a turn it cut read as a crash. Noted in the ledger like any restart made through ic, which a probation watch
+/// never counts as a crash. Best-effort, as before a restart. `reason`: what stops the engine.
+pub fn pause(slugs: [str], reason: str) needs { ic.Device } {
+    for slug in slugs {
+        let container = ic.sandbox.container_of(slug)
+        let _ = ic.sandbox.intent.leave(container, .Restart, reason)
+        let _ = ic.sandbox.resume.ask(container)
+        ic.sandbox.ledger.note(slug, ic.sandbox.ledger.RESTART, false)
+    }
+}
+
+priv fn guest_used(distro: str) -> u64 needs { bounded.Programs, std.sys.Clock } fails { ic.Fail } {
+    let ran = ic.engine.distro.run(distro, ["df", "-Pk", "${ic.engine.disk.DATA_ROOT}"], std.time.seconds(20))?
+    if !ran.success() { fail ic.Fail { said: ic.engine.distro.words_of(ran) } }
+    parse_guest_used(ran.stdout) ?? fail ic.Fail {
+        said: "df in the running intentic engine returned an unreadable disk line.",
+    }
+}
+
+/// `fstrim -v /` in the intentic engine's running distro, within `limit`: what it said (`/: 12.3 GiB (…) trimmed`), or
+/// why it did not. Also `ic engine disk --trim`'s.
+///
+/// The applet is named by its full path: `--exec` starts it without a login shell, on WSL's own PATH, which has no
+/// `/sbin` in the engine's Alpine, so a bare `fstrim` ended with "No such file or directory" and every trim asked for
+/// this way did nothing.
+pub fn fstrim_said(distro: str, limit: std.time.Duration) -> ic.engine.disk.Trimmed
+    needs { bounded.Programs, std.sys.Clock }
+{
+    let args = ["-d", "$distro", "-u", "root", "--exec", "/sbin/fstrim", "-v", "/"]
+    match (try ic.engine.wsl.run_wsl(args, limit)) {
+        .Ok(ran) => ic.engine.disk.trim_said(ran, limit),
+        .Err(e) => .Not { why: e.said },
+    }
+}
+
+/// The slugs of the sandboxes running on an engine.
+pub fn running_sandboxes(target: ic.docker.Target) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let filter = "name=^${ic.sandbox.CONTAINER_PREFIX}"
+    let args: Vec<str> = ["ps", "--filter", filter, "--format", "{{.Names}}"]
+    let ran = try { ic.docker.capture_on(target, args, ic.docker.READ_LIMIT)? } catch {
+        e => fail ic.Fail { said: "could not list the engine's sandboxes: ${e.said}" },
+    }
+    if !ran.success() { fail ic.Fail { said: "could not list the engine's sandboxes: ${ran.stderr.trim()}" } }
+    let names: Vec<str> = [line.clone() for line in ran.stdout.lines()]
+    ic.sandbox.slugs_of(names)
+}

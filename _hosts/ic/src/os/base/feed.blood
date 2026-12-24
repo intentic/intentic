@@ -1,0 +1,229 @@
+/// WHERE RELEASES COME FROM. A release is four files under `release.json`'s `repository`, a URL: `<channel>.json` (what it
+/// is and the hash of every block, signed), `<channel>.sig`, and `<version>/root.img` and `<version>/kernel.efi`. Nothing
+/// here is trusted by the base, which checks the signature and every block again, so a download that went wrong costs time
+/// and nothing else. What a stranger sends is bounded all the same: it is written to this machine's disk before anybody
+/// has checked it.
+namespace ic.os.base.feed
+
+/// A file may take this long, and be silent for so long on the way.
+const LIMITS: fetch.Limits = fetch.Limits {
+    connect: .Some(std.time.seconds(30).ns.to_u64()),
+    idle: .Some(std.time.seconds(60).ns.to_u64()),
+    total: .Some(std.time.seconds(30 * 60).ns.to_u64()),
+}
+
+/// The most the note of a release or its signature may be: they are a few kilobytes.
+const SMALL: u64 = 1 << 20
+/// The most a kernel may be: half of the partition it goes to.
+const KERNEL: u64 = 256 << 20
+/// How many stretches of an image are fetched at once: over a long line, waiting for each to be answered takes longer than
+/// the bytes do.
+const FETCHERS: u64 = 8
+/// The blocks of an image and the hashes over them.
+const BLOCK: u64 = ic.os.base.image.BLOCK
+const HASH: u64 = ic.os.base.image.HASH
+/// How much is read before it is written.
+const STEP: u64 = 256 << 10
+
+/// Where this image's releases are.
+@derive(Eq, Show)
+struct Feed { url: str }
+
+/// The address in this image's own record.
+fn Feed.here() -> Feed needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let named = ic.json.text(ic.os.release(ic.os.Paths.here())?, "/repository") ?? ""
+    let url = named.clone()
+    while url.ends_with("/") { url = url[..url.len() - 1].clone() }
+    // Plain HTTP is for a machine under test beside its server: the base checks a signature either way.
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        fail ic.Fail {
+            said: "this image names no address its updates come from (${ic.sandbox.backup_repo.quoted(url)}).",
+        }
+    }
+    Feed { url }
+}
+
+priv fn unread(url: str, why: str) -> ic.Fail { ic.Fail { said: "$url could not be read: $why" } }
+
+/// Asks for a file, or for its bytes from the first of `range` up to the second, and waits until it begins to come.
+priv fn opened(url: str, range: Option<(u64, u64)>, cancel: fetch.Cancel) -> fetch.Exchange
+    needs { fetch.Http } fails { ic.Fail }
+{
+    // The bytes as they are stored: a range counts those.
+    let request = fetch.Request { url: url.clone(), limits: LIMITS, gzip: false }
+    if ic.web.is_local(url) { request.verify = .Anyone }
+    if range is .Some((from, to)) { request.headers.push(("Range", "bytes=$from-${to - 1}")) }
+    let exchange = try { fetch.Http.start(request, cancel)? } catch { why => fail unread(url, why.message()) }
+    errdefer fetch.Http.close(move exchange)
+    let head = try { fetch.Http.answer(mut exchange)? } catch { why => fail unread(url, why.message()) }
+    if !head.is_success() { fail unread(url, fetch.Error.Status(head.status).message()) }
+    if range is .Some(_) && head.status != 206 { fail ic.Fail { said: "$url does not hand out part of a file." } }
+    exchange
+}
+
+/// A file of a few kilobytes.
+fn Feed.small(feed: Feed, path: str) -> Vec<u8> needs { fetch.Http } fails { ic.Fail } {
+    let url = "${feed.url}/$path"
+    let cancel = fetch.Cancel.new()
+    defer cancel.release()
+    let exchange = opened(url, .None, cancel)?
+    defer fetch.Http.close(move exchange)
+    try { fetch.body_of(mut exchange, SMALL)? } catch { why => fail unread(url, why.message()) }
+}
+
+/// The kernel of the release `version`, at `into`.
+fn Feed.kernel(feed: Feed, version: str, into: str) needs { fetch.Http, std.sys.Fs } fails { ic.Fail } {
+    let url = "${feed.url}/$version/kernel.efi"
+    let file = made(into)?
+    defer std.sys.Fs.close_quiet(move file)
+    let cancel = fetch.Cancel.new()
+    defer cancel.release()
+    let exchange = opened(url, .None, cancel)?
+    defer fetch.Http.close(move exchange)
+    let _bytes = carried(url, mut exchange, file, 0, KERNEL)?
+}
+
+priv fn made(path: str) -> std.os.Fd needs { std.sys.Fs } fails { ic.Fail } {
+    try { std.sys.Fs.open(path, .ReadWriteCreate)? } catch { e => fail unwritten(path, e) }
+}
+
+priv fn unwritten(path: str, e: std.sys.IoError) -> ic.Fail {
+    ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" }
+}
+
+/// Puts what comes into `file` from `at` on, and answers how much it was. More than `most` bytes is a failure.
+priv fn carried(url: str, mut exchange: fetch.Exchange, file: std.os.Fd, at: u64, most: u64) -> u64
+    needs { fetch.Http, std.sys.Fs } fails { ic.Fail }
+{
+    let buffer = std.bytes.Bytes.with_capacity(STEP)
+    let done: u64 = 0
+    while true {
+        buffer.clear()
+        let got = try { fetch.Http.read(mut exchange, mut buffer, STEP)? } catch { why => fail unread(url, why.message()) }
+        if got == 0 { return done }
+        if got > most - done { fail unread(url, "it is longer than $most bytes") }
+        try { let _all = std.sys.Fs.write_at(file, at + done, buffer.view_of())? } catch {
+            e => fail ic.Fail { said: "could not write what came from $url: ${bounded.words(e.kind)}" },
+        }
+        done += got
+    }
+    done
+}
+
+/// The bytes from `from` up to `to` of a file, into the same place of `file`.
+priv fn stretch(url: str, file: std.os.Fd, from: u64, to: u64, cancel: fetch.Cancel)
+    needs { fetch.Http, std.sys.Fs } fails { ic.Fail }
+{
+    let exchange = opened(url, .Some((from, to)), cancel)?
+    defer fetch.Http.close(move exchange)
+    let got = carried(url, mut exchange, file, from, to - from)?
+    if got != to - from { fail unread(url, "it ended after $got of ${to - from} bytes") }
+}
+
+/// The image that runs: where it is, and how many blocks of data it holds.
+@derive(Eq, Show)
+struct Running {
+    image: str
+    blocks: u64
+}
+
+/// The system image of the release `version`, `bytes` long, at `into`: its known blocks out of the image that runs, and
+/// the rest from the feed. Answers how many bytes did not have to come.
+fn Feed.image(feed: Feed, version: str, into: str, bytes: u64, running: Running) -> u64
+    needs { awslc.Native, fetch.Http, std.sys.Fs, std.tasks.Tasks } fails { ic.Fail }
+{
+    let url = "${feed.url}/$version/root.img"
+    let .Some((blocks, whole)) = ic.os.base.image.parts(bytes) else {
+        fail ic.Fail { said: "the release names a size no system has: $bytes bytes" }
+    }
+    let file = made(into)?
+    defer std.sys.Fs.close_quiet(move file)
+    try { std.sys.Fs.truncate(file, bytes)? } catch { e => fail unwritten(into, e) }
+    let .Some(known) = known_blocks(running) else {
+        let cancel = fetch.Cancel.new()
+        defer cancel.release()
+        let exchange = opened(url, .None, cancel)?
+        defer fetch.Http.close(move exchange)
+        let got = carried(url, mut exchange, file, 0, bytes)?
+        if got != bytes { fail unread(url, "it ended after $got of $bytes bytes") }
+        return 0
+    }
+    // The tree first: it says what each block has to be.
+    let none = fetch.Cancel.new()
+    defer none.release()
+    stretch(url, file, blocks * BLOCK, whole * BLOCK, none)?
+    let have = reused(file, into, blocks, running.image, known)?
+    fetched(url, file, ic.os.base.image.runs(have))?
+    have.count({ here => here }) * BLOCK
+}
+
+/// The blocks of the image that runs. `.None` when it cannot be read, and then all of the new one is downloaded.
+priv fn known_blocks(running: Running) -> Option<ic.os.base.image.Known> needs { std.sys.Fs } {
+    if running.blocks < 2 || running.blocks > ic.os.base.image.LARGEST / BLOCK { return .None }
+    let source = (try std.sys.Fs.open(running.image, .Read)).ok()?
+    defer std.sys.Fs.close_quiet(move source)
+    let at = ic.os.base.image.leaves_at(running.blocks) * BLOCK
+    let hashes = (try std.sys.Fs.read_exact_at(source, at, running.blocks * HASH)).ok()?
+    .Some(ic.os.base.image.Known.of(move hashes))
+}
+
+/// Copies each block of the new image that the running one has. Answers which are in place now.
+///
+/// A block is copied only when it still has the hash it is known by. The running image is read past the kernel's own
+/// check of it, and a block that went bad on this disk would come back in every update, each refused by the base as
+/// damaged.
+priv fn reused(file: std.os.Fd, into: str, blocks: u64, running: str, known: ic.os.base.image.Known) -> Vec<bool>
+    needs { awslc.Native, std.sys.Fs } fails { ic.Fail }
+{
+    let have = Vec.filled(blocks, false)
+    let .Ok(source) = try std.sys.Fs.open(running, .Read) else { return have }
+    defer std.sys.Fs.close_quiet(move source)
+    let hashes = try { std.sys.Fs.read_exact_at(file, ic.os.base.image.leaves_at(blocks) * BLOCK, blocks * HASH)? } catch {
+        e => fail ic.Fail { said: "could not read $into: ${bounded.words(e.kind)}" },
+    }
+    let block = std.bytes.Bytes.with_capacity(BLOCK)
+    for at in 0..blocks {
+        let hash = hashes[at * HASH..(at + 1) * HASH]
+        let .Some(from) = known.block(hash) else { continue }
+        block.clear()
+        if (try std.sys.Fs.read_at(source, from * BLOCK, BLOCK, mut block)) != .Ok(BLOCK) { continue }
+        if !std.bytes.eq(awslc.sha256(block.view_of()), hash) { continue }
+        try { let _all = std.sys.Fs.write_at(file, at * BLOCK, block.view_of())? } catch { e => fail unwritten(into, e) }
+        have[at] = true
+    }
+    have
+}
+
+/// Downloads the stretches `wanted`, several at once. The first that fails ends the others.
+priv fn fetched(url: str, file: std.os.Fd, wanted: [(u64, u64)]) needs { fetch.Http, std.sys.Fs, std.tasks.Tasks } fails { ic.Fail } {
+    let next = std.sync.Atomic.new(0u64)
+    let broke: std.sync.Shared<std.sync.Mutex<Option<ic.Fail>>> = std.sync.Shared.new_mutex<Option<ic.Fail>>(.None)
+    defer std.sync.Shared.release_mutex(move broke)
+    let cancel = fetch.Cancel.new()
+    defer cancel.release()
+    scope {
+        let fetchers: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        for _ in 0..std.num.min(FETCHERS, wanted.len()) {
+            fetchers.push(fork { fetch_each(url, file, wanted, next, broke, cancel) })
+        }
+        for fetcher in move fetchers { std.tasks.Task.join_ok(move fetcher) }
+    }
+    if broke.with_mutex({ b => b.clone() }) is .Some(why) { fail why }
+}
+
+/// One fetcher: the next stretch nobody has taken, until there is none or one of them failed.
+priv fn fetch_each(
+    url: str, file: std.os.Fd, wanted: [(u64, u64)], next: std.sync.Atomic<u64>,
+    broke: std.sync.Shared<std.sync.Mutex<Option<ic.Fail>>>, cancel: fetch.Cancel,
+) needs { fetch.Http, std.sys.Fs } {
+    while !cancel.is_cancelled() {
+        let turn = next.fetch_add(1, .Relaxed)
+        if turn >= wanted.len() { return }
+        let (from, to) = wanted[turn]
+        if (try stretch(url, file, from * BLOCK, to * BLOCK, cancel)) is .Err(e) {
+            // What failed first is the reason: the others fail for being called off.
+            broke.with_mutex { mut b => if b is .None { b = .Some(e.clone()) } }
+            cancel.cancel()
+        }
+    }
+}

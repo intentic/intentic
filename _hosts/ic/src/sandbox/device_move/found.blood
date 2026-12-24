@@ -1,0 +1,156 @@
+/// The sandbox as it stands on the source: the plan of its move, and what the target makes it from.
+namespace ic.sandbox.device_move
+
+struct Found {
+    plan: Plan
+    /// The container's `docker inspect`, its env cut down to what its run line gave it: what its image sets is the
+    /// image's to set again, and never this computer's word.
+    inspect: std.json.Value
+}
+
+/// How much is looked into.
+@derive(Copy, Eq, Show)
+enum Depth {
+    /// What the stream is held against.
+    Facts,
+    /// The recipe of its image as well, for a restore that finds no registry ([[from_backup]]).
+    Recipe,
+    /// What the owner's card shows as well: the size of every volume, and whether it can be reached. Minutes on a big
+    /// sandbox.
+    Whole,
+}
+
+fn find_sandbox(slug: str, depth: Depth, log: ic.logfile.Log) -> Found needs { ic.Device } fails { ic.Fail } {
+    let on = ic.docker.Route.target()
+    let container = ic.sandbox.container_of(slug)
+    must_be_here(slug, container)?
+    let inspected = ic.engine.moves.inspect_on(on, container)?
+    let given = ic.engine.moves.sandbox_env(on, container, inspected)?
+    let .Some(image) = ic.engine.moves.env_value(given, "SANDBOX_IMAGE") else {
+        fail ic.Fail {
+            said: "$slug predates the run contract, so it cannot be made again on another computer — run `ic sandbox update $slug` once, then move it.",
+        }
+    }
+    let base = ic.engine.moves.env_value(given, "SANDBOX_BASE_IMAGE") ?? image.clone()
+    if mounts_at(inspected, ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT) {
+        fail ic.Fail {
+            said: "$slug is in the middle of an at-rest key rotation. Restart it through ic once (`ic sandbox restart $slug`) so the rotation finishes, then move it.",
+        }
+    }
+    let key = key_bytes(container, inspected)?
+    let volumes: Vec<PlanVolume> = []
+    let held = 0u64
+    for (name, at) in ic.engine.moves.named_volumes(inspected) {
+        let bytes = if depth is .Whole { ic.engine.moves.volume_bytes(on, name, image) ?? 0 } else { 0 }
+        held += bytes
+        volumes.push(PlanVolume {
+            labels: volume_labels(name),
+            docker_data: at == ic.engine.moves.DOCKER_DATA,
+            name: name.clone(),
+            destination: at.clone(),
+            bytes,
+        })
+    }
+    let base_digest = ic.engine.moves.repo_digest(on, base)
+    let image_digest = if image == base { base_digest.clone() } else { ic.engine.moves.repo_digest(on, image) }
+    let recipe: Option<str> = .None
+    if !(depth is .Facts) && image != base && image_digest is .None { recipe = find_recipe(container, slug, image, base, log) }
+    let carry_image = needs_carrying(image, base, base_digest is .Some(_), image_digest is .Some(_), recipe is .Some(_))
+    if depth is .Whole && carry_image { held += ic.engine.moves.image_bytes(on, image) ?? 0 }
+    let running = ic.json.flag(inspected, "/State/Running") == .Some(true)
+    let plan = Plan {
+        v: VERSION,
+        slug: slug.clone(),
+        image,
+        base_image: base,
+        base_digest,
+        image_digest,
+        recipe,
+        carry_image,
+        volumes,
+        bytes: held,
+        running,
+        key_id: key.and_then({ move bytes => ic.sandbox.at_rest.key_id_of(bytes) }),
+        backup_key: ic.files.is_file(ic.sandbox.backup.key_path(slug)),
+        reachable: depth is .Whole && running && ic.health.reach_state(container) == .Some("reachable"),
+        ic_version: ic.VERSION,
+        from: ic.sandbox.connect.machine_label(),
+        arch: engine_arch(),
+    }
+    log.line("plan: ${jsonx.encode(plan)}")
+    Found { plan, inspect: with_env(inspected, given) }
+}
+
+/// Fails when the sandbox has no container here, and when docker does not say whether it has.
+fn must_be_here(slug: str, container: str) needs { ic.Device } fails { ic.Fail } {
+    match ic.docker.container_presence(container) {
+        .Exists => (),
+        .Absent => fail ic.Fail { said: ic.sandbox.missing(slug) },
+        .Unknown { why } => fail ic.Fail { said: "could not look for $container: $why" },
+    }
+}
+
+priv fn mounts_at(inspected: std.json.Value, destination: str) -> bool {
+    ic.json.list(inspected, "/Mounts").any({ mount => ic.json.text(mount, "/Destination") == .Some(destination.clone()) })
+}
+
+/// The at-rest key the container mounts, read through docker: how this engine's host spells its path does not matter
+/// then.
+fn key_bytes(container: str, inspected: std.json.Value) -> Option<Vec<u8>> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    if !mounts_at(inspected, ic.sandbox.at_rest.KEY_MOUNT) { return .None }
+    let read = in_scratch({ dir => try copied_key(container, ic.files.join(dir, "key")) })?
+    .Some(read)
+}
+
+priv fn copied_key(container: str, at: str) -> Vec<u8> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    if ic.docker.cp_out(container, ic.sandbox.at_rest.KEY_MOUNT, at) is .Some(why) {
+        fail ic.Fail { said: "could not read the at-rest key $container mounts: $why. Nothing was moved." }
+    }
+    try { std.sys.Fs.read(at)? } catch {
+        e => fail ic.Fail { said: "could not read the at-rest key $container mounts: ${bounded.words(e.kind)}. Nothing was moved." },
+    }
+}
+
+priv fn volume_labels(volume: str) -> std.BTreeMap<str, str> needs { ic.docker.Cli } {
+    let labels = std.BTreeMap.new<str, str>()
+    let said = ic.docker.try_capture(["volume", "inspect", "--format", "{{json .Labels}}", "$volume"]) ?? ""
+    for (name, value) in ic.json.members(ic.json.parse(said) ?? .Null, "") {
+        if value.as_str() is .Some(text) { labels.insert(name.clone(), text) }
+    }
+    labels
+}
+
+/// The recipe that built the running image: the approved file as it is, or as the base's composer composes it, which is
+/// what an update builds. `.None` when neither has the hash that the image's tag names: the image is carried then.
+priv fn find_recipe(container: str, slug: str, image: str, base: str, log: ic.logfile.Log) -> Option<str>
+    needs { awslc.Native, ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    if overlay_tag_hash(image) is .None { return .None }
+    let approved = (try in_scratch({ dir => try approved_recipe(container, ic.files.join(dir, "approved.Dockerfile")) })).ok()?
+    if builds(approved, image) { return .Some(approved) }
+    let question = ic.sandbox.composition.Question {
+        container: container.clone(), slug: slug.clone(), composer: base.clone(), base: base.clone(),
+    }
+    let composed = ic.sandbox.composition.for_target(question, approved, log)
+    if builds(composed.content, image) { .Some(composed.content.clone()) } else { .None }
+}
+
+priv fn approved_recipe(container: str, at: str) -> str needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let _ = ic.sandbox.recreate.stage_overlay(container, at)?
+    ic.files.text(at) ?? fail ic.Fail { said: "no recipe" }
+}
+
+/// The inspect with `env` in place of the container's own.
+fn with_env(inspected: std.json.Value, env: [str]) -> std.json.Value { with_config(inspected, "Env", ic.json.strings(env)) }
+
+/// The inspect with one field of its `Config` in place of the one that is there.
+fn with_config(inspected: std.json.Value, name: str, value: std.json.Value) -> std.json.Value {
+    let config = ic.json.object(ic.json.members(inspected, "/Config"))
+    with_member(inspected, "Config", with_member(config, name, value))
+}
+
+priv fn with_member(v: std.json.Value, name: str, value: std.json.Value) -> std.json.Value {
+    let members = [(known.clone(), one.clone()) for (known, one) in ic.json.members(v, "") if known != name]
+    members.push((name.clone(), value.clone()))
+    ic.json.object(members)
+}

@@ -1,0 +1,101 @@
+/// V4L2's controls as the contract names them.
+namespace remoted.camera.v4l
+
+/// How an automatic partner says that the camera sets it: a switch that is on, or V4L2's exposure menu, where 1 is manual
+/// and anything else (auto, shutter or aperture priority) is the camera's.
+@derive(Copy, Eq, Show)
+enum Auto { Switch, ExposureMenu }
+
+fn Auto.is_on(a: Auto, value: i64) -> bool { match a { .Switch => value != 0, .ExposureMenu => value != EXPOSURE_MANUAL } }
+
+const EXPOSURE_AUTO: i64 = 0
+const EXPOSURE_MANUAL: i64 = 1
+const EXPOSURE_APERTURE_PRIORITY: i64 = 3
+
+@derive(Copy, Eq, Show)
+struct Partner { cid: u32, how: Auto }
+
+/// A control by its V4L2 id, as the contract has it.
+@derive(Eq, Show)
+struct Mapped {
+    cid: u32
+    id: str
+    unit: Option<str> = Option.None
+    /// What drives it while it is automatic.
+    auto: Option<Partner> = Option.None
+}
+
+// <linux/v4l2-controls.h>: the user class from 0x00980900, the camera class from 0x009a0900.
+const EXPOSURE: u32 = 0x0098_0911
+const EXPOSURE_ABSOLUTE: u32 = 0x009a_0902
+const EXPOSURE_MODE: u32 = 0x009a_0901
+const WHITE_BALANCE_AUTO: u32 = 0x0098_090c
+const FOCUS_AUTO: u32 = 0x009a_090c
+
+priv fn plainly(cid: u32, id: str) -> Mapped { Mapped { cid, id: id.clone() } }
+
+/// The controls the contract names.
+fn known() -> Vec<Mapped> {
+    let exposure: Option<Partner> = .Some(Partner { cid: EXPOSURE_MODE, how: .ExposureMenu })
+    [
+        plainly(0x0098_0900, "brightness"),
+        plainly(0x0098_0901, "contrast"),
+        plainly(0x0098_0902, "saturation"),
+        Mapped { cid: 0x0098_0903, id: "hue", auto: .Some(Partner { cid: 0x0098_0919, how: .Switch }) },
+        plainly(0x0098_0910, "gamma"),
+        Mapped { cid: 0x0098_0913, id: "gain", auto: .Some(Partner { cid: 0x0098_0912, how: .Switch }) },
+        Mapped { cid: 0x0098_091a, id: "white-balance", unit: .Some("K"), auto: .Some(Partner { cid: WHITE_BALANCE_AUTO, how: .Switch }) },
+        plainly(0x0098_091b, "sharpness"),
+        plainly(0x0098_091c, "backlight-compensation"),
+        plainly(0x0098_0918, "power-line-frequency"),
+        Mapped { cid: EXPOSURE_ABSOLUTE, id: "exposure", unit: .Some("100 µs"), auto: exposure },
+        Mapped { cid: EXPOSURE, id: "exposure", auto: exposure },
+        Mapped { cid: 0x009a_090a, id: "focus", auto: .Some(Partner { cid: FOCUS_AUTO, how: .Switch }) },
+        plainly(0x009a_090d, "zoom"),
+        Mapped { cid: 0x009a_0908, id: "pan", unit: .Some("arc seconds") },
+        Mapped { cid: 0x009a_0909, id: "tilt", unit: .Some("arc seconds") },
+        plainly(0x009a_0911, "iris"),
+    ]
+}
+
+/// A vendor's control by its own name, as a control's id: `^[a-z][a-z0-9-]{0,47}$`.
+fn slug_of(name: str) -> str {
+    let slug: str = remoted.audio.endpoint.slug(remoted.camera.unaccented(name), "")
+    if slug.is_empty() { return "c" }
+    let named: str = if slug.byte(0) >= 'a' && slug.byte(0) <= 'z' { slug } else { "c-$slug" }
+    // It is ASCII by now.
+    let end: u64 = std.num.min(named.len(), 48)
+    while end > 0 && named.byte(end - 1) == '-' { end -= 1 }
+    named[..end].clone()
+}
+
+/// A camera's controls (their V4L2 ids and names) as the contract has them. An automatic partner is folded into the control
+/// it drives where that is there, and not listed by itself. The camera class's absolute exposure goes before the user
+/// class's. Any other is called by its name.
+fn mapped(controls: [(u32, str)]) -> Vec<Mapped> {
+    let all: Vec<Mapped> = known()
+    let out: Vec<Mapped> = []
+    for (cid, name) in controls {
+        if cid == EXPOSURE && has(controls, EXPOSURE_ABSOLUTE) { continue }
+        let one: Mapped = Mapped { cid, id: slug_of(name) }
+        if all.find_index({ named => named.cid == cid }) is .Some(i) {
+            one = all[i].clone()
+            if one.auto is .Some(partner) && !has(controls, partner.cid) { one.auto = .None }
+        } else if is_partner(all, controls, cid) {
+            continue
+        }
+        if !out.any({ held => held.id == one.id }) { out.push(one) }
+    }
+    out
+}
+
+priv fn has(controls: [(u32, str)], cid: u32) -> bool {
+    for one in controls { if one.0 == cid { return true } }
+    false
+}
+
+/// Whether this drives a control that is there.
+priv fn is_partner(all: [Mapped], controls: [(u32, str)], cid: u32) -> bool {
+    for one in all { if one.auto is .Some(partner) && partner.cid == cid && has(controls, one.cid) { return true } }
+    false
+}

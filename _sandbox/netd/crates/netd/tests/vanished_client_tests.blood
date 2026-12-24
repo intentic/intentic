@@ -1,0 +1,35 @@
+/// A browser on the sandbox's own ports that went away without a word: the kernel asks after it, so that the connection, and whatever dev
+/// server's socket it is spliced to, ends rather than staying for as long as netd runs.
+namespace netd_it.vanished_client
+
+/// Whether netd has connections on the port and the kernel asks after the far end of each: `02:` in the timer column is a keepalive armed.
+priv fn asked_after(port: u16) -> bool needs { std.sys.Fs } {
+    let ours: str = ":${std.enc.hex_str([(port >> 8).to_u8(), (port & 0xff).to_u8()])}"
+    let table: str = std.text.ascii_lower_str((try std.sys.Fs.read_text("/proc/net/tcp")).ok() ?? "")
+    let held: u64 = 0
+    for line in table.split("\n") {
+        let fields: Vec<str> = []
+        for field in line.split(" ") { if !field.is_empty() { fields.push(field.clone()) } }
+        // `01` is an established connection.
+        if fields.len() < 6 || !fields[1].ends_with(ours) || fields[3] != "01" { continue }
+        if !fields[5].starts_with("02:") { return false }
+        held += 1
+    }
+    held > 0
+}
+
+test "the kernel asks after the far end of every connection netd accepted" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.serving("vanished-client")?
+        for port in [w.netds[of].daemon, w.netds[of].preview, w.netds[of].loopback] {
+            let _ = w.dial(port)
+            let limit: u64 = std.sys.Clock.now() + netd_it.PATIENCE
+            while !asked_after(port) {
+                assert std.sys.Clock.now() < limit
+                w.pass(20 * netd.span.MILLISECOND)?
+            }
+        }
+    }
+}

@@ -1,0 +1,225 @@
+/// Programs that answer what a test says they answer. Nothing is started.
+namespace bounded
+
+/// How a test says what each program answers, and reads back what was run.
+///
+/// ```blood
+/// provide { bounded.Programs.Scripted } {
+///     bounded.Script.on("docker inspect", bounded.said("{}"))
+///     …
+///     assert bounded.Script.lines() == ["docker inspect box"]
+/// }
+/// ```
+pub shareable service Script {
+    /// Answers the commands that begin with these words. The longest that fit win; the same words said again answer the
+    /// next run, and the last of them every run after it. A command nobody answers for could not be started, as one
+    /// that is not installed.
+    fn on(words: str, move answer: Captured);
+    /// Answers with these events in turn, for a flow that reads a child as it goes. A script without an
+    /// [[Event.Exited]] at its end is a child that never exits by itself.
+    fn on_events(words: str, move events: Vec<Event>);
+    /// Answers with zero after writing `text` to the file the command's last argument names, as a copy does.
+    fn on_copy(words: str, text: str);
+    /// The commands that begin with these words cannot be started.
+    fn missing(words: str);
+    /// Every command run so far, oldest first.
+    fn ran() -> Vec<Ran>;
+}
+
+/// One command a scripted run was asked for.
+@derive(Eq, Show)
+pub struct Ran {
+    cmd: Cmd
+    /// What was written to its input while it ran, after [[Cmd.input]].
+    fed: Vec<u8> = []
+    /// What the file its last argument but one names held then: what a copy took.
+    took: Vec<u8> = []
+    /// It was started to outlive this process, or let go of while it ran.
+    left: bool = false
+}
+
+/// Every command run so far, as [[Cmd.line]] writes it.
+pub fn Script.lines() -> Vec<str> needs { Script } { [r.cmd.line() for r in Script.ran()] }
+
+/// An answer that exits with zero and prints this.
+pub fn said(stdout: str) -> Captured { Captured { stdout: stdout.clone() } }
+
+/// An answer that exits with `code` and says this on its standard error.
+pub fn refused(code: i32, stderr: str) -> Captured { Captured { code: .Some(code), stderr: stderr.clone() } }
+
+/// An answer the deadline ended.
+pub fn hung() -> Captured { Captured { code: .None, timed_out: true } }
+
+priv enum Reply {
+    Whole { answer: Captured },
+    Steps { events: Vec<Event> },
+    Copy { text: str },
+    Missing,
+}
+
+priv struct Line {
+    words: str
+    reply: Reply
+    used: bool = false
+}
+
+priv struct Book {
+    lines: Vec<Line> = []
+    ran: Vec<Ran> = []
+}
+
+/// Takes the reply for a command, writing down that it was run. Answers its place among the runs with it.
+priv fn Book.take(mut book: Book, cmd: Cmd, move took: Vec<u8>, left: bool) -> (Reply, u64) {
+    book.ran.push(Ran { cmd: cmd.clone(), took, left })
+    let turn = book.ran.len() - 1
+    let line = cmd.line()
+    let best: Option<u64> = .None
+    let length = 0
+    let i = 0
+    for l in book.lines {
+        let fits = line == l.words || line.starts_with("${l.words} ") || l.words.len() == 0
+        if fits {
+            let longer = best is .None || l.words.len() > length
+            let spent = best is .Some(at) && l.words.len() == length && book.lines[at].used
+            if longer || spent { best = .Some(i); length = l.words.len() }
+        }
+        i += 1
+    }
+    let .Some(at) = best else { return (.Missing, turn) }
+    book.lines[at].used = true
+    (book.lines[at].reply.clone(), turn)
+}
+
+/// What the file `cmd` would copy holds, when its last argument but one is a file.
+priv fn taken(cmd: Cmd) -> Vec<u8> needs { std.sys.Fs } {
+    if cmd.args.len() < 2 { return [] }
+    std.sys.Fs.read(cmd.args[cmd.args.len() - 2]) ?? []
+}
+
+/// Does what a scripted copy does. A command with no argument to name a file, or a file that cannot be written, copied
+/// nothing and says so.
+priv fn copied(cmd: Cmd, text: str) -> Captured needs { std.sys.Fs } {
+    if cmd.args.len() == 0 { return refused(1, "no such file or directory") }
+    if (try std.sys.Fs.write(cmd.args[cmd.args.len() - 1], std.bytes.of_str(text))).is_err() { return refused(1, "no such file or directory") }
+    Captured {}
+}
+
+/// Programs that answer from the test's own [[Script]], over the test's own files.
+pub layer Programs.Scripted: Programs, Script needs { std.sys.Fs } {
+    let book: std.sync.Shared<std.sync.Mutex<Book>> = std.sync.Shared.new_mutex<Book>(Book {})
+
+    fn on(words: str, move answer: Captured) {
+        book.with_mutex { mut b => b.lines.push(Line { words: words.clone(), reply: .Whole { answer } }) }
+    }
+    fn on_events(words: str, move events: Vec<Event>) {
+        book.with_mutex { mut b => b.lines.push(Line { words: words.clone(), reply: .Steps { events } }) }
+    }
+    fn on_copy(words: str, text: str) {
+        book.with_mutex { mut b => b.lines.push(Line { words: words.clone(), reply: .Copy { text: text.clone() } }) }
+    }
+    fn missing(words: str) {
+        book.with_mutex { mut b => b.lines.push(Line { words: words.clone(), reply: .Missing }) }
+    }
+    fn ran() -> Vec<Ran> { book.with_mutex { b => b.ran.clone() } }
+
+    fn capture(cmd: Cmd, limit: std.time.Duration) -> Captured fails { NotStarted } {
+        let took = taken(cmd)
+        let (reply, _) = book.with_mutex { mut b => b.take(cmd, move took, false) }
+        match move reply {
+            .Whole { answer } => answer,
+            .Steps { events } => gathered(cmd.program, events),
+            .Copy { text } => copied(cmd, text),
+            .Missing => fail NotStarted { program: cmd.program.clone(), why: .NotFound },
+        }
+    }
+
+    fn start(cmd: Cmd, streams: Streams) -> Running fails { NotStarted } {
+        let (reply, turn) = book.with_mutex { mut b => b.take(cmd, [], false) }
+        let events = match move reply {
+            .Whole { answer } => told(answer),
+            .Steps { events } => events,
+            .Copy { text } => told(copied(cmd, text)),
+            .Missing => fail NotStarted { program: cmd.program.clone(), why: .NotFound },
+        }
+        events.reverse()
+        Running {
+            pid: 1000 + turn.to_u32(),
+            script: move events,
+            turn,
+            reach: cmd.reach,
+            out_open: streams.stdout is .Reader,
+            err_open: streams.stderr is .Reader,
+        }
+    }
+
+    fn next(mut child: Running, within: std.time.Duration) -> Event {
+        if child.exited is .Some(code) { return .Exited { code } }
+        let .Ok(event) = try child.script.pop() else { return .Quiet }
+        if event is .Exited { code } { child.exited = .Some(code) }
+        event
+    }
+
+    fn write(mut child: Running, bytes: [u8]) -> bool {
+        if child.exited is .Some(_) { return false }
+        book.with_mutex { mut b => b.ran[child.turn].fed.push_bytes(bytes) }
+        true
+    }
+
+    fn close_input(mut child: Running) {}
+
+    fn finish(move child: Running) { let_go(move child) }
+
+    fn let_run(move child: Running) {
+        book.with_mutex { mut b => b.ran[child.turn].left = true }
+        let_go(move child)
+    }
+
+    fn leave(cmd: Cmd, streams: Streams) -> u32 fails { NotStarted } {
+        let (reply, turn) = book.with_mutex { mut b => b.take(cmd, [], true) }
+        if reply is .Missing { fail NotStarted { program: cmd.program.clone(), why: .NotFound } }
+        1000 + turn.to_u32()
+    }
+
+    fn signal_tree(pid: u32, signal: Signal) -> bool { true }
+}
+
+priv fn let_go(move child: Running) {
+    let Running { real, .. } = move child
+    // A scripted child has no process behind it.
+    provide { std.sys.Process.Test } {
+        for io in move real { std.sys.IoChild.abort(move io) }
+    }
+}
+
+/// An answer as the events a child gives it in.
+priv fn told(answer: Captured) -> Vec<Event> {
+    let events: Vec<Event> = []
+    if answer.stdout.len() > 0 { events.push(.Out { bytes: std.bytes.of_str(answer.stdout) }) }
+    if answer.stderr.len() > 0 { events.push(.Err { bytes: std.bytes.of_str(answer.stderr) }) }
+    if !answer.timed_out { events.push(.Exited { code: answer.code }) }
+    events
+}
+
+/// The events of a child as the answer they add up to.
+priv fn gathered(program: str, events: Vec<Event>) -> Captured {
+    let out: Vec<u8> = []
+    let err: Vec<u8> = []
+    for event in events {
+        match event {
+            .Out { bytes } => out.push_bytes(bytes),
+            .Err { bytes } => err.push_bytes(bytes),
+            .Quiet => (),
+            .Exited { code } => return Captured {
+                code,
+                stdout: text_of(program, out),
+                stderr: text_of(program, err),
+            },
+        }
+    }
+    Captured {
+        code: .None,
+        timed_out: true,
+        stdout: text_of(program, out),
+        stderr: text_of(program, err),
+    }
+}

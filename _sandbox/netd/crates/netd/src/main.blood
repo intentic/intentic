@@ -1,0 +1,20 @@
+/// The sandbox container's main process: the network's end of it, with Node behind.
+namespace netd
+
+fn main() -> u8 needs { std.sys.Host } {
+    provide { reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks } {
+        // In colour unless told otherwise, as the logs' readers are used to.
+        let is_plain: bool = if std.sys.Env.var("NO_COLOR") is .Some(set) { !set.is_empty() } else { false }
+        provide { netd.log.Stderr(netd.log.Filter.of_environment(), !is_plain) } {
+            let .Some(invocation) = netd.startup.parse(netd.startup.arguments()) else {
+                std.sys.Stdio.eprintln(netd.startup.USAGE)
+                return netd.startup.MISUSED
+            }
+            // Nobody stops this one but by a signal.
+            let reached: std.sync.Channel<reactor.Post<netd.who.Told>> = std.sync.Channel.unbounded<reactor.Post<netd.who.Told>>()
+            let code: i32 = netd.program.run(invocation, .Exits, reached)
+            std.sync.Channel.close_drain(move reached) { move post => post.release() }
+            netd.startup.exit_code(code)
+        }
+    }
+}

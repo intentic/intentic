@@ -61,7 +61,7 @@ export const withoutHeldNames = (updateEnvironment: string, held: readonly strin
    (agent/run/harness/turn-env.ts) and no terminal the owner opened: `winapp: command not found` in the editor while an
    agent in the same sandbox ran it. A pane's PATH is not the server's: tmux 3.5a hands a new pane the PATH of the client
    that made it, over the server's global environment and even over `-e PATH=…`, and netd's control client (netd
-   term/mod.rs tmux_argv) carries the PATH netd itself started with. A person's shell is a non-login zsh, so
+   term/mod.blood tmux_argv) carries the PATH netd itself started with. A person's shell is a non-login zsh, so
    /etc/profile.d never runs for it, and the rc files it does read are the image's, which learn of no extension without a
    rebuild. What the daemon does control is the server's `default-command`, the line tmux starts a session made with no
    command of its own with, which netd's are (shell-jail.ts uses the same line). So the daemon keeps one file, the bin

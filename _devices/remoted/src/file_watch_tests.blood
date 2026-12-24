@@ -1,0 +1,109 @@
+namespace remoted.file_watch
+
+priv bundle Machine = { System, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Process }
+
+/// A folder of this test's own.
+priv fn scratch(tag: str) -> str needs { Machine } fails { std.sys.IoError } {
+    let root: str = std.sys.Env.var(if std.os.target() is .Windows { "TEMP" } else { "TMPDIR" }) ?? "/tmp"
+    let dir: str = "$root/remoted-watch-$tag-${std.sys.Process.pid()}"
+    let _ = (try std.sys.Fs.remove_tree(dir)).is_ok()
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    dir
+}
+
+priv fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+/// What is told next, which should come at once: five seconds at most.
+priv fn next(c: FileChanges) -> Told needs { Machine } fails { std.sys.IoError } {
+    let end: u64 = std.sys.Clock.now() + 5_000_000_000
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if now >= end { return Told {} }
+        let poller: std.sys.Poller = std.sys.Poll.open()?
+        let told = try std.sys.Poll.register(
+            mut poller, c.event().borrow().raw_fd(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable),
+        )
+        let events: Vec<std.sys.PollEvent> = []
+        let waited = try std.sys.Poll.wait(mut poller, mut events, .Some(end - now))
+        std.sys.Poll.close(mut poller)?
+        assert told.is_ok() && waited.is_ok()
+        let seen: Told = c.take()
+        if seen.changed || seen.ended is .Some(_) { return seen }
+    }
+}
+
+test "a file renamed into place or written is told, and its neighbours are not" {
+    provide { std.sys.Host, Native, terminals.Native } {
+        let dir: str = scratch("rename")?
+        let path: str = "$dir/remoted.json"
+        write(path, "{}")?
+        let changes: FileChanges = FileChanges.open(path)?
+        defer changes.close()
+        // A neighbour written, then the file replaced by rename as the agent does: the rename is what is told.
+        write("$dir/machine.log", "a line")?
+        write("$dir/remoted.json.tmp", r#"{"paused":true}"#)?
+        assert !changes.take().changed
+        std.sys.Fs.rename("$dir/remoted.json.tmp", path)?
+        assert next(changes)?.changed
+        // Written in place.
+        write(path, r#"{"paused":false}"#)?
+        assert next(changes)?.changed
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "the watch ends with its folder" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host, Native, terminals.Native } {
+        let dir: str = scratch("gone")?
+        let path: str = "$dir/remoted.json"
+        write(path, "{}")?
+        let changes: FileChanges = FileChanges.open(path)?
+        defer changes.close()
+        std.sys.Fs.remove_tree(dir)?
+        let told: Told = next(changes)?
+        assert told.changed && told.ended == .Some("the watched directory went away")
+    }
+}
+
+test "what cannot be watched says why" {
+    provide { std.sys.Host, Native, terminals.Native } {
+        for path in ["", "/", "/tmp/", "/tmp/..", "/no/such/folder/remoted.json", "/etc/passwd/x", "/tmp\0/x"] {
+            let why: str = try {
+                FileChanges.open(path)?.close()
+                ""
+            } catch { NoWatch { why } => why }
+            assert "$path: $why" != "$path: "
+        }
+    }
+}
+
+priv fn event(what: u32, name: str) -> Vec<u8> {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    let len: u64 = (name.len() + 15) / 16 * 16
+    for number in [1u32, what, 0, len.to_u32()] { for i in 0..4u32 { bytes.push_byte((number >> (8 * i)).to_u8()) } }
+    bytes.push_str(name)
+    while bytes.len() < HEAD + len { bytes.push_byte(0) }
+    std.bytes.Bytes.into_vec(move bytes)
+}
+
+priv fn told_by(queue: [u8]) -> Told {
+    let told: Told = Told {}
+    read_events(queue, "remoted.json", mut told)
+    told
+}
+
+test "events that name other files are no change, and a queue that ran over is one" {
+    let neighbour: Vec<u8> = event(0x8, "remoted.json.tmp")
+    assert told_by(neighbour) == Told {}
+    let both: Vec<u8> = neighbour.clone()
+    both.append_copy(event(0x80, "remoted.json"))
+    assert told_by(both) == Told { changed: true }
+    assert told_by(event(IN_Q_OVERFLOW, "")) == Told { changed: true }
+    assert told_by(event(IN_IGNORED, "")).ended is .Some(_)
+    // One cut short, or that says it is longer than it is, is read as far as it goes.
+    for cut in 0..both.len() { let _ = told_by(both[0..cut]) }
+    let long: Vec<u8> = event(0x80, "remoted.json")
+    for i in 12..16u64 { long[i] = 0xff }
+    assert told_by(long) == Told { changed: true }
+}

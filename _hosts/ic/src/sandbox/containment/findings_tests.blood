@@ -1,0 +1,159 @@
+namespace ic.sandbox.containment
+
+const ROG: Reading = Reading { root: .Some(.Unbounded), workload: .Some(.Unbounded) }
+
+priv fn warned(outcome: ic.checks.Outcome) -> str {
+    if outcome is .Warn { problem } { problem.clone() } else { "not a warning: $outcome" }
+}
+
+test "the swap bound warns only when nothing holds a runaway" {
+    assert warned(swap_bound_outcome(ROG, "s"))
+        == "nothing bounds how much swap s may use (unbounded at the container and at its workload): one runaway process can page into all of this machine's swap, and the whole machine slows to a crawl long before anything is stopped. Restarting it (ic sandbox restart s) puts its own bound back; `ic sandbox shape s --swap 4g --when now` sets one at once."
+    let old_image = Reading { root: .Some(.Unbounded) }
+    assert warned(swap_bound_outcome(old_image, "s")).ends_with(
+        "its image is older than the bound a sandbox holds its own work to): one runaway process can page into all of this machine's swap, and the whole machine slows to a crawl long before anything is stopped. Updating it (ic sandbox update s) brings an image that bounds its own work.",
+    )
+    assert swap_bound_outcome(Reading { root: .Some(.Unbounded), workload: .Some(.Bytes { most: 4 * GIB }) }, "s") is .Pass
+    assert swap_bound_outcome(Reading { root: .Some(.Bytes { most: 4 * GIB }), workload: .Some(.Unbounded) }, "s") is .Pass
+    assert swap_bound_outcome(Reading {}, "s") is .Skip { .. }
+}
+
+test "the engine and the machines swap are warnings never failures" {
+    assert engine_swap_outcome(.Some(true), true) is .Pass
+    assert warned(engine_swap_outcome(.Some(false), true)).contains("`ic engine restart` does it now")
+    assert warned(engine_swap_outcome(.Some(false), false)).contains("the engine's maker documents how")
+    assert engine_swap_outcome(.None, false) is .Skip { .. }
+    // 22 GiB of disk swap and 12 GiB of zram. Only the disk's counts: within twice an 18 GiB or a 12 GiB cap, past
+    // twice a 10 GiB one.
+    let swap: Option<MachineSwap> = .Some(MachineSwap { disk: 23_068_672 * 1024, zram: 12_582_908 * 1024 })
+    assert host_swap_outcome(swap, 18 * GIB, Reading {}) is .Pass
+    assert host_swap_outcome(swap, 12 * GIB, Reading {}) is .Pass
+    let past = warned(host_swap_outcome(swap, 10 * GIB, Reading {}))
+    assert past.starts_with("this machine has 22 GiB of swap on disk, more than twice the sandbox's 10 GiB memory cap: ")
+    assert past.ends_with("Nothing in the sandbox keeps a runaway out of it, see the swap bound above.")
+    let held = Reading { workload: .Some(.Bytes { most: 7 * GIB / 2 }) }
+    assert warned(host_swap_outcome(swap, 10 * GIB, held)).ends_with(
+        "The sandbox's own bound (3.5 GiB for its work) is what keeps a runaway out of it.",
+    )
+    assert host_swap_outcome(.None, 12 * GIB, Reading {}) is .Skip { .. }
+    assert host_swap_outcome(swap, 0, Reading {}) is .Skip { .. }
+}
+
+test "zram is not counted as the machines swap" {
+    let both = "swap=Filename Size\nswap=/dev/sdc 23068672\r\nswap=/dev/zram0 12582908\n"
+    assert machine_swap(both) == .Some(MachineSwap { disk: 23_068_672 * 1024, zram: 12_582_908 * 1024 })
+    // A box whose only swap is its zram.
+    let inside = parse_inside("root=max\nworkload=1073741824\noverride=\nswap=Filename Size\nswap=/dev/zram0 8388604\n")
+    assert inside.swap == .Some(MachineSwap { zram: 8_388_604 * 1024 })
+    for cap in [4 * GIB, GIB] { assert host_swap_outcome(inside.swap, cap, inside.bounds) is .Pass }
+    // A swap file is a disk's, and a machine with no swap at all reads as none rather than unknown.
+    assert machine_swap("swap=Filename Size\nswap=/var/swapfile 4194300\n") == .Some(MachineSwap { disk: 4_194_300 * 1024 })
+    assert machine_swap("swap=Filename Size\n") == .Some(MachineSwap {})
+    // No line at all: /proc/swaps was not read, so the machine's swap is unknown and the check skips.
+    assert machine_swap("root=max\n") is .None
+    // More than a number holds is the most there is, never a trap.
+    let huge = "swap=/dev/sda 18446744073709551615\nswap=/dev/sdb 18446744073709551615\nswap=/dev/sdc\nswap=\n"
+    assert machine_swap(huge) == .Some(MachineSwap { disk: std.u64.MAX })
+}
+
+test "the daemon is found by its program and held to its own leaf" {
+    // netd carries the daemon's line as its child's arguments, and is not the daemon.
+    let text = "root=max\nworkload=max\noverride=\nswap=/dev/sdc 35651580\nproc=0::/daemon\t/opt/sandbox/netd/intentic-netd -- node /opt/sandbox/dist/main.js \nproc=0::/workload\tnode --max-old-space-size=3072 /opt/sandbox/dist/main.js \n"
+    let inside = parse_inside(text)
+    assert inside.daemon_cgroup == .Some("0::/workload")
+    assert inside.swap == .Some(MachineSwap { disk: 35_651_580 * 1024 })
+    assert warned(daemon_leaf_outcome(inside.daemon_cgroup, "s")).starts_with(
+        "the sandbox's daemon runs in /workload instead of its own /daemon cgroup, ",
+    )
+    assert daemon_leaf_outcome(.Some("0::/daemon"), "s") is .Pass
+    assert warned(daemon_leaf_outcome(.Some("odd"), "s")).starts_with("the sandbox's daemon runs in odd instead")
+    assert daemon_leaf_outcome(.None, "s") is .Skip { .. }
+    // A process that went away while it was read leaves its line cut short.
+    assert parse_inside("proc=\nproc=0::/daemon\nproc=0::/daemon\t \n").daemon_cgroup is .None
+}
+
+test "an oom killer beside the engine is named and one inside it is not" {
+    let found = [
+        Killers { distro: "archlinux", running: ["earlyoom"] },
+        Killers { distro: "Intentic-Engine", running: ["earlyoom"] },
+        Killers { distro: "Ubuntu", running: [] },
+        Killers { distro: "Debian", running: ["systemd-oomd", "nohang"] },
+    ]
+    assert warned(oom_killer_outcome("intentic-engine", found)).starts_with(
+        "earlyoom in archlinux, systemd-oomd and nohang in Debian runs, but the sandboxes run in intentic-engine, ",
+    )
+    assert oom_killer_outcome("intentic-engine", found[1..3]) is .Pass
+}
+
+test "running distros read the same from utf8 and from utf16 with its nuls dropped" {
+    assert running_of("\u{feff}archlinux\r\n\r\nintentic-engine\r\n") == ["archlinux", "intentic-engine"]
+    // WSL's own sentence is no distro.
+    assert running_of("There are no running distributions.\r\n").len() == 0
+}
+
+test "every check is there whatever could be read and the machine is asked once for all" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("WSL_DISTRO_NAME", "Ubuntu")
+        bounded.Script.on("docker info", bounded.said("false\n"))
+        bounded.Script.on("wsl.exe -l --running -q", bounded.said("Ubuntu\r\narchlinux\r\n"))
+        bounded.Script.on("wsl.exe -d Ubuntu", bounded.said(""))
+        bounded.Script.on("wsl.exe -d archlinux", bounded.said("earlyoom\n"))
+        bounded.Script.on("docker exec up", bounded.said("root=max\nworkload=4294967296\noverride=\nmemory=1 0\nswap=Filename Size\nproc=0::/daemon\tnode /opt/sandbox/dist/main.js \n"))
+        bounded.Script.on("docker exec stuck", bounded.hung())
+        let on = machine()
+        let names = ["Swap bound", "Engine swap limit", "Machine swap", "Out-of-memory killer", "Daemon's own cgroup"]
+        let up = findings(on, "up", "up", 8 * GIB, true)
+        assert [one.name.clone() for one in up] == names
+        assert up[0].outcome is .Pass && up[2].outcome is .Pass && up[4].outcome is .Pass
+        assert up[1].outcome is .Warn { .. }
+        if !(std.os.target() is .Windows) { assert warned(up[3].outcome).starts_with("earlyoom in archlinux runs") }
+        let stuck = findings(on, "stuck", "stuck", 8 * GIB, true)
+        assert stuck[0].outcome == .Skip { why: "the sandbox did not answer a read inside it" }
+        let down = findings(on, "down", "down", 8 * GIB, false)
+        assert [one.name.clone() for one in down] == names
+        assert down[4].outcome == .Skip { why: "the sandbox is not running" } && down[1].outcome is .Warn { .. }
+        let asked = bounded.Script.lines()
+        assert !asked.any({ line => line.contains("exec down") })
+        assert asked.filter({ line => line.starts_with("docker info") }).len() == 1
+    }
+}
+
+test "a machine without wsl has no distros to ask" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.unset("WSL_DISTRO_NAME")
+        ic.engine.fake.no_wsl()
+        bounded.Script.on("docker info", bounded.refused(1, "Cannot connect"))
+        let on = machine()
+        assert killers_outcome(on) == .Skip { why: "no WSL here" }
+        // A Windows PC where nothing was chosen has its sandboxes on Docker Desktop, whose distro has a name all the same.
+        assert on.swap_limit is .None && (on.engine_distro is .None || std.os.target() is .Windows)
+        assert !ic.engine.fake.ran().any({ line => line.starts_with("wsl.exe") })
+    }
+}
+
+/// `script` with this machine's processes and swap in place of a planted `/proc`.
+test "the shell finds the swap and the daemon as the script says" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path().clone()
+        for (name, text) in [
+            ("swaps", "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/dev/sdc partition 23068672 0 -2\n/dev/zram0 partition 8388604 0 100\n"),
+            ("7/cmdline", "/opt/sandbox/netd/intentic-netd\0--\0node\0/opt/sandbox/dist/main.js\0"),
+            ("7/cgroup", "0::/daemon\n"),
+            ("9/cmdline", "node\0/opt/sandbox/dist/main.js\0"),
+            ("9/cgroup", "0::/workload\n"),
+            ("11/cmdline", "sleep\0100\0"),
+        ] {
+            let path = ic.files.join(root, name)
+            std.sys.Fs.make_dir_all(ic.files.parent(path) ?? "")?
+            ic.files.write(path, text)?
+        }
+        let script = DOCTOR_SCRIPT.replace("/proc/", "$root/")
+        let said = bounded.Programs.capture(bounded.cmd("sh", ["-c", "$script"]), std.time.seconds(20))?.stdout
+        let inside = parse_inside(said)
+        assert inside.swap == .Some(MachineSwap { disk: 23_068_672 * 1024, zram: 8_388_604 * 1024 })
+        assert inside.daemon_cgroup == .Some("0::/workload")
+    }
+}

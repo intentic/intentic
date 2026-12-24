@@ -1,0 +1,81 @@
+namespace ic
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        std.os.Libc,
+        std.tasks.PoolTasks,
+        bounded.System,
+        bounded.Programs.Live,
+        docker_host.engine_pipe.Kernel32,
+        docker_host.engine_pipe.Pipes.Live,
+        fetch.System,
+        ic.engine.rootfs.Files,
+        ic.os.kernel.Native,
+        ic.tty.Console,
+        ic.uninstall.Native,
+        ic.uninstall.System.OfThis,
+        ic.win.Administrator.Prompted,
+        ic.win.CtrlC,
+        ic.win.Elevation,
+        ic.win.Files,
+        ic.win.PipeShim,
+        ic.win.PipeServer.OfWindows,
+        reactor.Native,
+        ic.engine.relay.Server.OnLoop,
+        ic.os.pair.desk.Desk.AtDoor,
+        ic.sandbox.lan_door.Door.OnLoop,
+    } {
+        let options = fetch.Options { agent: "ic/$VERSION", proxies: fetch.Proxies.of_environment() }
+        let unasked = ic.tty.prompting_disabled()
+        provide {
+            ic.programs.WithoutEvents,
+            fetch.Http.Live(move options),
+            ic.os.base.System.Live,
+            ic.os.events.Events.Live,
+            ic.os.kernel.Kernel.Live,
+            ic.os.screen.pipes.Pipes.Live,
+            ic.os.screen.wayland.Display.Live,
+            ic.tty.Person.AtTerminal(unasked),
+            sway_ipc.Compositor.Live,
+        } {
+            // A reader that goes away (`ic sandbox list | head`) ends the output, not the run.
+            std.sys.Process.ignore_sigpipe()
+            started()
+        }
+    }
+}
+
+/// The command line understood and run, answering the exit code.
+fn started() -> u8 needs { ic.Machine, ic.tty.Console, std.os.Libc, std.sys.Tty } {
+    let words: Vec<Vec<u8>> = []
+    while std.sys.Env.arg_bytes(words.len()) is .Some(word) { words.push(word.view_of().to_vec()) }
+    let matches = try { ic.cli.parse(ic.commands.root(VERSION), called(), words)? } catch {
+        halt => {
+            halt.show()
+            return halt.status
+        },
+    }
+    let command = try { ic.commands.Command.read(matches, 0)? } catch {
+        unread => {
+            // allow(terminal-output): the parser's complaint, before there is a screen.
+            let _heard = try std.sys.Stdio.write_err_bytes("ic: ${unread.word} is not a command of this ic.\n")
+            return ic.cli.MISTAKE
+        },
+    }
+    if command is .Serve { stdio } { return serve(stdio) }
+    ic.run.one(command, ic.ui.Look.read(VERSION))
+}
+
+/// What this program was called, which its usage lines repeat.
+fn called() -> str needs { std.sys.Env } {
+    let bytes = std.sys.Env.arg0_bytes() ?? std.bytes.Bytes.new()
+    ic.files.name_of(std.text.from_utf8_lossy(bytes)) ?? "ic"
+}
+
+fn serve(stdio: bool) -> u8 needs { ic.Machine } {
+    let served = try ic.serve.run(stdio)
+    let .Err(why) = served else { return 0 }
+    provide { ic.ui.Screen.On(ic.ui.Look {}) } { ic.ui.Screen.error(why.said) }
+    why.code
+}

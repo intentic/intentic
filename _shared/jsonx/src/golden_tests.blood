@@ -1,0 +1,57 @@
+/// Holds the codec to `golden/serde.jsonl`: what serde and serde_json made of random texts of each of [[jsonx.forms]]'s
+/// types, most of them damaged. A line is the type, the text, and the JSON serde writes for what it read, or null where
+/// it refused.
+namespace jsonx
+
+@derive(Json)
+struct Line { kind: str, text: str, answer: Option<str> }
+
+priv fn same<T: Json>(text: str, answer: Option<str>) -> bool {
+    match (try decode<T>(text)).ok() {
+        .Some(value) => answer is .Some(json) && encode<T>(value) == json,
+        .None => answer is .None,
+    }
+}
+
+priv fn holds(kind: str, text: str, answer: Option<str>) -> bool {
+    match kind {
+        "Row" => same<jsonx.forms.Row>(text, answer),
+        "Numbers" => same<jsonx.forms.Numbers>(text, answer),
+        "Level" => same<jsonx.forms.Level>(text, answer),
+        "Shape" => same<jsonx.forms.Shape>(text, answer),
+        "Beside" => same<jsonx.forms.Beside>(text, answer),
+        "Outside" => same<jsonx.forms.Outside>(text, answer),
+        "Bare" => same<jsonx.forms.Bare>(text, answer),
+        "Known" => same<jsonx.forms.Known>(text, answer),
+        "Word" => same<jsonx.forms.Word>(text, answer),
+        "Open" => same<jsonx.forms.Open>(text, answer),
+        "WithPart" => same<jsonx.forms.WithPart>(text, answer),
+        "WithRest" => same<jsonx.forms.WithRest>(text, answer),
+        "WithShape" => same<jsonx.forms.WithShape>(text, answer),
+        "WithMaybe" => same<jsonx.forms.WithMaybe>(text, answer),
+        "Strict" => same<jsonx.forms.Strict>(text, answer),
+        "StrictShape" => same<jsonx.forms.StrictShape>(text, answer),
+        "Holder" => same<jsonx.forms.Holder>(text, answer),
+        "Value" => same<std.json.Value>(text, answer),
+        "f64" => same<f64>(text, answer),
+        "f32" => same<f32>(text, answer),
+        "str" => same<str>(text, answer),
+        _ => false,
+    }
+}
+
+test "every form reads, refuses and writes what serde does" {
+    provide { std.sys.Host } {
+        // A test runs in the workspace's root, where its paths start.
+        let golden: str = std.sys.Fs.read_text("_shared/jsonx/golden/serde.jsonl") ?? ""
+        let (checked, taken): (u64, u64) = (0, 0)
+        for line in golden.lines() {
+            // A list is a struct's fields in order.
+            let row: Line = decode<Line>(line)?
+            if !holds(row.kind, row.text, row.answer) { assert "${row.kind} ${row.text}" == "" }
+            checked += 1
+            if row.answer is .Some(_) { taken += 1 }
+        }
+        assert checked == 840 && taken > 400
+    }
+}

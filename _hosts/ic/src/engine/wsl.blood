@@ -1,0 +1,103 @@
+/// `wsl.exe` as the engine asks it: which distros there are, a command inside one, and the keeper's command line.
+namespace ic.engine.wsl
+
+/// What `wsl.exe --status` exits with where there is no WSL.
+const NOT_INSTALLED: i32 = 50
+
+/// How long a question that boots nothing gets. One asked while WSL shuts down is answered when that is over.
+const QUESTION: std.time.Duration = std.time.seconds(60)
+
+/// WSL is not on this PC. Its Windows features may be on already, as they are between the two halves of our own setup, and
+/// then every wsl.exe command but `--status` opens a window that offers to install WSL and holds the keyboard for a minute.
+/// So nothing else is asked of wsl.exe before this.
+pub fn is_absent() -> bool needs { bounded.Programs } {
+    let .Ok(ran) = try once(["--status"], QUESTION) else { return false }
+    ran.code == .Some(NOT_INSTALLED)
+}
+
+/// The distros this account has (`wsl.exe -l -q`: no banner, one name a line).
+pub fn listed_distros() -> Vec<str> needs { bounded.Programs } fails { ic.Fail } {
+    if is_absent() { fail ic.Fail { said: "WSL is not installed on this PC." } }
+    let ran = try { once(["-l", "-q"], QUESTION)? } catch { e => fail ic.Fail { said: "wsl.exe -l -q: ${e.said}" } }
+    if !ran.success() { fail ic.Fail { said: ic.engine.distro.words_of(ran) } }
+    names_in(ran.stdout)
+}
+
+/// The distros running now (`wsl.exe -l --running -q`); none when WSL says there are none or cannot say.
+pub fn running_distros() -> Vec<str> needs { bounded.Programs } {
+    if is_absent() { return [] }
+    let .Ok(ran) = try once(["-l", "--running", "-q"], QUESTION) else { return [] }
+    if ran.success() { names_in(ran.stdout) } else { [] }
+}
+
+/// The names in what `wsl.exe -l` printed, one a line.
+priv fn names_in(printed: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for line in printed.lines() {
+        let name = line.trim()
+        while name.starts_with("\u{feff}") { name = name["\u{feff}".len()..].clone() }
+        if name.len() > 0 { names.push(name) }
+    }
+    names
+}
+
+pub fn distro_installed(name: str) -> bool needs { bounded.Programs } {
+    let .Ok(names) = try listed_distros() else { return false }
+    names.any({ listed => std.text.eq_ignore_ascii_case(listed, name) })
+}
+
+/// Where WSL keeps, per Windows account, that its "Welcome to Windows Subsystem for Linux" window has been shown.
+const WELCOME_SHOWN_KEY: str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss"
+
+/// Marks WSL's welcome window as already shown, so registering a distro does not open it. WSL's service opens
+/// `wslsettings.exe` with its tour when an account registers its first distro and `OOBEComplete` is not set under
+/// [[WELCOME_SHOWN_KEY]] (`_LaunchOOBEIfNeeded` in microsoft/WSL's LxssUserSession.cpp, 2.4 and newer). On a PC whose
+/// WSL this setup turned on, the first distro is ours (or Docker Desktop's), imported after the restart, so the window
+/// greeted the person at their first sign-in for a WSL they never asked for. Not elevated: the value is this account's,
+/// and an elevated `reg` under another administrator would write that account's instead. Best effort: the worst a
+/// failure costs is the window.
+pub fn skip_welcome() needs { bounded.Programs } {
+    let args: Vec<str> = ["add", WELCOME_SHOWN_KEY, "/v", "OOBEComplete", "/t", "REG_DWORD", "/d", "1", "/f"]
+    let _ = try bounded.Programs.capture(bounded.cmd("reg", args), std.time.seconds(15))
+}
+
+/// How long to leave a WSL service that timed out before asking it once more.
+const AGAIN_AFTER: std.time.Duration = std.time.seconds(2)
+
+/// `wsl.exe <args>`, bounded. A call the WSL service timed out on never reached the distro, and is made once more (one `--exec` of several in a row answered `Wsl/Service/WSAETIMEDOUT` while
+/// the PC's WSL was busy, and the same call a moment later ran).
+pub fn run_wsl(args: [str], limit: std.time.Duration) -> bounded.Captured
+    needs { bounded.Programs, std.sys.Clock } fails { ic.Fail }
+{
+    let first = once(args, limit)?
+    if first.success() || !service_timed_out(first.stdout, first.stderr) { return first }
+    std.sys.Clock.sleep(AGAIN_AFTER)
+    once(args, limit)?
+}
+
+/// [[run_wsl]] for a question whose caller has no clock to wait on: the second asking comes at once.
+pub fn run_at_once(args: [str], limit: std.time.Duration) -> bounded.Captured
+    needs { bounded.Programs } fails { ic.Fail }
+{
+    let first = once(args, limit)?
+    if first.success() || !service_timed_out(first.stdout, first.stderr) { return first }
+    once(args, limit)?
+}
+
+priv fn once(args: [str], limit: std.time.Duration) -> bounded.Captured needs { bounded.Programs } fails { ic.Fail } {
+    let ran = ic.docker.bounded_run(bounded.cmd("wsl.exe", args.to_vec()), limit)?
+    if ran.timed_out && ran.stdout.len() == 0 && ran.stderr.len() == 0 {
+        ran.stderr = "WSL did not answer within ${ic.util.seconds(limit)} seconds. Try again when this PC is less busy."
+    }
+    ran
+}
+
+/// Whether wsl.exe said its service timed out before the command ran.
+pub fn service_timed_out(stdout: str, stderr: str) -> bool {
+    stdout.contains("Wsl/Service/WSAETIMEDOUT") || stderr.contains("Wsl/Service/WSAETIMEDOUT")
+}
+
+/// The keeper's command line, which `ic engine start` starts hidden and detached.
+pub fn keeper_argv(distro: str, port: u16) -> Vec<str> {
+    ["wsl.exe", "-d", "$distro", "-u", "root", "--exec", "/usr/local/bin/intentic-engine", "$port"]
+}

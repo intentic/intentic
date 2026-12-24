@@ -1,0 +1,145 @@
+/// WHY THE SANDBOX IS ABOUT TO GO DOWN, told to the sandbox before it does. From inside, a restart ic makes reads like
+/// any other: the daemon's next boot finds itself started again and cannot tell a person's `ic sandbox restart` from
+/// the keeper's repair, an update, or a crash, and an agent reading the sandbox's logs afterwards cannot either (in one
+/// incident ic on Windows and ic in WSL both kept the same sandbox, and nothing said which restarted it or why). So
+/// before ic stops, restarts or recreates a running sandbox it leaves `/history/logs/restart-intent.json` on the
+/// sandbox's own volume: who acted (`ic`, or `keeper` when the machine agent's unattended round ran it), on which
+/// machine and which side of it, what it is about to do, and the specific reason, down to the check that failed and
+/// what it found. The daemon reads it on its next boot and records the restart against it; `ic sandbox doctor --json`
+/// shows the last one.
+///
+/// Best-effort and bounded by construction: the act is the point, so a container too wedged to take the file costs at
+/// most a few seconds and never the act itself.
+namespace ic.sandbox.intent
+
+pub const FILE: str = "/history/logs/restart-intent.json"
+
+/// How long leaving the file may hold up the act it explains.
+const BUDGET: std.time.Duration = std.time.seconds(3)
+
+/// The longest reason written: a sentence and its evidence, never a log.
+const REASON_MAX: u64 = 1000
+
+/// What ic is about to do to the container, in the file's words.
+@derive(Copy, Eq, Show)
+pub enum Action {
+    Restart,
+    Stop,
+    Update,
+    /// Onto another version that is not the channel's newest: a rollback, or going back from a failed update.
+    Swap,
+    Reshape,
+    /// The same sandbox, set up again (a connect that replaces it).
+    Recreate,
+    Rebuild,
+}
+
+pub fn Action.wire(action: Action) -> str {
+    match action {
+        .Restart => "restart",
+        .Stop => "stop",
+        .Update => "update",
+        .Swap => "swap",
+        .Reshape => "reshape",
+        .Recreate => "recreate",
+        .Rebuild => "rebuild",
+    }
+}
+
+/// Who ic says acted: the machine agent's unattended round, or a run of its own. The contract's `RESTART_INITIATORS`
+/// holds both (golden/host-files.json).
+pub const BY_KEEPER: str = "keeper"
+pub const BY_IC: str = "ic"
+
+/// Why the act a caller is about to start happens, said by whoever knows it (the fix engine knows which check failed
+/// and what it found; the verb it calls only knows its own name).
+@derive(Eq, Show)
+pub struct Why {
+    reason: str
+    checks: Vec<str> = []
+}
+
+/// The reason every intent of this run gives instead of its verb's own sentence, while one is held ([[hold]]).
+pub shareable service Because {
+    fn held() -> Option<Why>;
+    /// Holds this one from here on, and answers the one held before.
+    fn put(why: Option<Why>) -> Option<Why>;
+}
+
+pub layer Because.OfRun: Because needs {} {
+    let kept: std.sync.Shared<std.sync.Mutex<Option<Why>>> = std.sync.Shared.new_mutex<Option<Why>>(.None)
+
+    fn held() -> Option<Why> { kept.with_mutex { why => why.clone() } }
+    fn put(why: Option<Why>) -> Option<Why> {
+        kept.with_mutex { mut now =>
+            let before = now.clone()
+            now = why.clone()
+            before
+        }
+    }
+}
+
+/// A reason held, until [[Reason.release]] puts back the one before it.
+pub linear struct Reason { before: Option<Why> }
+
+/// Holds a reason. The innermost holder knows best (the probation watch's own going back, inside the fix engine's
+/// repair that ran it).
+///
+/// ```blood
+/// let reason = ic.sandbox.intent.hold("…", ["container"])
+/// defer reason.release()
+/// ```
+pub fn hold(reason: str, checks: [str]) -> Reason needs { Because } {
+    Reason { before: Because.put(.Some(Why { reason: reason.clone(), checks: checks.to_vec() })) }
+}
+
+pub fn Reason.release(move reason: Reason) needs { Because } {
+    let Reason { before } = move reason
+    let _ = Because.put(before)
+}
+
+/// The side of the machine this ic runs on, in the file's words: `windows`, `wsl` (any distro, or WSL unnamed), `mac`,
+/// or `linux`; the contract's `RESTART_SIDES`.
+pub fn side_word(platform: str, env: Option<str>) -> str {
+    if platform == "windows" { return "windows" }
+    if env is .Some(name) {
+        if name == "macos" { return "mac" }
+        if name == "linux" { return "linux" }
+    }
+    // Inside WSL the environment is the distro's name, or unknown when WSL did not start the process itself.
+    if platform == "linux" { "wsl" } else { "linux" }
+}
+
+/// The file's JSON, its moment left for [[ic.sandbox.inside]] to fill in.
+pub fn body(action: Action, why: Why, by: str, host: str, side: str) -> std.json.Value {
+    let reason = why.reason.trim()
+    if reason.char_count() > REASON_MAX { reason = ic.util.clip(reason, REASON_MAX - 1) }
+    let fields: Vec<(str, std.json.Value)> = [
+        ("at", ic.json.str(ic.sandbox.inside.NOW_ISO)),
+        ("by", ic.json.str(by)),
+        ("host", ic.json.str(host)),
+        ("side", ic.json.str(side)),
+        ("action", ic.json.str(action.wire())),
+        ("reason", ic.json.str(reason)),
+    ]
+    if why.checks.len() > 0 { fields.push(("checks", ic.json.strings(why.checks))) }
+    ic.json.object(fields)
+}
+
+/// Before ic stops, restarts or recreates `container`: says why, on its volume. `reason` is the verb's own sentence,
+/// used when no caller holds a more specific one ([[hold]]). Nothing for a container that does not exist. Answers
+/// whether the file was left.
+pub fn leave(container: str, action: Action, reason: str) -> bool
+    needs { Because, ic.docker.Cli, ic.sandbox.Asked, std.sys.Clock, std.sys.Fs }
+{
+    let why = Because.held() ?? Why { reason: reason.clone() }
+    let by = if ic.sandbox.Asked.manner().by_keeper { BY_KEEPER } else { BY_IC }
+    let here = ic.sandbox.side.here()
+    let written = body(action, why, by, ic.sandbox.connect.machine_label(), side_word(here.platform, here.env))
+    ic.sandbox.inside.write_stamped_within(container, FILE, written, BUDGET) is .Some(_)
+}
+
+/// The last intent left on a sandbox's volume, for `ic sandbox doctor --json`; `.None` when there is none to read.
+pub fn last(container: str) -> Option<std.json.Value> needs { ic.docker.Cli, std.sys.Fs } {
+    if ic.sandbox.inside.read(container, FILE) is .Found { value } { .Some(value.clone()) } else { .None }
+}

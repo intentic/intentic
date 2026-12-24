@@ -1,8 +1,8 @@
 import { createHmac } from "node:crypto";
 import { mediaMessage, mintMediaToken } from "./media-token.js";
 
-// The token is checked by castd, in Rust: the only proof the two halves agree is castd's own test vector
-// (_sandbox/castd/src/token.rs), computed there independently with Node's crypto. Both vectors are copied here as castd
+// The token is checked by castd, in Blood: the only proof the two halves agree is castd's own test vector
+// (_sandbox/castd/crates/cast-core/src/token_tests.blood), computed there independently with Node's crypto. Both vectors are copied here as castd
 // states them, since castd's source is another crate and this suite cannot read it at run time.
 const KEY = Buffer.from("castd-test-key", "ascii");
 const TOKEN = "eyJzIjoiYnJvd3Nlci1vd24iLCJleHAiOjE4OTM0NTYwMDAwMDAsInJvIjpmYWxzZX0.YKTUvxiTZMF1qntsiKCawvxUDDzjYqLIgo9u7ovM2yU";

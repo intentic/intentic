@@ -1,0 +1,409 @@
+/// The argument surface: the shims, the platform's cards, the desktop app and the machine agent build command lines
+/// against it.
+namespace ic.commands
+
+/// The command a line stands for, its words apart at the spaces. `.None` for a line that is refused.
+priv fn read(line: str) -> Option<Command> needs { std.sys.Env } {
+    let words = [std.bytes.of_str(word) for word in line.split(" ") if word.len() > 0]
+    read_words(words)
+}
+
+priv fn read_words(words: Vec<Vec<u8>>) -> Option<Command> needs { std.sys.Env } {
+    let matches = (try ic.cli.parse(root("0.0.0"), "ic", words)).ok()?
+    (try Command.read(matches, 0)).ok()
+}
+
+/// The sandbox verb of a line.
+priv fn verb(line: str) -> Option<Sandbox> needs { std.sys.Env } {
+    if read("sandbox $line") is .Some(.Sandbox(found)) { .Some(found.clone()) } else { .None }
+}
+
+/// The first of these lines that is not refused, empty when all are.
+priv fn accepted(lines: [str]) -> str needs { std.sys.Env } {
+    for line in lines { if read(line) is .Some(_) { return line.clone() } }
+    ""
+}
+
+/// The first of these lines that is refused, empty when none is.
+priv fn refused(lines: [str]) -> str needs { std.sys.Env } {
+    for line in lines { if read(line) is .None { return line.clone() } }
+    ""
+}
+
+test "a rebuild and an apply need the slug and the hash" {
+    // The hash is the TRUST ANCHOR: the overlay lives on a volume the agent can write, so only content that still
+    // hashes to what the owner reviewed may be built. Optional would defeat the whole check.
+    provide { std.sys.Env.Test } {
+        assert verb("rebuild abc123 deadbeef")
+            == .Some(.Rebuild { slug: "abc123", hash: "deadbeef", skip_preflight: false, no_resume: false })
+        assert verb("apply abc123 deadbeef") == .Some(.Apply { slug: "abc123", hash: "deadbeef" })
+        assert accepted(["sandbox rebuild abc123", "sandbox rebuild", "sandbox apply abc123"]) == ""
+    }
+}
+
+test "preparing takes the same shape as updating because it is the same flow stopped early" {
+    // The card and the connected-device agent build `prepare` and `update` command lines from one place; an argument
+    // that binds differently between them would download for one channel and swap onto another.
+    provide { std.sys.Env.Test } {
+        assert verb("prepare abc123 --channel beta")
+            == .Some(.Prepare { slug: .Some("abc123"), channel: .Some("beta"), auto: false })
+        assert accepted(["sandbox prepare abc123 --channel", "sandbox prepare extra extra2"]) == ""
+        // The machine agent's background tick. `--auto` softens refusals into skips, so a verb that ACCEPTED it while
+        // ignoring it would run unattended with the attended flow's behaviour, worse than a parse error.
+        let unattended: Option<Sandbox> = .Some(.Prepare { slug: .Some("abc123"), channel: .None, auto: true })
+        assert verb("prepare abc123 --auto") == unattended
+        assert verb("prepare --auto abc123") == unattended
+        assert read("sandbox update abc123 --auto") is .None
+    }
+}
+
+test "the slug is optional exactly where one sandbox can be inferred" {
+    // update, rollback, dev and prepare fall back to detecting the single sandbox; rebuild never does (it is always
+    // handed a specific slug by the Environment card).
+    provide { std.sys.Env.Test } {
+        for word in ["update", "rollback", "dev", "prepare", "start", "stop", "restart"] {
+            assert refused(["sandbox $word", "sandbox $word abc123"]) == ""
+            assert read("sandbox $word a b") is .None
+        }
+        assert verb("stop abc123") == .Some(.Stop { slug: .Some("abc123"), resume: false })
+        assert verb("list --json") == .Some(.List { json: true })
+        assert verb("list") == .Some(.List { json: false })
+    }
+}
+
+test "update takes a channel by name and refuses a bare one" {
+    provide { std.sys.Env.Test } {
+        let onto: Option<str> = .Some("core-stable")
+        // The guard that refuses to update a checkout-built sandbox is only lifted by asking for it, and so is the
+        // pre-flight's refusal.
+        assert verb("update abc123 --channel core-stable") == .Some(.Update {
+            slug: .Some("abc123"),
+            channel: onto,
+            force: false,
+            skip_preflight: false,
+            no_resume: false,
+            recreate: false,
+        })
+        assert verb("update abc123 --force") is .Some(.Update { force: true, .. })
+        assert accepted([
+            "sandbox update abc123 --channel",
+            "sandbox update abc123 --force yes",
+            "sandbox update abc --to 1.0.0",
+        ]) == ""
+    }
+}
+
+/// Whether a line skips the pre-flight, on the verbs that have one.
+priv fn skips(line: str) -> Option<bool> needs { std.sys.Env } {
+    match verb(line)? {
+        .Update { skip_preflight, .. } => .Some(skip_preflight),
+        .Rebuild { skip_preflight, .. } => .Some(skip_preflight),
+        .Rollback { skip_preflight, .. } => .Some(skip_preflight),
+        .Dev { skip_preflight, .. } => .Some(skip_preflight),
+        .Reshape { skip_preflight, .. } => .Some(skip_preflight),
+        _ => .None,
+    }
+}
+
+/// `--skip-preflight` lifts a refusal that protects the owner's data, so it binds on every verb that swaps and on
+/// nothing that does not.
+test "skip preflight is a bare flag on every swap and never implied" {
+    provide { std.sys.Env.Test } {
+        for line in [
+            "update abc123",
+            "rollback abc123",
+            "dev abc123",
+            "rebuild abc123 deadbeef",
+            "reshape abc123 --memory 12g",
+        ] {
+            assert skips(line) == .Some(false)
+            assert skips("$line --skip-preflight") == .Some(true)
+            // A bare flag: it must not swallow a value, nor the slug beside it when it comes first.
+            assert read("sandbox $line --skip-preflight yes") is .None
+        }
+        assert skips("update --skip-preflight abc123") == .Some(true)
+        // A bare reshape applies what is saved, which is a restart, so it takes the flag.
+        assert skips("reshape abc123 --skip-preflight") == .Some(true)
+        assert accepted([
+            // A prepare never swaps, so there is nothing to skip; accepting the flag would be a promise it ignores.
+            "sandbox prepare abc123 --skip-preflight",
+            // Neither does a reshape that only saves or forgets an ask.
+            "sandbox reshape abc123 --memory 12g --later --skip-preflight",
+            "sandbox reshape abc123 --forget --skip-preflight",
+        ]) == ""
+    }
+}
+
+test "connect takes the setup code by its place and consent as a flag" {
+    provide { std.sys.Env.Test } {
+        let code = "abc123"
+        // -y answers the other-sandboxes question only; reinstalling one that exists takes its own flag.
+        assert verb("connect abc123 -y") == .Some(.Connect { setup_code: .Some(code), yes: true, replace: false })
+        // The desktop app and the shims both pass -y; --force is the historical alias the scripts accepted.
+        assert verb("connect abc --force") is .Some(.Connect { yes: true, .. })
+        // A codeless connect is legal: the headless path carries CONNECT_TOKEN in the env instead.
+        assert verb("connect") is .Some(.Connect { setup_code: .None, yes: false, .. })
+    }
+}
+
+/// A SETUP CODE IS A VALUE, WHATEVER IT STARTS WITH: the shims pass it behind `--` so it stays one.
+test "connect takes a code that begins with a hyphen after the end of flags marker" {
+    provide { std.sys.Env.Test } {
+        // Bare, a code like this is argv this parser is right to refuse: it cannot tell it from a flag.
+        assert read("sandbox connect -Tq9xk -y") is .None
+        let code: Option<str> = .Some("-Tq9xk")
+        assert verb("connect -y -- -Tq9xk") == .Some(.Connect { setup_code: code.clone(), yes: true, replace: false })
+        // The machine agent's reconnect (icConnectArgs in @intentic/machine).
+        assert verb("connect -y --replace -- -Tq9xk")
+            == .Some(.Connect { setup_code: code, yes: true, replace: true })
+        // Behind `--` it is the code, not the flag.
+        assert verb("connect -- --replace")
+            == .Some(.Connect { setup_code: .Some("--replace"), yes: false, replace: false })
+    }
+}
+
+test "remove takes many slugs and its destructive flags are explicit" {
+    provide { std.sys.Env.Test } {
+        // The week of recovery is what a removal gives by default; only --now takes it away. And naming slugs must
+        // never widen into --all: that is the difference between removing two sandboxes and every sandbox on the
+        // machine.
+        assert verb("remove a b --agent-auth -y") == .Some(.Remove {
+            slugs: ["a", "b"],
+            all: false,
+            yes: true,
+            agent_auth: true,
+            now: false,
+            confirm: .None,
+        })
+        // -a is --all, and neither is implied by anything: every one of these deletes data.
+        assert verb("remove -a") is .Some(.Remove { all: true, agent_auth: false, yes: false, .. })
+        // A bare `remove` is the interactive picker, not an error.
+        assert verb("remove") is .Some(.Remove { .. })
+        assert verb("remove a --now") is .Some(.Remove { now: true, confirm: .None, .. })
+        // --confirm answers the typed confirmation for --now with nobody there.
+        assert verb("remove a --now --confirm a") is .Some(.Remove { now: true, confirm: .Some(_), .. })
+    }
+}
+
+test "restore and purge are separate verbs" {
+    provide { std.sys.Env.Test } {
+        assert verb("restore abc -y") == .Some(.Restore { slug: .Some("abc"), yes: true })
+        // A bare `restore` is the picker over what is still recoverable.
+        assert verb("restore") == .Some(.Restore { slug: .None, yes: false })
+        // Purge ends the window early, and like every other data deletion it is never implied.
+        assert verb("purge abc") == .Some(.Purge { slugs: ["abc"], all: false, yes: false, confirm: .None })
+        assert verb("purge -a") is .Some(.Purge { all: true, .. })
+        assert verb("purge abc --confirm abc")
+            == .Some(.Purge { slugs: ["abc"], all: false, yes: false, confirm: .Some("abc") })
+    }
+}
+
+test "logs takes an optional slug and a tail" {
+    provide { std.sys.Env.Test } {
+        assert verb("logs work --tail 50") == .Some(.Logs { slug: .Some("work"), tail: 50 })
+        assert verb("logs") == .Some(.Logs { slug: .None, tail: 200 })
+    }
+}
+
+/// What the machine agent's inspect_sandbox sends: the command's own words after the slug and the command, flags and
+/// all, each kept as one argument; `--help` among them is the command's, not ic's.
+test "inspect takes the commands own words after the slug and the command" {
+    provide { std.sys.Env.Test } {
+        for (line, command, own) in [
+            (
+                "agents show glad-falcon-puep --transcript --last 40 --grep two_words",
+                "agents",
+                "show glad-falcon-puep --transcript --last 40 --grep two_words",
+            ),
+            ("diagnostics errors --since 60 --json", "diagnostics", "errors --since 60 --json"),
+            ("agents show --help", "agents", "show --help"),
+            ("agents -- --help", "agents", "--help"),
+            // A `--` the command's own words carry, after the one that ends ic's flags, is the command's.
+            ("agents -- find -- -x", "agents", "find -- -x"),
+            // Bare, it parses, and the allowlist refuses it: the refusal names what is allowed.
+            ("agents", "agents", ""),
+        ] {
+            let args = [word.clone() for word in own.split(" ") if word.len() > 0]
+            assert verb("inspect work $line") == .Some(.Inspect { slug: "work", command: command.clone(), args })
+        }
+        assert accepted(["sandbox inspect", "sandbox inspect work"]) == ""
+    }
+}
+
+test "sleep takes an optional slug and idle minutes and wakes takes json" {
+    provide { std.sys.Env.Test } {
+        assert verb("sleep abc123") == .Some(.Sleep {
+            slug: .Some("abc123"),
+            idle: .None,
+            json: false,
+            source: .Command,
+            reason: .None,
+            unattended: false,
+        })
+        // The machine agent's keeper's own command line.
+        assert verb("sleep --idle 30 --json --source agent") == .Some(.Sleep {
+            slug: .None,
+            idle: .Some(30),
+            json: true,
+            source: .Agent,
+            reason: .None,
+            unattended: false,
+        })
+        // The keeper's sleep for memory: one sandbox, an hour quiet, with why for its record, and an editor left alone
+        // counted as nobody, which only an --idle has a use for.
+        assert verb("sleep abc123 --idle 60 --json --source agent --reason memory --unattended") == .Some(.Sleep {
+            slug: .Some("abc123"),
+            idle: .Some(60),
+            json: true,
+            source: .Agent,
+            reason: .Some("memory"),
+            unattended: true,
+        })
+        assert verb("wakes --json --source agent") == .Some(.Wakes { json: true, source: .Agent, wait: 0 })
+        assert verb("wakes") == .Some(.Wakes { json: false, source: .Command, wait: 0 })
+        // The machine agent's held ask.
+        assert verb("wakes --json --source agent --wait 25") == .Some(.Wakes { json: true, source: .Agent, wait: 25 })
+        assert verb("wakes --wait 0") is .Some(.Wakes { wait: 0, .. })
+        assert accepted([
+            "sandbox sleep --reason",
+            "sandbox sleep abc123 --unattended",
+            "sandbox sleep --idle 0",
+            "sandbox sleep --idle",
+            "sandbox sleep --idle soon",
+            "sandbox sleep a b",
+            "sandbox wakes abc123",
+            "sandbox wakes --wait",
+            "sandbox wakes --wait 26",
+            "sandbox wakes --wait -1",
+            "sandbox wakes --wait soon",
+            "sandbox wakes --wait 1.5",
+        ]) == ""
+    }
+}
+
+test "rollback takes an optional target and the watch and backup verbs parse" {
+    provide { std.sys.Env.Test } {
+        let to: Option<str> = .Some("1.315.0")
+        assert verb("rollback abc --to 1.315.0")
+            == .Some(.Rollback { slug: .Some("abc"), to, skip_preflight: false, no_resume: false })
+        assert read("sandbox rollback abc --to") is .None
+        // The machine agent's own command lines.
+        assert verb("watch --json") == .Some(.Watch { slug: .None, json: true })
+        assert verb("swaps --json") == .Some(.Swaps { json: true })
+        assert verb("backup abc --auto --json") is .Some(.Backup { auto: true, json: true, .. })
+        assert verb("tidy --dry-run") == .Some(.Tidy { dry_run: true, json: false, auto: false })
+    }
+}
+
+test "a drive backup its kit and a restore that creates parse" {
+    provide { std.sys.Env.Test } {
+        assert verb("backup --all --to /mnt/usb --json")
+            == .Some(.Backup { slug: .None, repo: .None, to: .Some("/mnt/usb"), all: true, auto: false, json: true })
+        assert verb("backup abc --repo /mnt/nas/x") is .Some(.Backup { repo: .Some(_), .. })
+        assert verb("backup-delete gone-one --json") == .Some(.BackupDelete { slug: "gone-one", json: true })
+        assert verb("backups-in /mnt/usb --json") == .Some(.BackupsIn { folder: "/mnt/usb", json: true })
+        assert verb("backup-kit --out - --passphrase-stdin") is .Some(.BackupKit { .. })
+        assert verb("backup-kit-open - --passphrase-stdin --json") is .Some(.BackupKitOpen { json: true, .. })
+        assert verb("backup-restore abc --snapshot latest --repo /mnt/usb/abc/repo --create -y --json")
+            is .Some(.BackupRestore { create: true, json: true, yes: true, .. })
+        assert accepted([
+            // --to is not --repo; a slug or --all; --all is a drive backup's; a drive backup is a person's.
+            "sandbox backup abc --to /mnt/usb --repo /x",
+            "sandbox backup abc --all --to /mnt/usb",
+            "sandbox backup --all",
+            "sandbox backup abc --to /mnt/usb --auto",
+            // The passphrase comes on standard input, said.
+            "sandbox backup-kit --out -",
+            // One place to restore to.
+            "sandbox backup-restore abc --snapshot latest --create --into x",
+        ]) == ""
+    }
+}
+
+test "a restore says where the files go and reset owner names its sandbox" {
+    provide { std.sys.Env.Test } {
+        assert refused(["sandbox backup-restore abc --snapshot latest --to /tmp/x"]) == ""
+        let line = "backup-restore abc --snapshot latest --into def --repo s3:host/bucket/abc --key-file /keys/backup-abc.key"
+        assert verb(line) == .Some(.BackupRestore {
+            slug: "abc",
+            snapshot: "latest",
+            to: .None,
+            into: .Some("def"),
+            repo: .Some("s3:host/bucket/abc"),
+            key_file: .Some("/keys/backup-abc.key"),
+            create: false,
+            json: false,
+            yes: false,
+        })
+        // Which backup is never guessed, nor where it goes, nor whose owner is reset; consent is never a default.
+        assert accepted([
+            "sandbox backup-restore abc --snapshot latest",
+            "sandbox backup-restore abc --to /tmp/x",
+            "sandbox reset-owner",
+        ]) == ""
+        assert verb("reset-owner abc") == .Some(.ResetOwner { slug: "abc", yes: false })
+    }
+}
+
+/// A session is a credential: it is always for a named sandbox and always the one JSON line a program reads.
+test "a session names its sandbox and both offline reads answer json" {
+    provide { std.sys.Env.Test } {
+        assert accepted(["sandbox session --json", "sandbox session abc", "sandbox attention"]) == ""
+        assert verb("session abc --json") == .Some(.Session { slug: "abc", json: true })
+        assert verb("attention --json") == .Some(.Attention { json: true })
+    }
+}
+
+/// `open` names a sandbox when the device runs several, and `--print` is the way to take the URL without a browser.
+/// `code` does the same; `--for` only means something with `--lan`, and is minutes.
+test "open and code take an optional sandbox" {
+    provide { std.sys.Env.Test } {
+        assert verb("open") == .Some(.Open { slug: .None, print: false })
+        assert verb("open Work --print") == .Some(.Open { slug: .Some("Work"), print: true })
+        assert verb("code") == .Some(.Code { slug: .None, lan: false, minutes: 60, json: false })
+        assert verb("code Work --lan --for 5 --json")
+            == .Some(.Code { slug: .Some("Work"), lan: true, minutes: 5, json: true })
+        assert accepted([
+            "sandbox code --for 5",
+            "sandbox code --lan --for 0",
+            "sandbox code --lan --for soon",
+        ]) == ""
+    }
+}
+
+test "a verb typo is refused rather than guessed" {
+    // The shims build these command lines; a silently accepted near-miss would run the wrong flow.
+    provide { std.sys.Env.Test } { assert accepted(["sandbox updat abc", "sandbox", ""]) == "" }
+}
+
+/// Every command that takes an argument from the environment, with the variable.
+priv fn readers(spec: ic.cli.Spec, line: str, mut out: Vec<(str, str)>) {
+    for arg in spec.args { if arg.env.len() > 0 { out.push((line.clone(), arg.env.clone())) } }
+    for sub in spec.subs { readers(sub, "$line ${sub.name}".trim(), mut out) }
+}
+
+test "help and a refusal name the variable that is read and never what it holds" {
+    let all: Vec<(str, str)> = []
+    readers(root("0.0.0"), "", mut all)
+    assert all.len() == 3
+    provide { std.sys.Env.Test } {
+        for (line, variable) in all {
+            std.sys.Env.Test.set(variable, "sesame-4711")
+            for (asked, status) in [("$line --help", 0u8), ("$line --no-such-flag", 2)] {
+                let words = [std.bytes.of_str(word) for word in asked.split(" ")]
+                let halt = (try ic.cli.parse(root("0.0.0"), "ic", words)).err().get()?
+                assert halt.status == status
+                assert !halt.text.contains("sesame-4711")
+                assert (status == 0) == halt.text.contains("[env: $variable]")
+            }
+        }
+    }
+}
+
+test "only a door on the network waits for the signal that ends it" {
+    provide { std.sys.Env.Test } {
+        assert read("sandbox code pc --lan").get()?.waits_for_a_signal()
+        assert !read("sandbox code pc").get()?.waits_for_a_signal()
+        assert !read("sandbox list").get()?.waits_for_a_signal()
+    }
+}

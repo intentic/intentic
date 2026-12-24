@@ -1,0 +1,147 @@
+/// OWNERSHIP IS A LEASE, NOT A FACT. The stamp says which side keeps a sandbox, and that side's keeper says, every time
+/// it looks after it, that it still does: `/history/.ic/keeper.json` on the sandbox's own volume, which every side
+/// reads the way it reads the work signal. When the keeping side falls silent (its distro is gone, its agent stopped,
+/// it never ran an ic that writes the file) another side ADOPTS the sandbox for the run it is in: it acts, and says so.
+/// The stamp is not changed by an adoption, so the keeper takes its sandbox back the moment it speaks again; only a
+/// recreate restamps. A missing file counts as silence: a keeper that never wrote one is either gone or on an ic from
+/// before the lease, and both are what adoption is for.
+namespace ic.sandbox.side
+
+/// Where the keeper's heartbeat lives on the volume.
+pub const KEEPER_FILE: str = "/history/.ic/keeper.json"
+
+/// How long a keeper may go without saying so before another side adopts its sandbox: the keeper looks every five
+/// minutes, so this is several of its sweeps missed in a row.
+pub const SILENT_AFTER_MS: u64 = 30 * 60_000
+
+/// The heartbeat a keeper writes, the moment of writing left as the placeholder [[ic.sandbox.inside]] fills in.
+pub fn beat_body(side: Side, machine_id: Option<str>) -> std.json.Value {
+    ic.json.object([
+        ("side", ic.json.str(side.platform)),
+        ("env", ic.json.maybe(side.env)),
+        ("machineId", ic.json.maybe(machine_id)),
+        ("at", ic.json.str(ic.sandbox.inside.NOW)),
+    ])
+}
+
+/// One heartbeat: whose it is, and when it was written, on the container's clock.
+@derive(Eq, Show)
+pub struct Beat {
+    side: Side
+    at: u64
+}
+
+/// A heartbeat read back.
+pub fn beat_of(value: std.json.Value) -> Option<Beat> {
+    let platform = ic.json.text(value, "/side") ?? ""
+    if platform.len() == 0 { return .None }
+    .Some(Beat { side: Side.new(platform, ic.json.text(value, "/env")), at: ic.json.count(value, "/at")? })
+}
+
+/// This machine's id, when its machine agent has one (`~/.intentic/machine/machine-id`).
+pub fn machine_id() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let folder = ic.files.join(ic.logfile.intentic_home(), "machine")
+    let id = ic.files.text(ic.files.join(folder, "machine-id"))?.trim()
+    if id.len() > 0 { .Some(id) } else { .None }
+}
+
+/// Says, on the sandbox's volume, that this side keeps it. Answers the moment written, or `.None` when it could not be.
+pub fn beat(slug: str) -> Option<u64> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    ic.sandbox.inside.write_stamped(ic.sandbox.inside.holder(slug)?, KEEPER_FILE, beat_body(here(), machine_id()))
+}
+
+/// Another side that says, freshly, that it keeps this sandbox too: the heartbeat on the volume is not this side's and
+/// was written within the limit. Two keepers each restarting one sandbox (both sides of a PC on a container neither
+/// side's stamp settles) is what this names, so the log says so instead of two machine agents each restarting it in
+/// silence.
+pub fn rival(read: ic.sandbox.inside.Read, here: Side, now: u64) -> Option<Beat> {
+    let .Found { value } = read else { return .None }
+    let other = beat_of(value)?
+    if !other.side.same(here) && !stale(other.at, now) { .Some(other) } else { .None }
+}
+
+/// The same, asked of the sandbox's volume, for the keeper about to say that it keeps it.
+pub fn rival_keeper(slug: str) -> Option<Beat> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let holder = ic.sandbox.inside.holder(slug)?
+    let read = ic.sandbox.inside.read(holder, KEEPER_FILE)
+    if !(read is .Found { .. }) { return .None }
+    rival(read, here(), ic.sandbox.inside.now_for(holder))
+}
+
+/// A clock that runs behind the writer's is not silence.
+priv fn stale(at: u64, now: u64) -> bool { now > at && now - at > SILENT_AFTER_MS }
+
+/// What the keeper's heartbeat says about it.
+@derive(Copy, Eq, Show)
+pub enum Heard {
+    /// It spoke within the limit.
+    Fresh,
+    /// It has not: since its last heartbeat, or never (`.None`).
+    Silent { since: Option<u64> },
+    /// The heartbeat could not be read, or says something this ic does not understand: never a reason to adopt.
+    Unknown,
+}
+
+/// The keeper's state, from its heartbeat file as read and the clock it was written on. A heartbeat another side wrote
+/// is not the keeper's, and a keeper that never wrote one has been silent all along.
+pub fn heard(read: ic.sandbox.inside.Read, keeper: Side, now: u64) -> Heard {
+    match read {
+        .Missing => .Silent { since: .None },
+        .Unreadable { .. } => .Unknown,
+        .Found { value } => {
+            let .Some(last) = beat_of(value) else { return .Unknown }
+            if !last.side.same(keeper) { return .Silent { since: .None } }
+            if stale(last.at, now) { .Silent { since: .Some(last.at) } } else { .Fresh }
+        },
+    }
+}
+
+/// This side acting, for one run, on a sandbox another side keeps and has stopped looking after.
+@derive(Eq, Show)
+pub struct Adoption {
+    from: Side
+    /// The keeper's last heartbeat; `.None` when it never wrote one.
+    since: Option<u64>
+}
+
+/// The line every unattended verb prints, and the `adopted` value its JSON carries.
+pub fn Adoption.sentence(adoption: Adoption) -> str {
+    let keeper = "adopted: the side that keeps it (${adoption.from.name()})"
+    if adoption.since is .Some(at) { "$keeper has been silent since ${ic.util.utc_minute(at)}." } else { "$keeper has never said it does." }
+}
+
+/// The same, for a `--json` reader.
+pub fn Adoption.json(adoption: Adoption) -> std.json.Value {
+    ic.json.object([
+        ("from", ic.json.str(adoption.from.wire())),
+        ("silentSince", if adoption.since is .Some(at) { ic.json.num(at) } else { std.json.Value.Null }),
+        ("said", ic.json.str(adoption.sentence())),
+    ])
+}
+
+/// Whether an unattended verb acts on a sandbox.
+@derive(Eq, Show)
+pub enum Unattended {
+    /// This side keeps it, or nobody in particular does.
+    Ours,
+    /// Another side keeps it and is looking after it.
+    Theirs { side: Side },
+    /// Another side keeps it and has fallen silent: this run acts on it.
+    Adopted { adoption: Adoption },
+}
+
+/// Asks the keeper's heartbeat whether the side that keeps this sandbox still looks after it. `.None` (leave it) while
+/// it does, when it cannot be told, or when there is no container to read or act on.
+pub fn lease(slug: str, keeper: Side) -> Option<Adoption> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let holder = ic.sandbox.inside.holder(slug)?
+    let read = ic.sandbox.inside.read(holder, KEEPER_FILE)
+    let now = if read is .Found { .. } { ic.sandbox.inside.now_for(holder) } else { ic.util.now_ms() }
+    if heard(read, keeper, now) is .Silent { since } { .Some(Adoption { from: keeper.clone(), since }) } else { .None }
+}
+
+/// Whether an unattended verb acts on this sandbox: what every one of them (fix --auto, prepare --auto, backup --auto,
+/// the watch sweep, tidy) asks first.
+pub fn unattended(slug: str) -> Unattended needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let .Some(keeper) = kept_elsewhere(slug) else { return .Ours }
+    if lease(slug, keeper) is .Some(adoption) { .Adopted { adoption } } else { .Theirs { side: keeper } }
+}

@@ -1,0 +1,23 @@
+namespace cast.frame
+
+test "a frame in memory has its rows where an encoder looks for them" {
+    assert Frame.in_memory(.I420, 32, 32) is .Some(.I420(_))
+    let p: I420 = I420.new(32, 32)
+    assert (p.stride(), p.rows(), p.data.len()) == (48, 32, 48 * 32)
+    p.data[16 * 48] = 7
+    p.data[16 * 48 + 32] = 9
+    p.data[17 * 48 + 32] = 11
+    assert p.y_row(16)[0] == 7
+    assert p.chroma_row(8, false)[0] == 9
+    assert p.chroma_row(8, true)[0] == 11
+    let odd: I420 = I420.new(5, 3)
+    assert (odd.stride(), odd.rows(), odd.chroma_width()) == (8, 4, 3)
+}
+
+test "only the platform makes a native frame" {
+    assert Frame.in_memory(.Native, 1, 1) is .None
+    let f: Frame = .Native(Native { width: 64, height: 48, handle: 3 })
+    assert (f.format(), f.width()) == (Format.Native, 64)
+    let b: Frame = .Bgra(Bgra.new(4, 4))
+    assert (b.format(), b.width()) == (Format.Bgra, 4)
+}

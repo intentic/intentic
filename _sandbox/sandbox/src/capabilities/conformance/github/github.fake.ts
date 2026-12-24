@@ -85,6 +85,12 @@ export const startGithubFake = async (root: string) => {
         const isGit = url.pathname.startsWith(`/${repo}.git/`);
         const body = isGit ? "" : await readBody(request);
         requests.push({ method, path: url.pathname, authorization, headers: JSON.stringify(request.headers), body });
+        // GitHub's API refuses a request that names no client before it reads the token: 403, in plain text.
+        if (!isGit && (request.headers["user-agent"] ?? "") === "") {
+            response.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+            response.end("Request forbidden by administrative rules. Please make sure your request has a User-Agent header.");
+            return;
+        }
         const expected = isGit ? `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}` : `Bearer ${token}`;
         if (authorization !== expected) {
             if (isGit) {

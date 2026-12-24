@@ -1,0 +1,63 @@
+/// What the helper serves besides itself: the monitors of its session, the lock screen's and the admin prompts' desktop
+/// included, and a viewer's input typed there. cast-win does it (`cast.win.helper`, which also says what one caller may have
+/// of it); this puts it behind the helper's pipe.
+namespace remoted.service.windows
+
+/// Where the helper waits, for the tasks that have something to tell it.
+priv shareable service Doorbell { fn is_at(port: u64); }
+
+priv layer Doorbell.Hung: Doorbell, cast.win.helper.Herald needs { Native } {
+    let at: std.sync.Mutex<u64> = std.sync.Mutex.new<u64>(0)
+    fn is_at(port: u64) { at.with({ mut at => at = port }) }
+    fn call() {
+        // While it is held, the helper does not close it.
+        at.with({ mut port => if port != 0 { let _ = Native.port_post(port, OWN, TELLING) } })
+    }
+}
+
+/// cast-win's guests are the pipe's callers.
+pub layer CastScreens: Screens needs { cast.win.helper.Guests, Doorbell } {
+    fn waits_on(port: u64) { Doorbell.is_at(port) }
+    fn joined(caller: u64, peer: u32) fails { Refused } {
+        cast.win.helper.Guests.joined(caller, peer) catch { no => fail Refused { why: no.why.clone() } }
+    }
+    fn said(caller: u64, message: [u8]) fails { Refused } {
+        cast.win.helper.Guests.said(caller, message) catch { no => fail Refused { why: no.why.clone() } }
+    }
+    fn left(caller: u64) { cast.win.helper.Guests.left(caller) }
+    fn answers() -> Vec<Answer> {
+        let all: Vec<Answer> = []
+        for r in cast.win.helper.Guests.replies() {
+            all.push(match r {
+                .Tell { caller, message } => .Tell { caller, message: message.clone() },
+                .SecureAttention => .SecureAttention,
+            })
+        }
+        all
+    }
+}
+
+/// `helper_main` with this computer's screens.
+pub fn screen_helper() -> u32
+    needs { Machine, cast.win.native.Native, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks } {
+    let code: u32 = 0
+    provide { Doorbell.Hung, cast.win.native.Windows } {
+        cast.win.native.start()
+        provide {
+            cast.win.native.Gpus, cast.win.native.Duplicating, cast.win.native.Keys(true), cast.win.native.Peers,
+            cast.win.native.Strip,
+        } {
+            provide { cast.win.helper.Guests.Served } {
+                provide { CastScreens } {
+                    scope {
+                        let working = fork { cast.win.helper.work() }
+                        code = helper_main()
+                        cast.win.helper.end()
+                        working.join_ok()
+                    }
+                }
+            }
+        }
+    }
+    code
+}

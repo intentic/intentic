@@ -1,0 +1,194 @@
+/// Reading the PC: once, changing nothing, in one call.
+namespace ic.prepare.facts
+
+/// The question. ASCII and PowerShell 5.1, which every Windows 10 and 11 still starts as `powershell.exe`.
+///
+/// Every fact that can be unknown is `$null` when it is: `virtualizationFirmware = false` on a PC whose CIM is broken
+/// would send its owner into their BIOS for nothing.
+const PROBE: str = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
+$env:WSL_UTF8 = '1'
+
+$reg = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$cs = Get-CimInstance -ClassName Win32_ComputerSystem
+$cpu = Get-CimInstance -ClassName Win32_Processor | Select-Object -First 1
+$disk = Get-CimInstance -ClassName Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'")
+
+$hyper = $null
+$vmHint = ''
+if ($cs) {
+  if ($null -ne $cs.HypervisorPresent) { $hyper = [bool]$cs.HypervisorPresent }
+  $vmHint = ('' + $cs.Manufacturer + ' ' + $cs.Model).ToLower()
+}
+
+$virt = $null
+$slat = $null
+# Null, not zero: 0 is a REAL architecture in this enumeration (32-bit x86), so a machine that would not
+# answer must not arrive looking like an old Pentium.
+$arch = $null
+if ($cpu) {
+  if ($null -ne $cpu.VirtualizationFirmwareEnabled) { $virt = [bool]$cpu.VirtualizationFirmwareEnabled }
+  if ($null -ne $cpu.SecondLevelAddressTranslationExtensions) { $slat = [bool]$cpu.SecondLevelAddressTranslationExtensions }
+  $arch = [int]$cpu.Architecture
+}
+
+$wslStatus = ''
+$wslOk = $false
+$wslVersion = ''
+if (Get-Command wsl.exe -ErrorAction SilentlyContinue) {
+  $wslStatus = (wsl.exe --status 2>&1 | Out-String)
+  $wslOk = ($LASTEXITCODE -eq 0)
+  # Only a WSL that works is asked its version. Without the WSL that updates itself, the question opens a window that
+  # offers to install it and waits a minute for a key.
+  if ($wslOk) {
+    $v = (wsl.exe --version 2>&1 | Out-String)
+    if ($LASTEXITCODE -eq 0) { $wslVersion = $v }
+  }
+}
+
+# Two keys, and which one is set matters: Component Based Servicing is a Windows feature turned on or off and
+# waiting for the restart (what turning WSL2 on leaves behind); Windows Update's is its own updates.
+$servicing = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+$pending = $servicing -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+
+# WHERE DOCKER DESKTOP IS: the shared discovery (docker_host.desktop_app.LOCATE), which leaves $dd and $ddVer.
+%LOCATE_DOCKER_DESKTOP%
+
+# Two names for one feature. `LxssManager` is the in-box WSL's service; the modern WSL that ships as a Store
+# package registers `WslService` instead and does NOT create the old one. Asking only for `LxssManager` reads a
+# perfectly good WSL 2.7 machine as "WSL is switched off".
+$wslService = $false
+foreach ($name in @('WslService', 'LxssManager')) {
+  if (Get-Service -Name $name) { $wslService = $true }
+}
+
+$groups = (whoami.exe /groups 2>&1 | Out-String)
+$admin = $false
+try {
+  $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+  $admin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+} catch { }
+
+# TWO DIFFERENT QUESTIONS ABOUT ONE GROUP, and the whole reason this block exists.
+#
+# `$groups` above is the LOGIN TOKEN, which is issued once at sign-in and never revised. The roster below is
+# the group as it stands right now. They disagree for exactly as long as it takes somebody to sign out and
+# back in - and Docker Desktop's own installer adds whoever ran it, so on a machine that has just installed
+# Docker they disagree every time. Asking for administrator to add an account that is already there is a UAC
+# prompt that cannot change anything; asking the user to sign out is the fix that works.
+#
+# Reading a local group needs no administrator, which is what makes this safe to ask before consent.
+$me = ([string](whoami.exe)).Trim()
+$short = $me
+if ($me.Contains('\')) { $short = $me.Split('\')[-1] }
+$roster = @()
+foreach ($line in (net.exe localgroup docker-users 2>&1)) { $roster += ([string]$line).Trim() }
+$inGroup = (($roster -contains $me) -or ($roster -contains $short))
+
+$free = $null
+if ($disk -and $disk.FreeSpace) { $free = [int64]([math]::Floor($disk.FreeSpace / 1GB)) }
+
+$memoryBytes = $null
+$cpus = $null
+if ($cs -and $cs.TotalPhysicalMemory) { $memoryBytes = [int64]$cs.TotalPhysicalMemory }
+if ($cpu -and $cpu.NumberOfLogicalProcessors) { $cpus = [int32]$cpu.NumberOfLogicalProcessors }
+
+$sMode = $null
+$policy = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue
+if ($policy -and ($null -ne $policy.SkuPolicyRequired)) { $sMode = [bool]($policy.SkuPolicyRequired -eq 1) }
+
+@{
+  build = [int]$reg.CurrentBuildNumber
+  displayVersion = [string]$reg.DisplayVersion
+  productName = [string]$reg.ProductName
+  editionId = [string]$reg.EditionID
+  arch = $arch
+  hypervisorPresent = $hyper
+  virtualizationFirmware = $virt
+  slat = $slat
+  vmHint = $vmHint
+  serviceVmcompute = [bool](Get-Service -Name vmcompute)
+  serviceWsl = $wslService
+  wslStatusOk = $wslOk
+  wslStatus = $wslStatus
+  wslVersion = $wslVersion
+  rebootPending = $pending
+  servicingRebootPending = [bool]$servicing
+  elevated = $admin
+  winget = [bool](Get-Command winget.exe)
+  dockerDesktopPath = $dd
+  dockerDesktopVersion = $ddVer
+  inDockerUsers = ($groups -match 'docker-users')
+  inDockerUsersGroup = [bool]$inGroup
+  freeGib = $free
+  memoryBytes = $memoryBytes
+  cpus = $cpus
+  windowsSMode = $sMode
+  user = [string]$env:USERNAME
+  userQualified = $me
+} | ConvertTo-Json -Compress
+"#
+
+/// How long the PC has to describe itself. A WSL that stopped answering holds `wsl --status` for good.
+pub const LIMIT: std.time.Duration = std.time.seconds(180)
+
+/// [[PROBE]] with Docker Desktop's discovery in its place: the one the desktop app and ic's repairs run too.
+fn probe_script() -> str { PROBE.replace("%LOCATE_DOCKER_DESKTOP%", docker_host.desktop_app.LOCATE) }
+
+/// The PC's own report, read. Fails with why.
+fn parse(json: str) -> ic.prepare.plan.Facts fails { ic.Fail } {
+    let text = json.trim()
+    let facts = try { jsonx.decode<ic.prepare.plan.Facts>(text)? } catch {
+        bad => fail ic.Fail { said: "could not read this device's own report: ${bad.describe(text)}" },
+    }
+    // Older WSL prints UTF-16 whatever it is asked for, which arrives with NULs all through it.
+    facts.wsl_status = ic.util.trimmed(facts.wsl_status.replace("\0", ""))
+    facts.wsl_version = ic.util.trimmed(facts.wsl_version.replace("\0", ""))
+    facts
+}
+
+/// Asks this PC about itself, and adds what ic knows of docker and the engines.
+pub fn read(limit: std.time.Duration) -> ic.prepare.plan.Facts needs { ic.Device } fails { ic.Fail } {
+    let output = ic.prepare.shell.run(probe_script(), limit)
+    if output.stdout.trim().len() == 0 {
+        let why = output.stderr.trim()
+        fail ic.Fail { said: "could not read this device's configuration${if why.len() > 0 { ": $why" } else { "" }}" }
+    }
+    let facts = parse(output.stdout)?
+    docker(mut facts)
+    engines(mut facts)
+    facts
+}
+
+priv fn docker(mut facts: ic.prepare.plan.Facts) needs { ic.docker.Cli } {
+    facts.docker_cli = ic.docker.cli_present()
+    if !facts.docker_cli { return }
+    match ic.docker.engine(ic.docker.ENGINE_PROBE) {
+        .Up { os } => {
+            facts.docker_daemon = true
+            facts.docker_server_os = .Some(os)
+        },
+        .Denied { .. } => facts.docker_denied = true,
+        _ => (),
+    }
+}
+
+/// Which engine this PC's sandboxes go on, and where that one is.
+priv fn engines(mut facts: ic.prepare.plan.Facts) needs { ic.Device } {
+    let seen = ic.engine.choice.facts(facts.docker_desktop_path.len() > 0)
+    facts.engine = ic.engine.choice.for_new_setup(seen)
+    let record = ic_client.engine.EngineRecord.load()
+    let active = if record is .Some(ours) { ours.is_active() } else { false }
+    let in_use: ic.engine.Kind = if active { .Intentic } else { .DockerDesktop }
+    if facts.engine is .Intentic {
+        let status = ic.engine.running.status()
+        // The distro alone is an engine whose install was cut off: installing again goes on where that one stopped, and
+        // starting it cannot.
+        facts.engine_installed = status.installed && (if record is .Some(ours) { ours.is_ours() } else { false })
+        facts.engine_running = status.running
+        facts.move_first = ic.engine.choice.move_first(seen, facts.engine, in_use)
+    } else {
+        facts.bring_your_own = ic.engine.choice.bring_your_own(in_use)
+    }
+}

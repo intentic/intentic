@@ -1,0 +1,131 @@
+/// How the person's remoted reaches the helper: the pipe of its own session, the secret the service wrote for this user, and
+/// a check that the pipe's server runs from the service's own binary, which only an administrator can write.
+namespace remoted.service.windows
+
+/// How long the helper has to answer one message.
+pub const ANSWER_PATIENCE: u64 = 10_000_000_000
+
+/// Connects to a pipe of the helper's in this session, waiting `wait_ms` for its next instance, and checks who made it and
+/// who serves it before a word is said.
+///
+/// A process of the user may not ask a SYSTEM process's session; the pipe's name is the session's.
+pub fn reach(port: Port, key: u64, name: str, wait_ms: u32, at: Place) -> Pipe needs { Native, terminals.Native, std.sys.Process } fails { Refused } {
+    let pipe: Pipe = try { Pipe.join(port, key, name, wait_ms)? } catch { why => fail Refused { why: "$name: ${why.said()}" } }
+    let checked = try pipe.check_server(at)
+    if checked.err() is .Some(no) {
+        pipe.close()
+        fail no
+    }
+    // Known to be the helper, which may tell a whole pointer's picture.
+    pipe.most = MESSAGE_MOST
+    pipe
+}
+
+priv fn Pipe.check_server(p: Pipe, at: Place) needs { Native, terminals.Native, std.sys.Process } fails { Refused } {
+    let .Some(pid) = p.peer() else { fail Refused { why: "its process is unknown" } }
+    // The service's helper runs as SYSTEM.
+    if !at.is_by_hand {
+        let .Some(owner) = p.owner() else { fail Refused { why: "the pipe's owner is unknown" } }
+        if !SERVICE_OWNERS.any(|one| one == owner) { fail Refused { why: "the pipe is owned by $owner, not by the service" } }
+    }
+    let ours: Option<u32> = session_of(std.sys.Process.pid())
+    if session_of(pid) is .Some(theirs) && ours is .Some(mine) && theirs != mine {
+        fail Refused { why: "the helper (process $pid) is in session $theirs, not $mine" }
+    }
+    let wanted: str = binary_in(at.home)
+    let image: Option<str> = image_of(pid)
+    if image is .Some(theirs) && !remoted.service.command_line.same_path(theirs, wanted) {
+        fail Refused { why: "the pipe's server runs $theirs rather than the service's $wanted" }
+    }
+    // A SYSTEM process the user may not open cannot be asked: the owner check stands for it.
+    if image is .None && at.is_by_hand { fail Refused { why: "the helper's image (process $pid) is unknown" } }
+}
+
+/// The secret the service wrote for this user.
+pub fn read_secret(at: Place) -> str needs { std.sys.Fs } fails { Refused } {
+    let read: Vec<u8> = try { std.sys.Fs.read("${at.home}\\secret")? } catch {
+        why => fail Refused { why: "the service's secret: ${why.kind.message()}" },
+    }
+    std.text.from_utf8_lossy(read).trim().clone()
+}
+
+/// The next message on a pipe, waiting until `until` for it, on a port that nothing else is told on.
+pub fn Pipe.hear_message(mut p: Pipe, port: Port, until: Option<u64>) -> Vec<u8> needs { Native, terminals.Native, std.sys.Clock } fails { Refused } {
+    loop {
+        if p.next() is .Some(message) { return message }
+        if p.over is .Some(why) { fail Refused { why: why.clone() } }
+        let .Some(told) = port.wait(until) else { fail Refused { why: "it did not answer in time" } }
+        p.hear(told)
+    }
+}
+
+/// A helper that welcomed this process.
+pub linear struct Met {
+    pub pipe: Pipe
+    /// remoted's version there.
+    pub version: str
+}
+
+/// The desktop pipe of this session's helper, once it was checked and welcomed this process.
+pub fn meet(port: Port, key: u64, at: Place) -> Met needs { Native, terminals.Native, std.sys.Process, std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let secret: str = read_secret(at)?
+    let pipe: Pipe = reach(port, key, pipe_name(own_session()), 200, at)?
+    match (try pipe.say_hello(port, secret)) {
+        .Ok(version) => Met { pipe: move pipe, version },
+        .Err(no) => {
+            pipe.close()
+            fail no
+        },
+    }
+}
+
+/// The helper's version.
+priv fn Pipe.say_hello(mut p: Pipe, port: Port, secret: str) -> str needs { Native, terminals.Native, std.sys.Clock } fails { Refused } {
+    p.send(jsonx.encode(ToHelper.Hello { protocol: DESKTOP_PROTOCOL, secret: secret.clone() }))
+    let answer: Vec<u8> = p.hear_message(port, .Some(std.sys.Clock.now() + ANSWER_PATIENCE))?
+    let read = try jsonx.decode<FromHelper>(answer)
+    match read.ok() {
+        .Some(.Welcome { protocol, version }) => {
+            if protocol != DESKTOP_PROTOCOL {
+                fail Refused { why: "the helper ($version) speaks protocol $protocol, this remoted $DESKTOP_PROTOCOL: set the service up again" }
+            }
+            version.clone()
+        },
+        .Some(.Refused { why }) => fail Refused { why: "the helper refused: $why" },
+        _ => fail Refused { why: "the helper answered something other than a welcome" },
+    }
+}
+
+/// Whether a helper serves this session's screen now. Nothing is opened.
+pub fn is_present() -> bool needs { Native, std.sys.Process, std.sys.Env } {
+    std.sys.Env.var("INTENTIC_REMOTED_NO_HELPER") is .None && is_served(pipe_name(own_session()))
+}
+
+/// Asks the running service, through the helper of this session, to remove itself (no administrator needed: it only takes
+/// away), and waits up to 15 s for it to go.
+pub fn uninstall_through_helper() needs { Machine } fails { Refused } {
+    if service_state() is .None { return }
+    if std.sys.Env.var("INTENTIC_REMOTED_NO_HELPER") is .Some(_) { fail Refused { why: "the helper is switched off here" } }
+    let port: Port = try { Port.open()? } catch { why => fail Refused { why: "a completion port: ${why.said()}" } }
+    let asked = try ask_to_go(port)
+    port.close()
+    asked?
+    if !wait_deleted(seconds(15)) { fail Refused { why: "the service did not go within 15 s" } }
+    // The folder goes a few seconds after the service ended (a `cmd` it left deletes it): waited for, 5 s at most.
+    let home: str = home()
+    let _ = Native.is_gone_within(wide(home), wide(parent_of(home)), 5000)
+}
+
+priv fn ask_to_go(port: Port) needs { Machine } fails { Refused } {
+    let met: Met = try { meet(port, 1, place())? } catch {
+        Refused { why } => {
+            remoted.log.warn("remoted::service::windows::finder", "the lock screen and admin prompts helper: $why")
+            fail Refused { why: "the helper is not reachable from this session" }
+        },
+    }
+    let Met { pipe, .. } = move met
+    pipe.send(jsonx.encode(ToHelper.Uninstall))
+    // Heard, so that the ask has gone before the pipe closes. Whether the service goes is what tells.
+    let _ = (try pipe.hear_message(port, .Some(std.sys.Clock.now() + ANSWER_PATIENCE))).is_ok()
+    pipe.close()
+}

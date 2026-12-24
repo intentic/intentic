@@ -6,6 +6,7 @@ use crate::docker;
 use crate::record;
 use crate::sandbox::intent::{self, Action};
 use crate::sandbox::recreate::{self, Preflight};
+use crate::sandbox::side;
 use crate::sandbox::{
     container_of, desired, ledger, lock, mirror, now_ms, parked_of, probation, resolve_slug,
     resume, CONTAINER_PREFIX, TUNNEL_PREFIX,
@@ -130,22 +131,33 @@ pub(crate) fn run_by_reading(
     if !answered_for(found.as_ref()) {
         docker::require_daemon()?;
     }
-    let exists = match &found {
-        Some(found) => found.sandbox.is_some(),
-        None => docker::container_exists(&container),
+    let is_here = |found: &Option<Found>| match found {
+        Some(found) => Ok(found.sandbox.is_some()),
+        None => recreate::is_there(&container),
     };
-    if !exists {
+    if !is_here(&found)? {
         // An interrupted swap parked the sandbox with no replacement: starting it IS putting it back.
-        if power != Power::Stop && docker::container_exists(&parked_of(&slug)) {
-            probation::watch_one(&slug)?;
-            ui::note(&format!(
-                "{slug} was left set aside by an interrupted update. It is back under its own name."
-            ));
-            // Looked at again: what is under its own name now is the container that was parked.
-            found = look(&container, &tunnel);
-        } else {
+        if power == Power::Stop || !recreate::is_there(&parked_of(&slug))? {
             bail!("{}", crate::sandbox::missing(&slug));
         }
+        let back = probation::watch_one(&slug)?;
+        // Looked at again: what is under its own name now is the container that was parked.
+        found = look(&container, &tunnel);
+        if !is_here(&found)? {
+            bail!(
+                "{}",
+                ui::explain(
+                    &format!(
+                        "{slug} was left set aside by an interrupted update, and could not be put back."
+                    ),
+                    Some(&back.sentence()),
+                    Some(&format!("ic sandbox watch {slug}")),
+                )
+            );
+        }
+        ui::note(&format!(
+            "{slug} was left set aside by an interrupted update. It is back under its own name."
+        ));
     }
     let inspect = found.as_ref().and_then(|found| found.sandbox.as_ref());
     let env = match &found {
@@ -302,7 +314,10 @@ fn look(container: &str, tunnel: &str) -> Option<Found> {
     if ran.timed_out {
         return None;
     }
+    // Docker prints an empty array for an engine it could not reach too, and only its own "no such container" says that
+    // there is none.
     found_of(&ran.stdout, container, tunnel)
+        .filter(|found| found.sandbox.is_some() || side::no_such_container(&ran.stderr))
 }
 
 /// The look's stdout read, whatever docker exited with (it exits 1 for a name it did not find, after printing the
@@ -522,6 +537,7 @@ fn power_one(verb: &str, name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::Reply;
 
     #[test]
     fn a_sandbox_is_held_or_asleep_never_both() {
@@ -643,6 +659,53 @@ mod tests {
         }
         assert!(!picks_up(Power::Stop, false));
         assert!(picks_up(Power::Stop, true));
+    }
+
+    #[test]
+    fn an_empty_answer_is_an_absence_only_when_docker_says_so() {
+        let world = crate::world::World::new();
+        let docker = &world.docker;
+        docker.on(
+            "inspect --type container",
+            Reply::Runs(
+                "echo '[]'; echo 'Cannot connect to the Docker daemon.' >&2; exit 1".into(),
+            ),
+        );
+        assert_eq!(look("box", "tunnel"), None);
+        docker.on(
+            "inspect --type container",
+            Reply::Runs("echo '[]'; echo 'Error: No such container: box' >&2; exit 1".into()),
+        );
+        let found = look("box", "tunnel").expect("an answer");
+        assert!(found.sandbox.is_none() && !found.tunnel);
+    }
+
+    #[test]
+    fn a_sandbox_that_could_not_be_put_back_is_not_said_to_be_started() {
+        let world = crate::world::World::new();
+        let docker = &world.docker;
+        docker.said("", "");
+        docker.on(
+            "inspect --type container",
+            Reply::Runs("echo '[]'; echo 'Error: No such container: x' >&2; exit 1".into()),
+        );
+        docker.refused("container inspect", "Error: No such container: x");
+        docker.refused("inspect", "Error: No such container: x");
+        let parked = parked_of("power-parked");
+        for ask in ["container inspect", "inspect"] {
+            docker.on(
+                ask,
+                Reply::Runs(format!(
+                    "case \"$*\" in *{parked}*) echo parked;; *) echo 'Error: No such container: x' >&2; exit 1;; esac"
+                )),
+            );
+        }
+        docker.refused("rename", "the name is taken");
+        let why = run(Power::Start, Some("power-parked".to_string()))
+            .unwrap_err()
+            .0;
+        assert!(why.contains("could not take its name back"), "{why}");
+        assert!(docker.ran_with("start").is_empty(), "{:?}", docker.ran());
     }
 
     #[test]

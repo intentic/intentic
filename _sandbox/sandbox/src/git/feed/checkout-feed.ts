@@ -4,7 +4,7 @@ import { commonDirOf, gitDirOf } from "../../store/git/git-dir.js";
 import type { NetdLink } from "../../netd/netd-link.js";
 import { seesEveryWrite } from "./whole-sight.js";
 
-// netd counts each watched checkout's changes (_sandbox/netd, feed.rs): a generation that moves whenever anything
+// netd counts each watched checkout's changes (_sandbox/netd, feed.blood): a generation that moves whenever anything
 // a `git status` there reads may have changed, read only after every write that finished before the question was
 // counted. A status read is kept per generation, so a checkout nothing touched answers from memory and spawns no git.
 

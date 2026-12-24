@@ -1,0 +1,88 @@
+/// WHICH SWAPS ARE IN FLIGHT, answered without Docker.
+///
+/// `ic` is the one reader of its own swap records: whether a cutover is in progress is
+/// [[ic.sandbox.probation.cutover_in_progress]] (its heartbeat, `swap_alive`, is fresh), and every other process on
+/// this computer (the machine agent deferring its own restart and upgrade, the keeper skipping a sandbox, the sync
+/// pause) asks this command rather than parsing the record and judging it again. They used to, and they believed a
+/// record's start time for half an hour after an ic killed mid-swap, which ic itself calls interrupted after 90
+/// seconds.
+///
+/// It reads the records under the state home and nothing else, so it answers while Docker is down, which is exactly
+/// when the machine agent needs it (a sandbox mid-swap is a parked container, and Docker being down is no reason to
+/// restart the agent under it). The answer is `DeviceSwapSchema` in the contract; golden/swap-verdicts.json is each
+/// record's row.
+namespace ic.sandbox.swaps
+
+/// One sandbox's swap, as a row of the answer.
+@derive(Eq, Show)
+struct Row {
+    slug: str
+    swap: ic.record.Swap
+    /// ic's rule, never the caller's.
+    in_progress: bool
+}
+
+/// `.None` when the record names no swap in flight or on probation.
+fn row(slug: str, record: ic.record.ChannelRecord, now: u64) -> Option<Row> {
+    let swap = record.swap?.clone()
+    let in_progress = ic.sandbox.probation.cutover_in_progress(swap, now)
+    .Some(Row { slug: slug.clone(), swap, in_progress })
+}
+
+fn Row.json(row: Row) -> std.json.Value {
+    let swap = row.swap
+    let fields: Vec<(str, std.json.Value)> = [
+        ("slug", ic.json.str(row.slug)),
+        ("phase", ic.json.str(swap.phase.word())),
+        ("at", ic.json.num(swap.at)),
+        ("cutoverInProgress", ic.json.bool(row.in_progress)),
+    ]
+    if swap.alive is .Some(alive) { fields.push(("alive", ic.json.num(alive))) }
+    if swap.until is .Some(until) && swap.phase is .Probation { fields.push(("probationUntil", ic.json.num(until))) }
+    ic.json.object(fields)
+}
+
+fn Row.sentence(row: Row) -> str {
+    let state = if row.swap.phase is .Probation {
+        "on probation"
+    } else if row.in_progress {
+        "a swap is being done right now"
+    } else {
+        "a swap was interrupted; the next `ic sandbox watch` settles it"
+    }
+    "${row.slug}: $state."
+}
+
+/// The slugs this home holds a channel record for, sorted. A record the other side of a computer copied here is listed
+/// too: its swap is as real as any, and the caller holds its own restarts for it.
+fn record_slugs() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let slugs: Vec<str> = []
+    for entry in ic.files.list(ic.logfile.intentic_home()) {
+        let .Ok(rest) = try entry.name.strip_prefix("sandbox-") else { continue }
+        let .Ok(slug) = try rest.strip_suffix(".channel") else { continue }
+        if slug.len() > 0 { slugs.push(slug) }
+    }
+    slugs.sort()
+    slugs
+}
+
+/// `ic sandbox swaps [--json]`: every swap in flight or on probation on this device, and whether each cutover is being
+/// done right now. Reads only, and never asks docker. `--json` is one line, an array with a row per swap.
+pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
+    let now = ic.util.now_ms()
+    let rows: Vec<Row> = []
+    for slug in record_slugs() {
+        // A record that is there and cannot be read says nothing either way; the verbs that write it refuse it by name.
+        match (try ic.record.read(slug)) {
+            .Ok(record) => if row(slug, record, now) is .Some(one) { rows.push(one) },
+            .Err(e) => ic.ui.Screen.warn("$slug: ${e.said}"),
+        }
+    }
+    if json {
+        let all: Vec<std.json.Value> = [one.json() for one in rows]
+        ic.ui.Screen.line(jsonx.encode(ic.json.items(all)))
+        return
+    }
+    if rows.is_empty() { ic.ui.Screen.quiet("no swap is in flight or on probation on this device.") }
+    for one in rows { ic.ui.Screen.quiet(one.sentence()) }
+}

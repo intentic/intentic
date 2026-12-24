@@ -1,0 +1,204 @@
+/// Where the edge's certificate comes from, kept current in its slot: a PEM pair on disk an operator renews, or the platform,
+/// which orders one wildcard for every edge machine so no two of them ask the CA for the same names. A load that fails keeps
+/// what the slot holds; an empty slot is asked again soon, a full one on the refresh.
+///
+/// The platform's certificate is also kept on disk (2026-10-26, `Cache`): an edge that restarts while the api is down presents
+/// the one it last held instead of none, so every sandbox behind it stays reachable through the outage. It was held only in
+/// memory before, and a restart during an api outage left the slot empty until the api answered again.
+namespace ingress.certificate
+
+/// A chain and its key, each PEM. Nothing logs either.
+@derive(Eq)
+pub struct Pair { pub chain: str, pub key: str }
+
+/// A certificate lives ninety days and is renewed with thirty left, so an hour is always in time.
+priv const REFRESH: u64 = 3_600_000_000_000
+priv const WHILE_EMPTY: u64 = 30_000_000_000
+
+/// An answer larger than a chain and a key is not one the platform gives.
+pub const ANSWER_BYTES: u64 = 262144
+
+/// For the whole answer.
+pub const PATIENCE: u64 = 20_000_000_000
+
+@derive(Eq, Show)
+pub enum Source {
+    Files { chain: str, key: str }
+    Platform { url: str, token: str }
+}
+
+/// What the edge is to do for the certificate. The files are for the thread that may block.
+@derive(Eq)
+pub enum Errand {
+    Read { chain: str, key: str }
+    Ask { url: str, authorization: str }
+    Keep { cache: Cache, pair: Pair }
+}
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Issued { certificate: str, private_key: str }
+
+/// Keeps one slot current for the process's life.
+pub struct Keeper {
+    priv source: Source
+    priv cache: Option<Cache>
+    /// What is on disk, as far as is known.
+    priv kept: Option<Pair>
+    /// Whether the source itself has filled the slot this run: one filled only from disk is asked again soon.
+    priv is_answered: bool = false
+}
+
+/// A `cache` fills the slot from disk at once, so the listeners opened after it present a certificate from their first
+/// connection; the source is then asked as before, and what it answers is written back to the cache.
+pub fn Keeper.new(source: Source, cache: Option<Cache>, slot: awslc.tls.CertificateSlot, wall_s: i64) -> Keeper
+needs { std.sys.Fs, awslc.Native, awslc.tls.Native, ingress.log.Log } {
+    let kept: Option<Pair> = if cache is .Some(from) { fill_from(from, slot, wall_s) } else { .None }
+    Keeper { source: source.clone(), cache: cache.clone(), kept }
+}
+
+/// How the source is asked now. What comes of it goes to `read` or `answered`.
+pub fn Keeper.load(k: Keeper) -> Errand {
+    match k.source {
+        .Files { chain, key } => .Read { chain: chain.clone(), key: key.clone() },
+        .Platform { url, token } => .Ask { url: "${ingress.calls.base_of(url)}/api/ingress/certificate", authorization: "Bearer $token" },
+    }
+}
+
+/// The two files, or why they could not be read. Answers what is to be kept on disk.
+pub fn Keeper.read(mut k: Keeper, slot: awslc.tls.CertificateSlot, got: std.Result<Pair, str>) -> Option<Errand> needs { awslc.tls.Native, ingress.log.Log } {
+    match got {
+        .Ok(pair) => k.take(slot, pair),
+        .Err(why) => {
+            unreadable(why)
+            .None
+        },
+    }
+}
+
+/// The platform's answer. Answers what is to be kept on disk.
+pub fn Keeper.answered(mut k: Keeper, slot: awslc.tls.CertificateSlot, outcome: ingress.calls.Outcome) -> Option<Errand> needs { awslc.tls.Native, ingress.log.Log } {
+    let why: str = match outcome {
+        .Answered { status: 404, .. } | .Headed { status: 404, .. } => {
+            ingress.log.warn("no certificate has been issued for the edge yet", [])
+            return .None
+        },
+        .Answered { status, body, .. } if ingress.calls.is_success(status) => match (try jsonx.decode<Issued>(body)) {
+            .Ok(issued) => return k.take(slot, Pair { chain: issued.certificate.clone(), key: issued.private_key.clone() }),
+            .Err(bad) => "the answer is no certificate: $bad",
+        },
+        .Headed { status, why } if ingress.calls.is_success(status) => "reading the certificate: $why",
+        .Answered { status, .. } | .Headed { status, .. } => "the platform answered ${ingress.calls.status_line(status)}",
+        .Failed(why) => why.clone(),
+        .TimedOut => "the platform did not answer in ${PATIENCE / 1_000_000_000}s",
+    }
+    unreadable(why)
+    .None
+}
+
+priv fn unreadable(why: str) needs { ingress.log.Log } {
+    ingress.log.warn("the certificate could not be read; keeping the one held", [ingress.log.text("error", why)])
+}
+
+priv fn Keeper.take(mut k: Keeper, slot: awslc.tls.CertificateSlot, pair: Pair) -> Option<Errand> needs { awslc.tls.Native, ingress.log.Log } {
+    if (try slot.replace(pair.chain, pair.key)).err() is .Some(refused) {
+        ingress.log.error("the certificate does not load; keeping the one held", [ingress.log.text("error", refused.message())])
+        return .None
+    }
+    k.is_answered = true
+    ingress.log.debug("the certificate is current", [])
+    let .Some(cache) = k.cache else { return .None }
+    if k.kept is .Some(known) && known == pair { return .None }
+    .Some(.Keep { cache: cache.clone(), pair: pair.clone() })
+}
+
+/// What `Cache.store` came to. One that failed is written again with the next answer.
+pub fn Keeper.stored(mut k: Keeper, got: std.Result<Pair, str>) needs { ingress.log.Log } {
+    match got {
+        .Ok(pair) => k.kept = .Some(pair.clone()),
+        .Err(why) => {
+            k.kept = .None
+            if k.cache is .Some(cache) {
+                ingress.log.warn("the certificate could not be kept on disk; a restart while the platform is down will present none", [
+                    ingress.log.bare("file", cache.path), ingress.log.text("error", why),
+                ])
+            }
+        },
+    }
+}
+
+/// How long until the source is asked again, from when this load ended.
+pub fn Keeper.again_in(k: Keeper) -> u64 { if k.is_answered { REFRESH } else { WHILE_EMPTY } }
+
+// The certificate kept on disk (2026-10-26): the chain and key the platform last issued, and the api they came from.
+
+/// The format a kept file is written in; a file in any other is passed over.
+priv const KEPT_VERSION: u32 = 1
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Kept {
+    version: u32
+    /// The api the pair came from: a file another platform's edge left is not this edge's certificate.
+    source: str
+    certificate: str
+    private_key: str
+}
+
+/// The file the platform's certificate is kept in, and the api it is kept for.
+@derive(Eq, Show)
+pub struct Cache { pub path: str, priv source: str }
+
+pub fn Cache.new(path: str, source: str) -> Cache { Cache { path: path.clone(), source: ingress.calls.base_of(source) } }
+
+/// The kept pair put in the slot, or `None` when there is none to put there; every reason a kept file is passed over is a
+/// warning, never a failure of the edge.
+priv fn fill_from(cache: Cache, slot: awslc.tls.CertificateSlot, wall_s: i64) -> Option<Pair>
+needs { std.sys.Fs, awslc.Native, awslc.tls.Native, ingress.log.Log } {
+    let file: ingress.log.Field = ingress.log.bare("file", cache.path)
+    let pair: Pair = match (try cache.read(wall_s)) {
+        .Ok(.Some(found)) => found.clone(),
+        .Ok(.None) => return .None,
+        .Err(unfit) => {
+            ingress.log.warn("passing over the certificate kept on disk", [file, ingress.log.text("error", unfit.why)])
+            return .None
+        },
+    }
+    if (try slot.replace(pair.chain, pair.key)).err() is .Some(refused) {
+        ingress.log.warn("the certificate kept on disk does not load; ignoring it", [file, ingress.log.text("error", refused.message())])
+        return .None
+    }
+    ingress.log.info("serving the certificate kept on disk until the platform answers", [file])
+    .Some(pair)
+}
+
+/// The kept pair when the file is this edge's and its certificate is valid at `wall_s`, in seconds since 1970. No file is
+/// `None`.
+pub fn Cache.read(c: Cache, wall_s: i64) -> Option<Pair> needs { std.sys.Fs, awslc.Native } fails { ingress.kept.Unfit } {
+    let .Some(bytes) = ingress.kept.read(c.path)? else { return .None }
+    let kept: Kept = jsonx.decode<Kept>(bytes) catch { bad => fail ingress.kept.Unfit { why: "the file is not a kept certificate: $bad" } }
+    if kept.version != KEPT_VERSION { fail ingress.kept.Unfit { why: "the file is in format ${kept.version}, not $KEPT_VERSION" } }
+    if kept.source != c.source { fail ingress.kept.Unfit { why: "the file holds a certificate from ${kept.source}, not from ${c.source}" } }
+    check_dates(kept.certificate, wall_s)?
+    .Some(Pair { chain: kept.certificate, key: kept.private_key })
+}
+
+/// Whether the chain's first certificate is valid at `wall_s`, by its own dates. Its trust is not this check's: the edge serves
+/// it, the browser judges it, and the slot refuses one whose key is not its own.
+priv fn check_dates(chain: str, wall_s: i64) needs { awslc.Native } fails { ingress.kept.Unfit } {
+    let der: Vec<u8> = awslc.pem_first(chain, "CERTIFICATE") catch { _ => fail ingress.kept.Unfit { why: "the file holds no certificate" } }
+    let valid: awslc.Validity = awslc.certificate_validity(der) catch { _ => fail ingress.kept.Unfit { why: "parsing the kept certificate" } }
+    if wall_s < valid.not_before { fail ingress.kept.Unfit { why: "the kept certificate is not valid until ${day(valid.not_before)}" } }
+    if wall_s >= valid.not_after { fail ingress.kept.Unfit { why: "the kept certificate expired ${day(valid.not_after)}" } }
+}
+
+/// Seconds are as far as a certificate's dates go. Those the clock cannot count in nanoseconds are written as they are.
+priv fn day(wall_s: i64) -> str {
+    if wall_s < 0 || wall_s > 9_000_000_000 { return "$wall_s s after 1970" }
+    std.time.format_civil(std.time.utc(std.time.Timestamp { ns: wall_s * 1_000_000_000 }), "%Y-%m-%d %H:%M:%S UTC")
+}
+
+/// Replaces the file with this pair.
+pub fn Cache.store(c: Cache, pair: Pair) needs { std.sys.Fs } fails { std.sys.IoError } {
+    ingress.kept.write(c.path, jsonx.encode(Kept { version: KEPT_VERSION, source: c.source.clone(), certificate: pair.chain.clone(), private_key: pair.key.clone() }))?
+}

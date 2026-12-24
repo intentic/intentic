@@ -1,0 +1,75 @@
+/// The build a swap leaves, kept on this machine as the way back.
+namespace ic.sandbox.recreate
+
+/// What every pin's tag begins with. No other flow writes a tag under it.
+const PIN_PREFIX: str = "intentic-sandbox-rollback-"
+
+/// The protected local tag a rollback target is pinned under. The registry's tags MOVE, that is what an update is, and
+/// the moment one moves, the image it left becomes dangling: one routine `docker image prune` from deleting the only
+/// way back. Per slug (two sandboxes on one daemon must not fight over it), and named by the image's own id, so pinning
+/// it again changes nothing.
+fn rollback_tag(slug: str, image_id: str) -> str { "$PIN_PREFIX$slug:${short_id(image_id)}" }
+
+/// The same protected family for the environment build pinned beside a base. By the build's own id, never its
+/// `intentic-sandbox-env-<slug>:<recipe>` tag: the next build of the same recipe on a new base takes that tag, and the
+/// build left behind is then a dangling image tidy removes.
+fn rollback_env_tag(slug: str, image_id: str) -> str { "$PIN_PREFIX$slug:env-${short_id(image_id)}" }
+
+priv fn short_id(image_id: str) -> str {
+    let hex = (try image_id.strip_prefix("sha256:")).ok() ?? image_id.clone()
+    if hex.get_view(0, 12) is .Some(head) { head.to_owned() } else { hex }
+}
+
+/// Whether a rollback may run `image`: one of ic's own pins, a published release, or the checkout's own build.
+///
+/// The list of rollback targets is read from the channel record, whose copy on the sandbox's own volume wins when it is
+/// newer, and the sandbox is root on that volume. What a rollback runs is asked for its own `docker run` line, so an
+/// image of the sandbox's choosing would choose what this computer runs.
+pub fn is_way_back(image: str) -> bool {
+    if is_official(image) || image == DEV_TAG { return true }
+    let .Ok(rest) = try image.strip_prefix(PIN_PREFIX) else { return false }
+    let .Ok(named) = try rest.split_once(":") else { return false }
+    ic.sandbox.is_slug(named.before) && named.after.len() > 0 && !named.after.contains("/") && !named.after.contains(":")
+}
+
+/// What the container being left runs on top of its base.
+struct LeftEnv {
+    /// The image id it runs.
+    running: str
+    /// The environment hash it carries.
+    hash: str
+    /// The approved recipe beside it, when that could be read.
+    recipe: Option<str> = .None
+}
+
+/// The build a swap leaves, as the rollback target it becomes: by IDENTITY, not by name. A stock stable-channel update
+/// is :stable → :stable by name while the images differ, exactly the case rollback exists for. An unchanged base (a
+/// rebuild, a reshape, the same update again) leaves nothing new to go back to, and an unknowable identity invents
+/// nothing: on a first-ever swap the daemon then offers no rollback. Where it lands in the list is
+/// [[ic.sandbox.versions.next_targets]]' call.
+fn left_pin(
+    old_base_id: Option<str>, new_base_id: Option<str>, slug: str, version: Option<str>, env: Option<LeftEnv>,
+) -> Option<ic.record.Pin> needs { awslc.Native } {
+    let old = old_base_id?
+    let new = new_base_id?
+    if old == new { return .None }
+    let pin = ic.record.Pin { image: rollback_tag(slug, old), version: version.clone() }
+    if env is .Some(left) && left.running != old {
+        pin.env_image = .Some(rollback_env_tag(slug, left.running))
+        pin.env_hash = .Some(pinned_env_hash(left.hash, left.recipe, pin.image))
+    }
+    .Some(pin)
+}
+
+/// The hash a container running a pinned environment build carries once its base is the pin. The daemon recomposes the
+/// approved recipe on the base it is told (SANDBOX_BASE_IMAGE) and compares, so a build whose recipe is still the
+/// approved one is stamped with that recipe re-based on the pin, exactly as a rebuilding rollback stamps it. A recipe
+/// changed since that build cannot be known, and the hash it ran with stays: the daemon then says, truthfully, that the
+/// approved recipe is not what runs.
+fn pinned_env_hash(running_hash: str, recipe: Option<str>, pin_base: str) -> str needs { awslc.Native } {
+    if recipe is .Some(approved) && ic.util.sha256_hex(approved) == running_hash {
+        ic.util.sha256_hex(rewrite_from(approved, pin_base))
+    } else {
+        running_hash.clone()
+    }
+}

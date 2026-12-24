@@ -1,0 +1,333 @@
+/// The screen of a person's own session, and what screens cost: asked for by name, as they need a desktop that is already
+/// there or take a while.
+///
+/// - `REMOTED_MEASURE_SCREEN=wayland` with `REMOTED_MEASURE_DISPLAY` (the session's Xwayland; its cookie in `XAUTHORITY`):
+///   a viewer's hands on the Wayland session whose bus is `DBUS_SESSION_BUS_ADDRESS`.
+/// - `REMOTED_TEST_CONSENT`: a file in which a stand-in for that session's portal reads what the person says (`yes`, `no` or
+///   `wait`).
+/// - `REMOTED_TEST_BREAK`: a line of shell that ends a part of that session (its portal, its compositor, PipeWire, its bus)
+///   under a viewer.
+/// - `REMOTED_MEASURE_SECONDS`: what a virtual desktop costs, or with the variables above that session, or the X display
+///   `REMOTED_MEASURE_DISPLAY`. `REMOTED_MEASURE_SIZE` (1920x1080) is how much of the screen is painted,
+///   `REMOTED_MEASURE_PAGE` a Chromium that scrolls a long page there as well.
+///
+/// They print what they find: run them with `--show-output`, and with a `--timeout` for the measurements.
+namespace remoted.outside
+
+/// A viewer of a screen that may not open at once, the person at it being asked: tried again every two seconds.
+fn Site.wait_for(mut s: Site, screen: str, within: u64) -> u64 needs { Stage } fails { Unmet } {
+    let end: u64 = std.sys.Clock.now() + within
+    while std.sys.Clock.now() < end {
+        let n: u64 = s.attend(screen, token("media/$screen", false))?
+        let _ = s.until(10 * SECOND, { s => !s.peers[n].hellos.is_empty() || s.peers[n].is_over })
+        if !s.peers[n].hellos.is_empty() { return n }
+        std.sys.Stdio.eprintln("not open yet: ${s.farewell(n)}; ${inner_at(s.told("/info")?, "screen").encode()}")
+        s.pass(2 * SECOND)
+    }
+    fail Unmet { why: "the screen did not open" }
+}
+
+/// Keys, clicks and moves a window of the person's own has been told of.
+struct Felt { moves: u64, buttons: Vec<u8>, keys: Vec<u8> }
+
+priv fn feel(mut c: cast.x11.Connection) -> Felt needs { Stage } fails { cast.x11.wire.Error } {
+    let _ = c.gather()?
+    let felt: Felt = Felt { moves: 0, buttons: [], keys: [] }
+    while c.next() is .Some(event) {
+        if event is .Input { kind, detail, .. } {
+            if kind == 2 { felt.keys.push(detail) } else if kind == 4 { felt.buttons.push(detail) } else if kind == 6 { felt.moves += 1 }
+        }
+    }
+    felt
+}
+
+/// Where a window's corner is on the screen, and whether it has the keyboard.
+priv fn place_of(mut c: cast.x11.Connection, window: u32) -> (i16, i16, bool) needs { Stage } fails { cast.x11.wire.Error } {
+    let at: Vec<u8> = c.ask(cast.x11.wire.request(40, 0, [window, c.root.root, 0]), 32)?
+    let focus: Vec<u8> = c.ask(cast.x11.wire.get_input_focus(), 32)?
+    (cast.x11.wire.i16_at(at, 12)?, cast.x11.wire.i16_at(at, 14)?, cast.x11.wire.u32_at(focus, 8)? == window)
+}
+
+/// What the display said, or the test's end.
+fn by_display<T>(move said: std.Result<T, cast.x11.wire.Error>) -> T fails { Unmet } {
+    match move said {
+        .Ok(x) => move x,
+        .Err(e) => fail Unmet { why: "the display: $e" },
+    }
+}
+
+/// A viewer's pointer moves the session's own, whose place comes back from the cast, and a click and keys typed by their
+/// physical code reach an X window there.
+fn Site.felt(mut s: Site, binary: str, display: str) needs { Stage } fails { Unmet } {
+    if s.up(binary, config(s.port, true, true, []), ["INTENTIC_REMOTED_SCREEN=wayland"])? is .None { return }
+    let n: u64 = s.wait_for("screen-wayland", 60 * SECOND)?
+    std.sys.Stdio.eprintln("opened at ${s.size(n)}")
+    let reached: std.Result<cast.x11.Connection, cast.x11.wire.Error> = try cast.x11.connect(cast.x11.Display.of_environment(.Some(display.clone())))
+    let .Ok(c) = move reached else { fail Unmet { why: "the display $display is not there" } }
+    defer c.close()
+    let window: u32 = c.new_id()
+    // Key and button presses and the pointer's moves.
+    let _ = by_display(try c.send(cast.x11.wire.create_window(window, c.root.root, cast.x11.wire.Place { x: 0, y: 0, width: 600, height: 400 }, false, [
+        cast.x11.wire.Set { bit: 1 << 1, value: 0xc0_c0c0 }, cast.x11.wire.Set { bit: 1 << 11, value: 1 | 4 | 64 },
+    ])))?
+    by_display(try c.must(cast.x11.wire.map_window(window)))?
+    // Xwayland may only start now. The window has its place once the compositor has shown it and given it the keyboard.
+    let at: (i16, i16, bool) = (0, 0, false)
+    for _ in 0..40 {
+        s.pass(SECOND / 4)
+        let now: (i16, i16, bool) = by_display(try place_of(mut c, window))?
+        if now.2 && now == at { break }
+        at = now
+    }
+    let (x, y): (f64, f64) = (at.0.to_f64() + 300.0, at.1.to_f64() + 200.0)
+    // From somewhere else, so it moves.
+    let _ = s.say(n, moved(x - 120.0, y - 60.0))
+    s.pass(300 * MS)
+    let _ = s.say(n, moved(x, y))
+    let there: (i32, i32) = (at.0.to_i32() + 300, at.1.to_i32() + 200)
+    // A compositor that draws the pointer into the picture does not say where it is.
+    let is_told: bool = !s.said().contains("cursor in the picture")
+    must(!is_told || s.until(5 * SECOND, { s => s.peers[n].pointer == .Some(there) }), "the pointer is at ${s.peers[n].pointer}, sent to $x,$y")?
+    let _ = s.say(n, mouse(.Down, x, y, .Some(0)))
+    let _ = s.say(n, mouse(.Up, x, y, .Some(0)))
+    // The compositor gives the window the keyboard on the click.
+    for _ in 0..50 {
+        s.pass(100 * MS)
+        if (by_display(try place_of(mut c, window))?).2 { break }
+    }
+    for k in [("a", "KeyA"), ("1", "Digit1"), ("Enter", "Enter")] {
+        // As a person types: some milliseconds between a key's press and its release.
+        s.pass(40 * MS)
+        let _ = s.say(n, key(k.0, k.1, .Down))
+        s.pass(40 * MS)
+        let _ = s.say(n, key(k.0, k.1, .Up))
+    }
+    s.pass(SECOND)
+    let felt: Felt = by_display(try feel(mut c))?
+    std.sys.Stdio.eprintln("the window felt ${felt.moves} moves, buttons ${felt.buttons}, keys ${felt.keys}")
+    // evdev's numbers and 8: KEY_A 30, KEY_1 2, KEY_ENTER 28.
+    must(felt.buttons == [1] && felt.keys == [38, 10, 36], "what the window felt")?
+    s.leave(n)
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+}
+
+/// The person is asked, waits, refuses, and allows it once they are asked again. The viewers hear it each time, `/info` says
+/// how it stands, and what they allowed is remembered.
+fn Site.asked(mut s: Site, binary: str, consent: str) needs { Stage } fails { Unmet } {
+    let with: str = config(s.port, true, true, [])
+    let vars: Vec<str> = ["INTENTIC_REMOTED_SCREEN=wayland", "INTENTIC_REMOTED_LINGER_MS=300", "XDG_STATE_HOME=${s.dir}/state"]
+    say_consent(consent, "wait")?
+    if s.up(binary, with, vars)? is .None { return }
+    must(s.consent()? == "none", "before anybody asks: ${s.consent()?}")?
+    // Four seconds, and the viewer hears that the person is being asked. One that comes meanwhile hears it at once.
+    let first: u64 = s.attend("screen-wayland", token("media/screen-wayland", false))?
+    must(s.until(6 * SECOND, { s => s.peers[first].is_over }) && s.farewell(first).contains("is being asked"), "while it waits: ${s.farewell(first)}")?
+    must(s.consent()? == "pending", "while it waits: ${s.consent()?}")?
+    let second: u64 = s.attend("screen-wayland", token("media/screen-wayland", false))?
+    must(s.until(SECOND, { s => s.peers[second].is_over }) && s.farewell(second).contains("is being asked"), "another: ${s.farewell(second)}")?
+    say_consent(consent, "no")?
+    s.pass(SECOND)
+    must(s.consent()? == "refused", "refused: ${s.consent()?}")?
+    let third: u64 = s.attend("screen-wayland", token("media/screen-wayland", false))?
+    must(s.until(SECOND, { s => s.peers[third].is_over }) && s.farewell(third).contains("asked again in"), "refused: ${s.farewell(third)}")?
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+
+    // It ends while the person is being asked, and a new one asks again.
+    say_consent(consent, "wait")?
+    let _ = s.up(binary, with, vars)?
+    let fourth: u64 = s.knock("screen-wayland", token("media/screen-wayland", false))?
+    s.pass(SECOND)
+    let since: u64 = std.sys.Clock.now()
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)) && std.sys.Clock.now() - since < 2 * SECOND, "its end while the person is asked: ${s.how}")?
+    must(s.peers[fourth].hellos.is_empty(), "a picture nobody allowed")?
+
+    // They answer after the viewer left; whoever opens it next has it.
+    let _ = s.up(binary, with, vars)?
+    let fifth: u64 = s.attend("screen-wayland", token("media/screen-wayland", false))?
+    let _ = s.until(6 * SECOND, { s => s.peers[fifth].is_over })
+    say_consent(consent, "yes")?
+    s.pass(SECOND)
+    must(s.consent()? == "granted", "allowed: ${s.consent()?}")?
+    let sixth: u64 = s.watch("screen-wayland", false)?
+    s.leave(sixth)
+    s.no_screens(5 * SECOND)?
+    must(s.consent()? == "remembered", "after its last viewer: ${s.consent()?}")?
+    // From now on nobody is asked.
+    say_consent(consent, "no")?
+    let _ = s.watch("screen-wayland", false)?
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+    let _ = s.up(binary, with, vars)?
+    must(s.consent()? == "remembered", "a new remoted: ${s.consent()?}")?
+    let _ = s.watch("screen-wayland", false)?
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+}
+
+/// A part of the session goes under a viewer with a key down: the viewer hears that the screen stopped, and remoted goes on
+/// answering and ends as ever.
+fn Site.broken(mut s: Site, binary: str, line: str) needs { Stage } fails { Unmet } {
+    let vars: Vec<str> = ["INTENTIC_REMOTED_SCREEN=wayland", "INTENTIC_REMOTED_LINGER_MS=300"]
+    if s.up(binary, config(s.port, true, true, []), vars)? is .None { return }
+    let n: u64 = s.wait_for("screen-wayland", 20 * SECOND)?
+    s.hold_things(n)
+    s.pass(SECOND)
+    shell(line)?
+    let is_told: bool = s.until(15 * SECOND, { s => s.peers[n].is_over })
+    let _ = s.told("/stats")?
+    std.sys.Stdio.eprintln("the viewer was told: ${if is_told { s.farewell(n) } else { "nothing" }}; ${inner_at(s.told("/info")?, "screen").encode()}")
+    let next: u64 = s.attend("screen-wayland", token("media/screen-wayland", false))?
+    let _ = s.until(10 * SECOND, { s => s.peers[next].is_over || !s.peers[next].hellos.is_empty() })
+    std.sys.Stdio.eprintln("the next one: ${if s.peers[next].hellos.is_empty() { s.farewell(next) } else { "has the screen" }}; ${inner_at(s.told("/info")?, "screen").encode()}")
+    let since: u64 = std.sys.Clock.now()
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)) && std.sys.Clock.now() - since < 4 * SECOND, "how remoted ended: ${s.how}")?
+}
+
+fn say_consent(file: str, word: str) needs { std.sys.Fs } fails { Unmet } {
+    let written: std.Result<(), std.sys.IoError> = try std.sys.Fs.write(file, std.bytes.of_str(word))
+    must(written.is_ok(), "$file was not written")?
+}
+
+fn Site.consent(mut s: Site) -> str needs { Stage } fails { Unmet } { text_at(inner_at(s.told("/info")?, "screen"), "consent") }
+
+/// A long page that scrolls six pixels a frame.
+const PAGE: str = "<!doctype html><title>scroll</title><style>body{font:16px/1.4 sans-serif;margin:24px;width:1100px}</style><body><script>for(let i=0;i<4000;i++){const p=document.createElement('p');p.textContent=i+': '+'the quick brown fox jumps over the lazy dog '.repeat(1+i%5);document.body.append(p)}let y=0;(function f(){y=(y+6)%60000;scrollTo(0,y);requestAnimationFrame(f)})()</script>"
+
+/// `x` with this many digits after the point.
+fn fixed(x: f64, digits: u32) -> str {
+    let scale: u64 = 1
+    for _ in 0..digits { scale *= 10 }
+    let all: u64 = (std.num.max(x, 0.0) * scale.to_f64()).round().to_u64()
+    if digits == 0 { "$all" } else { "${all / scale}.${all % scale}" }
+}
+
+/// Of microseconds in order, as milliseconds.
+fn percentile(sorted: Vec<u64>, p: f64) -> str {
+    if sorted.is_empty() { "none" } else { "${sorted[((sorted.len() - 1).to_f64() * p).round().to_u64()] / 1000} ms" }
+}
+
+/// What serving one viewer costs while the screen changes, for `seconds`.
+fn Site.cost(mut s: Site, n: u64, name: str, seconds: u64, server: i32) needs { Stage } {
+    s.pass(SECOND / 2)
+    let before: Load = load(s.pid())
+    let server_before: Load = load(server)
+    let since: u64 = std.sys.Clock.now()
+    let frames: u64 = s.peers[n].frames
+    let bytes: u64 = s.peers[n].bytes
+    s.peers[n].lags = []
+    s.pass(seconds * SECOND)
+    let took: f64 = (std.sys.Clock.now() - since).to_f64() / 1.0e9
+    let after: Load = load(s.pid())
+    let lags: Vec<u64> = s.peers[n].lags.clone()
+    lags.sort()
+    let line: Vec<str> = [
+        "${fixed((s.peers[n].frames - frames).to_f64() / took, 1)} fps", "${fixed((s.peers[n].bytes - bytes).to_f64() * 8.0 / took / 1000.0, 0)} kbps",
+        "capture to arrival p50 ${percentile(lags, 0.5)}, p95 ${percentile(lags, 0.95)}",
+        "remoted ${fixed((after.seconds - before.seconds) / took * 100.0, 0)}% of a core, ${after.kilobytes / 1024} MB, ${after.threads} threads, ${after.files} files",
+        "X server ${fixed((load(server).seconds - server_before.seconds) / took * 100.0, 0)}%",
+    ]
+    std.sys.Stdio.eprintln("$name: ${std.text.join(line, ", ")}")
+}
+
+/// One viewer who acks every frame: a window dragged at 60 Hz, all of the screen painted at 30, and a page that scrolls.
+fn Site.measured(mut s: Site, binary: str, seconds: u64) needs { Stage } fails { Unmet } {
+    let named: Option<str> = std.sys.Env.var_non_empty("REMOTED_MEASURE_DISPLAY")
+    let is_wayland: bool = std.sys.Env.var("REMOTED_MEASURE_SCREEN") == .Some("wayland")
+    let asked: str = std.sys.Env.var_non_empty("REMOTED_MEASURE_SIZE") ?? "1920x1080"
+    let sides: Vec<str> = [side.clone() for side in asked.split("x")]
+    must(sides.len() == 2, "REMOTED_MEASURE_SIZE: $asked")?
+    let w: u16 = (try std.num.parse_u16(sides[0])).ok() ?? 1920
+    let h: u16 = (try std.num.parse_u16(sides[1])).ok() ?? 1080
+    let mode: str = if is_wayland { "wayland" } else if named is .Some(d) { "x11:$d" } else { "virtual" }
+    let vars: Vec<str> = ["INTENTIC_REMOTED_SCREEN=$mode"]
+    // A virtual desktop's cookie goes where this test finds it. A person's session is found through what is there.
+    if mode == "virtual" { vars.push("XDG_RUNTIME_DIR=${s.dir}") }
+    let since: u64 = std.sys.Clock.now()
+    let .Some(info) = s.up(binary, config(s.port, true, true, []), vars)? else { return }
+    let screen: str = "screen-${text_at(item_at(inner_at(info, "monitors"), 0), "id")}"
+    let up: u64 = std.sys.Clock.now() - since
+    let idle: Load = load(s.pid())
+    let opened: u64 = std.sys.Clock.now()
+    let n: u64 = if is_wayland { s.wait_for(screen, 300 * SECOND)? } else { s.watch(screen, false)? }
+    must(s.frames(n, 1, PATIENCE), "no first frame")?
+    let first: u64 = std.sys.Clock.now() - opened
+    std.sys.Stdio.eprintln("the uplink and /info ${up / MS} ms after the start, ${idle.kilobytes / 1024} MB; the first frame of ${s.size(n)} ${first / MS} ms after the socket was asked for")
+    let display: cast.x11.Display = if mode == "virtual" {
+        let number: str = text_at(inner_at(s.told("/info")?, "screen"), "running")[1..].clone()
+        cast.x11.Display { name: ":$number", authority: .Some("${s.dir}/intentic-remoted/Xauthority-$number") }
+    } else {
+        cast.x11.Display.of_environment(named)
+    }
+    let owner: str = (try std.sys.Fs.read_text("/tmp/.X${display.name[1..]}-lock")).ok() ?? ""
+    let server: i32 = (try std.num.parse_i32(owner.trim())).ok() ?? 0
+    s.pass(SECOND)
+    s.cost(n, "nothing changes", std.num.min(seconds, 4), server)
+    by_display(try s.paint(display, .Dragged { w }, 60, .Some((w, h))))?
+    s.cost(n, "a box of 400x300 dragged at 60 Hz", seconds, server)
+    s.stop_painting()
+    by_display(try s.paint(display, .Bands { w, h }, 30, .Some((w, h))))?
+    s.cost(n, "the whole screen painted at 30 Hz", seconds, server)
+    s.stop_painting()
+    if std.sys.Env.var_non_empty("REMOTED_MEASURE_PAGE") is .Some(browser) {
+        must((try std.sys.Fs.write("${s.dir}/page.html", std.bytes.of_str(PAGE))).is_ok(), "the page was not written")?
+        let arguments: Vec<str> = ["env", "DISPLAY=${display.name}", "XAUTHORITY=${display.authority ?? ""}", "setpriv", "--pdeathsig", "KILL", browser.clone()]
+        for a in "--no-sandbox --no-first-run --disable-gpu --password-store=basic --kiosk --window-position=0,0 --window-size=$w,$h".split(" ") { arguments.push(a.clone()) }
+        for a in ["--user-data-dir=${s.dir}/profile", "file://${s.dir}/page.html"] { arguments.push(a.clone()) }
+        let page: std.Result<reactor.Started, reactor.Failed> = try s.l.spawn(reactor.Command { arguments }, .Helper)
+        let .Ok(started) = page else { fail Unmet { why: "the browser did not start" } }
+        s.pass(5 * SECOND)
+        s.cost(n, "a page that scrolls", seconds, server)
+        s.l.signal(started.child, 15, true)
+        s.pass(SECOND)
+    }
+    s.leave(n)
+    s.pass(SECOND)
+    let _ = s.end(10 * SECOND)
+}
+
+test "a viewer's hands reach a Wayland session" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        if std.sys.Env.var("REMOTED_MEASURE_SCREEN") != .Some("wayland") || std.sys.Env.var_non_empty("REMOTED_MEASURE_SECONDS") is .Some(_) { return }
+        let .Some(display) = std.sys.Env.var_non_empty("REMOTED_MEASURE_DISPLAY") else { return }
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("felt")?
+        defer s.shut()
+        assert seen_through(s, try s.felt(binary, display))
+    }
+}
+
+test "the person at a Wayland session is asked, refuses and allows" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(consent) = std.sys.Env.var_non_empty("REMOTED_TEST_CONSENT") else { return }
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("asked")?
+        defer s.shut()
+        assert seen_through(s, try s.asked(binary, consent))
+    }
+}
+
+test "a part of a Wayland session ends under a viewer" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(line) = std.sys.Env.var_non_empty("REMOTED_TEST_BREAK") else { return }
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("broken")?
+        defer s.shut()
+        assert seen_through(s, try s.broken(binary, line))
+    }
+}
+
+test "what a screen costs" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(seconds) = std.sys.Env.var_non_empty("REMOTED_MEASURE_SECONDS") else { return }
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("cost")?
+        defer s.shut()
+        assert seen_through(s, try s.measured(binary, (try std.num.parse_u64(seconds)).ok() ?? 10))
+    }
+}

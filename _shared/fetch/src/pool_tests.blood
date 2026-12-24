@@ -1,0 +1,104 @@
+namespace fetch
+
+/// A new connection to `port` on this machine, which nobody uses.
+fn idle_line(port: u16, nobody: Cancel) -> Line needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Error } {
+    let waits = Waits.open()?
+    match move (try dial(mut waits, [std.sys.SocketAddr.localhost(port)], Patience {}, nobody)) {
+        .Ok(fd) => Line.over(move fd, move waits),
+        .Err(why) => {
+            waits.close()
+            fail why
+        },
+    }
+}
+
+fn kept_for(held: Shared<Mutex<Held>>) -> Vec<str> {
+    Shared.with_mutex(held, |mut held| {
+        let keys: Vec<str> = []
+        for one in held.kept { keys.push(one.key.clone()) }
+        keys
+    })
+}
+
+test "only so many connections are kept, and only for so long" {
+    provide { std.sys.Host, System } {
+        let nobody = Cancel.new()
+        defer nobody.release()
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+        let pool = Pool.new(Options { idle_per_host: 2, idle_most: 3 })
+        defer pool.release()
+        for key in ["a", "a", "b", "a", "c", "d"] { put_by(pool.held, pool.options, key, idle_line(port, nobody)?) }
+        assert kept_for(pool.held) == ["a", "c", "d"]
+        match move take_kept(pool.held, "c") {
+            .Some(line) => line.close(),
+            .None => assert false,
+        }
+        assert kept_for(pool.held) == ["a", "d"]
+        pool.forget()
+        assert kept_for(pool.held) == []
+        // One whose time is over is closed by whoever asks next.
+        let other = Pool.new(Options { idle_age: 0 })
+        defer other.release()
+        put_by(other.held, other.options, "e", idle_line(port, nobody)?)
+        match move take_kept(other.held, "e") {
+            .Some(line) => {
+                line.close()
+                assert false
+            },
+            .None => {},
+        }
+        assert kept_for(other.held) == []
+    }
+}
+
+test "one request does not wait for another thread's" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let slow = Script { connections: [[.Hear, .Wait(milliseconds(600)), ok("slow")]] }
+            let (both, _) = with_server(slow) { late =>
+                scope {
+                    let first = fork { try call(get(late), 100) }
+                    std.sys.Clock.sleep(std.time.millis(50))
+                    let start = std.sys.Clock.now()
+                    let quick = try with_server(Script { connections: [[.Hear, ok("quick")]] }) { base => try call(get(base), 100) }
+                    let took = std.sys.Clock.now() - start
+                    (first.join(), quick, took)
+                }
+            }?
+            let (first, quick, took) = both
+            assert (first?)?.text() == "slow"
+            assert quick?.0?.text() == "quick"
+            assert took < milliseconds(500)
+        }
+    }
+}
+
+test "threads with layers of their own share the connections of one pool" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        let pool = Pool.new(Options { agent: "test/1" })
+        defer pool.release()
+        let other = pool.share()
+        defer other.release()
+        let script = Script { connections: [[.Hear, ok("one"), .Hear, ok("two")], [.Hear, ok("three")]] }
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let url = "http://localhost:${std.sys.Net.local_port(listener)?}/t"
+        scope {
+            let server = fork { serve(listener, script) }
+            let first = provide { Http.Over(pool) } { try call(get(url), 100) }
+            let second = provide { Http.Over(other) } { try call(get(url), 100) }
+            let third = provide { Http.Over(pool) } {
+                Http.forget()
+                try call(get(url), 100)
+            }
+            let heard = server.join().ok() ?? []
+            assert first?.text() == "one"
+            assert second?.text() == "two"
+            assert third?.text() == "three"
+            assert heard.len() == 3
+            assert heard[2].contains("\r\nuser-agent: test/1\r\n")
+        }
+    }
+}

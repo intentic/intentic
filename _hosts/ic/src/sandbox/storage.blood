@@ -1,0 +1,113 @@
+/// A SWAP NEVER MOVES A SANDBOX ONTO OTHER STORAGE.
+///
+/// The image being moved onto prints its own `docker run` line ([[ic.contract]]), and a named volume docker does not
+/// have is created empty rather than refused. So a run contract that spelled a volume differently, or dropped a mount,
+/// would start the sandbox on EMPTY storage: it would pass every health check (a fresh daemon boots fine on nothing),
+/// the owner would see their workspace gone, desktop sync would carry the "deletions" to their own folder, and the next
+/// update would build on the empty volumes. The data would still be in the old volumes, which nobody would know to look
+/// for. A mount dropped from one run shape wiped the hosted fleet's /history once already.
+namespace ic.sandbox.storage
+
+/// The mounts a swap must carry over unchanged: the workspace, the daemon's records, and the sandbox's own Docker. A
+/// copy of the run contract's volume list (SANDBOX_VOLUMES in _shared/sandbox-run), which this binary cannot import; a
+/// test holds it to that package's golden/volumes.json.
+pub const DATA_DESTINATIONS: [str; 3] = ["/work", "/history", "/var/lib/docker"]
+
+/// Where `argv` (docker's arguments, as the run contract prints them) mounts something at `destination`, spelled as
+/// `-v` takes it back; `.None` when it mounts nothing there. Reads `-v`/`--volume` in both spellings and `--mount`.
+pub fn mounted_at(argv: [str], destination: str) -> Option<str> {
+    let found: Option<str> = .None
+    let at = 0
+    while at < argv.len() {
+        let (mount, taken) = mount_of(argv, at)
+        // The last mount at a path is the one docker keeps.
+        if mount is .Some((source, target)) && target == destination { found = .Some(source.clone()) }
+        at += taken
+    }
+    found
+}
+
+/// The mount the argument at `at` names, as its source and where it goes, and how many arguments that took.
+priv fn mount_of(argv: [str], at: u64) -> (Option<(str, str)>, u64) {
+    let arg = argv[at].clone()
+    if arg.len() == 0 { return (.None, 1) }
+    let value = if at + 1 < argv.len() { argv[at + 1].clone() } else { "" }
+    if arg == "-v" || arg == "--volume" { return (volume_spec(value), 2) }
+    if arg == "--mount" { return (mount_spec(value), 2) }
+    let joined = arg[(arg.find("=") ?? arg.len() - 1) + 1..].clone()
+    if arg.starts_with("--volume=") { return (volume_spec(joined), 1) }
+    if arg.starts_with("--mount=") { return (mount_spec(joined), 1) }
+    (.None, 1)
+}
+
+/// `source:target[:options]`, where a Windows host path's drive letter (`C:\x`, `C:/x`) is part of the source.
+priv fn volume_spec(spec: str) -> Option<(str, str)> {
+    let parts = spec.split(":")
+    if parts.len() < 2 { return .None }
+    // A drive letter only when what follows it is a path AND a target follows that: `w:/work:ro` is the volume `w`
+    // mounted read-only, never a drive `w:` holding a folder called /work.
+    let drive = parts.len() > 2
+        && parts[0].len() == 1
+        && std.text.is_ascii_alpha(parts[0].byte(0))
+        && (parts[1].starts_with("\\") || parts[1].starts_with("/"))
+        && parts[2].starts_with("/")
+    if drive { .Some(("${parts[0]}:${parts[1]}", parts[2].clone())) } else { .Some((parts[0].clone(), parts[1].clone())) }
+}
+
+/// `type=volume,source=x,target=/work` in any order, with docker's aliases for both keys.
+priv fn mount_spec(spec: str) -> Option<(str, str)> {
+    let source: Option<str> = .None
+    let target: Option<str> = .None
+    for pair in spec.split(",") {
+        let .Ok(halves) = try pair.split_once("=") else { continue }
+        match halves.before {
+            "source" | "src" => source = .Some(halves.after.clone()),
+            "target" | "destination" | "dst" => target = .Some(halves.after.clone()),
+            _ => (),
+        }
+    }
+    .Some((source?, target?))
+}
+
+/// What the running container mounts at one destination; `.None` where it mounts nothing.
+@derive(Eq, Show)
+pub struct Held {
+    destination: str
+    source: Option<str>
+}
+
+/// Every data mount the new run line would change, as a line for a person, from what the running container mounts and
+/// the new argv. A destination the running container has nothing at is not held to anything, so a first mount can be
+/// added.
+pub fn moves(current: [Held], argv: [str]) -> Vec<str> {
+    let moved: Vec<str> = []
+    for held in current {
+        let .Some(now) = held.source else { continue }
+        match mounted_at(argv, held.destination) {
+            .Some(next) => if next != now { moved.push("${held.destination} would be $next instead of $now") },
+            .None => moved.push("${held.destination} ($now) would not be mounted at all"),
+        }
+    }
+    moved
+}
+
+/// Refuses a run line that would put `container`'s sandbox on other storage. `IC_ALLOW_STORAGE_MOVE=1` is the one way
+/// past it, for a deliberate migration a person is standing over.
+pub fn check(container: str, argv: [str]) needs { ic.docker.Cli, ic.ui.Screen } fails { ic.Fail } {
+    let current: Vec<Held> = []
+    for destination in DATA_DESTINATIONS {
+        current.push(Held { destination: destination.clone(), source: ic.docker.mount_source(container, destination) })
+    }
+    let moved = moves(current, argv)
+    if moved.is_empty() { return }
+    if std.sys.Env.var("IC_ALLOW_STORAGE_MOVE") == .Some("1") {
+        ic.ui.Screen.warn(
+            "IC_ALLOW_STORAGE_MOVE=1: moving this sandbox onto other storage anyway — ${std.text.join(moved, "; ")}.",
+        )
+        return
+    }
+    let lines = std.text.join(moved, "\n       ")
+    fail ic.Fail {
+        said: "the image being moved onto would start this sandbox on different storage, so nothing was changed:\n       $lines\n       Your files are where they were. This is a fault in that image's run contract — report it rather than working around it."
+    }
+}

@@ -1,0 +1,72 @@
+/// Clients that mean harm: whatever they say, in whatever pieces, the site goes on and nothing of theirs stays.
+namespace quic.h3
+
+/// Something a client might say next: a frame that is right, one that is not, or noise.
+priv fn utterance(mut web: Web, seed: u64) -> Vec<u8> {
+    let noise = quic.pattern(40, seed)
+    let most = noise[0].to_u64() % 40
+    let out: Vec<u8> = []
+    match quic.world_chance(mut web.w, 12) {
+        0 => out = ask("GET", "/big")
+        1 => out = ask("POST", "/echo")
+        2 => out = ask_session("/system/transport")
+        3 => out = data(noise[..most])
+        4 => out = head([("x-sum", "1")])
+        5 => push_frame(mut out, quic.world_chance(mut web.w, 70), noise[..most].to_vec())
+        6 => out = [0, 4, 0]
+        7 => out = [0x40, 0x41, (quic.world_chance(mut web.w, 6) * 4).to_u8()]
+        8 => out = [0x40, 0x54, (quic.world_chance(mut web.w, 6) * 4).to_u8()]
+        9 => out = data([0x68, 0x43, 5, 0, 0, 0, 9, 65])
+        10 => out = [quic.world_chance(mut web.w, 4).to_u8()]
+        _ => out = noise[..most].to_vec()
+    }
+    // One in eight has a byte changed.
+    if out.len() > 0 && quic.world_chance(mut web.w, 8) == 0 {
+        let at = quic.world_chance(mut web.w, out.len())
+        out[at] = noise[39]
+    }
+    out
+}
+
+test "a client may say anything in any order" (seed: u64) {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        for round in 0..12u64 {
+            let web = web(WITH_SESSIONS, quic.Weather { jitter: 10_000_000, lost: 30, ..FAIR }, seed.wrapping_add(round))?
+            defer web_free(move web)
+            // Most say hello first, since little happens to one that does not.
+            if quic.world_chance(mut web.w, 5) > 0 { let _ = say(mut web, true, HELLO, false)? }
+            let streams: Vec<u64> = []
+            for turn in 0..60u64 {
+                if closed_with(web) is .Some(_) { break }
+                let words = utterance(mut web, seed.wrapping_add(round * 1000 + turn))
+                let last = quic.world_chance(mut web.w, 6) == 0
+                let way = quic.world_chance(mut web.w, 10)
+                if way < 5 || streams.len() == 0 {
+                    if (try say(mut web, way == 0, words, last)).ok() is .Some(stream) { streams.push(stream) }
+                } else {
+                    let stream = streams[quic.world_chance(mut web.w, streams.len())]
+                    let (e, conn) = (web.w.at_client, stream)
+                    if way == 9 {
+                        let _ = try web.w.client.reset(e, conn, turn)
+                    } else if way == 8 {
+                        let _ = try web.w.client.stop(e, conn, turn)
+                    } else if way == 7 {
+                        let _ = try web.w.client.send_datagram(e, words)
+                    } else {
+                        let _ = try say_on(mut web, stream, words, last)
+                    }
+                }
+                if turn % 3 == 0 { web_run(mut web, 15 * quic.MILLISECOND) }
+            }
+            web_run(mut web, quic.SECOND)
+            let now = web.w.now
+            web.w.client.close(web.w.at_client, NO_ERROR, b"", now)
+            // A first packet that comes late opens a connection of its own, which has ten seconds.
+            web_run(mut web, 15 * quic.SECOND)
+            assert web.site.server.connections() == 0
+            assert web.site.server.parts.len() == web.site.server.free_parts.len()
+            assert web.site.server.links.len() == web.site.server.free_links.len()
+            assert web.w.server.memory() == 0
+        }
+    }
+}

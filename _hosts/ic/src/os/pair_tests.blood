@@ -1,0 +1,203 @@
+namespace ic.os.pair
+
+/// Where this program finds itself in a test.
+const IC: str = "/proc/self/exe"
+const CONNECT: str = "/proc/self/exe sandbox connect -y -- vphf3wkQ7xK"
+
+/// Pairing with the page on its port and somebody at the console.
+priv fn begun() -> Pairing needs { ic.Device } {
+    let pairing = Pairing { hostname: "box" }
+    let _ = pairing.hear(.Open { page: .Some(80), refused: [] })
+    move pairing
+}
+
+/// Why it ended without a pairing.
+priv fn Pairing.why(p: Pairing) -> str { match p.stopped { .Some(why) => why.said.clone(), .None => "" } }
+
+/// Ticks until the desk is to close, and says how often it did not, a hundred times at most.
+priv fn ticks(mut p: Pairing) -> u64 needs { ic.Device } {
+    for n in 0..100 { if p.hear(.Tick) is .Over { return n } }
+    100
+}
+
+priv fn out() -> str needs { std.sys.Stdio.CaptureControl } { std.text.from_utf8_lossy(std.sys.Stdio.Capture.stdout_bytes()) }
+
+test "a code from the console is tried and success leaves the marker" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on_events(CONNECT, [
+            .Out { bytes: b"intentic: claiming".to_vec() }, .Quiet, .Out { bytes: b" the code\r\nintentic: pulling\n".to_vec() },
+            .Err { bytes: b"docker says \x1b[2Jhello".to_vec() }, .Exited { code: .Some(0) },
+        ])
+        let p = begun()
+        defer p.shut()
+        for line in ["", "hello", "curl -fsSL https://intentic.dev/setup/vphf3wkQ7xK | sh"] { let _ = p.hear(.Typed { line: line.clone() }) }
+        assert p.state.phase is .Pairing
+        assert p.hear(.Tick) is .Go
+        // The second code finds the first still being tried.
+        let _ = p.hear(.Typed { line: "OtherCode123" })
+        while p.state.phase is .Pairing { assert p.hear(.Tick) is .Go }
+        assert p.state.phase is .Done
+        assert p.state.log == ["intentic: claiming the code", "intentic: pulling", "docker says [2Jhello"]
+        let said = out()
+        for line in [
+            "That is not a setup code. Type the code at the end of the setup command, or paste the whole command.",
+            "A setup code arrived from the console; setting up the sandbox. This takes a few minutes.",
+            "A code is being tried already; wait for it to finish.",
+            "Paired. This machine runs your sandbox now; open it from app.intentic.dev.",
+        ] {
+            assert said.contains("$line\n")
+        }
+        let ran = bounded.Script.ran()
+        assert ran.len() == 1 && ran[0].cmd.line() == CONNECT
+        assert ran[0].cmd.env.contains(bounded.Var { name: "INTENTIC_NO_PROMPT", value: .Some("1") })
+        assert ran[0].cmd.env.contains(bounded.Var { name: "INTENTIC_UI", value: .Some("plain") })
+        assert ic.json.count(ic.fake.json(ic.files.text(ic.os.Paths.here().paired()) ?? ""), "/pairedAt") is .Some
+        // The page goes on saying so for half a minute.
+        assert p.hear(.Tick) is .Go
+        std.sys.Clock.sleep(DONE_LINGER)
+        assert p.hear(.Tick) is .Over
+    }
+}
+
+test "a connect that fails is told by what it stopped on and another code is taken" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on(CONNECT, bounded.refused(1, "error: that setup code has expired.\nmore\n"))
+        let p = begun()
+        defer p.shut()
+        let page = ic.os.pair.http.Request { method: "POST", path: "/pair", host: .Some("box"), body: "code=vphf3wkQ7xK" }
+        assert p.hear(.Asked { request: page.clone() }) is .Answer { bytes } && std.bytes.starts_with(bytes, b"HTTP/1.1 303")
+        for _ in 0..4 { assert p.hear(.Tick) is .Go }
+        assert p.state.phase is .Failed
+        assert p.state.message == "Pairing did not finish: that setup code has expired. Paste another code to try again."
+        assert p.hear(.Asked { request: page }) is .Answer { bytes: again } && std.bytes.starts_with(again, b"HTTP/1.1 303")
+        assert p.state.phase is .Pairing
+        // The page is there, so the console may go.
+        let _ = p.hear(.Left)
+        assert ticks(mut p) == 100 && p.stopped is .None
+    }
+}
+
+test "a connect that never ends is stopped and one that cannot start says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on_events(CONNECT, [.Out { bytes: b"half a line".to_vec() }])
+        let p = begun()
+        defer p.shut()
+        let _ = p.hear(.Typed { line: "vphf3wkQ7xK" })
+        for _ in 0..3 { assert p.hear(.Tick) is .Go }
+        std.sys.Clock.sleep(CONNECT_LIMIT)
+        assert p.hear(.Tick) is .Go
+        assert p.state.message.contains("setting the sandbox up took longer than 90 minutes and was stopped.")
+        assert p.state.log == ["half a line"] && p.connect.is_empty()
+        let _ = p.hear(.Typed { line: "OtherCode123" })
+        assert p.hear(.Tick) is .Go
+        assert p.state.message.starts_with("Pairing did not finish: could not start ic sandbox connect (")
+    }
+}
+
+test "with the console closed and no page there is nothing to wait for" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on(CONNECT, bounded.refused(1, "error: no\n"))
+        let p = Pairing {}
+        defer p.shut()
+        assert p.hear(.Open { page: .None, refused: [(80, "Permission denied (os error 13)"), (8080, "Address in use")] }) is .Go
+        let _ = p.hear(.Typed { line: "vphf3wkQ7xK" })
+        let _ = p.hear(.Left)
+        // The code that was handed in is tried to its end first.
+        assert ticks(mut p) > 0
+        assert p.state.phase is .Failed
+        assert p.why() == "No setup code can arrive any more: the console closed and no pairing page is served."
+        let said = std.text.from_utf8_lossy(std.sys.Stdio.Capture.stderr_bytes())
+        assert said.contains("the pairing page could not be served on port 80 (Permission denied (os error 13)); trying 8080.")
+        assert said.contains("the pairing page could not be served on port 8080 either: Address in use.")
+        assert out().contains("  2. Type the code here and press Enter.\n")
+    }
+}
+
+test "recovery is for a person at the terminal and has the screen to itself" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on_events(CONNECT, [.Out { bytes: b"first\n".to_vec() }, .Quiet, .Quiet, .Exited { code: .Some(0) }])
+        let console = ic.os.bootc.privileged(RECOVERY_CONSOLE, []).line()
+        bounded.Script.on_events(console, [.Quiet, .Quiet, .Quiet, .Exited { code: .Some(0) }])
+        let p = begun()
+        defer p.shut()
+        // Not a terminal: nothing is shown, and nothing is said of it.
+        let _ = p.hear(.Typed { line: "/recovery" })
+        assert !bounded.Script.lines().contains(console)
+        std.sys.Stdio.Capture.set_tty(true)
+        let _ = p.hear(.Typed { line: "vphf3wkQ7xK" })
+        let _ = p.hear(.Typed { line: "/recovery" })
+        assert bounded.Script.lines().contains(console) && p.connect.is_empty()
+        std.sys.Stdio.Capture.clear_stdout()
+        for _ in 0..3 { assert p.hear(.Tick) is .Hush }
+        assert out() == ""
+        assert p.state.log == ["first"]
+        assert ticks(mut p) > 0
+        let said = out()
+        let at = said.find("first\n") ?? said.len()
+        assert at < (said.find("Enter your setup code to pair this computer.\n") ?? 0)
+        // Neither the page nor the connect's log knows of it.
+        assert !ic.os.pair.page.drawn(p.state, .None).contains("ecovery")
+    }
+}
+
+test "a machine with a sandbox or nowhere to take a code from is not paired" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let p = Pairing { console: false }
+        defer p.shut()
+        assert p.hear(.Open { page: .None, refused: [(9000, "Address in use")] }) is .Over
+        assert p.why().contains("the pairing page could not be served, and --no-console")
+        let off = Pairing { console: false, lan: false }
+        defer off.shut()
+        assert off.hear(.Open { page: .None, refused: [] }) is .Over
+        assert off.why().contains("the pairing page is off (--no-lan, or pairOnLan: false")
+    }
+}
+
+test "docker is waited for within a bound" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        let from = std.sys.Clock.now()
+        assert (try wait_for_docker()).err().get()?.said == "Docker did not answer within 5 minutes, so this machine cannot be paired yet."
+        assert std.sys.Clock.now() - from < 2 * DOCKER_WAIT.ns.to_u64()
+        assert out() == "Waiting for Docker to start…\n"
+    }
+}
+
+test "a failed connect is told by the line it stopped on" {
+    assert stopped_on(["intentic: claiming the setup code…", "error: that setup code has expired", "more"]) == "that setup code has expired."
+    assert stopped_on(["intentic: pulling", "docker said no.", ""]) == "docker said no."
+    // What `ic sandbox connect` prints when its preflight fails (seen in a run against an unreachable platform).
+    assert stopped_on([
+        "  FAIL  Platform reachable",
+        "error: found 1 problem — fix them and re-run the same command:",
+        "",
+        "  1. Platform reachable",
+        "     problem: could not reach the platform at http://127.0.0.1:9 — io: Connection refused (os error 111)",
+        "     fix:     check this device's internet connection (DNS, proxy, firewall), then re-run.",
+        "     problem: a second one",
+    ]) == "could not reach the platform at http://127.0.0.1:9 — io: Connection refused (os error 111)."
+    assert stopped_on(["error: first", "problem: of the first", "error: the last:"]) == "the last."
+    let nothing: Vec<str> = []
+    assert stopped_on(nothing) == "ic sandbox connect stopped without saying why."
+    for silent in ["", "error:", "problem:"] { assert stopped_on(["error:", "$silent"]) == "ic sandbox connect stopped without saying why." }
+}
+
+test "the port is spelled only when it is not 80" {
+    assert page_urls(["192.168.1.20"], 80) == ["http://intentic.local", "http://192.168.1.20"]
+    assert page_urls(["192.168.1.20"], 8080) == ["http://intentic.local:8080", "http://192.168.1.20:8080"]
+    let said = instructions(page_urls(["192.168.1.20"], 80), false)
+    assert said.contains("  2. Paste it on this machine's page, from a device on the same network:")
+    assert said.contains("       http://192.168.1.20")
+    assert !said.any({ line => line.contains("/recovery") })
+    assert instructions([], true).contains("  2. Type the code here and press Enter.")
+}
+
+test "lines are kept whole and only so long" {
+    let line = Line {}
+    assert line.take(b"a\tb\xff\r").is_empty()
+    assert line.take(b"\nsecond\n\nth") == ["a    b\u{fffd}", "second", ""]
+    assert line.take(std.Vec.filled<u8>(1_000_000, 'x')).is_empty()
+    assert line.bytes.len() == LINE_MAX
+    assert line.take(b"\n")[0].len() == LINE_MAX
+}

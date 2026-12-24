@@ -3,9 +3,9 @@
   The identity package behind "Open with Intentic" in Windows 11's context menu (README.md says why there is one).
   Two places fill in its publisher and version placeholders, which must be its signer's subject (Windows refuses a package whose
   publisher is not who signed it) and a four-part version:
-    - build.rs, for the package register.rs signs on the user's PC with a certificate it makes there;
+    - src/manifest.blood, for the package src/register.blood signs on the user's PC with a certificate it makes there;
     - _tools/scripts/desktop/explorer-menu-msix.mjs, for the package a release signs with Intentic's own certificate.
-  The file types are the document types the app opens; build.rs fails the build when they drift from tauri.conf.json's
+  The file types are the document types the app opens; a test fails when they drift from tauri.conf.json's
   `fileAssociations`.
 -->
 <Package

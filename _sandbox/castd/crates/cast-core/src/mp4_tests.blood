@@ -1,0 +1,69 @@
+namespace cast.mp4
+
+const KEY: [u8; 21] = [0, 0, 0, 1, 0x67, 100, 0, 40, 0xac, 0, 0, 0, 1, 0x68, 0xee, 0, 0, 0, 1, 0x65, 0xaa]
+const DELTA: [u8; 7] = [0, 0, 0, 1, 0x41, 0xbb, 0xcc]
+/// Both samples, length-prefixed, parameter sets left out.
+const SAMPLES: [u8; 13] = [0, 0, 0, 2, 0x65, 0xaa, 0, 0, 0, 3, 0x41, 0xbb, 0xcc]
+
+priv fn both() -> Vec<Frame> {
+    [Frame { ms: 0, key: true, data: KEY.to_vec() }, Frame { ms: 40, key: false, data: DELTA.to_vec() }]
+}
+
+/// Where the four letters of a box's name first stand in `file`; its length when they do not.
+priv fn pos(file: [u8], name: [u8]) -> u64 {
+    for i in 0..file.len() - 3 { if file[i..i + 4] == name { return i } }
+    file.len()
+}
+
+test "splits annex b" {
+    let d: Vec<u8> = [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 1, 0x65, 4, 5]
+    assert nals(d) == [Nal { from: 4, to: 7 }, Nal { from: 10, to: 12 }, Nal { from: 16, to: 19 }]
+    // Nothing between start codes, or no start code at all, is no unit.
+    assert nals([0, 0, 1, 0, 0, 1, 5]) == [Nal { from: 6, to: 7 }]
+    assert nals([1, 2, 3, 4]).is_empty() && nals([]).is_empty() && nals([0, 0, 1]).is_empty()
+}
+
+test "a streamed recording has the same samples as one written whole" {
+    let s: Streaming = Streaming.new()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(s.head())
+    // A delta before any keyframe is nothing a decoder could start on.
+    s.push(0, false, DELTA, mut out)
+    assert s.is_empty()
+    s.push(0, true, KEY, mut out)
+    s.push(40, false, DELTA, mut out)
+    let tail: Tail = s.finish(64, 32, 100)?
+    out.push_bytes(tail.moov)
+    out.copy_from_slice(tail.size_at, tail.size, 0, tail.size.len())
+    assert tail.length == out.len()
+    let file: Vec<u8> = out.into_vec()
+    // mdat first, its 64-bit size spanning its header and both samples, then moov.
+    let mdat: u64 = pos(file, b"mdat")
+    assert mdat < pos(file, b"moov")
+    assert std.bytes.load_u32_be(file, mdat - 4) == 1
+    assert std.bytes.load_u64_be(file, mdat + 4) == 16 + 13
+    let offset: u64 = std.bytes.load_u32_be(file, pos(file, b"stco") + 12).to_u64()
+    assert offset == mdat + 12
+    assert file[offset..offset + 13].to_vec() == SAMPLES.to_vec()
+    // The same samples, timed alike, as the whole recording would have.
+    let whole: Vec<u8> = write(both(), 64, 32, 100)?
+    let a: u64 = pos(file, b"stts")
+    let b: u64 = pos(whole, b"stts")
+    assert file[a..a + 24].to_vec() == whole[b..b + 24].to_vec()
+}
+
+test "a streamed recording with no keyframe is none" {
+    let s: Streaming = Streaming.new()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    s.push(0, false, DELTA, mut out)
+    assert out.len() == 0
+    assert (try s.finish(64, 32, 100)).is_err()
+}
+
+test "moov first and chunk offset points at the samples" {
+    let file: Vec<u8> = write(both(), 64, 32, 100)?
+    assert pos(file, b"moov") < pos(file, b"mdat")
+    let offset: u64 = std.bytes.load_u32_be(file, pos(file, b"stco") + 12).to_u64()
+    assert offset == pos(file, b"mdat") + 4
+    assert file[offset..].to_vec() == SAMPLES.to_vec()
+}

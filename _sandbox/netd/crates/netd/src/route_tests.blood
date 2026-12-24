@@ -1,0 +1,146 @@
+namespace netd.route
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct HostCase {
+    host: str
+    sandbox_id: Option<str>
+    panel: Option<str>
+    port: Option<str>
+    public: Option<str>
+}
+
+priv fn owned(found: Option<view str>) -> Option<str> {
+    match found { .Some(text) => .Some(text.to_owned()), .None => .None }
+}
+
+test "the shared host cases parse as the contract parses them" {
+    provide { std.sys.Host } {
+        // A test runs in the workspace's root, where its paths start.
+        let text: Vec<u8> = std.sys.Fs.read("_shared/sandbox-contract/src/ids/hostnames.fixture.json")?
+        let cases: Vec<HostCase> = jsonx.decode<Vec<HostCase>>(text)?
+        assert cases.len() > 10
+        for case in cases {
+            assert owned(panel_from_host(case.host, case.sandbox_id)) == case.panel
+            assert owned(port_slot_from_host(case.host, case.sandbox_id)) == case.port
+            assert owned(public_slot_from_host(case.host, case.sandbox_id)) == case.public
+        }
+    }
+}
+
+test "the daemon is only its own label" {
+    let id: Option<str> = .Some("abcdef012345")
+    assert is_daemon_host("sandbox-abcdef012345.sbx.example.test", id)
+    assert is_daemon_host("sandbox-abcdef012345.sbx.example.test:443", id)
+    assert !is_daemon_host("sandbox-0123456789ab.sbx.example.test", id)
+    assert !is_daemon_host("sandbox-abcdef012345x.sbx.example.test", id)
+    assert !is_daemon_host("sandbox-abcdef012345.sbx.example.test", .None)
+}
+
+test "a media path names one session or none" {
+    assert media("/system/browser-media/browser-own") == .Some(.Session { name: "browser-own" })
+    assert media("/system/browser-media/Agent_7-x") == .Some(.Session { name: "Agent_7-x" })
+    let longest: str = "a".repeat(64)
+    assert media("/system/browser-media/$longest") == .Some(.Session { name: longest.clone() })
+    for bad in [
+        "/system/browser-media",
+        "/system/browser-media/",
+        "/system/browser-media/..",
+        "/system/browser-media/a.b",
+        "/system/browser-media/a/b",
+        "/system/browser-media/a%2fb",
+        "/system/browser-media/ą",
+        "/system/browser-media/${"a".repeat(65)}",
+    ] {
+        assert media(bad) == .Some(.BadName)
+    }
+    // A path that only starts the same way is another route's.
+    assert media("/system/browser-mediax/a") == .None
+    assert media("/system/browser-view") == .None
+    assert media("/") == .None
+}
+
+test "a device path names one device and session or none" {
+    assert device_view("/system/device-media/rog/screen-1") == .Some(.Session { route: .Media, device: "rog", session: "screen-1" })
+    assert device_view("/system/device-terminal/radarsu-server/t-Ab_9") == .Some(.Session { route: .Terminal, device: "radarsu-server", session: "t-Ab_9" })
+    for bad in [
+        "/system/device-media",
+        "/system/device-media/",
+        "/system/device-media/rog",
+        "/system/device-media/rog/",
+        "/system/device-media/rog/a/b",
+        "/system/device-media/../screen-1",
+        "/system/device-terminal/rog/a.b",
+        "/system/device-terminal/rog::wsl:arch/t-1",
+        "/system/device-terminal/rog/${"a".repeat(65)}",
+    ] {
+        assert device_view(bad) == .Some(.BadName)
+    }
+    assert device_view("/system/device-mediax/rog/s") == .None
+    assert device_view("/system/device-uplink") == .None
+    assert DeviceRoute.Media.upstream() == "/media"
+    assert DeviceRoute.Terminal.upstream() == "/terminal"
+    assert is_device_uplink("/system/device-uplink")
+    assert !is_device_uplink("/system/device-uplink/")
+    assert !is_device_uplink("/system/device-uplinks")
+}
+
+test "a runner view is only what the allowlist names" {
+    assert runner_view("/system/runner-view/r1/system/terminal") == .Some(.Route { runner: "r1", route: .Terminal })
+    assert runner_view("/system/runner-view/r-2/system/browser-view") == .Some(.Route { runner: "r-2", route: .BrowserView })
+    assert runner_view("/system/runner-view/r1/system/desktop-view") == .Some(.Route { runner: "r1", route: .DesktopView })
+    assert runner_view("/system/runner-view/r1/system/browser-media/desk_1") == .Some(.Route { runner: "r1", route: .Media { session: "desk_1" } })
+    for bad in [
+        "/system/runner-view",
+        "/system/runner-view/",
+        "/system/runner-view/r1",
+        "/system/runner-view/../system/terminal",
+        "/system/runner-view/r.1/system/terminal",
+    ] {
+        assert runner_view(bad) == .Some(.BadName)
+    }
+    for refused in [
+        "/system/runner-view/r1/",
+        "/system/runner-view/r1/workspace/raw",
+        "/system/runner-view/r1/orpc/agents/list",
+        "/system/runner-view/r1/system/terminal/",
+        "/system/runner-view/r1/system/terminal/../../orpc",
+        "/system/runner-view/r1/system%2Fterminal",
+        "/system/runner-view/r1/system/browser-media",
+        "/system/runner-view/r1/system/browser-media/",
+        "/system/runner-view/r1/system/browser-media/a/b",
+        "/system/runner-view/r1/system/browser-media/a.b",
+        "/system/runner-view/r1/system/device-uplink",
+        "/system/runner-view/r1/system/runner-uplink",
+        "/system/runner-view/r1/system/vitals",
+    ] {
+        assert runner_view(refused) == .Some(.NotAllowed)
+    }
+    assert runner_view("/system/runner-viewx/r1/system/terminal") == .None
+    assert runner_view("/system/runners/connect") == .None
+    assert is_runner_uplink("/system/runner-uplink")
+    assert !is_runner_uplink("/system/runner-uplink/x")
+    let media: RunnerRoute = .Media { session: "s" }
+    assert media.path() == "/system/browser-media/s"
+    assert !media.ticketed()
+    assert RunnerRoute.Terminal.ticketed()
+}
+
+test "a parent stream routes as the loopback port does" {
+    assert target(.Parent, "preview-web.localhost", .None) == .Preview
+    assert target(.Parent, "localhost", .None) == .Node
+    assert target(.Parent, "sandbox-abcdef012345.sbx.example.test", .Some("abcdef012345")) == .Node
+}
+
+test "each listener answers its own hosts" {
+    let id: Option<str> = .Some("abcdef012345")
+    let daemon: str = "sandbox-abcdef012345.sbx.example.test"
+    let preview: str = "preview-web-abcdef012345.sbx.example.test"
+    assert target(.Daemon, preview, id) == .Node
+    assert target(.Tunnel, daemon, id) == .Node
+    assert target(.Tunnel, preview, id) == .Preview
+    assert target(.Preview, "stray.sbx.example.test", id) == .Preview
+    assert target(.Loopback { tls: true }, "preview-web.localhost", .None) == .Node
+    assert target(.Loopback { tls: false }, "preview-web.localhost", .None) == .Preview
+    assert target(.Loopback { tls: false }, "127.0.0.1:28123", .None) == .Node
+}

@@ -1,0 +1,66 @@
+namespace tunnel
+
+/// What the TypeScript side reads of the wire this package defines (`contract-lock.ts` locks it). What concerns QUIC is
+/// held by the module that speaks it.
+@derive(std.Json)
+struct Manifest { path: str, upgrade: str, headers: Headers, lanes: Vec<str>, mux: str, transports: Vec<str>, close: Closes, identity: Names, liveness: Times }
+
+@derive(std.Json)
+struct Headers { grant: str, lane: str, bulk: str, transports: str }
+
+@derive(std.Json, Copy)
+struct Closes { displaced: u16, away: u16, heldElsewhere: u16, deleted: u16, demoted: u16 }
+
+@derive(std.Json)
+struct Names { instance: str, host: str, holder: str }
+
+@derive(std.Json, Copy)
+struct Times { pingEveryMs: u64, deadAfterMs: u64, probeEveryMs: u64, probePatienceMs: u64, helloPatienceMs: u64 }
+
+@derive(std.Json)
+struct Owned { host: str, owner: Option<str> }
+
+@derive(std.Json)
+struct Case { host: str, method: str, path: str, lane: str }
+
+@derive(std.Json)
+struct Fixture { owners: Vec<Owned>, bulk: Vec<str>, lanes: Vec<Case> }
+
+fn fixture() -> Fixture needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.decode<Fixture>(std.sys.Fs.read_text("_shared/sandbox-contract/src/protocol/ingress-contract.fixture.json")?)?
+}
+
+test "the wire is the one the contract locks" {
+    provide { std.sys.Host } {
+        let text: str = std.sys.Fs.read_text("_shared/sandbox-contract/src/netd/generated/tunnel.json")?
+        let m: Manifest = std.json.decode<Manifest>(text)?
+        assert m.path == PATH && m.upgrade == WEBSOCKET_UPGRADE && m.mux == MUX
+        assert m.headers.grant == GRANT_HEADER && m.headers.lane == LANE_HEADER
+        assert m.headers.bulk == BULK_HEADER && m.headers.transports == TRANSPORTS_HEADER
+        assert m.lanes == [Lane.Interactive.name(), Lane.Bulk.name()]
+        assert m.transports == ["quic", "h3", "webtransport"]
+        assert m.close.displaced == DISPLACED && m.close.heldElsewhere == HELD_ELSEWHERE
+        assert m.close.deleted == DELETED && m.close.demoted == DEMOTED
+        assert m.close.away == socket_options(.Edge).close_code
+        assert m.identity.instance == INSTANCE_HEADER && m.identity.host == HOST_HEADER && m.identity.holder == HOLDER_HEADER
+        assert m.liveness.pingEveryMs * 1_000_000 == PING_EVERY && m.liveness.deadAfterMs * 1_000_000 == DEAD_AFTER
+        assert m.liveness.probeEveryMs * 1_000_000 == PROBE_EVERY && m.liveness.probePatienceMs * 1_000_000 == PROBE_PATIENCE
+        assert m.liveness.helloPatienceMs * 1_000_000 == HELLO_PATIENCE
+    }
+}
+
+test "a declaration reads back what it names and nothing it does not know" {
+    assert declare(TRANSPORTS) == "quic, h3, webtransport"
+    assert declared(.Some("quic, h3, webtransport")) == [Transport.Quic, .H3, .WebTransport]
+    assert declared(.Some("WebTransport,carrier-pigeon")) == [Transport.WebTransport]
+    assert declared(.Some("")).len() == 0
+    assert declared(.None).len() == 0
+}
+
+test "every host in the shared fixture is owned as the contract owns it" {
+    provide { std.sys.Host } {
+        let f: Fixture = fixture()?
+        assert f.owners.len() > 10
+        for owned in f.owners { assert host_owner_id(owned.host) == owned.owner }
+    }
+}

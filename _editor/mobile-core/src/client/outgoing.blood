@@ -1,0 +1,132 @@
+/// A message on its way to an agent, and an answer to a card, as the daemon takes them. A message carries its own id, and the daemon
+/// answers a second send of an id it already took with what became of the first, so an outbox resends blindly after an outage.
+namespace mobile.outgoing
+
+/// A message kept until the daemon takes it.
+@derive(jsonx.Json, Eq)
+pub struct Outgoing {
+    pub agent: str
+    pub message_id: str
+    pub text: str
+    pub attachments: Vec<str>
+    /// A fork's first send: kept with it, so a resend still says where it was cut from.
+    @jsonx.Json(omit: true) pub fork_of: Option<mobile.wire.ForkOf> = .None
+    /// The composer's choices; absent in what an older app kept.
+    @jsonx.Json(default: true) pub options: mobile.bridge.SendOptions
+}
+
+/// A random (version 4) UUID, the id shape the web client gives conversations and messages.
+pub fn uuid() -> str needs { awslc.Native } fails { awslc.Refused } {
+    let bytes: [u8; 16] = [0; 16]
+    awslc.random_into(mut bytes)?
+    bytes[6] = (bytes[6] & 0x0f) | 0x40
+    bytes[8] = (bytes[8] & 0x3f) | 0x80
+    let hex = std.enc.hex_str(bytes)
+    "${hex[0..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..32]}"
+}
+
+priv fn some(list: [str]) -> Option<Vec<str>> { if list.len() > 0 { .Some(list.to_vec()) } else { .None } }
+
+/// The daemon's message for what was kept, with Auto's `pick` (when it made one) in place of the model picks. The choices read only
+/// from a conversation's first message ride every send: the daemon ignores them after it.
+pub fn Outgoing.message(o: Outgoing, pick: Option<mobile.wire.ModelPick>) -> mobile.wire.SendMessage {
+    let options: view mobile.bridge.SendOptions = o.options
+    let message: mobile.wire.SendMessage = std.Default.default<mobile.wire.SendMessage>()
+    message.prompt = o.text.clone()
+    message.conversation_id = .Some(o.agent.clone())
+    message.message_id = .Some(o.message_id.clone())
+    message.attachments = some(o.attachments)
+    message.mentions = some(options.mentions)
+    message.provider = options.provider.clone()
+    message.model = options.model.clone()
+    message.effort = options.effort.clone()
+    message.thinking = options.thinking
+    message.fast = if options.fast == .Some(true) { .Some(true) } else { .None }
+    if options.harness is .Some(harness) { message.harness = (try jsonx.decode<mobile.wire.AgentHarness>(jsonx.encode(harness))).ok() }
+    message.account = options.account.clone()
+    message.account_picked = if options.account is .Some(_) { .Some(true) } else { .None }
+    message.acts_as = options.acts_as.clone()
+    message.permission_mode = match options.mode {
+        .Some(.Default) => .Some("default")
+        .Some(.Plan) => .Some("plan")
+        .Some(.BypassPermissions) => .Some("bypassPermissions")
+        .None => .None
+    }
+    // A start from a branch or another agent's copy needs a private copy of its own.
+    message.isolated = if options.from_branch is .Some(_) || options.from_copy is .Some(_) { .Some(true) } else { options.isolated }
+    if options.runner is .Some(id) { message.placement = .Some(.Runner { id: id.clone() }) }
+    message.private = options.private
+    message.conversation_auto_land = options.lands
+    if options.from_branch is .Some(start) {
+        message.from_branch = .Some(mobile.wire.FromBranch { repo: start.repo.clone(), branch: start.branch.clone() })
+    } else if options.from_copy is .Some(agent) {
+        message.fresh_of = .Some(mobile.wire.FreshOf { conversation_id: agent.clone(), kind: .Ask })
+    }
+    if options.send_at is .Some(at) && at > 0.0 && at.is_finite() { message.send_at = .Some(at.to_u64()) }
+    message.send_after = options.send_after.clone()
+    if options.send_after is .Some(_) && options.send_after_turn { message.send_after_turn = .Some(mobile.wire.True {}) }
+    message.fork_of = o.fork_of.clone()
+    if pick is .Some(pick) {
+        message.provider = .Some(pick.provider.clone())
+        message.model = .Some(pick.model.clone())
+        if pick.effort is .Some(effort) { message.effort = .Some(effort.clone()) }
+        message.account = pick.account.clone()
+        message.account_picked = .None
+        message.auto_picked = .Some(true)
+    }
+    message
+}
+
+/// What Auto reads of a new conversation's first message.
+pub fn Outgoing.to_route(o: Outgoing) -> mobile.wire.RouteChat {
+    let paths = o.attachments.clone()
+    paths.append_move(o.options.mentions.clone())
+    mobile.wire.RouteChat { prompt: o.text.clone(), paths, model: true, plan_mode: if o.options.mode is .Some(.Plan) { .Some(true) } else { .None } }
+}
+
+/// The row that shows the message until the daemon's own row for it comes.
+pub fn Outgoing.row(o: Outgoing) -> mobile.wire.TranscriptRow {
+    mobile.wire.TranscriptRow { role: .User, text: o.text.clone(), message_id: .Some(o.message_id.clone()), attachments: .Some(o.attachments.clone()) }
+}
+
+/// The bridge's fork link in the contract's shape.
+pub fn fork_of(fork: mobile.bridge.ForkOf) -> mobile.wire.ForkOf {
+    mobile.wire.ForkOf { conversation_id: fork.conversation_id.clone(), keep: fork.keep.to_u64(), files: match fork.files { .Then => .Then, .Now => .Now } }
+}
+
+priv fn yes(said: bool) -> Option<mobile.wire.True> { if said { .Some(mobile.wire.True {}) } else { .None } }
+
+/// The daemon's reply for `answer`. `approval` is the owner's approval of a payment on the platform, which only a yes on a payment
+/// carries.
+pub fn reply(answer: mobile.bridge.CardAnswer, approval: Option<str>) -> mobile.wire.Reply {
+    match answer {
+        .Plan { request_id, approve, feedback } => .Plan { request_id: request_id.clone(), approve, feedback: feedback.clone() }
+        .Question { request_id, answers, cancelled } => .Question {
+            request_id: request_id.clone()
+            answers: if cancelled { .None } else { .Some(answers.clone()) }
+            cancelled: if cancelled { .Some(true) } else { .None }
+        }
+        .Permission { request_id, decision, feedback, keep } => .Permission {
+            request_id: request_id.clone()
+            decision: match decision {
+                .Once => .Once
+                .Always => .Always
+                .Everything => .Everything
+                .Deny => .Deny
+            }
+            feedback: feedback.clone()
+            keep: yes(keep)
+        }
+        .Help { request_id, terminal, helped } => if terminal {
+            .TerminalHelp { request_id: request_id.clone(), helped }
+        } else {
+            .BrowserHelp { request_id: request_id.clone(), helped }
+        }
+        .Offer { request_id, offer, accept } => match offer {
+            .Capability => .CapabilityOffer { request_id: request_id.clone(), connect: accept }
+            .Payment => .PaymentOffer { request_id: request_id.clone(), approve: accept, approval_id: if accept { approval.clone() } else { .None } }
+            .Credential => .CredentialOffer { request_id: request_id.clone(), approve: accept }
+        }
+        .Page { request_id, value, cancelled } => .PageAsk { request_id: request_id.clone(), value: value.clone(), cancelled: if cancelled { .Some(true) } else { .None } }
+    }
+}

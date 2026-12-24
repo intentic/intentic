@@ -1,0 +1,532 @@
+/// One linked sandbox's uplink: remoted dials `<daemon base>/system/device-uplink` with the uplink's token and this
+/// computer's name, and the WebSocket's binary messages then carry one yamux session, exactly the ingress tunnel's
+/// carrier (`tunnel`). netd opens a stream per viewer and per call of the daemon's; remoted serves each as one HTTP/1.1
+/// connection (`remoted.http`) and opens none. netd pings and drops a silent peer; so does remoted, after the tunnel's
+/// `DEAD_AFTER`, and sooner once the computer has slept.
+///
+/// The uplink is dialled again with a backoff whenever it drops, so it outlives the sandbox restarting. A newer uplink of
+/// the same device displaces it (4001): dialled again like any drop. The sandbox withdrawing it (4003: the device's
+/// remote switches went off there, or it was disconnected) stops the dialling until the agent starts it again, which
+/// moves its `generation`. A token or a device the sandbox does not know (401, 403) is tried again on a long backoff, in
+/// case the sandbox comes back knowing it.
+namespace remoted.uplink
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// A dial's name lookup, TCP connect, TLS and upgrade together; the edge answers its own errors at once.
+pub const DIAL_PATIENCE: u64 = 15 * SECOND
+
+priv const BACKOFF_FIRST: u64 = SECOND
+
+/// A sandbox restarting is back within tens of seconds, and its people are waiting on this uplink.
+priv const BACKOFF_MOST: u64 = 30 * SECOND
+
+/// A token the sandbox does not know stays unknown until the agent is asked to start again.
+priv const REFUSED_MOST: u64 = 300 * SECOND
+
+/// An uplink held this long had worked: its next drop starts the backoff over.
+priv const HELD_LONG: u64 = 30 * SECOND
+
+/// How often a held uplink's clocks are compared. The loop's own stands still on Linux while the computer sleeps, so the
+/// silence of a night would count as none, and the first person to come back would wait out `DEAD_AFTER`.
+priv const LOOK_EVERY: u64 = 5 * SECOND
+
+/// How far the clock on the wall runs ahead of the loop's between two looks before it is taken for a sleep.
+priv const SLEPT: u64 = 10 * SECOND
+
+/// What the far end has to answer a ping in once the computer woke up.
+priv const PROBE_PATIENCE: u64 = 10 * SECOND
+
+/// What this module's lines are filed under in the log.
+priv const HERE: str = "remoted::uplink"
+
+/// The wait before the next dial.
+@derive(Copy)
+pub struct Backoff { priv next: u64 = BACKOFF_FIRST }
+
+/// Doubles up to `most`. `draw` is any number: it moves the wait by a fifth either way, so that several computers do not
+/// dial in step.
+pub fn Backoff.take(mut b: Backoff, most: u64, draw: u64) -> u64 {
+    let base: u64 = std.num.min(b.next, most)
+    b.next = std.num.min(base * 2, most)
+    base / 1000 * (800 + draw % 400)
+}
+
+/// Where an uplink is dialled.
+@derive(Eq, Show)
+pub struct Target {
+    pub secure: bool
+    /// A name or an address, an IPv6 one without its brackets.
+    pub host: str
+    pub port: u16
+    /// As the address has it, which is what the `host` header says.
+    pub authority: str
+    pub path: str
+}
+
+/// Why it cannot be dialled at all.
+@derive(Eq, Show)
+pub struct Unusable { pub said: str }
+
+/// The uplink's address: the daemon base with its scheme made a WebSocket's.
+pub fn uplink_url(base: str) -> Option<str> {
+    let end: u64 = base.len()
+    while end > 0 && base.byte(end - 1) == '/' { end -= 1 }
+    let whole: view str = base[0..end]
+    if whole.starts_with("https://") {
+        .Some("wss://${whole[8..]}${browser_wire.DEVICE_UPLINK_PATH}")
+    } else if whole.starts_with("http://") {
+        .Some("ws://${whole[7..]}${browser_wire.DEVICE_UPLINK_PATH}")
+    } else {
+        .None
+    }
+}
+
+pub fn target(base: str) -> Target fails { Unusable } {
+    let .Some(url) = uplink_url(base) else { fail Unusable { said: "$base is not an http(s) address" } }
+    let secure: bool = url.starts_with("wss://")
+    let rest: view str = url[(if secure { 6u64 } else { 5u64 })..]
+    let slash: u64 = std.text.find_byte_in(rest, 0, rest.len(), '/')
+    let named: view str = rest[0..slash]
+    let user: u64 = if (try named.rfind("@")).ok() is .Some(at) { at + 1 } else { 0 }
+    let authority: view str = named[user..]
+    let host: view str = authority[..]
+    let port: u16 = if secure { 443 } else { 80 }
+    // Past the bracket of an IPv6 address, whose own colons are none.
+    let from: u64 = if (try authority.rfind("]")).ok() is .Some(at) { at + 1 } else { 0 }
+    let colon: u64 = std.text.find_byte_in(authority, from, authority.len(), ':')
+    if colon < authority.len() {
+        let .Some(number) = (try std.num.parse_u16(authority[colon + 1..])).ok() else { fail Unusable { said: "$url: invalid port" } }
+        port = number
+        host = authority[0..colon]
+    }
+    if host.starts_with("[") && host.ends_with("]") { host = host[1..host.len() - 1] }
+    if host.is_empty() { fail Unusable { said: "$url names no host" } }
+    Target { secure, host: host.to_owned(), port, authority: authority.to_owned(), path: rest[slash..].clone() }
+}
+
+/// The request that opens an uplink, before the loop adds a WebSocket's own headers.
+pub fn request(to: Target, uplink: remoted.config.UplinkConfig, version: str) -> reactor.http1.Request fails { Unusable } {
+    let asked: reactor.http1.Request = reactor.http1.Request.new("GET", to.path)
+    put(mut asked, "host", to.authority, "${to.authority} is not a header value")?
+    put(mut asked, "authorization", "Bearer ${uplink.uplink_token}", "the uplink token is not a header value")?
+    put(mut asked, browser_wire.DEVICE_HEADER, uplink.device, "the device name is not a header value")?
+    put(mut asked, "user-agent", "intentic-remoted/$version", "the version is not a header value")?
+    asked
+}
+
+priv fn put(mut asked: reactor.http1.Request, name: str, value: str, otherwise: str) fails { Unusable } {
+    if !std.text.is_ascii(value) || (try asked.headers.add(name, value)).is_err() { fail Unusable { said: otherwise.clone() } }
+}
+
+/// Whom an uplink trusts to be its sandbox: Mozilla's roots, and this computer's own store, so that a company's TLS
+/// inspection is trusted where the browser trusts it. Read when the first uplink over TLS is dialled, and again after a
+/// certificate was refused, since the store may have changed in the months this runs.
+pub linear struct Trust { priv config: Vec<awslc.tls.Config> }
+
+pub fn Trust.new() -> Trust { Trust { config: [] } }
+
+pub fn Trust.forget(mut t: Trust) needs { awslc.tls.Native } {
+    for config in move std.mem.take(mut t.config) { config.release() }
+}
+
+pub fn Trust.release(move t: Trust) needs { awslc.tls.Native } {
+    let Trust { config } = move t
+    for one in move config { one.release() }
+}
+
+/// What the sessions are made with. The key exchange leads with the hybrid post-quantum group, so that a recording of a
+/// person's terminals stays sealed against a future quantum computer (`_shared/relay`'s README).
+pub fn options(machine: Option<std.sys.RootSource>) -> awslc.tls.ClientOptions {
+    awslc.tls.ClientOptions { alpn: ["http/1.1"], machine_roots: machine.clone() }
+}
+
+priv fn Trust.load(mut t: Trust) needs { awslc.tls.Native, remoted.roots.System } fails { awslc.tls.Misconfigured } {
+    if t.config.len() > 0 { return }
+    t.config.push(awslc.tls.Config.client(options(remoted.roots.of_this_computer()))?)
+}
+
+/// How far a dial is, for the words it fails with.
+@derive(Copy, Eq, Show)
+priv enum Stage { Reaching, Securing, Upgrading }
+
+priv enum Phase {
+    /// Its timer dials again.
+    Waiting
+    Dialling { stream: reactor.Stream, stage: Stage, request: reactor.http1.Request, to: Target }
+    Up { stream: reactor.Stream, since: u64 }
+    /// The sandbox withdrew it. Only another `generation` dials again.
+    Withdrawn
+}
+
+/// What a look at the clocks compares with.
+@derive(Copy)
+priv struct Clocks { now: u64, wall: u64 }
+
+pub struct Uplink {
+    /// What its events are called: no two uplinks of one run share it.
+    pub number: u64
+    pub id: str
+    /// The configuration it is dialled with.
+    priv with: remoted.config.UplinkConfig
+    priv phase: Phase = .Waiting
+    priv timer: reactor.Timer
+    /// When its timer rings.
+    priv due: Option<u64> = .None
+    priv backoff: Backoff = Backoff {}
+    priv last_error: Option<str> = .None
+    /// Why TLS refused, or was refused, until `Closed` follows.
+    priv insecure: Option<str> = .None
+    /// What the far end said as it closed the uplink.
+    priv farewell: Option<(u16, str)> = .None
+    priv seen: Clocks = Clocks { now: 0, wall: 0 }
+    /// When the far end was asked whether it is still there, after a sleep.
+    priv asked_at: Option<u64> = .None
+}
+
+/// What an uplink works with. `wall` is milliseconds since 1970.
+pub bundle System = { reactor.System, remoted.roots.System, std.Log, remoted.Build }
+
+/// An uplink the configuration names, dialled at once.
+pub fn Uplink.start(number: u64, with: remoted.config.UplinkConfig, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut trust: Trust, mut status: remoted.status.Status) -> Uplink
+    needs { System }
+{
+    let u: Uplink = Uplink {
+        number, id: with.id.clone(), with: with.clone(), timer: l.timer(.Uplink { number }),
+    }
+    u.dial(mut l, mut trust, mut status)
+    u
+}
+
+priv fn Uplink.dial(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut trust: Trust, mut status: remoted.status.Status) needs { System } {
+    // A drop is said until the uplink is up again, not only until the next dial.
+    if status.uplink_state(u.id) != .Some(.Down) { u.tell(mut status, .Connecting, u.last_error) }
+    u.insecure = .None
+    u.farewell = .None
+    try {
+        let to: Target = target(u.with.url)?
+        let asked: reactor.http1.Request = request(to, u.with, remoted.VERSION)?
+        if to.secure { trust.load()? }
+        let stream: reactor.Stream = l.dial(to.host, to.port, .Uplink { number: u.number }, DIAL_PATIENCE)
+        if to.secure { l.speak_tls(stream, trust.config[0], to.host, DIAL_PATIENCE)? }
+        l.speak_http(stream, reactor.http1.Limits {})
+        if !l.ask_websocket(stream, mut asked) {
+            l.reset(stream)
+            fail Unusable { said: "the uplink's upgrade failed: it could not be asked for" }
+        }
+        u.wake_in(mut l, DIAL_PATIENCE)
+        u.phase = .Dialling { stream, stage: .Reaching, request: asked, to }
+    } catch {
+        Unusable { said } => u.failed(mut l, mut status, said),
+        awslc.tls.Misconfigured { message } => u.failed(mut l, mut status, message),
+    }
+}
+
+priv fn Uplink.tell(u: Uplink, mut status: remoted.status.Status, state: remoted.status.UplinkState, error: Option<str>) needs { std.sys.Clock } {
+    status.set_uplink(u.id, state, u.with.generation, error, remoted.token.now_ms())
+}
+
+/// A dial that gave no uplink.
+priv fn Uplink.failed(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut status: remoted.status.Status, words: str) needs { System } {
+    u.warn_once(words)
+    let state: remoted.status.UplinkState = if status.uplink_state(u.id) == .Some(.Down) { .Down } else { .Connecting }
+    u.tell(mut status, state, .Some(words.clone()))
+    u.wait(mut l, BACKOFF_MOST)
+}
+
+/// The sandbox answered, and does not take this token or device.
+priv fn Uplink.refused(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut status: remoted.status.Status, code: u16) needs { System } {
+    let what: str = if code == 401 { "token" } else { "device" }
+    let words: str = "the sandbox refused this computer's uplink ($code): it does not know its $what"
+    u.warn_once(words)
+    u.tell(mut status, .Refused, .Some(words))
+    u.wait(mut l, REFUSED_MOST)
+}
+
+/// The same words are not said again at every try.
+priv fn Uplink.warn_once(mut u: Uplink, words: str) needs { std.Log } {
+    if u.last_error != .Some(words.clone()) { remoted.log.warn(HERE, "uplink ${u.id}: $words") }
+    u.last_error = .Some(words.clone())
+}
+
+priv fn Uplink.wait(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, most: u64) needs { std.sys.Random } {
+    u.phase = .Waiting
+    u.wake_in(mut l, u.backoff.take(most, draw()))
+}
+
+priv fn draw() -> u64 needs { std.sys.Random } {
+    let .Some(drawn) = (try std.sys.Random.bytes(2)).ok() else { return 200 }
+    let number: u64 = 0
+    for byte in drawn { number = number * 256 + byte.to_u64() }
+    number
+}
+
+// What happens to its connection.
+
+/// Whether `stream` is the connection it has now. One it let go of may still be told of in the same turn.
+pub fn Uplink.is_on(u: Uplink, stream: reactor.Stream) -> bool {
+    match u.phase {
+        .Dialling { stream: held, .. } => held == stream,
+        .Up { stream: held, .. } => held == stream,
+        .Waiting | .Withdrawn => false,
+    }
+}
+
+/// The uplink's own connection an event is about.
+priv fn connection_of(event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) -> Option<reactor.Stream> {
+    match event {
+        .Opened { stream, .. } | .Secured { stream, .. } | .Refused { stream, .. } | .Response { stream, .. } | .Farewell { stream, .. } | .Closed { stream, .. } => .Some(stream),
+        _ => .None,
+    }
+}
+
+/// What happened to the uplink's connection, or its timer rang.
+pub fn Uplink.on_event(
+    mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut trust: Trust, mut status: remoted.status.Status,
+    move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>,
+) needs { System } {
+    if connection_of(event) is .Some(stream) && !u.is_on(stream) { return }
+    match move event {
+        .Opened { .. } => u.on_progress(false),
+        .Secured { .. } => u.on_progress(true),
+        .Refused { error, .. } => u.on_insecure(mut trust, error),
+        .Response { response, .. } => u.on_response(mut l, mut status, response),
+        .Farewell { code, reason, .. } => u.on_farewell(code, reason),
+        .Closed { cause, .. } => u.on_closed(mut l, mut status, cause),
+        .Rang { .. } => u.on_timer(mut l, mut trust, mut status),
+        _ => {},
+    }
+}
+
+/// The connection stands, or TLS over it does.
+pub fn Uplink.on_progress(mut u: Uplink, is_secured: bool) {
+    if u.phase is .Dialling { stream, request, to, .. } {
+        let stage: Stage = if to.secure && !is_secured { .Securing } else { .Upgrading }
+        u.phase = .Dialling { stream, stage, request: request.clone(), to: to.clone() }
+    }
+}
+
+/// TLS would not have the far end, or the far end not this one. `Closed` follows.
+pub fn Uplink.on_insecure(mut u: Uplink, mut trust: Trust, error: awslc.tls.Error) needs { awslc.tls.Native } {
+    u.insecure = .Some(error.message())
+    trust.forget()
+}
+
+pub fn Uplink.on_response(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut status: remoted.status.Status, response: reactor.http1.Response) needs { System } {
+    let .Dialling { stream, request, .. } = u.phase else { return }
+    if response.status != 101 {
+        l.close(stream)
+        if response.status == 401 || response.status == 403 { return u.refused(mut l, mut status, response.status) }
+        return u.failed(mut l, mut status, "the sandbox answered ${response.status} instead of the uplink")
+    }
+    let is_agreed: bool = reactor.ws.agrees(request, response)
+    if !is_agreed || !l.open_websocket(stream, .Client, socket_options()) || !l.open_mux(stream, .Server, tunnel.mux_options(.Netd)) {
+        l.reset(stream)
+        return u.failed(mut l, mut status, "the uplink's upgrade failed: the answer is not a WebSocket's")
+    }
+    remoted.log.info(HERE, "uplink ${u.id}: up to ${u.with.url}")
+    u.phase = .Up { stream, since: l.now() }
+    u.last_error = .None
+    u.asked_at = .None
+    u.seen = clocks(l)
+    u.tell(mut status, .Up, .None)
+    u.wake_in(mut l, LOOK_EVERY)
+}
+
+/// netd pings down every uplink, so remoted only listens.
+priv fn socket_options() -> reactor.ws.Options {
+    reactor.ws.Options { pings: .Never, ..tunnel.socket_options(.Netd) }
+}
+
+/// What the far end says as it closes the uplink. `Closed` follows.
+pub fn Uplink.on_farewell(mut u: Uplink, code: u16, reason: str) { u.farewell = .Some((code, reason.clone())) }
+
+pub fn Uplink.on_closed(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut status: remoted.status.Status, cause: Option<reactor.Cause>) needs { System } {
+    match u.phase {
+        .Dialling { stage, to, .. } => {
+            let words: str = u.why_not(stage, to, cause)
+            u.failed(mut l, mut status, words)
+        },
+        .Up { since, .. } => {
+            let ended: tunnel.Ended = if u.farewell is .Some((code, reason)) { tunnel.Ended.of_farewell(code, reason) } else { tunnel.Ended.of_cause(cause) }
+            u.dropped(mut l, mut status, since, ended)
+        },
+        .Waiting | .Withdrawn => {},
+    }
+}
+
+/// Why a dial broke, in a person's words.
+priv fn Uplink.why_not(u: Uplink, stage: Stage, to: Target, cause: Option<reactor.Cause>) -> str {
+    if u.insecure is .Some(why) { return "TLS with ${to.host}: $why" }
+    if cause == .Some(.TimedOut) { return u.no_answer() }
+    match stage {
+        .Reaching => "cannot reach ${to.host}:${to.port}: ${words_of(cause)}",
+        .Securing => "TLS with ${to.host}: ${words_of(cause)}",
+        .Upgrading => "the uplink's upgrade failed: ${words_of(cause)}",
+    }
+}
+
+priv fn Uplink.no_answer(u: Uplink) -> str { "no answer from ${u.with.url} within ${DIAL_PATIENCE / SECOND}s" }
+
+priv fn words_of(cause: Option<reactor.Cause>) -> str {
+    match cause {
+        .None => "the connection ended",
+        .Some(.CutShort) => "the connection ended",
+        .Some(.Refused) => "connection refused",
+        .Some(.Unreachable) => "the name or the address leads nowhere",
+        .Some(.Reset { .. }) => "connection reset",
+        .Some(.Malformed) => "what it answered is not HTTP",
+        .Some(.TooLarge) => "its answer is too long",
+        .Some(.System { code }) => "the system says error $code",
+        .Some(other) => "$other",
+    }
+}
+
+priv fn Uplink.dropped(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut status: remoted.status.Status, since: u64, ended: tunnel.Ended) needs { System } {
+    let words: str = match ended {
+        .Closed { code: .Some(code), .. } if code == browser_wire.DEVICE_UPLINK_WITHDRAWN => {
+            remoted.log.info(HERE, "uplink ${u.id}: withdrawn by the sandbox; waiting to be started again")
+            u.phase = .Withdrawn
+            u.let_sleep(mut l)
+            return u.tell(mut status, .Withdrawn, .None)
+        },
+        .Closed { code: .Some(code), .. } if code == browser_wire.DEVICE_UPLINK_DISPLACED => "replaced by a newer uplink of this device",
+        .Closed { code: .Some(code), .. } => "closed by the sandbox (Some($code))",
+        .Closed { code: .None, .. } => "closed by the sandbox (None)",
+        .Dropped { why } => why.clone(),
+    }
+    remoted.log.warn(HERE, "uplink ${u.id}: dropped: $words")
+    if l.now() - since >= HELD_LONG { u.backoff = Backoff {} }
+    u.tell(mut status, .Down, .Some(words.clone()))
+    u.last_error = .Some(words)
+    u.wait(mut l, BACKOFF_MOST)
+}
+
+// Its timer.
+
+priv fn clocks(l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) -> Clocks needs { std.sys.Clock } {
+    Clocks { now: l.now(), wall: remoted.token.now_ms() * 1_000_000 }
+}
+
+priv fn Uplink.wake_in(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, span: u64) {
+    u.due = .Some(l.now().saturating_add(span))
+    l.arm(u.timer, span)
+}
+
+priv fn Uplink.let_sleep(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) {
+    u.due = .None
+    l.disarm(u.timer)
+}
+
+/// Whether the computer slept between two looks. The loop's clock may have stood still meanwhile; the wall's has not.
+fn has_slept(before: Clocks, now: Clocks) -> bool {
+    now.wall.saturating_sub(before.wall) > now.now.saturating_sub(before.now).saturating_add(SLEPT)
+}
+
+pub fn Uplink.on_timer(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut trust: Trust, mut status: remoted.status.Status) needs { System } {
+    // One that rang for what was given up meanwhile, in the same turn, is nothing.
+    if (u.due ?? std.u64.MAX) > l.now() { return }
+    u.due = .None
+    match u.phase {
+        .Waiting => u.dial(mut l, mut trust, mut status),
+        .Dialling { stream, .. } => {
+            l.reset(stream)
+            let words: str = u.no_answer()
+            u.failed(mut l, mut status, words)
+        },
+        .Up { stream, since } => u.look(mut l, mut status, stream, since),
+        .Withdrawn => {},
+    }
+}
+
+/// What a look at the clocks says of a connection.
+@derive(Copy, Eq, Show)
+priv enum Sight {
+    Fine
+    /// The computer slept since the last look.
+    Slept
+    /// Asked, and not answered yet.
+    Silent
+    Lost
+}
+
+/// `asked_at` is when the far end was asked and `heard_at` when anything last came from it.
+fn sight(before: Clocks, now: Clocks, asked_at: Option<u64>, heard_at: u64) -> Sight {
+    // First, or a sleep between the question and its answer would pass unseen.
+    if has_slept(before, now) { return .Slept }
+    let .Some(asked) = asked_at else { return .Fine }
+    if heard_at > asked { .Fine } else if now.now.saturating_sub(asked) >= PROBE_PATIENCE { .Lost } else { .Silent }
+}
+
+/// A connection that did not live through the computer's sleep says nothing of it, so it is asked.
+priv fn Uplink.look(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut status: remoted.status.Status, stream: reactor.Stream, since: u64) needs { System } {
+    let now: Clocks = clocks(l)
+    let heard_at: u64 = l.heard_at(stream) ?? 0
+    match sight(u.seen, now, u.asked_at, heard_at) {
+        .Fine => { u.asked_at = .None },
+        .Silent => {},
+        .Slept => {
+            l.ping(stream, b"awake")
+            // The patience runs from the first question that nobody answered, however often the computer sleeps meanwhile.
+            if heard_at > (u.asked_at ?? 0) { u.asked_at = .Some(now.now) }
+        },
+        .Lost => {
+            l.reset(stream)
+            return u.dropped(mut l, mut status, since, .Dropped { why: "no answer since this computer slept" })
+        },
+    }
+    u.seen = now
+    u.wake_in(mut l, LOOK_EVERY)
+}
+
+// The configuration.
+
+/// Follows its place in the configuration. False when that is gone, and with it the uplink.
+pub fn Uplink.follow(
+    mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut trust: Trust, mut status: remoted.status.Status, now: Option<view remoted.config.UplinkConfig>,
+) -> bool needs { System } {
+    let .Some(with) = now else {
+        if u.phase is .Up { .. } { remoted.log.info(HERE, "uplink ${u.id}: closed, its sandbox's remote access is off here") }
+        u.let_go(mut l, "remote access turned off on this computer")
+        l.forget(u.timer)
+        status.forget_uplink(u.id)
+        return false
+    }
+    let is_restarted: bool = with.generation != u.with.generation
+    let is_moved: bool = !u.with.same_dial(with)
+    u.with = with.to_owned()
+    if !is_restarted && !is_moved { return true }
+    match u.phase {
+        // The far end wants it asked for again, not dialled from elsewhere.
+        .Withdrawn => if !is_restarted { return true },
+        .Up { .. } => {
+            // Started again over the same dial: the uplink held is the one asked for, at its new generation.
+            if !is_moved {
+                u.tell(mut status, .Up, .None)
+                return true
+            }
+            remoted.log.info(HERE, "uplink ${u.id}: dialling again with its new address or credentials")
+        },
+        .Dialling { .. } => if !is_moved {
+            // The dial under way is the one asked for.
+            u.backoff = Backoff {}
+            return true
+        },
+        .Waiting => {},
+    }
+    u.let_go(mut l, "dialling again")
+    u.backoff = Backoff {}
+    u.dial(mut l, mut trust, mut status)
+    true
+}
+
+/// Lets go of its connection, if it has one, saying why.
+pub fn Uplink.let_go(mut u: Uplink, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, reason: str) {
+    match u.phase {
+        .Up { stream, .. } => l.close_with(stream, 1000, reason),
+        .Dialling { stream, .. } => l.reset(stream),
+        .Waiting | .Withdrawn => {},
+    }
+    u.phase = .Waiting
+    u.let_sleep(mut l)
+}

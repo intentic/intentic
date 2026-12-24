@@ -1,0 +1,163 @@
+/// The edge's log: one line for each thing worth reading, on standard output, as JSON for the machine that collects it or
+/// coloured for a person (`LOG_PRETTY`). Names and levels of the fields are read by others and stay as they are.
+namespace ingress.log
+
+@derive(Copy, Eq, Ord, Show)
+pub enum Level { Error, Warn, Info, Debug, Trace }
+
+/// What a field holds, and so how it is written.
+@derive(Eq, Show)
+pub enum Value {
+    /// Text that is a name or an address by itself, written without quotes for a person.
+    Bare(str)
+    Text(str)
+    Count(u64)
+    Flag(bool)
+}
+
+@derive(Eq, Show)
+pub struct Field { pub name: str, pub value: Value }
+
+pub fn bare(name: str, value: str) -> Field { Field { name: name.clone(), value: .Bare(value.clone()) } }
+
+pub fn text(name: str, value: str) -> Field { Field { name: name.clone(), value: .Text(value.clone()) } }
+
+pub fn count(name: str, value: u64) -> Field { Field { name: name.clone(), value: .Count(value) } }
+
+pub fn flag(name: str, value: bool) -> Field { Field { name: name.clone(), value: .Flag(value) } }
+
+/// `Some("b2")` or `None`, which is how the lines that name an absent thing have always spelled it.
+pub fn maybe(name: str, value: Option<str>) -> Field {
+    bare(name, match value {
+        .Some(known) => "Some(${std.text.fmt_quoted(known)})",
+        .None => "None",
+    })
+}
+
+pub service Log {
+    /// Whether a line of `level` goes anywhere, for a caller with work to do before it can write one.
+    fn wants(level: Level) -> bool
+    fn tell(level: Level, message: str, fields: [Field])
+}
+
+pub fn error(message: str, fields: [Field]) needs { Log } { Log.tell(.Error, message, fields) }
+
+pub fn warn(message: str, fields: [Field]) needs { Log } { Log.tell(.Warn, message, fields) }
+
+pub fn info(message: str, fields: [Field]) needs { Log } { Log.tell(.Info, message, fields) }
+
+pub fn debug(message: str, fields: [Field]) needs { Log } { Log.tell(.Debug, message, fields) }
+
+/// Standard output, down to `most`. `None` writes nothing.
+pub layer Log.Stdout(most: Option<Level>, pretty: bool): Log needs { std.sys.Clock, std.sys.Stdio } {
+    fn wants(level: Level) -> bool { is_wanted(level, most) }
+    fn tell(level: Level, message: str, fields: [Field]) {
+        if !is_wanted(level, most) { return }
+        let at: str = stamp(std.time.wall_ns())
+        let line: str = if pretty { pretty_line(at, level, message, fields) } else { json_line(at, level, message, fields) }
+        // A log nobody can read is no reason to stop serving.
+        let _ = try std.sys.Stdio.write_out(line)
+    }
+}
+
+/// Nothing is written.
+pub layer Log.Quiet: Log {
+    fn wants(_level: Level) -> bool { false }
+    fn tell(_level: Level, _message: str, _fields: [Field]) {}
+}
+
+priv fn is_wanted(level: Level, most: Option<Level>) -> bool { if most is .Some(least) { level <= least } else { false } }
+
+/// The most a log writes, from `LOG_LEVEL`: a level by its name or its number, or a list of them where one may name this
+/// program (`intentic_ingress=debug`). A directive for anything else is passed over, and a list that names no level of
+/// ours leaves the log empty.
+pub fn level_of(directives: str) -> Option<Level> {
+    let everything: Option<Level> = .None
+    let ours: Option<Option<Level>> = .None
+    for part in directives.split(",") {
+        let directive: str = part.trim()
+        if directive == "" { continue }
+        if (try directive.split_once("=")).ok() is .Some(pair) {
+            if pair.before == PROGRAM && named(pair.after) is .Some(level) { ours = .Some(level) }
+        } else if named(directive) is .Some(level) {
+            everything = level
+        } else if directive == PROGRAM {
+            ours = .Some(.Some(.Trace))
+        }
+    }
+    ours ?? everything
+}
+
+priv const PROGRAM: str = "intentic_ingress"
+
+/// `None` for a word that is no level, `Some(None)` for the one that turns the log off.
+priv fn named(word: str) -> Option<Option<Level>> {
+    match std.text.ascii_lower_str(word) {
+        "off" | "0" => .Some(.None),
+        "error" | "1" => .Some(.Some(.Error)),
+        "warn" | "2" => .Some(.Some(.Warn)),
+        "info" | "3" => .Some(.Some(.Info)),
+        "debug" | "4" => .Some(.Some(.Debug)),
+        "trace" | "5" => .Some(.Some(.Trace)),
+        _ => .None,
+    }
+}
+
+priv fn Level.name(l: Level) -> str {
+    match l {
+        .Error => "ERROR",
+        .Warn => "WARN",
+        .Info => "INFO",
+        .Debug => "DEBUG",
+        .Trace => "TRACE",
+    }
+}
+
+/// `2026-12-23T05:52:29.392178Z`.
+fn stamp(wall_ns: i64) -> str {
+    let at: std.time.DateTime = std.time.utc(std.time.Timestamp { ns: wall_ns })
+    let micros: u64 = (wall_ns.to_u64() % 1_000_000_000) / 1000
+    let digits: str = "$micros"
+    "${std.time.format_date(at.date)}T${std.time.format_civil(at, "%H:%M:%S")}.${"000000"[digits.len()..]}${digits}Z"
+}
+
+fn json_line(at: str, level: Level, message: str, fields: [Field]) -> str {
+    let line: std.bytes.Bytes = std.bytes.Bytes.with_capacity(256)
+    line.push_str("{\"timestamp\":\"$at\",\"level\":\"${level.name()}\",\"message\":")
+    jsonx.encode_into(message, mut line)
+    for field in fields {
+        line.push_byte(',')
+        jsonx.encode_into(field.name, mut line)
+        line.push_byte(':')
+        match field.value {
+            .Bare(value) | .Text(value) => jsonx.encode_into(value, mut line),
+            .Count(value) => line.push_u64(value),
+            .Flag(value) => line.push_str(if value { "true" } else { "false" }),
+        }
+    }
+    line.push_str("}\n")
+    std.bytes.Bytes.into_str_lossy(move line)
+}
+
+fn pretty_line(at: str, level: Level, message: str, fields: [Field]) -> str {
+    let colour: str = match level {
+        .Error => "31",
+        .Warn => "33",
+        .Info => "32",
+        .Debug => "34",
+        .Trace => "35",
+    }
+    let padded: str = if level.name().len() == 4 { " ${level.name()}" } else { level.name() }
+    let line: str = "\u{1b}[2m$at\u{1b}[0m \u{1b}[${colour}m$padded\u{1b}[0m $message"
+    for field in fields {
+        let value: str = match field.value {
+            .Bare(value) => value.clone(),
+            .Text(value) => std.text.fmt_quoted(value),
+            .Count(value) => "$value",
+            .Flag(value) => if value { "true" } else { "false" },
+        }
+        line.push(" \u{1b}[3m${field.name}\u{1b}[0m\u{1b}[2m=\u{1b}[0m$value")
+    }
+    line.push("\n")
+    line
+}

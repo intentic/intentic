@@ -1,0 +1,201 @@
+/// Bytes waiting between two parties: read at the front, written at the back.
+///
+/// Taking from the front moves a mark rather than the bytes behind it, and moving a whole buffer into an empty one
+/// swaps the two, so bytes that only pass through are not copied.
+namespace reactor
+
+pub struct Buffer {
+    priv data: std.bytes.Bytes
+    /// The first byte nobody has taken yet.
+    priv at: u64
+}
+
+pub fn Buffer.new() -> Buffer { Buffer { data: std.bytes.Bytes.new(), at: 0 } }
+
+pub fn Buffer.of(bytes: [u8]) -> Buffer {
+    let made: Buffer = Buffer.new()
+    made.data.push_bytes(bytes)
+    made
+}
+
+@inline
+pub fn Buffer.len(b: Buffer) -> u64 { b.data.len() - b.at }
+
+@inline
+pub fn Buffer.is_empty(b: Buffer) -> bool { b.data.len() == b.at }
+
+/// Every waiting byte, in one piece.
+@inline
+pub fn Buffer.view(b: Buffer) -> [u8] from { b } { b.data.view_of()[b.at..] }
+
+/// Bytes `from` (counted from the front) up to `to`, both held to what is waiting.
+pub fn Buffer.range(b: Buffer, from: u64, to: u64) -> [u8] from { b } {
+    let end: u64 = b.at + least(to, b.len())
+    b.data.view_of()[least(b.at + least(from, b.len()), end)..end]
+}
+
+/// The byte at `i`, counted from the front.
+pub fn Buffer.peek(b: Buffer, i: u64) -> Option<u8> {
+    if i < b.len() { .Some(b.data.byte(b.at + i)) } else { .None }
+}
+
+/// Drops `count` bytes from the front, or all there are.
+pub fn Buffer.skip(mut b: Buffer, count: u64) {
+    if count >= b.len() {
+        b.clear()
+    } else {
+        b.at += count
+    }
+}
+
+/// Drops everything after the first `count` bytes.
+pub fn Buffer.truncate(mut b: Buffer, count: u64) {
+    if count < b.len() { b.data.truncate(b.at + count) }
+}
+
+pub fn Buffer.clear(mut b: Buffer) {
+    b.data.clear()
+    b.at = 0
+}
+
+pub fn Buffer.push(mut b: Buffer, bytes: [u8]) {
+    b.settle(bytes.len())
+    b.data.push_bytes(bytes)
+}
+
+pub fn Buffer.push_str(mut b: Buffer, text: str) {
+    b.settle(text.len())
+    b.data.push_str(text)
+}
+
+pub fn Buffer.push_byte(mut b: Buffer, byte: u8) {
+    b.settle(1)
+    b.data.push_byte(byte)
+}
+
+/// Everything in `from`, which is left empty. Nothing is copied when `b` was empty.
+pub fn Buffer.take(mut b: Buffer, mut from: std.bytes.Bytes) {
+    if b.is_empty() {
+        b.clear()
+        std.mem.swap(mut b.data, mut from)
+    } else {
+        b.push(from)
+    }
+    from.clear()
+}
+
+/// Moves up to `limit` bytes to the back of `to` and says how many. All of them into an empty buffer is a swap.
+pub fn Buffer.move_to(mut b: Buffer, mut to: Buffer, limit: u64) -> u64 {
+    let count: u64 = least(limit, b.len())
+    if count == 0 { return 0 }
+    if to.is_empty() && count == b.len() {
+        to.clear()
+        std.mem.swap(mut b, mut to)
+    } else {
+        to.push(b.range(0, count))
+        b.skip(count)
+    }
+    count
+}
+
+/// Gives back memory an empty buffer holds, and the most of it when a few bytes sit in a large one: what an idle
+/// connection costs is decided here.
+pub fn Buffer.rest(mut b: Buffer) {
+    let held: u64 = b.data.cap()
+    if b.is_empty() {
+        if held > 0 {
+            b.data = std.bytes.Bytes.new()
+            b.at = 0
+        }
+    } else if held > RESTING_BYTES && b.len() < held / 8 {
+        let kept: std.bytes.Bytes = std.bytes.Bytes.with_capacity(b.len())
+        kept.push_bytes(b.view())
+        b.data = move kept
+        b.at = 0
+    }
+}
+
+/// Everything waiting, in a piece of its own. The buffer is left empty.
+pub fn Buffer.give(mut b: Buffer) -> std.bytes.Bytes {
+    if b.at > 0 {
+        let rest: std.bytes.Bytes = std.bytes.Bytes.with_capacity(b.len())
+        rest.push_bytes(b.view())
+        b.clear()
+        return rest
+    }
+    std.mem.take(mut b.data)
+}
+
+/// Puts the WebSocket mask `key` over the last `count` bytes, or takes it off: it is its own inverse. The first of them is
+/// `phase` bytes into the masked payload. The key's first byte is its lowest.
+fn Buffer.veil(mut b: Buffer, count: u64, key: u32, phase: u64) {
+    let end: u64 = b.data.len()
+    let turned: u32 = std.u32.rotate_right(key, ((phase % 4) * 8).to_u32())
+    put_mask(mut b.data.slice_mut(end - count, end), turned)
+}
+
+/// Sends as much from the front as the socket takes and says how much that was.
+fn Buffer.send(b: Buffer, fd: std.os.Fd) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.send_from(fd, b.data, b.at)?
+}
+
+/// Appends what a TLS session opens, up to `limit` bytes, and says how much that was.
+fn Buffer.open_from(mut b: Buffer, mut session: awslc.tls.Session, limit: u64) -> u64 needs { awslc.tls.Native } fails { awslc.tls.Error } {
+    if limit == 0 { return 0 }
+    b.settle(0)
+    session.read(mut b.data, limit)?
+}
+
+/// Appends what a TLS session has sealed.
+fn Buffer.seal_from(mut b: Buffer, mut session: awslc.tls.Session) -> u64 needs { awslc.tls.Native } {
+    b.settle(0)
+    session.drain(mut b.data)
+}
+
+/// Puts back a large piece of memory an empty buffer holds, for the next one that needs it.
+fn Buffer.give_back(mut b: Buffer, mut spare: Vec<std.bytes.Bytes>) {
+    if !b.is_empty() || b.data.cap() < READ_BYTES || spare.len() >= SPARES { return }
+    b.clear()
+    spare.push(std.mem.replace(mut b.data, std.bytes.Bytes.new()))
+}
+
+priv const SPARES: u64 = 16
+
+/// What the buffer holds of memory, used or not.
+pub fn Buffer.held(b: Buffer) -> u64 { b.data.cap() }
+
+/// A buffer this small is not worth moving to save memory.
+priv const RESTING_BYTES: u64 = 4096
+
+/// Makes room for `more` by dropping bytes already taken, once they are as many as the ones still waiting: each byte is
+/// moved at most once for every byte that was taken.
+fn Buffer.settle(mut b: Buffer, more: u64) {
+    if b.at == 0 { return }
+    if b.at == b.data.len() {
+        b.clear()
+    } else if b.at >= b.len() && b.data.len() + more > b.data.cap() {
+        let left: u64 = b.len()
+        b.data.copy_within(0, b.at, left)
+        b.data.truncate(left)
+        b.at = 0
+    }
+}
+
+priv fn put_mask(mut bytes: [u8], key: u32) {
+    let four: [u8; 4] = [(key & 0xff).to_u8(), ((key >> 8) & 0xff).to_u8(), ((key >> 16) & 0xff).to_u8(), (key >> 24).to_u8()]
+    let whole: [u8; 32] = [0; 32]
+    for i in 0..32 { whole[i] = four[i % 4] }
+    let wide: simd<u8, 32> = std.simd.u8x32.from_array(whole)
+    let at: u64 = 0
+    while bytes.len() - at >= 32 {
+        std.simd.u8x32.store(std.simd.u8x32.load(bytes, at) ^ wide, mut bytes, at)
+        at += 32
+    }
+    while at < bytes.len() {
+        bytes[at] = bytes[at] ^ four[at % 4]
+        at += 1
+    }
+}
+
+@inline
+priv fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }

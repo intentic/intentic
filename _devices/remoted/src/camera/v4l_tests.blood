@@ -1,0 +1,541 @@
+/// Drivers of the tests' own: honest ones, and ones that lie about sizes, vanish and never deliver a frame.
+namespace remoted.camera.v4l
+
+priv struct Knob { cid: u32, kind: u32, name: str, min: i32, max: i32, step: i32 = 1, value: i32, flags: u32 = 0 }
+
+priv struct Driver {
+    nodes: Vec<Node>
+    /// The errno every open answers, 0 for none.
+    shut: i32 = 0
+    name: str = "HD Pro Webcam C920"
+    capabilities: u32 = 0x8420_0001
+    own: u32 = 0x0420_0001
+    formats: Vec<u32> = [YUYV, MJPG]
+    sizes: Vec<(u32, u32)>
+    rates: Vec<(u32, u32)>
+    /// Sizes and rates are said as a range.
+    is_stepwise: bool = false
+    knobs: Vec<Knob> = []
+    /// Answers every question for the next control with this one.
+    same_knob: u32 = 0
+    /// What it captures in, whatever it is asked. Zeros: as asked.
+    forced: (u32, u32, u32, u32)
+    buffers: u32 = 4
+    length: u32 = 614_400
+    /// The next frame: its length, flags, index and time.
+    used: u32 = 614_400
+    flags: u32 = 0x2000
+    index: u32 = 0
+    seconds: u64 = 0
+    micros: u64 = 0
+    /// Frames there are to take.
+    frames: u32 = 0
+    is_gone: bool = false
+    /// The errno of one request.
+    fails: Option<(u32, i32)> = Option.None
+    // What was done with it.
+    open: u64 = 0
+    mapped: Vec<u64> = []
+    is_on: bool = false
+    calls: Vec<str> = []
+    waits: u64 = 0
+}
+
+priv fn is_from(knob: Knob, from: u32) -> bool { knob.cid > from }
+
+priv fn text_into(mut arg: [u8], from: u64, name: str) { for i in 0..std.num.min(name.len(), 32) { arg[from + i] = name.byte(i) } }
+priv fn set_into(mut arg: [u8], at: u64, value: u32) { for i in 0..4u64 { arg[at + i] = ((value >> (8 * i.to_u32())) & 0xff).to_u8() } }
+
+/// Answers one call, with the errno.
+priv fn Driver.answer(mut d: Driver, request: u32, mut arg: [u8]) -> i32 {
+    if d.is_gone { return 19 }
+    if d.fails is .Some(one) && one.0 == request { return one.1 }
+    let index: u64 = at(arg, 0).to_u64()
+    match request {
+        QUERY_CAPABILITIES => {
+            text_into(mut arg, 16, d.name)
+            text_into(mut arg, 48, "usb-0000:00:14.0-1")
+            set_into(mut arg, 84, d.capabilities)
+            set_into(mut arg, 88, d.own)
+        },
+        LIST_FORMATS => {
+            if index >= d.formats.len() { return 22 }
+            set_into(mut arg, 44, d.formats[index])
+        },
+        LIST_SIZES => {
+            if index >= d.sizes.len() { return 22 }
+            let (width, height): (u32, u32) = d.sizes[index]
+            set_into(mut arg, 8, if d.is_stepwise { 3 } else { 1 })
+            set_into(mut arg, if d.is_stepwise { 16 } else { 12 }, width)
+            set_into(mut arg, if d.is_stepwise { 28 } else { 16 }, height)
+        },
+        LIST_RATES => {
+            if index >= d.rates.len() { return 22 }
+            set_into(mut arg, 16, if d.is_stepwise { 3 } else { 1 })
+            set_into(mut arg, 20, d.rates[index].0)
+            set_into(mut arg, 24, d.rates[index].1)
+        },
+        GET_FORMAT => { for (place, value) in [(8u64, 640u32), (12, 480), (16, YUYV)] { set_into(mut arg, place, value) } },
+        SET_FORMAT => {
+            let (width, height, pixels, stride): (u32, u32, u32, u32) = d.forced
+            d.calls.push("format ${at(arg, 8)}x${at(arg, 12)}")
+            if width > 0 { for (place, value) in [(8u64, width), (12, height), (16, pixels), (24, stride)] { set_into(mut arg, place, value) } } else {
+                set_into(mut arg, 24, if at(arg, 16) == YUYV { at(arg, 8) * 2 } else { 0 })
+            }
+        },
+        GET_RATE => { for (place, value) in [(12u64, 1u32), (16, 30)] { set_into(mut arg, place, value) } },
+        SET_RATE => d.calls.push("rate ${at(arg, 12)}/${at(arg, 16)}"),
+        REQUEST_BUFFERS => {
+            d.calls.push("buffers ${at(arg, 0)}")
+            if index > 0 { set_into(mut arg, 0, d.buffers) }
+        },
+        QUERY_BUFFER => set_into(mut arg, 72, d.length),
+        QUEUE_BUFFER => { if index >= d.buffers.to_u64() { return 22 } },
+        TAKE_BUFFER => {
+            if d.frames == 0 { return 11 }
+            d.frames -= 1
+            for (place, value) in [(0u64, d.index), (8, d.used), (12, d.flags), (24, (d.seconds & 0xffff_ffff).to_u32()), (28, (d.seconds >> 32).to_u32()), (32, d.micros.to_u32())] {
+                set_into(mut arg, place, value)
+            }
+        },
+        STREAM_ON => d.is_on = true,
+        STREAM_OFF => d.is_on = false,
+        QUERY_CONTROL => {
+            let from: u32 = at(arg, 0) & 0x7fff_ffff
+            let next: Option<u64> = if d.same_knob > 0 { .Some(0) } else { d.knobs.find_index({ one => is_from(one, from) }) }
+            let .Some(i) = next else { return 22 }
+            let one: Knob = Knob { ..d.knobs[i] }
+            text_into(mut arg, 8, one.name)
+            for (place, value) in [(0u64, one.cid), (4, one.kind), (40, one.min.cast_unsigned()), (44, one.max.cast_unsigned()), (48, one.step.cast_unsigned()), (52, one.value.cast_unsigned()), (56, one.flags)] {
+                set_into(mut arg, place, value)
+            }
+        },
+        GET_CONTROL => {
+            let cid: u32 = at(arg, 0)
+            let .Some(i) = d.knobs.find_index({ one => one.cid == cid }) else { return 22 }
+            set_into(mut arg, 4, d.knobs[i].value.cast_unsigned())
+        },
+        SET_CONTROL => {
+            let cid: u32 = at(arg, 0)
+            let .Some(i) = d.knobs.find_index({ one => one.cid == cid }) else { return 22 }
+            d.knobs[i].value = signed(arg, 4)
+            d.calls.push("${d.knobs[i].name} ${signed(arg, 4)}")
+        },
+        QUERY_MENU => {
+            // Auto and aperture priority, as UVC has them.
+            if at(arg, 4) != 1 && at(arg, 4) != 3 { return 22 }
+            text_into(mut arg, 8, if at(arg, 4) == 1 { "Manual Mode" } else { "Aperture Priority Mode" })
+        },
+        _ => return 25,
+    }
+    0
+}
+
+priv layer Scripted(rig: std.sync.Shared<std.sync.Mutex<Driver>>): Video needs { std.sys.Clock } {
+    fn nodes() -> Vec<Node> { rig.with_mutex({ mut d => d.nodes.clone() }) }
+    fn open(_path: str) -> i32 fails { Broke } {
+        let code: i32 = rig.with_mutex({ mut d =>
+            if d.shut == 0 { d.open += 1 }
+            d.shut
+        })
+        if code != 0 { fail .Errno { code } }
+        7
+    }
+    fn call(_fd: i32, request: u32, mut arg: [u8]) -> () fails { Broke } {
+        let answer: Vec<u8> = [one for one in arg]
+        let code: i32 = rig.with_mutex({ mut d => d.answer(request, mut answer) })
+        for i in 0..arg.len() { arg[i] = answer[i] }
+        if code != 0 { fail .Errno { code } }
+    }
+    fn map(_fd: i32, _offset: u64, length: u64) -> u64 fails { Broke } {
+        rig.with_mutex({ mut d =>
+            d.mapped.push(length)
+            d.mapped.len()
+        })
+    }
+    fn copy(_at: u64, mut out: [u8]) {
+        let length: u64 = rig.with_mutex({ mut d => d.length.to_u64() })
+        assert out.len() <= length
+        for i in 0..out.len() { out[i] = (i & 0xff).to_u8() }
+    }
+    fn unmap(_at: u64, _length: u64) { rig.with_mutex({ mut d => { let _ = try d.mapped.pop() } }) }
+    fn ready(_fd: i32) -> Ready { rig.with_mutex({ mut d => if d.is_gone { .Gone } else if d.frames > 0 { .Frame } else { .Nothing } }) }
+    fn wait(_fd: i32, span: u64) {
+        rig.with_mutex({ mut d => d.waits += 1 })
+        std.sys.Clock.sleep(std.time.nanos(span))
+    }
+    fn close(_fd: i32) { rig.with_mutex({ mut d => d.open -= 1 }) }
+    fn words(code: i32) -> str { "errno $code" }
+}
+
+priv fn driver() -> Driver {
+    Driver {
+        nodes: [Node { path: "/dev/video0", link: .Some("pci-0000:00:14.0-usb-0:1:1.0-video-index0") }],
+        sizes: [(640, 480), (1920, 1080)], rates: [(1, 30), (1001, 15000)], forced: (0, 0, 0, 0),
+    }
+}
+priv fn rigged(move d: Driver) -> std.sync.Shared<std.sync.Mutex<Driver>> { std.sync.Shared.new_mutex<Driver>(move d) }
+
+/// What is held of it: descriptors, mapped buffers, and whether it streams.
+priv fn held(rig: std.sync.Shared<std.sync.Mutex<Driver>>) -> str { rig.with_mutex({ mut d => "${d.open} open, ${d.mapped.len()} mapped, ${if d.is_on { "on" } else { "off" }}" }) }
+priv fn calls(rig: std.sync.Shared<std.sync.Mutex<Driver>>) -> str { rig.with_mutex({ mut d => std.text.join(std.mem.take(mut d.calls), ", ") }) }
+
+/// As JSON, with `'` for `"`.
+priv fn quoted<T: jsonx.Json>(value: T) -> str { std.text.replace(jsonx.encode(value), "\"", "'") }
+
+priv fn id_of_first() -> str needs { remoted.camera.Cameras } {
+    let all: Vec<remoted.camera.Listed> = remoted.camera.Cameras.list()
+    if all.is_empty() { "none" } else { all[0].id.clone() }
+}
+
+priv const SMALL: remoted.camera.Format = remoted.camera.Format { width: 640, height: 480, fps: remoted.camera.Rate { fps: 30.0 }, encoding: .Raw }
+
+/// Opens the first one, starts it and reads once: what comes of it.
+priv fn first_frame(format: remoted.camera.Format, patience: u64) -> str needs { remoted.camera.Cameras } {
+    let camera: u64 = try { remoted.camera.Cameras.open(id_of_first())? } catch { why => return "not opened: ${why.words()}" }
+    let said: str = try {
+        let now: remoted.camera.Format = remoted.camera.Cameras.start(camera, format)?
+        match remoted.camera.Cameras.read(camera, patience)? {
+            .Some(shot) => "${now.width}x${now.height}@${jsonx.encode(now.fps)} ${shot.image.layout} ${shot.image.width}x${shot.image.height}/${shot.image.stride} ${shot.image.data.len()}",
+            .None => "nothing",
+        }
+    } catch { why => "${why.status()} ${why.words()}" }
+    remoted.camera.Cameras.close(camera)
+    said
+}
+
+priv fn tried(move d: Driver, format: remoted.camera.Format, patience: u64) -> str needs { std.sys.Clock, awslc.Native } {
+    let rig: std.sync.Shared<std.sync.Mutex<Driver>> = rigged(move d)
+    let said: str = provide { Scripted(rig) } { provide { V4l } { first_frame(format, patience) } }
+    let left: str = held(rig)
+    std.sync.Shared.release_mutex(move rig)
+    if left == "0 open, 0 mapped, off" { said } else { "$said; left: $left" }
+}
+
+test "the kernel's numbers are those of a 64-bit videodev2.h" {
+    // The offsets and the requests' sizes are checked by the C as it compiles.
+    assert MJPG == 0x4750_4a4d && YUYV == 0x5659_5559
+    assert std.text.join([number_text(name) for name in ["video0", "video12", "video", "videox", "video-1", "video+1", "vbi0", "video99999999999"]], " ") == "0 12 - - - - - -"
+}
+
+priv fn number_text(name: str) -> str { if number_of(name) is .Some(n) { "$n" } else { "-" } }
+
+test "grey alone is an infrared camera, and rates are said to the hundredth" {
+    assert kind_of([GREY]) is .Infrared
+    assert kind_of([MJPG, YUYV]) is .Color
+    assert kind_of([GREY, YUYV]) is .Color
+    assert kind_of([]) is .Color
+    assert fps_of(1001, 30000) == Option.Some(29.97)
+    assert fps_of(0, 30).is_none() && fps_of(1, 0).is_none()
+}
+
+test "a camera is listed with its formats, and its metadata node is not" {
+    provide { std.sys.Host, awslc.Native } {
+        let rig: std.sync.Shared<std.sync.Mutex<Driver>> = rigged(driver())
+        defer std.sync.Shared.release_mutex(move rig)
+        provide { Scripted(rig) } {
+            provide { V4l } {
+                let all: Vec<remoted.camera.Listed> = remoted.camera.Cameras.list()
+                assert std.text.join(["${one.id} ${one.label} ${one.kind} ${one.available}" for one in all], "; ")
+                    == "${remoted.camera.camera_id("HD Pro Webcam C920", "pci-0000:00:14.0-usb-0:1:1.0-video-index0")} HD Pro Webcam C920 Kind.Color true"
+                let camera: u64 = remoted.camera.Cameras.open(all[0].id)?
+                let formats: remoted.camera.Formats = remoted.camera.Cameras.formats(camera)?
+                assert std.text.join([quoted(one) for one in formats.list], "\n") == std.text.join([
+                    "{'width':640,'height':480,'fps':30,'encoding':'mjpeg'}", "{'width':640,'height':480,'fps':14.99,'encoding':'mjpeg'}",
+                    "{'width':1920,'height':1080,'fps':30,'encoding':'mjpeg'}", "{'width':1920,'height':1080,'fps':14.99,'encoding':'mjpeg'}",
+                    "{'width':640,'height':480,'fps':30,'encoding':'raw'}", "{'width':640,'height':480,'fps':14.99,'encoding':'raw'}",
+                    "{'width':1920,'height':1080,'fps':30,'encoding':'raw'}", "{'width':1920,'height':1080,'fps':14.99,'encoding':'raw'}",
+                ], "\n")
+                assert quoted(formats.default) == "{'width':640,'height':480,'fps':30,'encoding':'raw'}"
+                remoted.camera.Cameras.close(camera)
+                // Its metadata node: a device that captures no video.
+                rig.with_mutex({ mut d => d.own = 0x0480_0000 })
+                assert remoted.camera.Cameras.list().is_empty()
+                assert (try remoted.camera.Cameras.open(all[0].id)) == std.Result.Err(remoted.camera.Refused.NoSuch { words: "this computer has no camera ${all[0].id} now" })
+            }
+        }
+        assert held(rig) == "0 open, 0 mapped, off"
+    }
+}
+
+test "one remoted may not open is listed as such, by its path" {
+    provide { std.sys.Host, awslc.Native } {
+        let shut: Driver = driver()
+        shut.shut = 13
+        let rig: std.sync.Shared<std.sync.Mutex<Driver>> = rigged(move shut)
+        defer std.sync.Shared.release_mutex(move rig)
+        provide { Scripted(rig) } {
+            provide { V4l } {
+                let all: Vec<remoted.camera.Listed> = remoted.camera.Cameras.list()
+                assert all.len() == 1 && !all[0].available && all[0].label == "/dev/video0"
+                assert all[0].reason == Option.Some("remoted may not open /dev/video0 (errno 13): is this user in the `video` group?")
+                assert (try remoted.camera.Cameras.open(all[0].id)) is .Err(.Unavailable { .. })
+                // One another program has to itself is not listed, as one that is gone.
+                rig.with_mutex({ mut d => d.shut = 16 })
+                assert remoted.camera.Cameras.list().is_empty()
+            }
+        }
+    }
+}
+
+test "a frame is taken, with the size, the rate and the pixels the driver says" {
+    provide { std.sys.Host, awslc.Native } {
+        let raw: Driver = driver()
+        raw.frames = 1
+        assert tried(move raw, SMALL, 1) == "640x480@30 Layout.Yuy2 640x480/1280 614400"
+        let own: Driver = driver()
+        own.frames = 1
+        own.used = 5000
+        assert tried(move own, remoted.camera.Format { encoding: .Mjpeg, ..SMALL }, 1) == "640x480@30 Layout.Jpeg 640x480/640 5000"
+        // It captures at another size than it was asked: that one is said.
+        let other: Driver = driver()
+        other.frames = 1
+        other.forced = (320, 240, NV12, 384)
+        assert tried(move other, SMALL, 1) == "320x240@30 Layout.Nv12 320x240/384 614400"
+        // The largest of a range.
+        let range: Driver = driver()
+        range.is_stepwise = true
+        range.frames = 1
+        assert tried(move range, SMALL, 1) == "640x480@30 Layout.Yuy2 640x480/1280 614400"
+        // A size or rate it does not have.
+        assert tried(driver(), remoted.camera.Format.of(800, 600, 29.97, .Raw), 1) == "503 /dev/video0 no longer offers 800x600 at 29.97 fps"
+    }
+}
+
+test "a driver that lies about sizes gets nothing past what was mapped" {
+    provide { std.sys.Host, awslc.Native } {
+        // More bytes than the buffer has: what the buffer has.
+        let long: Driver = driver()
+        long.frames = 1
+        long.used = 0xffff_ffff
+        assert tried(move long, SMALL, 1) == "640x480@30 Layout.Yuy2 640x480/1280 614400"
+        let none: Driver = driver()
+        none.frames = 1
+        none.used = 0
+        assert tried(move none, SMALL, 1) == "640x480@30 Layout.Yuy2 640x480/1280 0"
+        // A row shorter than its pixels.
+        let narrow: Driver = driver()
+        narrow.frames = 1
+        narrow.forced = (640, 480, YUYV, 3)
+        assert tried(move narrow, SMALL, 1) == "640x480@30 Layout.Yuy2 640x480/1280 614400"
+        // A buffer it never had cannot be given back either.
+        let index: Driver = driver()
+        index.frames = 1
+        index.index = 4_000_000_000
+        assert tried(move index, SMALL, 1) == "503 requeueing a buffer of /dev/video0: errno 22"
+        // The driver's own word that a frame is damaged: the next one is waited for.
+        let damaged: Driver = driver()
+        damaged.frames = 1
+        damaged.flags = 0x2040
+        assert tried(move damaged, SMALL, 1) == "nothing"
+    }
+}
+
+test "a driver without buffers, with empty or giant ones, or in a format of its own is refused" {
+    provide { std.sys.Host, awslc.Native } {
+        for (buffers, length, forced, said) in [
+            (0u32, 4096u32, (0u32, 0u32, 0u32, 0u32), "503 /dev/video0 has no buffers to capture into"),
+            (4, 0, (0, 0, 0, 0), "503 /dev/video0 has buffers of 0 bytes"),
+            (4, 0xffff_ffff, (0, 0, 0, 0), "503 /dev/video0 has buffers of 4294967295 bytes"),
+            (4, 4096, (640, 480, 0x3432_3148, 0), "503 /dev/video0 captures in another format than it offers"),
+            (4, 4096, (0xffff_ffff, 480, YUYV, 0), "503 /dev/video0 captures in another format than it offers"),
+            (4, 4096, (640, 0, YUYV, 0), "503 /dev/video0 captures in another format than it offers"),
+        ] {
+            let one: Driver = driver()
+            one.buffers = buffers
+            one.length = length
+            one.forced = forced
+            if forced.0 > 0 && forced.1 == 0 { one.forced = (640, 65536, YUYV, 0) }
+            assert tried(move one, SMALL, 1) == said
+        }
+        // Of thousands, 32.
+        let many: std.sync.Shared<std.sync.Mutex<Driver>> = rigged(driver())
+        defer std.sync.Shared.release_mutex(move many)
+        many.with_mutex({ mut d => d.buffers = 5000 })
+        provide { Scripted(many) } {
+            provide { V4l } {
+                let camera: u64 = remoted.camera.Cameras.open(id_of_first())?
+                let _ = remoted.camera.Cameras.start(camera, SMALL)?
+                assert held(many) == "1 open, 32 mapped, on"
+                remoted.camera.Cameras.stop(camera)
+                assert held(many) == "1 open, 0 mapped, off"
+                // The layer's end closes what is still open.
+            }
+        }
+        assert held(many) == "0 open, 0 mapped, off"
+    }
+}
+
+test "one that never delivers is waited for no longer than told, and one that vanishes is gone" {
+    provide { std.sys.Host, awslc.Native } {
+        let start: u64 = std.sys.Clock.now()
+        assert tried(driver(), SMALL, 50_000_000) == "nothing"
+        assert std.sys.Clock.now() - start >= 50_000_000
+        let rig: std.sync.Shared<std.sync.Mutex<Driver>> = rigged(driver())
+        defer std.sync.Shared.release_mutex(move rig)
+        provide { Scripted(rig) } {
+            provide { V4l } {
+                let camera: u64 = remoted.camera.Cameras.open(id_of_first())?
+                assert (try remoted.camera.Cameras.read(camera, 1)) is .Err(.Unavailable { .. })
+                let _ = remoted.camera.Cameras.start(camera, SMALL)?
+                rig.with_mutex({ mut d =>
+                    d.is_gone = true
+                    d.is_on = false
+                })
+                assert (try remoted.camera.Cameras.read(camera, 1)) is .Err(.NoSuch { .. })
+                assert (try remoted.camera.Cameras.start(camera, SMALL)) is .Err(_)
+                assert remoted.camera.Cameras.controls(camera)?.is_empty()
+                remoted.camera.Cameras.close(camera)
+                // A number nobody has open.
+                remoted.camera.Cameras.stop(99)
+                remoted.camera.Cameras.close(99)
+                assert (try remoted.camera.Cameras.formats(99)) is .Err(.Unavailable { .. })
+            }
+        }
+        assert held(rig) == "0 open, 0 mapped, off"
+    }
+}
+
+test "each step of a start that fails leaves nothing mapped and nothing on" {
+    provide { std.sys.Host, awslc.Native } {
+        for (request, code, said) in [
+            (SET_FORMAT, 16i32, "409 /dev/video0 is in use by another program (setting the format of: errno 16)"),
+            (REQUEST_BUFFERS, 16, "409 /dev/video0 is in use by another program (asking buffers of: errno 16)"),
+            (QUERY_BUFFER, 22, "503 mapping buffers of /dev/video0: errno 22"),
+            (QUEUE_BUFFER, 19, "404 /dev/video0 is gone (unplugged?)"),
+            (STREAM_ON, 28, "503 starting /dev/video0: errno 28"),
+            (TAKE_BUFFER, 5, "503 reading /dev/video0: errno 5"),
+        ] {
+            let one: Driver = driver()
+            one.frames = 1
+            one.fails = .Some((request, code))
+            assert tried(move one, SMALL, 1) == said
+        }
+        // A driver that keeps its own rate is not refused.
+        let own: Driver = driver()
+        own.frames = 1
+        own.fails = .Some((SET_RATE, 25))
+        assert tried(move own, SMALL, 1) == "640x480@30 Layout.Yuy2 640x480/1280 614400"
+    }
+}
+
+priv fn stamped(flags: u32, seconds: u64, micros: u64) -> u64 {
+    let arg: Vec<u8> = Vec.filled(88u64, 0u8)
+    set_into(mut arg, 12, flags)
+    for i in 0..8u64 {
+        arg[24 + i] = ((seconds >> (8 * i.to_u32())) & 0xff).to_u8()
+        arg[32 + i] = ((micros >> (8 * i.to_u32())) & 0xff).to_u8()
+    }
+    captured_at(arg, 100_000_000_000)
+}
+
+test "a frame's own time is taken only if it can be true" {
+    assert stamped(0x2000, 99, 500_000) == 99_500_000_000
+    assert stamped(0x2000, 100, 0) == 100_000_000_000
+    // Another clock, the future, long ago, negative, and more than a second of microseconds: now.
+    for (flags, seconds, micros) in [
+        (0u32, 99u64, 500_000u64), (0x4000, 99, 500_000), (0x2000, 101, 0), (0x2000, 100, 1), (0x2000, 80, 0), (0x2000, 0, 0),
+        (0x2000, 0xffff_ffff_ffff_ffff, 0), (0x2000, 99, 1_000_000), (0x2000, 99, 0xffff_ffff_ffff_ffff),
+    ] { assert stamped(flags, seconds, micros) == 100_000_000_000 }
+}
+
+priv fn knobs() -> Vec<Knob> {
+    [
+        Knob { cid: 0x0098_0900, kind: 1, name: "Brightness", min: -64, max: 64, value: -5 },
+        Knob { cid: WHITE_BALANCE_AUTO, kind: BOOLEAN, name: "White Balance, Automatic", min: 0, max: 1, value: 1 },
+        Knob { cid: 0x0098_0913, kind: 1, name: "Gain", min: 0, max: 255, value: 10, flags: 0x10 },
+        // Off, and one that can only be read.
+        Knob { cid: 0x0098_0914, kind: BOOLEAN, name: "Mirror", min: 0, max: 1, value: 0, flags: 1 },
+        Knob { cid: 0x0098_0915, kind: 1, name: "Temperature", min: 0, max: 100, value: 40, flags: 4 },
+        Knob { cid: 0x0098_091a, kind: 1, name: "White Balance Temperature", min: 2800, max: 6500, step: 0, value: 4000 },
+        Knob { cid: EXPOSURE_MODE, kind: MENU, name: "Auto Exposure", min: 0, max: 3, value: 3 },
+        Knob { cid: EXPOSURE_ABSOLUTE, kind: 1, name: "Exposure Time, Absolute", min: 3, max: 2047, value: 250 },
+        // A button.
+        Knob { cid: 0x009a_0902 + 0x100, kind: 4, name: "Reset", min: 0, max: 0, value: 0 },
+        Knob { cid: 0x0a04_6d01, kind: MENU, name: "LED1 Mode", min: -9, max: 2_000_000_000, value: 1 },
+    ]
+}
+
+priv fn set(camera: u64, id: str, to: remoted.camera.Setting) -> str needs { remoted.camera.Cameras } {
+    try {
+        remoted.camera.Cameras.set(camera, id, to)?
+        "set"
+    } catch { why => "${why.status()} ${why.words()}" }
+}
+
+test "controls are read and set, with the switch that makes them automatic" {
+    provide { std.sys.Host, awslc.Native } {
+        let one: Driver = driver()
+        one.knobs = knobs()
+        let rig: std.sync.Shared<std.sync.Mutex<Driver>> = rigged(move one)
+        defer std.sync.Shared.release_mutex(move rig)
+        provide { Scripted(rig) } {
+            provide { V4l } {
+                let camera: u64 = remoted.camera.Cameras.open(id_of_first())?
+                let all: Vec<remoted.camera.Control> = remoted.camera.Cameras.controls(camera)?
+                assert std.text.join([quoted(control) for control in all], "\n") == std.text.join([
+                    "{'id':'brightness','label':'Brightness','type':'range','min':-64,'max':64,'step':1,'default':-5,'value':-5,'autoCapable':false,'auto':false}",
+                    "{'id':'gain','label':'Gain','type':'range','min':0,'max':255,'step':1,'default':10,'value':10,'autoCapable':false,'auto':false}",
+                    "{'id':'white-balance','label':'White Balance Temperature','type':'range','min':2800,'max':6500,'step':1,'default':4000,'value':4000,'autoCapable':true,'auto':true,'unit':'K'}",
+                    "{'id':'exposure','label':'Exposure Time, Absolute','type':'range','min':3,'max':2047,'step':1,'default':250,'value':250,'autoCapable':true,'auto':true,'unit':'100 µs'}",
+                    "{'id':'led1-mode','label':'LED1 Mode','type':'menu','min':-9,'max':2000000000,'step':1,'default':1,'value':1,'autoCapable':false,'auto':false,'options':[{'value':1,'label':'Manual Mode'},{'value':3,'label':'Aperture Priority Mode'}]}",
+                ], "\n")
+                // A value takes it out of its automatic mode first; the camera's own is aperture priority where there is one.
+                remoted.camera.Cameras.set(camera, "exposure", .Value(100))?
+                remoted.camera.Cameras.set(camera, "exposure", .Value(200))?
+                remoted.camera.Cameras.set(camera, "exposure", .Auto)?
+                remoted.camera.Cameras.set(camera, "white-balance", .Value(3000))?
+                remoted.camera.Cameras.set(camera, "white-balance", .Auto)?
+                remoted.camera.Cameras.set(camera, "brightness", .Value(-7))?
+                assert calls(rig) == std.text.join([
+                    "Auto Exposure 1", "Exposure Time, Absolute 100", "Exposure Time, Absolute 200", "Auto Exposure 3",
+                    "White Balance, Automatic 0", "White Balance Temperature 3000", "White Balance, Automatic 1", "Brightness -7",
+                ], ", ")
+                for (id, to, said) in [
+                    ("brightness", remoted.camera.Setting.Auto, "brightness has no automatic mode"),
+                    ("nope", .Value(1), "this camera has no control \"nope\""),
+                    ("brightness", .Value(0x1_0000_0000), "4294967296 is out of range"),
+                ] { assert set(camera, id, to) == "503 $said" }
+                rig.with_mutex({ mut d => d.fails = .Some((SET_CONTROL, 5)) })
+                assert set(camera, "brightness", .Value(1)) == "503 errno 5"
+                remoted.camera.Cameras.close(camera)
+            }
+        }
+    }
+}
+
+test "a driver whose lists have no end is not asked for ever" {
+    provide { std.sys.Host, awslc.Native } {
+        let one: Driver = driver()
+        one.knobs = knobs()
+        one.same_knob = 1
+        one.formats = Vec.filled(5000u64, MJPG)
+        one.sizes = [(640 + i.to_u32(), 480u32) for i in 0..5000u64]
+        one.sizes.push((0, 0))
+        one.rates = [(1u32, 1 + i.to_u32()) for i in 0..500u64]
+        let rig: std.sync.Shared<std.sync.Mutex<Driver>> = rigged(move one)
+        defer std.sync.Shared.release_mutex(move rig)
+        provide { Scripted(rig) } {
+            provide { V4l } {
+                let camera: u64 = remoted.camera.Cameras.open(id_of_first())?
+                assert remoted.camera.Cameras.controls(camera)?.len() == 1
+                assert remoted.camera.Cameras.formats(camera)?.list.len() == NATIVES
+                remoted.camera.Cameras.close(camera)
+            }
+        }
+    }
+}
+
+test "this computer's own nodes are listed, and an id it has not is not found" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host, awslc.Native, Native } {
+        provide { Kernel } {
+            provide { V4l } {
+                if Video.nodes().is_empty() { assert remoted.camera.Cameras.list().is_empty() }
+                assert (try remoted.camera.Cameras.open("webcam-000000")) is .Err(.NoSuch { .. })
+            }
+            assert Video.words(16) == "Device or resource busy (os error 16)"
+            assert (try Video.open("/dev/shm/no-such-camera")) == std.Result.Err(Broke.Errno { code: 2 })
+        }
+    }
+}

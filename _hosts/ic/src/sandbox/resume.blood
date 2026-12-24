@@ -1,0 +1,26 @@
+/// PICKING UP WHAT A RESTART CUTS. A restart from outside reads, inside the sandbox, like a crash: every agent turn it
+/// cuts is recorded as interrupted and waits in Attention for a message. The daemon already honours one ask to resume
+/// them: `/history/restart-resume.json`, `{"askedAt": <ms>}`, read once by its next boot and good for two hours (the
+/// daemon's agent/run/turn/restart-resume.ts). Its own owner paths write it; ic writes it too, before every restart or
+/// recreate it makes of a running sandbox, so a turn a restart cut runs again on the far side of it. `askedAt` is the
+/// container's own clock, since the daemon compares it with its own. A person who would rather the cut turns wait for
+/// them passes `--no-resume`, which also withdraws an ask still standing from an earlier restart, as the daemon's own
+/// unticked box does. A stop leaves no ask, since nobody said it is coming back; `ic sandbox stop --resume` says it is.
+namespace ic.sandbox.resume
+
+pub const FILE: str = "/history/restart-resume.json"
+
+/// What the file says for this run's restarts: the ask, its moment left for [[ic.sandbox.inside]] to fill in, or the
+/// empty document that withdraws one.
+pub fn body(asked: bool) -> std.json.Value {
+    if asked { ic.json.object([("askedAt", ic.json.str(ic.sandbox.inside.NOW))]) } else { ic.json.object([]) }
+}
+
+/// Before ic restarts or recreates `container`: ask its next boot to resume the turns this cuts. Nothing for a
+/// container that is not running, which has no turn to cut. Best-effort: the restart is the point, and a container too
+/// wedged to take the file is about to be restarted anyway. Returns whether the ask was left.
+pub fn ask(container: str) -> bool needs { ic.docker.Cli, ic.sandbox.Asked, std.sys.Clock, std.sys.Fs } {
+    if !ic.sandbox.inside.running(container) { return false }
+    let asked = !(ic.sandbox.Asked.manner().resume is .Decline)
+    ic.sandbox.inside.write_stamped(container, FILE, body(asked)) is .Some(_) && asked
+}

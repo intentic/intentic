@@ -1,0 +1,38 @@
+/// The loop of a program that serves one screen on one listener, as castd does. A program with more on its loop writes its own
+/// around the same three calls.
+namespace cast.server
+
+/// What such a program's events are about.
+@derive(Copy, Eq, Show)
+pub enum Who { Door, Client, Peers, Ending }
+
+/// Serves until a signal heeded as [[Who.Ending]] comes, or another task ends it ([[Desk.end]]). Answers
+/// the program's exit code.
+pub fn run(mut l: reactor.Loop<Who, ()>, mut s: Server, scene: cast.media.Scene, desk: Desk) -> u8 needs { Serving } fails { reactor.Failed } {
+    let events: Vec<reactor.Event<Who, ()>> = []
+    loop {
+        let next: Option<u64> = s.settle(mut l, scene, desk)
+        let patience: Option<u64> = match next {
+            .Some(at) => .Some(at.saturating_sub(std.sys.Clock.now())),
+            .None => .None,
+        }
+        l.wait(mut events, patience)?
+        let is_woken: bool = false
+        let told: Vec<reactor.Event<Who, ()>> = std.mem.take(mut events)
+        for event in move told {
+            match move event {
+                .Accepted { stream, .. } => {
+                    l.rename(stream, .Client)
+                    l.serve_http(stream, http())
+                },
+                .Signalled { .. } => return 0,
+                .Woken => is_woken = true,
+                other => s.on(mut l, scene, desk, move other),
+            }
+        }
+        if is_woken {
+            if desk.ended() is .Some(code) { return code }
+            s.look(mut l, scene)
+        }
+    }
+}

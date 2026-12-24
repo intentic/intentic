@@ -1,0 +1,223 @@
+/// RTP headers, RTCP packets and transport feedback: what is written reads back, and no junk stops the process.
+namespace rtc.rtp_tests
+
+priv const NUMBERS: rtc.rtp.Numbers = rtc.rtp.Numbers { transport_cc: .Some(3), playout_delay: .Some(5), mid: .Some(9) }
+
+test "a header reads back with its extensions" () {
+    let out = std.bytes.Bytes.new()
+    let header = rtc.rtp.Header {
+        pt: 102, marker: true, sequence: 65_535, timestamp: 0xffff_fff0, ssrc: 7
+        transport_sequence: .Some(258), mid: .Some("0"), no_delay: true
+    }
+    rtc.rtp.write_header(mut out, header, NUMBERS)
+    assert out.len() % 4 == 0
+    let (seen, len) = rtc.rtp.parse_header(out, NUMBERS).get()?
+    assert len == out.len()
+    assert seen.pt == 102 && seen.marker && !seen.padded && seen.sequence == 65_535
+    assert seen.timestamp == 0xffff_fff0 && seen.ssrc == 7
+    assert seen.transport_sequence == .Some(258)
+    assert seen.mid == .Some("0")
+    assert seen.no_delay
+}
+
+test "a header without extensions, with contributing sources" () {
+    let packet = (try std.enc.hex_decode_vec("8260000100000002000000030000000400000005aabb")).ok().get()?
+    let (seen, len) = rtc.rtp.parse_header(packet, NUMBERS).get()?
+    assert len == 20
+    assert seen.pt == 96 && seen.sequence == 1 && seen.timestamp == 2 && seen.ssrc == 3
+    assert rtc.rtp.parse_header(packet[..19], NUMBERS) is .None
+}
+
+test "sequence numbers go on past 16 bits, both ways" () {
+    assert rtc.rtp.extend(65_530, 3) == 65_539
+    assert rtc.rtp.extend(65_539, 65_530) == 65_530
+    assert rtc.rtp.extend(0, 65_535) == 65_535
+    assert rtc.rtp.extend(200_000, 200_000u64.to_u16()) == 200_000
+}
+
+test "junk is no RTP and does not stop us" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let good = std.bytes.Bytes.new()
+    rtc.rtp.write_header(mut good, rtc.rtp.Header { pt: 1, sequence: 2, timestamp: 3, ssrc: 4, transport_sequence: .Some(5), mid: .Some("video") }, NUMBERS)
+    for _ in 0..200 {
+        let bytes = good.view_of().to_vec()
+        for _ in 0..random.pick(6) { bytes[random.pick(bytes.len())] = random.pick(256).to_u8() }
+        let cut = random.pick(bytes.len() + 1)
+        let read = rtc.rtp.parse_header(bytes[..cut], NUMBERS)
+        assert (read.map({ move found => found.1 }) ?? 0) <= cut
+        assert (rtc.rtp.unpadded(bytes[..cut]) ?? 0) <= cut
+    }
+}
+
+// ---- RTCP ----------------------------------------------------------------------------------------------------------------
+
+test "reports and requests read back" () {
+    let out = std.bytes.Bytes.new()
+    rtc.rtcp.write_sender_report(mut out, rtc.rtcp.Sent { ssrc: 1, ntp: 0x0102_0304_0506_0708, rtp: 9, packets: 10, octets: 11 }, "me")
+    let block = rtc.rtcp.Block { ssrc: 1, fraction_lost: 64, lost: 5, highest: 70_000, jitter: 3, last_report: 0x0304_0506, since_report: 65_536 }
+    rtc.rtcp.write_receiver_report(mut out, 2, [block])
+    rtc.rtcp.write_nack(mut out, 2, 1, [65_534, 65_535, 0, 14, 15, 40])
+    rtc.rtcp.write_pli(mut out, 2, 1)
+    rtc.rtcp.write_transport(mut out, 2, 1, [1, 2, 3, 4, 5])
+    assert out.len() % 4 == 0
+    let items = rtc.rtcp.parse(out)
+    assert items.len() == 5
+    assert items[0] is .SenderReport { ssrc: 1, ntp: 0x0102_0304_0506_0708, rtp: 9 }
+    let .Reception { block: seen } = items[1] else { return assert false }
+    assert seen == block
+    let .Nack { ssrc, sequences } = items[2] else { return assert false }
+    assert ssrc == 1
+    assert sequences == [65_534, 65_535, 0, 14, 15, 40]
+    assert items[3] is .KeyFrame { ssrc: 1 }
+    let .Transport { feedback } = items[4] else { return assert false }
+    // Filled up to a multiple of 4.
+    assert feedback == [1, 2, 3, 4, 5, 0, 0, 0]
+}
+
+test "a round trip is measured from the report the peer answers" () {
+    let sent: u64 = 1_700_000_000_123_000_000
+    let last = (rtc.rtcp.ntp_of(sent) >> 16).to_u32()
+    let block = rtc.rtcp.Block { ssrc: 1, last_report: last, since_report: 6554 }
+    let seen = rtc.rtcp.round_trip(block, sent + 150_000_000).get()?
+    assert seen > 49_000_000 && seen < 51_000_000
+    assert rtc.rtcp.round_trip(rtc.rtcp.Block { ssrc: 1 }, sent) is .None
+    // One that would have been answered before it was sent.
+    assert rtc.rtcp.round_trip(block, sent) is .None
+}
+
+test "junk is no RTCP and does not stop us" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let good = std.bytes.Bytes.new()
+    rtc.rtcp.write_sender_report(mut good, rtc.rtcp.Sent { ssrc: 1, ntp: 2, rtp: 3, packets: 4, octets: 5 }, "someone")
+    rtc.rtcp.write_receiver_report(mut good, 2, [rtc.rtcp.Block { ssrc: 1 }, rtc.rtcp.Block { ssrc: 2 }])
+    rtc.rtcp.write_nack(mut good, 2, 1, [1, 2, 3])
+    rtc.rtcp.write_transport(mut good, 2, 1, [0, 1, 0, 2, 0, 0, 1, 0, 0x20, 2, 4, 4])
+    for _ in 0..200 {
+        let bytes = good.view_of().to_vec()
+        for _ in 0..random.pick(8) { bytes[random.pick(bytes.len())] = random.pick(256).to_u8() }
+        let cut = random.pick(bytes.len() + 1)
+        // A packet of any kind takes four bytes at least.
+        assert rtc.rtcp.parse(bytes[..cut]).len() <= cut / 4
+    }
+}
+
+// ---- Transport feedback ---------------------------------------------------------------------------------------------------
+
+priv const MS: u64 = 1_000_000
+
+test "what the receiver heard is what the sender learns" () {
+    let sent = rtc.twcc.Register.new()
+    let heard = rtc.twcc.Heard.new()
+    for i in 0u64..100 {
+        sent.add(i * MS, 1000, .None)
+        // Every tenth is lost, and the way takes 20 ms.
+        if i % 10 != 3 { heard.add(i.to_u16(), i * MS + 20 * MS) }
+    }
+    let feedback = heard.report().get()?
+    let news = sent.apply(feedback, 130 * MS).get()?
+    assert news.len() == 100
+    for i in 0u64..100 {
+        assert news[i].sequence == i && news[i].reported == .Some(130 * MS)
+        if i % 10 == 3 { assert news[i].received is .None } else {
+            let at = news[i].received.get()?
+            let off = at - (i * MS + 20 * MS).to_i64()
+            assert off <= 0 && off > -250_000
+        }
+    }
+    assert sent.round_trip() == .Some(31 * MS)
+    assert sent.loss(1000 * MS, 130 * MS) == .Some(0.1)
+    assert heard.is_empty()
+    // The same again says nothing new, but for what was lost.
+    assert sent.apply(feedback, 131 * MS).get()?.len() == 10
+}
+
+test "a packet that comes after its report is reported again" () {
+    let sent = rtc.twcc.Register.new()
+    let heard = rtc.twcc.Heard.new()
+    for i in 0u64..4 { sent.add(i * MS, 1000, .None) }
+    for i in [0u16, 1, 3] { heard.add(i, 100 * MS + i.to_u64() * MS) }
+    let report = heard.report().get()?
+    let first = sent.apply(report, 200 * MS).get()?
+    assert first[2].received is .None
+    heard.add(2, 210 * MS)
+    let report = heard.report().get()?
+    let second = sent.apply(report, 300 * MS).get()?
+    assert second.len() == 1 && second[0].sequence == 2 && second[0].received is .Some(_)
+    assert sent.loss(1000 * MS, 300 * MS) == .Some(0.0)
+}
+
+test "the peer's clock may wrap" () {
+    // A reference time has 24 bits of 64 ms: 0xffffff and then 0 are 64 ms apart, not twelve days.
+    let sent = rtc.twcc.Register.new()
+    for i in 0u64..2 { sent.add(i * MS, 1000, .None) }
+    let first = sent.apply([0, 0, 0, 1, 0xff, 0xff, 0xff, 0, 0x20, 1, 4, 0], 50 * MS).get()?
+    let second = sent.apply([0, 1, 0, 1, 0, 0, 0, 1, 0x20, 1, 4, 0], 114 * MS).get()?
+    assert second[0].received.get()? - first[0].received.get()? == 64_000_000
+}
+
+test "every kind of status reads" () {
+    let sent = rtc.twcc.Register.new()
+    for i in 0u64..40 { sent.add(i * MS, 1000, .None) }
+    // A run of two small steps, 14 single bits, seven pairs of bits (one large and negative), and a run of lost ones.
+    let feedback: [u8] = [
+        0, 0, 0, 26, 0, 0, 1, 7
+        0x20, 2, 0xa0, 1, 0xd8, 0, 0, 3
+        4, 4, 4, 4, 8, 0xff, 0xfc
+    ]
+    let news = sent.apply(feedback, 100 * MS).get()?
+    let times = [r.received.map({ move at => (at - 64_000_000) / 250_000 }) ?? -1 for r in news]
+    assert news.len() == 26
+    assert times[0] == 4 && times[1] == 8
+    assert times[2] == 12 && times[3] == -1 && times[15] == 16
+    assert times[16] == 24 && times[17] == 20 && times[18] == -1
+    assert times[25] == -1
+    // Without its last byte it does not read, and leaves nothing behind.
+    assert sent.apply(feedback[..feedback.len() - 1], 100 * MS) is .None
+}
+
+test "feedback goes on through loss, reordering and wraps" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let sent = rtc.twcc.Register.new()
+    let heard = rtc.twcc.Heard.new()
+    let arrived = std.Set.new()
+    let on_the_way: Vec<(u64, u64)> = []
+    let now: u64 = 5000 * MS
+    for i in 0u64..70_000 {
+        if i % 64 == 0 { now += random.pick(8) * MS }
+        sent.add(now, 1000, .None)
+        if random.pick(20) != 0 { on_the_way.push((i, now)) }
+        if on_the_way.len() > random.pick(5) {
+            let at = random.pick(on_the_way.len())
+            let (sequence, _) = on_the_way.swap_remove(at)?
+            heard.add(sequence.to_u16(), now)
+            arrived.insert(sequence)
+        }
+        if i % 97 == 0 {
+            while heard.report() is .Some(feedback) {
+                assert feedback.len() <= 1100
+                for record in sent.apply(feedback, now).get()? {
+                    if record.received is .Some(at) {
+                        assert arrived.contains(record.sequence)
+                        assert at <= now.to_i64()
+                    }
+                }
+            }
+        }
+    }
+    let loss = sent.loss(1_000_000 * MS, now).get()?
+    assert loss < 0.15
+}
+
+test "junk is no feedback and does not stop us" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let sent = rtc.twcc.Register.new()
+    for i in 0u64..3000 { sent.add(i * MS, 1000, .None) }
+    for _ in 0..200 {
+        let bytes: Vec<u8> = []
+        for _ in 0..random.pick(60) { bytes.push(random.pick(256).to_u8()) }
+        // Only what was sent, and what is not forgotten yet.
+        for record in sent.apply(bytes, 4000 * MS) ?? [] { assert record.sequence < 3000 && record.bytes == 1000 }
+        let loss = sent.loss(1000 * MS, 4000 * MS) ?? 0.0
+        assert loss >= 0.0 && loss <= 1.0
+    }
+}

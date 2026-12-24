@@ -1,0 +1,391 @@
+/// The lines of one screen, its cursor, the region that scrolls, and the lines that have scrolled away.
+namespace vt100
+
+@derive(Copy, Eq, Show, Default)
+pub struct Pos { pub row: u64 = 0, pub col: u64 = 0 }
+
+@derive(Copy, Eq, Show)
+pub struct Size { pub rows: u64, pub cols: u64 }
+
+/// The cursor may stand one past the last column, after a character was drawn there: the next one goes to the next line.
+/// `rows` has a line for every row, except in an alternate screen nobody has been on.
+struct Grid {
+    size: Size
+    at: Pos = Pos {}
+    saved_at: Pos = Pos {}
+    rows: Vec<Row> = []
+    top: u64 = 0
+    bottom: u64
+    /// Rows are counted from the top of the region that scrolls, and the cursor stays in it.
+    origin: bool = false
+    saved_origin: bool = false
+    /// At most `kept` lines, in a ring that begins at `oldest` once it is full.
+    history: Vec<Row> = []
+    oldest: u64 = 0
+    kept: u64
+}
+
+fn Grid.new(size: Size, kept: u64) -> Grid { Grid { size, bottom: size.rows - 1, kept } }
+
+/// Makes the lines, if there are none yet.
+fn Grid.fill(mut g: Grid) {
+    if g.rows.len() > 0 { return }
+    for _ in 0..g.size.rows { g.rows.push(Row.blank(g.size.cols)) }
+}
+
+fn Grid.clear(mut g: Grid) {
+    g.at = Pos {}
+    g.saved_at = Pos {}
+    for row in mut g.rows { row.clear(Attrs {}) }
+    g.top = 0
+    g.bottom = g.size.rows - 1
+    g.origin = false
+    g.saved_origin = false
+}
+
+/// Lines are cut or filled up at the right; none is folded or joined. The cursor keeps its place above the bottom: a lower
+/// screen loses the lines below it first and then the ones at the top, which the history takes, and a higher one has them
+/// back.
+fn Grid.resize(mut g: Grid, size: Size) {
+    if g.size == size { return }
+    g.top = 0
+    g.bottom = g.size.rows - 1
+    if g.rows.len() > 0 {
+        if size.rows < g.size.rows {
+            let above: u64 = g.size.rows - size.rows
+            above = above.saturating_sub(g.bottom - g.at.row)
+            g.scroll_up(above)
+            g.at.row -= above
+            g.saved_at.row = g.saved_at.row.saturating_sub(above)
+            g.rows.truncate(size.rows)
+        } else {
+            let back: u64 = g.bring_back(size.rows - g.size.rows)
+            g.at.row += back
+            g.saved_at.row += back
+        }
+        // What came after the last line may be gone.
+        g.rows[g.rows.len() - 1].wrapped = false
+        for row in mut g.rows { row.resize(size.cols) }
+        while g.rows.len() < size.rows { g.rows.push(Row.blank(size.cols)) }
+    }
+    g.size = size
+    g.bottom = size.rows - 1
+    g.at = g.within(g.at)
+    g.saved_at = g.within(g.saved_at)
+}
+
+/// Puts the newest lines of the history above the screen's, `count` or as many as there are, and answers how many.
+priv fn Grid.bring_back(mut g: Grid, count: u64) -> u64 {
+    let there: u64 = g.history.len()
+    let back: u64 = least(count, there)
+    if back == 0 { return 0 }
+    let kept: Vec<Row> = []
+    let rows: Vec<Row> = []
+    for i in 0..there {
+        let at: u64 = g.history_at(i)
+        let line: Row = std.mem.replace(mut g.history[at], Row { cells: [], cols: 0, wrapped: false })
+        if i < there - back { kept.push(move line) } else { rows.push(move line) }
+    }
+    let shown: Vec<Row> = std.mem.replace(mut g.rows, [])
+    shown.drain_with { move row => rows.push(move row) }
+    g.rows = move rows
+    g.history = move kept
+    g.oldest = 0
+    back
+}
+
+priv fn Grid.within(g: Grid, at: Pos) -> Pos {
+    Pos { row: least(at.row, g.size.rows - 1), col: least(at.col, g.size.cols - 1) }
+}
+
+fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+// The cursor.
+
+fn Grid.go(mut g: Grid, to: Pos) {
+    let at: Pos = to
+    if g.origin {
+        at.row = least(at.row + g.top, g.bottom)
+    }
+    g.at = g.within(at)
+}
+
+fn Grid.save(mut g: Grid) {
+    g.saved_at = g.at
+    g.saved_origin = g.origin
+}
+
+fn Grid.restore(mut g: Grid) {
+    g.at = g.saved_at
+    g.origin = g.saved_origin
+}
+
+fn Grid.set_origin(mut g: Grid, on: bool) {
+    g.origin = on
+    g.go(Pos {})
+}
+
+fn Grid.set_region(mut g: Grid, top: u64, bottom: u64) {
+    let last: u64 = least(bottom, g.size.rows - 1)
+    if top < last {
+        g.top = top
+        g.bottom = last
+    } else {
+        g.top = 0
+        g.bottom = g.size.rows - 1
+    }
+    g.at = Pos { row: g.top, col: 0 }
+}
+
+priv fn Grid.is_in_region(g: Grid) -> bool { g.at.row >= g.top && g.at.row <= g.bottom }
+
+fn Grid.up(mut g: Grid, count: u64) {
+    let first: u64 = if g.is_in_region() { g.top } else { 0 }
+    let row: u64 = g.at.row.saturating_sub(count)
+    g.at.row = if row < first { first } else { row }
+}
+
+fn Grid.down(mut g: Grid, count: u64) {
+    let last: u64 = if g.is_in_region() { g.bottom } else { g.size.rows - 1 }
+    g.at.row = least(g.at.row + count, last)
+}
+
+fn Grid.set_row(mut g: Grid, row: u64) { g.at.row = least(row, g.size.rows - 1) }
+
+fn Grid.set_col(mut g: Grid, col: u64) { g.at.col = least(col, g.size.cols - 1) }
+
+fn Grid.left(mut g: Grid, count: u64) { g.at.col = g.at.col.saturating_sub(count) }
+
+fn Grid.tab(mut g: Grid) { g.set_col((g.at.col / 8 + 1) * 8) }
+
+/// One line down, scrolling when the cursor is on the last line of the region. Answers whether it scrolled.
+fn Grid.line_feed(mut g: Grid) -> bool {
+    if g.at.row == g.bottom {
+        g.scroll_up(1)
+        return true
+    }
+    if g.at.row < g.size.rows - 1 { g.at.row += 1 }
+    false
+}
+
+/// One line up, scrolling when the cursor is on the first line of the region.
+fn Grid.reverse_line_feed(mut g: Grid) {
+    if g.at.row == g.top {
+        g.scroll_down(1)
+    } else if g.at.row > 0 {
+        g.at.row -= 1
+    } else {
+        // Above a region that does not begin at the top: it scrolls all the same.
+        g.scroll_down(1)
+    }
+}
+
+/// Goes to the next line when a character of `width` does not fit in this one. `runs_on` says whether the text of the two
+/// is one line that was too long.
+fn Grid.wrap(mut g: Grid, width: u64, runs_on: bool) {
+    if g.at.col + width <= g.size.cols { return }
+    let row: u64 = g.at.row
+    g.at.col = 0
+    let scrolled: bool = g.line_feed()
+    if !scrolled {
+        // Below the region, on the last line, the cursor has nowhere to go and the text starts over in the same line.
+        g.rows[row].wrapped = runs_on && g.at.row == row + 1
+    } else if row > 0 {
+        g.rows[row - 1].wrapped = runs_on && g.at.row == row
+    } else if g.history.len() > 0 {
+        // The only line there is has just left.
+        let last: u64 = g.history_at(g.history.len() - 1)
+        g.history[last].wrapped = runs_on
+    }
+}
+
+// Lines.
+
+/// What leaves at the top of the screen goes to the history, also where a line below the region stays in its place.
+fn Grid.scroll_up(mut g: Grid, count: u64) {
+    let remembers: bool = g.kept > 0 && g.top == 0
+    for _ in 0..least(count, g.bottom - g.top + 1) {
+        if remembers {
+            let line: Row = g.rows[g.top].trimmed()
+            g.remember(move line)
+        }
+        g.renew_row(g.top, g.bottom)
+    }
+}
+
+priv fn Grid.remember(mut g: Grid, move line: Row) {
+    if g.history.len() < g.kept {
+        g.history.push(move line)
+        return
+    }
+    g.history[g.oldest] = move line
+    g.oldest = (g.oldest + 1) % g.kept
+}
+
+fn Grid.forget(mut g: Grid) {
+    g.history = []
+    g.oldest = 0
+}
+
+fn Grid.scroll_down(mut g: Grid, count: u64) {
+    for _ in 0..least(count, g.size.rows) { g.open_row(g.top) }
+}
+
+/// Outside of the region there are no lines to insert or to delete.
+fn Grid.insert_lines(mut g: Grid, count: u64) {
+    if !g.is_in_region() { return }
+    for _ in 0..least(count, g.bottom - g.at.row + 1) { g.open_row(g.at.row) }
+}
+
+fn Grid.delete_lines(mut g: Grid, count: u64) {
+    if !g.is_in_region() { return }
+    for _ in 0..least(count, g.bottom - g.at.row + 1) { g.renew_row(g.at.row, g.bottom) }
+}
+
+/// Drops the last line of the region and opens an untouched one at `at`.
+priv fn Grid.open_row(mut g: Grid, at: u64) {
+    g.renew_row(g.bottom, at)
+    g.rows[g.bottom].wrapped = false
+}
+
+/// Makes a line an untouched one and puts it somewhere else. The lines between the two places move over by one.
+priv fn Grid.renew_row(mut g: Grid, from: u64, to: u64) {
+    g.rows[from].renew(g.size.cols)
+    for i in from..to { g.rows.swap(i, i + 1) }
+    for i in 0..from.saturating_sub(to) { g.rows.swap(from - i, from - i - 1) }
+}
+
+// Parts of lines, from the cursor.
+
+fn Grid.erase_below(mut g: Grid, attrs: Attrs) {
+    for row in g.at.row + 1..g.size.rows { g.rows[row].clear(attrs) }
+    g.erase_right(attrs)
+}
+
+fn Grid.erase_above(mut g: Grid, attrs: Attrs) {
+    for row in 0..g.at.row { g.rows[row].clear(attrs) }
+    g.erase_left(attrs)
+}
+
+fn Grid.erase_all(mut g: Grid, attrs: Attrs) {
+    for row in 0..g.size.rows { g.rows[row].clear(attrs) }
+}
+
+fn Grid.erase_line(mut g: Grid, attrs: Attrs) { g.rows[g.at.row].clear(attrs) }
+
+fn Grid.erase_right(mut g: Grid, attrs: Attrs) { g.erase_cells(g.size.cols, attrs) }
+
+fn Grid.erase_left(mut g: Grid, attrs: Attrs) {
+    for col in 0..least(g.at.col + 1, g.size.cols) { g.rows[g.at.row].erase(col, attrs) }
+}
+
+fn Grid.erase_cells(mut g: Grid, count: u64, attrs: Attrs) {
+    for col in g.at.col..least(g.at.col + count, g.size.cols) { g.rows[g.at.row].erase(col, attrs) }
+}
+
+fn Grid.insert_cells(mut g: Grid, count: u64) { g.rows[g.at.row].insert(g.at.col, count) }
+
+fn Grid.delete_cells(mut g: Grid, count: u64) { g.rows[g.at.row].delete(g.at.col, count) }
+
+// Characters.
+
+/// Draws a character at the cursor and moves past it. `width` is 1 or 2, and no more than the screen has.
+fn Grid.draw(mut g: Grid, scalar: u32, width: u64, attrs: Attrs) {
+    if g.at.col + width > g.size.cols {
+        // A line that ended without its last column drawn was not too long: a wide character just did not fit.
+        let last: Cell = g.rows[g.at.row].cells[g.size.cols - 1]
+        g.wrap(width, last.has_text() || last.holds == .Rest)
+    }
+    let row: u64 = g.at.row
+    let col: u64 = g.at.col
+    match g.rows[row].cells[col].holds {
+        .Narrow => (),
+        .Rest => g.rows[row].cells[col - 1].clear(attrs),
+        .Wide => g.rows[row].cells[col + 1].set(' ', false, attrs),
+    }
+    g.rows[row].cells[col].set(scalar, width == 2, attrs)
+    if width == 2 {
+        if g.rows[row].cells[col + 1].holds == .Wide {
+            g.rows[row].cells[col + 2].clear(attrs)
+            if col + 2 == g.size.cols - 1 { g.rows[row].wrapped = false }
+        }
+        g.rows[row].cells[col + 1] = Cell { holds: .Rest }
+    }
+    g.at.col = col + width
+}
+
+/// Puts a character of no width on the one before the cursor. At the start of a line there is none.
+fn Grid.stack(mut g: Grid, scalar: u32) {
+    if g.at.col == 0 { return }
+    let row: u64 = g.at.row
+    let col: u64 = g.at.col - 1
+    if g.rows[row].cells[col].holds == .Rest { col -= 1 }
+    g.rows[row].cells[col].stack(scalar)
+}
+
+// Reading it back.
+
+/// Where the `i`th line of the history is kept, counted from the oldest.
+priv fn Grid.history_at(g: Grid, i: u64) -> u64 { if g.history.len() < g.kept { i } else { (g.oldest + i) % g.kept } }
+
+fn Grid.history_line(g: Grid, i: u64) -> view Row { g.history[g.history_at(i)] }
+
+/// Appends what draws the lines and puts the cursor where it is, and answers how the terminal then draws.
+fn Grid.draw_into(g: Grid, mut out: std.bytes.Bytes) -> Attrs {
+    out.push_str("\x1b[m\x1b[H\x1b[J")
+    let pen: Pen = Pen { at: Pos {}, attrs: Attrs {} }
+    let continues: bool = false
+    for i in 0..g.rows.len() {
+        g.rows[i].draw(mut out, i, g.size.cols, continues, mut pen)
+        continues = g.rows[i].wrapped
+    }
+    g.place_cursor(mut out, pen)
+    pen.attrs
+}
+
+/// A cursor past the last column gets there only by drawing the character in that column again.
+priv fn Grid.place_cursor(g: Grid, mut out: std.bytes.Bytes, pen: Pen) {
+    if pen.at == g.at || g.at.col < g.size.cols {
+        push_step(mut out, pen.at, g.at)
+        return
+    }
+    let last: Pos = g.last_character(g.at.row)
+    let end: view Cell = g.rows[last.row].cells[last.col]
+    if end.has_text() {
+        draw_again(mut out, last, end, pen)
+        return
+    }
+    // There is none, so the cursor came here by line feeds from such a place further up, and goes that way again.
+    let row: u64 = g.at.row
+    while row > 0 {
+        row -= 1
+        let at: Pos = g.last_character(row)
+        let cell: view Cell = g.rows[at.row].cells[at.col]
+        if cell.has_text() {
+            if pen.at.row != row || pen.at.col < g.size.cols { draw_again(mut out, at, cell, pen) }
+            for _ in row..g.at.row { out.push_byte('\n') }
+            return
+        }
+    }
+    // Or the end of the line was erased under it. A space takes it there, and is erased in turn.
+    let corner: Pos = Pos { row: g.at.row, col: g.size.cols - 1 }
+    push_step(mut out, pen.at, corner)
+    out.push_byte(' ')
+    let attrs: Attrs = g.rows[corner.row].cells[corner.col].attrs
+    push_attrs(mut out, attrs, pen.attrs)
+    out.push_str("\x1b7\x08\x1b[X\x1b8")
+    push_attrs(mut out, pen.attrs, attrs)
+}
+
+/// Where the character is that takes up the last column of a line.
+priv fn Grid.last_character(g: Grid, row: u64) -> Pos {
+    let col: u64 = g.size.cols - 1
+    Pos { row, col: if g.rows[row].cells[col].holds == .Rest { col - 1 } else { col } }
+}
+
+priv fn draw_again(mut out: std.bytes.Bytes, at: Pos, cell: Cell, pen: Pen) {
+    push_step(mut out, pen.at, at)
+    push_attrs(mut out, cell.attrs, pen.attrs)
+    cell.push_text(mut out)
+    push_attrs(mut out, pen.attrs, cell.attrs)
+}

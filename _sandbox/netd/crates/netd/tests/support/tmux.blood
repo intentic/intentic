@@ -1,0 +1,54 @@
+/// A tmux server of the test's own, reached through a `tmux` on netd's PATH that names its socket. The machine's server, and whatever
+/// runs on it, is never touched.
+namespace netd_it
+
+/// What a command said, or nothing when it could not be run or did not go well.
+pub fn ran(program: str, arguments: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let output: Option<std.sys.Output> = (try std.sys.Process.run_status(std.sys.Command {
+        program: program.clone(),
+        args: arguments.clone(),
+        cwd: "",
+        stdout: .Capture,
+        stderr: .Null,
+        timeout_ns: PATIENCE,
+    })).ok()
+    if output is .Some(done) && done.status is .Code { code: 0 } { .Some(done.stdout.trim().clone()) } else { .None }
+}
+
+/// Starts the server. Answers with its command, and the PATH on which a netd finds it first.
+pub fn World.tmux(mut w: World, name: str) -> (str, str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Wrong } {
+    let dir: str = w.dir("tmux-$name", true)
+    let .Some(real) = ran("sh", ["-c", "command -v tmux"]) else { fail Wrong { what: "there is no tmux" } }
+    let command: str = "$dir/bin/tmux"
+    try {
+        std.sys.Fs.make_dir_all("$dir/bin")?
+        std.sys.Fs.write(command, std.bytes.of_str("#!/bin/sh\nunset TMUX\nexec $real -S $dir/tmux.sock \"$$@\"\n"))?
+    } catch { _ => fail Wrong { what: "no command of the test's own" } }
+    let _ = ran("chmod", ["755", command.clone()])
+    w.tmux.push(command.clone())
+    // A server with no sessions exits at once; the pin holds it up for the whole test.
+    let stands: bool = ran(command, ["new-session", "-d", "-s", "pin"]) is .Some(_) && ran(command, ["set-option", "-g", "exit-empty", "off"]) is .Some(_)
+    if !stands { fail Wrong { what: "tmux does not start" } }
+    (command, "$dir/bin:${std.sys.Env.var("PATH") ?? "/usr/bin:/bin"}")
+}
+
+/// A session with a plain `sh`, there once its prompt is drawn.
+pub fn World.session(mut w: World, tmux: str, name: str, cols: u16, rows: u16) needs { reactor.System, std.sys.Process } fails { Wrong } {
+    let _ = ran(tmux, ["new-session", "-d", "-s", name.clone(), "-x", "$cols", "-y", "$rows", "-c", "/tmp", "sh"])
+    let limit: u64 = std.sys.Clock.now() + PATIENCE
+    while (ran(tmux, ["capture-pane", "-p", "-t", "=$name:"]) ?? "").is_empty() {
+        if std.sys.Clock.now() >= limit { fail Wrong { what: "the shell in $name never drew its prompt" } }
+        w.pass(20 * netd.span.MILLISECOND)?
+    }
+}
+
+/// Waits until tmux answers a question with `wanted`.
+pub fn World.settles(mut w: World, tmux: str, question: Vec<str>, wanted: str) needs { reactor.System, std.sys.Process } fails { Wrong } {
+    let limit: u64 = std.sys.Clock.now() + PATIENCE
+    loop {
+        let said: Option<str> = ran(tmux, question)
+        if said is .Some(answer) && answer == wanted { return }
+        if std.sys.Clock.now() >= limit { fail Wrong { what: "tmux says $said, never $wanted" } }
+        w.pass(20 * netd.span.MILLISECOND)?
+    }
+}

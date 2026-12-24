@@ -1,0 +1,99 @@
+namespace ic.os.crash.dump
+
+/// A NULL dereference that killed init, as the kernel dumps it to EFI in two chunks: part 1 is the end of the log.
+const PART2: str = "Panic#1 Part2
+<6>[   41.002001] systemd[1]: Started docker.service - Docker Application Container Engine.
+<4>[   80.100000] WARNING: CPU: 0 PID: 77 at drivers/gpu/drm/foo.c:12 foo_bar+0x1/0x2
+<4>[   80.100001] ---[ end trace 0000000000000000 ]---
+"
+const PART1: str = "Panic#1 Part1
+<1>[  123.456789] BUG: kernel NULL pointer dereference, address: 0000000000000008
+<1>[  123.456790] #PF: supervisor read access in kernel mode
+<6>[  123.456791] PGD 0 P4D 0 
+<4>[  123.456792] Oops: Oops: 0000 [#1] PREEMPT SMP NOPTI
+<4>[  123.456793] CPU: 3 UID: 0 PID: 1 Comm: systemd Not tainted 6.17.7-300.fc44.x86_64 #1 PREEMPT(lazy) 
+<4>[  123.456794] Hardware name: Micro-Star International Co., Ltd. MS-7C56/B550-A PRO (MS-7C56), BIOS A.F0 03/01/2024
+<4>[  123.456795] RIP: 0010:ext4_mb_regular_allocator+0x2b1/0xe30
+<4>[  123.456796] Code: 48 8b 45 b8 48 8b 40 08 <48> 8b 40 08
+<4>[  123.456797] RSP: 0018:ffffb1d0c0013e60 EFLAGS: 00010246
+<4>[  123.456798] RAX: 0000000000000000 RBX: ffff9a3b4f0e8000 RCX: 0000000000000000
+<4>[  123.456799] Call Trace:
+<4>[  123.456800]  <TASK>
+<4>[  123.456801]  ext4_mb_new_blocks+0x5f4/0x1220
+<4>[  123.456802]  </TASK>
+<4>[  123.456803] ---[ end trace 0000000000000000 ]---
+<0>[  123.456804] Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009
+<0>[  123.456805] Kernel Offset: 0x2a000000 from 0xffffffff81000000 (relocation range: 0xffffffff80000000-0xffffffffbfffffff)
+<0>[  123.456806] ---[ end Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009 ]---
+"
+
+/// A crash someone asked for with sysrq, no oops before it.
+const SYSRQ: str = "Panic#2 Part1
+<6>[   45.100000] sysrq: Trigger a crash
+<0>[   45.100001] Kernel panic - not syncing: sysrq triggered crash
+<4>[   45.100002] CPU: 0 UID: 0 PID: 1234 Comm: bash Not tainted 6.17.7-300.fc44.x86_64 #1 PREEMPT(lazy)
+<4>[   45.100003] Hardware name: QEMU Standard PC (Q35 + ICH9, 2009), BIOS 1.16.3-2.fc40 04/01/2014
+<4>[   45.100004] Call Trace:
+<4>[   45.100005]  dump_stack_lvl+0x5d/0x80
+"
+
+test "a panic after an oops names the panic and the oops that caused it" {
+    assert summary("$PART2$PART1") == Told {
+        kind: .Panic,
+        headline: .Some("Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009"),
+        lines: [
+            "BUG: kernel NULL pointer dereference, address: 0000000000000008",
+            "Oops: Oops: 0000 [#1] PREEMPT SMP NOPTI",
+            "CPU: 3 UID: 0 PID: 1 Comm: systemd Not tainted 6.17.7-300.fc44.x86_64 #1 PREEMPT(lazy)",
+            "Hardware name: Micro-Star International Co., Ltd. MS-7C56/B550-A PRO (MS-7C56), BIOS A.F0 03/01/2024",
+            "RIP: 0010:ext4_mb_regular_allocator+0x2b1/0xe30",
+        ],
+    }
+}
+
+test "a panic with no oops before it shows what follows it" {
+    let told = summary(SYSRQ)
+    assert told.kind is .Panic
+    assert told.headline == .Some("Kernel panic - not syncing: sysrq triggered crash")
+    assert told.lines.len() == 2
+    assert told.lines[0].starts_with("CPU: 0 UID: 0 PID: 1234 Comm: bash")
+    assert told.lines[1].starts_with("Hardware name: QEMU")
+}
+
+test "an oops the kernel survived is an oops and an unknown dump is other" {
+    let end = PART1.find("<0>[  123.456804]") ?? 0
+    let oops = summary("Oops#1${PART1["Panic#1".len()..end]}")
+    assert oops.kind is .Oops
+    assert oops.headline == .Some("BUG: kernel NULL pointer dereference, address: 0000000000000008")
+    assert oops.lines[0] == "Oops: Oops: 0000 [#1] PREEMPT SMP NOPTI"
+    assert summary("Emergency#1 Part1\n<6>[ 1.0] reboot: Restarting system\n")
+        == Told { kind: .Other, headline: .None, lines: [] }
+    // No header at all (a chunk systemd could not tell apart): the text says what it was.
+    assert summary(PART1["Panic#1 Part1\n".len()..]).kind is .Panic
+    assert summary("").kind is .Other
+}
+
+test "the kernels prefixes and systemds old labels are not the message" {
+    for (line, says) in [
+        ("<0>[  123.456804] Kernel panic", "Kernel panic"),
+        ("[   12.345678][    T1] BUG: x", "BUG: x"),
+        ("plain", "plain"),
+        ("[foo] stays", "[foo] stays"),
+        ("<x> stays", "<x> stays"),
+        ("[] stays", "[] stays"),
+        ("[T] stays", "[T] stays"),
+        ("[1.0]", ""),
+        ("", ""),
+        ("<", "<"),
+        ("[", "["),
+        // Not every line of a damaged dump is a whole one, nor all of it plain letters.
+        ("<4>[ é", "[ é"),
+    ] {
+        assert message(line) == says
+    }
+    assert summary("dmesg-efi-179195113002001:\n${PART2}dmesg-efi-179195113001001:\n$PART1") == summary("$PART2$PART1")
+    let long = summary("BUG: ${"é".repeat(400)}").headline ?? ""
+    assert long == "BUG: ${"é".repeat(LINE_CHARS - 6)}…"
+    let whole = "BUG: ${"é".repeat(LINE_CHARS - 5)}"
+    assert summary(whole).headline == .Some(whole)
+}

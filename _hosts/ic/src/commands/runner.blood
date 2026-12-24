@@ -1,0 +1,68 @@
+namespace ic.commands
+
+@derive(Eq, Show)
+pub enum Runner {
+    Up {
+        parent_url: str,
+        pair_token: str,
+        name: Option<str>,
+        definition_file: Option<str>,
+        overlay_file: Option<str>,
+        environment_hash: Option<str>,
+    },
+    List,
+    Remove { name: str, yes: bool },
+}
+
+pub fn Runner.read(m: ic.cli.Matches, at: u64) -> Runner fails { Unread } {
+    match m.word(at) {
+        "up" => .Up {
+            parent_url: m.must("parent_url"),
+            pair_token: m.must("pair_token"),
+            name: m.text("name"),
+            definition_file: m.text("definition_file"),
+            overlay_file: m.text("overlay_file"),
+            environment_hash: m.text("environment_hash"),
+        },
+        "list" => .List,
+        "remove" => .Remove { name: m.must("name"), yes: m.on("yes") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+/// `ic runner`: its commands and arguments, and what the help says of them.
+priv fn runner_spec() -> ic.cli.Spec {
+    ic.cli.family("runner", """
+        Runners on this device — execution containers a parent sandbox dispatches turns to
+        """, [
+        ic.cli.command("up", """
+            Create a runner here and point it at its parent sandbox (same run contract as `sandbox connect`, runner
+            env instead of a setup code, no tunnel container)
+            """, [
+            ic.cli.operand("parent_url", "The parent sandbox's public URL — where the runner dials in").must(),
+            ic.cli.option("pair_token", """
+                The single-use pairing the parent minted (or RUNNER_PAIR_TOKEN env)
+                """).must().named("pair").or_env("RUNNER_PAIR_TOKEN"),
+            ic.cli.option("name", "A name for the runner (defaults to a generated one)"),
+            ic.cli.option("definition_file", """
+                A settings-only sandbox definition (sandbox.toml) the runner's daemon seeds itself from on first boot
+                — how the parent's agent settings arrive without an owner in the loop
+                """),
+            ic.cli.option("overlay_file", """
+                The parent's approved environment overlay (a Dockerfile), built here before boot so the runner starts
+                as the parent's twin; requires --environment-hash
+                """),
+            ic.cli.option("environment_hash", """
+                The sha256 pinning the overlay to the bytes the parent's owner approved — only content that still
+                hashes to it is ever built (the `ic sandbox rebuild` rule)
+                """),
+        ]),
+        ic.cli.command("list", "List the runners on this device", []),
+        ic.cli.command("remove", """
+            Remove a runner: container and volumes — its work lives in the parent's git, so nothing user-owned dies
+            """, [
+            ic.cli.operand("name", "The runner to remove").must(),
+            ic.cli.flag("yes", "Skip the confirmation (headless runs)").short("y"),
+        ]),
+    ])
+}

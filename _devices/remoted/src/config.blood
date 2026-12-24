@@ -1,0 +1,288 @@
+/// What remoted serves, as the machine agent writes it: one file, mode 0600, holding every uplink's secrets and switches,
+/// read again whenever the system says it changed (`remoted.file_watch`). The agent never restarts remoted to change a
+/// switch: a switch turned off reaches remoted as the file is renamed into place, and what stays allowed keeps running.
+///
+/// ```json
+/// { "paused": false, "notBefore": 0,
+///   "uplinks": [{ "id": "…", "url": "https://…", "device": "…", "uplinkToken": "…", "mediaKey": "<base64url>",
+///                 "allow": { "view": false, "control": false, "terminal": true, "hearOutput": false, "hearMic": false,
+///                            "seeCamera": false },
+///                 "generation": 1,
+///                 "iceServers": ["stun:stun.cloudflare.com:3478"] }] }
+/// ```
+///
+/// With `--sandbox-url` and `--device` on the command line (a person running it by hand, a test), the file holds one
+/// uplink's fields at its top level instead: `{ "uplinkToken", "mediaKey", "allow", "paused"?, "notBefore"? }`.
+namespace remoted.config
+
+/// How often the file is looked at where the system tells no changes (no watch could be had): well inside the 2 s a
+/// switch has to reach a running remoted.
+pub const WATCH_EVERY: u64 = 500_000_000
+
+/// The most a file may hold. The agent's holds a few hundred bytes for each linked sandbox.
+priv const MOST_BYTES: u64 = 8 * 1024 * 1024
+
+/// What one uplink's people may do, from that sandbox's own grant on this computer, what that sandbox may hear (what the
+/// computer plays and its microphone), and whether it may see through the computer's cameras and drive their controls.
+@derive(jsonx.Json, Copy, Eq, Show, Default)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Allow {
+    pub view: bool = false
+    pub control: bool = false
+    pub terminal: bool = false
+    pub hear_output: bool = false
+    pub hear_mic: bool = false
+    pub see_camera: bool = false
+}
+
+pub fn Allow.any(a: Allow) -> bool { a.view || a.control || a.terminal || a.hear_output || a.hear_mic || a.see_camera }
+
+/// A STUN (or TURN) server as RTCPeerConnection takes it: the sandbox's ICE servers, which both ends of a screen's peer
+/// connection gather candidates from. remoted asks the `stun:` ones for its server-reflexive address.
+@derive(jsonx.Json, Eq, Show)
+pub struct IceServer {
+    pub urls: Vec<str>
+    @jsonx.Json(omit: true)
+    pub username: Option<str> = Option.None
+    @jsonx.Json(omit: true)
+    pub credential: Option<str> = Option.None
+}
+
+/// The STUN server remoted asks when no uplink names any: the sandbox setting's own default.
+pub const DEFAULT_STUN: str = "stun:stun.cloudflare.com:3478"
+
+/// One linked sandbox's uplink.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct UplinkConfig {
+    /// The link's name in the status remoted prints; any string, unique per uplink.
+    pub id: str
+    /// The sandbox's daemon base (`https://…`, or `http://127.0.0.1:<port>` when it runs on this computer).
+    pub url: str
+    /// The name this computer goes by on that sandbox's uplink, sent as `x-intentic-device`.
+    pub device: str
+    pub uplink_token: str
+    /// base64url of the key viewers' tokens are signed with.
+    pub media_key: str
+    @jsonx.Json(default: true)
+    pub allow: Allow = Allow {}
+    /// Bumped by the agent on every start it was asked for: an uplink the sandbox withdrew dials again only once this
+    /// moves.
+    pub generation: u64 = 0
+    /// The sandbox's STUN servers (`stun:host:port`), which remoted asks for its screens' server-reflexive address.
+    /// Absent (an older agent, a sandbox that sent none): host candidates only.
+    pub ice_servers: Option<Vec<str>> = Option.None
+}
+
+pub fn UplinkConfig.key(u: UplinkConfig) -> Option<Vec<u8>> { remoted.token.decode_key(u.media_key) }
+
+/// Whether the dial itself is the same (where, as whom). When it is not, a running uplink is closed and dialled again.
+pub fn UplinkConfig.same_dial(u: UplinkConfig, other: UplinkConfig) -> bool {
+    u.url == other.url && u.device == other.device && u.uplink_token == other.uplink_token
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Config {
+    /// The person at this computer paused people's input (the agent's pause hotkey): everything typed is dropped.
+    pub paused: bool = false
+    /// Every viewer opened by a token minted before this (milliseconds since 1970) is dropped, and such tokens refused:
+    /// the person at this computer ending every session at once.
+    pub not_before: u64 = 0
+    @jsonx.Json(default: true)
+    pub uplinks: Vec<UplinkConfig> = []
+}
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct OneUplinkFile {
+    paused: bool = false
+    not_before: u64 = 0
+    uplink_token: str
+    media_key: str
+    @jsonx.Json(default: true)
+    allow: Allow = Allow {}
+    generation: u64 = 0
+    ice_servers: Option<Vec<str>> = Option.None
+}
+
+/// The uplink the command line names, whose secrets the file holds at its top level.
+@derive(Eq, Show)
+pub struct Named {
+    pub url: str
+    pub device: str
+}
+
+/// Why a file cannot be used, in words that quote no secret of it.
+@derive(Eq, Show)
+pub struct Bad { pub said: str }
+
+/// Reads the file's text. An uplink whose media key does not decode, or whose url is not http(s), is refused by name: the
+/// agent wrote it, and a silent skip would read as a dead uplink.
+pub fn parse(text: [u8], named: Option<Named>) -> Config fails { Bad } {
+    let config: Config = try {
+        match named {
+            .None => jsonx.decode<Config>(text)?,
+            .Some(one) => {
+                let file: OneUplinkFile = jsonx.decode<OneUplinkFile>(text)?
+                Config {
+                    paused: file.paused,
+                    not_before: file.not_before,
+                    uplinks: [UplinkConfig {
+                        id: "default",
+                        url: one.url.clone(),
+                        device: one.device.clone(),
+                        uplink_token: file.uplink_token.clone(),
+                        media_key: file.media_key.clone(),
+                        allow: file.allow,
+                        generation: file.generation,
+                        ice_servers: file.ice_servers.clone(),
+                    }],
+                }
+            },
+        }
+    } catch { bad => fail Bad { said: bad.describe(text) } }
+    let seen: Set<str> = Set.new<str>()
+    for uplink in config.uplinks {
+        let name: str = "uplink ${std.text.fmt_quoted(uplink.id)}"
+        if !seen.insert(uplink.id.clone()) { fail Bad { said: "$name is listed twice" } }
+        if uplink.key() is .None { fail Bad { said: "$name: mediaKey is not base64url" } }
+        if !uplink.url.starts_with("http://") && !uplink.url.starts_with("https://") {
+            fail Bad { said: "$name: url must be http:// or https://" }
+        }
+        if uplink.uplink_token.is_empty() { fail Bad { said: "$name: uplinkToken is empty" } }
+    }
+    config
+}
+
+/// Reads the file once.
+pub fn read(path: str, named: Option<Named>) -> Config needs { std.sys.Fs, std.Log } fails { Bad } {
+    let text: Vec<u8> = try { text_of(path)? } catch { why => fail Bad { said: why.kind.message() } }
+    warn_if_open(path)
+    parse(text, named)?
+}
+
+priv fn text_of(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file: std.os.Fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    while std.sys.Fs.read_some(file, mut text)? > 0 {
+        if text.len() > MOST_BYTES { fail std.sys.IoError { kind: .Other { code: std.os.EFBIG }, path: path.clone() } }
+    }
+    std.bytes.Bytes.into_vec(move text)
+}
+
+/// The file carries every uplink's token and key: one others can read is the agent's mistake, said once a change.
+priv fn warn_if_open(path: str) needs { std.sys.Fs, std.Log } {
+    if std.os.target() is .Windows { return }
+    // `stat` does not follow a link, and it is the file behind it that has the mode.
+    let .Some(found) = (try std.sys.Fs.resolve(path)).ok() else { return }
+    let .Some(meta) = (try std.sys.Fs.stat(found)).ok() else { return }
+    let mode: u16 = meta.mode & 0o777
+    if mode & 0o077 != 0 {
+        remoted.log.warn(HERE, "$path can be read by others (mode ${octal(mode)}); it holds the uplinks' secrets")
+    }
+}
+
+priv fn octal(mode: u16) -> str {
+    let out: str = ""
+    for shift in [6u16, 3, 0] { out.push_u64((mode >> shift & 7).to_u64()) }
+    while out.len() > 1 && out.byte(0) == '0' { out = out[1..].clone() }
+    out
+}
+
+/// What this module's lines are filed under in the log.
+priv const HERE: str = "remoted::config"
+
+/// The file followed, what it last said, and what was last said of it.
+pub struct Follower {
+    path: str
+    named: Option<Named>
+    /// The newest configuration that could be read.
+    pub held: Config
+    last: Option<Vec<u8>> = Option.None
+    said: Option<str> = Option.None
+}
+
+/// Reads the file. True when it says something else than what is held, which is replaced. One that cannot be read (a write
+/// caught half way, though the agent renames into place) leaves the last good one standing and is said once.
+pub fn Follower.look(mut f: Follower) -> bool needs { std.sys.Fs, std.Log } {
+    let text: Vec<u8> = try { text_of(f.path)? } catch {
+        why => {
+            f.say("cannot read ${f.path}: ${why.kind.message()}")
+            return false
+        },
+    }
+    if f.last is .Some(last) && last == text { return false }
+    let config: Config = try { parse(text, f.named)? } catch {
+        Bad { said } => {
+            f.say("${f.path} does not read: $said")
+            return false
+        },
+    }
+    warn_if_open(f.path)
+    f.last = .Some(text)
+    f.said = .None
+    if f.held == config { return false }
+    f.held = config
+    true
+}
+
+/// Said once until something else is.
+priv fn Follower.say(mut f: Follower, words: str) needs { std.Log } {
+    if f.said is .Some(said) && said == words { return }
+    remoted.log.warn(HERE, "$words; keeping the last configuration")
+    f.said = .Some(words.clone())
+}
+
+/// The configuration as it stands, for an event loop: it watches `event` for reading where there is one, and calls `turn`
+/// when that is ready and when `due` has come.
+pub linear struct Following {
+    pub follower: Follower
+    /// None where the system gives no watch on the file's folder (inotify's limits reached, the folder gone), at most one
+    /// otherwise.
+    changes: Vec<remoted.file_watch.FileChanges>
+    next: u64
+}
+
+/// Follows the file from `first`, which was read from it.
+pub fn follow(path: str, named: Option<Named>, move first: Config, now: u64) -> Following needs { remoted.file_watch.System, std.Log } {
+    let changes: Vec<remoted.file_watch.FileChanges> = []
+    try { changes.push(remoted.file_watch.FileChanges.open(path)?) } catch {
+        remoted.file_watch.NoWatch { why } => {
+            remoted.log.warn(HERE, "$path: the system will not tell its changes ($why); looking every 500ms instead")
+        },
+    }
+    // Read again at once: the file may have moved since `first` was read from it.
+    Following { follower: Follower { path: path.clone(), named: named.clone(), held: move first }, changes: move changes, next: now }
+}
+
+pub fn Following.event(f: Following) -> Option<view std.os.Fd> {
+    if f.changes.is_empty() { .None } else { .Some(f.changes[0].event()) }
+}
+
+pub fn Following.due(f: Following) -> Option<u64> { if f.next == NEVER { .None } else { .Some(f.next) } }
+
+priv const NEVER: u64 = 0xffff_ffff_ffff_ffff
+
+/// True when the configuration is another one, which `follower.held` then is.
+pub fn Following.turn(mut f: Following, now: u64) -> bool needs { remoted.file_watch.System, std.Log } {
+    let told: remoted.file_watch.Told = if f.changes.is_empty() { remoted.file_watch.Told {} } else { f.changes[0].take() }
+    if told.ended is .Some(why) {
+        remoted.log.warn(HERE, "${f.follower.path}: no longer told of changes ($why); looking every 500ms instead")
+        f.stop_watching()
+    } else if !told.changed && now < f.next {
+        return false
+    }
+    f.next = if f.changes.is_empty() { now + WATCH_EVERY } else { NEVER }
+    f.follower.look()
+}
+
+priv fn Following.stop_watching(mut f: Following) needs { remoted.file_watch.System } {
+    for one in move std.mem.take(mut f.changes) { one.close() }
+}
+
+pub fn Following.close(move f: Following) needs { remoted.file_watch.System } {
+    let Following { changes, .. } = move f
+    for one in move changes { one.close() }
+}

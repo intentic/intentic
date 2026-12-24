@@ -187,8 +187,7 @@ pnpm --filter @intentic/desktop-app run build:copy
 [ -f _editor/desktop-app/dist/copy/copy.html ] || { echo "_editor/desktop-app/dist/copy/copy.html is missing — build:copy produced no editor copy" >&2; exit 1; }
 cp -R _editor/desktop-app/dist/copy "$out/editor-copy"
 
-# netd the entrypoint execs (_sandbox/netd), compiled in the image's own Debian release: the one piece of the
-# payload no JS build produces, and whose glibc must be the image's rather than this machine's.
+# netd the entrypoint execs (_sandbox/netd), compiled in docker, so this machine needs no compiler of its own.
 bash _tools/scripts/image/build-netd.sh "$out/netd"
 
 # castd, each browser window's media daemon, compiled the same way and carried as a static layer root.

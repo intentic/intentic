@@ -1,0 +1,128 @@
+namespace ic.sandbox.egress.render
+
+fn nets(all: [str]) -> Vec<ic.sandbox.egress.facts.Net> {
+    let found: Vec<ic.sandbox.egress.facts.Net> = []
+    for text in all { if ic.sandbox.egress.facts.Net.parse(text) is .Some(net) { found.push(net) } }
+    found
+}
+
+fn network_mode() -> Sandbox {
+    Sandbox {
+        slug: "sandbox-2e8d89d75865",
+        fence: ic.sandbox.egress.facts.Fence {
+            matched: .Network,
+            sources: nets(["172.20.0.0/16", "fd00:20::/64"]),
+            peers: nets(["172.20.0.0/16", "fd00:20::/64"]),
+        },
+        never: nets(["192.168.1.1"]),
+        resolvers: nets(["192.168.1.1"]),
+        ways: [
+            Way {
+                to: "nas.lan",
+                nets: nets(["192.168.1.20", "fd00::20"]),
+                ports: .Some([.One { port: 445 }, .Range { from: 8000, to: 8100 }]),
+                protocol: .Some(.Tcp),
+            },
+            Way { to: "10.8.0.0/24", nets: nets(["10.8.0.0/24"]) },
+            Way { to: "printer", ports: .Some([.One { port: 631 }]) },
+            Way { to: "host", host: true, ports: .Some([.One { port: 11434 }]) },
+        ],
+    }
+}
+
+fn address_mode() -> Sandbox {
+    Sandbox {
+        slug: "work",
+        fence: ic.sandbox.egress.facts.Fence {
+            matched: .Address,
+            sources: nets(["172.30.0.0/16"]),
+            excluded: nets(["172.30.0.3", "172.30.0.4"]),
+            peers: nets(["172.30.0.0/16"]),
+            networks: ["work_default"],
+        },
+        never_host: true,
+        ways: [Way { to: "host", host: true }],
+    }
+}
+
+fn golden(name: str) -> str needs { std.sys.Fs } { ic.files.text("_hosts/ic/src/sandbox/egress/golden/$name") ?? "" }
+
+fn alone(change: Change) -> str needs { awslc.Native } { transaction([change.clone()]) }
+
+test "a network mode sandbox renders as its golden" {
+    provide { awslc.Native, std.sys.Host } { assert alone(.Fence { sandbox: network_mode() }) == golden("network.nft") }
+}
+
+test "an address mode sandbox renders as its golden" {
+    provide { awslc.Native, std.sys.Host } { assert alone(.Fence { sandbox: address_mode() }) == golden("address.nft") }
+}
+
+test "taking a sandbox out and dropping the table render as their goldens" {
+    provide { awslc.Native, std.sys.Host } {
+        assert alone(.Remove { id: id("work") }) == golden("remove.nft")
+        assert without_table()
+            == "# ic sandbox egress: one transaction, all or nothing\nadd table inet intentic_egress\ndelete table inet intentic_egress\n"
+    }
+}
+
+/// Where each of `words` first is in the forward chain, one behind another.
+fn in_this_order(chain: str, words: [str]) -> bool {
+    let last = 0u64
+    for word in words {
+        let at = chain.find(word) ?? 0
+        if at <= last { return false }
+        last = at
+    }
+    true
+}
+
+test "the order is settled peers never allow ways then the private ranges" {
+    provide { awslc.Native } {
+        let text = alone(.Fence { sandbox: network_mode() })
+        let forward = ""
+        for chain in text.split("\tchain sbx_") { if chain.contains("hook forward") { forward = chain.clone() } }
+        assert in_this_order(forward, [
+            "saddr !=", "ct state established", "# peers", "# the machine's neverAllow", "# allow nas.lan", "# internet-only",
+        ])
+        // A sandbox's chains are all replaced in the one transaction, its sets kept for their counts.
+        assert !text.contains("delete set")
+        assert in_this_order(text, ["delete chain", "table inet intentic_egress {"])
+        // No word nftables reserves is a chain's whole name.
+        for reserved in ["chain fwd ", "chain input ", "chain forward "] { assert !text.contains(reserved) }
+    }
+}
+
+test "a ways service is spelled for each combination" {
+    assert service(.None, .None) == ""
+    assert service(.Some([.One { port: 53 }]), .None) == " meta l4proto { tcp, udp } th dport { 53 }"
+    assert service(.None, .Some(.Udp)) == " meta l4proto udp"
+    assert service(.Some([.Range { from: 1, to: 9 }]), .Some(.Tcp)) == " tcp dport { 1-9 }"
+}
+
+test "a sandbox id is stable and short" {
+    provide { awslc.Native } {
+        assert id("work") == id("work")
+        assert id("work") != id("work2")
+        assert id("work").len() == 12
+    }
+}
+
+test "what comes in from its own networks interface is fenced whatever address it says it has" {
+    provide { awslc.Native } {
+        let sandbox = network_mode()
+        sandbox.fence.bridge = .Some("br-0123456789ab")
+        sandbox.fence.excluded = nets(["172.30.0.3"])
+        sandbox.fence.sources = nets(["172.20.0.0/16"])
+        let text = alone(.Fence { sandbox })
+        // Both chains let go only of what came in elsewhere: an IPv6 link-local source is in no subnet of a network
+        // that has none of that family.
+        for rule in [
+            "iifname != \"br-0123456789ab\" ip saddr != { 172.20.0.0/16 } return",
+            "iifname != \"br-0123456789ab\" ip saddr { 172.30.0.3 } return",
+            "iifname != \"br-0123456789ab\" meta nfproto ipv6 return",
+        ] { assert std.text.count(text, "\t\t$rule\n") == 2 }
+        for line in text.lines() {
+            if line.ends_with(" return") { assert line.contains("iifname") }
+        }
+    }
+}

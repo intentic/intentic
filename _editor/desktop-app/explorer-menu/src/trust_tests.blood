@@ -1,0 +1,58 @@
+/// The elevated step, and what it lets into the PC's Trusted People.
+namespace explorer_menu
+
+priv const CER: str = "C:\\Temp\\intentic-explorer-menu-42.cer"
+priv const EARLIER: str = "CN=Intentic Explorer Menu|CN=Intentic Explorer Menu|old"
+priv const FOREIGN: str = "CN=Contoso|CN=Contoso|1"
+/// Not one this DLL makes, though it says so: somebody else vouched for it.
+priv const VOUCHED: str = "CN=Intentic Explorer Menu|CN=Contoso|1"
+
+/// The step for a file at `CER` holding `certificate`, named to it as `argument`.
+priv fn trusting(certificate: str, argument: str, trusted: Vec<str>) -> After fails { std.NotFound } {
+    outcome_of(World { trusted: trusted.clone() }, [(CER, certificate.clone())], .Trust { file: argument.clone() })?
+}
+
+test "ours is trusted under a name a person can read, and the earlier ones go" {
+    let after = trusting(OUR_CERTIFICATE, CER, [FOREIGN, EARLIER, VOUCHED])?
+    assert after.said == "certificate trusted; 1 earlier one(s) removed"
+    assert after.went_well
+    assert after.trusted == [FOREIGN, VOUCHED, OUR_CERTIFICATE]
+    assert after.calls.contains("trust $FRIENDLY_NAME")
+}
+
+test "one that is there already is not taken out" {
+    let after = trusting(OUR_CERTIFICATE, CER, [OUR_CERTIFICATE])?
+    assert after.said == "certificate trusted; 0 earlier one(s) removed"
+    assert after.trusted.contains(OUR_CERTIFICATE)
+}
+
+/// Looked at before it is added: adding it would replace the one already there, and taking it out again would then take
+/// out what the PC trusted all along.
+test "somebody else's certificate is refused, and one the PC trusts already stays" {
+    for certificate in [FOREIGN, VOUCHED] {
+        let after = trusting(certificate, CER, [certificate.clone(), EARLIER])?
+        assert after.said == "not a certificate this DLL made; refused"
+        assert !after.went_well
+        assert after.trusted == [certificate.clone(), EARLIER]
+        assert after.calls.len() == 0
+    }
+}
+
+test "what is no certificate is refused before the store is opened" {
+    let after = trusting("hello", CER, [])?
+    assert after.said == "trust certificate: not a certificate"
+    assert after.calls.len() == 0
+}
+
+test "the file is found with quotes and spaces around its name" {
+    assert trusting(OUR_CERTIFICATE, " \"$CER\" ", [])?.went_well
+}
+
+test "a file that is not there or is too large to be one certificate is refused" {
+    let missing = trusting(OUR_CERTIFICATE, "C:\\nowhere.cer", [])?
+    assert missing.said.starts_with("read C:\\nowhere.cer: ")
+    assert !missing.went_well
+    let large = trusting(OUR_CERTIFICATE.repeat(2000), CER, [])?
+    assert large.said.starts_with("read $CER: ")
+    assert large.calls.len() == 0
+}

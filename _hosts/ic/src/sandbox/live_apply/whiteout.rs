@@ -24,24 +24,13 @@ pub struct Protected(Vec<String>);
 /// What a live apply never writes even when the container's mount table does not name it.
 pub const ALWAYS: [&str; 5] = ["proc", "sys", "dev", "work", "history"];
 
-/// A layer path as a plain relative one: no leading `./` or `/`, no trailing `/`; the root reads as "".
+/// A layer path as a plain relative one, each folder on its way by its own name (no `./`, no doubled or closing `/`);
+/// the root reads as "". A `..` is kept, for [`translate`] to refuse.
 pub fn normalize(path: &str) -> String {
-    let mut rest = path;
-    loop {
-        if let Some(stripped) = rest.strip_prefix("./") {
-            rest = stripped;
-        } else if let Some(stripped) = rest.strip_prefix('/') {
-            rest = stripped;
-        } else {
-            break;
-        }
-    }
-    let rest = rest.trim_end_matches('/');
-    if rest == "." {
-        String::new()
-    } else {
-        rest.to_string()
-    }
+    path.split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 impl Protected {
@@ -110,14 +99,16 @@ fn unescape_octal(text: &str) -> String {
                 .iter()
                 .all(|b| (b'0'..=b'7').contains(b))
         {
-            let value =
-                (bytes[at + 1] - b'0') * 64 + (bytes[at + 2] - b'0') * 8 + (bytes[at + 3] - b'0');
-            out.push(value);
-            at += 4;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
+            let digit = |i: usize| u32::from(bytes[at + i] - b'0');
+            // The kernel writes one byte with three digits, so nothing past 255.
+            if let Ok(value) = u8::try_from(digit(1) * 64 + digit(2) * 8 + digit(3)) {
+                out.push(value);
+                at += 4;
+                continue;
+            }
         }
+        out.push(bytes[at]);
+        at += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
 }
@@ -157,6 +148,11 @@ fn refused(what: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
 }
 
+/// Read here as a name and by `tar` or `rm` as a way up, a `..` would reach what is protected.
+fn climbs(path: &str) -> bool {
+    path.split('/').any(|part| part == "..")
+}
+
 /// Reads one layer's tar from `layer` and writes the tar `tar -x` should unpack to `out`: every entry but the whiteout
 /// markers, the root's own entry and what `protected` covers, byte for byte. The deletions come back in the order the
 /// layer listed them; all of a layer's deletions are carried out before any of its files is placed (an OCI whiteout
@@ -179,6 +175,12 @@ pub fn translate(
             continue;
         }
         let path = normalize(&entry.path);
+        if climbs(&path) {
+            return Err(refused(format!(
+                "a layer names a path outside itself ({})",
+                entry.path
+            )));
+        }
         let (parent, name) = match path.rfind('/') {
             Some(slash) => (&path[..slash], &path[slash + 1..]),
             None => ("", path.as_str()),
@@ -202,6 +204,13 @@ pub fn translate(
         }
         if let Some(gone) = name.strip_prefix(".wh.") {
             reader.skip_data(&entry)?;
+            // A removal of nothing by name, or of the folder it lies in, or of the one above.
+            if matches!(gone, "" | "." | "..") {
+                return Err(refused(format!(
+                    "a layer removes a path that is none ({})",
+                    entry.path
+                )));
+            }
             let target = if parent.is_empty() {
                 gone.to_string()
             } else {
@@ -232,6 +241,12 @@ pub fn translate(
             )));
         }
         if entry.kind == b'1' {
+            if climbs(&entry.link) {
+                return Err(refused(format!(
+                    "a layer links to a path outside itself ({})",
+                    entry.link
+                )));
+            }
             let target = normalize(&entry.link);
             if dropped.contains(&target) || protected.covers(&target) {
                 reader.skip_data(&entry)?;
@@ -405,5 +420,59 @@ mod tests {
             mount_points(mountinfo),
             vec!["/proc", "/work", "/etc/hosts", "/mnt/with space"]
         );
+    }
+
+    #[test]
+    fn an_escape_past_one_byte_is_left_as_it_is_written() {
+        let point = |at: &str| mount_points(&format!("5 1 8:1 /x {at} rw - ext4 /dev/sda1 rw"));
+        assert_eq!(point(r"/mnt/\477"), [r"/mnt/\477"]);
+        assert_eq!(point(r"/mnt/end\04"), [r"/mnt/end\04"]);
+        assert_eq!(point(r"/mnt/\303\251"), ["/mnt/\u{e9}"]);
+    }
+
+    #[test]
+    fn a_name_that_climbs_out_of_its_folder_reaches_no_mount() {
+        // Each names /work, which no layer may write or delete, by way of a folder that is not protected.
+        for name in [
+            "etc/../work/x",
+            "etc/../.wh.work",
+            "etc/.wh...",
+            "etc/.wh..",
+            "etc/.wh.",
+            "../work",
+            "etc/..",
+            "a/../../work/.wh..wh..opq",
+        ] {
+            let tar = Archive::default().file(name, b"").done();
+            assert!(
+                translate(tar.as_slice(), Vec::new(), &Protected::new([])).is_err(),
+                "{name}"
+            );
+        }
+        let tar = Archive::default()
+            .hardlink("etc/x", "etc/../work/key")
+            .done();
+        assert!(translate(tar.as_slice(), Vec::new(), &Protected::new([])).is_err());
+        // A symlink may say where it likes: nothing follows it here.
+        let tar = Archive::default().symlink("etc/x", "../work/key").done();
+        assert_eq!(run(tar, &Protected::new([])).1, vec!["etc/x"]);
+    }
+
+    #[test]
+    fn a_mounted_path_is_known_however_it_is_spelled() {
+        let (translated, kept) = run(
+            Archive::default()
+                .file("etc//hosts", b"x")
+                .file("etc/./hosts", b"x")
+                .file("/./work//x", b"y")
+                .file("etc//.wh.hosts", b"")
+                .done(),
+            &Protected::new(["/etc/hosts"]),
+        );
+        assert!(
+            kept.is_empty() && translated.deletes.is_empty(),
+            "{translated:?} {kept:?}"
+        );
+        assert_eq!(translated.skipped, 4);
     }
 }

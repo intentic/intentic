@@ -60,9 +60,7 @@ pub fn tunnel_id(slug: &str) -> Option<String> {
 /// A container's `PLATFORM_URL` is spelled from inside it; on a dev machine that is host.docker.internal, which
 /// resolves nowhere out here.
 pub fn from_host(platform_url: &str) -> String {
-    platform_url
-        .trim_end_matches('/')
-        .replace("//host.docker.internal", "//localhost")
+    crate::platform::seen_from_here(platform_url.trim_end_matches('/'))
 }
 
 /// Derive the key from a container's env and keep it in the sandbox's channel record: what every verb that reads
@@ -131,7 +129,13 @@ pub fn claim(platform_url: &str, code: &str) -> Result<Option<Claimed>> {
             let sandbox = body["sandbox"].as_str().unwrap_or_default().to_string();
             let key = body["key"].as_str().unwrap_or_default().to_string();
             if tunnel_id(&sandbox).is_none() || key.is_empty() {
-                bail!("the platform answered the fix code with something ic cannot use ({body}).");
+                // The answer may hold the key, which opens the sandbox's reports to whoever reads this line.
+                let what = if key.is_empty() {
+                    "it names no key"
+                } else {
+                    "it names no sandbox"
+                };
+                bail!("the platform answered the fix code with something ic cannot use ({what}).");
             }
             Ok(Some(Claimed { sandbox, key }))
         }
@@ -508,6 +512,36 @@ pub fn emit(line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_ic_cannot_use_is_said_without_the_key_that_is_in_it() {
+        use std::io::{Read, Write};
+        for (body, what) in [
+            (r#"{"key":"s3cr3t"}"#, "it names no sandbox"),
+            (r#"{"sandbox":"0123456789ab"}"#, "it names no key"),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let platform = format!("http://{}", listener.local_addr().unwrap());
+            let answers = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 2048];
+                while !request.ends_with(b"}") {
+                    let read = stream.read(&mut chunk).unwrap();
+                    assert!(read > 0, "closed before a body");
+                    request.extend_from_slice(&chunk[..read]);
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+            let why = claim(&platform, "A-CODE").err().expect("no claim").0;
+            assert!(why.contains(what) && !why.contains("s3cr3t"), "{why}");
+            answers.join().unwrap();
+        }
+    }
 
     #[test]
     fn a_report_is_due_at_once_on_a_new_stage_and_after_the_gap_within_one() {

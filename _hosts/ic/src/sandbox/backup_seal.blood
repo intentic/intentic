@@ -1,0 +1,201 @@
+/// WHAT A BACKUP CARRIES SEALED: the sandbox's at-rest key and its definition.
+///
+/// A backup holds the sandbox's credential stores encrypted with its at-rest key ([[ic.sandbox.at_rest]]). It carries
+/// that key too, sealed under a key derived from the backup's own password, so the repository and its password are the
+/// whole of what a restore needs. Nothing new is trusted: whoever holds the backup password can already read every file
+/// in the repository, and the sealed key opens only what they can read. The key travels in backups and in moves, never
+/// to the platform or anyone's keyring.
+///
+/// How it rides: as one file in the same snapshot, `/src/ic/at-rest-key.sealed.json`, written by the restic worker into
+/// its own throwaway filesystem just before `restic backup` reads it. There it is deduplicated, forgotten and pruned
+/// with the snapshot it belongs to, `restic ls` shows it, and a snapshot from before it simply lacks the file. (A second
+/// `--stdin` snapshot would be pruned on its own schedule and could outlive or predate the files it opens; a file beside
+/// restic's own would be one restic knows nothing about.) The plain key is never written anywhere but `~/.intentic/keys`,
+/// and it is sealed in memory here.
+///
+/// Sealing: HKDF-SHA256 over the backup password, with a fixed info each, gives an AES-256-GCM key; every seal has a
+/// fresh random nonce. The key id rides beside a sealed key as the AEAD's additional data, so a sealed file whose id was
+/// edited does not open. The key file's bytes are sealed exactly as they are (raw, hex or base64), so what a restore
+/// writes back is the file the daemon read. These bytes are in every backup already taken: nothing here may change.
+namespace ic.sandbox.backup_seal
+
+/// Where the sealed files sit in a snapshot: the restic worker's own filesystem, beside the volumes it mounts at /src.
+pub const SEALED_DIR: str = "/src/ic"
+pub const SEALED_FILE: str = "/src/ic/at-rest-key.sealed.json"
+
+const SEAL_INFO: str = "intentic-backup-at-rest-v1"
+const VERSION: u64 = 1
+
+/// THE SANDBOX'S DEFINITION: what a move's manifest carries for the target to make the sandbox (its plan, its
+/// container's inspect, env and connect credentials included, and its channel record). It rides in every full backup, so
+/// a backup restores onto a computer where the sandbox never was, as itself (`backup-restore --create`). It is sealed
+/// under its own HKDF info, so neither seal opens as the other, with a fixed label as the additional data.
+pub const DEFINITION_FILE: str = "/src/ic/definition.sealed.json"
+
+const DEFINITION_INFO: str = "intentic-backup-definition-v1"
+const DEFINITION_AAD: str = "intentic-definition"
+
+/// An at-rest key brought out of a backup: the key file's bytes and the id the daemon knows it by.
+@derive(Eq)
+pub struct Carried {
+    content: Vec<u8>
+    key_id: str
+}
+
+/// The password restic reads off a password file: the file, trimmed of the white space around it.
+pub fn password_of(file: [u8]) -> Vec<u8> {
+    let from = 0u64
+    let to = file.len()
+    while from < to && is_space(file[from]) { from += 1 }
+    while to > from && is_space(file[to - 1]) { to -= 1 }
+    file[from..to].to_vec()
+}
+
+priv fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\r' || b == '\t' || b == 0x0c }
+
+/// Seals `plain` under the backup password for `info`, with `label` bound to it: the nonce and the sealed bytes, both
+/// in hex.
+priv fn sealed(password: [u8], info: str, label: str, plain: [u8], what: str) -> (str, str)
+    needs { awslc.Native } fails { ic.Fail }
+{
+    let nonce: [u8; 12] = [0; 12]
+    try { awslc.random_into(mut nonce)? } catch {
+        awslc.Refused { .. } => fail ic.Fail { said: "the operating system gave no random bytes" },
+    }
+    let bytes = try { awslc.aes256gcm_seal(key_for(password, info)?, nonce, label, plain)? } catch {
+        awslc.Refused { .. } => fail ic.Fail { said: "$what could not be sealed" },
+    }
+    (std.enc.hex_str(nonce), std.enc.hex_str(bytes))
+}
+
+priv fn key_for(password: [u8], info: str) -> [u8; 32] needs { awslc.Native } fails { awslc.Refused } {
+    let key: [u8; 32] = [0; 32]
+    awslc.hkdf_sha256_into(password, "", info, mut key)?
+    key
+}
+
+/// The nonce and the sealed bytes of a sealed file; `.None` when it is not whole.
+priv fn parts_of(file: std.json.Value) -> Option<(Vec<u8>, Vec<u8>)> {
+    let nonce: Vec<u8> = (try std.enc.hex_decode_vec(ic.json.text(file, "/nonce")?)).ok()?
+    let bytes: Vec<u8> = (try std.enc.hex_decode_vec(ic.json.text(file, "/ciphertext")?)).ok()?
+    if nonce.len() != awslc.GCM_NONCE_BYTES || bytes.len() < awslc.GCM_TAG_BYTES { return .None }
+    .Some((nonce, bytes))
+}
+
+/// The bytes sealed by [[sealed]]; `.None` for another password, another info or label, or edited bytes.
+priv fn opened(password: [u8], info: str, label: str, nonce: [u8], bytes: [u8]) -> Option<Vec<u8>>
+    needs { awslc.Native }
+{
+    let plain: Option<Vec<u8>> = try { awslc.aes256gcm_open(key_for(password, info)?, nonce, label, bytes)? }
+    plain
+}
+
+/// The sealed form of the at-rest key file `key_content`, under the backup password: `{v, keyId, nonce, ciphertext}`.
+/// Refused for what the daemon would not read as a key, which nothing should be sealed as.
+pub fn seal(password: [u8], key_content: [u8]) -> std.json.Value needs { awslc.Native } fails { ic.Fail } {
+    let .Some(key_id) = ic.sandbox.at_rest.key_id_of(key_content) else {
+        fail ic.Fail {
+            said: "the at-rest key file is not a key the daemon reads (32 bytes, 64 hex digits or base64 of 32 bytes)",
+        }
+    }
+    let (nonce, bytes) = sealed(password, SEAL_INFO, key_id, key_content, "the at-rest key")?
+    ic.json.object([
+        ("v", ic.json.num(VERSION)),
+        ("keyId", ic.json.str(key_id)),
+        ("nonce", ic.json.str(nonce)),
+        ("ciphertext", ic.json.str(bytes)),
+    ])
+}
+
+/// The at-rest key out of its sealed form. Refused for another password, an edited file, or a version this ic does not
+/// know; the id is checked against the key that came out.
+pub fn unseal(password: [u8], file: std.json.Value) -> Carried needs { awslc.Native } fails { ic.Fail } {
+    if ic.json.count(file, "/v") != .Some(VERSION) {
+        fail ic.Fail { said: "the sealed at-rest key is of a version this ic does not read; update ic" }
+    }
+    let named = ic.json.text(file, "/keyId")
+    let parts = parts_of(file)
+    let .Some(key_id) = named else { fail ic.Fail { said: "the sealed at-rest key is not whole" } }
+    let .Some((nonce, bytes)) = parts else { fail ic.Fail { said: "the sealed at-rest key is not whole" } }
+    let .Some(content) = opened(password, SEAL_INFO, key_id, nonce, bytes) else {
+        fail ic.Fail { said: "the sealed at-rest key does not open with this backup's password" }
+    }
+    if ic.sandbox.at_rest.key_id_of(content) != .Some(key_id.clone()) {
+        fail ic.Fail { said: "the sealed at-rest key is not the key it names" }
+    }
+    Carried { content: content.clone(), key_id: key_id.clone() }
+}
+
+/// The definition's JSON sealed under the backup password.
+pub fn seal_definition(password: [u8], definition: [u8]) -> std.json.Value
+    needs { awslc.Native } fails { ic.Fail }
+{
+    let (nonce, bytes) =
+        sealed(password, DEFINITION_INFO, DEFINITION_AAD, definition, "the sandbox's definition")?
+    ic.json.object([
+        ("v", ic.json.num(VERSION)),
+        ("nonce", ic.json.str(nonce)),
+        ("ciphertext", ic.json.str(bytes)),
+    ])
+}
+
+/// The definition's JSON out of its sealed form; refused for another password, an edited file or an unknown version.
+pub fn unseal_definition(password: [u8], file: std.json.Value) -> Vec<u8>
+    needs { awslc.Native } fails { ic.Fail }
+{
+    if ic.json.count(file, "/v") != .Some(VERSION) {
+        fail ic.Fail {
+            said: "the sandbox's definition in this backup is of a version this ic does not read; update ic",
+        }
+    }
+    let .Some((nonce, bytes)) = parts_of(file) else {
+        fail ic.Fail { said: "the sandbox's definition in this backup is not whole" }
+    }
+    let .Some(plain) = opened(password, DEFINITION_INFO, DEFINITION_AAD, nonce, bytes) else {
+        fail ic.Fail { said: "the sandbox's definition in this backup does not open with this backup key" }
+    }
+    plain.clone()
+}
+
+/// What the sandbox a backup is restored into mounts as its at-rest key.
+@derive(Eq, Show)
+pub enum TargetKey {
+    /// No key at all: its daemon encrypts nothing and could read no encrypted store.
+    Nothing,
+    /// A key file this machine read, by its id.
+    Known { key_id: str },
+    /// A key this machine cannot read (a volume, a file out of its sight).
+    Unknown,
+}
+
+/// What a restore into a sandbox does about the credential stores in the backup.
+@derive(Copy, Eq, Show)
+pub enum KeyPlan {
+    /// They open with the key the target mounts already: written as they are.
+    AsIs,
+    /// No key came with the backup and the target is another sandbox: they stay out, and it keeps its own (the only
+    /// answer before keys travelled, kept for backups taken before).
+    Exclude,
+    /// The carried key is mounted as the target's PREVIOUS key ([[ic.sandbox.at_rest.place_previous]]), by a recreate
+    /// before the files are written: its daemon reads them with it at boot and re-encrypts them under its own key.
+    Previous,
+    /// The same sandbox, mounting no key: the carried key is written back as its own, and a recreate mounts it.
+    Mount,
+}
+
+/// The rule, over what a restore knows: whether the backup is of the sandbox it is restored into, the key that came with
+/// it, what the target mounts, and (the same sandbox only) the id of ic's own key file for it, if one is there. A
+/// previous key the daemon never needs costs nothing: it is tried only for a store whose id it carries.
+pub fn plan(same: bool, carried: Option<str>, target: TargetKey, own: Option<str>) -> KeyPlan {
+    let .Some(key_id) = carried else { return if same { .AsIs } else { .Exclude } }
+    match target {
+        .Known { key_id: mounted } => if mounted == key_id { .AsIs } else { .Previous },
+        .Unknown => .Previous,
+        .Nothing => {
+            // Another sandbox with no key could only be handed the carried key as its own, another sandbox's.
+            if !same { return .Exclude }
+            // ic's own key for it is another key: the recreate mounts that one, and the carried one beside it.
+            if own is .Some(kept) && kept != key_id { .Previous } else { .Mount }
+        },
+    }
+}

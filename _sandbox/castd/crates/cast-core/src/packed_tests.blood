@@ -1,0 +1,198 @@
+namespace cast.packed
+
+priv fn r(x: u32, y: u32, w: u32, h: u32) -> cast.geometry.Rect { cast.geometry.Rect { x, y, w, h } }
+
+test "tiles box the due blocks of the topmost cells that have any" {
+    // 640x200: 40 blocks by 13, the last row of blocks 8 pixels.
+    let due: Vec<u8> = Vec.filled(40 * 13, 0u8)
+    assert tiles(due, 40, 640, 200, 1 << 20).is_empty()
+    due[4 * 40 + 2] = 1
+    due[5 * 40 + 3] = 1
+    due[5 * 40 + 39] = 1
+    due[12 * 40 + 1] = 1
+    assert tiles(due, 40, 640, 200, 1 << 20) == [r(32, 64, 32, 32), r(624, 80, 16, 16)]
+    // For a link with little room, the first alone, and of a whole cell only its top.
+    assert tiles(due, 40, 640, 200, 100) == [r(32, 64, 16, 16)]
+    assert tiles(Vec.filled(40 * 13, 1u8), 40, 640, 200, 4096) == [r(0, 0, 256, 32)]
+    for i in 0..due.len() { due[i] = 0 }
+    due[12 * 40 + 1] = 1
+    assert tiles(due, 40, 640, 200, 100) == [r(16, 192, 16, 8)]
+}
+
+test "every due block is in a tile once the tiles before it are copied" {
+    let cols: u64 = 40
+    let due: Vec<u8> = Vec.from_fn(cols * 13, { i => if i % 7 < 3 { 1u8 } else { 0u8 } })
+    let rounds: u64 = 0
+    assert due.contains(1)
+    while due.contains(1) {
+        let now: Vec<cast.geometry.Rect> = tiles(due, cols, 640, 200, 9000)
+        assert !now.is_empty()
+        for t in now {
+            for i in 0..due.len() {
+                let x: u32 = (i % cols).to_u32() * 16
+                let y: u32 = (i / cols).to_u32() * 16
+                if x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h { due[i] = 0 }
+            }
+        }
+        rounds += 1
+        if rounds == 200 { break }
+    }
+    assert !due.contains(1)
+}
+
+test "a tile packs to the pixels it was cut from" {
+    let within: cast.geometry.Rect = r(16, 32, 48, 20)
+    let pixels: Vec<u8> = []
+    for i in 0u64..48 * 20 { pixels.push_bytes([(i % 251).to_u8(), (i / 7).to_u8(), (i % 13 * 9).to_u8(), 0xaa]) }
+    let tile: cast.geometry.Rect = r(32, 40, 16, 12)
+    let packed: Vec<u8> = png(pixels, within, tile) ?? []
+    let back: cast.png.Read = cast.png.read(packed)?
+    assert (back.width, back.height, back.color) == (16, 12, 2)
+    for i in 0u64..16 * 12 {
+        let at: u64 = ((8 + i / 16) * 48 + 16 + i % 16) * 4
+        assert back.data.view_of()[i * 3..i * 3 + 3] == [pixels[at + 2], pixels[at + 1], pixels[at]]
+    }
+    assert png(pixels.view_of()[..100], within, tile) is .None
+}
+
+test "a photograph is not worth its bytes and a letter always is" {
+    let tile: cast.geometry.Rect = r(0, 0, 256, 64)
+    assert worth(tile, 256 * 64)
+    assert !worth(tile, 256 * 64 + 1)
+    assert worth(r(0, 0, 16, 32), 900)
+}
+
+/// A link to try copies over: what it carries, its round trip, and what of it the video takes.
+@derive(Copy, Show)
+priv struct Link {
+    kbps: f64
+    rtt_ms: f64
+    video_kbps: f64
+}
+
+priv const LINKS: [Link; 7] = [
+    Link { kbps: 1_000_000.0, rtt_ms: 1.0, video_kbps: 0.0 },
+    Link { kbps: 100_000.0, rtt_ms: 5.0, video_kbps: 0.0 },
+    Link { kbps: 50_000.0, rtt_ms: 40.0, video_kbps: 0.0 },
+    Link { kbps: 20_000.0, rtt_ms: 50.0, video_kbps: 0.0 },
+    Link { kbps: 20_000.0, rtt_ms: 100.0, video_kbps: 5_000.0 },
+    Link { kbps: 4_000.0, rtt_ms: 60.0, video_kbps: 1_000.0 },
+    Link { kbps: 4_000.0, rtt_ms: 60.0, video_kbps: 0.0 },
+]
+
+/// What a run over a link came to.
+@derive(Copy)
+priv struct Run {
+    /// The longest a frame would have waited behind the copies once the window settled, ms.
+    waits: f64
+    /// The share of what the video leaves that they used from then on.
+    used: f64
+    /// When the first bytes asked about had arrived, ms.
+    arrived: f64
+}
+
+/// Sends copies as the window allows for `secs` over `link`. `stall`: the link carries nothing for this long, a third of the
+/// way in.
+priv fn over(link: Link, secs: f64, first: u64, stall_ms: f64) -> Run {
+    let copies: CopyLink = CopyLink.new()
+    let left: f64 = link.kbps - link.video_kbps
+    let free: f64 = 0.0
+    let sent: u64 = 0
+    let total: u64 = 0
+    let run: Run = Run { waits: 0.0, used: 0.0, arrived: std.f64.INFINITY }
+    let answers: std.VecDeque<f64> = std.VecDeque.new()
+    let stall: f64 = stall_ms
+    for step in 0u64..(secs * 1000.0).to_u64() {
+        let ms: f64 = step.to_f64()
+        let now: u64 = step * 1_000_000
+        if ms > secs * 333.0 {
+            free = free.max(ms) + stall
+            stall = 0.0
+        }
+        while answers.front() is .Some(at) && at <= ms {
+            let _ = answers.pop_front()
+            copies.copied(7, 0.0, link.rtt_ms, now)
+        }
+        loop {
+            let size: u64 = copies.room(20_000.0, now)
+            if size == 0 { break }
+            free = free.max(ms) + size.to_f64() * 8.0 / left
+            copies.sent(7, size, now)
+            answers.push_back(free + link.rtt_ms)
+            total += size
+            if total >= first { run.arrived = run.arrived.min(free + link.rtt_ms / 2.0) }
+            if ms > secs * 500.0 {
+                run.waits = run.waits.max(free - ms)
+                sent += size
+            }
+        }
+    }
+    run.used = sent.to_f64() * 8.0 / (secs * 500.0) / left
+    run
+}
+
+test "copies use the link and hold a frame up for no more than their share" {
+    for link in LINKS {
+        for stall in [0.0f64, 150.0] {
+            let run: Run = over(link, 9.0, 0, stall)
+            assert run.waits <= QUEUE_MS * 1.6
+            assert run.used > 0.95
+        }
+    }
+}
+
+test "a screen of text crosses in not much more than the link needs" {
+    let screen: u64 = 1_700_000
+    for link in LINKS {
+        let run: Run = over(link, 9.0, screen, 0.0)
+        let needs: f64 = screen.to_f64() * 8.0 / (link.kbps - link.video_kbps) + link.rtt_ms / 2.0
+        assert run.arrived <= needs + 4.0 * link.rtt_ms + 10.0
+    }
+}
+
+/// Sends all the window lets out at `ms`, in copies of what each may be, whose sizes it answers.
+priv fn fill(mut link: CopyLink, id: u32, ms: u64) -> Vec<u64> {
+    let copies: Vec<u64> = []
+    loop {
+        let size: u64 = link.room(20_000.0, ms * 1_000_000)
+        if size == 0 { return copies }
+        link.sent(id, size, ms * 1_000_000)
+        copies.push(size)
+    }
+}
+
+priv fn sum(copies: Vec<u64>) -> u64 { copies.fold(0u64, { n, c => n + c }) }
+
+test "a pause halves a wide window and a lost answer closes it" {
+    let link: CopyLink = CopyLink.new()
+    let start: Vec<u64> = fill(mut link, 1, 0)
+    assert sum(start) == WINDOW_START_MAX.to_u64()
+    // An answer to another frame's copy is not its.
+    link.copied(2, 0.0, 40.0, 39_000_000)
+    assert link.busy()
+    // Answered at the round trip: twice as much the next time. The viewer's own time with them is not the link's.
+    for _ in start { link.copied(1, 50.0, 40.0, 90_000_000) }
+    assert !link.busy()
+    let wide: Vec<u64> = fill(mut link, 2, 91)
+    // All but a part of the window that a copy would not fit.
+    assert sum(wide) > 26_000
+    assert sum(wide) <= 32_000
+    for _ in wide { link.copied(2, 0.0, 40.0, 131_000_000) }
+    let window: f64 = link.window
+    assert window > 50_000.0
+    // A pause halves it, once.
+    for ms in [2000u64, 2001] {
+        let _ = link.room(20_000.0, ms * 1_000_000)
+        assert link.window == window / 2.0
+    }
+    // A letter's copy, which filled nothing, widens nothing.
+    link.sent(3, 300, 2_002_000_000)
+    link.copied(3, 0.0, 40.0, 2_042_000_000)
+    assert link.window == window / 2.0
+    link.sent(4, 10_000, 2_100_000_000)
+    assert link.room(20_000.0, 6_200_000_000) == COPY_MIN.to_u64()
+    assert link.window == WINDOW_MIN
+    assert !link.busy()
+    link.reset()
+    assert link.room(1_000.0, 6_300_000_000) == COPY_MIN.to_u64()
+}

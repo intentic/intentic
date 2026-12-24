@@ -11,8 +11,8 @@ Route groups are in `src/contracts/`, shapes in `src/schemas/`, and `src/index.t
 - `contract.lock.json` records the wire surface. Removing or narrowing fails CI unless a commit declares the break.
 - Import a name from the module that declares it, not from the bare package.
 - Every public-key use is hybrid: a classical and a post-quantum algorithm, both required. Use a suite from `src/protocol/crypto/`. Each format names its suite, and once a peer has shown a post-quantum key its classical form is refused. Where an outside system dictates an algorithm, say so with `// allow(crypto-primitives): <why>`.
-- `golden/` files hold the Kotlin and Rust ports to the same bytes. Change them with the scripts in `scripts/`.
-- `src/netd/generated/` comes from netd's Rust. Edit the Rust.
+- `golden/` files hold the Kotlin, Blood and Rust ports to the same bytes. Change them with the scripts in `scripts/`.
+- `src/netd/generated/` comes from netd's Blood. Edit the Blood.
 - Write editor addresses only through `src/app-routes/`.
 - A group too large for the TypeScript declaration limit (TS7056): name its large schema with an interface.
 

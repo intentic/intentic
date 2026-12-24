@@ -1,0 +1,304 @@
+/// `cameraprobe`: this computer's cameras through remoted's camera layer, for checking a platform's backend on real hardware.
+/// It prints what it finds and measures as plain lines, and writes the snapshots it takes into `--out`.
+///
+/// `cameraprobe [--camera <id>|default] [--control <id>] [--out <dir>] [--seconds N] [--width W]
+/// [--only list,controls,snapshot,stream,busy]`
+///
+/// - `list`: every camera with its kind and availability, and each available one's native formats and controls.
+/// - `controls`: one control of the camera (`--control <id>`, else brightness) read, set a step away, read back, and set back
+///   as it was, its automatic mode too.
+/// - `snapshot`: the camera started, its first frames discarded while exposure settles, one frame taken and stopped. The JPEG
+///   is written to `--out` and decoded back: its size, mean brightness, spread, not one flat colour.
+/// - `stream`: N seconds (3) read straight off the device: frames a second, frames missing by their timestamps, and a few
+///   frames decoded the same way.
+/// - `busy`: the camera opened twice at two formats, as two programs would: whether the system shares it or refuses the second.
+namespace remoted.cameraprobe
+
+priv const SECOND: f64 = 1.0e9
+/// How long one read waits.
+priv const PATIENCE: u64 = 1_000_000_000
+/// A snapshot waits no longer for a frame that has settled.
+priv const SNAPSHOT_PATIENCE: u64 = 8_000_000_000
+
+bundle Console = { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+bundle Probed = { Console, remoted.camera.Cameras, std.Log }
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio } {
+    let args: Vec<str> = std.os.args()
+    provide { awslc.Native, std.sys.Poll.Live, std.tasks.PoolTasks, remoted.log.Stderr(remoted.log.Filter.of_environment()) } {
+        if std.os.target() is .Windows {
+            provide { cast.win.native.Native, remoted.camera.media_foundation.Native } { on_windows(args) }
+        } else if std.os.target() is .Linux {
+            provide { remoted.camera.v4l.Native } { on_linux(args) }
+        } else {
+            std.sys.Stdio.eprintln(remoted.camera.not_here())
+            2
+        }
+    }
+}
+
+priv fn on_windows(args: [str]) -> u8
+    needs { Console, awslc.Native, cast.win.native.Native, remoted.camera.media_foundation.Native, std.sys.Net, std.sys.Poll, std.Log } {
+    provide { cast.win.native.Windows, remoted.camera.media_foundation.Shim } {
+        provide { remoted.camera.media_foundation.MediaFoundation } { probe(args) }
+    }
+}
+
+priv fn on_linux(args: [str]) -> u8 needs { Console, awslc.Native, remoted.camera.v4l.Native, std.sys.Poll, std.Log } {
+    provide { remoted.camera.v4l.Kernel } { provide { remoted.camera.v4l.V4l } { probe(args) } }
+}
+
+/// What follows `name` on the command line.
+priv fn option(args: [str], name: str) -> Option<str> {
+    for i in 1..args.len() { if args[i - 1] == name { return .Some(args[i].clone()) } }
+    .None
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) }
+
+priv fn ms(from: u64) -> u64 needs { std.sys.Clock } { (std.sys.Clock.now() - from) / 1_000_000 }
+
+priv fn probe(args: [str]) -> u8 needs { Probed } {
+    let only: Option<str> = option(args, "--only")
+    let out: str = option(args, "--out") ?? "."
+    let seconds: f64 = match option(args, "--seconds") { .Some(text) => (try std.num.parse_f64(text)).ok() ?? 3.0, .None => 3.0 }
+    let width: Option<u32> = match option(args, "--width") { .Some(text) => (try std.num.parse_u32(text)).ok(), .None => .None }
+    let listed: Vec<remoted.camera.Listed> = remoted.camera.Cameras.list()
+    for one in listed {
+        say("camera ${one.id} ${std.text.fmt_quoted(one.label)} kind=${one.kind} facing=${one.facing} available=${one.available} reason=${one.reason ?? "-"}")
+    }
+    let asked: str = option(args, "--camera") ?? "default"
+    let at: Option<u64> = if asked == "default" {
+        listed.find_index({ one => one.available && one.kind is .Color })
+    } else {
+        listed.find_index({ one => one.id == asked })
+    }
+    let .Some(chosen) = at else {
+        say("no camera $asked to probe")
+        return 1
+    }
+    let id: str = listed[chosen].id.clone()
+    say("probing $id (${listed[chosen].label})")
+    if is_wanted(only, "list") { for one in listed { if one.available { describe(one.id) } } }
+    if is_wanted(only, "controls") { try_controls(id, option(args, "--control")) }
+    if is_wanted(only, "snapshot") { snapshot(id, width, out) }
+    if is_wanted(only, "stream") { stream(id, width, seconds) }
+    if is_wanted(only, "busy") { busy(id) }
+    0
+}
+
+fn is_wanted(only: Option<str>, step: str) -> bool {
+    let .Some(steps) = only else { return true }
+    steps.split(",").any({ one => one == step })
+}
+
+/// The open camera, or why not, said.
+priv fn opened(id: str) -> Option<u64> needs { Probed } {
+    match (try remoted.camera.Cameras.open(id)) {
+        .Ok(camera) => .Some(camera),
+        .Err(why) => {
+            say("$id: open refused: ${why.words()}")
+            .None
+        },
+    }
+}
+
+priv fn describe(id: str) needs { Probed } {
+    let from: u64 = std.sys.Clock.now()
+    let .Some(camera) = opened(id) else { return }
+    let took: u64 = ms(from)
+    match (try remoted.camera.Cameras.formats(camera)) {
+        .Ok(formats) => {
+            say("  $id: ${formats.list.len()} formats (opened in $took ms), default ${if formats.default is .Some(one) { shown(one) } else { "-" }}")
+            for one in formats.list { say("    ${shown(one)}") }
+        },
+        .Err(why) => say("  $id: formats failed: ${why.words()}"),
+    }
+    match (try remoted.camera.Cameras.controls(camera)) {
+        .Ok(controls) => {
+            for one in controls {
+                let options: str = if one.options is .Some(all) { std.text.join([" ${choice.value}=${choice.label}" for choice in all], ",") } else { "" }
+                say("    control ${one.id} (${one.label}) ${one.kind} ${one.min}..${one.max} step ${one.step} default ${one.default} value ${one.value} auto ${one.auto_capable}/${one.auto} unit ${one.unit ?? "-"}$options")
+            }
+        },
+        .Err(why) => say("  $id: controls failed: ${why.words()}"),
+    }
+    remoted.camera.Cameras.close(camera)
+}
+
+priv fn shown(f: remoted.camera.Format) -> str { "${f.width}x${f.height} ${f.fps.fps} fps ${f.encoding}" }
+
+priv fn try_controls(id: str, named: Option<str>) needs { Probed } {
+    let .Some(camera) = opened(id) else { return }
+    try_control(camera, named)
+    remoted.camera.Cameras.close(camera)
+}
+
+priv fn try_control(camera: u64, named: Option<str>) needs { Probed } {
+    let controls: Vec<remoted.camera.Control> = (try remoted.camera.Cameras.controls(camera)).ok() ?? []
+    let at: Option<u64> = .None
+    let preferred: Vec<str> = if named is .Some(id) { [id.clone()] } else { ["brightness", "contrast", "saturation", "sharpness"] }
+    for id in preferred { if at is .None { at = controls.find_index({ one => one.id == id }) } }
+    if at is .None { at = controls.find_index({ one => one.max > one.min }) }
+    let .Some(found) = at else { return say("controls: none to try") }
+    let one: remoted.camera.Control = controls[found].clone()
+    let to: i64 = if one.value + one.step <= one.max { one.value + one.step } else { one.value - one.step }
+    say("controls: ${one.id} is ${one.value} (auto ${one.auto}); setting $to")
+    let changed: Option<remoted.camera.Control> = set(camera, one.id, [.Value(to)])
+    if changed is .Some(now) { say("controls: after the set ${one.id} reads ${now.value} (${if now.value == to { "taken" } else { "NOT taken" }})") }
+    let back: Vec<remoted.camera.Setting> = [.Value(one.value)]
+    if one.auto { back.push(.Auto) }
+    if set(camera, one.id, back) is .Some(now) {
+        say("controls: set back, ${one.id} reads ${now.value} auto ${now.auto} (${if now.value == one.value { "restored" } else { "NOT restored" }})")
+    }
+    // Out of range: refused by name, nothing changed.
+    let _ = set(camera, one.id, [.Value(one.max.saturating_add(one.step))])
+}
+
+/// The control as it reads after `steps`. A refusal is said.
+priv fn set(camera: u64, id: str, steps: [remoted.camera.Setting]) -> Option<remoted.camera.Control> needs { Probed } {
+    let changes: Vec<remoted.camera.Change> = [remoted.camera.Change { id: id.clone(), to } for to in steps]
+    match remoted.camera.put(camera, .Set { number: 0, changes }) {
+        .Set { controls } => {
+            let at: u64 = controls.find_index({ one => one.id == id })?
+            .Some(controls[at].clone())
+        },
+        .Rejected { rejected } => {
+            say("controls: ${rejected.control} was refused: ${rejected.error}")
+            .None
+        },
+        .Refused { why } => {
+            say("controls: ${why.words()}")
+            .None
+        },
+        .Described { .. } => .None,
+    }
+}
+
+/// A camera capturing, in the format it took.
+priv struct Running { camera: u64, format: remoted.camera.Format }
+
+priv fn started(id: str, width: Option<u32>) -> Option<Running> needs { Probed } {
+    let camera: u64 = opened(id)?
+    let formats: remoted.camera.Formats = (try remoted.camera.Cameras.formats(camera)).ok() ?? remoted.camera.Formats { list: [] }
+    let from: u64 = std.sys.Clock.now()
+    if remoted.camera.choose(formats, remoted.camera.Asked { width }) is .Some(format) {
+        match (try remoted.camera.Cameras.start(camera, format)) {
+            .Ok(got) => {
+                say("$id: started ${shown(got)} in ${ms(from)} ms")
+                return .Some(Running { camera, format: got })
+            },
+            .Err(why) => say("$id: start refused: ${why.words()}"),
+        }
+    } else {
+        say("$id: no format to start")
+    }
+    remoted.camera.Cameras.close(camera)
+    .None
+}
+
+priv fn stopped(r: Running) needs { remoted.camera.Cameras } {
+    remoted.camera.Cameras.stop(r.camera)
+    remoted.camera.Cameras.close(r.camera)
+}
+
+/// A frame made a JPEG and decoded back, in words.
+priv fn looked(jpeg: [u8]) -> str {
+    match (try remoted.camera.luma.look(jpeg)) {
+        .Ok(look) => "${jpeg.len()} bytes, ${look.text()}",
+        .Err(remoted.camera.luma.Unread.Broken { why }) => "${jpeg.len()} bytes, DOES NOT DECODE: $why",
+    }
+}
+
+priv fn snapshot(id: str, width: Option<u32>, out: str) needs { Probed } {
+    let .Some(running) = started(id, width) else { return }
+    let from: u64 = std.sys.Clock.now()
+    let settled: Option<u64> = .None
+    let discarded: u64 = 0
+    let taken: Option<remoted.camera.Shot> = .None
+    while taken is .None && std.sys.Clock.now() - from < SNAPSHOT_PATIENCE {
+        match (try remoted.camera.Cameras.read(running.camera, PATIENCE)) {
+            .Ok(.Some(shot)) => {
+                let after: u64 = settled ?? shot.mono_ns.saturating_add(remoted.camera.filming.SETTLE)
+                settled = .Some(after)
+                if shot.mono_ns >= after { taken = .Some(shot) } else { discarded += 1 }
+            },
+            .Ok(.None) => {},
+            .Err(why) => {
+                say("$id: read failed: ${why.words()}")
+                break
+            },
+        }
+    }
+    let waited: u64 = ms(from)
+    stopped(running)
+    let .Some(shot) = taken else { return say("$id: no settled frame within 8 s") }
+    let coding: u64 = std.sys.Clock.now()
+    match (try remoted.camera.jpeg.encode(shot.image, 85)) {
+        .Ok(jpeg) => {
+            let took: u64 = ms(coding)
+            let path: str = "$out/snapshot-$id.jpg"
+            let bytes: [u8] = jpeg
+            let written: std.Result<(), std.sys.IoError> = try std.sys.Fs.write(path, bytes.to_vec())
+            let kept: str = if written.is_ok() { path } else { "NOT written to $path" }
+            say("$id: snapshot after $waited ms ($discarded frames discarded settling), JPEG in $took ms, ${looked(jpeg)} -> $kept")
+        },
+        .Err(unfit) => say("$id: the frame did not make a JPEG: ${unfit.why()}"),
+    }
+}
+
+priv fn stream(id: str, width: Option<u32>, seconds: f64) needs { Probed } {
+    let .Some(running) = started(id, width) else { return }
+    let from: u64 = std.sys.Clock.now()
+    let stamps: Vec<u64> = []
+    let samples: Vec<str> = []
+    let coding: u64 = 0
+    while (std.sys.Clock.now() - from).to_f64() / SECOND < seconds {
+        match (try remoted.camera.Cameras.read(running.camera, PATIENCE)) {
+            .Ok(.Some(shot)) => {
+                stamps.push(shot.mono_ns)
+                let at: u64 = std.sys.Clock.now()
+                let jpeg: std.Result<std.bytes.Bytes, remoted.camera.jpeg.Unfit> = try remoted.camera.jpeg.encode(shot.image, 80)
+                coding += std.sys.Clock.now() - at
+                if stamps.len() == 1 || stamps.len() % 30 == 0 { samples.push(match jpeg { .Ok(bytes) => looked(bytes), .Err(unfit) => unfit.why() }) }
+            },
+            .Ok(.None) => say("$id: no frame within a read"),
+            .Err(why) => {
+                say("$id: read failed: ${why.words()}")
+                break
+            },
+        }
+    }
+    stopped(running)
+    let frames: u64 = stamps.len()
+    if frames < 2 { return say("$id: $frames frames in $seconds s") }
+    let expected: f64 = SECOND / running.format.fps.fps
+    let gaps: Vec<u64> = [stamps[i].saturating_sub(stamps[i - 1]) for i in 1..frames]
+    let missing: u64 = 0
+    for gap in gaps { if gap.to_f64() > expected * 1.5 { missing += (gap.to_f64() / expected).round().to_u64() - 1 } }
+    let sorted: Vec<u64> = gaps.clone()
+    sorted.sort()
+    let span: f64 = std.num.max(stamps[frames - 1].saturating_sub(stamps[0]), 1).to_f64() / SECOND
+    say("$id: $frames frames in ${remoted.camera.luma.tenths(span)} s, ${remoted.camera.luma.tenths((frames - 1).to_f64() / span)} frames/s (asked ${running.format.fps.fps}, median interval ${remoted.camera.luma.tenths(sorted[sorted.len() / 2].to_f64() / 1.0e6)} ms), $missing missing by timestamp at the asked rate, worst gap ${sorted[sorted.len() - 1] / 1_000_000} ms, JPEG ${remoted.camera.luma.tenths(coding.to_f64() / 1.0e6 / frames.to_f64())} ms a frame")
+    for at in 0..samples.len() { say("$id: frame sample $at: ${samples[at]}") }
+}
+
+priv fn busy(id: str) needs { Probed } {
+    let .Some(first) = started(id, .None) else { return }
+    let _ = try remoted.camera.Cameras.read(first.camera, PATIENCE)
+    if opened(id) is .Some(camera) {
+        let formats: remoted.camera.Formats = (try remoted.camera.Cameras.formats(camera)).ok() ?? remoted.camera.Formats { list: [] }
+        let at: Option<u64> = formats.list.find_index({ one => !one.is_same_picture(first.format) })
+        let other: remoted.camera.Format = if at is .Some(i) { formats.list[i] } else { first.format }
+        match (try remoted.camera.Cameras.start(camera, other)) {
+            .Ok(got) => match (try remoted.camera.Cameras.read(camera, PATIENCE)) {
+                .Ok(shot) => say("busy: a second capture at ${shown(got)} while the first runs at ${shown(first.format)}: read ${if shot is .Some(_) { "a frame" } else { "nothing" }}"),
+                .Err(why) => say("busy: a second capture at ${shown(got)} started, its read refused: ${why.words()}"),
+            },
+            .Err(why) => say("busy: a second capture at ${shown(other)} refused: ${why.words()}"),
+        }
+        remoted.camera.Cameras.stop(camera)
+        remoted.camera.Cameras.close(camera)
+    }
+    stopped(first)
+}

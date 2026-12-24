@@ -1,0 +1,414 @@
+/// THE SCREEN'S SHARE OF GRAPHICS MEMORY (desktop edition). A sandbox the owner lets draw gets the machine's render
+/// nodes ([[ic.os.policy.desktop]]), and with them the power to fill the graphics card's memory: a game or a WebGL page
+/// that asks for all of it pushes the desktop's own buffers (sway's, the Intentic app's) out to system memory, and the
+/// bar and the shell stutter or stall while the sandbox draws. The kernel's device memory controller (cgroup v2 `dmem`)
+/// accounts each region a driver registers (`drm/0000:03:00.0/vram`) per cgroup, and the controller service keeps two
+/// settings in it, as root, since Docker has no flag for either and `ic os screen serve` runs as the intentic user:
+///
+/// - THE SCREEN'S RESERVE: `dmem.low` on user.slice, for each region an eighth of it, at least 512 MiB and at most 1
+///   GiB, and never more than half ([[reserve]]). user.slice rather than the intentic user's user@1990.service: greetd
+///   starts the session through PAM, so sway, the Intentic app and mako run in logind's session scope
+///   (user-1990.slice/session-N.scope) beside user@1990.service, not in it, and the scope's name changes with each
+///   login. user.slice holds both and nothing a sandbox runs (containers are under system.slice), it lives as long as
+///   the machine is up, and as a child of the root its own `low` is its protection, with no ancestor to grant it too.
+///   The controller is not enabled below it, so every process in it is charged to it. The figure is arithmetic, not a
+///   measurement: a 4K output's swapchain is up to four 33 MB buffers, the app's window two or three more, the
+///   wallpaper one, so one 4K screen holds about 300 MB and two about 550 MB before any texture; 512 MiB covers one 4K
+///   or two 1440p screens, an eighth of a large card up to 1 GiB covers two 4K screens, and half at most leaves a
+///   sandbox half of an APU's small carve-out.
+/// - A CAP PER SANDBOX THAT DRAWS: `dmem.max` on its container's own cgroup (`system.slice/docker-<id>.scope`), each
+///   region less the screen's reserve ([[cap]]), so no one sandbox can hold the whole card. A sandbox that hits it
+///   evicts only its own buffers. "Draws" is what its container was given, not today's grants: a render node (or
+///   `/dev/dri` whole) on its line, or privileged (which sees every device and could lift the cap again: there it
+///   guards against an honest app, not a hostile one). A microVM reaches no GPU. A sandbox's cgroup namespace keeps it
+///   from raising its own cap: systemd mounts cgroup2 with nsdelegate, which refuses a write to the namespace root's
+///   limits from inside.
+///
+/// What the kernel does with these (Fedora 44 runs 7.3; kernel/cgroup/dmem.c, drivers/gpu/drm/ttm/ttm_bo.c, as of
+/// 2026-12-07): `dmem.max` holds in every case, since a charge over it fails and eviction is then limited to the cgroup
+/// that hit it. `dmem.low` holds one way only. The screen's allocations made while it is under its reserve may evict
+/// unprotected buffers rather than spill to system memory (TTM's "below protection" path computes protection from the
+/// root, where user.slice's own low counts). But when a sandbox that is under its cap allocates into a full card, TTM
+/// measures protection from the closest cgroup the two share, which for user.slice and system.slice is the root, and
+/// `dmem_cgroup_state_evict_valuable` lets anything be evicted when that cgroup is the root (dmem.min alike). So with
+/// one sandbox drawing the cap alone keeps the reserve free of it; two sandboxes drawing at once can still crowd the
+/// screen until it allocates again and takes its share back.
+///
+/// Only what is not already so is written ([[plan]]): `+dmem` in cgroup.subtree_control of the root and system.slice
+/// (and of any other cgroup on the way to a target, as Docker's cgroupfs driver's /docker), then one region per write
+/// (7.3 takes exactly one, "cgroup/dmem: accept only one region per limit write"), each opened O_NONBLOCK so lowering a
+/// cap over what a sandbox already holds throttles it without the service waiting on the driver's reclaim. systemd
+/// knows only cpu, cpuset, io, memory and pids: it writes `+name`/`-name` for those five alone
+/// (src/shared/cgroup-setup.c `cg_enable` in v259), so it never takes dmem back out of a subtree_control. A container's
+/// cgroup is made afresh at every start, with no limit, so the service looks again each time Docker starts one (one
+/// `docker events` child), and at its own start and Docker's.
+///
+/// Which drivers register a region in 7.3: amdgpu (`vram`, an APU's carve-out included), xe (`vram0`, `vram1`: discrete
+/// Arc only, as integrated Xe has no VRAM) and nouveau (`vram`, Tesla and later). i915, virtio-gpu, vmwgfx, qxl and
+/// NVIDIA's own driver register none; a machine with no region (or a kernel without the controller) does nothing and
+/// says why once. What the service did is in /run/intentic-os/gpu-memory.json, which `ic os screen status` reads beside
+/// the live counters.
+namespace ic.os.devices.gpu_memory
+
+/// The cgroup the screen's reserve is kept on: the screen's session and the intentic user's services are under it, and
+/// nothing a sandbox runs.
+const SESSION: str = "/user.slice"
+/// The cgroup Docker's systemd driver puts every container under: the controller is enabled in it whether or not a
+/// sandbox draws now.
+const CONTAINERS: str = "/system.slice"
+/// The controller's name in cgroup.controllers and cgroup.subtree_control.
+const CONTROLLER: str = "dmem"
+
+const MIB: u64 = 1 << 20
+const GIB: u64 = 1 << 30
+/// The least the screen keeps of a region, unless that is more than half of it.
+const RESERVE_LEAST: u64 = 512 * MIB
+/// The most it keeps.
+const RESERVE_MOST: u64 = GIB
+
+/// The kernel has no device memory controller (the contract's golden says it too).
+pub const NO_CONTROLLER: str = "This computer's kernel has no device memory controller (cgroup dmem), so the screen keeps no graphics memory of its own and a sandbox that draws can take all of it."
+/// No driver registers a region (the contract's golden says it too).
+pub const NO_REGION: str = "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 and NVIDIA's own driver do not), so a sandbox that draws can take the graphics memory the screen needs."
+/// The controller service is not running, or has not looked yet.
+pub const NOT_SERVING: str = "The device service that keeps the screen's graphics memory (intentic-input.service) is not running."
+
+/// The service's record of what it kept, for `ic os screen status`.
+fn record_file(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/gpu-memory.json") }
+
+/// One region of device memory the controller accounts: its name and its size in bytes.
+@derive(Eq, Show)
+struct Region {
+    name: str
+    capacity: u64
+}
+
+/// The first word of a line of the controller's, and the rest.
+priv fn parted(line: str) -> Option<(str, str)> {
+    let words = line.trim().split_whitespace()
+    if words.len() < 2 { return .None }
+    let rest = words[1..].to_vec()
+    .Some((words[0].clone(), std.text.join(rest, " ")))
+}
+
+/// The graphics regions in the root's `dmem.capacity` (`drm/0000:03:00.0/vram 8573157376` a line); anything that is not a
+/// DRM device's, or does not read, is left out.
+fn regions(listed: str) -> Vec<Region> {
+    let all: Vec<Region> = []
+    for line in listed.lines() {
+        let .Some((name, bytes)) = parted(line) else { continue }
+        let .Some(capacity) = ic.util.number(bytes) else { continue }
+        if name.starts_with("drm/") && name.len() > 4 { all.push(Region { name, capacity }) }
+    }
+    all
+}
+
+/// What a nested-keyed dmem file says of a region: its bytes, or that there is no limit.
+@derive(Copy, Eq, Show)
+enum Limit {
+    Bytes(u64),
+    Max,
+}
+
+/// A nested-keyed dmem file (`dmem.current`, `dmem.low`, `dmem.max`), region by region.
+fn values(text: str) -> Vec<(str, Limit)> {
+    let all: Vec<(str, Limit)> = []
+    for line in text.lines() {
+        let .Some((name, value)) = parted(line) else { continue }
+        if value == "max" {
+            all.push((name, .Max))
+        } else if ic.util.number(value) is .Some(bytes) {
+            all.push((name, .Bytes(bytes)))
+        }
+    }
+    all
+}
+
+/// What a file says of the region `name`.
+priv fn of_region(values: [(str, Limit)], name: str) -> Option<Limit> {
+    let found: Option<Limit> = .None
+    for one in values { if one.0 == name { found = .Some(one.1) } }
+    found
+}
+
+/// What the screen keeps of a region of `capacity` bytes: an eighth, at least 512 MiB and at most 1 GiB, and never more
+/// than half of it.
+fn reserve(capacity: u64) -> u64 {
+    let share = std.num.min(std.num.max(capacity / 8, RESERVE_LEAST), RESERVE_MOST)
+    std.num.min(share, capacity / 2)
+}
+
+/// The most of a region a sandbox that draws may hold: all of it but the screen's reserve.
+fn cap(capacity: u64) -> u64 { capacity - reserve(capacity) }
+
+priv fn names_controller(names: Option<str>) -> bool { (names ?? "").split_whitespace().contains(CONTROLLER) }
+
+/// Why the screen keeps no graphics memory on this machine, or `.None` where it can: the root's cgroup.controllers must
+/// name the controller, and some driver must have registered a region.
+fn blocker(controllers: Option<str>, regions: [Region]) -> Option<str> {
+    if !names_controller(controllers) { return .Some(NO_CONTROLLER.clone()) }
+    if regions.is_empty() { .Some(NO_REGION.clone()) } else { .None }
+}
+
+/// Whether a container, by its `docker inspect`, can draw with the machine's GPU now: it runs, outside a microVM, and its
+/// line gave it a DRM device (the render nodes [[ic.os.policy.desktop]] hands a sandbox let draw, or `/dev/dri` whole), or
+/// it is privileged and sees every device. Read from the container rather than the grants: one let draw since keeps no GPU
+/// until its recreate, and one no longer let draw keeps its render node until then.
+fn draws(inspect: std.json.Value) -> bool {
+    if (ic.json.count(inspect, "/State/Pid") ?? 0) == 0 { return false }
+    if !ic.os.screen.shares_sockets(ic.json.text(inspect, "/HostConfig/Runtime") ?? "runc") { return false }
+    if ic.json.flag(inspect, "/HostConfig/Privileged") == .Some(true) { return true }
+    ic.json.list(inspect, "/HostConfig/Devices").any({ device =>
+        let path = ic.json.text(device, "/PathOnHost") ?? ""
+        path == "/dev/dri" || path.starts_with("/dev/dri/")
+    })
+}
+
+/// One write into the cgroup tree: a file (from the mount, `/user.slice/dmem.low`) and the line written to it.
+@derive(Eq, Show)
+struct Write {
+    file: str
+    line: str
+}
+
+/// A cgroup kept, the file its limit is in, and what of a region that is.
+priv struct Target {
+    cgroup: str
+    file: str
+    sandbox: bool
+}
+
+/// What to write for the screen's reserve on user.slice and a cap on each of `drawing` (cgroups), as the tree stands
+/// (`read` answers a file under the mount, `.None` where there is none): `+dmem` in each subtree_control on the way that
+/// lacks it (the root's and system.slice's, then any other on a target's way), then each region's value where it is not
+/// already that, the reserve before the caps. A cgroup that is not there (`cgroup.controllers` unread) gets nothing.
+fn plan(regions: [Region], drawing: [str], read: (str) -> Option<str>) -> Vec<Write> {
+    let targets: Vec<Target> = [Target { cgroup: SESSION, file: "dmem.low", sandbox: false }]
+    for cgroup in drawing { targets.push(Target { cgroup: cgroup.clone(), file: "dmem.max", sandbox: true }) }
+    targets.retain({ one => read(ic.os.cgroups.file_in(one.cgroup, "cgroup.controllers")) is .Some(_) })
+    let ways: Vec<str> = []
+    // system.slice always, so a container has its dmem files from the moment it starts, before its start is heard.
+    if read(ic.os.cgroups.file_in(CONTAINERS, "cgroup.controllers")) is .Some(_) {
+        ways.append_move(ic.os.cgroups.above(CONTAINERS))
+        ways.push(CONTAINERS.clone())
+    }
+    for one in targets { ways.append_move(ic.os.cgroups.above(one.cgroup)) }
+    let writes: Vec<Write> = []
+    for parent in ways {
+        let enable = Write { file: ic.os.cgroups.file_in(parent, "cgroup.subtree_control"), line: "+$CONTROLLER" }
+        if !writes.contains(enable) && !names_controller(read(enable.file)) { writes.push(enable) }
+    }
+    for one in targets {
+        let file = ic.os.cgroups.file_in(one.cgroup, one.file)
+        let now = values(read(file) ?? "")
+        for part in regions {
+            let want = if one.sandbox { cap(part.capacity) } else { reserve(part.capacity) }
+            if of_region(now, part.name) == .Some(.Bytes(want)) { continue }
+            writes.push(Write { file: file.clone(), line: "${part.name} $want" })
+        }
+    }
+    writes
+}
+
+/// Each write carried out, without waiting for the driver (a cap lowered under what a sandbox holds throttles it rather
+/// than waiting for the driver to reclaim), and no file made. The writes that failed, each with why.
+fn apply(paths: ic.os.Paths, writes: [Write]) -> Vec<str> needs { ic.os.kernel.Kernel } {
+    let failed: Vec<str> = []
+    for write in writes {
+        let path = ic.os.cgroups.on_disk(paths, write.file)
+        if ic.os.kernel.Kernel.write_now(path, write.line) is .Some(why) {
+            failed.push("could not write \"${write.line}\" to ${ic.os.cgroups.MOUNT}${write.file}: $why")
+        }
+    }
+    failed
+}
+
+/// One sandbox the service capped: its slug and its container's cgroup.
+@derive(Eq, Show)
+struct Capped {
+    slug: str
+    cgroup: str
+}
+
+/// What the service writes to its record: whether it keeps the reserve (and why not), each region with the reserve it
+/// keeps, and each sandbox it capped.
+fn record(reason: Option<str>, regions: [Region], capped: [Capped]) -> std.json.Value {
+    let kept: Vec<std.json.Value> = [
+        ic.json.object([
+            ("region", ic.json.str(part.name)),
+            ("capacity", ic.json.num(part.capacity)),
+            ("reserve", ic.json.num(reserve(part.capacity))),
+        ]) for part in regions
+    ]
+    let sandboxes: Vec<std.json.Value> = [
+        ic.json.object([("slug", ic.json.str(one.slug)), ("cgroup", ic.json.str(one.cgroup))]) for one in capped
+    ]
+    ic.json.object([
+        ("available", ic.json.bool(reason is .None)),
+        ("reason", ic.json.maybe(reason)),
+        ("regions", ic.json.items(kept)),
+        ("sandboxes", ic.json.items(sandboxes)),
+    ])
+}
+
+/// Those of the sandboxes that run now and draw, each with its container's cgroup; one whose cgroup cannot be found is
+/// said and left out.
+fn drawing(
+    paths: ic.os.Paths,
+    sandboxes: [(ic.sandbox.listing.Seen, Option<std.json.Value>)],
+    mut told: ic.os.passes.Told,
+) -> Vec<Capped> needs { ic.ui.Screen, std.sys.Fs } {
+    let capped: Vec<Capped> = []
+    for (seen, inspect) in sandboxes {
+        let .Some(body) = inspect else { continue }
+        if !seen.running || !draws(body) { continue }
+        if cgroup_of(paths, body) is .Some(cgroup) {
+            capped.push(Capped { slug: seen.slug.clone(), cgroup })
+        } else {
+            told.warn(
+                "${seen.slug} draws with this computer's graphics card, but its cgroup could not be found, so it is not held to its share of the card's memory.",
+            )
+        }
+    }
+    capped
+}
+
+priv fn cgroup_of(paths: ic.os.Paths, inspect: std.json.Value) -> Option<str> needs { std.sys.Fs } {
+    let pid = ic.json.count(inspect, "/State/Pid")?
+    let init = ic.os.cgroups.unified(ic.files.text(paths.at("/proc/$pid/cgroup"))?)?
+    ic.os.cgroups.of_container(init, ic.json.text(inspect, "/Id") ?? "")
+}
+
+/// One look: the reserve and every drawing sandbox's cap squared with the card's regions, and the record written. False
+/// when Docker could not say which sandboxes draw.
+fn pass(paths: ic.os.Paths, mut told: ic.os.passes.Told) -> bool
+    needs { ic.docker.Cli, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs }
+{
+    let found = regions(ic.files.text(ic.os.cgroups.on_disk(paths, "/dmem.capacity")) ?? "")
+    let reason = blocker(ic.files.text(ic.os.cgroups.on_disk(paths, "/cgroup.controllers")), found)
+    let capped: Vec<Capped> = []
+    let whole = true
+    if reason is .Some(why) {
+        told.warn(why)
+        found.clear()
+    } else {
+        match (try ic.sandbox.listing.seen_inspected()) {
+            .Ok(sandboxes) => capped = drawing(paths, sandboxes, mut told),
+            .Err(e) => {
+                told.warn("Docker could not list the sandboxes, so only the screen's reserve is kept: ${e.said}")
+                whole = false
+            },
+        }
+        let cgroups: Vec<str> = [one.cgroup.clone() for one in capped]
+        let writes = plan(found, cgroups, { file =>
+            ic.files.text(ic.os.cgroups.on_disk(paths, file))
+        })
+        for failed in apply(paths, writes) { told.warn("Graphics memory: $failed.") }
+    }
+    let written = "${jsonx.encode(record(reason, found, capped))}\n"
+    if (try ic.os.write_atomic(record_file(paths), std.bytes.of_str(written))) is .Err(e) { told.warn(e.said) }
+    whole
+}
+
+/// Docker's container starts, the one event that leaves a cgroup with no cap: each one a line, nothing of it read.
+pub const STARTS: [str; 7] = [
+    "events",
+    "--filter",
+    "type=container",
+    "--filter",
+    "event=start",
+    "--format",
+    "{{.ID}}",
+]
+
+/// Keeps the screen's reserve and each drawing sandbox's cap: a look each time one is asked for (Docker started a
+/// container, or came back), until no more are.
+pub fn keep_shared(paths: ic.os.Paths, asks: std.sync.Channel<()>, move vars: std.sys.EnvMap)
+    needs { ic.docker.Reach, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs }
+{
+    let told = ic.os.passes.Told.new()
+    let misses: u64 = 0
+    while ic.os.passes.asked(asks, ic.os.passes.next_try(misses)) {
+        let whole = provide { std.sys.Env.Fixed(vars.clone()) } { pass(paths, mut told) }
+        told.turn()
+        misses = if whole { 0 } else { misses + 1 }
+    }
+}
+
+// What `ic os screen status` shows of it.
+
+/// The screen's graphics memory in the status, and each capped sandbox's part of its row.
+@derive(Eq)
+pub struct Report {
+    memory: std.json.Value
+    /// By slug.
+    capped: Vec<(str, std.json.Value)> = []
+}
+
+priv fn unavailable(why: str) -> Report {
+    let memory = ic.json.object([("available", ic.json.bool(false)), ("reason", ic.json.str(why)), ("regions", ic.json.items([]))])
+    Report { memory }
+}
+
+/// How much of `name` the lines of a dmem file name: null when they name no figure.
+priv fn bytes_of(values: [(str, Limit)], name: str) -> std.json.Value {
+    if of_region(values, name) is .Some(.Bytes(bytes)) { ic.json.num(bytes) } else { .Null }
+}
+
+/// The top-level `gpuMemory` of `ic os screen status --json` and each capped sandbox's part of its row, from the service's
+/// record and the counters now (`read` answers a file under the cgroup mount): each region with the screen's reserve and
+/// what the screen's session holds in it, and each sandbox's cap and use there, null for a cap that reads `max`. A sandbox
+/// whose cgroup is gone (it stopped) is left out.
+fn report_from(record: Option<std.json.Value>, serving: bool, read: (str) -> Option<str>) -> Report {
+    let .Some(written) = record else { return unavailable(NOT_SERVING) }
+    if !serving { return unavailable(NOT_SERVING) }
+    if ic.json.flag(written, "/available") != .Some(true) {
+        return unavailable(ic.json.text(written, "/reason") ?? NOT_SERVING)
+    }
+    let session = values(read(ic.os.cgroups.file_in(SESSION, "dmem.current")) ?? "")
+    let names: Vec<str> = []
+    let regions: Vec<std.json.Value> = []
+    for part in ic.json.list(written, "/regions") {
+        let .Some(name) = ic.json.text(part, "/region") else { continue }
+        names.push(name.clone())
+        let .Some(capacity) = ic.json.count(part, "/capacity") else { continue }
+        let .Some(reserve) = ic.json.count(part, "/reserve") else { continue }
+        regions.push(ic.json.object([
+            ("region", ic.json.str(name)),
+            ("capacity", ic.json.num(capacity)),
+            ("reserve", ic.json.num(reserve)),
+            ("used", bytes_of(session, name)),
+        ]))
+    }
+    let capped: Vec<(str, std.json.Value)> = []
+    for one in ic.json.list(written, "/sandboxes") {
+        let .Some(slug) = ic.json.text(one, "/slug") else { continue }
+        let .Some(cgroup) = ic.json.text(one, "/cgroup") else { continue }
+        let .Some(caps) = read(ic.os.cgroups.file_in(cgroup, "dmem.max")) else { continue }
+        let max = values(caps)
+        let used = values(read(ic.os.cgroups.file_in(cgroup, "dmem.current")) ?? "")
+        let rows: Vec<std.json.Value> = [
+            ic.json.object([
+                ("region", ic.json.str(name)),
+                ("max", bytes_of(max, name)),
+                ("used", bytes_of(used, name)),
+            ]) for name in names
+        ]
+        capped.push((slug, ic.json.items(rows)))
+    }
+    let memory = ic.json.object([("available", ic.json.bool(true)), ("reason", .Null), ("regions", ic.json.items(regions))])
+    Report { memory, capped }
+}
+
+/// [[report_from]] on this machine.
+pub fn report(paths: ic.os.Paths) -> Report needs { std.sys.Fs } {
+    report_from(ic.os.read_json(record_file(paths)), ic.os.devices.serving(paths), { file =>
+        ic.files.text(ic.os.cgroups.on_disk(paths, file))
+    })
+}
+
+/// Bytes as a person reads them: GiB with one decimal from 1 GiB, whole MiB below.
+pub fn size(bytes: u64) -> str {
+    if bytes < GIB { return "${bytes / MIB} MiB" }
+    "${std.text.fmt_f64_fixed(bytes.to_f64() / GIB.to_f64(), 1)} GiB"
+}

@@ -43,7 +43,7 @@ interface Entry extends CastWindow {
 
 const windows = new Map<string, Entry>();
 
-// The screen castd makes of a box at a scale: display pixels, rounded, even on both sides (castd's screen.rs `fit`).
+// The screen castd makes of a box at a scale: display pixels, rounded, even on both sides (castd's geometry.blood `fit`).
 const screenFor = (box: Size, scale: number): Size => ({
     width: Math.round(box.width * scale) - (Math.round(box.width * scale) % 2),
     height: Math.round(box.height * scale) - (Math.round(box.height * scale) % 2),

@@ -1,0 +1,114 @@
+namespace cast.x11.keys
+
+priv fn k(key: str) -> Option<u32> { key_keysym(key, .None) }
+
+/// `key` with the physical key `code`.
+priv fn at(key: str, code: str) -> Option<u32> { key_keysym(key, .Some(code.clone())) }
+
+priv fn point(c: str) -> u32 { std.text.decode_char_bounded(c, 0, c.len()).c }
+
+test "letters, digits and ascii are their code points" {
+    assert k("a") == .Some(0x61)
+    assert k("A") == .Some(0x41)
+    assert k("z") == .Some(0x7a)
+    assert k("7") == .Some(0x37)
+    assert k(" ") == .Some(0x20)
+    assert k("@") == .Some(0x40)
+    assert k("~") == .Some(0x7e)
+}
+
+test "altgr characters are their legacy keysyms" {
+    // Polish programmer's layout: AltGr+A, E, L, Z (and X for ź), U for €.
+    assert k("ą") == .Some(0x1b1)
+    assert k("Ą") == .Some(0x1a1)
+    assert k("ę") == .Some(0x1ea)
+    assert k("ł") == .Some(0x1b3)
+    assert k("ż") == .Some(0x1bf)
+    assert k("ź") == .Some(0x1bc)
+    assert k("€") == .Some(0x20ac)
+    // German AltGr+Q and AltGr+E.
+    assert k("@") == .Some(0x40)
+    assert k("ß") == .Some(0xdf)
+    // Cyrillic and Greek letters have keysyms of their own too.
+    assert k("ж") == .Some(0x6d6)
+    assert k("λ") == .Some(0x7eb)
+}
+
+test "dead key results type and dead keys do not" {
+    // What a dead key composes arrives as the next keydown's key.
+    assert k("é") == .Some(0xe9)
+    assert k("ñ") == .Some(0xf1)
+    assert k("ü") == .Some(0xfc)
+    assert k("ŝ") == .Some(0x2fe)
+    // No keysym of its own: Unicode.
+    assert k("ǎ") == .Some(unicode_keysym(0x1ce))
+    assert k("Dead") is .None
+    assert k("Process") is .None
+    assert k("Unidentified") is .None
+    assert at("Unidentified", "KeyQ") == .Some(0x71)
+    assert at("Unidentified", "Digit4") == .Some(0x34)
+}
+
+test "emoji and other scripts fall back to unicode keysyms" {
+    assert k("😀") == .Some(unicode_keysym(0x1f600))
+    assert k("中") == .Some(unicode_keysym(0x4e2d))
+    assert char_keysyms(point("ą")) == [0x1b1, unicode_keysym(0x105)]
+    assert char_keysyms('a') == [0x61]
+}
+
+test "function and navigation keys are named" {
+    assert k("F1") == .Some(0xffbe)
+    assert k("F5") == .Some(0xffc2)
+    assert k("F12") == .Some(0xffc9)
+    assert k("F24") == .Some(0xffd5)
+    assert k("F0") is .None
+    assert k("F36") is .None
+    assert k("Enter") == .Some(0xff0d)
+    assert at("Enter", "NumpadEnter") == .Some(0xff8d)
+    assert k("Tab") == .Some(0xff09)
+    assert k("Backspace") == .Some(0xff08)
+    assert k("Escape") == .Some(0xff1b)
+    assert k("Delete") == .Some(0xffff)
+    assert k("ArrowLeft") == .Some(0xff51)
+    assert k("ArrowUp") == .Some(0xff52)
+    assert k("ArrowRight") == .Some(0xff53)
+    assert k("ArrowDown") == .Some(0xff54)
+    assert k("Home") == .Some(0xff50)
+    assert k("End") == .Some(0xff57)
+    assert k("PageUp") == .Some(0xff55)
+    assert k("PageDown") == .Some(0xff56)
+    assert k("Insert") == .Some(0xff63)
+    assert k("ContextMenu") == .Some(0xff67)
+    assert k("NoSuchKey") is .None
+    // Two characters are no key, wherever their bytes part.
+    for odd in ["é1", "Fé", "F1é", "Fx", "łó"] { assert k(odd) is .None }
+    assert k("") is .None
+}
+
+test "code tells left from right modifiers" {
+    assert at("Shift", "ShiftLeft") == .Some(SHIFT_L)
+    assert at("Shift", "ShiftRight") == .Some(SHIFT_R)
+    assert key_keysym("Control", .None) == .Some(CONTROL_L)
+    assert at("Control", "ControlRight") == .Some(CONTROL_R)
+    assert at("Alt", "AltRight") == .Some(ALT_R)
+    assert at("Meta", "MetaLeft") == .Some(SUPER_L)
+    assert k("AltGraph") == .Some(ISO_LEVEL3_SHIFT)
+    assert is_modifier(SHIFT_L) && is_modifier(SUPER_R) && is_modifier(ISO_LEVEL3_SHIFT)
+    assert !is_modifier(0x61)
+}
+
+test "control characters in text are keys" {
+    assert char_keysym(10) == .Some(RETURN)
+    assert char_keysym(9) == .Some(0xff09)
+    assert char_keysym(1) is .None
+    assert char_keysym(0x85) is .None
+}
+
+test "a letter is what caps lock swaps, whatever its script" {
+    assert is_letter(0x61, 0x41) && is_letter(0x1b1, 0x1a1) && is_letter(0x6c1, 0x6e1)
+    // A digit and its sign, a key that types nothing, and one that types the same with Shift.
+    assert !is_letter(0x31, 0x21) && !is_letter(RETURN, 0) && !is_letter(0x61, 0x61) && !is_letter(0x41, 0x61)
+    assert keysym_char(0x20ac) == .Some(0x20ac) && keysym_char(unicode_keysym(0x4e00)) == .Some(0x4e00)
+    assert keysym_char(SHIFT_L) is .None && keysym_char(0xffff_ffff) is .None
+    assert code_keysym("Find") == .Some(0xff68) && code_keysym("Fn") is .None
+}

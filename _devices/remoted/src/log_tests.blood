@@ -1,0 +1,39 @@
+namespace remoted.log
+
+priv fn allows(filter: str, level: std.log.Level, name: str) -> bool {
+    let ignored: Vec<str> = []
+    Filter.parse(filter, mut ignored).allows(level, name)
+}
+
+test "a filter reads as env_logger reads it" {
+    assert allows("info", .Info, "remoted::config") && !allows("info", .Debug, "remoted::config")
+    assert allows("INFO", .Info, "x") && !allows("off", .Error, "x")
+    // The longest name that begins it decides, and names left out are silent.
+    assert allows("warn,remoted::config=debug", .Debug, "remoted::config::watch")
+    assert !allows("warn,remoted::config=debug", .Info, "remoted::daemon")
+    assert !allows("remoted::config=debug", .Error, "remoted::daemon")
+    assert allows("remoted", .Trace, "remoted::daemon") && allows("remoted=", .Trace, "remoted")
+    assert allows("info,info=off,remoted=error,remoted=info", .Info, "remoted")
+    // Nothing that means something: errors alone.
+    assert allows("", .Error, "x") && !allows("", .Warn, "x")
+    let ignored: Vec<str> = []
+    let filter: Filter = Filter.parse("remoted=loud, debug", mut ignored)
+    assert ignored == ["loud"] && filter.allows(.Debug, "remoted")
+}
+
+test "a record is one bracketed line, with what follows set in" {
+    let at: std.time.Timestamp = std.time.Timestamp { ns: 1_800_000_000_123_456_789 }
+    assert line(at, .Warn, "remoted::config", "one") == "[2027-01-15T08:00:00Z WARN  remoted::config] one\n"
+    assert line(at, .Error, "x", "one\ntwo") == "[2027-01-15T08:00:00Z ERROR x] one\n    two\n"
+}
+
+test "what is logged is kept for the agent once, without its empty lines" {
+    let kept: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move kept)
+    provide { std.sys.Stdio.Null, std.sys.Clock.Fixed, Both(Filter { rules: [Rule { name: "", most: 3 }] }, kept, true) } {
+        info("x", "one\n\ntwo")
+        std.Log.log(.Debug, "x", "too much")
+    }
+    assert taken(kept) == ["[1970-01-01T00:00:00Z INFO  x] one", "    two"]
+    assert taken(kept).is_empty()
+}

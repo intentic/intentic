@@ -1,0 +1,372 @@
+/// What remoted answers on each stream netd opens down an uplink: one HTTP/1.1 connection per stream, as castd serves its
+/// Unix socket. A person's viewer arrives as an upgrade netd relays with the path rewritten (`/terminal/<session>?token=…`,
+/// `/media/<session>?token=…`); the daemon's own calls (Node, through netd's per-device socket) carry no token, the uplink
+/// being the sandbox's alone.
+///
+/// | Route | Answer |
+/// |---|---|
+/// | `GET /health` | `{ok, version}` |
+/// | `GET /info` | `{version, features, monitors, environments, encoders, screen, audio, camera, allow, paused}` |
+/// | `POST /terminals` | `{session, environment?, shell?, container?, cwd?, cols?, rows?}` → 201 the terminal as listed; 400, 403, 409, 429, 500 |
+/// | `GET /terminals` | `[{session, title, environment, createdAt, viewers}]` |
+/// | `DELETE /terminals/<session>` | `{ok: true}`, or 404 |
+/// | `POST /viewers/drop[?read_write=1]` | `{dropped: n}`: castd's drop, for this uplink's viewers |
+/// | `GET /stats` | `{uptimeS, terminals, viewers, screens, uplinks}` |
+/// | `GET /terminal/<session>?token=` | the terminal socket (upgrade); 401 without a token, 403 refused |
+/// | `/screenshot/…`, `/media/…`, `/audio/…`, `/camera/…` | `remoted.features` |
+///
+/// Every other path is a 404. A refusal says why in `{error}`.
+namespace remoted.http
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// A create's body is a few fields.
+const BODY_MAX: u64 = 64 * 1024
+
+/// How long a body may stand still on its way. netd's own patience with a call is shorter.
+priv const BODY_PATIENCE: u64 = 30 * SECOND
+
+/// How long a connection may wait for its next request. Node keeps the ones it has opened for a while.
+priv const NEXT_PATIENCE: u64 = 600 * SECOND
+
+pub const CLOSING: str = "this uplink is being closed"
+pub const SWITCHED_OFF: str = "terminals are switched off for this sandbox on this computer"
+priv const NO_ROUTE: str = "no such route"
+
+priv const HERE: str = "remoted::http"
+
+/// A request whose body is still coming.
+pub struct Call {
+    uplink: u64
+    wants: Wants
+    body: std.bytes.Bytes
+    /// How much of it there was already.
+    seen: u64 = 0
+}
+
+/// What the body is for.
+pub enum Wants {
+    /// Nothing: the request is answered.
+    Nothing
+    Terminal
+    /// A route of `remoted.features`.
+    Feature { path: Vec<str>, query: str }
+}
+
+/// Somebody who asked what this computer is, and waits for the list of its environments.
+@derive(Copy)
+pub struct Asking { stream: reactor.Stream, uplink: u64 }
+
+/// A request, taken apart.
+pub struct Asked {
+    /// The id of the uplink it came down.
+    pub uplink: str
+    pub method: str
+    /// The path between its slashes.
+    pub path: Vec<str>
+    pub query: str
+}
+
+/// Serves a stream netd opened down an uplink.
+pub fn serve(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: u64) {
+    d.l.rename(stream, .Call { uplink })
+    d.l.serve_http(stream, reactor.http1.ServerOptions { head_patience: NEXT_PATIENCE })
+}
+
+/// What happens on such a stream until it is something else.
+pub fn on_call(mut d: remoted.daemon.Daemon, uplink: u64, move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) needs { remoted.daemon.System } {
+    match move event {
+        .Request { stream, request, .. } => route(mut d, stream, uplink, request),
+        .Readable { stream, .. } => gather(mut d, stream),
+        .Exchanged { stream, .. } | .Closed { stream, .. } => { let _ = d.calls.remove(stream) },
+        _ => {},
+    }
+}
+
+/// Answers with JSON. False when the client has left.
+pub fn answer(mut d: remoted.daemon.Daemon, stream: reactor.Stream, status: u16, value: std.json.Value) -> bool {
+    let response: reactor.http1.Response = reactor.http1.Response.new(status)
+    response.headers.append("content-type", "application/json")
+    d.l.reply(stream, move response, jsonx.encode(value))
+}
+
+pub fn refuse(mut d: remoted.daemon.Daemon, stream: reactor.Stream, status: u16, words: str) {
+    let _ = answer(mut d, stream, status, jsonx.object([("error", .Str(words.clone()))]))
+}
+
+/// Says why a terminal was not created.
+pub fn refuse_terminal(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: str, why: remoted.term.Refused) needs { std.Log } {
+    match why {
+        .Asked { words } => refuse(mut d, stream, 400, words),
+        .Exists => refuse(mut d, stream, 409, "a terminal of this name already runs"),
+        .TooMany => refuse(mut d, stream, 429, "${remoted.term.MAX_PER_UPLINK} terminals at most for one sandbox on this computer"),
+        .Failed { words } => {
+            remoted.log.warn(HERE, "uplink $uplink: a terminal could not start: $words")
+            refuse(mut d, stream, 500, "the terminal could not start: $words")
+        },
+    }
+}
+
+/// One query parameter, as given: tokens and flags are URL-safe as minted.
+pub fn param(query: str, name: str) -> Option<str> {
+    for pair in query.split("&") {
+        if (try pair.split_once("=")).ok() is .Some(sides) && sides.before == name { return .Some(sides.after.clone()) }
+    }
+    .None
+}
+
+/// The path between its slashes, those it begins with left out, and the query after it.
+priv fn parts(target: str) -> (Vec<str>, str) {
+    let end: u64 = std.text.find_byte_in(target, 0, target.len(), '#')
+    let whole: view str = target[0..end]
+    let mark: u64 = std.text.find_byte_in(whole, 0, whole.len(), '?')
+    let query: str = if mark < whole.len() { whole[mark + 1..].clone() } else { "" }
+    let at: u64 = 0
+    while at < mark && whole.byte(at) == '/' { at += 1 }
+    let inner: str = whole[at..mark].clone()
+    let path: Vec<str> = []
+    for part in inner.split("/") { path.push(part.clone()) }
+    (path, query)
+}
+
+priv fn route(mut d: remoted.daemon.Daemon, stream: reactor.Stream, number: u64, request: reactor.http1.Request) needs { remoted.daemon.System } {
+    let (path, query): (Vec<str>, str) = parts(request.path())
+    let Some(uplink) = d.uplink_id(number) else {
+        refuse(mut d, stream, 503, CLOSING)
+        return let_body_go(mut d, stream, number, request.body)
+    }
+    let asked: Asked = Asked { uplink, method: request.method.clone(), path, query }
+    let first: str = asked.path[0].clone()
+    if first == "terminal" && asked.path.len() == 2 && asked.method == "GET" {
+        if !terminal(mut d, stream, asked, request) { let_body_go(mut d, stream, number, request.body) }
+        return
+    }
+    if asked.method == "POST" && asked.path.len() == 1 && first == "terminals" {
+        if may_create(mut d, stream, asked.uplink) { return collect(mut d, stream, number, .Terminal) }
+    } else if first == "media" || first == "screenshot" || first == "audio" || first == "camera" {
+        match remoted.features.route(mut d, stream, asked, request) {
+            .Answered => {},
+            .Upgraded => return,
+            .WantsBody => return collect(mut d, stream, number, .Feature { path: asked.path.clone(), query: asked.query.clone() }),
+            .Unknown => refuse(mut d, stream, 404, NO_ROUTE),
+        }
+    } else {
+        call(mut d, stream, number, asked)
+    }
+    let_body_go(mut d, stream, number, request.body)
+}
+
+/// The calls that need nothing but their path.
+priv fn call(mut d: remoted.daemon.Daemon, stream: reactor.Stream, number: u64, asked: Asked) needs { remoted.daemon.System } {
+    let what: str = asked.path[0].clone()
+    let name: str = if asked.path.len() > 1 { asked.path[1].clone() } else { "" }
+    match (asked.method.clone(), asked.path.len()) {
+        ("GET", 1) if what == "health" => {
+            let _ = answer(mut d, stream, 200, jsonx.object([("ok", .Bool(true)), ("version", .Str(d.status.version.clone()))]))
+        },
+        ("GET", 1) if what == "info" => info(mut d, stream, number),
+        ("GET", 1) if what == "stats" => stats(mut d, stream),
+        ("GET", 1) if what == "terminals" => {
+            let listed: Vec<remoted.term.Listed> = remoted.term.list(d, asked.uplink)
+            let _ = answer(mut d, stream, 200, jsonx.to_value(listed))
+        },
+        ("DELETE", 2) if what == "terminals" => if remoted.term.end(mut d, asked.uplink, name, "ended from the sandbox") {
+            let _ = answer(mut d, stream, 200, jsonx.object([("ok", .Bool(true))]))
+        } else {
+            refuse(mut d, stream, 404, "no such terminal")
+        },
+        ("POST", 2) if what == "viewers" && name == "drop" => {
+            let read_write_only: bool = param(asked.query, "read_write") == .Some("1")
+            d.access.drop_before(asked.uplink, read_write_only, remoted.token.now_ms())
+            let dropped: u64 = d.close_viewers(.Uplink(asked.uplink.clone()), read_write_only)
+            remoted.log.info(HERE, "uplink ${asked.uplink}: $dropped viewer(s) dropped by the sandbox")
+            let _ = answer(mut d, stream, 200, jsonx.object([("dropped", .from_u64(dropped))]))
+        },
+        _ => refuse(mut d, stream, 404, NO_ROUTE),
+    }
+}
+
+priv fn stats(mut d: remoted.daemon.Daemon, stream: reactor.Stream) needs { remoted.daemon.System } {
+    let value: std.json.Value = jsonx.object([
+        ("screens", remoted.features.screens(d)),
+        ("terminals", .from_u64(remoted.term.open_count(d))),
+        ("uplinks", jsonx.to_value(d.status.uplinks())),
+        ("uptimeS", .from_u64((d.l.now() - d.started) / SECOND)),
+        ("viewers", .from_u64(d.status.viewers())),
+    ])
+    let _ = answer(mut d, stream, 200, value)
+}
+
+/// What this computer can do. The list of its environments may take a distro's while, and is asked for by a thread.
+priv fn info(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: u64) needs { remoted.media.Platform } {
+    d.asking.push(Asking { stream, uplink })
+    if d.environments.kept(d.l.now()) is .None { list_environments(mut d) }
+    on_known(mut d)
+}
+
+/// Answers those who asked what this computer is, once all of it is known.
+pub fn on_known(mut d: remoted.daemon.Daemon) needs { remoted.media.Platform } {
+    if d.asking.is_empty() { return }
+    let .Some(names) = d.environments.kept(d.l.now()) else { return }
+    if !remoted.features.is_fresh(mut d) { return }
+    let all: Vec<str> = names.clone()
+    for one in std.mem.take(mut d.asking) { tell(mut d, one.stream, one.uplink, all) }
+}
+
+pub fn list_environments(mut d: remoted.daemon.Daemon) needs { remoted.media.Platform } {
+    if d.is_listing { return }
+    d.is_listing = d.work.give(d.l.post(), .List)
+    if !d.is_listing { on_environments(mut d, [terminals.environments.NATIVE]) }
+}
+
+pub fn on_environments(mut d: remoted.daemon.Daemon, names: Vec<str>) needs { remoted.media.Platform } {
+    d.is_listing = false
+    d.environments.keep(names, d.l.now())
+    d.status.set_environments(names)
+    on_known(mut d)
+}
+
+priv fn tell(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: u64, names: Vec<str>) needs { remoted.media.Platform } {
+    let allow: remoted.config.Allow = d.access.allow(d.uplink_id(uplink) ?? "")
+    let able: remoted.features.Able = remoted.features.able(d)
+    let _ = answer(mut d, stream, 200, jsonx.object([
+        ("allow", jsonx.to_value(allow)),
+        ("audio", .Bool(able.audio)),
+        ("camera", .Bool(able.camera)),
+        ("encoders", able.encoders),
+        ("environments", jsonx.to_value(names)),
+        ("features", jsonx.to_value<Vec<str>>(["container-terminal"])),
+        ("monitors", able.monitors),
+        ("paused", .Bool(d.access.config.paused)),
+        ("screen", able.screen),
+        ("version", .Str(d.status.version.clone())),
+    ]))
+}
+
+// Bodies.
+
+/// Waits for the rest of a request's body, which is taken as it comes and is `BODY_MAX` long at most.
+priv fn collect(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: u64, move wants: Wants) needs { remoted.daemon.System } {
+    d.calls.insert(stream, Call { uplink, wants, body: std.bytes.Bytes.new() })
+    d.l.idle_after(stream, BODY_PATIENCE)
+    gather(mut d, stream)
+}
+
+/// The request is answered, and its body comes nevertheless. A short one is let past, for the sake of the connection.
+priv fn let_body_go(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: u64, body: reactor.http1.Body) needs { remoted.daemon.System } {
+    if body is .Empty { return }
+    collect(mut d, stream, uplink, .Nothing)
+}
+
+priv fn gather(mut d: remoted.daemon.Daemon, stream: reactor.Stream) needs { remoted.daemon.System } {
+    let .Some(call) = d.calls.remove(stream) else { return }
+    let is_wanted: bool = !(call.wants is .Nothing)
+    let came: u64 = d.l.input(stream).len()
+    call.seen += came
+    let is_long: bool = call.seen > BODY_MAX
+    if is_wanted && !is_long { call.body.push_bytes(d.l.input(stream)) }
+    d.l.skip(stream, came)
+    if is_long {
+        if is_wanted { refuse(mut d, stream, 400, "the body did not arrive: length limit exceeded") }
+        return d.l.close(stream)
+    }
+    if !d.l.is_ended(stream) {
+        d.calls.insert(stream, call)
+        return
+    }
+    d.l.idle_after(stream, 0)
+    let uplink: str = d.uplink_id(call.uplink) ?? ""
+    match call.wants {
+        .Nothing => {},
+        .Terminal => if may_create(mut d, stream, uplink) { create(mut d, stream, uplink, call.body) },
+        .Feature { path, query } => remoted.features.on_body(mut d, stream, Asked { uplink, method: "POST", path: path.clone(), query: query.clone() }, call.body),
+    }
+}
+
+priv fn may_create(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: str) -> bool {
+    if d.is_leaving || d.access.uplink(uplink) is .None {
+        refuse(mut d, stream, 503, CLOSING)
+        return false
+    }
+    if !d.access.allow(uplink).terminal {
+        refuse(mut d, stream, 403, SWITCHED_OFF)
+        return false
+    }
+    true
+}
+
+priv fn create(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: str, body: [u8]) needs { remoted.daemon.System } {
+    let asked: remoted.term.Create = try { jsonx.decode<remoted.term.Create>(body)? } catch {
+        bad => return refuse(mut d, stream, 400, "the body does not read: ${bad.describe(body)}"),
+    }
+    if remoted.term.create(mut d, stream, uplink, asked) is .Some(why) { refuse_terminal(mut d, stream, uplink, why) }
+}
+
+// Sockets.
+
+/// The `Sec-WebSocket-Accept` a request's WebSocket handshake is answered with, when it is one.
+pub fn handshake(headers: reactor.http1.Headers) -> Option<str> {
+    if !headers.lists("connection", "upgrade") || !headers.lists("upgrade", "websocket") { return .None }
+    let version: [u8] = headers.get("sec-websocket-version") ?? b""
+    if !version.eq(b"13") { return .None }
+    let key: [u8] = headers.get("sec-websocket-key")?
+    .Some(reactor.ws.accept_key(key))
+}
+
+/// Makes the stream a WebSocket. False when the client has left.
+pub fn upgrade(mut d: remoted.daemon.Daemon, stream: reactor.Stream, accept: str, options: reactor.ws.Options) -> bool needs { reactor.System } {
+    let switching: reactor.http1.Response = reactor.http1.Response.new(101)
+    switching.headers.append("connection", "Upgrade")
+    switching.headers.append("upgrade", "websocket")
+    switching.headers.append("sec-websocket-accept", accept)
+    switching.body = .Empty
+    if !d.l.respond(stream, switching) { return false }
+    d.l.open_websocket(stream, .Server, options)
+}
+
+/// A viewer's token, checked, or the answer that refuses it. `subject` is what the token has to open, `what` what the
+/// socket is called.
+pub fn admitted(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: Asked, subject: str, what: str) -> Option<remoted.token.Claims> needs { remoted.daemon.System } {
+    if d.access.uplink(asked.uplink) is .None {
+        refuse(mut d, stream, 503, CLOSING)
+        return .None
+    }
+    let .Some(token) = param(asked.query, "token") else {
+        refuse(mut d, stream, 401, "$what opens with ?token=")
+        return .None
+    }
+    let checked: std.Result<remoted.token.Claims, remoted.token.Refused> = if d.access.uplink(asked.uplink) is .Some(uplink) {
+        try d.access.check(uplink, subject, token, remoted.token.now_ms())
+    } else {
+        .Err(.BadSignature)
+    }
+    match checked {
+        .Ok(claims) => .Some(claims),
+        .Err(refused) => {
+            refuse(mut d, stream, 403, refused.words())
+            .None
+        },
+    }
+}
+
+/// `GET /terminal/<session>`. True when the stream is a terminal's socket now.
+priv fn terminal(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: Asked, request: reactor.http1.Request) -> bool needs { remoted.daemon.System } {
+    let session: str = asked.path[1].clone()
+    let .Some(claims) = admitted(mut d, stream, asked, "${remoted.token.TERMINAL_SUBJECT}$session", "a terminal") else { return false }
+    if !d.access.allow(asked.uplink).terminal {
+        refuse(mut d, stream, 403, SWITCHED_OFF)
+        return false
+    }
+    let .Some(accept) = handshake(request.headers) else {
+        refuse(mut d, stream, 426, "a terminal is a WebSocket")
+        return false
+    }
+    // Its silence is looked after by the terminal's own rules.
+    let options: reactor.ws.Options = reactor.ws.Options { message_bytes: remoted.term.MESSAGE_MAX }
+    if upgrade(mut d, stream, accept, options) {
+        remoted.term.attend(mut d, stream, remoted.term.Asked {
+            uplink: asked.uplink.clone(), session, query: asked.query.clone(), read_only: claims.ro, expires: claims.exp,
+        })
+    }
+    true
+}

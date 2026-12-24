@@ -1,0 +1,71 @@
+/// The strict read, the one spelling and the machine's own word over it.
+namespace ic.sandbox.egress.policy
+
+test "a destination is an address a prefix a hostname or the host as the contract says" {
+    // The contract's own cases (egress.test.ts).
+    let kinds: Vec<(str, Kind)> = [
+        ("192.168.1.20", .V4),
+        ("10.0.0.0/8", .V4),
+        ("fd00::/8", .V6),
+        ("fe80::1", .V6),
+        ("host", .Host),
+        ("nas.lan", .Name),
+        ("printer", .Name),
+    ]
+    for (value, kind) in kinds { assert destination_kind(value) == .Some(kind) }
+    for none in ["300.1.1.1", "10.0.0.0/40", "fd00::zz", "-bad.lan", "01.2.3.4", "1.2.3", "fe80::1%eth0", "", ".", "a..b"] {
+        assert destination_kind(none) == .None
+    }
+}
+
+test "a policy is read strictly and a field ic does not know is refused" {
+    let policy = parse(r#"{"profile":"internet-only","allow":[{"to":" NAS.lan. ","ports":[445,"8000-8100"],"protocol":"tcp","note":"the NAS","from":"owner"}]}"#)?
+    assert policy.profile == .InternetOnly
+    assert policy.allow[0].to == "NAS.lan."
+    assert policy.allow[0].ports == .Some([.One { port: 445 }, .Range { from: 8000, to: 8100 }])
+    let refused: Vec<(str, str)> = [
+        (r#"{"profile":"internet-only","allow":[],"extra":true}"#, "this ic does not know the field `extra` of the policy (it knows profile, allow): update ic."),
+        (r#"{"profile":"internet-only","allow":[{"to":"host","why":"x"}]}"#, "this ic does not know the field `why` of allow[0] (it knows to, ports, protocol, note, from): update ic."),
+        (r#"{"profile":"closed","allow":[]}"#, "the policy's profile is open or internet-only."),
+        (r#"{"profile":"open"}"#, "the policy's allow is a list (empty for none)."),
+        (r#"{"profile":"open","allow":[{"to":"300.1.1.1"}]}"#, "allow[0].to `300.1.1.1` is not a destination: a destination is an address (192.168.1.20), a prefix (192.168.1.0/24, fd00::/8), a hostname (nas.lan) or the word host."),
+        (r#"{"profile":"open","allow":[{"to":"host","ports":[]}]}"#, "allow[0].ports is a list of 1 to 32 ports."),
+        (r#"{"profile":"open","allow":[{"to":"host","ports":[0]}]}"#, "a port is 1-65535; got 0."),
+        (r#"{"profile":"open","allow":[{"to":"host","ports":["9-3"]}]}"#, "a port is a number 1-65535, or a range running upwards spelled FROM-TO like 8000-8100; got \"9-3\"."),
+        (r#"{"profile":"open","allow":[{"to":"host","ports":["80"]}]}"#, "a port is a number 1-65535, or a range running upwards spelled FROM-TO like 8000-8100; got \"80\"."),
+        (r#"{"profile":"open","allow":[{"to":"host","protocol":"icmp"}]}"#, "allow[0].protocol is tcp or udp (absent for both); got \"icmp\"."),
+        (r#"{"profile":"open","allow":[{"ports":[80]}]}"#, "allow[0] has no `to`."),
+        (r#"{"profile":"open","allow":[{"to":"host","note":7}]}"#, "allow[0]'s note is a string; got 7."),
+    ]
+    for (text, why) in refused { assert (try parse(text)).err() == .Some(ic.Fail { said: "$why" }) }
+    assert (try parse("not json")).is_err()
+}
+
+test "the canonical spelling is the contracts" {
+    let policy = parse(r#"{"profile":"internet-only","allow":[{"to":"NAS.lan.","protocol":"tcp","ports":[8000,"20-30",445,445]},{"to":"host"},{"to":"host"}]}"#)?
+    // Byte for byte what canonicalEgressPolicyJson spells for the same policy.
+    assert canonical_json(policy) == r#"{"allow":[{"to":"host"},{"to":"nas.lan","ports":["20-30",445,8000],"protocol":"tcp"}],"profile":"internet-only"}"#
+    // Two spellings of one policy share a revision; another policy has another.
+    let same = parse(r#"{"allow":[{"to":"host"},{"ports":[445,"20-30",8000],"to":"nas.lan","protocol":"tcp"}],"profile":"internet-only"}"#)?
+    provide { awslc.Native } {
+        assert revision(.Some(policy.clone())) == revision(.Some(same.clone()))
+        assert revision(.Some(policy.clone())) != revision(.Some(Policy {}))
+        assert revision(.None) == "none"
+        assert revision(.Some(policy.clone())).len() == 64
+    }
+}
+
+test "the baseline lifts and a typo in it is the tighter reading said" {
+    let said: Vec<str> = []
+    let word = ic.fake.json(r#"{ "minimum": "internet-only", "neverAllow": ["192.168.1.1", "nope..", "host"] }"#)
+    let baseline = baseline_over(Baseline {}, "os.json", word, mut said)
+    assert baseline.minimum == .InternetOnly
+    assert baseline.never_allow == ["192.168.1.1", "host"]
+    assert said.len() == 1
+    assert effective_profile(Policy {}, baseline) == .InternetOnly
+    said.clear()
+    let typo = baseline_over(Baseline {}, "egress.json", ic.fake.json(r#"{ "minimum": "internet" }"#), mut said)
+    assert typo.minimum == .InternetOnly
+    assert said == ["egress.json: egress.minimum \"internet\" is not open or internet-only; using internet-only."]
+    assert effective_profile(Policy {}, Baseline {}) == .Open
+}

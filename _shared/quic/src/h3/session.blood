@@ -1,0 +1,234 @@
+/// WebTransport: a CONNECT that stays, and streams and datagrams that name it.
+namespace quic.h3
+
+/// How a stream ends whose session is over, or never came.
+priv const SESSION_GONE: u64 = 0x170d_7b68
+priv const STREAM_REJECTED: u64 = 0x3994_bd84
+
+/// How many sessions are remembered as over, so that a stream that comes after one does not wait for it.
+priv const SESSIONS_OVER: u64 = 16
+
+priv const CLOSE_SESSION: u64 = 0x2843
+/// The longest words a session is closed with.
+priv const CLOSE_WORDS: u64 = 1024
+
+/// Where the programs' own codes begin among HTTP/3's.
+priv const FIRST_CODE: u64 = 0x52e4_a40f_a8db
+
+priv const ASKED: Role = Role.Session { accepted: false }
+priv const ACCEPTED: Role = Role.Session { accepted: true }
+
+/// The code a session's stream is reset or stopped with, for the program's `code`.
+pub fn wire_code(code: u32) -> u64 { FIRST_CODE + code.to_u64() + code.to_u64() / 0x1e }
+
+/// The program's code in one that came, if that is what it is.
+pub fn code_of_wire(code: u64) -> Option<u32> {
+    if code < FIRST_CODE || code > wire_code(0xffff_ffff) || (code - 0x21) % 0x1f == 0 { return .None }
+    let past = code - FIRST_CODE
+    .Some((past - past / 0x1f).to_u32())
+}
+
+/// Gives a client's stream to the session it names, which may still be on its way.
+priv fn join_session(mut s: Server, mut e: quic.Endpoint, part: u64, session: u64) needs { quic.Native } fails { Fault } {
+    if session & 3 != 0 { fail Fault.Connection { code: ID_ERROR, why: "a session that cannot be" } }
+    let link = s.parts[part].link
+    if s.links[link].over.contains(session) { return cut_part(mut s, mut e, part, SESSION_GONE) }
+    let exchange = Exchange { conn: s.parts[part].conn, stream: session }
+    let accepted = if s.links[link].streams.get_cloned(session) is .Some(at) { s.parts[at].role == ACCEPTED } else { false }
+    if !accepted {
+        let waiting: u64 = 0
+        for at in s.links[link].streams.values_view() { if s.parts[at].role is .Raw { waiting: true, .. } { waiting += 1 } }
+        if waiting >= WAITING { return cut_part(mut s, mut e, part, STREAM_REJECTED) }
+    }
+    s.parts[part].role = .Raw { session, waiting: !accepted }
+    if accepted { s.events.push_back(.Stream { session: exchange, stream: s.parts[part].stream, change: arrived(s.parts[part].reader.end) }) }
+}
+
+/// What is said of a stream when its session first hears of it: whatever it has is to be read.
+priv fn arrived(end: quic.End) -> quic.Change { quic.Change { opened: true, readable: true, reset: if end is .Reset { code } { .Some(code) } else { .None } } }
+
+priv fn on_raw(mut s: Server, part: u64, session: u64, waiting: bool, change: quic.Change) {
+    if !waiting {
+        let exchange = Exchange { conn: s.parts[part].conn, stream: session }
+        s.events.push_back(.Stream { session: exchange, stream: s.parts[part].stream, change })
+    } else if change.reset is .Some(code) {
+        s.parts[part].reader.end = .Reset { code }
+    }
+    if change.gone { drop_part(mut s, part) }
+}
+
+/// Opens the session a client asked for with `Event.Session`. `fields` go with the answer.
+pub fn Server.accept(mut s: Server, mut e: quic.Endpoint, x: Exchange, fields: Fields) needs { quic.Native } fails { quic.Refusal } {
+    let part = part_of(s, x)?
+    if s.parts[part].role != ASKED { fail quic.Refusal.Invalid }
+    let all = fields.clone()
+    push_field(mut all, "sec-webtransport-http3-draft", "draft02")
+    s.respond(mut e, x, 200, all, false)?
+    s.parts[part].role = .Session { accepted: true }
+    for at in s.links[s.parts[part].link].streams.values() {
+        if s.parts[at].role == (Role.Raw { session: x.stream, waiting: true }) {
+            s.parts[at].role = .Raw { session: x.stream, waiting: false }
+            s.events.push_back(.Stream { session: x, stream: s.parts[at].stream, change: arrived(s.parts[at].reader.end) })
+        }
+    }
+    // It may have said something already.
+    if (try s.read_capsules(mut e, part)).err() is .Some(fault) { answer_fault(mut s, mut e, part, fault) }
+}
+
+priv fn on_session(mut s: Server, mut e: quic.Endpoint, part: u64, change: quic.Change) needs { quic.Native } fails { Fault } {
+    if change.stopped is .Some(_) || change.reset is .Some(_) { return s.session_over(mut e, part, 0, "") }
+    if change.writable { let _ = try flush(mut s, mut e, part) }
+    if change.readable { s.read_capsules(mut e, part)? }
+}
+
+/// Reads what the client says on the session's own stream (RFC 9297, 3.2), of which only its goodbye matters.
+priv fn Server.read_capsules(mut s: Server, mut e: quic.Endpoint, part: u64) needs { quic.Native } fails { Fault } {
+    loop {
+        let bytes: [u8; 512] = [0; 512]
+        let read = pull(mut s, mut e, part, mut bytes)?
+        let at: u64 = 0
+        while at < read.bytes {
+            let rest = read.bytes - at
+            if s.parts[part].passing > 0 {
+                let step = if s.parts[part].passing < rest { s.parts[part].passing } else { rest }
+                s.parts[part].passing -= step
+                at += step
+                continue
+            }
+            s.parts[part].capsule.push(bytes[at])
+            at += 1
+            let have = s.parts[part].capsule.len()
+            if numbers_len(s.parts[part].capsule, 2) > have { continue }
+            let head: u64 = 0
+            let kind = number_at(s.parts[part].capsule, mut head)
+            let length = number_at(s.parts[part].capsule, mut head)
+            if kind != CLOSE_SESSION {
+                s.parts[part].capsule = []
+                s.parts[part].passing = length
+                continue
+            }
+            if length < 4 || length > 4 + CLOSE_WORDS { fail Fault.Stream { code: MESSAGE_ERROR } }
+            if have < head + length { continue }
+            let code: u32 = 0
+            for i in 0..4 { code = code << 8 | s.parts[part].capsule[head + i].to_u32() }
+            let reason = std.text.from_utf8_lossy(s.parts[part].capsule[head + 4..])
+            return s.session_over(mut e, part, code, reason)
+        }
+        if read.end != quic.End.Open { return s.session_over(mut e, part, 0, "") }
+        if read.bytes == 0 { return }
+    }
+}
+
+/// The client is through with a session.
+priv fn Server.session_over(mut s: Server, mut e: quic.Endpoint, part: u64, code: u32, reason: str) needs { quic.Native } {
+    let session = exchange_of(s, part)
+    leave_session(mut s, mut e, part, SESSION_GONE)
+    s.events.push_back(.SessionClosed { session, code, reason: reason.clone() })
+    s.parts[part].answer = .Ended
+    if (try flush(mut s, mut e, part)).is_err() { cut_part(mut s, mut e, part, REQUEST_CANCELLED) }
+}
+
+/// Reads on past the end of a session until its client ends the stream too.
+priv fn read_left(mut s: Server, mut e: quic.Endpoint, part: u64) needs { quic.Native } {
+    let bytes: [u8; 512] = [0; 512]
+    while reader_bytes(mut s.parts[part].reader, mut e, mut bytes) > 0 {}
+    if s.parts[part].reader.end != quic.End.Open { drop_part(mut s, part) }
+}
+
+/// Cuts every stream of the session on `part`, if it is one.
+priv fn leave_session(mut s: Server, mut e: quic.Endpoint, part: u64, code: u64) needs { quic.Native } {
+    let .Session { .. } = s.parts[part].role else { return }
+    let (link, of) = (s.parts[part].link, s.parts[part].stream)
+    if !s.links[link].over.contains(of) {
+        if s.links[link].over.len() >= SESSIONS_OVER { let _ = try s.links[link].over.remove(0) }
+        s.links[link].over.push(of)
+    }
+    for at in s.links[link].streams.values() {
+        if s.parts[at].role is .Raw { session, .. } { if session == of { cut_part(mut s, mut e, at, code) } }
+    }
+}
+
+/// Closes a session with a code and words of the program's own, 1024 bytes at most. Its streams end with it, whatever
+/// they were at.
+pub fn Server.close_session(mut s: Server, mut e: quic.Endpoint, x: Exchange, code: u32, reason: str) needs { quic.Native } fails { quic.Refusal } {
+    let part = s.session_part(x)?
+    let words: [u8] = reason
+    let end = words.len()
+    if end > CLOSE_WORDS {
+        end = CLOSE_WORDS
+        // Not in the middle of a letter.
+        while end > 0 && words[end] & 0xc0 == 0x80 { end -= 1 }
+    }
+    let capsule: Vec<u8> = []
+    push_varint(mut capsule, CLOSE_SESSION)
+    push_varint(mut capsule, 4 + end)
+    for i in 0..4 { capsule.push((code >> (24 - 8 * i).to_u32() & 255).to_u8()) }
+    capsule.append_copy(words[..end].to_vec())
+    leave_session(mut s, mut e, part, SESSION_GONE)
+    push_frame(mut s.parts[part].out, DATA, move capsule)
+    s.parts[part].answer = .Ended
+    let _ = flush(mut s, mut e, part)?
+}
+
+priv fn Server.session_part(s: Server, x: Exchange) -> u64 fails { quic.Refusal } {
+    let part = part_of(s, x)?
+    if s.parts[part].role != ACCEPTED { fail quic.Refusal.Invalid }
+    part
+}
+
+/// Opens a stream of a session, `unidirectional` for one only this side writes. Everything after that is the endpoint's own
+/// calls, but that its events are this server's.
+pub fn Server.open(mut s: Server, mut e: quic.Endpoint, x: Exchange, unidirectional: bool) -> u64 needs { quic.Native } fails { quic.Refusal } {
+    let part = s.session_part(x)?
+    let stream = e.open(x.conn, unidirectional)?
+    let head: Vec<u8> = []
+    push_varint(mut head, if unidirectional { 0x54 } else { SESSION_STREAM })
+    push_varint(mut head, x.stream)
+    // A new stream has room for as much as this.
+    if e.write(x.conn, stream, head)? < head.len() {
+        e.reset(x.conn, stream, SESSION_GONE)?
+        fail quic.Refusal.Memory
+    }
+    let _ = new_part(mut s, s.parts[part].link, stream, .Raw { session: x.stream, waiting: false })
+    stream
+}
+
+/// Forgets a session's stream because the caller has whoever carries it from here on read the endpoint's events itself
+/// (`tunnel.Wire.hand_over`). When the session ends, that stream is the caller's to end.
+pub fn Server.give_over(mut s: Server, session: Exchange, stream: u64) {
+    let .Some(link) = s.by_conn.get_cloned(session.conn) else { return }
+    let .Some(part) = s.links[link].streams.get_cloned(stream) else { return }
+    if s.parts[part].role is .Raw { .. } { drop_part(mut s, part) }
+}
+
+/// Sends one datagram of a session, as `quic.Endpoint.send_datagram` does.
+pub fn Server.send_datagram(s: Server, mut e: quic.Endpoint, x: Exchange, data: [u8]) needs { quic.Native } fails { quic.Refusal } {
+    let _ = s.session_part(x)?
+    let whole: Vec<u8> = []
+    push_varint(mut whole, x.stream / 4)
+    whole.append_copy(data.to_vec())
+    e.send_datagram(x.conn, whole)?
+}
+
+/// The largest datagram that can be sent now; 0 when the client takes none.
+pub fn Server.datagram_room(s: Server, e: quic.Endpoint, x: Exchange) -> u64 needs { quic.Native } fails { quic.Refusal } {
+    let _ = s.session_part(x)?
+    let head: Vec<u8> = []
+    push_varint(mut head, x.stream / 4)
+    let room = e.datagram_room(x.conn)?
+    if room > head.len() { room - head.len() } else { 0 }
+}
+
+/// Sorts what came in datagrams to the sessions. One for a session there is not is lost, as any may be.
+priv fn on_datagrams(mut s: Server, mut e: quic.Endpoint, link: u64) needs { quic.Native } {
+    let conn = s.links[link].conn
+    while ((try e.read_datagram(conn, mut s.block)).ok() ?? .None) is .Some(len) {
+        if numbers_len(s.block[..len], 1) > len { return end_link(mut s, mut e, link, DATAGRAM_ERROR, "a datagram without a stream") }
+        let at: u64 = 0
+        let quarter = number_at(s.block, mut at)
+        if quarter >= 1u64 << 60 { return end_link(mut s, mut e, link, DATAGRAM_ERROR, "a datagram of no stream there can be") }
+        let .Some(part) = s.links[link].streams.get_cloned(quarter * 4) else { continue }
+        if s.parts[part].role != ACCEPTED { continue }
+        s.events.push_back(.Datagram { session: exchange_of(s, part), bytes: s.block[at..len].to_vec() })
+    }
+}

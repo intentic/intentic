@@ -1,0 +1,37 @@
+namespace remoted.media.wayland.portal
+
+test "the bus is the session's own, else systemd's" {
+    assert bus_address(.Some("unix:path=/x/bus"), .None, 1000) == "unix:path=/x/bus"
+    assert bus_address(.None, .Some("/run/user/7"), 7) == "unix:path=/run/user/7/bus"
+    assert bus_address(.Some(""), .None, 1000) == "unix:path=/run/user/1000/bus"
+}
+
+test "streams read their node, position and size" {
+    let about: remoted.media.wayland.dbus.Value = remoted.media.wayland.dbus.options([
+        ("position", .Struct([.I32(10), .I32(20)])), ("size", .Struct([.I32(1920), .I32(1080)])),
+    ])
+    let list: remoted.media.wayland.dbus.Value = .Array { of: "(ua{sv})", items: [.Struct([.U32(42), about])] }
+    assert parse_streams(list) == [Stream { node: 42, position: (10, 20), size: (1920, 1080) }]
+    assert parse_streams(.Array { of: "u", items: [.U32(1)] }).is_empty()
+    assert parse_streams(.Str("streams")).is_empty()
+}
+
+test "a session's path is one an object can have" {
+    assert is_path("/org/freedesktop/portal/desktop/session/1_9/intentic_session_3")
+    for bad in ["", "/", "org/x", "/a b", "/a\n", "/a.b"] { assert !is_path(bad) }
+}
+
+test "the restore token is kept for this user alone and read back" {
+    provide { std.sys.Host, remoted.media.desk.Native, remoted.media.wayland.bus.Native, terminals.Native, remoted.log.Stderr(remoted.log.Filter.silent()) } {
+        let base: str = "/dev/shm/remoted-token-${std.sys.Process.pid()}"
+        let file: str = token_file("$base/deep/state")
+        assert read_token(file) is .None
+        write_token(file, "abc-1\n")
+        assert read_token(file) == .Some("abc-1")
+        assert std.sys.Fs.stat(file)?.mode & 0o777 == 0o600
+        assert std.sys.Fs.stat("$base/deep/state/intentic-remoted")?.mode & 0o777 == 0o700
+        write_token(file, "abc-2")
+        assert read_token(file) == .Some("abc-2")
+        std.sys.Fs.remove_tree(base)?
+    }
+}

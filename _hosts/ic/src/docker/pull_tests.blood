@@ -1,0 +1,304 @@
+namespace ic.docker
+
+/// Verbatim from the setup report a Windows PC sent on 2026-10-12: Docker Desktop had stopped, and the setup blamed the
+/// network, with no fix, after three attempts at an engine that was not there.
+const DESKTOP_GONE: str = "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+const SOCKET_GONE: str = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+const IMAGE: str = "ghcr.io/intentic/sandbox:stable"
+
+test "a docker engine older than 23 is told to update before it downloads a zstd sandbox image" {
+    let image = "ghcr.io/intentic/sandbox:stable"
+    let stop =
+        too_old_to_unpack(image, "Docker Engine - Community|20.10.24+dfsg1").get()?
+    assert stop.what.contains("Docker Engine 20.10.24+dfsg1")
+    assert stop.remedy.contains("23 or newer")
+    for current in [
+        "Docker Engine - Community|23.0.0",
+        "Docker Desktop 4.82.0 (123)|29.9.0",
+    ] {
+        assert too_old_to_unpack(image, current).is_none()
+    }
+    // Podman reads zstd whatever its version says; another image is not ours to judge; an unreadable answer tries.
+    assert too_old_to_unpack(image, "Podman Engine|4.9.3").is_none()
+    assert too_old_to_unpack(
+        "docker.io/library/alpine:3",
+        "Docker Engine - Community|20.10.5"
+    ).is_none()
+    assert too_old_to_unpack(image, "Docker Engine - Community|").is_none()
+    assert too_old_to_unpack(image, "nonsense").is_none()
+}
+
+test "a registry that refuses the package is ours" {
+    assert pull_refusal("denied: requested access to the resource is denied") == .Refused
+    assert pull_refusal("Error response from daemon: unauthorized: authentication required") == .Refused
+    assert pull_refusal(
+            "pull access denied for x, repository does not exist or may require 'docker login'"
+        ) == .Refused
+    // ghcr.io's wording for a stale login on Docker Desktop (2026-10-04). It used to fall through to Broken, so
+    // the login was never cleared and the user was told their network was at fault.
+    assert pull_refusal("Error response from daemon: error from registry: denied") == .Refused
+    assert pull_refusal(
+            "Error response from daemon: Head \"https://ghcr.io/v2/intentic/sandbox/manifests/stable\": denied"
+        ) == .Refused
+}
+
+test "a missing reference is ours too" {
+    assert pull_refusal(
+            "manifest for ghcr.io/intentic/sandbox:stable not found: manifest unknown"
+        ) == .Missing
+}
+
+test "a transfer that broke is nobodys packaging fault" {
+    // Every one of these ended a real pull mid-download. None of them says anything about our registry,
+    // and calling them a refusal sends a user to settings they cannot change and did not break.
+    for said in [
+        "failed to copy: httpReadSeeker: failed open: unexpected status code 503",
+        "error pulling image configuration: download failed after attempts=6: dial tcp: i/o timeout",
+        "net/http: TLS handshake timeout",
+        "read tcp 10.0.0.2:52344->140.82.121.33:443: read: connection reset by peer",
+        "failed to register layer: no space left on device",
+        "toomanyrequests: retry-after 300s",
+    ] {
+        assert pull_refusal(said) == .Broken
+    }
+}
+
+test "a windows daemon refusing this account is not a registry refusal" {
+    // "Access is denied." is the engine refusing this user, one word away from the registry's "denied:".
+    assert pull_refusal(
+            "error during connect: in the default daemon configuration on Windows, ... Access is denied."
+        ) == .Broken
+    assert pull_refusal("error during connect: open //./pipe/docker_engine: Access is denied.") == .Broken
+}
+
+test "a broken credential store points at the store" {
+    let refusal = pull_refusal("error getting credentials - err: exit status 1, out: ``")
+    assert refusal == .Credentials
+    let stop = pull_stop("ghcr.io/intentic/sandbox:stable", refusal, "", "native")
+    assert stop.remedy.contains("docker logout ghcr.io")
+    assert stop.said().contains("docker logout ghcr.io")
+}
+
+test "only a real refusal sends a user to our packaging" {
+    let ours = pull_stop(
+        "ghcr.io/intentic/sandbox:stable",
+        .Refused,
+        "denied: requested access to the resource is denied",
+        "native",
+    ).said()
+    assert ours.contains("packaging fault on our side")
+    assert ours.contains("https://github.com/orgs/intentic/packages")
+
+    let theirs = pull_stop(
+        "ghcr.io/intentic/sandbox:stable",
+        .Broken,
+        "net/http: TLS handshake timeout",
+        "native",
+    ).said()
+    assert !theirs.contains("packaging")
+    assert !theirs.contains("not public")
+    assert theirs.contains("Re-run")
+    // Docker's own line rides along: the install log stays on the user's machine, this message does not.
+    assert theirs.contains("TLS handshake timeout")
+}
+
+test "docker desktop stopping under a pull is said as that with its fix" {
+    assert pull_refusal(DESKTOP_GONE) == .EngineGone
+    // The pipe names Docker Desktop, whatever this device's record says it runs on.
+    let stop = pull_stop(IMAGE, .EngineGone, DESKTOP_GONE, "native")
+    let problem = stop.problem()
+    assert problem.starts_with("Docker Desktop stopped while the sandbox image was downloading.")
+    assert !problem.contains("network")
+    // Docker's own words still close it.
+    assert problem.contains("Docker said: failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine")
+    assert stop.remedy == "Start Docker Desktop and wait until it says it's running, then re-run the setup. The parts already downloaded are kept."
+    // The terminal's one sentence: what, the fix, then docker's words last.
+    let sentence = stop.said()
+    let fix_at = sentence.find("Start Docker Desktop")?
+    let said_at = sentence.find("Docker said:")?
+    assert fix_at < said_at
+}
+
+test "a linux daemon gone gets the general fix and a desktop socket names docker desktop" {
+    assert pull_refusal(SOCKET_GONE) == .EngineGone
+    assert gone_engine(SOCKET_GONE, "native") == .None
+    let stop = gone_stop(.None, SOCKET_GONE)
+    assert stop.problem().starts_with("Docker stopped while the sandbox image was downloading.")
+    assert stop.remedy.starts_with("Start Docker again")
+    assert stop.remedy.ends_with("The parts already downloaded are kept.")
+    assert gone_engine(
+            "Cannot connect to the Docker daemon at unix:///Users/ada/.docker/run/docker.sock. Is the docker daemon running?",
+            "native"
+        ) == .Some(.DockerDesktop)
+    // A Windows PC whose record says Docker Desktop, on its older pipe name.
+    assert gone_engine(
+            "error during connect: open //./pipe/docker_engine: The system cannot find the file specified.",
+            "dockerDesktop"
+        ) == .Some(.DockerDesktop)
+    // Rancher Desktop, or anything else the person runs: the general fix.
+    assert gone_engine(
+            "error during connect: open //./pipe/docker_engine: The system cannot find the file specified.",
+            "own"
+        ) == .None
+}
+
+test "intentic engine stopping is named with the way it starts again" {
+    let said = "failed to connect to the docker API at npipe:////./pipe/intentic-engine.Ada; check if the path is correct and if the daemon is running: open //./pipe/intentic-engine.Ada: The system cannot find the file specified."
+    assert pull_refusal(said) == .EngineGone
+    assert gone_engine(said, "dockerDesktop") == .Some(.Intentic)
+    // Its TLS endpoint names no engine; the record does.
+    let tcp = "error during connect: Get \"https://127.0.0.1:2378/v1.47/version\": dial tcp 127.0.0.1:2378: connectex: No connection could be made because the target machine actively refused it."
+    assert pull_refusal(tcp) == .EngineGone
+    assert gone_engine(tcp, "intentic") == .Some(.Intentic)
+    let stop = gone_stop(.Some(.Intentic), said)
+    assert stop.problem().starts_with("Intentic's engine stopped")
+    assert stop.remedy.contains("ic engine start")
+    assert stop.remedy.ends_with("The parts already downloaded are kept.")
+}
+
+test "the network case keeps its words and now carries its fix" {
+    let stop = pull_stop(
+        IMAGE,
+        .Broken,
+        "net/http: TLS handshake timeout",
+        "native",
+    )
+    assert stop.problem().starts_with(
+            "ghcr.io/intentic/sandbox:stable did not finish downloading in 3 attempts. That is most often the network between this machine and the registry"
+        )
+    assert stop.problem().ends_with("Docker said: net/http: TLS handshake timeout")
+    // The fix the wizard shows was empty before; it says what a re-run keeps.
+    assert stop.remedy.starts_with("Re-run")
+    assert stop.remedy.contains("the layers that finished are kept")
+    // And the fix is said once, not again inside the problem.
+    assert !stop.problem().contains("layers that finished")
+}
+
+test "dockers last words survive the layer chatter" {
+    let said: Vec<str> = [
+        "stable: Pulling from intentic/sandbox\n",
+        "6e3729cf69e0: Pulling fs layer\r",
+        "6e3729cf69e0: Downloading [===>   ] 12MB/45MB\r",
+        "error pulling image configuration: download failed after attempts=6: i/o timeout\n",
+        "c4e6c4d4ab21: Already exists\n",
+    ]
+    assert docker_last_words(std.text.join(said, "")) == .Some(
+            "error pulling image configuration: download failed after attempts=6: i/o timeout"
+        )
+}
+
+test "a pull that printed only chatter says nothing" {
+    assert docker_last_words(
+            "stable: Pulling from intentic/sandbox\nghcr.io/intentic/sandbox:stable\n"
+        ) == .None
+    assert docker_last_words("") == .None
+}
+
+test "a long line is cut where a person stops reading" {
+    let words = docker_last_words("error: ${std.text.repeat("x", 400)}").get()?
+    assert std.text.char_count(words) == 201
+    assert words.ends_with("…")
+}
+
+/// A pull of [[IMAGE]] whose attempts say these in turn, onto a machine that holds no copy of it.
+priv fn attempts(said: [str]) needs { bounded.Script } {
+    for words in said { bounded.Script.on("docker pull", bounded.refused(1, words)) }
+}
+
+priv fn pulls() -> u64 needs { bounded.Script } {
+    bounded.Script.lines().count({ line => line.starts_with("docker pull") })
+}
+
+priv fn asked(words: str) -> u64 needs { bounded.Script } {
+    bounded.Script.lines().count({ line => line == words })
+}
+
+test "a pull at an engine that is gone stops at the first attempt" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        attempts([DESKTOP_GONE])
+        let stop = (try pull_retrying(IMAGE, log)).err().get()?
+        assert pulls() == 1
+        assert std.sys.Clock.Test.reading() == 0
+        assert asked("docker image inspect $IMAGE") == 0
+        assert asked("docker logout ghcr.io") == 0
+        assert stop.problem().contains("stopped while the sandbox image was downloading")
+        assert stop.remedy.len() > 0
+    }
+}
+
+test "an engine that goes away between attempts ends the retries there" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        // The transfer broke when Docker went down mid-download; the retry then found no engine.
+        attempts(["unexpected EOF", SOCKET_GONE])
+        let stop = (try pull_retrying(IMAGE, log)).err().get()?
+        assert pulls() == 2
+        assert waited() == 3
+        assert stop.problem().contains("stopped while the sandbox image was downloading")
+    }
+}
+
+test "a registry out of reach leaves the copy this machine holds to run" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        // A setup asks the registry even when a copy is here (connect): offline, that copy is what it starts on.
+        attempts(["Error response from daemon: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host"])
+        bounded.Script.on("docker image inspect", bounded.said("[]"))
+        assert (try pull_retrying(IMAGE, log)).is_ok()
+        assert pulls() == 1
+        assert waited() == 0
+        assert asked("docker logout ghcr.io") == 0
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("using the local copy")
+    }
+}
+
+test "a local copy standing in for a pull says the registry was never asked" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        // A computer's report, 2026-12-13: the copy stood in for every update's pull, and each one called the sandbox
+        // current.
+        attempts([
+            "error getting credentials - err: exec: \"docker-credential-desktop.exe\": executable file not found in $$PATH, out: ``",
+        ])
+        bounded.Script.on("docker image inspect", bounded.said("[]"))
+        let stop = pull_retrying(IMAGE, log)?.unasked().get()?
+        assert stop.problem().contains("could not read its own saved credentials")
+        assert asked("docker logout ghcr.io") == 0
+    }
+}
+
+test "a broken transfer is still retried to the limit" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        attempts(["read tcp 10.0.0.2:52344->140.82.121.33:443: read: connection reset by peer"])
+        let stop = (try pull_retrying(IMAGE, log)).err().get()?
+        assert pulls() == 3
+        assert waited() == 3 + 10
+        assert asked("docker image inspect $IMAGE") == 3
+        assert stop.problem().contains("did not finish downloading in 3 attempts")
+        assert stop.remedy.contains("the layers that finished are kept")
+    }
+}
+
+test "a refused pull clears a stale login once and asks again" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        attempts(["Error response from daemon: error from registry: denied"])
+        bounded.Script.on("docker logout", bounded.said("Removing login credentials for ghcr.io"))
+        let stop = (try pull_retrying(IMAGE, log)).err().get()?
+        assert pulls() == 2
+        assert waited() == 0
+        assert asked("docker logout ghcr.io") == 1
+        assert stop.said().contains("packaging fault on our side")
+    }
+}
+
+/// The seconds the clock was slept on.
+priv fn waited() -> u64 needs { std.sys.Clock.TestControl } { std.sys.Clock.Test.reading() / 1_000_000_000 }

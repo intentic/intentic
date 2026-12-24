@@ -1,0 +1,98 @@
+namespace ic.sandbox.egress.status
+
+fn fenced() -> ic.sandbox.egress.policy.Policy {
+    ic.sandbox.egress.policy.Policy { profile: .InternetOnly, allow: [ic.sandbox.egress.policy.Allow { to: "host" }] }
+}
+
+fn said(status: std.json.Value) -> str { ic.json.text(status, "/state") ?? "" }
+
+test "nothing held is open and off with no revision" {
+    provide { awslc.Native } {
+        let status = assemble(.None, ic.sandbox.egress.policy.Baseline {}, .None, .None)
+        assert jsonx.encode(status)
+            == r#"{"blocked":[],"effectiveProfile":"open","neverAllow":[],"policy":{"allow":[],"profile":"open"},"revision":"none","state":"off"}"#
+    }
+}
+
+test "a policy held but not applied is pending and one applied says what ic did" {
+    provide { awslc.Native } {
+        let held = Option.Some(fenced())
+        let open = ic.sandbox.egress.policy.Baseline {}
+        let revision = ic.sandbox.egress.policy.revision(held)
+        let pending = assemble(held, open, .None, .Some(true))
+        assert said(pending) == "pending"
+        assert ic.json.flag(pending, "/advisory") == .Some(true)
+        assert ic.json.text(pending, "/revision") == .Some(revision.clone())
+        let applied = Applied {
+            revision,
+            effective: "internet-only",
+            state: "enforced",
+            matched: .Some("network"),
+            applied_at: .Some(5),
+            resolved: [Resolved { to: "nas.lan", addresses: ["192.168.1.20"] }],
+            blocked: [ic.fake.json(r#"{"to":"10.0.0.1","protocol":"tcp","port":22,"packets":3}"#)],
+            never_resolved: [Resolved { to: "router.lan", addresses: ["192.168.1.1"] }],
+        }
+        let status = assemble(held, open, .Some(applied.clone()), .None)
+        assert said(status) == "enforced"
+        assert ic.json.text(status, "/match") == .Some("network")
+        assert ic.json.count(status, "/appliedAt") == .Some(5)
+        assert jsonx.encode(ic.json.items(ic.json.list(status, "/resolved"))) == r#"[{"addresses":["192.168.1.20"],"to":"nas.lan"}]"#
+        assert ic.json.count(status, "/blocked/0/port") == .Some(22)
+        assert !ic.json.has(status, "/neverResolved")
+        // The same rules under a baseline that has changed since are not what is enforced now.
+        let stricter = ic.sandbox.egress.policy.Baseline { never_allow: ["10.0.0.0/8"] }
+        assert said(assemble(held, stricter, .Some(applied.clone()), .None)) == "pending"
+        // The record of what was applied round-trips.
+        let again = Applied.from_json(applied.json()).get()?
+        assert jsonx.encode(again.json()) == jsonx.encode(applied.json())
+        assert again.never_resolved == applied.never_resolved
+    }
+}
+
+test "the baseline minimum fences a sandbox that holds nothing" {
+    provide { awslc.Native } {
+        let status = assemble(.None, ic.sandbox.egress.policy.Baseline { minimum: .InternetOnly }, .None, .None)
+        assert ic.json.text(status, "/effectiveProfile") == .Some("internet-only")
+        assert ic.json.text(status, "/revision") == .Some("none")
+        assert said(status) == "pending"
+    }
+}
+
+test "the counters read back as refused destinations newest first" {
+    provide { awslc.Native } {
+        let id = ic.sandbox.egress.render.id("work")
+        let table = ic.fake.json("""
+{"nftables":[
+ {"metainfo":{"version":"1.1.3"}},{"table":{"family":"inet","name":"intentic_egress"}},
+ {"set":{"name":"sbx_${id}_b4p","elem":[
+  {"elem":{"val":{"concat":["10.1.2.3","tcp",445]},"expires":3598,"counter":{"packets":6,"bytes":360}}},
+  {"elem":{"val":{"concat":["192.168.1.1","udp",53]},"expires":3000,"counter":{"packets":2,"bytes":120}}}]}},
+ {"set":{"name":"sbx_${id}_b6o","elem":[
+  {"elem":{"val":{"concat":["fe80::1","ipv6-icmp"]},"counter":{"packets":1,"bytes":64}}},{"elem":{"val":"junk"}},7]}},
+ {"set":{"name":"sbx_000000000000_b4p","elem":[
+  {"elem":{"val":{"concat":["10.9.9.9","tcp",80]},"expires":3599,"counter":{"packets":1,"bytes":60}}}]}},
+ {"chain":{"name":"sbx_${id}_forward"}},{"chain":{"name":"sbx_000000000000_refuse"}}]}
+""")
+        let rows: Vec<str> = [jsonx.encode(row) for row in blocked(table, "work", 10_000_000)]
+        assert rows == [
+            r#"{"lastSeenAt":9998000,"packets":6,"port":445,"protocol":"tcp","to":"10.1.2.3"}"#,
+            r#"{"lastSeenAt":9400000,"packets":2,"port":53,"protocol":"udp","to":"192.168.1.1"}"#,
+            r#"{"packets":1,"protocol":"other","to":"fe80::1"}"#,
+        ]
+        assert ids_in(table) == [id, "000000000000"]
+    }
+}
+
+test "a record of what was applied that does not read is still one" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("HOME", "/home/ada")
+        assert read_applied("work") is .None
+        ic.fake.file(applied_path("work"), "{not json")
+        assert read_applied("work") is .Some(last) && last.state == ""
+        ic.fake.file(ic.files.join(folder(), "not-one.txt"), "")
+        assert remembered() == ["work"]
+        forget_applied("work")
+        assert remembered() == []
+    }
+}

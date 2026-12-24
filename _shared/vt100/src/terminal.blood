@@ -1,0 +1,338 @@
+/// The terminal a program writes to: what it writes is told apart into characters and control sequences, as in Paul
+/// Williams' state machine for DEC's terminals (https://vt100.net/emu/dec_ansi_parser), with UTF-8 for characters.
+namespace vt100
+
+/// How far into a sequence the bytes are.
+@derive(Copy, Eq)
+priv enum State {
+    Ground
+    Escape
+    /// After an intermediate byte: whatever ends it, this terminal does not know it.
+    EscapeMore
+    CsiEntry
+    CsiParam
+    CsiMore
+    CsiIgnore
+    DcsEntry
+    DcsParam
+    DcsMore
+    DcsIgnore
+    DcsBody
+    Osc
+    /// A string nobody reads: SOS, PM, APC.
+    Ignored
+}
+
+/// What an operating system command may say. What is past it is dropped, so that one that never ends stays small.
+priv const OSC_BYTES: u64 = 65536
+
+pub struct Terminal {
+    pub screen: Screen
+    /// The title the program last set. `None` until it sets one.
+    pub title: Option<str> = Option.None
+    /// What the terminal owes the program: the answers to its questions.
+    priv replies: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv state: State = State.Ground
+    /// The first byte that says which family of sequences this one is in, such as `?`. 0 when there is none.
+    priv family: u8 = 0
+    priv params: Params = Params {}
+    priv osc: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// A character whose bytes are not all in: what they say so far, how many are missing, and what the next may be.
+    priv scalar: u32 = 0
+    priv missing: u64 = 0
+    priv low: u8 = 0
+    priv high: u8 = 0
+}
+
+/// A terminal that keeps at most `history` lines that have scrolled away.
+pub fn Terminal.new(rows: u16, cols: u16, history: u64) -> Terminal {
+    Terminal { screen: Screen.new(rows, cols, history) }
+}
+
+/// Takes what the program wrote, cut anywhere.
+pub fn Terminal.write(mut t: Terminal, bytes: [u8]) {
+    for byte in bytes {
+        if t.state == .Ground { t.ground(byte) } else { t.step(byte) }
+    }
+}
+
+/// The answers the program is owed since this was last asked.
+pub fn Terminal.take_replies(mut t: Terminal) -> std.bytes.Bytes { std.mem.take(mut t.replies) }
+
+/// Outside of any sequence. Bytes that are no UTF-8 are nothing at all, and what comes after them is read on its own.
+@inline
+priv fn Terminal.ground(mut t: Terminal, byte: u8) {
+    if t.missing > 0 {
+        if byte >= t.low && byte <= t.high {
+            t.scalar = (t.scalar << 6) | (byte & 0x3f).to_u32()
+            t.missing -= 1
+            t.low = 0x80
+            t.high = 0xbf
+            if t.missing == 0 { t.print(t.scalar) }
+            return
+        }
+        t.missing = 0
+    }
+    if byte < 0x80 {
+        if byte >= ' ' {
+            if byte != 0x7f { t.screen.draw(byte.to_u32()) }
+        } else if byte == 0x1b {
+            t.escape()
+        } else {
+            t.control(byte)
+        }
+    } else {
+        t.begin_character(byte)
+    }
+}
+
+/// The first byte of a character of several. The second is held to what keeps the character in the shortest form and
+/// inside Unicode.
+priv fn Terminal.begin_character(mut t: Terminal, byte: u8) {
+    t.low = 0x80
+    t.high = 0xbf
+    if byte >= 0xc2 && byte <= 0xdf {
+        t.missing = 1
+        t.scalar = (byte & 0x1f).to_u32()
+    } else if byte >= 0xe0 && byte <= 0xef {
+        t.missing = 2
+        t.scalar = (byte & 0x0f).to_u32()
+        if byte == 0xe0 { t.low = 0xa0 }
+        if byte == 0xed { t.high = 0x9f }
+    } else if byte >= 0xf0 && byte <= 0xf4 {
+        t.missing = 3
+        t.scalar = (byte & 0x07).to_u32()
+        if byte == 0xf0 { t.low = 0x90 }
+        if byte == 0xf4 { t.high = 0x8f }
+    }
+}
+
+/// A character of several bytes. U+0080 to U+009F are controls this terminal does not know, and U+FFFD stands for bytes
+/// somebody else could not read.
+priv fn Terminal.print(mut t: Terminal, scalar: u32) {
+    if scalar >= 0xa0 && scalar != 0xfffd { t.screen.draw(scalar) }
+}
+
+priv fn Terminal.control(mut t: Terminal, byte: u8) {
+    match byte {
+        0x08 => t.screen.grid.left(1),
+        0x09 => t.screen.grid.tab(),
+        0x0a | 0x0b | 0x0c => { let _ = t.screen.grid.line_feed() },
+        0x0d => t.screen.grid.set_col(0),
+        _ => (),
+    }
+}
+
+priv fn Terminal.escape(mut t: Terminal) {
+    t.state = .Escape
+    t.family = 0
+    t.params.clear()
+}
+
+/// Inside a sequence.
+priv fn Terminal.step(mut t: Terminal, byte: u8) {
+    if t.state == .Osc {
+        t.osc_byte(byte)
+        return
+    }
+    // Everywhere else ESC begins anew, and CAN and SUB end what there is.
+    if byte == 0x1b {
+        if t.state != .Escape { t.escape() }
+        return
+    }
+    if byte == 0x18 || byte == 0x1a {
+        t.state = .Ground
+        return
+    }
+    match t.state {
+        .Ground | .Osc | .Ignored => (),
+        .DcsIgnore => (),
+        .DcsBody => if byte == 0x9c { t.state = .Ground },
+        .DcsEntry | .DcsParam | .DcsMore => t.dcs(byte),
+        _ => if byte < ' ' {
+            t.control(byte)
+        } else if byte < 0x7f {
+            t.sequence(byte)
+        },
+    }
+}
+
+/// The printable bytes of an escape or a control sequence.
+priv fn Terminal.sequence(mut t: Terminal, byte: u8) {
+    match t.state {
+        .Escape => t.escape_byte(byte),
+        .EscapeMore => if byte >= '0' { t.state = .Ground },
+        .CsiIgnore => if byte >= '@' { t.state = .Ground },
+        _ => if byte >= '@' {
+            t.params.end()
+            t.csi(byte)
+            t.state = .Ground
+        } else if byte < '0' {
+            if t.family == 0 { t.family = byte }
+            t.state = .CsiMore
+        } else if t.state == .CsiMore {
+            t.state = .CsiIgnore
+        } else if byte <= '9' {
+            t.params.digit(byte - '0')
+            t.state = .CsiParam
+        } else if byte == ':' {
+            t.params.colon()
+            t.state = .CsiParam
+        } else if byte == ';' {
+            t.params.end()
+            t.state = .CsiParam
+        } else if t.state == .CsiEntry {
+            t.family = byte
+            t.state = .CsiParam
+        } else {
+            t.state = .CsiIgnore
+        },
+    }
+}
+
+priv fn Terminal.escape_byte(mut t: Terminal, byte: u8) {
+    t.state = .Ground
+    match byte {
+        '[' => t.state = .CsiEntry,
+        ']' => {
+            t.osc.clear()
+            t.state = .Osc
+        },
+        'P' => t.state = .DcsEntry,
+        'X' | '^' | '_' => t.state = .Ignored,
+        '7' => t.screen.save_cursor(),
+        '8' => t.screen.restore_cursor(),
+        '=' => t.screen.set_keypad(true),
+        '>' => t.screen.set_keypad(false),
+        'M' => t.screen.grid.reverse_line_feed(),
+        'c' => t.screen.reset(),
+        _ => if byte < '0' { t.state = .EscapeMore },
+    }
+}
+
+/// A device control string says nothing to this terminal. Only its end matters.
+priv fn Terminal.dcs(mut t: Terminal, byte: u8) {
+    if byte < ' ' || byte >= 0x7f { return }
+    if byte >= '@' {
+        t.state = .DcsBody
+    } else if byte < '0' {
+        t.state = .DcsMore
+    } else if t.state == .DcsMore || (t.state == .DcsParam && byte >= '<') {
+        t.state = .DcsIgnore
+    } else {
+        t.state = .DcsParam
+    }
+}
+
+priv fn Terminal.osc_byte(mut t: Terminal, byte: u8) {
+    match byte {
+        0x07 | 0x18 | 0x1a => {
+            t.end_osc()
+            t.state = .Ground
+        },
+        0x1b => {
+            t.end_osc()
+            t.escape()
+        },
+        _ => if byte >= ' ' && t.osc.len() < OSC_BYTES { t.osc.push_byte(byte) },
+    }
+}
+
+/// `0;title` sets the title and the icon's name, `2;title` the title. A title may hold semicolons of its own.
+priv fn Terminal.end_osc(mut t: Terminal) {
+    let said: [u8] = t.osc.view_of()
+    if said.len() >= 2 && (said[0] == '0' || said[0] == '2') && said[1] == ';' {
+        t.title = .Some(std.text.from_utf8_lossy(said[2..]))
+    }
+    // A long one leaves no memory behind.
+    if t.osc.cap() > 1024 { t.osc = std.bytes.Bytes.new() } else { t.osc.clear() }
+}
+
+/// A whole control sequence, `final` its last byte.
+priv fn Terminal.csi(mut t: Terminal, last: u8) {
+    if t.family == '?' {
+        match last {
+            'J' => t.erase_screen(),
+            'K' => t.erase_line(),
+            'h' => t.set_modes(true),
+            'l' => t.set_modes(false),
+            _ => (),
+        }
+        return
+    }
+    if t.family == ' ' && last == 'q' { t.screen.set_cursor_style(t.params.number(0, 0)) }
+    if t.family != 0 { return }
+    let count: u64 = t.params.number(0, 1)
+    match last {
+        '@' => t.screen.grid.insert_cells(count),
+        'A' => t.screen.grid.up(count),
+        'B' => t.screen.grid.down(count),
+        'C' => t.screen.grid.set_col(t.screen.grid.at.col + count),
+        'D' => t.screen.grid.left(count),
+        'E' => {
+            t.screen.grid.set_col(0)
+            t.screen.grid.down(count)
+        },
+        'F' => {
+            t.screen.grid.set_col(0)
+            t.screen.grid.up(count)
+        },
+        'G' | '`' => t.screen.grid.set_col(count - 1),
+        'H' | 'f' => t.screen.grid.go(Pos { row: count - 1, col: t.params.number(1, 1) - 1 }),
+        'J' => t.erase_screen(),
+        'K' => t.erase_line(),
+        'L' => t.screen.grid.insert_lines(count),
+        'M' => t.screen.grid.delete_lines(count),
+        'P' => t.screen.grid.delete_cells(count),
+        'S' => t.screen.grid.scroll_up(count),
+        'T' => t.screen.grid.scroll_down(count),
+        'X' => t.screen.grid.erase_cells(count, t.screen.attrs),
+        'b' => t.screen.draw_last(count),
+        'd' => t.screen.grid.set_row(count - 1),
+        'm' => t.screen.set_attrs(t.params),
+        'n' => t.answer(t.params.number(0, 0)),
+        'r' => t.screen.grid.set_region(count - 1, t.params.number(1, t.screen.grid.size.rows) - 1),
+        _ => (),
+    }
+}
+
+priv fn Terminal.erase_screen(mut t: Terminal) {
+    let attrs: Attrs = t.screen.attrs
+    match t.params.number(0, 0) {
+        0 => t.screen.grid.erase_below(attrs),
+        1 => t.screen.grid.erase_above(attrs),
+        2 => t.screen.grid.erase_all(attrs),
+        3 => if t.family == 0 { t.screen.grid.forget() },
+        _ => (),
+    }
+}
+
+priv fn Terminal.erase_line(mut t: Terminal) {
+    let attrs: Attrs = t.screen.attrs
+    match t.params.number(0, 0) {
+        0 => t.screen.grid.erase_right(attrs),
+        1 => t.screen.grid.erase_left(attrs),
+        2 => t.screen.grid.erase_line(attrs),
+        _ => (),
+    }
+}
+
+priv fn Terminal.set_modes(mut t: Terminal, on: bool) {
+    let at: u64 = 0
+    while t.params.next(mut at) is .Some((from, count)) {
+        if count == 1 { t.screen.set_mode(t.params.values[from], on) }
+    }
+}
+
+/// What the program asks of its terminal: whether it is well, and where the cursor is, counted from 1.
+priv fn Terminal.answer(mut t: Terminal, question: u64) {
+    if question == 5 { t.replies.push_str("\x1b[0n") }
+    if question == 6 {
+        let at: Pos = t.screen.cursor()
+        t.replies.push_str("\x1b[")
+        t.replies.push_u64(at.row + 1)
+        t.replies.push_byte(';')
+        t.replies.push_u64(at.col + 1)
+        t.replies.push_byte('R')
+    }
+}

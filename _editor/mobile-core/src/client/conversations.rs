@@ -3,14 +3,17 @@
 //! live behind a lock the JNI row functions read; every change is said as an [`Event::Rows`].
 
 use super::Client;
+use super::daemon::{Daemon, Way};
 use crate::bridge::{Event, RowChange};
 use crate::conversation::{Change, Conversation};
 use crate::net::sse::Frame;
 use crate::net::{Auth, HttpError};
+use crate::session::SessionError;
 use crate::wire::attach::{
     ATTACH, AgentTranscript, AttachFrame, AttachTurn, TRANSCRIPT, transcript_query,
 };
 use crate::wire::platform::RpcError;
+use crate::wire::transcript::TranscriptRow;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -18,206 +21,375 @@ use tokio::sync::watch;
 /// How many of the person's turns a page holds: a phone screen or two.
 const PAGE_TURNS: u32 = 10;
 
+/// A page or a stream that failed is asked for again after this, twice as long each time...
+const RETRY: Duration = Duration::from_secs(1);
+/// ...and never longer than this.
+const RETRY_MOST: Duration = Duration::from_secs(30);
+
+/// A conversation the app has open.
 pub(super) struct Open {
     pub(super) rows: Arc<Mutex<Conversation>>,
     pub(super) task: tokio::task::JoinHandle<()>,
-    /// The agent's current run as the board last saw it.
-    pub(super) runs: watch::Sender<Option<String>>,
+    pub(super) wanted: Arc<watch::Sender<Wanted>>,
+    /// The sandbox whose daemon it is followed on; none for a recorded one.
+    pub(super) sandbox: Option<String>,
+}
+
+impl Open {
+    /// The app let it go: nothing more is said of it.
+    pub(super) fn close(self) {
+        self.task.abort();
+        if let Ok(mut held) = self.rows.lock() {
+            held.closed = true;
+        }
+    }
+}
+
+/// What the task that follows a conversation is to look at.
+#[derive(Debug, Clone)]
+pub(super) struct Wanted {
+    /// The agent's run as the board last saw it, or as a send started it.
+    pub(super) run: Option<String>,
+    /// Moves with each word about the run: the same one said again counts, since a send says it.
+    pub(super) version: u64,
+    /// Moves when the rows may lack a run nobody here followed: the newest page is read again.
+    pub(super) missed: u64,
+}
+
+impl Default for Wanted {
+    fn default() -> Self {
+        Wanted {
+            // The board knows whether a run is going, and until it says, an attach is worth one try.
+            run: Some(String::new()),
+            version: 0,
+            missed: 0,
+        }
+    }
+}
+
+impl Wanted {
+    pub(super) fn hears(&mut self, run: Option<String>) {
+        self.run = run;
+        self.version += 1;
+    }
 }
 
 pub(super) fn page_key(sandbox: &str, agent: &str) -> String {
     format!("conversation:{sandbox}:{agent}")
 }
 
-/// How one attach ended.
+pub(super) fn page_path(agent: &str, before: Option<u64>) -> String {
+    format!(
+        "{}{}",
+        TRANSCRIPT.path_with(&[("id", agent)]),
+        transcript_query(before, Some(PAGE_TURNS))
+    )
+}
+
+/// How an attach ended.
 enum Attached {
     /// The run finished and every frame came.
     Ended,
     /// No run is live (the daemon says NOT_FOUND).
     Idle,
-    /// The stream dropped mid-run.
+    /// Another run than the one whose rows stream here: that one ended with nobody listening, and its last rows are in
+    /// the record.
+    Behind,
+    /// The stream dropped before the run's end.
     Dropped(String),
 }
 
-pub(super) async fn follow(
+impl Client {
+    /// Tells the app which of `agent`'s rows changed. The rows' lock is held, so the app hears the changes in the order
+    /// they were made. A conversation it let go says nothing more.
+    pub(super) fn say_rows(&self, agent: &str, held: &Conversation, change: Change) {
+        if held.closed {
+            return;
+        }
+        self.emit(Event::Rows {
+            agent: agent.to_owned(),
+            count: held.len() as u32,
+            change: row_change(change),
+            live: held.live(),
+            more: held.more(),
+        });
+    }
+
+    /// Starts following `agent`'s conversation; `again` where its rows are there already.
+    pub(super) fn follow(
+        &'static self,
+        sandbox: String,
+        agent: String,
+        rows: Arc<Mutex<Conversation>>,
+        wanted: &watch::Sender<Wanted>,
+        again: bool,
+    ) -> tokio::task::JoinHandle<()> {
+        let follower = Follower {
+            client: self,
+            sandbox,
+            agent,
+            rows,
+            wanted: wanted.subscribe(),
+            paged: again,
+            stale: again,
+            missed: 0,
+            acted: None,
+            dropped: false,
+            pause: RETRY,
+        };
+        self.spawn(follower.run(again))
+    }
+}
+
+/// What the task that follows a conversation knows.
+struct Follower {
     client: &'static Client,
     sandbox: String,
     agent: String,
     rows: Arc<Mutex<Conversation>>,
-    mut runs: watch::Receiver<Option<String>>,
-) {
-    let say = |rows: &Conversation, change: Change| {
-        client.emit(Event::Rows {
-            agent: agent.clone(),
-            count: rows.len() as u32,
-            change: row_change(change),
-            live: rows.live(),
-            more: rows.more(),
-        });
-    };
-    let kept: Option<AgentTranscript> =
-        client.stored(|store| store.get_json(&page_key(&sandbox, &agent)));
-    if let Some(page) = kept
-        && let Ok(mut held) = rows.lock()
-    {
-        let change = held.reset(page);
-        say(&held, change);
+    wanted: watch::Receiver<Wanted>,
+    /// The newest page has been read.
+    paged: bool,
+    /// That page is to be read again.
+    stale: bool,
+    /// The word it last heard of rows it may lack ([`Wanted::missed`]).
+    missed: u64,
+    /// The word about the run it last acted on ([`Wanted::version`]).
+    acted: Option<u64>,
+    /// The last stream dropped: its run is attached to again.
+    dropped: bool,
+    pause: Duration,
+}
+
+impl Follower {
+    async fn run(mut self, again: bool) {
+        if !again {
+            self.show_kept();
+        }
+        let client = self.client;
+        // allow(product-polling): the loop waits on events (the daemon becoming known, the board's runs); its only sleeps are retry backoff after a failed read or a dropped stream, doubling to 30 s
+        loop {
+            // Listening before the look, so a session minted between the two is not missed.
+            let mut known = std::pin::pin!(client.daemon_known.notified());
+            known.as_mut().enable();
+            let pause = self.step().await;
+            tokio::select! {
+                // A new session is news only to one that waits for it. To one whose call failed it may be the session that
+                // call minted, and was refused with as well.
+                () = known, if pause.is_none() => {}
+                changed = self.wanted.changed() => if changed.is_err() {
+                    return;
+                },
+                () = tokio::time::sleep(pause.unwrap_or_default()), if pause.is_some() => continue,
+            }
+            // Something changed: it is looked at now, and a failure after it is a new one.
+            self.pause = RETRY;
+        }
     }
-    let mut paged = false;
-    let mut retry = Duration::from_secs(1);
-    // allow(product-polling): the loop waits on events (the daemon becoming known, the board's runs); its only sleeps are retry backoff after a failed read or a dropped stream, doubling to 30 s
-    loop {
-        // Listening before the look, so a session minted between the two is not missed.
-        let mut known = std::pin::pin!(client.daemon_known.notified());
-        known.as_mut().enable();
-        let Some((base, token)) = client.daemon(&sandbox).await else {
+
+    /// Does what there is to do; how long until it has to be done again, or none when only a change brings more.
+    async fn step(&mut self) -> Option<Duration> {
+        let client = self.client;
+        loop {
             // The link has not minted a session yet: it says when it has (link.rs), or it has said why not.
-            known.await;
-            continue;
-        };
-        if !paged {
-            let url = format!(
-                "{base}{}{}",
-                TRANSCRIPT.path_with(&[("id", &agent)]),
-                transcript_query(None, Some(PAGE_TURNS))
-            );
-            match client
-                .http
-                .json::<AgentTranscript>(
-                    reqwest::Method::GET,
-                    &url,
-                    Auth::Bearer(&token),
-                    &[],
-                    None::<&()>,
-                )
-                .await
-            {
-                Ok(answer) => {
-                    client
-                        .stored(|store| store.put_json(&page_key(&sandbox, &agent), &answer.value));
-                    if let Ok(mut held) = rows.lock() {
-                        let change = held.reset(answer.value);
-                        say(&held, change);
-                    }
-                    paged = true;
-                }
-                // Nobody has spoken to their assistant yet, so there is nothing to page: an empty conversation, read
-                // again once a run starts in it. (Known to run already, it is a page like any other, asked for again.)
-                Err(HttpError::Status { status: 404, .. })
-                    if client.assistant(&sandbox).as_ref() == Some(&agent)
-                        && runs.borrow().as_deref().is_none_or(str::is_empty) =>
+            client.daemon(&self.sandbox).await?;
+            let wanted = self.wanted.borrow_and_update().clone();
+            if wanted.missed != self.missed {
+                self.missed = wanted.missed;
+                self.stale = true;
+            }
+            // A run that dropped is picked up first: the record holds nothing of it until it ends, and a page would take
+            // its rows away.
+            if !self.dropped && (!self.paged || self.stale) {
+                match client
+                    .get(&self.sandbox, Way::Held, &page_path(&self.agent, None))
+                    .await
                 {
-                    if let Ok(mut held) = rows.lock()
-                        && held.is_empty()
+                    Ok(page) => {
+                        self.show(page);
+                        self.paged = true;
+                        self.stale = false;
+                        self.pause = RETRY;
+                    }
+                    // Nobody has spoken to their assistant yet, so there is nothing to page: an empty conversation, read
+                    // again once a run starts in it. (Known to run already, it is a page like any other, asked for again.)
+                    Err(SessionError::Http(HttpError::Status { status: 404, .. }))
+                        if wanted.run.as_deref().is_none_or(str::is_empty)
+                            && client.assistant(&self.sandbox).as_ref() == Some(&self.agent) =>
                     {
-                        let change = held.local(Vec::new());
-                        say(&held, change);
+                        if let Ok(mut held) = self.rows.lock()
+                            && held.is_empty()
+                        {
+                            let change = held.local(Vec::new());
+                            client.say_rows(&self.agent, &held, change);
+                        }
+                        return None;
                     }
-                    if runs.changed().await.is_err() {
-                        return;
-                    }
-                    continue;
-                }
-                Err(error) => {
-                    log::info!("conversation {agent}: {error}");
-                    tokio::time::sleep(retry).await;
-                    retry = (retry * 2).min(Duration::from_secs(30));
-                    continue;
+                    Err(error) => return Some(self.failed(&error.to_string())),
                 }
             }
-        }
-        let wanted = runs.borrow_and_update().clone();
-        let (held_run, live) = rows
-            .lock()
-            .map(|held| (held.run().map(str::to_owned), held.live()))
-            .unwrap_or_default();
-        if wanted.is_some() && !(live && held_run == wanted) {
-            match attach(client, &base, &token, &agent, held_run, &rows, &say).await {
+            if !self.dropped && (wanted.run.is_none() || self.acted == Some(wanted.version)) {
+                return None;
+            }
+            match self.attach().await {
                 Attached::Dropped(why) => {
-                    log::info!("conversation {agent}: {why}");
-                    tokio::time::sleep(retry).await;
-                    retry = (retry * 2).min(Duration::from_secs(30));
-                    continue;
+                    self.dropped = true;
+                    return Some(self.failed(&why));
                 }
-                Attached::Ended | Attached::Idle => retry = Duration::from_secs(1),
+                Attached::Behind => {
+                    self.dropped = false;
+                    self.stale = true;
+                }
+                Attached::Ended | Attached::Idle => {
+                    self.dropped = false;
+                    self.acted = Some(wanted.version);
+                    self.pause = RETRY;
+                    // It ended while nobody listened: the record has it whole.
+                    if self.rows.lock().is_ok_and(|held| held.live()) {
+                        self.stale = true;
+                    }
+                }
             }
         }
-        if runs.changed().await.is_err() {
+    }
+
+    fn failed(&mut self, why: &str) -> Duration {
+        log::info!("conversation {}: {why}", self.agent);
+        let pause = self.pause;
+        self.pause = (pause * 2).min(RETRY_MOST);
+        pause
+    }
+
+    /// The conversation as it was last here, before anything answers: its kept page, and the messages that have not gone
+    /// out yet.
+    fn show_kept(&self) {
+        let client = self.client;
+        let page: Option<AgentTranscript> =
+            client.stored(|store| store.get_json(&page_key(&self.sandbox, &self.agent)));
+        let waiting = client.outbox(&self.sandbox);
+        let Ok(mut held) = self.rows.lock() else {
             return;
+        };
+        if let Some(page) = page {
+            let change = held.reset(page);
+            client.say_rows(&self.agent, &held, change);
+        }
+        for outgoing in waiting {
+            if outgoing.agent == self.agent && !held.awaits(&outgoing.message_id) {
+                let change = held.sent(outgoing.row());
+                client.say_rows(&self.agent, &held, change);
+            }
+        }
+    }
+
+    /// Keeps the newest page and puts it on screen. The first one read replaces the kept one whole; after that only what
+    /// differs changes, so a reader's place in the older rows holds.
+    fn show(&self, page: AgentTranscript) {
+        let client = self.client;
+        client.stored(|store| store.put_json(&page_key(&self.sandbox, &self.agent), &page));
+        let Ok(mut held) = self.rows.lock() else {
+            return;
+        };
+        let changes = if self.paged {
+            held.renewed(page)
+        } else {
+            vec![held.reset(page)]
+        };
+        for change in changes {
+            client.say_rows(&self.agent, &held, change);
+        }
+    }
+
+    /// Streams the agent's newest run into its rows until it ends or drops.
+    async fn attach(&self) -> Attached {
+        self.client
+            .on_daemon(&self.sandbox, Way::Held, |daemon| self.attach_as(daemon))
+            .await
+            .unwrap_or_else(|error| Attached::Dropped(error.to_string()))
+    }
+
+    async fn attach_as(&self, daemon: Daemon) -> Result<Attached, HttpError> {
+        let body = AttachTurn {
+            conversation_id: self.agent.clone(),
+            run: self
+                .rows
+                .lock()
+                .ok()
+                .and_then(|held| held.run().map(str::to_owned)),
+        };
+        let mut ended = None;
+        let streamed = self
+            .client
+            .http
+            .events::<AttachFrame>(
+                reqwest::Method::POST,
+                &format!("{}{}", daemon.base, ATTACH.path),
+                Auth::Bearer(&daemon.token),
+                Some(&body),
+                |frame| {
+                    ended = match self.rows.lock() {
+                        Ok(mut held) => self.taken(&mut held, frame),
+                        Err(_) => Some(Attached::Ended),
+                    };
+                    ended.is_none()
+                },
+            )
+            .await;
+        match (ended, streamed) {
+            (Some(ended), _) => Ok(ended),
+            (None, Ok(())) => Ok(Attached::Dropped("the stream closed before its end".into())),
+            (None, Err(HttpError::Status { status: 404, .. })) => Ok(Attached::Idle),
+            (None, Err(error)) => Err(error),
+        }
+    }
+
+    /// Takes one frame into the rows; how the attach ended, where the frame ends it.
+    fn taken(
+        &self,
+        held: &mut Conversation,
+        frame: Result<Frame<AttachFrame>, serde_json::Error>,
+    ) -> Option<Attached> {
+        let say = |held: &Conversation, changes: Vec<Change>| {
+            for change in changes {
+                self.client.say_rows(&self.agent, held, change);
+            }
+        };
+        match frame {
+            Ok(Frame::Message(AttachFrame::Attached { run, rows, .. })) => {
+                if held.live() && held.run().is_some_and(|before| before != run) {
+                    return Some(Attached::Behind);
+                }
+                let changes = held.attached(run, rows);
+                say(held, changes);
+                None
+            }
+            Ok(Frame::Message(AttachFrame::Patch { patch, .. })) => {
+                let changes = held.apply(patch);
+                say(held, changes);
+                None
+            }
+            Ok(Frame::Message(AttachFrame::End) | Frame::Done(_)) => {
+                let change = held.ended();
+                say(held, vec![change]);
+                Some(Attached::Ended)
+            }
+            Ok(Frame::Message(_)) => None,
+            Ok(Frame::Error(error)) => {
+                let error: Option<RpcError> = serde_json::from_value(error).ok();
+                Some(match error {
+                    Some(error) if error.code == "NOT_FOUND" => Attached::Idle,
+                    other => Attached::Dropped(format!("the stream threw: {other:?}")),
+                })
+            }
+            Err(error) => {
+                log::info!("an attach frame did not read: {error}");
+                None
+            }
         }
     }
 }
 
-async fn attach(
-    client: &Client,
-    base: &str,
-    token: &str,
-    agent: &str,
-    run: Option<String>,
-    rows: &Mutex<Conversation>,
-    say: &(dyn Fn(&Conversation, Change) + Sync),
-) -> Attached {
-    let body = AttachTurn {
-        conversation_id: agent.to_owned(),
-        run,
-    };
-    let mut ended = None;
-    let streamed = client
-        .http
-        .events::<AttachFrame>(
-            reqwest::Method::POST,
-            &format!("{base}{}", ATTACH.path),
-            Auth::Bearer(token),
-            Some(&body),
-            |frame| {
-                let Ok(mut held) = rows.lock() else {
-                    return false;
-                };
-                match frame {
-                    Ok(Frame::Message(AttachFrame::Attached { run, rows, .. })) => {
-                        for change in held.attached(run, rows) {
-                            say(&held, change);
-                        }
-                        true
-                    }
-                    Ok(Frame::Message(AttachFrame::Patch { patch, .. })) => {
-                        for change in held.apply(patch) {
-                            say(&held, change);
-                        }
-                        true
-                    }
-                    Ok(Frame::Message(AttachFrame::End) | Frame::Done(_)) => {
-                        let change = held.ended();
-                        say(&held, change);
-                        ended = Some(Attached::Ended);
-                        false
-                    }
-                    Ok(Frame::Error(error)) => {
-                        let error: Option<RpcError> = serde_json::from_value(error).ok();
-                        ended = Some(match error {
-                            Some(error) if error.code == "NOT_FOUND" => Attached::Idle,
-                            other => Attached::Dropped(format!("the stream threw: {other:?}")),
-                        });
-                        false
-                    }
-                    Ok(Frame::Message(_)) => true,
-                    Err(error) => {
-                        log::info!("an attach frame did not read: {error}");
-                        true
-                    }
-                }
-            },
-        )
-        .await;
-    match (ended, streamed) {
-        (Some(ended), _) => ended,
-        (None, Ok(())) => Attached::Dropped("the stream closed before its end".into()),
-        (None, Err(HttpError::Status { status: 404, .. })) => Attached::Idle,
-        (None, Err(error)) => Attached::Dropped(error.to_string()),
-    }
-}
-
-pub(super) fn row_change(change: Change) -> RowChange {
+fn row_change(change: Change) -> RowChange {
     let both = |at: usize, count: usize| (at as u32, count as u32);
     match change {
         Change::Reset => RowChange::Reset,
@@ -236,22 +408,12 @@ pub(super) fn row_change(change: Change) -> RowChange {
     }
 }
 
-fn said(client: &'static Client, agent: &str, held: &Conversation, change: Change) {
-    client.emit(Event::Rows {
-        agent: agent.to_owned(),
-        count: held.len() as u32,
-        change: row_change(change),
-        live: held.live(),
-        more: held.more(),
-    });
-}
-
 /// The rows as they stand, for a screen that starts from none. Nothing while there are none: those are on their way.
 pub(super) fn said_again(client: &'static Client, agent: &str, rows: &Mutex<Conversation>) {
     if let Ok(held) = rows.lock()
         && !held.is_empty()
     {
-        said(client, agent, &held, Change::Reset);
+        client.say_rows(agent, &held, Change::Reset);
     }
 }
 
@@ -264,7 +426,7 @@ pub(super) fn fold(client: &'static Client, agent: &str, index: usize, part: u32
         return;
     };
     if let Some(change) = held.fold(index, part) {
-        said(client, agent, &held, change);
+        client.say_rows(agent, &held, change);
     }
 }
 
@@ -286,7 +448,7 @@ pub(super) fn settle(client: &'static Client, locale: &str, steps: bool, offset_
         if let Ok(mut held) = rows.lock()
             && let Some(change) = held.redraw()
         {
-            said(client, &agent, &held, change);
+            client.say_rows(&agent, &held, change);
         }
     }
 }
@@ -296,11 +458,11 @@ pub(super) fn specimen(
     client: &'static Client,
     agent: &str,
     rows: &Arc<Mutex<Conversation>>,
-    specimen: Vec<crate::wire::transcript::TranscriptRow>,
+    specimen: Vec<TranscriptRow>,
 ) {
     if let Ok(mut held) = rows.lock() {
         let change = held.local(specimen);
-        said(client, agent, &held, change);
+        client.say_rows(agent, &held, change);
     }
 }
 
@@ -315,15 +477,7 @@ pub(super) async fn fixture(
     stream_delay_ms: u64,
 ) {
     use crate::conversation::fixture::{Stream, inflate};
-    let say = |held: &Conversation, change: Change| {
-        client.emit(Event::Rows {
-            agent: agent.clone(),
-            count: held.len() as u32,
-            change: row_change(change),
-            live: held.live(),
-            more: held.more(),
-        });
-    };
+    let say = |held: &Conversation, change: Change| client.say_rows(&agent, held, change);
     let Ok((inflated, spec)) = inflate(&json, count) else {
         return;
     };

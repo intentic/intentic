@@ -1,0 +1,243 @@
+/// A client and a server with a network between them that loses, reorders, repeats and damages packets, and a clock that
+/// only moves when both have nothing to do. The same seed is the same run.
+namespace quic
+
+@derive(Copy)
+pub struct Weather {
+    pub latency: u64 = 5_000_000
+    /// How much longer than that a packet may take, which is what reorders them.
+    pub jitter: u64 = 0
+    /// Of a thousand packets.
+    pub lost: u64 = 0
+    pub twice: u64 = 0
+    pub damaged: u64 = 0
+}
+
+pub struct Flight { due: u64, to_server: bool, from: std.sys.SocketAddr, to: std.sys.SocketAddr, bytes: Vec<u8>, ecn: u8 }
+
+pub linear struct World {
+    pub client: Endpoint
+    pub server: Endpoint
+    pub now: u64
+    pub air: Vec<Flight>
+    pub weather: Weather
+    pub chance: u64
+    /// Where the client's packets seem to come from: what a NAT in between makes of them.
+    pub client_seen_as: std.sys.SocketAddr
+    /// Nothing gets through any more.
+    pub cut: bool
+    pub packets: u64
+    /// Bytes put on the network by the server.
+    pub server_bytes: u64
+    /// Each side's name for the connection `joined` made.
+    pub at_client: Conn
+    pub at_server: Conn
+    pub alpn: str
+}
+
+pub const CLIENT_AT: std.sys.SocketAddr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 40000 }
+pub const SERVER_AT: std.sys.SocketAddr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 443 }
+
+pub fn identity_text(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("_shared/quic/tests/identity/$name") ?? "" }
+
+/// A certificate of the tests', in a slot of its own.
+pub fn identity(name: str) -> awslc.tls.CertificateSlot needs { awslc.tls.Native, std.sys.Fs } fails { awslc.tls.PairRefused } {
+    let slot = awslc.tls.CertificateSlot.new()
+    errdefer awslc.tls.CertificateSlot.release(move slot)
+    slot.replace(identity_text("$name.pem"), identity_text("$name.key"))?
+    move slot
+}
+
+pub fn server_tls(name: str, alpn: str) -> awslc.tls.Config needs { awslc.tls.Native, std.sys.Fs } fails { awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let shown = identity(name)?
+    defer awslc.tls.CertificateSlot.release(move shown)
+    awslc.tls.Config.server(shown, awslc.tls.ServerOptions { alpn: [alpn.clone()] })?
+}
+
+pub fn client_tls(root: str, alpn: str) -> awslc.tls.Config needs { awslc.tls.Native, std.sys.Fs } fails { awslc.tls.Misconfigured } {
+    let roots: Vec<Vec<u8>> = [std.bytes.of_str(identity_text("$root.pem"))]
+    awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: [alpn.clone()], bundled_roots: false, extra_roots: move roots })?
+}
+
+pub fn world(limits: Limits, weather: Weather, seed: u64) -> World needs { Native } fails { Refusal } {
+    World {
+        client: Endpoint.new(Limits {})?
+        server: Endpoint.new(limits)?
+        now: SECOND
+        air: []
+        weather
+        chance: seed | 1
+        client_seen_as: CLIENT_AT
+        cut: false
+        packets: 0
+        server_bytes: 0
+        at_client: Conn { slot: 0, generation: 0 }
+        at_server: Conn { slot: 0, generation: 0 }
+        alpn: "echo"
+    }
+}
+
+/// A world whose client has shaken hands with its server.
+pub fn joined(limits: Limits, config: Config, weather: Weather, seed: u64) -> World
+needs { Native, awslc.tls.Native, std.sys.Fs } fails { Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    joined_over("echo", limits, config, weather, seed)?
+}
+
+pub fn joined_over(alpn: str, limits: Limits, config: Config, weather: Weather, seed: u64) -> World
+needs { Native, awslc.tls.Native, std.sys.Fs } fails { Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let w = world(limits, weather, seed)?
+    w.alpn = alpn.clone()
+    errdefer world_free(move w)
+    world_serve(mut w, "server", config)?
+    w.at_client = world_dial(mut w, "root", "localhost", config)?
+    let _ = world_run(mut w, 20 * SECOND, { mut w, at_server, event =>
+        if at_server && event is .Connected { conn } { w.at_server = conn }
+        w.server.is_open(w.at_server) && w.client.is_open(w.at_client) && at_server
+    })
+    move w
+}
+
+pub fn world_serve(mut w: World, name: str, config: Config) needs { Native, awslc.tls.Native, std.sys.Fs } fails { Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let shown = server_tls(name, w.alpn)?
+    defer awslc.tls.Config.release(move shown)
+    w.server.serve(shown, config)?
+}
+
+pub fn world_dial(mut w: World, root: str, name: str, config: Config) -> Conn needs { Native, awslc.tls.Native, std.sys.Fs } fails { Refusal, awslc.tls.Misconfigured } {
+    let trusts = client_tls(root, w.alpn)?
+    defer awslc.tls.Config.release(move trusts)
+    w.client.connect(trusts, config, name, CLIENT_AT, SERVER_AT, w.now)?
+}
+
+/// Bytes nobody would send by mistake.
+pub fn pattern(len: u64, seed: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(len)
+    let state = seed | 1
+    for _ in 0..len {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        out.push((state >> 56).to_u8())
+    }
+    out
+}
+
+/// Reads all there is.
+pub fn drain(mut e: Endpoint, conn: Conn, stream: u64, mut into: Vec<u8>) -> End needs { Native } fails { Refusal } {
+    let buffer: [u8; 4096] = [0; 4096]
+    loop {
+        let got = e.read(conn, stream, mut buffer)?
+        into.append_copy(buffer[..got.bytes].to_vec())
+        if got.end != End.Open || got.bytes == 0 { return got.end }
+    }
+}
+
+/// Writes from `sent` on as much as there is room for, then the end. Answers how much has been written in all.
+pub fn feed(mut e: Endpoint, conn: Conn, stream: u64, data: Vec<u8>, sent: u64) -> u64 needs { Native } fails { Refusal } {
+    let at = sent + e.write(conn, stream, data[sent..])?
+    if at == data.len() { e.finish(conn, stream)? }
+    at
+}
+
+pub fn world_free(move w: World) needs { Native } {
+    let World { client, server, .. } = move w
+    Endpoint.free(move client)
+    Endpoint.free(move server)
+}
+
+/// A number below `most`, the next of the seed's.
+pub fn world_chance(mut w: World, most: u64) -> u64 {
+    w.chance = w.chance.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+    if most == 0 { 0 } else { (w.chance >> 33) % most }
+}
+
+/// Puts what both sides have to send in the air. Answers whether there was anything.
+pub fn world_send(mut w: World) -> bool needs { Native } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.zeroed(65536)
+    let any = false
+    for to_server in [true, false] {
+        loop {
+            let next = if to_server {
+                w.client.transmit(mut out.slice_mut(0, 65536), w.now)
+            } else {
+                w.server.transmit(mut out.slice_mut(0, 65536), w.now)
+            }
+            let .Some(sent) = next else { break }
+            any = true
+            let at: u64 = 0
+            while at < sent.bytes {
+                let end = if sent.bytes - at < sent.segment { sent.bytes } else { at + sent.segment }
+                world_launch(mut w, to_server, sent, out.view_range(at, end))
+                at = end
+            }
+        }
+    }
+    any
+}
+
+pub fn world_launch(mut w: World, to_server: bool, sent: Sent, bytes: [u8]) {
+    w.packets += 1
+    if !to_server { w.server_bytes += bytes.len() }
+    if w.cut || world_chance(mut w, 1000) < w.weather.lost { return }
+    let copies: u64 = if world_chance(mut w, 1000) < w.weather.twice { 2 } else { 1 }
+    for _ in 0..copies {
+        let packet = bytes.to_vec()
+        if world_chance(mut w, 1000) < w.weather.damaged {
+            let at = world_chance(mut w, packet.len())
+            packet[at] = packet[at] ^ (1u8 << world_chance(mut w, 8).to_u8())
+        }
+        let due = w.now + w.weather.latency + world_chance(mut w, w.weather.jitter)
+        let from = if to_server { w.client_seen_as } else { SERVER_AT }
+        w.air.push(Flight { due, to_server, from, to: sent.to, bytes: move packet, ecn: sent.ecn })
+    }
+}
+
+/// Moves the clock to the next thing due, no further than `end`, and does it. False when nothing is due by then.
+pub fn world_wait(mut w: World, end: u64) -> bool needs { Native } {
+    let due = NEVER
+    for flight in w.air { if flight.due < due { due = flight.due } }
+    for timeout in [w.client.next_timeout() ?? NEVER, w.server.next_timeout() ?? NEVER] { if timeout < due { due = timeout } }
+    if due > end || due == NEVER {
+        if end != NEVER { w.now = end }
+        return false
+    }
+    if due > w.now { w.now = due }
+    let still: Vec<Flight> = []
+    let landed: Vec<Flight> = []
+    let air = std.mem.replace(mut w.air, [])
+    for flight in move air { if flight.due <= w.now { landed.push(move flight) } else { still.push(move flight) } }
+    w.air = move still
+    for flight in landed {
+        let len = flight.bytes.len()
+        if flight.to_server {
+            w.server.receive(flight.bytes, len, flight.from, flight.to, flight.ecn, w.now)
+        } else if flight.to == w.client_seen_as {
+            w.client.receive(flight.bytes, len, flight.from, CLIENT_AT, flight.ecn, w.now)
+        }
+    }
+    w.client.expire(w.now)
+    w.server.expire(w.now)
+    true
+}
+
+/// Lets everything in the air land, and nothing leave.
+pub fn world_land(mut w: World) needs { Native } { while w.air.len() > 0 && world_wait(mut w, NEVER) {} }
+
+/// Runs the world for `span`, handing `app` each event with whose it is; it stops when `app` answers true.
+pub fn world_run(mut w: World, span: u64, app: (mut World, bool, Event) -> bool fails E) -> bool needs { Native } fails E {
+    let end = w.now + span
+    loop {
+        loop {
+            let event = w.client.poll()
+            if event is .Some(what) {
+                if app(mut w, false, what)? { return true }
+                continue
+            }
+            let event = w.server.poll()
+            if event is .Some(what) {
+                if app(mut w, true, what)? { return true }
+                continue
+            }
+            if !world_send(mut w) { break }
+        }
+        if !world_wait(mut w, end) { return false }
+    }
+}

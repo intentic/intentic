@@ -1,0 +1,58 @@
+namespace remoted.media.wayland.pod
+
+test "an object reads back with choices as their default" {
+    let pod: std.bytes.Bytes = object(OBJECT_FORMAT, PARAM_ENUM_FORMAT, [
+        one(FORMAT_MEDIA_TYPE, .Id(MEDIA_TYPE_VIDEO)),
+        choice(FORMAT_VIDEO_FORMAT, CHOICE_ENUM, [.Id(VIDEO_FORMAT_BGRX), .Id(VIDEO_FORMAT_BGRX), .Id(VIDEO_FORMAT_RGBX)]),
+        choice(FORMAT_VIDEO_SIZE, CHOICE_RANGE, [.Rect(1920, 1080), .Rect(1, 1), .Rect(8192, 8192)]),
+        one(FORMAT_VIDEO_MODIFIER, .Long(-1)),
+    ])
+    assert pod.len() % 8 == 0
+    assert u32_at(pod, 0) == .Some((pod.len() - 8).to_u32())
+    let read: Vec<Read> = properties(pod)
+    assert read.len() == 4
+    assert read[0].key == FORMAT_MEDIA_TYPE && read[0].number() == .Some(MEDIA_TYPE_VIDEO)
+    assert read[1].kind == TYPE_ID && read[1].number() == .Some(VIDEO_FORMAT_BGRX)
+    assert read[2].pair() == .Some((1920, 1080))
+    assert read[3].pair() == .Some((u32.MAX, u32.MAX))
+}
+
+test "a value is padded to eight bytes" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    Setting.One(.Id(2)).put(mut out)
+    assert out.into_vec() == [4, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
+    let more: std.bytes.Bytes = std.bytes.Bytes.new()
+    Setting.Choice { kind: CHOICE_FLAGS, of: [.Int(6)] }.put(mut more)
+    // Size 20 (kind, flags, the child's header, one number), type Choice, then 4 bytes of padding.
+    assert more.view_range(0, 8) == [20, 0, 0, 0, 19, 0, 0, 0]
+    assert more.len() == 32
+}
+
+/// The same bytes with one of them another, or cut short.
+fn spoilt(pod: [u8], at: u64, by: u8) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(pod.len())
+    out.push_bytes(pod)
+    if by == 0 { out.truncate(at) } else { out[at] = out[at] ^ by }
+    out
+}
+
+test "whatever a compositor sends for an object is read without a fault" {
+    let pod: Vec<u8> = object(OBJECT_FORMAT, 4, [
+        one(FORMAT_VIDEO_FORMAT, .Id(8)), choice(FORMAT_VIDEO_SIZE, CHOICE_RANGE, [.Rect(9, 7), .Rect(1, 1)]), one(FORMAT_VIDEO_MODIFIER, .Long(3)),
+    ]).into_vec()
+    for at in 0..pod.len() {
+        for by in [0u8, 1, 4, 0x7f, 0x80, 0xff] {
+            for read in properties(spoilt(pod, at, by)) {
+                assert read.body.len() <= pod.len()
+                let _ = (read.number(), read.pair())
+            }
+        }
+    }
+    // A size that is as large as it can be, in each place there is one.
+    for at in [0u64, 24, 40, 56] {
+        let wild: Vec<u8> = spoilt(pod, 0, 1)
+        for i in 0..4 { wild[at + i] = 0xff }
+        assert properties(wild).len() <= 3
+    }
+    assert properties([]).is_empty()
+}

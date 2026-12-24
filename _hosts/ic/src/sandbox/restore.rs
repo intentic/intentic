@@ -1,7 +1,8 @@
 use crate::docker;
 use crate::sandbox::lock;
+use crate::sandbox::remove::listed;
 use crate::sandbox::trash::GRACE_DAYS;
-use crate::sandbox::{days_left, list_slugs, trash};
+use crate::sandbox::{container_of, days_left, trash};
 use crate::ui;
 use crate::util::{bail, plural, Result};
 
@@ -28,6 +29,22 @@ pub fn run(args: Args) -> Result<()> {
     // Anything past its window is gone before it can be offered: listing it would promise a recovery this
     // device can no longer perform.
     trash::sweep();
+    let live = listed("Nothing was restored.")?;
+    // A restore that was killed after the sandbox had its name back left it here and stopped, with nothing in the trash.
+    if let Some(named) = args
+        .slug
+        .as_ref()
+        .filter(|named| live.contains(named) && stopped(named))
+    {
+        bail!(
+            "{}",
+            ui::explain(
+                &format!("{named} is already on this device, but it is stopped."),
+                Some("it holds the same /work the removed one left behind, so there is nothing to bring back."),
+                Some(&format!("ic sandbox start {named}")),
+            )
+        );
+    }
 
     let recoverable = trash::list();
     if recoverable.is_empty() {
@@ -57,7 +74,7 @@ pub fn run(args: Args) -> Result<()> {
 
     // Checked before the lookup: a live slug is deliberately absent from the trash listing, so asking there first
     // would answer "not recoverable" to somebody whose sandbox is simply already back.
-    if list_slugs().iter().any(|live| live == &slug) {
+    if live.contains(&slug) {
         bail!(
             "{}",
             ui::explain(
@@ -117,6 +134,16 @@ pub fn run(args: Args) -> Result<()> {
             )
         );
     }
+    if stopped(&slug) {
+        bail!(
+            "{}",
+            ui::explain(
+                &format!("{slug} is restored, but it did not start."),
+                Some("docker would not start its container. Its /work and /history are as they were."),
+                Some(&format!("ic sandbox start {slug}")),
+            )
+        );
+    }
     ui::done(&format!(
         "{slug} is restored. Its /work and /history are as they were."
     ));
@@ -130,6 +157,14 @@ pub fn run(args: Args) -> Result<()> {
         "intentic: if the browser can't reach it, run 'ic sandbox doctor {slug}'."
     ));
     Ok(())
+}
+
+/// Whether docker says that the sandbox does not run. One it says nothing about is not called stopped.
+fn stopped(slug: &str) -> bool {
+    matches!(
+        docker::container_read(&container_of(slug), "{{.State.Running}}"),
+        Ok(Some(running)) if running.trim() == "false"
+    )
 }
 
 /// What answering the restore's question does. Pure.
@@ -176,6 +211,7 @@ pub fn purge(args: PurgeArgs) -> Result<()> {
     if !docker::cli_present() {
         bail!("{}", no_docker("deleted"));
     }
+    listed("Nothing was deleted.")?;
     let recoverable = trash::list();
     if recoverable.is_empty() {
         ui::quiet("Nothing to delete: no removed sandbox is waiting on this device.");

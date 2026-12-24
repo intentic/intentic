@@ -1,0 +1,137 @@
+/// A message on its way to an agent: nothing the person typed is lost, sent twice, or sent out of its order.
+namespace mobile
+
+priv const TAKEN: str = r#"{"delivered":"started","run":"r1"}"#
+
+priv fn prompts(asked: [Asked]) -> Vec<str> {
+    let said: Vec<str> = []
+    for one in asked { if (try jsonx.decode<std.json.Value>(one.body)) is .Ok(message) && mobile.wire.text_in(message, "prompt") is .Some(prompt) { said.push(prompt.to_owned()) } }
+    said
+}
+
+priv fn message_id(one: Asked) -> str { if (try jsonx.decode<std.json.Value>(one.body)) is .Ok(message) && mobile.wire.text_in(message, "messageId") is .Some(id) { id.to_owned() } else { "" } }
+
+/// Waits until nothing for `sandbox` is waiting to go out.
+priv fn Stage.sends_all(s: Stage, sandbox: str) -> bool needs { mobile.Process, mobile.store.Sqlite, std.sys.Clock } {
+    let timer = std.time.Timer.start()
+    while !outbox(s.core, sandbox).is_empty() && timer.elapsed_ms() < PATIENCE_MS { std.time.sleep(std.time.millis(2)) }
+    outbox(s.core, sandbox).is_empty()
+}
+
+test "a message the network lost goes out by itself, once more under its own id, and is on screen until then" {
+    provide { Props.Real } {
+        let store = "/tmp/intentic-mobile-outbox-${std.sys.Clock.wall().ns}"
+        let page_now = r#"{"messages":[{"role":"user","text":"Before","run":"r0"}],"from":0,"more":false}"#
+        let s = Stage.open(store, Pace.quick())?
+        let lost: str = ""
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(page_now))
+            assert s.call(.OpenConversation { agent: "cnv_1" }) == .Done
+            assert s.reads("cnv_1", 0, "Before")
+            s.fake.on("POST", "/sbx_1/agent", .Gone)
+            assert s.call(saying(.Some("cnv_1"), "First")) == .Sent { agent: "cnv_1", queued: true }
+            assert s.call(saying(.Some("cnv_1"), "Second")) == .Sent { agent: "cnv_1", queued: true }
+            assert s.text("cnv_1", 1) == "First"
+            assert s.text("cnv_1", 2) == "Second"
+            lost = message_id(s.fake.asked("/sbx_1/agent")[0])
+            // The page read again does not take them away.
+            assert s.call(.CloseConversation { agent: "cnv_1" }) == .Done
+            assert s.call(.OpenConversation { agent: "cnv_1" }) == .Done
+            assert s.reads("cnv_1", 2, "Second")
+            s.finish(move hands)
+        }
+        s.close()
+
+        // The app was closed: the next start still has them, shows them, and sends them in the order they were written.
+        let s = Stage.open(store, Pace.quick())?
+        s.platform(["sbx_1"])
+        s.asleep("sbx_1")
+        scope {
+            let hands = fork { s.run() }
+            let _ = s.begin(.OpenConversation { agent: "cnv_1" })
+            assert s.reads("cnv_1", 2, "Second")
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(page_now))
+            s.fake.on("POST", "/sbx_1/agent", json(TAKEN))
+            s.up("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            let _ = s.fake.expect("/sbx_1/agent", 2)
+            let _ = s.during(50 * MILLI)
+            let asked = s.fake.asked("/sbx_1/agent")
+            assert prompts(asked) == ["First", "Second"]
+            assert message_id(asked[0]) == lost
+            assert outbox(s.core, "sbx_1").is_empty()
+            s.finish(move hands)
+        }
+        s.close()
+        std.sys.Fs.remove(store)?
+    }
+}
+
+test "a refusal of the sandbox's own is said, and its row goes; one of the moment waits" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(r#"{"messages":[],"from":0,"more":false}"#))
+            assert s.call(.OpenConversation { agent: "cnv_1" }) == .Done
+            s.fake.on("POST", "/sbx_1/agent", refusal(400, r#"{"code":"BAD_REQUEST","message":"no such model"}"#))
+            let (said, seen) = s.ask(saying(.Some("cnv_1"), "Refused"))
+            assert said is .Failed { code, .. } && code == .Some("BAD_REQUEST")
+            assert outbox(s.core, "sbx_1").is_empty()
+            let gone = false
+            for event in seen { if event is .Rows { count: 0, change: .Removed { at: 0, count: 1 }, .. } { gone = true } }
+            assert gone
+            // A restart, too many at once, a gateway: the message waits and goes with the next sign of life.
+            for busy in [refusal(503, ""), refusal(429, r#"{"error":"slow down"}"#), page(502), json("<html>")] {
+                s.fake.on("POST", "/sbx_1/agent", busy)
+                assert s.call(saying(.Some("cnv_1"), "Later")) == .Sent { agent: "cnv_1", queued: true }
+            }
+            assert outbox(s.core, "sbx_1").len() == 4
+            s.fake.on("POST", "/sbx_1/agent", json(TAKEN))
+            s.fake.push("/sbx_1/events", HEARTBEAT)
+            assert s.sends_all("sbx_1")
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a message waiting behind a run stays on screen until the daemon's own copy comes" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            let agent = mobile.board.agent("cnv_1", "running")
+            agent.run = .Some("r1")
+            s.live("sbx_1", [agent.clone()])
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(r#"{"messages":[],"from":0,"more":false}"#))
+            s.run_head("sbx_1", "cnv_1", r#"[{"role":"user","text":"Start","run":"r1"},{"role":"assistant","text":"Working","run":"r1"}]"#)
+            let _ = s.begin(.OpenConversation { agent: "cnv_1" })
+            assert s.reads("cnv_1", 1, "Working")
+            // The daemon takes it into its queue, behind the turn that runs.
+            s.fake.on("POST", "/sbx_1/agent", json(r#"{"delivered":"queued"}"#))
+            assert s.call(saying(.Some("cnv_1"), "And then this")) == .Sent { agent: "cnv_1", queued: false }
+            assert s.reads("cnv_1", 2, "And then this")
+            // The stream drops and the run is attached to again: the head holds the run's own rows and not the queued message.
+            s.fake.cut("/sbx_1/agent/attach")
+            let _ = s.fake.expect("/sbx_1/agent/attach", 2)
+            s.fake.push("/sbx_1/agent/attach", r#"{"kind":"patch","seq":2,"patch":{"op":"text","index":1,"text":" still"}}"#)
+            assert s.reads("cnv_1", 1, "Working still")
+            assert s.text("cnv_1", 2) == "And then this"
+            // Its own run begins, and brings the daemon's copy of it: one row, not two.
+            let id = message_id(s.fake.asked("/sbx_1/agent")[0])
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(r#"{"messages":[{"role":"user","text":"Start","run":"r1"},{"role":"assistant","text":"Working still","run":"r1"}],"from":0,"more":false}"#))
+            s.run_head("sbx_1", "cnv_1", "[{\"role\":\"user\",\"text\":\"And then this\",\"messageId\":\"$id\",\"run\":\"r2\"},{\"role\":\"assistant\",\"text\":\"Now that\",\"run\":\"r2\"}]")
+            s.fake.push("/sbx_1/agent/attach", r#"{"kind":"end"}"#)
+            agent.run = .Some("r2")
+            s.fake.push("/sbx_1/events", "{\"kind\":\"agents\",\"rev\":2,\"agents\":${jsonx.encode([agent.clone()].to_vec())}}")
+            assert s.reads("cnv_1", 3, "Now that")
+            assert s.text("cnv_1", 2) == "And then this"
+            assert s.text("cnv_1", 4) == "there is no row 4"
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

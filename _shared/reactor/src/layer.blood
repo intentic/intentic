@@ -1,0 +1,384 @@
+/// One stream of a program, as a pile of layers: what moves the bytes at the bottom, and on it every protocol the program
+/// put there. Each layer has a duplex on its top side, which the next one stands on; the topmost is the program's.
+///
+/// Blood has no trait objects, so the layers are a closed set and a layer is one struct with a place for each kind's
+/// state. Adding a protocol means a `Kind`, a place here, and an arm in `Pile.step`, as below.
+///
+/// # How to add a protocol
+///
+/// A protocol is a value that owns no socket and reads no clock. It is given the duplex below it and the one above it, moves
+/// what it can from one to the other, and returns. Its tests need two duplexes and nothing else.
+///
+/// 1. Write it under `src/<name>/` with a `step(mut self, mut below, mut top, now, mut signs)`. Take from `below.input` only
+///    what `top.space()` has room for, and leave a frame that is not all there where it is.
+/// 2. Bound everything a peer chooses: the length of a head, a frame, a count. A length is checked before it is added to
+///    anything, since Blood ends the program on an overflow. Keys a peer picks go in a `std.SecureMap`.
+/// 3. Break off with a `Cause` when the peer breaks the rules: `below.cut(cause)` and `top.break_off(cause)`.
+/// 4. Say when it wants to be looked at again (`deadline`, `expire`).
+/// 5. Give it a `Kind` and a place in `layer.blood`, an arm in `Pile.step`, and an event if it has something to say.
+/// 6. Add it to `stack_tests.blood`, which runs every pile of layers with sizes around each limit and nothing but its own
+///    traffic to keep it going. A wake-up that is missing in one pile shows nowhere else.
+/// 7. Fuzz it: a test that takes a `std.Tape` and feeds the bytes in pieces, run with `--fuzz`.
+///
+/// **A protocol that carries streams** moves bytes between entries of the loop, so it has a part that belongs to the loop as
+/// well: `muxes.blood` for yamux, `exchanges.blood` for HTTP/2. The session itself still owns nothing and is tested by
+/// itself. Its streams have nothing below them but the session, whose `flush` they share. Every place where a stream takes
+/// bytes, sends them or goes away has to give room back to the connection, or the others stand still.
+///
+/// **What another library carries** needs none of this. `outside` makes a stream whose bytes the program moves: `Carry` says
+/// that there is something to do, `carry_in` and `carry_out` move bytes, `carry_end`, `carry_break` and `carry_refused` pass
+/// on how the other side ends, and `carry_out_end` says how this one does. Bytes that arrive stay with the carrier while
+/// `carry_space` is 0, so its own flow control holds the peer up. A QUIC stream is one, and its socket is a `watch`:
+/// `wire.blood` in the tunnel crate is that carrier, and the one to copy.
+namespace reactor
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// A descriptor: a TCP or Unix socket, or one end of a pipe. Always at the bottom.
+    Port
+    /// Bytes moved by somebody else, who is told with `Carry`: a QUIC stream, a test. Always at the bottom.
+    Outside
+    HttpServer
+    HttpClient
+    Tls
+    WebSocket
+    /// Many streams over the one below: always at the top, with nothing of its own to read or write.
+    Mux
+    /// One of those streams. Always at the bottom.
+    Muxed
+    /// HTTP of a version the client has yet to choose. What it says first puts one of the others in its place.
+    HttpChoice
+    /// An HTTP/2 connection: always at the top, like `Mux`.
+    Http2
+    /// One request on it and the answer, which is the stream's own bottom and top.
+    Exchange
+}
+
+/// What a step found that the program has to know, by the protocol that found it.
+pub struct Signs {
+    pub http: Vec<http1.Sign>
+    pub socket: Vec<ws.Word>
+    pub seals: Vec<Seal>
+}
+
+pub fn Signs.none() -> Signs { Signs { http: [], socket: [], seals: [] } }
+
+/// What a descriptor is good for.
+@derive(Copy, Eq, Show)
+pub enum PortKind { Tcp, Unix, PipeIn, PipeOut }
+
+/// A descriptor and what the poller has been told about it.
+pub linear struct Port {
+    pub fd: std.os.Fd
+    pub kind: PortKind
+    /// Waiting for a connection that has been asked for.
+    pub dialing: bool
+    /// Closing it tells the peer that the connection was cut, where an end would look like all there was.
+    pub abort: bool
+    /// What the poller watches for now. Neither means it does not know the descriptor.
+    pub wish: Wish
+}
+
+pub struct Layer {
+    pub duplex: Duplex
+    pub kind: Kind
+    server: Vec<http1.Server>
+    client: Vec<http1.Client>
+    socket: Vec<ws.Session>
+    mux: Vec<mux.Session>
+    secure: Vec<Secure>
+    choice: Vec<Choice>
+    http2: Vec<http2.Session>
+    exchange: Vec<http2.Exchange>
+}
+
+/// A layer of `kind` with no state in it, holding `limit` each way: what the one it stands on may have waiting to be sent.
+/// Not what that one may have received, which for a stream inside a session is up to its window and has no limit here.
+priv fn bare(kind: Kind, limit: u64) -> Layer {
+    Layer { duplex: Duplex.new(limit), kind, server: [], client: [], socket: [], mux: [], secure: [], choice: [], http2: [], exchange: [] }
+}
+
+/// The layers of one stream, bottom first, and what they hold of the operating system. A layer itself is plain memory.
+pub linear struct Pile {
+    pub layers: Vec<Layer>
+    pub port: Vec<Port>
+    pub tls: Vec<awslc.tls.Session>
+}
+
+priv fn bare_pile(move layer: Layer) -> Pile {
+    let no_port: Vec<Port> = []
+    let no_tls: Vec<awslc.tls.Session> = []
+    Pile { layers: [move layer], port: move no_port, tls: move no_tls }
+}
+
+pub fn Pile.on_port(move port: Port, limit: u64) -> Pile {
+    let layer: Layer = bare(.Port, limit)
+    match port.kind {
+        // Half a pipe goes one way. The other way is over before it begins.
+        .PipeIn => {
+            layer.duplex.went = .Finished
+            layer.duplex.sent_end = true
+        },
+        .PipeOut => {
+            layer.duplex.came = .Finished
+            layer.duplex.end_seen = true
+        },
+        .Tcp | .Unix => (),
+    }
+    let made: Pile = bare_pile(move layer)
+    made.port.push(move port)
+    made
+}
+
+/// A pile whose descriptor is not there yet.
+pub fn Pile.dialing(limit: u64) -> Pile {
+    bare_pile(bare(.Port, limit))
+}
+
+pub fn Pile.outside(limit: u64) -> Pile {
+    bare_pile(bare(.Outside, limit))
+}
+
+/// Whether the program carries the bytes. A pile that was given away has no layers left.
+fn Pile.is_outside(p: Pile) -> bool { p.layers.len() > 0 && p.layers[0].kind is .Outside }
+
+/// Whether something above the lowest layer waits to be sent.
+fn Pile.is_held_up(p: Pile) -> bool {
+    for at in 1..p.layers.len() {
+        if !p.layers[at].duplex.output.is_empty() { return true }
+        if p.layers[at].mux.len() > 0 && p.layers[at].mux[0].is_awaited() { return true }
+        if p.layers[at].http2.len() > 0 && p.layers[at].http2[0].is_awaited() { return true }
+    }
+    false
+}
+
+/// The index of the topmost layer, whose duplex the program reads and writes.
+@inline
+pub fn Pile.top(p: Pile) -> u64 { p.layers.len() - 1 }
+
+pub fn Pile.serve_http(mut p: Pile, options: http1.ServerOptions, now: u64) {
+    let layer: Layer = bare(.HttpServer, p.layers[p.top()].duplex.output_limit)
+    layer.server.push(http1.Server.new(options, now))
+    p.layers.push(move layer)
+}
+
+pub fn Pile.speak_http(mut p: Pile, limits: http1.Limits) {
+    let layer: Layer = bare(.HttpClient, p.layers[p.top()].duplex.output_limit)
+    layer.client.push(http1.Client.new(limits))
+    p.layers.push(move layer)
+}
+
+pub fn Pile.open_mux(mut p: Pile, move session: mux.Session) {
+    let layer: Layer = bare(.Mux, p.layers[p.top()].duplex.output_limit)
+    layer.mux.push(move session)
+    p.layers.push(move layer)
+}
+
+/// One stream of a session. How much of its input may wait here is up to the window the session gives it.
+pub fn Pile.muxed(limit: u64) -> Pile {
+    let layer: Layer = bare(.Muxed, limit)
+    layer.duplex.input_limit = std.u64.MAX
+    bare_pile(move layer)
+}
+
+pub fn Pile.open_websocket(mut p: Pile, move session: ws.Session) {
+    let layer: Layer = bare(.WebSocket, p.layers[p.top()].duplex.output_limit)
+    layer.socket.push(move session)
+    p.layers.push(move layer)
+}
+
+/// What either version of HTTP is served with, for as long as the client has not said which it speaks.
+@derive(Copy)
+priv struct Choice { one: http1.ServerOptions, two: http2.ServerOptions, since: u64 }
+
+fn Choice.by(c: Choice) -> u64 { c.since.saturating_add(c.one.head_patience) }
+
+fn Pile.offer_http(mut p: Pile, one: http1.ServerOptions, two: http2.ServerOptions, now: u64) {
+    let layer: Layer = bare(.HttpChoice, p.layers[p.top()].duplex.output_limit)
+    layer.choice.push(Choice { one, two, since: now })
+    p.layers.push(move layer)
+}
+
+/// Looks at how the client begins. As long as that can still be HTTP/2, and is not all of it, nothing is decided.
+fn Pile.choose(mut p: Pile, at: u64, stream_bytes: u64) {
+    let begins: [u8] = p.layers[at - 1].duplex.input.view()
+    let preface: [u8] = http2.PREFACE
+    let count: u64 = if begins.len() < preface.len() { begins.len() } else { preface.len() }
+    let second: bool = begins[..count].eq(preface[..count])
+    if second && count < preface.len() && p.layers[at - 1].duplex.came is .Open { return }
+    if second && count == preface.len() {
+        let choice: Choice = p.layers[at].choice[0]
+        p.layers.truncate(at)
+        p.open_http2(http2.Session.serve(choice.two, stream_bytes, choice.since))
+    } else {
+        p.choose_first(at)
+    }
+}
+
+/// HTTP/1.1 it is. The time a client may take counts from when it connected.
+fn Pile.choose_first(mut p: Pile, at: u64) {
+    let choice: Choice = p.layers[at].choice[0]
+    p.layers.truncate(at)
+    p.serve_http(choice.one, choice.since)
+}
+
+/// A connection of many exchanges. Its first words go out at once.
+fn Pile.open_http2(mut p: Pile, move session: http2.Session) {
+    let below: u64 = p.top()
+    let layer: Layer = bare(.Http2, p.layers[below].duplex.output_limit)
+    session.greet(mut p.layers[below].duplex.output)
+    layer.http2.push(move session)
+    p.layers.push(move layer)
+    p.feed_http2()
+}
+
+/// A frame that is no body is taken whole, so what carries HTTP/2 has to hold one.
+priv fn Pile.feed_http2(mut p: Pile) {
+    let at: u64 = p.top()
+    if p.layers[at].kind is .Http2 && p.layers[at - 1].duplex.input_limit < HTTP2_INPUT { p.layers[at - 1].duplex.input_limit = HTTP2_INPUT }
+}
+
+priv const HTTP2_INPUT: u64 = 32768
+
+fn Pile.resize(mut p: Pile, bytes: u64) {
+    for layer in mut p.layers {
+        layer.duplex.input_limit = bytes
+        layer.duplex.output_limit = bytes
+    }
+    p.feed_http2()
+}
+
+/// One exchange. How much of its input may wait here is up to the window the session gives it.
+fn Pile.exchange(exchange: http2.Exchange, room: u64) -> Pile {
+    let layer: Layer = bare(.Exchange, room)
+    layer.duplex.input_limit = std.u64.MAX
+    layer.exchange.push(exchange)
+    bare_pile(move layer)
+}
+
+/// Ends a connection on which nothing was asked yet.
+priv fn depart(mut below: Duplex, mut top: Duplex) {
+    below.finish()
+    top.end()
+    top.end_seen = true
+    top.leave()
+}
+
+/// Takes the topmost protocol off and leaves the stream it stood on, which keeps what the protocol had not read. Bytes the
+/// program wrote meanwhile go down with it.
+pub fn Pile.shed(mut p: Pile) {
+    let at: u64 = p.top()
+    if at == 0 { return }
+    let leftover: Buffer = std.mem.replace(mut p.layers[at].duplex.output, Buffer.new())
+    let went: End = p.layers[at].duplex.went
+    p.layers.truncate(at)
+    let below: u64 = at - 1
+    let _ = leftover.move_to(mut p.layers[below].duplex.output, std.u64.MAX)
+    match went {
+        .Open => (),
+        .Finished => p.layers[below].duplex.finish(),
+        .Broken { cause } => p.layers[below].duplex.cut(cause),
+    }
+}
+
+/// When the layer at `at` has to be looked at even if nothing comes.
+pub fn Pile.deadline(p: Pile, at: u64) -> Option<u64> {
+    match p.layers[at].kind {
+        .HttpServer => p.layers[at].server[0].deadline(),
+        .Tls => if p.layers[at].secure[0].established || p.layers[at].secure[0].over { .None } else { .Some(p.layers[at].secure[0].by) },
+        .WebSocket => p.layers[at].socket[0].deadline(),
+        .HttpChoice => .Some(p.layers[at].choice[0].by()),
+        .Http2 => p.layers[at].http2[0].deadline(),
+        .Port | .Outside | .Mux | .Muxed | .Exchange | .HttpClient => .None,
+    }
+}
+
+/// The deadline of the layer at `at` has passed.
+pub fn Pile.expire(mut p: Pile, at: u64, now: u64) {
+    if at == 0 { return }
+    let below: Duplex = std.mem.replace(mut p.layers[at - 1].duplex, Duplex.new())
+    match p.layers[at].kind {
+        .HttpServer => http1.Server.expire(mut p.layers[at].server[0], mut below, mut p.layers[at].duplex),
+        .Tls => {
+            p.layers[at].secure[0].over = true
+            below.cut(.TimedOut)
+            p.layers[at].duplex.break_off(.TimedOut)
+            p.layers[at].duplex.sent_end = true
+        },
+        .WebSocket => ws.Session.expire(mut p.layers[at].socket[0], mut below, mut p.layers[at].duplex, now),
+        .HttpChoice => depart(mut below, mut p.layers[at].duplex),
+        // A connection's time is looked at each time it runs, which it does after this.
+        .Port | .Outside | .Mux | .Muxed | .Http2 | .Exchange | .HttpClient => (),
+    }
+    p.layers[at - 1].duplex = move below
+}
+
+/// Whether every layer is plain memory, which another thread can take over.
+pub fn Pile.is_plain(p: Pile) -> bool { p.tls.len() == 0 }
+
+/// Whether other streams of the loop live inside this one.
+fn Pile.has_session(p: Pile) -> bool {
+    for layer in p.layers { if layer.mux.len() > 0 || layer.http2.len() > 0 { return true } }
+    false
+}
+
+/// Whether what is written to the topmost layer goes anywhere: on a server's stream only an answer can be written.
+pub fn Pile.takes_body(p: Pile) -> bool {
+    let at: u64 = p.top()
+    match p.layers[at].kind {
+        .HttpServer => p.layers[at].server[0].takes_body(),
+        .WebSocket => p.layers[at].socket[0].is_bytes(),
+        .Exchange => p.layers[at].exchange[0].takes_body(),
+        .Mux | .Http2 | .HttpChoice => false,
+        .Port | .Outside | .Muxed | .Tls | .HttpClient => true,
+    }
+}
+
+/// The program has let go of the stream: each layer brings what it has begun to an end, or cuts it off where it cannot.
+pub fn Pile.let_go(mut p: Pile) {
+    let at: u64 = p.top()
+    let below: u64 = at.saturating_sub(1)
+    match p.layers[at].kind {
+        .HttpServer => {
+            let lower: Duplex = std.mem.replace(mut p.layers[below].duplex, Duplex.new())
+            http1.Server.let_go(mut p.layers[at].server[0], mut lower, mut p.layers[at].duplex)
+            p.layers[below].duplex = move lower
+        },
+        .HttpClient => {
+            let lower: Duplex = std.mem.replace(mut p.layers[below].duplex, Duplex.new())
+            http1.Client.let_go(mut p.layers[at].client[0], mut lower, mut p.layers[at].duplex)
+            p.layers[below].duplex = move lower
+        },
+        .HttpChoice => {
+            let lower: Duplex = std.mem.replace(mut p.layers[below].duplex, Duplex.new())
+            depart(mut lower, mut p.layers[at].duplex)
+            p.layers[below].duplex = move lower
+        },
+        .Exchange => http2.Exchange.let_go(p.layers[at].exchange[0], mut p.layers[at].duplex),
+        .Tls => {
+            p.layers[at].secure[0].unheard = true
+            p.layers[at].duplex.finish()
+        },
+        .WebSocket | .Mux | .Http2 | .Port | .Outside | .Muxed => p.layers[at].duplex.finish(),
+    }
+}
+
+/// Runs the layer at `at` against the one it stands on.
+pub fn Pile.step(mut p: Pile, at: u64, now: u64, mut signs: Signs) needs { awslc.tls.Native } {
+    if at == 0 { return }
+    // Two layers of one vector cannot be lent out at once, so the lower duplex is lifted out for as long as this takes.
+    let below: Duplex = std.mem.replace(mut p.layers[at - 1].duplex, Duplex.new())
+    match p.layers[at].kind {
+        .HttpServer => http1.Server.step(mut p.layers[at].server[0], mut below, mut p.layers[at].duplex, now, mut signs.http),
+        .HttpClient => http1.Client.step(mut p.layers[at].client[0], mut below, mut p.layers[at].duplex, mut signs.http),
+        .WebSocket => ws.Session.step(mut p.layers[at].socket[0], mut below, mut p.layers[at].duplex, now, mut signs.socket),
+        .Tls => {
+            let place: u64 = p.layers[at].secure[0].place
+            let topmost: bool = at == p.top()
+            Secure.step(mut p.layers[at].secure[0], mut p.tls[place], mut below, mut p.layers[at].duplex, mut signs.seals, topmost)
+        },
+        // A session reaches into other streams, so the loop runs it (muxes.blood, exchanges.blood).
+        .Port | .Outside | .Mux | .Muxed | .HttpChoice | .Http2 | .Exchange => (),
+    }
+    p.layers[at - 1].duplex = move below
+}

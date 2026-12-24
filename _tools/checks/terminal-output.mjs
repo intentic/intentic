@@ -1,5 +1,5 @@
-// Everything a person sees in a terminal from intentic draws through one of two renderers: _hosts/ic/src/ui.rs for
-// `ic`, _devices/local-agent/src/ui.ts for `intentic-machine` (both held to one layout fixture). A `println!` or a
+// Everything a person sees in a terminal from intentic draws through one of two renderers: _hosts/ic/src/ui.blood for
+// `ic` (ui.rs for the Rust ic of Intel Macs), _devices/local-agent/src/ui.ts for `intentic-machine` (both held to one layout fixture). A `println!` or a
 // `process.stdout.write` beside them is a line in its own voice, which is how fifteen commands came to look like
 // fifteen unrelated scripts. The rules are docs/ops/cli-output-protocol.md. Machine output (a --json document, a marker
 // line a parser reads) is a right reason to write directly: say so with `// allow(terminal-output): <reason>`.
@@ -8,6 +8,14 @@
 const SOURCES = [
     {
         about: `ic`,
+        matches: (path) => path.startsWith(`_hosts/ic/src/`) && path.endsWith(`.blood`),
+        // The renderer itself, and answer.blood, which stands in for the standard output of a run asked with --json.
+        exempt: (path) => /^_hosts\/ic\/src\/(?:ui(?:\.blood|\/)|answer\.blood$)/.test(path) || path.endsWith(`_tests.blood`),
+        print: /\bStdio\.(?:e?print(?:ln)?|write_(?:out|err)\w*)\s*\(/g,
+        body: (text) => text,
+    },
+    {
+        about: `ic for Intel Macs`,
         matches: (path) => path.startsWith(`_hosts/ic/src/`) && path.endsWith(`.rs`),
         // The renderer itself, and main.rs, which only defines the crate's println!/eprintln! (rerouted under --json).
         exempt: (path) => path === `_hosts/ic/src/ui.rs` || path === `_hosts/ic/src/main.rs` || /(^|\/)tests?(\.rs|\/)/.test(path),
@@ -40,6 +48,6 @@ export const rules = [
         id: "terminal-output",
         subjects: (path) => sourceOf(path)?.exempt(path) === false,
         find: directPrints,
-        heading: `a new line printed beside the renderer: draw it through ui.rs / ui.ts (docs/ops/cli-output-protocol.md), or, for machine output, say why with // allow(terminal-output): <reason>`,
+        heading: `a new line printed beside the renderer: draw it through ui.blood / ui.ts (docs/ops/cli-output-protocol.md), or, for machine output, say why with // allow(terminal-output): <reason>`,
     },
 ];

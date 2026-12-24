@@ -426,7 +426,7 @@ export const verifyGrant = (signKey: string, signed: SignedKeyringGrant, nowMs: 
 //     (`signPqPinVerdict`, as (b): taken when it first appears beside the pinned key, a changed one a mismatch, a missing
 //     one changing nothing), and once one is pinned, a grant whose `sigPq` is missing or does not verify under it is
 //     refused (`verifyGrant`). A `sigPq` with nothing pinned to check it against is not read. remoted's Windows service
-//     keeps the same rule for an administrator grant (`_devices/remoted/src/service/admin.rs`, `verify_grant`).
+//     keeps the same rule for an administrator grant (`_devices/remoted/src/service/admin.blood`, `verify_grant`).
 //
 // Turning it off is this one switch: every receiver then takes a classical box, and a keyring a grant without `sigPq`,
 // again; senders still seal and sign hybrid, and a `sigPq` that is there is still checked.

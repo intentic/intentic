@@ -1,0 +1,279 @@
+/// The open sandbox's link: a session, the agent roster, then the daemon's `/events` stream for as long as it lives, reconnecting when it
+/// drops. The stream's `agents` frames carry the whole roster; a heartbeat whose revision the board has not seen means a frame was missed,
+/// and the roster is read again.
+///
+/// A link that cannot reach its sandbox asks the platform to wake it, as the web does (its `useSandbox.ts` and `connection.ts`), hosted or
+/// on one of the owner's computers: the platform starts a hosted machine itself, and leaves the ask for a computer's keeper (`ic`), which
+/// starts the container within seconds.
+namespace mobile
+
+priv const NOT_FOR_YOU: str = "This sandbox does not open for this account."
+priv const NO_ADDRESS: str = "This sandbox has no address yet."
+
+/// Why one attempt ended.
+priv enum Ended {
+    /// Try again at once: the session was stale, or the board missed a frame. `live` is when the link went live, if it got that far.
+    Again { live: Option<u64> }
+    /// Try again, after a wake or a wait.
+    Lost { why: str, live: Option<u64> }
+    /// Stop: the sandbox will not open for this account, or the platform session ended.
+    Stop(mobile.bridge.LinkState)
+}
+
+/// Keeps `sandbox` connected until `errand` ends or the sandbox will not open.
+fn link(core: Core, sandbox: str, turn: u64, errand: mobile.net.Errand) needs { Means } {
+    let state: mobile.bridge.LinkState = kept_live(core, sandbox, errand) ?? return
+    let shut_out = state is .Refused { .. }
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            Events.say(.Link { sandbox: sandbox.clone(), state })
+            s.link.stopped(turn)
+            if shut_out { Tasks.start(core, .ShutOut { errand: s.visit.share(), sandbox: sandbox.clone() }) }
+        }
+    }
+}
+
+priv fn say_link(core: Core, sandbox: str, state: mobile.bridge.LinkState, errand: mobile.net.Errand) needs { Events } {
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() && s.is_open(sandbox) { Events.say(.Link { sandbox: sandbox.clone(), state: state.clone() }) } }
+}
+
+/// Why it stopped; `None` where `errand` ended it.
+priv fn kept_live(core: Core, sandbox: str, errand: mobile.net.Errand) -> Option<mobile.bridge.LinkState> needs { Means } {
+    let rung: u64 = 0
+    // It tried again at once, and has not settled since: next time it waits.
+    let hasty = false
+    let wake = Wake {}
+    loop {
+        // While a wake is awaited the banner keeps saying so, rather than blinking to Connecting every second.
+        if !wake.expected(core.pace) { say_link(core, sandbox, .Connecting, errand) }
+        let ended = attempt(core, sandbox, errand)
+        if errand.is_over() { return .None }
+        let live: Option<u64> = match ended {
+            .Stop(state) => return .Some(state.clone())
+            .Again { live } | .Lost { live, .. } => live
+        }
+        let settled = if live is .Some(at) { std.sys.Clock.now() - at >= core.pace.settled } else { false }
+        if live is .Some(_) {
+            // It came back, so the outage before is over: a new one starts its ladder and its wakes afresh.
+            if ended is .Lost { .. } || settled { rung = 0 }
+            wake = Wake {}
+        }
+        if ended is .Lost { why, .. } {
+            note("link to $sandbox: $why")
+            if settled { continue }
+            wake.ask(core, sandbox, errand)
+            if wake.expected(core.pace) {
+                say_link(core, sandbox, .Waking, errand)
+                wake.wait(core, sandbox, errand)
+                continue
+            }
+        } else if settled || !hasty {
+            hasty = !settled
+            continue
+        }
+        let wait: u64 = core.pace.ladder[std.num.min(rung, core.pace.ladder.len() - 1)]
+        rung += 1
+        say_link(core, sandbox, .Reconnecting { retry_in_ms: (wait / MILLI).to_u32() }, errand)
+        if errand.wait(wait) is .Ended { return .None }
+    }
+}
+
+/// One outage's asks to wake the sandbox (the web's `requestWake` and `wake/wakeWindow.ts`).
+priv struct Wake {
+    /// When the next ask is due; none means at once.
+    due: Option<u64> = .None
+    /// When the platform first took one in this outage, which later asks leave where it is.
+    taken: Option<u64> = .None
+}
+
+/// Asks the platform to wake the sandbox, unless an ask is not yet due.
+priv fn Wake.ask(mut w: Wake, core: Core, sandbox: str, errand: mobile.net.Errand) needs { Means } {
+    let at = std.sys.Clock.now()
+    if w.due is .Some(due) && at < due { return }
+    let .Ok(cookie) = (try signed_cookie(core)) else { return }
+    match (try core.platform().wake(cookie, sandbox, errand)) {
+        .Ok(_) => {
+            w.due = .Some(at + core.pace.wake_again)
+            if w.taken is .None { w.taken = .Some(at) }
+        }
+        .Err(why) => {
+            note("wake $sandbox: ${why.message()}")
+            w.due = .Some(at + if wake_refused(why) { core.pace.wake_refused } else { core.pace.wake_retry })
+        }
+    }
+}
+
+/// Whether the sandbox is due back: the platform took a wake for it in this outage, not so long ago.
+priv fn Wake.expected(w: Wake, pace: Pace) -> bool needs { std.sys.Clock } { if w.taken is .Some(at) { std.sys.Clock.now() - at < pace.waking_for } else { false } }
+
+/// Waits while the sandbox is due back, until its daemon answers, asking for the wake again as each ask falls due. Nothing tells a phone
+/// that a sandbox woke, so its health is asked, as the web's waking window redials.
+priv fn Wake.wait(mut w: Wake, core: Core, sandbox: str, errand: mobile.net.Errand) needs { Means } {
+    while w.expected(core.pace) {
+        if errand.wait(core.pace.waking_retry) is .Ended || answers(core, sandbox, errand) { return }
+        w.ask(core, sandbox, errand)
+    }
+}
+
+/// The platform's refusal to wake a sandbox, which asking again soon does not change: a 4xx of its own (spent hours, a switched-off lane,
+/// no such sandbox), or the session it was asked under ended. Not a timeout or a rate limit.
+priv fn wake_refused(why: mobile.session.SessionError) -> bool {
+    match why {
+        .SignedOut => true
+        .Http(.Status { status, .. }) => status >= 400 && status < 500 && status != 408 && status != 429
+        _ => false
+    }
+}
+
+/// Whether the sandbox's daemon answers its unauthenticated `/health`: asked while it wakes, so nothing is minted for a sandbox still
+/// asleep. The edge answers 502 for one it holds no tunnel for, and so does a tunnel of the owner's own in front of a container that is
+/// down.
+priv fn answers(core: Core, sandbox: str, errand: mobile.net.Errand) -> bool needs { fetch.Http } {
+    let base: Option<str> = Shared.with_mutex(core.state) { mut s => if s.summary(sandbox) is .Some(summary) { summary.daemon_url.clone() } else { .None } }
+    let .Some(base) = base else { return true }
+    (try mobile.net.ask(mobile.net.Ask { url: "$base/health" }, errand)) is .Ok(_)
+}
+
+priv fn attempt(core: Core, sandbox: str, errand: mobile.net.Errand) -> Ended needs { Means } {
+    let (cookie, summary) = kept_sandbox(core, sandbox) catch { why => return stopped(core, why) }
+    let session = session(core, cookie, summary, errand) catch { why => return stopped(core, why) }
+    let .Some(base) = summary.daemon_url else { return .Stop(.Refused { reason: NO_ADDRESS }) }
+    let d = Daemon { base: base.clone(), token: session.token.clone() }
+    // What this person may do here is asked beside the roster, so the board waits on nothing more. The owner's is never in question.
+    let owner = summary.tier_here() is .Owner
+    let wants: Vec<Want> = [.Plain(d.ask(get(mobile.wire.AGENTS.path)))]
+    if !owner { wants.push(.Plain(d.ask(get(mobile.wire.SELF.path)))) }
+    let answers = read_all(core, wants, errand)
+    let may: Result<(), mobile.net.HttpError> = if owner { .Ok(()) } else { try note_access(core, summary, d, answers[1], errand) }
+    let list = read_of<mobile.wire.AgentsList>(answers[0]) catch {
+        mobile.session.SessionError.Http(why) => return lost(core, sandbox, d.token, why, .None)
+        why => return stopped(core, why)
+    }
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            board_changed(core, mut s, sandbox, list.agents)
+            held_wakes(core, mut s, sandbox, list.held.len().to_u32())
+        }
+    }
+    if may is .Err(why) { return lost(core, sandbox, d.token, why, .None) }
+    let at = std.sys.Clock.now()
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { went_live(core, mut s, sandbox, errand) } }
+    // On the presence roster, as a web tab is: a person at the app holds the sandbox awake. The link runs only while the app is in sight, so
+    // leaving it takes the phone off the roster.
+    let me = fresh_id() catch { why => return .Lost { why: why.message(), live: .Some(at) } }
+    let hearing = Hearing { sandbox: sandbox.clone(), rev: list.rev, devices: at }
+    let what = d.ask(get("${mobile.wire.EVENTS.path}${mobile.wire.events_query(.Some(me))}"))
+    let ended = try mobile.net.frames<mobile.wire.SystemEvent>(what, core.pace.stream_idle, errand, { frame => hearing.take(core, frame, errand) })
+    if hearing.missed { return .Again { live: .Some(at) } }
+    match ended {
+        .Ok(_) => .Lost { why: "the stream ended", live: .Some(at) }
+        .Err(why) => {
+            // It died under the link, and what else was kept open to that network may have too.
+            if why is .Idle | .Network(_) { fetch.Http.forget() }
+            lost(core, sandbox, d.token, why, .Some(at))
+        }
+    }
+}
+
+priv fn went_live(core: Core, mut s: State, sandbox: str, errand: mobile.net.Errand) needs { Events, Tasks } {
+    Events.say(.Link { sandbox: sandbox.clone(), state: .Live })
+    s.unsent = false
+    Tasks.start(core, .Flush { errand: errand.share(), sandbox: sandbox.clone() })
+    let again = s.was_live
+    s.was_live = true
+    Shared.with_mutex(core.rooms) { mut rooms => if again { rooms.missed() } else { rooms.ring() } }
+}
+
+/// What the link knows as it reads `/events`.
+priv struct Hearing {
+    sandbox: str
+    rev: mobile.wire.Seq
+    /// When the Apps tile's computers were last due to be asked.
+    devices: u64
+    missed: bool = false
+}
+
+/// Takes one frame, or the silence of a kept-alive stream; false ends the stream.
+priv fn Hearing.take(mut h: Hearing, core: Core, frame: Option<mobile.net.Frame<mobile.wire.SystemEvent>>, errand: mobile.net.Errand) -> bool needs { Events, Tasks, Process, mobile.store.Sqlite, std.sys.Clock } {
+    let at = std.sys.Clock.now()
+    let due = at - h.devices >= core.pace.devices_every
+    if due { h.devices = at }
+    let unread: Option<str> = if frame is .Some(.Unread(why)) { .Some(why.clone()) } else { .None }
+    if unread is .Some(why) { note("an /events frame did not read: $why") }
+    let event: Option<mobile.wire.SystemEvent> = match frame {
+        .Some(.Message(event)) => .Some(event.clone())
+        .Some(.Done) | .Some(.Thrown(_)) => return false
+        .None | .Some(.Unread(_)) => .None
+    }
+    if event is .Some(.Agents { rev, .. }) { h.rev = rev }
+    if event is .Some(.Heartbeat { rev }) && rev != h.rev {
+        h.missed = true
+        return false
+    }
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            if due { devices_due(core, mut s, h.sandbox) }
+            if event is .Some(event) { heard(core, mut s, h.sandbox, event, errand) }
+        }
+    }
+    true
+}
+
+priv fn heard(core: Core, mut s: State, sandbox: str, event: mobile.wire.SystemEvent, errand: mobile.net.Errand) needs { Events, Tasks, Process, mobile.store.Sqlite } {
+    match event {
+        .Agents { agents, .. } => board_changed(core, mut s, sandbox, agents)
+        .Hello(hello) => {
+            counts_hello(core, mut s, sandbox, hello.view())
+            drafts_moved(core, mut s, sandbox, .None)
+        }
+        // The daemon answers, so a message that could not go a moment ago may now.
+        .Heartbeat { .. } => if s.unsent {
+            s.unsent = false
+            Tasks.start(core, .Flush { errand: errand.share(), sandbox: sandbox.clone() })
+        }
+        _ => {
+            if event is .RuntimeChanged { drafts_generation, .. } && drafts_generation is .Some(_) { drafts_moved(core, mut s, sandbox, drafts_generation) }
+            counts_stale(core, mut s, sandbox, stale(event))
+        }
+    }
+}
+
+/// The bar's counts a frame makes stale.
+priv fn stale(event: mobile.wire.SystemEvent) -> u32 {
+    match event {
+        .WorkspaceChanged { paths } => mobile.counts.for_paths(paths)
+        .RefsChanged { .. } => mobile.counts.CHANGES
+        .ReposChanged { .. } => mobile.counts.CHANGES | mobile.counts.PANELS
+        .RuntimeChanged { domains, .. } => mobile.counts.for_domains(domains)
+        _ => 0
+    }
+}
+
+/// A failed call on a live link: for a token the daemon refused another is minted at once, one it knows for somebody who is no
+/// longer let in stops the link, and anything else waits.
+priv fn lost(core: Core, sandbox: str, token: str, why: mobile.net.HttpError, live: Option<u64>) -> Ended needs { Process, mobile.store.Sqlite, awslc.Native } {
+    if token_refused(why) {
+        refuse_session(core, sandbox, token)
+        return .Again { live }
+    }
+    if why is .Status { status, body } && status == 403 && mobile.net.refusal_names(body, ["error"]) { return .Stop(.Refused { reason: NOT_FOR_YOU }) }
+    .Lost { why: why.message(), live }
+}
+
+/// How the link goes on after `why` kept it from a session. For an account that signed in here with Google, a sandbox asking for Google's
+/// proof met no fresh token, which signing in again gives.
+priv fn stopped(core: Core, why: mobile.session.SessionError) -> Ended needs { Process, mobile.store.Sqlite } {
+    let reason: str = match why {
+        .SignedOut => return .Stop(.SignInRequired)
+        .Refused(.StepUp(asked)) => return .Stop(.PasskeyRequired { enrolled: asked.enrolled })
+        .Refused(.EmailSignInOff) => if via_google(core) {
+            "This sandbox needs Google to sign you in again: sign out, then continue with Google."
+        } else {
+            "This sandbox does not allow email sign-in for you: ask its owner."
+        }
+        .Refused(.Forbidden(_)) | .Refused(.Unauthorized(_)) => NOT_FOR_YOU
+        .NoAddress => NO_ADDRESS
+        _ => return .Lost { why: why.message(), live: .None }
+    }
+    .Stop(.Refused { reason })
+}

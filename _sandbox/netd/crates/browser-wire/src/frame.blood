@@ -1,0 +1,163 @@
+/// A media socket's binary messages: the 16-byte header, the rectangles and tiles some payloads start with, and the cut
+/// into chunks a DataChannel takes. Writing appends to the caller's buffer and reading borrows from the message, so a
+/// buffer kept between frames allocates for the largest one only.
+namespace browser_wire
+
+/// The header of one message ([[MEDIA_HEADER_LEN]]), without its reserved bytes.
+@derive(Eq, Show, Copy, Default)
+pub struct MediaHeader {
+    /// One of [[MEDIA_KINDS]], or a number this version does not know, which a reader passes over.
+    pub kind: u8
+    /// Bits of [[MEDIA_FLAGS]].
+    pub flags: u8
+    /// Video only: what `ack` names. Zero on audio.
+    pub id: u32
+    /// When the content was captured, in milliseconds since this viewer's latest `hello`.
+    pub capture_ms: u32
+    /// The stripe's top row in picture pixels; zero on audio.
+    pub stripe_top: u16
+    pub stripe_index: u8
+    /// How many stripes the picture is cut into, 1 when whole; zero on audio, which is no picture.
+    pub stripe_count: u8
+}
+
+/// Appends the header's bytes. The payload goes after it.
+pub fn MediaHeader.push(h: MediaHeader, mut out: std.bytes.Bytes) {
+    // Two words, since each append checks the buffer's room: kind, flags, id and the capture time's upper half, then its
+    // lower half, the stripe and two reserved bytes.
+    let ms: u64 = h.capture_ms.to_u64()
+    let head: u64 = h.kind.to_u64() << 56 | h.flags.to_u64() << 48 | h.id.to_u64() << 16 | ms >> 16
+    let stripe: u64 = h.stripe_top.to_u64() << 32 | h.stripe_index.to_u64() << 24 | h.stripe_count.to_u64() << 16
+    out.push_u64_be(head)
+    out.push_u64_be((ms & 0xffff) << 48 | stripe)
+}
+
+/// Reads the header `message` starts with; None for a message shorter than one. The payload is the rest.
+pub fn MediaHeader.read(message: [u8]) -> Option<MediaHeader> {
+    if message.len() < MEDIA_HEADER_LEN { return .None }
+    .Some(MediaHeader {
+        kind: message[0],
+        flags: message[1],
+        id: std.bytes.load_u32_be(message, 2),
+        capture_ms: std.bytes.load_u32_be(message, 6),
+        stripe_top: std.bytes.load_u16_be(message, 10),
+        stripe_index: message[12],
+        stripe_count: message[13],
+    })
+}
+
+/// A rectangle of the picture as a payload carries it ([[MEDIA_CLIP_LEN]] bytes), in picture pixels.
+@derive(Eq, Show, Copy, Default)
+pub struct MediaRect {
+    pub x: u16
+    pub y: u16
+    pub width: u16
+    pub height: u16
+}
+
+pub fn MediaRect.push(r: MediaRect, mut out: std.bytes.Bytes) {
+    out.push_u16_be(r.x)
+    out.push_u16_be(r.y)
+    out.push_u16_be(r.width)
+    out.push_u16_be(r.height)
+}
+
+/// The rectangle at `at` of `bytes`; None where it does not fit.
+pub fn MediaRect.read(bytes: [u8], at: u64) -> Option<MediaRect> {
+    if at > bytes.len() || bytes.len() - at < MEDIA_CLIP_LEN { return .None }
+    .Some(MediaRect {
+        x: std.bytes.load_u16_be(bytes, at),
+        y: std.bytes.load_u16_be(bytes, at + 2),
+        width: std.bytes.load_u16_be(bytes, at + 4),
+        height: std.bytes.load_u16_be(bytes, at + 6),
+    })
+}
+
+/// How many bytes of a `clips` video message's payload its count and rectangles take; None when they do not fit it.
+pub fn media_clips_len(payload: [u8]) -> Option<u64> {
+    if payload.len() == 0 { return .None }
+    let len: u64 = 1 + payload[0].to_u64() * MEDIA_CLIP_LEN
+    if len > payload.len() { .None } else { .Some(len) }
+}
+
+/// One tile of a `packed` payload: where it goes and where its PNG lies in the payload.
+@derive(Eq, Show, Copy)
+pub struct MediaTile {
+    pub rect: MediaRect
+    pub from: u64
+    pub to: u64
+}
+
+/// Appends a tile: its rectangle, its PNG's length and the PNG.
+pub fn MediaTile.push(rect: MediaRect, png: [u8], mut out: std.bytes.Bytes) {
+    rect.push(mut out)
+    out.push_u32_be(png.len().to_u32())
+    out.push_bytes(png)
+}
+
+/// The tile at `at` of a `packed` payload, the next one being at its `to`; None at the end, and for one cut short.
+pub fn MediaTile.read(payload: [u8], at: u64) -> Option<MediaTile> {
+    let Some(rect) = MediaRect.read(payload, at) else { return .None }
+    let head: u64 = at + MEDIA_CLIP_LEN
+    if payload.len() - head < 4 { return .None }
+    let len: u64 = std.bytes.load_u32_be(payload, head).to_u64()
+    let from: u64 = head + 4
+    if payload.len() - from < len { return .None }
+    .Some(MediaTile { rect, from, to: from + len })
+}
+
+/// How much of a payload one chunk carries.
+priv const CHUNK_PAYLOAD: u64 = RTC_MESSAGE_MAX - MEDIA_HEADER_LEN
+
+/// How many DataChannel messages carry `message` (a header and its payload): 1 when it fits whole. None for one too long
+/// for 255 chunks, or too short to have a header.
+pub fn media_chunk_count(message: [u8]) -> Option<u64> {
+    if message.len() < MEDIA_HEADER_LEN { return .None }
+    if message.len() <= RTC_MESSAGE_MAX { return .Some(1) }
+    let payload: u64 = message.len() - MEDIA_HEADER_LEN
+    let count: u64 = (payload - 1) / CHUNK_PAYLOAD + 1
+    if count > 255 { .None } else { .Some(count) }
+}
+
+/// Appends the chunk `index` of the [[media_chunk_count]] that carry `message`: the message itself when it is the only
+/// one, else its header with byte 14 the index and byte 15 the count, and the next slice of its payload. Nothing for an
+/// index past them.
+pub fn push_media_chunk(message: [u8], index: u64, mut out: std.bytes.Bytes) {
+    let count: u64 = media_chunk_count(message) ?? 0
+    if index >= count { return }
+    if count == 1 { return out.push_bytes(message) }
+    out.push_bytes(message[0..14])
+    out.push_byte(index.to_u8())
+    out.push_byte(count.to_u8())
+    let from: u64 = MEDIA_HEADER_LEN + index * CHUNK_PAYLOAD
+    let to: u64 = from + CHUNK_PAYLOAD
+    out.push_bytes(message[from..if to < message.len() { to } else { message.len() }])
+}
+
+/// Joins the viewer's chunked JSON messages: binary messages on `input` of `[index][count]` and a slice of UTF-8.
+pub struct TextJoiner {
+    priv parts: std.bytes.Bytes
+    priv next: u64
+}
+
+pub fn TextJoiner.new() -> TextJoiner { TextJoiner { parts: std.bytes.Bytes.new(), next: 0 } }
+
+/// The whole text once its last chunk arrived. A chunk out of turn drops what was gathered, and so do one longer than
+/// [[RTC_MESSAGE_MAX]] and a text that is not UTF-8: the channel is ordered and reliable, so each is a viewer's bug, and
+/// the next text starts afresh. What waits here is therefore never more than 255 messages.
+pub fn TextJoiner.push(mut j: TextJoiner, chunk: [u8]) -> Option<str> {
+    if chunk.len() < 2 { return .None }
+    let index: u64 = chunk[0].to_u64()
+    let count: u64 = chunk[1].to_u64()
+    if index != j.next || index >= count || chunk.len() > RTC_MESSAGE_MAX {
+        j.parts.clear()
+        j.next = 0
+        if index != 0 || count == 0 || chunk.len() > RTC_MESSAGE_MAX { return .None }
+    }
+    j.parts.push_bytes(chunk[2..chunk.len()])
+    j.next = index + 1
+    if j.next < count { return .None }
+    j.next = 0
+    let whole: std.bytes.Bytes = std.mem.replace<std.bytes.Bytes>(mut j.parts, std.bytes.Bytes.new())
+    (try whole.into_str()).ok()
+}

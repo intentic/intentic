@@ -1,0 +1,289 @@
+/// Screenshots and recordings, for the daemon's agent tools. The control socket's routes are the server's; this is what they
+/// do:
+///
+/// - `GET /screenshot`: the picture as a PNG ([[Snapshot.png]]), asked of the capture loop with `Hub.screenshot`.
+/// - `POST /record/start` -> `{"id": n}`, then `POST /record/stop?id=n`: an MP4 of everything in between.
+/// - `POST /record/start?file=<name>`: the same, written to `<--record-dir>/<name>` as it is recorded (mdat first, moov at
+///   the stop), so neither castd nor the daemon ever holds the video; `stop` then answers `{"file", "bytes"}`. The name is a
+///   plain file name ending `.mp4`, never a path, and is never written over.
+///
+/// A recording is the H.264 stream the pipeline already encodes, rewrapped as MP4: it joins as one more viewer that
+/// acknowledges frames at once, so it costs almost no CPU and never slows real viewers down. Like the stream, it holds frames
+/// only when the screen changes, and it doesn't include the cursor (viewers draw it locally).
+namespace cast.record
+
+/// How long a started recording that ran into its length limit waits for its `/record/stop` before it is discarded (the
+/// caller may have crashed or forgotten).
+pub const UNCLAIMED: u64 = 60_000_000_000
+
+/// How much of a recording is gathered before it goes to its file.
+const WRITE_AT: u64 = 1 << 20
+
+/// The screen as captured, for a screenshot.
+pub struct Snapshot {
+    pub size: cast.geometry.Size
+    /// BGRX, 4 bytes a pixel, rows packed.
+    pub bgrx: Vec<u8>
+    /// The latest change (`/wait`) the pixels include: the answer's `X-Castd-Seq`.
+    pub seq: u64
+}
+
+/// As a PNG, RGB with 8 bits a channel, exactly as on screen.
+pub fn Snapshot.png(s: Snapshot) -> Vec<u8> {
+    let stride: u64 = s.size.w.to_u64() * 4
+    let pixels: [u8] = s.bgrx.view_of()
+    cast.png.encode(s.size.w, s.size.h, .Rgb, .Fast, { row, mut line =>
+        let at: u64 = row.to_u64() * stride
+        cast.packed.rgb(pixels[at..at + stride], mut line)
+    })
+}
+
+/// A file name a recording may be written under: `[A-Za-z0-9._-]{1,128}` ending `.mp4`, not starting with a dot. No path, so
+/// it lands in the recording directory and nowhere else.
+pub fn name_ok(name: str) -> bool {
+    if name.len() < 5 || name.len() > 128 || !name.ends_with(".mp4") || name.starts_with(".") { return false }
+    for i in 0..name.len() {
+        let b: u8 = name.byte(i)
+        let plain: bool = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        if !plain && b != 46 && b != 95 && b != 45 { return false }
+    }
+    true
+}
+
+/// Why a recording could not be made; the words are the answer's `error`.
+@derive(Eq, Show)
+pub enum RecordError {
+    /// The request asks for what this program or its stream does not do: 400.
+    Refused { why: str }
+    /// The name is taken, or the stream is cut into stripes: 409.
+    Conflict { why: str }
+    /// Nothing came of it: 500.
+    Failed { why: str }
+}
+
+pub fn RecordError.status(e: RecordError) -> u16 {
+    match e {
+        .Refused { .. } => 400,
+        .Conflict { .. } => 409,
+        .Failed { .. } => 500,
+    }
+}
+
+pub fn RecordError.why(e: RecordError) -> str {
+    match e {
+        .Refused { why } | .Conflict { why } | .Failed { why } => why.clone(),
+    }
+}
+
+/// What a finished recording is: the MP4 itself, or the file it was written to and its length.
+pub enum Recorded {
+    Memory { mp4: Vec<u8> }
+    File { path: str, bytes: u64 }
+}
+
+/// Where a recording's frames go as they arrive: kept for an MP4 made at the stop, or written to its file.
+struct Sink {
+    frames: Vec<cast.mp4.Frame>
+    file: Option<File>
+    /// What the file has yet to be given.
+    waiting: std.bytes.Bytes
+    mp4: cast.mp4.Streaming
+}
+
+struct File { path: str, fd: std.os.Fd }
+
+/// Opens the file a recording is written to: a new file in the recording directory `dir`, never one already there.
+priv fn open_file(dir: Option<str>, name: str) -> Sink needs { std.sys.Fs } fails { RecordError } {
+    let .Some(folder) = dir else {
+        fail .Refused { why: "this castd writes no recording to a file (no --record-dir)" }
+    }
+    if !name_ok(name) {
+        fail .Refused { why: "file must be a plain name ending .mp4: [A-Za-z0-9._-]{5,128}, no leading dot" }
+    }
+    let _ = try std.sys.Fs.make_dir_all(folder)
+    let path: str = std.path.join(folder, name)
+    let opened: std.Result<std.os.Fd, std.sys.IoError> =
+        try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600)
+    match move opened {
+        .Ok(fd) => {
+            let mp4: cast.mp4.Streaming = cast.mp4.Streaming.new()
+            let waiting: std.bytes.Bytes = std.bytes.Bytes.with_capacity(WRITE_AT)
+            waiting.push_bytes(mp4.head())
+            Sink { frames: [], file: .Some(File { path, fd: move fd }), waiting: move waiting, mp4 }
+        },
+        .Err(e) => fail .Conflict { why: "$path: ${e.kind}" },
+    }
+}
+
+/// A recording that has joined and not been stopped.
+pub linear struct Recording {
+    /// The viewer it is: ending that (`Hub.end`) stops it, with everything sent before the end in it.
+    pub id: u64
+    queue: std.sync.Channel<cast.message.Out>
+    sink: Sink
+    /// It stops on its own then.
+    until: u64
+    started: u64
+}
+
+/// Joins `hub` as a viewer, to record for `max` nanoseconds at most: into the file `name` of the directory `dir`, or into
+/// memory when no name is given. [[Recording.run]] does the recording, on a task of its own.
+pub fn begin(hub: cast.hub.Hub, name: Option<str>, dir: Option<str>, max: u64) -> Recording
+    needs { std.sys.Clock, std.sys.Fs } fails { RecordError } {
+    let sink: Sink = match name {
+        .Some(file) => open_file(dir, file)?,
+        .None => Sink { frames: [], file: .None, waiting: std.bytes.Bytes.new(), mp4: cast.mp4.Streaming.new() },
+    }
+    if hub.picture().stripes > 1 {
+        sink.abandon()
+        fail .Conflict { why: "recording needs a single-stripe stream (--stripes 1)" }
+    }
+    let queue: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+    let started: u64 = std.sys.Clock.now()
+    let id: u64 = hub.join(.recorder(), queue)
+    hub.watch(id, std.u64.MAX)
+    Recording { id, queue: move queue, sink: move sink, until: started.saturating_add(max), started }
+}
+
+/// Drops the frames, and the file with them.
+priv fn Sink.abandon(move s: Sink) needs { std.sys.Fs } {
+    let Sink { file, .. } = move s
+    match move file {
+        .None => {},
+        .Some(f) => {
+            let File { path, fd } = move f
+            let _ = try std.sys.Fs.close(move fd)
+            let _ = try std.sys.Fs.remove(path)
+        },
+    }
+}
+
+/// Collects frames until the recording is ended, its longest time passes, or the picture changes size, and makes the MP4 of
+/// them. A file that came to nothing is removed.
+pub fn Recording.run(move r: Recording, hub: cast.hub.Hub) -> Recorded needs { std.sys.Clock, std.sys.Fs } fails { RecordError } {
+    let Recording { id, queue, sink, until, started } = move r
+    let took: Take = Take { size: cast.geometry.Size { w: 0, h: 0 }, last_ms: .None }
+    let failed: Option<RecordError> = .None
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if now >= until { break }
+        let next: std.Result<cast.message.Out, std.sync.RecvTimeoutError> = queue.recv_timeout(until - now)
+        let .Ok(m) = move next else { break }
+        let over: std.Result<bool, RecordError> = try took.message(mut sink, m, hub, id, started)
+        m.drop()
+        match over {
+            .Ok(done) => if done { break },
+            .Err(e) => {
+                failed = .Some(e)
+                break
+            },
+        }
+    }
+    hub.leave(id)
+    queue.close_drain({ move m => m.drop() })
+    if failed is .Some(e) {
+        sink.abandon()
+        fail e
+    }
+    sink.finish(took.size, std.sys.Clock.now().saturating_sub(started) / 1_000_000)?
+}
+
+/// What a recording has so far, beside its frames.
+@derive(Copy)
+struct Take {
+    /// The picture's size at its first frame.
+    size: cast.geometry.Size
+    last_ms: Option<u64>
+}
+
+/// Takes one message; whether the recording is over with it.
+priv fn Take.message(mut t: Take, mut sink: Sink, m: cast.message.Out, hub: cast.hub.Hub, id: u64, started: u64) -> bool
+    needs { std.sys.Clock, std.sys.Fs } fails { RecordError } {
+    match m {
+        .Close { .. } => true,
+        // The picture starts over at another size.
+        .Hello { .. } => !sink.is_empty(),
+        .Media { media, .. } => {
+            let took: std.Result<(), RecordError> = media.with({ f => try t.frame(mut sink, f, hub, id, started) })
+            if took.err() is .Some(e) { fail e }
+            false
+        },
+        _ => false,
+    }
+}
+
+priv fn Take.frame(mut t: Take, mut sink: Sink, f: cast.message.Media, hub: cast.hub.Hub, id: u64, started: u64)
+    needs { std.sys.Clock, std.sys.Fs } fails { RecordError } {
+    if f.header.kind != browser_wire.MEDIA_VIDEO { return }
+    // Acknowledged at once, so a recording never holds the stream back.
+    hub.acked(id, f.header.id, .None)
+    if sink.is_empty() { t.size = hub.picture().size }
+    let ms: u64 = f.captured.saturating_sub(started) / 1_000_000
+    if t.last_ms is .Some(last) { ms = std.num.max(ms, last + 1) }
+    sink.push(ms, (f.header.flags & browser_wire.MEDIA_KEY) != 0, f.payload)?
+    if !sink.is_empty() { t.last_ms = .Some(ms) }
+}
+
+priv fn Sink.is_empty(s: Sink) -> bool { s.frames.is_empty() && s.mp4.is_empty() }
+
+/// Takes a frame: into memory, or into the file's buffer and to the disk as that fills, so nothing of the picture is kept.
+priv fn Sink.push(mut s: Sink, ms: u64, key: bool, data: Vec<u8>) needs { std.sys.Fs } fails { RecordError } {
+    if s.file is .None {
+        // Nothing could decode a frame before the first keyframe; the file's writer leaves it out too.
+        if s.frames.is_empty() && !key { return }
+        s.frames.push(cast.mp4.Frame { ms, key, data: data.clone() })
+        return
+    }
+    s.mp4.push(ms, key, data, mut s.waiting)
+    if s.waiting.len() >= WRITE_AT && s.file is .Some(f) { flush(f.fd, mut s.waiting)? }
+}
+
+priv fn flush(fd: std.os.Fd, mut waiting: std.bytes.Bytes) needs { std.sys.Fs } fails { RecordError } {
+    let wrote: std.Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, waiting.view_of())
+    if wrote.err() is .Some(e) { fail .Failed { why: "${e.kind}" } }
+    waiting.clear()
+}
+
+/// The recording made whole: the MP4 from memory, or the file's moov after its samples.
+priv fn Sink.finish(move s: Sink, size: cast.geometry.Size, end_ms: u64) -> Recorded needs { std.sys.Fs } fails { RecordError } {
+    let Sink { frames, file, waiting, mp4 } = move s
+    let f: File = match move file {
+        .Some(f) => f,
+        .None => {
+            let made: std.Result<Vec<u8>, cast.mp4.BadMovie> = try cast.mp4.write(frames, size.w, size.h, end_ms)
+            match made {
+                .Ok(mp4) => return .Memory { mp4 },
+                .Err(e) => fail .Failed { why: e.why() },
+            }
+        },
+    }
+    let File { path, fd } = move f
+    let ended: std.Result<u64, RecordError> = try end_file(fd, mut waiting, mp4, size, end_ms)
+    let closed: std.Result<(), std.sys.IoError> = try std.sys.Fs.close(move fd)
+    let whole: std.Result<u64, RecordError> = match closed.err() {
+        .Some(e) if ended.is_ok() => .Err(.Failed { why: "${e.kind}" }),
+        _ => move ended,
+    }
+    match move whole {
+        .Ok(bytes) => .File { path, bytes },
+        .Err(e) => {
+            let _ = try std.sys.Fs.remove(path)
+            fail e
+        },
+    }
+}
+
+/// Writes what is left and the file's end; its length.
+priv fn end_file(fd: std.os.Fd, mut waiting: std.bytes.Bytes, mp4: cast.mp4.Streaming, size: cast.geometry.Size, end_ms: u64) -> u64
+    needs { std.sys.Fs } fails { RecordError } {
+    let made: std.Result<cast.mp4.Tail, cast.mp4.BadMovie> = try mp4.finish(size.w, size.h, end_ms)
+    let tail: cast.mp4.Tail = match made {
+        .Ok(t) => t,
+        .Err(e) => fail .Failed { why: e.why() },
+    }
+    waiting.push_bytes(tail.moov)
+    flush(fd, mut waiting)?
+    let sized: std.Result<u64, std.sys.IoError> = try std.sys.Fs.write_at(fd, tail.size_at, tail.size)
+    if sized.err() is .Some(e) { fail .Failed { why: "${e.kind}" } }
+    tail.length
+}

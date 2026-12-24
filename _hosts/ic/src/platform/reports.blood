@@ -1,0 +1,141 @@
+/// SETUP TELEMETRY FOR THE WIZARD: the terminal is not where the user is looking.
+///
+/// Sent by a task of its own, in order, rather than on the setup's own path: each report once waited up to five seconds
+/// for the platform at every stage, five times a setup, for a page the person is not looking at while the desktop app
+/// runs it. The queue keeps the order (a failure is never overtaken by the stage before it), and the run's end waits
+/// for it to drain, a few seconds at most, so a failure or the last stage still reaches the wizard.
+///
+/// ```blood
+/// let queue = std.sync.Channel.unbounded<str>()
+/// let drained = std.sync.WaitFlag.new()
+/// let cancel = fetch.Cancel.new()
+/// scope {
+///     let sender = fork { ic.platform.send_reports(platform_url, queue, drained, cancel) }
+///     defer { ic.platform.finish_reports(queue, drained, cancel); std.tasks.Task.join_ok(move sender) }
+///     provide { ic.platform.Reports.Posted(code, ic.scrub.Own.this_machine(), queue) } { … }
+/// }
+/// queue.release()
+/// drained.close()
+/// cancel.release()
+/// ```
+///
+/// A setup without a code reports nothing: it provides [[Reports.Nowhere]].
+namespace ic.platform
+
+pub shareable service Reports {
+    /// A stage transition: remembered (it names any later failure) and shown on the wizard as live progress.
+    fn stage(name: str);
+    /// A check run's collected findings, preflight or postflight, under the stage that ran them.
+    fn findings_failed(name: str, failures: Vec<ic.checks.WireFailure>);
+    /// A terminal failure anywhere in the flow that knows its fix apart from what happened (a stopped download): the
+    /// wizard shows `remedy` as the fix. Only the first goes out: the flow's closing prose must not overwrite a
+    /// structured failure with less.
+    fn stopped(problem: str, remedy: str);
+}
+
+/// A terminal failure: the current stage plus the flow's own message. The remedy is left empty: the flow's messages
+/// already carry their fix, and the wizard adds the one instruction that is always true (fix it and re-run the same
+/// command).
+pub fn report_failure(message: str) needs { Reports } { Reports.stopped(message, "") }
+
+pub layer Reports.Nowhere: Reports needs {} {
+    fn stage(name: str) {}
+    fn findings_failed(name: str, failures: Vec<ic.checks.WireFailure>) {}
+    fn stopped(problem: str, remedy: str) {}
+}
+
+priv struct Said {
+    stage: str = "preflight"
+    /// A structured failure already went out.
+    failed: bool = false
+}
+
+/// What the platform's schema caps a field at; it rejects the WHOLE report past it, and a flow failure can carry a
+/// docker log tail. A clipped reason on the wizard beats none at all.
+const TEXT_MAX: u64 = 2000
+
+/// The reports of the setup that redeemed `code`, put on `queue` for [[send_reports]]. The machine is read once, here:
+/// what fails leaves without its owner's names, the setup code, a credential or an address ([[ic.scrub]]).
+pub layer Reports.Posted(code: str, own: ic.scrub.Own, queue: std.sync.Channel<str>): Reports needs {} {
+    let said: std.sync.Shared<std.sync.Mutex<Said>> = std.sync.Shared.new_mutex<Said>(Said {})
+
+    fn stage(name: str) {
+        said.with_mutex { mut s => s.stage = name.clone() }
+        let _ = queue.send(report(code, own, name, []))
+    }
+    fn findings_failed(name: str, failures: Vec<ic.checks.WireFailure>) {
+        said.with_mutex { mut s => s.failed = true }
+        let _ = queue.send(report(code, own, name, failures))
+    }
+    fn stopped(problem: str, remedy: str) {
+        let stage: Option<str> = said.with_mutex { mut s =>
+            if s.failed { return .None }
+            s.failed = true
+            .Some(s.stage.clone())
+        }
+        let .Some(name) = stage else { return }
+        let failure =
+            ic.checks.WireFailure { check: name.clone(), problem: problem.clone(), remedy: remedy.clone() }
+        let _ = queue.send(report(code, own, name, [failure]))
+    }
+}
+
+/// One report as it goes on the wire. The text is scrubbed before it is cut: the platform keeps it beside the owner's
+/// address, and a cut must not leave half a token that the scrub would have recognised whole.
+fn report(code: str, own: ic.scrub.Own, stage: str, failures: [ic.checks.WireFailure]) -> str {
+    let secrets: Vec<str> = [code.clone()]
+    let failed: Vec<std.json.Value> = []
+    for one in failures {
+        failed.push(ic.json.object([
+            ("check", ic.json.str(clip(one.check, 120))),
+            ("problem", ic.json.str(clip(ic.scrub.scrub_with(one.problem, own, secrets), TEXT_MAX))),
+            ("remedy", ic.json.str(clip(ic.scrub.scrub_with(one.remedy, own, secrets), TEXT_MAX))),
+        ]))
+    }
+    jsonx.encode(ic.json.object([
+        ("code", ic.json.str(code)),
+        ("stage", ic.json.str(stage)),
+        ("failed", ic.json.items(failed)),
+    ]))
+}
+
+/// At most `most` characters, the mark of a cut among them: the platform counts code points.
+fn clip(text: str, most: u64) -> str {
+    if text.char_count() <= most { text.clone() } else { ic.util.clip(text, most.saturating_sub(1)) }
+}
+
+/// How long a run's end waits for its last reports to go out.
+const DRAIN: std.time.Duration = std.time.seconds(8)
+
+/// How long one report may take: a slow platform must not stall the setup it is only narrating.
+const REPORT_LIMIT: std.time.Duration = std.time.seconds(5)
+
+/// Ends the reports: what is queued goes out within [[DRAIN]], and after that nothing is waited for.
+pub fn finish_reports(queue: std.sync.Channel<str>, drained: std.sync.WaitFlag, cancel: fetch.Cancel) {
+    finish_within(DRAIN, queue, drained, cancel)
+}
+
+fn finish_within(
+    limit: std.time.Duration,
+    queue: std.sync.Channel<str>,
+    drained: std.sync.WaitFlag,
+    cancel: fetch.Cancel,
+) {
+    queue.close()
+    if !drained.wait_timeout(limit.ns.to_u64()) { cancel.cancel() }
+}
+
+/// The task: sends each report in its turn until the queue is closed and empty. A report that does not land is not sent
+/// again.
+pub fn send_reports(
+    platform_url: str,
+    queue: std.sync.Channel<str>,
+    drained: std.sync.WaitFlag,
+    cancel: fetch.Cancel,
+) needs { fetch.Http } {
+    while (try queue.recv()) is .Ok(body) {
+        if cancel.is_cancelled() { break }
+        let _ = (try ic.web.ask_until(fetch.json("$platform_url/setup/report", body), REPORT_LIMIT, cancel)).is_ok()
+    }
+    drained.notify_all()
+}

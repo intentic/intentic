@@ -4,7 +4,7 @@ import type { NetdKill } from "../../resources/memory-records.js";
 /* WHAT NETD KEPT OF A DAEMON IT KILLED STUCK, SAID IN THE POST-MORTEM'S SENTENCE (2026-11-24). Before netd kills a daemon
    whose ping went unanswered, or a start that never said hello, it reads every thread's state, wait channel, syscall
    and kernel stack out of /proc into a file beside its records, and asks Node for a diagnostic report with SIGUSR2
-   (_sandbox/netd/crates/netd/src/evidence.rs); the kill's line names both (`evidence`, memory-records.ts). This says
+   (_sandbox/netd/crates/netd/src/evidence.blood); the kill's line names both (`evidence`, memory-records.ts). This says
    them, so the restart record's sentence and the diagnostics `restarts` tool point a reader at the files:
    - the main thread asleep in the kernel (`D`, or `S` on a wait channel) is a blocking call that never returned: a sync
      read on a hung network mount names a cifs or nfs channel;

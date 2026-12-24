@@ -1,0 +1,57 @@
+/// The image a new sandbox starts from.
+namespace ic.sandbox.connect
+
+/// Whether an image's reference names no registry (a dev tag like `intentic-sandbox:dev`), which docker resolves to
+/// Docker Hub.
+pub fn is_registryless(image: str) -> bool {
+    let .Ok(halves) = try image.split_once("/") else { return true }
+    let host = halves.before
+    !(host.contains(".") || host.contains(":") || host == "localhost")
+}
+
+/// Makes the image runnable. A reference without a registry is never pulled: it runs the local build (the dev wrapper
+/// is what rebuilds it from a checkout; this binary ships without one). Registry images are pulled even when cached so
+/// the moving `stable` tag always runs the newest release.
+pub fn ensure_image(image: str, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.docker.PullWatch, ic.ui.Screen, ic.win.Files, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+    fails { ic.Fail }
+{
+    try { fetch_image(image, log)? } catch { stop => fail stop.fail() }
+}
+
+/// [[ensure_image]], with a stopped pull still in the two halves the setup's report keeps apart.
+pub fn fetch_image(image: str, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.docker.PullWatch, ic.ui.Screen, ic.win.Files, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+    fails { ic.docker.PullStop }
+{
+    if !is_registryless(image) {
+        ic.util.step(.PullingImage, "pulling sandbox image $image (first run can take a minute)…")
+        let _pulled = ic.docker.pull(image, log)?
+        return
+    }
+    if !ic.docker.image_exists(image) {
+        fail ic.docker.PullStop {
+            what: "'$image' is a local dev tag that isn't built — run 'pnpm build:sandbox' in the intentic repo (or its dev-sandbox wrapper), or unset SANDBOX_IMAGE to use the published image.",
+            remedy: "",
+        }
+    }
+    ic.util.step(.PullingImage, "using the existing local sandbox image $image.")
+}
+
+/// The image into Docker on a machine that holds no copy of it: an image fetched ahead of Docker (`ic image prefetch`,
+/// which the desktop app starts while Docker is still being installed) is finished and loaded instead of pulled;
+/// without one, or if it cannot be used, the pull.
+priv fn fetch_absent_image(image: str, log: ic.logfile.Log) needs { ic.Device } fails { ic.docker.PullStop } {
+    match ic.image_cache.load_if_cached(image, log) {
+        .Loaded => ic.util.step(.PullingImage, "loaded the sandbox image downloaded ahead of time ($image)."),
+        .Nothing => fetch_image(image, log)?,
+        .Failed { why } => {
+            // Docker went away before it could take the download in, and a pull would ask the same engine. The download
+            // stays where it is (discarded only once Docker has the image), so the re-run loads it.
+            if ic.docker.engine_gone(why) is .Some(stop) { fail stop.clone() }
+            ic.ui.Screen.warn("the sandbox image downloaded ahead of time could not be used ($why); pulling it instead.")
+            fetch_image(image, log)?
+            ic.image_cache.discard(image)
+        },
+    }
+}

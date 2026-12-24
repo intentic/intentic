@@ -1,0 +1,368 @@
+namespace cast.win.input
+
+/// What a test does to the keyboard, and sees of it.
+shareable service Bench {
+    /// Every stroke Windows took since this was last asked, in short: `+41` a virtual key down and `-41` up, `#2a` a scancode,
+    /// `u105` a Unicode unit, `move`, `wheel` and the like.
+    fn taken() -> str;
+    /// Windows takes this many strokes more and refuses the rest; None for all of them.
+    fn takes(count: Option<u64>);
+    fn caps(on: bool);
+}
+
+struct Taps {
+    taken: Vec<Stroke> = []
+    left: Option<u64>
+    caps: bool = false
+}
+
+/// A US keyboard, or a Polish one where AltGr types `ą`, on a desktop of two monitors.
+layer Tapped(polish: bool): Keyboard, Bench {
+    let taps: std.sync.Mutex<Taps> = no_taps()
+    fn surroundings() -> Surroundings {
+        let caps: u32 = taps.with({ mut t => if t.caps { 1u32 } else { 0 } })
+        Surroundings { layout: 7, caps, left: -1920, top: 0, width: 3840, height: 1080 }
+    }
+    fn key_of(unit: u16, layout: u64) -> i16 {
+        if unit >= 'a' && unit <= 'z' { return (unit - 32).to_i16() }
+        if unit >= 'A' && unit <= 'Z' { return (unit | 0x100).to_i16() }
+        if unit >= '0' && unit <= '9' { return unit.to_i16() }
+        if unit == '!' { return 0x131 }
+        if polish && unit == 0x105 { return 0x641 }
+        -1
+    }
+    fn scan_of(vk: u16, layout: u64) -> u32 {
+        match vk {
+            0xa0 => 0x2a,
+            0xa2 => 0x1d,
+            0xa4 => 0x38,
+            0x0d => 0x1c,
+            0x09 => 0x0f,
+            0x41 => 0x1e,
+            0x43 => 0x2e,
+            _ => 0,
+        }
+    }
+    fn vk_of(scan: u32, layout: u64) -> u16 {
+        match scan {
+            0x2a => 0xa0,
+            0x36 => 0xa1,
+            0x1d => 0xa2,
+            0xe038 => 0xa5,
+            0x38 => 0xa4,
+            _ => 0,
+        }
+    }
+    fn send(strokes: [Stroke]) -> Sent {
+        let all: Vec<Stroke> = strokes.to_vec()
+        taps.with({ mut t =>
+            let count: u64 = std.num.min(t.left ?? all.len(), all.len())
+            for i in 0..count { t.taken.push(all[i]) }
+            if t.left is .Some(n) { t.left = .Some(n - count) }
+            Sent { count, code: if count < all.len() { 5 } else { 0 } }
+        })
+    }
+    fn taken() -> str {
+        let all: Vec<Stroke> = []
+        taps.with({ mut t => std.mem.swap(mut t.taken, mut all) })
+        said(all)
+    }
+    fn takes(count: Option<u64>) { taps.with({ mut t => t.left = count }) }
+    fn caps(on: bool) { taps.with({ mut t => t.caps = on }) }
+}
+
+fn no_taps() -> std.sync.Mutex<Taps> { std.sync.Mutex.new<Taps>(Taps { left: .None }) }
+
+fn said(all: [Stroke]) -> str {
+    let out: str = ""
+    for s in all {
+        if !out.is_empty() { out.push(" ") }
+        if s.is_key == 1 {
+            let e0: str = if s.flags & EXTENDED != 0 { "e0" } else { "" }
+            out.push(if s.flags & KEY_UP != 0 { "-" } else { "+" })
+            out.push(if s.flags & UNICODE != 0 {
+                "u${small(s.scan)}"
+            } else if s.flags & SCANCODE != 0 {
+                "#$e0${small(s.scan)}"
+            } else {
+                "$e0${small(s.vk)}"
+            })
+        } else if s.flags == TO_POINT {
+            out.push("move")
+        } else if s.flags == WHEEL || s.flags == TILT {
+            out.push("${if s.flags == WHEEL { "wheel" } else { "tilt" }}${s.data}")
+        } else {
+            out.push("button${s.flags}/${s.data}")
+        }
+    }
+    out
+}
+
+/// `n` in hex, no zeros before it.
+fn small(n: u16) -> str {
+    let digits: str = "0123456789abcdef"
+    let last: u64 = (n & 0xf).to_u64()
+    if n < 16 { digits[last..last + 1].clone() } else { "${small(n >> 4)}${digits[last..last + 1]}" }
+}
+
+fn key(key: str, code: Option<str>, action: browser_wire.KeyAction) -> cast.input.Key {
+    cast.input.Key {
+        client: 1,
+        key: key.clone(),
+        code: code.clone(),
+        id: code.clone() ?? key.clone(),
+        action,
+        mods: cast.input.Mods.none(),
+        altgr: false,
+    }
+}
+
+fn down(name: str, code: str) needs { cast.input.InputSink } {
+    cast.input.InputSink.handle(.Key(key(name, .Some(code.clone()), .Down)))
+}
+
+fn up(name: str, code: str) needs { cast.input.InputSink } {
+    cast.input.InputSink.handle(.Key(key(name, .Some(code.clone()), .Up)))
+}
+
+layer Words.Plain: cast.win.words.Words { fn message(code: u32) -> str { "Access is denied." } }
+
+test "characters go on the layout's own key, with Shift as they need it" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        down("a", "KeyA")
+        up("a", "KeyA")
+        assert Bench.taken() == "+41 -41"
+        // A capital with nothing held: Shift is pressed around its down alone.
+        down("A", "KeyA")
+        up("A", "KeyA")
+        assert Bench.taken() == "+a0 +41 -a0 -41"
+        // With Shift held as the viewer holds it.
+        down("Shift", "ShiftLeft")
+        down("A", "KeyA")
+        up("Shift", "ShiftLeft")
+        up("a", "KeyA")
+        assert Bench.taken() == "+#2a +41 -#2a -41"
+        // A layout where the character needs no Shift: it is lifted around the down.
+        down("Shift", "ShiftRight")
+        down("1", "Digit1")
+        up("1", "Digit1")
+        up("Shift", "ShiftRight")
+        assert Bench.taken() == "+#36 -#36 +31 +#36 -31 -#36"
+        // Caps Lock on this computer flips it for letters alone.
+        Bench.caps(true)
+        down("a", "KeyA")
+        down("1", "Digit1")
+        assert Bench.taken() == "+a0 +41 -a0 +31"
+    }
+}
+
+test "what the layout cannot type is typed as Unicode" {
+    provide {
+        Tapped(true), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        // AltGr+A on this layout: as a character, unless it is a shortcut.
+        down("ą", "KeyA")
+        up("ą", "KeyA")
+        cast.input.InputSink.handle(.Text { text: "€\n\t\r😀" })
+        assert Bench.taken() == "+u105 -u105 +u20ac -u20ac +d -d +9 -9 +ud83d -ud83d +ude00 -ude00"
+        down("Control", "ControlLeft")
+        down("ą", "KeyA")
+        up("ą", "KeyA")
+        assert Bench.taken() == "+#1d +41 -41"
+        // An AltGr character lifts the viewer's own Ctrl and Alt around it.
+        down("AltGraph", "AltRight")
+        let k: cast.input.Key = key("@", .Some("KeyQ"), .Down)
+        k.altgr = true
+        cast.input.InputSink.handle(.Key(k))
+        assert Bench.taken() == "+#e038 -#1d -#e038 +u40 -u40 +#1d +#e038"
+    }
+}
+
+test "a named key goes as its scancode or its virtual key, and the keypad's as the keypad's" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        for (name, code, want) in [
+            ("Enter", "Enter", "+d -d"), ("Enter", "NumpadEnter", "+#e01c -#e01c"), ("4", "Numpad4", "+#4b -#4b"),
+            ("ArrowLeft", "ArrowLeft", "+e025 -e025"), ("Control", "ControlRight", "+#e01d -#e01d"),
+            ("Unidentified", "F13", "+#64 -#64"),
+        ] {
+            down(name, code)
+            up(name, code)
+            assert Bench.taken() == want
+        }
+        cast.input.InputSink.handle(.Key(key("PageDown", .None, .Press)))
+        assert Bench.taken() == "+e022 -e022"
+    }
+}
+
+test "a modifier's flag presses it around an event, and not around its own" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        let k: cast.input.Key = key("c", .Some("KeyC"), .Press)
+        k.mods.ctrl = .Some(true)
+        cast.input.InputSink.handle(.Key(k))
+        assert Bench.taken() == "+a2 +43 -43 -a2"
+        // The Rust version pressed Shift, sent Shift's own down, and let go of it again: nothing after it was shifted.
+        let shift: cast.input.Key = key("Shift", .Some("ShiftLeft"), .Down)
+        shift.mods.shift = .Some(true)
+        cast.input.InputSink.handle(.Key(shift))
+        assert Bench.taken() == "+#2a"
+        // Held, and said not to be: it was stranded.
+        let plain: cast.input.Key = key("a", .Some("KeyA"), .Down)
+        plain.mods.shift = .Some(false)
+        cast.input.InputSink.handle(.Key(plain))
+        assert Bench.taken() == "-#2a +41"
+        up("Shift", "ShiftLeft")
+        assert Bench.taken() == ""
+    }
+}
+
+fn mouse(action: browser_wire.PointerAction, button: Option<u8>, buttons: Option<u8>) needs { cast.input.InputSink } {
+    cast.input.InputSink.handle(.Mouse(cast.input.Mouse {
+        client: 1, action, x: 10, y: 20, button, buttons, mods: cast.input.Mods.none(),
+    }))
+}
+
+test "a button whose up was lost goes up with the next event" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        mouse(.Down, .Some(0), .Some(1))
+        mouse(.Down, .Some(4), .Some(17))
+        assert Bench.taken() == "move button2/0 move button128/2"
+        mouse(.Move, .None, .Some(16))
+        assert Bench.taken() == "move button4/0"
+        // A second up of the same button, and one no mouse has, are nothing.
+        mouse(.Up, .Some(0), .None)
+        mouse(.Down, .Some(9), .None)
+        assert Bench.taken() == "move move"
+        cast.input.InputSink.handle(.ReleaseAll { client: 1 })
+        assert Bench.taken() == "button256/2"
+    }
+}
+
+test "the pointer aims at the pixel's centre on its monitor" {
+    provide { Tapped(false) } {
+        let g: cast.win.place.Geometry = cast.win.place.Geometry { left: 0, top: 0, width: 1920, height: 1080 }
+        let near: Surroundings = Keyboard.surroundings()
+        for x in [0i32, 1, 777, 1919] {
+            let s: Stroke = to_point(x, x / 2, g, near)
+            // As Windows maps it back.
+            assert s.dx * 3840 / 65536 - 1920 == x && s.dy * 1080 / 65536 == x / 2
+        }
+        // Outside the picture is its edge, and no place at all is the first pixel.
+        assert to_point(-2_147_483_648, 2_147_483_647, g, near) == to_point(0, 1079, g, near)
+        let none: cast.win.place.Geometry = cast.win.place.Geometry { left: 0, top: 0, width: 0, height: 0 }
+        assert to_point(5, 5, none, near) == to_point(0, 0, g, near)
+    }
+}
+
+test "the wheel adds up small steps and stops at fifty notches" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        for _i in 0..3u32 { cast.input.InputSink.handle(.Scroll { x: 0, y: 0, dx: 0.0, dy: 0.4 }) }
+        assert Bench.taken() == "move wheel-1"
+        cast.input.InputSink.handle(.Scroll { x: 0, y: 0, dx: 100.0, dy: 100000.0 })
+        assert Bench.taken() == "move wheel-6000 tilt120"
+        // At 200% a notch scrolls twice as far (and 0.44 of a step was left over from before).
+        cast.win.place.Place.put(cast.win.place.Geometry { left: 0, top: 0, width: 9, height: 9 }, 2.0)
+        cast.input.InputSink.handle(.Scroll { x: 0, y: 0, dx: 0.0, dy: -201.0 })
+        assert Bench.taken() == "move wheel120"
+    }
+}
+
+test "a key Windows would not let go of goes up as soon as it does" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        down("Control", "ControlLeft")
+        mouse(.Down, .Some(0), .Some(1))
+        assert Bench.taken() == "+#1d move button2/0"
+        assert Owed.settle()
+        // A UAC prompt comes up: nothing is taken any more. The Rust version forgot these two for good.
+        Bench.takes(.Some(0))
+        up("Control", "ControlLeft")
+        mouse(.Up, .Some(0), .Some(0))
+        // Down and up under the prompt: its up goes out later too, and is nothing to a key that is up.
+        down("a", "KeyA")
+        up("a", "KeyA")
+        assert !Owed.settle() && Bench.taken() == ""
+        Bench.takes(.None)
+        assert Owed.settle() && Bench.taken() == "-#1d button4/0 -41"
+        assert Owed.settle() && Bench.taken() == ""
+        // What is owed goes before what comes next.
+        down("Shift", "ShiftLeft")
+        Bench.takes(.Some(0))
+        cast.input.InputSink.handle(.ReleaseAll { client: 1 })
+        Bench.takes(.None)
+        down("1", "Digit1")
+        assert Bench.taken() == "+#2a -#2a +31"
+    }
+}
+
+test "a press refused halfway is let go of whole" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        // Shift goes down, and then Windows takes nothing more.
+        Bench.takes(.Some(1))
+        cast.input.InputSink.handle(.Key(key("A", .Some("KeyA"), .Press)))
+        assert Bench.taken() == "+a0"
+        Bench.takes(.None)
+        assert Owed.settle() && Bench.taken() == "-a0"
+    }
+}
+
+test "a viewer cannot hold more keys than are kept, and leaves none" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        for i in 0..1000u32 {
+            let k: cast.input.Key = key("a", .None, .Down)
+            k.id = "key$i"
+            cast.input.InputSink.handle(.Key(k))
+        }
+        let _ = Bench.taken()
+        cast.input.InputSink.handle(.Shutdown)
+        let ups: str = Bench.taken()
+        assert ups.len() == MOST_KEYS * 4 - 1
+        cast.input.InputSink.handle(.Shutdown)
+        assert Bench.taken() == ""
+    }
+}
+
+test "the same key pressed again on another layout lets go of the first" {
+    provide {
+        Tapped(false), Words.Plain, Typist, cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Nothing, std.Log.Null,
+    } {
+        down("a", "KeyA")
+        down("a", "KeyA")
+        assert Bench.taken() == "+41 +41"
+        down("c", "KeyA")
+        up("c", "KeyA")
+        assert Bench.taken() == "+43 -41 -43"
+    }
+}
+
+test "more viewers than are kept leave no key held" {
+    provide { Tapped(false) } {
+        let h: Hands = Hands.new()
+        let g: cast.win.place.Geometry = cast.win.place.Geometry { left: 0, top: 0, width: 100, height: 100 }
+        for client in 0..400u64 {
+            let key: cast.input.Key = cast.input.Key {
+                client, key: "a", code: .Some("KeyA"), id: "KeyA", action: .Down, mods: cast.input.Mods.none(), altgr: false,
+            }
+            assert h.send(h.strokes(.Key(key), g, 1.0)) is .None
+        }
+        let taken: str = Bench.taken()
+        assert taken.split(" ").count({ s => s.starts_with("+") }) == 400
+        assert taken.split(" ").count({ s => s.starts_with("-") }) == 144
+        assert h.send(h.release_all()) is .None
+        assert Bench.taken().split(" ").count({ s => s.starts_with("-") }) == 256
+    }
+}

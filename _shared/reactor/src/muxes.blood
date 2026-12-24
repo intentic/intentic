@@ -1,0 +1,240 @@
+/// Many streams over one (yamux): each of them is a stream of the loop like any other, and any protocol can stand on it.
+///
+/// A session's bytes go straight between the stream below it and the streams inside it, so this part belongs to the loop
+/// and not to a layer. What a stream inside may have waiting is bounded by the window it gives the peer, and the window
+/// moves on only as the stream's user takes what is there.
+namespace reactor
+
+/// Opens streams over `stream` from here on. The peer's come as `Accepted` under the session's name.
+pub fn Loop.open_mux<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, role: mux.Role, options: mux.Options) -> bool needs { System } {
+    let .Some(k) = l.find(stream) else { return false }
+    let .Some(seed) = sixteen_random() else { return false }
+    l.entries[k].pile[0].open_mux(mux.Session.new(role, options, seed, l.now))
+    l.begin(k)
+    true
+}
+
+/// Opens a stream inside the session on `carrier`, or for one exchange on an HTTP/2 connection of a client's. `None` when
+/// the session is over or holds as many as it may. The peer hears of the stream with the first bytes or the end written to
+/// it, or with what is asked.
+pub fn Loop.open_stream<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, carrier: Stream, who: T) -> Option<Stream> {
+    let .Some(k) = l.find(carrier) else { return .None }
+    let at: u64 = l.entries[k].pile[0].top()
+    if l.entries[k].pile[0].layers[at].kind is .Http2 { return l.open_exchange(k, at, who) }
+    if !(l.entries[k].pile[0].layers[at].kind is .Mux) { return .None }
+    let opening: mux.Opening = l.entries[k].pile[0].layers[at].mux[0].may_open()
+    if opening is .Never { return .None }
+    let stream: Stream = l.enter(Pile.muxed(l.config.stream_bytes), who)
+    let child: u64 = stream.index.to_u64()
+    l.entries[child].carrier = .Some(carrier)
+    if opening is .Now {
+        let now: u64 = l.now
+        l.entries[child].flow = l.entries[k].pile[0].layers[at].mux[0].open(stream, now)
+    } else {
+        l.entries[k].pile[0].layers[at].mux[0].unopened.push(stream)
+    }
+    .Some(stream)
+}
+
+/// How many streams the session on `carrier` holds.
+pub fn Loop.stream_count<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, carrier: Stream) -> u64 {
+    let .Some(k) = l.find(carrier) else { return 0 }
+    let at: u64 = l.entries[k].pile[0].top()
+    match l.entries[k].pile[0].layers[at].kind {
+        .Mux => l.entries[k].pile[0].layers[at].mux[0].len(),
+        .Http2 => l.entries[k].pile[0].layers[at].http2[0].len(),
+        .Port | .Outside | .HttpServer | .HttpClient | .Tls | .WebSocket | .Muxed | .HttpChoice | .Exchange => 0,
+    }
+}
+
+/// Runs a session: hands each stream inside what came for it, and gives the ones that wait their turn to send.
+fn Loop.step_session<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, at: u64, mut events: Vec<Event<T, M>>) {
+    let session: Vec<mux.Session> = std.mem.take(mut l.entries[k].pile[0].layers[at].mux)
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    let ended: Option<End> = .None
+    if !session[0].is_over() {
+        let now: u64 = l.now
+        loop {
+            let sign: mux.Sign = try {
+                let .Some(found) = session[0].read(mut below.input, mut below.output, now)? else { break }
+                found
+            } catch {
+                mux.Violation { code } => {
+                    session[0].go_away(code, mut below.output)
+                    ended = .Some(.Broken { cause: .Malformed })
+                    break
+                },
+            }
+            match sign {
+                .Opened { flow } => {
+                    let who: T = l.entries[k].who
+                    let stream: Stream = l.enter(Pile.muxed(l.config.stream_bytes), who)
+                    let child: u64 = stream.index.to_u64()
+                    l.entries[child].carrier = .Some(l.stream_at(k))
+                    l.entries[child].flow = flow
+                    session[0].rename(flow, stream)
+                    if l.entries[k].leaving is .No { events.push(.Accepted { who, stream }) }
+                },
+                .Data { flow, count } => {
+                    if l.find_input(session[0].name_of(flow)) is .Some(child) {
+                        let _ = below.input.move_to(mut l.entries[child].pile[0].layers[0].duplex.input, count)
+                        l.entries[child].moved_at = now
+                        l.queue_up(child)
+                    } else {
+                        below.input.skip(count)
+                    }
+                },
+                .Ended { flow } => if l.find_input(session[0].name_of(flow)) is .Some(child) {
+                    l.entries[child].pile[0].layers[0].duplex.end()
+                    if !session[0].is_live(flow) { l.entries[child].flow = mux.NOBODY }
+                    l.queue_up(child)
+                },
+                .Reset { flow } => if l.find_input(session[0].name_of(flow)) is .Some(child) { l.lose(child, .Reset { code: 0 }) },
+                .Widened { flow } => if l.find_input(session[0].name_of(flow)) is .Some(child) { l.queue_up(child) },
+                .Gone { code } => ended = .Some(if code == mux.NORMAL { .Finished } else { .Broken { cause: .Reset { code: code.to_u64() } } }),
+            }
+        }
+        if ended is .None && !(below.came is .Open) { ended = .Some(below.came) }
+        if ended is .None && !(l.entries[k].pile[0].layers[at].duplex.went is .Open) {
+            // The program let go of the session. What carries it may have said why already, and then nothing follows that.
+            if below.went is .Open { session[0].go_away(mux.NORMAL, mut below.output) }
+            ended = .Some(.Finished)
+        }
+        if ended is .None {
+            session[0].tick(mut below.output, now)
+            if session[0].unopened.len() > 0 && session[0].may_open() is .Now {
+                for stream in std.mem.take(mut session[0].unopened) {
+                    if !(session[0].may_open() is .Now) {
+                        session[0].unopened.push(stream)
+                    } else if l.find_input(stream) is .Some(child) {
+                        l.entries[child].flow = session[0].open(stream, now)
+                        l.queue_up(child)
+                    }
+                }
+            }
+            if below.output.len() < below.output_limit {
+                for stream in session[0].next_in_line(below.output_limit - below.output.len()) {
+                    if l.find_input(stream) is .Some(child) { l.queue_up(child) }
+                }
+                // They may all have nothing to send any more, and then only this brings the turn to whoever is behind them.
+                if session[0].is_awaited() { l.queue_up(k) }
+            }
+        }
+    }
+    if ended is .Some(end) {
+        // No stream outlives the session, and none is told apart from the others: what they carried was cut off.
+        for stream in session[0].names() {
+            if l.find_input(stream) is .Some(child) { l.lose(child, .Uncarried) }
+        }
+        session[0].shut()
+        below.finish()
+        l.entries[k].pile[0].layers[at].duplex.end_seen = true
+        if end is .Broken { cause } {
+            l.entries[k].pile[0].layers[at].duplex.break_off(cause)
+        } else {
+            l.entries[k].pile[0].layers[at].duplex.end()
+            l.entries[k].pile[0].layers[at].duplex.leave()
+        }
+        l.entries[k].pile[0].layers[at].duplex.sent_end = true
+    }
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.entries[k].pile[0].layers[at].mux = move session
+}
+
+/// A stream inside a session is gone, and the session knows.
+fn Loop.lose<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64, cause: Cause) {
+    l.entries[child].carrier = .None
+    l.entries[child].flow = mux.NOBODY
+    l.entries[child].pile[0].layers[0].duplex.break_off(cause)
+    l.entries[child].pile[0].layers[0].duplex.sent_end = true
+    l.queue_up(child)
+}
+
+/// Where a stream's session is: the entry, and the layer in it.
+priv fn Loop.session_of<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, child: u64) -> Option<(u64, u64)> {
+    let .Some(carrier) = l.entries[child].carrier else { return .None }
+    let .Some(k) = l.find_input(carrier) else { return .None }
+    let at: u64 = l.entries[k].pile[0].top()
+    if at > 0 && l.entries[k].pile[0].layers[at].mux.len() > 0 { .Some((k, at)) } else { .None }
+}
+
+/// Sends what a stream inside a session has, one frame at a time: whoever has more goes to the back of the queue, so that
+/// all of them get on at the same pace.
+fn Loop.flush_inside<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64) {
+    let flow: u32 = l.entries[child].flow
+    if flow == mux.NOBODY { return }
+    let .Some((k, at)) = l.session_of(child) else { return }
+    let now: u64 = l.now
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    let before: u64 = below.output.len()
+    let unread: u64 = l.entries[child].pile[0].layers[0].duplex.input.len()
+    l.entries[k].pile[0].layers[at].mux[0].widen(flow, unread, mut below.output, now)
+    if below.output.len() < below.output_limit {
+        let sent: u64 = mux.Session.send(mut l.entries[k].pile[0].layers[at].mux[0], flow, mut l.entries[child].pile[0].layers[0].duplex.output, mut below.output)
+        if sent > 0 { l.entries[child].moved_at = now }
+        if l.entries[child].pile[0].layers[0].duplex.output.is_empty() {
+            l.end_inside(child, k, at, mut below.output)
+        } else if sent > 0 {
+            l.queue_up(child)
+        }
+    } else if !l.entries[child].pile[0].layers[0].duplex.output.is_empty() || !(l.entries[child].pile[0].layers[0].duplex.went is .Open) {
+        if !l.entries[child].pile[0].layers[0].duplex.sent_end { l.entries[k].pile[0].layers[at].mux[0].wait_for_room(flow) }
+    }
+    if below.output.len() > before { l.queue_up(k) }
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+}
+
+/// Tells the peer how a stream's output ended, once all of it has gone.
+priv fn Loop.end_inside<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64, k: u64, at: u64, mut out: Buffer) {
+    if l.entries[child].pile[0].layers[0].duplex.sent_end { return }
+    let flow: u32 = l.entries[child].flow
+    match l.entries[child].pile[0].layers[0].duplex.went {
+        .Open => return,
+        .Finished => {
+            l.entries[k].pile[0].layers[at].mux[0].finish(flow, mut out)
+            // Both ways are over, so its place may be another's from now on.
+            if !l.entries[k].pile[0].layers[at].mux[0].is_live(flow) { l.entries[child].flow = mux.NOBODY }
+        },
+        .Broken { cause } => {
+            l.entries[k].pile[0].layers[at].mux[0].reset(flow, mut out)
+            l.entries[child].carrier = .None
+            l.entries[child].flow = mux.NOBODY
+            l.entries[child].pile[0].layers[0].duplex.break_off(cause)
+        },
+    }
+    l.entries[child].pile[0].layers[0].duplex.sent_end = true
+}
+
+/// The stream is over here. If the session still has it, the peer is told not to send any more.
+fn Loop.leave_session<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64) {
+    let flow: u32 = l.entries[child].flow
+    if l.connection_at(child) is .Some((k, at)) {
+        l.leave_http2(child, k, at)
+    } else if flow != mux.NOBODY {
+        if l.session_of(child) is .Some((k, at)) {
+            let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+            if l.entries[k].pile[0].layers[at].mux[0].is_named(flow, l.stream_at(child)) {
+                l.entries[k].pile[0].layers[at].mux[0].reset(flow, mut below.output)
+                l.queue_up(k)
+            }
+            l.entries[k].pile[0].layers[at - 1].duplex = move below
+        }
+    }
+    l.entries[child].carrier = .None
+    l.entries[child].flow = mux.NOBODY
+    // A session that goes takes its streams with it. A pile that was given away has nothing left.
+    if l.entries[child].pile[0].layers.len() == 0 { return }
+    let at: u64 = l.entries[child].pile[0].top()
+    if l.entries[child].pile[0].layers[at].mux.len() > 0 {
+        for stream in l.entries[child].pile[0].layers[at].mux[0].names() {
+            if l.find_input(stream) is .Some(inside) { l.lose(inside, .Uncarried) }
+        }
+        l.entries[child].pile[0].layers[at].mux[0].shut()
+    }
+    if l.entries[child].pile[0].layers[at].http2.len() > 0 {
+        for stream in l.entries[child].pile[0].layers[at].http2[0].names() {
+            if l.find_input(stream) is .Some(inside) { l.lose(inside, .Uncarried) }
+        }
+        l.entries[child].pile[0].layers[at].http2[0].shut()
+    }
+}

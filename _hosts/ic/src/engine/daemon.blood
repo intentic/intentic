@@ -1,0 +1,103 @@
+/// Which daemon the engine runs: Docker's own `dockerd`, or `engined`, our fork of Kiri (engine/daemon), which speaks
+/// the same API (`ic engine daemon`). Each keeps its images, volumes and containers in a folder of its own on the
+/// engine's disk and sees nothing of the other's; the sandboxes are taken along when it changes
+/// ([[ic.engine.moves.change_daemon]]). The keeper (engine/rootfs/intentic-engine) reads the choice from the distro.
+namespace ic.engine.daemon
+
+@derive(Copy, Eq, Show)
+pub enum Daemon {
+    Dockerd,
+    Engined,
+}
+
+pub fn Daemon.id(daemon: Daemon) -> str { if daemon is .Dockerd { "dockerd" } else { "engined" } }
+
+pub fn Daemon.parse(id: str) -> Option<Daemon> {
+    for daemon in [Daemon.Dockerd, .Engined] { if daemon.id() == id { return .Some(daemon) } }
+    .None
+}
+
+pub fn Daemon.other(daemon: Daemon) -> Daemon { if daemon is .Dockerd { .Engined } else { .Dockerd } }
+
+/// Where it keeps everything, in the engine's distro.
+pub fn Daemon.data(daemon: Daemon) -> str {
+    if daemon is .Dockerd { ic.engine.moves.DOCKER_DATA } else { "/var/lib/intentic-engine/engined" }
+}
+
+/// What the distro says: the daemon chosen, and the build of `engined` in it.
+@derive(Eq, Show)
+pub struct Chosen {
+    daemon: Daemon
+    engined: Option<str>
+}
+
+/// The choice, where the keeper reads it.
+pub const CHOICE_PATH: str = "/etc/intentic-engine/daemon"
+
+/// Prints what [[chosen]] reads, a line each and an empty one for what is not there. `echo` ends each line, whether or
+/// not the file does.
+pub const READ: str = r#"echo "$(cat /etc/intentic-engine/daemon 2>/dev/null)"
+[ -x /usr/local/bin/engined ] && [ -x /usr/local/bin/engined-init ] && echo "$(cat /usr/local/share/engined/version 2>/dev/null)" || echo"#
+
+/// Puts the build it is handed on stdin (engine/daemon/build.sh's tarball) into the distro. Beside the old one and
+/// moved over it, since a running engine still runs that; its licence and notices go with it.
+pub const INSTALL: str = r#"set -eu
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+tar -xzf - -C "$work" ./engined ./engined-init ./version ./LICENSE ./NOTICE ./CHANGES
+"$work/engined" --version >/dev/null
+mkdir -p /usr/local/share/engined
+for bin in engined-init engined; do
+  install -m 755 "$work/$bin" "/usr/local/bin/$bin.new"
+  mv -f "/usr/local/bin/$bin.new" "/usr/local/bin/$bin"
+done
+cp "$work/LICENSE" "$work/NOTICE" "$work/CHANGES" "$work/version" /usr/local/share/engined/"#
+
+/// The engine's disk: the bytes that can still be written to it, and whether two files on it can share blocks.
+@derive(Copy, Eq, Show)
+pub struct Disk {
+    free: u64
+    shares_blocks: bool
+}
+
+/// Prints what [[disk]] reads: the filesystem Docker's data is on, and the KiB a process may still write there. Both
+/// daemons' folders are on the same one (engine/rootfs/intentic-engine, `use_data_disk`).
+pub const DISK: str = r#"stat -f -c %T /var/lib/docker && df -Pk /var/lib/docker | awk 'NR == 2 { print $4 }'"#
+
+/// [[DISK]]'s answer.
+pub fn disk(said: str) -> Option<Disk> {
+    let lines: Vec<str> = [line.trim() for line in said.lines()]
+    if lines.len() < 2 { return .None }
+    .Some(Disk { free: ic.util.number(lines[1])?.saturating_mul(1024), shares_blocks: lines[0] == "xfs" })
+}
+
+/// [[READ]]'s answer.
+pub fn chosen(said: str) -> Chosen {
+    let lines: Vec<str> = [line.trim() for line in said.lines()]
+    let engined = if lines.len() > 1 { lines[1].clone() } else { "" }
+    Chosen {
+        daemon: if lines.len() > 0 { Daemon.parse(lines[0]) ?? .Dockerd } else { .Dockerd },
+        engined: if engined.len() > 0 { .Some(engined) } else { .None },
+    }
+}
+
+/// What `ic engine daemon <next>` does.
+@derive(Copy, Eq, Show)
+pub enum Plan {
+    Nothing,
+    /// The daemon already chosen gets another build, its sandboxes left running where it can be handed over.
+    Renew,
+    /// The engine stops in order and starts on the other daemon.
+    Switch,
+}
+
+/// Whether `next` runs a build of engined that has to be fetched first: none was given, and the distro has another than
+/// `pinned` or none.
+pub fn wants_build(now: Chosen, next: Daemon, given: bool, pinned: str) -> bool {
+    next is .Engined && !given && now.engined != .Some(pinned.clone())
+}
+
+pub fn plan(now: Chosen, next: Daemon, new_build: bool) -> Plan {
+    if now.daemon != next { return .Switch }
+    if new_build { .Renew } else { .Nothing }
+}

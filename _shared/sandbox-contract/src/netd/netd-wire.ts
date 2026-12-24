@@ -1,4 +1,4 @@
-// The control socket between intentic-netd and the daemon. The Rust crate `netd-wire` is the definition: its types
+// The control socket between intentic-netd and the daemon. The Blood package `netd-wire` is the definition: its types
 // arrive as TypeScript in generated/, and every value here is held to the manifest it writes beside it
 // (wire-manifests.test.ts), which contract.lock.json pins.
 

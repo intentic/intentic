@@ -1,0 +1,279 @@
+/// HTTP/1.1 on the program's streams: the media socket's upgrade, which needs a token (`cast.token`), and the control
+/// endpoints the Node daemon calls, which need none: castd's socket file is guarded by its permissions. Whoever gives a stream
+/// to [[Server.on]] decided that it may reach them; a program with strangers on its streams uses `cast.media.Viewers` alone.
+///
+/// - `GET /system/browser-media/<session>?token=…`: a viewer's media socket (media.blood).
+/// - `GET /health`: `{"ok":true,…}` once the program serves.
+/// - `GET /geometry`: the picture's size and scale, the screen's, the crop, the resize limits and any pin.
+/// - `POST /pin?width=&height=&scale=`: holds the screen at that box (CSS pixels times `scale`) whatever viewers ask, for an
+///   emulated phone; their boxes are remembered and `POST /unpin` goes back to the driving viewer's. Both answer once the new
+///   size is in effect (`applied`), at most 3 s later.
+/// - `POST /crop?x=&y=&w=&h=`: moves a `--crop` castd's region (screen pixels) without a restart: viewers get a new `hello` and
+///   a keyframe; answered once in effect. Refused (400) by a castd that serves the whole screen.
+/// - `GET /screenshot`: the picture as a PNG.
+/// - `GET /wait?quiet_ms=&timeout_ms=`: answers once nothing changed for `quiet_ms` (`cast.wait`).
+/// - `POST /record/start`, `POST /record/stop?id=`: an MP4 of the stream in between, not encoded again (`cast.record`).
+/// - `GET /stats`: the pipeline's counters and each viewer's flow state, for debugging and benches.
+/// - `POST /viewers/drop[?read_write=1][&reason=]`: ends every viewer's socket (or only the read-write ones) with browser-wire's
+///   `dropped` close code and refuses every such token minted before it: a member's access revoked, a desktop's control handed
+///   back.
+///
+/// No request holds the loop: one that waits is kept here and looked at again when the hub or the desk wakes the loop, or its
+/// time comes.
+namespace cast.server
+
+/// How long a connection between two requests is kept. Node's client lets its own go sooner.
+priv const KEEP_ALIVE: u64 = 300_000 * MS
+
+/// How a program's streams speak HTTP to a [[Server]].
+pub fn http() -> reactor.http1.ServerOptions { reactor.http1.ServerOptions { head_patience: KEEP_ALIVE } }
+
+/// What a server is told by its program.
+pub struct Setup {
+    /// The HMAC key tokens are signed with.
+    pub key: Vec<u8>
+    pub session: str
+    /// Where a recording named by `file=` is written. None takes only those kept in memory.
+    pub record_dir: Option<str>
+    /// The longest recording: a started one stops on its own after this.
+    pub record_max: u64
+}
+
+/// The viewers of one screen, and the requests about it that are not answered yet.
+pub linear struct Server {
+    priv setup: Setup
+    pub viewers: cast.media.Viewers
+    /// Requests that wait for the screen (controls.blood).
+    waits: Vec<Wait>
+    shots: Vec<Shot>
+    /// Recordings (records.blood), the desk's last name for one, and the last id one was given outside.
+    kept: Vec<Kept>
+    last_key: u64
+    last_id: u64
+}
+
+pub fn Server.new(move setup: Setup) -> Server {
+    Server {
+        setup, viewers: cast.media.Viewers.new(), waits: [], shots: Vec.new_linear<Shot>(), kept: [], last_key: 0, last_id: 0,
+    }
+}
+
+/// Lets every viewer and every request go, without a word. The streams of the requests stay the program's.
+pub fn Server.close<T: Copy + std.Storable, M: std.Portable>(move s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene)
+    needs { Serving } {
+    let Server { viewers, waits, shots, .. } = move s
+    viewers.close(mut l, scene)
+    for w in waits { if w.until is .Quiet { .. } { scene.hub.watch_changes(false) } }
+    Vec.drain_with(move shots) { move shot => shot.drop() }
+}
+
+/// Takes one event about a stream that was given to [[http]], or about the peer port. Accepting streams, timers, signals and
+/// wakes are the program's; it calls [[Server.look]] for the last, and [[Server.settle]] after every batch of events.
+pub fn Server.on<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, desk: Desk, move event: reactor.Event<T, M>,
+) needs { Serving } {
+    match event {
+        .Request { stream, request, .. } => {
+            s.route(mut l, scene, desk, stream, request)
+            return
+        },
+        // No endpoint takes a body: what comes is not kept.
+        .Readable { stream, .. } => {
+            if !s.viewers.has(stream) { l.skip(stream, l.input(stream).len()) }
+            return
+        },
+        .Closed { stream, .. } => s.forget(scene, stream),
+        _ => {},
+    }
+    if s.viewers.on(mut l, scene, move event) is .Some(fresh) { s.judge(scene, fresh) }
+}
+
+/// Sends every viewer what the hub has for it: what the hub's waker asks for.
+pub fn Server.look<T: Copy + std.Storable, M: std.Portable>(mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene)
+    needs { Serving } { s.viewers.look(mut l, scene) }
+
+/// Does what has come due, answers the requests whose time has come, and says when, on the loop's clock, it wants to be called
+/// again at the latest.
+pub fn Server.settle<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, desk: Desk,
+) -> Option<u64> needs { Serving } {
+    let fresh: Vec<cast.media.Fresh> = []
+    let next: u64 = s.viewers.settle(mut l, scene, mut fresh) ?? std.u64.MAX
+    for one in fresh { s.judge(scene, one) }
+    while desk.next() is .Some(done) { s.take_in(mut l, desk, move done) }
+    next = std.num.min(next, s.answer_waits(mut l, scene))
+    next = std.num.min(next, s.answer_shots(mut l, desk))
+    next = std.num.min(next, s.give_up(l.now(), scene, desk))
+    if next == std.u64.MAX { .None } else { .Some(next) }
+}
+
+/// A request's client has left.
+priv fn Server.forget(mut s: Server, scene: cast.media.Scene, stream: reactor.Stream) {
+    if s.waits.find_index({ w => w.stream == stream }) is .Some(i) {
+        if s.waits[i].until is .Quiet { .. } { scene.hub.watch_changes(false) }
+        let _ = try s.waits.swap_remove(i)
+    }
+    if s.shots.find_index({ w => w.stream == stream }) is .Some(i) && s.shots.try_remove(i) is .Some(shot) { shot.drop() }
+}
+
+/// Takes a fresh token a viewer sent on its open socket. When it holds as at the upgrade (the key, this session, not expired,
+/// minted after the last drop) and opens the access the socket has, the socket's lifetime counts from its expiry. Anything
+/// else changes nothing: a token for other access is the viewer's to dial again with.
+priv fn Server.judge(s: Server, scene: cast.media.Scene, fresh: cast.media.Fresh) needs { awslc.Native, std.sys.Clock, std.Log } {
+    let checked: std.Result<cast.token.Claims, cast.token.Refused> = try cast.token.verify(s.setup.key, s.setup.session, fresh.token, now_ms())
+    match checked {
+        .Err(refused) => std.Log.info("viewer ${fresh.viewer}: a fresh token refused: ${refused.words()}"),
+        .Ok(claims) if claims.ro != fresh.read_only =>
+            std.Log.info("viewer ${fresh.viewer}: a fresh token for ${access(claims.ro)} access refreshes nothing on a ${access(fresh.read_only)} socket"),
+        .Ok(claims) if !scene.hub.token_allowed(claims) =>
+            std.Log.info("viewer ${fresh.viewer}: a fresh token minted before the last drop refreshes nothing"),
+        .Ok(claims) => scene.hub.refreshed(fresh.viewer, claims.exp),
+    }
+}
+
+priv fn access(read_only: bool) -> str { if read_only { "read-only" } else { "read-write" } }
+
+// The routes.
+
+@derive(Copy, Eq)
+priv enum Route { Health, Geometry, Stats, Screenshot, Wait, Pin, Unpin, Crop, RecordStart, RecordStop, Drop }
+
+priv fn route_of(path: str) -> Option<Route> {
+    match path {
+        "/health" => .Some(.Health),
+        "/geometry" => .Some(.Geometry),
+        "/stats" => .Some(.Stats),
+        "/screenshot" => .Some(.Screenshot),
+        "/wait" => .Some(.Wait),
+        "/pin" => .Some(.Pin),
+        "/unpin" => .Some(.Unpin),
+        "/crop" => .Some(.Crop),
+        "/record/start" => .Some(.RecordStart),
+        "/record/stop" => .Some(.RecordStop),
+        "/viewers/drop" => .Some(.Drop),
+        _ => .None,
+    }
+}
+
+/// Whether a route only reads, and so is a GET.
+priv fn Route.reads(r: Route) -> bool { r == .Health || r == .Geometry || r == .Stats || r == .Screenshot || r == .Wait }
+
+priv fn Server.route<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, desk: Desk, stream: reactor.Stream, request: reactor.http1.Request,
+) needs { Serving } {
+    let target: str = request.path()
+    let query: Query = Query.of(target)
+    let path: str = target[0..std.bytes.find_byte(target, 0, target.len(), '?')]
+    if session_of(path) is .Some(session) {
+        if !refuses_method(mut l, stream, request, true) { s.media(mut l, scene, stream, request, session, query) }
+        return
+    }
+    let .Some(route) = route_of(path) else {
+        empty(mut l, stream, 404, "")
+        return
+    }
+    if refuses_method(mut l, stream, request, route.reads()) { return }
+    match route {
+        .Health => {
+            let p: cast.hub.Picture = scene.hub.picture()
+            let health: Health = Health {
+                height: p.size.h, ok: true, session: s.setup.session.clone(), viewers: scene.hub.viewers(), width: p.size.w,
+            }
+            send(mut l, stream, json(200, jsonx.encode(health)))
+        },
+        .Geometry => send(mut l, stream, json(200, jsonx.encode(Geometry.of(scene.hub)))),
+        .Stats => send(mut l, stream, json(200, jsonx.encode(Stats.of(scene.hub)))),
+        .Screenshot => s.shoot(l.now(), scene, stream),
+        .Wait => s.wait(mut l, scene, stream, query),
+        .Pin => s.pin(mut l, scene, stream, query),
+        .Unpin => s.apply(mut l, scene, stream, scene.hub.pin(.None)),
+        .Crop => s.crop(mut l, scene, stream, query),
+        .RecordStart => s.start(mut l, desk, stream, query),
+        .RecordStop => s.stop(mut l, scene, stream, query),
+        .Drop => drop_viewers(mut l, scene, stream, query),
+    }
+}
+
+/// Answers a method the path is not for, naming those it is.
+priv fn refuses_method<T: Copy + std.Storable, M: std.Portable>(
+    mut l: reactor.Loop<T, M>, stream: reactor.Stream, request: reactor.http1.Request, reads: bool,
+) -> bool {
+    let fits: bool = if reads { request.method == "GET" || request.method == "HEAD" } else { request.method == "POST" }
+    if !fits { empty(mut l, stream, 405, if reads { "GET,HEAD" } else { "POST" }) }
+    !fits
+}
+
+/// The session a media socket's path names: one part after the route's own.
+priv fn session_of(path: str) -> Option<str> {
+    let route: str = browser_wire.BROWSER_MEDIA_PATH
+    if path.len() < route.len() + 2 || !path.starts_with(route) || path.byte(route.len()) != '/' { return .None }
+    let part: str = path[route.len() + 1..path.len()].clone()
+    if part.contains("/") { return .None }
+    let session: str = ""
+    std.enc.push_percent_decode_lossy(mut session, part)
+    .Some(session)
+}
+
+/// A viewer's media socket. A request with no token or a bad one hears that before whether it was for a WebSocket at all.
+priv fn Server.media<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, request: reactor.http1.Request, session: str,
+    query: Query,
+) needs { Serving } {
+    if session != s.setup.session {
+        send(mut l, stream, wrong(404, "no such session"))
+        return
+    }
+    let .Some(token) = query.get("token") else {
+        send(mut l, stream, wrong(401, "a token is required"))
+        return
+    }
+    let checked: std.Result<cast.token.Claims, cast.token.Refused> = try cast.token.verify(s.setup.key, s.setup.session, token, now_ms())
+    let claims: cast.token.Claims = match checked {
+        .Ok(claims) => claims,
+        .Err(refused) => {
+            std.Log.info("media socket refused: ${refused.words()}")
+            send(mut l, stream, wrong(403, refused.words()))
+            return
+        },
+    }
+    // One minted before the daemon last dropped the viewers it covers is dead, however long it has left.
+    if !scene.hub.token_allowed(claims) {
+        std.Log.info("media socket refused: a token minted before the viewers were dropped")
+        send(mut l, stream, wrong(403, "token revoked"))
+        return
+    }
+    if no_websocket(request) is .Some((status, why)) {
+        send(mut l, stream, Reply { is_kept: true, kind: "text/plain; charset=utf-8", ..json(status, why) })
+        return
+    }
+    let reach: cast.media.Reach = cast.media.Reach.asked(cast.media.is_local(request), query)
+    let _ = s.viewers.open(mut l, scene, stream, request, claims.ro, claims.exp, reach)
+}
+
+/// What a request for a WebSocket lacks, in the words castd's clients have always been told.
+priv fn no_websocket(request: reactor.http1.Request) -> Option<(u16, str)> {
+    let h: view reactor.http1.Headers = request.headers
+    if request.method != "GET" { return .Some((405, "Request method must be `GET`")) }
+    if !h.lists("connection", "upgrade") { return .Some((400, "Connection header did not include 'upgrade'")) }
+    if !h.lists("upgrade", "websocket") { return .Some((400, "`Upgrade` header did not include 'websocket'")) }
+    if !(h.get("sec-websocket-version") is .Some(v) && v.eq("13")) { return .Some((400, "`Sec-WebSocket-Version` header did not include '13'")) }
+    if !h.has("sec-websocket-key") { return .Some((400, "`Sec-WebSocket-Key` header missing")) }
+    if !request.is_upgrade() { return .Some((426, "WebSocket request couldn't be upgraded since no upgrade state was present")) }
+    .None
+}
+
+/// Ends every viewer's media socket (and with it any peer connection it carries), or only the read-write ones, with the
+/// `dropped` close code, and refuses every token of that kind minted until now, this millisecond included. What the daemon asks
+/// when a member's access is revoked, or a desktop's control is handed back; the viewers still entitled dial again with fresh
+/// tokens. The daemon mints those as soon as it has the answer, so the answer waits for the next millisecond.
+priv fn drop_viewers<T: Copy + std.Storable, M: std.Portable>(
+    mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, query: Query,
+) needs { Serving } {
+    let read_write: bool = query.is_on("read_write")
+    let reason: str = query.get("reason") ?? "the daemon dropped this window's viewers"
+    let at: u64 = now_ms()
+    let dropped: u64 = scene.hub.drop_viewers(read_write, reason, at + 1)
+    if now_ms() <= at { std.time.sleep(std.time.millis(1)) }
+    std.Log.info("dropped $dropped ${if read_write { "read-write " } else { "" }}viewer(s): $reason")
+    send(mut l, stream, json(200, jsonx.encode(Dropped { dropped, ok: true })))
+}

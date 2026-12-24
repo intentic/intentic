@@ -1,0 +1,231 @@
+/// What ic accepts on its command line, written as data, and everything made from that data: the parser, the help, the
+/// usage line and the words of a refusal.
+///
+/// The texts, the order in which mistakes are looked for and the exit status are clap 4.6's, which every ic released so
+/// far was built with. The desktop app, the bootstrap scripts and the machine agent start ic by these flags, and people
+/// know these texts.
+namespace ic.cli
+
+/// What an argument takes.
+@derive(Eq, Show)
+pub enum Kind {
+    /// Nothing: it is there or it is not.
+    Flag,
+    Text,
+    /// Text that names a file or a folder, and so is never empty.
+    Path,
+    /// A whole number between the two, both included, that may be below zero.
+    Signed { lo: i64, hi: i64 },
+    /// A whole number between the two, both included.
+    Unsigned { lo: u64, hi: u64 },
+    Real,
+    /// One of these words; the unlisted ones are accepted and not shown.
+    OneOf { names: Vec<str>, unlisted: Vec<str> },
+    Help,
+    Version,
+}
+
+/// One argument: an option (`long` is set) or an operand, which is read by its place.
+@derive(Eq, Show)
+pub struct Arg {
+    /// What the code asks for it by.
+    id: str
+    long: str = ""
+    /// One letter, or empty.
+    short: str = ""
+    /// Another long name, accepted and not shown.
+    alias: str = ""
+    about: str = ""
+    /// What its value is called in a usage line.
+    value: str = ""
+    kind: Kind = Kind.Text
+    /// It may be given more than once, and every value is kept. An operand like that takes all that is left.
+    many: bool = false
+    /// From here on every word is a value, whatever it looks like.
+    verbatim: bool = false
+    /// Its value may start with a dash.
+    dashes: bool = false
+    /// Its value is a list with commas between.
+    commas: bool = false
+    required: bool = false
+    /// Accepted, and left out of the help.
+    hidden: bool = false
+    /// The environment variable that stands in when it is not given.
+    env: str = ""
+    default: Option<str> = .None
+    /// It refuses to be given together with these arguments or groups.
+    against: Vec<str> = []
+    /// Giving it asks for this argument or group as well.
+    needs: str = ""
+    /// It is required unless this argument is given.
+    unless: str = ""
+}
+
+/// Arguments that are counted together.
+@derive(Eq, Show)
+pub struct Group {
+    id: str
+    members: Vec<str>
+    /// One of them has to be given.
+    required: bool = false
+    /// More than one of them may be given.
+    several: bool = false
+}
+
+/// A command: either its arguments, or the commands under it.
+@derive(Eq, Show)
+pub struct Spec {
+    name: str
+    about: str
+    args: Vec<Arg> = []
+    groups: Vec<Group> = []
+    subs: Vec<Spec> = []
+    /// With commands under it: one of them has to be named.
+    needs_sub: bool = false
+    /// Accepted, and left out of its parent's help.
+    hidden: bool = false
+    /// Printed by `--version`; only the root has one.
+    version: str = ""
+}
+
+/// A command with arguments.
+pub fn command(name: str, about: str, move args: Vec<Arg>) -> Spec {
+    let members: Vec<str> = []
+    for arg in args { members.push(arg.id.clone()) }
+    // A refusal about an option's value can list the whole command as one group; it has no name anyone types.
+    let groups: Vec<Group> = []
+    if !members.is_empty() { groups.push(Group { id: WHOLE, members, several: true }) }
+    let all = move args
+    all.push(help_arg())
+    Spec { name: name.clone(), about: unfolded(about), args: all, groups }
+}
+
+/// The group every argument of a command is in.
+priv const WHOLE: str = "*"
+
+/// A command that only holds others, one of which has to be named.
+pub fn family(name: str, about: str, move subs: Vec<Spec>) -> Spec {
+    Spec { name: name.clone(), about: unfolded(about), args: [help_arg()], subs, needs_sub: true }
+}
+
+/// Makes a family's command one that also means something with nothing after it.
+pub fn Spec.alone(move s: Spec) -> Spec { Spec { needs_sub: false, ..s } }
+
+/// Gives the root its `--version`.
+pub fn Spec.versioned(move s: Spec, version: str) -> Spec {
+    s.args.push(Arg { id: "version", long: "version", short: "V", about: "Print version", kind: .Version })
+    s.version = version.clone()
+    s
+}
+
+pub fn Spec.unlisted(move s: Spec) -> Spec { Spec { hidden: true, ..s } }
+
+pub fn Spec.grouped(move s: Spec, move group: Group) -> Spec {
+    s.groups.push(move group)
+    s
+}
+
+priv fn help_arg() -> Arg { Arg { id: "help", long: "help", short: "h", about: "Print help", kind: .Help } }
+
+/// A text as it is printed: one line, with the breaks and the indentation it has in the source as single spaces.
+priv fn unfolded(text: str) -> str {
+    if !text.contains("\n") { return text.clone() }
+    let lines: Vec<str> = []
+    for line in text.lines() { if !line.trim().is_empty() { lines.push(line.trim()) } }
+    std.text.join(lines, " ")
+}
+
+/// `--like-this`, there or not. Its long name is its id with dashes.
+pub fn flag(id: str, about: str) -> Arg {
+    Arg { id: id.clone(), long: id.replace("_", "-"), about: unfolded(about), kind: .Flag }
+}
+
+/// `--like-this <LIKE_THIS>`.
+pub fn option(id: str, about: str) -> Arg {
+    Arg { id: id.clone(), long: id.replace("_", "-"), about: unfolded(about), value: id.ascii_upper_str() }
+}
+
+/// A value read by its place: `[SLUG]`, or `<SLUG>` once [[Arg.must]] is said.
+pub fn operand(id: str, about: str) -> Arg { Arg { id: id.clone(), about: unfolded(about), value: id.ascii_upper_str() } }
+
+pub fn Arg.must(move a: Arg) -> Arg { Arg { required: true, ..a } }
+pub fn Arg.unlisted(move a: Arg) -> Arg { Arg { hidden: true, ..a } }
+pub fn Arg.repeated(move a: Arg) -> Arg { Arg { many: true, ..a } }
+pub fn Arg.verbatim(move a: Arg) -> Arg { Arg { verbatim: true, ..a } }
+pub fn Arg.with_dashes(move a: Arg) -> Arg { Arg { dashes: true, ..a } }
+pub fn Arg.with_commas(move a: Arg) -> Arg { Arg { commas: true, many: true, ..a } }
+pub fn Arg.of(move a: Arg, move kind: Kind) -> Arg { Arg { kind, ..a } }
+pub fn Arg.one_of(move a: Arg, move names: Vec<str>) -> Arg { Arg { kind: .OneOf { names, unlisted: [] }, ..a } }
+pub fn Arg.or_spelled(move a: Arg, move unlisted: Vec<str>) -> Arg {
+    let names = allowed(a)
+    Arg { kind: .OneOf { names, unlisted }, ..a }
+}
+pub fn Arg.named(move a: Arg, long: str) -> Arg { Arg { long: long.clone(), ..a } }
+pub fn Arg.short(move a: Arg, letter: str) -> Arg { Arg { short: letter.clone(), ..a } }
+pub fn Arg.also(move a: Arg, alias: str) -> Arg { Arg { alias: alias.clone(), ..a } }
+pub fn Arg.called(move a: Arg, value: str) -> Arg { Arg { value: value.clone(), ..a } }
+pub fn Arg.or_env(move a: Arg, name: str) -> Arg { Arg { env: name.clone(), ..a } }
+pub fn Arg.or(move a: Arg, value: str) -> Arg { Arg { default: .Some(value.clone()), ..a } }
+pub fn Arg.not_with(move a: Arg, move others: Vec<str>) -> Arg { Arg { against: others, ..a } }
+pub fn Arg.only_with(move a: Arg, other: str) -> Arg { Arg { needs: other.clone(), ..a } }
+pub fn Arg.unless(move a: Arg, other: str) -> Arg { Arg { unless: other.clone(), ..a } }
+
+pub fn Arg.is_operand(a: Arg) -> bool { a.long.is_empty() }
+
+/// It is followed by a value of its own.
+pub fn Arg.takes_value(a: Arg) -> bool {
+    match a.kind {
+        .Flag | .Help | .Version => false,
+        _ => true,
+    }
+}
+
+/// The argument of that id; ids are ours, so one that is not there is a mistake in this program.
+priv fn arg_of(spec: Spec, id: str) -> Option<view Arg> {
+    for i in 0..spec.args.len() {
+        if spec.args[i].id == id { return spec.args.get_view(i) }
+    }
+    .None
+}
+
+priv fn group_of(spec: Spec, id: str) -> Option<view Group> {
+    for i in 0..spec.groups.len() {
+        if spec.groups[i].id == id { return spec.groups.get_view(i) }
+    }
+    .None
+}
+
+priv fn arg_by_long(spec: Spec, long: str) -> Option<view Arg> {
+    for i in 0..spec.args.len() {
+        let arg = spec.args[i]
+        if !arg.is_operand() && (arg.long == long || (!arg.alias.is_empty() && arg.alias == long)) {
+            return spec.args.get_view(i)
+        }
+    }
+    .None
+}
+
+priv fn arg_by_short(spec: Spec, letter: str) -> Option<view Arg> {
+    for i in 0..spec.args.len() {
+        if spec.args[i].short == letter { return spec.args.get_view(i) }
+    }
+    .None
+}
+
+/// The operand at that place, counted from zero.
+priv fn operand_at(spec: Spec, place: u64) -> Option<view Arg> {
+    let seen: u64 = 0
+    for i in 0..spec.args.len() {
+        if !spec.args[i].is_operand() { continue }
+        if seen == place { return spec.args.get_view(i) }
+        seen += 1
+    }
+    .None
+}
+
+priv fn sub_named(spec: Spec, name: str) -> Option<view Spec> {
+    for i in 0..spec.subs.len() {
+        if spec.subs[i].name == name { return spec.subs.get_view(i) }
+    }
+    .None
+}

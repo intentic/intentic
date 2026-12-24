@@ -407,7 +407,7 @@ export const DEVICE_FEATURE_CAMERA: DeviceFeature = "camera";
 export const DEVICE_FEATURE_REACH: DeviceFeature = "reach";
 export const DEVICE_FEATURE_LIVE_APPLY: DeviceFeature = "live-apply";
 export const DEVICE_FEATURE_APPS: DeviceFeature = "apps";
-// What `ic features --json` answers (_hosts/ic/src/features.rs, golden/ic-features.json): the optional ops that ic
+// What `ic features --json` answers (_hosts/ic/src/features.blood, golden/ic-features.json): the optional ops that ic
 // implements, as strings, since a newer ic's word means nothing to an older agent.
 export const IcFeaturesAnswerSchema = z.object({ features: z.array(z.string()) });
 

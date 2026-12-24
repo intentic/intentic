@@ -1,0 +1,331 @@
+/// The record's text, and the file it is kept in.
+namespace ic.record
+
+priv fn swap(current: str, previous: Option<str>) -> ChannelRecord {
+    ChannelRecord {
+        channel: .Some("stable"),
+        current: .Some(current.clone()),
+        previous: previous.clone(),
+        ..ChannelRecord {}
+    }
+}
+
+const FILE: str = "/home/ada/.intentic/sandbox-abc.channel"
+
+test "a record round trips" {
+    provide { std.sys.MemFs } {
+        write_file(FILE, swap("ghcr.io/intentic/sandbox:stable", .Some("ghcr.io/intentic/sandbox:1.2.3")))?
+        let record = read_file(FILE)?
+        assert record.channel == .Some("stable")
+        assert record.current == .Some("ghcr.io/intentic/sandbox:stable")
+        assert record.previous == .Some("ghcr.io/intentic/sandbox:1.2.3")
+    }
+}
+
+test "what prepare staged round trips beside what the sandbox runs" {
+    // The five staged keys are the fast update path's whole input: the image to swap onto, the base identity that says
+    // whether it has already been taken, the recipe it was built with, the channel it came from, and the version to
+    // tell the owner about.
+    provide { std.sys.MemFs } {
+        write_file(FILE, ChannelRecord {
+            staged: .Some("intentic-sandbox-env-abc:0123456789ab"),
+            staged_base: .Some("sha256:feed"),
+            staged_env: .Some("deadbeef"),
+            staged_channel: .Some("beta"),
+            staged_version: .Some("1.4.2"),
+            ..swap("ghcr.io/intentic/sandbox:stable", .None)
+        })?
+        let read = read_file(FILE)?
+        assert read.staged == .Some("intentic-sandbox-env-abc:0123456789ab")
+        assert read.staged_base == .Some("sha256:feed")
+        assert read.staged_env == .Some("deadbeef")
+        assert read.staged_version == .Some("1.4.2")
+        // The channel the sandbox FOLLOWS is untouched by staging one from somewhere else: a prepared beta build that
+        // is never applied must not move a stable sandbox onto beta.
+        assert read.staged_channel == .Some("beta")
+        assert read.channel == .Some("stable")
+    }
+}
+
+test "a swap clears every staged key" {
+    // The image is being TAKEN, so nothing is waiting for it any more. Left behind, the sandbox would keep being told
+    // an update is ready that it is already running.
+    let staged = ChannelRecord {
+        staged: .Some("img:next"),
+        staged_base: .Some("sha256:feed"),
+        staged_env: .Some("deadbeef"),
+        staged_channel: .Some("stable"),
+        staged_version: .Some("1.4.2"),
+        ..swap("img:now", .Some("img:before"))
+    }
+    assert staged.without_staged() == swap("img:now", .Some("img:before"))
+}
+
+test "the shape saved for the next restart round trips and survives a dropped prepare" {
+    provide { std.sys.MemFs } {
+        let desired = ic.shape.Shape {
+            memory: .Some("20g"),
+            cpus: .None,
+            privileged: false,
+            gpus: true,
+            swap: .Some("3g"),
+        }
+        let waiting = ChannelRecord {
+            staged: .Some("img:next"),
+            desired: .Some(desired.clone()),
+            ..swap("img:now", .None)
+        }
+        write_file(FILE, waiting)?
+        assert std.sys.Fs.read_text(FILE)?.contains(
+            "desired_memory=20g\ndesired_cpus=default\ndesired_privileged=off\ndesired_gpus=on\ndesired_swap=3g\n",
+        )
+        assert read_file(FILE)?.desired == .Some(desired.clone())
+        // A prepare that no longer fits is dropped; nothing restarted, so the shape is still waiting.
+        assert waiting.without_staged().desired == .Some(desired.clone())
+        // Half a shape (a hand edit, a crash mid-write of some other tool) is no shape rather than a guess.
+        assert parse("channel=stable\ndesired_memory=20g\ndesired_gpus=on\n").desired is .None
+        // A record an older ic wrote, with the four keys it knew: still a whole shape, the swap left to the default.
+        let older = "channel=stable\ndesired_memory=20g\ndesired_cpus=default\ndesired_privileged=off\ndesired_gpus=on\n"
+        assert parse(older).desired == .Some(ic.shape.Shape { swap: .None, ..desired.clone() })
+    }
+}
+
+test "nothing to roll back to is an absent key not an empty one" {
+    // A first-ever swap records no rollback target; the daemon then offers no rollback, honestly. An empty `previous=`
+    // would instead read back as a rollback target named "".
+    let written = serialize(swap("img:1", .None))
+    assert !written.contains("previous=")
+    assert !written.contains("staged")
+    assert !written.contains("desired")
+    assert parse(written).previous is .None
+}
+
+test "a missing record reads as nothing recorded" {
+    // Every sandbox created before this file existed is in exactly this state: it must not error.
+    provide { std.sys.MemFs } { assert read_file("/home/ada/.intentic/absent.channel")? == ChannelRecord {} }
+}
+
+test "a record that is there but unreadable is an error not nothing recorded" {
+    // Read as "nothing recorded", the next swap would write a record without the rollback target this one names.
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/ada/.intentic")?
+        std.sys.Fs.write(FILE, [112, 114, 101, 118, 0xff, 0xfe])?
+        assert (try read_file(FILE)).err() == .Some(ic.Fail {
+            said: "could not read $FILE: stream did not contain valid UTF-8\n       It names this sandbox's rollback target, and writing over it would lose that, so nothing was changed.",
+        })
+    }
+}
+
+test "a hand edited duplicate key takes the last occurrence" {
+    let record = parse("channel=stable\nchannel=core-stable\ncurrent=x\n")
+    assert record.channel == .Some("core-stable")
+    assert record.previous is .None
+}
+
+test "a key this build does not know is ignored rather than fatal" {
+    // A user who downgrades their host binary after a newer one wrote the record must still be able to update and roll
+    // back: the keys this build knows are read, the rest are skipped.
+    let record = parse("channel=stable\nsomething_new=1\na line with no value\ncurrent=x\n")
+    assert record.channel == .Some("stable")
+    assert record.current == .Some("x")
+}
+
+test "the ways back and a swap in flight round trip" {
+    let record = ChannelRecord {
+        current_version: .Some("1.316.0"),
+        previous_version: .Some("1.315.0"),
+        kept: [
+            Pin { image: "intentic-sandbox-rollback-abc:111111111111", version: .Some("1.314.0") },
+            Pin { image: "intentic-sandbox-rollback-abc:222222222222" },
+        ],
+        swap: .Some(Swap {
+            phase: .Probation,
+            at: 1_000,
+            verb: "update",
+            from: .Some("1.315.0"),
+            to: .Some("1.316.0"),
+            until: .Some(2_000),
+            reach: .Some("reachable"),
+            strikes: 2,
+            daemon_start: .Some(1_500),
+            container_start_ticks: .Some(1_400),
+            daemon_restarts: 1,
+            alive: .Some(1_200),
+            // An update that went into the running container.
+            live: true,
+        }),
+        rolled_back_from: .Some("1.313.0"),
+        written: .Some(42),
+        ..swap("ghcr.io/intentic/sandbox:stable", .Some("intentic-sandbox-rollback-abc:000000000000"))
+    }
+    let written = serialize(record)
+    assert parse(written) == record
+    // A record from before live updates has no `swap_live` line: a swap that recreated the container.
+    assert written.contains("swap_live=1\n")
+    assert !parse(written.replace("swap_live=1\n", "")).swap.get()?.live
+    // The targets, newest first, are what `ic sandbox rollback` and `--to` choose from.
+    let targets: Vec<str> = [pin.image.clone() for pin in record.targets()]
+    assert targets == [
+        "intentic-sandbox-rollback-abc:000000000000",
+        "intentic-sandbox-rollback-abc:111111111111",
+        "intentic-sandbox-rollback-abc:222222222222",
+    ]
+}
+
+priv fn env_pin(base: str, env: str) -> Pin {
+    Pin {
+        image: "intentic-sandbox-rollback-abc:$base",
+        version: .Some("1.315.0"),
+        env_image: .Some("intentic-sandbox-rollback-abc:env-$env"),
+        env_hash: .Some("feedface"),
+    }
+}
+
+test "a pinned environment build round trips beside its base and an older record names none" {
+    let record = ChannelRecord {
+        kept: [env_pin("111111111111", "aaaaaaaaaaaa"), Pin { image: "intentic-sandbox-rollback-abc:222222222222" }],
+        ..swap("x", .None)
+    }.with_previous(.Some(env_pin("000000000000", "bbbbbbbbbbbb")))
+    let text = serialize(record)
+    assert text.contains("previous_env=intentic-sandbox-rollback-abc:env-bbbbbbbbbbbb\nprevious_env_hash=feedface\n")
+    // A stock pin writes no environment keys.
+    assert !text.contains("kept_2_env")
+    assert parse(text) == record
+    assert record.targets()[0].images() == [
+        "intentic-sandbox-rollback-abc:000000000000",
+        "intentic-sandbox-rollback-abc:env-bbbbbbbbbbbb",
+    ]
+    // A record from before the environment keys: every pin reads as a base alone, as it always did.
+    let older = parse("current=x\nprevious=pin:b\nprevious_version=1.2.0\nkept_1=pin:a\n")
+    assert older.targets()[0].env_image is .None
+    assert older.kept[0].env_hash is .None
+    // Half a pair is no pair: a build without its hash would boot reading as a recipe never applied.
+    let half = parse("current=x\nprevious=pin:b\nprevious_env=pin:env-b\nkept_1=pin:a\nkept_1_env_hash=f\n")
+    assert half.previous_env is .None && half.previous_env_hash is .None
+    assert half.kept[0] == Pin { image: "pin:a" }
+    // And nothing to go back to clears all four keys together.
+    let cleared = record.with_previous(.None)
+    assert cleared.previous is .None && cleared.previous_env is .None && cleared.previous_env_hash is .None
+}
+
+test "a half written swap is no swap and a settled one leaves no key behind" {
+    // A phase with no start time (a hand edit, another tool) must not read as a swap to finish or undo.
+    assert parse("current=x\nswap_phase=cutover\n").swap is .None
+    assert parse("current=x\nswap_phase=elsewhere\nswap_at=1\n").swap is .None
+    let settled = serialize(swap("x", .None))
+    assert !settled.contains("swap_") && !settled.contains("probation_")
+}
+
+test "a hold and a cached report key round trip and an absent one leaves no key" {
+    let held = ChannelRecord {
+        held: true,
+        report_key: .Some(std.text.repeat("ab", 32)),
+        report_platform: .Some("https://api.intentic.dev"),
+        ..swap("ghcr.io/intentic/sandbox:stable", .None)
+    }
+    assert parse(serialize(held)) == held
+    let text = serialize(ChannelRecord {})
+    assert !text.contains("held")
+    assert !text.contains("report_")
+    assert !parse("held=0\n").held
+    assert parse("report_key=\n").report_key is .None
+}
+
+test "a sleep round trips and an awake record leaves no key" {
+    let asleep = ChannelRecord { asleep: true, ..swap("ghcr.io/intentic/sandbox:stable", .None) }
+    let text = serialize(asleep)
+    assert text.contains("asleep=1\n")
+    assert parse(text) == asleep
+    // Asleep is not held.
+    assert !parse(text).held
+    assert !serialize(ChannelRecord {}).contains("asleep")
+    for word in ["0", "", "true"] { assert !parse("asleep=$word\n").asleep }
+    assert parse("current=x\nasleep=1\n").asleep
+}
+
+test "an alarm and its wake round trip and none leaves no key" {
+    let alarmed = ChannelRecord {
+        asleep: true,
+        wake_at: .Some(1_791_240_330_000),
+        alarm_woke_at: .Some(1_791_240_000_000),
+        wake_cost: .Some(4_200),
+        ..swap("ghcr.io/intentic/sandbox:stable", .None)
+    }
+    assert parse(serialize(alarmed)) == alarmed
+    assert !serialize(ChannelRecord {}).contains("wake")
+    assert parse("wake_at=soon\n").wake_at is .None
+}
+
+test "a write stamps the time it was written" {
+    provide { std.sys.Clock.Test } {
+        std.sys.Clock.sleep(std.time.seconds(1_791_240_000))
+        let record = stamped(swap("x", .None))
+        assert record.written == .Some(1_791_240_000_000)
+        // The side is the write's to name, from the sandbox; and once named, kept.
+        assert record.side is .None
+        let kept = stamped(ChannelRecord { side: .Some("linux/archlinux"), ..swap("x", .None) })
+        assert kept.side == .Some("linux/archlinux")
+    }
+}
+
+test "a new record names the side its sandbox is stamped with" {
+    let here = ic.sandbox.side.Side.new("windows", .Some("windows"))
+    assert owner_of(.Some(ic.sandbox.side.Side.new("linux", .Some("archlinux"))), here) == "linux/archlinux"
+    assert owner_of(.None, here) == "windows"
+}
+
+test "the side that wrote a record round trips and an older record names none" {
+    let written = ChannelRecord { side: .Some("linux/archlinux"), ..swap("x", .None) }
+    assert parse(serialize(written)).side == .Some("linux/archlinux")
+    assert parse("current=x\nside=\n").side is .None
+    assert parse("current=x\n").side is .None
+}
+
+test "the record lives beside the logs under the state home" {
+    // The path shape existing sandboxes' records already use: renaming it would strand every rollback target on the
+    // machine.
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
+        assert record_path("abc") == FILE
+        assert before_path("abc") == "$FILE.before"
+    }
+}
+
+test "a written record is stamped with a time and the side its container names and is its owners alone" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
+        bounded.Script.on("docker inspect", bounded.said("HOST_PLATFORM=linux\0HOST_ENV=archlinux\0"))
+        write("abc", swap("img:1", .None))?
+        let kept = read("abc")?
+        assert kept.side == .Some("linux/archlinux")
+        assert kept.written is .Some(_)
+        // A policy that no longer reads is the tightest there is, never an open one.
+        assert parse("egress_policy={\"profile\":\"open\"\n").egress
+            == .Some(ic.sandbox.egress.policy.Policy { profile: .InternetOnly })
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a record and its folder are made where there were none and only their owner reads it" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ic.files.join(ic.files.join(dir.path(), "update-logs"), "abc.record")
+        write_file(path, swap("img:1", .None))?
+        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+    }
+}
+
+test "a report key is remembered without making the record newer" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
+        write_file(FILE, ChannelRecord { written: .Some(42), side: .Some("windows"), ..swap("x", .None) })?
+        remember_report("abc", "k1", .Some("https://api.intentic.dev"))
+        remember_report("abc", "k2", .None)
+        let kept = read("abc")?
+        assert kept.report_key == .Some("k2")
+        assert kept.report_platform == .Some("https://api.intentic.dev")
+        assert kept.written == .Some(42)
+        assert kept.side == .Some("windows")
+    }
+}

@@ -1,0 +1,92 @@
+/// The table both ends of one direction keep of the fields that went by (RFC 7541, 2.3.2): the newest is number 0, and the
+/// oldest go when it is full.
+namespace reactor.http2
+
+/// What each end may count on the other's table to hold, and what this end's ever hold: 4096, which the RFC starts with.
+/// A larger one is a peer's memory to ask for, and there is one of these for each direction of every connection.
+const TABLE_BYTES: u64 = 4096
+
+/// What the RFC counts for a field beside its text.
+const FIELD_BYTES: u64 = 32
+
+@derive(Copy)
+priv struct Kept {
+    /// Where its text begins, counted from the first byte the table ever held.
+    at: u64
+    name: u32
+    value: u32
+}
+
+pub struct Table {
+    priv text: reactor.Buffer
+    priv kept: std.VecDeque<Kept>
+    /// Bytes of text and fields that have gone.
+    priv gone: u64
+    priv dropped: u64
+    /// What the fields count for by the RFC's measure, and what that may be.
+    priv size: u64
+    priv most: u64
+}
+
+fn Table.new() -> Table {
+    Table { text: reactor.Buffer.new(), kept: std.VecDeque.new(), gone: 0, dropped: 0, size: 0, most: TABLE_BYTES }
+}
+
+fn Table.len(t: Table) -> u64 { t.kept.len() }
+
+/// The name of the field at `i`, which has to be there.
+fn Table.name_at(t: Table, i: u64) -> [u8] from { t } {
+    let kept: Kept = t.kept_at(i)
+    let start: u64 = kept.at - t.gone
+    t.text.range(start, start + kept.name.to_u64())
+}
+
+fn Table.value_at(t: Table, i: u64) -> [u8] from { t } {
+    let kept: Kept = t.kept_at(i)
+    let start: u64 = kept.at - t.gone + kept.name.to_u64()
+    t.text.range(start, start + kept.value.to_u64())
+}
+
+/// A field's number for good: how many were put in before it.
+fn Table.serial_at(t: Table, i: u64) -> u64 { t.dropped + t.kept.len() - 1 - i }
+
+/// Where the field with that number is now, if it is still there.
+fn Table.place_of(t: Table, serial: u64) -> Option<u64> {
+    if serial >= t.dropped && serial < t.dropped + t.kept.len() { .Some(t.dropped + t.kept.len() - 1 - serial) } else { .None }
+}
+
+priv fn Table.kept_at(t: Table, i: u64) -> Kept {
+    let .Some(kept) = t.kept.get(t.kept.len() - 1 - i) else { return Kept { at: t.gone, name: 0, value: 0 } }
+    Kept { at: kept.at, name: kept.name, value: kept.value }
+}
+
+/// Puts a field in. One that is larger than the whole table empties it and is not kept, as the RFC has it.
+fn Table.keep(mut t: Table, name: [u8], value: [u8]) {
+    let size: u64 = name.len() + value.len() + FIELD_BYTES
+    t.shrink(t.most.saturating_sub(size))
+    if size > t.most { return }
+    let at: u64 = t.gone + t.text.len()
+    t.text.push(name)
+    t.text.push(value)
+    t.kept.push_back(Kept { at, name: name.len().to_u32(), value: value.len().to_u32() })
+    t.size += size
+}
+
+/// Changes how much it may hold.
+fn Table.resize(mut t: Table, most: u64) {
+    t.most = most
+    t.shrink(most)
+    if t.kept.len() == 0 { t.text.rest() }
+}
+
+/// Drops the oldest until what is left counts for `size` at most.
+priv fn Table.shrink(mut t: Table, size: u64) {
+    while t.size > size {
+        let .Some(oldest) = t.kept.pop_front() else { return }
+        let text: u64 = oldest.name.to_u64() + oldest.value.to_u64()
+        t.text.skip(text)
+        t.gone += text
+        t.dropped += 1
+        t.size -= text + FIELD_BYTES
+    }
+}

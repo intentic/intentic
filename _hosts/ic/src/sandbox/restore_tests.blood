@@ -1,0 +1,133 @@
+namespace ic.sandbox.restore
+
+test "a purge asks for the name of one or the count of several" {
+    assert purge_question(["work"]).0 == "Delete work for good?"
+    assert purge_question(["work"]).1.contains("cannot be undone")
+    let three = ["a", "b", "c"]
+    assert purge_question(three).0 == "Delete 3 removed sandboxes for good? Type 3 to confirm."
+    assert ic.sandbox.remove.typed_name(three) == "3"
+    // Named twice, it is purged once, and confirmed by its name.
+    assert purge_question(ic.sandbox.each_once(["bbb", "bbb"])).0 == "Delete bbb for good?"
+}
+
+test "the window left is counted in words that agree with it" {
+    assert restore_consequence("work", 1).ends_with("1 day of its recovery window is left.")
+    assert restore_consequence("work", 6).ends_with("6 days of its recovery window are left.")
+}
+
+test "data alone in the trash is never called restored" {
+    let stop = data_only("sandbox-ccc", 1)
+    assert stop.starts_with("sandbox-ccc was not restored: only its data is in the trash.")
+    assert stop.contains("for 1 more day.")
+    assert stop.contains("connecting sandbox-ccc again from intentic uses this data")
+    assert !stop.contains("is restored")
+}
+
+test "a purge says which it did not delete and why" {
+    assert purge_stop([], []) is .None
+    let back = purge_stop(["bbb"], []).get()?
+    assert back.starts_with("1 sandbox was not deleted: bbb.")
+    assert back.contains("it is no longer in the trash")
+    assert purge_stop([], ["ccc"]).get()?.starts_with("1 sandbox could not be deleted completely: ccc.")
+    assert purge_stop(["bbb"], ["ccc"]).get()?.starts_with("2 sandboxes were not deleted: bbb, ccc.")
+}
+
+/// A docker that holds `live` sandboxes and a removed `work`, its container with it.
+priv fn removed_work(live: str) needs { bounded.Script, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+    std.sys.Env.Test.set("HOME", "/home/ada")
+    std.sys.Env.Test.set("TMPDIR", "/tmp")
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker ps", bounded.said(live))
+    bounded.Script.on("docker volume ls -q", bounded.said("intentic-trashed-1-work\n"))
+    bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+    bounded.Script.on("docker container inspect --format {{.Name}} intentic-trash-work", bounded.said("/intentic-trash-work\n"))
+}
+
+priv fn why<T>(tried: Result<T, ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+test "a removed sandbox comes back under its own name" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        removed_work("")
+        run(.Some("work"), true)?
+        assert bounded.Script.lines().contains("docker rename intentic-trash-work intentic-sandbox-work")
+        assert bounded.Script.lines().contains("docker volume rm intentic-trashed-1-work")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("work is restored.")
+    }
+}
+
+test "a restore docker refuses keeps the sandbox in the trash" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        removed_work("")
+        bounded.Script.on("docker rename", bounded.refused(1, "Error"))
+        let ended = why(try run(.Some("work"), true))
+        assert ended.contains("work was not restored.") && ended.contains("stays in the trash")
+        assert !bounded.Script.lines().contains("docker volume rm intentic-trashed-1-work")
+    }
+}
+
+test "a sandbox that came back and does not run is said to be stopped" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        removed_work("")
+        bounded.Script.on("docker container inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("false\n"))
+        let ended = why(try run(.Some("work"), true))
+        assert ended.contains("work is restored, but it did not start.") && ended.contains("ic sandbox start work")
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("work is restored.")
+    }
+    // Killed between the name and the start, and run again: the trash is empty by then.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        removed_work("intentic-sandbox-work\n")
+        bounded.Script.on("docker volume ls -q", bounded.said(""))
+        bounded.Script.on("docker container inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("false\n"))
+        let ended = why(try run(.Some("work"), true))
+        assert ended.contains("already on this device, but it is stopped") && ended.contains("ic sandbox start work")
+    }
+}
+
+test "a restore names what is running and what can come back" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        removed_work("intentic-sandbox-other\n")
+        assert why(try run(.Some("other"), true)).contains("other is already running")
+        let unknown = why(try run(.Some("typo"), true))
+        assert unknown.contains("No removed sandbox named typo") && unknown.contains("these can: work.")
+        // Nobody at the terminal to say yes: nothing is changed.
+        assert why(try run(.Some("work"), false)).contains("--yes")
+        assert !bounded.Script.lines().any({ line => line.starts_with("docker rename") })
+    }
+}
+
+/// It was said that no sandbox had been removed, to somebody whose Docker was not running.
+test "an engine that does not answer is not an empty trash" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        removed_work("")
+        bounded.Script.on("docker ps", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        bounded.Script.on("docker version", bounded.refused(1, "Cannot connect to the Docker daemon at unix:///var/run/docker.sock"))
+        for ended in [why(try run(.Some("work"), true)), why(try purge(["work"], false, .Some("work")))] {
+            assert ended.contains("Docker") && !ended.contains("Nothing to")
+        }
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("Nothing to")
+    }
+}
+
+test "a purge deletes only what is in the trash and only when it is typed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        removed_work("intentic-sandbox-other\n")
+        assert why(try purge(["work"], false, .Some("other"))).contains("--confirm names other, not work")
+        assert why(try purge(["other"], false, .Some("other"))).contains("other is not a removed sandbox")
+        assert why(try purge([], false, .None)).contains("names no sandbox")
+        assert !bounded.Script.lines().any({ line => line.starts_with("docker volume rm") })
+        purge(["work", "work"], false, .Some("work"))?
+        assert bounded.Script.lines().contains("docker volume rm intentic-workspace-work")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("1 sandbox deleted.")
+        assert !bounded.Script.lines().contains("docker rm -f intentic-sandbox-work")
+    }
+}
+
+test "a purge docker does not finish says so and keeps the marker" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        removed_work("")
+        bounded.Script.on("docker volume ls --format", bounded.said("intentic-workspace-work\n"))
+        assert why(try purge(["work"], false, .Some("work"))).contains("could not be deleted completely: work")
+        assert !bounded.Script.lines().contains("docker volume rm intentic-trashed-1-work")
+    }
+}

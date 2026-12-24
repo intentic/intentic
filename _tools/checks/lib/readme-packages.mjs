@@ -3,8 +3,9 @@
 // the same question here; package-readmes.test.mjs runs the CLI where it exists and holds the two answers equal.
 import { posix } from "node:path";
 
-// A directory holding one of these is a package.
-const MANIFESTS = ["package.json", "Cargo.toml", "pyproject.toml", "go.mod"];
+// A directory holding one of these is a package. The CLI does not know `package.blood` yet, so until it does, a Blood
+// package without a page is found here alone.
+const MANIFESTS = ["package.json", "Cargo.toml", "pyproject.toml", "go.mod", "package.blood"];
 // Never entered: build output and dependency trees.
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "target", ".cache", ".next", "coverage", "vendor", "__pycache__"]);
 // A fixture directory belongs to its parent package and is never one itself.

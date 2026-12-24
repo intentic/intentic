@@ -1,0 +1,243 @@
+namespace bounded
+
+
+priv fn shell(script: str) -> Cmd { cmd("sh", ["-c", script.clone()]) }
+
+priv fn has_shell() -> bool { !(std.os.target() is .Windows) }
+
+test "a child that exits is answered with its code and both streams" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        for reach in [Reach.Child, Reach.Tree] {
+            let answer = Programs.capture(shell("echo out; echo err >&2; exit 3").reaching(reach), std.time.seconds(20))?
+            assert answer == Captured { code: .Some(3), stdout: "out\n", stderr: "err\n" }
+            assert !answer.success()
+        }
+    }
+}
+
+test "input reaches the childs stdin and then ends" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let asked = shell("read -r line; echo \"got $$line\"; cat; echo end").with_input(std.bytes.of_str("secret\nmore\n"))
+        let answer = Programs.capture(asked.reaching(.Tree), std.time.seconds(20))?
+        assert answer.stdout == "got secret\nmore\nend\n"
+        assert answer.success()
+        // A child that never reads its input is not held up by it.
+        let ignored = Programs.capture(shell("exit 0").with_input(Vec.filled(1 << 20, 'x')), std.time.seconds(20))?
+        assert ignored.success()
+    }
+}
+
+test "a child that never reads its input is still ended at the deadline" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let began = std.sys.Clock.now()
+        let asked = shell("exec sleep 30").with_input(Vec.filled(1 << 20, 'x'))
+        let answer = Programs.capture(asked, std.time.millis(300))?
+        assert answer.timed_out
+        assert std.sys.Clock.now() - began < 10_000_000_000
+    }
+}
+
+test "a child past its deadline is killed and what it printed is kept" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        for reach in [Reach.Child, Reach.Tree] {
+            let began = std.sys.Clock.now()
+            // `exec`, so under `Child` the killed process IS the sleep rather than a shell leaving it behind.
+            let answer = Programs.capture(shell("echo started; exec sleep 30").reaching(reach), std.time.millis(300))?
+            assert answer.timed_out
+            assert answer.code == .None
+            assert answer.stdout == "started\n"
+            // Far above the deadline, far below the 30s the child asked for: a hang bound, not a timing.
+            assert std.sys.Clock.now() - began < 10_000_000_000
+        }
+    }
+}
+
+test "the tree reach kills what the child started too" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let began = std.sys.Clock.now()
+        // No `exec`: the sleep is a grandchild holding both pipes, which only a group kill reaches.
+        let answer = Programs.capture(shell("echo started; sleep 30; true").reaching(.Tree), std.time.millis(300))?
+        assert answer.timed_out
+        assert answer.stdout == "started\n"
+        assert std.sys.Clock.now() - began < 10_000_000_000
+    }
+}
+
+// The Windows shape of `intentic-machine run`: the child exits at once, and the loop it left behind holds its stdout
+// for as long as the loop lives.
+test "a background holder of the pipes costs only the grace" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let began = std.sys.Clock.now()
+        let answer = Programs.capture(shell("echo started; sleep 20 & exit 0").reaching(.Tree), std.time.seconds(10))?
+        assert answer.success()
+        assert answer.stdout == "started\n"
+        let took = std.sys.Clock.now() - began
+        assert took < 5_000_000_000
+        // The grace is a real window: what the holder still writes in it is kept.
+        assert took >= DRAIN_GRACE.ns.to_u64()
+    }
+}
+
+test "a child with nothing holding its pipes costs no grace" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let began = std.sys.Clock.now()
+        assert Programs.capture(shell("echo done"), std.time.seconds(20))?.success()
+        assert std.sys.Clock.now() - began < DRAIN_GRACE.ns.to_u64()
+    }
+}
+
+test "more than is kept is read to the end and dropped" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let answer = Programs.capture(shell("head -c 40000000 /dev/zero; echo tail >&2; exit 4"), std.time.seconds(60))?
+        assert answer.cut
+        assert answer.stdout.len() == KEPT_BYTES
+        assert answer.stderr == "tail\n"
+        assert answer.code == .Some(4)
+    }
+}
+
+test "a started child is waited on until it exits or the deadline and can still be ended" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let quick = Programs.start(shell("exit 7"), Streams.terminal())?
+        assert Programs.next(mut quick, std.time.seconds(3600)) == .Exited { code: .Some(7) }
+        // Reaped by the wait: it answers the same again rather than an error.
+        assert Programs.next(mut quick, std.time.seconds(1)) == .Exited { code: .Some(7) }
+        Programs.finish(move quick)
+
+        let slow = Programs.start(shell("exec sleep 30"), Streams.terminal())?
+        assert slow.pid > 1
+        let began = std.sys.Clock.now()
+        assert Programs.next(mut slow, std.time.millis(100)) == .Quiet
+        assert std.sys.Clock.now() - began < 10_000_000_000
+        // Still running, and the caller's to end.
+        Programs.finish(move slow)
+        assert std.sys.Clock.now() - began < 10_000_000_000
+    }
+}
+
+/// Runs a child that says `up` and, a second later, writes `file`, and lets go of it once it is up.
+priv fn left_running(child: Cmd) needs { Programs, std.sys.Clock } fails { NotStarted } {
+    let running = Programs.start(child, Streams { stderr: .Nothing })?
+    let first = Programs.next(mut running, std.time.seconds(30))
+    Programs.let_run(move running)
+    assert first is .Out { bytes } && std.text.from_utf8_lossy(bytes).trim() == "up"
+}
+
+test "a child that is let go of runs on" {
+    if !has_shell() && !on_windows() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let folder = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move folder)
+        let file = std.path.join(folder.path(), "after")
+        let child = if on_windows() {
+            Cmd { cwd: folder.path().clone(), ..cmd("cmd.exe", ["/c", "echo up& ping -n 2 127.0.0.1 >NUL& echo done>after"]) }
+        } else {
+            shell("echo up; sleep 1; echo done >'$file'")
+        }
+        left_running(child)?
+        let waited: u64 = 0
+        while !(std.sys.Fs.read_text(file) ?? "").starts_with("done") && waited < 200 {
+            std.sys.Clock.sleep(std.time.millis(100))
+            waited += 1
+        }
+        assert waited < 200
+    }
+}
+
+test "a child that a signal ended has no exit code" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        assert Programs.capture(shell("kill -9 $$$$"), std.time.seconds(20))? == Captured { code: .None }
+    }
+}
+
+test "a conversation with a child goes both ways" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let child = Programs.start(shell("while read -r line; do echo \"$$line!\"; done; echo bye >&2"), Streams { stdin: .Writer })?
+        assert Programs.write(mut child, "one\n")
+        assert Programs.next(mut child, std.time.seconds(20)) == .Out { bytes: std.bytes.of_str("one!\n") }
+        assert Programs.next(mut child, std.time.millis(1)) == .Quiet
+        assert Programs.write(mut child, "two\n")
+        assert Programs.next(mut child, std.time.seconds(20)) == .Out { bytes: std.bytes.of_str("two!\n") }
+        Programs.close_input(mut child)
+        assert Programs.next(mut child, std.time.seconds(20)) == .Err { bytes: std.bytes.of_str("bye\n") }
+        assert Programs.next(mut child, std.time.seconds(20)) == .Exited { code: .Some(0) }
+        assert !Programs.write(mut child, "three\n")
+        Programs.finish(move child)
+    }
+}
+
+test "a binary that is not there never started" {
+    provide { std.sys.Host, System, Programs.Live } {
+        let asked = cmd("intentic-no-such-binary-here", []).reaching(.Tree)
+        let ran = try Programs.capture(asked, std.time.seconds(1))
+        assert ran is .Err(e) && e == NotStarted { program: "intentic-no-such-binary-here", why: .NotFound }
+        let why = if std.os.target() is .Windows { "program not found" } else { "No such file or directory (os error 2)" }
+        assert ran.err().map({ move e => e.said() }) == .Some("intentic-no-such-binary-here: $why")
+    }
+}
+
+test "a childs own variables lie over the inherited ones and its own path finds the program" {
+    if !has_shell() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let here = std.r#test.TempDir.with_prefix("bounded")?
+        defer std.r#test.TempDir.close_quiet(move here)
+        let tool = here.join("only-here")?
+        write_tool(tool, "#!/bin/sh\necho \"$${GREETING-unset} $${HOME-unset}\"\n")?
+        let asked = cmd("only-here", [])
+            .with("PATH", "${here.path()}:/usr/bin:/bin")
+            .with("GREETING", "hello")
+            .without("HOME")
+        assert Programs.capture(asked, std.time.seconds(20))?.stdout == "hello unset\n"
+    }
+}
+
+priv fn write_tool(path: str, script: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o755)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, script)?
+}
+
+test "variables are matched as the system reads their names" {
+    let inherited: Vec<str> = ["=C:=C:\\work", "Path=C:\\Windows", "HOME=/root", "HOMEDRIVE=C:"]
+    let over = [Var { name: "PATH", value: .Some("C:\\tools") }, Var { name: "HOME", value: .None }]
+    assert laid_over(inherited.clone(), over, true) == ["=C:=C:\\work", "HOMEDRIVE=C:", "PATH=C:\\tools"]
+    assert laid_over(inherited, over, false) == ["=C:=C:\\work", "Path=C:\\Windows", "HOMEDRIVE=C:", "PATH=C:\\tools"]
+}
+
+// Windows, whose children cmd.exe stands in for.
+
+priv fn on_windows() -> bool { std.os.target() is .Windows }
+
+test "on windows an exit code keeps its 32 bits" {
+    if !on_windows() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        for code in [0i32, 3, 3010, -1] {
+            let ran = Programs.capture(cmd("cmd.exe", ["/c", "exit $code"]), std.time.seconds(60))?
+            assert ran.code == .Some(code)
+        }
+    }
+}
+
+test "on windows both streams are read and the tree is ended at the deadline" {
+    if !on_windows() { return }
+    provide { std.sys.Host, System, Programs.Live } {
+        let ran = Programs.capture(cmd("cmd.exe", ["/c", "echo out& echo err 1>&2"]), std.time.seconds(60))?
+        assert ran.stdout == "out\r\n" && ran.stderr.trim() == "err" && ran.success()
+        let began = std.sys.Clock.now()
+        let slow = cmd("cmd.exe", ["/c", "echo started& ping -n 60 127.0.0.1 >NUL"]).reaching(.Tree)
+        let ended = Programs.capture(slow, std.time.seconds(3))?
+        assert ended.timed_out && ended.code == .None && ended.stdout == "started\r\n"
+        assert std.sys.Clock.now() - began < 40_000_000_000
+    }
+}

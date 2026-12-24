@@ -245,7 +245,7 @@ fi
 # whatever is idle, and most of the daemon's heap is idle between requests: faulting it back in froze the event loop for
 # seconds (in minutes with heavy faulting, a quarter held a freeze over 5 s). `memory.swap.max` 0 keeps it resident, and
 # a larger cpu and io weight keeps an agent's build from starving the process every keystroke waits on. netd keeps
-# the leaf to itself and the daemon, moving everything else into `workload` (_sandbox/netd, cgroup.rs). Silent on
+# the leaf to itself and the daemon, moving everything else into `workload` (_sandbox/netd, cgroup.blood). Silent on
 # refusal, like memory.high above, except where the filesystem itself stays read-only.
 cgroup_get "$cgroup_root/cgroup.controllers"
 cgroup_controllers="$value"
@@ -429,7 +429,7 @@ fi
 # PID 1 is docker's tini (`--init`), and a Fly machine's is Fly's own init, each forwarding the signal to netd.
 #
 # Diagnostic reports, in the history volume's logs/: one on a fatal error (the heap run out), and one when netd, about to
-# kill a daemon it found stuck, sends SIGUSR2 (netd's evidence.rs; nothing in the daemon handles SIGUSR2 itself). Node
+# kill a daemon it found stuck, sends SIGUSR2 (netd's evidence.blood; nothing in the daemon handles SIGUSR2 itself). Node
 # answers that signal on the event loop, so a loop truly stuck writes nothing, and netd's capture of its threads is the
 # evidence then. The boot after reads both (system/boot/restarts) and keeps only the newest reports
 # (diagnostic-reports.ts). Without the environment: a report lies on the volume for days, and the daemon's environment

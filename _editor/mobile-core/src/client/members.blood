@@ -1,0 +1,19 @@
+/// A JSON object with one member changed, for what the core sends back as it was served.
+namespace mobile
+
+/// `whole` with member `name` set to `now`, or taken out; every other member as it came. What is no object stays as it is.
+fn with_member(whole: std.json.Value, name: str, now: Option<std.json.Value>) -> std.json.Value {
+    let .Object { keys, values } = whole else { return whole.clone() }
+    let out = std.json.object()
+    let put = false
+    for i in 0..keys.len() {
+        if keys[i] != name {
+            out.push(keys[i], values[i])
+        } else if !put && now is .Some(now) {
+            out.push(name, now)
+            put = true
+        }
+    }
+    if !put && now is .Some(now) { out.push(name, now) }
+    out.finish()
+}

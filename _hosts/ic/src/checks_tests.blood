@@ -1,0 +1,117 @@
+namespace ic.checks
+
+priv fn broken(name: str) -> Finding {
+    Finding { name: name.clone(), outcome: .Fail { problem: "$name broke", remedy: "fix $name" } }
+}
+
+test "only the shims own marker stands in for the windows probe" {
+    assert just_prepared(.Some("1"))
+    // Unset, or anything but the shim's own spelling: the probe runs.
+    assert !just_prepared(.None)
+    assert !just_prepared(.Some(""))
+    assert !just_prepared(.Some("true"))
+}
+
+test "summary is none when nothing failed" {
+    let findings: Vec<Finding> = [
+        Finding { name: "Docker", outcome: .Pass },
+        Finding { name: "Disk space", outcome: .Warn { problem: "tight" } },
+        Finding { name: "Windows disk", outcome: .Skip { why: "n/a" } },
+    ]
+    assert failure_summary(findings) is .None
+}
+
+test "summary names every failure with its fix" {
+    assert failure_summary([broken("Docker")]) == .Some(
+        "found 1 problem — fix them and re-run the same command:\n\n  1. Docker\n     problem: Docker broke\n     fix:     fix Docker\n",
+    )
+    let two = failure_summary([broken("Docker"), Finding { name: "Platform", outcome: .Pass }, broken("Cloudflare token")])
+    let summary = two.get()?
+    assert summary.contains("2 problems")
+    assert summary.contains("1. Docker")
+    assert summary.contains("2. Cloudflare token")
+    assert summary.contains("fix Docker")
+    assert summary.contains("fix Cloudflare token")
+}
+
+test "wire failures carry only hard failures" {
+    let findings: Vec<Finding> = [broken("Docker"), Finding { name: "Disk space", outcome: .Warn { problem: "tight" } }]
+    assert jsonx.encode(wire_failures(findings)) == r#"[{"check":"Docker","problem":"Docker broke","remedy":"fix Docker"}]"#
+}
+
+test "docker classification covers its states" {
+    let up = DockerFacts { engine: .Up { os: "linux" }, user: "dev" }
+    assert docker_outcome(up) is .Pass
+    assert docker_outcome(DockerFacts { engine: .NoCli }) is .Fail { .. }
+    let down: ic.docker.Engine = .Down { said: "" }
+    let group = docker_outcome(DockerFacts { engine: down.clone(), socket_needs_group: true, user: "dev" })
+    assert group is .Fail { remedy, .. } && remedy.contains("usermod -aG docker dev")
+    assert docker_outcome(DockerFacts { engine: down })
+        == .Fail { problem: "the docker daemon is not running or not reachable.", remedy: "start Docker, then re-run." }
+    let platform = docker_outcome(DockerFacts { engine: .Up { os: "windows" } })
+    assert platform is .Fail { problem, remedy } && problem.contains("windows containers") && remedy.contains("Switch to Linux containers")
+    // A stuck engine is named as stuck, with the command that restarts it, never as "start Docker".
+    let stuck = docker_outcome(DockerFacts { engine: .Silent })
+    assert stuck is .Fail { problem, remedy } && problem.contains("running but stuck") && remedy.contains("ic sandbox fix")
+}
+
+test "disk thresholds bracket the image" {
+    assert disk_outcome(.Some(20 * 1024 * 1024), "/") is .Pass
+    assert disk_outcome(.Some(10 * 1024 * 1024), "/") is .Warn { .. }
+    assert disk_outcome(.Some(2 * 1024 * 1024), "/") is .Fail { .. }
+    assert disk_outcome(.None, "/") is .Skip { .. }
+}
+
+test "df posix output parses and garbage does not" {
+    let df = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 102400000 51200000 46080000 53% /\n"
+    assert parse_df_avail(df) == .Some(46_080_000)
+    assert parse_df_avail("") is .None
+    assert parse_df_avail("df: /nope: No such file or directory\n") is .None
+}
+
+test "platform probe separates wrong origin from unreachable" {
+    assert platform_outcome(.Status { code: 200 }, "https://api.intentic.dev") is .Pass
+    let wrong = platform_outcome(.Status { code: 404 }, "https://app.intentic.dev")
+    assert wrong is .Fail { remedy, .. } && remedy.contains("API origin")
+    let none = platform_outcome(.Unreachable { why: "dns error" }, "https://api.intentic.dev")
+    assert none is .Fail { remedy, .. } && remedy.contains("internet connection")
+}
+
+test "the platform is asked for its health" {
+    provide { fetch.Http.Stub } {
+        fetch.Http.Stub.on(.Get, "https://api.intentic.dev/health", fetch.Canned { status: 200 })
+        assert check_platform("https://api.intentic.dev") is .Pass
+        fetch.Http.Stub.on(.Get, "https://app.intentic.dev/health", fetch.Canned { status: 404 })
+        assert check_platform("https://app.intentic.dev") is .Fail { .. }
+        assert check_platform("https://nowhere.example") is .Fail { problem, .. } && problem.starts_with("could not reach")
+    }
+}
+
+test "the disk docker keeps its images on is what is measured" {
+    if std.os.target() is .Windows { return }
+    let df = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 9 9 3145728 53% /\n"
+    let short = "only 3 GiB free on"
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Fs.make_dir_all("/var/lib/docker")?
+        bounded.Script.on("docker info -f {{.DockerRootDir}}", bounded.said("/var/lib/docker\n"))
+        bounded.Script.on("df -Pk /var/lib/docker", bounded.said(df))
+        assert check_disk() is .Fail { problem, .. } && problem.starts_with("$short /var/lib/docker")
+        // Docker Desktop's root is inside its VM. In WSL the drive under it is the disk that fills.
+        bounded.Script.on("docker info -f {{.DockerRootDir}}", bounded.said("/not/here"))
+        bounded.Script.on("df -Pk /", bounded.said(df))
+        assert check_disk() is .Fail { problem, .. } && problem.starts_with("$short / ")
+        std.sys.Fs.make_dir_all("/proc")?
+        std.sys.Fs.make_dir_all("/mnt/c")?
+        ic.files.write("/proc/version", "Linux version 6.18.33.2-microsoft-standard-WSL2")?
+        bounded.Script.on("df -Pk /mnt/c", bounded.said(df))
+        assert check_disk() is .Fail { problem, .. } && problem.starts_with("$short /mnt/c")
+    }
+}
+
+test "each verdict is a row as it lands" {
+    provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let found = examine("Docker", { => .Warn { problem: "slow" } })
+        assert !found.failed()
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("slow")
+    }
+}

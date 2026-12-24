@@ -1,0 +1,63 @@
+namespace ic.docker
+
+// Verbatim from a runner launch on Windows whose network was missing.
+test "a refused launch is quoted as docker said it without the usage pointer" {
+    let stderr = "docker: Error response from daemon: failed to set up container networking: network intentic-workspace-work not found\n\nRun 'docker run --help' for more information\n"
+    assert refusal_of(stderr) == .Some("docker: Error response from daemon: failed to set up container networking: network intentic-workspace-work not found")
+}
+
+test "a launch refused in silence has no words to quote" {
+    assert refusal_of("\nRun 'docker run --help' for more information\n") == .None
+    assert refusal_of("") == .None
+}
+
+test "whole lines are taken whole however the reads cut them" {
+    let pending = "one\ntw"
+    assert whole_lines(mut pending) == ["one"]
+    pending.push("o\r\n \nthree")
+    assert whole_lines(mut pending) == ["two"]
+    assert pending == "three"
+}
+
+test "a streamed command is shown byte for byte, logged, and its last words kept" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        bounded.Script.on_events("docker build", [
+            .Out { bytes: b"step 1\nste" },
+            .Err { bytes: b"warning: cold cache\n" },
+            .Out { bytes: b"p 2\n" },
+            .Exited { code: .Some(3) },
+        ])
+        let heard: Vec<str> = []
+        let done = stream(command(["build", "-"]), b"FROM x", .Bytes, log) { line => heard.push(line.clone()) }?
+        assert done == Streamed { ok: false, said: "step 1\nstewarning: cold cache\np 2\n" }
+        assert heard == ["step 1", "warning: cold cache", "step 2"]
+        assert std.sys.Stdio.Capture.stdout_text()? == "step 1\nstep 2\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "warning: cold cache\n"
+        let ran = bounded.Script.ran()
+        assert ran[0].fed == b"FROM x"
+        assert ran[0].cmd.env.any({ v => v.name == "DOCKER_BUILDKIT" && v.value == .Some("1") })
+        assert ic.files.text("/ic.log") == .Some("step 1\nstewarning: cold cache\np 2\n")
+    }
+}
+
+test "a launch logs its command without its secrets and answers docker's warnings" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        bounded.Script.on("docker run", bounded.Captured {
+            stdout: "0123abc\n",
+            stderr: "WARNING: Your kernel does not support swap limit capabilities\n",
+        })
+        let argv = ["run", "-d", "-e", "CONNECT_TOKEN=abc", "img"]
+        assert run_argv(argv, log)?.starts_with("WARNING: Your kernel")
+        let logged = ic.files.text("/ic.log").get()?
+        assert logged.contains("docker run -d -e")
+        assert !logged.contains("abc img")
+        assert logged.contains("0123abc")
+        assert (try run_argv([], log)).err() == .Some(ic.Fail { said: "the run contract printed no docker command." })
+        bounded.Script.on("docker run", bounded.refused(125, "\nRun 'docker run --help' for more information\n"))
+        assert (try run_argv(argv, log)).err().get()?.said.ends_with(" and said nothing.")
+    }
+}

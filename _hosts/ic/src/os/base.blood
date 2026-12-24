@@ -1,0 +1,175 @@
+/// THE BASE, AS ic ASKS IT. Intentic OS's own system (`_hosts/os`) is one program that answers typed requests on two
+/// sockets: `/run/os/status.sock` answers questions from anyone, `/run/os/owner.sock` does what root and the `intentic`
+/// user ask. A request is one line of JSON and so is its answer; there is no sudo and no command line in between.
+///
+/// What is asked and answered is written down once, in the base's own `control/wire.blood`: ic depends on that package,
+/// and both programs of an image are built from the same commit. [[System]] is the socket; a test says what is answered
+/// ([[System.Scripted]]).
+///
+/// The base never goes to the network for a system: it checks and starts what it is handed. Fetching is ic's
+/// ([[ic.os.base.feed]]).
+namespace ic.os.base
+
+/// The questions, which the base answers from what it knows.
+const QUESTION_LIMIT: std.time.Duration = std.time.seconds(30)
+
+/// The most an answer may be: a listing of networks or drives, with room to spare.
+const LONGEST_ANSWER: u64 = 1 << 20
+
+/// Whether this machine runs Intentic OS's own system, rather than the Fedora image with bootc and systemd.
+pub fn here() -> bool needs { std.sys.Env, std.sys.Fs } { ic.files.exists(socket_of(base.Request.Status)) }
+
+/// Which socket a request goes to: the one anybody may ask on takes only questions.
+fn socket_of(request: base.Request) -> str needs { std.sys.Env } {
+    ic.os.Paths.here().at(if request.reads() { base.STATUS_SOCKET } else { base.OWNER_SOCKET })
+}
+
+/// Why the base said nothing.
+@derive(Eq, Show)
+pub enum Unheard {
+    /// Its socket is closed to this user.
+    Denied,
+    /// It did not finish its answer in time.
+    Late,
+    /// It said more than an answer can be.
+    TooLong,
+    Broken { why: str },
+}
+
+/// The sockets of the machine's own system.
+pub service System default System.Live {
+    /// Sends `line` to the socket at `path`, and answers all that comes back until the other end closes it, in at most
+    /// `limit`.
+    fn asked(path: str, line: str, limit: std.time.Duration) -> str fails { Unheard };
+}
+
+pub layer System.Live: System needs { std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Unix } {
+    fn asked(path: str, line: str, limit: std.time.Duration) -> str fails { Unheard } {
+        let end = std.sys.Clock.now() + limit.ns.to_u64()
+        try {
+            let fd = std.sys.Unix.connect(path)?
+            defer std.sys.Net.close_quiet(move fd)
+            std.sys.Net.send(fd, std.bytes.of_str(line))?
+            let said = std.bytes.Bytes.new()
+            while true {
+                let left = end.saturating_sub(std.sys.Clock.now())
+                if std.sys.read_fd_within(fd.borrow().raw_fd(), "the system", mut said, left, false)? == 0 { break }
+                if said.len() > LONGEST_ANSWER { fail Unheard.TooLong }
+            }
+            std.text.from_utf8_lossy(said.view_of())
+        } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => fail Unheard.Late,
+            std.sys.IoError { kind: .Denied, .. } => fail Unheard.Denied,
+            std.sys.IoError { kind, .. } => fail Unheard.Broken { why: bounded.words(kind) },
+            _ => ?,
+        }
+    }
+}
+
+/// One request and its answer. What the base refuses comes back as the failure it is, in its own words.
+pub fn ask(request: base.Request, limit: std.time.Duration) -> std.json.Value
+    needs { System, std.sys.Env } fails { ic.Fail }
+{
+    let said = try { System.asked(socket_of(request), "${std.json.encode(request)}\n", limit)? } catch {
+        Unheard.Denied => fail ic.Fail { said: "only root and the intentic user may change this machine" },
+        Unheard.Late => fail ic.Fail { said: "the system did not answer within ${ic.util.seconds(limit)}s" },
+        Unheard.TooLong => fail ic.Fail { said: "the system answered more than an answer can be" },
+        Unheard.Broken { why } => fail ic.Fail { said: "the system did not answer: $why" },
+    }
+    let line = said.trim()
+    let answer = try { jsonx.decode<std.json.Value>(line)? } catch {
+        // Never what it said: an answer can hold the disk's recovery key.
+        e => fail ic.Fail { said: "the system answered what is not JSON: ${e.describe(line)}" },
+    }
+    if ic.json.text(answer, "/Refused/why") is .Some(why) { fail ic.Fail { said: "$why." } }
+    answer
+}
+
+/// [[ask]] for something to do, whose answer says nothing more.
+pub fn tell(request: base.Request, limit: std.time.Duration) needs { System, std.sys.Env } fails { ic.Fail } {
+    let _done = ask(request, limit)?
+}
+
+/// What an answer called `name` holds.
+priv fn held<T: std.Json>(answer: std.json.Value, name: str) -> T fails { ic.Fail } {
+    let .Some(inside) = ic.json.find(answer, "/$name") else {
+        fail ic.Fail { said: "the system answered something else than $name" }
+    }
+    try { std.json.decode<T>(jsonx.encode(inside))? } catch {
+        e => fail ic.Fail { said: "the system's $name could not be read: ${e.format()}" },
+    }
+}
+
+/// Where the machine stands: what runs, what each slot holds, and what waits for the next start.
+pub fn status() -> base.StatusReply needs { System, std.sys.Env } fails { ic.Fail } {
+    held<base.StatusReply>(ask(.Status, QUESTION_LIMIT)?, "Status")?
+}
+
+/// How this machine is online, link by link.
+pub fn network() -> base.NetworkReply needs { System, std.sys.Env } fails { ic.Fail } {
+    held<base.NetworkReply>(ask(.Network, QUESTION_LIMIT)?, "Network")?
+}
+
+/// The Wi-Fi networks in reach, listened for first.
+pub fn wifi(limit: std.time.Duration) -> base.WifiReply needs { System, std.sys.Env } fails { ic.Fail } {
+    held<base.WifiReply>(ask(.Wifi { scan: true }, limit)?, "Wifi")?
+}
+
+/// The drives plugged in that can be pulled out.
+pub fn drives(limit: std.time.Duration) -> base.DrivesReply needs { System, std.sys.Env } fails { ic.Fail } {
+    held<base.DrivesReply>(ask(.Drives, limit)?, "Drives")?
+}
+
+/// Opens a drive to be read, and answers where its files are.
+pub fn open_drive(device: str, limit: std.time.Duration) -> str needs { System, std.sys.Env } fails { ic.Fail } {
+    let folder = ic.json.text(ask(.OpenDrive { device: device.clone() }, limit)?, "/Opened/folder") ?? ""
+    if folder.len() == 0 { fail ic.Fail { said: "the system opened $device but did not say where." } }
+    folder
+}
+
+/// The time zone the owner picked, and whether the clock was set from the network (`ic os clock status`).
+pub fn clock() -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
+    let paths = ic.os.Paths.here()
+    let zone = ic.util.trimmed(ic.files.text(paths.at("/var/lib/os/timezone")) ?? "")
+    let clock = ic.os.read_json(paths.at("/run/os/clock.json")) ?? .Null
+    ic.json.object([
+        ("synced", ic.json.bool(ic.json.flag(clock, "/synced") == .Some(true))),
+        ("timezone", ic.json.str(if zone.len() == 0 { "UTC" } else { zone })),
+    ])
+}
+
+/// Every zone name the image knows, out of the time zone database's one-file form: a line `Z <name> …` for a zone, and
+/// `L <zone> <name>` for another name of one.
+fn zone_names(tzdata: str) -> Vec<str> {
+    let names: Vec<str> = ["UTC"]
+    for line in tzdata.lines() {
+        // The database's names are a few hundred lines of thousands: the rest are not taken apart.
+        let named: u64 = if line.starts_with("Z") { 1 } else if line.starts_with("L") { 2 } else { continue }
+        let words = std.text.split_whitespace(line)
+        if words.len() > named && words[0].len() == 1 { names.push(words[named].clone()) }
+    }
+    names.sort()
+    names.dedup()
+    names
+}
+
+/// How this machine is online, out of the base's list of links (`ic os network status`). A cable counts first.
+pub fn network_value(reply: base.NetworkReply) -> std.json.Value {
+    for kind in ["ethernet", "wifi"] {
+        for link in reply.links {
+            if link.kind != kind || !link.up || link.address.len() == 0 { continue }
+            let cable = kind == "ethernet"
+            let name = if cable { link.name.clone() } else { link.network.clone() }
+            let known = name.len() > 0
+            return ic.json.object([
+                ("connected", ic.json.bool(true)),
+                ("kind", ic.json.str(kind)),
+                ("name", if known { ic.json.str(name) } else { .Null }),
+                ("signal", if known && !cable { ic.json.num(link.signal) } else { .Null }),
+            ])
+        }
+    }
+    ic.json.object([
+        ("connected", ic.json.bool(false)), ("kind", ic.json.str("none")), ("name", .Null), ("signal", .Null),
+    ])
+}

@@ -1,0 +1,184 @@
+/// What this end sends: heads, bodies as far as the peer has room for them, and the room it gives in turn.
+namespace reactor.http2
+
+/// What became of what an exchange had to send.
+@derive(Copy, Eq, Show)
+pub enum Sent {
+    /// There is nothing more to do until something changes.
+    Nothing
+    /// A frame went, and there is more to say.
+    More
+    /// It has to wait for room on the connection.
+    Held
+    /// The end has gone, and all before it.
+    Ended
+    /// It could not be sent whole, and the exchange was reset.
+    Cut { cause: reactor.Cause }
+}
+
+/// Asks the server, as long as the connection takes requests. `None` when it does not, or not this one. `Some` says whether
+/// the head was all of it.
+pub fn Session.ask(mut s: Session, flow: u32, mut e: Exchange, request: reactor.http1.Request, mut out: reactor.Buffer) -> Option<bool> {
+    if !s.is_welcome() { return .None }
+    s.packed.clear()
+    let packed: Option<bool> = e.pack_request(request, s.options.https, mut s.packer, mut s.packed)
+    let .Some(ends) = packed else { return .None }
+    let at: u64 = flow.to_u64()
+    s.open(flow, if s.last_id == 0 { 1 } else { s.last_id + 2 })
+    s.flows[at].method = method_of(request.method)
+    s.flows[at].said_end = ends
+    s.write_list(s.flows[at].id, ends, mut out)
+    .Some(ends)
+}
+
+/// Writes the head of an answer.
+pub fn Session.answer(mut s: Session, flow: u32, mut e: Exchange, response: reactor.http1.Response, date: str, mut out: reactor.Buffer) -> reactor.http1.Answered {
+    let at: u64 = flow.to_u64()
+    if s.over || !s.flows[at].open || !e.owes_answer() || response.status < 100 || response.status == 101 { return .Ignored }
+    s.packed.clear()
+    let answered: reactor.http1.Answered = e.pack_answer(response, date, mut s.packer, mut s.packed)
+    if answered is .Ignored { return .Ignored }
+    s.flows[at].said_end = answered is .Whole
+    s.write_list(s.flows[at].id, answered is .Whole, mut out)
+    answered
+}
+
+/// Tells a client that waits for it to send its body.
+pub fn Session.proceed(mut s: Session, flow: u32, mut e: Exchange, mut out: reactor.Buffer) {
+    if e.expects && e.owes_answer() && !s.over && s.flows[flow.to_u64()].hears is .Body {
+        let _ = s.answer(flow, mut e, reactor.http1.Response.new(100), "", mut out)
+    }
+    e.expects = false
+}
+
+/// Cuts what is packed into frames.
+fn Session.write_list(mut s: Session, id: u32, ends: bool, mut out: reactor.Buffer) {
+    let length: u64 = s.packed.len()
+    let first: u64 = least(length, FRAME_BYTES)
+    let flags: u8 = if ends { END_STREAM } else { 0 }
+    write_frame(mut out, .Headers, if first == length { flags | END_HEADERS } else { flags }, id, first)
+    out.push(s.packed.view_range(0, first))
+    let at: u64 = first
+    while at < length {
+        let count: u64 = least(length - at, FRAME_BYTES)
+        write_frame(mut out, .Continuation, if at + count == length { END_HEADERS } else { 0 }, id, count)
+        out.push(s.packed.view_range(at, at + count))
+        at += count
+    }
+    if s.packed.cap() > PACKED_RESTING { s.packed = std.bytes.Bytes.new() }
+}
+
+/// What the space for packing lists keeps between two of them.
+priv const PACKED_RESTING: u64 = 4096
+
+/// Sends one frame of what the exchange's stream has, or how it ends, as far as the peer and `limit` allow. One at a time,
+/// so that all exchanges get on at the same pace.
+pub fn Session.send(mut s: Session, flow: u32, mut e: Exchange, mut d: reactor.Duplex, limit: u64, mut out: reactor.Buffer) -> Sent {
+    let at: u64 = flow.to_u64()
+    if s.over || !s.flows[at].open || s.flows[at].said_end { return .Nothing }
+    let there: u64 = d.output.len()
+    if !e.takes_body() {
+        if d.went is .Broken { cause } { return s.cut(flow, cause, mut out) }
+        return .Nothing
+    }
+    // Bytes past the length that was promised belong to nobody.
+    if e.left is .Some(left) && there > left {
+        d.output.truncate(left)
+        there = left
+    }
+    let whole: bool = if e.left is .Some(left) { left == there } else { d.went is .Finished }
+    if there == 0 && !whole {
+        if d.went is .Finished { return s.cut(flow, .CutShort, mut out) }
+        if d.went is .Broken { cause } { return s.cut(flow, cause, mut out) }
+        return .Nothing
+    }
+    // Even a body of known length is over only when its writer says so.
+    let done: bool = whole && !(d.went is .Open)
+    if there == 0 {
+        if !done { return .Nothing }
+        write_frame(mut out, .Data, END_STREAM, s.flows[at].id, 0)
+    } else {
+        if s.flows[at].credit <= 0 { return .Nothing }
+        if s.credit <= 0 || out.len() >= limit { return .Held }
+        let count: u64 = least(least(there, FRAME_BYTES), least(s.flows[at].credit.to_u64(), s.credit.to_u64()))
+        done = done && count == there
+        write_frame(mut out, .Data, if done { END_STREAM } else { 0 }, s.flows[at].id, count)
+        out.push(d.output.range(0, count))
+        d.output.skip(count)
+        s.flows[at].credit -= count.to_i64()
+        s.credit -= count.to_i64()
+        if e.left is .Some(left) { e.left = .Some(left - count) }
+        // A window that opens again, and now and then a ping, are what a peer sends for it.
+        s.noise.earn(2)
+        // What follows the last byte may be that the body broke off.
+        if !done { return if count < there || !(d.went is .Open) { .More } else { .Nothing } }
+    }
+    s.flows[at].said_end = true
+    s.settle(flow)
+    .Ended
+}
+
+priv fn Session.cut(mut s: Session, flow: u32, cause: reactor.Cause, mut out: reactor.Buffer) -> Sent {
+    s.reset(flow, s.code_of(cause), mut out)
+    .Cut { cause }
+}
+
+/// What the peer is told of why an exchange stops.
+pub fn Session.code_of(s: Session, cause: reactor.Cause) -> u32 {
+    if s.role is .Client || cause is .Cancelled { CANCEL } else { INTERNAL_ERROR }
+}
+
+/// Lets the peer send more on an exchange, once it has used up half its window and the stream has taken it: `unread` bytes
+/// still wait there. The window doubles for a reader that has taken all, up to what the options say and as long as the
+/// wider ones together leave half the connection's memory for the others.
+pub fn Session.widen(mut s: Session, flow: u32, unread: u64, mut out: reactor.Buffer) {
+    let at: u64 = flow.to_u64()
+    if s.over || s.flows[at].unread < unread { return }
+    s.unread -= s.flows[at].unread - unread
+    s.flows[at].unread = unread
+    if !s.flows[at].open || s.flows[at].hears is .Nothing { return }
+    let more: u64 = (s.flows[at].most - s.flows[at].window).saturating_sub(unread)
+    if more < s.flows[at].most / 2 { return }
+    if unread == 0 {
+        let left: u64 = (s.options.memory / 2).saturating_sub(s.extra)
+        let wider: u64 = least(least(s.flows[at].most, left), s.options.window - s.flows[at].most)
+        s.extra += wider
+        s.flows[at].most += wider
+        more += wider
+    }
+    s.flows[at].window += more
+    write_window(mut out, s.flows[at].id, more)
+}
+
+/// Lets the peer send more on the connection as a whole. What nobody has read counts against it.
+pub fn Session.widen_all(mut s: Session, mut out: reactor.Buffer) {
+    let more: u64 = (s.options.memory - s.window).saturating_sub(s.unread)
+    if s.over || !s.settled || more < least(s.options.memory / 2, greatest(s.window, FRAME_BYTES)) { return }
+    s.window += more
+    write_window(mut out, 0, more)
+}
+
+/// An exchange with something to send found no room on the connection.
+pub fn Session.wait_for_room(mut s: Session, flow: u32) {
+    let at: u64 = flow.to_u64()
+    if !s.flows[at].open || s.flows[at].waits { return }
+    s.flows[at].waits = true
+    s.waiting.push_back(flow)
+}
+
+/// Whether room on the connection would get something going: an exchange waits for it, or reading does.
+pub fn Session.is_awaited(s: Session) -> bool { !s.over && (s.held_up || (s.waiting.len() > 0 && s.credit > 0)) }
+
+/// The exchanges that waited longest, as many as `room` bytes are worth a frame each.
+pub fn Session.next_in_line(mut s: Session, room: u64) -> Vec<reactor.Stream> {
+    let names: Vec<reactor.Stream> = []
+    if room == 0 || s.credit <= 0 { return names }
+    let count: u64 = room / FRAME_BYTES + 1
+    while names.len() < count {
+        let .Some(flow) = s.waiting.pop_front() else { break }
+        let at: u64 = flow.to_u64()
+        s.flows[at].waits = false
+        if s.flows[at].taken && s.flows[at].open { names.push(s.flows[at].name) }
+    }
+    names
+}

@@ -1,0 +1,447 @@
+/// HTTP/3 as a server, with WebTransport, on the connections of a `quic.Endpoint` (RFC 9114, RFC 9220, RFC 9297 and
+/// draft-ietf-webtrans-http3-02, which is what browsers speak).
+///
+/// `Server.take` is given what `quic.Endpoint.poll` said, `Server.poll` then says what came of it. A body is read and
+/// written as a stream is: as much as there is or as there is room for, and an event says when to go on. What a client
+/// may not do ends its request or its connection here, and the caller hears that it ended.
+namespace quic.h3
+
+/// What the handshake calls it.
+pub const ALPN: str = "h3"
+
+@derive(Copy)
+pub struct Config {
+    /// The most a request's fields may come to: names, values and 32 bytes for each. More is answered 431. It has to fit
+    /// in `quic.Config.stream_window`.
+    pub field_section: u64 = 65_536
+    /// WebTransport sessions a client is told it may have on one connection. 0 is no WebTransport.
+    pub sessions: u64 = 0
+}
+
+/// One request and its answer, or one WebTransport session.
+@derive(Copy, Eq, Hash, Show)
+pub struct Exchange { pub conn: quic.Conn, pub stream: u64 }
+
+pub enum Event {
+    /// The head of a request. Its body, if it has one, is `read_body`'s.
+    Request { exchange: Exchange, request: Request }
+    /// A client asks for a WebTransport session: `accept` it, or `respond` with why not.
+    Session { exchange: Exchange, request: Request }
+    /// There is more of the body to read, or its end.
+    Body { exchange: Exchange }
+    /// A writer that was turned away can write again.
+    Writable { exchange: Exchange }
+    /// The client gave the exchange up, with this code. Its name is dead.
+    Cut { exchange: Exchange, code: u64 }
+    /// A stream of a session. `change.opened` is the client's new one. Its bytes are read and written with the endpoint's
+    /// own calls; its codes are the ones `wire_code` makes.
+    Stream { session: Exchange, stream: u64, change: quic.Change }
+    Datagram { session: Exchange, bytes: Vec<u8> }
+    /// The client closed the session, or its stream went away, which is 0 and no words. Its streams are gone too.
+    SessionClosed { session: Exchange, code: u32, reason: str }
+    /// The client allows another stream, after `open` answered `Refusal.Blocked`.
+    Streams { conn: quic.Conn, unidirectional: bool }
+    /// The connection is over, and every exchange and session on it.
+    Closed { conn: quic.Conn, ending: quic.Ending }
+}
+
+@derive(Copy, Eq)
+priv enum Role {
+    /// Nothing says yet what it is for.
+    Unknown
+    Control
+    Encoder
+    Decoder
+    Request
+    /// A request for a session, and the session once it is accepted.
+    Session { accepted: bool }
+    /// The stream of a session that is over, whose client has not ended its side yet.
+    Left
+    /// A stream of the session on that one, which may not be there yet.
+    Raw { session: u64, waiting: bool }
+}
+
+@derive(Copy, Eq)
+priv enum Stage { Head, Body, Trailers, Over }
+
+@derive(Copy, Eq)
+priv enum Answer { None, Begun, Ended }
+
+priv struct Part {
+    link: u64
+    conn: quic.Conn
+    stream: u64
+    role: Role
+    reader: Reader
+    stage: Stage
+    /// What of `content-length` has not come yet.
+    due: Option<u64>
+    trailers: Option<Fields>
+    answer: Answer
+    /// Heads and trailers there was no room for yet, and how much of them has gone.
+    out: Vec<u8>
+    sent: u64
+    /// The capsule a session's stream is in: what came of it, or how much of it is passed over.
+    capsule: Vec<u8>
+    passing: u64
+    /// Inside a number of the decoder's stream.
+    more: bool
+}
+
+priv struct Link {
+    conn: quic.Conn
+    control: u64
+    /// The client's three streams, each of which it may open once.
+    has_control: bool
+    has_encoder: bool
+    has_decoder: bool
+    /// What the client said of itself, once it did.
+    settings: Option<Settings>
+    /// One past the largest push it allows.
+    pushes: u64
+    streams: std.SecureMap<u64, u64>
+    /// Sessions asked for before the client's settings came, which have to come first.
+    early: Vec<(Exchange, Request)>
+    /// The last sessions that ended, whose streams may still arrive.
+    over: Vec<u64>
+}
+
+pub struct Server {
+    priv config: Config
+    priv key: std.crypto.SipKey
+    priv links: Vec<Link>
+    priv free_links: Vec<u64>
+    priv by_conn: Map<quic.Conn, u64>
+    priv parts: Vec<Part>
+    priv free_parts: Vec<u64>
+    priv events: std.VecDeque<Event>
+    priv block: Vec<u8>
+    priv now: u64
+}
+
+/// Streams of sessions that are not there yet, past which one more is turned away.
+priv const WAITING: u64 = 16
+/// Sessions asked for before the client said what it can do.
+priv const EARLY: u64 = 16
+/// Room for a DATA frame's own numbers, and the least a frame is worth writing for.
+priv const FRAME_HEAD: u64 = 16
+
+pub fn Server.new(config: Config) -> Server needs { quic.Native } fails { quic.Refusal } {
+    Server {
+        config
+        key: quic.random_key()?
+        links: []
+        free_links: []
+        by_conn: Map.new()
+        parts: []
+        free_parts: []
+        events: std.VecDeque.new()
+        block: Vec.zeroed_u8(65_536)
+        now: 0
+    }
+}
+
+/// Deals with what happened, if it happened to a connection that speaks HTTP/3; answers whether it did. Every event of
+/// the endpoint's is given to it, in order. Then comes `poll`, until it has no more.
+pub fn Server.take(mut s: Server, mut e: quic.Endpoint, event: quic.Event, now: u64) -> bool needs { quic.Native } {
+    s.now = now
+    match event {
+        .Connected { conn } => {
+            if (try e.protocol(conn)).ok() != .Some(ALPN) { return false }
+            s.join(mut e, conn)
+            true
+        }
+        .Stream { conn, stream, change } => {
+            let .Some(link) = s.by_conn.get_cloned(conn) else { return false }
+            s.on_stream(mut e, link, stream, change)
+            true
+        }
+        .Datagram { conn } => {
+            let .Some(link) = s.by_conn.get_cloned(conn) else { return false }
+            on_datagrams(mut s, mut e, link)
+            true
+        }
+        .Streams { conn, unidirectional } => {
+            if !s.by_conn.contains(conn) { return false }
+            s.events.push_back(.Streams { conn, unidirectional })
+            true
+        }
+        .Moved { conn } => s.by_conn.contains(conn)
+        .Closed { conn, ending } => {
+            let .Some(link) = s.by_conn.get_cloned(conn) else { return false }
+            s.events.push_back(.Closed { conn, ending: ending.clone() })
+            s.drop_link(link)
+            true
+        }
+    }
+}
+
+/// The next thing that came of it.
+pub fn Server.poll(mut s: Server) -> Option<Event> { s.events.pop_front() }
+
+/// Connections that speak HTTP/3.
+pub fn Server.connections(s: Server) -> u64 { s.by_conn.len() }
+
+/// Closes a connection that speaks HTTP/3, as `quic.Endpoint.close` does, and forgets what was on it.
+pub fn Server.close(mut s: Server, mut e: quic.Endpoint, conn: quic.Conn, code: u64, reason: [u8], now: u64) needs { quic.Native } {
+    e.close(conn, code, reason, now)
+    if s.by_conn.get_cloned(conn) is .Some(link) { s.drop_link(link) }
+}
+
+/// Takes a connection on, and says what this end can do.
+priv fn Server.join(mut s: Server, mut e: quic.Endpoint, conn: quic.Conn) needs { quic.Native } {
+    let .Ok(control) = try e.open(conn, true) else {
+        return s.end_unknown(mut e, conn, STREAM_CREATION_ERROR, "no room for a control stream")
+    }
+    let settings: Vec<u8> = []
+    push_setting(mut settings, 0x6, s.config.field_section)
+    if s.config.sessions > 0 {
+        // An extended CONNECT, HTTP datagrams, and the draft's own two.
+        push_setting(mut settings, 0x8, 1)
+        push_setting(mut settings, 0x33, 1)
+        push_setting(mut settings, 0x2b60_3742, 1)
+        push_setting(mut settings, 0x2b60_3743, s.config.sessions)
+    }
+    let out: Vec<u8> = [0]
+    push_frame(mut out, SETTINGS, move settings)
+    // A new stream has room for as much as this, whatever else the connection sends.
+    let _ = try e.write(conn, control, out)
+    let link = Link {
+        conn
+        control
+        has_control: false
+        has_encoder: false
+        has_decoder: false
+        settings: .None
+        pushes: 0
+        streams: std.SecureMap.with_key(s.key)
+        early: []
+        over: []
+    }
+    let at = (try s.free_links.pop()).ok() ?? s.links.len()
+    if at < s.links.len() { s.links[at] = move link } else { s.links.push(move link) }
+    s.by_conn.insert(conn, at)
+}
+
+priv fn push_setting(mut out: Vec<u8>, name: u64, value: u64) {
+    push_varint(mut out, name)
+    push_varint(mut out, value)
+}
+
+priv fn Server.end_unknown(mut s: Server, mut e: quic.Endpoint, conn: quic.Conn, code: u64, why: str) needs { quic.Native } {
+    e.close(conn, code, why, s.now)
+    s.events.push_back(.Closed { conn, ending: .Failed { code, reason: why.clone() } })
+}
+
+/// Ends a connection for what its client did.
+priv fn end_link(mut s: Server, mut e: quic.Endpoint, link: u64, code: u64, why: str) needs { quic.Native } {
+    s.end_unknown(mut e, s.links[link].conn, code, why)
+    s.drop_link(link)
+}
+
+priv fn Server.drop_link(mut s: Server, link: u64) {
+    for part in s.links[link].streams.values() { drop_part(mut s, part) }
+    let _ = s.by_conn.remove(s.links[link].conn)
+    s.links[link].early = []
+    s.free_links.push(link)
+}
+
+priv fn new_part(mut s: Server, link: u64, stream: u64, role: Role) -> u64 {
+    let conn = s.links[link].conn
+    let part = Part {
+        link
+        conn
+        stream
+        role
+        reader: reader_new(conn, stream)
+        stage: .Head
+        due: .None
+        trailers: .None
+        answer: .None
+        out: []
+        sent: 0
+        capsule: []
+        passing: 0
+        more: false
+    }
+    let at = (try s.free_parts.pop()).ok() ?? s.parts.len()
+    if at < s.parts.len() { s.parts[at] = move part } else { s.parts.push(move part) }
+    s.links[link].streams.insert(stream, at)
+    at
+}
+
+/// Forgets a stream. What happens to it from here on is nobody's business.
+priv fn drop_part(mut s: Server, part: u64) {
+    let _ = s.links[s.parts[part].link].streams.remove(s.parts[part].stream)
+    s.parts[part].out = []
+    s.parts[part].capsule = []
+    s.parts[part].trailers = .None
+    s.free_parts.push(part)
+}
+
+priv fn exchange_of(s: Server, part: u64) -> Exchange { Exchange { conn: s.parts[part].conn, stream: s.parts[part].stream } }
+
+priv fn Server.on_stream(mut s: Server, mut e: quic.Endpoint, link: u64, stream: u64, change: quic.Change) needs { quic.Native } {
+    if stream == s.links[link].control {
+        if change.stopped is .Some(_) { end_link(mut s, mut e, link, CLOSED_CRITICAL_STREAM, "the control stream was stopped") }
+        return
+    }
+    if change.opened {
+        let _ = new_part(mut s, link, stream, if quic.is_bidirectional(stream) { .Request } else { .Unknown })
+    }
+    let .Some(part) = s.links[link].streams.get_cloned(stream) else { return }
+    if (try s.advance(mut e, part, change)).err() is .Some(fault) { answer_fault(mut s, mut e, part, fault) }
+}
+
+/// Ends what a fault ends.
+priv fn answer_fault(mut s: Server, mut e: quic.Endpoint, part: u64, fault: Fault) needs { quic.Native } {
+    match fault {
+        .Connection { code, why } => end_link(mut s, mut e, s.parts[part].link, code, why)
+        .Stream { code } => {
+            let exchange = exchange_of(s, part)
+            if s.parts[part].role == ACCEPTED {
+                leave_session(mut s, mut e, part, SESSION_GONE)
+                cut_part(mut s, mut e, part, code)
+                return s.events.push_back(.SessionClosed { session: exchange, code: 0, reason: "" })
+            }
+            // The caller hears of it only when it knows of the request.
+            let known = s.parts[part].stage != Stage.Head && s.parts[part].answer != Answer.Ended
+            cut_part(mut s, mut e, part, code)
+            if known { s.events.push_back(.Cut { exchange, code }) }
+        }
+    }
+}
+
+/// Ends both sides of a stream at once and forgets it.
+priv fn cut_part(mut s: Server, mut e: quic.Endpoint, part: u64, code: u64) needs { quic.Native } {
+    let (conn, stream) = (s.parts[part].conn, s.parts[part].stream)
+    // Either is refused when that side is over already or was never there, which comes to the same.
+    let _ = try e.reset(conn, stream, code)
+    let _ = try e.stop(conn, stream, code)
+    drop_part(mut s, part)
+}
+
+priv fn Server.advance(mut s: Server, mut e: quic.Endpoint, part: u64, change: quic.Change) needs { quic.Native } fails { Fault } {
+    match s.parts[part].role {
+        .Unknown => s.read_kind(mut e, part)?
+        .Control => s.read_control(mut e, part)?
+        .Encoder => s.read_encoder(mut e, part)?
+        .Decoder => s.read_decoder(mut e, part)?
+        .Request => on_request(mut s, mut e, part, change)?
+        .Session { accepted } => if accepted { on_session(mut s, mut e, part, change)? } else { on_request(mut s, mut e, part, change)? }
+        .Left => read_left(mut s, mut e, part)
+        .Raw { session, waiting } => on_raw(mut s, part, session, waiting, change)
+    }
+}
+
+/// Reads what a client's unidirectional stream is for.
+priv fn Server.read_kind(mut s: Server, mut e: quic.Endpoint, part: u64) needs { quic.Native } fails { Fault } {
+    let link = s.parts[part].link
+    if !reader_numbers(mut s.parts[part].reader, mut e, 1) {
+        // One that ends before it says anything is nothing.
+        if s.parts[part].reader.end != quic.End.Open { drop_part(mut s, part) }
+        return
+    }
+    let at: u64 = 0
+    let kind = number_at(s.parts[part].reader.head, mut at)
+    if kind == 0x54 && s.config.sessions > 0 {
+        if reader_numbers(mut s.parts[part].reader, mut e, 2) { return join_session(mut s, mut e, part, number_at(s.parts[part].reader.head, mut at))? }
+        if s.parts[part].reader.end != quic.End.Open { drop_part(mut s, part) }
+        return
+    }
+    if kind > 3 {
+        cut_part(mut s, mut e, part, STREAM_CREATION_ERROR)
+        return
+    }
+    let again = match kind {
+        0 => std.mem.replace(mut s.links[link].has_control, true)
+        2 => std.mem.replace(mut s.links[link].has_encoder, true)
+        3 => std.mem.replace(mut s.links[link].has_decoder, true)
+        // Only a server pushes.
+        _ => true
+    }
+    if again { fail Fault.Connection { code: STREAM_CREATION_ERROR, why: "a stream there may not be" } }
+    s.parts[part].reader.have = 0
+    if kind == 0 {
+        s.parts[part].role = .Control
+        s.read_control(mut e, part)?
+    } else if kind == 2 {
+        s.parts[part].role = .Encoder
+        s.read_encoder(mut e, part)?
+    } else {
+        s.parts[part].role = .Decoder
+        s.read_decoder(mut e, part)?
+    }
+}
+
+priv fn Server.read_control(mut s: Server, mut e: quic.Endpoint, part: u64) needs { quic.Native } fails { Fault } {
+    let link = s.parts[part].link
+    loop {
+        let step = reader_next(mut s.parts[part].reader, mut e)?
+        if step == Step.Over { fail Fault.Connection { code: CLOSED_CRITICAL_STREAM, why: "the control stream ended" } }
+        if step == Step.Wait { return }
+        let kind = s.parts[part].reader.kind
+        let settled = s.links[link].settings is .Some(_)
+        if !settled && kind != SETTINGS { fail Fault.Connection { code: MISSING_SETTINGS, why: "no SETTINGS" } }
+        if kind == SETTINGS && !settled {
+            if s.parts[part].reader.left > SETTINGS_BYTES { fail Fault.Connection { code: EXCESSIVE_LOAD, why: "SETTINGS too long" } }
+            let .Some(payload) = reader_whole(mut s.parts[part].reader, mut e)? else { if s.parts[part].reader.end == quic.End.Open { return } else { continue } }
+            s.links[link].settings = .Some(read_settings(payload)?)
+            for asked in move std.mem.replace(mut s.links[link].early, []) {
+                let (exchange, request) = move asked
+                s.events.push_back(.Session { exchange, request: move request })
+            }
+        } else if kind == GOAWAY || kind == MAX_PUSH_ID || kind == CANCEL_PUSH {
+            // Each is one number.
+            if s.parts[part].reader.left == 0 || s.parts[part].reader.left > 8 { fail odd_length() }
+            let .Some(payload) = reader_whole(mut s.parts[part].reader, mut e)? else { if s.parts[part].reader.end == quic.End.Open { return } else { continue } }
+            if numbers_len(payload, 1) != payload.len() { fail odd_length() }
+            let at: u64 = 0
+            let number = number_at(payload, mut at)
+            if kind == GOAWAY { continue }
+            // Nothing is ever pushed, so there is no push to cancel, and the most allowed only grows.
+            if kind == CANCEL_PUSH || number + 1 < s.links[link].pushes {
+                fail Fault.Connection { code: ID_ERROR, why: "a push that is not there" }
+            }
+            s.links[link].pushes = number + 1
+        } else if is_misplaced(kind) {
+            fail Fault.Connection { code: FRAME_UNEXPECTED, why: "a frame of another stream" }
+        } else if !reader_skip(mut s.parts[part].reader, mut e)? {
+            if s.parts[part].reader.end == quic.End.Open { return }
+        }
+    }
+}
+
+priv fn odd_length() -> Fault { Fault.Connection { code: FRAME_ERROR, why: "a frame of an odd length" } }
+
+/// The client's instructions for a dynamic table that has no room: all it can say is that it uses none.
+priv fn Server.read_encoder(mut s: Server, mut e: quic.Endpoint, part: u64) needs { quic.Native } fails { Fault } {
+    loop {
+        let bytes: [u8; 256] = [0; 256]
+        let got = reader_bytes(mut s.parts[part].reader, mut e, mut bytes)
+        for byte in bytes[..got] {
+            if byte != 0x20 { fail Fault.Connection { code: ENCODER_STREAM_ERROR, why: "there is no dynamic table" } }
+        }
+        if s.parts[part].reader.end != quic.End.Open { fail Fault.Connection { code: CLOSED_CRITICAL_STREAM, why: "the encoder's stream ended" } }
+        if got == 0 { return }
+    }
+}
+
+/// What the client says of field sections it read. None of ours needs an acknowledgement, so all it can say is that it
+/// left a stream before it read one.
+priv fn Server.read_decoder(mut s: Server, mut e: quic.Endpoint, part: u64) needs { quic.Native } fails { Fault } {
+    loop {
+        let bytes: [u8; 256] = [0; 256]
+        let got = reader_bytes(mut s.parts[part].reader, mut e, mut bytes)
+        for byte in bytes[..got] {
+            if s.parts[part].more {
+                s.parts[part].more = byte >= 0x80
+            } else {
+                if byte & 0xc0 != 0x40 { fail Fault.Connection { code: DECODER_STREAM_ERROR, why: "nothing to acknowledge" } }
+                s.parts[part].more = byte == 0x7f
+            }
+        }
+        if s.parts[part].reader.end != quic.End.Open { fail Fault.Connection { code: CLOSED_CRITICAL_STREAM, why: "the decoder's stream ended" } }
+        if got == 0 { return }
+    }
+}

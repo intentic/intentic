@@ -1,0 +1,21 @@
+namespace remoted.command
+
+fn refused(args: [str]) -> str { match (try parse(args)).err() { .Some(no) => no.why, .None => "" } }
+
+test "run takes a config, and what else it was told" {
+    assert (parse(["run", "--config", "c"])? == Args { config: "c" })
+    let all: Args = parse(["run", "--config", "c", "--parent-stdin", "--control", "/run/x", "--device", "d", "--sandbox-url", "u"])?
+    assert (all == Args { config: "c", parent_stdin: true, control: .Some("/run/x"), named: .Some(remoted.config.Named { url: "u", device: "d" }) })
+    // `run` is a word that says nothing, and the last of two values holds.
+    assert parse(["--config", "a", "--config", "b"])?.config == "b"
+}
+
+test "words that cannot be followed are said" {
+    assert refused([]) == "--config is required"
+    assert refused(["run"]) == "--config is required"
+    assert refused(["walk"]) == "unknown argument \"walk\""
+    assert refused(["run", "--config"]) == "--config takes a value"
+    assert refused(["run", "--config", "c", "--control"]) == "--control takes a value"
+    assert refused(["run", "--config", "c", "--device", "d"]) == "--sandbox-url and --device go together"
+    assert refused(["run", "--sandbox-url", "u"]) == "--sandbox-url and --device go together"
+}

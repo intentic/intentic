@@ -1,0 +1,58 @@
+/// An output's or a microphone's id among this computer's sources (`output:<endpoint>`, `mic:<endpoint>`): its name slugged,
+/// then six hex digits of a SHA-256 of the system's own id for it (Windows' endpoint id, the PulseAudio sink's or source's
+/// name), as `microphone-array-realtek-r-audio-3f2a1c`. The system's id is stable across restarts, so the id is too; two
+/// devices of the same name stay apart by the hash. The contract's `DEVICE_AUDIO_ENDPOINT_ID`, and its cameras' ids too.
+namespace remoted.audio.endpoint
+
+/// The slug's most characters: `[a-z0-9][a-z0-9-]{0,40}`.
+const SLUG_MAX: u64 = 41
+
+/// The hash's hex digits, after a `-`.
+priv const HASH_HEX: u64 = 6
+
+/// The id of the device called `name` whose id with the system is `os_id`.
+pub fn of(name: str, os_id: str) -> str needs { awslc.Native } { "${slug(name, "device")}-${hash(os_id)}" }
+
+/// The first six hex digits of the SHA-256 of `os_id`.
+pub fn hash(os_id: str) -> str needs { awslc.Native } {
+    let digest: [u8; 32] = awslc.sha256(std.bytes.of_str(os_id))
+    std.enc.hex_str(digest[..HASH_HEX / 2])
+}
+
+/// Whether `text` is `^[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{6}$`.
+pub fn is_one(text: str) -> bool {
+    let len: u64 = text.len()
+    if len < 1 + 1 + HASH_HEX || len > SLUG_MAX + 1 + HASH_HEX { return false }
+    let dash: u64 = len - HASH_HEX - 1
+    if text.byte(0) == '-' || text.byte(dash) != '-' { return false }
+    for i in 0..len {
+        let byte: u8 = text.byte(i)
+        let is_digit: bool = byte >= '0' && byte <= '9'
+        let is_fit: bool = if i < dash { is_digit || (byte >= 'a' && byte <= 'z') || byte == '-' } else if i > dash { is_digit || (byte >= 'a' && byte <= 'f') } else { true }
+        if !is_fit { return false }
+    }
+    true
+}
+
+/// A device's name as the id's first part: ASCII letters and digits lowercased, every run of anything else one `-`, at most
+/// [[SLUG_MAX]] characters with no `-` at either end; `nameless` for a name with nothing of the kind.
+pub fn slug(name: str, nameless: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let has_gap: bool = false
+    for i in 0..name.len() {
+        if out.len() >= SLUG_MAX { break }
+        let byte: u8 = name.byte(i)
+        let is_upper: bool = byte >= 'A' && byte <= 'Z'
+        if !is_upper && !(byte >= 'a' && byte <= 'z') && !(byte >= '0' && byte <= '9') {
+            has_gap = true
+            continue
+        }
+        if has_gap && !out.is_empty() { out.push_byte('-') }
+        has_gap = false
+        // Not after a `-` that was the last there was room for.
+        if out.len() < SLUG_MAX { out.push_byte(if is_upper { byte + 32 } else { byte }) }
+    }
+    let made: [u8] = out
+    if made.len() > 0 && made[made.len() - 1] == '-' { made = made[..made.len() - 1] }
+    if made.is_empty() { nameless.clone() } else { std.text.from_utf8_lossy(made) }
+}

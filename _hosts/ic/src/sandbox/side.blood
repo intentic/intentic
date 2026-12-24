@@ -1,0 +1,153 @@
+/// WHICH SIDE OF THIS COMPUTER KEEPS A SANDBOX. On Windows, ic on Windows and ic inside each WSL distro all drive
+/// Docker Desktop's one engine, so each sees every sandbox container on it, and each side's machine agent runs the same
+/// background rounds over all of them: two keepers restarting one sandbox, two probation watches judging one swap, two
+/// tidies each deleting the rollback images the other side's record names and its own does not. A sandbox's container
+/// carries the side whose ic created it, and that side alone keeps it: the unattended verbs leave the other side's
+/// sandboxes alone, and `ic sandbox list` says which they are, so a machine agent need not even ask. A person's own
+/// command still reaches every sandbox.
+///
+/// A side is a platform and an environment. HOST_PLATFORM says `windows` or `linux`, which is all the sandbox's own OS
+/// card needs, and on a PC with two WSL distros both say `linux`; HOST_ENV beside it names the environment: `windows`,
+/// the distro's own name inside WSL, `linux` or `macos` elsewhere. A container from before HOST_ENV is compared on its
+/// platform alone, so nothing that kept a sandbox before stops keeping it now; one from before HOST_PLATFORM names no
+/// side at all and stays everyone's until its next recreate stamps it.
+namespace ic.sandbox.side
+
+/// One side of this computer: the platform its ic says (`windows`, `linux`) and, where it is known, the environment.
+@derive(Eq, Show)
+pub struct Side {
+    platform: str
+    env: Option<str> = .None
+}
+
+pub fn Side.new(platform: str, env: Option<str>) -> Side {
+    Side { platform: platform.clone(), env: if (env ?? "").len() > 0 { env.clone() } else { .None } }
+}
+
+/// How a side is written where a program reads it (labels, keptElsewhere): `windows`, `linux/archlinux`, or the
+/// platform alone when the environment is unknown.
+pub fn Side.wire(side: Side) -> str {
+    if side.env is .Some(env) && !std.text.eq_ignore_ascii_case(env, side.platform) { return "${side.platform}/$env" }
+    side.platform.clone()
+}
+
+/// The wire form read back.
+pub fn Side.parse(wire: str) -> Option<Side> {
+    let named = wire.trim()
+    if named.len() == 0 { return .None }
+    let .Ok(halves) = try named.split_once("/") else { return .Some(Side { platform: named }) }
+    .Some(Side.new(halves.before, .Some(halves.after.clone())))
+}
+
+/// Whether two readings name the same side: the platforms agree, and so do the environments where both name one.
+pub fn Side.same(side: Side, other: Side) -> bool {
+    if !std.text.eq_ignore_ascii_case(side.platform, other.platform) { return false }
+    if side.env is .Some(mine) && other.env is .Some(theirs) { std.text.eq_ignore_ascii_case(mine, theirs) } else { true }
+}
+
+/// How a side is called where a person reads it: "Windows", "WSL (archlinux)".
+pub fn Side.name(side: Side) -> str {
+    if side.platform == "windows" { return "Windows" }
+    let .Some(env) = side.env else { return if side.platform == "linux" { "WSL or Linux" } else { side.platform.clone() } }
+    if env == "macos" { return "macOS" }
+    if side.platform == "linux" { return if env == "linux" { "Linux" } else { "WSL ($env)" } }
+    if std.text.eq_ignore_ascii_case(env, side.platform) { side.platform.clone() } else { "${side.platform} ($env)" }
+}
+
+/// This ic's side, as a setup stamps it on the containers it creates.
+pub fn here() -> Side needs { std.sys.Env, std.sys.Fs } {
+    Side { platform: ic.sandbox.connect.host_platform(), env: ic.sandbox.connect.host_env() }
+}
+
+/// The side to leave a sandbox to: the one that created it, when that is not `here`.
+pub fn elsewhere(created: Option<Side>, here: Side) -> Option<Side> {
+    if created is .Some(side) && !side.same(here) { .Some(side.clone()) } else { .None }
+}
+
+/// The side named by a container's `NAME=value` env pairs: HOST_PLATFORM, with HOST_ENV beside it when it is there.
+pub fn side_in(pairs: [str]) -> Option<Side> {
+    let platform = first(pairs, "HOST_PLATFORM")
+    if platform.len() == 0 { return .None }
+    .Some(Side.new(platform, .Some(first(pairs, "HOST_ENV"))))
+}
+
+/// The first value `name` has among `pairs`, empty for none.
+priv fn first(pairs: [str], name: str) -> str {
+    for pair in pairs { if pair.starts_with("$name=") { return pair[name.len() + 1..].clone() } }
+    ""
+}
+
+/// The side whose ic created the sandbox, off its container's env (or the parked one's, mid-swap); `.None` when neither
+/// says or docker does not answer.
+pub fn created_on(slug: str) -> Option<Side> needs { ic.docker.Cli } {
+    for container in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        if stamp_of(container) is .Of { side } { return .Some(side) }
+    }
+    .None
+}
+
+/// The other side that keeps this sandbox, when one does. A docker that does not answer reads as "not elsewhere" here,
+/// which is right for the verbs that only start, back up or watch; a verb that DELETES asks [[keeper]] instead.
+pub fn kept_elsewhere(slug: str) -> Option<Side> needs { ic.docker.Cli, std.sys.Fs } { elsewhere(created_on(slug), here()) }
+
+/// Who keeps a sandbox, for a verb that deletes on the answer.
+@derive(Eq, Show)
+pub enum Keeper {
+    /// This side, or nobody in particular (a container from before HOST_PLATFORM, or none at all): ours to act on.
+    Here,
+    /// Another side of this computer.
+    Elsewhere { side: Side },
+    /// Docker would not say: never a licence to delete.
+    Unknown,
+}
+
+/// What one container says about its side.
+@derive(Eq, Show)
+pub enum Stamp {
+    Of { side: Side },
+    Unstamped,
+    Absent,
+    Unreadable,
+}
+
+/// The side stamp off a container's env, told apart from a container that is not there and a docker that did not
+/// answer: the last of these is the one a deleting verb must not read as "ours".
+priv fn stamp_of(container: str) -> Stamp needs { ic.docker.Cli } {
+    match (try ic.docker.container_env_nul(container)) {
+        .Ok(env) => stamp_in(env),
+        .Err(e) => if no_such_container(e.said) { .Absent } else { .Unreadable },
+    }
+}
+
+/// The stamp in a NUL-separated env.
+pub fn stamp_in(env: [u8]) -> Stamp {
+    if side_in(std.text.from_utf8_lossy(env).split("\0")) is .Some(side) { .Of { side } } else { .Unstamped }
+}
+
+/// Docker's own words for a name it holds no container under.
+pub fn no_such_container(message: str) -> bool {
+    let lower = message.ascii_lower_str()
+    lower.contains("no such container") || lower.contains("no such object")
+}
+
+/// Who keeps a sandbox, from what its live and parked containers say. A side named by either wins; otherwise one that
+/// could not be read makes the answer Unknown; otherwise (unstamped or absent) the sandbox is everyone's.
+pub fn keeper_from(stamps: [Stamp], here: Side) -> Keeper {
+    for stamp in stamps {
+        if stamp is .Of { side } { return if side.same(here) { .Here } else { .Elsewhere { side: side.clone() } } }
+    }
+    if stamps.any({ stamp => stamp is .Unreadable }) { .Unknown } else { .Here }
+}
+
+/// Who keeps this sandbox, asked of docker; for verbs that delete.
+pub fn keeper(slug: str) -> Keeper needs { ic.docker.Cli, std.sys.Fs } {
+    keeper_from([stamp_of(ic.sandbox.container_of(slug)), stamp_of(ic.sandbox.parked_of(slug))], here())
+}
+
+/// The side named off a container's `docker inspect` object, for a listing that already holds one.
+pub fn created_on_inspected(inspected: std.json.Value) -> Option<Side> { side_in(ic.docker.env_pairs(inspected)) }
+
+/// What an unattended run says about a sandbox it left to the other side.
+pub fn sentence(side: Side) -> str {
+    "left alone: ic on ${side.name()} created it, and the machine agent there keeps it."
+}

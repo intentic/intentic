@@ -1,0 +1,84 @@
+namespace fetch
+
+/// One header line of an answer. The value is as it came: a server may send bytes that are no text.
+@derive(Eq, Show)
+pub struct Header {
+    pub name: str
+    pub value: Vec<u8>
+}
+
+/// An answer's headers in the order they came. A name's case does not matter.
+@derive(Eq, Show)
+pub struct Headers { pub lines: Vec<Header> = [] }
+
+/// The first `name`, if it is plain text.
+pub fn Headers.get(headers: Headers, name: str) -> Option<str> {
+    for line in headers.lines {
+        if std.text.eq_ignore_ascii_case(line.name, name) { return visible(line.value) }
+    }
+    .None
+}
+
+/// Every `name` that is plain text.
+pub fn Headers.all(headers: Headers, name: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for line in headers.lines {
+        if std.text.eq_ignore_ascii_case(line.name, name) && visible(line.value) is .Some(value) { found.push(value) }
+    }
+    found
+}
+
+/// The cookies an answer sets, `name=value` each, without what limits them.
+pub fn Headers.cookies(headers: Headers) -> Vec<str> {
+    let found: Vec<str> = []
+    for line in headers.all("set-cookie") {
+        let pair = before(line, ";").trim()
+        if pair.len() > 0 { found.push(pair) }
+    }
+    found
+}
+
+/// Whether one of a comma-separated list's `name` is `token`.
+fn Headers.lists(headers: Headers, name: str, token: str) -> bool {
+    for value in headers.all(name) {
+        for part in value.split(",") {
+            if std.text.eq_ignore_ascii_case(part.trim(), token) { return true }
+        }
+    }
+    false
+}
+
+/// `value` as text, when it is ASCII without control characters. Anything else in a header is not for a program to read.
+fn visible(value: [u8]) -> Option<str> {
+    for byte in value {
+        if (byte < 0x20 && byte != 9) || byte >= 0x7f { return .None }
+    }
+    (try std.bytes.to_str(value)).ok()
+}
+
+/// A character a header's name or a method may be made of (RFC 9110, section 5.6.2).
+fn is_token(byte: u8) -> bool {
+    std.text.is_ascii_alnum(byte) || std.bytes.of_str("!#$$%&'*+-.^_`|~").contains(byte)
+}
+
+/// Refuses a header that would end its line early or start another.
+fn check_header(name: str, value: str) fails { Error } {
+    if name.len() == 0 { fail Error.BadHeader("a header without a name") }
+    for i in 0..name.len() {
+        if !is_token(name.byte(i)) { fail Error.BadHeader("invalid HTTP header name") }
+    }
+    for i in 0..value.len() {
+        let byte = value.byte(i)
+        if (byte < 0x20 && byte != 9) || byte == 0x7f { fail Error.BadHeader("failed to parse header value") }
+    }
+}
+
+fn Headers.without(headers: Headers, names: [str]) -> Headers {
+    let kept = Headers {}
+    for line in headers.lines {
+        let dropped = false
+        for name in names { dropped = dropped || std.text.eq_ignore_ascii_case(name, line.name) }
+        if !dropped { kept.lines.push(line.clone()) }
+    }
+    kept
+}

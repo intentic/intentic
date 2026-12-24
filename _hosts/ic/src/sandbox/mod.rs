@@ -14,11 +14,13 @@ pub mod compose_out;
 pub mod composition;
 pub mod connect;
 pub mod containment;
+pub mod copied;
 pub mod desired;
 pub mod device_move;
 pub mod doctor;
 pub mod egress;
 pub mod fix;
+pub mod granted;
 #[cfg(test)]
 mod host_files;
 pub mod identity;
@@ -47,6 +49,8 @@ pub mod preparing;
 pub mod probation;
 pub mod project_dir;
 pub mod recreate;
+#[cfg(test)]
+mod removal_tests;
 pub mod remove;
 pub mod resize;
 pub mod restore;

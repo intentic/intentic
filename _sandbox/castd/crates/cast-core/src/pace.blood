@@ -1,0 +1,107 @@
+/// When the capture loop takes its next picture: as the encoder is about to want it, never into a link that is behind, and
+/// large ones only as large as a slow link can carry. Times are the clock's nanoseconds.
+namespace cast.pace
+
+const MS: u64 = 1_000_000
+
+/// How long the capture waits for a picture to come back from the encoder before it looks around again (a stop, a resize).
+pub const RETURN_WAIT: u64 = 50 * MS
+
+/// How long a step takes: smoothed, and the last time it did.
+@derive(Copy)
+priv struct Pace { smoothed: f64, last: f64 }
+
+priv fn Pace.note(mut p: Pace, took: u64) {
+    p.last = took.to_f64()
+    p.smoothed = if p.smoothed == 0.0 { p.last } else { p.smoothed + (p.last - p.smoothed) * 0.2 }
+}
+
+priv fn Pace.expected(p: Pace) -> f64 { p.smoothed.max(p.last) }
+
+/// When the encoder will want its next picture. The capture waits for that moment rather than for a free buffer: with an
+/// encoder slower than the frame rate, a picture taken as soon as a buffer was free then waited behind the one being encoded
+/// for a whole encode, and reached the viewer two encodes old. Taken so that it is ready as the encoder comes free, it is one
+/// encode old, and the frame rate stays the encoder's.
+@derive(Copy)
+pub struct EncoderPace {
+    /// The pictures handed over and not come back.
+    held: u32
+    /// When it started on the first of them.
+    started: Option<u64>
+    /// How long a picture takes it, and how long the capture takes to grab and convert one: smoothed, but never under the
+    /// last. Too long costs at most a capture's time of the encoder standing idle; too short, a picture that waits.
+    encode: Pace
+    capture: Pace
+}
+
+pub fn EncoderPace.new() -> EncoderPace {
+    let none: Pace = Pace { smoothed: 0.0, last: 0.0 }
+    EncoderPace { held: 0, started: .None, encode: none, capture: none }
+}
+
+/// How long until the next capture should start; None: now.
+pub fn EncoderPace.wait(e: EncoderPace, now: u64) -> Option<u64> {
+    let .Some(started) = e.started else { return .None }
+    let wanted: u64 = started + (e.encode.expected() - e.capture.expected()).max(0.0).to_u64()
+    // With a second picture already waiting: until one comes back.
+    if e.held > 1 { return .Some(RETURN_WAIT) }
+    // Past the time it was expected to take.
+    if now >= wanted { return .None }
+    .Some(wanted - now)
+}
+
+/// A picture that took `capture` to make was handed over at `at`.
+pub fn EncoderPace.sent(mut e: EncoderPace, at: u64, capture: u64) {
+    e.capture.note(capture)
+    e.held += 1
+    if e.started is .None { e.started = .Some(at) }
+}
+
+/// One came back at `at`, having held the encoder for `took` (None: no part of it was encoded).
+pub fn EncoderPace.done(mut e: EncoderPace, at: u64, took: Option<u64>) {
+    if took is .Some(ns) { e.encode.note(ns) }
+    e.held = e.held.saturating_sub(1)
+    e.started = if e.held > 0 { .Some(at) } else { .None }
+}
+
+/// How much of a track's link a keyframe (or a fresh frame) may take, in ms: a keyframe that takes longer to cross the link
+/// than this fills the bottleneck's buffer, what overflows is lost, and the congestion estimate collapses under the loss
+/// (measured: about a megabyte in a quarter second as a cap fell). Pictures behind it wait as long.
+const KEY_WINDOW_MS: f64 = 200.0
+
+/// The least a keyframe is allowed whatever the link, kbit: below it a 1080p keyframe is mush the paint-over has to redo
+/// anyway, and a link this slow takes a moment to carry one regardless.
+pub const KEY_FLOOR_KBIT: u32 = 160
+
+/// A keyframe's budget on a track whose congestion control estimates `estimate_kbps`, kbit.
+pub fn key_budget_kbit(estimate_kbps: f64) -> u32 {
+    std.num.max((estimate_kbps * KEY_WINDOW_MS / 1000.0).to_u32(), KEY_FLOOR_KBIT)
+}
+
+/// What a pixel is taken to pack to before any has been, in bits.
+const BPP_GUESS: f32 = 3.0
+
+/// How packed copies are getting on: written by the encode task, which packs them, and read by the capture loop, which
+/// chooses the next.
+pub struct Packing {
+    /// One is on its way or being packed: the next waits for what it brings (its tiles exact, the window it took, what a
+    /// pixel packs to).
+    pub busy: std.sync.Atomic<bool>
+    /// What the last tiles packed to, smoothed: bits a pixel, as an f32's bits.
+    priv bpp: std.sync.Atomic<u32>
+}
+
+pub fn Packing.new() -> Packing {
+    Packing { busy: std.sync.Atomic.new(false), bpp: std.sync.Atomic.new(BPP_GUESS.to_bits()) }
+}
+
+/// Bytes that `px` pixels are expected to pack to.
+pub fn Packing.bytes(p: Packing, px: u64) -> f64 { px.to_f64() * std.f32.from_bits(p.bpp.load(.Relaxed)).to_f64() / 8.0 }
+
+/// `px` pixels packed to `bytes`.
+pub fn Packing.note(p: Packing, px: u64, bytes: u64) {
+    if px == 0 { return }
+    let now: f32 = (bytes.to_f64() * 8.0 / px.to_f64()).to_f32()
+    let was: f32 = std.f32.from_bits(p.bpp.load(.Relaxed))
+    p.bpp.store((was + (now - was) * 0.3).clamp(0.25, 24.0).to_bits(), .Relaxed)
+}

@@ -1,0 +1,130 @@
+namespace ic.os.drives.copy
+
+fn stick() -> ic.os.drives.plugged.Drive { ic.os.drives.plugged.drives(ic.os.drives.plugged.lsblk())[0].clone() }
+
+test "an imports folder is named after the drive and the day" {
+    let drive = stick()
+    assert folder_name(drive, "2026-10-16") == "KINGSTON-2026-10-16"
+    for (label, name) in [
+        ("../My Photos: 2026!", "My-Photos-2026-2026-10-16"), ("***", "drive-2026-10-16"), ("\u{142}\u{f3}d\u{17a}", "\u{142}\u{f3}d\u{17a}-2026-10-16"),
+        ("..", "drive-2026-10-16"), ("a\u{1b}[2J", "a-2J-2026-10-16"),
+    ] {
+        drive.label = .Some(label.clone())
+        assert folder_name(drive, "2026-10-16") == name
+    }
+    drive.label = .Some("x".repeat(300))
+    assert folder_name(drive, "2026-10-16").len() == 64 + 11
+}
+
+test "every import answer the contract shows is the shape made here" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
+        assert progress_value(61_728_394, 123_456_789) == ic.fake.part(golden, "/driveImportProgress/0")
+        // A count past the total (directories counted by du) never reads as more than all of it.
+        assert ic.json.count(progress_value(200, 100), "/progress/bytes") == .Some(100)
+        assert import_value("/dev/sda1", "work", "/work/Imports/KINGSTON-2026-10-16", ic.os.drives.folder.Tally { bytes: 123_456_789, files: 42 })
+            == ic.fake.part(golden, "/driveImport/0")
+        assert import_value("/dev/mmcblk0p1", "work", "/work/Imports/CANON_DC-2026-12-09/100CANON", ic.os.drives.folder.Tally { bytes: 734_003_200, files: 112 })
+            == ic.fake.part(golden, "/driveImport/1")
+    }
+}
+
+test "a copied item takes the next free name" {
+    for (name, folder, n, taken) in [
+        ("IMG_2.JPG", false, 1u64, "IMG_2.JPG"), ("IMG_2.JPG", false, 2, "IMG_2-2.JPG"), ("archive.tar.gz", false, 3, "archive.tar-3.gz"),
+        ("README", false, 2, "README-2"), (".profile", false, 2, ".profile-2"),
+        // A folder's dot is part of its name.
+        ("100CANON", true, 2, "100CANON-2"), ("photos.2026", true, 2, "photos.2026-2"),
+    ] {
+        assert numbered(name, folder, n) == taken
+    }
+}
+
+test "only a folder inside work is taken" {
+    for good in ["Photos", "Photos/2026", "a b/c"] { assert valid_subfolder(good) }
+    for bad in ["", "/etc", "../history", "a/../b", "a//b", "./a", "-rf", "a/", "a\0b", "a".repeat(256)] { assert !valid_subfolder(bad) }
+}
+
+test "what the sandbox says of its room and its owner is read" {
+    let df = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sdb1        102626232  45678912  51684000      47% /work\n"
+    assert free_bytes(df) == .Some(51_684_000 * 1024)
+    assert free_bytes("Filesystem 1024-blocks\n") is .None
+    assert free_bytes("head\n/dev/x 1 2 18446744073709551615 4% /work\n") == .Some(std.u64.MAX)
+    assert owner_of("1000:1000\n") == .Some("1000:1000")
+    for odd in ["", "root:root", "0", "0:0:0", "0:", "-1:0", "0 0:0"] { assert owner_of(odd) is .None }
+    assert percent(1, 3) == 33 && percent(0, 0) == 100 && percent(std.u64.MAX - 1, std.u64.MAX) >= 99
+}
+
+/// A sandbox that says what it is asked: so much room (KiB), who owns /work, and nothing at any path.
+priv fn sandbox(free: u64) needs { bounded.Script, std.sys.Fs } {
+    bounded.Script.on("docker exec intentic-sandbox-work df", bounded.said("head\n/dev/x 1 1 $free 1% /work\n"))
+    bounded.Script.on("docker exec intentic-sandbox-work stat", bounded.said("1000:1000\n"))
+    bounded.Script.on("docker exec intentic-sandbox-work test", bounded.refused(1, ""))
+    bounded.Script.on("docker exec intentic-sandbox-work du", bounded.said("3\t/work\n"))
+    bounded.Script.on("docker exec -u", bounded.said(""))
+    bounded.Script.on("date", bounded.said("2026-10-16\n"))
+    ic.fake.file("/run/media/KINGSTON/DCIM/IMG_2.JPG", "jpeg!")
+    ic.fake.file("/run/media/KINGSTON/notes.txt", "hello")
+}
+
+priv fn asked(move from: Option<str>) -> Asked {
+    Asked { drive: stick(), root: "/run/media/KINGSTON", slug: "work", path: .None, from, json: false }
+}
+
+priv fn copied() -> Option<str> needs { bounded.Script } {
+    for line in bounded.Script.lines() { if line.starts_with("docker cp") { return .Some(line.clone()) } }
+    .None
+}
+
+test "a drive is copied into a folder of its own and given to the sandboxs user" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(1_000_000)
+        bounded.Script.on("docker cp", bounded.said(""))
+        into_sandbox(asked(.None))?
+        assert copied() == .Some("docker cp /run/media/KINGSTON/. intentic-sandbox-work:/work/Imports/KINGSTON-2026-10-16")
+        assert bounded.Script.lines().contains("docker exec -u 1000:1000 intentic-sandbox-work mkdir -p /work/Imports/KINGSTON-2026-10-16")
+        assert bounded.Script.lines().contains("docker exec -u 0 intentic-sandbox-work chown -R 1000:1000 /work/Imports/KINGSTON-2026-10-16")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Copied 2 files (10 bytes) from KINGSTON into work, in /work/Imports/KINGSTON-2026-10-16.")
+    }
+}
+
+test "one file goes beside what is there under the next free name" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(1_000_000)
+        let base = "/work/Imports/KINGSTON-2026-10-16"
+        bounded.Script.on("docker exec intentic-sandbox-work test -e $base/IMG_2.JPG", bounded.said(""))
+        bounded.Script.on("docker cp", bounded.said(""))
+        into_sandbox(asked(.Some("DCIM/IMG_2.JPG")))?
+        assert copied() == .Some("docker cp /run/media/KINGSTON/DCIM/IMG_2.JPG intentic-sandbox-work:$base/IMG_2-2.JPG")
+    }
+}
+
+test "nothing is copied without room or on a guess" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // What is free is less than what an import always leaves.
+        sandbox(RESERVE_BYTES / 1024)
+        let full = (try into_sandbox(asked(.None))).err().get()?
+        assert full.code == NO_ROOM && full.said.contains("so it would not fit")
+        assert copied() is .None
+    }
+    // Docker did not say whether the name is free, or whom the files belong to.
+    for (silent, why) in [("test", "could not ask the sandbox what it has at "), ("stat", "could not ask the sandbox work who its files belong to."), ("df", "how much room it has.")] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            bounded.Script.on("docker exec intentic-sandbox-work $silent", bounded.refused(125, "Error response from daemon"))
+            sandbox(1_000_000)
+            // The first answer said is taken before the ones after it.
+            let stopped = (try into_sandbox(asked(.None))).err().get()?
+            assert stopped.said.contains(why)
+            assert copied() is .None
+        }
+    }
+}
+
+test "a copy says how far it got and what docker complained of" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(1_000_000)
+        bounded.Script.on_events("docker cp", [.Err { bytes: b"no space left on \x1b[2Jdevice\n".to_vec() }, .Exited { code: .Some(1) }])
+        let stopped = (try into_sandbox(asked(.None))).err().get()?
+        assert stopped.said == "The copy into work stopped part way (docker cp: no space left on [2Jdevice); what arrived is in /work/Imports/KINGSTON-2026-10-16."
+    }
+}

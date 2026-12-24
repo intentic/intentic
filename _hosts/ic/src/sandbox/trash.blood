@@ -1,0 +1,111 @@
+/// A removed sandbox's whole Docker footprint, held under a parallel set of names until its grace period runs out. Here
+/// is how it is named and read; what moves a sandbox in and out of it is beside this.
+namespace ic.sandbox.trash
+
+/// These mirror the live prefixes one for one, so a trashed sandbox is invisible to every listing keyed on those.
+pub const TRASH_PREFIX: str = "intentic-trash-"
+pub const TRASH_TUNNEL_PREFIX: str = "intentic-trash-tunnel-"
+pub const TRASH_DIND_PREFIX: str = "intentic-trash-dind-"
+
+/// The marker volume, `intentic-trashed-<unix seconds>-<slug>`. The moment lives in the NAME, so that reading it takes
+/// no inspect of its own.
+const MARKER_PREFIX: str = "intentic-trashed-"
+
+const DAY_SECS: u64 = 24 * 60 * 60
+
+/// Whole days a removed sandbox stays recoverable: the platform's own declaration, `SANDBOX_RECOVERY_DAYS` in
+/// _shared/api-contract/src/schemas.ts, which a test holds this to.
+pub const GRACE_DAYS: u64 = 7
+
+const GRACE_SECS: u64 = 604_800
+
+pub fn now_secs() -> u64 needs { std.sys.Clock } { ic.util.now_ms() / 1000 }
+
+/// One removed sandbox still inside its grace period.
+@derive(Eq, Show)
+pub struct Trashed {
+    slug: str
+    /// The marker volume this reading came from; removing it is what ends the grace period.
+    marker: str
+    /// In seconds.
+    removed_at: u64
+}
+
+/// Whole days still on the clock, rounded up: 0 only once the sandbox is due for purging.
+pub fn Trashed.days_left(entry: Trashed, now: u64) -> u64 {
+    let spent = since(entry.removed_at, now)
+    if spent >= GRACE_SECS { 0 } else { (GRACE_SECS - spent + DAY_SECS - 1) / DAY_SECS }
+}
+
+pub fn Trashed.expired(entry: Trashed, now: u64) -> bool { since(entry.removed_at, now) >= GRACE_SECS }
+
+priv fn since(at: u64, now: u64) -> u64 { if now > at { now - at } else { 0 } }
+
+/// The volume that marks `slug` as removed at `at`, in seconds.
+pub fn marker_name(slug: str, at: u64) -> str { "$MARKER_PREFIX$at-$slug" }
+
+/// Splits ONCE, so a slug carrying its own hyphens survives the round trip; an unparsable stamp reads as
+/// removed-at-the-epoch and is therefore swept on the next pass rather than kept forever.
+pub fn parse_marker(volume: str) -> Option<Trashed> {
+    let .Ok(rest) = try volume.strip_prefix(MARKER_PREFIX) else { return .None }
+    let .Ok(named) = try rest.split_once("-") else { return .None }
+    if named.after.len() == 0 { return .None }
+    .Some(Trashed {
+        slug: named.after.clone(),
+        marker: volume.clone(),
+        removed_at: named.before.clone().parse_u64() ?? 0,
+    })
+}
+
+/// The named volumes of a sandbox: /work, /history, the two docker stores, and its Nix store, which goes with it though
+/// it holds nothing the workspace could not build again.
+pub fn data_volumes(slug: str) -> Vec<str> {
+    [
+        "intentic-workspace-$slug",
+        "intentic-history-$slug",
+        "intentic-docker-$slug",
+        "intentic-dind-docker-$slug",
+        ic.sandbox.nix_store.volume(slug),
+    ]
+}
+
+pub fn network(slug: str) -> str { "intentic-workspace-$slug" }
+
+/// Every marker there is, a live slug's too.
+pub fn marker_volumes() -> Vec<str> needs { ic.docker.Cli } {
+    let listed = ic.docker.try_capture(["volume", "ls", "-q", "--filter", "name=$MARKER_PREFIX"]) ?? ""
+    [line.clone() for line in listed.lines() if line.len() > 0]
+}
+
+/// Every recoverable sandbox, newest removal first.
+///
+/// A slug that is LIVE again is not one of them, however recently it was removed: connecting a sandbox under the same
+/// slug re-attaches the very volumes this entry stands for, so the data is already back and the marker describes
+/// nothing. Excluded here rather than at each reader, because the alternative reading, that those volumes are still the
+/// trash's to delete, is how a sweep would erase a running sandbox.
+pub fn list() -> Vec<Trashed> needs { ic.docker.Cli } { recoverable_in(marker_volumes(), ic.sandbox.list_slugs()) }
+
+/// The entries a marker listing holds, the live slugs left out, newest removal first.
+fn recoverable_in(markers: [str], live: [str]) -> Vec<Trashed> {
+    let entries: Vec<Trashed> = []
+    for volume in markers {
+        if parse_marker(volume) is .Some(entry) && !live.any({ slug => slug == entry.slug }) { entries.push(entry) }
+    }
+    entries.sort_by({ a, b => b.removed_at.cmp(a.removed_at) })
+    entries
+}
+
+/// This slug's entry as the trash holds it NOW, read again rather than carried over from an earlier listing: the verbs
+/// that delete decide what to delete before they hold the sandbox's lock, and a person can take as long as they like
+/// over a purge's question. A restore that ran meanwhile brought the slug back to life, and the volumes that listing
+/// named belong to a running sandbox now (a purge confirmed after a restore deleted the restored sandbox and its
+/// /work). `.None` when docker would not list the containers either: a delete never guesses.
+pub fn still_trashed(slug: str) -> Option<Trashed> needs { ic.docker.Cli } {
+    entry_of(slug, marker_volumes(), ic.sandbox.live_slugs()?)
+}
+
+/// One slug's entry in a marker listing, the newest marker standing for it; `.None` once the slug is live again.
+fn entry_of(slug: str, markers: [str], live: [str]) -> Option<Trashed> {
+    for entry in recoverable_in(markers, live) { if entry.slug == slug { return .Some(entry.clone()) } }
+    .None
+}

@@ -1,0 +1,18 @@
+namespace cast.win.tiles
+
+test "only the tiles that differ are damage" {
+    let (w, h): (u32, u32) = (200, 70)
+    assert count(w, h) == 12
+    let changed: Vec<u8> = Vec.filled(12u64, 0u8)
+    assert areas(changed, w, h).is_empty()
+    // One tile in the second column of the first row of tiles, and two adjacent ones in the third row.
+    changed[1] = 1
+    changed[8] = 1
+    changed[9] = 1
+    assert areas(changed, w, h)
+        == [cast.geometry.Area { x0: 64, y0: 0, x1: 128, y1: 32 }, cast.geometry.Area { x0: 0, y0: 64, x1: 128, y1: 70 }]
+    // The last column is cut at the picture's edge, and a row of nothing but changes is one area.
+    assert areas([1u8, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0], w, h)
+        == [cast.geometry.Area { x0: 0, y0: 0, x1: 200, y1: 32 }, cast.geometry.Area { x0: 192, y0: 32, x1: 200, y1: 64 }]
+    assert areas([1u8], w, h).is_empty() && count(0, 0) == 0
+}

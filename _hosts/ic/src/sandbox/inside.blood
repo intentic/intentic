@@ -1,0 +1,167 @@
+/// THE SMALL FILES ic KEEPS ON A SANDBOX'S OWN /history VOLUME, read and written from outside the container.
+///
+/// The Windows side of a PC and each of its WSL distros drive one Docker engine from homes of their own, so a fact that
+/// every one of them must see (who keeps this sandbox and when it last said so, which repairs were made to it, when it
+/// was last backed up) cannot live in any one home: it lives on the sandbox's volume, where `docker cp` and `docker
+/// exec` reach it from every side, the way the channel record's mirror does. Every call here is bounded, and a running
+/// container gets a file through a rename, so nothing ever reads half of one.
+///
+/// TWO CLOCKS: a time written into one of these files is the CONTAINER's clock whenever the container runs (`date`
+/// inside it), because the next reader may be another side whose own clock disagrees with this one's; a stopped
+/// container gets this machine's clock, the only one there is to ask.
+namespace ic.sandbox.inside
+
+/// What reading one of the files came back with. A file docker could not say anything about is `Unreadable`, never
+/// `Missing`: "nobody wrote it" licenses an adoption or a delete, and "docker did not answer" licenses nothing.
+@derive(Eq)
+pub enum Read {
+    Found { value: std.json.Value },
+    Missing,
+    Unreadable { why: str },
+}
+
+/// The placeholder a written body carries where the moment of writing goes ([[write_stamped]]).
+pub const NOW: str = "__IC_NOW__"
+
+/// The same moment as ISO-8601 in UTC to the millisecond (the daemon's own `toISOString()` shape), for a file whose
+/// readers take a date rather than a number.
+pub const NOW_ISO: str = "__IC_NOW_ISO__"
+
+/// The container that holds a sandbox's volume: the live one, else the one a swap parked.
+pub fn holder(slug: str) -> Option<str> needs { ic.docker.Cli } {
+    for name in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        if ic.docker.container_exists(name) { return .Some(name.clone()) }
+    }
+    .None
+}
+
+pub fn running(container: str) -> bool needs { ic.docker.Cli } { running_within(container, ic.docker.READ_LIMIT) }
+
+priv fn running_within(container: str, limit: std.time.Duration) -> bool needs { ic.docker.Cli } {
+    let said = ic.docker.ask(["inspect", "--format", "{{.State.Running}}", "$container"], limit).said()
+    (said ?? "").trim() == "true"
+}
+
+/// Milliseconds from `date`, falling back to whole seconds where `%N` is not known (a busybox `date` prints it back
+/// verbatim, which is not a number).
+const CLOCK_SCRIPT: str = r#"at=$(date +%s%3N 2>/dev/null); case "$at" in ''|*[!0-9]*) at=$(( $(date +%s) * 1000 ));; esac; echo "$at""#
+
+/// The container's own clock in epoch milliseconds; `.None` when it does not run or will not say.
+pub fn clock_ms(container: str) -> Option<u64> needs { ic.docker.Cli } {
+    let said = ic.docker.ask(["exec", "$container", "sh", "-c", CLOCK_SCRIPT], ic.docker.READ_LIMIT).said()?
+    ic.util.number(said.trim())
+}
+
+/// The clock to hold a file this container wrote against: its own while it runs, this machine's otherwise.
+pub fn now_for(container: str) -> u64 needs { ic.docker.Cli, std.sys.Clock } {
+    clock_ms(container) ?? ic.util.now_ms()
+}
+
+/// One file off the volume, as JSON. Works on a stopped container, as every `docker cp` does.
+pub fn read(container: str, path: str) -> Read needs { ic.docker.Cli, std.sys.Fs } {
+    let copied: Option<Read> = ic.files.with_scratch { dir =>
+        let dest = ic.files.join(dir, "read.json")
+        match ic.docker.ask(["cp", "$container:$path", "$dest"], ic.docker.READ_LIMIT) {
+            .Said { .. } => match (try ic.sandbox.copied.bytes(dest)) {
+                .Ok(bytes) => match (try std.text.from_utf8_slice(bytes)) {
+                    .Ok(text) => parse(text),
+                    .Err(_) => Read.Unreadable { why: "stream did not contain valid UTF-8" },
+                },
+                .Err(e) => Read.Unreadable { why: e.said },
+            },
+            .Refused { why } => if absent(why) { Read.Missing } else { Read.Unreadable { why } },
+            .Silent => Read.Unreadable { why: "docker did not answer in time" },
+        }
+    }
+    copied ?? .Unreadable { why: "no temporary folder to copy into" }
+}
+
+/// A file's text as JSON; text that is not is unreadable rather than absent.
+pub fn parse(text: str) -> Read {
+    match (try jsonx.decode<std.json.Value>(text.trim())) {
+        .Ok(value) => .Found { value },
+        .Err(e) => .Unreadable { why: "not JSON: ${e.describe(text.trim())}" },
+    }
+}
+
+/// Docker's own words for a path the container does not hold.
+pub fn absent(said: str) -> bool {
+    let lower = said.ascii_lower_str()
+    lower.contains("could not find the file") || lower.contains("no such file or directory")
+}
+
+/// Writes `body` at `path`, with every [[NOW]] in it (a whole JSON string) replaced by the moment of writing: the
+/// container's clock when it runs, this machine's otherwise. Answers that moment, or `.None` when the file could not be
+/// written. Best-effort by construction: every caller writes beside a flow whose own outcome does not depend on it.
+pub fn write_stamped(container: str, path: str, body: std.json.Value) -> Option<u64>
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    write_stamped_within(container, path, body, std.time.seconds(40))
+}
+
+/// The same, all of it within `budget`: for a file written just before ic acts, which must never hold the act up for
+/// long however wedged the container's docker is.
+pub fn write_stamped_within(
+    container: str,
+    path: str,
+    body: std.json.Value,
+    budget: std.time.Duration,
+) -> Option<u64> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let deadline = std.sys.Clock.now() + budget.ns.to_u64()
+    let template = jsonx.encode(body)
+    let half = budget.ns / 2
+    let look = if half < ic.docker.READ_LIMIT.ns { std.time.nanos(half.to_u64()) } else { ic.docker.READ_LIMIT }
+    let is_running = running_within(container, look)
+    let now = std.sys.Clock.now()
+    if now >= deadline { return .None }
+    let left = std.time.nanos(deadline - now)
+    if is_running {
+        let args = ["exec", "$container", "sh", "-c", WRITE_SCRIPT, "sh", "$path", "$template"]
+        return ic.util.number(ic.docker.ask(args, left).said()?.trim())
+    }
+    let at = ic.util.now_ms()
+    if copy_in(container, path, stamp(template, at), left) { .Some(at) } else { .None }
+}
+
+/// The body with its placeholders replaced by `at`: the number where [[NOW]] stood, the date where [[NOW_ISO]] did.
+pub fn stamp(template: str, at: u64) -> str {
+    template.replace("\"$NOW\"", "$at").replace(NOW_ISO, ic.util.iso_utc(at))
+}
+
+/// Inside a running container: the clock read once, the placeholder replaced, the file made beside its final name and
+/// renamed over it, owned like /history itself so the daemon (whatever user it runs as) can read and replace it.
+const WRITE_SCRIPT: str = r#"f="$1"; d="${f%/*}"; t="$f.tmp.$$"; at=$(date +%s%3N 2>/dev/null); case "$at" in ''|*[!0-9]*) at=$(( $(date +%s) * 1000 ));; esac; iso=$(date -u -d "@$((at / 1000))" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%S); iso="$iso.$(printf '%03d' $((at % 1000)))Z"; mkdir -p "$d" && printf '%s\n' "$2" | sed -e "s/\"__IC_NOW__\"/$at/g" -e "s/__IC_NOW_ISO__/$iso/g" > "$t" && { chown --reference=/history "$d" "$t" 2>/dev/null || true; } && chmod 644 "$t" && mv -f "$t" "$f" && echo "$at""#
+
+/// Into a stopped container, through `docker cp`: nothing reads the file until it starts. A file directly under
+/// /history is copied onto its path; a deeper one is staged in a folder of its parent's name and copied into the
+/// grandparent, which makes the parent when it is missing (how the record's mirror puts /history/.ic there).
+priv fn copy_in(container: str, path: str, text: str, limit: std.time.Duration) -> bool
+    needs { ic.docker.Cli, std.sys.Fs }
+{
+    // A path inside the container is a POSIX one, whatever this side is.
+    let (folder, name) = split(path) ?? ("", "")
+    if folder.len() == 0 { return false }
+    let copied: Option<bool> = ic.files.with_scratch { dir =>
+        let source = ic.files.join(dir, name)
+        let dest = path.clone()
+        if folder != "/history" {
+            let (above, own) = split(folder) ?? ("", "")
+            if above.len() == 0 { return false }
+            source = ic.files.join(dir, own)
+            dest = above
+            if (try std.sys.Fs.make_dir_all(source)).is_err() { return false }
+        }
+        let file = if folder == "/history" { source.clone() } else { ic.files.join(source, name) }
+        if (try ic.files.write(file, text)).is_err() { return false }
+        ic.docker.ask(["cp", "$source", "$container:$dest"], limit) is .Said { .. }
+    }
+    copied ?? false
+}
+
+/// A POSIX path's folder and last part; `.None` for one with no folder.
+priv fn split(path: str) -> Option<(str, str)> {
+    let at: Option<u64> = try path.rfind("/")
+    let slash = at?
+    if slash == 0 { return .None }
+    .Some((path[..slash].clone(), path[slash + 1..].clone()))
+}

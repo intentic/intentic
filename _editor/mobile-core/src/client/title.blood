@@ -1,0 +1,152 @@
+/// The title a conversation this phone just started wears until the roster names it: the web's `deriveTitle` (sandbox-contract
+/// `text/title.ts`) in its main lines. The prompt is read as prose, fences and quotes left out; its first line with letters, openers
+/// like "Hey, can you" stripped, cut at its first sentence and then on a word boundary within the daemon's 80 characters, and
+/// capitalized when it starts as plain lowercase prose. The web's other turns (a narrated opening skipped for the ask after it,
+/// paths and links shortened) are not here: the roster's own title replaces this one within a frame or two.
+namespace mobile.title
+
+/// The daemon's cap on a title (`MAX_TITLE_LENGTH`).
+priv const MAX_LENGTH: u64 = 80
+/// Below this, a sentence-shaped cut is more likely an abbreviation than a sentence.
+priv const MIN_SENTENCE: u64 = 12
+/// A word-boundary cut before this point strands a fragment; cutting mid-word beats a near-empty title.
+priv const MIN_WORD_CUT: u64 = MAX_LENGTH * 3 / 5
+
+/// Ways an ask opens without starting, matched case-insensitively and stripped one layer at a time.
+priv const OPENERS: [str; 29] = [
+    "hey", "hi", "hello", "yo", "ok", "okay", "so", "well", "also", "btw", "now", "next", "then", "please", "pls", "can you", "could you", "would you",
+    "will you", "can we", "could we", "i want you to", "i need you to", "i'd like you to", "i would like you to", "i want to", "i need to", "let's", "lets",
+]
+
+/// The title for a conversation whose first message is `prompt`.
+pub fn derive(prompt: str) -> str {
+    let prose = prose_lines(prompt)
+    let line = if prose.get_view(0) is .Some(first) { first.to_owned() } else { one_line(prompt) }
+    for one in prose {
+        let ask = without_opener(one)
+        if has_letters(ask) {
+            line = ask
+            break
+        }
+    }
+    capitalized(clamped(first_sentence(line)))
+}
+
+priv fn has_letters(line: str) -> bool {
+    for c in line.chars() { if std.text.is_alphabetic(c) { return true } }
+    false
+}
+
+/// Its lines outside fenced code and quotes, each on one line of single spaces, empty ones left out.
+priv fn prose_lines(prompt: str) -> Vec<str> {
+    let fenced = false
+    let found: Vec<str> = []
+    for line in prompt.lines() {
+        let start = mobile.conversation.trimmed(line)
+        if start.starts_with("```") || start.starts_with("~~~") {
+            fenced = !fenced
+            continue
+        }
+        if fenced || start.starts_with(">") { continue }
+        let words = one_line(line)
+        if words.len() > 0 { found.push(words) }
+    }
+    found
+}
+
+/// The words of `text` with one space between them. Any white space parts words, also what comes along with pasted text.
+priv fn one_line(text: str) -> str {
+    let line: str = ""
+    let gap = false
+    for c in text.chars() {
+        if std.text.is_whitespace(c) {
+            gap = line.len() > 0
+            continue
+        }
+        if gap { line.push(" ") }
+        gap = false
+        line.push_char(c)
+    }
+    line
+}
+
+/// `line` without the openers it starts with, unless that leaves one word or none: then it was a greeting.
+priv fn without_opener(line: str) -> str {
+    let text = line.clone()
+    while opened(text) is .Some(rest) { text = rest }
+    if text.len() == line.len() || !mobile.conversation.trimmed(text).contains(" ") { line.clone() } else { text }
+}
+
+/// What is left of `text` behind the opener it starts with.
+priv fn opened(text: str) -> Option<str> {
+    for opener in OPENERS {
+        let end = opener.len()
+        if text.len() < end || !text.is_char_boundary(end) || !std.text.eq_ignore_ascii_case(text[..end], opener) { continue }
+        let rest = text[end..].clone()
+        let letters = rest.chars()
+        if letters.next() is .Some(next) && std.text.is_alphanumeric(next) { continue }
+        for (i, c) in rest.char_indices() {
+            if !std.text.is_whitespace(c) && !is_one_of(c, ",.:;!—–-") { return .Some(rest[i..].clone()) }
+        }
+        return .Some("")
+    }
+    .None
+}
+
+priv fn is_one_of(c: std.text.Char, set: str) -> bool {
+    for one in set.chars() { if one == c { return true } }
+    false
+}
+
+/// Up to its first sentence's end, when that end is far enough in; a `.` left off, `?` and `!` kept.
+priv fn first_sentence(text: str) -> str {
+    let count: u64 = 0
+    let ended: Option<(u64, u64, bool)> = .None
+    for (i, c) in text.char_indices() {
+        // The first end is the one that counts, far enough in or not.
+        if ended is .Some((at, start, dot)) {
+            if std.text.is_whitespace(c) { return if at < MIN_SENTENCE { text.clone() } else { text[..if dot { start } else { start + 1 }].clone() } }
+            ended = .None
+        }
+        if is_one_of(c, ".!?") { ended = .Some((count, i, is_one_of(c, "."))) }
+        count += 1
+    }
+    if ended is .Some((at, start, dot)) && at >= MIN_SENTENCE { return text[..if dot { start } else { start + 1 }].clone() }
+    text.clone()
+}
+
+/// At most [[MAX_LENGTH]] characters with its ellipsis, cut on a word boundary where one is near enough the end.
+priv fn clamped(text: str) -> str {
+    if text.char_count() <= MAX_LENGTH { return text.clone() }
+    let count: u64 = 0
+    let end: u64 = 0
+    let boundary: Option<u64> = .None
+    for (i, c) in text.char_indices() {
+        if count == MAX_LENGTH - 1 {
+            end = i
+            break
+        }
+        if is_one_of(c, " ") { boundary = if count >= MIN_WORD_CUT { .Some(i) } else { .None } }
+        count += 1
+    }
+    let kept = text[..boundary ?? end].clone()
+    let last: u64 = 0
+    let ends = false
+    for (i, c) in kept.char_indices() {
+        if ends { last = i }
+        ends = !std.text.is_whitespace(c) && !is_one_of(c, ",;:—–-")
+    }
+    if ends { last = kept.len() }
+    "${kept[..last]}…"
+}
+
+/// Capitalized only when its first word is plain lowercase prose; an identifier, path or abbreviation keeps its case.
+priv fn capitalized(text: str) -> str {
+    if text.len() == 0 || !std.text.is_ascii_lower(text.byte(0)) { return text.clone() }
+    for i in 0..text.len() {
+        let byte = text.byte(i)
+        if byte == ' ' { break }
+        if std.text.is_ascii_upper(byte) || byte == '/' || byte == '.' || byte == '\\' { return text.clone() }
+    }
+    "${text[..1].upper()}${text[1..]}"
+}

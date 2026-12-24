@@ -1,0 +1,459 @@
+namespace ic.sandbox.connect
+
+priv fn why<T>(tried: Result<T, ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+const LAB: str = "intentic-sandbox-lab"
+
+test "a sandbox that is here is refused without replace and reinstalled only with it" {
+    let asked = 0u64
+    assert existing(false, false, false, { => asked += 1; true }) == .New
+    assert existing(false, true, true, { => asked += 1; true }) == .New
+    assert existing(true, true, true, { => asked += 1; true }) == .Replace
+    assert existing(true, true, false, { => asked += 1; true }) == .Replace
+    // -y is the machine agent and scripts: it never stands in for this answer, and nobody is asked.
+    assert existing(true, false, true, { => asked += 1; true }) == .Refuse
+    assert asked == 0
+    // A person at the terminal decides; no answer (no terminal, an empty line) is no.
+    assert existing(true, false, false, { => true }) == .Replace
+    assert existing(true, false, false, { => false }) == .Refuse
+    let said = refusal("sandbox-abc")
+    for part in [
+        "already exists on this device",
+        "install it again",
+        "Nothing changed",
+        "ic sandbox fix sandbox-abc",
+        "ic sandbox rollback sandbox-abc",
+        "ic sandbox rebuild sandbox-abc",
+        "--replace",
+    ] { assert said.contains(part) }
+}
+
+/// What the contract keeps of a framed env for `name`: its first occurrence, nothing when that is empty.
+priv fn replayed(framed: [u8], name: str) -> str {
+    for (key, value) in pairs_of(framed) { if key == name { return value.clone() } }
+    ""
+}
+
+test "a replace keeps what the sandbox was set up as and the claim wins its own keys" {
+    let old = ic.util.nul_frame([
+        ("HOST_LABEL", "ada-pc"),
+        ("HOST_PLATFORM", "windows"),
+        ("WEB_ORIGIN", "http://localhost:5173"),
+        ("AGENT_AUTH_DIR", "/agent-auth"),
+        ("SANDBOX_DEV_ROOT", "/home/ada/intentic"),
+        ("SANDBOX_MEMORY", "8g"),
+        ("CONNECT_TOKEN", "old-token"),
+        ("SANDBOX_GRANT", "old-grant"),
+        ("HOST_PAIR_TOKEN", "old-pair"),
+    ])
+    let fresh = [
+        ("CONNECT_TOKEN", "claim-token"),
+        ("SANDBOX_GRANT", "claim-grant"),
+        ("WEB_ORIGIN", "https://app.intentic.dev"),
+        ("HOST_LABEL", "wsl-box"),
+        ("HOST_PLATFORM", "linux"),
+        ("HOST_PAIR_TOKEN", "claim-pair"),
+        ("AGENT_AUTH_DIR", ""),
+        ("OWNER_EMAIL", ""),
+    ]
+    let env = replace_env(fresh, old, [])
+    for (name, value) in [
+        // Carried over this run's defaults: the device's name and side, the origin, the logins volume, the checkout.
+        ("HOST_LABEL", "ada-pc"),
+        ("HOST_PLATFORM", "windows"),
+        ("WEB_ORIGIN", "http://localhost:5173"),
+        ("AGENT_AUTH_DIR", "/agent-auth"),
+        ("SANDBOX_DEV_ROOT", "/home/ada/intentic"),
+        // The claim's own keys win over what the container carried.
+        ("CONNECT_TOKEN", "claim-token"),
+        ("SANDBOX_GRANT", "claim-grant"),
+        // The device stays the one it was: its pairing, not a fresh one nobody will redeem.
+        ("HOST_PAIR_TOKEN", "old-pair"),
+        // Whatever this run left empty, the container's own value fills.
+        ("SANDBOX_MEMORY", "8g"),
+        ("OWNER_EMAIL", ""),
+    ] { assert replayed(env, name) == value }
+    assert connected_device(old) == .Some("ada-pc")
+}
+
+test "a value given on purpose wins over the carried one and an unpaired sandbox takes the claims pairing" {
+    let old = ic.util.nul_frame([
+        ("WEB_ORIGIN", "http://localhost:5173"),
+        ("AGENT_AUTH_DIR", "/agent-auth"),
+        ("HOST_LABEL", "ada-pc"),
+    ])
+    let fresh = [("WEB_ORIGIN", "https://staging.intentic.dev"), ("HOST_PAIR_TOKEN", "claim-pair")]
+    let env = replace_env(fresh, old, ["WEB_ORIGIN"])
+    assert replayed(env, "WEB_ORIGIN") == "https://staging.intentic.dev"
+    assert connected_device(old) is .None
+    assert replayed(env, "HOST_PAIR_TOKEN") == "claim-pair"
+    assert replayed(without(env, "HOST_PAIR_TOKEN"), "HOST_PAIR_TOKEN") == ""
+    assert replayed(without(env, "HOST_PAIR_TOKEN"), "HOST_LABEL") == "ada-pc"
+}
+
+test "a replace keeps only the dev checkouts binds over the image" {
+    let binds = [
+        "/home/ada/intentic/_sandbox/sandbox/dist:/opt/sandbox/dist",
+        "/var/run/docker.sock:/var/run/docker.sock",
+        "C:\\Users\\ada\\intentic\\dist:/opt/sandbox/node_modules/@intentic/x/dist",
+        "/home/ada/intentic:/opt/sandbox/dev-checkout:ro",
+        "/home/ada/certs:/etc/ssl/extra:ro",
+    ]
+    assert sandbox_binds(binds) == [binds[0].clone(), binds[2].clone(), binds[3].clone()]
+}
+
+test "a dev tag has no registry and a published image has one" {
+    for image in [
+        "ghcr.io/intentic/sandbox:stable",
+        "docker.io/library/alpine:3",
+        "registry.example.com/team/img:1",
+        "localhost/img:dev",
+        "localhost:5000/img:dev",
+        "127.0.0.1:5000/img",
+    ] { assert !is_registryless(image) }
+    // A TAG colon is not a port, and a bare namespaced name is Docker Hub's.
+    for image in ["intentic-sandbox:dev", "intentic-sandbox-env-abc:0123456789ab", "alpine", "library/alpine:3"] {
+        assert is_registryless(image)
+    }
+}
+
+/// A claim that named an address and carried no grant once passed for a reachable sandbox.
+test "an address without a grant is named rather than read as reachable" {
+    let host = "sandbox-abc123.sbx.intentic.dev"
+    let edge = "https://ingress.sbx.intentic.dev"
+    assert reachability_warning(host, "ig1.grant", edge) is .None
+    assert reachability_warning(host, "", edge).get()?.contains("no reachability grant —")
+    assert reachability_warning(host, "ig1.grant", "").get()?.contains("no edge to dial")
+    let neither = reachability_warning(host, "", "").get()?
+    assert neither.contains("no reachability grant and no edge") && neither.contains(host)
+    assert reachability_warning("", "", "").get()?.contains("loopback")
+}
+
+test "an installer gets its folder and the project flags and knows it runs inside a checklist" {
+    let project = ic.sandbox.project_dir.placement(.Some("/work/my-app"), true, true)?
+    let vars = installer_env("https://x.test", "tok", .Some("/home/ada/my-app"), project)
+    assert vars == [
+        ("SANDBOX_URL", "https://x.test"),
+        ("PAIR_TOKEN", "tok"),
+        ("SYNC_DIR", "/home/ada/my-app"),
+        ("SYNC_REMOTE_DIR", "/work/my-app"),
+        ("SYNC_PROJECT", "1"),
+    ]
+    assert nested_env(vars, false) == vars
+    let nested = nested_env(vars, true)
+    assert nested.len() == 6 && nested[5] == ("INTENTIC_UI", "nested")
+    assert sync_unfinished(project).contains("to sync your folder")
+    assert sync_unfinished(ic.sandbox.project_dir.placement(.None, false, true)?).contains("Desktop sync card")
+}
+
+/// `sudo` drops the variables of the run that starts it, so an installer started through it had neither the sandbox's
+/// address nor its pairing, and setup under `sudo` never connected the device.
+test "an installer run for who typed sudo is given its variables and none of them on the command line" {
+    let cmd = shell_for(.Some("ada"), [("SANDBOX_URL", "https://x.test"), ("PAIR_TOKEN", "tok")])
+    assert cmd.program == "sudo"
+    assert std.text.join(cmd.args, " ") == "--preserve-env=SANDBOX_URL,PAIR_TOKEN -u ada -H sh"
+    assert cmd.env.len() == 2 && cmd.env[1].value == .Some("tok")
+    assert shell_for(.None, []).program == "sh"
+}
+
+test "the address of an installer is a string to powershell" {
+    assert powershell_line("https://intentic.dev/sync.ps1")
+        == "irm 'https://intentic.dev/sync.ps1' | iex; $$ok = $$?; if ($$LASTEXITCODE) { exit $$LASTEXITCODE }; if (-not $$ok) { exit 1 }"
+    assert powershell_line("https://x/'; calc; '").contains("irm 'https://x/''; calc; ''' | iex")
+}
+
+test "a new sandbox carries its labels and its environment beside the contracts line" {
+    provide { ic.fake.Docker } {
+        let line = std.text.join(stamped_run("sandbox-abc", ic.sandbox.side.Side.new("linux", .Some("archlinux"))), " ")
+        for part in [
+            "dev.intentic.sandbox=sandbox-abc",
+            "dev.intentic.kind=sandbox",
+            "dev.intentic.side=linux/archlinux",
+            "-e HOST_ENV=archlinux",
+            "-e HOST_ENGINE=${ic.engine.stamp()}",
+            "-e HOST_SANDBOX_SLUG=sandbox-abc",
+        ] { assert line.contains(part) }
+        // An environment that is not known is not guessed at.
+        assert !std.text.join(stamped_run("x", ic.sandbox.side.Side.new("linux", .None)), " ").contains("HOST_ENV=")
+    }
+}
+
+/// A docker on which nothing of `lab` exists yet, whose image answers with its own run line and whose sandbox comes up.
+priv fn machine() needs { bounded.Script, std.sys.Env.TestControl } {
+    bounded.Script.on("docker run -i", bounded.said("[\"run\",\"-d\",\"img\"]"))
+    machine_without_contract()
+}
+
+/// The same with an image that has not said how it is run.
+priv fn machine_without_contract() needs { bounded.Script, std.sys.Env.TestControl } {
+    for (name, value) in [("INTENTIC_HOME", "/h"), ("HOME", "/home/ada"), ("TMPDIR", "/tmp"), ("HOST_LABEL", "desk")] {
+        std.sys.Env.Test.set(name, value)
+    }
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker version", bounded.said("linux"))
+    bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+    bounded.Script.on("docker volume inspect", bounded.refused(1, "Error: No such volume: x"))
+    bounded.Script.on("docker exec", bounded.said(r#"{"version":"1.0.0","ready":true}"#))
+}
+
+priv fn told() -> Setup needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    Setup {
+        told: settings("https://localhost:6480")?,
+        id: identity(ic.platform.Claim {
+            connect_token: .Some("tok-4711"),
+            sandbox_hostname: .Some("lab.sbx.example"),
+            sandbox_grant: .Some("grant"),
+            ingress_url: .Some("https://edge.example"),
+        }),
+        slug: "lab",
+        coded: true,
+        yes: true,
+    }
+}
+
+priv fn before() -> Replaced {
+    Replaced {
+        slug: "lab",
+        record: ic.record.ChannelRecord { channel: .Some("beta") },
+        env: ic.util.nul_frame([("HOST_LABEL", "ada-pc"), ("CONNECT_TOKEN", "old"), ("SANDBOX_MEMORY", "8g")]),
+        agent_auth: .Some("logins"),
+        at_rest_key: .Some("/h/keys/lab.key"),
+        at_rest_previous_key: .None,
+        image: .Some("intentic-sandbox-env-lab:0123456789ab"),
+        base_image: .Some("ghcr.io/intentic/sandbox:1.2.3"),
+        environment_hash: .Some("0123456789abcdef"),
+        runtime_lines: "",
+        host_runtime: "",
+        dns: .Some("9.9.9.9"),
+        dev_mounts: ["/src/dist:/opt/sandbox/dist"],
+        side: .None,
+    }
+}
+
+/// The commands that change something, in order, each up to its first name.
+priv fn changes() -> Vec<str> needs { bounded.Script } {
+    let done: Vec<str> = []
+    for line in bounded.Script.lines() {
+        for verb in ["docker network create", "docker volume create", "docker volume rm", "docker stop", "docker start", "docker rename", "docker rm", "docker run --label"] {
+            if line.starts_with(verb) { done.push(line.clone()) }
+        }
+    }
+    done
+}
+
+priv fn place_of(lines: [str], start: str) -> u64 {
+    for i in 0..lines.len() { if lines[i].starts_with(start) { return i } }
+    lines.len()
+}
+
+/// What the image was asked with, for the ask numbered `at`.
+priv fn ask(at: u64) -> (str, str) needs { bounded.Script } {
+    let seen = 0u64
+    for ran in bounded.Script.ran() {
+        if !ran.cmd.args.contains("run-command") { continue }
+        if seen == at { return (std.text.join(ran.cmd.args, " "), std.text.from_utf8_lossy(ran.cmd.input)) }
+        seen += 1
+    }
+    ("", "")
+}
+
+test "a first setup starts its container on volumes of its own with everything the claim carried" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        let log = ic.fake.log()?
+        defer log.close()
+        start(told()?, .None, .Own { path: "/h/keys/at-rest-lab.key" }, "img", log)?
+        let done = changes()
+        assert place_of(done, "docker volume create") < place_of(done, "docker run --label")
+        assert place_of(done, "docker run --label") < done.len()
+        assert ic.files.is_file("/h/keys/at-rest-lab.key")
+        let (line, env) = ask(0)
+        assert line.contains("--dns") && line.contains("1.1.1.1 1.0.0.1")
+        for pair in [
+            "CONNECT_TOKEN=tok-4711",
+            "SANDBOX_GRANT=grant",
+            "INGRESS_URL=https://edge.example",
+            "SANDBOX_PUBLIC_URL=https://lab.sbx.example",
+            // The platform as the container reaches it.
+            "PLATFORM_URL=https://host.docker.internal:6480",
+            "HOST_LABEL=desk",
+            "PREVIEW_PORT=5173",
+        ] { assert env.contains("$pair\0") }
+        assert !line.contains("4711")
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("4711")
+    }
+}
+
+test "a taken port costs the shortcut and not the sandbox" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        bounded.Script.on("docker run --label", bounded.refused(125, "Bind for 127.0.0.1:30238 failed: port is already allocated"))
+        bounded.Script.on("docker run --label", bounded.said("abc123\n"))
+        let log = ic.fake.log()?
+        defer log.close()
+        start(told()?, .None, .Off, "img", log)?
+        assert !ask(0).0.contains("--no-local-publish") && ask(1).0.contains("--no-local-publish")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("started without the local shortcut")
+        assert !changes().any({ line => line.starts_with("docker volume rm") })
+    }
+}
+
+test "a first setup that never starts leaves nothing it made" {
+    for again in [false, true] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            machine()
+            // Refused at the launch both times, or at the run line of the second try, which left the volumes behind.
+            if again {
+                bounded.Script.on("docker run -i", bounded.refused(1, "no contract"))
+            }
+            bounded.Script.on("docker run --label", bounded.refused(125, "no space left on device"))
+            let log = ic.fake.log()?
+            defer log.close()
+            assert why(try start(told()?, .None, .Off, "img", log)).len() > 0
+            let done = changes()
+            for volume in ["intentic-workspace-lab", "intentic-history-lab", "intentic-docker-lab"] {
+                assert done.contains("docker volume rm $volume")
+            }
+            assert done.contains("docker rm -f $LAB")
+        }
+    }
+}
+
+test "a volume that was here before is not removed with a setup that failed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        bounded.Script.on("docker volume inspect intentic-workspace-lab", bounded.said("[]"))
+        bounded.Script.on("docker run --label", bounded.refused(125, "no space left on device"))
+        let log = ic.fake.log()?
+        defer log.close()
+        assert why(try start(told()?, .None, .Off, "img", log)).contains("no space left")
+        assert !changes().contains("docker volume rm intentic-workspace-lab")
+        assert changes().contains("docker volume rm intentic-history-lab")
+    }
+}
+
+test "a sandbox is not touched while its replacement has no run line" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine_without_contract()
+        bounded.Script.on("docker run -i", bounded.refused(1, "no contract"))
+        let log = ic.fake.log()?
+        defer log.close()
+        assert why(try start(told()?, .Some(before()), .Off, "img", log)).len() > 0
+        assert !changes().any({ line => line.contains(LAB) })
+    }
+}
+
+test "a replaced sandbox is set aside whole and its replacement is what it was" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        let log = ic.fake.log()?
+        defer log.close()
+        start(told()?, .Some(before()), .Off, "intentic-sandbox-env-lab:0123456789ab", log)?
+        let done = changes()
+        let aside = place_of(done, "docker rename $LAB ")
+        assert place_of(done, "docker stop $LAB") < aside && aside < place_of(done, "docker run --label")
+        let (line, env) = ask(0)
+        for part in [
+            "logins:/agent-auth",
+            "/src/dist:/opt/sandbox/dist",
+            "9.9.9.9",
+            "ghcr.io/intentic/sandbox:1.2.3",
+            "0123456789abcdef",
+            "beta",
+        ] { assert line.contains(part) }
+        assert env.contains("SANDBOX_MEMORY=8g\0")
+        assert replayed(std.bytes.of_str(env), "CONNECT_TOKEN") == "tok-4711"
+        assert replayed(std.bytes.of_str(env), "HOST_LABEL") == "ada-pc"
+    }
+}
+
+test "a sandbox that could not be set aside runs on and nothing is started beside it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        bounded.Script.on("docker rename", bounded.refused(1, "Error response from daemon: conflict"))
+        let log = ic.fake.log()?
+        defer log.close()
+        assert why(try start(told()?, .Some(before()), .Off, "img", log)).contains("It was started again as it was")
+        let done = changes()
+        assert done.contains("docker start $LAB")
+        assert place_of(done, "docker run --label") == done.len()
+    }
+}
+
+/// Whatever fails after the old container is set aside, its volumes and the container itself stay.
+test "a failed replacement costs the replaced sandbox nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        bounded.Script.on("docker run --label", bounded.refused(125, "no space left on device"))
+        let log = ic.fake.log()?
+        defer log.close()
+        assert why(try start(told()?, .Some(before()), .Off, "img", log)).contains("starting the sandbox failed")
+        let done = changes()
+        let aside = place_of(done, "docker rename $LAB ")
+        assert !done.any({ line => line.starts_with("docker volume rm") })
+        for i in aside..done.len() { assert !done[i].starts_with("docker rm -f ${ic.sandbox.parked_of("lab")}") }
+    }
+}
+
+test "the replaced container goes only once the new one answers" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        let log = ic.fake.log()?
+        defer log.close()
+        let parked = ic.sandbox.parked_of("lab")
+        come_up(LAB, .Some(before()), log)?
+        assert changes() == ["docker rm -f $parked"]
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        bounded.Script.on("docker exec", bounded.refused(1, "Error: container is not running"))
+        let log = ic.fake.log()?
+        defer log.close()
+        assert why(try come_up(LAB, .Some(before()), log)).len() > 0
+        assert !changes().contains("docker rm -f ${ic.sandbox.parked_of("lab")}")
+    }
+}
+
+test "a machine that is not ready never spends the setup code" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        bounded.Script.on("docker version", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        std.sys.Env.Test.set("PLATFORM_URL", "https://api.example")
+        fetch.Http.Stub.on(.Post, "https://api.example/setup/report", fetch.Canned {})
+        fetch.Http.Stub.on(.Post, "https://api.example/setup/claim", fetch.Canned {})
+        let stop = provide { std.tasks.PoolTasks } {
+            why(try run(Args { setup_code: .Some("AbC123xyZ90"), yes: true, replace: false }))
+        }
+        assert stop.contains("fix them and re-run the same command")
+        let asked = fetch.Http.Stub.seen()
+        assert !asked.any({ one => one.url.ends_with("/setup/claim") })
+        // The wizard is told, without the code's bearer in what failed.
+        assert asked.any({ one => one.url.ends_with("/setup/report") })
+        assert changes() == []
+    }
+}
+
+test "a sandbox that is here is not set up again by a script" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        bounded.Script.on("docker container inspect --format {{.Name}} intentic-sandbox-", bounded.said("/x\n"))
+        bounded.Script.on("docker container inspect", bounded.said("/x\n"))
+        bounded.Script.on("df", bounded.said("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 900000000 1 800000000 1% /\n"))
+        std.sys.Env.Test.set("CONNECT_TOKEN", "tok-4711")
+        let stop = why(try run(Args { setup_code: .None, yes: true, replace: false }))
+        assert stop.contains("already exists on this device")
+        assert changes() == []
+    }
+}
+
+test "a folder in a shape the sync does not take stops before anything is looked at" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        std.sys.Env.Test.set("SYNC_PROJECTS_HOST", "1")
+        assert why(try run(Args { setup_code: .None, yes: true, replace: false })).contains("no longer supported")
+        std.sys.Env.Test.unset("SYNC_PROJECTS_HOST")
+        std.sys.Env.Test.set("SYNC_REMOTE_DIR", "/work/../etc")
+        assert why(try run(Args { setup_code: .None, yes: true, replace: false })).contains("SYNC_REMOTE_DIR")
+        assert bounded.Script.lines().len() == 0
+    }
+}

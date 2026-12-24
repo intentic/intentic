@@ -1,0 +1,51 @@
+/// The daemon's event streams: oRPC's iterators over server-sent events, an event named `message`, `done` or `error` whose data is
+/// JSON or empty.
+namespace mobile.net
+
+/// A daemon writes to a stream at least every five seconds (oRPC's keep-alive): this long with no bytes is a dead connection, though
+/// nothing closed it. The web client gives a turn's stream the same thirty seconds.
+pub const STREAM_IDLE: u64 = 30 * SECOND
+
+/// One event of an iterator.
+pub enum Frame<T> {
+    Message(T)
+    /// The iterator returned.
+    Done
+    /// The server threw: its error's JSON.
+    Thrown(str)
+    /// A message that does not read, and why.
+    Unread(str)
+}
+
+/// The frame an event carries; `None` for a keep-alive or an event oRPC does not send.
+pub fn frame_of<T: jsonx.Json>(event: fetch.Event) -> Option<Frame<T>> {
+    let .Some(data) = event.data.clone() else { return .None }
+    match event.event.clone() ?? "message" {
+        "message" => {
+            if data.trim().len() == 0 { return .None }
+            match (try jsonx.decode<T>(data)) {
+                .Ok(value) => .Some(.Message(value))
+                .Err(why) => .Some(.Unread(why.describe(data)))
+            }
+        }
+        "done" => .Some(.Done)
+        "error" => .Some(.Thrown(data))
+        _ => .None
+    }
+}
+
+/// Opens an iterator and hands each frame to `each`, and `None` for a sign of life that carries none, until the stream ends, goes
+/// quiet for `idle` nanoseconds, or `each` answers false. The wait for the first byte is no longer than the wait between two.
+pub fn frames<T: jsonx.Json>(what: Ask, idle: u64, errand: Errand, each: |Option<Frame<T>>| -> bool) needs { fetch.Http } fails { HttpError } {
+    let asked = what.clone()
+    asked.headers.push(("accept", "text/event-stream"))
+    let request = request(asked, fetch.Limits { connect: .Some(TO_CONNECT), idle: .Some(idle) })
+    let exchange = fetch.Http.start(request, errand.cancel) catch { why => fail problem(why) }
+    defer fetch.Http.close(move exchange)
+    let head = fetch.Http.answer(mut exchange) catch { why => fail problem(why) }
+    if !head.is_success() {
+        let body = fetch.body_of(mut exchange, LARGEST) catch { why => fail problem(why) }
+        fail .Status { status: head.status, body: std.text.from_utf8_lossy(body) }
+    }
+    fetch.events(mut exchange) { event => each(frame_of<T>(event)) } catch { why => fail problem(why) }
+}

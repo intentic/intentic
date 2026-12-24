@@ -1,0 +1,161 @@
+namespace browser_wire
+
+priv fn message_of(h: MediaHeader, payload: [u8]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    h.push(mut out)
+    out.push_bytes(payload)
+    out
+}
+
+test "the header is the documented layout" {
+    let h: MediaHeader = MediaHeader {
+        kind: MEDIA_VIDEO,
+        flags: MEDIA_KEY | MEDIA_REFINE,
+        id: 0x0102_0304,
+        capture_ms: 0x0a0b_0c0d,
+        stripe_top: 0x0320,
+        stripe_index: 2,
+        stripe_count: 4,
+    }
+    let message: std.bytes.Bytes = message_of(h, [0xaa, 0xbb])
+    let want: [u8; 18] = [MEDIA_VIDEO, 3, 1, 2, 3, 4, 0x0a, 0x0b, 0x0c, 0x0d, 0x03, 0x20, 2, 4, 0, 0, 0xaa, 0xbb]
+    assert std.bytes.eq(message, want)
+    assert MediaHeader.read(message) == .Some(h)
+    assert MediaHeader.read(message.view_range(0, 16)) == .Some(h)
+    assert MediaHeader.read(message.view_range(0, 15)) == .None
+    assert MediaHeader.read([]) == .None
+    assert MediaHeader.read([0u8; 16]) == .Some(MediaHeader.default())
+}
+
+test "kinds and flags carry the names the tables give them" {
+    assert MEDIA_KINDS == [("video", 1u8), ("audio", 2), ("lossless", 3), ("packed", 4)]
+    assert MEDIA_FLAGS == [("key", 1u8), ("refine", 2), ("clip", 4), ("clips", 8)]
+}
+
+test "a rectangle is four numbers and one cut short is none" {
+    let r: MediaRect = MediaRect { x: 1, y: 0x0203, width: 0xffff, height: 4 }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    r.push(mut out)
+    assert std.bytes.eq(out, [0u8, 1, 2, 3, 0xff, 0xff, 0, 4])
+    assert out.len() == MEDIA_CLIP_LEN
+    assert MediaRect.read(out, 0) == .Some(r)
+    assert MediaRect.read(out, 1) == .None
+    assert MediaRect.read(out, 9) == .None
+    assert MediaRect.read(out, 0xffff_ffff_ffff_ffff) == .None
+}
+
+test "a clips payload is as long as its count says" {
+    assert media_clips_len([]) == .None
+    assert media_clips_len([0u8, 7]) == .Some(1)
+    assert media_clips_len([1u8, 0, 0, 0, 0, 0, 0, 0]) == .None
+    assert media_clips_len([1u8, 0, 0, 0, 0, 0, 0, 0, 0]) == .Some(9)
+}
+
+test "tiles follow one another to the payload's end" {
+    let (a, b): (MediaRect, MediaRect) = (MediaRect { x: 0, y: 0, width: 2, height: 1 }, MediaRect { x: 2, y: 0, width: 1, height: 1 })
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    MediaTile.push(a, [9u8, 8, 7], mut out)
+    MediaTile.push(b, [], mut out)
+    let first: MediaTile = MediaTile.read(out, 0) ?? MediaTile { rect: b, from: 0, to: 0 }
+    assert first == MediaTile { rect: a, from: 12, to: 15 }
+    assert std.bytes.eq(out.view_range(first.from, first.to), [9u8, 8, 7])
+    assert MediaTile.read(out, first.to) == .Some(MediaTile { rect: b, from: 27, to: 27 })
+    assert MediaTile.read(out, 27) == .None
+    // A length past the end is no tile, however large.
+    for cut in 0..15u64 { assert MediaTile.read(out.view_range(0, cut), 0) == .None }
+    out.put_u32_be(8, 0xffff_ffff)
+    assert MediaTile.read(out, 0) == .None
+}
+
+test "one buffer serves frame after frame without growing" {
+    let payload: std.bytes.Bytes = std.bytes.Bytes.zeroed(100000)
+    let (out, chunk): (std.bytes.Bytes, std.bytes.Bytes) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let room: u64 = 0
+    for id in 0..100u32 {
+        out.clear()
+        MediaHeader { kind: MEDIA_VIDEO, flags: 0, id, capture_ms: 0, stripe_top: 0, stripe_index: 0, stripe_count: 1 }.push(mut out)
+        out.push_bytes(payload)
+        for i in 0..media_chunk_count(out) ?? 0 {
+            chunk.clear()
+            push_media_chunk(out, i, mut chunk)
+        }
+        if id == 0 { room = out.cap() + chunk.cap() }
+        assert out.cap() + chunk.cap() == room
+    }
+}
+
+priv fn sample(payload: u64) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(MEDIA_HEADER_LEN + payload)
+    out.push_bytes([1u8, 1, 0, 0, 0, 9, 0, 0, 0, 5, 0, 0, 0, 1, 0, 0])
+    for i in 0..payload { out.push_byte((i % 251).to_u8()) }
+    out
+}
+
+test "a message that fits goes whole" {
+    let message: std.bytes.Bytes = sample(RTC_MESSAGE_MAX - MEDIA_HEADER_LEN)
+    assert media_chunk_count(message) == .Some(1)
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_media_chunk(message, 0, mut out)
+    assert std.bytes.eq(out, message)
+    push_media_chunk(message, 1, mut out)
+    assert out.len() == message.len()
+}
+
+test "a longer one is cut behind its own header and joins back whole" {
+    let message: std.bytes.Bytes = sample(2 * (RTC_MESSAGE_MAX - MEDIA_HEADER_LEN) + 1)
+    assert media_chunk_count(message) == .Some(3)
+    let joined: std.bytes.Bytes = std.bytes.Bytes.new()
+    let chunk: std.bytes.Bytes = std.bytes.Bytes.new()
+    let lens: [u64; 3] = [RTC_MESSAGE_MAX, RTC_MESSAGE_MAX, MEDIA_HEADER_LEN + 1]
+    for index in 0..3u64 {
+        chunk.clear()
+        push_media_chunk(message, index, mut chunk)
+        assert chunk.len() == lens[index]
+        assert std.bytes.eq(chunk.view_range(0, 14), message.view_range(0, 14))
+        assert (chunk.byte(14), chunk.byte(15)) == (index.to_u8(), 3u8)
+        joined.push_bytes(chunk.view_range(MEDIA_HEADER_LEN, chunk.len()))
+    }
+    assert std.bytes.eq(joined, message.view_range(MEDIA_HEADER_LEN, message.len()))
+}
+
+test "past 255 chunks or short of a header it is not sent" {
+    let slice: u64 = RTC_MESSAGE_MAX - MEDIA_HEADER_LEN
+    assert media_chunk_count(std.bytes.Bytes.zeroed(MEDIA_HEADER_LEN + 255 * slice)) == .Some(255)
+    let long: std.bytes.Bytes = std.bytes.Bytes.zeroed(MEDIA_HEADER_LEN + 255 * slice + 1)
+    assert media_chunk_count(long) == .None
+    assert media_chunk_count([1u8, 2, 3]) == .None
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_media_chunk(long, 0, mut out)
+    push_media_chunk([1u8, 2, 3], 0, mut out)
+    assert out.is_empty()
+}
+
+test "the viewer's long text joins in order and a chunk out of turn starts over" {
+    let joiner: TextJoiner = TextJoiner.new()
+    assert joiner.push([0u8, 2, '{', '"']) == .None
+    assert joiner.push([1u8, 2, 'a', '"', '}']) == .Some("{\"a\"}")
+    assert joiner.push([0u8, 1, 'x']) == .Some("x")
+    // Index 1 of 3 with nothing before it: dropped; a fresh first chunk starts again.
+    assert joiner.push([1u8, 3, 'y']) == .None
+    assert joiner.push([0u8, 2, 'a']) == .None
+    assert joiner.push([0u8, 2, 'b']) == .None
+    assert joiner.push([1u8, 2, 'c']) == .Some("bc")
+    assert joiner.push([0u8, 0]) == .None
+    assert joiner.push([5u8]) == .None
+    // Not UTF-8.
+    assert joiner.push([0u8, 1, 0xff]) == .None
+    assert joiner.push([0u8, 1, 'z']) == .Some("z")
+}
+
+test "a chunk longer than any side sends drops the text" {
+    let joiner: TextJoiner = TextJoiner.new()
+    let chunk: std.bytes.Bytes = std.bytes.Bytes.zeroed(RTC_MESSAGE_MAX)
+    chunk.set(1, 2)
+    assert joiner.push(chunk) == .None
+    chunk.set(0, 1)
+    chunk.push_byte('x')
+    assert joiner.push(chunk) == .None
+    chunk.truncate(3)
+    assert joiner.push(chunk) == .None
+    assert joiner.push([0u8, 1, 'z']) == .Some("z")
+}

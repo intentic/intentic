@@ -1,0 +1,38 @@
+namespace remoted.line
+
+test "the loop is told once until it asks and hears everything in turn" {
+    let (wisher, worker) = new<str>(Wish {})
+    assert worker.wish() == Wish {}
+    assert worker.say("a")
+    assert !worker.say("b")
+    // What waits can be taken back, and is said again as far as it is still worth it.
+    assert worker.waiting() == 2 && worker.take_back() == ["a", "b"]
+    assert !worker.say("b") && !worker.say("c")
+    assert wisher.hear() == ["b", "c"]
+    assert wisher.hear().is_empty()
+    assert worker.say("d")
+    wisher.want(Wish { is_paused: true })
+    wisher.want(Wish { is_over: true })
+    assert worker.wish() == Wish { is_over: true }
+    wisher.release()
+    worker.release()
+}
+
+test "a wish made before the wait ends it" {
+    let (wisher, worker) = new<str>(Wish {})
+    wisher.want(Wish { is_paused: true })
+    worker.wait(.None)
+    assert worker.wish().is_paused
+    // Nothing more was wished: it waits its time out.
+    worker.wait(.Some(1_000_000))
+    wisher.release()
+    worker.release()
+}
+
+test "a wish holds the kinds added to it and no other" {
+    let wish: Wish = Wish {}
+    for kind in [1u8, 63, 64, 100, 127, 200] { wish.add(kind) }
+    let held: Vec<u8> = []
+    for kind in 0..255u8 { if wish.has(kind) { held.push(kind) } }
+    assert held == [1, 63, 64, 100, 127]
+}

@@ -39,7 +39,7 @@ import { startMemoryLog } from "./memory-log.js";
 import { startWatchdog, type Watchdog } from "./watchdog.js";
 import { WINDOWS_SIDE } from "../environments/wsl.js";
 import { type CacheDrop, giveWslMemoryBack } from "../environments/wsl-cache-drop.js";
-import { watchWslMemory, type WslMemoryWatch } from "../environments/wsl-memory-watch.js";
+import { watchWslMemory, type WslMemoryWatch } from "../environments/wsl-memory/wsl-memory-watch.js";
 import { startedBeforeSignIn } from "../device/session.js";
 
 // This environment's one resident process; it re-reads what it serves every tick, so only a new binary or `run` restarts it.

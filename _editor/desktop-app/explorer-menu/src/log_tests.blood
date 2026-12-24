@@ -1,0 +1,54 @@
+/// The log file, and the words a refused call gets in it.
+namespace explorer_menu
+
+test "a log past its limit starts over, and one at it does not" {
+    for (size, stays) in [(LOG_BYTES, true), (LOG_BYTES + 1, false)] {
+        provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+            std.sys.Env.Test.set("USERPROFILE", "C:\\Users\\me")
+            std.sys.Fs.make_dir_all("C:\\Users\\me\\.intentic\\logs")?
+            let filler: Vec<u8> = Vec.filled(size, 'x')
+            std.sys.Fs.write(LOG, filler)?
+            log("hello")
+            let text = std.sys.Fs.read_text(LOG)?
+            assert text.ends_with("0 hello\n")
+            assert (text.len() > size) == stays
+        }
+    }
+}
+
+test "a removal after everything else is gone does not bring the log's folder back" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+        std.sys.Env.Test.set("USERPROFILE", "C:\\Users\\me")
+        assert logged_removal(.Ok("1 package(s) removed"))
+        assert std.sys.Fs.list(".")?.len() == 0
+        assert !logged_removal(.Err(Refused { why: "no" }))
+        assert logged_removal(.Ok("1 package(s) removed"))
+        assert std.sys.Fs.read_text(LOG)? == "0 unregister failed: no\n0 unregister: 1 package(s) removed\n"
+    }
+}
+
+test "without a home nothing is logged" {
+    provide { std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+        log("hello")
+        assert std.sys.Fs.list(".")?.len() == 0
+    }
+}
+
+priv fn failed(code: u32, bare: u32, said: str) -> str {
+    let failure = Failure { code, bare }
+    for i in 0..said.len() { failure.text[i] = said.byte(i).to_u16() }
+    failure.units = said.len().to_u32()
+    let step = "add package"
+    for i in 0..step.len() { failure.step[i] = step.byte(i) }
+    refused(failure).why
+}
+
+test "a refusal says what was asked, what Windows said, and its code" {
+    assert failed(0x8007_0005, 0, "Access is denied.\r\n") == "add package: Access is denied. (0x80070005) (0x80070005)"
+    assert failed(0x800B_0109, 0, "") == "add package: 0x800B0109 (0x800b0109)"
+    assert failed(0x8007_3CFB, 1, "The package is already installed.") == "add package: 0x80073cfb The package is already installed."
+}
+
+test "win/shim.h's Failure, byte for byte" {
+    assert std.mem.size_of<Failure>() == 12 + 32 + 4096
+}

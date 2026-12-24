@@ -1,0 +1,163 @@
+/// Pipes a sandbox's sound goes through on its way: the FIFO it is written into, and the standard input of the program
+/// that plays it. Neither is ever waited on, so nothing on either side can hold this one up.
+namespace ic.os.screen.pipes
+
+/// A FIFO this process made and holds open. Two of the same name are told apart by what they are.
+@derive(Copy, Eq, Show)
+pub struct Fifo {
+    fd: i32
+    itself: Identity
+}
+
+/// Which file something is, whatever its name.
+@derive(Copy, Eq, Show)
+pub struct Identity {
+    dev: u64
+    inode: u64
+}
+
+/// A program that is fed through its standard input.
+@derive(Eq, Show)
+pub struct Fed {
+    /// 0 once it has ended.
+    pid: i32
+    /// -1 once it is told nothing more.
+    feed: i32
+}
+
+/// What came of offering a piece.
+@derive(Copy, Eq, Show)
+pub enum Feeding {
+    Took,
+    /// It holds as much as it may. The piece is let go.
+    Full,
+    /// It reads no more.
+    Gone,
+}
+
+pub shareable service Pipes {
+    /// A fresh FIFO `name` in the folder `dir`, whatever was there gone, held open for reading and writing so it never
+    /// reads as ended between writers. It holds at most `capacity` bytes where the kernel agrees.
+    fn fifo(dir: str, name: str, capacity: i32) -> Fifo fails { ic.os.kernel.Unmade };
+    /// What waits in it, at most `most` bytes and none when nothing does. `.None` once it cannot be read.
+    fn take(fifo: Fifo, most: u64) -> Option<Vec<u8>>;
+    fn close(fifo: Fifo);
+    /// Starts a program that is fed, and ends with this one. What it says is nobody's.
+    fn start(cmd: bounded.Cmd) -> Fed fails { std.os.Errno };
+    /// Offers it a piece of at most 4096 bytes, which it takes whole or not at all: not when it would then hold more than
+    /// `held` bytes it has not read.
+    fn feed(fed: Fed, piece: [u8], held: u64) -> Feeding;
+    /// Tells it there is no more: it ends once it is through with what it holds.
+    fn hush(mut fed: Fed);
+    /// Whether it has ended.
+    fn ended(mut fed: Fed) -> bool;
+    /// Ends it now.
+    fn end(mut fed: Fed);
+}
+
+/// The FIFO at `path`, not through a link. `.None` for anything else.
+pub fn fifo_at(path: str) -> Option<Identity> needs { std.sys.Fs } {
+    let stat = (try std.sys.Fs.stat(path)).ok()?
+    if stat.mode & TYPE != FIFO { return .None }
+    .Some(Identity { dev: stat.dev, inode: stat.inode })
+}
+
+/// Whether a socket is at `path`, not through a link.
+pub fn socket_at(path: str) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.stat(path)) is .Ok(stat) { stat.mode & TYPE == SOCKET } else { false }
+}
+
+// The type in a file's mode.
+const TYPE: u16 = 0o170000
+const FIFO: u16 = 0o010000
+const SOCKET: u16 = 0o140000
+
+priv const KILL: i32 = 9
+
+pub layer Pipes.Live: Pipes needs { ic.os.kernel.Native, std.os.Libc, std.sys.Fs, std.sys.ProcSys } {
+    fn fifo(dir: str, name: str, capacity: i32) -> Fifo fails { ic.os.kernel.Unmade } {
+        let path = ic.files.join(dir, name)
+        if !(std.os.target() is .Linux) {
+            fail ic.os.kernel.Unmade { step: .Make, path, code: std.os.ENOSYS }
+        }
+        let step: ic.os.kernel.Step = .Open
+        try {
+            let at = ic.os.kernel.Native.folder(std.bytes.of_str(dir))?
+            defer shut(at)
+            step = .Replace
+            if (try ic.os.kernel.Native.remove(at, std.bytes.of_str(name))) is .Err(e) && e.code != std.os.ENOENT { fail e }
+            step = .Make
+            let _ = ic.os.kernel.Native.make_fifo(at, std.bytes.of_str(name))?
+            step = .Open
+            let fd = ic.os.kernel.Native.open_fifo(at, std.bytes.of_str(name), capacity)?
+            let .Some(itself) = fifo_at(path) else {
+                shut(fd)
+                fail std.os.Errno { code: std.os.ENOENT }
+            }
+            Fifo { fd, itself }
+        } catch { std.os.Errno { code } => fail ic.os.kernel.Unmade { step, path, code } }
+    }
+
+    fn take(fifo: Fifo, most: u64) -> Option<Vec<u8>> {
+        let bytes = Vec.zeroed_u8(most)
+        match (try ic.os.kernel.Native.read(fifo.fd, mut bytes[..])) {
+            .Ok(got) => .Some(bytes[..got.to_u64()].to_vec()),
+            .Err(e) => if e.code == std.os.EAGAIN { .Some([]) } else { .None },
+        }
+    }
+
+    fn close(fifo: Fifo) { shut(fifo.fd) }
+
+    fn start(cmd: bounded.Cmd) -> Fed fails { std.os.Errno } {
+        let started = ic.os.kernel.spawned(cmd, ic.os.kernel.FEED_IN | ic.os.kernel.WITH_US)?
+        Fed { pid: started.pid, feed: started.feed }
+    }
+
+    fn feed(fed: Fed, piece: [u8], held: u64) -> Feeding {
+        if fed.feed < 0 { return .Gone }
+        match (try ic.os.kernel.Native.feed(fed.feed, piece, held.to_i32())) {
+            .Ok(took) => if took == 1 { .Took } else { .Full },
+            .Err(_) => .Gone,
+        }
+    }
+
+    fn hush(mut fed: Fed) {
+        shut(fed.feed)
+        fed.feed = -1
+    }
+
+    fn ended(mut fed: Fed) -> bool {
+        if fed.pid <= 0 { return true }
+        let code: i32 = -1
+        // One that is no child of ours any more is as good as ended.
+        if (try ic.os.kernel.Native.reap(fed.pid, 0, mut code)) == .Ok(0) { return false }
+        fed.pid = 0
+        true
+    }
+
+    fn end(mut fed: Fed) {
+        shut(fed.feed)
+        fed.feed = -1
+        if fed.pid <= 0 { return }
+        let code: i32 = -1
+        let _ = try ic.os.kernel.Native.kill(fed.pid, KILL)
+        let _ = try ic.os.kernel.Native.reap(fed.pid, 1, mut code)
+        fed.pid = 0
+    }
+}
+
+priv fn shut(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(move std.os.from_raw(fd)) } }
+
+/// A machine with no pipes: for a test of something else.
+pub layer Pipes.Nowhere: Pipes needs {} {
+    fn fifo(dir: str, name: str, capacity: i32) -> Fifo fails { ic.os.kernel.Unmade } {
+        fail ic.os.kernel.Unmade { step: .Make, path: ic.files.join(dir, name), code: std.os.ENOSYS }
+    }
+    fn take(fifo: Fifo, most: u64) -> Option<Vec<u8>> { .None }
+    fn close(fifo: Fifo) {}
+    fn start(cmd: bounded.Cmd) -> Fed fails { std.os.Errno } { fail std.os.Errno { code: std.os.ENOSYS } }
+    fn feed(fed: Fed, piece: [u8], held: u64) -> Feeding { .Gone }
+    fn hush(mut fed: Fed) {}
+    fn ended(mut fed: Fed) -> bool { true }
+    fn end(mut fed: Fed) {}
+}

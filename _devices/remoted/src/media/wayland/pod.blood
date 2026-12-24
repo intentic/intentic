@@ -1,0 +1,189 @@
+/// SPA PODs, the typed values PipeWire negotiates formats and buffers in, built and read by hand: libspa's own builders are
+/// inline functions in its headers, which a library opened at run time does not have. The layout is spa/pod/pod.h's: a POD is
+/// its body's size and its type (two u32), then the body, padded to 8 bytes; an object's body is its type and id, then
+/// properties (key, flags, a POD each); a choice's is its kind and flags, then one child header and the values packed after
+/// it. The numbers are in the machine's own order, which is the lowest byte first on everything remoted runs on.
+namespace remoted.media.wayland.pod
+
+// spa/utils/type.h
+pub const TYPE_ID: u32 = 3
+pub const TYPE_INT: u32 = 4
+pub const TYPE_LONG: u32 = 5
+pub const TYPE_RECTANGLE: u32 = 10
+pub const TYPE_FRACTION: u32 = 11
+pub const TYPE_OBJECT: u32 = 15
+pub const TYPE_CHOICE: u32 = 19
+pub const OBJECT_FORMAT: u32 = 0x40003
+pub const OBJECT_PARAM_BUFFERS: u32 = 0x40004
+pub const OBJECT_PARAM_META: u32 = 0x40005
+
+// spa/param/param.h
+pub const PARAM_ENUM_FORMAT: u32 = 3
+pub const PARAM_BUFFERS: u32 = 5
+pub const PARAM_META: u32 = 6
+
+// spa/param/format.h
+pub const FORMAT_MEDIA_TYPE: u32 = 1
+pub const FORMAT_MEDIA_SUBTYPE: u32 = 2
+pub const FORMAT_VIDEO_FORMAT: u32 = 0x20001
+pub const FORMAT_VIDEO_MODIFIER: u32 = 0x20002
+pub const FORMAT_VIDEO_SIZE: u32 = 0x20003
+pub const FORMAT_VIDEO_FRAMERATE: u32 = 0x20004
+pub const MEDIA_TYPE_VIDEO: u32 = 2
+pub const MEDIA_SUBTYPE_RAW: u32 = 1
+
+// spa/param/video/raw.h
+pub const VIDEO_FORMAT_RGBX: u32 = 7
+pub const VIDEO_FORMAT_BGRX: u32 = 8
+pub const VIDEO_FORMAT_XRGB: u32 = 9
+pub const VIDEO_FORMAT_XBGR: u32 = 10
+pub const VIDEO_FORMAT_RGBA: u32 = 11
+pub const VIDEO_FORMAT_BGRA: u32 = 12
+pub const VIDEO_FORMAT_ARGB: u32 = 13
+pub const VIDEO_FORMAT_ABGR: u32 = 14
+
+// spa/param/buffers.h
+pub const BUFFERS_BUFFERS: u32 = 1
+pub const BUFFERS_BLOCKS: u32 = 2
+pub const BUFFERS_SIZE: u32 = 3
+pub const BUFFERS_STRIDE: u32 = 4
+pub const BUFFERS_DATA_TYPE: u32 = 6
+pub const META_TYPE: u32 = 1
+pub const META_SIZE: u32 = 2
+
+// spa/buffer/meta.h and buffer.h
+pub const META_HEADER: u32 = 1
+pub const META_VIDEO_DAMAGE: u32 = 3
+pub const META_CURSOR: u32 = 5
+pub const DATA_MEM_PTR: u32 = 1
+pub const DATA_MEM_FD: u32 = 2
+
+pub const CHOICE_RANGE: u32 = 1
+pub const CHOICE_ENUM: u32 = 3
+pub const CHOICE_FLAGS: u32 = 4
+
+/// A value to be written.
+@derive(Copy)
+pub enum Value {
+    Id(u32)
+    Int(i32)
+    Long(i64)
+    Rect(u32, u32)
+    Fraction(u32, u32)
+}
+
+/// What a property is set to: one value, or a choice of a kind over values of one type, the default first.
+pub enum Setting {
+    One(Value)
+    Choice { kind: u32, of: Vec<Value> }
+}
+
+pub struct Property { pub key: u32, pub to: Setting }
+
+pub fn one(key: u32, value: Value) -> Property { Property { key, to: .One(value) } }
+
+pub fn choice(key: u32, kind: u32, move of: Vec<Value>) -> Property { Property { key, to: .Choice { kind, of } } }
+
+/// The value's type and the length of its body.
+priv fn Value.shape(v: Value) -> (u32, u32) {
+    match v {
+        .Id(_) => (TYPE_ID, 4),
+        .Int(_) => (TYPE_INT, 4),
+        .Long(_) => (TYPE_LONG, 8),
+        .Rect(_, _) => (TYPE_RECTANGLE, 8),
+        .Fraction(_, _) => (TYPE_FRACTION, 8),
+    }
+}
+
+@overflow(wrap)
+priv fn Value.put(v: Value, mut out: std.bytes.Bytes) {
+    match v {
+        .Id(n) => out.push_u32_le(n),
+        .Int(n) => out.push_u32_le(n.to_u32()),
+        .Long(n) => out.push_u64_le(n.to_u64()),
+        .Rect(a, b) | .Fraction(a, b) => {
+            out.push_u32_le(a)
+            out.push_u32_le(b)
+        },
+    }
+}
+
+fn Setting.put(s: Setting, mut out: std.bytes.Bytes) {
+    match s {
+        .One(v) => {
+            let (kind, size): (u32, u32) = v.shape()
+            out.push_u32_le(size)
+            out.push_u32_le(kind)
+            v.put(mut out)
+        },
+        .Choice { kind, of } => {
+            let (child, size): (u32, u32) = if of.is_empty() { (TYPE_INT, 0) } else { of[0].shape() }
+            out.push_u32_le(16 + size * of.len().to_u32())
+            out.push_u32_le(TYPE_CHOICE)
+            out.push_u32_le(kind)
+            out.push_u32_le(0)
+            out.push_u32_le(size)
+            out.push_u32_le(child)
+            for v in of { v.put(mut out) }
+        },
+    }
+    pad(mut out)
+}
+
+priv fn pad(mut out: std.bytes.Bytes) { while out.len() % 8 != 0 { out.push_byte(0) } }
+
+/// An object POD, whose length is a multiple of 8.
+pub fn object(kind: u32, id: u32, properties: [Property]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_u32_le(0)
+    out.push_u32_le(TYPE_OBJECT)
+    out.push_u32_le(kind)
+    out.push_u32_le(id)
+    for p in properties {
+        out.push_u32_le(p.key)
+        out.push_u32_le(0)
+        p.to.put(mut out)
+    }
+    out.put_u32_le(0, (out.len() - 8).to_u32())
+    out
+}
+
+/// A property as read: its value's type and body, or of a choice those of its first value, the default.
+pub struct Read { pub key: u32, pub kind: u32, pub body: Vec<u8> }
+
+pub fn Read.number(r: Read) -> Option<u32> { u32_at(r.body, 0) }
+
+pub fn Read.pair(r: Read) -> Option<(u32, u32)> { .Some((u32_at(r.body, 0)?, u32_at(r.body, 4)?)) }
+
+/// The number at `at`, when there is one.
+pub fn u32_at(bytes: [u8], at: u64) -> Option<u32> {
+    if at > bytes.len() || bytes.len() - at < 4 { return .None }
+    .Some(bytes[at].to_u32() | (bytes[at + 1].to_u32() << 8) | (bytes[at + 2].to_u32() << 16) | (bytes[at + 3].to_u32() << 24))
+}
+
+/// The properties of an object POD, `pod` being all of it with its header. What does not fit in it ends the list.
+pub fn properties(pod: [u8]) -> Vec<Read> {
+    let out: Vec<Read> = []
+    let (.Some(size), .Some(kind)) = (u32_at(pod, 0), u32_at(pod, 4)) else { return out }
+    if kind != TYPE_OBJECT { return out }
+    let end: u64 = std.num.min(8 + size.to_u64(), pod.len())
+    // The header, then the object's type and id.
+    let at: u64 = 16
+    while at + 16 <= end {
+        let length: u64 = (u32_at(pod, at + 8) ?? 0).to_u64()
+        let from: u64 = at + 16
+        if length > end - from { break }
+        let read: Read = Read { key: u32_at(pod, at) ?? 0, kind: u32_at(pod, at + 12) ?? 0, body: [] }
+        let (first, last): (u64, u64) = (from, from + length)
+        if read.kind == TYPE_CHOICE && length >= 16 {
+            read.kind = u32_at(pod, from + 12) ?? 0
+            first = from + 16
+            let each: u64 = (u32_at(pod, from + 8) ?? 0).to_u64()
+            last = if each <= last - first { first + each } else { first }
+        }
+        read.body.push_bytes(pod[first..last])
+        out.push(move read)
+        at = from + (length + 7) / 8 * 8
+    }
+    out
+}

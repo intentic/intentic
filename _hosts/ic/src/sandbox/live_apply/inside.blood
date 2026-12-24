@@ -1,0 +1,124 @@
+/// The commands a live change runs inside the sandbox, and the archives it hands over the edge.
+namespace ic.sandbox.live_apply
+
+/// For what takes as long as it takes: an archive of a release's files, a layer of gigabytes.
+const TO_ITS_END: std.time.Duration = std.time.seconds(365 * 24 * 3600)
+
+/// How much of what a command says beside its work is kept, for the log and the message it fails with.
+const SAID: u64 = 256 * 1024
+
+/// `docker exec` as root, for every step that writes outside what the sandbox's own user owns.
+fn exec_args(container: str, interactive: bool, command: [str]) -> Vec<str> {
+    let args: Vec<str> = if interactive { ["exec", "-i"] } else { ["exec"] }
+    args.append_move(["-u", "0", container.clone()])
+    for word in command { args.push(word.clone()) }
+    args
+}
+
+/// Runs a shell line in the container as root, answering what it printed; `.None` when it failed.
+fn exec_text(container: str, script: str) -> Option<str> needs { ic.docker.Cli } {
+    ic.docker.try_capture(exec_args(container, false, ["sh", "-c", "$script"]))
+}
+
+fn env_entries(container: str) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    entries_of(ic.docker.container_env_nul(container)?)
+}
+
+fn entries_of(env_nul: [u8]) -> Vec<str> {
+    [entry.clone() for entry in std.text.from_utf8_lossy(env_nul).split("\0") if entry.len() > 0]
+}
+
+fn inspect_image(reference: str) -> Option<ic.sandbox.live_apply.decide.Image> needs { ic.docker.Cli } {
+    let said = ic.json.parse(ic.docker.try_capture(["image", "inspect", "$reference"])?.trim())?
+    let first = ic.json.find(said, "/0")?
+    ic.sandbox.live_apply.decide.Image.from_inspect(first)
+}
+
+/// The paths of `container` that something is mounted on, off its own mount table; `.None` when it could not be read.
+fn mounted_paths(container: str) -> Option<ic.sandbox.live_apply.whiteout.Protected> needs { ic.docker.Cli } {
+    let table = ic.docker.try_capture(exec_args(container, false, ["cat", "/proc/self/mountinfo"]))?
+    let points = ic.sandbox.live_apply.whiteout.mount_points(table)
+    .Some(ic.sandbox.live_apply.whiteout.Protected.new(points))
+}
+
+/// Why the container lacks a tool the switch-over runs inside it: GNU tar and cp (for `--xattrs` and
+/// `--remove-destination`) and find. Asked before anything is staged.
+fn lacking_tools(container: str) -> Option<str> needs { ic.docker.Cli } {
+    let probe = "tar --version 2>/dev/null | head -n 1; cp --version 2>/dev/null | head -n 1; command -v find >/dev/null && echo find"
+    let .Some(said) = exec_text(container, probe) else {
+        return .Some("the sandbox did not answer a command run in it")
+    }
+    let lines = said.lines()
+    let missing: Vec<str> = []
+    if !lines.any({ line => line.contains("GNU tar") }) { missing.push("GNU tar") }
+    if !lines.any({ line => line.contains("GNU coreutils") }) { missing.push("GNU cp") }
+    if !lines.any({ line => line.trim() == "find" }) { missing.push("find") }
+    if missing.is_empty() { return .None }
+    .Some("the sandbox image lacks ${std.text.join(missing, " and ")} to put files in place with")
+}
+
+/// Removes a staging directory, best-effort.
+fn unstage(container: str, stage: str) needs { ic.docker.Cli } {
+    ic.docker.quiet(exec_args(container, false, ["rm", "-rf", "--one-file-system", "$stage"]))
+}
+
+/// Removes every staging directory under `prefix`: one an interrupted run left behind is only ever its own leftovers.
+pub fn clear_stages(container: str, prefix: str) needs { ic.docker.Cli } {
+    ic.docker.quiet(exec_args(container, false, ["sh", "-c", "rm -rf --one-file-system $prefix*"]))
+}
+
+/// Starts GNU tar in the container, as root, on an archive written to it: unpacked into `into`, owners, modes, extended
+/// attributes and hard links kept.
+fn unpacking(container: str, into: str) -> bounded.Running needs { ic.docker.Cli } fails { ic.Fail } {
+    let tar: Vec<str> = [
+        "tar", "-x", "-f", "-", "-C", "$into", "--numeric-owner", "--same-owner", "-p", "--xattrs", "--xattrs-include=*",
+    ]
+    started(ic.docker.command(exec_args(container, true, tar)), .Nothing, "docker exec")?
+}
+
+/// Starts a docker command that is written to, or `what` could not be run.
+fn started(cmd: bounded.Cmd, move stdout: bounded.To, what: str) -> bounded.Running
+    needs { ic.docker.Cli } fails { ic.Fail }
+{
+    try { bounded.Programs.start(cmd, bounded.Streams { stdin: .Writer, stdout })? } catch {
+        e => fail ic.Fail { said: "could not run $what: ${e.reason()}" },
+    }
+}
+
+/// How a command that ran beside this one ended, and what it said.
+@derive(Eq, Show)
+struct Ended {
+    ok: bool
+    said: str
+}
+
+/// Ends a command's input and waits it out, whatever it still prints passed over.
+fn end_of(mut child: bounded.Running, move said: Vec<u8>) -> Ended needs { ic.docker.Cli } {
+    bounded.Programs.close_input(mut child)
+    while true {
+        match bounded.Programs.next(mut child, TO_ITS_END) {
+            .Err { bytes } => keep(mut said, bytes),
+            .Out { .. } | .Quiet => (),
+            .Exited { code } => return Ended { ok: code == .Some(0), said: std.text.from_utf8_lossy(said) },
+        }
+    }
+    Ended { ok: false, said: "" }
+}
+
+fn keep(mut said: Vec<u8>, bytes: [u8]) { if said.len() < SAID { said.push_bytes(bytes) } }
+
+/// Runs a script in the container as root through `sh -s`: what it printed, and what it said beside that when it did
+/// not get to its end, which its last mark (`<mark> done`) tells. Both go into the log.
+fn run_script(container: str, script: str, mark: str, log: ic.logfile.Log) -> (str, Option<str>)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let cmd = ic.docker.command(exec_args(container, true, ["sh", "-s"])).with_input(std.bytes.of_str(script))
+    let ran = try { bounded.Programs.capture(cmd, TO_ITS_END)? } catch {
+        e => fail ic.Fail { said: "could not run docker exec: ${e.reason()}" },
+    }
+    log.line(ran.stdout)
+    log.line(ran.stderr)
+    let finished = ic.sandbox.live_apply.commit.last_mark(ran.stdout, mark) == .Some("done")
+    let complaint: Option<str> = if ran.success() && finished { .None } else { .Some(ran.stderr.clone()) }
+    (ran.stdout, complaint)
+}

@@ -1,0 +1,151 @@
+/// The caller's side of administrator runs: `intentic-remoted service admin-run`, which the machine agent spawns like any
+/// process. It checks the pipe's server as remoted checks the desktop pipe's, passes the output on to its own stdout and
+/// stderr as it comes, and writes one status line before it exits.
+namespace remoted.service.windows
+
+priv const SET_UP: str = "from this device's Remote access section in Intentic (one administrator's yes at this computer)"
+
+/// Why the command did not run, as the status file says it.
+@derive(Eq, Show)
+priv struct NotRun { reason: str, why: str }
+
+priv fn not_run(reason: remoted.service.admin.Reason, why: str) -> NotRun { NotRun { reason: reason.word(), why: why.clone() } }
+
+priv fn unreachable(why: str) -> NotRun {
+    not_run(.Unreachable, "The lock screen and admin prompts service's helper could not be reached: $why.")
+}
+
+/// Whether the administrator pipe is listening: asked a few times, as the moment between one caller's connection and the
+/// helper's next instance reads as none.
+priv fn is_listening(name: str) -> bool needs { Native, std.sys.Clock } {
+    for i in 0..5u64 {
+        if i > 0 { pause(200) }
+        if is_served(name) { return true }
+    }
+    false
+}
+
+/// Connects to the helper's administrator pipe, checks its server, and says hello with the service's secret.
+priv fn connect(port: Port, name: str, at: Place) -> Pipe needs { Machine } fails { NotRun } {
+    let pipe: Pipe = try { reach(port, 1, name, 2_000, at)? } catch { Refused { why } => fail unreachable(why) }
+    let welcomed = try pipe.be_welcomed(port, at)
+    if welcomed.err() is .Some(no) {
+        pipe.close()
+        fail no
+    }
+    pipe
+}
+
+priv fn Pipe.be_welcomed(mut p: Pipe, port: Port, at: Place) needs { Machine } fails { NotRun } {
+    let ours: u32 = remoted.service.admin.PROTOCOL
+    let answer: Vec<u8> = try {
+        p.send(jsonx.encode(remoted.service.admin.ToAdmin.Hello { protocol: ours, secret: read_secret(at)? }))
+        p.hear_message(port, .Some(std.sys.Clock.now() + ANSWER_PATIENCE))?
+    } catch { Refused { why } => fail unreachable(why) }
+    let read = try jsonx.decode<remoted.service.admin.FromAdmin>(answer)
+    match read.ok() {
+        .Some(.Welcome { protocol, version }) => {
+            if protocol != ours {
+                fail not_run(.Outdated, "The lock screen and admin prompts service on this computer ($version) speaks administrator-run protocol $protocol and this remoted $ours: set it up again $SET_UP.")
+            }
+        },
+        .Some(.Refused { why }) => fail not_run(.Refused, "The lock screen and admin prompts service's helper refused this remoted: $why."),
+        _ => fail unreachable("it answered something other than a welcome"),
+    }
+}
+
+/// The run, from the checks to the exit code.
+priv fn run_as_administrator(args: remoted.service.admin.RunArgs) -> u32 needs { Machine, std.sys.Stdio } fails { NotRun } {
+    // A helper run by hand for a test (another home) has no service in the service manager.
+    let at: Place = place()
+    let state: str = if at.is_by_hand { "run by hand" } else { state_that_runs_commands()? }
+    let session: u32 = own_session()
+    let name: str = admin_pipe_name(session)
+    if !is_listening(name) {
+        fail not_run(.NotRunning, "The lock screen and admin prompts service is $state, but its helper is not listening in this session ($session): it serves only the session on the computer's screen, and starts again within seconds after it ends.")
+    }
+    let port: Port = try { Port.open()? } catch {
+        why => fail unreachable(why.said()),
+    }
+    let ended = try run_over(port, name, at, args)
+    port.close()
+    ended?
+}
+
+/// The installed service's state, when its helper runs commands.
+priv fn state_that_runs_commands() -> str needs { Machine } fails { NotRun } {
+    let .Some(state) = service_state() else {
+        fail not_run(.NotInstalled, "The lock screen and admin prompts service, which runs commands as administrator, is not installed on this computer: set it up $SET_UP.")
+    }
+    let read = try read_installed(home())
+    if (read.ok() ?? .None) is .Some(installed) && installed.runs_commands() { return state }
+    fail not_run(.Outdated, "The lock screen and admin prompts service on this computer was installed before it could run commands as administrator: set it up again $SET_UP.")
+}
+
+priv fn run_over(port: Port, name: str, at: Place, args: remoted.service.admin.RunArgs) -> u32 needs { Machine, std.sys.Stdio } fails { NotRun } {
+    let pipe: Pipe = connect(port, name, at)?
+    // Where the run starts: the folder asked for, else this process's own, as any process started from here would.
+    let command: remoted.service.admin.Command = args.command.clone()
+    if command.cwd is .None {
+        command.cwd = (try text_from(|mut out: [u16], mut used: u32| -> u32 { Native.own_folder(mut out, mut used) })).ok()
+    }
+    pipe.send(jsonx.encode(remoted.service.admin.ToAdmin.Run(command)))
+    let ended = try pipe.pass_on_run(port)
+    pipe.close()
+    ended?
+}
+
+/// Writes the command's output to this process's own as it comes, until its exit code does.
+priv fn Pipe.pass_on_run(mut p: Pipe, port: Port) -> u32 needs { Machine, std.sys.Stdio } fails { NotRun } {
+    loop {
+        let message: Vec<u8> = try { p.hear_message(port, .None)? } catch { Refused { why } => fail lost(why) }
+        let read = try jsonx.decode<remoted.service.admin.FromAdmin>(message)
+        let .Some(said) = read.ok() else { fail lost("it said something that is no message of this protocol") }
+        match said {
+            .Out { stream, data } => {
+                let .Some(bytes) = (try std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard)).ok() else { continue }
+                // A closed stdout or stderr here is no reason to stop the command.
+                let _ = match stream {
+                    .Stdout => (try std.sys.Stdio.write_out(bytes)).is_ok(),
+                    .Stderr => (try std.sys.Stdio.write_err_bytes(bytes)).is_ok(),
+                }
+            },
+            .Exited { code } => return code,
+            .Failed { reason, why } => fail NotRun { reason, why },
+            .Started { .. } => {},
+            .Welcome { .. } => {},
+            .Refused { .. } => {},
+        }
+    }
+}
+
+priv fn lost(why: str) -> NotRun {
+    not_run(.Lost, "The connection to the service's helper broke before the command ended ($why); the command may have ended with it.")
+}
+
+/// `intentic-remoted service admin-run --status <file> [--cwd <dir>] [--grant <envelope>] -- <program> [<arg>…]`: the exit
+/// code (the command's, or 125 when it did not run), the status line written to `--status` first.
+pub fn admin_run(args: [str]) -> u32 needs { Machine, std.sys.Stdio } {
+    let run: remoted.service.admin.RunArgs = try { remoted.service.admin.parse_args(args)? } catch {
+        remoted.service.admin.WrongCall { status, why } => {
+            std.sys.Stdio.eprintln("intentic-remoted: $why\nusage: intentic-remoted service admin-run --status <file> [--cwd <dir>] [--grant <envelope>] -- <program> [<arg>…]")
+            let .Some(path) = status else { return 2 }
+            let line: str = remoted.service.admin.status_not_ran(
+                remoted.service.admin.Reason.Usage.word(), "intentic-remoted service admin-run was called wrongly: $why.",
+            )
+            remoted.service.admin.write_status(path, line)
+            return remoted.service.admin.NOT_RAN
+        },
+    }
+    try {
+        let code: u32 = run_as_administrator(run)?
+        remoted.service.admin.write_status(run.status, remoted.service.admin.status_ran(code))
+        code
+    } catch {
+        no => {
+            std.sys.Stdio.eprintln("intentic-remoted: not run as administrator: ${no.why}")
+            remoted.service.admin.write_status(run.status, remoted.service.admin.status_not_ran(no.reason, no.why))
+            remoted.service.admin.NOT_RAN
+        },
+    }
+}

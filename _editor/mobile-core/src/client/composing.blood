@@ -1,0 +1,157 @@
+/// The composer's own calls: what its pickers list, a picked file copied into the workspace for the next message, and who a new
+/// conversation can be shown to. What the box holds is `drafting.blood`'s.
+namespace mobile
+
+/// How many files a search lists.
+priv const FILES_LISTED: u32 = 8
+
+/// Reads `path` of the open sandbox's daemon.
+priv fn open_read<T: jsonx.Json>(core: Core, path: str, errand: mobile.net.Errand) -> T needs { Means } fails { mobile.session.SessionError } {
+    asked<T>(core, open_sandbox(core)?, .Held, get(path), errand)?
+}
+
+priv fn of_open(sandbox: str, path: str) -> Want { .From { sandbox: sandbox.clone(), way: .Held, route: get(path) } }
+
+fn models(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let listing: mobile.wire.RunnableProviders = match (try open_read<mobile.wire.RunnableProviders>(core, mobile.wire.PROVIDERS.path, errand)) {
+        .Ok(listing) => listing
+        .Err(why) => if is_status(why, 403) { std.Default.default<mobile.wire.RunnableProviders>() } else { fail why }
+    }
+    // Every native provider's catalog and accounts, and every endpoint's catalog. Accounts are asked of every native: one whose credential
+    // the translator holds answers 404, which lists none, as a 403 does.
+    let wants: Vec<Want> = []
+    for i in 0..mobile.wire.NATIVE_PROVIDERS.len() {
+        let id = mobile.wire.NATIVE_PROVIDERS[i].0
+        wants.push(of_open(sandbox, mobile.wire.PROVIDER_MODELS.path_with([("provider", id.clone())])))
+        wants.push(of_open(sandbox, mobile.wire.ACCOUNTS.path_with([("provider", id.clone())])))
+    }
+    for endpoint in listing.endpoints {
+        let id = if endpoint.id.starts_with(mobile.wire.ENDPOINT_PREFIX) { endpoint.id[mobile.wire.ENDPOINT_PREFIX.len()..].clone() } else { endpoint.id.clone() }
+        wants.push(of_open(sandbox, mobile.wire.ENDPOINT_MODELS.path_with([("id", id)])))
+    }
+    let answers = read_all(core, wants, errand)
+    let catalogs: std.BTreeMap<str, mobile.pickers.Catalog> = std.BTreeMap.new()
+    let natives = mobile.wire.NATIVE_PROVIDERS.len()
+    for i in 0..natives {
+        let catalog = mobile.pickers.Catalog {
+            models: (try read_of<mobile.wire.Models>(answers[2 * i])).ok()
+            accounts: (try read_of<mobile.wire.AccountList>(answers[2 * i + 1])).ok()
+        }
+        catalogs.replace(mobile.wire.NATIVE_PROVIDERS[i].0.clone(), catalog)
+    }
+    for i in 0..listing.endpoints.len() {
+        catalogs.replace(listing.endpoints[i].id.clone(), mobile.pickers.Catalog { models: (try read_of<mobile.wire.Models>(answers[2 * natives + i])).ok() })
+    }
+    .Models { providers: mobile.pickers.model_providers(listing, catalogs) }
+}
+
+fn runners(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let listed = open_read<mobile.wire.RunnersList>(core, mobile.wire.RUNNERS.path, errand)?
+    let all: Vec<mobile.bridge.RunnerChoice> = []
+    for runner in listed.runners { all.push(mobile.pickers.runner_choice(runner)) }
+    .Runners { runners: all }
+}
+
+fn roles(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let answers = read_all(core, [of_open(sandbox, mobile.wire.ROLES.path), of_open(sandbox, mobile.wire.ACCESS_PROFILES.path)], errand)
+    let listed = read_of<mobile.wire.RolesList>(answers[0])?
+    // Only a maintainer reads the profiles: to anyone else no role is read-only, as the web badges none for them.
+    let profiles = (try read_of<mobile.wire.AccessProfiles>(answers[1])).ok() ?? std.Default.default<mobile.wire.AccessProfiles>()
+    .Roles { roles: mobile.pickers.role_choices(listed, profiles) }
+}
+
+fn branches(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let answers = read_all(core, [of_open(sandbox, mobile.wire.REPOS.path), of_open(sandbox, mobile.wire.CHANGES.path)], errand)
+    let repos = mobile.pickers.repos_in_order(read_of<mobile.wire.GitRepos>(answers[0])?)
+    let wants: Vec<Want> = []
+    for repo in repos { wants.push(of_open(sandbox, mobile.wire.BRANCHES.path_with([("repo", repo.clone())]))) }
+    let listed = read_all(core, wants, errand)
+    let listings: Vec<mobile.pickers.Listing> = []
+    for i in 0..repos.len() { if (try read_of<mobile.wire.GitBranches>(listed[i])) is .Ok(read) { listings.push(mobile.pickers.Listing { repo: repos[i].clone(), read }) } }
+    // Without the changes nothing says each repository's main line: only the branch it is on is left out then.
+    let changes = (try read_of<mobile.wire.GitChanges>(answers[1])).ok() ?? std.Default.default<mobile.wire.GitChanges>()
+    .Branches { branches: mobile.pickers.branch_choices(listings, changes), main_line: mobile.pickers.main_line(changes) }
+}
+
+fn find_files(core: Core, query: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let query: str = mobile.conversation.trimmed(query).to_owned()
+    let length = query.char_count()
+    if length < mobile.wire.QUERY_MIN || length > mobile.wire.QUERY_MAX { return .Files { paths: [] } }
+    let search = mobile.wire.FileSearch.new(query, FILES_LISTED)
+    let found = open_read<mobile.wire.SearchResult>(core, "${mobile.wire.WORKSPACE_SEARCH.path}${search.as_query()}", errand)?
+    .Files { paths: found.groups.map({ group => group.path.clone() }) }
+}
+
+fn commands(core: Core, provider: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let published = open_read<mobile.wire.AgentCommands>(core, "${mobile.wire.COMMANDS.path}${mobile.wire.commands_query(provider)}", errand)?
+    .Commands { commands: mobile.pickers.command_choices(published.commands) }
+}
+
+/// Whether a new conversation can be private, and whether it starts so.
+fn seal(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    seal_of(open_read<mobile.wire.SealHouse>(core, mobile.wire.HOUSE.path, errand)?)
+}
+
+fn seal_of(house: mobile.wire.SealHouse) -> mobile.bridge.Outcome { .Seal { offered: !(house.mode is .Everyone), starts_private: house.starts_private } }
+
+/// How much of a file goes up in one request, and is held in memory. A phone's link drops more often than a desktop's, so a part is
+/// smaller than the web editor's 32 MB: a long video goes up in pieces, and a failed piece is all a retry costs.
+const PART_BYTES: u64 = 8 * 1024 * 1024
+
+/// Copies `file` into the open sandbox's workspace under a folder of its own and answers where it went.
+fn upload(core: Core, file: str, name: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let d = daemon(core, sandbox) ?? fail .NoAddress
+    let path = "${mobile.wire.ATTACHMENTS}/${fresh_id()?}/${mobile.wire.file_name(name)}"
+    let from = std.sys.Fs.open(file, .Read) catch { why => fail .Http(.Decode("the file does not open: ${why.kind}")) }
+    let sent = try send_parts(core, sandbox, d, from, path, errand)
+    let _ = try std.sys.Fs.close(move from)
+    sent?
+    .Uploaded { path }
+}
+
+priv fn send_parts(core: Core, sandbox: str, d: Daemon, from: std.os.Fd, path: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let at: u64 = 0
+    let on = Daemon { base: d.base.clone(), token: d.token.clone() }
+    loop {
+        let part = std.bytes.Bytes.with_capacity(PART_BYTES)
+        while part.len() < PART_BYTES {
+            let got = std.sys.Fs.read_at(from, at + part.len(), PART_BYTES - part.len(), mut part) catch { why => fail .Http(.Decode("the file does not read: ${why.kind}")) }
+            if got == 0 { break }
+        }
+        let count = part.len()
+        // An empty file is one empty part, which the daemon writes as an empty file.
+        if count == 0 && at > 0 { return }
+        on = send_part(core, sandbox, on, part.into_vec(), path, at, errand)?
+        at += count
+        if count < PART_BYTES { return }
+    }
+}
+
+/// Sends one part, again where the network lost it: the daemon writes it at its place, so twice is as once. Answers the daemon with the
+/// token that worked.
+priv fn send_part(core: Core, sandbox: str, d: Daemon, part: Vec<u8>, path: str, at: u64, errand: mobile.net.Errand) -> Daemon needs { Means } fails { mobile.session.SessionError } {
+    let on = Daemon { base: d.base.clone(), token: d.token.clone() }
+    let tried: u64 = 0
+    let minted = false
+    loop {
+        let url = "${on.base}${mobile.wire.UPLOAD.path}${mobile.wire.upload_query(path, at)}"
+        let why: mobile.net.HttpError = match (try mobile.net.send_bytes<mobile.wire.Accepted>(url, .Bearer(on.token.clone()), part.clone(), errand)) {
+            .Ok(_) => return on
+            .Err(why) => why
+        }
+        if token_refused(why) && !minted {
+            minted = true
+            on = renewed(core, sandbox, on.token, errand)?
+            continue
+        }
+        let passing = why is .Network(_) | .Idle || (why is .Status { status, .. } && (status == 408 || status == 429 || status == 502 || status == 503 || status == 504))
+        if !passing || tried == core.pace.ladder.len() { fail .Http(why) }
+        note("a part of an upload failed: ${why.message()}")
+        if errand.wait(core.pace.ladder[tried]) is .Ended { fail .Http(.Ended) }
+        tried += 1
+    }
+}

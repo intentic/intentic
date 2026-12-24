@@ -1,0 +1,253 @@
+/// An edge and a netd in one program and on one loop, with a real UDP socket each: exchanges as HTTP over QUIC streams.
+namespace tunnel
+
+@derive(Copy, Eq, Show)
+priv enum End { Edge, Netd, Asker { number: u32 }, Server }
+
+priv linear struct Both {
+    l: reactor.Loop<End, u64>
+    edge: Vec<Wire>
+    netd: Vec<Wire>
+    at_edge: Option<quic.Conn>
+    at_netd: quic.Conn
+    events: Vec<reactor.Event<End, u64>>
+    lost: Vec<str>
+}
+
+priv fn identity_text(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("_shared/quic/tests/identity/$name") ?? "" }
+
+priv fn Both.open() -> Both
+needs { reactor.System, quic.Native, std.sys.Fs } fails { reactor.Failed, quic.Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let l: reactor.Loop<End, u64> = reactor.Loop.open<End, u64>(reactor.Config {})?
+    errdefer l.shut()
+    let here: std.sys.SocketAddr = std.sys.SocketAddr.localhost(0)
+    let edge: Wire = Wire.open(mut l, here, quic.Limits {}, .Edge)?
+    errdefer edge.close(mut l)
+    let slot = awslc.tls.CertificateSlot.new()
+    defer awslc.tls.CertificateSlot.release(move slot)
+    slot.replace(identity_text("server.pem"), identity_text("server.key"))?
+    let shown = awslc.tls.Config.server(slot, awslc.tls.ServerOptions { alpn: [tunnel.quic.ALPN] })?
+    defer awslc.tls.Config.release(move shown)
+    edge.endpoint.serve(shown, tunnel.quic.transport())?
+    let netd: Wire = Wire.open(mut l, here, quic.Limits {}, .Netd)?
+    errdefer netd.close(mut l)
+    let roots: Vec<Vec<u8>> = [std.bytes.of_str(identity_text("root.pem"))]
+    let trusts = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: [tunnel.quic.ALPN], bundled_roots: false, extra_roots: move roots })?
+    defer awslc.tls.Config.release(move trusts)
+    let conn: quic.Conn = netd.endpoint.connect(trusts, tunnel.quic.transport(), "localhost", netd.address(), edge.address(), l.now())?
+    let edges: Vec<Wire> = [move edge]
+    let netds: Vec<Wire> = [move netd]
+    Both { l: move l, edge: move edges, netd: move netds, at_edge: .None, at_netd: conn, events: [], lost: [] }
+}
+
+priv fn Both.shut(move b: Both) needs { reactor.System, quic.Native } {
+    let Both { l, edge, netd, .. } = move b
+    for wire in move edge { wire.close(mut l) }
+    for wire in move netd { wire.close(mut l) }
+    l.shut()
+}
+
+/// One `wait` with what both wires need of it. A stream the edge opened is served as HTTP at netd. The events are left for
+/// the test, which expects some unless it says how long to wait for none.
+priv fn Both.turn(mut b: Both, patience: u64 = 0) needs { reactor.System, quic.Native, std.test.Asserts } fails { reactor.Failed } {
+    while b.edge[0].poll(mut b.l) is .Some(event) {
+        if event is .Connected { conn } { b.at_edge = .Some(conn) }
+        if event is .Closed { .. } { b.lost.push("edge") }
+    }
+    while b.netd[0].poll(mut b.l) is .Some(event) {
+        if event is .Stream { conn, stream, change } && change.opened {
+            let at: reactor.Stream = b.netd[0].hand_over(mut b.l, conn, stream, .Server, b"")
+            b.l.serve_http(at, reactor.http1.ServerOptions {})
+        }
+        if event is .Closed { .. } { b.lost.push("netd") }
+    }
+    b.edge[0].flush(mut b.l)
+    b.netd[0].flush(mut b.l)
+    b.l.wait(mut b.events, .Some(if patience > 0 { patience } else { 5_000_000_000 }))?
+    assert patience > 0 || b.events.len() > 0
+    for event in b.events {
+        match event {
+            .Ready { who: .Edge, .. } | .Rang { who: .Edge, .. } => b.edge[0].hear(b.l),
+            .Ready { who: .Netd, .. } | .Rang { who: .Netd, .. } => b.netd[0].hear(b.l),
+            .Carry { stream, .. } => { assert b.edge[0].carry(mut b.l, stream) || b.netd[0].carry(mut b.l, stream) },
+            _ => (),
+        }
+    }
+}
+
+/// Opens a stream at the edge and asks over it.
+priv fn Both.ask(mut b: Both, number: u32, body: reactor.http1.Body) -> reactor.Stream
+needs { reactor.System, quic.Native, std.test.Asserts } fails { quic.Refusal, reactor.http1.BadField } {
+    let .Some(conn) = b.at_edge else { fail .Closed }
+    let stream: u64 = b.edge[0].endpoint.open(conn, false)?
+    let at: reactor.Stream = b.edge[0].hand_over(mut b.l, conn, stream, .Asker { number }, b"")
+    b.l.speak_http(at, reactor.http1.Limits {})
+    let request: reactor.http1.Request = reactor.http1.Request.new("POST", "/$number")
+    request.headers.add("host", "box.example")?
+    request.body = body
+    assert b.l.ask(at, request)
+    at
+}
+
+test "exchanges cross a QUIC connection as HTTP, many at once and each in full" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.tls.Native } {
+        let b: Both = Both.open()?
+        defer b.shut()
+        while b.at_edge is .None { b.turn()? }
+        let size: u64 = 400_000
+        let count: u64 = 30
+        let body: Vec<u8> = Vec.with_capacity(size)
+        for i in 0..size { body.push((i * 7 % 251).to_u8()) }
+        let asked: Vec<reactor.Stream> = []
+        for i in 0..count { asked.push(b.ask(i.to_u32(), .Sized { bytes: size })?) }
+        let put: Vec<u64> = Vec.filled(count, 0)
+        let got: Vec<u64> = Vec.filled(count, 0)
+        let done: u64 = 0
+        while done < count {
+            for i in 0..count {
+                while put[i] < size {
+                    let wrote: u64 = b.l.write(asked[i], body[put[i]..])
+                    if wrote == 0 { break }
+                    put[i] += wrote
+                    if put[i] == size { b.l.finish(asked[i]) }
+                }
+            }
+            b.turn()?
+            for event in std.mem.take(mut b.events) {
+                match event {
+                    .Request { stream, request, .. } => {
+                        assert request.method == "POST"
+                        let answer: reactor.http1.Response = reactor.http1.Response.new(200)
+                        answer.body = .Sized { bytes: size }
+                        assert b.l.respond(stream, answer)
+                        b.l.pipe(stream, stream, .Shared)
+                    },
+                    .Response { response, .. } => { assert response.status == 200 },
+                    .Readable { who: .Asker { number }, stream } => {
+                        let i: u64 = number.to_u64()
+                        let there: u64 = b.l.input(stream).len()
+                        assert b.l.input(stream) == body[got[i]..got[i] + there]
+                        got[i] += there
+                        b.l.skip(stream, there)
+                    },
+                    .Exchanged { who: .Asker { .. }, stream, .. } => {
+                        done += 1
+                        b.l.close(stream)
+                    },
+                    .Closed { cause: .Some(cause), .. } => { assert dbg(cause) == .Cancelled },
+                    _ => (),
+                }
+            }
+        }
+        for i in 0..count { assert got[i] == size }
+        // Nothing of an exchange stays behind on either side.
+        let turns: u64 = 0
+        while b.edge[0].carried.len() + b.netd[0].carried.len() + b.edge[0].places.len() + b.netd[0].places.len() > 0 {
+            turns += 1
+            assert turns < 200
+            // The last of them may go at the start of a turn, and then nothing else comes.
+            b.turn(20_000_000)?
+        }
+    }
+}
+
+test "a reader that takes nothing holds its writer up, and the others go on" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.tls.Native } {
+        let b: Both = Both.open()?
+        defer b.shut()
+        while b.at_edge is .None { b.turn()? }
+        let slow: reactor.Stream = b.ask(0, .Empty)?
+        let quick: reactor.Stream = b.ask(1, .Empty)?
+        let block: Vec<u8> = Vec.filled(65536, 9u8)
+        let sent: u64 = 0
+        let feeding: Option<reactor.Stream> = .None
+        let answered: bool = false
+        let still: u64 = 0
+        // It has stopped once a while goes by in which the server gets nothing more in.
+        while still < 20 || !answered {
+            let before: u64 = sent
+            if feeding is .Some(stream) { sent += b.l.write(stream, block) }
+            still = if sent == before { still + 1 } else { 0 }
+            b.turn(5_000_000)?
+            for event in b.events {
+                match event {
+                    .Request { stream, request, .. } => if request.target == "/0" {
+                        let answer: reactor.http1.Response = reactor.http1.Response.new(200)
+                        answer.body = .Streamed
+                        assert b.l.respond(stream, answer)
+                        feeding = .Some(stream)
+                    } else {
+                        assert b.l.reply(stream, reactor.http1.Response.new(200), b"quick")
+                    },
+                    .Readable { who: .Asker { number: 1 }, stream } => {
+                        let there: u64 = b.l.input(stream).len()
+                        b.l.skip(stream, there)
+                    },
+                    .Exchanged { who: .Asker { number: 1 }, .. } => answered = true,
+                    _ => (),
+                }
+            }
+        }
+        // One window of QUIC, and what the two loops' buffers hold.
+        assert sent < 4_000_000
+        b.l.reset(slow)
+        b.l.close(quick)
+        // The server hears that nobody wants the rest.
+        let heard: bool = false
+        while !heard {
+            b.turn()?
+            for event in b.events { if event is .Closed { who: .Server, cause: .Some(_), .. } { heard = true } }
+        }
+    }
+}
+
+test "a connection that ends takes its streams with it" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.tls.Native } {
+        let b: Both = Both.open()?
+        defer b.shut()
+        while b.at_edge is .None { b.turn()? }
+        let _ = b.ask(0, .Streamed)?
+        let served: bool = false
+        while !served {
+            b.turn()?
+            for event in b.events { if event is .Request { .. } { served = true } }
+        }
+        let .Some(conn) = b.at_edge else { assert false }
+        b.edge[0].endpoint.close(conn, 7, b"displaced", b.l.now())
+        let broken: bool = false
+        while !broken {
+            b.turn()?
+            for event in b.events { if event is .Closed { who: .Server, cause, .. } { assert cause == .Some(reactor.Cause.CutShort); broken = true } }
+        }
+        assert b.lost == ["netd"]
+        while b.netd[0].places.len() > 0 { b.turn()? }
+    }
+}
+
+test "a connection hung up on is not heard of again, and the streams on it break at once" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.tls.Native } {
+        let b: Both = Both.open()?
+        defer b.shut()
+        while b.at_edge is .None { b.turn()? }
+        let _ = b.ask(0, .Streamed)?
+        let served: bool = false
+        while !served {
+            b.turn()?
+            for event in b.events { if event is .Request { .. } { served = true } }
+        }
+        let .Some(conn) = b.at_edge else { assert false }
+        b.edge[0].hang_up(mut b.l, conn, 7, "displaced")
+        let here: bool = false
+        let there: bool = false
+        while !here || !there {
+            b.turn()?
+            for event in b.events {
+                if event is .Closed { who: .Asker { .. }, cause, .. } { assert cause == .Some(reactor.Cause.Uncarried); here = true }
+                if event is .Closed { who: .Server, cause, .. } { assert cause == .Some(reactor.Cause.CutShort); there = true }
+            }
+        }
+        assert b.lost == ["netd"]
+        assert b.edge[0].carried.len() == 0
+        while b.edge[0].places.len() + b.netd[0].places.len() > 0 { b.turn()? }
+    }
+}

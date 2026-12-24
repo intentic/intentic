@@ -1,0 +1,196 @@
+/// The pointer's shape as viewers draw it. Desktop duplication leaves the pointer out of the picture and hands its shape over
+/// separately, in one of three forms, each turned here into straight RGBA for a PNG:
+///
+/// - **Colour**: 32-bit BGRA with straight alpha; only the channels' order changes.
+/// - **Monochrome**: two 1-bit masks stacked (AND above XOR). AND 0 paints XOR's black or white; AND 1 with XOR 0 is
+///   transparent; AND 1 with XOR 1 inverts what is under it, which a browser cannot draw, so it is drawn black with a white
+///   rim one pixel wide (the I-beam over text, a resize arrow), visible on any background.
+/// - **Masked colour**: BGRA whose alpha byte is a mask: 0 paints the colour, 0xFF XORs it onto the screen (nothing where
+///   the colour is black, an inversion otherwise, drawn as above).
+///
+/// A cursor GDI hands over as an icon has a colour bitmap and a mask, or, when it is monochrome, the two masks stacked.
+///
+/// A standard system cursor also gets its CSS keyword, so a viewer may draw its own at its own resolution.
+namespace cast.win.cursor
+
+// DXGI_OUTDUPL_POINTER_SHAPE_TYPE.
+const MONOCHROME: u32 = 1
+const COLOR: u32 = 2
+const MASKED_COLOR: u32 = 4
+
+/// The largest pointer taken: Windows draws them up to 256 pixels at the largest accessibility size.
+const MOST: u32 = 1024
+
+/// What `GetFramePointerShape` says of the bytes it filled in.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Form {
+    pub kind: u32
+    pub width: u32
+    pub height: u32
+    /// Bytes from one row to the next.
+    pub pitch: u32
+    pub hot_x: i32
+    pub hot_y: i32
+}
+
+@derive(Copy, Eq)
+priv enum Pixel {
+    Clear
+    Solid { r: u8, g: u8, b: u8 }
+    /// Inverts the screen under it: drawn black, rimmed in white.
+    Invert
+}
+
+/// The shape in `bytes`; None for a form there is no such, or fewer bytes than it needs.
+pub fn shape(form: Form, bytes: [u8]) -> Option<cast.clipboard.Shape> {
+    if form.width == 0 || form.height == 0 || form.width > MOST || form.height > MOST { return .None }
+    let w: u64 = form.width.to_u64()
+    let h: u64 = form.height.to_u64()
+    let pitch: u64 = form.pitch.to_u64()
+    if form.kind == MONOCHROME {
+        if pitch < (w + 7) / 8 || bytes.len() < pitch * (h - 1) + (w + 7) / 8 { return .None }
+        let half: u64 = h / 2
+        let pixels: Vec<Pixel> = Vec.with_capacity(w * half)
+        for y in 0..half {
+            for x in 0..w { pixels.push(masked(is_set(bytes, pitch, x, y), is_set(bytes, pitch, x, y + half))) }
+        }
+        return .Some(framed(w, half, painted(pixels, w, half), form.hot_x, form.hot_y))
+    }
+    if form.kind != COLOR && form.kind != MASKED_COLOR { return .None }
+    if pitch < w * 4 || bytes.len() < pitch * (h - 1) + w * 4 { return .None }
+    if form.kind == COLOR {
+        let rgba: Vec<u8> = Vec.with_capacity(w * h * 4)
+        for y in 0..h {
+            let row: [u8] = bytes[y * pitch..y * pitch + w * 4]
+            for x in 0..w { push(mut rgba, row[x * 4 + 2], row[x * 4 + 1], row[x * 4], row[x * 4 + 3]) }
+        }
+        return .Some(framed(w, h, move rgba, form.hot_x, form.hot_y))
+    }
+    let pixels: Vec<Pixel> = Vec.with_capacity(w * h)
+    for y in 0..h {
+        let row: [u8] = bytes[y * pitch..y * pitch + w * 4]
+        for x in 0..w {
+            let (r, g, b): (u8, u8, u8) = (row[x * 4 + 2], row[x * 4 + 1], row[x * 4])
+            pixels.push(if row[x * 4 + 3] == 0 {
+                .Solid { r, g, b }
+            } else if r == 0 && g == 0 && b == 0 {
+                .Clear
+            } else {
+                .Invert
+            })
+        }
+    }
+    .Some(framed(w, h, painted(pixels, w, h), form.hot_x, form.hot_y))
+}
+
+/// A bitmap as GDI hands it over: BGRA from the top, `width * 4` bytes a row.
+pub struct Bitmap {
+    pub width: u32
+    pub height: u32
+    pub pixels: Vec<u8>
+}
+
+/// An icon's image: its colour bitmap with alpha (or the mask's transparency where it has none), or, for a monochrome
+/// cursor, the AND and XOR masks painted as duplication's are.
+pub fn of_icon(color: Option<Bitmap>, mask: Option<Bitmap>, hot_x: u32, hot_y: u32) -> Option<cast.clipboard.Shape> {
+    let (hx, hy): (i32, i32) = (std.num.min(hot_x, MOST).to_i32(), std.num.min(hot_y, MOST).to_i32())
+    let masks: [u8] = match mask {
+        .Some(m) => m.pixels,
+        .None => [],
+    }
+    if color is .Some(c) {
+        if !is_whole(c) { return .None }
+        let count: u64 = c.width.to_u64() * c.height.to_u64()
+        let has_alpha: bool = false
+        for i in 0..count { if c.pixels[i * 4 + 3] != 0 { has_alpha = true } }
+        let rgba: Vec<u8> = Vec.with_capacity(count * 4)
+        for i in 0..count {
+            let clear: bool = i * 4 < masks.len() && masks[i * 4] != 0
+            let alpha: u8 = if has_alpha { c.pixels[i * 4 + 3] } else if clear { 0 } else { 255 }
+            push(mut rgba, c.pixels[i * 4 + 2], c.pixels[i * 4 + 1], c.pixels[i * 4], alpha)
+        }
+        return .Some(framed(c.width.to_u64(), c.height.to_u64(), move rgba, hx, hy))
+    }
+    let .Some(m) = mask else { return .None }
+    if !is_whole(m) || m.height < 2 { return .None }
+    // AND above XOR; a set bit reads as white after GDI's conversion.
+    let w: u64 = m.width.to_u64()
+    let half: u64 = m.height.to_u64() / 2
+    let pixels: Vec<Pixel> = Vec.with_capacity(w * half)
+    for i in 0..w * half { pixels.push(masked(m.pixels[i * 4] != 0, m.pixels[(w * half + i) * 4] != 0)) }
+    .Some(framed(w, half, painted(pixels, w, half), hx, hy))
+}
+
+priv fn is_whole(b: Bitmap) -> bool {
+    b.width > 0 && b.height > 0 && b.width <= MOST && b.height <= 2 * MOST
+        && b.pixels.len() == b.width.to_u64() * b.height.to_u64() * 4
+}
+
+priv fn is_set(bytes: [u8], pitch: u64, x: u64, y: u64) -> bool {
+    let bit: u8 = 0x80
+    bytes[y * pitch + x / 8] & (bit >> (x % 8).to_u8()) != 0
+}
+
+/// What a bit of the AND mask and one of the XOR mask paint.
+priv fn masked(and: bool, xor: bool) -> Pixel {
+    if and { return if xor { .Invert } else { .Clear } }
+    let v: u8 = if xor { 255 } else { 0 }
+    .Solid { r: v, g: v, b: v }
+}
+
+/// The shape with its hotspot held inside it.
+priv fn framed(w: u64, h: u64, move rgba: Vec<u8>, hot_x: i32, hot_y: i32) -> cast.clipboard.Shape {
+    cast.clipboard.Shape { width: w.to_u32(), height: h.to_u32(), rgba, hot_x: within(hot_x, w), hot_y: within(hot_y, h) }
+}
+
+priv fn within(at: i32, len: u64) -> u32 { std.num.min(std.num.max(at, 0i32).to_u32(), len.saturating_sub(1).to_u32()) }
+
+priv fn push(mut rgba: Vec<u8>, r: u8, g: u8, b: u8, a: u8) {
+    rgba.push(r)
+    rgba.push(g)
+    rgba.push(b)
+    rgba.push(a)
+}
+
+priv fn painted(pixels: [Pixel], w: u64, h: u64) -> Vec<u8> {
+    let rgba: Vec<u8> = Vec.with_capacity(w * h * 4)
+    for y in 0..h {
+        for x in 0..w {
+            match pixels[y * w + x] {
+                .Solid { r, g, b } => push(mut rgba, r, g, b, 255),
+                .Invert => push(mut rgba, 0, 0, 0, 255),
+                // The white rim: every clear pixel touching an inverting one.
+                .Clear => if touches_inversion(pixels, w, h, x, y) {
+                    push(mut rgba, 255, 255, 255, 255)
+                } else {
+                    push(mut rgba, 0, 0, 0, 0)
+                },
+            }
+        }
+    }
+    rgba
+}
+
+priv fn touches_inversion(pixels: [Pixel], w: u64, h: u64, x: u64, y: u64) -> bool {
+    for ny in y.saturating_sub(1)..std.num.min(y + 2, h) {
+        for nx in x.saturating_sub(1)..std.num.min(x + 2, w) { if pixels[ny * w + nx] == .Invert { return true } }
+    }
+    false
+}
+
+/// The cursor message for a pointer that is not showing on this monitor (hidden while typing, or on another monitor).
+pub fn hidden() -> browser_wire.MediaCursor {
+    browser_wire.MediaCursor { css: .Some("none"), png: .None, hot_x: .None, hot_y: .None }
+}
+
+/// The CSS keywords of the system's cursors, in the order the shim numbers them, from 1.
+priv const WORDS: [str; 13] = [
+    "default", "text", "wait", "progress", "crosshair", "pointer", "help", "not-allowed", "move", "ns-resize", "ew-resize",
+    "nwse-resize", "nesw-resize",
+]
+
+/// The keyword for the shim's `number` of a system cursor; 0 is a cursor of an application's own.
+pub fn css(number: u32) -> Option<str> {
+    if number == 0 || number > 13 { return .None }
+    .Some(WORDS[number.to_u64() - 1].clone())
+}

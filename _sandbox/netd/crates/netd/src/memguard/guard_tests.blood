@@ -1,0 +1,63 @@
+namespace netd.memguard.guard
+
+/// Puts `pid` into the `/proc` at `root`: only ever a child of the test's own that nobody has reaped, since the guard kills by number. It is as large as `kib` says and with the start time `start`.
+priv fn picture(root: str, pid: u32, start: str, kib: u64, adj: i32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir: str = "$root/$pid"
+    std.sys.Fs.make_dir_all(dir)?
+    let zeros: str = " 0".repeat(16)
+    std.sys.Fs.write("$dir/stat", std.bytes.of_str("$pid (sleep) S 1 $pid$zeros $start 0 0\n"))?
+    std.sys.Fs.write("$dir/status", std.bytes.of_str("Name:\tsleep\nVmRSS:\t$kib kB\nVmSwap:\t0 kB\n"))?
+    std.sys.Fs.write("$dir/cgroup", std.bytes.of_str("0::/workload\n"))?
+    std.sys.Fs.write("$dir/oom_score", std.bytes.of_str("900\n"))?
+    std.sys.Fs.write("$dir/oom_score_adj", std.bytes.of_str("$adj\n"))?
+    std.sys.Fs.write("$dir/comm", std.bytes.of_str("sleep\n"))?
+    std.sys.Fs.write("$dir/cmdline", std.bytes.of_str("sleep\0$kib\0"))?
+    std.sys.Fs.write("$dir/environ", std.bytes.of_str("A=1\0INTENTIC_TURN_OWNER=somebody\0"))?
+}
+
+priv fn guard(root: str) -> Guard {
+    Guard {
+        leaves: netd.cgroup.Leaves { container: "$root/cg", workload: "$root/cg/workload", daemon: "$root/cg/daemon", daemon_path: "/daemon" },
+        netd_pid: 1,
+        records: netd.records.Records.in_dir("$root/logs"),
+        procs: netd.memguard.procs.Procs.at("$root/proc"),
+        alarm: .None,
+    }
+}
+
+priv fn spared() -> netd.memguard.procs.Spared { netd.memguard.procs.Spared { netd: 1, node: .None, daemon: "/daemon" } }
+
+/// When the kernel says `pid` started, which a kill asks again.
+priv fn started(pid: u32) -> str needs { std.sys.Fs } { netd.cgroup.stat_field(netd.files.text("/proc/$pid/stat") ?? "", 22) ?? "0" }
+
+test "the process chosen is killed and written down, and no other" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let root: str = netd.testing.scratch("guard")
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let (large, small): (u32, u32) = (children.start(netd.testing.line(["sleep", "1000"]), [])?, children.start(netd.testing.line(["sleep", "1000"]), [])?)
+        picture("$root/proc", large, started(large), 900_000, 0)?
+        picture("$root/proc", small, started(small), 40_000, 0)?
+        let guard: Guard = guard(root)
+        let reading: netd.memguard.Reading = netd.memguard.Reading { psi: .Some(netd.records.Psi { some_avg10: 50.0, full_avg10: 40.0 }) }
+        guard.act("because", reading, spared())
+        assert netd.testing.settles(5 * netd.span.SECOND, { => !netd.testing.runs(large) }) && netd.testing.runs(small)
+        let written: str = netd.files.text("$root/logs/${netd.records.MEMORY_KILLS_FILE}") ?? ""
+        assert written.contains("\"killer\":\"netd-guard\",\"pid\":$large,\"comm\":\"sleep\",\"argv\":\"sleep 900000\",\"rssBytes\":921600000,\"swapBytes\":0,\"oomScore\":900,\"pgid\":$large,\"owner\":\"somebody\",\"cgroup\":\"/workload\",\"psi\":{\"someAvg10\":50.0,\"fullAvg10\":40.0},\"reason\":\"because\"}\n")
+        for pid in [large, small] { let _ = netd.native.Native.kill(netd.native.as_pid(pid), netd.native.SIGKILL) }
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
+test "with nothing large enough to kill, nothing is killed" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let root: str = netd.testing.scratch("guard-small")
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let child: u32 = children.start(netd.testing.line(["sleep", "1000"]), [])?
+        picture("$root/proc", child, started(child), 1000, 800)?
+        let guard: Guard = guard(root)
+        guard.act("because", netd.memguard.Reading {}, spared())
+        assert netd.testing.runs(child) && guard.nothing_said && netd.files.text("$root/logs/${netd.records.MEMORY_KILLS_FILE}") is .None
+        let _ = netd.native.Native.kill(netd.native.as_pid(child), netd.native.SIGKILL)
+        std.sys.Fs.remove_tree(root)?
+    }
+}

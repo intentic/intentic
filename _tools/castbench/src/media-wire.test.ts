@@ -35,7 +35,7 @@ describe("the media header", () => {
 });
 
 describe("castd's video on a peer connection", () => {
-    // A keyframe cut the way castd's src/rtc/chunk.rs cuts it: its header on every chunk, with index and count.
+    // A keyframe cut the way castd's cast-rtc/src/viewer.blood cuts it: its header on every chunk, with index and count.
     const cut = (whole: Uint8Array<ArrayBuffer>): Uint8Array[] => {
         const slice = RTC_MESSAGE_MAX - MEDIA_HEADER_LEN;
         const payload = whole.subarray(MEDIA_HEADER_LEN);

@@ -1,0 +1,177 @@
+/// A sandbox reached at a domain of its own: the platform's list says whose it is, a browser is shown that domain's certificate,
+/// and the sandbox hears the Host the browser asked for.
+namespace ingress.edge
+
+priv const DOMAINS: str = "/api/ingress/domains"
+priv const DOMAIN: str = "dev.acme.test"
+
+priv fn issued_for(domain: str) -> awslc.Issued needs { awslc.Native } fails { awslc.Refused } { awslc.self_signed([domain.clone(), "*.$domain"], awslc.IssueOptions {})? }
+
+priv fn as_listed(domain: str, id: str, shown: awslc.Issued) -> ingress.own_domains.Listed {
+    ingress.own_domains.Listed { domain: domain.clone(), sandbox_id: id.clone(), certificate: shown.certificate_pem.clone(), private_key: shown.key_pem.clone() }
+}
+
+/// Has the platform list these from now on.
+priv fn Platform.list(mut p: Platform, version: str, domains: [ingress.own_domains.Listed]) {
+    p.answers.insert(DOMAINS.clone(), (200, "{\"domains\":${jsonx.encode(domains.to_vec())}}"))
+    p.versions.insert(DOMAINS.clone(), "\"$version\"")
+}
+
+/// An edge whose platform lists `domains`, and which has heard so.
+priv fn listing(domains: [ingress.own_domains.Listed]) -> Scene needs { Theatre } fails { reactor.Failed, Unopened } {
+    let around: Around = among_others([])?
+    around.platform.list("one", domains)
+    let source: ingress.own_domains.Source = ingress.own_domains.Source { url: around.platform.url.clone(), token: TOKEN }
+    let s: Scene = around.open(alone())?
+    errdefer s.shut()
+    s.e.serve_own_domains(source, .None)
+    s.until("the list") { s => s.e.own.len() == domains.len() }?
+    move s
+}
+
+test "names under an own domain reach its sandbox with the host they were asked by" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let own: awslc.Issued = issued_for(DOMAIN)?
+        let s: Scene = listing([as_listed(DOMAIN, ID, own)])?
+        defer s.shut()
+        let _ = s.dial(ID, "mine")?
+        let _ = s.dial(OTHER, "other")?
+        // Another sandbox's id in a label under this domain is still this domain's sandbox, and the minted names go on working.
+        for host in [DOMAIN, "web.$DOMAIN", "Port-1a2b3c4d5e6f.$DOMAIN:443", "preview-web-$OTHER.$DOMAIN", host_of(ID)] {
+            let answer: Answer = s.get(host, "/x")?
+            assert answer.status == 200 && answer.body == "mine $host/x"
+        }
+        assert s.get("a.web.$DOMAIN", "/")?.status == 404
+        let upgraded: u64 = s.upgrade("web.$DOMAIN", "/ws", "echo")?
+        assert s.callers[upgraded].status == 101 && s.is_echoed(upgraded)?
+        assert s.get("ingress.$ZONE", "/health")?.body.contains("\"ownDomains\":1,")
+
+        // Moved to the other sandbox, then gone: each reaches the edge on its next ask.
+        s.platform.list("two", [as_listed(DOMAIN, OTHER, own)])
+        s.pass(31 * SECOND)?
+        assert s.get(DOMAIN, "/")?.body == "other $DOMAIN/"
+        s.platform.list("three", [])
+        s.pass(31 * SECOND)?
+        assert s.get(DOMAIN, "/")?.status == 404
+        s.pass(61 * SECOND)?
+        // What it holds is not sent again.
+        let asked: Vec<str> = [question.held.clone() for question in s.platform.asked if question.path == DOMAINS]
+        assert asked.len() >= 5 && asked[..5] == ["", "\"one\"", "\"two\"", "\"three\"", "\"three\""]
+        assert s.platform.asked.all({ question => question.authorization == "Bearer $TOKEN" })
+    } }
+}
+
+test "a panel's traffic at an own domain rides the bulk socket as at its minted name, and the sandbox's own does not" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = listing([as_listed(DOMAIN, ID, issued_for(DOMAIN)?)])?
+        defer s.shut()
+        for (name, lane) in [("interactive", ""), ("bulk", "bulk")] {
+            let _ = s.dial_with(name, .Names, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID)), (tunnel.LANE_HEADER, lane.clone()), (tunnel.BULK_HEADER, "GET /workspace/media")])?
+        }
+        assert s.get("web.$DOMAIN", "/main.js")?.body == "bulk web.$DOMAIN/main.js"
+        assert s.get(DOMAIN, "/events")?.body == "interactive $DOMAIN/events"
+        assert s.get(DOMAIN, "/workspace/media")?.body == "bulk $DOMAIN/workspace/media"
+    } }
+}
+
+test "a name under an own domain reaches the machine that holds its sandbox" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let t: Two = two()?
+        defer t.shut()
+        let listed: str = "{\"domains\":[${jsonx.encode(as_listed(DOMAIN, ID, issued_for(DOMAIN)?))}]}"
+        let heard: ingress.calls.Outcome = .Answered { status: 200, body: std.bytes.of_str(listed), etag: "" }
+        let _ = t.a.e.own.heard(heard, t.a.e.certificates)
+        let _ = t.b.e.own.heard(heard, t.b.e.certificates)
+        let _ = t.a.dial(ID, "held")?
+        until_both(mut t.a, mut t.b, "the holder to be known") { _, b => b.e.cluster.remote_count() == 1 }?
+        assert send_across(mut t.a, mut t.b, "GET", "web.$DOMAIN", "/", [])?.body == "held web.$DOMAIN/"
+    } }
+}
+
+/// Whether a browser that trusts this certificate alone gets through a handshake for `name`.
+priv fn Scene.trusts(mut s: Scene, name: str, trusted: awslc.Issued) -> bool needs { Theatre } fails { reactor.Failed, Unopened, awslc.tls.Misconfigured } {
+    let roots: Vec<Vec<u8>> = [std.bytes.of_str(trusted.certificate_pem)]
+    let config: awslc.tls.Config = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: ["http/1.1"], bundled_roots: false, extra_roots: move roots })?
+    defer config.release()
+    let stream: reactor.Stream = s.l.connect(here(s.secure), .Caller { at: s.callers.len() }, 5 * SECOND)
+    s.l.speak_tls(stream, config, name, 30 * SECOND)?
+    let at: u64 = s.call_on(stream, asking("GET", "ingress.$ZONE", "/health", []), [])
+    s.answer_within(at, 0)?.status == 200
+}
+
+test "a browser is shown the domain's own certificate, and the edge's for every other name" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let (own, renewed): (awslc.Issued, awslc.Issued) = (issued_for(DOMAIN)?, issued_for(DOMAIN)?)
+        let s: Scene = listing([as_listed(DOMAIN, ID, own)])?
+        defer s.shut()
+        // The doors open after the list came, and show it all the same.
+        s.with_udp()?
+        let wildcard: awslc.Issued = awslc.Issued { certificate_pem: s.issued[0].certificate_pem.clone(), key_pem: s.issued[0].key_pem.clone() }
+        for name in [DOMAIN, "web.$DOMAIN"] { assert s.trusts(name, own)? && !s.trusts(name, wildcard)? }
+        assert s.trusts(host_of(ID), wildcard)? && !s.trusts(host_of(ID), own)?
+
+        // HTTP/3 shows the same, and a WebTransport session opens there.
+        let _ = s.dial(ID, "mine")?
+        s.issued.push(awslc.Issued { certificate_pem: own.certificate_pem.clone(), key_pem: own.key_pem.clone() })
+        let tab: u64 = s.browse_at("web.$DOMAIN", s.issued.len() - 1)?
+        let asked: u64 = s.ask_over(tab, "GET", "web.$DOMAIN", "/over-h3", [])?
+        s.until("an answer over HTTP/3") { s => s.tabs[tab].text(asked).contains("/over-h3") }?
+        assert s.is_ok(tab, asked) && s.tabs[tab].text(asked).contains("mine web.$DOMAIN/over-h3")
+        let session: u64 = s.session(tab, DOMAIN, browser_wire.WEBTRANSPORT_PATH)?
+        let nowhere: u64 = s.session(tab, "a.web.$DOMAIN", browser_wire.WEBTRANSPORT_PATH)?
+        assert s.is_ok(tab, session) && !s.is_ok(tab, nowhere)
+
+        // A renewed one is shown to the next, and a domain that is gone is any other name again.
+        s.platform.list("two", [as_listed(DOMAIN, ID, renewed)])
+        s.pass(31 * SECOND)?
+        assert s.trusts(DOMAIN, renewed)? && !s.trusts(DOMAIN, own)?
+        s.platform.list("three", [])
+        s.pass(31 * SECOND)?
+        assert !s.trusts(DOMAIN, renewed)? && s.trusts(host_of(ID), wildcard)?
+    } }
+}
+
+test "an edge that starts while the platform is away serves the domains it last knew" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let place: str = "/tmp/ingress-own-${std.enc.hex_str(std.sys.Random.bytes(8)?)}"
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let own: awslc.Issued = issued_for(DOMAIN)?
+        let around: Around = among_others([])?
+        let url: str = around.platform.url.clone()
+        around.platform.list("one", [as_listed(DOMAIN, ID, own)])
+        let s: Scene = around.open(alone())?
+        defer s.shut()
+        let source: ingress.own_domains.Source = ingress.own_domains.Source { url: url.clone(), token: TOKEN }
+        let cache: ingress.own_domains.Cache = ingress.own_domains.Cache.new("$place/own-domains.json", url)
+        s.e.serve_own_domains(source, .Some(cache.clone()))
+        s.until("the list to be kept") { _ => std.sys.Fs.exists(cache.path) ?? false }?
+
+        let again: Scene = scene(alone())?
+        defer again.shut()
+        again.platform.silent_at = .Some("/")
+        again.e.serve_own_domains(ingress.own_domains.Source { url: "http://127.0.0.1:1", token: TOKEN }, .Some(ingress.own_domains.Cache.new(cache.path, "http://127.0.0.1:1")))
+        // Another platform's.
+        assert again.e.own.len() == 0
+        again.e.serve_own_domains(source, .Some(cache))
+        assert again.e.own.len() == 1
+        let _ = again.dial(ID, "mine")?
+        assert again.get("web.$DOMAIN", "/")?.body == "mine web.$DOMAIN/"
+    } }
+}
+
+test "a platform from before the question is asked again after ten minutes" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let around: Around = among_others([])?
+        let source: ingress.own_domains.Source = ingress.own_domains.Source { url: around.platform.url.clone(), token: TOKEN }
+        let s: Scene = around.open(alone())?
+        defer s.shut()
+        s.e.serve_own_domains(source, .None)
+        s.until("the question") { s => s.platform.asked.len() == 1 }?
+        s.settle()?
+        // The machine's own clock goes on too.
+        s.pass(570 * SECOND)?
+        assert s.platform.asked.len() == 1 && s.get(DOMAIN, "/")?.status == 404
+        s.pass(31 * SECOND)?
+        s.until("it to be asked again") { s => s.platform.asked.len() == 2 }?
+    } }
+}

@@ -1,0 +1,99 @@
+/// TELLING A SANDBOX WHAT IS BUILT AND WAITING FOR IT. The daemon inside the container cannot see any of this by
+/// itself: it holds no host Docker socket, so it cannot look at the host's images. The files are read by the sandbox's
+/// update card.
+namespace ic.sandbox.staged
+
+/// Where the daemon looks. Its config takes an overridable `historyRoot` whose default this matches; the override
+/// exists for isolated turns, which are never the target of an update.
+const MARKER: str = "/history/update-staged.json"
+
+/// Tells the sandbox. Best-effort by construction: the staged image and the host record are the real outcome of a
+/// prepare, and a container that is stopped, wedged or too old to hold the file must not turn a successful build into a
+/// failed command. The card simply reads as it did before. `plan` is the staged build's state pre-flight, already JSON;
+/// `.None` when there is none.
+pub fn announce(
+    container: str,
+    version: Option<str>,
+    channel: str,
+    image: str,
+    plan: Option<str>,
+    log: ic.logfile.Log,
+) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let json = marker(version, channel, image, ic.util.now_ms(), plan)
+    log.section("announcing the staged update to the sandbox")
+    log.line(json)
+    let script = "cat > $MARKER.tmp && mv $MARKER.tmp $MARKER"
+    let _ = try ic.docker.capture_with_stdin(["exec", "-i", "$container", "sh", "-c", script], json, log)
+}
+
+/// The marker's JSON.
+fn marker(version: Option<str>, channel: str, image: str, at: u64, plan: Option<str>) -> str {
+    let fields: Vec<str> = []
+    if version is .Some(name) { fields.push("\"version\":\"${escape(name)}\"") }
+    fields.push("\"channel\":\"${escape(channel)}\"")
+    fields.push("\"image\":\"${escape(image)}\"")
+    fields.push("\"at\":$at")
+    // The pre-flight writes JSON; anything else is left out rather than allowed to make the whole marker unreadable.
+    if plan is .Some(text) && ic.json.parse(text) is .Some(_) { fields.push("\"plan\":$text") }
+    "{${std.text.join(fields, ",")}}"
+}
+
+/// Takes the offer back: the sandbox has just moved onto an image, or what was staged stopped being the right answer.
+/// Silent and best-effort, since a container that is mid-swap has nothing to be told.
+pub fn withdraw(container: str) needs { ic.docker.Cli } { ic.docker.quiet(["exec", "$container", "rm", "-f", MARKER]) }
+
+/// JSON string escaping for the three values that reach the marker. Two of them are docker references, which cannot
+/// contain either character; the third is a `--channel` the user typed, and a channel named `a"b` must not end the
+/// string early. Control characters have no place in a tag or a version, and are dropped.
+fn escape(value: str) -> str {
+    let out = ""
+    let from = 0u64
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if b >= 0x20 && b != '"' && b != '\\' { continue }
+        out.push(value[from..i])
+        // The character itself is taken with what follows it.
+        if b >= 0x20 { out.push("\\") }
+        from = if b >= 0x20 { i } else { i + 1 }
+    }
+    out.push(value[from..])
+    out
+}
+
+/// The readable version an image reports, by asking the image itself: the same "the contract ships with the image" move
+/// every other probe in this binary makes. `.None` for anything that does not answer cleanly, such as an older build
+/// with no `--version`. Every reader treats the absence as "ready, version unknown", never as nothing being ready.
+pub fn image_version(image: str) -> Option<str> needs { ic.docker.Cli } {
+    version_token(ic.docker.try_capture(["run", "--rm", "--entrypoint", "intentic", "$image", "--version"])?)
+}
+
+/// The version the image a RUNNING container runs reports, asked inside it (no second container to start). `.None` for
+/// a stopped container or anything that does not answer cleanly.
+pub fn container_version(container: str) -> Option<str> needs { ic.docker.Cli } {
+    version_token(ic.docker.exec_capture(container, ["intentic", "--version"])?)
+}
+
+/// The first version-shaped token in `--version` output, so a CLI that prints `intentic 1.4.2` and one that prints
+/// `1.4.2` both answer. Anything else answers `.None` rather than a guess: a wrong version on the update card is worse
+/// than none, because the card would name a release the user is not about to get.
+fn version_token(raw: str) -> Option<str> {
+    for token in std.text.split_whitespace(raw) {
+        let from = 0u64
+        while from < token.len() && token.byte(from) == 'v' { from += 1 }
+        if is_version(token[from..]) { return .Some(token[from..].clone()) }
+    }
+    .None
+}
+
+/// Three dot-separated numbers, optionally trailed by a prerelease or build suffix: `1.4.2` and `1.4.2-rc.1` both
+/// qualify, and the whole token (suffix included) is what gets reported. A prerelease is the version the daemon will
+/// report about itself, and trimming it would name a release that was never published.
+pub fn is_version(token: str) -> bool {
+    let end = token.len()
+    for i in 0..token.len() { if token.byte(i) == '-' || token.byte(i) == '+' { end = i; break } }
+    let core = token[..end].clone()
+    let parts = core.split(".")
+    if parts.len() != 3 { return false }
+    for part in parts { if part.len() == 0 || !std.bytes.of_str(part).all({ b => std.text.is_ascii_digit(b) }) { return false } }
+    true
+}

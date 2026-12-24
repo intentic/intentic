@@ -1,0 +1,151 @@
+/// What the desktop app and the machine agent read at the end of every run of `ic docker prepare`.
+namespace ic.prepare.plan
+
+/// Something this PC has already.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct MetRow {
+    id: str
+    title: str
+    detail: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SummaryMachine {
+    os: str
+    build: u32 = 0
+    memory_bytes: Option<u64> = .None
+    free_bytes: Option<u64> = .None
+    cpus: Option<u32> = .None
+    virtualization: Option<bool> = .None
+}
+
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Summary {
+    /// `ready`, `needsSetup` or `cantRun`.
+    state: str
+    engine: str
+    /// Windows needs a restart before sandboxes can run.
+    restart: bool = false
+    /// Windows will ask for administrator.
+    admin: bool = false
+    download_bytes: u64 = 0
+    minutes: u32 = 0
+    machine: SummaryMachine
+    met: Vec<MetRow>
+}
+
+/// What the free space is in bytes, which the probe counts in whole GiB.
+fn free_bytes(facts: Facts) -> Option<u64> { .Some(facts.free_gib?.saturating_mul(1024 * 1024 * 1024)) }
+
+/// What of the sandbox image is still to be downloaded, an estimate when its cache cannot say.
+fn sandbox_image_bytes_remaining() -> u64 needs { std.sys.Env, std.sys.Fs } {
+    let .Some(reference) = ic.image_cache.Reference.parse(ic.image_cache.DEFAULT_IMAGE) else {
+        return SANDBOX_IMAGE_ESTIMATE_BYTES
+    }
+    let .Some(dir) = ic.image_cache.dir_for(reference) else { return SANDBOX_IMAGE_ESTIMATE_BYTES }
+    let .Some(state) = ic.image_cache.read_state(dir) else { return SANDBOX_IMAGE_ESTIMATE_BYTES }
+    if state.total == 0 { return SANDBOX_IMAGE_ESTIMATE_BYTES }
+    state.total.saturating_sub(state.done)
+}
+
+fn state_of(unmet: [Requirement]) -> str {
+    if unmet.len() == 0 { return "ready" }
+    if unmet.any({ r => r.action is .Unsupported | .Firmware | .HostVm }) { "cantRun" } else { "needsSetup" }
+}
+
+/// Whether Windows will need a restart before sandboxes can run.
+pub fn restart_needed(unmet: [Requirement], session_restart: bool) -> bool {
+    session_restart || unmet.any({ r => r.action is .Restart || r.id == "wsl-features" })
+}
+
+/// Roughly how long a requirement takes, measured on ordinary laptops.
+fn minutes_for(id: str) -> u32 {
+    match id {
+        "wsl-features" => 8,
+        "wsl-kernel" => 5,
+        "docker-desktop" | "docker-path" => 12,
+        "docker-running" | "docker-linux-containers" => 4,
+        "engine" => 10,
+        "engine-start" => 2,
+        // A sandbox's volumes of 1.5 GB cross in a minute and its image of 8.75 GB in about one more; Docker Desktop's
+        // own start comes first when it is not running.
+        "engine-move" => 5,
+        _ => 0,
+    }
+}
+
+fn met(facts: Facts) -> Vec<MetRow> {
+    let rows: Vec<MetRow> = []
+    if facts.memory_bytes is .Some(bytes) && bytes >= MIN_MEMORY_BYTES { rows.push(has("memory", "Physical memory")) }
+    if facts.windows_s_mode == .Some(false) { rows.push(has("windows-edition", "Windows edition")) }
+    if virtualization_ok(facts) == .Some(true) { rows.push(has("virtualization", "Hardware virtualization")) }
+    if wsl_ready(facts) { rows.push(has("wsl", "WSL2")) }
+    if facts.free_gib is .Some(gib) && gib >= MIN_FREE_GIB { rows.push(has("disk-space", DISK)) }
+    if facts.engine is .Intentic {
+        if facts.engine_running {
+            rows.push(has("engine", "the intentic engine running"))
+        } else if facts.engine_installed {
+            rows.push(has("engine", "the intentic engine installed"))
+        }
+    } else if facts.docker_daemon {
+        rows.push(has("docker-running", "Docker's engine running"))
+    }
+    rows
+}
+
+priv fn has(id: str, title: str) -> MetRow { MetRow { id: id.clone(), title: title.clone() } }
+
+/// What a setup of this PC would download beside Docker Desktop, in bytes.
+@derive(Copy)
+pub struct Downloads {
+    /// Of the sandbox image.
+    image: u64
+    /// Of our engine.
+    engine: u64
+}
+
+pub fn Downloads.left() -> Downloads needs { std.sys.Env, std.sys.Fs } {
+    Downloads { image: sandbox_image_bytes_remaining(), engine: ic.engine.download_bytes() }
+}
+
+pub fn summarized(facts: Facts, unmet: [Requirement], session_restart: bool, left: Downloads) -> Summary {
+    let download = if unmet.len() == 0 { 0u64 } else { left.image }
+    let minutes = 0u32
+    for requirement in unmet {
+        if requirement.id == "docker-desktop" { download += DOCKER_DESKTOP_DOWNLOAD_BYTES }
+        if requirement.id == "engine" && facts.engine is .Intentic { download += left.engine }
+        minutes += minutes_for(requirement.id)
+    }
+    Summary {
+        state: state_of(unmet),
+        engine: facts.engine.id(),
+        restart: restart_needed(unmet, session_restart),
+        admin: unmet.any({ r => r.action is .FixElevated }),
+        download_bytes: download,
+        minutes,
+        machine: SummaryMachine {
+            os: windows_name(facts.product_name, facts.build),
+            build: facts.build,
+            memory_bytes: facts.memory_bytes,
+            free_bytes: free_bytes(facts),
+            cpus: facts.cpus,
+            virtualization: virtualization_ok(facts),
+        },
+        met: met(facts),
+    }
+}
+
+/// The summary off Windows, where this installs nothing: whether Docker runs.
+pub fn elsewhere(state: str) -> Summary {
+    let os = match std.os.target() { .Windows => "windows", .MacOs => "macos", _ => "linux" }
+    Summary { state: state.clone(), engine: "native", machine: SummaryMachine { os }, met: [] }
+}
+
+pub fn Summary.tell(summary: Summary) needs { ic.ui.Screen } {
+    if (try jsonx.decode<std.BTreeMap<str, std.json.Value>>(jsonx.encode(summary))) is .Ok(fields) {
+        ic.ui.Screen.tell(.Prepared { summary: fields })
+    }
+}

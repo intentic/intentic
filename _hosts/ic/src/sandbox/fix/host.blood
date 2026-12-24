@@ -1,0 +1,358 @@
+/// What a repair reads of the device under the sandboxes: its system, Docker, WSL, disk and machine agent.
+namespace ic.sandbox.fix.host
+
+/// How long the engine gets to answer one question in a diagnosis.
+pub const ENGINE_ASK: std.time.Duration = std.time.seconds(10)
+
+/// How long an engine that Docker Desktop is running may go on not answering before it counts as wedged rather than
+/// starting: what keeps a restart from fighting a Docker Desktop that is still booting.
+pub const WEDGE_PATIENCE: std.time.Duration = std.time.seconds(90)
+
+/// How long Windows has to describe itself in a diagnosis: its WSL may be the thing that hangs.
+const PROBE_LIMIT: std.time.Duration = std.time.seconds(90)
+
+@derive(Copy, Eq, Show)
+pub enum Os {
+    Windows,
+    Linux,
+    Macos,
+    /// ic runs inside a WSL distro, against Docker Desktop's integration on the Windows side.
+    Wsl,
+}
+
+pub fn detect() -> Os needs { ic.Device } {
+    match std.os.target() {
+        .Windows => .Windows,
+        .MacOs => .Macos,
+        _ => if ic.sandbox.connect.inside_wsl() { .Wsl } else { .Linux },
+    }
+}
+
+pub fn Os.wire(os: Os) -> str {
+    match os { .Windows => "windows", .Linux => "linux", .Macos => "macos", .Wsl => "wsl" }
+}
+
+/// Docker Desktop on this machine.
+@derive(Copy, Eq, Show)
+pub enum Desktop {
+    /// Not what runs Docker here: Docker Engine on Linux, or another runtime on a Mac. Nothing of its to check.
+    Absent,
+    NotInstalled,
+    Stopped,
+    Running,
+}
+
+/// WSL, as far as it matters to Docker.
+@derive(Eq, Show)
+pub enum Wsl {
+    NotApplicable,
+    /// `wsl --list --running` answered with these distros; `.None` when it never answered.
+    Windows { running: Option<Vec<str>> },
+    /// ic runs inside this distro.
+    Inside {
+        distro: str,
+        /// A `docker` command exists here.
+        cli: bool,
+        /// It is Docker Desktop's (its integration puts it under /mnt/wsl/docker-desktop).
+        integration: bool,
+    },
+}
+
+/// The machine agent (`intentic-machine`), which runs a repair by itself when a sandbox stops answering.
+@derive(Copy, Eq, Show)
+pub enum Agent {
+    /// This run is the agent's own.
+    Itself,
+    NotInstalled,
+    Stopped,
+    Running,
+}
+
+/// What Windows said of itself.
+@derive(Eq, Show)
+pub enum Windows {
+    /// Not a Windows.
+    NotApplicable,
+    /// `ic docker prepare`'s reading of this PC.
+    Read { facts: ic.prepare.plan.Facts },
+    /// It would not describe itself in time.
+    Silent { why: str },
+}
+
+@derive(Eq, Show)
+pub struct DeviceFacts {
+    os: Os
+    windows: Windows = Windows.NotApplicable
+    desktop: Desktop
+    /// Docker Desktop starts at sign-in; `.None` when that could not be read.
+    autostart: Option<bool> = .None
+    engine: ic.docker.Engine
+    /// Whether Linux's Docker Engine service is active. `.None` without systemd.
+    engine_service: Option<bool> = .None
+    wsl: Wsl = Wsl.NotApplicable
+    /// Free space on the drive that holds Docker's data, in whole GiB, and what that drive is called.
+    free_gib: Option<u64> = .None
+    disk_place: str = ""
+    agent: Agent
+    /// The sandboxes run on our engine in WSL, and what holds that one down, if anything does.
+    ours: bool = false
+    hold: Option<ic_client.engine.HoldKind> = .None
+    /// `USER`, for a sentence about its groups.
+    user: Option<str> = .None
+}
+
+/// The device, read now. `patience` is how long an engine that Docker Desktop is running and that does not answer is
+/// watched before it counts as wedged: zero for a doctor, which reports what it sees. `by_agent` is whether the machine
+/// agent runs this.
+pub fn gather(os: Os, patience: std.time.Duration, by_agent: bool) -> DeviceFacts needs { ic.Device } {
+    let windows = if os is .Windows { windows_facts() } else { Windows.NotApplicable }
+    let engine = ic.docker.engine(ENGINE_ASK)
+    let ours = os is .Windows && ours_in_use()
+    let (seen, autostart) = desktop(os, windows, ours)
+    if engine.up() && !(seen is .Absent) { seen = .Running }
+    if seen is .Running && patience.ns > 0 && stuck(engine) { engine = watch_engine(patience) }
+    let engine_service: Option<bool> = .None
+    if os is .Linux && seen is .Absent && !engine.up() { engine_service = systemd_active("docker", false) }
+    let (free_gib, disk_place) = free_space(os, engine.up())
+    DeviceFacts {
+        os,
+        windows,
+        desktop: seen,
+        autostart,
+        engine_service,
+        wsl: wsl(os),
+        free_gib,
+        disk_place,
+        agent: if by_agent { .Itself } else { agent() },
+        ours,
+        hold: if ours { ic_client.engine.hold_kind() } else { .None },
+        user: std.sys.Env.var("USER"),
+        engine,
+    }
+}
+
+priv fn windows_facts() -> Windows needs { ic.Device } {
+    match (try ic.prepare.facts.read(PROBE_LIMIT)) {
+        .Ok(facts) => .Read { facts },
+        .Err(e) => .Silent { why: e.said },
+    }
+}
+
+/// This PC's sandboxes run on our engine: Docker Desktop may still be installed, and used by its owner, but it is not
+/// what runs Docker here.
+priv fn ours_in_use() -> bool needs { std.sys.Env, std.sys.Fs } {
+    if ic_client.engine.EngineRecord.load() is .Some(record) { record.is_active() } else { false }
+}
+
+/// An engine that may yet come up by itself: there to ask, and not refusing.
+fn stuck(engine: ic.docker.Engine) -> bool { engine is .Down { .. } | .Erroring { .. } | .Silent }
+
+/// Watches an engine that Docker Desktop is running until it answers or `patience` runs out, saying so once.
+priv fn watch_engine(patience: std.time.Duration) -> ic.docker.Engine needs { ic.Device } {
+    ic.ui.Screen.note(
+        "Docker Desktop is running but its engine is not answering — giving it ${ic.util.seconds(patience)} seconds before calling it stuck…",
+    )
+    let deadline = std.sys.Clock.now() + patience.ns.to_u64()
+    // allow(product-polling): Docker Desktop's engine tells nobody when it comes up; asked until the patience ends.
+    loop {
+        std.sys.Clock.sleep(std.time.seconds(5))
+        let engine = ic.docker.engine(ENGINE_ASK)
+        if !stuck(engine) || std.sys.Clock.now() >= deadline { return engine }
+    }
+}
+
+/// Where Docker Desktop's launcher is, as Windows spells it. On Windows the folders it installs into by default are
+/// looked at: the reading of the PC, which ran the whole discovery, is asked before this. From inside WSL the whole
+/// discovery is asked of Windows, since nothing on this side knows the profile's folders, and a default install stands
+/// in when Windows cannot be asked.
+pub fn windows_desktop_exe(os: Os) -> Option<str> needs { ic.Device } {
+    if os is .Windows {
+        for exe in docker_host.desktop_app.default_installs_here() {
+            if ic.files.exists(exe) { return .Some(exe.clone()) }
+        }
+        return .None
+    }
+    if !(os is .Wsl) { return .None }
+    let root = docker_host.desktop_app.wsl_mount_root(ic.files.text("/etc/wsl.conf") ?? "")
+    let tried: Vec<str> = []
+    if locate_from_wsl() is .Some(found) { tried.push(found) }
+    tried.append_move(docker_host.desktop_app.default_installs(
+        .Some("C:\\Program Files"),
+        .Some("C:\\Program Files (x86)"),
+        .None,
+    ))
+    for exe in tried {
+        if docker_host.desktop_app.wsl_path(exe, root) is .Some(here) && ic.files.exists(here) {
+            return .Some(exe.clone())
+        }
+    }
+    .None
+}
+
+/// The shared discovery, run on the Windows side: `.None` when it found nothing or could not run.
+priv fn locate_from_wsl() -> Option<str> needs { bounded.Programs, std.sys.Fs } {
+    let ask = bounded.cmd("powershell.exe", docker_host.powershell.args(docker_host.desktop_app.locate_script()))
+    // A Windows program started in a Linux folder warns about the UNC path it cannot use.
+    if ic.files.exists("/mnt/c") { ask.cwd = "/mnt/c" }
+    let .Ok(ran) = try ic.docker.bounded_run(ask, std.time.seconds(30)) else { return .None }
+    if ran.timed_out { .None } else { docker_host.desktop_app.located(ran.stdout) }
+}
+
+/// Docker Desktop here, and whether it starts at sign-in.
+priv fn desktop(os: Os, windows: Windows, ours: bool) -> (Desktop, Option<bool>) needs { ic.Device } {
+    match os {
+        .Windows => {
+            if ours { return (.Absent, .None) }
+            let known = if windows is .Read { facts } { facts.docker_desktop_path.len() > 0 } else { false }
+            if !known && windows_desktop_exe(os) is .None { return (.NotInstalled, .None) }
+            let autostart: Option<bool> = .None
+            if std.sys.Env.var("APPDATA") is .Some(dir) {
+                autostart = autostart_in(ic.files.join(dir, "Docker"), run_key_said())
+            }
+            (running_on_windows(), autostart)
+        },
+        .Wsl => if windows_desktop_exe(os) is .None { (.NotInstalled, .None) } else { (running_on_windows(), .None) },
+        .Macos => desktop_on_mac(),
+        .Linux => desktop_on_linux(),
+    }
+}
+
+priv fn desktop_on_mac() -> (Desktop, Option<bool>) needs { ic.Device } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !ic.files.exists("/Applications/Docker.app") && !ic.files.exists(ic.files.join(home, "Applications/Docker.app")) {
+        // Colima, OrbStack and friends answer as `docker` too; only no docker at all is "not installed".
+        return (if ic.docker.cli_present() { .Absent } else { .NotInstalled }, .None)
+    }
+    let asked = try ic.docker.run_bounded("pgrep", ["-f", "com.docker.backend"], std.time.seconds(5))
+    let running = if asked is .Ok(ran) { ran.success() } else { false }
+    // A Mac has no Run key: what Docker Desktop's own settings say is the whole answer.
+    let starts = autostart_in(ic.files.join(home, "Library/Group Containers/group.com.docker"), .Silent)
+    (if running { .Running } else { .Stopped }, starts)
+}
+
+priv fn desktop_on_linux() -> (Desktop, Option<bool>) needs { ic.Device } {
+    let asked = try ic.docker.run_bounded("docker", ["context", "show"], std.time.seconds(10))
+    let context = if asked is .Ok(ran) && ran.success() { ran.stdout.trim() } else { "" }
+    if !ic.files.exists("/opt/docker-desktop") || context != "desktop-linux" { return (.Absent, .None) }
+    let running = systemd_active("docker-desktop", true) == .Some(true)
+    let enabled = try ic.docker.run_bounded(
+        "systemctl",
+        ["--user", "is-enabled", "docker-desktop"],
+        std.time.seconds(5),
+    )
+    let starts: Option<bool> = if enabled is .Ok(ran) { .Some(ran.stdout.trim() == "enabled") } else { .None }
+    (if running { .Running } else { .Stopped }, starts)
+}
+
+/// Docker Desktop's processes, off `tasklist` (from inside WSL too). Its engine is asked separately: the process list
+/// says yes long before the engine answers, and keeps saying it after it has died.
+pub fn running_on_windows() -> Desktop needs { ic.docker.Cli } {
+    let asked = try ic.docker.run_bounded(
+        "tasklist.exe",
+        ["/FI", "IMAGENAME eq Docker Desktop.exe", "/NH"],
+        std.time.seconds(10),
+    )
+    if asked is .Ok(ran) && ran.stdout.contains("Docker Desktop.exe") { .Running } else { .Stopped }
+}
+
+/// `systemctl [--user] is-active <unit>`: whether it is active, `.None` without a systemctl that answers.
+priv fn systemd_active(unit: str, user: bool) -> Option<bool> needs { ic.docker.Cli } {
+    let args: Vec<str> = if user { ["--user", "is-active", unit.clone()] } else { ["is-active", unit.clone()] }
+    let .Ok(ran) = try ic.docker.run_bounded("systemctl", args, std.time.seconds(5)) else { return .None }
+    if ran.timed_out { .None } else { .Some(ran.stdout.trim() == "active") }
+}
+
+priv fn wsl(os: Os) -> Wsl needs { ic.Device } {
+    match os {
+        .Windows => {
+            if ic.engine.wsl.is_absent() { return .Windows { running: .Some([]) } }
+            // `--running` is the one listing that boots no distro.
+            let ask = bounded.cmd("wsl.exe", ["--list", "--running", "--quiet"])
+            match (try ic.docker.bounded_run(ask, std.time.seconds(15))) {
+                .Ok(ran) => .Windows { running: if ran.timed_out { .None } else { .Some(distros_of(ran.stdout)) } },
+                .Err(_) => .Windows { running: .Some([]) },
+            }
+        },
+        .Wsl => {
+            let target = std.sys.Fs.read_link("/usr/bin/docker") ?? ""
+            .Inside {
+                distro: std.sys.Env.var("WSL_DISTRO_NAME") ?? "this distro",
+                cli: ic.docker.cli_present(),
+                integration: ic.files.exists("/mnt/wsl/docker-desktop") || target.contains("docker-desktop"),
+            }
+        },
+        .Linux | .Macos => .NotApplicable,
+    }
+}
+
+/// The distros in what `wsl --list --quiet` printed: an older WSL's UTF-16 leaves NULs in it, and what it says instead
+/// of a list is a sentence, with spaces.
+fn distros_of(listing: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for line in listing.lines() {
+        let name = ic.util.trimmed(line)
+        if name.len() > 0 && !name.contains(" ") { found.push(name) }
+    }
+    found
+}
+
+/// Free space where Docker's data lives, in whole GiB, and what that place is called. Never `df` inside WSL: its
+/// virtual disk is sparse, and reports space the drive under it does not have.
+priv fn free_space(os: Os, engine_up: bool) -> (Option<u64>, str) needs { ic.Device } {
+    match os {
+        .Windows => {
+            // Our engine's own disk when that is the one in use: the sandboxes write there, not to C:.
+            if ic.engine.disk.available_bytes() is .Some(bytes) {
+                return (.Some(gib(bytes)), "the intentic engine's disk")
+            }
+            let drive = ic.checks.data_drive()
+            let room = ic.win.drive_room(drive)
+            (if room is .Some(r) { .Some(gib(r.available)) } else { .None }, drive)
+        },
+        .Wsl => (free_under("/mnt/c"), "C: (the Windows drive Docker Desktop keeps its disk on)"),
+        .Macos => {
+            let home = std.sys.Env.var("HOME") ?? "/"
+            (free_under(home), home)
+        },
+        .Linux => {
+            let root = "/"
+            if engine_up {
+                let said = (ic.docker.ask(["info", "-f", "{{.DockerRootDir}}"], ENGINE_ASK).said() ?? "").trim()
+                if said.len() > 0 && ic.files.exists(said) { root = said }
+            }
+            (free_under(root), root)
+        },
+    }
+}
+
+priv fn gib(bytes: u64) -> u64 { bytes / (1024 * 1024 * 1024) }
+
+priv fn free_under(path: str) -> Option<u64> needs { ic.docker.Cli } {
+    .Some(ic.checks.free_kib(path)? / (1024 * 1024))
+}
+
+/// The machine agent: its pidfile, `~/.intentic/machine/machine.pid`, names the process.
+priv fn agent() -> Agent needs { ic.Device } {
+    let dir = ic.files.join(ic.logfile.intentic_home(), "machine")
+    let pidfile = ic.files.join(dir, "machine.pid")
+    if !ic.files.exists(ic.files.join(dir, "bin")) && !ic.files.exists(pidfile) { return .NotInstalled }
+    let record = ic.json.parse(ic.files.text(pidfile) ?? "") ?? return .Stopped
+    let pid = ic.json.count(record, "/pid") ?? return .Stopped
+    if alive(pid) { .Running } else { .Stopped }
+}
+
+priv fn alive(pid: u64) -> bool needs { ic.Device } {
+    match std.os.target() {
+        .Windows => {
+            let asked = try ic.docker.run_bounded("tasklist.exe", ["/FI", "PID eq $pid", "/NH"], std.time.seconds(10))
+            let .Ok(ran) = asked else { return false }
+            for word in std.text.split_whitespace(ran.stdout) { if word == "$pid" { return true } }
+            false
+        },
+        .MacOs => {
+            let asked = try ic.docker.run_bounded("kill", ["-0", "$pid"], std.time.seconds(5))
+            if asked is .Ok(ran) { ran.success() } else { false }
+        },
+        _ => ic.files.exists("/proc/$pid"),
+    }
+}

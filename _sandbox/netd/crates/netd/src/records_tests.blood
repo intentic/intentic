@@ -1,0 +1,94 @@
+namespace netd.records
+
+@derive(jsonx.Json)
+priv struct Line { at: u64 }
+
+priv fn kill() -> MemoryKill {
+    MemoryKill {
+        at: 1_762_310_000_000,
+        killer: .NetdGuard,
+        pid: 4242,
+        comm: "node",
+        argv: .Some("node build.js"),
+        rss_bytes: .Some(17 << 30),
+        swap_bytes: .Some(1 << 30),
+        oom_score: .Some(1650),
+        pgid: .Some(4200),
+        owner: .Some("brisk-ridge-27nl"),
+        cgroup: .Some("/workload"),
+        psi: .Some(Psi { some_avg10: 81.5, full_avg10: 47.25 }),
+        reason: .Some("pressure"),
+    }
+}
+
+// The daemon parses these with memory-records.ts's zod schemas: the names and kinds are theirs, and a field netd does not know is
+// left out, never written as null (an optional zod number refuses null).
+test "a memory kill is written as the daemon's schema names it" {
+    let whole: MemoryKill = kill()
+    assert jsonx.encode(whole) == "{\"at\":1762310000000,\"killer\":\"netd-guard\",\"pid\":4242,\"comm\":\"node\",\"argv\":\"node build.js\",\"rssBytes\":18253611008,\"swapBytes\":1073741824,\"oomScore\":1650,\"pgid\":4200,\"owner\":\"brisk-ridge-27nl\",\"cgroup\":\"/workload\",\"psi\":{\"someAvg10\":81.5,\"fullAvg10\":47.25},\"reason\":\"pressure\"}"
+    let bare: MemoryKill = MemoryKill { at: 1, killer: .NetdGuard, pid: 2, comm: "sh", argv: .None, rss_bytes: .None, swap_bytes: .None, oom_score: .None, pgid: .None, owner: .None, cgroup: .None, psi: .None, reason: .None }
+    assert jsonx.encode(bare) == "{\"at\":1,\"killer\":\"netd-guard\",\"pid\":2,\"comm\":\"sh\"}"
+}
+
+test "a netd kill names its kind as the schema does" {
+    for (kind, name) in [(NetdKillKind.Stuck, "stuck"), (NetdKillKind.NoHello, "no-hello"), (NetdKillKind.RestartHeld, "restart-held")] {
+        let line: NetdKill = NetdKill { at: 1, kind, pid: .Some(64), silent_ms: .Some(300_000), held_ms: .None, psi: .None, evidence: .None }
+        assert jsonx.encode(line) == "{\"at\":1,\"kind\":\"$name\",\"pid\":64,\"silentMs\":300000}"
+    }
+}
+
+test "a pressure sample always carries its pressure and its top" {
+    let sample: PressureSample = PressureSample {
+        at: 1,
+        memory_current: .Some(10),
+        memory_max: .None,
+        swap_current: .Some(3),
+        swap_max: .None,
+        psi: Psi { some_avg10: 12.0, full_avg10: 10.5 },
+        top: [PressureTop { pid: 9, comm: "cc1plus", rss_bytes: 1, swap_bytes: 0, oom_score: .Some(900), owner: .None }],
+    }
+    assert jsonx.encode(sample) == "{\"at\":1,\"memoryCurrent\":10,\"swapCurrent\":3,\"psi\":{\"someAvg10\":12.0,\"fullAvg10\":10.5},\"top\":[{\"pid\":9,\"comm\":\"cc1plus\",\"rssBytes\":1,\"swapBytes\":0,\"oomScore\":900}]}"
+}
+
+test "lines are appended one per record and a full file moves aside" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("records-append")
+        let records: Records = Records.in_dir("$dir/logs")
+        let line: Line = Line { at: 1 }
+        records.append(NETD_KILLS_FILE, line, .None)
+        records.append(NETD_KILLS_FILE, line, .None)
+        // The directory is made, and each record is one whole line.
+        assert std.sys.Fs.read_text("$dir/logs/$NETD_KILLS_FILE")? == "{\"at\":1}\n{\"at\":1}\n"
+
+        // Past the limit, the file moves to `.1` before the next line, which starts the file afresh.
+        records.append(PRESSURE_FILE, line, .Some(12))
+        records.append(PRESSURE_FILE, line, .Some(12))
+        assert !std.sys.Fs.exists("$dir/logs/pressure.jsonl.1")?
+        records.append(PRESSURE_FILE, line, .Some(12))
+        assert std.sys.Fs.read_text("$dir/logs/pressure.jsonl.1")? == "{\"at\":1}\n{\"at\":1}\n"
+        assert std.sys.Fs.read_text("$dir/logs/$PRESSURE_FILE")? == "{\"at\":1}\n"
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a record that cannot be written is lost without a fuss" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("records-refused")
+        // A file where the directory should be: every write fails, and none stops netd.
+        netd.files.put("$dir/logs", "")?
+        let records: Records = Records.in_dir("$dir/logs")
+        records.append(MEMORY_KILLS_FILE, Line { at: 1 }, .None)
+        records.append(MEMORY_KILLS_FILE, Line { at: 2 }, .None)
+        assert records.warned == ["memory-kills.jsonl create the directory"]
+        let lost: Records = Records.nowhere()
+        lost.append(MEMORY_KILLS_FILE, Line { at: 3 }, .None)
+        assert lost.warned.len() == 0 && lost.dir() == .None
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "the history root is the daemon's" {
+    provide { std.sys.Env.Empty } { assert history_logs() == "/history/logs" }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("HISTORY_ROOT", "")])?) } { assert history_logs() == "/history/logs" }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("HISTORY_ROOT", "/h")])?) } { assert history_logs() == "/h/logs" }
+}

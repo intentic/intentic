@@ -1,0 +1,190 @@
+namespace ingress.certificate
+
+priv const API: str = "https://api.example.test"
+priv const NOW: i64 = 1_800_000_000
+
+fn dated(not_before: i64, not_after: i64) -> Pair needs { awslc.Native } fails { awslc.Refused } {
+    let issued: awslc.Issued = awslc.self_signed(["*.sbx.test", "sbx.test"], awslc.IssueOptions { not_before, not_after })?
+    Pair { chain: issued.certificate_pem, key: issued.key_pem }
+}
+
+fn current() -> Pair needs { awslc.Native } fails { awslc.Refused } { dated(157_766_400, 4_100_000_000)? }
+
+/// A directory of this test's own. The caller removes it.
+fn a_place(name: str) -> str needs { std.sys.Random } fails { std.os.Errno } {
+    "/tmp/ingress-cache-$name-${std.enc.hex_str(std.sys.Random.bytes(8)?)}"
+}
+
+fn why_unfit(cache: Cache) -> str needs { std.sys.Fs, awslc.Native } {
+    match (try cache.read(NOW)) {
+        .Err(unfit) => unfit.why.clone(),
+        .Ok(_) => "",
+    }
+}
+
+// A restart while the api is down is the whole point: the pair written last is the pair read back, and the slot takes it.
+test "a kept certificate is restored and fills the slot" {
+    provide { std.sys.Host, awslc.Native, awslc.tls.Native, ingress.log.Log.Quiet } {
+        let place: str = a_place("restore")?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let cache: Cache = Cache.new("$place/nested/certificate.json", API)
+        let pair: Pair = current()?
+        cache.store(pair)?
+        assert cache.read(NOW)? == .Some(pair.clone())
+        let slot: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+        defer slot.release()
+        assert fill_from(cache, slot, NOW) == .Some(pair)
+        assert slot.present()
+    }
+}
+
+test "no file is nothing to restore" {
+    provide { std.sys.Host, awslc.Native } {
+        let cache: Cache = Cache.new("${a_place("missing")?}/certificate.json", API)
+        assert cache.read(NOW)? == .None
+    }
+}
+
+test "an expired or not yet valid certificate is passed over" {
+    provide { std.sys.Host, awslc.Native } {
+        let place: str = a_place("dates")?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let cache: Cache = Cache.new("$place/certificate.json", API)
+        cache.store(dated(1_577_836_800, 1_609_459_200)?)?
+        assert why_unfit(cache) == "the kept certificate expired 2021-01-01 00:00:00 UTC"
+        cache.store(dated(3_786_912_000, 3_818_448_000)?)?
+        assert why_unfit(cache) == "the kept certificate is not valid until 2090-01-01 00:00:00 UTC"
+        // The same certificate is good on a day inside its dates.
+        assert cache.read(3_800_000_000)? is .Some(_)
+        assert (try cache.read(3_818_448_000)).is_err()
+    }
+}
+
+test "a file from another platform is passed over" {
+    provide { std.sys.Host, awslc.Native } {
+        let place: str = a_place("foreign")?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let path: str = "$place/certificate.json"
+        Cache.new(path, "https://api.other.test").store(current()?)?
+        assert why_unfit(Cache.new(path, API)) == "the file holds a certificate from https://api.other.test, not from $API"
+        // A trailing slash is the same api.
+        assert Cache.new(path, "https://api.other.test/").read(NOW)? is .Some(_)
+    }
+}
+
+test "a corrupt file is passed over and never fatal" {
+    provide { std.sys.Host, awslc.Native } {
+        let place: str = a_place("corrupt")?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        std.sys.Fs.create_dir_mode(place, 0o700)?
+        let cache: Cache = Cache.new("$place/certificate.json", API)
+        let pair: Pair = current()?
+        let whole: Kept = Kept { version: 1, source: API, certificate: pair.chain.clone(), private_key: pair.key.clone() }
+        let bad_block: str = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+        for bytes in [
+            std.bytes.of_str("{\"version\":1}"),
+            b"\x00\xffnot json".to_vec(),
+            std.bytes.of_str(jsonx.encode(Kept { version: 2, ..whole.clone() })),
+            std.bytes.of_str(jsonx.encode(Kept { certificate: bad_block, ..whole.clone() })),
+            std.bytes.of_str(jsonx.encode(Kept { certificate: "", ..whole.clone() })),
+        ] {
+            std.sys.Fs.write(cache.path, bytes)?
+            assert why_unfit(cache) != ""
+        }
+        std.sys.Fs.write(cache.path, std.bytes.of_str(jsonx.encode(whole)))?
+        assert why_unfit(cache) == ""
+    }
+}
+
+// A file whose key is not its certificate's parses and is in date, and the slot still refuses it.
+test "a kept pair whose key is not its certificate's leaves the slot empty" {
+    provide { std.sys.Host, awslc.Native, awslc.tls.Native, ingress.log.Log.Quiet } {
+        let place: str = a_place("mismatch")?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let cache: Cache = Cache.new("$place/certificate.json", API)
+        cache.store(Pair { chain: current()?.chain, key: current()?.key })?
+        let slot: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+        defer slot.release()
+        assert fill_from(cache, slot, NOW) == .None
+        assert !slot.present()
+    }
+}
+
+test "the file is written whole and private" {
+    provide { std.sys.Host, awslc.Native } {
+        let place: str = a_place("private")?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let path: str = "$place/state/certificate.json"
+        let cache: Cache = Cache.new(path, API)
+        cache.store(current()?)?
+        // A file left with a wider mode by hand is replaced by a private one, not rewritten in place.
+        std.sys.Fs.write(path, [])?
+        let second: Pair = current()?
+        cache.store(second)?
+        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+        assert std.sys.Fs.stat("$place/state")?.mode & 0o777 == 0o700
+        assert cache.read(NOW)? == .Some(second)
+        assert std.sys.Fs.list("$place/state")?.len() == 1
+    }
+}
+
+test "a directory that cannot be made fails the write and nothing else" {
+    provide { std.sys.Host, awslc.Native } {
+        let place: str = a_place("blocked")?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        std.sys.Fs.create_dir_mode(place, 0o700)?
+        // A file where the cache's directory would be.
+        std.sys.Fs.write("$place/state", std.bytes.of_str("in the way"))?
+        let cache: Cache = Cache.new("$place/state/certificate.json", API)
+        assert (try cache.store(current()?)).is_err()
+        assert why_unfit(cache) != ""
+    }
+}
+
+test "the source is asked soon until it has answered itself, and its answer kept once" {
+    provide { std.sys.Host, awslc.Native, awslc.tls.Native, ingress.log.Log.Quiet } {
+        let place: str = a_place("keeper")?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let cache: Cache = Cache.new("$place/certificate.json", API)
+        let first: Pair = current()?
+        cache.store(first)?
+        let slot: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+        defer slot.release()
+        let k: Keeper = Keeper.new(.Platform { url: "$API/", token: "secret" }, .Some(cache.clone()), slot, NOW)
+        assert slot.present()
+        assert k.load() == .Ask { url: "$API/api/ingress/certificate", authorization: "Bearer secret" }
+        for failure in [
+            ingress.calls.Outcome.TimedOut, .Failed("refused"), .Answered { status: 404, body: [], etag: "" }, .Answered { status: 500, body: [], etag: "" },
+            .Answered { status: 200, body: std.bytes.of_str("{}"), etag: "" }, .Headed { status: 200, why: "cut" },
+            .Answered { status: 200, body: std.bytes.of_str(jsonx.encode(Issued { certificate: first.chain.clone(), private_key: "none" })), etag: "" },
+        ] {
+            assert k.answered(slot, failure) is .None
+            assert k.again_in() == WHILE_EMPTY
+            assert slot.present()
+        }
+        // What is on disk already is not written again.
+        assert k.answered(slot, .Answered { status: 200, body: std.bytes.of_str(jsonx.encode(Issued { certificate: first.chain.clone(), private_key: first.key.clone() })), etag: "" }) is .None
+        assert k.again_in() == REFRESH
+        let second: Pair = current()?
+        let renewed: ingress.calls.Outcome = .Answered { status: 200, body: std.bytes.of_str(jsonx.encode(Issued { certificate: second.chain.clone(), private_key: second.key.clone() })), etag: "" }
+        assert k.answered(slot, renewed) == .Some(.Keep { cache: cache.clone(), pair: second.clone() })
+        // A write that failed is tried with the next answer, and one that went through is not.
+        k.stored(.Err("no room"))
+        assert k.answered(slot, renewed) is .Some(_)
+        k.stored(.Ok(second))
+        assert k.answered(slot, renewed) is .None
+    }
+}
+
+test "a pair in files is read by path and never kept elsewhere" {
+    provide { std.sys.Host, awslc.Native, awslc.tls.Native, ingress.log.Log.Quiet } {
+        let slot: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+        defer slot.release()
+        let k: Keeper = Keeper.new(.Files { chain: "/a", key: "/b" }, .None, slot, NOW)
+        assert k.load() == .Read { chain: "/a", key: "/b" }
+        assert k.read(slot, .Err("/a: not found")) is .None
+        assert !slot.present()
+        assert k.read(slot, .Ok(current()?)) is .None
+        assert slot.present() && k.again_in() == REFRESH
+    }
+}

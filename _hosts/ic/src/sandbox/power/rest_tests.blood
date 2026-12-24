@@ -1,0 +1,31 @@
+namespace ic.sandbox.power
+
+test "a sandbox is held or asleep never both" {
+    let both = ic.record.ChannelRecord { held: true, asleep: true }
+    for (rest, held, asleep) in [(Rest.Awake, false, false), (.Held, true, false), (.Asleep, false, true)] {
+        let next = settled(both, rest, .None).get()?
+        assert next.held == held
+        assert next.asleep == asleep
+    }
+}
+
+test "a change of rest rewrites the record only when it changes it" {
+    let asleep = ic.record.ChannelRecord {
+        asleep: true,
+        wake_at: .Some(9),
+        alarm_woke_at: .Some(3),
+        wake_cost: .Some(2_176),
+        report_key: .Some("k"),
+    }
+    let woken = settled(asleep, .Awake, .None).get()?
+    // Everything else stays.
+    assert woken == ic.record.ChannelRecord { wake_cost: .Some(2_176), report_key: .Some("k") }
+    assert settled(woken, .Awake, .None) == .None
+    let slept = settled(woken, .Asleep, .Some(42)).get()?
+    assert slept.asleep
+    assert slept.wake_at == .Some(42)
+    // Only a sleep keeps an alarm.
+    let held = settled(woken, .Held, .Some(42)).get()?
+    assert held.held
+    assert held.wake_at == .None
+}

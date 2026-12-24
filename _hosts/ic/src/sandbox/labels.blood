@@ -1,0 +1,82 @@
+/// EVERYTHING ic CREATES SAYS WHO MADE IT AND FOR WHAT. A container, a volume, a network or a build that ic makes
+/// carries Docker labels naming its sandbox, what kind of thing it is, the side of this computer whose ic made it (the
+/// platform and the environment: `windows`, or `linux/<distro>` inside WSL) and the ic version that made it. Objects
+/// made before these labels keep working by name, as every verb still finds them: the labels are for new objects, and
+/// for the selections a later cleanup makes (`docker volume ls --filter label=…`) instead of guessing from a name
+/// prefix that a person's own objects could share.
+namespace ic.sandbox.labels
+
+pub const SANDBOX: str = "dev.intentic.sandbox"
+pub const KIND: str = "dev.intentic.kind"
+pub const SIDE: str = "dev.intentic.side"
+pub const IC: str = "dev.intentic.ic"
+
+/// What an object is, as its `dev.intentic.kind` label says it.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Sandbox,
+    Runner,
+    BackupWorker,
+    VolumeWorkspace,
+    VolumeHistory,
+    VolumeDocker,
+    VolumeNix,
+    Network,
+    Environment,
+    TrashMarker,
+}
+
+pub fn Kind.wire(kind: Kind) -> str {
+    match kind {
+        .Sandbox => "sandbox",
+        .Runner => "runner",
+        .BackupWorker => "backup-worker",
+        .VolumeWorkspace => "volume-workspace",
+        .VolumeHistory => "volume-history",
+        .VolumeDocker => "volume-docker",
+        .VolumeNix => "volume-nix",
+        .Network => "network",
+        .Environment => "environment",
+        .TrashMarker => "trash-marker",
+    }
+}
+
+/// The labels, as `key=value` pairs, for an object of `kind` belonging to `slug`, made by the side `side` (its wire
+/// form, [[ic.sandbox.side.Side.wire]]).
+pub fn pairs(slug: str, kind: Kind, side: str) -> Vec<str> {
+    ["$SANDBOX=$slug", "$KIND=${kind.wire()}", "$SIDE=$side", "$IC=${ic.VERSION}"]
+}
+
+/// The same as `--label` arguments.
+pub fn args(slug: str, kind: Kind, side: str) -> Vec<str> {
+    let args: Vec<str> = []
+    for pair in pairs(slug, kind, side) { args.append_move(["--label", "$pair"]) }
+    args
+}
+
+/// This side's labels for an object of `kind`.
+pub fn here(slug: str, kind: Kind) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    args(slug, kind, ic.sandbox.side.here().wire())
+}
+
+/// A run line the run contract printed (`["run", "-d", …, image]`), with `extra` docker options put right after `run`,
+/// where docker reads them as options of this run whatever the contract put after them. Labels ride here, and so does
+/// the environment stamp the contract would drop. Anything but a run line is left exactly as it is, since what is put
+/// into it would be a guess at its grammar.
+pub fn into_run(argv: [str], extra: [str]) -> Vec<str> {
+    if argv.len() == 0 || argv[0] != "run" { return argv.to_vec() }
+    let out: Vec<str> = ["run"]
+    out.append_cloned(extra.to_vec())
+    out.append_cloned(argv[1..].to_vec())
+    out
+}
+
+/// Creates the named volume with this side's labels, unless it exists. True when it was made by THIS call: the one fact
+/// a failed first setup needs to clean up after itself without touching data an earlier run left.
+pub fn create_volume(name: str, slug: str, kind: Kind) -> bool needs { ic.docker.Cli, std.sys.Fs } {
+    if ic.docker.ok(["volume", "inspect", "$name"]) { return false }
+    let args: Vec<str> = ["volume", "create"]
+    args.append_move(here(slug, kind))
+    args.push(name.clone())
+    ic.docker.ok(args)
+}

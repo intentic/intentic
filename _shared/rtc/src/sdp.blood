@@ -1,0 +1,342 @@
+/// Session descriptions (RFC 8866), as far as browsers use them to agree on a peer connection (RFC 8829).
+namespace rtc.sdp
+
+/// The text is no description of a peer connection, or lacks what one needs.
+@derive(Eq, Show)
+pub struct Unreadable { pub why: str }
+
+/// A browser's offer is a few KiB; this one is a mistake, or worse.
+priv const TEXT_MAX: u64 = 262_144
+priv const MEDIAS_MAX: u64 = 32
+priv const LIST_MAX: u64 = 128
+/// What a header extension of one byte's length can carry (RFC 8285, 4.2).
+priv const MID_MAX: u64 = 16
+
+/// Who starts the DTLS handshake (RFC 8842, 5.2).
+@derive(Copy, Eq, Show)
+pub enum Setup { ActPass, Active, Passive }
+
+@derive(Copy, Eq, Show)
+pub enum Direction { SendRecv, SendOnly, RecvOnly, Inactive }
+
+/// One way H.264 may be sent, by its payload type (RFC 6184, 8.1), and the payload type its packets are sent again under
+/// (RFC 4588). The last four are what the peer says it will send us about it (RFC 4585).
+@derive(Copy, Eq, Show)
+pub struct H264 {
+    pub pt: u8
+    pub rtx: Option<u8> = .None
+    /// profile_idc, the constraint flags and level_idc.
+    pub profile_level: u32 = 0x42_00_0a
+    pub packetization_mode: u8 = 0
+    pub nack: bool = false
+    pub pli: bool = false
+    pub fir: bool = false
+    pub transport_cc: bool = false
+}
+
+pub fn H264.profile(codec: H264) -> u8 { (codec.profile_level >> 16).to_u8() }
+
+@derive(Copy, Eq, Show)
+pub enum What { Channels, Video, Other }
+
+/// One m-line.
+pub struct Media {
+    pub what: What
+    /// The line's own words for what it is, which an answer repeats.
+    pub kind: str
+    pub protocol: str
+    pub formats: str
+    pub mid: str = ""
+    pub rejected: bool = false
+    pub direction: Direction = Direction.SendRecv
+    pub h264: Vec<H264> = []
+    /// Header extensions and their numbers (RFC 8285).
+    pub extensions: Vec<Extension> = []
+    pub sctp_port: u16 = 5000
+    /// The longest message the peer takes (RFC 8841, 6.1), 0 for any.
+    pub max_message: u64 = 65_536
+    /// The streams it will send: a picture's, and the one lost packets are sent again on.
+    pub ssrc: Option<u32> = .None
+    pub rtx_ssrc: Option<u32> = .None
+}
+
+pub struct Extension { pub id: u8, pub uri: str }
+
+pub struct Description {
+    pub credentials: rtc.ice.Credentials
+    /// SHA-256 of the certificate the peer will show.
+    pub fingerprint: [u8; 32]
+    pub setup: Setup
+    pub ice_lite: bool
+    pub medias: Vec<Media>
+    pub candidates: Vec<rtc.ice.Candidate>
+}
+
+/// What a level says that the next one may say again. All m-lines share one transport (RFC 9143), so what the first says
+/// of it holds for all, and stands before what the session says.
+priv struct Transport {
+    ufrag: Option<str> = .None
+    password: Option<str> = .None
+    fingerprint: Option<[u8; 32]> = .None
+    other_hash: bool = false
+    setup: Option<Setup> = .None
+}
+
+/// A media's formats as they come, one line at a time.
+priv struct Format { pt: u8, name: str = "", parameters: str = "", feedback: Vec<str> = [] }
+
+pub fn parse(text: str) -> Description fails { Unreadable } {
+    if text.len() > TEXT_MAX { fail Unreadable { why: "it is too long" } }
+    let session = Transport {}
+    let media = Transport {}
+    let ice_lite = false
+    let medias: Vec<Media> = []
+    let formats: Vec<Format> = []
+    let candidates: Vec<rtc.ice.Candidate> = []
+    let number: u64 = 0
+    for raw in text.split("\n") {
+        let line = raw.trim_end()
+        if line.is_empty() { continue }
+        number += 1
+        if number == 1 && line != "v=0" { fail Unreadable { why: "it does not start with v=0" } }
+        if line.len() < 2 || std.text.byte(line, 1) != '=' { fail Unreadable { why: "line $number is not of the form x=value" } }
+        let value = line[2..].clone()
+        if line.starts_with("m=") {
+            if medias.len() == MEDIAS_MAX { fail Unreadable { why: "it has too many media" } }
+            finish(mut medias, mut formats)
+            let (one, own) = media_line(value, number)?
+            medias.push(move one)
+            formats = move own
+            continue
+        }
+        if !line.starts_with("a=") { continue }
+        let (name, rest) = attribute(value)
+        if name == "candidate" {
+            if candidates.len() < LIST_MAX && rtc.ice.parse_candidate(value) is .Some(candidate) { candidates.push(candidate.clone()) }
+            continue
+        }
+        if name == "ice-lite" { ice_lite = true }
+        if medias.is_empty() {
+            transport_attribute(mut session, name, rest)?
+            continue
+        }
+        transport_attribute(mut media, name, rest)?
+        let last = medias.len() - 1
+        media_attribute(mut medias[last], mut formats, name, rest)?
+    }
+    finish(mut medias, mut formats)
+    if number == 0 { fail Unreadable { why: "it is empty" } }
+    if medias.is_empty() { fail Unreadable { why: "it has no media" } }
+    for i in 0..medias.len() {
+        if medias[i].mid.is_empty() { fail Unreadable { why: "a media has no mid" } }
+        for j in 0..i {
+            if medias[i].mid == medias[j].mid { fail Unreadable { why: "two media have one mid" } }
+        }
+    }
+    if media.ufrag is .None { media.ufrag = session.ufrag.clone() }
+    if media.password is .None { media.password = session.password.clone() }
+    if media.fingerprint is .None { media.fingerprint = session.fingerprint }
+    if media.setup is .None { media.setup = session.setup }
+    let .Some(ufrag) = media.ufrag else { fail Unreadable { why: "it has no ice-ufrag" } }
+    let .Some(password) = media.password else { fail Unreadable { why: "it has no ice-pwd" } }
+    // RFC 8839, 5.4.
+    if !rtc.stun.is_ufrag(ufrag) || password.len() < 22 || password.len() > 256 { fail Unreadable { why: "its ICE credentials are not of a length ICE allows" } }
+    let .Some(fingerprint) = media.fingerprint else {
+        fail Unreadable { why: if media.other_hash || session.other_hash { "it has no SHA-256 fingerprint" } else { "it has no fingerprint" } }
+    }
+    Description {
+        credentials: rtc.ice.Credentials { ufrag: ufrag.clone(), password: password.clone() }
+        fingerprint
+        setup: media.setup ?? Setup.ActPass
+        ice_lite
+        medias: move medias
+        candidates: move candidates
+    }
+}
+
+priv fn number_of(text: str) -> Option<u64> {
+    let number: Option<u64> = try text.parse_u64()
+    number
+}
+
+/// An attribute's name and what follows its colon.
+priv fn attribute(value: str) -> (str, str) {
+    let .Ok(pair) = try value.split_once(":") else { return (value.clone(), "") }
+    (pair.before.clone(), pair.after.clone())
+}
+
+priv fn media_line(value: str, number: u64) -> (Media, Vec<Format>) fails { Unreadable } {
+    let words = value.splitn(" ", 4)
+    if words.len() < 4 { fail Unreadable { why: "line $number is no m-line" } }
+    let port = words[1] != "0"
+    let what: What = if words[0] == "application" && words[3].trim() == "webrtc-datachannel" && words[2].contains("DTLS/SCTP") {
+        .Channels
+    } else if words[0] == "video" && words[2].contains("SAVPF") {
+        .Video
+    } else {
+        .Other
+    }
+    let formats: Vec<Format> = []
+    if what is .Video {
+        for word in words[3].split_whitespace() {
+            let pt = number_of(word) ?? 128
+            if pt < 128 && formats.len() < LIST_MAX { formats.push(Format { pt: pt.to_u8() }) }
+        }
+    }
+    // Port 0 means "not this one", except where it stands for "with the others" (RFC 9143, 6).
+    (Media { what, kind: words[0].clone(), protocol: words[2].clone(), formats: words[3].clone(), rejected: !port }, move formats)
+}
+
+priv fn transport_attribute(mut t: Transport, name: str, rest: str) fails { Unreadable } {
+    match name {
+        "ice-ufrag" => if t.ufrag is .None { t.ufrag = .Some(rest.clone()) },
+        "ice-pwd" => if t.password is .None { t.password = .Some(rest.clone()) },
+        "setup" => if t.setup is .None {
+            t.setup = .Some(match rest {
+                "actpass" => Setup.ActPass,
+                "active" => Setup.Active,
+                "passive" => Setup.Passive,
+                _ => fail Unreadable { why: "its setup is unknown" },
+            })
+        },
+        "fingerprint" => {
+            let words = rest.split_whitespace()
+            if words.len() != 2 { fail Unreadable { why: "its fingerprint does not read" } }
+            if !words[0].eq_ignore_ascii_case("sha-256") {
+                t.other_hash = true
+            } else if t.fingerprint is .None {
+                let .Some(digest) = fingerprint_of(words[1]) else { fail Unreadable { why: "its fingerprint does not read" } }
+                t.fingerprint = .Some(digest)
+            }
+        },
+        _ => {},
+    }
+}
+
+priv fn fingerprint_of(text: str) -> Option<[u8; 32]> {
+    let parts = text.split(":")
+    if parts.len() != 32 { return .None }
+    let digest: [u8; 32] = [0; 32]
+    for i in 0u64..32 {
+        if parts[i].len() != 2 { return .None }
+        let byte = (try std.enc.hex_decode_vec(parts[i])).ok()?
+        if byte.len() != 1 { return .None }
+        digest[i] = byte[0]
+    }
+    .Some(digest)
+}
+
+/// The value of an `a=fingerprint` line.
+pub fn fingerprint_text(digest: [u8; 32]) -> str {
+    let out = "sha-256 "
+    for i in 0u64..32 {
+        if i > 0 { out.push(":") }
+        out.push(std.text.fmt_hex_u64_upper(digest[i].to_u64(), 2))
+    }
+    out
+}
+
+priv fn media_attribute(mut media: Media, mut formats: Vec<Format>, name: str, rest: str) fails { Unreadable } {
+    match name {
+        "mid" => {
+            if rest.is_empty() || rest.len() > MID_MAX { fail Unreadable { why: "a mid is not of a length a packet can carry" } }
+            media.mid = rest.clone()
+        },
+        "bundle-only" => media.rejected = false,
+        "sendrecv" => media.direction = .SendRecv,
+        "sendonly" => media.direction = .SendOnly,
+        "recvonly" => media.direction = .RecvOnly,
+        "inactive" => media.direction = .Inactive,
+        "sctp-port" => {
+            let port = number_of(rest) ?? 0
+            if port == 0 || port > 65_535 { fail Unreadable { why: "its sctp-port is no port" } }
+            media.sctp_port = port.to_u16()
+        },
+        "max-message-size" => {
+            let .Some(size) = number_of(rest) else { fail Unreadable { why: "its max-message-size is no number" } }
+            media.max_message = size
+        },
+        "extmap" => {
+            let words = rest.split_whitespace()
+            if words.len() < 2 { return }
+            // The number may be followed by a direction.
+            let id = number_of(words[0].splitn("/", 2)[0]) ?? 0
+            // 15 ends a list of one-byte headers (RFC 8285, 4.2), and those are the ones written here.
+            if id > 0 && id < 15 && media.extensions.len() < LIST_MAX { media.extensions.push(Extension { id: id.to_u8(), uri: words[1].clone() }) }
+        },
+        "rtpmap" | "fmtp" | "rtcp-fb" => {
+            let .Ok(pair) = try rest.split_once(" ") else { return }
+            let every = pair.before == "*"
+            let pt = number_of(pair.before) ?? 128
+            for format in mut formats {
+                if !every && format.pt.to_u64() != pt { continue }
+                match name {
+                    "rtpmap" => format.name = std.text.ascii_lower_str(pair.after),
+                    "fmtp" => format.parameters = pair.after.clone(),
+                    _ => if format.feedback.len() < 16 { format.feedback.push(pair.after.trim()) },
+                }
+            }
+        },
+        "ssrc" => {
+            let word = rest.splitn(" ", 2)[0].clone()
+            let .Some(ssrc) = number_of(word) else { return }
+            if ssrc <= 0xffff_ffff && media.ssrc is .None { media.ssrc = .Some(ssrc.to_u32()) }
+        },
+        "ssrc-group" => {
+            let words = rest.split_whitespace()
+            if words.len() != 3 || words[0] != "FID" { return }
+            let .Some(ssrc) = number_of(words[1]) else { return }
+            let .Some(rtx) = number_of(words[2]) else { return }
+            if ssrc > 0xffff_ffff || rtx > 0xffff_ffff { return }
+            media.ssrc = .Some(ssrc.to_u32())
+            media.rtx_ssrc = .Some(rtx.to_u32())
+        },
+        _ => {},
+    }
+}
+
+/// Turns the formats of the last m-line into the ones that are H.264, in their order.
+priv fn finish(mut medias: Vec<Media>, mut formats: Vec<Format>) {
+    if medias.is_empty() { return }
+    let last = medias.len() - 1
+    for format in formats {
+        if format.name != "h264/90000" { continue }
+        let codec = H264 { pt: format.pt }
+        if parameter(format.parameters, "profile-level-id") is .Some(level) {
+            // One that does not read names no profile we could have.
+            let bytes = (try std.enc.hex_decode_vec(level)).ok() ?? []
+            if bytes.len() != 3 { continue }
+            codec.profile_level = std.bytes.load_u24_be(bytes, 0)
+        }
+        if parameter(format.parameters, "packetization-mode") is .Some(mode) {
+            codec.packetization_mode = match mode {
+                "0" => 0,
+                "1" => 1,
+                _ => continue,
+            }
+        }
+        for line in format.feedback {
+            match line {
+                "nack" => codec.nack = true,
+                "nack pli" => codec.pli = true,
+                "ccm fir" => codec.fir = true,
+                "transport-cc" => codec.transport_cc = true,
+                _ => {},
+            }
+        }
+        for other in formats {
+            if other.name == "rtx/90000" && parameter(other.parameters, "apt") == .Some("${format.pt}") { codec.rtx = .Some(other.pt) }
+        }
+        medias[last].h264.push(codec)
+    }
+    formats.clear()
+}
+
+/// One of the `name=value` an `a=fmtp` line has between semicolons.
+priv fn parameter(parameters: str, name: str) -> Option<str> {
+    for part in parameters.split(";") {
+        let .Ok(pair) = try part.split_once("=") else { continue }
+        if pair.before.trim().eq_ignore_ascii_case(name) { return .Some(pair.after.trim()) }
+    }
+    .None
+}

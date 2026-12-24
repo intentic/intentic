@@ -1,0 +1,191 @@
+/// A NEWER SYSTEM FOR INTENTIC OS'S OWN BASE: which one is out, fetched and handed over, and how the base's two slots read
+/// as the deployments the rest of `ic os` knows ([[ic.os.bootc]]).
+namespace ic.os.base.release
+
+/// Checking an image and writing it to its slot.
+const STAGE_LIMIT: std.time.Duration = std.time.seconds(600)
+
+/// The channel this machine follows, when its owner chose another than the image's.
+fn channel_file(paths: ic.os.Paths) -> str { paths.at("/var/lib/intentic-os/channel") }
+
+/// The newest release of the channel as last asked for, so a status says it without the network.
+fn offer_file(paths: ic.os.Paths) -> str { paths.at("/var/lib/intentic-os/offer.json") }
+
+/// The channel this machine follows: the owner's choice, else the image's.
+fn followed() -> str needs { std.sys.Env, std.sys.Fs } {
+    let paths = ic.os.Paths.here()
+    let chosen = ic.util.trimmed(ic.files.text(channel_file(paths)) ?? "")
+    if chosen.len() > 0 { return chosen }
+    let release = ic.os.read_json(paths.release()) ?? .Null
+    let own = ic.json.text(release, "/channel") ?? ""
+    if own.len() > 0 { own } else { "stable" }
+}
+
+/// Where the machine stands, in the shape the rest of `ic os` reads.
+pub fn status() -> std.json.Value needs { ic.os.base.System, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let kept: Option<base.Offer> = if ic.files.text(offer_file(ic.os.Paths.here())) is .Some(text) {
+        (try std.json.decode<base.Offer>(text)).ok()
+    } else {
+        .None
+    }
+    deployments(ic.os.base.status()?, followed(), kept)
+}
+
+priv fn image_of(release: base.Release, hash: str, channel: str) -> std.json.Value {
+    ic.json.object([
+        ("image", ic.json.object([("image", ic.json.str("${release.repository}:$channel"))])),
+        ("imageDigest", ic.json.str("sha256:$hash")),
+        ("timestamp", .Null),
+        ("version", ic.json.str(release.version)),
+    ])
+}
+
+/// The base's status as the deployments the rest of `ic os` knows: what runs, what the next start tries, and what a
+/// rollback goes to.
+fn deployments(status: base.StatusReply, channel: str, offer: Option<base.Offer>) -> std.json.Value {
+    let booted = [("image", image_of(status.release, status.booted, channel))].to_vec()
+    if offer is .Some(newest) { booted.push(("cachedUpdate", image_of(newest.release, newest.rootHash, channel))) }
+    let staged: std.json.Value = .Null
+    let rollback: std.json.Value = .Null
+    let queued = false
+    for slot in status.slots {
+        if slot.running { continue }
+        let .Some(release) = slot.release else { continue }
+        let held = ic.json.object([("image", image_of(release, slot.hash, channel))])
+        if status.waiting.len() > 0 && slot.hash == status.waiting {
+            staged = held
+        } else {
+            rollback = held
+            queued = slot.next
+        }
+        break
+    }
+    ic.json.object([
+        ("spec", ic.json.object([
+            ("image", ic.json.object([("image", ic.json.str("${status.release.repository}:$channel"))])),
+        ])),
+        ("status", ic.json.object([
+            ("booted", ic.json.object(move booted)), ("staged", staged), ("rollback", rollback),
+            ("rollbackQueued", ic.json.bool(queued)),
+        ])),
+    ])
+}
+
+/// The newest release of a channel: what it says of itself, and that as it was signed, byte for byte.
+struct Newest {
+    offer: base.Offer
+    text: Vec<u8>
+}
+
+priv fn newest(from: ic.os.base.feed.Feed, channel: str) -> Newest needs { fetch.Http } fails { ic.Fail } {
+    let text = from.small("$channel.json")?
+    let offer = try { std.json.decode_bytes<base.Offer>(text)? } catch {
+        e => fail ic.Fail { said: "${from.url}/$channel.json is not a release: ${e.format()}" },
+    }
+    Newest { offer, text }
+}
+
+/// Asks the channel for its newest release and remembers the answer.
+pub fn look() needs { fetch.Http, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let found = newest(ic.os.base.feed.Feed.here()?, followed())?
+    ic.os.write_atomic(offer_file(ic.os.Paths.here()), found.text)?
+}
+
+/// Downloads the channel's newest release and hands it to the base for the next start, unless it runs already or waits
+/// for that start since an earlier update.
+pub fn stage() needs { ic.Machine, ic.ui.Screen } fails { ic.Fail } { staged(followed())? }
+
+/// Follows another channel from now on, with its newest release in place for the next start. The machine stays on its
+/// channel when that could not be done.
+pub fn follow(channel: str) needs { ic.Machine, ic.ui.Screen } fails { ic.Fail } {
+    staged(channel)?
+    ic.os.write_atomic(channel_file(ic.os.Paths.here()), std.bytes.of_str("$channel\n"))?
+}
+
+priv fn staged(channel: str) needs { ic.Machine, ic.ui.Screen } fails { ic.Fail } {
+    let from = ic.os.base.feed.Feed.here()?
+    let found = newest(from, channel)?
+    let offer = found.offer
+    let status = ic.os.base.status()?
+    let version = offer.release.version
+    if offer.rootHash != status.booted && offer.rootHash != status.waiting {
+        // It becomes a part of an address.
+        if !ic.os.update.valid_channel(version) {
+            fail ic.Fail {
+                said: "the release names a version that is not one: ${ic.sandbox.backup_repo.quoted(version)}",
+            }
+        }
+        let folder = own_folder()?
+        let done = try handed_over(from, found, channel, status, folder.path)
+        folder.gone()
+        done?
+    }
+    ic.os.write_atomic(offer_file(ic.os.Paths.here()), found.text)?
+}
+
+/// The four files of a release in `folder`, and the base told to take them.
+priv fn handed_over(from: ic.os.base.feed.Feed, found: Newest, channel: str, status: base.StatusReply, folder: str)
+    needs { ic.Machine, ic.ui.Screen } fails { ic.Fail }
+{
+    let version = found.offer.release.version
+    let bytes = found.offer.rootBytes
+    put("$folder/release.json", found.text)?
+    put("$folder/release.sig", from.small("$channel.sig")?)?
+    from.kernel(version, "$folder/kernel.efi")?
+    let running = ic.os.base.feed.Running { image: status.image.clone(), blocks: status.blocks }
+    let kept = from.image(version, "$folder/root.img", bytes, running)?
+    ic.ui.Screen.note(
+        "downloaded ${(bytes - kept) / 1_000_000} MB of ${bytes / 1_000_000} MB; the rest was already here.",
+    )
+    ic.os.base.tell(.Stage { folder: folder.clone() }, STAGE_LIMIT)?
+}
+
+priv fn put(path: str, bytes: [u8]) needs { std.sys.Fs } fails { ic.Fail } {
+    try { ic.files.write(path, bytes)? } catch { e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" } }
+}
+
+/// Where a release is put together: on the disk, since a program's own temporary folder is memory.
+const TMP: str = "/var/tmp"
+const PREFIX: str = "os-release"
+
+/// A folder of this run's own, held while it runs.
+linear struct Folder {
+    path: str
+    held: Option<std.os.Fd>
+}
+
+/// Makes a folder nobody else can put anything in, and takes away those that runs left which were cut off: each holds a
+/// whole system. The folder above is everybody's, so a name that is known beforehand could be anybody's link by now.
+fn own_folder() -> Folder needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let tmp = ic.os.Paths.here().at(TMP)
+    if (try std.sys.Fs.make_dir_all(tmp)) is .Err(e) {
+        fail ic.Fail { said: "could not make $tmp: ${bounded.words(e.kind)}" }
+    }
+    // One run at a time makes its folder or takes others away, so none loses the one it has just made.
+    let alone = ic.os.alone_in(tmp)
+    defer ic.os.let_go(move alone)
+    for entry in ic.files.list(tmp) {
+        let path = "$tmp/${entry.name}"
+        if entry.name.starts_with(PREFIX) && !ic.os.held(path) { let _gone = try ic.files.remove_tree(path) }
+    }
+    let (pid, seed) = std.sys.Fs.temp_seed(PREFIX)
+    for attempt in 0..64 {
+        let path = "$tmp/$PREFIX-$pid-${std.u64.wrapping_add(seed, attempt)}"
+        let made = try std.sys.Fs.create_dir_mode(path, 0o700)
+        if made is .Err(e) {
+            if e.kind is .Exists { continue }
+            fail ic.Fail { said: "could not make $path: ${bounded.words(e.kind)}" }
+        }
+        let held = (try std.sys.Fs.open(path, .Read)).ok()
+        if held is .Some(fd) { let _locked = try std.sys.Fs.lock(fd, .ExclusiveNonBlocking) }
+        return Folder { path, held }
+    }
+    fail ic.Fail { said: "could not make a folder in $tmp" }
+}
+
+/// Takes the folder away with all it holds.
+fn Folder.gone(move folder: Folder) needs { std.sys.Fs } {
+    let Folder { path, held } = move folder
+    let _gone = try ic.files.remove_tree(path)
+    ic.os.let_go(move held)
+}

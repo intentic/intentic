@@ -1,0 +1,135 @@
+/// The bar's counts and what waits in the other sandboxes, both read only while the app is in sight.
+namespace mobile
+
+test "counts the bar and the other sandboxes only in sight" {
+    provide { Props.Real } {
+        let hello = jsonx.encode(with_member(jsonx.decode<std.json.Value>(sample_of("events", "SystemEventSchema", "hello"))?, "rawRoutes", .Some(jsonx.decode<std.json.Value>(r#"["GET /s2s/threads","GET /s2s/tasks","GET /system/needs-you","POST /agent/attach"]"#)?)))
+        let settings = sample_of("counts", "ServedSettingsSchema", "the owner at the editor")
+        let answers: Vec<(str, str)> = [
+            ("/git/changes", sample_of("git", "GitChangesSchema", "with scratch folders")),
+            ("/s2s/threads", sample_of("counts", "S2sThreadsListSchema", "two unread threads")),
+            ("/s2s/tasks", sample_of("counts", "S2sContactTasksSchema", "one held")),
+            ("/panels", sample_of("counts", "PanelsListSchema", "installed")),
+            ("/runs/targets", sample_of("counts", "RunTargetsListSchema", "three computers")),
+            ("/runs/active", sample_of("counts", "DeviceRunsSchema", "a program running")),
+            ("/system/needs-you", sample_of("counts", "NeedsYouSchema", "every row there is")),
+            ("/settings", settings.clone()),
+            ("/system/hosts", sample_of("counts", "HostsListSchema", "two computers")),
+        ]
+        let attention = sample_of("counts", "AgentsAttentionSchema", "three need you")
+        let roster = "{\"agents\":${jsonx.encode([waiting("cnv_asks")].to_vec())},\"rev\":7,\"held\":[{\"id\":\"held_1\",\"automationId\":\"inbox-triage\",\"createdAt\":1760870000000,\"title\":\"A new support mail\"}]}"
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1", "sbx_other"])
+            s.daemon("sbx_other", [])
+            s.fake.on("GET", "/sbx_other/agents/attention/mine", json(attention))
+            s.daemon("sbx_1", [])
+            s.fake.on("GET", "/sbx_1/agents", json(roster))
+            s.fake.on("GET", "/sbx_1/events", streaming([hello, HEARTBEAT]))
+            for one in answers { s.fake.on("GET", "/sbx_1${one.0}", json(one.1)) }
+            let _ = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
+            s.link("sbx_1", .Live)
+            // Before the app has said it is in sight, the other sandbox is asked nothing and the counts wait.
+            let _ = s.begin(.WatchSandboxes { on: true })
+            let _ = s.during(150 * MILLI)
+            assert s.fake.count("/sbx_other/agents/attention/mine") == 0
+            assert s.fake.count("/sbx_1/git/changes") == 0
+
+            let _ = s.begin(.Visible { visible: true })
+            let counted: Option<mobile.bridge.BarCounts> = .None
+            let waits: Option<Vec<mobile.bridge.SandboxWaiting>> = .None
+            let timer = std.time.Timer.start()
+            while (counted is .None || waits is .None) && timer.elapsed_ms() < PATIENCE_MS {
+                match s.next("the counts") {
+                    .Counts { sandbox, counts } => if sandbox == "sbx_1" && counts.more == 16 && counts.running && counts.messages == .Some(4) && counts.workspace is .Some(_) { counted = .Some(counts.clone()) }
+                    .Waiting { sandboxes } => if !sandboxes.is_empty() { waits = .Some(sandboxes.clone()) }
+                    _ => {}
+                }
+            }
+            let bar = counted ?? std.Default.default<mobile.bridge.BarCounts>()
+            // The waiting card and the automation wake held for an owner's yes.
+            assert bar.agents == 2
+            assert bar.workspace == .Some(26)
+            // Two unread threads, a contact request and a contact's task held for an Allow.
+            assert bar.messages == .Some(4)
+            // Nothing of the repository's runs, but a program on one of the owner's computers does.
+            assert bar.running
+            // Every row somebody owes that the phone has words for, the messages aside: they are the Messages tile's.
+            assert bar.more == 16
+            // The computer seen through its two sides answers; the one away does not.
+            assert bar.live == .Some(1)
+            assert bar.when_away == .Some(mobile.bridge.WhenAway { carry_on: false, after_minutes: 30, defer: false, left_at: .None })
+            // More's "Needs you" is the daemon's list in its order, less the row only an app on a computer can mend.
+            assert bar.needs.map({ row => row.kind }) == [
+                .Disk, .Gpu, .Away, .Uninstalled, .Unlinked, .CiDiskStopped, .Backup, .NoAccount, .Rebuild, .Apply, .Building, .Proposal, .MovedExtension, .Extensions, .Sync,
+                .NoRemote, .Ports, .UpdateReady, .Access, .Unread, .Contacts,
+            ]
+            let noted: Vec<mobile.bridge.NeedsKind> = [row.kind for row in bar.needs if !row.owed]
+            assert noted == [.Building, .Ports, .UpdateReady]
+            assert bar.needs.len() > 5 && bar.needs[5].subject == .Some("rig") && bar.needs[5].detail == .Some("C:")
+            assert bar.needs[5].bytes == .Some(48_000_000_000.0)
+            assert waits == .Some([mobile.bridge.SandboxWaiting { sandbox: "sbx_other", needs_you: .Some(3), working: .Some(2), asleep: false }])
+            // The open sandbox is counted by its own bar, never asked here.
+            assert s.fake.count("/sbx_1/agents/attention/mine") == 0
+
+            // The moon says the owner is leaving. The setting is read fresh and written back with only that added and nothing else sent, and the
+            // moon hears it at once.
+            s.fake.on("POST", "/sbx_1/settings/patch", json(r#"{"ok":true}"#))
+            let before = now().at.to_f64()
+            let call = s.begin(.Leave { leaving: true })
+            let moved = s.until("the moon") { event => event is .Counts { counts, .. } && counts.when_away is .Some(away) && away.left_at is .Some(_) }
+            assert moved is .Counts { counts, .. } && counts.when_away is .Some(away) && away.left_at is .Some(at) && at >= before
+            let _ = s.until("the write") { event => event == .Reply { id: call, outcome: .Done } }
+            let written = s.fake.asked("/sbx_1/settings/patch")
+            assert written.len() == 1
+            let patch = jsonx.decode<std.json.Value>(written[0].body) ?? .Null
+            let away: std.json.Value = if patch.get_view("whenAway") is .Some(away) { away.to_owned() } else { .Null }
+            assert away.get_view("leftAt") is .Some(at) && at.as_u64() is .Some(_)
+            let served = jsonx.decode<std.json.Value>(settings) ?? .Null
+            let kept: std.json.Value = if served.get_view("whenAway") is .Some(kept) { kept.to_owned() } else { .Null }
+            assert jsonx.encode(with_member(away, "leftAt", .None)) == jsonx.encode(with_member(kept, "leftAt", .None))
+
+            // Out of sight nothing more is asked.
+            assert s.call(.Visible { visible: false }) == .Done
+            let _ = s.during(50 * MILLI)
+            let asked = s.fake.count("/sbx_other/agents/attention/mine")
+            let _ = s.during(200 * MILLI)
+            assert s.fake.count("/sbx_other/agents/attention/mine") == asked
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a daemon that does not judge what needs the reader is asked nothing of it" {
+    provide { Props.Real } {
+        let hello = jsonx.encode(with_member(jsonx.decode<std.json.Value>(sample_of("events", "SystemEventSchema", "hello"))?, "rawRoutes", .Some(jsonx.decode<std.json.Value>(r#"["GET /s2s/threads"]"#)?)))
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1"])
+            s.daemon("sbx_1", [])
+            s.fake.on("GET", "/sbx_1/events", streaming([hello, HEARTBEAT]))
+            let _ = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
+            let _ = s.begin(.Visible { visible: true })
+            let _ = s.until("the counts") { event => event is .Counts { counts, .. } && counts.needs == mobile.counts.for_older_daemon() && counts.more == 0 }
+            assert s.fake.count("/sbx_1/system/needs-you") == 0
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+priv fn row(id: str, seen: bool, address: bool) -> mobile.wire.SandboxSummary {
+    mobile.wire.SandboxSummary {
+        id: id.clone(), name: id.clone(), provided_address: false
+        daemon_url: if address { .Some("https://d.test") } else { .None }
+        last_seen_at: if seen { .Some("2026-12-01T00:00:00.000Z") } else { .None }
+    }
+}
+
+test "asks every sandbox that checked in but the open one" {
+    let asked = others([row("open", true, true), row("other", true, true), row("unfinished", false, true), row("nowhere", true, false)], .Some("open"))
+    assert asked.map({ one => one.id.clone() }) == ["other"]
+}

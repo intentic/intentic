@@ -1,0 +1,21 @@
+/// A PowerShell script as it is handed to `powershell.exe`: `-EncodedCommand`, never a quoted command line.
+///
+/// A script passed as `-Command <text>` goes through Windows' command-line quoting and then PowerShell's own, and a
+/// quote or a newline in it does not survive both. The encoded form is opaque to either.
+namespace docker_host.powershell
+
+/// A PowerShell script as the argument `-EncodedCommand` wants: UTF-16LE, base64.
+pub fn encoded(script: str) -> str {
+    let bytes: Vec<u8> = []
+    for unit in std.utf16.utf8_to_utf16(script) {
+        bytes.push(unit.to_u8())
+        bytes.push((unit >> 8).to_u8())
+    }
+    std.enc.base64_str(bytes, .Standard)
+}
+
+/// Everything after `powershell.exe` for one non-interactive run of `script`: no profile, no execution policy in the
+/// way (scoped to this process, as the setup one-liner's own bypass is), and the script encoded.
+pub fn args(script: str) -> Vec<str> {
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded(script)]
+}

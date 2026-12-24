@@ -1,0 +1,118 @@
+/// Where a peer may be reached (RFC 8445, 5.1), and how a session description writes it (RFC 8839, 5.1).
+namespace rtc.ice
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Host, PeerReflexive, ServerReflexive, Relayed }
+
+pub struct Candidate {
+    pub kind: Kind
+    pub address: std.sys.SocketAddr
+    /// The socket behind it, which is the address itself for a host candidate.
+    pub base: std.sys.SocketAddr
+    pub priority: u32
+    pub foundation: str = "1"
+    pub ufrag: Option<str> = .None
+}
+
+/// The user name fragment and the password one side checks the other with.
+pub struct Credentials { pub ufrag: str, pub password: str }
+
+/// Fresh ones, of more randomness than ICE asks for (24 and 128 bits).
+pub fn Credentials.random() -> Credentials needs { awslc.Native } {
+    Credentials { ufrag: ice_chars(16), password: ice_chars(24) }
+}
+
+priv fn ice_chars(count: u64) -> str needs { awslc.Native } {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    let bytes: Vec<u8> = Vec.filled(count, 0u8)
+    // The system's randomness does not fail once it has started.
+    assert (try awslc.random_into(mut bytes)).is_ok()
+    // 64 characters, so six bits of each byte pick one evenly.
+    for i in 0..count { bytes[i] = alphabet[(bytes[i] & 63).to_u64()] }
+    bytes.into_str() ?? ""
+}
+
+/// The type preferences RFC 8445 recommends (5.1.2.2).
+priv fn type_preference(kind: Kind) -> u32 {
+    match kind {
+        .Host => 126,
+        .PeerReflexive => 110,
+        .ServerReflexive => 100,
+        .Relayed => 0,
+    }
+}
+
+/// RFC 8445, 5.1.2.1, for the only component there is: RTP and RTCP share it.
+priv fn priority_of(kind: Kind, preference: u32) -> u32 { (type_preference(kind) << 24) | (preference << 8) | 255 }
+
+/// How much one address is wanted over another of its kind: the first of a kind and family most, IPv6 before IPv4.
+priv fn local_preference(kind: Kind, v6: bool, before: u32) -> u32 {
+    let first: u32 = match kind {
+        .Host => 65_535,
+        .PeerReflexive => 49_151,
+        .ServerReflexive => 32_767,
+        .Relayed => 16_383,
+    }
+    first - (if v6 { 0 } else { 1 }) - 2 * std.num.min(before, 8000)
+}
+
+/// The same for candidates of one kind and base, and only for them.
+priv fn foundation_of(kind: Kind, base: std.sys.SocketAddr) -> str {
+    let text = "${type_preference(kind)} ${base.ip().text()}"
+    "${std.hash.crc32(text)}"
+}
+
+/// The value of an `a=candidate` line, and of a browser's `RTCIceCandidate.candidate`.
+pub fn Candidate.text(c: Candidate) -> str {
+    let kind = match c.kind {
+        .Host => "host",
+        .PeerReflexive => "prflx",
+        .ServerReflexive => "srflx",
+        .Relayed => "relay",
+    }
+    let out = "candidate:${c.foundation} 1 udp ${c.priority} ${c.address.ip().text()} ${c.address.port()} typ $kind"
+    // What is behind a mapped address is nobody's business, but the grammar wants an address there.
+    if !(c.kind is .Host) { out.push(if c.address.is_v6() { " raddr :: rport 0" } else { " raddr 0.0.0.0 rport 0" }) }
+    if c.ufrag is .Some(ufrag) { out.push(" ufrag $ufrag") }
+    out
+}
+
+/// Reads that text. None for what is no candidate here: another component, TCP, a name instead of an address (which is
+/// how a browser hides its own), an address nobody can be at.
+pub fn parse_candidate(text: str) -> Option<Candidate> {
+    if text.len() > 1024 { return .None }
+    let rest: view str = std.text.trim_view(text)
+    if rest.starts_with("a=") { rest = rest[2..] }
+    if !rest.starts_with("candidate:") { return .None }
+    let words = rest[10..].split_whitespace()
+    if words.len() < 8 || words[1] != "1" || !words[2].eq_ignore_ascii_case("udp") || words[6] != "typ" { return .None }
+    let priority = (try words[3].parse_u64()).ok()?
+    let port = (try words[5].parse_u64()).ok()?
+    let ip = (try std.sys.IpAddr.parse(words[4])).ok()?
+    if priority > 0xffff_ffff || port > 65_535 || words[0].len() > 256 { return .None }
+    let address = std.sys.SocketAddr.from_ip(ip, port.to_u16())
+    if !can_be_reached(address) { return .None }
+    let kind: Kind = match words[7] {
+        "host" => .Host,
+        "srflx" => .ServerReflexive,
+        "prflx" => .PeerReflexive,
+        "relay" => .Relayed,
+        _ => return .None,
+    }
+    let candidate = Candidate { kind, address, base: address, priority: priority.to_u32(), foundation: words[0].clone() }
+    let at: u64 = 8
+    while at + 1 < words.len() {
+        if words[at] == "ufrag" { candidate.ufrag = .Some(words[at + 1].clone()) }
+        at += 2
+    }
+    .Some(candidate)
+}
+
+/// A peer's own word for where it is may not make us send to port 0, to nowhere, or to a group.
+priv fn can_be_reached(address: std.sys.SocketAddr) -> bool {
+    if address.port() == 0 { return false }
+    match address.ip() {
+        .V4(ip) => ip.bits() != 0 && ip.bits() < 0xe000_0000,
+        .V6(ip) => ip != std.sys.Ipv6Addr.UNSPECIFIED && (ip.hi >> 56) != 0xff,
+    }
+}

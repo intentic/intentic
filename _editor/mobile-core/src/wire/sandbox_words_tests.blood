@@ -1,0 +1,62 @@
+/// Another sandbox's words, held to the web's answers.
+namespace mobile.wire
+
+@derive(jsonx.Json)
+struct GoldenWords {
+    title: Option<str>
+    from: str
+    sandbox: SandboxSender
+}
+
+@derive(jsonx.Json)
+struct GoldenCase {
+    prompt: str
+    words: Option<GoldenWords>
+}
+
+@derive(jsonx.Json)
+struct Golden { cases: Vec<GoldenCase> }
+
+test "reads every opening the golden file holds as the web does" {
+    provide { std.sys.Host } {
+        let golden: Golden = jsonx.from_value<Golden>(read_json("_shared/sandbox-contract/golden/sandbox-words.json")?)?
+        assert golden.cases.len() > 10
+        for one in golden.cases {
+            let read: Option<AgentWords> = words_of(one.prompt)
+            if one.words is .Some(want) {
+                assert read is .Some(got) && got.title == want.title && got.from == want.from && got.sandbox == .Some(want.sandbox.clone())
+            } else {
+                assert read == .None
+            }
+        }
+    }
+}
+
+test "a name holding the words after it ends at the last place they fit" {
+    let words: Option<AgentWords> = words_of("Follow-up from the contact \"lab\" (north) \"b\" (b.example.com):\n\nGo on.\n\nThe rules hold.")
+    let .Some(words) = words else { assert false; return }
+    assert words.title == .Some("lab\" (north) \"b")
+    assert words.from == "b.example.com"
+}
+
+test "keeps the row's place moment and rewind point and lets go of who typed it" {
+    let text: str = "Follow-up from the contact \\\"intentic\\\" (sandbox-1.example.com):\\n\\nCarry on.\\n\\nThe rules hold."
+    let row: TranscriptRow = jsonx.decode<TranscriptRow>("{\"role\":\"user\",\"text\":\"$text\",\"run\":\"r1\",\"messageId\":\"m1\",\"sentAt\":1000,\"rewindIndex\":4,\"checkpointId\":\"c1\",\"speaker\":{\"kind\":\"program\",\"token\":\"intentic (contact)\"}}")?
+    let want: str = "{\"role\":\"notice\",\"text\":\"Message from the sandbox \\\"intentic\\\".\",\"run\":\"r1\",\"messageId\":\"m1\",\"openedAt\":1000,\"rewindIndex\":4,\"checkpointId\":\"c1\",\"agentWords\":{\"kind\":\"peer\",\"from\":\"sandbox-1.example.com\",\"title\":\"intentic\",\"sandbox\":{\"sent\":\"followUp\",\"address\":\"sandbox-1.example.com\"},\"sent\":\"$text\"}}"
+    assert jsonx.encode<std.json.Value>(jsonx.to_value<TranscriptRow>(as_read(row))) == jsonx.encode<std.json.Value>(jsonx.decode<std.json.Value>(want)?)
+}
+
+test "leaves a person's own words alone even word for word the same" {
+    let text: str = "Follow-up from the contact \\\"intentic\\\" (sandbox-1.example.com):\\n\\nCarry on.\\n\\nThe rules hold."
+    for own in [
+        "{\"role\":\"user\",\"text\":\"$text\",\"speaker\":{\"kind\":\"person\",\"email\":\"ada@example.com\"}}",
+        "{\"role\":\"user\",\"text\":\"$text\",\"speaker\":{\"kind\":\"sandbox\"}}",
+        "{\"role\":\"assistant\",\"text\":\"$text\"}",
+    ] {
+        assert as_read(jsonx.decode<TranscriptRow>(own)?) == jsonx.decode<TranscriptRow>(own)?
+    }
+}
+
+test "a line no name could make is not read at all" {
+    assert words_of("Follow-up from the contact \"${std.text.repeat("\" (", 400_000)}):") == .None
+}

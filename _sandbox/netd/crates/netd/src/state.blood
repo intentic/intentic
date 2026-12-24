@@ -1,0 +1,103 @@
+/// All that netd is to its event loop: every part of it, each with a file of its own, side by side. `netd.program` moves it.
+namespace netd.state
+
+/// Everything the loop's own thread may use.
+pub bundle All = { reactor.System, quic.Native, awslc.Native, std.sys.Fs, std.sys.Env, std.sys.Process, std.Log, netd.native.Native }
+
+pub linear struct Netd {
+    pub places: netd.startup.Places
+    /// Node's command line, and what it is told beside netd's own environment.
+    pub command: Vec<std.bytes.Bytes>
+    pub environment: Vec<str>
+    /// What Node last said netd listens on and serves.
+    pub config: Option<netd_wire.ListenConfig> = .None
+    pub link: netd.link.Link
+    pub ports: netd.listen.Ports = netd.listen.Ports.new()
+    /// The hosts of ports that are being looked up.
+    pub names: Vec<(reactor.Stream, netd.listen.Unresolved)> = []
+    pub tls: netd.tls.Tls
+    pub pools: netd.connect.Pools
+    pub previews: netd.previews.Previews
+    pub proxy: netd.proxy.Proxy = netd.proxy.Proxy.new()
+    pub devices: netd.uplinks.Uplinks
+    pub runners: netd.uplinks.Uplinks
+    pub parent: netd.parent.ParentUplink = netd.parent.ParentUplink.new()
+    pub lanes: netd.lanes.Lanes
+    pub quic: netd.quic_lane.QuicLane
+    pub vitals: netd.vitals.Vitals
+    pub children: netd.children.Children
+    pub terminals: netd.term.sockets.Sockets
+    pub supervisor: netd.supervise.Supervisor
+    pub start: Start
+    pub desk: netd.feed.desk.Desk = netd.feed.desk.Desk.new()
+    /// What the feed is asked by number, and what the Node on the link calls it. Another Node's questions are its own.
+    pub counting: Vec<(u32, u32)> = []
+    pub counted: u32 = 0
+    pub helpers: netd.helpers.Helpers
+    /// How netd ends, once Node has.
+    pub over: Option<i32> = .None
+    pub leaving: Leaving = Leaving {}
+}
+
+/// Node's start of now, as the way back from a bad build sees it.
+pub struct Start {
+    /// Whether it runs compiled trees mounted from a checkout, which is when there is a way back.
+    pub mounted: bool
+    /// How many starts there were, so that an answer for one before is told apart.
+    pub number: u64 = 0
+    /// When to start without an answer.
+    pub until: Option<u64> = .None
+    pub gate: netd.gate.Gate
+    /// What the trees held at its start, and whether it runs the kept build instead.
+    pub build: Option<netd.builds.Build> = .None
+    pub on_kept: bool = false
+    /// The last one that ended had been ready.
+    pub was_ready: bool = false
+    /// When the witness was asked about it.
+    pub looked: Option<u64> = .None
+}
+
+/// netd's own end: the far ends are told, and what is still to be written down is.
+@derive(Copy)
+pub struct Leaving {
+    /// It was asked to stop.
+    pub asked: bool = false
+    pub until: Option<u64> = .None
+    pub written: bool = false
+}
+
+pub fn Netd.open(
+    mut l: reactor.Loop<netd.who.Who, netd.who.Told>, invocation: netd.startup.Invocation, places: netd.startup.Places, identity: tunnel.Identity, move children: netd.children.Children, move tls: netd.tls.Tls, leaves: Option<netd.cgroup.Leaves>,
+    is_mounted: bool, move helpers: netd.helpers.Helpers,
+) -> Netd needs { All } {
+    let container: str = if leaves is .Some(found) { found.container.clone() } else { netd.cgroup.CGROUP_ROOT }
+    Netd {
+        places: places.clone(),
+        command: invocation.node.clone(),
+        environment: netd.startup.environment(places, identity.instance),
+        link: netd.link.Link.open(mut l, places.control),
+        tls: move tls,
+        pools: netd.connect.Pools.new(places.http),
+        previews: netd.previews.Previews.new(a_key()),
+        devices: netd.uplinks.Uplinks.new(.Device, places.devices),
+        runners: netd.uplinks.Uplinks.new(.Runner, ""),
+        lanes: netd.lanes.Lanes.new(identity),
+        quic: netd.quic_lane.QuicLane.new(identity),
+        vitals: netd.vitals.Vitals.new(container, l.now()),
+        terminals: netd.term.sockets.begin(mut l, mut children),
+        children,
+        supervisor: netd.supervise.Supervisor.new(netd.supervise.Container { cgroup: container, holds_restarts: places.own }),
+        start: Start { mounted: is_mounted, gate: netd.gate.Gate.new(places.http) },
+        helpers: move helpers,
+    }
+}
+
+/// A key for a map whose keys strangers pick. Without randomness, which never happens, they can make it slow and no more.
+priv fn a_key() -> std.crypto.SipKey needs { std.sys.Random } { (try std.crypto.SipKey.random()).ok() ?? std.crypto.SipKey.from_bytes([7; 16]) }
+
+pub fn Netd.close(move n: Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { All } {
+    let Netd { tls, quic, helpers, .. } = move n
+    quic.close(mut l)
+    tls.close()
+    helpers.close()
+}

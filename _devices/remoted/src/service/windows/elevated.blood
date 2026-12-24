@@ -1,0 +1,269 @@
+/// Starting a program as the signed-in person's administrator: with their own elevated token, in the session on the
+/// computer's screen, which is what clicking Yes on a UAC prompt gives (their profile, their HKCU and %APPDATA%, any window
+/// on their desktop).
+namespace remoted.service.windows
+
+priv const ADMIN: str = "remoted::service::windows::admin"
+
+/// Enables what starting a process as another user takes on the helper's own token (it is SYSTEM's, which holds each of
+/// them): asking for a session's token needs SeTcbPrivilege, starting a process with one the other two. Once, at the start.
+pub fn enable_privileges() needs { Native, terminals.Native, std.Log } {
+    let token: u64 = 0
+    let code: u32 = Native.token_own(1, mut token)
+    if code != 0 {
+        remoted.log.warn(ADMIN, "administrator runs: this helper's token: ${Failed { code }.said()}; starting a command may fail")
+        return
+    }
+    defer Native.close(token)
+    let missing: str = ""
+    for name in ["SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege"] {
+        if Native.token_enable(token, wide(name)) == 0 { continue }
+        if !missing.is_empty() { missing.push(", ") }
+        missing.push(name)
+    }
+    if !missing.is_empty() {
+        remoted.log.warn(ADMIN, "administrator runs: this helper could not enable $missing; starting a command may fail")
+    }
+}
+
+priv fn start_failed(why: str) -> remoted.service.admin.NotRan { remoted.service.admin.NotRan { reason: .StartFailed, why: why.clone() } }
+
+/// The signed-in person's administrator token in `session`, as a primary token of its own: the linked (elevated) one of a
+/// UAC split token, else theirs when it is already an administrator's.
+priv fn elevated_token(session: u32) -> u64 needs { Native, terminals.Native, std.Log } fails { remoted.service.admin.NotRan } {
+    let user: u64 = 0
+    let code: u32 = Native.token_of_session(session, mut user)
+    if code == NO_TOKEN || code == FILE_NOT_FOUND {
+        fail remoted.service.admin.NotRan {
+            reason: .NobodySignedIn,
+            why: "Nobody is signed in on this computer's screen, so there are no administrator rights to run it with: sign in at the computer first.",
+        }
+    }
+    if code != 0 { fail start_failed("Windows did not give the signed-in person's token to the service: ${Failed { code }.said()}.") }
+    defer Native.close(user)
+    let elevated: u64 = elevated_of(user)?
+    defer if elevated != user { Native.close(elevated) }
+    let primary: u64 = 0
+    code = Native.token_primary(elevated, mut primary)
+    if code != 0 {
+        fail start_failed("Windows did not let the signed-in person's administrator token start a program: ${Failed { code }.said()}.")
+    }
+    // Its windows belong on this session's desktop, whatever session the linked token said.
+    let theirs: u32 = 0
+    let is_told: bool = Native.token_session(primary, mut theirs) == 0
+    if is_told && theirs == session { return primary }
+    let was: str = if is_told { "Some($theirs)" } else { "None" }
+    remoted.log.info(ADMIN, "administrator runs: the elevated token is in session $was; moved to $session")
+    code = Native.token_move(primary, session)
+    if code != 0 {
+        Native.close(primary)
+        fail start_failed("Windows did not let the administrator token into session $session: ${Failed { code }.said()}.")
+    }
+    primary
+}
+
+/// The token that holds a signed-in person's administrator rights: `user` itself, or its elevated other half.
+priv fn elevated_of(user: u64) -> u64 needs { Native, terminals.Native } fails { remoted.service.admin.NotRan } {
+    let kind: u32 = 0
+    let code: u32 = Native.token_elevation(user, mut kind)
+    if code == 0 && kind == LIMITED {
+        let linked: u64 = 0
+        let asked: u32 = Native.token_linked(user, mut linked)
+        if asked != 0 { fail start_failed("Windows did not give the signed-in person's administrator token: ${Failed { code: asked }.said()}.") }
+        return linked
+    }
+    if code == 0 && kind == FULL { return user }
+    // No UAC split: an administrator's token is one whole.
+    let is: u32 = 0
+    if code == 0 { code = Native.token_is_administrator(user, mut is) }
+    if code != 0 {
+        fail start_failed("Windows did not say whether the signed-in person is an administrator: ${Failed { code }.said()}.")
+    }
+    if is != 0 { return user }
+    fail remoted.service.admin.NotRan {
+        reason: .NotAdministrator,
+        why: "The account signed in on this computer's screen is not an administrator, so there are no administrator rights to run it with.",
+    }
+}
+
+/// `Native.token_elevation`'s answers for the two halves of a UAC split token.
+priv const FULL: u32 = 2
+priv const LIMITED: u32 = 3
+
+/// The folders a run's PowerShell must come from: Windows PowerShell's and PowerShell's under Program Files, each of which
+/// only an administrator can change (so a program of the user cannot stand its own pwsh.exe there).
+pub fn powershell_folders() -> Vec<str> needs { Native } {
+    let root: str = (try known_folder(.Windows)).ok() ?? "C:\\Windows"
+    let files: str = (try known_folder(.ProgramFiles)).ok() ?? "C:\\Program Files"
+    let out: Vec<str> = []
+    for folder in ["$root\\System32\\WindowsPowerShell", "$root\\SysWOW64\\WindowsPowerShell", "$files\\PowerShell"] {
+        out.push(real_path(folder) ?? folder.clone())
+    }
+    out
+}
+
+/// What a run is started with, all of it settled.
+struct Plan {
+    /// The file itself, every link followed: the one that was looked at is the one that runs.
+    program: str
+    /// How messages name it, and its own argv[0].
+    shown: str
+    line: str
+    folder: Option<str>
+}
+
+/// Where the program is and how it is run, from the person's environment.
+fn plan(command: remoted.service.admin.Command, environment: [u16], folders: [str]) -> Plan needs { Native, std.sys.Fs } fails { remoted.service.admin.NotRan } {
+    let folder: Option<str> = if command.cwd is .Some(_) { command.cwd.clone() } else { remoted.service.command_line.env_block_var(environment, "USERPROFILE") }
+    let path: Option<str> = remoted.service.command_line.env_block_var(environment, "Path")
+    let app: Option<str> = remoted.service.command_line.resolve_program(command.program, folder, path, |file: str| is_there(file))
+    // PowerShell from its own folders only: the grant covers the script, the folder is what keeps the program Windows'.
+    let real: Option<str> = if app is .Some(file) { real_path(file) } else { .None }
+    let shown: str = app.clone() ?? command.program.clone()
+    if real is .Some(program) && remoted.service.command_line.is_inside(program, folders) {
+        let line: str = try { remoted.service.command_line.command_line(shown, command.args)? } catch {
+            remoted.service.command_line.Unsayable { why } => fail start_failed("$why."),
+        }
+        return Plan { program: program.clone(), shown, line, folder }
+    }
+    fail remoted.service.admin.NotRan {
+        reason: .Refused,
+        why: "$shown is not PowerShell from Windows' own folder or Program Files, which only an administrator can change",
+    }
+}
+
+/// Anything but a folder (an app execution alias such as winget's is a reparse point, not a file).
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } {
+    let found = try std.sys.Fs.stat(path)
+    found.ok() is .Some(meta) && !(meta.kind is .Dir)
+}
+
+/// A program that was made and does not run yet, in its job, with this process's ends of its outputs.
+pub linear struct Run {
+    pub pid: u32
+    process: u64
+    thread: u64
+    job: u64
+    follower: u64
+    stdout: Pipe
+    stderr: Pipe
+    /// When the program ended.
+    ended: Option<u64> = Option.None
+}
+
+/// Starts `command` with the signed-in person's administrator token in `session`, suspended and in a job of its own, its
+/// stdin NUL and its outputs on pipes to this process. `keys` is the first of three: its end's, and its two outputs'.
+pub fn Run.start(port: Port, keys: u64, session: u32, command: remoted.service.admin.Command) -> Run needs { Machine } fails { remoted.service.admin.NotRan } {
+    let token: u64 = elevated_token(session)?
+    defer Native.close(token)
+    let environment: Vec<u16> = try { units_from(|mut out: [u16], mut used: u32| -> u32 { Native.token_environment(token, mut out, mut used) })? } catch {
+        Failed { code } => fail start_failed("Windows did not make the signed-in person's environment: ${Failed { code }.said()}."),
+    }
+    let plan: Plan = plan(command, environment, powershell_folders())?
+    Run.of_plan(port, keys, token, plan, environment)?
+}
+
+/// `start`, once who runs what is settled.
+fn Run.of_plan(port: Port, keys: u64, token: u64, plan: Plan, environment: [u16]) -> Run needs { Machine } fails { remoted.service.admin.NotRan } {
+    // One with no limits, which ends nothing when it closes: what the run leaves behind on purpose stays.
+    let job: u64 = 0
+    let code: u32 = Native.job(0, mut job)
+    if code != 0 { fail plan.not_started("a job object", code) }
+    let stdout: ToChild = try { Pipe.to_child(port, keys + 1, false)? } catch {
+        Failed { code } => {
+            Native.close(job)
+            fail plan.not_started("its stdout", code)
+        },
+    }
+    let stderr: ToChild = try { Pipe.to_child(port, keys + 2, false)? } catch {
+        Failed { code } => {
+            Native.close(job)
+            close_unused(move stdout)
+            fail plan.not_started("its stderr", code)
+        },
+    }
+    let started = try plan.make(token, environment, stdout.child, stderr.child, job)
+    let made: Started = match started {
+        .Ok(made) => made,
+        .Err(why) => {
+            Native.close(job)
+            close_unused(move stdout)
+            close_unused(move stderr)
+            fail why
+        },
+    }
+    // The program holds its own ends now.
+    let ToChild { pipe: out, child: out_end } = move stdout
+    let ToChild { pipe: err, child: err_end } = move stderr
+    Native.close(out_end)
+    Native.close(err_end)
+    let run: Run = Run { pid: made.pid, process: made.process, thread: made.thread, job, follower: 0, stdout: move out, stderr: move err }
+    let follower: u64 = 0
+    code = Native.follow(port.raw, run.process, keys, mut follower)
+    run.follower = follower
+    if code != 0 {
+        run.end()
+        run.close()
+        fail plan.not_started("its end could not be waited for", code)
+    }
+    run.stdout.read_on()
+    run.stderr.read_on()
+    run
+}
+
+priv fn Plan.not_started(p: Plan, what: str, code: u32) -> remoted.service.admin.NotRan needs { terminals.Native } {
+    start_failed("Windows could not start ${p.shown} as administrator ($what): ${Failed { code }.said()}.")
+}
+
+/// Makes the process, suspended and in `job`.
+priv fn Plan.make(p: Plan, token: u64, environment: [u16], stdout: u64, stderr: u64, job: u64) -> Started needs { Native, terminals.Native, std.Log } fails { remoted.service.admin.NotRan } {
+    let nul: u64 = 0
+    let code: u32 = Native.nothing(mut nul)
+    if code != 0 { fail p.not_started("its stdin", code) }
+    defer Native.close(nul)
+    let made: [u64; 3] = [0; 3]
+    let given: [u64; 4] = [token, nul, stdout, stderr]
+    let folder: Vec<u16> = if p.folder is .Some(path) { wide(path) } else { [] }
+    // Out of the helper's job (which ends with the service): the command is the person's own, and outlives a helper started
+    // again elsewhere. A helper in a job that allows no breaking away (one run by hand) keeps it in its job.
+    code = Native.start_as(given, wide(p.program), wide(p.line), environment, folder, [], AWAY_FROM_JOB, mut made)
+    if code == ACCESS_DENIED {
+        code = Native.start_as(given, wide(p.program), wide(p.line), environment, folder, [], 0, mut made)
+        if code == 0 { remoted.log.info(ADMIN, "administrator runs: this helper's job lets nothing break away; the run stays in it") }
+    }
+    if code != 0 { fail p.not_started("CreateProcessAsUser", code) }
+    code = Native.job_take(job, made[0])
+    if code != 0 {
+        // Nothing could end what it starts then.
+        let _ = Native.end(made[0])
+        Native.close(made[0])
+        Native.close(made[1])
+        fail p.not_started("its job object", code)
+    }
+    Started { process: made[0], thread: made[1], job, pid: made[2].to_u32() }
+}
+
+/// `Native.start_as`'s flag for a process outside this one's job.
+priv const AWAY_FROM_JOB: u32 = 1
+
+/// Lets it run.
+pub fn Run.resume(mut r: Run) needs { Native } fails { Failed } {
+    let code: u32 = Native.resume(r.thread)
+    Native.close(r.thread)
+    r.thread = 0
+    check(code)?
+}
+
+/// Ends the program and everything it started.
+pub fn Run.end(r: Run) needs { Native } { let _ = Native.job_end(r.job) }
+
+/// Lets go of it. What it started in the background keeps running.
+pub fn Run.close(move r: Run) needs { Native } {
+    let Run { process, thread, job, follower, stdout, stderr, .. } = move r
+    Native.unfollow(follower)
+    stdout.close()
+    stderr.close()
+    Native.close(thread)
+    Native.close(process)
+    Native.close(job)
+}

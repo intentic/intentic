@@ -1,0 +1,70 @@
+/// What the kept sandboxes survive: an outage, a page in front of the platform, and a list from another database never sign the app out or
+/// empty its sandboxes. The platform's own word does.
+namespace mobile
+
+priv const UNAUTHORIZED: str = r#"{"defined":false,"code":"UNAUTHORIZED","status":401,"message":"Unauthorized"}"#
+
+/// The platform as it answers from now on.
+priv fn Stage.answers(s: Stage, list: Reply, identity: Reply) {
+    s.fake.on("GET", "/rpc/sandbox/list", list)
+    s.fake.on("GET", "/api/identity", identity)
+}
+
+priv fn identity(name: str) -> Reply { json("{\"identity\":\"$name\",\"since\":\"2026-10-02T08:00:00.000Z\"}") }
+
+priv fn signed_out(seen: [mobile.bridge.Event]) -> bool {
+    for event in seen { if event is .Session { state: .SignedOut } { return true } }
+    false
+}
+
+/// The sandboxes the last word about them drew, by id; `None` when there was none.
+priv fn drawn(seen: [mobile.bridge.Event]) -> Option<Vec<str>> {
+    let last: Option<Vec<str>> = .None
+    for event in seen { if event is .Sandboxes { sandboxes, .. } { last = .Some(sandboxes.map({ row => row.id.clone() })) } }
+    last
+}
+
+test "only the platform's own word signs out or forgets a sandbox" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1", "sbx_2"])
+            // Nobody is vouched for, so the open sandbox's link only ever retries.
+            s.fake.on("POST", "/rpc/sandbox/identity-assertion", refusal(503, ""))
+            let both: Vec<str> = ["sbx_1", "sbx_2"]
+            let (outcome, seen) = s.ask(.SignInWithGoogle { id_token: "google-id-token" })
+            assert outcome == .Done
+            assert drawn(seen) == .Some(both.clone())
+
+            // An outage, a proxy's page in a 200 and in a 401: each is an error, and nothing kept goes.
+            for list in [refusal(503, ""), page(200), page(401), json("")] {
+                s.answers(list, refusal(503, ""))
+                let (outcome, seen) = s.ask(.RefreshSandboxes)
+                assert outcome is .Failed { .. }
+                assert !signed_out(seen)
+                assert drawn(seen) is .None
+            }
+            // An empty list from another database, or from one that cannot say which it is, is a reset: the rows stay.
+            for named in [identity("db-2"), page(200)] {
+                s.answers(listing([]), named)
+                let (outcome, seen) = s.ask(.RefreshSandboxes)
+                assert outcome == .Done
+                assert drawn(seen) == .Some(both.clone())
+            }
+            // The database the rows came from: a row its list lacks is gone.
+            s.answers(listing([s.sandbox("sbx_1")]), identity("db-1"))
+            let (gone, fewer) = s.ask(.RefreshSandboxes)
+            assert gone == .Done
+            assert drawn(fewer) == .Some(["sbx_1"])
+            // The platform's own refusal ends the session, and with it everything kept.
+            s.answers(refusal(401, UNAUTHORIZED), identity("db-1"))
+            let (last, end) = s.ask(.RefreshSandboxes)
+            assert last is .Failed { .. }
+            assert signed_out(end)
+            assert drawn(end) == .Some([])
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

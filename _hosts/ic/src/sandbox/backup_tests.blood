@@ -1,0 +1,126 @@
+namespace ic.sandbox.backup
+
+const DAY: u64 = 24 * 60 * 60 * 1000
+
+test "a background backup waits for a day for disk and for any swap" {
+    assert auto_skip(.None, DAY, false, false, .None) is .None
+    assert auto_skip(.Some(0), DAY, false, false, .None) is .None
+    assert auto_skip(.Some(DAY / 2), DAY, false, false, .None) is .Some(_)
+    assert auto_skip(.None, DAY, true, false, .None) is .Some(_)
+    assert auto_skip(.None, DAY, false, true, .None) is .Some(_)
+    // A stamp from a clock that was ahead is a backup of just now.
+    assert auto_skip(.Some(5 * DAY), DAY, false, false, .None) is .Some(_)
+}
+
+test "a stopped sandbox is backed up once after it ran and then left alone" {
+    let now = 10 * DAY
+    // Never backed up: stopped or not, it goes now.
+    assert auto_skip(.None, now, false, false, .Some(now - DAY)) is .None
+    // It ran after its last backup and has stopped since: one more.
+    assert auto_skip(.Some(now - 2 * DAY), now, false, false, .Some(now - DAY)) is .None
+    // Within the day, the daily rule still holds.
+    assert auto_skip(.Some(now - 3_600_000), now, false, false, .Some(now - 60_000)) is .Some(_)
+    // Backed up after it stopped: nothing changed, however long ago that was.
+    assert auto_skip(.Some(now - 5 * DAY), now, false, false, .Some(now - 6 * DAY)) is .Some(_)
+}
+
+const LOCAL: str = "/home/me/.intentic/backups/abc/repo"
+
+test "an unattended run lacking a remote repositorys credentials backs up here and says so" {
+    let here: ic.sandbox.backup_repo.Location = .Folder { path: "$LOCAL" }
+    let remote: ic.sandbox.backup_repo.Location = .Remote { url: "s3:host/bucket/abc" }
+    let lacking = ["AWS_SECRET_ACCESS_KEY"]
+    // Nothing saved: this machine's disk, nothing to say.
+    assert location_for_run("abc", .None, lacking, LOCAL, .Unattended)? == Chosen { location: here.clone() }
+    // Saved, and everything it needs is here: the saved one.
+    assert location_for_run("abc", .Some(remote.clone()), [], LOCAL, .Unattended)? == Chosen { location: remote.clone() }
+    // Saved, a credential missing, nobody there: this disk, and why.
+    let fell = location_for_run("abc", .Some(remote.clone()), lacking, LOCAL, .Unattended)?
+    assert fell.location == here
+    let why = fell.fell_back ?? ""
+    for part in ["s3:host/bucket/abc", "AWS_SECRET_ACCESS_KEY", "this machine's disk"] { assert why.contains(part) }
+    // A person is stopped, and told which.
+    let stopped = try location_for_run("abc", .Some(remote.clone()), lacking, LOCAL, .Person)
+    let said = if stopped is .Err(e) { e.said.clone() } else { "" }
+    assert said.contains("AWS_SECRET_ACCESS_KEY") && said.contains("--repo default")
+}
+
+test "a size is shown in gigabytes to one decimal" {
+    assert gigabytes(0) == "0.0"
+    assert gigabytes(1_250_000_000) == "1.2"
+    assert gigabytes(12_345_678_901) == "12.3"
+}
+
+const SNAPSHOTS: str = r#"[{"short_id":"1234abcd","time":"2026-12-20T10:00:00Z","tags":["intentic","daily"],"paths":["/src/work"]}]"#
+
+/// A sandbox `sandbox-a` whose own repository holds a backup, on a docker that answers for it.
+priv fn backed_up() needs { bounded.Script, std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+    std.sys.Env.Test.set("HOME", "/home/ada")
+    std.sys.Fs.make_dir_all("/h/backups/sandbox-a/repo/snapshots")?
+    std.sys.Fs.make_dir_all("/h/keys")?
+    ic.files.replace("/h/backups/sandbox-a/repo/config", "{}")?
+    ic.files.replace("/h/keys/backup-sandbox-a.key", "0123")?
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker version", bounded.said("linux"))
+    bounded.Script.on("id -u", bounded.said("1000\n"))
+    bounded.Script.on("id -g", bounded.said("1000\n"))
+    bounded.Script.on("docker ps", bounded.said("intentic-sandbox-sandbox-a\n"))
+}
+
+test "the snapshots kept are listed for a person and for a program" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        backed_up()?
+        bounded.Script.on("docker run", bounded.said("$SNAPSHOTS\n"))
+        list(.Some("sandbox-a"), true)?
+        assert std.sys.Stdio.Capture.stdout_text()?
+            == "[{\"id\":\"1234abcd\",\"tags\":[\"intentic\",\"daily\"],\"time\":\"2026-12-20T10:00:00Z\"}]\n"
+    }
+}
+
+test "a repository folder that is gone is not no backups yet" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        backed_up()?
+        std.sys.Fs.make_dir_all("/usb/repo")?
+        ic.sandbox.backup_repo.save("sandbox-a", .Some(.Folder { path: "/usb/repo" }))?
+        // Never backed up into: an empty folder, and nothing is asked of docker.
+        list(.Some("sandbox-a"), true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "[]\n"
+        ic.files.replace("/h/backups/sandbox-a/last-full-backup", last_full_body(5, "/usb/repo", .None))?
+        let ended = try list(.Some("sandbox-a"), true)
+        assert (if ended is .Err(e) { e.said.clone() } else { "" }).contains("is not mounted")
+        assert !bounded.Script.lines().any({ line => line.starts_with("docker run") })
+    }
+}
+
+test "a repository restic cannot read is said and one it says is not there has no backups" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        backed_up()?
+        bounded.Script.on("docker run", bounded.refused(1, "Fatal: wrong password"))
+        let ended = try list(.Some("sandbox-a"), true)
+        assert (if ended is .Err(e) { e.said.clone() } else { "" }).contains("could not be read")
+        bounded.Script.on("docker run", bounded.refused(10, "Fatal: repository does not exist"))
+        list(.Some("sandbox-a"), true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "[]\n"
+    }
+}
+
+test "a backup here is deleted with its stamp and its key stays" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        backed_up()?
+        ic.files.replace("/h/backups/sandbox-a/last-full-backup", "5")?
+        ic.files.replace("/h/backups/sandbox-a/repo-bytes", "2")?
+        delete_here("sandbox-a", true)?
+        let deleted = std.sys.Stdio.Capture.stdout_text()?
+        assert deleted == "{\"bytes\":2,\"result\":\"deleted\",\"slug\":\"sandbox-a\"}\n"
+        for gone in ["repo", "last-full-backup", "repo-bytes"] {
+            assert !ic.files.exists("/h/backups/sandbox-a/$gone")
+        }
+        assert ic.files.exists("/h/keys/backup-sandbox-a.key")
+        // A stamp that names a repository elsewhere is that one's.
+        ic.files.replace("/h/backups/sandbox-a/last-full-backup", last_full_body(5, "/usb/repo", .None))?
+        delete_here("sandbox-a", true)?
+        assert ic.files.exists("/h/backups/sandbox-a/last-full-backup")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(r#""result":"none""#)
+    }
+}

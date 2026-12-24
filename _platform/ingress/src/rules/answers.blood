@@ -1,0 +1,115 @@
+/// What the edge answers by itself, when no sandbox did.
+///
+/// Its errors are readable by any origin: one constant sentence each, no credential ever accepted on them, nothing about the
+/// reader, so `*` discloses nothing a stranger could not get by dialling the name.
+namespace ingress.answers
+
+/// A whole answer.
+pub struct Reply { pub response: reactor.http1.Response, pub body: str }
+
+fn reply(status: u16, sentence: str) -> Reply {
+    let response: reactor.http1.Response = reactor.http1.Response.new(status)
+    response.headers.append("content-type", b"text/plain; charset=utf-8")
+    Reply { response: move response, body: "$sentence\n" }
+}
+
+/// An answer to an upgrade that is not taken, closing the connection since no keep-alive follows one.
+pub fn refused(status: u16, sentence: str) -> Reply {
+    let made: Reply = reply(status, sentence)
+    made.response.headers.append("connection", b"close")
+    made
+}
+
+/// The same with a verdict. A browser cannot read a failed handshake, so this is for the next request and for a terminal held
+/// open against the box.
+pub fn refused_upgrade(verdict: browser_wire.EdgeVerdict, sentence: str) -> Reply { with_verdict(refused(502, sentence), verdict) }
+
+pub fn with_verdict(move reply: Reply, verdict: browser_wire.EdgeVerdict) -> Reply {
+    let made: Reply = move reply
+    made.response.headers.append(browser_wire.VERDICT_HEADER, verdict.name())
+    made.response.headers.append("access-control-allow-origin", b"*")
+    made.response.headers.append("access-control-allow-methods", b"*")
+    made.response.headers.append("access-control-allow-headers", b"*")
+    made.response.headers.append("access-control-expose-headers", browser_wire.VERDICT_HEADER)
+    made.response.headers.append("access-control-max-age", b"60")
+    made
+}
+
+/// The one edge error a person meets, in a terminal as often as in a browser.
+pub fn sentence(verdict: browser_wire.EdgeVerdict, host: str) -> str {
+    let label: str = relay.label_of(host)
+    match verdict {
+        .UnknownSandbox => "$label no longer exists.",
+        .NoTunnel | .Dropped => "$label is not connected right now.",
+    }
+}
+
+/// 502 rather than 404: the browser's availability flow reads any 5xx as unreachable and wakes the box, and the verdict header
+/// says which kind.
+pub fn unreachable(host: str, verdict: browser_wire.EdgeVerdict) -> Reply {
+    let made: Reply = reply(502, sentence(verdict, host))
+    made.response.headers.append("cache-control", b"no-store")
+    with_verdict(move made, verdict)
+}
+
+/// A request at a wake door of a sandbox that sleeps: its start is under way, and the sender is told when to come back. 503,
+/// since the request was not served and retrying is right; the verdict rides it too, since no tunnel is held yet.
+pub fn waking(host: str, after: u64) -> Reply {
+    let made: Reply = reply(503, "${relay.label_of(host)} is waking up; try again in $after seconds.")
+    made.response.headers.append("retry-after", "$after")
+    made.response.headers.append("cache-control", b"no-store")
+    with_verdict(move made, .NoTunnel)
+}
+
+/// A preflight for a request about to be refused is admitted: it promises nothing, and the refusal it unlocks is readable.
+pub fn preflight(verdict: browser_wire.EdgeVerdict) -> Reply {
+    with_verdict(Reply { response: reactor.http1.Response.new(204), body: "" }, verdict)
+}
+
+/// A CORS preflight must be answered 2xx or the request behind it is never sent, and that request carries the verdict.
+pub fn is_cors_preflight(request: reactor.http1.Request) -> bool {
+    request.method == "OPTIONS" && request.headers.has("access-control-request-method")
+}
+
+/// A tunnel another live copy of its sandbox holds: 409, naming where that copy runs for the refused netd to say.
+pub fn held_by_another(elsewhere: ingress.registry.Elsewhere) -> Reply {
+    let made: Reply = refused(409, "another copy of this sandbox holds its tunnel, on ${tunnel.named_host(elsewhere.host)}")
+    let _ = try made.response.headers.add(tunnel.HOLDER_HEADER, elsewhere.host)
+    made
+}
+
+/// A plain GET of a tunnel door.
+pub fn takes_an_upgrade() -> Reply {
+    let made: Reply = reply(426, "the tunnel door takes a websocket upgrade")
+    made.response.headers.append("upgrade", b"websocket")
+    made
+}
+
+pub fn unnamed() -> Reply { reply(404, "no sandbox is named by this address") }
+
+/// JSON nobody keeps.
+pub fn json(status: u16, body: str) -> Reply {
+    let response: reactor.http1.Response = reactor.http1.Response.new(status)
+    response.headers.append("content-type", b"application/json")
+    response.headers.append("cache-control", b"no-store")
+    Reply { response: move response, body: body.clone() }
+}
+
+/// The 101 to a request for a tunnel, naming what else this edge serves. `None` for one that asks for no WebSocket.
+pub fn switching(request: reactor.http1.Request, transports: [tunnel.Transport]) -> Option<reactor.http1.Response> {
+    let upgrade: str = request.headers.text("upgrade")?
+    let version: [u8] = request.headers.get("sec-websocket-version")?
+    let key: [u8] = request.headers.get("sec-websocket-key")?
+    if request.method != "GET" || !reactor.http1.same_name(upgrade, "websocket") || !version.eq(b"13") { return .None }
+    let response: reactor.http1.Response = reactor.http1.Response.new(101)
+    response.headers.append("connection", b"Upgrade")
+    response.headers.append("upgrade", b"websocket")
+    response.headers.append("sec-websocket-accept", reactor.ws.accept_key(key))
+    if transports.len() > 0 { response.headers.append(tunnel.TRANSPORTS_HEADER, tunnel.declare(transports)) }
+    .Some(response)
+}
+
+/// Tells a browser answered over TCP where HTTP/3 reaches this edge. An answer naming its own is left as the sandbox sent it.
+pub fn advertise(mut response: reactor.http1.Response, alt_svc: str) {
+    if alt_svc != "" && !response.headers.has("alt-svc") { response.headers.append("alt-svc", alt_svc) }
+}

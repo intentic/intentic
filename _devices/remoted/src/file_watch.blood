@@ -1,0 +1,133 @@
+/// Changes to one file, told by the system as they happen: inotify on Linux, `ReadDirectoryChangesW` on Windows. The
+/// file's folder is watched rather than the file, so a file replaced by rename (how the machine agent writes
+/// remoted.json) is seen as surely as one written in place, and one removed and written again too.
+///
+/// On Linux only a write closed and a name moved into place wake the watcher (never each `write`), so the other files
+/// beside it (the agent's log, appended to all day) cost nothing. Windows has no such filter: a write to another file in
+/// the folder wakes the shim's thread, which looks at the name and goes back to waiting.
+namespace remoted.file_watch
+
+/// What the system does for a watch and Blood has no call for: shim/watch.h. A program's `main` provides it.
+pub shareable extern service Native {
+    fn open(dir: [u8], name: [u8], door: u16) -> i64 = "itr_watch_open";
+    fn take(watch: i64, mut code: [u8]) -> i32 = "itr_watch_take";
+    fn close(watch: i64) = "itr_watch_close";
+}
+
+pub bundle System = { Native, terminals.Native, std.sys.Fs, std.sys.Net }
+
+/// Why the system gives no watch, or no longer: no such folder, inotify's limits reached, the folder gone.
+@derive(Eq, Show)
+pub struct NoWatch { pub why: str }
+
+/// A watch on one file's folder, for changes to that file.
+pub linear struct FileChanges {
+    /// inotify's own on Linux, the door the shim's thread knocks at on Windows.
+    fd: std.os.Fd
+    name: str
+    /// The shim's, on Windows.
+    watch: i64
+}
+
+/// What the system told.
+@derive(Eq, Show)
+pub struct Told {
+    /// The file changed, or changes may have been missed (the system's queue ran over): it is to be read again either way.
+    pub changed: bool = false
+    /// Nothing more will come: the folder was removed or moved.
+    pub ended: Option<str> = Option.None
+}
+
+/// Watches the folder of `path` for changes to `path`.
+pub fn FileChanges.open(path: str) -> FileChanges needs { System } fails { NoWatch } {
+    let on_windows: bool = std.os.target() is .Windows
+    let at: u64 = path.len()
+    while at > 0 && path.byte(at - 1) != '/' && !(on_windows && path.byte(at - 1) == '\\') { at -= 1 }
+    let name: str = path[at..].clone()
+    if name.is_empty() || name == "." || name == ".." { fail NoWatch { why: "no file name" } }
+    let dir: str = if at == 0 { "." } else { path[0..at].clone() }
+    if !on_windows {
+        let fd: i64 = Native.open(std.bytes.of_str(dir), std.bytes.of_str(name), 0)
+        if fd < 0 { fail NoWatch { why: terminals.system_text((-fd).to_i32()) } }
+        return FileChanges { fd: std.os.from_raw(fd.to_i32()), name, watch: 0 }
+    }
+    let door: std.os.Fd = try { terminals.open_door()? } catch { why => fail NoWatch { why: why.kind.message() } }
+    let port: u16 = (try std.sys.Net.local_port(door)).ok() ?? 0
+    let watch: i64 = Native.open(std.bytes.of_str(dir), std.bytes.of_str(name), port)
+    if watch < 0 {
+        std.sys.Net.close_quiet(move door)
+        fail NoWatch { why: terminals.system_text((-watch).to_i32()) }
+    }
+    FileChanges { fd: move door, name, watch }
+}
+
+/// What an event loop watches for reading. Nobody reads it but `take`.
+pub fn FileChanges.event(c: FileChanges) -> view std.os.Fd { c.fd }
+
+/// What the system has told since this was last asked.
+pub fn FileChanges.take(c: FileChanges) -> Told needs { System } {
+    if std.os.target() is .Windows {
+        terminals.empty_door(c.fd)
+        let code: [u8; 4] = [0; 4]
+        let changed: bool = Native.take(c.watch, mut code) != 0
+        let why: u32 = 0
+        for i in 0..4u64 { why |= code[i].to_u32() << (8 * i.to_u32()) }
+        return Told { changed, ended: if why == 0 { .None } else { .Some(terminals.system_text(why.to_i32())) } }
+    }
+    let told: Told = Told {}
+    let queue: std.bytes.Bytes = std.bytes.Bytes.new()
+    // A folder where files change faster than this reads leaves the rest for the next turn.
+    for _ in 0..64 {
+        queue.clear()
+        try { let _ = std.sys.Fs.read_some(c.fd, mut queue)? } catch {
+            why => {
+                if !(why.kind is .WouldBlock) { told.ended = .Some(why.kind.message()) }
+                return told
+            },
+        }
+        if queue.is_empty() { return told }
+        read_events(queue, c.name, mut told)
+    }
+    told
+}
+
+pub fn FileChanges.close(move c: FileChanges) needs { System } {
+    let FileChanges { fd, watch, .. } = move c
+    if std.os.target() is .Windows {
+        Native.close(watch)
+        std.sys.Net.close_quiet(move fd)
+        return
+    }
+    std.sys.Fs.close_quiet(move fd)
+}
+
+priv const IN_DELETE_SELF: u32 = 0x400
+priv const IN_MOVE_SELF: u32 = 0x800
+priv const IN_Q_OVERFLOW: u32 = 0x4000
+priv const IN_IGNORED: u32 = 0x8000
+
+/// The bytes of an event before its name: which watch, what happened, what belongs together, how long the name is.
+priv const HEAD: u64 = 16
+
+/// Reads what inotify queued: events, each with a name that NULs fill up.
+fn read_events(queue: [u8], name: str, mut told: Told) {
+    let at: u64 = 0
+    while queue.len() - at >= HEAD {
+        let what: u32 = number(queue[at + 4..at + 8])
+        let from: u64 = at + HEAD
+        let len: u64 = number(queue[at + 12..at + 16]).to_u64()
+        let to: u64 = if len > queue.len() - from { queue.len() } else { from + len }
+        if what & IN_Q_OVERFLOW != 0 { told.changed = true }
+        if what & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED) != 0 { told.ended = .Some("the watched directory went away") }
+        let end: u64 = std.bytes.find_byte(queue, from, to, 0)
+        if end > from && queue[from..end] == std.bytes.of_str(name) { told.changed = true }
+        at = to
+    }
+}
+
+/// In the order of this computer's bytes, which on every one remoted runs on is the lowest first.
+priv fn number(bytes: [u8]) -> u32 {
+    let number: u32 = 0
+    for i in 0..4u64 { number |= bytes[i].to_u32() << (8 * i.to_u32()) }
+    number
+}

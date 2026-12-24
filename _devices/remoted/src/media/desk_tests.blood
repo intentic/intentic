@@ -1,0 +1,104 @@
+namespace remoted.media.desk
+
+/// What this test run's files begin with.
+priv fn stem() -> str needs { std.sys.Process } { "/dev/shm/remoted-desk-${std.sys.Process.pid()}" }
+
+test "a program runs with the environment, folder and log it is given, and its end is told again" {
+    provide { std.sys.Host, Native, terminals.Native } {
+        let dir: str = "${stem()}-run"
+        let _ = try std.sys.Fs.make_dir_all(dir)
+        let log: str = "$dir/log"
+        let started: std.Result<Child, str> = start(Launch {
+            args: ["/bin/sh", "-c", "echo \"$$ADDED/$$PATH_GONE/$${HOME-none}/$$(pwd)\" >&2; exit 7"], env: ["ADDED=a b", "PATH_GONE=", "HOME"],
+            folder: dir.clone(), log: log.clone(),
+        })
+        let .Ok(c) = move started else { fail std.NotFound {} }
+        let first: Option<Ended> = c.wait(5000)
+        let again: Option<Ended> = c.wait(0)
+        c.free()
+        let said: str = std.sys.Fs.read_text(log)?
+        let mode: u16 = std.sys.Fs.stat(log)?.mode & 0o777
+        std.sys.Fs.remove_tree(dir)?
+        assert first == .Some(.Exited { code: 7 }) && again == first
+        assert said == "a b//none/$dir\n"
+        assert mode == 0o600
+    }
+}
+
+/// Why it did not start.
+priv fn refusal(launch: Launch) -> str needs { Native, terminals.Native } {
+    match move start(launch) {
+        .Ok(c) => {
+            c.free()
+            "it started"
+        },
+        .Err(why) => why,
+    }
+}
+
+test "what cannot start says why, and leaves no child" {
+    provide { std.sys.Host, Native, terminals.Native } {
+        let log: str = "${stem()}.log"
+        let words: str = refusal(Launch { args: ["/dev/shm/no-such-program"], log: log.clone() })
+        let _ = try std.sys.Fs.remove(log)
+        assert words == "No such file or directory (os error 2)"
+        assert refusal(Launch { args: ["/bin/true"], log: "/no/such/folder/log" }) == words
+        assert refusal(Launch { args: ["/bin/true", "a\0b"], log }) == "Invalid argument (os error 22)"
+    }
+}
+
+test "a group ends with its leader, and how is said in words" {
+    provide { std.sys.Host, Native, terminals.Native } {
+        let log: str = "${stem()}-group.log"
+        let started: std.Result<Child, str> =
+            start(Launch { args: ["/bin/sh", "-c", "sleep 60 & echo $$! >&2; wait"], log: log.clone(), leads: true })
+        let .Ok(c) = move started else { fail std.NotFound {} }
+        let inner: str = ""
+        for _ in 0..200 {
+            inner = ((try std.sys.Fs.read_text(log)).ok() ?? "").trim()
+            if !inner.is_empty() { break }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+        let ran: bool = c.is_running()
+        c.signal_all(KILL)
+        let how: Option<Ended> = c.wait(5000)
+        c.free()
+        let _ = try std.sys.Fs.remove(log)
+        assert ran && !inner.is_empty() && how == .Some(.Killed { signal: 9, core: false })
+        assert (how ?? .Unknown).words() == "signal: 9 (SIGKILL)"
+        // Its parent is gone, so it is init's to bury: a moment.
+        let is_gone: bool = false
+        for _ in 0..200 {
+            let state: str = (try std.sys.Fs.read_text("/proc/$inner/stat")).ok() ?? ""
+            is_gone = state.is_empty() || state.contains(") Z ")
+            if is_gone { break }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+        assert is_gone
+    }
+}
+
+test "how a program ended is said as it always was" {
+    assert ended(1).words() == "exit status: 1"
+    assert ended(256 + 15).words() == "signal: 15 (SIGTERM)"
+    assert ended(512 + 11).words() == "signal: 11 (SIGSEGV) (core dumped)"
+    assert ended(256 + 40).words() == "signal: 40"
+}
+
+test "a folder is this user's alone or refused" {
+    provide { std.sys.Host, Native, terminals.Native } {
+        let base: str = "${stem()}-own"
+        assert make_own_folder("$base/a/b") is .None
+        assert std.sys.Fs.stat("$base/a/b")?.mode & 0o777 == 0o700
+        assert owner_of("$base/a/b") == .Some(own_uid())
+        // A folder left open to others is closed to them, and a link in its place is not followed.
+        std.sys.Fs.create_dir_mode("$base/open", 0o755)?
+        assert make_own_folder("$base/open") is .None
+        assert std.sys.Fs.stat("$base/open")?.mode & 0o777 == 0o700
+        std.sys.Fs.symlink("$base/a", "$base/link")?
+        let refused: Option<str> = make_own_folder("$base/link")
+        std.sys.Fs.remove_tree(base)?
+        assert refused is .Some(_)
+        assert owner_of("/no/such/thing") is .None
+    }
+}

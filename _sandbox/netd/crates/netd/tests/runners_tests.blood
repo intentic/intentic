@@ -1,0 +1,255 @@
+/// A runner's uplink on two netds: the runner's dials its parent's as the real one does, and a person's view of the runner and a
+/// runner-slot preview reach the runner's netd, its Node and its dev server through the parent. Everything the parent must refuse is
+/// refused there, and nothing a stranger sends the runner directly is read as the parent's word.
+namespace netd_it.runners
+
+priv const TOKEN: str = "irt_runner-token"
+priv const OWN_LISTENER: str = "a preview never reaches one of this sandbox's own listeners"
+
+/// A parent and its runner, by their places, with the runner's uplink up.
+priv fn linked(mut w: netd_it.World, name: str) -> (u64, u64) needs { netd_it.kernel.Kernel, netd.state.All, std.sys.Clock, std.tasks.Tasks, awslc.Native } fails { netd_it.Wrong } {
+    let parent: u64 = w.serving("$name-parent")?
+    let runner: u64 = w.serving("$name-runner")?
+    w.register_runner(parent, "r1", TOKEN)?
+    w.runners_are(parent, "r1 down")?
+    w.dial_parent(runner, w.netds[parent].daemon, "r1", TOKEN)?
+    w.runners_are(parent, "r1 up")?
+    w.uplink_is(runner, true, "")?
+    (parent, runner)
+}
+
+/// Dials the parent's runner uplink as a runner would, and answers with the status that got.
+priv fn dial_status(mut w: netd_it.World, port: u16, token: str, named: str) -> u16 needs { reactor.System } fails { netd_it.Wrong } {
+    let stream: reactor.Stream = w.dial(port)
+    w.ask_socket(stream, "127.0.0.1:$port", browser_wire.RUNNER_UPLINK_PATH, [("authorization", "Bearer $token"), (browser_wire.RUNNER_HEADER, named.clone())])?
+    w.hang_up(stream).status()
+}
+
+/// An upgrade of this protocol at `path`, with `extra` lines in its head: the open stream, and the head it was answered with.
+priv fn upgraded(mut w: netd_it.World, port: u16, path: str, protocol: str, extra: str) -> (reactor.Stream, str) needs { reactor.System } fails { netd_it.Wrong } {
+    w.upgrade(port, path, "Host: ${netd_it.own_host()}\r\n${extra}Connection: Upgrade\r\nUpgrade: $protocol\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n")?
+}
+
+/// A field of a head, or `-`.
+priv fn field(head: str, name: str) -> str {
+    for line in head.split("\r\n") {
+        let .Ok(parts) = try line.split_once(":") else { continue }
+        if std.text.ascii_lower_str(parts.before) == name { return parts.after.trim().clone() }
+    }
+    "-"
+}
+
+test "a runner dials its parent and is displaced and withdrawn" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (parent, first): (u64, u64) = linked(mut w, "runners-dial")?
+        let door: u16 = w.netds[parent].daemon
+        // Another copy of the runner takes the slot; the first stands back.
+        let second: u64 = w.serving("runners-dial-second")?
+        w.dial_parent(second, door, "r1", TOKEN)?
+        w.uplink_is(second, true, "")?
+        w.uplink_is(first, false, "a newer uplink")?
+        w.runners_are(parent, "r1 up")?
+        // The same config again changes nothing: no new report, the uplink stays up.
+        let told: u64 = w.netds[second].parent().0
+        w.dial_parent(second, door, "r1", TOKEN)?
+        w.pass(300 * netd.span.MILLISECOND)?
+        assert w.netds[second].parent().0 == told
+        // A Node saying hello again hears where the uplink stands.
+        w.hello(second)?
+        w.until("where the uplink stands after a hello", { w => w.netds[second].parent().0 > told && w.netds[second].parent().1 })?
+        // Withdrawn by the parent's daemon: closed, and redialled only slowly.
+        w.tell(parent, .RunnerWithdraw { runner: "r1" })?
+        w.uplink_is(second, false, "withdrew")?
+        w.runners_are(parent, "")?
+        assert dial_status(mut w, door, TOKEN, "r1")? == 401
+        // Told to stop, the runner reports nothing held.
+        w.tell(second, .ParentUplink { uplink: .None })?
+        w.uplink_is(second, false, "")?
+    }
+}
+
+test "only a runner's own token opens its uplink" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let parent: u64 = w.serving("runners-tokens-parent")?
+        let door: u16 = w.netds[parent].daemon
+        w.register_runner(parent, "r1", TOKEN)?
+        w.register_device(parent, "rog", "device-token")?
+        // A device's token is nothing to the runners' registry, and a runner's token nothing to the devices'.
+        assert dial_status(mut w, door, "device-token", "rog")? == 401
+        assert dial_status(mut w, door, "guessed", "r1")? == 401
+        assert dial_status(mut w, door, TOKEN, "r2")? == 403
+        assert w.raw(door, "GET ${browser_wire.RUNNER_UPLINK_PATH} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer $TOKEN\r\nConnection: close\r\n\r\n")?.starts_with("HTTP/1.1 426")
+        // A runner's netd that holds a device's token is refused, and says so.
+        let runner: u64 = w.serving("runners-tokens-runner")?
+        w.dial_parent(runner, door, "rog", "device-token")?
+        w.uplink_is(runner, false, "401")?
+        w.runners_are(parent, "r1 down")?
+    }
+}
+
+test "a parent older than the uplink is stood back from" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        // An older parent's netd has no such route: its daemon answers 404.
+        let door: u16 = w.serve(.Older)?
+        let runner: u64 = w.serving("runners-older-parent")?
+        w.dial_parent(runner, door, "r1", TOKEN)?
+        w.uplink_is(runner, false, "predates runner uplinks")?
+    }
+}
+
+test "a view reaches the runner only with a ticket for it" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (parent, runner): (u64, u64) = linked(mut w, "runners-view")?
+        w.netds[runner].plans = .Over
+        w.netds[parent].tickets = ["t-term", "t-view", "t-r9", "t-reuse"]
+        let (daemon, preview): (u16, u16) = (w.netds[parent].daemon, w.netds[parent].preview)
+
+        // The terminal: netd's own on the runner, its ticket gone before the runner's daemon is asked.
+        let (_, terminal): (reactor.Stream, str) = upgraded(mut w, daemon, "/system/runner-view/r1/system/terminal?session=agent-1&ticket=t-term", "websocket", "")?
+        assert terminal.starts_with("HTTP/1.1 101")
+        assert w.netds[runner].planned == ["session=agent-1"]
+        assert w.netds[parent].asked == ["r1 /system/terminal session=agent-1&ticket=t-term"]
+
+        // The browser view: the runner's daemon, which hears it came from the parent, without the parent's credentials.
+        let credentials: str = "Authorization: Bearer member-secret\r\nCookie: session=member-cookie\r\nOrigin: https://app.example.test\r\nx-intentic-listener: loopback\r\n"
+        let (view, answer): (reactor.Stream, str) = upgraded(mut w, preview, "/system/runner-view/r1/system/browser-view?session=s1&ticket=t-view", "echo", credentials)?
+        assert answer.starts_with("HTTP/1.1 101")
+        assert field(answer, "x-node-saw") == "/system/browser-view?session=s1"
+        assert field(answer, "x-node-listener") == "parent" && field(answer, "x-node-host") == "localhost"
+        let heard: Vec<str> = field(answer, "x-node-headers").split(",").map { name => name.clone() }
+        for gone in ["authorization", "cookie", "origin", "x-intentic-runner-port"] { assert !heard.any { name => name == gone } }
+        w.say(view, "frame")?
+        w.hears(view, "frame")?
+
+        // A ticket is spent by its first use; none, or one for nothing, opens nothing.
+        for path in ["browser-view?session=s1&ticket=t-view", "browser-view?session=s1", "desktop-view?ticket=forged"] {
+            assert upgraded(mut w, daemon, "/system/runner-view/r1/system/$path", "echo", "")?.1.starts_with("HTTP/1.1 403")
+        }
+        // A ticket for a runner with no uplink: admitted, and still nothing to reach.
+        assert upgraded(mut w, daemon, "/system/runner-view/r9/system/terminal?session=a&ticket=t-r9", "websocket", "")?.1.starts_with("HTTP/1.1 502")
+        // Anything off the allowlist, or a name netd cannot use, is netd's own 404 before any ticket is looked at; a plain request is 426.
+        let spent: u64 = w.netds[parent].asked.len()
+        for path in [
+            "r1/workspace/raw?path=.env&ticket=t-reuse",
+            "r1/orpc/agents/list?ticket=t-reuse",
+            "r1/system/terminal/../../orpc?ticket=t-reuse",
+            "r1/system/vitals?ticket=t-reuse",
+            "r1/system/device-uplink?ticket=t-reuse",
+            "r.1/system/terminal?ticket=t-reuse",
+            "r1?ticket=t-reuse",
+        ] {
+            assert upgraded(mut w, daemon, "/system/runner-view/$path", "websocket", "")?.1.starts_with("HTTP/1.1 404")
+        }
+        assert w.raw(daemon, "GET /system/runner-view/r1/system/browser-view?session=s1&ticket=t-reuse HTTP/1.1\r\nHost: ${netd_it.own_host()}\r\nConnection: close\r\n\r\n")?.starts_with("HTTP/1.1 426")
+        // A refusal by the allowlist never asked the daemon.
+        assert w.netds[parent].asked.len() == spent
+    }
+}
+
+test "a media socket rides castd's token and a revocation ends a member's views" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (parent, _): (u64, u64) = linked(mut w, "runners-media")?
+        w.netds[parent].tickets = ["t-view"]
+        let daemon: u16 = w.netds[parent].daemon
+        // A media socket needs no ticket of the parent's: it reaches the socket of the runner's castd. None listens here, so the runner's
+        // netd answers its own 502, which names the session.
+        assert upgraded(mut w, daemon, "/system/runner-view/r1/system/browser-media/desk_1?token=castd-token", "websocket", "")?.1.starts_with("HTTP/1.1 502")
+
+        let (view, answer): (reactor.Stream, str) = upgraded(mut w, daemon, "/system/runner-view/r1/system/browser-view?session=s1&ticket=t-view", "echo", "")?
+        assert answer.starts_with("HTTP/1.1 101")
+        w.say(view, "before")?
+        w.hears(view, "before")?
+        // Another member's revocation leaves it open.
+        w.tell(parent, .Revoke { member: .Some("someone-else@example.test") })?
+        w.say(view, "still")?
+        w.hears(view, "still")?
+        w.tell(parent, .Revoke { member: .Some(netd_it.MEMBER) })?
+        w.until("the end of the revoked view", { w => w.heard(view).over })?
+        assert w.heard(view).bytes.is_empty()
+    }
+}
+
+/// Has previews of `host` lead to the runner's `port`.
+priv fn on_the_runner(port: u16) -> netd_wire.PreviewRoute { .Runner { runner: "r1", port, frameable: true } }
+
+test "a runner-slot preview reaches the runner's port through the parent" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let dev: u16 = w.serve(.Dev)?
+        let (parent, runner): (u64, u64) = linked(mut w, "runners-preview")?
+        w.netds[parent].routes = [("port-s1-", on_the_runner(dev))]
+        let (preview, host): (u16, str) = (w.netds[parent].preview, "port-s1-${netd_it.SANDBOX_ID}.sbx.test")
+        let answer: netd_it.Talk = w.get(preview, host, "/app?x=1", [("x-intentic-runner-port", "1")])?
+        assert answer.status() == 200 && answer.text() == "dev saw host=localhost:$dev path=/app?x=1 listener=- port=- forwarded=$host"
+        assert answer.field("x-frame-options") == "-" && answer.field("content-security-policy") == "frame-ancestors 'self' https://app.example"
+        // A second request rides the cached route.
+        assert w.get(preview, host, "/two")?.text().contains("path=/two")
+
+        // The port instruction is the parent's word only: sent to the runner directly, on any of its own listeners, it is stripped, and
+        // the request goes where it would have gone without it.
+        let (daemon, second, loopback): (u16, u16, u16) = (w.netds[runner].daemon, w.netds[runner].preview, w.netds[runner].loopback)
+        for port in [daemon, loopback, second] {
+            let spoofed: netd_it.Talk = w.get(port, netd_it.own_host(), "/x", [("x-intentic-runner-port", "$dev"), ("x-intentic-listener", "parent")])?
+            assert spoofed.status() == 200 && spoofed.text().starts_with("node saw")
+        }
+        // And Node never hears a stranger's `parent`: the daemon's own port says nothing, the loopback port its own word.
+        for (port, said) in [(daemon, "-"), (loopback, "loopback"), (second, "-")] {
+            let (_, head): (reactor.Stream, str) = upgraded(mut w, port, "/ws", "echo", "x-intentic-runner-port: $dev\r\nx-intentic-listener: parent\r\n")?
+            assert head.starts_with("HTTP/1.1 101") && field(head, "x-node-listener") == said
+            assert !field(head, "x-node-headers").contains("x-intentic-runner-port")
+        }
+    }
+}
+
+/// What a preview led to `aimed` answers. Each case is a host of its own, so that no cached route answers another.
+priv fn previewed(mut w: netd_it.World, port: u16, aimed: u16) -> netd_it.Talk needs { reactor.System } fails { netd_it.Wrong } {
+    w.get(port, "port-p$aimed-${netd_it.SANDBOX_ID}.sbx.test", "/")?
+}
+
+test "a runner slot aimed at the runner's own listeners is refused" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (parent, runner): (u64, u64) = linked(mut w, "runners-own-port")?
+        // The loopback port above all: there the runner's daemon would answer as the machine's own, unauthenticated.
+        let own: Vec<u16> = [w.netds[runner].loopback, w.netds[runner].daemon, w.netds[runner].preview]
+        let dev: u16 = w.serve(.Dev)?
+        for port in [own[0], own[1], own[2], dev] { w.netds[parent].routes.push(("port-p$port-", on_the_runner(port))) }
+        for port in own {
+            let answer: netd_it.Talk = previewed(mut w, w.netds[parent].preview, port)?
+            assert answer.status() == 403 && answer.text() == OWN_LISTENER
+        }
+        // A dev server's port still goes through.
+        assert previewed(mut w, w.netds[parent].preview, dev)?.text().contains("dev saw")
+    }
+}
+
+test "a local preview upstream on netd's own listener is refused" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.serving("runners-own-upstream")?
+        let own: Vec<u16> = [w.netds[of].loopback, w.netds[of].daemon, w.netds[of].preview]
+        let dev: u16 = w.serve(.Dev)?
+        for port in [own[0], own[1], own[2], dev] {
+            let host: str = if port % 2 == 0 { "127.0.0.1" } else { "localhost" }
+            w.netds[of].routes.push(("port-p$port-", .Upstream { upstream: netd_wire.Upstream { host, port, scheme: .Http, localhost: true, frameable: true } }))
+        }
+        for port in own {
+            let answer: netd_it.Talk = previewed(mut w, w.netds[of].preview, port)?
+            assert answer.status() == 403 && answer.text() == OWN_LISTENER
+        }
+        assert previewed(mut w, w.netds[of].preview, dev)?.text().contains("dev saw")
+    }
+}

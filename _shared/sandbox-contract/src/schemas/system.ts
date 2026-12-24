@@ -434,8 +434,8 @@ export const BuildStampSchema = z.object({
 });
 
 // GET /health: the "is a daemon there" probe every flow uses (launch scripts, /setup, the browser's loopback probe,
-// the platform's hosted gate, the onboarding lane), served raw before any authentication. `ic` reads it too, in Rust
-// (_hosts/ic/src/health.rs), which cannot import this and reads only `boot`, `state` and `announce` loosely.
+// the platform's hosted gate, the onboarding lane), served raw before any authentication. `ic` reads it too
+// (_hosts/ic/src/health.blood), which cannot import this and reads only `boot`, `state` and `announce` loosely.
 const IoPoolStateSchema = z.object({
     state: z.enum(["answering", "stalled"]),
     pendingMs: z.number().optional(),

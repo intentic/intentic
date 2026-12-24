@@ -1,0 +1,67 @@
+namespace ic.run
+
+fn docker(verb: ic.commands.Docker) needs { ic.Device } fails { ic.Fail } {
+    match verb {
+        .Prepare { yes, dry_run } => {
+            // A move between engines cut off part-way is rolled back before the setup runs, so Prepare this PC heals
+            // it. Not getting there yet (an engine that does not answer) is said and left for the move step, which
+            // tries again once the setup has the engines up and refuses to move until it has.
+            if !dry_run {
+                let undone = try ic.engine.moves.recover(false)
+                if undone is .Err(why) {
+                    ic.ui.Screen.warn("an interrupted move between engines is not undone yet: ${why.said}")
+                }
+            }
+            // The desktop app has no terminal to answer a question on, so its consent arrives as the same environment
+            // variable connect.sh has always used for a headless install.
+            let consent = yes || std.sys.Env.var("INSTALL_DOCKER") == .Some("1")
+            ic.prepare.run(ic.prepare.Args { yes: consent, dry_run })?
+        },
+    }
+}
+
+fn engine(verb: Option<ic.commands.Engine>) needs { ic.Device } fails { ic.Fail } {
+    let .Some(asked) = verb else { return ic.engine.commands.default_action()? }
+    match asked {
+        .Fetch => ic.engine.commands.fetch()?,
+        .Status { json } => ic.engine.commands.status(json)?,
+        .Disk { json, consumers, max_age, kept, relieve, relieve_level, trim } =>
+            ic.engine.disk.run(ic.engine.disk.Args {
+                json,
+                consumers,
+                max_age_minutes: max_age,
+                kept,
+                relieve,
+                relieve_level,
+                trim,
+            })?,
+        .Compact { force, yes, wsl, json } =>
+            ic.engine.compact.run(ic.engine.compact.Args { force, yes, wsl, json })?,
+        .Install => ic.engine.commands.install()?,
+        .Start { quiet, app } => ic.engine.commands.start(quiet, app)?,
+        .Stop { until_app_opens } =>
+            if until_app_opens { ic.engine.commands.stop_until_app_opens()? } else { ic.engine.commands.stop()? },
+        .Mode { mode, json } => ic.engine.commands.mode(mode, json)?,
+        .Daemon { daemon, from, leave, yes, json } => ic.engine.commands.daemon(daemon, from, leave, yes, json)?,
+        .Hold => ic.engine.commands.hold()?,
+        .Restart { wsl } => ic.engine.commands.restart(wsl)?,
+        .Move { to, yes, abort } =>
+            if abort { ic.engine.moves.abort()? } else { ic.engine.moves.run(to ?? "", yes)? },
+        .Cleanup { now } => ic.engine.moves.cleanup(now)?,
+        .Prefer { engine } => ic.engine.commands.prefer(engine)?,
+        .Update => ic.engine.commands.update()?,
+        .Remove { yes } => ic.engine.commands.remove(yes)?,
+        .Relay => ic.engine.commands.relay()?,
+        .Copy { to, volumes, images, helper, containers, from_host, to_host } =>
+            ic.engine.moves.copy(ic.engine.moves.CopyArgs {
+                to: to.clone(),
+                volumes: volumes.clone(),
+                images: images.clone(),
+                helper: helper.clone(),
+                containers: containers.clone(),
+                from_host: from_host.clone(),
+                to_host: to_host.clone(),
+            })?,
+        .Wsl { action, distro } => ic.engine.commands.wsl(action, distro)?,
+    }
+}

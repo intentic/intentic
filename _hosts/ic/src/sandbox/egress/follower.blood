@@ -1,0 +1,136 @@
+/// THE FOLLOWER'S KEPT HELPER. A one-shot helper costs an image start per transaction (most of a second on Docker
+/// Desktop); a sandbox Compose recreated onto a new address must be fenced faster than that. So `--follow` keeps one
+/// helper running on the host network (`sleep infinity`, ic's labels, NET_ADMIN alone) and puts each change in with one
+/// `docker exec -i <helper> …`. It is named per side of the computer, so a follower started again (after a kill
+/// that left it behind) takes the one there, and removed when the follower ends.
+namespace ic.sandbox.egress.follower
+
+pub struct Follower {
+    name: str
+    image: str
+    resolvers: Vec<ic.sandbox.egress.facts.Net> = []
+}
+
+/// What a follower does with a helper of its name already on the engine.
+@derive(Copy, Eq, Show)
+pub enum Keep {
+    /// None there: start one.
+    Create,
+    /// Running from an image that has nft: use it as it is.
+    Reuse,
+    /// Stopped, or from another image: remove it and start one.
+    Replace,
+}
+
+/// The decision, from the existing helper's `{{.State.Running}} {{.Image}}`, `.None` when there is none.
+pub fn keep(existing: Option<str>, image: str) -> Keep {
+    let .Some(said) = existing else { return .Create }
+    if said == "true $image" { .Reuse } else { .Replace }
+}
+
+/// The kept helper's name on this side.
+pub fn kept_name(side: str) -> str needs { awslc.Native } {
+    "intentic-egress-follow-${ic.util.sha256_hex(side)[..10]}"
+}
+
+/// How often, and how far apart, the kept helper's name is asked for again while docker finishes removing the old one.
+const RESTART_TRIES: u64 = 10
+const RESTART_PAUSE: std.time.Duration = std.time.millis(200)
+
+/// Whether docker's refusal of an exec says the helper is gone or down, so it is started again once.
+pub fn helper_gone(stderr: str) -> bool {
+    let said = stderr.ascii_lower_str()
+    said.contains("no such container") || said.contains("is not running") || said.contains("is paused")
+}
+
+/// The kept helper up, from the first image that has nft, and the host's resolvers read through it. The failure is the
+/// reason it could not be.
+pub fn start(images: ic.sandbox.egress.helper.Images) -> Follower
+    needs { awslc.Native, ic.docker.Cli, std.sys.Fs } fails { ic.Fail }
+{
+    let side = ic.sandbox.side.here().wire()
+    let name = kept_name(side)
+    let existing = ic.docker.inspect(name, "{{.State.Running}} {{.Image}}")
+    let last = "no image on this engine has nft: update the sandbox, or name one that does in IC_EGRESS_IMAGE"
+    for image in images.all {
+        if keep(existing, image) != .Reuse {
+            ic.docker.quiet(["rm", "-f", "$name"])
+            if (try ic.docker.capture(ic.sandbox.egress.helper.kept_args(name, image, side))) is .Err(e) {
+                last = "the follower's helper did not start: ${e.said}"
+                continue
+            }
+        }
+        let follower = Follower { name: name.clone(), image: image.clone() }
+        match (try follower.exec(["sh", "-c", ic.sandbox.egress.helper.READ_SCRIPT], "")) {
+            .Ok(.Ran { out }) => {
+                follower.resolvers = ic.sandbox.egress.helper.engine_of(out).resolvers
+                return follower
+            },
+            .Ok(.Unsupported { why }) | .Ok(.Failed { why }) => {
+                ic.docker.quiet(["rm", "-f", "$name"])
+                fail ic.Fail { said: why }
+            },
+            .Err(refused) => {
+                ic.docker.quiet(["rm", "-f", "$name"])
+                // An image without nft leaves it to the next one.
+                if !ic.sandbox.egress.helper.missing_program(refused.said) { fail ic.Fail { said: refused.why } }
+            },
+        }
+    }
+    fail ic.Fail { said: last }
+}
+
+/// `docker exec -i <helper> <argv>` with `input` on its stdin, bounded.
+priv fn Follower.exec(follower: Follower, argv: [str], input: [u8]) -> ic.sandbox.egress.helper.Came
+    needs { ic.docker.Cli } fails { ic.sandbox.egress.helper.Refused }
+{
+    let args: Vec<str> = ["exec", "-i", follower.name.clone()]
+    args.append_cloned(argv.to_vec())
+    ic.sandbox.egress.helper.asked(args, input, "nft")?
+}
+
+/// One transaction through the kept helper. A helper someone removed or stopped is started again; while docker is still
+/// removing the old one (its name "already in use", "removal in progress") it is asked again for a moment. A helper that
+/// cannot be had at all is never a reason to fail a sandbox: the transaction then goes the one-shot way, as a watch
+/// round's does (2026-10-27: a `docker rm -f` of the helper mid-follow made the restart race the removal, and the
+/// follower stopped a sandbox whose rules were still in the kernel).
+pub fn Follower.nft(follower: Follower, script: str) -> ic.sandbox.egress.helper.Came
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs }
+{
+    for again in 0..2 {
+        let refused = match (try follower.exec(["sh", "-c", ic.sandbox.egress.helper.WRITE_SCRIPT], ic.sandbox.egress.helper.whole(script))) {
+            .Ok(came) => return ic.sandbox.egress.helper.taken(came),
+            .Err(refused) => refused,
+        }
+        if ic.sandbox.egress.helper.missing_program(refused.said) {
+            let said = ic.sandbox.egress.helper.first_line(refused.said)
+            return .Failed { why: "executable file not found: $said" }
+        }
+        if !helper_gone(refused.said) { return .Failed { why: refused.why } }
+        if again == 1 || !follower.restart() { break }
+    }
+    ic.ui.Screen.warn("the follower's helper could not be started again: this change goes through a one-shot helper")
+    ic.sandbox.egress.helper.put(ic.sandbox.egress.helper.images([follower.image.clone()]), script)
+}
+
+/// The kept helper started again under its name, waiting out a removal docker has not finished. Whether it is up.
+priv fn Follower.restart(follower: Follower) -> bool needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let args = ic.sandbox.egress.helper.kept_args(follower.name, follower.image, ic.sandbox.side.here().wire())
+    // allow(product-polling): docker says nothing to a start it refuses while a removal goes on; a bounded number of tries.
+    for _ in 0..RESTART_TRIES {
+        ic.docker.quiet(["rm", "-f", "${follower.name}"])
+        let .Err(e) = try ic.docker.capture(args) else { return true }
+        if !ic.sandbox.egress.helper.name_still_taken(e.said) { return false }
+        std.sys.Clock.sleep(RESTART_PAUSE)
+    }
+    false
+}
+
+/// The same follower with its host's resolvers read again: a laptop that changed networks has other ones.
+pub fn Follower.refreshed(follower: Follower) -> Follower needs { ic.docker.Cli } {
+    let read = try follower.exec(["sh", "-c", ic.sandbox.egress.helper.READ_SCRIPT], "")
+    let .Ok(.Ran { out }) = read else { return follower.clone() }
+    Follower { resolvers: ic.sandbox.egress.helper.engine_of(out).resolvers, ..follower.clone() }
+}
+
+pub fn Follower.end(follower: Follower) needs { ic.docker.Cli } { ic.docker.quiet(["rm", "-f", "${follower.name}"]) }

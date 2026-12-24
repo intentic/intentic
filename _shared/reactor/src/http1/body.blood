@@ -1,0 +1,266 @@
+/// The body of a message: taken out of the bytes that carry it, and put into them. It is handed on as it comes; nothing
+/// here waits for a whole body or a whole chunk.
+namespace reactor.http1
+
+/// A body whose framing makes no sense.
+@derive(Copy, Eq, Show)
+pub struct BadBody {}
+
+/// Where a reader is inside a body.
+@derive(Copy, Eq, Show)
+priv enum At {
+    Done
+    /// Bytes of a body whose length is known.
+    Sized
+    /// Bytes until the connection ends.
+    UntilEnd
+    /// The digits of a chunk's size.
+    Size
+    /// After the digits: spaces, or an extension, which is read past.
+    Extension
+    /// The line feed that ends the size line.
+    SizeEnd
+    Chunk
+    /// The carriage return and the line feed after a chunk's bytes.
+    ChunkReturn
+    ChunkFeed
+    /// The start of a line after the last chunk: a trailer, or the empty line that ends the body.
+    TrailerStart
+    Trailer
+    TrailerFeed
+    LastFeed
+}
+
+/// Takes one body out of what arrives.
+@derive(Copy)
+pub struct BodyReader {
+    priv at: At
+    /// Body bytes left, of the whole when its length is known and of the chunk when it is not.
+    priv left: u64
+    priv digits: u8
+    /// Bytes spent on extensions and trailers, which carry nothing here and could go on for ever.
+    priv idle_bytes: u64
+}
+
+/// What extensions and trailers of one body may add up to.
+priv const IDLE_BYTES: u64 = 16384
+
+pub fn BodyReader.none() -> BodyReader { BodyReader { at: .Done, left: 0, digits: 0, idle_bytes: 0 } }
+
+pub fn BodyReader.sized(bytes: u64) -> BodyReader {
+    BodyReader { at: if bytes == 0 { .Done } else { .Sized }, left: bytes, digits: 0, idle_bytes: 0 }
+}
+
+pub fn BodyReader.chunked() -> BodyReader { BodyReader { at: .Size, left: 0, digits: 0, idle_bytes: 0 } }
+
+pub fn BodyReader.until_end() -> BodyReader { BodyReader { at: .UntilEnd, left: 0, digits: 0, idle_bytes: 0 } }
+
+pub fn BodyReader.is_done(r: BodyReader) -> bool { r.at is .Done }
+
+/// Whether this body is over when the connection is.
+pub fn BodyReader.ends_with_connection(r: BodyReader) -> bool { r.at is .UntilEnd }
+
+/// The connection ended, and with it a body that lasts as long as it does.
+pub fn BodyReader.close(mut r: BodyReader) {
+    if r.at is .UntilEnd { r.at = .Done }
+}
+
+/// Moves body bytes from `from` to `to`, at most `room` of them, and reads past the framing between them.
+pub fn BodyReader.read(mut r: BodyReader, mut from: reactor.Buffer, mut to: reactor.Buffer, room: u64) -> u64 fails { BadBody } {
+    let moved: u64 = 0
+    while !from.is_empty() {
+        match r.at {
+            .Done => break,
+            .UntilEnd => {
+                let count: u64 = from.move_to(mut to, room - moved)
+                moved += count
+                if count == 0 || moved == room { break }
+            },
+            .Sized | .Chunk => {
+                let wanted: u64 = least(r.left, room - moved)
+                if wanted == 0 { break }
+                let count: u64 = from.move_to(mut to, wanted)
+                moved += count
+                r.left -= count
+                if r.left == 0 { r.at = if r.at is .Sized { .Done } else { .ChunkReturn } }
+            },
+            _ => r.read_framing(mut from)?,
+        }
+    }
+    moved
+}
+
+/// Reads framing as far as there is any, up to the next body bytes.
+priv fn BodyReader.read_framing(mut r: BodyReader, mut from: reactor.Buffer) fails { BadBody } {
+    let read: u64 = 0
+    let bytes: [u8] = from.view()
+    while read < bytes.len() && !(r.at is .Chunk | .Done) {
+        let byte: u8 = bytes[read]
+        read += 1
+        r.step(byte)?
+    }
+    from.skip(read)
+}
+
+priv fn BodyReader.step(mut r: BodyReader, byte: u8) fails { BadBody } {
+    match r.at {
+        .Size => {
+            if hex_value(byte) is .Some(digit) {
+                // Fifteen digits are more than any body has, and cannot overflow.
+                if r.digits == 15 { fail BadBody {} }
+                r.digits += 1
+                r.left = r.left * 16 + digit
+            } else {
+                if r.digits == 0 { fail BadBody {} }
+                r.at = match byte {
+                    '\r' => .SizeEnd,
+                    ' ' | '\t' | ';' => .Extension,
+                    _ => fail BadBody {},
+                }
+            }
+        },
+        .Extension => {
+            if byte == '\r' {
+                r.at = .SizeEnd
+            } else {
+                // A bare line feed ends a line for some programs and not for others.
+                if byte == '\n' { fail BadBody {} }
+                r.spend()?
+            }
+        },
+        .SizeEnd => {
+            if byte != '\n' { fail BadBody {} }
+            r.digits = 0
+            r.at = if r.left == 0 { .TrailerStart } else { .Chunk }
+        },
+        .ChunkReturn => {
+            if byte != '\r' { fail BadBody {} }
+            r.at = .ChunkFeed
+        },
+        .ChunkFeed => {
+            if byte != '\n' { fail BadBody {} }
+            r.at = .Size
+        },
+        .TrailerStart => {
+            if byte == '\r' {
+                r.at = .LastFeed
+            } else {
+                if byte == '\n' { fail BadBody {} }
+                r.spend()?
+                r.at = .Trailer
+            }
+        },
+        .Trailer => {
+            if byte == '\r' {
+                r.at = .TrailerFeed
+            } else {
+                if byte == '\n' { fail BadBody {} }
+                r.spend()?
+            }
+        },
+        .TrailerFeed => {
+            if byte != '\n' { fail BadBody {} }
+            r.at = .TrailerStart
+        },
+        .LastFeed => {
+            if byte != '\n' { fail BadBody {} }
+            r.at = .Done
+        },
+        .Done | .Sized | .UntilEnd | .Chunk => (),
+    }
+}
+
+priv fn BodyReader.spend(mut r: BodyReader) fails { BadBody } {
+    r.idle_bytes += 1
+    if r.idle_bytes > IDLE_BYTES { fail BadBody {} }
+}
+
+@inline
+priv fn hex_value(byte: u8) -> Option<u64> {
+    if byte >= '0' && byte <= '9' {
+        .Some((byte - '0').to_u64())
+    } else if byte >= 'a' && byte <= 'f' {
+        .Some((byte - 'a').to_u64() + 10)
+    } else if byte >= 'A' && byte <= 'F' {
+        .Some((byte - 'A').to_u64() + 10)
+    } else {
+        .None
+    }
+}
+
+/// How a body that is being sent is framed.
+@derive(Copy, Eq, Show)
+pub enum Framing {
+    /// No body at all.
+    None
+    /// As many bytes as the head promised.
+    Sized
+    Chunked
+    /// The end of the connection is the end of the body.
+    UntilEnd
+}
+
+/// Puts one body into what is sent.
+@derive(Copy)
+pub struct BodyWriter {
+    pub framing: Framing
+    priv left: u64
+    priv done: bool
+}
+
+pub fn BodyWriter.new(framing: Framing, bytes: u64) -> BodyWriter { BodyWriter { framing, left: bytes, done: false } }
+
+pub fn BodyWriter.is_done(w: BodyWriter) -> bool { w.done }
+
+/// Moves body bytes from `from` to `to` with the framing they need, until `to` holds `limit` or `from` is empty. Bytes past
+/// the promised length are dropped: they would be read as the next message.
+pub fn BodyWriter.write(mut w: BodyWriter, mut from: reactor.Buffer, mut to: reactor.Buffer, limit: u64) -> u64 {
+    let moved: u64 = 0
+    match w.framing {
+        .None => from.clear(),
+        .UntilEnd => {
+            if to.len() < limit { moved = from.move_to(mut to, limit - to.len()) }
+        },
+        .Sized => {
+            if to.len() < limit { moved = from.move_to(mut to, least(w.left, limit - to.len())) }
+            w.left -= moved
+            if w.left == 0 { from.clear() }
+        },
+        .Chunked => {
+            while !from.is_empty() && to.len() + CHUNK_FRAMING < limit {
+                let count: u64 = least(from.len(), limit - to.len() - CHUNK_FRAMING)
+                push_hex(mut to, count)
+                to.push(b"\r\n")
+                let _ = from.move_to(mut to, count)
+                to.push(b"\r\n")
+                moved += count
+            }
+        },
+    }
+    moved
+}
+
+/// The body is over. False when it ends before the length its head promised, which only ending the connection can say.
+pub fn BodyWriter.finish(mut w: BodyWriter, mut to: reactor.Buffer) -> bool {
+    if w.done { return true }
+    w.done = true
+    if w.framing is .Chunked { to.push(b"0\r\n\r\n") }
+    !(w.framing is .Sized) || w.left == 0
+}
+
+/// Whether every promised byte has gone, so that the message is complete without anybody saying so.
+pub fn BodyWriter.is_full(w: BodyWriter) -> bool { w.framing is .None || (w.framing is .Sized && w.left == 0) }
+
+/// The most a chunk's size line and closing line take.
+priv const CHUNK_FRAMING: u64 = 20
+
+priv fn push_hex(mut to: reactor.Buffer, value: u64) {
+    let shift: u64 = 60
+    while shift > 0 && (value >> shift) == 0 { shift -= 4 }
+    loop {
+        let digit: u8 = ((value >> shift) & 15).to_u8()
+        to.push_byte(if digit < 10 { '0' + digit } else { 'a' + digit - 10 })
+        if shift == 0 { break }
+        shift -= 4
+    }
+}

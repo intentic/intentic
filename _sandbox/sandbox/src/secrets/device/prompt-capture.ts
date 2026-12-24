@@ -1,6 +1,6 @@
 // A PASSWORD TYPED INTO A HIDDEN PROMPT. A program that wants a secret turns the terminal's echo off and prints its
 // question without a newline (`Password for npm:`); what the person types after that, up to Enter, is the answer.
-// netd watches the editor's terminals and edits that line as the tty does (its term/hidden.rs), then tells this daemon
+// netd watches the editor's terminals and edits that line as the tty does (its term/hidden.blood), then tells this daemon
 // once (`ToNode::HiddenLine`). This file is the pure half here: which prompts are worth remembering (a one-time code is
 // not) and the words a capture is named by. Where a capture goes is terminal-capture.ts. Nothing here logs.
 

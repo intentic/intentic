@@ -1,0 +1,52 @@
+namespace ingress.legacy
+
+const DAEMON: str = "sandbox-abcdef012345.sbx.test"
+
+test "a legacy netd carries the daemon's transfers and every preview on its bulk lane" {
+    let frozen: tunnel.BulkRoutes = frozen_bulk()
+    let bulk: [(str, str, str); 8] = [
+        ("GET", DAEMON, "/workspace/raw?path=a.bin"),
+        ("HEAD", DAEMON, "/workspace/media"),
+        ("POST", DAEMON, "/workspace/upload"),
+        ("GET", DAEMON, "/extensions/acme.tool/bundle"),
+        ("POST", DAEMON, "/system/runners/git/intentic/git-receive-pack"),
+        ("OPTIONS", DAEMON, "/workspace/upload"),
+        ("GET", "preview-web-abcdef012345.sbx.test", "/"),
+        ("GET", "stray.sbx.test", "/"),
+    ]
+    for (method, host, path) in bulk { assert frozen.carries(host, method, path) }
+    let interactive: [(str, str, str); 5] = [
+        ("GET", DAEMON, "/health"),
+        ("POST", DAEMON, "/workspace/raw"),
+        ("GET", DAEMON, "/workspace/raw/more"),
+        ("GET", DAEMON, "/extensions//bundle"),
+        ("OPTIONS", DAEMON, "/health"),
+    ]
+    for (method, host, path) in interactive { assert !frozen.carries(host, method, path) }
+}
+
+test "an upgrade's head rides the envelope whole" {
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/system/terminal?x=1")
+    for (name, value) in [("host", DAEMON), ("upgrade", "websocket"), ("cookie", "a=1"), ("cookie", "b=2")] { request.headers.append(name, value) }
+    let .Some(connect) = wrap(request, DAEMON) else { assert false }
+    assert connect.method == "CONNECT" && connect.target == DAEMON
+    assert connect.headers.text(METHOD_HEADER) == .Some("GET")
+    assert connect.headers.text(PATH_HEADER) == .Some("/system/terminal?x=1")
+    assert connect.headers.text("x-ingress-h-host") == .Some(DAEMON)
+    assert connect.headers.text("x-ingress-h-upgrade") == .Some("websocket")
+    assert connect.headers.count("x-ingress-h-cookie") == 2
+    assert !connect.headers.has("host") && !connect.headers.has("upgrade")
+}
+
+test "an answer to an upgrade keeps what its browser needs of it" {
+    let .Some(taken) = parse("HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\n\r\n") else { assert false }
+    assert taken.status == 101 && taken.headers.text("upgrade") == .Some("websocket") && taken.headers.has("connection")
+    // Declined: what follows is out of its chunks already and lasts as long as the stream.
+    let .Some(declined) = parse("HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\nkeep-alive: timeout=5\r\ntransfer-encoding: chunked\r\nx-why: gone\r\n\r\n") else { assert false }
+    assert declined.status == 502 && declined.body == .Streamed && declined.headers.len() == 1 && declined.headers.has("x-why")
+    let .Some(sized) = parse("HTTP/1.1 403 Forbidden\r\ncontent-length: 4\r\n\r\n") else { assert false }
+    assert sized.body == .Sized { bytes: 4 }
+    for nonsense in ["\r\n\r\n", "HTTP/2 200\r\n\r\n", "HTTP/1.1 9 x\r\n\r\n", "HTTP/1.1 403 x\r\ncontent-length: 4\r\ncontent-length: 5\r\n\r\n", "HTTP/1.1 101 x\r\nbad name: 1\r\n\r\n"] {
+        assert parse(nonsense) is .None
+    }
+}

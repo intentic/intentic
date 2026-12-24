@@ -1,0 +1,155 @@
+/// Notifications: this phone registered on the platform's relay for each sandbox, with that relay's channel subscribed on each daemon; what
+/// a notification says; and what it can do with nothing open, in a core it may have just started.
+namespace mobile
+
+/// What one sandbox's relay registration is, kept so a rotated token can retire the old one.
+@derive(jsonx.Json, Eq)
+struct Registered {
+    token: str
+    device_id: str
+}
+
+fn push_key(sandbox: str) -> str { "push:$sandbox" }
+
+/// Registers `token` for every sandbox this account can open; a sandbox already registered under it is left be.
+fn register_push(core: Core, token: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let cookie = signed_cookie(core)?
+    let sandboxes: Vec<mobile.wire.SandboxSummary> = Shared.with_mutex(core.state) { mut s => s.sandboxes.clone() }
+    let failed: Option<mobile.session.SessionError> = .None
+    for summary in sandboxes {
+        if (try register_one(core, cookie, summary.id, token, errand)) is .Err(why) {
+            note("push on ${summary.id}: ${why.message()}")
+            failed = .Some(why)
+        }
+    }
+    if failed is .Some(why) { fail why.clone() }
+}
+
+priv fn register_one(core: Core, cookie: str, sandbox: str, token: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let held = kept_json<Registered>(core, push_key(sandbox))
+    if held is .Some(held) && same_token(held.token, token) { return }
+    let platform = core.platform()
+    let device = mobile.wire.PushDevice { platform: .Android, token: token.clone(), app: .Some(.Editor), sandbox: .Some(sandbox.clone()) }
+    let grant = to_platform<mobile.wire.PushGrant>(platform.ask(mobile.wire.PUSH_REGISTER, .Some(cookie.clone()), .Some(jsonx.encode(device))), errand)?
+    let device_id = grant.device_id.clone()
+    let _ = asked<mobile.wire.Accepted>(core, sandbox, .Any, post(mobile.wire.SUBSCRIBE.path, jsonx.encode(grant.clone().into_channel())), errand)?
+    Shared.with_mutex(core.state) { mut _s => if !errand.is_over() { keep_json(core, push_key(sandbox), Registered { token: token.clone(), device_id: device_id.clone() }) } }
+    // The old token's channel would only ever fail: retire it on both ends, best effort.
+    if held is .Some(old) && old.device_id != device_id {
+        let _ = try asked<std.json.Value>(core, sandbox, .Any, post(mobile.wire.UNSUBSCRIBE.path, jsonx.encode(mobile.wire.PushChannelId { id: old.device_id.clone() })), errand)
+        let body = jsonx.encode(mobile.wire.PushDeviceId { device_id: old.device_id.clone() })
+        let _ = try mobile.net.ask(platform.ask(mobile.wire.PUSH_UNREGISTER, .Some(cookie.clone()), .Some(body)), errand)
+    }
+}
+
+priv fn to_platform<T: jsonx.Json>(what: mobile.net.Ask, errand: mobile.net.Errand) -> T needs { fetch.Http } fails { mobile.session.SessionError } {
+    let told = mobile.net.ask(what, errand) catch { why => fail .Http(why) }
+    told.read<T>() catch { why => fail .Http(why) }
+}
+
+/// What the notification `tag` from `sandbox` said.
+fn notification(core: Core, sandbox: str, tag: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let route = get("${mobile.wire.NOTIFICATION.path}${mobile.wire.notification_query(tag)}")
+    match (try asked<mobile.wire.SentNotification>(core, sandbox, .Any, route, errand)) {
+        .Ok(sent) => .Notification {
+            title: .Some(sent.title)
+            body: .Some(sent.body)
+            url: sent.url
+            require_interaction: sent.require_interaction ?? false
+            silent: sent.silent ?? false
+        }
+        .Err(why) => {
+            if !is_status(why, 404) { fail why }
+            .Notification { title: .None, body: .None, url: .None, require_interaction: false, silent: false }
+        }
+    }
+}
+
+/// `agent`'s card in `sandbox`: the one card, or none when the daemon has no such agent or it is archived.
+fn notify_card(core: Core, sandbox: str, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    match (try asked<mobile.wire.AgentSummary>(core, sandbox, .Any, get(mobile.wire.AGENT.path_with([("id", agent.clone())])), errand)) {
+        .Ok(summary) => .Cards { cards: mobile.board.cards([summary], kept(core, EMAIL)) }
+        .Err(why) => {
+            if !is_status(why, 404) { fail why }
+            .Cards { cards: [] }
+        }
+    }
+}
+
+/// Says `text` to `agent` in `sandbox` as a message, under an id of its own: a Reply that answers no card.
+fn notify_message(core: Core, sandbox: str, agent: str, text: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let message: mobile.wire.SendMessage = std.Default.default<mobile.wire.SendMessage>()
+    message.prompt = text.clone()
+    message.conversation_id = .Some(agent.clone())
+    message.message_id = .Some(fresh_id()?)
+    // As a message from the app says it: a conversation cleared since the notification is opened again by the reply.
+    if assistant(core, sandbox) == .Some(agent.clone()) { message.isolated = .Some(true) }
+    let _ = asked<mobile.wire.MessageReceipt>(core, sandbox, .Any, post(mobile.wire.SEND.path, jsonx.encode(message)), errand)?
+    .Sent { agent: agent.clone(), queued: false }
+}
+
+/// The credentials the shared WebView signs in with: the platform cookie, and a daemon session for `sandbox` (the open one when absent),
+/// minted if none is held.
+fn web_session(core: Core, sandbox: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let cookie = signed_cookie(core)?
+    let summary: Option<mobile.wire.SandboxSummary> = Shared.with_mutex(core.state) { mut s =>
+        let wanted: Option<str> = if sandbox is .Some(id) { .Some(id.clone()) } else { s.open.clone() }
+        if wanted is .Some(id) { s.summary(id) } else { .None }
+    }
+    let daemon: Option<mobile.bridge.WebDaemonSession> = .None
+    if summary is .Some(summary) {
+        let got = session(core, cookie, summary, errand)?
+        daemon = .Some(mobile.bridge.WebDaemonSession { sandbox: summary.id.clone(), token: got.token, expires_at: got.expires_at.at.to_f64(), email: got.email })
+    }
+    .WebSession { api_url: core.platform().api, cookie, daemon }
+}
+
+// Passkeys, for a sandbox that asks for one. The daemon takes this app's apk-key-hash origin for the editor's passkeys once the editor's
+// asset links name the app's certificate, so a passkey made on the web signs in here and the other way round. The ceremony itself is
+// Credential Manager's, in the app; here are the daemon calls on either side of it.
+
+priv const PASSKEYS: str = "/system/passkeys"
+
+@derive(jsonx.Json)
+priv struct Enrolled {
+    session: mobile.wire.DaemonSession
+}
+
+/// Asks `sandbox`'s daemon for a ceremony's `step`. Adding a passkey needs the person proven another way first: the kept Google token, as the
+/// web proves them with the one it took the step-up on, else the platform's assertion, spent on this one call.
+priv fn passkey_step(core: Core, sandbox: str, enrol: bool, step: str, body: str, errand: mobile.net.Errand) -> mobile.net.Told needs { Means } fails { mobile.session.SessionError } {
+    let origin: Option<str> = Shared.with(core.config) { config => config.passkey_origin.clone() }
+    let origin: str = origin ?? fail .Http(.Decode("passkeys are off in this build"))
+    let cookie = signed_cookie(core)?
+    let summary: Option<mobile.wire.SandboxSummary> = Shared.with_mutex(core.state) { mut s => s.summary(sandbox) }
+    let base: Option<str> = if summary is .Some(summary) { summary.daemon_url.clone() } else { .None }
+    let base: str = base ?? fail .NoAddress
+    let auth: mobile.net.Auth = .None
+    if enrol {
+        auth = .Bearer(if google_token(core) is .Some(google) { google.token.clone() } else { core.platform().identity_assertion(cookie, sandbox, errand)? })
+    }
+    let path = if enrol { "register" } else { "assert" }
+    let what = mobile.net.Ask { url: "$base$PASSKEYS/$path$step", method: .Post, auth, headers: [("origin", origin)], body: .Some(body.clone()) }
+    mobile.net.ask(what, errand) catch { why => fail .Http(why) }
+}
+
+fn passkey_options(core: Core, sandbox: str, enrol: bool, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let answer = passkey_step(core, sandbox, enrol, "/options", "{}", errand)?
+    let options = answer.read<std.json.Value>() catch { why => fail .Http(why) }
+    if options.get_view("available") is .Some(available) && available.as_bool() == .Some(false) { fail .Http(.Decode("this sandbox holds no passkey for you yet")) }
+    .PasskeyOptions { json: jsonx.encode(with_member(options, "available", .None)) }
+}
+
+/// Finishes the ceremony with what Credential Manager answered. The link stopped on the step-up: with a session held, it connects now.
+fn passkey_response(core: Core, sandbox: str, enrol: bool, json: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let response = jsonx.decode<std.json.Value>(json) catch { why => fail .Http(.Decode(why.describe(json))) }
+    let answer = passkey_step(core, sandbox, enrol, "", "{\"response\":${jsonx.encode(response)}}", errand)?
+    let got: mobile.wire.DaemonSession = if enrol {
+        (answer.read<Enrolled>() catch { why => fail .Http(why) }).session
+    } else {
+        answer.read<mobile.wire.DaemonSession>() catch { why => fail .Http(why) }
+    }
+    keep_session(core, sandbox, got, errand)
+    let is_open: bool = Shared.with_mutex(core.state) { mut s => s.is_open(sandbox) }
+    if is_open { open(core, sandbox, errand) }
+}

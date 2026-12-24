@@ -1,0 +1,45 @@
+namespace ic.sandbox.device_move
+
+test "a helper is privileged only for docker's own data" {
+    for args in [
+        tar_out_args("h", "vol", false, "img"), tar_in_args("h", "vol", false, "img"), look_args("h", "vol", false, "img"),
+        look_tar_args("h", "vol", false, "img", false), remove_args("h", "vol", false, "img"),
+    ] {
+        assert !args.contains("--privileged")
+        assert args.contains("h")
+    }
+    for args in [
+        tar_out_args("h", "vol", true, "img"), tar_in_args("h", "vol", true, "img"), look_args("h", "vol", true, "img"),
+        look_tar_args("h", "vol", true, "img", true), remove_args("h", "vol", true, "img"),
+    ] { assert args.contains("--privileged") }
+    // Only what writes can write.
+    assert tar_out_args("h", "vol", false, "img").contains("vol:/from:ro")
+    let writes = tar_in_args("h", "vol", false, "img")
+    assert writes.contains("vol:/to")
+    assert writes.contains("-i")
+}
+
+test "the helpers read the listed paths and live reads forgive change" {
+    let strict = look_tar_args("h", "vol", false, "img", false)
+    assert strict.contains("vol:/from:ro")
+    assert strict.contains("--no-recursion")
+    assert strict.contains("-i")
+    assert !strict.contains("--ignore-failed-read")
+    let live = look_tar_args("h", "vol", true, "img", true)
+    assert live.contains("--ignore-failed-read")
+    assert live[live.len() - 2..] == ["-cf", "-"]
+    let look = look_args("h", "vol", false, "img")
+    assert look.contains("vol:/v:ro")
+    assert look[look.len() - 1] == delta.SCRIPT
+    let rm = remove_args("h", "vol", true, "img")
+    assert rm.contains("vol:/to")
+    assert rm[rm.len() - 7..] == ["xargs", "img", "-0", "-r", "rm", "-rf", "--"]
+}
+
+test "a look under stop must read everything" {
+    assert look_failure(.Some(0), true, "", "v") is .None
+    assert look_failure(.Some(1), false, "find: './tmp/x': No such file", "v") is .None
+    assert look_failure(.Some(1), true, "find: './x': Permission denied", "v").get()?.said.contains("Permission denied")
+    assert look_failure(.Some(delta.SORT_FAILED), false, "", "v") is .Some(_)
+    assert look_failure(.None, false, "", "v") is .Some(_)
+}

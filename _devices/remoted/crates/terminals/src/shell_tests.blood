@@ -1,0 +1,112 @@
+namespace terminals.shell
+
+priv fn variables() -> terminals.Variables { terminals.Variables.new(false) }
+
+priv fn made(program: str) -> Launch {
+    Launch { program: program.clone(), args: [program.clone()], variables: variables(), folder: "", title: "" }
+}
+
+test "a distro's shell is told its name beside what already crosses" {
+    let launch: Launch = made("wsl.exe")
+    launch.variables.set("WSLENV", "GOPATH/p")
+    launch.name_it("web-1")
+    assert launch.variables.get(NAMED) == .Some("web-1")
+    assert launch.variables.get("WSLENV") == .Some("GOPATH/p:INTENTIC_TERMINAL/u")
+    let bare: Launch = made("wsl.exe")
+    bare.name_it("web-1")
+    assert bare.variables.get("WSLENV") == .Some("INTENTIC_TERMINAL/u")
+    let native: Launch = made("pwsh.exe")
+    native.name_it("web-1")
+    assert native.variables.get(NAMED) == .None
+}
+
+test "a container name is one argument to docker in the chosen environment" {
+    for (environment, first) in [
+        (terminals.environments.Environment.Native, "/usr/bin/docker"),
+        (terminals.environments.Environment.Wsl("Ubuntu"), "wsl.exe|-d|Ubuntu|--|docker"),
+    ] {
+        let launch: Launch = docker_shell(environment, "Web_1.dev-2", .Some("/usr/bin/docker"), variables())?
+        assert launch.title == "Web_1.dev-2" && launch.program == launch.args[0]
+        let given: str = "exec|-it|-e|TERM=xterm-256color|-e|COLORTERM=truecolor|Web_1.dev-2|sh|-c"
+        let script: str = "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"
+        assert std.text.join(launch.args, "|") == "${first}|${given}|${script}"
+    }
+}
+
+priv fn refusal(environment: terminals.environments.Environment, ask: Ask) -> str needs { System } {
+    try {
+        let _ = launch(environment, ask)?
+        ""
+    } catch { Refusal { said } => said }
+}
+
+test "a bad container ask or missing docker never opens a host shell" {
+    let native: terminals.environments.Environment = .Native
+    let missing: str = try {
+        let _ = docker_shell(native, "web", .None, variables())?
+        ""
+    } catch { Refusal { said } => said }
+    assert missing == "Docker was not found on this computer."
+    for name in ["", "-it", ".abc", "_abc", "web;id", "web\n", "a/b", "one two", std.text.repeat("x", 256)] {
+        assert (try docker_shell(native, name, .Some("docker"), variables())).is_err()
+    }
+    assert (try docker_shell(native, std.text.repeat("1", 255), .Some("docker"), variables())).is_ok()
+    let both: Ask = Ask { shell: .Some("sh"), container: .Some("web") }
+    provide { std.sys.Host, terminals.Native } {
+        assert refusal(native, both) == "A container terminal chooses its own shell."
+    }
+}
+
+test "a shell is found by its path or its name and only where /etc/shells lists it" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        let listed: str = "# comment\n/bin/sh\n/usr/bin/sh\n/nowhere/zsh\n"
+        assert listed_shell("sh", listed) == .Some("/bin/sh")
+        assert listed_shell("/usr/bin/sh", listed) == .Some("/usr/bin/sh")
+        for asked in ["python3", "/bin/sh -c id", "zsh", ""] { assert listed_shell(asked, listed) == .None }
+    }
+}
+
+test "a Linux terminal refuses a WSL environment" {
+    if std.os.target() is .Windows { return }
+    let distro: terminals.environments.Environment = .Wsl("Ubuntu")
+    provide { std.sys.Host, terminals.Native } {
+        assert refusal(distro, Ask {}) == "WSL terminals open only on Windows"
+        assert refusal(distro, Ask { container: .Some("web") }) == "WSL terminals open only on Windows"
+    }
+}
+
+test "a Linux terminal runs the login shell, or another one that is listed" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, terminals.Native } {
+        let launched: Launch = launch(.Native, Ask { folder: .Some("/usr") })?
+        assert launched.args == ["-${launched.title}"] && launched.program.ends_with("/${launched.title}")
+        assert launched.folder == "/usr"
+        assert launched.variables.get("TERM") == .Some("xterm-256color")
+        assert launched.variables.get("SHELL") is .Some(_)
+        let elsewhere: Launch = launch(.Native, Ask { folder: .Some("/no/such folder") })?
+        assert elsewhere.folder != "/no/such folder" && is_folder(elsewhere.folder)
+        assert refusal(.Native, Ask { shell: .Some("nosuch") }) == "\"nosuch\" is not a shell /etc/shells lists on this computer"
+    }
+}
+
+test "a Windows terminal names its shell and refuses an unknown one" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, terminals.Native } {
+        assert launch(.Native, Ask { shell: .Some("cmd") })?.title == "cmd"
+        assert refusal(.Native, Ask { shell: .Some("bash") }) == "\"bash\" is not a shell here: ask for pwsh, powershell or cmd"
+        if on_path("wsl.exe") is .None {
+            assert refusal(.Wsl("Ubuntu"), Ask {}) == "wsl.exe was not found on this computer"
+            return
+        }
+        let wsl: Launch = launch(.Wsl("Ubuntu"), Ask { folder: .Some("/tmp") })?
+        assert wsl.title == "Ubuntu" && wsl.args == ["wsl.exe", "-d", "Ubuntu", "--cd", "/tmp"]
+    }
+}
+
+test "the folders of a PATH" {
+    assert folders_of("/usr/bin::relative:/bin:", false) == ["/usr/bin", "/bin"]
+    assert folders_of("C:\\Windows;\"C:\\a;b\";here;;\\\\server\\share\\", true) == ["C:\\Windows", "C:\\a;b", "\\\\server\\share\\"]
+    let none: Vec<str> = []
+    assert folders_of("", false) == none && folders_of("", true) == none
+}

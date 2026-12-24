@@ -1,0 +1,188 @@
+namespace ic.sandbox.live_apply.tarstream
+
+/// A tar made here, entry by entry.
+pub struct Archive { bytes: Vec<u8> = [] }
+
+/// `value` in octal, filling `width` bytes with its closing zero.
+priv fn octal(value: u64, width: u64) -> str {
+    let digits: Vec<u8> = ['0' for _ in 0..width - 1]
+    let left = value
+    let at = width - 1
+    while at > 0 {
+        at -= 1
+        digits[at] = '0' + (left % 8).to_u8()
+        left = left / 8
+    }
+    "${std.text.from_utf8_lossy(digits)}\0"
+}
+
+priv fn put(mut block: Vec<u8>, at: u64, text: str) {
+    let bytes = std.bytes.of_str(text)
+    for i in 0..bytes.len() { block[at + i] = bytes[i] }
+}
+
+/// One header block, its checksum right.
+pub fn header(name: str, link: str, kind: u8, size: str, mode: u64) -> Vec<u8> {
+    let block: Vec<u8> = [0 for _ in 0..BLOCK]
+    put(mut block, 0, name)
+    put(mut block, 100, octal(mode, 8))
+    put(mut block, 108, octal(0, 8))
+    put(mut block, 116, octal(0, 8))
+    put(mut block, 124, size)
+    put(mut block, 136, octal(0, 12))
+    block[156] = kind
+    put(mut block, 157, link)
+    put(mut block, 257, "ustar\0")
+    put(mut block, 263, "00")
+    put(mut block, 148, "        ")
+    let sum = 0u64
+    for byte in block { sum += byte.to_u64() }
+    put(mut block, 148, "${octal(sum, 7)} ")
+    block
+}
+
+fn Archive.data(mut a: Archive, data: [u8]) {
+    a.bytes.push_bytes(data)
+    for _ in 0..padding(data.len()) { a.bytes.push(0) }
+}
+
+/// One entry; a name too long for a header goes in front of it, as a PAX record.
+pub fn Archive.add(mut a: Archive, name: str, link: str, kind: u8, data: [u8]) {
+    let named = name.clone()
+    if name.len() > 99 {
+        let record = "path=$name\n"
+        let length = record.len() + 3
+        while "$length $record".len() != length { length += 1 }
+        let pax = "$length $record"
+        a.bytes.append_move(header("PaxHeader", "", 'x', octal(pax.len(), 12), 0o644))
+        a.data(std.bytes.of_str(pax))
+        named = "long"
+    }
+    a.bytes.append_move(header(named, link, kind, octal(data.len(), 12), 0o644))
+    a.data(data)
+}
+
+pub fn Archive.file(mut a: Archive, name: str, text: str) { a.add(name, "", '0', std.bytes.of_str(text)) }
+
+pub fn Archive.dir(mut a: Archive, name: str) { a.add(name, "", '5', []) }
+
+/// The whole archive, with the empty blocks that end one.
+pub fn Archive.done(a: Archive) -> Vec<u8> {
+    let out = a.bytes.clone()
+    finish(mut out)
+    out
+}
+
+/// The entries of `tar`, handed in `step` bytes at a time: each one's path, kind, link and data.
+pub fn read_through(tar: [u8], step: u64) -> Vec<(str, u8, str, str)> fails { Bad } {
+    let reader = Reader {}
+    let seen: Vec<(str, u8, str, str)> = []
+    let at = 0u64
+    while at < tar.len() {
+        let end = std.num.min(at + step, tar.len())
+        reader.feed(tar[at..end])
+        at = end
+        while true {
+            match reader.next()? {
+                .More | .End => break,
+                .Entry { entry } => seen.push((entry.path.clone(), entry.kind, entry.link.clone(), "")),
+                .Data { bytes } => {
+                    let last = seen.len() - 1
+                    seen[last].3 = "${seen[last].3}${std.text.from_utf8_lossy(bytes)}"
+                },
+                .Padding { .. } => (),
+            }
+        }
+    }
+    reader.ended()?
+    seen
+}
+
+test "entries are read with their data and a pax long name however the bytes arrive" {
+    let long = "usr/share/${std.text.join(["d" for _ in 0..120u64], "")}/file"
+    let a = Archive {}
+    a.dir("etc/")
+    a.file("etc/a", "hello")
+    a.file(long, "x")
+    a.add("bin", "usr/bin", '2', [])
+    let expected: Vec<(str, u8, str, str)> = [
+        ("etc/", '5', "", ""),
+        ("etc/a", '0', "", "hello"),
+        (long, '0', "", "x"),
+        ("bin", '2', "usr/bin", ""),
+    ]
+    for step in [1u64, 7, 511, 512, 513, 1_000_000] { assert read_through(a.done(), step)? == expected }
+}
+
+test "a passed entry is byte for byte what came in" {
+    let a = Archive {}
+    a.file("a", "12345")
+    let tar = a.done()
+    let reader = Reader {}
+    reader.feed(tar)
+    let out: Vec<u8> = []
+    for _ in 0..3u64 {
+        match reader.next()? {
+            .Entry { entry } => out.push_bytes(entry.headers),
+            .Data { bytes } | .Padding { bytes } => out.push_bytes(bytes),
+            .More | .End => assert false,
+        }
+    }
+    assert out == tar[..BLOCK * 2].to_vec()
+}
+
+test "sizes read in octal and in base 256" {
+    assert number(std.bytes.of_str("00000000012\0"))? == 10
+    let big: Vec<u8> = [0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1]
+    assert number(big)? == 513
+}
+
+test "a damaged header is refused" {
+    let a = Archive {}
+    a.file("a", "x")
+    let tar = a.done()
+    tar[0] = 'b'
+    assert (try read_through(tar, 4096)).is_err()
+}
+
+test "an archive cut anywhere is refused or complete and never read past its end" {
+    let a = Archive {}
+    a.file("a", "x")
+    a.dir("d/")
+    let tar = a.done()
+    let whole = a.bytes.len()
+    for cut in 0..tar.len() {
+        let read = try read_through(tar[..cut], 512)
+        // Only a cut between two entries can be taken for the end of a shorter archive.
+        if cut < whole && cut % BLOCK != 0 { assert read.is_err() }
+    }
+    assert read_through(tar, 512)?.len() == 2
+}
+
+test "a size no archive has stops the reading" {
+    // Base 256, every bit set: the largest a header can say, whose padding cannot be added to it.
+    let huge = Archive {}
+    let block = header("a", "", '0', octal(0, 12), 0o644)
+    for i in 124u64..136 { block[i] = 0xff }
+    let sum = 0u64
+    for i in 0..BLOCK { sum += if i >= 148 && i < 156 { 32 } else { block[i].to_u64() } }
+    put(mut block, 148, "${octal(sum, 7)} ")
+    huge.bytes.append_move(block)
+    assert (try read_through(huge.done(), 512)).is_err()
+
+    let pax = Archive {}
+    let record = "30 size=18446744073709551615\n"
+    pax.add("PaxHeader", "", 'x', std.bytes.of_str("${record.len()} size=18446744073709551615\n"))
+    pax.file("a", "x")
+    assert (try read_through(pax.done(), 512)).is_err()
+}
+
+test "extended headers without end are refused before they are all held" {
+    let a = Archive {}
+    // Each says it is 12 MiB long: the second would go past what is held.
+    for _ in 0..2u64 {
+        a.bytes.append_move(header("PaxHeader", "", 'x', octal(12 * 1024 * 1024, 12), 0o644))
+        for _ in 0..12 * 1024 * 1024u64 { a.bytes.push(0) }
+    }
+    assert (try read_through(a.done(), 1024 * 1024)).is_err()
+}

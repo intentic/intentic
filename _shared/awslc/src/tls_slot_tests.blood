@@ -1,0 +1,173 @@
+/// The certificate a server presents: swapped while connections run, refused when it is not a pair, chosen by name.
+namespace awslc.tls
+
+/// The certificate a server presents to a client asking for `name`, who takes anyone; the client's error otherwise.
+priv fn shown(server: Config, name: str) -> Result<Vec<u8>, Error> needs { Native, std.test.Asserts } fails { Misconfigured } {
+    let ends = pair(Config.client(ClientOptions { verify: .Anyone })?, server.share(), name)?
+    defer Pair.free(move ends)
+    let (client, _) = ends.shake()
+    match client {
+        .Some(error) => .Err(error),
+        .None => .Ok(ends.client.peer_chain()[0].clone()),
+    }
+}
+
+// netd once accepted any pair that parsed, so a renewal whose key did not belong to its certificate replaced a working
+// certificate with one every handshake failed on.
+test "a key that is not the certificate's is refused, and the held one kept" {
+    provide { awslc.Native, Native } {
+        let first = localhost()?
+        let second = localhost()?
+        let slot = slot_of(first)?
+        defer CertificateSlot.release(move slot)
+        let server = Config.server(slot, ServerOptions {})?
+        defer Config.release(move server)
+
+        let refused = (try slot.replace(second.certificate_pem, first.key_pem)).err()
+
+        assert refused == .Some(.KeyOfAnother)
+        assert PairRefused.KeyOfAnother.message() == "the private key is not the certificate's"
+        assert shown(server, "localhost")? == .Ok(first.der()?)
+    }
+}
+
+test "a matching pair replaces the held one, and a connection made before goes on" {
+    provide { awslc.Native, Native } {
+        let first = localhost()?
+        let second = localhost()?
+        let slot = slot_of(first)?
+        defer CertificateSlot.release(move slot)
+        let server = Config.server(slot, ServerOptions {})?
+        defer Config.release(move server)
+        let before = pair(Config.client(ClientOptions { verify: .Anyone })?, server.share(), "localhost")?
+        defer Pair.free(move before)
+        assert before.shake() == (.None, .None)
+
+        slot.replace(second.certificate_pem, second.key_pem)?
+
+        assert shown(server, "localhost")? == .Ok(second.der()?)
+        assert before.client.write("still here")? == 10
+        let _ = before.exchange()
+        let heard = std.bytes.Bytes.new()
+        assert before.server.read(mut heard, 100)? == 10
+        assert heard.to_str()? == "still here"
+    }
+}
+
+test "an empty chain is refused, and clear empties the slot" {
+    provide { awslc.Native, Native } {
+        let slot = CertificateSlot.new()
+        defer CertificateSlot.release(move slot)
+        let issued = localhost()?
+        let refused = (try slot.replace("", issued.key_pem)).err()
+        assert refused == .Some(.ChainEmpty)
+        assert PairRefused.ChainEmpty.message() == "the certificate PEM holds no certificate"
+        assert !slot.present()
+        slot.replace(issued.certificate_pem, issued.key_pem)?
+        assert slot.present()
+        slot.clear()
+        assert !slot.present()
+    }
+}
+
+test "what does not read as a chain or a key is refused as what it is" {
+    provide { awslc.Native, Native } {
+        let slot = CertificateSlot.new()
+        defer CertificateSlot.release(move slot)
+        let issued = localhost()?
+        let mark = "CERTIFICATE-----"
+        let garbled = issued.certificate_pem.replace("MII", "!!!")
+        assert (try slot.replace(garbled, issued.key_pem)).err() == .Some(.ChainUnreadable)
+        assert (try slot.replace("-----BEGIN ${mark}\nAAAA\n-----END ${mark}\n", issued.key_pem)).err() == .Some(.ChainUnreadable)
+        assert (try slot.replace(issued.certificate_pem, "")).err() == .Some(.KeyUnreadable)
+        assert (try slot.replace(issued.certificate_pem, issued.certificate_pem)).err() == .Some(.KeyUnreadable)
+        // Text around the blocks is what an ACME client writes, and is passed over.
+        slot.replace("subject=/CN=x\n\n${issued.certificate_pem}\ntrailing", "\n${issued.key_pem}")?
+        assert slot.present()
+    }
+}
+
+test "a server with an empty slot refuses, and the client hears it" {
+    provide { awslc.Native, Native } {
+        let slot = CertificateSlot.new()
+        defer CertificateSlot.release(move slot)
+        let ends = pair(Config.client(ClientOptions { verify: .Anyone })?, Config.server(slot, ServerOptions {})?, "localhost")?
+        defer Pair.free(move ends)
+        let (client, refused) = ends.shake()
+        assert refused == .Some(.NoCertificate)
+        assert client == .Some(.Alert(80))
+    }
+}
+
+test "a server chooses by the name asked for: the exact one, then a star's, then the one for all" {
+    provide { awslc.Native, Native } {
+        let any = localhost()?
+        let star = localhost()?
+        let exact = localhost()?
+        let any_slot = slot_of(any)?
+        defer CertificateSlot.release(move any_slot)
+        let star_slot = slot_of(star)?
+        defer CertificateSlot.release(move star_slot)
+        let exact_slot = slot_of(exact)?
+        defer CertificateSlot.release(move exact_slot)
+        let all = Certificates.new()
+        defer Certificates.release(move all)
+        all.present(any_slot)
+        let server = Config.server_with(all, ServerOptions {})?
+        defer Config.release(move server)
+        all.present_for("*.sbx.test", star_slot)?
+        all.present_for("api.sbx.test", exact_slot)?
+        assert shown(server, "api.sbx.test")? == .Ok(exact.der()?)
+        assert shown(server, "API.sbx.TEST")? == .Ok(exact.der()?)
+        assert shown(server, "a.sbx.test")? == .Ok(star.der()?)
+        assert shown(server, "a.b.sbx.test")? == .Ok(any.der()?)
+        assert shown(server, "sbx.test")? == .Ok(any.der()?)
+        assert shown(server, "127.0.0.1")? == .Ok(any.der()?)
+        all.present_for("API.sbx.test", star_slot)?
+        assert shown(server, "api.sbx.test")? == .Ok(star.der()?)
+    }
+}
+
+/// Presents `issued` for each domain and the names under it, and leaves its slot to them.
+priv fn present_domains(all: Certificates, domains: [str], issued: awslc.Issued) needs { Native } fails { PairRefused, Misconfigured } {
+    let slot = slot_of(issued)?
+    defer CertificateSlot.release(move slot)
+    for domain in domains {
+        for name in [domain.clone(), "*.$domain"] { all.present_for(name, slot)? }
+    }
+}
+
+test "a name taken back is shown what every other name is, and the rest keep theirs" {
+    provide { awslc.Native, Native } {
+        let any = localhost()?
+        let own = localhost()?
+        let any_slot = slot_of(any)?
+        defer CertificateSlot.release(move any_slot)
+        let all = Certificates.new()
+        defer Certificates.release(move all)
+        all.present(any_slot)
+        let server = Config.server_with(all, ServerOptions {})?
+        defer Config.release(move server)
+        // A second listener with a way of its own shows the same.
+        let beside = Config.server_with(all, ServerOptions { most: .Tls12 })?
+        defer Config.release(move beside)
+        let domains: [str; 6] = ["m.test", "acme.test", "z.test", "dev.acme.test", "b.test", "acme.test"]
+        present_domains(all, domains, own)?
+        for name in ["acme.test", "web.acme.test", "web.dev.acme.test", "b.test", "x.m.test", "z.test"] { assert shown(server, name)? == .Ok(own.der()?) }
+
+        all.present_no_more("Acme.test")
+        all.present_no_more("*.acme.test")
+        all.present_no_more("never.given.test")
+        all.present_no_more("")
+        for name in ["acme.test", "web.acme.test", "never.given.test"] {
+            assert shown(server, name)? == .Ok(any.der()?)
+            assert shown(beside, name)? == .Ok(any.der()?)
+        }
+        // A domain under it is a name of its own.
+        for name in ["dev.acme.test", "web.dev.acme.test", "b.test", "x.m.test", "z.test"] { assert shown(server, name)? == .Ok(own.der()?) }
+        for domain in domains {
+            for name in [domain.clone(), "*.$domain"] { all.present_no_more(name) }
+        }
+        assert shown(server, "z.test")? == .Ok(any.der()?) && shown(beside, "z.test")? == .Ok(any.der()?)
+    }
+}

@@ -16,8 +16,7 @@ it("spells each step's ic argv, the plan riding stdin rather than the command li
         SLUG,
         "--move",
         ID,
-        "--peer",
-        "a2V5",
+        "--peer=a2V5",
         "--connect",
         "192.168.1.40:41234",
         "--connect",
@@ -35,7 +34,12 @@ it("spells each step's ic argv, the plan riding stdin rather than the command li
         "--manager",
         "compose",
     ]);
-    expect(icMoveArgs("move-in", SLUG, { id: ID, peer: "a2V5" })).toEqual(["sandbox", "move-in", SLUG, "--move", ID, "--peer", "a2V5"]);
+    expect(icMoveArgs("move-in", SLUG, { id: ID, peer: "a2V5" })).toEqual(["sandbox", "move-in", SLUG, "--move", ID, "--peer=a2V5"]);
+});
+
+it("hands ic a key that begins with a dash as the key, not as another flag", () => {
+    expect(icMoveArgs("move-in", SLUG, { id: ID, peer: "-a2V5" })).toEqual(["sandbox", "move-in", SLUG, "--move", ID, "--peer=-a2V5"]);
+    expect(icMoveArgs("move-out", SLUG, { id: ID, stage: "send", peer: "-a2V5" })).toEqual(["sandbox", "move-out", SLUG, "--move", ID, "--peer=-a2V5"]);
 });
 
 it("asks ic to hold the stop until the sandbox is idle only when the move says so", () => {
@@ -45,12 +49,11 @@ it("asks ic to hold the stop until the sandbox is idle only when the move says s
         SLUG,
         "--move",
         ID,
-        "--peer",
-        "a2V5",
+        "--peer=a2V5",
         "--listen",
         "--when-idle",
     ]);
-    expect(icMoveArgs("move-out", SLUG, { id: ID, stage: "send", peer: "a2V5", whenIdle: false })).toEqual(["sandbox", "move-out", SLUG, "--move", ID, "--peer", "a2V5"]);
+    expect(icMoveArgs("move-out", SLUG, { id: ID, stage: "send", peer: "a2V5", whenIdle: false })).toEqual(["sandbox", "move-out", SLUG, "--move", ID, "--peer=a2V5"]);
     // A plan never waits for anything.
     expect(icMoveArgs("move-out", SLUG, { id: ID, stage: "plan", whenIdle: true })).toEqual(["sandbox", "move-out", SLUG, "--move", ID, "--plan-only"]);
 });

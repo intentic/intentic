@@ -146,8 +146,11 @@ mod system {
         (!handle.is_null()).then_some(Held(handle))
     }
 
-    fn since(pid: u32) -> Option<u64> {
-        let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    pub(super) fn since(pid: u32) -> Option<u64> {
+        since_of(&open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?)
+    }
+
+    fn since_of(process: &Held) -> Option<u64> {
         let none = FILETIME {
             dwLowDateTime: 0,
             dwHighDateTime: 0,
@@ -190,16 +193,30 @@ mod system {
 
     /// Ends `front` and everything under it; how many there were.
     pub fn end(front: u32) -> usize {
-        let all = tree(&table(), front, since);
-        for pid in &all {
-            if let Some(process) = open(*pid, PROCESS_TERMINATE) {
-                // SAFETY: a process opened for this, by the handle just made.
-                unsafe {
-                    TerminateProcess(process.0, 1);
-                }
+        // When each started, before the first one goes: a number that is free is soon another process's.
+        let all: Vec<(u32, Option<u64>)> = tree(&table(), front, since)
+            .into_iter()
+            .map(|pid| (pid, since(pid)))
+            .collect();
+        for (pid, started) in &all {
+            if let Some(started) = started {
+                terminate(*pid, *started);
             }
         }
         all.len()
+    }
+
+    // Ends the process of this number that started then, and none that has the number since.
+    pub(super) fn terminate(pid: u32, started: u64) {
+        let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+        if let Some(process) = open(pid, access)
+            && since_of(&process) == Some(started)
+        {
+            // SAFETY: a process opened for this, by the handle just made.
+            unsafe {
+                TerminateProcess(process.0, 1);
+            }
+        }
     }
 }
 
@@ -315,6 +332,24 @@ mod tests {
         assert_eq!(shown("node.exe"), "node");
         assert_eq!(shown("PING.EXE"), "PING");
         assert_eq!(shown("sh"), "sh");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_process_that_got_the_number_of_one_that_went_is_left_alone() {
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = system::since(child.id()).unwrap();
+        system::terminate(child.id(), started - 1);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let spared = child.try_wait().unwrap().is_none();
+        system::terminate(child.id(), started);
+        let ended = child.wait().unwrap();
+        assert!(spared);
+        assert_eq!(ended.code(), Some(1));
     }
 
     /// The question a distro is asked, put to this Linux: a shell on a terminal of its own, at its prompt and then with a

@@ -1,0 +1,129 @@
+/// What keeps the service to its owner: access lists on its folder, its secret and its pipe; whose the client binary is;
+/// the per-boot secret; and the policy that lets a service send Ctrl+Alt+Del.
+namespace remoted.service.windows
+
+/// Who may own the helper's pipe and the service's folders: what SYSTEM's objects are owned by (its token's default owner is
+/// the Administrators group), or SYSTEM itself. A process of the user cannot make an object either owns: its token's
+/// Administrators is deny-only until elevated, and an elevated process is an administrator already.
+pub const SERVICE_OWNERS: [str; 2] = ["S-1-5-32-544", "S-1-5-18"]
+
+/// The account Windows' own installer sets up folders with.
+priv const TRUSTED_INSTALLER: str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+
+/// SYSTEM and administrators may change it; everyone else may read and run it, never write.
+priv const FOLDER_ACL: str = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+
+/// Whether this process runs elevated (an administrator's yes was given).
+pub fn is_elevated() -> bool needs { Native } {
+    let token: u64 = 0
+    if Native.token_own(0, mut token) != 0 { return false }
+    defer Native.close(token)
+    let is: u32 = 0
+    Native.token_is_elevated(token, mut is) == 0 && is != 0
+}
+
+/// The SID (`S-1-5-21-…`) that owns a file: whose the agent's remoted is, so the pipe and the secret are that user's even when
+/// the administrator who said yes is someone else.
+pub fn owner_of(path: str) -> str needs { Native } fails { Failed } {
+    let units: Vec<u16> = wide(path)
+    text_from(|mut out: [u16], mut used: u32| -> u32 { Native.owner_of_file(units, mut out, mut used) })?
+}
+
+@derive(Copy)
+pub enum KnownFolder { ProgramData, Windows, System, ProgramFiles }
+
+/// A folder of Windows' own, from Windows and never from this process's environment. An elevated process and a service
+/// still see what the person set for themselves there (`HKCU\Environment`).
+pub fn known_folder(which: KnownFolder) -> str needs { Native } fails { Failed } {
+    let number: u32 = match which { .ProgramData => 0, .Windows => 1, .System => 2, .ProgramFiles => 3 }
+    text_from(|mut out: [u16], mut used: u32| -> u32 { Native.known_folder(number, mut out, mut used) })?
+}
+
+/// Where a file really is, without the `\\?\` Windows puts before it. None where nothing is there.
+pub fn real_path(path: str) -> Option<str> needs { Native } {
+    let units: Vec<u16> = wide(path)
+    let found: Option<str> = (try text_from(|mut out: [u16], mut used: u32| -> u32 { Native.real_path(units, mut out, mut used) })).ok()
+    let .Some(real) = found else { return .None }
+    if real.starts_with("\\\\?\\UNC\\") { return .Some("\\\\${real[8..]}") }
+    if real.starts_with("\\\\?\\") { return .Some(real[4..].clone()) }
+    .Some(real)
+}
+
+/// Why something of the service's could not be done, a sentence without its full stop.
+@derive(Eq, Show)
+pub struct Refused { pub why: str }
+
+/// The service's folder with its `bin`, made where they are missing, and only administrators' from the top down.
+///
+/// Whoever owns a folder can change its access list, and move what lies in it: what runs as SYSTEM must not lie in one that a
+/// user made in this place before the first install.
+pub fn make_home(home: str) needs { Native, terminals.Native } fails { Refused } {
+    let parent: str = parent_of(home)
+    try {
+        let data: str = parent_of(parent)
+        if Native.is_real_folder(wide(data)) == 0 { fail Refused { why: "$data is not a folder" } }
+        let owner: str = owner_of(data)?
+        if owner != TRUSTED_INSTALLER { check_owner(data, owner)? }
+        make_folder(parent, "")?
+        make_folder(home, FOLDER_ACL)?
+        // One of an earlier install may be older than this access list.
+        check(Native.set_acl(wide(home), wide(FOLDER_ACL)))?
+        make_folder("$home\\bin", "")?
+    } catch {
+        Failed { code } => fail Refused { why: "$home: ${Failed { code }.said()}" },
+        Refused { why } => fail Refused { why },
+    }
+}
+
+priv fn make_folder(path: str, sddl: str) needs { Native, terminals.Native } fails { Refused, Failed } {
+    let access: Vec<u16> = if sddl.is_empty() { [] } else { wide(sddl) }
+    let made: u32 = Native.make_folder(wide(path), access)
+    if made != ALREADY_EXISTS { check(made)? }
+    if Native.is_real_folder(wide(path)) == 0 { fail Refused { why: "$path is a link or a file, not the service's folder: remove it first" } }
+    check_owner(path, owner_of(path)?)?
+}
+
+priv fn check_owner(path: str, owner: str) fails { Refused } {
+    if !SERVICE_OWNERS.any(|one| one == owner) {
+        fail Refused { why: "$path belongs to $owner, who could change what runs as SYSTEM from it: an administrator has to remove it first" }
+    }
+}
+
+/// The folder a path is in.
+fn parent_of(path: str) -> str {
+    let at: u64 = path.len()
+    while at > 0 && path.byte(at - 1) != '\\' && path.byte(at - 1) != '/' { at -= 1 }
+    // The root of a drive keeps its separator.
+    if at > 1 && path.byte(at - 2) != ':' { at -= 1 }
+    path[0..at].clone()
+}
+
+/// That many random bytes as hex.
+pub fn random_hex(count: u64) -> str needs { awslc.Native } fails { Failed } {
+    let bytes: Vec<u8> = Vec.filled(count, 0u8)
+    try { awslc.random_into(mut bytes)? } catch { awslc.Refused {} => fail Failed { code: NO_RANDOM } }
+    std.enc.hex_str(bytes)
+}
+
+/// ERROR_GEN_FAILURE: the system's generator says no more than that.
+priv const NO_RANDOM: u32 = 31
+
+/// `SoftwareSASGeneration` now. None: not set, which lets no service send Ctrl+Alt+Del. What cannot be read is as good as
+/// none.
+pub fn sas_policy() -> Option<u32> needs { Native } {
+    let is_set: u32 = 0
+    let value: u32 = 0
+    if Native.sas_policy(mut is_set, mut value) == 0 && is_set != 0 { .Some(value) } else { .None }
+}
+
+/// Sets `SoftwareSASGeneration`. None removes it.
+pub fn set_sas_policy(value: Option<u32>) needs { Native, terminals.Native } fails { Refused } {
+    let code: u32 = match value {
+        .Some(number) => Native.set_sas_policy(1, number),
+        .None => Native.set_sas_policy(0, 0),
+    }
+    if code != 0 { fail Refused { why: "SoftwareSASGeneration: ${Failed { code }.said()}" } }
+}
+
+/// Whether the policy lets a service send Ctrl+Alt+Del (1: services, 3: services and ease of access applications).
+pub fn sas_allows_services(value: Option<u32>) -> bool { value == .Some(1) || value == .Some(3) }

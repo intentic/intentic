@@ -4,8 +4,9 @@
 //! started too.
 
 use super::Client;
+use super::daemon::Way;
 use crate::bridge::Outcome;
-use crate::net::{Auth, HttpError};
+use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::act::{MessageReceipt, SEND, SendMessage};
 use crate::wire::agents::{AGENT, AgentSummary};
@@ -19,23 +20,7 @@ impl Client {
         agent: String,
     ) -> Result<Outcome, SessionError> {
         let path = AGENT.path_with(&[("id", &agent)]);
-        let read: Result<AgentSummary, SessionError> = self
-            .on_daemon(&sandbox, |base, token| {
-                let url = format!("{base}{path}");
-                async move {
-                    self.http
-                        .json::<AgentSummary>(
-                            reqwest::Method::GET,
-                            &url,
-                            Auth::Bearer(&token),
-                            &[],
-                            None::<&()>,
-                        )
-                        .await
-                        .map(|answer| answer.value)
-                }
-            })
-            .await;
+        let read: Result<AgentSummary, SessionError> = self.get(&sandbox, Way::Any, &path).await;
         let summary = match read {
             Ok(summary) => summary,
             Err(SessionError::Http(HttpError::Status { status: 404, .. })) => {
@@ -59,29 +44,12 @@ impl Client {
         let message = SendMessage {
             prompt: text,
             conversation_id: Some(agent.clone()),
-            message_id: Some(super::act::uuid()),
+            message_id: Some(super::act::uuid()?),
             // As act.rs sends it: a conversation cleared since the notification is opened again by the reply.
             isolated: (self.assistant(&sandbox).as_ref() == Some(&agent)).then_some(true),
             ..SendMessage::default()
         };
-        let _: MessageReceipt = self
-            .on_daemon(&sandbox, |base, token| {
-                let url = format!("{base}{}", SEND.path);
-                let message = &message;
-                async move {
-                    self.http
-                        .json::<MessageReceipt>(
-                            reqwest::Method::POST,
-                            &url,
-                            Auth::Bearer(&token),
-                            &[],
-                            Some(message),
-                        )
-                        .await
-                        .map(|answer| answer.value)
-                }
-            })
-            .await?;
+        let _: MessageReceipt = self.post(&sandbox, Way::Any, SEND.path, &message).await?;
         Ok(Outcome::Sent {
             agent,
             queued: false,

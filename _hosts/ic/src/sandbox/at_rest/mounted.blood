@@ -1,0 +1,92 @@
+/// The key a container mounts, as a file on this machine, and what to say when it is gone.
+namespace ic.sandbox.at_rest
+
+/// The key id of the key file a container mounts, when this machine can read that file. `.None` when it mounts none, or
+/// one this machine cannot open (a volume, the other side of WSL).
+pub fn mounted_key_id(container: str) -> Option<str> needs { awslc.Native, ic.docker.Cli, std.sys.Fs } {
+    let inspected = ic.json.parse(ic.docker.inspect(container, "{{json .}}")?)?
+    let content: Option<Vec<u8>> = try std.sys.Fs.read(local_path_of(key_file(inspected)?))
+    key_id_of(content?)
+}
+
+/// The at-rest key file the sandbox mounts, as a path on this machine. The placeholder a move recreates from carries
+/// named volumes only, and a reshape that finds no key mounted can recover only ic's own key, and only from the home it
+/// runs with: an operator's file, or a key made under another home, would stop the move with "given an at-rest key that
+/// it no longer mounts". Read from `HostConfig.Binds` first, then the effective bind mounts (a container made with
+/// `--mount` has no Binds). Docker Desktop can name the source through its Linux drive mount, including after a
+/// recreate replays `.Mounts.Source`. All those spellings must name the same Windows file, even when this run uses a
+/// different ic home. Shared with the engine move and `ic sandbox start`, which both refuse a key that is gone.
+pub fn key_file(inspected: std.json.Value) -> Option<str> { .Some(windows_path_of(key_source(inspected)?)) }
+
+priv fn key_source(inspected: std.json.Value) -> Option<str> {
+    let marker = ":$KEY_MOUNT"
+    for bind in ic.json.list(inspected, "/HostConfig/Binds") {
+        let .Some(spec) = bind.as_str() else { continue }
+        let .Ok(at) = try spec.rfind(marker) else { continue }
+        let after = spec[at + marker.len()..]
+        if after.len() == 0 || after.starts_with(":") { return .Some(spec[..at].clone()) }
+    }
+    for mount in ic.json.list(inspected, "/Mounts") {
+        if ic.json.text(mount, "/Type") != .Some("bind") || ic.json.text(mount, "/Destination") != .Some(KEY_MOUNT) {
+            continue
+        }
+        if ic.json.text(mount, "/Source") is .Some(source) { return .Some(source) }
+    }
+    .None
+}
+
+/// A drive path from our WSL engine or Docker Desktop as Windows names it (`C:\Users\x`); anything else as it is.
+pub fn windows_path_of(source: str) -> str {
+    let mounts = [docker_host.wsl_path.DRIVES_ROOT, "/run/desktop/mnt/host/", "/host_mnt/", "/"]
+    for root in mounts {
+        if !source.starts_with(root) { continue }
+        let rest = source[root.len()..].clone()
+        let parts = [part.clone() for part in rest.split("/")]
+        if parts[0].len() != 1 || !std.text.is_ascii_alpha(parts[0].byte(0)) { return source.clone() }
+        let tail = [part.clone() for part in parts[1..] if part.len() > 0]
+        return "${parts[0].ascii_upper_str()}:\\${std.text.join(tail, "\\")}"
+    }
+    source.clone()
+}
+
+/// A Windows path (`C:\Users\x`) as this machine can open it: itself on Windows, WSL's drive mount anywhere else, where
+/// a drive that is not mounted is simply a path that is not there. Anything else as it is.
+pub fn local_path_of(path: str) -> str {
+    if std.os.target() is .Windows { return path.clone() }
+    if path.len() < 3 || !std.text.is_ascii_alpha(path.byte(0)) || path.byte(1) != ':' || path.byte(2) != '\\' {
+        return path.clone()
+    }
+    let rest = path[3..].clone()
+    let tail = [part.clone() for part in rest.split("\\") if part.len() > 0]
+    "${docker_host.wsl_path.DRIVES_ROOT}${path[..1].clone().ascii_lower_str()}/${std.text.join(tail, "/")}"
+}
+
+/// The key a container mounts when it is GONE from this machine: a directory stands where the file was (Docker makes
+/// one at a bind source that went missing, then refuses to mount it onto a file), or nothing does while the folder it
+/// lived in is there. `.None` when it is a file, when nothing is mounted, and when this machine cannot see that folder
+/// at all, so a check run from the wrong side of WSL never calls a key lost that is merely out of its sight.
+pub fn lost_key(inspected: std.json.Value) -> Option<str> needs { std.sys.Fs } {
+    let key = key_file(inspected)?
+    let local = local_path_of(key)
+    let gone = ic.files.is_dir(local) || (!ic.files.exists(local) && ic.files.is_dir(ic.files.parent(local) ?? ""))
+    if gone { .Some(key) } else { .None }
+}
+
+/// What `ic sandbox start` says instead of docker's mount error when a sandbox's key is gone ([[lost_key]]). A runner's
+/// stores hold only its pairing with the sandbox it works for, so a fresh one costs nothing; any other sandbox's
+/// encrypted secrets are readable with the original key and nothing else.
+pub fn lost_key_message(slug: str, key: str) -> str {
+    let headline = "$slug cannot start: the at-rest key its stores are encrypted with is gone from $key."
+    let .Ok(name) = try slug.strip_prefix("runner-") else {
+        return ic.ui.explain(
+            headline,
+            .Some("its secrets, credentials and privacy vault can be read with that key and no other."),
+            .Some("put the original key file back at that path (from wherever it was copied), then start it again."),
+        )
+    }
+    ic.ui.explain(
+        headline,
+        .Some("a runner's stores hold only its pairing, which no new key can read, so it cannot pair again as it is."),
+        .Some("remove it and add it again from the sandbox it works for (Devices, this machine, its runner), or here: ic runner remove $name"),
+    )
+}

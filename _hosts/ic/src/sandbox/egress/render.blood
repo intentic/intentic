@@ -1,0 +1,263 @@
+/// THE RULES, AS TEXT FOR ONE `nft -f`. What goes in is decided elsewhere, and every ruleset is a golden.
+///
+/// ONE TABLE, `inet intentic_egress`, never Docker's chains. Inside it each fenced sandbox owns a block of objects named
+/// by its id (sha256 of the slug, 12 hex): two base chains, `sbx_<id>_forward` on the forward hook (to the LAN and the
+/// internet) and `sbx_<id>_input` on the input hook (to the host's own addresses, which on Windows include every WSL
+/// distro's services at the bridge gateway), a regular chain `sbx_<id>_refuse` that counts and rejects, and four dynamic
+/// sets that remember for an hour what was refused. One transaction replaces a sandbox's chains whole (`add` then
+/// `delete` then the new block, so a missing chain is no error), and keeps its sets, so the counts survive every reapply.
+///
+/// WHY PER SANDBOX RATHER THAN THE TABLE WHOLE. On a Windows PC, ic on Windows and ic in a WSL distro drive the same
+/// engine, and each holds the policies of the sandboxes it keeps (side.blood) in its own home. A whole-table replace by
+/// one side would drop the other side's fences until that side's next round. Replacing only one's own sandboxes'
+/// objects, in one transaction that either all lands or none of it does, keeps both. For the same reason the table stays
+/// when the last chain is out of it: nft has no "delete it if it is empty", and one that another ic filled in the
+/// meantime would go with that sandbox's fence in it. Empty, it does nothing.
+///
+/// REJECT, NEVER DROP: a fenced connection fails at once, not after a timeout an agent would sit through. TCP gets a
+/// reset (ECONNREFUSED, immediately, and never rate-limited by the kernel); everything else gets ICMP
+/// administratively-prohibited (`icmpx`, the right type for either family), which says what happened. ICMP errors are
+/// rate-limited per destination, so TCP, by far the most common protocol here, is not left to them.
+namespace ic.sandbox.egress.render
+
+pub const TABLE: str = "inet intentic_egress"
+/// Before Docker's own filter chains, which sit at `filter`.
+const PRIORITY: str = "filter - 10"
+/// How a refused destination is remembered: for how long, and how many are. status.blood reads the hour back.
+const MEMORY: str = "flags dynamic,timeout; timeout 1h; size 4096; counter;"
+
+/// A sandbox's id in the table: sha256 of its slug, 12 hex.
+pub fn id(slug: str) -> str needs { awslc.Native } { ic.util.sha256_hex(slug)[..12].clone() }
+
+/// The four sets of refused destinations, by family and whether the protocol has ports, each with its key.
+pub const SETS: [(str, str); 4] = [
+    ("b4p", "ipv4_addr . inet_proto . inet_service"),
+    ("b4o", "ipv4_addr . inet_proto"),
+    ("b6p", "ipv6_addr . inet_proto . inet_service"),
+    ("b6o", "ipv6_addr . inet_proto"),
+]
+
+/// One way through, with its destinations resolved to addresses (a name's as the host resolved it; `host` as a flag).
+@derive(Eq, Show)
+pub struct Way {
+    /// What the entry said, for the comment above its rules.
+    to: str
+    nets: Vec<ic.sandbox.egress.facts.Net> = []
+    host: bool = false
+    ports: Option<Vec<ic.sandbox.egress.policy.Port>> = .None
+    protocol: Option<ic.sandbox.egress.policy.Protocol> = .None
+}
+
+/// Everything one fenced sandbox's rules are made of.
+@derive(Eq, Show)
+pub struct Sandbox {
+    slug: str
+    fence: ic.sandbox.egress.facts.Fence
+    /// The machine's neverAllow, resolved; refused before any way through.
+    never: Vec<ic.sandbox.egress.facts.Net> = []
+    never_host: bool = false
+    /// The resolvers DNS reaches across the fence (only private ones need a rule).
+    resolvers: Vec<ic.sandbox.egress.facts.Net> = []
+    ways: Vec<Way> = []
+}
+
+/// What one transaction does to one sandbox's objects.
+@derive(Eq, Show)
+pub enum Change {
+    Fence { sandbox: Sandbox },
+    /// Take the chains and sets of the sandbox with this id out: it is open now, or gone.
+    Remove { id: str },
+}
+
+/// The families of an `inet` table, with the word its addresses are matched by.
+const FAMILIES: [(bool, str, str); 2] = [(false, "ip", "ipv4"), (true, "ip6", "ipv6")]
+
+priv fn set_of(nets: [ic.sandbox.egress.facts.Net]) -> str {
+    let items: Vec<str> = [net.text.clone() for net in ic.sandbox.egress.facts.minimal(nets)]
+    "{ ${std.text.join(items, ", ")} }"
+}
+
+priv fn family(nets: [ic.sandbox.egress.facts.Net], v6: bool) -> Vec<ic.sandbox.egress.facts.Net> { [net.clone() for net in nets if net.v6 == v6] }
+
+priv fn ports_of(ports: [ic.sandbox.egress.policy.Port]) -> str {
+    let items: Vec<str> = [port.text() for port in ports]
+    "{ ${std.text.join(items, ", ")} }"
+}
+
+/// The protocol-and-port part of a way through, empty for every protocol and port.
+fn service(ports: Option<Vec<ic.sandbox.egress.policy.Port>>, protocol: Option<ic.sandbox.egress.policy.Protocol>) -> str {
+    match (protocol, ports) {
+        (.None, .None) => "",
+        (.None, .Some(all)) => " meta l4proto { tcp, udp } th dport ${ports_of(all)}",
+        (.Some(one), .None) => " meta l4proto ${one.word()}",
+        (.Some(one), .Some(all)) => " ${one.word()} dport ${ports_of(all)}",
+    }
+}
+
+/// `ip daddr {…}<rest>` and `ip6 daddr {…}<rest>` for the families `nets` holds.
+priv fn by_daddr(mut out: Vec<str>, nets: [ic.sandbox.egress.facts.Net], rest: str) {
+    for (v6, word, _) in FAMILIES {
+        let held = family(nets, v6)
+        if held.len() > 0 { out.push("$word daddr ${set_of(held)}$rest") }
+    }
+}
+
+/// The first rules of both base chains: anything not from this sandbox goes back to the hook untouched, and so does
+/// anything from a sibling sharing its network. What came in from ic's own network for it is its own whatever its source
+/// says, so none of these lets that go.
+priv fn dispatch(mut out: Vec<str>, fence: ic.sandbox.egress.facts.Fence) {
+    let elsewhere = if fence.bridge is .Some(name) { "iifname != \"$name\" " } else { "" }
+    for (v6, word, proto) in FAMILIES {
+        let sources = family(fence.sources, v6)
+        if sources.len() == 0 {
+            out.push("${elsewhere}meta nfproto $proto return")
+            continue
+        }
+        out.push("$elsewhere$word saddr != ${set_of(sources)} return")
+        let siblings = family(fence.excluded, v6)
+        if siblings.len() > 0 { out.push("$elsewhere$word saddr ${set_of(siblings)} return") }
+    }
+}
+
+/// What every chain allows first: replies to connections already allowed (and to ones made TO the sandbox), and IPv6
+/// neighbour discovery, without which the sandbox could not find its own gateway.
+priv fn settled(mut out: Vec<str>, fence: ic.sandbox.egress.facts.Fence) {
+    out.push("ct state established,related accept")
+    out.push("icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, nd-redirect } accept")
+    if fence.bridge is .Some(_) {
+        // Every IPv6 host says which groups it is in, from a link-local address: no attempt at anything.
+        out.push("icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } accept")
+    }
+}
+
+priv fn refuse(id: str) -> str { "goto sbx_${id}_refuse" }
+
+/// The neverAllow and resolver rules both base chains share.
+priv fn before_ways(mut out: Vec<str>, sandbox: Sandbox, id: str) {
+    if sandbox.never.len() > 0 {
+        out.push("# the machine's neverAllow, before any way through")
+        by_daddr(mut out, sandbox.never, " ${refuse(id)}")
+    }
+    if sandbox.resolvers.len() > 0 {
+        out.push("# DNS to the resolvers docker forwards to")
+        by_daddr(mut out, sandbox.resolvers, " meta l4proto { tcp, udp } th dport 53 accept")
+    }
+}
+
+/// The ways through to addresses (every entry but `host`).
+priv fn ways_to_addresses(mut out: Vec<str>, ways: [Way]) {
+    for way in ways {
+        if way.host { continue }
+        out.push("# allow ${way.to}")
+        if way.nets.len() == 0 {
+            out.push("# ${way.to} did not resolve on the host: nothing opened")
+            continue
+        }
+        by_daddr(mut out, way.nets, "${service(way.ports, way.protocol)} accept")
+    }
+}
+
+priv fn way_to_host(mut out: Vec<str>, way: Way, never_host: bool) {
+    out.push("# allow ${way.to}")
+    if never_host {
+        out.push("# the machine's neverAllow names the host: nothing opened")
+        return
+    }
+    out.push("${service(way.ports, way.protocol)} accept".trim().clone())
+}
+
+/// `filter hook <hook>` and all a base chain is declared with.
+priv fn base(hook: str) -> str { "type filter hook $hook priority $PRIORITY; policy accept;" }
+
+priv fn chain(name: str, hook: Option<str>, rules: [str]) -> str {
+    let text = "\tchain $name {\n"
+    if hook is .Some(at) { text.push("\t\t${base(at)}\n") }
+    for rule in rules { text.push("\t\t$rule\n") }
+    text.push("\t}\n")
+    text
+}
+
+/// The block that declares one sandbox's sets and chains.
+priv fn block(sandbox: Sandbox) -> str needs { awslc.Native } {
+    let id = id(sandbox.slug)
+    let text = "\t# ${sandbox.slug} (${sandbox.fence.matched.word()} match)\n"
+    for (suffix, key) in SETS { text.push("\tset sbx_${id}_$suffix { type $key; $MEMORY }\n") }
+    text.push(chain("sbx_${id}_refuse", .None, [
+        "meta l4proto { tcp, udp } update @sbx_${id}_b4p { ip daddr . meta l4proto . th dport }",
+        "meta l4proto != { tcp, udp } update @sbx_${id}_b4o { ip daddr . meta l4proto }",
+        "meta l4proto { tcp, udp } update @sbx_${id}_b6p { ip6 daddr . meta l4proto . th dport }",
+        "meta l4proto != { tcp, udp } update @sbx_${id}_b6o { ip6 daddr . meta l4proto }",
+        "meta l4proto tcp reject with tcp reset",
+        "reject with icmpx admin-prohibited",
+    ]))
+    text.push(chain("sbx_${id}_forward", .Some("forward"), forward(sandbox, id)))
+    text.push(chain("sbx_${id}_input", .Some("input"), input(sandbox, id)))
+    text
+}
+
+/// To the LAN and the internet.
+priv fn forward(sandbox: Sandbox, id: str) -> Vec<str> {
+    let rules: Vec<str> = []
+    dispatch(mut rules, sandbox.fence)
+    settled(mut rules, sandbox.fence)
+    if sandbox.fence.peers.len() > 0 {
+        rules.push("# peers on its own networks")
+        by_daddr(mut rules, sandbox.fence.peers, " accept")
+    }
+    before_ways(mut rules, sandbox, id)
+    ways_to_addresses(mut rules, sandbox.ways)
+    rules.push("# internet-only: every private range")
+    by_daddr(mut rules, ic.sandbox.egress.facts.private_ranges(), " ${refuse(id)}")
+    rules
+}
+
+/// To the host itself, whatever its addresses are. The host's own traffic to its own bridge address arrives on loopback,
+/// from an address inside a network-mode sandbox's subnet (the gateway): never the sandbox's.
+priv fn input(sandbox: Sandbox, id: str) -> Vec<str> {
+    let rules: Vec<str> = ["iifname \"lo\" return"]
+    dispatch(mut rules, sandbox.fence)
+    settled(mut rules, sandbox.fence)
+    before_ways(mut rules, sandbox, id)
+    ways_to_addresses(mut rules, sandbox.ways)
+    for way in sandbox.ways { if way.host { way_to_host(mut rules, way, sandbox.never_host) } }
+    rules.push("# the host itself")
+    rules.push(refuse(id))
+    rules
+}
+
+/// The lines that take a sandbox's chains out, whether or not they exist: `add` makes a missing one, `delete` takes it
+/// out, and both are one transaction with what follows. Referencing chains go before the one they jump to.
+priv fn take_out_chains(mut text: str, id: str) {
+    for (name, spec) in [("forward", " { ${base("forward")} }"), ("input", " { ${base("input")} }"), ("refuse", "")] {
+        text.push("add chain $TABLE sbx_${id}_$name$spec\n")
+        text.push("delete chain $TABLE sbx_${id}_$name\n")
+    }
+}
+
+/// One transaction for `changes`: every change lands, or none does.
+pub fn transaction(changes: [Change]) -> str needs { awslc.Native } {
+    let text = "# ic sandbox egress: one transaction, all or nothing\nadd table $TABLE\n"
+    let blocks: Vec<str> = []
+    for change in changes {
+        match change {
+            .Fence { sandbox } => {
+                take_out_chains(mut text, id(sandbox.slug))
+                blocks.push(block(sandbox))
+            },
+            .Remove { id } => {
+                take_out_chains(mut text, id)
+                for (suffix, key) in SETS {
+                    text.push("add set $TABLE sbx_${id}_$suffix { type $key; $MEMORY }\n")
+                    text.push("delete set $TABLE sbx_${id}_$suffix\n")
+                }
+            },
+        }
+    }
+    if blocks.len() > 0 { text.push("table $TABLE {\n${std.text.join(blocks, "\n")}}\n") }
+    text
+}
+
+/// The transaction that takes the whole table out, and every sandbox's fence with it.
+pub fn without_table() -> str {
+    "# ic sandbox egress: one transaction, all or nothing\nadd table $TABLE\ndelete table $TABLE\n"
+}

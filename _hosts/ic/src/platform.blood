@@ -1,0 +1,141 @@
+/// WHAT ic SAYS TO THE PLATFORM: redeeming a setup code, telling the wizard how a setup goes, and saying that a sandbox
+/// left. Every address is [[ic.web]]'s to judge: only a platform on this machine goes unverified.
+namespace ic.platform
+
+/// What a claim can carry. SYNC_DIR is deliberately NOT here: it is the user's local-folder opt-in, carried on the
+/// command as an env var, never through the platform.
+@derive(Eq)
+pub struct Claim {
+    connect_token: Option<str> = .None
+    // WHAT MAKES THE SANDBOX REACHABLE, and the two values are useless apart: a platform-signed grant naming this
+    // sandbox's id, and where the ingress that takes it is.
+    sandbox_grant: Option<str> = .None
+    ingress_url: Option<str> = .None
+    /// The public name the platform published for this sandbox: the address the browser opens, and the source of the
+    /// slug every container, network and later command is keyed by.
+    sandbox_hostname: Option<str> = .None
+    sync_pair_token: Option<str> = .None
+    /// The one-shot pairing the CONNECTED-DEVICE agent redeems, so this machine's sandboxes can be managed from the
+    /// browser instead of from a terminal here. Minted per claim like the sync one beside it, and inert when the flow
+    /// installs no agent.
+    host_pair_token: Option<str> = .None
+    owner_email: Option<str> = .None
+    /// The arriving profile's own sandbox, as base64 TOML. The daemon applies it once, to a workspace that arrived
+    /// empty; a machine that already holds work ignores it, so replaying a command cannot overwrite.
+    definition_seed: Option<str> = .None
+    /// The editor the claiming platform serves: the origin the sandbox's CORS allowlist and passkeys answer. Only the
+    /// hosted platform's is the default, so a dev or staging platform names its own.
+    web_origin: Option<str> = .None
+}
+
+/// The claim's form: the code, and which machine and side of it is claiming (`host`, the name a person knows this
+/// machine by; `os`, the side ic stamps on the sandbox it starts, `windows` or `linux/archlinux`), clipped to what the
+/// platform keeps (SetupClaimerSchema). The platform records the first machine that claims a code and refuses the same
+/// code on a different one while it lives, so one pasted command cannot start two copies of a sandbox (PowerShell and
+/// WSL on one PC once took turns holding its tunnel).
+fn claim_form(code: str, host: str, os: str) -> Vec<(str, str)> {
+    let form = [("code", code.clone())].to_vec()
+    for (field, value) in [("host", head(host, 120)), ("os", head(os, 40))] {
+        if value.len() > 0 { form.push((field.clone(), value.clone())) }
+    }
+    form
+}
+
+/// The first `most` characters of a text, without a mark.
+priv fn head(text: str, most: u64) -> str {
+    let out = ""
+    let left = most
+    for c in text.trim().chars() {
+        if left == 0 { break }
+        out.push_char(c)
+        left -= 1
+    }
+    out
+}
+
+/// The platform's own sentence out of a refusal's body: plain text after `error: `, or a JSON body's `message` or
+/// `error`.
+fn refusal_sentence(body: str) -> Option<str> {
+    let text = body.trim()
+    if ic.json.parse(text) is .Some(value) {
+        let said = (ic.json.text(value, "/message") ?? ic.json.text(value, "/error") ?? "").trim()
+        return if said.len() > 0 { .Some(said) } else { .None }
+    }
+    let said = (text.strip_prefix("error:") ?? text.clone()).trim()
+    if said.len() > 0 { .Some(said) } else { .None }
+}
+
+/// Redeems a setup code: POST `<platform>/setup/claim`, naming this machine and its side.
+pub fn claim(platform_url: str, code: str) -> Claim
+    needs { bounded.Programs, fetch.Http, ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    ic.util.step(.ClaimingCode, "redeeming the setup code…")
+    let url = "$platform_url/setup/claim"
+    let form = claim_form(code, ic.sandbox.connect.machine_label(), ic.sandbox.side.here().wire())
+    let answer = try { ic.web.ask(fetch.form(url, form), ic.web.LIMIT)? } catch {
+        fetch.Error.BodyTooLarge(limit) => fail ic.Fail {
+            said: "could not read the platform's claim response: ${fetch.Error.BodyTooLarge(limit).message()}",
+        },
+        _ => fail ic.Fail { said: "could not reach the platform at $platform_url to redeem the setup code." },
+    }
+    let status = answer.head.status
+    if !answer.head.is_success() { fail ic.Fail { said: refused(url, status, answer.text()) } }
+    claimed(answer.text())
+}
+
+/// Why a claim was refused, in words a person can act on. A status is an answer here: the platform's sentence about
+/// where a code was already used, and what to do, is better than any made up here.
+fn refused(url: str, status: u16, body: str) -> str {
+    match status {
+        // The code is live, and was redeemed on another machine (or the other side of this one).
+        409 => refusal_sentence(body)
+            ?? "this setup code was already used on another machine, and running it here as well would start a second copy of the same sandbox.",
+        // Name the real cause instead of always blaming the code: a 405 means PLATFORM_URL hit the static web app
+        // (app.*) instead of the API (api.*); a 4xx means the code really is bad or expired.
+        405 => "$url returned HTTP 405 — PLATFORM_URL must be the platform's API origin (e.g. https://api.intentic.dev), not the web app.",
+        400 | 401 | 403 | 404 | 410 => "the setup code is invalid or expired — codes last 30 minutes. Copy a fresh command from where you got this one.",
+        _ => "the platform returned HTTP $status redeeming the setup code — run the same command again in a minute.",
+    }
+}
+
+fn claimed(body: str) -> Claim {
+    Claim {
+        connect_token: ic.util.kv(body, "CONNECT_TOKEN"),
+        sandbox_grant: ic.util.kv(body, "SANDBOX_GRANT"),
+        ingress_url: ic.util.kv(body, "INGRESS_URL"),
+        sandbox_hostname: ic.util.kv(body, "SANDBOX_HOSTNAME"),
+        sync_pair_token: ic.util.kv(body, "SYNC_PAIR_TOKEN"),
+        host_pair_token: ic.util.kv(body, "HOST_PAIR_TOKEN"),
+        owner_email: ic.util.kv(body, "OWNER_EMAIL"),
+        definition_seed: ic.util.kv(body, "SANDBOX_DEFINITION_SEED"),
+        web_origin: ic.util.kv(body, "WEB_ORIGIN"),
+    }
+}
+
+/// Why a request to the platform did not land.
+@derive(Copy, Eq, Show)
+pub enum Refusal {
+    /// No answer: the network, a timeout, a name that did not resolve.
+    Unreached,
+    /// An answer, with this status.
+    Status { status: u16 },
+}
+
+/// Says that a sandbox left. When its container goes, it stops holding its tunnel, and so does a container that is
+/// merely stopped, and one whose machine went to sleep: only this tells the platform which it was.
+pub fn farewell(platform_url: str, connect_token: str, removed_by: str)
+    needs { fetch.Http } fails { Refusal }
+{
+    // The container's own PLATFORM_URL is spelled from INSIDE it; on a dev box that is host.docker.internal, which
+    // resolves nowhere out here.
+    let from_host = ic.web.seen_from_here(platform_url)
+    // The path and the header are api-contract's (`PLATFORM_INGRESS.farewell`, `CONNECT_TOKEN_HEADER`), spelled here
+    // because this binary cannot import them.
+    let request = fetch.json(
+        "$from_host/sandbox/farewell",
+        jsonx.encode(ic.json.object([("removedBy", ic.json.str(removed_by))])),
+    )
+    request.headers.push(("x-intentic-connect", connect_token.clone()))
+    let answer = try { ic.web.ask(move request, std.time.seconds(5))? } catch { _ => fail Refusal.Unreached }
+    if answer.head.status >= 400 { fail Refusal.Status { status: answer.head.status } }
+}

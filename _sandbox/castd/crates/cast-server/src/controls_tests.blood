@@ -1,0 +1,189 @@
+/// The control endpoints, with a hub in place of a screen: the test plays the capture loop where one is needed.
+namespace cast.server
+
+/// Sizes the picture as the capture loop does after it opened the screen again.
+priv fn reopen(hub: cast.hub.Hub, size: cast.geometry.Size) {
+    hub.state.with({ mut s =>
+        s.size = size
+        s.screen = cast.geometry.Size { w: 1920, h: 1080 }
+        s.resize_ask = .None
+        if s.crop_ask is .Some(crop) { s.crop = .Some(crop) }
+        s.crop_ask = .None
+    })
+    hub.tell()
+}
+
+priv fn size(w: u32, h: u32) -> cast.geometry.Size { cast.geometry.Size { w, h } }
+
+/// Waits until the hub was asked for another size or region, and grants it a moment later.
+priv fn grant(hub: cast.hub.Hub) -> str needs { std.sys.Clock } {
+    let until: u64 = std.sys.Clock.now() + 5000 * MS
+    while std.sys.Clock.now() < until {
+        let asked: Option<cast.geometry.Size> = hub.state.with({ mut s =>
+            if s.resize_ask is .Some(r) { return .Some(r.size) }
+            if s.crop_ask is .Some(r) { return .Some(size(r.w, r.h)) }
+            .None
+        })
+        if asked is .Some(wanted) {
+            std.time.sleep(std.time.millis(50))
+            reopen(hub, wanted)
+            return "granted ${wanted.w}x${wanted.h}"
+        }
+        std.time.sleep(std.time.millis(1))
+    }
+    "nothing asked"
+}
+
+/// The answer to a request that waits for `grant`.
+priv fn granted(path: str, hub: cast.hub.Hub, target: str) -> Vec<str> needs { reactor.System, std.tasks.Tasks } {
+    scope {
+        let asker = fork { body_of(ask(path, "POST", target)) }
+        let what: str = grant(hub)
+        [what, asker.join_ok()]
+    }
+}
+
+fn answers(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System, std.tasks.Tasks } {
+    hub.state.with({ mut s => s.limits = .Some(cast.geometry.ResizeLimits { min: size(64, 64), max: size(1920, 1080) }) })
+    reopen(hub, size(1280, 720))
+    let seen: Vec<str> = [
+        body_of(ask(path, "GET", "/health")),
+        body_of(ask(path, "GET", "/geometry")),
+        // Not a picture's: as many as there are, wherever they are asked.
+        ask(path, "GET", "/nowhere")[0..22].clone(),
+        ask(path, "GET", "/health/")[0..22].clone(),
+        body_of(ask(path, "POST", "/pin?width=0&height=9")),
+        body_of(ask(path, "POST", "/pin?width=390&height=844&scale=9")),
+    ]
+    // Rounded down to even sides, and answered once it is in effect.
+    for line in granted(path, hub, "/pin?width=391&height=300&scale=2") { seen.push(line.clone()) }
+    seen.push(body_of(ask(path, "GET", "/geometry")))
+    seen.push(body_of(ask(path, "POST", "/unpin")))
+    seen.push(body_of(ask(path, "POST", "/crop?x=0&y=0&w=100&h=100")))
+    hub.state.with({ mut s => s.crop = .Some(cast.geometry.Rect { x: 0, y: 0, w: 640, h: 360 }) })
+    seen.push(body_of(ask(path, "POST", "/crop?x=0&y=0&w=8&h=100")))
+    seen.push(body_of(ask(path, "POST", "/crop?x=0&y=0&w=640&h=360")))
+    for line in granted(path, hub, "/crop?x=10&y=20&w=641&h=9999") { seen.push(line.clone()) }
+    seen
+}
+
+test "the control endpoints answer in the words they always had" {
+    provide { Ground } {
+        assert same(watched(.Answers, "controls", false)?, [
+            "{\"height\":720,\"ok\":true,\"session\":\"stage\",\"viewers\":0,\"width\":1280}",
+            "{\"codec\":\"avc1.640028\",\"crop\":null,\"encoder\":\"x264\",\"fitsWindows\":true,\"height\":720,\"max\":{\"height\":1080,\"width\":1920},\"min\":{\"height\":64,\"width\":64},\"pinned\":null,\"resizable\":true,\"scale\":1.5,\"screen\":{\"height\":1080,\"width\":1920},\"width\":1280}",
+            "HTTP/1.1 404 Not Found", "HTTP/1.1 404 Not Found",
+            "{\"error\":\"width and height must be 1 to 16384 CSS pixels, scale 0.25 to 8\"}",
+            "{\"error\":\"width and height must be 1 to 16384 CSS pixels, scale 0.25 to 8\"}",
+            "granted 782x600", "{\"applied\":true,\"height\":600,\"ok\":true,\"width\":782}",
+            "{\"codec\":\"avc1.640028\",\"crop\":null,\"encoder\":\"x264\",\"fitsWindows\":true,\"height\":600,\"max\":{\"height\":1080,\"width\":1920},\"min\":{\"height\":64,\"width\":64},\"pinned\":{\"height\":300,\"scale\":2.0,\"width\":391},\"resizable\":true,\"scale\":1.5,\"screen\":{\"height\":1080,\"width\":1920},\"width\":782}",
+            "{\"applied\":true,\"height\":600,\"ok\":true,\"width\":782}",
+            "{\"error\":\"this castd serves the whole screen (no --crop)\"}",
+            "{\"error\":\"x, y, w, h must be a region of at least 16x16 on the 1920x1080 screen\"}",
+            "{\"applied\":true,\"crop\":{\"h\":360,\"w\":640,\"x\":0,\"y\":0},\"ok\":true}",
+            "granted 640x1060", "{\"applied\":true,\"crop\":{\"h\":1060,\"w\":640,\"x\":10,\"y\":20},\"ok\":true}",
+            "exit 7",
+        ])
+    }
+}
+
+fn unapplied(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System } {
+    hub.state.with({ mut s => s.limits = .Some(cast.geometry.ResizeLimits { min: size(64, 64), max: size(1920, 1080) }) })
+    reopen(hub, size(1280, 720))
+    let from: u64 = std.sys.Clock.now()
+    let answer: str = body_of(ask(path, "POST", "/pin?width=400&height=300"))
+    let took: u64 = (std.sys.Clock.now() - from) / MS
+    // A client that hangs up while it waits is forgotten, and the server serves on.
+    let head: str = "POST /pin?width=500&height=300 HTTP/1.1\r\nhost: castd\r\ncontent-length: 0\r\n\r\n"
+    leave(path, head)
+    leave(path, "GET /wait?change HTTP/1.1\r\nhost: castd\r\n\r\n")
+    [answer, "after 3 s: ${took >= 2900 && took < 5000}", body_of(ask(path, "GET", "/health"))]
+}
+
+/// Sends a request and hangs up before the answer.
+priv fn leave(path: str, text: str) needs { reactor.System } {
+    let opened: std.Result<reactor.Loop<u8, u8>, reactor.Failed> = try reactor.Loop.open<u8, u8>(reactor.Config { linger: 0 })
+    let .Ok(l) = move opened else { return }
+    let stream: reactor.Stream = l.connect(.Local { path: path.clone() }, 0, 5000 * MS)
+    let _ = l.write(stream, text)
+    let events: Vec<reactor.Event<u8, u8>> = []
+    for _ in 0..5 { let _ = try l.wait(mut events, .Some(20 * MS)) }
+    l.reset(stream)
+    let _ = try l.wait(mut events, .Some(0))
+    l.shut()
+}
+
+test "a size the screen never takes is answered for after three seconds" {
+    provide { Ground } {
+        assert same(watched(.Unapplied, "unapplied", false)?, [
+            "{\"applied\":false,\"height\":720,\"ok\":true,\"width\":1280}", "after 3 s: true",
+            "{\"height\":720,\"ok\":true,\"session\":\"stage\",\"viewers\":0,\"width\":1280}", "exit 7",
+        ])
+    }
+}
+
+/// `/wait`: at once when quiet long enough, at the first change, and with the words for what it cannot do.
+fn settling(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System, std.tasks.Tasks } {
+    reopen(hub, size(640, 480))
+    hub.activity.reset(size(640, 480), std.sys.Clock.now())
+    let quiet: str = body_of(ask(path, "GET", "/wait?quiet_ms=50"))
+    let changed: str = scope {
+        let asker = fork { body_of(ask(path, "GET", "/wait?change&timeout_ms=5000")) }
+        let _ = try std.tasks.sleep(std.time.millis(150))
+        let changes: Vec<cast.geometry.Area> = [cast.geometry.Area { x0: 0, y0: 0, x1: 32, y1: 32 }]
+        hub.note_changes(mut changes, std.sys.Clock.now())
+        asker.join_ok()
+    }
+    let gave_up: str = body_of(ask(path, "GET", "/wait?change&timeout_ms=60"))
+    let bad: str = ask(path, "GET", "/wait?quiet_ms=soon")
+    [
+        "quiet ${quiet.contains("\"changed\":false") && quiet.contains("\"timed_out\":false")}",
+        "changed ${changed.contains("\"changed\":true") && changed.contains("\"timed_out\":false")}",
+        "gave up ${gave_up.contains("\"changed\":false") && gave_up.contains("\"timed_out\":true")}",
+        "${bad[0..12].clone()} ${body_of(bad)}",
+    ]
+}
+
+test "a wait ends when the picture is quiet, changes, or its time is over" {
+    provide { Ground } {
+        assert same(watched(.Settling, "wait", false)?, [
+            "quiet true", "changed true", "gave up true", "HTTP/1.1 400 {\"error\":\"quiet_ms must be a whole number of milliseconds\"}", "exit 7",
+        ])
+    }
+}
+
+/// What a request is told that is no media socket's, or not in a way that opens one.
+fn turned_away(path: str) -> Vec<str> needs { reactor.System, awslc.Native } {
+    let route: str = "${browser_wire.BROWSER_MEDIA_PATH}/$SESSION"
+    let good: str = a_token(true)
+    let foreign: str = cast.token.sign(KEY, cast.token.Claims { s: "another", exp: now_ms() + 600_000, ro: false, iat: now_ms() })
+    let seen: Vec<str> = []
+    let targets: [str; 6] = [
+        "${browser_wire.BROWSER_MEDIA_PATH}/other?token=$good", "$route", "$route?token=x", "$route?token=$foreign",
+        "$route?token=${token(true, 5, 1)}", "$route?token=$good",
+    ]
+    for target in targets { seen.push(gist(ask(path, "GET", target))) }
+    let upgrade: str = "GET $route?token=$good HTTP/1.1\r\nhost: castd\r\nconnection: upgrade, close\r\n"
+    seen.push(gist(asks(path, "$upgrade\r\n")))
+    seen.push(gist(asks(path, "${upgrade}upgrade: websocket\r\n\r\n")))
+    seen.push(gist(asks(path, "${upgrade}upgrade: websocket\r\nsec-websocket-version: 13\r\n\r\n")))
+    let wrong: str = ask(path, "POST", "/health")
+    seen.push("${gist(wrong)} ${wrong.contains("allow: GET,HEAD\r\n")}")
+    let head: str = ask(path, "HEAD", "/health")
+    seen.push("${gist(head)} ${head.contains("content-length: 6")}")
+    seen
+}
+
+/// The status and the body.
+priv fn gist(answer: str) -> str { if answer.len() < 12 { answer.clone() } else { "${answer[9..12].clone()} ${body_of(answer)}" } }
+
+test "a request that opens no media socket hears why, its token first" {
+    provide { Ground } {
+        assert same(watched(.TurnedAway, "away", false)?, [
+            "404 {\"error\":\"no such session\"}", "401 {\"error\":\"a token is required\"}", "403 {\"error\":\"malformed token\"}",
+            "403 {\"error\":\"token is for another session\"}", "403 {\"error\":\"token expired\"}",
+            "400 Connection header did not include 'upgrade'", "400 `Upgrade` header did not include 'websocket'",
+            "400 `Sec-WebSocket-Version` header did not include '13'", "400 `Sec-WebSocket-Key` header missing", "405  true", "200  true", "exit 7",
+        ])
+    }
+}

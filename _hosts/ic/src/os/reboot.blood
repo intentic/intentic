@@ -1,0 +1,113 @@
+/// A REBOOT, OR A SHUTDOWN, THE SANDBOXES ARE TOLD ABOUT. Restarting the machine restarts every sandbox on it, and from
+/// inside one that reads like a crash: the agent turns it cuts wait in Attention for a person. So before ic reboots the
+/// machine it does what it does before any restart it makes of a sandbox: it leaves each running one the daemon's resume
+/// ask ([[ic.sandbox.resume]]; `--no-resume` leaves the cut turns for a person) and says why on its volume
+/// ([[ic.sandbox.intent]]). Then it records which sandboxes ran (`/var/lib/intentic-os/expected-running.json`), which the
+/// next boot's health check ([[ic.os.health]]) holds the machine to, and reboots through systemd. The image's
+/// `intentic-os-record` unit runs `ic os record` at every orderly shutdown too, so a reboot from anywhere else leaves the
+/// same record.
+///
+/// `ic os shutdown` goes down the same way and stays down: what it cut is picked up when someone presses the power button
+/// again. That needs a person at the machine, so an agent's command is refused it.
+namespace ic.os.reboot
+
+/// `ic os record`: which sandboxes run now, written for the next boot.
+pub fn record() needs { ic.Device } fails { ic.Fail } {
+    let slugs = running(ic.sandbox.listing.seen()?)
+    write_expected(ic.os.Paths.here(), slugs)?
+    ic.ui.Screen.done(recorded_sentence(slugs))
+}
+
+/// The sandboxes of a listing that run, by slug.
+fn running(seen: [ic.sandbox.listing.Seen]) -> Vec<str> { [one.slug.clone() for one in seen if one.running] }
+
+fn recorded_sentence(slugs: [str]) -> str {
+    if slugs.is_empty() { return "Recorded that no sandbox runs; the next boot expects none." }
+    "Recorded ${ic.util.plural(slugs.len(), "sandbox")} running for the next boot to expect: ${std.text.join(slugs.to_vec(), ", ")}."
+}
+
+fn expected_body(at: u64, slugs: [str]) -> std.json.Value {
+    ic.json.object([("recordedAt", ic.json.num(at)), ("slugs", ic.json.strings(slugs))])
+}
+
+fn write_expected(paths: ic.os.Paths, slugs: [str]) needs { std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let body = "${jsonx.encode(expected_body(ic.util.now_ms(), slugs))}\n"
+    ic.os.write_atomic(paths.expected_running(), std.bytes.of_str(body))?
+}
+
+/// The slugs the last record expects to run; none when nothing was recorded. A slug that is not one is dropped.
+pub fn expected_slugs(recorded: Option<std.json.Value>) -> Vec<str> {
+    let .Some(said) = recorded else { return [] }
+    let slugs: Vec<str> = []
+    for one in ic.json.list(said, "/slugs") {
+        if one.as_str() is .Some(slug) && ic.sandbox.is_slug(slug) { slugs.push(slug.clone()) }
+    }
+    slugs
+}
+
+/// What the machine goes down for, in the words of each place that says it.
+@derive(Eq, Show)
+struct Down {
+    /// It stays down, rather than starting again.
+    off: bool
+    /// Why each sandbox stops, left on its volume.
+    why: str
+    after: str
+    now: str
+    noun: str
+}
+
+const REBOOT: Down = Down {
+    off: false, why: "the machine reboots (ic os)", after: "after the reboot", now: "rebooting now.", noun: "reboot",
+}
+const OFF: Down = Down {
+    off: true, why: "the machine shuts down (ic os)", after: "when the machine starts again",
+    now: "shutting down now.", noun: "shutdown",
+}
+
+/// The orderly reboot every `--apply` and `ic os reboot` ends in.
+pub fn orderly() needs { ic.Device } fails { ic.Fail } { go_down(REBOOT)? }
+
+/// `ic os shutdown`: the owner's, at the machine.
+pub fn shutdown() needs { ic.Device } fails { ic.Fail } {
+    if std.os.target() is .Linux && ic.os.screen.from_an_agent() {
+        fail ic.Fail {
+            said: "Only the owner can shut this machine down: nothing but its power button starts it again. This command came from an agent, so nothing was changed; `ic os reboot` restarts it.",
+        }
+    }
+    go_down(OFF)?
+}
+
+/// Each running sandbox asked to resume what this cuts and told why, the record written, then the machine told to go down. A
+/// sandbox docker cannot list, or a record that cannot be written, is said and does not stop the machine going down: the
+/// shutdown unit records again on the way.
+priv fn go_down(down: Down) needs { ic.Device } fails { ic.Fail } {
+    match (try ic.sandbox.listing.seen()) {
+        .Ok(seen) => tell(seen, down),
+        .Err(e) => {
+            let lines = e.said.lines()
+            let first = if lines.is_empty() { "" } else { lines[0] }
+            ic.ui.Screen.warn("the sandboxes could not be listed, so none was asked to resume its turns: $first")
+        },
+    }
+    ic.ui.Screen.note(down.now)
+    try { ic.os.bootc.go_down(down.off)? } catch {
+        e => fail ic.Fail { said: "the ${down.noun} was refused: ${e.said}" },
+    }
+}
+
+/// What the running ones of `seen` are left with before the machine goes down.
+fn tell(seen: [ic.sandbox.listing.Seen], down: Down) needs { ic.Device } {
+    for sandbox in seen {
+        if !sandbox.running { continue }
+        let _ = ic.sandbox.intent.leave(sandbox.container, .Restart, down.why)
+        if ic.sandbox.resume.ask(sandbox.container) {
+            ic.ui.Screen.note("asked ${sandbox.slug} to pick up its agents' interrupted turns ${down.after}.")
+        }
+    }
+    let slugs = running(seen)
+    match (try write_expected(ic.os.Paths.here(), slugs)) {
+        .Ok(_) => ic.ui.Screen.note(recorded_sentence(slugs)),
+        .Err(e) => ic.ui.Screen.warn("the running sandboxes were not recorded (${e.said}); the shutdown unit records them on the way down."),
+    }
+}

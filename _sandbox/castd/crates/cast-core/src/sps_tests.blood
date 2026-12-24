@@ -1,0 +1,190 @@
+namespace cast.sps
+
+/// A 1920x1080 Constrained Baseline SPS up to its VUI, as openh264 writes one.
+priv fn head() -> Bits {
+    let b: Bits = Bits.new()
+    b.u(8, 66)
+    b.u(8, 0b1100_0000)
+    b.u(8, 42)
+    b.ue(0)
+    b.ue(11)
+    b.ue(0)
+    b.ue(12)
+    b.ue(1)
+    b.flag(false)
+    b.ue(119)
+    b.ue(67)
+    b.flag(true)
+    b.flag(true)
+    b.flag(true)
+    for v in [0u32, 0, 0, 4] { b.ue(v) }
+    b
+}
+
+priv fn colour(mut b: Bits) {
+    b.flag(true) // vui_parameters_present_flag
+    b.u(2, 0)
+    b.flag(true)
+    b.u(3, 5)
+    b.flag(false)
+    b.flag(true)
+    b.u(8, 1)
+    b.u(8, 13)
+    b.u(8, 6)
+    b.u(5, 0) // chroma place, timing, both HRDs, picture structure
+}
+
+const PPS: [u8; 6] = [0, 0, 0, 1, 0x68, 0xce]
+const SLICE: [u8; 9] = [0, 0, 1, 0x65, 0x88, 0, 0, 1, 0x67]
+
+/// The access unit an encoder makes of `sps`: a PPS and a slice behind it, whose bytes must never move.
+priv fn unit(sps: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = nal(3, 7, sps)
+    out.push_bytes(PPS)
+    out.push_bytes(SLICE)
+    out
+}
+
+/// The access unit rewritten behind a message header of zeros, as the pipeline holds one, and its header untouched.
+priv fn after(au: [u8]) -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes([0u8; 5])
+    out.push_bytes(au)
+    unreordered(mut out, 5)
+    assert out.view_range(0, 5).to_vec() == Vec.filled(5, 0u8)
+    out.view_range(5, out.len()).to_vec()
+}
+
+test "an sps with colour alone gains the restriction" {
+    let b: Bits = head()
+    colour(mut b)
+    b.flag(false)
+    let au: Vec<u8> = unit(b.trailing())
+    assert declared_reorder(au) == .None
+
+    let want: Bits = head()
+    colour(mut want)
+    put_unreordered(mut want, 1)
+    let got: Vec<u8> = after(au)
+    assert got == unit(want.trailing())
+    assert declared_reorder(got) == .Some(0)
+}
+
+test "an sps without a vui gains one" {
+    let b: Bits = head()
+    b.flag(false)
+    let want: Bits = head()
+    want.flag(true)
+    want.u(8, 0)
+    put_unreordered(mut want, 1)
+    assert after(unit(b.trailing())) == unit(want.trailing())
+}
+
+test "a restriction that allows reordering is replaced and keeps its buffering" {
+    let b: Bits = head()
+    colour(mut b)
+    b.u(2, 0b11)
+    for v in [2u32, 1, 9, 9, 3, 4] { b.ue(v) }
+    let au: Vec<u8> = unit(b.trailing())
+    assert declared_reorder(au) == .Some(3)
+    let want: Bits = head()
+    colour(mut want)
+    put_unreordered(mut want, 4)
+    assert after(au) == unit(want.trailing())
+}
+
+test "what already says so or cannot be read stays as it was" {
+    let b: Bits = head()
+    colour(mut b)
+    put_unreordered(mut b, 1)
+    let said: Vec<u8> = unit(b.trailing())
+    assert after(said) == said
+    let cut: Vec<u8> = [0, 0, 0, 1, 0x67, 66, 0xc0]
+    cut.push_bytes(SLICE)
+    assert after(cut) == cut
+    // A delta carries no parameter sets, and bytes in a slice that look like one are not looked at.
+    assert after(SLICE) == SLICE.to_vec()
+    assert after([]).is_empty()
+}
+
+/// A High-profile SPS with everything optional before the restriction: scaling lists, a sample aspect ratio, the timing
+/// (whose zeros take emulation prevention bytes) and both HRDs.
+test "every optional field is read past" {
+    let b: Bits = Bits.new()
+    b.u(8, 100)
+    b.u(8, 0)
+    b.u(8, 51)
+    for v in [0u32, 1, 0, 0] { b.ue(v) }
+    b.flag(false)
+    b.flag(true)
+    b.flag(true) // the first list, 16 deltas
+    for i in 0..16u32 { b.se(if i % 2 == 0 { 3 } else { -2 }) }
+    b.flag(true) // the second falls back at once: next scale 0
+    b.se(-8)
+    b.u(6, 0)
+    b.ue(4)
+    b.ue(1) // pic_order_cnt_type 1
+    b.flag(false)
+    b.se(-3)
+    b.se(2)
+    b.ue(2)
+    b.se(5)
+    b.se(-5)
+    b.ue(2)
+    b.flag(false)
+    b.ue(159)
+    b.ue(99)
+    b.flag(true)
+    b.flag(true)
+    b.flag(false)
+    b.flag(true) // VUI
+    b.flag(true)
+    b.u(8, 255)
+    b.u(16, 1)
+    b.u(16, 1)
+    b.u(2, 0b11)
+    b.flag(false)
+    b.flag(true)
+    b.ue(0)
+    b.ue(0)
+    b.flag(true)
+    b.u(32, 1)
+    b.u(32, 120)
+    b.flag(true)
+    for _ in 0..2u32 {
+        b.flag(true)
+        b.ue(1)
+        b.u(8, 0x12)
+        for _ in 0..2u32 {
+            b.ue(1000)
+            b.ue(2000)
+            b.flag(true)
+        }
+        b.u(20, 0x5_1234)
+    }
+    b.flag(false)
+    b.flag(true)
+    b.flag(false) // no restriction
+    let au: Vec<u8> = unit(b.trailing())
+    assert declared_reorder(au) == .None
+    let got: Vec<u8> = after(au)
+    assert declared_reorder(got) == .Some(0)
+    let end: Vec<u8> = PPS.to_vec()
+    end.push_bytes(SLICE)
+    assert got[got.len() - end.len()..].to_vec() == end
+    // Once is enough.
+    assert after(got) == got
+}
+
+test "garbled parameter sets are left alone" {
+    let x: u64 = 7
+    for n in 0..200u64 {
+        let au: Vec<u8> = [0, 0, 0, 1, 0x67, 100]
+        for _ in 0..n % 60 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            au.push((x >> 56).to_u8())
+        }
+        let got: Vec<u8> = after(au)
+        assert after(got) == got
+    }
+}

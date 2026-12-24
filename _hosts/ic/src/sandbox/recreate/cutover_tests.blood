@@ -1,0 +1,258 @@
+namespace ic.sandbox.recreate
+
+const BOX: str = "intentic-sandbox-abc"
+const PARKED: str = "intentic-sandbox-abc.previous"
+const UP: str = r#"{"ready":true}"#
+const REFUSED_PORT: str = "Bind for 127.0.0.1:29293 failed: port is already allocated"
+
+priv fn fenced() -> ic.sandbox.egress.policy.Policy {
+    ic.sandbox.egress.policy.Policy { profile: .InternetOnly, allow: [] }
+}
+
+/// What the record said before the swap.
+priv fn stood() -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord {
+        channel: .Some("stable"),
+        current: .Some("ghcr.io/intentic/sandbox:stable"),
+        current_version: .Some("1.0.0"),
+        staged: .Some("ghcr.io/intentic/sandbox:stable"),
+        report_key: .Some("k"),
+        egress: .Some(fenced()),
+    }
+}
+
+priv fn subject() -> Subject {
+    Subject {
+        slug: "abc",
+        container: BOX,
+        parked: PARKED,
+        saved: stood(),
+        standing: .None,
+        channel: "stable",
+        overridden: false,
+        registry_image: "ghcr.io/intentic/sandbox:stable",
+        current_base: .Some("ghcr.io/intentic/sandbox:stable"),
+        applied: .None,
+        sandbox_image: .None,
+        old_base_id: .None,
+        leaving_checkout: false,
+        granted: ic.sandbox.granted.Granted {},
+    }
+}
+
+priv fn target() -> Target {
+    Target {
+        image: "ghcr.io/intentic/sandbox:stable",
+        base_image: "ghcr.io/intentic/sandbox:stable",
+        env_hash: .None,
+        overlay: "",
+        prepared: false,
+        gone_pin: .None,
+    }
+}
+
+priv fn line() -> Line {
+    Line {
+        request: ic.contract.RunRequest {
+            image: "ghcr.io/intentic/sandbox:stable",
+            slug: "abc",
+            base_image: "ghcr.io/intentic/sandbox:stable",
+        },
+        env_nul: [],
+        seeds: [],
+        probes: [],
+        unsupported: [],
+        asked: [],
+        argv: [],
+        stamps: [],
+        swap: .None,
+        key_was_given: false,
+        composed: false,
+        new_base_id: .None,
+        left_version: .Some("1.0.0"),
+        left_running: .None,
+        left_hash: .None,
+        previous: .None,
+        kept: [],
+    }
+}
+
+priv fn update() -> Run {
+    Run { mode: .Update { channel: .None, force: false, recreate: false }, reach: .Applied, preflight: .Skip }
+}
+
+priv fn cutover() -> ic.record.Swap {
+    ic.record.Swap { phase: .Cutover, at: 1_000, verb: "update", from: .Some("1.0.0"), to: .Some("1.1.0") }
+}
+
+const LAUNCH: [str; 5] = ["run", "-d", "--name", BOX, "ghcr.io/intentic/sandbox:stable"]
+
+/// Runs the cutover's own steps. Answers how it ended.
+priv fn cut() -> Cut needs { ic.Device } fails { ic.Fail } {
+    let log = ic.fake.log()?
+    defer log.close()
+    put_new(subject(), line(), LAUNCH, log)
+}
+
+/// The commands docker was given that change a container, in their order.
+priv fn changing() -> Vec<str> needs { bounded.Script } {
+    let kept: Vec<str> = []
+    for ran in bounded.Script.lines() {
+        for verb in ["rm", "stop", "rename", "start", "run -d"] {
+            if ran.starts_with("docker $verb ") { kept.push(ran.clone()) }
+        }
+    }
+    kept
+}
+
+/// A docker that does everything it is asked, but for what a test answers in more words.
+priv fn willing() needs { bounded.Script } {
+    for verb in ["rm", "stop", "rename", "start", "run -d"] { bounded.Script.on("docker $verb", bounded.said("")) }
+}
+
+/// The record as [[install]] leaves it at the cutover, and the one from before it beside it.
+priv fn at_the_cutover() needs { ic.Device } fails { ic.Fail } {
+    ic.record.write_before("abc", stood())?
+    ic.record.write("abc", next_record(update().mode, subject(), target(), line(), .Some("1.1.0"), cutover()))?
+}
+
+test "the owners network rules and report key outlive the swap and what was staged does not" {
+    let next = next_record(update().mode, subject(), target(), line(), .Some("1.1.0"), cutover())
+    assert next.egress == .Some(fenced())
+    assert next.report_key == .Some("k")
+    assert next.staged is .None
+    assert next.current_version == .Some("1.1.0")
+    assert next.swap == .Some(cutover())
+}
+
+test "the old container is parked before the new one starts and only a new one that is ready has taken" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        willing()
+        bounded.Script.on("docker exec $BOX curl -sf -m 35", bounded.said(UP))
+        assert cut()? is .Took
+        assert changing()
+            == [
+                "docker rm -f $PARKED",
+                "docker stop $BOX",
+                "docker rename $BOX $PARKED",
+                "docker run -d --name $BOX ghcr.io/intentic/sandbox:stable",
+            ]
+    }
+}
+
+test "a container that could not be stopped is never replaced" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        willing()
+        bounded.Script.on("docker stop $BOX", bounded.refused(1, "the engine is busy"))
+        bounded.Script.on("docker container inspect", bounded.said("true\n"))
+        let ended = cut()?
+        assert ended is .Kept { said } && said.contains("could not be stopped for the swap (docker stop failed: the engine is busy)")
+        assert changing() == ["docker rm -f $PARKED", "docker stop $BOX"]
+    }
+}
+
+test "a stop that failed on a container that is down is no reason to stay" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        willing()
+        bounded.Script.on("docker stop $BOX", bounded.refused(1, "it was gone already"))
+        bounded.Script.on("docker container inspect", bounded.said("false\n"))
+        bounded.Script.on("docker exec $BOX curl -sf -m 35", bounded.said(UP))
+        assert cut()? is .Took
+    }
+}
+
+test "a container that could not be set aside is started again and what became of it is said" {
+    for (starts, said_so) in [(true, "it was started again as it was"), (false, "could not be started again (docker start failed: no such luck): docker start $BOX")] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            willing()
+            bounded.Script.on("docker rename $BOX", bounded.refused(1, "name in use"))
+            if !starts { bounded.Script.on("docker start $BOX", bounded.refused(1, "no such luck")) }
+            let ended = cut()?
+            assert ended is .Kept { said } && said.contains(said_so)
+            assert changing()
+                == ["docker rm -f $PARKED", "docker stop $BOX", "docker rename $BOX $PARKED", "docker start $BOX"]
+        }
+    }
+}
+
+test "a port the stopped container still holds is waited out and any other refusal is not" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        willing()
+        bounded.Script.on("docker run -d --name", bounded.refused(125, REFUSED_PORT))
+        bounded.Script.on("docker run -d --name", bounded.refused(125, REFUSED_PORT))
+        bounded.Script.on("docker run -d --name", bounded.said("id"))
+        bounded.Script.on("docker exec $BOX curl -sf -m 35", bounded.said(UP))
+        assert cut()? is .Took
+        let launch = "docker run -d --name $BOX ghcr.io/intentic/sandbox:stable"
+        assert changing()
+            == [
+                "docker rm -f $PARKED", "docker stop $BOX", "docker rename $BOX $PARKED",
+                "$launch", "docker rm -f $BOX", "$launch", "docker rm -f $BOX", launch,
+            ]
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        willing()
+        bounded.Script.on("docker run -d --name", bounded.refused(125, "no such runtime"))
+        // The image answers no second run line either, which ends it.
+        assert cut()? is .Failed { .. }
+        assert changing().len() == 5
+        assert changing()[4] == "docker rm -f $BOX"
+    }
+}
+
+test "a failed swap puts the container the record and what was staged back" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        willing()
+        at_the_cutover()?
+        bounded.Script.on("docker container inspect", bounded.said("/$PARKED\n"))
+        bounded.Script.on("docker exec $BOX curl -sf -m 35", bounded.said(UP))
+        let log = ic.fake.log()?
+        defer log.close()
+        assert restore_parked("abc", stood(), cutover(), "it never answered", log) is .Answering
+        assert changing() == ["docker rm -f $BOX", "docker rename $PARKED $BOX", "docker start $BOX"]
+        let record = ic.record.read("abc")?
+        assert record.swap is .None && record.staged == stood().staged && record.egress == .Some(fenced())
+        assert ic.record.read_before("abc")? is .None
+    }
+}
+
+test "a container docker would not start keeps the record at the cutover for the watch to start it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        willing()
+        at_the_cutover()?
+        bounded.Script.on("docker container inspect", bounded.said("/$PARKED\n"))
+        bounded.Script.on("docker start $BOX", bounded.refused(1, "no such luck"))
+        let log = ic.fake.log()?
+        defer log.close()
+        let back = restore_parked("abc", stood(), cutover(), "it never answered", log)
+        assert back is .Down { why } && why.starts_with("docker did not start it (docker start failed: no such luck)")
+        assert ic.record.read("abc")?.swap == .Some(cutover())
+        assert ic.record.read_before("abc")? is .Some(_)
+    }
+}
+
+test "while the parked container is not back the record keeps naming the cutover" {
+    // Docker does not say whether it is there, or does not give it its name back: the watch finds it by the record.
+    for silent in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            std.sys.Env.Test.set("HOME", "/home/me")
+            willing()
+            at_the_cutover()?
+            if silent {
+                bounded.Script.on("docker container inspect", bounded.hung())
+            } else {
+                bounded.Script.on("docker container inspect", bounded.said("/$PARKED\n"))
+                bounded.Script.on("docker rename $PARKED", bounded.refused(1, "the engine is busy"))
+            }
+            let log = ic.fake.log()?
+            defer log.close()
+            assert restore_parked("abc", stood(), cutover(), "it never answered", log) is .NotPut
+            assert ic.record.read("abc")?.swap == .Some(cutover())
+            assert ic.record.read_before("abc")?.get()?.staged == stood().staged
+            assert !changing().contains("docker start $BOX")
+            if silent { assert changing().is_empty() }
+        }
+    }
+}

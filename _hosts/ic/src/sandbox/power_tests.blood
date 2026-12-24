@@ -1,0 +1,209 @@
+namespace ic.sandbox.power
+
+const BOX: str = "intentic-sandbox-abc"
+const TUNNEL: str = "intentic-sandbox-tunnel-abc"
+const NO_SUCH: str = "Error response from daemon: No such container"
+
+test "one look answers whether the sandbox and its tunnel exist with the sandboxs own inspect" {
+    // What docker prints for `inspect --type container <sandbox> <tunnel>` when only the sandbox exists.
+    let object = r#"{"Name":"/intentic-sandbox-abc","State":{"Running":false},"Config":{"Env":["CONNECT_TOKEN=t","HOST_LABEL=rog","PATH=/bin"]},"Mounts":[]}"#
+    let found = found_of("[\n$object\n]\n", BOX, TUNNEL).get()?
+    let sandbox = found.sandbox.get()?
+    assert sandbox == ic.fake.json(object)
+    assert !found.tunnel
+    // Framed as container_env_nul frames it.
+    let env = std.text.from_utf8_lossy(env_of(sandbox))
+    assert env == "CONNECT_TOKEN=t\0HOST_LABEL=rog\0PATH=/bin\0"
+    assert ic.sandbox.fix.chain.Env.parse(env).host_label == .Some("rog")
+    let tunnel = r#"{"Name":"/intentic-sandbox-tunnel-abc","Config":{"Env":[]}}"#
+    let both = found_of("[$object,$tunnel]", BOX, TUNNEL).get()?
+    assert both.sandbox is .Some(_) && both.tunnel
+    // Only the tunnel: the sandbox is missing, whatever else docker found.
+    let alone = found_of("[$tunnel]", BOX, TUNNEL).get()?
+    assert alone.sandbox is .None && alone.tunnel
+    let neither = found_of("[]\n", BOX, TUNNEL).get()?
+    assert neither.sandbox is .None && !neither.tunnel
+    // Nothing that reads: the old questions are asked instead.
+    for said in ["", "Cannot connect to the Docker daemon", r#"{"Name":"x"}"#] {
+        assert found_of(said, BOX, TUNNEL) is .None
+    }
+    assert env_of(ic.fake.json("{}")).len() == 0
+}
+
+test "a restart and a pause ask for their cut turns and a stop does not" {
+    for paused in [false, true] {
+        assert picks_up(.Restart, paused)
+        assert !picks_up(.Start, paused)
+    }
+    assert !picks_up(.Stop, false)
+    assert picks_up(.Stop, true)
+}
+
+test "the tunnel falls first and rises last" {
+    let sidecar: Option<str> = .Some(TUNNEL)
+    assert order(.Stop, BOX, sidecar) == [TUNNEL, BOX]
+    for power in [Power.Start, .Restart] { assert order(power, BOX, sidecar) == [BOX, TUNNEL] }
+    assert order(.Restart, BOX, .None) == [BOX]
+}
+
+/// A Docker that answers, and an account of its own.
+priv fn device() needs { bounded.Script, std.sys.Clock, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/me")
+    std.sys.Clock.sleep(std.time.seconds(600))
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    for verb in ["start", "stop", "restart", "cp", "exec"] { bounded.Script.on("docker $verb", bounded.said("")) }
+}
+
+/// The look docker answers with, the sandbox and its tunnel when `tunnel`, and what it says of the sandbox from then on.
+priv fn stands(running: bool, tunnel: bool) needs { bounded.Script } {
+    looked(running, tunnel)
+    runs_now(running)
+}
+
+/// Whether docker says the sandbox runs, asked after the look.
+priv fn runs_now(running: bool) needs { bounded.Script } {
+    bounded.Script.on("docker inspect --format {{.State.Running}} $BOX", bounded.said("$running\n"))
+}
+
+/// The look alone.
+priv fn looked(running: bool, tunnel: bool) needs { bounded.Script } {
+    let named = if tunnel { r#",{"Name":"/intentic-sandbox-tunnel-abc"}"# } else { "" }
+    let object = r#"{"Name":"/intentic-sandbox-abc","State":{"Running":RUNS},"Config":{"Env":["CONNECT_TOKEN=t"]}}"#
+        .replace("RUNS", if running { "true" } else { "false" })
+    let said = "[$object$named]"
+    bounded.Script.on("docker inspect --type container $BOX $TUNNEL", if tunnel { bounded.said(said) } else {
+        bounded.Captured { code: .Some(1), stdout: said, stderr: "$NO_SUCH: $TUNNEL" }
+    })
+    bounded.Script.on("docker container inspect --format {{.Name}} $BOX", bounded.said("/$BOX\n"))
+}
+
+/// The commands docker was given that power a container, in their order.
+priv fn powered() -> Vec<str> needs { bounded.Script } {
+    let kept: Vec<str> = []
+    for ran in bounded.Script.lines() {
+        for verb in ["start", "stop", "restart", "rename", "rm", "run"] {
+            if ran.starts_with("docker $verb ") { kept.push(ran.clone()) }
+        }
+    }
+    kept
+}
+
+test "a stop takes the tunnel down first and is remembered as asked for" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        stands(true, true)
+        run(.Stop, .Some("abc"))?
+        assert powered() == ["docker stop $TUNNEL", "docker stop $BOX"]
+        let record = ic.record.read("abc")?
+        assert record.held && !record.asleep
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("abc stopped, with its tunnel.")
+    }
+}
+
+test "a start brings a sandbox back awake and a restart says why first" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        stands(false, false)
+        ic.record.write("abc", ic.record.ChannelRecord { held: true })?
+        run(.Start, .Some("abc"))?
+        assert powered() == ["docker start $BOX"]
+        assert !ic.record.read("abc")?.held
+        run(.Restart, .Some("abc"))?
+        assert powered() == ["docker start $BOX", "docker restart $BOX"]
+    }
+}
+
+/// The order docker was asked in: each verb that powers a container, and "note" for the ledger's write.
+priv fn asked_in_order() -> Vec<str> needs { bounded.Script } {
+    let kept: Vec<str> = []
+    for ran in bounded.Script.lines() {
+        for verb in ["start", "restart", "version"] { if ran.starts_with("docker $verb") { kept.push("$verb") } }
+        if ran.starts_with("docker exec $BOX sh -c") && ran.contains(ic.sandbox.ledger.FILE) { kept.push("note") }
+    }
+    kept
+}
+
+test "a start from a stop is counted after docker was asked for it and a restart before" {
+    for (power, running, order) in [
+        (Power.Start, false, ["start", "note"]),
+        (.Start, true, ["note", "start"]),
+        (.Restart, true, ["note", "restart"]),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            device()
+            looked(running, false)
+            // It runs by the time the count is written.
+            runs_now(true)
+            run(power, .Some("abc"))?
+            assert asked_in_order() == order
+        }
+    }
+}
+
+test "a start docker refuses is still counted and says why" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        looked(false, false)
+        runs_now(true)
+        bounded.Script.on("docker start $BOX", bounded.refused(1, "no space left"))
+        assert (try run(.Start, .Some("abc"))) is .Err(e) && e.said == "docker start $BOX failed: no space left"
+        assert asked_in_order() == ["start", "note"]
+    }
+}
+
+test "a look that found it spares the docker check and only a seen stop is one" {
+    let down = ic.fake.json(r#"{"State":{"Running":false}}"#)
+    let up = ic.fake.json(r#"{"State":{"Running":true}}"#)
+    let here: Option<Found> = .Some(Found { sandbox: .Some(down.clone()), tunnel: true })
+    let missing: Option<Found> = .Some(Found { sandbox: .None, tunnel: true })
+    assert answered_for(here) && !answered_for(missing) && !answered_for(.None)
+    assert stopped(.Some(down))
+    assert !stopped(.Some(up)) && !stopped(.Some(ic.fake.json("{}"))) && !stopped(.None)
+}
+
+test "a container docker would not stop is said and the rest is still tried" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        stands(true, true)
+        bounded.Script.on("docker stop $TUNNEL", bounded.refused(1, "the engine is busy"))
+        assert (try run(.Stop, .Some("abc"))) is .Err(e)
+            && e.said == "docker stop $TUNNEL failed: the engine is busy"
+        assert powered() == ["docker stop $TUNNEL", "docker stop $BOX"]
+        // It did not all stop, so it is not remembered as stopped on purpose.
+        assert !ic.record.read("abc")?.held
+    }
+}
+
+test "a docker that does not answer about a sandbox is not told that there is none" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        bounded.Script.on("docker inspect", bounded.Captured { code: .Some(1), stdout: "[]", stderr: "Cannot connect to the Docker daemon" })
+        bounded.Script.on("docker container inspect", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        assert (try run(.Stop, .Some("abc"))) is .Err(e) && !e.said.contains("There is no sandbox")
+        assert powered().is_empty()
+    }
+}
+
+test "a sandbox that is not there is named and nothing is powered" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        bounded.Script.on("docker inspect", bounded.Captured { code: .Some(1), stdout: "[]", stderr: "$NO_SUCH: $BOX" })
+        bounded.Script.on("docker container inspect", bounded.refused(1, NO_SUCH))
+        bounded.Script.on("docker ps", bounded.said(""))
+        for power in [Power.Start, .Stop, .Restart] { assert (try run(power, .Some("abc"))).is_err() }
+        assert powered().is_empty()
+    }
+}
+
+test "a sandbox put to sleep keeps its alarm and is not held" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        stands(true, false)
+        bounded.Script.on("docker container inspect --format {{.Name}} $TUNNEL", bounded.refused(1, NO_SUCH))
+        bounded.Script.on("docker inspect --format {{range", bounded.said("CONNECT_TOKEN=t\0"))
+        assert !sleep("abc", .Some(9_000))?
+        assert powered() == ["docker stop $BOX"]
+        let record = ic.record.read("abc")?
+        assert record.asleep && !record.held && record.wake_at == .Some(9_000)
+    }
+}

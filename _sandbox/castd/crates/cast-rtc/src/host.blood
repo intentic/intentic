@@ -1,0 +1,286 @@
+/// castd's one UDP port for every peer, and which peer each datagram is for. With full ICE it also asks STUN servers which
+/// address the port is reached at from outside (its server-reflexive candidates).
+///
+/// A host is given what happens and when, and never waits. After each call, take `transmit` until it gives none, `poll`
+/// and `poll_line` until they give none, and call `expire` at `next_timeout`. Read the socket now and then in between: a
+/// large picture must not keep what the viewers say waiting.
+namespace cast.rtc
+
+/// Which ICE the port's peers run.
+@derive(Copy, Eq, Show)
+pub enum Ice {
+    /// Answer checks, send none; host candidates only (castd's: its candidates are published, its viewers check them).
+    Lite
+    /// A full agent: server-reflexive candidates from STUN, the viewer's candidates taken, checks sent both ways.
+    Full
+}
+
+/// How to start the peer port.
+pub struct Config {
+    /// Host candidates: where viewers reach the port (a port 0 is the one bound).
+    pub candidates: Vec<std.sys.SocketAddr>
+    pub ice: Ice = .Lite
+    /// STUN servers to learn the port's server-reflexive address from (full ICE only).
+    pub stun: Vec<std.sys.SocketAddr> = []
+    /// What `CAST_TRACK_COPIES` says ([[forced_copies]]).
+    pub copies: Option<bool> = .None
+    /// What to add to a time given here to get the time since 1970, in nanoseconds.
+    pub unix: u64
+}
+
+/// What the port was started with: where viewers are told to send.
+@derive(Eq, Show)
+pub struct Gathered {
+    /// Host candidates, a port 0 made the one bound.
+    pub host: Vec<std.sys.SocketAddr>
+    /// Server-reflexive candidates STUN answered with (full ICE only).
+    pub reflexive: Vec<std.sys.SocketAddr>
+}
+
+/// An offer castd does not answer, in words for the viewer.
+@derive(Eq, Show)
+pub struct Refused { pub why: str }
+
+/// What a viewer hears that asks for a peer where castd has no port at all.
+pub const NO_PORT: str = "castd takes no peer connections (no --rtc-udp)"
+
+/// The answer to send the viewer, and the peer's name for all that follows.
+pub struct Accepted { pub answer: str, pub peer: u64 }
+
+/// How long the port waits for a STUN server's answer, and how often it asks.
+priv const STUN_WAIT: u64 = 500 * MS
+priv const STUN_TRIES: u64 = 3
+
+/// The port's own question to a STUN server.
+priv struct Ask {
+    server: std.sys.SocketAddr
+    /// The host candidate that what it says is the outside of.
+    base: std.sys.SocketAddr
+    id: [u8; 12]
+    tries: u64
+    due: u64
+    mapped: Option<std.sys.SocketAddr>
+    is_over: bool
+}
+
+pub linear struct Host {
+    priv candidates: Vec<std.sys.SocketAddr>
+    priv ice: Ice
+    priv copies: Option<bool>
+    priv unix: u64
+    priv asks: Vec<Ask>
+    /// Oldest first.
+    priv peers: Vec<Peer>
+    priv next_id: u64
+    /// Whose turn it is to send.
+    priv turn: u64
+    priv lines: std.VecDeque<(Level, str)>
+}
+
+/// The port as `config` says, on a socket bound to `bound`. With full ICE and STUN servers, a host candidate of each
+/// server's address family is made sure of (the address the route to that server leaves from, at the bound port, when none
+/// was named) and each server is asked for the port's address outside: the answers are the server-reflexive candidates,
+/// based on that host candidate. A server that does not answer is logged and left out.
+pub fn Host.new(bound: std.sys.SocketAddr, config: Config, now: u64) -> Host needs { awslc.Native, Native } {
+    let candidates: Vec<std.sys.SocketAddr> = []
+    for address in config.candidates { candidates.push(if address.port() == 0 { address.with_port(bound.port()) } else { address }) }
+    let asks: Vec<Ask> = []
+    let lines: std.VecDeque<(Level, str)> = std.VecDeque.new()
+    if config.ice == .Full {
+        for server in config.stun {
+            if !candidates.any({ c => c.family() == server.family() }) {
+                if route_from(bound, server) is .Some(base) { candidates.push(base) }
+            }
+            let base = candidates.find({ c => c.family() == server.family() })
+            if base is .Some(base) {
+                asks.push(Ask { server, base, id: rtc.stun.new_id(), tries: 0, due: now, mapped: .None, is_over: false })
+            } else {
+                lines.push_back((Level.Warning, "rtc: no host candidate to base what STUN server $server says on"))
+            }
+        }
+    }
+    Host {
+        candidates, ice: config.ice, copies: config.copies, unix: config.unix, asks, peers: Vec.new_linear<Peer>(), next_id: 1
+        turn: 0, lines
+    }
+}
+
+pub fn Host.free(move h: Host) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let Host { peers, .. } = move h
+    Vec.drain_with(move peers) { move p => Peer.free(move p) }
+}
+
+/// Whether a STUN server still has time to answer. An offer answered meanwhile says less of where the port is reached.
+pub fn Host.is_gathering(h: Host) -> bool { h.asks.any({ ask => !ask.is_over }) }
+
+pub fn Host.gathered(h: Host) -> Gathered {
+    Gathered { host: h.candidates.clone(), reflexive: [r.0 for r in h.reflexive()] }
+}
+
+/// What STUN servers named, each once, with its base.
+priv fn Host.reflexive(h: Host) -> Vec<(std.sys.SocketAddr, std.sys.SocketAddr)> {
+    let out: Vec<(std.sys.SocketAddr, std.sys.SocketAddr)> = []
+    for ask in h.asks { if ask.mapped is .Some(at) { if !out.any({ known => known.0 == at }) { out.push((at, ask.base)) } } }
+    out
+}
+
+/// Whether this castd takes peer connections: its `hello` says `rtc`.
+pub fn Host.is_offered(h: Host) -> bool { !h.candidates.is_empty() }
+
+/// Takes the viewer's offer. castd's candidates are in the answer. When the pictures are `trackable` and the offer has a
+/// receive-only video section with H.264 in it, the peer opens with its track carrying them.
+pub fn Host.accept(mut h: Host, offer: str, pictures: Pictures, now: u64) -> Accepted
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { Refused } {
+    if !h.is_offered() { fail Refused { why: "castd's peer port is published nowhere a viewer can reach" } }
+    let read = rtc.sdp.parse(offer) catch { why => fail Refused { why: "not an SDP offer: ${why.why}" } }
+    let connection = rtc.Connection.new(rtc.Settings { is_lite: h.ice == .Lite, takes: RECEIVE_MAX, room: SEND_BUFFER, unix: h.unix })
+    errdefer rtc.Connection.free(move connection)
+    for address in h.candidates { let _ = connection.add_local(.Host, address, address) }
+    for (address, base) in h.reflexive() { let _ = connection.add_local(.ServerReflexive, address, base) }
+    let answer = connection.answer(read, now) catch { why => fail Refused { why: "the offer cannot be answered: ${why.why}" } }
+    let id = h.next_id
+    h.next_id += 1
+    h.peers.push_linear(Peer.new(id, move connection, h.ice == .Full, pictures, h.copies, now))
+    Accepted { answer, peer: id }
+}
+
+priv fn Host.find(h: Host, peer: u64) -> Option<u64> {
+    for i in 0..h.peers.len() { if h.peers[i].id == peer { return .Some(i) } }
+    .None
+}
+
+/// Hands a peer something to send. False once the peer has ended.
+pub fn Host.send(mut h: Host, peer: u64, move message: ToPeer, now: u64) -> bool needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let .Some(i) = h.find(peer) else { return false }
+    h.peers[i].send(move message, now)
+}
+
+/// Lets go of a peer. The viewer is not told on the peer: its socket is where it hears of it.
+pub fn Host.drop(mut h: Host, peer: u64) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let .Some(i) = h.find(peer) else { return }
+    // The order stays that in which they came.
+    for k in i..h.peers.len() - 1 { h.peers.swap(k, k + 1) }
+    let gone = h.peers.pop_linear() catch { std.NotFound { .. } => return }
+    Peer.free(move gone)
+}
+
+/// What a peer's track says about its link: how far the pictures run ahead of it. None when the pictures are on `media`.
+pub fn Host.queue_ms(mut h: Host, peer: u64, now: u64) -> Option<f64> {
+    let i = h.find(peer)?
+    if h.peers[i].track == .None { return .None }
+    .Some(h.peers[i].feedback.queue_ms(now))
+}
+
+/// The rest of what it says. None when the pictures are on `media`.
+pub fn Host.link(h: Host, peer: u64) -> Option<Link> {
+    let i = h.find(peer)?
+    if h.peers[i].track == .None { return .None }
+    let f: view Feedback = h.peers[i].feedback
+    .Some(Link { estimate_kbps: f.estimate_kbps(), media_kbps: f.media_kbps(), copies: f.copies(), loss: f.loss() })
+}
+
+@derive(Copy, Eq, Show)
+pub struct Link {
+    /// The congestion control's estimate, kbit/s. None until it made one.
+    pub estimate_kbps: Option<f64>
+    /// What of it the pictures may take, before [[TRACK_SHARE]].
+    pub media_kbps: Option<f64>
+    /// Whether the track's packets go out twice.
+    pub copies: bool
+    /// The share of packets the link loses. 0 until it is known.
+    pub loss: f64
+}
+
+/// The candidate a datagram from `source` was sent to: behind a container's port publish castd sees its own address rather
+/// than the one the viewer sent to, so it is the first candidate of the source's family (each is the same port on another
+/// of the host's addresses).
+priv fn Host.destination_for(h: Host, source: std.sys.SocketAddr) -> std.sys.SocketAddr {
+    for address in h.candidates { if address.family() == source.family() { return address } }
+    if h.candidates.is_empty() { source } else { h.candidates[0] }
+}
+
+/// Takes a datagram from the port. A check names its peer, an answer its question, and all else is for the peer that has
+/// been checked from there, the newest where an address served two.
+pub fn Host.receive(mut h: Host, datagram: [u8], source: std.sys.SocketAddr, now: u64)
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    if h.is_answer(datagram) { return }
+    let destination = h.destination_for(source)
+    let count = h.peers.len()
+    for k in 0..count {
+        let i = count - 1 - k
+        if !h.peers[i].connection.is_for(datagram, source, destination) { continue }
+        h.peers[i].receive(datagram, source, destination, now)
+        return
+    }
+}
+
+/// Takes the answer to one of the port's own STUN questions, which is no peer's.
+priv fn Host.is_answer(mut h: Host, datagram: [u8]) -> bool {
+    if !h.is_gathering() || !rtc.stun.is_stun(datagram) { return false }
+    let .Some(message) = rtc.stun.parse(datagram) else { return false }
+    if message.class != .Success { return false }
+    for i in 0..h.asks.len() {
+        if h.asks[i].is_over || h.asks[i].id != message.id { continue }
+        h.asks[i].mapped = message.mapped
+        h.asks[i].is_over = message.mapped is .Some(_)
+        return true
+    }
+    false
+}
+
+/// A datagram to send from the port.
+pub struct Datagram { pub destination: std.sys.SocketAddr, pub bytes: std.bytes.Bytes }
+
+/// The next datagram. The peers take turns.
+pub fn Host.transmit(mut h: Host, now: u64) -> Option<Datagram> needs { awslc.dtls.Native, awslc.srtp.Native } {
+    for i in 0..h.asks.len() {
+        if h.asks[i].is_over || h.asks[i].tries == STUN_TRIES || now < h.asks[i].due { continue }
+        h.asks[i].tries += 1
+        h.asks[i].due = now + STUN_WAIT
+        return .Some(Datagram { destination: h.asks[i].server, bytes: rtc.stun.request(h.asks[i].id) })
+    }
+    let count = h.peers.len()
+    for k in 0..count {
+        let i = (h.turn + k) % count
+        if h.peers[i].transmit(now) is .Some(next) {
+            h.turn = i + 1
+            return .Some(Datagram { destination: next.destination, bytes: next.bytes })
+        }
+    }
+    .None
+}
+
+/// Does what has come due.
+pub fn Host.expire(mut h: Host, now: u64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    for i in 0..h.asks.len() {
+        if h.asks[i].is_over || h.asks[i].tries < STUN_TRIES || now < h.asks[i].due { continue }
+        h.asks[i].is_over = true
+        h.lines.push_back((Level.Warning, "rtc: STUN server ${h.asks[i].server}: no answer in $STUN_TRIES tries"))
+    }
+    for i in 0..h.peers.len() { if now >= h.peers[i].next_timeout(now) { h.peers[i].expire(now) } }
+}
+
+/// When `expire` or `transmit` has something to do, once `transmit` has nothing any more.
+pub fn Host.next_timeout(h: Host, now: u64) -> Option<u64> {
+    let next = std.u64.MAX
+    for ask in h.asks { if !ask.is_over { next = std.num.min(next, ask.due) } }
+    for p in h.peers { next = std.num.min(next, p.next_timeout(now)) }
+    if next == std.u64.MAX { .None } else { .Some(next) }
+}
+
+/// What a peer has to say, and which one. After `Closed` only `drop` is left to do, once `transmit` gives none: what it
+/// still has tells the viewer.
+pub fn Host.poll(mut h: Host) -> Option<(u64, PeerEvent)> {
+    for i in 0..h.peers.len() {
+        let id = h.peers[i].id
+        if h.peers[i].events.pop_front() is .Some(event) { return .Some((id, event)) }
+    }
+    .None
+}
+
+/// The next line for the log.
+pub fn Host.poll_line(mut h: Host) -> Option<(Level, str)> {
+    if h.lines.pop_front() is .Some(line) { return .Some(line) }
+    for i in 0..h.peers.len() { if h.peers[i].lines.pop_front() is .Some(line) { return .Some(line) } }
+    .None
+}

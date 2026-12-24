@@ -1,0 +1,138 @@
+namespace ic.sandbox.live_apply.whiteout
+
+priv fn archive(entries: [(str, u8, str, str)]) -> Vec<u8> {
+    let a = ic.sandbox.live_apply.tarstream.Archive {}
+    for (name, kind, link, text) in entries { a.add(name, link, kind, std.bytes.of_str(text)) }
+    a.done()
+}
+
+priv fn file(name: str, text: str) -> (str, u8, str, str) { (name.clone(), '0', "", text.clone()) }
+
+priv fn dir(name: str) -> (str, u8, str, str) { (name.clone(), '5', "", "") }
+
+/// The layer through the filter, `step` bytes at a time: what it came to, and the names of what goes on.
+priv fn run(tar: Vec<u8>, protected: Protected, step: u64) -> (Translated, Vec<str>) fails { Unfit } {
+    let filter = Filter { protected: protected.clone() }
+    let out: Vec<u8> = []
+    let at = 0u64
+    while at < tar.len() {
+        let end = std.num.min(at + step, tar.len())
+        filter.feed(tar[at..end], mut out)?
+        at = end
+    }
+    filter.finish(mut out)?
+    let names: Vec<str> = match (try ic.sandbox.live_apply.tarstream.read_through(out, 4096)) {
+        .Ok(seen) => [one.0.clone() for one in seen],
+        .Err(e) => fail .Broken { why: e.why },
+    }
+    (filter.done.clone(), names)
+}
+
+test "a whiteout becomes a removal and leaves the tar" {
+    let tar = archive([dir("etc/"), file("etc/.wh.gone.conf", ""), file("etc/new.conf", "x"), file(".wh.toplevel", "")])
+    for step in [1u64, 100, 4096] {
+        let (translated, kept) = run(tar, Protected.new([]), step)?
+        assert translated.deletes == [Delete.Remove { path: "etc/gone.conf" }, Delete.Remove { path: "toplevel" }]
+        assert kept == ["etc/", "etc/new.conf"]
+        assert translated.placed == 2
+    }
+}
+
+test "an opaque directory is cleared and keeps what the layer puts in it" {
+    let tar = archive([dir("opt/tool/"), file("opt/tool/.wh..wh..opq", ""), file("opt/tool/fresh", "new")])
+    let (translated, kept) = run(tar, Protected.new([]), 4096)?
+    assert translated.deletes == [Delete.Clear { dir: "opt/tool" }]
+    assert kept == ["opt/tool/", "opt/tool/fresh"]
+}
+
+test "nested whiteouts name their full path in layer order" {
+    let tar = archive([
+        dir("./usr/"),
+        dir("./usr/lib/"),
+        dir("./usr/lib/a/"),
+        file("./usr/lib/a/.wh..wh..opq", ""),
+        dir("./usr/lib/a/b/"),
+        file("./usr/lib/a/b/.wh.c", ""),
+        file("./usr/lib/a/b/d", "d"),
+    ])
+    let (translated, kept) = run(tar, Protected.new([]), 4096)?
+    assert translated.deletes == [Delete.Clear { dir: "usr/lib/a" }, Delete.Remove { path: "usr/lib/a/b/c" }]
+    assert kept == ["./usr/", "./usr/lib/", "./usr/lib/a/", "./usr/lib/a/b/", "./usr/lib/a/b/d"]
+}
+
+test "mounted paths are neither written nor deleted" {
+    let protected = Protected.new(["/etc/hosts", "/run/secrets/intentic-at-rest-key"])
+    let tar = archive([
+        dir("work/"),
+        file("work/seed.txt", "x"),
+        file("history/.wh.old", ""),
+        file("etc/hosts", "127.0.0.1 x"),
+        file("etc/hostsfile-not-mounted", "y"),
+        file("proc/.wh..wh..opq", ""),
+        ("etc/hosts-copy", '1', "etc/hosts", ""),
+        dir("run/"),
+        dir("run/secrets/"),
+    ])
+    let (translated, kept) = run(tar, protected, 4096)?
+    assert translated.deletes.is_empty()
+    assert kept == ["etc/hostsfile-not-mounted", "run/", "run/secrets/"]
+    assert translated.skipped == 6
+    assert translated.skipped_examples[0] == "/work"
+}
+
+test "a file over a mounted subtree is refused" {
+    let refused = (try run(archive([file("run", "not a dir")]), Protected.new(["/run/secrets/key"]), 4096)).err().get()?
+    assert refused is .Refused { why } && why.contains("/run/secrets/key")
+}
+
+test "an opaque root is refused" {
+    let refused = (try run(archive([file(".wh..wh..opq", "")]), Protected.new([]), 4096)).err().get()?
+    assert refused is .Refused { .. }
+}
+
+test "protection matches whole path segments" {
+    let protected = Protected.new(["/etc/hosts"])
+    assert protected.covers("etc/hosts")
+    assert protected.covers("work/a/b")
+    assert !protected.covers("etc/hostsfile")
+    assert !protected.covers("etc")
+    assert protected.under("etc") == ["etc/hosts"]
+    assert protected.under("et").is_empty()
+}
+
+test "mountinfo names every mount but the root" {
+    let table = r#"1 0 0:1 / / rw - overlay overlay rw
+2 1 0:2 / /proc rw - proc proc rw
+3 1 8:1 /docker/volumes/w/_data /work rw - ext4 /dev/sda1 rw
+4 1 8:1 /containers/x/hosts /etc/hosts rw - ext4 /dev/sda1 rw
+5 1 8:1 /x /mnt/with\040space rw - ext4 /dev/sda1 rw"#
+    assert mount_points(table) == ["/proc", "/work", "/etc/hosts", "/mnt/with space"]
+}
+
+test "an escape past one byte is left as it is written" {
+    assert mount_points(r"5 1 8:1 /x /mnt/\477 rw - ext4 /dev/sda1 rw").len() == 1
+    assert mount_points(r"5 1 8:1 /x /mnt/end\04 rw - ext4 /dev/sda1 rw") == [r"/mnt/end\04"]
+}
+
+test "a name that climbs out of its folder reaches no mount" {
+    // Each names /work, which no layer may write or delete, by way of a folder that is not protected.
+    for name in ["etc/../work/x", "etc/../.wh.work", "etc/.wh...", "etc/.wh..", "etc/.wh.", "../work", "etc/..", "a/../../work/.wh..wh..opq"] {
+        let ran = try run(archive([file(name, "")]), Protected.new([]), 4096)
+        assert "$name ${ran.is_err()}" == "$name true"
+    }
+    assert (try run(archive([("etc/x", '1', "etc/../work/key", "")]), Protected.new([]), 4096)).is_err()
+    // A symlink may say where it likes: nothing follows it here.
+    assert run(archive([("etc/x", '2', "../work/key", "")]), Protected.new([]), 4096)?.1 == ["etc/x"]
+}
+
+test "a mounted path is known however it is spelled" {
+    let tar = archive([file("etc//hosts", "x"), file("etc/./hosts", "x"), file("/./work//x", "y"), file("etc//.wh.hosts", "")])
+    let (translated, kept) = run(tar, Protected.new(["/etc/hosts"]), 4096)?
+    assert kept.is_empty() && translated.deletes.is_empty()
+    assert translated.skipped == 4
+}
+
+test "a layer cut short is not one that ended" {
+    let tar = archive([file("etc/a", "hello")])
+    assert (try run(tar[..700].to_vec(), Protected.new([]), 4096)).is_err()
+}

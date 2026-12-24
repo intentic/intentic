@@ -1,0 +1,129 @@
+namespace ic.sandbox
+
+/// The run contract's own record of these names (`@intentic/sandbox-run`), which its TypeScript and the desktop app's
+/// Rust are held to as well: a prefix that moves in one place fails here instead of orphaning containers.
+test "the name prefixes are the ones the run contract records" {
+    provide { std.sys.SystemFs } {
+        let shared = ic.fake.shared("_shared/sandbox-run/src/names.fixture.json")
+        assert ic.json.text(shared, "/containerPrefix") == .Some(CONTAINER_PREFIX)
+        assert ic.json.text(shared, "/tunnelPrefix") == .Some(TUNNEL_PREFIX)
+        let slug = ic.json.text(shared, "/slug").get()?
+        assert ic.json.text(shared, "/names/container") == .Some(container_of(slug))
+        assert ic.json.text(shared, "/names/tunnelContainer") == .Some("$TUNNEL_PREFIX$slug")
+    }
+}
+
+test "a sandbox asleep is listed as asleep and one running as running" {
+    assert shown_status("exited", true) == "asleep"
+    assert shown_status("exited", false) == "exited"
+    assert shown_status("running", true) == "running"
+}
+
+test "a listing row wants a look only when it is neither running nor resting" {
+    assert status_tone("running") == .Ok
+    assert status_tone("asleep") == .Skip
+    assert status_tone("exited") == .Skip
+    assert status_tone("restarting") == .Warn
+    assert status_tone("?") == .Warn
+    assert days_left(1) == "1 day left"
+    assert days_left(6) == "6 days left"
+}
+
+test "a listing row names the sandbox after its slug" {
+    assert listed_row("running", "work", .None) == "running   work"
+    assert listed_row("asleep", "sandbox-3c469e9d6c58", .Some("Work laptop"))
+        == "asleep    sandbox-3c469e9d6c58  Work laptop"
+}
+
+test "a sandbox is found by its id or its container name whatever its case" {
+    let slugs = ["work", "sandbox-a4ba63bf2aa5"]
+    for given in [
+        "a4ba63bf2aa5",
+        "A4BA63BF2AA5",
+        "SANDBOX-a4ba63bf2aa5",
+        "intentic-sandbox-sandbox-a4ba63bf2aa5",
+        "intentic-sandbox-sandbox-a4ba63bf2aa5.previous",
+    ] { assert slug_among(given, slugs) == .Some("sandbox-a4ba63bf2aa5") }
+    assert slug_among("Work", slugs) == .Some("work")
+    assert slug_among("intentic-sandbox-work", slugs) == .Some("work")
+    assert slug_among("translations", slugs) is .None
+}
+
+test "a miss lists each sandbox by slug and name" {
+    let named: Vec<(str, Option<str>)> = [("work", .None), ("sandbox-a4ba63bf2aa5", .Some("translations"))]
+    assert known_line(named) == "it has work, sandbox-a4ba63bf2aa5 (\"translations\")."
+    assert known_line([]) == "it runs no sandbox."
+}
+
+test "a sandbox is found by its owners name whatever its case" {
+    let named: Vec<(str, Option<str>)> = [
+        ("sandbox-aaa", .Some("Work")),
+        ("sandbox-bbb", .Some("Home lab")),
+        ("sandbox-ccc", .None),
+        ("sandbox-ddd", .Some(" home LAB ")),
+    ]
+    assert slugs_named("work", named) == ["sandbox-aaa"]
+    assert slugs_named(" WORK ", named) == ["sandbox-aaa"]
+    // Two sandboxes share a name: both are answers, and the caller names neither.
+    assert slugs_named("Home lab", named) == ["sandbox-bbb", "sandbox-ddd"]
+    assert slugs_named("nobody", named) == []
+    assert slugs_named("  ", named) == []
+}
+
+test "a slug is a name never a path" {
+    for slug in ["sandbox-2e8d89d75865", "2e8d89d75865", "runner-a1b2c3", "workspace-2", "work", "My_box.1"] {
+        assert is_slug(slug)
+    }
+    for slug in ["", "../../x", "..", "a/b", "a\\b", "a..b", "-dash-first", ".hidden", "white space", "ünï", "a".repeat(129)] {
+        assert !is_slug(slug)
+    }
+}
+
+test "a name given twice is one name in the order given" {
+    assert each_once(["b", "a", "b", "a", "c"]) == ["b", "a", "c"]
+    assert each_once([]) == []
+}
+
+test "a parked container is the sandbox it was parked from never one of its own" {
+    // On probation: the live container and the parked previous version are one sandbox.
+    assert slugs_of(["intentic-sandbox-abc", "intentic-sandbox-abc.previous"]) == ["abc"]
+    // Interrupted: only the parked one is left, and it is still found by its own name.
+    assert slugs_of(["intentic-sandbox-abc.previous"]) == ["abc"]
+    // A copy a move between engines left behind is not a sandbox either.
+    assert slugs_of(["intentic-sandbox-abc.moved", "intentic-sandbox-def"]) == ["def"]
+    // Tunnel sidecars are not sandboxes.
+    assert slugs_of(["intentic-sandbox-tunnel-abc", "intentic-sandbox-abc", "intentic-sandbox-def"]) == ["abc", "def"]
+}
+
+test "a sandbox is only inferred when it is the only one" {
+    for (names, given, slug, said) in [
+        ("intentic-sandbox-work\n", "", "work", ""),
+        ("intentic-sandbox-work\nintentic-sandbox-home\n", "", "", "This device has 2 sandboxes"),
+        ("", "", "", "There is no sandbox on this device."),
+        ("intentic-sandbox-work\n", "other", "other", ""),
+        ("intentic-sandbox-work\n", "../x", "", "There is no sandbox named ../x"),
+    ] {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            bounded.Script.on("docker ps", bounded.said(names))
+            let asked: Option<str> = if given.len() > 0 { .Some(given.clone()) } else { .None }
+            match (try resolve_slug(asked, "ic sandbox update")) {
+                .Ok(found) => assert found == slug,
+                .Err(e) => assert said.len() > 0 && e.said.contains(said),
+            }
+        }
+    }
+}
+
+test "the listing answers its sandboxes and what is still recoverable" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker version", bounded.said("linux"))
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-work\nintentic-sandbox-home\n"))
+        bounded.Script.on("docker inspect", bounded.said("running"))
+        bounded.Script.on("docker volume ls", bounded.said(""))
+        list()?
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        assert said.contains("running   work\n")
+        assert said.contains("running   home\n")
+        assert !said.contains("recoverable")
+    }
+}

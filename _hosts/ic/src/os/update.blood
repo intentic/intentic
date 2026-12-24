@@ -1,0 +1,169 @@
+/// MOVING THE MACHINE BETWEEN IMAGES. bootc keeps two deployments: the one booted and one more, staged for the next boot
+/// or kept to go back to. `ic os update` downloads a newer image of the channel this machine follows and stages it;
+/// nothing restarts until a reboot, which `--apply` makes the orderly way ([[ic.os.reboot]]). `rollback` queues the other
+/// deployment, `channel` stages the same edition from another channel. A newer image is only ever applied by a reboot
+/// somebody asked for: the daily timer (`--scheduled`) stages, and the owner approves the reboot from the agent's card or
+/// the desktop app.
+///
+/// An image that failed here is never staged again ([[ic.os.update_trial]]): `ic os update` asks the registry first and
+/// stops before downloading when the channel's newest image is a digest whose boots greenboot went back from, and it
+/// records each digest it stages so the next boot can say whether it stuck.
+namespace ic.os.update
+
+const NOT_RECORDED: str = "the staged image was not recorded, so a failed boot of it will not be remembered"
+
+@derive(Copy)
+pub struct Args {
+    check: bool
+    json: bool
+    apply: bool
+    scheduled: bool
+}
+
+/// `ic os update [--check [--json]] [--apply] [--scheduled]`.
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
+    if args.check { return check(args.json)? }
+    if args.scheduled && ic.os.policy.current()?.updates is .Off {
+        return ic.ui.Screen.quiet("Automatic OS updates are off (updates: off in /etc/intentic/os.json); nothing was checked.")
+    }
+    let paths = ic.os.Paths.here()
+    // What the boots since the last run say (a staged image that did not stick is failed from now on), and whether the
+    // channel's newest image is one of those: then nothing is downloaded, and the owner is not asked again.
+    ic.os.bootc.look()?
+    let before = ic.os.bootc.status()?
+    let trials = ic.os.update_trial.settled(paths, before, .None, ic.util.now_ms())
+    if failed_sentence(check_value(before, trials)) is .Some(why) { return ic.ui.Screen.warn(why) }
+    ic.ui.Screen.note("downloading the newest OS image of this machine's channel and staging it for the next boot…")
+    ic.os.bootc.stage()?
+    let staged = ic.os.status.deployment(ic.os.bootc.status()?, "/status/staged")
+    if staged.is_null() {
+        return ic.ui.Screen.done("This machine already runs the newest OS image; nothing was staged.")
+    }
+    let version = ic.json.text(staged, "/version") ?? "the new image"
+    if !record_staged(paths, staged) {
+        // The channel's tag went back to a failed image between the check and the download.
+        fail ic.Fail {
+            said: "bootc staged $version, an image that already failed its health checks on this machine. Do not restart into it: the next ic os update stages the channel's next image.",
+        }
+    }
+    if !args.apply {
+        return ic.ui.Screen.done("Staged $version; it runs from the next boot (ic os reboot, or ic os update --apply).")
+    }
+    ic.ui.Screen.note("staged $version; rebooting into it.")
+    ic.os.reboot.orderly()?
+}
+
+/// `ic os update --check`: asks the registry, then reads what bootc learned.
+priv fn check(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.bootc.look()?
+    let status = ic.os.bootc.status()?
+    let trials = ic.os.update_trial.read(ic.os.Paths.here())
+    let _ = trials.settle(status, .None, ic.util.now_ms())
+    let answer = check_value(status, trials)
+    if json { return ic.os.emit_json(answer) }
+    if ic.json.flag(answer, "/available") == .Some(true) {
+        let version = ic.json.text(answer, "/version") ?? "unversioned"
+        let digest = ic.json.text(answer, "/digest") ?? ""
+        return ic.ui.Screen.done("A newer OS image is out: $version ($digest). ic os update stages it.")
+    }
+    if failed_sentence(answer) is .Some(why) { return ic.ui.Screen.warn(why) }
+    ic.ui.Screen.quiet("This machine runs the newest OS image of its channel.")
+}
+
+/// `{available, version, digest, failed}`: a newer image is out when bootc cached one for the booted deployment whose
+/// digest is not the booted one's, and is offered unless it failed on this machine before; then `failed` names it
+/// (`{version, digest}`) and nothing is available.
+fn check_value(bootc: std.json.Value, trials: ic.os.update_trial.Trials) -> std.json.Value {
+    let version = ic.json.text(bootc, "/status/booted/cachedUpdate/version")
+    let digest = ic.json.text(bootc, "/status/booted/cachedUpdate/imageDigest")
+    let failed: std.json.Value = .Null
+    if digest is .Some(cached) {
+        if ic.json.text(bootc, "/status/booted/image/imageDigest") == .Some(cached.clone()) {
+            digest = .None
+        } else if trials.failed(cached) is .Some(entry) {
+            let known = if version is .Some(_) { version.clone() } else { entry.version.clone() }
+            failed = ic.json.object([("version", ic.json.maybe(known)), ("digest", ic.json.str(cached))])
+            digest = .None
+        }
+    }
+    ic.json.object([
+        ("available", ic.json.bool(digest is .Some(_))),
+        ("version", if digest is .Some(_) { ic.json.maybe(version) } else { .Null }),
+        ("digest", ic.json.maybe(digest)),
+        ("failed", failed),
+    ])
+}
+
+/// What a person is told when the channel's newest image failed here; `.None` when it did not.
+fn failed_sentence(answer: std.json.Value) -> Option<str> {
+    if !ic.json.has(answer, "/failed/digest") { return .None }
+    let version = ic.json.text(answer, "/failed/version") ?? "unversioned"
+    .Some(
+        "The newest OS image ($version) failed its health checks on this machine, which went back to the image before it. It is not staged again; the channel's next image is.",
+    )
+}
+
+/// Keeps the deployment just staged in the record, so the boot into it can say whether it stuck. False when it is an
+/// image that failed here before. A record that cannot be written is said: the stage stands, and only the memory of it is
+/// lost.
+fn record_staged(paths: ic.os.Paths, staged: std.json.Value) -> bool needs { ic.ui.Screen, std.sys.Clock, std.sys.Fs } {
+    let .Some(digest) = ic.json.text(staged, "/digest") else { return true }
+    let version = ic.json.text(staged, "/version")
+    let now = ic.util.now_ms()
+    let trials = ic.os.update_trial.changed(paths, NOT_RECORDED, { mut trials => trials.staged(digest, version, now); true })
+    trials.failed(digest) is .None
+}
+
+/// `ic os rollback [--apply]`.
+pub fn rollback(apply: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.note("queueing the previous OS deployment for the next boot…")
+    ic.os.bootc.go_back()?
+    if !apply {
+        return ic.ui.Screen.done("The previous OS deployment runs from the next boot (ic os reboot).")
+    }
+    ic.os.reboot.orderly()?
+}
+
+/// `ic os channel <name>`: the same edition, from another channel, staged for the next boot.
+pub fn channel(name: str) needs { ic.Device } fails { ic.Fail } {
+    if !valid_channel(name) {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "${ic.sandbox.backup_repo.quoted(name)} is not a channel name.",
+                .Some("a channel is an image tag: lowercase letters, digits, '.', '_' and '-', starting with a letter or a digit."),
+                .Some("ic os channel stable"),
+            ),
+        }
+    }
+    let paths = ic.os.Paths.here()
+    let repository = ic.json.text(ic.os.release(paths)?, "/repository") ?? ""
+    if repository.len() == 0 {
+        fail ic.Fail { said: "${paths.release()} names no repository, so there is no image to switch to." }
+    }
+    let target = "$repository:$name"
+    ic.ui.Screen.note("switching to $target and staging it for the next boot…")
+    ic.os.bootc.follow(repository, name)?
+    match (try ic.os.bootc.status()) {
+        .Ok(status) => {
+            let staged = ic.os.status.deployment(status, "/status/staged")
+            if !staged.is_null() && !record_staged(paths, staged) {
+                let version = ic.json.text(staged, "/version") ?? "an image"
+                ic.ui.Screen.warn("$target points at $version, an image that already failed its health checks on this machine.")
+            }
+        },
+        .Err(e) => ic.ui.Screen.warn("$NOT_RECORDED: ${e.said}"),
+    }
+    ic.ui.Screen.done("This machine follows $target now; it runs from the next boot (ic os reboot).")
+}
+
+/// A channel name: an image tag ic will put after the repository, or into a release's address, `[a-z0-9][a-z0-9._-]*`, at most 128 long.
+pub fn valid_channel(name: str) -> bool {
+    if name.len() == 0 || name.len() > 128 { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let plain = b >= 'a' && b <= 'z' || b >= '0' && b <= '9'
+        if !plain && !(i > 0 && (b == '.' || b == '_' || b == '-')) { return false }
+    }
+    true
+}

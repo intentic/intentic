@@ -1,0 +1,40 @@
+namespace ingress.config
+
+test "a port is decimal and in range, and what is wrong with another is said as it always was" {
+    assert port_number("8080") == .Ok(8080)
+    assert port_number("+80") == .Ok(80)
+    assert port_number("0") == .Ok(0)
+    assert port_number("65535") == .Ok(65535)
+    assert port_number("65536") == .Err("number too large to fit in target type")
+    assert port_number("999999999999999999999999999999") == .Err("number too large to fit in target type")
+    for bad in ["abc", "80 80", "-1", "+", "8080x"] { assert port_number(bad) == .Err("invalid digit found in string") }
+    assert NotPort { name: "INGRESS_PORT", value: "abc", why: "invalid digit found in string" }.message() == "INGRESS_PORT=abc is not a port: invalid digit found in string"
+}
+
+test "an environment that names nothing is the default edge" {
+    provide { std.sys.Env.Test } {
+        let c: Config = Config.from_env()?
+        assert c.host == "::" && c.port == 8080 && c.internal_port == 8081
+        assert c.log_level == "info" && !c.log_pretty && !c.proxy_protocol
+        assert c.tls_port == .None && c.quic_port == .None && c.quic_host == "::"
+        assert c.tls_cache_file == DEFAULT_CACHE_FILE
+        assert c.transports().len() == 0
+    }
+}
+
+test "values are trimmed, and a port that is none names its variable" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("INGRESS_HOST", " 127.0.0.1 ")
+        std.sys.Env.Test.set("INGRESS_TLS_PORT", "8443")
+        std.sys.Env.Test.set("INGRESS_QUIC_PORT", "443")
+        std.sys.Env.Test.set("LOG_PRETTY", "yes")
+        std.sys.Env.Test.set("INGRESS_PROXY_PROTOCOL", "TRUE")
+        let c: Config = Config.from_env()?
+        assert c.host == "127.0.0.1" && c.quic_host == "127.0.0.1"
+        assert c.tls_port == .Some(8443) && c.quic_port == .Some(443)
+        assert c.log_pretty && !c.proxy_protocol
+        assert tunnel.declare(c.transports()) == "quic, h3, webtransport"
+        std.sys.Env.Test.set("INGRESS_QUIC_PORT", "x")
+        assert (try Config.from_env()).err() == .Some(NotPort { name: "INGRESS_QUIC_PORT", value: "x", why: "invalid digit found in string" })
+    }
+}

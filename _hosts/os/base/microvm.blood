@@ -39,7 +39,7 @@ priv fn program_words(path: str) -> Vec<str> needs { Kernel } {
     let from: u64 = 0
     for i in 0..all.len() {
         if all[i] != 0 { continue }
-        out.push(std.text.from_utf8_slice(all[from..i]) catch { std.Malformed { .. } => "" })
+        out.push(std.text.from_utf8_slice(all[from..i]) ?? "")
         from = i + 1
     }
     out
@@ -79,7 +79,7 @@ priv fn devices_in(b: [u8]) -> (u64, u64) {
             let end = after_string(b, i)
             let next = after_space(b, end)
             if next < b.len && b[next] == ':' {
-                let name = std.text.from_utf8_slice(b[i + 1..end - 1]) catch { std.Malformed { .. } => "" }
+                let name = std.text.from_utf8_slice(b[i + 1..end - 1]) ?? ""
                 if depth == 1 { linux = name == "linux" }
                 let list = after_space(b, next + 1)
                 if depth == 2 && linux && name == "devices" && list < b.len && b[list] == '[' { return (list + 1, end_of(b, list)) }

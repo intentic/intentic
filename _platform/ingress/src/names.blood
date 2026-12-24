@@ -1,0 +1,64 @@
+/// What the edge's loop calls each stream, timer and listener, and what the thread beside it sends back.
+namespace ingress
+
+/// Which listener a connection came by.
+@derive(Copy, Eq, Show)
+pub enum Door {
+    /// Plain HTTP, behind a proxy that ends TLS.
+    Public
+    /// TLS ended here.
+    Secure
+    /// The cluster's own, on the private network.
+    Internal
+    /// UDP: a browser's HTTP/3.
+    Quic
+}
+
+@derive(Copy, Eq, Show)
+pub enum Who {
+    /// The listener itself.
+    Door { door: Door }
+    /// A connection whose PROXY header is awaited.
+    Proxied
+    /// A connection that speaks HTTP, or one exchange of it where several share one.
+    Client { door: Door }
+    /// A socket that carries a sandbox's tunnel.
+    Carrier { tunnel: u64 }
+    /// The stream an exchange's answer comes by: inside a tunnel, or a connection to another edge.
+    Far { exchange: u64 }
+    /// A connection to another edge that waits for its next exchange.
+    Spare
+    /// A connection of one of the edge's own questions (`ingress.calls`), and one that waits for the next.
+    Call { call: u64 }
+    CallSpare
+    Signals
+    /// The UDP socket.
+    Wire
+    /// Timers: this QUIC connection's next step is due, and the answer of this exchange over one.
+    NetdDue { conn: quic.Conn }
+    FirstByte { exchange: u64 }
+    /// The side of a browser's HTTP/3 request that asks the edge itself (`h3.blood`).
+    Page { page: u64 }
+    /// Timers: the PROXY header of this connection is due, and what is done from time to time.
+    HeaderDue { stream: reactor.Stream }
+    Sync
+    Discovery
+    Recheck
+    Confirm
+    Certificate
+    Domains
+    /// The farewells of a shutdown have had their time.
+    Grace
+}
+
+/// What the thread for what may block sends back.
+pub enum Told {
+    /// The machines a name stands for, or why it names none.
+    Named(std.Result<Vec<str>, str>)
+    /// A certificate and its key as they stand in two files.
+    Read(std.Result<ingress.certificate.Pair, str>)
+    /// The certificate was kept on disk, or was not.
+    Kept(std.Result<ingress.certificate.Pair, str>)
+    /// The list of own domains was kept on disk, or was not.
+    DomainsKept(std.Result<(), str>)
+}

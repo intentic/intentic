@@ -1,0 +1,156 @@
+namespace ic.sandbox.device_move
+
+priv fn attempt(role: str) -> Attempt { Attempt { move_id: "m1", slug: "s", role: role.clone(), started: 0, heartbeat: 0 } }
+
+/// The commands of a settling, less the ones that remove what helpers a dead run left.
+priv fn without_helpers() -> Vec<str> needs { bounded.Script } {
+    [line.clone() for line in bounded.Script.lines() if !line.contains("intentic-move-")]
+}
+
+test "a dead run is settled by what it had done" {
+    let now = 100 * STALE_MS
+    let stale = Attempt { heartbeat: now - STALE_MS, ..attempt("source") }
+    let fresh = Attempt { heartbeat: now - 1, stopped: true, was_running: true, ..attempt("source") }
+    assert leftover(fresh, now, .None) is .Alive
+    // Its process is gone, however fresh its last word. Or a process with its id lives, and it said nothing for long.
+    assert leftover(fresh, now, .Some(false)) is .Restart
+    assert leftover(fresh, now, .Some(true)) is .Alive
+    assert leftover(Attempt { stopped: true, was_running: true, ..stale.clone() }, now, .Some(true)) is .Restart
+
+    let source = Attempt { stopped: true, was_running: true, ..stale.clone() }
+    assert leftover(source, now, .None) is .Restart
+    assert leftover(Attempt { was_running: false, ..source.clone() }, now, .None) is .Forget
+    assert leftover(Attempt { stopped: false, ..source.clone() }, now, .None) is .Forget
+    assert leftover(Attempt { awaiting_verdict: true, ..source.clone() }, now, .None) is .Ambiguous
+    // The verdict was heard: only the copy here is left to set aside.
+    assert leftover(Attempt { awaiting_verdict: true, to: .Some("z440"), ..source.clone() }, now, .None) is .Park
+
+    let target = Attempt { role: "target", ..stale }
+    assert leftover(target, now, .None) is .Forget
+    assert leftover(Attempt { volumes: ["v"], ..target.clone() }, now, .None) is .Remove
+    assert leftover(Attempt { containers: ["c"], ..target.clone() }, now, .None) is .Remove
+    assert leftover(Attempt { files: ["/f"], ..target.clone() }, now, .None) is .Remove
+}
+
+/// A computer on which a move was cut off an hour ago.
+priv fn cut_off(left: Attempt) needs { std.sys.Clock, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.fake.home("/home/me")
+    std.sys.Clock.sleep(std.time.seconds(3600))
+    begin(left.move_id, left.slug, left.role)?
+    update(left.move_id, { mut attempt =>
+        let (pid, started) = (attempt.pid, attempt.started)
+        attempt = left.clone()
+        attempt.pid = pid
+        attempt.started = started
+    })?
+    std.sys.Clock.sleep(std.time.seconds(3600))
+    // Nothing of it counts as a sign of life: the journal kept the time of its last word.
+}
+
+test "what a target's dead run made is removed the last first and its entry with it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off(Attempt {
+            volumes: ["work", "history"], containers: ["intentic-sandbox-s", "intentic-sandbox-s.next"], files: ["/home/me/key"],
+            ..attempt("target")
+        })?
+        ic.files.write("/home/me/key", "k")?
+        bounded.Script.on("docker rm", bounded.said(""))
+        bounded.Script.on("docker volume rm", bounded.said(""))
+        recover()
+        assert load() == Journal {}
+        assert !ic.files.exists("/home/me/key")
+        let removed = [line.clone() for line in without_helpers() if line.contains(" rm ")]
+        assert removed == [
+            "docker rm -f intentic-sandbox-s.next", "docker rm -f intentic-sandbox-s", "docker volume rm -f work",
+            "docker volume rm -f history",
+        ]
+    }
+}
+
+test "what does not go stays written down for the next time" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off(Attempt { volumes: ["work", "history"], containers: ["intentic-sandbox-s"], ..attempt("target") })?
+        bounded.Script.on("docker rm", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        bounded.Script.on("docker volume rm -f work", bounded.refused(1, "volume is in use"))
+        bounded.Script.on("docker volume rm -f history", bounded.refused(1, "Error: No such volume: history"))
+        recover()
+        let left = attempt_of("m1").get()?
+        assert left.containers == ["intentic-sandbox-s"]
+        assert left.volumes == ["work"]
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("not all gone")
+        // The engine answers again.
+        std.sys.Clock.sleep(std.time.seconds(3600))
+        bounded.Script.on("docker rm", bounded.said(""))
+        bounded.Script.on("docker volume rm -f work", bounded.said(""))
+        recover()
+        assert load() == Journal {}
+    }
+}
+
+test "a sandbox that somebody set up since under the same name is not the move's to remove" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off(Attempt { volumes: ["work"], containers: ["intentic-sandbox-s"], ..attempt("target") })?
+        bounded.Script.on("docker inspect --format {{.Created}} intentic-sandbox-s", bounded.said("2099-01-01T00:00:00Z\n"))
+        recover()
+        assert load() == Journal {}
+        for line in without_helpers() { assert !line.contains(" rm ") }
+    }
+}
+
+test "a target that was cut off after the sandbox came up keeps it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off(Attempt { volumes: ["work"], containers: ["intentic-sandbox-s"], arrived: true, ..attempt("target") })?
+        bounded.Script.on("docker inspect --format {{.State.Running}} intentic-sandbox-s", bounded.said("true\n"))
+        // The daemon handed the takeover in, and was not told to stand by.
+        bounded.Script.on("docker exec", bounded.refused(1, "cat: /history/.ic/x: No such file or directory"))
+        bounded.Script.on("docker cp", bounded.refused(1, "Error response from daemon: Could not find the file /history/.ic/x in container"))
+        recover()
+        assert load() == Journal {}
+        for line in without_helpers() { assert !line.contains(" rm ") }
+    }
+}
+
+test "a source that never heard stays stopped and one that heard sets its copy aside" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off(Attempt { stopped: true, was_running: true, awaiting_verdict: true, ..attempt("source") })?
+        recover()
+        assert load() == Journal {}
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("stays stopped here so two copies never run")
+        assert !without_helpers().any({ line => line.starts_with("docker start") })
+
+        cut_off(Attempt { stopped: true, was_running: true, awaiting_verdict: true, to: .Some("z440"), held: .Some(7), ..attempt("source") })?
+        bounded.Script.on("docker container inspect --format {{.Name}} intentic-sandbox-s", bounded.said("/intentic-sandbox-s\n"))
+        bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+        bounded.Script.on("docker inspect", bounded.refused(1, "Error: No such object: x"))
+        bounded.Script.on("docker rename", bounded.said(""))
+        bounded.Script.on("docker stop", bounded.said(""))
+        bounded.Script.on("docker rm", bounded.said(""))
+        recover()
+        assert load() == Journal {}
+        let kept = ic.engine.moves.load_journal().moved
+        assert kept.len() == 1
+        assert kept[0].to == "z440"
+        assert kept[0].bytes == .Some(7)
+        assert kept[0].move_id == .Some("m1")
+        assert kept[0].containers == ["intentic-sandbox-s.moved"]
+    }
+}
+
+/// The copy there may have been named the one that runs the sandbox, before it was taken away again.
+test "a copy that may have to come back takes the sandbox over at its next start, but one that was on standby" {
+    for (standby, marks) in [("", true), (r#"{"v":1}"#, false)] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let there = "docker cp intentic-sandbox-s:${ic.sandbox.takeover.STANDBY_PATH}"
+            if standby.is_empty() {
+                bounded.Script.on(there, bounded.refused(1, "Could not find the file /history/.ic/standby.json in container"))
+            } else {
+                bounded.Script.on_copy(there, standby)
+            }
+            bounded.Script.on("docker cp", bounded.Captured {})
+            bounded.Script.on("docker inspect --format {{.State.Running}} intentic-sandbox-s", bounded.said("false\n"))
+            bounded.Script.on("docker inspect --format {{json .}} intentic-sandbox-s", bounded.said(r#"{"Config":{"Hostname":"abc"}}"#))
+            take_back("s")
+            assert bounded.Script.lines().any({ line => line.ends_with(" intentic-sandbox-s:/history") }) == marks
+        }
+    }
+}

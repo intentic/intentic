@@ -1,0 +1,41 @@
+/// Things that each wait for the same span, so that the first to come is the first to be due.
+namespace netd.waits
+
+pub struct Waits<K> {
+    priv items: Vec<(u64, K)> = []
+    /// Those before it are through.
+    priv from: u64 = 0
+}
+
+pub fn Waits.new<K: Copy>() -> Waits<K> { Waits {} }
+
+/// `what` is due `at`, which is no earlier than anything added before it.
+pub fn Waits.add<K: Copy>(mut w: Waits<K>, at: u64, what: K) { w.items.push((at, what)) }
+
+pub fn Waits.due<K: Copy>(w: Waits<K>) -> Option<u64> {
+    if w.from < w.items.len() { .Some(w.items[w.from].0) } else { .None }
+}
+
+/// The next that is due by `now`. Something that was settled in the meantime comes too: whoever added it knows.
+pub fn Waits.take<K: Copy>(mut w: Waits<K>, now: u64) -> Option<K> {
+    if !(w.due() is .Some(at)) || w.items[w.from].0 > now { return .None }
+    let what: K = w.items[w.from].1
+    w.from += 1
+    if w.from == w.items.len() {
+        w.items.clear()
+        w.from = 0
+    } else if w.from >= 1024 && w.from * 2 >= w.items.len() {
+        w.items = w.items.slice(w.from, w.items.len())
+        w.from = 0
+    }
+    .Some(what)
+}
+
+/// The earlier of two times, either of which may be none.
+pub fn sooner(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (.Some(x), .Some(y)) => .Some(if x < y { x } else { y }),
+        (.Some(_), .None) => a,
+        _ => b,
+    }
+}

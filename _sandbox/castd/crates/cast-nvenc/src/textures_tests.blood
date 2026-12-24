@@ -1,0 +1,63 @@
+namespace cast.nvenc
+
+/// A GPU that a test may reset.
+priv shareable service Gpus { fn put(device: Option<u64>); }
+
+priv layer FakeTextures: Textures, Gpus {
+    let now: std.sync.Mutex<Option<u64>> = std.sync.Mutex.new<Option<u64>>(.Some(50))
+    fn device() -> Option<u64> { now.with({ mut d => d }) }
+    fn put(device: Option<u64>) { now.with({ mut d => d = device }) }
+}
+
+priv fn texture(width: u32, handle: u64) -> cast.frame.Frame {
+    .Native(cast.frame.Native { width, height: 240, handle })
+}
+
+test "textures are encoded where they are" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, FakeTextures, std.Log.Null } {
+        provide { TextureEncoder(DEFAULTS) } {
+            let o: cast.encoder.Opened = cast.encoder.Encoders.open(.Nvenc, SMALL)?
+            assert o.formats == [cast.frame.Format.Native] && !o.threaded && cast.encoder.nal_types(o.headers) == [7, 8]
+            assert Script.asked() ==
+                ["load 0", "open 7 on 50 320x240 4000000/4000000/84000 q0 floor 24,22", "headers"]
+            let out: std.bytes.Bytes = std.bytes.Bytes.new()
+            let first: cast.encoder.Encoded =
+                cast.encoder.Encoders.encode(o.id, texture(320, 91), picture(0, 5, true), [], mut out)?
+            let next: cast.encoder.Encoded =
+                cast.encoder.Encoders.encode(o.id, texture(320, 92), picture(0, 9, false), [], mut out)?
+            assert first.keyframe && !next.keyframe && cast.encoder.nal_types(out.view_of()) == [7, 8, 5, 1]
+            assert Script.asked() == ["show 91", "encode 0 at 5 idr 1", "take 20", "show 92", "encode 1 at 9 idr 0", "take 6"]
+            // A frame in memory, and one of another size, are not for it.
+            let i420: cast.frame.Frame = .I420(cast.frame.I420.new(320, 240))
+            assert why((try cast.encoder.Encoders.encode(o.id, i420, picture(0, 9, false), [], mut out)).err()) ==
+                "nvenc reads textures on its GPU, not frames in memory"
+            assert why((try cast.encoder.Encoders.encode(o.id, texture(322, 91), picture(0, 9, false), [], mut out)).err()) ==
+                "nvenc: the frame is not of the encoder's size"
+            assert Script.asked() == []
+            cast.encoder.Encoders.rate(o.id, .Steady { crf: 24.0, max_kbps: 2000 })
+            assert Script.asked() == ["rate 2000000/2000000/42000 q0 floor 24,22"]
+            // The GPU was reset: the next one opens on the device there is then.
+            Gpus.put(.Some(51))
+            let _again: cast.encoder.Opened = cast.encoder.Encoders.open(.Nvenc, SMALL)?
+            assert Script.asked() == ["open 7 on 51 320x240 4000000/4000000/84000 q0 floor 24,22", "headers"]
+            cast.encoder.Encoders.close(o.id)
+            Gpus.put(.None)
+            assert why((try cast.encoder.Encoders.open(.Nvenc, SMALL)).err()) == "nvenc: there is no GPU the frames are on"
+            assert (try cast.encoder.Encoders.open(.Vaapi, SMALL)).is_err()
+        }
+        // The second goes with its layer.
+        assert Script.asked() == ["close 1", "close 1"]
+    }
+}
+
+test "what Windows' driver says when it fails" {
+    provide { std.sys.MemFs() } {
+        assert load_refusal(fault(27, 0, "Not there. (0x8007007E)"), 0, 0xc1)
+            == "nvEncodeAPI64.dll not found (Not there. (0x8007007E)): no NVIDIA driver"
+    }
+    assert refusal(STEP_OTHER_GPU, 0) == "nvenc: the frame is on another GPU"
+    assert refusal(23, 23) == "nvEncRegisterResource: the texture could not be registered (23)"
+    assert refusal(24, 16) == "nvEncMapInputResource: the texture could not be mapped (16)"
+    // Of any other call the numbers say no more than that.
+    assert refusal(20, 16) == "nvEncEncodePicture: error (16)" && refusal(16, 23) == "nvEncReconfigureEncoder: error (23)"
+}

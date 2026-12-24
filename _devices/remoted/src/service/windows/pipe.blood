@@ -1,0 +1,207 @@
+/// A local named pipe that is read and written at once, on an event loop's port. Messages are a 4-byte little-endian length
+/// and that many bytes of JSON. The server's end is made with an access list and refuses other computers; either end can
+/// ask who the other is, which is how the helper and remoted check each other.
+namespace remoted.service.windows
+
+/// The largest message either end takes: a pointer shape's PNG is the biggest thing sent.
+pub const MESSAGE_MOST: u64 = 4 << 20
+
+/// The largest first message: a hello is a number and 64 hex digits, and who says it is not known before.
+pub const HELLO_MOST: u64 = 4096
+
+/// How much one read or write moves at most.
+pub const PIPE_BYTES: u64 = 65_536
+
+pub linear struct Pipe {
+    raw: u64
+    /// What came and was not yet taken.
+    pub inbox: Vec<u8> = []
+    outbox: Vec<u8> = []
+    /// How many of the outbox's first bytes are under way.
+    going: u64 = 0
+    is_reading: bool = false
+    /// The largest message taken.
+    pub most: u64 = HELLO_MOST
+    /// Why nothing comes or goes any more: the other end hung up, or the pipe failed.
+    pub over: Option<str> = Option.None
+}
+
+/// A server's end of `name` for one client. `first`: fail when the name is taken (another process squats it), as only the
+/// first may ask.
+pub fn Pipe.serve(port: Port, key: u64, name: str, sddl: str, first: bool) -> Pipe needs { Native } fails { Failed } {
+    let raw: u64 = 0
+    check(Native.pipe_serve(port.raw, key, wide(name), wide(sddl), if first { 1 } else { 0 }, mut raw))?
+    Pipe { raw }
+}
+
+/// Waits for the client, which is told as `JOINED`.
+pub fn Pipe.accept(p: Pipe) needs { Native } fails { Failed } { check(Native.pipe_accept(p.raw))? }
+
+/// The client's end of `name`, once a server's is free, waiting for that so long.
+pub fn Pipe.join(port: Port, key: u64, name: str, wait_ms: u32) -> Pipe needs { Native } fails { Failed } {
+    let raw: u64 = 0
+    check(Native.pipe_free_within(wide(name), wait_ms))?
+    check(Native.pipe_join(port.raw, key, wide(name), mut raw))?
+    Pipe { raw }
+}
+
+/// Whether a server's end of `name` is free now. Nothing is opened.
+pub fn is_served(name: str) -> bool needs { Native } { Native.pipe_free_within(wide(name), 1) == 0 }
+
+/// A pipe to a process that is about to start, and the end it inherits. That one is closed here once the process has it.
+pub linear struct ToChild { pub pipe: Pipe, pub child: u64 }
+
+pub fn Pipe.to_child(port: Port, key: u64, child_reads: bool) -> ToChild needs { Native, awslc.Native, std.sys.Process } fails { Failed } {
+    let name: str = "\\\\.\\pipe\\intentic-remoted-run-${std.sys.Process.pid()}-${random_hex(16)?}"
+    let raw: u64 = 0
+    let child: u64 = 0
+    check(Native.pipe_to_child(port.raw, key, wide(name), wide(owner_only()?), if child_reads { 1 } else { 0 }, mut raw, mut child))?
+    ToChild { pipe: Pipe { raw }, child }
+}
+
+/// The process at the other end, as it was when it opened the pipe.
+pub fn Pipe.peer(p: Pipe) -> Option<u32> needs { Native } {
+    let pid: u32 = 0
+    if Native.pipe_peer(p.raw, mut pid) == 0 { .Some(pid) } else { .None }
+}
+
+/// Who owns the pipe (`S-1-5-18` for SYSTEM): who made its server's end. A process cannot make an object another account
+/// owns, so a pipe SYSTEM owns was made by SYSTEM.
+pub fn Pipe.owner(p: Pipe) -> Option<str> needs { Native } {
+    (try text_from(|mut out: [u16], mut used: u32| -> u32 { Native.pipe_owner(p.raw, mut out, mut used) })).ok()
+}
+
+/// Begins the next read, unless one is under way or more lies in the inbox than one message can be.
+pub fn Pipe.read_on(mut p: Pipe) needs { Native, terminals.Native } {
+    if p.is_reading || p.over is .Some(_) || p.inbox.len() > p.most + 4 { return }
+    let code: u32 = Native.pipe_read(p.raw)
+    if code == 0 { p.is_reading = true } else { p.over = .Some(Failed { code }.said()) }
+}
+
+/// Takes what the port told of this pipe: bytes into the inbox, or that they went.
+pub fn Pipe.hear(mut p: Pipe, told: Word) needs { Native, terminals.Native } {
+    if told.what == READ { p.is_reading = false }
+    if told.code != 0 {
+        p.fall(Failed { code: told.code }.said())
+        return
+    }
+    if told.what == READ {
+        if told.bytes == 0 {
+            p.fall("the pipe closed")
+            return
+        }
+        let came: Vec<u8> = Vec.filled(told.bytes.to_u64(), 0u8)
+        Native.pipe_taken(p.raw, mut came)
+        p.inbox.append_copy(came)
+    }
+    if told.what == WROTE {
+        if told.bytes == 0 && p.going > 0 {
+            p.fall("the pipe took nothing")
+            return
+        }
+        p.outbox.drop_front(if told.bytes.to_u64() < p.going { told.bytes.to_u64() } else { p.going })
+        p.going = 0
+        p.write_on()
+    }
+}
+
+fn Pipe.fall(mut p: Pipe, why: str) {
+    if p.over is .None { p.over = .Some(why.clone()) }
+    p.outbox.clear()
+    p.going = 0
+}
+
+fn Pipe.write_on(mut p: Pipe) needs { Native, terminals.Native } {
+    if p.going > 0 || p.outbox.is_empty() || p.over is .Some(_) { return }
+    p.going = if p.outbox.len() < PIPE_BYTES { p.outbox.len() } else { PIPE_BYTES }
+    let code: u32 = Native.pipe_write(p.raw, p.outbox[0..p.going])
+    if code != 0 { p.fall(Failed { code }.said()) }
+}
+
+/// Sends bytes as they are, after everything sent before.
+pub fn Pipe.put(mut p: Pipe, bytes: [u8]) needs { Native, terminals.Native } {
+    if p.over is .Some(_) { return }
+    p.outbox.push_bytes(bytes)
+    p.write_on()
+}
+
+/// Sends one message, given as its JSON.
+pub fn Pipe.send(mut p: Pipe, message: str) needs { Native, terminals.Native } {
+    p.put(framed(message))
+}
+
+/// A message with its length before it.
+pub fn framed(message: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let len: u32 = message.len().to_u32()
+    for shift in [0u32, 8, 16, 24] { out.push((len >> shift & 0xff).to_u8()) }
+    out.push_bytes(std.bytes.of_str(message))
+    out
+}
+
+/// How much was sent and has not gone.
+pub fn Pipe.unsent(p: Pipe) -> u64 { p.outbox.len() }
+
+/// The next whole message, none until more has come. One that is too large ends the pipe.
+pub fn Pipe.next(mut p: Pipe) -> Option<Vec<u8>> needs { Native, terminals.Native } {
+    let message: Option<Vec<u8>> = try { next_message(mut p.inbox, p.most)? } catch {
+        TooLarge { bytes } => {
+            p.fall("a message of $bytes bytes is too large")
+            p.inbox.clear()
+            Option.None
+        },
+    }
+    p.read_on()
+    message
+}
+
+/// A message says it is longer than any may be.
+@derive(Copy, Eq, Show)
+pub struct TooLarge { pub bytes: u64 }
+
+/// Takes the first message out of what came. None while it is not all there.
+pub fn next_message(mut inbox: Vec<u8>, most: u64) -> Option<Vec<u8>> fails { TooLarge } {
+    if inbox.len() < 4 { return .None }
+    let len: u64 = 0
+    for i in 0..4u64 { len |= inbox[i].to_u64() << (8 * i) }
+    if len > most { fail TooLarge { bytes: len } }
+    if inbox.len() < 4 + len { return .None }
+    let message: Vec<u8> = inbox[4..4 + len].to_vec()
+    inbox.drop_front(4 + len)
+    .Some(message)
+}
+
+/// What a client has not read by now it never will.
+pub fn Pipe.close(move p: Pipe) needs { Native } {
+    let Pipe { raw, .. } = move p
+    Native.pipe_close(raw)
+}
+
+/// Text another program writes a line at a time, however it comes in pieces.
+pub struct Lines { held: Vec<u8> = [] }
+
+/// A line longer than this is told in pieces, so a program that never ends one is not kept whole.
+priv const LINE_MOST: u64 = 65_536
+
+/// The lines that are whole now, without their ends.
+pub fn Lines.take(mut l: Lines, bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while from < bytes.len() {
+        let end: u64 = std.bytes.find_byte(bytes, from, bytes.len(), '\n')
+        l.held.push_bytes(bytes[from..end])
+        let is_whole: bool = end < bytes.len()
+        if is_whole || l.held.len() > LINE_MOST { out.push(l.rest()) }
+        from = if is_whole { end + 1 } else { end }
+    }
+    out
+}
+
+/// What was written after the last line.
+pub fn Lines.rest(mut l: Lines) -> str {
+    let len: u64 = l.held.len()
+    if len > 0 && l.held[len - 1] == '\r' { len -= 1 }
+    let line: str = std.text.from_utf8_lossy(l.held[0..len])
+    l.held.clear()
+    line
+}

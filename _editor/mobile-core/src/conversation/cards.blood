@@ -1,0 +1,309 @@
+/// A card a turn parked on a person, as the web's transcript draws it (`transcript/cards`, `components/ChatCard.vue`): its
+/// glyph, its title, and once settled how it ended in the card's own word (cardStatus.ts) at the far edge; under them what it
+/// asks. A live card wears its tone; a settled one drops to the ink of the words around it. The answers themselves are the
+/// app's (`CardButtons`), drawn under the row or in the dock over the composer.
+namespace mobile.conversation
+
+/// A settled card's body past this many lines folds behind its header, a press away.
+priv const SETTLED_LINES: u64 = 6
+
+/// Text field `name` of field `of` of the card.
+priv fn within(held: mobile.wire.Card, of: str, name: str) -> view str {
+    let .Some(value) = held.payload.get_view(of) else { return "" }
+    mobile.wire.text_in(value, name) ?? ""
+}
+
+/// Array field `name`, read with `len` and `at_view`.
+fn items_in(value: std.json.Value, name: str) -> Option<view std.json.Value> { a_list(value.get_view(name)?) }
+
+priv fn a_list(value: std.json.Value) -> Option<view std.json.Value> { if value is .List { .. } { .Some(value) } else { .None } }
+
+/// How many items a list has; none where it is not there.
+fn count_of(list: Option<view std.json.Value>) -> u64 { if list is .Some(items) { items.len() } else { 0 } }
+
+fn item_of(list: Option<view std.json.Value>, i: u64) -> Option<view std.json.Value> { list?.at_view(i) }
+
+/// A question card's questions.
+fn questions_of(held: mobile.wire.Card) -> Option<view std.json.Value> { a_list(held.payload.get_view("questions")?) }
+
+/// How a settled card ended, and whether that was the thing happening (`true`) or not.
+priv fn ending(kind: mobile.wire.CardKind, held: mobile.wire.Card) -> Option<(mobile.words.Word, bool)> {
+    if held.status is .Pending { return .None }
+    let mine: Option<(mobile.words.Word, bool)> = match kind {
+        .Plan => match held.status {
+            .Approved => if held.payload.get_view("night") is .Some(_) { .Some((mobile.words.CHAT_CARD_STATUS_APPROVED_FOR_YOU, true)) } else { .None },
+            .Rejected => .Some((mobile.words.CHAT_CARD_STATUS_KEPT_PLANNING, false)),
+            .Cancelled => .Some((mobile.words.CHAT_CARD_STATUS_STOPPED, false)),
+            _ => .None,
+        },
+        .Question | .PageAsk => match held.status {
+            .Answered => match within(held, "night", "outcome") {
+                "picked" => .Some((mobile.words.CHAT_CARD_STATUS_PICKED_FOR_YOU, true)),
+                "saved" => .Some((mobile.words.CHAT_CARD_STATUS_SAVED_FOR_YOU, false)),
+                _ => .Some((mobile.words.CHAT_CARD_STATUS_ANSWERED, true)),
+            },
+            .Cancelled => .Some((mobile.words.CHAT_CARD_STATUS_DISMISSED, false)),
+            _ => .None,
+        },
+        .Permission => match held.status {
+            .Allowed => .Some((mobile.words.CHAT_CARD_STATUS_ALLOWED, true)),
+            .Always => .Some((mobile.words.CHAT_CARD_STATUS_ALWAYS_ALLOWED, true)),
+            .Everything => .Some((mobile.words.CHAT_CARD_STATUS_EVERYTHING_ALLOWED, true)),
+            .Denied => .Some((mobile.words.CHAT_CARD_STATUS_DENIED, false)),
+            .Cancelled => .Some((mobile.words.CHAT_CARD_STATUS_STOPPED, false)),
+            _ => .None,
+        },
+        .BrowserHelp | .TerminalHelp => match held.status {
+            .Helped => .Some((mobile.words.CHAT_CARD_STATUS_HELPED, true)),
+            .Declined => .Some((mobile.words.CHAT_CARD_STATUS_COULDNT_HELP, false)),
+            .Cancelled => .Some((mobile.words.CHAT_CARD_STATUS_STOPPED, false)),
+            _ => .None,
+        },
+        .CapabilityOffer => if held.payload.get_view("outcome") is .Some(_) {
+            if within(held, "outcome", "outcome") == "connected" {
+                .Some((mobile.words.SHARED_CONNECTED, true))
+            } else {
+                .Some((mobile.words.CHAT_CARD_STATUS_SETUP_DIDNT_FINISH, false))
+            }
+        } else {
+            .None
+        },
+        .PaymentOffer | .CredentialOffer => .None,
+    }
+    if mine is .Some(_) { return mine }
+    match held.status {
+        .Approved => .Some((mobile.words.CHAT_CARD_STATUS_APPROVED, true)),
+        .Skipped => .Some((mobile.words.CHAT_CARD_STATUS_SKIPPED, false)),
+        .Cancelled => .Some((mobile.words.CHAT_CARD_STATUS_NOT_ANSWERED, false)),
+        _ => .None,
+    }
+}
+
+/// A plan's own heading as its title (empty for none), and the rest as its body (title.ts `planParts`).
+priv fn plan_parts(text: str) -> (view str, view str) {
+    let from: u64 = 0
+    while from < text.len() {
+        let (c, width) = mobile.render.scalar(text, from)
+        if !mobile.render.white(c) { break }
+        from += width
+    }
+    let at: u64 = from
+    while at < text.len() && text.byte(at) == '#' { at += 1 }
+    let level: u64 = at - from
+    if level < 1 || level > 6 || at == text.len() || (text.byte(at) != ' ' && text.byte(at) != '\t') { return ("", text) }
+    let end: u64 = text.find_from("\n", at) ?? text.len()
+    let title: view str = trimmed(text[at..end])
+    if title.len() == 0 { return ("", text) }
+    while end < text.len() {
+        let (c, width) = mobile.render.scalar(text, end)
+        if !mobile.render.white(c) { break }
+        end += width
+    }
+    (title, text[end..])
+}
+
+fn card(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card, c: Context) needs { mobile.syntax.Colours } {
+    let live: bool = held.status.is_pending()
+    let start: i32 = b.at()
+    b.icon(match kind {
+        .Plan => glyph.LIST_CHECK,
+        .Question => glyph.COMMENTS,
+        .Permission => glyph.SHIELD,
+        .BrowserHelp => glyph.DESKTOP,
+        .TerminalHelp => glyph.TERMINAL,
+        .CapabilityOffer => glyph.BOLT,
+        .PaymentOffer => glyph.CREDIT_CARD,
+        .CredentialOffer => glyph.KEY,
+        .PageAsk => glyph.GLOBE,
+    }, if !live { mobile.render.TONE_SUBTLE } else if kind == .Plan { mobile.render.TONE_LINK } else { mobile.render.TONE_ACCENT })
+    let at: i32 = b.at()
+    title(mut b, kind, held)
+    b.span(at, b.at(), mobile.render.SPAN_TITLE, 0)
+    if ending(kind, held) is .Some((word, done)) {
+        b.push("\t")
+        let end: i32 = b.at()
+        b.say(word)
+        far_edge(mut b, end, if done { mobile.render.TONE_SUCCESS } else { mobile.render.TONE_SUBTLE })
+        b.span(end, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    }
+    // What it asks. A settled card's long body folds behind its header, a press away.
+    let body: mobile.render.Builder = mobile.render.Builder.new(c.settings.locale)
+    asks(mut body, kind, held)
+    let body: mobile.render.Rendered = body.finish()
+    if !has_words(body.text) {
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, 100)
+        return
+    }
+    let open: bool = true
+    if !live && std.text.lines_views(body.text).len() > SETTLED_LINES {
+        open = c.pressed.is_open(PART_CARD)
+        b.push(" ")
+        chevron(mut b, open)
+        folds(mut b, start, PART_CARD)
+    }
+    if open {
+        b.push("\n\n")
+        b.append(body, HANG)
+    }
+}
+
+priv fn title(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) {
+    match kind {
+        .Plan => {
+            let (heading, _) = plan_parts(held.text("text") ?? "")
+            if heading.len() > 0 { b.push(heading) } else { b.say(mobile.words.CHAT_CHAT_PLAN_CARD_PROPOSED_PLAN) }
+        },
+        .Question => {
+            if questions_of(held) is .Some(all) && all.len() == 1 {
+                if all.at_view(0) is .Some(asked) { b.push(trimmed(mobile.wire.text_in(asked, "question") ?? "")) }
+            } else {
+                b.say(mobile.words.CHAT_CHAT_QUESTION_CARD_FEW_QUESTIONS)
+            }
+        },
+        .Permission => for name in ["title", "displayName", "toolName"] {
+            if held.text(name) is .Some(text) && text.len() > 0 {
+                b.push(text)
+                break
+            }
+        },
+        .BrowserHelp => b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_AGENTS_BROWSER_NEEDS, .None) { b, _name =>
+            b.push(held.text("account") ?? "")
+        },
+        .TerminalHelp => b.say(mobile.words.CHAT_CHAT_MESSAGE_VIEW_AGENTS_TERMINAL_NEEDS),
+        .CapabilityOffer => b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_ISNT_CONNECTED_YET, .None) { b, name =>
+            b.push(within(held, "offer", name))
+        },
+        .PaymentOffer => b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAY, .None) { b, name =>
+            b.push(within(held, "offer", name))
+        },
+        .CredentialOffer => b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_RELEASE_TO_AGENT, .None) { b, name =>
+            b.push(within(held, "offer", name))
+        },
+        .PageAsk => {
+            let .Some(page) = held.payload.get_view("page") else {
+                b.push("Page")
+                return
+            }
+            b.push(mobile.wire.text_in(page, "title") ?? "Page")
+        },
+    }
+}
+
+/// A line of a card's own words, muted; nothing for words that are not there.
+priv fn muted_line(mut b: mobile.render.Builder, text: str) {
+    if !has_words(text) { return }
+    b.line()
+    b.toned(trimmed(text), mobile.render.TONE_MUTED)
+}
+
+/// What a card asks, apart from the row, to be measured first.
+priv fn asks(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) needs { mobile.syntax.Colours } {
+    match kind {
+        .Plan => {
+            let (_, text) = plan_parts(held.text("text") ?? "")
+            if has_words(text) { b.markdown(text) }
+        },
+        .Question => questions(mut b, held),
+        .Permission => {
+            for name in ["description", "explain", "reason"] { muted_line(mut b, held.text(name) ?? "") }
+            if held.text("path") is .Some(path) {
+                b.line()
+                let at: i32 = b.at()
+                mono(mut b, path)
+                b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+            }
+        },
+        .BrowserHelp | .TerminalHelp => if held.text("message") is .Some(text) && has_words(text) { b.markdown(text) },
+        .CapabilityOffer | .PaymentOffer => {
+            for name in ["description", "why"] { muted_line(mut b, within(held, "offer", name)) }
+            if within(held, "receipt", "outcome") == "paid" && paid(held) is .Some(amount) {
+                b.line()
+                let at: i32 = b.at()
+                b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAID, .None) { b, _name => b.push(amount) }
+                b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_CONTENT)
+            }
+        },
+        .CredentialOffer => {
+            b.say_toned(lane(within(held, "offer", "lane"), within(held, "offer", "kind")), mobile.render.TONE_MUTED)
+            muted_line(mut b, within(held, "offer", "why"))
+        },
+        .PageAsk => (),
+    }
+}
+
+/// What a payment's receipt says was paid.
+priv fn paid(held: mobile.wire.Card) -> Option<view str> { mobile.wire.text_in(held.payload.get_view("receipt")?, "amountUsd") }
+
+/// Where a released credential goes, in words.
+priv fn lane(lane: str, kind: str) -> mobile.words.Word {
+    match lane {
+        "shell" => mobile.words.CHAT_CARD_STATUS_LANE_SHELL,
+        "code" => mobile.words.CHAT_CARD_STATUS_LANE_CODE,
+        "browser" => mobile.words.CHAT_CARD_STATUS_LANE_BROWSER,
+        "otp" => mobile.words.CHAT_CARD_STATUS_LANE_OTP,
+        "gateway" => mobile.words.CHAT_CARD_STATUS_LANE_GATEWAY,
+        "ssh" => mobile.words.CHAT_CARD_STATUS_LANE_SSH,
+        "mcp" => mobile.words.CHAT_CARD_STATUS_LANE_MCP,
+        _ => if kind == "capability" {
+            mobile.words.CHAT_CARD_STATUS_LANE_CAPABILITY
+        } else {
+            mobile.words.CHAT_CARD_STATUS_LANE_CREDENTIAL
+        },
+    }
+}
+
+/// A question card's questions: each one's words (its header over it where there are several), its options, and once
+/// answered what was chosen.
+priv fn questions(mut b: mobile.render.Builder, held: mobile.wire.Card) {
+    let .Some(all) = questions_of(held) else { return }
+    for i in 0..all.len() {
+        if i > 0 { b.push("\n\n") }
+        let .Some(asked) = all.at_view(i) else { break }
+        let text: view str = mobile.wire.text_in(asked, "question") ?? ""
+        if all.len() > 1 {
+            if mobile.wire.text_in(asked, "header") is .Some(header) && header.len() > 0 {
+                let at: i32 = b.at()
+                b.toned(header, mobile.render.TONE_SUBTLE)
+                b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+                b.push("\n")
+            }
+            b.toned(trimmed(text), mobile.render.TONE_CONTENT)
+        }
+        let chosen: Vec<str> = picks(held, text)
+        let offered: std.BTreeSet<str> = std.BTreeSet.new()
+        let options: Option<view std.json.Value> = items_in(asked, "options")
+        for n in 0..count_of(options) {
+            let .Some(option) = item_of(options, n) else { break }
+            let label: view str = mobile.wire.text_in(option, "label") ?? ""
+            offered.insert(label.to_owned())
+            choice(mut b, label, chosen.contains(label), mobile.wire.text_in(option, "description") ?? "")
+        }
+        // An answer in the person's own words, which no option holds.
+        for own in chosen { if !offered.contains(own) { choice(mut b, own, true, "") } }
+    }
+}
+
+/// What was picked for the question asked in these words.
+priv fn picks(held: mobile.wire.Card, question: str) -> Vec<str> {
+    let chosen: Vec<str> = []
+    let .Some(answers) = held.payload.get_view("answers") else { return chosen }
+    let .Some(picked) = items_in(answers, question) else { return chosen }
+    for i in 0..picked.len() { if picked.at_view(i) is .Some(.Str { value }) { chosen.push(value.clone()) } }
+    chosen
+}
+
+/// One thing a question can be answered with, on a line of its own.
+priv fn choice(mut b: mobile.render.Builder, label: str, picked: bool, description: str) {
+    b.line()
+    let at: i32 = b.at()
+    b.icon(
+        if picked { glyph.CHECK_CIRCLE } else { glyph.CIRCLE },
+        if picked { mobile.render.TONE_SUCCESS } else { mobile.render.TONE_SUBTLE },
+    )
+    b.toned(label, if picked { mobile.render.TONE_CONTENT } else { mobile.render.TONE_MUTED })
+    if description.len() > 0 {
+        b.toned(" — ", mobile.render.TONE_SUBTLE)
+        b.toned(description, mobile.render.TONE_SUBTLE)
+    }
+    b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+}

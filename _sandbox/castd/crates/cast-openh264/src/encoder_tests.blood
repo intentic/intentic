@@ -1,0 +1,338 @@
+/// openh264 itself: castd's contract, its rates, and what the paint-over's passes look like to a viewer.
+namespace cast.openh264
+
+/// openh264's own decoder, for what a viewer would show.
+priv shareable extern service Viewer {
+    priv fn create() -> Option<std.ffi.MutPtr<u8>> = "cast_openh264_decoder_create";
+    priv fn destroy(decoder: std.ffi.MutPtr<u8>) = "cast_openh264_decoder_destroy";
+    priv fn decode(decoder: std.ffi.MutPtr<u8>, au: [u8], width: u32, height: u32, mut out: [u8]) -> i32 = "cast_openh264_decoder_decode";
+}
+
+priv const WIDE: u32 = 1280
+priv const HIGH: u32 = 720
+
+priv fn config(width: u32, height: u32, threads: u32, max_kbps: u32) -> cast.encoder.Config {
+    cast.encoder.Config { width, height, fps: 60, preset: "", threads, crf: 24.0, max_kbps }
+}
+
+priv fn whole(idr: bool) -> cast.encoder.Picture { cast.encoder.Picture { y: 0, height: HIGH, ts_ms: 0, idr } }
+
+/// A picture of `level(row, column)` in greys.
+priv fn grey(level: (u64, u64) -> u8) -> cast.frame.I420 {
+    let p: cast.frame.I420 = cast.frame.I420.new(WIDE, HIGH)
+    let stride: u64 = p.stride()
+    for i in 0..p.data.len() { p.data[i] = if i % stride < WIDE.to_u64() { level(i / stride, i % stride) } else { 128 } }
+    p
+}
+
+test "openh264 passes the self test" {
+    provide { std.sys.Host, std.Log.Null, Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } { cast.encoder.self_test(.Openh264)? }
+    }
+}
+
+test "the bitrate moves up past where it opened and back down" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let headers: Vec<u8> = []
+        let c: Coder = open(config(320, 240, 1, 30_000), mut headers)?
+        defer Native.destroy(c.native)
+        // What the controller asks for in a burst (a keyframe's room), then a short link.
+        for kbps in [32_000u32, 64_000, 8_000, 30_000, 500] {
+            set_bitrate(mut c, kbps * 1000)?
+            assert c.bitrate == kbps * 1000
+        }
+    }
+}
+
+test "a cap past what openh264 takes is its most" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        assert bits_of(0) == 100_000 && bits_of(30_000) == 30_000_000
+        let headers: Vec<u8> = []
+        let c: Coder = open(config(320, 240, 1, 4_294_967_295), mut headers)?
+        defer Native.destroy(c.native)
+        assert c.bitrate == 288_000_000
+        set_rate(mut c, .Steady { crf: 24.0, max_kbps: 30_000 })
+        assert c.bitrate == 30_000_000
+        // Four times a local link's 200 Mbit/s, as a keyframe gets.
+        set_rate(mut c, .Full { crf: 24.0, max_kbps: 800_000, buf_kbit: 100_000 })
+        assert c.bitrate == 288_000_000
+    }
+}
+
+/// One IDR of a 720p page of text-like strokes at `rate`; its size in bytes.
+priv fn idr_bytes(rate: cast.encoder.Rate) -> u64 needs { cast.encoder.Encoders } fails { cast.encoder.EncoderError } {
+    let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Openh264, config(WIDE, HIGH, 1, 2600))?
+    defer cast.encoder.Encoders.close(made.id)
+    cast.encoder.Encoders.rate(made.id, rate)
+    let p: cast.frame.I420 = cast.frame.I420.new(WIDE, HIGH)
+    let stride: u64 = p.stride()
+    let seed: u32 = 0x9e37_79b9
+    for row in 0..p.data.len() / stride {
+        for col in 0..stride {
+            if col >= WIDE.to_u64() { p.data[row * stride + col] = 128; continue }
+            seed ^= seed << 13
+            seed ^= seed >> 17
+            seed ^= seed << 5
+            // Dark strokes on white in lines of 11 rows every 20, as text is.
+            p.data[row * stride + col] = if row % 20 < 11 && seed % 3 == 0 { 40 } else { 235 }
+        }
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let encoded: cast.encoder.Encoded = cast.encoder.Encoders.encode(made.id, .I420(move p), whole(true), [], mut out)?
+    if !encoded.keyframe { fail .Refused { why: "no keyframe" } }
+    out.len()
+}
+
+test "a keyframe held to a slow links budget comes out smaller" {
+    provide { std.sys.Host, std.Log.Null, Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            // What a channel's keyframe gets (four times the cap), and what a track's at 2.7 Mbit/s gets (200 ms of it).
+            let boosted: u64 = idr_bytes(.Full { crf: 24.0, max_kbps: 4 * 2600, buf_kbit: 4 * 2600 / 60 * 8 })?
+            let held: u64 = idr_bytes(.Key { crf: 24.0, max_kbps: 2600, most_kbit: 540 })?
+            assert held * 10 < boosted * 8
+        }
+    }
+}
+
+test "the parameter sets are there before the first picture" {
+    provide { std.sys.Host, std.Log.Null, Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Openh264, config(640, 360, 2, 8000))?
+            defer cast.encoder.Encoders.close(made.id)
+            let codec: str = cast.encoder.codec_string(made.headers) ?? "none"
+            assert codec.starts_with("avc1.42")
+            assert !made.threaded && made.formats == [.I420] && cast.encoder.Kind.Openh264.owns(made.id)
+        }
+    }
+}
+
+test "pictures and encoders that are not there are refused" {
+    provide { std.sys.Host, std.Log.Null, Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Openh264, config(320, 240, 1, 4000))?
+            let out: std.bytes.Bytes = std.bytes.Bytes.new()
+            let at: cast.encoder.Picture = cast.encoder.Picture { y: 2, height: 240, ts_ms: 0, idr: true }
+            let small: Option<cast.encoder.EncoderError> =
+                (try cast.encoder.Encoders.encode(made.id, .I420(cast.frame.I420.new(320, 240)), at, [], mut out)).err()
+            assert small is .Some(_) && out.len() == 0
+            let narrow: Option<cast.encoder.EncoderError> =
+                (try cast.encoder.Encoders.encode(made.id, .I420(cast.frame.I420.new(160, 2000)), at, [], mut out)).err()
+            assert narrow is .Some(_) && out.len() == 0
+            let bgra: cast.encoder.EncoderError =
+                (try cast.encoder.Encoders.encode(made.id, .Bgra(cast.frame.Bgra.new(320, 240)), at, [], mut out)).err()
+                    ?? .Refused { why: "it was taken" }
+            assert bgra.why() == "this encoder takes I420, not BGRA"
+            // It works on after what it refused.
+            let _ = cast.encoder.Encoders.encode(made.id, .I420(cast.frame.I420.new(320, 242)), at, [], mut out)?
+            assert out.len() > 0
+            cast.encoder.Encoders.close(made.id)
+            cast.encoder.Encoders.close(made.id)
+            cast.encoder.Encoders.rate(made.id, .Steady { crf: 24.0, max_kbps: 100 })
+            assert !cast.encoder.Encoders.sharper(made.id)
+            let gone: cast.encoder.EncoderError =
+                (try cast.encoder.Encoders.encode(made.id, .I420(cast.frame.I420.new(320, 242)), at, [], mut out)).err()
+                    ?? .Refused { why: "it was taken" }
+            assert gone.why() == "no such encoder"
+            assert (try cast.encoder.Encoders.open(.Openh264, config(0, 240, 1, 4000))).is_err()
+            // Another kind is for the encoders outside this one.
+            let other: cast.encoder.EncoderError =
+                (try cast.encoder.Encoders.open(.X264, config(320, 240, 1, 4000))).err() ?? .Refused { why: "it opened" }
+            assert other.why() == "built without the `x264` feature"
+        }
+    }
+}
+
+/// A picture of the test desktop's text, `width` x `height`.
+priv fn page(width: u32, height: u32) -> cast.frame.I420 {
+    let p: cast.frame.I420 = cast.frame.I420.new(width, height)
+    let stride: u64 = p.stride()
+    for i in 0..p.data.len() { if i % stride < width.to_u64() { p.data[i] = desktop(i / stride + 40, i % stride + 60) } }
+    p
+}
+
+/// Rows [y, y + height) of `p` as a picture of their own.
+priv fn cut(p: cast.frame.I420, y: u32, height: u32) -> cast.frame.I420 {
+    let part: cast.frame.I420 = cast.frame.I420.new(p.width, height)
+    let from: u64 = y.to_u64() * p.stride()
+    part.data = p.data[from..from + part.data.len()].to_vec()
+    part
+}
+
+test "stripes encoded at the same time come out as their rows alone do" {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null, Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let frame: cast.frame.Frame = .I420(page(320, 256))
+            let alone: Vec<Vec<u8>> = []
+            for i in 0..4u32 {
+                let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Openh264, config(320, 64, 1, 8000))?
+                defer cast.encoder.Encoders.close(made.id)
+                let out: std.bytes.Bytes = std.bytes.Bytes.new()
+                let part: cast.frame.Frame = .I420(cut(page(320, 256), i * 64, 64))
+                for n in 0..3u32 { let _ = cast.encoder.Encoders.encode(made.id, part, stripe(0, n), [], mut out)? }
+                alone.push(out.into_vec())
+            }
+            let ids: Vec<u64> = []
+            for _ in 0..4u32 { ids.push(cast.encoder.Encoders.open(.Openh264, config(320, 64, 1, 8000))?.id) }
+            let outs: Vec<std.bytes.Bytes> = []
+            for _ in 0..4u32 { outs.push(std.bytes.Bytes.new()) }
+            std.tasks.par_for_chunks_mut(mut outs, 1, { i, mut one =>
+                for n in 0..3u32 {
+                    let _ = try cast.encoder.Encoders.encode(ids[i], frame, stripe(i.to_u32() * 64, n), [], mut one[0])
+                }
+            })
+            for i in 0..4u64 {
+                assert outs[i].view_of() == alone[i]
+                cast.encoder.Encoders.close(ids[i])
+            }
+        }
+    }
+}
+
+priv fn stripe(y: u32, n: u32) -> cast.encoder.Picture {
+    cast.encoder.Picture { y, height: 64, ts_ms: n.to_i64() * 16, idr: n == 0 }
+}
+
+priv fn psnr(a: [u8], b: cast.frame.I420) -> f64 {
+    let sum: u64 = 0
+    let stride: u64 = b.stride()
+    let wide: u64 = b.width.to_u64()
+    for row in 0..b.height.to_u64() {
+        let line: [u8] = b.data[row * stride..row * stride + wide]
+        let seen: [u8] = a[row * wide..(row + 1) * wide]
+        for i in 0..wide {
+            let d: i64 = seen[i].to_i64() - line[i].to_i64()
+            sum += (d * d).to_u64()
+        }
+    }
+    let mse: f64 = sum.to_f64() / (wide * b.height.to_u64()).to_f64()
+    10.0 * (255.0 * 255.0 / mse.max(1.0e-9)).log10()
+}
+
+/// What the screen shows after each picture of a track, and what it cost.
+@derive(Copy)
+priv struct Shown { keyframe: bool, bytes: u64, db: f64 }
+
+/// Encodes `page` and decodes it as a viewer does.
+priv fn show(id: u64, viewer: std.ffi.MutPtr<u8>, page: cast.frame.I420, idr: bool) -> Shown
+    needs { cast.encoder.Encoders, Viewer } fails { cast.encoder.EncoderError } {
+    let still: Vec<u8> = Vec.filled((WIDE.to_u64() + 15) / 16 * ((HIGH.to_u64() + 15) / 16), 0u8)
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let encoded: cast.encoder.Encoded = cast.encoder.Encoders.encode(id, .I420(page.clone()), whole(idr), still, mut out)?
+    let seen: Vec<u8> = Vec.filled(WIDE.to_u64() * HIGH.to_u64() * 3 / 2, 0u8)
+    if Viewer.decode(viewer, out.view_of(), WIDE, HIGH, mut seen) != 0 { fail .Refused { why: "decoding failed" } }
+    Shown { keyframe: encoded.keyframe, bytes: out.len(), db: psnr(seen, page) }
+}
+
+/// The strokes of a glyph of a seven-segment hand, a bit each: a few a glyph, repeating as letters do.
+priv fn glyph(line: u64, slot: u64) -> u64 {
+    let k: u64 = (line * 131 + slot * 31 + (slot * slot) % 7) % 23
+    if k < 3 { 0 } else { ((k * 37) & 0xff) | 1 }
+}
+
+/// A dark gradient wallpaper with a block of text on it: about what a real desktop costs (25 to 31 bits a macroblock at QP
+/// 34 to 36; noise would cost ten times that, and the budget would rightly refine none of it).
+priv fn desktop(row: u64, col: u64) -> u8 {
+    if row < 40 || row >= 40 + 12 * 20 || col < 60 || col >= 60 + 60 * 9 {
+        return (24 + col * 24 / WIDE.to_u64() + row * 16 / HIGH.to_u64()).to_u8()
+    }
+    let line: u64 = (row - 40) / 20
+    let gy: u64 = (row - 40) % 20
+    let slot: u64 = (col - 60) / 9
+    let gx: u64 = (col - 60) % 9
+    if gy >= 13 || gx >= 7 { return 235 }
+    let segs: u64 = glyph(line, slot)
+    let on: bool = ((segs & 1) != 0 && gy < 2)
+        || ((segs & 2) != 0 && gy >= 5 && gy < 7)
+        || ((segs & 4) != 0 && gy >= 11)
+        || ((segs & 8) != 0 && gx < 2)
+        || ((segs & 16) != 0 && gx >= 5)
+        || ((segs & 32) != 0 && gx >= 3 && gx < 5)
+        || ((segs & 64) != 0 && gx == gy / 2)
+    if on { 40 } else { 235 }
+}
+
+/// The luma PSNR of a keyframe, after the burst and after the top-offs, and how many of those there were.
+@derive(Copy)
+priv struct Painted { keyframe: f64, burst: f64, top_offs: u32, last: f64 }
+
+/// A track at `target` kbit/s as the pipeline drives it: a keyframe held to `key_kbit` (200 ms of the link), a burst of
+/// three still passes, then top-offs for as long as the encoder says they sharpen.
+priv fn paint_over(target: u32, key_kbit: u32) -> Painted needs { cast.encoder.Encoders, Viewer }
+    fails { cast.encoder.EncoderError } {
+    let share: u32 = 2 * target
+    let cap: u32 = 4 * target
+    let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Openh264, config(WIDE, HIGH, 1, 30_000))?
+    let id: u64 = made.id
+    defer cast.encoder.Encoders.close(id)
+    let .Some(viewer) = Viewer.create() else { fail .Refused { why: "openh264 made no decoder" } }
+    defer Viewer.destroy(viewer)
+    let page: cast.frame.I420 = grey({ row, col => desktop(row, col) })
+    cast.encoder.Encoders.rate(id, .Key { crf: 24.0, max_kbps: share, most_kbit: key_kbit })
+    let key: Shown = show(id, viewer, page, true)?
+    assert key.keyframe
+    // Three passes, a VBV buffer at the cap each.
+    let budget_kbit: u32 = cast.encoder.vbv_buffer_kbit(cap, 60) * 3
+    let budget: f64 = budget_kbit.to_f64() * 1000.0 / 8.0
+    let burst: cast.encoder.Rate = .Still { crf: 16.0, max_kbps: cap, budget_kbit }
+    cast.encoder.Encoders.rate(id, burst)
+    let spent: u64 = 0
+    let db: f64 = key.db
+    for _ in 0..3u32 {
+        let seen: Shown = show(id, viewer, page, false)?
+        assert !seen.keyframe
+        spent += seen.bytes
+        db = seen.db
+    }
+    assert spent.to_f64() < budget * STILL_ESTIMATE_MARGIN
+    let burst_db: f64 = db
+    // Top-offs, while the encoder says another run would sharpen: a run that found its budget short saves it for the next,
+    // which sharpens, and they come to an end.
+    let runs: u32 = 0
+    let saving: bool = false
+    while cast.encoder.Encoders.sharper(id) {
+        runs += 1
+        assert runs <= 6
+        cast.encoder.Encoders.rate(id, burst)
+        let before: f64 = db
+        spent = 0
+        for _ in 0..3u32 {
+            let seen: Shown = show(id, viewer, page, false)?
+            spent += seen.bytes
+            db = seen.db
+        }
+        let most: f64 = budget * CARRY_RUNS * STILL_ESTIMATE_MARGIN
+        assert spent.to_f64() < most
+        if db < before + 0.5 {
+            assert !saving && spent < 1000
+            saving = true
+        } else {
+            saving = false
+        }
+    }
+    assert !saving
+    // A run once nothing more can be sharpened sends next to nothing.
+    cast.encoder.Encoders.rate(id, burst)
+    let idle: Shown = show(id, viewer, page, false)?
+    assert idle.bytes < 200 && !cast.encoder.Encoders.sharper(id)
+    // Back to rate control: nothing changed, nothing to send, and no keyframe.
+    cast.encoder.Encoders.rate(id, .Steady { crf: 24.0, max_kbps: share })
+    let after: Shown = show(id, viewer, page, false)?
+    assert !after.keyframe && after.bytes < 200
+    Painted { keyframe: key.db, burst: burst_db, top_offs: runs, last: db }
+}
+
+test "a still picture painted over comes out sharp within its budget" {
+    provide { std.sys.Host, std.Log.Null, Native, Viewer, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            // A 3 Mbit/s track: one burst takes the picture as far as screen-content mode lets anything go. Rate control's
+            // three passes took such pictures up 1 to 3 dB; the still passes 5 to 9 (2026-12-05).
+            let fast: Painted = paint_over(2550, 600)?
+            assert fast.burst >= fast.keyframe + 5.0
+            assert fast.top_offs == 0 && fast.last == fast.burst
+            // A 1 Mbit/s track: the burst's budget falls short, and top-offs carry on from it.
+            let slow: Painted = paint_over(850, 200)?
+            assert slow.top_offs >= 1
+            assert slow.last >= slow.keyframe + 5.0
+        }
+    }
+}

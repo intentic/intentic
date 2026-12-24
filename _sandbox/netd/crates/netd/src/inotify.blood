@@ -1,0 +1,108 @@
+/// The kernel's file notices as they come off an inotify descriptor.
+namespace netd.inotify
+
+pub const MODIFY: u32 = 0x2
+pub const ATTRIB: u32 = 0x4
+pub const CLOSE_WRITE: u32 = 0x8
+pub const MOVED_FROM: u32 = 0x40
+pub const MOVED_TO: u32 = 0x80
+pub const CREATE: u32 = 0x100
+pub const DELETE: u32 = 0x200
+pub const DELETE_SELF: u32 = 0x400
+pub const MOVE_SELF: u32 = 0x800
+/// What the kernel says by itself: the queue overflowed and notices were lost, or a watch is no more.
+pub const OVERFLOW: u32 = 0x4000
+pub const IGNORED: u32 = 0x8000
+/// Asked for with a watch: only if it is a directory, and not through a link.
+pub const ONLYDIR: u32 = 0x100_0000
+pub const DONT_FOLLOW: u32 = 0x200_0000
+pub const EXCL_UNLINK: u32 = 0x400_0000
+/// Adds to what a watch that stands already is for, instead of replacing it.
+pub const MASK_ADD: u32 = 0x2000_0000
+/// Said with a notice about a directory.
+pub const ISDIR: u32 = 0x4000_0000
+
+pub struct Event {
+    pub wd: i32
+    pub mask: u32
+    /// The same for the two notices of one rename.
+    pub cookie: u32
+    /// What in the watched directory it is about. Empty when it is about the watched thing itself.
+    pub name: std.bytes.Bytes
+}
+
+pub fn Event.says(e: Event, any: u32) -> bool { e.mask & any != 0 }
+
+/// The name, when it is text.
+pub fn Event.text(e: Event) -> Option<str> { (try e.name.to_str()).ok() }
+
+/// Watches as they stand: a descriptor of the kernel's, closed with `close`.
+@derive(Copy)
+pub struct Inotify {
+    priv fd: i32
+    /// How many bytes of notices were read off it so far.
+    priv taken: u64 = 0
+}
+
+pub fn open() -> Inotify needs { netd.native.Native } fails { std.os.Errno } {
+    let fd: i32 = netd.native.Native.inotify()
+    if fd < 0 { fail std.os.Errno { code: 0 - fd } }
+    Inotify { fd }
+}
+
+pub fn Inotify.fd(i: Inotify) -> i32 { i.fd }
+
+/// Watches `path` for what `mask` names, or changes what it is watched for: the number its notices come with.
+pub fn Inotify.add(i: Inotify, path: [u8], mask: u32) -> i32 needs { netd.native.Native } fails { std.os.Errno } {
+    let wd: i32 = netd.native.Native.inotify_add(i.fd, path, mask)
+    if wd < 0 { fail std.os.Errno { code: 0 - wd } }
+    wd
+}
+
+pub fn Inotify.remove(i: Inotify, wd: i32) needs { netd.native.Native } { let _ = netd.native.Native.inotify_remove(i.fd, wd) }
+
+/// How many bytes of notices wait to be read.
+pub fn Inotify.pending(i: Inotify) -> u64 needs { netd.native.Native } {
+    let waiting: i32 = netd.native.Native.pending(i.fd)
+    if waiting > 0 { waiting.to_u64() } else { 0 }
+}
+
+/// How far `read` has come, in bytes since `open`. What waits now is behind once it has come `pending` further.
+pub fn Inotify.taken(i: Inotify) -> u64 { i.taken }
+
+/// One read's worth of what has come, which is nothing when nothing did. It never waits.
+pub fn Inotify.read(mut i: Inotify) -> Vec<Event> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let held: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64 * 1024)
+    let fd: std.os.Fd = std.os.from_raw(i.fd)
+    let got: Result<u64, std.sys.IoError> = try std.sys.Fs.read_some(fd, mut held)
+    let _ = std.os.into_raw(move fd)
+    match got {
+        .Ok(length) => {
+            i.taken += length
+            events_in(held.view_of())
+        },
+        .Err(why) => if why.kind is .WouldBlock { [] } else { fail why.clone() },
+    }
+}
+
+pub fn Inotify.close(mut i: Inotify) needs { std.sys.Fs } {
+    if i.fd < 0 { return }
+    std.sys.close_quiet(std.os.from_raw(i.fd))
+    i.fd = -1
+}
+
+/// `struct inotify_event`s one after another: wd, mask, cookie and the length of the name, which is filled up with NULs.
+fn events_in(bytes: [u8]) -> Vec<Event> {
+    let found: Vec<Event> = []
+    let at: std.bytes.Reader = std.bytes.Reader.new(bytes)
+    loop {
+        let .Some(wd) = at.i32_le() else { break }
+        let .Some(mask) = at.u32_le() else { break }
+        let .Some(cookie) = at.u32_le() else { break }
+        let .Some(room) = at.u32_le() else { break }
+        let .Some(name) = at.take(room.to_u64()) else { break }
+        let len: u64 = name.find_byte_opt(0) ?? name.len()
+        found.push(Event { wd, mask, cookie, name: std.bytes.Bytes.from_vec(name[..len].to_vec()) })
+    }
+    found
+}

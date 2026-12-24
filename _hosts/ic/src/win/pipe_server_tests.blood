@@ -1,0 +1,147 @@
+namespace ic.win
+
+test "what the listener tells is read off its eight bytes" {
+    assert PipeNews.read([1, 0, 0x1f, 0x90, 0, 0, 0, 0]) == .Some(.Client { port: 8080 })
+    assert PipeNews.read([2, 0, 0, 0, 0, 0, 0, 0, 9]) == .Some(.Look)
+    assert PipeNews.read([3, 0, 0, 0, 0, 0, 0, 231]) == .Some(.Failed { error: 231 })
+    assert PipeNews.read([4, 0, 0, 0, 1, 0, 0, 5]) == .Some(.NoInstance { error: 16_777_221 })
+    assert PipeNews.read([9, 0, 0, 0, 0, 0, 0, 0]) is .None
+    assert PipeNews.read([1, 0, 0, 80]) is .None
+}
+
+test "a refusal says whose the pipe is, or what windows said" {
+    assert PipeRefused.message(.OfAnother { account: "S-1-5-21-9" }) == "the pipe is held by another account (S-1-5-21-9)"
+    assert PipeRefused.message(.Windows { error: 5 }) == "access is denied (Windows error 5)"
+    assert PipeRefused.message(.Windows { error: 231 }) == "Windows error 231"
+}
+
+// The rest is Windows' own named pipes, and runs there alone. What the loop does with a client is
+// src/engine/relay/server_tests.blood's.
+
+/// What the listener and its clients stand on.
+priv bundle Pipes = {
+    Files,
+    PipeShim,
+    PipeServer.OfWindows,
+    docker_host.engine_pipe.Kernel32,
+    docker_host.engine_pipe.Pipes.Live,
+    std.sys.Clock.Live,
+    std.sys.Net.Live,
+}
+
+/// A pipe of a test's own, which two runs at once do not share.
+priv fn pipe_of(what: str) -> str needs { std.sys.Clock } { "\\\\.\\pipe\\ic-test-$what-${std.sys.Clock.now()}" }
+
+/// A client's end, opened as docker opens it. [[std.sys.Fs]] opens files alone.
+priv fn client(pipe: str) -> u64 needs { Files } {
+    let handle = Files.open(wide(pipe), GENERIC_READ_WRITE, 0, 0, OPEN_EXISTING, 0, 0)
+    assert handle != INVALID_HANDLE
+    handle
+}
+
+test "a newer relay joins the pipe while an older ones connection holds its name" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Pipes } {
+        let pipe = pipe_of("join")
+        // The older relay, replaced: its one instance serves a client (a `docker events` that never ends), and none
+        // listens.
+        let older = PipeServer.open(pipe, ".")?
+        defer PipeServer.drop(older)
+        PipeServer.claim(older)?
+        let events = client(pipe)
+        defer { let _ = Files.close(events) }
+        // A pipe nobody listens on is not served.
+        assert !docker_host.engine_pipe.Pipes.present(pipe)
+        let newer = PipeServer.open(pipe, ".")?
+        defer PipeServer.drop(newer)
+        PipeServer.claim(newer)?
+        assert docker_host.engine_pipe.Pipes.present(pipe)
+        let _ = Files.close(client(pipe))
+    }
+}
+
+test "a pipe is not there once its last instance closes" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Pipes } {
+        let pipe = pipe_of("gone")
+        let listener = PipeServer.open(pipe, ".")?
+        assert !docker_host.engine_pipe.Pipes.present(pipe)
+        PipeServer.claim(listener)?
+        assert docker_host.engine_pipe.Pipes.present(pipe)
+        PipeServer.drop(listener)
+        assert !docker_host.engine_pipe.Pipes.present(pipe)
+    }
+}
+
+const WORD: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+
+/// The loop's end of a connection the pipe's threads wait for at `port`.
+priv fn met(port: u16, word: [u8]) -> std.os.Fd from {} needs { std.sys.Net } fails { std.sys.IoError } {
+    let met = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    errdefer std.sys.Net.close_quiet(move met)
+    std.sys.Net.send(met, word)?
+    met
+}
+
+/// The next client the listener tells of, past every look at the folder.
+priv fn next_client(door: std.os.Fd) -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let said = std.bytes.Bytes.new()
+    while true {
+        while said.len() < PIPE_NEWS_BYTES {
+            if std.sys.Net.recv_upto(door, mut said, PIPE_NEWS_BYTES - said.len())? == 0 { return 0 }
+        }
+        if PipeNews.read(said) is .Some(.Client { port }) { return port }
+        said.clear()
+    }
+    0
+}
+
+test "a client gone before the relay waited for it is served like any other" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Pipes } {
+        let pipe = pipe_of("probe")
+        let listener = PipeServer.open(pipe, ".")?
+        PipeServer.claim(listener)?
+        // A presence probe (the machine agent's existsSync) between the instance's making and ConnectNamedPipe.
+        let _ = Files.close(client(pipe))
+        // It left without a word.
+        assert probed(PipeServer.listen(listener, WORD)?, pipe)? == (0, true)
+        assert PipeServer.rest(std.time.seconds(5))
+    }
+}
+
+/// How much the next client said until its end, and whether the pipe is still served.
+priv fn probed(port: u16, pipe: str) -> (u64, bool)
+    needs { docker_host.engine_pipe.Pipes, std.sys.Net } fails { std.sys.IoError }
+{
+    let door = met(port, WORD)?
+    defer std.sys.Net.close_quiet(move door)
+    let came = met(next_client(door)?, WORD)?
+    defer std.sys.Net.close_quiet(move came)
+    let said = std.bytes.Bytes.new()
+    while std.sys.Net.recv_upto(came, mut said, 16)? > 0 {}
+    (said.len(), docker_host.engine_pipe.Pipes.present(pipe))
+}
+
+test "a stranger at the door is sent away" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Pipes } {
+        let pipe = pipe_of("door")
+        let listener = PipeServer.open(pipe, ".")?
+        PipeServer.claim(listener)?
+        let port = PipeServer.listen(listener, WORD)?
+        assert heard_by_a_stranger(port)? == 0
+        let door = met(port, WORD)?
+        defer std.sys.Net.close_quiet(move door)
+        let docker = client(pipe)
+        defer { let _ = Files.close(docker) }
+        assert next_client(door)? != 0
+    }
+}
+
+priv fn heard_by_a_stranger(port: u16) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
+    let stranger = met(port, [0u8; 16])?
+    defer std.sys.Net.close_quiet(move stranger)
+    let said = std.bytes.Bytes.new()
+    (try std.sys.Net.recv_upto(stranger, mut said, 8)).ok() ?? 0
+}

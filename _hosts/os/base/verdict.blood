@@ -53,7 +53,7 @@ priv fn sandboxes_problem() -> Option<str> needs { Kernel } {
     if !exists("/usr/bin/ic") { return .None }
     let f = fork_into(-1, 0) catch { std.os.Errno { code } => return .Some(errno_text(code)) }
     if f.pid == 0 {
-        exec("/usr/bin/ic", ["ic", "os", "health", "--wait", "600"], foreign_environment()) catch { std.os.Errno { .. } => {} }
+        let _ = try exec("/usr/bin/ic", ["ic", "os", "health", "--wait", "600"], foreign_environment())
         exit(127)
     }
     let code = exit_code(wait_for(f.pid))

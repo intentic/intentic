@@ -1,5 +1,5 @@
 {
-  "about": "ic's channel records (the text it writes under its home) and, for each, the swap row `ic sandbox swaps --json` answers at `now`: null when the record names no swap. `ic` owns the rule (probation.rs cutover_in_progress: a cutover is in progress while its own heartbeat, else its start, is under staleMs old); the device agent's fallback for an ic without the command is held to the same rows. Tested in Rust (ic/src/sandbox/swaps.rs) and TS (devices/machine swap-records.test.ts, the contract's device-swaps.test.ts).",
+  "about": "ic's channel records (the text it writes under its home) and, for each, the swap row `ic sandbox swaps --json` answers at `now`: null when the record names no swap. `ic` owns the rule (probation/watch.blood cutover_in_progress: a cutover is in progress while its own heartbeat, else its start, is under staleMs old); the device agent's fallback for an ic without the command is held to the same rows. Tested in ic (ic/src/sandbox/swaps.blood) and TS (devices/machine swap-records.test.ts, the contract's device-swaps.test.ts).",
   "slug": "work",
   "heartbeatSecs": 15,
   "staleMs": 90000,

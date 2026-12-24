@@ -1,0 +1,272 @@
+/// netd's other threads. The loop (`netd.program`) never waits for anything but its own events, so whatever may take a while is somebody
+/// else's: a disk that hangs then holds up what is written to it and nothing else. Each takes its work off a channel in the order it
+/// came, and tells the loop through a `Post` what came of it.
+///
+/// - the scribe writes down what Node said, what netd did to the daemon, and the vitals;
+/// - the clerk chooses the build Node starts with, and keeps the one that booted (`netd.fallback`);
+/// - the witness keeps what a stuck Node was doing before it is killed (`netd.evidence`);
+/// - the watcher counts the checkouts' changes (`netd.feed`), on a small loop of its own;
+/// - the keeper moves Node into its cgroup leaf and bounds the folder sync (`netd.cgroup`, `netd.synccap`);
+/// - the guard frees memory when the sandbox runs out of it (`netd.memguard`).
+namespace netd.helpers
+
+/// What the scribe writes down.
+pub enum Note {
+    Listen(netd_wire.ListenConfig)
+    Certificate(Option<netd_wire.Certificate>)
+    Tunnel(Option<netd_wire.TunnelConfig>)
+    Killed(netd.records.NetdKill)
+    Vitals(str)
+}
+
+/// What the clerk does.
+pub enum Errand {
+    /// How is Node to be started?
+    Launch { start: u64 }
+    /// A start ended without being asked to, or never came about.
+    Exited { was_ready: bool }
+    /// This build has been running long enough.
+    Booted { build: netd.builds.Build }
+}
+
+/// Whom the witness looks at.
+@derive(Copy)
+pub struct Look { pub pid: u32, pub at: u64 }
+
+/// What the watcher is told.
+pub enum Watching {
+    Watch(netd_wire.WatchedCheckout)
+    Unwatch(str)
+    Reset
+    Ask { id: u32, dirs: Vec<str> }
+    Stop
+}
+
+@derive(Copy, Eq, Show)
+pub enum Watched { Inotify }
+
+/// More than ever wait while a disk is well. Past it a job is not taken, which is said once.
+priv const WAITING_MOST: u64 = 1024
+
+/// The loop the watcher runs, on its way to its thread.
+pub linear struct WatcherSeat { priv l: reactor.Loop<Watched, Watching> }
+
+pub fn WatcherSeat.shut(move s: WatcherSeat) needs { reactor.System } {
+    let WatcherSeat { l } = move s
+    l.shut()
+}
+
+pub fn channel<T: std.Portable>() -> std.sync.Channel<T> { std.sync.Channel.new<T>(WAITING_MOST) }
+
+/// The loop's end of all this: where it leaves work.
+pub linear struct Helpers {
+    priv notes: std.sync.Sink<Note>
+    priv errands: std.sync.Sink<Errand>
+    priv looks: std.sync.Sink<Look>
+    /// None when the change feed has no loop, which knows nothing then.
+    priv watcher: Vec<reactor.Post<Watching>>
+    priv full: bool = false
+}
+
+/// How many helpers need a `Post`. Each finds one in `posts` when it starts.
+priv const POSTS: u64 = 4
+
+/// Readies what the helpers need of the loop, before any of them runs.
+pub fn Helpers.open(
+    l: reactor.Loop<netd.who.Who, netd.who.Told>, notes: std.sync.Channel<Note>, errands: std.sync.Channel<Errand>, looks: std.sync.Channel<Look>, seats: std.sync.Channel<WatcherSeat>, posts: std.sync.Channel<reactor.Post<netd.who.Told>>,
+) -> Helpers needs { reactor.System, std.Log } {
+    for _ in 0..POSTS { if move posts.try_send(l.post()) is .Err(refused) { refused_item(move refused).release() } }
+    let watcher: Vec<reactor.Post<Watching>> = Vec.new_linear<reactor.Post<Watching>>()
+    let opened: Result<reactor.Loop<Watched, Watching>, reactor.Failed> = try reactor.Loop.open<Watched, Watching>(reactor.Config {})
+    match move opened {
+        .Ok(own) => {
+            watcher.push_linear(own.post())
+            if move seats.try_send(WatcherSeat { l: move own }) is .Err(refused) { refused_item(move refused).shut() }
+        },
+        .Err(why) => {
+            let error: str = "${why.kind}"
+            std.Log.error("the change feed could not start", [.Str("error", error)])
+        },
+    }
+    Helpers { notes: notes.sink(), errands: errands.sink(), looks: looks.sink(), watcher: move watcher }
+}
+
+pub fn Helpers.close(move h: Helpers) {
+    let Helpers { notes, errands, looks, watcher, .. } = move h
+    std.sync.Sink.release(move notes)
+    std.sync.Sink.release(move errands)
+    std.sync.Sink.release(move looks)
+    for post in move watcher {
+        let _ = post.send(.Stop)
+        post.release()
+    }
+}
+
+/// What a channel did not take.
+pub fn refused_item<T: ?Discard>(move refused: std.sync.SendError<T>) -> T {
+    match move refused {
+        .Full { item } => item,
+        .Closed { item } => item,
+    }
+}
+
+priv fn Helpers.took(mut h: Helpers, is_taken: bool, who: str) needs { std.Log } {
+    if is_taken || h.full { return }
+    h.full = true
+    std.Log.error("one of netd's threads is stuck and takes no more work; said once", [.Str("thread", who)])
+}
+
+pub fn Helpers.note(mut h: Helpers, move note: Note) needs { std.Log } { h.took((h.notes.try_send(move note)) is .Ok(_), "scribe") }
+
+/// Nothing more is written down. `Told.Written` follows once what there is has been.
+pub fn Helpers.finish(h: Helpers) { std.sync.Sink.close(h.notes) }
+
+pub fn Helpers.errand(mut h: Helpers, move errand: Errand) needs { std.Log } { h.took((h.errands.try_send(move errand)) is .Ok(_), "clerk") }
+
+pub fn Helpers.look(mut h: Helpers, look: Look) needs { std.Log } { h.took((h.looks.try_send(Look { pid: look.pid, at: look.at })) is .Ok(_), "witness") }
+
+/// False when nobody watches.
+pub fn Helpers.watch(mut h: Helpers, move what: Watching) -> bool needs { std.Log } {
+    if h.watcher.len() == 0 { return false }
+    let is_taken: bool = h.watcher[0].send(move what) is .None
+    h.took(is_taken, "watcher")
+    is_taken
+}
+
+// Each of the threads. It runs until its channel is closed and empty, or for as long as the process does.
+
+priv fn take_post(posts: std.sync.Channel<reactor.Post<netd.who.Told>>) -> Option<reactor.Post<netd.who.Told>> { (try posts.recv()).ok() }
+
+/// Writes down what comes, in the order it comes.
+pub fn scribe(notes: std.sync.Channel<Note>, posts: std.sync.Channel<reactor.Post<netd.who.Told>>, places: netd.startup.Places, run_dir: str) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let .Some(post) = take_post(posts) else { return }
+    defer post.release()
+    let memory: netd.remember.Memory = netd.remember.open(run_dir)
+    let records: netd.records.Records = netd.records.Records.in_dir(places.logs)
+    let warned: bool = false
+    while (try notes.recv()).ok() is .Some(note) {
+        match note {
+            .Listen(config) => memory.listen(config),
+            .Certificate(certificate) => memory.certificate(certificate),
+            .Tunnel(tunnel) => memory.tunnel(tunnel),
+            .Killed(line) => records.append(netd.records.NETD_KILLS_FILE, line, .None),
+            .Vitals(text) => {
+                let put: Result<(), std.sys.IoError> = try netd.vitals.put_down(places.vitals, text)
+                // Once: a run directory that cannot be written stays so, and the route still answers.
+                if put is .Err(why) && !warned {
+                    std.Log.warn("could not write the vitals file", [.Str("error", netd.native.worded_io(why)), .Str("path", places.vitals)])
+                    warned = true
+                }
+            },
+        }
+    }
+    let _ = post.send(.Written)
+}
+
+/// Runs the way back from a build that does not boot. `trees` are the mounted ones, none on a baked image, where nobody asks.
+pub fn clerk(errands: std.sync.Channel<Errand>, posts: std.sync.Channel<reactor.Post<netd.who.Told>>, places: netd.startup.Places, run_dir: str, trees: Vec<str>, node: Vec<std.bytes.Bytes>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.Log, netd.native.Native } {
+    let .Some(post) = take_post(posts) else { return }
+    defer post.release()
+    let fallback: netd.fallback.Fallback = netd.fallback.Fallback.new(trees, places.history, run_dir, netd.records.Records.in_dir(places.logs))
+    while (try errands.recv()).ok() is .Some(errand) {
+        match errand {
+            .Launch { start } => { let _ = post.send(.Launched { start, launch: fallback.launch(node) }) },
+            .Exited { was_ready } => fallback.exited(was_ready),
+            .Booted { build } => fallback.booted(build),
+        }
+    }
+}
+
+/// Looks at a stuck daemon before it is killed.
+pub fn witness(looks: std.sync.Channel<Look>, posts: std.sync.Channel<reactor.Post<netd.who.Told>>, places: netd.startup.Places) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log, netd.native.Native } {
+    let .Some(post) = take_post(posts) else { return }
+    defer post.release()
+    while (try looks.recv()).ok() is .Some(look) {
+        let _ = post.send(.Gathered { at: look.at, evidence: netd.evidence.gather(look.pid, .Some(places.logs.clone()), look.at) })
+    }
+}
+
+/// Counts what changes in the checkouts Node names. `environment` is what git's settings are looked up with: only the main thread may
+/// read the process's own.
+pub fn watcher(seats: std.sync.Channel<WatcherSeat>, posts: std.sync.Channel<reactor.Post<netd.who.Told>>, environment: Vec<(str, str)>) needs { reactor.System, std.sys.Fs, std.Log, netd.native.Native } {
+    let known: std.sys.EnvMap = (try std.sys.EnvMap.from(environment)).ok() ?? std.sys.EnvMap.empty()
+    provide { std.sys.Env.Fixed(move known) } { count(seats, posts) }
+}
+
+priv fn count(seats: std.sync.Channel<WatcherSeat>, posts: std.sync.Channel<reactor.Post<netd.who.Told>>) needs { reactor.System, std.sys.Fs, std.sys.Env, std.Log, netd.native.Native } {
+    let .Some(post) = take_post(posts) else { return }
+    defer post.release()
+    let seat: Result<WatcherSeat, std.sync.TryRecvError> = seats.try_recv()
+    let .Ok(taken) = move seat else { return }
+    let WatcherSeat { l } = move taken
+    defer l.shut()
+    let feed: netd.feed.Feed = netd.feed.Feed.new()
+    defer feed.close()
+    let watch: Option<reactor.Watch> = .None
+    let watched: u64 = 0
+    let events: Vec<reactor.Event<Watched, Watching>> = []
+    loop {
+        // What came back from being lost has another descriptor, maybe under the same number.
+        if feed.instance() != watched || feed.fd() is .None {
+            if watch is .Some(old) { l.unwatch(old) }
+            watch = if feed.fd() is .Some(raw) { watch_raw(mut l, raw) } else { .None }
+            watched = feed.instance()
+        }
+        let patience: Option<u64> = if feed.due() is .Some(at) { .Some(at.saturating_sub(std.sys.Clock.now())) } else { .None }
+        if (try l.wait(mut events, patience)) is .Err(_) { return }
+        for event in events {
+            let .Posted(what) = event else { continue }
+            match what {
+                .Watch(checkout) => feed.watch(checkout),
+                .Unwatch(dir) => feed.unwatch(dir),
+                .Reset => feed.reset(),
+                .Ask { id, dirs } => feed.ask(id, dirs.clone(), l.now()),
+                .Stop => return,
+            }
+        }
+        for answer in feed.turn(std.sys.Clock.now()) { let _ = post.send(.Counted { answer: answer.clone() }) }
+    }
+}
+
+/// Watches a descriptor that belongs to somebody else.
+priv fn watch_raw(mut l: reactor.Loop<Watched, Watching>, raw: i32) -> Option<reactor.Watch> needs { reactor.System } {
+    let fd: std.os.Fd = std.os.from_raw(raw)
+    let watch: Option<reactor.Watch> = (try l.watch(fd, .Inotify, .Read)).ok()
+    let _ = std.os.into_raw(move fd)
+    watch
+}
+
+/// Node's pid as the loop shares it, 0 while none runs.
+priv fn node_of(node: std.sync.Atomic<u32>) -> Option<u32> {
+    let pid: u32 = std.sync.Atomic.load(node, .Acquire)
+    if pid == 0 { .None } else { .Some(pid) }
+}
+
+/// Keeps Node where it belongs, and mutagen's agent, which a device's folder sync starts here, in a leaf of its own with its disk and CPU
+/// bounded: only from the container's own daemon leaf, where the leaves it sits beside are the entrypoint's.
+pub fn keeper(node: std.sync.Atomic<u32>, ending: std.sync.Atomic<bool>, own: bool, leaves: Option<netd.cgroup.Leaves>, netd_pid: u32) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    let govern: netd.cgroup.Govern = netd.cgroup.Govern.new(leaves, netd_pid)
+    let caps: Vec<netd.synccap.Cap> = []
+    if own && leaves is .Some(found) && netd.synccap.Cap.new(found) is .Some(cap) { caps.push(cap) }
+    let sync_at: u64 = 0
+    // allow(product-polling): a cgroup's new members are told to nobody; looked at on a slow beat for as long as the sandbox
+    // runs.
+    while !std.sync.Atomic.load(ending, .Acquire) {
+        govern.look(node_of(node))
+        let now: u64 = std.sys.Clock.now()
+        if now >= sync_at {
+            for cap in mut caps { cap.look() }
+            sync_at = now + netd.synccap.LOOK
+        }
+        std.sys.Clock.sleep(std.time.nanos(netd.cgroup.LOOK))
+    }
+}
+
+/// Frees memory while the sandbox stalls for want of it, for as long as the process runs.
+pub fn guard(node: std.sync.Atomic<u32>, ending: std.sync.Atomic<bool>, leaves: netd.cgroup.Leaves, netd_pid: u32, logs: str) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log, netd.native.Native } {
+    let guard: netd.memguard.guard.Guard = netd.memguard.guard.Guard.new(leaves, netd_pid, netd.records.Records.in_dir(logs))
+    while !std.sync.Atomic.load(ending, .Acquire) {
+        guard.look(node_of(node))
+        guard.wait()
+    }
+}

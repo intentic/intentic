@@ -1,0 +1,173 @@
+/// A person's view of this computer's screens: browser-wire's media socket on `/media/<session>`, sessions
+/// `screen-<monitor id>`, served from the engine castd is built from (its capture, encoders, input and flow control), behind
+/// the same token as a terminal with `s = media/<session>`.
+///
+/// - [[Platform]] is what each system brings: its monitors, its encoders, what `/info` says about them, and showing one.
+/// - [[Screens]] is the event loop's side: one pipeline per monitor, shared by every viewer of every uplink. It is opened
+///   for the first viewer, stopped [[LINGER]] after the last left (a reload or a tab switch rejoins a running one), and ends
+///   alone when its capture fails for good: its viewers are told why, and the next one opens it again.
+/// - [[direct]] is the task that starts and ends them, each on a task of its own.
+/// - Peer connections: a UDP port for each screen that is shown, full ICE, its server-reflexive candidates from the STUN
+///   servers the sandboxes name (`iceServers` in the configuration).
+namespace remoted.media
+
+const MS: u64 = 1_000_000
+
+/// The log's name for what is said here.
+const HERE: str = "remoted::media"
+
+/// One screen, as `/info` and the status line list it.
+@derive(Eq, Show)
+pub struct Monitor {
+    /// `[A-Za-z0-9_-]{1,57}`, the same for as long as the screen is there.
+    pub id: str
+    pub name: str
+    pub x: i32 = 0
+    pub y: i32 = 0
+    pub width: u32
+    pub height: u32
+    pub scale: f64 = 1.0
+    pub primary: bool = true
+}
+
+/// As the status line has it.
+pub fn Monitor.told(m: Monitor) -> std.json.Value {
+    jsonx.object([
+        ("id", .Str(m.id.clone())), ("name", .Str(m.name.clone())), ("x", .from_i64(m.x.to_i64())), ("y", .from_i64(m.y.to_i64())),
+        ("width", .from_u64(m.width.to_u64())), ("height", .from_u64(m.height.to_u64())), ("scale", jsonx.to_value(m.scale)),
+        ("primary", .Bool(m.primary)),
+    ])
+}
+
+/// As `/info` has it.
+pub fn Monitor.listed(m: Monitor) -> std.json.Value {
+    jsonx.object([
+        ("height", .from_u64(m.height.to_u64())), ("id", .Str(m.id.clone())), ("name", .Str(m.name.clone())), ("primary", .Bool(m.primary)),
+        ("scale", jsonx.to_value(m.scale)), ("width", .from_u64(m.width.to_u64())), ("x", .from_i64(m.x.to_i64())), ("y", .from_i64(m.y.to_i64())),
+    ])
+}
+
+/// A monitor's id from the system's name for it (`DP-1`, `HDMI-A-0`): the same while it is plugged in at the same port, and
+/// made of a session name's characters. `index` names one whose name has none of them.
+pub fn monitor_id(name: str, index: u64) -> str {
+    let id: std.bytes.Bytes = std.bytes.Bytes.new()
+    let means: bool = false
+    for i in 0..name.len() {
+        let c: u8 = name.byte(i)
+        // The rest of a character that takes several bytes.
+        if (c & 0xc0) == 0x80 { continue }
+        if id.len() == 57 { break }
+        let is_plain: bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'
+        means = means || is_plain
+        id.push_byte(if is_plain { c } else { '_' })
+    }
+    if means { id.into_str_lossy() } else { "monitor-$index" }
+}
+
+/// What this computer's screens are, as a look at it found them.
+pub struct Seen {
+    /// Every screen a viewer could open now.
+    pub monitors: Vec<Monitor> = []
+    /// What `/info` says under `screen` about how they are reached, for the editor to show when there is none: `{mode, …}`,
+    /// and `missing` naming the packages to install where something is absent. The encoders are added to it.
+    pub how: Vec<(str, std.json.Value)>
+    /// What a screen left behind when it ended by itself is still to be cleared away ([[Platform.tidy]]).
+    pub is_untidy: bool = false
+}
+
+/// The encoders the tests at the start left.
+@derive(Eq, Show)
+pub struct Picked {
+    /// Those a screen is encoded with, in the order they are tried.
+    pub kinds: Vec<cast.encoder.Kind>
+    /// Every encoder's name, and `ok` or why it is not used: those used first, in their order.
+    pub notes: Vec<(str, str)>
+}
+
+/// The encoders of a computer that has only the software one, or none.
+pub fn Picked.software(kind: Option<cast.encoder.Kind>) -> Picked {
+    match kind {
+        .Some(k) => Picked { kinds: [k], notes: [(k.name(), "ok")] },
+        .None => Picked { kinds: [], notes: [] },
+    }
+}
+
+/// The names of those in use.
+pub fn Picked.names(p: Picked) -> Vec<str> { [name.clone() for (name, note) in p.notes if note == "ok"] }
+
+/// Why a screen is not shown, or no longer.
+pub enum Unshown { Because { why: str } }
+
+pub fn Unshown.why(u: Unshown) -> str { match u { .Because { why } => why.clone() } }
+
+/// What each system's screens are made of: which monitors there are, how each is captured, encoded and typed into, and what
+/// `/info` says about why a screen cannot be shown. [[Screens]] and [[direct]] do the rest.
+///
+/// - Linux (`remoted.media.linux`): an X11 session's display, a virtual desktop remoted starts on a computer with no display
+///   at all, and a Wayland session through the desktop portal and PipeWire.
+/// - Windows (`remoted.media.windows`): each monitor, through cast-win.
+/// - macOS has none yet ([[Unsupported]]).
+pub shareable service Platform {
+    /// Looks at what screens there are. It takes as long as an X server does to answer.
+    fn look() -> Seen;
+    /// Tries the encoders, once, on a task of its own: a graphics driver takes seconds.
+    fn encoders() -> Picked;
+    /// Starts what `monitor` is shown on, when that does not run yet. The system ends it with the thread that calls this.
+    fn ready(_monitor: str) fails { Unshown } {}
+    /// Shows the stage's monitor until its hub is stopped, or the capture fails for good.
+    fn show(stage: Stage) fails { Unshown };
+    /// What `/info` says under `screen` that changes between two looks.
+    fn now() -> Vec<(str, std.json.Value)> { [] }
+    /// Minds what outlives a screen and has to be listened to, on a task of its own, until [[Platform.leave]].
+    fn keep() {}
+    /// How a running screen's picture is made now, for `/stats`, where the platform has more to say.
+    fn capture(_monitor: str) -> Option<std.json.Value> { .None }
+    /// Clears away what ended by itself. The thread that called [[Platform.ready]] calls it, and [[Platform.end]].
+    fn tidy() {}
+    /// remoted is ending: nothing is waited for any more. It returns at once.
+    fn leave() {}
+    /// Ends what outlives a screen (a virtual desktop), every screen having ended.
+    fn end() {}
+    /// The sound a screen's viewers may turn on. None: a screen has none here.
+    fn sound() -> Option<browser_wire.MediaAudio> { .None }
+    /// How many processors this computer has.
+    fn cores() -> u64 { 2 }
+    /// Whether a DOM key types anything here (`cast.input.InputSink.types_key`).
+    fn types_key(_key: str, _code: Option<str>) -> bool { false }
+}
+
+/// A computer remoted shows no screen of (macOS for now): nothing is listed, and `/info` says why.
+pub layer Unsupported(system: str): Platform {
+    fn look() -> Seen {
+        Seen { how: [("mode", .Str("unsupported")), ("reason", .Str("intentic-remoted serves no screen on $system yet"))] }
+    }
+    fn encoders() -> Picked { Picked.software(.None) }
+    fn show(_stage: Stage) fails { Unshown } { fail .Because { why: "intentic-remoted serves no screen on $system yet" } }
+}
+
+/// remoted's pipeline: castd's defaults for a viewer across a network (no viewer of this computer's own reaches it, so
+/// neither the local quality nor the raw copies of one apply).
+pub fn video(cores: u64, move encoders: Vec<cast.encoder.Kind>) -> cast.video.VideoConfig {
+    cast.video.VideoConfig {
+        crop: .None,
+        fps: 60,
+        preset: "ultrafast",
+        threads: std.num.clamp(cores / 4, 1u64, 4u64).to_u32(),
+        convert_threads: std.num.clamp(cores / 2, 1u64, 4u64),
+        crf: 24.0,
+        max_kbps: 30_000,
+        paintover_crf: 16.0,
+        paintover_burst: 3,
+        paintover_delay: 150 * MS,
+        min_kbps: 500,
+        local_crf: 18.0,
+        local_max_kbps: 200_000,
+        local_fps: 60,
+        lossless: true,
+        lossless_delay: 100 * MS,
+        coalesce: 0,
+        stripes: 1,
+        adaptive_threads: true,
+        encoders,
+    }
+}

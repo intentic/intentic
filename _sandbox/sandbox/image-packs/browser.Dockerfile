@@ -8,16 +8,16 @@
 # leaving CJK to an owner's overlay, which no owner knew to add).
 # libxkbcommon-x11-0: winit (Bevy, most Rust games and GUIs) dlopens it for keyboard input on X11, and exits without it
 # before opening a window, so a repo's Start that opens a window on this desktop needs it.
-# For castd, the media daemon every image carries (_sandbox/castd): the stock libraries it links (libyuv0, libopus0,
-# libpulse0, and libx264-164, the fallback for its patched x264), PulseAudio for each window's sound (a null sink per
-# display, browser/media/cast-audio.ts) and xsettingsd for the window's pixel ratio (browser/media/screen-fit.ts). Here
-# rather than beside castd, since only an image with a browser has a window for it to show.
+# For castd, the media daemon every image carries (_sandbox/castd): PulseAudio for each window's sound (a null sink per
+# display, browser/media/cast-audio.ts) with the client library castd opens to hear it (libpulse0), and xsettingsd for
+# the window's pixel ratio (browser/media/screen-fit.ts). Here rather than beside castd, since only an image with a
+# browser has a window for it to show.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     --mount=type=cache,target=/root/.npm \
     npx --yes playwright@1.64.1 install --with-deps chromium \
     && apt-get update && apt-get install -y --no-install-recommends xvfb ffmpeg xdotool openbox wmctrl xclip x11-utils libxkbcommon-x11-0 fonts-noto-color-emoji fonts-liberation \
-        fonts-noto-cjk libyuv0 libopus0 libpulse0 libx264-164 pulseaudio pulseaudio-utils xsettingsd \
+        fonts-noto-cjk libpulse0 pulseaudio pulseaudio-utils xsettingsd \
     && rm -rf /root/.cache/ms-playwright/chromium_headless_shell-* \
     && (set -eu; cd /root/.cache/ms-playwright; \
         for chrome in chromium-*/chrome-linux*/chrome; do \

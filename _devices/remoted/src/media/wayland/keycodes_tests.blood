@@ -1,0 +1,20 @@
+namespace remoted.media.wayland.keycodes
+
+test "physical keys map to evdev by position" {
+    let all: [(str, u32); 15] = [
+        ("KeyA", 30), ("KeyQ", 16), ("KeyM", 50), ("Digit1", 2), ("Digit0", 11), ("F1", 59), ("F10", 68), ("F12", 88), ("F13", 183),
+        ("Numpad0", 82), ("Numpad9", 73), ("NumpadEnter", 96), ("ShiftRight", 54), ("MetaLeft", 125), ("IntlBackslash", 86),
+    ]
+    for (code, key) in all { assert evdev(code) == .Some(key) }
+    assert evdev("Fn") is .None
+    assert evdev("KeyAB") is .None
+    assert is_modifier(evdev("AltRight") ?? 0)
+    assert !is_modifier(evdev("KeyA") ?? 29)
+}
+
+test "a code that is no key's stands for none" {
+    // A viewer sends what it likes: the Rust version took `Digit200` for the key 201.
+    for code in ["", "Key", "Keya", "Key1", "Digit", "Digit10", "Digit200", "Digit4294967295", "Digit+1", "F", "F0", "F25", "F99", "F+5", "Numpad10", "NumpadX"] {
+        assert evdev(code) is .None
+    }
+}

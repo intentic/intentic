@@ -1,0 +1,281 @@
+/// Requests and their answers.
+namespace quic.h3
+
+priv fn part_of(s: Server, x: Exchange) -> u64 fails { quic.Refusal } {
+    let .Some(link) = s.by_conn.get_cloned(x.conn) else { fail quic.Refusal.Closed }
+    let .Some(part) = s.links[link].streams.get_cloned(x.stream) else { fail quic.Refusal.Unknown }
+    match s.parts[part].role {
+        .Request | .Session { .. } => part
+        _ => fail quic.Refusal.Unknown
+    }
+}
+
+/// The same for what only a request has, and not a session that is open.
+priv fn message_part(s: Server, x: Exchange) -> u64 fails { quic.Refusal } {
+    let part = part_of(s, x)?
+    if s.parts[part].role == ACCEPTED { fail quic.Refusal.Invalid }
+    part
+}
+
+priv fn on_request(mut s: Server, mut e: quic.Endpoint, part: u64, change: quic.Change) needs { quic.Native } fails { Fault } {
+    if (if change.stopped is .Some(_) { change.stopped } else { change.reset }) is .Some(code) {
+        let exchange = exchange_of(s, part)
+        let known = s.parts[part].stage != Stage.Head && s.parts[part].answer != Answer.Ended && !forget_early(mut s, part)
+        leave_session(mut s, mut e, part, SESSION_GONE)
+        cut_part(mut s, mut e, part, REQUEST_CANCELLED)
+        if known { s.events.push_back(.Cut { exchange, code }) }
+        return
+    }
+    if change.writable {
+        if !((try flush(mut s, mut e, part)).ok() ?? false) || s.parts[part].answer == Answer.Ended { return }
+        s.events.push_back(.Writable { exchange: exchange_of(s, part) })
+    }
+    if change.readable {
+        if s.parts[part].stage == Stage.Head { return s.read_head(mut e, part)? }
+        if s.parts[part].role == Role.Request && s.parts[part].answer != Answer.Ended { s.events.push_back(.Body { exchange: exchange_of(s, part) }) }
+    }
+}
+
+/// Whether the caller has not heard of the session on `part` yet. It never will.
+priv fn forget_early(mut s: Server, part: u64) -> bool {
+    let (link, exchange) = (s.parts[part].link, exchange_of(s, part))
+    let at = s.links[link].early.find_index({ asked => asked.0 == exchange })
+    if at is .Some(i) { let _ = try s.links[link].early.swap_remove(i) }
+    at is .Some(_)
+}
+
+/// Reads a stream up to the end of its request's head, and says what the client asks.
+priv fn Server.read_head(mut s: Server, mut e: quic.Endpoint, part: u64) needs { quic.Native } fails { Fault } {
+    let link = s.parts[part].link
+    loop {
+        let step = reader_next(mut s.parts[part].reader, mut e)?
+        if step == Step.Over { fail Fault.Stream { code: REQUEST_INCOMPLETE } }
+        if step == Step.Wait { return }
+        let kind = s.parts[part].reader.kind
+        if kind == SESSION_STREAM && s.parts[part].reader.frames == 1 && s.config.sessions > 0 {
+            // What would be a frame's length names the session, and the rest is the session's.
+            return join_session(mut s, mut e, part, s.parts[part].reader.left)?
+        }
+        if kind == HEADERS {
+            if s.parts[part].reader.left > s.config.field_section { return s.too_large(mut e, part) }
+            let .Some(block) = reader_whole(mut s.parts[part].reader, mut e)? else { if s.parts[part].reader.end == quic.End.Open { return } else { continue } }
+            let .Some(all) = fields_in(block, s.config.field_section)? else { return s.too_large(mut e, part) }
+            let .Some(request) = request_of(all) else { fail Fault.Stream { code: MESSAGE_ERROR } }
+            request.ended = s.parts[part].reader.end == quic.End.Finished
+            if request.ended && (request.length ?? 0) > 0 { fail Fault.Stream { code: MESSAGE_ERROR } }
+            s.parts[part].due = request.length
+            s.parts[part].stage = if request.ended { .Over } else { .Body }
+            return s.announce(link, part, move request)?
+        }
+        if kind == DATA || is_misplaced(kind) { fail Fault.Connection { code: FRAME_UNEXPECTED, why: "a request without a head" } }
+        if !reader_skip(mut s.parts[part].reader, mut e)? && s.parts[part].reader.end == quic.End.Open { return }
+    }
+}
+
+/// The fields in `block`, or none when they are more than `limit`.
+priv fn fields_in(block: [u8], limit: u64) -> Option<Fields> fails { Fault } {
+    match (try decode_fields(block, limit)) {
+        .Ok(fields) => .Some(move fields)
+        .Err(why) => {
+            if why == BadSection.Malformed { fail Fault.Connection { code: DECOMPRESSION_FAILED, why: "fields that are none" } }
+            .None
+        }
+    }
+}
+
+priv fn Server.announce(mut s: Server, link: u64, part: u64, move request: Request) fails { Fault } {
+    let exchange = exchange_of(s, part)
+    if !request.asks_for_session() || s.config.sessions == 0 {
+        let more = !request.ended
+        s.events.push_back(.Request { exchange, request: move request })
+        // Some of the body may have come with the head, and nothing else would say so.
+        if more { s.events.push_back(.Body { exchange }) }
+        return
+    }
+    s.parts[part].role = .Session { accepted: false }
+    if s.links[link].settings is .Some(_) { return s.events.push_back(.Session { exchange, request: move request }) }
+    if s.links[link].early.len() >= EARLY { fail Fault.Connection { code: EXCESSIVE_LOAD, why: "sessions before SETTINGS" } }
+    s.links[link].early.push((exchange, move request))
+}
+
+/// Answers a request whose fields are more than are read. The caller never hears of it.
+priv fn Server.too_large(mut s: Server, mut e: quic.Endpoint, part: u64) needs { quic.Native } {
+    let exchange = exchange_of(s, part)
+    s.parts[part].stage = .Body
+    let _ = try s.respond(mut e, exchange, 431, Fields.new(), true)
+}
+
+/// Reads what there is of the body into `out`, as `quic.Endpoint.read` does. `End.Finished` comes after the trailers, when
+/// there are any: see `trailers`.
+pub fn Server.read_body(mut s: Server, mut e: quic.Endpoint, x: Exchange, mut out: [u8]) -> quic.Read
+needs { quic.Native } fails { quic.Refusal } {
+    let part = message_part(s, x)?
+    match (try pull(mut s, mut e, part, mut out)) {
+        .Ok(read) => read
+        .Err(fault) => {
+            let code = match fault {
+                .Connection { code, .. } => code
+                .Stream { code } => code
+            }
+            answer_fault(mut s, mut e, part, fault)
+            quic.Read { bytes: 0, end: .Reset { code } }
+        }
+    }
+}
+
+priv fn pull(mut s: Server, mut e: quic.Endpoint, part: u64, mut out: [u8]) -> quic.Read needs { quic.Native } fails { Fault } {
+    let done: u64 = 0
+    while s.parts[part].stage != Stage.Over {
+        let step = reader_next(mut s.parts[part].reader, mut e)?
+        if step == Step.Wait { return quic.Read { bytes: done, end: .Open } }
+        if step == Step.Over {
+            if s.parts[part].reader.end is .Reset { .. } { return quic.Read { bytes: done, end: s.parts[part].reader.end } }
+            if (s.parts[part].due ?? 0) > 0 { fail Fault.Stream { code: MESSAGE_ERROR } }
+            s.parts[part].stage = .Over
+            break
+        }
+        let kind = s.parts[part].reader.kind
+        let left = s.parts[part].reader.left
+        if kind == DATA && s.parts[part].stage == Stage.Body {
+            if left > 0 && done == out.len() { return quic.Read { bytes: done, end: .Open } }
+            let got = reader_take(mut s.parts[part].reader, mut e, mut out[done..])?
+            if s.parts[part].due is .Some(due) {
+                if left > due { fail Fault.Stream { code: MESSAGE_ERROR } }
+                s.parts[part].due = .Some(due - got)
+            }
+            done += got
+            if got == 0 && left > 0 { return quic.Read { bytes: done, end: s.parts[part].reader.end } }
+        } else if kind == HEADERS && s.parts[part].stage == Stage.Body {
+            if left > s.config.field_section { fail Fault.Stream { code: EXCESSIVE_LOAD } }
+            let .Some(block) = reader_whole(mut s.parts[part].reader, mut e)? else { return quic.Read { bytes: done, end: s.parts[part].reader.end } }
+            let .Some(fields) = fields_in(block, s.config.field_section)? else { fail Fault.Stream { code: EXCESSIVE_LOAD } }
+            if !are_trailers(fields) { fail Fault.Stream { code: MESSAGE_ERROR } }
+            s.parts[part].trailers = .Some(move fields)
+            s.parts[part].stage = .Trailers
+        } else if is_misplaced(kind) {
+            fail Fault.Connection { code: FRAME_UNEXPECTED, why: "a frame that may not follow" }
+        } else if !reader_skip(mut s.parts[part].reader, mut e)? {
+            return quic.Read { bytes: done, end: s.parts[part].reader.end }
+        }
+    }
+    quic.Read { bytes: done, end: .Finished }
+}
+
+/// The fields that came after the body, once `read_body` answered `End.Finished`. They are given once.
+pub fn Server.trailers(mut s: Server, x: Exchange) -> Option<Fields> fails { quic.Refusal } {
+    let part = message_part(s, x)?
+    std.mem.replace(mut s.parts[part].trailers, .None)
+}
+
+/// Answers with `status` and `fields`, and with nothing after them if `last`. A status below 200 is one more word before
+/// the answer. `Refusal.TooLarge` is more fields than the client said it takes.
+pub fn Server.respond(mut s: Server, mut e: quic.Endpoint, x: Exchange, status: u16, fields: Fields, last: bool)
+needs { quic.Native } fails { quic.Refusal } {
+    let part = part_of(s, x)?
+    if s.parts[part].answer != Answer.None { fail quic.Refusal.Finished }
+    if status < 100 || status > 999 { fail quic.Refusal.Invalid }
+    s.push_fields(part, .Some(status), fields)?
+    if status >= 200 { s.parts[part].answer = if last { .Ended } else { .Begun } }
+    let _ = flush(mut s, mut e, part)?
+}
+
+priv fn Server.push_fields(mut s: Server, part: u64, status: Option<u16>, fields: Fields) fails { quic.Refusal } {
+    let size: u64 = if status is .Some(_) { FIELD_BYTES + 10 } else { 0 }
+    size += fields.text.len() + FIELD_BYTES * fields.len()
+    if s.links[s.parts[part].link].settings is .Some(theirs) { if size > theirs.field_section { fail quic.Refusal.TooLarge } }
+    let block: Vec<u8> = []
+    encode_fields(status, fields, mut block)
+    push_frame(mut s.parts[part].out, HEADERS, move block)
+}
+
+/// Writes heads that wait. Answers whether all have gone; an ended answer is over then, and `part` is nobody's.
+priv fn flush(mut s: Server, mut e: quic.Endpoint, part: u64) -> bool needs { quic.Native } fails { quic.Refusal } {
+    let (conn, stream) = (s.parts[part].conn, s.parts[part].stream)
+    if s.parts[part].out.len() > 0 {
+        s.parts[part].sent += e.write(conn, stream, s.parts[part].out[s.parts[part].sent..])?
+        if s.parts[part].sent < s.parts[part].out.len() { return false }
+        s.parts[part].out = []
+        s.parts[part].sent = 0
+    }
+    if s.parts[part].answer == Answer.Ended {
+        e.finish(conn, stream)?
+        leave_session(mut s, mut e, part, STREAM_REJECTED)
+        if s.parts[part].role == ACCEPTED {
+            // Chromium reports a session as broken, whatever words it was closed with, when its stream is stopped too.
+            s.parts[part].role = .Left
+            read_left(mut s, mut e, part)
+            return true
+        }
+        // What more there is of the request does not matter to an answer that is whole.
+        if s.parts[part].reader.end == quic.End.Open { let _ = try e.stop(conn, stream, NO_ERROR) }
+        drop_part(mut s, part)
+    }
+    true
+}
+
+/// Bytes `write_body` would take now.
+pub fn Server.writable(s: Server, e: quic.Endpoint, x: Exchange) -> u64 needs { quic.Native } fails { quic.Refusal } {
+    let part = message_part(s, x)?
+    if s.parts[part].answer != Answer.Begun { fail quic.Refusal.Finished }
+    let room = e.writable(x.conn, x.stream)?
+    if s.parts[part].out.len() > 0 || room <= FRAME_HEAD { 0 } else { room - FRAME_HEAD }
+}
+
+/// Takes as much of `data` as there is room for, as the answer's body, and answers how much. After less than all of it,
+/// `Event.Writable` says when there is room again.
+pub fn Server.write_body(mut s: Server, mut e: quic.Endpoint, x: Exchange, data: [u8]) -> u64 needs { quic.Native } fails { quic.Refusal } {
+    let room = s.writable(e, x)?
+    let took = if data.len() < room { data.len() } else { room }
+    if took == 0 {
+        if data.len() > 0 { e.want_room(x.conn, x.stream)? }
+        return 0
+    }
+    let head: Vec<u8> = []
+    push_varint(mut head, DATA)
+    push_varint(mut head, took)
+    let part = part_of(s, x)?
+    s.write_whole(mut e, part, head)?
+    s.write_whole(mut e, part, data[..took])?
+    // After the writes: one that is taken whole says that nobody waits.
+    if took < data.len() { e.want_room(x.conn, x.stream)? }
+    took
+}
+
+/// Writes what there was seen to be room for. Memory may still be short, and then the rest waits here.
+priv fn Server.write_whole(mut s: Server, mut e: quic.Endpoint, part: u64, bytes: [u8]) needs { quic.Native } fails { quic.Refusal } {
+    let took = if s.parts[part].out.len() > 0 { 0 } else {
+        match (try e.write(s.parts[part].conn, s.parts[part].stream, bytes)) {
+            .Ok(took) => took
+            .Err(why) => if why == quic.Refusal.Memory { 0 } else { fail why }
+        }
+    }
+    if took == bytes.len() { return }
+    s.parts[part].out.append_copy(bytes[took..].to_vec())
+    e.want_room(s.parts[part].conn, s.parts[part].stream)?
+}
+
+/// Ends the answer with fields after its body.
+pub fn Server.write_trailers(mut s: Server, mut e: quic.Endpoint, x: Exchange, fields: Fields) needs { quic.Native } fails { quic.Refusal } {
+    let part = message_part(s, x)?
+    if s.parts[part].answer != Answer.Begun { fail quic.Refusal.Finished }
+    s.push_fields(part, .None, fields)?
+    s.parts[part].answer = .Ended
+    let _ = flush(mut s, mut e, part)?
+}
+
+/// Ends the answer, and with it the exchange: the client has all of it unless a `Cut` came before, and the rest of a
+/// request nobody read is not sent.
+pub fn Server.finish(mut s: Server, mut e: quic.Endpoint, x: Exchange) needs { quic.Native } fails { quic.Refusal } {
+    let part = part_of(s, x)?
+    if s.parts[part].answer != Answer.Begun { fail quic.Refusal.Finished }
+    s.parts[part].answer = .Ended
+    let _ = flush(mut s, mut e, part)?
+}
+
+/// Cuts an exchange short: the client reads that the server failed, and not that this was all. A session is closed with
+/// `close_session`.
+pub fn Server.abort(mut s: Server, mut e: quic.Endpoint, x: Exchange) needs { quic.Native } fails { quic.Refusal } {
+    let part = part_of(s, x)?
+    leave_session(mut s, mut e, part, SESSION_GONE)
+    cut_part(mut s, mut e, part, INTERNAL_ERROR)
+}

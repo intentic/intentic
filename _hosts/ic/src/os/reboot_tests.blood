@@ -1,0 +1,88 @@
+namespace ic.os.reboot
+
+fn seen(slug: str, running: bool) -> ic.sandbox.listing.Seen {
+    ic.sandbox.listing.Seen { slug: slug.clone(), container: "intentic-sandbox-$slug", running }
+}
+
+test "the record is the shape health reads back" {
+    let body = expected_body(1_791_240_330_000, ["work", "lab"])
+    assert body == ic.fake.json(r#"{"recordedAt":1791240330000,"slugs":["work","lab"]}"#)
+    assert expected_slugs(.Some(body)) == ["work", "lab"]
+}
+
+/// The sudoers rule names each verb whole, so a third would be refused at the machine and nowhere before it.
+test "the image lets ic run each way down" {
+    provide { std.sys.Host } {
+        let rules = ic.files.text("_hosts/os-image/rootfs/etc/sudoers.d/intentic-os").get()?
+        for verb in ["reboot", "poweroff"] { assert rules.contains("/usr/bin/systemctl $verb") }
+    }
+}
+
+test "nothing recorded expects nothing and a bad slug is never expected" {
+    assert expected_slugs(.None).is_empty()
+    for text in [r#"{"recordedAt":1}"#, r#""work""#, r#"{"slugs":"work"}"#, "null"] { assert expected_slugs(.Some(ic.fake.json(text))).is_empty() }
+    assert expected_slugs(.Some(ic.fake.json(r#"{"slugs":["work","../etc",4,"","lab"]}"#))) == ["work", "lab"]
+}
+
+test "only running sandboxes are recorded" {
+    let slugs = running([seen("work", true), seen("held", false)])
+    assert slugs == ["work"]
+    assert recorded_sentence([]).contains("no sandbox")
+    assert recorded_sentence(slugs).contains("1 sandbox running")
+}
+
+test "the record lands whole where health looks" {
+    provide { ic.fake.Quiet, std.sys.MemFs } {
+        let paths = ic.os.Paths { root: "/os" }
+        write_expected(paths, ["work"])?
+        let read = ic.os.read_json(paths.expected_running())
+        assert expected_slugs(read) == ["work"]
+        assert ic.json.count(read.get()?, "/recordedAt") == .Some(ic.util.now_ms())
+    }
+}
+
+test "each running sandbox is told before the machine goes down and the record is written" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker", bounded.said(""))
+        tell([seen("work", true), seen("held", false)], OFF)
+        let lines = bounded.Script.lines()
+        assert lines.any({ line => line.contains("intentic-sandbox-work") })
+        assert !lines.any({ line => line.contains("intentic-sandbox-held") })
+        assert expected_slugs(ic.os.read_json(ic.os.Paths.here().expected_running())) == ["work"]
+        // The machine has not gone down for it yet: that is systemd's to do.
+        assert !lines.any({ line => line.contains("systemctl") })
+    }
+}
+
+test "a machine that is refused its reboot says which way it was going" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let reboot = ic.os.bootc.privileged("systemctl", ["reboot"]).line()
+        bounded.Script.on(reboot, bounded.refused(1, "Access denied"))
+        assert (try orderly()).err().get()?.said.starts_with("the reboot was refused: ")
+        assert bounded.Script.lines().contains(reboot)
+        let off = ic.os.bootc.privileged("systemctl", ["poweroff"]).line()
+        bounded.Script.on(off, bounded.said(""))
+        shutdown()?
+        assert bounded.Script.lines().contains(off)
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("shutting down now.")
+    }
+}
+
+test "an agent may restart the machine and never switch it off" {
+    if !(std.os.target() is .Linux) { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_AGENT_COMMAND", "1")
+        assert (try shutdown()).err().get()?.said.contains("This command came from an agent, so nothing was changed")
+        assert bounded.Script.lines().is_empty()
+    }
+}
+
+test "intentic oss own system is told to go down without a program in between" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.scripted([(.Restart, .Refused { why: "an update is being written" }), (.PowerOff, .Done)])
+        assert (try orderly()).err().get()?.said == "the reboot was refused: an update is being written."
+        shutdown()?
+        assert ic.os.base.Replies.heard() == [("owner", "\"Restart\""), ("owner", "\"PowerOff\"")]
+        assert !bounded.Script.lines().any({ line => line.contains("systemctl") || line.contains("sudo") })
+    }
+}

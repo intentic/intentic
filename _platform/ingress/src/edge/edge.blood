@@ -1,0 +1,555 @@
+/// One edge machine: a loop, and everything that is known on it, owned outright by the one thread that runs it.
+///
+/// One server, two jobs: an upgrade to a tunnel door (`/tunnel/v2`, or the legacy `/tunnel/v1`) is a sandbox registering, found
+/// by path since the edge's own name carries no id; anything else is a browser, routed by its host for each request, never for
+/// each connection, since HTTP/2 coalesces names. A request rides its sandbox's tunnel here, else goes to the peer holding it,
+/// else is refused with a verdict. A hosted sandbox is no exception: it is reached only down the tunnel it dials, and one that
+/// dials nothing answers `no-tunnel`, which is what the editor wakes it on.
+///
+/// What is decided is decided in `rules/`, which knows no sockets. Here its answers are carried out:
+/// `routes.blood` for a request, `tunnels.blood` for the tunnels, `exchanges.blood` for what crosses one or goes to a peer,
+/// `lookups.blood` for what the platform is asked, `internal.blood` for the cluster.
+namespace ingress.edge
+
+/// What the edge needs of the machine.
+pub bundle World = { reactor.System, awslc.Native, quic.Native, ingress.log.Log }
+
+/// Who the other machines are.
+pub enum Discovery {
+    /// The same for good. None is one machine, where a miss is final.
+    Static(Vec<ingress.peers.Peer>)
+    /// Whatever the app's name stands for at the moment.
+    Fly(ingress.peers.FlyPeers)
+}
+
+pub struct Options {
+    pub key: ingress.grant.GrantKey
+    pub instance: str
+    /// Which image this process is, baked at build; empty is an unreleased build.
+    pub build: str = ""
+    pub platform_url: str = ""
+    pub platform_token: str = ""
+    /// This machine as its peers reach it.
+    pub this: ingress.peers.Peer
+    pub discovery: Discovery = .Static([])
+    /// What this edge serves beyond HTTPS over TCP, because its own configuration binds it: declared to every netd on its
+    /// tunnel's answer and to everyone else on `/health`, so nothing has to find out by failing.
+    pub transports: Vec<tunnel.Transport> = []
+    /// What an answer over TCP says of HTTP/3.
+    pub alt_svc: str = ""
+    pub times: Times = Times {}
+}
+
+/// The spans a test shortens.
+@derive(Copy)
+pub struct Times {
+    pub keep_for: u64 = ingress.revocation.KEEP_FOR
+    pub confirm_after: u64 = ingress.revocation.CONFIRM_AFTER
+    pub remote_ttl: u64 = ingress.cluster.REMOTE_TTL
+    pub sync_every: u64 = ingress.cluster.SYNC_EVERY
+}
+
+/// What is asked of the thread for what may block. `run` does it and says what to send back.
+pub enum Job {
+    Name { host: str }
+    Read { chain: str, key: str }
+    Keep { cache: ingress.certificate.Cache, pair: ingress.certificate.Pair }
+    KeepDomains { keeping: ingress.own_domains.Keeping }
+}
+
+pub fn Job.run(job: Job) -> ingress.Told needs { std.sys.Dns, std.sys.Fs } {
+    match job {
+        .Name { host } => .Named(match (try std.sys.Dns.resolve(host)) {
+            .Ok(addresses) => .Ok(addresses.clone()),
+            .Err(failed) => .Err("$failed"),
+        }),
+        .Read { chain, key } => {
+            let read: std.Result<ingress.certificate.Pair, std.sys.IoError> = try read_pair(chain, key)
+            .Read(match read {
+                .Ok(pair) => .Ok(pair.clone()),
+                .Err(failed) => .Err("$failed"),
+            })
+        },
+        .Keep { cache, pair } => .Kept(match (try cache.store(pair)) {
+            .Ok(_) => .Ok(pair.clone()),
+            .Err(failed) => .Err("$failed"),
+        }),
+        .KeepDomains { keeping } => .DomainsKept(match (try keeping.store()) {
+            .Ok(_) => .Ok(()),
+            .Err(failed) => .Err("$failed"),
+        }),
+    }
+}
+
+/// What a job that could not be taken up comes to.
+pub fn Job.refused(job: Job) -> ingress.Told {
+    let why: str = "too much is waiting for the disk or the name servers"
+    match job {
+        .Name { .. } => .Named(.Err(why)),
+        .Read { .. } => .Read(.Err(why)),
+        .Keep { .. } => .Kept(.Err(why)),
+        .KeepDomains { .. } => .DomainsKept(.Err(why)),
+    }
+}
+
+/// A certificate is a few kilobytes. A path that names something else is not read into memory whole.
+priv const PEM_BYTES: u64 = 1048576
+
+priv fn read_pair(chain: str, key: str) -> ingress.certificate.Pair needs { std.sys.Fs } fails { std.sys.IoError } {
+    ingress.certificate.Pair { chain: read_pem(chain)?, key: read_pem(key)? }
+}
+
+priv fn read_pem(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.close_quiet(move fd)
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    while std.sys.Fs.read_some(fd, mut text)? > 0 {
+        if text.len() > PEM_BYTES { fail std.sys.io(.Other { code: 27 }, path) }
+    }
+    std.bytes.Bytes.into_str_lossy(move text)
+}
+
+/// The slot the edge's own certificate is kept in, and the TLS of the `Secure` door.
+linear struct Terminating { slot: awslc.tls.CertificateSlot, config: awslc.tls.Config, keeper: ingress.certificate.Keeper }
+
+fn Terminating.read(mut t: Terminating, got: std.Result<ingress.certificate.Pair, str>) -> Option<ingress.certificate.Errand> needs { World } { t.keeper.read(t.slot, got) }
+
+fn Terminating.answered(mut t: Terminating, outcome: ingress.calls.Outcome) -> Option<ingress.certificate.Errand> needs { World } { t.keeper.answered(t.slot, outcome) }
+
+pub linear struct Edge {
+    pub l: reactor.Loop<ingress.Who, ingress.Told>
+    priv key: ingress.grant.GrantKey
+    priv instance: str
+    priv build: str
+    priv transports: Vec<tunnel.Transport>
+    priv alt_svc: str
+    priv times: Times
+    priv registry: ingress.registry.Registry
+    priv cluster: ingress.cluster.Cluster
+    priv fly: Option<ingress.peers.FlyPeers> = .None
+    priv revocation: ingress.revocation.Revocation
+    priv wakes: ingress.wakes.Wakes
+    priv calls: ingress.calls.Calls
+    /// What each call under way was asked for.
+    priv asked_for: std.Map<u64, Purpose>
+    /// Whoever waits for the platform's word on a sandbox, which is asked for once however many do.
+    priv waiting: std.SecureMap<str, Vec<Waiting>>
+    priv recheck: Recheck
+    priv tunnels: std.Map<u64, Held>
+    priv exchanges: std.Map<u64, Exchange>
+    /// Connections to peers that wait for their next exchange.
+    priv spares: Vec<Spare>
+    /// Where a connection comes from, when a PROXY header said so.
+    priv sources: std.Map<reactor.Stream, std.sys.SocketAddr>
+    /// Messages from peers on their way in.
+    priv hearing: std.Map<reactor.Stream, std.bytes.Bytes>
+    /// What is presented for which name, at every door that ends TLS here: the edge's own certificate, and for a sandbox's own
+    /// domain that domain's.
+    priv certificates: awslc.tls.Certificates
+    priv terminating: Vec<Terminating>
+    /// The domains sandboxes have of their own, whose names carry no id.
+    priv own: ingress.own_domains.OwnDomains
+    /// The UDP door, when there is one, and who came by it.
+    priv udp: Vec<Udp>
+    priv netds: std.Map<quic.Conn, Netd>
+    priv pages: std.Map<u64, Page>
+    priv page_of: std.Map<quic.h3.Exchange, u64>
+    priv ends: std.Map<reactor.Stream, OtherEnd>
+    priv sessions: std.Map<quic.h3.Exchange, str>
+    priv pins: std.Map<reactor.Stream, Pin>
+    priv is_proxied: bool = false
+    priv listeners: Vec<reactor.Listener>
+    /// The number the last tunnel or exchange got.
+    priv numbered: u64 = 0
+    priv jobs: Vec<Job>
+    priv sync: reactor.Timer
+    priv discovery: reactor.Timer
+    priv rechecking: reactor.Timer
+    priv confirming: reactor.Timer
+    priv renewing: reactor.Timer
+    priv relisting: reactor.Timer
+    priv leaving: Leaving = .No
+}
+
+@derive(Copy, Eq, Show)
+priv enum Leaving { No, Leaving, Left }
+
+/// Why the edge could not be opened.
+@derive(Eq, Show)
+pub struct Unopened { pub why: str }
+
+pub fn Edge.open(move options: Options) -> Edge needs { World } fails { Unopened } {
+    let l: reactor.Loop<ingress.Who, ingress.Told> = reactor.Loop.open<ingress.Who, ingress.Told>(reactor.Config {}) catch { failed => fail Unopened { why: "the event loop: ${failed.kind}" } }
+    errdefer l.shut()
+    let calls: ingress.calls.Calls = ingress.calls.Calls.new() catch { refused => fail Unopened { why: refused.message } }
+    errdefer calls.drop()
+    let seed: std.Result<std.crypto.SipKey, Unopened> = try random_key()
+    let key: std.crypto.SipKey = seed?
+    let certificates: awslc.tls.Certificates = awslc.tls.Certificates.new()
+    let Options { key: grants, instance, build, platform_url, platform_token, this, discovery, transports, alt_svc, times } = move options
+    let e: Edge = Edge {
+        sync: l.timer(.Sync),
+        discovery: l.timer(.Discovery),
+        rechecking: l.timer(.Recheck),
+        confirming: l.timer(.Confirm),
+        renewing: l.timer(.Certificate),
+        relisting: l.timer(.Domains),
+        l: move l,
+        key: grants,
+        registry: ingress.registry.Registry.new(key),
+        cluster: ingress.cluster.Cluster.new(instance, this, times.remote_ttl, key),
+        revocation: ingress.revocation.Revocation.new(platform_url, times.keep_for, times.confirm_after, key),
+        wakes: ingress.wakes.Wakes.new(platform_url, platform_token, key),
+        instance,
+        build,
+        transports,
+        alt_svc,
+        times,
+        calls: move calls,
+        asked_for: std.Map.new(),
+        waiting: std.SecureMap.with_key(key),
+        recheck: Recheck {},
+        tunnels: std.Map.new(),
+        exchanges: std.Map.new(),
+        spares: [],
+        sources: std.Map.new(),
+        hearing: std.Map.new(),
+        certificates: move certificates,
+        terminating: [],
+        own: ingress.own_domains.OwnDomains.new(key),
+        udp: [],
+        netds: std.Map.new(),
+        pages: std.Map.new(),
+        page_of: std.Map.new(),
+        ends: std.Map.new(),
+        sessions: std.Map.new(),
+        pins: std.Map.new(),
+        listeners: [],
+        jobs: [],
+    }
+    match move discovery {
+        .Static(peers) => e.meet(ingress.peers.sorted(move peers)),
+        .Fly(fly) => {
+            e.jobs.push(.Name { host: fly.name() })
+            e.fly = .Some(fly)
+        },
+    }
+    e.l.arm(e.sync, times.sync_every)
+    if e.revocation.is_enforced() { e.l.arm(e.rechecking, times.keep_for) }
+    move e
+}
+
+priv fn random_key() -> std.crypto.SipKey needs { awslc.Native } fails { Unopened } {
+    let bytes: [u8; 16] = [0; 16]
+    awslc.random_into(mut bytes) catch { _ => fail Unopened { why: "the system has no randomness" } }
+    std.crypto.SipKey.from_bytes(bytes)
+}
+
+/// Closes everything at once.
+pub fn Edge.shut(move e: Edge) needs { World } {
+    let Edge { l, calls, certificates, terminating, udp, .. } = move e
+    for door in move udp { door.close(mut l) }
+    for held in move terminating {
+        let Terminating { slot, config, .. } = move held
+        config.release()
+        slot.release()
+    }
+    certificates.release()
+    calls.drop()
+    l.shut()
+}
+
+/// How long a dial or a handshake may take before a request's first byte: a PROXY header, a TLS handshake.
+priv const HANDSHAKE_PATIENCE: u64 = 10_000_000_000
+
+/// Takes connections at `address` for `door`, and answers the port.
+pub fn Edge.listen(mut e: Edge, door: ingress.Door, address: std.sys.SocketAddr) -> u16 needs { World } fails { Unopened } {
+    let options: reactor.ListenOptions = reactor.ListenOptions { keepalive: .Some(relay.WATCHED) }
+    let listener: reactor.Listener = e.l.listen(.Ip { addr: address }, .Door { door }, options) catch { failed => fail Unopened { why: "listening at ${address.text()}: ${failed.kind}" } }
+    e.listeners.push(listener)
+    e.l.port_of(listener)
+}
+
+/// Ends TLS here, with the certificate `source` gives, for the doors that need it. `is_proxied` says that each connection to the
+/// `Secure` door opens with a PROXY header.
+pub fn Edge.terminate(mut e: Edge, source: ingress.certificate.Source, cache: Option<ingress.certificate.Cache>, is_proxied: bool) needs { World, std.sys.Fs } fails { Unopened } {
+    let slot: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+    errdefer slot.release()
+    let config: awslc.tls.Config = awslc.tls.Config.server_with(e.certificates, awslc.tls.ServerOptions { alpn: ingress.front.SPOKEN.to_vec() }) catch { refused => fail Unopened { why: refused.message } }
+    e.certificates.present(slot)
+    let keeper: ingress.certificate.Keeper = ingress.certificate.Keeper.new(source, cache, slot, wall_s())
+    e.terminating.push(Terminating { slot: move slot, config: move config, keeper })
+    e.is_proxied = is_proxied
+    e.renew()
+}
+
+/// Serves the domains sandboxes have of their own, as `source` lists them and as `cache` does until it answers.
+pub fn Edge.serve_own_domains(mut e: Edge, source: ingress.own_domains.Source, cache: Option<ingress.own_domains.Cache>) needs { World, std.sys.Fs } {
+    e.own.begin(source, cache, e.certificates)
+    e.ask_for_domains()
+}
+
+priv fn Edge.ask_for_domains(mut e: Edge) needs { World } { if e.own.question() is .Some(question) { e.ask(.Domains, move question) } }
+
+fn wall_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+fn wall_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+
+/// Ends the process in good order when it is told to.
+pub fn Edge.heed_signals(mut e: Edge) needs { World } fails { Unopened } {
+    e.l.heed([.Term, .Int], .Signals) catch { failed => fail Unopened { why: "waiting for signals: ${failed.kind}" } }
+}
+
+/// Whether there is anything left to do.
+pub fn Edge.is_running(e: Edge) -> bool { !(e.leaving is .Left) }
+
+/// Waits for something to happen, for `patience` at most, and does what follows from it.
+pub fn Edge.step(mut e: Edge, patience: Option<u64>) needs { World } fails { Unopened } {
+    e.carry_on()
+    let events: Vec<reactor.Event<ingress.Who, ingress.Told>> = []
+    e.l.wait(mut events, patience) catch { failed => fail Unopened { why: "waiting for events: ${failed.kind}" } }
+    for event in move events { e.on(move event) }
+    e.carry_on()
+}
+
+/// What the thread for what may block is to do now.
+pub fn Edge.take_jobs(mut e: Edge) -> Vec<Job> { std.mem.take(mut e.jobs) }
+
+/// Asks and tells what the last events brought about: questions that got their answer, and news for the peers.
+priv fn Edge.carry_on(mut e: Edge) needs { World } {
+    loop {
+        e.hear_udp()
+        for due in e.cluster.due() { e.send_holds(due) }
+        let .Some((call, outcome)) = e.calls.next_outcome() else { break }
+        if e.asked_for.remove(call) is .Some(purpose) { e.on_outcome(purpose, outcome) }
+    }
+    if e.udp.len() > 0 { e.udp[0].wire.flush(mut e.l) }
+}
+
+fn Edge.next_number(mut e: Edge) -> u64 {
+    e.numbered += 1
+    e.numbered
+}
+
+pub fn Edge.on(mut e: Edge, move event: reactor.Event<ingress.Who, ingress.Told>) needs { World } {
+    match move event {
+        .Accepted { who: .Door { door }, stream } => e.on_connection(door, stream),
+        .Accepted { stream, .. } => e.l.reset(stream),
+        .Request { who: .Client { door: .Internal }, stream, request } => e.on_internal(stream, request),
+        .Request { stream, request, .. } => e.on_request(stream, move request),
+        .Readable { who: .Proxied, stream } => e.read_proxy_header(stream),
+        .Readable { who: .Client { door: .Internal }, stream } => e.on_internal_body(stream),
+        .Opened { who: .Far { exchange }, stream } => e.on_reached(exchange, stream),
+        .Response { who: .Far { exchange }, stream, response } => e.on_answer(exchange, stream, move response),
+        .Readable { who: .Far { exchange }, stream } => e.unwrap(exchange, stream),
+        .Exchanged { who: .Far { exchange }, stream, reusable } => e.on_exchanged(exchange, stream, reusable),
+        .Closed { who: .Far { exchange }, cause, .. } => e.on_far_closed(exchange, cause),
+        .Farewell { who: .Carrier { tunnel }, code, reason, .. } => e.on_farewell(tunnel, code, reason),
+        .Closed { who: .Carrier { tunnel }, cause, .. } => e.on_carrier_closed(tunnel, cause),
+        .Closed { who: .Client { .. }, stream, .. } | .Closed { who: .Proxied, stream, .. } => e.on_client_closed(stream),
+        .Closed { who: .Spare, stream, .. } => e.spares.retain { kept => kept.stream != stream },
+        .Closed { who: .CallSpare, stream, .. } => e.calls.lost(stream),
+        .Rang { who, timer } => match who {
+            .Call { call } => e.calls.hear(mut e.l, call, .Rang { who, timer }),
+            _ => e.on_time(who, timer),
+        },
+        .Ready { who: .Wire, .. } => e.udp[0].wire.hear(e.l),
+        .Carry { stream, .. } => e.on_carry(stream),
+        .Response { who: .Page { page }, response, .. } => e.on_page_answer(page, response),
+        .Readable { who: .Page { page }, .. } => e.send_answer(page),
+        .Writable { who: .Page { page }, .. } => e.send_request(page),
+        .Exchanged { who: .Page { page }, .. } => e.on_page_through(page),
+        .Closed { who: .Page { page }, .. } => e.on_page_broken(page),
+        .Posted(told) => e.on_told(told),
+        .Signalled { signal, .. } => e.leave(if signal == .Term { "SIGTERM" } else { "SIGINT" }),
+        .Refused { who: .Client { .. }, stream, error } => {
+            let remote: str = e.remote_text(stream)
+            ingress.log.debug("a TLS handshake failed", [ingress.log.bare("error", "$error"), ingress.log.bare("remote", remote)])
+        },
+        other => if who_of(other) is .Some(.Call { call }) { e.calls.hear(mut e.l, call, other) },
+    }
+}
+
+/// The name of the stream an event of one of the edge's own questions is about.
+priv fn who_of(event: reactor.Event<ingress.Who, ingress.Told>) -> Option<ingress.Who> {
+    match event {
+        .Response { who, .. } | .Readable { who, .. } | .Refused { who, .. } | .Exchanged { who, .. } | .Closed { who, .. } => .Some(who),
+        _ => .None,
+    }
+}
+
+priv fn Edge.on_connection(mut e: Edge, door: ingress.Door, stream: reactor.Stream) needs { World } {
+    match door {
+        .Public | .Quic => {
+            e.l.rename(stream, .Client { door: .Public })
+            ingress.front.serve_browser(mut e.l, stream)
+        },
+        .Internal => {
+            e.l.rename(stream, .Client { door: .Internal })
+            e.l.serve_http(stream, reactor.http1.ServerOptions {})
+            e.l.idle_after(stream, INTERNAL_IDLE)
+        },
+        .Secure => if e.is_proxied {
+            e.l.rename(stream, .Proxied)
+            let timer: reactor.Timer = e.l.timer(.HeaderDue { stream })
+            e.l.arm(timer, HANDSHAKE_PATIENCE)
+        } else {
+            e.serve_secure(stream)
+        },
+    }
+}
+
+/// TLS and then HTTP, on a connection whose next byte is the handshake's first.
+priv fn Edge.serve_secure(mut e: Edge, stream: reactor.Stream) needs { World } {
+    e.l.rename(stream, .Client { door: .Secure })
+    if e.terminating.len() == 0 {
+        e.l.close(stream)
+        return
+    }
+    e.l.serve_tls(stream, e.terminating[0].config, HANDSHAKE_PATIENCE)
+    ingress.front.serve_browser(mut e.l, stream)
+}
+
+priv fn Edge.read_proxy_header(mut e: Edge, stream: reactor.Stream) needs { World } {
+    match ingress.proxy_protocol.read(e.l.input(stream)) {
+        .More => if e.l.is_ended(stream) { e.l.close(stream) },
+        .Header { source, bytes } => {
+            // What the header says past the addresses is passed over as it comes.
+            if e.l.input(stream).len() < bytes { return }
+            e.l.skip(stream, bytes)
+            if source is .Some(named) { e.sources.insert(stream, named) }
+            e.serve_secure(stream)
+        },
+        .Invalid(why) => {
+            let remote: str = e.remote_text(stream)
+            ingress.log.debug("a connection's PROXY header did not read", [ingress.log.bare("error", why), ingress.log.bare("remote", remote)])
+            e.l.close(stream)
+        },
+    }
+}
+
+/// Where the connection an exchange came by is from: the PROXY header's word, else the socket's peer. A dual-stack listener
+/// names an IPv4 peer as `::ffff:a.b.c.d`; it is read as the IPv4 address it is.
+fn Edge.remote_of(e: Edge, stream: reactor.Stream) -> Option<std.sys.SocketAddr> needs { reactor.System } {
+    let connection: reactor.Stream = ingress.front.connection_of(e.l, stream)
+    let found: std.sys.SocketAddr = match e.sources.lookup(connection) {
+        .Some(named) => named,
+        .None => e.l.peer(connection)?,
+    }
+    .Some(canonical(found))
+}
+
+priv fn canonical(at: std.sys.SocketAddr) -> std.sys.SocketAddr {
+    match at.ip() {
+        .V6(ip) if ip.hi == 0 && ip.lo >> 32 == 0xffff => std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits((ip.lo & 0xffff_ffff).to_u32()), at.port()),
+        _ => at,
+    }
+}
+
+fn Edge.remote_text(e: Edge, stream: reactor.Stream) -> str needs { reactor.System } {
+    if e.remote_of(stream) is .Some(at) { at.text() } else { "an unknown address" }
+}
+
+/// Whoever asked is gone, and what waits for an answer finds nobody to give it to.
+fn Edge.on_client_closed(mut e: Edge, stream: reactor.Stream) {
+    let _ = e.sources.remove(stream)
+    let _ = e.hearing.remove(stream)
+    let _ = e.pins.remove(stream)
+}
+
+/// Gives an answer of the edge's own. Nothing happens when the client has left.
+fn Edge.answer(mut e: Edge, stream: reactor.Stream, move reply: ingress.answers.Reply) needs { reactor.System } {
+    let ingress.answers.Reply { response, body } = move reply
+    if e.l.name_of(stream) is .Some(.Client { door }) { e.advertise(door, mut response) }
+    let _ = e.l.reply(stream, move response, body)
+}
+
+/// Only a door that TCP reaches has something to say of UDP, and only to browsers.
+fn Edge.advertise(e: Edge, door: ingress.Door, mut response: reactor.http1.Response) {
+    if door == .Public || door == .Secure { ingress.answers.advertise(mut response, e.alt_svc) }
+}
+
+priv fn Edge.on_time(mut e: Edge, who: ingress.Who, timer: reactor.Timer) needs { World } {
+    match who {
+        .HeaderDue { stream } => {
+            e.l.forget(timer)
+            if e.l.name_of(stream) == .Some(.Proxied) { e.l.close(stream) }
+        },
+        .Sync => {
+            e.cluster.sync(e.registry, e.l.now())
+            e.l.arm(e.sync, e.times.sync_every)
+        },
+        .Discovery => if e.fly is .Some(fly) { e.jobs.push(.Name { host: fly.name() }) },
+        .Recheck => e.begin_recheck(),
+        .Confirm => e.confirm_doubts(),
+        .Certificate => e.renew(),
+        .Domains => e.ask_for_domains(),
+        .NetdDue { conn } => e.on_netd_due(conn),
+        .FirstByte { exchange } => e.on_overdue(exchange),
+        .Wire => e.udp[0].wire.hear(e.l),
+        .Grace => {
+            if e.udp.len() > 0 { e.udp[0].leave(mut e.l) }
+            e.leaving = .Left
+        },
+        _ => (),
+    }
+}
+
+/// The thread for what may block sent something back.
+pub fn Edge.on_told(mut e: Edge, told: ingress.Told) needs { World } {
+    match told {
+        .Named(found) => {
+            let .Some(fly) = e.fly else { return }
+            match found {
+                .Ok(addresses) => {
+                    let machines: Vec<std.sys.IpAddr> = []
+                    for address in addresses { if (try std.sys.IpAddr.parse(address)).ok() is .Some(ip) { machines.push(ip) } }
+                    let peers: Vec<ingress.peers.Peer> = fly.named_by(machines)
+                    e.meet(move peers)
+                },
+                .Err(why) => ingress.log.warn("peer discovery did not resolve; keeping the last answer", [
+                    ingress.log.bare("error", why), ingress.log.bare("app", fly.app),
+                ]),
+            }
+            e.l.arm(e.discovery, ingress.peers.FLY_POLL_EVERY)
+        },
+        .Read(got) => {
+            if e.terminating.len() == 0 { return }
+            let next: Option<ingress.certificate.Errand> = e.terminating[0].read(got)
+            e.renewed(next)
+        },
+        .Kept(got) => if e.terminating.len() > 0 { e.terminating[0].keeper.stored(got) },
+        .DomainsKept(got) => e.own.stored(got),
+    }
+}
+
+/// Asks the certificate's source for it.
+priv fn Edge.renew(mut e: Edge) needs { World } {
+    if e.terminating.len() == 0 { return }
+    match e.terminating[0].keeper.load() {
+        .Read { chain, key } => e.jobs.push(.Read { chain, key }),
+        .Ask { url, authorization } => e.ask(.Certificate, ingress.calls.Question {
+            url, authorization, most: ingress.certificate.ANSWER_BYTES, patience: ingress.certificate.PATIENCE,
+        }),
+        .Keep { .. } => (),
+    }
+}
+
+fn Edge.renewed(mut e: Edge, next: Option<ingress.certificate.Errand>) {
+    if next is .Some(.Keep { cache, pair }) { e.jobs.push(.Keep { cache: cache.clone(), pair: pair.clone() }) }
+    e.l.arm(e.renewing, e.terminating[0].keeper.again_in())
+}
+
+/// The farewells sent at a shutdown get this long to leave, so every sandbox redials at once instead of after a dead window.
+priv const CLOSE_GRACE: u64 = 300_000_000
+
+fn Edge.leave(mut e: Edge, signal: str) needs { World } {
+    if !(e.leaving is .No) { return }
+    e.leaving = .Leaving
+    ingress.log.info("shutting down", [ingress.log.text("signal", signal)])
+    e.cluster.close()
+    e.registry.clear()
+    e.close_all(1001, "going away")
+    let grace: reactor.Timer = e.l.timer(.Grace)
+    e.l.arm(grace, CLOSE_GRACE)
+}

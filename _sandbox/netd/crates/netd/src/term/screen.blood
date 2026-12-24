@@ -1,0 +1,150 @@
+/// Re-stating a pane into an empty xterm: its state and captures as tmux reports them, drawn back as one sequence of bytes that leaves
+/// the browser's terminal where the pane is.
+namespace netd.term.screen
+
+/// Space-separated, in this exact order. `pane_state` reads it back by position.
+pub const PANE_STATE_FORMAT: str = "#{cursor_x} #{cursor_y} #{alternate_on} #{alternate_saved_x} #{alternate_saved_y} #{cursor_flag} #{insert_flag} #{keypad_cursor_flag} #{keypad_flag} #{mouse_standard_flag} #{mouse_button_flag} #{mouse_all_flag} #{mouse_sgr_flag} #{mouse_utf8_flag} #{wrap_flag} #{origin_flag} #{scroll_region_upper} #{scroll_region_lower} #{pane_height} #{pane_width} #{pane_current_command}"
+
+/// Where the client stands: `$3 %7 @2`, read back by `location`.
+pub const LOCATION_FORMAT: str = "#{session_id} #{pane_id} #{window_id} #{pane_tty}"
+
+const STATE_FIELDS: u64 = 21
+
+/// tmux's UINT_MAX: nothing is saved.
+priv const UNSET: u64 = 4_294_967_295
+
+@derive(Eq, Show)
+pub struct PaneState {
+    pub cursor_x: u64
+    pub cursor_y: u64
+    pub alternate: bool
+    /// The normal screen's cursor while the alternate one is up.
+    pub saved: Option<(u64, u64)>
+    pub cursor_visible: bool
+    pub insert: bool
+    pub cursor_keys_application: bool
+    pub keypad_application: bool
+    pub mouse_standard: bool
+    pub mouse_button: bool
+    pub mouse_all: bool
+    pub mouse_sgr: bool
+    pub mouse_utf8: bool
+    pub wrap: bool
+    pub origin: bool
+    pub scroll_top: u64
+    pub scroll_bottom: u64
+    pub height: u64
+    pub width: u64
+    pub command: str
+}
+
+pub fn pane_state(line: str) -> Option<PaneState> {
+    let fields: Vec<str> = line.trim().split(" ")
+    if fields.len() < STATE_FIELDS { return .None }
+    let (x, y): (u64, u64) = (number(fields[3]), number(fields[4]))
+    .Some(PaneState {
+        cursor_x: number(fields[0]),
+        cursor_y: number(fields[1]),
+        alternate: fields[2] == "1",
+        saved: if x == UNSET || y == UNSET { .None } else { .Some((x, y)) },
+        cursor_visible: fields[5] == "1",
+        insert: fields[6] == "1",
+        cursor_keys_application: fields[7] == "1",
+        keypad_application: fields[8] == "1",
+        mouse_standard: fields[9] == "1",
+        mouse_button: fields[10] == "1",
+        mouse_all: fields[11] == "1",
+        mouse_sgr: fields[12] == "1",
+        mouse_utf8: fields[13] == "1",
+        wrap: fields[14] == "1",
+        origin: fields[15] == "1",
+        scroll_top: number(fields[16]),
+        scroll_bottom: number(fields[17]),
+        height: number(fields[18]),
+        width: number(fields[19]),
+        // The command may itself hold spaces: everything from the last field on is it.
+        command: std.text.join(fields.view_of()[STATE_FIELDS - 1..].to_vec(), " "),
+    })
+}
+
+priv fn number(field: str) -> u64 { netd.files.count(field) ?? 0 }
+
+@derive(Eq, Show)
+pub struct PaneLocation {
+    pub session: str
+    pub pane: str
+    pub window: str
+    /// The pane's terminal, `/dev/pts/3`, where it said one (`netd.term.hidden` asks it whether echo is off).
+    pub tty: Option<str>
+}
+
+/// None when tmux had nothing to say (a closed window errors, and an empty reply reads the same), never a partial one.
+pub fn location(line: str) -> Option<PaneLocation> {
+    let fields: Vec<str> = line.trim().split(" ")
+    if fields.len() < 3 || !is_id(fields[0], '$') || !is_id(fields[1], '%') || !is_id(fields[2], '@') { return .None }
+    let tty: Option<str> = if fields.len() > 3 && fields[3].starts_with("/dev/") { .Some(fields[3].clone()) } else { .None }
+    .Some(PaneLocation { session: fields[0].clone(), pane: fields[1].clone(), window: fields[2].clone(), tty })
+}
+
+priv fn is_id(value: str, sigil: u8) -> bool {
+    if value.len() < 2 || value.byte(0) != sigil { return false }
+    for i in 1..value.len() { if !std.text.is_ascii_digit(value.byte(i)) { return false } }
+    true
+}
+
+/// Opens with RIS, clearing whatever the xterm held. Rows are joined by CRLF and the last one is not ended, leaving the cursor on it as
+/// the rejoined wrapping of `capture-pane -J` expects. `normal` holds the history under the normal screen.
+pub fn synthesize(normal: Vec<Vec<u8>>, alternate: Vec<Vec<u8>>, state: PaneState) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("\x1bc")
+    push_rows(mut out, normal)
+    if state.alternate {
+        if state.saved is .Some(saved) { push_place(mut out, saved.1, saved.0) }
+        out.push_str("\x1b[?1049h")
+        push_rows(mut out, alternate)
+    }
+    push_cursor(mut out, state)
+    push_modes(mut out, state)
+    out
+}
+
+priv fn push_rows(mut out: std.bytes.Bytes, rows: Vec<Vec<u8>>) {
+    for i in 0..rows.len() {
+        if i > 0 { out.push_str("\r\n") }
+        out.push_bytes(rows[i].view_of())
+    }
+}
+
+priv fn push_place(mut out: std.bytes.Bytes, row: u64, column: u64) { out.push_str("\x1b[${row.saturating_add(1)};${column.saturating_add(1)}H") }
+
+/// The scroll region first (DECSTBM homes the cursor), origin mode after: it makes a row number relative to the region.
+priv fn push_cursor(mut out: std.bytes.Bytes, state: PaneState) {
+    let top: u64 = state.scroll_top
+    let bottom: u64 = state.scroll_bottom.saturating_add(1)
+    if (top > 0 || bottom < state.height) && state.height > 0 { out.push_str("\x1b[${top.saturating_add(1)};${bottom}r") }
+    if state.origin { out.push_str("\x1b[?6h") }
+    push_place(mut out, if state.origin { state.cursor_y.saturating_sub(top) } else { state.cursor_y }, state.cursor_x)
+}
+
+/// Each mode tmux tracks, and the sequence that turns it on, or off for the two that are on by default.
+priv fn push_modes(mut out: std.bytes.Bytes, state: PaneState) {
+    if !state.cursor_visible { out.push_str("\x1b[?25l") }
+    if state.insert { out.push_str("\x1b[4h") }
+    if state.cursor_keys_application { out.push_str("\x1b[?1h") }
+    if state.keypad_application { out.push_str("\x1b=") }
+    if !state.wrap { out.push_str("\x1b[?7l") }
+    if state.mouse_standard { out.push_str("\x1b[?1000h") }
+    if state.mouse_button { out.push_str("\x1b[?1002h") }
+    if state.mouse_all { out.push_str("\x1b[?1003h") }
+    if state.mouse_utf8 { out.push_str("\x1b[?1005h") }
+    if state.mouse_sgr { out.push_str("\x1b[?1006h") }
+    // No format reports the state of bracketed paste. It is assumed for a shell at its prompt on the normal screen.
+    if !state.alternate && is_shell(state.command) { out.push_str("\x1b[?2004h") }
+}
+
+priv fn is_shell(command: str) -> bool {
+    match command {
+        "zsh" | "bash" | "fish" | "sh" | "dash" => true,
+        _ => false,
+    }
+}

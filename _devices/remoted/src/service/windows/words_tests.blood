@@ -1,0 +1,157 @@
+/// What the service says and reads, and what it decides of it: the parts that need no Windows.
+namespace remoted.service.windows
+
+test "only a policy naming services lets the service send Ctrl+Alt+Del" {
+    assert !sas_allows_services(.None) && !sas_allows_services(.Some(0)) && sas_allows_services(.Some(1))
+    assert !sas_allows_services(.Some(2)) && sas_allows_services(.Some(3))
+}
+
+fn installed(keys: Vec<str>) -> Installed {
+    Installed {
+        version: "1.2.3", clients: ["C:\\a\\intentic-remoted.exe"], user_sid: "S-1-5-21-1", sas_policy_set: true,
+        features: ["admin-run"], admin_keys: keys.clone(),
+    }
+}
+
+test "status lists the pinned keys only where the service is installed" {
+    let there: ServiceStatus = status_of(.Some("running"), installed(["k1", "k2"]), "C:\\P", .Some(HelperState { session: 1, pid: 42 }))
+    assert jsonx.encode(there) == r#"{"adminKeys":2,"adminKeysPq":0,"adminRuns":true,"binary":"C:\\P\\bin\\intentic-remoted.exe","clients":["C:\\a\\intentic-remoted.exe"],"helper":{"desktop":null,"pid":42,"session":1},"installed":true,"state":"running","supported":true,"trustPq":true,"version":"1.2.3"}"#
+    let keyed: ServiceStatus = there.with_keys(["k1", "k2"])
+    assert jsonx.encode(keyed).contains(r#""installed":true,"pinnedKeys":["k1","k2"],"state""#)
+    // None pinned is said as none.
+    let stopped: ServiceStatus = status_of(.Some("stopped"), installed([]), "C:\\P", .None).with_keys([])
+    assert jsonx.encode(stopped).contains(r#""helper":null,"installed":true,"pinnedKeys":[],"state":"stopped""#)
+    let gone: ServiceStatus = status_of(.None, installed([]), "C:\\P", .None).with_keys(["k1"])
+    assert jsonx.encode(gone) == r#"{"installed":false,"supported":true,"trustPq":true}"#
+}
+
+test "what was installed is read back, an older install's too" {
+    let now: Installed = installed(["k1"])
+    assert jsonx.decode<Installed>(std.bytes.of_str(jsonx.pretty(jsonx.to_value(now))))? == now
+    let old: Installed = jsonx.decode<Installed>(std.bytes.of_str(r#"{"version":"1","clients":["c"],"userSid":"S","sasPolicyBefore":null,"sasPolicySet":false}"#))?
+    assert !old.runs_commands() && old.admin_keys.is_empty() && old.sas_policy_before is .None
+    // A file that lost its half is not an install without keys.
+    assert (try jsonx.decode<Installed>(std.bytes.of_str(r#"{"version":"1","clients":["c"],"#))).is_err()
+}
+
+test "what one install pinned a later one adds to" {
+    assert with_more(["a", "b"], ["b", "c", "c"]) == ["a", "b", "c"]
+    assert with_more([], ["a"]) == ["a"] && with_more(["a"], []) == ["a"]
+}
+
+test "the helper's lines to the service" {
+    assert jsonx.encode(HelperSays.Sas(true)) == r#"{"sas":true}"# && jsonx.encode(HelperSays.Uninstall(true)) == r#"{"uninstall":true}"#
+    assert jsonx.encode(HelperSays.Desktop(.Some("Winlogon"))) == r#"{"desktop":"Winlogon"}"#
+    assert jsonx.encode(HelperSays.Desktop(.None)) == r#"{"desktop":null}"#
+    for says in [HelperSays.Sas(true), HelperSays.Desktop(.None), HelperSays.Desktop(.Some("Default"))] {
+        assert jsonx.decode<HelperSays>(std.bytes.of_str(jsonx.encode(says)))? == says
+    }
+}
+
+test "the desktop pipe's own messages are the ones remoted knows" {
+    assert jsonx.encode(ToHelper.Hello { protocol: 1, secret: "s" }) == r#"{"t":"hello","protocol":1,"secret":"s"}"#
+    assert jsonx.encode(ToHelper.Uninstall) == r#"{"t":"uninstall"}"#
+    assert jsonx.encode(FromHelper.Welcome { protocol: 1, version: "2" }) == r#"{"t":"welcome","protocol":1,"version":"2"}"#
+    assert jsonx.encode(FromHelper.Uninstalling) == r#"{"t":"uninstalling"}"#
+    // Anything about a screen is somebody else's to read.
+    assert (try jsonx.decode<ToHelper>(std.bytes.of_str(r#"{"t":"open","id":1,"monitor":"m"}"#))).is_err()
+}
+
+test "the helper's configuration is read from one line" {
+    let config: HelperConfig = jsonx.decode<HelperConfig>(std.bytes.of_str(r#"{"secret":"s","clients":["c"],"userSid":"S","version":"1"}"#))?
+    assert config.admin_keys.is_empty() && config.admin_keys_pq.is_empty() && config.user_sid == "S"
+    assert jsonx.encode(config) == r#"{"secret":"s","clients":["c"],"userSid":"S","version":"1","adminKeys":[],"adminKeysPq":[]}"#
+}
+
+test "a helper that keeps failing is started ever later, and one that ran is forgiven" {
+    let b: Backoff = Backoff {}
+    let waits: Vec<u64> = []
+    for _ in 0..6u64 {
+        b.ended(seconds(100), 0)
+        waits.push((b.next - seconds(100)) / 1_000_000_000)
+    }
+    assert waits == [2, 4, 8, 16, 16, 16]
+    // One less for every second it ran.
+    b.ended(seconds(100), seconds(4))
+    assert b.next == seconds(100 + 8)
+    b.ended(seconds(100), seconds(1_000_000))
+    assert b.next == seconds(100 + 2)
+    b.refused(seconds(100))
+    assert b.next == seconds(100 + 5)
+}
+
+test "messages come whole however the bytes come" {
+    let sent: Vec<u8> = framed("{\"t\":\"a\"}")
+    sent.append_copy(framed(""))
+    sent.append_copy(framed("żółć"))
+    let inbox: Vec<u8> = []
+    let got: Vec<str> = []
+    for byte in sent {
+        inbox.push(byte)
+        while next_message(mut inbox, 64)? is .Some(message) { got.push(std.text.from_utf8_lossy(message)) }
+    }
+    assert got == ["{\"t\":\"a\"}", "", "żółć"] && inbox.is_empty()
+    let large: Vec<u8> = [65, 0, 0, 0]
+    assert (try next_message(mut large, 64)).err() == .Some(TooLarge { bytes: 65 })
+    let largest: Vec<u8> = [255, 255, 255, 255]
+    assert (try next_message(mut largest, MESSAGE_MOST)).err() == .Some(TooLarge { bytes: 0xffff_ffff })
+}
+
+test "lines come whole however the bytes come, and none grows without end" {
+    let lines: Lines = Lines {}
+    assert lines.take(std.bytes.of_str("one\r\ntw")) == ["one"]
+    assert lines.take(std.bytes.of_str("o\n\nthree")) == ["two", ""]
+    assert lines.rest() == "three" && lines.rest() == ""
+    // A log line need not be UTF-8, and the lines after it still come.
+    assert lines.take([0x61, 0xff, 0x62, 0x0a, 0x63, 0x0a]) == ["a\u{fffd}b", "c"]
+    let long: Vec<u8> = Vec.filled(200_000, 0x78u8)
+    let pieces: Vec<str> = lines.take(long)
+    pieces.push(lines.rest())
+    let len: u64 = 0
+    for piece in pieces { len += piece.len() }
+    assert len == 200_000
+}
+
+test "the folder's removal names its programs in full" {
+    assert removal_line("C:\\Windows\\System32", "C:\\ProgramData\\Intentic\\Remoted") ==
+        r#""C:\Windows\System32\cmd.exe" /d /s /c ""C:\Windows\System32\ping.exe" -n 4 127.0.0.1 >nul & rmdir /s /q "C:\ProgramData\Intentic\Remoted" & rmdir "C:\ProgramData\Intentic" 2>nul""#
+}
+
+test "the folder a path is in" {
+    assert parent_of("C:\\a\\b") == "C:\\a" && parent_of("C:\\a") == "C:\\" && parent_of("C:/a/b") == "C:/a"
+    assert parent_of("a") == ""
+}
+
+test "a caller's keys are its own" {
+    assert caller_of(key_of(7, 3)) == 7 && part_of(key_of(7, 3)) == 3 && key_of(7, 7) + 1 == key_of(8, 0)
+}
+
+fn wrong_words(args: [str]) -> Option<str> { match (try Asked.parse(args)).err() { .Some(no) => .Some(no.arg), .None => .None } }
+
+test "the words of service" {
+    let asked: Asked = Asked.parse(["--client", "a", "--trust", "k", "--client", "b", "--result", "r", "--trust-pq", "p"])?
+    assert (asked == Asked { clients: ["a", "b"], trust: ["k"], trust_pq: ["p"], result: .Some("r") })
+    assert wrong_words(["--client"]) == .Some("--client") && wrong_words(["--bogus", "x"]) == .Some("--bogus") && wrong_words([]) is .None
+}
+
+fn refused(a: Asked) -> str {
+    let asked: Asked = Asked { clients: a.clients.clone(), trust: a.trust.clone(), trust_pq: a.trust_pq.clone() }
+    match (try asked.check()).err() { .Some(no) => no.why, .None => "" }
+}
+
+test "an install takes a client and keys that are keys" {
+    assert refused(Asked {}) == "install takes --client"
+    assert refused(Asked { clients: ["c"], trust: ["short"] }) == "--trust \"short\" is not a sandbox key: base64url without padding (43 characters) of a 32-byte Ed25519 public key"
+    let bad: str = std.text.repeat("ż", 40)
+    assert refused(Asked { clients: ["c"], trust_pq: [bad] }) == "--trust-pq ${std.text.repeat("ż", 24)}… is not a sandbox's hsig/1 key: base64url without padding (3499 characters) of an Ed25519 key and an ML-DSA-87 key"
+}
+
+test "a post-quantum key pins the key it extends, once" {
+    let pq: str = std.enc.base64_str(Vec.filled(pq_suite.hsig.PUBLIC_BYTES, 7u8), .UrlNoPad)
+    let half: str = std.enc.base64_str(Vec.filled(32, 7u8), .UrlNoPad)
+    for trust in [Vec<str>.new(), [half.clone()]] {
+        let asked: Asked = Asked { clients: ["c"], trust: trust.clone(), trust_pq: [pq.clone()] }
+        asked.check()?
+        assert asked.trust == [half.clone()]
+    }
+}

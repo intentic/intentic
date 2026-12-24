@@ -1,0 +1,65 @@
+/// `~/.intentic/logs/explorer-menu.log`: how each registration, removal and elevated step went, as a line that starts with
+/// the time in Unix seconds. Nothing depends on it, so a line that cannot be written is let go.
+namespace explorer_menu
+
+/// A few lines per install or update: the log starts over past this rather than grow for the life of the PC.
+priv const LOG_BYTES: u64 = 64 * 1024
+
+/// Why something was refused or failed, as the log says it.
+@derive(Eq, Show)
+pub struct Refused {
+    why: str
+}
+
+priv fn log(line: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let .Some(home) = std.sys.Env.var("USERPROFILE") else { return }
+    let seconds = std.sys.Clock.wall().ns / 1_000_000_000
+    match (try append_line(home, "$seconds $line\n")) {
+        .Ok(_) | .Err(_) => (),
+    }
+}
+
+/// One write, so that the elevated half's line and this one's never run into each other.
+priv fn append_line(home: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = folder_in(home)
+    let path = "$folder\\explorer-menu.log"
+    std.sys.Fs.make_dir_all(folder)?
+    if size_of(path) > LOG_BYTES { std.sys.Fs.remove(path)? }
+    let file = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move file)
+    std.sys.Fs.write_all(file, line)?
+}
+
+priv fn folder_in(home: str) -> str { "$home\\.intentic\\logs" }
+
+/// The size of the file at `path`; 0 when there is none.
+priv fn size_of(path: str) -> u64 needs { std.sys.Fs } {
+    match (try std.sys.Fs.stat(path)) {
+        .Ok(stat) => stat.len,
+        .Err(_) => 0,
+    }
+}
+
+/// Logs how `what` went, and answers whether it went well.
+priv fn logged(what: str, outcome: Result<str, Refused>) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    match outcome {
+        .Ok(said) => {
+            log("$what: $said")
+            true
+        }
+        .Err(refused) => {
+            log("$what failed: ${refused.why}")
+            false
+        }
+    }
+}
+
+/// The same for a removal. One that went well is not logged where the log's folder is gone: an uninstall that deletes
+/// all of Intentic removes the menu last, and the line would bring the folder back.
+priv fn logged_removal(outcome: Result<str, Refused>) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    if outcome is .Ok(_) {
+        let .Some(home) = std.sys.Env.var("USERPROFILE") else { return true }
+        if (try std.sys.Fs.stat(folder_in(home))) is .Err(_) { return true }
+    }
+    logged("unregister", outcome)
+}

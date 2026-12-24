@@ -1,0 +1,118 @@
+/// Windows paths as UTF-16 without their NUL, and the forms Win32 needs them in.
+namespace launcher
+
+/// CreateDirectoryW's limit, the lowest of the file calls', with the NUL. A longer path is taken only with the `\\?\`
+/// prefix, on a Windows whose owner has not turned long paths on.
+priv const SHORT_PATH_UNITS: u64 = 248
+
+/// The limit of a program that knows nothing of long paths.
+priv const LEGACY_PATH_UNITS: u64 = 260
+
+priv fn is_separator(unit: u16) -> bool {
+    unit == '\\' || unit == '/'
+}
+
+/// Whether Windows takes `path` as it is written, with no `.`, `..` or `/` to resolve.
+priv fn is_verbatim(path: [u16]) -> bool {
+    starts_with(path, r"\\?\") || starts_with(path, r"\??\")
+}
+
+/// `C:`, `C:\...`, `\\server\...`: a path that does not depend on the current directory.
+priv fn is_rooted(path: [u16]) -> bool {
+    if path.len() >= 2 && is_separator(path[0]) { return is_separator(path[1]) }
+    path.len() >= 2 && path[1] == ':' && (path.len() == 2 || is_separator(path[2]))
+}
+
+/// The directory `path` is in, or nothing when it names none. The root of a drive keeps its separator, since `C:` alone
+/// is the current directory of that drive.
+priv fn parent_path(path: [u16]) -> [u16] {
+    let end = path.len()
+    while end > 0 && is_separator(path[end - 1]) { end -= 1 }
+    while end > 0 && !is_separator(path[end - 1]) { end -= 1 }
+    while end > 0 && is_separator(path[end - 1]) { end -= 1 }
+    if end == 2 && path[1] == ':' && path.len() > 2 && is_separator(path[2]) { end = 3 }
+    path[..end]
+}
+
+/// `name` in `directory`. A name with a drive of its own (`D:tool`) keeps it.
+priv fn in_directory(directory: [u16], name: [u16]) -> Vec<u16> {
+    let path: Vec<u16> = []
+    if name.len() < 2 || name[1] != ':' {
+        push_all(mut path, directory)
+        let is_drive = directory.len() == 2 && directory[1] == ':'
+        if directory.len() > 0 && !is_separator(directory[directory.len() - 1]) && !is_drive { path.push('\\') }
+    }
+    push_all(mut path, name)
+    path
+}
+
+/// The directories of a PATH value, in order. A `;` between quotes is part of a name, and the quotes are not.
+priv fn listed_directories(value: [u16]) -> Vec<Vec<u16>> {
+    let found: Vec<Vec<u16>> = []
+    let current: Vec<u16> = []
+    let quoted = false
+    for unit in value {
+        if unit == '"' {
+            quoted = !quoted
+        } else if unit == ';' && !quoted {
+            if current.len() > 0 { found.push(move current) }
+            current = []
+        } else {
+            current.push(unit)
+        }
+    }
+    if current.len() > 0 { found.push(move current) }
+    found
+}
+
+/// `path` as Windows completes it from the current directory, or unchanged when it cannot be.
+priv fn full_path(path: [u16]) -> Vec<u16> needs { Kernel } {
+    let buffer: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+    let given = ended(path)
+    let length = Kernel.full_path_name(given, PATH_UNITS.to_u32(), mut buffer, .None).to_u64()
+    if length == 0 || length >= PATH_UNITS { return path.to_vec() }
+    buffer.truncate(length)
+    buffer
+}
+
+/// `path` in the form a file call takes whatever its length, ended with its NUL.
+priv fn path_for_calls(path: [u16]) -> Vec<u16> needs { Kernel } {
+    if path.len() == 0 || is_verbatim(path) { return ended(path) }
+    if path.len() + 1 < SHORT_PATH_UNITS && is_rooted(path) { return ended(path) }
+    let complete = full_path(path)
+    if complete.len() + 1 < SHORT_PATH_UNITS { return ended(complete) }
+    ended(verbatim(complete))
+}
+
+/// A complete path with the prefix that lifts the length limit.
+priv fn verbatim(path: [u16]) -> Vec<u16> {
+    if is_verbatim(path) { return path.to_vec() }
+    let (prefix, from): (str, u64) = if starts_with(path, r"\\.\") {
+        (r"\\?\", 4)
+    } else if starts_with(path, r"\\") {
+        (r"\\?\UNC\", 2)
+    } else if path.len() > 2 && path[1] == ':' {
+        (r"\\?\", 0)
+    } else {
+        ("", 0)
+    }
+    let out = std.utf16.utf8_to_utf16(prefix)
+    push_all(mut out, path[from..])
+    out
+}
+
+/// `path` in the form a program is started by, ended with its NUL: as `path_for_calls`, but a `\\?\` prefix is taken
+/// off where the path means the same without it, because cmd.exe does not start in or run from a prefixed one.
+priv fn path_for_starting(path: [u16]) -> Vec<u16> needs { Kernel } {
+    if path.len() + 1 > LEGACY_PATH_UNITS { return ended(path) }
+    let plain: Vec<u16> = []
+    if starts_with(path, r"\\?\UNC\") {
+        plain.push('\\')
+        push_all(mut plain, path[7..])
+    } else if starts_with(path, r"\\?\") && path.len() > 6 && path[5] == ':' && path[6] == '\\' {
+        push_all(mut plain, path[4..])
+    } else {
+        return path_for_calls(path)
+    }
+    ended(if full_path(plain) == plain { plain } else { path.to_vec() })
+}

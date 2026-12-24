@@ -1,0 +1,85 @@
+namespace ic.sandbox.fix.model
+
+test "the category is the repairs own" {
+    let autos: Vec<Repair> = [.StartDesktop, .StartIntenticEngine, .Tidy, .Start, .Watch, .Restart, .RetireSidecar]
+    for repair in autos { assert repair.who() == .Auto }
+    let consents: Vec<Repair> = [
+        .RestartDesktop,
+        .RestartIntenticEngine,
+        .ShutdownWsl,
+        .ReapplyIntegration,
+        .LinuxContainers,
+        .StartEngine,
+        .AutoStart,
+        .Prerequisite { id: "wsl-features" },
+        .PruneBuilder,
+        .StartHeld,
+        .RestartBusy,
+        .RestartAgain,
+        .Rollback,
+        .RaiseMemory { gib: 12 },
+    ]
+    for repair in consents { assert repair.who() == .Consent }
+    assert Repair.Tidy.host() && Repair.PruneBuilder.host()
+    let own: Vec<Repair> = [.StartHeld, .RestartBusy, .RestartAgain, .RetireSidecar, .RaiseMemory { gib: 1 }]
+    for repair in own { assert !repair.host() }
+    assert Repair.RestartBusy.question(.Some("sandbox-0123456789ab")).contains("mid-turn, and a restart cuts them")
+    assert Check.fail(.Disk, "p", "r", .You).who() == .Some(.You)
+    assert Check.ok(.Disk).who() is .None
+}
+
+test "a repair is asked for in its own words or as what it does" {
+    assert Repair.RaiseMemory { gib: 12 }.question(.Some("sandbox-abc"))
+        == "Give sandbox sandbox-abc 12 GiB of memory? A running sandbox takes it at once, with no restart; one that is down is started with it."
+    assert Repair.StartHeld.question(.None) == "Sandbox was stopped on purpose. Start it again?"
+    assert Repair.Tidy.question(.None) == "Removing what updates left behind?"
+    assert Repair.Prerequisite { id: "wsl2" }.doing() == "Fixing a Windows prerequisite (wsl2)"
+    assert Repair.ShutdownWsl.restarts_engine() && !Repair.StartDesktop.restarts_engine()
+}
+
+priv fn failing(fix: Fix) -> Check { Check.fail(.Container, "it is stopped.", "start it: ic sandbox start", fix) }
+
+test "outcomes follow what is left and whether anything was tried" {
+    let warned = Check.warn(.DockerApp, "Docker Desktop does not start at sign-in.")
+    assert outcome([Check.ok(.Docker), warned], 0, false) == .Healthy
+    assert outcome([Check.ok(.Docker)], 2, true) == .Fixed
+    assert outcome([failing(.You)], 1, true) == .NeedsYou
+    assert outcome([failing(.Nothing)], 1, true) == .NeedsYou
+    // A consent nobody gave is left for a person.
+    assert outcome([failing(.Do { repair: .Rollback })], 0, true) == .NeedsYou
+    // An automatic fix that ran and left its check failing did not take.
+    assert outcome([failing(.Do { repair: .Start })], 0, true) == .Failed
+    // Doctor tries nothing, so nothing it names failed.
+    assert outcome([failing(.Do { repair: .Start })], 0, false) == .NeedsYou
+}
+
+test "the run ends on one clear sentence" {
+    assert verdict(.Healthy, 0, []) == "Your sandbox is running and reachable — return to your browser."
+    assert verdict(.Fixed, 1, []) == "Fixed 1 thing; your sandbox is back — return to your browser."
+    assert verdict(.Fixed, 3, []) == "Fixed 3 things; your sandbox is back — return to your browser."
+    let one = Check.fail(
+        .DockerApp, "Docker Desktop is waiting on a dialog.", "open Docker Desktop and finish what it shows", .You,
+    )
+    assert verdict(.NeedsYou, 0, [one.clone()])
+        == "One thing is left for you: open Docker Desktop and finish what it shows."
+    assert verdict(.NeedsYou, 2, [one.clone()])
+        == "Fixed 2 things. One thing is left for you: open Docker Desktop and finish what it shows."
+    assert verdict(.NeedsYou, 0, [one, failing(.You)]) == "2 things are left for you, each with its fix below."
+    assert verdict(.Failed, 0, []) == "Nothing is left that ic can see — return to your browser."
+}
+
+test "exit codes separate done waiting on consent waiting on windows and stuck" {
+    let consent = failing(.Do { repair: .StartHeld })
+    assert exit_code([], false, true) == 0
+    assert exit_code([consent.clone()], true, false) == 4
+    // Only consent is missing and nobody could be asked.
+    assert exit_code([consent.clone()], false, false) == 3
+    // A person was asked and said no.
+    assert exit_code([consent.clone()], false, true) == 1
+    assert exit_code([consent, failing(.You)], false, false) == 1
+}
+
+test "the block under a verdict names each failure with its fix" {
+    assert left_block([Left { slug: .Some("sandbox-abc"), check: failing(.You) }, Left { check: Check.ok(.Wsl) }])
+        == "\n  1. Sandbox container (sandbox-abc)\n     problem: it is stopped.\n     fix:     start it: ic sandbox start\n\n  2. WSL\n"
+}

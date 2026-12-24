@@ -1,0 +1,25 @@
+/// The `/` commands an agent publishes (`GET /agent/commands`), as its provider last listed them.
+namespace mobile.wire
+
+/// With `commands_query`: `AgentCommands`. Every reader may ask, guests included.
+pub const COMMANDS: Endpoint = Endpoint { method: .Get, path: "/agent/commands" }
+
+/// `AgentCommandsSchema`.
+@derive(jsonx.Json, Eq, Default)
+pub struct AgentCommands {
+    pub commands: Vec<AgentCommand>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentCommand {
+    /// Without its slash.
+    pub name: str
+    pub description: str
+    /// What its argument looks like.
+    @jsonx.Json(omit: true) pub hint: Option<str> = .None
+    /// The agent's own (true) or one somebody wrote (false); absent when the runtime does not say.
+    @jsonx.Json(omit: true) pub builtin: Option<bool> = .None
+}
+
+/// `?agent=<provider>`, or nothing for Claude's.
+pub fn commands_query(provider: Option<str>) -> str { query([("agent", provider.clone())]) }

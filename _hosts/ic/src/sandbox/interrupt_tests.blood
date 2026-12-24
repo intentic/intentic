@@ -1,0 +1,24 @@
+namespace ic.sandbox.interrupt
+
+test "a signal is heard once by whoever looks next" {
+    provide { ic.win.CtrlC, std.sys.Signals.Test } {
+        let armed = arm()
+        defer armed.release()
+        assert !armed.came()
+        std.sys.Signals.Test.inject(.Int)
+        assert armed.came()
+        assert !armed.came()
+        // A termination is the same wish.
+        std.sys.Signals.Test.inject(.Term)
+        assert armed.came()
+    }
+}
+
+test "without anything to catch it with nothing is heard" {
+    provide { ic.win.CtrlC, std.sys.Signals.Test } {
+        let armed = Armed { watcher: .None }
+        defer armed.release()
+        std.sys.Signals.Test.inject(.Int)
+        assert !armed.came()
+    }
+}

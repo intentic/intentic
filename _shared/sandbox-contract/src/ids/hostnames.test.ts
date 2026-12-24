@@ -19,7 +19,7 @@ import {
 
 const ID = "abc123def456";
 
-// The cases netd's Rust router is held to as well (_sandbox/netd, route.rs), read from the one file both run.
+// The cases netd's router is held to as well (_sandbox/netd, route.blood), read from the one file both run.
 interface HostCase {
     readonly host: string;
     readonly sandboxId?: string;

@@ -112,7 +112,7 @@ export const INGRESS_GRANT_HEADER = "x-intentic-grant";
 export const ENV_INGRESS_URL = "INGRESS_URL";
 export const ENV_SANDBOX_GRANT = "SANDBOX_GRANT";
 
-// What the edge (_platform/ingress, Rust) must also honor, held by its suites and by ingress-contract.fixture.json:
+// What the edge (_platform/ingress) must also honor, held by its suites and by ingress-contract.fixture.json:
 // - Register: verify the grant offline (`ig1` with INGRESS_PUBLIC_KEY; `ig2` too when INGRESS_PUBLIC_KEY_PQ is set, which
 //   `/health` then says as `"grants":["ig1","ig2"]` and `grantKeyPq`, the SHA-256 of that key in hex); if PLATFORM_URL
 //   is set, check the sandbox exists (GET /api/reachability/<id>) and cache the answer, failing open if the platform

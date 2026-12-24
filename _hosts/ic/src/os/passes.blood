@@ -1,0 +1,56 @@
+/// What the long-lived services do their slow work with. Docker can take many seconds to answer, or never do so, and a
+/// service that waits for it hears nothing else meanwhile: an unplugged gamepad's file, a denied sandbox. So each such
+/// look is a pass of a task of its own, which starts when it is asked for, or by itself when the last one could not see
+/// everything.
+namespace ic.os.passes
+
+/// Asks for a pass. Those asked for before it starts are one.
+pub fn ask(asks: std.sync.Channel<()>) { let _over = asks.send(()) }
+
+/// Waits until a pass is asked for or `within` has gone by. False when no more are wanted: the asks' channel is closed.
+pub fn asked(asks: std.sync.Channel<()>, within: Option<std.time.Duration>) -> bool {
+    let wanted = match within {
+        .None => (try asks.recv()).is_ok(),
+        .Some(limit) => !(asks.recv_timeout(limit.ns.to_u64()) is .Err(.Closed)),
+    }
+    while wanted && asks.try_recv() is .Ok(_) {}
+    wanted
+}
+
+/// Has what is asked for in one burst be one pass: waits until `quiet` has gone by without another, or that has happened
+/// `times` times.
+pub fn settle(asks: std.sync.Channel<()>, quiet: std.time.Duration, times: u64) {
+    for _ in 0..times { if !(asks.recv_timeout(quiet.ns.to_u64()) is .Ok(_)) { return } }
+}
+
+/// How long a pass that did not see everything waits before the next.
+const AGAIN: std.time.Duration = std.time.seconds(10)
+/// The longest it waits, however often it has failed.
+const LONGEST: u64 = 300
+
+/// How long until the next pass by itself, after `misses` in a row that did not see everything: not at all after one
+/// that did, then twice as long each time.
+pub fn next_try(misses: u64) -> Option<std.time.Duration> {
+    if misses == 0 { return .None }
+    let wait = AGAIN.ns.to_u64() / 1_000_000_000 << std.num.min(misses - 1, 8)
+    .Some(std.time.seconds(std.num.min(wait, LONGEST).to_i64()))
+}
+
+/// What passes that run again and again say: each sentence once for as long as it stays true.
+pub struct Told {
+    priv last: Vec<str> = []
+    priv now: Vec<str> = []
+}
+
+pub fn Told.new() -> Told { Told {} }
+
+/// Says `what`, unless the last pass said it too.
+pub fn Told.warn(mut told: Told, what: str) needs { ic.ui.Screen } {
+    if !told.last.contains(what) && !told.now.contains(what) { ic.ui.Screen.warn(what) }
+    told.now.push(what.clone())
+}
+
+/// The end of a pass.
+pub fn Told.turn(mut told: Told) {
+    told.last = std.mem.take(mut told.now)
+}

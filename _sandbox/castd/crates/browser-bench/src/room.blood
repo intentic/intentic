@@ -1,0 +1,234 @@
+/// The program around a bench: castd's engine on the bench's screen, castd's server on a TCP port, and beside its routes the
+/// bench's own.
+namespace browserbench
+
+const MS: u64 = 1_000_000
+
+/// Why a bench cannot run.
+pub struct Unable { pub why: str }
+
+/// A request for one of the bench's pages, once all of it has come.
+pub struct Asked { pub post: bool, pub path: str, pub query: cast.server.Query, pub body: std.bytes.Bytes }
+
+pub struct Page { pub status: u16 = 200, pub kind: str, pub body: Vec<u8> }
+
+pub fn json(body: str) -> Page { Page { kind: "application/json", body: std.bytes.of_str(body) } }
+
+/// What a bench wants next: to be asked again, programs run, the end of the run.
+pub struct Turn {
+    /// On the clock.
+    pub next: Option<u64> = .None
+    pub run: Vec<Vec<str>> = []
+    pub code: Option<u8> = .None
+}
+
+/// What each bench has of its own.
+pub shareable service Bench {
+    fn has(path: str) -> bool;
+    fn answer(asked: Asked, hub: cast.hub.Hub) -> Page;
+    /// Asked after everything that happened, and when it said to.
+    fn turn(hub: cast.hub.Hub) -> Turn { Turn {} }
+}
+
+/// What a bench does beside the server, on a task of its own, until the hub is stopped.
+pub enum Beside {
+    /// Carries viewers' connections as a slow network would.
+    Carry { link: Link }
+    /// Paints the moving scene, so many times a second.
+    Paint { fps: u32 }
+}
+
+/// Why it cannot go on, when it cannot.
+fn Beside.run(b: Beside, sheet: Sheet, hub: cast.hub.Hub) -> Option<str> needs { reactor.System } {
+    match b {
+        .Carry { link } => link.run(hub),
+        .Paint { fps } => {
+            paint_on(sheet, fps, hub)
+            .None
+        },
+    }
+}
+
+pub struct Room {
+    pub name: str
+    pub listen: std.sys.SocketAddr
+    /// Where peer connections come.
+    pub rtc: std.sys.SocketAddr
+    pub video: cast.video.VideoConfig
+    pub takes_input: bool
+}
+
+/// What a bench's tokens are signed with. It guards nothing: whoever asks for the page is given one.
+priv const KEY: [u8; 17] = [98, 114, 111, 119, 115, 101, 114, 45, 98, 101, 110, 99, 104, 45, 107, 101, 121]
+
+pub fn token(session: str) -> str needs { std.sys.Clock, awslc.Native } {
+    let now: u64 = cast.server.now_ms()
+    cast.token.sign(KEY, cast.token.Claims { s: session.clone(), exp: now + 3_600_000, ro: false, iat: now })
+}
+
+/// What the parts use of the machine.
+pub bundle Machine = {
+    std.sys.Host, std.tasks.Tasks, std.Log, reactor.Native, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native,
+}
+
+pub bundle Parts = { cast.capture.Screen, cast.encoder.Encoders, cast.input.InputSink, Bench }
+
+@derive(Copy, Eq, Show)
+priv enum Who { Door, Client, Peers, Ending, Tool }
+
+/// Serves `sheet` until the bench is over or a signal comes; the exit code.
+pub fn Room.run(r: Room, sheet: Sheet, side: Beside) -> u8 needs { Machine, Parts } fails { Unable } {
+    let poller: std.sys.Poller = std.sys.Poll.open() catch { e => fail Unable { why: "a poller: ${e.kind}" } }
+    errdefer close_poller(move poller)
+    let opened: std.Result<reactor.Loop<Who, ()>, reactor.Failed> =
+        try reactor.Loop.open<Who, ()>(reactor.Config { linger: 0, flush_patience: 2000 * MS })
+    let l: reactor.Loop<Who, ()> = match move opened {
+        .Ok(l) => move l,
+        .Err(e) => fail Unable { why: "an event loop: ${e.kind}" },
+    }
+    errdefer reactor.Loop.shut(move l)
+    // Before the first task: one started earlier would still end the process at a signal.
+    l.heed([.Term, .Int], .Ending) catch { e => fail Unable { why: "signals: ${e.kind}" } }
+    let _ = l.listen(.Ip { addr: r.listen }, .Door, reactor.ListenOptions {}) catch { e => fail Unable { why: "--listen ${r.listen.text()}: ${e.kind}" } }
+    let port: cast.server.Port = cast.server.Port.open(mut l, .Peers, cast.server.PortConfig { bind: r.rtc, candidates: [r.rtc] }) catch { e =>
+        fail Unable { why: "peers on ${r.rtc.text()}: ${e.kind}" }
+    }
+    let servers: Vec<std.sys.Waker> = Vec.new_linear<std.sys.Waker>()
+    servers.push_linear(l.waker())
+    let made: std.Result<cast.hub.Hub, std.sys.IoError> =
+        try cast.hub.Hub.new(mut poller, move servers, cast.hub.Setup { scale: 1.0, audio: .None, rtc: port.is_offered() })
+    let hub: cast.hub.Hub = match move made {
+        .Ok(hub) => move hub,
+        .Err(e) => {
+            port.close(mut l)
+            fail Unable { why: "a hub: ${e.kind}" }
+        },
+    }
+    let server: cast.server.Server = cast.server.Server.new(cast.server.Setup {
+        key: KEY.to_vec(), session: r.name.clone(), record_dir: .None, record_max: 5000 * MS,
+    })
+    server.viewers.take_peers(move port)
+    let desk: cast.server.Desk = cast.server.Desk.new(l.waker())
+    let scene: cast.media.Scene = cast.media.Scene { hub: move hub, input: cast.input.Input.new(), takes_input: r.takes_input }
+    // Nothing owned is given to a task that starts.
+    let pollers: std.sync.Channel<std.sys.Poller> = std.sync.Channel.unbounded<std.sys.Poller>()
+    let _ = pollers.send(move poller)
+    let code: u8 = scope {
+        let video = fork { show(r.video, scene.hub, desk, pollers) }
+        let input = fork { scene.input.run() }
+        let copies = fork { desk.run(scene.hub) }
+        let beside = fork {
+            if side.run(sheet, scene.hub) is .Some(why) {
+                std.Log.error(why)
+                desk.end(1)
+            }
+        }
+        let _ = try std.sys.Stdio.write_out("READY http://${r.listen.text()}/\n")
+        let ended: std.Result<u8, Unable> = try attend(mut l, mut server, scene, desk)
+        let _ = scene.input.shutdown(500 * MS)
+        scene.hub.stop()
+        desk.shut(scene.hub)
+        video.join_ok()
+        input.join_ok()
+        copies.join_ok()
+        beside.join_ok()
+        match ended {
+            .Ok(code) => code,
+            .Err(e) => {
+                std.Log.error(e.why)
+                1
+            },
+        }
+    }
+    server.close(mut l, scene)
+    l.shut()
+    desk.release()
+    scene.release()
+    pollers.close_drain({ move p => close_poller(move p) })
+    code
+}
+
+priv fn close_poller(move p: std.sys.Poller) needs { std.sys.Poll } { let _ = try std.sys.Poll.close(mut p) }
+
+priv fn show(cfg: cast.video.VideoConfig, hub: cast.hub.Hub, desk: cast.server.Desk, pollers: std.sync.Channel<std.sys.Poller>)
+    needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.Log } {
+    let next: std.Result<std.sys.Poller, std.sync.ChannelClosed> = try pollers.recv()
+    let .Ok(p) = move next else { return }
+    let ended: std.Result<(), cast.video.VideoError> = try cast.video.run(cfg, hub, mut p)
+    close_poller(move p)
+    if ended.err() is .Some(e) {
+        std.Log.error(e.why())
+        desk.end(1)
+    }
+}
+
+/// castd's loop, with the bench's pages before the server's routes.
+priv fn attend(mut l: reactor.Loop<Who, ()>, mut server: cast.server.Server, scene: cast.media.Scene, desk: cast.server.Desk) -> u8
+    needs { Machine, Bench, cast.input.InputSink } fails { Unable } {
+    let events: Vec<reactor.Event<Who, ()>> = []
+    // Requests for the bench whose body is still coming.
+    let asked: std.Map<reactor.Stream, Asked> = std.Map.new()
+    loop {
+        let turn: Turn = Bench.turn(scene.hub)
+        for command in move turn.run {
+            let started: std.Result<reactor.Started, reactor.Failed> = try l.spawn(reactor.Command { arguments: command.clone() }, .Tool)
+            if started.err() is .Some(e) { std.Log.error("${command[0]}: ${e.kind}") }
+        }
+        if turn.code is .Some(code) { return code }
+        let next: u64 = std.num.min(server.settle(mut l, scene, desk) ?? std.u64.MAX, turn.next ?? std.u64.MAX)
+        let patience: Option<u64> = if next == std.u64.MAX { .None } else { .Some(next.saturating_sub(std.sys.Clock.now())) }
+        l.wait(mut events, patience) catch { e => fail Unable { why: "serving: ${e.kind}" } }
+        let is_woken: bool = false
+        let told: Vec<reactor.Event<Who, ()>> = std.mem.take(mut events)
+        for event in move told {
+            match move event {
+                .Accepted { stream, .. } => {
+                    l.rename(stream, .Client)
+                    l.serve_http(stream, cast.server.http())
+                },
+                .Signalled { .. } => return 0,
+                .Exited { how, .. } => if how != (.Code { code: 0 }) { std.Log.error("a program it ran: $how") },
+                .Woken => is_woken = true,
+                .Request { who, stream, request } => {
+                    let target: str = request.path()
+                    let path: str = target[0..std.bytes.find_byte(target, 0, target.len(), '?')].clone()
+                    if Bench.has(path) {
+                        asked.insert(stream, Asked { post: request.method == "POST", path, query: cast.server.Query.of(target), body: std.bytes.Bytes.new() })
+                        answer(mut l, stream, mut asked, scene.hub)
+                    } else {
+                        server.on(mut l, scene, desk, .Request { who, stream, request })
+                    }
+                },
+                .Readable { who, stream } => if asked.contains(stream) {
+                    answer(mut l, stream, mut asked, scene.hub)
+                } else {
+                    server.on(mut l, scene, desk, .Readable { who, stream })
+                },
+                .Closed { who, stream, cause } => {
+                    let _ = asked.remove(stream)
+                    server.on(mut l, scene, desk, .Closed { who, stream, cause })
+                },
+                other => server.on(mut l, scene, desk, move other),
+            }
+        }
+        if is_woken {
+            if desk.ended() is .Some(code) { return code }
+            server.look(mut l, scene)
+        }
+    }
+}
+
+/// Takes what came of a request's body, and answers the request once that is all of it.
+priv fn answer(mut l: reactor.Loop<Who, ()>, stream: reactor.Stream, mut asked: std.Map<reactor.Stream, Asked>, hub: cast.hub.Hub) needs { Bench } {
+    let .Some(a) = asked.remove(stream) else { return }
+    let _ = l.read(stream, mut a.body)
+    if !l.is_ended(stream) {
+        asked.insert(stream, a)
+        return
+    }
+    let page: Page = Bench.answer(a, hub)
+    let head: reactor.http1.Response = reactor.http1.Response.new(page.status)
+    let _ = try head.headers.add("content-type", page.kind)
+    let _ = try head.headers.add("cache-control", b"no-store")
+    let _ = l.reply(stream, head, page.body)
+}

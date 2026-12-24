@@ -1,0 +1,268 @@
+/// netd's memory guard: the last word on a runaway, from the one process that stays responsive while the sandbox thrashes. On
+/// 2026-11-05 one process an agent started grew to 17.6 GB of RSS and 33 GB of swap (the container's swap was unbounded), the WSL
+/// VM thrashed for 1 h 48 m, and the daemon's event loop froze with stalls of up to 145 s: its own resource sampler went silent,
+/// and netd, which stayed up and answering throughout, could only kill the frozen daemon and every one it restarted, every three
+/// minutes, until the kernel's global OOM killer ended the runaway. So netd watches memory itself, on a thread of its own that
+/// needs neither Node nor netd's event loop (`netd.memguard.guard`):
+///
+/// - while memory is short it reads, every second, the container's memory pressure, and the use and bounds of the `workload` leaf
+///   and of the whole container, nine small files. While it is calm it reads nothing until the kernel wakes it
+///   (`netd.memguard.alarm`: a pressure trigger on each cgroup in the container, its memory counters, a cgroup made there).
+/// - when the sandbox has been stalling on memory long enough, or the workload leaf has spent its memory and its swap, it SIGKILLs
+///   the one process whose kill frees the most, outside the daemon's leaf (in `workload`, or in a Docker container the sandbox runs
+///   itself, under `/docker`), and writes down what it killed and why (`memory-kills.jsonl`), so the boot after and the
+///   conversation it hurt are told.
+/// - while memory is short it writes a sample every ten seconds (`pressure.jsonl`), the trail the daemon's own sampler cannot leave
+///   while its loop is frozen.
+///
+/// The bounds on the workload leaf (the entrypoint and the daemon set them) are the first line: the leaf's own OOM killer acts
+/// within it, in seconds. The guard is for what those miss: a leaf left unbounded, a thrash on file pages a swap bound does not
+/// stop, the sandbox's inner Docker containers. It runs only in the container's own netd, in the entrypoint's daemon leaf: it
+/// decides what may die by that leaf, and a netd a test or a developer runs must never kill anything of theirs.
+namespace netd.memguard
+
+/// THE TRIGGERS. (a) The container's `full` memory pressure, the share of time in which every task in it waited for memory at once,
+/// at or above 20% over the last ten seconds, for ten seconds on end: the sandbox is not working, it is paging. The 2026-11-05
+/// thrash read ~47% for well over an hour. A large build that brushes its bound reads a few percent, in bursts. (b) The workload
+/// leaf at 95% of a bounded memory.max and 95% of a bounded, non-zero swap.max at once, for five seconds: everything it may use is
+/// spent, and its own OOM killer is all that is left, which a leaf reclaiming file pages can put off for minutes.
+priv const FULL_TRIGGER: f64 = 20.0
+priv const FULL_HELD: u64 = 10 * netd.span.SECOND
+/// Trigger (a) counts only while the pressure is this sandbox's own: memory and swap together at or above this share of a bounded
+/// memory.max, in the workload leaf OR in the whole container (its root's memory.current and memory.swap.current against its
+/// memory.max, the sandbox's cap). Every sandbox on a host shares the VM's memory, so when ANOTHER one thrashes the VM, this
+/// sandbox's tasks stall on memory too and its `full` climbs while its own use is small. On 2026-11-05 the sandbox next to the
+/// runaway sat at 0.7 of 18 GiB with `full` near 50%: counted, the guard would have killed its innocent processes one by one every
+/// 25 s for the whole 1 h 48 m, and freed nothing the VM was short of. The workload leaf alone would miss a runaway in a Docker
+/// container the sandbox runs itself: its inner dockerd puts them in `/docker`, outside the leaf, where the leaf's share stays
+/// small while the container fills its cap. Where neither is bounded (no cap, and a leaf the entrypoint could not bound) there is
+/// no share to read, so there the pressure counts as it reads.
+const OURS_PERCENT: u64 = 80
+priv const SPENT_PERCENT: u64 = 95
+priv const SPENT_HELD: u64 = 5 * netd.span.SECOND
+
+/// After a kill the pressure average still remembers the ten seconds before it, and the kernel needs a moment to free what the
+/// process held: no second kill for this long, and the trigger then has to hold afresh.
+priv const COOLDOWN: u64 = 15 * netd.span.SECOND
+
+/// THE SAMPLES: while `full` is at or above 10%, or the workload leaf's swap is half spent, one line every ten seconds, and one
+/// more once it is not.
+priv const SAMPLE_FULL: f64 = 10.0
+priv const SAMPLE_SWAP_PERCENT: u64 = 50
+priv const SAMPLE_EVERY: u64 = 10 * netd.span.SECOND
+
+/// THE RESTART HOLD (`netd.supervise`): a daemon started into a thrash spends minutes paging in its 2,800 modules, misses its hello
+/// deadline and is killed again, which is what netd did every three minutes on 2026-11-05. After a crash or a kill, with `full` at
+/// or above 20%, the restart waits until it is below 10%, read every five seconds, for ten minutes at most: past that the daemon
+/// is better started into whatever is left than not at all.
+priv const HOLD_ABOVE: f64 = 20.0
+priv const RELEASE_BELOW: f64 = 10.0
+pub const HOLD_CHECK: u64 = 5 * netd.span.SECOND
+pub const HOLD_AT_MOST: u64 = 10 * netd.span.MINUTE
+
+pub const MIB: u64 = 1024 * 1024
+
+/// The memory pressure in a `memory.pressure` file: `avg10` of its `some` and `full` lines.
+pub fn parse_psi(text: str) -> Option<netd.records.Psi> {
+    .Some(netd.records.Psi { some_avg10: avg10_of(text, "some ")?, full_avg10: avg10_of(text, "full ")? })
+}
+
+priv fn avg10_of(text: str, kind: str) -> Option<f64> {
+    let share: f64 = (try std.num.parse_f64(avg10_text(text, kind)?)).ok()?
+    if share.is_finite() { .Some(share) } else { .None }
+}
+
+/// What stands after `avg10=` on the first line of a pressure file that begins with `kind` (`some `, `full `).
+pub fn avg10_text(text: str, kind: str) -> Option<str> {
+    for line in text.lines() {
+        let .Some(fields) = netd.names.after(line, kind) else { continue }
+        for field in fields.split_whitespace() { if netd.names.after(field, "avg10=") is .Some(value) { return .Some(value.to_owned()) } }
+        return .None
+    }
+    .None
+}
+
+/// A cgroup's byte count or bound: `max`, no bound, reads as none, as does a file that is not there.
+pub fn parse_bytes(text: str) -> Option<u64> { netd.files.count(text.trim()) }
+
+/// The pressure over the cgroup at `cgroup`, when it can be read.
+pub fn psi_of(cgroup: str) -> Option<netd.records.Psi> needs { std.sys.Fs } { parse_psi(netd.files.text("$cgroup/memory.pressure")?) }
+
+priv fn bytes_at(path: str) -> Option<u64> needs { std.sys.Fs } { parse_bytes(netd.files.text(path)?) }
+
+/// One cgroup's memory and swap, used and allowed: the workload leaf's, or the whole container's. A bound of none is no bound.
+@derive(Eq, Show, Copy)
+pub struct Usage {
+    pub memory_current: Option<u64> = .None
+    pub memory_max: Option<u64> = .None
+    pub swap_current: Option<u64> = .None
+    pub swap_max: Option<u64> = .None
+}
+
+pub fn usage_of(cgroup: str) -> Usage needs { std.sys.Fs } {
+    Usage {
+        memory_current: bytes_at("$cgroup/memory.current"),
+        memory_max: bytes_at("$cgroup/memory.max"),
+        swap_current: bytes_at("$cgroup/memory.swap.current"),
+        swap_max: bytes_at("$cgroup/memory.swap.max"),
+    }
+}
+
+/// Memory and swap together, against a bounded memory.max: whether they are at or above `percent` of it. None where there is no
+/// bound to measure against.
+fn Usage.held_at_least(u: Usage, percent: u64) -> Option<bool> {
+    let max: u64 = u.memory_max?
+    if max == 0 { return .None }
+    .Some(reaches(u.memory_current ?? 0, u.swap_current ?? 0, max, percent))
+}
+
+// Memory and swap together, and the bound, in MiB: how a reason names the share that made the call.
+fn Usage.held_words(u: Usage) -> str { "${mib(u.memory_current) + mib(u.swap_current)} of ${mib(u.memory_max)} MiB" }
+
+// The leaf's memory, all but spent.
+fn Usage.memory_spent(u: Usage) -> bool { share_at_least(u.memory_current, u.memory_max, SPENT_PERCENT) }
+
+// A swap bound of 0 is no swap, and "all of none is spent" would make every full page cache a verdict. A leaf without swap meets
+// its own OOM killer instead.
+fn Usage.swap_at_least(u: Usage, percent: u64) -> bool { share_at_least(u.swap_current, u.swap_max, percent) }
+
+// `current` at or above `percent` of a bound above zero.
+priv fn share_at_least(current: Option<u64>, max: Option<u64>, percent: u64) -> bool {
+    let .Some(used) = current else { return false }
+    let .Some(bound) = max else { return false }
+    bound > 0 && reaches(used, 0, bound, percent)
+}
+
+// Whether `used` and `more` together are at or above `percent` of `max`, for any numbers a file may hold.
+priv fn reaches(used: u64, more: u64, max: u64, percent: u64) -> bool {
+    let first: std.u64.Wide = used.mul_wide(100)
+    let second: std.u64.Wide = more.mul_wide(100)
+    let goal: std.u64.Wide = max.mul_wide(percent)
+    let lo: u64 = first.lo.wrapping_add(second.lo)
+    let hi: u64 = first.hi + second.hi + (if lo < first.lo { 1 } else { 0 })
+    hi > goal.hi || (hi == goal.hi && lo >= goal.lo)
+}
+
+/// One look at the sandbox's memory.
+@derive(Eq, Show, Copy)
+pub struct Reading {
+    pub psi: Option<netd.records.Psi> = .None
+    pub workload: Usage = Usage {}
+    /// The whole container's, at its cgroup's root: the workload leaf, the daemon's, and the Docker containers the sandbox runs
+    /// itself (`/docker`), which no leaf of the entrypoint's holds.
+    pub container: Usage = Usage {}
+}
+
+pub fn read(leaves: netd.cgroup.Leaves) -> Reading needs { std.sys.Fs } {
+    Reading { psi: psi_of(leaves.container), workload: usage_of(leaves.workload), container: usage_of(leaves.container) }
+}
+
+/// Whether the pressure the container reads is this sandbox's own doing (`OURS_PERCENT`): the workload leaf's share of its bound or
+/// the whole container's share of its cap, either one, and where neither has a bound, yes.
+fn Reading.pressure_is_ours(r: Reading) -> bool {
+    let workload: Option<bool> = r.workload.held_at_least(OURS_PERCENT)
+    let container: Option<bool> = r.container.held_at_least(OURS_PERCENT)
+    (workload is .None && container is .None) || workload == .Some(true) || container == .Some(true)
+}
+
+// What made the pressure ours, for the reason a kill is written down with.
+priv fn Reading.ours_words(r: Reading) -> str {
+    if r.workload.held_at_least(OURS_PERCENT) == .Some(true) {
+        "the sandbox's own: the workload's memory and swap at ${r.workload.held_words()}"
+    } else if r.container.held_at_least(OURS_PERCENT) == .Some(true) {
+        "the sandbox's own: the whole container's memory and swap at ${r.container.held_words()}"
+    } else {
+        "counted as the sandbox's own, with no bound to measure it against"
+    }
+}
+
+/// The memory and swap the sandbox holds: the whole container's, or the workload leaf's where the container's cannot be read. What a
+/// victim's size is measured against (`netd.memguard.procs.victim`).
+pub fn Reading.in_use(r: Reading) -> Option<u64> {
+    if r.container.memory_current is .Some(memory) { return .Some(memory.saturating_add(r.container.swap_current ?? 0)) }
+    if r.workload.memory_current is .Some(memory) { .Some(memory.saturating_add(r.workload.swap_current ?? 0)) } else { .None }
+}
+
+/// Short enough of memory to keep a trail of.
+pub fn Reading.short(r: Reading) -> bool {
+    if r.psi is .Some(psi) && psi.full_avg10 >= SAMPLE_FULL { return true }
+    r.workload.swap_at_least(SAMPLE_SWAP_PERCENT)
+}
+
+fn mib(bytes: Option<u64>) -> u64 { (bytes ?? 0) / MIB }
+
+/// When to kill: each trigger's run of readings that met it, and the cooldown after a kill.
+pub struct Trigger {
+    priv stalled_since: Option<u64> = .None
+    priv spent_since: Option<u64> = .None
+    priv resting_until: Option<u64> = .None
+}
+
+pub fn Trigger.new() -> Trigger { Trigger {} }
+
+/// The reading at `now`: the reason to kill, when one of the triggers has held long enough. A reading that misses a trigger ends its
+/// run, as does an unreadable one: ten seconds on end means every reading in them.
+pub fn Trigger.observe(mut t: Trigger, now: u64, reading: Reading) -> Option<str> {
+    if t.resting_until is .Some(until) {
+        if now < until {
+            t.stalled_since = .None
+            t.spent_since = .None
+            return .None
+        }
+    }
+    t.resting_until = .None
+    let full: f64 = if reading.psi is .Some(psi) { psi.full_avg10 } else { 0.0 }
+    let workload: Usage = reading.workload
+    t.stalled_since = if full >= FULL_TRIGGER && reading.pressure_is_ours() { .Some(t.stalled_since ?? now) } else { .None }
+    t.spent_since = if workload.memory_spent() && workload.swap_at_least(SPENT_PERCENT) { .Some(t.spent_since ?? now) } else { .None }
+    if t.stalled_since is .Some(since) && now.saturating_sub(since) >= FULL_HELD {
+        let share: str = std.text.fmt_f64_fixed_ties_even(full, 1)
+        let held: u64 = now.saturating_sub(since) / netd.span.SECOND
+        return .Some("memory pressure: every task in the sandbox stalled on memory $share% of the last 10 s (full avg10), at or above ${FULL_TRIGGER.to_u64()}% for $held s, ${reading.ours_words()}")
+    }
+    if t.spent_since is .Some(since) && now.saturating_sub(since) >= SPENT_HELD {
+        let memory: str = "${mib(workload.memory_current)} of ${mib(workload.memory_max)} MiB in memory"
+        let swap: str = "${mib(workload.swap_current)} of ${mib(workload.swap_max)} MiB of swap"
+        let held: u64 = now.saturating_sub(since) / netd.span.SECOND
+        return .Some("the workload's memory is spent: $memory and $swap, both at or above $SPENT_PERCENT% for $held s")
+    }
+    .None
+}
+
+/// A kill was made, or there was nothing to kill: rest for `COOLDOWN`, then start every run afresh.
+pub fn Trigger.rest(mut t: Trigger, now: u64) {
+    t.stalled_since = .None
+    t.spent_since = .None
+    t.resting_until = .Some(now.saturating_add(COOLDOWN))
+}
+
+/// When to write a sample: every `SAMPLE_EVERY` while memory is short, the first at once, and one last when it no longer is.
+pub struct Sampler { priv last: Option<u64> = .None }
+
+pub fn Sampler.new() -> Sampler { Sampler {} }
+
+pub fn Sampler.observe(mut s: Sampler, now: u64, short: bool) -> bool {
+    let last: Option<u64> = s.last
+    if short {
+        if last is .Some(at) { if now.saturating_sub(at) < SAMPLE_EVERY { return false } }
+        s.last = .Some(now)
+        return true
+    }
+    s.last = .None
+    last is .Some(_)
+}
+
+/// Whether nothing can come of the next reading unless memory moves: it is not short, neither trigger has a run under way, and no
+/// last sample is owed.
+pub fn calm(reading: Reading, trigger: Trigger, sampler: Sampler) -> bool {
+    !reading.short() && trigger.stalled_since is .None && trigger.spent_since is .None && sampler.last is .None
+}
+
+/// Whether a restart is held: `full` at or above `HOLD_ABOVE` now.
+pub fn holds_restart(psi: Option<netd.records.Psi>) -> bool { if psi is .Some(now) { now.full_avg10 >= HOLD_ABOVE } else { false } }
+
+/// Whether a held restart keeps waiting, `held` into the hold: until `full` is below `RELEASE_BELOW` (or cannot be read), for
+/// `at_most` in all.
+pub fn keeps_holding(psi: Option<netd.records.Psi>, held: u64, at_most: u64) -> bool {
+    if psi is .Some(now) { held < at_most && now.full_avg10 >= RELEASE_BELOW } else { false }
+}

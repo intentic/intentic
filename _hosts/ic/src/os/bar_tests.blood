@@ -1,0 +1,242 @@
+namespace ic.os.bar
+
+/// The bar's blocks as `(name, text, color)`.
+fn shown(s: Snapshot) -> Vec<(str, str, str)> {
+    let all: Vec<(str, str, str)> = []
+    for b in ic.json.list(blocks(s), "") {
+        assert ic.json.flag(b, "/separator") == .Some(false)
+        assert ic.json.count(b, "/separator_block_width") == .Some(20)
+        assert ic.json.members(b, "").len() == 5
+        all.push((said(b, "/name"), said(b, "/full_text"), said(b, "/color")))
+    }
+    all
+}
+
+fn said(block: std.json.Value, path: str) -> str { ic.json.text(block, path) ?? "?" }
+
+fn at_noon() -> Snapshot { Snapshot { clock: "12:34" } }
+
+const NOON: [(str, str, str); 1] = [("clock", "12:34", "#e6e6ef")]
+
+test "json answers become ordered plain blocks" {
+    let s = Snapshot {
+        attention: ic.fake.json(r#"{"needsYou":2,"working":3}"#),
+        network: ic.fake.json(r#"{"connected":true,"kind":"wifi","name":"<Home>","signal":80}"#),
+        sound: ic.fake.json(r#"{"volume":42,"muted":false,"output":null}"#),
+        power: ic.fake.json(r#"{"battery":true,"percent":80,"charging":false}"#),
+        update_staged: true,
+        clock: "Fri 12:34",
+    }
+    assert shown(s) == [
+        ("attention", "2 need you", "#f2b86b"), ("working", "3 working", "#a6a8b6"), ("network", "<Home>", "#e6e6ef"),
+        ("sound", "Sound 42%", "#e6e6ef"), ("power", "Battery 80%", "#e6e6ef"), ("update", "Update ready", "#b6a0ff"),
+        ("clock", "Fri 12:34", "#e6e6ef"),
+    ]
+    assert jsonx.encode(blocks(at_noon()))
+        == "[{\"color\":\"#e6e6ef\",\"full_text\":\"12:34\",\"name\":\"clock\",\"separator\":false,\"separator_block_width\":20}]"
+}
+
+test "zero counts and missing verbs are quiet" {
+    let s = at_noon()
+    s.attention = ic.fake.json(r#"{"needsYou":0,"working":0}"#)
+    assert shown(s) == NOON
+    s.network = ic.fake.json(r#"{"connected":false,"kind":"none","name":null}"#)
+    s.sound = ic.fake.json(r#"{"volume":0,"muted":true}"#)
+    s.power = ic.fake.json(r#"{"battery":false,"percent":null,"charging":null}"#)
+    assert [b.1.clone() for b in shown(s)] == ["Offline", "Muted", "12:34"]
+    s.network = ic.fake.json(r#"{"connected":true,"kind":"wifi","name":""}"#)
+    s.sound = .Null
+    assert [b.1.clone() for b in shown(s)] == ["Wi-Fi", "12:34"]
+    s.network = ic.fake.json(r#"{"connected":true,"kind":"ethernet","name":"Wired connection 1"}"#)
+    assert [b.1.clone() for b in shown(s)] == ["Wired", "12:34"]
+}
+
+test "numeric volume is rounded and malformed answers are absent" {
+    let s = at_noon()
+    s.sound = ic.fake.json(r#"{"volume":41.6,"muted":false}"#)
+    assert [b.1.clone() for b in shown(s)] == ["Sound 42%", "12:34"]
+    s.sound = ic.fake.json(r#"{"volume":1e300,"muted":false}"#)
+    assert [b.1.clone() for b in shown(s)] == ["Sound 100%", "12:34"]
+    let malformed = Snapshot {
+        attention: ic.fake.json(r#"{"needsYou":"2","working":-1}"#),
+        network: ic.fake.json(r#"{"connected":"yes"}"#),
+        sound: ic.fake.json(r#"{"volume":null,"muted":true}"#),
+        power: ic.fake.json(r#"{"battery":true,"percent":null,"charging":true}"#),
+        clock: "12:34",
+    }
+    assert shown(malformed) == NOON
+}
+
+test "a battery shows only when there is one and says whether it charges" {
+    let cases = [
+        (r#"{"battery":true,"percent":80,"charging":true}"#, "Charging 80%", "#e6e6ef"),
+        (r#"{"battery":true,"percent":9,"charging":false}"#, "Battery 9%", "#f2b86b"),
+        // Charging says nothing of a low level; a status that does not say whether it charges reads as on battery.
+        (r#"{"battery":true,"percent":9,"charging":true}"#, "Charging 9%", "#e6e6ef"),
+        (r#"{"battery":true,"percent":50,"charging":null}"#, "Battery 50%", "#e6e6ef"),
+        (r#"{"battery":true,"percent":-4,"charging":false}"#, "Battery 0%", "#f2b86b"),
+        (r#"{"battery":false,"percent":null,"charging":null}"#, "", ""),
+        (r#"{"battery":"yes","percent":50,"charging":false}"#, "", ""),
+        (r#"{"battery":true,"percent":"50","charging":false}"#, "", ""),
+    ]
+    for (power, text, color) in cases {
+        let s = at_noon()
+        s.power = ic.fake.json(power)
+        let found = shown(s).filter({ b => b.0 == "power" })
+        assert found.len() == (if text.is_empty() { 0 } else { 1 })
+        for b in found { assert b.1 == text && b.2 == color }
+    }
+}
+
+test "the first block names the sandbox whose window has the keyboard" {
+    let s = at_noon()
+    s.focus = .Some(Focus { slug: "work", tier: .Ordinary })
+    assert shown(s)[0] == ("focus", "work's window", "#ffca68")
+    s.focus = .Some(Focus { slug: "home", tier: .Trusted })
+    assert shown(s)[0].2 == "#e6e6ef"
+}
+
+fn tree(window: str) -> str {
+    let space = "{\"type\":\"workspace\",\"focused\":false,\"nodes\":[$window]}"
+    "{\"type\":\"root\",\"nodes\":[$space]}"
+}
+
+const HOME: str = r#"{"type":"con","pid":3,"focused":true,"sandbox_engine":"dev.intentic.trusted-sandbox","sandbox_app_id":"home","app_id":"browser"}"#
+const WORK: str = r#"{"type":"con","pid":3,"focused":true,"sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"work"}"#
+
+test "the focused windows owner is what sway attests and the systems own windows have none" {
+    assert focus_of(ic.fake.json(tree(HOME))) == .Some(Focus { slug: "home", tier: .Trusted })
+    assert focus_of(ic.fake.json(tree(WORK))) == .Some(Focus { slug: "work", tier: .Ordinary })
+    // The app's own window, one that only calls itself a sandbox, one whose sandbox is not named, and none focused.
+    for window in [
+        r#"{"type":"con","pid":3,"focused":true,"app_id":"intentic"}"#,
+        r#"{"type":"con","pid":3,"focused":true,"app_id":"dev.intentic.sandbox","title":"work"}"#,
+        r#"{"type":"con","pid":3,"focused":true,"sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"../x"}"#,
+        r#"{"type":"con","pid":3,"focused":false,"sandbox_engine":"dev.intentic.sandbox","sandbox_app_id":"work"}"#,
+    ] { assert focus_of(ic.fake.json(tree(window))) is .None }
+}
+
+test "only what can move the keyboard asks where it is" {
+    for (kind, change, moves) in [
+        (sway_ipc.EVENT_WINDOW, "focus", true), (sway_ipc.EVENT_WINDOW, "close", true), (sway_ipc.EVENT_WINDOW, "new", true),
+        (sway_ipc.EVENT_WINDOW, "move", true), (sway_ipc.EVENT_WINDOW, "title", false),
+        (sway_ipc.EVENT_WORKSPACE, "focus", true), (sway_ipc.EVENT_WORKSPACE, "init", false),
+        (sway_ipc.EVENT_BINDING, "focus", false),
+    ] {
+        let value = ic.fake.json("{\"change\":\"$change\"}")
+        assert moves_focus(sway_ipc.Frame { kind, value }) == moves
+    }
+}
+
+fn moment(weekday: i32, hour: i32, minute: i32, second: i32) -> ic.os.kernel.LocalTime {
+    ic.os.kernel.LocalTime { weekday, hour, minute, second }
+}
+
+test "the clock reads like date and wakes as the minute turns" {
+    assert clock_text(moment(5, 9, 4, 0)) == ("Fri 09:04", 60)
+    assert clock_text(moment(0, 23, 59, 59)) == ("Sun 23:59", 1)
+    // A leap second (60) or a weekday out of range is held to the edge, never a trap or a zero wait.
+    assert clock_text(moment(9, 0, 0, 60)) == ("Sat 00:00", 1)
+    assert clock_text(moment(-1, -1, -1, -1)) == ("Sun 00:00", 60)
+}
+
+test "clicks only navigate to a known surface" {
+    let s = Snapshot {
+        attention: ic.fake.json(r#"{"sandboxes":[{"needsYou":0,"platformId":"a"},{"needsYou":1,"platformId":null},{"needsYou":2,"platformId":"b_2"}]}"#),
+    }
+    assert click_link(s, "attention") == .Some("intentic://shell?open=sandbox&id=b_2&at=agents")
+    assert click_link(s, "update") == .Some("intentic://shell?open=device")
+    assert click_link(s, "power") == .Some("intentic://shell?open=device")
+    for name in ["clock", "working", "focus", ""] { assert click_link(s, name) is .None }
+    for id in ["", "a b", "x&at=evil", "é", "a/b"] {
+        let odd = Snapshot { attention: ic.fake.json("{\"sandboxes\":[{\"needsYou\":1,\"platformId\":\"$id\"}]}") }
+        assert click_link(odd, "attention") is .None
+    }
+}
+
+/// The texts of the last line printed, and how many lines there were after the three that open the stream.
+fn last() -> (Vec<str>, u64) needs { std.sys.Stdio.CaptureControl } {
+    let lines = ((try std.sys.Stdio.Capture.stdout_text()).ok() ?? "").lines()
+    assert lines[..3].to_vec() == ["{\"version\":1,\"click_events\":true}", "[", "[]"]
+    let whole = lines[lines.len() - 1].clone()
+    assert whole.starts_with(",[")
+    let texts = [ic.json.text(b, "/full_text") ?? "?" for b in ic.json.list(ic.fake.json(whole[1..]), "")]
+    (texts, lines.len() - 3)
+}
+
+/// A machine with its screen's session running and this window focused.
+fn desk(window: str) needs { ic.os.kernel.Script, std.sys.Env.TestControl, std.sys.Fs, sway_ipc.Session } {
+    std.sys.Env.Test.set("SWAYSOCK", "/run/sway.sock")
+    ic.fake.file("/run/sway.sock", "")
+    ic.os.kernel.Script.show(.Some(moment(5, 12, 34, 20)))
+    sway_ipc.Session.on(sway_ipc.GET_TREE, tree(window))
+}
+
+test "the bar draws what each source says" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk(WORK)
+        let state = r#"{"network":{"connected":true,"kind":"wifi","name":"Home"},"sound":null,"power":null,"updateStaged":true,"lock":null}"#
+        let counts = r#"{"needsYou":1,"working":0,"sandboxes":[{"needsYou":1,"platformId":"p1"}]}"#
+        for news in [
+            ic.os.events.News.Line { tag: WATCH, text: state },
+            .Done { tag: ATTENTION, ran: bounded.said(counts) },
+            .Line { tag: CLICKS, text: "[" },
+            .Line { tag: CLICKS, text: "{\"name\":\"attention\",\"button\":3}" },
+            .Line { tag: CLICKS, text: ",{\"name\":\"attention\",\"button\":1}" },
+            .Ended { tag: CLICKS },
+        ] { ic.os.events.Happenings.happens(news.clone()) }
+        run()?
+        assert last() == (["work's window", "1 need you", "Home", "Update ready", "Fri 12:34"].to_vec(), 3)
+        let asked = ic.os.events.Happenings.asked()
+        assert asked[0].starts_with("follow ") && asked[0].ends_with(" os watch --json")
+        assert asked[1] == "input"
+        assert asked[2].starts_with("run ") && asked[2].ends_with(" sandbox attention --json")
+        assert asked[3] == "run xdg-open intentic://shell?open=sandbox&id=p1&at=agents"
+        assert asked.len() == 4
+    }
+}
+
+test "the keyboard is followed while sway runs and its window forgotten when it goes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk(WORK)
+        sway_ipc.Session.happens(sway_ipc.EVENT_WINDOW, "{\"change\":\"title\"}")
+        sway_ipc.Session.rests()
+        ic.os.events.Happenings.happens(.Ready { tag: SWAY })
+        // The second time the session is gone.
+        ic.os.events.Happenings.happens(.Ready { tag: SWAY })
+        run()?
+        assert last() == (["Fri 12:34"].to_vec(), 2)
+        // Once as it was found, and not for a title.
+        assert sway_ipc.Session.asked().len() == 1
+    }
+}
+
+test "the clock turns with the minute and the counts are asked again once they were answered" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.kernel.Script.show(.Some(moment(5, 12, 34, 50)))
+        ic.os.events.Happenings.happens(.Done { tag: ATTENTION, ran: bounded.hung() })
+        // Two waits of five seconds for a sway, by when the minute has turned and the counts are due.
+        for _ in 0..3 { ic.os.events.Happenings.happens(.Late) }
+        run()?
+        let runs = ic.os.events.Happenings.asked().filter({ line => line.starts_with("run ") })
+        assert runs.len() == 2
+        assert last().1 == 3
+    }
+}
+
+test "a bar nobody reads ends" {
+    provide { ic.fake.Device } {
+        provide { Deaf, ic.ui.Screen.On(ic.ui.Look {}) } {
+            assert (try run()) is .Err(e) && e.said == bounded.words(.BrokenPipe)
+        }
+    }
+}
+
+/// A standard output whose reader is gone.
+priv layer Deaf: std.sys.Stdio {
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+    fn write_out(b: [u8]) fails { std.sys.IoError } { fail std.sys.IoError { kind: .BrokenPipe, path: "" } }
+    fn write_err_bytes(b: [u8]) fails { std.sys.IoError } {}
+    fn eprintln(s: str) {}
+    fn is_tty(fd: i32) -> bool { false }
+}

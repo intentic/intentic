@@ -1,0 +1,42 @@
+namespace cast.win.keys
+
+test "DOM codes map to set one scancodes with their prefix" {
+    assert scan_of("KeyA") == .Some(plain(0x1e))
+    assert scan_of("KeyQ") == .Some(plain(0x10))
+    assert scan_of("KeyM") == .Some(plain(0x32))
+    assert scan_of("Digit1") == .Some(plain(0x02))
+    assert scan_of("Digit0") == .Some(plain(0x0b))
+    assert scan_of("F1") == .Some(plain(0x3b))
+    assert scan_of("F10") == .Some(plain(0x44))
+    assert scan_of("F11") == .Some(plain(0x57))
+    assert scan_of("F13") == .Some(plain(0x64))
+    assert scan_of("Enter") == .Some(plain(0x1c))
+    assert scan_of("NumpadEnter") == .Some(extended(0x1c))
+    assert scan_of("ControlRight") == .Some(extended(0x1d))
+    assert scan_of("AltRight") == .Some(extended(0x38))
+    assert scan_of("ArrowLeft") == .Some(extended(0x4b))
+    // The keypad's 4 is the left arrow's code without E0.
+    assert scan_of("Numpad4") == .Some(plain(0x4b))
+    assert scan_of("AudioVolumeUp") == .Some(extended(0x30))
+    assert scan_of("Nonsense") is .None
+}
+
+test "a code no keyboard has is no key" {
+    // The Rust version made Digit12 of one of these the Equal key, and overflowed on the last.
+    for code in ["Digit10", "Digit12", "Digit65535", "Digit", "Digit-", "F0", "F25", "F+5", "F99999", "Key", "Keya", "KeyĄ", "", "Digit٣"] {
+        assert scan_of(code) is .None
+    }
+    assert vk_of("F0") is .None && vk_of("F25") is .None && vk_of("F24") is .Some(0x87) && vk_of("F") is .None
+}
+
+test "what types nothing is not taken" {
+    assert types("a", .Some("KeyA"))
+    assert types("ą", .Some("KeyA"))
+    assert types("Enter", .Some("Enter"))
+    assert types("AudioVolumeUp", .None)
+    assert !types("Dead", .Some("BracketLeft"))
+    assert !types("Process", .None)
+    assert types("Unidentified", .Some("F13"))
+    assert !types("Unidentified", .None)
+    assert !types("ab", .None) && !types("", .None) && !types("\n", .None) && types("😀", .None)
+}

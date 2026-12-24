@@ -1,0 +1,147 @@
+namespace ic.cli
+
+/// What ends the run before a command starts: help or the version was asked for, or the command line is wrong. The
+/// text holds the terminal's colours; [[Halt.show]] leaves them out where nobody would see them.
+@derive(Eq, Show)
+pub struct Halt {
+    text: str
+    /// 0 for what was asked for, 2 for a mistake.
+    status: u8
+}
+
+pub const MISTAKE: u8 = 2
+
+priv fn asked(move text: str) -> Halt { Halt { text, status: 0 } }
+
+// The styles clap gives a terminal: a heading, a word to type as it is, and in a refusal what is wrong and what would
+// do.
+priv const HEADING: str = "\u{1b}[1m\u{1b}[4m"
+priv const LITERAL: str = "\u{1b}[1m"
+priv const ERROR: str = "\u{1b}[1m\u{1b}[31m"
+priv const WRONG: str = "\u{1b}[33m"
+priv const RIGHT: str = "\u{1b}[32m"
+priv const RESET: str = "\u{1b}[0m"
+
+priv fn styled(style: str, text: str) -> str { "$style$text$RESET" }
+
+/// The text without its colours: every `ESC [ … letter` taken out.
+pub fn plain(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len() {
+        if bytes[at] == 0x1b && at + 1 < bytes.len() && bytes[at + 1] == '[' {
+            at += 2
+            while at < bytes.len() && !(bytes[at] >= 0x40 && bytes[at] <= 0x7e) { at += 1 }
+            at += 1
+            continue
+        }
+        out.push_byte(bytes[at])
+        at += 1
+    }
+    out.to_str() ?? ""
+}
+
+/// How many columns it takes: a character each, its colours none.
+priv fn width(text: str) -> u64 { plain(text).char_count() }
+
+/// Prints it where it belongs: what was asked for on stdout, a mistake on stderr.
+pub fn Halt.show(h: Halt) needs { std.sys.Env, std.sys.Stdio } {
+    let asked_for = h.status == 0
+    let terminal = std.sys.Stdio.is_tty(if asked_for { 1 } else { 2 })
+    let text = if colours(terminal) { h.text.clone() } else { plain(h.text) }
+    // A reader that has gone away is no reason to fail: there is nobody left to tell.
+    // allow(terminal-output): what was asked for (--help, --version), or the parser's own complaint before there is a screen.
+    if asked_for { std.sys.Stdio.write_out(text) ?? () } else { std.sys.Stdio.write_err_bytes(text) ?? () }
+}
+
+/// Whether to colour, asked the way every clap program asks: NO_COLOR and CLICOLOR_FORCE first, then the terminal.
+priv fn colours(terminal: bool) -> bool needs { std.sys.Env } {
+    if !(std.sys.Env.var("NO_COLOR") ?? "").is_empty() { return false }
+    if !(std.sys.Env.var("CLICOLOR_FORCE") ?? "").is_empty() { return true }
+    let wanted = std.sys.Env.var("CLICOLOR")
+    if wanted == .Some("0") { return false }
+    if !terminal { return false }
+    let able = match std.sys.Env.var("TERM") {
+        .Some(term) => term != "dumb",
+        .None => std.os.target() is .Windows,
+    }
+    able || wanted.is_some() || std.sys.Env.var("CI").is_some()
+}
+
+/// `error: …` with what is wrong already said, then the tips, the usage line and where to read more.
+priv fn mistake(said: str, tips: Vec<str>, usage: Option<str>) -> Halt {
+    let text = "${styled(ERROR, "error:")} $said"
+    if !tips.is_empty() { text.push("\n") }
+    for tip in tips { text.push("\n  ${styled(RIGHT, "tip:")} $tip") }
+    if usage is .Some(line) { text.push("\n\n$line") }
+    text.push("\n\nFor more information, try '${styled(LITERAL, "--help")}'.\n")
+    Halt { text, status: MISTAKE }
+}
+
+/// `the argument 'a' cannot be used with 'b'`, or `cannot be used multiple times` for one given twice.
+priv fn conflict(name: str, others: Vec<str>, usage: str) -> Halt {
+    let said = "the argument '${styled(WRONG, name)}' cannot be used"
+    if others.len() == 1 && others[0] == name {
+        said.push(" multiple times")
+    } else if others.len() == 1 {
+        said.push(" with '${styled(WRONG, others[0])}'")
+    } else {
+        said.push(" with:")
+        for other in others { said.push("\n  ${styled(WRONG, other)}") }
+    }
+    mistake(said, [], .Some(usage.clone()))
+}
+
+/// A value that is not one of those allowed, or no value at all.
+priv fn bad_value(name: str, value: str, allowed: Vec<str>) -> Halt {
+    let said = if value.is_empty() {
+        "a value is required for '${styled(WRONG, name)}' but none was supplied"
+    } else {
+        "invalid value '${styled(WRONG, value)}' for '${styled(LITERAL, name)}'"
+    }
+    if !allowed.is_empty() {
+        let shown: Vec<str> = []
+        for word in allowed { shown.push(styled(RIGHT, word)) }
+        said.push("\n  [possible values: ${std.text.join(shown, ", ")}]")
+    }
+    let near = alike(value, allowed)
+    let tips: Vec<str> = []
+    if near.get_view(near.len().saturating_sub(1)) is .Some(best) {
+        tips.push("a similar value exists: '${styled(RIGHT, best)}'")
+    }
+    mistake(said, tips, .None)
+}
+
+/// A value of the right shape that means nothing, and why.
+priv fn unusable(name: str, value: str, why: str) -> Halt {
+    mistake("invalid value '${styled(WRONG, value)}' for '${styled(LITERAL, name)}': $why", [], .None)
+}
+
+/// A value where none belongs: `--yes=no`.
+priv fn unneeded(name: str, value: str, usage: str) -> Halt {
+    let said = "unexpected value '${styled(WRONG, value)}' for '${styled(LITERAL, name)}' found; no more were expected"
+    mistake(said, [], .Some(usage.clone()))
+}
+
+priv fn missing(names: Vec<str>, usage: str) -> Halt {
+    let said = "the following required arguments were not provided:"
+    for name in names { said.push("\n  ${styled(RIGHT, name)}") }
+    mistake(said, [], .Some(usage.clone()))
+}
+
+priv fn unknown(word: str, tips: Vec<str>, usage: str) -> Halt {
+    mistake("unexpected argument '${styled(WRONG, word)}' found", tips, .Some(usage.clone()))
+}
+
+priv fn unknown_command(word: str, near: Vec<str>, usage: str) -> Halt {
+    let tips: Vec<str> = []
+    if !near.is_empty() {
+        let shown: Vec<str> = []
+        for name in near { shown.push("'${styled(RIGHT, name)}'") }
+        let one = near.len() == 1
+        let lead = if one { "a similar subcommand exists" } else { "some similar subcommands exist" }
+        tips.push("$lead: ${std.text.join(shown, ", ")}")
+    }
+    mistake("unrecognized subcommand '${styled(WRONG, word)}'", tips, .Some(usage.clone()))
+}

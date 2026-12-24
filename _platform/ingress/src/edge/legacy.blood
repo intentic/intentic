@@ -1,0 +1,102 @@
+/// `/tunnel/v1`, kept only for netd versions that predate `/tunnel/v2`: two WebSocket lanes, each one HTTP/2 session with the
+/// edge its client. An upgrade cannot cross HTTP/2 as itself (the headers it needs are the ones it forbids), so it rides a
+/// CONNECT stream carrying the browser's whole HTTP/1.1 head under `x-ingress-*`, and netd answers 200 and then writes its own
+/// HTTP/1.1 answer raw. Those netd instances announce no transfer routes, so the ones their daemons had when this door was
+/// frozen are here, read as any announcement is. Nothing new is ever built on this file; it goes once no netd dials it.
+namespace ingress.legacy
+
+/// The legacy door, beside `tunnel.PATH`.
+pub const PATH: str = "/tunnel/v1"
+
+/// The daemon's transfer routes when this door was frozen, as a netd announces them on `/tunnel/v2`.
+priv const FROZEN_BULK: str = "GET /diff/raw, GET /workspace/raw, GET /workspace/media, POST /workspace/upload, POST /workspace/upload-archive, GET /system/sync/ssh, GET /bundles/download, GET /extensions/{id}/bundle, GET /system/runners/git/{repo}/info/refs, POST /system/runners/git/{repo}/git-upload-pack, POST /system/runners/git/{repo}/git-receive-pack"
+
+/// What a legacy netd's daemon would have announced.
+pub fn frozen_bulk() -> tunnel.BulkRoutes { tunnel.BulkRoutes.parse(FROZEN_BULK) }
+
+priv const METHOD_HEADER: str = "x-ingress-method"
+priv const PATH_HEADER: str = "x-ingress-path"
+priv const HEADER_PREFIX: str = "x-ingress-h-"
+
+/// What netd's raw answer head may hold; a real one is a few hundred bytes.
+priv const HEAD: reactor.http1.Limits = reactor.http1.Limits { head_bytes: 65536, fields: 128 }
+
+/// Fields an answer that declined the upgrade cannot keep: its body is already out of its chunks, and is framed anew.
+priv const DECLINED_DROP: [str; 3] = ["connection", "keep-alive", "transfer-encoding"]
+
+/// Puts the session on a socket whose upgrade was just answered. False when it cannot.
+pub fn carry(mut l: reactor.Loop<ingress.Who, ingress.Told>, stream: reactor.Stream) -> bool needs { reactor.System } {
+    let socket: reactor.ws.Options = tunnel.socket_options(.Edge)
+    // These netd wait for the edge's pings and send none.
+    socket.pings = .Every { span: tunnel.PING_EVERY }
+    if !l.open_websocket(stream, .Server, socket) { return false }
+    // The socket's pings are enough to know that the far end is there.
+    l.speak_http2(stream, reactor.http2.ClientOptions { ask_after: 0 })
+    true
+}
+
+/// Sends the upgrade that came by `near` to netd, by the session's stream `far`. Its answer is a 200, and netd's own head comes
+/// after that as bytes: see `read_answer`. False when it cannot be sent.
+pub fn ask_upgrade(mut l: reactor.Loop<ingress.Who, ingress.Told>, near: reactor.Stream, far: reactor.Stream, request: reactor.http1.Request, host: str) -> bool {
+    let .Some(connect) = wrap(request, host) else { return false }
+    if !l.ask(far, connect) { return false }
+    // A browser that leaves takes the stream with it.
+    l.tie(far, near)
+    true
+}
+
+/// The CONNECT that carries an upgrade's head, to be put together again on the far side, so no field is allowed one by one.
+/// None when one of them cannot be named under the prefix.
+fn wrap(request: reactor.http1.Request, host: str) -> Option<reactor.http1.Request> {
+    let connect: reactor.http1.Request = reactor.http1.Request.new("CONNECT", host)
+    let wrapped: std.Result<(), reactor.http1.BadField> = try fill(mut connect.headers, request)
+    if wrapped is .Ok(_) { .Some(move connect) } else { .None }
+}
+
+priv fn fill(mut envelope: reactor.http1.Headers, request: reactor.http1.Request) fails { reactor.http1.BadField } {
+    envelope.set(METHOD_HEADER, request.method)?
+    envelope.set(PATH_HEADER, request.path())?
+    for i in 0..request.headers.len() {
+        envelope.add("$HEADER_PREFIX${std.text.from_utf8_lossy(request.headers.name_at(i))}", request.headers.value_at(i))?
+    }
+}
+
+/// netd's answer to an upgrade, taken off the front of `far` once its head is all there; `held` is what came of it before. What
+/// follows stays: the upgraded protocol after a 101, else the answer's body, up to the stream's end. Fails with why it cannot be
+/// read.
+pub fn read_answer(mut l: reactor.Loop<ingress.Who, ingress.Told>, far: reactor.Stream, mut held: std.bytes.Bytes) -> Option<reactor.http1.Response> fails { Unreadable } {
+    let before: u64 = held.len()
+    // Its end may have come in part before.
+    let from: u64 = before.saturating_sub(HEAD_END.len() - 1)
+    held.push_bytes(l.input(far))
+    let there: u64 = held.len()
+    let end: u64 = std.bytes.find(held.view_of(), from, there, HEAD_END)
+    if end == there {
+        l.skip(far, there - before)
+        if there > HEAD.head_bytes { fail Unreadable { why: "netd's answer was unreadable: its head does not end" } }
+        if l.is_ended(far) { fail Unreadable { why: "netd's answer was unreadable: it ended within its head" } }
+        return .None
+    }
+    let length: u64 = end + HEAD_END.len()
+    l.skip(far, length - before)
+    let response: reactor.http1.Response = parse(held.view_of()[..length]) ?? fail Unreadable { why: "netd's answer is not an HTTP/1.1 head" }
+    .Some(move response)
+}
+
+priv const HEAD_END: [u8; 4] = [13, 10, 13, 10]
+
+/// The answer as the browser is to have it.
+fn parse(head: [u8]) -> Option<reactor.http1.Response> {
+    let read: std.Result<reactor.http1.Response, reactor.http1.Refused> = try reactor.http1.Response.parse(head, HEAD)
+    let response: reactor.http1.Response = read.ok()?
+    if response.status == 101 { return .Some(move response) }
+    for name in DECLINED_DROP { response.headers.remove(name) }
+    let framed: std.Result<(reactor.http1.Body, bool), reactor.http1.Refused> = try reactor.http1.response_body(mut response, "GET")
+    let (body, _): (reactor.http1.Body, bool) = framed.ok()?
+    response.body = body
+    .Some(move response)
+}
+
+/// Why an answer to an upgrade is none.
+@derive(Eq, Show)
+pub struct Unreadable { pub why: str }

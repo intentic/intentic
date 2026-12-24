@@ -1,8 +1,11 @@
 use crate::docker;
 use crate::logfile::Log;
+use crate::sandbox::{identity, recreate};
+use crate::ui;
 use crate::util::{bail, Result};
 
-/* THE RUN CONTRACT STAYS WITH THE IMAGE — this module is a caller, never an author. */
+/* THE RUN CONTRACT STAYS WITH THE IMAGE — this module is a caller, never an author. Whose word a run line is, for an
+image a sandbox's own recipe built, is `author`'s to say. */
 
 pub struct RunRequest<'a> {
     pub image: &'a str,
@@ -113,9 +116,41 @@ fn run_command_argv_as(
     args
 }
 
-/// Ask `image` for its own run command and return the argv to execute. `env_nul` rides stdin NUL-framed.
-/// `--format json` rather than the sh line: this caller spawns the argv directly, so nothing here has to
-/// re-implement (or trust its own reading of) shell quoting.
+/// WHOSE WORD A RUN LINE IS: the release's, and for an environment build the release it extends, never the build's own.
+/// What is in the build comes from a recipe, and a recipe is a file the sandbox can write: one that replaced the program
+/// which prints the line could name any privilege and any folder of this computer. The very base the build was made on is
+/// asked where it is still here. Its name may have moved to a newer release since; that one is asked when the base is
+/// gone, and downloaded when this computer has neither.
+fn author(request: &RunRequest, log: &Log) -> Result<String> {
+    let RunRequest {
+        image, base_image, ..
+    } = *request;
+    if image == base_image || recreate::is_official(image) {
+        return Ok(image.to_string());
+    }
+    if let Some(id) = identity::base_here(image, base_image) {
+        return Ok(id);
+    }
+    log.line(&format!("the base {image} was built on is not on this computer any more: {base_image} as it is now says how to run it"));
+    if !docker::image_exists(base_image) {
+        let _ = docker::pull(base_image, log);
+    }
+    if docker::image_exists(base_image) {
+        return Ok(base_image.to_string());
+    }
+    bail!(
+        "{}",
+        ui::explain(
+            &format!("Nothing changed: {base_image}, the release this sandbox's environment is built on, is not on this computer and could not be downloaded."),
+            Some("it says how the sandbox is run, and the environment's own build is not taken at its word for that."),
+            Some(&format!("run the same command again when this computer is online. Log: {}", log.path.display())),
+        )
+    )
+}
+
+/// Ask the release `request.image` is, or is built on (`author`), for its run command and return the argv to execute.
+/// `env_nul` rides stdin NUL-framed. `--format json` rather than the sh line: this caller spawns the argv directly, so
+/// nothing here has to re-implement (or trust its own reading of) shell quoting.
 pub fn run_command(
     request: &RunRequest,
     env_nul: &[u8],
@@ -125,7 +160,7 @@ pub fn run_command(
     log: &Log,
 ) -> Result<Vec<String>> {
     run_command_asking(
-        request.image,
+        &author(request, log)?,
         request,
         env_nul,
         no_local_publish,
@@ -153,15 +188,10 @@ pub fn run_command_asking(
         unsupported,
         &with_base_digest(
             with_env_seed(seeds, std::env::var("SANDBOX_MEMORY").ok()),
-            crate::sandbox::identity::base_digest(request.image, request.base_image),
+            identity::base_digest(request.image, request.base_image),
         ),
     );
-    // The image `docker run` starts is the one right after `--entrypoint intentic`.
-    if let Some(at) = args.iter().position(|arg| arg == "--entrypoint") {
-        if let Some(image) = args.get_mut(at + 2) {
-            *image = asked.to_string();
-        }
-    }
+    ask_instead(&mut args, asked);
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let output = docker::capture_with_stdin(&arg_refs, env_nul, log).map_err(|_| {
         crate::util::Fail(format!(
@@ -187,6 +217,15 @@ pub fn run_command_asking(
     Ok(argv)
 }
 
+/// Puts the question `args` to `asked`: the image `docker run` starts is the one right after `--entrypoint intentic`.
+fn ask_instead(args: &mut [String], asked: &str) {
+    if let Some(at) = args.iter().position(|arg| arg == "--entrypoint") {
+        if let Some(image) = args.get_mut(at + 2) {
+            *image = asked.to_string();
+        }
+    }
+}
+
 /// What an image answers to `run-command --format compose`: the Compose file and the `.env` it reads (sandbox-run's
 /// compose.ts renders both; ic writes them as they come).
 #[derive(serde::Deserialize, Debug)]
@@ -196,7 +235,7 @@ pub struct ComposeAnswer {
     pub env_file: String,
 }
 
-/// Ask `image` for this sandbox as a Compose file: the same run as `run_command`, rendered by the image's own contract,
+/// Ask the image for this sandbox as a Compose file: the same run as `run_command`, rendered by its release's own contract,
 /// with `format_flags` (`--recipe-b64`, `--at-rest-key`, `--host-*`) that only that rendering reads. An image from before
 /// the format refuses its flags or prints a run line instead, which reads as "update first".
 pub fn compose_command(
@@ -206,17 +245,18 @@ pub fn compose_command(
     format_flags: &[String],
     log: &Log,
 ) -> Result<ComposeAnswer> {
-    let args = run_command_argv_as(
+    let mut args = run_command_argv_as(
         request,
         false,
         unsupported,
         &with_base_digest(
             with_env_seed(&[], std::env::var("SANDBOX_MEMORY").ok()),
-            crate::sandbox::identity::base_digest(request.image, request.base_image),
+            identity::base_digest(request.image, request.base_image),
         ),
         "compose",
         format_flags,
     );
+    ask_instead(&mut args, &author(request, log)?);
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let too_old = || {
         crate::util::Fail(format!(
@@ -352,7 +392,7 @@ pub fn unsupported_on_this_host(probes: &[Probe], image: &str) -> Vec<String> {
                 .is_some_and(|runtimes| runtimes.contains(&format!("\"{}\"", probe.target))),
             "device" => std::path::Path::new(&probe.target).exists(),
             other => {
-                crate::ui::warn(&format!(
+                ui::warn(&format!(
                     "this ic does not know the device check {other}, so {} counts as unavailable.",
                     probe.token
                 ));
@@ -360,7 +400,7 @@ pub fn unsupported_on_this_host(probes: &[Probe], image: &str) -> Vec<String> {
             }
         };
         if !satisfied {
-            crate::ui::warn(&format!(
+            ui::warn(&format!(
                 "this device cannot provide {}, so the sandbox starts without it.",
                 probe.token
             ));
@@ -373,6 +413,7 @@ pub fn unsupported_on_this_host(probes: &[Probe], image: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::World;
 
     fn request<'a>(image: &'a str, slug: &'a str) -> RunRequest<'a> {
         RunRequest {
@@ -629,6 +670,114 @@ mod tests {
             ),
             vec!["--device=/dev/nope".to_string()]
         );
+    }
+
+    const BUILD: &str = "intentic-sandbox-env-lab:0123456789ab";
+    const RELEASE: &str = "ghcr.io/intentic/sandbox:stable";
+    const LABEL: &str = "image inspect --format {{index .Config.Labels";
+
+    /// An environment build whose label names the base `sha256:made-on`, and the layers of a newer release. `gone` is
+    /// refused, as an image that is not here.
+    fn shelf(gone: &[&str]) -> World {
+        let world = World::new();
+        for (image, layers) in [
+            (BUILD, r#"["sha256:a","sha256:b","sha256:c"]"#),
+            ("sha256:made-on", r#"["sha256:a","sha256:b"]"#),
+            ("sha256:newer", r#"["sha256:z"]"#),
+        ] {
+            let words = format!("image inspect --format {{{{json .RootFS.Layers}}}} {image}");
+            if gone.contains(&image) {
+                world.docker.refused(&words, "No such image");
+            } else {
+                world.docker.said(&words, layers);
+            }
+        }
+        world.docker.said(LABEL, "sha256:made-on\n");
+        world.docker.said("run -i --rm", r#"["run","-d","img"]"#);
+        world
+    }
+
+    fn build() -> RunRequest<'static> {
+        RunRequest {
+            base_image: RELEASE,
+            ..request(BUILD, "lab")
+        }
+    }
+
+    /// Who was asked how the sandbox is run, and by what name.
+    fn who_was_asked(world: &World) -> Vec<String> {
+        world
+            .docker
+            .ran()
+            .iter()
+            .filter_map(|line| {
+                let (before, _) = line.split_once(" sandbox run-command ")?;
+                before.rsplit(' ').next().map(str::to_string)
+            })
+            .collect()
+    }
+
+    fn run_line(request: &RunRequest) -> Result<Vec<String>> {
+        run_command(request, &[], false, &[], &[], &crate::world::log())
+    }
+
+    #[test]
+    fn an_environment_build_is_run_as_the_release_it_was_made_on_says_and_never_as_it_says_itself()
+    {
+        let world = shelf(&[]);
+        assert_eq!(run_line(&build()).unwrap(), ["run", "-d", "img"]);
+        world
+            .docker
+            .said("run -i --rm", r#"{"compose":"c","envFile":"e"}"#);
+        let answer = compose_command(&build(), &[], &[], &[], &crate::world::log()).unwrap();
+        assert_eq!((answer.compose, answer.env_file), ("c".into(), "e".into()));
+        assert_eq!(who_was_asked(&world), ["sha256:made-on", "sha256:made-on"]);
+        // The question still names the build as what is started.
+        assert_eq!(
+            world
+                .docker
+                .ran_with(&format!("--image {BUILD} --base-image {RELEASE}"))
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_base_that_is_gone_leaves_the_word_to_the_release_its_name_is_now() {
+        let world = shelf(&["sha256:made-on"]);
+        // The name is here, under a newer id.
+        world.docker.said("image inspect", "sha256:newer\n");
+        run_line(&build()).unwrap();
+        assert_eq!(who_was_asked(&world), [RELEASE]);
+    }
+
+    #[test]
+    fn a_label_is_a_line_of_a_recipe_so_it_is_held_to_the_layers() {
+        let world = shelf(&[]);
+        world.docker.said(LABEL, "sha256:newer\n");
+        world
+            .docker
+            .said("image inspect --format {{.Id}}", "sha256:made-on\n");
+        run_line(&build()).unwrap();
+        assert_eq!(who_was_asked(&world), ["sha256:made-on"]);
+    }
+
+    #[test]
+    fn with_no_release_to_ask_nothing_is_run_on_the_builds_own_word() {
+        let world = shelf(&["sha256:made-on", "sha256:newer"]);
+        world
+            .docker
+            .refused("image inspect --format {{.Id}}", "No such image");
+        world.docker.refused("image inspect", "No such image");
+        world.docker.refused("pull", "manifest unknown");
+        let said = run_line(&build()).unwrap_err().0;
+        assert!(said.starts_with(&format!("Nothing changed: {RELEASE}, the release this sandbox's environment is built on, is not on this computer")), "{said}");
+        assert!(who_was_asked(&world).is_empty());
+        assert!(world
+            .docker
+            .ran_with("pull")
+            .iter()
+            .any(|line| line.ends_with(RELEASE)));
     }
 }
 

@@ -19,7 +19,8 @@ log = "0.4"
 portable-pty = "0.9"
 tokio = { version = "1", features = ["macros", "process", "rt", "sync", "time"] }
 # Each terminal's screen as a terminal would hold it, for the snapshot a viewer joining or catching up is drawn from.
-vt100 = "0.16"
+# Without `std`, or vte lets a title that never ends grow for as long as output comes.
+vt100 = { version = "0.18.1", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
@@ -29,6 +30,7 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
     "Win32_System_Threading",
 ] }
 

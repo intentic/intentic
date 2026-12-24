@@ -40,7 +40,7 @@ primary_region = "iad"
     hard_limit = 10000
 
   [[http_service.checks]]
-    # /health is answered by the process itself (src/edge.rs) with no tunnel, no platform call and no disk,
+    # /health is answered by the process itself (src/edge/routes.blood) with no tunnel, no platform call and no disk,
     # so it proves exactly what a load balancer needs to know and nothing that could fail for someone else's
     # reason. Deliberately NOT strict about tunnel count: a machine holding zero tunnels is a machine that was
     # just deployed, not a broken one.

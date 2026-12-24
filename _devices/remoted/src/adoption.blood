@@ -1,0 +1,287 @@
+/// How a machine agent finds and adopts this remoted over the control endpoint (`run --control <endpoint>`), so that
+/// people's terminals and screens outlive the agent restarting (an upgrade, a watchdog kill, a sign-in's handover).
+///
+/// - **The endpoint is its owner's alone**: a Unix socket made 0600 whose peer must run as the same user, or a named pipe
+///   whose access list names only this process's user and refuses remote clients. Only the holder of the environment's lock
+///   (`remoted.claim`) touches its name, so a socket left at the path is a dead remoted's and is replaced.
+/// - **The protocol**: lines of JSON. On every connection remoted first says
+///   `{type: "hello", protocol, accepts, build, pid, startedAt}`. The agent answers `{type: "adopt", protocol}` with a
+///   protocol `accepts` lists, and from then on gets every status line (the stdout ones) and `{type: "log", line}` for each
+///   log record. A newer adopter replaces the older (`{type: "replaced"}`, then closed); a protocol remoted does not accept
+///   is `{type: "refused", reason}`, then closed. `{type: "stop"}` ends remoted as a signal would. Unknown types are
+///   ignored. The hello and `stop` keep their shape in every protocol, so any agent can tell what it found and ask an
+///   incompatible remoted to leave.
+/// - **Unadopted**, remoted leaves after `IDLE_EXIT` with nothing open for a person, and after `ORPHAN_LIMIT` whatever is
+///   open: an agent restarting comes back within seconds, and one gone longer is not showing the person at the computer who
+///   is connected, nor passing their pause on.
+///
+/// `remoted.control.PROTOCOL` moves when a message's meaning changes. `_tools/checks/remoted-protocol.mjs` holds it to the
+/// machine agent's (`_devices/machine/src/device/remote/remoted-control.ts`).
+namespace remoted.adoption
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// Unadopted with nothing open for a person: how long before remoted leaves.
+pub const IDLE_EXIT: u64 = 60 * SECOND
+
+/// Unadopted with something open: how long before remoted leaves anyway.
+pub const ORPHAN_LIMIT: u64 = 600 * SECOND
+
+/// A request line longer than this is not an agent's.
+priv const LINE_MAX: u64 = 64 * 1024
+
+/// What may wait for an agent that is not reading. Past it, log lines are left out; the status is written afresh once
+/// there is room, and says everything the lines it missed did.
+priv const OWED_MAX: u64 = 1024 * 1024
+
+/// An agent holds one connection, and the next one its own while they change places.
+priv const AGENTS_MOST: u64 = 16
+
+priv const HERE: str = "remoted::control"
+
+priv const STOPPED: str = "the machine agent asked it to stop"
+
+pub struct Agent {
+    number: u64
+    stream: reactor.Stream
+    /// What the endpoint had no room for yet.
+    owed: std.bytes.Bytes
+}
+
+pub struct Adoption {
+    /// Agents on the endpoint, the one that adopted remoted among them.
+    agents: Vec<Agent> = []
+    adopter: Option<u64> = .None
+    /// The status as the adopter was last told.
+    lines: remoted.status.Lines = remoted.status.Lines {}
+    /// There is an endpoint, so an unadopted remoted leaves after a while.
+    is_offered: bool = false
+    unadopted_since: u64
+    /// Since when nothing is open for a person.
+    quiet_since: Option<u64>
+    timer: Option<reactor.Timer> = .None
+    started_at: u64 = 0
+}
+
+pub fn Adoption.new(now: u64) -> Adoption { Adoption { unadopted_since: now, quiet_since: .Some(now) } }
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Hello {
+    @jsonx.Json(rename: "type")
+    kind: str
+    protocol: u32
+    accepts: Vec<u32>
+    build: str
+    pid: u32
+    started_at: u64
+}
+
+@derive(jsonx.Json, Copy)
+@jsonx.Json(tag: "type", rename_all: "kebab-case")
+priv enum Ask {
+    Adopt { protocol: u32 }
+    Stop
+}
+
+/// Why the endpoint cannot be had.
+@derive(Eq, Show)
+pub struct Unlistened { pub said: str }
+
+/// Opens the endpoint. This process holds the environment's lock, so whatever is at the path is a dead remoted's.
+pub fn open(mut d: remoted.daemon.Daemon, endpoint: str) needs { remoted.daemon.System } fails { Unlistened } {
+    let is_file: bool = !(std.os.target() is .Windows)
+    if is_file {
+        try { std.sys.Fs.remove(endpoint)? } catch {
+            std.sys.IoError { kind, .. } => if !(kind is .NotFound) { fail Unlistened { said: "$endpoint: ${kind.message()}" } },
+        }
+    }
+    // Longer than a line may be, so a line that is too long is seen whole in one input.
+    let options: reactor.ListenOptions = reactor.ListenOptions { backlog: 16, stream_bytes: 2 * LINE_MAX }
+    try {
+        let _ = d.l.listen(.Local { path: endpoint.clone() }, .Door, options)?
+    } catch {
+        reactor.Failed { kind } => fail Unlistened { said: "$endpoint: ${kind.message()}" },
+    }
+    // Whoever connected before this is asked who it is like everybody else.
+    let owned: i32 = remoted.Build.own_file(endpoint)
+    if owned != 0 { fail Unlistened { said: "$endpoint: ${terminals.system_text(0 - owned)}" } }
+    d.adoption.is_offered = true
+    d.adoption.started_at = remoted.token.now_ms()
+    d.adoption.timer = .Some(d.l.timer(.Unadopted))
+    remoted.log.info(HERE, "control endpoint $endpoint")
+    wait_on(mut d)
+}
+
+/// A connection to the endpoint.
+pub fn on_accepted(mut d: remoted.daemon.Daemon, stream: reactor.Stream) needs { remoted.daemon.System } {
+    if !d.l.is_own_user(stream) || d.adoption.agents.len() >= AGENTS_MOST { return d.l.reset(stream) }
+    let number: u64 = d.number()
+    d.l.rename(stream, .Agent { number })
+    d.adoption.agents.push(Agent { number, stream, owed: std.bytes.Bytes.new() })
+    say(mut d, number, jsonx.encode(Hello {
+        kind: "hello",
+        protocol: remoted.control.PROTOCOL,
+        accepts: remoted.control.ACCEPTS.to_vec(),
+        build: d.status.version.clone(),
+        pid: d.status.pid,
+        started_at: d.adoption.started_at,
+    }))
+}
+
+/// What an agent does. Answers why remoted has to end, when it asks for that.
+pub fn on_agent(mut d: remoted.daemon.Daemon, number: u64, move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) -> Option<str> needs { remoted.daemon.System } {
+    match move event {
+        .Readable { .. } => return listen_to(mut d, number),
+        .Writable { .. } => write_on(mut d, number),
+        .Closed { .. } => {
+            let why: Option<str> = listen_to(mut d, number)
+            gone(mut d, number)
+            return why
+        },
+        _ => {},
+    }
+    .None
+}
+
+priv fn agent(d: remoted.daemon.Daemon, number: u64) -> Option<u64> {
+    for i in 0..d.adoption.agents.len() { if d.adoption.agents[i].number == number { return .Some(i) } }
+    .None
+}
+
+/// Takes the whole lines an agent has sent.
+priv fn listen_to(mut d: remoted.daemon.Daemon, number: u64) -> Option<str> needs { remoted.daemon.System } {
+    let why: Option<str> = .None
+    loop {
+        let .Some(i) = agent(d, number) else { return why }
+        let stream: reactor.Stream = d.adoption.agents[i].stream
+        let input: [u8] = d.l.input(stream)
+        let most: u64 = std.num.min(input.len(), LINE_MAX)
+        let end: u64 = std.bytes.find_byte(input, 0, most, '\n')
+        let is_whole: bool = end < most
+        // The last line counts without its line break.
+        if !is_whole && !(d.l.is_ended(stream) && most < LINE_MAX) {
+            if most == LINE_MAX { gone(mut d, number) }
+            return why
+        }
+        let line: Option<str> = (try std.text.from_utf8_slice(input[0..end])).ok()
+        d.l.skip(stream, if is_whole { end + 1 } else { end })
+        let .Some(said) = line else {
+            gone(mut d, number)
+            return why
+        }
+        if (try jsonx.decode<Ask>(said.trim())).ok() is .Some(ask) {
+            match ask {
+                .Adopt { protocol } => adopt(mut d, number, protocol),
+                .Stop => {
+                    remoted.log.info(HERE, STOPPED)
+                    say(mut d, number, r#"{"type":"stopping"}"#)
+                    why = .Some(STOPPED)
+                },
+            }
+        }
+        if !is_whole {
+            gone(mut d, number)
+            return why
+        }
+    }
+}
+
+priv fn adopt(mut d: remoted.daemon.Daemon, number: u64, protocol: u32) needs { remoted.daemon.System } {
+    let accepts: Vec<u32> = remoted.control.ACCEPTS.to_vec()
+    if !accepts.contains(protocol) {
+        let spoken: str = jsonx.encode(accepts)
+        let reason: str = "this remoted (${d.status.version}) speaks control protocols $spoken, not $protocol"
+        say(mut d, number, jsonx.encode(jsonx.object([("reason", .Str(reason)), ("type", .Str("refused"))])))
+        return gone(mut d, number)
+    }
+    if d.adoption.adopter == .Some(number) { return }
+    remoted.log.info(HERE, "adopted by a machine agent (control protocol $protocol)")
+    // What was logged until now is the older one's.
+    pass_logs(mut d)
+    let older: Option<u64> = d.adoption.adopter
+    d.adoption.adopter = .Some(number)
+    d.adoption.lines = remoted.status.Lines {}
+    if older is .Some(replaced) {
+        say(mut d, replaced, r#"{"type":"replaced"}"#)
+        gone(mut d, replaced)
+    }
+}
+
+/// Lets go of an agent's connection. What it was told last still goes out.
+priv fn gone(mut d: remoted.daemon.Daemon, number: u64) needs { remoted.daemon.System } {
+    let .Some(i) = agent(d, number) else { return }
+    if d.adoption.agents.try_remove(i) is .Some(left) { d.l.close(left.stream) }
+    if d.adoption.adopter != .Some(number) { return }
+    d.adoption.adopter = .None
+    d.adoption.unadopted_since = d.l.now()
+    remoted.log.info(HERE, "the machine agent let go of it; it leaves once nothing is open for ${IDLE_EXIT / SECOND} s, or after ${ORPHAN_LIMIT / SECOND / 60} min unadopted")
+}
+
+/// Writes a line to an agent, or keeps what does not fit for later.
+priv fn say(mut d: remoted.daemon.Daemon, number: u64, line: str) {
+    let .Some(i) = agent(d, number) else { return }
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    bytes.push_str(line)
+    bytes.push_byte('\n')
+    let written: u64 = if d.adoption.agents[i].owed.is_empty() { d.l.write(d.adoption.agents[i].stream, bytes) } else { 0 }
+    if written < bytes.len() { d.adoption.agents[i].owed.push_bytes(bytes.view_of()[written..]) }
+}
+
+priv fn write_on(mut d: remoted.daemon.Daemon, number: u64) {
+    let .Some(i) = agent(d, number) else { return }
+    let owed: std.bytes.Bytes = std.mem.replace(mut d.adoption.agents[i].owed, std.bytes.Bytes.new())
+    if owed.is_empty() { return }
+    let written: u64 = d.l.write(d.adoption.agents[i].stream, owed)
+    if written < owed.len() { d.adoption.agents[i].owed.push_bytes(owed.view_of()[written..]) }
+}
+
+/// Gives the adopter the log's new records. An adopter that does not read misses some.
+pub fn pass_logs(mut d: remoted.daemon.Daemon) {
+    let lines: Vec<str> = remoted.log.taken(d.heard)
+    let .Some(number) = d.adoption.adopter else { return }
+    for line in lines {
+        let .Some(i) = agent(d, number) else { return }
+        if d.adoption.agents[i].owed.len() >= OWED_MAX { return }
+        say(mut d, number, jsonx.encode(jsonx.object([("line", .Str(line.clone())), ("type", .Str("log"))])))
+    }
+}
+
+/// Gives the adopter the status as it stands, once a change has settled and what it was told before is on its way.
+pub fn pass_status(mut d: remoted.daemon.Daemon) {
+    let .Some(number) = d.adoption.adopter else { return }
+    let .Some(i) = agent(d, number) else { return }
+    if !d.adoption.agents[i].owed.is_empty() { return }
+    if d.adoption.lines.is_due(d.status, d.l.now()) { say(mut d, number, remoted.serve.line(d)) }
+}
+
+/// When the adopter's next line is due. One that has yet to read what it was told gets it once it does.
+pub fn line_due(d: remoted.daemon.Daemon) -> Option<u64> {
+    let i: u64 = agent(d, d.adoption.adopter?)?
+    if d.adoption.agents[i].owed.is_empty() { d.adoption.lines.due() } else { .None }
+}
+
+/// When remoted leaves unadopted, and why: it has been idle for long enough, or nobody has adopted it for too long.
+fn leaves_at(a: Adoption) -> Option<(u64, str)> {
+    if !a.is_offered || a.adopter is .Some(_) { return .None }
+    let orphan: u64 = a.unadopted_since + ORPHAN_LIMIT
+    if a.quiet_since is .Some(quiet) {
+        let idle: u64 = std.num.max(a.unadopted_since, quiet) + IDLE_EXIT
+        if idle <= orphan { return .Some((idle, "nobody adopted it and nothing was open")) }
+    }
+    .Some((orphan, "no machine agent adopted it for too long"))
+}
+
+/// Notes whether anything is open, and sets the time remoted leaves at if that stays so.
+pub fn wait_on(mut d: remoted.daemon.Daemon) {
+    let now: u64 = d.l.now()
+    if d.status.busy() { d.adoption.quiet_since = .None } else if d.adoption.quiet_since is .None { d.adoption.quiet_since = .Some(now) }
+    let .Some(timer) = d.adoption.timer else { return }
+    if leaves_at(d.adoption) is .Some((at, _)) { d.l.arm(timer, at.saturating_sub(now)) } else { d.l.disarm(timer) }
+}
+
+/// Its time has come: why remoted leaves, unless something has changed.
+pub fn on_unadopted(d: remoted.daemon.Daemon) -> Option<str> {
+    let .Some((at, why)) = leaves_at(d.adoption) else { return .None }
+    if d.l.now() >= at { .Some(why) } else { .None }
+}

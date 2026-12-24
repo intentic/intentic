@@ -1,0 +1,140 @@
+/// What one viewer has yet to be sent: filled by its terminal, emptied by whoever carries it to the viewer. A viewer that
+/// falls `OUTBOX_HIGH` behind drops everything after that, and once what it was being sent is gone it is drawn a fresh
+/// snapshot instead of the backlog.
+namespace terminals.outbox
+
+/// Past this much queued for one viewer, its output is dropped until it drains and takes a fresh snapshot.
+pub const OUTBOX_HIGH: u64 = 1024 * 1024
+
+@derive(Copy, Eq, Show)
+priv enum Delivery {
+    Live
+    /// Fell behind: everything is dropped until the carrier has drained.
+    Stalled
+    /// Drained, and the carrier was told to ask for a snapshot.
+    Resyncing
+}
+
+/// How a terminal ended.
+@derive(Eq, Show)
+pub struct Ended { pub code: i32, pub reason: Option<str> }
+
+pub struct Outbox {
+    /// What is queued is from `at` on.
+    priv bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv at: u64 = 0
+    priv delivery: Delivery = Delivery.Live
+    priv ended: Option<Ended> = Option.None
+    priv grid: Option<(u16, u16)> = Option.None
+    /// What runs in front of the shell, none at its prompt, and how many queued bytes go before it: it is sent where it
+    /// was said, after the output (a snapshot) queued ahead of it.
+    priv front: Option<Option<str>> = Option.None
+    priv ahead: u64 = 0
+}
+
+/// What is taken from an outbox next.
+@derive(Eq, Show)
+pub enum Taken {
+    Grid { cols: u16, rows: u16 }
+    Bytes(Vec<u8>)
+    /// What runs in front of the shell, none at its prompt.
+    Foreground(Option<str>)
+    /// Drained after a stall: the carrier asks the terminal for a snapshot.
+    Resync
+    /// Told again by every `take` from then on.
+    Ended(Ended)
+    Nothing
+}
+
+pub fn Outbox.new() -> Outbox { Outbox {} }
+
+fn Outbox.len(o: Outbox) -> u64 { o.bytes.len() - o.at }
+
+/// The program's output, for a viewer that is keeping up.
+pub fn Outbox.output(mut o: Outbox, bytes: [u8]) {
+    if o.delivery != .Live { return }
+    if o.len() + bytes.len() > OUTBOX_HIGH {
+        o.drop_bytes()
+        o.delivery = .Stalled
+        return
+    }
+    if o.at > 0 && o.at * 2 >= o.bytes.len() {
+        // What was taken makes room before the buffer grows.
+        let left: u64 = o.len()
+        o.bytes.copy_within(0, o.at, left)
+        o.bytes.truncate(left)
+        o.at = 0
+    }
+    o.bytes.push_bytes(bytes)
+}
+
+/// A snapshot replaces whatever was queued: it draws the screen as it stands at the moment it was cut.
+pub fn Outbox.snapshot(mut o: Outbox, move snapshot: std.bytes.Bytes) {
+    o.drop_bytes()
+    o.bytes = move snapshot
+    o.delivery = .Live
+}
+
+/// The bytes that what runs in front was to follow are gone: it goes first.
+priv fn Outbox.drop_bytes(mut o: Outbox) {
+    o.bytes = std.bytes.Bytes.new()
+    o.at = 0
+    o.ahead = 0
+}
+
+/// What runs in front changed (or a viewer joined): sent after what is queued now. A newer one replaces one not yet
+/// sent, in its place.
+pub fn Outbox.foreground(mut o: Outbox, command: Option<str>) {
+    if o.front is .None { o.ahead = o.len() }
+    o.front = .Some(command.clone())
+}
+
+pub fn Outbox.grid(mut o: Outbox, cols: u16, rows: u16) { o.grid = .Some((cols, rows)) }
+
+/// The first end is the one that is told.
+pub fn Outbox.end(mut o: Outbox, ended: Ended) {
+    if o.ended is .None { o.ended = .Some(ended.clone()) }
+}
+
+/// The grid first, so that output drawn for a new size never overtakes its announcement. Then at most `most` bytes, and
+/// the end once everything before it is taken.
+pub fn Outbox.take(mut o: Outbox, most: u64) -> Taken {
+    if o.grid is .Some((cols, rows)) {
+        o.grid = .None
+        return .Grid { cols, rows }
+    }
+    let length: u64 = if o.len() < most { o.len() } else { most }
+    if o.front is .Some(command) {
+        if o.ahead == 0 {
+            let said: Option<str> = command.clone()
+            o.front = .None
+            return .Foreground(said)
+        }
+        if o.ahead < length { length = o.ahead }
+        o.ahead -= length
+    }
+    if o.len() > 0 {
+        if length == o.bytes.len() {
+            let all: std.bytes.Bytes = std.mem.take(mut o.bytes)
+            return .Bytes(std.bytes.Bytes.into_vec(move all))
+        }
+        let part: Vec<u8> = o.bytes.view_of()[o.at..o.at + length].to_vec()
+        o.at += length
+        if o.at == o.bytes.len() {
+            o.bytes.clear()
+            o.at = 0
+        }
+        return .Bytes(move part)
+    }
+    if o.ended is .Some(ended) { return .Ended(ended.clone()) }
+    if o.delivery == .Stalled {
+        o.delivery = .Resyncing
+        return .Resync
+    }
+    .Nothing
+}
+
+/// Whether `take` has something to give.
+pub fn Outbox.has_more(o: Outbox) -> bool {
+    o.grid is .Some(_) || o.front is .Some(_) || o.len() > 0 || o.ended is .Some(_) || o.delivery == .Stalled
+}

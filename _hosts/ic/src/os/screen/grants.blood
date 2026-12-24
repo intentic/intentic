@@ -1,0 +1,225 @@
+/// The owner's word on this machine's screen: which sandboxes may draw there and whose windows act as the owner's own
+/// apps, and the folder each sandbox's socket goes in. The service ([[ic.os.screen.serve]]), the verbs and the run policy
+/// ([[ic.os.policy.desktop]]) all read it here.
+namespace ic.os.screen
+
+/// The folders between the session's runtime folder and a sandbox's own. The folder, rather than its socket, is mounted
+/// into a sandbox: a listener replaced after a sway restart then reaches containers already running. Only
+/// security-context listeners ever go here, never sway's own socket.
+const BELOW_SESSION: [str; 2] = ["intentic", "screen"]
+
+/// The `intentic` user's runtime folder.
+fn session_folder(paths: ic.os.Paths) -> str needs { std.sys.Env, std.sys.Fs } {
+    paths.at("/run/user/${ic.os.tool.intentic_uid()}")
+}
+
+/// Where every sandbox's folder is, and the service's lock and status.
+fn root(paths: ic.os.Paths) -> str needs { std.sys.Env, std.sys.Fs } {
+    let path = session_folder(paths)
+    for name in BELOW_SESSION { path = ic.files.join(path, name) }
+    path
+}
+
+fn grants_file(paths: ic.os.Paths) -> str { paths.at("/var/lib/intentic-os/screen-allowed.json") }
+
+/// A slug can never choose a directory outside this sandbox's own mount.
+pub fn directory(paths: ic.os.Paths, slug: str) -> str needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) {
+        fail ic.Fail { said: "${std.text.fmt_quoted(slug)} is not a sandbox slug; no screen directory was made." }
+    }
+    ic.files.join(root(paths), slug)
+}
+
+/// Whether a container runtime lets a Unix socket from the host cross into the sandbox: not Kata's microVM, where it
+/// would take waypipe over vsock, which is not built. The one answer both the run policy and the service use.
+pub fn shares_sockets(runtime: str) -> bool { !runtime.starts_with("kata") }
+
+/// The owner's word on this screen, as screen-allowed.json keeps it: `{"allowed": [slug…], "denied": [slug…], "trusted":
+/// [slug…]}`. The default, with no file yet, lets every sandbox draw and trusts none.
+@derive(Eq, Show)
+pub struct Grants {
+    /// Those the owner let draw by name. None needs that to draw ([[Grants.draws]]); it says who the owner expects
+    /// windows from, and an ic from before the default lets exactly these draw.
+    allowed: std.BTreeSet<str> = std.BTreeSet.new<str>()
+    /// Those that may not.
+    denied: std.BTreeSet<str> = std.BTreeSet.new<str>()
+    /// Those whose windows act as the owner's own apps: always a part of `allowed`.
+    trusted: std.BTreeSet<str> = std.BTreeSet.new<str>()
+    /// The file is there and could not be read, so whom it denied is not known: none draws.
+    unread: bool = false
+}
+
+/// Whether this sandbox may draw, trusted or not: what gets it a socket, and the GPU.
+pub fn Grants.draws(grants: Grants, slug: str) -> bool {
+    !grants.unread && !grants.denied.contains(slug) && ic.sandbox.is_slug(slug)
+}
+
+/// The slugs of the list at `path` in `held`: what is no slug is left out, and what is no list has none.
+pub fn slugs_at(held: std.json.Value, path: str) -> std.BTreeSet<str> {
+    let slugs = std.BTreeSet.new<str>()
+    for one in ic.json.list(held, path) {
+        if one.as_str() is .Some(slug) && ic.sandbox.is_slug(slug) { let _ = slugs.insert(slug.clone()) }
+    }
+    slugs
+}
+
+/// The sandboxes denied this screen, and those the owner lets draw by name or trusts. A list that cannot be read, or is
+/// not one, lets none draw; a file from before the tier (no `trusted`) trusts none; a slug trusted but not allowed is not
+/// trusted.
+fn grants_in(move text: Option<std.json.Value>) -> Grants {
+    let unread = Grants { unread: true }
+    let .Some(held) = text else { return unread }
+    if !held.is_object() { return unread }
+    for key in ["/allowed", "/denied", "/trusted"] {
+        if ic.json.find(held, key) is .Some(value) && !value.is_array() { return unread }
+    }
+    let denied = slugs_at(held, "/denied")
+    let allowed = std.BTreeSet.new<str>()
+    for slug in slugs_at(held, "/allowed").to_vec_cloned() {
+        if !denied.contains(slug) { let _ = allowed.insert(slug.clone()) }
+    }
+    let trusted = std.BTreeSet.new<str>()
+    for slug in slugs_at(held, "/trusted").to_vec_cloned() {
+        if allowed.contains(slug) { let _ = trusted.insert(slug.clone()) }
+    }
+    Grants { allowed, denied, trusted }
+}
+
+/// What screen-allowed.json holds for `grants`. `allowed` whole, the trusted among them: an ic from before the default or
+/// the tier reads that list alone, and lets those draw.
+fn grants_text(grants: Grants) -> str {
+    let body = ic.json.object([
+        ("allowed", ic.json.strings(grants.allowed.to_vec_cloned())),
+        ("denied", ic.json.strings(grants.denied.to_vec_cloned())),
+        ("trusted", ic.json.strings(grants.trusted.to_vec_cloned())),
+    ])
+    "${jsonx.encode(body)}\n"
+}
+
+pub fn grants(paths: ic.os.Paths) -> Grants needs { std.sys.Fs } {
+    match ic.files.read(grants_file(paths)) {
+        .Text { text } => grants_in(ic.json.parse(text)),
+        .Absent => Grants {},
+        .Unreadable { .. } => grants_in(.None),
+    }
+}
+
+/// Makes the folder `slug`'s socket goes in, and those above it, the `intentic` user's own and nobody else's. Called
+/// before `docker run`, even when sway has not started yet: connect and recreate can run as root, and Docker must never
+/// get to create a root-owned mount source for us.
+pub fn prepare_directory(paths: ic.os.Paths, slug: str) -> str
+    needs { ic.os.kernel.Kernel, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let directory = directory(paths, slug)?
+    let below = BELOW_SESSION[..].to_vec()
+    below.push(slug.clone())
+    prepare(paths, below)?
+    directory
+}
+
+/// [[prepare_directory]] for the folder they are all in.
+fn prepare_root(paths: ic.os.Paths) needs { ic.os.kernel.Kernel, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    prepare(paths, BELOW_SESSION)?
+}
+
+priv fn prepare(paths: ic.os.Paths, below: [str])
+    needs { ic.os.kernel.Kernel, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let hand = ic.os.kernel.Hand.Always { user: ic.os.tool.intentic_uid() }
+    try { ic.os.kernel.Kernel.private_folders(session_folder(paths), below, hand)? } catch {
+        unmade => fail ic.Fail {
+            said: match unmade.step {
+                .Make | .Write | .Replace | .Open => "Could not make ${unmade.path}: ${unmade.why()}.",
+                .NotAFolder => "${unmade.path} must be a directory, not a link.",
+                .Secure | .Give => "Could not give ${unmade.path} to intentic: ${unmade.why()}.",
+            },
+        },
+    }
+}
+
+/// What the owner says of one sandbox on this screen.
+@derive(Copy, Eq, Show)
+pub enum Leave {
+    /// It may not draw (`deny`).
+    None,
+    /// It may draw, as an ordinary sandbox: amber frame, no keyboard as it opens, never fullscreen (`allow`).
+    Ordinary,
+    /// It may draw, as the owner's own apps (`allow --trusted`).
+    Trusted,
+}
+
+/// The grants after `leave` for `slug`; a list nobody could read starts again from it.
+fn granted(before: Grants, slug: str, leave: Leave) -> Grants {
+    let after = before.clone()
+    after.unread = false
+    if leave is .None {
+        let _ = after.allowed.remove(slug)
+        let _ = after.denied.insert(slug.clone())
+    } else {
+        let _ = after.allowed.insert(slug.clone())
+        let _ = after.denied.remove(slug)
+    }
+    if leave is .Trusted { let _ = after.trusted.insert(slug.clone()) } else { let _ = after.trusted.remove(slug) }
+    after
+}
+
+/// Whether this run came from an agent's command, by the mark the machine agent puts on each (the machine's
+/// tools/shell.ts `AGENT_COMMAND_ENV`): what refuses every grant only the owner gives. A hint rather than a boundary (a
+/// command can unset it), which keeps an agent that means well from granting trust the owner never gave: the agent's own
+/// tools hold no screen verb, and its shell refuses this one before it runs.
+pub fn from_an_agent() -> bool needs { std.sys.Env } { std.sys.Env.var("INTENTIC_AGENT_COMMAND") == .Some("1") }
+
+const OWNER_ONLY: str = "Only the owner can let a sandbox's windows act as their own apps: in System settings, Windows, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves."
+
+/// What the owner is told after `leave`, given what held before and whether the sandbox runs now.
+fn told(slug: str, before: Grants, leave: Leave, running: bool) -> Vec<str> {
+    let was_allowed = before.draws(slug)
+    let was_trusted = before.trusted.contains(slug)
+    let said = [match leave {
+        .None => "$slug may no longer show windows on this computer's screen; any it has open are closed.",
+        .Ordinary => "$slug may show windows on this computer's screen, each in an amber frame with its name.",
+        .Trusted => "$slug's windows act as your own apps on this computer's screen: they open ready to type into, may fill the screen, and have no amber frame. Ctrl+Alt+Delete always brings back the bar and takes any window out of full screen.",
+    }]
+    if leave is .Ordinary && was_trusted {
+        said.push("The windows it has open now close; opened again, they wear the frame.")
+    }
+    if leave is .Trusted && was_allowed && !was_trusted && running {
+        said.push("Windows it already shows keep the frame until the app showing them is started again.")
+    }
+    if !(leave is .None) && !was_allowed && running {
+        // The render nodes go on the run line, read when it is built (ic.os.policy.desktop).
+        said.push(
+            "$slug is running: it gets this computer's graphics card once a recreate gives it one (ic sandbox update $slug).",
+        )
+    }
+    said
+}
+
+/// `ic os screen allow [--trusted]|deny <slug>`: the owner's word on whether a sandbox may draw, and whether its windows
+/// act as their own apps. Taken up by the running service within a few seconds: a socket opens, is registered again
+/// under the other tier, or closes along with every window the sandbox has open.
+pub fn set_allowed(slug: str, leave: Leave) needs { ic.Device } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: "${std.text.fmt_quoted(slug)} is not a sandbox slug." } }
+    if leave is .Trusted && from_an_agent() { fail ic.Fail { said: OWNER_ONLY } }
+    let paths = ic.os.Paths.here()
+    // Denying needs no sandbox there: one not made yet can be denied before it draws.
+    let running = false
+    if !(leave is .None) {
+        let there = ic.sandbox.listing.seen()?.filter({ one => one.slug == slug })
+        if there.is_empty() { fail ic.Fail { said: "There is no sandbox called $slug on this computer." } }
+        running = there[0].running
+    }
+    let before = Grants {}
+    ic.os.changing(grants_file(paths), { =>
+        before = grants(paths)
+        let after = granted(before, slug, leave)
+        if after == before { .None } else { .Some(grants_text(after)) }
+    })?
+    say(told(slug, before, leave, running))
+}
+
+/// A verdict, and what else the owner should know of it.
+pub fn say(said: [str]) needs { ic.ui.Screen } {
+    for i in 0..said.len() { if i == 0 { ic.ui.Screen.done(said[i]) } else { ic.ui.Screen.note(said[i]) } }
+}

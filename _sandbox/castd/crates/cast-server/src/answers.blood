@@ -1,0 +1,190 @@
+/// The bodies of the control endpoints' answers. Their fields are in the order the alphabet has them.
+namespace cast.server
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Health { pub height: u32, pub ok: bool, pub session: str, pub viewers: u64, pub width: u32 }
+
+/// A size, as `/geometry` says one.
+@derive(jsonx.Json, Copy)
+struct Sized { pub height: u32, pub width: u32 }
+
+@derive(jsonx.Json, Copy)
+struct Pinned { pub height: u32, pub scale: f64, pub width: u32 }
+
+@derive(jsonx.Json, Copy)
+struct Region { pub h: u32, pub w: u32, pub x: u32, pub y: u32 }
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Geometry {
+    pub codec: str
+    pub crop: Option<Region>
+    pub encoder: str
+    /// The platform resizes the toplevels that covered the screen with it, as a window manager would.
+    pub fits_windows: bool
+    pub height: u32
+    pub max: Option<Sized>
+    pub min: Option<Sized>
+    pub pinned: Option<Pinned>
+    pub resizable: bool
+    pub scale: f64
+    pub screen: Sized
+    pub width: u32
+}
+
+@derive(jsonx.Json, Copy)
+struct Applied { pub applied: bool, pub height: u32, pub ok: bool, pub width: u32 }
+
+@derive(jsonx.Json)
+struct Cropped { pub applied: bool, pub crop: Region, pub ok: bool }
+
+@derive(jsonx.Json, Copy)
+struct Dropped { pub dropped: u64, pub ok: bool }
+
+@derive(jsonx.Json, Copy)
+struct Started { pub id: u64, pub max_seconds: u64 }
+
+@derive(jsonx.Json)
+struct Written { pub bytes: u64, pub file: str }
+
+@derive(jsonx.Json)
+struct Wrong { pub error: str }
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Stats {
+    pub bytes: u64
+    pub captured: u64
+    pub convert_us_total: u64
+    pub damage_wait_us_total: u64
+    pub encode_us_total: u64
+    pub encoded: u64
+    pub encoder: str
+    pub flow_blocked: u64
+    pub fps: u32
+    pub grab_us_total: u64
+    pub keyframes: u64
+    pub local_steering: bool
+    pub lossless: u64
+    pub lossless_bytes: u64
+    pub pack_us_total: u64
+    pub packed: u64
+    pub packed_bytes: u64
+    pub paintovers: u64
+    pub photo_tiles: u64
+    pub refines: u64
+    pub send_lat_us_total: u64
+    pub skipped: u64
+    pub target_kbps: u32
+    pub viewers: Vec<Watcher>
+}
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Watcher {
+    pub decode_us: u32
+    pub delivered_kbps: u64
+    pub display_hz: u32
+    pub exact: bool
+    pub id: u64
+    pub inflight: u64
+    pub internal: bool
+    pub local: bool
+    pub oldest_ms: u64
+    pub queue_ms: u64
+    pub queued: u64
+    pub read_only: bool
+    pub rtt_ms: u32
+    pub skipping: bool
+    pub steering: bool
+    pub video: bool
+}
+
+priv fn sized(s: cast.geometry.Size) -> Sized { Sized { height: s.h, width: s.w } }
+
+fn Region.of(r: cast.geometry.Rect) -> Region { Region { h: r.h, w: r.w, x: r.x, y: r.y } }
+
+fn Geometry.of(hub: cast.hub.Hub) -> Geometry {
+    let p: cast.hub.Picture = hub.picture()
+    let resizable: bool = p.limits is .Some(_)
+    Geometry {
+        codec: p.codec.clone(),
+        crop: p.crop.map({ move r => Region.of(r) }),
+        encoder: p.encoder.clone(),
+        fits_windows: resizable,
+        height: p.size.h,
+        max: p.limits.map({ move l => sized(l.max) }),
+        min: p.limits.map({ move l => sized(l.min) }),
+        pinned: p.pinned.map({ move w => Pinned { height: w.height, scale: w.scale, width: w.width } }),
+        resizable,
+        scale: p.scale,
+        screen: sized(p.screen),
+        width: p.size.w,
+    }
+}
+
+fn Stats.of(hub: cast.hub.Hub) -> Stats needs { std.sys.Clock } {
+    let c: cast.hub.Counts = hub.counts.with({ mut c => c.clone() })
+    let p: cast.hub.Picture = hub.picture()
+    let viewers: Vec<Watcher> = []
+    for f in hub.figures() { viewers.push(Watcher.of(f, p.steering)) }
+    Stats {
+        bytes: c.bytes, captured: c.captured, convert_us_total: c.convert_us, damage_wait_us_total: c.damage_wait_us,
+        encode_us_total: c.encode_us, encoded: c.encoded, encoder: p.encoder.clone(), flow_blocked: c.flow_blocked, fps: p.fps,
+        grab_us_total: c.grab_us, keyframes: c.keyframes, local_steering: p.local_steering, lossless: c.lossless,
+        lossless_bytes: c.lossless_bytes, pack_us_total: c.pack_us, packed: c.packed, packed_bytes: c.packed_bytes,
+        paintovers: c.paintovers, photo_tiles: c.photo_tiles, refines: c.refines, send_lat_us_total: c.send_lat_us,
+        skipped: c.skipped, target_kbps: p.target_kbps, viewers,
+    }
+}
+
+priv fn Watcher.of(f: cast.viewer.Figures, steering: u64) -> Watcher {
+    Watcher {
+        decode_us: f.decode_us, delivered_kbps: whole(f.delivered_kbps), display_hz: f.display_hz, exact: f.exact, id: f.id,
+        inflight: f.inflight, internal: f.who.internal, local: f.who.local, oldest_ms: whole(f.oldest_ms),
+        queue_ms: whole(f.queue_ms), queued: f.queued, read_only: f.who.read_only, rtt_ms: f.trip_ms, skipping: f.skipping,
+        steering: f.id == steering, video: f.watching,
+    }
+}
+
+/// The whole part, and 0 for what is below it or is no number.
+priv fn whole(x: f64) -> u64 { if x >= 0.0 && x < 1.0e15 { x.trunc().to_u64() } else { 0 } }
+
+/// An answer with its body, ready to go.
+struct Reply {
+    pub status: u16
+    /// Its content type.
+    pub kind: str
+    /// Whether it leaves out that no cache may keep it.
+    pub is_kept: bool
+    /// A screenshot's `x-castd-seq`: `/wait?change&since=` counts changes after it.
+    pub seq: Option<u64>
+    /// What a browser calls the file.
+    pub name: str
+    pub body: Vec<u8>
+}
+
+fn json(status: u16, body: str) -> Reply {
+    let bytes: [u8] = body
+    Reply { status, kind: "application/json", is_kept: false, seq: .None, name: "", body: bytes.to_vec() }
+}
+
+fn wrong(status: u16, error: str) -> Reply { json(status, jsonx.encode(Wrong { error: error.clone() })) }
+
+/// Answers the request at hand on `stream`. Nothing happens when its client has left.
+fn send<T: Copy + std.Storable, M: std.Portable>(mut l: reactor.Loop<T, M>, stream: reactor.Stream, r: Reply) {
+    let answer: reactor.http1.Response = reactor.http1.Response.new(r.status)
+    let _ = try answer.headers.add("content-type", r.kind)
+    if !r.is_kept { let _ = try answer.headers.add("cache-control", b"no-store") }
+    if !r.name.is_empty() { let _ = try answer.headers.add("content-disposition", "inline; filename=\"${r.name}\"") }
+    if r.seq is .Some(seq) { let _ = try answer.headers.add("x-castd-seq", "$seq") }
+    let _ = l.reply(stream, answer, r.body)
+}
+
+/// Answers with a status alone, and the methods the path takes when it is a 405.
+fn empty<T: Copy + std.Storable, M: std.Portable>(mut l: reactor.Loop<T, M>, stream: reactor.Stream, status: u16, allow: str) {
+    let answer: reactor.http1.Response = reactor.http1.Response.new(status)
+    if !allow.is_empty() { let _ = try answer.headers.add("allow", allow) }
+    let _ = l.reply(stream, answer, b"")
+}

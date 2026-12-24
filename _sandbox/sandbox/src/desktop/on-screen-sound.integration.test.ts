@@ -8,7 +8,7 @@ import { z } from "zod";
 import { SCREEN_SINK } from "../hosts/audio/pulse/audio-pulse.js";
 
 // on-screen points the apps it starts at the sandbox's screen sink only while the host reads that sink's FIFO
-// (ic's os/screen/sound.rs, or on Windows its engine/screen.rs) and the sandbox's PulseAudio answers. A private fixture
+// (ic's os/screen/sound.blood, or on Windows its engine/screen.blood) and the sandbox's PulseAudio answers. A private fixture
 // stands in for every mount.
 const SCRIPT = join(packageRoot(import.meta.url), "bin", "on-screen");
 const dir = mkdtempSync(join(tmpdir(), "on-screen-sound-test-"));

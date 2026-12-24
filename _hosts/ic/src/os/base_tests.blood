@@ -1,0 +1,138 @@
+namespace ic.os.base
+
+/// Makes the test's machine one that runs Intentic OS's own system, which answers `replies` to these requests.
+fn scripted(replies: [(base.Request, base.Reply)]) needs { Replies, std.sys.Env, std.sys.Fs } {
+    ic.fake.file(ic.os.Paths.here().at(base.STATUS_SOCKET), "")
+    for (request, reply) in replies { Replies.answers(std.json.encode(request), base.reply_text(reply)) }
+}
+
+/// Where a machine stands: `slots` as (name, version, hash, running, next), a slot with no version empty.
+fn standing(slots: [(str, str, str, bool, bool)], waiting: str) -> base.StatusReply {
+    let held: Vec<base.Slot> = []
+    for (name, version, hash, running, next) in slots {
+        let release: Option<base.Release> = if version.len() == 0 { .None } else { .Some(released(version)) }
+        held.push(base.Slot { name: name.clone(), release, hash: hash.clone(), running, next })
+    }
+    base.StatusReply {
+        release: released("1.0"), booted: "aa", slots: held, image: "/dev/dm-0", blocks: 0, trial: false, installed: true,
+        guard: "chip", locked: false, installing: .None, failed: "", waiting: waiting.clone(), secureBoot: true, upMs: 1,
+    }
+}
+
+/// A release of this image's edition.
+fn released(version: str) -> base.Release {
+    base.Release {
+        name: "Intentic OS", edition: "desktop", version: version.clone(), channel: "stable",
+        repository: "https://intentic.dev/os/system",
+    }
+}
+
+fn link(name: str, kind: str, address: str, network: str, signal: u64) -> base.Link {
+    base.Link { name: name.clone(), kind: kind.clone(), up: true, address: address.clone(), gateway: "", dns: [], network: network.clone(), signal }
+}
+
+fn said<T>(result: Result<T, ic.Fail>) -> str { if result is .Err(e) { e.said.clone() } else { "" } }
+
+test "a cable comes before wifi and a link without an address is none" {
+    let cable = link("eth0", "ethernet", "10.0.0.5/24", "", 0)
+    let wifi = link("wlan0", "wifi", "10.0.0.6/24", "Home Fiber", 72)
+    assert network_value(base.NetworkReply { links: [wifi.clone(), cable.clone()], online: true })
+        == ic.fake.json(r#"{"connected":true,"kind":"ethernet","name":"eth0","signal":null}"#)
+    assert network_value(base.NetworkReply { links: [wifi.clone()], online: true })
+        == ic.fake.json(r#"{"connected":true,"kind":"wifi","name":"Home Fiber","signal":72}"#)
+    let waiting = wifi.clone()
+    waiting.address = ""
+    let down = cable.clone()
+    down.up = false
+    assert network_value(base.NetworkReply { links: [waiting, down], online: false })
+        == ic.fake.json(r#"{"connected":false,"kind":"none","name":null,"signal":null}"#)
+}
+
+test "zones and their other names come out of the database" {
+    let text = "# version 2026b\nR A 1916 o - Jun 14 23s 1 S\nZ Europe/Warsaw 1:24 - LMT 1880\n1:24 - WMT 1915 Au 5\nZ America/New_York -4:56:2 - LMT 1883\nL America/New_York US/Eastern\n"
+    assert zone_names(text) == ["America/New_York", "Europe/Warsaw", "US/Eastern", "UTC"]
+    assert zone_names("Z\nL one\nZone Europe/Paris\n") == ["UTC"]
+}
+
+test "a question goes to the socket anybody may ask on and an order to the owners" {
+    provide { System.Scripted, std.sys.Env.Test, std.sys.MemFs } {
+        assert !here()
+        scripted([(.Status, .Status(standing([], ""))), (.Restart, .Done), (.Wifi { scan: true }, .Refused { why: "there is no Wi-Fi" })])
+        assert here()
+        assert status()?.release.version == "1.0"
+        tell(.Restart, std.time.seconds(1))?
+        assert said(try wifi(std.time.seconds(1))) == "there is no Wi-Fi."
+        assert Replies.heard() == [("status", "\"Status\""), ("owner", "\"Restart\""), ("owner", r#"{"Wifi":{"scan":true}}"#)]
+    }
+}
+
+test "an answer that is none says so and never repeats what it held" {
+    provide { System.Scripted, std.sys.Env.Test, std.sys.MemFs } {
+        Replies.answers("\"RecoveryKey\"", "{\"RecoveryKey\":{\"key\":\"fhcd-cbtb")
+        let broken = said(try ask(.RecoveryKey, std.time.seconds(1)))
+        assert broken.starts_with("the system answered what is not JSON: ") && !broken.contains("fhcd")
+        assert said(try status()) == "the system did not answer: Connection refused (os error 111)"
+        Replies.answers("\"Status\"", "\"Done\"")
+        assert said(try status()) == "the system answered something else than Status"
+        Replies.answers("\"Network\"", r#"{"Network":{"links":4}}"#)
+        assert said(try network()).starts_with("the system's Network could not be read: ")
+        // It opened it, and where is what this is for.
+        Replies.answers(r#"{"OpenDrive":{"device":"/dev/sda1"}}"#, "\"Done\"")
+        assert said(try open_drive("/dev/sda1", std.time.seconds(1))) == "the system opened /dev/sda1 but did not say where."
+    }
+}
+
+test "the clock is what the base wrote down" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        assert clock() == ic.fake.json(r#"{"synced":false,"timezone":"UTC"}"#)
+        ic.fake.file("/var/lib/os/timezone", "Europe/Warsaw\n")
+        ic.fake.file("/run/os/clock.json", r#"{"synced":true}"#)
+        assert clock() == ic.fake.json(r#"{"synced":true,"timezone":"Europe/Warsaw"}"#)
+    }
+}
+
+/// Answers one asker after another: a whole answer, one in pieces that never ends, and one that is too long.
+fn answer_three(listener: std.os.Fd) needs { std.sys.Clock, std.sys.Net, std.sys.Unix } {
+    for turn in 0..3 {
+        let .Ok(asker) = try std.sys.Unix.accept(listener) else { return }
+        let line = std.bytes.Bytes.new()
+        let _ = try std.sys.Net.recv(asker, mut line)
+        if turn == 0 {
+            let _ = try std.sys.Net.send(asker, std.bytes.of_str("{\"Echo\":"))
+            let _ = try std.sys.Net.send(asker, line.view_of())
+            let _ = try std.sys.Net.send(asker, std.bytes.of_str("}\n"))
+        } else if turn == 1 {
+            // Something keeps coming, so no single wait is ever too long.
+            for _ in 0..200 {
+                if (try std.sys.Net.send(asker, [' '])).is_err() { break }
+                std.sys.Clock.sleep(std.time.millis(20))
+            }
+        } else {
+            let much: Vec<u8> = Vec.filled(1 << 16, 'x')
+            for _ in 0..64 { if (try std.sys.Net.send(asker, much)).is_err() { break } }
+        }
+        std.sys.Net.close_quiet(move asker)
+    }
+}
+
+test "the base is asked over its socket and an answer has one end and one size" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, std.tasks.PoolTasks, System.Live } {
+        let dir = std.r#test.TempDir.with_prefix("ic-base")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("status.sock")?
+        assert (try System.asked(path, "\"Status\"\n", std.time.seconds(1))) is .Err(Unheard.Broken { .. })
+        let listener = std.sys.Unix.listen(path, 4)?
+        defer std.sys.Net.close_quiet(move listener)
+        scope {
+            let base = fork { answer_three(listener) }
+            let whole = try System.asked(path, "\"Status\"\n", std.time.seconds(20))
+            let slow = try System.asked(path, "1\n", std.time.millis(300))
+            let long = try System.asked(path, "2\n", std.time.seconds(20))
+            std.tasks.Task.join_ok(move base)
+            assert whole == .Ok("{\"Echo\":\"Status\"\n}\n")
+            assert slow == .Err(Unheard.Late)
+            assert long == .Err(Unheard.TooLong)
+        }
+    }
+}

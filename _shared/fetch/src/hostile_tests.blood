@@ -1,0 +1,159 @@
+/// Input nobody would send in good faith. A failure is fine, a trap is not, and it never matters how the bytes were cut.
+namespace fetch
+
+const WORDS: [str; 44] = [
+    "HTTP/1.1 200 OK\r\n", "HTTP/1.0 302 Found\r\n", "HTTP/1.1 ", "Content-Length: ", "Transfer-Encoding: chunked\r\n", "Connection: close\r\n",
+    "\r\n", "\r\n\r\n", "\n", "\r", ":", " ", "\t", "\0", ",", ";", "0", "5", "18446744073709551615", "ffffffffffffffff", "5\r\nhello\r\n", "0\r\n\r\n",
+    "a", "é", "\u{feff}", "data: ", "data", "event: x\n", "id: 7\n", "http://", "HTTPS://", "//", "/", "..", "../", "./", "?", "#", "@", "[::1]", "[", "]", "user:p", "%",
+]
+
+/// Up to `most` of the words above, now and then with a byte of their own among them.
+fn jumble(mut rng: std.rand.Rng, most: u64) -> Vec<u8> {
+    let bytes: Vec<u8> = []
+    for _ in 0..rng.below(most + 1) {
+        if rng.below(8) == 0 { bytes.push(rng.below(256).to_u8()) } else { bytes.append_copy(std.bytes.of_str(WORDS[rng.below(WORDS.len)])) }
+    }
+    bytes
+}
+
+/// What a chunked body comes to when it arrives in pieces of up to `most` bytes, and `limit` bytes are asked for each time.
+fn unchunked(bytes: [u8], mut rng: std.rand.Rng, most: u64, limit: u64) -> (Vec<u8>, bool, Option<Error>) {
+    let chunks = Chunks {}
+    let body = std.bytes.Bytes.new()
+    let waiting: Vec<u8> = []
+    let at: u64 = 0
+    loop {
+        let before = body.len()
+        let used: u64 = match (try chunks.take(waiting, mut body, limit)) {
+            .Ok(used) => used,
+            .Err(why) => return (body.into_vec(), false, .Some(why.clone())),
+        }
+        assert body.len() - before <= limit
+        waiting = waiting[used..].to_vec()
+        if chunks.phase is .Done { return (body.into_vec(), true, .None) }
+        if used > 0 { continue }
+        if at == bytes.len { return (body.into_vec(), false, .None) }
+        let end = std.num.min(at + 1 + rng.below(most), bytes.len)
+        waiting.append_copy(bytes[at..end].to_vec())
+        at = end
+    }
+}
+
+test "a chunked body is the same however it is cut" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let bytes = if seed % 2 == 0 { std.bytes.of_str("5\r\nhello\r\n") } else { [] }
+    bytes.append_copy(jumble(mut rng, 40))
+    let whole = unchunked(bytes, mut rng, 1 << 20, u64.MAX)
+    assert unchunked(bytes, mut rng, 3, u64.MAX) == whole
+    assert unchunked(bytes, mut rng, 7, 1) == whole
+}
+
+fn events_in(bytes: [u8], mut rng: std.rand.Rng, most: u64) -> Vec<Event> fails { Error } {
+    let reader = EventReader.new()
+    let found: Vec<Event> = []
+    let at: u64 = 0
+    while at < bytes.len {
+        let end = std.num.min(at + 1 + rng.below(most), bytes.len)
+        reader.feed(bytes[at..end], mut found)?
+        at = end
+    }
+    reader.end(mut found)
+    found
+}
+
+test "events are the same however they are cut" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let bytes = jumble(mut rng, 60)
+    let whole = events_in(bytes, mut rng, 1 << 20)?
+    assert events_in(bytes, mut rng, 1)? == whole
+    assert events_in(bytes, mut rng, 5)? == whole
+}
+
+test "a head of any bytes is read or refused" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let bytes = if seed % 4 == 0 { [] } else { std.bytes.of_str("HTTP/1.1 200 OK\r\n") }
+    bytes.append_copy(jumble(mut rng, 30))
+    bytes.append_copy(std.bytes.of_str("\r\n\r\n"))
+    let end = head_end(bytes, 0) ?? 0
+    assert end > 0
+    // It is found at the same place when the bytes trickle in.
+    let looked: u64 = 0
+    let found: Option<u64> = .None
+    for length in 0..bytes.len() + 1 {
+        if found is .Some(_) { break }
+        found = head_end(bytes[..length], looked)
+        looked = length
+    }
+    assert found == .Some(end)
+    if (try read_head(bytes[..end])) is .Ok(status) {
+        assert status.code >= 100
+        for method in [Method.Get, Method.Head] { let _ = try framing_of(method, status) }
+        let _ = status.headers.cookies()
+    }
+}
+
+/// Whether `head` is `lines` lines and an empty one, with nothing that could end a line anywhere else.
+fn is_clean(head: [u8], lines: u64) -> bool {
+    let ends: u64 = 0
+    for i in 0..head.len {
+        if head[i] == 13 && (i + 1 == head.len || head[i + 1] != 10) { return false }
+        if head[i] == 10 {
+            if i == 0 || head[i - 1] != 13 { return false }
+            ends += 1
+        }
+        if head[i] == 0 { return false }
+    }
+    ends == lines + 1 && std.text.from_utf8_lossy(head).ends_with("\r\n\r\n")
+}
+
+test "no address can write a line of its own into a request" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let base = "https://user:pass@one.test:8443/a/b?c#d"
+    let text = std.text.from_utf8_lossy(jumble(mut rng, 10))
+    let urls: Vec<str> = [text.clone(), "http://$text", "http://one.test/$text", base.clone()]
+    let read: u64 = 0
+    if (try redirected(base, text)) is .Ok(url) { urls.push(url) }
+    for url in urls {
+        if (try address_of(url)) is .Ok(at) {
+            read += 1
+            let head = head_of(Request { url: "", gzip: false }, at, "")?
+            // The request line, the host, what is accepted, and who asks.
+            let lines: u64 = if at.login.len() > 0 { 4 } else { 3 }
+            assert is_clean(head, lines)
+            assert before(std.text.from_utf8_lossy(head), "\r\n").split(" ").len() == 3
+            for byte in head { assert byte < 0x80 }
+            let proxy = Proxy { secure: false, host: "proxy.test", port: 1, login: "" }
+            assert is_clean(std.bytes.of_str(connect_head(proxy, at.host, at.port, "")), 3)
+        }
+        if proxy_of(url) is .Http(proxy) {
+            let lines: u64 = if proxy.login.len() > 0 { 4 } else { 3 }
+            assert is_clean(std.bytes.of_str(connect_head(proxy, "one.test", 443, "")), lines)
+        }
+        let _ = Proxies { through: .None, around: around_of(url) }.to(url)
+    }
+    assert read > 0
+}
+
+test "a header of any bytes is sent whole or refused" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    let name = if seed % 2 == 0 { "x-a" } else { std.text.from_utf8_lossy(jumble(mut rng, 2)) }
+    let value = std.text.from_utf8_lossy(jumble(mut rng, 6))
+    let request = Request { url: "", gzip: false, headers: [(name, value)] }
+    if (try head_of(request, address_of("http://one.test/")?, "")) is .Ok(head) {
+        assert is_clean(head, 4)
+    }
+}
+
+test "an answer of any bytes ends the request" (seed: u64) {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let rng = std.rand.seeded(seed)
+            let bytes = std.bytes.of_str("HTTP/1.1 200 OK\r\n")
+            bytes.append_copy(jumble(mut rng, 20))
+            let step: Step = if seed % 2 == 0 { .Say(bytes) } else { .Drip(bytes) }
+            let (answer, heard) = ask([.Hear, step]) { base => Request { redirects: 0, ..get(base) } }?
+            assert heard[0].starts_with("GET /t HTTP/1.1\r\n")
+            assert !(answer.err() is .Some(.Timeout(_)))
+        }
+    }
+}

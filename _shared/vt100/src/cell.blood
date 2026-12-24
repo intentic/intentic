@@ -1,0 +1,99 @@
+/// One place on the screen: what is drawn there and how.
+namespace vt100
+
+@derive(Copy, Eq, Show)
+pub enum Color {
+    Plain
+    /// One of the terminal's 256.
+    Index(u8)
+    Rgb(u8, u8, u8)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Weight { Normal, Bold, Dim }
+
+/// How a character is drawn. The default is how the terminal draws without being told anything.
+@derive(Copy, Eq, Show)
+pub struct Attrs {
+    pub foreground: Color = Color.Plain
+    pub background: Color = Color.Plain
+    pub weight: Weight = Weight.Normal
+    pub italic: bool = false
+    pub underline: bool = false
+    pub inverse: bool = false
+}
+
+/// What a cell's text may take. A character with this much already on top of it takes no more.
+priv const TEXT_BYTES: u64 = 22
+
+/// What a place holds.
+@derive(Copy, Eq)
+priv enum Holds {
+    Narrow
+    /// A character two columns wide. The place after it is its `Rest`, always.
+    Wide
+    Rest
+}
+
+/// A character, with the ones of no width that were put on top of it.
+@derive(Copy)
+pub struct Cell {
+    priv text: [u8; 22] = [0; 22]
+    priv len: u8 = 0
+    priv holds: Holds = Holds.Narrow
+    pub attrs: Attrs = Attrs {}
+}
+
+pub fn Cell.has_text(c: Cell) -> bool { c.len > 0 }
+
+/// Whether nothing was ever drawn or erased here.
+fn Cell.is_untouched(c: Cell) -> bool { c.len == 0 && c.holds == .Narrow && c.attrs == (Attrs {}) }
+
+fn Cell.push_text(c: Cell, mut out: std.bytes.Bytes) { out.push_bytes(c.text[0..c.len.to_u64()]) }
+
+fn Cell.set(mut c: Cell, scalar: u32, wide: bool, attrs: Attrs) {
+    c.len = 0
+    c.put(scalar)
+    c.holds = if wide { .Wide } else { .Narrow }
+    c.attrs = attrs
+}
+
+/// Puts a character of no width on top of what is here, or on a space where there is nothing.
+fn Cell.stack(mut c: Cell, scalar: u32) {
+    if c.len.to_u64() >= TEXT_BYTES - 4 { return }
+    if c.len == 0 {
+        c.text[0] = ' '
+        c.len = 1
+    }
+    c.put(scalar)
+}
+
+/// The caller has seen to it that four more bytes fit.
+priv fn Cell.put(mut c: Cell, scalar: u32) {
+    let at: u64 = c.len.to_u64()
+    if scalar < 0x80 {
+        c.text[at] = scalar.to_u8()
+        c.len += 1
+    } else if scalar < 0x800 {
+        c.text[at] = (0xc0 | (scalar >> 6)).to_u8()
+        c.text[at + 1] = (0x80 | (scalar & 0x3f)).to_u8()
+        c.len += 2
+    } else if scalar < 0x1_0000 {
+        c.text[at] = (0xe0 | (scalar >> 12)).to_u8()
+        c.text[at + 1] = (0x80 | ((scalar >> 6) & 0x3f)).to_u8()
+        c.text[at + 2] = (0x80 | (scalar & 0x3f)).to_u8()
+        c.len += 3
+    } else {
+        c.text[at] = (0xf0 | (scalar >> 18)).to_u8()
+        c.text[at + 1] = (0x80 | ((scalar >> 12) & 0x3f)).to_u8()
+        c.text[at + 2] = (0x80 | ((scalar >> 6) & 0x3f)).to_u8()
+        c.text[at + 3] = (0x80 | (scalar & 0x3f)).to_u8()
+        c.len += 4
+    }
+}
+
+fn Cell.clear(mut c: Cell, attrs: Attrs) {
+    c.len = 0
+    c.holds = .Narrow
+    c.attrs = attrs
+}

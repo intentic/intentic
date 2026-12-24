@@ -1,0 +1,120 @@
+namespace ic.os.kernel
+
+/// A folder in memory on this machine, for what only a real file system shows. `.None` where there is none.
+fn scratch() -> Option<str> needs { std.sys.Fs } {
+    if !(std.os.target() is .Linux) { return .None }
+    let (pid, seed) = std.sys.Fs.temp_seed("ic-kernel")
+    let dir = "/dev/shm/ic-kernel-$pid-$seed"
+    if (try std.sys.Fs.create_dir_mode(dir, 0o755)).is_ok() { .Some(dir) } else { .None }
+}
+
+fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
+    if ic.files.stat(path) is .Some(stat) { stat.mode.to_u32() & 0o7777 } else { 0 }
+}
+
+/// Who this run is: its own folders can be given to nobody else unless it is root.
+fn me() -> u32 { std.os.current_euid() ?? 0 }
+
+test "private folders are made one in the other and are their owners alone" {
+    provide { std.sys.Host, std.os.Libc, Native, Kernel.Live } {
+        let .Some(dir) = scratch() else { return }
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let hand = Hand.Always { user: me() }
+        for _ in 0..2 {
+            Kernel.private_folders(dir, ["intentic", "screen", "work"], hand)?
+            for path in ["intentic", "intentic/screen", "intentic/screen/work"] { assert mode_of("$dir/$path") == 0o700 }
+        }
+        // One that was open to all is closed, and keeps what it holds.
+        std.sys.Fs.create_dir_mode("$dir/open", 0o777)?
+        ic.files.write("$dir/open/kept", "x")?
+        Kernel.private_folders(dir, ["open"], hand)?
+        assert mode_of("$dir/open") == 0o700
+        assert ic.files.text("$dir/open/kept") == .Some("x")
+        // The folder they start in has to be there.
+        let missing = try Kernel.private_folders("$dir/none", ["a", "b"], hand)
+        assert missing is .Err(why) && why == Unmade { step: .Make, path: "$dir/none/a", code: std.os.ENOENT }
+    }
+}
+
+test "a link in a private folders place is not followed and what it leads to keeps its mode" {
+    provide { std.sys.Host, std.os.Libc, Native, Kernel.Live } {
+        let .Some(dir) = scratch() else { return }
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        std.sys.Fs.create_dir_mode("$dir/victim", 0o755)?
+        std.sys.Fs.create_dir_mode("$dir/base", 0o755)?
+        std.sys.Fs.symlink("$dir/victim", "$dir/base/screen")?
+        let hand = Hand.Always { user: me() }
+        let refused = try Kernel.private_folders("$dir/base", ["screen", "work"], hand)
+        assert refused is .Err(why) && why.step is .NotAFolder && why.path == "$dir/base/screen"
+        assert mode_of("$dir/victim") == 0o755
+        assert !ic.files.exists("$dir/victim/work")
+        // A file in its place is no folder either.
+        ic.files.write("$dir/base/file", "")?
+        let file = try Kernel.private_folders("$dir/base", ["file"], hand)
+        assert file is .Err(why) && why.step is .NotAFolder
+    }
+}
+
+test "a private file is whole and closed to others and a link in its place is replaced" {
+    provide { std.sys.Host, std.os.Libc, Native, Kernel.Live } {
+        let .Some(dir) = scratch() else { return }
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        ic.files.write("$dir/victim", "theirs", 0o644)?
+        let hand = Hand.FromRoot { user: me() }
+        Kernel.private_file(dir, ["lock"], "record", std.bytes.of_str("one"), hand)?
+        assert ic.files.text("$dir/lock/record") == .Some("one")
+        assert mode_of("$dir/lock/record") == 0o600
+        std.sys.Fs.remove("$dir/lock/record")?
+        std.sys.Fs.symlink("$dir/victim", "$dir/lock/record")?
+        Kernel.private_file(dir, ["lock"], "record", std.bytes.of_str("two"), hand)?
+        assert ic.files.text("$dir/lock/record") == .Some("two")
+        assert ic.files.text("$dir/victim") == .Some("theirs")
+        assert mode_of("$dir/victim") == 0o644
+        assert [one.name.clone() for one in ic.files.list("$dir/lock")] == ["record"]
+        // A name that would leave the folder is no name.
+        for name in ["", ".", "..", "../up", "a/b", "nul\0"] {
+            assert (try Kernel.private_file(dir, ["lock"], name, std.bytes.of_str("x"), hand)).is_err()
+        }
+        assert [one.name.clone() for one in ic.files.list(dir)] == ["lock", "victim"]
+    }
+}
+
+test "a device is told from a file and a kernel file is written without being made" {
+    provide { std.sys.Host, std.os.Libc, Native, Kernel.Live } {
+        let .Some(dir) = scratch() else { return }
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        assert Kernel.device_group("/dev/null") == .Some(0)
+        std.sys.Fs.symlink("/dev/null", "$dir/renderD128")?
+        assert Kernel.device_group("$dir/renderD128") == .Some(0)
+        ic.files.write("$dir/file", "0123456789")?
+        assert Kernel.device_group("$dir/file") is .None
+        assert Kernel.device_group("$dir/none") is .None
+        assert Kernel.write_now("$dir/none", "1") == .Some("No such file or directory (os error 2)")
+        assert !ic.files.exists("$dir/none")
+        assert Kernel.write_now("$dir/file", "abc") is .None
+        let reads: Vec<(u64, str)> = [(4, "abc3"), (100, "abc3456789"), (0, "")]
+        for (most, holds) in reads {
+            assert std.text.from_utf8_lossy(Kernel.read_quietly("$dir/file", most) ?? []) == holds
+        }
+        assert Kernel.read_quietly("$dir/none", 4) is .None
+        assert Kernel.read_quietly(dir, 4) is .None
+    }
+}
+
+test "the clock on the wall is the zones" {
+    provide { std.sys.Host, std.os.Libc, Native, Kernel.Live } {
+        if !(std.os.target() is .Linux) { return }
+        let .Some(time) = Kernel.local_time(1_791_951_130) else { assert false; return }
+        // 2026-10-14 04:12:10 UTC, a Wednesday, wherever in the world this runs.
+        assert time.second == 10
+        assert time.minute % 15 == 12
+        assert time.weekday == 3 || time.weekday == 2 || time.weekday == 4
+    }
+}
+
+test "a kernels number is said in the systems words" {
+    assert worded(1) == "Operation not permitted (os error 1)"
+    // Windows' own numbers are not these.
+    if std.os.target() is .Windows { return }
+    assert worded(2) == "No such file or directory (os error 2)"
+}

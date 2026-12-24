@@ -218,12 +218,12 @@ if ! use_data_disk; then
   exit 5
 fi
 
-if [ ! -f "$TLS_DIR/server-cert.pem" ]; then
+if [ ! -s "$TLS_DIR/server-cert.pem" ] || [ ! -s "$TLS_DIR/server-key.pem" ]; then
   say "TLS material missing in $TLS_DIR — run ic engine install on Windows first."
   exit 1
 fi
 
-# WHICH DAEMON (`ic engine daemon`, src/engine/daemon.rs). dockerd, or engined: our fork of Kiri (engine/daemon), which
+# WHICH DAEMON (`ic engine daemon`, src/engine/daemon.blood). dockerd, or engined: our fork of Kiri (engine/daemon), which
 # speaks dockerd's API, takes its flags and starts a container in a tenth of the time. Each keeps its own images,
 # volumes and containers and sees nothing of the other's. The choice without its binaries is an engine that does not
 # start: dockerd would come up with none of the sandboxes made on engined.
@@ -326,7 +326,7 @@ end_dockerd_in_order() {
 # disk and its own size are left, so holding it never makes the disk short, and made again once that much is free again.
 # "Left" is df's Available: what a process that is not root may write, which is where a database in a container stops
 # (ext4 keeps 5% back for root). Looked at every ten seconds, whatever the network mode. `ic engine disk` reads the disk
-# by the same numbers (src/engine/disk.rs, whose test reads them off this file).
+# by the same numbers (src/engine/disk.blood, whose test reads them off this file).
 # ---------------------------------------------------------------------------------------------------------------------
 DATA_ROOT="/var/lib/docker"
 BALLAST="/var/lib/intentic-engine/ballast"
@@ -406,10 +406,10 @@ start_disk_watch() {
 
 # ---------------------------------------------------------------------------------------------------------------------
 # SOUND FROM SANDBOX WINDOWS (2026-12-22). A sandbox's apps draw on Windows through this distro's WSLg (ic's
-# src/engine/screen.rs mounts its Wayland folder), but its Pulse socket is never mounted: whoever reaches it records the
+# src/engine/screen.blood mounts its Wayland folder), but its Pulse socket is never mounted: whoever reaches it records the
 # PC's microphone and stops anyone's stream. So a sandbox mixes its sound itself and writes plain samples into a FIFO of
 # its own, `$SOUND/<slug>/sound`, in a folder ic mounts read-only into it; here one player per sandbox reads it and plays
-# it to WSLg, as Intentic OS does (ic's src/os/screen/sound.rs). dockerd makes the folder as the container starts, which
+# it to WSLg, as Intentic OS does (ic's src/os/screen/sound.blood). dockerd makes the folder as the container starts, which
 # is what the watch hears.
 # - One format, the sandbox's sink writes no other: 16-bit little-endian stereo at 48 kHz.
 # - A player runs only while there is sound: the read blocks until a sample comes, and after SOUND_IDLE seconds with none

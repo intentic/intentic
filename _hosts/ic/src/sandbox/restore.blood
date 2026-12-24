@@ -1,0 +1,246 @@
+/// Bringing a removed sandbox back from the trash inside the week its data is kept (`ic sandbox restore`), and ending
+/// that week early (`ic sandbox purge`).
+namespace ic.sandbox.restore
+
+/// The stop on a device without Docker; `what` is what was not done.
+priv fn no_docker(what: str) -> ic.Fail {
+    ic.Fail { said: ic.ui.explain(
+        "Nothing was $what.",
+        .Some("Docker is not installed on this device, so there is no removed sandbox here."),
+        .None,
+    ) }
+}
+
+/// Brings a removed sandbox back; with no name, the person picks one.
+pub fn run(slug: Option<str>, yes: bool) needs { ic.Device } fails { ic.Fail } {
+    if !ic.docker.cli_present() { fail no_docker("restored") }
+    // Anything past its window is gone before it can be offered: listing it would promise a recovery this device can no
+    // longer perform.
+    ic.sandbox.trash.sweep()
+    let live = ic.sandbox.remove.listed("Nothing was restored.")?
+    // A restore that was killed after the sandbox had its name back left it here and stopped, with nothing in the trash.
+    if slug is .Some(named) && live.contains(named) && stopped(named) {
+        fail ic.Fail { said: ic.ui.explain(
+            "$named is already on this device, but it is stopped.",
+            .Some("it holds the same /work the removed one left behind, so there is nothing to bring back."),
+            .Some("ic sandbox start $named"),
+        ) }
+    }
+    let recoverable = ic.sandbox.trash.list()
+    if recoverable.len() == 0 {
+        ic.ui.Screen.quiet("Nothing to restore: no sandbox was removed from this device in the last ${ic.sandbox.trash.GRACE_DAYS} days.")
+        return
+    }
+    let now = ic.sandbox.trash.now_secs()
+    let chosen = if slug is .Some(named) { named.clone() } else {
+        let choices: Vec<(str, str)> =
+            [(entry.slug.clone(), ic.sandbox.days_left(entry.days_left(now))) for entry in recoverable]
+        let picked = ic.ui.pick("Which sandbox should be restored?", choices, false)? ?? []
+        if picked.len() == 0 {
+            ic.ui.Screen.cancelled()
+            return
+        }
+        recoverable[picked[0]].slug.clone()
+    }
+    // Checked before the lookup: a live slug is deliberately absent from the trash listing, so asking there first would
+    // answer "not recoverable" to somebody whose sandbox is simply already back.
+    if live.contains(chosen) {
+        fail ic.Fail { said: ic.ui.explain(
+            "$chosen is already running on this device.",
+            .Some("it holds the same /work the removed one left behind, so there is nothing to bring back."),
+            .None,
+        ) }
+    }
+    let names: Vec<str> = [entry.slug.clone() for entry in recoverable]
+    if !names.contains(chosen) {
+        fail ic.Fail { said: ic.ui.explain(
+            "No removed sandbox named $chosen can still be restored.",
+            .Some("these can: ${std.text.join(names, ", ")}."),
+            .Some("ic sandbox restore ${names[0]}"),
+        ) }
+    }
+    let left = 0u64
+    for entry in recoverable { if entry.slug == chosen { left = entry.days_left(now); break } }
+    // Data alone (volumes tidy put there) is said before the question: there is nothing to start, and the marker stays,
+    // so neither its clock nor its place in the trash changes.
+    if !ic.sandbox.trash.has_container(chosen) { fail ic.Fail { said: data_only(chosen, left) } }
+    if !ic.ui.confirm("Restore $chosen?", restore_consequence(chosen, left), yes)? {
+        ic.ui.Screen.cancelled()
+        return
+    }
+    brought_back(chosen)?
+}
+
+/// Restores a sandbox the person has said yes to. One ic at a time on a sandbox: a sweep or a purge of the same slug
+/// must not run underneath.
+priv fn brought_back(slug: str) needs { ic.Device } fails { ic.Fail } {
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    // Read again under the lock: a purge or a sweep that held it while the question waited may have deleted it.
+    let .Some(entry) = ic.sandbox.trash.still_trashed(slug) else { fail ic.Fail { said: gone_meanwhile(slug) } }
+    if !ic.sandbox.trash.has_container(slug) {
+        fail ic.Fail { said: data_only(slug, entry.days_left(ic.sandbox.trash.now_secs())) }
+    }
+    ic.ui.Screen.act("Restoring $slug")
+    try { ic.sandbox.trash.restore(slug)? } catch {
+        why => fail ic.Fail { said: ic.ui.explain(
+            "$slug was not restored.",
+            .Some("${why.said}."),
+            .Some("ic sandbox restore $slug"),
+        ) },
+    }
+    if stopped(slug) {
+        fail ic.Fail { said: ic.ui.explain(
+            "$slug is restored, but it did not start.",
+            .Some("docker would not start its container. Its /work and /history are as they were."),
+            .Some("ic sandbox start $slug"),
+        ) }
+    }
+    ic.ui.Screen.done("$slug is restored. Its /work and /history are as they were.")
+    // Its address is minted per connection, so a restored container answers where it used to only if the platform still
+    // knows it; said here rather than let a stale bookmark be the discovery.
+    ic.ui.Screen.later([("if the browser can't reach it", "ic sandbox doctor $slug")])
+    ic.ui.Screen.plain("intentic: if the browser can't reach it, run 'ic sandbox doctor $slug'.")
+}
+
+/// Whether docker says that the sandbox does not run. One it says nothing about is not called stopped.
+priv fn stopped(slug: str) -> bool needs { ic.docker.Cli } {
+    let running = try ic.docker.container_read(ic.sandbox.container_of(slug), "{{.State.Running}}")
+    running is .Ok(.Some(answer)) && answer.trim() == "false"
+}
+
+/// What answering the restore's question does.
+fn restore_consequence(slug: str, left: u64) -> str {
+    let verb = if left == 1 { "is" } else { "are" }
+    "$slug comes back with its files and history as they were. ${ic.util.plural(left, "day")} of its recovery window $verb left."
+}
+
+/// The stop for a trash entry that is data alone: volumes tidy put in the trash when no container claimed them.
+fn data_only(slug: str, left: u64) -> str {
+    ic.ui.explain(
+        "$slug was not restored: only its data is in the trash.",
+        .Some("there is no container of $slug to start, only its /work and /history. They stay in the trash, untouched, for ${ic.util.plural(left, "more day")}."),
+        .Some("connecting $slug again from intentic uses this data: the setup command on its page sets it up under the same name."),
+    )
+}
+
+/// The stop for a restore whose slug the trash no longer held by the time this run held its lock.
+fn gone_meanwhile(slug: str) -> str {
+    ic.ui.explain(
+        "$slug was not restored.",
+        .Some("it is no longer in the trash: another ic run restored, set up or deleted it while this one waited."),
+        .Some("ic sandbox list"),
+    )
+}
+
+/// Ends the grace period early for the named sandboxes, or for everything in the trash. `confirm` is the typed answer
+/// given on the command line: the sandbox's name, or the count.
+pub fn purge(slugs: [str], all: bool, confirm: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    if !ic.docker.cli_present() { fail no_docker("deleted") }
+    ic.sandbox.remove.listed("Nothing was deleted.")?
+    let names: Vec<str> = [entry.slug.clone() for entry in ic.sandbox.trash.list()]
+    if names.len() == 0 {
+        ic.ui.Screen.quiet("Nothing to delete: no removed sandbox is waiting on this device.")
+        return
+    }
+    let waiting = std.text.join(names, ", ")
+    let selected = if all { names.clone() } else { ic.sandbox.each_once(slugs) }
+    if selected.len() == 0 {
+        fail ic.Fail { said: ic.ui.explain(
+            "Nothing was deleted.",
+            .Some("the command names no sandbox. Removed and waiting: $waiting."),
+            .Some("ic sandbox purge ${names[0]}, or --all for every one"),
+        ) }
+    }
+    for slug in selected {
+        if names.contains(slug) { continue }
+        fail ic.Fail { said: ic.ui.explain(
+            "Nothing was deleted.",
+            .Some("$slug is not a removed sandbox. Removed and waiting: $waiting."),
+            .None,
+        ) }
+    }
+    let (asked, consequence) = purge_question(selected)
+    if !ic.ui.confirm_typed(asked, consequence, ic.sandbox.remove.typed_name(selected), confirm)? {
+        ic.ui.Screen.cancelled()
+        return
+    }
+    let deleted = 0u64
+    let back: Vec<str> = []
+    let kept: Vec<str> = []
+    for slug in selected {
+        match purged(slug)? {
+            .Deleted => deleted += 1,
+            .Back => back.push(slug.clone()),
+            .Kept => kept.push(slug.clone()),
+        }
+    }
+    if deleted > 0 { ic.ui.Screen.done("${ic.util.plural(deleted, "sandbox")} deleted.") }
+    if purge_stop(back, kept) is .Some(stop) { fail ic.Fail { said: stop.clone() } }
+}
+
+/// What became of one sandbox a purge was to delete.
+@derive(Copy, Eq, Show)
+priv enum Purged {
+    Deleted,
+    /// The trash no longer held it once its lock was free.
+    Back,
+    /// Docker would not finish deleting it.
+    Kept,
+}
+
+priv fn purged(slug: str) -> Purged needs { ic.Device } fails { ic.Fail } {
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    // Read again under the lock: the question waits on a person for as long as they take, and a restore of the same
+    // slug meanwhile put a running sandbox on the very volumes this would delete.
+    if ic.sandbox.trash.still_trashed(slug) is .None { return .Back }
+    ic.ui.Screen.act("Deleting $slug")
+    if (try ic.sandbox.trash.purge(slug)) is .Err(why) {
+        ic.ui.Screen.warn("${why.said}.")
+        return .Kept
+    }
+    .Deleted
+}
+
+/// The stop for a purge that did not delete every sandbox it was asked to: the ones that were `back`, and the ones that
+/// were `kept`. `.None` when nothing is left over.
+fn purge_stop(back: [str], kept: [str]) -> Option<str> {
+    if back.len() == 0 && kept.len() == 0 { return .None }
+    let left = std.text.join(back.to_vec(), ", ")
+    let stay = std.text.join(kept.to_vec(), ", ")
+    let one = back.len() == 1
+    if kept.len() == 0 {
+        return .Some(ic.ui.explain(
+            "${ic.util.plural(back.len(), "sandbox")} ${if one { "was" } else { "were" }} not deleted: $left.",
+            .Some("${if one { "it is" } else { "they are" }} no longer in the trash: another ic run restored, set up or deleted ${if one { "it" } else { "them" }} while this purge waited."),
+            .Some("ic sandbox list"),
+        ))
+    }
+    if back.len() == 0 {
+        return .Some(ic.ui.explain(
+            "${ic.util.plural(kept.len(), "sandbox")} could not be deleted completely: $stay.",
+            .Some("they stay removed, and the next purge or the weekly sweep tries again."),
+            .Some("ic sandbox purge --all"),
+        ))
+    }
+    .Some(ic.ui.explain(
+        "${ic.util.plural(back.len() + kept.len(), "sandbox")} were not deleted: $left, $stay.",
+        .Some("$left left the trash while this purge waited; docker would not finish deleting $stay, which stay removed for the next purge or sweep to try again."),
+        .Some("ic sandbox list"),
+    ))
+}
+
+/// The purge's question and what answering does, said first.
+fn purge_question(selected: [str]) -> (str, str) {
+    let names = std.text.join(selected.to_vec(), ", ")
+    let asked = if selected.len() == 1 {
+        "Delete $names for good?"
+    } else {
+        "Delete ${ic.util.plural(selected.len(), "removed sandbox")} for good? Type ${selected.len()} to confirm."
+    }
+    (
+        asked,
+        "This deletes the files and history of $names, which are otherwise kept until their ${ic.sandbox.trash.GRACE_DAYS} days are up. It cannot be undone.",
+    )
+}

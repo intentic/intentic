@@ -1,0 +1,293 @@
+/// The service manager's side: installing, removing and asking about the service.
+namespace remoted.service.windows
+
+priv const DISPLAY_NAME: str = "Intentic remote access: lock screen, admin prompts and administrator commands"
+priv const DESCRIPTION: str = "Lets people the owner allowed see and use this computer's sign-in and lock screen, Ctrl+Alt+Del and administrator (UAC) prompts through Intentic, and lets agents the owner allowed run commands as administrator with no prompt while this computer's \"Run commands as administrator\" switch is on. Does nothing while those switches are off. Remove it from Intentic's Remote access section."
+
+priv const STOPPED: u32 = 1
+priv const RUNNING: u32 = 4
+
+/// What `Native.scm_told` waits for: SERVICE_NOTIFY_STOPPED, _RUNNING and _DELETED.
+priv const TELL_STOPPED: u32 = 0x1
+priv const TELL_RUNNING: u32 = 0x8
+priv const TELL_DELETED: u32 = 0x100
+
+/// How long a stop or a start may take.
+priv const PATIENCE: u64 = 15_000_000_000
+
+/// The state's word in `service status`.
+pub fn state_word(state: u32) -> str {
+    match state { 1 => "stopped", 2 => "starting", 3 => "stopping", 4 => "running", _ => "other" }
+}
+
+/// What the service manager told before a deadline.
+@derive(Copy, Eq, Show)
+priv enum Told {
+    /// What was asked for happened; the service's state as it was then.
+    Yes(u32)
+    TimedOut
+    /// The manager would not take the ask: the caller looks for itself.
+    Cannot
+}
+
+/// Waits until `end` for what `mask` names of the service, or of the manager for one removed.
+priv fn told_by(handle: u64, mask: u32, end: u64) -> Told needs { Native, std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    let left: u64 = if end <= now { 0 } else { (end - now) / 1_000_000 }
+    let state: u32 = 0
+    match Native.scm_told(handle, mask, left.to_u32(), mut state) { 0 => .Yes(state), 1 => .TimedOut, _ => .Cannot }
+}
+
+priv fn pause(ms: i64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.Duration { ns: ms * 1_000_000 }) }
+
+priv fn state_of(service: u64) -> Option<u32> needs { Native } {
+    let state: u32 = 0
+    if Native.scm_state(service, mut state) == 0 { .Some(state) } else { .None }
+}
+
+/// The service's state (`running`, `stopped`, `starting`, `stopping`), or None when it is not installed.
+pub fn service_state() -> Option<str> needs { Native } {
+    let manager: u64 = 0
+    if Native.scm_open(0, mut manager) != 0 { return .None }
+    defer Native.scm_close(manager)
+    let service: u64 = 0
+    if Native.scm_service(manager, wide(SERVICE), 0, mut service) != 0 { return .None }
+    defer Native.scm_close(service)
+    .Some(if state_of(service) is .Some(state) { state_word(state) } else { "other" })
+}
+
+/// Waits up to `patience` nanoseconds for the service to be gone from the service manager (removed once it stopped and the
+/// last handle on it closed), told of each service deleted. Needs no administrator.
+pub fn wait_deleted(patience: u64) -> bool needs { Native, std.sys.Clock } {
+    let end: u64 = std.sys.Clock.now() + patience
+    let manager: u64 = 0
+    if Native.scm_open(0, mut manager) != 0 { manager = 0 }
+    defer Native.scm_close(manager)
+    loop {
+        if service_state() is .None { return true }
+        let told: Told = if manager == 0 { .Cannot } else { told_by(manager, TELL_DELETED, end) }
+        match told {
+            .Yes(_) => {},
+            .TimedOut => return service_state() is .None,
+            .Cannot => {
+                if std.sys.Clock.now() >= end { return false }
+                pause(250)
+            },
+        }
+    }
+}
+
+/// Stops the service if it runs, waiting for it to end (and so let go of its binary).
+priv fn stop(service: u64) needs { Native, std.sys.Clock } {
+    // One that does not run refuses, and is what is wanted.
+    let _ = Native.scm_stop(service)
+    let end: u64 = std.sys.Clock.now() + PATIENCE
+    if !(told_by(service, TELL_STOPPED, end) is .Cannot) { return }
+    while std.sys.Clock.now() < end && state_of(service) is .Some(state) && state != STOPPED { pause(200) }
+}
+
+/// Starts it and waits until it runs, or stopped as it started.
+priv fn start(service: u64) needs { Native, terminals.Native, std.sys.Clock } fails { Refused } {
+    let code: u32 = Native.scm_start(service)
+    if code != 0 { fail Refused { why: "starting the service: ${Failed { code }.said()}" } }
+    let end: u64 = std.sys.Clock.now() + PATIENCE
+    loop {
+        match told_by(service, TELL_RUNNING | TELL_STOPPED, end) {
+            .Yes(state) => {
+                if state == RUNNING { return }
+                if state_of(service) == .Some(STOPPED) { fail Refused { why: "the service stopped as it started (its log says why)" } }
+            },
+            .TimedOut => fail Refused { why: "the service did not start within 15 s" },
+            .Cannot => {
+                if state_of(service) == .Some(RUNNING) { return }
+                if std.sys.Clock.now() >= end { fail Refused { why: "the service did not start within 15 s" } }
+                pause(200)
+            },
+        }
+    }
+}
+
+/// Copies this program to where the service runs it, a few times while the old binary is still held by a process that is
+/// ending.
+priv fn copy_binary(from: str, to: str) needs { Native, terminals.Native, std.sys.Clock } fails { Refused } {
+    let code: u32 = 0
+    for _ in 0..25 {
+        code = Native.copy_file(wide(from), wide(to))
+        if code == 0 { return }
+        pause(200)
+    }
+    fail Refused { why: "copying $from to $to: ${Failed { code }.said()}" }
+}
+
+/// What to install, all of it checked.
+pub struct Wanted {
+    pub clients: Vec<str>
+    /// The sandbox keys to pin (`grant.valid_key`) and their hsig/1 keys (`grant.valid_pq_key`), beside those an earlier
+    /// install pinned.
+    pub trust: Vec<str>
+    pub trust_pq: Vec<str>
+}
+
+/// Installs (or updates) the service and starts it. Needs an administrator.
+pub fn install(wanted: Wanted) needs { Machine } fails { Refused } {
+    for client in wanted.clients {
+        let found = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(client))
+        let is_file: bool = found.ok() is .Some(meta) && meta.kind is .File
+        if !is_file { fail Refused { why: "no remoted at $client" } }
+    }
+    let user_sid: str = try { owner_of(wanted.clients[0])? } catch { why => fail Refused { why: "the owner of ${wanted.clients[0]}: ${why.said()}" } }
+    let manager: u64 = open_manager()?
+    defer Native.scm_close(manager)
+    let service: u64 = open_service(manager)?
+    defer Native.scm_close(service)
+    if service != 0 { stop(service) }
+    try { install_in(service_home(), wanted, user_sid, manager, service)? } catch {
+        Refused { why } => {
+            // What ran before runs on: an update that failed takes nothing away.
+            if service != 0 && state_of(service) == .Some(STOPPED) { let _ = Native.scm_start(service) }
+            fail Refused { why }
+        },
+    }
+}
+
+priv fn open_manager() -> u64 needs { Native, terminals.Native } fails { Refused } {
+    let manager: u64 = 0
+    let code: u32 = Native.scm_open(1, mut manager)
+    if code != 0 { fail Refused { why: "the service manager: ${Failed { code }.said()}" } }
+    manager
+}
+
+/// The installed service, to be changed. 0 when there is none.
+priv fn open_service(manager: u64) -> u64 needs { Native, terminals.Native } fails { Refused } {
+    let service: u64 = 0
+    let code: u32 = Native.scm_service(manager, wide(SERVICE), 1, mut service)
+    if code == NO_SUCH_SERVICE { return 0 }
+    if code != 0 { fail Refused { why: "the service: ${Failed { code }.said()}" } }
+    service
+}
+
+priv fn install_in(home: str, wanted: Wanted, user_sid: str, manager: u64, service: u64) needs { Machine } fails { Refused } {
+    make_home(home)?
+    // Its keys are what no install may lose, so one that cannot be read is not written over.
+    let previous: Option<Installed> = try { read_installed(home)? } catch {
+        Refused { why } => fail Refused { why: "$why: uninstall the service, which forgets every sandbox's key, and set it up again" },
+    }
+    let binary: str = binary_in(home)
+    let me: str = try { text_from(|mut out: [u16], mut used: u32| -> u32 { Native.own_program(mut out, mut used) })? } catch {
+        why => fail Refused { why: "this program's own file: ${why.said()}" },
+    }
+    let is_there: bool = real_path(me) is .Some(ours) && real_path(binary) is .Some(theirs) && remoted.service.command_line.same_path(ours, theirs)
+    if !is_there { copy_binary(me, binary)? }
+    let installed: Installed = Installed {
+        version: remoted.VERSION,
+        clients: wanted.clients.clone(),
+        user_sid: user_sid.clone(),
+        sas_policy_set: false,
+        // This helper serves administrator runs: a caller reading this knows the running service is new enough.
+        features: [remoted.service.admin.FEATURE],
+        admin_keys: wanted.trust.clone(),
+        // Once one is pinned for a sandbox, a later install never takes it away (no downgrade).
+        admin_keys_pq: wanted.trust_pq.clone(),
+    }
+    if previous is .Some(before) {
+        installed.admin_keys = with_more(before.admin_keys, wanted.trust)
+        installed.admin_keys_pq = with_more(before.admin_keys_pq, wanted.trust_pq)
+        installed.sas_policy_before = before.sas_policy_before
+        installed.sas_policy_set = before.sas_policy_set
+    }
+    // Ctrl+Alt+Del from a service needs SoftwareSASGeneration to name services; what it was is kept for uninstall (a
+    // re-install keeps the first install's record).
+    if !installed.sas_policy_set {
+        installed.sas_policy_before = sas_policy()
+        installed.sas_policy_set = !sas_allows_services(installed.sas_policy_before)
+    }
+    // Recorded before it is changed, so that an install that fails in between still leaves uninstall what to restore.
+    let text: str = jsonx.pretty(jsonx.to_value(installed))
+    try { std.sys.Fs.write("$home\\service.json", std.bytes.of_str(text))? } catch {
+        why => fail Refused { why: "service.json: ${why.kind.message()}" },
+    }
+    if installed.sas_policy_set && !sas_allows_services(sas_policy()) { set_sas_policy(.Some(1))? }
+    let command: Vec<u16> = wide("\"$binary\" service run")
+    if service != 0 {
+        // An update takes this version's display name too (it says what the service does).
+        let code: u32 = Native.scm_update(service, wide(DISPLAY_NAME), command)
+        if code != 0 { fail Refused { why: "updating the service: ${Failed { code }.said()}" } }
+        let _ = Native.scm_describe(service, wide(DESCRIPTION))
+        start(service)?
+        return
+    }
+    let made: u64 = 0
+    let code: u32 = Native.scm_create(manager, wide(SERVICE), wide(DISPLAY_NAME), command, mut made)
+    if code != 0 { fail Refused { why: "creating the service: ${Failed { code }.said()}" } }
+    defer Native.scm_close(made)
+    let _ = Native.scm_describe(made, wide(DESCRIPTION))
+    start(made)?
+}
+
+/// Stops and removes the service, restores the Ctrl+Alt+Del policy and deletes its folder. Needs an administrator.
+pub fn uninstall() needs { Machine } fails { Refused } {
+    let manager: u64 = open_manager()?
+    defer Native.scm_close(manager)
+    let service: u64 = open_service(manager)?
+    defer Native.scm_close(service)
+    if service != 0 {
+        stop(service)
+        let code: u32 = Native.scm_delete(service)
+        if code != 0 { fail Refused { why: "removing the service: ${Failed { code }.said()}" } }
+    }
+    let home: str = service_home()
+    // The folder goes even when the policy cannot be put back, and what went wrong is said after.
+    let policy: Option<Refused> = (try restore_policy(home)).err()
+    remove_home(home)?
+    if policy is .Some(failed) { fail failed }
+}
+
+/// Puts `SoftwareSASGeneration` back as it was before the first install.
+priv fn restore_policy(home: str) needs { Native, terminals.Native, std.sys.Fs } fails { Refused } {
+    if read_installed(home)? is .Some(installed) && installed.sas_policy_set { set_sas_policy(installed.sas_policy_before)? }
+}
+
+/// Deletes the service's folder, a few times while the processes that held its files finish ending.
+priv fn remove_home(home: str) needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    for round in 0..25u64 {
+        let gone = try std.sys.Fs.remove_tree(home)
+        if gone.is_ok() || !((try std.sys.Fs.exists(home)).ok() ?? true) { break }
+        if round == 24 && gone.err() is .Some(why) { fail Refused { why: "removing $home: ${why.kind.message()}" } }
+        pause(200)
+    }
+    // An empty Intentic folder this install made goes too; one holding the keyring's or anything else stays.
+    let _ = (try std.sys.Fs.remove(parent_of(home))).is_ok()
+}
+
+/// The service removing itself, as the person's remoted asked through the helper: marked for deletion (the service manager
+/// removes it once it stopped), the Ctrl+Alt+Del policy restored, and its folder deleted by a `cmd` started to outlive it (a
+/// running program cannot delete its own file).
+pub fn remove_self() needs { Machine } {
+    let home: str = service_home()
+    try {
+        let manager: u64 = open_manager()?
+        defer Native.scm_close(manager)
+        let service: u64 = open_service(manager)?
+        defer Native.scm_close(service)
+        let code: u32 = Native.scm_delete(service)
+        if code != 0 { fail Refused { why: Failed { code }.said() } }
+        remoted.log.info(SCM, "the service is marked for removal")
+    } catch { Refused { why } => remoted.log.warn(SCM, "removing the service: $why") }
+    try { restore_policy(home)? } catch { Refused { why } => remoted.log.warn(SCM, "restoring the Ctrl+Alt+Del policy: $why") }
+    try {
+        let system: str = known_folder(.System)?
+        let line: str = removal_line(system, home)
+        // Started in Windows' own folder: `cmd` looks for a program where it runs before it looks anywhere else.
+        check(Native.start_apart(wide("$system\\cmd.exe"), wide(line), wide(system)))?
+    } catch { why => remoted.log.warn(SCM, "the folder is left behind: ${why.said()}") }
+    remoted.log.info(SCM, "removed at the person's remoted's request")
+}
+
+/// Waits out this process's end, removes the folder, then the Intentic folder above it if nothing else is there. With `/s`,
+/// `cmd` takes away the first quote after `/c` and the last one, and reads what is between them as it is.
+pub fn removal_line(system: str, home: str) -> str {
+    let script: str = "\"$system\\ping.exe\" -n 4 127.0.0.1 >nul & rmdir /s /q \"$home\" & rmdir \"${parent_of(home)}\" 2>nul"
+    "\"$system\\cmd.exe\" /d /s /c \"$script\""
+}
+
+priv const SCM: str = "remoted::service::windows::scm"

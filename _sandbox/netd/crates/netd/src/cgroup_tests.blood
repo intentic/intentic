@@ -1,0 +1,117 @@
+namespace netd.cgroup
+
+test "only the entrypoint's daemon leaf counts" {
+    assert daemon_cgroup_of("0::/daemon\n") == .Some("/daemon")
+    assert daemon_cgroup_of("0::/docker/abc/daemon") == .Some("/docker/abc/daemon")
+    assert daemon_cgroup_of("0::/workload") == .None
+    assert daemon_cgroup_of("0::/daemons") == .None
+    assert daemon_cgroup_of("12:cpu:/daemon") == .None
+}
+
+test "the niceness is read after the command name whatever it holds" {
+    assert nice_of("4242 (a (b) c) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 3 0 0 20 10 1 0 123 4096 25 18446744073709551615") == .Some(10)
+    assert nice_of("4242 (sleep) S 1 2 3 0 -1 0 0 0 0 0 0 0 0 0 39 19 1 0 5") == .Some(19)
+    assert nice_of("1 (a) S 1 2 3 0 -1 0 0 0 0 0 0 0 0 0 0 -20 1 0 5") == .Some(-20)
+    for text in ["garbage", "", ")", "1 (a) S"] { assert nice_of(text) == .None }
+}
+
+test "everything but the kept pids is a stray" {
+    assert strays("1\n42\n43\n", [1, 42]) == [43]
+    assert strays("", [1]) == []
+    assert strays("x 7 -3 99999999999", []) == [7]
+}
+
+test "a process cgroup is the unified line" {
+    assert cgroup_of("0::/workload\n") == .Some("/workload")
+    assert cgroup_of("12:memory:/x\n0::/docker/abc\n") == .Some("/docker/abc")
+    assert cgroup_of("12:memory:/x\n") == .None
+}
+
+// The supervisor's new Node is a child of netd's in the leaf before its pid is told: it waits a look, and only a child still there
+// and still not Node a look later moves. Anything else moves at once.
+test "a child of netd's waits one look before it moves" {
+    let waited: Vec<u32> = []
+    assert due([42, 100], mut waited) { pid => pid >= 100 } == [42]
+    // A look later the first moves, and the next new child waits its own.
+    assert due([100, 101], mut waited) { pid => pid >= 100 } == [100]
+    assert due([101], mut waited) { pid => pid >= 100 } == [101]
+    // Kept as Node (so no longer found), a pid is forgotten, and a child that takes the number again waits afresh.
+    assert due([], mut waited) { pid => pid >= 100 } == []
+    assert waited.len() == 0
+    assert due([100], mut waited) { pid => pid >= 100 } == []
+}
+
+// 2026-11-05: Node seen live in `/workload`, with netd alone in `/daemon`.
+test "node anywhere but the daemon leaf is outside" {
+    assert outside("0::/workload\n", "/daemon") == .Some("/workload")
+    assert outside("0::/\n", "/daemon") == .Some("/")
+    assert outside("0::/daemon\n", "/daemon") == .None
+    assert outside("0::/docker/abc/daemon\n", "/docker/abc/daemon") == .None
+    // A cgroup unread is no verdict.
+    assert outside("", "/daemon") == .None
+}
+
+test "the parent is read after the command name whatever it holds" {
+    assert parent_of("64 (node (main)) S 7 64 64 0 -1 4194560 100") == .Some(7)
+    assert parent_of("garbage") == .None
+}
+
+test "the leaves stand beside each other in the container's cgroup" {
+    assert leaves_at("/cg", "0::/daemon\n") == .Some(Leaves { daemon_path: "/daemon", daemon: "/cg/daemon", workload: "/cg/workload", container: "/cg" })
+    let .Some(deep) = leaves_at("/cg", "0::/docker/abc/daemon\n") else { assert false; return }
+    assert deep.container == "/cg/docker/abc" && deep.workload == "/cg/docker/abc/workload" && deep.daemon_path == "/docker/abc/daemon"
+    assert leaves_at("/cg", "0::/workload\n") == .None
+}
+
+// A leaf of plain files: what is moved is written where a cgroup would take it.
+test "a stray is moved out and node is moved back in" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let root: str = netd.testing.scratch("cgroup-leaves")
+        for leaf in ["daemon", "workload"] { std.sys.Fs.make_dir_all("$root/$leaf")? }
+        let own: u32 = std.sys.Process.pid()
+        // This very process stands for netd, and for a Node that `/proc` says is somewhere else.
+        netd.files.put("$root/daemon/cgroup.procs", "$own\n4194999\n")?
+        netd.files.put("$root/workload/cgroup.procs", "")?
+        let leaves: Leaves = Leaves { daemon_path: "/nowhere/daemon", daemon: "$root/daemon", workload: "$root/workload", container: root.clone() }
+        let govern: Govern = Govern.new(.Some(leaves), own)
+        govern.look(.None)
+        assert std.sys.Fs.read_text("$root/workload/cgroup.procs")? == "4194999"
+        govern.look(.Some(own))
+        assert std.sys.Fs.read_text("$root/daemon/cgroup.procs")? == "$own"
+        assert govern.returned == [own]
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
+priv fn nices(pid: u32) -> Vec<i32> needs { std.sys.Fs } {
+    let found: Vec<i32> = []
+    for thread in netd.files.numbered("/proc/$pid/task") ?? [] {
+        if netd.files.text("/proc/$pid/task/$thread/stat") is .Some(stat) && nice_of(stat) is .Some(nice) { found.push(nice) }
+    }
+    found
+}
+
+// A niceness is a thread's own on Linux: lowering the pid alone leaves every other thread at the daemon's priority.
+test "every thread of a child is lowered" {
+    provide { std.sys.Host, netd.native.Native } {
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let pid: u32 = children.start(netd.testing.line(["node", "-e", "setInterval(() => {}, 1000)"]), [])?
+        assert netd.testing.settles(10 * netd.span.SECOND) { nices(pid).len() >= 5 }
+        assert lower_to(pid, 10)
+        for nice in nices(pid) { assert nice >= 10 }
+        // Never back up.
+        assert lower_to(pid, 19) && lower_to(pid, 10)
+        for nice in nices(pid) { assert nice == 19 }
+        assert !lower_to(4_194_999, 10)
+        children.signal(pid, netd.native.SIGKILL)
+        // It has ended once the last of its threads has, not when its first one shows as a zombie.
+        let ended: Vec<netd.children.Ending> = []
+        let until: u64 = std.sys.Clock.now() + 10 * netd.span.SECOND
+        while ended.is_empty() && std.sys.Clock.now() < until {
+            let _ = netd.wait.readable([children.fd()], 50 * netd.span.MILLISECOND)
+            ended = children.turn()
+        }
+        assert ended.len() == 1 && ended[0].pid == pid
+        children.release(pid)
+    }
+}

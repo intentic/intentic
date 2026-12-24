@@ -1,0 +1,393 @@
+namespace ic.prepare.setup
+
+const YES: ic.prepare.Args = ic.prepare.Args { yes: true, dry_run: false }
+const UNASKED: ic.prepare.Args = ic.prepare.Args { yes: false, dry_run: false }
+
+/// What the setup ended with, by its exit code and what it says as an error.
+priv fn ended(args: ic.prepare.Args) -> (u8, str) needs { ic.Device } {
+    match (try run(args)) { .Ok(_) => (0, ""), .Err(e) => (e.code, e.said) }
+}
+
+priv fn out() -> str needs { std.sys.Stdio.CaptureControl } { std.sys.Stdio.Capture.stdout_text() ?? "(not text)" }
+
+/// `text` when `part` is not in it, for a failure to show; nothing when it is.
+priv fn lacking(text: str, part: str) -> str { if text.contains(part) { "" } else { "$text\nlacks $part" } }
+
+/// The `state` of row `id` in the order they were told, each once in a row.
+priv fn told(id: str) -> Vec<str> needs { std.sys.Stdio.CaptureControl } {
+    let states: Vec<str> = []
+    for line in out().lines() {
+        let .Ok(marker) = try line.strip_prefix("intentic-requirement-state: ") else { continue }
+        let state = ic.json.parse(marker) ?? .Null
+        if ic.json.text(state, "/id") != .Some(id.clone()) { continue }
+        let said = ic.json.text(state, "/state") ?? ""
+        if ic.json.has(state, "/needs") { said = "$said (you)" }
+        if states.len() == 0 || states[states.len() - 1] != said { states.push(said) }
+    }
+    states
+}
+
+/// A PC on our engine, with nothing left to do.
+priv fn done() -> ic.prepare.plan.Facts { ic.prepare.fake.ready_for_ours() }
+
+/// A PC whose WSL2 was never turned on.
+priv fn fresh() -> ic.prepare.plan.Facts {
+    let facts = ic.prepare.fake.ready_for_ours()
+    facts.service_vmcompute = false
+    facts.wsl_status_ok = false
+    facts.wsl_version = ""
+    facts
+}
+
+/// This account has an engine of ours, and it answers.
+priv fn engine_up() needs { ic.Device, std.sys.Env.TestControl, bounded.Script } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    ic.engine.fake.distros(["intentic-engine"], ["intentic-engine"])
+    ic.engine.fake.put("/bin/docker.exe", "x")?
+    bounded.Script.on("docker --version", bounded.said("Docker version 29"))
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+}
+
+/// A PC that leaves our engine for Docker Desktop, the one case where a setup sees to that one: a PC whose sandboxes
+/// are on it already keeps its Docker Desktop itself.
+priv fn on_docker_desktop() needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    std.sys.Env.Test.set("IC_ENGINE", "docker-desktop")
+}
+
+const FEATURES_ON: str = "STEP:wsl-features:start\r\nSTEP:wsl-features:code:0\r\nSTEP:wsl-features:end\r\n"
+
+test "a pc that will not describe itself is no verdict on it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("powershell.exe", bounded.hung())
+        assert ended(YES) == (1, "could not read this device's configuration: it did not answer within 180 seconds")
+        assert lacking(out(), "intentic-prepare-summary: ") == ""
+        // The engine this setup is for is known all the same.
+        std.sys.Env.Test.set("IC_ENGINE", "docker-desktop")
+        std.sys.Stdio.Capture.clear_stdout()
+        let _ = ended(YES)
+        assert out().contains("\"engine\":\"dockerDesktop\"")
+    }
+}
+
+test "a dry run lists everything and changes nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        ic.prepare.fake.describes(fresh())
+        assert ended(ic.prepare.Args { yes: true, dry_run: true }) == (NEEDS_CONSENT, "")
+        assert lacking(out(), "intentic: nothing was changed - this was a dry run.\n") == ""
+        assert lacking(out(), "2 things are in the way:") == ""
+        assert ic.prepare.fake.asked().len() == 0
+        assert bounded.Script.lines().all({ line => !line.contains("shutdown") })
+    }
+}
+
+// Killed, or the PC restarted, while the engine was going in: its distro is there and nothing says where it answers.
+test "an engine whose install was cut off is installed and not started" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        ic.prepare.fake.describes(ic.prepare.fake.ready_for_ours())
+        ic.engine.fake.distros(["intentic-engine"], [])
+        let _ = ended(UNASKED)
+        assert out().contains("\"id\":\"engine\",") && !out().contains("\"id\":\"engine-start\",")
+        std.sys.Stdio.Capture.clear_stdout()
+        ic.engine.fake.installed(ic.engine.fake.record())?
+        let _ = ended(UNASKED)
+        assert out().contains("\"id\":\"engine-start\",") && !out().contains("\"id\":\"engine\",")
+    }
+}
+
+test "nothing starts without a yes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        ic.prepare.fake.describes(fresh())
+        assert ended(UNASKED) == (NEEDS_CONSENT, "")
+        assert lacking(
+            out(),
+            "intentic: nothing has been changed yet — re-run with -y (or INSTALL_DOCKER=1) to go ahead with the list above.\n",
+        )
+            == ""
+        assert ic.prepare.fake.asked().len() == 0
+    }
+}
+
+test "what nobody here can change ends the setup before it asks for anything" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        let facts = fresh()
+        facts.hypervisor_present = .Some(false)
+        facts.virtualization_firmware = .Some(false)
+        ic.prepare.fake.describes(facts)
+        let (code, said) = ended(YES)
+        assert code == 1 && said.starts_with("1 thing is in the way:\n\n  1. ")
+        assert ic.prepare.fake.asked().len() == 0
+    }
+}
+
+// The features are turned on, and the setup ends on the one restart they need, saying how it goes on.
+test "a fresh pc is one prompt and one restart away" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        std.sys.Env.Test.set("SETUP_CODE", "ABCD-1234")
+        ic.prepare.fake.describes(fresh())
+        provide { ic.prepare.fake.Prompts([.Yes { says: FEATURES_ON }]) } { assert ended(YES) == (NEEDS_RESTART, "") }
+        assert ic.prepare.fake.asked().len() == 1
+        assert lacking(out(), "  $$env:SETUP_CODE='ABCD-1234'; irm https://intentic.dev/connect.ps1 | iex\n") == ""
+        assert lacking(
+            out(),
+            "intentic: this device has to restart before Docker can run — restart it, then run the command above.\n",
+        )
+            == ""
+        assert told("wsl-features") == ["start", "exit:0", "done"]
+        // They were off, and are not any more.
+        assert lacking(out(), "     problem: WSL2, which Docker's Linux engine runs inside, is turned on once Windows has restarted.\n") == ""
+        // Windows is restarted by a person's yes and never by the setup's own.
+        assert bounded.Script.lines().all({ line => !line.contains("shutdown") })
+    }
+}
+
+test "the desktop app is told that the setup goes on by itself" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        std.sys.Env.Test.set("INTENTIC_NO_PROMPT", "1")
+        ic.prepare.fake.describes(fresh())
+        provide { ic.prepare.fake.Prompts([.Yes { says: FEATURES_ON }]) } { assert ended(YES) == (NEEDS_RESTART, "") }
+        assert lacking(out(), "intentic: Your setup is saved: it continues on its own once you are back.\n") == ""
+        assert lacking(out(), "intentic: this device has to restart before Docker can run.\n") == ""
+        assert !out().contains("connect.ps1")
+    }
+}
+
+test "a prompt answered with no changes nothing and says how to go on" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        ic.prepare.fake.describes(fresh())
+        provide { ic.prepare.fake.Prompts([.No { after: 4 }]) } {
+            assert ended(YES)
+                == (1, "waiting for administrator permission — try again and choose Yes when Windows asks.")
+        }
+        assert told("wsl-features") == ["running (you)", "failed"]
+        assert lacking(out(), "the prompt was closed, so nothing was changed.") == ""
+    }
+}
+
+// The features could not be staged beside the restart that Windows waits for already.
+test "a refusal beside a pending restart ends on that restart" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        let facts = fresh()
+        facts.reboot_pending = true
+        facts.servicing_reboot_pending = true
+        ic.prepare.fake.describes(facts)
+        let refused = "STEP:wsl-features:start\r\nSTEP:wsl-features:code:1\r\nSTEP:wsl-features:code:-2146498529\r\nSTEP:wsl-features:code:-2146498529\r\nSTEP:wsl-features:end\r\n"
+        provide { ic.prepare.fake.Prompts([.Yes { says: refused }]) } { assert ended(YES) == (NEEDS_RESTART, "") }
+        assert lacking(
+            std.sys.Stdio.Capture.stderr_text()?,
+            "Windows has to finish the restart it is waiting for first",
+        )
+            == ""
+        assert told("wsl-features") == ["start", "exit:-2146498529", "done"]
+    }
+    // Without one waiting it is a failure like any other.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        ic.prepare.fake.describes(fresh())
+        let refused = "STEP:wsl-features:start\r\nSTEP:wsl-features:code:1\r\nSTEP:wsl-features:code:50\r\nSTEP:wsl-features:code:0\r\nSTEP:wsl-features:end\r\n"
+        provide { ic.prepare.fake.Prompts([.Yes { says: refused }]) } {
+            assert ended(YES) == (1, "wsl-features did not finish (Windows reported code 50)")
+        }
+        assert told("wsl-features") == ["start", "exit:50", "failed"]
+    }
+}
+
+test "a restart windows waits for already is asked for alone" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine_up()?
+        let facts = done()
+        facts.servicing_reboot_pending = true
+        facts.reboot_pending = true
+        facts.wsl_status_ok = false
+        ic.prepare.fake.describes(facts)
+        let (code, _) = ended(UNASKED)
+        assert code == NEEDS_RESTART || code == NEEDS_CONSENT
+    }
+}
+
+// Docker's licence is for who gets Docker Desktop: our engine is none of it.
+test "the question names a licence only for what it applies to" {
+    for named in [false, true] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            provide { ic.tty.Person.Scripted } {
+                ic.engine.fake.account()
+                if named { on_docker_desktop()? }
+                ic.prepare.fake.describes(fresh())
+                ic.tty.Answers.types("n")
+                assert ended(UNASKED) == (NEEDS_CONSENT, "")
+                let asked = ic.tty.Answers.shown()
+                assert lacking(asked, "To run a sandbox here, this needs to happen:") == ""
+                assert asked.contains("Docker Inc.'s software") == named
+            }
+        }
+    }
+}
+
+test "windows is restarted when the person at the terminal says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let restarting = ic.prepare.fake.command_of(
+            "$$ErrorActionPreference = 'Continue'\nshutdown.exe /r /t 0 /c \"intentic: finishing Docker setup\"\nexit $$LASTEXITCODE\n",
+        )
+        provide { ic.tty.Person.Scripted } {
+            ic.engine.fake.account()
+            ic.prepare.fake.describes(fresh())
+            ic.tty.Answers.types("y")
+            ic.tty.Answers.types("y")
+            bounded.Script.on(restarting, bounded.said(""))
+            provide { ic.prepare.fake.Prompts([.Yes { says: FEATURES_ON }]) } { assert ended(UNASKED) == (NEEDS_RESTART, "") }
+        }
+        let restarts = bounded.Script.lines().count({ line => line == restarting })
+        assert restarts == 1
+        assert lacking(out(), "this device is restarting now — run the command above once it is back.") == ""
+    }
+}
+
+// Turned on and joined to the group in one prompt: the restart is a new sign-in too, so it is asked for and the
+// sign-out is not.
+test "a restart that is coming stands for the sign in too" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop()?
+        let facts = fresh()
+        facts.docker_desktop_path = r"C:\Program Files\Docker\Docker\Docker Desktop.exe"
+        facts.docker_desktop_version = "4.34.0"
+        ic.prepare.fake.describes(facts)
+        let log = "${FEATURES_ON}STEP:docker-users:start\r\nSTEP:docker-users:code:0\r\nSTEP:docker-users:end\r\n"
+        provide { ic.prepare.fake.Prompts([.Yes { says: log }]) } { assert ended(YES) == (NEEDS_RESTART, "") }
+        assert lacking(out(), "intentic: Windows has to restart before Docker can run.\n") == ""
+        assert !out().contains("sign out of Windows and back in")
+        assert told("docker-users") == ["start", "exit:0", "done"]
+    }
+}
+
+// The group could not be joined, and the restart that turning WSL2 on needs goes ahead: the next session tries again.
+test "what fails beside a restart does not keep the pc from it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop()?
+        let facts = fresh()
+        facts.docker_desktop_path = r"C:\Program Files\Docker\Docker\Docker Desktop.exe"
+        facts.docker_desktop_version = "4.34.0"
+        ic.prepare.fake.describes(facts)
+        let roster = ic.prepare.fix.IN_DOCKER_USERS.replace("%NAME%", r"'DESK\ada'")
+        bounded.Script.on(ic.prepare.fake.command_of(roster), bounded.refused(1, ""))
+        let log = "${FEATURES_ON}STEP:docker-users:start\r\nSTEP:docker-users:code:5\r\nSTEP:docker-users:end\r\n"
+        provide { ic.prepare.fake.Prompts([.Yes { says: log }]) } { assert ended(YES) == (NEEDS_RESTART, "") }
+        assert lacking(
+            std.sys.Stdio.Capture.stderr_text()?,
+            "docker-users did not finish (Windows reported code 5) - the setup tries again after the restart.",
+        )
+            == ""
+        assert told("docker-users") == ["start", "exit:5", "failed"]
+    }
+}
+
+test "a session older than the group ends on a sign out" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop()?
+        let facts = done()
+        facts.docker_desktop_path = r"C:\Program Files\Docker\Docker\Docker Desktop.exe"
+        facts.docker_desktop_version = "4.34.0"
+        facts.in_docker_users_group = true
+        ic.prepare.fake.describes(facts)
+        bounded.Script.on("docker --version", bounded.said("Docker version 27"))
+        bounded.Script.on(
+            "docker version",
+            bounded.refused(1, "error during connect: open //./pipe/dockerDesktopLinuxEngine: Access is denied."),
+        )
+        assert ended(YES) == (NEEDS_RESTART, "")
+        assert lacking(
+            out(),
+            "intentic: ada has the permission already. Windows hands it out with a new sign-in,\nand only then — so nothing else can happen first.\n",
+        )
+            == ""
+        assert lacking(out(), "intentic: sign out of Windows and back in, then run the command above.\n") == ""
+    }
+}
+
+test "a download that fails is said in the row it is for" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop()?
+        ic.prepare.fake.describes(done())
+        let (code, said) = ended(YES)
+        assert code == 1 && said.starts_with("Docker Desktop could not be downloaded (")
+        assert told("docker-desktop") == ["running", "failed"]
+        assert !ic.files.exists(ic.prepare.fix.docker_desktop.installer_path())
+    }
+}
+
+/// The whole way on Docker Desktop: installed, its program found, started, and asked again.
+test "docker desktop is installed found and started and the pc has the last word" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop()?
+        std.sys.Env.Test.set("APPDATA", "/roaming")
+        let bare = done()
+        let installed = done()
+        installed.docker_desktop_path = r"C:\Users\ada\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe"
+        installed.docker_desktop_version = "4.94.0"
+        for facts in [bare, installed.clone(), installed.clone()] { ic.prepare.fake.describes(facts) }
+        let body = std.bytes.of_str("the installer")
+        fetch.Http.Stub.on(
+            .Get,
+            ic.prepare.fix.docker_desktop.INSTALLER_URL,
+            fetch.Canned { headers: [("content-length", "13")], body },
+        )
+        let script = ic.prepare.fix.docker_desktop.installer_script(ic.prepare.fix.docker_desktop.installer_path())
+        bounded.Script.on(ic.prepare.fake.command_of(script), bounded.said("signature: Valid"))
+        bounded.Script.on("docker --version", bounded.refused(1, "not yet"))
+        bounded.Script.on("docker --version", bounded.said("Docker version 27"))
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        // Found by the script itself: this pass was examined before there was one.
+        let start = ic.prepare.fix.docker_desktop.start_script("")
+        bounded.Script.on(ic.prepare.fake.command_of(start), bounded.said(""))
+        assert ended(YES) == (0, "")
+        assert told("docker-desktop") == ["running", "done"]
+        assert told("docker-running") == ["running", "done"]
+        assert lacking(out(), "intentic: [checking-docker] Docker is ready.\n") == ""
+        assert !ic.files.exists(ic.prepare.fix.docker_desktop.installer_path())
+        assert ic.files.exists("/roaming/Docker/settings-store.json")
+    }
+}
+
+test "a fix that changes nothing is said and not tried for ever" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop()?
+        let facts = done()
+        facts.docker_desktop_path = r"C:\P\Docker Desktop.exe"
+        facts.docker_desktop_version = "4.94.0"
+        ic.prepare.fake.describes(facts)
+        bounded.Script.on("docker --version", bounded.said("Docker version 27"))
+        for _ in 0..2 {
+            bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+            bounded.Script.on("docker version", bounded.said("linux\n"))
+        }
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        bounded.Script.on(
+            ic.prepare.fake.command_of(ic.prepare.fix.docker_desktop.start_script(facts.docker_desktop_path)),
+            bounded.said(""),
+        )
+        let (code, said) = ended(YES)
+        assert code == 1 && said.starts_with("nothing changed after trying to fix it:\n1 thing is in the way:\n")
+    }
+}
+
+test "a setup code with a quote in it stays one word" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("SETUP_CODE", "x'; calc; '")
+        assert rerun_command().starts_with("$$env:SETUP_CODE='x''; calc; '''; irm ")
+    }
+}
+
+test "what can go before the restart needs no running wsl" {
+    assert before_restart(.DockerDesktop, "docker-desktop") && before_restart(.DockerDesktop, "docker-path")
+    for id in ["docker-running", "docker-linux-containers", "docker-users"] { assert !before_restart(.DockerDesktop, id) }
+    for id in ["engine", "engine-start", "engine-move", "docker-desktop"] { assert !before_restart(.Intentic, id) }
+}

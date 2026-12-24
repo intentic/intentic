@@ -1,0 +1,73 @@
+/// A payment card's terms and the owner's wallet: whether a yes needs the owner's approval, and what that approval binds to.
+namespace mobile.wallet
+
+/// A payment card's terms as the daemon worked them out (`PaymentOfferSchema`): what an approval binds to.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Terms {
+    pub network: str
+    pub pay_to: str
+    pub amount_usd: str
+    /// Absent from a daemon before approvals.
+    pub host: Option<str> = .None
+}
+
+/// The request id and terms of the payment card in `row`.
+pub fn terms_of(row: mobile.wire.TranscriptRow) -> Option<(str, Terms)> {
+    let .Some(card) = row.payment_offer else { return .None }
+    let .Some(offer) = card.payload.get_view("offer") else { return .None }
+    let terms = (try jsonx.from_value<Terms>(offer)).ok()?
+    .Some((card.request_id.clone(), terms))
+}
+
+/// The same, while the card waits.
+pub fn waiting_terms(row: mobile.wire.TranscriptRow) -> Option<(str, Terms)> {
+    if row.payment_offer is .Some(card) && card.status.is_pending() { terms_of(row) } else { .None }
+}
+
+/// The CAIP-2 name of a network a card may spell as x402 v1 does (`base`), as the wallet and an approval name it.
+pub fn caip2(network: str) -> str {
+    match network {
+        "base" => "eip155:8453"
+        "base-sepolia" => "eip155:84532"
+        _ => network.clone()
+    }
+}
+
+/// Whether the signer pays this with no approval: no more than its "pay without asking" ceiling, to a host it does not refuse, on its
+/// allow list where it keeps one. Anything that does not read needs an approval.
+pub fn unasked(status: mobile.wire.WalletStatus, amount: str, host: str) -> bool {
+    let (.Some(amount), .Some(ceiling)) = (micros(amount), micros(status.unasked_max_usd)) else { return false }
+    amount <= ceiling && !named(status.deny_hosts, host) && (status.allow_hosts.len() == 0 || named(status.allow_hosts, host))
+}
+
+/// Host names compared as the approval's digest spells them: case aside, and without a trailing dot.
+priv fn named(hosts: [str], host: str) -> bool {
+    for listed in hosts { if std.text.eq_ignore_ascii_case(undotted(listed), undotted(host)) { return true } }
+    false
+}
+
+priv fn undotted(host: str) -> view str {
+    let end = host.len()
+    while end > 0 && host.byte(end - 1) == '.' { end -= 1 }
+    host[..end]
+}
+
+/// A USD amount as the contract writes one (`1.50`, at most six places) in millionths; `None` for anything else.
+fn micros(usd: str) -> Option<u64> {
+    let (value, places): (u64, Option<u64>) = (0, .None)
+    for i in 0..usd.len() {
+        let c = usd.byte(i)
+        if c == '.' && i > 0 && places is .None {
+            places = .Some(0)
+            continue
+        }
+        if !std.text.is_ascii_digit(c) { return .None }
+        if places is .Some(n) { places = .Some(n + 1) }
+        value = (try { value.checked_mul(10)?.checked_add((c - '0').to_u64())? }).ok()?
+    }
+    let after = places ?? 0
+    if usd.len() == 0 || after > 6 || places == .Some(0) { return .None }
+    for _ in after..6 { value = (try value.checked_mul(10)).ok()? }
+    .Some(value)
+}

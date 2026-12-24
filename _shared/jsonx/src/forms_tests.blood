@@ -1,0 +1,169 @@
+/// One type for every form the derive has. `golden/serde.jsonl` was made with serde types of the same shape.
+namespace jsonx.forms
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Row {
+    pub user_id: u64
+    pub name: str
+    pub note: Option<str>
+    @jsonx.Json(omit: true) pub nick: Option<str>
+    @jsonx.Json(omit: true) pub tags: Vec<str>
+    @jsonx.Json(default: true) pub hot: bool
+    @jsonx.Json(rename: "SIZE", alias: "sz s-z") pub size: u16 = 7
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+pub struct Numbers {
+    pub a: u8
+    pub b: u16
+    pub c: u32
+    pub d: u64
+    pub e: i8
+    pub f: i16
+    pub g: i32
+    pub h: i64
+    pub i: f32
+    pub j: f64
+    pub k: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "SCREAMING-KEBAB-CASE")
+pub enum Level {
+    Low
+    VeryHigh
+    @jsonx.Json(rename: "top", alias: "max") Top
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq)
+@jsonx.Json(tag: "type", rename_all: "camelCase", rename_all_fields: "camelCase")
+pub enum Shape {
+    Ping
+    MoveTo {
+        x_pos: f64
+        y: Option<f32>
+        @jsonx.Json(default: true) level: Option<Level>
+        @jsonx.Json(omit: true) held: bool
+    }
+    @jsonx.Json(rename: "SIZED") Sized(Row)
+    @jsonx.Json(rename_all: "kebab-case") Nested {
+        inner_one: Box<Shape>
+        other_one: Option<Level>
+    }
+    Set {
+        @jsonx.Json(rename: "Value", alias: "value") value: std.json.Value
+        @jsonx.Json(default: true) list: Vec<Shape>
+    }
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", content: "id", rename_all: "snake_case")
+pub enum Beside {
+    Nothing
+    OneRow(Row)
+    ByName { name: str, level: Level }
+    Maybe(Vec<Shape>)
+}
+
+@derive(jsonx.Json, Eq, Show)
+pub enum Outside {
+    Nothing
+    One(Row)
+    Fields { a: u32, b: Option<Level> }
+    List(Vec<Outside>)
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(untagged: true)
+pub enum Bare {
+    Count(u64)
+    Pair { a: u32, b: Level }
+    Named { a: str }
+    Text(str)
+    Shape(Shape)
+    Nothing
+}
+
+@derive(jsonx.Json, Eq, Show, Copy)
+@jsonx.Json(tag: "op", rename_all: "lowercase")
+pub enum Known {
+    Start { at: u32 }
+    Stop
+    @jsonx.Json(other: true) Unknown
+}
+
+@derive(jsonx.Json, Eq, Show, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Word {
+    Yes
+    No
+    @jsonx.Json(other: true) Unknown
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "type", rename_all: "lowercase")
+pub enum Open {
+    Start { at: u32 }
+    Stop
+    @jsonx.Json(untagged: true) Other(std.json.Value)
+}
+
+@derive(jsonx.Json, Eq, Show)
+pub struct Part {
+    pub a: u32
+    @jsonx.Json(omit: true) pub b: Option<str>
+}
+
+@derive(jsonx.Json, Eq, Show)
+pub struct WithPart {
+    @jsonx.Json(omit: true) pub id: Option<u32>
+    @jsonx.Json(flatten: true) pub part: Part
+    pub end: bool
+}
+
+@derive(jsonx.Json, Eq)
+pub struct WithRest {
+    pub id: u32
+    pub level: Option<Level>
+    @jsonx.Json(flatten: true) pub rest: std.BTreeMap<str, std.json.Value>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct WithShape {
+    @jsonx.Json(flatten: true) pub shape: Shape
+    pub seq: u64
+}
+
+@derive(jsonx.Json, Eq, Show, Copy)
+pub struct WithMaybe {
+    pub id: Option<u32>
+    @jsonx.Json(flatten: true) pub known: Option<Known>
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(deny_unknown_fields: true)
+pub struct Strict {
+    pub a: u32
+    pub b: Option<bool>
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(tag: "type", deny_unknown_fields: true)
+pub enum StrictShape {
+    Ping
+    Move { x: u32 }
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(transparent: true)
+pub struct Id { pub raw: u64 }
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct Holder {
+    pub id: Id
+    pub ids: Vec<Id>
+    pub map: std.BTreeMap<str, Level>
+    pub grid: Vec<Option<u32>>
+    @jsonx.Json(skip: true) pub cache: u32
+}

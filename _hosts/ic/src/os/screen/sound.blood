@@ -1,0 +1,463 @@
+/// SOUND FROM SANDBOX WINDOWS. No socket into the owner's PipeWire is served to a sandbox: PipeWire 1.6 restricts a client
+/// only by properties the client can rewrite, and WirePlumber gives even a restricted client enough to kill or mute the
+/// owner's own streams. So the sandbox mixes its sound in a server
+/// of its own (the daemon's PulseAudio, src/hosts/audio/pulse/audio-pulse.ts in the sandbox), whose screen sink writes raw
+/// PCM in one fixed format into a FIFO this module makes in the sandbox's screen folder (`/run/intentic/screen/sound`
+/// inside, read-only like the folder: a FIFO opens for writing on a read-only mount, and nothing in it can be replaced).
+/// For each sandbox with a live screen socket, one task here reads only bytes from that FIFO and hands whole frames to one
+/// `pw-cat` that plays them into the owner's graph as ONE stream named after the sandbox. Nothing here speaks PipeWire or
+/// Pulse to the sandbox, and nothing the sandbox sends is read as anything but samples: a sandbox that writes garbage
+/// plays noise, at most, on its own stream.
+///
+/// The sandbox's sink runs on its own clock and drops what the FIFO cannot take; this side never blocks on the sandbox or
+/// on a player. A player may hold at most [[HELD]] (50 ms) unplayed and whatever more arrives is dropped; a sandbox that
+/// floods the FIFO is read at most about twice as fast as sound plays ([[PACE]]), and the rest is dropped on its own side.
+/// The player starts on the first sound that is not silence and ends after [[Timing.idle]] of silence, so the owner's sound
+/// panel lists the sandbox only while it plays. Withdrawing the screen (the socket goes) kills the player and removes the
+/// FIFO. The latency this side adds is bounded: the FIFO is read as it fills, at most HELD waits in the player's pipe (20
+/// ms of it silence written ahead of the first sound, [[CUSHION]]), and pw-cat asks the graph for a 1024-sample quantum,
+/// PipeWire's own default; with the sandbox sink's 21 ms blocks, about 0.1 s end to end by arithmetic, unmeasured on a real
+/// screen. The owner's volume, mute and output apply to the stream as to every other; there is no per-sandbox volume in
+/// `ic os sound`.
+namespace ic.os.screen.sound
+
+/// The one format the sandbox's sink writes and the player plays: 16-bit little-endian stereo at 48 kHz.
+const RATE: u64 = 48_000
+const CHANNELS: u64 = 2
+const FRAME: u64 = CHANNELS * 2
+const BYTES_PER_SECOND: u64 = RATE * FRAME
+
+/// The FIFO's name in a sandbox's screen folder: `/run/intentic/screen/sound` inside it.
+pub const PIPE: str = "sound"
+
+/// What the player may hold unplayed: 50 ms. A piece that would take it past this is dropped.
+const HELD: u64 = BYTES_PER_SECOND / 20
+/// Silence written ahead of the first sound when a player starts: 20 ms, against the jitter of the sandbox's blocks.
+const CUSHION: u64 = BYTES_PER_SECOND / 50
+/// One read from the FIFO, and the largest write to the player: a pipe takes a write of this size whole or not at all.
+const CHUNK: u64 = 4096
+/// Reads at least this far apart while the FIFO stays full: at most CHUNK every 10 ms, 2.1 times the rate sound plays.
+const PACE: u64 = 10_000_000
+/// The FIFO's own capacity: 16 KiB, 85 ms, what a stall of this side leaves stale (the kernel's default is 64 KiB).
+const PIPE_CAPACITY: i32 = 16 * 1024
+/// How long a player that was told to end may play out what it holds before it is killed.
+const PLAY_OUT: u64 = 1_000_000_000
+/// The player's quantum, in samples: PipeWire's default, so the stream never drives the owner's graph faster.
+const QUANTUM: str = "1024"
+/// A shown name's longest, in characters.
+const NAME_LIMIT: u64 = 64
+
+/// When a player ends and when one that failed is tried again.
+@derive(Copy, Eq, Show)
+pub struct Timing {
+    /// Silence (or nothing) for this long ends the player.
+    idle: std.time.Duration = std.time.seconds(5)
+    /// A player that would not start, or died, is not started again before this.
+    retry: std.time.Duration = std.time.seconds(10)
+}
+
+/// How sandboxes are played.
+@derive(Eq, Show)
+pub struct How {
+    /// The player's command line, for a test that brings its own. `pw-cat` into the owner's graph otherwise
+    /// ([[player_argv]]).
+    player: Vec<str> = []
+    timing: Timing = Timing {}
+}
+
+/// The FIFO a sandbox's sound comes through. A slug can never choose a path outside its own folder.
+fn pipe_path(paths: ic.os.Paths, slug: str) -> str needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.files.join(ic.os.screen.directory(paths, slug)?, PIPE)
+}
+
+/// The name a sandbox's stream is shown under: the name it keeps, without control characters and at most [[NAME_LIMIT]]
+/// characters, or its slug when it keeps none. The sandbox's daemon writes that name, so it is never more than a label.
+fn shown_as(slug: str, name: Option<str>) -> str {
+    let clean = ""
+    let left = NAME_LIMIT
+    for c in (name ?? "").chars() {
+        if c < 0x20 || c >= 0x7f && c < 0xa0 { continue }
+        if left == 0 { break }
+        clean.push_char(c)
+        left -= 1
+    }
+    let shown = ic.util.trimmed(clean)
+    if shown == "" { slug.clone() } else { shown.clone() }
+}
+
+/// The player: pw-cat reading raw PCM on its standard input, one playback stream following the owner's default output,
+/// its node named after the slug and shown under `name`. The properties are JSON, which PipeWire's own parser takes, so no
+/// name can reach outside its value; no shell is involved.
+fn player_argv(slug: str, name: str) -> Vec<str> {
+    let properties = ic.json.object([
+        ("application.name", ic.json.str(name)),
+        ("media.name", ic.json.str(name)),
+        ("node.description", ic.json.str(name)),
+        ("node.name", ic.json.str("intentic-sandbox-$slug")),
+    ])
+    [
+        "pw-cat",
+        "--playback",
+        "--raw",
+        "--format",
+        "s16",
+        "--rate",
+        "$RATE",
+        "--channels",
+        "$CHANNELS",
+        "--latency",
+        "$QUANTUM",
+        "--properties",
+        jsonx.encode(properties),
+        "-",
+    ]
+}
+
+/// The whole frames in `carry` once `bytes` are added; a partial frame stays in `carry` for the next read.
+fn whole_frames(mut carry: Vec<u8>, bytes: [u8]) -> Vec<u8> {
+    carry.push_bytes(bytes)
+    let whole = carry.len() / FRAME * FRAME
+    let frames = carry[..whole].to_vec()
+    carry = carry[whole..].to_vec()
+    frames
+}
+
+fn silent(frames: [u8]) -> bool { frames.all({ byte => byte == 0 }) }
+
+/// Whole frames to a player, piece by piece; a piece it has no room for is dropped. Answers the bytes dropped, or `.None`
+/// once the player has gone.
+fn offer(player: ic.os.screen.pipes.Fed, frames: [u8]) -> Option<u64> needs { ic.os.screen.pipes.Pipes } {
+    let dropped = 0
+    let from = 0
+    while from < frames.len() {
+        let to = std.num.min(from + CHUNK, frames.len())
+        match ic.os.screen.pipes.Pipes.feed(player, frames[from..to], HELD) {
+            .Took => {},
+            .Full => dropped += to - from,
+            .Gone => return .None,
+        }
+        from = to
+    }
+    .Some(dropped)
+}
+
+/// One sandbox's FIFO, and what is known between reads of it.
+struct Pump {
+    slug: str
+    /// Whose news it is that the FIFO can be read.
+    tag: u32
+    fifo: ic.os.screen.pipes.Fifo
+    /// What its stream is called. Nothing is read until that is known.
+    shown: Option<str> = .None
+    carry: Vec<u8> = []
+    player: ic.os.screen.pipes.Fed = ic.os.screen.pipes.Fed { pid: 0, feed: -1 }
+    /// When the last sound that was not silence came.
+    sounded: u64 = 0
+    /// Before this no player is started again.
+    retry_at: u64 = 0
+    read_at: u64 = 0
+    /// Not listened to until [[PACE]] after the last read.
+    resting: bool = false
+    warned: bool = false
+}
+
+fn Pump.plays(pump: Pump) -> bool { pump.player.pid > 0 }
+
+/// Bytes read from the FIFO: whole frames to the player, which the first sound that is not silence starts.
+fn Pump.take(mut pump: Pump, how: How, bytes: [u8], now: u64)
+    needs { ic.os.screen.pipes.Pipes, ic.ui.Screen, std.os.Libc, std.sys.Env, std.sys.Fs }
+{
+    let frames = whole_frames(mut pump.carry, bytes)
+    if frames.is_empty() { return }
+    let sound = !silent(frames)
+    if sound { pump.sounded = now }
+    if !pump.plays() && sound && now >= pump.retry_at { pump.start(how, now) }
+    if pump.plays() && offer(pump.player, frames) is .None { pump.lost(how, now) }
+}
+
+fn Pump.start(mut pump: Pump, how: How, now: u64)
+    needs { ic.os.screen.pipes.Pipes, ic.ui.Screen, std.os.Libc, std.sys.Env, std.sys.Fs }
+{
+    let argv = if how.player.is_empty() { player_argv(pump.slug, pump.shown ?? pump.slug) } else { how.player.clone() }
+    let cmd = bounded.cmd(argv[0], argv[1..].to_vec())
+    // Where PipeWire is found, for a service started without it.
+    if (std.sys.Env.var("XDG_RUNTIME_DIR") ?? "") == "" {
+        cmd = cmd.with("XDG_RUNTIME_DIR", ic.os.tool.session_runtime_dir(.None))
+    }
+    try { pump.player = ic.os.screen.pipes.Pipes.start(cmd)? } catch {
+        std.os.Errno { code } => {
+            if !pump.warned {
+                ic.ui.Screen.warn(
+                    "${pump.slug}'s sound cannot play on this computer's speakers: ${ic.os.kernel.worded(code)}.",
+                )
+            }
+            pump.warned = true
+            pump.retry_at = now + how.timing.retry.ns.to_u64()
+            return
+        },
+    }
+    if offer(pump.player, Vec.zeroed_u8(CUSHION)) is .None { pump.lost(how, now) } else { pump.warned = false }
+}
+
+/// The player died under us: started again on later sound, after [[Timing.retry]].
+fn Pump.lost(mut pump: Pump, how: How, now: u64) needs { ic.os.screen.pipes.Pipes } {
+    ic.os.screen.pipes.Pipes.end(mut pump.player)
+    pump.retry_at = now + how.timing.retry.ns.to_u64()
+}
+
+/// A player told that there is no more, and when it is killed if it still plays.
+struct Ending {
+    player: ic.os.screen.pipes.Fed
+    until: u64
+}
+
+/// The sound of every sandbox with a live screen socket.
+pub struct Bridges {
+    priv paths: ic.os.Paths
+    priv how: How
+    priv pumps: Vec<Pump> = []
+    priv ending: Vec<Ending> = []
+    priv next_tag: u32 = 1
+    priv told: ic.os.passes.Told
+}
+
+/// No bridge yet, and no FIFO left in any sandbox's folder by a service that ended without cleaning up: a sandbox would
+/// otherwise go on writing into one nobody reads.
+pub fn Bridges.new(paths: ic.os.Paths, how: How) -> Bridges needs { std.sys.Env, std.sys.Fs } {
+    for one in ic.files.list(ic.os.screen.root(paths)) {
+        let .Ok(path) = try pipe_path(paths, one.name) else { continue }
+        if ic.os.screen.pipes.fifo_at(path) is .Some(_) { let _ = try std.sys.Fs.remove(path) }
+    }
+    Bridges { paths: paths.clone(), how: how.clone(), told: ic.os.passes.Told.new() }
+}
+
+/// A bridge for each sandbox in `live` (those with a screen socket now) and for no other: each new one gets a fresh FIFO
+/// in its folder, which already exists since its listener made it; each one gone, or whose FIFO went, is stopped and made
+/// again if still live. Answers the new ones, which play once they are named ([[Bridges.named]]).
+pub fn Bridges.keep(mut all: Bridges, mut hub: ic.os.events.Hub, live: Vec<str>) -> Vec<str>
+    needs { ic.os.events.Events, ic.os.screen.pipes.Pipes, ic.ui.Screen, std.sys.Env, std.sys.Fs }
+{
+    let i = 0
+    while i < all.pumps.len() {
+        if live.contains(all.pumps[i].slug) && all.stands(all.pumps[i]) { i += 1 } else { all.stop(mut hub, i) }
+    }
+    let new: Vec<str> = []
+    for slug in live {
+        if all.pumps.any({ pump => pump.slug == slug }) { continue }
+        try {
+            let dir = ic.os.screen.directory(all.paths, slug)?
+            let fifo = made(dir)?
+            all.pumps.push(Pump { slug: slug.clone(), tag: all.next_tag, fifo })
+            all.next_tag += 1
+            new.push(slug.clone())
+        } catch { e => all.told.warn("$slug has no sound on this screen: ${e.said}") }
+    }
+    all.told.turn()
+    new
+}
+
+priv fn made(dir: str) -> ic.os.screen.pipes.Fifo needs { ic.os.screen.pipes.Pipes } fails { ic.Fail } {
+    try { ic.os.screen.pipes.Pipes.fifo(dir, PIPE, PIPE_CAPACITY)? } catch {
+        unmade => {
+            let could_not = match unmade.step {
+                .Replace => "replace",
+                .Open => "open",
+                _ => "make",
+            }
+            fail ic.Fail { said: "Could not $could_not ${unmade.path}: ${unmade.why()}." }
+        },
+    }
+}
+
+/// Whether a bridge's FIFO is still the one in the folder.
+priv fn Bridges.stands(all: Bridges, pump: Pump) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Ok(path) = try pipe_path(all.paths, pump.slug) else { return false }
+    ic.os.screen.pipes.fifo_at(path) == .Some(pump.fifo.itself)
+}
+
+/// Ends the bridge at `i`: its player is killed, and its FIFO goes.
+priv fn Bridges.stop(mut all: Bridges, mut hub: ic.os.events.Hub, i: u64)
+    needs { ic.os.events.Events, ic.os.screen.pipes.Pipes, std.sys.Env, std.sys.Fs }
+{
+    let .Ok(pump) = try all.pumps.remove(i) else { return }
+    ic.os.screen.pipes.Pipes.end(mut pump.player)
+    if pump.shown is .Some(_) && !pump.resting { ic.os.events.Events.forget(mut hub, pump.fifo.fd) }
+    if all.stands(pump) && (try pipe_path(all.paths, pump.slug)) is .Ok(path) { let _ = try std.sys.Fs.remove(path) }
+    ic.os.screen.pipes.Pipes.close(pump.fifo)
+}
+
+/// What `slug`'s stream is called. From now on it is read.
+pub fn Bridges.named(mut all: Bridges, mut hub: ic.os.events.Hub, slug: str, shown: str)
+    needs { ic.os.events.Events }
+{
+    for i in 0..all.pumps.len() {
+        if all.pumps[i].slug != slug || all.pumps[i].shown is .Some(_) { continue }
+        all.pumps[i].shown = .Some(shown.clone())
+        ic.os.events.Events.readable(mut hub, all.pumps[i].tag, all.pumps[i].fifo.fd)
+    }
+}
+
+/// A FIFO has something.
+pub fn Bridges.heard(mut all: Bridges, mut hub: ic.os.events.Hub, tag: u32)
+    needs {
+        ic.os.events.Events,
+        ic.os.screen.pipes.Pipes,
+        ic.ui.Screen,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Env,
+        std.sys.Fs,
+    }
+{
+    let .Some(i) = all.pumps.find_index({ pump => pump.tag == tag }) else { return }
+    let now = std.sys.Clock.now()
+    if all.pumps[i].read_at > 0 && now < all.pumps[i].read_at + PACE {
+        ic.os.events.Events.forget(mut hub, all.pumps[i].fifo.fd)
+        all.pumps[i].resting = true
+        return
+    }
+    all.pumps[i].read_at = now
+    // One that cannot be read is stopped; its FIFO goes, which is news to the screen service, and it is made afresh.
+    let .Some(bytes) = ic.os.screen.pipes.Pipes.take(all.pumps[i].fifo, CHUNK) else {
+        all.stop(mut hub, i)
+        return
+    }
+    all.pumps[i].take(all.how, bytes, now)
+}
+
+/// What the time brings: a FIFO read too often a moment ago is listened to again, a player that died is let go, and one
+/// that has played only silence for [[Timing.idle]] is ended.
+pub fn Bridges.tick(mut all: Bridges, mut hub: ic.os.events.Hub)
+    needs { ic.os.events.Events, ic.os.screen.pipes.Pipes, std.sys.Clock }
+{
+    let now = std.sys.Clock.now()
+    for i in 0..all.pumps.len() {
+        let due = all.pumps[i].read_at + PACE
+        if all.pumps[i].resting && now >= due {
+            all.pumps[i].resting = false
+            ic.os.events.Events.readable(mut hub, all.pumps[i].tag, all.pumps[i].fifo.fd)
+        }
+        if !all.pumps[i].plays() { continue }
+        if ic.os.screen.pipes.Pipes.ended(mut all.pumps[i].player) {
+            all.pumps[i].lost(all.how, now)
+        } else if now >= all.pumps[i].sounded + all.how.timing.idle.ns.to_u64() {
+            // It plays out what it holds, and ends.
+            ic.os.screen.pipes.Pipes.hush(mut all.pumps[i].player)
+            all.ending.push(Ending { player: all.pumps[i].player.clone(), until: now + PLAY_OUT })
+            all.pumps[i].player.pid = 0
+        }
+    }
+    for i in 0..all.ending.len() {
+        if now >= all.ending[i].until { ic.os.screen.pipes.Pipes.end(mut all.ending[i].player) }
+    }
+    all.ending.retain({ one => now < one.until })
+}
+
+/// How long until [[Bridges.tick]] has something to do. With nothing playing, as long as it takes.
+pub fn Bridges.wait(all: Bridges, now: u64) -> Option<std.time.Duration> {
+    let due: Vec<u64> = [one.until for one in all.ending]
+    for pump in all.pumps {
+        if pump.resting { due.push(pump.read_at + PACE) }
+        if pump.plays() { due.push(pump.sounded + all.how.timing.idle.ns.to_u64()) }
+    }
+    if due.is_empty() { return .None }
+    let soonest = due[0]
+    for at in due { soonest = std.num.min(soonest, at) }
+    .Some(std.time.nanos(soonest.saturating_sub(now)))
+}
+
+/// Ends every bridge, and every player at once.
+pub fn Bridges.end(mut all: Bridges, mut hub: ic.os.events.Hub)
+    needs { ic.os.events.Events, ic.os.screen.pipes.Pipes, std.sys.Env, std.sys.Fs }
+{
+    while !all.pumps.is_empty() { all.stop(mut hub, 0) }
+    for one in mut all.ending { ic.os.screen.pipes.Pipes.end(mut one.player) }
+    all.ending.clear()
+}
+
+/// Whose sound is played, told to [[keep_playing]] from another task: each set replaces the one before, and the end of
+/// them is the end of it. Its hub comes through `hubs`, and `bell` is that hub's own, rung after each.
+pub fn keep_playing(
+    hubs: std.sync.Channel<ic.os.events.Hub>,
+    bell: ic.os.events.Bell,
+    paths: ic.os.Paths,
+    lives: std.sync.Channel<Vec<str>>,
+    move vars: std.sys.EnvMap,
+)
+    needs {
+        ic.docker.Reach,
+        ic.os.events.Events,
+        ic.os.screen.pipes.Pipes,
+        ic.ui.Screen,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Fs,
+        std.tasks.Tasks,
+    }
+{
+    let .Ok(hub) = try hubs.recv() else { return }
+    defer ic.os.events.Events.close(move hub)
+    let asks = std.sync.Channel.unbounded<str>()
+    let names = std.sync.Channel.unbounded<(str, str)>()
+    defer { asks.release(); names.release() }
+    let all = provide { std.sys.Env.Fixed(vars.clone()) } { Bridges.new(paths, How {}) }
+    scope {
+        // A name is asked of Docker, which can take many seconds: never while something plays.
+        let namer = fork { keep_naming(asks, names, bell, vars.clone()) }
+        defer { asks.close(); std.tasks.Task.join_ok(move namer) }
+        provide { std.sys.Env.Fixed(vars.clone()) } { played(mut hub, mut all, lives, asks, names) }
+    }
+    provide { std.sys.Env.Fixed(vars.clone()) } { all.end(mut hub) }
+}
+
+priv fn played(
+    mut hub: ic.os.events.Hub,
+    mut all: Bridges,
+    lives: std.sync.Channel<Vec<str>>,
+    asks: std.sync.Channel<str>,
+    names: std.sync.Channel<(str, str)>,
+)
+    needs {
+        ic.os.events.Events,
+        ic.os.screen.pipes.Pipes,
+        ic.ui.Screen,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Env,
+        std.sys.Fs,
+    }
+{
+    while true {
+        match ic.os.events.next(mut hub, all.wait(std.sys.Clock.now())) {
+            .Over => return,
+            .Ready { tag } => all.heard(mut hub, tag),
+            .Rung => {
+                while names.try_recv() is .Ok(one) { all.named(mut hub, one.0, one.1) }
+                let told: Vec<Vec<str>> = []
+                let _ = lives.drain(mut told)
+                if lives.is_closed() { return }
+                if (try told.pop()) is .Ok(live) {
+                    let new = all.keep(mut hub, live)
+                    for slug in new { let _over = asks.send(slug.clone()) }
+                }
+            },
+            _ => {},
+        }
+        all.tick(mut hub)
+    }
+}
+
+/// Finds the name the owner keeps for each sandbox asked about, until no more are.
+priv fn keep_naming(
+    asks: std.sync.Channel<str>,
+    names: std.sync.Channel<(str, str)>,
+    bell: ic.os.events.Bell,
+    move vars: std.sys.EnvMap,
+) needs { ic.docker.Reach, std.sys.Fs, std.tasks.Tasks } {
+    while (try asks.recv()) is .Ok(slug) {
+        let kept = provide { std.sys.Env.Fixed(vars.clone()) } { ic.sandbox.loopback.display_names([slug.clone()]) }
+        let name: Option<str> = if kept.is_empty() { .None } else { kept[0].1.clone() }
+        let _over = names.send((slug.clone(), shown_as(slug, name)))
+        bell.ring()
+    }
+}

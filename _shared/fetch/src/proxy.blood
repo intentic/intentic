@@ -1,0 +1,163 @@
+namespace fetch
+
+/// A proxy that opens a way to any server with CONNECT.
+@derive(Eq, Show)
+pub struct Proxy {
+    /// Spoken to over TLS itself.
+    pub secure: bool
+    pub host: str
+    pub port: u16
+    /// `user:password` as written, or nothing.
+    pub login: str
+}
+
+/// The proxy a program uses, and the hosts it reaches without it.
+@derive(Eq, Show)
+pub struct Proxies {
+    pub through: Option<Proxy> = .None
+    pub around: Vec<Around> = []
+}
+
+/// Hosts that are reached without the proxy.
+@derive(Eq, Show)
+pub enum Around {
+    Everything
+    Host(str)
+    StartingWith(str)
+    EndingWith(str)
+}
+
+/// The variables that name a proxy. The first one that holds a proxy's URL counts, whatever the scheme of the request.
+priv const NAMES: [str; 6] = ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]
+
+/// What the environment says, once and for all requests. A SOCKS proxy there means none: this package does not speak it,
+/// and a program that did not know of it goes direct.
+pub fn Proxies.of_environment() -> Proxies needs { std.sys.Env } {
+    let list = std.sys.Env.var("NO_PROXY")
+    if list is .None { list = std.sys.Env.var("no_proxy") }
+    let around = if list is .Some(list) { around_of(list) } else { [] }
+    for name in NAMES {
+        let value = std.sys.Env.var(name)
+        if value is .Some(text) {
+            match proxy_of(text) {
+                .Http(proxy) => return Proxies { through: .Some(proxy), around },
+                .Socks => return Proxies {},
+                .Bad => {},
+            }
+        }
+    }
+    Proxies {}
+}
+
+/// The proxy that leads to `host`, or None for straight there.
+pub fn Proxies.to(proxies: Proxies, host: str) -> Option<Proxy> {
+    let small = std.text.ascii_lower_str(host)
+    for around in proxies.around {
+        let matches = match around {
+            .Everything => true,
+            .Host(name) => small == name,
+            .StartingWith(start) => small.starts_with(start),
+            .EndingWith(end) => small.ends_with(end),
+        }
+        if matches { return .None }
+    }
+    proxies.through.clone()
+}
+
+/// `NO_PROXY`: names between commas, taken as they stand, spaces and all.
+pub fn around_of(list: str) -> Vec<Around> {
+    let found: Vec<Around> = []
+    for part in list.split(",") {
+        let name = std.text.ascii_lower_str(part)
+        found.push(if name == "*" {
+            .Everything
+        } else if name.starts_with("*") {
+            .EndingWith(name[1..].clone())
+        } else if name.starts_with(".") {
+            .EndingWith(name)
+        } else if name.ends_with("*") {
+            .StartingWith(name[..name.len() - 1].clone())
+        } else if name.ends_with(".") {
+            .StartingWith(name)
+        } else {
+            .Host(name)
+        })
+    }
+    found
+}
+
+/// What a variable names.
+@derive(Eq, Show)
+enum Named {
+    Http(Proxy)
+    Socks
+    Bad
+}
+
+/// Reads a proxy's URL, `http://user:password@host:port`, of which only the host is needed. A path belongs to a URL with a
+/// scheme and means nothing.
+fn proxy_of(url: str) -> Named {
+    for byte in std.bytes.of_str(url) {
+        if byte <= 0x20 || byte >= 0x7f { return .Bad }
+    }
+    let scheme = "http"
+    let rest = url.clone()
+    if (try url.find("://")).ok() is .Some(at) {
+        scheme = std.text.ascii_lower_str(url[..at].clone())
+        rest = before(before(before(url[at + 3..], "/"), "?"), "#")
+    }
+    let socks = scheme == "socks" || scheme == "socks4" || scheme == "socks4a" || scheme == "socks5" || scheme == "socks5h"
+    if !socks && scheme != "http" && scheme != "https" { return .Bad }
+    let login = ""
+    if last_of(rest, '@') is .Some(at) {
+        login = rest[..at].clone()
+        rest = rest[at + 1..].clone()
+    }
+    let secure = scheme == "https"
+    let end = if rest.starts_with("[") { (rest.find("]") ?? return .Bad) + 1 } else { rest.find(":") ?? rest.len() }
+    let host = rest[..end].clone()
+    if !is_login(login) || !is_host(host) { return .Bad }
+    let port = default_port(secure)
+    if end < rest.len() {
+        let text = rest[end + 1..].clone()
+        if rest.byte(end) != ':' || !is_made_of(text, "") { return .Bad }
+        // A port that is no number is as good as none.
+        if digits(text) is .Some(given) && given <= 65_535 { port = given.to_u16() }
+    }
+    if socks { return .Socks }
+    .Http(Proxy { secure, host, port, login })
+}
+
+/// Where `byte` stands last in `text`.
+fn last_of(text: str, byte: u8) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..text.len() {
+        if text.byte(i) == byte { found = .Some(i) }
+    }
+    found
+}
+
+priv fn is_host(host: str) -> bool {
+    if host.starts_with("[") { return (try std.sys.IpAddr.parse(bare(host))).is_ok() }
+    host.len() > 0 && is_made_of(host, "")
+}
+
+priv fn is_login(login: str) -> bool { is_made_of(login, ":@%") }
+
+/// Whether `text` has only letters, digits and what else an address may hold (RFC 3986, section 2), or `more`.
+priv fn is_made_of(text: str, more: str) -> bool {
+    for byte in std.bytes.of_str(text) {
+        if !std.text.is_ascii_alnum(byte) && !std.bytes.of_str("-._~!$$&'()*+,;=").contains(byte) && !std.bytes.of_str(more).contains(byte) { return false }
+    }
+    true
+}
+
+/// What asks a proxy for a way to `host` and `port`.
+fn connect_head(proxy: Proxy, host: str, port: u16, user_agent: str) -> str {
+    let head = "CONNECT $host:$port HTTP/1.1\r\nHost: $host:$port\r\n"
+    if user_agent.len() > 0 { push_header(mut head, "User-Agent", user_agent) }
+    push_header(mut head, "Proxy-Connection", "Keep-Alive")
+    if proxy.login.len() > 0 { push_header(mut head, "Proxy-Authorization", basic(proxy.login)) }
+    head.push("\r\n")
+    head
+}

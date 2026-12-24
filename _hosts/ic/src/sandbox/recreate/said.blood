@@ -1,0 +1,70 @@
+/// What a person and the desktop app read once a swap has taken.
+///
+/// A page reading an `ic` without events knows the end by "sandbox updated to" and "sandbox rolled back to"
+/// (deviceUpdateStages.ts), so those openings are frozen; the indented lines under them continue them.
+namespace ic.sandbox.recreate
+
+/// Named on success, not only in the failure paths: a bad build is usually one that STARTS, and the moment to learn the
+/// way back is before anyone needs it.
+fn way_back_line(slug: str) -> (str, str) needs { ic.ui.Screen } {
+    ic.ui.Screen.plain("          Roll back with: ic sandbox rollback $slug")
+    ("go back", "ic sandbox rollback $slug")
+}
+
+fn say_taken(run: Run, subject: Subject, target: Target, line: Line, keep_until: Option<u64>, log: ic.logfile.Log)
+    needs { ic.Device }
+{
+    let slug = subject.slug.clone()
+    let container = subject.container.clone()
+    let footnotes: Vec<(str, str)> = []
+    match run.mode {
+        .Rebuild { .. } => ic.ui.Screen.done(
+            "sandbox rebuilt — the Environment card will show Applied once it reconnects.",
+        ),
+        .Update { .. } => {
+            ic.ui.Screen.done("sandbox updated to ${target.image} (channel ${subject.channel}).")
+            if line.previous is .Some(_) { footnotes.push(way_back_line(slug)) }
+            if ic.engine.move_offered() { footnotes.push(offer_engine()) }
+        },
+        .Rollback { .. } => ic.ui.Screen.done(
+            "sandbox rolled back to ${target.image} — run rollback again to return.",
+        ),
+        .Dev => ic.ui.Screen.done("sandbox is live on ${target.image} — docker logs -f $container"),
+        // What is IN FORCE, read back off the container rather than echoed from the ask: the contract may have bounded a
+        // cap to the machine, and a host without the runtime may have dropped the GPU.
+        .Reshape { .. } => ic.ui.Screen.done(
+            "sandbox reshaped — ${describe_shape(container)}. The values live on the sandbox and survive every later update.",
+        ),
+    }
+    if keep_until is .Some(until) {
+        let left = ic.sandbox.probation.remaining(until, ic.util.now_ms())
+        ic.ui.Screen.plain(
+            "          The previous version stays parked and ready for $left: if this one keeps failing, `ic sandbox watch $slug` (run every minute by the machine agent) puts it back by itself.",
+        )
+        if ic.ui.Screen.mode() is .Rich {
+            ic.ui.Screen.note(
+                "The previous version stays parked and ready for $left, and comes back by itself if this one keeps failing.",
+            )
+        }
+    }
+    say_logs(container, "recreate", log, footnotes)
+}
+
+/// The migration's switch has flipped: an update is the moment the move to Intentic's own engine is offered, and the
+/// desktop app reads the line to put it on its card.
+priv fn offer_engine() -> (str, str) needs { ic.ui.Screen } {
+    let command = "ic engine move --to intentic"
+    ic.ui.Screen.plain(
+        "          This PC can now run its sandboxes on Intentic's own engine instead of Docker Desktop: $command",
+    )
+    let offer = ic.json.object([("offer", ic.json.str("engine-move")), ("to", ic.json.str("intentic"))])
+    ic.ui.Screen.line("intentic-offer: ${jsonx.encode(offer)}")
+    ("run on Intentic's own engine", command)
+}
+
+fn say_logs(container: str, what: str, log: ic.logfile.Log, move footnotes: Vec<(str, str)>) needs { ic.ui.Screen } {
+    ic.ui.Screen.plain("Logs: docker logs -f $container ($what log: ${log.path})")
+    footnotes.push(("logs", "docker logs -f $container"))
+    ic.ui.Screen.later(footnotes)
+    if ic.ui.Screen.mode() is .Rich { ic.ui.Screen.note("The log of this run is ${log.path}.") }
+}

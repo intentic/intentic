@@ -1,0 +1,128 @@
+/// The engine as a setup and a move handle it: installed, started, put in use, and what it answers about itself.
+namespace ic.engine
+
+/// What our engine is doing on this PC.
+@derive(Eq, Show)
+pub struct Status {
+    installed: bool = false
+    running: bool = false
+    version: Option<str> = .None
+    /// This account's sandboxes run on it (the record's switch).
+    active: bool = false
+    /// Stopped on purpose: nothing restarts it until `ic engine start`.
+    held: bool = false
+    distro: str = ""
+    /// The network the running engine's dockerd is in, as its keeper wrote it: `isolated` (a namespace of its own) or
+    /// `shared` (WSL's, the fallback). `.None` when it is not running.
+    network: Option<str> = .None
+    /// The engine's disk went read-only under it: dockerd still answers, and nothing in any sandbox can write.
+    disk_read_only: bool = false
+    /// The daemon it runs. `.None` when it is not running.
+    daemon: Option<str> = .None
+    /// The named pipe the relay serves the engine on, when it is there now: docker reaches the engine through it, and
+    /// over TLS on TCP without it.
+    pipe: Option<str> = .None
+    /// When the engine runs, on a PC with our engine.
+    mode: Option<ic_client.engine.Mode> = .None
+    /// Which kind of hold keeps it down, when one does.
+    hold: Option<ic_client.engine.HoldKind> = .None
+}
+
+/// What our engine does on this PC. Anywhere but on Windows there is none.
+pub fn status() -> Status needs { ic.Device } fails { ic.Fail } {
+    if on_windows() { running.status() } else { Status {} }
+}
+
+priv fn on_windows() -> bool { std.os.target() is .Windows }
+
+/// Whether the engine this device's sandboxes run on is the person's own to keep running: Docker Desktop or Rancher
+/// Desktop, for as long as they are still on it. Intentic then checks it and repairs nothing of it.
+pub fn bring_your_own() -> bool needs { std.sys.Env, std.sys.Fs } { choice.bring_your_own(in_use()) }
+
+/// How to reach our engine whether or not it is active: what a move talks to on the far side.
+pub fn reach() -> Option<ic.docker.EngineEnv> needs { std.sys.Env, std.sys.Fs } {
+    let record = ic_client.engine.EngineRecord.load()?
+    if record.is_ours() { .Some(env_of(record)) } else { .None }
+}
+
+/// How `record` says its engine is reached.
+pub fn env_of(record: ic_client.engine.EngineRecord) -> ic.docker.EngineEnv {
+    ic.docker.EngineEnv {
+        host: record.host.clone(),
+        cert_path: record.cert_path.clone(),
+        bin: record.bin.clone(),
+        pipe: record.pipe.clone(),
+    }
+}
+
+/// The engine a setup on this device puts sandboxes on ([[ic.engine.choice]] has the rules): ours on Windows, unless
+/// `IC_ENGINE` says otherwise.
+pub fn choose(desktop_installed: bool) -> Kind needs { ic.Device } fails { ic.Fail } {
+    if std.os.target() is .Windows { choice.for_new_setup(choice.facts(desktop_installed)) } else { .Native }
+}
+
+/// Whether a setup here has this side's sandboxes to carry across from Docker Desktop before the PC switches to our
+/// engine. While it does, installing the engine leaves it inactive: the move switches the PC.
+pub fn move_first() -> bool needs { ic.Device } fails { ic.Fail } {
+    if !(std.os.target() is .Windows) { return false }
+    let facts = choice.facts(docker_desktop_installed())
+    choice.move_first(facts, choice.for_new_setup(facts), in_use())
+}
+
+/// Whether the move onto our engine is to be put in front of the person now, read off this device, GPU sandboxes
+/// included, so an update can say it.
+pub fn move_offered() -> bool needs { ic.Device } {
+    if !(std.os.target() is .Windows) { return false }
+    let facts = choice.facts(docker_desktop_installed())
+    facts.gpu = choice.gpu_in_use()
+    choice.offer_move(facts, in_use())
+}
+
+/// Installs our engine, or brings the one here up to this ic's. `active` puts this account's sandboxes on it at once.
+/// Each step goes to the screen; [[ic.engine.installing.install]] tells a caller how far through all of it that is too.
+pub fn install(active: bool) needs { ic.Device } fails { ic.Fail } {
+    if !on_windows() { fail ic.Fail { said: "the intentic engine is installed only on Windows." } }
+    let last = ""
+    installing.install(active, { sentence, _ =>
+        if sentence != last {
+            ic.ui.Screen.progress(sentence)
+            last = sentence.clone()
+        }
+    })?
+}
+
+/// What an install downloads, in bytes: what of it is not on this PC yet. Nothing where our engine is not installed.
+pub fn download_bytes() -> u64 needs { std.sys.Env, std.sys.Fs } { if on_windows() { fetch.needed_bytes() } else { 0 } }
+
+/// Starts it and waits until it answers.
+pub fn start() needs { ic.Device } fails { ic.Fail } { if on_windows() { running.start(false)? } }
+
+pub fn restart() needs { ic.Device } fails { ic.Fail } { if on_windows() { running.restart()? } }
+
+/// Stops the engine and holds it down, saying why: an engine no sandbox runs on gives its memory back.
+pub fn rest(reason: str) needs { ic.Device } fails { ic.Fail } {
+    running.hold(.Stopped, reason)?
+    if on_windows() {
+        relay.stop()
+        distro.terminate()?
+    }
+}
+
+/// Switches this account's sandboxes onto our engine, or off it, once they are across. Every `docker` run from now on
+/// goes the same way.
+pub fn set_active(on: bool) needs { ic.Device } fails { ic.Fail } {
+    if !on_windows() { fail ic.Fail { said: "the intentic engine runs only on Windows." } }
+    running.set_active(on)?
+}
+
+/// Takes it off this PC with every sandbox on it.
+pub fn remove(yes: bool) needs { ic.Device } fails { ic.Fail } { if on_windows() { removing.remove(yes)? } }
+
+/// Whatever the active engine's CLI still lacks to build an image (our engine's buildx on Windows), installed before a
+/// build; nothing elsewhere.
+pub fn ensure_build_tools() needs { ic.Device } fails { ic.Fail } {
+    if on_windows() { installing.ensure_build_tools()? }
+}
+
+/// Removes what earlier downloads of the engine left. Answers the bytes given back.
+pub fn sweep_cache(dry_run: bool) -> u64 needs { std.sys.Clock, std.sys.Env, std.sys.Fs } { fetch.sweep(dry_run) }

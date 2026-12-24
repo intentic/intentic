@@ -1,0 +1,58 @@
+namespace remoted.term
+
+test "a session's name is what a path and a token can carry" {
+    assert valid_session("t-AbC_09") && valid_session(std.text.repeat("x", 64))
+    for name in ["", std.text.repeat("x", 65), "../etc", "a b", "\u{e9}", "a\0"] { assert !valid_session(name) }
+}
+
+test "a create reads the daemon's body and refuses a field it does not know" {
+    let asked: Create = jsonx.decode<Create>(r#"{"session":"t-1","environment":"wsl:Ubuntu","cols":120,"rows":40}"#)?
+    assert asked == Create { session: "t-1", environment: .Some("wsl:Ubuntu"), cols: .Some(120), rows: .Some(40) }
+    assert (try jsonx.decode<Create>(r#"{"session":"t-1","command":"rm -rf /"}"#)).is_err()
+    assert (try jsonx.decode<Create>(r#"{"session":"t-1","cols":65536}"#)).is_err()
+}
+
+test "the query says the size and whether the viewer is away" {
+    assert size_of("token=x&cols=120&rows=40") == (120, 40)
+    assert size_of("cols=0&rows=nope") == (80, 24)
+    assert size_of("cols=99999&rows=7") == (80, 7)
+    assert is_away("away=1&deflate=1") && !is_away("away=0") && !is_away("faraway=1")
+}
+
+test "the liveness wakes at the first of silence, a ping due and the token past its grace" {
+    let now: u64 = 1_000 * SECOND
+    // Heard just now, a token good for an hour: the ping at QUIET comes first.
+    assert next_look(now, .None, 3_600_000, 0, 0, now) == now + QUIET
+    // Pinged after it was last heard: again PING_AGAIN on, and never past the drop at SILENT.
+    assert next_look(now, .Some(now + 45 * SECOND), 3_600_000, 0, 0, now) == now + 60 * SECOND
+    assert next_look(now, .Some(now + 80 * SECOND), 3_600_000, 0, 0, now) == now + SILENT
+    // Heard again since the ping: QUIET from then.
+    assert next_look(now + 50 * SECOND, .Some(now + 45 * SECOND), 3_600_000, 0, 0, now) == now + 95 * SECOND
+    // The token's grace ends sooner: that comes first, exactly when it ends.
+    assert next_look(now, .None, 10_000, 5_000, 0, now) == now + 15 * SECOND
+    // Already past it: now.
+    assert next_look(now, .None, 10_000, 0, 20_000, now) == now
+    // A token that says it is good for ever is no reason to stop.
+    assert next_look(now, .None, 0xffff_ffff_ffff_ffff, 600_000, 1, now) == now + QUIET
+}
+
+priv fn said(message: browser_wire.TerminalServerMessage) -> str {
+    let (_, bytes): (reactor.ws.Kind, std.bytes.Bytes) = text(message)
+    std.text.from_utf8_lossy(bytes)
+}
+
+test "a force quit, a fresh token and what runs in front read and write as browser-wire's own messages" {
+    assert jsonx.decode<browser_wire.TerminalClientMessage>(r#"{"type":"kill"}"#)? == .Kill
+    assert jsonx.decode<browser_wire.TerminalClientMessage>(r#"{"type":"token","token":"a.b"}"#)? == .Token { token: "a.b" }
+    assert said(.Foreground { command: .Some("sleep") }) == r#"{"type":"foreground","command":"sleep"}"#
+    assert said(.Foreground { command: .None }) == r#"{"type":"foreground"}"#
+    let (_, ended): (reactor.ws.Kind, std.bytes.Bytes) = exit(3, .Some(""))
+    assert std.text.from_utf8_lossy(ended) == r#"{"type":"exit","code":3}"#
+}
+
+test "only a build from source takes another grace from the environment" {
+    let said: std.sys.EnvMap = (try std.sys.EnvMap.from([("INTENTIC_REMOTED_TOKEN_GRACE_MS", "250")])).ok() ?? std.sys.EnvMap.empty()
+    provide { std.sys.Env.Fixed(move said) } {
+        assert grace_ms("0.0.0") == 250 && grace_ms("1.2.3") == 600_000
+    }
+}

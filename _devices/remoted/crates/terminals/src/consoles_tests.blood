@@ -1,0 +1,75 @@
+namespace terminals.consoles
+
+priv fn listed(pid: u32, parent: u32, name: str) -> Listed { Listed { pid, parent, name: name.clone() } }
+
+/// pwsh (100) with its console's host, `npm run dev` in front (a cmd running node), an older program it let go of, and a
+/// stranger that was started by an earlier process of number 100.
+priv fn terminal() -> Vec<Listed> {
+    [
+        listed(100, 50, "pwsh.exe"), listed(101, 100, "conhost.exe"), listed(102, 100, "Code.exe"),
+        listed(200, 100, "cmd.exe"), listed(201, 200, "node.exe"), listed(202, 201, "esbuild.exe"),
+        listed(300, 100, "svchost.exe"),
+    ]
+}
+
+layer Times.ByNumber: Times {
+    fn since(pid: u32) -> Option<u64> { .Some(if pid == 300 { 1 } else { pid.to_u64() }) }
+}
+
+layer Times.Gone: Times {
+    fn since(pid: u32) -> Option<u64> {
+        let _ = pid
+        .None
+    }
+}
+
+priv fn pids(table: [Listed], places: Vec<u64>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for place in places { out.push(table[place].pid) }
+    out
+}
+
+test "what a shell runs is the newest it started and never its console's own" {
+    let table: Vec<Listed> = terminal()
+    provide { Times.ByNumber } {
+        assert pids(table, started_by(table, 100)) == [102, 200]
+        assert started_by(table, 202).is_empty()
+        // At its prompt, and once it is gone.
+        assert started_by(table[0..2], 100).is_empty()
+    }
+    provide { Times.Gone } { assert started_by(table, 100).is_empty() }
+}
+
+test "ending it takes what it started and spares the shell" {
+    provide { Times.ByNumber } { assert tree(terminal(), 200) == [200, 201, 202] }
+}
+
+test "a program with windows of its own says so in its file" {
+    for (subsystem, windows) in [(2u8, true), (3u8, false)] {
+        let file: Vec<u8> = Vec.filled(512, 0)
+        file[0] = 'M'
+        file[1] = 'Z'
+        file[0x3c] = 128
+        file[128] = 'P'
+        file[129] = 'E'
+        file[128 + 92] = subsystem
+        assert is_windowed(file) == windows
+        assert !is_windowed(file[0..150])
+        // A header said to be past every file.
+        for i in 0x3c..0x40 { file[i] = 0xff }
+        assert !is_windowed(file)
+    }
+    assert !is_windowed("#!/bin/sh")
+    assert !is_windowed("")
+}
+
+test "a program is named without its ending" {
+    assert shown("node.exe") == "node"
+    assert shown("PING.EXE") == "PING"
+    assert shown("sh") == "sh"
+    assert shown("źexe") == "źexe"
+}
+
+test "a distro's answer is a name a line" {
+    assert names_in("web-1\r\n\nweb-2\n") == ["web-1", "web-2"]
+}

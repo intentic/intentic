@@ -1,0 +1,71 @@
+/// Which image a cache folder is for, and where it is.
+namespace ic.image_cache
+
+/// The image a sandbox runs when nothing names another.
+pub const DEFAULT_IMAGE: str = "ghcr.io/intentic/sandbox:stable"
+
+/// `ghcr.io/intentic/sandbox:stable`, taken apart.
+@derive(Eq, Show)
+pub struct Reference {
+    registry: str
+    repository: str
+    tag: str
+}
+
+/// Only a reference that names its registry and a tag: a name without a registry is Docker Hub's or a local build's,
+/// and a digest reference is pinned on purpose, so both are left to `docker pull`.
+pub fn Reference.parse(image: str) -> Option<Reference> {
+    let name = image.trim()
+    if name.contains("@") { return .None }
+    let .Ok(slash) = try name.find("/") else { return .None }
+    let registry = name[..slash].clone()
+    if !registry.contains(".") && !registry.contains(":") && registry != "localhost" { return .None }
+    let rest = name[slash + 1..].clone()
+    let repository = rest.clone()
+    let tag = "latest"
+    if (try rest.rfind(":")) is .Ok(colon) && !rest[colon..].contains("/") {
+        repository = rest[..colon].clone()
+        tag = rest[colon + 1..].clone()
+    }
+    if repository.len() == 0 || tag.len() == 0 { return .None }
+    .Some(Reference { registry, repository, tag })
+}
+
+pub fn Reference.full(r: Reference) -> str { "${r.registry}/${r.repository}:${r.tag}" }
+
+/// A folder name that is the same reference every time and a path on every system.
+fn Reference.folder(r: Reference) -> str {
+    let name = ""
+    for b in std.bytes.of_str(r.full()) {
+        std.text.push_byte(mut name, if std.text.is_ascii_alnum(b) || b == '.' || b == '-' { b & 127 } else { '_' })
+    }
+    name
+}
+
+/// Where every image's cache lives. `INTENTIC_IMAGE_CACHE` moves the root, for a device whose home is the small disk;
+/// `ic uninstall` deletes it whole.
+pub fn cache_root() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("INTENTIC_IMAGE_CACHE") is .Some(root) { return .Some(root) }
+    .Some(ic.files.join(ic.files.join(ic_client.engine.home()?, ".intentic"), "image-cache"))
+}
+
+/// Where one image's cache lives.
+pub fn dir_for(reference: Reference) -> Option<str> needs { std.sys.Env } {
+    .Some(ic.files.join(cache_root()?, reference.folder()))
+}
+
+/// What `state.json` says, for a process watching another one fetch.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct State {
+    reference: str
+    manifest_digest: str
+    done: u64
+    total: u64
+    /// `fetching` or `ready`.
+    state: str
+}
+
+pub fn read_state(dir: str) -> Option<State> needs { std.sys.Fs } {
+    (try jsonx.decode<State>(ic.files.text(ic.files.join(dir, "state.json"))?)).ok()
+}

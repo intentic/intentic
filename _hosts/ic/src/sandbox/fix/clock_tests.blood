@@ -1,0 +1,45 @@
+namespace ic.sandbox.fix.clock
+
+test "an http date is read as the rfc example says" {
+    // RFC 9110's own example, and the epoch, by value.
+    assert http_date_secs("Sun, 06 Nov 1994 08:49:37 GMT") == .Some(784_111_777)
+    assert http_date_secs("Thu, 01 Jan 1970 00:00:00 GMT") == .Some(0)
+    assert http_date_secs("Wed, 30 Sep 2026 12:00:00 GMT") == .Some(1_790_769_600)
+    assert http_date_secs("Wed, 31 Dec 1969 23:59:59 GMT") == .Some(-1)
+    // The header is whatever a server sends.
+    for said in [
+        "yesterday",
+        "",
+        "Sun, 06 Foo 1994 08:49:37 GMT",
+        "Sun, 06 Nov 1994",
+        "Sun, 32 Nov 1994 08:49:37 GMT",
+        "Sun, 06 Nov 18446744073709551615 08:49:37 GMT",
+        "Sun, 99999999999999999999 Nov 1994 08:49:37 GMT",
+        "Sun, 06 Nov 1994 24:00:00 GMT",
+        "Sun, 06 Nov 1994 08:49 GMT",
+    ] {
+        assert http_date_secs(said) is .None
+    }
+}
+
+test "dockers start time is read to the millisecond and its zero value is none" {
+    assert rfc3339_ms("2026-09-30T12:00:00.123456789Z") == .Some(1_790_769_600_123)
+    assert rfc3339_ms("2026-09-30T12:00:00.5Z") == .Some(1_790_769_600_500)
+    assert rfc3339_ms(" 2026-09-30T12:00:00Z\n") == .Some(1_790_769_600_000)
+    for said in [
+        "0001-01-01T00:00:00Z",
+        "2026-09-30T12:00:00+02:00",
+        "2026-09-30T12:00:00-02:00",
+        "2026-09-30T12:00:00.1x3Z",
+        "2026-09-30T12:00:00.žZ",
+        "2026-09T12:00:00Z",
+        "9999999-09-30T12:00:00Z",
+        "",
+    ] {
+        assert rfc3339_ms(said) is .None
+    }
+    // What the inside files are written with reads back as the same moment.
+    for ms in [0u64, 951_782_400_000, 1_709_164_799_999, 1_791_240_330_007, 253_402_300_799_999] {
+        assert rfc3339_ms(ic.util.iso_utc(ms)) == .Some(ms)
+    }
+}

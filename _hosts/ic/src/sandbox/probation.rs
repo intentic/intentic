@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use serde_json::{json, Value};
 
 use crate::docker::{self, Presence};
@@ -8,7 +10,7 @@ use crate::sandbox::ledger::{self, Ledger};
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::outcome::{self, Kind, Outcome};
 use crate::sandbox::recreate::{self, Mode, Preflight};
-use crate::sandbox::{container_of, live_slugs, mirror, now_ms, parked_of};
+use crate::sandbox::{container_of, copied, live_slugs, mirror, now_ms, parked_of};
 use crate::util::Result;
 
 /* THE WAY BACK DOES NOT NEED THE SANDBOX.
@@ -55,14 +57,22 @@ pub const DAEMON_EXIT_FILE: &str = "/history/logs/daemon-exit.json";
 /// allowed to be slow at both.
 pub(crate) const HEARTBEAT_SECS: u64 = 15;
 pub(crate) const STALE_MS: u64 = 90_000;
+/// How far ahead of this computer's clock a heartbeat may be and still count.
+const AHEAD_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// Whether a cutover the record names is being done right now by a live ic run (its own heartbeat is fresh), which
 /// nothing else may finish or undo under it. A record with no heartbeat is judged by when the cutover began. Pure.
 ///
 /// The ONE rule: other processes on this computer (the machine agent's restarts, upgrades and keeper) ask `ic sandbox
 /// swaps --json` (swaps.rs) for this verdict instead of reading the record and judging it themselves.
+///
+/// A beat from later today reads as just now, since a clock can be set back. One from further ahead is none: the record's
+/// copy on the sandbox's volume is the sandbox's to write, and a beat dated next year would refuse every swap until then.
 pub fn cutover_in_progress(swap: &Swap, now: u64) -> bool {
-    swap.phase == Phase::Cutover && now.saturating_sub(swap.alive.unwrap_or(swap.at)) < STALE_MS
+    let beat = swap.alive.unwrap_or(swap.at);
+    swap.phase == Phase::Cutover
+        && now.saturating_sub(beat) < STALE_MS
+        && beat.saturating_sub(now) < AHEAD_MS
 }
 
 /// The heartbeat of a cutover in flight, on a thread of its own: every few seconds, while the record still names this
@@ -371,15 +381,10 @@ pub fn container_start_ticks_of(marker: &Value) -> Option<u64> {
     marker["containerStartTicks"].as_u64()
 }
 
-/// A small JSON file off the sandbox's volume. `docker cp` reads it whether or not the container is running.
+/// A small JSON file off the sandbox's volume, whether or not its container is running.
 fn file_json(container: &str, path: &str) -> Option<Value> {
-    let dir = tempfile::tempdir().ok()?;
-    let dest = dir.path().join("read.json");
-    docker::cp_out(container, path, &dest)
-        .is_none()
-        .then(|| std::fs::read_to_string(&dest).ok())
-        .flatten()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    let text = copied::text(container, path).ok().flatten()?;
+    serde_json::from_str(&text).ok()
 }
 
 /// The daemon start this look saw, folded into what the probation already knew: a start the watch has not seen
@@ -582,7 +587,7 @@ pub fn watch_one(slug: &str) -> Result<Report> {
                 "an update was interrupted before the new version started, so the version it left is put back.",
                 &[],
             );
-            unpark(&container, &parked);
+            unpark(&container, &parked)?;
             return Ok(Report::new(
                 slug,
                 "restored",
@@ -656,95 +661,94 @@ fn recover_cutover(
         return recover_live_cutover(slug, record, swap, live);
     }
     let container = container_of(slug);
-    let parked = parked_of(slug);
-    match (live, has_parked) {
-        // Parked, and no replacement was started: put it back.
-        (false, true) => {
-            if let Some(wait) = unless_gone(slug, docker::container_gone(&container)) {
-                return Ok(wait);
+    let told =
+        |action: &'static str, why: &str| Ok(Report::new(slug, action, Some(why.to_string())));
+    // One that got as far as a probation is on the record as a cutover because `undo` had begun to go back from it.
+    let going_back = swap.until.is_some();
+    if !live {
+        if let Some(wait) = unless_gone(slug, docker::container_gone(&container)) {
+            return Ok(wait);
+        }
+        if !has_parked {
+            settle(slug, record, true)?;
+            return told("none", "no container is left for this sandbox");
+        }
+        // Parked, and no replacement was started, or it was removed already: put it back.
+        if going_back {
+            undo(slug, record, swap, Kind::RolledBack, CUT_OFF_GOING_BACK)?;
+            return told("rolled-back", CUT_OFF_GOING_BACK);
+        }
+        let why = "the update was interrupted before the new version started";
+        undo(slug, record, swap, Kind::Restored, why)?;
+        return told("restored", why);
+    }
+    if !has_parked {
+        // Stopped before it was set aside, or put back and not started: the old container is here under its own name.
+        if docker::inspect(&container, "{{.State.Running}}").as_deref() != Some("true") {
+            if let Err(refusal) = docker::capture(&["start", &container]) {
+                return told(
+                    "watching",
+                    &format!("docker did not start the version the update left ({}); it is tried again next round", refusal.0),
+                );
             }
+        }
+        settle(slug, record, true)?;
+        if going_back {
+            tell_gone_back(slug, swap, Kind::RolledBack, CUT_OFF_GOING_BACK, None);
+            return told("rolled-back", CUT_OFF_GOING_BACK);
+        }
+        return told(
+            "restored",
+            "the update was interrupted before the swap began",
+        );
+    }
+    // A replacement exists beside the parked one: judged like any new version on probation.
+    match docker::container_read(&container, "{{.State.Running}}") {
+        Err(why) => Ok(unanswered(slug, &why)),
+        // Gone between the two reads: the next round finds out how, rather than this one guessing.
+        Ok(None) => told(
+            "watching",
+            "the new version's container went away while it was looked at",
+        ),
+        Ok(Some(state)) if state != "true" => {
             undo(
                 slug,
                 record,
                 swap,
                 Kind::Restored,
-                "the update was interrupted before the new version started",
+                "the update was interrupted and the new version never started",
             )?;
-            Ok(Report::new(
-                slug,
-                "restored",
-                Some("the update was interrupted before the new version started".to_string()),
-            ))
+            told("restored", "the new version never started")
         }
-        // A replacement exists beside the parked one: judge it like any new version on probation.
-        (true, true) => {
-            let running = match docker::container_read(&container, "{{.State.Running}}") {
-                Err(why) => return Ok(unanswered(slug, &why)),
-                // Gone between the two reads: the next round finds out how, rather than this one guessing.
-                Ok(None) => {
-                    return Ok(Report::new(
-                        slug,
-                        "watching",
-                        Some(
-                            "the new version's container went away while it was looked at"
-                                .to_string(),
-                        ),
-                    ))
-                }
-                Ok(Some(state)) => state == "true",
-            };
-            if !running {
-                undo(
-                    slug,
-                    record,
-                    swap,
-                    Kind::Restored,
-                    "the update was interrupted and the new version never started",
-                )?;
-                return Ok(Report::new(
-                    slug,
-                    "restored",
-                    Some("the new version never started".to_string()),
-                ));
-            }
-            let promoted = Swap {
-                phase: Phase::Probation,
-                until: Some(swap.until.unwrap_or(swap.at + probation_ms())),
-                ..swap.clone()
-            };
-            let record = ChannelRecord {
-                swap: Some(promoted.clone()),
-                ..record.clone()
-            };
-            record::write(slug, &record)?;
-            mirror::push(slug);
-            judge_probation(slug, &record, &promoted, true, true)
-        }
-        // Stopped before it was set aside: the old container is still here under its own name.
-        (true, false) => {
-            if docker::inspect(&container, "{{.State.Running}}").as_deref() != Some("true") {
-                docker::quiet(&["start", &container]);
-            }
-            settle(slug, record, true)?;
-            Ok(Report::new(
-                slug,
-                "restored",
-                Some("the update was interrupted before the swap began".to_string()),
-            ))
-        }
-        (false, false) => {
-            if let Some(wait) = unless_gone(slug, docker::container_gone(&container)) {
-                return Ok(wait);
-            }
-            settle(slug, record, true)?;
-            let _ = parked;
-            Ok(Report::new(
-                slug,
-                "none",
-                Some("no container is left for this sandbox".to_string()),
-            ))
-        }
+        Ok(Some(_)) => judge_promoted(slug, record, swap, true),
     }
+}
+
+/// Said of a new version that failed its probation, when the round that went back from it did not get to its end.
+const CUT_OFF_GOING_BACK: &str =
+    "the new version kept failing, and going back from it was interrupted";
+
+/// An interrupted cutover whose new version runs is a new version on probation from here on.
+fn judge_promoted(
+    slug: &str,
+    record: &ChannelRecord,
+    swap: &Swap,
+    has_parked: bool,
+) -> Result<Report> {
+    let promoted = Swap {
+        phase: Phase::Probation,
+        until: Some(
+            swap.until
+                .unwrap_or_else(|| swap.at.saturating_add(probation_ms())),
+        ),
+        ..swap.clone()
+    };
+    write_swap(slug, record, promoted.clone())?;
+    let record = ChannelRecord {
+        swap: Some(promoted.clone()),
+        ..record.clone()
+    };
+    judge_probation(slug, &record, &promoted, true, has_parked)
 }
 
 /// A cut-off update that went into the running container (live_apply/update.rs), decided by how far its switch-over got,
@@ -771,7 +775,13 @@ fn recover_live_cutover(
             Some("no container is left for this sandbox".to_string()),
         ));
     }
-    match update_decide::marked(update::read_marker(&container).as_deref(), swap.at) {
+    // A marker that could not be read says nothing: taken for none, a container holding part of each release would be
+    // recorded as the release it left.
+    let marker = match update::read_marker(&container) {
+        Err(why) => return Ok(unanswered(slug, &why.0)),
+        Ok(marker) => marker,
+    };
+    match update_decide::marked(marker.as_deref(), swap.at) {
         update_decide::Marked::NotBegun => {
             update::clear_stages(&container);
             settle(slug, record, true)?;
@@ -788,18 +798,7 @@ fn recover_live_cutover(
         }
         update_decide::Marked::Done(marker) => {
             update::finish_cut_off(slug, &container, &marker);
-            let promoted = Swap {
-                phase: Phase::Probation,
-                until: Some(swap.until.unwrap_or(swap.at + probation_ms())),
-                ..swap.clone()
-            };
-            let record = ChannelRecord {
-                swap: Some(promoted.clone()),
-                ..record.clone()
-            };
-            record::write(slug, &record)?;
-            mirror::push(slug);
-            judge_probation(slug, &record, &promoted, true, false)
+            judge_promoted(slug, record, swap, false)
         }
     }
 }
@@ -893,8 +892,9 @@ fn write_swap(slug: &str, record: &ChannelRecord, swap: Swap) -> Result<()> {
 
 /// Put a parked container back under its name and start it. The replacement, if any, is removed first, and the turns
 /// it was running are picked up by the version put back (resume.rs). The sandbox is told why first, through whichever
-/// of the two still exists (they share its volume).
-fn unpark(container: &str, parked: &str) {
+/// of the two still exists (they share its volume). Fails when the parked container could not take its name back or was
+/// not started: what is left of the way back is still there, and the next round takes it up.
+fn unpark(container: &str, parked: &str) -> Result<()> {
     let holder = if docker::container_exists(container) {
         container
     } else {
@@ -905,10 +905,15 @@ fn unpark(container: &str, parked: &str) {
         crate::sandbox::intent::Action::Swap,
         "the probation watch put back the version an update left.",
     );
-    crate::sandbox::resume::ask(container);
+    crate::sandbox::resume::ask(holder);
     docker::quiet(&["rm", "-f", container]);
-    docker::quiet(&["rename", parked, container]);
-    docker::quiet(&["start", container]);
+    if let Err(refusal) = docker::capture(&["rename", parked, container]) {
+        crate::util::bail!("the previous version is kept as {parked} but could not take its name back ({}); the next round tries again.", refusal.0);
+    }
+    if let Err(refusal) = docker::capture(&["start", container]) {
+        crate::util::bail!("the previous version is back as {container} and docker did not start it ({}); the next round tries again.", refusal.0);
+    }
+    Ok(())
 }
 
 /// Go back to the version the swap left: the parked container when it is still here (seconds, nothing downloaded or
@@ -951,12 +956,26 @@ fn undo(slug: &str, record: &ChannelRecord, swap: &Swap, kind: Kind, reason: &st
         &[],
     );
     if parked_here {
-        unpark(&container, &parked);
         let restored = ChannelRecord {
             swap: None,
             rolled_back_from: swap.to.clone().or_else(|| record.rolled_back_from.clone()),
             ..before.unwrap_or_else(|| record.clone())
         };
+        // NOTED BEFORE IT IS DONE: a swap being undone is an interrupted cutover to whoever finds it, with the record to
+        // end on beside it. Left on probation, a round that died after the rename would have the old version judged as
+        // the new one, and one that died before the start would leave the sandbox stopped. A note that cannot be written
+        // keeps nobody from going back.
+        if record::write_before(slug, &restored).is_ok() {
+            let undoing = ChannelRecord {
+                swap: Some(Swap {
+                    phase: Phase::Cutover,
+                    ..swap.clone()
+                }),
+                ..record.clone()
+            };
+            let _ = record::write(slug, &undoing);
+        }
+        unpark(&container, &parked)?;
         record::write(slug, &restored)?;
         record::remove_before(slug);
         if let Err(silent) = crate::health::first_answer(&container) {
@@ -983,24 +1002,29 @@ fn undo(slug: &str, record: &ChannelRecord, swap: &Swap, kind: Kind, reason: &st
     }
     mirror::push(slug);
     let said = went_back_because(reason, down.as_deref());
-    outcome::write(
-        &container,
-        &Outcome {
-            result: kind,
-            verb: "watch",
-            from: swap.from.as_deref(),
-            to: swap.to.as_deref(),
-            reason: Some(&said),
-            log: Some(&log.path),
-            keep_until: None,
-        },
-    );
+    tell_gone_back(slug, swap, kind, &said, Some(&log.path));
     crate::ui::warn(&format!(
         "{slug}: went back from {} — {said}. Log: {}",
         swap.to.as_deref().unwrap_or("the new version"),
         log.path.display()
     ));
     Ok(())
+}
+
+/// Tells the sandbox which version it is back on, and why.
+fn tell_gone_back(slug: &str, swap: &Swap, kind: Kind, reason: &str, log: Option<&Path>) {
+    outcome::write(
+        &container_of(slug),
+        &Outcome {
+            result: kind,
+            verb: "watch",
+            from: swap.from.as_deref(),
+            to: swap.to.as_deref(),
+            reason: Some(reason),
+            log,
+            keep_until: None,
+        },
+    );
 }
 
 /// Why the watch went back, and, when the version put back does not come up either, that too. Pure.
@@ -1088,6 +1112,8 @@ pub fn settle(slug: &str, record: &ChannelRecord, interrupted: bool) -> Result<C
     Ok(settled)
 }
 
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

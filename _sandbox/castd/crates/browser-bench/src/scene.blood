@@ -1,0 +1,127 @@
+/// The picture `browser-bench wan` shows: a page of text-like lines scrolling [[SCROLL]] pixels a frame, a box crossing it,
+/// and the stamp row, painted at the application's own rate.
+///
+/// The stamp, rows 0..16 from the left: [[STAMP_BITS]] blocks of 16x16 pixels, black for a 1, white for a 0, most significant
+/// first: the wall-clock millisecond the picture was painted (32 bits, ms since 1970 modulo 2^32), a counter (16) and the XOR
+/// of those six bytes (8). Blocks this size on the macroblock grid survive any quantiser a bitrate cap forces.
+namespace browserbench
+
+const STAMP_BITS: u64 = 56
+const BLOCK: u64 = 16
+const SCROLL: u64 = 3
+const LINE: u64 = 20
+const BOX: u64 = 96
+
+struct Dice { seed: u32 = 0x1234_5678 }
+
+fn Dice.roll(mut d: Dice) -> u64 {
+    d.seed = d.seed ^ (d.seed << 13)
+    d.seed = d.seed ^ (d.seed >> 17)
+    d.seed = d.seed ^ (d.seed << 5)
+    d.seed.to_u64()
+}
+
+/// A tall page of "text": lines of words, each word glyph-like strokes, and now and then a coloured picture.
+fn page_texture(w: u64, h: u64) -> Vec<u8> {
+    let px: Vec<u8> = Vec.filled(w * h * 4, 255u8)
+    let dice: Dice = Dice {}
+    let y: u64 = 8
+    while y + LINE < h {
+        if dice.roll() % 9 == 0 {
+            // A picture: a gradient block a few lines tall.
+            let bw: u64 = 160 + dice.roll() % 240
+            let bh: u64 = LINE * 4
+            let bx: u64 = 20 + dice.roll() % (w - bw - 40)
+            let (red, green, blue): (u64, u64, u64) = (dice.roll() & 0xff, dice.roll() & 0xff, dice.roll() & 0xff)
+            for yy in y..std.num.min(y + bh, h) {
+                for xx in bx..bx + bw {
+                    let at: u64 = (yy * w + xx) * 4
+                    px[at] = ((blue + xx - bx) & 0xff).to_u8()
+                    px[at + 1] = ((green + (yy - y) * 2) & 0xff).to_u8()
+                    px[at + 2] = red.to_u8()
+                }
+            }
+            y += bh + 8
+            continue
+        }
+        let x: u64 = 20
+        let end: u64 = w - 20 - dice.roll() % (w / 3)
+        while x < end {
+            let glyphs: u64 = 2 + dice.roll() % 9
+            for _ in 0..glyphs {
+                let bits: u64 = dice.roll()
+                for col in 0u64..6 {
+                    for row in 0u64..11 {
+                        if (bits >> ((col * 5 + row) % 32)) & 1 == 1 && x + col < w {
+                            let at: u64 = ((y + row) * w + x + col) * 4
+                            px[at] = 0x30
+                            px[at + 1] = 0x30
+                            px[at + 2] = 0x30
+                        }
+                    }
+                }
+                x += 7
+            }
+            x += 6
+        }
+        y += LINE
+    }
+    px
+}
+
+fn stamp(mut px: Vec<u8>, w: u64, ms: u32, counter: u16) {
+    let bytes: [u8; 7] = [
+        (ms >> 24).to_u8(), ((ms >> 16) & 0xff).to_u8(), ((ms >> 8) & 0xff).to_u8(), (ms & 0xff).to_u8(),
+        (counter >> 8).to_u8(), (counter & 0xff).to_u8(), 0,
+    ]
+    for i in 0..6 { bytes[6] = bytes[6] ^ bytes[i] }
+    for bit in 0..STAMP_BITS {
+        let shade: u8 = if (bytes[bit / 8] >> (7 - bit % 8).to_u8()) & 1 == 1 { 0 } else { 255 }
+        for row in 0..BLOCK {
+            let from: u64 = (row * w + bit * BLOCK) * 4
+            for at in from..from + BLOCK * 4 { px[at] = shade }
+        }
+    }
+}
+
+/// Paints picture `frame` of a page `texture` four screens tall, stamped with when.
+fn paint(mut px: Vec<u8>, size: cast.geometry.Size, texture: [u8], frame: u64, ms: u32) {
+    let (w, h): (u64, u64) = (size.w.to_u64(), size.h.to_u64())
+    let row: u64 = w * 4
+    // Back and forth over the page, so the content keeps moving with no seam.
+    let span: u64 = h * 3
+    let travel: u64 = (frame * SCROLL) % (2 * span)
+    let offset: u64 = if travel < span { travel } else { 2 * span - travel }
+    let to: [u8] = px.slice_mut(0, h * row)
+    let _ = to.copy_bytes(texture[offset * row..(offset + h) * row])
+    // The box, crossing the lower half.
+    let bx: u64 = (frame * 6) % (w - BOX)
+    let by: u64 = h / 2 + (frame / 3) % (h / 2 - BOX)
+    for y in by..by + BOX {
+        for x in bx..bx + BOX {
+            let at: u64 = y * row + x * 4
+            px[at] = 0x20
+            px[at + 1] = 0x80
+            px[at + 2] = 0xe0
+        }
+    }
+    stamp(mut px, w, ms, (frame & 0xffff).to_u16())
+}
+
+/// A picture of the page, and when it is painted.
+pub struct Scene { texture: Vec<u8>, frame: u64 = 0, ms: u32 = 0 }
+
+/// Paints `sheet` `fps` times a second until the hub is stopped.
+fn paint_on(sheet: Sheet, fps: u32, hub: cast.hub.Hub) needs { std.sys.Clock } {
+    let scene: Scene = Scene { texture: page_texture(sheet.size.w.to_u64(), sheet.size.h.to_u64() * 4) }
+    let interval: u64 = 1_000_000_000 / std.num.max(fps, 1u32).to_u64()
+    let next: u64 = std.sys.Clock.now()
+    while !hub.is_stopped() {
+        next += interval
+        let now: u64 = std.sys.Clock.now()
+        if next > now { std.time.sleep(std.time.nanos(next - now)) } else { next = now }
+        scene.frame += 1
+        scene.ms = (cast.server.now_ms() & 0xffff_ffff).to_u32()
+        sheet.scene(scene)
+    }
+}

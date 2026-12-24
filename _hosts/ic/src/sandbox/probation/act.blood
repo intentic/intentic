@@ -1,0 +1,213 @@
+/// What ends a swap: going back to the version it left, keeping the one it moved onto, and the record of either.
+namespace ic.sandbox.probation
+
+/// Says "this cutover is alive" until `stop`: every few seconds, while the record still names this cutover, it stamps
+/// the record and copies it to the sandbox's volume. The flow joins it before writing the record that settles the swap,
+/// so a late beat can never write a finished swap back as in flight. Runs on a thread of its own, which has no
+/// environment but the one it is handed.
+pub fn keep_beating(vars: std.sys.EnvMap, slug: str, at: u64, stop: std.sync.WaitFlag)
+    needs { ic.docker.Reach, std.sys.Clock, std.sys.Fs }
+{
+    provide { std.sys.Env.Fixed(vars.clone()) } {
+        while ic.util.next_beat(stop, HEARTBEAT) { if !beat(slug, at) { return } }
+    }
+}
+
+/// One beat; false once the record names another swap, or none.
+fn beat(slug: str, at: u64) -> bool needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let .Ok(record) = try ic.record.read(slug) else { return true }
+    let .Some(swap) = record.swap else { return false }
+    if !(swap.phase is .Cutover) || swap.at != at { return false }
+    let beating = ic.record.Swap { alive: .Some(ic.util.now_ms()), ..swap.clone() }
+    if (try ic.record.write(slug, with_swap(record, .Some(beating)))).is_ok() { ic.sandbox.mirror.push(slug) }
+    true
+}
+
+/// The record with another swap on it, or none.
+pub fn with_swap(record: ic.record.ChannelRecord, swap: Option<ic.record.Swap>) -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord { swap: swap.clone(), ..record.clone() }
+}
+
+fn write_swap(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    ic.record.write(slug, with_swap(record, .Some(swap.clone())))?
+    ic.sandbox.mirror.push(slug)
+}
+
+/// Puts a parked container back under its name and starts it. The replacement, if any, is removed first, and the turns
+/// it was running are picked up by the version put back. The sandbox is told why first, through whichever of the two
+/// still exists (they share its volume). Fails when the parked container could not take its name back or was not started:
+/// what is left of the way back is still there, and the next round takes it up.
+fn unpark(container: str, parked: str) needs { ic.Device } fails { ic.Fail } {
+    let holder = if ic.docker.container_exists(container) { container.clone() } else { parked.clone() }
+    let _ = ic.sandbox.intent.leave(
+        holder,
+        .Swap,
+        "the probation watch put back the version an update left.",
+    )
+    let _ = ic.sandbox.resume.ask(holder)
+    ic.docker.quiet(["rm", "-f", "$container"])
+    if (try ic.docker.capture(["rename", "$parked", "$container"])) is .Err(refusal) {
+        fail ic.Fail {
+            said: "the previous version is kept as $parked but could not take its name back (${refusal.said}); the next round tries again.",
+        }
+    }
+    if (try ic.docker.capture(["start", "$container"])) is .Err(refusal) {
+        fail ic.Fail {
+            said: "the previous version is back as $container and docker did not start it (${refusal.said}); the next round tries again.",
+        }
+    }
+}
+
+/// Goes back to the version the swap left: the parked container when it is still here (seconds, nothing downloaded or
+/// built), else a rollback to the pinned image. The record becomes what it was before the swap, remembering which
+/// version was given up on, and the sandbox is told why. The container put back is waited for as a swap's new one is,
+/// so what the owner is told is where the sandbox stands, not where it was meant to be.
+fn undo(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap, kind: ic.sandbox.outcome.Kind, reason: str)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let container = ic.sandbox.container_of(slug)
+    let parked = ic.sandbox.parked_of(slug)
+    // Which way back is decided on docker's answer, never on its silence: an unanswered read is not a parked container
+    // gone, and the pinned-image rollback it would start replaces the sandbox. A swap that went into the running
+    // container parked nothing: a parked container then is an older swap's, never the version this one left.
+    let parked_here = false
+    if !swap.live {
+        match ic.docker.container_presence(parked) {
+            .Unknown { why } => fail ic.Fail {
+                said: "$slug: nothing was undone, docker did not answer about $parked ($why); the next round looks again.",
+            },
+            .Exists => parked_here = true,
+            .Absent => {},
+        }
+    }
+    let given_up = swap.to ?? "the new version"
+    let log = ic.logfile.Log.create_named("recreate", "recreate-watch")?
+    defer log.close()
+    log.section("going back from $given_up ($reason)")
+    if ic.docker.container_exists(container) {
+        log.section("container logs ($container)")
+        ic.docker.logs_into(container, "500", log)
+    }
+    let why = ic.sandbox.intent.hold(
+        "the probation watch went back from $given_up to ${swap.from ?? "the version the update left"}: $reason",
+        [],
+    )
+    defer why.release()
+    let down: Option<str> = .None
+    if parked_here {
+        let restored = put_back(record, before_of(slug), swap)
+        // NOTED BEFORE IT IS DONE: a swap being undone is an interrupted cutover to whoever finds it, with the record
+        // to end on beside it. Left on probation, a round that died after the rename would have the old version judged
+        // as the new one, and one that died before the start would leave the sandbox stopped. A note that cannot be
+        // written keeps nobody from going back.
+        let undoing = ic.record.Swap { phase: .Cutover, ..swap.clone() }
+        if (try ic.record.write_before(slug, restored)).is_ok() {
+            let _ = (try ic.record.write(slug, with_swap(record, .Some(undoing)))).is_ok()
+        }
+        unpark(container, parked)?
+        ic.record.write(slug, restored)?
+        ic.record.remove_before(slug)
+        if (try ic.health.first_answer(container)) is .Err(silent) {
+            log.section("restored container logs ($container)")
+            ic.docker.logs_into(container, "500", log)
+            down = .Some(silent.describe())
+        }
+    } else {
+        // No parked container: the pin the swap recorded is the way back, through the ordinary rollback flow.
+        let _ = settle(slug, record, false)?
+        ic.sandbox.recreate.run(.Rollback { to: .None }, .Some(slug.clone()), .Run)?
+        let after = ic.record.read(slug)?
+        ic.record.write(slug, ic.record.ChannelRecord { rolled_back_from: swap.to.clone(), ..after })?
+    }
+    ic.sandbox.mirror.push(slug)
+    let said = went_back_because(reason, down)
+    tell_gone_back(slug, swap, kind, said, .Some(log.path.clone()))
+    ic.ui.Screen.warn("$slug: went back from $given_up — $said. Log: ${log.path}")
+}
+
+/// Tells the sandbox which version it is back on, and why.
+fn tell_gone_back(slug: str, swap: ic.record.Swap, kind: ic.sandbox.outcome.Kind, reason: str, log: Option<str>)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    ic.sandbox.outcome.write(
+        ic.sandbox.container_of(slug),
+        ic.sandbox.outcome.Outcome {
+            result: kind,
+            verb: "watch",
+            from: swap.from.clone(),
+            to: swap.to.clone(),
+            reason: .Some(reason.clone()),
+            log: log.clone(),
+        },
+    )
+}
+
+/// The record of a sandbox whose parked container is back: what it was before the swap, remembering which version was
+/// given up on.
+priv fn put_back(record: ic.record.ChannelRecord, before: Option<ic.record.ChannelRecord>, swap: ic.record.Swap)
+    -> ic.record.ChannelRecord
+{
+    let gone_from = if swap.to is .Some(_) { swap.to.clone() } else { record.rolled_back_from.clone() }
+    ic.record.ChannelRecord { swap: .None, rolled_back_from: gone_from, ..(before ?? record.clone()) }
+}
+
+/// The record from before the swap; one that cannot be read counts as none.
+priv fn before_of(slug: str) -> Option<ic.record.ChannelRecord> needs { std.sys.Env, std.sys.Fs } {
+    (try ic.record.read_before(slug)).ok() ?? .None
+}
+
+/// Why the watch went back, and, when the version put back does not come up either, that too.
+fn went_back_because(reason: str, down: Option<str>) -> str {
+    let .Some(why) = down else { return reason.clone() }
+    "$reason; the version put back does not come up either: $why (`ic sandbox doctor` checks every layer between here and it)"
+}
+
+/// The probation is over and the new version stays: the parked container goes, with the pins nothing names any more, and
+/// the sandbox is told.
+fn keep(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.quiet(["rm", "-f", ic.sandbox.parked_of(slug)])
+    let before = before_of(slug)
+    ic.record.write(slug, with_swap(record, .None))?
+    ic.record.remove_before(slug)
+    if before is .Some(was) { drop_unnamed_pins(slug, was, record) }
+    ic.sandbox.mirror.push(slug)
+    ic.sandbox.outcome.write(
+        ic.sandbox.container_of(slug),
+        ic.sandbox.outcome.Outcome { result: .Kept, verb: swap.verb.clone(), from: swap.from.clone(), to: swap.to.clone() },
+    )
+}
+
+/// Pins the record before the swap named that the record now does not: what the swap pushed off the end of the list.
+/// Kept through the probation so going back finds every one of them; only this sandbox's own pins are ever removed.
+pub fn drop_unnamed_pins(slug: str, before: ic.record.ChannelRecord, now: ic.record.ChannelRecord) needs { ic.docker.Cli } {
+    for image in unnamed_pins(slug, before, now) { ic.docker.quiet(["rmi", "$image"]) }
+}
+
+/// Those pins, the environment build pinned beside a base counted with it.
+fn unnamed_pins(slug: str, before: ic.record.ChannelRecord, now: ic.record.ChannelRecord) -> Vec<str> {
+    let named: Vec<str> = []
+    for pin in now.targets() { named.append_move(pin.images()) }
+    let left: Vec<str> = []
+    for pin in before.targets() {
+        for image in pin.images() {
+            if image.starts_with("intentic-sandbox-rollback-$slug:") && !named.contains(image) { left.push(image.clone()) }
+        }
+    }
+    left
+}
+
+/// A swap that is over without being judged (a new swap superseding it, an interrupted one undone by hand): the record
+/// loses its swap, and an interrupted CUTOVER's record goes back to what it was before it, since the swap it described
+/// did not happen.
+pub fn settle(slug: str, record: ic.record.ChannelRecord, interrupted: bool) -> ic.record.ChannelRecord
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let before = before_of(slug)
+    let settled = with_swap(if interrupted && before is .Some(was) { was.clone() } else { record.clone() }, .None)
+    ic.record.write(slug, settled)?
+    ic.record.remove_before(slug)
+    ic.sandbox.mirror.push(slug)
+    settled
+}

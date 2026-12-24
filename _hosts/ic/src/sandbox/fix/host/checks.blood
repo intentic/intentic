@@ -1,0 +1,404 @@
+/// The device's layers judged, from what was read of it.
+///
+/// `tried` is every repair this run already made to the machine, which is how a finding escalates: a start that did not
+/// take becomes a restart to ask for, and a restart that did not take is a person's to finish. A check that does not
+/// apply to this machine is `.None`, and left out of the report.
+namespace ic.sandbox.fix.host
+
+/// The requirements of `ic docker prepare` that stand between Windows and Docker at all. Docker Desktop's install and
+/// engine, the account's permission and the disk have checks of their own.
+const PREREQUISITES: [str; 8] = [
+    "arch", "windows-version", "slat", "virtualization", "nested-virtualization", "pending-restart", "wsl-features",
+    "wsl-kernel",
+]
+
+const FINISH_WHAT_IT_SHOWS: str = "open Docker Desktop and finish what it shows (its terms, a sign-in, an update); once it says the engine is running, run ic sandbox fix again."
+
+priv fn done(tried: [ic.sandbox.fix.model.Repair], repair: ic.sandbox.fix.model.Repair) -> bool {
+    tried.any({ one => one == repair })
+}
+
+/// `repair` while it was not tried, a person after that.
+priv fn once(tried: [ic.sandbox.fix.model.Repair], repair: ic.sandbox.fix.model.Repair) -> ic.sandbox.fix.model.Fix {
+    if done(tried, repair) { .You } else { .Do { repair: repair.clone() } }
+}
+
+pub fn prerequisites(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> Option<ic.sandbox.fix.model.Check> {
+    let read = match facts.windows {
+        .NotApplicable => return .None,
+        .Silent { why } => return .Some(ic.sandbox.fix.model.Check.skip(.Prerequisites, "this device did not describe itself ($why)")),
+        .Read { facts } => facts.clone(),
+    }
+    let unmet: Vec<ic.prepare.plan.Requirement> = []
+    for one in ic.prepare.plan.requirements(read) {
+        if PREREQUISITES.any({ id => id == one.id }) { unmet.push(one.clone()) }
+    }
+    if unmet.len() == 0 { return .Some(ic.sandbox.fix.model.Check.ok(.Prerequisites)) }
+    let problem = std.text.join([one.problem.clone() for one in unmet], " ")
+    let first = unmet[0].clone()
+    let remedy = if first.detail is .Some(detail) { "${first.remedy}\n\n$detail" } else { first.remedy.clone() }
+    let fix: ic.sandbox.fix.model.Fix = if first.action is .FixElevated { once(tried, .Prerequisite { id: first.id }) } else { .You }
+    let check = ic.sandbox.fix.model.Check.fail(.Prerequisites, problem, remedy, fix)
+    .Some(if first.action is .Restart { check.needs_session() } else { check })
+}
+
+pub fn docker_app(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> Option<ic.sandbox.fix.model.Check> {
+    match facts.desktop {
+        .Absent => .None,
+        .NotInstalled => .Some(ic.sandbox.fix.model.Check.fail(
+            .DockerApp,
+            "Docker Desktop is not installed on this device.",
+            match facts.os {
+                .Wsl => "install Docker Desktop on Windows and switch on its WSL integration for this distro — never Docker Engine inside the distro — then run ic sandbox fix again.",
+                .Macos => "install Docker Desktop (https://docs.docker.com/desktop/setup/install/mac-install/), then run ic sandbox fix again.",
+                _ => "run the setup command from your browser again: it installs Docker Desktop, then your sandbox.",
+            },
+            .You,
+        )),
+        .Stopped => .Some(if done(tried, .StartDesktop) {
+            ic.sandbox.fix.model.Check.fail(
+                .DockerApp,
+                "Docker Desktop was started and has not come up.",
+                FINISH_WHAT_IT_SHOWS,
+                .You,
+            )
+        } else {
+            ic.sandbox.fix.model.Check.fail(
+                .DockerApp,
+                "Docker Desktop is not running, so neither is your sandbox.",
+                "start Docker Desktop and wait for its engine: ic sandbox fix does this by itself.",
+                .Do { repair: .StartDesktop },
+            )
+        }),
+        .Running => .Some(if facts.autostart == .Some(false) {
+            ic.sandbox.fix.model.Check.warn(
+                .DockerApp,
+                "Docker Desktop does not start when you sign in, so a restart of this device stops your sandbox until someone opens it.",
+                .Some("turn on \"Start Docker Desktop when you sign in\" in Docker Desktop's settings (General)."),
+                once(tried, .AutoStart),
+            )
+        } else {
+            ic.sandbox.fix.model.Check.ok(.DockerApp)
+        }),
+    }
+}
+
+pub fn docker(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    let judged_with_desktop = facts.desktop is .NotInstalled | .Stopped
+    match facts.engine {
+        .Up { os } => if os == "linux" { ic.sandbox.fix.model.Check.ok(.Docker) } else { other_containers(facts, os, tried) },
+        .NoCli => {
+            if judged_with_desktop {
+                return ic.sandbox.fix.model.Check.skip(.Docker, "unknowable until Docker Desktop runs")
+            }
+            if facts.os is .Wsl {
+                return ic.sandbox.fix.model.Check.skip(.Docker, "the WSL check names what is missing")
+            }
+            ic.sandbox.fix.model.Check.fail(
+                .Docker,
+                "docker is not installed on this device.",
+                if facts.os is .Linux {
+                    "install Docker Engine (https://docs.docker.com/engine/install/), then run ic sandbox fix again."
+                } else {
+                    "run the setup command from your browser again: it installs Docker, then your sandbox."
+                },
+                .You,
+            )
+        },
+        .Denied { .. } => denied(facts, tried),
+        .Down { .. } | .Erroring { .. } | .Silent => {
+            if judged_with_desktop {
+                return ic.sandbox.fix.model.Check.skip(.Docker, "unknowable while Docker Desktop is not running")
+            }
+            if facts.desktop is .Absent { return engine_down(facts, tried) }
+            let integrated = facts.wsl is .Inside { cli: true, integration: true, .. }
+            if facts.os is .Wsl && !integrated {
+                return ic.sandbox.fix.model.Check.skip(.Docker, "the WSL check names what is missing")
+            }
+            wedged(facts, tried)
+        },
+    }
+}
+
+/// A Docker that runs Windows containers.
+priv fn other_containers(facts: DeviceFacts, os: str, tried: [ic.sandbox.fix.model.Repair])
+    -> ic.sandbox.fix.model.Check
+{
+    let problem = "Docker is running, but in $os-container mode, and a sandbox is a Linux container."
+    if facts.os is .Windows && !done(tried, .LinuxContainers) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            problem,
+            "switch Docker Desktop to Linux containers: ic sandbox fix does it once you say yes.",
+            .Do { repair: .LinuxContainers },
+        )
+    }
+    ic.sandbox.fix.model.Check.fail(
+        .Docker,
+        problem,
+        "right-click Docker's icon in the system tray and choose \"Switch to Linux containers\".",
+        .You,
+    )
+}
+
+/// Docker Desktop is up and its engine is not: the state `wsl --shutdown` leaves it in, answering 500 for ever.
+priv fn wedged(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    let how = match facts.engine {
+        .Erroring { .. } => "answers every request with an error",
+        .Silent => "does not answer at all",
+        _ => "is not answering",
+    }
+    let vm_gone = if facts.wsl is .Windows { running: .Some(distros) } {
+        !distros.any({ name => name == "docker-desktop" })
+    } else {
+        false
+    }
+    let gone = if vm_gone {
+        " — its WSL distro (docker-desktop) is not running, which Docker Desktop does not notice by itself"
+    } else {
+        ""
+    }
+    let problem = "Docker Desktop is running, but its engine $how$gone."
+    if !done(tried, .RestartDesktop) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            problem,
+            "restart Docker Desktop: quit it from its icon and open it again, or say yes when ic sandbox fix asks.",
+            .Do { repair: .RestartDesktop },
+        )
+    }
+    if facts.os is .Windows && !done(tried, .ShutdownWsl) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            "$problem Restarting Docker Desktop did not help.",
+            "restart WSL under it: quit Docker Desktop, run wsl --shutdown, then open Docker Desktop (ic sandbox fix does this once you say yes).",
+            .Do { repair: .ShutdownWsl },
+        )
+    }
+    ic.sandbox.fix.model.Check.fail(.Docker, "$problem Restarting it did not help.", FINISH_WHAT_IT_SHOWS, .You)
+}
+
+/// An engine that is not Docker Desktop's and does not answer.
+priv fn engine_down(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    if facts.ours { return intentic_engine_down(facts.engine, facts.hold, tried) }
+    if facts.engine is .Silent {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            "Docker's engine did not answer within ${ic.util.seconds(ENGINE_ASK)} seconds — it is running but stuck.",
+            "restart it (sudo systemctl restart docker), then run ic sandbox fix again.",
+            .You,
+        )
+    }
+    let problem = "Docker's engine is not running."
+    if facts.os is .Linux && facts.engine_service == .Some(false) && !done(tried, .StartEngine) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            problem,
+            "start it: sudo systemctl start docker",
+            .Do { repair: .StartEngine },
+        )
+    }
+    ic.sandbox.fix.model.Check.fail(
+        .Docker,
+        problem,
+        match facts.os {
+            .Windows | .Wsl => "start Docker Desktop, then run ic sandbox fix again.",
+            .Macos => "start your Docker runtime, then run ic sandbox fix again.",
+            .Linux => "start it (sudo systemctl start docker, or sudo service docker start), then run ic sandbox fix again.",
+        },
+        .You,
+    )
+}
+
+/// Our WSL engine, which this PC's sandboxes run on, does not answer. Down: started, unless it is held, and then what
+/// holds it is said as what it is rather than as a fault. Up and not answering: restarted, with a yes, since every
+/// sandbox restarts with it. Either way WSL itself is next, and after that the person.
+fn intentic_engine_down(
+    engine: ic.docker.Engine,
+    hold: Option<ic_client.engine.HoldKind>,
+    tried: [ic.sandbox.fix.model.Repair],
+) -> ic.sandbox.fix.model.Check {
+    let broken_disk = if engine is .Erroring { said } { ic.engine.wsl_errors.broken_disk_attachment(said) } else { false }
+    if broken_disk && !done(tried, .ShutdownWsl) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            "The intentic engine's disk cannot be read because Windows ran out of space under it, or WSL still holds a broken attachment.",
+            "restart WSL and the engine: ic sandbox fix asks before running `wsl --shutdown`, which also restarts Docker Desktop and every other WSL distro.",
+            .Do { repair: .ShutdownWsl },
+        )
+    }
+    let answers_nothing = engine is .Silent | .Erroring { .. }
+    if hold is .Some(kind) && !answers_nothing {
+        let (problem, remedy) = match kind {
+            .Stopped => (
+                "The intentic engine was stopped on purpose (ic engine stop), and your sandboxes run on it.",
+                "start it again: ic engine start",
+            ),
+            .Off => (
+                "Intentic is set to Off on this computer, so the engine your sandboxes run on is stopped.",
+                "turn it on in the Intentic app (This computer, Runs in the background), or run: ic engine mode always",
+            ),
+            .Closed => (
+                "Intentic runs on this computer only while its app is open, and the app is closed.",
+                "open Intentic on this computer, or start it now: ic engine start",
+            ),
+        }
+        return ic.sandbox.fix.model.Check.fail(.Docker, problem, remedy, .You)
+    }
+    let (problem, first, remedy) = if answers_nothing {
+        (
+            "The intentic engine is running but does not answer.",
+            ic.sandbox.fix.model.Repair.RestartIntenticEngine,
+            "restart it: ic sandbox fix does this once you say yes.",
+        )
+    } else {
+        (
+            "The intentic engine is not running.",
+            ic.sandbox.fix.model.Repair.StartIntenticEngine,
+            "start it: ic sandbox fix does this by itself.",
+        )
+    }
+    if !done(tried, first) { return ic.sandbox.fix.model.Check.fail(.Docker, problem, remedy, .Do { repair: first }) }
+    if !done(tried, .ShutdownWsl) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            "$problem Starting it again did not help.",
+            "restart WSL under it (ic sandbox fix asks before running `wsl --shutdown`): Docker Desktop and every WSL distro on this device restart.",
+            .Do { repair: .ShutdownWsl },
+        )
+    }
+    ic.sandbox.fix.model.Check.fail(
+        .Docker,
+        "$problem Restarting WSL did not help either.",
+        "restart this device; if that does not bring it back, run ic engine status and send its output with ic sandbox doctor's.",
+        .You,
+    )
+}
+
+/// The engine is up and refuses this account.
+priv fn denied(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    let .Read { facts: windows } = facts.windows else {
+        return ic.sandbox.fix.model.Check.fail(
+            .Docker,
+            "Docker's engine is running, but this user may not talk to it.",
+            "add yourself to the docker group, then log out and back in: sudo usermod -aG docker ${facts.user ?? "$$USER"}",
+            .You,
+        )
+    }
+    if windows.in_docker_users_group {
+        let parked = ic.prepare.plan.sign_out_requirement(windows)
+        return ic.sandbox.fix.model.Check.fail(.Docker, parked.problem, parked.remedy, .You).needs_session()
+    }
+    ic.sandbox.fix.model.Check.fail(
+        .Docker,
+        "Docker's engine is running and refuses this account: it is not in the docker-users group.",
+        "add it (Windows asks for permission), then sign out and back in.",
+        once(tried, .Prerequisite { id: "docker-users" }),
+    )
+}
+
+pub fn wsl_check(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> Option<ic.sandbox.fix.model.Check> {
+    match facts.wsl {
+        .NotApplicable => .None,
+        .Windows { running } => {
+            if running is .Some(_) { return .Some(ic.sandbox.fix.model.Check.ok(.Wsl)) }
+            let problem = "WSL does not answer (wsl --list --running did not finish in 15 seconds), and the container engine runs inside it."
+            .Some(if done(tried, .ShutdownWsl) {
+                ic.sandbox.fix.model.Check.fail(.Wsl, problem, "restart this device.", .You)
+            } else {
+                ic.sandbox.fix.model.Check.fail(
+                    .Wsl,
+                    problem,
+                    "restart WSL: quit Docker Desktop if it runs, run wsl --shutdown, then start the engine again (ic sandbox fix does this once you say yes).",
+                    .Do { repair: .ShutdownWsl },
+                )
+            })
+        },
+        .Inside { distro, cli, integration } => .Some(inside_distro(facts, tried, distro, cli, integration)),
+    }
+}
+
+/// Docker Desktop's integration with the distro ic runs in.
+priv fn inside_distro(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair], distro: str, cli: bool, integration: bool)
+    -> ic.sandbox.fix.model.Check
+{
+    let switch_on = "in Docker Desktop on Windows, open Settings → Resources → WSL integration, switch on $distro, then Apply & restart. Do not install Docker Engine inside the distro: it would be a second engine beside Docker Desktop's."
+    if facts.desktop is .NotInstalled {
+        return ic.sandbox.fix.model.Check.skip(.Wsl, "unknowable until Docker Desktop is installed on Windows")
+    }
+    if !cli {
+        let off = "there is no docker command in $distro: Docker Desktop's WSL integration is off for it."
+        return ic.sandbox.fix.model.Check.fail(.Wsl, off, switch_on, .You)
+    }
+    if !integration || !(facts.desktop is .Running) || facts.engine.up() { return ic.sandbox.fix.model.Check.ok(.Wsl) }
+    let problem = "Docker Desktop is running on Windows, but its engine does not answer in $distro: its WSL integration is not applied here."
+    if done(tried, .ReapplyIntegration) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Wsl,
+            problem,
+            "$switch_on If it is on already, Docker Desktop's error dialog offers \"Restart the WSL integration\".",
+            .You,
+        )
+    }
+    ic.sandbox.fix.model.Check.fail(
+        .Wsl,
+        problem,
+        "re-apply it: docker desktop restart on Windows (ic sandbox fix does this once you say yes).",
+        .Do { repair: .ReapplyIntegration },
+    )
+}
+
+/// Below [[ic.prepare.plan.MIN_FREE_GIB]] the engine stops taking writes and a pull dies partway; the setup's own
+/// checks refuse at the same line.
+pub fn disk(facts: DeviceFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    let place = facts.disk_place
+    let free = facts.free_gib ?? return ic.sandbox.fix.model.Check.skip(
+        .Disk,
+        if place.len() == 0 { "could not read this device's free space" } else { "could not read free space on $place" },
+    )
+    if free >= ic.prepare.plan.TIGHT_FREE_GIB { return ic.sandbox.fix.model.Check.ok(.Disk) }
+    if free >= ic.prepare.plan.MIN_FREE_GIB {
+        return ic.sandbox.fix.model.Check.warn(
+            .Disk,
+            "$free GiB free on $place — enough to run, tight for a workspace.",
+        )
+    }
+    let problem = "only $free GiB free on $place — a full disk stops Docker's engine answering and the sandbox writing."
+    if facts.engine.up() && !done(tried, .Tidy) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Disk,
+            problem,
+            "remove what updates left behind: ic sandbox tidy (never a volume)",
+            .Do { repair: .Tidy },
+        )
+    }
+    if facts.engine.up() && !done(tried, .PruneBuilder) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Disk,
+            problem,
+            "clear Docker's build cache (docker builder prune): it is rebuilt when a build needs it.",
+            .Do { repair: .PruneBuilder },
+        )
+    }
+    ic.sandbox.fix.model.Check.fail(
+        .Disk,
+        problem,
+        "free at least 5 GiB (on Windows: Settings → System → Storage), then run ic sandbox fix again.",
+        .You,
+    )
+}
+
+pub fn agent_check(facts: DeviceFacts) -> ic.sandbox.fix.model.Check {
+    let (problem, remedy) = match facts.agent {
+        .Itself | .Running => return ic.sandbox.fix.model.Check.ok(.Agent),
+        .NotInstalled => (
+            "this device's agent is not installed, so nothing here notices when your sandbox stops answering.",
+            "run the setup command from your browser again: it connects this device, which installs the agent.",
+        ),
+        .Stopped => (
+            "this device's agent is installed but not running, so nothing here notices when your sandbox stops answering.",
+            "start it: intentic-machine run",
+        ),
+    }
+    ic.sandbox.fix.model.Check.warn(.Agent, problem, .Some(remedy), .You)
+}

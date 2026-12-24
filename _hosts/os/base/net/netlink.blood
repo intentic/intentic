@@ -81,7 +81,7 @@ pub fn net_links() -> Vec<NetLink> needs { Kernel } fails { std.os.Errno } {
     for m in talk(message(18, NLM_DUMP, zeros(16)))? {
         let flags = le32(m, 24)
         let raw = find_attribute(m, 32, 3) ?? []
-        let name = std.text.from_utf8_slice(raw[0..if raw.len() > 0 { raw.len() - 1 } else { 0 }]) catch { std.Malformed { .. } => "" }
+        let name = std.text.from_utf8_slice(raw[0..if raw.len() > 0 { raw.len() - 1 } else { 0 }]) ?? ""
         out.push(NetLink {
             index: le32(m, 20).to_u64()
             name

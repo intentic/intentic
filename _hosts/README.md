@@ -27,8 +27,8 @@ System settings in the desktop app and the agent change network, sound, screens,
 
 ## Key files
 
-- [ic/src/os/mod.rs](ic/src/os/mod.rs): the `ic os` commands.
-- [ic/src/os/policy.rs](ic/src/os/policy.rs): the isolation policy applied to every sandbox.
-- [ic/src/os/screen.rs](ic/src/os/screen.rs): which sandboxes may draw on the screen.
-- [ic/src/engine/screen.rs](ic/src/engine/screen.rs): sandbox windows on a Windows PC.
+- [ic/src/os.blood](ic/src/os.blood): the `ic os` commands.
+- [ic/src/os/policy.blood](ic/src/os/policy.blood): the isolation policy applied to every sandbox.
+- [ic/src/os/screen.blood](ic/src/os/screen.blood): which sandboxes may draw on the screen.
+- [ic/src/engine/screen.blood](ic/src/engine/screen.blood): sandbox windows on a Windows PC.
 - [os-image/rootfs](os-image/rootfs): units, polkit rules and defaults on an installed machine.

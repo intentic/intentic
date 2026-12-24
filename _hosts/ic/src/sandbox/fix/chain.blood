@@ -1,0 +1,368 @@
+/// ONE SANDBOX'S OWN LINKS: its container, its daemon, its registration, and its public address from outside. Gathered
+/// through docker with a deadline on every call, and read by functions that ask nothing
+/// (`chain/readings.blood`).
+///
+/// What the daemon, its files and the platform say comes from a container its owner's agents run as root in, so it goes
+/// to the terminal and into a report without the characters a terminal acts on ([[ic.util.visible]]).
+namespace ic.sandbox.fix.chain
+
+/// What the container's own env says: the run that created it is the only record of what it was given, and it answers
+/// for a stopped container too.
+@derive(Eq, Show)
+pub struct Env {
+    token: Option<str> = .None
+    platform: Option<str> = .None
+    public_url: Option<str> = .None
+    grant: Option<str> = .None
+    ingress: Option<str> = .None
+    host_label: Option<str> = .None
+    /// Which side of this computer created it: `windows` for ic on Windows, `linux` for ic in WSL or on Linux. One
+    /// Docker Desktop engine serves both sides, so both see every container.
+    host_platform: Option<str> = .None
+    /// The environment of that side: `windows`, a WSL distro's name, `linux`, `macos` ([[ic.sandbox.side]]). Absent on
+    /// a container from before it was stamped.
+    host_env: Option<str> = .None
+}
+
+/// Off `KEY=value` pairs, NUL-framed as [[ic.docker.container_env_nul]] reads them. Empty values read as absent.
+pub fn Env.parse(nul_framed: str) -> Env {
+    let pairs = nul_framed.split("\0")
+    Env {
+        token: value_in(pairs, "CONNECT_TOKEN"),
+        platform: value_in(pairs, "PLATFORM_URL"),
+        public_url: value_in(pairs, "SANDBOX_PUBLIC_URL"),
+        grant: value_in(pairs, "SANDBOX_GRANT"),
+        ingress: value_in(pairs, "INGRESS_URL"),
+        host_label: value_in(pairs, "HOST_LABEL"),
+        host_platform: value_in(pairs, "HOST_PLATFORM"),
+        host_env: value_in(pairs, "HOST_ENV"),
+    }
+}
+
+/// The first value `name` has among `pairs`, when it is not empty.
+priv fn value_in(pairs: [str], name: str) -> Option<str> {
+    for pair in pairs {
+        if !pair.starts_with("$name=") { continue }
+        let value = pair[name.len() + 1..]
+        return if value.len() > 0 { .Some(value.clone()) } else { .None }
+    }
+    .None
+}
+
+/// The side that created the container, when it says.
+pub fn Env.side(env: Env) -> Option<ic.sandbox.side.Side> {
+    .Some(ic.sandbox.side.Side.new(env.host_platform.clone()?, env.host_env))
+}
+
+/// The container, as `docker inspect` describes it.
+@derive(Eq, Show)
+pub struct Inspected {
+    /// running, exited, created, restarting, paused, dead.
+    status: str = ""
+    restarting: bool = false
+    restarts: u64 = 0
+    /// The kernel stopped it for running out of memory.
+    oom: bool = false
+    exit_code: i64 = 0
+    started_ms: Option<u64> = .None
+    /// The memory cap docker enforces, in bytes; 0 for none.
+    memory: u64 = 0
+    /// Docker's own restart policy for it (`unless-stopped`, the run contract's); empty when an older reading had none.
+    restart_policy: str = ""
+    /// When it last stopped.
+    finished_ms: Option<u64> = .None
+}
+
+/// The inspect format [[Inspected.parse]] reads: one line, `|`-separated.
+pub const INSPECT: str = "{{.State.Status}}|{{.State.Restarting}}|{{.RestartCount}}|{{.State.OOMKilled}}|{{.State.ExitCode}}|{{.State.StartedAt}}|{{.HostConfig.Memory}}|{{.HostConfig.RestartPolicy.Name}}|{{.State.FinishedAt}}"
+
+pub fn Inspected.parse(line: str) -> Option<Inspected> {
+    let fields = line.trim().split("|")
+    if fields.len() < 7 { return .None }
+    let exit_code: Option<i64> = try fields[4].parse_i64()
+    .Some(Inspected {
+        status: fields[0].clone(),
+        restarting: fields[1] == "true",
+        restarts: ic.util.number(fields[2]) ?? 0,
+        oom: fields[3] == "true",
+        exit_code: exit_code ?? 0,
+        started_ms: ic.sandbox.fix.clock.rfc3339_ms(fields[5]),
+        memory: ic.util.number(fields[6]) ?? 0,
+        restart_policy: if fields.len() > 7 { fields[7].clone() } else { "" },
+        finished_ms: if fields.len() > 8 { ic.sandbox.fix.clock.rfc3339_ms(fields[8]) } else { .None },
+    })
+}
+
+pub fn Inspected.running(state: Inspected) -> bool { state.status == "running" && !state.restarting }
+
+@derive(Eq, Show)
+pub enum Container {
+    /// Docker did not answer about it.
+    Unknown,
+    /// No container of that name; `parked` when an interrupted swap left it under its parked name.
+    Missing { parked: bool },
+    Present { state: Inspected },
+}
+
+@derive(Eq)
+pub enum Health {
+    NotAsked,
+    /// The daemon did not answer /health.
+    Silent,
+    Answered { document: std.json.Value },
+}
+
+/// The public address, probed from this machine.
+@derive(Eq, Show)
+pub enum Public {
+    NotAsked,
+    /// Its name does not resolve from here.
+    Dns { why: str },
+    /// An HTTP answer, with the edge's `x-intentic-edge` verdict when it gave one.
+    Answered { status: u16, edge: Option<str> },
+    Unreachable { why: str },
+}
+
+pub struct ChainFacts {
+    slug: str
+    record: ic.record.ChannelRecord = ic.record.ChannelRecord {}
+    env: Env = Env {}
+    container: Container = Container.Unknown
+    /// The tunnel sidecar an older setup runs beside the sandbox: `.None` when there is none.
+    sidecar_running: Option<bool> = .None
+    /// The kernel stopped this container for memory at some point in this run (sticky: a start clears the flag).
+    oom_seen: bool = false
+    health: Health = Health.NotAsked
+    /// What the daemon wrote to /history/boot-failure.json since the container last started.
+    boot_failure: Option<str> = .None
+    /// netd's word that the daemon keeps crashing inside a container that stays up ([[ic.health.crashing]]), asked of a
+    /// running one that did not answer. Docker's restart count never sees those restarts.
+    crashing: Option<str> = .None
+    /// The memory the engine has, in bytes (for a raise after an OOM kill).
+    engine_memory: Option<u64> = .None
+    public: Public = Public.NotAsked
+    /// How many agent turns run inside, from the daemon's work signal; `.None` when it does not say, or said it too
+    /// long ago to be believed.
+    live_turns: Option<u32> = .None
+    now_ms: u64 = 0
+    /// The repairs made to it through ic, off its own volume ([[ic.sandbox.ledger]]).
+    ledger: ic.sandbox.ledger.Ledger = ic.sandbox.ledger.Ledger {}
+    /// It stands stopped because a person stopped it outside ic ([[stopped_by_person]]).
+    stopped_outside: bool = false
+    /// A person asked for this run (an attended `ic sandbox fix`): a sandbox asleep is started like any stopped one,
+    /// since asking for the fix is asking for it to run. The keeper's `--auto` and doctor leave it asleep ([[asleep]]).
+    attended: bool = false
+}
+
+/// A container's env, NUL-framed. Asked with a deadline, unlike [[ic.docker.container_env_nul]].
+const ENV: str = "{{range .Config.Env}}{{.}}{{printf \"\\x00\"}}{{end}}"
+
+/// How long `/health` gets from inside the container; the exec around it gets a little longer.
+const HEALTH_CURL_SECS: str = "5"
+const EXEC_LIMIT: std.time.Duration = std.time.seconds(15)
+
+/// Everything one sandbox's checks read, now. `engine_up` whether docker answers at all, `oom_seen` what an earlier look
+/// of this run saw.
+pub fn gather(slug: str, engine_up: bool, oom_seen: bool) -> ChainFacts needs { ic.Device } {
+    let facts = ChainFacts { slug: slug.clone(), oom_seen, now_ms: ic.util.now_ms() }
+    if !engine_up {
+        facts.record = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
+        return facts
+    }
+    facts.record = ic.sandbox.mirror.reconcile(slug)
+    let container = ic.sandbox.container_of(slug)
+    let parked = ic.sandbox.parked_of(slug)
+    facts.container = look(container, parked)
+    // The env of whichever container holds this sandbox, and the report key it yields, kept for later runs.
+    let holder: Option<str> = match facts.container {
+        .Missing { parked: true } => .Some(parked.clone()),
+        .Present { .. } => .Some(container.clone()),
+        _ => .None,
+    }
+    if holder is .Some(name) {
+        if ic.docker.ask(["inspect", "--format", ENV, "$name"], ic.docker.READ_LIMIT) is .Said { text: env } {
+            facts.env = Env.parse(env)
+            // Another side's sandbox gets no record here: that side keeps one.
+            ic.sandbox.fix.report.remember_unless_elsewhere(slug, facts.env.token, facts.env.platform, facts.env.side())
+        }
+        facts.ledger = ic.sandbox.ledger.read(name)
+    }
+    let sidecar = "${ic.sandbox.TUNNEL_PREFIX}$slug"
+    let runs = ic.docker.ask(["inspect", "--format", "{{.State.Running}}", sidecar], ic.docker.READ_LIMIT).said()
+    facts.sidecar_running = runs.map { move said => said.trim() == "true" }
+    let resting = sleeping(facts)
+    let .Present { state } = facts.container else { return facts }
+    // A sandbox the keeper put to sleep was stopped through Docker's API too, and is no person's stop to ask about.
+    if stop_worth_asking(state) && !resting { facts.stopped_outside = stopped_by_person(state, stop_heard(container, state)) }
+    if state.oom { facts.oom_seen = true }
+    if state.running() {
+        facts.health = ask_health(container)
+        if health_worth_a_second_look(facts) {
+            std.sys.Clock.sleep(SECOND_LOOK)
+            facts.health = ask_health(container)
+        }
+    }
+    if !resting && !(facts.health is .Answered { .. }) {
+        facts.boot_failure = visible(ic.sandbox.probation.boot_failure_since(container, state.started_ms ?? 0))
+        if state.running() { facts.crashing = visible(ic.health.crashing(container)) }
+    }
+    if facts.oom_seen {
+        let total = ic.docker.ask(["info", "--format", "{{.MemTotal}}"], ic.docker.READ_LIMIT).said()
+        if total is .Some(bytes) { facts.engine_memory = ic.util.number(bytes.trim()) }
+    }
+    // Asked of every running daemon, answering or not: one whose /health is wedged can still be running turns, and a
+    // restart cuts them all the same.
+    if state.running() && read_work_signal(container) is .Some(signal) { facts.live_turns = signal.turns(facts.now_ms) }
+    if facts.health is .Answered { .. } && facts.env.public_url is .Some(url) {
+        facts.public = probe_public(url)
+        if public_worth_a_second_look(facts.public) {
+            std.sys.Clock.sleep(SECOND_LOOK)
+            facts.public = probe_public(url)
+        }
+    }
+    facts
+}
+
+priv fn visible(said: Option<str>) -> Option<str> {
+    if said is .Some(text) { .Some(ic.util.visible(text)) } else { .None }
+}
+
+/// The container under its own name. Only docker's own word that there is none is an absence: an engine that went away
+/// since the run began, or refuses this account, says nothing about the sandbox, and a person must not be told to set it
+/// up again for that.
+priv fn look(container: str, parked: str) -> Container needs { ic.docker.Cli } {
+    match ic.docker.ask(["inspect", "--format", INSPECT, "$container"], ic.docker.READ_LIMIT) {
+        .Said { text } => if Inspected.parse(text) is .Some(state) { .Present { state } } else { .Unknown },
+        .Refused { why } => {
+            if !ic.sandbox.side.no_such_container(why) { return .Unknown }
+            match ic.docker.ask(["inspect", "--format", "{{.Id}}", "$parked"], ic.docker.READ_LIMIT) {
+                .Said { .. } => .Missing { parked: true },
+                .Refused { why: said } =>
+                    if ic.sandbox.side.no_such_container(said) { .Missing { parked: false } } else { .Unknown },
+                .Silent => .Unknown,
+            }
+        },
+        .Silent => .Unknown,
+    }
+}
+
+priv fn ask_health(container: str) -> Health needs { ic.docker.Cli } {
+    let asked = ic.docker.ask(
+        ["exec", "$container", "curl", "-sf", "-m", HEALTH_CURL_SECS, ic.health.HEALTH_URL],
+        EXEC_LIMIT,
+    )
+    let .Some(body) = asked.said() else { return .Silent }
+    if ic.json.parse(body) is .Some(document) { .Answered { document } } else { .Silent }
+}
+
+/// A SECOND LOOK BEFORE A RESTART. A daemon redials a dropped tunnel within seconds, and one busy for a moment answers
+/// again a moment later, so one probe that lands in that gap is no reason to cut every turn the sandbox runs. A reading
+/// that would lead to a restart is taken again after this pause, longer than a daemon takes to redial its tunnel, and
+/// the second one decides.
+const SECOND_LOOK: std.time.Duration = std.time.seconds(20)
+
+/// A running daemon past its start that did not answer /health.
+pub fn health_worth_a_second_look(facts: ChainFacts) -> bool {
+    facts.health is .Silent && running(facts) && (up_for(facts) ?? 0) >= STARTING_MS
+}
+
+/// An edge that answers for the address with no tunnel behind it, which is what a redial in progress looks like too. Its
+/// other verdicts are not a restart's to fix.
+pub fn public_worth_a_second_look(public: Public) -> bool {
+    let .Answered { status, edge } = public else { return false }
+    no_tunnel(status) && edge != .Some("unknown-sandbox") && edge != .Some("dropped")
+}
+
+/// The statuses the edge answers with for a sandbox it has no connection to.
+priv fn no_tunnel(status: u16) -> bool { status == 502 || status == 503 || status == 530 }
+
+/// The public URL's `/health` from this machine, with the edge's own verdict header when it answered for the box.
+/// Statuses are answers here, not errors: a 502 with its verdict header is the whole diagnosis.
+pub fn probe_public(url: str) -> Public needs { ic.Device } {
+    let .Some(host) = host_of(url) else { return .NotAsked }
+    let limit = ic.sandbox.fix.host.NET_LIMIT
+    if (try ic.sandbox.fix.host.resolve(host, limit)) is .Err(e) { return .Dns { why: e.said } }
+    let base = url.clone()
+    while base.ends_with("/") { base = base[..base.len() - 1].clone() }
+    match (try ic.web.ask(fetch.Request { url: "$base/health" }, limit)) {
+        .Ok(answer) => .Answered {
+            status: answer.head.status,
+            edge: answer.head.headers.get("x-intentic-edge"),
+        },
+        .Err(e) => .Unreachable { why: e.message() },
+    }
+}
+
+/// Whether the engine's event log holds the container's last stop, asked with an end so it answers at once.
+priv fn stop_heard(container: str, state: Inspected) -> bool needs { ic.docker.Cli, std.sys.Clock } {
+    let .Some(finished) = state.finished_ms else { return false }
+    let since = (finished / 1000).saturating_sub(10)
+    let until = ic.util.now_ms() / 1000 + 1
+    let said = ic.docker.ask(
+        [
+            "events", "--since", "$since", "--until", "$until", "--filter", "type=container",
+            "--filter", "container=$container", "--format", "{{.Action}}",
+        ],
+        ic.docker.READ_LIMIT,
+    ).said()
+    if said is .Some(actions) { stop_in_events(actions) } else { false }
+}
+
+/// Where the daemon says whether it is working.
+pub const WORK_SIGNAL: str = "/run/intentic/work.json"
+
+/// The signal, read whole, in epoch milliseconds. `at` and `live_turns` come from every daemon that writes it, the rest
+/// from one that says whether it may sleep.
+@derive(Copy, Eq, Show)
+pub struct WorkSignal {
+    at: u64
+    live_turns: u32 = 0
+    /// Since when nothing has needed the sandbox, present only while that is so.
+    quiet_since: Option<u64> = .None
+    /// `quiet_since` with an editor nobody has been at for half an hour counted as nobody, which only the keeper's
+    /// sleep for memory reads.
+    unattended_since: Option<u64> = .None
+    /// The soonest wake it promised somebody, its crons included.
+    next_wake_at: Option<u64> = .None
+    /// When a person was last there since the daemon booted, 0 for never.
+    person_at: Option<u64> = .None
+    /// When work last ran in this boot, 0 for none.
+    worked_at: Option<u64> = .None
+    /// Its owner switched sleep off in its settings.
+    keep_awake: bool = false
+}
+
+/// Older than this, the count is what a hung daemon left behind: nothing to protect, and nothing to believe.
+const WORK_SIGNAL_STALE_MS: u64 = 3 * 60_000
+
+/// `.None` for a body that is not the signal: no JSON, no `at`, no count.
+pub fn WorkSignal.parse(body: str) -> Option<WorkSignal> {
+    let value = ic.json.parse(body.trim())?
+    let turns = ic.json.count(value, "/liveTurns")?
+    if turns > 0xffff_ffff { return .None }
+    .Some(WorkSignal {
+        at: ic.json.count(value, "/at")?,
+        live_turns: turns.to_u32(),
+        quiet_since: ic.json.count(value, "/quietSince"),
+        unattended_since: ic.json.count(value, "/unattendedSince"),
+        next_wake_at: ic.json.count(value, "/nextWakeAt"),
+        person_at: ic.json.count(value, "/personAt"),
+        worked_at: ic.json.count(value, "/workedAt"),
+        keep_awake: ic.json.flag(value, "/keepAwake") == .Some(true),
+    })
+}
+
+/// Written recently enough to be believed, against this machine's clock (the container's is the same).
+pub fn WorkSignal.fresh(signal: WorkSignal, now_ms: u64) -> bool {
+    now_ms.saturating_sub(signal.at) <= WORK_SIGNAL_STALE_MS
+}
+
+/// The live turns, when the signal says them recently enough.
+pub fn WorkSignal.turns(signal: WorkSignal, now_ms: u64) -> Option<u32> {
+    if signal.fresh(now_ms) { .Some(signal.live_turns) } else { .None }
+}
+
+/// The signal off a running container, `.None` when it will not say: no file, a daemon that does not write one.
+pub fn read_work_signal(container: str) -> Option<WorkSignal> needs { ic.docker.Cli } {
+    WorkSignal.parse(ic.docker.ask(["exec", "$container", "cat", WORK_SIGNAL], EXEC_LIMIT).said()?)
+}

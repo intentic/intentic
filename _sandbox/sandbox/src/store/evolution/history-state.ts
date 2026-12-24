@@ -215,7 +215,7 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // The terminal's typed history (the image's HISTFILE, made by docker-entrypoint.sh): the owner's own, kept so its
     // suggestions survive a rebuild. `secret`, since a typed line can hold a pasted token.
     { path: "shell/", portability: "secret" },
-    // ic's copy of its records for this sandbox (ic's sandbox/mirror.rs): its channel and rollback target, the machine
+    // ic's copy of its records for this sandbox (ic's sandbox/mirror.blood): its channel and rollback target, the machine
     // that keeps it, its backups and repairs. About the machine it runs on, so the target's ic writes its own.
     { path: ".ic/", portability: "identity" },
     // pnpm's package store for installs in a checkout under /history, kept at the top of the mount pnpm finds it on.

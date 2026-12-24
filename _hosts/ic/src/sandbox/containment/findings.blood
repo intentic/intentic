@@ -1,0 +1,271 @@
+/// WHAT WOULD HOLD A RUNAWAY, as `ic sandbox doctor` says it. Each check is a warning at worst, never a failure: a
+/// sandbox that is reachable and working is not broken because a runaway would not be held, but its owner should hear it
+/// before one happens.
+namespace ic.sandbox.containment
+
+/// The doctor's read inside a sandbox, which may walk /proc once: still bounded, since a doctor is most asked of a
+/// machine in trouble.
+const DOCTOR_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// What the doctor reads inside a running sandbox beyond the bounds: the swap of the machine it runs on, each line of
+/// `/proc/swaps` (in a container, the VM's or the host's) as its name and size so that disk is told from zram, and every
+/// process running the daemon's entry point with its cgroup.
+const DOCTOR_SCRIPT: str = r#"while read -r f t z u p; do printf 'swap=%s %s\n' "$f" "$z"; done < /proc/swaps; for p in /proc/[0-9]*; do c=$(tr '\000' ' ' < $p/cmdline 2>/dev/null) || continue; case "$c" in *'/opt/sandbox/dist/main.js'*) printf 'proc=%s\t%s\n' "$(cat $p/cgroup 2>/dev/null | head -n 1)" "$c";; esac; done"#
+
+/// What the doctor's script said.
+@derive(Eq, Show)
+struct Inside {
+    bounds: Reading
+    swap: Option<MachineSwap> = .None
+    /// The daemon's cgroup (`0::/daemon`), or `.None` when no daemon process was found.
+    daemon_cgroup: Option<str> = .None
+}
+
+/// The doctor script's answer, read. The daemon is the process whose program is node and whose arguments name the
+/// daemon's entry point; netd, which carries the same line as its child's arguments, is not it.
+fn parse_inside(text: str) -> Inside {
+    Inside { bounds: parse_reading(text), swap: machine_swap(text), daemon_cgroup: daemon_cgroup(text) }
+}
+
+priv fn daemon_cgroup(text: str) -> Option<str> {
+    for line in text.lines() {
+        let .Ok(said) = try line.strip_prefix("proc=") else { continue }
+        let .Ok(halves) = try said.split_once("\t") else { continue }
+        let words = halves.after.split_whitespace()
+        if words.len() == 0 { continue }
+        if words[0] == "node" || words[0].ends_with("/node") { return .Some(halves.before.trim()) }
+    }
+    .None
+}
+
+/// The machine's swap as the sandbox sees it, in bytes.
+@derive(Copy, Eq, Show)
+struct MachineSwap {
+    /// On a disk: a partition or a file.
+    disk: u64 = 0
+    /// In zram: compressed into the machine's own memory, not a disk.
+    zram: u64 = 0
+}
+
+/// The swap from the doctor script's `swap=<name> <KiB>` lines, one per line of `/proc/swaps` with its heading among
+/// them. A `/dev/zram*` device is zram. `.None` when no line came back at all, which means the file was not read, since
+/// it always has its heading.
+fn machine_swap(text: str) -> Option<MachineSwap> {
+    let swap = MachineSwap {}
+    let read = false
+    for line in text.lines() {
+        let .Ok(said) = try line.strip_prefix("swap=") else { continue }
+        read = true
+        let words = said.split_whitespace()
+        if words.len() < 2 { continue }
+        let .Some(kib) = ic.util.number(words[1]) else { continue }
+        let bytes = kib.saturating_mul(1024)
+        if words[0].starts_with("/dev/zram") {
+            swap.zram = swap.zram.saturating_add(bytes)
+        } else {
+            swap.disk = swap.disk.saturating_add(bytes)
+        }
+    }
+    if read { .Some(swap) } else { .None }
+}
+
+/// Whether anything bounds the sandbox's swap: the leaf the sandbox holds itself, or docker's bound on the root.
+fn swap_bound_outcome(bounds: Reading, slug: str) -> ic.checks.Outcome {
+    if bounds.workload is .Some(.Bytes { .. }) || bounds.root is .Some(.Bytes { .. }) { return .Pass }
+    if bounds.root is .None && bounds.workload is .None {
+        return .Skip { why: "the sandbox's cgroup files could not be read" }
+    }
+    let (state, remedy) = if bounds.workload is .None {
+        (
+            "the container's swap is unbounded, and its image is older than the bound a sandbox holds its own work to",
+            "Updating it (ic sandbox update $slug) brings an image that bounds its own work.",
+        )
+    } else {
+        (
+            "unbounded at the container and at its workload",
+            "Restarting it (ic sandbox restart $slug) puts its own bound back; `ic sandbox shape $slug --swap 4g --when now` sets one at once.",
+        )
+    }
+    .Warn {
+        problem: "nothing bounds how much swap $slug may use ($state): one runaway process can page into all of this machine's swap, and the whole machine slows to a crawl long before anything is stopped. $remedy",
+    }
+}
+
+/// Whether the engine honours `--memory-swap`. `intentic` is whether it is Intentic's own engine, whose keeper fixes
+/// this at its next start.
+fn engine_swap_outcome(swap_limit: Option<bool>, intentic: bool) -> ic.checks.Outcome {
+    let .Some(honoured) = swap_limit else { return .Skip { why: "the Docker engine did not say" } }
+    if honoured { return .Pass }
+    let remedy = if intentic {
+        "Intentic's engine sets this up when it next starts; `ic engine restart` does it now, and restarts every sandbox on it, so pick a quiet moment."
+    } else {
+        "It needs swap accounting in the kernel and the memory controller in the cgroup dockerd runs in; the engine's maker documents how."
+    }
+    .Warn {
+        problem: "this Docker engine reports no swap-limit support, so it ignores the swap bound each sandbox is started with (`docker inspect` then shows MemorySwap -1); only the bound a sandbox holds its own work to applies. $remedy",
+    }
+}
+
+/// Whether the machine's swap on a disk is more than twice the sandbox's cap: room for a runaway to thrash the machine
+/// for an hour where it would otherwise have met its OOM in a minute. Swap in zram does not count: a page swapped into it
+/// is compressed into the machine's own memory, a few microseconds each way with no disk under it, so a runaway fills it
+/// in seconds and meets its OOM.
+fn host_swap_outcome(swap: Option<MachineSwap>, cap: u64, bounds: Reading) -> ic.checks.Outcome {
+    let unknown = ic.checks.Outcome.Skip { why: "the machine's swap or the sandbox's memory cap is not known" }
+    let .Some(machine) = swap else { return unknown }
+    if cap == 0 { return unknown }
+    if machine.disk <= cap.saturating_mul(2) { return .Pass }
+    let held = if bounds.workload is .Some(.Bytes { most }) {
+        "The sandbox's own bound (${gib_words(most)} for its work) is what keeps a runaway out of it."
+    } else {
+        "Nothing in the sandbox keeps a runaway out of it, see the swap bound above."
+    }
+    .Warn {
+        problem: "this machine has ${gib_words(machine.disk)} of swap on disk, more than twice the sandbox's ${gib_words(cap)} memory cap: a process that outgrows the cap can keep paging into it for a long time (on 2026-11-05 one paged 33 GB and froze a machine for almost two hours) before any out-of-memory kill. $held",
+    }
+}
+
+/// Whether the daemon runs in its own `/daemon` leaf, where a runaway in the sandbox's work cannot take the memory it
+/// needs to keep answering.
+fn daemon_leaf_outcome(daemon_cgroup: Option<str>, slug: str) -> ic.checks.Outcome {
+    let .Some(cgroup) = daemon_cgroup else { return .Skip { why: "the sandbox's daemon is not running" } }
+    let place = if (try cgroup.rsplit_once("::")) is .Ok(halves) { halves.after.clone() } else { cgroup.clone() }
+    if place == "/daemon" { return .Pass }
+    .Warn {
+        problem: "the sandbox's daemon runs in $place instead of its own /daemon cgroup, so a runaway in the sandbox's work competes with it for memory and the daemon is what freezes first. Restarting it (ic sandbox restart $slug) puts it back; if it is still there after, its image is older than these bounds and ic sandbox update $slug brings them.",
+    }
+}
+
+/// A running WSL distro and the userland out-of-memory killers running in it.
+@derive(Eq, Show)
+struct Killers {
+    distro: str
+    running: Vec<str>
+}
+
+/// A userland out-of-memory killer in a WSL distro that cannot see the sandbox's processes: each WSL distro has
+/// processes of its own, and the sandboxes run in the engine's. earlyoom in another distro once logged `selected myself`
+/// and `Could not find a process to kill` while a sandbox paged the VM to a standstill.
+fn oom_killer_outcome(engine_distro: str, found: [Killers]) -> ic.checks.Outcome {
+    let named: Vec<str> = []
+    for one in found {
+        if one.running.len() == 0 || std.text.eq_ignore_ascii_case(one.distro, engine_distro) { continue }
+        named.push("${std.text.join(one.running, " and ")} in ${one.distro}")
+    }
+    if named.len() == 0 { return .Pass }
+    .Warn {
+        problem: "${std.text.join(named, ", ")} runs, but the sandboxes run in $engine_distro, whose processes it cannot see: when memory runs short it can only stop what runs beside it, never a runaway in a sandbox. It does not protect the sandboxes; the bound each sandbox holds its own work to does.",
+    }
+}
+
+/// The WSL distro this process runs in, as WSL tells it.
+priv fn own_distro() -> Option<str> needs { std.sys.Env } {
+    let name = std.sys.Env.var("WSL_DISTRO_NAME") ?? ""
+    if name.len() > 0 { .Some(name) } else { .None }
+}
+
+/// The WSL distro the engine's containers run in, when this side can tell: Intentic's engine, Docker Desktop's, or this
+/// very distro for a Docker engine installed in it.
+priv fn engine_distro() -> Option<str> needs { ic.docker.Route, std.sys.Env, std.sys.Fs } {
+    if ic.docker.intentic_engine_in_use() { return .Some(ic_client.engine.DISTRO.clone()) }
+    if std.os.target() is .Windows {
+        return if ic.engine.stamp() == ic.engine.Kind.DockerDesktop.id() { .Some("docker-desktop") } else { .None }
+    }
+    own_distro()
+}
+
+/// What `wsl.exe <args>` printed. `.None` when it failed, or took too long.
+priv fn wsl(args: [str], limit: std.time.Duration) -> Option<str> needs { bounded.Programs } {
+    let .Ok(ran) = try bounded.Programs.capture(bounded.cmd("wsl.exe", args.to_vec()), limit) else { return .None }
+    if ran.timed_out || !ran.success() { return .None }
+    .Some(ran.stdout)
+}
+
+/// The distro names of `wsl.exe -l --running -q`.
+fn running_of(listing: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for line in listing.lines() {
+        let name = line.trim().replace("\u{feff}", "")
+        if name.len() > 0 && !name.contains(" ") { names.push(name) }
+    }
+    names
+}
+
+const KILLERS_SCRIPT: str = r#"for k in earlyoom systemd-oomd nohang; do pgrep -x $k >/dev/null 2>&1 && echo $k; done; true"#
+
+/// The userland OOM killers running in each running WSL distro, asked of each through wsl.exe (`--running` boots
+/// nothing, and a distro that runs is not started again by an exec in it). Only on Windows, or inside WSL where wsl.exe
+/// reaches the Windows side; elsewhere there are no distros to ask.
+priv fn killers_by_distro() -> Option<Vec<Killers>> needs { bounded.Programs, std.sys.Env } {
+    if std.os.target() is .Windows {
+        if ic.engine.wsl.is_absent() { return .None }
+    } else if own_distro() is .None {
+        return .None
+    }
+    let distros = running_of(wsl(["-l", "--running", "-q"], std.time.seconds(15))?)
+    if distros.len() == 0 { return .None }
+    let found: Vec<Killers> = []
+    for distro in distros {
+        let asked = ["-d", "$distro", "--exec", "sh", "-c", KILLERS_SCRIPT.clone()]
+        let said = wsl(asked, std.time.seconds(10)) ?? ""
+        let running = [line.trim() for line in said.lines() if line.trim().len() > 0]
+        found.push(Killers { distro: distro.clone(), running })
+    }
+    .Some(found)
+}
+
+/// What the machine-wide checks read: the engine's swap-limit support, the WSL distro its containers run in, and the OOM
+/// killers running in each WSL distro. The same for every sandbox, so a doctor reads it once ([[machine]]) and hands it
+/// to each: over eight sandboxes it asks `docker info` and wsl.exe once rather than eight times, each of which may wait
+/// seconds on a machine in trouble.
+pub struct Machine {
+    swap_limit: Option<bool>
+    intentic: bool
+    engine_distro: Option<str>
+    killers: Option<Vec<Killers>>
+}
+
+pub fn machine() -> Machine needs { ic.docker.Cli, std.sys.Fs } {
+    Machine {
+        swap_limit: engine_swap_limit(),
+        intentic: ic.docker.intentic_engine_in_use(),
+        engine_distro: engine_distro(),
+        killers: killers_by_distro(),
+    }
+}
+
+priv fn killers_outcome(machine: Machine) -> ic.checks.Outcome {
+    let .Some(found) = machine.killers else { return .Skip { why: "no WSL here" } }
+    let .Some(engine) = machine.engine_distro else {
+        return .Skip { why: "which WSL distro runs the Docker engine is not known here" }
+    }
+    oom_killer_outcome(engine, found)
+}
+
+/// Every containment check for one sandbox, read now. `cap` is its memory cap in bytes (0 for none); `running` whether
+/// its container runs, without which nothing inside it can be read.
+pub fn findings(machine: Machine, slug: str, container: str, cap: u64, running: bool) -> Vec<ic.checks.Finding>
+    needs { ic.docker.Cli }
+{
+    let unread = if running { "the sandbox did not answer a read inside it" } else { "the sandbox is not running" }
+    let said: Option<str> = .None
+    if running { said = inside(container, "$BOUNDS_SCRIPT; $DOCTOR_SCRIPT", DOCTOR_LIMIT) }
+    let (bound, swap, leaf) = if said is .Some(text) {
+        let read = parse_inside(text)
+        (
+            swap_bound_outcome(read.bounds, slug),
+            host_swap_outcome(read.swap, cap, read.bounds),
+            daemon_leaf_outcome(read.daemon_cgroup, slug),
+        )
+    } else {
+        let skip = ic.checks.Outcome.Skip { why: unread }
+        (skip.clone(), skip.clone(), skip)
+    }
+    [
+        .{ name: "Swap bound", outcome: bound },
+        .{ name: "Engine swap limit", outcome: engine_swap_outcome(machine.swap_limit, machine.intentic) },
+        .{ name: "Machine swap", outcome: swap },
+        .{ name: "Out-of-memory killer", outcome: killers_outcome(machine) },
+        .{ name: "Daemon's own cgroup", outcome: leaf },
+    ]
+}

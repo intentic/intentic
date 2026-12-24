@@ -1,0 +1,287 @@
+namespace tunnel
+
+priv const SECOND: u64 = 1_000_000_000
+priv const PATIENCE: Option<u64> = .Some(10 * SECOND)
+
+/// Two ends of a tunnel's WebSocket on a clock of their own, so that minutes pass at once.
+priv struct Quiet {
+    near: reactor.ws.Session
+    far: reactor.ws.Session
+    near_below: reactor.Duplex
+    far_below: reactor.Duplex
+    near_top: reactor.Duplex
+    far_top: reactor.Duplex
+    words: Vec<reactor.ws.Word>
+    now: u64
+}
+
+priv fn quiet(near: Side, far: Side) -> Quiet {
+    let seed: [u8; 16] = [7; 16]
+    Quiet {
+        near: reactor.ws.Session.new(.Client, socket_options(near), seed, SECOND),
+        far: reactor.ws.Session.new(.Server, socket_options(far), seed, SECOND),
+        near_below: reactor.Duplex.new(),
+        far_below: reactor.Duplex.new(),
+        near_top: reactor.Duplex.new(),
+        far_top: reactor.Duplex.new(),
+        words: [],
+        now: SECOND,
+    }
+}
+
+/// Whether both ends still stand.
+priv fn Quiet.stands(q: Quiet) -> bool { q.near_top.came is .Open && q.far_top.came is .Open }
+
+/// Runs both ends for `span`, from one deadline to the next, or up to the end of either. `carrying` false is a wire that
+/// takes nothing any more.
+priv fn Quiet.pass(mut q: Quiet, span: u64, carrying: bool) {
+    let until: u64 = q.now + span
+    while q.stands() {
+        for _ in 0..4 {
+            q.near.step(mut q.near_below, mut q.near_top, q.now, mut q.words)
+            q.far.step(mut q.far_below, mut q.far_top, q.now, mut q.words)
+            if carrying {
+                let _ = q.near_below.output.move_to(mut q.far_below.input, 1 << 20)
+                let _ = q.far_below.output.move_to(mut q.near_below.input, 1 << 20)
+            }
+        }
+        let next: u64 = until
+        for due in [q.near.deadline(), q.far.deadline()] {
+            if due is .Some(at) && at < next { next = at }
+        }
+        if next >= until {
+            q.now = until
+            return
+        }
+        q.now = if next > q.now { next } else { q.now + 1 }
+        q.near.expire(mut q.near_below, mut q.near_top, q.now)
+        q.far.expire(mut q.far_below, mut q.far_top, q.now)
+    }
+}
+
+// Only netd pings. The edge hears those pings as netd's frames, and netd hears the answers as the edge's, so a quiet tunnel
+// outlives any number of dead windows on both ends.
+test "one end pinging keeps both ends of a quiet tunnel" {
+    let q: Quiet = quiet(.Netd, .Edge)
+    q.pass(DEAD_AFTER * 5, true)
+    assert q.stands()
+    assert q.now == SECOND + DEAD_AFTER * 5
+}
+
+// Two ends that both only listen hear nothing, and each drops the other once the dead window passes.
+test "a silent peer is dropped after the dead window" {
+    let q: Quiet = quiet(.Edge, .Edge)
+    q.pass(DEAD_AFTER - 1, true)
+    assert q.stands()
+    q.pass(PING_EVERY, true)
+    assert !q.stands()
+    assert q.now >= SECOND + DEAD_AFTER && q.now <= SECOND + DEAD_AFTER + PING_EVERY
+    assert q.near_top.broken() == .Some(.Idle)
+    assert Ended.of_cause(q.near_top.broken()) == .Dropped { why: "no frame from the far end in 45s" }
+}
+
+// A pong is something this end asked for coming back: netd counts a carrier that brought one as having worked.
+test "a pong marks the pinging end answered" {
+    let q: Quiet = quiet(.Netd, .Edge)
+    assert q.near.answered_at() == 0
+    q.pass(PING_EVERY + SECOND, true)
+    assert q.near.answered_at() > 0
+    assert q.near.heard_at() >= SECOND + PING_EVERY
+    // The end that only listens asked nothing.
+    assert q.far.answered_at() == 0
+}
+
+// A far end that stops reading leaves this end with a write that goes nowhere, which must not keep the tunnel up.
+test "a stalled write cannot postpone the silence check" {
+    let q: Quiet = quiet(.Netd, .Edge)
+    let bytes: Vec<u8> = Vec.filled(1 << 20, 7u8)
+    let _ = q.near_top.write(bytes)
+    q.pass(DEAD_AFTER * 2, false)
+    assert q.near_top.broken() == .Some(.Idle)
+    assert q.now <= SECOND + DEAD_AFTER + PING_EVERY
+}
+
+@derive(Copy, Eq, Show)
+priv enum Part { Door, Edge, Netd, Exchange }
+
+/// An edge and a netd in one loop, with a tunnel between them that was opened over HTTP.
+linear struct Bench { l: reactor.Loop<Part, u64>, edge: reactor.Stream, netd: reactor.Stream, events: Vec<reactor.Event<Part, u64>> }
+
+fn Bench.shut(move b: Bench) needs { reactor.System } {
+    let Bench { l, .. } = move b
+    l.shut()
+}
+
+fn Bench.open() -> Bench needs { reactor.System } fails { reactor.Failed } {
+    let l: reactor.Loop<Part, u64> = reactor.Loop.open<Part, u64>(reactor.Config { linger: 20_000_000 })?
+    let port: u16 = try {
+        let door: reactor.Listener = l.listen(.Ip { addr: std.sys.SocketAddr.localhost(0) }, .Door, reactor.ListenOptions {})?
+        l.port_of(door)
+    } catch {
+        reactor.Failed { kind } => {
+            l.shut()
+            fail reactor.Failed { kind }
+        },
+    }
+    let netd: reactor.Stream = l.connect(.Ip { addr: std.sys.SocketAddr.localhost(port) }, .Netd, 5 * SECOND)
+    l.speak_http(netd, reactor.http1.Limits {})
+    let ask: reactor.http1.Request = reactor.http1.Request.new("GET", PATH)
+    ask.headers.append("host", "edge.test")
+    ask.headers.append(LANE_HEADER, "bulk")
+    let _ = l.ask_websocket(netd, mut ask)
+    Bench { l: move l, edge: reactor.Stream.none(), netd, events: [] }
+}
+
+/// Waits once and looks after the tunnel's own upgrade.
+fn Bench.turn(mut b: Bench) needs { reactor.System } fails { reactor.Failed } {
+    b.l.wait(mut b.events, PATIENCE)?
+    assert b.events.len() > 0
+    for event in b.events {
+        match event {
+            .Accepted { who: .Door, stream } => {
+                b.l.rename(stream, .Edge)
+                b.l.serve_http(stream, reactor.http1.ServerOptions {})
+            },
+            .Request { who: .Edge, stream, request } => {
+                assert request.path() == PATH
+                assert Lane.named(request.headers.text(LANE_HEADER)) == .Bulk
+                let answered: std.Result<reactor.http1.Response, reactor.http1.Response> = reactor.ws.answer(request)
+                let .Ok(agreed) = answered else { assert false }
+                assert b.l.respond(stream, agreed)
+                assert carry(mut b.l, stream, .Edge)
+                b.edge = stream
+            },
+            .Response { who: .Netd, stream, response } => {
+                assert response.status == 101
+                assert carry(mut b.l, stream, .Netd)
+            },
+            _ => (),
+        }
+    }
+}
+
+test "every stream the edge opens reaches the netd and carries both ways" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        while !b.l.is_open(b.edge) { b.turn()? }
+        let streams: Vec<reactor.Stream> = []
+        for index in 0..20 {
+            let .Some(stream) = b.l.open_stream(b.edge, .Exchange) else { assert false }
+            let asked: Vec<u8> = Vec.filled(5, index.to_u8())
+            assert b.l.write(stream, asked) == 5
+            streams.push(stream)
+        }
+        let done: u64 = 0
+        while done < 20 {
+            b.turn()?
+            for event in b.events {
+                match event {
+                    .Readable { who: .Netd, stream } => if b.l.input(stream).len() == 5 {
+                        let asked: Vec<u8> = []
+                        asked.push_bytes(b.l.input(stream))
+                        assert b.l.write(stream, asked) == 5
+                        assert b.l.write(stream, "!") == 1
+                        b.l.finish(stream)
+                    },
+                    .Readable { who: .Exchange, stream } => if b.l.is_ended(stream) || b.l.input(stream).len() == 6 {
+                        let index: u64 = 0
+                        while streams[index] != stream { index += 1 }
+                        let answer: Vec<u8> = Vec.filled(5, index.to_u8())
+                        answer.push('!')
+                        if b.l.input(stream).len() == 6 {
+                            assert b.l.input(stream) == answer
+                            b.l.skip(stream, 6)
+                            done += 1
+                        }
+                    },
+                    _ => (),
+                }
+            }
+        }
+        assert Heard.on(b.l, b.edge) is .Some(_)
+    }
+}
+
+test "the edge refuses a stream the netd opens" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        while !b.l.is_open(b.edge) || !(Heard.on(b.l, b.netd) is .Some(_)) { b.turn()? }
+        let .Some(stream) = b.l.open_stream(b.netd, .Exchange) else { assert false }
+        assert b.l.write(stream, "let me in") == 9
+        let refused: bool = false
+        while !refused {
+            b.turn()?
+            for event in b.events {
+                match event {
+                    .Closed { who: .Exchange, cause, .. } => {
+                        assert cause is .Some(.Reset { .. })
+                        refused = true
+                    },
+                    .Accepted { .. } => { assert false },
+                    _ => (),
+                }
+            }
+        }
+        assert b.l.is_open(b.netd)
+    }
+}
+
+// What a displacement meets: the displaced end is in the middle of writing when the close arrives.
+test "a close names its code and its reason, even in the middle of a write" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        for _ in 0..20 {
+            let b: Bench = Bench.open()?
+            defer b.shut()
+            while !b.l.is_open(b.edge) || !(Heard.on(b.l, b.netd) is .Some(_)) { b.turn()? }
+            let .Some(stream) = b.l.open_stream(b.edge, .Exchange) else { assert false }
+            assert b.l.write(stream, "x") == 1
+            let inside: Option<reactor.Stream> = .None
+            let bytes: Vec<u8> = Vec.filled(100_000, 7u8)
+            let told: Option<Ended> = .None
+            let ended: u64 = 0
+            while ended < 2 {
+                if inside is .Some(open) { let _ = b.l.write(open, bytes) }
+                b.turn()?
+                for event in b.events {
+                    match event {
+                        .Accepted { who: .Netd, stream } => {
+                            inside = .Some(stream)
+                            b.l.close_with(b.edge, DISPLACED, "displaced")
+                        },
+                        .Farewell { who: .Netd, code, reason, .. } => told = .Some(Ended.of_farewell(code, reason)),
+                        .Closed { who: .Netd, stream, cause } => {
+                            if stream == b.netd {
+                                assert cause == .None
+                            } else {
+                                assert cause == .Some(.Uncarried)
+                            }
+                            ended += 1
+                        },
+                        _ => (),
+                    }
+                }
+            }
+            assert told == .Some(.Closed { code: .Some(DISPLACED), reason: "displaced" })
+        }
+    }
+}
+
+test "a tunnel whose socket ends opens nothing more, and one that is let go says it is going away" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        while !b.l.is_open(b.edge) || !(Heard.on(b.l, b.netd) is .Some(_)) { b.turn()? }
+        b.l.close(b.netd)
+        let told: Option<Ended> = .None
+        while b.l.is_open(b.edge) {
+            b.turn()?
+            for event in b.events {
+                if event is .Farewell { who: .Edge, code, reason, .. } { told = .Some(Ended.of_farewell(code, reason)) }
+            }
+        }
+        assert told == .Some(.Closed { code: .Some(1001), reason: "going away" })
+        assert b.l.open_stream(b.edge, .Exchange) == .None
+    }
+}

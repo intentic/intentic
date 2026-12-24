@@ -1,0 +1,172 @@
+/// A server for the tests, which says what its script says.
+namespace fetch
+
+enum Step {
+    /// Reads one request, its body included.
+    Hear
+    /// Reads the head of a request and leaves its body alone.
+    HearHead
+    /// Reads a request and answers with the rest of this from where its range starts.
+    HearRange(Vec<u8>)
+    Say(Vec<u8>)
+    /// The same, a byte at a time.
+    Drip(Vec<u8>)
+    Wait(u64)
+    /// Goes on with TLS.
+    Secure
+    /// Ends TLS without a goodbye.
+    Cut
+}
+
+/// What each connection does, one after another. It is closed after its last step.
+struct Script {
+    connections: Vec<Vec<Step>>
+    secret: Option<awslc.Issued> = .None
+}
+
+const TEST_PATIENCE: u64 = 10_000_000_000
+
+fn say(text: str) -> Step { .Say(std.bytes.of_str(text)) }
+
+/// A whole answer with a body of a known length.
+fn ok(body: str) -> Step { say("HTTP/1.1 200 OK\r\nContent-Length: ${body.len()}\r\n\r\n$body") }
+
+fn milliseconds(count: u64) -> u64 { count * 1_000_000 }
+
+/// Runs `ask` against a server at the address it is given, which has a path of its own (`serve_one`). Answers what `ask` did and the requests that were heard.
+fn with_server<T: Portable>(script: Script, ask: |str| -> T) -> (T, Vec<str>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, awslc.tls.Native } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    let scheme = if script.secret is .Some(_) { "https" } else { "http" }
+    scope {
+        let server = fork { serve(listener, script) }
+        let result = ask("$scheme://localhost:$port/t")
+        let heard = server.join().ok() ?? ["the server failed"]
+        (result, heard)
+    }
+}
+
+fn serve(listener: std.os.Fd, script: Script) -> Vec<str> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } {
+    let heard: Vec<str> = []
+    let nobody = Cancel.new()
+    defer nobody.release()
+    for steps in script.connections {
+        match (try accepted(listener, nobody)) {
+            .Err(why) => heard.push("no connection: ${why.message()}"),
+            .Ok(line) => {
+                let all: Vec<Step> = if script.secret is .Some(_) { [.Secure] } else { [] }
+                for step in steps { all.push(step.clone()) }
+                if (try line.play(all, script.secret, nobody, mut heard)).err() is .Some(why) { heard.push("broken: ${why.message()}") }
+                line.close()
+            },
+        }
+    }
+    heard
+}
+
+/// The next connection of a test. Something on this machine asks every port that starts to listen for `/`, so who asks
+/// for that is sent away.
+fn accepted(listener: std.os.Fd, nobody: Cancel) -> Line needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let watch = Watch { patience: Patience { until: .Some(std.sys.Clock.now() + TEST_PATIENCE) } }
+    loop {
+        let line = accept_one(listener, nobody)?
+        let more = try line.fill(watch, nobody)
+        if more is .Ok(true) && !std.text.from_utf8_lossy(line.unused()).starts_with("GET / ") { return line }
+        line.close()
+    }
+}
+
+priv fn accept_one(listener: std.os.Fd, nobody: Cancel) -> Line needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Error } {
+    let waits = Waits.open()?
+    let result = try wait_for_one(mut waits, listener, nobody)
+    match result {
+        .Ok(fd) => Line.over(move fd, move waits),
+        .Err(why) => {
+            waits.close()
+            fail why.clone()
+        },
+    }
+}
+
+priv fn wait_for_one(mut waits: Waits, listener: std.os.Fd, nobody: Cancel) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Error } {
+    std.sys.Poll.register_fd(mut waits.poller, listener.borrow(), LINE_TOKEN, std.sys.Interest.of(.Readable)) catch { why => fail Error.Io(why.kind) }
+    waits.wait(Patience { until: .Some(std.sys.Clock.now() + TEST_PATIENCE) }, nobody)?
+    std.sys.Poll.deregister_fd(mut waits.poller, listener.borrow()) catch { why => fail Error.Io(why.kind) }
+    let fd = std.sys.Net.accept_nonblocking(listener) catch { why => fail Error.Io(why.kind) }
+    let _ = (try std.sys.Net.set_nonblocking(fd, true)).ok()
+    let _ = (try std.sys.Poll.register_fd(mut waits.poller, fd.borrow(), LINE_TOKEN, std.sys.Interest.of(.Writable))).ok()
+    fd
+}
+
+fn Line.play(mut line: Line, steps: [Step], secret: Option<awslc.Issued>, nobody: Cancel, mut heard: Vec<str>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let watch = Watch { patience: Patience { until: .Some(std.sys.Clock.now() + TEST_PATIENCE) } }
+    for step in steps {
+        match step {
+            .Hear => heard.push(line.hear(true, watch, nobody)?),
+            .HearHead => heard.push(line.hear(false, watch, nobody)?),
+            .HearRange(bytes) => {
+                let request = line.hear(true, watch, nobody)?
+                let from = digits(before(((try request.split_once("range: bytes=")).ok() ?? fail Error.Truncated).after, "-")) ?? 0
+                if partial(bytes, from, "") is .Say(answer) { line.say(answer)? }
+                let _ = line.flush(false, watch, nobody, |_| false)?
+                heard.push(request)
+            },
+            .Say(bytes) => {
+                line.say(bytes)?
+                let _ = line.flush(false, watch, nobody, |_| false)?
+            },
+            .Drip(bytes) => {
+                for i in 0..bytes.len() {
+                    line.say(bytes[i..i + 1])?
+                    let _ = line.flush(false, watch, nobody, |_| false)?
+                }
+            },
+            .Wait(time) => std.sys.Clock.sleep(std.time.nanos(time)),
+            .Secure => if secret is .Some(issued) { line.serve_tls(issued, watch, nobody)? },
+            .Cut => std.mem.take(mut line.sessions).drain_with(|move session| session.free()),
+        }
+    }
+}
+
+priv fn Line.serve_tls(mut line: Line, issued: awslc.Issued, watch: Watch, nobody: Cancel) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let slot = awslc.tls.CertificateSlot.new()
+    defer slot.release()
+    slot.replace(issued.certificate_pem, issued.key_pem) catch { why => fail Error.BadUrl(why.message()) }
+    let config = awslc.tls.Config.server(slot, awslc.tls.ServerOptions { alpn: ["http/1.1"] }) catch { why => fail Error.BadUrl(why.message) }
+    defer config.release()
+    line.sessions.push(awslc.tls.Session.accept(config))
+    let level = line.sessions.len() - 1
+    let early = std.bytes.Bytes.from_vec(line.unused().to_vec())
+    line.use(early.len())
+    line.take_in(move early)?
+    line.collect()?
+    let _ = line.flush(false, watch, nobody, |_| false)?
+    while !line.sessions[level].is_established() {
+        if !line.fill_handshake(watch, nobody)? { fail Error.Truncated }
+        line.collect()?
+        let _ = line.flush(false, watch, nobody, |_| false)?
+    }
+}
+
+/// The next request as text.
+priv fn Line.hear(mut line: Line, whole: bool, watch: Watch, nobody: Cancel) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    loop {
+        let here = line.unused()
+        if head_end(here, 0) is .Some(end) {
+            let head = std.text.from_utf8_lossy(here[..end])
+            let ends = !whole || (!head.contains("content-length") && !head.contains("chunked"))
+            if (try head.split_once("content-length: ")).ok() is .Some(parts) {
+                let length = digits(before(parts.after, "\r")) ?? 0
+                ends = ends || here.len >= end + length
+            }
+            if head.contains("chunked") && std.text.from_utf8_lossy(here).ends_with("0\r\n\r\n") { ends = true }
+            if ends {
+                let text = std.text.from_utf8_lossy(here)
+                line.use(here.len)
+                return text
+            }
+        }
+        if !line.fill(watch, nobody)? { return "ended: ${std.text.from_utf8_lossy(line.unused())}" }
+    }
+}

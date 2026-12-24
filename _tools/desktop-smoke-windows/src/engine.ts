@@ -20,7 +20,7 @@ export interface EngineStatus {
     readonly held: boolean;
     /** `isolated` (its own network namespace) or `shared` (WSL's, the fallback); absent while it is not running. */
     readonly network?: string;
-    /** The named pipe its relay serves it on, when the relay is up (ic's engine/relay.rs). */
+    /** The named pipe its relay serves it on, when the relay is up (ic's engine/relay.blood). */
     readonly pipe?: string;
 }
 

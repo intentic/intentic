@@ -1,0 +1,75 @@
+namespace ic.engine.keeper
+
+test "an engine another keeper brings up is named as such when it never answers" {
+    let record = ic.engine.fake.record()
+    let waiting = not_answering(record, std.time.seconds(120), true)
+    assert waiting.contains("keeper is already running in the intentic-engine distro")
+    assert waiting.contains("ic engine restart")
+    let silent = not_answering(record, std.time.seconds(120), false)
+    assert silent.contains("within 120 seconds")
+    assert silent.contains("/var/log/intentic-engine.log")
+}
+
+test "a keeper that refused names the engine it found and what to do" {
+    let clash = sentence(.Some(3), "172.17.0.1/16\nlog line\n")
+    assert clash.contains("another Docker engine is running inside WSL")
+    assert clash.contains("172.17.0.1/16")
+    assert clash.contains("systemctl disable --now docker")
+    let read_only = sentence(.Some(6), "\n")
+    assert read_only.contains("can only be read")
+    assert read_only.contains("ic engine restart --wsl")
+    let crashed = sentence(.Some(1), "\nfailed to start daemon: x\n")
+    assert crashed == "the engine stopped as it started (exit 1): failed to start daemon: x"
+    let winsock = sentence(.Some(-1), "\nKod błędu: Wsl/Service/0x80072747\n")
+    assert winsock.starts_with("the engine stopped as it started (exit -1)")
+    assert winsock.contains("\n   fix:     open a terminal as administrator, run netsh winsock reset")
+    // A distro that could say nothing at all.
+    assert sentence(.None, "") == "the engine stopped as it started (no exit code)"
+}
+
+test "the port of the endpoint is the records, and the usual one when it names none" {
+    assert port_of("tcp://127.0.0.1:2380") == 2380
+    for host in ["tcp://127.0.0.1:99999", "tcp://127.0.0.1:", "tcp://10.0.0.1:1", "", "tcp://127.0.0.1:1x"] {
+        assert port_of(host) == 2378
+    }
+}
+
+test "a keeper that ends with an engine that will not come says why at once" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(3, ""))
+        bounded.Script.on("wsl.exe -d intentic-engine -u root --exec sh", bounded.said("172.17.0.1/16\n\nlog\n"))
+        let ended = (try start(ic.engine.fake.record(), START_WAIT)).err()
+        assert ended == .Some(ic.Fail { said: sentence(.Some(3), "172.17.0.1/16\n\nlog\n") })
+        assert std.sys.Clock.now() < 1_000_000_000
+    }
+}
+
+test "a start that finds another keeper waits for that one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.answers_after(4)
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(4, ""))
+        start(ic.engine.fake.record(), START_WAIT)?
+        assert bounded.Script.lines().filter({ line => line == ic.engine.fake.KEEPER }).len() == 1
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(4, ""))
+        let ended = (try start(ic.engine.fake.record(), START_WAIT)).err()
+        assert ended == .Some(ic.Fail { said: not_answering(ic.engine.fake.record(), START_WAIT, true) })
+        assert std.sys.Clock.now() == START_WAIT.ns.to_u64()
+    }
+}
+
+test "a wsl that could not run the keeper is asked once more" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.answers_after(2)
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(-1, ""))
+        bounded.Script.on_events(ic.engine.fake.KEEPER, [])
+        start(ic.engine.fake.record(), START_WAIT)?
+        let keepers = bounded.Script.ran().filter({ ran => ran.cmd.line() == ic.engine.fake.KEEPER })
+        assert keepers.len() == 2
+        // It goes on after this run.
+        assert keepers[1].left
+    }
+}

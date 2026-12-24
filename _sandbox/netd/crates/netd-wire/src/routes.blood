@@ -1,0 +1,68 @@
+/// What Node decides when netd asks: where a preview host's request goes and what a terminal socket opens onto.
+namespace netd_wire
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Scheme {
+    Http
+    Https
+}
+
+/// A local upstream a preview host relays to.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct Upstream {
+    pub host: str
+    pub port: u16
+    pub scheme: Scheme
+    /// Rewrites Host and Origin to `localhost:<port>`, for an app that never agreed to its preview name.
+    pub localhost: bool
+    /// Framed by the editor: `frame-ancestors` is set and `x-frame-options` dropped.
+    pub frameable: bool
+}
+
+/// An answer Node renders whole when asked, for netd to write as it stands: a refusal page, or the probe's report.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct Page {
+    pub status: u16
+    pub headers: std.BTreeMap<str, str>
+    pub body: str
+}
+
+/// What becomes of a preview host's request, decided by Node once, when asked.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "to", rename_all: "camelCase")
+pub enum PreviewRoute {
+    /// netd relays it to this upstream.
+    Upstream { upstream: Upstream }
+    /// netd answers it with this page.
+    Page { page: Page }
+    /// The sandbox's outbox: handed back to Node marked `outbox`, which serves the file it names.
+    Outbox
+    /// A port on one of this sandbox's runners (2026-11-23): netd carries the request down that runner's uplink with
+    /// `NetdHeader::RunnerPort`, and the runner's netd relays it to its own `localhost:<port>`. `frameable` as an
+    /// upstream's. A netd older than it cannot read the answer and refuses its own question.
+    Runner {
+        runner: str
+        port: u16
+        frameable: bool
+    }
+}
+
+/// What a terminal socket opens onto, as Node decided from its ticket, session name and working directory.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "plan", rename_all: "camelCase", rename_all_fields: "camelCase")
+pub enum TerminalPlan {
+    /// The tmux session `name`, created in `create_in` when it does not exist yet; without a directory it is only ever
+    /// attached, so a session that is gone fails as itself rather than as a bare shell in its place. netd composes
+    /// the command.
+    Session {
+        name: str
+        @jsonx.Json(omit: true) create_in: Option<str>
+    }
+    /// A service's log, followed from its first line.
+    Tail { path: str }
+    /// Opens only to end at once: the session names nothing there is to show.
+    Exit { code: i32, reason: str }
+    /// Closed with this WebSocket close code before anything is attached.
+    Refused { code: u16, reason: str }
+}

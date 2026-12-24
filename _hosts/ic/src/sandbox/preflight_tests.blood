@@ -1,0 +1,155 @@
+namespace ic.sandbox.preflight
+
+priv fn entry(document: str, text: str) -> Entry { Entry { document: document.clone(), text: text.clone() } }
+
+priv fn why(tried: Result<(), ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+/// The planner prints its plan as one line; the contract's golden files are pretty-printed.
+priv fn golden(name: str) -> str needs { std.sys.Fs } {
+    jsonx.encode(ic.fake.shared("_shared/sandbox-contract/golden/$name"))
+}
+
+test "the contracts plans read as what they say" {
+    provide { std.sys.SystemFs } {
+        assert read_plan(golden("state-plan-clear.json")) == .Clear {
+            steps: [
+                entry("conversations-db-schema", "upgrades the conversations database schema"),
+                entry(".intentic/config/roles.json", "moves it from .intentic/identities.json"),
+            ],
+            downgrade: false,
+        }
+        assert read_plan(golden("state-plan-refused.json")) == .Refused {
+            failures: [entry(".intentic/config/automations.json", "conversion \"converts numbered kinds\" failed: no such kind")],
+        }
+    }
+}
+
+test "the staged marker gets the planners line verbatim" {
+    provide { std.sys.SystemFs } {
+        for name in ["state-plan-clear.json", "state-plan-refused.json"] {
+            let line = golden(name)
+            assert marker_json(read_plan(line), .Some(line.clone())) == .Some(line)
+        }
+    }
+    // No plan to be had leaves the marker as it is without one.
+    assert marker_json(.Unknown { why: "predates the engine" }, .Some("garbage")) is .None
+    // A broken image is a refusal the daemon's auto-update will not take, in the contract's own shape, which this
+    // binary reads back as the refusal it is.
+    let marker = marker_json(.Broken { why: "the planner exited with status 1: Error: boom" }, .None).get()?
+    assert marker == r#"{"failures":[{"detail":"the new version could not run its own state check: the planner exited with status 1: Error: boom","document":"state-plan.js"}],"ok":false,"plan":1,"steps":[]}"#
+    assert read_plan(marker) is .Refused { .. }
+}
+
+test "the planner runs on read only mounts with no network and leaves nothing behind" {
+    let mounts = [
+        ic.sandbox.target_probe.Mount { source: "w", destination: "/work", flag: "--workspace" },
+        ic.sandbox.target_probe.Mount { source: "logins", destination: "/agent-auth", flag: "--auth" },
+    ]
+    let extra = "/src/_sandbox/sandbox/dist:/opt/sandbox/dist"
+    let argv = ic.sandbox.target_probe.argv(probe_of("intentic-preflight-abc", "img", mounts, [extra.clone()]))
+    assert std.text.join(argv, " ") == "run --rm --name intentic-preflight-abc --network none --entrypoint node -v w:/work:ro -v logins:/agent-auth:ro -v $extra img /opt/sandbox/dist/state-plan.js --workspace /work --auth /agent-auth"
+    assert !NAME_PREFIX.starts_with(ic.sandbox.CONTAINER_PREFIX)
+}
+
+test "a clean plan lists its steps and counts files not changes" {
+    let plan = read_plan(r#"{"plan":1,"engine":7,"ok":true,"downgrade":false,"failures":[],"steps":[{"document":".intentic/config/settings.json","change":"renames agentRunModel to agentRunModels"},{"document":".intentic/config/settings.json","change":"drops the retired theme key"},{"document":"fleet/registry.json","change":"adds the engine stamp"}]}"#)
+    let steps = if plan is .Clear { steps, .. } { steps.clone() } else { [] }
+    assert steps.len() == 3
+    assert steps[0] == entry(".intentic/config/settings.json", "renames agentRunModel to agentRunModels")
+    assert summary(steps) == "this swap converts 2 state files when the sandbox starts:"
+    assert read_plan(r#"{"plan":1,"ok":true,"steps":[]}"#) == .Clear { steps: [], downgrade: false }
+}
+
+test "an explicit no refuses and every failure is named with the way past it" {
+    provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let plan = read_plan(r#"{"plan":1,"ok":false,"failures":[{"document":".intentic/config/settings.json","detail":"agentRunModel is not a string"},{"document":"fleet/registry.json","detail":"duplicate id 4"}],"steps":[]}"#)
+        let message = why(try report(plan, "ghcr.io/intentic/sandbox:stable", "update", .Stop))
+        assert message.starts_with("ghcr.io/intentic/sandbox:stable cannot convert")
+        for part in [
+            "the sandbox is untouched",
+            "\n       .intentic/config/settings.json: agentRunModel is not a string",
+            "\n       fleet/registry.json: duplicate id 4",
+            "re-run `ic sandbox update` with --skip-preflight",
+        ] {
+            assert message.contains(part)
+        }
+        // A way back is held to an explicit "no" all the same: only a check that could not run lets it through.
+        let unnamed = why(try report(read_plan(r#"{"plan":1,"ok":false}"#), "img", "rollback", .Warn))
+        assert unnamed.contains("without naming a document") && unnamed.contains("`ic sandbox rollback`")
+        // A downgrade is a warning.
+        report(read_plan(r#"{"plan":1,"ok":true,"downgrade":true,"steps":[]}"#), "img", "rollback", .Warn)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("read-only") || std.sys.Stdio.Capture.stderr_text()?.contains("read-only")
+    }
+}
+
+test "garbage is a broken image that stops a move onto it and not one back" {
+    provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+        for garbage in ["", "   \n", "Segmentation fault", "{not json", "[1,2]", "\"ok\"", "42"] {
+            assert read_plan(garbage) is .Broken { .. }
+            let message = why(try report(read_plan(garbage), "img", "update", .Stop))
+            assert message.starts_with("img could not run its own state check (")
+            assert message.contains("the sandbox is untouched")
+            assert message.contains("re-run `ic sandbox update` with --skip-preflight")
+            report(read_plan(garbage), "img", "rollback", .Warn)?
+        }
+    }
+    // A notice printed ahead of the plan does not cost the answer.
+    assert read_plan("(node:12) ExperimentalWarning: something\n{\"plan\":1,\"ok\":true}\n") == .Clear { steps: [], downgrade: false }
+}
+
+test "a plan missing what it must say is broken and a newer format is no plan" {
+    let no_format: Plan = .Broken { why: "the planner's answer names no plan format" }
+    let no_verdict: Plan = .Broken { why: "the planner's plan does not say whether it would succeed" }
+    assert read_plan(r#"{"ok":false,"failures":[{"document":"a","detail":"b"}]}"#) == no_format
+    assert read_plan(r#"{"plan":"1","ok":false}"#) == no_format
+    assert read_plan(r#"{"plan":1,"failures":[{"document":"a","detail":"b"}]}"#) == no_verdict
+    assert read_plan(r#"{"plan":1,"ok":"false"}"#) == no_verdict
+    assert read_plan(r#"{"plan":2,"ok":false,"failures":[{"document":"a","detail":"b"}]}"#)
+        == .Unknown { why: "the planner answered plan format 2, which only a newer ic reads" }
+    // Malformed entries keep what they carry.
+    assert read_plan(r#"{"plan":1,"ok":true,"steps":[{"document":"a.json"},{"change":"renames x"},{},"stray",{"document":7,"change":null}]}"#)
+        == .Clear { steps: [entry("a.json", ""), entry("", "renames x")], downgrade: false }
+    assert entry("a.json", "").line() == "a.json"
+    assert entry("", "renames x").line() == "(unnamed document): renames x"
+}
+
+test "how the planner ended decides before what it printed" {
+    let clean = r#"{"plan":1,"ok":true,"steps":[]}"#
+    assert verdict(bounded.said(clean), "img") is .Clear { .. }
+    // A plan printed by a planner that then failed is not a plan the image stands behind.
+    let failed = bounded.Captured { code: .Some(1), stdout: clean }
+    assert verdict(failed, "img") == .Broken { why: "the planner exited with status 1" }
+    assert verdict(bounded.hung(), "img") == .Unknown { why: "the planner did not answer within 120s" }
+    // Killed from outside, by the memory limit or a stop: no verdict on the code.
+    assert verdict(bounded.refused(137, ""), "img") == .Unknown { why: "the planner was killed (status 137) before it answered" }
+    assert verdict(bounded.Captured { code: .None }, "img") == .Unknown { why: "the planner was stopped before it answered" }
+    // Docker refusing the run itself says nothing about the image's code.
+    let refused = "docker: Error response from daemon: conflict."
+    assert verdict(bounded.refused(125, "$refused\n"), "img") == .Unknown { why: "the planner exited with status 125: $refused" }
+}
+
+test "an image from before the engine is old and one that lacks its own modules is broken" {
+    let old = "node:internal/modules/cjs/loader:1228\n  throw err;\n  ^\n\nError: Cannot find module '/opt/sandbox/dist/state-plan.js'\n    at Module._resolveFilename (node:internal/modules/cjs/loader:1225:15)\n  code: 'MODULE_NOT_FOUND',\n\nNode.js v20.11.1"
+    assert verdict(bounded.refused(1, old), "img") == .Unknown { why: "img predates the state-conversion engine" }
+    // A package the daemon imports and its image never installed: the daemon's own start meets it too.
+    let line = "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ssh2' imported from /opt/sandbox/dist/capabilities/credentials/ssh-keys.js"
+    let package = "node:internal/modules/package_json_reader:331\n  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);\n\n$line\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v24.21.0"
+    assert verdict(bounded.refused(1, package), "img") == .Broken { why: "the planner exited with status 1: $line" }
+    // A file of its own the planner imports names that file, beside the planner's path.
+    let file = "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/opt/sandbox/dist/store/newest-run.js' imported from /opt/sandbox/dist/state-plan.js\n"
+    assert verdict(bounded.refused(1, file), "img") is .Broken { .. }
+}
+
+test "a planner that outlives its deadline is removed and the swap goes on" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker inspect", bounded.said("vol"))
+        bounded.Script.on("docker rm", bounded.said(""))
+        bounded.Script.on("docker run", bounded.hung())
+        let log = ic.fake.log()?
+        defer log.close()
+        check("c", "work", "img", [], "update", .Stop, log)?
+        let removals = bounded.Script.lines().filter({ line => line == "docker rm -f intentic-preflight-work" })
+        assert removals.len() == 2
+        assert staged_plan("c", "work", "img", [], log) is .None
+    }
+}

@@ -1,0 +1,346 @@
+/// The types of `std` as serde has them.
+namespace jsonx
+
+impl Json for bool {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { r.bool(src)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_str(if x { "true" } else { "false" }) }
+}
+
+@cold
+priv fn out_of_range(r: Reader) -> Bad { Bad { at: r.at, why: .OutOfRange } }
+
+@inline
+priv fn unsigned(mut r: Reader, src: [u8], max: u64) -> u64 fails { Bad } {
+    match r.number(src)? {
+        .U(n) => if n <= max { n } else { fail out_of_range(r) },
+        .I(_) => fail out_of_range(r),
+        .F(_) => fail expected(r, src, r.at, "a whole number"),
+    }
+}
+
+@inline
+priv fn signed(mut r: Reader, src: [u8], min: i64, max: i64) -> i64 fails { Bad } {
+    match r.number(src)? {
+        .U(n) => if n <= max.to_u64() { n.to_i64() } else { fail out_of_range(r) },
+        .I(n) => if n >= min { n } else { fail out_of_range(r) },
+        .F(_) => fail expected(r, src, r.at, "a whole number"),
+    }
+}
+
+impl Json for u8 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { unsigned(mut r, src, 0xff)?.to_u8() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+}
+
+impl Json for u16 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { unsigned(mut r, src, 0xffff)?.to_u16() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+}
+
+impl Json for u32 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { unsigned(mut r, src, 0xffff_ffff)?.to_u32() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+}
+
+impl Json for u64 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { unsigned(mut r, src, std.u64.MAX)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x) }
+}
+
+impl Json for i8 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { signed(mut r, src, -128, 127)?.to_i8() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.to_i64()) }
+}
+
+impl Json for i16 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { signed(mut r, src, -32768, 32767)?.to_i16() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.to_i64()) }
+}
+
+impl Json for i32 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { signed(mut r, src, -2147483648, 2147483647)?.to_i32() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.to_i64()) }
+}
+
+impl Json for i64 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { signed(mut r, src, std.i64.MIN, std.i64.MAX)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x) }
+}
+
+impl Json for f64 {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } {
+        match r.number(src)? {
+            .U(n) => n.to_f64(),
+            .I(n) => n.to_f64(),
+            .F(x) => x,
+        }
+    }
+    /// The shortest digits that read back as `x`, always with a point or an exponent; `null` for what JSON has no number for.
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        let text: [u8; 32] = [0; 32]
+        let n: u64 = 0
+        std.json.put_f64(mut text, mut n, x)
+        out.push_bytes(text[0..n])
+    }
+}
+
+impl Json for f32 {
+    /// Through a double, as serde_json reads it: a number past the largest `f32` is an infinity, not an error.
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } {
+        match r.number(src)? {
+            .U(n) => n.to_f32(),
+            .I(n) => n.to_f32(),
+            .F(x) => x.to_f32(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        let text: [u8; 32] = [0; 32]
+        let n: u64 = 0
+        std.json.put_f32(mut text, mut n, x)
+        out.push_bytes(text[0..n])
+    }
+}
+
+impl Json for str {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { r.text(src)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x) }
+}
+
+impl<T: Json> Json for Option<T> {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } {
+        if r.is_null(src) { .None } else { .Some(Json.read<T>(mut r, src)?) }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Some(value) => Json.write<T>(value, mut out),
+            .None => out.push_str("null"),
+        }
+    }
+}
+
+impl<T: Json> Json for Vec<T> {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } {
+        let items: Vec<T> = []
+        let o: Open = r.open_list(src)?
+        while r.item(src, mut o)? { items.push(Json.read<T>(mut r, src)?) }
+        items
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('[')
+        for i in 0..x.len() {
+            if i > 0 { out.push_byte(',') }
+            Json.write<T>(x[i], mut out)
+        }
+        out.push_byte(']')
+    }
+}
+
+/// A pair, as a list of its two values.
+impl<A: Json, B: Json> Json for (A, B) {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } {
+        let o: Open = r.open_list(src)?
+        if !r.item(src, mut o)? { fail expected(r, src, r.at, "two items") }
+        let first: A = Json.read<A>(mut r, src)?
+        if !r.item(src, mut o)? { fail expected(r, src, r.at, "two items") }
+        let second: B = Json.read<B>(mut r, src)?
+        r.end_list(src, mut o)?
+        (first, second)
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('[')
+        Json.write<A>(x.0, mut out)
+        out.push_byte(',')
+        Json.write<B>(x.1, mut out)
+        out.push_byte(']')
+    }
+}
+
+impl<T: Json> Json for Box<T> {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { Box.new(Json.read<T>(mut r, src)?) }
+    fn write(x: Self, mut out: std.bytes.Bytes) { Json.write<T>(x.view(), mut out) }
+}
+
+/// Keys in byte order, and the last of a repeated key, as serde writes and reads a `BTreeMap`.
+impl<T: Json> Json for std.BTreeMap<str, T> {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } {
+        let map: std.BTreeMap<str, T> = std.BTreeMap.new()
+        let o: Open = r.open_object(src)?
+        while r.next(src, mut o)? {
+            let key: str = r.key(src)
+            map.insert(key, Json.read<T>(mut r, src)?)
+        }
+        map
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        x.for_each { key, value =>
+            jsonx.internal.sep(mut out)
+            std.json.push_str(mut out, key)
+            out.push_byte(':')
+            Json.write<T>(value, mut out)
+        }
+        out.push_byte('}')
+    }
+}
+
+/// `serde_json::Value`: keys in byte order, the last of a repeated key, and a number as serde_json types and writes it, so
+/// `1e2` comes back as `100.0`.
+impl Json for std.json.Value {
+    fn read(mut r: Reader, src: [u8]) -> Self fails { Bad } { read_value(mut r, src)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { write_value(x, mut out) }
+}
+
+priv fn read_value(mut r: Reader, src: [u8]) -> std.json.Value fails { Bad } {
+    let c: u8 = peek(mut r, src)
+    if c == '"' { return .Str(r.text(src)?) }
+    if c == '{' {
+        return read_value_object(mut r, src)?
+    }
+    if c == '[' {
+        let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
+        let o: Open = r.open_list(src)?
+        while r.item(src, mut o)? { items.push(read_value(mut r, src)?) }
+        return .List(items)
+    }
+    if c == 't' || c == 'f' { return .Bool(r.bool(src)?) }
+    if r.is_null(src) { return .Null }
+    match r.number(src)? {
+        .U(n) => std.json.Value.from_u64(n),
+        .I(n) => std.json.Value.from_i64(n),
+        .F(x) => std.json.Value.from_f64(x),
+    }
+}
+
+priv struct Field { priv key: str, priv value: std.json.Value }
+
+priv fn read_value_object(mut r: Reader, src: [u8]) -> std.json.Value fails { Bad } {
+    let fields: Vec<Field> = []
+    let rising: bool = true
+    let o: Open = r.open_object(src)?
+    while r.next(src, mut o)? {
+        let key: str = r.key(src)
+        if rising && fields.len() > 0 { rising = fields[fields.len() - 1].key < key }
+        fields.push(Field { key, value: read_value(mut r, src)? })
+    }
+    if !rising { fields.sort_by { a, b => a.key.cmp(b.key) } }
+    let keys: buf<str> = std.buf.new<str>()
+    let values: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    fields.drain_with { move field =>
+        // The sort keeps a repeated key's order, and the last one counts.
+        if !rising && keys.len() > 0 && keys.get(keys.len() - 1) == field.key {
+            values.set(values.len() - 1, field.value)
+        } else {
+            keys.push(field.key)
+            values.push(field.value)
+        }
+    }
+    .Object { keys, values }
+}
+
+priv fn write_value(x: std.json.Value, mut out: std.bytes.Bytes) {
+    match x {
+        .Null => out.push_str("null"),
+        .Bool(b) => Json.write<bool>(b, mut out),
+        .Number(_) => out.push_str(x.encode()),
+        .Str(s) => std.json.push_str(mut out, s),
+        .List { items } => {
+            out.push_byte('[')
+            for i in 0..items.len() {
+                if i > 0 { out.push_byte(',') }
+                write_value(items.get(i), mut out)
+            }
+            out.push_byte(']')
+        },
+        .Object { keys, values } => {
+            out.push_byte('{')
+            for i in ordered(keys) {
+                jsonx.internal.sep(mut out)
+                std.json.push_str(mut out, keys.get(i))
+                out.push_byte(':')
+                write_value(values.get(i), mut out)
+            }
+            out.push_byte('}')
+        },
+    }
+}
+
+/// The places of `keys` in byte order, without the earlier ones of a repeated key.
+priv fn ordered(keys: buf<str>) -> Vec<u64> {
+    let places: Vec<u64> = Vec.with_capacity(keys.len())
+    let sorted: bool = true
+    for i in 0..keys.len() {
+        places.push(i)
+        if i > 0 && !(keys.get(i - 1) < keys.get(i)) { sorted = false }
+    }
+    if sorted { return places }
+    places.sort_by { a, b =>
+        if keys.get(a) == keys.get(b) { a.cmp(b) } else { keys.get(a).cmp(keys.get(b)) }
+    }
+    let kept: Vec<u64> = []
+    for i in 0..places.len() {
+        if i + 1 == places.len() || keys.get(places[i]) != keys.get(places[i + 1]) { kept.push(places[i]) }
+    }
+    kept
+}
+
+// ── What `omit: true` leaves out ────────────────────────────────────────────────────────────
+
+impl Empty for bool {
+    fn is_empty(x: Self) -> bool { !x }
+}
+
+impl Empty for u8 {
+    fn is_empty(x: Self) -> bool { x == 0 }
+}
+
+impl Empty for u16 {
+    fn is_empty(x: Self) -> bool { x == 0 }
+}
+
+impl Empty for u32 {
+    fn is_empty(x: Self) -> bool { x == 0 }
+}
+
+impl Empty for u64 {
+    fn is_empty(x: Self) -> bool { x == 0 }
+}
+
+impl Empty for i8 {
+    fn is_empty(x: Self) -> bool { x == 0 }
+}
+
+impl Empty for i16 {
+    fn is_empty(x: Self) -> bool { x == 0 }
+}
+
+impl Empty for i32 {
+    fn is_empty(x: Self) -> bool { x == 0 }
+}
+
+impl Empty for i64 {
+    fn is_empty(x: Self) -> bool { x == 0 }
+}
+
+impl Empty for f64 {
+    fn is_empty(x: Self) -> bool { x == 0.0 }
+}
+
+impl Empty for f32 {
+    fn is_empty(x: Self) -> bool { x == 0.0 }
+}
+
+impl Empty for str {
+    fn is_empty(x: Self) -> bool { x.len() == 0 }
+}
+
+impl<T> Empty for Option<T> {
+    fn is_empty(x: Self) -> bool { x is .None }
+}
+
+impl<T> Empty for Vec<T> {
+    fn is_empty(x: Self) -> bool { x.len() == 0 }
+}
+
+impl<T> Empty for std.BTreeMap<str, T> {
+    fn is_empty(x: Self) -> bool { x.is_empty() }
+}

@@ -1,0 +1,45 @@
+namespace ic.sandbox.outcome
+
+test "an update that took says until when the way back is parked" {
+    let outcome = Outcome {
+        result: .Updated,
+        verb: "update",
+        from: .Some("1.315.0"),
+        to: .Some("1.316.0"),
+        keep_until: .Some(1_790_000_000_000),
+    }
+    assert jsonx.encode(json_of(outcome, 7))
+        == r#"{"at":7,"from":"1.315.0","keepUntil":1790000000000,"result":"updated","to":"1.316.0","verb":"update"}"#
+}
+
+test "a rollback says why and where the log is and leaves out what it does not know" {
+    let outcome = Outcome {
+        result: .RolledBack,
+        verb: "watch",
+        from: .Some(""),
+        to: .Some("1.316.0"),
+        reason: .Some("the daemon kept restarting"),
+        log: .Some("/home/me/.intentic/logs/recreate-watch-1.log"),
+    }
+    assert jsonx.encode(json_of(outcome, 9))
+        == r#"{"at":9,"log":"/home/me/.intentic/logs/recreate-watch-1.log","reason":"the daemon kept restarting","result":"rolled-back","to":"1.316.0","verb":"watch"}"#
+    assert !ic.json.has(json_of(Outcome { result: .Kept, verb: "" }, 1), "/verb")
+}
+
+test "a running sandbox gets it through a rename and a stopped one through a copy" {
+    let outcome = Outcome { result: .Kept, verb: "watch" }
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("true\n"))
+        bounded.Script.on("docker exec -i c sh -c", bounded.said(""))
+        write("c", outcome)
+        let sent = bounded.Script.ran()
+        assert sent[1].cmd.args[5] == "cat > $FILE.tmp && mv $FILE.tmp $FILE"
+        assert std.text.from_utf8_lossy(sent[1].cmd.input) == r#"{"at":0,"result":"kept","verb":"watch"}"#
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("false\n"))
+        bounded.Script.on("docker cp", bounded.said(""))
+        write("c", outcome)
+        assert bounded.Script.lines()[1].ends_with("update-outcome.json c:$FILE")
+    }
+}

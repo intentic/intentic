@@ -1,0 +1,338 @@
+namespace ingress.cluster
+
+priv const X: str = "aaaaaaaaaaaa"
+priv const Y: str = "bbbbbbbbbbbb"
+
+fn peer(host: str, internal_port: u16) -> ingress.peers.Peer { ingress.peers.Peer { host: host.clone(), port: 8080, internal_port } }
+
+fn holding(slot: ingress.registry.Slot, since: u64, instance: Option<str>) -> ingress.registry.Holding {
+    ingress.registry.Holding { id: "abcdef012345", slot, since, instance: instance.clone() }
+}
+
+// The 2026-10-05 cases: a delayed `add` displaced a newer local tunnel, and two copies of one sandbox each took it from the
+// other on whichever machine heard of the other last.
+test "a peer's holding is ordered against this machine's own" {
+    let mine: ingress.registry.Holding = holding(.Socket, 1000, .Some("a1"))
+    assert meets(mine, true, holding(.Socket, 2000, .Some("a1"))) == .Displace
+    assert meets(mine, true, holding(.Socket, 500, .Some("a1"))) == .Stale
+    assert meets(mine, true, holding(.Quic, 2000, .Some("a1"))) == .Unrelated
+    // Two copies: the first to register holds it, whichever machine hears of the other.
+    assert meets(mine, true, holding(.Socket, 500, .Some("b2"))) == .Refuse
+    assert meets(mine, true, holding(.Quic, 2000, .Some("b2"))) == .Incumbent
+    assert meets(holding(.Socket, 500, .Some("b2")), true, mine) == .Incumbent
+    // A tie goes to the lower instance on both.
+    assert meets(holding(.Socket, 7, .Some("b2")), true, holding(.Socket, 7, .Some("a1"))) == .Refuse
+    assert meets(holding(.Socket, 7, .Some("a1")), true, holding(.Socket, 7, .Some("b2"))) == .Incumbent
+    // A silent copy here is gone: the newer one takes its slot.
+    assert meets(mine, false, holding(.Socket, 2000, .Some("b2"))) == .Displace
+    // An older peer's message is unordered, and newest-wins as it always was; so is a netd naming no instance.
+    assert meets(mine, true, holding(.Socket, UNORDERED, .None)) == .Displace
+    assert meets(holding(.Socket, 1000, .None), true, holding(.Socket, 900, .Some("b2"))) == .Stale
+}
+
+test "an older peer's message reads as socket ids and a newer one as its tunnels" {
+    let older: Holds = jsonx.decode<Holds>(r#"{"from":{"host":"10.0.0.2","port":8080,"internalPort":8081},"instance":"m2","op":"add","ids":["abcdef012345"]}"#)?
+    assert older.holdings() == [holding(.Socket, UNORDERED, .None)]
+    let newer: Holds = Holds { tunnels: [holding(.Quic, 5, .Some("a1"))], ids: [], ..older }
+    let json: str = jsonx.encode(newer)
+    assert json == r#"{"from":{"host":"10.0.0.2","port":8080,"internalPort":8081},"instance":"m2","op":"add","ids":[],"tunnels":[{"id":"abcdef012345","slot":"quic","since":5,"instance":"a1"}]}"#
+    assert jsonx.decode<Holds>(json)?.holdings() == [holding(.Quic, 5, .Some("a1"))]
+}
+
+/// This machine with two peers. Nothing is sent: what each peer would hear is read off its outbox.
+struct World { c: Cluster, r: ingress.registry.Registry, a: ingress.peers.Peer, b: ingress.peers.Peer, now: u64 = 100_000_000_000, made: u64 = 0 }
+
+fn world(this: str) -> World {
+    let key: std.crypto.SipKey = std.crypto.SipKey.from_bytes([7; 16])
+    let w: World = World { c: Cluster.new("self", peer(this, 8081), REMOTE_TTL, key), r: ingress.registry.Registry.new(key), a: peer("a", 1), b: peer("b", 2) }
+    let _ = w.c.know([w.a.clone(), w.b.clone()], w.r)
+    let _ = w.heard()
+    w
+}
+
+/// What the peers hear until nothing is left to tell: who, what, and the ids.
+fn World.heard(mut w: World) -> Vec<(str, Op, Vec<str>)> {
+    let all: Vec<(str, Op, Vec<str>)> = []
+    loop {
+        let due: Vec<Due> = w.c.due()
+        if due.len() == 0 { return all }
+        for told in due {
+            let ids: Vec<str> = told.holds.ids.clone()
+            ids.sort()
+            all.push((told.peer.host.clone(), told.holds.op, ids))
+            w.c.was_sent(told.peer)
+        }
+    }
+}
+
+fn World.receive(mut w: World, from: ingress.peers.Peer, op: Op, ids: [str], tunnels: [ingress.registry.Holding]) -> Vec<Beaten> needs { ingress.log.Log } {
+    w.c.receive(mut w.r, Holds { from: from.clone(), instance: "peer-${from.internal_port}", op, ids: ids.to_vec(), tunnels: tunnels.to_vec() }, w.now, { _ => true })
+}
+
+/// A tunnel registered here, as the edge admits one, which its peers are to hear of.
+fn World.admit(mut w: World, id: str, slot: ingress.registry.Slot, instance: str) -> ingress.registry.Tunnel fails { ingress.registry.Elsewhere } {
+    w.made += 1
+    let tunnel: ingress.registry.Tunnel = ingress.registry.Tunnel { id: w.made }
+    let identity: Option<tunnel.Identity> = if instance == "" { .None } else { .Some(tunnel.Identity { instance: instance.clone(), host: "$instance-host" }) }
+    let admitted: ingress.registry.Admitted = w.r.admit(id, slot, ingress.registry.Newcomer { tunnel, identity, since: 10_000 }, { _ => true })?
+    for act in admitted.acts {
+        if act is .Tell { change, holding } { w.c.tell(holding, change) }
+    }
+    tunnel
+}
+
+fn tunnel_of(id: str, slot: ingress.registry.Slot, since: u64, instance: str) -> ingress.registry.Holding {
+    ingress.registry.Holding { id: id.clone(), slot, since, instance: .Some(instance.clone()), host: "$instance-host" }
+}
+
+test "an id routes to the peer whose delta claimed it, and only a known peer is heard" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        assert w.c.holder(X, w.now) == .None
+        assert w.receive(w.a.clone(), .Add, [X], []).len() == 0
+        assert w.c.holder(X, w.now) == .Some(w.a.clone()) && w.c.remote_count() == 1
+        let _ = w.receive(peer("stranger", 8081), .Add, [Y], [])
+        assert w.c.holder(Y, w.now) == .None
+    }
+}
+
+test "only the holder may withdraw an id, and forget drops a wrong one" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let _ = w.receive(w.a.clone(), .Add, [X], [])
+        let _ = w.receive(w.b.clone(), .Remove, [X], [])
+        assert w.c.holder(X, w.now) == .Some(w.a.clone())
+        let _ = w.receive(w.a.clone(), .Remove, [X], [])
+        assert w.c.holder(X, w.now) == .None && w.c.remote_count() == 0
+        let _ = w.receive(w.a.clone(), .Add, [Y], [])
+        w.c.forget(Y)
+        assert w.c.holder(Y, w.now) == .None
+    }
+}
+
+test "a delta add displaces a local tunnel and a set leaves it alone" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let first: ingress.registry.Tunnel = w.admit(X, .Socket, "")?
+        assert w.receive(w.a.clone(), .Add, [X], []) == [Beaten { tunnel: first, code: tunnel.DISPLACED, reason: "displaced by a newer tunnel on peer-1" }]
+        assert w.r.lookup(X, .Socket) == .None
+        assert w.c.holder(X, w.now) == .Some(w.a.clone())
+
+        let second: ingress.registry.Tunnel = w.admit(Y, .Socket, "")?
+        assert w.receive(w.a.clone(), .Set, [Y], []).len() == 0
+        assert w.r.lookup(Y, .Socket) == .Some(second)
+        // A set replaces the peer's entries whole: the X it added before is gone.
+        assert w.c.holder(X, w.now) == .None
+        assert w.c.holder(Y, w.now) == .Some(w.a.clone())
+    }
+}
+
+test "an entry expires when its peer stops refreshing it" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let _ = w.receive(w.a.clone(), .Add, [X], [])
+        w.now += REMOTE_TTL
+        assert w.c.holder(X, w.now) == .Some(w.a.clone())
+        w.now += 1
+        assert w.c.holder(X, w.now) == .None
+        let _ = w.receive(w.a.clone(), .Add, [Y], [])
+        w.now += REMOTE_TTL + 1
+        w.c.sync(w.r, w.now)
+        assert w.c.remote_count() == 0
+    }
+}
+
+test "every peer hears a local arrival and departure in order, and a sync pushes the whole list" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let gone: ingress.registry.Tunnel = w.admit(X, .Socket, "")?
+        let .Some(left) = w.r.give_up(X, gone) else { fail std.NotFound {} }
+        w.c.tell(left, .Left)
+        assert w.heard() == [("a", Op.Add, [X]), ("b", Op.Add, [X]), ("a", Op.Remove, [X]), ("b", Op.Remove, [X])]
+        let _ = w.admit(X, .Socket, "")?
+        let _ = w.admit(Y, .Bulk, "")?
+        let _ = w.heard()
+        w.c.sync(w.r, w.now)
+        // A bulk socket alone is no home of a sandbox: an older peer does not hear of it.
+        assert w.heard() == [("a", Op.Set, [X]), ("b", Op.Set, [X])]
+    }
+}
+
+// Each message once went on a connection of its own, and an arrival could overtake the leaving after it.
+test "one peer hears one message at a time, what waits is told together, and order is kept" {
+    let w: World = world("127.0.0.1")
+    let _ = w.c.know([w.a.clone()], w.r)
+    let told: ingress.registry.Holding = tunnel_of(X, .Socket, 1, "a1")
+    w.c.tell(told, .Arrived)
+    assert w.c.due().len() == 1
+    w.c.tell(told, .Left)
+    w.c.tell(told, .Arrived)
+    w.c.tell(tunnel_of(Y, .Quic, 2, "a1"), .Arrived)
+    assert w.c.due().len() == 0
+    w.c.was_sent(w.a)
+    let second: Vec<Due> = w.c.due()
+    assert second.len() == 1 && second[0].holds.op == .Remove
+    w.c.was_sent(w.a)
+    let third: Vec<Due> = w.c.due()
+    assert third.len() == 1 && third[0].holds.op == .Add && third[0].holds.ids == [X] && third[0].holds.tunnels.len() == 2
+}
+
+test "what waits for a peer that does not answer stays bounded" {
+    let w: World = world("127.0.0.1")
+    let told: ingress.registry.Holding = tunnel_of(X, .Socket, 1, "a1")
+    for _ in 0..1000 {
+        w.c.tell(told, .Arrived)
+        w.c.tell(told, .Left)
+        w.c.sync(w.r, w.now)
+    }
+    assert w.heard().len() <= 2 * WAITING_MOST
+}
+
+test "the peers it starts with are told and asked, and one that arrives later alone is" {
+    provide { ingress.log.Log.Quiet } {
+        let key: std.crypto.SipKey = std.crypto.SipKey.from_bytes([7; 16])
+        let w: World = world("127.0.0.1")
+        w.c = Cluster.new("self", peer("127.0.0.1", 8081), REMOTE_TTL, key)
+        assert w.c.know([w.a.clone()], w.r) == [w.a.clone()]
+        assert w.heard() == [("a", Op.Set, [])]
+        let _ = w.receive(w.a.clone(), .Add, [X], [])
+        assert w.c.know([w.a.clone(), w.b.clone()], w.r) == [w.b.clone()]
+        assert w.heard() == [("b", Op.Set, [])]
+        let _ = w.receive(w.b.clone(), .Set, [Y], [])
+        assert w.c.know([w.b.clone()], w.r).len() == 0
+        // The machine that left takes its entries along.
+        assert w.c.holder(X, w.now) == .None && w.c.holder(Y, w.now) == .Some(w.b.clone())
+        assert w.c.peer_count() == 1
+    }
+}
+
+test "a machine with no address of its own receives but never advertises" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("")
+        let _ = w.admit(X, .Socket, "")?
+        let _ = w.receive(w.a.clone(), .Add, [Y], [])
+        w.c.sync(w.r, w.now)
+        assert w.heard().len() == 0
+        assert w.c.holder(Y, w.now) == .Some(w.a.clone())
+    }
+}
+
+test "it says and hears nothing after close" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let _ = w.receive(w.a.clone(), .Add, [X], [])
+        w.c.close()
+        let _ = w.admit(Y, .Socket, "")?
+        w.c.sync(w.r, w.now)
+        let _ = w.receive(w.a.clone(), .Add, [Y], [])
+        assert w.c.holder(X, w.now) == .None && w.c.holder(Y, w.now) == .None
+        assert w.heard().len() == 0
+    }
+}
+
+test "the internal surface answers its holds and refuses anything malformed" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let _ = w.admit(X, .Socket, "")?
+        let own: Holds = jsonx.decode<Holds>(w.c.answer(mut w.r, "GET", HOLDS_PATH, .None, w.now, { _ => true }).body)?
+        assert own == Holds { from: peer("127.0.0.1", 8081), instance: "self", op: .Set, ids: [X], tunnels: [ingress.registry.Holding { id: X, slot: .Socket, since: 10_000 }] }
+
+        let claim: str = jsonx.encode(Holds { from: w.a.clone(), instance: "peer-1", op: .Add, ids: [Y], tunnels: [] })
+        let heard: Answer = w.c.answer(mut w.r, "POST", HOLDS_PATH, .Some(claim), w.now, { _ => true })
+        assert heard.status == 200 && heard.body == "{\"ok\":true}"
+        assert w.c.holder(Y, w.now) == .Some(w.a.clone())
+        for (body, why) in [
+            ("not json", "not json"),
+            ("{\"op\":\"add\"}", "not a holds message"),
+            (r#"{"from":{"host":"127.0.0.1","port":1,"internalPort":2},"instance":"a","op":"add","ids":["not-an-id"]}"#, "not a holds message"),
+            (r#"{"from":{"host":"","port":1,"internalPort":2},"instance":"a","op":"add","ids":[]}"#, "not a holds message"),
+            (r#"{"from":{"host":"a","port":0,"internalPort":2},"instance":"a","op":"add","ids":[]}"#, "not a holds message"),
+        ] {
+            let refused: Answer = w.c.answer(mut w.r, "POST", HOLDS_PATH, .Some(body), w.now, { _ => true })
+            assert refused.status == 400 && refused.body == "{\"error\":\"$why\"}"
+        }
+        assert w.c.answer(mut w.r, "POST", HOLDS_PATH, .None, w.now, { _ => true }).status == 413
+        assert w.c.answer(mut w.r, "PUT", HOLDS_PATH, .None, w.now, { _ => true }).status == 405
+        assert w.c.answer(mut w.r, "GET", "/tunnel/v1", .None, w.now, { _ => true }).status == 404
+        let health: Answer = w.c.answer(mut w.r, "GET", "/health", .None, w.now, { _ => true })
+        assert health.status == 200 && health.body == "{\"instance\":\"self\",\"status\":\"ok\"}"
+        assert hears("POST", HOLDS_PATH) && !hears("PUT", HOLDS_PATH) && !hears("POST", "/health")
+    }
+}
+
+// 2026-10-05: a delayed `add` displaced a newer local tunnel. Now a peer's holding is ordered by when it registered.
+test "an add older than the local tunnel is stale and a newer one of the same netd displaces it" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let held: ingress.registry.Tunnel = w.admit(X, .Socket, "a1")?
+        assert w.receive(w.a.clone(), .Add, [], [tunnel_of(X, .Socket, 5_000, "a1")]).len() == 0
+        assert w.r.lookup(X, .Socket) == .Some(held)
+        // A stale add names no holder.
+        assert w.c.holder(X, w.now) == .None
+        let beaten: Vec<Beaten> = w.receive(w.a.clone(), .Add, [], [tunnel_of(X, .Socket, 15_000, "a1")])
+        assert beaten.len() == 1 && beaten[0].tunnel == held && beaten[0].code == tunnel.DISPLACED
+        assert w.c.holder(X, w.now) == .Some(w.a.clone())
+    }
+}
+
+// Two copies of one sandbox on two machines: whichever registered first holds it, on both.
+test "between two copies the first to register holds the sandbox on every machine" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let later: ingress.registry.Tunnel = w.admit(X, .Socket, "a1")?
+        assert w.receive(w.a.clone(), .Add, [], [tunnel_of(X, .Quic, 9_000, "b2")]) == [Beaten { tunnel: later, code: tunnel.HELD_ELSEWHERE, reason: "b2-host" }]
+        assert w.c.holder(X, w.now) == .Some(w.a.clone())
+
+        // The copy here registered first: the peer's later one is told so, and is never recorded as the holder.
+        let first: ingress.registry.Tunnel = w.admit(Y, .Socket, "c3")?
+        let _ = w.heard()
+        assert w.receive(w.b.clone(), .Add, [], [tunnel_of(Y, .Socket, 60_000, "d4")]).len() == 0
+        assert w.r.lookup(Y, .Socket) == .Some(first) && w.c.holder(Y, w.now) == .None
+        let due: Vec<Due> = w.c.due()
+        assert due.len() == 1 && due[0].peer == w.b && due[0].holds.op == .Add
+        assert due[0].holds.tunnels == [tunnel_of(Y, .Socket, 10_000, "c3")]
+        // And a netd of another instance asking this machine for X is refused while the peer's copy is fresh.
+        let refusing: Option<tunnel.Identity> = .Some(tunnel.Identity { instance: "z9" })
+        assert w.c.held_elsewhere(X, refusing, w.now) == .Some(ingress.registry.Elsewhere { instance: "b2", host: "b2-host" })
+        assert w.c.held_elsewhere(X, .Some(tunnel.Identity { instance: "b2" }), w.now) == .None
+        assert w.c.held_elsewhere(X, .None, w.now) == .None
+        assert w.c.held_elsewhere(X, refusing, w.now + REMOTE_TTL + 1) == .None
+    }
+}
+
+test "a sandbox held only over QUIC on a peer is that peer's to answer, and its socket goes first" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let _ = w.receive(w.a.clone(), .Add, [], [tunnel_of(X, .Quic, 5, "a1")])
+        assert w.c.holder(X, w.now) == .Some(w.a.clone())
+        let _ = w.receive(w.b.clone(), .Add, [], [tunnel_of(X, .Socket, 6, "a1")])
+        assert w.c.holder(X, w.now) == .Some(w.b.clone())
+        let _ = w.receive(w.b.clone(), .Remove, [], [tunnel_of(X, .Socket, 6, "a1")])
+        assert w.c.holder(X, w.now) == .Some(w.a.clone())
+    }
+}
+
+// The answer to a greeting was written before the peer's next change and arrives after it (seen between a machine that starts and
+// the first netd that dials its peer): the sandbox was then unknown here until the peer's next whole list.
+test "a greeting's answer undoes nothing its peer said since" {
+    provide { ingress.log.Log.Quiet } {
+        let w: World = world("127.0.0.1")
+        let _ = w.receive(w.a.clone(), .Add, [X], [])
+        let answer: Holds = Holds { from: w.a.clone(), instance: "peer-1", op: .Set, ids: [Y] }
+        assert w.c.greeted(mut w.r, w.a, .Some(answer.clone()), w.now, { _ => true }).len() == 0
+        assert w.c.holder(X, w.now) == .Some(w.a.clone())
+        assert w.c.holder(Y, w.now) == .Some(w.a.clone())
+        // It was asked once.
+        let _ = w.c.greeted(mut w.r, w.a, .Some(Holds { ids: [], ..answer.clone() }), w.now, { _ => true })
+        assert w.c.remote_count() == 2
+
+        // What it withdrew since stays withdrawn, and its whole list says everything.
+        let other: World = world("127.0.0.1")
+        let _ = other.receive(other.a.clone(), .Remove, [Y], [])
+        let _ = other.c.greeted(mut other.r, other.a, .Some(answer.clone()), other.now, { _ => true })
+        assert other.c.remote_count() == 0
+        let _ = other.receive(other.b.clone(), .Set, [X], [])
+        let _ = other.c.greeted(mut other.r, other.b, .Some(Holds { from: other.b.clone(), ..answer.clone() }), other.now, { _ => true })
+        assert other.c.holder(X, other.now) == .Some(other.b.clone()) && other.c.remote_count() == 1
+    }
+}

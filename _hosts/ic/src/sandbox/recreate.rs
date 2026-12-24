@@ -17,8 +17,9 @@ use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::outcome::{self, Kind, Outcome};
 use crate::sandbox::side::{self, Side, Unattended};
 use crate::sandbox::{
-    at_rest, compose, composition, desired, identity, layered, mirror, now_ms, preparing,
-    probation, resolve_slug, resume, staged, storage, versions, CONTAINER_PREFIX, PARKED_SUFFIX,
+    at_rest, compose, composition, copied, desired, granted, identity, is_slug, layered, mirror,
+    now_ms, preparing, probation, resolve_slug, resume, staged, storage, versions,
+    CONTAINER_PREFIX, PARKED_SUFFIX,
 };
 use crate::shape::{self, Ask, Shape, GPUS_TOKEN, PRIVILEGED_TOKEN};
 use crate::ui;
@@ -57,7 +58,8 @@ const HOST_RUNTIME_ENV: &str = "SANDBOX_RUNTIME";
 
 /* How long the cutover will wait for dockerd to hand back the loopback port the container it just stopped was publishing (see the launch in `recreate`). */
 const PORT_RELEASE_TRIES: u32 = 3;
-const PORT_RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+const PORT_RELEASE_WAIT: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 10 } else { 2_000 });
 
 /* THE SWAP GATE. A checkout rebuild the Sandbox page started names a file here (INTENTIC_SWAP_GATE, set by the daemon's
 `dev-rebuild` line): while it exists, a dev recreate holds with its images built and its container untouched, so the
@@ -234,32 +236,7 @@ fn recreate(
     };
     let container = format!("{CONTAINER_PREFIX}{slug}");
     let parked = format!("{container}{PARKED_SUFFIX}");
-    if let Some(why) = docker::container_presence(&container).unknown() {
-        bail!("docker did not answer about {container} ({why}), so nothing was changed. Run it again once docker answers.");
-    }
-    if !docker::container_exists(&container) {
-        // A recreate that died between parking the old container and starting its replacement leaves the
-        // name empty and the sandbox parked — put it back rather than sending the owner to the wizard.
-        if !docker::container_exists(&parked) {
-            bail!("{}", crate::sandbox::missing(&slug));
-        }
-        // Un-parking a half-finished recreate restarts a container somebody's interrupted command chose to
-        // stop, and a background tick has no idea why it was interrupted. A person's next prepare/update
-        // restores it; auto leaves the machine exactly as it found it and says which command to reach for.
-        if auto {
-            bail!(
-                "{}",
-                ui::explain(
-                    &format!("{slug} was left set aside by an interrupted update, and a background run does not put it back."),
-                    None,
-                    Some(&format!("ic sandbox update {slug}")),
-                )
-            );
-        }
-        ui::note("restoring the sandbox an interrupted recreate left parked…");
-        docker::quiet(&["rename", &parked, &container]);
-        docker::quiet(&["start", &container]);
-    }
+    stand_up(&slug, &container, &parked, auto)?;
 
     /* A share saved by an ic older than the record's `desired_*` keys becomes one of them before anything reads the record. */
     desired::adopt_legacy(&slug, &container)?;
@@ -298,8 +275,15 @@ fn recreate(
     // record is still an error here, since writing over it would lose the rollback target it names.
     record::read(&slug)?;
     let mut saved = mirror::reconcile(&slug);
+    // The probation an update leaves standing until it has something to install; `saved` is without it.
+    let mut standing: Option<Swap> = None;
     if reach == Reach::Applied {
-        saved = supersede_swap(&slug, saved)?;
+        if matches!(mode, Mode::Update { .. }) {
+            saved = settled_cutover(&slug, saved)?;
+            standing = saved.swap.take();
+        } else {
+            saved = supersede_swap(&slug, saved)?;
+        }
     }
     // The tag this sandbox follows. An explicit --channel wins and is remembered; otherwise the remembered
     // one, and `stable` for a sandbox that predates the record. SANDBOX_IMAGE still overrides everything:
@@ -314,9 +298,7 @@ fn recreate(
             .clone()
             .unwrap_or_else(|| "stable".to_string()),
     };
-    let image_override = std::env::var("SANDBOX_IMAGE")
-        .ok()
-        .filter(|value| !value.is_empty());
+    let image_override = image_override();
     let mut registry_image = image_override
         .clone()
         .unwrap_or_else(|| format!("{DEFAULT_REGISTRY}:stable"));
@@ -329,7 +311,7 @@ fn recreate(
     /* The EXACT image the running sandbox was built from, captured before anything pulls. */
     let current_base = docker::container_env_value(&container, "SANDBOX_BASE_IMAGE");
     // A container a live apply put a newer build into runs that build, whatever its own config still names (live_apply).
-    let applied = crate::sandbox::live_apply::applied::of_container(&slug, &container);
+    let applied = crate::sandbox::live_apply::applied::of_container(&slug, &container)?;
     let sandbox_image = applied
         .as_ref()
         .map(|applied| applied.image.clone())
@@ -379,10 +361,29 @@ fn recreate(
     let log = Log::create_named("recreate", &format!("recreate-{verb}"))?;
     /* A PREPARE IS DRAWN WHILE IT RUNS, not only once it is over (preparing.rs): held for the rest of this function, so every way out of it, a failed pull's `?` included, takes the marker down with it. */
     let announcing = (reach == Reach::Staged).then(|| preparing::start(&container, &channel, &log));
-    let workdir = tempfile::tempdir()?;
-    let overlay_path = workdir.path().join("overlay.Dockerfile");
+    // The privileges it runs with, which a recipe nobody reviewed for this run may keep and not add to (granted.rs).
+    let granted = granted::of_container(&container);
+    // What an image composes for this sandbox on `base`, with the privileges it has already and no others.
+    let compose_on = |composer: &str, base: &str, approved: &str| {
+        let answer = composition::for_target(
+            &container,
+            &slug,
+            composer,
+            base,
+            approved,
+            &dev_mounts(),
+            &log,
+        );
+        let kept = granted.keep(&answer.content);
+        let held = composition::Overlay {
+            content: kept.recipe.clone(),
+            ..answer
+        };
+        (held, kept)
+    };
 
-    // ——— The mode pre-step: produce target/base/env-hash and the overlay file (may be empty). ———
+    // ——— The mode pre-step: produce target/base/env-hash and the recipe (may be empty). ———
+    let overlay: String;
     let mut env_hash: Option<String> = None;
     // Whether this update is riding an image `prepare` already built. Decided in the Update arm below, read
     // again by the build block, which then has nothing left to build.
@@ -393,37 +394,13 @@ fn recreate(
     let mut kept_env: Option<(String, String)> = None;
     match &mode {
         Mode::Rebuild { hash } => {
-            // Copy the approved overlay out ONCE and hash/build that same copy — byte-exact, no window
-            // between the check and the build. The overlay lives on the workspace volume the agent can
-            // write, so only content that still hashes to what the owner reviewed is ever built.
-            if let Some(reason) = docker::cp_out(&container, APPROVED_FILE, &overlay_path) {
-                bail!(
-                    "{}",
-                    ui::explain(
-                        "Nothing changed: no approved environment could be read from the sandbox.",
-                        Some(&format!("Docker said: {reason}")),
-                        Some("approve the proposal on the Environment card first, or fix what Docker reported."),
-                    )
-                );
-            }
-            let have = sha256_hex(&std::fs::read(&overlay_path)?);
-            if have != *hash {
-                bail!(
-                    "{}",
-                    ui::explain(
-                        "Nothing changed: the approved environment changed since it was reviewed.",
-                        Some(&format!("expected {hash}, found {have}.")),
-                        Some("review and approve it again on the Environment card, then run the new command it shows."),
-                    )
-                );
-            }
+            overlay = approved_overlay(&container, hash)?;
             env_hash = Some(hash.clone());
         }
         Mode::Update { .. } => {
             /* The running daemon's overlay comes out FIRST here, ahead of the decision below: it is what an image that
             cannot compose for itself builds, and the base it names is the one the update moves along. */
-            stage_overlay(&container, &overlay_path)?;
-            let approved = std::fs::read_to_string(&overlay_path)?;
+            let approved = granted.keep(&approved_recipe(&container)?).recipe;
             let base_ref = update_base(overlay_base(&approved), leaving_checkout, &registry_image);
 
             /* WHAT `prepare` LEFT READY, when it is still the right thing to swap onto — the whole point of preparing. It
@@ -433,38 +410,32 @@ fn recreate(
                 // SANDBOX_IMAGE names an exact image to run — a pinned build, a locally-built one. Someone
                 // who passed it asked for THAT image, not for whatever was staged for the channel.
                 && image_override.is_none()
-                && saved.staged.as_deref().is_some_and(docker::image_exists);
+                && saved
+                    .staged
+                    .as_deref()
+                    .is_some_and(|image| is_prepared_build(&slug, image) && docker::image_exists(image));
+            let mut composed = String::new();
             if could_take_staged {
                 let composer = saved
                     .staged_base
                     .clone()
                     .filter(|id| docker::image_exists(id))
                     .unwrap_or_else(|| base_ref.clone());
-                let now = composition::for_target(
-                    &container,
-                    &slug,
-                    &composer,
-                    &base_ref,
-                    &approved,
-                    &dev_mounts(),
-                    &log,
-                );
+                let (now, _) = compose_on(&composer, &base_ref, &approved);
                 prepared = staged_still_fits(
                     &saved,
                     &channel,
                     now.hash().as_deref(),
                     old_base_id.as_deref(),
                 );
-                if prepared {
-                    std::fs::write(&overlay_path, &now.content)?;
-                }
+                composed = now.content;
             }
             /* A staged entry that no longer fits is DROPPED here — from the record AND from the sandbox, in one call. */
             if !prepared && reach == Reach::Applied {
                 if saved.staged.is_some() {
                     ui::stage(UpdateStage::Download, "the prepared update no longer fits this sandbox — updating the ordinary way.");
                 }
-                clear_staged(&slug, &container, &saved);
+                clear_staged(&slug, &container, &mut saved, &standing);
             }
             /* A DOWNLOAD IS ONLY AS CURRENT AS ITS CHANNEL: a release pulled back after this was prepared must not be applied from the cache. One manifest round trip; offline, the download stands. */
             if prepared && reach == Reach::Applied {
@@ -478,12 +449,13 @@ fn recreate(
                         .is_some_and(|staged| staged != now)
                     {
                         ui::stage(UpdateStage::Download, &format!("{registry_image} has moved since the update was downloaded — updating the ordinary way."));
-                        clear_staged(&slug, &container, &saved);
+                        clear_staged(&slug, &container, &mut saved, &standing);
                         prepared = false;
                     }
                 }
             }
             if prepared {
+                saved = end_probation(&slug, saved, &mut standing)?;
                 ui::stage(
                     UpdateStage::Download,
                     "using the update prepared earlier — nothing to download.",
@@ -545,7 +517,7 @@ fn recreate(
                 }
                 if already_current {
                     /* Nothing is waiting for this sandbox, whatever the record last said. */
-                    clear_staged(&slug, &container, &saved);
+                    clear_staged(&slug, &container, &mut saved, &standing);
                     // The plain sentence ends the run for the desktop app (deviceUpdateStages.ts FINISHED): its opening is frozen.
                     ui::done(&format!("no newer sandbox image is available yet — your sandbox is already on the latest :{channel} it can pull."));
                     ui::plain("          If the app still shows an update, the new release's image may still be publishing — try again in a few minutes.");
@@ -554,22 +526,17 @@ fn recreate(
                     }
                     return Ok(None);
                 }
+                saved = end_probation(&slug, saved, &mut standing)?;
                 /* THE NEW BASE COMPOSES THE OVERLAY IT RUNS (composition.rs), from the base just pulled. */
                 if base_ref != registry_image {
                     let _ = docker::pull(&base_ref, &log);
                 }
-                let composed = composition::for_target(
-                    &container,
-                    &slug,
-                    &base_ref,
-                    &base_ref,
-                    &approved,
-                    &dev_mounts(),
-                    &log,
-                );
-                composition::say(&composed, &base_ref, &approved, &base_ref);
-                std::fs::write(&overlay_path, &composed.content)?;
+                let (answer, kept) = compose_on(&base_ref, &base_ref, &approved);
+                composition::say(&answer, &base_ref, &approved, &base_ref);
+                kept.say(&slug);
+                composed = answer.content;
             }
+            overlay = composed;
         }
         Mode::Rollback { to } => {
             /* A pin is a local tag no registry has: one pruned outside ic is reached again through its version, and one that names none is no way back at all (versions.rs). */
@@ -578,8 +545,7 @@ fn recreate(
                 Some(to) => versions::resolve_to(&ways, to)?,
                 None => match ways.into_iter().next() {
                     Some(previous) => previous,
-                    None if saved.targets().is_empty() => bail!("nothing to roll back to — this sandbox has not been updated since the rollback record existed.\n       The record is written on every update from now on; {}", record::record_path(&slug).display()),
-                    None => bail!("every version kept to go back to was removed from this machine outside ic, and none names a release to download instead — there is nothing to roll back to. The sandbox is untouched."),
+                    None => bail!("{}", no_way_back(&slug, &saved)),
                 },
             };
             if target != pin.image {
@@ -616,8 +582,8 @@ fn recreate(
                 UpdateStage::Check,
                 &format!("rolling back to {registry_image}…"),
             );
-            stage_overlay(&container, &overlay_path)?;
-            let approved = std::fs::read_to_string(&overlay_path)?;
+            let recipe = granted.keep(&approved_recipe(&container)?);
+            let approved = recipe.recipe.clone();
             /* THE ENVIRONMENT BUILD THE SANDBOX RAN ON THAT BASE, kept beside its pin, runs as it is: nothing is rebuilt, so a recipe that no longer builds cannot block the way back (versions.rs). The recipe, rebased onto the target, still gives the run its runtime directives. */
             kept_env = versions::pinned_environment(
                 &pin,
@@ -627,29 +593,23 @@ fn recreate(
             );
             if let Some((image, hash)) = &kept_env {
                 ui::stage(UpdateStage::Download, &format!("using {image}, the environment build this sandbox ran on that version — nothing to rebuild."));
+                recipe.say(&slug);
                 env_hash = Some(hash.clone());
-                if !approved.is_empty() {
-                    std::fs::write(&overlay_path, rewrite_from(&approved, &registry_image))?;
-                }
+                overlay = rewrite_from(&approved, &registry_image);
             } else {
                 /* The overlay must ride the TARGET, not its own FROM (the FROM names the channel tag, which now points at the very build being rolled back from), and is the target's own composition where it can say (composition.rs). */
-                let composed = composition::for_target(
-                    &container,
-                    &slug,
-                    &registry_image,
-                    &registry_image,
-                    &approved,
-                    &dev_mounts(),
-                    &log,
-                );
+                let (composed, kept) = compose_on(&registry_image, &registry_image, &approved);
                 composition::say(&composed, &registry_image, &approved, &registry_image);
+                kept.say(&slug);
                 env_hash = composed.hash();
-                std::fs::write(&overlay_path, &composed.content)?;
+                overlay = composed.content;
             }
         }
         Mode::Reshape(_) => {
             /* Nothing to fetch and nothing to build: the target is the image this container already runs. */
-            stage_overlay(&container, &overlay_path)?;
+            let recipe = granted.keep(&approved_recipe(&container)?);
+            recipe.say(&slug);
+            overlay = recipe.recipe;
             env_hash = applied
                 .as_ref()
                 .and_then(|applied| applied.hash.clone())
@@ -663,34 +623,23 @@ fn recreate(
             // mutually exclusive: this flow would hand you a fresh daemon missing the docker/vpn
             // capability's packages, while rebuild would hand you the packages on the LAST RELEASE's
             // daemon. The FROM is rewritten to the dev tag; --base-image below keeps composing against it.
-            let staged = stage_overlay(&container, &overlay_path)?;
-            let approved = std::fs::read_to_string(&overlay_path)?;
+            let approved = granted.keep(&approved_recipe(&container)?).recipe;
             /* The checkout's daemon composes the overlay it will run (composition.rs): a rebuild that changed its own pack
             steps no longer leaves one more rebuild pending behind it. Its compiled trees ride the probe as they ride the
             container. */
-            let composed = composition::for_target(
-                &container,
-                &slug,
-                DEV_TAG,
-                DEV_TAG,
-                &approved,
-                &dev_mounts(),
-                &log,
-            );
+            let (composed, kept) = compose_on(DEV_TAG, DEV_TAG, &approved);
             composition::say(&composed, DEV_TAG, &approved, DEV_TAG);
+            kept.say(&slug);
             env_hash = composed.hash();
-            std::fs::write(&overlay_path, &composed.content)?;
+            overlay = composed.content;
             // Said out loud, because this is the loop a developer runs a dozen times a day: the one shape
             // where a dev swap legitimately hands back a bare image is a sandbox that has nothing approved,
             // and it should look different on screen from one that kept its environment.
-            if !staged && env_hash.is_none() {
+            if approved.is_empty() && env_hash.is_none() {
                 ui::stage(UpdateStage::Download, &format!("no approved environment recipe on this sandbox — recreating it from {DEV_TAG} alone."));
             }
         }
     }
-
-    // Every arm above staged this file; read as empty, it would recreate the sandbox without its environment.
-    let overlay = std::fs::read_to_string(&overlay_path)?;
 
     // The base the overlay extends, checked belt-and-braces (the daemon already enforced it at approval):
     // any OFFICIAL sandbox image, the exact base this container was created from (SANDBOX_BASE_IMAGE, set
@@ -709,8 +658,8 @@ fn recreate(
             rollback_target.as_deref(),
         ) {
             bail!(
-                "the approved overlay must start with FROM {DEFAULT_REGISTRY}:<tag>\n       (or FROM this sandbox's own base, {}); found {base_image}.",
-                current_base.as_deref().unwrap_or("<none>")
+                "{}",
+                base_refusal("approved", &base_image, current_base.as_deref())
             );
         }
     }
@@ -726,13 +675,14 @@ fn recreate(
                 UpdateStage::Download,
                 &format!("building {target_image} from the approved overlay…"),
             );
-            build_overlay(
+            build_recipe(
                 &target_image,
                 &slug,
-                &overlay_path,
+                &overlay,
                 false,
                 &base_image,
                 &log,
+                layered::Layout::Decide,
             )?;
         }
         /* One arm, because a rollback IS an update pointed at the pinned image — same overlay rebuild, same base pinning, same health gate — with one inversion. */
@@ -767,13 +717,14 @@ fn recreate(
                 if let Some(announcing) = &announcing {
                     announcing.enter(preparing::Phase::Build);
                 }
-                build_overlay(
+                build_recipe(
                     &target_image,
                     &slug,
-                    &overlay_path,
+                    &overlay,
                     fresh,
                     &base_image,
                     &log,
+                    layered::Layout::Decide,
                 )?;
             }
         }
@@ -789,7 +740,15 @@ fn recreate(
                         "building {target_image} — the overlay's tooling on top of {DEV_TAG}…"
                     ),
                 );
-                build_overlay(&target_image, &slug, &overlay_path, false, DEV_TAG, &log)?;
+                build_recipe(
+                    &target_image,
+                    &slug,
+                    &overlay,
+                    false,
+                    DEV_TAG,
+                    &log,
+                    layered::Layout::Decide,
+                )?;
             }
         }
         Mode::Reshape(_) => {
@@ -834,7 +793,7 @@ fn recreate(
         let version = staged::image_version(&target_image);
         /* THE VERSION THIS SANDBOX WENT BACK FROM is never downloaded behind a person's back again; `ic sandbox prepare` by hand still takes it. */
         if auto && version.is_some() && version == saved.rolled_back_from {
-            clear_staged(&slug, &container, &saved);
+            clear_staged(&slug, &container, &mut saved, &standing);
             let skipped = version.as_deref().unwrap_or_default();
             said(
                 &format!("skipping {skipped} — this sandbox went back from it. `ic sandbox update {slug}` still takes it by hand."),
@@ -913,7 +872,8 @@ fn recreate(
     }
 
     // ——— Ask the TARGET IMAGE for its own run command: env in, command out. ———
-    let mut env_nul = docker::container_env_nul(&container)?;
+    // What the container has from its image is not replayed (docker.rs given_env_nul).
+    let mut env_nul = docker::given_env_nul(&container)?;
     // A container's env is fixed for its life, so REPLAYING it means every allowlisted value is immutable
     // until the owner re-runs the whole connect wizard — a heavy price for changing one string, and an
     // impossible one for values that did not exist when the container was created (WEB_ORIGIN taught us: a
@@ -1019,8 +979,7 @@ fn recreate(
 
     let runtime_lines = runtime_lines(&overlay);
     /* THE OWNER'S OWN DIRECTIVES, the second source beside the overlay's: what the container carries now (SANDBOX_RUNTIME, replayed by every other mode). */
-    let carried_runtime =
-        docker::container_env_value(&container, HOST_RUNTIME_ENV).unwrap_or_default();
+    let carried_runtime = at_rest::env_value(&env_nul, HOST_RUNTIME_ENV).unwrap_or_default();
     /* THE SHAPE SAVED FOR THE NEXT RESTART rides on whichever recreate comes first: an update, a rollback, a rebuild, a restart, or a reshape, whose own ask is laid over it field by field. */
     let target: Option<Shape> = match &mode {
         Mode::Reshape(ask) => Some(
@@ -1108,13 +1067,9 @@ fn recreate(
         .as_ref()
         .and_then(|applied| applied.hash.clone())
         .or_else(|| docker::container_env_value(&container, "SANDBOX_ENVIRONMENT_HASH"));
-    let left_recipe = left_hash.as_ref().and_then(|_| {
-        let path = workdir.path().join("left.Dockerfile");
-        docker::cp_out(&container, APPROVED_FILE, &path)
-            .is_none()
-            .then(|| std::fs::read_to_string(&path).ok())
-            .flatten()
-    });
+    let left_recipe = left_hash
+        .as_ref()
+        .and_then(|_| copied::text(&container, APPROVED_FILE).ok().flatten());
     let left = left_pin(
         old_base_id.as_deref(),
         new_base_id.as_deref(),
@@ -1142,9 +1097,14 @@ fn recreate(
         versions::next_targets(&listed, left.clone(), &base_image, max_kept);
     if reach == Reach::Applied {
         if let (Some(pin), Some(old)) = (left.as_ref(), old_base_id.as_deref()) {
-            docker::quiet(&["tag", old, &pin.image]);
+            let pinned = |image: &str, tag: &str| {
+                if !docker::ok(&["tag", image, tag]) {
+                    log.line(&format!("the way back {tag} could not be pinned"));
+                }
+            };
+            pinned(old, &pin.image);
             if let (Some(env), Some(running)) = (&pin.env_image, &left_running) {
-                docker::quiet(&["tag", running, env]);
+                pinned(running, env);
             }
         }
     }
@@ -1296,20 +1256,16 @@ fn recreate(
             left_version.as_ref(),
             target_version.as_ref(),
         ),
-        // Started by this very recreate, so no longer stopped on purpose or asleep, nor waiting on a sleep's alarm; the
-        // report key, and what its wakes have been taking, outlive any image.
+        // Started by this very recreate, so no longer stopped on purpose or asleep, nor waiting on a sleep's alarm.
         held: false,
         asleep: false,
         wake_at: None,
         alarm_woke_at: None,
-        wake_cost: saved.wake_cost,
-        report_key: saved.report_key.clone(),
-        report_platform: saved.report_platform.clone(),
         // Reshape reuses the staged image because it does not build one.
         ..(if reshaping {
             saved.clone()
         } else {
-            ChannelRecord::default()
+            outliving(&saved)
         })
     };
     record::write_before(&slug, &saved)?;
@@ -1364,130 +1320,43 @@ fn recreate(
         .map(|()| None);
     }
 
-    /* The cutover PARKS the old container instead of destroying it: stop, rename aside, and only a replacement that passes its probation earns the rm. */
-    docker::quiet(&["rm", "-f", &parked]);
-    docker::quiet(&["stop", &container]);
-    // Unparked, the old container still holds the name, and the launch retry below removes whatever holds it.
-    if let Err(refusal) = docker::capture(&["rename", &container, &parked]) {
-        heartbeat.stop();
-        docker::quiet(&["start", &container]);
-        rewind_record(&slug, &saved);
-        bail!(
-            "the sandbox could not be set aside for the swap ({}) — it was started again as it was, and nothing was replaced.",
-            refusal.0
-        );
-    }
-    log.section("run command");
-
-    /* THE PORT THIS CUTOVER JUST FREED IS NOT FREE YET, and that is a race rather than a refusal. */
-    crate::engine::host_disk::refresh_hints();
-    let mut launched = docker::run_argv(&argv, &log);
-    // allow(product-polling): retry after docker refused the port the stopped container held; dockerd frees it on its own time and says so to nobody. PORT_RELEASE_TRIES at most.
-    for _ in 0..PORT_RELEASE_TRIES {
-        // The last attempt's refusal alone, so a conflict on an earlier attempt cannot keep this true once a later
-        // one has failed for some other reason.
-        match &launched {
-            Err(refusal) if port_still_held(refusal) => {}
-            _ => break,
-        }
-        // The refused attempt leaves a created-but-stopped container holding the name, exactly as below.
-        docker::quiet(&["rm", "-f", &container]);
-        std::thread::sleep(PORT_RELEASE_WAIT);
-        launched = docker::run_argv(&argv, &log);
-    }
-
-    // Two attempts: everything the run can lose WITHOUT the sandbox being broken comes off together on the
-    // retry — the loopback shortcut (docker refuses the whole launch when its port is already held) and
-    // EVERY optional directive, even ones whose probe passed: a probe answers a question docker answers
-    // again at run time, and it can answer differently (an nvidia runtime registered against a mismatched
-    // driver satisfies `docker info` and then fails the container). A sandbox that comes back saying it has
-    // no GPU beats no sandbox. The failed attempt leaves a created-but-stopped container holding the name.
-    // What docker said beside the launch it took, and the run line it took: the engine may have dropped the swap bound
-    // that line asked for, and said so only in a warning (containment.rs).
-    let mut took: Option<(String, Vec<String>)> = launched
-        .as_ref()
-        .ok()
-        .map(|said| (said.clone(), argv.clone()));
-    if launched.is_err() {
-        docker::quiet(&["rm", "-f", &container]);
+    let bare = || {
         let all_optional: Vec<String> = probes.iter().map(|probe| probe.token.clone()).collect();
-        let retry_argv =
-            match contract::run_command(&request, &env_nul, true, &all_optional, &seeds, &log)
-                .and_then(|retry_argv| {
-                    let extra = [
-                        stamped_run.clone(),
-                        shape::swap_stamp(&retry_argv, carried_swap.as_deref()),
-                    ]
-                    .concat();
-                    crate::os::policy::sandbox_run(labels::into_run(&retry_argv, &extra))
-                })
-                .and_then(|retry_argv| storage::check(&parked, &retry_argv).map(|()| retry_argv))
-            {
-                Ok(retry_argv) => retry_argv,
-                Err(err) => {
-                    heartbeat.stop();
-                    let restored =
-                        restore_parked(&container, &parked, &slug, &saved, &swap, &err.0, &log);
-                    bail!(
-                        "{}{}",
-                        err.0,
-                        restored_line(&restored, matches!(mode, Mode::Dev), &slug)
-                    );
-                }
-            };
-        let retried = docker::run_argv(&retry_argv, &log);
-        if let Err(refusal) = &retried {
-            let reason = format!("starting the new version failed: {refusal}");
-            heartbeat.stop();
-            let restored = restore_parked(&container, &parked, &slug, &saved, &swap, &reason, &log);
-            bail!(
-                "starting the recreated sandbox failed (a runtime flag the host rejects, e.g. --privileged or /dev/net/tun?).\n{refusal}\n       The old container's logs and this error are saved to {}.{}",
-                log.path.display(),
-                restored_line(&restored, matches!(mode, Mode::Dev), &slug)
-            );
-        }
-        ui::stage(UpdateStage::Swap, "recreated without the local shortcut (its port is taken) — this browser reaches the sandbox over its tunnel.");
-        took = retried.ok().map(|said| (said, retry_argv));
-    }
-    if let Some((said, ran)) = &took {
-        crate::sandbox::containment::after_launch(&slug, ran, said);
-    }
-
-    ui::stage(
-        UpdateStage::Swap,
-        "waiting for the sandbox daemon to come up…",
-    );
-    let answered = match health::wait_answering(&container, &log, "") {
-        Ok(answered) => answered,
-        Err(err) => {
-            heartbeat.stop();
-            let restored = restore_parked(
-                &container,
-                &parked,
-                &slug,
-                &saved,
-                &swap,
-                "the new version's daemon never answered",
-                &log,
-            );
-            bail!(
-                "{}{}",
-                err.0,
-                restored_line(&restored, matches!(mode, Mode::Dev), &slug)
-            );
-        }
+        let asked = contract::run_command(&request, &env_nul, true, &all_optional, &seeds, &log)?;
+        let extra = [
+            stamped_run.clone(),
+            shape::swap_stamp(&asked, carried_swap.as_deref()),
+        ]
+        .concat();
+        let argv = crate::os::policy::sandbox_run(labels::into_run(&asked, &extra))?;
+        // The old container is under its parked name by now.
+        storage::check(&parked, &argv)?;
+        Ok(argv)
     };
-    /* A NEW VERSION THAT NEVER COMMITS ITS STATE JOURNAL HAS NOT TAKEN, however well it answers — and the parked container is the way back, so it is only removed after this. */
-    if let Err(Fail(reason)) = health::wait_ready(&container, &answered) {
-        log.section(&format!("container logs ({container})"));
-        docker::logs_into(&container, "500", &log);
-        heartbeat.stop();
-        let restored = restore_parked(&container, &parked, &slug, &saved, &swap, &reason, &log);
-        bail!(
-            "{reason}\n       As the previous sandbox starts, it restores the files the new version had started converting. The new version's logs are saved to {}.{}",
-            log.path.display(),
-            restored_line(&restored, matches!(mode, Mode::Dev), &slug)
-        );
+    let cut = Cutover {
+        slug: &slug,
+        container: &container,
+        parked: &parked,
+        argv: &argv,
+        bare: &bare,
+        log: &log,
+    }
+    .put_new();
+    match cut {
+        Cut::Took => {}
+        Cut::Kept(said) => {
+            heartbeat.stop();
+            rewind_record(&slug, &saved);
+            bail!("{said}");
+        }
+        Cut::Failed { why, said } => {
+            heartbeat.stop();
+            let restored = restore_parked(&container, &parked, &slug, &saved, &swap, &why, &log);
+            bail!(
+                "{said}{}",
+                restored_line(&restored, matches!(mode, Mode::Dev), &slug)
+            );
+        }
     }
 
     /* Take the "an update is ready for you" offer back, now that the swap is real. */
@@ -1601,6 +1470,193 @@ fn recreate(
         ui::note(&format!("The log of this run is {}.", log.path.display()));
     }
     Ok(None)
+}
+
+/// Refuses a run there is no container to do it on. A recreate that died between parking the old container and starting
+/// its replacement leaves the name empty and the sandbox parked: a person's run puts it back rather than sending them to
+/// the wizard. A background run has no idea why that was interrupted, so it leaves the machine as it found it and says
+/// which command to reach for.
+fn stand_up(slug: &str, container: &str, parked: &str, auto: bool) -> Result<()> {
+    if is_there(container)? {
+        return Ok(());
+    }
+    if !is_there(parked)? {
+        bail!("{}", crate::sandbox::missing(slug));
+    }
+    if auto {
+        bail!(
+            "{}",
+            ui::explain(
+                &format!("{slug} was left set aside by an interrupted update, and a background run does not put it back."),
+                None,
+                Some(&format!("ic sandbox update {slug}")),
+            )
+        );
+    }
+    ui::note("restoring the sandbox an interrupted recreate left parked…");
+    if let Err(refusal) = docker::capture(&["rename", parked, container]) {
+        bail!(
+            "the sandbox an interrupted recreate left parked could not take its name back ({}), so nothing else was changed. It is kept as {parked}: run this again, or put it back by hand with docker rename {parked} {container} && docker start {container}",
+            refusal.0
+        );
+    }
+    docker::quiet(&["start", container]);
+    Ok(())
+}
+
+/// Whether docker holds the container. An engine that does not say ends the flow before anything is changed.
+pub(crate) fn is_there(container: &str) -> Result<bool> {
+    match docker::container_presence(container) {
+        docker::Presence::Exists => Ok(true),
+        docker::Presence::Absent => Ok(false),
+        docker::Presence::Unknown(why) => bail!("docker did not answer about {container} ({why}), so nothing was changed. Run it again once docker answers."),
+    }
+}
+
+/// How a cutover ended.
+#[derive(Debug, PartialEq)]
+enum Cut {
+    /// The new version runs, answers, and has committed its state.
+    Took,
+    /// Nothing was replaced: the old container could not be stopped or set aside.
+    Kept(String),
+    /// The old container is parked and its replacement did not come up: what the record of it says, and what the person
+    /// is told.
+    Failed { why: String, said: String },
+}
+
+/// What the cutover's own steps need: the names it moves between, the run line, and the one to fall back to.
+struct Cutover<'a> {
+    slug: &'a str,
+    container: &'a str,
+    parked: &'a str,
+    argv: &'a [String],
+    /// The run line without anything the sandbox can do without, asked for only when the first was refused.
+    bare: &'a dyn Fn() -> Result<Vec<String>>,
+    log: &'a Log,
+}
+
+impl Cutover<'_> {
+    /// From the running old container to a new one that has committed its state. The old one is PARKED rather than
+    /// destroyed: stopped and renamed, and only a replacement that passes its probation earns its removal.
+    fn put_new(&self) -> Cut {
+        let Cutover {
+            container,
+            parked,
+            log,
+            ..
+        } = *self;
+        docker::quiet(&["rm", "-f", parked]);
+        if let Err(refusal) = docker::capture(&["stop", container]) {
+            if !stopped_anyway(container) {
+                return Cut::Kept(format!(
+                    "the sandbox could not be stopped for the swap ({}), so nothing was replaced. Run the same command again once docker answers.",
+                    refusal.0
+                ));
+            }
+        }
+        // Unparked, the old container still holds the name, and the launch retry below removes whatever holds it.
+        if let Err(refusal) = docker::capture(&["rename", container, parked]) {
+            let after = match docker::capture(&["start", container]) {
+                Ok(_) => "it was started again as it was, and nothing was replaced.".to_string(),
+                Err(why) => format!(
+                    "it is stopped and could not be started again ({}): docker start {container}",
+                    why.0
+                ),
+            };
+            return Cut::Kept(format!(
+                "the sandbox could not be set aside for the swap ({}) — {after}",
+                refusal.0
+            ));
+        }
+        log.section("run command");
+        crate::engine::host_disk::refresh_hints();
+        match self.launched() {
+            Err(failed) => return failed,
+            // What docker said beside the launch it took, and the run line it took: the engine may have dropped the
+            // swap bound that line asked for, and said so only in a warning (containment.rs).
+            Ok((said, ran)) => {
+                crate::sandbox::containment::after_launch(self.slug, &ran, &said);
+            }
+        }
+        ui::stage(
+            UpdateStage::Swap,
+            "waiting for the sandbox daemon to come up…",
+        );
+        let answered = match health::wait_answering(container, log, "") {
+            Ok(answered) => answered,
+            Err(err) => {
+                return Cut::Failed {
+                    why: "the new version's daemon never answered".to_string(),
+                    said: err.0,
+                }
+            }
+        };
+        /* A NEW VERSION THAT NEVER COMMITS ITS STATE JOURNAL HAS NOT TAKEN, however well it answers — and the parked container is the way back, so it is only removed after this. */
+        if let Err(Fail(why)) = health::wait_ready(container, &answered) {
+            log.section(&format!("container logs ({container})"));
+            docker::logs_into(container, "500", log);
+            let said = format!(
+                "{why}\n       As the previous sandbox starts, it restores the files the new version had started converting. The new version's logs are saved to {}.",
+                log.path.display()
+            );
+            return Cut::Failed { why, said };
+        }
+        Cut::Took
+    }
+
+    /// The launch and its second attempt: what docker said beside it, and the run line it took.
+    ///
+    /// THE PORT THIS CUTOVER JUST FREED IS NOT FREE YET, and that is a race rather than a refusal, so it is waited out.
+    /// Then everything the run can lose WITHOUT the sandbox being broken comes off together: the loopback shortcut
+    /// (docker refuses the whole launch when its port is already held) and EVERY optional directive, even ones whose
+    /// probe passed: a probe answers a question docker answers again at run time, and it can answer differently (an
+    /// nvidia runtime registered against a mismatched driver satisfies `docker info` and then fails the container). A
+    /// sandbox that comes back saying it has no GPU beats no sandbox.
+    fn launched(&self) -> std::result::Result<(String, Vec<String>), Cut> {
+        let Cutover { container, log, .. } = *self;
+        let mut launched = docker::run_argv(self.argv, log);
+        // allow(product-polling): retry after docker refused the port the stopped container held; dockerd frees it on its own time and says so to nobody. PORT_RELEASE_TRIES at most.
+        for _ in 0..PORT_RELEASE_TRIES {
+            // The last attempt's refusal alone, so a conflict on an earlier attempt cannot keep this true once a later
+            // one has failed for some other reason.
+            match &launched {
+                Err(refusal) if port_still_held(refusal) => {}
+                _ => break,
+            }
+            // The refused attempt leaves a created-but-stopped container holding the name.
+            docker::quiet(&["rm", "-f", container]);
+            std::thread::sleep(PORT_RELEASE_WAIT);
+            launched = docker::run_argv(self.argv, log);
+        }
+        if let Ok(said) = launched {
+            return Ok((said, self.argv.to_vec()));
+        }
+        docker::quiet(&["rm", "-f", container]);
+        let bare = (self.bare)().map_err(|err| Cut::Failed {
+            why: err.0.clone(),
+            said: err.0,
+        })?;
+        match docker::run_argv(&bare, log) {
+            Err(refusal) => Err(Cut::Failed {
+                why: format!("starting the new version failed: {refusal}"),
+                said: format!(
+                    "starting the recreated sandbox failed (a runtime flag the host rejects, e.g. --privileged or /dev/net/tun?).\n{refusal}\n       The old container's logs and this error are saved to {}.",
+                    log.path.display()
+                ),
+            }),
+            Ok(said) => {
+                ui::stage(UpdateStage::Swap, "recreated without the local shortcut (its port is taken) — this browser reaches the sandbox over its tunnel.");
+                Ok((said, bare))
+            }
+        }
+    }
+}
+
+/// Whether a container whose `docker stop` failed is stopped all the same. Two daemons on one sandbox's files is what
+/// going on without knowing would come to.
+fn stopped_anyway(container: &str) -> bool {
+    matches!(docker::container_read(container, "{{.State.Running}}"), Ok(Some(running)) if running == "false")
 }
 
 /// What an update put into the running container needs to finish (`update_live`).
@@ -1801,11 +1857,28 @@ fn worded<'a>(frozen: &'a str, rich: &'a str) -> &'a str {
     }
 }
 
-/// A SWAP STILL ON THE RECORD IS OVER THE MOMENT A PERSON STARTS ANOTHER: one on probation is superseded (its parked
-/// container is the one the next cutover removes), and an interrupted one did not happen. One still cutting over is
-/// another run's, and refused. pub(crate): `ic sandbox connect --replace` parks the container the same way (connect.rs).
+/// A SWAP STILL ON THE RECORD IS OVER THE MOMENT A PERSON STARTS ANOTHER. One on probation is superseded (its parked
+/// container is the one the next cutover removes). One that was interrupted is finished or undone first, the way the
+/// watch does it: whether the new version runs is docker's to say, and a record put back to the version before it while
+/// the new one runs would name the wrong way back. One still cutting over is another run's, and refused. pub(crate):
+/// `ic sandbox connect --replace` parks the container the same way (connect.rs).
 pub(crate) fn supersede_swap(slug: &str, saved: ChannelRecord) -> Result<ChannelRecord> {
-    let Some(swap) = saved.swap.clone() else {
+    let standing = settled_cutover(slug, saved)?;
+    if standing.swap.is_none() {
+        return Ok(standing);
+    }
+    probation::settle(slug, &standing, false)
+}
+
+/// The record once no cutover is left on it: as it was, or what finishing the interrupted one left.
+fn settled_cutover(slug: &str, saved: ChannelRecord) -> Result<ChannelRecord> {
+    let cutting = |record: &ChannelRecord| {
+        record
+            .swap
+            .clone()
+            .filter(|swap| swap.phase == Phase::Cutover)
+    };
+    let Some(swap) = cutting(&saved) else {
         return Ok(saved);
     };
     if probation::cutover_in_progress(&swap, now_ms()) {
@@ -1818,7 +1891,78 @@ pub(crate) fn supersede_swap(slug: &str, saved: ChannelRecord) -> Result<Channel
             )
         );
     }
-    probation::settle(slug, &saved, swap.phase == Phase::Cutover)
+    let looked = probation::watch_one(slug)?;
+    ui::note(&looked.sentence());
+    let after = record::read(slug)?;
+    if cutting(&after).is_some() {
+        bail!(
+            "{}",
+            ui::explain(
+                &format!("Nothing changed: an earlier swap of {slug} was interrupted, and it could not be finished or undone."),
+                Some(&format!(
+                    "{}.",
+                    looked
+                        .reason
+                        .as_deref()
+                        .unwrap_or("docker did not say where it stands")
+                )),
+                Some("run the same command again once docker answers."),
+            )
+        );
+    }
+    Ok(after)
+}
+
+/// An update that has something to install ends the probation of the one before it: its parked container is the one the
+/// cutover removes. Not before: an update that finds nothing newer leaves that version watched.
+fn end_probation(
+    slug: &str,
+    saved: ChannelRecord,
+    standing: &mut Option<Swap>,
+) -> Result<ChannelRecord> {
+    let Some(swap) = standing.take() else {
+        return Ok(saved);
+    };
+    let watched = ChannelRecord {
+        swap: Some(swap),
+        ..saved
+    };
+    probation::settle(slug, &watched, false)
+}
+
+/// Whether `image` is one a prepare for this sandbox leaves: a published image, or this sandbox's environment on one.
+/// The record naming it is also kept on the sandbox's own volume, and what an update runs is asked for its run line. Pure.
+fn is_prepared_build(slug: &str, image: &str) -> bool {
+    is_official(image) || image.starts_with(&format!("intentic-sandbox-env-{slug}:"))
+}
+
+/// What of a sandbox's record outlives any image it runs: its report key, what its wakes have been taking, and the owner's
+/// network rules. Pure.
+fn outliving(saved: &ChannelRecord) -> ChannelRecord {
+    ChannelRecord {
+        wake_cost: saved.wake_cost,
+        report_key: saved.report_key.clone(),
+        report_platform: saved.report_platform.clone(),
+        egress: saved.egress.clone(),
+        ..ChannelRecord::default()
+    }
+}
+
+/// Why a rollback has nothing to go back to.
+fn no_way_back(slug: &str, saved: &ChannelRecord) -> String {
+    let targets = saved.targets();
+    if let Some(pin) = targets.iter().find(|pin| !is_way_back(&pin.image)) {
+        return ui::explain(
+            "Nothing changed: the version kept to go back to is not one ic runs.",
+            Some(&format!("the record names {}, which is neither a build ic kept here nor a published release.", pin.image)),
+            Some(&format!("ic sandbox rollback {slug} --to <version>")),
+        );
+    }
+    if targets.is_empty() {
+        format!("nothing to roll back to — this sandbox has not been updated since the rollback record existed.\n       The record is written on every update from now on; {}", record::record_path(slug).display())
+    } else {
+        "every version kept to go back to was removed from this machine outside ic, and none names a release to download instead — there is nothing to roll back to. The sandbox is untouched.".to_string()
+    }
 }
 
 /// The overlay's `# intentic:runtime` directive lines, verbatim: what its capabilities ask of the run line. Pure.
@@ -2015,11 +2159,24 @@ fn record_staged(
 /// Forget a staged update, on both sides at once — the host record and the sandbox's own copy of the fact.
 /// Best-effort on the record: this runs where something better has already been decided, and a record that
 /// cannot be rewritten must not turn a working update into a failed command.
-fn clear_staged(slug: &str, container: &str, saved: &record::ChannelRecord) {
+/// `standing` is the probation the record still names, which `saved` is without.
+fn clear_staged(
+    slug: &str,
+    container: &str,
+    saved: &mut record::ChannelRecord,
+    standing: &Option<Swap>,
+) {
     if saved.staged.is_none() {
         return;
     }
-    let _ = record::write(slug, &saved.without_staged());
+    *saved = saved.without_staged();
+    let _ = record::write(
+        slug,
+        &ChannelRecord {
+            swap: standing.clone().or_else(|| saved.swap.clone()),
+            ..saved.clone()
+        },
+    );
     staged::withdraw(container);
 }
 
@@ -2085,23 +2242,82 @@ pub(crate) fn dev_mounts() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Stage the sandbox's approved overlay at `dest` for the flow to build from. True when there is one; false
-/// for a stock sandbox, whose empty file every caller reads as "nothing to re-apply".
-pub(crate) fn stage_overlay(container: &str, dest: &Path) -> Result<bool> {
-    let reason = docker::cp_out(container, APPROVED_FILE, dest);
-    let copied = reason.is_none();
-    match overlay_outcome(copied, !copied && overlay_exists(container)) {
-        Overlay::Copied => Ok(true),
-        Overlay::Stock => {
-            std::fs::write(dest, b"")
-                .map_err(|err| Fail(format!("could not stage the overlay: {err}")))?;
-            Ok(false)
-        }
-        Overlay::Lost => bail!(
-            "this sandbox has an approved environment, but its recipe could not be read out of {container}:\n       {}\n       Recreating now would drop everything the recipe installs, so the sandbox is untouched.",
-            reason.unwrap_or_default()
-        ),
+/// The recipe the owner approved, copied out of the sandbox once, and only when it still hashes to `hash`: the copy that
+/// was checked is the one built from. It is on the workspace volume, which the sandbox writes, so only what still hashes
+/// to what the owner reviewed is ever built.
+pub(crate) fn approved_overlay(container: &str, hash: &str) -> Result<String> {
+    let unread = |why: String, remedy: &str| {
+        Fail(ui::explain(
+            "Nothing changed: no approved environment could be read from the sandbox.",
+            Some(&why),
+            Some(remedy),
+        ))
+    };
+    let dir = tempfile::tempdir()?;
+    let dest = dir.path().join("overlay.Dockerfile");
+    if let Some(reason) = docker::cp_out(container, APPROVED_FILE, &dest) {
+        return Err(unread(
+            format!("Docker said: {reason}"),
+            "approve the proposal on the Environment card first, or fix what Docker reported.",
+        ));
     }
+    let again = |err: Fail| {
+        unread(
+            format!("{}.", err.0),
+            "approve the proposal on the Environment card again.",
+        )
+    };
+    let read = copied::bytes(&dest).map_err(again)?;
+    let have = sha256_hex(&read);
+    if have != hash {
+        bail!(
+            "{}",
+            ui::explain(
+                "Nothing changed: the approved environment changed since it was reviewed.",
+                Some(&format!("expected {hash}, found {have}.")),
+                Some("review and approve it again on the Environment card, then run the new command it shows."),
+            )
+        );
+    }
+    copied::as_text(read).map_err(again)
+}
+
+/// The sandbox's approved recipe; empty for a stock sandbox, which every caller reads as nothing to apply again.
+pub(crate) fn approved_recipe(container: &str) -> Result<String> {
+    let dir =
+        tempfile::tempdir().map_err(|err| Fail(format!("could not stage the overlay: {err}")))?;
+    let dest = dir.path().join("overlay.Dockerfile");
+    let lost = |why: String| {
+        Fail(format!(
+            "this sandbox has an approved environment, but its recipe could not be read out of {container}:\n       {why}\n       Recreating now would drop everything the recipe installs, so the sandbox is untouched."
+        ))
+    };
+    let refused = docker::cp_out(container, APPROVED_FILE, &dest);
+    let copied = refused.is_none();
+    match overlay_outcome(copied, !copied && overlay_exists(container)) {
+        Overlay::Copied => copied::bytes(&dest)
+            .and_then(copied::as_text)
+            .map_err(|err| lost(err.0)),
+        Overlay::Stock => Ok(String::new()),
+        Overlay::Lost => Err(lost(refused.unwrap_or_default())),
+    }
+}
+
+/// Stage the sandbox's approved overlay at `dest` for a flow to build from. True when there is one; false for a stock
+/// sandbox, whose empty file every caller reads as "nothing to re-apply".
+pub(crate) fn stage_overlay(container: &str, dest: &Path) -> Result<bool> {
+    let recipe = approved_recipe(container)?;
+    std::fs::write(dest, &recipe)
+        .map_err(|err| Fail(format!("could not stage the overlay: {err}")))?;
+    Ok(!recipe.is_empty())
+}
+
+/// The refusal of a recipe whose base is none of those a sandbox may extend (`base_is_allowed`).
+pub(crate) fn base_refusal(whose: &str, base: &str, current: Option<&str>) -> String {
+    format!(
+        "the {whose} overlay must start with FROM {DEFAULT_REGISTRY}:<tag>\n       (or FROM this sandbox's own base, {}); found {base}.",
+        current.unwrap_or("<none>")
+    )
 }
 
 /// Stdin build (`docker build -t <tag> -`), progress live on the terminal and teed into the log, labelled with the
@@ -2122,15 +2338,22 @@ pub(crate) fn build_overlay(
     base: &str,
     log: &Log,
 ) -> Result<()> {
-    build_overlay_laid_out(tag, slug, overlay, pull, base, log, layered::Layout::Decide)
+    let recipe = std::fs::read_to_string(overlay).map_err(|_| {
+        Fail(format!(
+            "the environment recipe at {} could not be read, so nothing was built.",
+            overlay.display()
+        ))
+    })?;
+    build_recipe(tag, slug, &recipe, pull, base, log, layered::Layout::Decide)
 }
 
-/// [`build_overlay`], laid out as `layout` says rather than as the recipe's weight decides: a live apply builds the way
-/// the build the sandbox runs was built, so the new one only adds layers on top of it (layered.rs `running_layout`).
-pub(crate) fn build_overlay_laid_out(
+/// [`build_overlay`] over the recipe's text, laid out as `layout` says rather than as the recipe's weight decides: a live
+/// apply builds the way the build the sandbox runs was built, so the new one only adds layers on top of it (layered.rs
+/// `running_layout`).
+pub(crate) fn build_recipe(
     tag: &str,
     slug: &str,
-    overlay: &Path,
+    recipe: &str,
     pull: bool,
     base: &str,
     log: &Log,
@@ -2149,19 +2372,18 @@ pub(crate) fn build_overlay_laid_out(
             )
         );
     }
-    keep_running_build(tag, slug, log);
+    keep_running_build(tag, slug, log)?;
     log.section(&format!("docker build {tag}"));
-    let content = std::fs::read_to_string(overlay).unwrap_or_default();
     /* In layers where the base says how (layered.rs): the recipe on the base's tools stage, the per-commit stage replayed
     on top, so a new daemon leaves the recipe's layers cached. The base's own labels ride along, since FROM its tools
     stage the build inherits none of them. */
     let planned = match layout {
         layered::Layout::Decide => {
             let previous = docker::inspect(&crate::sandbox::container_of(slug), "{{.Image}}");
-            layered::plan(&content, base, previous.as_deref(), pull, log)
+            layered::plan(recipe, base, previous.as_deref(), pull, log)
         }
         layered::Layout::Whole => None,
-        layered::Layout::Layers { below } => layered::plan_below(&content, base, below, log),
+        layered::Layout::Layers { below } => layered::plan_below(recipe, base, below, log),
     };
     let (dockerfile, carried) = match planned {
         Some((built, carried)) => {
@@ -2172,7 +2394,7 @@ pub(crate) fn build_overlay_laid_out(
             log.line(&built.dockerfile);
             (built.dockerfile, carried)
         }
-        None => (content, BTreeMap::new()),
+        None => (recipe.to_string(), BTreeMap::new()),
     };
     let carried: Vec<String> = carried
         .iter()
@@ -2229,9 +2451,9 @@ it ended in "no newer sandbox image" while the sandbox sat on the old release; t
 it (2026-10, a sandbox stuck on 1.338.0 under 1.344.0). So the build a container of this sandbox runs is pinned first,
 under the protected tag an update's rollback pin gives it anyway (`rollback_env_tag`): tidy keeps it while a container
 runs it or the record names it, and removes it once neither does. */
-fn keep_running_build(tag: &str, slug: &str, log: &Log) {
+fn keep_running_build(tag: &str, slug: &str, log: &Log) -> Result<()> {
     let Some(named) = docker::image_id(tag) else {
-        return;
+        return Ok(());
     };
     let mut running: Vec<Option<String>> = [
         crate::sandbox::container_of(slug),
@@ -2242,16 +2464,17 @@ fn keep_running_build(tag: &str, slug: &str, log: &Log) {
     .collect();
     // A build a live apply put into one of them is run by it too (live_apply/applied.rs).
     running.extend(
-        crate::sandbox::live_apply::applied::kept(slug)
+        crate::sandbox::live_apply::applied::kept(slug)?
             .into_iter()
             .map(|applied| Some(applied.image_id)),
     );
     if !runs_build(&named, &running) {
-        return;
+        return Ok(());
     }
     let pin = rollback_env_tag(slug, &named);
     log.section(&format!("docker tag {named} {pin}"));
     docker::quiet(&["tag", &named, &pin]);
+    Ok(())
 }
 
 /// Whether a sandbox whose base could not be named (`identity::running_base` said None) already runs what the channel's
@@ -2325,10 +2548,7 @@ pub(crate) fn base_is_allowed(
     current_base: Option<&str>,
     rollback_target: Option<&str>,
 ) -> bool {
-    let official = base_image
-        .strip_prefix(&format!("{DEFAULT_REGISTRY}:"))
-        .is_some_and(|tag| !tag.is_empty());
-    official
+    is_official(base_image)
         || base_image == DEV_TAG
         || current_base == Some(base_image)
         || rollback_target == Some(base_image)
@@ -2458,10 +2678,7 @@ fn pinned_env_hash(running_hash: &str, recipe: Option<&str>, pin_base: &str) -> 
 /// sandboxes on one daemon must not fight over it), named by the image's own id (re-pinning is idempotent).
 fn rollback_tag(slug: &str, image_id: &str) -> String {
     let id = image_id.trim_start_matches("sha256:");
-    format!(
-        "intentic-sandbox-rollback-{slug}:{}",
-        &id[..id.len().min(12)]
-    )
+    format!("{PIN_PREFIX}{slug}:{}", &id[..id.len().min(12)])
 }
 
 /// The same protected family for the environment build pinned beside a base. By the build's own id, never its
@@ -2469,10 +2686,23 @@ fn rollback_tag(slug: &str, image_id: &str) -> String {
 /// build left behind is then a dangling image tidy removes.
 fn rollback_env_tag(slug: &str, image_id: &str) -> String {
     let id = image_id.trim_start_matches("sha256:");
-    format!(
-        "intentic-sandbox-rollback-{slug}:env-{}",
-        &id[..id.len().min(12)]
-    )
+    format!("{PIN_PREFIX}{slug}:env-{}", &id[..id.len().min(12)])
+}
+
+/// What every pin's tag begins with. No other flow writes a tag under it.
+const PIN_PREFIX: &str = "intentic-sandbox-rollback-";
+
+/// Whether a rollback may run `image`: one of ic's own pins, a published release, or the checkout's own build. Pure.
+///
+/// The list of rollback targets is read from the channel record, whose copy on the sandbox's own volume wins when it is
+/// newer, and the sandbox is root on that volume. What a rollback runs is asked for its own `docker run` line, so an
+/// image of the sandbox's choosing would choose what this computer runs.
+pub(crate) fn is_way_back(image: &str) -> bool {
+    let pinned = |image: &str| {
+        let (slug, tag) = image.strip_prefix(PIN_PREFIX)?.split_once(':')?;
+        Some(is_slug(slug) && !tag.is_empty() && !tag.contains(['/', ':']))
+    };
+    is_official(image) || image == DEV_TAG || pinned(image) == Some(true)
 }
 
 /// What putting the parked container back came to.
@@ -2504,11 +2734,14 @@ pub(crate) fn restored_line(restored: &Restored, dev: bool, slug: &str) -> Strin
     }
 }
 
-/// Put the parked container back under its name: the failed replacement (if any) is removed, the old
-/// container returns and starts, and the channel record is rewound to what it said before the swap — the
-/// swap it described did not happen. Then its daemon is waited for, as the new one's was, so what the flow says
-/// last is where the sandbox stands rather than where it was meant to. Best-effort on every step: this runs on the
-/// failure path, where the one job is to leave the machine as close to "before" as it can reach.
+/// Put the parked container back under its name: the failed replacement (if any) is removed, the old container returns
+/// and starts, and the channel record is rewound to `saved`, since the swap it described did not happen. Then its daemon
+/// is waited for, as the new one's was, so what the flow says last is where the sandbox stands. Best-effort on every step:
+/// this runs on the failure path, where the one job is to leave the machine as close to "before" as it can reach.
+///
+/// The record goes back last, once the container runs under its own name: until then it names the cutover, so a run that
+/// dies on the way, or a start docker refuses, is taken up from there by the watch, and no later swap takes the parked
+/// container for one it may remove.
 pub(crate) fn restore_parked(
     container: &str,
     parked: &str,
@@ -2518,14 +2751,28 @@ pub(crate) fn restore_parked(
     reason: &str,
     log: &Log,
 ) -> Restored {
-    if !docker::container_exists(parked) {
-        return Restored::NotPut;
+    match docker::container_presence(parked) {
+        docker::Presence::Exists => {}
+        docker::Presence::Absent => return Restored::NotPut,
+        docker::Presence::Unknown(why) => {
+            ui::warn(&format!(
+                "docker did not answer about {parked} ({why}), so the previous sandbox was not put back. Once docker answers: ic sandbox watch {slug}"
+            ));
+            return Restored::NotPut;
+        }
     }
     docker::quiet(&["rm", "-f", container]);
-    rewind_record(slug, saved);
-    // Told to the version that is running again, since it is the one the owner will be looking at.
+    // Still parked, it is what the next swap's first step removes, so the way back is said rather than assumed.
+    if let Err(refusal) = docker::capture(&["rename", parked, container]) {
+        ui::warn(&format!(
+            "the previous sandbox is kept as {parked} but could not take its name back ({}).\nRestore it by hand before anything else: docker rename {parked} {container} && docker start {container}",
+            refusal.0
+        ));
+        return Restored::NotPut;
+    }
+    // Told to the version that is about to run again, since it is the one the owner will be looking at.
     outcome::write(
-        parked,
+        container,
         &Outcome {
             result: Kind::Restored,
             verb: &swap.verb,
@@ -2536,15 +2783,13 @@ pub(crate) fn restore_parked(
             keep_until: None,
         },
     );
-    // Still parked, it is what the next swap's first step removes, so the way back is said rather than assumed.
-    if let Err(refusal) = docker::capture(&["rename", parked, container]) {
-        ui::warn(&format!(
-            "the previous sandbox is kept as {parked} but could not take its name back ({}).\nRestore it by hand before anything else: docker rename {parked} {container} && docker start {container}",
+    if let Err(refusal) = docker::capture(&["start", container]) {
+        return Restored::Down(format!(
+            "docker did not start it ({}), which the next `ic sandbox watch` tries again",
             refusal.0
         ));
-        return Restored::NotPut;
     }
-    docker::quiet(&["start", container]);
+    rewind_record(slug, saved);
     ui::stage(
         UpdateStage::Swap,
         "the previous sandbox container was restored; waiting for it to answer…",
@@ -2618,22 +2863,24 @@ fn intent_of(mode: &Mode, channel: &str, from: Option<&str>, to: Option<&str>) -
     }
 }
 
-/// Rewind the channel record to what it said before a swap that did not happen. Best-effort: this runs on the
-/// failure path, where the one job is to leave the machine as close to "before" as it can reach.
+/// Rewind the channel record to what it said before a swap that did not happen, staged and desired keys included: what was
+/// waiting for this sandbox before it is still waiting. Best-effort: this runs on the failure path. A record that cannot
+/// be written keeps its earlier self beside it, for the next run to go back to.
 fn rewind_record(slug: &str, saved: &ChannelRecord) {
-    // Byte for byte what was there, staged and desired keys included: the swap this record described did not
-    // happen, and what was waiting for this sandbox before it is still waiting.
     let bare = ChannelRecord {
         written: None,
         ..saved.clone()
     };
-    if bare != ChannelRecord::default() {
-        let _ = record::write(slug, saved);
+    let rewound = if bare != ChannelRecord::default() {
+        record::write(slug, saved).is_ok()
     } else {
         // No record existed before this swap — none must exist after its failure.
         let _ = std::fs::remove_file(record::record_path(slug));
+        true
+    };
+    if rewound {
+        record::remove_before(slug);
     }
-    record::remove_before(slug);
     mirror::push(slug);
 }
 
@@ -2664,6 +2911,13 @@ fn built_from_checkout(current_base: Option<&str>, sandbox_image: Option<&str>) 
     current_base.or(sandbox_image) == Some(DEV_TAG)
 }
 
+/// Whether an image is one of the published sandbox repository's, by its tag. Pure.
+pub(crate) fn is_official(image: &str) -> bool {
+    image
+        .strip_prefix(&format!("{DEFAULT_REGISTRY}:"))
+        .is_some_and(|tag| !tag.is_empty())
+}
+
 /// Whether an update may move a sandbox built from a checkout onto the published image: when the owner forced it, and
 /// always for a runner, whose image is its parent's decision rather than a developer's working tree. Pure.
 fn update_leaves_checkout(mode: &Mode, runner: bool) -> bool {
@@ -2685,14 +2939,21 @@ fn update_base(
     }
 }
 
-fn follows_registry(current_base: Option<&str>, sandbox_image: Option<&str>) -> bool {
-    current_base.or(sandbox_image).is_some_and(|followed| {
-        followed
-            .strip_prefix(&format!("{DEFAULT_REGISTRY}:"))
-            .is_some_and(|tag| !tag.is_empty())
-    })
+/// SANDBOX_IMAGE, for one run. A test's computer has none, whatever the shell its tests run in is set to.
+fn image_override() -> Option<String> {
+    std::env::var("SANDBOX_IMAGE")
+        .ok()
+        .filter(|value| !value.is_empty() && !cfg!(test))
 }
 
+fn follows_registry(current_base: Option<&str>, sandbox_image: Option<&str>) -> bool {
+    current_base.or(sandbox_image).is_some_and(is_official)
+}
+
+#[cfg(test)]
+mod cutover_tests;
+#[cfg(test)]
+mod privilege_tests;
 #[cfg(test)]
 mod tests {
     #[test]

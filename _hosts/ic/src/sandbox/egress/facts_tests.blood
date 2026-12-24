@@ -1,0 +1,182 @@
+namespace ic.sandbox.egress.facts
+
+fn net(text: str) -> Net { Net.parse(text) ?? Net { v6: false, text: "not a net: $text", hi: 0, lo: 0, bits: 0 } }
+
+fn nets(all: [str]) -> Vec<Net> { [net(text) for text in all] }
+
+test "the private ranges are the contracts golden" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared("_shared/sandbox-contract/golden/egress-private.json")
+        assert [v.as_str() ?? "" for v in ic.json.list(golden, "/v4")] == PRIVATE_V4.to_vec()
+        assert [v.as_str() ?? "" for v in ic.json.list(golden, "/v6")] == PRIVATE_V6.to_vec()
+        // Every one reads as a prefix, and none has host bits set.
+        let ranges = private_ranges()
+        assert ranges.len() == 22
+        for range in ranges { assert net(range.text).within(range) && range.within(net(range.text)) }
+        for range in PRIVATE_V4 { assert net(range).text == range }
+    }
+}
+
+test "a set keeps only what no other member holds" {
+    let given = nets(["10.0.0.0/8", "10.1.0.0/16", "10.1.2.3", "192.168.1.1", "192.168.1.1", "fd00::/8"])
+    assert minimal(given) == nets(["10.0.0.0/8", "192.168.1.1", "fd00::/8"])
+}
+
+test "a prefix loses its host bits and containment is per family" {
+    assert net("192.168.1.5/24").text == "192.168.1.0/24"
+    assert net("fd00::1/8").text == "fd00::/8"
+    assert net("10.0.0.1/32").text == "10.0.0.1"
+    assert net("fd00::1/128").text == "fd00::1"
+    assert net("fd00:1:2:3:4:5:6:7/72").text == "fd00:1:2:3::/72"
+    assert net("1.2.3.4/0").text == "0.0.0.0/0"
+    for bad in ["10.0.0.1/33", "fd00::/129", "10.0.0.1/", "10.0.0", "nas.lan", "", "10.0.0.1/8/8", "fe80::1%eth0"] {
+        assert Net.parse(bad) is .None
+    }
+    for held in ["192.168.1.20", "169.254.169.254", "::ffff:10.0.0.1", "fe80::1"] { assert is_private(net(held)) }
+    for open in ["1.1.1.1", "2606:4700::1111"] { assert !is_private(net(open)) }
+    assert !net("10.0.0.1").within(net("fd00::/8"))
+    assert net("fd00::1").within(net("::/0")) && !net("1.1.1.1").within(net("::/0"))
+    assert net("10.1.0.0/16").inside(net("10.0.0.0/8")) && !net("10.0.0.0/8").inside(net("10.1.0.0/16"))
+}
+
+fn inspected(mode: str, networks: str, privileged: bool, runtime: str) -> std.json.Value {
+    ic.fake.json("""
+{"Image":"sha256:abc","State":{"Running":true},
+ "HostConfig":{"NetworkMode":"$mode","Privileged":$privileged,"Runtime":"$runtime","Dns":["192.168.1.1"]},
+ "NetworkSettings":{"Networks":$networks}}
+""")
+}
+
+fn ours(slug: str, subnets: [str]) -> Network {
+    let configs: Vec<str> = ["{\"Subnet\":\"$subnet\"}" for subnet in subnets]
+    network(ic.fake.json("""
+{"Name":"intentic-workspace-$slug","Labels":{"dev.intentic.sandbox":"$slug","dev.intentic.kind":"network"},
+ "IPAM":{"Config":[${std.text.join(configs, ",")}]}}
+"""))
+}
+
+fn compose() -> Network {
+    network(ic.fake.json("""
+{"Name":"proj_default","Labels":{"com.docker.compose.project":"proj"},"IPAM":{"Config":[{"Subnet":"172.30.0.0/16"}]},
+ "Containers":{
+  "a1":{"Name":"intentic-sandbox-work","IPv4Address":"172.30.0.5/16","IPv6Address":""},
+  "b2":{"Name":"proj-db-1","IPv4Address":"172.30.0.3/16","IPv6Address":""},
+  "c3":{"Name":"proj-web-1","IPv4Address":"172.30.0.4/16","IPv6Address":"fd30::4/64"},
+  "d4":{"Name":"intentic-sandbox-work.previous","IPv4Address":"172.30.0.8/16","IPv6Address":""}}}
+"""))
+}
+
+test "on its own network a sandbox is fenced by the network and anything else by its addresses" {
+    let box = container(inspected("intentic-workspace-work", """
+{"intentic-workspace-work":{"IPAddress":"172.20.0.2","GlobalIPv6Address":"fd00:20::2"},
+ "proj_default":{"IPAddress":"172.30.0.9","GlobalIPv6Address":""}}
+""", false, "runc"))
+    let own = ours("work", ["172.20.0.0/16", "fd00:20::/64"])
+    let both = fence("work", .Some(box.clone()), [own, compose()])?
+    assert both.matched == .Network
+    // Its own network as a whole, and the other network it joined less the containers there that are not it.
+    assert both.sources == nets(["172.20.0.0/16", "fd00:20::/64", "172.30.0.0/16"])
+    assert both.peers == nets(["172.20.0.0/16", "fd00:20::/64", "172.30.0.0/16"])
+
+    // Compose made the network: its subnet less every other container on it (the parked copy of this sandbox is its
+    // own, so not a sibling), so a sibling service is never fenced and a recreated sandbox always is.
+    let composed = container(inspected("proj_default", "{\"proj_default\":{\"IPAddress\":\"172.30.0.5\"}}", false, "runc"))
+    let shared = fence("work", .Some(composed.clone()), [compose()])?
+    assert shared.matched == .Address
+    assert shared.sources == nets(["172.30.0.0/16"])
+    assert shared.excluded == nets(["172.30.0.3", "172.30.0.4", "fd30::4"])
+    assert shared.peers == nets(["172.30.0.0/16"])
+    assert shared.networks == ["proj_default"]
+    // Recreated onto an address a sibling's list still names (docker reused it): never excluded as a sibling.
+    let reused = container(inspected("proj_default", "{\"proj_default\":{\"IPAddress\":\"172.30.0.3\"}}", false, "runc"))
+    assert !fence("work", .Some(reused.clone()), [compose()])?.excluded.contains(net("172.30.0.3"))
+    // With no sibling at all, the rule is the subnet alone.
+    let alone = Network { members: [Member { name: "intentic-sandbox-work", addresses: nets(["172.30.0.5"]) }], ..compose() }
+    let only = fence("work", .Some(composed.clone()), [alone])?
+    assert only.sources == nets(["172.30.0.0/16"])
+    assert only.excluded == []
+    // A network docker has not got any more: the container's own address, as docker gave it.
+    assert fence("work", .Some(composed.clone()), [])?.sources == nets(["172.30.0.5"])
+    // And one of its addresses that no described network holds is fenced beside those that are.
+    let strayed = container(inspected("proj_default", """
+{"proj_default":{"IPAddress":"172.30.0.5","GlobalIPv6Address":"fd77::5"}}
+""", false, "runc"))
+    assert fence("work", .Some(strayed.clone()), [compose()])?.sources == nets(["172.30.0.0/16", "fd77::5"])
+
+    // A network named like ic's but labelled for another sandbox is not this one's; one from before the labels is.
+    assert !is_ours(Network { ours_for: .Some("other"), ..ours("work", ["172.20.0.0/16"]) }, "work")
+    assert is_ours(Network { ours_for: .None, labelled: false, ..ours("work", ["172.20.0.0/16"]) }, "work")
+}
+
+test "a removed compose sandbox stays fenced on the shared network it was fenced on" {
+    // Compose's recreate: the container is gone, the network it was on is remembered (passed by the caller), and
+    // everything on it now is a sibling, so whatever address the next container gets is inside the fence.
+    let shared = Network {
+        name: "proj_default",
+        subnets: nets(["172.30.0.0/16"]),
+        members: [
+            Member { name: "proj-db-1", addresses: nets(["172.30.0.3"]) },
+            Member { name: ic.sandbox.parked_of("work"), addresses: nets(["172.30.0.9"]) },
+        ],
+    }
+    let gone = fence("work", .None, [shared.clone()])?
+    assert gone.matched == .Address
+    assert gone.sources == nets(["172.30.0.0/16"])
+    assert gone.peers == nets(["172.30.0.0/16"])
+    // Its own parked copy is never a sibling; the database is.
+    assert gone.excluded == nets(["172.30.0.3"])
+    assert gone.networks == ["proj_default"]
+    // On ic's own network too, both are fenced, and the match is the network's.
+    let both = fence("work", .None, [ours("work", ["172.20.0.0/16"]), shared])?
+    assert both.matched == .Network
+    assert both.sources == nets(["172.20.0.0/16", "172.30.0.0/16"])
+}
+
+test "before its container exists ics network is fenced already and nothing else can be" {
+    assert fence("work", .None, [ours("work", ["172.20.0.0/16"])])?.matched == .Network
+    assert (try fence("work", .None, [])).err() is .Some(.NotYet { .. })
+    // A stopped Compose container has no address yet, and is fenced already by its network's subnet.
+    let stopped = Container { network_mode: "proj_default", attachments: [Attachment { network: "proj_default" }] }
+    assert (try fence("work", .Some(stopped.clone()), [])).err() is .Some(.NotYet { .. })
+    let waiting = fence("work", .Some(stopped.clone()), [Network { name: "proj_default", subnets: nets(["172.30.0.0/16"]) }])?
+    assert waiting.matched == .Address
+    assert waiting.sources == nets(["172.30.0.0/16"])
+    for mode in ["host", "container:abc"] {
+        assert (try fence("work", .Some(Container { network_mode: "$mode" }), [])).err() is .Some(.Never { .. })
+    }
+}
+
+test "privileged on runc is advisory and under kata it is not" {
+    let privileged = container(inspected("bridge", "{}", true, "runc"))
+    assert advisory(privileged)
+    assert !advisory(container(inspected("bridge", "{}", true, "kata")))
+    assert !advisory(container(inspected("bridge", "{}", false, "runc")))
+    assert privileged.dns == nets(["192.168.1.1"])
+    assert privileged.image == "sha256:abc"
+}
+
+test "the resolvers are the ones dns crosses the fence to" {
+    let conf = "# Generated by Docker Engine.\nnameserver 127.0.0.11\nsearch lan\noptions ndots:0\n\n# Based on host file: '/etc/resolv.conf' (internal resolver)\n# ExtServers: [192.168.1.1 host(127.0.0.53) 1.1.1.1]\n"
+    assert resolvers(conf) == nets(["192.168.1.1", "1.1.1.1"])
+    assert resolvers("nameserver 10.255.255.254\nnameserver ::1\nnameserver 127.0.0.53\nnameserver junk\n") == nets(["10.255.255.254"])
+}
+
+fn made(options: str, driver: str) -> Option<str> {
+    network(ic.fake.json("""
+{"Name":"n","Id":"0123456789abcdef0123","Driver":"$driver","Options":$options}
+""")).bridge
+}
+
+test "the interface of a bridge network is the one its packets come in through" {
+    assert made("{}", "bridge") == .Some("br-0123456789ab")
+    assert made("{\"com.docker.network.bridge.name\":\"docker0\"}", "bridge") == .Some("docker0")
+    assert made("{}", "macvlan") is .None
+    // What is written into the rules is a plain name or nothing.
+    for bad in ["a\\\" accept", "a b", "", "sixteen-letters-", "a;b"] {
+        assert made("{\"com.docker.network.bridge.name\":\"$bad\"}", "bridge") is .None
+    }
+    // It is the fence's only on ic's own network: a shared one carries the siblings' packets too.
+    let own = Network { bridge: .Some("br-0"), ..ours("work", ["172.20.0.0/16"]) }
+    assert fence("work", .None, [own])?.bridge == .Some("br-0")
+    assert fence("work", .None, [Network { bridge: .Some("br-1"), ..compose() }])?.bridge is .None
+}

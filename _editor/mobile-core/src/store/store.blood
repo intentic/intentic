@@ -1,0 +1,173 @@
+/// The local store: SQLite in the app's own data directory, so a cold start draws what it last saw before the network
+/// answers. `MIGRATIONS` runs once each, in order, tracked by SQLite's `user_version`; a migration is never edited after it
+/// ships, only followed by another.
+namespace mobile.store
+
+priv const MIGRATIONS: [str; 2] = [
+    // 1: a key-value table for what has no table of its own yet, and the sealed secrets (sessions).
+    "CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT; CREATE TABLE secrets (name TEXT PRIMARY KEY, sealed BLOB NOT NULL) STRICT;",
+    // 2: unsent words, until then a key per conversation (`draft:<sandbox>:<conversation or new>`) on this phone alone,
+    // become each sandbox's one document (client/drafts.blood), waiting to be written there.
+    """
+        CREATE TEMP TABLE moved AS
+          SELECT sandbox, agent, words, CASE agent WHEN 'new' THEN lower(hex(randomblob(16))) ELSE agent END AS id
+          FROM (SELECT substr(key, 7, instr(substr(key, 7), ':') - 1) AS sandbox,
+                       substr(key, 7 + instr(substr(key, 7), ':')) AS agent, value AS words
+                FROM kv WHERE key LIKE 'draft:%:%' AND trim(value) <> '');
+        INSERT INTO kv (key, value)
+          SELECT 'drafts:' || sandbox, json_object(
+            'drafts', json_group_object(id, json_object(
+              'text', words, 'since', CAST(strftime('%s', 'now') AS INTEGER) * 1000, 'pending', json('true'))),
+            'new', max(CASE agent WHEN 'new' THEN id END))
+          FROM moved GROUP BY sandbox;
+        DROP TABLE moved;
+        DELETE FROM kv WHERE key LIKE 'draft:%';
+        """,
+]
+
+/// SQLite (shim/sqlite.c).
+pub shareable extern service Sqlite {
+    priv fn open(path: [u8], mut why: [u8], mut why_len: [u64]) -> u64 = "itm_db_open";
+    priv fn close(db: u64) = "itm_db_close";
+    priv fn run(db: u64, sql: [u8]) -> i32 = "itm_db_run";
+    priv fn write(db: u64, sql: [u8], name: [u8], value: [u8], blob: i32) -> i32 = "itm_db_write";
+    priv fn read(db: u64, sql: [u8], name: [u8], mut out: [u8]) -> i64 = "itm_db_read";
+    priv fn why(db: u64, mut out: [u8]) -> u64 = "itm_db_why";
+}
+
+pub enum StoreError {
+    /// What SQLite said.
+    Sqlite(str)
+    Seal(SealError)
+}
+
+pub fn StoreError.message(e: StoreError) -> str {
+    match e {
+        .Sqlite(said) => said.clone()
+        .Seal(why) => why.message()
+    }
+}
+
+/// An open store. One thread at a time holds it; `Store.close` ends it.
+pub linear struct Store {
+    connection: u64
+    sealer: Sealer
+}
+
+pub fn Store.open(path: str, move sealer: Sealer) -> Store needs { Sqlite } fails { StoreError } {
+    let why: [u8; 512] = [0; 512]
+    let why_len: [u64; 1] = [0]
+    let connection = Sqlite.open(path, mut why, mut why_len)
+    if connection == 0 {
+        Sealer.wipe(move sealer)
+        let said = std.text.from_utf8_lossy(why[..std.num.min(why_len[0], 512)])
+        fail .Sqlite("$said: $path")
+    }
+    let ready = try {
+        run(connection, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?
+        migrate(connection)?
+        Option<StoreError>.None
+    } catch { e => .Some(e) }
+    if ready is .Some(e) {
+        Sealer.wipe(move sealer)
+        Sqlite.close(connection)
+        fail e
+    }
+    Store { connection, sealer }
+}
+
+/// Ends the store, its key overwritten.
+pub fn Store.close(move s: Store) needs { Sqlite } {
+    let Store { connection, sealer } = move s
+    Sqlite.close(connection)
+    Sealer.wipe(move sealer)
+}
+
+/// A secret kept sealed; `None` when absent, or sealed by a key this start does not hold (the app's data was restored onto
+/// another device), which reads as signed out.
+pub fn Store.secret(s: Store, name: str) -> Option<str> needs { Sqlite, awslc.Native } fails { StoreError } {
+    let sealed = match read(s.connection, "SELECT sealed FROM secrets WHERE name = ?1", name)? {
+        .Some(bytes) => bytes
+        .None => return .None
+    }
+    let plain = s.sealer.open(name, sealed) catch { SealError.Open | SealError.Key | SealError.Random => return .None }
+    (try std.bytes.to_str(plain)).ok()
+}
+
+pub fn Store.put_secret(s: Store, name: str, value: str) needs { Sqlite, awslc.Native } fails { StoreError } {
+    let sealed = s.sealer.seal(name, value) catch { why => fail .Seal(why) }
+    let sql = "INSERT INTO secrets (name, sealed) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET sealed = excluded.sealed"
+    if Sqlite.write(s.connection, sql, name, sealed, 1) != 1 { fail refusal(s.connection) }
+}
+
+pub fn Store.forget_secret(s: Store, name: str) needs { Sqlite } fails { StoreError } {
+    let sql = "DELETE FROM secrets WHERE name = ?1"
+    if Sqlite.write(s.connection, sql, name, [], 0) != 1 { fail refusal(s.connection) }
+}
+
+/// Forgets every secret and every value: what signing out leaves behind is nothing.
+pub fn Store.forget_all(s: Store) needs { Sqlite } fails { StoreError } {
+    run(s.connection, "DELETE FROM secrets; DELETE FROM kv;")?
+}
+
+/// A value kept as JSON; `None` when absent or when it no longer reads as `T` (a shape an older build wrote).
+pub fn Store.get_json<T: jsonx.Json>(s: Store, key: str) -> Option<T> needs { Sqlite } fails { StoreError } {
+    match s.get(key)? {
+        .Some(json) => (try jsonx.decode<T>(json)).ok()
+        .None => .None
+    }
+}
+
+pub fn Store.put_json<T: jsonx.Json>(s: Store, key: str, value: T) needs { Sqlite } fails { StoreError } {
+    s.put(key, jsonx.encode(value))?
+}
+
+pub fn Store.get(s: Store, key: str) -> Option<str> needs { Sqlite } fails { StoreError } {
+    match read(s.connection, "SELECT value FROM kv WHERE key = ?1", key)? {
+        .Some(bytes) => .Some(std.bytes.to_str(bytes) catch { _ => fail .Sqlite("a value is not text") })
+        .None => .None
+    }
+}
+
+pub fn Store.put(s: Store, key: str, value: str) needs { Sqlite } fails { StoreError } {
+    let sql = "INSERT INTO kv (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value"
+    if Sqlite.write(s.connection, sql, key, value, 0) != 1 { fail refusal(s.connection) }
+}
+
+priv fn refusal(connection: u64) -> StoreError needs { Sqlite } {
+    let said: [u8; 512] = [0; 512]
+    let len = std.num.min(Sqlite.why(connection, mut said), 512)
+    .Sqlite(std.text.from_utf8_lossy(said[..len]))
+}
+
+priv fn run(connection: u64, sql: str) needs { Sqlite } fails { StoreError } {
+    if Sqlite.run(connection, sql) != 1 { fail refusal(connection) }
+}
+
+priv fn read(connection: u64, sql: str, name: str) -> Option<Vec<u8>> needs { Sqlite } fails { StoreError } {
+    let out: Vec<u8> = Vec.filled(256, 0u8)
+    let len = Sqlite.read(connection, sql, name, mut out)
+    if len > 256 {
+        out = Vec.filled(len.to_u64(), 0u8)
+        len = Sqlite.read(connection, sql, name, mut out)
+    }
+    if len == -1 { return .None }
+    if len < 0 || len.to_u64() > out.len() { fail refusal(connection) }
+    out.truncate(len.to_u64())
+    .Some(out)
+}
+
+priv fn migrate(connection: u64) needs { Sqlite } fails { StoreError } {
+    let stored = std.text.from_utf8_lossy(read(connection, "PRAGMA user_version", "")? ?? [])
+    let applied = std.num.parse_u32(stored) catch { _ => fail .Sqlite("user_version is $stored") }
+    for i in 0..MIGRATIONS.len() {
+        if i < applied.to_u64() { continue }
+        run(connection, "BEGIN; ${MIGRATIONS[i]} PRAGMA user_version = ${i + 1}; COMMIT;") catch {
+            why => {
+                // Nothing to undo when the transaction itself did not start; the first refusal is the one to tell.
+                let _ = Sqlite.run(connection, "ROLLBACK")
+                fail why
+            }
+        }
+    }
+}

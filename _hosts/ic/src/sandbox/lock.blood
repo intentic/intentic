@@ -1,0 +1,114 @@
+/// ONE ic AT A TIME PER SANDBOX. A person's `ic sandbox update` in a terminal, the machine agent's background prepare
+/// and its probation watch, and the desktop app's buttons are separate processes, and two swaps interleaved on one
+/// sandbox can delete each other's parked container or write each other's record over.
+namespace ic.sandbox.lock
+
+/// How long a person's command waits for another ic run on the same sandbox. A swap that builds an environment overlay
+/// can take many minutes; past this, something is stuck rather than slow.
+const WAIT_LIMIT: std.time.Duration = std.time.seconds(60 * 60)
+
+/// The slugs this run already holds. The lock is advisory and per open file, so a flow that calls another flow on the
+/// same sandbox (a start that applies a saved shape through a reshape, a watch that rolls back) would otherwise wait on
+/// itself forever.
+pub shareable service Locks {
+    fn has(slug: str) -> bool;
+    fn took(slug: str);
+    fn released(slug: str);
+}
+
+pub layer Locks.OfRun: Locks needs {} {
+    let held: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+
+    fn has(slug: str) -> bool { held.with_mutex { h => h.contains(slug) } }
+    fn took(slug: str) { held.with_mutex { mut h => h.push(slug.clone()) } }
+    fn released(slug: str) { held.with_mutex { mut h => h.retain({ one => one != slug }) } }
+}
+
+/// A held sandbox lock, until [[Held.release]].
+pub linear struct Held {
+    slug: str
+    /// `.None` when this run already held it further up the stack: letting this one go then releases nothing.
+    file: Option<std.os.Fd>
+}
+
+pub fn Held.release(move held: Held) needs { Locks, std.sys.Fs } {
+    let Held { slug, file } = move held
+    match move file {
+        .Some(fd) => {
+            // Closing the file is what lets the lock go.
+            std.sys.Fs.close_quiet(move fd)
+            Locks.released(slug)
+        },
+        .None => (),
+    }
+}
+
+/// Whether a caller waits for the sandbox or gives up at once: a person waits, a background tick comes back later.
+@derive(Copy, Eq, Show)
+pub enum Wait {
+    Block,
+    Skip,
+}
+
+/// The lock file, for a name that is a slug and nothing else: one given on a command line reaches here before anything
+/// has asked docker whether it exists, and `../../x` would make a file outside the locks folder.
+fn path(slug: str) -> str needs { ic.sandbox.Look } fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    ic.files.join(ic.files.join(ic.logfile.intentic_home(), "locks"), "sandbox-$slug.lock")
+}
+
+/// Takes the sandbox's lock. `.None` only with [[Wait.Skip]], when another ic run holds it. The lock lives in this
+/// user's ic home, so it orders the runs that share that home: an ic run from another account, or from the other side
+/// of a Windows/WSL machine, has a home of its own.
+pub fn hold(slug: str, wait: Wait) -> Option<Held>
+    needs { Locks, ic.sandbox.Look, ic.ui.Screen, std.sys.Clock } fails { ic.Fail }
+{
+    let path = path(slug)?
+    if Locks.has(slug) { return .Some(Held { slug: slug.clone(), file: .None }) }
+    let dir = ic.files.parent(path) ?? ""
+    if (try std.sys.Fs.make_dir_all(dir)) is .Err(e) {
+        fail ic.Fail { said: "could not create $dir: ${bounded.words(e.kind)}" }
+    }
+    let file = try { std.sys.Fs.open(path, .ReadWriteCreate)? } catch {
+        e => fail ic.Fail { said: "could not open $path: ${bounded.words(e.kind)}" },
+    }
+    errdefer std.sys.Fs.close_quiet(move file)
+    if !free(file) {
+        if wait is .Skip {
+            std.sys.Fs.close_quiet(move file)
+            return .None
+        }
+        ic.ui.Screen.note("Another ic run is working on $slug. Waiting for it to finish…")
+        // The other run's end lets this one through at once; WAIT_LIMIT is the point past which something is stuck
+        // rather than slow. A file system that stops locking meanwhile lets it through too, as [[free]] does.
+        let through = (try ic.util.lock_waiting(file, WAIT_LIMIT, { => false })).ok() ?? true
+        if !through {
+            fail ic.Fail {
+                said: ic.ui.explain(
+                    "Nothing changed.",
+                    .Some("another ic run has held $slug for over ${ic.util.seconds(WAIT_LIMIT) / 60} minutes."),
+                    .Some("if nothing is running, delete $path and run the same command again."),
+                ),
+            }
+        }
+    }
+    Locks.took(slug)
+    .Some(Held { slug: slug.clone(), file: .Some(move file) })
+}
+
+/// Takes the lock now, or finds it taken. A file system that cannot lock at all (some network mounts) must not stop
+/// every flow: it runs unordered, as every ic before the lock did.
+priv fn free(file: std.os.Fd) -> bool needs { std.sys.Fs } {
+    let took = try std.sys.Fs.lock(file, .ExclusiveNonBlocking)
+    !(took is .Err(std.sys.IoError { kind: .WouldBlock, .. }))
+}
+
+/// A person's lock: waits for it, and fails only when waiting was pointless.
+pub fn hold_for_person(slug: str) -> Held
+    needs { Locks, ic.sandbox.Look, ic.ui.Screen, std.sys.Clock } fails { ic.Fail }
+{
+    match move (hold(slug, .Block)?) {
+        .Some(held) => held,
+        .None => fail ic.Fail { said: "$slug is busy with another ic run." },
+    }
+}

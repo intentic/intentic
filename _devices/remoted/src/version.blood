@@ -1,0 +1,5 @@
+namespace remoted
+
+/// The release this binary is. A release writes its number here before it builds (_tools/scripts/build/build-remoted.sh);
+/// without that the `0.0.0` sentinel stands, which is what an unreleased build should say, as the machine agent's own.
+pub const VERSION: str = "0.0.0"

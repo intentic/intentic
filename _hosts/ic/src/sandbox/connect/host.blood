@@ -1,0 +1,33 @@
+/// What this machine is to a sandbox: the platform and environment a setup stamps on its container.
+namespace ic.sandbox.connect
+
+/// A variable's value, or `fallback` for one that is unset or empty.
+pub fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty(name) ?? fallback.clone()
+}
+
+/// The card this machine gets in the sandbox: one of the OS slugs the bundled devices extension declares.
+pub fn host_platform() -> str { if std.os.target() is .Windows { "windows" } else { "linux" } }
+
+/// Which environment of this machine this ic runs in, beside the platform above: `windows`, the distro's own name
+/// inside WSL, `macos` or `linux` elsewhere. Two WSL distros on one PC both say `linux` as their platform, and this is
+/// what tells them apart. `.None` inside WSL when the distro is not named (a process WSL did not start itself, a
+/// systemd unit): a guessed name could disagree with the one stamped by the same distro's next run and leave its own
+/// sandbox to nobody, where no name compares on the platform alone.
+pub fn host_env() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    env_named(std.os.target(), std.sys.Env.var("WSL_DISTRO_NAME"), { => inside_wsl() })
+}
+
+/// The environment's name from what the process can see. `in_wsl` is asked only when it decides.
+pub fn env_named(system: std.os.Os, distro: Option<str>, in_wsl: () -> bool) -> Option<str> {
+    if system is .Windows { return .Some("windows") }
+    if system is .MacOs { return .Some("macos") }
+    let named = (distro ?? "").trim()
+    if named.len() > 0 { return .Some(named) }
+    if in_wsl() { .None } else { .Some("linux") }
+}
+
+/// Whether this Linux is one inside WSL: its kernel names its maker in `/proc/version` ("…-microsoft-standard-WSL2").
+pub fn inside_wsl() -> bool needs { std.sys.Fs } { is_wsl_kernel(ic.files.text("/proc/version") ?? "") }
+
+pub fn is_wsl_kernel(proc_version: str) -> bool { proc_version.ascii_lower_str().contains("microsoft") }

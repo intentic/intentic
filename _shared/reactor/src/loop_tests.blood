@@ -1,0 +1,576 @@
+namespace reactor
+
+@derive(Copy, Eq, Show)
+priv enum Who { Door, Client, Server, Clock, Back, Input, Output, Errors, Job, Us }
+
+priv const SECOND: u64 = 1_000_000_000
+priv const PATIENCE: Option<u64> = .Some(5_000_000_000)
+
+priv fn local(port: u16) -> Address { .Ip { addr: std.sys.SocketAddr.localhost(port) } }
+
+/// A loop with one TCP connection to itself: the end that listened first.
+priv fn connected(mut l: Loop<Who, u64>) -> (Stream, Stream) needs { System } fails { Failed } {
+    let door: Listener = l.listen(local(0), .Door, ListenOptions {})?
+    let client: Stream = l.connect(local(l.port_of(door)), .Client, 5 * SECOND)
+    let server: Option<Stream> = .None
+    let opened: bool = false
+    let events: Vec<Event<Who, u64>> = []
+    while !(opened && server is .Some) {
+        l.wait(mut events, PATIENCE)?
+        if events.len() == 0 { fail Failed { kind: .TimedOut } }
+        for event in events {
+            match event {
+                .Accepted { stream, .. } => server = .Some(stream),
+                .Opened { .. } => opened = true,
+                _ => (),
+            }
+        }
+    }
+    l.stop_listening(door)
+    let there: Stream = server ?? client
+    l.rename(there, .Server)
+    (there, client)
+}
+
+test "what a client writes comes back from an echo server, and the end with it" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let door: Listener = l.listen(local(0), .Door, ListenOptions {})?
+        let client: Stream = l.connect(local(l.port_of(door)), .Client, 5 * SECOND)
+        // Written before the connection stands, and sent once it does.
+        assert l.write(client, b"hello") == 5
+        l.finish(client)
+        let events: Vec<Event<Who, u64>> = []
+        let back: std.bytes.Bytes = std.bytes.Bytes.new()
+        let opened: bool = false
+        let closed: u64 = 0
+        while closed < 2 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                match event {
+                    .Accepted { who, stream } => {
+                        assert who == .Door
+                        l.rename(stream, .Server)
+                        l.pipe(stream, stream, .Shared)
+                    },
+                    .Opened { .. } => opened = true,
+                    .Readable { who, stream } => {
+                        assert who == .Client
+                        let _ = l.read(stream, mut back)
+                    },
+                    .Closed { cause, .. } => {
+                        assert cause == .None
+                        closed += 1
+                    },
+                    .Piped { moved, cause, .. } => {
+                        assert moved == 5
+                        assert cause == .None
+                    },
+                    _ => { assert false },
+                }
+            }
+        }
+        assert opened
+        assert back.view_of() == b"hello"
+    }
+}
+
+test "a writer waits for a reader that takes nothing, and nothing in between grows" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        let block: Vec<u8> = Vec.filled(65536, 7)
+        let events: Vec<Event<Who, u64>> = []
+        let sent: u64 = 0
+        // Until the kernel's buffers on both sides are full too.
+        for _ in 0..400 {
+            sent += l.write(client, block)
+            l.wait(mut events, .Some(2_000_000))?
+        }
+        assert l.room(client) == 0
+        assert l.input(server).len() == STREAM_BYTES
+        assert sent < 64 * 1024 * 1024
+        let k: u64 = l.find(client) ?? 0
+        assert l.entries[k].pile[0].layers[0].duplex.output.held() <= 2 * STREAM_BYTES
+        // The reader begins to take, and the writer hears that there is room.
+        let got: u64 = 0
+        let writable: bool = false
+        l.finish(client)
+        for _ in 0..100_000 {
+            let there: u64 = l.input(server).len()
+            l.skip(server, there)
+            got += there
+            if l.is_ended(server) { break }
+            l.wait(mut events, PATIENCE)?
+            for event in events { if event is .Writable { .. } { writable = true } }
+        }
+        assert got == sent
+        assert !writable
+    }
+}
+
+test "a short write is followed by room" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { stream_bytes: 1000 })?
+        defer l.shut()
+        let (_, client): (Stream, Stream) = connected(mut l)?
+        assert l.write(client, Vec.filled(1500, 1u8)) == 1000
+        let events: Vec<Event<Who, u64>> = []
+        l.wait(mut events, PATIENCE)?
+        assert events[0] is .Writable { .. }
+        assert l.room(client) == 1000
+    }
+}
+
+test "a reset reaches the other side as one, and what was sent before it can still be read" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        let _ = l.write(client, b"last words")
+        let events: Vec<Event<Who, u64>> = []
+        l.wait(mut events, PATIENCE)?
+        assert l.input(server) == b"last words"
+        l.reset(client)
+        assert !l.is_open(client)
+        assert l.write(client, b"x") == 0
+        l.wait(mut events, PATIENCE)?
+        assert events.len() == 2
+        assert events[0] is .Readable { .. }
+        assert events[1] is .Closed { cause: .Some(.Reset { code: 0 }), .. }
+        assert l.input(server) == b"last words"
+        l.wait(mut events, .Some(0))?
+        assert l.input(server).len() == 0
+    }
+}
+
+test "a closed stream sends what was written and is gone for the program at once" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 50_000_000 })?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        let _ = l.write(client, b"bye")
+        l.close(client)
+        let got: std.bytes.Bytes = std.bytes.Bytes.new()
+        let events: Vec<Event<Who, u64>> = []
+        while !l.is_ended(server) {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                let .Readable { who, .. } = event else { assert false }
+                assert who == .Server
+            }
+            let _ = l.read(server, mut got)
+        }
+        assert got.view_of() == b"bye"
+        // The server never answers with an end of its own, so the loop drops the connection by itself.
+        l.wait(mut events, .Some(200_000_000))?
+        l.wait(mut events, .Some(0))?
+        let live: u64 = 0
+        for k in 0..l.entries.len() { live += l.entries[k].pile.len() }
+        assert live == 1
+    }
+}
+
+test "a closed stream is gone once all has been sent, or when it was given no longer" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 10_000_000 })?
+        defer l.shut()
+        let events: Vec<Event<Who, u64>> = []
+        let (_, client): (Stream, Stream) = connected(mut l)?
+        l.hurry(client, 0)
+        l.wait(mut events, .Some(10_000_000))?
+        assert l.is_open(client) && !l.is_gone(client)
+        let _ = l.write(client, b"bye")
+        l.close(client)
+        assert !l.is_open(client) && !l.is_gone(client)
+        while !l.is_gone(client) { l.wait(mut events, .Some(1_000_000))? }
+
+        // To a reader that takes nothing it would go on for as long as `flush_patience` says.
+        let (_, stuck): (Stream, Stream) = connected(mut l)?
+        let block: Vec<u8> = Vec.filled(65536, 7)
+        for _ in 0..400 {
+            let _ = l.write(stuck, block)
+            l.wait(mut events, .Some(2_000_000))?
+        }
+        l.close(stuck)
+        l.wait(mut events, .Some(50_000_000))?
+        assert !l.is_gone(stuck)
+        let from: u64 = l.now()
+        l.hurry(stuck, 100_000_000)
+        while !l.is_gone(stuck) { l.wait(mut events, .Some(1_000_000))? }
+        assert l.now() - from >= 100_000_000 && l.now() - from < 5 * SECOND
+    }
+}
+
+test "nobody listening, no answer and an unknown name each say what they are" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let door: Listener = l.listen(local(0), .Door, ListenOptions {})?
+        let port: u16 = l.port_of(door)
+        l.stop_listening(door)
+        let _ = l.connect(local(port), .Client, 5 * SECOND)
+        // 192.0.2.0/24 is set aside for examples, so nobody answers there. A machine without a route says so at once, and
+        // one behind a strict firewall is refused.
+        let _ = l.dial("192.0.2.1", 9, .Server, SECOND / 5)
+        let _ = l.dial("no-such-name.invalid", 80, .Back, 5 * SECOND)
+        let events: Vec<Event<Who, u64>> = []
+        let heard: u64 = 0
+        while heard < 3 {
+            l.wait(mut events, .Some(20 * SECOND))?
+            assert events.len() > 0
+            for event in events {
+                if event is .Readable { .. } { continue }
+                let .Closed { who, cause, .. } = event else { assert false }
+                match who {
+                    .Client => { assert cause == .Some(.Refused) },
+                    .Server => { assert cause == .Some(.TimedOut) || cause == .Some(.Unreachable) || cause == .Some(.Refused) },
+                    _ => { assert cause == .Some(.Unreachable) },
+                }
+                heard += 1
+            }
+        }
+    }
+}
+
+test "a name is looked up and its addresses are tried" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let door: Listener = l.listen(local(0), .Door, ListenOptions {})?
+        let _ = l.dial("localhost", l.port_of(door), .Client, 5 * SECOND)
+        let events: Vec<Event<Who, u64>> = []
+        let opened: bool = false
+        let accepted: bool = false
+        while !opened || !accepted {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                match event {
+                    .Accepted { stream, .. } => {
+                        accepted = true
+                        assert (l.peer(stream) ?? std.sys.SocketAddr.localhost(0)).is_v4()
+                    },
+                    .Opened { .. } => opened = true,
+                    _ => { assert false },
+                }
+            }
+        }
+    }
+}
+
+test "a name is looked up for a program that does not connect to it" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let .Some(known) = l.look_up("localhost", .Client) else { assert false }
+        let .Some(unknown) = l.look_up("no-such-name.invalid", .Back) else { assert false }
+        let events: Vec<Event<Who, u64>> = []
+        let answered: Vec<Stream> = []
+        while answered.len() < 2 {
+            l.wait(mut events, .Some(SECOND))?
+            for event in events {
+                let .Readable { stream, .. } = event else { continue }
+                let .Some(found) = l.looked_up(stream) else { continue }
+                if stream == known {
+                    assert found.contains(.V4(std.sys.Ipv4Addr.from_octets([127, 0, 0, 1])))
+                } else {
+                    assert stream == unknown && found.len() == 0
+                }
+                l.reset(stream)
+                answered.push(stream)
+            }
+        }
+        assert answered[0] != answered[1]
+    }
+}
+
+test "a silent stream breaks once it was idle for as long as it may, and not before" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        l.idle_after(server, 60_000_000)
+        let events: Vec<Event<Who, u64>> = []
+        for _ in 0..4 {
+            let _ = l.write(client, b".")
+            let until: u64 = l.now() + 30_000_000
+            while l.now() < until {
+                l.wait(mut events, .Some(10_000_000))?
+                for event in events { assert event is .Readable { .. } }
+            }
+        }
+        let since: u64 = l.now()
+        let rounds: u64 = 0
+        while !(events.len() > 0 && events[events.len() - 1] is .Closed { .. }) {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            rounds += 1
+            assert rounds < 10
+        }
+        let .Closed { who, cause, .. } = events[events.len() - 1] else { assert false }
+        assert cause == .Some(.Idle) || who == .Client
+        assert l.now() - since < SECOND
+    }
+}
+
+test "timers ring once, in order, and not when they were disarmed" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let late: Timer = l.timer(.Server)
+        let soon: Timer = l.timer(.Clock)
+        let never: Timer = l.timer(.Client)
+        l.arm(late, 30_000_000)
+        l.arm(soon, 10_000_000)
+        l.arm(never, 5_000_000)
+        l.disarm(never)
+        let events: Vec<Event<Who, u64>> = []
+        l.wait(mut events, PATIENCE)?
+        assert events.len() == 1
+        assert events[0] is .Rang { who: .Clock, .. }
+        l.wait(mut events, PATIENCE)?
+        assert events[0] is .Rang { who: .Server, .. }
+        l.wait(mut events, .Some(20_000_000))?
+        assert events.len() == 0
+        l.forget(soon)
+        let again: Timer = l.timer(.Clock)
+        l.arm(soon, 1)
+        l.wait(mut events, .Some(5_000_000))?
+        assert events.len() == 0
+        l.arm(again, 1)
+        l.wait(mut events, PATIENCE)?
+        assert events.len() == 1
+    }
+}
+
+test "messages from other threads arrive, and one the mailbox has no room for comes back" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { mailbox: 2 })?
+        defer l.shut()
+        let post: Post<u64> = l.post()
+        defer post.release()
+        assert post.send(1) == .None
+        assert post.send(2) == .None
+        assert post.send(3) == .Some(3)
+        let events: Vec<Event<Who, u64>> = []
+        l.wait(mut events, PATIENCE)?
+        assert events.len() == 2
+        assert events[0] is .Posted(1)
+        assert events[1] is .Posted(2)
+        l.wait(mut events, .Some(1_000_000))?
+        assert events.len() == 0
+    }
+}
+
+test "the mailbox stays open while nobody holds a sender" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        let events: Vec<Event<Who, u64>> = []
+        for number in [1u64, 2] {
+            let post: Post<u64> = l.post()
+            assert post.send(number) == .None
+            post.release()
+            assert (try l.wait(mut events, PATIENCE)).is_ok() && events.len() == 1 && events[0] is .Posted(_)
+        }
+        let late: Post<u64> = l.post()
+        l.shut()
+        assert late.send(3) == .Some(3)
+        late.release()
+    }
+}
+
+test "a bare wake ends the wait, and is not lost beside a message" {
+    provide { std.sys.Host, Native, awslc.tls.Native, std.tasks.PoolTasks } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let wakers: std.sync.Channel<std.sys.Waker> = std.sync.Channel.unbounded<std.sys.Waker>()
+        if move wakers.try_send(l.waker()) is .Err(refused) {
+            match move refused {
+                .Full { item } => std.sys.Waker.release(move item),
+                .Closed { item } => std.sys.Waker.release(move item),
+            }
+        }
+        let events: Vec<Event<Who, u64>> = []
+        let waited: std.Result<(), Failed> = .Ok(())
+        scope {
+            let other = fork {
+                if (try wakers.recv()).ok() is .Some(waker) {
+                    waker.wake()
+                    std.sys.Waker.release(move waker)
+                }
+            }
+            waited = try l.wait(mut events, PATIENCE)
+            other.join_ok()
+        }
+        std.sync.Channel.close_drain(move wakers) { move waker => std.sys.Waker.release(move waker) }
+        waited?
+        assert events.len() == 1
+        assert events[0] is .Woken
+
+        let waker: std.sys.Waker = l.waker()
+        defer std.sys.Waker.release(move waker)
+        let post: Post<u64> = l.post()
+        defer post.release()
+        waker.wake()
+        waker.wake()
+        assert post.send(1) == .None
+        l.wait(mut events, PATIENCE)?
+        assert events.len() == 2
+        assert events[0] is .Posted(1)
+        assert events[1] is .Woken
+        l.wait(mut events, .Some(1_000_000))?
+        assert events.len() == 0
+    }
+}
+
+test "a child's output, its input and how it ended" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let started: Started = l.spawn(Command {
+            arguments: ["/bin/sh", "-c", "read line; echo \"got $$line from $$FROM\"; echo oops >&2; exit 7"],
+            environment: ["FROM=here", "PATH=/bin:/usr/bin"],
+            stdin: true, stdout: true, stderr: true,
+        }, .Job)?
+        let .Some(stdin) = started.stdin else { assert false }
+        let .Some(stdout) = started.stdout else { assert false }
+        let .Some(stderr) = started.stderr else { assert false }
+        l.rename(stdout, .Output)
+        l.rename(stderr, .Errors)
+        let _ = l.write(stdin, b"this\n")
+        l.finish(stdin)
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let err: std.bytes.Bytes = std.bytes.Bytes.new()
+        let how: Option<Exit> = .None
+        let closed: u64 = 0
+        let events: Vec<Event<Who, u64>> = []
+        while closed < 3 || how is .None {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                match event {
+                    .Readable { who, stream } => {
+                        let _ = if who == .Output { l.read(stream, mut out) } else { l.read(stream, mut err) }
+                    },
+                    .Closed { .. } => closed += 1,
+                    .Exited { child, how: ended, .. } => {
+                        assert child == started.child
+                        how = .Some(ended)
+                    },
+                    _ => { assert false },
+                }
+            }
+        }
+        assert out.view_of() == b"got this from here\n"
+        assert err.view_of() == b"oops\n"
+        assert how == .Some(.Code { code: 7 })
+    }
+}
+
+test "a child is ended by a signal, and one that is not there is said so" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        assert (try l.spawn(Command { arguments: ["/no/such/program"] }, .Job)) is .Err(_)
+        let started: Started = l.spawn(Command { arguments: ["sleep", "30"] }, .Job)?
+        l.signal(started.child, 15, true)
+        let events: Vec<Event<Who, u64>> = []
+        l.wait(mut events, PATIENCE)?
+        assert events[0] is .Exited { how: .Signal { signal: 15 }, .. }
+    }
+}
+
+test "a stream with others inside it stays with its loop" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        assert l.open_mux(client, .Client, mux.Options {})
+        l.serve_http2(server, http2.ServerOptions {})
+        for stream in [server, client] {
+            assert l.give_away(stream) is .None
+            assert l.is_open(stream)
+        }
+    }
+}
+
+test "a pipe made after the end was told still carries all that had come before it" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let from: Stream = l.outside(.Input)
+        let to: Stream = l.outside(.Output)
+        l.resize(to, 1000)
+        assert l.carry_in(from, Vec.filled(5500, 3u8)) == 5500
+        l.carry_end(from)
+        let events: Vec<Event<Who, u64>> = []
+        for _ in 0..2 { l.wait(mut events, .Some(0))? }
+        l.pipe(from, to, .Shared)
+        let carried: u64 = 0
+        let piped: Option<u64> = .None
+        for _ in 0..10 {
+            l.wait(mut events, .Some(0))?
+            for event in events { if event is .Piped { moved, cause: .None, .. } { piped = .Some(moved) } }
+            let there: u64 = l.carry_out(to).len()
+            carried += there
+            l.carried(to, there)
+        }
+        assert carried == 5500
+        assert piped == .Some(5500)
+        assert l.carry_out_end(to) is .Finished
+    }
+}
+
+test "a Unix socket carries a stream like any other" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let path: str = "/tmp/reactor-test-${std.sys.Clock.now()}.sock"
+        let _ = l.listen(.Local { path: path.clone() }, .Door, ListenOptions {})?
+        defer { let _ = try std.sys.Fs.remove(path) }
+        let client: Stream = l.connect(.Local { path: path.clone() }, .Client, SECOND)
+        let _ = l.write(client, b"over a file")
+        let events: Vec<Event<Who, u64>> = []
+        let got: bool = false
+        while !got {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                if event is .Readable { stream, .. } {
+                    assert l.input(stream) == b"over a file"
+                    assert l.peer(stream) == .None
+                    assert l.peer_process(stream) == .Some(std.sys.Process.pid().to_i32())
+                    got = true
+                }
+            }
+        }
+    }
+}
+
+test "a stream moves to another loop with what had arrived on it" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let a: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer a.shut()
+        let b: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer b.shut()
+        let (server, client): (Stream, Stream) = connected(mut a)?
+        let _ = a.write(client, b"read by the other")
+        let events: Vec<Event<Who, u64>> = []
+        a.wait(mut events, PATIENCE)?
+        let .Some(passage) = a.give_away(server) else { assert false }
+        assert !a.is_open(server)
+        let moved: Stream = b.take_over(move passage, .Us)
+        b.wait(mut events, PATIENCE)?
+        assert events[0] is .Readable { who: .Us, .. }
+        assert b.input(moved) == b"read by the other"
+        let _ = b.write(moved, b"answered here")
+        b.wait(mut events, .Some(0))?
+        a.wait(mut events, PATIENCE)?
+        assert a.input(client) == b"answered here"
+    }
+}

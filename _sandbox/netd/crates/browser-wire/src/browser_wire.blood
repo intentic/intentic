@@ -1,0 +1,203 @@
+/// Everything a browser sees of a sandbox's netd and of the edge in front of it, outside the daemon's oRPC contract: a
+/// terminal socket's path and messages, netd's vitals, the WebTransport session's path, and the verdict the edge
+/// refuses with. A browser window's sockets are in view.blood and media.blood, a connected computer's and a runner's
+/// paths in uplink.blood, and the media socket's binary messages in frame.blood.
+///
+/// The doc comments of the messages are part of the generated TypeScript and JSON Schema.
+namespace browser_wire
+
+/// Where a terminal socket opens, on a sandbox's address: a WebSocket, whether over TCP or on a WebTransport stream.
+pub const TERMINAL_PATH: str = "/system/terminal"
+
+/// The upgrade a terminal socket opens with, whichever carrier its bytes ride.
+pub const TERMINAL_UPGRADE: str = "websocket"
+
+/// Where netd answers its [`SandboxVitals`], on a sandbox's address: a plain GET any origin may read, never
+/// forwarded to Node.
+pub const VITALS_PATH: str = "/system/vitals"
+
+/// Where netd also writes its [`SandboxVitals`] inside the container, whenever they change and once a minute, for a
+/// host that reaches the container but not its address (`ic` through `docker exec`, the platform through Fly's exec):
+/// a daemon that dies before it names netd's ports leaves netd listening on nothing, and this file is then the only
+/// place its restarts are counted. Under netd's default run directory, root's alone.
+pub const VITALS_FILE: str = "/run/intentic/vitals.json"
+
+/// Where a browser opens its WebTransport session, on the address of the sandbox the session's streams reach; the edge
+/// answers it, never the sandbox.
+pub const WEBTRANSPORT_PATH: str = "/system/transport"
+
+/// The ALPN a browser's HTTP/3, and so its WebTransport session, negotiates with the edge.
+pub const H3_ALPN: str = "h3"
+
+/// Why the edge could not carry a request to a sandbox, in a header the edge exposes to any origin.
+pub const VERDICT_HEADER: str = "x-intentic-edge"
+
+/// The edge's verdicts, the only values [`VERDICT_HEADER`] carries.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum EdgeVerdict {
+    /// No tunnel is registered: the box is off, and one that comes back redials within seconds.
+    NoTunnel
+    /// The platform has no such sandbox, and no tunnel for it will be accepted again.
+    UnknownSandbox
+    /// A tunnel was held and the forward failed mid-flight.
+    Dropped
+}
+
+pub const EDGE_VERDICTS: [EdgeVerdict; 3] = [.NoTunnel, .UnknownSandbox, .Dropped]
+
+/// The verdict's text in [[VERDICT_HEADER]].
+pub fn EdgeVerdict.name(v: EdgeVerdict) -> str {
+    match v {
+        .NoTunnel => "no-tunnel",
+        .UnknownSandbox => "unknown-sandbox",
+        .Dropped => "dropped",
+    }
+}
+
+/// The sandbox's proof of life, measured by netd and answered by it at [`VITALS_PATH`] whatever state Node is in:
+/// the daemon's own heartbeat rides Node's event loop, so a sandbox busy enough to starve it would otherwise look dead.
+/// It carries nothing of the workspace.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SandboxVitals {
+    pub node: NodeLink
+    /// How long Node's event loop takes to answer netd, in milliseconds: the round trip of the last ping it
+    /// answered, or how long the one outstanding has waited when that is longer. netd pings every 2 s, only once
+    /// the previous ping is answered. Null before the first ping, and while Node is not `up`.
+    pub lag_ms: Option<u32>
+    /// How many times netd restarted Node in the last 10 minutes.
+    pub restarts: u32
+    /// Seconds since netd, and so the container, started.
+    pub uptime_s: u32
+    /// The container's pressure stall; null where the cgroup's pressure files cannot be read.
+    pub pressure: Option<Pressure>
+    /// Where the ingress tunnel stands and how often it dropped (2026-10-05: a tunnel that dropped once a minute for
+    /// four hours was counted nowhere). Absent from an older netd.
+    @jsonx.Json(omit: true) pub tunnel: Option<TunnelVitals>
+}
+
+/// The ingress tunnel as netd holds it: the interactive socket, which every request can ride, and QUIC beside it.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct TunnelVitals {
+    pub state: TunnelState
+    /// How many times a registered interactive socket dropped in the last hour.
+    pub drops_last_hour: u32
+    /// Where the copy holding this sandbox's tunnel runs, as the edge named it, while `state` is `elsewhere`.
+    @jsonx.Json(omit: true) pub holder: Option<str>
+    /// Whether a QUIC connection is held beside the socket.
+    pub quic: bool
+}
+
+/// Where netd's tunnel stands.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum TunnelState {
+    /// No tunnel is configured: the sandbox is reachable on loopback only.
+    Off
+    /// Configured and not held right now: dialling, or waiting to redial.
+    Dialling
+    /// The edge holds the interactive socket.
+    Held
+    /// Another copy of this sandbox holds the tunnel, and the edge refused this one three times in a row; netd
+    /// dials every 15 minutes meanwhile.
+    Elsewhere
+    /// The platform deleted this sandbox, and netd stopped dialling.
+    Deleted
+}
+
+pub const TUNNEL_STATES: [TunnelState; 5] = [.Off, .Dialling, .Held, .Elsewhere, .Deleted]
+
+/// Where netd's control link to Node stands.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum NodeLink {
+    /// Node has not said hello since the container started.
+    Starting
+    /// Node's control link is open and it said hello on it.
+    Up
+    /// Node was up or was restarted before, and is not up now: its link dropped, or its process exited and netd is
+    /// starting it again.
+    Restarting
+}
+
+pub const NODE_LINKS: [NodeLink; 3] = [.Starting, .Up, .Restarting]
+
+/// The share of the last 10 seconds, as a percentage, in which some of the container's tasks stalled waiting for each
+/// resource: cgroup v2's `some avg10` from `cpu.pressure`, `memory.pressure` and `io.pressure`.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+pub struct Pressure {
+    pub cpu: f32
+    pub memory: f32
+    pub io: f32
+}
+
+/// What the browser sends on a terminal socket, each a JSON text message.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum TerminalClientMessage {
+    /// Keystrokes, a paste or a mouse report, written into the pane as their UTF-8 bytes.
+    Input { data: str }
+    /// The viewer shows the pane, and this much of it fits. Every viewer showing the pane bounds the grid they share.
+    Resize { cols: u16, rows: u16 }
+    /// The viewer no longer shows the pane (a parked tab, a hidden panel, a background browser tab), so it stops bounding
+    /// the shared grid until its next `resize`. A socket opened out of sight says so with `away=1` in its query. An older
+    /// netd ignores both and counts the viewer at its last size.
+    Away
+    /// The client's liveness, the socket's only one: the editor sends one every 30 s and calls the socket stale after
+    /// 90 s without a frame. netd answers `pong`, sends a WebSocket ping only to a client silent for 45 s, and closes
+    /// one silent for 90.
+    Ping
+    /// A fresher token for the socket, as a media socket takes one (`BrowserMediaClientMessage`'s `token`): a connected
+    /// computer's terminal ([`DEVICE_TERMINAL_PATH`]) checks its token at the upgrade and keeps the socket open
+    /// [`MEDIA_TOKEN_GRACE_SECONDS`] past the newest one's expiry. The sandbox's own terminal is opened with a ticket and
+    /// ignores it (2026-11-20).
+    Token { token: str }
+    /// Force quit what the pane runs in front: SIGKILL to the terminal's foreground process group and what it started,
+    /// the shell itself spared (2026-12-07). What the editor's "Force quit" sends after a Ctrl+C the program is slow to
+    /// honour. A connected computer's terminal acts on it where it can read the foreground group (Linux, macOS); netd's
+    /// own terminal ignores it, since the sandbox's tabs force quit through the daemon (`system.forceQuitTerminal`).
+    Kill
+}
+
+/// What a terminal socket sends as JSON text; the pane's own bytes travel as binary messages.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum TerminalServerMessage {
+    /// The shared pane's grid. Viewport resize requests remain the viewer's own available size.
+    Grid {
+        cols: u16
+        rows: u16
+    }
+    /// The session is over, and the browser must not reconnect; `reason` is tmux's own words when it had any.
+    Exit {
+        code: i32
+        @jsonx.Json(omit: true) reason: Option<str>
+    }
+    Pong
+    /// Every binary message after this one is the pane's bytes deflated, for a browser that asked with `deflate=1` in
+    /// the socket's query: its unpacked length (4 bytes, big-endian), then raw deflate (RFC 1951) through a sync flush,
+    /// all of one socket's messages one deflate stream. Sent first, before any pane bytes; a browser that never sees it
+    /// reads binary messages as the raw bytes they always were, which is what an older netd sends whatever was asked.
+    Deflate
+    /// The queries the pane's terminal answers itself (2026-12-04). tmux answers some of what a program asks its
+    /// terminal (cursor position, device attributes, colours) and forwards the raw query in the pane's bytes too, so a
+    /// browser terminal answering it again would reach the program as typed input. Each is named as netd's probe of
+    /// its tmux names it: `da1`, `da2`, `dsr:5`, `dsr:6`, `dsr:?6`, `decrqm:<mode>`, `decrqm:?<mode>`,
+    /// `decrqss:<name>` and `osc:<code>` (4, 10, 11, 12), where `*` in place of a mode or name stands for every one.
+    /// Sent once on a tmux session's socket, after any `deflate` and before any pane bytes. A browser that never hears it
+    /// answers every query itself, which is what a connected computer's terminal (no tmux in front of its shell) and an
+    /// older netd need.
+    Answers {
+        queries: Vec<str>
+    }
+    /// What the pane runs in front, by its process name, or none at the shell's prompt (2026-12-07). Sent when it
+    /// changes and to a viewer as it joins, by a connected computer's terminal that can read the foreground group; what
+    /// the editor's busy dot, close and "Stopping…" read for a tab with no daemon listing behind it. A browser that never
+    /// hears it knows nothing of what runs there, which is what netd (whose tabs the daemon lists) and an older remoted
+    /// leave it at.
+    Foreground {
+        @jsonx.Json(omit: true) command: Option<str>
+    }
+}

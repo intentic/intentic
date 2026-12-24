@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Writes golden/crypto-suites.json: fixed inputs and the bytes hkem/1, hsig/1 and hsig-root/1 make from them, so the
-// Rust (`_shared/pq-suite`) and Kotlin ports can be held to the TypeScript suites byte for byte. Every input is derived
+// Blood and Rust (`_shared/pq-suite`) and Kotlin ports can be held to the TypeScript suites byte for byte. Every input is derived
 // from a label, so a run writes the same file again; `src/protocol/crypto/golden.test.ts` checks the TypeScript side
 // still reproduces it. Each SLH-DSA signature takes a few seconds.
 //

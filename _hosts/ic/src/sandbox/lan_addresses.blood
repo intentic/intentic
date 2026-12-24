@@ -1,0 +1,139 @@
+/// THE ADDRESSES A DEVICE ON THIS COMPUTER'S NETWORK REACHES IT BY, for `ic sandbox code --lan`'s door.
+///
+/// Every IPv4 address of this computer's own interfaces, without loopback, link-local and the virtual bridges that
+/// containers and virtual machines sit behind (no other device reaches those). The address the default route leaves from
+/// comes first: it is the one a laptop on the same Wi-Fi most likely means. Unix is asked for the addresses and, on
+/// Linux, its routing table says which interface each is on; macOS has no such bridge among [[BRIDGES]]. Windows asks
+/// PowerShell for the adapters, whose names are what tell a Hyper-V or WSL switch from the network card. Without a list,
+/// the route's own address stands alone, found by a UDP socket that sends nothing.
+namespace ic.sandbox.lan_addresses
+
+/// What an interface's name says about being a bridge for containers or virtual machines, lower-case. `veth` also covers
+/// Hyper-V's `vEthernet`.
+const BRIDGES: [str; 10] =
+    ["docker", "br-", "veth", "virbr", "cni", "podman", "lxc", "virtualbox", "vmware", "loopback"]
+
+/// Whether a device on the network can reach this computer at `ip` on the interface called `interface` (empty when the
+/// name is not known).
+pub fn reachable(interface: str, ip: std.sys.Ipv4Addr) -> bool {
+    let name = interface.ascii_lower_str()
+    let octets = ip.octets()
+    let nobodys = octets[0] == 127                      // loopback
+        || (octets[0] == 169 && octets[1] == 254)       // link-local
+        || octets[0] >= 224 && octets[0] < 240          // multicast
+        || ip.bits() == 0 || ip.bits() == 0xffff_ffff
+    !nobodys && !BRIDGES.any({ bridge => name.starts_with(bridge) })
+}
+
+/// An address and the interface that has it.
+@derive(Eq, Show)
+pub struct Listed {
+    interface: str
+    ip: std.sys.Ipv4Addr
+}
+
+/// The addresses of this computer's network interfaces, `route` first, each once. With nothing listed the route's own
+/// address stands alone.
+pub fn arranged(listed: [Listed], route: Option<std.sys.Ipv4Addr>) -> Vec<std.sys.Ipv4Addr> {
+    let found: Vec<std.sys.Ipv4Addr> = []
+    for one in listed {
+        if reachable(one.interface, one.ip) && !found.contains(one.ip) { found.push(one.ip) }
+    }
+    let .Some(first) = route else { return found }
+    if !reachable("", first) { return found }
+    if found.len() == 0 { return [first] }
+    if !found.contains(first) { return found }
+    let ordered: Vec<std.sys.Ipv4Addr> = [first]
+    for ip in found { if ip != first { ordered.push(ip) } }
+    ordered
+}
+
+/// Every address a device on this computer's network reaches it by, the default route's first. Empty when it has none
+/// (no network at all).
+pub fn lan_ipv4s() -> Vec<std.sys.Ipv4Addr> needs { bounded.Programs, std.sys.Fs, std.sys.Net } {
+    arranged(listed(), route_address())
+}
+
+/// The address the default route leaves from: connecting a UDP socket sends nothing, it only picks the source address.
+/// `.None` without a route.
+///
+/// The socket then holds a port on that address and on no other, so it is the one address the same port cannot be taken
+/// on again. Another program may hold that port elsewhere by chance, and then a second socket settles it.
+pub fn route_address() -> Option<std.sys.Ipv4Addr> needs { std.sys.Net } {
+    let mine = (try std.sys.Net.local_addrs()).ok()?
+    // An address nobody has (RFC 5737), so the route to it is the default one.
+    let nobody = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([192, 0, 2, 1]), 9)
+    for _ in 0..4 {
+        let held = held_by(nobody, mine)?
+        if held.len() == 1 { return .Some(held[0]) }
+    }
+    .None
+}
+
+/// The addresses whose port a socket connected to `there` holds.
+priv fn held_by(there: std.sys.SocketAddr, mine: [std.sys.Ipv4Addr]) -> Option<Vec<std.sys.Ipv4Addr>>
+    needs { std.sys.Net }
+{
+    let socket = (try std.sys.dial_udp(there)).ok()?
+    defer std.sys.Net.close_quiet(move socket)
+    let port = (try std.sys.Net.local_port(socket)).ok()?
+    .Some([ip for ip in mine if is_taken(ip, port)])
+}
+
+priv fn is_taken(ip: std.sys.Ipv4Addr, port: u16) -> bool needs { std.sys.Net } {
+    let .Ok(other) = try std.sys.Net.socket(.V4, .Datagram) else { return false }
+    defer std.sys.Net.close_quiet(move other)
+    (try std.sys.Net.bind(other, std.sys.SocketAddr.v4(ip, port))).is_err()
+}
+
+/// One line per address, `<adapter name>|<address>`: a form that needs no table parsing and no language's headings.
+const ADAPTERS: str = "Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { $$_.InterfaceAlias + '|' + $$_.IPAddress }"
+
+fn listed() -> Vec<Listed> needs { bounded.Programs, std.sys.Fs, std.sys.Net } {
+    if std.os.target() is .Windows {
+        let asked = bounded.cmd("powershell", ["-NoProfile", "-NonInteractive", "-Command", ADAPTERS])
+        let .Ok(ran) = try ic.docker.bounded_run(asked, std.time.seconds(15)) else { return [] }
+        return if ran.success() { adapters(ran.stdout) } else { [] }
+    }
+    let routes = ic.files.text("/proc/net/route") ?? ""
+    [Listed { interface: interface_of(ip, routes), ip } for ip in std.sys.Net.local_addrs() ?? []]
+}
+
+/// The `<adapter name>|<address>` lines out of whatever else PowerShell printed.
+fn adapters(text: str) -> Vec<Listed> {
+    let found: Vec<Listed> = []
+    for line in text.lines() {
+        let .Ok(parts) = try line.trim().rsplit_once("|") else { continue }
+        let .Ok(ip) = try std.sys.Ipv4Addr.parse(parts.after.trim()) else { continue }
+        found.push(Listed { interface: parts.before.trim(), ip })
+    }
+    found
+}
+
+/// The interface whose own network `ip` is in, out of Linux's routing table (`/proc/net/route`: the interface, the
+/// destination, the gateway, five numbers of no use here, and the mask, addresses as the kernel's own hex of a
+/// little-endian word). Empty when no network of an interface holds it: an address that stands alone, as a tunnel's
+/// does.
+fn interface_of(ip: std.sys.Ipv4Addr, routes: str) -> str {
+    let found = ""
+    let narrowest = 0u32
+    for line in routes.lines() {
+        let fields = [field.clone() for field in line.split("\t")]
+        if fields.len() < 8 { continue }
+        let (destination, gateway, mask) = (word(fields[1]), word(fields[2]), word(fields[7]))
+        if destination is .Some(network) && gateway == .Some(0) && mask is .Some(bits) {
+            if bits > narrowest && ip.bits() & bits == network {
+                narrowest = bits
+                found = fields[0].trim()
+            }
+        }
+    }
+    found
+}
+
+/// `000011AC` as the address it is, 172.17.0.0.
+priv fn word(field: str) -> Option<u32> {
+    let bytes = (try std.text.from_hex(field.trim())).ok()?
+    if bytes.len() != 4 { return .None }
+    .Some(std.sys.Ipv4Addr.from_octets([bytes[3], bytes[2], bytes[1], bytes[0]]).bits())
+}

@@ -24,7 +24,7 @@ import { ensureMediaKey } from "./media-token.js";
    when the view opens, the browser view's `media` message, the media socket dialled through the daemon's fallback relay
    with the token it carried, castd's `hello` and a keyframe, and a resize to a box at a pixel ratio of 2 that the screen,
    and the page's viewport, take pixel for pixel. Needs Xvfb, Chromium and a castd build (INTENTIC_CASTD, the image's, or
-   `cargo build --release` in _sandbox/castd). */
+   `_tools/blood/build.sh linux-x64 castd.main _sandbox/castd/dist-bin/castd`). */
 
 const playwright = await import("playwright").catch(() => undefined);
 const castd = castdBinary();

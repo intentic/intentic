@@ -1,0 +1,53 @@
+/// `dupcheck`: tries desktop duplication of every output on the adapter that lists it, and says what each answered. For
+/// finding out why a monitor will not duplicate.
+namespace cast.win.programs
+
+const MS: u64 = 1_000_000
+
+/// How long an answer is waited for.
+const ANSWER_WITHIN: u64 = 5_000 * MS
+
+fn dupcheck(args: [str]) -> u8 needs { Outside, Computer } {
+    for o in cast.win.displays.Displays.outputs() {
+        if option(args, "--wake") is .Some(_) { wake(o) }
+        say("${o.adapter.name} | ${o.gdi} attached=true | ${duplicated(o)}")
+    }
+    0
+}
+
+/// A duplication holds the display on while it lasts; one that is opened and given back wakes it.
+fn wake(o: cast.win.displays.Output) needs { Outside, Computer } {
+    let _ = duplicated(o)
+    std.time.sleep(std.time.nanos(1_500 * MS))
+}
+
+fn duplicated(o: cast.win.displays.Output) -> str needs { Outside, Computer } {
+    let line: cast.win.bell.Line = cast.win.bell.Line.open() catch { e => return e.why.clone() }
+    let opened: std.Result<u64, cast.win.bell.Failed> =
+        try cast.win.duplicate.Duplication.open(o.adapter.luid, false, line.bell())
+    let said: str = match opened {
+        .Err(e) => e.why.clone(),
+        .Ok(dup) => {
+            cast.win.duplicate.Duplication.duplicate(dup, o.gdi)
+            let answer: str = "no answer"
+            let until: u64 = std.sys.Clock.now() + ANSWER_WITHIN
+            while std.sys.Clock.now() < until {
+                if cast.win.duplicate.Duplication.answer(dup) is .Some(a) {
+                    answer = if a.code == 0 {
+                        "duplicated"
+                    } else if a.code == cast.win.duplicate.TURNED {
+                        "duplicated, and it is turned"
+                    } else {
+                        cast.win.words.of_result(a.code)
+                    }
+                    break
+                }
+                let _ = line.wait(.Some(100 * MS))
+            }
+            cast.win.duplicate.Duplication.close(dup)
+            answer
+        },
+    }
+    line.close()
+    said
+}

@@ -1,0 +1,29 @@
+/// Which of this computer's addresses a datagram leaves from. The shim does it: the standard library does not say where a
+/// socket is connected from.
+namespace cast.rtc
+
+pub shareable extern service Native {
+    priv fn route(address: [u8], port: u32, mut out: [u8]) -> i32 = "cast_rtc_route";
+}
+
+/// The address the port, bound to `bound`, reaches `server` from: the bound one when it names an address, else that of
+/// the interface the route to `server` takes. None where there is no route.
+pub fn route_from(bound: std.sys.SocketAddr, server: std.sys.SocketAddr) -> Option<std.sys.SocketAddr> needs { Native } {
+    match (bound, server) {
+        (.V4 { ip, port }, .V4 { ip: to, port: to_port }) => {
+            if ip != std.sys.Ipv4Addr.from_octets([0, 0, 0, 0]) { return .Some(bound) }
+            let out: [u8; 4] = [0; 4]
+            let octets = to.octets()
+            if Native.route(octets, to_port.to_u32(), mut out) != 1 { return .None }
+            .Some(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets(out), port))
+        },
+        (.V6 { ip, port, .. }, .V6 { ip: to, port: to_port, .. }) => {
+            if ip != std.sys.Ipv6Addr.from_octets([0; 16]) { return .Some(bound) }
+            let out: [u8; 16] = [0; 16]
+            let octets = to.octets()
+            if Native.route(octets, to_port.to_u32(), mut out) != 1 { return .None }
+            .Some(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(out), port))
+        },
+        _ => .None,
+    }
+}

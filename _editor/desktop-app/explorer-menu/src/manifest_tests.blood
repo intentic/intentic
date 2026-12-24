@@ -1,0 +1,51 @@
+/// The manifest in this folder as it is shipped, and the list of file types it shares with the installer.
+namespace explorer_menu
+
+priv const FOLDER: str = "_editor/desktop-app"
+
+priv fn shipped() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("$FOLDER/explorer-menu/AppxManifest.xml")?
+}
+
+test "the fingerprint is FNV-1a" {
+    assert fnv1a("") == 0x811C_9DC5
+    assert fnv1a("a") == 0xE40C_292C
+    assert fnv1a("foobar") == 0xBF9C_F968
+    assert version_of("foobar") == "1.49052.63848.0"
+}
+
+test "both placeholders are filled in, and nothing else is" {
+    provide { std.sys.SystemFs } {
+        let template = shipped()?
+        let manifest = filled(template)
+        assert template.contains("Publisher=\"{PUBLISHER}\" Version=\"{VERSION}\"")
+        assert manifest.contains("Publisher=\"CN=Intentic Explorer Menu\" Version=\"${version_of(template)}\"")
+        assert !manifest.contains("{PUBLISHER}")
+        assert !manifest.contains("{VERSION}")
+        assert manifest.contains("Name=\"$PACKAGE\"")
+        assert manifest.contains("Path=\"intentic_explorer_menu.dll\"")
+        assert manifest.contains("Executable=\"$APP\"")
+    }
+}
+
+/// The menu is offered on the document types the installer associates with the app (tauri.conf.json), and on no others: a
+/// .exe or a .png is not offered to an app that cannot show it. The manifest lists them by hand, so that the release's
+/// packer reads the same file this package does; this is what keeps the two lists one.
+test "the manifest lists the file types of tauri.conf.json's fileAssociations" {
+    provide { std.sys.SystemFs } {
+        let configuration = std.sys.Fs.read_text("$FOLDER/src-tauri/tauri.conf.json")?
+        let associations = std.json.Cursor.new(configuration).field("bundle")?.field("fileAssociations")?
+        let associated: Vec<str> = []
+        while associations.next_elem()? is .Some(association) {
+            let extensions = association.field("ext")?
+            while extensions.next_elem()? is .Some(extension) {
+                associated.push(".${std.text.ascii_lower_str(extension.as_str()?)}")
+            }
+        }
+        let listed = file_types(shipped()?)
+        associated.sort()
+        listed.sort()
+        assert listed.len() > 0
+        assert listed == associated
+    }
+}

@@ -1,0 +1,122 @@
+namespace cast.png
+
+/// What a PNG decoder makes of a file of ours: its size, colour type and bytes. Fails on a file one would refuse.
+pub struct Read {
+    pub width: u32
+    pub height: u32
+    pub color: u8
+    pub data: Vec<u8>
+}
+
+pub struct Unreadable { pub why: str }
+
+/// Reads a PNG of 8-bit RGB or RGBA with a chunk of data, checking every checksum.
+pub fn read(file: [u8]) -> Read fails { Unreadable, std.compress.deflate.Error } {
+    if file.len() < 8 || file[..8] != [0x89u8, 'P', 'N', 'G', 13, 10, 26, 10] { fail Unreadable { why: "no signature" } }
+    let at: u64 = 8
+    let out: Read = Read { width: 0, height: 0, color: 0, data: [] }
+    let packed: Vec<u8> = []
+    while at < file.len() {
+        let n: u64 = std.bytes.load_u32_be(file, at).to_u64()
+        let body: [u8] = file[at + 8..at + 8 + n]
+        if std.bytes.load_u32_be(file, at + 8 + n) != std.hash.crc32(file[at + 4..at + 8 + n]) {
+            fail Unreadable { why: "a checksum is wrong" }
+        }
+        match file[at + 4] {
+            'I' if file[at + 5] == 'H' => {
+                out.width = std.bytes.load_u32_be(body, 0)
+                out.height = std.bytes.load_u32_be(body, 4)
+                out.color = body[9]
+            },
+            'I' if file[at + 5] == 'D' => packed.push_bytes(body),
+            _ => {},
+        }
+        at += 12 + n
+    }
+    let step: u64 = if out.color == 2 { 3 } else { 4 }
+    let row: u64 = out.width.to_u64() * step
+    let plain: Vec<u8> = std.compress.deflate.inflate_zlib(packed, std.compress.deflate.Options { max_out: 1 << 28 })?
+    if plain.len() != (row + 1) * out.height.to_u64() { fail Unreadable { why: "the picture has another size" } }
+    out.data = Vec.filled(row * out.height.to_u64(), 0u8)
+    for y in 0..out.height.to_u64() {
+        let filter: u8 = plain[y * (row + 1)]
+        for x in 0..row {
+            let left: u8 = if x >= step { out.data[y * row + x - step] } else { 0 }
+            let above: u8 = if y > 0 { out.data[(y - 1) * row + x] } else { 0 }
+            let corner: u8 = if y > 0 && x >= step { out.data[(y - 1) * row + x - step] } else { 0 }
+            let from: u8 = match filter {
+                0 => 0,
+                1 => left,
+                2 => above,
+                3 => ((left.to_u32() + above.to_u32()) / 2).to_u8(),
+                4 => by_the_book(left, above, corner),
+                _ => { fail Unreadable { why: "no such filter" } },
+            }
+            out.data[y * row + x] = plain[y * (row + 1) + 1 + x].wrapping_add(from)
+        }
+    }
+    out
+}
+
+/// Paeth's predictor as the PNG specification writes it.
+priv fn by_the_book(a: u8, b: u8, c: u8) -> u8 {
+    let p: i32 = a.to_i32() + b.to_i32() - c.to_i32()
+    let pa: u32 = (p - a.to_i32()).unsigned_abs()
+    let pb: u32 = (p - b.to_i32()).unsigned_abs()
+    let pc: u32 = (p - c.to_i32()).unsigned_abs()
+    if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+}
+
+/// `n` bytes with little order in them.
+priv fn noise(n: u64) -> Vec<u8> {
+    let state: u64 = 0x9e37_79b9_7f4a_7c15
+    let out: Vec<u8> = Vec.with_capacity(n)
+    for _ in 0..n {
+        state = state ^ (state << 13)
+        state = state ^ (state >> 7)
+        state = state ^ (state << 17)
+        out.push((state >> 24).to_u8())
+    }
+    out
+}
+
+priv fn comes_back(width: u32, height: u32, color: Color, pixels: Vec<u8>) -> u64 fails { Unreadable, std.compress.deflate.Error } {
+    let row: u64 = width.to_u64() * if color == .Rgb { 3u64 } else { 4u64 }
+    let size: u64 = 0
+    for effort in [Effort.Fast, .Small] {
+        let file: Vec<u8> = encode(width, height, color, effort, { y, mut line =>
+            let at: u64 = y.to_u64() * row
+            let _ = line.copy_bytes(pixels.view_of()[at..at + row])
+        })
+        let back: Read = read(file)?
+        assert (back.width, back.height) == (width, height)
+        assert back.data == pixels
+        if effort == .Fast { size = file.len() }
+    }
+    size
+}
+
+test "a picture comes back as it was" {
+    // Flat, a gradient, text-like, and small pictures whose rows end off a word.
+    let flat: u64 = comes_back(256, 64, .Rgb, Vec.filled(256 * 64 * 3, 7u8))?
+    assert flat < 256 * 64 * 3 / 40
+    let _ = comes_back(200, 50, .Rgba, Vec.from_fn(200 * 50 * 4, { i => (i / 7 + i / 800).to_u8() }))?
+    let _ = comes_back(64, 64, .Rgb, Vec.from_fn(64 * 64 * 3, { i => if i * i % 97 < 20 { 30u8 } else { 235u8 } }))?
+    for w in 1u32..12 { let _ = comes_back(w, 3, .Rgb, Vec.from_fn(w.to_u64() * 9, { i => (i * 91).to_u8() }))? }
+}
+
+test "a picture that does not pack is stored" {
+    // Past a stored block's 65535 bytes, and a last block that is exactly one.
+    let px: Vec<u8> = noise(256 * 100 * 3)
+    let size: u64 = comes_back(256, 100, .Rgb, px)?
+    assert size == 8 + 25 + 12 + 12 + stored_size(100 * 769)
+    let _ = comes_back(1, 65535 / 5, .Rgba, noise(65535 / 5 * 4))?
+}
+
+test "runs of every length are written" {
+    // Each row a different run of zeros between two bytes, once filtered by what is above.
+    let row: u64 = 300 * 3
+    let px: Vec<u8> = Vec.filled(row * 300, 0u8)
+    for y in 0u64..300 { px[y * row + y] = 9 }
+    let _ = comes_back(300, 300, .Rgb, px)?
+}

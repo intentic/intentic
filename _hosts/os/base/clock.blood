@@ -26,7 +26,7 @@ pub fn clock_service() needs { Kernel } {
                 missed = 0
                 if first { say("clock", "right after ${now_ms()} ms, it was ${offset / 1_000_000} ms off") }
                 let s = ClockState { synced: true, offsetMs: offset / 1_000_000, atMs: now_ms() }
-                save_file("/run/os/clock.json", std.json.encode(s), 0o644) catch { std.os.Errno { .. } => {} }
+                let _ = try save_file("/run/os/clock.json", std.json.encode(s), 0o644)
             }
             sleep_ms(if good < 3 { 64_000 } else { 2_048_000 })
             continue
@@ -61,7 +61,7 @@ priv fn ask_servers() -> (u64, Vec<i64>) needs { Kernel } {
     let until = now_ms() + 1500
     for a in asked {
         let left = if until > now_ms() { until - now_ms() } else { 1 }
-        read_timeout(a.0, left) catch { std.os.Errno { .. } => {} }
+        let _ = try read_timeout(a.0, left)
         let b = zeros(128)
         let n = read(a.0, mut b) catch { std.os.Errno { .. } => 0 }
         let now = clock_ns(0).to_i64()

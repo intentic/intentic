@@ -1,0 +1,85 @@
+namespace ic.sandbox.backup
+
+test "a full backup covers both volumes and leaves out what regrows" {
+    let script = backup_script("abc", true, "daily", .None, false)
+    assert script.ends_with(" /src/work /src/history /src/ic")
+    for part in [
+        "--host 'abc' --tag intentic --tag 'daily'",
+        "--exclude 'node_modules'",
+        "--exclude '/src/history/engines'",
+        "--exclude-caches",
+        // The live database is replaced by its consistent copy, which the backup keeps.
+        "--exclude '/src/history/conversations.db-wal'",
+    ] {
+        assert script.contains(part)
+    }
+    assert !script.contains("/src/history/.ic/backup'")
+    // The worktrees (agents' unfinished work) and the repositories' history are in a full backup.
+    assert !script.contains("'/src/history/worktrees'") && !script.contains("'/src/history/gits'")
+    // The backup never makes a repository: that is decided before it, and only where restic says there is none.
+    assert script.starts_with("mkdir -p /src/ic && restic backup ")
+    assert !script.contains("init") && !script.contains("cat config")
+}
+
+test "the sealed at rest key rides in the same snapshot only when there is one" {
+    let sealed = r#"{"v":1,"keyId":"0123456789abcdef","nonce":"00","ciphertext":"11"}"#
+    let script = backup_script("abc", false, "daily", .Some(sealed.clone()), false)
+    assert script.contains("mkdir -p /src/ic && printf '%s' ${quoted(sealed)} > /src/ic/at-rest-key.sealed.json && restic backup")
+    assert script.ends_with(" /src/work /src/history /src/ic")
+    assert !backup_script("abc", false, "daily", .None, false).contains("at-rest-key")
+}
+
+/// restic takes the newest snapshot of the same paths as the parent: with other paths it finds none, and reads the whole
+/// sandbox again.
+test "every snapshot has the same paths whether or not anything is sealed" {
+    let with = backup_script("abc", false, "daily", .Some(r#"{"v":1}"#), false).rsplit_once("--exclude")?
+    let without = backup_script("abc", false, "daily", .None, false).rsplit_once("--exclude")?
+    assert with.after == without.after
+}
+
+test "caches clones of other projects and base checkouts stay out of every backup" {
+    let script = backup_script("abc", false, "daily", .None, false)
+    for gone in [
+        "/src/history/cache",
+        "/src/history/bases",
+        "/src/work/refs",
+        "/src/work/.intentic/local/browser/**/*Cache",
+        "/src/work/.intentic/local/browser/**/CacheStorage",
+    ] {
+        assert script.contains("--exclude '$gone'")
+    }
+    // What was set aside in the trash (a clone's unpushed commits) was backed up where it stood before.
+    assert !script.contains("'/src/history/trash'")
+}
+
+test "a repository keeps the newest snapshot alone whatever paths the older ones carried" {
+    let script = forget_script("abc", false)
+    assert script == "restic forget --host 'abc' --group-by host --keep-last 1 >/dev/null && restic prune >/dev/null"
+    // A disk near its floor is only deleted from.
+    assert forget_script("abc", true).ends_with("&& restic prune --max-unused unlimited >/dev/null")
+}
+
+test "a snapshot without a sealed key is told apart from one that could not be read" {
+    let script = carried_script("abc123", ic.sandbox.backup_seal.SEALED_FILE, NO_SEALED_KEY)
+    // A failure to list the snapshot exits with restic's own code, never as "no key".
+    assert script.starts_with("restic ls --json 'abc123' '/src/ic' > /tmp/ls || exit $$?; ")
+    assert script.contains("restic dump --quiet 'abc123' '/src/ic/at-rest-key.sealed.json'")
+    assert !script.contains("|| true") && !script.contains("2>/dev/null")
+    assert sealed_of("ic:no-sealed-key\n") is .Absent
+    assert sealed_of(r#"{"v":1,"keyId":"k"}"#) == .Present { file: ic.fake.json(r#"{"keyId":"k","v":1}"#) }
+    assert sealed_of("") is .Garbled
+}
+
+test "a value reaches the shell as one word" {
+    assert quoted("a b") == "'a b'"
+    assert quoted("it's") == r"'it'\''s'"
+}
+
+test "the snapshot and what it read are taken off restics summary" {
+    let out = "{\"message_type\":\"status\"}\n{\"message_type\":\"summary\",\"snapshot_id\":\"1234abcd5678\",\"total_bytes_processed\":77}"
+    assert snapshot_of(out) == .Some("1234abcd")
+    assert bytes_of(out) == .Some(77)
+    for other in ["not json", "", "{\"message_type\":\"status\",\"snapshot_id\":\"1234abcd5678\"}"] {
+        assert snapshot_of(other) is .None && bytes_of(other) is .None
+    }
+}

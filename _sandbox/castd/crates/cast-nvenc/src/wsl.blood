@@ -1,0 +1,73 @@
+/// Where WSL2 keeps the Windows driver's Linux libraries, and starting the program again so that the loader looks there.
+namespace cast.nvenc
+
+/// WSL2 mounts the driver here; a container's library path may not name it.
+priv const WSL_LIBS: str = "/usr/lib/wsl/lib"
+
+/// Set when the program has been started again, so that it happens once.
+priv const RESTARTED: str = "CASTD_WSL_REEXEC"
+
+/// On WSL2 the driver's libraries are where a container's library path may not look, and opening them by full path is not
+/// enough: libnvcuvid (which libnvidia-encode needs) needs libdxcore.so, which has no soname, so the loader cannot match
+/// it to a copy already loaded by path. Only the search path itself helps, and glibc reads LD_LIBRARY_PATH once, at start:
+/// so the program starts itself again with the directory on it, once. Call it first in `main`: what the program was doing
+/// ends here. It returns where there is nothing to do.
+pub fn reexec_with_wsl_libs() needs { Native, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log } {
+    if std.sys.Env.var_bytes(RESTARTED) is .Some(_) || !stands("${WSL_LIBS}/libnvidia-encode.so.1") { return }
+    let current: std.bytes.Bytes = std.sys.Env.var_bytes("LD_LIBRARY_PATH") ?? std.bytes.Bytes.new()
+    let .Some(path) = path_with_wsl_libs(current.view_of()) else { return }
+    let .Some(exe) = (try std.sys.Process.self_path()).ok() else { return }
+    let program: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_string(mut program, exe)
+    let args: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_string(mut args, exe)
+    let n: u64 = 0
+    while std.sys.Env.arg_bytes(n) is .Some(arg) {
+        push_string(mut args, arg.view_of())
+        n += 1
+    }
+    let env: std.bytes.Bytes = std.bytes.Bytes.new()
+    env.push_str("LD_LIBRARY_PATH=")
+    push_string(mut env, path.view_of())
+    push_string(mut env, "${RESTARTED}=1")
+    let why: Vec<u8> = Vec.filled(256, 0u8)
+    let errno: i32 = Native.exec(program.view_of(), args.view_of(), env.view_of(), mut why)
+    std.Log.warn("could not restart with ${WSL_LIBS} on the library path: ${c_text(why)} (os error ${errno})")
+}
+
+/// `current`, the library path, with [[WSL_LIBS]] at its end; none when it is on it.
+priv fn path_with_wsl_libs(current: [u8]) -> Option<std.bytes.Bytes> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    if current.len() == 0 {
+        out.push_str(WSL_LIBS)
+        return .Some(out)
+    }
+    let from: u64 = 0
+    for i in 0..current.len() + 1 {
+        if i < current.len() && current[i] != ':' { continue }
+        if same_bytes(current[from..i], WSL_LIBS) { return .None }
+        from = i + 1
+    }
+    out.push_bytes(current)
+    out.push_str(":")
+    out.push_str(WSL_LIBS)
+    .Some(out)
+}
+
+priv fn same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+/// Appends a string as C keeps it.
+priv fn push_string(mut out: std.bytes.Bytes, text: [u8]) {
+    out.push_bytes(text)
+    out.push_byte(0)
+}
+
+/// Whether a file is there, through any links to it.
+priv fn stands(path: str) -> bool needs { std.sys.Fs } {
+    let .Some(real) = (try std.sys.Fs.resolve(path)).ok() else { return false }
+    (try std.sys.Fs.exists(real)).ok() ?? false
+}

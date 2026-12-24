@@ -1,0 +1,57 @@
+/// What win/menu.c calls. It answers Windows with the HRESULT or the exit code each of these comes to.
+///
+/// A trap in here ends the call and no more: win/menu.c finds that it happened, answers a failure and has `trapped` log it.
+namespace explorer_menu
+
+/// Copies `text` out when it fits, and answers how long it is.
+priv fn give(text: [u16], mut out: [u16]) -> u32 {
+    if text.len() <= out.len() {
+        for i in 0..text.len() { out[i] = text[i] }
+    }
+    text.len().to_u32()
+}
+
+@export("intentic_menu_title")
+pub fn title(mut out: [u16]) -> u32 { give(wide(TITLE), mut out) }
+
+@export("intentic_menu_icon")
+pub fn icon_location(mut out: [u16]) -> u32 {
+    provide { Shim, Picked(0) } { give(icon(), mut out) }
+}
+
+/// Opens the items of the IShellItemArray at the address `items`, and answers an HRESULT.
+@export("intentic_menu_open")
+pub fn open(items: u64) -> u32 {
+    provide { Shim, Picked(items) } {
+        match (try open_picked()) {
+            .Ok(_) => 0,
+            .Err(failure) => failure.code,
+        }
+    }
+}
+
+/// Registers or removes the package. Any `mode` but `interactive` is quiet.
+@export("intentic_menu_install")
+pub fn install(install: bool, mode: [u16]) -> bool {
+    provide { Shim, Windows, std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs } {
+        if !install { return logged_removal(try unregister()) }
+        let quiet = shown(mode).trim() != "interactive"
+        logged(if quiet { "register (quiet)" } else { "register" }, try register(quiet))
+    }
+}
+
+/// The elevated step, for the certificate in the file named `file`.
+@export("intentic_menu_trust")
+pub fn trust(file: [u16]) -> bool {
+    provide { Shim, Windows, std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs } {
+        logged("trust (elevated)", try trust_signer(shown(file)))
+    }
+}
+
+/// Logs what the runtime said of a trap.
+@export("intentic_menu_trapped")
+pub fn trapped(said: [u8]) {
+    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs } {
+        log("failed: ${std.text.from_utf8_lossy(said)}")
+    }
+}

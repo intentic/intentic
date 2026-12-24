@@ -1,0 +1,137 @@
+/// How much fits through to the peer, from its reports of what arrived (GoogCC, as libWebRTC has it and str0m after it).
+namespace rtc.bwe
+
+/// While it lasts, a loss-free report lets the estimate by delay stand alone.
+priv const STARTUP: u64 = 2 * SECOND
+
+pub struct Bwe {
+    priv delay: Delay
+    priv loss: Loss
+    priv arrived: Arrived
+    priv idle: Idle
+    priv prober: Prober
+    priv findings: Findings
+    priv smooth: Smooth
+    /// When the first report came.
+    priv started: Option<u64>
+    /// What a probe found to fit while less was sent, and when. It counts for a minute.
+    priv capacity: Option<(u64, f64)>
+    priv told: Option<f64>
+    priv least: f64
+    priv wanted: f64
+}
+
+pub fn Bwe.new(rate: f64) -> Bwe {
+    Bwe {
+        delay: Delay.new(rate), loss: Loss.new(rate), arrived: Arrived.new(), idle: Idle.new(rate), prober: Prober.new()
+        findings: Findings.new(), smooth: Smooth.new(), started: .None, capacity: .None, told: .None, least: 0.0, wanted: 0.0
+    }
+}
+
+/// The least that is padded up to where it fits, and the most the application could use.
+pub fn Bwe.set_wanted(mut b: Bwe, least: f64, wanted: f64) {
+    b.least = least.min(wanted)
+    b.wanted = wanted
+}
+
+pub fn Bwe.least(b: Bwe) -> f64 { b.least }
+
+pub fn Bwe.estimate(b: Bwe) -> f64 {
+    if b.loss.limit() == .Delay { b.delay.rate() } else { b.delay.rate().min(b.loss.rate()) }
+}
+
+/// The estimate as others get to see it, when it moved far enough to say so.
+pub fn Bwe.poll(mut b: Bwe) -> Option<f64> { b.smooth.poll() }
+
+pub fn Bwe.is_over(b: Bwe) -> bool { b.delay.is_over() }
+
+/// A packet with media went out, not padding.
+pub fn Bwe.sent(mut b: Bwe, bytes: u64, now: u64) { b.idle.sent(bytes.to_i64(), now) }
+
+pub fn Bwe.begin_probe(mut b: Bwe, probe: Probe, now: u64) -> bool { b.findings.begin(probe, now) }
+
+pub fn Bwe.end_probe(mut b: Bwe, id: u64, now: u64) { b.findings.end(id, now) }
+
+/// Takes in what a report says that was not known.
+pub fn Bwe.update(mut b: Bwe, packets: [rtc.twcc.Record], now: u64) {
+    if packets.is_empty() { return }
+    let started = b.started ?? now
+    b.started = .Some(started)
+
+    let probed: Option<f64> = .None
+    for (probe, rate) in b.findings.update(packets) {
+        probed = .Some(rate)
+        if probe.is_idle() {
+            let known = if b.capacity is .Some(capacity) { capacity.1 } else { rate }
+            b.capacity = .Some((now, known.max(rate)))
+        }
+    }
+
+    let acked: Vec<Acked> = []
+    for packet in packets {
+        if packet.received is .Some(received) {
+            acked.push(Acked {
+                sequence: packet.sequence, bytes: packet.bytes.to_i64(), sent: packet.sent, received
+                reported: packet.reported ?? now
+            })
+        }
+    }
+    let lost = packets.len() - acked.len()
+    acked.sort_by { x, y => x.order(y) }
+    for packet in acked { b.arrived.add(packet.received, packet.bytes) }
+    b.delay.update(acked, b.arrived.rate(), probed, now)
+
+    let by_delay = b.delay.rate()
+    if now - std.num.min(started, now) <= STARTUP && lost.to_f64() / packets.len().to_f64() <= 0.001 {
+        b.loss.set(by_delay)
+        return
+    }
+    if probed is .Some(_) { b.loss.set(by_delay) }
+    if b.arrived.rate() is .Some(rate) { b.loss.set_arrived(rate) }
+    b.loss.update(packets, by_delay)
+    b.tell()
+}
+
+/// Goes on in time. `may_probe` says whether a probe could be sent and would be reported on. Answers the probes
+/// to send, one after the other.
+pub fn Bwe.expire(mut b: Bwe, may_probe: bool, now: u64) -> Vec<Probe> {
+    b.delay.expire(b.arrived.rate(), now)
+    b.prober.set_wanted(b.wanted)
+    if may_probe { b.idle.expire(now) }
+    let since = b.idle.since()
+    b.prober.set_idle(if b.started is .Some(_) { since } else { .None }, now)
+    let capacity: Option<f64> = if b.capacity is .Some(known) && now - std.num.min(known.0, now) <= 60 * SECOND {
+        .Some(known.1)
+    } else {
+        .None
+    }
+    b.loss.set_idle(since is .Some(_), capacity)
+    b.findings.expire(now)
+    b.tell()
+    if !may_probe { b.findings.clear() }
+    b.prober.enable(may_probe)
+    b.smooth.add(b.estimate(), now)
+    b.prober.expire(now)
+}
+
+pub fn Bwe.next_timeout(b: Bwe) -> u64 {
+    let next = b.delay.next_timeout()
+    if b.findings.next_timeout() is .Some(at) { next = std.num.min(next, at) }
+    next
+}
+
+/// Says the estimate to those who go by it.
+priv fn Bwe.tell(mut b: Bwe) {
+    let estimate = b.estimate()
+    if b.told == .Some(estimate) { return }
+    let cause: Cause = if b.delay.is_over() { .DelayGrows } else {
+        match b.loss.limit() {
+            .Delay => .Delay,
+            .Increasing => .LossIncreasing,
+            .Decreasing => .LossDecreasing,
+        }
+    }
+    b.prober.set_estimate(estimate, cause)
+    b.idle.set_estimate(estimate)
+    b.told = .Some(estimate)
+}

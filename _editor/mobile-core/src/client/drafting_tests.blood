@@ -1,0 +1,122 @@
+/// Unsent words from the composer to the sandbox and back.
+namespace mobile
+
+priv fn said(text: str) -> mobile.bridge.DraftWords { mobile.bridge.DraftWords { text: text.clone(), attachments: [] } }
+
+priv fn Stage.draft(s: Stage, agent: Option<str>) -> str needs { std.sys.Clock, Process } {
+    let outcome = s.call(.Draft { agent: agent.clone() })
+    if outcome is .Draft { words } { words.text.clone() } else { "no answer" }
+}
+
+/// Waits until the desk's drafts are as `wanted` says.
+priv fn Stage.comes_to(s: Stage, what: str, wanted: |Desk| -> bool) needs { std.sys.Clock, Process } {
+    let timer = std.time.Timer.start()
+    while !Shared.with_mutex(s.fake.book, { mut book => wanted(book.desk) }) {
+        if timer.elapsed_ms() > PATIENCE_MS { s.in_vain(what) }
+        std.time.sleep(std.time.millis(2))
+    }
+}
+
+/// The next words `agent`'s composer is told of.
+priv fn Stage.told(s: Stage, agent: str) -> str needs { std.sys.Clock, Process } {
+    let event = s.until("$agent's words") { event => event is .Draft { agent: of, .. } && of == .Some(agent.clone()) }
+    if event is .Draft { words, .. } { words.text.clone() } else { "" }
+}
+
+/// The store as the app before shared drafts left it.
+priv fn older_store(path: str) needs { mobile.store.Sqlite } fails { mobile.store.StoreError } {
+    mobile.store.make_older(path, "INSERT INTO kv VALUES ('draft:sbx_1:cnv_old', 'Half a \"thought\"'), ('draft:sbx_1:new', 'Plan the trip'), ('draft:sbx_1:cnv_sent', '');")?
+}
+
+test "words typed with no connection reach the sandbox beside what is there" {
+    provide { Props.Real } {
+        let path = "/tmp/intentic-mobile-drafts-${std.perf.now_ns()}.sqlite3"
+        older_store(path)?
+        defer { for end in ["", "-wal", "-shm"] { let _ = try std.sys.Fs.remove("$path$end") } }
+        let hello = sample_of("events", "SystemEventSchema", "hello")
+        let s = Stage.open(path, Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1"])
+            s.daemon("sbx_1", [])
+            // The stream says hello and ends, so the link comes back again and again and says it anew.
+            s.fake.on("GET", "/sbx_1/events", streamed([hello]))
+            s.fake.on("POST", "/sbx_1/agent", json(r#"{"delivered":"started","run":"r9"}"#))
+            s.fake.on("GET", "/sbx_1/agents/drafts", .Desk)
+            s.fake.on("POST", "/sbx_1/agents/*", .Desk)
+            Shared.with_mutex(s.fake.book) { mut book =>
+                book.desk.down = true
+                book.desk.write("cnv_1", "typed at the desk")
+            }
+            s.sign_in()
+            s.link("sbx_1", .Live)
+
+            // The sandbox answers nothing of the drafts yet: they are kept here, and read back.
+            assert s.call(.KeepDraft { agent: .Some("cnv_1"), was: said(""), words: said("typed on the train") }) == .Done
+            assert s.draft(.Some("cnv_1")) == "typed on the train"
+            assert s.draft(.Some("cnv_old")) == "Half a \"thought\""
+            assert s.draft(.None) == "Plan the trip"
+            assert s.draft(.Some("cnv_sent")) == ""
+
+            Shared.with_mutex(s.fake.book) { mut book => book.desk.down = false }
+            let both = "typed at the desk\n\ntyped on the train"
+            assert s.told("cnv_1") == both
+            s.comes_to("every draft at the sandbox") { desk => desk.text("cnv_1") == .Some(both.clone()) && desk.text("cnv_old") == .Some("Half a \"thought\"") && desk.held.len() == 3 }
+
+            // Written on the desktop since: the composer is told.
+            Shared.with_mutex(s.fake.book) { mut book => book.desk.write("cnv_1", "rewritten at the desk") }
+            assert s.told("cnv_1") == "rewritten at the desk"
+
+            // A first message opens the conversation its words were a draft for, which then holds none.
+            let new: str = Shared.with_mutex(s.fake.book) { mut book =>
+                let found: str = ""
+                for (id, held) in book.desk.held.entries_cloned() { if held.1 == "Plan the trip" { found = id.clone() } }
+                found
+            }
+            let sent = s.call(saying(.None, "Plan the trip"))
+            assert sent is .Sent { agent, .. } && agent == new
+            s.comes_to("the sent words let go") { desk => desk.text(new) is .None }
+            assert s.draft(.None) == ""
+            // No write went over words it did not name.
+            assert Shared.with_mutex(s.fake.book, { mut book => book.desk.over.is_empty() })
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a push that names the phone's own write reads nothing, and another device's reads the list" {
+    provide { Props.Real } {
+        let hello = sample_of("events", "SystemEventSchema", "hello")
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1"])
+            s.daemon("sbx_1", [])
+            s.fake.on("GET", "/sbx_1/events", streaming([hello]))
+            s.fake.on("GET", "/sbx_1/agents/drafts", json(r#"{"drafts":[],"revision":0,"generation":3,"reactions":{}}"#))
+            s.fake.on("POST", "/sbx_1/agents/cnv_1/draft", json(r#"{"draft":{"conversationId":"cnv_1","text":"mine","since":1,"revision":1},"generation":4}"#))
+            s.sign_in()
+            let _ = s.fake.expect("/sbx_1/agents/drafts", 1)
+            assert s.call(.KeepDraft { agent: .Some("cnv_1"), was: said(""), words: said("mine") }) == .Done
+            let write = s.fake.expect("/sbx_1/agents/cnv_1/draft", 1)
+            assert write.body.contains("\"text\":\"mine\"") && !write.body.contains("\"base\"") && !write.body.contains("\"id\"")
+            let reads = s.fake.count("/sbx_1/agents/drafts")
+            let _ = s.during(50 * MILLI)
+            s.fake.push("/sbx_1/events", r#"{"kind":"runtimeChanged","domains":["drafts"],"draftsGeneration":4}"#)
+            let _ = s.during(100 * MILLI)
+            assert s.fake.count("/sbx_1/agents/drafts") == reads
+
+            s.fake.on("GET", "/sbx_1/agents/drafts", json(r#"{"drafts":[{"conversationId":"cnv_1","text":"theirs","since":1,"revision":2}],"revision":2,"generation":5,"reactions":{}}"#))
+            s.fake.push("/sbx_1/events", r#"{"kind":"runtimeChanged","domains":["drafts"],"draftsGeneration":5}"#)
+            assert s.told("cnv_1") == "theirs"
+            assert s.fake.count("/sbx_1/agents/cnv_1/draft") == 1
+
+            // Signing out leaves nothing of them.
+            assert s.call(.SignOut) == .Done
+            assert s.draft(.Some("cnv_1")) == ""
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

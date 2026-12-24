@@ -1,0 +1,96 @@
+namespace fetch
+
+/// One server-sent event.
+@derive(Eq, Show)
+pub struct Event {
+    /// Its `event:` line. None reads as "message".
+    pub event: Option<str> = .None
+    /// Its data lines, joined with line feeds. None for a block without one, which keeps a connection alive.
+    pub data: Option<str> = .None
+    /// The last id the stream set, which holds for later events too.
+    pub id: Option<str> = .None
+}
+
+/// The most one event may hold: a server that never ends one is not listened to for ever.
+pub const LARGEST_EVENT: u64 = 64 << 20
+
+/// A longer id is not kept: every event after it carries it.
+const LONGEST_ID: u64 = 1024
+
+/// Reads server-sent events from bytes that may be cut anywhere: in a character, in a line's end, in an event. A line ends
+/// at CR LF, CR or LF, one that starts with a colon is a comment, and an empty line ends an event.
+pub struct EventReader {
+    limit: u64 = LARGEST_EVENT
+    /// The line that has not ended yet.
+    line: std.bytes.Bytes = std.bytes.Bytes.new()
+    started: bool = false
+    /// The last piece ended with a carriage return: a line feed at the start of the next is part of that line's end.
+    returned: bool = false
+    name: Option<str> = .None
+    data: Option<str> = .None
+    id: Option<str> = .None
+}
+
+pub fn EventReader.new() -> EventReader { EventReader {} }
+
+/// Puts the events that end in `bytes` behind `out`.
+pub fn EventReader.feed(mut reader: EventReader, bytes: [u8], mut out: Vec<Event>) fails { Error } {
+    if bytes.len == 0 { return }
+    let start: u64 = if reader.returned && bytes[0] == 10 { 1 } else { 0 }
+    reader.returned = bytes[bytes.len - 1] == 13
+    let at = start
+    while at < bytes.len {
+        let byte = bytes[at]
+        if byte != 10 && byte != 13 {
+            at += 1
+            continue
+        }
+        reader.hold(bytes[start..at])?
+        reader.end_line(mut out)
+        at += if byte == 13 && at + 1 < bytes.len && bytes[at + 1] == 10 { 2 } else { 1 }
+        start = at
+    }
+    reader.hold(bytes[start..])?
+}
+
+/// The stream is over: an event it ended in counts as it stands.
+pub fn EventReader.end(mut reader: EventReader, mut out: Vec<Event>) {
+    if reader.line.len() > 0 { reader.end_line(mut out) }
+    if reader.name is .Some(_) || reader.data is .Some(_) { reader.end_line(mut out) }
+}
+
+fn EventReader.hold(mut reader: EventReader, bytes: [u8]) fails { Error } {
+    let data = match reader.data { .Some(data) => data.len(), .None => 0 }
+    if data + reader.line.len() + bytes.len > reader.limit { fail Error.BodyTooLarge(reader.limit) }
+    reader.line.push_bytes(bytes)
+}
+
+fn EventReader.end_line(mut reader: EventReader, mut out: Vec<Event>) {
+    let full = std.mem.take(mut reader.line)
+    let line = full.into_str_lossy()
+    if !reader.started {
+        reader.started = true
+        if line.starts_with("\u{feff}") { line = line[3..].clone() }
+    }
+    if line.len() == 0 {
+        out.push(Event { event: reader.name.take(), data: reader.data.take(), id: reader.id.clone() })
+        return
+    }
+    let field = before(line, ":")
+    let value = if field.len() < line.len() { line[field.len() + 1..].clone() } else { "" }
+    if value.starts_with(" ") { value = value[1..].clone() }
+    match field {
+        "event" => { reader.name = .Some(value) },
+        "data" => {
+            if reader.data.take() is .Some(data) {
+                data.push("\n")
+                data.push(value)
+                reader.data = .Some(data)
+            } else {
+                reader.data = .Some(value)
+            }
+        },
+        "id" => { if value.len() <= LONGEST_ID && !value.contains("\0") { reader.id = .Some(value) } },
+        _ => {},
+    }
+}

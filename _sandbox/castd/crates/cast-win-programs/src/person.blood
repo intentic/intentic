@@ -1,0 +1,63 @@
+/// The steps of `check` that a person takes part in. Each says what to do, waits for it, and looks at what viewers see
+/// meanwhile and afterwards.
+namespace cast.win.programs
+
+/// How long the person has for a step, and the picture to come back after it.
+const PERSON_WITHIN: u64 = 120 * SECOND
+const BACK_WITHIN: u64 = 20 * SECOND
+
+fn with_person(l: Ledger, s: Stand, a: Audience) needs { Stepping } {
+    let via: str = cast.win.session.Status.now().via.clone()
+    blocks_it(l, s, a, via, "a lock screen", "Lock the screen (Win+L), then sign in again.")
+    blocks_it(l, s, a, via, "an admin prompt", "Start any program as administrator, wait two seconds, and answer No.")
+    blocks_it(l, s, a, via, "Ctrl+Alt+Del", "Press Ctrl+Alt+Del, then Cancel.")
+    blocks_it(l, s, a, via, "another user", "Switch to another user (or Win+L and Switch user), then back to this one.")
+    say("  ..  The display goes off. Move the mouse after three seconds.")
+    Stage.display_off()
+    outlives(l, s, a, via, "a display that is off", 3 * SECOND)
+    say("  ..  Reset the graphics driver within the next 15 seconds: Win+Ctrl+Shift+B; the screen goes black for a moment.")
+    outlives(l, s, a, via, "a GPU reset", 15 * SECOND)
+}
+
+/// Whether the step takes the picture away, viewers are told why, and it is back afterwards.
+fn blocks_it(l: Ledger, s: Stand, a: Audience, via: str, name: str, what: str)
+    needs { Stepping } {
+    say("  ..  $what")
+    a.catch_up(s.hub)
+    if !becomes("placeholder", PERSON_WITHIN) {
+        l.note(name, "nothing took the picture away within two minutes")
+        return
+    }
+    let is_drawn: bool = a.sees(s.hub, 5 * SECOND, { m => m is .Picture { .. } })
+    l.note("$name: viewers are told (${cast.win.session.Status.now().line("the picture")})", unless(is_drawn, "no picture says so"))
+    a.catch_up(s.hub)
+    let is_back: bool = becomes(via, PERSON_WITHIN)
+    l.note("$name: the picture is back", unless(is_back, "it is ${cast.win.session.Status.now().line("the picture")}"))
+    lives(l, s, a, name)
+}
+
+/// Whether the picture is alive `after` that long, whatever happened meanwhile.
+fn outlives(l: Ledger, s: Stand, a: Audience, via: str, name: str, after: u64)
+    needs { Stepping } {
+    std.time.sleep(std.time.nanos(after))
+    let is_back: bool = becomes(via, BACK_WITHIN)
+    l.note("$name: the picture is back", unless(is_back, "it is ${cast.win.session.Status.now().line("the picture")}"))
+    lives(l, s, a, name)
+}
+
+/// Whether what changes on the screen reaches a viewer: a window of its own shows something.
+fn lives(l: Ledger, s: Stand, a: Audience, name: str) needs { Stepping } {
+    a.catch_up(s.hub)
+    let win: u64 = Stage.window_open(
+        s.display.rect.left + AT.cast_signed(), s.display.rect.top + AT.cast_signed() + HIGH.cast_signed() + 16, WIDE, HIGH, 0)
+    let is_seen: bool = false
+    for n in 0..20u32 {
+        if win != 0 { let _ = Stage.window_show(win, blocks(n)) }
+        if a.sees(s.hub, SECOND / 2, { m => m is .Picture { .. } }) {
+            is_seen = true
+            break
+        }
+    }
+    if win != 0 { Stage.window_close(win) }
+    l.note("$name: what changes is sent", unless(is_seen, "nothing came within ten seconds"))
+}

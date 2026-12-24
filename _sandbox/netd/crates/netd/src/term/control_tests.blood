@@ -1,0 +1,83 @@
+namespace netd.term.control
+
+// tmux control-mode transcripts fed in the shapes a pipe delivers them: whole lines, half lines, several at once.
+fn fed(chunks: Vec<str>) -> Vec<Event> {
+    let parser: Parser = Parser.new()
+    let events: Vec<Event> = []
+    for chunk in chunks { parser.feed(chunk, mut events) }
+    events
+}
+
+fn reply(ok: bool, initial: bool, texts: Vec<str>) -> Event {
+    let lines: Vec<Vec<u8>> = []
+    for text in texts { lines.push(std.bytes.of_str(text)) }
+    .Reply { ok, initial, lines }
+}
+
+fn output(pane: str, bytes: str) -> Event { .Output { pane: pane.clone(), bytes: std.bytes.of_str(bytes) } }
+
+fn decoded(value: str) -> str { std.text.from_utf8_lossy(decode_output(value).view_of()) }
+
+test "octal escapes become bytes and everything else passes as the byte it is" {
+    assert decoded("\\033[31mred\\134\\015\\012hé") == "\x1b[31mred\\\r\nhé"
+    let bytes: Vec<u8> = [0xc3, 0xa9, 0xff, 0xff]
+    assert decode_output("\\303\\251\\377\\777") == bytes
+}
+
+test "a backslash not followed by three octal digits stays a backslash" {
+    assert decoded("a\\b\\12x\\8") == "a\\b\\12x\\8"
+    assert decoded("end\\01") == "end\\01" && decoded("\\") == "\\" && decoded("\\\\033") == "\\\x1b" && decoded("") == ""
+}
+
+test "the attach's reply is initial, a command's is not, and an error fails" {
+    assert fed([
+        "%begin 1788688249 476510 0\n%end 1788688249 476510 0\n",
+        "%begin 1788688250 476530 1\n%5 100x30\n%end 1788688250 476530 1\n",
+        "%begin 1788688253 476628 1\nparse error: unknown command: nope\n%error 1788688253 476628 1\n",
+    ]) == [reply(true, true, []), reply(true, false, ["%5 100x30"]), reply(false, false, ["parse error: unknown command: nope"])]
+}
+
+test "a line is a line however the pipe cuts it, and a split escape decodes whole" {
+    assert fed(["%outp", "ut %7 he\\03", "3[1mllo\n%exit\n"]) == [output("%7", "he\x1b[1mllo"), .Exit { reason: "" }]
+}
+
+test "inside a block only the matching stamp closes it" {
+    assert fed(["%begin 10 20 1\n%end 99 99 1\n%output %1 not-output\n%end 10 20 1\n"]) == [reply(true, false, ["%end 99 99 1", "%output %1 not-output"])]
+}
+
+test "notices carry their name and the rest, and the cc preamble is stripped" {
+    assert fed(["\x1bP1000p%begin 1 2 0\n%end 1 2 0\n%session-window-changed $$66 @1864\n%exit detached\n"])
+        == [reply(true, true, []), .Notice { name: "session-window-changed", args: "$$66 @1864" }, .Exit { reason: "detached" }]
+}
+
+test "an empty output payload is a line and unprefixed noise is skipped" {
+    assert fed(["stray noise\n%output %5 \n%output %5\n"]) == [output("%5", ""), output("%5", "")]
+}
+
+test "a stray end closes nothing and a line that is almost a block's is a notice" {
+    assert fed(["%end 1 2 1\n%begin 1 2\n%begin 1 x 0\n%\n"])
+        == [.Notice { name: "begin", args: "1 2" }, .Notice { name: "begin", args: "1 x 0" }, .Notice { name: "", args: "" }]
+}
+
+test "a line longer than any of tmux's is left out and the next one is read" {
+    let parser: Parser = Parser.new()
+    let events: Vec<Event> = []
+    let mebibyte: str = "x".repeat(1024 * 1024)
+    parser.feed("%output %1 ", mut events)
+    for i in 0..17 { parser.feed(mebibyte, mut events) }
+    assert parser.rest.is_empty()
+    parser.feed("\n%output %1 next\n", mut events)
+    assert events == [output("%1", "next")]
+}
+
+test "a reply longer than is kept loses its oldest lines, which are the history" {
+    let parser: Parser = Parser.new()
+    let events: Vec<Event> = []
+    parser.feed("%begin 1 2 1\n", mut events)
+    let row: str = "${"r".repeat(1024 * 1024)}\n"
+    for i in 0..70 { parser.feed(row, mut events) }
+    parser.feed("last\n%end 1 2 1\n", mut events)
+    assert events.len() == 1
+    let .Reply { lines, .. } = events[0] else { return assert false }
+    assert lines.len() >= 16 && lines.len() <= 33 && lines[lines.len() - 1].view_of() == std.bytes.of_str("last").view_of()
+}

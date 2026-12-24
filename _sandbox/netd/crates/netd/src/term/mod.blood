@@ -1,0 +1,218 @@
+/// Terminals, served by netd itself: `GET /system/terminal` upgrades onto a tmux session or a service's log, which Node authorizes
+/// with one question and never carries a byte of. A browser's socket is always a WebSocket: over TCP, or spoken by the editor itself
+/// on a WebTransport stream the edge relays as one HTTP/1.1 connection, which reaches here as the same upgrade.
+///
+/// Here is what decides: who may sit down, what a plan of Node's opens onto, what a socket is told and what its browser says. The
+/// sessions are `netd.term.hubs`. The WebSocket and the deflated messages are the event loop's (`_shared/reactor`).
+namespace netd.term
+
+/// Every route netd answers itself. The contract marks each `netd` (raw-routes.ts), and a test holds them equal.
+pub fn routes() -> Vec<str> { ["GET ${browser_wire.TERMINAL_PATH}"] }
+
+pub fn serves(method: str, path: str) -> bool { routes().contains("$method $path") }
+
+/// A per-sandbox bound, not a quota. 1013 sends the browser to its usual backoff.
+const TERMINALS_MOST: u64 = 32
+
+/// Large enough to carry a burst whole, small enough that one frame never holds the socket long.
+pub const FRAME_MOST: u64 = 256 * 1024
+
+/// A paste arrives as one message. Past this it is not a paste.
+priv const MESSAGE_MOST: u64 = 16 * 1024 * 1024
+
+/// The socket's liveness is the client's: the editor pings every 30 s (`TerminalClientMessage.Ping`) and calls the socket stale after
+/// 90 s without a frame. netd answers and listens: a client silent for 45 s is sent a WebSocket ping, which any client's stack answers
+/// by itself, so one that never pings (not the editor) is still heard from, and one silent for 90 s is gone, as a half-open TCP
+/// connection never says.
+pub fn options() -> reactor.ws.Options {
+    reactor.ws.Options {
+        message_bytes: MESSAGE_MOST,
+        pings: .WhenQuiet { span: 45 * netd.span.SECOND },
+        dead_after: 90 * netd.span.SECOND,
+        // What a closing socket's last frames get to leave before the stream is dropped under them.
+        close_patience: netd.span.SECOND,
+    }
+}
+
+/// Whether the browser opened the socket out of sight (`away=1`): its grid then bounds the shared one only once it shows the pane, or
+/// while nothing else has sized it.
+pub fn away(query: str) -> bool { query.split("&").contains("away=1") }
+
+/// The browser's grid from `?cols=&rows=`, 80x24 where either is missing or unreadable.
+pub fn size_of(query: str) -> netd.term.outbox.Grid {
+    let size: netd.term.outbox.Grid = netd.term.outbox.Grid { cols: 80, rows: 24 }
+    for pair in query.split("&") {
+        if netd.names.after(pair, "cols=") is .Some(value) && cells(value) is .Some(cols) { size.cols = cols }
+        if netd.names.after(pair, "rows=") is .Some(value) && cells(value) is .Some(rows) { size.rows = rows }
+    }
+    size
+}
+
+priv fn cells(value: str) -> Option<u16> {
+    let count: u64 = netd.files.count(value)?
+    if count == 0 || count > 65535 { .None } else { .Some(count.to_u16()) }
+}
+
+/// The last words of a socket. A `code` of 1005 is a close frame that says nothing.
+@derive(Eq, Show)
+pub struct Close { pub code: u16, pub reason: str }
+
+/// What Node's plan for a socket comes to.
+@derive(Eq, Show)
+pub enum Feed {
+    /// Nothing is attached: `text` is said, when there is one, and then the socket is closed.
+    Over {
+        text: Option<str>
+        close: Close
+    }
+    /// The session, and what follows `tmux -C` for it.
+    Session {
+        session: str
+        arguments: Vec<str>
+    }
+    /// A log, followed by this command.
+    Log { command: Vec<str> }
+}
+
+pub fn feed_of(plan: netd_wire.TerminalPlan) -> Feed {
+    match plan {
+        .Refused { code, reason } => .Over { text: .None, close: Close { code, reason: reason.clone() } },
+        .Exit { code, reason } => .Over { text: .Some(exit(netd.term.outbox.End { code, reason: reason.clone() })), close: Close { code: 1000, reason: "" } },
+        .Session { name, create_in } => .Session { session: name.clone(), arguments: tmux_arguments(name, create_in) },
+        .Tail { path } => .Log { command: ["tail", "-n", "+1", "-F", "--", path.clone()] },
+    }
+}
+
+/// `new-session -A` both creates a session and reattaches one that exists, `-c` setting the working directory only on creation. A
+/// session with nowhere to be created in is only attached, `=` naming it exactly.
+priv fn tmux_arguments(name: str, create_in: Option<str>) -> Vec<str> {
+    if create_in is .Some(dir) { ["new-session", "-A", "-s", name.clone(), "-c", dir.clone()] } else { ["attach-session", "-t", "=$name"] }
+}
+
+/// A tmux command line that works from within a tmux too: with $TMUX in netd's own environment tmux would refuse to attach as nested,
+/// and a control client is not nesting.
+pub fn unnested(line: Vec<str>) -> Vec<str> needs { std.sys.Env } {
+    if std.sys.Env.var("TMUX") is .None { return line.clone() }
+    let freed: Vec<str> = ["env", "-u", "TMUX"]
+    for word in line { freed.push(word.clone()) }
+    freed
+}
+
+/// A session's control client, from what its plan came to.
+pub fn control(arguments: Vec<str>) -> Vec<str> needs { std.sys.Env } {
+    let line: Vec<str> = ["tmux", "-C"]
+    for argument in arguments { line.push(argument.clone()) }
+    unnested(line)
+}
+
+/// Said when all seats are taken.
+pub fn full() -> Close { Close { code: 1013, reason: "too many terminals" } }
+
+/// Said to a member whose authorization ended.
+pub fn revoked() -> Close { Close { code: 1008, reason: "authorization revoked" } }
+
+/// The one after a session's or a log's end has been told.
+pub fn over() -> Close { Close { code: 1005, reason: "" } }
+
+/// What a socket says before any pane byte: that its binary messages are deflated, when its browser asked for that, then which
+/// queries the pane's terminal answers itself, on a session's socket when tmux could be asked.
+pub fn opening(deflate: bool, answers: Option<Vec<str>>) -> Vec<str> {
+    let said: Vec<str> = []
+    if deflate { said.push(jsonx.encode(browser_wire.TerminalServerMessage.Deflate)) }
+    if answers is .Some(queries) { said.push(jsonx.encode(browser_wire.TerminalServerMessage.Answers { queries: queries.clone() })) }
+    said
+}
+
+pub fn grid(at: netd.term.outbox.Grid) -> str { jsonx.encode(browser_wire.TerminalServerMessage.Grid { cols: at.cols, rows: at.rows }) }
+
+pub fn exit(end: netd.term.outbox.End) -> str {
+    jsonx.encode(browser_wire.TerminalServerMessage.Exit { code: end.code, reason: if end.reason.is_empty() { .None } else { .Some(end.reason.clone()) } })
+}
+
+/// A log as a terminal draws it, each `\n` turned into `\r\n`.
+pub fn drawn(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(bytes.len() + 64)
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end: u64 = std.bytes.find_byte(bytes, at, bytes.len(), '\n')
+        out.push_bytes(bytes[at..end])
+        if end < bytes.len() { out.push_bytes("\r\n") }
+        at = end + 1
+    }
+    out
+}
+
+/// What a browser said, as far as anything is done about it.
+@derive(Eq, Show)
+pub enum Heard {
+    Input(Vec<u8>)
+    Resize(netd.term.outbox.Grid)
+    Away
+    /// It asked whether anybody is there: this is said back.
+    Reply(str)
+    Nothing
+}
+
+priv struct Open {
+    id: u64
+    member: Option<str>
+    revoked: bool
+}
+
+/// Every open terminal socket, by the member whose ticket opened it.
+pub struct Terminals {
+    priv open: Vec<Open> = []
+    priv made: u64 = 0
+}
+
+pub fn Terminals.new() -> Terminals { Terminals {} }
+
+/// A place for one more socket, or None when there is none left (`full`). Its number also names the viewer it is to its hub.
+pub fn Terminals.sit(mut t: Terminals, member: Option<str>) -> Option<u64> {
+    if t.open.len() >= TERMINALS_MOST { return .None }
+    t.made += 1
+    t.open.push(Open { id: t.made, member: member.clone(), revoked: false })
+    .Some(t.made)
+}
+
+/// The socket is gone, however it ended.
+pub fn Terminals.leave(mut t: Terminals, id: u64) {
+    for i in 0..t.open.len() {
+        if t.open[i].id == id {
+            let _ = try t.open.swap_remove(i)
+            return
+        }
+    }
+}
+
+/// Ends the member's terminals, or every member's when none is named: these sockets are to be closed now (`revoked`), whatever is
+/// still waiting to be sent to them. The owner's have no member and stay.
+pub fn Terminals.revoke(mut t: Terminals, member: Option<str>) -> Vec<u64> {
+    let ended: Vec<u64> = []
+    for i in 0..t.open.len() {
+        let named: bool = t.open[i].member is .Some(_) && (member is .None || t.open[i].member == member)
+        if named && !t.open[i].revoked {
+            ended.push(t.open[i].id)
+            t.open[i].revoked = true
+        }
+    }
+    ended
+}
+
+/// What a socket's browser said in a text message. Nothing it says after its authorization ended reaches the pane, though it was sent
+/// before.
+pub fn Terminals.heard(t: Terminals, id: u64, message: [u8]) -> Heard {
+    let sits: bool = false
+    for open in t.open { if open.id == id && !open.revoked { sits = true } }
+    if !sits { return .Nothing }
+    let said: Option<browser_wire.TerminalClientMessage> = (try jsonx.decode<browser_wire.TerminalClientMessage>(message)).ok()
+    match said {
+        .Some(.Input { data }) => .Input(std.bytes.of_str(data)),
+        .Some(.Resize { cols, rows }) => if cols > 0 && rows > 0 { .Resize(netd.term.outbox.Grid { cols, rows }) } else { .Nothing },
+        .Some(.Away) => .Away,
+        .Some(.Ping) => .Reply(jsonx.encode(browser_wire.TerminalServerMessage.Pong)),
+        // A connected computer's terminal takes a token (this one was opened with a ticket) and a force quit (the sandbox's own tabs
+        // force quit through the daemon, `system.forceQuitTerminal`, which reads the pane's foreground group off tmux).
+        _ => .Nothing,
+    }
+}

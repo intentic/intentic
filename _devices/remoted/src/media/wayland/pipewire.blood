@@ -1,0 +1,492 @@
+/// A screen-cast stream from PipeWire, as the engine's screen. libpipewire is opened at run time (shim/cast_linux.c), so
+/// remoted runs where it is not installed.
+///
+/// The compositor sends a buffer in shared memory for each picture, with what changed in it. The rows that did are copied into
+/// the picture here, those that are the same being left out of the damage. The cursor comes beside the picture and is sent to
+/// viewers as its shape and place, so it is never baked into what is encoded.
+namespace remoted.media.wayland.pipewire
+
+/// The shim. A program's `main` provides it.
+pub shareable extern service Native {
+    priv fn load(mut said: [u8]) -> i32 = "itr_cast_load";
+    priv fn open(fd: i32, node: u32, formats: [u8], mut said: [u8]) -> Option<std.ffi.MutPtr<u8>> = "itr_cast_open";
+    priv fn free(c: std.ffi.MutPtr<u8>) = "itr_cast_free";
+    priv fn bell(c: std.ffi.MutPtr<u8>) -> i32 = "itr_cast_bell";
+    priv fn heard(c: std.ffi.MutPtr<u8>) = "itr_cast_heard";
+    priv fn state(c: std.ffi.MutPtr<u8>, mut said: [u8]) -> i32 = "itr_cast_state";
+    priv fn format(c: std.ffi.MutPtr<u8>, mut pod: [u8]) -> i64 = "itr_cast_format";
+    priv fn answer(c: std.ffi.MutPtr<u8>, pods: [u8], sizes: [u32]) = "itr_cast_answer";
+    priv fn since(c: std.ffi.MutPtr<u8>) -> u64 = "itr_cast_since";
+    priv fn damage(c: std.ffi.MutPtr<u8>, mut regions: [i32]) -> i64 = "itr_cast_damage";
+    priv fn cursor(c: std.ffi.MutPtr<u8>, mut to: [u8]) -> u64 = "itr_cast_cursor";
+    priv fn rows(c: std.ffi.MutPtr<u8>, width: u32, height: u32, area: [u32], order: u32, mut picture: [u8], mut runs: [u32]) -> i64 = "itr_cast_rows";
+    priv fn row(from: [u8], order: u32, mut to: [u8]) -> i32 = "itr_cast_row";
+}
+
+pub bundle System = { Native, std.sys.Poll, std.sys.Clock, std.Log }
+
+const HERE: str = "remoted::media::linux::wayland::pipewire"
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// How long the first picture is waited for.
+priv const PICTURE_PATIENCE: u64 = 10 * SECOND
+
+/// How often that wait looks whether the screen is still wanted.
+priv const LOOK: u64 = SECOND / 4
+
+/// A cast smaller than this is no screen to watch, and a larger one was not asked for.
+priv const SMALLEST: u32 = 16
+priv const LARGEST: u32 = 16_384
+
+/// The largest cursor, a side.
+priv const CURSOR_SIDE: u32 = 1024
+
+/// How many regions of damage, and runs of changed rows in one, are told apart.
+priv const REGIONS: u64 = 64
+priv const RUNS: u64 = 64
+
+/// What a call to the shim has to say, a text that ends in a NUL.
+priv const SAID: u64 = 512
+
+priv fn text_of(said: [u8]) -> str { std.text.from_utf8_lossy(said[..std.bytes.find_byte(said, 0, said.len(), 0)]) }
+
+/// PipeWire's version, or why it cannot be used here.
+pub fn available() -> std.Result<str, str> needs { Native } {
+    let said: Vec<u8> = Vec.filled(SAID, 0u8)
+    if Native.load(mut said) == 1 { .Ok(text_of(said)) } else { .Err(text_of(said)) }
+}
+
+// What is negotiated.
+
+/// The pixels of a format: where blue, green and red are among their four bytes, a byte each from the lowest.
+fn order_of(format: u32) -> Option<u32> {
+    match format {
+        remoted.media.wayland.pod.VIDEO_FORMAT_BGRX | remoted.media.wayland.pod.VIDEO_FORMAT_BGRA => .Some(0x020100),
+        remoted.media.wayland.pod.VIDEO_FORMAT_RGBX | remoted.media.wayland.pod.VIDEO_FORMAT_RGBA => .Some(0x000102),
+        remoted.media.wayland.pod.VIDEO_FORMAT_XRGB | remoted.media.wayland.pod.VIDEO_FORMAT_ARGB => .Some(0x010203),
+        remoted.media.wayland.pod.VIDEO_FORMAT_XBGR | remoted.media.wayland.pod.VIDEO_FORMAT_ABGR => .Some(0x030201),
+        _ => .None,
+    }
+}
+
+/// The formats remoted takes: 32-bit RGB in any order, in shared memory, of any size and rate.
+fn formats() -> std.bytes.Bytes {
+    let kinds: [u32; 8] = [
+        remoted.media.wayland.pod.VIDEO_FORMAT_BGRX, remoted.media.wayland.pod.VIDEO_FORMAT_BGRA, remoted.media.wayland.pod.VIDEO_FORMAT_RGBX,
+        remoted.media.wayland.pod.VIDEO_FORMAT_RGBA, remoted.media.wayland.pod.VIDEO_FORMAT_XRGB, remoted.media.wayland.pod.VIDEO_FORMAT_XBGR,
+        remoted.media.wayland.pod.VIDEO_FORMAT_ARGB, remoted.media.wayland.pod.VIDEO_FORMAT_ABGR,
+    ]
+    // The default, then all of them.
+    let of: Vec<remoted.media.wayland.pod.Value> = [.Id(kinds[0])]
+    for kind in kinds { of.push(.Id(kind)) }
+    remoted.media.wayland.pod.object(remoted.media.wayland.pod.OBJECT_FORMAT, remoted.media.wayland.pod.PARAM_ENUM_FORMAT, [
+        remoted.media.wayland.pod.one(remoted.media.wayland.pod.FORMAT_MEDIA_TYPE, .Id(remoted.media.wayland.pod.MEDIA_TYPE_VIDEO)),
+        remoted.media.wayland.pod.one(remoted.media.wayland.pod.FORMAT_MEDIA_SUBTYPE, .Id(remoted.media.wayland.pod.MEDIA_SUBTYPE_RAW)),
+        remoted.media.wayland.pod.choice(remoted.media.wayland.pod.FORMAT_VIDEO_FORMAT, remoted.media.wayland.pod.CHOICE_ENUM, move of),
+        remoted.media.wayland.pod.choice(
+            remoted.media.wayland.pod.FORMAT_VIDEO_SIZE, remoted.media.wayland.pod.CHOICE_RANGE, [.Rect(1920, 1080), .Rect(1, 1), .Rect(LARGEST, LARGEST)],
+        ),
+        remoted.media.wayland.pod.choice(
+            remoted.media.wayland.pod.FORMAT_VIDEO_FRAMERATE, remoted.media.wayland.pod.CHOICE_RANGE, [.Fraction(60, 1), .Fraction(0, 1), .Fraction(360, 1)],
+        ),
+    ])
+}
+
+/// How the pictures of a stream are laid out.
+@derive(Copy, Eq, Show)
+struct Layout { width: u32, height: u32, order: u32 }
+
+/// What a stream's format comes to, or why it is none to show.
+fn layout_of(format: u32, width: u32, height: u32) -> std.Result<Layout, str> {
+    if width < SMALLEST || height < SMALLEST || width > LARGEST || height > LARGEST { return .Err("the screen cast is ${width}x$height") }
+    match order_of(format) {
+        .Some(order) => .Ok(Layout { width, height, order }),
+        .None => .Err("the screen cast has pixels of the format $format, which was not asked for"),
+    }
+}
+
+/// Once the format is settled: buffers in shared memory of the picture's size, and what is to come with each.
+fn buffers(of: Layout) -> Vec<std.bytes.Bytes> {
+    let stride: i32 = of.width.to_i32() * 4
+    let in_memory: i32 = ((1u32 << remoted.media.wayland.pod.DATA_MEM_FD) | (1u32 << remoted.media.wayland.pod.DATA_MEM_PTR)).to_i32()
+    [
+        remoted.media.wayland.pod.object(remoted.media.wayland.pod.OBJECT_PARAM_BUFFERS, remoted.media.wayland.pod.PARAM_BUFFERS, [
+            remoted.media.wayland.pod.choice(
+                remoted.media.wayland.pod.BUFFERS_BUFFERS, remoted.media.wayland.pod.CHOICE_RANGE, [.Int(4), .Int(2), .Int(16)],
+            ),
+            remoted.media.wayland.pod.one(remoted.media.wayland.pod.BUFFERS_BLOCKS, .Int(1)),
+            remoted.media.wayland.pod.one(remoted.media.wayland.pod.BUFFERS_SIZE, .Int(stride * of.height.to_i32())),
+            remoted.media.wayland.pod.one(remoted.media.wayland.pod.BUFFERS_STRIDE, .Int(stride)),
+            remoted.media.wayland.pod.choice(
+                remoted.media.wayland.pod.BUFFERS_DATA_TYPE, remoted.media.wayland.pod.CHOICE_FLAGS, [.Int(in_memory)],
+            ),
+        ]),
+        meta(remoted.media.wayland.pod.META_HEADER, [32]),
+        meta(remoted.media.wayland.pod.META_VIDEO_DAMAGE, [16 * 16, 16, 16 * 16]),
+        // Mutter offers 384x384 and nothing else, others less: the range takes any of them.
+        meta(remoted.media.wayland.pod.META_CURSOR, [cursor_bytes(64), cursor_bytes(1), cursor_bytes(CURSOR_SIDE.to_i32())]),
+    ]
+}
+
+/// Asks for metadata of the type `kind`, of one size, or of a default, a least and a greatest one.
+priv fn meta(kind: u32, sizes: [i32]) -> std.bytes.Bytes {
+    let size: remoted.media.wayland.pod.Property = if sizes.len() == 1 {
+        remoted.media.wayland.pod.one(remoted.media.wayland.pod.META_SIZE, .Int(sizes[0]))
+    } else {
+        remoted.media.wayland.pod.choice(
+            remoted.media.wayland.pod.META_SIZE, remoted.media.wayland.pod.CHOICE_RANGE, [remoted.media.wayland.pod.Value.Int(n) for n in sizes],
+        )
+    }
+    remoted.media.wayland.pod.object(remoted.media.wayland.pod.OBJECT_PARAM_META, remoted.media.wayland.pod.PARAM_META, [
+        remoted.media.wayland.pod.one(remoted.media.wayland.pod.META_TYPE, .Id(kind)), move size,
+    ])
+}
+
+/// The metadata of a cursor: where it is, what its bitmap is like, and the bitmap.
+priv const CURSOR_HEAD: u64 = 28
+priv const BITMAP_HEAD: u64 = 20
+
+priv fn cursor_bytes(side: i32) -> i32 { (CURSOR_HEAD + BITMAP_HEAD).to_i32() + side * side * 4 }
+
+// The cursor.
+
+/// What a cursor's metadata says.
+enum Pointer {
+    /// There is none in the picture.
+    Hidden
+    /// It is at a place, and looks as it did.
+    At { x: i32, y: i32 }
+    /// It is at a place and has a shape, an empty one when an application hides it.
+    Shaped { x: i32, y: i32, shape: cast.clipboard.Shape }
+    Unread
+}
+
+@overflow(wrap)
+priv fn i32_at(bytes: [u8], at: u64) -> i32 { (remoted.media.wayland.pod.u32_at(bytes, at) ?? 0).to_i32() }
+
+fn pointer_of(bytes: [u8]) -> Pointer {
+    if bytes.len() < CURSOR_HEAD { return .Unread }
+    if remoted.media.wayland.pod.u32_at(bytes, 0) == .Some(0) { return .Hidden }
+    let (x, y): (i32, i32) = (i32_at(bytes, 8), i32_at(bytes, 12))
+    let bitmap: u64 = (remoted.media.wayland.pod.u32_at(bytes, 24) ?? 0).to_u64()
+    if bitmap < CURSOR_HEAD || bitmap + BITMAP_HEAD > bytes.len() { return .At { x, y } }
+    let format: u32 = remoted.media.wayland.pod.u32_at(bytes, bitmap) ?? 0
+    let width: u32 = remoted.media.wayland.pod.u32_at(bytes, bitmap + 4) ?? 0
+    let height: u32 = remoted.media.wayland.pod.u32_at(bytes, bitmap + 8) ?? 0
+    if width == 0 || height == 0 { return .Shaped { x, y, shape: cast.clipboard.Shape { width: 0, height: 0, rgba: [], hot_x: 0, hot_y: 0 } } }
+    if width > CURSOR_SIDE || height > CURSOR_SIDE { return .At { x, y } }
+    let row: u64 = width.to_u64() * 4
+    let said: i32 = i32_at(bytes, bitmap + 12)
+    let stride: u64 = if said > 0 { said.to_u64() } else { row }
+    let start: u64 = bitmap + (remoted.media.wayland.pod.u32_at(bytes, bitmap + 16) ?? 0).to_u64()
+    if start + stride * (height.to_u64() - 1) + row > bytes.len() { return .At { x, y } }
+    // Where red, green, blue and alpha are.
+    let places: [u64; 4] = match format {
+        remoted.media.wayland.pod.VIDEO_FORMAT_BGRA | remoted.media.wayland.pod.VIDEO_FORMAT_BGRX => [2, 1, 0, 3],
+        remoted.media.wayland.pod.VIDEO_FORMAT_ARGB | remoted.media.wayland.pod.VIDEO_FORMAT_XRGB => [1, 2, 3, 0],
+        remoted.media.wayland.pod.VIDEO_FORMAT_ABGR | remoted.media.wayland.pod.VIDEO_FORMAT_XBGR => [3, 2, 1, 0],
+        _ => [0, 1, 2, 3],
+    }
+    let rgba: Vec<u8> = Vec.with_capacity(row * height.to_u64())
+    for line in 0..height.to_u64() {
+        for i in 0..width.to_u64() {
+            let at: u64 = start + line * stride + i * 4
+            for place in places { rgba.push(bytes[at + place]) }
+        }
+    }
+    let (hot_x, hot_y): (i32, i32) = (i32_at(bytes, 16), i32_at(bytes, 20))
+    .Shaped { x, y, shape: cast.clipboard.Shape { width, height, rgba, hot_x: std.num.max(hot_x, 0).to_u32(), hot_y: std.num.max(hot_y, 0).to_u32() } }
+}
+
+priv fn no_cursor() -> browser_wire.MediaCursor {
+    cast.clipboard.cursor(cast.clipboard.Shape { width: 0, height: 0, rgba: [], hot_x: 0, hot_y: 0 }, .Some("none"))
+}
+
+// The stream.
+
+/// A stream of one PipeWire node.
+pub linear struct Stream {
+    native: std.ffi.MutPtr<u8>
+    poller: std.sys.Poller
+    layout: Option<Layout> = .None
+    /// The picture, `layout.width` pixels of BGRX a row.
+    pixels: Vec<u8> = []
+    /// The picture is not laid out as it was when the screen was opened.
+    is_other: bool = false
+    /// Something of the picture was missed: all of it is looked at the next time.
+    is_stale: bool = true
+    is_streaming: bool = false
+    /// The cursor's shape as it last was, and whether viewers were told that there is none.
+    shape: Option<browser_wire.MediaCursor> = .None
+    is_hidden: bool = false
+    room: Vec<u8>
+}
+
+/// Connects to the PipeWire remote `fd` and starts to receive the node.
+pub fn Stream.open(move fd: remoted.media.wayland.bus.Handed, node: u32) -> std.Result<Stream, str> needs { System, remoted.media.wayland.bus.Native } {
+    let opened: std.Result<std.sys.Poller, std.sys.IoError> = try std.sys.Poll.open()
+    let poller: std.sys.Poller = match move opened {
+        .Ok(p) => move p,
+        .Err(e) => {
+            fd.close()
+            return .Err("a poller: ${e.kind.message()}")
+        },
+    }
+    let said: Vec<u8> = Vec.filled(SAID, 0u8)
+    let .Some(native) = Native.open(fd.take(), node, formats(), mut said) else {
+        close_poller(move poller)
+        return .Err(text_of(said))
+    }
+    let s: Stream = Stream { native, poller: move poller, room: Vec.filled(16 * 1024, 0u8) }
+    if (try s.watch_bell()).err() is .Some(e) {
+        s.free()
+        return .Err("a poller: ${e.kind.message()}")
+    }
+    .Ok(move s)
+}
+
+priv fn Stream.watch_bell(mut s: Stream) needs { System } fails { std.sys.IoError } {
+    std.sys.Poll.register(mut s.poller, Native.bell(s.native), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+}
+
+priv fn close_poller(move p: std.sys.Poller) needs { std.sys.Poll } { let _ = try std.sys.Poll.close(mut p) }
+
+pub fn Stream.free(move s: Stream) needs { System } {
+    let Stream { native, poller, .. } = move s
+    close_poller(move poller)
+    Native.free(native)
+}
+
+priv fn broken(why: str) -> cast.capture.ScreenError { .Broken { why: why.clone() } }
+
+/// Takes in what PipeWire had to say of the stream itself.
+priv fn Stream.heed(mut s: Stream) needs { System } fails { cast.capture.ScreenError } {
+    Native.heard(s.native)
+    let said: Vec<u8> = Vec.filled(SAID, 0u8)
+    let state: i32 = Native.state(s.native, mut said)
+    if state < 0 {
+        let why: str = text_of(said)
+        remoted.log.info(HERE, "pipewire: $why")
+        fail broken(why)
+    }
+    if state > 0 && !s.is_streaming {
+        s.is_streaming = true
+        remoted.log.info(HERE, "pipewire: streaming")
+    }
+    let length: i64 = Native.format(s.native, mut s.room)
+    if length == 0 { return }
+    s.settle(if length < 0 { [] } else { std.slice.to_vec(s.room[..length.to_u64()]) })?
+}
+
+/// Answers the format the compositor chose.
+priv fn Stream.settle(mut s: Stream, pod: Vec<u8>) needs { System } fails { cast.capture.ScreenError } {
+    let format: u32 = 0
+    let size: (u32, u32) = (0, 0)
+    for read in remoted.media.wayland.pod.properties(pod) {
+        if read.key == remoted.media.wayland.pod.FORMAT_VIDEO_FORMAT { format = read.number() ?? 0 }
+        if read.key == remoted.media.wayland.pod.FORMAT_VIDEO_SIZE { size = read.pair() ?? (0, 0) }
+        if read.key == remoted.media.wayland.pod.FORMAT_VIDEO_MODIFIER { remoted.log.info(HERE, "pipewire: the compositor offers DMA-BUF only") }
+    }
+    let (width, height): (u32, u32) = size
+    remoted.log.info(HERE, "pipewire: ${width}x$height, format $format")
+    let of: Layout = match layout_of(format, width, height) {
+        .Ok(of) => of,
+        .Err(why) => {
+            Native.answer(s.native, [], [])
+            fail broken(why)
+        },
+    }
+    let all: std.bytes.Bytes = std.bytes.Bytes.new()
+    let sizes: Vec<u32> = []
+    for one in buffers(of) {
+        sizes.push(one.len().to_u32())
+        all.push_bytes(one)
+    }
+    if s.layout != .Some(of) {
+        s.layout = .Some(of)
+        s.pixels = Vec.filled(of.width.to_u64() * of.height.to_u64() * 4, 0u8)
+        s.is_other = true
+    }
+    s.is_stale = true
+    Native.answer(s.native, all, sizes)
+}
+
+/// Copies the rows of `area` that changed. None when there is no picture to copy from.
+priv fn Stream.copy_rows(mut s: Stream, area: cast.geometry.Area) -> Option<Vec<cast.geometry.Area>> needs { System } {
+    let of: Layout = s.layout?
+    let runs: Vec<u32> = Vec.filled(RUNS * 2, 0u32)
+    let count: i64 = Native.rows(s.native, of.width, of.height, [area.x0, area.y0, area.x1, area.y1], of.order, mut s.pixels, mut runs)
+    if count < 0 { return .None }
+    .Some([cast.geometry.Area { x0: area.x0, y0: runs[2 * i], x1: area.x1, y1: runs[2 * i + 1] } for i in 0..count.to_u64()])
+}
+
+/// Waits until PipeWire rings, for a moment.
+priv fn Stream.rest(mut s: Stream) needs { System } {
+    let events: Vec<std.sys.PollEvent> = []
+    let _ = try std.sys.Poll.wait(mut s.poller, mut events, .Some(LOOK))
+}
+
+/// Opens the screen once the stream has a picture. Its size.
+priv fn Stream.begin(mut s: Stream, hub: cast.hub.Hub) -> cast.geometry.Size needs { System } fails { cast.capture.ScreenError } {
+    let until: u64 = std.sys.Clock.now() + PICTURE_PATIENCE
+    while true {
+        s.heed()?
+        if s.layout is .Some(of) {
+            let regions: Vec<i32> = Vec.filled(REGIONS * 4, 0i32)
+            let _ = Native.damage(s.native, mut regions)
+            if s.copy_rows(cast.geometry.Area { x0: 0, y0: 0, x1: of.width, y1: of.height }) is .Some(_) {
+                s.is_other = false
+                s.is_stale = false
+                return cast.geometry.Size { w: of.width & ~1u32, h: of.height & ~1u32 }
+            }
+        }
+        if hub.is_stopped() { fail broken("it is no longer wanted") }
+        if std.sys.Clock.now() >= until { fail broken("the screen cast sent no picture") }
+        s.rest()
+    }
+    fail broken("the screen cast sent no picture")
+}
+
+/// Brings the picture up to date.
+priv fn Stream.follow(mut s: Stream, mut damage: cast.capture.Damage, hub: cast.hub.Hub) -> cast.capture.Pumped needs { System } fails { cast.capture.ScreenError } {
+    s.heed()?
+    s.follow_cursor(hub)
+    if s.is_other { return .Reopen }
+    let .Some(of) = s.layout else { return .Same }
+    let since: u64 = Native.since(s.native)
+    let regions: Vec<i32> = Vec.filled(REGIONS * 4, 0i32)
+    let count: i64 = Native.damage(s.native, mut regions)
+    if count == 0 { return .Same }
+    let areas: Vec<cast.geometry.Area> = if count < 0 || s.is_stale { [whole(of)] } else { areas_in(regions[..count.to_u64() * 4], of) }
+    s.is_stale = false
+    for area in areas {
+        let .Some(changed) = s.copy_rows(area) else {
+            s.is_stale = true
+            return .Same
+        }
+        for one in changed { damage.add(one, if since == 0 { std.sys.Clock.now() } else { since }) }
+    }
+    .Same
+}
+
+priv fn whole(of: Layout) -> cast.geometry.Area { cast.geometry.Area { x0: 0, y0: 0, x1: of.width, y1: of.height } }
+
+/// The parts of the picture that regions of damage cover: each its place, and its size, which has no sign.
+@overflow(wrap)
+fn areas_in(regions: [i32], of: Layout) -> Vec<cast.geometry.Area> {
+    let out: Vec<cast.geometry.Area> = []
+    for i in 0..regions.len() / 4 {
+        let (x, y): (i64, i64) = (regions[i * 4].to_i64(), regions[i * 4 + 1].to_i64())
+        let (right, low): (i64, i64) = (x + regions[i * 4 + 2].to_u32().to_i64(), y + regions[i * 4 + 3].to_u32().to_i64())
+        let area: cast.geometry.Area = cast.geometry.Area {
+            x0: within(x, of.width), y0: within(y, of.height), x1: within(right, of.width), y1: within(low, of.height),
+        }
+        if area.x0 < area.x1 && area.y0 < area.y1 { out.push(area) }
+    }
+    out
+}
+
+priv fn within(at: i64, end: u32) -> u32 { std.num.clamp(at, 0i64, end.to_i64()).to_u32() }
+
+/// Tells viewers where the cursor is and what it looks like.
+priv fn Stream.follow_cursor(mut s: Stream, hub: cast.hub.Hub) needs { System } {
+    while true {
+        let length: u64 = Native.cursor(s.native, mut s.room)
+        if length == 0 { return }
+        if length > s.room.len() {
+            s.room = Vec.filled(length, 0u8)
+            continue
+        }
+        match pointer_of(s.room[..length]) {
+            .Hidden => if !s.is_hidden {
+                s.is_hidden = true
+                hub.set_cursor(no_cursor())
+            },
+            .At { x, y } => {
+                hub.pointer_at(x, y)
+                if s.is_hidden && s.shape is .Some(shape) { hub.set_cursor(shape) }
+                s.is_hidden = false
+            },
+            .Shaped { x, y, shape } => {
+                hub.pointer_at(x, y)
+                let now: browser_wire.MediaCursor = if shape.width == 0 { no_cursor() } else { cast.clipboard.cursor(shape, .None) }
+                hub.set_cursor(now)
+                s.shape = .Some(now)
+                s.is_hidden = false
+            },
+            .Unread => {},
+        }
+    }
+}
+
+// The screen.
+
+/// The stream as the engine's screen. `size` is told how large the picture is, each time it is opened. Once `ended` says why
+/// the session `number` is over the screen is too; whoever says so wakes who is in `watching`.
+pub layer Screen(
+    move stream: Stream, hub: cast.hub.Hub, size: std.sync.Mutex<Option<cast.geometry.Size>>, number: u64, ended: std.sync.Mutex<Option<(u64, str)>>,
+    watching: std.sync.Mutex<Vec<std.sys.Waker>>,
+): cast.capture.Screen needs { System, cast.convert.Convert, std.tasks.Tasks } {
+    // Out of its place while a call uses it: only the capture's task calls, one call at a time.
+    let held: std.sync.Mutex<Option<Stream>> = in_place(move stream)
+    defer end(move held)
+
+    fn open(_crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> cast.capture.Opened fails { cast.capture.ScreenError } {
+        watching.with({ mut all => all.push_linear(news.share()) })
+        let .Some(s) = out(held) else { fail gone() }
+        let begun: std.Result<cast.geometry.Size, cast.capture.ScreenError> = try s.begin(hub)
+        let bell: i32 = Native.bell(s.native)
+        back(held, move s)
+        let now: cast.geometry.Size = begun?
+        size.with({ mut at => at = .Some(now) })
+        cast.capture.Opened {
+            area: cast.geometry.Rect { x: 0, y: 0, w: now.w, h: now.h }, screen: now, cropped: false, formats: [.I420, .Bgra], ready: .Some(bell),
+        }
+    }
+    fn pump(mut damage: cast.capture.Damage) -> cast.capture.Pumped fails { cast.capture.ScreenError } {
+        let why: Option<str> = ended.with({ mut e => if e is .Some((over, why)) && over == number { .Some(why.clone()) } else { .None } })
+        if why is .Some(w) { fail broken(w) }
+        let .Some(s) = out(held) else { fail gone() }
+        let done: std.Result<cast.capture.Pumped, cast.capture.ScreenError> = try s.follow(mut damage, hub)
+        back(held, move s)
+        done?
+    }
+    fn new_frame(format: cast.frame.Format) -> cast.frame.Frame fails { cast.capture.ScreenError } {
+        let seen: Option<cast.geometry.Size> = size.with({ mut at => at })
+        let now: cast.geometry.Size = seen ?? cast.geometry.Size { w: 2, h: 2 }
+        let .Some(frame) = cast.frame.Frame.in_memory(format, now.w, now.h) else { fail broken("a screen cast makes no native frames") }
+        move frame
+    }
+    fn fill(mut frame: cast.frame.Frame, band: cast.geometry.Band, threads: u64) fails { cast.capture.ScreenError } {
+        let .Some(s) = out(held) else { fail gone() }
+        let done: std.Result<(), cast.capture.ScreenError> = try frame.fill_from(s.pixels, s.stride(), band, threads)
+        back(held, move s)
+        done?
+    }
+    fn copy(rect: cast.geometry.Rect) -> Vec<u8> fails { cast.capture.ScreenError } {
+        let .Some(s) = out(held) else { fail gone() }
+        let pixels: Vec<u8> = cast.capture.copy_out(s.pixels, s.stride(), rect)
+        back(held, move s)
+        pixels
+    }
+    fn close() {}
+}
+
+priv fn Stream.stride(s: Stream) -> u64 { if s.layout is .Some(of) { of.width.to_u64() * 4 } else { 0 } }
+
+priv fn gone() -> cast.capture.ScreenError { broken("the screen cast is over") }
+
+priv fn in_place(move s: Stream) -> std.sync.Mutex<Option<Stream>> { std.sync.Mutex.new<Option<Stream>>(.Some(move s)) }
+
+priv fn out(held: std.sync.Mutex<Option<Stream>>) -> Option<Stream> { held.with({ mut h => h.take() }) }
+
+priv fn back(held: std.sync.Mutex<Option<Stream>>, move s: Stream) needs { System } {
+    let one: Option<Stream> = .Some(move s)
+    held.with({ mut h => std.mem.swap(mut h, mut one) })
+    if move one is .Some(old) { old.free() }
+}
+
+priv fn end(move held: std.sync.Mutex<Option<Stream>>) needs { System } {
+    if std.sync.Mutex.into_inner(move held) is .Some(s) { s.free() }
+}

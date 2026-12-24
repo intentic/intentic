@@ -1,0 +1,148 @@
+/// Which GPU the encoders use: the first render node whose driver encodes H.264.
+namespace cast.vaapi
+
+/// What is the same for every encoder of the process.
+@derive(Eq, Show)
+pub struct Settings {
+    /// The render node to use; none looks for one.
+    pub node: Option<str>
+    /// Whether to take the driver's low-power encoder (Intel's VDEnc) where there is one.
+    pub low_power: bool
+    /// Whether to ask for constant bitrate, never stuffed, rather than variable: for a driver whose VBR misbehaves.
+    pub constant_bitrate: bool
+    /// Whether the environment names libva's driver itself (`LIBVA_DRIVER_NAME`), so that no other is tried.
+    pub driver_named: bool
+}
+
+/// What `CAST_VAAPI_DEVICE` (a render node's path), `CAST_VAAPI_LOW_POWER=0` and `CAST_VAAPI_RC=cbr` ask for.
+pub fn Settings.of_environment() -> Settings needs { std.sys.Env } {
+    let node: str = std.sys.Env.var("CAST_VAAPI_DEVICE") ?? ""
+    Settings {
+        node: if node == "" { .None } else { .Some(node) },
+        low_power: std.sys.Env.var("CAST_VAAPI_LOW_POWER") != .Some("0"),
+        constant_bitrate: std.sys.Env.var("CAST_VAAPI_RC") == .Some("cbr"),
+        driver_named: std.sys.Env.var_bytes("LIBVA_DRIVER_NAME") is .Some(_),
+    }
+}
+
+/// The kind to open for `--encoder vaapi`: with the GPU's video processor when `CAST_VAAPI_VPP=1`. It is off by default:
+/// Mesa's d3d12 driver (WSL2) crashes in its video processor, FFmpeg's `scale_vaapi` included, and no Intel or AMD machine
+/// has checked its colours yet.
+pub fn kind_of_environment() -> cast.encoder.Kind needs { std.sys.Env } {
+    if std.sys.Env.var("CAST_VAAPI_VPP") == .Some("1") { .VaapiVpp } else { .Vaapi }
+}
+
+/// A GPU that encodes H.264.
+pub struct Device {
+    /// `/dev/dri/renderD128`.
+    pub node: str
+    /// The driver's own name for itself (`Intel iHD driver … 24.1.0`, `Mesa Gallium driver … for AMD …`).
+    pub vendor: str
+    /// Whether the driver has a video processor (BGRX in, NV12 out).
+    pub vpp: bool
+    priv display: u64
+    /// The best the driver offers.
+    priv profile: i32
+    priv entrypoint: i32
+}
+
+// VAProfile and VAEntrypoint.
+priv const PROFILE_NONE: i32 = -1
+priv const PROFILE_MAIN: i32 = 6
+priv const PROFILE_HIGH: i32 = 7
+priv const PROFILE_CONSTRAINED_BASELINE: i32 = 13
+priv const ENTRYPOINT_ENCODE: i32 = 6
+priv const ENTRYPOINT_ENCODE_LOW_POWER: i32 = 8
+priv const ENTRYPOINT_VIDEO_PROCESSOR: i32 = 10
+
+/// On WSL2 the render node is a placeholder (vgem) and the GPU is reached through D3D12.
+priv const WSL_GPU: str = "/dev/dxg"
+
+/// Finds the GPU; the error says what was tried.
+priv fn find(settings: Settings) -> Device needs { Libva, std.sys.Fs, std.Log } fails { cast.encoder.EncoderError } {
+    let library: u64 = Libva.load()?
+    let nodes: Vec<str> = match settings.node {
+        .Some(node) => [node.clone()],
+        .None => render_nodes(),
+    }
+    if nodes.is_empty() { fail .Refused { why: "no GPU render node (/dev/dri/renderD*)" } }
+    let named: Option<str> = if stands(WSL_GPU) && !settings.driver_named { .Some("d3d12") } else { .None }
+    let why: str = ""
+    for node in nodes {
+        let opened: Result<Device, cast.encoder.EncoderError> = try open_node(library, node, named, settings.low_power)
+        match move opened {
+            .Ok(d) => {
+                let on: str = if d.entrypoint == ENTRYPOINT_ENCODE_LOW_POWER { "the low-power encoder" } else { "the encoder" }
+                let vpp: str = if d.vpp { "a video processor" } else { "no video processor" }
+                std.Log.info("vaapi: ${d.node} (${d.vendor}): H.264 ${profile_name(d.profile)} on ${on}, ${vpp}")
+                return move d
+            }
+            .Err(e) => {
+                if why != "" { why.push("; ") }
+                why.push("${node}: ${e.why()}")
+            }
+        }
+    }
+    fail .Refused { why }
+}
+
+priv fn render_nodes() -> Vec<str> needs { std.sys.Fs } {
+    let nodes: Vec<str> = []
+    for n in 128..136u64 {
+        let node: str = "/dev/dri/renderD${n}"
+        if stands(node) { nodes.push(node) }
+    }
+    nodes
+}
+
+/// Opens one render node, with the driver `named` when libva's own choice does not start: libva cannot tell WSL's GPU from
+/// its node.
+priv fn open_node(library: u64, node: str, named: Option<str>, low_power: bool) -> Device
+needs { Libva, std.Log } fails { cast.encoder.EncoderError } {
+    let display: u64 = Libva.open(library, node)?
+    let device: Result<Device, cast.encoder.EncoderError> = try ask(display, node, named, low_power)
+    log_messages(display)
+    if device is .Err(_) { Libva.close(display) }
+    device?
+}
+
+priv fn ask(display: u64, node: str, named: Option<str>, low_power: bool) -> Device
+needs { Libva } fails { cast.encoder.EncoderError } {
+    if (try Libva.start(display, "")).err() is .Some(e) {
+        let .Some(driver) = named else { fail .Refused { why: e.why() } }
+        if (try Libva.start(display, driver)).err() is .Some(again) {
+            fail .Refused { why: "${e.why()}; as ${driver}: ${again.why()}" }
+        }
+    }
+    let vendor: str = Libva.vendor(display)
+    for profile in [PROFILE_HIGH, PROFILE_MAIN, PROFILE_CONSTRAINED_BASELINE] {
+        let .Some(entrypoint) = encoder_of(Libva.entrypoints(display, profile), low_power) else { continue }
+        let vpp: bool = Libva.entrypoints(display, PROFILE_NONE).contains(ENTRYPOINT_VIDEO_PROCESSOR)
+        return Device { node: node.clone(), vendor, vpp, display, profile, entrypoint }
+    }
+    fail .Refused { why: "${if vendor == "" { "the driver" } else { vendor }} has no H.264 encoder" }
+}
+
+/// The encoder among a profile's entry points, the low-power one first when that is asked for.
+priv fn encoder_of(entrypoints: Vec<i32>, low_power: bool) -> Option<i32> {
+    let low: bool = entrypoints.contains(ENTRYPOINT_ENCODE_LOW_POWER)
+    if low && low_power { return .Some(ENTRYPOINT_ENCODE_LOW_POWER) }
+    if entrypoints.contains(ENTRYPOINT_ENCODE) { return .Some(ENTRYPOINT_ENCODE) }
+    if low { .Some(ENTRYPOINT_ENCODE_LOW_POWER) } else { .None }
+}
+
+priv fn profile_name(profile: i32) -> str {
+    match profile {
+        PROFILE_HIGH => "High",
+        PROFILE_MAIN => "Main",
+        _ => "Constrained Baseline",
+    }
+}
+
+/// Whether anything stands at `path`.
+priv fn stands(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exists(path)).ok() ?? false }
+
+/// Logs what libva said, which would go to standard error otherwise.
+priv fn log_messages(display: u64) needs { Libva, std.Log } {
+    for line in Libva.messages(display) { std.Log.debug("libva: ${line}") }
+}

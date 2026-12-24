@@ -1,0 +1,193 @@
+namespace ic.sandbox.fix.model
+
+const NOBODY: ic.scrub.Own = ic.scrub.Own {}
+
+/// The contract's own source, read at test time: the lists below are derived from it, not transcribed.
+priv fn contract() -> str needs { std.sys.Fs } {
+    ic.files.text("_shared/api-contract/src/ingress/ingress-schemas.ts") ?? ""
+}
+
+/// The quoted strings between `start` and the next `]` in the contract's source.
+priv fn quoted_after(source: str, start: str) -> Vec<str> {
+    let from = source.find(start) ?? source.len()
+    let rest = source[from..].clone()
+    let body = rest[start.len()..rest.find("]") ?? rest.len()].clone()
+    let parts = body.split("\"")
+    [parts[i].clone() for i in 0..parts.len() if i % 2 == 1]
+}
+
+priv fn from_there(source: str, start: str) -> str { source[source.find(start) ?? source.len()..].clone() }
+
+test "the check ids are the contracts in its order" {
+    provide { std.sys.Host } {
+        let ids: Vec<str> = [id.wire() for id in ORDER]
+        assert quoted_after(contract(), "export const HOST_CHECKS = [") == ids
+    }
+}
+
+test "every wire word is one the contract accepts" {
+    provide { std.sys.Host } {
+        let schema = from_there(contract(), "export const HostCheckSchema")
+        let states = quoted_after(schema, "state: z.enum([")
+        let every: Vec<State> = [.Ok, .Warn, .Fail, .Fixing, .Skip]
+        for state in every { assert states.contains(state.wire()) }
+        // The three categories, in the contract's own order.
+        assert quoted_after(schema, "fix: z.enum([") == [Who.Auto.wire(), Who.Consent.wire(), Who.You.wire()]
+        let input = from_there(contract(), "export const HostReportInputSchema")
+        let sources: Vec<Source> = [.Agent, .Command, .App]
+        for source in sources { assert quoted_after(input, "source: z.enum([").contains(source.wire()) }
+        assert quoted_after(input, "os: z.enum([") == ["windows", "linux", "macos", "wsl"]
+        let stages: Vec<Stage> = [.Checking, .Fixing, .Asking, .Done]
+        for stage in stages { assert quoted_after(input, "stage: z.enum([").contains(stage.wire()) }
+        let outcomes: Vec<Outcome> = [.Healthy, .Fixed, .NeedsYou, .Failed]
+        for outcome in outcomes { assert quoted_after(input, "outcome: z.enum([").contains(outcome.wire()) }
+    }
+}
+
+test "the report carries exactly the contracts field names" {
+    let body = wire_of(Report {
+        source: .Agent,
+        machine: "ada-laptop",
+        os: "windows",
+        stage: .Done,
+        outcome: .Some(.NeedsYou),
+        checks: [
+            Check.ok(.Docker),
+            Check.fail(
+                .Container, "the container is stopped.", "ic sandbox start sandbox-abc", .Do { repair: .Start },
+            ),
+            Check.skip(.Daemon, "unknowable while the container is down"),
+        ],
+    }, NOBODY)
+    assert body == ic.fake.json(r#"{
+        "source": "agent",
+        "machine": "ada-laptop",
+        "os": "windows",
+        "stage": "done",
+        "outcome": "needs-you",
+        "checks": [
+            { "id": "docker", "label": "Docker engine", "state": "ok" },
+            {
+                "id": "container",
+                "label": "Sandbox container",
+                "state": "fail",
+                "problem": "the container is stopped.",
+                "remedy": "ic sandbox start sandbox-abc",
+                "fix": "auto"
+            },
+            { "id": "daemon", "label": "Daemon health", "state": "skip" }
+        ]
+    }"#)
+}
+
+/// The free text leaves without credentials or addresses; the fields ic names itself are left as they are.
+test "the reports free text is scrubbed before it is clipped" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        let body = wire(Report {
+            source: .Agent,
+            machine: "m",
+            os: "linux",
+            stage: .Fixing,
+            doing: .Some("Pulling with CONNECT_TOKEN=abc"),
+            checks: [
+                Check.fail(
+                    .Container,
+                    "docker said: unauthorized: Bearer abcdefghijk from 203.0.113.7",
+                    "log in again as ada@example.com",
+                    .Do { repair: .Start },
+                ),
+            ],
+        })
+        assert ic.json.text(body, "/checks/0/problem")
+            == .Some("docker said: unauthorized: Bearer <redacted> from <ip>")
+        assert ic.json.text(body, "/checks/0/remedy") == .Some("log in again as <email>")
+        assert ic.json.text(body, "/doing") == .Some("Pulling with CONNECT_TOKEN=<redacted>")
+    }
+}
+
+test "a sandbox asleep says so and one awake carries no key" {
+    let report = Report { source: .Agent, machine: "m", os: "linux", stage: .Done, outcome: .Some(.Healthy) }
+    assert !ic.json.has(wire_of(report, NOBODY), "/asleep")
+    assert wire_of(Report { asleep: true, ..report }, NOBODY) == ic.fake.json(r#"{
+        "source": "agent", "machine": "m", "os": "linux", "stage": "done", "outcome": "healthy", "checks": [],
+        "asleep": true
+    }"#)
+}
+
+test "a wake says so on its fixing and a repair carries no key" {
+    let report = Report {
+        source: .Agent,
+        machine: "m",
+        os: "linux",
+        stage: .Fixing,
+        doing: .Some("Waking it up: somebody opened it"),
+    }
+    let waking = wire_of(Report { waking: true, ..report.clone() }, NOBODY)
+    assert ic.json.flag(waking, "/waking") == .Some(true)
+    assert ic.json.text(waking, "/stage") == .Some("fixing")
+    assert !ic.json.has(waking, "/asleep")
+    assert !ic.json.has(wire_of(report, NOBODY), "/waking")
+}
+
+test "the agents upkeep pass rides a report summed and only while fresh" {
+    let now = 1_800_000_000_000u64
+    let raw = ic.fake.json(r#"{
+        "at": 1799999940000,
+        "version": "1.330.0",
+        "found": { "retired-generation": 2, "stale-pairing": 3, "odd": "x" },
+        "fixed": { "retired-generation": 2 },
+        "skipped": [{ "kind": "second-ic", "what": "/usr/local/bin/ic", "why": "needs sudo" }]
+    }"#)
+    let summary = upkeep_summary(raw, now)
+    assert summary == .Some(ic.fake.json(r#"{
+        "found": 5,
+        "fixed": 2,
+        "skipped": 1,
+        "kinds": { "retired-generation": 2, "stale-pairing": 3 },
+        "agentVersion": "1.330.0"
+    }"#))
+    // A pass two days old says nothing.
+    assert upkeep_summary(raw, now + 3 * 24 * 60 * 60 * 1000) is .None
+    assert upkeep_summary(ic.fake.json("{}"), now) is .None
+    let done = ic.fake.json(r#"{"stage":"done"}"#)
+    assert ic.json.count(with_upkeep(done, summary), "/upkeep/found") == .Some(5)
+    assert with_upkeep(done, .None) == done
+}
+
+test "an upkeep file nobody should have written is still only a summary" {
+    let most = "18446744073709551615"
+    let kinds = [
+        "\"${"k".repeat(60)}$at\": 1, \"a$at\": $most"
+        for at in 0..30
+    ]
+    let raw = ic.fake.json("{\"at\": 1, \"found\": {${std.text.join(kinds, ",")}}, \"skipped\": 7, \"version\": 3}")
+    let summary = upkeep_summary(raw, 5).get()?
+    assert ic.json.count(summary, "/found") == .Some(18_446_744_073_709_551_615)
+    assert ic.json.members(summary, "/kinds").len() == UPKEEP_KINDS_MAX
+    assert ic.json.count(summary, "/skipped") == .Some(0)
+    assert !ic.json.has(summary, "/agentVersion")
+}
+
+test "doing rides while fixing and outcome only when done" {
+    let body = wire_of(Report {
+        source: .Command,
+        machine: "m",
+        os: "linux",
+        env: .Some("archlinux"),
+        stage: .Fixing,
+        doing: .Some("Starting Docker Desktop"),
+        outcome: .Some(.Fixed),
+    }, NOBODY)
+    assert ic.json.text(body, "/doing") == .Some("Starting Docker Desktop")
+    assert ic.json.text(body, "/env") == .Some("archlinux")
+    assert !ic.json.has(body, "/outcome")
+    let long = "é".repeat(400)
+    let many: Vec<Check> = [Check.ok(.Wsl) for _ in 0..30]
+    let clipped = wire_of(Report {
+        source: .App, machine: long.clone(), os: "macos", stage: .Asking, doing: .Some(long), checks: many, env: .Some(""),
+    }, NOBODY)
+    assert (ic.json.text(clipped, "/doing") ?? "").char_count() == 300
+    assert (ic.json.text(clipped, "/machine") ?? "").char_count() == 120
+    assert ic.json.list(clipped, "/checks").len() == 24
+    assert !ic.json.has(clipped, "/env")
+}

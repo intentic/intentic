@@ -1,0 +1,389 @@
+/// A conversation's rows (`TranscriptRowSchema`): one shape for the live row a run streams, the stored one a reopened
+/// conversation pages back, and the ones the app keeps. Each block of the agent's prose is its own row, with the tool
+/// calls that block made, so a turn redraws the way it unfolded. Typed is what the chat view draws; a need, a review's
+/// findings, a page, and a notice's i18n facts stay `Value` until the app draws them natively.
+namespace mobile.wire
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct TranscriptRow {
+    pub role: Role
+    /// The words, as markdown. A notice's English sentence, which `notice_code` lets a reader say in its own language.
+    pub text: str
+    /// The run that produced it: how a client knows it already shows this run, since the last row keeps growing.
+    @jsonx.Json(omit: true) pub run: Option<str> = .None
+    /// When a user row was sent; the agent's rows and notices carry `opened_at` instead.
+    @jsonx.Json(omit: true) pub sent_at: Option<Millis> = .None
+    @jsonx.Json(omit: true) pub opened_at: Option<Millis> = .None
+    /// A sent message's own id, which an outbox resend reuses so the daemon recognises it rather than delivering twice.
+    @jsonx.Json(omit: true) pub message_id: Option<str> = .None
+    /// Uploaded files, as workspace paths (user rows).
+    @jsonx.Json(omit: true) pub attachments: Option<Vec<str>> = .None
+    /// The saved point this message can be rewound to, and its position in the record: looked up on each read.
+    @jsonx.Json(omit: true) pub checkpoint_id: Option<str> = .None
+    @jsonx.Json(omit: true) pub rewind_index: Option<u64> = .None
+    @jsonx.Json(omit: true) pub thinking: Option<str> = .None
+    @jsonx.Json(omit: true) pub tools: Option<Vec<Tool>> = .None
+    /// The agent's checklist as of this row.
+    @jsonx.Json(omit: true) pub todos: Option<Vec<TodoItem>> = .None
+    /// What the turn cost, on the row its answer ended in.
+    @jsonx.Json(omit: true) pub usage: Option<TurnUsage> = .None
+    /// What the sandbox added to this message before the model saw it.
+    @jsonx.Json(omit: true) pub notes: Option<Vec<TurnNote>> = .None
+    /// Who sent a message row, as the sandbox verified it; absent on older rows.
+    @jsonx.Json(omit: true) pub speaker: Option<Speaker> = .None
+    /// What a message the sandbox composed is for (`land-conflict`, `ci-fix`); absent on a person's own words.
+    @jsonx.Json(omit: true) pub errand: Option<str> = .None
+    /// A person wrote this in the agent's voice, with no turn behind it.
+    @jsonx.Json(omit: true) pub placed: Option<bool> = .None
+    /// The one-press follow-up a notice offers; the app decides whether it still stands.
+    @jsonx.Json(omit: true) pub notice_action: Option<NoticeAction> = .None
+    @jsonx.Json(omit: true) pub sandbox_held: Option<bool> = .None
+    /// The wait a notice describes, and which one when several of its kind run at once.
+    @jsonx.Json(omit: true) pub notice_wait: Option<NoticeWait> = .None
+    @jsonx.Json(omit: true) pub notice_wait_id: Option<str> = .None
+    /// Which of the sandbox's own notices this is, with the facts it was worded from (`{ code, params }`).
+    @jsonx.Json(omit: true) pub notice_code: Option<std.json.Value> = .None
+    /// A notice the agent's runtime or an extension said, rather than the sandbox.
+    @jsonx.Json(omit: true) pub agent_notice: Option<AgentNotice> = .None
+    @jsonx.Json(omit: true) pub plan: Option<Card> = .None
+    @jsonx.Json(omit: true) pub question: Option<Card> = .None
+    @jsonx.Json(omit: true) pub permission: Option<Card> = .None
+    @jsonx.Json(omit: true) pub browser_help: Option<Card> = .None
+    @jsonx.Json(omit: true) pub terminal_help: Option<Card> = .None
+    @jsonx.Json(omit: true) pub capability_offer: Option<Card> = .None
+    @jsonx.Json(omit: true) pub payment_offer: Option<Card> = .None
+    @jsonx.Json(omit: true) pub credential_offer: Option<Card> = .None
+    @jsonx.Json(omit: true) pub page_ask: Option<Card> = .None
+    /// The prompts nobody typed: a condition watch firing, an answered need, another agent's words.
+    @jsonx.Json(omit: true) pub watch_wake: Option<WatchWake> = .None
+    @jsonx.Json(omit: true) pub need_wake: Option<NeedWake> = .None
+    @jsonx.Json(omit: true) pub agent_words: Option<AgentWords> = .None
+    /// What the sandbox told this conversation about one of its subagents (it moved, stopped, a message did not go).
+    @jsonx.Json(omit: true) pub child_news: Option<ChildNews> = .None
+    @jsonx.Json(omit: true) pub background_job: Option<BackgroundJob> = .None
+    /// Something the agent asked a person for, as raised; its live state is read by its id.
+    @jsonx.Json(omit: true) pub need: Option<std.json.Value> = .None
+    /// A page the agent showed (`show_page`), drawn inline: `{ id, title, path, height?, … }`.
+    @jsonx.Json(omit: true) pub page: Option<std.json.Value> = .None
+    /// A code review's findings, drawn as one block.
+    @jsonx.Json(omit: true) pub review: Option<std.json.Value> = .None
+}
+
+/// A notice is neither side: something that happened to the turn (a refusal, a land, a stop).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Role {
+    User
+    Assistant
+    Notice
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// One tool call. A delegated subagent's own calls nest under the call that started it.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Tool {
+    pub id: str
+    pub name: str
+    pub category: ToolKind
+    pub status: ToolStatus
+    /// What it acted on, in one line (a file, a command, an address): the card's summary line.
+    @jsonx.Json(omit: true) pub target: Option<str> = .None
+    @jsonx.Json(omit: true) pub locations: Option<Vec<ToolLocation>> = .None
+    @jsonx.Json(omit: true) pub content: Option<Vec<ToolContent>> = .None
+    @jsonx.Json(omit: true) pub children: Option<Vec<Tool>> = .None
+    /// How many calls sit under this one when a transcript page left `children` behind; fetch them when it opens.
+    @jsonx.Json(omit: true) pub nested: Option<u64> = .None
+    @jsonx.Json(omit: true) pub thinking: Option<str> = .None
+    @jsonx.Json(omit: true) pub subagent: Option<Subagent> = .None
+    /// What the call was given, as JSON text cut to a few kilobytes, where no one-line target says it.
+    @jsonx.Json(omit: true) pub input: Option<str> = .None
+    /// The MCP server the call went to, where its name does not say (`web`'s browser, an account's, a device's).
+    @jsonx.Json(omit: true) pub server: Option<str> = .None
+    @jsonx.Json(omit: true) pub started_at: Option<Millis> = .None
+    @jsonx.Json(omit: true) pub ended_at: Option<Millis> = .None
+    @jsonx.Json(omit: true) pub exit_code: Option<i64> = .None
+}
+
+/// What a call does, named the same whatever the backend called the tool (ACP's ToolKind).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum ToolKind {
+    Read
+    Edit
+    Delete
+    Move
+    Search
+    Execute
+    Think
+    Fetch
+    /// ACP's `other`: a tool that fits none of the kinds above.
+    @jsonx.Json(rename: "other") Generic
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Unknown(str)
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "snake_case")
+pub enum ToolStatus {
+    Pending
+    InProgress
+    Completed
+    Failed
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+pub struct ToolLocation {
+    pub path: str
+    /// Counting from one.
+    @jsonx.Json(omit: true) pub line: Option<f64> = .None
+}
+
+/// What a call produced (ACP's ToolCallContent).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum ToolContent {
+    Text {
+        text: str
+    }
+    /// Hunk-level for an edit, the whole file for a write. `old_text` is absent for a new file.
+    @jsonx.Json(rename_all: "camelCase") Diff {
+        path: str
+        @jsonx.Json(omit: true) old_text: Option<str> = .None
+        new_text: str
+        @jsonx.Json(omit: true) truncated: Option<bool> = .None
+    }
+    /// A workspace path, not bytes: the daemon serves it.
+    Image {
+        path: str
+    }
+    @jsonx.Json(untagged: true) Other(std.json.Value)
+}
+
+/// The helper a call started, as the daemon's registry sees it.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Subagent {
+    /// Its own conversation id, for a spawned one; absent, the card's id is its id.
+    @jsonx.Json(omit: true) pub id: Option<str> = .None
+    /// subagent (in-process), spawned, linked.
+    pub kind: str
+    /// pending, running, blocked, completed, failed, killed, paused.
+    pub status: str
+    @jsonx.Json(omit: true) pub description: Option<str> = .None
+    @jsonx.Json(omit: true) pub model: Option<str> = .None
+    @jsonx.Json(omit: true) pub provider: Option<str> = .None
+    @jsonx.Json(omit: true) pub background: Option<bool> = .None
+    @jsonx.Json(omit: true) pub tokens: Option<f64> = .None
+    @jsonx.Json(omit: true) pub tool_uses: Option<f64> = .None
+    @jsonx.Json(omit: true) pub last_tool: Option<str> = .None
+    @jsonx.Json(omit: true) pub summary: Option<str> = .None
+    @jsonx.Json(omit: true) pub error: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct TodoItem {
+    pub content: str
+    pub status: TodoStatus
+    /// How to say it while it is happening.
+    @jsonx.Json(omit: true) pub active_form: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "snake_case")
+pub enum TodoStatus {
+    Pending
+    InProgress
+    Completed
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq, Default)
+@jsonx.Json(rename_all: "camelCase")
+pub struct TurnUsage {
+    @jsonx.Json(omit: true) pub cost_usd: Option<f64> = .None
+    @jsonx.Json(omit: true) pub input_tokens: Option<f64> = .None
+    @jsonx.Json(omit: true) pub output_tokens: Option<f64> = .None
+    @jsonx.Json(omit: true) pub duration_ms: Option<f64> = .None
+    @jsonx.Json(omit: true) pub num_turns: Option<f64> = .None
+}
+
+/// A note the daemon put before a message: the reader sees `title`, the model was told `text`.
+@derive(jsonx.Json, Eq)
+pub struct TurnNote {
+    pub title: str
+    pub text: str
+}
+
+/// Who sent a message: a person, a program's control token, another conversation, or the sandbox itself.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", rename_all: "camelCase")
+pub enum Speaker {
+    Person {
+        email: str
+        @jsonx.Json(omit: true) name: Option<str> = .None
+    }
+    Program {
+        token: str
+    }
+    @jsonx.Json(rename_all: "camelCase") Agent {
+        conversation_id: str
+    }
+    Sandbox {
+        @jsonx.Json(omit: true) source: Option<str> = .None
+    }
+    @jsonx.Json(untagged: true) Other(std.json.Value)
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub enum NoticeAction {
+    LandHold
+    DepsInstall
+    WatchStop
+    SandboxMemory
+    SendAnyway
+    SendAgain
+    SwitchModel
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub enum NoticeWait {
+    CredentialRenewal
+    ChatRoute
+    Watch
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentNotice {
+    /// info, warning, error.
+    pub level: str
+    @jsonx.Json(omit: true) pub source: Option<str> = .None
+}
+
+/// `sent` on each of these is the whole prompt the model received, disclosed under the row.
+@derive(jsonx.Json, Eq)
+pub struct WatchWake {
+    /// met, timeout, restart-expired, broken, due.
+    pub outcome: str
+    pub note: str
+    /// Already worded (`43m`).
+    pub elapsed: str
+    pub sent: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct NeedWake {
+    /// met, declined.
+    pub outcome: str
+    pub title: str
+    pub id: str
+    pub sent: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentWords {
+    /// peer (another conversation, or another sandbox's agent) or child (a subagent this one started).
+    pub kind: str
+    /// The sending conversation's id; another sandbox's address, or its name.
+    pub from: str
+    @jsonx.Json(omit: true) pub title: Option<str> = .None
+    /// The other sandbox a peer's words came from; absent for a conversation of this one.
+    @jsonx.Json(omit: true) pub sandbox: Option<SandboxSender> = .None
+    @jsonx.Json(omit: true) pub failed: Option<bool> = .None
+    /// The runner a child's turn ran on; absent for one that ran in this sandbox.
+    @jsonx.Json(omit: true) pub machine: Option<str> = .None
+    /// A child's report from a code review (`review`) or test pass (`test`) a person opened on this work.
+    @jsonx.Json(omit: true) pub review: Option<str> = .None
+    pub sent: str
+}
+
+/// The other sandbox a peer's words came from (`sandbox_words.blood` reads it off the prompt).
+@derive(jsonx.Json, Eq)
+pub struct SandboxSender {
+    /// task, followUp, note.
+    pub sent: str
+    /// Its address, where the words name one: a contact's.
+    @jsonx.Json(omit: true) pub address: Option<str> = .None
+    /// The person it acted for, where it was not acting for itself.
+    @jsonx.Json(omit: true) pub person: Option<str> = .None
+    /// How many files a note left waiting in Messages.
+    @jsonx.Json(omit: true) pub files: Option<u64> = .None
+}
+
+/// What became of one of the conversation's subagents, as the sandbox told it.
+@derive(jsonx.Json, Eq)
+pub struct ChildNews {
+    /// movedHere, stopped, restarted, otherModel, fellBack, working, notStarted, allowed, messageLost, answerLost,
+    /// question, landed, landConflict, drift, waiting.
+    pub kind: str
+    /// The subagent's id.
+    pub from: str
+    @jsonx.Json(omit: true) pub title: Option<str> = .None
+    /// The model it runs on now (otherModel, fellBack).
+    @jsonx.Json(omit: true) pub model: Option<str> = .None
+    /// The runner it could not start on (movedHere).
+    @jsonx.Json(omit: true) pub runner: Option<str> = .None
+    @jsonx.Json(omit: true) pub cause: Option<str> = .None
+    /// The siblings that keep it from starting by itself (waiting).
+    @jsonx.Json(omit: true) pub blockers: Option<Vec<ChildBlocker>> = .None
+    pub sent: str
+}
+
+/// A sibling a waiting subagent was told to start after, and why it keeps it waiting.
+@derive(jsonx.Json, Eq)
+pub struct ChildBlocker {
+    /// The sibling's id.
+    pub child: str
+    /// held, failed, cancelled or gone.
+    pub stands: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct BackgroundJob {
+    pub id: str
+    pub label: str
+    pub command: str
+    pub started_at: Millis
+}
+
+/// The kind of the card this row holds, if any: at most one, and a card closes its row. [[TranscriptRow.card_of]] lends it.
+pub fn TranscriptRow.card(r: TranscriptRow) -> Option<CardKind> {
+    if r.plan is .Some(_) { return .Some(.Plan) }
+    if r.question is .Some(_) { return .Some(.Question) }
+    if r.permission is .Some(_) { return .Some(.Permission) }
+    if r.browser_help is .Some(_) { return .Some(.BrowserHelp) }
+    if r.terminal_help is .Some(_) { return .Some(.TerminalHelp) }
+    if r.capability_offer is .Some(_) { return .Some(.CapabilityOffer) }
+    if r.payment_offer is .Some(_) { return .Some(.PaymentOffer) }
+    if r.credential_offer is .Some(_) { return .Some(.CredentialOffer) }
+    if r.page_ask is .Some(_) { return .Some(.PageAsk) }
+    .None
+}
+
+/// The row's card of one kind.
+pub fn TranscriptRow.card_of(r: TranscriptRow, kind: CardKind) -> view Option<Card> {
+    match kind {
+        .Plan => r.plan,
+        .Question => r.question,
+        .Permission => r.permission,
+        .BrowserHelp => r.browser_help,
+        .TerminalHelp => r.terminal_help,
+        .CapabilityOffer => r.capability_offer,
+        .PaymentOffer => r.payment_offer,
+        .CredentialOffer => r.credential_offer,
+        .PageAsk => r.page_ask,
+    }
+}

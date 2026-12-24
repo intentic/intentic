@@ -1,0 +1,142 @@
+/// The memory guard at work: a look at a time, for a thread of its own.
+namespace netd.memguard.guard
+
+/// How often the guard reads while memory is short, or always where no alarm could be armed (`netd.memguard.alarm`). Nine small
+/// cgroup files a second, which the kernel answers from counters.
+const POLL: u64 = netd.span.SECOND
+
+priv const SAMPLE_TOP: u64 = 3
+/// The samples' file moves to `.1` past this, a few days of continuous samples.
+priv const PRESSURE_FILE_LIMIT: u64 = 5 * 1024 * 1024
+
+pub struct Guard {
+    priv leaves: netd.cgroup.Leaves
+    priv netd_pid: u32
+    priv records: netd.records.Records
+    priv procs: netd.memguard.procs.Procs
+    priv alarm: Option<netd.memguard.alarm.Alarm>
+    priv trigger: netd.memguard.Trigger = netd.memguard.Trigger.new()
+    priv sampler: netd.memguard.Sampler = netd.memguard.Sampler.new()
+    /// Nothing can come of the next look until the kernel says something moved.
+    priv calm: bool = false
+    /// Said once until the next kill: a trigger with nothing it may kill, which would otherwise repeat every cooldown.
+    priv nothing_said: bool = false
+}
+
+/// A guard over `leaves`, on behalf of the netd that runs as `netd_pid`.
+pub fn Guard.new(leaves: netd.cgroup.Leaves, netd_pid: u32, move records: netd.records.Records) -> Guard needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let alarm: Option<netd.memguard.alarm.Alarm> = netd.memguard.alarm.arm(leaves.container)
+    if alarm is .Some(armed) {
+        std.Log.info("the memory guard reads the sandbox's memory only while it is short, woken by the kernel", [.Uint("cgroups", armed.armed())])
+    } else {
+        std.Log.info("no memory pressure trigger could be armed here: the memory guard reads the sandbox's memory every second")
+    }
+    Guard { leaves: leaves.clone(), netd_pid, records, procs: netd.memguard.procs.Procs.at(netd.memguard.procs.PROC), alarm }
+}
+
+/// Waits until the next look is due: for the kernel's word while memory is calm, for `POLL` while it is not. A stall that persists
+/// or eases raises no event of its own.
+pub fn Guard.wait(mut g: Guard) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, netd.native.Native } {
+    if g.calm && g.alarm.take() is .Some(alarm) {
+        alarm.wait()
+        g.alarm = .Some(alarm)
+    } else {
+        std.sys.Clock.sleep(std.time.nanos(POLL))
+    }
+}
+
+/// One look. `node` is the daemon's pid while one runs, spared wherever it is.
+pub fn Guard.look(mut g: Guard, node: Option<u32>) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log, netd.native.Native } {
+    let now: u64 = std.sys.Clock.now()
+    let reading: netd.memguard.Reading = netd.memguard.read(g.leaves)
+    let spared: netd.memguard.procs.Spared = netd.memguard.procs.Spared { netd: g.netd_pid, node, daemon: g.leaves.daemon_path.clone() }
+    if g.trigger.observe(now, reading) is .Some(reason) {
+        g.act(reason, reading, spared)
+        g.trigger.rest(std.sys.Clock.now())
+    }
+    if g.sampler.observe(now, reading.short()) { g.sample(reading, spared) }
+    g.calm = netd.memguard.calm(reading, g.trigger, g.sampler)
+}
+
+// The one process whose kill frees the most (`netd.memguard.procs.victim`), outside the daemon's leaf, killed and written down: in
+// `workload`, or in a Docker container the sandbox runs itself (`/docker`), whose processes the sandbox's own /proc lists like any
+// other. A process gone before the kill is not replaced by the next one: it freed what it held by itself, and the trigger holds
+// afresh after the cooldown if that was not enough.
+fn Guard.act(mut g: Guard, reason: str, reading: netd.memguard.Reading, spared: netd.memguard.procs.Spared) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log, netd.native.Native } {
+    let ranked: Vec<netd.memguard.procs.Proc> = netd.memguard.procs.ranked(g.procs.scan(), spared)
+    let .Some(place) = netd.memguard.procs.victim(ranked, reading.in_use()) else {
+        if g.nothing_said { return }
+        g.nothing_said = true
+        std.Log.warn("memory is short, and nothing outside the daemon's cgroup leaf is the guard's to kill or holds enough memory for its kill to free any", [
+            .Str("reason", std.text.fmt_quoted(reason)),
+            .Uint("killable", ranked.len()),
+        ])
+        return
+    }
+    let victim: netd.memguard.procs.Proc = ranked[place].clone()
+    match g.procs.kill(victim) {
+        .Done { detail } => {
+            g.nothing_said = false
+            let fields: Vec<std.log.Field> = [.Uint("pid", victim.pid.to_u64()), .Str("comm", detail.comm)]
+            if detail.rss_bytes is .Some(bytes) { fields.push(.Uint("rss_bytes", bytes)) }
+            if detail.swap_bytes is .Some(bytes) { fields.push(.Uint("swap_bytes", bytes)) }
+            fields.push(.Uint("oom_score", victim.oom_score.to_u64()))
+            fields.push(.Str("owner", std.text.fmt_quoted(detail.owner ?? "")))
+            fields.push(.Str("reason", std.text.fmt_quoted(reason)))
+            std.Log.error("killed a process for memory", fields)
+            g.records.append(netd.records.MEMORY_KILLS_FILE, netd.records.MemoryKill {
+                at: netd.records.now_ms(),
+                killer: .NetdGuard,
+                pid: victim.pid,
+                comm: detail.comm.clone(),
+                argv: detail.argv.clone(),
+                rss_bytes: detail.rss_bytes,
+                swap_bytes: detail.swap_bytes,
+                oom_score: .Some(victim.oom_score),
+                pgid: .Some(victim.pgid),
+                owner: detail.owner.clone(),
+                cgroup: .Some(victim.cgroup.clone()),
+                psi: reading.psi,
+                reason: .Some(reason.clone()),
+            }, .None)
+        },
+        .Gone => std.Log.info("the process the memory guard chose ended before its kill", [.Uint("pid", victim.pid.to_u64()), .Str("reason", std.text.fmt_quoted(reason))]),
+        .Refused { code } => std.Log.error("the memory guard's kill was refused", [
+            .Str("error", netd.native.worded(code)),
+            .Uint("pid", victim.pid.to_u64()),
+            .Str("reason", std.text.fmt_quoted(reason)),
+        ]),
+    }
+}
+
+// Written only with a pressure reading, which the sample's schema requires. A kernel without pressure accounting (CONFIG_PSI off)
+// leaves no samples.
+priv fn Guard.sample(mut g: Guard, reading: netd.memguard.Reading, spared: netd.memguard.procs.Spared) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log, netd.native.Native } {
+    let .Some(psi) = reading.psi else { return }
+    let ranked: Vec<netd.memguard.procs.Proc> = netd.memguard.procs.ranked(g.procs.scan(), spared)
+    if ranked.len() > SAMPLE_TOP { ranked.truncate(SAMPLE_TOP) }
+    let pids: Vec<u32> = []
+    for proc in ranked { pids.push(proc.pid) }
+    let details: Vec<netd.memguard.procs.Detail> = g.procs.details(pids, false)
+    let top: Vec<netd.records.PressureTop> = []
+    for i in 0..ranked.len() {
+        let detail: netd.memguard.procs.Detail = details.get_cloned(i) ?? continue
+        top.push(netd.records.PressureTop {
+            pid: ranked[i].pid,
+            comm: detail.comm.clone(),
+            rss_bytes: detail.rss_bytes ?? 0,
+            swap_bytes: detail.swap_bytes ?? 0,
+            oom_score: .Some(ranked[i].oom_score),
+            owner: detail.owner.clone(),
+        })
+    }
+    g.records.append(netd.records.PRESSURE_FILE, netd.records.PressureSample {
+        at: netd.records.now_ms(),
+        memory_current: reading.workload.memory_current,
+        memory_max: reading.workload.memory_max,
+        swap_current: reading.workload.swap_current,
+        swap_max: reading.workload.swap_max,
+        psi,
+        top,
+    }, .Some(PRESSURE_FILE_LIMIT))
+}

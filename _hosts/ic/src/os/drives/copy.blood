@@ -1,0 +1,276 @@
+/// COPYING FROM A DRIVE INTO A SANDBOX. The drive, or the folder or file asked for, is measured, the sandbox is asked for
+/// room (and the copy stops, exit 6, when it would not fit, before copying a byte), and it is copied with `docker cp`
+/// into `/work/Imports/<label>-<YYYY-MM-DD>/` (or the folder asked for), owned by whoever owns the sandbox's /work. One
+/// folder or file goes into that folder (made when missing, used as it is when there) under its own name, or
+/// `<name>-2`, `-3`… when the sandbox has one by that name. While it copies it says how far it got every few seconds: a
+/// progress line for a person, a `{"progress":…}` line with `--json`, whose last line is then the result.
+namespace ic.os.drives.copy
+
+/// A docker exec asking the sandbox something small (its free space, who owns /work).
+const EXEC_LIMIT: std.time.Duration = std.time.seconds(30)
+/// The longest a copy may take: a full 2 TB disk over USB 2 is most of a day; past it the copy is stopped.
+const COPY_LIMIT: std.time.Duration = std.time.seconds(24 * 60 * 60)
+/// How often a copy says how far it got.
+const PROGRESS_EVERY: std.time.Duration = std.time.seconds(3)
+/// Room an import always leaves in the sandbox, so the sandbox can still work once the drive is in it.
+const RESERVE_BYTES: u64 = 256 * 1024 * 1024
+/// How many copies of one name a folder takes.
+const MOST_COPIES: u64 = 99
+
+/// The exit code for a drive whose files would not fit in the sandbox (the contract's IC_OS_DRIVE_NO_ROOM_EXIT).
+const NO_ROOM: u8 = 6
+
+/// The most of docker's complaint that is kept while it copies.
+const COMPLAINT_MOST: u64 = 16 * 1024
+
+/// A folder inside the sandbox's /work as ic takes it: relative, no `.` or `..` part, no empty part.
+fn valid_subfolder(path: str) -> bool {
+    path.len() <= 255 && !path.starts_with("-") && !path.contains("\0") && ic.os.drives.folder.plain_parts(path)
+}
+
+/// The name a copied folder or file takes when `n - 1` by its name are there already: `IMG_2.JPG`, then `IMG_2-2.JPG`,
+/// `IMG_2-3.JPG`. A folder, or a name whose only dot begins it, is numbered at its end (`100CANON-2`, `.profile-2`).
+fn numbered(name: str, folder: bool, n: u64) -> str {
+    if n < 2 { return name.clone() }
+    let dot = if folder { 0u64 } else { name.rfind(".") ?? 0 }
+    if dot == 0 { "$name-$n" } else { "${name[..dot]}-$n${name[dot..]}" }
+}
+
+/// The import's folder: the drive's name and the date, `KINGSTON-2026-10-16`, in characters every system takes.
+fn folder_name(drive: ic.os.drives.plugged.Drive, date: str) -> str {
+    let name = ""
+    for c in drive.called().chars() {
+        if std.text.is_alphanumeric(c) || c == 0x5fu32 || c == 0x2eu32 {
+            name.push_scalar(c)
+        } else if !name.ends_with("-") {
+            name.push("-")
+        }
+    }
+    while name.starts_with("-") || name.starts_with(".") { name = name[1..].clone() }
+    while name.ends_with("-") || name.ends_with(".") { name = name[..name.len() - 1].clone() }
+    let short = ""
+    let count = 0u64
+    for c in name.chars() {
+        if count == 64 { break }
+        short.push_scalar(c)
+        count += 1
+    }
+    "${if short.len() == 0 { "drive" } else { short }}-$date"
+}
+
+/// The free bytes in what `df -Pk <dir>` printed: its second line's fourth column, in KiB.
+fn free_bytes(df: str) -> Option<u64> {
+    let lines = df.lines()
+    if lines.len() < 2 { return .None }
+    let columns = lines[1].split_whitespace()
+    if columns.len() < 4 { return .None }
+    let blocks = ic.util.number(columns[3])?
+    .Some(if blocks > ~0u64 / 1024 { ~0u64 } else { blocks * 1024 })
+}
+
+/// What `stat -c %u:%g` says, when it is that: docker takes it as the user to run as.
+fn owner_of(said: str) -> Option<str> {
+    let parts = said.trim().split(":")
+    if parts.len() != 2 || parts.any({ part => part.len() == 0 || !std.bytes.of_str(part).all({ b => std.text.is_ascii_digit(b) }) }) {
+        return .None
+    }
+    .Some(said.trim())
+}
+
+fn progress_value(bytes: u64, total: u64) -> std.json.Value {
+    ic.json.object([(
+        "progress",
+        ic.json.object([("bytes", ic.json.num(std.num.min(bytes, total))), ("total", ic.json.num(total))]),
+    )])
+}
+
+fn import_value(device: str, sandbox: str, path: str, sum: ic.os.drives.folder.Tally) -> std.json.Value {
+    ic.json.object([
+        ("device", ic.json.str(device)), ("sandbox", ic.json.str(sandbox)), ("path", ic.json.str(path)),
+        ("bytes", ic.json.num(sum.bytes)), ("files", ic.json.num(sum.files)),
+    ])
+}
+
+/// How much of `total` is there, in whole percent.
+fn percent(bytes: u64, total: u64) -> u64 {
+    if bytes >= total { return 100 }
+    if total > ~0u64 / 100 { bytes / (total / 100) } else { bytes * 100 / total }
+}
+
+/// What is copied, and into which sandbox.
+struct Asked {
+    drive: ic.os.drives.plugged.Drive
+    /// Where the drive is open.
+    root: str
+    slug: str
+    /// The folder inside /work; the import's own when none is asked for.
+    path: Option<str>
+    /// Only this folder or file, from the drive's top.
+    from: Option<str>
+    json: bool
+}
+
+/// What the copy takes off the drive, and what a person calls it.
+struct Picked {
+    called: str
+    /// What `docker cp` is given: a folder's contents, or the one thing.
+    source: str
+    /// The one folder or file, by its own name, and whether it is a folder; `.None` for the whole drive.
+    one: Option<(str, bool)>
+    sum: ic.os.drives.folder.Tally
+}
+
+/// Finds and measures what is to be copied.
+priv fn pick(asked: Asked) -> Picked needs { std.sys.Fs } fails { ic.Fail } {
+    let called = ic.util.visible(asked.drive.called())
+    let root = asked.root.clone()
+    while root.ends_with("/") { root = root[..root.len() - 1].clone() }
+    let .Some(from) = asked.from else {
+        let sum = try { ic.os.drives.folder.tally("$root/")? } catch {
+            e => fail ic.Fail { said: "could not read $called: ${bounded.words(e.kind)}" },
+        }
+        return Picked { called, source: "$root/.", one: .None, sum }
+    }
+    let shown = ic.util.visible(from)
+    let place = ic.os.drives.folder.on_drive(asked.drive, asked.root, from)?
+    let sum = match place.stat.kind {
+        .File => ic.os.drives.folder.Tally { bytes: place.stat.len, files: 1 },
+        .Dir => try { ic.os.drives.folder.tally(place.at)? } catch {
+            e => fail ic.Fail { said: "could not read $shown on $called: ${bounded.words(e.kind)}" },
+        },
+        _ => fail ic.Fail { said: "$shown on $called is neither a folder nor a file, so it is not copied." },
+    }
+    let name = ic.files.name_of(from) ?? "$from"
+    Picked { called: shown, source: "$root/$from", one: .Some((name, place.stat.kind is .Dir)), sum }
+}
+
+/// What a command in the sandbox printed, run as `user`; `.None` when it failed or did not answer.
+priv fn exec(container: str, user: str, cmd: [str]) -> Option<str> needs { ic.docker.Cli } {
+    let args: Vec<str> = ["exec", "-u", "$user", "$container"]
+    if user.len() == 0 { args = ["exec", "$container"] }
+    args.append_move(cmd.to_vec())
+    ic.docker.ask(args, EXEC_LIMIT).said()
+}
+
+/// Whether the sandbox has something at `path`, a link that leads nowhere included. Docker not answering is no "no": what
+/// is there would be written over.
+priv fn taken(container: str, path: str) -> bool needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_bounded(["exec", "$container", "test", "-e", "$path", "-o", "-L", "$path"], EXEC_LIMIT)?
+    if ran.success() { return true }
+    if ran.code == .Some(1) && !ran.timed_out && ran.stderr.trim().len() == 0 { return false }
+    fail ic.Fail { said: "could not ask the sandbox what it has at $path, so nothing was copied." }
+}
+
+/// Makes the folder and answers where in the sandbox the copy goes.
+priv fn destination(asked: Asked, picked: Picked, container: str, owner: str) -> str
+    needs { ic.docker.Cli, std.sys.Clock } fails { ic.Fail }
+{
+    let base = if asked.path is .Some(path) { "/work/$path" } else { "/work/Imports/${folder_name(asked.drive, today())}" }
+    let dest = base.clone()
+    if picked.one is .None && asked.path is .None {
+        // Never into a folder an earlier import (or anything else) made: the same stick twice in one day gets `-2`.
+        let next = 2u64
+        while taken(container, dest)? {
+            if next > MOST_COPIES { fail ic.Fail { said: "$base in the sandbox ${asked.slug} and 98 more by its name are there already; nothing was copied." } }
+            dest = "$base-$next"
+            next += 1
+        }
+    }
+    if exec(container, owner, ["mkdir", "-p", "$dest"]) is .None {
+        fail ic.Fail { said: "could not make $dest in the sandbox ${asked.slug}." }
+    }
+    let .Some((name, folder)) = picked.one else { return dest }
+    // One folder or file goes into the folder as it is, under the first name free there, so nothing it holds already is
+    // written over.
+    for n in 1..MOST_COPIES + 1 {
+        let free = "$base/${numbered(name, folder, n)}"
+        if !taken(container, free)? { return free }
+    }
+    fail ic.Fail {
+        said: "$base in the sandbox ${asked.slug} already holds ${ic.util.visible(name)} and 98 more by its name; nothing was copied.",
+    }
+}
+
+/// Today, as this machine's clock and time zone say it.
+priv fn today() -> str needs { bounded.Programs, std.sys.Clock } {
+    let said = ((try ic.os.tool.capture("date", ["+%F"], std.time.seconds(5))).ok() ?? "").trim()
+    if said.len() == 10 { said } else { ic.util.utc_minute(ic.util.now_ms())[..10].clone() }
+}
+
+/// The copy itself, from where the drive is open into the sandbox.
+fn into_sandbox(asked: Asked) needs { ic.Device } fails { ic.Fail } {
+    let slug = asked.slug.clone()
+    let container = ic.sandbox.container_of(slug)
+    let picked = pick(asked)?
+    let size = ic.util.human_bytes(picked.sum.bytes)
+    let .Some(free) = free_bytes(exec(container, "", ["df", "-Pk", "/work"]) ?? "") else {
+        fail ic.Fail { said: "could not ask the sandbox $slug how much room it has." }
+    }
+    if picked.sum.bytes.saturating_add(RESERVE_BYTES) > free {
+        fail ic.Fail {
+            said: "${picked.called} holds $size and the sandbox $slug has ${ic.util.human_bytes(free)} free, so it would not fit: an import always leaves ${ic.util.human_bytes(RESERVE_BYTES)} free, for the sandbox to keep working. Nothing was copied.",
+            code: NO_ROOM,
+        }
+    }
+    let .Some(owner) = owner_of(exec(container, "", ["stat", "-c", "%u:%g", "/work"]) ?? "") else {
+        fail ic.Fail { said: "could not ask the sandbox $slug who its files belong to." }
+    }
+    let dest = destination(asked, picked, container, owner)?
+    let shown = ic.util.visible(dest)
+    let files = ic.util.plural(picked.sum.files, "file")
+    ic.ui.Screen.note("copying ${picked.called} ($size, $files) into $slug at $shown…")
+    copy(picked, container, dest, asked)?
+    // docker cp writes as root: the files go to whoever owns /work, so the sandbox's own user can change them.
+    if exec(container, "0", ["chown", "-R", "$owner", "$dest"]) is .None {
+        ic.ui.Screen.warn("The files in $shown could not be given to the sandbox's user; they may be read-only there.")
+    }
+    report(asked.json, picked.sum.bytes, picked.sum.bytes)
+    if asked.json { return ic.os.emit_json(import_value(asked.drive.device, slug, dest, picked.sum)) }
+    ic.ui.Screen.done("Copied $files ($size) from ${ic.util.visible(asked.drive.called())} into $slug, in $shown.")
+}
+
+/// Runs `docker cp` to its end. It reports nothing as it goes, so what arrived is measured every few seconds.
+priv fn copy(picked: Picked, container: str, dest: str, asked: Asked) needs { ic.Device } fails { ic.Fail } {
+    let cmd = ic.docker.command(["cp", "${picked.source}", "$container:$dest"])
+    let child = try { bounded.Programs.start(cmd, bounded.Streams { stdout: .Nothing })? } catch {
+        e => fail ic.Fail { said: "could not run docker cp: ${e.reason()}" },
+    }
+    defer bounded.Programs.finish(move child)
+    let shown = ic.util.visible(dest)
+    let since = std.sys.Clock.now()
+    let measured = since
+    let complaint: Vec<u8> = []
+    while true {
+        let now = std.sys.Clock.now()
+        if now - since >= COPY_LIMIT.ns.to_u64() {
+            let hours = ic.util.seconds(COPY_LIMIT) / 3600
+            fail ic.Fail { said: "The copy into ${asked.slug} did not finish within $hours hours and was stopped; what arrived is in $shown." }
+        }
+        let due = measured + PROGRESS_EVERY.ns.to_u64()
+        if now >= due {
+            if arrived(container, dest) is .Some(bytes) { report(asked.json, bytes, picked.sum.bytes) }
+            measured = std.sys.Clock.now()
+            continue
+        }
+        match bounded.Programs.next(mut child, std.time.nanos(due - now)) {
+            .Exited(.Some(0)) => return,
+            .Exited(_) => {
+                let why = ic.os.tool.last_words("", std.text.from_utf8_lossy(complaint), "docker cp")
+                fail ic.Fail { said: "The copy into ${asked.slug} stopped part way (${ic.util.visible(why)}); what arrived is in $shown." }
+            },
+            .Err(bytes) => if complaint.len() + bytes.len() <= COMPLAINT_MOST { complaint.append_move(bytes.clone()) },
+            _ => {},
+        }
+    }
+}
+
+priv fn arrived(container: str, dest: str) -> Option<u64> needs { ic.docker.Cli } {
+    let words = exec(container, "", ["du", "-sb", "$dest"])?.split_whitespace()
+    if words.is_empty() { .None } else { ic.util.number(words[0]) }
+}
+
+priv fn report(json: bool, bytes: u64, total: u64) needs { ic.ui.Screen, std.sys.Stdio } {
+    if json { return ic.os.emit_json(progress_value(bytes, total)) }
+    let there = ic.util.human_bytes(std.num.min(bytes, total))
+    ic.ui.Screen.progress("copied $there of ${ic.util.human_bytes(total)} (${percent(bytes, total)}%)")
+}

@@ -6,7 +6,7 @@ import { z } from "zod";
    fraction of a gigabyte (machine `environments/windows-memory.ts`): the size itself is what does not fit. So the
    Windows side's agent watches Windows' available memory and the VM's own footprint for hours, and when Windows has
    been under its low line most of that time while the VM held a large share, it works out a `memory=` that leaves
-   Windows its own use, the low line and a margin (machine `environments/wsl-memory-fit.ts`), and reports it in its
+   Windows its own use, the low line and a margin (machine `environments/wsl-memory/wsl-memory-fit.ts`), and reports it in its
    facts (`DeviceFacts.wslMemory`). The daemon raises a `wsl-memory` card for the owner (needs.ts), and their yes runs
    the agent's `wsl-memory` op (DeviceAgentOpSchema), which rewrites that one line of `.wslconfig` with a backup beside
    it. It takes effect only when WSL restarts, which restarts every sandbox on that PC: the owner does that. */

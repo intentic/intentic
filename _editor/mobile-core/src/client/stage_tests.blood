@@ -1,0 +1,351 @@
+/// The core on a stage for the tests: its threads, what it tells the app, and a platform with its daemons to talk to ([[Fake]]).
+namespace mobile
+
+const COOKIE: str = "__Secure-better-auth.session_token=tok.sig"
+
+const TEST_KEY: str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+/// 2100: a session is never minted again for its age.
+const FAR: i64 = 4_102_444_800_000
+
+struct Heard {
+    events: Vec<mobile.bridge.Event> = []
+    /// How many a test has read.
+    read: u64 = 0
+}
+
+priv layer Events.Heard(heard: Shared<Mutex<Heard>>): Events {
+    fn say(move event: mobile.bridge.Event) { Shared.with_mutex(heard) { mut heard => heard.events.push(event) } }
+}
+
+struct Chore {
+    core: Core
+    task: Task
+}
+
+struct Jobs {
+    waiting: Vec<Chore> = []
+    over: bool = false
+}
+
+priv layer Tasks.Crew(jobs: Shared<Mutex<Jobs>>): Tasks {
+    fn start(core: Core, move task: Task) { Shared.with_mutex(jobs) { mut jobs => jobs.waiting.push(Chore { core: core.share(), task: move task }) } }
+}
+
+/// What the stage and its threads are built from.
+pub bundle Props = { Process, Closing, awslc.Native, fetch.Names, std.sys.Clock, std.sys.Fs, std.tasks.Tasks }
+
+/// The same, as a test provides it.
+pub layer Props.Real = { Process, OnPhone, awslc.Native, fetch.Resolver, fetch.Names.System, std.sys.Clock.Live, std.sys.SystemFs, std.tasks.PoolTasks }
+
+/// How many of the core's threads run at once.
+priv const CREW: u64 = 12
+
+/// The core's waits, short enough for a test.
+fn Pace.quick() -> Pace {
+    let pace = Pace.usual()
+    pace.ladder = [10 * MILLI, 20 * MILLI, 40 * MILLI, 50 * MILLI]
+    pace.settled = 200 * MILLI
+    pace.wake_again = 300 * MILLI
+    pace.wake_retry = 50 * MILLI
+    pace.waking_for = 600 * MILLI
+    pace.waking_retry = 20 * MILLI
+    pace.stream_idle = 1500 * MILLI
+    pace.retry = 10 * MILLI
+    pace.retry_most = 40 * MILLI
+    pace.google_answer = 400 * MILLI
+    pace.settle = 20 * MILLI
+    pace.devices_every = 100 * MILLI
+    pace.others_every = 60 * MILLI
+    pace.route = 400 * MILLI
+    pace.away = 50 * MILLI
+    pace
+}
+
+pub struct Stage {
+    core: Core
+    heard: Shared<Mutex<Heard>>
+    jobs: Shared<Mutex<Jobs>>
+    fake: Fake
+    listener: std.os.Fd
+    calls: Shared<Mutex<i32>>
+}
+
+/// A core on the store at `store`, with a platform that listens. A test plays on it so, for its threads run only inside the scope:
+///
+///     let s = Stage.open(":memory:", Pace.quick())?
+///     scope {
+///         let hands = fork { s.run() }
+///         ...
+///         s.finish(move hands)
+///     }
+///     s.close()
+fn Stage.open(store: str, pace: Pace) -> Stage needs { std.sys.Net, mobile.store.Sqlite } fails { std.sys.IoError, StartError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    let port = (try std.sys.Net.local_port(listener)).ok() ?? 0
+    let base = "http://localhost:$port"
+    let core = Core.paced(store, mobile.bridge.Config { api_url: base.clone(), web_url: "https://app.test", secret_key: TEST_KEY }, pace) catch {
+        why => {
+            std.sys.Net.close_quiet(move listener)
+            fail why
+        }
+    }
+    Stage {
+        core
+        heard: Shared.new_mutex(Heard {})
+        jobs: Shared.new_mutex(Jobs {})
+        fake: Fake { book: Shared.new_mutex(Book {}), base }
+        listener
+        calls: Shared.new_mutex<i32>(0)
+    }
+}
+
+/// Boots the core, then runs its threads and the platform's until the stage is finished.
+fn Stage.run(s: Stage) needs { Props } {
+    s.start(.Boot)
+    scope {
+        let server = fork { serve(s.listener, s.fake.book) }
+        let crew: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..CREW { crew.push(fork { s.work() }) }
+        crew.drain_with { move one => { let _ = one.join() } }
+        Shared.with_mutex(s.fake.book) { mut book => book.over = true }
+        let _ = server.join()
+    }
+}
+
+/// Lets go of a finished stage.
+fn Stage.close(move s: Stage) needs { Closing } {
+    let Stage { core, heard, jobs, fake, listener, calls } = move s
+    Core.release(move core)
+    Shared.release_mutex(move heard)
+    Shared.release_mutex_with(move jobs) { move jobs => {
+        let Jobs { waiting, .. } = move jobs
+        waiting.drain_with { move chore =>
+            let Chore { core, task } = move chore
+            Task.release(move task)
+            Core.release(move core)
+        }
+    } }
+    let Fake { book, .. } = move fake
+    Shared.release_mutex(move book)
+    std.sys.Net.close_quiet(move listener)
+    Shared.release_mutex(move calls)
+}
+
+/// One of the core's threads.
+priv fn Stage.work(s: Stage) needs { Props } {
+    loop {
+        let (chore, over): (Option<Chore>, bool) = Shared.with_mutex(s.jobs) { mut jobs => (jobs.waiting.try_remove(0), jobs.over) }
+        match move chore {
+            .Some(chore) => {
+                let Chore { core, task } = move chore
+                provide { Events.Heard(s.heard), fetch.Http.Over(core.pool) } {
+                    provide { Tasks.Crew(s.jobs) } { core.run(move task) }
+                }
+                Core.release(move core)
+            }
+            .None => {
+                if over { return }
+                std.sys.Clock.sleep(std.time.millis(1))
+            }
+        }
+    }
+}
+
+priv fn Stage.start(s: Stage, move task: Task) {
+    Shared.with_mutex(s.jobs) { mut jobs => jobs.waiting.push(Chore { core: s.core.share(), task: move task }) }
+}
+
+/// Ends everything that goes on by itself, and waits for the stage's threads.
+fn Stage.finish(s: Stage, move hands: std.tasks.Task<(), std.tasks.NoError>) needs { std.tasks.Tasks } {
+    Shared.with_mutex(s.core.state) { mut state =>
+        state.visit.end()
+        state.link.end()
+        state.others.post.end()
+    }
+    Shared.with_mutex(s.core.rooms) { mut rooms => rooms.close_all() }
+    Shared.with_mutex(s.jobs) { mut jobs => jobs.over = true }
+    let _ = hands.join()
+}
+
+/// Asks the core for `request`, and answers the call's number.
+fn Stage.begin(s: Stage, request: mobile.bridge.Request) -> i32 {
+    let id = Shared.with_mutex(s.calls) { mut calls =>
+        calls += 1
+        calls
+    }
+    provide { Tasks.Crew(s.jobs) } { s.core.call(id, request.clone()) }
+    id
+}
+
+/// Asks the core for `request`, and answers its outcome with what the app heard before it.
+fn Stage.ask(s: Stage, request: mobile.bridge.Request) -> (mobile.bridge.Outcome, Vec<mobile.bridge.Event>) needs { std.sys.Clock, Process } {
+    let id = s.begin(request)
+    let seen: Vec<mobile.bridge.Event> = []
+    let timer = std.time.Timer.start()
+    loop {
+        let event = s.next("the reply to a call")
+        if event is .Reply { id: of, outcome } && of == id { return (outcome.clone(), seen) }
+        seen.push(event)
+        if timer.elapsed_ms() > PATIENCE_MS { s.in_vain("the reply to a call") }
+    }
+}
+
+/// The outcome alone.
+fn Stage.call(s: Stage, request: mobile.bridge.Request) -> mobile.bridge.Outcome needs { std.sys.Clock, Process } { s.ask(request).0 }
+
+/// The next thing the app hears. A test that waits for `what` in vain fails.
+fn Stage.next(s: Stage, what: str) -> mobile.bridge.Event needs { std.sys.Clock, Process } {
+    let timer = std.time.Timer.start()
+    loop {
+        let next: Option<mobile.bridge.Event> = Shared.with_mutex(s.heard) { mut heard =>
+            if heard.read < heard.events.len() {
+                heard.read += 1
+                .Some(heard.events[heard.read - 1].clone())
+            } else {
+                .None
+            }
+        }
+        if next is .Some(event) { return event }
+        if timer.elapsed_ms() > PATIENCE_MS { s.in_vain(what) }
+        std.time.sleep(std.time.millis(1))
+    }
+}
+
+/// The first event from here on that `wanted` takes; those before it are passed over.
+fn Stage.until(s: Stage, what: str, wanted: |mobile.bridge.Event| -> bool) -> mobile.bridge.Event needs { std.sys.Clock, Process } {
+    let timer = std.time.Timer.start()
+    loop {
+        let event = s.next(what)
+        if wanted(event) { return event }
+        if timer.elapsed_ms() > PATIENCE_MS { s.in_vain(what) }
+    }
+}
+
+/// Ends the test, with everything that was heard and asked.
+fn Stage.in_vain(s: Stage, what: str) needs { Process } {
+    let heard: Vec<str> = Shared.with_mutex(s.heard) { mut heard => heard.events.map({ event => jsonx.encode(event).clone() }) }
+    let asked: Vec<str> = Shared.with_mutex(s.fake.book) { mut book => book.asked.map({ one => "${one.method} ${one.path} ${one.body}" }) }
+    for one in asked { Process.log(INFO, one) }
+    for one in heard { Process.log(INFO, one) }
+    Process.log(WARNING, "waited in vain for $what")
+    assert false
+}
+
+/// What the app hears for `time` nanoseconds.
+fn Stage.during(s: Stage, time: u64) -> Vec<mobile.bridge.Event> needs { std.sys.Clock } {
+    std.time.sleep(std.time.nanos(time))
+    Shared.with_mutex(s.heard) { mut heard =>
+        let seen: Vec<mobile.bridge.Event> = []
+        while heard.read < heard.events.len() {
+            seen.push(heard.events[heard.read].clone())
+            heard.read += 1
+        }
+        seen
+    }
+}
+
+// What the platform and the daemons say.
+
+/// A sandbox of the signed-in account whose daemon is at `/{id}` on the stage's server.
+fn Stage.sandbox(s: Stage, id: str) -> mobile.wire.SandboxSummary {
+    mobile.wire.SandboxSummary {
+        id: id.clone(), name: id.clone(), daemon_url: .Some("${s.fake.base}/$id"), last_seen_at: .Some("2026-10-19T16:41:00.000Z"), provided_address: false,
+        tier: .Some(.Owner),
+    }
+}
+
+fn listing(sandboxes: Vec<mobile.wire.SandboxSummary>) -> Reply { json("{\"sandboxes\":${jsonx.encode(sandboxes)}}") }
+
+priv const SIGNED_IN: str = r#"{"token":"tok","user":{"id":"usr_1","email":"ada@example.com","name":"Ada","image":null,"emailVerified":true,"createdAt":"2026-10-15T09:12:44.000Z","updatedAt":"2026-10-19T16:41:00.000Z"}}"#
+
+/// The platform lets the person in, lists `ids` and vouches for them there.
+fn Stage.platform(s: Stage, ids: Vec<str>) {
+    let sandboxes: Vec<mobile.wire.SandboxSummary> = []
+    for id in ids { sandboxes.push(s.sandbox(id)) }
+    s.fake.on("POST", "/api/auth/one-tap/callback", .Whole { status: 200, kind: "application/json", body: SIGNED_IN, headers: [("set-cookie", "$COOKIE; Path=/; HttpOnly; Secure")] })
+    s.fake.on("GET", "/rpc/sandbox/list", listing(sandboxes))
+    s.fake.on("GET", "/api/identity", json(r#"{"identity":"db-1","since":"2026-10-02T08:00:00.000Z"}"#))
+    s.fake.on("POST", "/rpc/sandbox/identity-assertion", json(r#"{"assertion":"ia1.proof","expiresAt":"2100-01-01T00:00:00.000Z"}"#))
+}
+
+fn a_session(token: str) -> str { "{\"token\":\"$token\",\"expiresAt\":$FAR,\"email\":\"ada@example.com\"}" }
+
+fn roster_of(agents: Vec<mobile.wire.AgentSummary>) -> str { "{\"agents\":${jsonx.encode(agents)},\"rev\":1}" }
+
+priv const HEARTBEAT: str = r#"{"kind":"heartbeat","rev":1}"#
+
+/// The daemon of sandbox `id` is down: what the edge says for a sandbox it holds no tunnel for.
+fn Stage.asleep(s: Stage, id: str) {
+    s.fake.clear("/$id")
+    let edge: Reply = .Whole { status: 502, kind: "text/plain", body: "sandbox-3f9c2a7d1e04 is not connected right now.", headers: [("x-intentic-edge", "no-tunnel")] }
+    s.fake.on("GET", "/$id/*", edge)
+    s.fake.on("POST", "/$id/*", edge)
+}
+
+/// The daemon of sandbox `id` is up and holds these conversations.
+fn Stage.daemon(s: Stage, id: str, agents: Vec<mobile.wire.AgentSummary>) {
+    s.fake.clear("/$id")
+    s.up(id, agents)
+}
+
+/// The same for one that a link is already looking for: it goes live at once, so what else it is asked needs its answer before.
+fn Stage.up(s: Stage, id: str, agents: Vec<mobile.wire.AgentSummary>) {
+    s.fake.on("GET", "/$id/health", json(r#"{"ok":true}"#))
+    s.fake.on("POST", "/$id/system/session", json(a_session("$id-token")))
+    s.fake.on("GET", "/$id/agents", json(roster_of(agents)))
+    s.fake.on("GET", "/$id/events", streaming([HEARTBEAT]))
+}
+
+/// Signs in, which opens the first sandbox there is.
+fn Stage.sign_in(s: Stage) needs { std.sys.Clock, Process } { assert s.call(.SignInWithGoogle { id_token: "google-id-token" }) == .Done }
+
+/// Signs in to one sandbox that holds these conversations, and waits until it is live.
+fn Stage.live(s: Stage, id: str, agents: Vec<mobile.wire.AgentSummary>) needs { std.sys.Clock, Process } {
+    s.platform([id.clone()])
+    s.daemon(id, agents)
+    s.sign_in()
+    s.link(id, .Live)
+}
+
+/// Waits until `sandbox`'s link says `state`.
+fn Stage.link(s: Stage, sandbox: str, state: mobile.bridge.LinkState) needs { std.sys.Clock, Process } {
+    let _ = s.until("$sandbox's link") { event => if event is .Link { sandbox: of, state: now } { of == sandbox && now == state } else { false } }
+}
+
+/// The words of row `index` of `agent`'s open conversation, as they are drawn.
+fn Stage.text(s: Stage, agent: str, index: u64) -> str needs { mobile.syntax.Onig } {
+    let .Some(rows) = s.core.rows(agent) else { return "$agent is not open" }
+    let text = provide { mobile.syntax.Colours.Of(s.core.grammars) } { if mobile.conversation.read(rows, index) is .Some(drawn) { drawn.rendered.text.clone() } else { "there is no row $index" } }
+    Shared.release_mutex(move rows)
+    text
+}
+
+/// The sample `label` starts of `schema` in `file` (src/wire/samples), as JSON.
+fn sample_of(file: str, schema: str, label: str) -> str needs { std.sys.Fs } {
+    let samples: std.json.Value = mobile.wire.read_json("_editor/mobile-core/src/wire/samples/$file.json") ?? .Null
+    let found: str = ""
+    if samples.get_view(schema) is .Some(named) && named is .Object { keys, values } {
+        for i in 0..keys.len() { if found == "" && keys[i].starts_with(label) { found = jsonx.encode(values[i]) } }
+    }
+    assert found != ""
+    found
+}
+
+/// A conversation that waits for a person.
+fn waiting(id: str) -> mobile.wire.AgentSummary {
+    let agent = mobile.board.agent(id, "awaiting")
+    agent.attention.question = true
+    agent.run = .Some("r1")
+    agent
+}
+
+/// Has an attach to `agent` at `sandbox` answered with a run whose rows so far are `rows`, and left open.
+fn Stage.run_head(s: Stage, sandbox: str, agent: str, rows: str) {
+    s.fake.holding("POST", "/$sandbox/agent/attach", "\"$agent\"", streaming(["{\"kind\":\"attached\",\"run\":\"r1\",\"startedAt\":1,\"seq\":1,\"rows\":$rows}"]))
+}
+
+/// A message in the person's own words and nothing else.
+fn saying(agent: Option<str>, text: str) -> mobile.bridge.Request {
+    .Send { agent: agent.clone(), text: text.clone(), attachments: [], fork_of: .None, options: std.Default.default<mobile.bridge.SendOptions>() }
+}

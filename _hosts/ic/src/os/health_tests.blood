@@ -1,0 +1,68 @@
+namespace ic.os.health
+
+test "green is docker and every expected sandbox answering" {
+    assert verdict(Observed { docker: true }).is_empty()
+    assert verdict(Observed { docker: true, sandboxes: [("work", .Answering), ("lab", .Answering)] }).is_empty()
+}
+
+test "red names every check that failed in order" {
+    assert verdict(Observed { docker: true, sandboxes: [("work", .Answering), ("lab", .Stopped), ("site", .Silent)] })
+        == ["sandbox lab is not running", "sandbox site's daemon did not answer"]
+}
+
+test "docker down is the one failure named" {
+    // Even with nothing expected: a machine whose docker never answers runs no sandbox.
+    assert verdict(Observed { docker: false }) == ["dockerd did not answer"]
+    assert verdict(Observed { docker: false, sandboxes: [("work", .Answering)] }) == ["dockerd did not answer"]
+}
+
+test "the verdict file is the shape status reads" {
+    assert body(["sandbox work is not running"], 7) == ic.fake.json(r#"{"verdict":"red","failed":["sandbox work is not running"],"at":7}"#)
+    assert body([], 9) == ic.fake.json(r#"{"verdict":"green","failed":[],"at":9}"#)
+}
+
+/// A machine whose record expects one sandbox, on a docker that says of it what `running` says.
+priv fn expecting(running: str) needs { ic.Device, bounded.Script } {
+    ic.fake.file(ic.os.Paths.here().expected_running(), r#"{"recordedAt":1,"slugs":["work"]}"#)
+    bounded.Script.on("docker version", bounded.said("29.0"))
+    bounded.Script.on("docker info", bounded.said("29.0"))
+    bounded.Script.on("docker inspect", bounded.said(running))
+    bounded.Script.on("docker exec", bounded.said("ok"))
+}
+
+priv fn verdict_kept() -> str needs { ic.Device } {
+    ic.json.text(ic.os.read_json(ic.os.Paths.here().health()) ?? .Null, "/verdict") ?? ""
+}
+
+test "a boot is green once its sandbox answers and the image it booted has proved itself" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        expecting("true\n")
+        let paths = ic.os.Paths.here()
+        let trials = ic.os.update_trial.Trials {}
+        trials.staged(ic.os.status.RUNNING, .None, 1)
+        ic.os.update_trial.write(paths, trials)?
+        bounded.Script.on(ic.os.bootc.privileged("bootc", []).line(), bounded.said(jsonx.encode(ic.os.status.bootc_status())))
+        run(600)?
+        assert verdict_kept() == "green"
+        assert ic.os.update_trial.read(paths).digests[0].state is .Promoted
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Healthy: docker answers and 1 sandbox answers again.")
+    }
+}
+
+test "a boot is red when the wait is over and never for bootc alone" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        expecting("false\n")
+        let from = std.sys.Clock.now()
+        assert (try run(12)).err().get()?.said == "This boot is not healthy after 12s: sandbox work is not running."
+        let waited = (std.sys.Clock.now() - from) / 1_000_000_000
+        assert waited >= 5 && waited <= 12
+        assert verdict_kept() == "red"
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        expecting("true\n")
+        // The longest wait there is overflows nothing, and bootc never answers.
+        run(std.u64.MAX)?
+        assert verdict_kept() == "green"
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("bootc did not answer, so this boot's verdict was not kept")
+    }
+}

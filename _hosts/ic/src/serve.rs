@@ -75,20 +75,57 @@ pub fn answer(line: &str, run: &mut dyn FnMut(&[String]) -> (i32, Captured)) -> 
     })
 }
 
+/// The longest request read. The longest one served is under a hundred bytes.
+const LONGEST: usize = 1024 * 1024;
+
+/// The next line of `input` without its end, None once there is none, and whether it is past [`LONGEST`]: what comes of
+/// such a line is let go.
+fn next_line(input: &mut impl BufRead) -> std::io::Result<Option<(Vec<u8>, bool)>> {
+    let mut line = Vec::new();
+    let mut too_long = false;
+    loop {
+        let held = match input.fill_buf() {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            held => held?,
+        };
+        if held.is_empty() {
+            return Ok((too_long || !line.is_empty()).then_some((line, too_long)));
+        }
+        let end = held.iter().position(|byte| *byte == b'\n');
+        let piece = &held[..end.unwrap_or(held.len())];
+        too_long |= line.len() + piece.len() > LONGEST;
+        if too_long {
+            line.clear();
+        } else {
+            line.extend_from_slice(piece);
+        }
+        let used = piece.len() + usize::from(end.is_some());
+        input.consume(used);
+        if end.is_some() {
+            return Ok(Some((line, too_long)));
+        }
+    }
+}
+
 /// The loop over any pair of streams: the hello, then one answer per non-empty line, until `input` ends.
 pub fn serve_lines(
-    input: impl BufRead,
+    mut input: impl BufRead,
     output: &mut impl Write,
     run: &mut dyn FnMut(&[String]) -> (i32, Captured),
 ) -> std::io::Result<()> {
     writeln!(output, "{}", hello())?;
     output.flush()?;
-    for line in input.lines() {
-        let line = line?;
-        if line.trim().is_empty() {
+    while let Some((line, too_long)) = next_line(&mut input)? {
+        // What is not text is not a request either, and is answered as one that does not read.
+        let line = String::from_utf8_lossy(&line);
+        let answered = if too_long {
+            json!({ "id": null, "error": format!("not a request: longer than {LONGEST} bytes") })
+        } else if line.trim().is_empty() {
             continue;
-        }
-        writeln!(output, "{}", answer(&line, run))?;
+        } else {
+            answer(&line, run)
+        };
+        writeln!(output, "{answered}")?;
         output.flush()?;
     }
     Ok(())
@@ -224,5 +261,27 @@ mod tests {
         assert_eq!(lines[2]["id"], json!(1));
         assert!(lines[2]["error"].is_string());
         assert_eq!(lines[3]["code"], json!(0));
+    }
+
+    #[test]
+    fn neither_a_line_without_end_nor_bytes_that_are_no_text_end_the_loop() {
+        let mut input = vec![b'x'; 3 * LONGEST];
+        input.extend_from_slice(
+            b"\n\xff\xfe\n{\"id\":2,\"args\":[\"sandbox\",\"list\",\"--json\"]}",
+        );
+        let mut out: Vec<u8> = Vec::new();
+        serve_lines(input.as_slice(), &mut out, &mut fake).expect("served");
+        let out = String::from_utf8(out).expect("utf-8");
+        let lines: Vec<Value> = out
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("each line is JSON"))
+            .collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(
+            lines[1]["error"],
+            "not a request: longer than 1048576 bytes"
+        );
+        assert!(lines[2]["error"].is_string());
+        assert_eq!(lines[3]["code"], 0);
     }
 }

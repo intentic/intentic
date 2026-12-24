@@ -1,0 +1,75 @@
+namespace castd
+
+priv fn parsed(line: str) -> std.Result<Config, Unclear> {
+    let args: Vec<str> = []
+    for word in line.split(" ") { args.push(word.clone()) }
+    try Config.parse(args, Here { display: .None, cores: 16 })
+}
+
+/// The words a command line is refused with; none when it is taken.
+priv fn refused(line: str) -> str {
+    match parsed(line) {
+        .Ok(_) => "",
+        .Err(e) => e.why.clone(),
+    }
+}
+
+priv fn at(text: str) -> std.sys.SocketAddr fails { std.Malformed } { std.sys.SocketAddr.parse(text)? }
+
+test "the flags parse with their defaults" {
+    let c: Config = parsed("--session browser-own --key-file /k --display :99 --crop 0,0,800,600 --max-size 3840x2400 --fps=30")?
+    assert c.session == "browser-own" && c.socket == "/run/intentic/cast/browser-own.sock" && c.display == .Some(":99")
+    assert c.crop == .Some(cast.geometry.Rect { x: 0, y: 0, w: 800, h: 600 }) && c.max_size == .Some(cast.geometry.Size { w: 3840, h: 2400 })
+    assert c.fps == 30 && c.socket_mode == 0o600 && c.adaptive_threads && c.audio_source is .None && c.encoder_threads == 4
+    // A viewer on this computer: sharper, unbounded by any network, at the remote frame rate unless asked.
+    assert c.local_crf == 18.0 && c.local_max_kbps == 200_000 && c.local_fps == 30 && c.lossless && c.lossless_delay_ms == 100
+    let local: Config = parsed("--session s --key-file /k --local-fps 144 --local-crf 14 --lossless false")?
+    assert local.fps == 60 && local.local_fps == 144 && local.local_crf == 14.0 && !local.lossless
+}
+
+test "bad flags are refused with words" {
+    assert refused("--key-file /k") == "--session is required"
+    assert refused("--session s") == "--key-file is required"
+    assert refused("--session a/b --key-file /k") == "--session a/b: must match [A-Za-z0-9_-]{1,64}"
+    assert refused("--session s --key-file /k --crop 1,2") == "--crop 1,2: expected x,y,w,h"
+    assert refused("--session s --key-file /k --max-size 12") == "--max-size 12: expected WxH"
+    assert refused("--session s --key-file /k --max-size 12x0") == "--max-size 12x0: expected WxH"
+    assert refused("--session s --key-file /k --fps fast") == "--fps fast: not a number"
+    assert refused("--session s --key-file /k --fps 4294967296") == "--fps 4294967296: not a number"
+    assert refused("--session s --key-file /k --crf nan") == "--crf nan: not a number"
+    assert refused("--session s --key-file /k --max-record-seconds nan") == "--max-record-seconds nan: not a number"
+    assert refused("--session s --key-file /k --nope 1") == "unknown flag --nope"
+    assert refused("--session s --key-file /k --scale 0") == "--scale 0: expected 0.25 to 8"
+    assert refused("--session s --key-file /k --scale inf") == "--scale inf: expected 0.25 to 8"
+    assert refused("--session s --key-file /k --socket-mode 968") == "--socket-mode 968: not octal"
+    assert refused("--session s --key-file /k --encoder h265") == "--encoder h265: expected auto, x264, nvenc or vaapi"
+    assert refused("session") == "unexpected argument session"
+}
+
+test "a peer port is bound and named where viewers reach it" {
+    let none: Config = parsed("--session s --key-file /k")?
+    assert none.rtc_udp is .None && none.rtc_candidates.is_empty()
+    let c: Config = parsed("--session s --key-file /k --rtc-udp 0.0.0.0:47800 --rtc-candidates 192.168.0.24,10.0.0.7:5000")?
+    assert c.rtc_udp == .Some(at("0.0.0.0:47800")?) && c.rtc_candidates == [at("192.168.0.24:47800")?, at("10.0.0.7:5000")?]
+    // Bound to an address a viewer can send to, that address is the candidate; bound to every address, none is.
+    assert parsed("--session s --key-file /k --rtc-udp 127.0.0.1:9")?.rtc_candidates == [at("127.0.0.1:9")?]
+    assert parsed("--session s --key-file /k --rtc-udp 0.0.0.0:9")?.rtc_candidates.is_empty()
+    assert refused("--session s --key-file /k --rtc-udp 47800") == "--rtc-udp 47800: expected IP:PORT"
+    assert refused("--session s --key-file /k --rtc-candidates 1.2.3.4") == "--rtc-candidates needs --rtc-udp"
+    assert refused("--session s --key-file /k --rtc-udp 0.0.0.0:1 --rtc-candidates 0.0.0.0").contains("not 0.0.0.0")
+    assert refused("--session s --key-file /k --rtc-udp 0.0.0.0:1 --rtc-candidates nope") == "--rtc-candidates nope: expected IP or IP:PORT"
+}
+
+test "session names are browser-wire's" {
+    assert valid_session("browser-own_2")
+    assert !valid_session("") && !valid_session("a".repeat(65)) && !valid_session("a.b") && !valid_session("../x")
+}
+
+test "a log line has its level, whose it is and what follows set in, and a filter reads as env_logger reads it" {
+    let when: std.time.Timestamp = std.time.Timestamp { ns: 1_800_000_000_123_456_789 }
+    assert line(when, .Warn, "castd", "one\ntwo") == "[2027-01-15T08:00:00Z WARN  castd] one\n    two\n"
+    let ignored: Vec<str> = []
+    let filter: Filter = Filter.parse("warn,castd=debug,x=loud", mut ignored)
+    assert ignored == ["loud"] && filter.allows(.Debug, "castd") && filter.allows(.Warn, "y") && !filter.allows(.Info, "y")
+    assert Filter.parse("", mut ignored).allows(.Error, "x") && !Filter.parse("", mut ignored).allows(.Warn, "x")
+}

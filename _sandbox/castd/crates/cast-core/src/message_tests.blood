@@ -1,0 +1,75 @@
+namespace cast.message
+
+priv fn picture() -> Media {
+    Media {
+        header: browser_wire.MediaHeader {
+            kind: browser_wire.MEDIA_VIDEO,
+            flags: browser_wire.MEDIA_KEY,
+            id: 7,
+            capture_ms: 0,
+            stripe_top: 16,
+            stripe_index: 1,
+            stripe_count: 2,
+        },
+        captured: 5_012_000_000,
+        payload: [0xaa, 0xbb],
+    }
+}
+
+priv fn bytes_of(o: Out, epoch: u64) -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert o.push(epoch, mut out)
+    out.into_vec()
+}
+
+test "a picture's header counts from its viewer's hello, and says where the viewer draws it" {
+    let shared: std.sync.Shared<Media> = std.sync.Shared.new(picture())
+    let whole: Out = .Media { media: shared.share(), clip: .Whole }
+    let second: u64 = 5_000_000_000
+    let head: Vec<u8> = bytes_of(whole, second)
+    let read: Option<browser_wire.MediaHeader> = browser_wire.MediaHeader.read(head)
+    assert read is .Some(h) && h.capture_ms == 12 && h.flags == browser_wire.MEDIA_KEY && h.id == 7 && h.stripe_top == 16
+    assert head.len() == 18 && head[16] == 0xaa
+    assert whole.is_media()
+    whole.drop()
+
+    let r: cast.geometry.Rect = cast.geometry.Rect { x: 1, y: 2, w: 300, h: 70_000 }
+    let one: Out = .Media { media: shared.share(), clip: .One { rect: r } }
+    let bytes: Vec<u8> = bytes_of(one, second)
+    assert bytes[1] == browser_wire.MEDIA_KEY | browser_wire.MEDIA_CLIP
+    assert bytes.view_of()[16..26] == b"\x00\x01\x00\x02\x01\x2c\xff\xff\xaa\xbb"
+    one.drop()
+
+    let several: Out = .Media { media: move shared, clip: .Several { rects: [r, r] } }
+    let bytes: Vec<u8> = bytes_of(several, second)
+    assert bytes[1] == browser_wire.MEDIA_KEY | browser_wire.MEDIA_CLIPS
+    assert bytes[16] == 2 && bytes.len() == 16 + 1 + 2 * 8 + 2
+    several.drop()
+}
+
+test "a copy follows the viewer's own last frame, and a capture before its hello counts as now" {
+    let r: cast.geometry.Rect = cast.geometry.Rect { x: 0, y: 0, w: 1, h: 1 }
+    let copy: std.sync.Shared<Lossless> = std.sync.Shared.new(Lossless { rect: r, captured: 10, pixels: [1, 2, 3, 4] })
+    let raw: Out = .Lossless { copy: move copy, after: 9 }
+    let bytes: Vec<u8> = bytes_of(raw, 1_000_000_000)
+    let read: Option<browser_wire.MediaHeader> = browser_wire.MediaHeader.read(bytes)
+    assert read is .Some(h) && h.kind == browser_wire.MEDIA_LOSSLESS && h.id == 9 && h.capture_ms == 0
+    assert bytes.view_of()[16..28] == b"\x00\x00\x00\x00\x00\x01\x00\x01\x01\x02\x03\x04"
+    raw.drop()
+
+    let packed: Out = .Packed { copy: Packed { captured: 2_000_000, tiles: [5, 6] }, after: 3 }
+    let bytes: Vec<u8> = bytes_of(packed, 0)
+    assert bytes[0] == browser_wire.MEDIA_PACKED && bytes.len() == 18 && bytes[17] == 6
+    packed.drop()
+
+    let gone: Out = .Uncovered { gone: Uncovered { id: 4, captured: 0, rects: [r] } }
+    let bytes: Vec<u8> = bytes_of(gone, 0)
+    assert bytes[0] == browser_wire.MEDIA_VIDEO && bytes[1] == browser_wire.MEDIA_CLIPS && bytes[16] == 1
+    assert bytes.len() == 25 && !gone.is_media()
+    gone.drop()
+
+    let text: Out = .Text { json: "{}" }
+    let none: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert !text.push(0, mut none) && none.len() == 0 && !text.is_media()
+    text.drop()
+}

@@ -1,0 +1,147 @@
+namespace ic.os.policy.desktop
+
+fn argv(words: str) -> Vec<str> { ic.os.policy.argv(words) }
+
+fn contract_line() -> Vec<str> { ic.os.policy.contract_line("") }
+
+test "a desktop runc line gets the screen folder the render nodes their group and a sized shm" {
+    let nodes = [RenderNode { name: "renderD128", group: 105 }, RenderNode { name: "renderD129", group: 105 }]
+    let line = with_screen(contract_line(), "/run/user/1990/intentic/screen/work", nodes)
+    // Everything right after `run`, in one place; the image's own line follows untouched.
+    assert line[..7].to_vec() == argv(
+        "run -v /run/user/1990/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=4096m",
+    )
+    assert line[7..].to_vec() == contract_line()[1..].to_vec()
+    // A node root owns needs no group; a machine with no GPU still gets the folder and /dev/shm.
+    assert with_screen(argv("run --memory 8g img"), "/s", [RenderNode { name: "renderD128", group: 0 }])
+        == argv("run -v /s:/run/intentic/screen:ro --device=/dev/dri/renderD128 --shm-size=4096m --memory 8g img")
+    let none: Vec<RenderNode> = []
+    assert with_screen(argv("run img"), "/s", none) == argv("run -v /s:/run/intentic/screen:ro --shm-size=2048m img")
+}
+
+test "a sandbox that may not draw gets no gpu" {
+    let denied = std.BTreeSet.new<str>()
+    let _ = denied.insert("work")
+    let grants = ic.os.screen.Grants { denied }
+    let node = [RenderNode { name: "renderD128", group: 105 }]
+    assert gpu_for("home", grants, { => node.to_vec() }) == node.to_vec()
+    assert gpu_for("work", grants, { => node.to_vec() }).is_empty()
+}
+
+test "a machine without a screen or a line without a sandbox mounts nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file(paths.release(), r#"{"edition":"server"}"#)
+        let line = argv("run --label dev.intentic.sandbox=work img")
+        assert mount(line.clone(), paths) == line
+        ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
+        for line in [argv("run img"), argv("run --runtime=kata --label dev.intentic.sandbox=work img")] {
+            assert mount(line.clone(), paths) == line
+        }
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        assert ic.os.kernel.Script.handed().is_empty()
+    }
+}
+
+test "a kata line and a server edition get no gpu and no shm" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        // The machine has a render node, so withholding it is the policy's doing.
+        ic.fake.file("/os/dev/dri/renderD128", "")
+        ic.os.kernel.Script.device("/os/dev/dri/renderD128", 105)
+        assert render_nodes(paths).len() == 1
+        ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
+        let kata = ic.os.policy.with_kata(contract_line())
+        assert mount(kata.clone(), paths) == kata
+        ic.fake.file(paths.release(), r#"{"edition":"server"}"#)
+        assert mount(contract_line(), paths) == contract_line()
+    }
+}
+
+test "the owner who asked for windows is told why a microvm shows none" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
+        ic.fake.file("/os/var/lib/intentic-os/screen-allowed.json", r#"{"allowed":["work"]}"#)
+        let kata = ic.os.policy.with_kata(contract_line())
+        assert mount(kata.clone(), paths) == kata
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("a Wayland socket cannot cross a Kata VM boundary")
+    }
+}
+
+test "a sandbox that may draw gets the folder made for it and the graphics card" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
+        ic.fake.file("/os/dev/dri/renderD128", "")
+        ic.os.kernel.Script.device("/os/dev/dri/renderD128", 105)
+        std.sys.Fs.make_dir_all("/os/run/user/1990")?
+        let line = argv("run --label dev.intentic.sandbox=work img")
+        let given = "run -v /os/run/user/1990/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --group-add=105 --shm-size=2048m --label dev.intentic.sandbox=work img"
+        assert mount(line.clone(), paths) == argv(given)
+        assert ic.os.kernel.Script.handed() == [
+            "folder /os/run/user/1990/intentic",
+            "folder /os/run/user/1990/intentic/screen",
+            "folder /os/run/user/1990/intentic/screen/work",
+        ]
+        // A folder that cannot be handed over stops the windows and not the sandbox.
+        let link = "/os/run/user/1990/intentic/screen"
+        ic.os.kernel.Script.refuse(.NotAFolder, link, std.os.ELOOP)
+        assert mount(line.clone(), paths) == line
+        assert std.sys.Stdio.Capture.stderr_text()?.contains(
+            "This sandbox cannot show windows on this computer's screen: $link must be a directory, not a link.",
+        )
+    }
+}
+
+test "only render nodes that are character devices are read" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        assert render_nodes(paths).is_empty()
+        for name in ["renderD129", "renderD128", "card0", "renderD"] {
+            ic.fake.file("/os/dev/dri/$name", "")
+            if name != "renderD129" { ic.os.kernel.Script.device("/os/dev/dri/$name", 44) }
+        }
+        std.sys.Fs.make_dir_all("/os/dev/dri/by-path")?
+        assert render_nodes(paths) == [RenderNode { name: "renderD128", group: 44 }]
+    }
+    for (name, render) in [
+        ("renderD128", true),
+        ("renderD7", true),
+        ("card0", false),
+        ("card1", false),
+        ("renderD", false),
+        ("renderD12x", false),
+        ("by-path", false),
+    ] {
+        assert is_render_node(name) == render
+    }
+}
+
+test "shm is half of the memory cap between two and four gib" {
+    for (line, size) in [
+        ("run --memory 6g img", "3072m"),
+        ("run --memory=6144m img", "3072m"),
+        ("run -m 7g img", "3584m"),
+        ("run --memory 6GB img", "3072m"),
+        ("run --memory 4g img", "2048m"),
+        ("run --memory 2g img", "2048m"),
+        ("run --memory 64g img", "4096m"),
+        ("run img", "2048m"),
+        ("run --memory lots img", "2048m"),
+        // A size past what a number holds is no size.
+        ("run --memory 99999999999g img", "2048m"),
+        // A memory flag after the image is the container's own argument.
+        ("run img --memory 64g", "2048m"),
+    ] {
+        assert shm_size(argv(line)) == .Some(size.clone())
+    }
+    // The image's line sized it itself: left alone.
+    assert shm_size(argv("run --shm-size 2g --memory 12g img")) is .None
+    assert bytes_of("1024") == .Some(1024)
+    assert bytes_of("1k") == .Some(1024)
+    assert bytes_of("g") is .None
+    assert bytes_of("1.5g") is .None
+    assert bytes_of("") is .None
+    assert bytes_of("16777216t") is .None
+}

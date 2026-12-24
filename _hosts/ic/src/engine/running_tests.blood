@@ -1,0 +1,269 @@
+namespace ic.engine.running
+
+priv fn printed() -> str needs { std.sys.Stdio.CaptureControl } { std.text.from_utf8_lossy(std.sys.Stdio.CaptureControl.stdout_bytes()) }
+
+/// Our engine, down: `docker` finds it after `looks` more questions, its keeper runs, and everything in its distro works.
+priv fn down(looks: u64) needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    ic.engine.fake.distros(["intentic-engine"], [])
+    ic.engine.fake.answers_after(looks)
+    bounded.Script.on("wsl.exe", bounded.said(""))
+    bounded.Script.on("docker ps", bounded.said("intentic-sandbox-ab\n"))
+    bounded.Script.on("docker", bounded.said(""))
+    ic.engine.fake.keeper_runs()
+}
+
+test "a start puts this ics keeper in and waits until the engine answers" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(3)?
+        ic_client.engine.hold(.Stopped, "stopped by `ic engine stop`")?
+        start(false)?
+        assert ic.engine.fake.story() == "write /usr/local/bin/intentic-engine\nkeeper"
+        let wrote = bounded.Script.ran().filter({ ran => ran.cmd.line().contains("cat > '/usr/local/bin/intentic-engine.new'") })
+        assert wrote[0].cmd.input == std.bytes.of_str(ic.engine.rootfs.keeper())
+        // A start asked for is the end of any hold.
+        assert ic_client.engine.hold_kind() is .None
+        // Off Windows ic does not say where it is, so there is no copy of it for a relay.
+        assert std.os.target() is .Windows || printed()
+            == "intentic: the engine's named pipe is not up (could not find ic itself); docker reaches it over TCP meanwhile.\n"
+    }
+}
+
+test "an engine that answers is left alone, and its clients are served" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(0)?
+        start(true)?
+        assert ic.engine.fake.story() == ""
+        assert printed() == ""
+    }
+}
+
+test "an engine wsl has forgotten is taken back as it starts" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.distros([], [])
+        down(2)?
+        bounded.Script.on("reg", bounded.said(""))
+        let disk = ic.engine.distro.disk_of("intentic-engine") ?? ""
+        ic.engine.fake.put(disk, b"disk")?
+        start(true)?
+        let back = "wsl.exe --import-in-place intentic-engine $disk"
+        let said = bounded.Script.lines().filter({ line => line == back || line == ic.engine.fake.KEEPER })
+        assert said == [back, ic.engine.fake.KEEPER]
+    }
+}
+
+test "a start goes on with what the distro has when it can put nothing new in" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(2)?
+        ic.engine.fake.installed(ic_client.engine.EngineRecord { version: "1.0.0", ..ic.engine.fake.record() })?
+        bounded.Script.on("wsl.exe -d intentic-engine -u root --exec sh -c cat", bounded.refused(1, "read-only file system"))
+        start(false)?
+        // No network here, so the update's download fails first.
+        assert ic.engine.fake.story() == "terminate\nwrite /usr/local/bin/intentic-engine\nkeeper"
+        assert printed().contains("the engine was not updated (")
+        assert printed().contains("could not refresh the engine's keeper (read-only file system); starting the one it has.")
+        // The next start tries the update again.
+        assert ic.engine.fake.recorded()?.version == "1.0.0"
+    }
+}
+
+test "a disk windows could not attach is said with what re-attaches it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(1000)?
+        let broken = "<3>WSL (12) ERROR: CreateProcessParseCommon:711: getpwuid(0) failed 5"
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(1, ""))
+        bounded.Script.on("wsl.exe -d intentic-engine -u root --exec sh", bounded.said("\n$broken"))
+        if (try start(false)).err() is .Some(e) {
+            assert e.said.contains("`wsl --shutdown` re-attaches it")
+        } else {
+            assert false
+        }
+    }
+}
+
+test "a stop holds the engine down before it ends it, also when it would not end" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(0)?
+        stop("stopped by `ic engine stop`")?
+        assert ic.engine.fake.story() == "terminate"
+        assert ic_client.engine.hold_kind() == .Some(.Stopped)
+        ic_client.engine.release()
+        bounded.Script.on("wsl.exe --terminate", bounded.refused(1, "WSL is busy"))
+        assert (try stop("again")).err() == .Some(ic.Fail { said: "WSL is busy" })
+        assert ic_client.engine.hold_kind() == .Some(.Stopped)
+        // One that was not there to end is down.
+        bounded.Script.on("wsl.exe --terminate", bounded.refused(1, "The distro is not running"))
+        stop("again")?
+    }
+}
+
+test "the apps own stop leaves a persons stop as it is" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(0)?
+        for kept in [ic_client.engine.HoldKind.Stopped, .Off] {
+            ic_client.engine.hold(kept, "x")?
+            stop_until_app_opens()?
+            assert ic_client.engine.hold_kind() == .Some(kept)
+        }
+        assert ic.engine.fake.story() == ""
+        ic_client.engine.release()
+        stop_until_app_opens()?
+        assert ic_client.engine.hold_kind() == .Some(.Closed)
+        assert ic.engine.fake.story() == "terminate"
+    }
+}
+
+test "a restart tells the sandboxes, ends them in order, and starts" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(0)?
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        restart()?
+        let story = ic.engine.fake.done()
+        assert story[0] == "docker ps"
+        assert std.text.join(story, "\n").ends_with("\nend in order\nterminate\nwrite /usr/local/bin/intentic-engine\nkeeper")
+        assert story.any({ step => step.starts_with("docker cp ") && step.ends_with(" intentic-sandbox-ab:/history") })
+    }
+}
+
+test "an engine that does not answer is ended at once, and one that would not end is started all the same" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(3)?
+        bounded.Script.on("wsl.exe --terminate", bounded.refused(1, "WSL is busy"))
+        assert (try restart()).err() == .Some(ic.Fail { said: "WSL is busy" })
+        assert ic.engine.fake.story() == "terminate\nwrite /usr/local/bin/intentic-engine\nkeeper"
+    }
+}
+
+test "a keeper that was stuck is ended before the next start, a minute on" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(100_000)?
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(ic.engine.keeper.ALREADY_RUNNING, ""))
+        let plain = "write /usr/local/bin/intentic-engine\nkeeper"
+        for _ in 0..2 {
+            // The second try comes at once, which gives the first one's keeper its time.
+            assert (try start(true)).err() is .Some(e) && e.said.contains("keeper is already running")
+            assert ic_client.engine.wedged_at() == .Some(ic.util.now_ms())
+        }
+        assert ic.engine.fake.story() == "$plain\n$plain"
+        std.sys.Clock.sleep(std.time.seconds(60))
+        assert (try start(true)).err() is .Some(_)
+        assert ic.engine.fake.story() == "$plain\n$plain\nterminate\n$plain"
+    }
+}
+
+test "an engine that answers was not stuck" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(0)?
+        ic_client.engine.note_wedged(ic.util.now_ms())
+        start(true)?
+        assert ic_client.engine.wedged_at() is .None
+        ic_client.engine.note_wedged(ic.util.now_ms())
+        ic.engine.distro.terminate()?
+        assert ic_client.engine.wedged_at() is .None
+    }
+}
+
+test "a start nobody asked for in words starts only what is wanted" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(2)?
+        ic_client.engine.save_mode(.Always)?
+        // Stopped on purpose.
+        ic_client.engine.hold(.Stopped, "x")?
+        start_in_background(true)?
+        assert ic.engine.fake.story() == ""
+        ic_client.engine.release()
+        // Nobody's sandboxes run on it, and no distro uses it.
+        ic.engine.fake.installed(ic_client.engine.EngineRecord { active: false, ..ic.engine.fake.record() })?
+        start_in_background(true)?
+        assert ic.engine.fake.story() == ""
+        ic.engine.fake.installed(ic_client.engine.EngineRecord { active: false, wsl: ["Ubuntu"], ..ic.engine.fake.record() })?
+        start_in_background(false)?
+        // And the distros that use it are reached again.
+        assert ic.engine.fake.story() == "write /usr/local/bin/intentic-engine\nkeeper\nwsl.exe -l --running -q"
+    }
+}
+
+test "a mode is written and carried out" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(1)?
+        set_mode(.Off)?
+        assert ic_client.engine.hold_kind() == .Some(.Off)
+        assert ic.engine.fake.story() == "terminate"
+        set_mode(.WhenOpen)?
+        assert ic_client.engine.hold_kind() is .None
+        assert ic.engine.fake.story() == "terminate"
+        set_mode(.Always)?
+        assert ic_client.engine.mode() == .Some(.Always)
+        let on_it = ic.engine.fake.done().filter({ step => !step.starts_with("reg ") })
+        assert std.text.join(on_it, "\n") == "terminate\nwrite /usr/local/bin/intentic-engine\nkeeper"
+    }
+}
+
+test "wsl is shut down for a broken disk only with a yes and with room for it" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        down(1000)?
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(6, ""))
+        let read_only = ic.engine.wsl_errors.read_only_disk_message()
+        assert (try restart_with_wsl(false)).err() == .Some(ic.Fail { said: read_only.clone() })
+        // How much room there is cannot be told anywhere but on Windows, and unknown is not enough.
+        let refused = (try restart_with_wsl(true)).err()
+        assert refused is .Some(e) && e.said.contains("has an unknown amount of space; free at least 5 GiB")
+        assert !ic.engine.fake.done().contains("wsl.exe --shutdown")
+    }
+}
+
+const RUN_ENTRY: str = "reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v "
+
+/// The Run entries this run changed.
+priv fn entries() -> Vec<str> needs { bounded.Script } {
+    [line.clone() for line in bounded.Script.lines() if line.starts_with("reg add ") || line.starts_with("reg delete ")]
+}
+
+/// A PC whose app starts at sign-in and is about to go.
+priv fn app_going(mode: ic_client.engine.Mode) needs { ic.fake.Device } fails { ic.Fail, ic_client.engine.Failed } {
+    down(1)?
+    std.sys.Env.Test.unset("IC_ENGINE_AUTOSTART")
+    ic.engine.fake.put(ic.engine.paths.ic_exe() ?? "", b"ic")?
+    ic_client.engine.save_mode(mode)?
+    bounded.Script.on("reg", bounded.said(""))
+    bounded.Script.on("${RUN_ENTRY}Intentic", bounded.said("    Intentic    REG_SZ    app.exe --background\r\n"))
+    bounded.Script.on("${RUN_ENTRY}Intentic", bounded.said(""))
+}
+
+test "without the app the engine starts at sign-in by itself, and is up again where the app took it down" {
+    for mode in [ic_client.engine.Mode.Always, .WhenOpen] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            app_going(mode)?
+            ic_client.engine.hold(.Closed, "the app closed")?
+            outlive_app()?
+            let changed = entries()
+            assert changed[0].ends_with("Run /v Intentic /f")
+            assert changed.len() > 1
+            assert changed[1..].all({ line => line.contains(" /v IntenticEngine ") && line.contains("engine start --quiet") })
+            assert ic_client.engine.mode() == .Some(.Always)
+            assert ic_client.engine.hold_kind() is .None
+            assert ic.engine.fake.story().ends_with("keeper")
+        }
+    }
+}
+
+test "an engine its person stopped or switched off stays so without the app" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        app_going(.Off)?
+        ic_client.engine.hold(.Off, "off")?
+        outlive_app()?
+        assert entries().len() == 0 && ic.engine.fake.story() == ""
+        assert ic_client.engine.mode() == .Some(.Off) && ic_client.engine.hold_kind() == .Some(.Off)
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        app_going(.Always)?
+        ic_client.engine.hold(.Stopped, "stopped by `ic engine stop`")?
+        outlive_app()?
+        // It starts at the next sign-in no more than the app would have started it, and has its entry for when it may.
+        assert entries()[entries().len() - 1].contains(" /v IntenticEngine ")
+        assert !ic.engine.fake.done().contains("keeper")
+        assert ic_client.engine.hold_kind() == .Some(.Stopped)
+    }
+}

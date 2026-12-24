@@ -1,0 +1,53 @@
+/// The calls of shim/pty.h, which says what each does.
+namespace terminals
+
+/// What the operating system does for a terminal and Blood has no call for. A program's `main` provides it.
+pub shareable extern service Native {
+    fn start(spec: [u8], cols: i32, rows: i32, door: u16, mut why: [u8]) -> u64 = "itt_start";
+    fn event(terminal: u64) -> i32 = "itt_event";
+    fn rest(terminal: u64) = "itt_rest";
+    fn read(terminal: u64, mut out: [u8]) -> i32 = "itt_read";
+    fn write(terminal: u64, bytes: [u8]) -> i32 = "itt_write";
+    fn exited(terminal: u64, mut code: [u8]) -> i32 = "itt_exited";
+    fn resize(terminal: u64, cols: i32, rows: i32) -> i32 = "itt_resize";
+    fn pid(terminal: u64) -> u32 = "itt_pid";
+    fn front(terminal: u64) -> i32 = "itt_front";
+    fn hang_up(terminal: u64) = "itt_hang_up";
+    fn shut(terminal: u64) = "itt_shut";
+    fn free(terminal: u64) = "itt_free";
+    fn text(code: i32, mut out: [u8]) -> u64 = "itt_text";
+    fn may_run(path: [u8]) -> i32 = "itt_may_run";
+    fn person(mut out: [u8]) -> u64 = "itt_person";
+    fn signal(pid: i32, number: i32) = "itt_signal";
+    fn processes(mut out: [u8]) -> u64 = "itt_processes";
+    fn since(pid: u32) -> u64 = "itt_since";
+    fn image(pid: u32, mut out: [u8]) -> u64 = "itt_image";
+    fn terminate(pid: u32, since: u64) = "itt_terminate";
+    fn registry(whose: i32, mut out: [u8]) -> u64 = "itt_registry";
+}
+
+/// A number of the system's, as the shim writes it: the lowest byte first, on every computer this runs on.
+fn number_of(bytes: [u8]) -> i32 {
+    let number: u32 = 0
+    for i in 0..4u64 { number |= bytes[i].to_u32() << (8 * i.to_u32()) }
+    number.to_i32()
+}
+
+/// What the system calls one of its errors: `Permission denied (os error 13)`.
+pub fn system_text(code: i32) -> str needs { Native } {
+    let text: Vec<u8> = Vec.filled(1024, 0u8)
+    let len: u64 = Native.text(code, mut text)
+    if len == 0 { "os error ${code}" } else { "${std.text.from_utf8_lossy(text[0..len])} (os error ${code})" }
+}
+
+/// Everything a call of the shim has to say when it answers how many bytes that takes, which may be more than fit.
+fn all_of(ask: |mut [u8]| -> u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(65536, 0u8)
+    // What is asked about may grow in between, but not again and again.
+    for _ in 0..4 {
+        let len: u64 = ask(mut out)
+        if len <= out.len() { return out[0..len].to_vec() }
+        out = Vec.filled(len + 4096, 0u8)
+    }
+    []
+}

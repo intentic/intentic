@@ -1,0 +1,8 @@
+/// sway's IPC, i3's framing over a Unix socket, for the few messages Intentic OS's desktop needs. See README.md.
+Package {
+    name: "sway_ipc"
+    src: "src"
+    caps: [.Clock, .Net]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Scheduler]
+    ffi: Ffi {}
+}

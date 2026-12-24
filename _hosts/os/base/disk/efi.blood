@@ -35,7 +35,7 @@ pub fn efi_unset(name: str) needs { Kernel } {
     let path = "$VARS/$name-$GLOBAL"
     if !exists(path) { return () }
     mutable(path)
-    unlink(path) catch { std.os.Errno { .. } => {} }
+    let _ = try unlink(path)
 }
 
 priv fn mutable(path: str) needs { Kernel } {

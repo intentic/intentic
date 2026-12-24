@@ -12,7 +12,7 @@ import type { LocalRepairMessage, LocalRepairSession, LocalRepairTool } from "..
    read as one of these keeps its text: a parse that fails is a plain card, never a lost one. */
 
 
-/** One check of `ic sandbox doctor`, as its report carries it (ic: sandbox/fix/model.rs `wire`). */
+/** One check of `ic sandbox doctor`, as its report carries it (ic: sandbox/fix/model.blood `wire`). */
 export interface DoctorCheck {
     readonly id: string;
     readonly label: string;

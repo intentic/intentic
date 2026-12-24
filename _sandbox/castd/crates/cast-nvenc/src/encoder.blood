@@ -1,0 +1,301 @@
+/// NVIDIA's hardware H.264 encoder on pictures in memory, castd's on Linux (textures.blood has the one on Windows), through the NVENC API itself rather than FFmpeg's wrapper: FFmpeg resets the encoder
+/// and forces an IDR on every bitrate change (`reconfig_encoder` in libavcodec/nvenc.c sets `resetEncoder` and `forceIDR`),
+/// and castd's controller moves the bitrate several times a second when a link is short. Here a rate change is
+/// `nvEncReconfigureEncoder` with neither, so the stream carries on as P pictures.
+///
+/// The driver's libraries are opened when the first encoder is asked for. One CUDA context per process serves every encoder;
+/// pictures go in as I420 through the driver's own pinned input buffers, one at a time: no B pictures, no lookahead, an
+/// infinite GOP, the ultra-low-latency tuning, so each picture's access unit comes back from the call that encoded it.
+///
+/// Rate control is constant quality with a cap, as x264's CRF with VBV is. Paint-over keeps working unchanged: the pipeline
+/// asks for its sharper CRF before a refine pass, and that is a reconfigure to a lower QP for those pictures.
+///
+/// A program provides the shim, the driver and this: `provide { cast.nvenc.Native, cast.nvenc.Driver.Live,
+/// cast.nvenc.Encoder(settings) }`, the settings being [[Settings.of_environment]]'s.
+namespace cast.nvenc
+
+/// What is the same for every encoder of the process.
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    pub mode: RateMode
+    /// NVENC's preset, 1 (the fastest) to 7 (the most thorough). Every one runs on the GPU's encoder engine, so a slower
+    /// one costs latency and engine time, not CPU.
+    pub preset: u32
+    /// Which GPU, as CUDA counts them.
+    pub device: i32
+}
+
+/// The defaults, with what `CASTD_NVENC_RC` (`cq`, `cqvbv` or anything else for [[RateMode.Floor]]), `CASTD_NVENC_PRESET`
+/// (`4` or `p4`) and `CASTD_CUDA_DEVICE` say to try.
+pub fn Settings.of_environment() -> Settings needs { std.sys.Env } {
+    Settings {
+        mode: rate_mode(std.sys.Env.var("CASTD_NVENC_RC")),
+        preset: preset(std.sys.Env.var("CASTD_NVENC_PRESET")),
+        device: (try std.num.parse_i32(std.sys.Env.var("CASTD_CUDA_DEVICE") ?? "")).ok() ?? 0,
+    }
+}
+
+/// How castd's "CRF under a cap" becomes NVENC's rate control.
+@derive(Copy, Eq, Show)
+pub enum RateMode {
+    /// Constant quality as FFmpeg sets it: VBR with a target quality, no average and no VBV, only the cap.
+    Cq
+    /// A quality floor: VBR aiming at the cap with QP held at or above castd's CRF, inside castd's 1.25-frame VBV. Easy
+    /// content stops at the floor's quality instead of spending the cap; hard content is held to the cap.
+    Floor
+    /// Constant quality inside castd's VBV.
+    CqVbv
+}
+
+priv fn rate_mode(asked: Option<str>) -> RateMode {
+    match asked {
+        .Some("cq") => .Cq,
+        .Some("cqvbv") => .CqVbv,
+        _ => .Floor,
+    }
+}
+
+priv fn preset(asked: Option<str>) -> u32 {
+    let .Some(text) = asked else { return 1 }
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len() && (bytes[at] == 'p' || bytes[at] == 'P') { at += 1 }
+    if at + 1 == bytes.len() && bytes[at] >= '2' && bytes[at] <= '7' { (bytes[at] - '0').to_u32() } else { 1 }
+}
+
+/// The quality NVENC targets for castd's CRF: the same 0-51 quantiser scale, so the number carries over.
+priv fn target_quality(crf: f32) -> u32 { crf.round().clamp(1.0, 51.0).to_u32() }
+
+/// castd's quality, cap and buffer as `mode` has it.
+priv fn rate_control(mode: RateMode, crf: f32, max_kbps: u32, buffer_kbit: u32) -> RateControl {
+    let quality: u32 = target_quality(crf)
+    let max_bps: u32 = std.num.max(max_kbps, 100u32).saturating_mul(1000)
+    let buffer_bits: u32 = buffer_kbit.saturating_mul(1000)
+    match mode {
+        .Cq => RateControl {
+            average_bps: 0, max_bps, buffer_bits: 0, target_quality: quality, floor_qp: 0, floor_intra_qp: 0,
+        },
+        .CqVbv => RateControl {
+            average_bps: 0, max_bps, buffer_bits, target_quality: quality, floor_qp: 0, floor_intra_qp: 0,
+        },
+        .Floor => RateControl {
+            average_bps: max_bps,
+            max_bps,
+            buffer_bits,
+            target_quality: 0,
+            floor_qp: quality,
+            floor_intra_qp: std.num.max(quality.saturating_sub(2), 1u32),
+        },
+    }
+}
+
+/// What the pipeline asks for, with its buffer.
+priv fn rate_of(mode: RateMode, fps: u32, rate: cast.encoder.Rate) -> RateControl {
+    match rate {
+        .Steady { crf, max_kbps } | .Still { crf, max_kbps, .. } =>
+            rate_control(mode, crf, max_kbps, cast.encoder.vbv_buffer_kbit(std.num.max(max_kbps, 100u32), fps)),
+        .Full { crf, max_kbps, buf_kbit } => rate_control(mode, crf, max_kbps, std.num.max(buf_kbit, 1u32)),
+        .Key { crf, max_kbps, most_kbit } => rate_control(mode, crf, max_kbps, std.num.max(most_kbit, 1u32)),
+    }
+}
+
+/// One session.
+@derive(Copy)
+priv struct Coder {
+    session: u64
+    width: u32
+    height: u32
+    fps: u32
+    /// Pictures given so far.
+    frame: u32
+    applied: RateControl
+}
+
+/// What came of opening the driver, once per process.
+priv enum Loaded {
+    Ready(Gpu)
+    Refused { why: str }
+}
+
+/// The GPU NVENC runs on, for the log.
+pub shareable service Device {
+    /// Its name; none when the driver cannot be used, which an encoder's opening says why.
+    fn name() -> Option<str>;
+}
+
+/// NVENC for [[cast.encoder.Kind.Nvenc]]; every other kind goes to the encoders outside it.
+pub layer Encoder(settings: Settings): cast.encoder.Encoders, Device
+needs { cast.encoder.Encoders, Driver, std.Log } {
+    let driver: std.sync.Mutex<Option<Loaded>> = std.sync.Mutex.new<Option<Loaded>>(.None)
+    let coders: std.sync.Mutex<Vec<Option<Coder>>> = std.sync.Mutex.new<Vec<Option<Coder>>>([])
+    defer close_all(move coders)
+
+    fn open(kind: cast.encoder.Kind, config: cast.encoder.Config) -> cast.encoder.Opened
+        fails { cast.encoder.EncoderError } {
+        if kind != .Nvenc { return cast.encoder.Encoders.open(kind, config)? }
+        let gpu: Gpu = match driver.with({ mut held => loaded(mut held, settings.device) }) {
+            .Ready(gpu) => gpu,
+            .Refused { why } => fail .Refused { why },
+        }
+        let setup: Setup = Setup {
+            width: config.width,
+            height: config.height,
+            fps: std.num.max(config.fps, 1u32),
+            preset: settings.preset,
+        }
+        let applied: RateControl = rate_of(settings.mode, setup.fps, .Steady { crf: config.crf, max_kbps: config.max_kbps })
+        let session: u64 = Driver.open(gpu, setup, applied)?
+        let headers: Vec<u8> = headers_of(session)
+        let held: Option<Coder> = .Some(coder_of(session, setup, applied))
+        let slot: u64 = coders.with({ mut table => put_in(mut table, mut held) })
+        cast.encoder.Opened { id: cast.encoder.Kind.id(.Nvenc, slot), formats: [.I420], threaded: false, headers }
+    }
+
+    fn rate(id: u64, rate: cast.encoder.Rate) {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        let .Some(coder) = held else {
+            cast.encoder.Encoders.rate(id, rate)
+            return
+        }
+        reconfigure(mut coder, rate_of(settings.mode, coder.fps, rate))
+        held = .Some(coder)
+        coders.with({ mut table => put_back(mut table, id, mut held) })
+    }
+
+    fn encode(id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        let .Some(coder) = held else {
+            return cast.encoder.Encoders.encode(id, frame, picture, still, mut out)?
+        }
+        let encoded: Result<cast.encoder.Encoded, cast.encoder.EncoderError> =
+            try encode_one(mut coder, frame, picture, mut out)
+        held = .Some(coder)
+        coders.with({ mut table => put_back(mut table, id, mut held) })
+        encoded?
+    }
+
+    fn sharper(id: u64) -> bool {
+        if cast.encoder.Kind.owns(.Nvenc, id) { false } else { cast.encoder.Encoders.sharper(id) }
+    }
+
+    fn close(id: u64) {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        match held {
+            .Some(coder) => Driver.close(coder.session),
+            .None => cast.encoder.Encoders.close(id),
+        }
+    }
+
+    fn name() -> Option<str> {
+        match driver.with({ mut held => loaded(mut held, settings.device) }) {
+            .Ready(gpu) => .Some(gpu.name.clone()),
+            .Refused { .. } => .None,
+        }
+    }
+}
+
+/// The stream carries its SPS and PPS with each IDR, so a driver that does not hand them out on their own still encodes.
+priv fn headers_of(session: u64) -> Vec<u8> needs { Driver } { (try Driver.headers(session)).ok() ?? [] }
+
+priv fn coder_of(session: u64, setup: Setup, applied: RateControl) -> Coder {
+    Coder { session, width: setup.width, height: setup.height, fps: setup.fps, frame: 0, applied }
+}
+
+/// What came of opening the driver, which the first to ask does.
+priv fn loaded(mut held: Option<Loaded>, device: i32) -> Loaded needs { Driver } {
+    if held is .Some(loaded) { return loaded.clone() }
+    let opened: Result<Gpu, cast.encoder.EncoderError> = try Driver.load(device)
+    let answer: Loaded = match opened {
+        .Ok(gpu) => .Ready(gpu.clone()),
+        .Err(e) => .Refused { why: e.why() },
+    }
+    held = .Some(answer.clone())
+    answer
+}
+
+/// Keeps `coder` in the first free place of `table`, which it answers.
+priv fn put_in(mut table: Vec<Option<Coder>>, mut coder: Option<Coder>) -> u64 {
+    for i in 0..table.len() {
+        if table[i] is .None {
+            table[i] = coder.take()
+            return i
+        }
+    }
+    table.push(coder.take())
+    table.len() - 1
+}
+
+/// The coder `id` names, out of the table while it works; none when the id is not one of ours.
+priv fn take_out(mut table: Vec<Option<Coder>>, id: u64) -> Option<Coder> {
+    let slot: u64 = cast.encoder.slot_of(id)
+    if !cast.encoder.Kind.owns(.Nvenc, id) || slot >= table.len() { return .None }
+    table[slot].take()
+}
+
+priv fn put_back(mut table: Vec<Option<Coder>>, id: u64, mut coder: Option<Coder>) {
+    table[cast.encoder.slot_of(id)] = coder.take()
+}
+
+priv fn close_all(move coders: std.sync.Mutex<Vec<Option<Coder>>>) needs { Driver } {
+    for held in coders.into_inner() { if held is .Some(coder) { Driver.close(coder.session) } }
+}
+
+/// Moves rate control to `wanted` unless it is there. A driver that refuses keeps the rate it has, and the next change is
+/// tried again.
+priv fn reconfigure(mut coder: Coder, wanted: RateControl) needs { Driver, std.Log } {
+    if coder.applied == wanted { return }
+    let .Some(e) = (try Driver.rate(coder.session, wanted)).err() else {
+        coder.applied = wanted
+        return
+    }
+    let quality: u32 = std.num.max(wanted.target_quality, wanted.floor_qp)
+    std.Log.warn("nvenc: rate change to CQ ${quality}, ${wanted.max_bps} bit/s refused: ${e.why()}")
+}
+
+priv fn encode_one(mut coder: Coder, frame: cast.frame.Frame, picture: cast.encoder.Picture, mut out: std.bytes.Bytes)
+    -> cast.encoder.Encoded needs { Driver } fails { cast.encoder.EncoderError } {
+    let p: cast.frame.I420 = match frame {
+        .I420(p) => p,
+        .Bgra(_) => fail .Refused { why: "this encoder takes I420, not BGRA" },
+        .Native(_) => fail .Refused { why: "this encoder takes I420, not a native frame" },
+    }
+    if p.width < coder.width || p.height.to_u64() < picture.y.to_u64() + coder.height.to_u64() {
+        fail .Refused { why: "nvenc: the picture is smaller than the encoder" }
+    }
+    let stride: u64 = p.stride()
+    let top: u64 = picture.y.to_u64() * stride
+    Driver.upload(coder.session, p.data, Planes {
+        y: top,
+        u: top + p.width.to_u64(),
+        v: top + stride + p.width.to_u64(),
+        stride_y: stride,
+        stride_uv: 2 * stride,
+    })?
+    encode_shot(mut coder, picture, mut out)?
+}
+
+/// Encodes the picture the session has been given.
+priv fn encode_shot(mut coder: Coder, picture: cast.encoder.Picture, mut out: std.bytes.Bytes) -> cast.encoder.Encoded
+    needs { Driver } fails { cast.encoder.EncoderError } {
+    let shot: Shot = Shot {
+        timestamp: std.num.max(picture.ts_ms, 0i64).to_u64(),
+        frame: coder.frame,
+        idr: if picture.idr { 1 } else { 0 },
+    }
+    coder.frame = coder.frame.wrapping_add(1)
+    let coded: Coded = Driver.encode(coder.session, shot)?
+    let before: u64 = out.len()
+    let after: u64 = before + coded.size.to_u64()
+    out.resize(after, 0)
+    if (try Driver.take(coder.session, mut out.slice_mut(before, after))).err() is .Some(e) {
+        out.truncate(before)
+        fail .Refused { why: e.why() }
+    }
+    cast.encoder.Encoded {
+        keyframe: coded.kind == IDR,
+        // NVENC's rate control is its own: the pipeline's MotionQuality, a model of x264's, stays out of it.
+        qp: .None,
+        crf_avg: coded.average_qp.to_f32(),
+    }
+}

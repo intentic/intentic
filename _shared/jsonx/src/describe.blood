@@ -1,0 +1,288 @@
+/// A type as data, for writing what other languages read it by: [[ts]] makes the TypeScript and [[json_schema]] the JSON
+/// Schema of everything in a [[Catalog]], from the same attributes [[Json]] reads and writes by, and the doc comments.
+///
+/// It describes structs, enums without fields and enums with a tag, which says their fields sit beside it or under a key
+/// of their own. Nothing here runs unless a [[Catalog]] is
+/// filled, which tests and generators do.
+namespace jsonx
+
+/// A field's type.
+pub enum Type {
+    /// Any JSON.
+    Any
+    Bool
+    Text
+    Int { bits: u64, signed: bool }
+    Float { bits: u64 }
+    Maybe { inner: Box<Type> }
+    List { inner: Box<Type> }
+    /// An object with any keys.
+    Table { inner: Box<Type> }
+    /// A type of the catalog.
+    Named { name: str }
+}
+
+/// Whether a field's key is there.
+@derive(Copy, Eq)
+pub enum Presence {
+    Always
+    /// Always written, and may be missing when read.
+    Optional
+    /// Missing when the value is empty.
+    Omitted
+}
+
+pub struct Member {
+    pub name: str
+    pub doc: str
+    pub ty: Type
+    pub presence: Presence
+    /// The JSON of what a missing key stands for, when that is written like any other value.
+    pub default: Option<str>
+    /// The type in TypeScript when `ty` does not say it.
+    pub ts: str
+}
+
+pub struct Choice {
+    pub name: str
+    pub doc: str
+    pub members: Vec<Member>
+    /// The one value the variant holds in place of fields.
+    pub value: Option<Type>
+}
+
+@derive(Copy)
+pub enum Form {
+    /// A struct: its fields are the entry's `members`.
+    Record
+    /// An enum without fields, written as a name from `choices`.
+    Names
+    /// An enum whose variants, `choices`, are objects with the entry's `tag` in them, and their fields beside it or under
+    /// `content`.
+    Tagged
+}
+
+pub struct Entry {
+    pub name: str
+    pub doc: str
+    pub form: Form
+    pub tag: str
+    /// The key a tagged enum's fields sit under; empty when they sit beside the tag.
+    pub content: str
+    pub members: Vec<Member>
+    pub choices: Vec<Choice>
+    /// Refuses unknown keys.
+    pub strict: bool
+    /// A struct whose keys may all be missing, whatever each field says.
+    pub defaulted: bool
+    /// The whole type in TypeScript, when the attributes give it.
+    pub ts: str
+}
+
+/// The types described so far, each once, with every type they lead to.
+pub struct Catalog {
+    pub entries: Vec<Entry>
+}
+
+pub fn Catalog.new() -> Catalog { Catalog { entries: [] } }
+
+/// Adds `T` and what it leads to.
+pub fn Catalog.add<T: Schema>(mut c: Catalog) { let _: Type = Schema.describe<T>(mut c) }
+
+pub fn Catalog.find(c: Catalog, name: str) -> Option<view Entry> {
+    for i in 0..c.entries.len() {
+        if c.entries[i].name == name { return c.entries.get_view(i) }
+    }
+    .None
+}
+
+/// What a type is made of. Derive it beside [[Json]]; it reads `@jsonx.Json(..)`.
+@deriver(
+    derive_schema,
+    attr_owner: Json,
+    uses: [
+        std.Default,
+        std.Option,
+        Catalog,
+        Type,
+        Presence,
+        jsonx.internal.begin,
+        jsonx.internal.begin_enum,
+        jsonx.internal.choice,
+        jsonx.internal.choice_of,
+        jsonx.internal.member,
+        jsonx.internal.default_text,
+        jsonx.internal.zero_text,
+    ],
+)
+pub trait Schema {
+    fn describe(mut c: Catalog) -> Type
+}
+
+impl Schema for bool { fn describe(mut _c: Catalog) -> Type { .Bool } }
+impl Schema for str { fn describe(mut _c: Catalog) -> Type { .Text } }
+impl Schema for u8 { fn describe(mut _c: Catalog) -> Type { .Int { bits: 8, signed: false } } }
+impl Schema for u16 { fn describe(mut _c: Catalog) -> Type { .Int { bits: 16, signed: false } } }
+impl Schema for u32 { fn describe(mut _c: Catalog) -> Type { .Int { bits: 32, signed: false } } }
+impl Schema for u64 { fn describe(mut _c: Catalog) -> Type { .Int { bits: 64, signed: false } } }
+impl Schema for i8 { fn describe(mut _c: Catalog) -> Type { .Int { bits: 8, signed: true } } }
+impl Schema for i16 { fn describe(mut _c: Catalog) -> Type { .Int { bits: 16, signed: true } } }
+impl Schema for i32 { fn describe(mut _c: Catalog) -> Type { .Int { bits: 32, signed: true } } }
+impl Schema for i64 { fn describe(mut _c: Catalog) -> Type { .Int { bits: 64, signed: true } } }
+impl Schema for f32 { fn describe(mut _c: Catalog) -> Type { .Float(32) } }
+impl Schema for f64 { fn describe(mut _c: Catalog) -> Type { .Float(64) } }
+impl Schema for std.json.Value { fn describe(mut _c: Catalog) -> Type { .Any } }
+impl<T: Schema> Schema for Box<T> { fn describe(mut c: Catalog) -> Type { Schema.describe<T>(mut c) } }
+impl<T: Schema> Schema for Option<T> { fn describe(mut c: Catalog) -> Type { .Maybe(Box.new(Schema.describe<T>(mut c))) } }
+impl<T: Schema> Schema for Vec<T> { fn describe(mut c: Catalog) -> Type { .List(Box.new(Schema.describe<T>(mut c))) } }
+impl<T: Schema> Schema for std.BTreeMap<str, T> {
+    fn describe(mut c: Catalog) -> Type { .Table(Box.new(Schema.describe<T>(mut c))) }
+}
+
+// ── What derived code calls ─────────────────────────────────────────────────────────────────
+
+priv const KNOWN: u64 = 0xffff_ffff_ffff_ffff
+
+/// Adds a struct and gives its place, or a place past every entry when the catalog has it.
+pub fn jsonx.internal.begin(mut c: Catalog, name: str, doc: str, strict: bool, defaulted: bool, ts: str) -> u64 {
+    begin_entry(mut c, Entry { name: name.clone(), doc: doc.clone(), form: .Record, tag: "", content: "", members: [], choices: [], strict, defaulted, ts: ts.clone() })
+}
+
+pub fn jsonx.internal.begin_enum(mut c: Catalog, name: str, doc: str, strict: bool, ts: str, tag: str, content: str) -> u64 {
+    let form: Form = if tag == "" { .Names } else { .Tagged }
+    begin_entry(mut c, Entry { name: name.clone(), doc: doc.clone(), form, tag: tag.clone(), content: content.clone(), members: [], choices: [], strict, defaulted: false, ts: ts.clone() })
+}
+
+priv fn begin_entry(mut c: Catalog, move entry: Entry) -> u64 {
+    if c.find(entry.name) is .Some(_) { return KNOWN }
+    c.entries.push(entry)
+    c.entries.len() - 1
+}
+
+pub fn jsonx.internal.choice(mut c: Catalog, at: u64, name: str, doc: str) {
+    c.entries[at].choices.push(Choice { name: name.clone(), doc: doc.clone(), members: [], value: .None })
+}
+
+/// The variant added last holds one value.
+pub fn jsonx.internal.choice_of<T: Schema>(mut c: Catalog, at: u64) {
+    let ty: Type = Schema.describe<T>(mut c)
+    let last: u64 = c.entries[at].choices.len() - 1
+    c.entries[at].choices[last].value = .Some(ty)
+}
+
+/// Adds a field to the struct, or to the enum's variant added last.
+pub fn jsonx.internal.member<T: Schema>(mut c: Catalog, at: u64, name: str, doc: str, presence: Presence, move default: Option<str>, ts: str) {
+    let ty: Type = Schema.describe<T>(mut c)
+    let member: Member = Member { name: name.clone(), doc: doc.clone(), ty, presence, default, ts: ts.clone() }
+    if c.entries[at].form is .Record { return c.entries[at].members.push(member) }
+    let last: u64 = c.entries[at].choices.len() - 1
+    c.entries[at].choices[last].members.push(member)
+}
+
+pub fn jsonx.internal.default_text<T: Json>(x: T) -> str { encode<T>(x) }
+
+pub fn jsonx.internal.zero_text<T: Json + std.Default>() -> str { encode<T>(std.Default.default<T>()) }
+
+// ── The deriver ─────────────────────────────────────────────────────────────────────────────
+
+@budget(max_steps: 40000000)
+priv fn derive_schema(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let plan: Plan = plan_of(s)?
+    let b: std.meta.Builder = std.meta.builder(s)
+    let c: std.meta.Expr = std.meta.param(mut b, 0)
+    let at: std.meta.Expr = std.meta.local(mut b, "at")
+    let attrs: Vec<std.meta.AttrArg> = std.meta.def_attrs(s, s.target)
+    let given: str = std.meta.attr_str(attrs, "ts_name", "")?
+    let info: std.meta.DefInfo = std.meta.def_info(s, s.target)
+    let name: str = if given == "" { info.name } else { given }
+    let whole: str = std.meta.attr_str(attrs, "ts", "")?
+    let doc: str = info.doc
+    let strict: bool = plan.strict
+    let steps: Vec<std.meta.Expr> = []
+    let begin: std.meta.Expr = match plan.shape {
+        .Transparent(slot) => {
+            let inner: std.meta.Expr = std.meta.trait_call_typed(mut b, s.trait_def, "describe", [slot.ty], [std.meta.inout_arg(c)])
+            return std.meta.emit_one(b, "describe", .Default, inner)
+        },
+        .Struct(slots) => {
+            if whole == "" {
+                for slot in slots { member_step(mut b, s, c, at, slot, mut steps)? }
+            }
+            let f: std.meta.Def = std.meta.declared_use(s, "jsonx.internal.begin")?
+            let defaulted: bool = std.meta.attr_bool(attrs, "default")?
+            quote { $f(mut $c, $name, $doc, $strict, $defaulted, $whole) }
+        },
+        .Enum { tagging, cases } => {
+            let (tag, content): (str, str) = match tagging {
+                .Internal(tag) => (tag.clone(), ""),
+                .Adjacent { tag, content } => (tag.clone(), content.clone()),
+                .External => ("", ""),
+                _ => fail refuse("", "jsonx.Schema describes an enum without fields or with a `tag`"),
+            }
+            for case in cases {
+                if case.untagged || case.other || (tag == "" && !(case.shape is .Unit)) {
+                    fail refuse(case.name, "jsonx.Schema describes an enum without fields or with a `tag`")
+                }
+                let (wire, words): (str, str) = (case.wire.clone(), case.doc.clone())
+                let choice: std.meta.Def = std.meta.declared_use(s, "jsonx.internal.choice")?
+                steps.push(quote { $choice(mut $c, $at, $wire, $words) })
+                if case.shape is .Newtype {
+                    let of: std.meta.Def = std.meta.declared_use(s, "jsonx.internal.choice_of")?
+                    let args: Vec<std.meta.CallArg> = [std.meta.inout_arg(c), std.meta.read_arg(at)]
+                    steps.push(std.meta.push_expr(mut b, .Call { callee: of, type_args: [case.slots[0].ty], has_member: false, member: "", args }))
+                } else {
+                    for slot in case.slots { member_step(mut b, s, c, at, slot, mut steps)? }
+                }
+            }
+            let f: std.meta.Def = std.meta.declared_use(s, "jsonx.internal.begin_enum")?
+            quote { $f(mut $c, $name, $doc, $strict, $whole, $tag, $content) }
+        },
+    }
+    let ty: std.meta.Def = std.meta.declared_use(s, "jsonx.Type")?
+    let body: std.meta.Expr = quote {
+        if $at != 0xffff_ffff_ffff_ffffu64 { ..$steps; }
+        $ty.Named { name: $name }
+    }
+    let u64_ty: std.meta.Ty = std.meta.push_ty(mut b, .Scalar { kind: .U64 })
+    let whole_body: std.meta.Expr = std.meta.let_expr(mut b, "at", u64_ty, begin, body)
+    std.meta.emit_one(b, "describe", .Default, whole_body)
+}
+
+priv fn member_step(mut b: std.meta.Builder, s: std.meta.Schema, c: std.meta.Expr, at: std.meta.Expr, slot: Slot, mut steps: Vec<std.meta.Expr>) fails { std.meta.Refused } {
+    if slot.skip { return }
+    if slot.flatten { fail refuse(slot.name, "jsonx.Schema has no words for a flattened field: give the type its TypeScript with `ts`") }
+    let callee: std.meta.Def = std.meta.declared_use(s, "jsonx.internal.member")?
+    let option: std.meta.Def = std.meta.declared_use(s, "std.Option")?
+    let stands: bool = slot.defaulted || slot.literal is .Some(_)
+    let default: std.meta.Expr = if !stands || slot.omit {
+        quote { $option.None {} }
+    } else {
+        let text: std.meta.Expr = if slot.literal is .Some(l) {
+            let f: std.meta.Def = std.meta.declared_use(s, "jsonx.internal.default_text")?
+            let lit: std.meta.Expr = std.meta.push_expr(mut b, .Lit { lit: l.clone() })
+            std.meta.push_expr(mut b, .Call { callee: f, type_args: [slot.ty], has_member: false, member: "", args: [std.meta.read_arg(lit)] })
+        } else {
+            let f: std.meta.Def = std.meta.declared_use(s, "jsonx.internal.zero_text")?
+            std.meta.push_expr(mut b, .Call { callee: f, type_args: [slot.ty], has_member: false, member: "", args: [] })
+        }
+        quote { $option.Some { value: $text } }
+    }
+    let presence: std.meta.Def = std.meta.declared_use(s, "jsonx.Presence")?
+    let there: std.meta.Expr = if slot.omit {
+        quote { $presence.Omitted {} }
+    } else if slot.option is .Some(_) || stands {
+        quote { $presence.Optional {} }
+    } else {
+        quote { $presence.Always {} }
+    }
+    let args: Vec<std.meta.CallArg> = [
+        std.meta.inout_arg(c),
+        std.meta.read_arg(at),
+        std.meta.read_arg(std.meta.str_lit(mut b, slot.wire)),
+        std.meta.read_arg(std.meta.str_lit(mut b, slot.doc)),
+        std.meta.read_arg(there),
+        move_arg(default),
+        std.meta.read_arg(std.meta.str_lit(mut b, slot.ts)),
+    ]
+    steps.push(std.meta.push_expr(mut b, .Call { callee, type_args: [slot.ty], has_member: false, member: "", args }))
+}

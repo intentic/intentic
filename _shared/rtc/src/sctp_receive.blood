@@ -1,0 +1,315 @@
+/// What came in on an association: which pieces are here, and the messages they make up. Everything it holds is bounded,
+/// and a piece costs the same whatever order a peer sends them in.
+namespace rtc.sctp
+
+/// Streams a peer may use in each direction. A browser stays below it.
+pub const STREAMS: u64 = 1024
+/// What we say we have room for.
+priv const ROOM: u64 = 4 * 1024 * 1024
+/// Pieces that are held at once, or may lie ahead of a missing one.
+priv const PIECES_FIRST: u64 = 64
+priv const PIECES_MAX: u64 = 16_384
+/// Holes in what came in. More than that is no loss but a peer that means harm.
+priv const HOLES_MAX: u64 = 1024
+/// The holes a report speaks of. With more, the first ones are filled first.
+priv const HOLES_TOLD: u64 = 200
+
+pub struct Message {
+    pub stream: u16
+    pub ppid: u32
+    pub bytes: Vec<u8>
+}
+
+priv struct Piece {
+    is_held: bool = false
+    stream: u16 = 0
+    order: u16 = 0
+    ppid: u32 = 0
+    is_first: bool = false
+    is_last: bool = false
+    is_unordered: bool = false
+    bytes: Vec<u8> = []
+    /// How many pieces of its message lie side by side around this one, and their bytes. Kept only on the outer two.
+    run: u64 = 0
+    run_bytes: u64 = 0
+}
+
+priv struct Lane {
+    /// The number of the next message to hand on.
+    next: u16 = 0
+    /// Whole messages behind one that is not whole, by their numbers: the number, the first piece and the last.
+    waiting: Vec<(u16, u64, u64)> = []
+}
+
+@derive(Copy, Eq)
+pub enum Taken { New, Again, Refused, Broken }
+
+pub struct Receiver {
+    pieces: Vec<Piece>
+    /// No piece before this one is held.
+    oldest: u64
+    /// All up to this one came in, and then these stretches.
+    seen: u64
+    beyond: Vec<(u64, u64)>
+    held: u64
+    lanes: Vec<Lane>
+    messages: std.VecDeque<Message>
+    message_max: u64
+}
+
+/// `first` is the number of the peer's first piece.
+pub fn Receiver.new(first: u32, message_max: u64) -> Receiver {
+    let oldest = first.to_u64() + 0x1_0000_0000
+    Receiver {
+        pieces: Vec.from_fn(PIECES_FIRST, { _ => Piece {} }), oldest, seen: oldest - 1, beyond: [], held: 0
+        lanes: [], messages: std.VecDeque.new(), message_max
+    }
+}
+
+priv fn Receiver.at(r: Receiver, number: u64) -> u64 { number % r.pieces.len() }
+
+/// Takes a piece in. `body` is what follows the DATA chunk's header.
+pub fn Receiver.add(mut r: Receiver, flags: u8, body: [u8]) -> Taken {
+    if body.len() <= 12 { return .Broken }
+    let number = extend(r.seen, std.bytes.load_u32_be(body, 0))
+    let stream = std.bytes.load_u16_be(body, 4)
+    if stream.to_u64() >= STREAMS { return .Broken }
+    if number <= r.seen || r.is_beyond(number) { return .Again }
+    if number - r.oldest >= PIECES_MAX { return .Refused }
+    while number - r.oldest >= r.pieces.len() { r.grow() }
+    if !r.note(number) { return .Refused }
+    let slot = r.at(number)
+    let bytes = body[12..].to_vec()
+    r.held += bytes.len()
+    r.pieces[slot] = Piece {
+        is_held: true, stream, order: std.bytes.load_u16_be(body, 6), ppid: std.bytes.load_u32_be(body, 8)
+        is_first: flags & 2 != 0, is_last: flags & 1 != 0, is_unordered: flags & 4 != 0, run: 1, run_bytes: bytes.len(), bytes
+    }
+    let taken = r.join(number)
+    r.settle()
+    taken
+}
+
+/// Moves on to the first piece that is held, or to the first one that is missing.
+priv fn Receiver.settle(mut r: Receiver) {
+    let end = std.num.min(r.seen + 1, r.oldest + r.pieces.len())
+    while r.oldest < end { if r.pieces[r.at(r.oldest)].is_held { return } else { r.oldest += 1 } }
+    r.oldest = r.seen + 1
+}
+
+priv fn Receiver.grow(mut r: Receiver) {
+    let size = r.pieces.len()
+    let pieces: Vec<Piece> = Vec.from_fn(size * 2, { _ => Piece {} })
+    for i in r.oldest..r.oldest + size { pieces[i % (size * 2)] = std.mem.replace(mut r.pieces[i % size], Piece {}) }
+    r.pieces = move pieces
+}
+
+priv fn Receiver.is_beyond(r: Receiver, number: u64) -> bool {
+    let i = r.beyond.len()
+    while i > 0 {
+        i -= 1
+        if number > r.beyond[i].1 { return false }
+        if number >= r.beyond[i].0 { return true }
+    }
+    false
+}
+
+/// Notes that a number came in. False when there would be too many holes.
+priv fn Receiver.note(mut r: Receiver, number: u64) -> bool {
+    if number == r.seen + 1 {
+        r.seen = number
+        r.close_up()
+        return true
+    }
+    let i = r.beyond.len()
+    while i > 0 && r.beyond[i - 1].0 > number { i -= 1 }
+    let joins_before = i > 0 && r.beyond[i - 1].1 + 1 == number
+    let joins_after = i < r.beyond.len() && r.beyond[i].0 == number + 1
+    if joins_before && joins_after {
+        r.beyond[i - 1].1 = r.beyond[i].1
+        let _ = r.beyond.try_remove(i)
+    } else if joins_before {
+        r.beyond[i - 1].1 = number
+    } else if joins_after {
+        r.beyond[i].0 = number
+    } else {
+        if r.beyond.len() >= HOLES_MAX { return false }
+        r.beyond.push((number, number))
+        for k in 0..r.beyond.len() - 1 - i { r.beyond.swap(r.beyond.len() - 1 - k, r.beyond.len() - 2 - k) }
+    }
+    true
+}
+
+priv fn Receiver.close_up(mut r: Receiver) {
+    let closed: u64 = 0
+    while closed < r.beyond.len() && r.beyond[closed].0 <= r.seen + 1 {
+        r.seen = std.num.max(r.seen, r.beyond[closed].1)
+        closed += 1
+    }
+    r.beyond.drop_front(closed)
+}
+
+/// Joins a piece to those beside it, and hands the message on once it is whole and its turn has come.
+priv fn Receiver.join(mut r: Receiver, number: u64) -> Taken {
+    let first = number
+    let last = number
+    let bytes = r.pieces[r.at(number)].run_bytes
+    if !r.pieces[r.at(number)].is_first && number > r.oldest {
+        let slot = r.at(number - 1)
+        if r.pieces[slot].is_held && !r.pieces[slot].is_last {
+            if !r.is_same(number - 1, number) { return .Broken }
+            first = number - r.pieces[slot].run
+            bytes += r.pieces[slot].run_bytes
+        }
+    }
+    if !r.pieces[r.at(number)].is_last && number + 1 - r.oldest < r.pieces.len() {
+        let slot = r.at(number + 1)
+        if r.pieces[slot].is_held && !r.pieces[slot].is_first {
+            if !r.is_same(number + 1, number) { return .Broken }
+            last = number + r.pieces[slot].run
+            bytes += r.pieces[slot].run_bytes
+        }
+    }
+    if bytes > r.message_max { return .Broken }
+    for end in [first, last] {
+        let slot = r.at(end)
+        r.pieces[slot].run = last - first + 1
+        r.pieces[slot].run_bytes = bytes
+    }
+    let slot = r.at(first)
+    if !r.pieces[slot].is_first || !r.pieces[r.at(last)].is_last { return .New }
+    if r.pieces[slot].is_unordered {
+        r.hand_on(first, last)
+        return .New
+    }
+    let stream = r.pieces[slot].stream.to_u64()
+    let order = r.pieces[slot].order
+    r.open_lane(stream)
+    if order == r.lanes[stream].next {
+        r.lanes[stream].next = order.wrapping_add(1)
+        r.hand_on(first, last)
+        r.go_on(stream)
+        return .New
+    }
+    // One whose turn has passed was given up by the peer.
+    if is_before(order, r.lanes[stream].next) {
+        r.let_go(first, last)
+        return .New
+    }
+    let i = r.lanes[stream].waiting.len()
+    r.lanes[stream].waiting.push((order, first, last))
+    while i > 0 && is_before(order, r.lanes[stream].waiting[i - 1].0) {
+        r.lanes[stream].waiting.swap(i - 1, i)
+        i -= 1
+    }
+    .New
+}
+
+priv fn is_before(a: u16, b: u16) -> bool { a.wrapping_sub(b) >= 0x8000 }
+
+priv fn Receiver.open_lane(mut r: Receiver, stream: u64) {
+    r.lanes.reserve(std.num.max(stream + 1, r.lanes.len()) - r.lanes.len())
+    while r.lanes.len() <= stream { r.lanes.push(Lane {}) }
+}
+
+priv fn Receiver.is_same(r: Receiver, a: u64, b: u64) -> bool {
+    let x = r.at(a)
+    let y = r.at(b)
+    r.pieces[x].stream == r.pieces[y].stream && r.pieces[x].is_unordered == r.pieces[y].is_unordered
+        && (r.pieces[x].is_unordered || r.pieces[x].order == r.pieces[y].order)
+}
+
+priv fn Receiver.hand_on(mut r: Receiver, first: u64, last: u64) {
+    let slot = r.at(first)
+    let stream = r.pieces[slot].stream
+    let ppid = r.pieces[slot].ppid
+    let size = r.pieces[slot].run_bytes
+    let bytes = std.mem.replace(mut r.pieces[slot].bytes, [])
+    if last > first {
+        bytes.reserve(size - bytes.len())
+        for number in first + 1..last + 1 { bytes.push_bytes(r.pieces[r.at(number)].bytes) }
+    }
+    r.messages.push_back(Message { stream, ppid, bytes })
+    r.held -= size
+    for number in first..last + 1 { r.pieces[r.at(number)] = Piece {} }
+}
+
+priv fn Receiver.let_go(mut r: Receiver, first: u64, last: u64) {
+    for number in first..last + 1 {
+        let slot = r.at(number)
+        r.held -= r.pieces[slot].bytes.len()
+        r.pieces[slot] = Piece {}
+    }
+}
+
+/// Hands on the messages whose turn has come.
+priv fn Receiver.go_on(mut r: Receiver, stream: u64) {
+    let done: u64 = 0
+    while done < r.lanes[stream].waiting.len() {
+        let (order, first, last) = r.lanes[stream].waiting[done]
+        if order != r.lanes[stream].next && !is_before(order, r.lanes[stream].next) { break }
+        if order == r.lanes[stream].next { r.lanes[stream].next = order.wrapping_add(1) }
+        r.hand_on(first, last)
+        done += 1
+    }
+    r.lanes[stream].waiting.drop_front(done)
+}
+
+/// The peer gives up on all up to a number, and in each stream on the messages up to one (RFC 3758, 3.2).
+pub fn Receiver.forward(mut r: Receiver, body: [u8]) {
+    if body.len() < 4 { return }
+    let to = extend(r.seen, std.bytes.load_u32_be(body, 0))
+    if to <= r.seen { return }
+    // Whole messages stay: those wait for their turn. So does the beginning of one whose rest is yet to come. What is left
+    // of others will not be whole any more.
+    let number = r.oldest
+    while number <= to && number - r.oldest < r.pieces.len() {
+        let slot = r.at(number)
+        if !r.pieces[slot].is_held {
+            number += 1
+            continue
+        }
+        let last = number + r.pieces[slot].run - 1
+        if !r.pieces[slot].is_first || (!r.pieces[r.at(last)].is_last && last < to) { r.let_go(number, last) }
+        number = last + 1
+    }
+    r.seen = to
+    r.close_up()
+    let changed: Vec<u64> = []
+    for i in 1..body.len() / 4 {
+        let stream = std.bytes.load_u16_be(body, i * 4).to_u64()
+        let next = std.bytes.load_u16_be(body, i * 4 + 2).wrapping_add(1)
+        if stream >= STREAMS { continue }
+        r.open_lane(stream)
+        if is_before(r.lanes[stream].next, next) {
+            r.lanes[stream].next = next
+            changed.push(stream)
+        }
+    }
+    for stream in changed { r.go_on(stream) }
+    r.settle()
+}
+
+/// The peer begins these streams anew, or all of them.
+pub fn Receiver.reset(mut r: Receiver, streams: [u16]) {
+    for i in 0..r.lanes.len() {
+        if !streams.is_empty() && !streams.any({ s => s == i.to_u16() }) { continue }
+        for (_, first, last) in std.mem.replace(mut r.lanes[i].waiting, []) { r.let_go(first, last) }
+        r.lanes[i].next = 0
+    }
+}
+
+/// Appends the report on what came in.
+pub fn Receiver.report(r: Receiver, mut out: std.bytes.Bytes) {
+    let at = begin_chunk(mut out, SACK, 0)
+    out.push_u32_be(r.seen.to_u32())
+    out.push_u32_be((ROOM - std.num.min(r.held, ROOM)).to_u32())
+    let holes = std.num.min(r.beyond.len(), std.num.min(HOLES_TOLD, (PACKET_MAX - out.len() - 4) / 4))
+    out.push_u16_be(holes.to_u16())
+    out.push_u16_be(0)
+    for i in 0..holes {
+        out.push_u16_be((r.beyond[i].0 - r.seen).to_u16())
+        out.push_u16_be((r.beyond[i].1 - r.seen).to_u16())
+    }
+    end_part(mut out, at)
+}

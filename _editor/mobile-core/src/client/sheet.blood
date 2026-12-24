@@ -1,0 +1,149 @@
+/// An open conversation's session: its facts and the switches its sheet sets, the cards its dock draws, what a long press offers, and
+/// going back to an earlier message.
+namespace mobile
+
+/// The prompt of a press on Continue, which the daemon never shows.
+priv const CONTINUATION: str = "Continue"
+
+/// Who this reader is to the open sandbox: the daemon session's verified address, else the platform's.
+priv fn reader(core: Core, sandbox: str) -> Option<str> needs { Process, mobile.store.Sqlite, awslc.Native } {
+    if held_session(core, sandbox) is .Some(held) { return .Some(held.email.clone()) }
+    Shared.with_mutex(core.state) { mut s => if s.platform is .Some(platform) { .Some(platform.email.clone()) } else { .None } }
+}
+
+/// From the roster as it last came; an agent it does not hold (an archived one) is asked for by itself.
+fn session_facts(core: Core, agent: str, errand: mobile.net.Errand) -> Option<mobile.bridge.SessionFacts> needs { Means } {
+    let sandbox: str = (try open_sandbox(core)).ok()?
+    let summary: Option<mobile.wire.AgentSummary> = .None
+    for one in roster(core, sandbox) { if one.id == agent { summary = .Some(one.clone()) } }
+    if summary is .None { summary = (try asked<mobile.wire.AgentSummary>(core, sandbox, .Held, get(mobile.wire.CARD.path_with([("id", agent.clone())])), errand)).ok() }
+    .Some(mobile.chrome.facts(summary?, reader(core, sandbox)))
+}
+
+fn session_defaults(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } {
+    let .Ok(sandbox) = (try open_sandbox(core)) else { return .SessionDefaults { lands_by_default: false, proceeds_by_default: false } }
+    let wants: Vec<Want> = [
+        .From { sandbox: sandbox.clone(), way: .Held, route: get(mobile.wire.SETTINGS.path) },
+        .From { sandbox, way: .Held, route: get(mobile.wire.GUARDRAILS.path) },
+    ]
+    let answers = read_all(core, wants, errand)
+    .SessionDefaults {
+        lands_by_default: if (try read_of<mobile.wire.SettingsRules>(answers[0])) is .Ok(rules) { rules.lands_by_default() } else { false }
+        proceeds_by_default: if (try read_of<mobile.wire.GuardrailsView>(answers[1])) is .Ok(view_of) { view_of.proceeds_by_default() } else { false }
+    }
+}
+
+/// Posts a change the daemon answers with the conversation's card, and keeps that card in the roster.
+priv fn mark(core: Core, agent: str, endpoint: mobile.wire.Endpoint, body: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let card = to_agent<mobile.wire.AgentSummary>(core, sandbox, endpoint, agent, body, errand)?
+    if card.id == agent { Shared.with_mutex(core.state) { mut s => if !errand.is_over() { keep_card(core, mut s, sandbox, card) } } }
+}
+
+priv fn keep_card(core: Core, mut s: State, sandbox: str, card: mobile.wire.AgentSummary) needs { Events, Tasks, Process, mobile.store.Sqlite } {
+    let agents = roster(core, sandbox)
+    for i in 0..agents.len() {
+        if agents[i].id == card.id {
+            agents[i] = card.clone()
+            return board_changed(core, mut s, sandbox, agents)
+        }
+    }
+}
+
+fn set_auto_land(core: Core, agent: str, auto_land: Option<bool>, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    mark(core, agent, mobile.wire.AUTO_LAND, jsonx.encode(mobile.wire.AgentAutoLand { id: agent.clone(), auto_land }), errand)?
+}
+
+fn set_proceed(core: Core, agent: str, proceed: Option<bool>, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    mark(core, agent, mobile.wire.PROCEED, jsonx.encode(mobile.wire.AgentProceed { id: agent.clone(), proceed }), errand)?
+}
+
+fn set_notify(core: Core, agent: str, level: Option<mobile.bridge.NotifyLevel>, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let level: Option<mobile.wire.NotifyLevel> = match level {
+        .Some(.All) => .Some(.All)
+        .Some(.Asks) => .Some(.Asks)
+        .Some(.Nothing) => .Some(.Nothing)
+        .None => .None
+    }
+    mark(core, agent, mobile.wire.NOTIFY, jsonx.encode(mobile.wire.AgentNotify { id: agent.clone(), level }), errand)?
+}
+
+fn discard(core: Core, agent: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let _ = to_agent<std.json.Value>(core, sandbox, mobile.wire.DISCARD, agent, jsonx.encode(mobile.wire.AgentId { id: agent.clone() }), errand)?
+    // Gone from the daemon: gone from the board now, rather than at the next frame.
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            let agents = roster(core, sandbox)
+            agents.retain { one => one.id != agent }
+            board_changed(core, mut s, sandbox, agents)
+        }
+    }
+}
+
+fn stop_job(core: Core, agent: str, job: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let body = jsonx.encode(mobile.wire.AgentStopJob { id: agent.clone(), job_id: job.clone() })
+    let _ = to_agent<std.json.Value>(core, open_sandbox(core)?, mobile.wire.STOP_JOB, agent, body, errand)?
+}
+
+/// Continue: a turn with `continues`, which runs a held turn again as it was or tells the agent to carry on.
+fn carry_on(core: Core, agent: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let message: mobile.wire.SendMessage = std.Default.default<mobile.wire.SendMessage>()
+    message.prompt = CONTINUATION
+    message.conversation_id = .Some(agent.clone())
+    message.message_id = .Some(fresh_id()?)
+    message.continues = .Some(mobile.wire.True {})
+    let receipt = asked<mobile.wire.MessageReceipt>(core, sandbox, .Held, post(mobile.wire.SEND.path, jsonx.encode(message)), errand)?
+    if receipt.run is .Some(run) { Shared.with_mutex(core.rooms) { mut rooms => rooms.started(agent, run) } }
+}
+
+/// The cards pending in `agent`'s open conversation; `None` when it is not open.
+fn asks_open(core: Core, agent: str) -> Option<Vec<mobile.bridge.AskCard>> needs { mobile.syntax.Onig } {
+    let rows = core.rows(agent)?
+    let locale = core.locale()
+    let pending: Vec<(u64, mobile.wire.TranscriptRow)> = Shared.with_mutex(rows) { mut held => held.pending_cards() }
+    Shared.release_mutex(move rows)
+    let asks: Vec<mobile.bridge.AskCard> = []
+    provide { mobile.syntax.Colours.Of(core.grammars) } { for (index, row) in pending { if mobile.chrome.ask(index, row, locale) is .Some(ask) { asks.push(ask.clone()) } } }
+    .Some(asks)
+}
+
+fn message_actions(core: Core, agent: str, index: u32) -> Option<mobile.bridge.MessageActions> needs { mobile.syntax.Onig } {
+    let rows = core.rows(agent)?
+    let locale = core.locale()
+    let actions: Option<mobile.bridge.MessageActions> = provide { mobile.syntax.Colours.Of(core.grammars) } {
+        Shared.with_mutex(rows) { mut held => mobile.chrome.actions_at(held, index.to_u64(), locale) }
+    }
+    Shared.release_mutex(move rows)
+    actions
+}
+
+/// Takes the conversation back to before `message_id`, and reads its newest page again: the record lost its tail.
+fn rewind(core: Core, agent: str, message_id: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let .Some(rows) = core.rows(agent) else { fail .Http(.Status { status: 404, body: "" }) }
+    defer Shared.release_mutex(move rows)
+    let index: Option<u64> = Shared.with_mutex(rows) { mut held => held.rewind_index(message_id) }
+    let index: u64 = index ?? fail .Http(.Status { status: 404, body: "" })
+    let body = jsonx.encode(mobile.wire.RewindTurn { conversation_id: agent.clone(), index, message_id: message_id.clone() })
+    let _ = asked<mobile.wire.RewindResult>(core, sandbox, .Held, post(mobile.wire.REWIND.path, body), errand)?
+    let page = asked<mobile.wire.AgentTranscript>(core, sandbox, .Held, page_route(agent, .None, PAGE_TURNS), errand)?
+    Shared.with_mutex(core.state) { mut _s => if !errand.is_over() { keep_json(core, page_key(sandbox, agent), page) } }
+    Shared.with_mutex(rows) { mut held =>
+        let change = held.reset(page.clone())
+        say_rows(agent, held, change)
+    }
+}
+
+/// A card of each kind a person answers in the dock, for the preview's conversation.
+fn fixture_asks(core: Core, agent: str) needs { Events } {
+    let .Some(rows) = core.rows(agent) else { return }
+    Shared.with_mutex(rows) { mut held =>
+        for row in mobile.chrome.sample_asks() {
+            let change = held.sent(row.clone())
+            say_rows(agent, held, change)
+        }
+    }
+    Shared.release_mutex(move rows)
+}

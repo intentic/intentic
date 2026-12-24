@@ -1,0 +1,73 @@
+/// The copy a sandbox leaves behind on the computer it moved away from.
+namespace ic.sandbox.device_move
+
+/// Sets this computer's copy aside as `.moved`, and records it for the cleanup of [[ic.engine.moves]] with the move that
+/// left it, which is what a move back matches, the owner's name for it, and what it holds. Done again after a run that
+/// was cut off, it picks up where that one stopped.
+fn park(slug: str, host: str, move_id: str, bytes: u64) needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    // Read before the rename, off the container's history volume.
+    let name: Option<str> = .None
+    for (_, shown) in ic.sandbox.loopback.display_names([slug.clone()]) { name = shown.clone() }
+    let containers: Vec<str> = []
+    for one in [container.clone(), "${ic.sandbox.TUNNEL_PREFIX}$slug"] {
+        let aside = "$one${ic.sandbox.MOVED_SUFFIX}"
+        match ic.docker.container_presence(one) {
+            .Exists => {
+                let _ = ic.docker.quiet(["stop", "-t", "30", "$one"])
+                let _ = ic.docker.quiet(["rm", "-f", "$aside"])
+                let ran = ic.docker.capture_bounded(["rename", "$one", "$aside"], ic.docker.READ_LIMIT)?
+                if !ran.success() {
+                    fail ic.Fail { said: "could not set $one aside as $aside: ${ic.engine.moves.last_words(ran.stderr)}" }
+                }
+                containers.push(aside)
+            },
+            .Absent => if ic.docker.container_presence(aside) is .Exists { containers.push(aside) },
+            .Unknown { why } => fail ic.Fail { said: "could not set $one aside: $why" },
+        }
+    }
+    let mounts = ic.json.parse(ic.docker.inspect("$container${ic.sandbox.MOVED_SUFFIX}", "{{json .Mounts}}") ?? "") ?? .Null
+    let volumes = [volume.clone() for (volume, _) in ic.engine.moves.named_volumes(ic.json.object([("Mounts", mounts)]))]
+    // The record names a sandbox that no longer runs here: beside its place, nothing here acts on it.
+    let record = ic.record.record_path(slug)
+    if ic.files.exists(record) { let _ = try std.sys.Fs.rename(record, moved_record(record)) }
+    let now = ic.util.now_ms()
+    let moved = ic.engine.moves.Moved {
+        slug: slug.clone(),
+        from: ic.engine.moves.DEVICE_FROM,
+        to: host.clone(),
+        at: now,
+        containers,
+        volumes,
+        remove_after: now + ic.engine.moves.KEEP_DAYS * ic.engine.moves.DAY_MS,
+        move_id: .Some(move_id.clone()),
+        name: name.clone(),
+        bytes: if bytes > 0 { .Some(bytes) } else { .None },
+        engine: engine_here(),
+    }
+    ic.engine.moves.update_journal({ mut journal =>
+        forget_copy(mut journal, moved.move_id)
+        journal.moved.push(moved.clone())
+    })?
+    // The computer it went to keeps its own arrival.
+    forget_arrival(slug)
+}
+
+priv fn forget_copy(mut journal: ic.engine.moves.Journal, move_id: Option<str>) {
+    journal.moved.retain({ known => known.move_id != move_id })
+}
+
+/// `<slug>.moved` beside the record, in place of what follows its last dot.
+priv fn moved_record(record: str) -> str {
+    let .Ok(dot) = try record.rfind(".") else { return "$record.moved" }
+    "${record[..dot]}.moved"
+}
+
+/// The engine this run is on, as the journal of moves names engines; `.None` where there is only the one.
+priv fn engine_here() -> Option<str> needs { ic.docker.Route } {
+    match ic.docker.Route.target() {
+        .Intentic { .. } => .Some(ic.engine.Kind.Intentic.id()),
+        .DockerDesktop => .Some(ic.engine.Kind.DockerDesktop.id()),
+        .Inherited => .None,
+    }
+}

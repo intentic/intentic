@@ -1,0 +1,127 @@
+namespace ic.sandbox.backup_target
+
+const ID: str = "5e0f5d2b8a1c4e7f90a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061"
+const OTHER: str = "a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f50615e0f5d2b8a1c4e7f90"
+const NAS: str = "/mnt/nas/backups/work"
+
+priv fn identity(filesystem: Option<str>) -> Identity {
+    Identity { repo: NAS, repository_id: ID, filesystem: filesystem.clone() }
+}
+
+priv fn refusal(done: Opened) -> str { if done is .Refused { why } { why.clone() } else { "it was not refused" } }
+
+test "a missing folder is made only when it is ics own" {
+    // A NAS that is not mounted leaves an empty mount point: a folder made in it is on the local disk.
+    let why = folder_problem(NAS, false, false, .None, .None).get()?
+    assert why.starts_with("$NAS is not there") && why.contains("not mounted")
+    // Even with nothing recorded yet: the first backup into it is no reason to make it either.
+    assert folder_problem(NAS, false, false, .Some(identity(.None)), .None) is .Some(_)
+    // ic's own folder under ~/.intentic is made when it is missing.
+    assert folder_problem("/home/ada/.intentic/backups/work/repo", false, true, .None, .None) is .None
+}
+
+test "a folder on another filesystem than recorded is refused and one that cannot be told is not" {
+    let share: str = "nfs4:nas.local:/volume1/backups"
+    let known: Option<Identity> = .Some(identity(.Some(share.clone())))
+    let why = folder_problem(NAS, true, false, known, .Some("uuid:8d1e6c7a-0b59-4f0e-9a51-1d2c3b4a5f60")).get()?
+    assert why.contains("another filesystem (uuid:8d1e") && why.contains("was ($share)")
+    assert folder_problem(NAS, true, false, known, .Some(share)) is .None
+    assert folder_problem(NAS, true, false, known, .None) is .None
+    assert folder_problem(NAS, true, false, .Some(identity(.None)), .Some("uuid:x")) is .None
+    assert folder_problem(NAS, true, false, .None, .Some("uuid:x")) is .None
+}
+
+test "restic is asked for its config and only no repository is missing" {
+    let config = r#"{"version":2,"id":"@","chunker_polynomial":"3a4c1b2d5e6f07"}"#.replace("@", ID)
+    assert config_of(.Some(0), "$config\n") == .Found { id: ID }
+    assert config_of(.Some(NO_REPOSITORY), "") is .Missing
+    // A wrong password (12), a lock (11), a share that did not answer (1), a time-out, or a config without an id are
+    // failures, never "no repository".
+    for code in [1i32, 11, 12, 130] { assert config_of(.Some(code), "") is .Failed }
+    assert config_of(.None, config) is .Failed
+    assert config_of(.Some(0), "not json") is .Failed
+    assert config_of(.Some(0), r#"{"version":2}"#) is .Failed
+}
+
+test "a repository is made only where none was ever backed up into" {
+    assert opened(.None, false, .Missing) is .Initialise
+    // Recorded, or stamped by an ic from before the records: it is gone, so the run stops.
+    assert refusal(opened(.Some(identity(.None)), false, .Missing)).contains("not there any more")
+    assert refusal(opened(.None, true, .Missing)).contains("not there any more")
+    // Nothing but "no repository" makes one.
+    assert refusal(opened(.None, false, .Failed)) == "restic could not open it"
+    assert refusal(opened(.Some(identity(.None)), true, .Failed)) == "restic could not open it"
+}
+
+test "another repository where the recorded one was is refused" {
+    let known: Option<Identity> = .Some(identity(.None))
+    assert opened(known, true, .Found { id: ID }) == .Use { id: ID }
+    assert refusal(opened(known, true, .Found { id: OTHER }))
+        == "it holds another restic repository (a1b2c3d4) than the one backed up into before (5e0f5d2b)"
+    // Nothing recorded yet (an ic from before the records): the repository there is adopted.
+    assert opened(.None, true, .Found { id: OTHER }) == .Use { id: OTHER }
+    assert short("ab") == "ab"
+}
+
+test "the record holds for its own repository only and is written as ever" {
+    provide { std.sys.MemFs } {
+        let nas = ic.sandbox.backup_repo.Location.Folder { path: NAS }
+        assert recorded_in("/h", "work", nas) is .None
+        record_in("/h", "work", identity(.Some("uuid:x")))?
+        assert recorded_in("/h", "work", nas) == .Some(identity(.Some("uuid:x")))
+        assert recorded_in("/h", "work", .Folder { path: "/media/usb/work" }) is .None
+        assert recorded_in("/h", "other", nas) is .None
+        assert std.sys.Fs.read_text("/h/backups/work/target.json")?
+            == "{\"repo\":\"$NAS\",\"repositoryId\":\"$ID\",\"filesystem\":\"uuid:x\"}\n"
+        record_in("/h", "work", identity(.None))?
+        assert std.sys.Fs.read_text("/h/backups/work/target.json")?.ends_with("\"filesystem\":null}\n")
+        // A record without the field, or with one an older ic does not know.
+        for more in ["", ",\"later\":1"] {
+            std.sys.write_text("/h/backups/work/target.json", "{\"repo\":\"$NAS\",\"repositoryId\":\"$ID\"$more}")?
+            assert recorded_in("/h", "work", nas) == .Some(identity(.None))
+        }
+    }
+}
+
+const MOUNTINFO: str = r"22 1 259:3 /ostree/deploy/default/deploy/4b7a91c2.0 / ro,relatime shared:1 - xfs /dev/nvme0n1p3 rw,attr2
+23 22 259:3 /ostree/deploy/default/var /var rw,relatime shared:2 - xfs /dev/nvme0n1p4 rw,attr2
+61 23 0:52 / /var/mnt/nas rw,relatime shared:30 - nfs4 nas.local:/volume1/backups rw,vers=4.2
+62 23 8:17 / /var/mnt/usb\040disk rw,relatime shared:31 - exfat /dev/sdb1 rw
+63 23 0:53 / /var/mnt/nas rw,relatime shared:32 - cifs //nas/backups rw
+torn line - without
+64 23 0:53 /"
+
+priv fn mounted(source: str, fstype: str) -> Option<Mount> {
+    .Some(Mount { source: source.clone(), fstype: fstype.clone() })
+}
+
+test "the mount holding a folder is the deepest and the one on top" {
+    assert mount_of(MOUNTINFO, "/var/home/intentic/.intentic/backups/work/repo") == mounted("/dev/nvme0n1p4", "xfs")
+    assert mount_of(MOUNTINFO, "/usr") == mounted("/dev/nvme0n1p3", "xfs")
+    // Two mounts at one point: the later one is what the folder is on.
+    assert mount_of(MOUNTINFO, "/var/mnt/nas/work") == mounted("//nas/backups", "cifs")
+    assert mount_of(MOUNTINFO, "/var/mnt/nas") == mounted("//nas/backups", "cifs")
+    assert mount_of(MOUNTINFO, "/var/mnt/usb disk/work") == mounted("/dev/sdb1", "exfat")
+    // A path that only shares a prefix with a mount point is not under it.
+    assert mount_of(MOUNTINFO, "/var/mnt/nasty") == mounted("/dev/nvme0n1p4", "xfs")
+    assert mount_of("", "/x") is .None
+}
+
+test "octal escapes are put back and nothing else is" {
+    assert unescape(r"D:\134backups") == r"D:\backups"
+    for plain in [r"a\04", r"a\", r"\999", r"\777", "ż"] { assert unescape(plain) == plain }
+}
+
+test "a filesystem is its uuid else its device else its share" {
+    assert filesystem_identity("/dev/sdb1", "exfat", .Some("1A2B-3C4D")) == "uuid:1A2B-3C4D"
+    assert filesystem_identity("/dev/sdb1", "exfat", .None) == "device:/dev/sdb1"
+    assert filesystem_identity("nas.local:/volume1/backups", "nfs4", .None) == "nfs4:nas.local:/volume1/backups"
+}
+
+test "this machines own temporary folder is on some filesystem" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host } {
+        let named = filesystem_of(std.sys.temp_dir()).get()?
+        assert named.contains(":")
+    }
+}

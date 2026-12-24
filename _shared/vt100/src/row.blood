@@ -1,0 +1,179 @@
+/// One line of the screen.
+namespace vt100
+
+/// A line on the screen has a cell for every column. One in the history is `trim`med: past its last cell it is untouched.
+pub struct Row {
+    priv cells: Vec<Cell>
+    priv cols: u64
+    /// The text goes on in the next line because it ran out of columns here.
+    priv wrapped: bool
+}
+
+fn Row.blank(cols: u64) -> Row { Row { cells: Vec.filled(cols, Cell {}), cols, wrapped: false } }
+
+/// Makes an old line an untouched one of `cols` columns, in the memory it has.
+fn Row.renew(mut r: Row, cols: u64) {
+    r.cells.clear()
+    for _ in 0..cols { r.cells.push(Cell {}) }
+    r.cols = cols
+    r.wrapped = false
+}
+
+/// The line without the untouched cells at its end, which is most of a line.
+fn Row.trimmed(r: Row) -> Row {
+    let kept: u64 = r.cells.len()
+    while kept > 0 && r.cells[kept - 1].is_untouched() { kept -= 1 }
+    Row { cells: r.cells[0..kept].to_vec(), cols: r.cols, wrapped: r.wrapped }
+}
+
+fn Row.clear(mut r: Row, attrs: Attrs) {
+    for cell in mut r.cells { cell.clear(attrs) }
+    r.wrapped = false
+}
+
+fn Row.resize(mut r: Row, cols: u64) {
+    r.cols = cols
+    if r.cells.len() == cols { return }
+    r.cells.truncate(cols)
+    r.cells.reserve(cols - r.cells.len())
+    while r.cells.len() < cols { r.cells.push(Cell {}) }
+    r.wrapped = false
+    r.mend_end()
+}
+
+/// The last column cannot hold the first half of a wide character.
+priv fn Row.mend_end(mut r: Row) {
+    let last: u64 = r.cols - 1
+    if r.cells[last].holds == .Wide {
+        let attrs: Attrs = r.cells[last].attrs
+        r.cells[last].clear(attrs)
+    }
+}
+
+/// A wide character goes as a whole: clears the other half of the one at `col`, if there is one.
+priv fn Row.clear_other_half(mut r: Row, col: u64) {
+    let other: u64 = match r.cells[col].holds {
+        .Narrow => return,
+        .Wide => col + 1,
+        .Rest => col - 1,
+    }
+    let attrs: Attrs = r.cells[other].attrs
+    r.cells[other].clear(attrs)
+}
+
+fn Row.erase(mut r: Row, col: u64, attrs: Attrs) {
+    let width: u64 = if r.cells[col].holds == .Wide { 2 } else { 1 }
+    r.clear_other_half(col)
+    r.cells[col].clear(attrs)
+    if col + width == r.cols { r.wrapped = false }
+}
+
+/// Moves what stands from `col` on `count` columns to the right.
+fn Row.insert(mut r: Row, col: u64, count: u64) {
+    r.wrapped = false
+    if col >= r.cols { return }
+    let room: u64 = r.cols - col
+    let moved: u64 = if count < room { count } else { room }
+    // The first half of a wide character stays where it is, so its second half does too.
+    let splits: bool = r.cells[col].holds == .Rest
+    if splits { r.cells[col].holds = .Narrow }
+    r.cells.copy_within(col + moved, col, room - moved)
+    for i in 0..moved { r.cells[col + i] = Cell {} }
+    if splits { r.cells[col].holds = .Rest }
+    r.mend_end()
+}
+
+/// Takes `count` columns out from `col` on, and moves up what stands behind them.
+fn Row.delete(mut r: Row, col: u64, count: u64) {
+    r.wrapped = false
+    if col >= r.cols { return }
+    let room: u64 = r.cols - col
+    let gone: u64 = if count < room { count } else { room }
+    if gone == 0 { return }
+    if r.cells[col].holds == .Rest { r.clear_other_half(col) }
+    if r.cells[col + gone - 1].holds == .Wide { r.clear_other_half(col + gone - 1) }
+    r.cells.copy_within(col, col + gone, room - gone)
+    for i in 0..gone { r.cells[r.cols - gone + i] = Cell {} }
+}
+
+/// Appends the line's text. `continues` says that the line before it ran into this one.
+fn Row.push_text(r: Row, mut out: std.bytes.Bytes, continues: bool) {
+    let reached: u64 = 0
+    let col: u64 = 0
+    while col < r.cells.len() {
+        let width: u64 = if r.cells[col].holds == .Wide { 2 } else { 1 }
+        if r.cells[col].has_text() {
+            push_spaces(mut out, col - reached)
+            r.cells[col].push_text(mut out)
+            reached = col + width
+        }
+        col += width
+    }
+    if reached == 0 && continues { out.push_byte('\n') }
+}
+
+/// The cursor and the way of drawing of the terminal that is being drawn into.
+@derive(Copy)
+struct Pen { at: Pos, attrs: Attrs }
+
+/// Appends what draws this line as line `row` of a terminal that shows nothing there yet. `continues` says that the line
+/// before it ran into this one, which is then drawn so as well: by writing on past its end. A line of the history may be
+/// wider than the screen is now, and only `cols` of it are drawn.
+fn Row.draw(r: Row, mut out: std.bytes.Bytes, row: u64, cols: u64, continues: bool, mut pen: Pen) {
+    if continues && (r.cells.len() == 0 || r.cells[0].is_untouched()) {
+        push_attrs(mut out, Attrs {}, pen.attrs)
+        pen.attrs = Attrs {}
+        out.push_str(" \x08\x1b[X")
+        pen.at = Pos { row, col: 0 }
+    }
+    // Where erased cells of one colour began. They are drawn together, once it is known how many there are.
+    let erased: Option<(u64, Attrs)> = .None
+    let end: u64 = if cols < r.cols { cols } else { r.cols }
+    let col: u64 = 0
+    while col < end {
+        // Past the end of a trimmed line one untouched cell says all there is to say.
+        let is_past: bool = col >= r.cells.len()
+        if is_past && erased is .None { break }
+        let cell: Cell = if is_past { Cell {} } else { r.cells[col] }
+        if erased is .Some((from, attrs)) {
+            if cell.has_text() || cell.attrs != attrs {
+                r.draw_erased(mut out, Pos { row, col: from }, continues, attrs, mut pen)
+                push_erase(mut out, col - from)
+                erased = .None
+            }
+        }
+        if is_past { break }
+        let width: u64 = if cell.holds == .Wide { 2 } else { 1 }
+        if cell.has_text() {
+            let here: Pos = Pos { row, col }
+            if here != pen.at {
+                let runs_on: bool = continues && col == 0 && pen.at.row + 1 == row && pen.at.col + width > r.cols
+                if !runs_on { push_step(mut out, pen.at, here) }
+                pen.at = here
+            }
+            push_attrs(mut out, cell.attrs, pen.attrs)
+            pen.attrs = cell.attrs
+            pen.at.col += width
+            cell.push_text(mut out)
+        } else if erased is .None && !cell.is_untouched() {
+            erased = .Some((col, cell.attrs))
+        }
+        col += width
+    }
+    if erased is .Some((from, attrs)) {
+        r.draw_erased(mut out, Pos { row, col: from }, continues, attrs, mut pen)
+        out.push_str("\x1b[K")
+    }
+}
+
+/// Goes to where erased cells begin, in their colour.
+priv fn Row.draw_erased(r: Row, mut out: std.bytes.Bytes, to: Pos, continues: bool, attrs: Attrs, mut pen: Pen) {
+    if continues && pen.at.row + 1 == to.row && pen.at.col >= r.cols {
+        if to.col > 0 { push_spaces(mut out, to.col) } else { out.push_str(" \x08") }
+    } else {
+        push_step(mut out, pen.at, to)
+    }
+    pen.at = to
+    push_attrs(mut out, attrs, pen.attrs)
+    pen.attrs = attrs
+}

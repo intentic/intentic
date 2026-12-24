@@ -1,0 +1,105 @@
+namespace ingress.wakes
+
+priv const ID: str = "abcdef012345"
+priv const SECOND: u64 = 1_000_000_000
+
+fn wakes(url: str, token: str) -> Wakes { Wakes.new(url, token, std.crypto.SipKey.from_bytes([7; 16])) }
+
+fn request(target: str, bearer: str) -> reactor.http1.Request {
+    let made: reactor.http1.Request = reactor.http1.Request.new("GET", target)
+    made.headers.append("authorization", "Bearer $bearer")
+    made
+}
+
+fn answer(status: u16, body: str) -> ingress.calls.Outcome { .Answered { status, body: std.bytes.of_str(body), etag: "" } }
+
+fn sha(value: str) -> str needs { awslc.Native } { std.enc.hex_str(awslc.sha256(value)) }
+
+test "every query value and a bearer are hashed, never sent" {
+    provide { awslc.Native } {
+        let hashed: Vec<str> = digests(request("/automations/a1/fire?token=tok-1&wake=s%2Fecret&empty=&flag", "bearer-1"))
+        assert hashed == [sha("bearer-1"), sha("tok-1"), sha("s%2Fecret"), sha("s/ecret")]
+        assert digests(request("/a?q=one+two%", "")) == [sha("one+two%"), sha("one two%")]
+        // What decodes to no text is hashed as it came alone.
+        assert digests(request("/a?q=%ff", "")) == [sha("%ff")]
+    }
+}
+
+test "no more than sixteen and nothing overlong" {
+    provide { awslc.Native } {
+        let long: str = std.text.repeat("x", VALUE_MOST + 1)
+        let target: str = "/hook?long=$long"
+        for index in 0..40u64 { target.push("&k$index=v$index") }
+        let hashed: Vec<str> = digests(request(target, "first"))
+        assert hashed.len() == DIGESTS_MOST
+        assert hashed[0] == sha("first")
+        assert !hashed.contains(sha(long))
+    }
+}
+
+// The Rust version dropped a value only beside its equal, so one repeated in turn with another filled the list.
+test "a value named again and again takes one place" {
+    provide { awslc.Native } {
+        let target: str = "/hook?"
+        for _ in 0..20u64 { target.push("a=x&b=y&") }
+        target.push("token=the-secret")
+        assert digests(request(target, "")) == [sha("x"), sha("y"), sha("the-secret")]
+    }
+}
+
+test "off without a platform or a token" {
+    assert !wakes("", "token").is_enabled()
+    assert !wakes("https://api.test", "").is_enabled()
+    let on: Wakes = wakes("https://api.test/", "token")
+    assert on.is_enabled()
+    assert on.url() == "https://api.test/api/ingress/wake"
+    assert on.authorization() == "Bearer token"
+}
+
+test "the ask names the sandbox, the path without its query, and the digests" {
+    provide { awslc.Native } {
+        let on: Wakes = wakes("https://api.test", "token")
+        let .Some(body) = on.ask(ID, request("/hook?t=1", ""), 0) else { assert false }
+        assert body == "{\"sandboxId\":\"$ID\",\"path\":\"/hook\",\"digests\":[\"${sha("1")}\"]}"
+        assert on.ask(ID, request("/${std.text.repeat("p", PATH_MOST)}", ""), 0) == .None
+        assert wakes("", "").ask(ID, request("/hook", ""), 0) == .None
+    }
+}
+
+test "a start tells the sender when to come back" {
+    provide { ingress.log.Log.Quiet } {
+        let on: Wakes = wakes("https://api.test", "token")
+        assert on.heard(ID, "/", answer(200, r#"{"waking":true,"listening":true,"retryAfter":25}"#), 0) == .Some(25)
+        assert on.heard(ID, "/", answer(200, r#"{"waking":true,"listening":true}"#), 0) == .Some(60)
+        assert on.heard(ID, "/", answer(200, r#"{"waking":true,"listening":true,"retryAfter":0}"#), 0) == .Some(1)
+        assert on.heard(ID, "/", answer(200, r#"{"waking":true,"listening":true,"retryAfter":99999}"#), 0) == .Some(3600)
+        assert on.heard(ID, "/", answer(200, r#"{"waking":false,"listening":true}"#), 0) == .None
+        for failure in [ingress.calls.Outcome.TimedOut, .Failed("refused"), answer(500, ""), answer(200, "no json"), .Headed { status: 200, why: "late" }] {
+            assert on.heard(ID, "/", failure, 0) == .None
+        }
+    }
+}
+
+test "a sandbox without doors is not asked about for a minute, and an old platform for ten" {
+    provide { awslc.Native, ingress.log.Log.Quiet } {
+        let on: Wakes = wakes("https://api.test", "token")
+        let hook: reactor.http1.Request = request("/hook", "")
+        assert on.heard(ID, "/hook", answer(200, r#"{"waking":false,"listening":false}"#), SECOND) == .None
+        assert on.ask(ID, hook, 60 * SECOND) == .None
+        assert on.ask("000000000000", hook, 60 * SECOND) is .Some(_)
+        assert on.ask(ID, hook, 61 * SECOND) is .Some(_)
+        assert on.heard(ID, "/hook", answer(404, ""), 100 * SECOND) == .None
+        assert on.ask("000000000000", hook, 699 * SECOND) == .None
+        assert on.ask("000000000000", hook, 700 * SECOND) is .Some(_)
+    }
+}
+
+test "the quiet map never grows past its room" {
+    let on: Wakes = wakes("https://api.test", "token")
+    for index in 0..ROOM + 5 { on.keep_quiet("${1_000_000 + index}", SECOND) }
+    assert on.quiet.len() == ROOM
+    assert on.quiet.contains_str("1000000")
+    assert !on.quiet.contains_str("${1_000_000 + ROOM + 1}")
+    on.keep_quiet("later", 62 * SECOND)
+    assert on.quiet.len() == 1
+}

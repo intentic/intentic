@@ -1,0 +1,501 @@
+/// The board: every conversation's card (`AgentSummarySchema`), as `GET /agents` lists them and the `/events` agents
+/// frame republishes them. Typed are what a card draws and what `lanes.blood` files it by; the rest of the summary (the
+/// land's drafting story, delivery, prompt-cache timing, reach, review tallies) is the web's, read by nothing here.
+namespace mobile.wire
+
+/// The live fleet, archived conversations left out: `AgentsList`.
+pub const AGENTS: Endpoint = Endpoint { method: .Get, path: "/agents" }
+/// One conversation's card, `{id}`: `AgentSummary`.
+pub const AGENT: Endpoint = Endpoint { method: .Get, path: "/agents/{id}" }
+/// Stamps the read marker behind one card's unread badge, `{id}`: answers the card. Reading never counts as activity.
+pub const SEEN: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/seen" }
+/// Clears every unread badge: answers the refreshed `AgentsList`.
+pub const SEEN_ALL: Endpoint = Endpoint { method: .Post, path: "/agents/seen" }
+
+@derive(jsonx.Json, Eq)
+pub struct AgentsList {
+    pub agents: Vec<AgentSummary>
+    /// The fleet revision: drop any list older than the newest roster already applied.
+    pub rev: Seq
+    /// Automation wakes waiting for a yes, drawn at the head of the Attention lane. Kept whole and unread for now.
+    @jsonx.Json(default: true) pub held: Vec<std.json.Value>
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AgentSummary {
+    pub id: str
+    /// The first prompt cut to a line, unless renamed. Absent until a turn has named it.
+    @jsonx.Json(omit: true) pub title: Option<str> = .None
+    /// One word for the kind of work (fix, audit), which tints a card; never part of its name.
+    @jsonx.Json(omit: true) pub title_action: Option<str> = .None
+    pub status: AgentStatus
+    /// The sentence the last turn died on, and its error frame's code (`rate_limit`, `sandbox-memory-low`).
+    @jsonx.Json(omit: true) pub failure: Option<str> = .None
+    @jsonx.Json(omit: true) pub failure_code: Option<str> = .None
+    @jsonx.Json(omit: true) pub limit_resets_at: Option<Secs> = .None
+    @jsonx.Json(omit: true) pub limit_held: Option<bool> = .None
+    /// What carries it on with nobody pressing anything, and when; absent when only a press moves it.
+    @jsonx.Json(omit: true) pub next: Option<AgentNext> = .None
+    /// Where its card belongs on the board; absent from a sandbox older than it, and on an archived conversation.
+    @jsonx.Json(omit: true) pub board: Option<BoardPlace> = .None
+    /// The model provider, an open string (`claude`, `codex`, an extension's own).
+    pub provider: str
+    pub harness: AgentHarness
+    /// The runner it runs on; absent means this sandbox.
+    @jsonx.Json(omit: true) pub runner: Option<str> = .None
+    @jsonx.Json(omit: true) pub model: Option<str> = .None
+    @jsonx.Json(omit: true) pub effort: Option<str> = .None
+    @jsonx.Json(omit: true) pub account: Option<str> = .None
+    /// Its worktree branch (`agent/<id>`); absent for one working in the shared tree.
+    @jsonx.Json(omit: true) pub branch: Option<str> = .None
+    /// Which role its last turn acted as: who it speaks as now.
+    @jsonx.Json(omit: true) pub last_acts_as: Option<str> = .None
+    /// Set when an outside message opened it (a chat mention, a webhook) rather than a person.
+    @jsonx.Json(omit: true) pub origin: Option<AgentOrigin> = .None
+    /// Who asked for the first turn: an email, `token:<label>`, or `agent:<id>` for a child (see `parent` in `lanes.blood`).
+    @jsonx.Json(omit: true) pub started_by: Option<str> = .None
+    /// Set for a session opened on another conversation's finished work; only its presence is read (`lanes.fold`).
+    @jsonx.Json(omit: true) pub fresh: Option<std.json.Value> = .None
+    /// The member answerable for it now; absent until somebody claims it.
+    @jsonx.Json(omit: true) pub owner: Option<SessionOwner> = .None
+    @jsonx.Json(omit: true) pub cost_usd: Option<f64> = .None
+    @jsonx.Json(omit: true) pub context_tokens: Option<f64> = .None
+    @jsonx.Json(omit: true) pub context_window: Option<f64> = .None
+    /// The last tool it reached for and the item it is on, while a turn runs.
+    @jsonx.Json(omit: true) pub activity: Option<AgentActivity> = .None
+    @jsonx.Json(omit: true) pub checklist: Option<Checklist> = .None
+    /// When the running turn started; absent when none runs.
+    @jsonx.Json(omit: true) pub started_at: Option<Millis> = .None
+    /// The run under way, which a stop names.
+    @jsonx.Json(omit: true) pub run: Option<str> = .None
+    @jsonx.Json(omit: true) pub queue: Option<ConversationQueue> = .None
+    /// When it last did something. Reading it does not count.
+    pub updated_at: Millis
+    /// When somebody last opened it; activity after this is what makes it unread.
+    @jsonx.Json(omit: true) pub seen_at: Option<Millis> = .None
+    /// Since when somebody's composer has held an unsent message for it.
+    @jsonx.Json(omit: true) pub unsent_at: Option<Millis> = .None
+    @jsonx.Json(omit: true) pub archived_at: Option<Millis> = .None
+    // Area 1 (board & navigation): what a card's clock, ring, corner and menu read.
+    /// When its model provider last answered it: what a card's "how long ago" counts from.
+    @jsonx.Json(omit: true) pub answered_at: Option<Millis> = .None
+    /// What its last turn left open; read for when that turn ended, on a sandbox older than `answered_at`.
+    @jsonx.Json(omit: true) pub unfinished: Option<Unfinished> = .None
+    /// What kind of failure `failure_code` is (`access`, `outage`, ...), as the sandbox's own table reads it.
+    @jsonx.Json(omit: true) pub failure_kind: Option<str> = .None
+    /// `failure` is the sandbox's own sentence rather than the provider's words.
+    @jsonx.Json(omit: true) pub failure_own: Option<bool> = .None
+    /// The provider session behind the last turn, which the board's filter finds a card by.
+    @jsonx.Json(omit: true) pub session_id: Option<str> = .None
+    /// Workflow runs it started that are still going; only their presence is read (a Stop all is offered).
+    @jsonx.Json(omit: true) pub script_runs: Option<Vec<std.json.Value>> = .None
+    /// Its permission cards are approved without asking: marked itself, or following the conversation that started it.
+    @jsonx.Json(omit: true) pub auto_approve: Option<AutoApprove> = .None
+    pub attention: AgentAttention
+    /// The oldest permission its running turn waits on, answerable from the card.
+    @jsonx.Json(omit: true) pub permission_ask: Option<PermissionAsk> = .None
+    @jsonx.Json(omit: true) pub land_failure: Option<LandFailure> = .None
+    /// Why its work will not merge: `workspace` (the reader's own uncommitted edits), `diverged`, `binary`.
+    @jsonx.Json(omit: true) pub conflict_causes: Option<Vec<str>> = .None
+    @jsonx.Json(omit: true) pub turns: Option<f64> = .None
+    @jsonx.Json(omit: true) pub tool_uses: Option<f64> = .None
+    @jsonx.Json(omit: true) pub subagents: Option<SubagentCount> = .None
+    @jsonx.Json(omit: true) pub diff: Option<DiffCount> = .None
+    @jsonx.Json(rename: "loop", omit: true) pub loop_: Option<AgentLoop> = .None
+    @jsonx.Json(omit: true) pub workflow: Option<WorkflowStep> = .None
+    /// Outside conditions it is waiting on, each of which wakes it.
+    @jsonx.Json(omit: true) pub watches: Option<Vec<AgentWatch>> = .None
+    @jsonx.Json(omit: true) pub awaiting_wake: Option<bool> = .None
+    /// Commands it left running past their own call.
+    @jsonx.Json(omit: true) pub jobs: Option<Vec<AgentJob>> = .None
+    @jsonx.Json(omit: true) pub r#needs: Option<Vec<NeedSummary>> = .None
+    @jsonx.Json(omit: true) pub reactions: Option<Vec<Reaction>> = .None
+    // Area 4 (conversation chrome): what the session sheet and the strips over the composer read.
+    /// Its own answer to whether finished work lands by itself; absent follows the sandbox's.
+    @jsonx.Json(omit: true) pub auto_land: Option<bool> = .None
+    /// Its own answer to whether its turns go ahead without asking; absent follows its starter or the guardrails.
+    @jsonx.Json(omit: true) pub proceed_without_asking: Option<bool> = .None
+    /// The reader's own answer to how much of it reaches them; nobody else's is sent.
+    @jsonx.Json(omit: true) pub notify: Option<Vec<NotifyChoice>> = .None
+    /// Who took part besides its starter and owner: they hear its news by default.
+    @jsonx.Json(omit: true) pub participants: Option<Vec<Participant>> = .None
+    /// The daemon's reading of what a person's Continue does now.
+    @jsonx.Json(omit: true) pub press: Option<AgentPress> = .None
+    /// How many turns in a row ended on the same failure before the model answered; absent below two.
+    @jsonx.Json(omit: true) pub failure_repeats: Option<u32> = .None
+}
+
+/// The daemon's one reading of where a card belongs (`BoardPlaceSchema`), which `lanes.blood` draws the board from.
+@derive(jsonx.Json, Eq)
+pub struct BoardPlace {
+    /// The lane its own standing files it in.
+    pub lane: Lane
+    /// What holds it there; absent from a sandbox older than 1.470.0.
+    @jsonx.Json(omit: true) pub why: Option<BoardWhy> = .None
+    /// Set when it is drawn in another card's tray.
+    @jsonx.Json(omit: true) pub rides: Option<BoardRide> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct BoardRide {
+    /// The conversation it rides under, which may ride under another.
+    pub under: str
+    /// The lane it asks that card to stand in: Attention calls the reader through it.
+    pub asks: Lane
+}
+
+/// What holds a card where it is, as its corner says it (`models/board/why.ts`).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub enum BoardWhy {
+    Limit
+    Held
+    Plan
+    Capability
+    Need
+    Credential
+    Question
+    Permission
+    Conflict
+    Edits
+    LeftOpen
+    CouldntLand
+    NeedsInput
+    Failure
+    Error
+    Interrupted
+    Stopping
+    Stopped
+    WaitingOn
+    @jsonx.Json(rename: "none") Nothing
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// What a person asked to hear of a conversation.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum NotifyLevel {
+    All
+    Asks
+    @jsonx.Json(rename: "none") Nothing
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+pub struct NotifyChoice {
+    /// Lowercased.
+    pub email: str
+    pub level: NotifyLevel
+    pub at: Millis
+}
+
+@derive(jsonx.Json, Eq)
+pub struct Participant {
+    /// Lowercased.
+    pub email: str
+    @jsonx.Json(omit: true) pub name: Option<str> = .None
+    pub since: Millis
+    /// prompt, answer, land or mention.
+    pub via: str
+}
+
+/// What Continue does now: nothing, or carry on from how the last turn ended.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", rename_all: "camelCase")
+pub enum AgentPress {
+    None
+    Continue {
+        ending: PressEnding
+    }
+    /// A kind this build does not know: nothing to offer.
+    @jsonx.Json(other: true) Other
+}
+
+/// How the last turn ended (`TurnEndingSchema`), the part a phone says.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PressEnding {
+    pub reason: EndingReason
+    /// The daemon holds the refused turn whole; kept as it came.
+    @jsonx.Json(omit: true) pub held: Option<std.json.Value> = .None
+    /// When a spent allowance reopens, epoch seconds.
+    @jsonx.Json(omit: true) pub resets_at: Option<Secs> = .None
+    @jsonx.Json(omit: true) pub next_at: Option<Secs> = .None
+    @jsonx.Json(omit: true) pub retries: Option<std.json.Value> = .None
+    @jsonx.Json(omit: true) pub scheduled: Option<bool> = .None
+}
+
+/// A Stop or a daemon killed under the turn, a spent allowance, a provider that refused it, its safety classifier.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum EndingReason {
+    Limit
+    Outage
+    Stopped
+    Flagged
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// `stopping`/`stopped` are the two halves of a Stop; `dismissing` the same for a waved-away question; `resuming`
+/// a turn the sandbox is already putting right; `landing` work being merged right now; `ready` clean work held on
+/// its branch because auto-land is off; `interrupted` a turn the daemon died under.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum AgentStatus {
+    Idle
+    Running
+    Awaiting
+    Stopping
+    Dismissing
+    Stopped
+    Resuming
+    Landing
+    Ready
+    Landed
+    Conflict
+    Error
+    Interrupted
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// Which agentic loop runs it.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum AgentHarness {
+    Native
+    ClaudeCode
+    Codex
+    Opencode
+    Pi
+    Muse
+    Vendor
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// Which kinds of waiting-for-you it is doing.
+@derive(jsonx.Json, Eq, Default)
+pub struct AgentAttention {
+    pub plan: bool
+    pub question: bool
+    pub permission: bool
+    pub capability: bool
+    /// Waiting on a named person to release a credential: the one pause the reader may not be able to clear.
+    pub credential: bool
+    pub conflict: bool
+    @jsonx.Json(omit: true) pub need: Option<bool> = .None
+    /// Its last turn said it left work undone.
+    @jsonx.Json(rename: "leftOpen", omit: true) pub left_open: Option<bool> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AgentOrigin {
+    pub automation_id: str
+    pub provider: str
+    @jsonx.Json(omit: true) pub author: Option<str> = .None
+    @jsonx.Json(omit: true) pub channel_id: Option<str> = .None
+    @jsonx.Json(omit: true) pub thread_id: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct SessionOwner {
+    pub email: str
+    @jsonx.Json(omit: true) pub name: Option<str> = .None
+    pub since: Millis
+}
+
+@derive(jsonx.Json, Eq, Default)
+pub struct AgentActivity {
+    @jsonx.Json(omit: true) pub tool: Option<str> = .None
+    @jsonx.Json(omit: true) pub target: Option<str> = .None
+    @jsonx.Json(omit: true) pub todo: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct Checklist {
+    pub done: f64
+    /// Never zero: a conversation that kept no list carries no checklist at all.
+    pub total: f64
+    /// Items marked in progress and not yet done; absent when none is.
+    @jsonx.Json(omit: true) pub doing: Option<f64> = .None
+}
+
+/// What a turn left open; only when it ended is read here.
+@derive(jsonx.Json, Eq, Default)
+pub struct Unfinished {
+    @jsonx.Json(omit: true) pub at: Option<Millis> = .None
+}
+
+/// `own` when marked itself, `inherited` from the conversation that started it.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum AutoApprove {
+    Own
+    Inherited
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// What carries a conversation on by itself (`AgentNextSchema`): the one reading its lane and its corner take.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", rename_all: "camelCase")
+pub enum AgentNext {
+    /// A held turn goes again at `at`, or moves `onto` another account.
+    Rerun {
+        at: Millis
+        @jsonx.Json(omit: true) onto: Option<str> = .None
+    }
+    /// Held for memory: it goes once memory has stayed free a while.
+    Room
+    /// Messages booked for a time: the soonest at `at`.
+    Send { at: Millis, count: u32 }
+    /// Messages booked for after another conversation's work lands.
+    Land { after: str, count: u32 }
+    /// A kind this build does not know: still something that carries it on.
+    @jsonx.Json(other: true) Other
+}
+
+/// Messages waiting for its next turn, and whether they are held.
+@derive(jsonx.Json, Eq)
+pub struct ConversationQueue {
+    pub items: Vec<QueuedMessage>
+    pub revision: u64
+    @jsonx.Json(omit: true) pub paused: Option<QueuePause> = .None
+    /// For a `scheduled` pause: the instant the queue goes, or the conversation it waits to see landed.
+    @jsonx.Json(omit: true) pub until: Option<Millis> = .None
+    @jsonx.Json(omit: true) pub after: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum QueuePause {
+    Stopped
+    Refused
+    Scheduled
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct QueuedMessage {
+    pub id: str
+    pub text: str
+    /// Who it is from: `person`, `sandbox` or `agent`.
+    pub voice: str
+    pub queued_at: Millis
+    pub revision: u64
+    @jsonx.Json(omit: true) pub until: Option<Millis> = .None
+    @jsonx.Json(omit: true) pub after: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PermissionAsk {
+    /// What a reply names (`act.Reply::Permission`).
+    pub request_id: str
+    /// What it asks to do, on one line.
+    pub ask: str
+    /// The program it holds, with highlight spans; drawn by the web, kept whole here.
+    @jsonx.Json(omit: true) pub program: Option<std.json.Value> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct LandFailure {
+    pub reason: str
+    @jsonx.Json(omit: true) pub code: Option<str> = .None
+    pub at: Millis
+}
+
+@derive(jsonx.Json, Eq)
+pub struct SubagentCount {
+    pub running: f64
+    pub total: f64
+}
+
+@derive(jsonx.Json, Eq)
+pub struct DiffCount {
+    pub files: f64
+    pub insertions: f64
+    pub deletions: f64
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AgentLoop {
+    /// running, done, exhausted, stalled, overspent, stopped, error, unpriced.
+    pub state: str
+    pub iteration: u64
+    pub max_iterations: u64
+    pub goal: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct WorkflowStep {
+    pub run_id: str
+    pub name: str
+    pub step: str
+    pub index: u64
+    pub total: u64
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AgentWatch {
+    pub id: str
+    pub note: str
+    pub interval_seconds: u64
+    pub deadline_at: Millis
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AgentJob {
+    pub id: str
+    pub label: str
+    pub session: str
+    pub started_at: Millis
+    @jsonx.Json(omit: true) pub ended_at: Option<Millis> = .None
+    @jsonx.Json(omit: true) pub exit_code: Option<i64> = .None
+    /// Sitting at a prompt for input since then: with an armed `watch`, the job holds the conversation's wait.
+    @jsonx.Json(omit: true) pub input_wait: Option<JobInputWait> = .None
+    @jsonx.Json(omit: true) pub watch: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct JobInputWait {
+    pub since: Millis
+    pub program: str
+}
+
+/// A need the conversation raised, as its card lists it; its live state is the needs store's.
+@derive(jsonx.Json, Eq)
+pub struct NeedSummary {
+    pub id: str
+    /// capability, secret, grant, release, environment, automation.
+    pub kind: str
+    pub title: str
+    /// open, working, met, declined, cancelled.
+    pub status: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct Reaction {
+    pub emoji: str
+    /// Everyone wearing it, oldest first; never empty.
+    pub by: Vec<Reactor>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct Reactor {
+    pub email: str
+    @jsonx.Json(omit: true) pub name: Option<str> = .None
+    pub at: Millis
+}

@@ -1,0 +1,50 @@
+namespace ic.sandbox.power
+
+/// How a sandbox stands, as its record says. The two down states never stand together.
+@derive(Copy, Eq, Show)
+pub enum Rest {
+    /// Running, or meant to.
+    Awake,
+    /// Stopped on purpose.
+    Held,
+    /// Put to sleep for idleness.
+    Asleep,
+}
+
+/// STOPPED ON PURPOSE. A stop through ic is the owner's decision, and `ic sandbox fix` (the machine agent's `--auto`
+/// among its callers) must never undo it unasked; a start or restart through ic is the decision reversed. Read through
+/// the mirror first, so a stale record on this side is never stamped as the newest. A stop a person made outside ic
+/// (Docker Desktop's Stop button) is recorded here too once the fix engine has seen it, and a sandbox found running
+/// again is the decision reversed, a sleep's as much as a stop's.
+pub fn rest(slug: str, rest: Rest) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } {
+    settle(slug, rest, .None)
+}
+
+/// [[rest]], with the alarm a sleep sets. Any other change of rest clears the alarm, and the mark of a start made for
+/// one: a sandbox started, stopped or put to sleep again is past that alarm.
+fn settle(slug: str, rest: Rest, alarm: Option<u64>) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } {
+    let .Some(next) = settled(ic.sandbox.mirror.reconcile(slug), rest, alarm) else { return }
+    if (try ic.record.write(slug, next)).is_ok() { ic.sandbox.mirror.push(slug) }
+}
+
+/// The record a change of rest leaves, `.None` when it leaves the record as it is.
+fn settled(saved: ic.record.ChannelRecord, rest: Rest, alarm: Option<u64>) -> Option<ic.record.ChannelRecord> {
+    let next = saved.clone()
+    next.held = rest is .Held
+    next.asleep = rest is .Asleep
+    next.wake_at = if next.asleep { alarm } else { .None }
+    if next == saved { return .None }
+    next.alarm_woke_at = .None
+    .Some(next)
+}
+
+/// NO LONGER ASLEEP, WITH NOTHING TO WAKE. A record that says asleep keeps `ic sandbox wakes` asking the platform about
+/// its sandbox, and the machine agent polling, for as long as it says so. A sandbox that went to the trash or is gone
+/// from the engine altogether can be woken by nothing, so its record stops saying asleep: the write a start's [[rest]]
+/// makes, on the record in this home. Nothing is pushed to the sandbox's volume, which no live container holds any
+/// more. A restore starts the sandbox anyway. The caller holds the sandbox's lock. Answers whether the record changed.
+pub fn forget_sleep(slug: str) -> bool needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let .Ok(saved) = try ic.record.read(slug) else { return false }
+    if !saved.asleep { return false }
+    if settled(saved, .Awake, .None) is .Some(next) { (try ic.record.write(slug, next)).is_ok() } else { false }
+}

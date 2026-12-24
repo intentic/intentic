@@ -1,0 +1,174 @@
+namespace ic.os.base.release
+
+const FEED: str = "https://a.test/os"
+/// Where this run puts the release together.
+const FOLDER: str = "/var/tmp/os-release-0-0"
+const BLOCK: u64 = ic.os.base.image.BLOCK
+
+fn offered(version: str, hash: str, bytes: u64) -> base.Offer {
+    base.Offer { release: ic.os.base.released(version), rootHash: hash.clone(), rootBytes: bytes, kernelSha256: "" }
+}
+
+test "an update in place is staged and nothing else is" {
+    let made = deployments(ic.os.base.standing([("a", "1.0", "aa", true, false), ("b", "1.1", "bb", false, true)], "bb"), "stable", .None)
+    assert ic.json.text(made, "/status/staged/image/version") == .Some("1.1")
+    assert ic.fake.part(made, "/status/rollback").is_null()
+    assert ic.json.flag(made, "/status/rollbackQueued") == .Some(false)
+    assert ic.json.text(made, "/status/booted/image/imageDigest") == .Some("sha256:aa")
+    assert ic.json.text(made, "/spec/image/image") == .Some("https://intentic.dev/os/system:stable")
+}
+
+test "the other system is the rollback and says when it is next" {
+    for next in [false, true] {
+        let made = deployments(ic.os.base.standing([("a", "0.9", "99", false, next), ("b", "1.0", "aa", true, !next)], ""), "stable", .None)
+        assert ic.fake.part(made, "/status/staged").is_null()
+        assert ic.json.text(made, "/status/rollback/image/version") == .Some("0.9")
+        assert ic.json.flag(made, "/status/rollbackQueued") == .Some(next)
+    }
+}
+
+test "an empty second slot is no rollback" {
+    let made = deployments(
+        ic.os.base.standing([("a", "1.0", "aa", true, true), ("b", "", "", false, false)], ""), "stable", .Some(offered("1.1", "bb", 0)),
+    )
+    assert ic.fake.part(made, "/status/rollback").is_null()
+    assert ic.json.text(made, "/status/booted/cachedUpdate/imageDigest") == .Some("sha256:bb")
+}
+
+/// A machine that runs 1.0, whose blocks are `runs`, with `waiting` in its other slot.
+fn machine(runs: [u8], waiting: str) needs { ic.Device, ic.os.base.Replies } {
+    let status = ic.os.base.standing([("a", "1.0", "aa", true, true), ("b", "", "", false, false)], waiting)
+    let running = ic.os.base.feed.runs_here(runs)
+    status.image = running.image.clone()
+    status.blocks = running.blocks
+    ic.os.base.scripted([(.Status, .Status(status)), (.Stage { folder: FOLDER }, .Done)])
+    ic.fake.file(ic.os.Paths.here().release(), "{\"channel\":\"stable\",\"repository\":\"$FEED\"}")
+}
+
+fn body(text: str) -> fetch.Canned { fetch.Canned { body: std.bytes.of_str(text) } }
+
+/// Puts release 1.1 on `channel`, unlike what runs in one block, and answers its note as it is signed.
+fn puts(channel: str, runs: [u8]) -> str needs { awslc.Native, fetch.StubControl } {
+    let blocks = runs.to_vec()
+    blocks[5] = 254
+    let image = ic.os.base.image.image_of(blocks)
+    // Signed as it is, spaces and all.
+    let note = "${std.json.encode(offered("1.1", "bb", image.len()))} \n"
+    fetch.Http.Stub.on(.Get, "$FEED/$channel.json", body(note))
+    fetch.Http.Stub.on(.Get, "$FEED/$channel.sig", body("signed"))
+    fetch.Http.Stub.on(.Get, "$FEED/1.1/kernel.efi", body("kernel"))
+    let tree = image[runs.len() * BLOCK..].to_vec()
+    fetch.Http.Stub.on(.Get, "$FEED/1.1/root.img", fetch.Canned { status: 206, body: tree })
+    fetch.Http.Stub.on(.Get, "$FEED/1.1/root.img", fetch.Canned { status: 206, body: image[5 * BLOCK..6 * BLOCK].to_vec() })
+    note
+}
+
+/// What was asked of the owner's socket.
+fn orders() -> Vec<str> needs { ic.os.base.Replies } {
+    [request.clone() for (socket, request) in ic.os.base.Replies.heard() if socket == "owner"]
+}
+
+fn fetched() -> Vec<str> needs { fetch.StubControl } { [seen.url.clone() for seen in fetch.Http.Stub.seen()] }
+
+fn said<T>(result: Result<T, ic.Fail>) -> str { if result is .Err(e) { e.said.clone() } else { "" } }
+
+test "a release is fetched and handed to the base and nothing of it stays" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let runs = ic.os.base.feed.fills(40)
+        machine(runs, "")
+        let note = puts("stable", runs)
+        stage()?
+        assert orders() == ["{\"Stage\":{\"folder\":\"$FOLDER\"}}"]
+        assert !ic.files.exists(FOLDER)
+        assert ic.files.text("/var/lib/intentic-os/offer.json") == .Some(note)
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("downloaded 0 MB of 0 MB; the rest was already here.")
+        // Only the newest that is out was looked at before.
+        assert ic.json.text(status()?, "/status/booted/cachedUpdate/version") == .Some("1.1")
+    }
+}
+
+/// The daily update of a machine nobody restarts: 1.1 waits since yesterday.
+test "a release that runs or waits is not fetched again" {
+    for (waiting, hash) in [("bb", "bb"), ("", "aa")] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            machine([1, 2, 3], waiting)
+            fetch.Http.Stub.on(.Get, "$FEED/stable.json", body(std.json.encode(offered("1.1", hash, 0))))
+            stage()?
+            assert fetched() == ["$FEED/stable.json"] && orders().is_empty()
+        }
+    }
+}
+
+test "a release the base refuses or the feed breaks off leaves no folder" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let runs = ic.os.base.feed.fills(40)
+        machine(runs, "")
+        ic.os.base.Replies.answers("{\"Stage\":{\"folder\":\"$FOLDER\"}}", "{\"Refused\":{\"why\":\"the release is not signed by us\"}}")
+        ic.os.base.tell(.Stage { folder: FOLDER }, STAGE_LIMIT)?
+        let _note = puts("stable", runs)
+        assert said(try stage()) == "the release is not signed by us."
+        assert !ic.files.exists(FOLDER) && !ic.files.exists("/var/lib/intentic-os/offer.json")
+        fetch.Http.Stub.on(.Get, "$FEED/1.1/root.img", fetch.Canned { status: 503 })
+        assert said(try stage()).contains("503")
+        assert !ic.files.exists(FOLDER)
+    }
+}
+
+test "a machine changes its channel only with that channels release in place" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let runs = ic.os.base.feed.fills(40)
+        machine(runs, "")
+        assert followed() == "stable"
+        assert said(try follow("beta")).contains("$FEED/beta.json")
+        assert followed() == "stable"
+        let _note = puts("beta", runs)
+        follow("beta")?
+        assert followed() == "beta" && ic.files.text("/var/lib/intentic-os/channel") == .Some("beta\n")
+        assert ic.json.text(status()?, "/spec/image/image") == .Some("https://intentic.dev/os/system:beta")
+    }
+    provide { std.sys.Env.Test, std.sys.MemFs } { assert followed() == "stable" }
+}
+
+test "what is no release replaces nothing that was known" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine([1, 2, 3], "")
+        let known = std.json.encode(offered("1.1", "bb", 0))
+        fetch.Http.Stub.on(.Get, "$FEED/stable.json", body(known))
+        look()?
+        assert ic.files.text("/var/lib/intentic-os/offer.json") == .Some(known.clone())
+        fetch.Http.Stub.on(.Get, "$FEED/stable.json", body(r#"{"error":"gone"}"#))
+        look()?
+        assert said(try look()).starts_with("$FEED/stable.json is not a release: ")
+        assert ic.files.text("/var/lib/intentic-os/offer.json") == .Some(known.clone())
+    }
+}
+
+test "a version goes into an address only when it is one" {
+    for version in ["../../other", "1.1/../..", "1.1?x=1", ""] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            machine([1, 2, 3], "")
+            fetch.Http.Stub.on(.Get, "$FEED/stable.json", body(std.json.encode(offered(version, "bb", 3 * BLOCK))))
+            assert said(try stage()).starts_with("the release names a version that is not one: ")
+            assert fetched() == ["$FEED/stable.json"]
+        }
+    }
+}
+
+/// `/var/tmp` is everybody's, and each folder left there holds a whole system.
+test "folders of runs that were cut off go and those in use stay" {
+    provide { ic.fake.Quiet, std.sys.Env.Test, std.sys.MemFs } {
+        for name in ["os-release/root.img", "os-release-7-1/root.img", "os-release-8-2/root.img", "mine/root.img"] {
+            ic.fake.file("/var/tmp/$name", "x")
+        }
+        let used = std.sys.Fs.open("/var/tmp/os-release-8-2", .Read)?
+        defer std.sys.Fs.close_quiet(move used)
+        std.sys.Fs.lock(used, .ExclusiveNonBlocking)?
+        let folder = own_folder()?
+        assert folder.path == FOLDER && ic.os.held(FOLDER)
+        let left = [entry.name.clone() for entry in ic.files.list("/var/tmp")]
+        left.sort()
+        folder.gone()
+        assert left == ["mine", "os-release-0-0", "os-release-8-2"]
+        assert !ic.files.exists(FOLDER)
+    }
+}

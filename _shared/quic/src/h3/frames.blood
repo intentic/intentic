@@ -1,0 +1,210 @@
+/// Where HTTP/3's frames begin and end on a stream, and what each may hold (RFC 9114, 7). Nothing of a frame is taken off
+/// the stream before all of it is there, so what a slow or a hostile peer keeps here is counted as the connection's.
+namespace quic.h3
+
+priv const DATA: u64 = 0x0
+priv const HEADERS: u64 = 0x1
+priv const CANCEL_PUSH: u64 = 0x3
+priv const SETTINGS: u64 = 0x4
+priv const PUSH_PROMISE: u64 = 0x5
+priv const GOAWAY: u64 = 0x7
+priv const MAX_PUSH_ID: u64 = 0xd
+/// Not a frame: what a client's bidirectional stream begins with when it is a WebTransport session's.
+priv const SESSION_STREAM: u64 = 0x41
+
+/// The codes a connection or a stream ends with.
+priv const NO_ERROR: u64 = 0x100
+priv const INTERNAL_ERROR: u64 = 0x102
+priv const STREAM_CREATION_ERROR: u64 = 0x103
+priv const CLOSED_CRITICAL_STREAM: u64 = 0x104
+priv const FRAME_UNEXPECTED: u64 = 0x105
+priv const FRAME_ERROR: u64 = 0x106
+priv const EXCESSIVE_LOAD: u64 = 0x107
+priv const ID_ERROR: u64 = 0x108
+priv const SETTINGS_ERROR: u64 = 0x109
+priv const MISSING_SETTINGS: u64 = 0x10a
+priv const REQUEST_CANCELLED: u64 = 0x10c
+priv const REQUEST_INCOMPLETE: u64 = 0x10d
+priv const MESSAGE_ERROR: u64 = 0x10e
+priv const DATAGRAM_ERROR: u64 = 0x33
+priv const DECOMPRESSION_FAILED: u64 = 0x200
+priv const ENCODER_STREAM_ERROR: u64 = 0x201
+priv const DECODER_STREAM_ERROR: u64 = 0x202
+
+/// What a peer did that it may not.
+@derive(Eq, Show)
+priv enum Fault {
+    /// Ends the connection.
+    Connection { code: u64, why: str }
+    /// Ends the request.
+    Stream { code: u64 }
+}
+
+/// The bytes the first `count` numbers in `bytes` take, as far as what is there tells: more than there are when some are
+/// missing.
+priv fn numbers_len(bytes: [u8], count: u64) -> u64 {
+    let at: u64 = 0
+    for _ in 0..count {
+        if at >= bytes.len() { return at + 1 }
+        at += 1u64 << (bytes[at] >> 6)
+    }
+    at
+}
+
+/// The number at `at`, all of which is there, and moves past it.
+priv fn number_at(bytes: [u8], mut at: u64) -> u64 {
+    let end = at + (1u64 << (bytes[at] >> 6))
+    let number = (bytes[at] & 63).to_u64()
+    for i in at + 1..end { number = number << 8 | bytes[i].to_u64() }
+    at = end
+    number
+}
+
+priv fn push_varint(mut out: Vec<u8>, number: u64) {
+    let length: u64 = if number < 0x40 { 0 } else if number < 0x4000 { 1 } else if number < 0x4000_0000 { 2 } else { 3 }
+    let bytes = 1u64 << length
+    for i in 0..bytes {
+        let byte = (number >> (8 * (bytes - 1 - i)) & 255).to_u8()
+        out.push(if i == 0 { byte | length.to_u8() << 6 } else { byte })
+    }
+}
+
+priv fn push_frame(mut out: Vec<u8>, kind: u64, move payload: Vec<u8>) {
+    push_varint(mut out, kind)
+    push_varint(mut out, payload.len())
+    out.append_copy(payload)
+}
+
+/// Reads a stream frame by frame.
+priv struct Reader {
+    conn: quic.Conn
+    stream: u64
+    /// The numbers a frame begins with, as far as they came: its kind and its length.
+    head: [u8; 16]
+    have: u64
+    /// The frame it is in, and how much of that has not been read.
+    inside: bool
+    kind: u64
+    left: u64
+    /// Frames begun so far.
+    frames: u64
+    /// Whether the stream ended after what was read.
+    end: quic.End
+}
+
+@derive(Copy, Eq, Show)
+priv enum Step {
+    /// Nothing more to be had until the peer sends it.
+    Wait
+    Frame
+    /// The stream ended.
+    Over
+}
+
+priv fn reader_new(conn: quic.Conn, stream: u64) -> Reader {
+    Reader { conn, stream, head: [0; 16], have: 0, inside: false, kind: 0, left: 0, frames: 0, end: .Open }
+}
+
+/// What the stream has, into `out`. A stream that is not there any more reads as one the peer cut.
+priv fn reader_bytes(mut r: Reader, mut e: quic.Endpoint, mut out: [u8]) -> u64 needs { quic.Native } {
+    if r.end != quic.End.Open || out.len() == 0 { return 0 }
+    let gone = quic.Read { bytes: 0, end: .Reset { code: REQUEST_CANCELLED } }
+    let got = (try e.read(r.conn, r.stream, mut out)).ok() ?? gone
+    r.end = got.end
+    got.bytes
+}
+
+/// Reads until `head` holds `count` numbers. Answers false when they have not all come; none more will if `end` says so.
+priv fn reader_numbers(mut r: Reader, mut e: quic.Endpoint, count: u64) -> bool needs { quic.Native } {
+    loop {
+        let need = numbers_len(r.head[..r.have], count)
+        if need <= r.have { return true }
+        let more: [u8; 16] = [0; 16]
+        let got = reader_bytes(mut r, mut e, mut more[..need - r.have])
+        for i in 0..got { r.head[r.have + i] = more[i] }
+        r.have += got
+        if got == 0 { return false }
+    }
+}
+
+/// Goes to the next frame, unless there is more of this one.
+priv fn reader_next(mut r: Reader, mut e: quic.Endpoint) -> Step needs { quic.Native } fails { Fault } {
+    if r.inside { return if r.end is .Reset { .. } { .Over } else { .Frame } }
+    if !reader_numbers(mut r, mut e, 2) {
+        if r.end == quic.End.Open { return .Wait }
+        if r.end == quic.End.Finished && r.have > 0 { fail torn() }
+        return .Over
+    }
+    let at: u64 = 0
+    r.kind = number_at(r.head, mut at)
+    r.left = number_at(r.head, mut at)
+    r.have = 0
+    r.inside = true
+    r.frames += 1
+    .Frame
+}
+
+priv fn torn() -> Fault { Fault.Connection { code: FRAME_ERROR, why: "a stream ended inside a frame" } }
+
+/// What there is of the frame, into `out`. Leaves the frame once all of it is read.
+priv fn reader_take(mut r: Reader, mut e: quic.Endpoint, mut out: [u8]) -> u64 needs { quic.Native } fails { Fault } {
+    let most = if out.len() < r.left { out.len() } else { r.left }
+    let got = reader_bytes(mut r, mut e, mut out[..most])
+    r.left -= got
+    if r.left == 0 { r.inside = false } else if r.end == quic.End.Finished { fail torn() }
+    got
+}
+
+/// The whole of the frame, once it is there. The caller has seen that `left` is no more than it wants to hold.
+priv fn reader_whole(mut r: Reader, mut e: quic.Endpoint) -> Option<Vec<u8>> needs { quic.Native } fails { Fault } {
+    let gone = quic.Read { bytes: 0, end: .Reset { code: REQUEST_CANCELLED } }
+    let there = if r.end == quic.End.Open { (try e.readable(r.conn, r.stream)).ok() ?? gone } else { quic.Read { bytes: 0, end: r.end } }
+    if there.bytes < r.left {
+        if there.end == quic.End.Finished { fail torn() }
+        if there.end is .Reset { .. } { r.end = there.end }
+        return .None
+    }
+    let payload: Vec<u8> = Vec.zeroed_u8(r.left)
+    let at: u64 = 0
+    while r.inside && r.end == quic.End.Open { at += reader_take(mut r, mut e, mut payload[at..])? }
+    if r.inside && r.left > 0 { return .None }
+    r.inside = false
+    .Some(move payload)
+}
+
+/// Throws the rest of the frame away. Answers false when it has not all come.
+priv fn reader_skip(mut r: Reader, mut e: quic.Endpoint) -> bool needs { quic.Native } fails { Fault } {
+    let block: [u8; 2048] = [0; 2048]
+    while r.inside {
+        if reader_take(mut r, mut e, mut block)? == 0 && r.inside { return false }
+    }
+    true
+}
+
+/// Kinds that mean something on another stream than a request's or in HTTP/2, and so are never to be passed over.
+priv fn is_misplaced(kind: u64) -> bool { kind <= 0x9 || kind == MAX_PUSH_ID || kind == SESSION_STREAM }
+
+/// What a client says of itself.
+@derive(Copy)
+priv struct Settings { field_section: u64 }
+
+/// The largest SETTINGS read. Browsers send well under a hundred bytes.
+priv const SETTINGS_BYTES: u64 = 1024
+
+priv fn read_settings(payload: [u8]) -> Settings fails { Fault } {
+    let settings = Settings { field_section: 0xffff_ffff_ffff_ffff }
+    let seen: Vec<u64> = []
+    let at: u64 = 0
+    while at < payload.len() {
+        if numbers_len(payload[at..], 2) > payload.len() - at { fail Fault.Connection { code: FRAME_ERROR, why: "SETTINGS end early" } }
+        let name = number_at(payload, mut at)
+        let value = number_at(payload, mut at)
+        // The ones HTTP/2 had and HTTP/3 has not.
+        if name >= 0x2 && name <= 0x5 || seen.contains(name) || name == 0x33 && value > 1 {
+            fail Fault.Connection { code: SETTINGS_ERROR, why: "a setting that may not be" }
+        }
+        if name == 0x6 { settings.field_section = value }
+        seen.push(name)
+    }
+    move settings
+}

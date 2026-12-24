@@ -187,7 +187,7 @@ describe("the keeper and the workload leaf", () => {
         }) satisfies Record<string, string>;
 
     // Observed live on 2026-11-05: the daemon (pid 64) in `workload`, beside the runaway and under its bounds. netd moves
-    // it back and says so (netd cgroup.rs `keep_in`); the daemon is no second mover, and says nothing of its own.
+    // it back and says so (netd cgroup.blood `keep_in`); the daemon is no second mover, and says nothing of its own.
     test("a daemon found in the workload leaf moves nothing and says nothing, and keeps both leaves once netd puts it back", async () => {
         const run = await keep(leaves("/workload"));
         try {

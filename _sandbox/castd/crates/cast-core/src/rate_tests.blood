@@ -1,0 +1,245 @@
+namespace cast.rate
+
+const T0: u64 = 1_000 * SECOND
+
+priv fn viewer(id: u64, last_input: u64, kbps: f64, queue_ms: f64) -> Viewer {
+    Viewer {
+        id,
+        started: true,
+        internal: false,
+        last_input,
+        delivered_kbps: kbps,
+        queue_ms,
+        backlog_age_ms: 0.0,
+        rtt_ms: 20.0,
+        estimate_kbps: .None,
+    }
+}
+
+/// An ack `rtt` ms after a small frame that goes out at `at`.
+priv fn ack(mut d: AckDelay, at: u64, rtt: u64) {
+    let expect: f64 = d.sent(2_000, 8_000.0, at)
+    d.acked(rtt.to_f64() + expect, expect, at + rtt * MS)
+}
+
+/// The id of the viewer that steers.
+priv fn driver(viewers: Vec<Viewer>) -> u64 {
+    match steering(viewers) {
+        .Some(v) => v.id,
+        .None => 0,
+    }
+}
+
+/// Two evaluations of a late viewer, `late_for` apart: the first marks it late, the second finds it still so.
+priv fn late_twice(mut rc: RateCtl, v: Viewer, at: u64) {
+    rc.update(.Some(v), at)
+    rc.update(.Some(v), at + late_for(v.rtt_ms))
+}
+
+test "a frame's own size is not queueing" {
+    let d: AckDelay = AckDelay.new()
+    // Small frames at 60 fps on a 50 ms round trip: the base.
+    for i in 0..30u64 { ack(mut d, T0 + i * 16 * MS, 50) }
+    assert d.queue_ms < 1.0
+    // A 200 kB keyframe at an 8 Mbit/s target takes 200 ms on a link carrying the target, and the small frame sent right
+    // behind it waits for it: neither is queueing.
+    let at: u64 = T0 + 600 * MS
+    let key: f64 = d.sent(200_000, 8_000.0, at)
+    assert (key - 200.0).abs() < 1.0
+    let second: f64 = d.sent(2_000, 8_000.0, at + 16 * MS)
+    assert second > 180.0
+    d.acked(50.0 + 200.0, key, at + 250 * MS)
+    d.acked(50.0 + 186.0, second, at + 252 * MS)
+    assert d.queue_ms < 5.0
+    // The same keyframe on a link carrying half the target is queueing, and shows.
+    at = T0 + 2_000 * MS
+    key = d.sent(200_000, 8_000.0, at)
+    second = d.sent(2_000, 8_000.0, at + 16 * MS)
+    d.acked(50.0 + 400.0, key, at + 450 * MS)
+    d.acked(50.0 + 386.0, second, at + 452 * MS)
+    let third: f64 = d.sent(2_000, 8_000.0, at + 32 * MS)
+    d.acked(50.0 + 390.0, third, at + 472 * MS)
+    assert d.queue_ms > 150.0
+}
+
+test "a spike on the path is no standing queue and our own is" {
+    let d: AckDelay = AckDelay.new()
+    let at: u64 = T0
+    for _ in 0..60u32 {
+        ack(mut d, at, 50)
+        at += 16 * MS
+    }
+    // Two acks caught by a 200 ms spike (a relay's scheduler): the queue does not move.
+    ack(mut d, at, 250)
+    at += 16 * MS
+    ack(mut d, at, 234)
+    at += 16 * MS
+    assert d.queue_ms < 1.0
+    for _ in 0..30u32 {
+        ack(mut d, at, 50)
+        at += 16 * MS
+    }
+    assert d.queue_ms < 1.0
+    // A queue standing before every ack for 300 ms is the queue.
+    for i in 0..20u64 {
+        ack(mut d, at, 50 + 80 + i)
+        at += 16 * MS
+    }
+    assert d.queue_ms >= 80.0
+}
+
+test "the driver steers even when it is slower" {
+    assert driver([viewer(1, 0, 20_000.0, 0.0), viewer(2, 500, 3_000.0, 40.0), viewer(3, 100, 9_000.0, 0.0)]) == 2
+}
+
+test "without a driver the fastest steers" {
+    assert driver([viewer(1, 0, 3_000.0, 0.0), viewer(2, 0, 20_000.0, 5.0), viewer(3, 0, 20_000.0, 1.0)]) == 3
+}
+
+test "a recording or a viewer yet to start never steers" {
+    let recorder: Viewer = viewer(1, 0, 1e9, 0.0)
+    recorder.internal = true
+    let joining: Viewer = viewer(2, 900, 0.0, 0.0)
+    joining.started = false
+    assert driver([recorder, joining, viewer(3, 0, 5_000.0, 0.0)]) == 3
+    assert driver([recorder, joining]) == 0
+}
+
+test "a slow watcher never lowers the driver's bitrate" {
+    let rc: RateCtl = RateCtl.new(30_000.0, 1_000.0)
+    let start: f64 = rc.target
+    let driving: Viewer = viewer(1, 10, 9_000.0, 0.0)
+    let watcher: Viewer = viewer(2, 0, 500.0, 400.0)
+    watcher.backlog_age_ms = 2_000.0
+    for i in 0..10u64 { rc.update(steering([driving, watcher]), T0 + i * 10 * SECOND) }
+    assert rc.target >= start
+    // The same congestion on the driver's own link does bring it down.
+    driving.queue_ms = 400.0
+    driving.delivered_kbps = 2_000.0
+    let before: f64 = rc.target
+    late_twice(mut rc, driving, T0 + 200 * SECOND)
+    assert rc.target < before
+}
+
+test "one late reading does not cut and lateness that stays does" {
+    let rc: RateCtl = RateCtl.new(30_000.0, 500.0)
+    let start: f64 = rc.target
+    // Content that does not press against the cap, so nothing probes past it meanwhile.
+    let v: Viewer = viewer(1, 10, 1_000.0, 0.0)
+    v.rtt_ms = 60.0
+    // A pause on the path caught by one reading: the oldest frame out 220 ms beyond what its size explains, then its acks
+    // come back.
+    v.backlog_age_ms = 220.0
+    rc.update(.Some(v), T0)
+    v.backlog_age_ms = 0.0
+    rc.update(.Some(v), T0 + 150 * MS)
+    assert rc.target == start
+    // Late at the next reading too: congested.
+    v.backlog_age_ms = 220.0
+    rc.update(.Some(v), T0 + 400 * MS)
+    rc.update(.Some(v), T0 + 400 * MS + late_for(60.0))
+    assert rc.target < start
+}
+
+test "an encoder over its target is aimed under the link by as much" {
+    let rc: RateCtl = RateCtl.new(30_000.0, 500.0)
+    rc.slow_start = false
+    rc.target = 2_000.0
+    // The encoder puts out 3 Mbit/s against its 2: half as much again.
+    rc.note_encoded(0, T0)
+    rc.note_encoded(375_000, T0 + SECOND)
+    let v: Viewer = viewer(1, 10, 2_800.0, 50.0)
+    v.rtt_ms = 40.0
+    late_twice(mut rc, v, T0 + SECOND)
+    // Its output, not its target, aimed at 85% of what the link delivered: 2800 * 0.85 / 1.5.
+    assert (rc.target - 1_587.0).abs() < 2.0
+}
+
+test "a cut comes back to just under where it stood on a still screen" {
+    let rc: RateCtl = RateCtl.new(30_000.0, 500.0)
+    let v: Viewer = viewer(1, 10, 1_000.0, 50.0)
+    rc.update(.Some(v), T0)
+    rc.update(.Some(v), T0 + 300 * MS)
+    assert rc.target < START_KBPS
+    // The screen goes still: nothing delivered, nothing late. Within a few seconds the target is back to just under where
+    // the congestion found it, and no further.
+    v.queue_ms = 0.0
+    v.delivered_kbps = 0.0
+    for i in 1..100u64 { rc.update(.Some(v), T0 + (300 + i * 100) * MS) }
+    assert rc.target == START_KBPS * 0.9
+}
+
+test "a local driver opens the ceiling at once and a remote one closes it" {
+    let rc: RateCtl = RateCtl.new(30_000.0, 500.0)
+    assert rc.target == START_KBPS
+    rc.set_ceiling(200_000.0, true)
+    assert rc.target == 200_000.0
+    // Congestion still brings it down: a loopback forwarded somewhere slow is still a link.
+    let congested: Viewer = viewer(1, 10, 20_000.0, 400.0)
+    congested.backlog_age_ms = 500.0
+    late_twice(mut rc, congested, T0)
+    assert rc.target == 200_000.0 * 0.85
+    // A remote driver brings the target down to its ceiling, and starts probing from there.
+    rc.set_ceiling(30_000.0, false)
+    assert rc.target == 30_000.0
+}
+
+test "a track steers by its estimate and drains its queue" {
+    let rc: RateCtl = RateCtl.new(30_000.0, 500.0)
+    let track: Viewer = viewer(1, 10, 0.0, 0.0)
+    track.estimate_kbps = .Some(4_000.0)
+    let now: u64 = T0
+    rc.update(.Some(track), now)
+    assert rc.target == 4_000.0 * TRACK_SHARE
+    // Waiting in front of the link: less until it drains.
+    track.queue_ms = TRACK_QUEUE_MS + 1.0
+    now += SECOND
+    rc.update(.Some(track), now)
+    assert rc.target == 4_000.0 * TRACK_SHARE * 0.7
+    // An encoder that puts out more than it is asked is asked for less, until it puts out its share.
+    track.queue_ms = 0.0
+    rc.note_encoded(0, now)
+    rc.note_encoded(1_000_000, now + SECOND)
+    now += SECOND
+    rc.update(.Some(track), now)
+    assert rc.target < 4_000.0 * TRACK_SHARE
+    // Asked for less, it still settles on a still screen: the capture loop keeps stepping it.
+    assert rc.settling()
+    // One that puts out less than its share (content that needs less) is given all of it back.
+    for _ in 0..20u32 {
+        rc.encoded_kbps = .Some(1_000.0)
+        now += SECOND
+        rc.update(.Some(track), now)
+    }
+    assert rc.target == 4_000.0 * TRACK_SHARE
+    // Whole again: nothing a still screen's evaluation would move.
+    assert !rc.settling()
+    // Within the bounds whatever the estimate.
+    track.estimate_kbps = .Some(1e9)
+    rc.update(.Some(track), now + SECOND)
+    assert rc.target == 30_000.0
+    track.estimate_kbps = .Some(10.0)
+    rc.update(.Some(track), now + 2 * SECOND)
+    assert rc.target == 500.0
+}
+
+test "the frame rate follows a local display within the bounds" {
+    // No local driver, or no faster local rate allowed: --fps.
+    assert frame_rate(60, 60, .Some(240)) == 60
+    assert frame_rate(60, 120, .None) == 60
+    // A display that never said is taken at --fps.
+    assert frame_rate(60, 120, .Some(0)) == 60
+    assert frame_rate(60, 120, .Some(144)) == 120
+    assert frame_rate(60, 240, .Some(144)) == 144
+    // A slower display never takes the screen below what every viewer is served at.
+    assert frame_rate(60, 240, .Some(30)) == 60
+}
+
+test "behind means too many frames or too old a frame" {
+    let interval: f64 = 1000.0 / 60.0
+    let most: Backlog = backlog_limits(20.0, interval)
+    assert most == Backlog { frames: 6, age_ms: 140.0 }
+    assert !behind(most.frames - 1, most.age_ms, 20.0, interval)
+    assert behind(most.frames, 0.0, 20.0, interval)
+    assert behind(1, most.age_ms + 1.0, 20.0, interval)
+}

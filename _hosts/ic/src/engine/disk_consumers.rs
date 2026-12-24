@@ -221,7 +221,8 @@ fn add(
     bytes: u64,
     make: impl FnOnce() -> Consumer,
 ) {
-    groups.entry(key).or_insert_with(make).bytes += bytes;
+    let consumer = groups.entry(key).or_insert_with(make);
+    consumer.bytes = consumer.bytes.saturating_add(bytes);
 }
 
 /// Everything `docker system df -v --format '{{json .}}'` printed, as consumers biggest first and the four totals. Pure.
@@ -232,7 +233,7 @@ pub fn from_system_df(said: &str, at: u64) -> Option<Breakdown> {
     let mut consumers = Vec::new();
     for row in rows("Volumes") {
         let bytes = size(&row["Size"]).unwrap_or(0);
-        totals.volumes += bytes;
+        totals.volumes = totals.volumes.saturating_add(bytes);
         consumers.push(volume(text(&row, "Name"), text(&row, "Labels"), bytes));
     }
     let mut grouped: BTreeMap<String, Consumer> = BTreeMap::new();
@@ -241,7 +242,7 @@ pub fn from_system_df(said: &str, at: u64) -> Option<Breakdown> {
         let bytes = size(&row["UniqueSize"])
             .or_else(|| size(&row["Size"]))
             .unwrap_or(0);
-        totals.images += bytes;
+        totals.images = totals.images.saturating_add(bytes);
         let (repository, tag) = (text(&row, "Repository"), text(&row, "Tag"));
         match image_owner(repository, tag) {
             Some(owner) => add(&mut grouped, format!("images {owner:?}"), bytes, || {
@@ -277,7 +278,7 @@ pub fn from_system_df(said: &str, at: u64) -> Option<Breakdown> {
     }
     for row in rows("Containers") {
         let bytes = size(&row["Size"]).unwrap_or(0);
-        totals.containers += bytes;
+        totals.containers = totals.containers.saturating_add(bytes);
         let labels = labels_of(text(&row, "Labels"));
         let names = text(&row, "Names");
         match container_owner(names, &labels) {
@@ -317,7 +318,7 @@ pub fn from_system_df(said: &str, at: u64) -> Option<Breakdown> {
     totals.build_cache = rows("BuildCache")
         .iter()
         .filter_map(|row| size(&row["Size"]))
-        .sum();
+        .fold(0, u64::saturating_add);
     if totals.build_cache > 0 {
         consumers.push(Consumer {
             kind: "buildCache".to_string(),
@@ -353,8 +354,8 @@ pub fn owners_of(consumers: &[Consumer]) -> Vec<OwnerTotal> {
         };
         match sums.iter_mut().find(|sum| &sum.owner == owner) {
             Some(sum) => {
-                sum.bytes += consumer.bytes;
-                sum.volume_bytes = Some(sum.volume_bytes.unwrap_or(0) + volume);
+                sum.bytes = sum.bytes.saturating_add(consumer.bytes);
+                sum.volume_bytes = Some(sum.volume_bytes.unwrap_or(0).saturating_add(volume));
             }
             None => sums.push(OwnerTotal {
                 owner: owner.clone(),
@@ -617,6 +618,9 @@ mod tests {
         );
         assert_eq!(breakdown.at, 42);
         assert_eq!(from_system_df("not json", 0), None);
+        let row = r#"{"Name":"intentic-work-a","Size":"99999999999TB"}"#;
+        let huge = from_system_df(&format!(r#"{{"Volumes":[{row},{row}]}}"#), 0).expect("reads");
+        assert_eq!(huge.totals.volumes, u64::MAX);
     }
 
     #[test]

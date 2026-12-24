@@ -1,0 +1,635 @@
+/// One open conversation: its rows as the record pages them back and as the newest run streams them in, each row rendered
+/// once per change for the list that draws it. A run's patches count rows from its head's first, which sits at `run.start`
+/// here; a page of older rows goes in front and moves every index, so it is said as an insertion at 0.
+namespace mobile.conversation
+
+/// How many rows stay drawn: a few screens around wherever the list was read last. A 2,000-row conversation flung end to end
+/// would otherwise keep every row's text twice, here and in the app's layouts.
+const KEPT: u64 = 160
+/// How deep one call nests under another before its place is found no further: a row is walked by recursion.
+const NEST_LIMIT: u32 = 64
+
+/// A row's version, renewed by every change to it, so a row rendered outside the lock is kept only if it is still the version
+/// it was read at.
+struct Slot {
+    stamp: u64
+    /// Where in `drawn` it is, if that place still holds this stamp.
+    place: u64 = 0
+    /// What a press opened or folded: kept across the row's changes, as the web keeps a card opened while its run streams on.
+    pressed: Pressed = Pressed {}
+}
+
+/// A row kept drawn; `stamp` 0 for a place that is free.
+struct Kept {
+    stamp: u64
+    /// When it was drawn, in stamps.
+    since: u64
+    drawn: Drawn
+}
+
+/// The run streaming in.
+struct Run {
+    name: str
+    /// The index of its head's first row.
+    start: u64
+    /// How many rows it holds from its first. A row this phone sent during the run waits after them for the daemon's copy, and
+    /// the run's next rows go in ahead of it: the run's patches count from its first row, so they reach its own rows, not the
+    /// sent one, and no row of the run stays empty.
+    rows: u64
+}
+
+/// A message this phone sent, whose row waits for the daemon's copy.
+struct Waits {
+    id: str
+    /// The daemon had it in its queue.
+    queued: bool = false
+    /// It was in the queue and is there no more: a run took it, or somebody removed it.
+    left: bool = false
+}
+
+/// What one step did to the rows, in the terms a list adapter is told.
+@derive(Copy, Eq, Show)
+pub enum Change {
+    Reset
+    Inserted { at: u64, count: u64 }
+    Changed { at: u64, count: u64 }
+    Removed { at: u64, count: u64 }
+}
+
+pub struct Conversation {
+    rows: Vec<mobile.wire.TranscriptRow> = []
+    /// One for each row.
+    slots: Vec<Slot> = []
+    drawn: Vec<Kept> = []
+    last_stamp: u64 = 0
+    /// Where `rows[0]` sits in the whole record: the `before` that asks for the page above.
+    from: u64 = 0
+    more: bool = false
+    run: Option<Run> = .None
+    live: bool = false
+    /// The rows this phone sent and shows ahead of the daemon's copy, which replaces each as it arrives.
+    pending: Vec<Waits> = []
+    settings: Settings = Settings {}
+    /// The app let the conversation go: what follows its run stops.
+    pub closed: bool = false
+}
+
+pub fn Conversation.new(settings: Settings) -> Conversation { Conversation { settings } }
+
+priv enum Look {
+    Drawn(Drawn)
+    Draw { stamp: u64, row: mobile.wire.TranscriptRow, context: Context }
+    Gone
+}
+
+/// Row `index` drawn. A row not drawn yet is rendered outside the lock, so the list's layout threads render rows side by side
+/// and a streamed patch is never held up behind a render. Rendered once per change; `None` for a row that is not there.
+pub fn read(rows: std.sync.Shared<std.sync.Mutex<Conversation>>, index: u64) -> Option<Drawn> needs { mobile.syntax.Colours } {
+    let found: Look = std.sync.Shared.with_mutex(rows) { mut held => held.look(index) }
+    match found {
+        .Gone => .None,
+        .Drawn(drawn) => .Some(drawn),
+        .Draw { stamp, row, context } => {
+            let drawn: Drawn = render(row, context)
+            let kept: Drawn = drawn.clone()
+            std.sync.Shared.with_mutex(rows) { mut held => held.keep(index, stamp, kept) }
+            .Some(drawn)
+        },
+    }
+}
+
+priv fn Conversation.look(c: Conversation, index: u64) -> Look {
+    if index >= c.rows.len() { return .Gone }
+    if c.place_of(index) is .Some(place) { return .Drawn(c.drawn[place].drawn.clone()) }
+    .Draw { stamp: c.slots[index].stamp, row: c.rows[index].clone(), context: c.context(index) }
+}
+
+/// Row `index` drawn: its view kind (`KIND_*`) and its text and spans, rendered once per change.
+pub fn Conversation.rendered(mut c: Conversation, index: u64) -> Option<Drawn> needs { mobile.syntax.Colours } {
+    if index >= c.rows.len() { return .None }
+    if c.place_of(index) is .Some(place) { return .Some(c.drawn[place].drawn.clone()) }
+    let drawn: Drawn = render(c.rows[index], c.context(index))
+    c.keep(index, c.slots[index].stamp, drawn.clone())
+    .Some(drawn)
+}
+
+/// Where row `index` is kept drawn.
+fn Conversation.place_of(c: Conversation, index: u64) -> Option<u64> {
+    let place: u64 = c.slots[index].place
+    if place < c.drawn.len() && c.drawn[place].stamp == c.slots[index].stamp { .Some(place) } else { .None }
+}
+
+/// Keeps row `index` drawn if it is still the version `stamp`: in a free place, or the longest-kept row's.
+fn Conversation.keep(mut c: Conversation, index: u64, stamp: u64, move drawn: Drawn) {
+    if index >= c.slots.len() || c.slots[index].stamp != stamp { return }
+    c.last_stamp += 1
+    let kept: Kept = Kept { stamp, since: c.last_stamp, drawn }
+    if c.drawn.len() < KEPT {
+        c.slots[index].place = c.drawn.len()
+        c.drawn.push(kept)
+        return
+    }
+    let place: u64 = 0
+    for i in 1..c.drawn.len() { if c.drawn[i].since < c.drawn[place].since { place = i } }
+    c.slots[index].place = place
+    c.drawn[place] = kept
+}
+
+/// Lets go of what is drawn of row `index`, which changed or goes: a row that streams in would otherwise fill the places with
+/// what it was, and push every other row out.
+priv fn Conversation.forget(mut c: Conversation, index: u64) {
+    let .Some(place) = c.place_of(index) else { return }
+    c.drawn[place] = Kept { stamp: 0, since: 0, drawn: Drawn { kind: 0, rendered: mobile.render.Rendered {} } }
+}
+
+priv fn Conversation.slot(mut c: Conversation) -> Slot {
+    c.last_stamp += 1
+    Slot { stamp: c.last_stamp }
+}
+
+/// Row `index`'s context, read off the rows around it.
+fn Conversation.context(c: Conversation, index: u64) -> Context {
+    let live_from: Option<u64> = if c.live && c.run is .Some(run) { .Some(run.start) } else { .None }
+    context_of(c.rows[..], index, c.slots[index].pressed, live_from, c.settings)
+}
+
+/// Opens or folds part `part` of row `index` (a press on it): one of its `PART_*`, or past `PART_TOOLS` one of its calls, by
+/// the place [[steps]] numbered it in. A block of reports or news has no calls: there every part from `PART_MEMBERS` on is
+/// one of its members.
+pub fn Conversation.fold(mut c: Conversation, index: u64, part: u32) -> Option<Change> {
+    if index >= c.rows.len() { return .None }
+    if part >= PART_TOOLS && family(c.rows[index]) == .Alone {
+        let key: u64 = key_at((c.rows[index].tools ?? [])[..], part - PART_TOOLS)?
+        c.slots[index].pressed.turn_key(key)
+    } else {
+        c.slots[index].pressed.turn(part)
+    }
+    c.changed(index)
+}
+
+/// Every row reads these: each is drawn again where one of them changed, keeping what was opened in it.
+pub fn Conversation.set(mut c: Conversation, settings: Settings) -> Option<Change> {
+    if c.settings == settings { return .None }
+    c.settings = settings
+    for index in 0..c.rows.len() { let _ = c.changed(index) }
+    if c.rows.len() > 0 { .Some(.Changed { at: 0, count: c.rows.len() }) } else { .None }
+}
+
+pub fn Conversation.len(c: Conversation) -> u64 { c.rows.len() }
+
+/// Older rows precede the first one held.
+pub fn Conversation.has_more(c: Conversation) -> bool { c.more }
+
+pub fn Conversation.first(c: Conversation) -> u64 { c.from }
+
+/// A run is streaming in.
+pub fn Conversation.is_live(c: Conversation) -> bool { c.live }
+
+pub fn Conversation.run_name(c: Conversation) -> Option<str> { if c.run is .Some(run) { .Some(run.name.clone()) } else { .None } }
+
+/// The newest page, in place of everything held but what this phone sent and the page does not hold yet: words a person typed stay on
+/// screen until the daemon's copy of them comes.
+pub fn Conversation.reset(mut c: Conversation, move page: mobile.wire.AgentTranscript) -> Change {
+    let _ = c.settle(c.come_with(page.messages))
+    let waiting: Vec<mobile.wire.TranscriptRow> = c.rows[c.rows.len() - c.waiting()..].to_vec()
+    c.drawn.clear()
+    c.slots.clear()
+    c.rows = as_read(move page.messages)
+    c.rows.append_move(waiting)
+    for _ in 0..c.rows.len() { c.slots.push(c.slot()) }
+    c.from = page.from
+    c.more = page.more
+    c.run = .None
+    c.live = false
+    .Reset
+}
+
+/// The newest page read again. Where it goes on from what is held, only what differs changes, and the older rows above it stay, with a
+/// reader's place in them. Else it takes the place of everything, as [[Conversation.reset]].
+pub fn Conversation.renewed(mut c: Conversation, move page: mobile.wire.AgentTranscript) -> Vec<Change> {
+    let held: u64 = c.rows.len() - c.waiting()
+    if page.from < c.from || page.from - c.from >= held || page.messages.is_empty() { return [c.reset(move page)] }
+    let start: u64 = page.from - c.from
+    let rows: Vec<mobile.wire.TranscriptRow> = as_read(move page.messages)
+    // The record was cut or written anew where it does not read the same at the place they meet.
+    if c.rows[start].role != rows[0].role || c.rows[start].message_id != rows[0].message_id {
+        return [c.reset(mobile.wire.AgentTranscript { messages: rows, from: page.from, more: page.more })]
+    }
+    let changes: Vec<Change> = c.settle(c.come_with(rows))
+    let end: u64 = c.rows.len() - c.waiting()
+    let live_from: u64 = if c.live && c.run is .Some(run) { run.start } else { c.rows.len() }
+    c.run = .None
+    c.live = false
+    let both: u64 = std.num.min(end - start, rows.len())
+    for i in 0..both {
+        let at: u64 = start + i
+        // A row of a run cut short is drawn again as settled.
+        let same: bool = c.rows[at] == rows[i]
+        if same && at < live_from { continue }
+        if !same { c.rows[at] = rows[i].clone() }
+        if c.changed(at) is .Some(change) { changes.push(change) }
+    }
+    if end - start > both {
+        for _ in both..end - start { c.take(start + both) }
+        changes.push(.Removed { at: start + both, count: end - start - both })
+    }
+    if rows.len() > both {
+        for i in both..rows.len() { c.put(start + i, rows[i].clone()) }
+        changes.push(.Inserted { at: start + both, count: rows.len() - both })
+    }
+    changes
+}
+
+/// How many rows at the end this phone sent and still waits for the daemon's copy of.
+priv fn Conversation.waiting(c: Conversation) -> u64 {
+    let count: u64 = 0
+    while count < c.rows.len() {
+        let row: view mobile.wire.TranscriptRow = c.rows[c.rows.len() - 1 - count]
+        let waits: bool = if row.message_id is .Some(id) { row.run is .None && c.awaits(id) } else { false }
+        if !waits { break }
+        count += 1
+    }
+    count
+}
+
+/// The row this phone shows for message `id` waits for the daemon's copy.
+pub fn Conversation.awaits(c: Conversation, id: str) -> bool {
+    for one in c.pending { if one.id == id { return true } }
+    false
+}
+
+/// The messages in the daemon's queue for this conversation, as the board now has them.
+pub fn Conversation.queue_holds(mut c: Conversation, ids: Vec<str>) {
+    for i in 0..c.pending.len() {
+        if ids.contains(c.pending[i].id) {
+            c.pending[i].queued = true
+        } else if c.pending[i].queued {
+            c.pending[i].left = true
+        }
+    }
+}
+
+/// Message `id` was refused: its row goes.
+pub fn Conversation.unsent(mut c: Conversation, id: str) -> Option<Change> { c.settle([id.clone()]).get_cloned(0) }
+
+/// Which of the messages waited for have come, as `rows` of the daemon's come in. Messages that wait in its queue together go into one
+/// turn, whose first row has the first one's id and all their words: the others come under no id of their own.
+priv fn Conversation.come_with(c: Conversation, rows: [mobile.wire.TranscriptRow]) -> Vec<str> {
+    let come: Vec<str> = []
+    if c.pending.is_empty() { return come }
+    for one in c.pending { if one.left { come.push(one.id.clone()) } }
+    let held: std.BTreeSet<str> = std.BTreeSet.new()
+    for row in c.rows { if row.run is .Some(_) && row.message_id is .Some(id) { held.insert(id.clone()) } }
+    for row in rows {
+        let .Some(id) = row.message_id.clone() else { continue }
+        if held.contains(id) { continue }
+        come.push(id.clone())
+        if row.role != .User { continue }
+        let read: u64 = 0
+        for mine in c.rows {
+            let .Some(waits) = mine.message_id.clone() else { continue }
+            if mine.run is .Some(_) || waits == id || !c.awaits(waits) { continue }
+            if mine.text == "" {
+                if carries(row, mine) { come.push(waits.clone()) }
+            } else if after_paragraph(row.text, mine.text, read) is .Some(end) {
+                read = end
+                come.push(waits.clone())
+            }
+        }
+    }
+    come
+}
+
+/// `row` has every file of `mine`, which has at least one.
+priv fn carries(row: mobile.wire.TranscriptRow, mine: mobile.wire.TranscriptRow) -> bool {
+    let files: Vec<str> = mine.attachments.clone() ?? []
+    let here: Vec<str> = row.attachments.clone() ?? []
+    for file in files { if !here.contains(file) { return false } }
+    !files.is_empty()
+}
+
+/// Where `part` ends in `text`, as whole paragraphs of it below the first, from byte `from` on.
+priv fn after_paragraph(text: str, part: str, from: u64) -> Option<u64> {
+    let wanted: str = "\n\n$part"
+    let at: u64 = from
+    loop {
+        let found: u64 = std.text.find_from(text, wanted, at) catch { std.NotFound => return .None }
+        let end: u64 = found + wanted.len()
+        if end == text.len() || (try std.text.find_from(text, "\n\n", end)) is .Ok(next) && next == end { return .Some(end) }
+        at = found + 1
+    }
+}
+
+/// Puts a row at `index`.
+priv fn Conversation.put(mut c: Conversation, index: u64, move row: mobile.wire.TranscriptRow) {
+    let slot: Slot = c.slot()
+    let _ = try c.rows.insert(index, row)
+    let _ = try c.slots.insert(index, slot)
+}
+
+/// Rows that come from no record (the fixture): held as a finished page with nothing above it.
+pub fn Conversation.local(mut c: Conversation, move rows: Vec<mobile.wire.TranscriptRow>) -> Change {
+    c.reset(mobile.wire.AgentTranscript { messages: rows, from: 0, more: false })
+}
+
+/// A message this phone just sent, shown at once; the daemon's own row for it takes its place when it comes.
+pub fn Conversation.sent(mut c: Conversation, move row: mobile.wire.TranscriptRow) -> Change {
+    if row.message_id is .Some(id) { c.pending.push(Waits { id: id.clone() }) }
+    c.rows.push(row)
+    c.slots.push(c.slot())
+    .Inserted { at: c.rows.len() - 1, count: 1 }
+}
+
+/// Takes away the sent rows of the messages `ids`.
+priv fn Conversation.settle(mut c: Conversation, ids: [str]) -> Vec<Change> {
+    let changes: Vec<Change> = []
+    let arrived: std.BTreeSet<str> = std.BTreeSet.new()
+    for id in ids { if c.awaits(id) { arrived.insert(id.clone()) } }
+    if arrived.is_empty() { return changes }
+    let index: u64 = c.rows.len()
+    while index > 0 {
+        index -= 1
+        let here: bool = c.rows[index].run is .None && c.rows[index].message_id is .Some(id) && arrived.contains(id)
+        if !here { continue }
+        c.take(index)
+        // The run's rows keep counting from its first.
+        if c.run is .Some(run) {
+            let (start, rows): (u64, u64) = (run.start, run.rows)
+            if index < start { c.move_run(start - 1, rows) } else if index < start + rows { c.move_run(start, rows - 1) }
+        }
+        changes.push(.Removed { at: index, count: 1 })
+    }
+    c.pending.retain { one => !arrived.contains(one.id) }
+    changes
+}
+
+priv fn Conversation.move_run(mut c: Conversation, start: u64, rows: u64) {
+    let .Some(run) = std.mem.take(mut c.run) else { return }
+    run.start = start
+    run.rows = rows
+    c.run = .Some(run)
+}
+
+/// Row `index` goes, and what was drawn of it.
+priv fn Conversation.take(mut c: Conversation, index: u64) {
+    c.forget(index)
+    let _ = try c.rows.remove(index)
+    let _ = try c.slots.remove(index)
+}
+
+/// The page above the first row held, in front of it.
+pub fn Conversation.older(mut c: Conversation, move page: mobile.wire.AgentTranscript) -> Change {
+    let count: u64 = page.messages.len()
+    let rows: Vec<mobile.wire.TranscriptRow> = as_read(move page.messages)
+    let slots: Vec<Slot> = []
+    for _ in 0..count { slots.push(c.slot()) }
+    rows.append_move(std.mem.take(mut c.rows))
+    slots.append_move(std.mem.take(mut c.slots))
+    c.rows = rows
+    c.slots = slots
+    c.from = page.from
+    c.more = page.more
+    if c.run is .Some(run) {
+        let (start, held): (u64, u64) = (run.start, run.rows)
+        c.move_run(start + count, held)
+    }
+    .Inserted { at: 0, count }
+}
+
+/// A run's head: its rows so far take the place of whatever of that run the page already held, or follow it. They go in ahead of what this
+/// phone sent and the daemon has not taken into a run: a message sent as another turn runs waits in its queue, and no head holds it.
+pub fn Conversation.attached(mut c: Conversation, move name: str, move rows: Vec<mobile.wire.TranscriptRow>) -> Vec<Change> {
+    let changes: Vec<Change> = c.settle(c.come_with(rows))
+    let end: u64 = c.rows.len() - c.waiting()
+    let start: u64 = end
+    for i in 0..end {
+        if c.rows[i].run is .Some(run) && run == name {
+            start = i
+            break
+        }
+    }
+    let before: u64 = end - start
+    let after: u64 = rows.len()
+    let waiting: Vec<mobile.wire.TranscriptRow> = c.rows[end..].to_vec()
+    let waiting_slots: Vec<Slot> = []
+    for at in end..c.slots.len() { waiting_slots.push(c.slots[at].clone()) }
+    c.rows.truncate(start)
+    c.rows.append_move(as_read(move rows))
+    c.rows.append_move(waiting)
+    // What a press opened in the run's rows stays open as the head replaces them.
+    for at in start..end { c.forget(at) }
+    c.slots.truncate(end)
+    for i in 0..after {
+        let slot: Slot = c.slot()
+        if i < before { slot.pressed = std.mem.take(mut c.slots[start + i].pressed) }
+        if i < before { c.slots[start + i] = slot } else { c.slots.push(slot) }
+    }
+    c.slots.truncate(start + after)
+    c.slots.append_move(waiting_slots)
+    c.run = .Some(Run { name, start, rows: after })
+    c.live = true
+    let both: u64 = std.num.min(before, after)
+    if both > 0 { changes.push(.Changed { at: start, count: both }) }
+    if after > before {
+        changes.push(.Inserted { at: start + before, count: after - before })
+    } else if before > after {
+        changes.push(.Removed { at: start + after, count: before - after })
+    }
+    changes
+}
+
+/// The run ended: every frame has been delivered. Its rows are drawn again as settled (a call left running reads interrupted,
+/// the checklist's present tense goes).
+pub fn Conversation.ended(mut c: Conversation) -> Change {
+    c.live = false
+    let start: u64 = if c.run is .Some(run) { std.num.min(run.start, c.rows.len()) } else { c.rows.len() }
+    for index in start..c.rows.len() { let _ = c.changed(index) }
+    .Changed { at: start, count: c.rows.len() - start }
+}
+
+/// Applies one patch of the live run: what it changed, in order. Nothing when it changed nothing a list shows (no run, an index
+/// past the rows, a kind this build does not know).
+pub fn Conversation.apply(mut c: Conversation, move patch: mobile.wire.TranscriptPatch) -> Vec<Change> {
+    // A row coming, going or replaced moves what its turn's other rows say (a receipt's count, the checklist before it); words
+    // streaming into one row move nothing else.
+    let structural: bool = patch is .Append { .. } | .Replace { .. } | .Drop { .. }
+    let changes: Vec<Change> = []
+    if patch is .Append { row } && row.view().message_id is .Some(_) { changes = c.settle(c.come_with([row.get()])) }
+    let .Some(change) = c.patched(move patch) else { return changes }
+    changes.push(change)
+    if !structural || c.rows.len() == 0 { return changes }
+    let at: u64 = match change {
+        .Inserted { at, .. } | .Changed { at, .. } => at,
+        .Removed { at, .. } => at.saturating_sub(1),
+        .Reset => return changes,
+    }
+    // What else the change moved: the rows of its turn that read it.
+    for other in dependents(c.rows[..], at) { if c.changed(other) is .Some(moved) { changes.push(moved) } }
+    changes
+}
+
+priv fn Conversation.patched(mut c: Conversation, move patch: mobile.wire.TranscriptPatch) -> Option<Change> {
+    let (start, held): (u64, u64) = if c.run is .Some(run) { (run.start, run.rows) } else { return .None }
+    match patch {
+        .Append { row } => {
+            // After the run's own rows, ahead of any this phone sent that wait for the daemon's copy.
+            let at: u64 = std.num.min(start + held, c.rows.len())
+            c.put(at, mobile.wire.as_read(row.get()))
+            c.move_run(start, held + 1)
+            .Some(.Inserted { at, count: 1 })
+        },
+        .Replace { index, row } => {
+            let at: u64 = c.at(start, held, index)?
+            c.rows[at] = mobile.wire.as_read(row.get())
+            c.changed(at)
+        },
+        .Drop { index } => {
+            let at: u64 = c.at(start, held, index)?
+            c.take(at)
+            c.move_run(start, held - 1)
+            .Some(.Removed { at, count: 1 })
+        },
+        .Text { index, text } => {
+            let at: u64 = c.at(start, held, index)?
+            c.rows[at].text.push(text)
+            c.changed(at)
+        },
+        .Thinking { index, text } => {
+            let at: u64 = c.at(start, held, index)?
+            let thinking: str = std.mem.take(mut c.rows[at].thinking) ?? ""
+            thinking.push(text)
+            c.rows[at].thinking = .Some(thinking)
+            c.changed(at)
+        },
+        .ToolThinking { index, id, text } => {
+            let at: u64 = c.at(start, held, index)?
+            let way: Vec<u64> = way_to((c.rows[at].tools ?? [])[..], id, 0)?
+            let tools: Vec<mobile.wire.Tool> = std.mem.take(mut c.rows[at].tools) ?? []
+            think(mut tools, way[..], text)
+            c.rows[at].tools = .Some(tools)
+            c.changed(at)
+        },
+        .Tool { index, tool, parent } => {
+            let at: u64 = c.at(start, held, index)?
+            let tools: Vec<mobile.wire.Tool> = std.mem.take(mut c.rows[at].tools) ?? []
+            put_tool(mut tools, tool.get(), parent)
+            c.rows[at].tools = .Some(tools)
+            c.changed(at)
+        },
+        .Other(_) => .None,
+    }
+}
+
+/// The row a run's index names, if the run has it: what waits after its rows is not the run's to change.
+priv fn Conversation.at(c: Conversation, start: u64, held: u64, index: u64) -> Option<u64> {
+    if index < held && index < c.rows.len() - start { .Some(start + index) } else { .None }
+}
+
+priv fn Conversation.changed(mut c: Conversation, index: u64) -> Option<Change> {
+    if index >= c.slots.len() { return .None }
+    c.forget(index)
+    let slot: Slot = c.slot()
+    c.slots[index].stamp = slot.stamp
+    .Some(.Changed { at: index, count: 1 })
+}
+
+/// Row `index`'s page id, for a row showing a page.
+pub fn Conversation.page_id(c: Conversation, index: u64) -> Option<str> {
+    if index >= c.rows.len() { return .None }
+    if page_id_of(c.rows[index]) is .Some(id) { .Some(id.to_owned()) } else { .None }
+}
+
+/// What row `index`'s card buttons need, for a row holding a card.
+pub fn Conversation.card(c: Conversation, index: u64) -> Option<mobile.bridge.CardRow> {
+    if index < c.rows.len() { card_row(c.rows[index]) } else { .None }
+}
+
+/// Row `index` as the record holds it, for what a row's actions and the dock over the composer read.
+pub fn Conversation.row(c: Conversation, index: u64) -> Option<view mobile.wire.TranscriptRow> { c.rows.get_view(index) }
+
+/// The rows whose card waits for an answer, each with its place.
+pub fn Conversation.pending_cards(c: Conversation) -> Vec<(u64, mobile.wire.TranscriptRow)> {
+    let found: Vec<(u64, mobile.wire.TranscriptRow)> = []
+    for i in 0..c.rows.len() { if c.rows[i].card() is .Some(kind) && c.rows[i].card_of(kind) is .Some(card) && card.status.is_pending() { found.push((i, c.rows[i].clone())) } }
+    found
+}
+
+/// The terms of payment card `request`, where a row holds it.
+pub fn Conversation.payment(c: Conversation, request: str) -> Option<mobile.wallet.Terms> {
+    for row in c.rows { if mobile.wallet.terms_of(row) is .Some((id, terms)) && id == request { return .Some(terms.clone()) } }
+    .None
+}
+
+/// Where the record can be taken back to before message `id`.
+pub fn Conversation.rewind_index(c: Conversation, id: str) -> Option<u64> {
+    for row in c.rows { if row.message_id is .Some(held) && held == id { return row.rewind_index } }
+    .None
+}
+
+/// The person's message that starts the turn holding row `index`, which a conversation pins over the turn being read; `None`
+/// when the turn has none here (the page opens partway into it, or another sandbox's words opened it: the pin is the owner's
+/// bubble) or the row is not there. Read apart from a row's drawing, as the list scrolls.
+pub fn Conversation.turn_start(c: Conversation, index: u64) -> Option<u64> {
+    if index >= c.rows.len() { return .None }
+    let (start, _) = turn_of(c.rows[..], index)
+    if starts_turn(c.rows[start]) && !from_sandbox(c.rows[start]) { .Some(start) } else { .None }
+}
+
+/// Rows as the daemon sent them, read as the list draws them.
+priv fn as_read(move rows: Vec<mobile.wire.TranscriptRow>) -> Vec<mobile.wire.TranscriptRow> {
+    let out: Vec<mobile.wire.TranscriptRow> = []
+    for row in move rows { out.push(mobile.wire.as_read(move row)) }
+    out
+}
+
+/// More of the reasoning of the call at `way`.
+priv fn think(mut tools: Vec<mobile.wire.Tool>, way: [u64], text: str) {
+    let at: u64 = way[0]
+    if way.len() > 1 {
+        let children: Vec<mobile.wire.Tool> = std.mem.take(mut tools[at].children) ?? []
+        think(mut children, way[1..], text)
+        tools[at].children = .Some(children)
+        return
+    }
+    let thinking: str = std.mem.take(mut tools[at].thinking) ?? ""
+    thinking.push(text)
+    tools[at].thinking = .Some(thinking)
+}
+
+/// A card's latest fields: in place where it already is, under `parent` when a delegation made it, or at the end.
+priv fn put_tool(mut tools: Vec<mobile.wire.Tool>, move tool: mobile.wire.Tool, parent: Option<str>) {
+    if way_to(tools[..], tool.id, 0) is .Some(way) { return put_at(mut tools, way[..], move tool, false) }
+    if parent is .Some(id) && way_to(tools[..], id, 0) is .Some(way) && way.len() < NEST_LIMIT.to_u64() {
+        return put_at(mut tools, way[..], move tool, true)
+    }
+    tools.push(tool)
+}
+
+/// Puts `tool` in the place of the call at `way`, keeping its children and its reasoning, which a patch never carries; or
+/// `under` it, as its last child.
+priv fn put_at(mut tools: Vec<mobile.wire.Tool>, way: [u64], move tool: mobile.wire.Tool, under: bool) {
+    let at: u64 = way[0]
+    let children: Option<Vec<mobile.wire.Tool>> = std.mem.take(mut tools[at].children)
+    if way.len() == 1 && !under {
+        tool.children = children
+        if tool.thinking is .None { tool.thinking = std.mem.take(mut tools[at].thinking) }
+        tools[at] = tool
+        return
+    }
+    let below: Vec<mobile.wire.Tool> = children ?? []
+    if way.len() == 1 { below.push(tool) } else { put_at(mut below, way[1..], move tool, under) }
+    tools[at].children = .Some(below)
+}
+
+/// The places that lead to call `id`: its own among its parent's children last.
+priv fn way_to(tools: [mobile.wire.Tool], id: str, depth: u32) -> Option<Vec<u64>> {
+    for i in 0..tools.len() {
+        if tools[i].id == id { return .Some([i]) }
+        if depth + 1 < NEST_LIMIT && tools[i].children is .Some(children) && way_to(children[..], id, depth + 1) is .Some(rest) {
+            let way: Vec<u64> = [i]
+            way.append_move(rest)
+            return .Some(way)
+        }
+    }
+    .None
+}

@@ -1,0 +1,252 @@
+/// THE WAYS BACK A SANDBOX HAS ON THIS MACHINE: `previous`, which `ic sandbox rollback` returns to, and up to
+/// [[ic.record.MAX_KEPT]] older builds behind it, each a whole image pinned under a tag no other flow writes, so a
+/// routine `docker image prune` leaves it alone. `ic sandbox versions` lists them.
+namespace ic.sandbox.versions
+
+/// What a swap leaves on a sandbox's rollback list.
+@derive(Eq, Show)
+pub struct Targets {
+    previous: Option<ic.record.Pin> = .None
+    kept: Vec<ic.record.Pin> = []
+    /// The images of the pins nothing names any more.
+    dropped: Vec<str> = []
+}
+
+/// The rollback targets after a swap moves this sandbox onto `target_image`, leaving `left` (the pin of the base it
+/// ran, when that identity is known).
+///
+/// A rollback SWAPS: the build being left becomes `previous`, so pressing it twice goes forward again, and the build
+/// moved onto leaves the list. An update pushes the old `previous` down into `kept`. An unknown or unchanged identity
+/// (`left` is `.None`) keeps the list, rather than inventing a target.
+pub fn next_targets(
+    saved: ic.record.ChannelRecord,
+    left: Option<ic.record.Pin>,
+    target_image: str,
+    max_kept: u64,
+) -> Targets {
+    let all: Vec<ic.record.Pin> = []
+    if left is .Some(pin) { all.push(pin.clone()) }
+    all.append_move(saved.targets())
+    let next = Targets {}
+    let seen: Vec<str> = [target_image.clone()]
+    for pin in all {
+        if seen.contains(pin.image) { continue }
+        seen.push(pin.image.clone())
+        if next.previous is .None {
+            next.previous = .Some(pin.clone())
+        } else if next.kept.len() < max_kept {
+            next.kept.push(pin.clone())
+        } else {
+            next.dropped.push(pin.image.clone())
+        }
+    }
+    next
+}
+
+/// The record with the target `image` taken off its rollback list: a pin whose image is gone, once a rollback has gone
+/// back to the release it was instead.
+pub fn without(record: ic.record.ChannelRecord, image: str) -> ic.record.ChannelRecord {
+    let kept: Vec<ic.record.Pin> = []
+    let previous: Option<ic.record.Pin> = .None
+    for pin in record.targets() {
+        if pin.image == image { continue }
+        if previous is .None { previous = .Some(pin.clone()) } else { kept.push(pin.clone()) }
+    }
+    ic.record.ChannelRecord { kept, ..record.with_previous(previous) }
+}
+
+/// One way back: the kept pin, and the image a rollback onto it runs ([[reachable]]).
+@derive(Eq, Show)
+pub struct WayBack {
+    pin: ic.record.Pin
+    image: str
+}
+
+/// THE WAYS BACK this sandbox has, newest first: every kept pin a rollback can still reach, each once, since two pruned
+/// pins of one release are one download. The one list the listing offers, a plain rollback takes the first of, and
+/// `--to` is matched against, so a menu row and the rollback it starts cannot name different builds (2026-10: a version
+/// matched a pruned pin the menu had already hidden, and a plain rollback took a `previous` the menu never listed).
+pub fn ways_back(record: ic.record.ChannelRecord, on_machine: (str) -> bool) -> Vec<WayBack> {
+    let ways: Vec<WayBack> = []
+    for pin in record.targets() {
+        let .Some(image) = reachable(pin, on_machine(pin.image)) else { continue }
+        if !ways.any({ way => way.image == image }) { ways.push(WayBack { pin: pin.clone(), image }) }
+    }
+    ways
+}
+
+/// Which way back `to` names: exactly, by the image the listing offers for it, its pin's own image or the short id that
+/// tag ends with; else by its version, the newest way back carrying it.
+fn find_way(ways: [WayBack], to: str) -> Option<WayBack> {
+    for way in ways {
+        if way.image == to || way.pin.image == to || last_part(way.pin.image) == to { return .Some(way.clone()) }
+    }
+    for way in ways { if way.pin.version == .Some(to.clone()) { return .Some(way.clone()) } }
+    .None
+}
+
+/// What follows the last `:` of a reference; all of it when it has none.
+priv fn last_part(image: str) -> str {
+    if (try image.rfind(":")) is .Ok(at) { image[at + 1..].clone() } else { image.clone() }
+}
+
+/// Three dot-separated numbers, optionally with a prerelease or build suffix: a release `ic` can pull by its tag.
+pub fn is_version(value: str) -> bool { ic.sandbox.staged.is_version(without_v(value)) }
+
+/// The version without the `v` some people write before it.
+priv fn without_v(value: str) -> str {
+    let from = 0u64
+    while from < value.len() && value.byte(from) == 'v' { from += 1 }
+    value[from..].clone()
+}
+
+/// What every build from a checkout says it is: never published, so no registry has an image under it.
+const DEV_VERSION: str = "0.0.0"
+
+/// A release version the registry publishes an image under: a version, and not the one every dev build says.
+fn is_published(value: str) -> bool { is_version(value) && without_v(value) != DEV_VERSION }
+
+/// The published image of a release.
+priv fn release(version: str) -> str { "${ic.sandbox.recreate.DEFAULT_REGISTRY}:${without_v(version)}" }
+
+/// The way back `ic sandbox rollback --to <to>` takes: one of `ways` when one matches, else the published image of that
+/// release (every release is also tagged by its version, and a published reference is taken as it is), which is pulled
+/// like any update.
+pub fn resolve_to(ways: [WayBack], to: str) -> WayBack fails { ic.Fail } {
+    if find_way(ways, to) is .Some(way) { return way }
+    if is_published(to) {
+        let image = release(to)
+        return WayBack { pin: ic.record.Pin { image: image.clone(), version: .Some(without_v(to)) }, image }
+    }
+    let official = "${ic.sandbox.recreate.DEFAULT_REGISTRY}:"
+    if to.starts_with(official) && to.len() > official.len() {
+        return WayBack { pin: ic.record.Pin { image: to.clone() }, image: to.clone() }
+    }
+    let kept = [(way.pin.version ?? way.image).clone() for way in ways]
+    fail ic.Fail {
+        said: ic.ui.explain(
+            "Nothing kept on this device matches $to, and it is not a release version to download.",
+            .Some("kept: ${if kept.len() == 0 { "nothing" } else { std.text.join(kept, ", ") }}."),
+            .Some("ic sandbox versions"),
+        ),
+    }
+}
+
+/// What a rollback to `pin` would run: the pinned image while this machine holds it, a published reference as it is,
+/// else the release its version names; `.None` when nothing can be had.
+///
+/// A PIN DELETED OUTSIDE ic. The rollback tags are local-only (`intentic-sandbox-rollback-<slug>:<id>`), so a person's
+/// `docker image prune -a` takes the image and leaves the record naming it, and a rollback then "pulled" a tag no
+/// registry ever had. A pin whose image is gone is reached again through its version, since every release is also
+/// published under its version tag; a pin that names neither a local image nor a version is no way back at all, and is
+/// no longer offered as one. Nor is a dev build's: it says 0.0.0, which no registry publishes, and several pruned ones
+/// each offered the same download of it, three menu rows of "0.0.0" none of which could be had.
+///
+/// Nor is an image that is neither one of ic's pins nor a published release ([[ic.sandbox.recreate.is_way_back]]).
+fn reachable(pin: ic.record.Pin, on_machine: bool) -> Option<str> {
+    if !ic.sandbox.recreate.is_way_back(pin.image) { return .None }
+    if on_machine || !ic.sandbox.connect.is_registryless(pin.image) { return .Some(pin.image.clone()) }
+    let version = pin.version?
+    if is_published(version) { .Some(release(version)) } else { .None }
+}
+
+/// The environment build a rollback onto `pin` runs as it is, and the hash its container carries: the one pinned beside
+/// that base, while this machine still holds both. `.None` sends the rollback down the older road, rebuilding today's
+/// approved recipe on `target`: when the pinned base is gone and its release is run instead ([[reachable]]), and when
+/// the sandbox has no approved recipe any more, since the owner removed what that build installs.
+///
+/// A rollback used to rebuild today's approved recipe on the pinned base, so a recipe that no longer builds (a broken
+/// capability fragment, a package gone from its mirror) made going back impossible exactly when it was needed. The
+/// build the sandbox actually ran on that base is pinned with it, and run as it is.
+pub fn pinned_environment(
+    pin: ic.record.Pin,
+    target: str,
+    has_recipe: bool,
+    on_machine: (str) -> bool,
+) -> Option<(str, str)> {
+    let image = pin.env_image?
+    let hash = pin.env_hash?
+    if has_recipe && target == pin.image && ic.sandbox.recreate.is_way_back(image) && on_machine(image) { .Some((image.clone(), hash.clone())) } else { .None }
+}
+
+/// What a sandbox can be put back onto, for its listing row (`rollbackTargets`, DeviceSandboxSchema): the ways back.
+/// `download` marks one whose pinned image is gone, which a rollback downloads by its version. `on_machine` answers
+/// whether an image is here already.
+pub fn targets_json(record: ic.record.ChannelRecord, on_machine: (str) -> bool) -> std.json.Value {
+    let rows: Vec<std.json.Value> = []
+    for way in ways_back(record, on_machine) {
+        let fields: Vec<(str, std.json.Value)> = [("image", ic.json.str(way.image))]
+        if !on_machine(way.image) { fields.push(("download", ic.json.bool(true))) }
+        if way.pin.version is .Some(version) { fields.push(("version", ic.json.str(version))) }
+        rows.push(ic.json.object(fields))
+    }
+    ic.json.items(rows)
+}
+
+/// One way back as a report row: the version, which way back it is, and whether its image is still on this device.
+fn target_item(first: bool, pin: ic.record.Pin, here: bool) -> ic.ui.Item {
+    let label = if first { "rollback goes back to this" } else { "also kept" }
+    let name = pin.version ?? "an unnamed build"
+    if here { return ic.ui.item(.Ok, name, label) }
+    // A pin is a local tag no registry has: once its image is gone, only its version brings it back.
+    if reachable(pin, false) is .Some(source) {
+        return ic.ui.item(.Warn, name, "$label; its image is gone from this device, so $source is downloaded instead")
+    }
+    ic.ui.item(
+        .Fail,
+        name,
+        "its image is gone from this device and it names no version to download, so it is no way back",
+    )
+}
+
+/// `ic sandbox versions [slug] [--json]`: what this sandbox runs and every version it can go back to without a
+/// download. Reads only.
+pub fn run(given: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slug = ic.sandbox.resolve_slug(given, "ic sandbox versions")?
+    let running = ic.docker.inspect(ic.sandbox.container_of(slug), "{{.Config.Image}}")
+    // A name this device has never had answers as one, not with an empty history that reads like a real sandbox's.
+    if running is .None && !ic.sandbox.list_slugs().contains(slug) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    let record = ic.sandbox.mirror.reconcile(slug)
+    let runs = if running is .Some(_) { running.clone() } else { record.current.clone() }
+    if json {
+        ic.ui.Screen.line(jsonx.encode(answer(slug, runs, record)))
+        return
+    }
+    let version = if record.current_version is .Some(named) { " ($named)" } else { "" }
+    let shown = "${runs ?? "an image this ic has no record of"}$version"
+    ic.ui.Screen.report("intentic · $slug versions", .Some("runs $shown"))
+    ic.ui.Screen.plain("intentic: $slug runs $shown.")
+    let rows: Vec<ic.ui.Item> = []
+    for pin in record.targets() { rows.push(target_item(rows.is_empty(), pin, ic.docker.image_exists(pin.image))) }
+    if rows.is_empty() {
+        ic.ui.Screen.quiet("Nothing is kept to go back to yet: the next update keeps what runs now.")
+    }
+    ic.ui.Screen.items(rows)
+    if record.swap is .Some(swap) && swap.phase is .Probation && swap.until is .Some(until) {
+        let left = ic.sandbox.probation.remaining(until, ic.util.now_ms())
+        ic.ui.Screen.note("The version before this update is parked and ready for $left more.")
+    }
+    if rows.is_empty() { return }
+    ic.ui.Screen.later([
+        ("go back", "ic sandbox rollback $slug"),
+        ("go back further", "ic sandbox rollback $slug --to <version>"),
+    ])
+    ic.ui.Screen.plain("Go back with: ic sandbox rollback $slug   (or --to <version> for an older one)")
+}
+
+/// The `--json` answer, one line the desktop app and the machine agent read.
+priv fn answer(slug: str, runs: Option<str>, record: ic.record.ChannelRecord) -> std.json.Value
+    needs { ic.docker.Cli }
+{
+    let current: Vec<(str, std.json.Value)> = []
+    if runs is .Some(image) { current.push(("image", ic.json.str(image))) }
+    if record.current_version is .Some(version) { current.push(("version", ic.json.str(version))) }
+    let fields: Vec<(str, std.json.Value)> = [
+        ("slug", ic.json.str(slug)),
+        ("current", ic.json.object(current)),
+        ("targets", targets_json(record, { image => ic.docker.image_exists(image) })),
+    ]
+    if record.swap is .Some(swap) && swap.until is .Some(until) { fields.push(("probationUntil", ic.json.num(until))) }
+    ic.json.object(fields)
+}

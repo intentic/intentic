@@ -1,0 +1,265 @@
+namespace quic.h3
+
+priv const FAIR: quic.Weather = quic.Weather { latency: 5_000_000, jitter: 0, lost: 0, twice: 0, damaged: 0 }
+
+test "a request is answered, and its connection says what it can do" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(PLAIN, FAIR, 1)?
+        defer web_free(move web)
+        let _ = say(mut web, true, HELLO, false)?
+        let stream = say(mut web, false, ask("GET", "/"), true)?
+        web_run(mut web, quic.SECOND)
+        assert web.site.log == ["ask GET https://localhost/."]
+        assert answer_on(web, stream) == ":status=200 content-type=text/plain ."
+        // The control stream: SETTINGS with the largest head.
+        assert web.heard.bytes.get_cloned(3) == .Some([0, 4, 5, 6, 0x80, 1, 0, 0])
+        assert web.heard.ending is .None
+    }
+}
+
+test "a body and its trailers go both ways, however they are cut" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let runs: Vec<(u64, u64)> = [(1, 1), (2, 7), (3, 1000)]
+        for (seed, step) in runs {
+            let web = web(PLAIN, quic.Weather { jitter: 20_000_000, lost: 100, twice: 50, ..FAIR }, seed)?
+            defer web_free(move web)
+            let _ = say(mut web, true, HELLO, false)?
+            let words = quic.pattern(700, seed)
+            let whole = joined_bytes([
+                [0x40, 0x21, 2, 9, 9]
+                ask("POST", "/echo?a=1")
+                data(words[..300])
+                data([])
+                [0x21, 3, 1, 2, 3]
+                data(words[300..])
+                head([("x-sum", "12")])
+                [0x40, 0x21, 0]
+            ])
+            let stream = web.w.client.open(web.w.at_client, false)?
+            let at: u64 = 0
+            while at < whole.len() {
+                let end = if whole.len() - at < step { whole.len() } else { at + step }
+                say_on(mut web, stream, whole[at..end], end == whole.len())?
+                at = end
+                if step < 1000 { web_run(mut web, 7 * quic.MILLISECOND) }
+            }
+            web_run(mut web, 5 * quic.SECOND)
+            assert web.site.log == ["ask POST https://localhost/echo?a=1"]
+            assert body_on(web, stream) == words
+            assert answer_on(web, stream).ends_with("[700]x-sum=12 .") || answer_on(web, stream).ends_with(" [700]x-sum=12 .")
+        }
+    }
+}
+
+test "an answer larger than there is room for waits for its client" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(PLAIN, FAIR, 4)?
+        defer web_free(move web)
+        let streams: Vec<u64> = []
+        for _ in 0..5 { streams.push(say(mut web, false, ask("GET", "/big"), true)?) }
+        web_run(mut web, 30 * quic.SECOND)
+        for stream in streams { assert body_on(web, stream) == quic.pattern(3_000_000, 7) }
+        assert web.site.server.parts.len() == web.site.server.free_parts.len()
+    }
+}
+
+test "words before the answer, an answer before the whole request, and one that breaks off" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(PLAIN, FAIR, 5)?
+        defer web_free(move web)
+        let hint = say(mut web, false, ask("GET", "/hint"), true)?
+        let early = say(mut web, false, joined_bytes([ask("POST", "/early"), data([1, 2, 3])]), false)?
+        let broken = say(mut web, false, ask("GET", "/abort"), true)?
+        web_run(mut web, quic.SECOND)
+        assert answer_on(web, hint) == ":status=103 :status=200 content-type=text/plain ."
+        assert answer_on(web, early) == ":status=200 ."
+        assert web.heard.stopped.get_cloned(early) == .Some(NO_ERROR)
+        assert answer_on(web, broken).ends_with("!258")
+        assert web.heard.ending is .None
+        assert web.site.server.parts.len() == web.site.server.free_parts.len()
+    }
+}
+
+test "a client that gives up is heard of once, and only for what was asked" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(PLAIN, FAIR, 6)?
+        defer web_free(move web)
+        let asked = say(mut web, false, ask("POST", "/hold"), false)?
+        let stopped = say(mut web, false, ask("GET", "/hold"), true)?
+        let half = say(mut web, false, ask("GET", "/hold")[..9], false)?
+        web_run(mut web, quic.SECOND)
+        for stream in [asked, half] { web.w.client.reset(web.w.at_client, stream, REQUEST_CANCELLED)? }
+        web.w.client.stop(web.w.at_client, stopped, REQUEST_CANCELLED)?
+        web_run(mut web, quic.SECOND)
+        web.site.log.sort()
+        assert web.site.log == ["ask GET https://localhost/hold.", "ask POST https://localhost/hold", "cut 0 268", "cut 4 268"]
+        assert web.heard.ending is .None
+        assert web.site.server.parts.len() == web.site.server.free_parts.len()
+        // The name is dead.
+        let dead = Exchange { conn: web.w.at_server, stream: asked }
+        assert (try web.site.server.respond(mut web.w.server, dead, 200, Fields.new(), true)).err() == .Some(quic.Refusal.Unknown)
+    }
+}
+
+test "a head past the limit is answered 431, by what it unpacks to" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(Config { field_section: 300 }, FAIR, 7)?
+        defer web_free(move web)
+        let long = "x".repeat(100)
+        let fields = [(":method", "GET"), (":scheme", "https"), (":authority", "localhost"), (":path", "/"), ("a", long)]
+        // 42 + 44 + 51 + 38 and 133 are 308. The same without the last is 175.
+        let much = say(mut web, false, head(fields), true)?
+        let fine = say(mut web, false, head(fields[..4]), true)?
+        // One that is too long before it is unpacked, and never sent whole.
+        let torrent = say(mut web, false, [1, 0x80, 1, 0, 0, 7, 7, 7], false)?
+        web_run(mut web, quic.SECOND)
+        assert answer_on(web, much) == ":status=431 ."
+        assert answer_on(web, fine) == ":status=200 content-type=text/plain ."
+        assert answer_on(web, torrent) == ":status=431 ."
+        assert web.site.log == ["ask GET https://localhost/."]
+    }
+}
+
+test "fields a client says it does not take are not sent to it" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(PLAIN, FAIR, 8)?
+        defer web_free(move web)
+        let _ = say(mut web, true, [0, 4, 2, 6, 50], false)?
+        let stream = say(mut web, false, ask("GET", "/hold"), true)?
+        web_run(mut web, quic.SECOND)
+        let x = Exchange { conn: web.w.at_server, stream }
+        let fields = Fields.new()
+        fields.add("name", "value")?
+        assert (try web.site.server.respond(mut web.w.server, x, 200, fields, true)).err() == .Some(quic.Refusal.TooLarge)
+        web.site.server.respond(mut web.w.server, x, 204, Fields.new(), true)?
+        web_run(mut web, quic.SECOND)
+        assert answer_on(web, stream) == ":status=204 ."
+    }
+}
+
+/// What a client says on one stream after its SETTINGS, and the code its connection ends with.
+priv struct Wrong { why: str, unidirectional: bool, bytes: Vec<u8>, last: bool, code: u64 }
+
+test "what a client may not say ends its connection, with the RFC's code" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let get = ask("GET", "/")
+        let cases: Vec<Wrong> = [
+            Wrong { why: "a second control stream", unidirectional: true, bytes: [0], last: false, code: 0x103 }
+            Wrong { why: "a push", unidirectional: true, bytes: [1, 0], last: false, code: 0x103 }
+            Wrong { why: "an entry for the table", unidirectional: true, bytes: [2, 0xc0, 1, 65], last: false, code: 0x201 }
+            Wrong { why: "room for the table", unidirectional: true, bytes: [2, 0x20, 0x3f, 0xe1, 0x1f], last: false, code: 0x201 }
+            Wrong { why: "the encoder's end", unidirectional: true, bytes: [2], last: true, code: 0x104 }
+            Wrong { why: "an acknowledgement", unidirectional: true, bytes: [3, 0x80], last: false, code: 0x202 }
+            Wrong { why: "more of the table seen", unidirectional: true, bytes: [3, 0x44, 0x7f, 0x80, 0x01, 0x01], last: false, code: 0x202 }
+            Wrong { why: "a body first", unidirectional: false, bytes: data([1]), last: false, code: 0x105 }
+            Wrong { why: "SETTINGS on a request", unidirectional: false, bytes: [4, 0], last: false, code: 0x105 }
+            Wrong { why: "a promise", unidirectional: false, bytes: joined_bytes([get.clone(), [5, 1, 0]]), last: false, code: 0x105 }
+            Wrong { why: "HTTP/2's PRIORITY", unidirectional: false, bytes: [2, 0], last: false, code: 0x105 }
+            Wrong { why: "HTTP/2's CONTINUATION later", unidirectional: false, bytes: joined_bytes([get.clone(), [9, 0]]), last: false, code: 0x105 }
+            Wrong { why: "a frame cut short", unidirectional: false, bytes: get[..get.len() - 1].to_vec(), last: true, code: 0x106 }
+            Wrong { why: "a frame's head cut short", unidirectional: false, bytes: joined_bytes([get.clone(), [0]]), last: true, code: 0x106 }
+            Wrong { why: "a body cut short", unidirectional: false, bytes: joined_bytes([get.clone(), [0, 9, 1]]), last: true, code: 0x106 }
+            Wrong { why: "fields that are none", unidirectional: false, bytes: [1, 3, 0, 0, 0x80], last: true, code: 0x200 }
+            Wrong { why: "fields after the trailers", unidirectional: false, bytes: joined_bytes([get.clone(), head([("a", "b")]), head([("a", "b")])]), last: true, code: 0x105 }
+            Wrong { why: "a body after the trailers", unidirectional: false, bytes: joined_bytes([get.clone(), head([("a", "b")]), data([1])]), last: true, code: 0x105 }
+            Wrong { why: "a session's stream without sessions", unidirectional: false, bytes: [0x40, 0x41, 0], last: false, code: 0x105 }
+        ]
+        for one in cases {
+            let web = web(PLAIN, FAIR, 9)?
+            defer web_free(move web)
+            let _ = say(mut web, true, HELLO, false)?
+            web_run(mut web, 100 * quic.MILLISECOND)
+            let _ = say(mut web, one.unidirectional, one.bytes, one.last)?
+            web_run(mut web, quic.SECOND)
+            if closed_with(web) != .Some(one.code) {
+                let got = closed_with(web)
+                assert "${one.why}: $got" == ""
+            }
+            assert web.site.server.connections() == 0
+            assert web.site.server.parts.len() == web.site.server.free_parts.len()
+            assert web.w.server.connections() == 0
+        }
+    }
+}
+
+test "the control stream keeps its rules" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let long: Vec<u8> = [0, 4, 0x44, 1]
+        let cases: Vec<(str, Vec<u8>, bool, Option<u64>)> = [
+            ("no SETTINGS first", [0, 7, 1, 0], false, .Some(0x10a))
+            ("SETTINGS twice", [0, 4, 0, 4, 0], false, .Some(0x105))
+            ("a body", [0, 4, 0, 0, 1, 1], false, .Some(0x105))
+            ("a head", [0, 4, 0, 1, 0], false, .Some(0x105))
+            ("HTTP/2's PING", [0, 4, 0, 6, 0], false, .Some(0x105))
+            ("its end", [0, 4, 0], true, .Some(0x104))
+            ("a setting of HTTP/2's", [0, 4, 2, 4, 1], false, .Some(0x109))
+            ("a setting twice", [0, 4, 4, 0x21, 1, 0x21, 1], false, .Some(0x109))
+            ("a flag that is neither", [0, 4, 2, 0x33, 2], false, .Some(0x109))
+            ("SETTINGS cut short", [0, 4, 1, 6], false, .Some(0x106))
+            ("SETTINGS too long", long, false, .Some(0x107))
+            ("fewer pushes than before", [0, 4, 0, 13, 1, 9, 13, 1, 8], false, .Some(0x108))
+            ("a push called off", [0, 4, 0, 13, 1, 9, 3, 1, 1], false, .Some(0x108))
+            ("a GOAWAY and a half", [0, 4, 0, 7, 2, 0, 0], false, .Some(0x106))
+            ("an empty GOAWAY", [0, 4, 0, 7, 0], false, .Some(0x106))
+            ("all it may say", [0, 4, 2, 0x21, 9, 13, 1, 9, 13, 1, 9, 13, 1, 10, 0x21, 3, 1, 2, 3, 0x80, 0x0f, 7, 0, 4, 0, 65, 66, 67, 7, 1, 0], false, .None)
+        ]
+        for (why, bytes, last, code) in cases {
+            let web = web(PLAIN, FAIR, 10)?
+            defer web_free(move web)
+            let _ = say(mut web, true, bytes, last)?
+            web_run(mut web, quic.SECOND)
+            if closed_with(web) != code {
+                let got = closed_with(web)
+                assert "$why: $got" == ""
+            }
+        }
+    }
+}
+
+test "a request that is none is refused alone, and the connection goes on" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(PLAIN, FAIR, 11)?
+        defer web_free(move web)
+        let get = ask("GET", "/")
+        let sized: Vec<(str, str)> = [(":method", "POST"), (":scheme", "https"), (":authority", "localhost"), (":path", "/"), ("content-length", "3")]
+        let nothing = say(mut web, false, [], true)?
+        let only_grease = say(mut web, false, [0x21, 0], true)?
+        let upper = say(mut web, false, head([(":method", "GET"), (":scheme", "https"), (":authority", "localhost"), (":path", "/"), ("Upper", "x")]), true)?
+        let less = say(mut web, false, joined_bytes([head(sized), data([1, 2])]), true)?
+        let more = say(mut web, false, joined_bytes([head(sized), data([1, 2]), data([3, 4])]), true)?
+        let none = say(mut web, false, head(sized), true)?
+        let exact = say(mut web, false, joined_bytes([head(sized), data([1, 2]), data([3])]), true)?
+        let trailers = say(mut web, false, joined_bytes([get.clone(), head([(":path", "/")])]), true)?
+        web_run(mut web, quic.SECOND)
+        assert answer_on(web, nothing) == "!269"
+        assert answer_on(web, only_grease) == "!269"
+        assert answer_on(web, upper) == "!270"
+        assert answer_on(web, less).ends_with("!270")
+        assert answer_on(web, more).ends_with("!270")
+        assert answer_on(web, none) == "!270"
+        assert answer_on(web, exact) == ":status=200 content-type=text/plain [3]."
+        assert answer_on(web, trailers).ends_with("!270")
+        assert web.heard.ending is .None
+        assert web.site.server.parts.len() == web.site.server.free_parts.len()
+    }
+}
+
+test "streams of a kind nobody knows are turned away, and ends that say nothing are nothing" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(PLAIN, FAIR, 12)?
+        defer web_free(move web)
+        let unknown = say(mut web, true, [0x40, 0x54, 0, 1, 2], false)?
+        let grease = say(mut web, true, [0x21, 1, 2, 3], true)?
+        let _ = say(mut web, true, [0x80, 0], true)?
+        // A stream cancelled before it was read, in one byte and in three, and a table of no room.
+        let _ = say(mut web, true, [3, 0x44, 0x7f, 0x85, 0x01, 0x40], false)?
+        let _ = say(mut web, true, [2, 0x20], false)?
+        web_run(mut web, quic.SECOND)
+        assert web.heard.stopped.get_cloned(unknown) == .Some(STREAM_CREATION_ERROR)
+        assert web.heard.ending is .None
+        let _ = grease
+        web.w.client.stop(web.w.at_client, 3, 0)?
+        web_run(mut web, quic.SECOND)
+        assert closed_with(web) == .Some(CLOSED_CRITICAL_STREAM)
+    }
+}

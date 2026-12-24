@@ -1,0 +1,722 @@
+namespace ic.prepare.plan
+
+// Every branch of [[requirements]], each from the facts of one PC.
+
+/// A PC where everything is already right — the baseline every case below mutates.
+fn healthy() -> Facts {
+    Facts {
+        build: 22631,
+        display_version: "23H2",
+        product_name: "Windows 11 Pro",
+        edition_id: "Professional",
+        arch: .Some(ARCH_X64),
+        hypervisor_present: .Some(true),
+        virtualization_firmware: .Some(true),
+        slat: .Some(true),
+        vm_hint: "asus system product name",
+        service_vmcompute: true,
+        service_wsl: true,
+        wsl_status_ok: true,
+        wsl_status: "Default Version: 2",
+        wsl_version: "WSL version: 2.2.4.0",
+        reboot_pending: false,
+        servicing_reboot_pending: false,
+        elevated: false,
+        winget: true,
+        docker_desktop_path: "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe",
+        docker_desktop_version: "4.34.0",
+        in_docker_users: true,
+        in_docker_users_group: true,
+        free_gib: .Some(200),
+        memory_bytes: .Some(16 * 1024 * 1024 * 1024),
+        cpus: .Some(16),
+        windows_s_mode: .Some(false),
+        user: "ann",
+        user_qualified: "pc\\ann",
+        docker_cli: true,
+        docker_daemon: true,
+        docker_denied: false,
+        docker_server_os: .Some("linux"),
+        engine_installed: false,
+        engine_running: false,
+        bring_your_own: false,
+        move_first: false,
+        engine: .DockerDesktop,
+    }
+}
+
+// A PC WITH NOTHING RUNNING YET — no hypervisor, no WSL, no Docker.
+fn bare() -> Facts {
+    Facts {
+        hypervisor_present: .Some(false),
+        service_vmcompute: false,
+        service_wsl: false,
+        wsl_status_ok: false,
+        wsl_status: "",
+        wsl_version: "",
+        docker_desktop_path: "",
+        docker_desktop_version: "",
+        in_docker_users: false,
+        in_docker_users_group: false,
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        engine: .Intentic,
+        ..healthy()
+    }
+}
+
+/// `facts` on a PC whose sandboxes still run on another engine, and go to ours.
+priv fn holding(move facts: Facts) -> Facts {
+    Facts { engine: .Intentic, move_first: true, docker_daemon: false, ..facts }
+}
+
+/// `facts` on a PC whose sandboxes run on the person's own Docker.
+priv fn own(move facts: Facts) -> Facts { Facts { bring_your_own: true, engine: .DockerDesktop, ..facts } }
+
+/// Nothing of the image or the engine downloaded yet.
+const NOTHING_YET: Downloads = Downloads { image: SANDBOX_IMAGE_ESTIMATE_BYTES, engine: 300 }
+
+priv fn names(found: [Requirement]) -> Vec<str> { [r.id.clone() for r in found] }
+
+priv fn ids(facts: Facts) -> Vec<str> { names(requirements(facts)) }
+
+// Seen on 2026-10-13: Docker Desktop installed and stopped, and ic's records of sandboxes on this side. The setup put
+// "Your own Docker: Docker Desktop is not running" on a new install's card; it moves them to our engine instead.
+test "sandboxes on docker desktop are moved to our engine never a reason to start docker desktop" {
+    assert ids(holding(healthy())) == ["engine", "engine-move"]
+    // Installed and running beside Docker Desktop: `docker` still reaches theirs, so a stopped Docker Desktop is no
+    // reason to start ours again. What is left is the move.
+    let beside = holding(Facts {
+        engine_installed: true,
+        engine_running: true,
+        ..healthy()
+    })
+    let left = requirements(beside)
+    assert names(left) == ["engine-move"]
+    assert left[0].action == .Fix
+    assert left[0].problem.contains("Docker Desktop")
+    assert !requirements(beside).any({ r => r.id == "docker-own" || r.id == "docker-running" })
+    // Moved: the PC is on ours, and nothing is left.
+    let moved = Facts {
+        move_first: false,
+        docker_daemon: true,
+        ..beside
+    }
+    assert requirements(moved).is_empty()
+    assert summarized(moved, [], false, NOTHING_YET).engine == "intentic"
+}
+
+test "a persons own docker is checked and never installed started or granted" {
+    assert requirements(own(healthy())).is_empty()
+    let stopped = requirements(own(Facts {
+        docker_daemon: false,
+        ..healthy()
+    }))
+    assert stopped.len() == 1
+    assert stopped[0].id == "docker-own"
+    assert stopped[0].action == .User
+    assert stopped[0].problem.contains("Docker Desktop is not running")
+    assert stopped[0].remedy.contains("ic engine move --to intentic")
+    // A missing Docker is not one Intentic installs: the person is told, and nothing is offered to fetch.
+    let missing = requirements(own(Facts {
+        docker_cli: false,
+        docker_daemon: false,
+        docker_desktop_path: "",
+        ..healthy()
+    }))
+    assert missing.all({ r => r.action == .User })
+    assert !missing.any({ r => r.id == "docker-desktop" })
+    // Refused, and in Windows containers: both the person's, never a permission prompt or a switch.
+    let refused = requirements(own(Facts {
+        docker_daemon: false,
+        docker_denied: true,
+        in_docker_users_group: false,
+        ..healthy()
+    }))
+    assert refused.all({ r => r.action == .User })
+    let windows = requirements(own(Facts {
+        docker_server_os: .Some("windows"),
+        ..healthy()
+    }))
+    assert windows.len() == 1
+    assert windows[0].action == .User
+}
+
+test "a ready machine needs nothing" {
+    assert requirements(healthy()).is_empty()
+    assert advisories(healthy()).is_empty()
+}
+
+// No Docker or package manager is still a fixable setup state.
+test "no docker and no package manager is still ours to fix" {
+    let facts = Facts {
+        winget: false,
+        docker_desktop_path: "",
+        docker_desktop_version: "",
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        engine: .DockerDesktop,
+        ..healthy()
+    }
+    let found = requirements(facts)
+    let desktop = found.find({ r => r.id == "docker-desktop" }).get()?
+    assert desktop.action == .Fix
+    assert desktop.remedy.contains("docker.com")
+    // And the daemon that cannot be running either way is named too, not left to fail later.
+    assert found.any({ r => r.id == "docker-running" })
+}
+
+test "with a package manager the remedy is still the download it can watch" {
+    let facts = Facts {
+        winget: true,
+        docker_desktop_path: "",
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        engine: .DockerDesktop,
+        ..healthy()
+    }
+    let desktop = requirements(facts).find({ r => r.id == "docker-desktop" }).get()?
+    assert desktop.remedy.contains("docker.com")
+    assert desktop.remedy.contains("No permission prompt")
+}
+
+// VIRTUALIZATION OFF IN FIRMWARE — the one outcome the user has to leave Windows for, and the one the old script could
+// not see at all.
+test "firmware virtualization is named as firmware and explained in full" {
+    let facts = Facts {
+        virtualization_firmware: .Some(false),
+        ..bare()
+    }
+    let found = requirements(facts)
+    assert found.len() == 1
+    assert found[0].id == "virtualization"
+    assert found[0].action == .Firmware
+    let detail = (found[0].detail ?? "").clone()
+    for expected in ["Intel VT-x", "SVM", "F10", "Lenovo"] {
+        assert detail.contains(expected)
+    }
+}
+
+test "a guest without nested virtualization is sent to its host instead" {
+    for (hint, expected) in [
+        ("vmware, inc. vmware virtual platform", "VMware"),
+        ("microsoft corporation virtual machine", "Hyper-V"),
+        ("innotek gmbh virtualbox", "VirtualBox"),
+        ("qemu standard pc", "QEMU/KVM"),
+    ] {
+        let facts = Facts {
+            virtualization_firmware: .Some(false),
+            vm_hint: hint.clone(),
+            ..bare()
+        }
+        let found = requirements(facts)
+        assert found[0].id == "nested-virtualization"
+        assert found[0].action == .HostVm
+        assert (found[0].detail ?? "").contains(expected)
+    }
+}
+
+// A RUNNING HYPERVISOR IS PROOF.
+test "a running hypervisor outweighs the firmware flag" {
+    let facts = Facts {
+        hypervisor_present: .Some(true),
+        virtualization_firmware: .Some(false),
+        ..healthy()
+    }
+    assert !ids(facts).contains("virtualization")
+}
+
+/// Unknown is not false: a broken CIM must never be read as an accusation about the hardware.
+test "unreadable hardware facts warn rather than refuse" {
+    let facts = Facts {
+        hypervisor_present: .None,
+        virtualization_firmware: .None,
+        slat: .None,
+        ..bare()
+    }
+    assert !ids(facts).contains("virtualization") && !ids(facts).contains("slat")
+    assert advisories(facts).any({ note => note.contains("virtualization settings") })
+}
+
+/// The same unknowns on a machine that is already running WSL2 are not worth a word: something answering
+/// is a better witness than a flag that would not.
+test "unknown hardware is not even mentioned once something is running" {
+    let facts = Facts {
+        hypervisor_present: .None,
+        virtualization_firmware: .None,
+        slat: .None,
+        ..healthy()
+    }
+    assert requirements(facts).is_empty()
+    assert !advisories(facts).any({ note => note.contains("virtualization settings") })
+}
+
+test "missing slat is the end of the road and says so" {
+    let facts = Facts {
+        slat: .Some(false),
+        ..bare()
+    }
+    let found = requirements(facts)
+    assert found[0].id == "slat"
+    assert found[0].action == .Unsupported
+    assert !found[0].action.ours()
+}
+
+// THE VERDICT WITH NO WAY BACK, AND THE MACHINE THAT PROVOKED IT.
+test "no running machine is ever declared unsupported hardware" {
+    for proof in [
+        Facts {
+            hypervisor_present: .Some(true),
+            ..bare()
+        },
+        Facts {
+            wsl_status_ok: true,
+            wsl_version: "WSL version: 2.7.11.0",
+            ..bare()
+        },
+        Facts {
+            docker_daemon: true,
+            docker_server_os: .Some("linux"),
+            ..bare()
+        },
+        // An engine that refused this account is an engine that is running, on WSL2.
+        Facts {
+            docker_denied: true,
+            ..bare()
+        },
+    ] {
+        let facts = Facts {
+            slat: .Some(false),
+            virtualization_firmware: .Some(false),
+            ..proof.clone()
+        }
+        let found = ids(facts)
+        assert !found.contains("slat") && !found.contains("virtualization")
+    }
+}
+
+test "windows too old is refused with the version it needs" {
+    let facts = Facts {
+        build: 18363,
+        display_version: "1909",
+        ..healthy()
+    }
+    let found = requirements(facts)
+    assert found[0].id == "windows-version"
+    assert found[0].action == .Unsupported
+    assert found[0].problem.contains("18363")
+    assert found[0].problem.contains("21H2")
+}
+
+test "an unreadable build number is not treated as ancient" {
+    let facts = Facts {
+        build: 0,
+        ..healthy()
+    }
+    assert !ids(facts).contains("windows-version")
+    assert advisories(facts).any({ n => n.contains("Windows version") })
+}
+
+test "arm64 says what it is and the one route that works" {
+    let facts = Facts {
+        arch: .Some(ARCH_ARM64),
+        ..healthy()
+    }
+    let found = requirements(facts)
+    assert found[0].id == "arch"
+    assert found[0].action == .Unsupported
+    assert found[0].remedy.contains("ARM")
+}
+
+// ZERO IS A PROCESSOR, NOT A SILENCE.
+test "an unreadable processor is not a 32 bit one" {
+    assert requirements(Facts {
+        arch: .None,
+        ..healthy()
+    })
+    .is_empty()
+
+    let old = requirements(Facts {
+        arch: .Some(0),
+        ..healthy()
+    })
+    assert old[0].id == "arch"
+    assert old[0].action == .Unsupported
+    assert !old[0].problem.contains("ARM")
+}
+
+// A PENDING RESTART IS NOT A STEP OF ITS OWN — the features are turned on beside it, and one restart finishes both.
+// Asking for it first cost a fresh PC two restarts (telemetry, 2026-11-01 and 2026-11-09).
+test "a pending restart shares the restart the features need" {
+    let facts = Facts {
+        reboot_pending: true,
+        servicing_reboot_pending: true,
+        engine: .Intentic,
+        ..bare()
+    }
+    let found = requirements(facts)
+    assert names(found) == ["wsl-features", "engine"]
+    assert found.all({ r => r.action != .Restart })
+    assert found[0].action == .FixElevated
+    assert found[0].remedy.contains("one restart")
+    assert restart_needed(found, false)
+    assert advisories(facts).any({ note => note.contains("restart once") })
+    // Without a restart pending, the features say their own restart.
+    let plain = requirements(Facts {
+        engine: .Intentic,
+        ..bare()
+    })
+    assert plain[0].remedy.contains("then needs a restart")
+}
+
+/// Windows Update's restart is not Docker's: a PC whose WSL2 already works carries on, and is told why.
+test "a pending restart does not hold up a pc whose wsl already works" {
+    let facts = Facts {
+        reboot_pending: true,
+        docker_desktop_path: "",
+        docker_desktop_version: "",
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        engine: .DockerDesktop,
+        ..healthy()
+    }
+    assert ids(facts) == ["docker-desktop", "docker-running"]
+    assert advisories(facts).any({ note => note.contains("Docker does not need that restart") })
+    assert checklist(facts)
+            .all({ row => row.state != .Unjudged })
+    // Features that are only half there (services present, WSL not answering) are still features to turn on, in
+    // this session.
+    assert ids(Facts {
+            reboot_pending: true,
+            service_vmcompute: false,
+            wsl_status_ok: false,
+            ..healthy()
+        }) == ["wsl-features"]
+}
+
+test "wsl features off are ours to turn on with administrator" {
+    for (lxss, vmp, expected) in [
+        (
+            false,
+            false,
+            "Windows Subsystem for Linux and Virtual Machine Platform) are switched off",
+        ),
+        (
+            false,
+            true,
+            "Windows Subsystem for Linux is not installed yet",
+        ),
+        (
+            true,
+            false,
+            "Virtual Machine Platform feature is switched off",
+        ),
+    ] {
+        let facts = Facts {
+            service_wsl: lxss,
+            service_vmcompute: vmp,
+            ..bare()
+        }
+        let found = requirements(facts)
+        let wsl = found.find({ r => r.id == "wsl-features" }).get()?
+        assert wsl.action == .FixElevated
+        assert wsl.problem.contains(expected)
+    }
+}
+
+test "features on but no kernel is an update not an install" {
+    let facts = Facts {
+        wsl_version: "",
+        ..healthy()
+    }
+    let found = requirements(facts)
+    assert found.any({ r => r.id == "wsl-kernel" })
+    assert !found.any({ r => r.id == "wsl-features" })
+}
+
+test "installed but off path is its own state and needs no download" {
+    let facts = Facts {
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        ..healthy()
+    }
+    let found = requirements(facts)
+    assert found.any({ r => r.id == "docker-path" })
+    assert !found.any({ r => r.id == "docker-desktop" })
+}
+
+test "windows container mode is caught before the pull rather than during it" {
+    let facts = Facts {
+        docker_server_os: .Some("windows"),
+        ..healthy()
+    }
+    let found = requirements(facts)
+    assert found[0].id == "docker-linux-containers"
+    assert found[0].action == .Fix
+}
+
+test "an unrecognised server platform is not an accusation" {
+    // A daemon too old to report its platform has done nothing wrong; the same rule docker.blood states.
+    let facts = Facts {
+        docker_server_os: .None,
+        ..healthy()
+    }
+    assert requirements(facts).is_empty()
+}
+
+/// Docker Desktop installed and stopped — the commonest state on a developer's PC, and the one state
+/// where the group has to be PREDICTED because there is no engine to ask.
+priv fn stopped() -> Facts {
+    Facts {
+        docker_daemon: false,
+        docker_denied: false,
+        docker_server_os: .None,
+        ..healthy()
+    }
+}
+
+test "the docker group matters only for a non administrator" {
+    let plain = Facts {
+        in_docker_users: false,
+        in_docker_users_group: false,
+        elevated: false,
+        ..stopped()
+    }
+    let group = requirements(plain).find({ r => r.id == "docker-users" }).get()?
+    assert group.action == .FixElevated
+    assert group.problem.contains("ann")
+
+    let admin = Facts {
+        in_docker_users: false,
+        in_docker_users_group: false,
+        elevated: true,
+        ..stopped()
+    }
+    assert !ids(admin).contains("docker-users")
+}
+
+/// An account outside the group, beside the Docker Desktop at `path`.
+priv fn outside(path: str, version: str) -> Facts {
+    Facts {
+        in_docker_users: false,
+        in_docker_users_group: false,
+        elevated: false,
+        docker_desktop_path: path.clone(),
+        docker_desktop_version: version.clone(),
+        engine: .DockerDesktop,
+        ..stopped()
+    }
+}
+
+/// The group is predicted only for a Docker Desktop that checks it when it starts: an all-users install older than
+/// 4.65. Everything else is left to Docker's own answer, which still grants the group when it refuses.
+test "the group is predicted only for a docker desktop that checks it" {
+    let all_users = "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe"
+    let per_user =
+        "C:\\Users\\ann\\AppData\\Local\\Programs\\DockerDesktop\\Docker Desktop.exe"
+    assert ids(outside(all_users.clone(), "4.64.1")).contains("docker-users")
+    assert ids(outside(all_users.clone(), "4.34.0")).contains("docker-users")
+    for (path, version) in [
+        (all_users.clone(), "4.65.0"),
+        (all_users.clone(), "4.94.0"),
+        (all_users.clone(), "5.0.0"),
+        (all_users.clone(), ""),
+        (all_users.clone(), "unknown"),
+        (per_user.clone(), "4.64.0"),
+        (per_user.clone(), "4.94.0"),
+        ("", ""),
+    ] {
+        assert ids(outside(path, version)) == ["docker-running"]
+    }
+}
+
+// THE ENGINE'S OWN ANSWER OUTRANKS THE TOKEN — the fix for a sign-out that was asked for and changed nothing.
+test "an engine that answers has settled the permission question" {
+    // The login token says no group, the roster says whatever: Docker just answered this account.
+    for roster in [true, false] {
+        let facts = Facts {
+            in_docker_users: false,
+            in_docker_users_group: roster,
+            elevated: false,
+            ..healthy()
+        }
+        assert requirements(facts).is_empty()
+    }
+}
+
+// THE REPORTED FAILURE, AS A DIAGNOSIS.
+test "an engine that refuses an account already in the group asks for a sign in" {
+    let facts = Facts {
+        docker_daemon: false,
+        docker_denied: true,
+        docker_server_os: .None,
+        in_docker_users: false,
+        in_docker_users_group: true,
+        elevated: false,
+        ..healthy()
+    }
+    let found = requirements(facts)
+    assert names(found) == ["docker-users"]
+    let group = found[0]
+    assert group.action == .SignOut
+    assert group.problem.contains("has been given permission")
+    assert group.remedy.contains("sign out")
+    assert group.remedy.contains("restart")
+    assert !group.remedy.contains("administrator")
+}
+
+/// …and when the engine refuses an account the group really is missing, the administrator route.
+test "an engine that refuses an account missing from the group grants it" {
+    let facts = Facts {
+        docker_daemon: false,
+        docker_denied: true,
+        docker_server_os: .None,
+        in_docker_users: false,
+        in_docker_users_group: false,
+        elevated: false,
+        ..healthy()
+    }
+    let found = requirements(facts)
+    assert names(found) == ["docker-users"]
+    assert found[0].action == .FixElevated
+    assert found[0].action.ours()
+}
+
+/// A membership the roster already has and the token does not is NOT a reason to sign out while the
+/// engine is stopped: the token has not been tested against anything yet. Start Docker; it will say.
+test "a stopped engine never sends an account to sign out on the tokens word alone" {
+    let facts = Facts {
+        in_docker_users: false,
+        in_docker_users_group: true,
+        elevated: false,
+        ..stopped()
+    }
+    assert ids(facts) == ["docker-running"]
+}
+
+test "a refusal is recognised by windows own words for it" {
+    assert engine_denied(
+        "error during connect: Get \"http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.51/version\": open //./pipe/dockerDesktopLinuxEngine: Access is denied."
+    )
+    assert !engine_denied(
+        "error during connect: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified."
+    )
+    assert !engine_denied("")
+    // Linux spells the same refusal on its socket, and the one classifier hears both.
+    assert engine_denied(
+        "permission denied while trying to connect to the Docker daemon socket"
+    )
+    // An engine that answered 500 exists and is broken: no group membership fixes it, whatever its body says.
+    assert !engine_denied(
+        "request returned 500 Internal Server Error for API route and version http://%2F%2F.%2Fpipe%2Fdocker_engine/v1.47/version: Access is denied."
+    )
+}
+
+/// The sign-out row is built once for the three moments that produce it, so they cannot drift.
+test "the sign out row names the account and is a sign out" {
+    let row = sign_out_requirement(healthy())
+    assert row.id == "docker-users"
+    assert row.action == .SignOut
+    assert row.problem.starts_with("ann ")
+    let anonymous = sign_out_requirement(Facts {
+        user: "",
+        ..healthy()
+    })
+    assert anonymous.problem.starts_with("this account ")
+}
+
+/// A token that already carries the group is the end of it — the roster is not asked, and no row is drawn
+/// either way.
+test "a token that carries the group needs nothing whatever the roster says" {
+    for roster in [true, false] {
+        let facts = Facts {
+            in_docker_users: true,
+            in_docker_users_group: roster,
+            ..healthy()
+        }
+        assert !ids(facts).contains("docker-users")
+    }
+}
+
+test "disk space is reported alongside a blocker it has nothing to do with" {
+    let facts = Facts {
+        free_gib: .Some(2),
+        virtualization_firmware: .Some(false),
+        ..bare()
+    }
+    let found = ids(facts)
+    assert found == ["virtualization", "disk-space"]
+}
+
+test "a tight disk warns and a full one blocks" {
+    let tight = Facts {
+        free_gib: .Some(10),
+        ..healthy()
+    }
+    assert requirements(tight).is_empty()
+    assert advisories(tight).any({ n => n.contains("tight") })
+    assert ids(Facts {
+            free_gib: .Some(4),
+            ..healthy()
+        }) == ["disk-space"]
+    // Unknown free space says nothing at all rather than guessing.
+    assert requirements(Facts {
+        free_gib: .None,
+        ..healthy()
+    })
+    .is_empty()
+    assert advisories(Facts {
+        free_gib: .None,
+        ..healthy()
+    })
+    .is_empty()
+}
+
+// A FRESH PC, WHICH IS THE CASE THIS WHOLE MODULE EXISTS FOR: nothing installed, features off.
+test "a bare machine gets one ordered list of everything it needs" {
+    let facts = Facts {
+        service_wsl: false,
+        service_vmcompute: false,
+        wsl_status_ok: false,
+        wsl_version: "",
+        winget: false,
+        docker_desktop_path: "",
+        docker_desktop_version: "",
+        in_docker_users: false,
+        in_docker_users_group: false,
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        engine: .Intentic,
+        ..healthy()
+    }
+    assert ids(facts) == ["wsl-features", "engine"]
+    assert requirements(facts).all({ r => r.action.ours() })
+}
+
+test "wire spellings are stable" {
+    // The app switches on these strings; reordering the enum must not silently rename one.
+    assert Action.Fix.id() == "fix"
+    assert Action.FixElevated.id() == "fixElevated"
+    assert Action.Restart.id() == "restart"
+    assert Action.Firmware.id() == "firmware"
+    assert Action.HostVm.id() == "hostVm"
+    assert Action.User.id() == "user"
+    assert Action.SignOut.id() == "signOut"
+    assert Action.Unsupported.id() == "unsupported"
+    for action in [
+        Action.Restart,
+        Action.Firmware,
+        Action.HostVm,
+        Action.User,
+        Action.SignOut,
+        Action.Unsupported,
+    ] {
+        assert !action.ours()
+    }
+}

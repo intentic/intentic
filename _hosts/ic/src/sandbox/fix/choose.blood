@@ -1,0 +1,120 @@
+/// Which repair comes next, and what is said of it.
+namespace ic.sandbox.fix
+
+/// One sandbox as this look found it.
+struct Sandbox {
+    slug: str
+    facts: chain.ChainFacts
+    /// Its own checks: container, daemon, registration, tunnel.
+    own: Vec<model.Check>
+    /// The network check, for the platform and edge this sandbox uses.
+    network: model.Check
+}
+
+struct Snapshot {
+    host: host.DeviceFacts
+    /// Prerequisites, Docker's app, Docker, WSL, disk, machine agent: whichever apply here.
+    host_checks: Vec<model.Check>
+    sandboxes: Vec<Sandbox>
+}
+
+/// Every check with where it applies: `.None` for the machine, else a sandbox.
+fn Snapshot.checks(snapshot: Snapshot) -> Vec<(Option<str>, model.Check)> {
+    let all: Vec<(Option<str>, model.Check)> = [(.None, check.clone()) for check in snapshot.host_checks]
+    for sandbox in snapshot.sandboxes {
+        for check in sandbox.own { all.push((.Some(sandbox.slug.clone()), check.clone())) }
+        all.push((.Some(sandbox.slug.clone()), sandbox.network.clone()))
+    }
+    all
+}
+
+/// One sandbox's report: the machine's checks and its own, in the contract's order.
+fn Snapshot.checks_of(snapshot: Snapshot, sandbox: Sandbox) -> Vec<model.Check> {
+    let checks: Vec<model.Check> = []
+    for id in model.ORDER {
+        for check in snapshot.host_checks { if check.id == id { checks.push(check.clone()) } }
+        for check in sandbox.own { if check.id == id { checks.push(check.clone()) } }
+        if sandbox.network.id == id { checks.push(sandbox.network.clone()) }
+    }
+    checks
+}
+
+/// The check a repair came from, where it stands now.
+fn Snapshot.check(snapshot: Snapshot, step: Step) -> Option<model.Check> {
+    for (scope, check) in snapshot.checks() { if scope == step.scope && check.id == step.id { return .Some(check.clone()) } }
+    .None
+}
+
+/// A repair where it applies: `scope` is `.None` for the machine, else one sandbox, and `id` the check that offers it.
+@derive(Eq, Show)
+struct Step {
+    scope: Option<str>
+    id: model.Id
+    repair: model.Repair
+}
+
+fn Step.among(step: Step, done: [Step]) -> bool {
+    done.any({ one => one.scope == step.scope && one.repair == step.repair })
+}
+
+/// The next repair to make, in check order: every automatic one before any that needs a yes.
+fn next(snapshot: Snapshot, tried: [Step], declined: [Step]) -> Option<Step> {
+    let all = snapshot.checks()
+    for who in [model.Who.Auto, model.Who.Consent] {
+        for id in model.ORDER {
+            for (scope, check) in all {
+                if check.id != id || !(check.state is .Fail | .Warn) { continue }
+                let .Some(repair) = check.repair() else { continue }
+                if repair.who() != who { continue }
+                // A repair of the machine that a sandbox's check offers (none today) is still the machine's.
+                let step = Step { scope: if repair.host() { .None } else { scope.clone() }, id, repair }
+                if !step.among(tried) && !step.among(declined) { return .Some(step) }
+            }
+        }
+    }
+    .None
+}
+
+/// A repair of Docker Desktop itself: what Intentic stops doing once Docker Desktop is the person's own engine (bring
+/// your own Docker).
+priv fn repairs_docker_desktop(repair: model.Repair) -> bool {
+    match repair {
+        .StartDesktop | .RestartDesktop | .ShutdownWsl | .ReapplyIntegration | .LinuxContainers | .AutoStart => true,
+        .Prerequisite { id } => id == "docker-users",
+        _ => false,
+    }
+}
+
+/// On a PC whose sandboxes run on the person's own Docker (Docker Desktop after the migration's switch, or Rancher
+/// Desktop), what ic would have done to it is said and left to them: the finding stays, its remedy is theirs.
+fn own_engine(check: model.Check) -> model.Check {
+    let .Some(repair) = check.repair() else { return check.clone() }
+    if !repairs_docker_desktop(repair) { return check.clone() }
+    let theirs = "${check.remedy ?? ""} Docker here is your own engine, so Intentic leaves this to you (ic engine move --to intentic hands the sandboxes to Intentic's engine instead)."
+    model.Check { fix: .You, remedy: .Some(theirs.trim()), ..check.clone() }
+}
+
+/// A machine check as an unattended run leaves it on a side that keeps no sandbox: said, with nothing done about it, and
+/// never what the run fails on.
+fn left_alone(check: model.Check) -> model.Check {
+    if check.repair() is .None || !(check.state is .Fail | .Warn) { return check.clone() }
+    let said = "${check.problem ?? ""} No sandbox on this side of the computer needs it, so it was left as it is."
+    model.Check { state: .Warn, fix: .Nothing, problem: .Some(said.trim()), ..check.clone() }
+}
+
+/// The platform's limit on `doing`.
+const DOING_MAX: u64 = 300
+
+/// What a repair is doing, and the finding that made it: an unasked restart that cuts every running turn has to say why
+/// in the log the machine agent keeps. Bounded by what the platform stores for `doing`.
+fn doing_because(repair: model.Repair, check: Option<model.Check>) -> str {
+    let doing = repair.doing()
+    let .Some(found) = check else { return doing }
+    let .Some(problem) = found.problem else { return doing }
+    model.clip("$doing, because ${found.id.label()}: $problem", DOING_MAX)
+}
+
+/// Which ic made a repair, as its narration line says it: the side of this machine it runs on, and whether it was the
+/// machine agent's unattended round. Two sides of one PC can drive the same engine, and a restart in the machine agent's
+/// log has to say which of them made it.
+fn actor(here: ic.sandbox.side.Side, auto: bool) -> str { "by ic on ${here.name()}${if auto { ", unattended" } else { "" }}" }

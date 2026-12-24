@@ -1,0 +1,169 @@
+namespace ic.sandbox.device_move.wire
+
+test "records round trip in both directions and end authenticated" {
+    provide { std.sys.Host, awslc.Native } {
+        let Pair { source, target } = agreed_pair("m1")?
+        defer source.wipe()
+        defer target.wipe()
+        let out = Connection.in_memory([])
+        defer out.close()
+        source.send.send(mut out, .Manifest, "{}")?
+        source.send.send(mut out, .Data, Vec.filled(MAX_RECORD, 7u8))?
+        source.send.end(mut out)?
+        let from = Connection.in_memory(out.written())
+        defer from.close()
+        assert target.receive.next(mut from)? == record(.Manifest, "{}")
+        let data = target.receive.next(mut from)?
+        assert data.kind is .Data
+        assert data.payload.len() == MAX_RECORD
+        assert target.receive.next(mut from)? == Record { kind: .End, payload: [0, 0, 0, 0, 0, 0, 0, 2] }
+        // Nothing is read once the end has come.
+        assert (try target.receive.next(mut from)).err().get()?.said.contains("after it said it was done")
+        // But for the word that it has taken the verdict, which comes after everything it had to send.
+        target.receive.read_on()
+        assert next_of(mut target, source.send.seal(.Ack, "{}")?)? == record(.Ack, "{}")
+
+        let back = Connection.in_memory([])
+        defer back.close()
+        target.send.send(mut back, .Verdict, "ok")?
+        assert next_of(mut source, back.written())? == record(.Verdict, "ok")
+    }
+}
+
+test "the record framing is what it was" {
+    provide { awslc.Native } {
+        // u32 big-endian length, then AES-256-GCM over the kind byte and the payload with a 16-byte tag; the nonce is
+        // the record's counter, so the same record sealed second is different bytes.
+        let Pair { source, target } = agreed_pair("m1")?
+        target.wipe()
+        defer source.wipe()
+        let first = source.send.seal(.Data, "hello")?
+        assert first.len() == 4 + 1 + 5 + TAG_LEN
+        assert first[..4] == [0u8, 0, 0, 22]
+        let second = source.send.seal(.Data, "hello")?
+        assert second.len() == first.len()
+        assert second != first
+        assert nonce(258) == [0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2]
+        for (kind, byte) in KINDS {
+            assert kind.byte() == byte
+            assert Kind.of(byte) == .Some(kind)
+        }
+        for none in [0u8, 9, 0x7e, 0x80, 0xff] { assert Kind.of(none) is .None }
+        // One byte more than a record holds is refused before anything is sealed.
+        assert (try source.send.seal(.Data, Vec.filled(MAX_RECORD + 1, 7u8))).is_err()
+    }
+}
+
+/// Whether the other side reads a move's first record once it was changed on the way.
+fn reads(change: (mut Vec<u8>) -> ()) -> bool
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let Pair { source, target } = agreed_pair("m1")?
+    defer source.wipe()
+    defer target.wipe()
+    let record = source.send.seal(.Data, "hello")?
+    change(mut record)
+    (try next_of(mut target, record)).is_ok()
+}
+
+test "a changed byte is refused" {
+    provide { std.sys.Host, awslc.Native } {
+        assert reads({ mut _ => {} })?
+        for at in 0..26 { assert !reads({ mut record => record[at] ^= 1 })? }
+    }
+}
+
+test "a record of an impossible size is refused before room is made for it" {
+    provide { std.sys.Host, awslc.Native } {
+        let Pair { source, target } = agreed_pair("m1")?
+        defer source.wipe()
+        defer target.wipe()
+        for head in [[0u8, 0, 0, 0], [0, 0, 0, 16], [0, 0x10, 0, 18], [0xff, 0xff, 0xff, 0xff]] {
+            assert (try next_of(mut target, head)).err().get()?.said.contains("impossible size")
+        }
+    }
+}
+
+test "reordered and replayed records are refused" {
+    provide { std.sys.Host, awslc.Native } {
+        let Pair { source, target } = agreed_pair("m1")?
+        defer source.wipe()
+        defer target.wipe()
+        let first = source.send.seal(.Data, "one")?
+        let second = source.send.seal(.Data, "two")?
+        assert (try next_of(mut target, second)).is_err()
+        assert next_of(mut target, first)?.payload == std.bytes.of_str("one")
+        assert (try next_of(mut target, first)).is_err()
+        assert next_of(mut target, second)?.payload == std.bytes.of_str("two")
+    }
+}
+
+test "a stream cut before its end is a failure" {
+    provide { std.sys.Host, awslc.Native } {
+        let Pair { source, target } = agreed_pair("m1")?
+        defer source.wipe()
+        defer target.wipe()
+        assert (try next_of(mut target, [])).err().get()?.said.contains("stopped before its end")
+        assert (try next_of(mut target, [0, 0])).err().get()?.said.contains("stopped before its end")
+        let record = source.send.seal(.Data, "abcdef")?
+        assert (try next_of(mut target, record[..record.len() - 3])).err().get()?.said.contains("inside a record")
+    }
+}
+
+test "a dropped record makes the end fail" {
+    provide { std.sys.Host, awslc.Native } {
+        let Pair { source, target } = agreed_pair("m1")?
+        defer source.wipe()
+        defer target.wipe()
+        let _dropped = source.send.seal(.Data, "one")?
+        let out = Connection.in_memory([])
+        defer out.close()
+        source.send.end(mut out)?
+        // The end was sealed under counter 1 and the receiver expects 0: it does not open.
+        assert (try next_of(mut target, out.written())).is_err()
+    }
+}
+
+test "an end that counts wrong is refused" {
+    provide { std.sys.Host, awslc.Native } {
+        for count in [Vec.filled(8, 0u8), [0, 0, 0, 0, 0, 0, 0, 2], [], [1]] {
+            let Pair { source, target } = agreed_pair("m1")?
+            defer source.wipe()
+            defer target.wipe()
+            assert next_of(mut target, source.send.seal(.Data, "one")?)?.kind is .Data
+            assert (try next_of(mut target, source.send.seal(.End, count)?)).err().get()?.said.contains(
+                "does not match",
+            )
+        }
+    }
+}
+
+test "keys of another move or the other direction do not open" {
+    provide { std.sys.Host, awslc.Native } {
+        let Pair { source, target } = agreed_pair("m1")?
+        target.wipe()
+        defer source.wipe()
+        let Pair { source: unused, target: other } = agreed_pair("m2")?
+        unused.wipe()
+        defer other.wipe()
+        let record = source.send.seal(.Verdict, "up")?
+        assert (try next_of(mut other, record)).is_err()
+        // The source's own receive key is the target-to-source one.
+        assert (try next_of(mut source, record)).is_err()
+    }
+}
+
+test "how long a record is is known from its length" {
+    provide { awslc.Native } {
+        let Pair { source, target } = agreed_pair("m1")?
+        target.wipe()
+        defer source.wipe()
+        let whole = source.send.seal(.Data, "hello")?
+        for n in 0..4 { assert record_size(whole[..n]) is .None }
+        assert record_size(whole[..4]) == .Some(whole.len())
+        assert record_size(source.send.seal(.Data, Vec.filled(MAX_RECORD, 7u8))?) == .Some(MAX_SEALED)
+        // Nothing waits for the four gigabytes a stranger announces.
+        assert record_size([0xff, 0xff, 0xff, 0xff]) == .Some(4)
+        assert record_size([0, 0, 0, 0]) == .Some(4)
+    }
+}

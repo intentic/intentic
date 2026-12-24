@@ -1,0 +1,285 @@
+/// The container a setup starts: what its image is asked for, the run line that comes back, and the two attempts at it.
+///
+/// HOW THE CONTAINER IS RUN is not written here: the image's own run contract answers it ([[ic.contract]]).
+namespace ic.sandbox.connect
+
+/// The run line's makings, for the launch and for the one again without its optional parts.
+struct Launch {
+    request: ic.contract.RunRequest
+    env: Vec<u8>
+    /// The asks of the sandbox this host was quizzed about.
+    probes: Vec<ic.contract.Probe>
+    /// What ic adds beside the image's own options.
+    extra: Vec<str>
+    /// The owner's swap ask, as the container it replaces runs with it.
+    swap: Option<str>
+}
+
+/// Starts the sandbox's container. A replaced one is set aside only once the new run line is in hand, and comes back if
+/// the new one does not start.
+priv fn start(setup: Setup, old: Option<Replaced>, key: ic.sandbox.at_rest.Source, image: str, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let slug = setup.slug
+    let container = ic.sandbox.container_of(slug)
+    // Created first because the container joins it.
+    ic.sandbox.ensure_network(slug)?
+    if old is .Some(_) {
+        // A replace cuts the agents' turns, which are picked up again once the sandbox is back.
+        ic.sandbox.intent.leave(
+            container,
+            .Recreate,
+            "`ic sandbox connect` set this sandbox up again from a setup code, replacing its container.",
+        )
+        ic.sandbox.resume.ask(container)
+    }
+    let launch = plan_launch(setup, old, key, image, log)?
+    let unsupported = ic.contract.unsupported_on_this_host(launch.probes, image)
+    let argv = run_line(launch, ic.contract.Without { unsupported }, log)?
+
+    if old is .Some(before) { before.park()? } else { ic.docker.quiet(["rm", "-f", "$container"]) }
+    // The volumes are made here, labelled, instead of by `docker run` in passing, and this run remembers which it made: a
+    // first setup that fails to start leaves none of them behind, and a re-run's existing volumes, which hold a
+    // sandbox's data, are never among them.
+    let made = make_volumes(slug)
+    if ic.sandbox.nix_store.make(slug) is .Some(volume) { made.push(volume.clone()) }
+    ic.engine.host_disk.refresh_hints()
+    log.section("docker run $image")
+    let ran = argv.clone()
+    let said = match (try ic.docker.run_argv(argv, log)) {
+        .Ok(first) => first.clone(),
+        .Err(_) => {
+            // The loopback shortcut (a browser on this machine skipping the tunnel) is the one part whose failure does
+            // not mean a broken sandbox: docker refuses the WHOLE launch when the port is held. Everything optional
+            // comes off with it, as on a recreate's retry: every runtime directive whose probe passed but whose run may
+            // still not.
+            ic.docker.quiet(["rm", "-f", "$container"])
+            let all = [probe.token.clone() for probe in launch.probes]
+            let again = try run_line(launch, ic.contract.Without { no_local_publish: true, unsupported: all }, log)
+            match again {
+                .Ok(line) => ran = line.clone(),
+                .Err(stop) => fail ic.Fail { said: "${stop.said}${undone(old, made, stop.said, container, log)}" },
+            }
+            match (try ic.docker.run_argv(ran, log)) {
+                .Ok(second) => {
+                    ic.ui.Screen.note("started without the local shortcut (its port is taken) — this browser reaches the sandbox over its tunnel.")
+                    second.clone()
+                },
+                .Err(stop) => {
+                    let left = undone(old, made, "starting it again failed: ${stop.said}", container, log)
+                    fail ic.Fail { said: "starting the sandbox failed — the full docker error is saved to ${log.path}.\n${stop.said}$left" }
+                },
+            }
+        },
+    }
+    // The engine may have dropped the swap bound the run line asked for, and said so only in a warning.
+    ic.sandbox.containment.after_launch(slug, ran, said)
+    // Its egress rules at once, before it is waited on: a machine whose baseline fences every sandbox fences this one
+    // from its first minute, and a replaced sandbox keeps the policy its record holds.
+    ic.sandbox.egress.after_start(slug)
+}
+
+/// After a launch that never started: the replaced sandbox is put back, or what a first setup made is taken away. Says
+/// how that left the machine, as the tail of the failure.
+priv fn undone(old: Option<Replaced>, made: [str], why: str, container: str, log: ic.logfile.Log) -> str
+    needs { ic.Device }
+{
+    if old is .Some(before) { return before.put_back(why, log) }
+    ic.docker.quiet(["rm", "-f", "$container"])
+    remove_made(made)
+}
+
+/// The run line: the image's own answer, with ic's options put into it. On Intentic OS the host policy may run the
+/// sandbox in a microVM.
+priv fn run_line(launch: Launch, without: ic.contract.Without, log: ic.logfile.Log) -> Vec<str>
+    needs { ic.Device } fails { ic.Fail }
+{
+    let asked = ic.contract.run_command(launch.request, launch.env, without, [], log)?
+    let extra = launch.extra.clone()
+    extra.append_move(ic.shape.swap_stamp(asked, launch.swap))
+    ic.os.policy.sandbox_run(ic.sandbox.labels.into_run(asked, extra))?
+}
+
+/// The platform as seen FROM the container, for the daemon's announce (URL and liveness phone-home).
+fn from_the_container(platform_url: str) -> str {
+    platform_url.replace("//localhost", "//host.docker.internal").replace("//127.0.0.1", "//host.docker.internal")
+}
+
+/// The pairs this run gives the container. An empty one is dropped by the image's own contract: as a blank it would
+/// shadow the workspace .env its person writes later.
+fn fresh_env(setup: Setup, keyed: bool, label: str) -> Vec<(str, str)> {
+    let id = setup.id
+    let told = setup.told
+    [
+        ("PREVIEW_PORT", told.preview_port.clone()),
+        ("GOOGLE_CLIENT_ID", told.google_client_id.clone()),
+        ("CONNECT_TOKEN", id.connect_token.clone()),
+        ("OWNER_EMAIL", id.owner_email.clone()),
+        // The arriving profile's own sandbox.
+        ("SANDBOX_DEFINITION_SEED", id.definition_seed.clone()),
+        ("WEB_ORIGIN", id.web_origin.clone()),
+        ("SANDBOX_PUBLIC_URL", id.public_url()),
+        ("PLATFORM_URL", from_the_container(told.platform_url)),
+        // The whole of reachability, and the reason `connect-env.test.ts` pins this list: the daemon reads these two out
+        // of its own environment and dials the edge with them, so a key missing here is a sandbox that boots, comes
+        // healthy, registers, and answers 502 on the address it was given.
+        ("SANDBOX_GRANT", id.sandbox_grant.clone()),
+        ("INGRESS_URL", id.ingress_url.clone()),
+        ("SYNC_PAIR_TOKEN", id.sync_pair_token.clone()),
+        // Which folder under /work is the owner's own, so the daemon seeds no starter beside it and tells its agents
+        // where to work. Replayed, so a recreate, an update or a rollback keeps the sandbox what it was made as.
+        ("SANDBOX_PROJECT_DIR", told.placed.project_dir.clone() ?? ""),
+        // The connected-device seed: the pairing the machine agent redeems, plus what to call this machine and which OS
+        // card it gets. The daemon cannot learn either for itself: it is in a container with its own hostname, on a
+        // Linux however this machine is spelled.
+        ("HOST_PAIR_TOKEN", id.host_pair_token.clone()),
+        ("HOST_PLATFORM", host_platform()),
+        ("HOST_LABEL", label.clone()),
+        ("CLOUDFLARE_API_TOKEN", told.cf_token.clone()),
+        ("AGENT_AUTH_DIR", if told.agent_auth_volume is .Some(_) { "/agent-auth" } else { "" }),
+        (ic.sandbox.at_rest.KEY_ENV, if keyed { ic.sandbox.at_rest.KEY_MOUNT } else { "" }),
+        (
+            ic.sandbox.at_rest.PREVIOUS_KEY_ENV,
+            if told.previous_key_file is .Some(_) { ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT } else { "" },
+        ),
+    ]
+}
+
+/// What this run was told on purpose, which wins over what a replaced container carries.
+fn explicit_names(told: Settings, web_origin: bool) -> Vec<str> {
+    let names: Vec<str> = []
+    if web_origin { names.push("WEB_ORIGIN") }
+    if told.agent_auth_volume is .Some(_) { names.push("AGENT_AUTH_DIR") }
+    if told.key_file is .Some(_) { names.push(ic.sandbox.at_rest.KEY_ENV.clone()) }
+    if told.previous_key_file is .Some(_) || told.drop_previous_key { names.push(ic.sandbox.at_rest.PREVIOUS_KEY_ENV.clone()) }
+    names
+}
+
+priv fn plan_launch(
+    setup: Setup, old: Option<Replaced>, key: ic.sandbox.at_rest.Source, image: str, log: ic.logfile.Log,
+) -> Launch needs { ic.Device } fails { ic.Fail } {
+    let slug = setup.slug
+    let container = ic.sandbox.container_of(slug)
+    let fresh = fresh_env(setup, key.is_on(), machine_label())
+    // A replace hands the image this run's pairs AND the old container's whole env: what it carries over wins over this
+    // run's defaults, the claim wins over what it carried, and the contract keeps only the names it replays.
+    let env = if old is .Some(before) {
+        replace_env(fresh, before.env, explicit_names(setup.told, given("WEB_ORIGIN") is .Some(_)))
+    } else {
+        ic.util.nul_frame(fresh)
+    }
+    if setup.told.drop_previous_key { env = without(env, ic.sandbox.at_rest.PREVIOUS_KEY_ENV) }
+    let mounts = mounts_for(setup, old, key)?
+
+    // What a kept environment build needs beside its image: the base it extends, its hash, and its runtime directives.
+    let base = image.clone()
+    let hash: Option<str> = .None
+    let directives = ""
+    let host_runtime = ""
+    let channel: Option<str> = .None
+    let previous: Option<str> = .None
+    let dns = setup.told.dns.clone() ?? "1.1.1.1 1.0.0.1"
+    if old is .Some(before) {
+        if before.kept_image(setup.told.image) is .Some(_) {
+            if before.base_image is .Some(built_on) { base = built_on.clone() }
+            hash = before.environment_hash.clone()
+            directives = before.runtime_lines.clone()
+        }
+        host_runtime = before.host_runtime.clone()
+        channel = before.record.channel.clone()
+        for pin in before.record.targets() { previous = .Some(pin.image.clone()); break }
+        // The resolvers it was made with, unless SANDBOX_DNS names others.
+        if setup.told.dns is .None && before.dns is .Some(servers) { dns = servers.clone() }
+    }
+    // Which runtime asks this host cannot honour, probed through the image as a recreate does: a replace carries the
+    // environment's directives and the owner's own, and a new sandbox has neither.
+    let probes: Vec<ic.contract.Probe> = if directives.len() > 0 || host_runtime.len() > 0 {
+        ic.contract.host_probes(image, directives, host_runtime, log)
+    } else {
+        []
+    }
+
+    let swap: Option<str> = .None
+    if old is .Some(_) {
+        // The owner's asks a live reshape changed without touching the container's env: the swap it runs with, and the
+        // caps where its override names them. A new sandbox has none, and holds its work to the default its cap gives it.
+        let carried = ic.sandbox.desired.running(container)
+        swap = carried.swap.clone()
+        env = ic.shape.with_swap_env(env, swap)
+        if ic.sandbox.containment.live_override(container) is .Some(live) && live.names_caps() {
+            env = ic.shape.with_caps_env(env, carried)
+        }
+    }
+    Launch {
+        request: ic.contract.RunRequest {
+            image: image.clone(),
+            slug: slug.clone(),
+            base_image: base,
+            channel,
+            previous_image: previous,
+            environment_hash: hash,
+            runtime: if directives.len() > 0 { .Some(directives) } else { .None },
+            mounts: .Some(mounts),
+            dns: .Some(dns),
+        },
+        env,
+        probes,
+        extra: extra_options(setup, old, key),
+        swap,
+    }
+}
+
+/// The run contract's extra mounts, one to a line. ic's own at-rest key is made here, with the run line, so a setup that
+/// stopped before it made none.
+priv fn mounts_for(setup: Setup, old: Option<Replaced>, key: ic.sandbox.at_rest.Source) -> str
+    needs { ic.Device } fails { ic.Fail }
+{
+    let auth = auth_source(setup, old)
+    let mounts: Vec<str> = []
+    if auth is .Some(volume) { mounts.push("$volume:${ic.sandbox.at_rest.AUTH_MOUNT}") }
+    ic.sandbox.at_rest.prepare(key, setup.slug, auth, true)?
+    if key.mount()? is .Some(spec) { mounts.push(spec.clone()) }
+    let previous = "${ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT}:ro"
+    if setup.told.previous_key_file is .Some(path) {
+        mounts.push(ic.docker.bind_spec(path, previous)?)
+    } else if !setup.told.drop_previous_key && old is .Some(before) && before.at_rest_previous_key is .Some(source) {
+        mounts.push("$source:$previous")
+    }
+    if old is .Some(before) { mounts.append_cloned(before.dev_mounts) }
+    mounts.push(ic.sandbox.nix_store.mount(setup.slug))
+    std.text.join(mounts, "\n")
+}
+
+/// What ic adds to the image's run line: its labels and HOST_ENV, and an opt-out of encryption at rest. HOST_ENV rides
+/// here and not in the pairs because the run contract replays only the names it lists, and the images already published
+/// do not list it: handed over with the pairs, it would be dropped before the container ever saw it. A replace keeps the
+/// side the old container names, as a recreate does.
+priv fn extra_options(setup: Setup, old: Option<Replaced>, key: ic.sandbox.at_rest.Source) -> Vec<str> needs { ic.Device } {
+    let here = ic.sandbox.side.here()
+    let .Some(before) = old else {
+        let fresh = stamped_run(setup.slug, here)
+        fresh.append_move(ic.sandbox.at_rest.stamp(key))
+        return fresh
+    }
+    let extra = ic.sandbox.recreate.stamp_args(setup.slug, ic.sandbox.recreate.restamp(before.side, here))
+    extra.append_move(ic.sandbox.at_rest.stamp(key))
+    // A container Docker Compose runs stays Compose's, as on a recreate.
+    let labels = ic.sandbox.compose.labels_of(ic.sandbox.container_of(setup.slug))
+    extra.append_move(ic.sandbox.compose.carry_args(labels, before.env))
+    if labels.owned() && ic.sandbox.compose.key_warning(setup.slug, key) is .Some(line) { ic.ui.Screen.warn(line) }
+    extra
+}
+
+/// The options ic puts into a new sandbox's run line beside the image's own: its labels, HOST_ENV when this side's
+/// environment is known, the engine it runs on with its slug and the host hint folder beside it, and the owner's screen
+/// where there is one.
+priv fn stamped_run(slug: str, here: ic.sandbox.side.Side) -> Vec<str> needs { ic.docker.Route, std.sys.Env, std.sys.Fs } {
+    let extra = ic.sandbox.labels.args(slug, .Sandbox, here.wire())
+    if here.env is .Some(env) {
+        extra.push("-e")
+        extra.push("HOST_ENV=$env")
+    }
+    extra.append_move(ic.engine.run_stamps(slug))
+    extra.append_move(ic.engine.screen.mount_args(slug))
+    extra
+}

@@ -1,0 +1,97 @@
+/// Who dialled a tunnel, and whether its carrier still hears it: the two facts the edge's one-holder rule reads. Before
+/// 2026-10-05 nothing told two netd instances of one sandbox apart, so two containers holding one grant (started from both
+/// Windows and WSL, say) took the tunnel from each other every minute for as long as both ran: the edge let the newest
+/// registration win, and the loser came back after a flat 60 s.
+namespace tunnel
+
+/// netd's instance, on a tunnel's upgrade: random, minted once per netd process, which lives as long as its container. A netd
+/// naming none predates instances, and the edge lets its newest registration win as it always did.
+pub const INSTANCE_HEADER: str = "x-intentic-instance"
+
+/// Where that netd runs, as a person reads it (`HOST_LABEL`, then `HOST_PLATFORM` and `HOST_ENV` in brackets), for the edge
+/// to name when it refuses another copy.
+pub const HOST_HEADER: str = "x-intentic-host"
+
+/// On an upgrade the edge refused with 409 because another copy holds the sandbox: where that copy runs.
+pub const HOLDER_HEADER: str = "x-intentic-holder"
+
+/// A header value is visible ASCII, and a host's description is a line, not a document.
+priv const HOST_BYTES: u64 = 120
+
+/// A netd as its tunnels present it: its instance, and where it runs. Carried in the upgrade's headers on a socket and in
+/// the hello on QUIC, in the same words.
+@derive(Eq, Show)
+pub struct Identity { pub instance: str, pub host: str = "" }
+
+/// The machine a netd runs on, as its container's environment names it.
+pub struct Machine {
+    /// `HOST_LABEL`
+    pub label: str = ""
+    /// `HOST_PLATFORM`
+    pub platform: str = ""
+    /// `HOST_ENV`
+    pub environment: str = ""
+}
+
+/// The host comes out as `rog (linux, Ubuntu)`, `rog (windows)`, `rog`, or nothing when the environment names nothing.
+pub fn Identity.new(instance: str, machine: Machine) -> Identity {
+    let details: str = machine.platform.trim().clone()
+    let more: str = machine.environment.trim().clone()
+    if details == "" { details = more } else if more != "" { details = "$details, $more" }
+    let named: str = machine.label.trim().clone()
+    let host: str = if details == "" { named } else if named == "" { details } else { "$named ($details)" }
+    Identity { instance: header_safe(instance), host: header_safe(host) }
+}
+
+/// The identity a request's two headers carry. None without an instance, which is a netd from before instances.
+pub fn Identity.of_headers(instance: Option<str>, host: Option<str>) -> Option<Identity> {
+    let named: str = header_safe((instance ?? "").trim())
+    if named == "" { return .None }
+    .Some(Identity { instance: named, host: header_safe(host ?? "") })
+}
+
+/// How a refusal names the holder's machine.
+pub fn named_host(host: str) -> str { if host == "" { "an unnamed machine" } else { host.clone() } }
+
+/// Visible ASCII only, at most `HOST_BYTES`: a machine's name may be anything its owner typed, and a header carries bytes a
+/// proxy may refuse otherwise. What is not visible ASCII becomes `?`.
+pub fn header_safe(text: str) -> str {
+    let safe: Vec<u8> = []
+    for character in text.chars() {
+        if safe.len() == HOST_BYTES { break }
+        safe.push(if character >= ' ' && character <= '~' { character.to_u8() } else { '?' })
+    }
+    std.text.from_utf8_lossy(safe)
+}
+
+/// When a carrier last heard its far end, and whether the far end ever answered a ping or a probe. The edge's registry reads
+/// it to tell a live holder from one that went silent without a goodbye. Times are the loop's (`reactor.Loop.now`).
+@derive(Copy, Eq, Show)
+pub struct Heard { priv last: u64, priv answered: bool = false }
+
+/// A carrier that stands since `now`.
+pub fn Heard.new(now: u64) -> Heard { Heard { last: now } }
+
+/// What the WebSocket below a tunnel knows (`carry`).
+pub fn Heard.on<T: Copy + std.Storable, M: std.Portable>(l: reactor.Loop<T, M>, stream: reactor.Stream) -> Option<Heard> {
+    let .Some(last) = l.heard_at(stream) else { return .None }
+    .Some(Heard { last, answered: l.answered_at(stream) > 0 })
+}
+
+/// Something arrived from the far end now.
+pub fn Heard.mark(mut h: Heard, now: u64) { if now > h.last { h.last = now } }
+
+/// The far end answered something this end asked, which is being heard too.
+pub fn Heard.answer(mut h: Heard, now: u64) {
+    h.mark(now)
+    h.answered = true
+}
+
+/// How long since the far end was last heard, or since the carrier stands when it never was.
+pub fn Heard.silent(h: Heard, now: u64) -> u64 { now.saturating_sub(h.last) }
+
+/// Whether the far end was heard within the window both ends drop a silent peer after.
+pub fn Heard.is_alive(h: Heard, now: u64) -> bool { h.silent(now) <= DEAD_AFTER }
+
+/// Whether anything this end asked was ever answered: the carrier worked, whatever ended it later.
+pub fn Heard.is_answered(h: Heard) -> bool { h.answered }

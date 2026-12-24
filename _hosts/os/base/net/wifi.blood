@@ -23,12 +23,12 @@ pub fn tend_radio(name: str) needs { Kernel } {
         let text = std.bytes.Bytes.new()
         text.push_str("ctrl_interface=$DOORS\nupdate_config=1\nsae_pwe=2\npmf=1\nap_scan=1\n")
         text.push_str(networks_of(known.to_str() ?? ""))
-        save_file(CONF, text.view_of(), 0o600) catch { std.os.Errno { .. } => {} }
+        let _ = try save_file(CONF, text.view_of(), 0o600)
     }
     while is_wireless(name) {
         let w = fork_into(-1, 0) catch { std.os.Errno { .. } => break }
         if w.pid == 0 {
-            exec("/usr/bin/wpa_supplicant", ["wpa_supplicant", "-q", "-D", "nl80211", "-i", name.clone(), "-c", CONF], ["PATH=/usr/bin"]) catch { std.os.Errno { .. } => {} }
+            let _ = try exec("/usr/bin/wpa_supplicant", ["wpa_supplicant", "-q", "-D", "nl80211", "-i", name.clone(), "-c", CONF], ["PATH=/usr/bin"])
             exit(127)
         }
         let code = exit_code(wait_for(w.pid))
@@ -70,12 +70,12 @@ priv fn door_of(name: str) -> Door needs { Kernel } fails { std.os.Errno } {
     d
 }
 
-priv fn Door.shut(d: Door) needs { Kernel } { close(d.fd); unlink(d.own) catch { std.os.Errno { .. } => {} } }
+priv fn Door.shut(d: Door) needs { Kernel } { close(d.fd); let _ = try unlink(d.own) }
 
 priv fn Door.hear(d: Door) -> str needs { Kernel } fails { std.os.Errno } {
     let b = zeros(65536)
     let n = read(d.fd, mut b)?
-    std.text.from_utf8_slice(b[0..n]) catch { std.Malformed { .. } => "" }
+    std.text.from_utf8_slice(b[0..n]) ?? ""
 }
 
 /// One question, one answer. What it says unasked starts with `<` and is passed over.
@@ -285,7 +285,7 @@ pub fn forget_wifi(ssid: str) -> Option<str> needs { Kernel } {
 }
 
 pub fn switch_wifi(on: bool) -> Option<str> needs { Kernel } {
-    if on { unlink(OFF) catch { std.os.Errno { .. } => {} } } else {
+    if on { let _ = try unlink(OFF) } else {
         save_file(OFF, "", 0o644) catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
     }
     if radios(on) { .None } else { .Some("the radio did not take it") }

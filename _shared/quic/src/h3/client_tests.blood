@@ -1,0 +1,268 @@
+/// A client that says exactly what a test tells it to, right or wrong, and a site that answers it.
+namespace quic.h3
+
+/// Everything the client heard, stream by stream.
+priv struct Heard {
+    bytes: Map<u64, Vec<u8>>
+    ends: Map<u64, quic.End>
+    stopped: Map<u64, u64>
+    datagrams: Vec<Vec<u8>>
+    ending: Option<quic.Ending>
+}
+
+/// The site, what it has still to say on each stream, and a line for everything the server told it.
+priv struct Site {
+    server: Server
+    out: Map<u64, (Vec<u8>, bool)>
+    log: Vec<str>
+    sessions: Vec<Exchange>
+}
+
+priv linear struct Web { w: quic.World, site: Site, heard: Heard }
+
+priv const PLAIN: Config = Config { field_section: 65_536, sessions: 0 }
+priv const WITH_SESSIONS: Config = Config { field_section: 65_536, sessions: 1 }
+/// The control stream's type, and SETTINGS that say nothing but that they came.
+priv const HELLO: [u8; 3] = [0, 4, 0]
+
+priv fn web(config: Config, weather: quic.Weather, seed: u64) -> Web needs { quic.Native, awslc.tls.Native, std.sys.Fs } fails { quic.Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let transport = quic.Config { datagrams: true, window: 67_108_864 }
+    let w = quic.joined_over("h3", quic.Limits {}, transport, weather, seed)?
+    errdefer quic.world_free(move w)
+    let server = Server.new(config)?
+    let _ = server.take(mut w.server, .Connected { conn: w.at_server }, w.now)
+    Web {
+        w: move w
+        site: Site { server: move server, out: Map.new(), log: [], sessions: [] }
+        heard: Heard { bytes: Map.new(), ends: Map.new(), stopped: Map.new(), datagrams: [], ending: .None }
+    }
+}
+
+priv fn web_free(move web: Web) needs { quic.Native } {
+    let Web { w, .. } = move web
+    quic.world_free(move w)
+}
+
+/// Lets both sides say what they have to for `span`.
+priv fn web_run(mut web: Web, span: u64) needs { quic.Native } {
+    let end = web.w.now + span
+    loop {
+        loop {
+            if web.w.client.poll() is .Some(event) {
+                heard_take(mut web.heard, mut web.w.client, event)
+                continue
+            }
+            if web.w.server.poll() is .Some(event) {
+                let _ = web.site.server.take(mut web.w.server, event, web.w.now)
+                while web.site.server.poll() is .Some(what) { let _ = try site_take(mut web.site, mut web.w.server, what) }
+                continue
+            }
+            if !quic.world_send(mut web.w) { break }
+        }
+        if !quic.world_wait(mut web.w, end) { return }
+    }
+}
+
+priv fn heard_take(mut heard: Heard, mut e: quic.Endpoint, event: quic.Event) needs { quic.Native } {
+    match event {
+        .Stream { conn, stream, change } => {
+            if change.stopped is .Some(code) { heard.stopped.insert(stream, code) }
+            if change.readable {
+                let bytes = heard.bytes.get_cloned(stream) ?? []
+                if (try quic.drain(mut e, conn, stream, mut bytes)).ok() is .Some(end) { heard.ends.insert(stream, end) }
+                heard.bytes.insert(stream, move bytes)
+            }
+        }
+        .Datagram { conn } => {
+            let block: [u8; 2048] = [0; 2048]
+            while ((try e.read_datagram(conn, mut block)).ok() ?? .None) is .Some(len) { heard.datagrams.push(block[..len].to_vec()) }
+        }
+        .Closed { ending, .. } => heard.ending = .Some(ending.clone())
+        _ => {}
+    }
+}
+
+/// What a request looks like in the log.
+priv fn shown(kind: str, r: Request) -> str {
+    let line = "$kind ${r.method} ${r.scheme}://${r.authority}${r.path}"
+    if r.protocol != "" { line = "$line (${r.protocol})" }
+    for i in 0..r.fields.len() {
+        let (name, value) = (std.text.from_utf8_lossy(r.fields.name_at(i)), std.text.from_utf8_lossy(r.fields.value_at(i)))
+        line = "$line $name=$value"
+    }
+    if r.ended { line = "$line." }
+    line
+}
+
+priv fn site_take(mut site: Site, mut e: quic.Endpoint, what: Event) needs { quic.Native } fails { quic.Refusal } {
+    match what {
+        .Request { exchange, request } => {
+            site.log.push(shown("ask", request))
+            let fields = Fields.new()
+            if request.path == "/hold" { return }
+            if request.path == "/early" { return site.server.respond(mut e, exchange, 200, fields, true)? }
+            if request.path == "/abort" {
+                site.server.respond(mut e, exchange, 200, fields, false)?
+                let _ = site.server.write_body(mut e, exchange, "some of it")?
+                return site.server.abort(mut e, exchange)?
+            }
+            if request.path == "/hint" { site.server.respond(mut e, exchange, 103, fields, false)? }
+            let _ = try fields.add("Content-Type", "text/plain")
+            let _ = try fields.add("connection", "close")
+            site.server.respond(mut e, exchange, 200, fields, false)?
+            let big = if request.path == "/big" { quic.pattern(3_000_000, 7) } else { [] }
+            site.out.insert(exchange.stream, (move big, request.ended))
+            site_write(mut site, mut e, exchange)?
+        }
+        .Body { exchange } => {
+            let .Some((out, _)) = site.out.get_cloned(exchange.stream) else { return }
+            let block: [u8; 1000] = [0; 1000]
+            loop {
+                let read = site.server.read_body(mut e, exchange, mut block)?
+                out.append_copy(block[..read.bytes].to_vec())
+                site.out.insert(exchange.stream, (out.clone(), read.end == quic.End.Finished))
+                if read.end != quic.End.Open || read.bytes == 0 { break }
+            }
+            site_write(mut site, mut e, exchange)?
+        }
+        .Writable { exchange } => site_write(mut site, mut e, exchange)?
+        .Cut { exchange, code } => site.log.push("cut ${exchange.stream} $code")
+        .Session { exchange, request } => {
+            site.log.push(shown("session", request))
+            if request.path == "/later" { return site.sessions.push(exchange) }
+            if request.path != "/system/transport" { return site.server.respond(mut e, exchange, 404, Fields.new(), true)? }
+            site.sessions.push(exchange)
+            site.server.accept(mut e, exchange, Fields.new())?
+        }
+        .Stream { session, stream, change } => {
+            let from = "${session.stream}/$stream"
+            if change.opened { site.log.push("stream $from") }
+            if change.reset is .Some(code) { site.log.push("reset $from ${code_of_wire(code) ?? 0}") }
+            if change.stopped is .Some(code) { site.log.push("stopped $from ${code_of_wire(code) ?? 0}") }
+            if change.readable && change.reset is .None {
+                let bytes: Vec<u8> = []
+                let end = quic.drain(mut e, session.conn, stream, mut bytes)?
+                if !quic.is_bidirectional(stream) {
+                    let text = std.text.from_utf8_lossy(bytes)
+                    return site.log.push("said $from $text")
+                }
+                let _ = e.write(session.conn, stream, bytes)?
+                if end == quic.End.Finished { e.finish(session.conn, stream)? }
+            }
+        }
+        .Datagram { session, bytes } => site.server.send_datagram(mut e, session, bytes)?
+        .SessionClosed { session, code, reason } => site.log.push("left ${session.stream} $code $reason")
+        .Streams { .. } => {}
+        .Closed { ending, .. } => site.log.push("closed $ending")
+    }
+}
+
+/// Goes on with an answer: what is left of its body, and then the trailers its request had.
+priv fn site_write(mut site: Site, mut e: quic.Endpoint, x: Exchange) needs { quic.Native } fails { quic.Refusal } {
+    let .Some((out, last)) = site.out.get_cloned(x.stream) else { return }
+    let took = site.server.write_body(mut e, x, out)?
+    site.out.insert(x.stream, (out[took..].to_vec(), last))
+    if took < out.len() || !last { return }
+    let _ = site.out.remove(x.stream)
+    if site.server.trailers(x)? is .Some(trailers) { site.server.write_trailers(mut e, x, trailers)? } else { site.server.finish(mut e, x)? }
+}
+
+/// A frame of fields. Names and values go out as they are, whatever they are.
+priv fn head(fields: [(str, str)]) -> Vec<u8> {
+    let all = Fields.new()
+    for (name, value) in fields { push_field(mut all, name, value) }
+    let (block, out): (Vec<u8>, Vec<u8>) = ([], [])
+    encode_all(all, mut block)
+    push_frame(mut out, HEADERS, move block)
+    out
+}
+
+/// As `encode_fields`, but for the fields a connection of HTTP/1.1 has, which that one leaves out.
+priv fn encode_all(fields: Fields, mut out: Vec<u8>) {
+    out.append_copy([0, 0])
+    for i in 0..fields.len() { push_line(mut out, fields.name_at(i), fields.value_at(i)) }
+}
+
+priv fn ask(method: str, path: str) -> Vec<u8> {
+    head([(":method", method.clone()), (":scheme", "https"), (":authority", "localhost"), (":path", path.clone())])
+}
+
+priv fn ask_session(path: str) -> Vec<u8> {
+    head([(":method", "CONNECT"), (":protocol", "webtransport"), (":scheme", "https"), (":authority", "localhost"), (":path", path.clone())])
+}
+
+priv fn data(body: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    push_frame(mut out, DATA, body.to_vec())
+    out
+}
+
+priv fn joined_bytes(parts: Vec<Vec<u8>>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for part in parts { out.append_copy(part) }
+    out
+}
+
+/// Opens a stream of the client's and says `bytes` on it, and that this was all if `last`.
+priv fn say(mut web: Web, unidirectional: bool, bytes: [u8], last: bool) -> u64 needs { quic.Native } fails { quic.Refusal } {
+    let stream = web.w.client.open(web.w.at_client, unidirectional)?
+    say_on(mut web, stream, bytes, last)?
+    stream
+}
+
+priv fn say_on(mut web: Web, stream: u64, bytes: [u8], last: bool) needs { quic.Native } fails { quic.Refusal } {
+    let _ = web.w.client.write(web.w.at_client, stream, bytes)?
+    if last { web.w.client.finish(web.w.at_client, stream)? }
+}
+
+/// What came back on a stream, frame by frame: fields as text, and bodies as how much there was.
+priv fn answer_on(web: Web, stream: u64) -> str {
+    let bytes = web.heard.bytes.get_cloned(stream) ?? []
+    let line = ""
+    let body: u64 = 0
+    let at: u64 = 0
+    while at < bytes.len() && numbers_len(bytes[at..], 2) <= bytes.len() - at {
+        let kind = number_at(bytes, mut at)
+        let length = number_at(bytes, mut at)
+        if length > bytes.len() - at { return "$line torn" }
+        if kind == DATA { body += length }
+        if kind == HEADERS {
+            if body > 0 { line = "$line [$body]" }
+            body = 0
+            let fields = (try decode_fields(bytes[at..at + length], 1_000_000)).ok() ?? Fields.new()
+            for i in 0..fields.len() {
+                let (name, value) = (std.text.from_utf8_lossy(fields.name_at(i)), std.text.from_utf8_lossy(fields.value_at(i)))
+                line = "$line$name=$value "
+            }
+        }
+        at += length
+    }
+    if body > 0 { line = "$line[$body]" }
+    match web.heard.ends.get_cloned(stream) ?? quic.End.Open {
+        .Open => line
+        .Finished => "$line."
+        .Reset { code } => "$line!$code"
+    }
+}
+
+/// The bodies that came back on a stream.
+priv fn body_on(web: Web, stream: u64) -> Vec<u8> {
+    let bytes = web.heard.bytes.get_cloned(stream) ?? []
+    let body: Vec<u8> = []
+    let at: u64 = 0
+    while at < bytes.len() {
+        let kind = number_at(bytes, mut at)
+        let length = number_at(bytes, mut at)
+        if kind == DATA { body.append_copy(bytes[at..at + length].to_vec()) }
+        at += length
+    }
+    body
+}
+
+/// The code the server closed the connection with, if it did.
+priv fn closed_with(web: Web) -> Option<u64> {
+    match web.heard.ending {
+        .Some(.Application { code, .. }) => .Some(code)
+        _ => .None
+    }
+}

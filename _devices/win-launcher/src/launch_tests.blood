@@ -1,0 +1,62 @@
+namespace launcher
+
+/// Why these words are refused as a launch, or "" when they are one.
+priv fn refused_launch(parts: [str]) -> str {
+    try {
+        let _ = Launch.parse(words(parts))?
+        ""
+    } catch {
+        Refused { why } => why
+    }
+}
+
+test "takes the log, then the command" {
+    let launch = Launch.parse(words(["--log", r"C:\log\host.log", "--", r"C:\bin\intentic-host.exe", "run", "--foreground"]))?
+    assert is_word(launch.log, r"C:\log\host.log")
+    assert !launch.wait
+    assert is_word(launch.program, r"C:\bin\intentic-host.exe")
+    assert are(launch.arguments, ["run", "--foreground"])
+}
+
+// Not waiting is the default, and that is the whole difference between the two callers: an agent's Run entry wants this
+// process gone at once.
+test "waits only when asked" {
+    assert !Launch.parse(words(["--log", "/tmp/x.log", "--", "agent"]))?.wait
+    let waiting = Launch.parse(words(["--log", "/tmp/x.log", "--wait", "--", "cmd.exe", "/c", "run.cmd"]))?
+    assert waiting.wait
+    assert is_word(waiting.program, "cmd.exe")
+    assert are(waiting.arguments, ["/c", "run.cmd"])
+}
+
+// `--wait` is the launcher's before the separator; after it, it is the child's business.
+test "never reads the child's --wait as its own" {
+    let launch = Launch.parse(words(["--log", "/tmp/x.log", "--", "agent", "--wait"]))?
+    assert !launch.wait
+    assert are(launch.arguments, ["--wait"])
+}
+
+test "runs a program that takes no arguments" {
+    assert Launch.parse(words(["--log", "/tmp/x.log", "--", "mutagen"]))?.arguments.len() == 0
+}
+
+// Everything after the separator belongs to the child, including the words this program has flags for.
+test "hands the child its own flags as they are" {
+    let launch = Launch.parse(words(["--log", "/tmp/x.log", "--", "agent", "--log", "elsewhere", "--"]))?
+    assert are(launch.arguments, ["--log", "elsewhere", "--"])
+}
+
+// What a refusal says is read by desktop-automation, which knows a launcher without `--capture` by "expected --log
+// first".
+test "refuses a command line that could mean two things" {
+    // No log: the failure of a logon launch would have nowhere to be written.
+    assert refused_launch([r"C:\bin\intentic-host.exe", "run"]) == "expected --log first. $LAUNCH_USAGE"
+    assert refused_launch([]) == "expected --log first. $LAUNCH_USAGE"
+    assert refused_launch(["--log"]) == "--log needs a path. $LAUNCH_USAGE"
+    assert refused_launch(["--log", ""]) == "--log needs a path. $LAUNCH_USAGE"
+    // No separator: `--log x agent` reads as an agent named by a flag's value.
+    assert refused_launch(["--log", "/tmp/x.log", "agent"]) == "expected -- between the launcher's own flags and the program. $LAUNCH_USAGE"
+    assert refused_launch(["--log", "/tmp/x.log", "--wait"]) == "expected -- between the launcher's own flags and the program. $LAUNCH_USAGE"
+    // Nothing to run.
+    assert refused_launch(["--log", "/tmp/x.log", "--"]) == "nothing to run after --. $LAUNCH_USAGE"
+    assert refused_launch(["--log", "/tmp/x.log", "--wait", "--"]) == "nothing to run after --. $LAUNCH_USAGE"
+}

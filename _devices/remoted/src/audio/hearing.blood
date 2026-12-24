@@ -1,0 +1,598 @@
+/// `GET /audio/sources` and `GET /audio/stream`, as `schemas/device-audio.ts` has them, and the captures they read.
+///
+/// There is one capture for each source (and for each program left out of `output`), shared by every stream of every uplink:
+/// opened for the first, closed as the last ends, and listed in the status while it runs, so that the person at the computer
+/// is shown who listens. A stream that falls a second behind loses its oldest packets and hears `overrun`. It hears a tick
+/// after every second of nothing, `paused` and `resumed` around the person's pause, and `end` when the switch goes off
+/// (`revoked`), the source goes (`lost`) or remoted stops (`shutdown`). Its device is closed then whether it reads that or
+/// not.
+namespace remoted.audio.hearing
+
+/// How far a stream may fall behind before its oldest packets are dropped: a second of sound.
+const QUEUE_PACKETS: u64 = 50
+
+/// How long a stream may send nothing before it says it lives.
+priv const TICK_EVERY: u64 = 1_000_000_000
+
+/// What the loop itself holds of a stream that is not read, about two seconds of stereo.
+priv const HELD: u64 = 16 * 1024
+
+/// A stream whose sandbox takes nothing at all for this long is over: a microphone is not kept open for it.
+const UNREAD_PATIENCE: u64 = 60_000_000_000
+
+/// How long the last frame may take to be read.
+priv const LAST_PATIENCE: u64 = 10_000_000_000
+
+/// Streams read at once, and the sources captured for them.
+const MAX_STREAMS: u64 = 64
+const MAX_CAPTURES: u64 = 32
+
+/// Words that wait beside the packets (a pause, a new device). More than anyone's who reads.
+priv const WORDS: u64 = 256
+
+priv const HERE: str = "remoted::audio::route"
+
+pub struct Hearing {
+    captures: Vec<Capture> = []
+    /// Each capture's line to its thread, at the same place.
+    lines: Vec<remoted.line.Wisher<remoted.audio.capture.Said>>
+    streams: Vec<Stream> = []
+    /// Who waits to hear what sources there are.
+    asking: Vec<Asking> = []
+    is_paused: bool = false
+}
+
+pub fn Hearing.new() -> Hearing { Hearing { lines: Vec.new_linear<remoted.line.Wisher<remoted.audio.capture.Said>>() } }
+
+/// Closes whatever is still open.
+pub fn Hearing.release(move h: Hearing) {
+    let Hearing { lines, .. } = move h
+    Vec.drain_with(move lines) { move line =>
+        line.want(remoted.line.Wish { is_over: true })
+        line.release()
+    }
+}
+
+priv enum State {
+    /// Its thread opens the source.
+    Opening
+    Open
+    /// Nobody reads it any more, or it broke: the thread closes the source.
+    Ending
+}
+
+/// One source being captured.
+struct Capture { number: u64, key: remoted.audio.Key, label: str = "", since: u64, state: State = State.Opening }
+
+priv struct Asking { stream: reactor.Stream, uplink: u64 }
+
+/// What waits to be sent.
+priv enum Word { Frame { bytes: std.bytes.Bytes }, Sound { at: u64, data: Vec<u8> } }
+
+/// One stream being read.
+struct Stream {
+    number: u64
+    stream: reactor.Stream
+    /// The uplink it came down, by its number and by its id.
+    call: u64
+    uplink: str
+    key: remoted.audio.Key
+    channels: u8
+    since: u64
+    /// The capture it reads. None while the source's last capture still closes, and once this stream has ended.
+    capture: Option<u64> = Option.None
+    timer: reactor.Timer
+    is_answered: bool = false
+    /// Its last frame waits or is sent.
+    is_over: bool = false
+    is_finished: bool = false
+    out: Outbox
+}
+
+/// What a stream is still to send.
+struct Outbox {
+    words: std.VecDeque<Word> = std.VecDeque.new<Word>()
+    /// How many of them are sound, and how much went unsent because there were too many.
+    packets: u64 = 0
+    dropped_ms: u64 = 0
+    seq: u64 = 0
+    /// The frame on its way, and how much of it is gone.
+    frame: std.bytes.Bytes
+    gone: u64 = 0
+    /// When a frame was last made, on the loop's clock.
+    said_at: u64 = 0
+}
+
+fn Outbox.new() -> Outbox { Outbox { frame: std.bytes.Bytes.new() } }
+
+/// What a stream asked for, read off its query.
+@derive(Eq, Show)
+struct Asked { key: remoted.audio.Key, channels: u8 }
+
+/// A query refused.
+@derive(Eq, Show)
+priv struct Bad { status: u16, words: str }
+
+/// A query value with the two escapes a client's URL encoder writes into this grammar undone: `%3A` in `app:<pid>`, `%2C` in
+/// an `exclude` list. Nothing else in a source id, a channel count or a process list is ever escaped.
+priv fn unescaped(value: str) -> str {
+    let plain: str = std.text.replace(std.text.replace(value, "%3A", ":"), "%3a", ":")
+    std.text.replace(std.text.replace(plain, "%2C", ","), "%2c", ",")
+}
+
+fn asked(query: str) -> std.Result<Asked, Bad> {
+    let .Some(source) = remoted.audio.SourceId.parse(unescaped(remoted.http.param(query, "source") ?? "")) else {
+        return .Err(Bad { status: 404, words: "no such source: `output`, `mic`, `output:<endpoint>`, `mic:<endpoint>` or `app:<pid>`" })
+    }
+    let asked_channels: str = remoted.http.param(query, "channels") ?? "1"
+    if asked_channels != "1" && asked_channels != "2" {
+        return .Err(Bad { status: 400, words: "channels is 1 or 2, not ${std.text.fmt_quoted(asked_channels)}" })
+    }
+    let channels: u8 = if asked_channels == "2" { 2 } else { 1 }
+    let list: str = unescaped(remoted.http.param(query, "exclude") ?? "")
+    if list.is_empty() { return .Ok(Asked { key: remoted.audio.Key { source }, channels }) }
+    if source != .Output { return .Err(Bad { status: 400, words: "only `output` leaves programs out" }) }
+    let programs: Vec<u32> = []
+    for one in list.split(",") {
+        let pid: Option<u32> = try std.num.parse_u32(one)
+        if pid is .Some(id) && id > 0 { programs.push(id) } else {
+            return .Err(Bad { status: 400, words: "exclude is a list of process ids, not ${std.text.fmt_quoted(list)}" })
+        }
+    }
+    // WASAPI's process loopback leaves out one process tree; none here leaves out more.
+    if programs.len() > 1 { return .Err(Bad { status: 501, words: "one program at most can be left out of what this computer plays" }) }
+    .Ok(Asked { key: remoted.audio.Key { source, exclude: .Some(programs[0]) }, channels })
+}
+
+/// `GET /audio/stream`: 200 and a body of frames until either end closes, or why not.
+pub fn listen(mut d: remoted.daemon.Daemon, stream: reactor.Stream, request: remoted.http.Asked) needs { std.sys.Clock, std.Log } {
+    let wanted: Asked = match asked(request.query) {
+        .Ok(wanted) => wanted,
+        .Err(bad) => return remoted.http.refuse(mut d, stream, bad.status, bad.words),
+    }
+    let .Some(.Call { uplink: call }) = d.l.name_of(stream) else { return }
+    if d.is_leaving || d.access.uplink(request.uplink) is .None { return remoted.http.refuse(mut d, stream, 503, remoted.http.CLOSING) }
+    let switch: remoted.audio.Switch = wanted.key.source.kind().switch()
+    if !switch.is_on(d.access.allow(request.uplink)) { return switched_off(mut d, stream, switch) }
+    if !remoted.audio.is_here() { return remoted.http.refuse(mut d, stream, 501, "intentic-remoted hears no sound on ${remoted.audio.system()}") }
+    if d.features.hearing.streams.len() >= MAX_STREAMS { return remoted.http.refuse(mut d, stream, 503, "this computer is heard by as many streams as it serves at once") }
+    let number: u64 = d.number()
+    let timer: reactor.Timer = d.l.timer(.Feature { which: .Sound, number })
+    d.l.rename(stream, .Feature { which: .Sound, number })
+    d.features.hearing.streams.push(Stream {
+        number, stream, call, uplink: request.uplink.clone(), key: wanted.key, channels: wanted.channels,
+        since: remoted.token.now_ms(), timer, out: Outbox.new(),
+    })
+    seat(mut d, d.features.hearing.streams.len() - 1)
+}
+
+/// Refuses for a switch that is off, and names it.
+fn switched_off(mut d: remoted.daemon.Daemon, stream: reactor.Stream, switch: remoted.audio.Switch) {
+    let words: str = "\"${switch.title()}\" is switched off for this sandbox on this computer"
+    let _ = remoted.http.answer(mut d, stream, 403, jsonx.object([("error", .Str(words)), ("switch", .Str(switch.name()))]))
+}
+
+/// Gives the stream a place on its source's capture, starting one when none runs. While the last one still closes the source
+/// it waits for that.
+priv fn seat(mut d: remoted.daemon.Daemon, i: u64) needs { std.sys.Clock, std.Log } {
+    let key: remoted.audio.Key = d.features.hearing.streams[i].key.clone()
+    for k in 0..d.features.hearing.captures.len() {
+        if d.features.hearing.captures[k].key != key { continue }
+        let number: u64 = d.features.hearing.captures[k].number
+        match d.features.hearing.captures[k].state {
+            .Ending => return,
+            .Opening => { d.features.hearing.streams[i].capture = .Some(number) },
+            .Open => {
+                d.features.hearing.streams[i].capture = .Some(number)
+                begin(mut d, i, k)
+                publish(mut d, k)
+            },
+        }
+        return d.features.hearing.follow(k)
+    }
+    if d.features.hearing.captures.len() >= MAX_CAPTURES { return turn_away(mut d, i, 503, "this computer captures as many sources as it can at once") }
+    let number: u64 = d.number()
+    d.features.hearing.streams[i].capture = .Some(number)
+    let (wisher, worker) = remoted.line.new<remoted.audio.capture.Said>(remoted.line.Wish { is_paused: d.features.hearing.is_paused })
+    d.features.hearing.captures.push(Capture { number, key: key.clone(), since: remoted.token.now_ms() })
+    d.features.hearing.lines.push(move wisher)
+    d.features.hearing.follow(d.features.hearing.captures.len() - 1)
+    let duty: remoted.audio.capture.Duty = remoted.audio.capture.Duty.new(number, key, move worker, d.l.post())
+    if !d.features.crew.give(remoted.crew.Order.hear(move duty)) {
+        let _ = forget(mut d, d.features.hearing.captures.len() - 1)
+        turn_away(mut d, i, 503, "the capture did not open: too much waits to be started")
+    }
+}
+
+/// Refuses a stream that was not answered yet, whose connection may then ask for something else.
+priv fn turn_away(mut d: remoted.daemon.Daemon, i: u64, status: u16, words: str) {
+    let (stream, _) = let_go(mut d, i)
+    remoted.http.refuse(mut d, stream, status, words)
+}
+
+/// Takes the stream out of the list. What it is called again is an HTTP connection.
+priv fn let_go(mut d: remoted.daemon.Daemon, i: u64) -> (reactor.Stream, Option<u64>) {
+    let stream: reactor.Stream = d.features.hearing.streams[i].stream
+    let read: Option<u64> = d.features.hearing.streams[i].capture
+    d.l.forget(d.features.hearing.streams[i].timer)
+    d.l.rename(stream, .Call { uplink: d.features.hearing.streams[i].call })
+    d.l.idle_after(stream, 0)
+    let _ = try d.features.hearing.streams.remove(i)
+    (stream, read)
+}
+
+/// Tells the capture's thread what its streams need of it now.
+priv fn Hearing.follow(mut h: Hearing, k: u64) {
+    let wish: remoted.line.Wish = remoted.line.Wish { is_paused: h.is_paused, is_over: true }
+    for one in h.streams {
+        if one.capture == .Some(h.captures[k].number) {
+            wish.is_over = false
+            wish.add(one.channels)
+        }
+    }
+    if wish.is_over { h.captures[k].state = .Ending }
+    h.lines[k].want(wish)
+}
+
+/// The capture as the status lists it.
+priv fn publish(mut d: remoted.daemon.Daemon, k: u64) {
+    let number: u64 = d.features.hearing.captures[k].number
+    let readers: Vec<remoted.status.Reader> = [
+        remoted.status.Reader { uplink: "${one.uplink}", since: one.since } for one in d.features.hearing.streams if one.capture == .Some(number)
+    ]
+    let source: str = d.features.hearing.captures[k].key.source.text()
+    d.status.set_listening(d.features.hearing.captures[k].key.text(), .Some(remoted.status.Listening {
+        source, label: d.features.hearing.captures[k].label.clone(), since: d.features.hearing.captures[k].since, readers,
+    }))
+}
+
+/// Takes the capture out of the list and of the status.
+priv fn forget(mut d: remoted.daemon.Daemon, k: u64) -> remoted.audio.Key {
+    let key: remoted.audio.Key = d.features.hearing.captures[k].key.clone()
+    let _ = try d.features.hearing.captures.remove(k)
+    let line: std.Result<remoted.line.Wisher<remoted.audio.capture.Said>, std.NotFound> = try d.features.hearing.lines.remove(k)
+    match move line {
+        .Ok(one) => one.release(),
+        .Err(_) => {},
+    }
+    d.status.set_listening(key.text(), .None)
+    key
+}
+
+/// The stream is answered: its source is open.
+priv fn begin(mut d: remoted.daemon.Daemon, i: u64, k: u64) needs { std.sys.Clock, std.Log } {
+    let label: str = d.features.hearing.captures[k].label.clone()
+    let is_paused: bool = d.features.hearing.is_paused
+    d.features.hearing.streams[i].begin(mut d.l, label, is_paused)
+}
+
+priv fn Stream.begin(mut s: Stream, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, label: str, is_paused: bool) needs { std.sys.Clock, std.Log } {
+    let response: reactor.http1.Response = reactor.http1.Response.new(200)
+    response.headers.append("content-type", remoted.audio.frames.CONTENT_TYPE)
+    response.headers.append("cache-control", "no-store")
+    response.body = .Streamed
+    s.is_answered = true
+    // False when the client has left: `Closed` comes.
+    if !l.respond(s.stream, response) { return }
+    l.resize(s.stream, HELD)
+    let source: str = s.key.source.text()
+    remoted.log.info(HERE, "uplink ${s.uplink}: hearing $source (${s.channels} channel${if s.channels == 1 { "" } else { "s" }})")
+    let hello: std.bytes.Bytes = std.bytes.Bytes.new()
+    remoted.audio.frames.hello(remoted.audio.frames.Hello { channels: s.channels, source, label: label.clone(), clock: remoted.audio.frames.clock() }, mut hello)
+    s.out.words.push_back(.Frame { bytes: hello })
+    if is_paused { s.out.tell(.Paused) }
+    s.breathe(mut l, is_paused)
+    s.pump(mut l)
+}
+
+/// Its ticks, and how long it may stand still: neither while the person has paused.
+priv fn Stream.breathe(mut s: Stream, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, is_paused: bool) {
+    if is_paused { l.disarm(s.timer) } else { l.arm(s.timer, TICK_EVERY) }
+    l.idle_after(s.stream, if is_paused { 0 } else { UNREAD_PATIENCE })
+}
+
+/// The last frame it will send. The sound before it that was not sent yet still is.
+priv fn Stream.end(mut s: Stream, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, end: remoted.audio.frames.End) {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    remoted.audio.frames.end(end, mut bytes)
+    s.out.words.push_back(.Frame { bytes })
+    s.capture = .None
+    s.is_over = true
+    l.disarm(s.timer)
+    l.idle_after(s.stream, LAST_PATIENCE)
+    s.pump(mut l)
+}
+
+/// Sends what waits, as far as there is room.
+priv fn Stream.pump(mut s: Stream, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) {
+    loop {
+        let frame: [u8] = s.out.frame
+        if s.out.gone < frame.len() {
+            s.out.gone += l.write(s.stream, frame[s.out.gone..])
+            if s.out.gone < s.out.frame.len() { return }
+        }
+        s.out.frame.clear()
+        s.out.gone = 0
+        if !s.out.next(l.now()) { break }
+    }
+    if s.is_over && !s.is_finished {
+        s.is_finished = true
+        l.finish(s.stream)
+    }
+}
+
+/// A second without a frame is said, unless one still waits to be read.
+priv fn Stream.tick(mut s: Stream, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) needs { std.sys.Clock } {
+    let quiet: u64 = l.now().saturating_sub(s.out.said_at)
+    if quiet >= TICK_EVERY && s.out.frame.is_empty() {
+        remoted.audio.frames.tick(std.sys.Clock.now(), mut s.out.frame)
+        s.out.said_at = l.now()
+        s.pump(mut l)
+    }
+    l.arm(s.timer, TICK_EVERY - std.num.min(l.now().saturating_sub(s.out.said_at), TICK_EVERY - 1_000_000))
+}
+
+priv fn Outbox.tell(mut o: Outbox, event: remoted.audio.frames.Event) {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    remoted.audio.frames.event(event, mut bytes)
+    o.words.push_back(.Frame { bytes })
+}
+
+/// A packet waits its turn, and the oldest goes when a second of them does.
+fn Outbox.push(mut o: Outbox, at: u64, data: [u8]) {
+    if o.packets >= QUEUE_PACKETS { o.drop_oldest() }
+    o.words.push_back(.Sound { at, data: data.to_vec() })
+    o.packets += 1
+}
+
+priv fn Outbox.drop_oldest(mut o: Outbox) {
+    // What is not sound waits on, in its place: there is little of it.
+    let is_dropped: bool = false
+    for _ in 0..o.words.len() {
+        let .Some(word) = o.words.pop_front() else { return }
+        if !is_dropped && word is .Sound { .. } {
+            is_dropped = true
+            o.packets -= 1
+            o.dropped_ms += remoted.audio.frames.FRAME_MS.to_u64()
+        } else {
+            o.words.push_back(word)
+        }
+    }
+}
+
+/// Makes the next frame. False when nothing waits.
+fn Outbox.next(mut o: Outbox, now: u64) -> bool {
+    if o.dropped_ms > 0 {
+        remoted.audio.frames.event(.Overrun { dropped_ms: o.dropped_ms }, mut o.frame)
+        o.dropped_ms = 0
+    } else {
+        let .Some(word) = o.words.pop_front() else { return false }
+        match word {
+            .Frame { bytes } => o.frame.push_bytes(bytes),
+            .Sound { at, data } => {
+                remoted.audio.frames.audio(o.seq, at, data, mut o.frame)
+                o.seq += 1
+                o.packets -= 1
+            },
+        }
+    }
+    o.said_at = now
+    true
+}
+
+/// What was captured before the pause and not sent yet is dropped.
+priv fn Outbox.pause(mut o: Outbox, is_paused: bool) {
+    for _ in 0..o.words.len() { if o.words.pop_front() is .Some(word) && word is .Frame { .. } { o.words.push_back(word) } }
+    o.packets = 0
+    o.dropped_ms = 0
+    o.tell(if is_paused { .Paused } else { .Resumed })
+}
+
+fn find(d: remoted.daemon.Daemon, number: u64) -> Option<u64> { d.features.hearing.streams.find_index({ one => one.number == number }) }
+
+/// Something happened to a stream, or its timer rang.
+pub fn on(mut d: remoted.daemon.Daemon, number: u64, event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) needs { std.sys.Clock, std.Log } {
+    let .Some(i) = find(d, number) else { return }
+    match event {
+        .Writable { .. } => d.features.hearing.streams[i].pump(mut d.l),
+        .Rang { .. } => if !d.features.hearing.is_paused { d.features.hearing.streams[i].tick(mut d.l) },
+        // A request with a body, which means nothing here.
+        .Readable { stream, .. } => d.l.skip(stream, d.l.input(stream).len()),
+        .Exchanged { stream, .. } => {
+            let _ = d.calls.remove(stream)
+            // The connection may be asked for something else.
+            d.l.resize(stream, 64 * 1024)
+            leave(mut d, i, "")
+        },
+        .Closed { stream, .. } => {
+            let _ = d.calls.remove(stream)
+            leave(mut d, i, "the sandbox stopped reading")
+        },
+        _ => {},
+    }
+}
+
+/// The stream is over, and its capture with the last of them.
+priv fn leave(mut d: remoted.daemon.Daemon, i: u64, why: str) needs { std.sys.Clock, std.Log } {
+    if !d.features.hearing.streams[i].is_over && d.features.hearing.streams[i].is_answered {
+        say_stopped(d.features.hearing.streams[i], why)
+    }
+    let (_, read) = let_go(mut d, i)
+    if read is .Some(number) { settle(mut d, number) }
+}
+
+priv fn say_stopped(s: Stream, why: str) needs { std.Log } {
+    remoted.log.info(HERE, "uplink ${s.uplink}: stopped hearing ${s.key.source.text()}: $why")
+}
+
+/// Fewer or other streams read this capture now.
+priv fn settle(mut d: remoted.daemon.Daemon, number: u64) {
+    let .Some(k) = d.features.hearing.captures.find_index({ one => one.number == number }) else { return }
+    d.features.hearing.follow(k)
+    if d.features.hearing.captures[k].label != "" { publish(mut d, k) }
+}
+
+/// A capture's thread has something to say.
+pub fn on_heard(mut d: remoted.daemon.Daemon, number: u64) needs { std.sys.Clock, std.Log } {
+    let .Some(k) = d.features.hearing.captures.find_index({ one => one.number == number }) else { return }
+    let is_paused: bool = d.features.hearing.is_paused
+    let is_closed: bool = false
+    for word in d.features.hearing.lines[k].hear() {
+        match word {
+            .Opened { label } => {
+                d.features.hearing.captures[k].label = label.clone()
+                // Unless everybody has left meanwhile.
+                if d.features.hearing.captures[k].state is .Opening { d.features.hearing.captures[k].state = .Open }
+                publish(mut d, k)
+                for i in readers_of(d, number) { begin(mut d, i, k) }
+            },
+            .Refused { why } => {
+                let ones: Vec<u64> = readers_of(d, number)
+                // From the last on: each leaves the list.
+                for n in 0..ones.len() { turn_away(mut d, ones[ones.len() - 1 - n], why.status(), why.words()) }
+            },
+            .Sound { packet } => if !is_paused {
+                for one in mut d.features.hearing.streams {
+                    if one.capture == .Some(number) && one.channels == packet.channels { one.out.push(packet.at, packet.data) }
+                }
+            },
+            .Lost { ms } => tell_all(mut d, number, .Overrun { dropped_ms: ms }),
+            .Renamed { label } => {
+                d.features.hearing.captures[k].label = label.clone()
+                publish(mut d, k)
+                tell_all(mut d, number, .DeviceChanged { label: label.clone() })
+            },
+            .Ended { end } => {
+                d.features.hearing.captures[k].state = .Ending
+                let why: str = if end.reason is .Lost { "the source went away" } else { "capture failed" }
+                for i in readers_of(d, number) {
+                    say_stopped(d.features.hearing.streams[i], why)
+                    d.features.hearing.streams[i].end(mut d.l, end)
+                }
+            },
+            .Closed => { is_closed = true },
+        }
+    }
+    for i in readers_of(d, number) { d.features.hearing.streams[i].pump(mut d.l) }
+    if is_closed {
+        let key: remoted.audio.Key = forget(mut d, k)
+        // Whoever asked for the source while it closed.
+        let ones: Vec<u64> = [one.number for one in d.features.hearing.streams if one.waits_for(key)]
+        for one in ones { if find(d, one) is .Some(i) { seat(mut d, i) } }
+    }
+}
+
+priv fn Stream.waits_for(s: Stream, key: remoted.audio.Key) -> bool { s.capture is .None && !s.is_over && s.key == key }
+
+/// Where in the list this capture's streams are.
+priv fn readers_of(d: remoted.daemon.Daemon, number: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for i in 0..d.features.hearing.streams.len() { if d.features.hearing.streams[i].capture == .Some(number) { found.push(i) } }
+    found
+}
+
+/// While paused nothing is said but that.
+priv fn tell_all(mut d: remoted.daemon.Daemon, number: u64, event: remoted.audio.frames.Event) {
+    if d.features.hearing.is_paused { return }
+    for one in mut d.features.hearing.streams { if one.capture == .Some(number) && one.out.words.len() < WORDS { one.out.tell(event) } }
+}
+
+/// The configuration has changed: streams whose switch went off end, and a pause closes every source.
+pub fn on_configured(mut d: remoted.daemon.Daemon) needs { std.sys.Clock, std.Log } {
+    let i: u64 = 0
+    while i < d.features.hearing.streams.len() {
+        let switch: remoted.audio.Switch = d.features.hearing.streams[i].key.source.kind().switch()
+        if !d.features.hearing.streams[i].is_over && !switch.is_on(d.access.allow(d.features.hearing.streams[i].uplink)) {
+            if stop(mut d, i, .Revoked, "its switch was turned off") { continue }
+        }
+        i += 1
+    }
+    let is_paused: bool = d.access.config.paused
+    if is_paused == d.features.hearing.is_paused { return }
+    d.features.hearing.is_paused = is_paused
+    for one in mut d.features.hearing.streams {
+        if !one.is_answered || one.is_over { continue }
+        one.out.pause(is_paused)
+        one.breathe(mut d.l, is_paused)
+        one.pump(mut d.l)
+    }
+    for k in 0..d.features.hearing.captures.len() { d.features.hearing.follow(k) }
+}
+
+/// Ends the stream for `reason`, and its capture with the last. True when it left the list: it was not answered yet, and is
+/// refused.
+priv fn stop(mut d: remoted.daemon.Daemon, i: u64, reason: remoted.audio.frames.Reason, why: str) -> bool needs { std.sys.Clock, std.Log } {
+    let read: Option<u64> = d.features.hearing.streams[i].capture
+    let is_answered: bool = d.features.hearing.streams[i].is_answered
+    if is_answered {
+        say_stopped(d.features.hearing.streams[i], why)
+        d.features.hearing.streams[i].end(mut d.l, remoted.audio.frames.End { reason })
+    } else {
+        let switch: remoted.audio.Switch = d.features.hearing.streams[i].key.source.kind().switch()
+        let (stream, _) = let_go(mut d, i)
+        if reason is .Revoked { switched_off(mut d, stream, switch) } else { remoted.http.refuse(mut d, stream, 503, remoted.http.CLOSING) }
+    }
+    if read is .Some(number) { settle(mut d, number) }
+    !is_answered
+}
+
+/// remoted ends: every stream does, with `shutdown`.
+pub fn end(mut d: remoted.daemon.Daemon) needs { std.sys.Clock, std.Log } {
+    let i: u64 = 0
+    while i < d.features.hearing.streams.len() {
+        if d.features.hearing.streams[i].is_over || !stop(mut d, i, .Shutdown, "remoted is stopping") { i += 1 }
+    }
+}
+
+/// Whether every source is closed and every stream has read its last frame.
+pub fn is_over(d: remoted.daemon.Daemon) -> bool { d.features.hearing.captures.is_empty() && d.features.hearing.streams.is_empty() }
+
+/// Streams being read now of this source.
+fn Hearing.count(h: Hearing, source: remoted.audio.SourceId) -> u64 {
+    let count: u64 = 0
+    for one in h.streams { if one.capture is .Some(_) && one.key.source == source { count += 1 } }
+    count
+}
+
+/// `GET /audio/sources`: the default output and microphone, each output and microphone connected (the default among them
+/// said), and with `hearOutput` on the programs playing sound, each with whether it can be opened, whether this uplink may
+/// hear it, and how many streams of it are read now.
+pub fn sources(mut d: remoted.daemon.Daemon, stream: reactor.Stream) {
+    let .Some(.Call { uplink }) = d.l.name_of(stream) else { return }
+    d.features.hearing.asking.push(Asking { stream, uplink })
+    // One list answers everybody who asked before it came.
+    if d.features.hearing.asking.len() > 1 { return }
+    if !d.features.crew.give(remoted.crew.Order.sources(d.l.post())) {
+        d.features.hearing.asking.clear()
+        remoted.http.refuse(mut d, stream, 500, "listing the sound sources failed: too much waits to be started")
+    }
+}
+
+/// The list has come.
+pub fn on_sources(mut d: remoted.daemon.Daemon, listed: [remoted.audio.Listed]) {
+    for one in std.mem.take(mut d.features.hearing.asking) {
+        let allow: remoted.config.Allow = d.access.allow(d.uplink_id(one.uplink) ?? "")
+        let entries: Vec<std.json.Value> = []
+        for source in listed {
+            if source.id.kind() is .App && !allow.hear_output { continue }
+            entries.push(entry(source, allow, d.features.hearing.count(source.id)))
+        }
+        let _ = remoted.http.answer(mut d, one.stream, 200, jsonx.object([("sources", jsonx.to_value(entries))]))
+    }
+}
+
+fn entry(source: remoted.audio.Listed, allow: remoted.config.Allow, listeners: u64) -> std.json.Value {
+    let kind: remoted.audio.Kind = source.id.kind()
+    let fields: Vec<(str, std.json.Value)> = [("available", .Bool(source.reason is .None))]
+    if source.id.endpoint() is .Some(endpoint) { fields.push(("endpoint", .Str(endpoint))) }
+    fields.push(("granted", .Bool(kind.switch().is_on(allow))))
+    fields.push(("id", .Str(source.id.text())))
+    if source.id.endpoint() is .Some(_) { fields.push(("isDefault", .Bool(source.is_default))) }
+    fields.push(("kind", jsonx.to_value(kind)))
+    fields.push(("label", .Str(source.label.clone())))
+    fields.push(("listeners", .from_u64(listeners)))
+    if source.id is .App { pid } { fields.push(("pid", .from_u64(pid.to_u64()))) }
+    if source.process is .Some(process) { fields.push(("process", .Str(process.clone()))) }
+    if source.reason is .Some(reason) { fields.push(("reason", .Str(reason.clone()))) }
+    jsonx.object(fields)
+}

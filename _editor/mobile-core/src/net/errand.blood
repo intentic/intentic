@@ -1,0 +1,46 @@
+/// Work that goes on by itself until somebody ends it: following a sandbox, a conversation, the other sandboxes' counts.
+namespace mobile.net
+
+/// A hold on such work. Whoever has one can end it or have it look again; the work waits through its own.
+pub struct Errand {
+    /// Ends its requests.
+    cancel: fetch.Cancel
+    /// Holds one ring until somebody waits for it. Closed when the errand has ended.
+    bell: std.sync.Shared<std.sync.Channel<()>>
+}
+
+pub enum Woken {
+    /// It should look again at what it waits for.
+    Rung
+    /// The time has passed.
+    Late
+    /// It should end, and say and keep nothing more.
+    Ended
+}
+
+pub fn Errand.new() -> Errand { Errand { cancel: fetch.Cancel.new(), bell: std.sync.Shared.new(std.sync.Channel.new<()>(1)) } }
+
+pub fn Errand.share(errand: Errand) -> Errand { Errand { cancel: errand.cancel.share(), bell: errand.bell.share() } }
+
+pub fn Errand.release(move errand: Errand) {
+    let Errand { cancel, bell } = move errand
+    cancel.release()
+    std.sync.Shared.release_with(move bell) { move bell => std.sync.Channel.release(move bell) }
+}
+
+/// Has it look again, now or when it next waits.
+pub fn Errand.ring(errand: Errand) { let _ = std.sync.Shared.with(errand.bell) { bell => bell.try_send(()).is_ok() } }
+
+/// Ends what it waits for, on the network or on time.
+pub fn Errand.end(errand: Errand) {
+    errand.cancel.cancel()
+    std.sync.Shared.with(errand.bell) { bell => bell.close() }
+}
+
+pub fn Errand.is_over(errand: Errand) -> bool { errand.cancel.is_cancelled() }
+
+/// Waits for a ring, for `most` nanoseconds.
+pub fn Errand.wait(errand: Errand, most: u64) -> Woken {
+    let rung = std.sync.Shared.with(errand.bell) { bell => bell.recv_timeout(most).is_ok() }
+    if errand.is_over() { .Ended } else if rung { .Rung } else { .Late }
+}

@@ -1,0 +1,95 @@
+/// Where an answer sends a request, and what goes along.
+namespace fetch
+
+fn moved(code: u16, location: str) -> Step { say("HTTP/1.1 $code Moved\r\nLocation: $location\r\nContent-Length: 4\r\n\r\ngone") }
+
+test "a redirect is followed on the same connection, and its url is the answer's" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let (answer, heard) = ask([.Hear, moved(302, "/b?c"), .Hear, moved(301, "d"), .Hear, ok("there")]) { base =>
+                Request { headers: [("Authorization", "Bearer t"), ("Cookie", "a=b")], ..get("$base/a/") }
+            }?
+            let there = answer?
+            assert there.text() == "there"
+            assert there.head.url.ends_with("/d")
+            assert heard.len() == 3
+            assert heard[1].starts_with("GET /b?c ") && heard[2].starts_with("GET /d ")
+            // It is the same server, so it may know who asks.
+            for one in heard { assert one.contains("\r\nauthorization: Bearer t\r\n") && one.contains("\r\ncookie: a=b\r\n") }
+        }
+    }
+}
+
+test "what identifies the caller does not go along to another server" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let (inner, outer) = with_server(Script { connections: [[.Hear, ok("there")]] }) { other =>
+                try with_server(Script { connections: [[.Hear, moved(302, "$other/x")]] }) { base =>
+                    try call(Request { headers: [("Authorization", "Bearer t"), ("COOKIE", "a=b"), ("Host", "me"), ("X", "y")], ..get(base) }, 100)
+                }
+            }?
+            let (answer, first) = inner?
+            assert answer?.text() == "there"
+            assert first[0].contains("Bearer t") && first[0].contains("a=b") && first[0].contains("host: me\r\n")
+            assert outer[0].contains("x: y\r\n") && outer[0].contains("host: localhost:")
+            for gone in ["Bearer", "a=b", "host: me"] { assert !outer[0].contains(gone) }
+        }
+    }
+}
+
+test "any certificate will do only for the host that was asked, not for one it sends to" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        let issued = awslc.self_signed(["localhost"], awslc.IssueOptions {})?
+        provide { Http.Live(Options {}) } {
+            // The same server under two names, on another port than the first.
+            for (name, stands) in [("//localhost:", true), ("//127.0.0.1:", false)] {
+                let there = Script { connections: [[.Hear, ok("there")]], secret: .Some(issued.clone()) }
+                let (inner, _) = with_server(there) { other =>
+                    let next = other.replace("//localhost:", name)
+                    let first = Script { connections: [[.Hear, moved(302, next)]], secret: .Some(issued.clone()) }
+                    try with_server(first) { base => try call(Request { verify: .Anyone, ..get(base) }, 100) }
+                }?
+                let (answer, _) = inner?
+                if stands { assert answer?.text() == "there" } else { assert answer.err() is .Some(.Tls(.Certificate(_, _))) }
+            }
+        }
+    }
+}
+
+test "a posted body is dropped or sent again, as the status says" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            for code in [301u16, 302, 303] {
+                let (answer, heard) = ask([.Hear, moved(code, "/b"), .Hear, ok("there")]) { base => Request { limits: brief(), ..json("$base/a", "{}") } }?
+                assert answer?.text() == "there"
+                assert heard[1].starts_with("GET /b ")
+                assert !heard[1].contains("content-")
+            }
+            for code in [307u16, 308] {
+                let (answer, heard) = ask([.Hear, moved(code, "/b"), .Hear, ok("there")]) { base => Request { limits: brief(), ..json("$base/a", "{}") } }?
+                assert answer?.text() == "there"
+                assert heard[1].starts_with("POST /b ")
+                assert heard[1].ends_with("\r\n\r\n{}")
+            }
+            let (answer, _) = ask([.Hear, say("HTTP/1.1 303 See\r\nLocation: /b\r\nContent-Length: 4\r\n\r\n"), .Hear, say("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n")]) { base => Request { method: .Head, ..get(base) } }?
+            assert answer?.body.len() == 0
+        }
+    }
+}
+
+test "redirects have an end" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let (answer, heard) = ask([.Hear, moved(302, "/1"), .Hear, moved(302, "/2"), .Hear, moved(302, "/3")]) { base => Request { redirects: 2, ..get(base) } }?
+            assert answer.err() == .Some(.TooManyRedirects)
+            assert heard.len() == 3
+            // None is asked for, or none is given: the redirect is the answer.
+            let (itself, _) = ask([.Hear, moved(302, "/1")]) { base => Request { redirects: 0, ..get(base) } }?
+            assert itself?.text() == "gone"
+            let (nowhere, _) = ask([.Hear, say("HTTP/1.1 302 Found\r\n\r\n")]) { base => get(base) }?
+            assert nowhere?.head.status == 302
+            for bad in ["ftp://localhost/", "http://"] { assert ask([.Hear, moved(302, bad)]) { base => get(base) }?.0.err() is .Some(.BadUrl(_)) }
+            assert ask([.Hear, moved(302, "/a b")]) { base => get(base) }?.0.err() is .Some(.Protocol(_))
+        }
+    }
+}

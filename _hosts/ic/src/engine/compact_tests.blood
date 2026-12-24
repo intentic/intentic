@@ -1,0 +1,99 @@
+namespace ic.engine.compact
+
+test "compaction skips small estimates unless forced" {
+    assert too_little(MIN_RECLAIM_BYTES - 1, false)
+    assert !too_little(MIN_RECLAIM_BYTES, false)
+    assert !too_little(0, true)
+    assert estimated_reclaim(400, 65) == 335
+    assert estimated_reclaim(65, 400) == 0
+}
+
+test "diskpart script selects read only compaction and detaches" {
+    assert diskpart_script(r"C:\data\ext4.vhdx")
+        == "select vdisk file=\"C:\\data\\ext4.vhdx\"\r\nattach vdisk readonly\r\ncompact vdisk\r\ndetach vdisk\r\nexit\r\n"
+}
+
+test "a trim names fstrim by its full path" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("wsl.exe", bounded.said("/: 1 GiB (1073741824 bytes) trimmed\n"))
+        assert fstrim_said("intentic-engine", std.time.seconds(5)) is .Said
+        assert bounded.Script.lines() == ["wsl.exe -d intentic-engine -u root --exec /sbin/fstrim -v /"]
+    }
+}
+
+test "success requires diskpart compaction confirmation" {
+    assert diskpart_succeeded("The virtual disk was successfully compacted.")
+    assert diskpart_succeeded("SUCCESSFULLY COMPACTED")
+    assert !diskpart_succeeded("There is no need to compact the virtual disk.")
+}
+
+test "guest usage uses df used column not the nonroot available count" {
+    let df = "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/sdd 1000000 420000 530000 45% /var/lib/docker\n"
+    assert parse_guest_used(df) == .Some(420_000 * 1024)
+    assert parse_guest_used("df returned no data") == .None
+    assert parse_guest_used("/dev/sdd 1 18014398509481984 3 4% /") == .None
+}
+
+test "the agents document has its names and its order" {
+    let report = Report {
+        guest_used_bytes: 1,
+        estimated_reclaim_bytes: 2,
+        before_vhdx_bytes: 3,
+        before_drive_free_bytes: 4,
+        drive: "C:",
+    }
+    assert jsonx.encode(report)
+        == r#"{"ok":true,"skipped":false,"reason":null,"guestUsedBytes":1,"estimatedReclaimBytes":2,"beforeVhdxBytes":3,"afterVhdxBytes":null,"beforeDriveFreeBytes":4,"afterDriveFreeBytes":null,"drive":"C:"}"#
+}
+
+/// Our engine, up, in front of a WSL that does as it is told, and then found by the turns in `answers`.
+priv fn engine(answers: [bool]) needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    ic.engine.fake.distros(["intentic-engine"], [])
+    for up in answers {
+        bounded.Script.on("docker version", if up { bounded.said("linux\n") } else { bounded.refused(1, "connection refused") })
+    }
+    bounded.Script.on("wsl.exe", bounded.said(""))
+    ic.engine.fake.keeper_runs()
+}
+
+const DISK: str = "/local/intentic-engine/ext4.vhdx"
+
+test "an engine stopped for its disk starts again whatever came of it" {
+    // Off Windows no disk opens alone, which is what WSL holding on to it looks like.
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([false, true])?
+        let refused = (try while_stopped(DISK, false)).err()
+        assert refused is .Some(e) && e.said.starts_with("WSL still holds the engine VHDX at $DISK. Retry with")
+        assert ic.engine.fake.story() == "end in order\nterminate\nwrite /usr/local/bin/intentic-engine\nkeeper"
+        assert ic_client.engine.hold_kind() is .None
+    }
+    // All of WSL is shut down only where that was agreed to.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([false, true])?
+        let refused = (try while_stopped(DISK, true)).err()
+        assert refused is .Some(e) && e.said.ends_with("is still attached after `wsl --shutdown`; it was not compacted.")
+        assert ic.engine.fake.story()
+            == "end in order\nterminate\nwsl.exe --shutdown\nwrite /usr/local/bin/intentic-engine\nkeeper"
+    }
+}
+
+test "an engine that would not stop is started again, and one that would not start says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([false, true])?
+        bounded.Script.on("wsl.exe --terminate", bounded.refused(1, "WSL is busy"))
+        assert (try while_stopped(DISK, true)).err()
+            == .Some(ic.Fail { said: "could not stop the engine for compaction: WSL is busy" })
+        assert ic_client.engine.hold_kind() is .None
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([false])?
+        bounded.Script.on("wsl.exe --terminate", bounded.refused(1, "WSL is busy"))
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(1, ""))
+        assert (try while_stopped(DISK, true)).err()
+            == .Some(ic.Fail {
+                said: "could not stop the engine for compaction: WSL is busy. It could not be started again: the engine stopped as it started (exit 1)",
+            })
+    }
+}

@@ -1,0 +1,188 @@
+/// WHICH OS IMAGES HAVE PROVED THEMSELVES ON THIS MACHINE. bootc stages whatever the channel's tag points at, and
+/// greenboot sends a boot that keeps failing its health checks back to the deployment before it, but neither remembers
+/// which image failed: the next daily `ic os update` would stage the same digest again, and the owner would be asked
+/// every day to restart into an image that had already failed here. ic keeps each digest it staged, in /var, which every
+/// deployment shares, so a rollback cannot take the record back with it. A digest is in one of four states:
+///
+///   staged        `ic os update` or `ic os channel` put it in place for the next boot
+///   trial         this machine booted it, and no boot of it has come out green yet
+///   promoted      a boot of it came out green (`ic os health`, greenboot's required check)
+///   trial-failed  it was staged or on trial, and the machine now runs another deployment with it as the rollback:
+///                 greenboot (or the boot loader's counter under it) went back, or it never booted far enough to say
+///                 anything
+///
+/// A failed digest is never staged again and `--check` never offers it. A newer image on the channel is offered as usual.
+/// The rules are one function of the record and bootc's status ([[Trials.settle]]). `ic os health` runs it at every boot,
+/// and `ic os update` before it downloads anything, and both write what it found. `ic os status` and `--check` run it
+/// without writing, so they agree with the record whichever of them ran last.
+namespace ic.os.update_trial
+
+@derive(Copy, Eq, Show)
+pub enum State { Staged, Trial, Promoted, TrialFailed }
+
+fn State.word(state: State) -> str {
+    match state { .Staged => "staged", .Trial => "trial", .Promoted => "promoted", .TrialFailed => "trial-failed" }
+}
+
+priv fn state_of(word: str) -> Option<State> {
+    for state in [State.Staged, State.Trial, State.Promoted, State.TrialFailed] { if state.word() == word { return .Some(state) } }
+    .None
+}
+
+/// One digest and where it has got to.
+@derive(Eq, Show)
+pub struct Entry {
+    digest: str
+    version: Option<str> = .None
+    state: State
+    /// When it entered `state`, in milliseconds since the epoch.
+    at: u64
+}
+
+/// Every digest ic staged on this machine, newest change last.
+@derive(Eq, Show)
+pub struct Trials { digests: Vec<Entry> = [] }
+
+/// The record of each digest ic staged.
+fn record_file(paths: ic.os.Paths) -> str { paths.at("/var/lib/intentic-os/update-trials.json") }
+
+/// The most digests the record keeps: one a day for a month, far more than a machine stages.
+const KEPT: u64 = 32
+
+/// The record on this machine; empty when there is none or it does not read (a lost record forgets failures, and the
+/// worst that does is offer a failed image once more). An entry that does not read is left out and the others count.
+pub fn read(paths: ic.os.Paths) -> Trials needs { std.sys.Fs } {
+    let .Some(said) = ic.os.read_json(record_file(paths)) else { return Trials {} }
+    let all: Vec<Entry> = []
+    for one in ic.json.list(said, "/digests") { if entry_of(one) is .Some(entry) { all.push(entry.clone()) } }
+    Trials { digests: all }
+}
+
+priv fn entry_of(one: std.json.Value) -> Option<Entry> {
+    .Some(Entry {
+        digest: ic.json.text(one, "/digest")?,
+        version: ic.json.text(one, "/version"),
+        state: state_of(ic.json.text(one, "/state")?)?,
+        at: ic.json.count(one, "/at")?,
+    })
+}
+
+fn body(trials: Trials) -> str {
+    let all = [
+        ic.json.object([
+            ("digest", ic.json.str(entry.digest)), ("version", ic.json.maybe(entry.version)),
+            ("state", ic.json.str(entry.state.word())), ("at", ic.json.num(entry.at)),
+        ]) for entry in trials.digests
+    ]
+    "${jsonx.encode(ic.json.object([("digests", ic.json.items(all))]))}\n"
+}
+
+pub fn write(paths: ic.os.Paths, trials: Trials) needs { std.sys.Fs } fails { ic.Fail } {
+    ic.os.write_atomic(record_file(paths), std.bytes.of_str(body(trials)))?
+}
+
+/// The digest of one of bootc's deployments: `booted`, `staged`, `rollback`.
+priv fn digest_of(bootc: std.json.Value, which: str) -> Option<str> {
+    let digest = ic.json.text(bootc, "/status/$which/image/imageDigest")?
+    if digest.len() == 0 { .None } else { .Some(digest) }
+}
+
+fn Trials.entry(trials: Trials, digest: str) -> Option<Entry> {
+    for entry in trials.digests { if entry.digest == digest { return .Some(entry.clone()) } }
+    .None
+}
+
+/// The version `digest` was staged as, when the registry said.
+pub fn Trials.version(trials: Trials, digest: str) -> Option<str> { trials.entry(digest)?.version.clone() }
+
+/// The digest's entry when it failed on this machine.
+pub fn Trials.failed(trials: Trials, digest: str) -> Option<Entry> {
+    let entry = trials.entry(digest)?
+    if entry.state is .TrialFailed { .Some(entry) } else { .None }
+}
+
+/// Puts `digest` in `state` as of `now`, keeping a version it was known by when none is given now.
+priv fn Trials.set(mut trials: Trials, digest: str, version: Option<str>, state: State, now: u64) {
+    let known = if version is .Some(_) { version.clone() } else { trials.version(digest) }
+    trials.digests.retain({ entry => entry.digest != digest })
+    trials.digests.push(Entry { digest: digest.clone(), version: known, state, at: now })
+    let over = trials.digests.len().saturating_sub(KEPT)
+    if over > 0 { trials.digests = trials.digests[over..].to_vec() }
+}
+
+/// `digest` was just staged for the next boot. Only one image waits for a boot at a time, so an older stage it replaced
+/// never booted and is forgotten. A digest that failed here stays failed: staging it again (the channel's tag moved back
+/// between the check and the download) proves nothing.
+pub fn Trials.staged(mut trials: Trials, digest: str, version: Option<str>, now: u64) {
+    trials.digests.retain({ entry => !(entry.state is .Staged) || entry.digest == digest })
+    if trials.failed(digest) is .None { trials.set(digest, version, .Staged, now) }
+}
+
+/// What `bootc status --json` and this boot's verdict (`.None` when there is none yet) say about each digest: the one
+/// booted is on trial, or promoted once a boot of it is green; one staged or on trial that is now the rollback while
+/// another runs did not stick; a stage that is no longer anywhere was discarded. Nothing changes when bootc named no
+/// booted image. Whether anything changed.
+pub fn Trials.settle(mut trials: Trials, bootc: std.json.Value, green: Option<bool>, now: u64) -> bool {
+    let .Some(booted) = digest_of(bootc, "booted") else { return false }
+    let staged = digest_of(bootc, "staged") ?? ""
+    let rollback = digest_of(bootc, "rollback") ?? ""
+    let changes: Vec<(str, State)> = []
+    let gone: Vec<str> = []
+    for entry in trials.digests {
+        if entry.digest == booted {
+            if green == .Some(true) {
+                if !(entry.state is .Promoted) { changes.push((entry.digest.clone(), .Promoted)) }
+            } else if entry.state is .Staged {
+                changes.push((entry.digest.clone(), .Trial))
+            }
+        } else if entry.digest == staged {
+            // Waiting for its boot, whatever else it is.
+        } else if entry.digest == rollback {
+            if entry.state is .Staged || entry.state is .Trial { changes.push((entry.digest.clone(), .TrialFailed)) }
+        } else if entry.state is .Staged {
+            gone.push(entry.digest.clone())
+        }
+    }
+    trials.digests.retain({ entry => !gone.contains(entry.digest) })
+    for (digest, state) in changes { trials.set(digest, .None, state, now) }
+    changes.len() + gone.len() > 0
+}
+
+/// The failure to show: the latest digest that failed here, unless an image was promoted since, which leaves it behind.
+pub fn Trials.shown_failure(trials: Trials) -> Option<Entry> {
+    let latest: Option<Entry> = .None
+    for entry in trials.digests {
+        if !(entry.state is .TrialFailed) { continue }
+        if latest is .Some(known) && known.at > entry.at { continue }
+        latest = .Some(entry.clone())
+    }
+    let failed = latest?
+    if trials.digests.any({ entry => entry.state is .Promoted && entry.at > failed.at }) { .None } else { .Some(failed) }
+}
+
+/// `{version, digest, at}` of a failure, as status shows it.
+pub fn failure_value(entry: Entry) -> std.json.Value {
+    ic.json.object([
+        ("version", ic.json.maybe(entry.version)), ("digest", ic.json.str(entry.digest)), ("at", ic.json.num(entry.at)),
+    ])
+}
+
+/// Changes the record on disk, one run of ic at a time (the daily timer's and the owner's meet here), and answers it as
+/// it then is; written only when `change` says it changed. A record that cannot be written is warned about as `lost`
+/// says, and this run still acts on what it holds.
+pub fn changed(paths: ic.os.Paths, lost: str, change: |mut Trials| -> bool from { change }) -> Trials
+    needs { ic.ui.Screen, std.sys.Clock, std.sys.Fs }
+{
+    let folder = ic.os.alone_in(ic.files.parent(record_file(paths)) ?? "")
+    defer ic.os.let_go(move folder)
+    let trials = read(paths)
+    if change(mut trials) && (try write(paths, trials)) is .Err(e) { ic.ui.Screen.warn("$lost: ${e.said}") }
+    trials
+}
+
+/// The record settled against what bootc says now, and written when that changed it.
+pub fn settled(paths: ic.os.Paths, bootc: std.json.Value, green: Option<bool>, now: u64) -> Trials
+    needs { ic.ui.Screen, std.sys.Clock, std.sys.Fs }
+{
+    changed(paths, "what this boot says about the OS image was not kept", { mut trials => trials.settle(bootc, green, now) })
+}

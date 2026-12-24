@@ -91,6 +91,9 @@ const OPENINGS: [Opening; 8] = [
     },
 ];
 
+/// The longest opening line that is read: a name, an address and the words around them.
+const LINE_MAX: usize = 4096;
+
 impl Opening {
     /// The sandbox's name and whom the line names (empty for nobody), if `line` opens this way. A name may hold the
     /// words that follow it, so the last place they fit ends it.
@@ -127,7 +130,10 @@ fn files(prompt: &str) -> Option<u64> {
 
 /// Which other sandbox's words a stored prompt is; `None` for every other prompt.
 fn words_of(prompt: &str) -> Option<AgentWords> {
-    let line = prompt.split('\n').next()?;
+    let line = prompt
+        .split('\n')
+        .next()
+        .filter(|line| line.len() <= LINE_MAX)?;
     let (opening, (label, named)) = OPENINGS
         .iter()
         .find_map(|opening| Some((opening, opening.read(line)?)))?;
@@ -263,5 +269,19 @@ mod tests {
         ] {
             assert_eq!(read(row(own.clone())), row(own));
         }
+    }
+
+    // The names in an opening line are looked for from each quote on: a long line of quotes would take minutes.
+    #[test]
+    fn a_line_longer_than_any_opening_is_nobodys_opening() {
+        let (sent, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let line = format!("Task from the linked sandbox \"{}", "\"".repeat(2_000_000));
+            sent.send(words_of(&format!("{line}\n\nGo on."))).ok();
+        });
+        assert_eq!(
+            heard.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(None)
+        );
     }
 }

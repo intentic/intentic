@@ -1,0 +1,116 @@
+namespace ic.os.pointer
+
+/// `swaymsg -r -t get_inputs`, cut to the fields read here and spelled as sway 1.11's ipc-json.c writes them
+/// (describe_libinput_device): a laptop's touchpad, a USB mouse, its keyboard, and a virtual pointer, which libinput
+/// does not drive.
+const VIRTUAL: str = r#"{ "identifier": "0:0:wlr_virtual_pointer_v1", "name": "wlr_virtual_pointer_v1", "type": "pointer" }"#
+const TOUCHPAD: str = r#"{
+    "identifier": "1739:52710:Synaptics_Touchpad", "name": "Synaptics Touchpad", "type": "touchpad",
+    "libinput": { "send_events": "enabled", "tap": "enabled", "tap_button_map": "lrm", "accel_speed": 0.25,
+        "accel_profile": "adaptive", "natural_scroll": "enabled", "left_handed": "disabled",
+        "click_method": "button_areas", "scroll_method": "two_finger", "dwt": "enabled" }
+}"#
+const MOUSE: str = r#"{
+    "identifier": "1133:49271:Logitech_USB_Mouse", "name": "Logitech USB Mouse", "type": "pointer",
+    "libinput": { "send_events": "enabled", "accel_speed": 0.0, "accel_profile": "adaptive",
+        "natural_scroll": "disabled", "left_handed": "disabled", "scroll_method": "none" }
+}"#
+const KEYBOARD: str =
+    r#"{ "identifier": "1:1:AT_Translated_Set_2_keyboard", "type": "keyboard", "libinput": { "send_events": "enabled" } }"#
+
+test "every status the contract shows is what the mapping makes" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
+        let slow = MOUSE.replace("\"accel_speed\": 0.0", "\"accel_speed\": -0.4")
+        let seen = [
+            "[$VIRTUAL, $TOUCHPAD, $MOUSE, $KEYBOARD]",
+            "[$VIRTUAL, $slow, $KEYBOARD]",
+            // A headless box, a virtual pointer its only one.
+            "[$VIRTUAL]",
+        ]
+        let statuses = ic.json.list(golden, "/pointerStatus")
+        assert statuses.len() == 3
+        for i in 0..3 { assert status_value(ic.fake.json(seen[i])) == statuses[i] }
+    }
+}
+
+test "a choice is kept beside the ones before it and read back" {
+    assert chosen(config_for(Choices {})) == Choices {}
+    let choices = Choices {}
+        .with(.Touchpad, Choice { tap: .Some(true), speed: .Some(-35) })
+        .with(.Mouse, Choice { natural_scroll: .Some(false) })
+    let written = config_for(choices)
+    assert written == "# Written by `ic os pointer set` (System settings, Keyboard and pointer): the touchpad and the mouse.\n# Changed from there; a hand edit is replaced the next time one is set.\ninput type:touchpad {\n    tap enabled\n    pointer_accel -0.35\n}\ninput type:pointer {\n    natural_scroll disabled\n}\n"
+    assert chosen(written) == choices
+    assert choices.touchpad.with(Choice { natural_scroll: .Some(true), speed: .Some(10) })
+        == Choice { tap: .Some(true), natural_scroll: .Some(true), speed: .Some(10) }
+}
+
+test "a change is one command each for that kind of device alone" {
+    assert live_commands(.Touchpad, Choice { tap: .Some(false), natural_scroll: .Some(true), speed: .Some(100) }) == [
+        "input type:touchpad tap disabled", "input type:touchpad natural_scroll enabled",
+        "input type:touchpad pointer_accel 1.00",
+    ]
+    assert live_commands(.Mouse, Choice { speed: .Some(-7) }) == ["input type:pointer pointer_accel -0.07"]
+    assert live_commands(.Mouse, Choice {}).is_empty()
+}
+
+test "every speed survives the file" {
+    for n in 0..201u64 {
+        let choices = Choices { mouse: Choice { speed: .Some((n.to_i64() - 100).to_i8()) } }
+        assert chosen(config_for(choices)) == choices
+    }
+}
+
+test "a speed no device has is brought to one it can" {
+    for (given, shown) in [(9.5f64, 100i8), (-3.0, -100), (std.f64.NAN, 0), (std.f64.INFINITY, 100), (0.004, 0)] {
+        assert percent(given) == shown
+    }
+    let odd = chosen("input type:pointer {\n    pointer_accel fast\n    pointer_accel nan\n    natural_scroll on\n}\ntap enabled\n")
+    assert odd == Choices { mouse: Choice { speed: .Some(0), natural_scroll: .Some(false) } }
+}
+
+const FILE: str = "/os/etc/intentic/sway.d/45-pointer.conf"
+
+/// The desktop edition with its screen's session running, these devices plugged in.
+fn desk(inputs: str) needs { bounded.Script, std.sys.Env.TestControl, std.sys.Fs } {
+    std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+    std.sys.Env.Test.set("SWAYSOCK", "/run/sway.sock")
+    ic.fake.file("/run/sway.sock", "")
+    ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition": "desktop"}"#)
+    bounded.Script.on("swaymsg -s /run/sway.sock -r -t get_inputs", bounded.said(inputs))
+}
+
+test "a change is applied and then kept beside what was chosen before" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk("[$TOUCHPAD, $MOUSE]")
+        bounded.Script.on("swaymsg -s /run/sway.sock -r input", bounded.said(r#"[{"success": true}]"#))
+        set(.Touchpad, Choice { speed: .Some(25) }, false)?
+        set(.Mouse, Choice { natural_scroll: .Some(true) }, false)?
+        set(.Touchpad, Choice { tap: .Some(true) }, true)?
+        assert chosen(ic.files.text(FILE).get()?) == Choices {
+            touchpad: Choice { tap: .Some(true), speed: .Some(25) }, mouse: Choice { natural_scroll: .Some(true) },
+        }
+        let shown = std.sys.Stdio.Capture.stdout_text()?
+        assert shown.contains("The touchpad: speed 25, natural scrolling, tap to click.")
+        assert shown.contains("The mouse: speed 0.")
+        assert shown.ends_with("{\"mouse\":{\"naturalScroll\":false,\"speed\":0},\"touchpad\":{\"naturalScroll\":true,\"speed\":25,\"tap\":true}}\n")
+    }
+}
+
+test "what sway refuses is said and not kept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk("[$MOUSE]")
+        bounded.Script.on("swaymsg -s /run/sway.sock -r input", bounded.said(r#"[{"success": false, "error": "no such setting"}]"#))
+        let cases: Vec<(ic.commands.PointerDevice, Choice, str)> = [
+            (.Mouse, Choice {}, "Say what to change: --tap on|off, --natural-scroll on|off or --speed -100 to 100."),
+            (.Mouse, Choice { tap: .Some(true) }, "A mouse has no tap to click with; only a touchpad does."),
+            (.Touchpad, Choice { tap: .Some(true) }, "This machine has no touchpad plugged in."),
+            (.Mouse, Choice { speed: .Some(1) }, "no such setting"),
+        ]
+        for (device, change, said) in cases { assert (try set(device, change, false)) is .Err(e) && e.said == said }
+        assert !ic.files.exists(FILE)
+        status(false)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("No touchpad is plugged in.")
+    }
+}

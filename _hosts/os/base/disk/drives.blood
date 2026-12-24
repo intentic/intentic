@@ -89,13 +89,13 @@ priv fn mark_of(path: str) -> Mark needs { Kernel } fails { std.os.Errno } {
     if m.kind == "vfat" || m.kind == "exfat" {
         let (at, size) = root_folder(head)
         let folder = zeros(size)
-        if size > 0 { pread_all(fd, mut folder, at) catch { std.os.Errno { .. } => {} } }
+        if size > 0 { let _ = try pread_all(fd, mut folder, at) }
         let named = folder_label(folder, m.kind == "exfat")
         if named != "" { m.label = named }
     }
     if m.kind == "ntfs3" {
         let record = zeros(4096)
-        pread_all(fd, mut record, volume_record(head)) catch { std.os.Errno { .. } => {} }
+        let _ = try pread_all(fd, mut record, volume_record(head))
         m.label = ntfs_label(record)
     }
     m
@@ -129,7 +129,7 @@ priv fn name_at(b: [u8], at: u64, most: u64) -> str {
         if b[at + i] == 0 { break }
         if b[at + i] >= ' ' && b[at + i] != 127 { out.push_byte(b[at + i]) }
     }
-    let s = out.to_str() catch { std.Malformed { .. } => "" }
+    let s = out.to_str() ?? ""
     s.trim()
 }
 
@@ -217,7 +217,7 @@ priv fn wide_name(b: [u8], at: u64, count: u64) -> str {
         }
         out.push_byte((0x80 | (c & 63)).to_u8())
     }
-    let s = out.to_str() catch { std.Malformed { .. } => "" }
+    let s = out.to_str() ?? ""
     s.trim()
 }
 
@@ -240,8 +240,8 @@ priv fn forget_gone() needs { Kernel } {
         if w.len() < 2 || !w[1].starts_with(DRIVES_AT) || !w[0].starts_with("/dev/") { continue }
         if exists("/sys/class/block/${w[0][5..w[0].len()]}") { continue }
         let at = w[1].replace("\\040", " ")
-        unmount(at) catch { std.os.Errno { .. } => {} }
-        rmdir(at) catch { std.os.Errno { .. } => {} }
+        let _ = try unmount(at)
+        let _ = try rmdir(at)
     }
 }
 
@@ -259,7 +259,7 @@ pub fn open_drive(device: str) -> str needs { Kernel } fails { No } {
             mount(device, at, d.filesystem, MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, read_options(d.filesystem))?
         } catch {
             std.os.Errno { code } => {
-                rmdir(at) catch { std.os.Errno { .. } => {} }
+                let _ = try rmdir(at)
                 fail No { why: "the ${d.filesystem} file system on $device does not open: ${errno_text(code)}" }
             }
         }
@@ -286,7 +286,7 @@ pub fn eject(device: str) -> Option<str> needs { Kernel } {
         unmount_idle(d.mountedAt) catch {
             std.os.Errno { code } => return .Some(if code == EBUSY { "${d.device} is in use: close what reads it and try again" } else { "${d.device} does not close: ${errno_text(code)}" })
         }
-        rmdir(d.mountedAt) catch { std.os.Errno { .. } => {} }
+        let _ = try rmdir(d.mountedAt)
     }
     let node = disk[5..disk.len()].clone()
     let at = read_link("/sys/block/$node") ?? ""

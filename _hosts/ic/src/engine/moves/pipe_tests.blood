@@ -1,0 +1,146 @@
+namespace ic.engine.moves
+
+test "a stream of whole tar blocks is not cut short and one that ends in the middle of one is" {
+    // The two streams of nightly 43471063277: whole on the way to Intentic's engine, cut on the way back.
+    assert !cut_short(339_148_800, GNU_TAR_RECORD)
+    assert cut_short(336_459_776, GNU_TAR_RECORD)
+    assert !cut_short(336_459_776, TAR_BLOCK)
+    assert cut_short(511, TAR_BLOCK)
+}
+
+priv fn variable(cmd: bounded.Cmd, name: str) -> Option<Option<str>> {
+    let found: Option<Option<str>> = .None
+    for v in cmd.env { if v.name == name { found = .Some(v.value.clone()) } }
+    found
+}
+
+test "archive commands use the TLS endpoint and its credential even with a relay" {
+    provide {
+        bounded.Programs.Scripted, docker_host.engine_pipe.Pipes.Fixed(true), ic.docker.Route.OfRun, std.sys.Env.Test, std.sys.MemFs,
+    } {
+        std.sys.Env.Test.set("PATH", "/usr/bin")
+        let pipe = "npipe:////./pipe/intentic-engine.me"
+        let on: ic.docker.Target = .Intentic { env: ic.docker.EngineEnv {
+            host: "tcp://127.0.0.1:2378", cert_path: "engine-test-tls", bin: "engine-test-bin", pipe: .Some("$pipe"),
+        } }
+        if std.os.target() is .Windows {
+            assert variable(ic.docker.command_on(on, ["info"]), "DOCKER_HOST") == .Some(.Some(pipe))
+        }
+        for args in [["run", "--rm", "tar"], ["save", "-o", "image"], ["load", "-q", "-i"]] {
+            let command = archive_command(on, args)
+            assert variable(command, "DOCKER_HOST") == .Some(.Some("tcp://127.0.0.1:2378"))
+            assert variable(command, "DOCKER_TLS_VERIFY") == .Some(.Some("1"))
+            assert variable(command, "DOCKER_CERT_PATH") == .Some(.Some("engine-test-tls"))
+            let path = variable(command, "PATH").get()?.get()?
+            assert path.starts_with("engine-test-bin")
+            assert command.args == args
+        }
+    }
+}
+
+test "archive commands keep Docker Desktop on its own endpoint, and a socket without TLS" {
+    provide { ic.fake.Docker } {
+        let desktop = archive_command(.DockerDesktop, ["load", "-q"])
+        for name in ["DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CONTEXT"] {
+            assert variable(desktop, name) == .Some(.None)
+        }
+        let socket = archive_command(
+            .Intentic { env: ic.docker.EngineEnv { host: "unix:///mnt/wsl/intentic-engine/docker.sock", cert_path: "", bin: "" } },
+            ["save", "image"],
+        )
+        assert variable(socket, "DOCKER_HOST") == .Some(.Some("unix:///mnt/wsl/intentic-engine/docker.sock"))
+        assert variable(socket, "DOCKER_TLS_VERIFY") == .Some(.None)
+        assert variable(socket, "DOCKER_CERT_PATH") == .Some(.None)
+    }
+}
+
+test "a failed copy names the cause before tar's final summary" {
+    let said = "\ntar: Unexpected EOF in archive\ntar: Error is not recoverable: exiting now\n"
+    assert diagnostic(said) == "tar: Unexpected EOF in archive\ntar: Error is not recoverable: exiting now"
+    assert diagnostic(" \n") == "docker said nothing"
+}
+
+test "only the end of what a side says is kept, and never half a character" {
+    let long = std.text.repeat("é", 3000)
+    assert tail("${long}x") == "${std.text.repeat("é", 1999)}x"
+    assert tail("short") == "short"
+}
+
+/// Real children, on a clock and files that are this machine's.
+bundle Children = {
+    bounded.System,
+    std.sys.Clock.Live,
+    std.sys.ProcSys,
+    std.sys.SystemFs,
+    std.sys.SystemProcess,
+    bounded.Programs.Live,
+    docker_host.engine_pipe.Pipes.Unserved,
+    ic.docker.Route.OfRun,
+    std.sys.Env.Test,
+    std.sys.Stdio.Capture,
+    std.tasks.PoolTasks,
+}
+
+/// Pipes what one shell script prints into another. Why it failed, or nothing.
+priv fn piping(from: str, to: str, stall: std.time.Duration) -> str
+    needs { Copying, std.sys.Env.TestControl } fails { ic.Fail }
+{
+    let done = ic.files.with_scratch({ dir => try piping_in(dir, from, to, stall) }) ?? fail ic.Fail { said: "no scratch folder" }
+    if done is .Err(e) { e.said.clone() } else { "" }
+}
+
+priv fn piping_in(dir: str, from: str, to: str, stall: std.time.Duration) needs { Copying, std.sys.Env.TestControl } fails { ic.Fail } {
+    for name in ["HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP"] { std.sys.Env.Test.set(name, dir) }
+    try { ic.files.write(ic.files.join(dir, "log"), [])? } catch { e => fail ic.Fail.io(e) }
+    let log = ic.logfile.Log.append(ic.files.join(dir, "log"))?
+    defer log.close()
+    let load = Load { slug: "a", step: "volume", total: 10, record: TAR_BLOCK }
+    pipe_within(bounded.cmd("sh", ["-c", "$from"]), bounded.cmd("sh", ["-c", "$to"]), load, log, stall)?
+}
+
+const PATIENT: std.time.Duration = std.time.seconds(60)
+
+test "a copy carries every byte and says how many" {
+    if std.os.target() is .Windows { return }
+    provide { Children, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert piping("head -c 3000000 /dev/zero", "test $(wc -c) = 3000000", PATIENT)? == ""
+        assert std.sys.Stdio.Capture.stdout_text()? ==
+            "intentic-move: {\"slug\":\"a\",\"step\":\"volume\",\"done\":3000000,\"total\":3000000}\n"
+    }
+}
+
+test "a copy that fails names the side that failed" {
+    if std.os.target() is .Windows { return }
+    provide { Children, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert piping("echo no such volume >&2; exit 1", "cat > /dev/null", PATIENT)? == "reading it failed: no such volume"
+        assert piping("head -c 512 /dev/zero", "cat > /dev/null; echo disk full >&2; exit 2", PATIENT)?
+            == "writing it failed: disk full"
+        // The writer stops in the middle: the reader is ended for it, and is not what failed.
+        assert piping("cat /dev/zero", "head -c 9 > /dev/null; echo disk full >&2; exit 2", PATIENT)?
+            == "writing it failed: disk full"
+        assert piping("head -c 700 /dev/zero", "cat > /dev/null; echo Unexpected EOF >&2; exit 2", PATIENT)?
+            == "the archive stream ended mid-block after 700 bytes, though the reading side said it finished: Unexpected EOF"
+    }
+}
+
+test "a side that complains without end stops neither the copy nor itself" {
+    if std.os.target() is .Windows { return }
+    provide { Children, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // Far more than a pipe holds, before it reads a byte.
+        let loud = "head -c 3000000 /dev/zero | tr '\\0' 'x' >&2; echo the end >&2; cat > /dev/null; exit 3"
+        let said = piping("head -c 512 /dev/zero", loud, PATIENT)?
+        assert said.ends_with("xxx the end") || said.ends_with("xxxthe end")
+        assert said.len() < 2100
+    }
+}
+
+test "a copy that stands still is ended, whichever side stands" {
+    if std.os.target() is .Windows { return }
+    provide { Children, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let soon = std.time.millis(400)
+        let still = "the copy stopped moving for 0 minutes."
+        assert piping("head -c 512 /dev/zero; exec sleep 600", "cat > /dev/null", soon)? == still
+        // The writer takes nothing, so the write itself waits.
+        assert piping("cat /dev/zero", "exec sleep 600", soon)? == still
+    }
+}

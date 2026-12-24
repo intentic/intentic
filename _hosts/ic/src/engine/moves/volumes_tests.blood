@@ -1,0 +1,125 @@
+namespace ic.engine.moves
+
+test "a volume that is there is replaced only when an earlier move left it or it is empty" {
+    for empty in [Option<bool>.None, .Some(true), .Some(false)] {
+        assert volume_action(false, false, empty) is .Create
+        assert volume_action(false, true, empty) is .Create
+        assert volume_action(true, true, empty) is .Replace
+    }
+    assert volume_action(true, false, .Some(true)) is .Adopt
+    // Files nobody's record accounts for, or a look inside that failed: never removed.
+    assert volume_action(true, false, .Some(false)) is .Refuse
+    assert volume_action(true, false, .None) is .Refuse
+}
+
+test "the manifest's answer reads as entries and a hash" {
+    assert parse_manifest("1234\nabcdef0123  -\n") == .Some(Manifest { files: 1234, hash: "abcdef0123" })
+    assert parse_manifest("") is .None
+    assert parse_manifest("12\n") is .None
+    assert parse_manifest("a b") is .None
+}
+
+test "a look into a volume that outlives its limit is ended on the engine too" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        bounded.Script.on("docker run --rm", bounded.hung())
+        bounded.Script.on("docker rm -f", bounded.Captured {})
+        assert volume_bytes(.Inherited, "v", "tools:1") is .None
+        let ran = bounded.Script.lines()
+        assert ran.len() == 2
+        let look = ran[0].clone()
+        assert look.starts_with(
+            "docker run --rm --network none --log-driver none -v v:/v:ro --entrypoint du --name intentic-move-",
+        )
+        assert look.ends_with(" tools:1 -sxb /v")
+        let name = look.split_once("--name ")?.after.split_once(" ")?.before.clone()
+        assert ran[1] == "docker rm -f $name"
+    }
+}
+
+test "a volume is made with the labels it had" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        bounded.Script.on("docker volume inspect --format {{json .Labels}} v", bounded.said(r#"{"com.docker.compose.volume":"db","a":"1"}"#))
+        bounded.Script.on("docker volume create", bounded.said("v"))
+        create_like(.DockerDesktop, .Inherited, "v")?
+        assert bounded.Script.lines()[1] == "docker volume create --label a=1 --label com.docker.compose.volume=db v"
+    }
+}
+
+fn ends() -> Ends { Ends { source: .DockerDesktop, target: .Inherited, from: .DockerDesktop, to: .Intentic } }
+
+const FIND: str = "docker run --rm --network none --log-driver none -v v:/v:ro --entrypoint find"
+
+test "a volume of somebody else's stops the move, and a silent engine too" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        at_home()
+        bounded.Script.on("docker volume inspect v", bounded.said("[]"))
+        bounded.Script.on(FIND, bounded.said("/v/file\n"))
+        let carry = Carried { slug: "a" }
+        let refused = try prepare_volume(ends(), "a", "v", "tools:1", mut carry)
+        assert refused is .Err(e) && e.said.starts_with("a volume named v already exists on the other engine, holds files,")
+        bounded.Script.on("docker volume inspect w", bounded.hung())
+        let silent = try prepare_volume(ends(), "a", "w", "tools:1", mut carry)
+        assert silent is .Err(e) && e.said
+            == "the intentic engine does not say whether it has a volume named w: docker did not answer in time"
+        assert carry == Carried { slug: "a" }
+        assert load_journal().made == []
+    }
+}
+
+test "what a move that was cut off made is cleared away and made again" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        at_home()
+        note_made("a", .Intentic, "v", false)?
+        note_made("a", .Intentic, "intentic-sandbox-a", true)?
+        note_made("b", .Intentic, "intentic-sandbox-b", true)?
+        for words in ["docker volume", "docker rm"] { bounded.Script.on(words, bounded.said("{}")) }
+        let carry = Carried { slug: "a" }
+        prepare_volume(ends(), "a", "v", "tools:1", mut carry)?
+        assert carry.created_volumes == ["v"]
+        assert bounded.Script.lines() == [
+            "docker volume inspect v",
+            "docker rm -f intentic-move-a-write",
+            "docker rm -f intentic-move-a-read",
+            "docker rm -f intentic-sandbox-a",
+            "docker volume rm v",
+            "docker volume inspect --format {{json .Labels}} v",
+            "docker volume create v",
+        ]
+    }
+}
+
+/// A scripted docker, and a task beside each copy that is one.
+bundle Copies = {
+    ic.fake.Quiet,
+    bounded.Programs.Scripted,
+    docker_host.engine_pipe.Pipes.Unserved,
+    ic.docker.Route.OfRun,
+    std.sys.Env.Test,
+    std.sys.MemFs,
+    std.tasks.PoolTasks,
+}
+
+test "a stream that is cut short is sent again, and what the helpers left is ended" {
+    provide { Copies, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()
+        let read = "docker run --rm --name intentic-move-a-read"
+        let write = "docker run --rm -i --name intentic-move-a-write"
+        bounded.Script.on("docker rm -f", bounded.Captured {})
+        bounded.Script.on(read, bounded.said("half a record"))
+        bounded.Script.on(read, bounded.said(std.text.repeat("x", GNU_TAR_RECORD)))
+        bounded.Script.on(write, bounded.refused(2, "tar: Unexpected EOF in archive"))
+        bounded.Script.on(write, bounded.Captured {})
+        let log = ic.fake.log()?
+        defer log.close()
+        copy_volume(ends(), Cargo { volume: "v", docker_data: true, helper: "tools:1", slug: "a", total: 5 }, log)?
+        let ran = [line.clone() for line in bounded.Script.lines() if !line.starts_with("docker rm")]
+        assert ran.len() == 4
+        assert ran[0] == "$read --network none --log-driver none --privileged -v v:/from:ro --entrypoint tar tools:1 -C /from --numeric-owner --xattrs --xattrs-include=* --acls --sparse -cf - ."
+        assert ran[1] == "$write --network none --log-driver none --privileged -v v:/to --entrypoint tar tools:1 -C /to --numeric-owner --xattrs --xattrs-include=* --acls --same-owner -xpf -"
+        assert ic.files.text("/ic.log").get()?.contains("v: attempt 1 of 3 was cut short; sending it again")
+        // A stream that is whole and refused is not sent again.
+        bounded.Script.on(write, bounded.refused(2, "tar: no space left"))
+        let failed = try copy_volume(ends(), Cargo { volume: "v", docker_data: false, helper: "tools:1", slug: "a", total: 5 }, log)
+        assert failed is .Err(e) && e.said == "writing it failed: tar: no space left"
+    }
+}

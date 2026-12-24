@@ -1,0 +1,89 @@
+/// One endpoint on one socket with a loop of its own: enough for a test, a probe or a tool. A program that does anything
+/// beside gives the endpoint to its own event loop.
+namespace quic
+
+pub linear struct Driver {
+    pub endpoint: Endpoint
+    priv socket: std.os.Fd
+    priv poller: std.sys.Poller
+    priv udp: Udp
+    priv ready: Vec<std.sys.PollEvent>
+    priv blocked: bool
+    priv address: std.sys.SocketAddr
+}
+
+@derive(Eq, Show)
+pub enum DriverError { Socket(std.sys.IoError), Endpoint(Refusal) }
+
+/// Binds a socket to `address`, port 0 for any, with an endpoint on it.
+pub fn Driver.open(address: std.sys.SocketAddr, limits: Limits) -> Driver
+needs { Native, std.sys.Net, std.sys.Poll } fails { DriverError } {
+    let endpoint = Endpoint.new(limits) catch { why => fail DriverError.Endpoint(why) }
+    errdefer Endpoint.free(move endpoint)
+    let socket = std.sys.bind_udp(address) catch { why => fail DriverError.Socket(why) }
+    errdefer std.sys.Net.close_quiet(move socket)
+    std.sys.Net.set_nonblocking(socket, true) catch { why => fail DriverError.Socket(why) }
+    let udp = Udp.new(socket, 4_194_304) catch { why => fail DriverError.Socket(why) }
+    let port = std.sys.Net.local_port(socket) catch { why => fail DriverError.Socket(why) }
+    let poller = std.sys.Poll.open() catch { why => fail DriverError.Socket(why) }
+    std.sys.Poll.register_fd(mut poller, socket.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) catch {
+        why => fail DriverError.Socket(why)
+    }
+    Driver {
+        endpoint: move endpoint
+        socket: move socket
+        poller: move poller
+        udp: move udp
+        ready: []
+        blocked: false
+        address: address.with_port(port)
+    }
+}
+
+/// Where the socket is bound.
+pub fn Driver.address(d: Driver) -> std.sys.SocketAddr { d.address }
+
+/// Opens a connection from this socket, as `Endpoint.connect` does.
+pub fn Driver.connect(mut d: Driver, tls: awslc.tls.Config, config: Config, name: str, remote: std.sys.SocketAddr) -> Conn
+needs { Native, std.sys.Clock } fails { Refusal } {
+    d.endpoint.connect(tls, config, name, d.address, remote, std.sys.Clock.now())?
+}
+
+/// Sends what there is to send, waits until something comes or is due, `patience` at most, and takes it. The caller
+/// empties `endpoint.poll` after each.
+pub fn Driver.turn(mut d: Driver, patience: u64) needs { Native, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let now = std.sys.Clock.now()
+    d.send(now)?
+    let wait = patience
+    if d.endpoint.next_timeout() is .Some(due) {
+        let until = if due > now { due - now } else { 0 }
+        if until < wait { wait = until }
+    }
+    d.ready.clear()
+    let _ = std.sys.Poll.wait(mut d.poller, mut d.ready, .Some(wait))?
+    let now = std.sys.Clock.now()
+    let more = d.ready.len() > 0
+    // A burst is taken in a few reads and answered between them, so that a sender hears of it before it is over.
+    for _ in 0..4 {
+        if !more { break }
+        more = d.udp.receive(d.socket, mut d.endpoint, now)
+    }
+    d.endpoint.expire(now)
+    d.send(now)?
+}
+
+priv fn Driver.send(mut d: Driver, now: u64) needs { Native, std.sys.Poll } fails { std.sys.IoError } {
+    let blocked = !d.udp.send(d.socket, mut d.endpoint, now)
+    if blocked == d.blocked { return }
+    d.blocked = blocked
+    let reads = std.sys.Interest.of(.Readable)
+    std.sys.Poll.modify_fd(mut d.poller, d.socket.borrow(), std.sys.Token { raw: 1 }, if blocked { reads.with(.Writable) } else { reads })?
+}
+
+/// Closes the socket. Connections that are still open are not told: `endpoint.close_all` and one more `turn` do that.
+pub fn Driver.close(move d: Driver) needs { Native, std.sys.Net, std.sys.Poll } {
+    let Driver { endpoint, socket, poller, .. } = move d
+    Endpoint.free(move endpoint)
+    let _ = try std.sys.Poll.close(mut poller)
+    std.sys.Net.close_quiet(move socket)
+}

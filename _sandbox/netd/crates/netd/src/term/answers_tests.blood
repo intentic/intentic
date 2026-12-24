@@ -1,0 +1,143 @@
+namespace netd.term.answers
+
+fn known(read: str, names: Vec<str>) -> Option<Vec<str>> { answered(read, names) }
+
+test "a query is answered when something comes back before the DA1 after it" {
+    // tmux 3.5a: DA2 and DSR answered, a DEC mode report not.
+    let read: str = "\x1b[>84;0;0c\x1b[?1;2;4c\x1b[0n\x1b[?1;2;4c\x1b[?1;2;4c"
+    assert known(read, ["da2", "dsr:5", "decrqm:?2004"]) == .Some(["da1", "da2", "dsr:5"])
+}
+
+test "fewer DA1 replies than queries is no answer at all" { assert known("\x1b[0n\x1b[?1;2;4c", ["dsr:5", "dsr:6"]) is .None }
+
+test "a DA1 reply is told from other replies ending in c" {
+    // DA2's reply also starts `ESC [` and ends `c`, and a cursor report holds digits and `;`: neither is a boundary.
+    assert sentinel_replies("\x1b[>0;276;0c\x1b[1;1R\x1b[?1;2c\x1b[?x\x1b[?6c\x1b[?7\x1b[?") == [(17, 24), (28, 33)]
+}
+
+test "every query has its own name" {
+    let names: Vec<str> = [SENTINEL_NAME]
+    for query in queries() {
+        assert !names.contains(query.name)
+        names.push(query.name.clone())
+    }
+    assert names.len() == 47 && queries()[8] == Query { name: "decrqm:*", sent: "\x1b[9999$$p" } && queries()[41] == Query { name: "decrqss:*", sent: "\x1bP$$qzz\x1b\\" }
+}
+
+test "a word is quoted whole for the shell" { assert quoted("/tmp/it's here") == "'/tmp/it'\\''s here'" }
+
+fn replied(count: u64) -> str { "\x1b[?1;2c".repeat(count) }
+
+fn asking() -> Probe { Probe.new("tmux", "/tmp/p") }
+
+/// One whose files are there.
+fn laid() -> Probe {
+    let probe: Probe = asking()
+    let _ = probe.ran(true)
+    let _ = probe.opened()
+    probe
+}
+
+test "a probe asks its tmux in order and is over with what came back" {
+    let probe: Probe = asking()
+    let .Run(laid) = probe.start() else { return assert false }
+    assert laid[0] == "/bin/sh" && laid[4] == "/tmp/p" && laid[5].starts_with("\x1b[>c\x1b[c")
+    assert probe.ran(true) == .Open("/tmp/p/replies")
+    let .Run(started) = probe.opened() else { return assert false }
+    assert started[..12].to_vec() == ["tmux", "-S", "/tmp/p/s", "-f", "/dev/null", "new-session", "-d", "-x", "80", "-y", "24", "--"]
+    assert started[14] == "stty raw -echo; 'tmux' -S '/tmp/p/s' wait-for go; cat '/tmp/p/queries'; exec cat > '/tmp/p/replies'"
+    assert probe.ran(true) == .Attach(["tmux", "-S", "/tmp/p/s", "-f", "/dev/null", "-C", "attach"])
+    assert probe.said("%begin 1 2 0\n%end 1 2 0\n%session-ch") == .Wait
+    assert probe.said("anged $$0 0\n%output") == .Run(["tmux", "-S", "/tmp/p/s", "-f", "/dev/null", "wait-for", "-S", "go"])
+    // The pane can be quicker than the word that it may start.
+    assert probe.replies("\x1b[>84;0;0c") == .Wait && probe.replies(replied(45)) == .Wait && probe.ran(true) == .Wait && probe.known() is .None
+    assert probe.replies("\x1b[?1;") == .Wait && probe.replies("2c") == .Over && probe.known() == .Some(["da1", "da2"])
+    assert probe.late() == .Wait && probe.detached() == .Wait && probe.replies("x") == .Wait && probe.known() is .Some(_)
+}
+
+test "a probe that breaks off anywhere knows nothing" {
+    let unlaid: Probe = asking()
+    assert unlaid.opened() == .Wait && unlaid.ran(false) == .Over && unlaid.known() is .None
+    let unstarted: Probe = laid()
+    assert unstarted.ran(false) == .Over && unstarted.known() is .None
+    let detached: Probe = laid()
+    let _ = detached.ran(true)
+    assert detached.said("no server\n") == .Wait && detached.detached() == .Over
+    let unreleased: Probe = laid()
+    let _ = unreleased.ran(true)
+    let _ = unreleased.said("%session-changed $$0 0\n")
+    assert unreleased.detached() == .Wait && unreleased.ran(false) == .Over
+    let late: Probe = laid()
+    assert late.late() == .Over && late.ran(true) == .Wait
+    let flooded: Probe = laid()
+    assert flooded.replies("x".repeat(READ_MOST)) == .Wait && flooded.replies("x") == .Over && flooded.known() is .None
+}
+
+@derive(Copy, Eq, Show)
+enum Who { Command, Client, Replies, Ending, Patience }
+
+/// What `next` asks for, done on the loop. The control client, when it is that.
+fn follow(mut l: reactor.Loop<Who, u64>, mut probe: Probe, next: Next) -> Option<reactor.Child> needs { reactor.System, std.sys.Env, netd.native.Native } fails { reactor.Failed } {
+    match next {
+        .Open(path) => {
+            let _ = l.adopt(std.os.from_raw(netd.native.Native.fifo(path)), .PipeIn, .Replies)
+            let then: Next = probe.opened()
+            return follow(mut l, mut probe, then)?
+        },
+        .Run(line) => { let _ = l.spawn(reactor.Command { arguments: netd.term.unnested(line) }, .Command)? },
+        .Attach(line) => return .Some(l.spawn(reactor.Command { arguments: netd.term.unnested(line), stdin: true, stdout: true }, .Client)?.child),
+        _ => (),
+    }
+    .None
+}
+
+/// A probe of the installed tmux, driven as netd's own loop will.
+fn asked(mut probe: Probe) -> bool needs { reactor.System, std.sys.Env, netd.native.Native } fails { reactor.Failed } {
+    let l: reactor.Loop<Who, u64> = reactor.Loop.open<Who, u64>(reactor.Config {})?
+    defer l.shut()
+    let patience: reactor.Timer = l.timer(.Patience)
+    l.arm(patience, 5 * PATIENCE)
+    let first: Next = probe.start()
+    let client: Option<reactor.Child> = follow(mut l, mut probe, first)?
+    let events: Vec<reactor.Event<Who, u64>> = []
+    let ended: bool = false
+    while !ended {
+        l.wait(mut events, .Some(10 * PATIENCE))?
+        let told: Vec<reactor.Event<Who, u64>> = std.mem.take(mut events)
+        for event in told {
+            let next: Next = match event {
+                .Readable { who, stream } => {
+                    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+                    let _ = l.read(stream, mut bytes)
+                    if who == .Replies { probe.replies(bytes) } else { probe.said(bytes) }
+                },
+                .Exited { who: .Command, how, .. } => probe.ran(how is .Code { code: 0 }),
+                .Exited { who: .Client, .. } => probe.detached(),
+                .Exited { who: .Ending, .. } => {
+                    ended = true
+                    .Wait
+                },
+                .Rang { .. } => probe.late(),
+                _ => .Wait,
+            }
+            if next is .Over { let _ = l.spawn(reactor.Command { arguments: netd.term.unnested(probe.ending()) }, .Ending)? } else if follow(mut l, mut probe, next)? is .Some(started) { client = .Some(started) }
+        }
+    }
+    if client is .Some(child) { l.signal(child, 9, false) }
+    true
+}
+
+test "the installed tmux is asked which queries it answers" {
+    provide { std.sys.Host, netd.native.Native, reactor.Native, awslc.tls.Native } {
+        if !netd.testing.run("tmux", ["-V"]) { return }
+        let probe: Probe = Probe.new("tmux", "/tmp/netd-answers-test-${std.sys.Process.pid()}")
+        // What an earlier process of the same number left behind is no obstacle.
+        let _ = std.sys.Fs.make_dir_all("${probe.dir}/replies")?
+        assert asked(mut probe)?
+        let .Some(names) = probe.known() else { return assert false }
+        assert names.contains(SENTINEL_NAME) && names.contains("da2") && names.contains("dsr:6")
+        let clearing: Vec<str> = probe.clearing()
+        assert netd.testing.run(clearing[0], clearing[1..].to_vec())
+        assert !std.sys.Fs.exists(probe.dir)?
+    }
+}

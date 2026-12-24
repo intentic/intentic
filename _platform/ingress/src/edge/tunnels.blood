@@ -1,0 +1,210 @@
+/// The tunnels held here, from the upgrade that asks for one to its end.
+///
+/// One holder per sandbox (2026-10-05): a tunnel from a netd of another instance than the live one holding the sandbox, here or
+/// on a peer, is refused (409 naming where the holder runs, or `tunnel.HELD_ELSEWHERE`). Every held sandbox's existence is
+/// asked again as its cached answer expires, and one the platform deleted, by its own deletion record said twice, is closed
+/// with `tunnel.DELETED`, rather than staying reachable until its netd happened to redial.
+namespace ingress.edge
+
+/// What a tunnel is made of.
+@derive(Copy)
+priv enum Carrier {
+    /// A `/tunnel/v2` socket.
+    Mux { stream: reactor.Stream }
+    /// A legacy `/tunnel/v1` one.
+    Legacy { stream: reactor.Stream }
+    Quic { conn: quic.Conn }
+}
+
+/// How `Held.door` names a QUIC connection.
+const QUIC_DOOR: str = "quic"
+
+priv struct Held {
+    /// The sandbox.
+    id: str
+    slot: ingress.registry.Slot
+    /// Its door, as the log spells it.
+    door: str
+    carrier: Carrier
+    /// The transfer routes the daemon behind it announced. None over QUIC, where a burst yields by itself.
+    routes: tunnel.BulkRoutes
+    /// When a QUIC connection last answered a probe. A socket knows by itself when it was last heard.
+    heard: Option<tunnel.Heard> = .None
+    /// What the far end said as it closed the tunnel.
+    farewell: Option<tunnel.Ended> = .None
+}
+
+/// Whether a request to `host` belongs on its sandbox's bulk socket, as the daemon behind this tunnel announced.
+fn carries_bulk(h: Held, host: str, method: str, path: str) -> bool { h.routes.carries(host, method, path) }
+
+/// Whether the far end of `held` was heard lately.
+fn is_alive(l: reactor.Loop<ingress.Who, ingress.Told>, tunnels: std.Map<u64, Held>, held: ingress.registry.Tunnel) -> bool {
+    let .Some(known) = tunnels.get_view(held.id) else { return false }
+    let heard: Option<tunnel.Heard> = match known.carrier {
+        .Mux { stream } | .Legacy { stream } => tunnel.Heard.on(l, stream),
+        .Quic { .. } => known.heard,
+    }
+    if heard is .Some(last) { last.is_alive(l.now()) } else { false }
+}
+
+/// Whether another live copy holds `id`, here or on a peer: a netd naming no instance never asks.
+fn Edge.held_elsewhere(e: Edge, id: str, identity: Option<tunnel.Identity>) -> Option<ingress.registry.Elsewhere> {
+    let here: Option<ingress.registry.Elsewhere> = e.registry.held_elsewhere(id, identity, { held => is_alive(e.l, e.tunnels, held) })
+    if here is .Some(_) { here } else { e.cluster.held_elsewhere(id, identity, e.l.now()) }
+}
+
+/// Somebody asks to be held. Two gates in order: the signature is free and refuses a stranger before the platform is ever asked,
+/// then the existence check, a round trip, for a caller that already proved who it is.
+fn Edge.on_knock(mut e: Edge, stream: reactor.Stream, move request: reactor.http1.Request, move knock: Knock) needs { World } {
+    let grant: str = request.headers.text(tunnel.GRANT_HEADER) ?? ""
+    let .Some(claim) = e.key.verify(grant) else {
+        let remote: str = e.remote_text(stream)
+        ingress.log.info("tunnel refused: no valid reachability grant", [ingress.log.bare("remote", remote)])
+        e.answer(stream, ingress.answers.refused(401, "a tunnel presents a reachability grant"))
+        return
+    }
+    e.with_standing(claim.sandbox_id, .Knock { stream, request: move request, knock: move knock })
+}
+
+/// Goes on with it once the platform's word is there.
+fn Edge.on_known(mut e: Edge, stream: reactor.Stream, id: str, request: reactor.http1.Request, knock: Knock, standing: ingress.revocation.Standing) needs { World } {
+    if standing == .Deleted {
+        ingress.log.info("tunnel refused: the platform says this sandbox is gone", [ingress.log.bare("sandbox", id)])
+        // The verdict tells a netd this is a deletion, after which it stops dialling.
+        e.answer(stream, ingress.answers.with_verdict(ingress.answers.refused(403, "that sandbox no longer exists"), .UnknownSandbox))
+        return
+    }
+    let identity: Option<tunnel.Identity> = tunnel.Identity.of_headers(request.headers.text(tunnel.INSTANCE_HEADER), request.headers.text(tunnel.HOST_HEADER))
+    if e.held_elsewhere(id, identity) is .Some(elsewhere) {
+        ingress.log.info("tunnel refused: another copy of this sandbox holds it", [
+            ingress.log.bare("sandbox", id),
+            ingress.log.maybe("instance", if identity is .Some(who) { .Some(who.instance) } else { .None }),
+            ingress.log.bare("holder", elsewhere.instance),
+            ingress.log.bare("holder_host", elsewhere.host),
+        ])
+        e.answer(stream, ingress.answers.held_by_another(elsewhere))
+        return
+    }
+    let .Some(switching) = ingress.answers.switching(request, e.transports) else {
+        e.answer(stream, ingress.answers.refused(400, "the tunnel door takes a websocket upgrade"))
+        return
+    }
+    // The client may have left while the platform was asked.
+    if !e.l.respond(stream, switching) { return }
+    let number: u64 = e.next_number()
+    let (carrier, routes): (Carrier, tunnel.BulkRoutes) = match knock {
+        .Mux { routes, .. } => (.Mux { stream }, routes.clone()),
+        .Legacy { .. } => (.Legacy { stream }, ingress.legacy.frozen_bulk()),
+    }
+    let carries: bool = match knock {
+        .Mux { .. } => tunnel.carry(mut e.l, stream, .Edge),
+        .Legacy { .. } => ingress.legacy.carry(mut e.l, stream),
+    }
+    if !carries {
+        e.l.close(stream)
+        return
+    }
+    e.l.rename(stream, .Carrier { tunnel: number })
+    e.on_client_closed(stream)
+    e.hold(id, Held { id: id.clone(), slot: knock.slot(), door: knock.name(), carrier, routes }, ingress.registry.Newcomer { tunnel: ingress.registry.Tunnel { id: number }, identity, since: wall_ms() })
+}
+
+fn admit(
+    mut registry: ingress.registry.Registry, l: reactor.Loop<ingress.Who, ingress.Told>, tunnels: std.Map<u64, Held>, id: str, slot: ingress.registry.Slot, move by: ingress.registry.Newcomer,
+) -> std.Result<ingress.registry.Admitted, ingress.registry.Elsewhere> { try registry.admit(id, slot, move by, { other => is_alive(l, tunnels, other) }) }
+
+/// Takes the tunnel into the registry.
+fn Edge.hold(mut e: Edge, id: str, move held: Held, move by: ingress.registry.Newcomer) needs { World } {
+    let number: u64 = by.tunnel.id
+    let slot: ingress.registry.Slot = held.slot
+    let door: str = held.door.clone()
+    e.tunnels.insert(number, move held)
+    let admitted: std.Result<ingress.registry.Admitted, ingress.registry.Elsewhere> = admit(mut e.registry, e.l, e.tunnels, id, slot, move by)
+    match move admitted {
+        .Ok(taken) => {
+            ingress.log.info("tunnel registered", [
+                ingress.log.bare("sandbox", id), ingress.log.text("door", door), ingress.log.flag("displaced", taken.displaced), ingress.log.count("tunnels", e.registry.size()),
+            ])
+            for act in taken.acts { e.perform(act) }
+        },
+        .Err(elsewhere) => {
+            ingress.log.info("tunnel refused: another copy of this sandbox took it first", [
+                ingress.log.bare("sandbox", id), ingress.log.text("door", door), ingress.log.bare("holder", elsewhere.instance),
+            ])
+            e.let_go(number, tunnel.HELD_ELSEWHERE, tunnel.named_host(elsewhere.host))
+        },
+    }
+}
+
+fn Edge.perform(mut e: Edge, act: ingress.registry.Act) needs { World } {
+    match act {
+        .Close { tunnel, code, reason } => e.close_tunnel(tunnel, code, reason),
+        .Tell { change, holding } => e.cluster.tell(holding, change),
+    }
+}
+
+/// Says goodbye to a tunnel, and why. It answers the far end's last frames by itself and tells nothing more.
+fn Edge.let_go(mut e: Edge, number: u64, code: u16, reason: str) needs { World } {
+    let .Some(held) = e.tunnels.remove(number) else { return }
+    match held.carrier {
+        .Mux { stream } | .Legacy { stream } => e.l.close_with(stream, code, reason),
+        .Quic { conn } => e.hang_up(conn, code.to_u64(), reason),
+    }
+}
+
+/// Closes a tunnel the registry no longer has.
+fn Edge.close_tunnel(mut e: Edge, held: ingress.registry.Tunnel, code: u16, reason: str) needs { World } {
+    let .Some(known) = e.tunnels.get_view(held.id) else { return }
+    let (id, door): (str, str) = (known.id.clone(), known.door.clone())
+    e.let_go(held.id, code, reason)
+    e.tell_closed(id, door, .Dropped { why: "closed here: $reason" })
+}
+
+/// Closes every tunnel at once, without telling the peers.
+fn Edge.close_all(mut e: Edge, code: u16, reason: str) needs { World } {
+    for number in e.tunnels.keys() { e.close_tunnel(ingress.registry.Tunnel { id: number }, code, reason) }
+}
+
+/// Closes every tunnel of a sandbox the platform deleted.
+fn Edge.close_deleted(mut e: Edge, id: str) needs { World } {
+    let held: Vec<ingress.registry.Tunnel> = e.registry.tunnels_of(id)
+    if held.len() == 0 { return }
+    for each in held {
+        if e.registry.give_up(id, each) is .Some(holding) { e.cluster.tell(holding, .Left) }
+        e.close_tunnel(each, tunnel.DELETED, "this sandbox was deleted")
+    }
+    ingress.log.info("closed the tunnels of a sandbox the platform deleted", [ingress.log.bare("sandbox", id), ingress.log.count("closed", held.len())])
+}
+
+/// The far end closes the tunnel and says why.
+fn Edge.on_farewell(mut e: Edge, number: u64, code: u16, reason: str) {
+    if e.tunnels.index_of_opt(number) is .Some(i) {
+        e.tunnels.with_value_mut(i) { held => held.farewell = .Some(tunnel.Ended.of_farewell(code, reason)) }
+    }
+}
+
+/// The tunnel is gone: closed by its far end, silent, or cut. However it ended, one teardown follows, so the registry never keeps
+/// a dead one.
+fn Edge.on_carrier_closed(mut e: Edge, number: u64, cause: Option<reactor.Cause>) needs { World } {
+    let .Some(held) = e.tunnels.remove(number) else { return }
+    if e.registry.give_up(held.id, ingress.registry.Tunnel { id: number }) is .Some(holding) { e.cluster.tell(holding, .Left) }
+    e.tell_closed(held.id, held.door, held.farewell ?? tunnel.Ended.of_cause(cause))
+}
+
+fn Edge.tell_closed(e: Edge, id: str, door: str, ended: tunnel.Ended) needs { ingress.log.Log } {
+    if door == QUIC_DOOR {
+        ingress.log.info("QUIC tunnel closed", [ingress.log.bare("sandbox", id), ingress.log.bare("ended", if ended is .Dropped { why } { why.clone() } else { ended_text(ended) })])
+        return
+    }
+    ingress.log.info("tunnel closed", [
+        ingress.log.bare("sandbox", id), ingress.log.text("door", door), ingress.log.bare("ended", ended_text(ended)), ingress.log.count("tunnels", e.registry.size()),
+    ])
+}
+
+/// `Closed(Some(4001))` or `Dropped("…")`, which is how the log has always spelled it.
+fn ended_text(ended: tunnel.Ended) -> str {
+    match ended {
+        .Closed { code, .. } => if code is .Some(known) { "Closed(Some($known))" } else { "Closed(None)" },
+        .Dropped { why } => "Dropped(${std.text.fmt_quoted(why)})",
+    }
+}

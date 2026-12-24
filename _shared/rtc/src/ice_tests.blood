@@ -1,0 +1,210 @@
+/// Agents against each other over a link that loses, and against peers that are not who they should be.
+namespace rtc.ice_tests
+
+priv const MS: u64 = 1_000_000
+priv const SECOND: u64 = 1_000_000_000
+
+priv fn at(last: u8, port: u16) -> std.sys.SocketAddr { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([192, 168, 1, last]), port) }
+
+linear struct Pair {
+    left: rtc.ice.Agent
+    right: rtc.ice.Agent
+    now: u64
+    flying: Vec<(u64, bool, rtc.ice.Outgoing)>
+    states: [rtc.ice.State; 2]
+    /// Where each sends: its socket and the other's address.
+    ways: [Option<(std.sys.SocketAddr, std.sys.SocketAddr)>; 2]
+    checks: [u64; 2]
+    random: std.Tape
+    loss: u64
+    /// Nothing gets through to the right one's first address.
+    is_blocked: bool
+}
+
+/// Which of the two says that it picks the pair.
+@derive(Copy, Eq)
+enum Controls { Left, Both, None }
+
+fn Pair.new(is_right_lite: bool, controls: Controls, seed: u64) -> Pair needs { awslc.Native, awslc.srtp.Native } {
+    let left = rtc.ice.Agent.new(rtc.ice.Credentials.random(), false)
+    let right = rtc.ice.Agent.new(rtc.ice.Credentials.random(), is_right_lite)
+    left.set_controlling(controls != .None)
+    right.set_controlling(controls == .Both)
+    let theirs = right.credentials().to_owned()
+    let ours = left.credentials().to_owned()
+    left.set_remote_credentials(theirs)
+    right.set_remote_credentials(ours)
+    Pair {
+        left: move left, right: move right, now: 1000 * SECOND, flying: [], states: [.New, .New], ways: [.None, .None], checks: [0, 0]
+        random: std.tape.fresh(seed), loss: 0, is_blocked: false
+    }
+}
+
+fn Pair.free(move p: Pair) needs { awslc.srtp.Native } {
+    let Pair { left, right, .. } = move p
+    rtc.ice.Agent.free(move left)
+    rtc.ice.Agent.free(move right)
+}
+
+/// Gives each its sockets, and tells the other of them.
+fn Pair.introduce(mut p: Pair, is_told: bool) {
+    let left = p.left.add_local(.Host, at(1, 1000), at(1, 1000))
+    for port in [2000u16, 2001] {
+        let right = p.right.add_local(.Host, at(2, port), at(2, port))
+        if right is .Some(right) { p.left.add_remote(right) }
+    }
+    if is_told && left is .Some(left) { p.right.add_remote(left) }
+}
+
+fn Pair.collect(mut p: Pair) {
+    for is_left in [true, false] {
+        let k: u64 = if is_left { 0 } else { 1 }
+        loop {
+            let event = if is_left { p.left.poll() } else { p.right.poll() }
+            let .Some(event) = event else { break }
+            match event {
+                .Changed(state) => p.states[k] = state,
+                .Selected { local, remote } => p.ways[k] = .Some((local, remote)),
+            }
+        }
+        loop {
+            let packet = if is_left { p.left.transmit() } else { p.right.transmit() }
+            let .Some(packet) = packet else { break }
+            if packet.bytes.byte(0) == 0 { p.checks[k] += 1 }
+            if p.random.pick(100) < p.loss { continue }
+            if p.is_blocked && packet.destination == at(2, 2000) { continue }
+            p.flying.push((p.now + 10 * MS, !is_left, packet))
+        }
+    }
+}
+
+fn Pair.run(mut p: Pair, ns: u64) needs { awslc.Native, awslc.srtp.Native } {
+    let end = p.now + ns
+    loop {
+        p.collect()
+        let next = end
+        for packet in p.flying { next = std.num.min(next, packet.0) }
+        next = std.num.min(next, p.left.next_timeout() ?? next)
+        next = std.num.min(next, p.right.next_timeout() ?? next)
+        p.now = std.num.max(p.now, next)
+        if p.now >= end { return }
+        while p.flying.len() > 0 && p.flying[0].0 <= p.now {
+            if p.flying.try_remove(0) is .Some(packet) {
+                if packet.1 {
+                    let _ = p.left.receive(packet.2.bytes, packet.2.source, packet.2.destination, p.now)
+                } else {
+                    let _ = p.right.receive(packet.2.bytes, packet.2.source, packet.2.destination, p.now)
+                }
+            }
+        }
+        if p.now >= (p.left.next_timeout() ?? std.u64.MAX) { p.left.expire(p.now) }
+        if p.now >= (p.right.next_timeout() ?? std.u64.MAX) { p.right.expire(p.now) }
+    }
+}
+
+fn Pair.is_through(p: Pair) -> bool {
+    p.states[0] == .Connected && p.states[1] == .Connected && p.ways[0] is .Some(left) && p.ways[1] is .Some(right)
+        && left.0 == right.1 && left.1 == right.0
+}
+
+test "a full agent and a lite one, or two full ones, agree on one way, whatever is lost" (seed: u64) {
+    provide { awslc.Native, awslc.srtp.Native } {
+        for right_lite in [true, false] {
+            let p = Pair.new(right_lite, .Left, seed)
+            defer Pair.free(move p)
+            p.loss = (seed % 3) * 15
+            p.introduce(seed % 2 == 0)
+            p.run(20 * SECOND)
+            assert p.is_through()
+            assert p.left.is_peer(at(2, 2000), at(1, 1000)) && !p.left.is_peer(at(3, 2000), at(1, 1000))
+            // A lite one only answers.
+            assert (p.checks[1] == 0) == right_lite
+        }
+    }
+}
+
+test "two that take themselves for the same agree on who controls" (seed: u64) {
+    provide { awslc.Native, awslc.srtp.Native } {
+        for both in [true, false] {
+            let p = Pair.new(false, if both { .Both } else { .None }, seed)
+            defer Pair.free(move p)
+            p.introduce(true)
+            p.run(10 * SECOND)
+            assert p.is_through()
+        }
+    }
+}
+
+test "a way that is closed is left for another, and one that goes dead is told" {
+    provide { awslc.Native, awslc.srtp.Native } {
+        let p = Pair.new(true, .Left, 1)
+        defer Pair.free(move p)
+        p.is_blocked = true
+        p.introduce(false)
+        p.run(10 * SECOND)
+        assert p.is_through()
+        assert p.ways[0] == .Some((at(1, 1000), at(2, 2001)))
+        let checks = p.checks[0]
+        p.run(60 * SECOND)
+        // The way is kept open, without a flood of checks.
+        assert p.is_through() && p.checks[0] - checks > 10 && p.checks[0] - checks < 120
+        p.loss = 100
+        p.run(40 * SECOND)
+        assert p.states[0] == .Disconnected && p.states[1] == .Disconnected
+    }
+}
+
+/// A check as somebody makes it who knows this password.
+priv fn check(username: str, password: str, id: u8) -> std.bytes.Bytes needs { awslc.srtp.Native } {
+    let key = awslc.srtp.HmacSha1.new(password)
+    defer awslc.srtp.HmacSha1.free(move key)
+    let asks = rtc.stun.Check { username: username.clone(), priority: 5, role: .Controlling(1), use_candidate: true }
+    rtc.stun.check([id; 12], asks, key)
+}
+
+test "a check that is not signed with our password gets no answer and no way" {
+    provide { awslc.Native, awslc.srtp.Native } {
+        let agent = rtc.ice.Agent.new(rtc.ice.Credentials.random(), true)
+        defer rtc.ice.Agent.free(move agent)
+        let ours = agent.credentials().to_owned()
+        let _ = agent.add_local(.Host, at(1, 1000), at(1, 1000))
+        // Not yet: nobody knows who the peer is.
+        assert !agent.receive(check("${ours.ufrag}:peer", ours.password, 1), at(9, 9), at(1, 1000), 1)
+        agent.set_remote_credentials(rtc.ice.Credentials { ufrag: "peer", password: "the peer's own password" })
+        assert !agent.receive(check("${ours.ufrag}:peer", "another", 1), at(9, 9), at(1, 1000), 1)
+        assert !agent.receive(check("${ours.ufrag}:other", ours.password, 1), at(9, 9), at(1, 1000), 1)
+        assert !agent.receive(check("other:peer", ours.password, 1), at(9, 9), at(1, 1000), 1)
+        assert agent.transmit() is .None && agent.poll() is .None && !agent.is_peer(at(9, 9), at(1, 1000))
+        assert agent.receive(check("${ours.ufrag}:peer", ours.password, 1), at(9, 9), at(1, 1000), 1)
+        assert agent.transmit() is .Some(_) && agent.is_peer(at(9, 9), at(1, 1000))
+        // One with the password may come from anywhere, but not from everywhere.
+        for port in 1u16..400 { let _ = agent.receive(check("${ours.ufrag}:peer", ours.password, 1), at(8, port), at(1, 1000), 2) }
+        let known: u64 = 0
+        for port in 1u16..400 { if agent.is_peer(at(8, port), at(1, 1000)) { known += 1 } }
+        assert known < 100
+    }
+}
+
+test "credentials are of a length ICE allows and never the same" {
+    provide { awslc.Native } {
+        let one = rtc.ice.Credentials.random()
+        let other = rtc.ice.Credentials.random()
+        assert rtc.stun.is_ufrag(one.ufrag) && one.password.len() >= 22
+        assert one.ufrag != other.ufrag && one.password != other.password
+    }
+}
+
+test "a browser's candidates read, and what is none is left" {
+    let host = rtc.ice.parse_candidate("candidate:842163049 1 udp 1677729535 203.0.113.9 46154 typ srflx raddr 10.0.17.1 rport 46154 generation 0 ufrag EsAw network-cost 999").get()?
+    assert host.kind == .ServerReflexive && host.address.port() == 46_154 && host.priority == 1_677_729_535 && host.ufrag == .Some("EsAw")
+    let six = rtc.ice.parse_candidate("a=candidate:1 1 UDP 2130706431 2001:db8::7 9 typ host").get()?
+    assert six.address.is_v6() && six.kind == .Host
+    // What we write reads the same.
+    assert rtc.ice.parse_candidate(six.text()).get()?.address == six.address
+    for text in [
+        "", "candidate:", "candidate:1 1 udp 1 1.2.3.4 5 typ", "candidate:1 2 udp 1 1.2.3.4 5 typ host", "candidate:1 1 tcp 1 1.2.3.4 9 typ host tcptype active"
+        "candidate:1 1 udp 1 0f9c21ee-8a5f-4d3e-9d6f-0b9a54a1b7c0.local 5000 typ host", "candidate:1 1 udp 1 1.2.3.4 0 typ host"
+        "candidate:1 1 udp 1 1.2.3.4 65536 typ host", "candidate:1 1 udp 4294967296 1.2.3.4 5 typ host", "candidate:1 1 udp 1 0.0.0.0 5 typ host"
+        "candidate:1 1 udp 1 239.1.1.1 5 typ host", "candidate:1 1 udp 1 1.2.3.4 5 typ other", "garbage"
+    ] { assert rtc.ice.parse_candidate(text) is .None }
+}

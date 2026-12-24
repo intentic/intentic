@@ -30,7 +30,7 @@ val googleClientId: String = property(
 android {
     namespace = "dev.intentic.app"
     compileSdk = 37
-    // One NDK for both jobs it has: cargo-ndk links the Rust core with it, and AGP strips that core with it.
+    // One NDK for both jobs it has: the core is linked with it, and AGP strips that core with it.
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
@@ -142,9 +142,10 @@ android {
     }
 }
 
-// The Rust core (../mobile-core), built for both ABIs by cargo-ndk into a directory every variant reads its native
-// libraries from. Always the release profile: a debug core is too slow to judge the app by.
-abstract class CargoNdk : Exec() {
+// The core (../mobile-core), one library an ABI, into directories every variant reads its native libraries from. Phones
+// run the Blood one. An emulator on a PC gets the Rust one, since Blood cannot build for x86-64 Android yet
+// (https://github.com/anomalyco/blood/issues/335). Always optimised: a debug core is too slow to judge the app by.
+abstract class CoreLibrary : Exec() {
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -159,15 +160,35 @@ abstract class CargoNdk : Exec() {
 
 val core: File = rootProject.projectDir.resolve("../mobile-core").canonicalFile
 
-val cargoNdk = tasks.register<CargoNdk>("cargoNdk") {
-    outputDir.set(layout.buildDirectory.dir("rust/jniLibs"))
+val repository: File = core.resolve("../..").canonicalFile
+
+val phoneCore = tasks.register<CoreLibrary>("phoneCore") {
+    outputDir.set(layout.buildDirectory.dir("core/phone"))
     ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
-    inputs.dir(core.resolve("src"))
+    inputs.files(
+        listOf(core, repository.resolve("_shared/awslc"), repository.resolve("_shared/fetch"), repository.resolve("_shared/jsonx")).map { folder ->
+            fileTree(folder) { include("**/*.blood", "**/*.c", "**/*.h", "**/*.sh", "assets/**") }
+        },
+    )
+    inputs.dir(repository.resolve("_tools/blood"))
+    inputs.files(repository.resolve("workspace.blood"), repository.resolve("package.lock"))
+    workingDir = repository
+    executable = "bash"
+    argumentProviders.add(CommandLineArgumentProvider {
+        val library = outputDir.get().file("arm64-v8a/libintentic_mobile.so").asFile.path
+        listOf("_tools/blood/build.sh", "android-arm64", "_editor/mobile-core", library, "--emit", "cdylib")
+    })
+}
+
+val emulatorCore = tasks.register<CoreLibrary>("emulatorCore") {
+    outputDir.set(layout.buildDirectory.dir("core/emulator"))
+    ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
+    inputs.files(fileTree(core.resolve("src")) { include("**/*.rs") })
     inputs.files(core.resolve("Cargo.toml"), core.resolve("Cargo.lock"))
     workingDir = core
     executable = "cargo"
     argumentProviders.add(CommandLineArgumentProvider {
-        listOf("ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "26", "-o", outputDir.get().asFile.path, "build", "--release", "--lib")
+        listOf("ndk", "-t", "x86_64", "-P", "26", "-o", outputDir.get().asFile.path, "build", "--release", "--lib")
     })
 }
 
@@ -208,7 +229,8 @@ abstract class ShortcutsXml : DefaultTask() {
 
 androidComponents {
     onVariants { variant ->
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdk, CargoNdk::outputDir)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(phoneCore, CoreLibrary::outputDir)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(emulatorCore, CoreLibrary::outputDir)
         val shortcuts = tasks.register<ShortcutsXml>("${variant.name}ShortcutsXml") {
             applicationId.set(variant.applicationId)
             template.set(layout.projectDirectory.file("shortcuts.xml"))

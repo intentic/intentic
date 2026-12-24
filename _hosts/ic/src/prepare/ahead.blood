@@ -1,0 +1,62 @@
+/// What a setup downloads beside its other steps, so that the minutes a person spends on Windows' prompt are not
+/// followed by the minutes of a download.
+namespace ic.prepare.ahead
+
+@derive(Copy, Eq, Show)
+pub enum What { Nothing, Engine, DockerDesktop }
+
+/// A download in a task of its own: [[Ahead.fetch]] is what the task runs, and it ends with the setup.
+pub struct Ahead {
+    what: What
+    cancel: fetch.Cancel
+    over: std.sync.WaitFlag
+    went: std.sync.Shared<std.sync.Mutex<Option<Result<(), ic.Fail>>>>
+}
+
+pub fn Ahead.new(what: What) -> Ahead {
+    Ahead {
+        what,
+        cancel: fetch.Cancel.new(),
+        over: std.sync.WaitFlag.new(),
+        went: std.sync.Shared.new_mutex<Option<Result<(), ic.Fail>>>(.None),
+    }
+}
+
+pub fn Ahead.release(move ahead: Ahead) {
+    let Ahead { what: _, cancel, over, went } = move ahead
+    fetch.Cancel.release(move cancel)
+    std.sync.WaitFlag.close(move over)
+    std.sync.Shared.release_mutex(move went)
+}
+
+/// Downloads it. What came of Docker Desktop's is for its install to say; what our engine lacks its install fetches
+/// itself, and waits for this one while it runs.
+pub fn Ahead.fetch(ahead: Ahead) needs { ic.prepare.fix.docker_desktop.Downloading } {
+    match ahead.what {
+        .Nothing => (),
+        .Engine => { let _ = try ic.engine.fetch.everything_until(ahead.cancel, { _, _ => () }) },
+        .DockerDesktop => {
+            let went = try ic.prepare.fix.docker_desktop.download(ahead.cancel)
+            ahead.went.with_mutex { mut kept => kept = .Some(went) }
+        },
+    }
+    ahead.over.notify_all()
+}
+
+/// Calls it off: the setup ends, and what is on disk is where the next one goes on.
+pub fn Ahead.call_off(ahead: Ahead) { ahead.cancel.cancel() }
+
+/// Docker Desktop's installer, downloaded: by the task when it was asked to, else here and now, and here again for a
+/// second try.
+pub fn Ahead.docker_desktop(ahead: Ahead) needs { ic.prepare.fix.docker_desktop.Downloading } fails { ic.Fail } {
+    if ahead.what is .DockerDesktop { let _ = ahead.over.wait_cancel(.None) }
+    let went = ahead.went.with_mutex { mut kept =>
+        let taken = kept.clone()
+        kept = .None
+        taken
+    }
+    match went {
+        .Some(done) => done?,
+        .None => ic.prepare.fix.docker_desktop.download(ahead.cancel)?,
+    }
+}

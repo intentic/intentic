@@ -1,0 +1,17 @@
+namespace pq_suite
+
+/// Why an operation refused: an input of the wrong shape, or the cryptography failing (a wrong key, a changed byte).
+@derive(Eq, Show)
+pub enum Error {
+    /// An input was not the length or form the suite fixes; names which.
+    Malformed(str)
+    /// The library refused: a low-order point, a failed tag, an internal error.
+    Crypto
+}
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .Malformed(what) => "malformed $what"
+        .Crypto => "the cryptographic operation failed"
+    }
+}

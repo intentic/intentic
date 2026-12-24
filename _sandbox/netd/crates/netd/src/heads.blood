@@ -1,0 +1,195 @@
+/// What netd changes in the head of a request it passes on, and in the head of its answer.
+namespace netd.heads
+
+/// Node's marks on a preview request handed back to it: the outbox's, a pass to be exchanged, a visitor without one.
+pub const OUTBOX: str = "outbox"
+pub const PASS: str = "pass"
+pub const SIGN_IN: str = "signin"
+
+/// The Host a runner's view is sent on with: never a preview's name, so the runner's netd hands it to its own routes.
+priv const RUNNER_HOST: str = "localhost"
+
+/// The Host of a request that came without one.
+priv const NAMELESS: str = "node"
+
+/// The mark `ic sandbox code --lan` (2026-12-18) puts on every request its door forwards from the machine's LAN address to the loopback
+/// port. Such a request arrived on the loopback port from another device, so it is stamped as coming in no particular way (the daemon's
+/// auth/proofs/listener.ts reads the mark the same way). Carrying it only loses trust.
+priv const LAN_DOOR_HEADER: str = "x-intentic-lan-door"
+
+/// Where a request asks to go: its path and its query, each without the `?` between them.
+@derive(Eq, Show)
+pub struct Target { pub path: str, pub query: Option<str> }
+
+pub fn target_of(request: reactor.http1.Request) -> Target {
+    let whole: str = request.path()
+    // What follows a `#` is the client's own and was never meant to be sent.
+    let end: u64 = (try whole.find("#")).ok() ?? whole.len()
+    let asked: view str = whole[..end]
+    let split: u64 = (try asked.find("?")).ok() ?? end
+    Target { path: asked[..split].clone(), query: if split < end { .Some(asked[split + 1..].clone()) } else { .None } }
+}
+
+/// As it stands in a request line.
+pub fn Target.line(t: Target) -> str { if t.query is .Some(query) { "${t.path}?$query" } else { t.path.clone() } }
+
+/// Takes off every header only netd may say. What arrived with one came by it from outside.
+pub fn strip_ours(mut headers: reactor.http1.Headers) {
+    for ours in netd_wire.NETD_HEADERS { headers.remove(ours.name()) }
+}
+
+/// The runner port a parent's netd named on a runner-slot preview: only on a stream from the parent, and never 0.
+pub fn runner_port(listener: netd.route.Listener, headers: reactor.http1.Headers) -> Option<u16> {
+    if listener != .Parent { return .None }
+    let named: str = headers.text(netd_wire.NetdHeader.RunnerPort.name())?.trim()
+    let port: u16 = (try std.num.parse_u16(named)).ok()?
+    if port == 0 { .None } else { .Some(port) }
+}
+
+/// Whether a request carries the LAN door's mark, read BEFORE `relay.for_next_hop`: a client may name the mark in its `Connection`
+/// header, which makes it hop-by-hop, and the strip would take it off before `stamp` could see it, so that the request reached Node
+/// stamped as the machine's own.
+priv fn through_lan_door(headers: reactor.http1.Headers) -> bool { headers.has(LAN_DOOR_HEADER) }
+
+// Says which way a request came in, to Node and castd: `loopback` from the machine-published loopback port, `parent` down a runner's
+// uplink, nothing otherwise. Said only by netd, which stripped any copy the request arrived with. The LAN door's mark is put back for
+// Node, which reads it too, in case the hop-by-hop strip took it.
+priv fn stamp(mut headers: reactor.http1.Headers, listener: netd.route.Listener, lan_door: bool) {
+    if lan_door { put(mut headers, LAN_DOOR_HEADER, "1") }
+    match listener {
+        .Loopback { .. } => if !lan_door { put(mut headers, netd_wire.NetdHeader.Listener.name(), netd_wire.LOOPBACK_LISTENER) },
+        .Parent => put(mut headers, netd_wire.NetdHeader.Listener.name(), netd_wire.PARENT_LISTENER),
+        .Daemon | .Preview | .Tunnel => (),
+    }
+}
+
+/// Sets a field. A value that cannot be one is left out.
+priv fn put(mut headers: reactor.http1.Headers, name: str, value: [u8]) { let _ = try headers.set(name, value) }
+
+/// Readies a request for the next hop: Host as it was routed, hop-by-hop fields gone, the target a path. One naming its authority (an
+/// HTTP/1 absolute form) was routed by it, so that is the Host sent on, whatever Host it came with (RFC 9112 section 3.2.2). An upgrade
+/// needs the path too: an HTTP/1 server expects origin form from anything but a proxy, and a dev server matching the target as a path
+/// (`ws` with `path`, Vite's HMR) refused the absolute one (2026-10-06).
+priv fn outbound(mut request: reactor.http1.Request, target: str) {
+    if request.authority() is .Some(authority) { put(mut request.headers, "host", authority) }
+    // HTTP/1.0 need not name one, and what a next hop is sent does.
+    if !request.headers.has("host") { put(mut request.headers, "host", NAMELESS) }
+    say_length_once(mut request.headers)
+    let upgrade: bool = request.is_upgrade()
+    relay.for_next_hop(mut request.headers, upgrade)
+    request.target = target.clone()
+    request.minor = 1
+}
+
+/// A length may be said twice as long as it is the same, and not every server takes that as well as this one does.
+pub fn say_length_once(mut headers: reactor.http1.Headers) {
+    if headers.count("content-length") < 2 { return }
+    let length: Vec<u8> = (headers.get("content-length") ?? b"").to_vec()
+    put(mut headers, "content-length", length)
+}
+
+/// A request on its way to Node, castd or a device's remoted, `target` being what it asks there. `handed` marks a preview's request that
+/// is handed back.
+pub fn to_node(mut request: reactor.http1.Request, target: str, listener: netd.route.Listener, handed: Option<str>) {
+    let lan_door: bool = through_lan_door(request.headers)
+    outbound(mut request, target)
+    if handed is .Some(mark) { put(mut request.headers, netd_wire.NetdHeader.Preview.name(), mark) }
+    stamp(mut request.headers, listener, lan_door)
+}
+
+/// A request on its way to a preview's own server. `proto` is how the visitor came, unless whoever came before netd said already.
+pub fn to_upstream(mut request: reactor.http1.Request, target: str, upstream: netd_wire.Upstream, host: str, proto: str) {
+    outbound(mut request, target)
+    put(mut request.headers, "x-forwarded-host", host)
+    if !request.headers.has("x-forwarded-proto") { put(mut request.headers, "x-forwarded-proto", proto) }
+    if !upstream.localhost { return }
+    let localhost: str = "localhost:${upstream.port}"
+    if request.headers.has("origin") { put(mut request.headers, "origin", "${scheme(upstream.scheme)}://$localhost") }
+    put(mut request.headers, "host", localhost)
+}
+
+priv fn scheme(scheme: netd_wire.Scheme) -> str { if scheme == .Https { "https" } else { "http" } }
+
+/// A runner-slot preview's request on its way down the runner's uplink, with the runner's port named on it.
+pub fn to_runner_port(mut request: reactor.http1.Request, target: str, port: u16) {
+    outbound(mut request, target)
+    if !request.headers.has("x-forwarded-proto") { put(mut request.headers, "x-forwarded-proto", "https") }
+    put(mut request.headers, netd_wire.NetdHeader.RunnerPort.name(), "$port")
+}
+
+/// A person's view of a runner on its way there: no credentials and no `origin`, for the runner runs without auth.
+pub fn to_runner_view(mut request: reactor.http1.Request, target: str) {
+    outbound(mut request, target)
+    for credential in ["authorization", "cookie", "origin"] { request.headers.remove(credential) }
+    put(mut request.headers, "host", RUNNER_HOST)
+}
+
+/// A query without its runner view ticket, every other pair kept as written.
+pub fn without_ticket(query: str) -> str {
+    let kept: Vec<str> = []
+    for pair in query.split("&") {
+        let key: str = if (try pair.split_once("=")).ok() is .Some(parts) { parts.before } else { pair.clone() }
+        if !pair.is_empty() && key != browser_wire.RUNNER_VIEW_TICKET { kept.push(pair.clone()) }
+    }
+    std.text.join(kept, "&")
+}
+
+/// Exposes Resource Timing's negotiated protocol to the same origin the daemon already allowed through CORS. A foreign origin gets
+/// neither the response body nor its connection timing.
+pub fn allow_timing(mut headers: reactor.http1.Headers) {
+    if headers.get("access-control-allow-origin") is .Some(origin) {
+        let allowed: Vec<u8> = origin.to_vec()
+        put(mut headers, "timing-allow-origin", allowed)
+    }
+}
+
+/// A preview may be framed by the editor's origins and by itself (an app framing its own pages is checked against the preview's origin
+/// too), whatever the upstream app's own policy says.
+pub fn allow_framing(mut headers: reactor.http1.Headers, ancestors: Vec<str>) {
+    headers.remove("x-frame-options")
+    let sources: str = "'self'"
+    for ancestor in ancestors { sources = "$sources $ancestor" }
+    let policies: Vec<str> = []
+    for i in 0..headers.len() {
+        if headers.name_at(i).eq(b"content-security-policy") && (try std.text.from_utf8_slice(headers.value_at(i))).ok() is .Some(policy) { policies.push(policy) }
+    }
+    headers.remove("content-security-policy")
+    if policies.is_empty() { put(mut headers, "content-security-policy", "frame-ancestors $sources") }
+    for policy in policies { let _ = try headers.add("content-security-policy", with_ancestors(policy, sources)) }
+}
+
+priv fn with_ancestors(policy: str, sources: str) -> str {
+    let kept: Vec<str> = []
+    for part in policy.split(";") {
+        let directive: str = part.trim()
+        let name: str = first_word(directive)
+        if !directive.is_empty() && std.text.ascii_lower_str(name) != "frame-ancestors" { kept.push(directive) }
+    }
+    kept.push("frame-ancestors $sources")
+    std.text.join(kept, "; ")
+}
+
+priv fn first_word(text: str) -> str {
+    for i in 0..text.len() {
+        if std.bytes.is_space(text.byte(i)) { return text[..i].clone() }
+    }
+    text.clone()
+}
+
+/// Whether a host dials this machine: `localhost` and its subdomains, a loopback address, or the unspecified one (which connects to
+/// the local host). netd's listeners bind these or a wildcard that covers them.
+pub fn is_loopback_host(host: str) -> bool {
+    let name: str = std.text.ascii_lower_str(bare(host))
+    while name.ends_with(".") { name = name[..name.len() - 1].clone() }
+    if name == "localhost" || name.ends_with(".localhost") { return true }
+    let .Some(ip) = (try std.sys.IpAddr.parse(name)).ok() else { return false }
+    let text: str = ip.text()
+    // An IPv4 address may be written as the IPv6 one it is mapped to, and still dials the same.
+    let v4: str = if text.starts_with("::ffff:") { text[7..].clone() } else { text.clone() }
+    v4.starts_with("127.") || v4 == "0.0.0.0" || text == "::1" || text == "::"
+}
+
+/// An IPv6 address without the brackets it has in a URL.
+pub fn bare(host: str) -> str {
+    if host.starts_with("[") && host.ends_with("]") { host[1..host.len() - 1].clone() } else { host.clone() }
+}

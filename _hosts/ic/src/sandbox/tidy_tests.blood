@@ -1,0 +1,108 @@
+namespace ic.sandbox.tidy
+
+test "an image is ours by the tag ic writes and nothing else" {
+    let ours: Vec<(str, str, bool)> = [
+        ("intentic-sandbox-env-work:0123456789ab", "work", false),
+        ("intentic-sandbox-env-sandbox-abc:91a8ec75fa46", "sandbox-abc", false),
+        ("intentic-sandbox-dev-env-sandbox-abc:2238823e9835", "sandbox-abc", false),
+        ("intentic-sandbox-rollback-sandbox-abc:0123456789ab", "sandbox-abc", true),
+        // The environment build pinned beside a base is a rollback pin too, and only in that family.
+        ("intentic-sandbox-rollback-sandbox-abc:env-91a8ec75fa46", "sandbox-abc", true),
+    ]
+    for (reference, slug, rollback) in ours { assert owner_of(reference) == .Some((slug.clone(), rollback)) }
+    for theirs in [
+        "intentic-sandbox-env-work:latest",
+        "intentic-sandbox-env-work:env-0123456789ab",
+        "intentic-sandbox-env-:0123456789ab",
+        "intentic-sandbox-env-work",
+        "intentic-sandbox-rollback-sandbox-abc:env-latest",
+        // A tag a person made by hand under one of those names is theirs, whatever it is called.
+        "intentic-sandbox-dev-env-sandbox-abc:prefix-rollback-20260922",
+        "ghcr.io/intentic/sandbox:stable",
+        "ghcr.io/intentic/sandbox:0123456789ab",
+        "intentic-sandbox:dev",
+        "postgres:18",
+    ] { assert owner_of(theirs) is .None }
+}
+
+test "the environment build a record pins is kept with its base" {
+    let record = ic.record.ChannelRecord { kept: [ic.record.Pin {
+        image: "intentic-sandbox-rollback-x:111111111111",
+        env_image: .Some("intentic-sandbox-rollback-x:env-aaaaaaaaaaaa"),
+        env_hash: .Some("feed"),
+    }] }
+    let named: Vec<str> = []
+    for pin in record.targets() { for image in pin.images() { named.push(image.clone()) } }
+    assert in_use("intentic-sandbox-rollback-x:env-aaaaaaaaaaaa", "sha256:old-env", [], named)
+    assert in_use("intentic-sandbox-rollback-x:111111111111", "sha256:old-base", [], named)
+}
+
+test "an image in use is one a container runs or a record names" {
+    let used = ["sha256:run"]
+    let named = ["intentic-sandbox-rollback-x:pin"]
+    assert in_use("intentic-sandbox-env-x:a", "sha256:run", used, named)
+    assert in_use("intentic-sandbox-rollback-x:pin", "sha256:other", used, named)
+    assert !in_use("intentic-sandbox-env-x:old", "sha256:old", used, named)
+}
+
+test "every volume family and the network are grouped by their sandbox" {
+    let volumes: Vec<(str, str)> = [
+        ("intentic-workspace-gone", ""),
+        ("intentic-history-gone", ""),
+        ("intentic-docker-gone", ""),
+        ("intentic-dind-docker-gone", ""),
+        ("intentic-nix-gone", ""),
+        ("intentic-workspace-live", ""),
+        ("intentic-history-runner-ci", ""),
+        ("intentic-workspace-theirs", "linux/ubuntu"),
+        ("intentic-trashed-1-old", ""),
+        ("intentic-dev-agent-auth", ""),
+        ("postgres-data", ""),
+    ]
+    let networks = ["bridge", "intentic-workspace-gone", "intentic-workspace-netonly", "intentic-workspace-live"]
+    let sets = orphans(volumes, networks, { slug => slug == "live" })
+    assert [set.slug.clone() for set in sets] == ["gone", "netonly", "theirs"]
+    assert sets[0].volumes.len() == 5
+    assert sets[0].network == .Some("intentic-workspace-gone")
+    assert sets[1].volumes.is_empty()
+    assert sets[2].side == ic.sandbox.side.Side.parse("linux/ubuntu")
+    let here = ic.sandbox.side.Side.new("linux", .Some("archlinux"))
+    assert orphan_fate(sets[0], false, here) == .Trash
+    // A record here still claims it.
+    assert orphan_fate(sets[0], true, here) == .Recorded
+    assert orphan_fate(sets[1], false, here) == .NetworkOnly
+    assert orphan_fate(sets[2], false, here) == .OtherSide { side: ic.sandbox.side.Side.new("linux", .Some("ubuntu")) }
+    // A side with no environment cannot tell, and the label's platform is its own.
+    assert orphan_fate(sets[2], false, ic.sandbox.side.Side.new("linux", .None)) == .Trash
+}
+
+test "a runners volumes are never tidys" {
+    assert volume_slug("intentic-workspace-runner-omen") is .None
+    assert volume_slug("intentic-docker-sandbox-1") == .Some("sandbox-1")
+    assert volume_slug("intentic-workspace-") is .None
+}
+
+test "a record holding only a report key is told from one that names images" {
+    let only_key = ic.record.ChannelRecord {
+        report_key: .Some("k"), report_platform: .Some("https://api.intentic.dev"), written: .Some(5), side: .Some("windows"),
+    }
+    assert report_only(only_key)
+    assert !report_only(ic.record.ChannelRecord { current: .Some("ghcr.io/intentic/sandbox:stable"), ..only_key.clone() })
+    assert !report_only(ic.record.ChannelRecord { previous: .Some("pin"), ..only_key })
+}
+
+test "the archive keeps a record ninety days" {
+    assert !archive_expired(0, 89 * DAY_MS)
+    assert archive_expired(0, 90 * DAY_MS)
+}
+
+test "an orphan goes to the trash only when nothing else has a claim on it" {
+    let here = ic.sandbox.side.Side { platform: "linux", env: .Some("archlinux") }
+    let there = ic.sandbox.side.Side { platform: "windows", env: .Some("windows") }
+    let left = Orphan { slug: "work", volumes: ["intentic-workspace-work"] }
+    assert orphan_fate(left, false, here) == .Trash
+    assert orphan_fate(left, true, here) == .Recorded
+    assert orphan_fate(Orphan { side: .Some(here.clone()), ..left.clone() }, false, here) == .Trash
+    assert orphan_fate(Orphan { side: .Some(there.clone()), ..left.clone() }, false, here) == .OtherSide { side: there.clone() }
+    assert orphan_fate(Orphan { slug: "work", network: .Some("intentic-net-work") }, false, here) == .NetworkOnly
+}

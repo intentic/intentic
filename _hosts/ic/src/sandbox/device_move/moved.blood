@@ -1,0 +1,66 @@
+/// What this computer keeps of sandboxes that moved away: `ic sandbox moved`.
+namespace ic.sandbox.device_move
+
+/// A copy that a move to another computer left here and that is still kept, as `MovedAwaySchema` of the contract reads
+/// it.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+struct MovedAway {
+    slug: str
+    /// The owner's name for it.
+    @jsonx.Json(omit: true)
+    name: Option<str> = .None
+    /// The computer it went to.
+    @jsonx.Json(omit: true)
+    to: Option<str> = .None
+    moved_at: u64
+    keep_until: u64
+    /// What its volumes held.
+    @jsonx.Json(omit: true)
+    disk_bytes: Option<u64> = .None
+}
+
+/// The copies that moves to other computers left here, the newest first: those within their days, one of whose volumes
+/// is among `here`. The copies of a move between engines are this computer's own sandboxes, and not among them.
+fn moved_away(journal: ic.engine.moves.Journal, now: u64, here: [str]) -> Vec<MovedAway> {
+    let kept: Vec<ic.engine.moves.Moved> = [
+        moved.clone() for moved in journal.moved
+        if !moved.removed && moved.from == ic.engine.moves.DEVICE_FROM && moved.remove_after > now
+            && moved.volumes.any({ volume => here.any({ one => one == volume }) })
+    ]
+    kept.sort_by({ a, b => b.at.cmp(a.at) })
+    [
+        MovedAway {
+            slug: moved.slug.clone(),
+            name: said(moved.name ?? ""),
+            to: said(moved.to),
+            moved_at: moved.at,
+            keep_until: moved.remove_after,
+            disk_bytes: moved.bytes,
+        }
+        for moved in kept
+    ]
+}
+
+priv fn said(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
+
+/// `ic sandbox moved [--json]`: one line of JSON for the machine agent, or a line for each copy.
+pub fn list_moved_away(json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let ran = ic.docker.capture_bounded(["volume", "ls", "--format", "{{.Name}}"], ic.docker.READ_LIMIT)?
+    if !ran.success() { fail ic.Fail { said: "could not list the volumes here: ${ic.engine.moves.last_words(ran.stderr)}" } }
+    let here = [name.clone() for name in ran.stdout.lines()]
+    let now = ic.util.now_ms()
+    let rows = moved_away(ic.engine.moves.load_journal(), now, here)
+    if json {
+        let items = [ic.json.parse(jsonx.encode(row)) ?? .Null for row in rows]
+        ic.ui.Screen.line(jsonx.encode(ic.json.object([("movedAway", ic.json.items(items))])))
+        return
+    }
+    for row in rows {
+        let days = row.keep_until.saturating_sub(now) / ic.engine.moves.DAY_MS
+        let name = row.name ?? row.slug.clone()
+        let to = row.to ?? "another computer"
+        ic.ui.Screen.line("$name → $to (kept $days more day${if days == 1 { "" } else { "s" }})")
+    }
+}

@@ -1,0 +1,181 @@
+/// How this program's own screens reach the helper: one connection for all of them, made when a screen asks for it. It is
+/// tried at most every 2 s, so a computer without the service pays one look for the pipe each time.
+///
+/// A program that shows screens provides `HelperWire`, `cast.win.helper.Helper.Linked` inside it, and forks `keep_helper` for
+/// as long as it does; `Switchboard.end` lets that task go.
+namespace remoted.service.windows
+
+/// Between the screens, which ask from tasks of their own, and the task that has the pipe.
+pub shareable service Switchboard {
+    /// Where that task waits, and the pipe it would connect to; 0 once it waits no more.
+    fn waits_on(port: u64, pipe: str);
+    /// Takes what the screens said since this was last asked.
+    fn taken() -> Vec<str>;
+    /// Whether a screen waits for a connection.
+    fn is_asked() -> bool;
+    /// A helper of that version takes what is sent from here on.
+    fn opened(version: str);
+    /// The try is over, whatever came of it: who waited for it asks `Helper.is_there`.
+    fn settled();
+    /// The helper is gone, and what was said to it and not sent with it.
+    fn closed();
+    /// The version of the helper that is connected now.
+    fn version() -> Option<str>;
+    fn end();
+    fn is_over() -> bool;
+}
+
+/// How often a connection is tried.
+priv const TRY_EVERY: u64 = 2_000_000_000
+/// How long a screen waits for it before it captures by itself.
+priv const SETTLED_WITHIN: i64 = 3_000_000_000
+
+priv const FINDER: str = "remoted::service::windows::finder"
+
+priv struct Calls {
+    port: u64 = 0
+    pipe: str = ""
+    messages: Vec<str> = []
+    /// When a connection may be tried again.
+    next: u64 = 0
+    is_trying: bool = false
+    /// How many screens wait for what comes of it.
+    waiting: u64 = 0
+    version: Option<str> = Option.None
+    is_over: bool = false
+}
+
+priv fn no_calls() -> std.sync.Mutex<Calls> { std.sync.Mutex.new<Calls>(Calls {}) }
+
+/// Told while the port is held, which is closed only after `waits_on(0)`.
+priv fn Calls.wake(c: Calls) needs { Native } { if c.port != 0 { let _ = Native.port_post(c.port, OWN, TELLING) } }
+
+pub layer HelperWire: cast.win.helper.Wire, Switchboard
+    needs { Native, std.sys.Clock } {
+    let calls: std.sync.Mutex<Calls> = no_calls()
+    let settles: std.sync.Semaphore = std.sync.Semaphore.new(0)
+    fn send(message: str) -> bool {
+        calls.with({ mut c =>
+            if c.version is .None { return false }
+            c.messages.push(message.clone())
+            c.wake()
+            true
+        })
+    }
+    fn reach() {
+        let now: u64 = std.sys.Clock.now()
+        let waits: bool = calls.with({ mut c =>
+            if c.port == 0 || c.is_over || c.version is .Some(_) { return false }
+            if !c.is_trying {
+                if c.next > now { return false }
+                c.next = now + TRY_EVERY
+                if !is_served(c.pipe) { return false }
+                c.is_trying = true
+                c.wake()
+            }
+            c.waiting += 1
+            true
+        })
+        if !waits || settles.acquire_timeout(1, std.time.Duration { ns: SETTLED_WITHIN }) { return }
+        // It was given up on, unless it is settled just now: then what it was given is taken.
+        let is_given: bool = calls.with({ mut c =>
+            if c.waiting == 0 { return true }
+            c.waiting -= 1
+            false
+        })
+        if is_given { let _ = settles.try_acquire_one() }
+    }
+    fn waits_on(port: u64, pipe: str) {
+        calls.with({ mut c =>
+            c.port = port
+            c.pipe = pipe.clone()
+        })
+    }
+    fn taken() -> Vec<str> {
+        let all: Vec<str> = []
+        calls.with({ mut c => std.mem.swap(mut c.messages, mut all) })
+        all
+    }
+    fn is_asked() -> bool { calls.with({ mut c => c.is_trying }) }
+    fn opened(version: str) { calls.with({ mut c => c.version = .Some(version.clone()) }) }
+    fn settled() {
+        let waited: u64 = calls.with({ mut c =>
+            c.is_trying = false
+            std.mem.replace(mut c.waiting, 0)
+        })
+        settles.release(waited)
+    }
+    fn closed() {
+        calls.with({ mut c =>
+            c.version = .None
+            c.messages.clear()
+        })
+    }
+    fn version() -> Option<str> { calls.with({ mut c => c.version.clone() }) }
+    fn end() {
+        calls.with({ mut c =>
+            c.is_over = true
+            c.wake()
+        })
+    }
+    fn is_over() -> bool { calls.with({ mut c => c.is_over }) }
+}
+
+priv bundle Finding = {
+    Native, terminals.Native, Switchboard, cast.win.helper.Link, std.sys.Clock, std.sys.Fs, std.sys.Process, std.Log,
+}
+
+/// Keeps the connection for the screens, until `Switchboard.end`. `here` is `place_for_screens`.
+pub fn keep_helper(here: Option<Place>) needs { Finding } {
+    let .Some(at) = here else { return }
+    let port: Port = try { Port.open()? } catch {
+        why => {
+            remoted.log.error(FINDER, "a completion port: ${why.said()}")
+            return
+        },
+    }
+    Switchboard.waits_on(port.raw, pipe_name(own_session()))
+    // A failure is logged once until it changes.
+    let said: str = ""
+    while !Switchboard.is_over() {
+        if !Switchboard.is_asked() {
+            let _ = port.wait(.None)
+            continue
+        }
+        match move (try meet(port, 1, at)) {
+            .Ok(met) => {
+                said = ""
+                let Met { pipe, version } = move met
+                // In this order: a screen that waited finds the helper there, and what it asks is taken.
+                Switchboard.opened(version)
+                cast.win.helper.Link.connected()
+                Switchboard.settled()
+                attend(port, move pipe)
+            },
+            .Err(no) => {
+                if no.why != said { remoted.log.warn(FINDER, "the lock screen and admin prompts helper: ${no.why}") }
+                said = no.why.clone()
+                Switchboard.settled()
+            },
+        }
+    }
+    Switchboard.waits_on(0, "")
+    Switchboard.settled()
+    port.close()
+}
+
+/// Passes on what either side says until one of them is over.
+priv fn attend(port: Port, move pipe: Pipe) needs { Finding } {
+    let why: Option<str> = .None
+    while why is .None {
+        for message in Switchboard.taken() { pipe.send(message) }
+        while pipe.next() is .Some(message) { cast.win.helper.Link.heard(message) }
+        why = pipe.over.clone()
+        if pipe.unsent() > UNREAD_MOST { why = .Some("it does not read what it is told") }
+        if Switchboard.is_over() { why = .Some("this program is over") }
+        if why is .None && port.wait(.None) is .Some(told) { pipe.hear(told) }
+    }
+    Switchboard.closed()
+    pipe.close()
+    cast.win.helper.Link.gone(why ?? "")
+}

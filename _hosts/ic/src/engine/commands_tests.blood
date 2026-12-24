@@ -1,0 +1,60 @@
+namespace ic.engine.commands
+
+test "status json names what the app and repair read" {
+    provide { ic.fake.Device } {
+        let status = ic.engine.Status {
+            installed: true,
+            running: true,
+            version: .Some("1.0.0"),
+            distro: "intentic-engine",
+            network: .Some("isolated"),
+            disk_read_only: true,
+            daemon: .Some("engined"),
+            pipe: .Some("npipe:////./pipe/intentic-engine.me"),
+            mode: .Some(.WhenOpen),
+            hold: .Some(.Closed),
+        }
+        let facts = ic.engine.choice.Facts { docker_desktop: true, sandboxes_here: true }
+        // Sandboxes on Docker Desktop never keep a setup there: it chooses ours, and carries them across. The move is
+        // offered, and Docker Desktop is the person's own to keep running until it happens.
+        assert jsonx.encode(status_json(.DockerDesktop, facts, status, .Some(("app", true))))
+            == r#"{"active":false,"bringYourOwn":true,"canMove":true,"chosen":"intentic","daemon":"engined","diskReadOnly":true,"distro":"intentic-engine","dockerDesktop":true,"engine":"dockerDesktop","gpu":false,"held":false,"hold":"closed","installed":true,"mode":"whenOpen","moves":null,"network":"isolated","offerMove":true,"ownEngine":false,"pipe":"npipe:////./pipe/intentic-engine.me","preferred":null,"running":true,"signIn":{"by":"app","disabledInWindows":true},"version":"1.0.0"}"#
+        let on_ours = status_json(.Intentic, facts, status, .None)
+        assert ic.json.flag(on_ours, "/offerMove") == .Some(false)
+        assert ic.json.flag(on_ours, "/bringYourOwn") == .Some(false)
+        assert ic.json.find(on_ours, "/signIn") is .Some(none) && none.is_null()
+    }
+}
+
+priv fn said_of(done: std.Result<(), ic.Fail>) -> str { if done is .Err(e) { e.said.clone() } else { "" } }
+
+test "off windows a verb says that there is no engine of ours, and runs nothing" {
+    if std.os.target() is .Windows { return }
+    let on_windows = "where Intentic runs its own engine"
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        assert said_of(try update()) == "the intentic engine is updated only on Windows."
+        assert said_of(try relay()) == "the engine's named pipe exists only on Windows."
+        assert said_of(try wsl(.None, .None)) == "WSL integration is set up from Windows: ic engine wsl enable <distro>"
+        assert said_of(try restart(true)) == "`ic engine restart --wsl` is available only on Windows."
+        assert said_of(try mode(.None, false)) == "when the engine runs is set on Windows, $on_windows."
+        assert said_of(try mode(.Some("off"), false))
+            == "when the engine runs is set on Windows, $on_windows; here sandboxes run on this system's Docker."
+        assert said_of(try mode(.Some("sometimes"), false)) == "sometimes is not a mode: always, when-open or off."
+        assert said_of(try daemon(.None, .None, false, false, false))
+            == "the engine's daemon is chosen on Windows, $on_windows."
+        // The app's own calls are silent.
+        start(true, true)?
+        stop_until_app_opens()?
+        assert bounded.Script.lines().len() == 0
+    }
+}
+
+test "a preference is one of the two engines a setup can be on" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        assert said_of(try prefer("podman")) == "prefer `intentic` or `docker-desktop`, not 'podman'."
+        prefer("docker-desktop")?
+        prefer("intentic")?
+    }
+}

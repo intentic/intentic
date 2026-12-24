@@ -1,0 +1,282 @@
+/// The grammars as they come: syntect's dump of Sublime Text's packages, bincode of one record a grammar with the
+/// contexts packed inside it, unpacked the first time code in that language is drawn.
+///
+/// A scope (`keyword.control.js`) is only read for what it is to a reader, [[Ink]]; everything else about it is a count.
+namespace mobile.syntax
+
+/// The dump ends early or says something this does not know.
+pub struct Corrupt {}
+
+/// A cursor over bincode: little-endian whole numbers of a fixed width, a length before every string and list.
+struct Dump { at: u64 = 0 }
+
+priv fn number(mut d: Dump, src: [u8], width: u64) -> u64 fails { Corrupt } {
+    if src.len() - d.at < width { fail Corrupt {} }
+    let n: u64 = 0
+    for i in 0..width { n |= src[d.at + i].to_u64() << (i * 8) }
+    d.at += width
+    n
+}
+
+/// A length, which cannot pass what is left of the dump: every item of a list is at least one byte.
+priv fn length(mut d: Dump, src: [u8]) -> u64 fails { Corrupt } {
+    let n: u64 = number(mut d, src, 8)?
+    if n > src.len() - d.at { fail Corrupt {} }
+    n
+}
+
+priv fn text(mut d: Dump, src: [u8]) -> str fails { Corrupt } {
+    let n: u64 = length(mut d, src)?
+    d.at += n
+    std.bytes.to_str(src[d.at - n..d.at]) catch { _ => fail Corrupt {} }
+}
+
+priv fn flag(mut d: Dump, src: [u8]) -> bool fails { Corrupt } {
+    let n: u64 = number(mut d, src, 1)?
+    if n > 1 { fail Corrupt {} }
+    n == 1
+}
+
+/// What a scope is to the app. The first five are the roles a token is drawn in; `Word` and `Operator` decide together,
+/// since an operator (`=`, `=>`) is a keyword's scope in these grammars but plain text in the web's theme.
+@derive(Copy, Eq)
+@repr(u8)
+pub enum Ink {
+    Plain
+    Keyword
+    Text
+    Function
+    Number
+    Comment
+    /// `keyword`, a keyword unless an operator's scope is on the stack too.
+    Word
+    /// `keyword.operator`.
+    Operator
+}
+
+/// The scopes each ink covers. One scope is under at most one of them, but for `keyword.operator`, which comes first.
+priv const INKS: [(str, Ink); 11] = [
+    ("comment", .Comment),
+    ("string", .Text),
+    ("constant.numeric", .Number),
+    ("entity.name.function", .Function),
+    ("support.function", .Function),
+    ("variable.function", .Function),
+    ("keyword.operator", .Operator),
+    ("keyword", .Word),
+    ("storage", .Keyword),
+    ("constant.language", .Keyword),
+    ("variable.language", .Keyword),
+]
+
+pub fn ink_of(scope: str) -> Ink {
+    for known in INKS {
+        if scope.starts_with(known.0) && (scope.len() == known.0.len() || scope.byte(known.0.len()) == '.') { return known.1 }
+    }
+    .Plain
+}
+
+priv fn scopes(mut d: Dump, src: [u8]) -> Vec<Ink> fails { Corrupt } {
+    let n: u64 = length(mut d, src)?
+    let inks: Vec<Ink> = []
+    for _ in 0..n { inks.push(ink_of(text(mut d, src)?)) }
+    inks
+}
+
+/// One context of one grammar. A name the dump never linked to a grammar is [[NOWHERE]].
+@derive(Copy, Eq)
+pub struct Place {
+    pub grammar: u32
+    pub context: u32
+}
+
+pub const NOWHERE: Place = Place { grammar: 0xffff_ffff, context: 0 }
+
+priv fn place(mut d: Dump, src: [u8]) -> Place fails { Corrupt } {
+    let grammar: u64 = number(mut d, src, 8)?
+    let context: u64 = number(mut d, src, 8)?
+    if grammar >= 0xffff_ffff || context > 0xffff_ffff { fail Corrupt {} }
+    Place { grammar: grammar.to_u32(), context: context.to_u32() }
+}
+
+priv fn reference(mut d: Dump, src: [u8]) -> Place fails { Corrupt } {
+    match number(mut d, src, 4)? {
+        // By name, inline: nothing of these grammars' dump is left unlinked but what names a grammar it does not hold.
+        0 | 3 => { let _ = text(mut d, src)? },
+        // By scope or by file, each with a context inside it and whether an escape goes with it.
+        1 | 2 => {
+            let _ = text(mut d, src)?
+            if flag(mut d, src)? { let _ = text(mut d, src)? }
+            let _ = flag(mut d, src)?
+        },
+        4 => return place(mut d, src)?,
+        _ => fail Corrupt {},
+    }
+    NOWHERE
+}
+
+priv fn references(mut d: Dump, src: [u8]) -> Vec<Place> fails { Corrupt } {
+    let n: u64 = length(mut d, src)?
+    let places: Vec<Place> = []
+    for _ in 0..n { places.push(reference(mut d, src)?) }
+    places
+}
+
+/// What a match does to the stack of contexts.
+pub enum Move {
+    Push(Vec<Place>)
+    Set(Vec<Place>)
+    Pop
+    Stay
+}
+
+/// A group of a match and the scopes it is under.
+pub struct Capture {
+    pub group: u64
+    pub inks: Vec<Ink>
+}
+
+pub struct Pattern {
+    /// The regex names groups of the match that opened its context, so it is compiled anew for each.
+    pub borrows: bool
+    pub source: str
+    pub inks: Vec<Ink>
+    pub captures: Vec<Capture>
+    pub step: Move
+    pub with_prototype: Option<Place>
+    /// The regex, once something was searched for it: 0 for not yet.
+    pub regex: u64 = 0
+    /// For one that borrows groups: what `regex` was compiled from, when it is not `source`.
+    pub filled: Option<str> = .None
+    /// The line `groups` were found on, 0 for none, and whether they were found at all.
+    pub line: u64 = 0
+    pub found: bool = false
+    pub groups: Vec<i32> = []
+}
+
+/// A pattern, by its place among every pattern unpacked, or another context's patterns.
+@derive(Copy)
+pub enum Item {
+    Match(u64)
+    Include(Place)
+}
+
+pub struct Context {
+    pub meta: Vec<Ink>
+    pub content: Vec<Ink>
+    /// How many scopes it takes off the stack while it stands: [[ALL]] for every one.
+    pub clears: Option<u64>
+    pub prototype: Option<Place>
+    pub borrows: bool
+    pub items: Vec<Item>
+}
+
+pub const ALL: u64 = 0xffff_ffff_ffff_ffff
+
+priv fn pattern(mut d: Dump, src: [u8]) -> Pattern fails { Corrupt } {
+    let borrows: bool = flag(mut d, src)?
+    let source: str = text(mut d, src)?
+    let inks: Vec<Ink> = scopes(mut d, src)?
+    let captures: Vec<Capture> = []
+    if flag(mut d, src)? {
+        let n: u64 = length(mut d, src)?
+        for _ in 0..n {
+            let group: u64 = number(mut d, src, 8)?
+            captures.push(Capture { group, inks: scopes(mut d, src)? })
+        }
+    }
+    let step: Move = match number(mut d, src, 4)? {
+        0 => .Push(references(mut d, src)?),
+        1 => .Set(references(mut d, src)?),
+        2 => .Pop,
+        3 => .Stay,
+        _ => fail Corrupt {},
+    }
+    let with_prototype: Option<Place> = if flag(mut d, src)? { .Some(reference(mut d, src)?) } else { .None }
+    Pattern { borrows, source, inks, captures, step, with_prototype }
+}
+
+priv fn context(mut d: Dump, src: [u8], mut patterns: Vec<Pattern>) -> Context fails { Corrupt } {
+    let meta: Vec<Ink> = scopes(mut d, src)?
+    let content: Vec<Ink> = scopes(mut d, src)?
+    let _ = flag(mut d, src)?
+    let clears: Option<u64> = .None
+    if flag(mut d, src)? { clears = .Some(if number(mut d, src, 4)? == 0 { number(mut d, src, 8)? } else { ALL }) }
+    let prototype: Option<Place> = if flag(mut d, src)? { .Some(place(mut d, src)?) } else { .None }
+    let borrows: bool = flag(mut d, src)?
+    let n: u64 = length(mut d, src)?
+    let items: Vec<Item> = []
+    for _ in 0..n {
+        match number(mut d, src, 4)? {
+            0 => {
+                patterns.push(pattern(mut d, src)?)
+                items.push(.Match(patterns.len() - 1))
+            },
+            1 => items.push(.Include(reference(mut d, src)?)),
+            _ => fail Corrupt {},
+        }
+    }
+    Context { meta, content, clears, prototype, borrows, items }
+}
+
+/// The contexts of one grammar and where code in it starts.
+pub struct Unpacked {
+    pub start: Option<Place>
+    pub contexts: Vec<Context>
+}
+
+/// Reads the zlib stream a grammar's record holds, adding its patterns to `patterns`.
+pub fn unpack(packed: [u8], mut patterns: Vec<Pattern>) -> Unpacked fails { Corrupt } {
+    let options: std.compress.deflate.Options = std.compress.deflate.Options.default()
+    let src: Vec<u8> = std.compress.deflate.inflate_zlib(packed, options) catch { _ => fail Corrupt {} }
+    let d: Dump = Dump {}
+    let start: Option<Place> = .None
+    let named: u64 = length(mut d, src)?
+    for _ in 0..named {
+        let name: str = text(mut d, src)?
+        let at: Place = place(mut d, src)?
+        if name == "__start" { start = .Some(at) }
+    }
+    let n: u64 = length(mut d, src)?
+    let contexts: Vec<Context> = []
+    for _ in 0..n { contexts.push(context(mut d, src, mut patterns)?) }
+    Unpacked { start, contexts }
+}
+
+/// One grammar's record: what names it, and where in the dump its contexts lie.
+pub struct Grammar {
+    pub name: str
+    pub extensions: Vec<str>
+    pub from: u64
+    pub to: u64
+    /// Where its contexts start in [[Grammars]], once unpacked.
+    pub base: Option<u64> = .None
+    pub contexts: u64 = 0
+    pub start: Option<Place> = .None
+}
+
+/// Every grammar's record, in the dump's order.
+pub fn index(src: [u8]) -> Vec<Grammar> fails { Corrupt } {
+    let d: Dump = Dump {}
+    let n: u64 = length(mut d, src)?
+    let grammars: Vec<Grammar> = []
+    for _ in 0..n {
+        let name: str = text(mut d, src)?
+        let extensions: Vec<str> = []
+        let extended: u64 = length(mut d, src)?
+        for _ in 0..extended { extensions.push(text(mut d, src)?) }
+        // Its scope, the regex a file's first line would be known by, and whether it is hidden.
+        let _ = text(mut d, src)?
+        if flag(mut d, src)? { let _ = text(mut d, src)? }
+        let _ = flag(mut d, src)?
+        let variables: u64 = length(mut d, src)?
+        for _ in 0..variables {
+            let _ = text(mut d, src)?
+            let _ = text(mut d, src)?
+        }
+        let packed: u64 = length(mut d, src)?
+        grammars.push(Grammar { name, extensions, from: d.at, to: d.at + packed })
+        d.at += packed
+    }
+    grammars
+}

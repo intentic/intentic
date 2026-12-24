@@ -1,5 +1,10 @@
 use crate::docker;
 use crate::record::{self, ChannelRecord};
+use crate::sandbox::fix::report::DEFAULT_PLATFORM;
+use crate::sandbox::{copied, desired};
+use crate::shape::Shape;
+use crate::ui;
+use crate::util::Result;
 
 /* ONE RECORD PER SANDBOX, WHICHEVER ic READS IT.
 
@@ -49,6 +54,10 @@ pub fn push(slug: &str) {
 
 /// The record this machine should act on: the home copy, unless the one on the sandbox's volume is newer, in which
 /// case it is adopted here first (both files), so every later read in this run agrees with it.
+///
+/// A shape saved for the next restart may ask for privileges or the GPUs, and only this computer's own word, or the
+/// container as it was started here, grants those: the volume is the sandbox's own to write, and one that wrote itself
+/// `privileged` there would be given it at the next restart.
 pub fn reconcile(slug: &str) -> ChannelRecord {
     let home = record::read(slug).unwrap_or_default();
     let Some(container) = holder(slug) else {
@@ -60,7 +69,24 @@ pub fn reconcile(slug: &str) -> ChannelRecord {
     if !newer(&volume, &home) {
         return home;
     }
-    let volume = adopted(volume, &home);
+    let mut volume = adopted(volume, &home);
+    if let Some(asked) = volume
+        .desired
+        .as_ref()
+        .filter(|shape| shape.privileged || shape.gpus)
+    {
+        let runs = desired::running(&container);
+        let granted = held_to(asked, home.desired.as_ref(), &runs);
+        if granted != *asked {
+            let what = if granted.privileged != asked.privileged {
+                "--privileged on"
+            } else {
+                "--gpus on"
+            };
+            ui::warn(&format!("the shape saved for {slug}'s next restart asks for more than this computer ever granted it, so that part is left out. If it is yours: ic sandbox shape {slug} {what} --when next-restart"));
+            volume.desired = Some(granted);
+        }
+    }
     let _ = record::write_file(&record::record_path(slug), &volume);
     match fetch(&container, "channel.before").filter(|text| !text.trim().is_empty()) {
         Some(before) => {
@@ -71,12 +97,22 @@ pub fn reconcile(slug: &str) -> ChannelRecord {
     volume
 }
 
-/// The copy on the sandbox's volume, read and NOT adopted here: what a verb that only needs to know what another
-/// side's record names (tidy, about a sandbox it adopts while its keeper is silent) reads without making that record
-/// this home's.
-pub fn volume_record(slug: &str) -> Option<ChannelRecord> {
-    let container = holder(slug)?;
-    fetch(&container, "channel").map(|text| record::parse(&text))
+/// The shape the volume's copy asks for, with the privileges this computer has given or saved for it and no others. Pure.
+fn held_to(asked: &Shape, saved: Option<&Shape>, runs: &Shape) -> Shape {
+    let given =
+        |switch: fn(&Shape) -> bool| switch(asked) && (switch(runs) || saved.is_some_and(switch));
+    Shape {
+        privileged: given(|shape| shape.privileged),
+        gpus: given(|shape| shape.gpus),
+        ..asked.clone()
+    }
+}
+
+/// The copy on the volume of `container`, read and NOT adopted here: what a verb that only needs to know what another
+/// side's record names (tidy, about a sandbox it adopts while its keeper is silent) reads without making that record this
+/// home's. None when the volume holds no copy; fails when it could not be read.
+pub fn volume_record(container: &str) -> Result<Option<ChannelRecord>> {
+    Ok(copied::text(container, &format!("{DIR}/channel"))?.map(|text| record::parse(&text)))
 }
 
 /// Whether the volume's copy should win: it was written later, or the home has none at all. Pure.
@@ -93,10 +129,16 @@ pub fn newer(volume: &ChannelRecord, home: &ChannelRecord) -> bool {
 ///
 /// (2026-10-27) The egress policy home holds always stands: the copy on the volume is the sandbox's own to write (it is
 /// root in its container), so a newer-stamped copy saying `open` must not open the fence. Only a home that holds no
-/// policy at all takes the volume's, which can only be tighter than none. Pure.
+/// policy at all takes the volume's, which can only be tighter than none.
+///
+/// Where this computer posts its reports is no word of the sandbox's either: an address only the volume names is dropped
+/// with its key, and the next report reads both off the container (fix/report.rs `target_of`). Pure.
 pub fn adopted(volume: ChannelRecord, home: &ChannelRecord) -> ChannelRecord {
     let egress = home.egress.clone().or(volume.egress.clone());
-    if volume.report_key.is_some() {
+    let known = volume.report_platform.is_none()
+        || volume.report_platform == home.report_platform
+        || volume.report_platform.as_deref() == Some(DEFAULT_PLATFORM);
+    if volume.report_key.is_some() && known {
         return ChannelRecord { egress, ..volume };
     }
     ChannelRecord {
@@ -118,17 +160,15 @@ fn holder(slug: &str) -> Option<String> {
 }
 
 fn fetch(container: &str, name: &str) -> Option<String> {
-    let dir = tempfile::tempdir().ok()?;
-    let dest = dir.path().join(name);
-    docker::cp_out(container, &format!("{DIR}/{name}"), &dest)
-        .is_none()
-        .then(|| std::fs::read_to_string(&dest).ok())
+    copied::text(container, &format!("{DIR}/{name}"))
+        .ok()
         .flatten()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::{Reply, World};
 
     fn at(written: Option<u64>, current: Option<&str>) -> ChannelRecord {
         ChannelRecord {
@@ -201,5 +241,100 @@ mod tests {
         // A home record written by an ic from before the stamp still names what runs; it is not overwritten blind.
         assert!(!newer(&at(Some(5), Some("a")), &at(None, Some("b"))));
         assert!(!newer(&at(None, Some("a")), &at(None, None)));
+    }
+
+    #[test]
+    fn an_address_only_the_volume_names_is_not_one_this_computer_reports_to() {
+        let to = |key: &str, platform: Option<&str>, written| ChannelRecord {
+            report_key: Some(key.to_string()),
+            report_platform: platform.map(str::to_string),
+            ..at(Some(written), Some("a"))
+        };
+        let named = |record: ChannelRecord| (record.report_key, record.report_platform);
+        let ours = || (Some("k".to_string()), Some("https://ours".to_string()));
+        let home = to("k", Some("https://ours"), 1);
+        assert_eq!(
+            named(adopted(to("v", Some("https://theirs"), 2), &home)),
+            ours()
+        );
+        assert_eq!(
+            named(adopted(to("v", Some("https://theirs"), 2), &at(None, None))),
+            (None, None)
+        );
+        // The one this computer reports to already, the usual one, and none at all are nobody's choice of address.
+        for same in [Some("https://ours"), Some(DEFAULT_PLATFORM), None] {
+            let taken = adopted(to("v", same, 2), &home);
+            assert_eq!(
+                named(taken),
+                (Some("v".to_string()), same.map(str::to_string))
+            );
+        }
+    }
+
+    const ASKING: &str = "current=new\nwritten=9\ndesired_memory=16g\ndesired_cpus=default\ndesired_privileged=on\ndesired_gpus=on\n";
+
+    /// A sandbox `work` whose home record is older than the one on its volume, which says `volume`.
+    fn moved_on(volume: &str) -> World {
+        let world = World::new();
+        record::write_file(&record::record_path("work"), &at(Some(1), Some("old"))).unwrap();
+        world
+            .docker
+            .said("container inspect", "/intentic-sandbox-work\n");
+        world
+            .docker
+            .copies("cp intentic-sandbox-work:/history/.ic/channel", volume);
+        world.docker.refused(
+            "cp intentic-sandbox-work:/history/.ic/channel.before",
+            "Could not find the file",
+        );
+        world
+    }
+
+    #[test]
+    fn a_privilege_only_the_volumes_copy_names_is_not_taken_from_it() {
+        // The sandbox wrote it, or another side of this computer saved it: the rest of the shape stands. An `ENV` in the
+        // image it runs is the sandbox's own word too.
+        let world = moved_on(ASKING);
+        world.environment(&["A=1"], &["SANDBOX_RUNTIME=--privileged --gpus=all"]);
+        let taken = reconcile("work").desired.unwrap();
+        assert_eq!(taken.memory.as_deref(), Some("16g"));
+        assert!(!taken.privileged && !taken.gpus, "{taken:?}");
+        assert_eq!(record::read("work").unwrap().desired, Some(taken));
+        // The container was started with them here, so they are nothing new.
+        let world = moved_on(ASKING);
+        world.environment(&["SANDBOX_RUNTIME=--privileged --gpus=all"], &["PATH=/bin"]);
+        let taken = reconcile("work").desired.unwrap();
+        assert!(taken.privileged && taken.gpus, "{taken:?}");
+        // Nor are they where this computer saved them itself.
+        let world = moved_on(ASKING);
+        world.environment(&["A=1"], &[]);
+        let ours = Shape {
+            gpus: true,
+            ..Shape::default()
+        };
+        record::write_file(
+            &record::record_path("work"),
+            &ChannelRecord {
+                desired: Some(ours),
+                ..at(Some(1), Some("old"))
+            },
+        )
+        .unwrap();
+        let taken = reconcile("work").desired.unwrap();
+        assert!(taken.gpus && !taken.privileged, "{taken:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_place_of_the_volumes_copy_is_not_followed() {
+        let world = moved_on("");
+        let own = world.home().join("own");
+        std::fs::write(&own, ASKING).unwrap();
+        world.docker.on(
+            "cp intentic-sandbox-work:/history/.ic/channel",
+            Reply::Linked(own.to_string_lossy().into_owned()),
+        );
+        assert_eq!(reconcile("work").current.as_deref(), Some("old"));
+        assert!(volume_record("intentic-sandbox-work").is_err());
     }
 }

@@ -1,6 +1,6 @@
 # android-app
 
-The native Android app: Kotlin views over the Rust core in [mobile-core](../mobile-core), with web screens for the rest.
+The native Android app: Kotlin views over the native core in [mobile-core](../mobile-core), with web screens for the rest.
 
 Phone access for agents comes from the library in [_devices/android](../../_devices/android).
 

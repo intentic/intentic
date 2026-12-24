@@ -1,0 +1,460 @@
+/// A hub on this machine's own kernel.
+namespace ic.os.events
+
+/// What one program listens to.
+priv struct Machinery {
+    poller: std.sys.Poller
+    /// inotify's descriptor, or -1 until a folder is asked for.
+    inotify: i32 = -1
+    folders: folders.Folders
+    /// The kernel's announcements, or -1.
+    uevents: i32 = -1
+    subsystems: Vec<(u32, str)> = []
+    children: Vec<Child> = []
+    input: Option<Reading> = .None
+    /// Tag and descriptor of what only the caller reads.
+    others: Vec<(u32, i32)> = []
+    /// What happened and was not handed out yet, oldest first.
+    waiting: std.VecDeque<News>
+}
+
+/// A program this hub runs: a monitor, started again whenever it ends, or a command that runs once.
+priv struct Child {
+    tag: u32
+    what: str
+    cmd: bounded.Cmd
+    /// Its standard error is this process's own.
+    loud: bool = false
+    /// 0 while it does not run.
+    pid: i32 = 0
+    /// Its standard output, or -1 once that ended.
+    out: i32 = -1
+    /// Says when it ended, for one that runs once.
+    pin: i32 = -1
+    lines: Lines
+    /// What a command printed, and whether it printed more than is kept.
+    kept: Vec<u8> = []
+    cut: bool = false
+    started: u64 = 0
+    /// How long the last wait before a start was, in seconds.
+    wait: u64 = 0
+    /// When it starts.
+    again: Option<u64> = .None
+    /// When a command has had long enough. `.None` for a monitor.
+    until: Option<u64> = .None
+    code: Option<i32> = .None
+    /// It ended, and this is how long its output may still take.
+    drain: Option<u64> = .None
+    over: bool = false
+}
+
+/// This process's standard input.
+priv struct Reading {
+    tag: u32
+    lines: Lines
+    /// It cannot be waited on (a file, or nothing), so it is read when there is nothing else to say.
+    at_once: bool = false
+}
+
+// The kind of a source, in the upper half of its token. The lower half is its descriptor.
+priv const INOTIFY: u64 = 1
+priv const UEVENTS: u64 = 2
+priv const CHILD: u64 = 3
+priv const INPUT: u64 = 4
+priv const OTHER: u64 = 5
+
+priv const READ_OUT: i32 = ic.os.kernel.READ_OUT
+priv const OWN_GROUP: i32 = ic.os.kernel.OWN_GROUP
+priv const WITH_US: i32 = ic.os.kernel.WITH_US
+priv const LOUD: i32 = ic.os.kernel.LOUD
+
+priv const KILL: i32 = 9
+
+/// How long a command's output may go on once the command has ended: something it started may hold it open.
+priv const DRAIN: u64 = 200_000_000
+/// The most of a command's output kept.
+priv const OUTPUT_MOST: u64 = 16 << 20
+
+pub layer Events.Live: Events needs {
+    ic.os.kernel.Native,
+    std.os.Libc,
+    std.sys.Clock,
+    std.sys.Fs,
+    std.sys.Poll,
+    std.sys.ProcSys,
+} {
+    fn open() -> Hub fails { ic.Fail } {
+        if !(std.os.target() is .Linux) { fail ic.Fail { said: "ic os follows what happens on Linux only." } }
+        let poller = try { std.sys.Poll.open()? } catch {
+            e => fail ic.Fail { said: "The kernel gave no way to wait for events: ${bounded.words(e.kind)}." },
+        }
+        Hub {
+            real: [
+                Machinery {
+                    poller: move poller,
+                    folders: folders.Folders {},
+                    waiting: std.VecDeque.new<News>(),
+                },
+            ],
+        }
+    }
+
+    fn follow(mut hub: Hub, tag: u32, what: str, cmd: bounded.Cmd, loud: bool) {
+        let child = Child { tag, what: what.clone(), cmd: cmd.clone(), loud, lines: Lines {}, again: .Some(0) }
+        hub.real[0].children.push(child)
+    }
+
+    fn run(mut hub: Hub, tag: u32, cmd: bounded.Cmd, limit: std.time.Duration) {
+        let until = std.sys.Clock.now() + limit.ns.to_u64()
+        let what = cmd.program.clone()
+        let child = Child { tag, what, cmd: cmd.clone(), lines: Lines {}, again: .Some(0), until: .Some(until) }
+        hub.real[0].children.push(child)
+    }
+
+    fn folder(mut hub: Hub, tag: u32, dir: str) -> bool {
+        if hub.real[0].inotify < 0 {
+            let .Ok(fd) = try ic.os.kernel.Native.inotify() else { return false }
+            if !hub.real[0].listen(INOTIFY, fd) {
+                shut(fd)
+                return false
+            }
+            hub.real[0].inotify = fd
+        }
+        let fd = hub.real[0].inotify
+        hub.real[0].folders.add(dir, tag, { at, mask => watched(fd, at, mask) }, { at => ic.files.is_dir(at) })
+        true
+    }
+
+    fn devices(mut hub: Hub, tag: u32, subsystem: str) -> bool { hub.real[0].follow_devices(tag, subsystem) }
+
+    fn input(mut hub: Hub, tag: u32) {
+        let at_once = !hub.real[0].listen(INPUT, 0)
+        hub.real[0].input = .Some(Reading { tag, lines: Lines {}, at_once })
+    }
+
+    fn readable(mut hub: Hub, tag: u32, fd: i32) {
+        if hub.real[0].listen(OTHER, fd) { hub.real[0].others.push((tag, fd)) }
+    }
+
+    fn forget(mut hub: Hub, fd: i32) {
+        let _ = try std.sys.Poll.deregister(mut hub.real[0].poller, fd)
+        hub.real[0].others = hub.real[0].others.filter({ one => one.1 != fd })
+    }
+
+    fn bell(mut hub: Hub) -> Bell fails { ic.Fail } {
+        let waker = try { hub.real[0].poller.waker(std.sys.WAKE_TOKEN)? } catch {
+            e => fail ic.Fail { said: "The kernel gave no way to wake a waiting task: ${bounded.words(e.kind)}." },
+        }
+        Bell { waker: .Some(move waker) }
+    }
+
+    fn next(mut hub: Hub, within: Option<std.time.Duration>) -> News { hub.real[0].next(within) }
+
+    fn close(move hub: Hub) {
+        let Hub { real } = move hub
+        for one in move real { ended(move one) }
+    }
+}
+
+priv fn ended(move m: Machinery)
+    needs { ic.os.kernel.Native, std.os.Libc, std.sys.Poll }
+{
+    let _ = try std.sys.Poll.close(mut m.poller)
+    let Machinery { inotify, uevents, children, .. } = move m
+    shut(inotify)
+    shut(uevents)
+    for child in mut children { let _ = child.stop(KILL) }
+}
+
+priv fn shut(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(move std.os.from_raw(fd)) } }
+
+priv fn watched(fd: i32, dir: str, mask: u32) -> Option<i32> needs { ic.os.kernel.Native } {
+    (try ic.os.kernel.Native.inotify_add(fd, std.bytes.of_str(dir), mask)).ok()
+}
+
+priv fn Machinery.follow_devices(mut m: Machinery, tag: u32, subsystem: str) -> bool
+    needs { ic.os.kernel.Native, std.os.Libc, std.sys.Poll }
+{
+    if m.uevents < 0 {
+        let .Ok(fd) = try ic.os.kernel.Native.uevents() else { return false }
+        if !m.listen(UEVENTS, fd) {
+            shut(fd)
+            return false
+        }
+        m.uevents = fd
+    }
+    m.subsystems.push((tag, subsystem.clone()))
+    true
+}
+
+/// Has the poller say when `fd` can be read. False when it cannot be waited on.
+priv fn Machinery.listen(mut m: Machinery, kind: u64, fd: i32) -> bool needs { std.sys.Poll } {
+    let token = std.sys.Token { raw: kind << 32 | fd.to_u64() }
+    (try std.sys.Poll.register(mut m.poller, fd, token, std.sys.Interest.of(.Readable))).is_ok()
+}
+
+priv fn Machinery.next(mut m: Machinery, within: Option<std.time.Duration>) -> News
+    needs {
+        ic.os.kernel.Native,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Fs,
+        std.sys.Poll,
+        std.sys.ProcSys,
+    }
+{
+    let end: Option<u64> = if within is .Some(d) { .Some(std.sys.Clock.now() + d.ns.to_u64()) } else { .None }
+    let ready: Vec<std.sys.PollEvent> = []
+    while true {
+        m.run_what_is_due()
+        if m.waiting.pop_front() is .Some(news) { return news }
+        if m.input is .Some(reading) && reading.at_once {
+            m.hear_input()
+            continue
+        }
+        let now = std.sys.Clock.now()
+        if end is .Some(at) && now >= at { return .Late }
+        let soonest = m.soonest(end)
+        let left: Option<u64> = if soonest is .Some(at) { .Some(at.saturating_sub(now)) } else { .None }
+        if (try std.sys.Poll.wait(mut m.poller, mut ready, left)) is .Err(_) { return .Over }
+        // The task this is in was told to end.
+        if ready.is_empty() && soonest is .None && !m.poller.was_interrupted() { return .Over }
+        for event in ready {
+            if event.token == std.sys.WAKE_TOKEN {
+                m.waiting.push_back(.Rung)
+                continue
+            }
+            let fd = (event.token.raw & 0xffff_ffff).to_i32()
+            match event.token.raw >> 32 {
+                INOTIFY => m.hear_folders(),
+                UEVENTS => m.hear_uevents(),
+                CHILD => m.hear_child(fd),
+                INPUT => m.hear_input(),
+                OTHER => for one in m.others { if one.1 == fd { m.waiting.push_back(.Ready { tag: one.0 }) } },
+                _ => (),
+            }
+        }
+    }
+    .Over
+}
+
+/// When something is due next: the caller's own end, a start, a limit.
+priv fn Machinery.soonest(m: Machinery, end: Option<u64>) -> Option<u64> {
+    let soonest = end
+    for child in m.children {
+        for due in [child.again, if child.pid > 0 { child.until } else { .None }, child.drain] {
+            if due is .Some(at) { soonest = .Some(if soonest is .Some(s) && s < at { s } else { at }) }
+        }
+    }
+    soonest
+}
+
+/// Starts what is to be started by now, and ends what had its time.
+priv fn Machinery.run_what_is_due(mut m: Machinery)
+    needs {
+        ic.os.kernel.Native,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Poll,
+        std.sys.ProcSys,
+    }
+{
+    for i in 0..m.children.len() {
+        let now = std.sys.Clock.now()
+        if m.children[i].again is .Some(at) && now >= at { m.start(i) }
+        if m.children[i].pid == 0 { continue }
+        let spent = m.children[i].until is .Some(at) && now >= at
+        let drained = m.children[i].drain is .Some(at) && now >= at
+        if spent || drained { m.finish(i, spent && !drained) }
+    }
+    m.children = m.children.filter({ child => !child.over })
+}
+
+priv fn Machinery.start(mut m: Machinery, i: u64)
+    needs {
+        ic.os.kernel.Native,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Poll,
+        std.sys.ProcSys,
+    }
+{
+    let tag = m.children[i].tag
+    let once = m.children[i].until is .Some(_)
+    m.children[i].again = .None
+    m.children[i].started = std.sys.Clock.now()
+    let how = READ_OUT | WITH_US | if once { OWN_GROUP } else { 0 } | if m.children[i].loud { LOUD } else { 0 }
+    match (try ic.os.kernel.spawned(m.children[i].cmd, how)) {
+        .Ok(ic.os.kernel.Spawned { pid, out, .. }) => {
+            m.children[i].pid = pid
+            m.children[i].out = out
+            if !m.listen(CHILD, out) { m.finish(i, false); return }
+            if once {
+                // Without it the end of its output stands for its own.
+                if (try ic.os.kernel.Native.pin(pid)) is .Ok(pin) {
+                    m.children[i].pin = pin
+                    let _ = m.listen(CHILD, pin)
+                }
+            } else {
+                m.waiting.push_back(.Started { tag })
+            }
+        },
+        .Err(std.os.Errno { code }) => {
+            if once {
+                let ran = bounded.Captured { code: .None, stderr: ic.os.kernel.worded(code) }
+                m.waiting.push_back(.Done { tag, ran })
+                m.children[i].over = true
+            } else if code == std.os.ENOENT {
+                m.waiting.push_back(.Missing { tag })
+                m.children[i].over = true
+            } else {
+                let why = "could not start ${m.children[i].what}: ${ic.os.kernel.worded(code)}"
+                m.waiting.push_back(.Unstarted { tag, why })
+                m.children[i].start_later()
+            }
+        },
+    }
+}
+
+/// The child whose pipe or pin `fd` is said something.
+priv fn Machinery.hear_child(mut m: Machinery, fd: i32)
+    needs { ic.os.kernel.Native, std.os.Libc, std.sys.Clock, std.sys.Poll }
+{
+    let found: Option<u64> = .None
+    for i in 0..m.children.len() { if m.children[i].out == fd || m.children[i].pin == fd { found = .Some(i) } }
+    let .Some(i) = found else { return }
+    let once = m.children[i].until is .Some(_)
+    if m.children[i].pin == fd {
+        // It ended. What it printed last may still be on its way.
+        m.let_go(fd)
+        m.children[i].pin = -1
+        if m.children[i].out < 0 { m.finish(i, false) } else { m.children[i].drain = .Some(std.sys.Clock.now() + DRAIN) }
+        return
+    }
+    let bytes = Vec.zeroed_u8(65536)
+    let got: u64 = if (try ic.os.kernel.Native.read(fd, mut bytes[..])) is .Ok(n) { n.to_u64() } else { 0 }
+    let tag = m.children[i].tag
+    if got > 0 {
+        if once {
+            let room = OUTPUT_MOST - m.children[i].kept.len()
+            m.children[i].kept.push_bytes(bytes[..std.num.min(got, room)])
+            if got > room { m.children[i].cut = true }
+        } else {
+            for text in m.children[i].lines.take(bytes[..got]) { m.waiting.push_back(.Line { tag, text: text.clone() }) }
+        }
+        return
+    }
+    if !once && m.children[i].lines.rest() is .Some(text) { m.waiting.push_back(.Line { tag, text: text.clone() }) }
+    m.let_go(fd)
+    m.children[i].out = -1
+    if !once || m.children[i].pin < 0 { m.finish(i, false) }
+}
+
+/// Listens to `fd` no more and closes it.
+priv fn Machinery.let_go(mut m: Machinery, fd: i32) needs { std.os.Libc, std.sys.Poll } {
+    if fd < 0 { return }
+    let _ = try std.sys.Poll.deregister(mut m.poller, fd)
+    shut(fd)
+}
+
+/// A child is done with, by its own end or by ours: a monitor starts again later, a command is told of.
+priv fn Machinery.finish(mut m: Machinery, i: u64, timed_out: bool)
+    needs { ic.os.kernel.Native, std.os.Libc, std.sys.Clock, std.sys.Poll }
+{
+    let child = m.children[i].clone()
+    m.let_go(child.out)
+    m.let_go(child.pin)
+    child.out = -1
+    child.pin = -1
+    let code = child.stop(KILL)
+    if child.until is .Some(_) {
+        let ran = bounded.Captured {
+            code: if timed_out { .None } else { code },
+            timed_out,
+            stdout: std.text.from_utf8_lossy(child.kept),
+            cut: child.cut,
+        }
+        m.waiting.push_back(.Done { tag: child.tag, ran })
+        m.children[i].over = true
+        m.children[i].pid = 0
+        return
+    }
+    m.children[i] = Child { tag: child.tag, what: child.what.clone(), cmd: child.cmd.clone(), loud: child.loud, lines: Lines {}, started: child.started, wait: child.wait }
+    m.children[i].start_later()
+}
+
+priv fn Child.start_later(mut child: Child) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    child.wait = retry_after(child.wait, now.saturating_sub(child.started) / 1_000_000_000)
+    child.again = .Some(now + child.wait * 1_000_000_000)
+}
+
+/// Ends the program when it still runs, with what it started when it leads a group of its own, and takes it off the
+/// books. Its exit code, `.None` for one a signal ended.
+priv fn Child.stop(mut child: Child, signal: i32) -> Option<i32> needs { ic.os.kernel.Native, std.os.Libc } {
+    if child.pid <= 0 { return .None }
+    shut(child.out)
+    shut(child.pin)
+    child.out = -1
+    child.pin = -1
+    let code: i32 = -1
+    // One that ended by itself keeps the code it ended with. Its number is its own until it is taken off the books, so
+    // that comes last.
+    if child.until is .Some(_) { let _ = try ic.os.kernel.Native.kill_group(child.pid, signal) }
+    let _ = try ic.os.kernel.Native.kill(child.pid, signal)
+    let _ = try ic.os.kernel.Native.reap(child.pid, 1, mut code)
+    child.pid = 0
+    if code >= 0 { .Some(code) } else { .None }
+}
+
+/// Reads what inotify has to say.
+priv fn Machinery.hear_folders(mut m: Machinery) needs { ic.os.kernel.Native, std.sys.Fs } {
+    let fd = m.inotify
+    let bytes = Vec.zeroed_u8(16384)
+    let .Ok(got) = try ic.os.kernel.Native.read(fd, mut bytes[..]) else { return }
+    let news: Vec<u32> = []
+    for (wd, mask) in folders.events(bytes[..got.to_u64()]) {
+        for tag in m.folders.heard(wd, mask, { at, mask => watched(fd, at, mask) }, { at => ic.files.is_dir(at) }) {
+            if !news.contains(tag) { news.push(tag) }
+        }
+    }
+    for tag in news { m.waiting.push_back(.Changed { tag }) }
+}
+
+/// Reads the kernel's announcements, up to as many as one wake is worth.
+priv fn Machinery.hear_uevents(mut m: Machinery) needs { ic.os.kernel.Native } {
+    let bytes = Vec.zeroed_u8(8192)
+    let news: Vec<u32> = []
+    for _ in 0..64 {
+        match (try ic.os.kernel.Native.uevent(m.uevents, mut bytes[..])) {
+            .Ok(got) => {
+                let message = std.text.from_utf8_lossy(bytes[..got.to_u64()])
+                for one in m.subsystems {
+                    if !news.contains(one.0) && names_subsystem(message, one.1) { news.push(one.0) }
+                }
+            },
+            .Err(std.os.Errno { code }) => {
+                // The kernel dropped some: what they said is unknown, so it may have been any of these.
+                if code == std.os.ENOBUFS { news = [one.0 for one in m.subsystems] }
+                break
+            },
+        }
+    }
+    for tag in news { m.waiting.push_back(.Changed { tag }) }
+}
+
+/// Reads what this process is told.
+priv fn Machinery.hear_input(mut m: Machinery) needs { ic.os.kernel.Native, std.sys.Poll } {
+    let .Some(reading) = m.input.take() else { return }
+    let bytes = Vec.zeroed_u8(16384)
+    let got: u64 = if (try ic.os.kernel.Native.read(0, mut bytes[..])) is .Ok(n) { n.to_u64() } else { 0 }
+    let tag = reading.tag
+    if got > 0 {
+        for text in reading.lines.take(bytes[..got]) { m.waiting.push_back(.Line { tag, text: text.clone() }) }
+        m.input = .Some(move reading)
+        return
+    }
+    if reading.lines.rest() is .Some(text) { m.waiting.push_back(.Line { tag, text: text.clone() }) }
+    if !reading.at_once { let _ = try std.sys.Poll.deregister(mut m.poller, 0) }
+    m.waiting.push_back(.Ended { tag })
+}

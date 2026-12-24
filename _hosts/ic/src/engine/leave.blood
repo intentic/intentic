@@ -1,0 +1,120 @@
+/// THE ENGINE AS `ic uninstall` SEES IT: whether it is here, how much disk it holds, whether anything that is not
+/// Intentic's runs on it, and everything of it that `ic engine remove` keeps on purpose (the download cache, the
+/// person's word on the move, the move ledger), which an uninstall does not. [[ic.engine.remove]] itself stays the one
+/// way the distro goes. Every function answers on any system, and says "nothing here" off Windows.
+namespace ic.engine.leave
+
+priv fn here() -> bool { std.os.target() is .Windows }
+
+/// Our engine's distro is registered on this account, or its disk is here without that ([[ic.engine.distro.forgotten_disk]]).
+pub fn installed() -> bool needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    let distro = ic.engine.distro.name()
+    here() && (ic.engine.wsl.distro_installed(distro) || ic.engine.distro.forgotten_disk(distro) is .Some(_))
+}
+
+/// Our engine is gone from this account, and what ran on it with it: WSL does not name its distro, and its disk, which
+/// `wsl --unregister` deletes, is not here. WSL fails for an account that has no distro at all as it does for a fault of
+/// its own, so its word alone says nothing.
+pub fn gone() -> bool needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if !here() { return false }
+    let distro = ic.engine.distro.name()
+    let disk = ic.engine.distro.disk_of(distro) ?? return false
+    !ic.files.exists(disk) && !ic.engine.wsl.distro_installed(distro)
+}
+
+/// What a removal that was cut off once the engine was gone had still to do outside ic's home, and the relay, which
+/// serves on from the folder an uninstall is about to delete. Nothing while the engine is here. Answers the paths it
+/// could not remove.
+pub fn finish_removal() -> Vec<str> needs { ic.Device } {
+    if !gone() { return [] }
+    ic.engine.relay.remove_files()
+    ic.engine.sign_in.forget(ic.engine.distro.name())
+    if ic.engine.installing.forget_buildx() is .Some(path) { [path] } else { [] }
+}
+
+/// The bytes its disk takes (the VHDX folder), when there is one to measure.
+pub fn disk_bytes() -> Option<u64> needs { std.sys.Env, std.sys.Fs } {
+    if !here() { return .None }
+    ic.util.folder_bytes(ic.engine.paths.wsl_store_for(ic.engine.distro.name())?)
+}
+
+/// The WSL distros it serves as their Docker (`ic engine wsl enable`).
+pub fn served_distros() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    if !here() { return [] }
+    let record = ic_client.engine.EngineRecord.load()
+    if record is .Some(r) && r.is_ours() { r.wsl.clone() } else { [] }
+}
+
+/// How many containers on it are not Intentic's: a WSL distro's own, run through the engine's integration. `.None` when
+/// it could not be asked (not running, not reachable).
+pub fn others_on_it() -> Option<u64> needs { ic.docker.Cli, std.sys.Fs } { .Some(foreign_names(names_on_it()?)) }
+
+/// The sandboxes on it by the name they live under, whether or not this account's sandboxes run on it now. What a move
+/// away from it left behind is none.
+pub fn sandboxes_on_it() -> Vec<str> needs { ic.docker.Cli, std.sys.Fs } {
+    let .Some(names) = names_on_it() else { return [] }
+    let trimmed: Vec<str> = [name.trim().clone() for name in names.lines()]
+    ic.sandbox.slugs_of(trimmed)
+}
+
+priv fn names_on_it() -> Option<str> needs { ic.docker.Cli, std.sys.Fs } {
+    if !here() { return .None }
+    let target = ic.docker.Target.Intentic { env: ic.engine.reach()? }
+    let .Ok(listed) = try ic.docker.capture_on(target, ["ps", "-a", "--format", "{{.Names}}"], std.time.seconds(20)) else {
+        return .None
+    }
+    if listed.success() { .Some(listed.stdout) } else { .None }
+}
+
+/// The containers in a `docker ps --format {{.Names}}` listing that are not Intentic's: ours are named `intentic-…`, but
+/// for the deployments a server runs for its owner.
+fn foreign_names(listing: str) -> u64 {
+    let others: u64 = 0
+    for line in listing.lines() {
+        let name = line.trim()
+        if name.len() > 0 && (!name.starts_with("intentic-") || name.starts_with("intentic-app-")) { others += 1 }
+    }
+    others
+}
+
+/// Takes a served distro's Docker integration out before the engine goes: it would otherwise keep a `docker` that
+/// reaches nothing, and a systemd unit that waits for an engine that is not coming.
+pub fn release_distro(distro: str) needs { ic.Device } fails { ic.Fail } {
+    if here() { ic.engine.wsl_integration.disable(distro)? }
+}
+
+/// What `ic engine remove` keeps on purpose, removed: the download cache (so a reinstall would not fetch it again), the
+/// preference and move ledgers, the engine's folder under `~/.intentic`, ic's buildx in the person's Docker folder, and
+/// the emptied VHDX folders. Answers the paths it could not remove.
+pub fn forget_leftovers() -> Vec<str> needs { awslc.Native, ic.win.Files, std.sys.Env, std.sys.Fs } {
+    if here() { leftovers_gone() } else { [] }
+}
+
+fn leftovers_gone() -> Vec<str> needs { awslc.Native, ic.win.Files, std.sys.Env, std.sys.Fs } {
+    let stuck: Vec<str> = []
+    if ic.engine.installing.forget_buildx() is .Some(path) { stuck.push(path) }
+    for dir in [ic.engine.paths.cache_dir(), ic_client.engine.dir()] {
+        let .Some(path) = dir else { continue }
+        if !ic.files.exists(path) { continue }
+        if (try ic.files.remove_tree(path)) is .Err(e) { stuck.push("$path (${bounded.words(e.kind)})") }
+    }
+    // The VHDX folders `wsl --unregister` empties: the default one and any test engine's beside it. Only removed when
+    // empty, since a folder that still holds a disk belongs to a distro that is still registered.
+    let .Some(store) = ic.engine.paths.wsl_store() else { return stuck }
+    let .Some(parent) = ic.files.parent(store) else { return stuck }
+    for entry in ic.files.list(parent) {
+        if entry.name == "engine" || entry.name.starts_with("engine-") {
+            remove_empty(ic.files.join(parent, entry.name))
+        }
+    }
+    stuck
+}
+
+/// Removes a folder that has nothing in it, and leaves any other.
+pub fn remove_empty(dir: str) needs { ic.win.Files, std.sys.Fs } {
+    if std.os.target() is .Windows {
+        ic.win.remove_empty_folder(dir)
+    } else if (try std.sys.Fs.list_lossless(dir)) is .Ok(held) && held.entries.len() == 0 && held.invalid.len() == 0 {
+        let _ = try ic.files.remove_tree(dir)
+    }
+}

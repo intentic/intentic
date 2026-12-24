@@ -187,7 +187,7 @@ export const CHECKS = [
         needs: "checkout",
         gate: "tidy",
         scoped: true,
-        about: "ic and intentic-machine print to a person only through their renderers, ui.rs and ui.ts",
+        about: "ic and intentic-machine print to a person only through their renderers, ui.blood and ui.ts",
     },
     {
         id: "daemon-sync-io",

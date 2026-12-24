@@ -1,0 +1,416 @@
+/// One terminal: its program on a pseudo-terminal, the screen kept of it, and every viewer's seat at it. It belongs to one
+/// event loop, which watches `Session.event` for reading and calls `Session.turn` when that is ready and when
+/// `Session.due` has come. So a viewer's snapshot is cut exactly where its live output resumes: nothing the program wrote
+/// is in both, and nothing in neither.
+///
+/// The grid is netd's rule: the smallest columns and rows across the viewers that show the terminal and may type in it,
+/// recomputed on join, resize, `away` and leave, and applied to the pseudo-terminal only when it changes. A read-only
+/// viewer is drawn the grid and bounds nothing, as castd ignores a read-only viewer's resize.
+///
+/// It says what runs in front of the shell too (`terminals.procs`): looked at shortly after output arrives and every
+/// second while anyone watches, told to every viewer when it changes and to each as it joins. A force quit kills that and
+/// what it started. A terminal ended (deleted, switched off, its server stopping) has every process of its shell's session
+/// told to go, and killed three seconds later.
+namespace terminals.session
+
+/// What one read takes, and how much of it one turn does before other work gets its turn.
+priv const READ_BYTES: u64 = 65536
+priv const TURN_BYTES: u64 = 262144
+
+/// Past this much typed and not yet read by the program, no more is taken: `Session.input` says so, and whoever carries a
+/// viewer stops reading from it.
+pub const INPUT_HIGH: u64 = 1024 * 1024
+
+/// The most columns and rows a terminal has, whatever a viewer says its window holds. A screen takes memory for each
+/// cell, and the contract's own limit is this one (`RemoteOpenTerminalInputSchema`).
+pub const MOST_CELLS: u16 = 1000
+
+/// After the program exits, output still on its way is waited for until the pseudo-terminal goes quiet this long...
+priv const DRAIN_QUIET: u64 = 200_000_000
+
+/// ...and no longer than this in all: a pseudo-console's output ends only once it is closed.
+priv const DRAIN_MOST: u64 = 2_000_000_000
+
+/// What runs in front is looked at this long after output arrives (a command starting echoes its line, one ending prints
+/// the prompt; the shell hands the terminal over around both), at most once per this long however much flows...
+priv const FRONT_AFTER_OUTPUT: u64 = 100_000_000
+
+/// ...and this often while anyone watches, for a program that starts or ends without a word.
+priv const FRONT_EVERY: u64 = 1_000_000_000
+
+/// What a terminal asks of the computer while it runs.
+pub bundle System = { terminals.Native, std.sys.Fs, std.sys.Net }
+
+/// What a viewer shows the terminal in. `shown` is false while that is out of sight.
+@derive(Copy)
+pub struct Window { cols: u16, rows: u16, shown: bool }
+
+priv struct Viewer {
+    id: u64
+    outbox: terminals.outbox.Outbox
+    /// Nothing for a read-only viewer: it bounds nothing.
+    window: Option<Window>
+}
+
+pub linear struct Session {
+    pub id: str
+    pub environment: str
+    /// In milliseconds since 1970.
+    pub created_at: u64
+    /// What the program calls it, and the shell's name until it does.
+    pub title: str
+    /// What runs in front of the shell, as viewers were last told. Nothing at its prompt and where it cannot be read.
+    pub front: Option<str>
+    priv pty: terminals.Pty
+    /// The shell's process, and on Linux its session.
+    priv shell: u32
+    priv screen: terminals.screen.Screen
+    priv viewers: Vec<Viewer> = []
+    priv cols: u16
+    priv rows: u16
+    /// Typed, or owed to the program as an answer, and not yet taken by the pseudo-terminal. It begins at `input_at`.
+    priv input: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv input_at: u64 = 0
+    priv reading: bool = true
+    /// When what runs in front is looked at next.
+    priv look_at: u64
+    priv looks_soon: bool = false
+    priv code: Option<i32> = Option.None
+    priv quiet_until: u64 = 0
+    priv drain_until: u64 = 0
+    priv reason: Option<str> = Option.None
+    priv ended: Option<terminals.outbox.Ended> = Option.None
+    priv ending: Option<terminals.procs.Ending> = Option.None
+    priv asked_to_end: bool = false
+}
+
+/// Starts `launch` on a pseudo-terminal of `cols` by `rows`. `created_at` is what the clock on the wall says, in
+/// milliseconds since 1970, and `now` here and below what the monotonic one says, in nanoseconds.
+pub fn Session.start(
+    id: str, environment: str, move launch: terminals.shell.Launch, cols: u16, rows: u16, created_at: u64, now: u64,
+) -> Session needs { System } fails { terminals.NotStarted } {
+    launch.name_it(id)
+    let width: u16 = within(cols)
+    let height: u16 = within(rows)
+    let pty: terminals.Pty = terminals.Pty.start(launch, width, height)?
+    Session {
+        id: id.clone(),
+        environment: environment.clone(),
+        created_at,
+        title: launch.title.clone(),
+        front: .None,
+        shell: pty.pid(),
+        pty: move pty,
+        screen: terminals.screen.Screen.new(width, height),
+        cols: width,
+        rows: height,
+        look_at: now + FRONT_EVERY,
+    }
+}
+
+priv fn within(cells: u16) -> u16 { if cells == 0 { 1 } else if cells > MOST_CELLS { MOST_CELLS } else { cells } }
+
+/// Lets go of a terminal. One that is not over yet is killed with everything it started.
+pub fn Session.free(move s: Session) needs { System } {
+    let over: bool = s.is_over()
+    let Session { pty, shell, .. } = move s
+    if !over { terminals.procs.end_now(shell.to_i32()) }
+    pty.free()
+}
+
+/// What an event loop watches, for reading, by its level. Nobody reads it but the terminal itself, in `turn`.
+pub fn Session.event(s: Session) -> view std.os.Fd { s.pty.event() }
+
+/// When `turn` has to be called next even if nothing happens.
+pub fn Session.due(s: Session) -> Option<u64> {
+    let due: u64 = 0xffff_ffff_ffff_ffff
+    if s.ended is .None {
+        if s.code is .Some(_) { due = earlier(s.quiet_until, s.drain_until) } else if s.viewers.len() > 0 { due = s.look_at }
+    }
+    if s.ending is .Some(ending) { due = earlier(due, ending.next) }
+    if due == 0xffff_ffff_ffff_ffff { .None } else { .Some(due) }
+}
+
+priv fn earlier(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+/// How it ended, once it has: its program is gone and every viewer is told, or will be as it joins.
+pub fn Session.ended(s: Session) -> view Option<terminals.outbox.Ended> { s.ended }
+
+/// Whether it ended and nothing it started is still being ended. Then it can be let go of.
+pub fn Session.is_over(s: Session) -> bool { s.ended is .Some(_) && s.ending is .None }
+
+pub fn Session.viewer_count(s: Session) -> u64 { s.viewers.len() }
+
+/// Whether its shell runs something now, watched or not. A distro's shell on Windows says nothing here
+/// (`terminals.consoles.busy_in` asks its distro).
+pub fn Session.busy(s: Session) -> bool needs { System } { s.code is .None && terminals.procs.busy(s.shell) }
+
+/// Does what there is to do.
+pub fn Session.turn(mut s: Session, now: u64) needs { System } {
+    s.pty.wake()
+    if s.ended is .None {
+        s.write_input()
+        s.read_output(now)
+        if s.code is .None {
+            if s.pty.exited() is .Some(code) {
+                s.code = .Some(code)
+                s.quiet_until = now + DRAIN_QUIET
+                s.drain_until = now + DRAIN_MOST
+            }
+        }
+        if s.code is .Some(code) {
+            if !s.reading || now >= s.quiet_until || now >= s.drain_until { s.finish(code) }
+        } else if s.viewers.len() > 0 && now >= s.look_at {
+            let _ = s.look(now)
+        }
+    }
+    if s.ending is .Some(_) {
+        if s.end_more(now) { s.ending = .None }
+    }
+    s.pty.rest()
+}
+
+priv fn Session.end_more(mut s: Session, now: u64) -> bool needs { System } {
+    let .Some(ending) = std.mem.take(mut s.ending) else { return true }
+    let over: bool = ending.turn(now)
+    s.ending = .Some(ending)
+    over
+}
+
+priv fn Session.finish(mut s: Session, code: i32) needs { System } {
+    let ended: terminals.outbox.Ended = terminals.outbox.Ended { code, reason: s.reason.clone() }
+    for viewer in mut s.viewers { viewer.outbox.end(ended) }
+    s.ended = .Some(ended)
+    s.input.clear()
+    s.input_at = 0
+    s.pty.shut()
+}
+
+priv fn Session.read_output(mut s: Session, now: u64) needs { System } {
+    if !s.reading { return }
+    let bytes: Vec<u8> = Vec.filled(READ_BYTES, 0u8)
+    let all: u64 = 0
+    while all < TURN_BYTES {
+        match s.pty.read(mut bytes) {
+            .Bytes(count) => {
+                s.output(bytes[0..count])
+                all += count
+            },
+            .Nothing => break,
+            .Over => {
+                s.reading = false
+                break
+            },
+        }
+    }
+    if all == 0 { return }
+    s.quiet_until = now + DRAIN_QUIET
+    // Once set, it holds until the look, however much more flows.
+    if !s.looks_soon {
+        s.looks_soon = true
+        s.look_at = now + FRONT_AFTER_OUTPUT
+    }
+}
+
+priv fn Session.output(mut s: Session, bytes: [u8]) needs { System } {
+    let sent: std.bytes.Bytes = std.bytes.Bytes.new()
+    let replies: std.bytes.Bytes = s.screen.output(bytes, mut sent)
+    // A program that asks and asks and never reads gets no more answers.
+    if replies.len() > 0 && s.input.len() - s.input_at < INPUT_HIGH {
+        s.input.push_bytes(replies)
+        s.write_input()
+    }
+    if s.screen.title() is .Some(title) { if s.title != title { s.title = title.clone() } }
+    if sent.is_empty() { return }
+    for viewer in mut s.viewers { viewer.outbox.output(sent) }
+}
+
+priv fn Session.write_input(mut s: Session) needs { System } {
+    if s.input_at == s.input.len() { return }
+    match s.pty.write(s.input.view_of()[s.input_at..]) {
+        .Some(taken) => s.input_at += taken,
+        // Nobody reads it any more.
+        .None => s.input_at = s.input.len(),
+    }
+    if s.input_at < s.input.len() {
+        // What was taken goes once it is most of the buffer: it may take long until all of it is.
+        let left: u64 = s.input.len() - s.input_at
+        if s.input_at > left {
+            s.input.copy_within(0, s.input_at, left)
+            s.input.truncate(left)
+            s.input_at = 0
+        }
+        return
+    }
+    if s.input.cap() > READ_BYTES { s.input = std.bytes.Bytes.new() } else { s.input.clear() }
+    s.input_at = 0
+}
+
+// The viewers.
+
+/// Seats a viewer: it is drawn the screen as it stands, then everything after. One that may only watch comes with no
+/// window. What a viewer is sent is taken with `take`.
+pub fn Session.join(mut s: Session, viewer: u64, window: Option<Window>, now: u64) needs { System } {
+    s.leave(viewer)
+    let outbox: terminals.outbox.Outbox = terminals.outbox.Outbox.new()
+    if s.ended is .Some(_) {
+        outbox.end(terminals.outbox.Ended { code: -1, reason: .Some("this terminal has ended") })
+        s.viewers.push(Viewer { id: viewer, outbox, window: .None })
+        return
+    }
+    s.viewers.push(Viewer { id: viewer, outbox, window: if window is .Some(given) { usable(given) } else { .None } })
+    s.settle_grid()
+    s.draw(viewer)
+    // What runs in front, after the screen: looked at afresh (nobody may have been watching), and told to this viewer
+    // whether or not it changed.
+    if !s.look(now) {
+        let front: Option<str> = s.front.clone()
+        if s.seat(viewer) is .Some(i) { s.viewers[i].outbox.foreground(front) }
+    }
+}
+
+/// One of no size bounds nothing.
+priv fn usable(window: Window) -> Option<Window> {
+    if window.cols == 0 || window.rows == 0 { return .None }
+    .Some(Window { cols: within(window.cols), rows: within(window.rows), shown: window.shown })
+}
+
+priv fn Session.seat(s: Session, viewer: u64) -> Option<u64> {
+    for i in 0..s.viewers.len() { if s.viewers[i].id == viewer { return .Some(i) } }
+    .None
+}
+
+priv fn Session.draw(mut s: Session, viewer: u64) {
+    let .Some(i) = s.seat(viewer) else { return }
+    s.viewers[i].outbox.grid(s.cols, s.rows)
+    s.viewers[i].outbox.snapshot(s.screen.snapshot())
+}
+
+pub fn Session.leave(mut s: Session, viewer: u64) needs { System } {
+    if s.seat(viewer) is .Some(i) {
+        let _ = s.viewers.try_remove(i)
+        s.settle_grid()
+    }
+}
+
+/// What a viewer is sent next, at most `most` bytes at once. `Taken.Resync` is answered with `resync`, and one that was
+/// told the end leaves.
+pub fn Session.take(mut s: Session, viewer: u64, most: u64) -> terminals.outbox.Taken {
+    let .Some(i) = s.seat(viewer) else { return .Nothing }
+    s.viewers[i].outbox.take(most)
+}
+
+/// The viewers `take` has something for.
+pub fn Session.waiting(s: Session) -> Vec<u64> {
+    let waiting: Vec<u64> = []
+    for viewer in s.viewers { if viewer.outbox.has_more() { waiting.push(viewer.id) } }
+    waiting
+}
+
+/// A viewer that fell behind has caught up, and is drawn the screen as it stands.
+pub fn Session.resync(mut s: Session, viewer: u64) { if s.ended is .None { s.draw(viewer) } }
+
+/// A viewer's window has a new size, and is in sight.
+pub fn Session.resize(mut s: Session, viewer: u64, cols: u16, rows: u16) needs { System } {
+    let .Some(i) = s.seat(viewer) else { return }
+    if s.viewers[i].window is .None { return }
+    let .Some(window) = usable(Window { cols, rows, shown: true }) else { return }
+    s.viewers[i].window = .Some(window)
+    s.settle_grid()
+}
+
+/// A viewer's window went out of sight.
+pub fn Session.away(mut s: Session, viewer: u64) needs { System } {
+    let .Some(i) = s.seat(viewer) else { return }
+    if s.viewers[i].window is .Some(window) {
+        s.viewers[i].window = .Some(Window { shown: false, ..window })
+        s.settle_grid()
+    }
+}
+
+/// Per-axis minima over the viewers in sight that may type. With none in sight the grid stays where it is.
+priv fn Session.settle_grid(mut s: Session) needs { System } {
+    if s.ended is .Some(_) { return }
+    let cols: u16 = 0
+    let rows: u16 = 0
+    for viewer in s.viewers {
+        let .Some(window) = viewer.window else { continue }
+        if !window.shown { continue }
+        if cols == 0 || window.cols < cols { cols = window.cols }
+        if rows == 0 || window.rows < rows { rows = window.rows }
+    }
+    if cols == 0 || (cols == s.cols && rows == s.rows) { return }
+    s.cols = cols
+    s.rows = rows
+    // A program that has just gone has no terminal to resize, and that is all that can go wrong.
+    let _ = s.pty.resize(cols, rows)
+    s.screen.resize(cols, rows)
+    for viewer in mut s.viewers { viewer.outbox.grid(cols, rows) }
+}
+
+// The program.
+
+/// Types for the program. Answers false, and takes nothing, while [[INPUT_HIGH]] or more waits for it to read: the
+/// caller keeps the bytes and asks `takes_input` after each `turn`.
+pub fn Session.input(mut s: Session, bytes: [u8]) -> bool needs { System } {
+    if !s.takes_input() { return false }
+    if s.ended is .None {
+        s.input.push_bytes(bytes)
+        s.write_input()
+    }
+    true
+}
+
+pub fn Session.takes_input(s: Session) -> bool { s.input.len() - s.input_at < INPUT_HIGH }
+
+/// Force quit: kills what runs in front and what it started, the shell spared. Nothing at the prompt, nor where the
+/// foreground cannot be read.
+pub fn Session.force_quit(mut s: Session, now: u64) needs { System } {
+    if s.code is .Some(_) || s.ended is .Some(_) { return }
+    if std.os.target() is .Windows {
+        let .Some(front) = terminals.consoles.front(s.shell) else { return }
+        if front.pid != s.shell { let _ = terminals.consoles.end(front.pid) }
+    } else {
+        let .Some(group) = s.pty.front() else { return }
+        let _ = terminals.procs.force_quit(s.shell.to_i32(), group)
+    }
+    // The prompt it comes back to is output, which looks again. This looks for a program that prints none.
+    if !s.looks_soon {
+        s.looks_soon = true
+        s.look_at = now + FRONT_AFTER_OUTPUT
+    }
+}
+
+/// Ends the program, and with it the terminal. Its viewers are told `reason`, the first there is.
+pub fn Session.end(mut s: Session, reason: str, now: u64) needs { System } {
+    if s.ended is .Some(_) { return }
+    if s.reason is .None { s.reason = .Some(reason.clone()) }
+    s.pty.hang_up()
+    if s.asked_to_end { return }
+    s.asked_to_end = true
+    if !(std.os.target() is .Windows) { s.ending = terminals.procs.Ending.begin(s.shell.to_i32(), now) }
+}
+
+/// Reads what runs in front and tells every viewer when it changed. Answers whether it did.
+priv fn Session.look(mut s: Session, now: u64) -> bool needs { System } {
+    s.look_at = now + FRONT_EVERY
+    s.looks_soon = false
+    if s.code is .Some(_) { return false }
+    let front: Option<str> = s.in_front()
+    if front == s.front { return false }
+    for viewer in mut s.viewers { viewer.outbox.foreground(front) }
+    s.front = front
+    true
+}
+
+priv fn Session.in_front(s: Session) -> Option<str> needs { System } {
+    let name: str = ""
+    if std.os.target() is .Windows {
+        name = terminals.consoles.front(s.shell)?.name
+    } else {
+        let group: i32 = s.pty.front()?
+        if group == s.shell.to_i32() { return .None }
+        name = terminals.procs.group_name(group)
+    }
+    if name.is_empty() { .None } else { .Some(name) }
+}

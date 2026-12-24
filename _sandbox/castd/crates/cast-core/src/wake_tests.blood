@@ -1,0 +1,37 @@
+namespace cast.wake
+
+priv fn wait_for(b: Bell, flag: std.sync.Atomic<u32>, looked: std.sync.WaitFlag) -> u32 needs { std.sys.Clock } {
+    let asked: u32 = 0
+    let _ = b.wait_until(.None, { =>
+        asked += 1
+        // Looked at before the word goes out, or the flag could be set in between and once be enough.
+        let set: bool = flag.load(.SeqCst) == 1
+        looked.notify_all()
+        set
+    })
+    asked
+}
+
+test "a ring has a waiter look again and a timeout answers what holds" {
+    let b: Bell = Bell.new()
+    let flag: std.sync.Atomic<u32> = std.sync.Atomic.new(0u32)
+    let looked: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    provide { std.sys.Clock.Live, std.tasks.PoolTasks } {
+        // Already true: no wait at all.
+        assert b.wait_until(.None, { => true })
+        // Nothing rings: the timeout ends it with the condition's answer.
+        assert !b.wait_until(.Some(1_000_000), { => flag.load(.SeqCst) == 1 })
+        scope {
+            let waiter = fork { wait_for(b, flag, looked) }
+            assert looked.wait_timeout(10_000_000_000)
+            flag.store(1, .SeqCst)
+            b.ring()
+            assert waiter.join_ok() >= 2
+        }
+        // A ring nobody was waiting for is not lost, and is only a reason to look.
+        b.ring()
+        b.ring()
+        assert !b.wait_until(.Some(1_000_000), { => flag.load(.SeqCst) == 2 })
+    }
+    b.release()
+}

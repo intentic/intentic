@@ -1,0 +1,424 @@
+/// Which peer holds which sandbox's tunnels, so a miss here goes to the machine that has one, once. Only peers discovery
+/// knows are heard, and an entry nobody refreshes expires. `Holds` crosses between machines of different builds during a
+/// roll, so its shape only grows.
+///
+/// Since 2026-10-05 every slot is news (a sandbox held only over QUIC on another machine is that machine's to answer, not
+/// `no-tunnel` here), and each holding carries when it registered and which netd instance dialled it, so what a peer hears is
+/// ordered: an `add` older than this machine's own registration in that slot is stale and ignored rather than displacing the
+/// newer tunnel (a delayed one did), a newer one of the same netd displaces it, and between two copies of one sandbox the one
+/// that registered first holds it on every machine, the other closed with `tunnel.HELD_ELSEWHERE`. A full `set` never
+/// displaces a tunnel of the same netd. An older peer's message names its socket ids alone (`ids`), and is read as it always
+/// was: newest wins.
+///
+/// Nothing here sends: a message for a peer waits in its outbox until the edge asks what is `due`. Times are the loop's.
+namespace ingress.cluster
+
+/// Marks a request already handed on once; a hop-marked miss is final.
+pub const HOP_HEADER: str = "x-intentic-hop"
+
+pub const HOLDS_PATH: str = "/internal/v1/holds"
+
+/// Each machine pushes its whole held-id list this often, which repairs any message lost between.
+pub const SYNC_EVERY: u64 = 30_000_000_000
+
+/// An entry two syncs stale is dropped, whether or not discovery has noticed its peer is gone.
+pub const REMOTE_TTL: u64 = 65_000_000_000
+
+/// A peer that has not answered by now will not; the next sync repeats the same fact.
+pub const SEND_PATIENCE: u64 = 5_000_000_000
+
+/// Far above any real cluster's id list.
+pub const HOLDS_BYTES: u64 = 4 * 1024 * 1024
+
+/// Sandboxes remembered of all peers together, far above any real cluster's. What a peer claims past it is not kept.
+priv const ROOM: u64 = 200_000
+
+/// Tunnels one message names at most when several are told at once, a quarter of what `HOLDS_BYTES` takes.
+priv const TOLD_AT_ONCE: u64 = 5000
+
+/// Messages one peer is waited for with. Past it the oldest is dropped, which the next sync makes good.
+priv const WAITING_MOST: u64 = 64
+
+@derive(Copy, Eq, Show, jsonx.Json)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Op { Add, Remove, Set }
+
+pub fn Op.label(op: Op) -> str {
+    match op {
+        .Add => "Add",
+        .Remove => "Remove",
+        .Set => "Set",
+    }
+}
+
+@derive(Eq, Show, jsonx.Json)
+pub struct Holds {
+    /// The sender as its peers reach it; heard only if discovery knows it.
+    pub from: ingress.peers.Peer
+    /// The sending machine.
+    pub instance: str
+    pub op: Op
+    /// Socket slots alone, as every peer before 2026-10-05 reads them.
+    pub ids: Vec<str>
+    /// Every slot, each with when it registered and the netd that dialled it; empty from an older peer.
+    @jsonx.Json(omit: true) pub tunnels: Vec<ingress.registry.Holding> = []
+}
+
+/// What an older peer's message says of when its socket ids registered: nothing, which reads as newest, as it always did.
+priv const UNORDERED: u64 = 0xffff_ffff_ffff_ffff
+
+pub fn Holds.is_well_formed(h: Holds) -> bool {
+    h.from.host != "" && h.from.port > 0 && h.from.internal_port > 0
+        && h.ids.all({ id => ingress.grant.is_sandbox_id(id) })
+        && h.tunnels.all({ held => ingress.grant.is_sandbox_id(held.id) })
+}
+
+/// What the message holds: its tunnels, or an older peer's socket ids, unordered.
+fn Holds.holdings(h: Holds) -> Vec<ingress.registry.Holding> {
+    if h.tunnels.len() > 0 { return h.tunnels.clone() }
+    [ingress.registry.Holding { id: id.clone(), slot: .Socket, since: UNORDERED } for id in h.ids]
+}
+
+/// What a peer's holding means for one this machine holds of the same sandbox.
+@derive(Copy, Eq, Show)
+pub enum Meets {
+    /// The peer's is the newer tunnel of the same netd (or of one naming no instance): it takes the slot.
+    Displace
+    /// Another copy of the sandbox registered before this machine's one did: this machine's is refused.
+    Refuse
+    /// The peer's message is older than this machine's registration in the slot: it changes nothing.
+    Stale
+    /// This machine's copy registered first: the peer's is to be refused there.
+    Incumbent
+    /// Another slot, or a silent holder of another instance in another slot, which its own silence check ends.
+    Unrelated
+}
+
+/// How a peer's `arriving` holding meets this machine's `local` one of the same sandbox, whose carrier is `alive`.
+pub fn meets(local: ingress.registry.Holding, alive: bool, arriving: ingress.registry.Holding) -> Meets {
+    if alive && local.instance is .Some(mine) {
+        if arriving.instance is .Some(theirs) && mine != theirs {
+            // Earlier wins, the instance breaking a tie, so both machines reach the same answer.
+            let first: bool = arriving.since < local.since || (arriving.since == local.since && theirs < mine)
+            return if first { .Refuse } else { .Incumbent }
+        }
+    }
+    if local.slot != arriving.slot { .Unrelated } else if arriving.since >= local.since { .Displace } else { .Stale }
+}
+
+/// One peer's holding of a sandbox, and when this machine last heard of it.
+priv struct Remote { peer: ingress.peers.Peer, at: u64, holding: ingress.registry.Holding }
+
+/// What waits to be told to one peer, in order and one at a time: a sandbox's arrival and its leaving sent side by side could
+/// cross, and the peer would keep the wrong one until the next sync.
+priv struct Outbox { peer: ingress.peers.Peer, waiting: Vec<Holds> = [], is_sending: bool = false }
+
+/// A peer that was asked what it holds and has not answered. Its answer is as old as the question: what the peer said by itself
+/// since then is newer, and is not undone by it.
+priv struct Asked {
+    peer: ingress.peers.Peer
+    /// What it said came or went.
+    told: Vec<(str, ingress.registry.Slot)> = []
+    /// It sent its whole list, or more than is kept here. Its next one follows in any case.
+    is_told_all: bool = false
+}
+
+/// How many changes are kept of a peer that has not answered yet.
+priv const TOLD_MOST: u64 = 4096
+
+/// A message to send to a peer.
+pub struct Due { pub peer: ingress.peers.Peer, pub holds: Holds }
+
+/// A tunnel here that a peer's claim beat.
+@derive(Eq, Show)
+pub struct Beaten { pub tunnel: ingress.registry.Tunnel, pub code: u16, pub reason: str }
+
+pub struct Cluster {
+    pub instance: str
+    /// This machine as peers reach it; an empty host receives and routes but never advertises.
+    pub this: ingress.peers.Peer
+    priv peers: Vec<ingress.peers.Peer> = []
+    priv ttl: u64
+    priv remote: std.SecureMap<str, Vec<Remote>>
+    priv outboxes: Vec<Outbox> = []
+    priv asked: Vec<Asked> = []
+    priv is_closed: bool = false
+}
+
+pub fn Cluster.new(instance: str, this: ingress.peers.Peer, ttl: u64, key: std.crypto.SipKey) -> Cluster {
+    Cluster { instance: instance.clone(), this: this.clone(), ttl, remote: std.SecureMap.with_key(key) }
+}
+
+pub fn Cluster.peer_count(c: Cluster) -> u64 { c.peers.len() }
+
+/// Takes discovery's list. Entries of a machine that left go at once, and the machines that arrived come back: each is to be
+/// asked what it holds (its answer goes to `greeted`), and hears what is held here.
+pub fn Cluster.know(mut c: Cluster, move peers: Vec<ingress.peers.Peer>, r: ingress.registry.Registry) -> Vec<ingress.peers.Peer> {
+    if c.is_closed { return [] }
+    let arrived: Vec<ingress.peers.Peer> = [peer.clone() for peer in peers if !c.peers.contains(peer)]
+    c.sweep { entry => peers.contains(entry.peer) }
+    c.outboxes.retain { outbox => peers.contains(outbox.peer) }
+    c.asked.retain { asked => peers.contains(asked.peer) }
+    c.peers = peers
+    for peer in arrived {
+        c.asked.push(Asked { peer: peer.clone() })
+        let own: Holds = c.own(r)
+        c.send(peer, own)
+    }
+    arrived
+}
+
+/// The peer a locally unknown id is held by, in any slot, if one claimed it and has kept claiming it.
+pub fn Cluster.holder(mut c: Cluster, id: str, now: u64) -> Option<ingress.peers.Peer> {
+    let .Some(all) = c.remote.get_view_str(id) else { return .None }
+    let found: Option<ingress.peers.Peer> = .None
+    for entry in all.view_of() {
+        if c.is_stale(entry, now) { continue }
+        if entry.holding.slot == .Socket { return .Some(entry.peer.clone()) }
+        if found is .None { found = .Some(entry.peer.clone()) }
+    }
+    if found is .None { c.forget(id) }
+    found
+}
+
+/// Keeps the entries that pass, and no sandbox without one.
+priv fn Cluster.sweep(mut c: Cluster, keep: Remote -> bool) {
+    for i in 0..c.remote.len() { c.remote.with_value_mut(i) { held => held.retain(keep) } }
+    c.remote.retain { _, held => held.len() > 0 }
+}
+
+priv fn Cluster.is_stale(c: Cluster, entry: Remote, now: u64) -> bool { now.saturating_sub(entry.at) > c.ttl }
+
+/// Whether a peer holds `id` for a netd of another instance than `identity`'s, as it said within the TTL: the one-holder rule
+/// across machines, asked before a registration is answered.
+pub fn Cluster.held_elsewhere(c: Cluster, id: str, identity: Option<tunnel.Identity>, now: u64) -> Option<ingress.registry.Elsewhere> {
+    let .Some(newcomer) = identity else { return .None }
+    let .Some(all) = c.remote.get_view_str(id) else { return .None }
+    for entry in all.view_of() {
+        let .Some(theirs) = entry.holding.instance else { continue }
+        if theirs != newcomer.instance && !c.is_stale(entry, now) { return .Some(ingress.registry.Elsewhere { instance: theirs.clone(), host: entry.holding.host.clone() }) }
+    }
+    .None
+}
+
+/// Stops trusting the current holder of `id`, which a forward found to be wrong.
+pub fn Cluster.forget(mut c: Cluster, id: str) { let _ = c.remote.remove(id) }
+
+pub fn Cluster.remote_count(c: Cluster) -> u64 { c.remote.len() }
+
+/// Hears what a peer that was just met answered, or that it did not.
+pub fn Cluster.greeted(mut c: Cluster, mut r: ingress.registry.Registry, peer: ingress.peers.Peer, answer: Option<Holds>, now: u64, is_alive: ingress.registry.Tunnel -> bool) -> Vec<Beaten> needs { ingress.log.Log } {
+    let newer: Option<Vec<(str, ingress.registry.Slot)>> = .None
+    for asked in c.asked { if asked.peer == peer && !asked.is_told_all { newer = .Some(asked.told.clone()) } }
+    c.asked.retain { asked => asked.peer != peer }
+    if answer is .Some(holds) && newer is .Some(told) { c.hear(mut r, holds, told, now, is_alive) } else { [] }
+}
+
+/// Hears a peer. The tunnels its claims beat are out of the registry and to be closed.
+pub fn Cluster.receive(mut c: Cluster, mut r: ingress.registry.Registry, holds: Holds, now: u64, is_alive: ingress.registry.Tunnel -> bool) -> Vec<Beaten> needs { ingress.log.Log } {
+    if c.is_closed || !c.peers.contains(holds.from) {
+        ingress.log.info("holds message from a peer discovery does not know; ignored", [
+            ingress.log.bare("from", holds.from.key()),
+            ingress.log.bare("instance", holds.instance),
+            ingress.log.bare("op", holds.op.label()),
+        ])
+        return []
+    }
+    for asked in mut c.asked {
+        if asked.peer == holds.from { asked.note(holds) }
+    }
+    c.hear(mut r, holds, [], now, is_alive)
+}
+
+priv fn Asked.note(mut a: Asked, holds: Holds) {
+    for held in holds.holdings() { a.told.push((held.id.clone(), held.slot)) }
+    if holds.op == .Set || a.told.len() > TOLD_MOST {
+        a.is_told_all = true
+        a.told = []
+    }
+}
+
+/// `newer` is what a whole list has no say in.
+priv fn Cluster.hear(
+    mut c: Cluster, mut r: ingress.registry.Registry, holds: Holds, newer: Vec<(str, ingress.registry.Slot)>, now: u64, is_alive: ingress.registry.Tunnel -> bool,
+) -> Vec<Beaten> needs { ingress.log.Log } {
+    let beaten: Vec<Beaten> = []
+    match holds.op {
+        .Add => for arriving in holds.holdings() {
+            if c.meet(mut r, holds, arriving, true, mut beaten, is_alive) { c.record(holds.from, arriving, now) }
+        },
+        // Only the current holder may withdraw an id: a displaced peer's late `remove` must not erase the winner.
+        .Remove => for leaving in holds.holdings() {
+            let all: Vec<Remote> = c.remote.remove(leaving.id) ?? []
+            all.retain { entry => entry.peer != holds.from || entry.holding.slot != leaving.slot }
+            if all.len() > 0 { c.remote.insert(leaving.id.clone(), all) }
+        },
+        .Set => {
+            c.sweep { entry => entry.peer != holds.from || newer.contains((entry.holding.id.clone(), entry.holding.slot)) }
+            for arriving in holds.holdings() {
+                if newer.contains((arriving.id.clone(), arriving.slot)) { continue }
+                let _ = c.meet(mut r, holds, arriving, false, mut beaten, is_alive)
+                c.record(holds.from, arriving, now)
+            }
+        },
+    }
+    beaten
+}
+
+/// Applies what a peer's holding means for this machine's own of the same sandbox; answers whether to record the peer as a
+/// holder. A full `set` (`displacing` false) only ever refuses a later copy, never displaces a tunnel.
+priv fn Cluster.meet(
+    mut c: Cluster, mut r: ingress.registry.Registry, holds: Holds, arriving: ingress.registry.Holding, displacing: bool, mut beaten: Vec<Beaten>, is_alive: ingress.registry.Tunnel -> bool,
+) -> bool needs { ingress.log.Log } {
+    let record: bool = true
+    for slot in ingress.registry.SLOTS {
+        let .Some(held) = r.holding(arriving.id, slot) else { continue }
+        let (local, own) = held
+        let fields: Vec<ingress.log.Field> = [
+            ingress.log.bare("sandbox", arriving.id), ingress.log.bare("slot", slot.label()), ingress.log.bare("peer", holds.from.key()),
+        ]
+        match meets(own, is_alive(local), arriving) {
+            .Displace if displacing => {
+                let _ = r.displace(arriving.id, slot)
+                beaten.push(Beaten { tunnel: local, code: tunnel.DISPLACED, reason: "displaced by a newer tunnel on ${holds.instance}" })
+                ingress.log.info("local tunnel displaced by a newer one on a peer", fields)
+            },
+            .Displace => ingress.log.warn("a peer also holds a tunnel this machine holds", fields),
+            .Refuse => {
+                let _ = r.displace(arriving.id, slot)
+                beaten.push(Beaten { tunnel: local, code: tunnel.HELD_ELSEWHERE, reason: tunnel.named_host(arriving.host) })
+                fields.push(ingress.log.bare("holder", arriving.host))
+                ingress.log.warn("another copy of this sandbox registered first on a peer; refused the one here", fields)
+            },
+            .Stale => if displacing { record = false },
+            .Incumbent => {
+                record = false
+                ingress.log.warn("a peer took a later copy of a sandbox this machine holds; telling it", fields)
+                let answer: Holds = c.holds(.Add, [], [own])
+                c.send(holds.from, answer)
+            },
+            .Unrelated => (),
+        }
+    }
+    record
+}
+
+priv fn Cluster.record(mut c: Cluster, from: ingress.peers.Peer, holding: ingress.registry.Holding, now: u64) {
+    let all: Vec<Remote> = match c.remote.remove(holding.id) {
+        .Some(known) => known,
+        .None => if c.remote.len() < ROOM { [] } else { return },
+    }
+    all.retain { entry => entry.peer != from || entry.holding.slot != holding.slot }
+    all.push(Remote { peer: from.clone(), at: now, holding: holding.clone() })
+    c.remote.insert(holding.id.clone(), all)
+}
+
+/// The sync: expires what no peer refreshed and pushes this machine's whole list to every peer.
+pub fn Cluster.sync(mut c: Cluster, r: ingress.registry.Registry, now: u64) {
+    if c.is_closed { return }
+    let ttl: u64 = c.ttl
+    c.sweep { entry => now.saturating_sub(entry.at) <= ttl }
+    let own: Holds = c.own(r)
+    for peer in c.peers.clone() { c.send(peer, own) }
+}
+
+/// Says and hears nothing more.
+pub fn Cluster.close(mut c: Cluster) {
+    c.is_closed = true
+    c.remote.clear()
+    c.outboxes.clear()
+}
+
+/// This machine's own list, as the internal surface answers a peer's greeting.
+pub fn Cluster.own(c: Cluster, r: ingress.registry.Registry) -> Holds { c.holds(.Set, r.ids(), r.holdings()) }
+
+/// A tunnel here came or went, in any slot: every peer is to hear of it.
+pub fn Cluster.tell(mut c: Cluster, holding: ingress.registry.Holding, change: ingress.registry.Change) {
+    let op: Op = if change == .Arrived { .Add } else { .Remove }
+    let ids: Vec<str> = if holding.slot == .Socket { [holding.id.clone()] } else { [] }
+    let holds: Holds = c.holds(op, ids, [holding.clone()])
+    for peer in c.peers.clone() { c.send(peer, holds) }
+}
+
+priv fn Cluster.holds(c: Cluster, op: Op, move ids: Vec<str>, move tunnels: Vec<ingress.registry.Holding>) -> Holds {
+    Holds { from: c.this.clone(), instance: c.instance.clone(), op, ids, tunnels }
+}
+
+priv fn Cluster.send(mut c: Cluster, peer: ingress.peers.Peer, holds: Holds) {
+    if c.is_closed || c.this.host == "" { return }
+    for outbox in mut c.outboxes {
+        if outbox.peer == peer {
+            outbox.put(holds)
+            return
+        }
+    }
+    c.outboxes.push(Outbox { peer: peer.clone(), waiting: [holds.clone()] })
+}
+
+priv fn Outbox.put(mut o: Outbox, holds: Holds) {
+    // The whole list says all an earlier one did.
+    if holds.op == .Set { o.waiting.retain { waiting => waiting.op != .Set } }
+    let last: u64 = o.waiting.len()
+    if last > 0 && holds.op != .Set && o.waiting[last - 1].op == holds.op && o.waiting[last - 1].tunnels.len() < TOLD_AT_ONCE {
+        o.waiting[last - 1].ids.append_cloned(holds.ids)
+        o.waiting[last - 1].tunnels.append_cloned(holds.tunnels)
+        return
+    }
+    if last == WAITING_MOST { let _ = try o.waiting.remove(0) }
+    o.waiting.push(holds.clone())
+}
+
+/// The next message of every peer that is not being told one now. `was_sent` makes room for the one after it.
+pub fn Cluster.due(mut c: Cluster) -> Vec<Due> {
+    let due: Vec<Due> = []
+    for outbox in mut c.outboxes {
+        if outbox.is_sending { continue }
+        if (try outbox.waiting.remove(0)).ok() is .Some(holds) {
+            outbox.is_sending = true
+            due.push(Due { peer: outbox.peer.clone(), holds: holds.clone() })
+        }
+    }
+    due
+}
+
+/// The message to this peer went through, or did not: a failure is only logged, since the next sync repeats the same fact.
+pub fn Cluster.was_sent(mut c: Cluster, peer: ingress.peers.Peer) {
+    for outbox in mut c.outboxes {
+        if outbox.peer == peer { outbox.is_sending = false }
+    }
+}
+
+/// What the cluster's own surface answers. It is on the private port and never the public one: GET answers what this machine
+/// holds, POST hears what a peer holds.
+pub struct Answer { pub status: u16, pub body: str, pub beaten: Vec<Beaten> = [] }
+
+/// Whether this request's body is read before it is answered.
+pub fn hears(method: str, path: str) -> bool { method == "POST" && path == HOLDS_PATH }
+
+/// `body` is `None` when it was longer than `HOLDS_BYTES`.
+pub fn Cluster.answer(
+    mut c: Cluster, mut r: ingress.registry.Registry, method: str, path: str, body: Option<[u8]>, now: u64, is_alive: ingress.registry.Tunnel -> bool,
+) -> Answer needs { ingress.log.Log } {
+    if path == "/health" { return Answer { status: 200, body: jsonx.encode(jsonx.object([("status", .Str("ok")), ("instance", .Str(c.instance.clone()))])) } }
+    if path != HOLDS_PATH { return refusal(404, "not an internal path") }
+    if method == "GET" { return Answer { status: 200, body: jsonx.encode(c.own(r)) } }
+    if method != "POST" { return refusal(405, "GET or POST") }
+    let .Some(text) = body else { return refusal(413, "holds message too large") }
+    match read_holds(text) {
+        .Ok(holds) => {
+            let beaten: Vec<Beaten> = c.receive(mut r, holds, now, is_alive)
+            Answer { status: 200, body: "{\"ok\":true}", beaten }
+        },
+        .Err(why) => refusal(400, why),
+    }
+}
+
+priv fn refusal(status: u16, why: str) -> Answer { Answer { status, body: jsonx.encode(jsonx.object([("error", .Str(why.clone()))])) } }
+
+/// A message from the wire, or what is wrong with it.
+pub fn read_holds(text: [u8]) -> std.Result<Holds, str> {
+    if (try jsonx.decode<Holds>(text)).ok() is .Some(holds) {
+        return if holds.is_well_formed() { .Ok(holds.clone()) } else { .Err("not a holds message") }
+    }
+    if (try jsonx.decode<std.json.Value>(text)).is_ok() { .Err("not a holds message") } else { .Err("not json") }
+}

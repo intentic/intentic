@@ -1,0 +1,40 @@
+namespace bounded
+
+priv fn wide(text: str) -> Vec<u8> {
+    let bytes: Vec<u8> = []
+    for unit in std.utf16.utf8_to_utf16(text) { bytes.push_u16_le(unit) }
+    bytes
+}
+
+test "wsls own words keep their letters and a distros words beside them are read too" {
+    let said = "Nie można ustanowić połączenia z serwerem.\r\nKod: 1\r\n"
+    assert wsl_text(wide(said)) == said
+    assert wsl_text(std.bytes.of_str(said)) == said
+    // Each program of a run in its own way, whichever comes first.
+    let both = wide("Pobieranie: Podsystem Windows dla systemu Linux\r\n")
+    both.push_bytes(std.bytes.of_str("zażółć\n\ncat: /x: No such file\n"))
+    both.append_move(wide("無効なコマンド\r\nКоманда не найдена.\r\n"))
+    assert wsl_text(both)
+        == "Pobieranie: Podsystem Windows dla systemu Linux\r\nzażółć\n\ncat: /x: No such file\n無効なコマンド\r\nКоманда не найдена.\r\n"
+    // Characters with half a line's end in them, at the start of a line and in it.
+    for line in ["上一个命令没有完成。\r\n", "请参阅以上内容。\r\n", "Ċ\r\n\r\nĊa\r\n"] {
+        assert wsl_text(wide(line)) == line
+        let after: Vec<u8> = []
+        after.push_bytes(std.bytes.of_str("ls: x\n\n"))
+        after.append_move(wide(line))
+        assert wsl_text(after) == "ls: x\n\n$line"
+    }
+    // No end of line, half a character, nothing.
+    assert wsl_text(wide("Błąd")) == "Błąd"
+    let cut = wide("Błąd!")
+    let _ = cut.pop()?
+    assert wsl_text(cut) == "Błąd"
+    assert wsl_text([]) == ""
+}
+
+test "only wsl is read as wsl" {
+    assert text_of("wsl.exe", wide("Błąd")) == "Błąd"
+    assert text_of("WSL.EXE", wide("Błąd")) == "Błąd"
+    // What another program separates with NULs stays separated.
+    assert text_of("docker", std.bytes.of_str("a=1\0b=2\0")) == "a=1\0b=2\0"
+}

@@ -1,0 +1,369 @@
+/// What the `ic os` verbs ask of Linux itself: folders and files handed to the `intentic` user without a moment in which
+/// somebody could put a link in their place, device files, the local time, and news of what changes
+/// ([[ic.os.events]]). [[Native]] is the C shim under it (shim/linux.h).
+///
+/// Some of these verbs run as root in folders the `intentic` user owns. A path checked and then used can lead somewhere
+/// else by then, so a folder is entered through its descriptor, never through a link, and what is made in it is given
+/// away before it has its name.
+namespace ic.os.kernel
+
+/// The shim. On any other system every call of it fails.
+pub shareable extern service Native {
+    fn folder(path: [u8]) -> i32 fails { std.os.Errno } = "ico_folder";
+    fn make_folder(at: i32, name: [u8], mode: u32) -> i32 fails { std.os.Errno } = "ico_make_folder";
+    fn enter(at: i32, name: [u8]) -> i32 fails { std.os.Errno } = "ico_enter";
+    fn owner(fd: i32) -> i64 fails { std.os.Errno } = "ico_owner";
+    fn give(fd: i32, owner: u32) -> i32 fails { std.os.Errno } = "ico_give";
+    fn mode(fd: i32, mode: u32) -> i32 fails { std.os.Errno } = "ico_mode";
+    fn put_private(at: i32, name: [u8], bytes: [u8], owner: i64) -> i32 fails { std.os.Errno } = "ico_put_private";
+    fn open_quietly(path: [u8]) -> i32 fails { std.os.Errno } = "ico_open_quietly";
+    fn device_group(path: [u8]) -> i64 fails { std.os.Errno } = "ico_device_group";
+    fn write_now(path: [u8], bytes: [u8]) -> i32 fails { std.os.Errno } = "ico_write_now";
+    fn make_fifo(at: i32, name: [u8]) -> i32 fails { std.os.Errno } = "ico_make_fifo";
+    fn open_fifo(at: i32, name: [u8], capacity: i32) -> i32 fails { std.os.Errno } = "ico_open_fifo";
+    fn remove(at: i32, name: [u8]) -> i32 fails { std.os.Errno } = "ico_remove";
+    fn feed(fd: i32, bytes: [u8], held: i32) -> i32 fails { std.os.Errno } = "ico_feed";
+    fn make_input(at: i32, name: [u8], minor: u32) -> i32 fails { std.os.Errno } = "ico_make_input";
+    fn input_minor(at: i32, name: [u8]) -> i64 = "ico_input_minor";
+    fn held_input(pid: i32, fd: i32) -> i64 = "ico_held_input";
+    fn revoke_input(pin: i32, fd: i32, minor: u32) -> i32 fails { std.os.Errno } = "ico_revoke_input";
+    fn pin(pid: i32) -> i32 fails { std.os.Errno } = "ico_pin";
+    fn pinned_runs(pin: i32) -> i32 = "ico_pinned_runs";
+    fn spawn(args: [u8], vars: [u8], how: i32, mut feed: i32, mut out: i32) -> i32 fails { std.os.Errno } = "ico_spawn";
+    fn reap(pid: i32, wait: i32, mut code: i32) -> i32 fails { std.os.Errno } = "ico_reap";
+    fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "ico_kill";
+    fn kill_group(group: i32, signal: i32) -> i32 fails { std.os.Errno } = "ico_kill_group";
+    fn inotify() -> i32 fails { std.os.Errno } = "ico_inotify";
+    fn inotify_add(fd: i32, folder: [u8], mask: u32) -> i32 fails { std.os.Errno } = "ico_inotify_add";
+    fn uevents() -> i32 fails { std.os.Errno } = "ico_uevents";
+    fn uevent(fd: i32, mut out: [u8]) -> i64 fails { std.os.Errno } = "ico_uevent";
+    fn read(fd: i32, mut out: [u8]) -> i64 fails { std.os.Errno } = "ico_read";
+    fn listen(at: i32, name: [u8], mode: i32) -> i32 fails { std.os.Errno } = "ico_listen";
+    fn pair(mut one: i32, mut other: i32) -> i32 fails { std.os.Errno } = "ico_pair";
+    fn send_fds(socket: i32, bytes: [u8], fds: [i32]) -> i64 fails { std.os.Errno } = "ico_send_fds";
+    fn local_time(seconds: i64, mut out: [i32]) -> i32 fails { std.os.Errno } = "ico_local_time";
+}
+
+/// `EPERM`, which Blood's own errors do not tell from `EACCES`.
+pub const NOT_PERMITTED: i32 = 1
+
+/// A failure of the kernel's as every message here words one: `Operation not permitted (os error 1)`.
+pub fn worded(code: i32) -> str {
+    if code == NOT_PERMITTED { return "Operation not permitted (os error 1)" }
+    bounded.words(std.sys.io_of(code, "").kind)
+}
+
+/// Which part of handing something over did not work.
+@derive(Copy, Eq, Show)
+pub enum Step {
+    /// The folder could not be made.
+    Make,
+    /// Something is there that is no folder, or a link to one.
+    NotAFolder,
+    /// Its mode could not be set.
+    Secure,
+    /// It could not be given to its owner.
+    Give,
+    /// The file in it could not be written.
+    Write,
+    /// What was there could not be taken away.
+    Replace,
+    /// What was made there could not be opened.
+    Open,
+}
+
+/// Why a private folder or file is not there: the step, the path it was about and the kernel's number.
+@derive(Eq, Show)
+pub struct Unmade {
+    step: Step
+    path: str
+    code: i32
+}
+
+pub fn Unmade.why(u: Unmade) -> str { worded(u.code) }
+
+/// Who a private folder is for.
+@derive(Copy, Eq, Show)
+pub enum Hand {
+    /// Given to this user whoever made it.
+    Always { user: u32 },
+    /// Given to this user when root made it, and left with anybody else who did.
+    FromRoot { user: u32 },
+}
+
+/// The moment a clock on the wall shows.
+@derive(Copy, Eq, Show)
+pub struct LocalTime {
+    /// 0 is Sunday.
+    weekday: i32
+    hour: i32
+    minute: i32
+    second: i32
+}
+
+/// What came of an input device a process holds open and may not keep.
+@derive(Eq, Show)
+pub struct Taken {
+    minor: u32
+    /// Why it still has it. `.None` when it reads nothing from it any more.
+    kept: Option<str> = .None
+    /// No file of this kind can be taken back, so trying again gives the same.
+    for_good: bool = false
+}
+
+/// Linux as the verbs use it one call at a time.
+pub shareable service Kernel {
+    /// Makes each folder of `below`, one inside the other, in the folder `base` (which has to be there), private to
+    /// whom `hand` says. One that is there keeps what it holds.
+    fn private_folders(base: str, below: [str], hand: Hand) fails { Unmade };
+    /// [[private_folders]], and the file `name` in the last of them: whole, on the disk, and its owner's alone (0600)
+    /// from before it has the name.
+    fn private_file(base: str, below: [str], name: str, bytes: [u8], hand: Hand) fails { Unmade };
+    /// The first `most` bytes of a file, read without touching when it was last read where the kernel lets this process.
+    /// `.None` when it cannot be read.
+    fn read_quietly(path: str, most: u64) -> Option<Vec<u8>>;
+    /// The group of the character device at `path`, links followed. `.None` for anything else.
+    fn device_group(path: str) -> Option<u32>;
+    /// Writes a line to a kernel file that is there, without waiting for the kernel to act on it. Answers its words when
+    /// it refused.
+    fn write_now(path: str, line: str) -> Option<str>;
+    /// Puts a device file for the input device `minor` at `name` in the folder `below` of `base`, which every user can
+    /// read and write (writing is how a game sets a gamepad's rumble). The folder is made when it is not there, and
+    /// everybody may look into it. Answers its words when it could not.
+    fn make_input(base: str, below: str, name: str, minor: u32) -> Option<str>;
+    /// The minor of the input device file `name` in the folder `dir`. `.None` for anything else, a link to one included.
+    fn input_minor(dir: str, name: str) -> Option<u32>;
+    /// Takes back every input device the process `pid` holds open but those of the minors `keep`: it reads nothing from
+    /// them any more. Those whose device has gone read nothing either way, and are not named. A process outside the cgroup
+    /// `within` is another one by now, and keeps everything. `.None` when a process could not be looked at.
+    fn take_inputs(pid: u32, within: str, keep: [u32]) -> Option<Vec<Taken>>;
+    /// The local time `seconds` after the epoch, the machine's zone read again each time.
+    fn local_time(seconds: u64) -> Option<LocalTime>;
+}
+
+/// This machine.
+pub layer Kernel.Live: Kernel needs { Native, std.os.Libc, std.sys.Fs } {
+    fn private_folders(base: str, below: [str], hand: Hand) fails { Unmade } {
+        if !(std.os.target() is .Linux) { no_linux(base)?; return }
+        let at = entered(base, below, hand)?
+        std.os.close_quiet(move std.os.from_raw(at))
+    }
+
+    fn private_file(base: str, below: [str], name: str, bytes: [u8], hand: Hand) fails { Unmade } {
+        if !(std.os.target() is .Linux) { no_linux(base)?; return }
+        let at = entered(base, below, hand)?
+        defer std.os.close_quiet(move std.os.from_raw(at))
+        let owner = match hand {
+            .Always { user } => user.to_i64(),
+            .FromRoot { user } => if std.os.current_euid() == .Some(0) { user.to_i64() } else { -1 },
+        }
+        try { let _ = Native.put_private(at, std.bytes.of_str(name), bytes, owner)? } catch {
+            std.os.Errno { code } => fail Unmade { step: .Write, path: ic.files.join(whole(base, below), name), code },
+        }
+    }
+
+    fn read_quietly(path: str, most: u64) -> Option<Vec<u8>> {
+        if !(std.os.target() is .Linux) { return .None }
+        let fd = (try Native.open_quietly(std.bytes.of_str(path))).ok()?
+        defer std.os.close_quiet(move std.os.from_raw(fd))
+        read_up_to(fd, most)
+    }
+
+    fn device_group(path: str) -> Option<u32> {
+        if !(std.os.target() is .Linux) { return .None }
+        .Some((try Native.device_group(std.bytes.of_str(path))).ok()?.to_u32())
+    }
+
+    fn write_now(path: str, line: str) -> Option<str> {
+        if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
+        let wrote = try Native.write_now(std.bytes.of_str(path), std.bytes.of_str(line))
+        if wrote is .Err(e) { .Some(worded(e.code)) } else { .None }
+    }
+
+    fn make_input(base: str, below: str, name: str, minor: u32) -> Option<str> {
+        if !(std.os.target() is .Linux) { return .Some(worded(std.os.ENOSYS)) }
+        let made = try put_input(base, below, name, minor)
+        if made is .Err(e) { .Some(worded(e.code)) } else { .None }
+    }
+
+    fn input_minor(dir: str, name: str) -> Option<u32> {
+        if !(std.os.target() is .Linux) { return .None }
+        let at = (try Native.folder(std.bytes.of_str(dir))).ok()?
+        defer std.os.close_quiet(move std.os.from_raw(at))
+        let minor = Native.input_minor(at, std.bytes.of_str(name))
+        if minor < 0 { .None } else { .Some(minor.to_u32()) }
+    }
+
+    fn take_inputs(pid: u32, within: str, keep: [u32]) -> Option<Vec<Taken>> {
+        if !(std.os.target() is .Linux) || pid == 0 || pid > 0x7fff_ffff { return .Some([]) }
+        // Held on to before anything is read of it: a number that is another process's by then answers for none.
+        let pin = match (try Native.pin(pid.to_i32())) {
+            .Ok(fd) => fd,
+            .Err(e) => return if e.code == std.os.ESRCH { .Some([]) } else { .None },
+        }
+        defer std.os.close_quiet(move std.os.from_raw(pin))
+        let .Some(now) = ic.os.cgroups.of_process(pid) else { return .Some([]) }
+        if now != within && !now.starts_with("$within/") { return .Some([]) }
+        taken_from(pid, pin, keep)
+    }
+
+    fn local_time(seconds: u64) -> Option<LocalTime> {
+        if !(std.os.target() is .Linux) { return .None }
+        let parts: [i32; 4] = [0, 0, 0, 0]
+        let _ = (try Native.local_time(seconds.to_i64(), mut parts[..])).ok()?
+        .Some(LocalTime { weekday: parts[0], hour: parts[1], minute: parts[2], second: parts[3] })
+    }
+}
+
+priv fn no_linux(path: str) fails { Unmade } { fail Unmade { step: .Make, path: path.clone(), code: std.os.ENOSYS } }
+
+/// The path of the last folder of `below`.
+priv fn whole(base: str, below: [str]) -> str {
+    let path = base.clone()
+    for name in below { path = ic.files.join(path, name) }
+    path
+}
+
+/// The last folder of `below`, open, each made and handed over on the way through the one it is in.
+priv fn entered(base: str, below: [str], hand: Hand) -> i32 needs { Native, std.os.Libc } fails { Unmade } {
+    let path = base.clone()
+    let at = try { Native.folder(std.bytes.of_str(base))? } catch {
+        // Said of the first folder it kept from being made, which is what the person asked about.
+        std.os.Errno { code } => fail Unmade { step: .Make, path: whole(base, below[..1]), code },
+    }
+    for name in below {
+        path = ic.files.join(path, name)
+        let next = try step_into(at, name, path, hand)
+        std.os.close_quiet(move std.os.from_raw(at))
+        at = next?
+    }
+    at
+}
+
+priv fn step_into(at: i32, name: str, path: str, hand: Hand) -> i32 needs { Native, std.os.Libc } fails { Unmade } {
+    try { let _ = Native.make_folder(at, std.bytes.of_str(name), 0o700)? } catch {
+        std.os.Errno { code } => fail Unmade { step: .Make, path: path.clone(), code },
+    }
+    let fd = try { Native.enter(at, std.bytes.of_str(name))? } catch {
+        std.os.Errno { code } => {
+            let step: Step = if code == std.os.ENOTDIR || code == std.os.ELOOP { .NotAFolder } else { .Make }
+            fail Unmade { step, path: path.clone(), code }
+        },
+    }
+    errdefer std.os.close_quiet(move std.os.from_raw(fd))
+    let step: Step = .Secure
+    try {
+        let _ = Native.mode(fd, 0o700)?
+        step = .Give
+        match hand {
+            .Always { user } => { let _ = Native.give(fd, user)? },
+            .FromRoot { user } => if Native.owner(fd)? == 0 { let _ = Native.give(fd, user)? },
+        }
+    } catch { std.os.Errno { code } => fail Unmade { step, path: path.clone(), code } }
+    fd
+}
+
+/// What `fd` still holds, up to `most` bytes. `.None` when it cannot be read.
+priv fn read_up_to(fd: i32, most: u64) -> Option<Vec<u8>> needs { Native } {
+    let all: Vec<u8> = []
+    let room: Vec<u8> = Vec.zeroed_u8(16384)
+    while all.len() < most {
+        let want = std.num.min(most - all.len(), room.len())
+        let got = (try Native.read(fd, mut room[..want])).ok()?.to_u64()
+        if got == 0 { break }
+        all.push_bytes(room[..got])
+    }
+    .Some(all)
+}
+
+priv fn put_input(base: str, below: str, name: str, minor: u32) needs { Native, std.os.Libc } fails { std.os.Errno } {
+    let root = Native.folder(std.bytes.of_str(base))?
+    defer std.os.close_quiet(move std.os.from_raw(root))
+    let _ = Native.make_folder(root, std.bytes.of_str(below), 0o755)?
+    let at = Native.enter(root, std.bytes.of_str(below))?
+    defer std.os.close_quiet(move std.os.from_raw(at))
+    // Set after, since the umask trims what a folder is made with.
+    let _ = Native.mode(at, 0o755)?
+    let _ = Native.make_input(at, std.bytes.of_str(name), minor)?
+}
+
+/// What a file that cannot be taken back says of the call: joysticks' own interface (`js0`) and mice's know nothing of
+/// it.
+const UNKNOWN_CALLS: [i32; 2] = [std.os.EINVAL, std.os.ENOTTY]
+
+/// [[Kernel.take_inputs]] of the process `pid`, which `pin` holds on to.
+priv fn taken_from(pid: u32, pin: i32, keep: [u32]) -> Option<Vec<Taken>> needs { Native, std.sys.Fs } {
+    let open = match (try std.sys.Fs.list("/proc/$pid/fd")) {
+        .Ok(open) => open,
+        .Err(_) => return if Native.pinned_runs(pin) == 0 { .Some([]) } else { .None },
+    }
+    let taken: Vec<Taken> = []
+    for one in open {
+        let .Some(fd) = ic.util.number(one.name) else { continue }
+        if fd > 0x7fff_ffff { continue }
+        let held = Native.held_input(pid.to_i32(), fd.to_i32())
+        if held < 0 { continue }
+        let minor = held.to_u32()
+        if keep.any({ m => m == minor }) { continue }
+        match (try Native.revoke_input(pin, fd.to_i32(), minor)) {
+            .Ok(done) => if done == REVOKED { taken.push(Taken { minor }) },
+            .Err(e) => {
+                // It let go of the file by itself, or ended.
+                if e.code == std.os.EBADF || e.code == std.os.ESRCH { continue }
+                taken.push(Taken { minor, kept: .Some(worded(e.code)), for_good: UNKNOWN_CALLS[..].any({ code => code == e.code }) })
+            },
+        }
+    }
+    .Some(taken)
+}
+
+/// What the shim answers for a file it took back; the others are one whose device has gone and one that is another file
+/// by now.
+const REVOKED: i32 = 1
+
+// How [[Native.spawn]] starts a program, from shim/linux.h.
+/// Its standard output comes through a pipe.
+pub const READ_OUT: i32 = 1
+/// Its standard input goes through a pipe that is never waited on.
+pub const FEED_IN: i32 = 2
+/// It leads a process group of its own.
+pub const OWN_GROUP: i32 = 4
+/// It ends when the task that started it does.
+pub const WITH_US: i32 = 8
+/// Its standard error is this process's own.
+pub const LOUD: i32 = 16
+
+/// A program that runs, and the pipes asked for: -1 for one that was not.
+@derive(Copy)
+pub struct Spawned {
+    pid: i32
+    feed: i32 = -1
+    out: i32 = -1
+}
+
+/// Starts a program beside this one, in this process's environment with the command's own laid over it.
+pub fn spawned(cmd: bounded.Cmd, how: i32) -> Spawned needs { Native, std.sys.ProcSys } fails { std.os.Errno } {
+    let args: Vec<u8> = []
+    let words: Vec<str> = [cmd.program.clone()]
+    words.append_move(cmd.args.clone())
+    for word in words {
+        args.push_bytes(std.bytes.of_str(word))
+        args.push(0)
+    }
+    let vars: Vec<u8> = []
+    for entry in std.sys.inherited_env() {
+        if cmd.env.any({ own => entry.starts_with("${own.name}=") }) { continue }
+        vars.push_bytes(std.bytes.of_str(entry))
+        vars.push(0)
+    }
+    for i in 0..cmd.env.len() {
+        let own = cmd.env[i].clone()
+        // The last word on a variable is the one that counts.
+        if cmd.env[i + 1..].any({ later => later.name == own.name }) { continue }
+        if own.value is .Some(value) { vars.push_bytes(std.bytes.of_str("${own.name}=$value\0")) }
+    }
+    let feed: i32 = -1
+    let out: i32 = -1
+    let pid = Native.spawn(args, vars, how, mut feed, mut out)?
+    Spawned { pid, feed, out }
+}

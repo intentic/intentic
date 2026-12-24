@@ -112,6 +112,26 @@ test("Rust's ring and aws-lc-rs public-key modules and the curve and post-quantu
     assert.match(cryptoCalls(`use ed25519_dalek::Signer;`, `src/a.rs`)[0].why, /the ed25519_dalek crate is one half of a suite at most/);
 });
 
+test("Blood's awslc functions for one key's half of a suite are judged; its hashes, ciphers and the suites are not", () => {
+    assert.deepEqual(
+        lines(
+            [
+                `if awslc.ed25519_verify(public, signed, sig) { return true }`,
+                `awslc.x25519_agree_into(secret, public, mut shared)?`,
+                `awslc.mlkem1024_decapsulate_into(secret, wire, mut shared)?`,
+                `if !awslc.mldsa87_verify(public, signed, sig) { fail .Unsigned }`,
+                `if sig.len() != awslc.ED25519_SIG_BYTES { fail .Short }`,
+                `let digest = awslc.sha256(bytes)`,
+                `if !awslc.hmac_sha256_verify(key, payload, tag) { fail .Unsigned }`,
+                `pq_suite.hsig.verify(DOMAIN, payload, signature, key)`,
+                `// awslc.ed25519_sign(secret, bytes) is what this replaced`,
+            ].join(`\n`),
+            `src/grant.blood`,
+        ),
+        [1, 2, 3, 4],
+    );
+});
+
 test("Kotlin's BouncyCastle classes and JCA's public-key engines are judged; a constant and a symmetric cipher are not", () => {
     assert.deepEqual(
         lines(
@@ -150,16 +170,17 @@ test("a site that says why is excused, on its line or in the comment block above
     assert.deepEqual(findSites(rule, `src/a.ts`, `// allow(crypto-primitives): nothing here\nconst digest = createHash("sha256");`).idle, [1]);
 });
 
-test("the suites' homes, the golden writer, tests and fixtures are not read; everything else in the three languages is", () => {
+test("the suites' homes, the golden writer, tests and fixtures are not read; everything else in the four languages is", () => {
     for (const home of [
         `_shared/sandbox-contract/src/protocol/crypto/hkem.ts`,
         `_shared/pq-suite/src/hsig.rs`,
+        `_shared/awslc/src/awslc.blood`,
         `_devices/android/device/src/main/kotlin/dev/intentic/device/passwords/Hkem.kt`,
         `_shared/sandbox-contract/scripts/write-crypto-golden.mjs`,
         `_devices/keyring/src/service/hello-verify.test.ts`,
         `_shared/sandbox-contract/src/protocol/s2s/passkey-cosign.testing.ts`,
         `_platform/api/src/testing.ts`,
-        `_platform/ingress/tests/support/mod.rs`,
+        `_platform/ingress/src/rules/grant_tests.blood`,
         `_hosts/ic/src/sandbox/device_move/tests.rs`,
         `_devices/android/device/src/test/kotlin/dev/intentic/device/passwords/SealGoldenTest.kt`,
         `_editor/web/src/env.d.ts`,
@@ -170,7 +191,7 @@ test("the suites' homes, the golden writer, tests and fixtures are not read; eve
         `_shared/sandbox-contract/src/policy/keyring-seal.ts`,
         `_shared/sandbox-contract/src/protocol/s2s/kem.ts`,
         `_devices/android/device/src/main/kotlin/dev/intentic/device/passwords/Seal.kt`,
-        `_platform/ingress/src/grant.rs`,
+        `_platform/ingress/src/rules/grant.blood`,
         `_editor/web/src/features/Thing.vue`,
         `_shared/sandbox-contract/scripts/write-grant-vectors.mjs`,
     ]) {

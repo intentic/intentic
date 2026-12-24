@@ -1,0 +1,228 @@
+/// A server with everything it needs but a screen: a hub nobody captures into, which is all a viewer's socket needs.
+namespace cast.server
+
+/// No input: what viewers send is kept for the test to see.
+shareable service Typed {
+    fn all() -> Vec<str>;
+}
+
+layer Keys: cast.input.InputSink, Typed {
+    let seen: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn types_key(key: str, _code: Option<str>) -> bool { key != "Dead" }
+    fn handle(event: cast.input.InputEvent) {
+        let said: str = match event {
+            .Mouse(m) => "mouse ${m.client} ${m.action} ${m.x},${m.y}",
+            .Scroll { x, y, dx, dy } => "scroll $x,$y $dx,$dy",
+            .Key(k) => "key ${k.client} ${k.id} ${k.action}",
+            .Text { text } => "text $text",
+            .Clipboard(_) => "clipboard",
+            .ReleaseAll { client } => "release $client",
+            .Shutdown => "shutdown",
+        }
+        seen.with({ mut s => s.push(said.clone()) })
+    }
+    fn all() -> Vec<str> { seen.with({ mut s => s.clone() }) }
+}
+
+const SESSION: str = "stage"
+const KEY: [u8; 9] = [115, 116, 97, 103, 101, 45, 107, 101, 121]
+
+/// The server's side, which the test's own task runs while another plays the viewers.
+linear struct Stage {
+    l: reactor.Loop<Who, ()>
+    server: Server
+    scene: cast.media.Scene
+    desk: Desk
+    poller: std.sys.Poller
+    dir: str
+    path: str
+}
+
+/// `rtc` gives it a port for peer connections on this computer; recordings may go to files in its directory.
+fn Stage.open(name: str, rtc: bool) -> Stage needs { Serving, std.sys.Fs, std.sys.Process } fails { reactor.Failed, std.sys.IoError } {
+    let memory: bool = (try std.sys.Fs.exists("/dev/shm")).ok() ?? false
+    let dir: str = "${if memory { "/dev/shm" } else { "/tmp" }}/castd-blood-$name-${std.sys.Process.pid()}"
+    std.sys.Fs.make_dir_all(dir)?
+    let path: str = "$dir/castd.sock"
+    let poller: std.sys.Poller = std.sys.Poll.open()?
+    errdefer shut_poller(move poller)
+    let l: reactor.Loop<Who, ()> = reactor.Loop.open<Who, ()>(reactor.Config { linger: 0, flush_patience: 500 * MS })?
+    errdefer reactor.Loop.shut(move l)
+    let _ = l.listen(.Local { path: path.clone() }, .Door, reactor.ListenOptions {})?
+    let servers: Vec<std.sys.Waker> = Vec.new_linear<std.sys.Waker>()
+    servers.push_linear(l.waker())
+    let hub: cast.hub.Hub = cast.hub.Hub.new(mut poller, move servers, cast.hub.Setup { scale: 1.5, audio: .None, rtc })?
+    errdefer cast.hub.Hub.release(move hub)
+    let server: Server = Server.new(Setup { key: KEY.to_vec(), session: SESSION, record_dir: .Some(dir.clone()), record_max: 60_000 * MS })
+    if rtc { add_port(mut l, mut server.viewers) }
+    let desk: Desk = Desk.new(l.waker())
+    let scene: cast.media.Scene = cast.media.Scene { hub: move hub, input: cast.input.Input.new(), takes_input: true }
+    Stage { l: move l, server: move server, scene: move scene, desk, poller: move poller, dir, path }
+}
+
+/// A port on this computer. A test that needs one sees that it is missing by its viewers being told so.
+priv fn add_port(mut l: reactor.Loop<Who, ()>, mut viewers: cast.media.Viewers) needs { Serving } {
+    let home: std.sys.SocketAddr = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127, 0, 0, 1]), 0)
+    let opened: std.Result<Port, reactor.Failed> = try Port.open(mut l, .Peers, PortConfig { bind: home, candidates: [home] })
+    if move opened is .Ok(port) { viewers.take_peers(move port) }
+}
+
+fn shut_poller(move p: std.sys.Poller) needs { std.sys.Poll } { let _ = try std.sys.Poll.close(mut p) }
+
+fn Stage.close(move s: Stage) needs { Serving, std.sys.Fs } fails { std.sys.IoError } {
+    let Stage { l, server, scene, desk, poller, dir, .. } = move s
+    server.close(mut l, scene)
+    l.shut()
+    desk.release()
+    scene.release()
+    std.sys.Fs.remove_tree(dir)?
+    shut_poller(move poller)
+}
+
+/// What a test has the viewers do, while the server serves. Each answers with what they saw, in words the test compares.
+@derive(Copy)
+enum Play {
+    EveryoneDropped
+    DriversDropped
+    Lapsed
+    Answers
+    Unapplied
+    Settling
+    TurnedAway
+    Recorded
+    Shot
+    Driven
+    Deaf
+    Flood
+    OverPeer { track: bool }
+    NoPeer
+}
+
+priv fn Play.go(p: Play, path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System, awslc.Native, awslc.dtls.Native, awslc.srtp.Native, std.tasks.Tasks, std.sys.Fs, Typed } fails { cast.client.ClientError } {
+    match p {
+        .EveryoneDropped => everyone_dropped(path)?,
+        .DriversDropped => drivers_dropped(path)?,
+        .Lapsed => lapsed(path, hub)?,
+        .Answers => answers(path, hub),
+        .Unapplied => unapplied(path, hub),
+        .Settling => settling(path, hub),
+        .TurnedAway => turned_away(path),
+        .Recorded => recordings(path, hub),
+        .Shot => shots(path, hub),
+        .Driven => driven(path, hub)?,
+        .Deaf => deaf(path, hub),
+        .Flood => flood(path, hub)?,
+        .OverPeer { track } => over_peer(path, hub, track)?,
+        .NoPeer => no_peer(path)?,
+    }
+}
+
+/// Serves on a stage of its own while the viewers do `p`.
+fn watched(p: Play, name: str, rtc: bool) -> Vec<str>
+    needs { Serving, Typed, std.tasks.Tasks, std.sys.Fs, std.sys.Process } fails { reactor.Failed, std.sys.IoError, cast.client.ClientError } {
+    let Stage { l, server, scene, desk, poller, dir, path } = Stage.open(name, rtc)?
+    let saw: std.Result<Vec<str>, cast.client.ClientError> = .Ok([])
+    let served: std.Result<u8, reactor.Failed> = .Ok(0)
+    scope {
+        let viewers = fork {
+            let said: std.Result<Vec<str>, cast.client.ClientError> = try p.go(path, scene.hub)
+            desk.end(7)
+            said
+        }
+        let input = fork { scene.input.run() }
+        let work = fork { desk.run(scene.hub) }
+        served = try run(mut l, mut server, scene, desk)
+        saw = viewers.join_ok()
+        desk.shut(scene.hub)
+        work.join_ok()
+        let _ = scene.input.shutdown(1000 * MS)
+        input.join_ok()
+    }
+    Stage { l: move l, server: move server, scene: move scene, desk, poller: move poller, dir, path }.close()?
+    let code: u8 = served?
+    let seen: Vec<str> = saw?
+    seen.push("exit $code")
+    seen
+}
+
+/// Whether the viewers saw this, and says what they saw when not.
+fn same(seen: Vec<str>, wanted: Vec<str>) -> bool needs { std.sys.Stdio } {
+    if seen == wanted { return true }
+    for line in seen { std.sys.Stdio.eprintln("saw: $line") }
+    false
+}
+
+fn token(read_only: bool, exp: u64, iat: u64) -> str needs { awslc.Native } {
+    cast.token.sign(KEY, cast.token.Claims { s: SESSION, exp, ro: read_only, iat })
+}
+
+/// A token that opens for as long as a test lasts.
+fn a_token(read_only: bool) -> str needs { awslc.Native, std.sys.Clock } { token(read_only, now_ms() + 600_000, now_ms()) }
+
+/// Asks the server something and answers with all it said, on a connection that ends with it.
+fn ask(path: str, method: str, target: str) -> str needs { reactor.System } {
+    asks(path, "$method $target HTTP/1.1\r\nhost: castd\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+}
+
+fn asks(path: str, text: str) -> str needs { reactor.System } {
+    let opened: std.Result<reactor.Loop<u8, u8>, reactor.Failed> = try reactor.Loop.open<u8, u8>(reactor.Config { linger: 0 })
+    let .Ok(l) = move opened else { return "no loop" }
+    defer l.shut()
+    let stream: reactor.Stream = l.connect(.Local { path: path.clone() }, 0, 5000 * MS)
+    let _ = l.write(stream, text)
+    let said: std.bytes.Bytes = std.bytes.Bytes.new()
+    let events: Vec<reactor.Event<u8, u8>> = []
+    let until: u64 = std.sys.Clock.now() + 10_000 * MS
+    while std.sys.Clock.now() < until {
+        if (try l.wait(mut events, .Some(1000 * MS))).is_err() { return "the loop failed" }
+        for event in std.mem.take(mut events) {
+            match event {
+                .Readable { .. } => {
+                    let _ = l.read(stream, mut said)
+                    if l.is_ended(stream) { return said.into_str_lossy() }
+                },
+                .Closed { .. } => {
+                    let _ = l.read(stream, mut said)
+                    return said.into_str_lossy()
+                },
+                _ => (),
+            }
+        }
+    }
+    said.push_str(" (and no end)")
+    said.into_str_lossy()
+}
+
+/// What an answer's body is.
+fn body_of(answer: str) -> str {
+    let .Some(at) = (try answer.find("\r\n\r\n")).ok() else { return "" }
+    answer[at + 4..answer.len()].clone()
+}
+
+/// Opens a viewer and reads its `hello`.
+fn watch(path: str, token: str) -> cast.client.MediaClient needs { reactor.System } fails { cast.client.ClientError } {
+    let c: cast.client.MediaClient = cast.client.MediaClient.connect(path, SESSION, token, cast.media.Reach {})?
+    let first: Option<cast.client.Received> = c.recv(5000 * MS)
+    if first is .Some(.Json(.Hello { .. })) { return move c }
+    c.close()
+    fail .Failed { why: "no hello first" }
+}
+
+/// Whether the server lets a viewer in with this token.
+fn opens(path: str, token: str) -> bool needs { reactor.System } {
+    let opened: std.Result<cast.client.MediaClient, cast.client.ClientError> = try watch(path, token)
+    match move opened {
+        .Ok(c) => {
+            c.close()
+            true
+        },
+        .Err(_) => false,
+    }
+}
+
+/// The code the server ends the socket with within so long; None when it is open still.
+fn ended_with(mut c: cast.client.MediaClient, within: u64) -> Option<u16> needs { reactor.System } {
+    let until: u64 = std.sys.Clock.now() + within
+    while !c.is_closed && std.sys.Clock.now() < until { let _ = c.recv(until.saturating_sub(std.sys.Clock.now())) }
+    if c.farewell is .Some((code, _)) { .Some(code) } else { .None }
+}

@@ -1,4 +1,4 @@
-// netd's fallback loader (fallback.rs): started with `node --import=<this file>`, the daemon runs the last build that
+// netd's fallback loader (fallback.blood): started with `node --import=<this file>`, the daemon runs the last build that
 // booted instead of the compiled trees mounted from the checkout. Every URL stays the live one, so resolution, the
 // node_modules beside the trees and `import.meta.url` are untouched; only the source of a module under a kept tree is
 // read from the kept copy. A file the broken build deleted is still found, from the kept copy, when a kept module

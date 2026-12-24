@@ -1,0 +1,186 @@
+/// Where the service lives, what an install recorded there, and what the running service writes beside it.
+namespace remoted.service.windows
+
+/// The service's name in the service manager.
+pub const SERVICE: str = "IntenticRemoted"
+
+/// `%ProgramData%\Intentic\Remoted`: the service's binary, its configuration, the secret and its log.
+/// `INTENTIC_REMOTED_SERVICE_HOME` stands another folder in, for a test that runs the helper by hand without an
+/// administrator (the helper is then the user's own process, which sees no secure desktop).
+pub fn home() -> str needs { Native, std.sys.Env } { home_by_hand() ?? service_home() }
+
+/// The folder of a helper run by hand.
+pub fn home_by_hand() -> Option<str> needs { std.sys.Env } { std.sys.Env.var("INTENTIC_REMOTED_SERVICE_HOME") }
+
+/// Which helper this program talks to, read from the environment once, which a forked task cannot.
+pub struct Place {
+    pub home: str
+    /// It is one run by hand for a test, which is the user's own.
+    pub is_by_hand: bool
+}
+
+pub fn place() -> Place needs { Native, std.sys.Env } { Place { home: home(), is_by_hand: home_by_hand() is .Some(_) } }
+
+/// The same for a program's screens: none with `INTENTIC_REMOTED_NO_HELPER` set, whatever is installed.
+pub fn place_for_screens() -> Option<Place> needs { Native, std.sys.Env } {
+    if std.sys.Env.var("INTENTIC_REMOTED_NO_HELPER") is .Some(_) { .None } else { .Some(place()) }
+}
+
+/// The installed service's folder, whatever the environment says: what installs it, removes it and runs as SYSTEM looks
+/// nowhere else.
+pub fn service_home() -> str needs { Native } {
+    let data: str = (try known_folder(.ProgramData)).ok() ?? "C:\\ProgramData"
+    "$data\\Intentic\\Remoted"
+}
+
+/// The binary the service runs from `home`: the helper's process must run from it.
+pub fn binary_in(home: str) -> str { "$home\\bin\\intentic-remoted.exe" }
+
+/// The helper's pipe in a session.
+pub fn pipe_name(session: u32) -> str { "\\\\.\\pipe\\intentic-remoted-desktop-$session" }
+
+/// The helper's pipe for administrator runs in a session: its own, with its own protocol (`remoted.service.admin`).
+pub fn admin_pipe_name(session: u32) -> str { "\\\\.\\pipe\\intentic-remoted-admin-$session" }
+
+/// What `service install` recorded, in service.json.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Installed {
+    pub version: str
+    /// The remoted binaries whose processes may connect (the agent's own).
+    pub clients: Vec<str>
+    /// The user they belong to (the owner of the first), who alone may open the pipe and read the secret.
+    pub user_sid: str
+    /// `SoftwareSASGeneration` as it was before install set it (None: absent), restored by uninstall.
+    pub sas_policy_before: Option<u32> = Option.None
+    /// Whether install changed it at all.
+    pub sas_policy_set: bool
+    /// What this install's helper serves beyond the screen (`admin-run`); empty for one installed before there was more.
+    @jsonx.Json(default: true)
+    pub features: Vec<str> = []
+    /// The sandboxes' keys (base64url of raw Ed25519 public keys) one of which must sign each administrator run's grant: every
+    /// key any install pinned (`--trust`), so a second sandbox setting the service up keeps the first's.
+    @jsonx.Json(default: true)
+    pub admin_keys: Vec<str> = []
+    /// The sandboxes' hsig/1 keys (base64url of an Ed25519 key then an ML-DSA-87 key), each pinned for the entry of
+    /// `admin_keys` its Ed25519 half is (`--trust-pq`): a grant signed by that key must carry an hsig/1 signature that
+    /// verifies under one of them (`remoted.service.grant.verify`). Kept like `admin_keys`, every one any install pinned.
+    @jsonx.Json(default: true)
+    pub admin_keys_pq: Vec<str> = []
+}
+
+/// Whether the service's helper runs commands as administrator.
+pub fn Installed.runs_commands(i: Installed) -> bool { i.features.any(|one| one == remoted.service.admin.FEATURE) }
+
+/// What install recorded in `home`: None when nothing did.
+pub fn read_installed(home: str) -> Option<Installed> needs { std.sys.Fs } fails { Refused } {
+    let path: str = "$home\\service.json"
+    let text: Vec<u8> = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound { return .None }
+            fail Refused { why: "service.json: ${kind.message()}" }
+        },
+    }
+    let read: Installed = try { jsonx.decode<Installed>(text)? } catch {
+        bad => fail Refused { why: "service.json does not read: ${bad.describe(text)}" },
+    }
+    .Some(read)
+}
+
+/// `known` with what `more` names and it does not have yet: what one install pinned, a later one never takes away.
+pub fn with_more(known: [str], more: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for list in [known, more] {
+        for key in list { if !out.any(|one| one == key) { out.push(key.clone()) } }
+    }
+    out
+}
+
+/// What the service writes as its helper changes, for `status` and remoted's `/info`: state.json.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct HelperState {
+    pub desktop: Option<str> = Option.None
+    pub pid: u32
+    pub session: u32
+}
+
+/// Replaces state.json, or removes it when no helper runs. It is for people to read: a failure is no reason to stop.
+pub fn write_state(home: str, state: Option<HelperState>) needs { std.sys.Fs } {
+    let path: str = "$home\\state.json"
+    match state {
+        .Some(now) => { let _ = (try std.sys.Fs.write_atomic(path, std.bytes.of_str(jsonx.encode(now)))).is_ok() },
+        .None => { let _ = (try std.sys.Fs.remove(path)).is_ok() },
+    }
+}
+
+priv fn read_state(home: str) -> Option<HelperState> needs { std.sys.Fs } {
+    let read = try std.sys.Fs.read("$home\\state.json")
+    let .Some(text) = read.ok() else { return .None }
+    (try jsonx.decode<HelperState>(text)).ok()
+}
+
+/// `service status`'s answer. Its fields are in the order of their names, as they always were.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct ServiceStatus {
+    @jsonx.Json(omit: true)
+    pub admin_keys: Option<u64> = Option.None
+    @jsonx.Json(omit: true)
+    pub admin_keys_pq: Option<u64> = Option.None
+    @jsonx.Json(omit: true)
+    pub admin_runs: Option<bool> = Option.None
+    @jsonx.Json(omit: true)
+    pub binary: Option<str> = Option.None
+    @jsonx.Json(omit: true)
+    pub clients: Option<Vec<str>> = Option.None
+    /// Said as `null` where the service is installed and no helper runs.
+    @jsonx.Json(omit: true)
+    pub helper: Option<Option<HelperState>> = Option.None
+    pub installed: bool
+    /// The sandbox keys pinned for administrator runs, so the machine agent can tell the sandbox asking, before any run,
+    /// whether this service trusts it. Public keys, but other sandboxes' among them: never in `/info`, whose uplink is one
+    /// sandbox's.
+    @jsonx.Json(omit: true)
+    pub pinned_keys: Option<Vec<str>> = Option.None
+    @jsonx.Json(omit: true)
+    pub state: Option<str> = Option.None
+    pub supported: bool = true
+    /// This remoted's install takes `--trust-pq`, which the machine agent passes only to one that says so.
+    pub trust_pq: bool = true
+    @jsonx.Json(omit: true)
+    pub version: Option<str> = Option.None
+}
+
+/// The answer for a service in this state (None: not installed) that `installed` was recorded of.
+pub fn status_of(state: Option<str>, installed: Installed, home: str, helper: Option<HelperState>) -> ServiceStatus {
+    if state is .None { return ServiceStatus { installed: false } }
+    ServiceStatus {
+        admin_keys: .Some(installed.admin_keys.len()),
+        admin_keys_pq: .Some(installed.admin_keys_pq.len()),
+        admin_runs: .Some(installed.runs_commands()),
+        binary: .Some(binary_in(home)),
+        clients: .Some(installed.clients.clone()),
+        helper: .Some(helper.clone()),
+        installed: true,
+        state: state.clone(),
+        version: .Some(installed.version.clone()),
+    }
+}
+
+/// The service as it is now, for `service status` and, without its keys, `/info`. `home` is its [[Place]]'s.
+pub fn service_status(home: str, with_keys: bool) -> ServiceStatus needs { Native, std.sys.Fs } {
+    let state: Option<str> = service_state()
+    let read = try read_installed(home)
+    let installed: Installed = (read.ok() ?? .None) ?? Installed { version: "", clients: [], user_sid: "", sas_policy_set: false }
+    let helper: Option<HelperState> = if state == .Some("running") { read_state(home) } else { .None }
+    let status: ServiceStatus = status_of(state, installed, home, helper)
+    if with_keys { status.with_keys(installed.admin_keys) } else { status }
+}
+
+/// The same with the sandbox keys pinned, where the service is installed.
+fn ServiceStatus.with_keys(s: ServiceStatus, keys: Vec<str>) -> ServiceStatus {
+    let out: ServiceStatus = s.clone()
+    if s.installed { out.pinned_keys = .Some(keys.clone()) }
+    out
+}

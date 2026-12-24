@@ -39,7 +39,7 @@ pub fn keys_service() needs { Kernel } {
         if token.trial != "" && token.trial == root_hash() {
             // The one before it still opens the disk, so that is where to go instead of asking somebody.
             warn("keys", "the chip does not know the new system: going back to the one before it")
-            change_token(s.node, |mut t| { t.trial = "" }) catch { std.os.Errno { .. } => {} }
+            let _ = try change_token(s.node, |mut t| { t.trial = "" })
             kill(1, SIGUSR1)
             return ()
         }
@@ -49,7 +49,7 @@ pub fn keys_service() needs { Kernel } {
 
 /// Leaves a device for PID 1 to mount.
 pub fn hand_over(device: str) needs { Kernel } {
-    save_file(DATA_DEVICE, device, 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file(DATA_DEVICE, device, 0o644)
     kill(1, SIGHUP)
 }
 
@@ -79,7 +79,7 @@ priv fn by_chip(c: Chip, node: str, l: Luks) -> Option<str> needs { Kernel } {
 priv fn by_hand(node: str, l: Luks) needs { Kernel } {
     let secret_words = false
     for t in l.tokens.values() { if t.kind == BY_PASSPHRASE { secret_words = true } }
-    save_file(LOCKED, if secret_words { "passphrase" } else { "recovery" }, 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file(LOCKED, if secret_words { "passphrase" } else { "recovery" }, 0o644)
     let tty = open("/dev/tty1", O_RDWR, 0) catch { std.os.Errno { .. } => -1 }
     if tty >= 0 {
         let _ = ioctl(tty, 0x540e, 0) catch { std.os.Errno { .. } => 0i64 }
@@ -92,7 +92,7 @@ priv fn by_hand(node: str, l: Luks) needs { Kernel } {
     let prompt = if secret_words { "  Passphrase: " } else { "  Recovery key: " }
     show(tty, prompt)
     let ep = epoll() catch { std.os.Errno { .. } => -1 }
-    epoll_add(ep, tty, 1) catch { std.os.Errno { .. } => {} }
+    let _ = try epoll_add(ep, tty, 1)
     while exists(LOCKED) {
         if epoll_wait(ep, 200).len() == 0 { continue }
         let words = hear_line(tty)
@@ -116,8 +116,8 @@ pub fn open_by_words(words: str) -> Option<str> needs { Kernel } {
     }
     let opened = luks_open(s.node, l, lock) catch { std.os.Errno { code } => return .Some("that did not work: ${errno_text(code)}") }
     let .Some(device) = opened else { return .Some("that does not open it") }
-    save_file(BY_HAND, "", 0o600) catch { std.os.Errno { .. } => {} }
-    unlink(LOCKED) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file(BY_HAND, "", 0o600)
+    let _ = try unlink(LOCKED)
     hand_over(device)
     .None
 }
@@ -211,7 +211,7 @@ pub fn trust_next(slot: str, running: [u8], kernel: [u8], hash: str) needs { Ker
 
 /// The running system stays, so it is no longer on trial.
 pub fn trust_this() needs { Kernel } {
-    if chip_disk() is .Some(node) { change_token(node, |mut t| { t.trial = "" }) catch { std.os.Errno { .. } => {} } }
+    if chip_disk() is .Some(node) { let _ = try change_token(node, |mut t| { t.trial = "" }) }
 }
 
 /// After the paper key was needed: the way this start went is one the chip may open the disk for from now on.

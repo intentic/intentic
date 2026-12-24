@@ -1,0 +1,29 @@
+namespace ic.sandbox.recreate
+
+priv fn side(platform: str, env: str) -> ic.sandbox.side.Side { ic.sandbox.side.Side.new(platform, .Some(env.clone())) }
+
+/// A recreate used to run the old container's env back without HOST_ENV, or with this side's on a sandbox another side
+/// made.
+test "a recreate keeps the side it finds and fills in only what is its own" {
+    let here = side("linux", "archlinux")
+    assert restamp(.None, here)
+        == Restamp { add_platform: .Some("linux"), env: .Some("archlinux"), side: here.clone() }
+    assert restamp(.Some(side("linux", "ubuntu")), here)
+        == Restamp { env: .Some("ubuntu"), side: side("linux", "ubuntu") }
+    // This side's platform with no environment gets this side's.
+    assert restamp(.Some(side("linux", "")), here) == Restamp { env: .Some("archlinux"), side: here.clone() }
+    // Another platform is never given an environment that is not its own.
+    assert restamp(.Some(side("windows", "")), here) == Restamp { side: side("windows", "") }
+}
+
+test "a runner stays labelled one and every recreate names its engine again" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        let stamp = restamp(.Some(side("linux", "ubuntu")), side("linux", "archlinux"))
+        let args = stamp_args("runner-desk", stamp)
+        assert args.contains("dev.intentic.kind=runner")
+        assert args.contains("dev.intentic.side=linux/ubuntu")
+        assert args.contains("HOST_ENV=ubuntu")
+        assert args.contains("HOST_SANDBOX_SLUG=runner-desk")
+        assert stamp_args("work", stamp).contains("dev.intentic.kind=sandbox")
+    }
+}

@@ -25,7 +25,7 @@ pub fn control_service() needs { Kernel, std.sys.Env } {
 }
 
 priv fn door(path: str, mode: u64) -> i32 needs { Kernel } fails { std.os.Errno } {
-    unlink(path) catch { std.os.Errno { .. } => {} }
+    let _ = try unlink(path)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)?
     bind(fd, unix_address(path))?
     chown(path, 0, 1000)?
@@ -66,7 +66,7 @@ priv fn show_key(key: str) -> Reply needs { Kernel } {
     Reply.Done
 }
 
-priv fn send(c: i32, r: Reply) needs { Kernel } { write_all(c, "${reply_text(r)}\n") catch { std.os.Errno { .. } => {} } }
+priv fn send(c: i32, r: Reply) needs { Kernel } { let _ = try write_all(c, "${reply_text(r)}\n") }
 
 priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
     let waits = match r { .Status | .Install { .. } | .Stage { .. } | .GoBack | .Keep | .TimeZone { .. } => true, _ => false }

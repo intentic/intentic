@@ -1,0 +1,243 @@
+/// A deterministic link for the media socket's rate control, on a virtual clock: frames go out as castd's encode loop sends
+/// them (motion at the cap, a keyframe-sized frame of new content, a paint-over burst, a caret), cross a FIFO link of a
+/// given capacity and one-way delay that may pause now and then (a relay's spike holding everything behind it, as TCP
+/// does), and come back as acks. The controller, the flow gate (`behind`) and the ack-delay estimate are castd's own; only
+/// the screen and the link are made up.
+namespace cast.rate
+
+@derive(Copy, Eq)
+priv enum Picture {
+    /// A desktop in use, every 4 s: a page of new content (a keyframe's worth), a second of scrolling, the paint-over's
+    /// three passes, then a caret blinking.
+    Desktop
+    /// Scrolling without end.
+    Scroll
+}
+
+/// The link's capacity (kbit/s) from this second on.
+@derive(Copy)
+priv struct Step { at: f64, kbps: f64 }
+
+priv struct Scene {
+    seconds: u32
+    kbps: f64
+    one_way_ms: f64
+    /// Pauses of the link: roughly every `stall_every_ms`, for 100 to 220 ms (0: none).
+    stall_every_ms: f64
+    screen: Picture
+    /// What the encoder puts out on motion, against the cap it is given (openh264 at its QP ceiling puts out more).
+    overshoot: f64
+    /// The link's capacity later on, after `kbps` from the start.
+    steps: Vec<Step>
+}
+
+@derive(Copy)
+priv struct Report {
+    /// The bitrate's mean target after the first 10 s, kbit/s.
+    target_kbps: f64
+    /// The share of that time it stood under 4 Mbit/s.
+    low: f64
+    /// Each motion frame's arrival after it was sent, ms, after the first 10 s.
+    lag_p50: f64
+    lag_p95: f64
+    /// Frames the flow gate held back, of those due.
+    held: f64
+}
+
+const FPS: f64 = 60.0
+/// What a scroll asks of the encoder, kbit/s: past any cap here, so motion presses against it.
+const DEMAND_KBPS: f64 = 12_000.0
+
+/// A small deterministic generator, so a scene is the same run after run.
+@derive(Copy)
+priv struct Lcg { state: u64 }
+
+priv fn Lcg.next(mut g: Lcg) -> f64 {
+    g.state = g.state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+    (g.state >> 11).to_f64() / 9_007_199_254_740_992.0
+}
+
+@derive(Copy)
+priv struct Sent { at: f64, bytes: u64, expect_ms: f64, ack_at: f64 }
+
+@derive(Copy)
+priv struct Pause { from: f64, to: f64 }
+
+/// What the encoder makes at a tick.
+@derive(Copy)
+priv struct Made { bytes: f64, motion: bool, key: bool }
+
+priv fn ns(ms: f64) -> u64 { 1_000 * SECOND + (ms * 1_000_000.0 + 0.5).to_u64() }
+
+priv fn pauses(scene: Scene, mut rng: Lcg) -> Vec<Pause> {
+    let out: Vec<Pause> = []
+    if scene.stall_every_ms <= 0.0 { return out }
+    let s: f64 = 0.0
+    while true {
+        s += scene.stall_every_ms * (0.5 + rng.next())
+        if s > scene.seconds.to_f64() * 1000.0 { break }
+        out.push(Pause { from: s, to: s + 100.0 + 120.0 * rng.next() })
+    }
+    out
+}
+
+priv fn made(scene: Scene, target: f64, t: f64) -> Option<Made> {
+    let interval: f64 = 1000.0 / FPS
+    let cap_frame: f64 = target * 1000.0 / FPS / 8.0
+    let motion: f64 = DEMAND_KBPS.min(target * scene.overshoot) * 1000.0 / FPS / 8.0
+    if scene.screen == .Scroll { return .Some(Made { bytes: motion, motion: true, key: false }) }
+    let phase: f64 = t % 4000.0
+    if phase < interval { return .Some(Made { bytes: cap_frame * 8.0, motion: false, key: true }) }
+    if phase < 1000.0 { return .Some(Made { bytes: motion, motion: true, key: false }) }
+    if phase >= 1150.0 && phase < 1150.0 + 3.0 * interval {
+        return .Some(Made { bytes: cap_frame * 1.25, motion: false, key: false })
+    }
+    if phase > 1200.0 && phase % 200.0 < interval { return .Some(Made { bytes: 1_500.0, motion: false, key: false }) }
+    .None
+}
+
+/// What the link carries when a frame starts across it at `start`.
+priv fn capacity(scene: Scene, start: f64) -> f64 {
+    let kbps: f64 = scene.kbps
+    for s in scene.steps { if s.at * 1000.0 <= start { kbps = s.kbps } }
+    kbps
+}
+
+priv fn percentile(sorted: Vec<f64>, p: f64) -> f64 {
+    if sorted.is_empty() { return 0.0 }
+    sorted[((sorted.len() - 1).to_f64() * p).to_u64()]
+}
+
+priv fn run(scene: Scene) -> Report {
+    let est: AckDelay = AckDelay.new()
+    let rc: RateCtl = RateCtl.new(30_000.0, 500.0)
+    let rng: Lcg = Lcg { state: 7 }
+    let stalls: Vec<Pause> = pauses(scene, mut rng)
+    let interval: f64 = 1000.0 / FPS
+    let rtt: f64 = 2.0 * scene.one_way_ms
+    let inflight: std.VecDeque<Sent> = std.VecDeque.new()
+    let link_free: f64 = 0.0
+    let window_start: f64 = 0.0
+    let window_bytes: u64 = 0
+    let delivered: f64 = 0.0
+    let targets: Vec<f64> = []
+    let lags: Vec<f64> = []
+    let due: u64 = 0
+    let held: u64 = 0
+    let encoded: u64 = 0
+    for tick in 0..(scene.seconds.to_f64() * FPS).to_u32() {
+        let t: f64 = tick.to_f64() * interval
+        // The acks that came back by now, in order (the link is FIFO).
+        while inflight.len() > 0 {
+            if inflight.front() is .Some(next) && next.ack_at > t { break }
+            let .Some(f) = inflight.pop_front() else { break }
+            est.acked(f.ack_at - f.at, f.expect_ms, ns(f.ack_at))
+            window_bytes += f.bytes
+            if f.ack_at - window_start >= 500.0 {
+                let r: f64 = window_bytes.to_f64() * 8.0 / ((f.ack_at - window_start) / 1000.0)
+                delivered = if delivered == 0.0 { r } else { delivered * 0.6 + r * 0.4 }
+                window_bytes = 0
+                window_start = f.ack_at
+            }
+        }
+        let age: f64 = 0.0
+        let excess: f64 = 0.0
+        if inflight.get(0) is .Some(f) {
+            age = t - f.at
+            excess = (t - f.at - f.expect_ms).max(0.0)
+        }
+        let viewer: Viewer = Viewer {
+            id: 1,
+            started: true,
+            internal: false,
+            last_input: 1,
+            delivered_kbps: delivered / 1000.0,
+            queue_ms: if inflight.len() == 0 { 0.0 } else { est.queue_ms },
+            backlog_age_ms: excess,
+            rtt_ms: rtt,
+            estimate_kbps: .None,
+        }
+        rc.note_encoded(encoded, ns(t))
+        rc.update(.Some(viewer), ns(t))
+        if t >= 10_000.0 { targets.push(rc.target) }
+        let .Some(frame) = made(scene, rc.target, t) else { continue }
+        due += 1
+        if !frame.key && behind(inflight.len(), age, rtt, interval) {
+            held += 1
+            continue
+        }
+        let bytes: u64 = frame.bytes.to_u64()
+        encoded += bytes
+        let expect_ms: f64 = est.sent(bytes, rc.target, ns(t))
+        let start: f64 = (t + scene.one_way_ms).max(link_free)
+        let done: f64 = start + bytes.to_f64() * 8.0 / capacity(scene, start)
+        for s in stalls { if s.from < done && s.to > start { done += s.to - s.from.max(start) } }
+        link_free = done
+        if frame.motion && t >= 10_000.0 { lags.push(done - t) }
+        inflight.push_back(Sent { at: t, bytes, expect_ms, ack_at: done + 2.0 + scene.one_way_ms })
+    }
+    std.slice.sort_f64(mut lags)
+    let samples: f64 = std.num.max(targets.len(), 1u64).to_f64()
+    let low: u64 = 0
+    for k in targets { if k < 4_000.0 { low += 1 } }
+    Report {
+        target_kbps: targets.fold(0.0, { sum, k => sum + k }) / samples,
+        low: low.to_f64() / samples,
+        lag_p50: percentile(lags, 0.5),
+        lag_p95: percentile(lags, 0.95),
+        held: held.to_f64() / std.num.max(due, 1u64).to_f64(),
+    }
+}
+
+/// Whether two figures agree to a millionth.
+priv fn near(a: f64, b: f64) -> bool { (a - b).abs() <= b.abs() / 1_000_000.0 }
+
+/// Whether `r` is the scene's recorded outcome, so a change to the controller never goes unnoticed.
+priv fn is_as(r: Report, want: Report) -> bool {
+    near(r.target_kbps, want.target_kbps) && near(r.low, want.low) && near(r.lag_p50, want.lag_p50)
+        && near(r.lag_p95, want.lag_p95) && near(r.held, want.held)
+}
+
+/// A remote screen through a tunnel: plenty of capacity, a 60 ms round trip, and a pause of 100 to 220 ms every second and a
+/// half or so.
+test "a jittery relay keeps the bitrate" {
+    let r: Report = run(Scene {
+        seconds: 60, kbps: 20_000.0, one_way_ms: 30.0, stall_every_ms: 1_500.0, screen: .Desktop, overshoot: 1.0, steps: [],
+    })
+    assert r.target_kbps > 8_000.0 && r.low < 0.1
+    assert r.lag_p95 < 250.0
+    assert is_as(r, Report { target_kbps: 10332.099415571929, low: 0.0, lag_p50: 37.77360000000044, lag_p95: 137.1353559202762, held: 0.06468531468531469 })
+}
+
+/// A link that cannot carry the cap, and nothing in the way but it: what a controller exists for.
+test "a slow link still brings the bitrate down" {
+    let r: Report = run(Scene {
+        seconds: 40, kbps: 3_000.0, one_way_ms: 20.0, stall_every_ms: 0.0, screen: .Scroll, overshoot: 1.0, steps: [],
+    })
+    assert r.target_kbps < 3_000.0 * 1.1
+    assert r.lag_p95 < 120.0 && r.held < 0.1
+    assert is_as(r, Report { target_kbps: 2863.75880854131, low: 1.0, lag_p50: 35.88799999999901, lag_p95: 82.39466666667431, held: 0.030833333333333334 })
+}
+
+test "a clean fast link is used" {
+    let r: Report = run(Scene {
+        seconds: 60, kbps: 20_000.0, one_way_ms: 10.0, stall_every_ms: 0.0, screen: .Desktop, overshoot: 1.0, steps: [],
+    })
+    assert r.target_kbps > 12_000.0 && r.lag_p50 < 30.0
+    assert is_as(r, Report { target_kbps: 16622.416227199294, low: 0.0, lag_p50: 20.0, lag_p95: 100.8159999999989, held: 0.024475524475524476 })
+}
+
+/// A link dropping from 10 to 3 Mbit/s for 15 s under a scroll, the encoder putting out 50% over its cap.
+test "a link that drops under an encoder over its cap is followed down" {
+    let r: Report = run(Scene {
+        seconds: 45,
+        kbps: 10_000.0,
+        one_way_ms: 20.0,
+        stall_every_ms: 0.0,
+        screen: .Scroll,
+        overshoot: 1.5,
+        steps: [Step { at: 15.0, kbps: 3_000.0 }, Step { at: 30.0, kbps: 10_000.0 }],
+    })
+    assert r.lag_p95 < 150.0
+    assert is_as(r, Report { target_kbps: 3409.0334511573305, low: 0.6828571428571428, lag_p50: 35.282666666666046, lag_p95: 104.13653333332331, held: 0.04407407407407407 })
+}

@@ -1,0 +1,166 @@
+/// Rows' text: markdown, code by role, tables and the words the core says itself.
+namespace mobile.render
+
+/// The text under each span of a kind, and of an `arg` where one is asked for.
+fn spans_of(r: Rendered, kind: i32, arg: Option<i32>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i + 4 <= r.spans.len() {
+        if r.spans[i + 2] == kind && (arg is .None || arg == .Some(r.spans[i + 3])) {
+            out.push(r.text[byte_of(r.text, r.spans[i])..byte_of(r.text, r.spans[i + 1])].clone())
+        }
+        i += 4
+    }
+    out
+}
+
+/// The byte a UTF-16 offset is at.
+fn byte_of(text: str, at: i32) -> u64 {
+    let i: u64 = 0
+    while i < text.len() && units(text[..i]) < at { i += std.text.scalar_len(text.byte(i)) }
+    i
+}
+
+fn drawn(text: str) -> Rendered needs { mobile.syntax.Colours } { markdown(text, .En) }
+
+test "styles inline markdown by utf16 offset" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        // The em dash and the arrow are one UTF-16 unit each but three UTF-8 bytes: offsets must count the former.
+        let r: Rendered = drawn("Done — **4 files** → `agent/soft-deletes`")
+        assert r.text == "Done — 4 files → agent/soft-deletes"
+        assert spans_of(r, SPAN_BOLD, .None) == ["4 files"]
+        assert spans_of(r, SPAN_CODE, .None) == ["agent/soft-deletes"]
+        // An emoji is two.
+        assert drawn("🎉 **a**").spans == [3, 4, SPAN_BOLD, 0]
+    } }
+}
+
+test "highlights a fenced block and aligns a table" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let r: Rendered = drawn("| file | change |\n| --- | --- |\n| schema.ts | +3 |\n\n```ts\nconst a = 1;\n```\n")
+        assert spans_of(r, SPAN_TABLE, .None) == ["file      │ change\n──────────┼───────\nschema.ts │ +3    "]
+        assert spans_of(r, SPAN_BLOCK, .None) == ["const a = 1;"]
+        assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_KEYWORD)) == ["const"]
+        assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_NUMBER)) == ["1"]
+        // A token with no role carries no span.
+        assert spans_of(r, SPAN_SYNTAX, .Some(0)) == []
+    } }
+}
+
+test "colours code by role as the mock does" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let r: Rendered = drawn("```ts\n// open it\nasync function go() {\n  const session = await stripe.sessions.create({ mode: \"sub\", n: 1 });\n}\n```\n")
+        // A line comment runs to its newline, as the grammar scopes it.
+        assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_COMMENT)) == ["// open it\n"]
+        // The bundled JavaScript grammar predates `await`, which it reads as a name.
+        assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_KEYWORD)) == ["async", "function", "const"]
+        assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_FUNCTION)) == ["go", "create"]
+        assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_STRING)) == ["\"sub\""]
+        assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_NUMBER)) == ["1"]
+        // The rest, the operator `=` included, keeps the text's own ink.
+        assert spans_of(r, SPAN_SYNTAX, .None).len() == 8
+    } }
+}
+
+test "numbers ordered lists and lets an assembler append after them" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let b: Builder = Builder.new(.En)
+        b.markdown("1. one\n2. two")
+        b.block(true)
+        b.styled("◌ Read", SPAN_TOOL, 0)
+        let r: Rendered = b.finish()
+        assert r.text == "1. one\n2. two\n◌ Read"
+        assert spans_of(r, SPAN_TOOL, .None) == ["◌ Read"]
+    } }
+}
+
+test "an item's words go on its marker's line" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert drawn("1. one\n\n2. two\n\n   more").text == "1. one\n2. two\nmore"
+        assert drawn("- # Head\n- > said").text == "•  Head\n•  said"
+        // Words after a block inside an item start a line of their own.
+        assert drawn("- a\n  ```\n  b\n  ```\n  c").text == "•  a\nb\nc"
+        assert drawn("- [x] done\n- [ ] not").text == "•  [x] done\n•  [ ] not"
+    } }
+}
+
+test "html starts a line of its own" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert drawn("one\n\n<div>\n\ntwo").text == "one\n\n<div>\n\ntwo"
+        assert drawn("one <b>two</b>").text == "one <b>two</b>"
+    } }
+}
+
+test "links a whole address and nothing after it" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert drawn("see https://x.dev/a_b?c=1&d=2_e, or (http://y.dev).").targets == ["https://x.dev/a_b?c=1&d=2_e", "http://y.dev"]
+        assert drawn("[[https://x.dev/]] http://[::1]:80/a").targets == ["https://x.dev/", "http://[::1]:80/a"]
+        assert drawn("http:// https://").targets == []
+        // One in brackets is what was written, one in a link's words is the link's.
+        assert drawn("<https://x.dev/a.> [https://y.dev](https://z.dev) `https://w.dev`").targets == ["https://x.dev/a.", "https://z.dev"]
+    } }
+}
+
+test "a bar in a table's code ends the cell" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert drawn("|a|b|\n|-|-|\n|`x | y`|z|\n|\\|| w\n|q").text == "a  │ b \n───┼───\n`x │ y`\n|  │ w \nq  │   "
+        // A row that is still on its way.
+        assert drawn("|a|b|\n|-|-|\n|1|2|\n|").text == "a │ b\n──┼──\n1 │ 2"
+    } }
+}
+
+test "a few words never draw a row many times their size" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let deep: str = std.text.repeat("- ", 4000)
+        assert drawn("${deep}x").text.len() < 800_000
+        let wide: str = std.text.repeat("w", 20_000)
+        let short: str = std.text.repeat("|a\n", 5000)
+        assert drawn("|a|b|\n|-|-|\n|$wide|b|\n$short").text.len() < 300_000
+    } }
+}
+
+test "picks a plural form by the web's own rules" {
+    let picks: Vec<u64> = []
+    for n in [1i64, 2, 4, 5, 12, 22, 25, 112] { picks.push(mobile.words.form(.Pl, n, 3)) }
+    assert picks == [0, 1, 1, 2, 2, 1, 2, 2]
+    // French says nought in the singular.
+    assert mobile.words.form(.Fr, 0, 2) == 0
+    assert mobile.words.form(.En, 0, 2) == 1
+    assert mobile.words.form(.En, 1, 2) == 0
+    assert mobile.words.form(.Pl, 5, 1) == 0
+    assert mobile.words.form(.De, -9223372036854775808, 2) == 1
+}
+
+test "fills placeholders in the chosen language and falls back to English" {
+    let word: mobile.words.Word = mobile.words.Word { en: "{count} match|{count} matches", de: "{count} Treffer" }
+    assert said(.De, word, .Some(3)) { b, _name => b.number(3) } == "3 Treffer"
+    assert said(.Es, word, .Some(1)) { b, _name => b.number(1) } == "1 match"
+    let two: mobile.words.Word = mobile.words.Word { en: "{who} did {what}!" }
+    assert said(.Pl, two, .None) { b, name => b.push(if name == "who" { "Ann" } else { "it" }) } == "Ann did it!"
+}
+
+test "reads a language from a tag" {
+    assert mobile.words.Locale.of("pl-PL") == .Pl && mobile.words.Locale.of("DE") == .De && mobile.words.Locale.of("fr_CA") == .Fr
+    assert mobile.words.Locale.of("") == .En && mobile.words.Locale.of("ja") == .En && mobile.words.Locale.of("den") == .En
+}
+
+test "appends a piece with its own targets and takes back what it ends on" {
+    let piece: Builder = Builder.new(.En)
+    piece.linkified("at https://x.dev\n")
+    let b: Builder = Builder.new(.En)
+    let _ = b.target("file:a")
+    b.push("é ")
+    b.append(piece.finish(), 12)
+    assert b.spans == [5, 18, SPAN_LINK, 1, 5, 18, SPAN_PRESS, press(ACT_TARGET, 1), 2, 19, SPAN_INDENT, 12]
+    b.trim_newlines()
+    let r: Rendered = b.finish()
+    assert r.text == "é at https://x.dev" && r.targets == ["file:a", "https://x.dev"]
+    assert r.spans[9] == 18
+}
+
+test "words in brackets after a scheme are no address" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert drawn("http://[your-host]/a and http://y.dev").targets == ["http://y.dev"]
+        assert drawn("http://[your-host]/a and http://y.dev").text == "http://[your-host]/a and http://y.dev"
+    } }
+}

@@ -1,0 +1,161 @@
+namespace ic.sandbox.probation
+
+const BOX: str = "intentic-sandbox-abc"
+const PARKED: str = "intentic-sandbox-abc.previous"
+const NO_SUCH: str = "Error response from daemon: No such container"
+
+priv fn before_it() -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord { channel: .Some("stable"), current_version: .Some("1.0.0") }
+}
+
+/// A sandbox whose record says a swap began at the first second, in `phase`.
+priv fn swapping(phase: ic.record.Phase, alive: Option<u64>) needs { ic.Device } fails { ic.Fail } {
+    let swap = ic.record.Swap {
+        phase,
+        at: 1_000,
+        verb: "update",
+        from: .Some("1.0.0"),
+        to: .Some("1.1.0"),
+        alive,
+        until: if phase is .Probation { .Some(2_000) } else { .None },
+    }
+    let during = ic.record.ChannelRecord { channel: .Some("stable"), current_version: .Some("1.1.0"), swap: .Some(swap) }
+    ic.record.write_before("abc", before_it())?
+    ic.record.write("abc", during)?
+}
+
+/// What docker says of the two containers: there, or not.
+priv fn stands(live: bool, parked: bool) needs { bounded.Script } {
+    for (name, there) in [(BOX, live), (PARKED, parked)] {
+        let asked = "docker container inspect --format {{.Name}} $name"
+        bounded.Script.on(asked, if there { bounded.said("/$name\n") } else { bounded.refused(1, NO_SUCH) })
+    }
+    bounded.Script.on("docker ps -a", bounded.said(""))
+    for verb in ["rm", "rename", "start", "rmi"] { bounded.Script.on("docker $verb", bounded.said("")) }
+    bounded.Script.on("docker exec $BOX curl -sf -m 35", bounded.said(r#"{"ready":true}"#))
+}
+
+/// The commands docker was given that change a container, in their order.
+priv fn changing() -> Vec<str> needs { bounded.Script } {
+    let kept: Vec<str> = []
+    for ran in bounded.Script.lines() {
+        for verb in ["rm", "rename", "start", "stop", "run"] {
+            if ran.starts_with("docker $verb ") { kept.push(ran.clone()) }
+        }
+    }
+    kept
+}
+
+test "a swap that died with nothing in its place is undone from what is parked" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Clock.sleep(std.time.seconds(600))
+        swapping(.Cutover, .None)?
+        stands(false, true)
+        assert watch_one("abc")?.action == "restored"
+        assert changing() == ["docker rm -f $BOX", "docker rename $PARKED $BOX", "docker start $BOX"]
+        let record = ic.record.read("abc")?
+        assert record.swap is .None && record.current_version == .Some("1.0.0")
+        // The version given up on is remembered, so no background run brings it back.
+        assert record.rolled_back_from == .Some("1.1.0")
+        assert ic.record.read_before("abc")? is .None
+    }
+}
+
+test "a swap whose ic still beats is left to it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Clock.sleep(std.time.seconds(600))
+        swapping(.Cutover, .Some(ic.util.now_ms()))?
+        stands(false, true)
+        assert watch_one("abc")?.action == "busy"
+        assert changing().is_empty()
+        assert ic.record.read("abc")?.swap is .Some(_)
+    }
+}
+
+test "a container stopped and never set aside is started again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Clock.sleep(std.time.seconds(600))
+        swapping(.Cutover, .None)?
+        stands(true, false)
+        bounded.Script.on("docker inspect --format {{.State.Running}} $BOX", bounded.said("false\n"))
+        assert watch_one("abc")?.action == "restored"
+        assert changing() == ["docker start $BOX"]
+        assert ic.record.read("abc")?.current_version == .Some("1.0.0")
+    }
+}
+
+test "an engine that does not answer has nothing undone on it in either phase" {
+    for phase in [ic.record.Phase.Cutover, ic.record.Phase.Probation] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            std.sys.Env.Test.set("HOME", "/home/me")
+            std.sys.Clock.sleep(std.time.seconds(600))
+            swapping(phase, .None)?
+            let stood = ic.record.read("abc")?
+            bounded.Script.on("docker", bounded.hung())
+            let seen = watch_one("abc")?
+            assert seen.action == "watching" && (seen.reason ?? "").contains("docker did not answer")
+            assert changing().is_empty()
+            assert ic.record.read("abc")? == stood
+            assert ic.record.read_before("abc")? is .Some(_)
+        }
+    }
+}
+
+test "a new version gone from one read and back in the next is not rolled back" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Clock.sleep(std.time.seconds(600))
+        swapping(.Probation, .None)?
+        // Gone for the look itself, there again when that is confirmed.
+        let asked = "docker container inspect --format {{.Name}} $BOX"
+        for _ in 0..2 { bounded.Script.on(asked, bounded.refused(1, NO_SUCH)) }
+        stands(true, true)
+        assert watch_one("abc")?.action == "watching"
+        assert changing().is_empty()
+    }
+}
+
+test "a parked container that cannot take its name back stays the way back" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Clock.sleep(std.time.seconds(600))
+        swapping(.Probation, .None)?
+        stands(false, true)
+        bounded.Script.on("docker rename $PARKED", bounded.refused(1, "the engine is busy"))
+        assert (try watch_one("abc")) is .Err(e) && e.said.contains("the next round tries again")
+        assert changing() == ["docker rm -f $BOX", "docker rename $PARKED $BOX"]
+        // The record still says what to go back from, and to.
+        assert ic.record.read("abc")?.swap is .Some(_)
+        assert ic.record.read_before("abc")? is .Some(_)
+    }
+}
+
+test "a sandbox put back and not started is started by the next round" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Clock.sleep(std.time.seconds(600))
+        swapping(.Probation, .None)?
+        // The new version is gone, and docker does not start the old one: the first time as it is put back, the second
+        // when the next round finds it stopped under its own name.
+        let asked = "docker container inspect --format {{.Name}} $BOX"
+        for _ in 0..6 { bounded.Script.on(asked, bounded.refused(1, NO_SUCH)) }
+        let aside = "docker container inspect --format {{.Name}} $PARKED"
+        for _ in 0..3 { bounded.Script.on(aside, bounded.said("/$PARKED\n")) }
+        for _ in 0..2 { bounded.Script.on("docker start $BOX", bounded.refused(1, "no such luck")) }
+        bounded.Script.on("docker start $BOX", bounded.said(""))
+        bounded.Script.on("docker inspect --format {{.State.Running}} $BOX", bounded.said("false\n"))
+        stands(true, false)
+        let first = (try watch_one("abc")).err().get()?.said
+        assert first.contains("docker did not start it")
+        assert ic.record.read("abc")?.swap.get()?.phase is .Cutover
+        assert watch_one("abc")?.action == "watching"
+        // The round that died going back from a version that failed is said as that, not as an update cut off.
+        assert watch_one("abc")?.action == "rolled-back"
+        let record = ic.record.read("abc")?
+        assert record.swap is .None && record.current_version == .Some("1.0.0")
+        assert record.rolled_back_from == .Some("1.1.0")
+    }
+}

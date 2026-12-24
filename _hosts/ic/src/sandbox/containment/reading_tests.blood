@@ -1,0 +1,166 @@
+namespace ic.sandbox.containment
+
+test "the memory in use rides the bounds read as the working set" {
+    let reading = parse_reading("root=max\nworkload=max\noverride=\nmemory=6442450944 1073741824\n")
+    assert reading.memory == .Some(5 * GIB)
+    // memory.stat without inactive_file still leaves memory.current.
+    assert parse_reading("memory=4294967296 \n").memory == .Some(4 * GIB)
+    // No cgroup v2 file to read, or an older ic's answer with no such line: absent, never zero.
+    assert parse_reading("root=max\nmemory= \n").memory is .None
+    assert parse_reading("root=max\n").memory is .None
+    // More on the inactive list than in use is nothing in use.
+    assert parse_reading("memory=1 18446744073709551615\n").memory == .Some(0)
+}
+
+test "the kernels files are read as bytes or unbounded and a missing one is absent" {
+    let reading = parse_reading("root=max\nworkload=4294967296\noverride={\"swapGib\":4}\n")
+    assert reading == Reading {
+        root: .Some(.Unbounded),
+        workload: .Some(.Bytes { most: 4 * GIB }),
+        live: .Some(Live { gib: 4, default: false }),
+    }
+    // An image from before the sandbox's own bounds has no leaf and no override.
+    let old = parse_reading("root=max\nworkload=\noverride=\n")
+    assert old == Reading { root: .Some(.Unbounded) }
+    assert ic.json.object(listed_fields(old)) == ic.fake.json(r#"{"swapMaxBytes":null}"#)
+    assert ic.json.object(listed_fields(reading))
+        == ic.fake.json(r#"{"swapMaxBytes":null,"workloadSwapMaxBytes":4294967296}"#)
+    assert listed_fields(Reading {}).len() == 0
+    // A torn or foreign override is no override.
+    for torn in ["{\"swapGib\":", r#"{"swapGib":0}"#, r#"{"swap":4}"#, "4"] { assert override_live(torn) is .None }
+    // The default asked live reads back as the default, with the number it came to beside it.
+    let reset = override_live(r#"{"default":true,"swapGib":4}"#).get()?
+    assert reset.gib == 4 && reset.swap() == .Default
+    assert override_live(r#"{"swapGib":2}"#).get()?.swap() == .Own { n: 2 }
+}
+
+test "a kernels file that is neither a number nor max is no bound" {
+    for text in ["", "maximum", "-1", "4g", "18446744073709551616"] { assert Bound.parse(text) is .None }
+    assert Bound.parse(" max\r\n") == .Some(.Unbounded)
+    assert Bound.parse("18446744073709551615") == .Some(.Bytes { most: std.u64.MAX })
+}
+
+test "what a sandbox uses is its working set and an unread cgroup is absent" {
+    let in_use = parse_in_use("root=8589934592 1073741824\nworkload=6442450944 536870912\n")
+    assert in_use == InUse { root: .Some(7 * GIB), workload: .Some(6 * GIB - GIB / 2) }
+    // An image without a workload leaf, and a kernel whose memory.stat did not read.
+    assert parse_in_use("root=4294967296 \nworkload= \n") == InUse { root: .Some(4 * GIB) }
+    assert parse_in_use("") == InUse {}
+}
+
+test "the bound in force is said in words" {
+    let half = Reading { root: .Some(.Unbounded), workload: .Some(.Bytes { most: 3 * GIB + GIB / 2 }) }
+    assert in_force_words(half) == "workload 3.5 GiB, container none"
+    assert in_force_words(Reading {}) == "workload not bounded by this image, container unknown"
+    assert gib_words(4 * GIB) == "4 GiB" && gib_words(4 * GIB - GIB / 100) == "4 GiB"
+}
+
+/// A cgroup file system of the test's own, with a leaf in it, that `script` reads in place of this machine's.
+priv fn over(script: str, root: str) -> str {
+    script.replace("/sys/fs/cgroup", root).replace("/run/intentic", "$root/run").replace(
+        "/proc/meminfo",
+        "$root/meminfo",
+    )
+}
+
+priv fn cgroups(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(ic.files.join(root, "workload"))?
+    for (name, text) in [
+        ("memory.swap.max", "max\n"),
+        ("memory.current", "4294967296\n"),
+        ("memory.stat", "anon 1\ninactive_file 1073741824\nactive_file 5\n"),
+        ("memory.max", "8589934592\n"),
+        ("memory.high", "7730941050\n"),
+        ("workload/memory.swap.max", "2147483648\n"),
+        ("workload/memory.max", "6442450944\n"),
+        ("workload/memory.current", "2147483648\n"),
+        ("workload/memory.stat", "inactive_file 0\n"),
+        ("meminfo", "MemTotal:       32768000 kB\nMemFree: 5 kB\n"),
+    ] {
+        ic.files.write(ic.files.join(root, name), text)?
+    }
+}
+
+/// What `script` prints, run by this machine's own shell with `args` behind it.
+priv fn answered(script: str, root: str, args: [str]) -> str
+    needs { bounded.Programs } fails { bounded.NotStarted }
+{
+    let words: Vec<str> = ["-c", over(script, root), "sh"]
+    for arg in args { words.push(arg.clone()) }
+    bounded.Programs.capture(bounded.cmd("sh", words), std.time.seconds(20))?.stdout
+}
+
+test "the shell reads the kernels files as the scripts say" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path().clone()
+        cgroups(root)?
+        assert parse_reading(answered(BOUNDS_SCRIPT, root, [])?) == Reading {
+            root: .Some(.Unbounded),
+            workload: .Some(.Bytes { most: 2 * GIB }),
+            memory: .Some(3 * GIB),
+        }
+        assert parse_in_use(answered(IN_USE_SCRIPT, root, [])?)
+            == InUse { root: .Some(3 * GIB), workload: .Some(2 * GIB) }
+        assert default_basis(answered(BASIS_SCRIPT, root, [])?) == 8 * GIB
+        ic.files.write(ic.files.join(root, "memory.max"), "max\n")?
+        assert default_basis(answered(BASIS_SCRIPT, root, [])?) == 32_768_000 * 1024
+        // Nothing there at all is nothing said, never a zero.
+        assert parse_reading(answered(BOUNDS_SCRIPT, "$root/none", [])?) == Reading {}
+    }
+}
+
+test "the shell writes the override the leaf and the brake" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path().clone()
+        cgroups(root)?
+        let shape = ic.shape.Shape { memory: .Some("16g"), swap: .Some("3g") }
+        let file = "$root/run/workload-bounds.json"
+        let args = [override_json(shape, 3), "$root/run", file.clone(), "${3 * GIB}", "111", "${8 * GIB}", "${16 * GIB}"]
+        assert live_outcome(answered("$LIVE_SCRIPT$RESIZE_SCRIPT", root, args)?) == .Some(.Bounded)
+        let live = parse_reading(answered(BOUNDS_SCRIPT, root, [])?)
+        assert live.workload == .Some(.Bytes { most: 3 * GIB })
+        assert live.live == .Some(Live { gib: 3, default: false, memory: .Own { n: 16 }, cpus: .Default })
+        assert ic.files.text(ic.files.join(root, "workload/memory.max")) == .Some("111")
+        // 90 percent of the new cap, since the brake held 90 percent of the old one.
+        assert ic.files.text(ic.files.join(root, "memory.high")) == .Some("${16 * GIB / 100 * 90}")
+        // An operator's own brake stays.
+        ic.files.write(ic.files.join(root, "memory.high"), "5\n")?
+        let _ = answered("$LIVE_SCRIPT$RESIZE_SCRIPT", root, args)?
+        assert ic.files.text(ic.files.join(root, "memory.high")) == .Some("5\n")
+        // No leaf, and nowhere to keep the override.
+        std.sys.Fs.remove_tree(ic.files.join(root, "workload"))?
+        assert live_outcome(answered(LIVE_SCRIPT, root, args)?) == .Some(.Missing)
+        ic.files.write(ic.files.join(root, "none"), "")?
+        let nowhere = ["{}", "$root/none/x", "$root/none/x/y", "1"]
+        assert live_outcome(answered(LIVE_SCRIPT, root, nowhere)?) is .None
+    }
+}
+
+test "every running container is read and one that does not answer is left out" {
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        bounded.Programs.Scripted,
+        docker_host.engine_pipe.Pipes.Unserved,
+        ic.docker.Route.OfRun,
+    } {
+        bounded.Script.on("docker exec a", bounded.said("root=max\n"))
+        bounded.Script.on("docker exec b", bounded.refused(1, "not running"))
+        assert read_all(["a", "b"]) == [("a", Reading { root: .Some(.Unbounded) })]
+        assert read("b") is .None
+    }
+}
+
+test "the findings carry the state and what is wrong" {
+    let rows = findings_json([
+        ic.checks.Finding { name: "swap", outcome: .Pass },
+        ic.checks.Finding { name: "leaf", outcome: .Warn { problem: "none" } },
+    ])
+    assert rows == ic.fake.json(r#"[{"check":"swap","state":"ok"},{"check":"leaf","state":"warn","problem":"none"}]"#)
+}

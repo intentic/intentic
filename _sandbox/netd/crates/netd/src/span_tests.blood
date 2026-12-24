@@ -1,0 +1,17 @@
+namespace netd.span
+
+test "a length of time reads as rust prints it" {
+    for (ns, text) in [
+        (0u64, "0ns"),
+        (999, "999ns"),
+        (1_000, "1µs"),
+        (1_500, "1.5µs"),
+        (1_000_001, "1.000001ms"),
+        (250 * MILLISECOND, "250ms"),
+        (30 * SECOND, "30s"),
+        (5 * MINUTE, "300s"),
+        (SECOND + 234_500_000, "1.2345s"),
+        (3_000_000_007, "3.000000007s"),
+        (std.u64.MAX, "18446744073.709551615s"),
+    ] { assert show(ns) == text }
+}

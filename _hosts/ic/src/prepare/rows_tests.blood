@@ -1,0 +1,36 @@
+namespace ic.prepare.rows
+
+test "a live state carries its bar and its ask only when it has them" {
+    // An older app reads the marker it always did.
+    assert jsonx.encode(as_told("docker-desktop", "running", .Some("x"), Live {}))
+        == r#"{"id":"docker-desktop","state":"running","detail":"x"}"#
+    assert jsonx.encode(as_told("docker-desktop", "running", .Some("y"), Live { percent: .Some(35) }))
+        == r#"{"id":"docker-desktop","state":"running","detail":"y","percent":35}"#
+    assert jsonx.encode(as_told("docker-desktop", "running", .Some("z"), Live { needs_you: true }))
+        == r#"{"id":"docker-desktop","state":"running","detail":"z","needs":"you"}"#
+    assert as_told("docker-desktop", "running", .None, Live { percent: .Some(140) }).percent == .Some(100)
+}
+
+test "a reading goes to the row at hand and one from beside to its own" {
+    provide { ic.fake.Quiet, Working.OfRun, ic.ui.Screen.On(ic.ui.Look {}) } {
+        progress("nobody's")
+        live("nobody's", Live {})
+        assert std.sys.Stdio.Capture.stdout_text()? == "      nobody's\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        Working.put(.Some("engine"))
+        live("1 of 2", Live { percent: .Some(50) })
+        live_for("docker-desktop", "3 of 4", Live {})
+        assert std.sys.Stdio.Capture.stdout_text()?
+            == "intentic-requirement-state: {\"id\":\"engine\",\"state\":\"running\",\"detail\":\"1 of 2\",\"percent\":50}\nintentic-requirement-state: {\"id\":\"docker-desktop\",\"state\":\"running\",\"detail\":\"3 of 4\"}\n"
+    }
+}
+
+test "a person s terminal gets no markers" {
+    provide { ic.fake.Quiet, Working.OfRun, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Stdio.Capture.set_tty(true)
+        Working.put(.Some("engine"))
+        state("engine", "done")
+        announce(ic.prepare.plan.restart_requirement())
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}

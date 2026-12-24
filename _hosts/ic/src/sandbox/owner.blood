@@ -1,0 +1,91 @@
+/// `ic sandbox reset-owner <slug>`: the way back in when the sandbox's owner file cannot be read.
+///
+/// The daemon refuses every sign-in while its owner file exists and cannot be read (a file truncated by a power loss, a
+/// permission an image change broke): treating it as absent would let the next identity to arrive claim the sandbox.
+/// Nothing inside the sandbox can fix that, since fixing it needs a sign-in. This moves the unreadable file aside, kept
+/// beside it for a person to inspect, so the owner's next sign-in binds again the way the first one did, still checked
+/// against the owner this sandbox was set up for. It runs on the machine that runs the sandbox, which is the proof of
+/// ownership a locked-out owner still has.
+namespace ic.sandbox.owner
+
+/// Where the daemon keeps it: on the history volume, or in the workspace for a daemon from before it moved off it. The
+/// first that exists is the one the running daemon reads: an older daemon has only the workspace one, and a later one
+/// reads the history copy even where the workspace still holds the old one.
+const HISTORY_OWNER_FILE: str = "identity/owner.json"
+const WORKSPACE_OWNER_FILE: str = "/work/.intentic/identity/owner.json"
+
+/// `.None` when the daemon keeps none. Fails when docker did not say.
+priv fn owner_file(container: str) -> Option<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let history = ic.docker.container_env_value(container, "HISTORY_ROOT") ?? "/history"
+    while history.ends_with("/") { history = history[..history.len() - 1].clone() }
+    for path in ["$history/$HISTORY_OWNER_FILE", "$WORKSPACE_OWNER_FILE"] {
+        if ic.docker.exec_read(container, ["test", "-e", "$path"])? is .Some(_) { return .Some(path.clone()) }
+    }
+    .None
+}
+
+/// What answering yes does, said before the question.
+fn consequence(slug: str, named_owner: Option<str>) -> str {
+    let who = if named_owner is .Some(email) {
+        "Only $email can sign in to bind it, as when it was set up."
+    } else {
+        "This sandbox names no owner, so the first account to sign in with its connect token becomes its owner."
+    }
+    "$slug's owner file cannot be read, so nobody can sign in. This moves it aside so the owner's next sign-in binds the sandbox again. $who"
+}
+
+priv fn unchanged(problem: str, fix: str) -> ic.Fail {
+    ic.Fail { said: ic.ui.explain("Nothing changed.", .Some(problem.clone()), .Some(fix.clone())) }
+}
+
+pub fn run(slug: str, yes: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    let container = ic.sandbox.container_of(slug)
+    if !ic.docker.container_exists(container) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    if ic.docker.inspect(container, "{{.State.Running}}") != .Some("true") {
+        fail ic.Fail { said: ic.ui.explain(
+            "$slug is not running, so its owner file cannot be reset.",
+            .None,
+            .Some("ic sandbox start $slug, then run this command again."),
+        ) }
+    }
+    let doctor = "ic sandbox doctor $slug"
+    let found = try { owner_file(container)? } catch {
+        e => fail unchanged("docker did not say whether $slug has an owner file: ${e.said}.", doctor),
+    }
+    let .Some(file) = found else {
+        ic.ui.Screen.quiet("$slug has no owner file, so its owner's next sign-in already binds it. Nothing changed.")
+        return
+    }
+    // A file that reads is a working sign-in: moving it aside would only hand the sandbox to whoever signs in next. An
+    // engine that did not answer has not said that the file is unreadable.
+    let read = try { ic.docker.exec_read(container, ["cat", "$file"])? } catch {
+        e => fail unchanged("docker did not say what $slug's owner file holds: ${e.said}.", doctor),
+    }
+    if read is .Some(text) && ic.json.text(ic.json.parse(text) ?? .Null, "/email") is .Some(_) {
+        fail unchanged("$slug's owner file reads fine, so it is not what blocks sign-in.", doctor)
+    }
+    // Who can bind once the file is gone: the owner the platform named (OWNER_EMAIL), signing in with the connect
+    // token. Without a connect token any account that reaches the daemon would bind, so this refuses; without an owner
+    // email the first account to sign in with the token does, which is said before anyone agrees.
+    if ic.docker.container_env_value(container, "CONNECT_TOKEN") is .None {
+        fail unchanged(
+            "$slug has no connect token, so after a reset anyone who reached it could claim it.",
+            "set the sandbox up again with its setup code.",
+        )
+    }
+    let named_owner = ic.docker.container_env_value(container, "OWNER_EMAIL")
+    if !ic.ui.confirm("Reset $slug's owner?", consequence(slug, named_owner), yes)? {
+        ic.ui.Screen.cancelled()
+        return
+    }
+    ic.ui.Screen.act("Moving $slug's unreadable owner file aside")
+    let aside = "$file.unreadable-${ic.util.now_ms()}"
+    if !ic.docker.exec_ok(container, ["mv", "$file", "$aside"]) {
+        fail unchanged("$file could not be moved aside inside $container.", doctor)
+    }
+    ic.ui.Screen.done("The unreadable owner file is kept as $aside.")
+    ic.ui.Screen.note("Sign in again as this sandbox's owner: the first sign-in binds it, as it did when it was set up.")
+}

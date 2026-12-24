@@ -1,0 +1,64 @@
+/// Rates in bits a second, sizes in bytes, times in nanoseconds, and a mean that follows what it is given.
+namespace rtc.rate
+
+pub const MS: u64 = 1_000_000
+pub const SECOND: u64 = 1_000_000_000
+
+pub fn seconds(ns: u64) -> f64 { ns.to_f64() / 1e9 }
+
+/// What goes through at `rate` in `ns`, to the nearest byte. Never more than fits.
+pub fn bytes_in(rate: f64, ns: u64) -> i64 { (rate * seconds(ns) / 8.0).clamp(-1e15, 1e15).round().to_i64() }
+
+/// 0 for no time at all.
+pub fn rate_of(bytes: i64, ns: u64) -> f64 { if ns == 0 { 0.0 } else { bytes.to_f64() * 8.0 / seconds(ns) } }
+
+/// How long `bytes` take at `rate`. 0 for a rate of 0, and at most an hour.
+pub fn time_of(bytes: i64, rate: f64) -> u64 {
+    if rate <= 0.0 || bytes <= 0 { return 0 }
+    ((bytes.to_f64() * 8.0 / rate).min(3600.0) * 1e9).round().to_u64()
+}
+
+/// An exponentially weighted mean, and how far the values lie from it.
+@derive(Copy)
+pub struct Mean {
+    priv weight: f64
+    priv mean: Option<f64>
+    priv variance: f64
+    priv deviation: f64
+}
+
+pub fn Mean.new(weight: f64) -> Mean { Mean { weight, mean: .None, variance: 0.0, deviation: 0.0 } }
+
+pub fn Mean.get(m: Mean) -> Option<f64> { m.mean }
+
+pub fn Mean.add(mut m: Mean, value: f64) {
+    let .Some(mean) = m.mean else {
+        m.mean = .Some(value)
+        return
+    }
+    let off = value - mean
+    m.mean = .Some(mean + m.weight * off)
+    m.variance = (1.0 - m.weight) * (m.variance + m.weight * off * off)
+    m.deviation = m.variance.sqrt()
+}
+
+pub fn Mean.reset(mut m: Mean) {
+    m.mean = .None
+    m.variance = 0.0
+    m.deviation = 0.0
+}
+
+/// Whether the value lies within so many deviations of the mean. False without a mean.
+pub fn Mean.is_near(m: Mean, value: f64, deviations: f64) -> bool {
+    let .Some(mean) = m.mean else { return false }
+    mean - m.deviation * deviations <= value && value <= mean + m.deviation * deviations
+}
+
+/// Whether the value is known to lie above, or below, what so many deviations allow.
+pub fn Mean.is_above(m: Mean, value: f64, deviations: f64) -> bool {
+    m.deviation != 0.0 && value > (m.mean ?? value) + deviations * m.deviation
+}
+
+pub fn Mean.is_below(m: Mean, value: f64, deviations: f64) -> bool {
+    m.deviation != 0.0 && value < (m.mean ?? value) - deviations * m.deviation
+}

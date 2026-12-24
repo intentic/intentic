@@ -1,0 +1,294 @@
+/// STUN Binding messages (RFC 8489), with the attributes ICE adds to them (RFC 8445, 7.1).
+namespace rtc.stun
+
+pub const HEADER_BYTES: u64 = 20
+priv const MAGIC: u32 = 0x2112_a442
+priv const MAPPED_ADDRESS: u16 = 0x0001
+priv const USERNAME: u16 = 0x0006
+priv const MESSAGE_INTEGRITY: u16 = 0x0008
+priv const ERROR_CODE: u16 = 0x0009
+priv const XOR_MAPPED_ADDRESS: u16 = 0x0020
+priv const PRIORITY: u16 = 0x0024
+priv const USE_CANDIDATE: u16 = 0x0025
+priv const FINGERPRINT: u16 = 0x8028
+priv const ICE_CONTROLLED: u16 = 0x8029
+priv const ICE_CONTROLLING: u16 = 0x802a
+priv const FINGERPRINT_XOR: u32 = 0x5354_554e
+/// The whole MESSAGE-INTEGRITY attribute.
+priv const INTEGRITY_BYTES: u64 = 24
+
+@derive(Copy, Eq, Show)
+pub enum Class { Request, Indication, Success, Error }
+
+/// Which side of an ICE agreement the sender takes itself for, with the number that settles a disagreement.
+@derive(Copy, Eq, Show)
+pub enum Role { Controlling(u64), Controlled(u64) }
+
+pub struct Message {
+    pub class: Class
+    pub id: [u8; 12]
+    pub username: Option<str> = .None
+    pub priority: Option<u32> = .None
+    pub use_candidate: bool = false
+    pub role: Option<Role> = .None
+    /// What the sender saw as our address.
+    pub mapped: Option<std.sys.SocketAddr> = .None
+    pub error: Option<u16> = .None
+    /// Where MESSAGE-INTEGRITY starts. What follows it is signed by nobody and read by nobody.
+    priv signed: Option<u64> = .None
+}
+
+/// Whether a datagram is STUN rather than DTLS, RTP or RTCP on the same port (RFC 7983).
+pub fn is_stun(packet: [u8]) -> bool {
+    packet.len() >= HEADER_BYTES && packet[0] < 2
+}
+
+/// Reads a Binding message. None for anything else, and for one whose lengths or checksum are off.
+pub fn parse(packet: [u8]) -> Option<Message> {
+    if packet.len() < HEADER_BYTES { return .None }
+    let r = std.bytes.Reader.new(packet)
+    let kind = r.u16_be()?
+    let length = r.u16_be()?.to_u64()
+    if r.u32_be()? != MAGIC || length % 4 != 0 || length != packet.len() - HEADER_BYTES { return .None }
+    let class: Class = match kind {
+        0x0001 => .Request,
+        0x0011 => .Indication,
+        0x0101 => .Success,
+        0x0111 => .Error,
+        _ => return .None,
+    }
+    r.skip(12)?
+    let id = id_of(packet[8..20])
+    let message = Message { class, id }
+    let plain_mapped: Option<std.sys.SocketAddr> = .None
+    while !r.is_empty() {
+        let at = r.pos()
+        let attribute = r.u16_be()?
+        let len = r.u16_be()?.to_u64()
+        r.skip((len + 3) / 4 * 4)?
+        let value = packet[at + 4..at + 4 + len]
+        if attribute == FINGERPRINT {
+            // The last one, over all before it.
+            if len != 4 || !r.is_empty() { return .None }
+            if u32_of(value)? != (std.hash.crc32(packet[..at]) ^ FINGERPRINT_XOR) { return .None }
+            break
+        }
+        if message.signed is .Some(_) { continue }
+        match attribute {
+            MESSAGE_INTEGRITY => {
+                if len != 20 { return .None }
+                message.signed = .Some(at)
+            },
+            USERNAME => {
+                if len > 513 { return .None }
+                message.username = .Some((try std.bytes.to_str(value)).ok()?)
+            },
+            PRIORITY => message.priority = .Some(u32_of(value)?),
+            USE_CANDIDATE => message.use_candidate = true,
+            ICE_CONTROLLED => message.role = .Some(.Controlled(u64_of(value)?)),
+            ICE_CONTROLLING => message.role = .Some(.Controlling(u64_of(value)?)),
+            XOR_MAPPED_ADDRESS => message.mapped = .Some(address(value, .Some(id))?),
+            MAPPED_ADDRESS => plain_mapped = .Some(address(value, .None)?),
+            ERROR_CODE => {
+                if len < 4 { return .None }
+                message.error = .Some((value[2] & 7).to_u16() * 100 + value[3].to_u16())
+            },
+            _ => {},
+        }
+    }
+    if message.mapped is .None { message.mapped = plain_mapped }
+    .Some(message)
+}
+
+/// Whether the message was signed with this key, which for ICE is the password of the agent that is asked.
+pub fn is_signed(packet: [u8], message: Message, key: awslc.srtp.HmacSha1) -> bool needs { awslc.srtp.Native, awslc.Native } {
+    let .Some(at) = message.signed else { return false }
+    // The length it was signed with ends at the signature: a fingerprint was added after it.
+    let head: [u8; 20] = [0; 20]
+    for i in 0u64..20 { head[i] = packet[i] }
+    let length = at + INTEGRITY_BYTES - HEADER_BYTES
+    head[2] = (length >> 8).to_u8()
+    head[3] = length.to_u8()
+    awslc.same(key.of(head, packet[HEADER_BYTES..at]), packet[at + 4..at + INTEGRITY_BYTES])
+}
+
+/// A transaction id nobody can guess: it is what tells an answer to us from one made up by somebody who cannot read us.
+pub fn new_id() -> [u8; 12] needs { awslc.Native } {
+    let id: [u8; 12] = [0; 12]
+    // The system's randomness does not fail once it has started.
+    assert (try awslc.random_into(mut id)).is_ok()
+    id
+}
+
+// ---- Writing ------------------------------------------------------------------------------------------------------------
+
+/// A request with nothing in it: what a STUN server is asked.
+pub fn request(id: [u8; 12]) -> std.bytes.Bytes { start(0x0001, id) }
+
+pub fn success(id: [u8; 12], seen: std.sys.SocketAddr) -> std.bytes.Bytes {
+    let out = start(0x0101, id)
+    let value = std.bytes.Bytes.new()
+    value.push_byte(0)
+    let port = seen.port() ^ (MAGIC >> 16).to_u16()
+    let mask = mask_of(id)
+    match seen.ip() {
+        .V4(ip) => {
+            value.push_byte(1)
+            value.push_u16_be(port)
+            value.push_u32_be(ip.bits() ^ MAGIC)
+        },
+        .V6(ip) => {
+            value.push_byte(2)
+            value.push_u16_be(port)
+            let octets = ip.octets()
+            for i in 0u64..16 { value.push_byte(octets[i] ^ mask[i]) }
+        },
+    }
+    attribute(mut out, XOR_MAPPED_ADDRESS, value)
+    out
+}
+
+/// The refusal of a request, with a code of RFC 8445 or RFC 8489.
+pub fn error(id: [u8; 12], code: u16, reason: str) -> std.bytes.Bytes {
+    let out = start(0x0111, id)
+    let value = std.bytes.Bytes.new()
+    value.push_u16_be(0)
+    value.push_byte((code / 100).to_u8())
+    value.push_byte((code % 100).to_u8())
+    value.push_str(reason)
+    attribute(mut out, ERROR_CODE, value)
+    out
+}
+
+pub struct Check {
+    /// The other side's user name fragment, a colon, and ours.
+    pub username: str
+    pub priority: u32
+    pub role: Role
+    pub use_candidate: bool = false
+}
+
+/// An ICE connectivity check, signed with the password of whoever is asked.
+pub fn check(id: [u8; 12], asks: Check, key: awslc.srtp.HmacSha1) -> std.bytes.Bytes needs { awslc.srtp.Native } {
+    let out = start(0x0001, id)
+    attribute(mut out, USERNAME, asks.username)
+    let value = std.bytes.Bytes.new()
+    match asks.role {
+        .Controlling(number) => {
+            value.push_u64_be(number)
+            attribute(mut out, ICE_CONTROLLING, value)
+        },
+        .Controlled(number) => {
+            value.push_u64_be(number)
+            attribute(mut out, ICE_CONTROLLED, value)
+        },
+    }
+    value.clear()
+    value.push_u32_be(asks.priority)
+    attribute(mut out, PRIORITY, value)
+    if asks.use_candidate { attribute(mut out, USE_CANDIDATE, "") }
+    sign(mut out, key)
+    out
+}
+
+/// Signs a message and adds the checksum that tells it from other protocols.
+pub fn sign(mut out: std.bytes.Bytes, key: awslc.srtp.HmacSha1) needs { awslc.srtp.Native } {
+    out.put_u16_be(2, (out.len() + INTEGRITY_BYTES - HEADER_BYTES).to_u16())
+    let tag = key.of(out, "")
+    attribute(mut out, MESSAGE_INTEGRITY, tag)
+    out.put_u16_be(2, (out.len() + 8 - HEADER_BYTES).to_u16())
+    let value = std.bytes.Bytes.new()
+    value.push_u32_be(std.hash.crc32(out) ^ FINGERPRINT_XOR)
+    attribute(mut out, FINGERPRINT, value)
+}
+
+priv fn start(kind: u16, id: [u8; 12]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(128)
+    out.push_u16_be(kind)
+    out.push_u16_be(0)
+    out.push_u32_be(MAGIC)
+    out.push_bytes(id)
+    out
+}
+
+priv fn attribute(mut out: std.bytes.Bytes, kind: u16, value: [u8]) {
+    out.push_u16_be(kind)
+    out.push_u16_be(value.len().to_u16())
+    out.push_bytes(value)
+    while out.len() % 4 != 0 { out.push_byte(0) }
+    out.put_u16_be(2, (out.len() - HEADER_BYTES).to_u16())
+}
+
+// ---- Reading --------------------------------------------------------------------------------------------------------------
+
+priv fn id_of(bytes: [u8]) -> [u8; 12] {
+    let id: [u8; 12] = [0; 12]
+    for i in 0u64..12 { id[i] = bytes[i] }
+    id
+}
+
+/// The 16 bytes an IPv6 address is hidden with (RFC 8489, 14.2).
+priv fn mask_of(id: [u8; 12]) -> [u8; 16] {
+    let mask: [u8; 16] = [0x21, 0x12, 0xa4, 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0u64..12 { mask[i + 4] = id[i] }
+    mask
+}
+
+priv fn address(value: [u8], hidden: Option<[u8; 12]>) -> Option<std.sys.SocketAddr> {
+    let r = std.bytes.Reader.new(value)
+    r.skip(1)?
+    let family = r.u8()?
+    let port = r.u16_be()?
+    let mask: [u8; 16] = [0; 16]
+    if hidden is .Some(id) {
+        port = port ^ (MAGIC >> 16).to_u16()
+        mask = mask_of(id)
+    }
+    match family {
+        1 => {
+            if value.len() != 8 { return .None }
+            let bits = r.u32_be()? ^ (if hidden is .Some(_) { MAGIC } else { 0 })
+            .Some(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(bits), port))
+        },
+        2 => {
+            if value.len() != 20 { return .None }
+            let octets: [u8; 16] = [0; 16]
+            for i in 0u64..16 { octets[i] = value[i + 4] ^ mask[i] }
+            .Some(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(octets), port))
+        },
+        _ => .None,
+    }
+}
+
+priv fn u32_of(value: [u8]) -> Option<u32> {
+    if value.len() != 4 { return .None }
+    let r = std.bytes.Reader.new(value)
+    r.u32_be()
+}
+
+priv fn u64_of(value: [u8]) -> Option<u64> {
+    if value.len() != 8 { return .None }
+    let r = std.bytes.Reader.new(value)
+    r.u64_be()
+}
+
+/// The user name fragment a check is addressed to: what is left of the colon in its USERNAME. None for anything but a
+/// request, and for a fragment ICE does not allow (RFC 8839, 5.4).
+pub fn local_ufrag(message: Message) -> Option<str> {
+    if !(message.class is .Request) { return .None }
+    let .Some(username) = message.username else { return .None }
+    let pair = (try username.split_once(":")).ok()?
+    let ufrag = pair.before.clone()
+    if is_ufrag(ufrag) { .Some(ufrag) } else { .None }
+}
+
+/// 4 to 256 of the characters ICE allows (RFC 8839, 5.4).
+pub fn is_ufrag(text: str) -> bool {
+    if text.len() < 4 || text.len() > 256 { return false }
+    for i in 0..text.len() {
+        let c = std.text.byte(text, i)
+        let fine = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '/'
+        if !fine { return false }
+    }
+    true
+}

@@ -1,0 +1,453 @@
+/// What a report may say about the machine it came from. A setup failure (`/setup/report`) and a host report
+/// (`/host-report`) carry free text off this computer: a docker log tail, a path, a command to run. The platform stores
+/// it and shows it on the owner's page and to its admins beside the owner's address, so it leaves here with the
+/// machine's private details taken out: this user's home directory (as `~`), anyone's home directory under /home or
+/// Users, the user and host names, email and IP addresses, and anything shaped like a credential (a `Bearer` value, a
+/// `sk-`/`ghp_`-style key, a `*_TOKEN=`/`password:` value, a long random-looking string such as a connect or pair
+/// token). Loopback addresses stay: they say which port collided and name nobody.
+///
+/// What looks random is judged by its mix of letters and digits, so a CamelCase name or a lowercase hex digest (an
+/// image, a container) is kept.
+namespace ic.scrub
+
+/// What a credential is replaced with.
+pub const REDACTED: str = "<redacted>"
+
+/// Who and where this machine is, as text may name it.
+pub struct Own {
+    homes: Vec<str> = []
+    users: Vec<str> = []
+    hosts: Vec<str> = []
+}
+
+/// Words a user or host name may also be that a report needs to keep: a machine called `sandbox` must not turn every
+/// `ic sandbox …` into `ic <host> …`.
+const COMMON: [str; 21] = [
+    "root",
+    "user",
+    "users",
+    "admin",
+    "administrator",
+    "docker",
+    "runner",
+    "ubuntu",
+    "debian",
+    "intentic",
+    "node",
+    "host",
+    "email",
+    "redacted",
+    "public",
+    "default",
+    "shared",
+    "home",
+    "sandbox",
+    "localhost",
+    "this-device",
+]
+
+/// This machine, read from the environment and the files that name it; nothing is run.
+pub fn Own.this_machine() -> Own needs { std.sys.Env, std.sys.Fs } {
+    let homes = named_by(["HOME", "USERPROFILE"])
+    let users = named_by(["USER", "USERNAME", "LOGNAME"])
+    for home in homes { if last_segment(home) is .Some(name) { users.push(name) } }
+    let hosts = named_by(["HOST_LABEL", "COMPUTERNAME", "HOSTNAME"])
+    for path in ["/etc/hostname", "/proc/sys/kernel/hostname"] {
+        if ic.files.text(path) is .Some(said) { hosts.push(said.trim()) }
+    }
+    // A fully qualified name is also written by its first label (`ada-laptop.local` as `ada-laptop`).
+    let labels: Vec<str> = []
+    for host in hosts { if (try host.split_once(".")) is .Ok(pair) { labels.push(pair.before.clone()) } }
+    hosts.append_move(labels)
+    Own { homes: kept(homes, 4), users: kept(users, 3), hosts: kept(hosts, 3) }
+}
+
+/// The values these variables have, trimmed.
+priv fn named_by(vars: [str]) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    for name in vars { if std.sys.Env.var(name) is .Some(value) { out.push(value.trim()) } }
+    out
+}
+
+/// The names long enough to replace and not common words, each once, the longest first so a longer name is never
+/// half-replaced by a shorter one inside it.
+fn kept(names: Vec<str>, least: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in names {
+        let lower = name.ascii_lower_str()
+        if name.len() >= least && name != "/" && !COMMON.any({ word => word == lower }) { out.push(name.clone()) }
+    }
+    out.sort_by({ a, b => b.len().cmp(a.len()) })
+    out.dedup_by({ a, b => a.eq_ignore_ascii_case(b) })
+    out
+}
+
+fn last_segment(path: str) -> Option<str> {
+    let bytes = std.bytes.of_str(path)
+    let end = path.len()
+    while end > 0 && is_slash(bytes[end - 1]) { end -= 1 }
+    let start = end
+    while start > 0 && !is_slash(bytes[start - 1]) { start -= 1 }
+    if end > start { .Some(path[start..end].clone()) } else { .None }
+}
+
+/// `text` as it may leave this machine.
+pub fn scrub(text: str) -> str needs { std.sys.Env, std.sys.Fs } { scrub_with(text, Own.this_machine(), []) }
+
+/// The same, with values the caller knows are secret (a setup code) taken out wherever they appear.
+pub fn scrub_known(text: str, secrets: [str]) -> str needs { std.sys.Env, std.sys.Fs } {
+    scrub_with(text, Own.this_machine(), secrets)
+}
+
+/// The scrub over a given machine. Credentials go first, so a token that happens to contain a user name is replaced
+/// whole; emails before names, since an address's local part is often the user name.
+pub fn scrub_with(text: str, own: Own, secrets: [str]) -> str {
+    let out = text.clone()
+    for secret in secrets { if secret.len() >= 6 { out = out.replace(secret, REDACTED) } }
+    out = url_userinfo(out)
+    out = assignments(out)
+    out = bearer(out)
+    out = runs(out, is_host_char, { _, run, _ => credential(run) })
+    out = runs(out, is_email_char, { _, run, _ => email(run) })
+    for home in own.homes { for written in spellings(home) { out = replace_bounded(out, written, "~", is_path_name_char) } }
+    out = other_homes(out)
+    out = runs(out, { b => std.text.is_ascii_digit(b) || b == '.' }, ipv4)
+    out = runs(out, { b => std.text.is_ascii_hexdigit(b) || b == ':' }, ipv6)
+    for host in own.hosts { out = replace_bounded(out, host, "<host>", is_host_char) }
+    for user in own.users { out = replace_bounded(out, user, "<user>", is_word_char) }
+    out
+}
+
+priv fn is_slash(b: u8) -> bool { b == '/' || b == '\\' }
+
+priv fn is_quote(b: u8) -> bool { b == '"' || b == '\'' }
+
+priv fn is_word_char(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+
+/// A character of a host name, and of a token.
+priv fn is_host_char(b: u8) -> bool { is_word_char(b) || b == '-' }
+
+priv fn is_path_name_char(b: u8) -> bool { is_host_char(b) || b == '.' }
+
+priv fn is_email_char(b: u8) -> bool { is_path_name_char(b) || b == '%' || b == '+' || b == '@' }
+
+/// Each maximal run of bytes `in_run` accepts, rewritten where `judge` (given the bytes either side, `.None` at an end
+/// of the text) says so. Every byte a run holds is ASCII, so each cut falls on a character boundary.
+priv fn runs(text: str, in_run: (u8) -> bool, judge: (Option<u8>, str, Option<u8>) -> Option<str>) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out = ""
+    let copied = 0u64
+    let at = 0u64
+    while at < bytes.len() {
+        if !in_run(bytes[at]) {
+            at += 1
+            continue
+        }
+        let start = at
+        while at < bytes.len() && in_run(bytes[at]) { at += 1 }
+        let before: Option<u8> = if start > 0 { .Some(bytes[start - 1]) } else { .None }
+        let after: Option<u8> = if at < bytes.len() { .Some(bytes[at]) } else { .None }
+        if judge(before, text[start..at].clone(), after) is .Some(rewritten) {
+            out.push(text[copied..start])
+            out.push(rewritten)
+            copied = at
+        }
+    }
+    out.push(text[copied..])
+    out
+}
+
+/// Every occurrence of `needle` (ASCII case aside) that is not part of a longer name, as `with`.
+priv fn replace_bounded(text: str, needle: str, with: str, is_name: (u8) -> bool) -> str {
+    let bytes = std.bytes.of_str(text)
+    let wanted = std.bytes.of_str(needle)
+    if wanted.len() == 0 { return text.clone() }
+    let out = ""
+    let copied = 0u64
+    let at = 0u64
+    while at + wanted.len() <= bytes.len() {
+        let end = at + wanted.len()
+        let open = at == 0 || !is_name(bytes[at - 1]) || !is_name(wanted[0])
+        let close = end == bytes.len() || !is_name(bytes[end]) || !is_name(wanted[wanted.len() - 1])
+        if open && close && same_letters(bytes[at..end], wanted) && starts_char(bytes, at) && starts_char(bytes, end) {
+            out.push(text[copied..at])
+            out.push(with)
+            copied = end
+            at = end
+        } else {
+            at += 1
+        }
+    }
+    out.push(text[copied..])
+    out
+}
+
+/// Whether the two are the same, ASCII case aside.
+priv fn same_letters(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if std.text.ascii_lower(a[i]) != std.text.ascii_lower(b[i]) { return false } }
+    true
+}
+
+/// Whether a character starts, or the text ends, at `at`.
+priv fn starts_char(bytes: [u8], at: u64) -> bool { at >= bytes.len() || bytes[at] & 0xc0 != 0x80 }
+
+/// A Windows home as a log may print it: as is, with forward slashes, and JSON-escaped.
+priv fn spellings(home: str) -> Vec<str> {
+    if !home.contains("\\") { return [home.clone()] }
+    [home.clone(), home.replace("\\", "/"), home.replace("\\", "\\\\")]
+}
+
+/// The name after `/home/` or `Users\` (any slashes, any case) of a home that is not this user's: another account's, or
+/// a Windows home seen from WSL (`/mnt/c/Users/Ada`). A placeholder or a variable (`$USER`, `%USERNAME%`) stays.
+priv fn other_homes(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out = ""
+    let copied = 0u64
+    let at = 0u64
+    while at < bytes.len() {
+        let .Some(start) = home_parent_end(bytes, at) else {
+            at += 1
+            continue
+        }
+        while start < bytes.len() && is_slash(bytes[start]) { start += 1 }
+        let end = start
+        while end < bytes.len() && is_path_name_char(bytes[end]) { end += 1 }
+        if end > start {
+            out.push(text[copied..start])
+            out.push("<user>")
+            copied = end
+        }
+        at = end
+    }
+    out.push(text[copied..])
+    out
+}
+
+/// Where `home` or `users` ends when it starts at `at` right after a slash, as a whole path segment.
+priv fn home_parent_end(bytes: [u8], at: u64) -> Option<u64> {
+    if at == 0 || !is_slash(bytes[at - 1]) { return .None }
+    for segment in ["home", "users"] {
+        let end = at + segment.len()
+        if end < bytes.len() && is_slash(bytes[end]) && same_letters(bytes[at..end], std.bytes.of_str(segment)) {
+            return .Some(end)
+        }
+    }
+    .None
+}
+
+/// `scheme://user:***@host`: the part before the `@` is a credential.
+priv fn url_userinfo(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out = ""
+    let copied = 0u64
+    let at = 0u64
+    while at + 3 <= bytes.len() {
+        let .Ok(scheme) = try text.find_from("://", at) else { break }
+        at = scheme + 3
+        let end = at
+        while end < bytes.len() {
+            let c = text.decode_char(end)
+            let stops = c.c == '/' || c.c == '@' || c.c == '?' || c.c == '#' || c.c == '"' || c.c == '\''
+            if stops || std.text.is_whitespace(c.c) { break }
+            end += c.len
+        }
+        if end > at && end < bytes.len() && bytes[end] == '@' {
+            out.push(text[copied..at])
+            out.push(REDACTED)
+            copied = end
+            at = end
+        }
+    }
+    out.push(text[copied..])
+    out
+}
+
+/// Names whose value is a credential however it is written: `CONNECT_TOKEN=…`, `"connectToken": "…"`, `password: …`,
+/// `?token=…`, `x-intentic-connect: …`.
+priv fn sensitive_name(name: str) -> bool {
+    if ic.logfile.sensitive_env_name(name) || header_like(name) { return true }
+    if ["Token", "Secret", "Password", "Key"].any({ suffix => name.ends_with(suffix) }) { return true }
+    let lower = name.ascii_lower_str()
+    [
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "apikey",
+        "api-key",
+        "x-api-key",
+        "x-intentic-connect",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+    ].any({ whole => whole == lower })
+}
+
+/// Header names whose whole value, to the end of the line, is the credential (`Authorization: Basic …`).
+priv fn header_like(name: str) -> bool {
+    let lower = name.ascii_lower_str()
+    ["authorization", "proxy-authorization", "cookie", "set-cookie"].any({ header => header == lower })
+}
+
+priv fn assignments(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out = ""
+    let copied = 0u64
+    let at = 0u64
+    while at < bytes.len() {
+        if bytes[at] == '=' || bytes[at] == ':' {
+            let name = name_before(text, at)
+            if name.len() > 0 && sensitive_name(name) {
+                let (from, to) = value_span(bytes, at + 1, header_like(name))
+                if to > from {
+                    out.push(text[copied..from])
+                    out.push(REDACTED)
+                    copied = to
+                    at = to
+                    continue
+                }
+            }
+        }
+        at += 1
+    }
+    out.push(text[copied..])
+    out
+}
+
+/// The name a `=` or `:` at `at` assigns to, past a closing quote (escaped or not).
+priv fn name_before(text: str, at: u64) -> str {
+    let bytes = std.bytes.of_str(text)
+    let end = at
+    if end > 0 && is_quote(bytes[end - 1]) {
+        end -= 1
+        if end > 0 && bytes[end - 1] == '\\' { end -= 1 }
+    }
+    let start = end
+    while start > 0 && is_host_char(bytes[start - 1]) { start -= 1 }
+    text[start..end].clone()
+}
+
+/// The value after a separator: a quoted one to its closing quote, else to the end of the word (or the line, for a
+/// header). Spaces after the separator are skipped.
+priv fn value_span(bytes: [u8], after: u64, to_line_end: bool) -> (u64, u64) {
+    let at = after
+    while at < bytes.len() && bytes[at] == ' ' { at += 1 }
+    if at + 1 < bytes.len() && bytes[at] == '\\' && is_quote(bytes[at + 1]) { at += 1 }
+    if at < bytes.len() && is_quote(bytes[at]) {
+        let to = at + 1
+        while to < bytes.len() && bytes[to] != '\\' && bytes[to] != '\n' && bytes[to] != bytes[at] { to += 1 }
+        return (at + 1, to)
+    }
+    let to = at
+    while to < bytes.len() && !ends_value(bytes[to], to_line_end) { to += 1 }
+    (at, to)
+}
+
+priv fn ends_value(b: u8, to_line_end: bool) -> bool {
+    if b == '\n' || b == '\r' { return true }
+    if to_line_end { return false }
+    b == ' ' || b == '\t' || b == '\x0c' || is_quote(b) || b == ',' || b == ';' || b == '&' || b == '}' || b == ')'
+        || b == ']'
+}
+
+priv fn is_bearer_char(b: u8) -> bool { is_path_name_char(b) || b == '~' || b == '+' || b == '/' || b == '=' }
+
+/// `Bearer <value>`, in any case.
+priv fn bearer(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out = ""
+    let copied = 0u64
+    let at = 0u64
+    while at + 7 <= bytes.len() {
+        let word = same_letters(bytes[at..at + 6], b"bearer") && (at == 0 || !is_word_char(bytes[at - 1]))
+        if !word || bytes[at + 6] != ' ' {
+            at += 1
+            continue
+        }
+        let from = at + 7
+        let to = from
+        while to < bytes.len() && is_bearer_char(bytes[to]) { to += 1 }
+        if to - from >= 8 {
+            out.push(text[copied..from])
+            out.push(REDACTED)
+            copied = to
+        }
+        at = to
+    }
+    out.push(text[copied..])
+    out
+}
+
+/// The prefixes providers give their keys.
+const KEY_PREFIXES: [str; 11] =
+    ["sk-", "sk_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxb-", "xoxp-"]
+
+/// A word that is a credential: a provider-prefixed key, or a long string whose mix of characters is a random one's (a
+/// connect token is 22 base62 characters, a pair token 43 base64url). A CamelCase name has too few capitals and a hex
+/// digest none, so both stay.
+priv fn credential(run: str) -> Option<str> {
+    let upper = 0u64
+    let lower = 0u64
+    let digit = 0u64
+    for b in std.bytes.of_str(run) {
+        if b >= 'A' && b <= 'Z' { upper += 1 } else if b >= 'a' && b <= 'z' { lower += 1 } else if std.text.is_ascii_digit(b) {
+            digit += 1
+        }
+    }
+    let prefixed = KEY_PREFIXES.any({ prefix => run.len() >= prefix.len() + 8 && run.starts_with(prefix) })
+    let random = run.len() >= 20 && upper > 0 && lower > 0 && (digit > 0 || upper * 4 >= run.len())
+    if prefixed || random { .Some(REDACTED.clone()) } else { .None }
+}
+
+/// `text` without the bytes `is_end` accepts at its end.
+priv fn trim_end_of(text: str, is_end: (u8) -> bool) -> str {
+    let bytes = std.bytes.of_str(text)
+    let end = bytes.len()
+    while end > 0 && is_end(bytes[end - 1]) { end -= 1 }
+    text[..end].clone()
+}
+
+/// `local@domain.tld`, with any trailing full stop kept outside it.
+priv fn email(run: str) -> Option<str> {
+    let trimmed = trim_end_of(run, { b => b == '.' || b == '-' })
+    let .Ok(halves) = try trimmed.split_once("@") else { return .None }
+    let .Ok(dot) = try halves.after.rfind(".") else { return .None }
+    let tld = halves.after[dot + 1..].clone()
+    let letters = std.bytes.of_str(tld).all({ b => std.text.is_ascii_alpha(b) })
+    let valid = halves.before.len() > 0 && !halves.after.contains("@") && tld.len() >= 2 && letters
+    if valid { .Some("<email>${run[trimmed.len()..]}") } else { .None }
+}
+
+priv fn is_alphanumeric_beside(b: Option<u8>) -> bool { if b is .Some(c) { std.text.is_ascii_alnum(c) } else { false } }
+
+/// A dotted IPv4 address standing as its own word, but not loopback or the unspecified address.
+priv fn ipv4(before: Option<u8>, run: str, after: Option<u8>) -> Option<str> {
+    let trimmed = trim_end_of(run, { b => b == '.' })
+    let parts = trimmed.split(".")
+    let address = parts.len() == 4
+        && parts.all({ part => part.len() >= 1 && part.len() <= 3 && (part.parse_u64() ?? 256) <= 255 })
+    let quiet = trimmed.starts_with("127.") || trimmed == "0.0.0.0"
+    if address && !quiet && !is_alphanumeric_beside(before) && !is_alphanumeric_beside(after) {
+        .Some("<ip>${run[trimmed.len()..]}")
+    } else {
+        .None
+    }
+}
+
+priv fn is_word_beside(b: Option<u8>) -> bool { if b is .Some(c) { is_word_char(c) } else { false } }
+
+/// An IPv6 address standing as its own word: eight groups, or a `::` and at least two groups (so `::1` and `::` stay,
+/// and a clock's `12:34:56` is not one).
+priv fn ipv6(before: Option<u8>, run: str, after: Option<u8>) -> Option<str> {
+    let trimmed = if run.ends_with("::") { run.clone() } else { trim_end_of(run, { b => b == ':' }) }
+    let groups = trimmed.split(":")
+    let named = 0u64
+    let short = true
+    for group in groups {
+        if group.len() > 0 { named += 1 }
+        if group.len() > 4 { short = false }
+    }
+    let shaped = short && (if trimmed.contains("::") { named >= 2 } else { groups.len() == 8 && named == 8 })
+    if shaped && !is_word_beside(before) && !is_word_beside(after) { .Some("<ip>${run[trimmed.len()..]}") } else { .None }
+}

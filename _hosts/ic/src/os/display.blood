@@ -1,0 +1,258 @@
+/// `ic os display`: THE SCREENS, THEIR RESOLUTION AND HOW BIG EVERYTHING IS DRAWN. Read from sway's `get_outputs` (the
+/// shape sway 1.10 answers), changed with sway's `output` command, and kept in /etc/intentic/sway.d/50-display.conf so
+/// the next session starts the same way: one `output <name> mode … scale …` line per screen this has set, which this
+/// verb rewrites and nothing else does. A screen is named by its connector (`HDMI-A-1`): the one plugged into the same
+/// socket keeps what was set for it. Desktop edition only ([[ic.os.sway]]).
+namespace ic.os.display
+
+/// The file the settings are kept in, under the session's settings folder.
+fn config_path(paths: ic.os.Paths) -> str { ic.files.join(ic.os.sway.settings_dir(paths), "50-display.conf") }
+
+/// What heads the file: who writes it, so a person reading it knows not to.
+const CONFIG_HEAD: str = """
+    # Written by `ic os display set` (System settings, Displays): each screen's resolution and size.
+    # Changed from there; a line edited by hand is replaced the next time its screen is set.
+    """
+
+/// A mode: pixels across and down, and the refresh rate in millihertz, as sway counts it.
+@derive(Copy, Eq, Show)
+struct Mode {
+    width: u32
+    height: u32
+    millihertz: u32
+}
+
+priv fn whole_u32(n: Option<u64>) -> Option<u32> {
+    let whole = n?
+    if whole > 0xffff_ffff { .None } else { .Some(whole.to_u32()) }
+}
+
+fn mode_in(value: std.json.Value) -> Option<Mode> {
+    .Some(Mode {
+        width: whole_u32(ic.json.count(value, "/width"))?,
+        height: whole_u32(ic.json.count(value, "/height"))?,
+        millihertz: whole_u32(.Some(ic.json.count(value, "/refresh") ?? 0))?,
+    })
+}
+
+priv fn Mode.value(mode: Mode) -> std.json.Value {
+    ic.json.object([
+        ("height", ic.json.num(mode.height.to_u64())),
+        ("refresh", ic.os.sway.number(mode.millihertz.to_f64() / 1000.0)),
+        ("width", ic.json.num(mode.width.to_u64())),
+    ])
+}
+
+/// As sway's `output … mode` takes it: `1920x1080@59.940Hz`.
+fn Mode.sway(mode: Mode) -> str {
+    let part = ic.util.zeros((mode.millihertz % 1000).to_u64(), 3)
+    "${mode.width}x${mode.height}@${mode.millihertz / 1000}.${part}Hz"
+}
+
+/// A mode a person asks for: the size, and the rate in millihertz when they gave one.
+@derive(Copy, Eq, Show)
+struct Asked {
+    width: u32
+    height: u32
+    millihertz: Option<u32> = .None
+}
+
+/// A mode as a person types it: `1920x1080@60`, `1920x1080@59.94`, `1920x1080`.
+fn asked_in(typed: str) -> Option<Asked> {
+    let text = ic.util.trimmed(typed)
+    while text.ends_with("Hz") { text = text[..text.len() - 2].clone() }
+    let at: Option<u64> = try text.find("@")
+    let size = text[..at ?? text.len()].clone()
+    let x = (try size.find("x")).ok()?
+    let width = whole_u32(ic.util.number(size[..x]))?
+    let height = whole_u32(ic.util.number(size[x + 1..]))?
+    let .Some(from) = at else { return .Some(Asked { width, height }) }
+    let .Ok(hz) = try std.num.parse_f64(text[from + 1..]) else { return .None }
+    if !(hz >= 1.0 && hz <= 1000.0) { return .None }
+    .Some(Asked { width, height, millihertz: .Some((hz * 1000.0).round().to_u32()) })
+}
+
+/// The screen's own mode closest to what was asked: the same size, and the rate within half a hertz (60 is 59.94 on
+/// many screens), or the fastest rate of that size when none was given.
+fn pick_mode(modes: [Mode], asked: Asked) -> Option<Mode> {
+    let best: Option<Mode> = .None
+    for mode in modes {
+        if mode.width != asked.width || mode.height != asked.height { continue }
+        let better = match asked.millihertz {
+            .None => !(best is .Some(b) && b.millihertz > mode.millihertz),
+            .Some(rate) => apart(mode.millihertz, rate) <= 500
+                && !(best is .Some(b) && apart(b.millihertz, rate) <= apart(mode.millihertz, rate)),
+        }
+        if better { best = .Some(mode) }
+    }
+    best
+}
+
+priv fn apart(a: u32, b: u32) -> u32 { if a > b { a - b } else { b - a } }
+
+/// A screen's modes, each once (sway lists one per picture aspect ratio).
+fn modes_of(output: std.json.Value) -> Vec<Mode> {
+    let modes: Vec<Mode> = []
+    for value in ic.json.list(output, "/modes") {
+        if mode_in(value) is .Some(mode) && !modes.contains(mode) { modes.push(mode) }
+    }
+    modes
+}
+
+/// What a screen says it is, or null where sway has nothing better than `Unknown`.
+priv fn named(output: std.json.Value, path: str) -> std.json.Value {
+    let text = (ic.json.text(output, path) ?? "").trim()
+    if text.is_empty() || text == "Unknown" { .Null } else { ic.json.str(text) }
+}
+
+/// `ic os display list --json` from sway's `get_outputs`.
+fn list_value(outputs: std.json.Value) -> std.json.Value {
+    let screens: Vec<std.json.Value> = []
+    for output in ic.json.list(outputs, "") {
+        if ic.json.flag(output, "/non_desktop") == .Some(true) { continue }
+        let enabled = ic.json.flag(output, "/active") == .Some(true)
+        let current: std.json.Value = .Null
+        let scale: std.json.Value = .Null
+        if enabled {
+            if ic.json.find(output, "/current_mode") is .Some(value) && mode_in(value) is .Some(mode) && mode.width > 0 {
+                current = mode.value()
+            }
+            if ic.json.number(output, "/scale") is .Some(n) { scale = ic.os.sway.number(n) }
+        }
+        let modes = [mode.value() for mode in modes_of(output)]
+        screens.push(ic.json.object([
+            ("current", current),
+            ("enabled", ic.json.bool(enabled)),
+            ("make", named(output, "/make")),
+            ("model", named(output, "/model")),
+            ("modes", ic.json.items(modes)),
+            ("name", ic.json.str(ic.json.text(output, "/name") ?? "")),
+            ("scale", scale),
+        ]))
+    }
+    ic.json.object([("outputs", ic.json.items(screens))])
+}
+
+/// A scale ic sets: between half and four times.
+fn is_scale(scale: f64) -> bool { scale >= 0.5 && scale <= 4.0 }
+
+/// The scale as sway and the file spell it: `1.5`, `2`.
+fn scale_word(scale: f64) -> str { jsonx.encode(ic.os.sway.number(scale)) }
+
+/// The settings file with this screen's line made to say `mode` and `scale` (each kept from the line it had when not
+/// given), every other screen's line as it was.
+fn config_with(existing: str, name: str, mode: Option<Mode>, scale: Option<f64>) -> str {
+    let kept_mode: Option<str> = .None
+    let kept_scale: Option<str> = .None
+    let lines: Vec<str> = []
+    for line in existing.lines() {
+        let words = line.split_whitespace()
+        if words.is_empty() || words[0].starts_with("#") { continue }
+        if words.len() < 2 || words[0] != "output" || words[1] != name {
+            lines.push(line.trim_end())
+            continue
+        }
+        for i in 3..words.len() {
+            if words[i - 1] == "mode" { kept_mode = .Some(words[i].clone()) }
+            if words[i - 1] == "scale" { kept_scale = .Some(words[i].clone()) }
+        }
+    }
+    if mode is .Some(given) { kept_mode = .Some(given.sway()) }
+    if scale is .Some(given) { kept_scale = .Some(scale_word(given)) }
+    lines.push("output $name${setting("mode", kept_mode)}${setting("scale", kept_scale)}")
+    lines.sort()
+    "$CONFIG_HEAD\n${std.text.join(lines, "\n")}\n"
+}
+
+/// ` <name> <value>`, as a line of sway's has it, or nothing.
+priv fn setting(name: str, value: Option<str>) -> str { if value is .Some(v) { " $name $v" } else { "" } }
+
+/// A screen's connector name as ic takes it.
+fn is_output_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    let bytes = std.bytes.of_str(name)
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if !(std.text.is_ascii_alnum(b) || (i > 0 && (b == '-' || b == '_' || b == '.'))) { return false }
+    }
+    true
+}
+
+/// What a screen shows, for a person: `2256x1504 at 59.999 Hz, scale 1.5`.
+priv fn shows(screen: std.json.Value) -> str {
+    let .Some(current) = ic.json.find(screen, "/current") else { return "off" }
+    if current is .Null { return "off" }
+    let scale = if ic.json.number(screen, "/scale") is .Some(n) { scale_word(n) } else { "1" }
+    "${said(current, "/width")}x${said(current, "/height")} at ${said(current, "/refresh")} Hz, scale $scale"
+}
+
+/// What is at `path`, as JSON spells it.
+priv fn said(v: std.json.Value, path: str) -> str {
+    if ic.json.find(v, path) is .Some(found) { jsonx.encode(found) } else { "null" }
+}
+
+/// `ic os display list [--json]`.
+pub fn list(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let screens = list_value(ic.os.sway.get(ic.os.sway.require_socket()?, "get_outputs")?)
+    if json {
+        ic.os.emit_json(screens)
+        return
+    }
+    ic.ui.Screen.report("Screens", .None)
+    let fields: Vec<(str, str)> = []
+    for screen in ic.json.list(screens, "/outputs") {
+        let what: Vec<str> = []
+        for path in ["/make", "/model"] { if ic.json.text(screen, path) is .Some(text) { what.push(text) } }
+        let shown = shows(screen)
+        let said = if what.is_empty() { shown } else { "${std.text.join(what, " ")}: $shown" }
+        fields.push((ic.json.text(screen, "/name") ?? "", said))
+    }
+    ic.ui.Screen.fields(fields)
+}
+
+/// A number as a person typed it, whole ones without a fraction.
+priv fn plain(n: f64) -> str {
+    let text = "$n"
+    if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text }
+}
+
+/// `ic os display set <output> [--mode WxH@Hz] [--scale N]`: checked against what the screen offers, kept in the
+/// settings file, then shown at once.
+pub fn set(name: str, mode: Option<str>, scale: Option<f64>) needs { ic.Device } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    if !is_output_name(name) {
+        fail ic.Fail { said: "${std.text.fmt_quoted(name)} is not a screen's name (ic os display list)." }
+    }
+    if mode is .None && scale is .None {
+        fail ic.Fail { said: "Say what to change: --mode WxH@Hz, --scale, or both." }
+    }
+    if scale is .Some(n) && !is_scale(n) {
+        fail ic.Fail { said: "A scale is between 0.5 and 4 (1 is actual size, 2 twice as big), not ${plain(n)}." }
+    }
+    let socket = ic.os.sway.require_socket()?
+    let there = ic.json.list(ic.os.sway.get(socket, "get_outputs")?, "")
+        .filter({ output => (ic.json.text(output, "/name") ?? "") == name })
+    if there.is_empty() {
+        let missing = "There is no screen called $name on this machine."
+        fail ic.Fail { said: ic.ui.explain(missing, .None, .Some("ic os display list")) }
+    }
+    let picked: Option<Mode> = .None
+    if mode is .Some(typed) {
+        let .Some(asked) = asked_in(typed) else {
+            fail ic.Fail { said: "${std.text.fmt_quoted(typed)} is not a mode: write it like 1920x1080@60." }
+        }
+        picked = pick_mode(modes_of(there[0]), asked)
+        if picked is .None {
+            let fix = "ic os display list (each screen's modes are under `modes`)"
+            fail ic.Fail { said: ic.ui.explain("$name does not offer $typed.", .None, .Some(fix)) }
+        }
+    }
+    let path = config_path(ic.os.Paths.here())
+    ic.os.changing(path, { => .Some(config_with(ic.files.text(path) ?? "", name, picked, scale)) })?
+    let now_mode: Option<str> = if picked is .Some(chosen) { .Some(chosen.sway()) } else { .None }
+    let now_scale: Option<str> = if scale is .Some(n) { .Some(scale_word(n)) } else { .None }
+    ic.os.sway.command(socket, ["output $name${setting("mode", now_mode)}${setting("scale", now_scale)}"])?
+    ic.ui.Screen.done("$name is set, now and at every start.")
+}

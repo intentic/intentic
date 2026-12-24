@@ -1,0 +1,36 @@
+/// The account's picture, the platform's `user.image`, which the app's avatars draw (the web's `Avatar.vue`). A picture uploaded in the
+/// web's settings is a data URL its cropper saved (WebP, 128 px). A Google account's is the address of its photo, read here with no
+/// credential, as the web's `<img referrerpolicy="no-referrer">` reads it. The picture is kept with where it came from, so the session
+/// says it as the core starts, and an unchanged address is not read again.
+namespace mobile.picture
+
+/// What a data URL is kept as having come from: the picture is in it, so there is nothing to read again.
+pub const FROM_DATA: str = "data:"
+
+/// The most of a photo read. Google's are a few kilobytes; anything past this is not an avatar.
+pub const MOST: u64 = 1024 * 1024
+
+@derive(jsonx.Json, Eq)
+pub struct Kept {
+    /// The `user.image` it was read from: an address, or [[FROM_DATA]].
+    pub from: str
+    /// Its bytes, in base64.
+    pub data: str
+}
+
+/// Where `user.image` says the picture is.
+@derive(Eq, Show)
+pub enum Source {
+    Nowhere
+    /// In a data URL: its bytes in base64, or `None` for one the app cannot draw (an SVG).
+    Data(Option<str>)
+    Address(str)
+}
+
+pub fn source(image: Option<str>) -> Source {
+    let .Some(image) = image else { return .Nowhere }
+    let said = mobile.conversation.trimmed(image)
+    if said.starts_with(FROM_DATA) { return .Data(mobile.logo.picture(said)) }
+    let parts = std.url.parse_view(said) catch { std.Malformed => return .Nowhere }
+    if std.text.eq_ignore_ascii_case(parts.scheme, "https") && parts.host.len() > 0 { .Address(said.to_owned()) } else { .Nowhere }
+}

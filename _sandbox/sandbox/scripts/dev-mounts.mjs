@@ -20,7 +20,7 @@ const push = (hostPath, containerPath, mode = "") => {
 push(REPO_ROOT, DEV_CHECKOUT, ":ro");
 
 push(join(REPO_ROOT, "_sandbox/sandbox/dist"), `${SANDBOX_ROOT}/dist`);
-// netd as build-netd.sh last built it on the image's own Debian release. Its directory, not the file: a rebuild
+// netd as build-netd.sh last built it. Its directory, not the file: a rebuild
 // replaces the file, and a single-file bind mount would keep serving the replaced one.
 push(join(REPO_ROOT, ".image-out/netd"), `${SANDBOX_ROOT}/netd`);
 

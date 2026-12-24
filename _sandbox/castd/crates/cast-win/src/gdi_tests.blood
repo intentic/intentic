@@ -1,0 +1,173 @@
+namespace cast.win.gdi
+
+/// The shim's side of GDI, as a test has it.
+pub shareable service Shots.Hand {
+    /// What was asked of the thread since this was last asked.
+    fn told() -> str;
+    /// The next readings: how many in a row failed, and which tiles changed.
+    fn reads(failures: u32, changed: [u64]);
+    fn dies();
+    fn points(icon: Icon);
+    /// Whether duplication would work.
+    fn offers(works: bool);
+}
+
+struct Props {
+    told: Vec<str> = []
+    shot: Shot = Shot { failures: 0, is_dead: 0, changed: 0 }
+    tiles: Vec<u64> = []
+    icon: Option<Icon> = Option.None
+    works: bool = false
+}
+
+fn props() -> std.sync.Mutex<Props> { std.sync.Mutex.new<Props>(Props {}) }
+
+pub layer Shots.Staged: Shots, Shots.Hand {
+    let p: std.sync.Mutex<Props> = props()
+    fn open(at: cast.win.place.Geometry, every: u32, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed } {
+        p.with({ mut p => p.told.push("read ${at.width}x${at.height} at ${at.left},${at.top}") })
+        3
+    }
+    fn take(id: u64, mut tiles: [u8]) -> Shot {
+        for i in 0..tiles.len() { tiles[i] = 0 }
+        p.with({ mut p =>
+            for t in p.tiles { if t < tiles.len() { tiles[t] = 1 } }
+            let shot: Shot = p.shot
+            p.tiles = []
+            p.shot = Shot { changed: 0, ..shot }
+            shot
+        })
+    }
+    fn rows(id: u64, y0: u32, y1: u32, mut out: [u8]) -> bool {
+        for i in 0..out.len() { out[i] = 90 }
+        p.with({ mut p => p.told.push("rows $y0..$y1") })
+        true
+    }
+    fn pointer(id: u64) -> Option<Icon> { p.with({ mut p => p.icon.take() }) }
+    fn bitmap(id: u64, is_mask: bool, mut out: [u8]) -> bool {
+        // A colour picture that is opaque everywhere, with an empty mask.
+        for i in 0..out.len() { out[i] = if is_mask { 0 } else { 255 } }
+        true
+    }
+    fn move_to(id: u64, left: i32, top: i32) { p.with({ mut p => p.told.push("move $left,$top") }) }
+    fn close(id: u64) { p.with({ mut p => p.told.push("stop") }) }
+    fn can_duplicate(luid: i64, gdi: str) -> bool {
+        p.with({ mut p =>
+            p.told.push("try $gdi on $luid")
+            p.works
+        })
+    }
+    fn told() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p.told, mut all) })
+        std.text.join(all, ", ")
+    }
+    fn reads(failures: u32, changed: [u64]) {
+        p.with({ mut p =>
+            p.shot = Shot { failures, is_dead: 0, changed: changed.len().to_u32() }
+            p.tiles = changed.to_vec()
+        })
+    }
+    fn dies() { p.with({ mut p => p.shot = Shot { failures: 0, is_dead: 1, changed: 0 } }) }
+    fn points(icon: Icon) { p.with({ mut p => p.icon = .Some(icon) }) }
+    fn offers(works: bool) { p.with({ mut p => p.works = works }) }
+}
+
+fn read_by_gdi(retries: bool) -> Reader
+    needs { Shots, cast.win.displays.Displays, std.sys.Clock } fails { cast.win.bell.Failed } {
+    Reader.open(cast.win.displays.all()[0], "GDI, as asked", retries, cast.win.duplicate.Pointer.new(),
+        cast.win.bell.Bell { port: 1, socket: 1 })?
+}
+
+fn after(mut r: Reader, ms: u64) -> str
+    needs {
+        Shots, cast.win.session.Desk, cast.win.placeholder.Painter, std.sys.Clock, std.sys.Clock.TestControl, std.Log,
+    } {
+    std.sys.Clock.Test.advance(std.time.nanos(ms * MS))
+    let news: Vec<cast.win.duplicate.News> = []
+    r.step(mut news)
+    std.text.join([cast.win.duplicate.in_short(n) for n in news], ", ")
+}
+
+test "GDI's changed tiles are the damage, and its picture is read where it is asked for" {
+    provide { cast.win.duplicate.Windows.Staged, Shots.Staged, std.sys.Clock.Test, std.Log.Null } {
+        cast.win.duplicate.Stage.Hand.size(301, 200)
+        let r: Reader = read_by_gdi(true)?
+        assert Shots.Hand.told() == "read 300x200 at 0,0" && (r.width, r.height) == (300, 200)
+        assert after(mut r, 1) == ""
+        Shots.Hand.reads(0, [0, 1, 5])
+        assert after(mut r, 1) == "rects 2" && after(mut r, 1) == ""
+        r.grab(64, 900)
+        assert Shots.Hand.told() == "rows 64..200"
+        assert r.picture[300 * 4 * 64 - 1] == 0 && r.picture[300 * 4 * 64] == 90
+        r.grab(200, 200)
+        let status: cast.win.session.CaptureStatus = r.status()
+        assert status.via == "gdi" && status.reason == .Some("GDI, as asked") && Shots.Hand.told() == ""
+        Shots.Hand.dies()
+        assert after(mut r, 1) == "gone: GDI: no surface to capture into"
+        let _ = (move r).close()
+        assert Shots.Hand.told() == "stop"
+    }
+}
+
+test "a screen GDI may not read shows why, for as long as that lasts" {
+    provide { cast.win.duplicate.Windows.Staged, Shots.Staged, std.sys.Clock.Test, std.Log.Null } {
+        let r: Reader = read_by_gdi(false)?
+        let at_the_desk: cast.win.session.State = cast.win.duplicate.at_the_desk()
+        cast.win.duplicate.Stage.Hand.session(cast.win.session.State { input_desktop: .None, ..at_the_desk.clone() })
+        Shots.Hand.reads(1, [])
+        assert after(mut r, 1) == "" && after(mut r, 299) == ""
+        assert after(mut r, 2) == "cursor none, at -1,-1, rects 1, placeholder Blocked.SecureDesktop"
+        // The picture is the placeholder, and no reading writes over it.
+        let _ = Shots.Hand.told()
+        r.grab(0, 100)
+        assert Shots.Hand.told() == ""
+        // Longer than the Rust version kept the screen open for, and another reason is told.
+        for _i in 0..20u32 { assert after(mut r, 1000) == "" }
+        cast.win.duplicate.Stage.Hand.session(cast.win.session.State { console: 2, ..at_the_desk.clone() })
+        assert after(mut r, 1) == "cursor none, at -1,-1, rects 1, placeholder Blocked.NotOnScreen"
+        cast.win.duplicate.Stage.Hand.session(at_the_desk)
+        Shots.Hand.reads(0, [0])
+        assert after(mut r, 1) == "gdi, rects 1"
+        // A display that is off reads as black, which is said too.
+        cast.win.duplicate.Stage.Hand.session(cast.win.session.State { display: .Off, ..at_the_desk.clone() })
+        assert after(mut r, 5000) == "gdi Blocked.DisplayOff" && after(mut r, 5000) == ""
+        cast.win.duplicate.Stage.Hand.session(at_the_desk)
+        assert after(mut r, 5000) == "gdi"
+        assert !Shots.Hand.told().contains("try")
+    }
+}
+
+test "duplication is tried every five seconds, and GDI is left once it works" {
+    provide { cast.win.duplicate.Windows.Staged, Shots.Staged, std.sys.Clock.Test, std.Log.Null } {
+        let r: Reader = read_by_gdi(true)?
+        let _ = Shots.Hand.told()
+        for _i in 0..9u32 { assert after(mut r, 1000) == "" }
+        assert Shots.Hand.told() == "try A on 7"
+        Shots.Hand.offers(true)
+        assert after(mut r, 1000) == "rebuild"
+    }
+}
+
+test "the pointer is told while it is on the monitor" {
+    provide { cast.win.duplicate.Windows.Staged, Shots.Staged, std.sys.Clock.Test, std.Log.Null } {
+        cast.win.duplicate.Stage.Hand.arrange(-1920, 10)
+        let r: Reader = read_by_gdi(true)?
+        assert Shots.Hand.told() == "read 1920x1080 at -1920,10"
+        let icon: Icon = Icon {
+            is_visible: 1, x: -1900, y: 15, css: 2, is_new: 1, hot_x: 1, hot_y: 1, color_w: 4, color_h: 4, mask_w: 4,
+            mask_h: 4,
+        }
+        Shots.Hand.points(icon)
+        assert after(mut r, 1) == "at 20,5, cursor text"
+        Shots.Hand.points(Icon { x: 5, is_new: 0, ..icon })
+        assert after(mut r, 1) == "at -1,-1, cursor none"
+        r.move_to(0, 0)
+        assert Shots.Hand.told() == "move 0,0"
+        Shots.Hand.points(Icon { x: 5, is_new: 0, ..icon })
+        assert after(mut r, 1) == "at 5,15, cursor text"
+        // A size no pointer has is not read.
+        Shots.Hand.points(Icon { x: 5, color_w: 40_000, color_h: 40_000, mask_w: 0, ..icon })
+        assert after(mut r, 1) == "at 5,15"
+    }
+}

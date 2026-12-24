@@ -14,13 +14,13 @@ import { KEYRING_SIG_PQ_RE } from "../../schemas/keyring.js";
    a domain of its own so a keyring grant can never be read as this one, or this one as a keyring grant. The grant names
    the command by its SHA-256 alone; the service also holds the PowerShell invocation around it to the one the machine
    agent makes, so nothing else rides on it. One use (its nonce), five minutes at most. intentic-remoted's
-   `src/service/admin.rs` verifies exactly these bytes.
+   `src/service/admin.blood` verifies exactly these bytes.
 
    (2026-12-01) Every grant also carries the sandbox's hsig/1 signature over the same payload (`sigPq`, Ed25519 and
    ML-DSA-87 under the domain `admin-run-grant`), by the signing pair's post-quantum half (`signPq` at GET /keyring/keys).
    A service from before ignores the field (its envelope reads only `payload` and `sig`). One installed with that key
    pinned too (`--trust-pq`) refuses a grant whose `sigPq` is missing or does not verify: the no-downgrade rule of
-   policy/keyring-seal.ts, kept in admin.rs `verify_grant` and in `adminGrantHolds` below. */
+   policy/keyring-seal.ts, kept in admin.blood `verify_grant` and in `adminGrantHolds` below. */
 
 export const ADMIN_GRANT_DOMAIN = "intentic-admin-run/grant/v1\0";
 // The hsig/1 domain of a grant's `sigPq`.

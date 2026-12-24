@@ -1,0 +1,342 @@
+/// The board's cards from the daemon's agent roster: the web board's lanes, unread rule and family fold (`wire/lanes.blood`), newest
+/// activity first, archived agents left off; and each card's face as the web's phone card draws it: the word in its corner
+/// (the daemon's `board.why`, or `agentStatus-chips.ts`'s for news), its ring (`agentStatus-lanes.ts` `tileRim`), its failure, and
+/// what its long press may offer (`cardMenu.ts`, `cardSwipe.ts`).
+namespace mobile.board
+
+/// The live board: archived agents left off, children folded into their host's tray, newest activity first (a card its children
+/// lifted into Attention by their newest call). `me` is the signed-in address, for the reactions it wears.
+pub fn cards(agents: [mobile.wire.AgentSummary], me: Option<str>) -> Vec<mobile.bridge.BoardCard> {
+    let live = [agent.clone() for agent in agents if agent.archived_at is .None]
+    let folded = mobile.wire.fold(live)
+    let ordered: Vec<(i64, mobile.bridge.BoardCard)> = []
+    for agent in live {
+        let called = folded.called_at.get_cloned(agent.id) ?? agent.updated_at.at
+        ordered.push((std.num.max(called, agent.updated_at.at), card(agent, live, folded, me)))
+    }
+    ordered.sort_by { a, b => b.0.cmp(a.0) }
+    let found: Vec<mobile.bridge.BoardCard> = []
+    for (_, one) in move ordered { found.push(one) }
+    found
+}
+
+/// The archive's cards: no family lifts, nothing calls, every press but Restore withheld.
+pub fn archived(agents: [mobile.wire.AgentSummary], me: Option<str>) -> Vec<mobile.bridge.BoardCard> {
+    let folded: mobile.wire.Fold = std.Default.default<mobile.wire.Fold>()
+    let found = [card(agent, agents, folded, me) for agent in agents]
+    // Whole milliseconds, which is what they came as.
+    found.sort_by { a, b => filed_at(b).cmp(filed_at(a)) }
+    found
+}
+
+priv fn filed_at(card: mobile.bridge.BoardCard) -> i64 { (card.archived_at ?? card.updated_at).to_i64() }
+
+priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], folded: mobile.wire.Fold, me: Option<str>) -> mobile.bridge.BoardCard {
+    let own_lane = agent.lane()
+    // The children calling the reader through this card, the newest call first.
+    let calls: u32 = 0
+    let newest: Option<i64> = .None
+    let their_word: mobile.bridge.Standing = .NeedsYou
+    for child in all {
+        if !folded.calls.contains(child.id) || folded.host.get_cloned(child.id) != .Some(agent.id.clone()) { continue }
+        calls += 1
+        if newest is .Some(at) && at >= child.updated_at.at { continue }
+        newest = .Some(child.updated_at.at)
+        their_word = reason(child) ?? .NeedsYou
+    }
+    let own = reason(agent)
+    let family = own is .None && calls > 0
+    let broke = land_failure(agent)
+    let standing: Option<mobile.bridge.Standing> = if own is .Some(_) { own } else if family { .Some(their_word) } else { scheduled_or_news(agent) }
+    mobile.bridge.BoardCard {
+        id: agent.id.clone()
+        title: agent.title.clone()
+        lane: board_lane(folded.lane.get_cloned(agent.id) ?? own_lane)
+        status: status_word(agent.status)
+        working: agent.turn_working()
+        unread: agent.unread()
+        model: agent.model.clone()
+        activity: activity(agent)
+        failure: failure(agent)
+        updated_at: agent.updated_at.at.to_f64()
+        parent: agent.parent()
+        checklist_done: match agent.checklist { .Some(list) => .Some(list.done.to_u32()), .None => .None }
+        checklist_total: match agent.checklist { .Some(list) => .Some(list.total.to_u32()), .None => .None }
+        standing
+        family_calls: if family { calls } else { 0 }
+        failure_kind: failure_kind(agent)
+        failure_own: agent.failure_own == .Some(true)
+        land_failure: match broke { .Some(broke) => .Some(broke.0), .None => .None }
+        land_said: match broke { .Some(broke) => broke.1.clone(), .None => .None }
+        ring: ring(agent, own_lane)
+        started_at: if agent.turn_working() { instant(agent.started_at) } else { .None }
+        answered_at: answered_at(agent).at.to_f64()
+        archived_at: instant(agent.archived_at)
+        branch: agent.branch.clone()
+        session_id: agent.session_id.clone()
+        owner: match agent.owner { .Some(owner) => .Some(owner.email.clone()), .None => .None }
+        auto_approve: auto_approve(agent)
+        host: folded.host.get_cloned(agent.id)
+        calls: folded.calls.contains(agent.id)
+        archived: agent.archived_at is .Some(_)
+        can_archive: can_archive(agent)
+        clearable: can_archive(agent) && !agent.turn_in_flight() && agent.next is .None
+        family_going: agent.family_going()
+        watching: agent.awaiting_wake == .Some(true)
+        reactions: reactions(agent, me)
+        tool: match agent.activity { .Some(doing) => doing.tool.clone(), .None => .None }
+        // Filled in from what the core keeps beside the roster (asks, conversations just started).
+        ask: .None
+        diff_files: match agent.diff { .Some(diff) => .Some(diff.files.to_u32()), .None => .None }
+        diff_insertions: match agent.diff { .Some(diff) => .Some(diff.insertions.to_u32()), .None => .None }
+        diff_deletions: match agent.diff { .Some(diff) => .Some(diff.deletions.to_u32()), .None => .None }
+        started_here: .None
+        effort: agent.effort.clone()
+    }
+}
+
+pub fn instant(at: Option<mobile.wire.Millis>) -> Option<f64> { match at { .Some(at) => .Some(at.at.to_f64()), .None => .None } }
+
+pub fn auto_approve(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.AutoApproveMark> {
+    match agent.auto_approve {
+        .Some(.Own) => .Some(.Own)
+        .Some(.Inherited) => .Some(.Inherited)
+        _ => .None
+    }
+}
+
+priv fn activity(agent: mobile.wire.AgentSummary) -> Option<str> {
+    let .Some(doing) = agent.activity else { return .None }
+    if doing.todo is .Some(step) { return .Some(step.clone()) }
+    let .Some(tool) = doing.tool else { return .None }
+    .Some(if doing.target is .Some(target) { "$tool $target" } else { tool.clone() })
+}
+
+priv fn answered_at(agent: mobile.wire.AgentSummary) -> mobile.wire.Millis {
+    if agent.answered_at is .Some(at) { return at }
+    if agent.unfinished is .Some(left) && left.at is .Some(at) { return at }
+    agent.updated_at
+}
+
+priv fn failure(agent: mobile.wire.AgentSummary) -> Option<str> {
+    if limited(agent) || memory_held(agent) { return .None }
+    let .Some(words) = agent.failure else { return .None }
+    let line = first_line(words)
+    // A command of the sandbox's own that failed under the turn: its corner says the turn failed, and the chat's notice holds the
+    // words.
+    if line.is_empty() || line.starts_with("Command failed: ") { .None } else { .Some(line) }
+}
+
+priv fn board_lane(lane: mobile.wire.Lane) -> mobile.bridge.BoardLane {
+    match lane {
+        .Attention => .Attention
+        .Active => .Active
+        .Finished => .Finished
+    }
+}
+
+pub fn status_word(status: mobile.wire.AgentStatus) -> str {
+    match status {
+        .Idle => "idle"
+        .Running => "running"
+        .Awaiting => "awaiting"
+        .Stopping => "stopping"
+        .Dismissing => "dismissing"
+        .Stopped => "stopped"
+        .Resuming => "resuming"
+        .Landing => "landing"
+        .Ready => "ready"
+        .Landed => "landed"
+        .Conflict => "conflict"
+        .Error => "error"
+        .Interrupted => "interrupted"
+        .Other(word) => word.clone()
+    }
+}
+
+priv fn first_line(words: str) -> str {
+    let lines = mobile.conversation.trimmed(words).lines()
+    let .Some(first) = lines.get_view(0) else { return "" }
+    let line = mobile.conversation.trimmed(first)
+    (try line.strip_suffix(".")).ok() ?? line.to_owned()
+}
+
+pub fn reactions(agent: mobile.wire.AgentSummary, me: Option<str>) -> Vec<mobile.bridge.CardReaction> {
+    let found: Vec<mobile.bridge.CardReaction> = []
+    let .Some(all) = agent.reactions else { return found }
+    for reaction in all {
+        if reaction.by.len() == 0 { continue }
+        let mine = false
+        if me is .Some(me) { for by in reaction.by { mine = mine || std.text.eq_ignore_ascii_case(by.email, me) } }
+        found.push(mobile.bridge.CardReaction { emoji: reaction.emoji.clone(), count: reaction.by.len().to_u32(), mine })
+    }
+    found
+}
+
+/// Why the card needs the reader, as its corner says it: the daemon's word for it; absent when nothing calls them.
+priv fn reason(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.Standing> {
+    let .Some(place) = agent.board else { return reason_by_rule(agent) }
+    let .Some(why) = place.why else { return reason_by_rule(agent) }
+    match why {
+        .Limit => .Some(.Limit)
+        .Held => .Some(.Held)
+        .Plan => .Some(.ApprovalNeeded)
+        .Capability => .Some(.SetupNeeded)
+        .Credential => .Some(.ReleaseNeeded)
+        .Question => .Some(.Question)
+        .Permission => .Some(.Permission)
+        .Conflict => .Some(.LandConflict)
+        .Edits => .Some(.Edits)
+        .LeftOpen => .Some(.LeftOpen)
+        .CouldntLand => .Some(.CouldntLand)
+        .NeedsInput => .Some(.NeedsInput)
+        .Failure => .Some(.Failure)
+        .Error => .Some(.Error)
+        .Interrupted => .Some(.Interrupted)
+        .Stopping => .Some(.Stopping)
+        .Stopped => .Some(.Stopped)
+        .WaitingOn => .Some(.WaitingOn)
+        // A later sandbox's reason has no word here, but it calls the reader all the same.
+        .Need | .Other(_) => .Some(.NeedsYou)
+        .Nothing => .None
+    }
+}
+
+/// Which attention flag a card leads with, in the contract's rank, then a land conflict's status.
+priv fn parked(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.Standing> {
+    let ask: view mobile.wire.AgentAttention = agent.attention
+    if ask.plan { return .Some(.ApprovalNeeded) }
+    if ask.capability { return .Some(.SetupNeeded) }
+    if ask.need == .Some(true) { return .Some(.NeedsYou) }
+    if ask.credential { return .Some(.ReleaseNeeded) }
+    if ask.question { return .Some(.Question) }
+    if ask.permission { return .Some(.Permission) }
+    if ask.conflict || agent.status is .Conflict { return .Some(if agent.conflict_is_yours() { .Edits } else { .LandConflict }) }
+    if ask.left_open == .Some(true) { return .Some(.LeftOpen) }
+    .None
+}
+
+/// compat(daemon<1.470.0): BoardPlace.why. A port of the rule such a sandbox leaves to its clients (`models/board/why.ts`), as it
+/// stood when the daemon took it over; it follows no later change of it.
+priv fn reason_by_rule(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.Standing> {
+    if limited(agent) { return .Some(.Limit) }
+    if memory_held(agent) && agent.next is .None { return .Some(.Held) }
+    if parked(agent) is .Some(word) { return .Some(word) }
+    if agent.land_broken() { return .Some(.CouldntLand) }
+    if agent.held_by_prompt() { return .Some(.NeedsInput) }
+    // An ending something carries on names no reason: the card is Active, and its corner says when it goes.
+    let calls = agent.lane() is .Attention
+    if agent.next is .Some(_) && !calls { return .None }
+    if failure_kind(agent) is .Some(_) { return .Some(.Failure) }
+    match agent.status {
+        .Error => .Some(.Error)
+        .Interrupted => .Some(.Interrupted)
+        .Stopping => .Some(.Stopping)
+        .Stopped => .Some(.Stopped)
+        .Awaiting => .Some(.WaitingOn)
+        _ => if calls { .Some(.NeedsYou) } else { .None }
+    }
+}
+
+/// With no reason: that it goes by itself later outranks news (`standingChip`).
+priv fn scheduled_or_news(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.Standing> {
+    if agent.next is .Some(.Send { .. }) || agent.next is .Some(.Land { .. }) { return .Some(.Scheduled) }
+    if !agent.unread() { return .None }
+    .Some(if agent.seen_at is .None { .New } else { .Updated })
+}
+
+/// Which kind of failure a land that broke was, and the sandbox's own sentence for one no kind names. Git's words are in neither:
+/// they are the web's report details. Absent while nothing broke, or once a turn runs again.
+priv fn land_failure(agent: mobile.wire.AgentSummary) -> Option<(mobile.bridge.LandFailed, Option<str>)> {
+    if !agent.land_broken() { return .None }
+    let .Some(broke) = agent.land_failure else { return .None }
+    let said: (mobile.bridge.LandFailed, Option<str>) = (.Said, .Some(broke.reason.clone()))
+    let .Some(code) = broke.code else {
+        // compat(daemon<1.470.0): such a sandbox sends git's own words with no code.
+        return .Some(if broke.reason.starts_with("Command failed: git") { (.GitRefused, .None) } else { said })
+    }
+    match code {
+        "unlinked" => .Some((.LostLink, .None))
+        "forker_exited" => .Some((.ProcessStopped, .None))
+        "too_many_paths" => .Some((.TooManyPaths, .None))
+        "output_limit" => .Some((.OutputLimit, .None))
+        "repo_corrupt" => .Some((.RepoCorrupt, .None))
+        "git_refused" => .Some((.GitRefused, .None))
+        _ => .Some(said)
+    }
+}
+
+/// The tile's ring (`tileRim`): how far the session got, and nothing else.
+priv fn ring(agent: mobile.wire.AgentSummary, lane: mobile.wire.Lane) -> mobile.bridge.Ring {
+    let total: u32 = 0
+    let done: u32 = 0
+    let doing: u32 = 0
+    if agent.checklist is .Some(list) {
+        total = list.total.to_u32()
+        done = std.num.min(list.done.to_u32(), total)
+        doing = std.num.min((list.doing ?? 0.0).to_u32(), total - done)
+    }
+    if lane is .Finished {
+        return mobile.bridge.Ring { segments: std.num.max(total, 1), filled: if total == 0 { 1 } else { done }, active: 0, asking: false, seal: .Closed }
+    }
+    let asking = awaiting_user(agent)
+    let holding = asking || agent.turn_in_flight()
+    if total == 0 { return mobile.bridge.Ring { segments: 1, filled: 0, active: if holding { 1 } else { 0 }, asking, seal: .Open } }
+    if done == total { return mobile.bridge.Ring { segments: total, filled: done, active: 0, asking, seal: if holding { .Active } else { .Open } } }
+    let active: u32 = if holding && doing > 0 { doing } else if asking { 1 } else { 0 }
+    mobile.bridge.Ring { segments: total, filled: done, active, asking, seal: .Open }
+}
+
+/// A spent usage limit: needs a person, but nothing is wrong.
+priv fn limited(agent: mobile.wire.AgentSummary) -> bool { agent.status is .Error && agent.failure_code == .Some("rate_limit") }
+
+/// A message held at the door for memory: nothing ran and nothing failed.
+priv fn memory_held(agent: mobile.wire.AgentSummary) -> bool { agent.status is .Error && agent.failure_code == .Some("sandbox-memory-low") }
+
+priv fn awaiting_user(agent: mobile.wire.AgentSummary) -> bool {
+    let ask: view mobile.wire.AgentAttention = agent.attention
+    ask.plan || ask.question || ask.permission || ask.capability || agent.status is .Awaiting
+}
+
+/// What the board may file away (`canArchive`): not a turn in flight (unless a person is ending it), not one waiting on the reader.
+priv fn can_archive(agent: mobile.wire.AgentSummary) -> bool {
+    agent.archived_at is .None && (!agent.turn_in_flight() || agent.status is .Stopping | .Dismissing) && !awaiting_user(agent)
+}
+
+/// The kind a coded `error` failed with, as the daemon names it; none for any other status, or a kind this build does not know.
+priv fn failure_kind(agent: mobile.wire.AgentSummary) -> Option<mobile.bridge.FailureKind> {
+    if !(agent.status is .Error) { return .None }
+    if agent.failure_kind is .Some(kind) { return kind_named(kind) }
+    let .Some(code) = agent.failure_code else { return .None }
+    kind_of_code(code)
+}
+
+priv fn kind_named(kind: str) -> Option<mobile.bridge.FailureKind> {
+    if kind.is_empty() || kind.byte(0) >= 128 { return .None }
+    // The wire's `signedOut` is the variant's name but for its first letter.
+    let name: str = "${kind[..1].clone().ascii_upper_str()}${kind[1..]}"
+    (try jsonx.from_value<mobile.bridge.FailureKind>(.Str(name))).ok()
+}
+
+/// compat(daemon<1.470.0): AgentSummary.failureKind. The contract's table (`policy/failure-codes.ts`) as it stood then.
+priv fn kind_of_code(code: str) -> Option<mobile.bridge.FailureKind> {
+    match code {
+        "session-not-found" | "turn-cap" | "harness-incomplete" => .Some(.CutShort)
+        "rate_limit" | "trial-exhausted" => .Some(.Limit)
+        "codex-advisory" => .Some(.Advisory)
+        "codex-reauth" | "acp-auth-required" | "claude-reauth" | "claude-token-refused" => .Some(.SignedOut)
+        "key-refused" => .Some(.Key)
+        "claude-not-entitled" | "account-not-entitled" | "account-not-allowed" | "account-not-verified" | "subscription-required" => .Some(.Access)
+        "provider-outage" | "trial-unavailable" => .Some(.Outage)
+        "trial-model-unavailable" | "grok-model-invalid" | "codex-model-invalid" | "model-unavailable" | "model-helper-only" | "endpoint-gone" => .Some(.Model)
+        "unknown-command" => .Some(.Command)
+        "context-window-too-small" | "context-overflow" => .Some(.ContextFull)
+        "effort-invalid" | "request-refused" => .Some(.Settings)
+        "privacy-unshielded" | "privacy-instructions" => .Some(.Privacy)
+        "tools-unenforced" | "agent-domain-refused" | "standby" | "agent-busy" | "sandbox-memory-low" | "workspace-setup" | "workspace-broken" |
+            "sandbox-disk-low" => .Some(.Held)
+        "engine-version-floor" => .Some(.Update)
+        "safeguard-flagged" => .Some(.Flagged)
+        _ => .None
+    }
+}

@@ -1,0 +1,173 @@
+/// Xvfb's own framebuffer. Started with `-shmem`, it keeps each screen as an XWD image in a SysV segment, which castd reads
+/// in place, with no copy at all. After a RandR resize the image's header still describes the size Xvfb started with: the
+/// screen is the top left of it, at the header's stride.
+namespace cast.x11
+
+/// Where the screen's pixels are in a segment.
+priv struct Framebuffer {
+    segment: Segment
+    /// The first pixel's byte, and bytes from one row to the next.
+    offset: u64
+    stride: u64
+}
+
+/// One row of /proc/sysvipc/shm.
+@derive(Copy)
+priv struct SegmentRow {
+    id: i32
+    size: u64
+    /// The process that made it; 0 for one outside this process's namespace.
+    creator: u32
+    /// How many hold it.
+    attached: u64
+}
+
+priv fn segment_rows(table: str) -> Vec<SegmentRow> {
+    let out: Vec<SegmentRow> = []
+    for line in table.lines_views() {
+        // The heading's words are no numbers.
+        let f: Vec<view str> = line.words_views()
+        if f.len() < 7 { continue }
+        let .Some(id) = (try std.num.parse_i32(f[1])).ok() else { continue }
+        let .Some(size) = (try std.num.parse_u64(f[3])).ok() else { continue }
+        let .Some(creator) = (try std.num.parse_u32(f[4])).ok() else { continue }
+        let .Some(attached) = (try std.num.parse_u64(f[6])).ok() else { continue }
+        out.push(SegmentRow { id, size, creator, attached })
+    }
+    out
+}
+
+priv const SEGMENTS: str = "/proc/sysvipc/shm"
+
+/// The segments of `table` (/proc/sysvipc/shm) that `pid` created and something still holds. One nothing holds is not a
+/// running server's: its creator's pid may be another process's by now.
+pub fn segments_created_by(table: str, pid: u32) -> Vec<i32> {
+    [r.id for r in segment_rows(table) if r.creator == pid && r.attached > 0]
+}
+
+/// Has the kernel free the framebuffer of `server`, an Xvfb started `-shmem` that answers connections by now, with the last
+/// process attached to it; says how many segments that was. Xvfb never removes its segment itself, not even on a clean end,
+/// so without this each one started stays in memory until the machine restarts. A capture opened later still finds and
+/// attaches it: Linux attaches a segment marked for removal for as long as anything holds it.
+pub fn free_with_server(server: u32) -> u64 needs { Native, std.sys.Fs } {
+    let freed: u64 = 0
+    for id in segments_created_by((try std.sys.Fs.read_text(SEGMENTS)).ok() ?? "", server) {
+        if segment_ends(id) { freed += 1 }
+    }
+    freed
+}
+
+/// The local X server for `display`, from its lock file.
+priv fn server_pid(display: Display) -> Option<u32> needs { std.sys.Fs } {
+    // Only a display of this computer: another's `host:0` is not whatever serves `:0` here.
+    let .Some(at) = local_display(display.name) else { return .None }
+    let said: str = (try std.sys.Fs.read_text("/tmp/.X${at.number}-lock")).ok() ?? ""
+    (try std.num.parse_u32(said.trim())).ok()
+}
+
+priv fn runs(pid: u32) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exists("/proc/$pid")).ok() ?? false }
+
+/// Whether the process is an Xvfb, whose framebuffer is worth looking for.
+priv fn is_xvfb(pid: u32) -> bool needs { std.sys.Fs } {
+    ((try std.sys.Fs.read_text("/proc/$pid/comm")).ok() ?? "").starts_with("Xvfb")
+}
+
+/// Bytes of an XWD header that are read.
+priv const XWD_HEAD: u64 = 100
+
+/// Where the pixels are in a segment that holds a screen of at least `size`; none for any other.
+priv fn read_xwd(b: [u8], size: cast.geometry.Size) -> Option<(u64, u64)> {
+    if b.len() < XWD_HEAD { return .None }
+    let header: u64 = be32(b, 0)
+    let width: u64 = be32(b, 4)
+    let height: u64 = be32(b, 5)
+    let stride: u64 = be32(b, 12)
+    let colors: u64 = be32(b, 19)
+    // Version 7, 32 bits a pixel.
+    if be32(b, 1) != 7 || be32(b, 11) != 32 || width < size.w.to_u64() || height < size.h.to_u64() { return .None }
+    if stride < width * 4 || stride > b.len() { return .None }
+    let offset: u64 = header + colors * 12
+    if offset > b.len() || (b.len() - offset) / stride < height { return .None }
+    .Some((offset, stride))
+}
+
+/// Number `i` of the header, most significant byte first.
+priv fn be32(b: [u8], i: u64) -> u64 {
+    let at: u64 = i * 4
+    (b[at].to_u64() << 24) | (b[at + 1].to_u64() << 16) | (b[at + 2].to_u64() << 8) | b[at + 3].to_u64()
+}
+
+/// Finds the framebuffer of the screen of `size` that `c` is connected to, checking its pixels against the server's before
+/// trusting it. `server` is the server's process, when it is known.
+priv fn find_framebuffer(mut c: Connection, size: cast.geometry.Size, server: Option<u32>) -> Option<Framebuffer>
+    needs { Native, std.sys.Net, std.sys.Poll, std.sys.Fs } fails { cast.x11.wire.Error } {
+    // A real X server (Xorg on a person's `:0`) keeps no framebuffer in a segment: look only where the server is an Xvfb, or
+    // where who it is cannot be told.
+    if server is .Some(pid) && runs(pid) && !is_xvfb(pid) { return .None }
+    let table: str = (try std.sys.Fs.read_text(SEGMENTS)).ok() ?? ""
+    for row in segment_rows(table) {
+        // A live Xvfb keeps its framebuffer attached. One killed without cleaning up leaves its segment behind with nothing
+        // attached and its creator gone, a picture frozen at its last frame: never the screen asked for.
+        if row.attached == 0 || (row.creator != 0 && !runs(row.creator)) { continue }
+        // Several Xvfbs can run side by side with similar (or blank) screens, so only what this one made counts when it is
+        // known.
+        if server is .Some(pid) && row.creator != pid { continue }
+        if row.size < size.w.to_u64() * size.h.to_u64() * 4 { continue }
+        let attached: std.Result<Segment, str> = attach_segment(row.id)
+        let .Ok(segment) = move attached else { continue }
+        let at: Option<(u64, u64)> = read_xwd(segment_bytes(segment), size)
+        if at is .Some((offset, stride)) {
+            let same: std.Result<bool, cast.x11.wire.Error> =
+                try is_the_screen(mut c, segment, offset, stride, size, server is .Some(_))
+            match same {
+                .Ok(true) => return .Some(Framebuffer { segment: move segment, offset, stride }),
+                .Ok(false) => {}
+                .Err(e) => {
+                    close_segment(move segment)
+                    fail e.clone()
+                }
+            }
+        }
+        close_segment(move segment)
+    }
+    .None
+}
+
+/// Compares a strip of the segment with what the server reports, the server grabbed meanwhile: no other client draws
+/// between its GetImage and the read of the segment, so an animating screen holds still for the one comparison.
+priv fn is_the_screen(mut c: Connection, s: Segment, offset: u64, stride: u64, size: cast.geometry.Size, known: bool) -> bool
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let rows: u32 = std.num.min(16, size.h / 2)
+    let from: u32 = size.h / 2
+    let row: u64 = size.w.to_u64() * 4
+    let _ = c.send(cast.x11.wire.grab_server())?
+    let strip: std.Result<Vec<u8>, cast.x11.wire.Error> = try c.ask(cast.x11.wire.get_image(c.root.root,
+        cast.x11.wire.Place { x: 0, y: from.to_i16(), width: size.w.to_u16(), height: rows.to_u16() }),
+        32 + row * rows.to_u64())
+    let same: bool = match strip {
+        .Ok(image) if image.len() == 32 + row * rows.to_u64() =>
+            alike(segment_bytes(s)[offset + from.to_u64() * stride..], stride, image[32..], row, known),
+        _ => false,
+    }
+    let _ = c.send(cast.x11.wire.ungrab_server())?
+    c.flush()?
+    if strip is .Err(e) { fail e.clone() }
+    same
+}
+
+/// Whether two pictures show the same, but for a pixel in fifty: rows of `row` bytes, `stride` apart in the first.
+priv fn alike(a: [u8], stride: u64, b: [u8], row: u64, known: bool) -> bool {
+    let same: u64 = 0
+    let flat: bool = true
+    let total: u64 = b.len() / 4
+    for i in 0..total {
+        let at: u64 = i * 4
+        let there: u64 = at / row * stride + at % row
+        // The fourth byte means nothing.
+        if a[there] == b[at] && a[there + 1] == b[at + 1] && a[there + 2] == b[at + 2] { same += 1 }
+        if b[at] != b[0] || b[at + 1] != b[1] || b[at + 2] != b[2] { flat = false }
+    }
+    // Where the server's process is unknown, a strip of one colour (a screen still black as a VM boots) matches any other blank
+    // framebuffer as well as the right one, so it proves nothing.
+    total > 0 && same * 100 >= total * 98 && !(flat && !known)
+}

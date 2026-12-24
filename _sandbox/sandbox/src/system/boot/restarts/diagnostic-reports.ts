@@ -6,7 +6,7 @@ import { join } from "node:path";
    (--report-on-signal, docker-entrypoint.sh); a crash loop or a run of stuck kills would otherwise leave them piling up
    on the history volume. Each boot reads what the run before it left (boot-marker.ts fatalReports, and the post-mortem
    through netd's kill lines) and then keeps only the newest REPORTS_KEPT. netd bounds its own /proc captures beside them
-   (netd's evidence.rs). */
+   (netd's evidence.blood). */
 
 // A report is some hundreds of KB; enough to compare the last few incidents.
 const REPORTS_KEPT = 10;

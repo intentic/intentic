@@ -1,0 +1,92 @@
+namespace ic.sandbox.tidy
+
+/// `docker buildx du --verbose` as buildx 0.39 prints it (spaces after each key), with one record in the tab layout
+/// older buildx prints, and the totals du ends with.
+const DU_VERBOSE: str = "ID:           old-private\nParents:\n - k6lveuyv5sb6rr2fq6s91drfs\nCreated at:   2026-10-19 23:47:47.383168274 +0000 UTC\nMutable:      false\nReclaimable:  true\nShared:       false\nSize:         1.454GB\nDescription:  [build 3/6] RUN cargo build --release\nUsage count:  1\nLast used:    3 weeks ago\nType:         regular\n\nID:           old-shared-with-an-image\nCreated at:   2026-10-17 17:51:27.759319113 +0000 UTC\nMutable:      false\nReclaimable:  true\nShared:       true\nSize:         8.818GB\nDescription:  pulled from docker.io/library/nginx:1.30.5-alpine3.24\nUsage count:  1\nLast used:    3 weeks ago\nType:         regular\n\nID:           recent\nReclaimable:  true\nShared:       false\nSize:         2GB\nLast used:    15 hours ago\nType:         regular\n\nID:           six-days\nReclaimable:  true\nShared:       false\nSize:         3GB\nLast used:    6 days ago\nType:         regular\n\nID:           seven-days\nReclaimable:  true\nShared:       false\nSize:         1GB\nLast used:    7 days ago\nType:         regular\n\nID:           old-frontend\nReclaimable:  true\nShared:       false\nSize:         40MB\nLast used:    2 months ago\nType:         frontend\n\nID:           in-use\nReclaimable:  false\nShared:       false\nSize:         5GB\nLast used:    3 weeks ago\nType:         regular\n\nID:           never-used\nReclaimable:  true\nShared:       false\nSize:         2MB\nType:         exec.cachemount\n\nID:           mount-two-weeks\nReclaimable:  true\nShared:       false\nSize:         8GB\nDescription:  cached mount /var/cache/toolchain from exec /bin/sh -c sdkmanager --install\nLast used:    2 weeks ago\nType:         exec.cachemount\n\nID:           mount-two-months\nReclaimable:  true\nShared:       false\nSize:         600MB\nLast used:    2 months ago\nType:         exec.cachemount\n\nID:           unreadable-age\nReclaimable:  true\nShared:       false\nSize:         7GB\nLast used:    a while ago\nType:         regular\n\nID:\t\told-tab-layout\nParent:\t\tabc\nReclaimable:\ttrue\nSize:\t\t500MB\nDescription:\tmount / from exec /bin/sh -c apt-get install -y clang\nLast used:\t2 weeks ago\n\nShared:\t\t4.21GB\nPrivate:\t10.69GB\nReclaimable:\t14.9GB\nTotal:\t\t14.9GB"
+
+const MB: u64 = 1_000_000
+const GB: u64 = 1_000_000_000
+
+test "a dry run counts the build cache the prune would take" {
+    let records = cache_records(DU_VERBOSE)
+    // Private, unheld, not a frontend's, unused a week or more (or never used): old-private, seven-days, never-used,
+    // the old layout's record (no type: a layer) and the cache mount unused two months. Shared, recent, six days, a
+    // frontend, in use, of an unreadable age, or a cache mount unused only two weeks: not.
+    let week = 1_454 * MB + GB + 2 * MB + 500 * MB + 600 * MB
+    assert stale_bytes(records, UNUSED_HOURS, MOUNT_UNUSED_HOURS) == week
+    // A shorter bound takes six days too, never the record used 15 hours ago.
+    assert stale_bytes(records, 24, MOUNT_UNUSED_HOURS) == week + 3 * GB
+    // The cache mount unused two weeks goes only under a week's bound.
+    assert stale_bytes(records, UNUSED_HOURS, UNUSED_HOURS) == week + 8 * GB
+    // An empty cache prints only the totals, or nothing.
+    let empty = cache_records("Shared:\t\t0B\nPrivate:\t0B\nReclaimable:\t0B\nTotal:\t\t0B")
+    assert stale_bytes(empty, UNUSED_HOURS, MOUNT_UNUSED_HOURS) == 0
+    assert stale_bytes([], UNUSED_HOURS, MOUNT_UNUSED_HOURS) == 0
+}
+
+test "the age rule prunes each record type on its own bound" {
+    assert AGE_RULES == [("regular", 168), ("source.local", 168), ("source.git.checkout", 168), ("exec.cachemount", 720)]
+}
+
+test "the cap takes layers least recently used first and cache mounts only past them" {
+    let records = cache_records(DU_VERBOSE)
+    // Left by the age rule and shared with no image: recent (2GB layer, 15 hours), six-days (3GB layer), old-frontend
+    // (40MB), in-use (5GB, held), mount-two-weeks (8GB cache mount) and unreadable-age (7GB layer), 25.04GB counted
+    // toward the cap. Layers go first, oldest use first: six-days, recent, then the unreadable age; the cache mount
+    // only once no prunable layer is left; the held one and the frontend's never.
+    let caps: Vec<(u64, u64)> = [(100 * GB, 0), (23 * GB, 3 * GB), (21 * GB, 5 * GB), (14 * GB, 12 * GB), (1, 20 * GB)]
+    for (cap, taken) in caps {
+        assert over_cap_bytes(records, UNUSED_HOURS, MOUNT_UNUSED_HOURS, cap) == taken
+    }
+    assert over_cap_bytes([], UNUSED_HOURS, MOUNT_UNUSED_HOURS, 1) == 0
+}
+
+test "a last used is read as the fewest hours it can mean" {
+    let said: Vec<(str, Option<u64>)> = [
+        ("Less than a second ago", .Some(0)),
+        ("About a minute ago", .Some(0)),
+        ("12 minutes ago", .Some(0)),
+        ("About an hour ago", .Some(1)),
+        ("47 hours ago", .Some(47)),
+        ("6 days ago", .Some(144)),
+        ("7 days ago", .Some(168)),
+        ("3 weeks ago", .Some(504)),
+        ("2 months ago", .Some(1440)),
+        ("2 years ago", .Some(17_520)),
+        ("a while ago", .None),
+        ("", .None),
+    ]
+    for (words, hours) in said { assert last_used_hours(words) == hours }
+}
+
+test "a docker that cannot reach its build cache is named in a few words" {
+    assert cache_refusal("docker: unknown command: docker buildx\n\nRun 'docker --help' for more information")
+        == "docker buildx is not installed"
+    assert cache_refusal("docker: 'buildx' is not a docker command.\nSee 'docker --help'") == "docker buildx is not installed"
+    assert cache_refusal("\nERROR: no builder \"ci\" found\n") == "ERROR: no builder \"ci\" found"
+    assert cache_refusal("") == "docker gave no reason"
+}
+
+test "a real run prunes by age and then by size and a builder that cannot skips both" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        let prune = "docker builder prune --force"
+        bounded.Script.on("$prune --filter until=168h --filter type=regular", bounded.said("Total:\t1.5GB\n"))
+        bounded.Script.on("$prune --filter until=168h --filter type=source.local", bounded.refused(1, "busy"))
+        bounded.Script.on("$prune --filter until=168h --filter type=source.git.checkout", bounded.said("Total:\t0B\n"))
+        bounded.Script.on("$prune --filter until=720h --filter type=exec.cachemount", bounded.said("Total:\t500MB\n"))
+        bounded.Script.on("$prune --max-used-space 40000000000 --filter type=regular", bounded.said("Total:\t2GB\n"))
+        bounded.Script.on("$prune --max-used-space 40000000000", bounded.refused(1, "unknown flag: --max-used-space"))
+        assert build_cache(false) == .Reclaimed { bytes: 4 * GB }
+        assert bounded.Script.lines().len() == 6
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker builder prune", bounded.hung())
+        assert build_cache(false) == .Skipped { why: "docker builder prune did not finish within 10 minutes" }
+        assert bounded.Script.lines().len() == 1
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker buildx du --verbose", bounded.said(DU_VERBOSE))
+        assert build_cache(true) == .Reclaimed { bytes: 1_454 * MB + GB + 2 * MB + 500 * MB + 600 * MB }
+        assert bounded.Script.lines() == ["docker buildx du --verbose"]
+    }
+}

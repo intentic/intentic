@@ -1,0 +1,141 @@
+namespace jsonx
+
+priv fn why(text: str) -> str {
+    match (try decode<jsonx.forms.Row>(text)).err() {
+        .Some(bad) => bad.describe(text),
+        .None => "taken",
+    }
+}
+
+test "a refusal says where and why" {
+    let texts: [str; 6] = [
+        "",
+        "{\"userId\":1}",
+        "{\"userId\":1,\"name\":7}",
+        "{\n  \"userId\": -1}",
+        "{\"userId\":1,\"name\":\"a\"} x",
+        "{\"userId\":1,\"userId\":2}",
+    ]
+    let said: Vec<str> = []
+    for text in texts { said.push(why(text)) }
+    assert said == [
+        "the text ends inside a value at line 1 column 1",
+        "missing field `name` at line 1 column 13",
+        "expected a string at line 1 column 20",
+        "number out of range at line 2 column 15",
+        "trailing characters at line 1 column 25",
+        "duplicate field `userId` at line 1 column 22",
+    ]
+}
+
+test "a number keeps its type's range" {
+    assert decode<u8>("255")? == 255
+    assert (try decode<u8>("256")).is_err()
+    assert (try decode<u8>("-0.0")).is_err()
+    assert (try decode<u8>("1.0")).is_err()
+    assert decode<i64>("-9223372036854775808")? == -9223372036854775808
+    assert (try decode<i64>("9223372036854775808")).is_err()
+    assert decode<u64>("18446744073709551615")? == 18446744073709551615
+    assert (try decode<u64>("18446744073709551616")).is_err()
+    assert decode<f64>("18446744073709551616")? == 18446744073709551616.0
+    assert (try decode<f64>("1e999")).is_err()
+    assert encode(0.1f64) == "0.1"
+    assert encode(100.0f64) == "100.0"
+    assert encode(1e300f64) == "1e+300"
+    assert encode(0.0f64 / 0.0) == "null"
+    // The nearest double, where serde_json without `float_roundtrip` is one step off.
+    assert decode<f64>("-6.2133849296419974e+206")? == -6.2133849296419974e+206
+}
+
+test "text is checked as it is read" {
+    assert decode<str>("\"\\ud83c\\udf4e\\u0041\\/\"")? == "🍎A/"
+    for text in ["\"\\ud83c\"", "\"\\udf4e\\ud83c\"", "\"\\x\"", "\"\t\"", "\"a", "\"\\u12\""] {
+        assert (try decode<str>(text)).is_err()
+    }
+    assert (try decode<str>([0x22u8, 0xff, 0x22])).is_err()
+    assert encode("\u{0}\u{1f}\"\\/é\u{7f}") == "\"\\u0000\\u001f\\\"\\\\/é\u{7f}\""
+}
+
+/// `open` `n` times over, and as many of `close`.
+priv fn nested(n: u64, open: str, close: str) -> str {
+    let out: str = ""
+    for _ in 0..n { out.push(open) }
+    for _ in 0..n { out.push(close) }
+    out
+}
+
+test "nesting past the limit is refused, and what is passed over is not measured" {
+    assert (try decode<std.json.Value>(nested(127, "[", "]"))).is_ok()
+    assert (try decode<std.json.Value>(nested(128, "[", "]"))).is_err()
+    assert (try decode<std.json.Value>(nested(100000, "[", "]"))).is_err()
+    assert (try decode<std.json.Value>(nested(100000, "[", ""))).is_err()
+    let deep: str = nested(100000, "[", "]")
+    assert decode<jsonx.forms.Part>("{\"new\":$deep,\"a\":1}")? == jsonx.forms.Part { a: 1, b: .None }
+}
+
+test "one buffer serves message after message without growing" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(256)
+    let room: u64 = out.cap()
+    for i in 0..1000u64 {
+        out.clear()
+        encode_into(jsonx.forms.Shape.MoveTo { x_pos: i.to_f64(), y: .Some(0.5), level: .Some(.Top), held: true }, mut out)
+        encode_into(jsonx.forms.Shape.Ping, mut out)
+    }
+    assert out.cap() == room
+    assert std.bytes.eq(out, "{\"type\":\"moveTo\",\"xPos\":999.0,\"y\":0.5,\"level\":\"top\",\"held\":true}{\"type\":\"ping\"}")
+}
+
+test "a value of any shape is written with its keys in order, the last of a repeated one" {
+    let text: str = "{\"b\":1,\"a\":{\"z\":1e2,\"y\":[true,null,\"x\"]},\"b\":2,\"\":-0.0,\"b\":3}"
+    let value: std.json.Value = decode<std.json.Value>(text)?
+    assert encode(value) == "{\"\":-0.0,\"a\":{\"y\":[true,null,\"x\"],\"z\":100.0},\"b\":3}"
+    // One made in another order is written the same.
+    let made: std.json.Value = object([("b", .from_u64(2)), ("a", .Null), ("b", .from_u64(3))])
+    assert encode(made) == "{\"a\":null,\"b\":3}"
+}
+
+test "a value goes into a type and back" {
+    let part: jsonx.forms.Part = jsonx.forms.Part { a: 7, b: .Some("x") }
+    let value: std.json.Value = to_value(part)
+    assert value == object([("a", .from_u64(7)), ("b", .Str("x"))])
+    assert from_value<jsonx.forms.Part>(value)? == part
+    assert (try from_value<jsonx.forms.Part>(.Null)).is_err()
+}
+
+test "absent, null and empty are three things" {
+    let row: jsonx.forms.Row = decode<jsonx.forms.Row>("{\"userId\":1,\"name\":\"a\"}")?
+    assert row == jsonx.forms.Row { user_id: 1, name: "a", note: .None, nick: .None, tags: [], hot: false, size: 7 }
+    // `note` is written whatever it is, `nick` and `tags` only when there is something.
+    assert encode(row) == "{\"userId\":1,\"name\":\"a\",\"note\":null,\"hot\":false,\"SIZE\":7}"
+    // An `omit` list may be missing and may not be null; an `Option` may be either.
+    assert (try decode<jsonx.forms.Row>("{\"userId\":1,\"name\":\"a\",\"nick\":null}")).is_ok()
+    assert (try decode<jsonx.forms.Row>("{\"userId\":1,\"name\":\"a\",\"tags\":null}")).is_err()
+    assert (try decode<jsonx.forms.Row>("{\"userId\":1,\"name\":\"a\",\"SIZE\":null}")).is_err()
+}
+
+test "an enum is told by its tag wherever the tag is" {
+    let sized: jsonx.forms.Shape = decode<jsonx.forms.Shape>("{\"userId\":1,\"later\":[],\"name\":\"a\",\"type\":\"SIZED\"}")?
+    assert sized is .Sized(_)
+    assert encode(sized) == "{\"type\":\"SIZED\",\"userId\":1,\"name\":\"a\",\"note\":null,\"hot\":false,\"SIZE\":7}"
+    assert (try decode<jsonx.forms.Shape>("{\"userId\":1}")).is_err()
+    assert (try decode<jsonx.forms.Shape>("{\"type\":\"ping\",\"type\":\"ping\"}")).is_err()
+    assert decode<jsonx.forms.Known>("{\"op\":\"restart\",\"at\":1}")? == .Unknown
+    assert decode<jsonx.forms.Word>("\"maybe\"")? == .Unknown
+}
+
+test "flattened keys are the object's own" {
+    let rest: jsonx.forms.WithRest = decode<jsonx.forms.WithRest>("{\"b\":1,\"id\":2,\"a\":null}")?
+    assert rest.rest.len() == 2
+    assert encode(rest) == "{\"id\":2,\"level\":null,\"a\":null,\"b\":1}"
+    let shape: jsonx.forms.WithShape = decode<jsonx.forms.WithShape>("{\"seq\":9,\"type\":\"ping\"}")?
+    assert encode(shape) == "{\"type\":\"ping\",\"seq\":9}"
+}
+
+test "a pair is a list of two" {
+    let pairs: Vec<(str, Vec<u32>)> = [("a", [1, 2]), ("b", [])]
+    assert encode(pairs) == r#"[["a",[1,2]],["b",[]]]"#
+    assert decode<Vec<(str, Vec<u32>)>>(r#"[["a",[1,2]],["b",[]]]"#)? == pairs
+    for wrong in ["[]", r#"["a"]"#, r#"["a",[1],2]"#, r#"[[1],"a"]"#, "{}", "null", r#"["a",[1]"#] {
+        assert (try decode<(str, Vec<u32>)>(wrong)) is .Err(_)
+    }
+}

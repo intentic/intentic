@@ -1,0 +1,10 @@
+namespace reactor
+
+test "a thread that may wait asks for a name's addresses, and one nobody knows has none" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let own: Vec<std.sys.SocketAddr> = addresses_of("localhost", 3478, 5_000_000_000)?
+        assert own.len() > 0 && own.all({ a => a.port() == 3478 })
+        assert addresses_of("192.0.2.1", 9, 0)? == [std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([192, 0, 2, 1]), 9)]
+        assert addresses_of("no-such-name.invalid", 1, 20_000_000_000)?.is_empty()
+    }
+}

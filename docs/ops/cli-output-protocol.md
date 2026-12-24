@@ -2,7 +2,7 @@
 
 The rules intentic's command-line tools share: what a person types, what they see, and what a program may read.
 
-It binds `ic` ([ui.rs](../../_hosts/ic/src/ui.rs)), `intentic-machine` ([ui.ts](../../_devices/local-agent/src/ui.ts)), the shim kit in every install script, and the image's `intentic` CLI ([output.ts](../../_sandbox/cli/src/lib/output.ts)). Nothing else prints to a person. The `terminal-output` check rejects direct prints in `ic` and `intentic-machine`; machine output that must write directly says why with `// allow(terminal-output): <reason>`.
+It binds `ic` ([ui.blood](../../_hosts/ic/src/ui.blood)), `intentic-machine` ([ui.ts](../../_devices/local-agent/src/ui.ts)), the shim kit in every install script, and the image's `intentic` CLI ([output.ts](../../_sandbox/cli/src/lib/output.ts)). Nothing else prints to a person. The `terminal-output` check rejects direct prints in `ic` and `intentic-machine`; machine output that must write directly says why with `// allow(terminal-output): <reason>`.
 
 Rich mode is for people and may change freely. Plain mode is a contract: change it only with its readers.
 
@@ -151,14 +151,14 @@ Questions go to the terminal (`/dev/tty`, `CONIN$`), never stdin, so `curl | sh`
 
 With `INTENTIC_EVENTS=1`, `ic` prints each line as one JSON object on the same stream. `event` is the kind, `text` the plain line, plus its data: `step` (with `weight` in seconds when known), `stage` (`download`, `check`, `swap`), `note`, `bytes` (`done`, `total`), `layer`, `requirement`, `requirementState`, `prefetch`, `move`, `prepared`, `unfinished`, `stop` (`headline`, `problem`, `fix`, `items`) and `result`. Passed-through output stays plain.
 
-- Types are Rust's in [ic-client](../../_hosts/ic/ic-client); its tests write the TypeScript in `_shared/sandbox-run/src/generated`.
+- Types are in [ic-client](../../_hosts/ic/ic-client); its tests write the TypeScript in `_shared/sandbox-run/src/generated`.
 - `ic features --json` names `events`. An older `ic` ignores the variable.
 - `ic` removes the variable from its environment, so children are not asked. Scripts and `intentic-machine` print plain only.
-- Read plain lines with `Line::read` and `StopReader` (Rust) or `eventOf` in `@intentic/sandbox-run/ic-events`. `deviceUpdateStages.ts` handles update sentences from an `ic` without events.
+- Read plain lines with `Line::read` and `StopReader` (ic-client) or `eventOf` in `@intentic/sandbox-run/ic-events`. `deviceUpdateStages.ts` handles update sentences from an `ic` without events.
 
 ## The plain marker stream
 
-- `intentic: [<phase>] <sentence>` on stdout is a step. Phase ids are `SetupPhase` in `ic-client/src/plan.rs`. `recreate.sh` and `.ps1` also print `[running-ic]` on handing over (never before `list` or `--json` output); the desktop app uses it to report which step failed.
+- `intentic: [<phase>] <sentence>` on stdout is a step. Phase ids are `SetupPhase` in `ic-client/src/plan.blood`. `recreate.sh` and `.ps1` also print `[running-ic]` on handing over (never before `list` or `--json` output); the desktop app uses it to report which step failed.
 - `intentic: <text>` is narration; an indented line is progress.
 - `intentic-requirement: {json}` and `intentic-requirement-state: {json}` come from Windows setup; two rows may be `running` at once. `agent-fetch.ps1` adds `security-software` (action `user`) with `detail` (at most 600 characters), `product`, `path`, `folder`, `version`, `sha256`, in ASCII JSON.
 - `intentic-prefetch: {"state","done","total"}` from `ic image prefetch` about every 2 seconds; `state` is `fetching`, `ready`, `elsewhere`, `skipped` or `failed`; sizes in bytes.

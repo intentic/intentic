@@ -1,0 +1,116 @@
+/// WHAT THIS COMPUTER GAVE A SANDBOX, AND WHAT A RECIPE MAY ASK BESIDE IT.
+///
+/// A recipe names the privileges its tools need (`# intentic:runtime --privileged`), and it is a file on the sandbox's
+/// own volume. The owner reviews one by its hash, which `ic sandbox rebuild` is handed; an update, a rollback, a dev
+/// rebuild and a restart build or read whatever the volume holds then, with nobody reading it. Those keep the
+/// privileges the container was started with here and add none.
+namespace ic.sandbox.granted
+
+const PREFIX: str = "# intentic:runtime "
+
+/// The privileges a container was started with.
+@derive(Eq, Show)
+pub struct Granted {
+    privileged: bool = false
+    gpus: bool = false
+    /// Capabilities, without docker's `CAP_`.
+    caps: Vec<str> = []
+    /// Device nodes, by their path on this computer.
+    devices: Vec<str> = []
+    /// Those its run line named, whether or not this computer could give them: a GPU that was missing that day is
+    /// asked for again.
+    named: Vec<str> = []
+}
+
+/// What `container` was started with, as docker holds it. A container that cannot be read was granted nothing.
+pub fn of_container(container: str) -> Granted needs { ic.docker.Cli } {
+    let format = "{{.HostConfig.Privileged}}\n{{json .HostConfig.CapAdd}}\n{{json .HostConfig.Devices}}\n{{json .HostConfig.DeviceRequests}}"
+    let granted = started_with(ic.docker.inspect(container, format) ?? "")
+    if (try ic.docker.given_env_nul(container)) is .Ok(env) {
+        for name in ["SANDBOX_OVERLAY_RUNTIME", "SANDBOX_RUNTIME"] {
+            for token in (ic.sandbox.at_rest.env_value(env, name) ?? "").split_whitespace() {
+                granted.named.push(token.clone())
+            }
+        }
+    }
+    granted
+}
+
+/// The four lines [[of_container]] asks for.
+fn started_with(said: str) -> Granted {
+    let lines = [line.clone() for line in said.lines()]
+    let granted = Granted {}
+    if lines.len() < 4 { return granted }
+    granted.privileged = lines[0].trim() == "true"
+    for cap in ic.json.list(ic.json.parse(lines[1]) ?? .Null, "") {
+        let .Some(name) = cap.as_str() else { continue }
+        let bare = match (try name.strip_prefix("CAP_")) { .Ok(rest) => rest.clone(), .Err(_) => name.clone() }
+        granted.caps.push(bare)
+    }
+    for device in ic.json.list(ic.json.parse(lines[2]) ?? .Null, "") {
+        if ic.json.text(device, "/PathOnHost") is .Some(path) { granted.devices.push(path) }
+    }
+    for request in ic.json.list(ic.json.parse(lines[3]) ?? .Null, "") {
+        for set in ic.json.list(request, "/Capabilities") {
+            if ic.json.list(set, "").any({ one => one.as_str() == .Some("gpu") }) { granted.gpus = true }
+        }
+    }
+    granted
+}
+
+/// Whether `token` asks for nothing the container did not have. A privileged one had every capability and device node;
+/// its GPUs are a request of their own.
+pub fn Granted.holds(granted: Granted, token: str) -> bool {
+    if granted.named.any({ one => one == token }) { return true }
+    if token == "--privileged" { return granted.privileged }
+    if token == "--gpus=all" { return granted.gpus }
+    if (try token.strip_prefix("--cap-add=")) is .Ok(cap) {
+        return granted.privileged || granted.caps.any({ one => one == cap })
+    }
+    if (try token.strip_prefix("--device=")) is .Ok(device) {
+        return granted.privileged || granted.devices.any({ one => one == device })
+    }
+    false
+}
+
+/// A recipe without the privileges it may not bring, and those.
+@derive(Eq, Show)
+pub struct Kept {
+    recipe: str
+    withheld: Vec<str> = []
+}
+
+/// The recipe as it may be built and run beside what was granted. One that asks for nothing new comes back byte for
+/// byte, and so with the hash it had. One that does has another hash, which is how the sandbox's own daemon sees that
+/// its recipe is not the one in force, and offers it for approval.
+pub fn Granted.keep(granted: Granted, recipe: str) -> Kept {
+    let lines: Vec<str> = []
+    let withheld: Vec<str> = []
+    for line in recipe.split("\n") {
+        let .Ok(asked) = try line.strip_prefix(PREFIX) else {
+            lines.push(line.clone())
+            continue
+        }
+        let held: Vec<str> = []
+        let whole = true
+        for token in asked.split_whitespace() {
+            if granted.holds(token) {
+                held.push(token.clone())
+            } else {
+                whole = false
+                if !withheld.contains(token) { withheld.push(token.clone()) }
+            }
+        }
+        if whole { lines.push(line.clone()) } else if held.len() > 0 { lines.push("$PREFIX${std.text.join(held, " ")}") }
+    }
+    if withheld.is_empty() { return Kept { recipe: recipe.clone() } }
+    Kept { recipe: std.text.join(lines, "\n"), withheld }
+}
+
+/// Says what was left out of a recipe, and how the owner gives it.
+pub fn Kept.say(kept: Kept, slug: str) needs { ic.ui.Screen } {
+    if kept.withheld.is_empty() { return }
+    ic.ui.Screen.warn(
+        "the environment of $slug asks for ${std.text.join(kept.withheld, " ")}, which this sandbox was never given on this computer, so it runs without it. If it is yours: approve it on the Environment card and run the command it shows.",
+    )
+}

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Writes src/wire/api.schema.json: the JSON Schema of every platform call src/wire/ types, so `cargo test` can hold the
-// hand-written Rust to the platform's own shapes as it holds the daemon's to contract.lock.json. The api-contract keeps
-// no lock of its own; this is the slice of one the app needs, serialized the way contract-lock.ts serializes the
-// sandbox's (zod's toJSONSchema, keys sorted, the dialect banner dropped, one line per entry).
+// Writes src/wire/api.schema.json: the JSON Schema of every platform call src/wire/ types, so the core's tests
+// (`blood test`, and `cargo test` for the Rust an emulator runs) can hold the hand-written types to the platform's own
+// shapes as they hold the daemon's to contract.lock.json. The api-contract keeps no lock of its own; this is the slice
+// of one the app needs, serialized the way contract-lock.ts serializes the sandbox's (zod's toJSONSchema, keys sorted,
+// the dialect banner dropped, one line per entry).
 //
 // Each entry is one call: its method, its path from the API origin, and the schema of its input and of its output.
 // The oRPC procedures come from the api-contract's built dist; Better Auth's sign-in routes from the plugins the

@@ -1,0 +1,45 @@
+/// The shim as Blood calls it. Every operation is private: what leaves this package is the layer over it.
+namespace cast.openh264
+
+@repr(C) @derive(Copy)
+priv struct RawConfig {
+    width: u32
+    height: u32
+    fps: u32
+    threads: u32
+    bitrate: u32
+    least_qp: u32
+    most_qp: u32
+    reserved: u32
+}
+
+@repr(C) @derive(Copy)
+priv struct RawPlanes { y: u64, u: u64, v: u64, luma_stride: u64, chroma_stride: u64 }
+
+@repr(C) @derive(Copy)
+priv struct RawEncoded { len: u64, keyframe: u32, reserved: u32 }
+
+priv const BAD_ARGUMENT: i32 = -1
+
+/// The shim. A program's root provides it: `provide { cast.openh264.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn create(mut status: i32) -> Option<std.ffi.MutPtr<u8>> = "cast_openh264_create";
+    priv fn destroy(coder: std.ffi.MutPtr<u8>) = "cast_openh264_destroy";
+
+    priv fn quiet(coder: std.ffi.MutPtr<u8>) -> i32 = "cast_openh264_quiet";
+    priv fn defaults(coder: std.ffi.MutPtr<u8>) -> i32 = "cast_openh264_defaults";
+    priv fn initialize(coder: std.ffi.MutPtr<u8>, config: RawConfig) -> i32 = "cast_openh264_initialize";
+    priv fn takes_i420(coder: std.ffi.MutPtr<u8>) -> i32 = "cast_openh264_takes_i420";
+    priv fn parameter_sets(coder: std.ffi.MutPtr<u8>, mut len: u64) -> i32 = "cast_openh264_parameter_sets";
+
+    priv fn target(coder: std.ffi.MutPtr<u8>, bits_per_second: i32) -> i32 = "cast_openh264_target";
+    priv fn most(coder: std.ffi.MutPtr<u8>, every_layer: u32, bits_per_second: i32) -> i32 = "cast_openh264_most";
+    priv fn read_settings(coder: std.ffi.MutPtr<u8>) -> i32 = "cast_openh264_read_settings";
+    priv fn write_qp(coder: std.ffi.MutPtr<u8>, qp: i32) -> i32 = "cast_openh264_write_qp";
+    priv fn rate_control(coder: std.ffi.MutPtr<u8>, on: u32) -> i32 = "cast_openh264_rate_control";
+    priv fn average_qp(coder: std.ffi.MutPtr<u8>, mut qp: u32) -> i32 = "cast_openh264_average_qp";
+
+    priv fn force_idr(coder: std.ffi.MutPtr<u8>) -> i32 = "cast_openh264_force_idr";
+    priv fn encode(coder: std.ffi.MutPtr<u8>, data: [u8], planes: RawPlanes, ts_ms: i64, mut encoded: RawEncoded) -> i32 = "cast_openh264_encode";
+    priv fn take(coder: std.ffi.MutPtr<u8>, mut out: [u8]) -> u64 = "cast_openh264_take";
+}

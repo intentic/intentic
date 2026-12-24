@@ -149,7 +149,7 @@ pub enum Stamp {
 
 /// The side stamp off a container's env, told apart from a container that is not there and a docker that did not
 /// answer: the last of these is the one a deleting verb must not read as "ours".
-fn stamp_of(container: &str) -> Stamp {
+pub fn stamp_of(container: &str) -> Stamp {
     match docker::container_env_nul(container) {
         Ok(env) => stamp_in(&env),
         Err(err) if no_such_container(&err.0) => Stamp::Absent,

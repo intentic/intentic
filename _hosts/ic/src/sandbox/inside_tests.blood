@@ -1,0 +1,47 @@
+namespace ic.sandbox.inside
+
+test "a file that is not there is told apart from one docker could not read" {
+    assert absent("Error response from daemon: Could not find the file /history/.ic/keeper.json in container x")
+    assert absent("cat: /history/.ic/repairs.json: No such file or directory")
+    assert !absent("Cannot connect to the Docker daemon at unix:///var/run/docker.sock")
+    assert !absent("Error: No such container: intentic-sandbox-x")
+    assert parse("{\"at\": 5}\n") is .Found { value } && ic.json.count(value, "/at") == .Some(5)
+    assert parse("{half") is .Unreadable { .. }
+}
+
+test "the moment of writing replaces every placeholder as a number" {
+    let body = "{\"askedAt\":\"$NOW\",\"nested\":{\"at\":\"$NOW\"},\"kept\":\"NOW\",\"on\":\"$NOW_ISO\"}"
+    assert stamp(body, 42) == r#"{"askedAt":42,"nested":{"at":42},"kept":"NOW","on":"1970-01-01T00:00:00.042Z"}"#
+}
+
+test "the scripts stamp and write in a plain shell" {
+    // They run inside the container, which is a Linux.
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        // Run as the container would run them, in a folder of this test's own instead of /history.
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ic.files.join(ic.files.join(dir.path(), "deep"), "keeper.json")
+        let template = "{\"side\":\"linux\",\"at\":\"$NOW\",\"on\":\"$NOW_ISO\"}"
+        let limit = std.time.seconds(20)
+        let wrote = bounded.Programs.capture(bounded.cmd("sh", ["-c", WRITE_SCRIPT, "sh", "$path", "$template"]), limit)?
+        assert wrote.success()
+        let at = ic.util.number(wrote.stdout.trim()).get()?
+        // The date is the very moment the number is, read off the same clock reading.
+        assert std.sys.Fs.read_text(path)? == "{\"side\":\"linux\",\"at\":$at,\"on\":\"${ic.util.iso_utc(at)}\"}\n"
+        assert at > 1_700_000_000_000
+        let clock = bounded.Programs.capture(bounded.cmd("sh", ["-c", CLOCK_SCRIPT]), limit)?
+        assert ic.util.number(clock.stdout.trim()).get()? >= at
+    }
+}
+
+test "a stopped container gets the file by a copy stamped with this machines clock" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Clock.sleep(std.time.seconds(1_791_240_330))
+        bounded.Script.on("docker inspect", bounded.said("false"))
+        bounded.Script.on("docker cp", bounded.said(""))
+        let body = ic.json.object([("at", ic.json.str(NOW))])
+        assert write_stamped("c", "/history/.ic/keeper.json", body) == .Some(1_791_240_330_000)
+        assert bounded.Script.lines().any({ line => line.contains("docker cp") && line.contains("c:/history") })
+    }
+}

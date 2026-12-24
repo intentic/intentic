@@ -1,0 +1,306 @@
+/// A sandbox moved into the trash, brought back from it, and deleted for good.
+namespace ic.sandbox.trash
+
+/// A container's name while its sandbox lives, and the one it takes in the trash.
+priv struct Names { live: str, trashed: str }
+
+/// The three container names a live sandbox answers to: its own, its tunnel's, and the docker host beside it.
+fn container_names(slug: str) -> Vec<Names> {
+    [
+        Names { live: "${ic.sandbox.CONTAINER_PREFIX}$slug", trashed: "$TRASH_PREFIX$slug" },
+        Names { live: "${ic.sandbox.TUNNEL_PREFIX}$slug", trashed: "$TRASH_TUNNEL_PREFIX$slug" },
+        Names { live: "${ic.sandbox.DIND_PREFIX}$slug", trashed: "$TRASH_DIND_PREFIX$slug" },
+    ]
+}
+
+/// This slug's markers, live or not. Deliberately NOT [[list]]: the callers below are the ones that delete, and a
+/// marker skipped for being superseded is one left behind to describe volumes that no longer exist.
+priv fn markers_for(slug: str) -> Vec<str> needs { ic.docker.Cli } {
+    let found: Vec<str> = []
+    for volume in marker_volumes() {
+        if parse_marker(volume) is .Some(entry) && entry.slug == slug { found.push(volume.clone()) }
+    }
+    found
+}
+
+priv fn drop_markers(slug: str) needs { ic.docker.Cli } {
+    for marker in markers_for(slug) { ic.docker.quiet(["volume", "rm", "$marker"]) }
+}
+
+/// Markers whose slug has come back to life, so nothing keeps claiming a recovery that already happened.
+priv fn drop_superseded_markers(live: [str]) needs { ic.docker.Cli } {
+    for volume in marker_volumes() {
+        if parse_marker(volume) is .Some(entry) && live.any({ slug => slug == entry.slug }) {
+            ic.docker.quiet(["volume", "rm", "${entry.marker}"])
+        }
+    }
+}
+
+/// The marker that starts a sandbox's recovery window, labelled like everything ic makes.
+priv fn mark(slug: str, at: u64) -> bool needs { ic.docker.Cli, std.sys.Fs } {
+    let args: Vec<str> = ["volume", "create"]
+    for label in ic.sandbox.labels.here(slug, .TrashMarker) { args.push(label.clone()) }
+    args.push(marker_name(slug, at))
+    ic.docker.ok(args)
+}
+
+/// What a removal does with one slug, by what it finds.
+@derive(Copy, Eq, Show)
+enum Stash {
+    /// Live containers to move into the trash, superseding whatever an earlier removal of the slug left there.
+    Move,
+    /// Nothing live, and the trash already holds the slug: that IS this sandbox, removed already (a second pass over
+    /// the same name, or another ic run that got there first). Its containers and its clock are left as they are.
+    AlreadyTrashed,
+    /// Nothing live and nothing in the trash: the volumes a container removed by hand left, which the marker alone puts
+    /// in the trash.
+    MarkOnly,
+}
+
+fn stash_plan(live_containers: bool, in_trash: bool) -> Stash {
+    if live_containers { .Move } else if in_trash { .AlreadyTrashed } else { .MarkOnly }
+}
+
+/// Moves one sandbox out of the live namespace with its data untouched. A second removal of the same slug supersedes
+/// the first, whose containers would otherwise collide with the renames below, but only when there is a live container
+/// to move: with none, what the trash holds under this slug is the sandbox itself (`ic sandbox remove a a` cleared, on
+/// its second pass, the containers its first had just put in the trash).
+///
+/// A failure says what docker refused and where that left the sandbox, without the full stop, as every failure of this
+/// module does. A rename or a marker that fails puts back what had moved, so a sandbox is never half in the trash:
+/// trash names with no marker are restorable by nothing and listed nowhere.
+pub fn stash(slug: str) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    settle_parked(slug)
+    // Docker's answer for each live name; one it did not answer about could be the sandbox itself, and marking its data
+    // as the trash's would put a live sandbox's volumes on the purge clock.
+    let present: Vec<Names> = []
+    for names in container_names(slug) {
+        match ic.docker.container_presence(names.live) {
+            .Exists => present.push(names.clone()),
+            .Absent => (),
+            .Unknown { why } => {
+                fail ic.Fail { said: "docker did not answer about ${names.live} ($why), so nothing of $slug was moved" }
+            },
+        }
+    }
+    match stash_plan(present.len() > 0, markers_for(slug).len() > 0) {
+        .AlreadyTrashed => return,
+        .MarkOnly => {
+            if !mark(slug, now_secs()) {
+                fail ic.Fail {
+                    said: "docker would not create the marker that keeps $slug's data restorable, so its volumes were left as they are",
+                }
+            }
+            let _ = ic.sandbox.power.forget_sleep(slug)
+            return
+        },
+        .Move => (),
+    }
+    // NOT ASLEEP IN THE TRASH. A record that still said asleep kept `ic sandbox wakes` asking the platform about a
+    // sandbox nothing could start, and the machine agent polling for it for good. The record is first made current from
+    // the sandbox's own volume, while a live name still reaches it, so the home copy written after the move is never an
+    // older one stamped as the newest.
+    let recorded = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
+    let asleep = recorded.asleep && ic.sandbox.mirror.reconcile(slug).asleep
+    // What an earlier removal of this slug left under the trash's names, never the data volumes: those carry one name
+    // per slug and so already belong to whatever lives under it now.
+    for names in container_names(slug) { ic.docker.quiet(["rm", "-f", "${names.trashed}"]) }
+    drop_markers(slug)
+    let moved: Vec<Names> = []
+    for names in present {
+        ic.docker.quiet(["stop", "${names.live}"])
+        if !ic.docker.ok(["rename", "${names.live}", "${names.trashed}"]) {
+            put_back(moved)
+            fail ic.Fail {
+                said: "docker would not rename ${names.live}, so $slug is still on this device under its own name, stopped (ic sandbox start $slug starts it again)",
+            }
+        }
+        moved.push(names.clone())
+    }
+    if !mark(slug, now_secs()) {
+        put_back(moved)
+        fail ic.Fail {
+            said: "docker would not create the marker that keeps it restorable, so $slug was put back under its own name, stopped (ic sandbox start $slug starts it again)",
+        }
+    }
+    if asleep { let _ = ic.sandbox.power.forget_sleep(slug) }
+}
+
+/// Undoes the renames of a removal that could not finish, last first.
+priv fn put_back(moved: [Names]) needs { ic.docker.Cli } {
+    for i in 0..moved.len() {
+        let names = moved[moved.len() - 1 - i]
+        ic.docker.quiet(["rename", "${names.trashed}", "${names.live}"])
+    }
+}
+
+/// Puts a set of volumes no container, record or marker claims into the trash: nothing is renamed or deleted, the
+/// marker alone starts the same recovery window a removal does, so `ic sandbox restore` and the week's grace apply to
+/// it as to any removed sandbox. True when the marker was made.
+pub fn adopt_orphan(slug: str) -> bool needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    markers_for(slug).len() == 0 && mark(slug, now_secs())
+}
+
+/// A swap's parked container, before the sandbox goes to the trash. Beside a live container it is the previous version
+/// on probation, whose way back is also the pinned image, so it goes. Alone it IS the sandbox (a swap was interrupted
+/// with no replacement), so it takes its name back and is trashed as the sandbox.
+priv fn settle_parked(slug: str) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let parked = ic.sandbox.parked_of(slug)
+    if !ic.docker.container_exists(parked) { return }
+    let live = ic.sandbox.container_of(slug)
+    // Decided on docker's answer only: removing the parked container is right only beside a live one it SAW, and an
+    // engine that did not answer leaves both where they are (stash then refuses on the same silence).
+    match ic.docker.container_presence(live) {
+        .Exists => ic.docker.quiet(["rm", "-f", "$parked"]),
+        .Absent => ic.docker.quiet(["rename", "$parked", "$live"]),
+        .Unknown { .. } => return,
+    }
+    if (try ic.record.read(slug)) is .Ok(record) && record.swap is .Some(_) {
+        let _ = (try ic.record.write(slug, ic.record.ChannelRecord { swap: .None, ..record })).is_ok()
+    }
+    ic.record.remove_before(slug)
+}
+
+/// Whether the trash holds this sandbox's container, or only its data: a set of volumes tidy put there has no container
+/// to bring back ([[adopt_orphan]]).
+pub fn has_container(slug: str) -> bool needs { ic.docker.Cli } { ic.docker.container_exists("$TRASH_PREFIX$slug") }
+
+/// Brings one back under its live names and starts it. The volumes never moved, so nothing is copied here.
+///
+/// Fails, with the marker kept and so the clock still running, when there is no container in the trash to bring back
+/// (only data, which a restore cannot start: it once dropped the marker and said "restored" over volumes no container
+/// ran on, and the next tidy put them back in the trash with a fresh week), or when docker would not rename it back.
+pub fn restore(slug: str) needs { ic.docker.Cli } fails { ic.Fail } {
+    let names = container_names(slug)
+    let (live, trashed) = (names[0].live.clone(), names[0].trashed.clone())
+    if !ic.docker.container_exists(trashed) {
+        fail ic.Fail { said: "the trash holds only $slug's data, no container to start" }
+    }
+    if !ic.docker.ok(["rename", "$trashed", "$live"]) {
+        fail ic.Fail { said: "docker would not rename $trashed back to $live, so $slug stays in the trash" }
+    }
+    for other in names[1..] {
+        if ic.docker.container_exists(other.trashed) { ic.docker.quiet(["rename", "${other.trashed}", "${other.live}"]) }
+    }
+    drop_markers(slug)
+    for one in names { if ic.docker.container_exists(one.live) { ic.docker.quiet(["start", "${one.live}"]) } }
+}
+
+/// The copies a move set aside under this slug's names (`<name>.moved`) that no move still keeps (`kept`,
+/// [[ic.engine.moves.kept_copies]]). Each holds the very volumes a purge deletes, and docker refuses to remove a volume
+/// any container names, so one left standing kept the purge failing for good: containers renamed `.moved` by hand, with
+/// no journal entry, whose volumes tidy had trashed.
+pub fn abandoned_copies(slug: str, kept: [str]) -> Vec<str> {
+    let copies = ["${names.live}${ic.sandbox.MOVED_SUFFIX}" for names in container_names(slug)]
+    [copy.clone() for copy in copies if !kept.any({ one => one == copy })]
+}
+
+/// Whether the slug may run on this device, under its own name or parked by a swap: true unless docker says both names
+/// are empty, since a purge refused on an engine that did not answer is retried, and one let through deletes a sandbox.
+priv fn is_live(slug: str) -> bool needs { ic.docker.Cli } {
+    !(ic.docker.container_absent(ic.sandbox.container_of(slug)) && ic.docker.container_absent(ic.sandbox.parked_of(slug)))
+}
+
+/// Deletes one removed sandbox for good: its containers in the trash, the `.moved` copies no move keeps any more, and
+/// its data. Every step does nothing on what is already gone.
+///
+/// Never a live-named container: it used to `rm -f` those too, so a purge decided on before a restore of the same slug
+/// deleted the restored sandbox. A slug that is live again is refused whole, since its volumes are the running
+/// sandbox's. Deleting a sandbox that is live is [[delete]], which only `ic sandbox remove --now` asks for.
+///
+/// The marker goes only once every data volume has: it is the one record that these volumes are the trash's, and
+/// dropping it beside a volume docker refused to remove left that volume claimed by nothing, for good. The failure
+/// names what is still there, or that docker would not say.
+pub fn purge(slug: str) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    if is_live(slug) {
+        fail ic.Fail { said: "$slug is on this device again (restored or set up anew), so none of it was deleted" }
+    }
+    discard(slug)?
+}
+
+/// A sandbox deleted for good whether it runs or sits in the trash: `ic sandbox remove --now`. Its live containers go
+/// first, then everything [[purge]] deletes. What docker would not delete stays in the trash, due at once, so the next
+/// sweep tries again rather than leaving volumes no marker claims.
+///
+/// The marker is there before the first container goes: a run killed after that leaves volumes that no container names,
+/// and only a marker brings a sweep back to them. On a sandbox that stays it is worth nothing, and a sweep drops it.
+pub fn delete(slug: str) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    mark_due(slug)
+    // A parked container holds the same volumes, and docker refuses to remove a volume any container still names.
+    ic.docker.quiet(["rm", "-f", ic.sandbox.parked_of(slug)])
+    for names in container_names(slug) { ic.docker.quiet(["rm", "-f", "${names.live}"]) }
+    if is_live(slug) {
+        // Not on a docker that did not answer: the containers may be gone, and then the marker is all there is.
+        if ic.docker.container_exists(ic.sandbox.container_of(slug)) || ic.docker.container_exists(ic.sandbox.parked_of(slug)) {
+            drop_markers(slug)
+        }
+        fail ic.Fail { said: "docker would not remove ${ic.sandbox.container_of(slug)}, so none of $slug was deleted" }
+    }
+    try { discard(slug)? } catch {
+        left => {
+            mark_due(slug)
+            fail left
+        },
+    }
+}
+
+/// A marker whose days are over, for a sandbox that has none.
+priv fn mark_due(slug: str) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    if markers_for(slug).len() == 0 { let _ = mark(slug, since(GRACE_SECS, now_secs())) }
+}
+
+priv fn discard(slug: str) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    for names in container_names(slug) { ic.docker.quiet(["rm", "-f", "${names.trashed}"]) }
+    for copy in abandoned_copies(slug, ic.engine.moves.kept_copies()) { ic.docker.quiet(["rm", "-f", "$copy"]) }
+    for volume in data_volumes(slug) { ic.docker.quiet(["volume", "rm", "$volume"]) }
+    ic.docker.quiet(["network", "rm", network(slug)])
+    let .Some(names) = ic.docker.try_capture(["volume", "ls", "--format", "{{.Name}}"]) else {
+        fail ic.Fail { said: "docker would not list its volumes, so $slug stays in the trash until the next try" }
+    }
+    let left = still_there(slug, names)
+    if left.len() > 0 {
+        let which = std.text.join(left, ", ")
+        fail ic.Fail { said: "docker would not remove $which of $slug, so it stays in the trash until the next try" }
+    }
+    // Its at-rest key goes with the data it encrypted, once none of it is left on this side, and before the marker: a run
+    // killed in between is finished by the next sweep.
+    ic.sandbox.at_rest.forget_with_data(slug)
+    drop_markers(slug)
+}
+
+/// Which of a sandbox's data volumes a volume listing still holds.
+pub fn still_there(slug: str, listing: str) -> Vec<str> {
+    let names = [line.trim().clone() for line in listing.lines()]
+    [volume.clone() for volume in data_volumes(slug) if names.contains(volume)]
+}
+
+/// Purges everything past its grace period, and answers which. Runs at the head of the verbs that touch this machine's
+/// sandboxes, so the disk comes back without anybody remembering to ask. A slug that is live again stays out of it: its
+/// volumes belong to the running sandbox, not to the removal they outlived.
+pub fn sweep() -> Vec<str> needs { ic.sandbox.Look, ic.sandbox.lock.Locks, ic.ui.Screen, std.sys.Clock } {
+    let .Some(live) = ic.sandbox.live_slugs() else {
+        ic.ui.Screen.warn("Docker could not list the sandboxes on this device, so nothing past its recovery window was deleted this time.")
+        return []
+    }
+    drop_superseded_markers(live)
+    let now = now_secs()
+    let purged: Vec<str> = []
+    for entry in recoverable_in(marker_volumes(), live) {
+        if !entry.expired(now) { continue }
+        // A sandbox another ic run on this side is working on (a restore of it, say) waits for the next sweep.
+        let .Ok(taken) = try ic.sandbox.lock.hold(entry.slug, .Skip) else { continue }
+        let .Some(held) = move taken else { continue }
+        // Read again under the lock: a restore that finished between the listing above and the lock brought it back,
+        // and a removal of the same slug since restarted its clock.
+        let due = if still_trashed(entry.slug) is .Some(kept) { kept.expired(now_secs()) } else { false }
+        if due {
+            let done = try purge(entry.slug)
+            match done {
+                .Ok(_) => purged.push(entry.slug.clone()),
+                .Err(why) => ic.ui.Screen.warn("${why.said}."),
+            }
+        }
+        held.release()
+    }
+    purged
+}

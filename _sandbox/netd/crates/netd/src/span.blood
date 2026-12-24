@@ -1,0 +1,31 @@
+/// Lengths of time, in the nanoseconds every clock here counts.
+namespace netd.span
+
+pub const MILLISECOND: u64 = 1_000_000
+pub const SECOND: u64 = 1_000 * MILLISECOND
+pub const MINUTE: u64 = 60 * SECOND
+pub const HOUR: u64 = 60 * MINUTE
+
+/// A length of time as Rust prints one, which is how netd's log lines and reasons say them: `1.5s`, `250ms`, `12µs`.
+pub fn show(ns: u64) -> str {
+    if ns >= SECOND { return "${tenths(ns, SECOND)}s" }
+    if ns >= MILLISECOND { return "${tenths(ns, MILLISECOND)}ms" }
+    if ns >= 1_000 { "${tenths(ns, 1_000)}µs" } else { "${ns}ns" }
+}
+
+// `ns` in units of `unit`, with as many decimals as say it exactly.
+priv fn tenths(ns: u64, unit: u64) -> str requires unit > 0 {
+    let rest: u64 = ns % unit
+    if rest == 0 { return "${ns / unit}" }
+    let width: u64 = 0
+    let left: u64 = unit
+    while left > 1 {
+        width += 1
+        left /= 10
+    }
+    while rest % 10 == 0 && width > 1 {
+        rest /= 10
+        width -= 1
+    }
+    "${ns / unit}.${netd.names.padded(rest, width)}"
+}

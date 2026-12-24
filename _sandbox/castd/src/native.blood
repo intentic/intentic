@@ -1,0 +1,30 @@
+/// What castd asks of the C library itself (shim/shim.c).
+namespace castd
+
+pub shareable extern service Native {
+    /// Sets which permissions a new file does not get; answers the former ones.
+    fn umask(mask: u32) -> i32 = "castd_umask";
+    priv fn error_text(code: i32, mut out: [u8]) -> i32 = "castd_error_text";
+}
+
+/// What the system says of an error: `No such file or directory (os error 2)`. A refusal for want of permission and one for
+/// want of privilege are one to Blood, and both are worded as the first.
+pub fn worded(kind: std.sys.IoKind) -> str needs { Native } {
+    let code: i32 = match kind {
+        .NotFound => std.os.ENOENT,
+        .Denied => std.os.EACCES,
+        .Exists => std.os.EEXIST,
+        .NotDir => std.os.ENOTDIR,
+        .IsDir => std.os.EISDIR,
+        .Invalid => std.os.EINVAL,
+        .NotEmpty => std.os.ENOTEMPTY,
+        .TimedOut => std.os.ETIMEDOUT,
+        .BrokenPipe => std.os.EPIPE,
+        .UnexpectedEof => std.os.EIO,
+        .WouldBlock => std.os.EAGAIN,
+        .Other { code } => code,
+    }
+    let room: Vec<u8> = Vec.zeroed_u8(256)
+    let len: i32 = Native.error_text(code, mut room[..])
+    "${std.text.from_utf8_lossy(room[..len.to_u64()])} (os error $code)"
+}

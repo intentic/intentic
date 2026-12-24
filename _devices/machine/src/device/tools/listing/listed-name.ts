@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// ic calls the owner's name for a sandbox `displayName` (read off its /history/presentation.json, loopback.rs); the
+// ic calls the owner's name for a sandbox `displayName` (read off its /history/presentation.json, loopback.blood); the
 // contract (DeviceSandboxSchema) calls it `name`. Without this the name was dropped and every reader saw only slugs,
 // which is how an agent asked to move "translations" had to query the platform's database to learn which slug that was
 // (2026-11-11). The logo beside it is a data: URL, too big for a model's listing, and the contract has no field for it.

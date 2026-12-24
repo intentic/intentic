@@ -1,0 +1,71 @@
+/// THE WAKES THE PLATFORM HOLDS. Somebody opening a sandbox that sleeps on this computer (`ic sandbox sleep`) leaves a
+/// wake request on the platform, which has no way to reach this machine; the machine agent asks for them instead (`ic
+/// sandbox wakes`, every few seconds while anything here sleeps): `POST /host-report/wakes` with each sleeping
+/// sandbox's report key, which proves the asker is the host that runs it, answered with the ones somebody asked to
+/// wake. The platform clears each request as it answers it, so an answer is acted on once. Anything but a 200 with a
+/// body that reads is "nothing to wake": a wake missed now is asked for again at the next poll, and a sandbox started
+/// that nobody asked for is not.
+///
+/// A HELD ASK. An ask may carry `waitMs`: the platform then keeps the request open until somebody asks for one of its
+/// sandboxes or that time has passed, and says `held` in its answer, so a wake no longer waits out the pause between
+/// two polls. A platform from before ignores the field and answers at once, without `held`. The ask's deadline is the
+/// wait plus the usual limit, so a held answer is never cut off as a platform that did not answer.
+namespace ic.sandbox.fix.report
+
+/// How many sandboxes one ask may carry (the platform's cap).
+pub const WAKES_MAX: u64 = 64
+
+/// How long one ask may take past the wait it offers: the poll comes round again in seconds.
+const WAKES_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// The ask's body, with `waitMs` when the ask may be held.
+pub fn wakes_body(asks: [Target], wait_ms: u64) -> std.json.Value {
+    let named: Vec<std.json.Value> = [
+        ic.json.object([("sandbox", ic.json.str(ask.sandbox)), ("key", ic.json.str(ask.key))])
+        for ask in asks
+    ]
+    let fields: Vec<(str, std.json.Value)> = [("asks", ic.json.items(named))]
+    if wait_ms > 0 { fields.push(("waitMs", ic.json.num(wait_ms))) }
+    ic.json.object(move fields)
+}
+
+/// What one platform answered: the tunnel ids somebody asked to wake, and whether it held the ask (`held`).
+@derive(Eq, Show)
+pub struct Answer {
+    woken: Vec<str> = []
+    held: bool = false
+}
+
+/// One answer's body read: the ids it names among the ones asked about, each once (an answer is never a licence to
+/// start a sandbox nobody asked about), and `held` only when it says `true`, as a platform from before never does.
+pub fn answer_of(answer: std.json.Value, asked: [Target]) -> Answer {
+    let woken: Vec<str> = []
+    for one in ic.json.list(answer, "/wake") {
+        let .Some(id) = one.as_str() else { continue }
+        if asked.any({ ask => ask.sandbox == id }) && !woken.contains(id) { woken.push(id.clone()) }
+    }
+    Answer { woken, held: ic.json.flag(answer, "/held") == .Some(true) }
+}
+
+/// Asks one platform which of `asks` (all reporting to it) somebody asked to wake, at most [[WAKES_MAX]] to an ask,
+/// each willing to be held `wait_ms`. A platform with more sleepers here than one ask carries is asked without a wait,
+/// so no ask queues behind another's hold.
+pub fn wakes(platform: str, asks: [Target], wait_ms: u64) -> Answer needs { fetch.Http } {
+    // A wait no clock counts is as good as the longest that is one.
+    let wait = if asks.len() > WAKES_MAX { 0 } else { std.num.min(wait_ms, 86_400_000) }
+    let limit = std.time.nanos(WAKES_LIMIT.ns.to_u64() + wait * 1_000_000)
+    let answered = Answer {}
+    let from = 0u64
+    while from < asks.len() {
+        let chunk = asks[from..std.num.min(from + WAKES_MAX, asks.len())]
+        from += WAKES_MAX
+        let sent = fetch.json("$platform/host-report/wakes", jsonx.encode(wakes_body(chunk, wait)))
+        let .Ok(told) = try ic.web.ask(move sent, limit) else { continue }
+        if told.head.status != 200 { continue }
+        let .Some(body) = ic.json.parse(told.text()) else { continue }
+        let one = answer_of(body, chunk)
+        answered.woken.append_move(one.woken.clone())
+        answered.held = answered.held || one.held
+    }
+    answered
+}

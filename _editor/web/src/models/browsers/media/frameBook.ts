@@ -1,5 +1,5 @@
 // WHAT THE DECODE WORKER OWES CASTD FOR EVERY FRAME, AND WHAT IT KNOWS ABOUT HOW THE PICTURE IS DOING. castd steers its
-// bitrate on acks (media.rs, rate.rs): each frame id is acked once, after every stripe of it that arrived has decoded,
+// bitrate on acks (media.blood, rate.blood): each frame id is acked once, after every stripe of it that arrived has decoded,
 // with the time from its first stripe's arrival to its last stripe's output. A stripe the decoder never painted (a
 // decode error, a delta dropped while waiting for a keyframe) still settles its frame, acked without a decode time, so
 // castd's queue of frames in flight drains and the frame counts as dropped here.
@@ -17,7 +17,7 @@ interface Pending {
     decoded: boolean;
 }
 
-// Ids are u32 and rise by one per frame; a wrap is compared the way castd compares them (hub.rs wrapping_le).
+// Ids are u32 and rise by one per frame; a wrap is compared the way castd compares them (hub.blood wrapping_le).
 const notAfter = (left: number, right: number): boolean => (right - left) >>> 0 < 0x8000_0000;
 
 // A frame still pending this long has lost its outputs (a decoder reset under it): it is settled as dropped rather

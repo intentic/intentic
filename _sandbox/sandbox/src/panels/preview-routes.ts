@@ -10,7 +10,7 @@ import type { PanelServer, PanelUpstream, PanelUpstreamResolver } from "./panel-
 import { PREVIEW_PASS_PATH, passCookie, type PreviewGuards } from "../auth/previews/preview-guard.js";
 
 // What a preview host (`preview-`, `port-`, `public-` labels) answers with, decided once when netd asks
-// (_sandbox/netd, proxy.rs): netd relays a serving upstream's bytes itself and writes a refusal or the probe's
+// (_sandbox/netd, proxy.blood): netd relays a serving upstream's bytes itself and writes a refusal or the probe's
 // report as the page rendered here, so only what this side serves itself (the outbox, its shared links), an upstream that refused netd, and what the owner's preview
 // guard hands back (a pass's exchange, a navigation with no pass; auth/previews/preview-guard.ts) come back here marked.
 

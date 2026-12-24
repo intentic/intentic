@@ -1,0 +1,100 @@
+/// The grammars and the parser, below what a row makes of them (src/render/render_tests.blood).
+namespace mobile.syntax
+
+/// Every token of `code` that has a role, as `role:text`.
+fn coloured(mut g: Grammars, language: str, code: str) -> Vec<str> needs { Onig } {
+    let out: Vec<str> = []
+    let end: u64 = 0
+    let whole: bool = true
+    g.colour(language, code) { from, to, ink =>
+        if from != end { whole = false }
+        end = to
+        if ink != .Plain {
+            let name: str = match ink {
+                .Keyword => "keyword",
+                .Text => "string",
+                .Function => "function",
+                .Number => "number",
+                .Comment => "comment",
+                _ => "?",
+            }
+            out.push("$name:${code[from..to]}")
+        }
+    }
+    if !whole || end != code.len() { out.push("a gap") }
+    out
+}
+
+test "knows a scope by its first words" {
+    assert ink_of("comment.line.js") == .Comment && ink_of("commentary") == .Plain
+    assert ink_of("keyword.operator.arithmetic") == .Operator && ink_of("keyword.operators") == .Word
+    assert ink_of("constant.numeric") == .Number && ink_of("constant.numerical") == .Plain
+    assert ink_of("") == .Plain
+}
+
+test "puts what a group took into a regex as it is" {
+    let line: str = "\\[]()bcde"
+    let opened: Opened = Opened { groups: [0, 9, 0, 5, 5, 6, 6, 7, 7, 8, 8, 9], line }
+    assert filled("lol \\\\ \\2 \\1 '\\9' \\wz", opened) == "lol \\\\ b \\\\\\[\\]\\(\\) '' \\wz"
+    assert filled("ends\\", opened) == "ends\\"
+}
+
+test "colours the languages a transcript holds" {
+    provide { Onig } {
+        let g: Grammars = Grammars.load()?
+        assert coloured(mut g, "js", "const a = 1;\n") == ["keyword:const", "number:1"]
+        assert coloured(mut g, "JS", "// a\nlet b") == ["comment://", "comment: a\n", "keyword:let"]
+        assert coloured(mut g, "nothing", "const a = 1;\n") == []
+        // A heredoc ends at the word it was opened with, which its closing regex borrows.
+        assert coloured(mut g, "sh", "cat <<END\nif\nEND\nif true; then\n").len() > 0
+        g.close()
+    }
+}
+
+test "every grammar unpacks and every regex in it compiles" {
+    provide { Onig } {
+        let g: Grammars = Grammars.load()?
+        assert g.grammars.len() > 70
+        for i in 0..g.grammars.len() { let _ = unpacked(mut g, i)? }
+        let broken: u64 = 0
+        let widest: u64 = 0
+        for p in g.patterns {
+            for c in p.captures { if c.group > widest { widest = c.group } }
+            // A regex that borrows groups is compiled with them put in.
+            if p.borrows { continue }
+            let regex: u64 = Onig.compile(p.source)
+            if regex == 0 { broken += 1 } else { Onig.free(regex) }
+        }
+        assert broken == 0
+        assert widest < GROUPS
+        g.close()
+    }
+}
+
+test "threads that colour side by side each have their own set, and sets are used again" {
+    provide { Onig, std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let spare: Shared<Mutex<Spare>> = Shared.new_mutex(Spare {})
+        let code: str = "const total = 1; // all\n"
+        let alone: u64 = provide { Colours.Of(spare) } { Colours.colour("js", code).len() }
+        assert alone == 3
+        let held: u64 = Shared.with_mutex(spare) { mut s => s.sets.len() }
+        assert held == 1
+        let same: u64 = 0
+        scope {
+            let threads: Vec<std.tasks.Task<bool, std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<bool, std.tasks.NoError>>()
+            for _ in 0..8 { threads.push(fork { side_by_side(spare, code, alone) }) }
+            threads.drain_with { move thread => if (thread.join().ok() ?? false) { same += 1 } }
+        }
+        assert same == 8
+        let held: u64 = Shared.with_mutex(spare) { mut s => s.sets.len() }
+        assert held >= 1 && held <= MOST_SETS
+        Shared.release_mutex_with(move spare, { move left => Spare.close(move left) })
+    }
+}
+
+priv fn side_by_side(spare: Shared<Mutex<Spare>>, code: str, wanted: u64) -> bool needs { Onig } {
+    provide { Colours.Of(spare) } {
+        for _ in 0..20 { if Colours.colour("js", code).len() != wanted { return false } }
+    }
+    true
+}

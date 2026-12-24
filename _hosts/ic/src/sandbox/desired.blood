@@ -1,0 +1,291 @@
+/// DESIRED AND RUNNING: the shape a sandbox runs with is on its container, the shape it should run with after its next
+/// restart is in its channel record, and this module is the only writer of the second.
+///
+/// `ic sandbox shape … --when now` puts a shape in force at once: in the running sandbox where only numbers the kernel
+/// takes at once moved (the memory cap, the CPUs, the swap), else by restarting the sandbox onto it. `--when
+/// next-restart` saves it for whichever flow restarts the sandbox through ic next (`ic sandbox restart`/`start`, an
+/// update, a rollback, a rebuild), and restarts nothing. Docker restarting the container by itself (`--restart
+/// unless-stopped`, after a crash or a reboot) is not one of those: docker replays the container it has, and only ic
+/// recreates one.
+namespace ic.sandbox.desired
+
+/// The shape `container` runs with now: the owner's ask it carries in its env, with the swap and the caps a live
+/// reshape put in force since ([[ic.sandbox.containment]]), which change no env var. The default shape when the
+/// container could not be read, which only ever feeds a comparison or a base for an ask.
+pub fn running(container: str) -> ic.shape.Shape needs { ic.docker.Cli, std.sys.Fs } {
+    let given = (try ic.docker.given_env_nul(container)).ok() ?? []
+    let env: Vec<str> = [pair.clone() for pair in std.text.from_utf8_lossy(given).split("\0")]
+    let made = ic.shape.Shape.from_env(env)
+    let .Some(live) = ic.sandbox.containment.live_override(container) else { return made }
+    made.with_live(live.memory, live.cpus, live.swap())
+}
+
+/// `ic sandbox shape <slug> … --when now|next-restart`: the one verb that sets a sandbox's shape. The ask is laid over
+/// the shape already saved for the next restart when there is one, else over what runs, so a person can type only what
+/// they mean to change; the machine agent and the desktop app always send all four fields.
+pub fn set(slug: str, ask: ic.shape.Ask, when: ic.commands.When, preflight: ic.sandbox.recreate.Preflight)
+    needs { ic.Device } fails { ic.Fail }
+{
+    if ask.is_empty() {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed.",
+                .Some("the command names no change."),
+                .Some("add --memory, --cpus, --privileged, --gpus or --swap."),
+            ),
+        }
+    }
+    let container = existing(slug)?
+    // Read, laid over and written under the sandbox's lock, so a swap or another save in between cannot be lost.
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    adopt_legacy(slug, container)?
+    let now = running(container)
+    let saved = ic.sandbox.mirror.reconcile(slug).desired
+    let target = (saved.clone() ?? now.clone()).with(ask)
+    target.check_spelling()?
+    if when is .NextRestart { return save(slug, target, now)? }
+    if runs(container) {
+        let live = match now.change_to(target) {
+            .Swap => live_swap(slug, container, target, saved is .Some(_))?,
+            .Caps => live_caps(slug, container, now, target, saved is .Some(_))?,
+            .Restart => false,
+        }
+        if live { return }
+    }
+    ic.sandbox.recreate.reshape(slug, target.as_ask(), preflight)?
+}
+
+priv fn runs(container: str) -> bool needs { ic.docker.Cli } {
+    ic.docker.inspect(container, "{{.State.Running}}") == .Some("true")
+}
+
+/// THE SWAP ALONE, NOW, WITH NO RESTART. A swap bound is one number the kernel takes at once, so a change to it and
+/// nothing else is written into the running sandbox ([[ic.sandbox.containment.apply_live]]) instead of recreating it:
+/// the override file the sandbox reads its bounds from, and the workload leaf's own bound. Nothing about the container
+/// changes, so its env still names the swap it was made with; every later read of the shape it runs with ([[running]],
+/// the listing) takes the override's over it, and every recreate carries the override's value in the env it hands the
+/// new container, which is how it survives the restart that drops the file. A shape saved for the next restart that
+/// differed from what runs in the swap alone is now in force, and is dropped.
+///
+/// False when the container would not take it (an exec it refused or never answered): the caller then recreates, as a
+/// `--when now` always did.
+fn live_swap(slug: str, container: str, target: ic.shape.Shape, had_saved: bool) -> bool
+    needs { ic.Device } fails { ic.Fail }
+{
+    let .Some(swapped) = ic.sandbox.containment.apply_live(container, target) else {
+        ic.ui.Screen.note("$slug did not take the new swap while running, so it is restarted onto it instead.")
+        return false
+    }
+    if had_saved { clear(slug)? }
+    let in_force = if ic.sandbox.containment.read(container) is .Some(reading) {
+        " In force now: ${ic.sandbox.containment.in_force_words(reading)}."
+    } else {
+        ""
+    }
+    let gib = swapped.gib
+    let named = if target.swap is .Some(_) { "$gib GiB" } else { "the default, $gib GiB for its memory" }
+    match swapped.leaf {
+        .Bounded => ic.ui.Screen.done(
+            "$slug's work may now use $named of swap, at once and with no restart. Every later restart and update keeps it.$in_force",
+        ),
+        .Missing => ic.ui.Screen.warn(
+            "$slug runs an image from before a sandbox bounded its own work, so nothing inside it holds the $named of swap yet: it is kept, and takes hold when the sandbox is next updated (ic sandbox update $slug).$in_force",
+        ),
+        .Refused => ic.ui.Screen.warn(
+            "$slug kept the $named of swap but its workload refused the new bound for now; its next restart applies it (ic sandbox restart $slug).$in_force",
+        ),
+    }
+    true
+}
+
+/// THE MEMORY CAP AND THE CPUS, NOW, WITH NO RESTART, with the swap when it moved too: `docker update` on the running
+/// container, then the override and the bounds inside ([[ic.sandbox.resize]] says how, and why the values are the run
+/// contract's own). Like the swap alone, every later read of the shape it runs with takes the override's over the env,
+/// and every recreate carries it into the new container's env. A shape saved for the next restart that this puts in
+/// force is dropped.
+///
+/// False when it should be restarted onto `target` instead, said with the reason (a cap below what the sandbox uses now
+/// plus room to spare, a refusal), with nothing changed that the restart does not set again. An image that refuses the
+/// shape is an error, as it is for the restart.
+fn live_caps(
+    slug: str, container: str, now: ic.shape.Shape, target: ic.shape.Shape, had_saved: bool,
+) -> bool needs { ic.Device } fails { ic.Fail } {
+    let resized = try { ic.sandbox.resize.apply(slug, container, now, target)? } catch {
+        e => fail ic.Fail { said: "${e.said}\n   Nothing changed, and the sandbox is untouched." },
+    }
+    let (gib, leaf) = match resized {
+        .Applied { swap_gib, leaf } => (swap_gib, leaf),
+        .Restart { why } => {
+            ic.ui.Screen.note(
+                "$slug cannot take its new shape while it runs ($why), so it is restarted onto it instead, which takes about a minute.",
+            )
+            return false
+        },
+    }
+    if had_saved { clear(slug)? }
+    let in_force = " In force now: ${ic.sandbox.recreate.describe_shape(container)}."
+    let shape = target.describe()
+    if leaf is .Refused {
+        let swap = if target.swap is .Some(_) { "$gib GiB of swap" } else { "the default swap for its memory, $gib GiB" }
+        ic.ui.Screen.warn(
+            "$slug now runs with $shape, at once and with no restart, but its workload refused $swap for now; its next restart applies it (ic sandbox restart $slug).$in_force",
+        )
+    } else {
+        ic.ui.Screen.done(
+            "$slug now runs with $shape, at once and with no restart. Every later restart and update keeps it.$in_force",
+        )
+    }
+    true
+}
+
+/// `ic sandbox reshape <slug> … --later`, the spelling machine agents released before `shape` send. Kept for one
+/// release: the ask is laid over what RUNS (what `--later` always meant: it replaced whatever was saved), and the
+/// result is validated and saved exactly as `shape --when next-restart` saves it.
+pub fn save_later(slug: str, ask: ic.shape.Ask) needs { ic.Device } fails { ic.Fail } {
+    if ask.is_empty() {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing was saved.",
+                .Some("the command names no change."),
+                .Some("add --memory, --cpus, --privileged, --gpus or --swap, or --forget to drop what is saved."),
+            ),
+        }
+    }
+    let container = existing(slug)?
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    adopt_legacy(slug, container)?
+    let now = running(container)
+    let target = now.with(ask)
+    target.check_spelling()?
+    save(slug, target, now)?
+}
+
+/// Saves `target` for the next restart, after the image has said it would start with it. A target that is what already
+/// runs leaves nothing waiting, so it forgets instead of saving a restart that changes nothing.
+///
+/// Under the sandbox's lock, read through the mirror and pushed back to it: the record is the one every side of this
+/// computer reads ([[ic.sandbox.mirror]]), and a save written to this home alone was invisible to the side whose ic
+/// restarts the sandbox next, and could be written over by a swap that read the record before it.
+fn save(slug: str, target: ic.shape.Shape, now: ic.shape.Shape) needs { ic.Device } fails { ic.Fail } {
+    let shape = target.describe()
+    if target == now {
+        clear(slug)?
+        ic.ui.Screen.quiet("$slug already runs with $shape, so nothing is saved for its next restart.")
+        return
+    }
+    if (try ic.sandbox.recreate.check_shape(slug, target)) is .Err(e) {
+        fail ic.Fail { said: "${e.said}\n   Nothing was saved, and the sandbox is untouched." }
+    }
+    keep(slug, .Some(target.clone()))?
+    ic.ui.Screen.done("Saved for the next restart of $slug: $shape. The sandbox keeps running as it is.")
+    ic.ui.Screen.later([("apply it now", "ic sandbox restart $slug")])
+}
+
+/// Writes the shape saved for the next restart, or that there is none, on both copies of the record.
+priv fn keep(slug: str, desired: Option<ic.shape.Shape>) needs { ic.Device } fails { ic.Fail } {
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    // An unreadable home record is still an error: writing over it would lose the rollback target it names.
+    let _ = ic.record.read(slug)?
+    let saved = ic.sandbox.mirror.reconcile(slug)
+    if desired is .None && saved.desired is .None { return }
+    ic.record.write(slug, ic.record.ChannelRecord { desired: desired.clone(), ..saved })?
+    ic.sandbox.mirror.push(slug)
+}
+
+/// `ic sandbox shape <slug> --forget` (and the old `reshape --forget`): drops the shape saved for the next restart.
+/// Doing it twice is doing it once.
+pub fn forget(slug: str) needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    if ic.docker.container_exists(container) { adopt_legacy(slug, container)? }
+    clear(slug)?
+    ic.ui.Screen.done("Nothing is saved for the next restart of $slug any more.")
+}
+
+priv fn clear(slug: str) needs { ic.Device } fails { ic.Fail } { keep(slug, .None)? }
+
+priv fn existing(slug: str) -> str needs { ic.sandbox.Look } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    if !ic.docker.container_exists(container) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    container
+}
+
+/// THE SHARE AN OLDER ic SAVED, read once: `sandbox-<slug>.shape` beside the channel record, where an ic before the
+/// record's `desired_*` keys kept `reshape --later`'s ask, a DELTA against what ran. It is turned into the record's
+/// desired shape and the file is retired. The delta is laid over what the container runs NOW, which is what it was
+/// always applied to. A value no contract could take (`privileged=maybe`, `memory=lots`) is dropped with a note rather
+/// than carried into a restart it would break; an unreadable file is an error, since dropping the owner's saved share
+/// silently would look like it took.
+pub fn adopt_legacy(slug: str, container: str)
+    needs { ic.sandbox.Look, ic.ui.Screen, std.sys.Clock } fails { ic.Fail }
+{
+    let path = ic.files.join(ic.logfile.intentic_home(), "sandbox-$slug.shape")
+    let content = match ic.files.read(path) {
+        .Text { text } => text,
+        .Absent => return,
+        .Unreadable { why } => fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed.",
+                .Some("$path could not be read: $why. It holds the share saved for this sandbox's next restart."),
+                .None,
+            ),
+        },
+    }
+    let (ask, dropped) = legacy_ask(content)
+    for line in dropped {
+        // On standard error: `ic sandbox list --json` adopts too, and its standard output is JSON.
+        ic.ui.Screen.warn(
+            "Dropped '$line' from the share saved for $slug's next restart: no sandbox could start with it.",
+        )
+    }
+    let now = running(container)
+    let target = now.with(ask)
+    if target != now {
+        let saved = ic.record.read(slug)?
+        // A shape saved through the new verb since wins over the file an older ic left behind.
+        if saved.desired is .None {
+            ic.record.write(slug, ic.record.ChannelRecord { desired: .Some(target), ..saved })?
+        }
+    }
+    try { std.sys.Fs.remove(path)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => (),
+        e => fail ic.Fail { said: "could not retire $path: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// The old file's `key=value` lines as an ask, and every line it held that no contract could take. An unknown key is a
+/// newer ic's and is ignored, as the old reader ignored it.
+fn legacy_ask(content: str) -> (ic.shape.Ask, Vec<str>) {
+    let ask = ic.shape.Ask {}
+    let dropped: Vec<str> = []
+    for line in content.lines() {
+        let .Ok(halves) = try line.split_once("=") else { continue }
+        let value = halves.after.trim()
+        let taken = match halves.before.trim() {
+            "memory" => {
+                let good = takes(ic.shape.Shape { memory: .Some(value.clone()) }, value)
+                if good { ask.memory = .Some(value) }
+                good
+            },
+            "cpus" => {
+                let good = takes(ic.shape.Shape { cpus: .Some(value.clone()) }, value)
+                if good { ask.cpus = .Some(value) }
+                good
+            },
+            "privileged" => { ask.privileged = switch(value) ?? ask.privileged; switch(value) is .Some(_) },
+            "gpus" => { ask.gpus = switch(value) ?? ask.gpus; switch(value) is .Some(_) },
+            _ => true,
+        }
+        if !taken { dropped.push(line.trim()) }
+    }
+    (ask, dropped)
+}
+
+/// Whether a contract could take a cap: empty is "back to the default".
+priv fn takes(shape: ic.shape.Shape, value: str) -> bool { value.len() == 0 || (try shape.check_spelling()).is_ok() }
+
+priv fn switch(value: str) -> Option<Option<bool>> {
+    match value { "on" => .Some(.Some(true)), "off" => .Some(.Some(false)), _ => .None }
+}

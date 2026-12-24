@@ -8,10 +8,10 @@ const root = repoRoot(import.meta.url);
 const read = (path: string): string => readFileSync(resolve(root, path), "utf8");
 
 describe("the setup /server/ prints", () => {
-    const connect = read("_hosts/ic/src/sandbox/connect.rs");
+    const connect = read("_hosts/ic/src/sandbox/connect.blood");
 
     it("names ic's steps in ic's words and order", () => {
-        const labels = connect.slice(connect.indexOf("fn own_step("), connect.indexOf("/// What a desktop sync that did not finish"));
+        const labels = connect.slice(connect.indexOf("fn own_step("), connect.indexOf("priv fn preflight("));
         const known = [...labels.matchAll(/=> "([^"]+)"/gu)].map((match) => match[1]);
         for (const step of setupRun.steps) {
             expect(known).toContain(step);

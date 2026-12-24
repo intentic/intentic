@@ -79,7 +79,7 @@ impl Client {
                 }
             },
         };
-        let mut state = self.state.lock().await;
+        let mut state = self.state().await;
         // Signed out while the picture was read: nothing of the account is kept.
         if state.platform.is_none() || next == kept {
             return;

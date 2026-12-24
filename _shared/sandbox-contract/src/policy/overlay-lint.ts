@@ -3,7 +3,7 @@
 // - an extension's fragment may only be RUN/ENV, or an ARG with its value
 // - the composed file's first instruction must pin the official image
 // - a hosted sandbox's overlay is re-checked before any machine exists
-// Pure text in, verdict out, no filesystem; ic's Rust twin reads the same shape.
+// Pure text in, verdict out, no filesystem; ic's twin reads the same shape.
 
 // The marker rebuild executors read runtime privileges from; nothing but the daemon's own code may write it.
 const RUNTIME_DIRECTIVE = "intentic:runtime";
@@ -16,7 +16,7 @@ export const isOfficialSandboxImage = (ref: string): boolean => OFFICIAL_SANDBOX
 // The base the dogfood loop compiles from a working tree (`pnpm build:sandbox`). A sandbox on it is rebuilt from that
 // checkout and never from the registry, which would replace the image rather than refresh it. Exactly this tag, not
 // "any unpublished ref": a rollback pin is a local tag too, and updating off one is how a rolled-back sandbox rejoins
-// its channel. ic's twin is DEV_TAG in _hosts/ic/src/sandbox/recreate.rs.
+// its channel. ic's twin is DEV_TAG in _hosts/ic/src/sandbox/recreate/decide.blood.
 export const DEV_SANDBOX_IMAGE = "intentic-sandbox:dev";
 
 interface OverlayLine {

@@ -1,0 +1,121 @@
+namespace ic.os.drives
+
+test "only a device is taken" {
+    for good in ["/dev/sda1", "/dev/mmcblk0p1", "/dev/sdc", "/dev/nvme1n1p2"] { assert valid_device(good) }
+    for bad in ["sda1", "/dev/", "/dev/../etc/passwd", "/dev/sda/../x", "/etc/passwd", "/dev/-x", "/dev/a b", "/dev/a\0", "/dev/${"a".repeat(65)}"] {
+        assert !valid_device(bad)
+    }
+}
+
+test "where a drive was opened is read" {
+    provide { std.sys.MemFs } {
+        assert mounted_at("Mounted /dev/sda1 at /run/media/intentic/KINGSTON\n") == .Some("/run/media/intentic/KINGSTON")
+        assert mounted_at("Mounted /dev/sda1 at /run/media/intentic/KINGSTON.\n") == .Some("/run/media/intentic/KINGSTON")
+        assert mounted_at("Error mounting /dev/sda1") is .None
+        // The full stop belongs to the label when a folder is there by that name.
+        std.sys.Fs.make_dir_all("/run/media/intentic/DR. NO.")?
+        assert mounted_at("Mounted /dev/sda1 at /run/media/intentic/DR. NO.\n") == .Some("/run/media/intentic/DR. NO.")
+    }
+}
+
+priv fn machine() needs { bounded.Script, std.sys.Fs } {
+    bounded.Script.on("lsblk", bounded.said(jsonx.encode(plugged.lsblk())))
+    bounded.Script.on("udisksctl mount", bounded.said("Mounted /dev/sda1 at /run/media/KINGSTON\n"))
+    bounded.Script.on("udisksctl unmount", bounded.said(""))
+    bounded.Script.on("udisksctl power-off", bounded.said(""))
+    ic.fake.file("/run/media/KINGSTON/notes.txt", "hello")
+}
+
+priv fn drives_done() -> Vec<str> needs { bounded.Script } {
+    [line.clone() for line in bounded.Script.lines() if line.starts_with("udisksctl")]
+}
+
+test "a drive is listed opened read only and left open for the next folder" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        list(false)?
+        files("/dev/sda1", .None, false)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("/dev/sda1: KINGSTON, 7.7 GB\n")
+        assert out.contains("/dev/sdb1: Photos, 1.0 TB, open at /run/media/intentic/Photos\n")
+        assert out.contains("notes.txt: 5 bytes\n")
+        assert drives_done() == ["udisksctl mount -b /dev/sda1 -o ro --no-user-interaction"]
+    }
+}
+
+test "the machines own disk is never opened ejected or copied from" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        for device in ["/dev/nvme0n1p3", "/dev/nvme0n1", "/dev/sdd1", "/dev/mmcblk1p1", "/dev/sdb2", "/dev/zram0", "/dev/../dev/sda1"] {
+            assert (try files(device, .None, false)).is_err()
+            assert (try eject(device)).is_err()
+            assert (try import(Import { device: device.clone(), to: "work", path: .None, from: .None, json: false })).is_err()
+        }
+        assert drives_done().is_empty()
+        assert !bounded.Script.lines().any({ line => line.starts_with("docker") })
+    }
+}
+
+test "ejecting closes every open part before the power goes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        eject("/dev/sdb")?
+        assert drives_done() == ["udisksctl unmount -b /dev/sdb1 --no-user-interaction", "udisksctl power-off -b /dev/sdb --no-user-interaction"]
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("udisksctl unmount", bounded.refused(1, "target is busy"))
+        machine()
+        assert (try eject("/dev/sdb1")).err().get()?.said.starts_with("Photos is still in use, so it was not ejected")
+        assert !drives_done().any({ line => line.contains("power-off") })
+    }
+}
+
+/// The exit code says there is no room, and the drive is closed again as it was found.
+test "an import that stops closes the drive it opened" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()
+        bounded.Script.on("docker inspect", bounded.said("true\n"))
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-work\n"))
+        bounded.Script.on("docker exec intentic-sandbox-work df", bounded.said("head\n/dev/x 1 1 1 1% /work\n"))
+        bounded.Script.on("docker", bounded.said("linux"))
+        let stopped = (try import(Import { device: "/dev/sda1", to: "work", path: .None, from: .None, json: true })).err().get()?
+        assert stopped.said.contains("so it would not fit") && stopped.code == copy.NO_ROOM
+        assert drives_done() == ["udisksctl mount -b /dev/sda1 -o ro --no-user-interaction", "udisksctl unmount -b /dev/sda1 --no-user-interaction"]
+        // One that was open already stays so.
+        let _ = try import(Import { device: "/dev/sdb1", to: "work", path: .None, from: .None, json: true })
+        assert drives_done().len() == 2
+    }
+}
+
+test "intentic oss own system lists opens and ejects a drive itself" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let stick = base.Drive {
+            device: "/dev/sda1", disk: "/dev/sda", label: " KINGSTON ", size: 7_750_000_000, filesystem: "vfat", mountedAt: "",
+            readOnly: false, model: "", kind: "usb",
+        }
+        let card = base.Drive {
+            device: "/dev/mmcblk0p1", disk: "/dev/mmcblk0", label: "", size: 1000, filesystem: "exfat",
+            mountedAt: "/run/media/intentic/CARD", readOnly: true, model: "SD", kind: "floppy",
+        }
+        // It holds nothing that can be opened.
+        let blank = base.Drive {
+            device: "/dev/sdb", disk: "/dev/sdb", label: "", size: 1000, filesystem: "", mountedAt: "", readOnly: false,
+            model: "", kind: "usb",
+        }
+        let found = plugged.from_base(base.DrivesReply { drives: [stick.clone(), card.clone(), blank.clone()] })
+        assert found.len() == 2 && found[0].label == .Some("KINGSTON") && found[0].mounted_at is .None
+        assert found[1].kind == "other" && found[1].mounted_at == .Some("/run/media/intentic/CARD") && found[1].read_only
+        ic.os.base.scripted([
+            (.Drives, .Drives(base.DrivesReply { drives: [stick, card, blank] })),
+            (.OpenDrive { device: "/dev/sda1" }, .Opened { folder: "/run/media/KINGSTON" }),
+            (.Eject { device: "/dev/sda" }, .Done),
+        ])
+        ic.fake.file("/run/media/KINGSTON/notes.txt", "hello")
+        files("/dev/sda1", .None, false)?
+        eject("/dev/sda1")?
+        assert (try eject("/dev/sdb")).is_err()
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("notes.txt: 5 bytes\n") && out.contains("KINGSTON can be pulled out now.")
+        assert bounded.Script.lines().is_empty()
+    }
+}

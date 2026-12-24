@@ -1,0 +1,82 @@
+namespace netd.children
+
+// The first child that ends within five seconds.
+priv fn first_end(mut children: Children) -> Option<Ending> needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, netd.native.Native } {
+    let until: u64 = std.sys.Clock.now() + 5 * netd.span.SECOND
+    while netd.wait.left(until) > 0 {
+        if children.turn().get_cloned(0) is .Some(ending) { return .Some(ending) }
+        let _ = netd.wait.readable([children.fd()], 50 * netd.span.MILLISECOND)
+    }
+    .None
+}
+
+test "a child says how it ended as a shell gives it" {
+    provide { std.sys.Host, netd.native.Native } {
+        let children: Children = Children.open(false)?
+        for (script, code) in [("exit 0", 0i32), ("exit 7", 7), ("kill -9 $$$$", 137), ("kill -TERM $$$$", 143), ("exit $$SECOND_WINS", 9)] {
+            let pid: u32 = children.start(netd.testing.line(["sh", "-c", script.clone()]), ["SECOND_WINS=8", "SECOND_WINS=9"])?
+            assert first_end(mut children) == .Some(Ending { pid, code })
+            children.release(pid)
+        }
+        assert children.turn().is_empty()
+    }
+}
+
+test "a program that is not there says so and leaves no child" {
+    provide { std.sys.Host, netd.native.Native } {
+        let children: Children = Children.open(false)?
+        assert (try children.start(netd.testing.line(["/nowhere/netd-test"]), [])) == .Err(std.os.Errno { code: std.os.ENOENT })
+        assert (try children.start(netd.testing.line(["/etc/hostname"]), [])) == .Err(std.os.Errno { code: std.os.EACCES })
+        assert (try children.start([], [])) is .Err(_)
+        assert (try children.start(netd.testing.line(["sh", "a\0b"]), [])) == .Err(std.os.Errno { code: std.os.EINVAL })
+        assert (try children.start(netd.testing.line(["sh"]), ["A=\0"])) == .Err(std.os.Errno { code: std.os.EINVAL })
+        assert children.running.is_empty() && children.turn().is_empty()
+    }
+}
+
+// The number of a child that ended is nobody else's until it is released, which is what makes a signal to its group safe.
+test "an ended child keeps its number and its group's until it is released" {
+    provide { std.sys.Host, netd.native.Native } {
+        let dir: str = netd.testing.scratch("children-group")
+        let children: Children = Children.open(false)?
+        let script: str = "(trap '' TERM; exec sleep 1000) & echo $$! > $dir/leftover; exit 3"
+        let pid: u32 = children.start(netd.testing.line(["sh", "-c", script]), [])?
+        assert first_end(mut children) == .Some(Ending { pid, code: 3 })
+        assert netd.files.text("/proc/$pid/stat") is .Some(_)
+        assert children.holds(pid)
+        let .Some(leftover) = netd.files.whole(std.sys.Fs.read_text("$dir/leftover")?.trim()) else { assert false; return }
+        assert netd.testing.settles(10 * netd.span.SECOND) { netd.testing.minds_sigterm(leftover) }
+        assert netd.testing.runs(leftover)
+        assert group_of(pid) == [leftover]
+        // It takes no SIGTERM, and a SIGKILL ends it.
+        children.signal_group(pid, netd.native.SIGTERM)
+        std.sys.Clock.sleep(std.time.millis(100))
+        assert netd.testing.runs(leftover)
+        children.signal_group(pid, netd.native.SIGKILL)
+        assert netd.testing.settles(2 * netd.span.SECOND) { !netd.testing.runs(leftover) }
+        children.release(pid)
+        assert netd.files.text("/proc/$pid/stat") is .None
+        // Nothing of it is signalled any more.
+        assert !children.holds(pid)
+        children.signal_group(pid, netd.native.SIGKILL)
+        children.signal(pid, netd.native.SIGKILL)
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "only children of its own are ever signalled" {
+    provide { std.sys.Host, netd.native.Native } {
+        let children: Children = Children.open(false)?
+        let pid: u32 = children.start(netd.testing.line(["sleep", "1000"]), [])?
+        let other: Children = Children.open(false)?
+        other.signal(pid, netd.native.SIGKILL)
+        other.signal_group(pid, netd.native.SIGKILL)
+        // Neither its own group (0), every process there is (-1) nor the init.
+        for number in [0u32, 1, 0xffff_ffff] { other.signal(number, netd.native.SIGKILL) }
+        std.sys.Clock.sleep(std.time.millis(50))
+        assert netd.testing.runs(pid)
+        children.signal(pid, netd.native.SIGKILL)
+        assert first_end(mut children) == .Some(Ending { pid, code: 137 })
+        children.release(pid)
+    }
+}

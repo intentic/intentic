@@ -1,0 +1,325 @@
+/// The two waits after a launch, in order, because a daemon that ANSWERS is not yet a daemon that SERVES.
+namespace ic.health
+
+/// The daemon's `/health` document, at its address inside its container.
+pub const HEALTH_URL: str = "http://localhost:8787/health"
+
+/// netd's own answer about the daemon it runs (browser-wire's `SandboxVitals`), given whatever state Node is in: netd
+/// answers it before it would wait for Node.
+const VITALS_URL: str = "http://localhost:8787/system/vitals"
+
+/// Restarts that make a crash loop, whoever counts them: netd restarting a crashed daemon inside a container that stays
+/// up, or Docker restarting the container. The contract's `CRASH_LOOP_RESTARTS`
+/// (_shared/sandbox-contract/src/state/update-probation.ts) is this number, which the platform's hosted gate and the
+/// editor's diagnose.ts import; golden/update-probation.json holds the two together. Docker's restart count never sees
+/// the first kind: netd stays up, and so does the container, whatever its PID 1 (docker's tini under `--init` locally,
+/// netd itself on a hosted machine, Fly's init on Fly).
+pub const CRASH_LOOP_RESTARTS: u64 = 3
+
+/// The line netd logs each time it restarts a daemon that crashed, held to its source by a test.
+const NETD_RESTARTING: str = "the daemon crashed; restarting it"
+
+/// How long the first answer may take. A clock rather than a count of reads, since a read's length depends on who
+/// answers it: netd holds one for half a minute while its daemon is down. About what fifteen such reads came to, so a
+/// first boot that converts state before it serves keeps the time it had; a daemon that keeps crashing is found long
+/// before, by netd's count of restarts.
+const ANSWER_BUDGET: std.time.Duration = std.time.seconds(8 * 60)
+
+/// Reads of `/health` that may fail before the wait gives up: what a daemon with no netd in front of it (an image from
+/// before netd, refusing the connection while it starts) has always been given.
+const ANSWER_READS: u64 = 15
+
+/// How long one read of `/health` in the waits below may take, in curl's `-m` seconds: a daemon that took the
+/// connection and never answers fails the read instead of holding the update forever. Past the half minute netd holds a
+/// request while its daemon is not up, so a read still rides that hold to its answer, and a wait's reach stays what it
+/// was.
+const WAIT_READ_SECS: str = "35"
+
+/// How long the readiness wait holds. A clock rather than a count of reads: while its daemon restarts, netd holds a
+/// request for up to half a minute before answering 503, so a count could stretch into an hour.
+const READY_BUDGET: std.time.Duration = std.time.seconds(120)
+
+/// How long an open state journal may take to commit before the swap is undone. Longer than the plain wait, since the
+/// journal only opens on an update that converts files, and a slow first boot after one is still a healthy boot;
+/// rolling it back would undo work that was about to succeed.
+const JOURNAL_BUDGET: std.time.Duration = std.time.seconds(600)
+
+/// What netd says of the daemon it runs: whether Node is `up`, `starting` or `restarting`, and how many times netd
+/// restarted it in the last ten minutes.
+@derive(Eq, Show)
+pub struct NodeVitals {
+    node: str
+    restarts: u64
+}
+
+/// Where netd also writes its vitals in the container (browser-wire's VITALS_FILE), for when its address answers
+/// nothing: a daemon that died before it named netd's ports.
+const VITALS_FILE: str = "/run/intentic/vitals.json"
+
+/// The vitals of `container`'s daemon: netd's answer on its address, else the file netd keeps them in. `.None` from a
+/// container with no netd to ask (an image from before it), or one whose netd predates the file and listens on nothing.
+pub fn vitals(container: str) -> Option<NodeVitals> needs { ic.docker.Cli } {
+    let answered = ic.docker.exec_capture(container, ["curl", "-sf", "-m", "5", VITALS_URL])
+    if read_vitals(answered ?? "") is .Some(vitals) { return .Some(vitals) }
+    read_vitals(ic.docker.exec_capture(container, ["cat", VITALS_FILE])?)
+}
+
+/// What the waits read of the vitals document. Anything without both fields is no answer.
+fn read_vitals(body: str) -> Option<NodeVitals> {
+    let parsed = ic.json.parse(body)?
+    .Some(NodeVitals { node: ic.json.text(parsed, "/node")?, restarts: ic.json.count(parsed, "/restarts")? })
+}
+
+/// Why `vitals` read as a daemon that keeps crashing, or `.None`. Only a Node that is down now counts: one netd had to
+/// restart three times and that then came up has recovered, and the waits go on reading it.
+pub fn crash_loop(vitals: NodeVitals) -> Option<str> {
+    if vitals.node == "up" || vitals.restarts < CRASH_LOOP_RESTARTS { return .None }
+    .Some("netd restarted it ${vitals.restarts} times in the last ten minutes, and it is down again")
+}
+
+/// A crash loop read off the container's own log, for a daemon that dies before it ever reaches netd, under a netd from
+/// before its vitals file: netd binds no port until its daemon names them, so that container has no vitals to give, and
+/// netd's log line is the only count of its restarts. The last ten minutes, as netd's own count is.
+pub fn crash_loop_in_logs(container: str) -> Option<str> needs { ic.docker.Cli } {
+    crashes_in(ic.docker.stderr_since(container, "10m")?)
+}
+
+/// How many times a stretch of netd's log says it restarted the daemon, and the error the daemon printed in the run
+/// that ended in the latest of those restarts.
+fn restarts_in(log: str) -> (u64, Option<str>) {
+    let count = 0u64
+    let error: Option<str> = .None
+    // The error the run in progress printed last.
+    let running: Option<str> = .None
+    for line in log.lines() {
+        if line.contains(NETD_RESTARTING) {
+            count += 1
+            error = running
+            running = .None
+        } else if line.contains("Error") {
+            running = .Some(ic.util.clip(line.trim(), 200))
+        }
+    }
+    (count, error)
+}
+
+/// The crash loop in a stretch of netd's log, with the error the daemon printed before its last restart.
+fn crashes_in(log: str) -> Option<str> {
+    let (count, error) = restarts_in(log)
+    if count < CRASH_LOOP_RESTARTS { return .None }
+    let said = "netd restarted it $count times in the last ten minutes"
+    .Some(if error is .Some(why) { "$said, each time after $why" } else { said })
+}
+
+/// A crash loop netd's vitals told of, with the error the daemon last died on where netd's log still holds it.
+fn with_last_error(looping: str, log: Option<str>) -> str {
+    let (_, error) = restarts_in(log ?? "")
+    if error is .Some(why) { "$looping; it last died on $why" } else { looping.clone() }
+}
+
+/// Why `container`'s daemon reads as one that keeps crashing, or `.None`: netd's vitals where it answers them, its log
+/// where it cannot (a daemon that never got far enough to have netd listen). Either way the error the daemon last died
+/// on is named when netd's log has it.
+pub fn crashing(container: str) -> Option<str> needs { ic.docker.Cli } {
+    let .Some(node) = vitals(container) else { return crash_loop_in_logs(container) }
+    let looping = crash_loop(node)?
+    .Some(with_last_error(looping, ic.docker.stderr_since(container, "10m")))
+}
+
+/// Why a daemon gave no first answer.
+@derive(Eq, Show)
+pub enum Silent {
+    /// netd keeps restarting it ([[crashing]]), and why.
+    Crashing { looping: str },
+    /// It recorded why it could not start (/history/boot-failure.json).
+    Failed { error: str },
+    /// Nothing answered within the wait, which ran this many seconds.
+    Quiet { secs: u64 },
+}
+
+/// Why, as the end of a sentence about a daemon put back ("it does not come up either: …").
+pub fn Silent.describe(silent: Silent) -> str {
+    match silent {
+        .Crashing { looping } => "its daemon keeps crashing: $looping",
+        .Failed { error } => "it could not start: $error",
+        .Quiet { secs } => "it did not answer within ${secs}s",
+    }
+}
+
+/// The first answer of `container`'s `/health`, or why none came.
+///
+/// Every pass first asks whether the daemon keeps crashing, which ends the wait at once with the error it dies on.
+/// Without that, a daemon that dies before reaching netd was told apart from a slow one only by fifteen refused reads,
+/// about half a minute, and said nothing of why; one that dies after it did was given about eight minutes, since netd
+/// holds each read for half a minute before its 503. `/health` is read only once netd says Node is up, the earliest it
+/// can answer anyway, or where no netd answers.
+pub fn first_answer(container: str) -> str needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { Silent } {
+    let started = ic.util.now_ms()
+    let begun = std.sys.Clock.now()
+    let failed_reads = 0u64
+    // allow(product-polling): the daemon's /health inside the container answers nobody but an asker; asked every two
+    // seconds, with its crash loop and boot failure read each round, bounded by ANSWER_BUDGET.
+    while failed_reads < ANSWER_READS && std.sys.Clock.now() - begun < ANSWER_BUDGET.ns.to_u64() {
+        let node = vitals(container)
+        let looping = if node is .Some(one) { crash_loop(one) } else { crash_loop_in_logs(container) }
+        if looping is .Some(why) { fail .Crashing { looping: why } }
+        if node is .None || node is .Some(NodeVitals { node: "up", .. }) {
+            let answer = ic.docker.exec_capture(container, ["curl", "-sf", "-m", WAIT_READ_SECS, HEALTH_URL])
+            if answer is .Some(text) { return text }
+            failed_reads += 1
+        }
+        // A daemon that recorded why it could not start has answered, just not over HTTP: no point waiting out the rest
+        // of the budget on netd's "restarting" while it fails the same way again.
+        if ic.sandbox.probation.boot_failure_since(container, started) is .Some(error) { fail .Failed { error } }
+        std.sys.Clock.sleep(std.time.seconds(2))
+    }
+    fail .Quiet { secs: (std.sys.Clock.now() - begun) / 1_000_000_000 }
+}
+
+/// The first answer, which the readiness wait reads too ([[wait_ready]]); the new version's failure in its own words,
+/// with its logs saved, when there is none.
+pub fn wait_answering(container: str, log: ic.logfile.Log, remedy: str) -> str
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    try { first_answer(container)? } catch {
+        silent => {
+            log.section("container logs ($container)")
+            ic.docker.logs_into(container, "500", log)
+            let saved = "are saved to ${log.path}.$remedy"
+            fail ic.Fail {
+                said: match silent {
+                    .Crashing { looping } => "the new version's daemon keeps crashing: $looping.\n       Its logs $saved",
+                    .Failed { error } => "the new version could not start: $error\n       Its logs $saved",
+                    .Quiet { secs } => "the sandbox did not become healthy within ${secs}s — its logs $saved",
+                },
+            }
+        },
+    }
+}
+
+/// The readiness gate: holds until `"ready":true`, showing the running boot step's label as it changes, the same chain
+/// the browser's warm-up screen shows. No hard failure: a slow boot is a slow boot, not a broken sandbox, and the
+/// daemon is already reachable; past two minutes it says so and hands the prompt back. A daemon too old to report a
+/// boot answers neither field, which reads as "ready".
+///
+/// One answer makes it a hard gate: a state journal reported open ([[Readiness]]). A journal still open when the budget
+/// runs out is the failure a caller rolls back on. `answered` is what [[wait_answering]] got back.
+pub fn wait_ready(container: str, answered: str) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock } fails { ic.Fail } {
+    let readiness = Readiness {}
+    // A daemon that opened its journal and fell over before the first read below would otherwise answer nothing, and
+    // pass for one too old to report anything.
+    if ic.json.parse(answered) is .Some(first) { readiness.note(first) }
+    let begun = std.sys.Clock.now()
+    let last_step = ""
+    // allow(product-polling): the daemon's boot steps are read off /health inside the container, which pushes nothing;
+    // once a second while a person watches the wait, bounded by READY_BUDGET and JOURNAL_BUDGET.
+    while true {
+        // A daemon that answered once and then fell over is not one that is ready: while netd says Node is down, the
+        // wait holds (silence would read as an old daemon that reports nothing), and a crash loop ends it.
+        let node = vitals(container)
+        let down = false
+        if node is .Some(one) {
+            if crash_loop(one) is .Some(looping) {
+                fail ic.Fail { said: "the new version's daemon keeps crashing: $looping." }
+            }
+            down = one.node != "up"
+        }
+        let health: Option<std.json.Value> = .None
+        if !down {
+            let read = ic.docker.exec_capture(container, ["curl", "-sf", "-m", WAIT_READ_SECS, HEALTH_URL])
+            health = ic.json.parse(read ?? "")
+            if readiness.admits(health) { return }
+        }
+        // A conversion that failed is not something more waiting can fix.
+        if readiness.journal_failed {
+            fail ic.Fail {
+                said: "the new version could not convert this sandbox's stored files; it put them back as they were.",
+            }
+        }
+        let step = if health is .Some(document) { running_step(document) ?? "" } else { "" }
+        if step.len() > 0 && step != last_step {
+            // The boot chain names its own steps; they are detail under the wait, never steps of their own: a terminal
+            // shows the newest beside the spinner, a pipe gets one line each.
+            ic.ui.Screen.detail(step)
+            ic.ui.Screen.plain("intentic:   $step…")
+            last_step = step
+        }
+        let budget: std.time.Duration = if readiness.journal_seen { JOURNAL_BUDGET } else { READY_BUDGET }
+        if std.sys.Clock.now() - begun >= budget.ns.to_u64() { break }
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
+    if readiness.journal_open {
+        let secs = ic.util.seconds(JOURNAL_BUDGET)
+        fail ic.Fail {
+            said: "the new version never finished converting the workspace state: its state journal was still open ${secs}s after it started answering.",
+        }
+    }
+    ic.ui.Screen.warn(
+        "the daemon is still warming up after 2 minutes — it keeps going in the background.\nWatch it with: docker logs -f $container",
+    )
+}
+
+/// What one readiness wait has learned from the answers so far.
+///
+/// A daemon reports its state journal open from its start until it commits the conversions a new version made, right
+/// after its readiness gate opens; until then the previous version can still restore the pre-images. So once any answer
+/// said open, only a ready answer with the journal closed ends the wait, and silence stops meaning "an old daemon that
+/// reports nothing": it is netd answering 503 while it restarts a daemon that crashed mid-conversion.
+@derive(Copy)
+struct Readiness {
+    /// Some answer in this wait reported the journal open.
+    journal_seen: bool = false
+    /// The newest readable answer still did.
+    journal_open: bool = false
+    /// An answer reported the journal failed: the new version could not convert the files and put them back.
+    journal_failed: bool = false
+}
+
+fn Readiness.note(mut r: Readiness, health: std.json.Value) {
+    r.journal_open = journal_open(health)
+    if r.journal_open { r.journal_seen = true }
+    if journal_failed(health) { r.journal_failed = true }
+}
+
+/// May the wait end on this answer? `.None` is no readable answer at all: an empty or unparsable body, or no answer
+/// (`curl
+/// -sf` fails on netd's 503 as it does on a refused connection).
+fn Readiness.admits(mut r: Readiness, health: Option<std.json.Value>) -> bool {
+    let .Some(document) = health else { return !r.journal_seen }
+    r.note(document)
+    !r.journal_open && !r.journal_failed && ready_flag(document) != .Some(false)
+}
+
+/// The daemon's readiness: `boot.ready` where the daemon reports it, a top-level `ready` for anything older that did.
+/// Neither is a daemon too old to report a boot at all.
+fn ready_flag(health: std.json.Value) -> Option<bool> {
+    ic.json.flag(health, if ic.json.has(health, "/boot/ready") { "/boot/ready" } else { "/ready" })
+}
+
+/// Whether a health document reports its state journal open (`"state":{"journal":"open"}`). A daemon too old to know
+/// the conversion engine has no `state` at all, which reads as closed, and so does any shape this binary does not
+/// recognise: only the one spelling the contract names counts.
+pub fn journal_open(health: std.json.Value) -> bool { ic.json.text(health, "/state/journal") == .Some("open") }
+
+/// Whether a health document reports that this boot's state conversion failed (`"state":{"journal":"failed"}`): the
+/// daemon put the files back and runs on read-time conversion, which is a version that did not take.
+pub fn journal_failed(health: std.json.Value) -> bool { ic.json.text(health, "/state/journal") == .Some("failed") }
+
+/// How a running sandbox's own reach probe reads right now (`reachable`, `unreachable`, `checking`, `off`): what a swap
+/// records before it stops the container, so the new version is held to the tunnel the old one had. `.None` when the
+/// container does not answer or its daemon is too old to probe.
+pub fn reach_state(container: str) -> Option<str> needs { ic.docker.Cli } {
+    let health = ic.docker.exec_capture(container, ["curl", "-sf", "-m", "10", HEALTH_URL])?
+    ic.json.text(ic.json.parse(health)?, "/reach/state")
+}
+
+/// The label of any object in the health document with `"state":"running"`, wherever it stands: the boot chain's shape
+/// belongs to the daemon, and this reader must keep working as it grows. The doctor's daemon check names the same step.
+pub fn running_step(value: std.json.Value) -> Option<str> {
+    if ic.json.text(value, "/state") == .Some("running") && ic.json.text(value, "/label") is .Some(label) {
+        return .Some(label)
+    }
+    for (_, member) in ic.json.members(value, "") { if running_step(member) is .Some(label) { return .Some(label) } }
+    for member in ic.json.list(value, "") { if running_step(member) is .Some(label) { return .Some(label) } }
+    .None
+}

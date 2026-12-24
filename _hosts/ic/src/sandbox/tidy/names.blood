@@ -1,0 +1,125 @@
+/// Whose an image, a volume or a record is, by the names ic writes, and what becomes of one nothing claims.
+namespace ic.sandbox.tidy
+
+/// The image families ic builds or pins per sandbox: `<prefix><slug>:<tag>`.
+const FAMILIES: [str; 3] = ["intentic-sandbox-rollback-", "intentic-sandbox-dev-env-", "intentic-sandbox-env-"]
+
+/// The volume families a sandbox's data lives in: the run contract's three, the Windows deploy target's and its Nix
+/// store.
+const VOLUME_FAMILIES: [str; 5] = [
+    "intentic-workspace-", "intentic-history-", "intentic-docker-", "intentic-dind-docker-", ic.sandbox.nix_store.PREFIX,
+]
+
+/// The sandbox network's prefix.
+const NETWORK_PREFIX: str = "intentic-workspace-"
+
+/// The sandbox an image of ours belongs to, and whether it is a rollback pin. Only the tags ic itself writes (twelve
+/// hex characters of an id or a recipe hash, and `env-` before them for the environment build pinned beside a base)
+/// count: a tag a person made under the same name is theirs to remove.
+pub fn owner_of(reference: str) -> Option<(str, bool)> {
+    let .Ok(at) = try reference.rfind(":") else { return .None }
+    let repository = reference[..at]
+    let tag = reference[at + 1..]
+    let pinned_env = tag.starts_with("env-")
+    let id = std.bytes.of_str(tag[(if pinned_env { 4 } else { 0 })..])
+    if id.len() != 12 || !id.all({ b => std.text.is_ascii_hexdigit(b) }) { return .None }
+    for prefix in FAMILIES {
+        if !repository.starts_with(prefix) || repository.len() == prefix.len() { continue }
+        let rollback = prefix.contains("rollback")
+        if rollback || !pinned_env { return .Some((repository[prefix.len()..].clone(), rollback)) }
+    }
+    .None
+}
+
+/// Whether an image of a sandbox that still exists is still of use: what its containers run (live, parked or in the
+/// trash), a rollback target its records name, or the build a prepare left waiting.
+fn in_use(reference: str, id: str, used: [str], named: [str]) -> bool {
+    used.any({ one => one == id }) || named.any({ name => name == reference })
+}
+
+/// The sandbox a data volume belongs to. A runner's volumes are never tidy's: a runner is its parent sandbox's to
+/// remove.
+fn volume_slug(volume: str) -> Option<str> {
+    for prefix in VOLUME_FAMILIES { if volume.starts_with(prefix) { return ours(volume[prefix.len()..].clone()) } }
+    .None
+}
+
+fn network_slug(network: str) -> Option<str> {
+    if network.starts_with(NETWORK_PREFIX) { ours(network[NETWORK_PREFIX.len()..].clone()) } else { .None }
+}
+
+priv fn ours(slug: str) -> Option<str> { if slug.len() == 0 || slug.starts_with("runner-") { .None } else { .Some(slug.clone()) } }
+
+/// The volumes and network one sandbox left with nothing claiming them, and the side its labels name, when they do.
+@derive(Eq, Show)
+pub struct Orphan {
+    slug: str
+    volumes: Vec<str> = []
+    network: Option<str> = .None
+    side: Option<ic.sandbox.side.Side> = .None
+}
+
+/// The volumes (each with its `dev.intentic.side` label, or empty) and networks no live or trashed sandbox claims, by
+/// the sandbox they belong to.
+pub fn orphans(volumes: [(str, str)], networks: [str], known: (str) -> bool) -> Vec<Orphan> {
+    let sets: Vec<Orphan> = []
+    for (volume, label) in volumes {
+        let .Some(slug) = volume_slug(volume) else { continue }
+        if known(slug) { continue }
+        let at = set_of(mut sets, slug)
+        sets[at].volumes.push(volume.clone())
+        if sets[at].side is .None { sets[at].side = ic.sandbox.side.Side.parse(label) }
+    }
+    for network in networks {
+        let .Some(slug) = network_slug(network) else { continue }
+        if known(slug) { continue }
+        let at = set_of(mut sets, slug)
+        sets[at].network = .Some(network.clone())
+    }
+    sets.sort_by({ a, b => a.slug.cmp(b.slug) })
+    sets
+}
+
+/// Where `slug`'s set is, made when it is not there yet.
+priv fn set_of(mut sets: Vec<Orphan>, slug: str) -> u64 {
+    if sets.find_index({ one => one.slug == slug }) is .Some(at) { return at }
+    sets.push(Orphan { slug: slug.clone() })
+    sets.len() - 1
+}
+
+/// What an unattended tidy does with an orphan set.
+@derive(Eq, Show)
+pub enum OrphanFate {
+    /// Nothing claims it and no other side's label names it.
+    Trash,
+    /// This side's home still holds its record: its sandbox is known here, if gone; the record goes first.
+    Recorded,
+    /// Another side made these volumes: that side's tidy decides.
+    OtherSide { side: ic.sandbox.side.Side },
+    /// Only a network, which holds nothing.
+    NetworkOnly,
+}
+
+pub fn orphan_fate(orphan: Orphan, recorded: bool, here: ic.sandbox.side.Side) -> OrphanFate {
+    if orphan.volumes.len() == 0 { return .NetworkOnly }
+    if recorded { return .Recorded }
+    if orphan.side is .Some(side) && !side.same(here) { .OtherSide { side: side.clone() } } else { .Trash }
+}
+
+/// A record that holds nothing but a report key (the key, its platform, its stamps): the kind an older `ic sandbox
+/// list` made for every container on the engine, the other side's included.
+fn report_only(record: ic.record.ChannelRecord) -> bool {
+    let bare = ic.record.ChannelRecord {
+        report_key: .None,
+        report_platform: .None,
+        written: .None,
+        side: .None,
+        held: false,
+        asleep: false,
+        wake_at: .None,
+        alarm_woke_at: .None,
+        wake_cost: .None,
+        ..record.clone()
+    }
+    bare == ic.record.ChannelRecord {}
+}

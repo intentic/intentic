@@ -1,0 +1,129 @@
+/// WebSockets on a stream: messages as events, or the payloads as one stream of bytes.
+namespace reactor
+
+/// Answers a request for a WebSocket. When it is a sound one the stream becomes the WebSocket and the answer is true;
+/// otherwise the client is told what was wrong with it. `protocol` is the subprotocol taken up, if any (`ws.offers`).
+pub fn Loop.accept_websocket<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, stream: Stream, request: http1.Request, protocol: Option<str>, options: ws.Options,
+) -> bool needs { System } {
+    let answered: std.Result<http1.Response, http1.Response> = ws.answer(request)
+    match move answered {
+        .Ok(accepted) => {
+            if protocol is .Some(name) {
+                if (try accepted.headers.set("sec-websocket-protocol", name)) is .Err(_) { return false }
+            }
+            l.respond(stream, accepted) && l.open_websocket(stream, .Server, options)
+        },
+        .Err(refused) => {
+            let _ = l.respond(stream, refused)
+            false
+        },
+    }
+}
+
+/// Asks the server for a WebSocket: `request` gets the headers for it and stays the program's, because `ws.agrees` needs it
+/// to judge the `Response`. When that is a 101 and agrees, `open_websocket` makes the stream one.
+pub fn Loop.ask_websocket<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, stream: Stream, mut request: http1.Request,
+) -> bool needs { System } {
+    let .Some(random) = sixteen_random() else { return false }
+    ws.ask(mut request, random)
+    l.ask(stream, request)
+}
+
+/// Puts a WebSocket on a stream whose handshake is over, or that never needed one.
+pub fn Loop.open_websocket<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, stream: Stream, role: ws.Role, options: ws.Options,
+) -> bool needs { System } {
+    let .Some(k) = l.find(stream) else { return false }
+    let .Some(seed) = sixteen_random() else { return false }
+    l.entries[k].pile[0].open_websocket(ws.Session.new(role, options, seed, l.now))
+    l.begin(k)
+    true
+}
+
+fn sixteen_random() -> Option<[u8; 16]> needs { std.sys.Random } {
+    let .Some(drawn) = (try std.sys.Random.bytes(16)).ok() else { return .None }
+    if drawn.len() != 16 { return .None }
+    let made: [u8; 16] = [0; 16]
+    for i in 0..16 { made[i] = drawn[i] }
+    .Some(made)
+}
+
+/// The stream's entry and the index of the WebSocket in its pile, which may have a session of many streams on it.
+priv fn Loop.find_websocket<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<(u64, u64)> {
+    let .Some(k) = l.find(stream) else { return .None }
+    let at: u64 = l.entries[k].pile[0].layers.len()
+    while at > 0 {
+        at -= 1
+        if l.entries[k].pile[0].layers[at].kind is .WebSocket { return .Some((k, at)) }
+    }
+    .None
+}
+
+/// The same, when the program deals in the WebSocket's messages.
+priv fn Loop.find_messages<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<(u64, u64)> {
+    let .Some((k, at)) = l.find_websocket(stream) else { return .None }
+    if l.entries[k].pile[0].layers[at].socket[0].is_bytes() { .None } else { .Some((k, at)) }
+}
+
+/// Sends one message, whole or not at all: false when there is no room, and then `Writable` comes once there is.
+pub fn Loop.send<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, kind: ws.Kind, bytes: [u8]) -> bool {
+    let .Some((k, at)) = l.find_messages(stream) else { return false }
+    let sent: bool = ws.Session.send(mut l.entries[k].pile[0].layers[at].socket[0], mut l.entries[k].pile[0].layers[at].duplex, kind, bytes)
+    if sent { l.queue_up(k) } else { l.entries[k].short = true }
+    sent
+}
+
+/// Sends a ping carrying up to 125 bytes, which come back in `Ponged`.
+pub fn Loop.ping<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, payload: [u8]) {
+    let .Some((k, at)) = l.find_websocket(stream) else { return }
+    let now: u64 = l.now
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    ws.Session.ping(mut l.entries[k].pile[0].layers[at].socket[0], mut below, payload, now)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.queue_up(k)
+}
+
+/// Hands out no further message until `held` is false again. The peer is stopped once the buffers on the way are full.
+pub fn Loop.hold<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, held: bool) {
+    let .Some((k, at)) = l.find_messages(stream) else { return }
+    l.entries[k].pile[0].layers[at].socket[0].hold(held)
+    if !held { l.queue_up(k) }
+}
+
+/// Like `close`, saying why: the peer gets `code` and `reason` after everything that was sent before. Streams carried over
+/// the WebSocket are cut off.
+pub fn Loop.close_with<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, code: u16, reason: str) {
+    if l.find_websocket(stream) is .Some((k, at)) {
+        ws.Session.part(mut l.entries[k].pile[0].layers[at].socket[0], mut l.entries[k].pile[0].layers[at].duplex, code, reason)
+    }
+    l.close(stream)
+}
+
+/// When anything was last heard from the peer of a WebSocket, on the loop's clock.
+pub fn Loop.heard_at<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<u64> {
+    let .Some((k, at)) = l.find_websocket(stream) else { return .None }
+    .Some(l.entries[k].pile[0].layers[at].socket[0].heard_at())
+}
+
+/// When the peer of a WebSocket last answered a ping. 0: never.
+pub fn Loop.answered_at<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> u64 {
+    let .Some((k, at)) = l.find_websocket(stream) else { return 0 }
+    l.entries[k].pile[0].layers[at].socket[0].answered_at()
+}
+
+fn Loop.hear_socket<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, mut words: Vec<ws.Word>, mut events: Vec<Event<T, M>>) {
+    let who: T = l.entries[k].who
+    let stream: Stream = l.stream_at(k)
+    let quiet: bool = !(l.entries[k].leaving is .No)
+    let said: Vec<ws.Word> = std.mem.take(mut words)
+    for word in move said {
+        if quiet { continue }
+        events.push(match move word {
+            .Message { kind, bytes } => .Message { who, stream, kind, bytes: move bytes },
+            .Ponged { payload } => .Ponged { who, stream, payload: move payload },
+            .Farewell { code, reason } => .Farewell { who, stream, code, reason },
+        })
+    }
+}

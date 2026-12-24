@@ -1,0 +1,730 @@
+namespace reactor
+
+@derive(Copy, Eq, Show)
+priv enum Side { Door, Server, Client, Job { index: u64 } }
+
+/// A client and a server of HTTP/2 in one loop, on one connection.
+linear struct Town { l: Loop<Side, u64>, server: Stream, client: Stream, events: Vec<Event<Side, u64>> }
+
+fn Town.open(two: http2.ServerOptions, options: http2.ClientOptions) -> Town needs { System } fails { Failed } {
+    let t: Town = Town.raw(two)?
+    t.l.speak_http2(t.client, options)
+    move t
+}
+
+/// The same with a client that says every byte itself.
+fn Town.raw(two: http2.ServerOptions) -> Town needs { System } fails { Failed } {
+    let l: Loop<Side, u64> = Loop.open<Side, u64>(Config { linger: 20_000_000 })?
+    let events: Vec<Event<Side, u64>> = []
+    let server: Option<Stream> = .None
+    let client: Stream = Stream.none()
+    try {
+        let door: Listener = l.listen(local(0), .Door, ListenOptions {})?
+        client = l.connect(local(l.port_of(door)), .Client, 5_000_000_000)
+        while server is .None {
+            l.wait(mut events, PATIENCE)?
+            if events.len() == 0 { fail Failed { kind: .TimedOut } }
+            for event in events { if event is .Accepted { stream, .. } { server = .Some(stream) } }
+        }
+        l.stop_listening(door)
+    } catch {
+        Failed { kind } => {
+            l.shut()
+            fail Failed { kind }
+        },
+    }
+    let there: Stream = server ?? client
+    l.rename(there, .Server)
+    l.serve_any_http(there, http1.ServerOptions { head_patience: two.head_patience }, two)
+    Town { l: move l, server: there, client, events: [] }
+}
+
+fn Town.shut(move t: Town) needs { System } {
+    let Town { l, .. } = move t
+    l.shut()
+}
+
+/// The next batch, which has to hold something.
+fn Town.next(mut t: Town) -> Vec<Event<Side, u64>> needs { System, std.test.Asserts } fails { Failed } {
+    t.l.wait(mut t.events, PATIENCE)?
+    assert t.events.len() > 0
+    std.mem.take(mut t.events)
+}
+
+fn Town.ask(mut t: Town, index: u64, method: str, target: str, body: http1.Body) -> Stream needs { std.test.Asserts } {
+    let stream: Stream = t.l.open_stream(t.client, .Job { index }) ?? Stream.none()
+    let request: http1.Request = http1.Request.new(method, target)
+    request.headers.append("host", b"h")
+    request.body = body
+    assert t.l.ask(stream, request)
+    stream
+}
+
+/// Many bodies at once through a server that sends them back, with little memory to do it in.
+priv fn echo_all(two: http2.ServerOptions, options: http2.ClientOptions, sizes: Vec<u64>) needs { System, std.test.Asserts } fails { Failed } {
+    let t: Town = Town.open(two, options)?
+    defer t.shut()
+    let streams: Vec<Stream> = []
+    let written: Vec<u64> = []
+    let received: Vec<u64> = []
+    for i in 0..sizes.len() {
+        streams.push(t.ask(i, "POST", "/$i", if i % 2 == 0 { .Streamed } else { .Sized { bytes: sizes[i] } }))
+        written.push(0)
+        received.push(0)
+    }
+    let block: Vec<u8> = Vec.filled(65536, 7u8)
+    let closed: u64 = 0
+    let exchanged: u64 = 0
+    while closed < sizes.len() {
+        for i in 0..sizes.len() {
+            if !t.l.is_open(streams[i]) || written[i] > sizes[i] { continue }
+            written[i] += t.l.write(streams[i], block[..least(block.len(), sizes[i] - written[i])])
+            if written[i] == sizes[i] {
+                t.l.finish(streams[i])
+                written[i] += 1
+            }
+        }
+        for event in t.next()? {
+            match event {
+                .Request { stream, .. } => {
+                    assert t.l.respond(stream, http1.Response.new(200))
+                    t.l.pipe(stream, stream, .Shared)
+                },
+                .Readable { who: .Job { index }, stream } => {
+                    let there: u64 = t.l.input(stream).len()
+                    received[index] += there
+                    t.l.skip(stream, there)
+                },
+                .Exchanged { who: .Job { .. }, reusable, .. } => {
+                    assert !reusable
+                    exchanged += 1
+                },
+                .Closed { who: .Job { .. }, cause, .. } => {
+                    assert cause == .None
+                    closed += 1
+                },
+                .Closed { stream, .. } => { assert stream != t.server && stream != t.client },
+                _ => (),
+            }
+        }
+    }
+    assert received == sizes
+    assert exchanged == sizes.len()
+    assert t.l.stream_count(t.client) == 0
+}
+
+test "bodies of every size come back, many at once" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let sizes: Vec<u64> = [0, 1, 7919, 15838, 16384, 16385, 65535, 65536, 65537, 131072, 300_000, 1_000_000]
+        echo_all(http2.ServerOptions {}, http2.ClientOptions {}, sizes)?
+        echo_all(http2.ServerOptions { memory: 65535, streams: 100 }, http2.ClientOptions {}, sizes)?
+        echo_all(http2.ServerOptions { memory: 65535, streams: 100 }, http2.ClientOptions { memory: 65535 }, sizes)?
+        echo_all(http2.ServerOptions { memory: 65535, streams: 100 }, http2.ClientOptions { memory: 65535 }, Vec.filled(90, 3000u64))?
+    }
+}
+
+/// Answers what comes to the server with the path it asks for, until nothing more has come for a moment. Says how it all
+/// ended.
+priv fn Town.settle(mut t: Town) -> Vec<str> needs { System } fails { Failed } {
+    let told: Vec<str> = []
+    loop {
+        t.l.wait(mut t.events, .Some(100_000_000))?
+        if t.events.len() == 0 { return told }
+        for event in std.mem.take(mut t.events) {
+            match move event {
+                .Request { stream, request, .. } => { let _ = t.l.reply(stream, http1.Response.new(200), request.target) },
+                .Response { who: .Job { index }, response, .. } => told.push("$index says ${response.status}"),
+                .Readable { stream, .. } => t.l.skip(stream, t.l.input(stream).len()),
+                .Closed { who, cause, .. } => {
+                    let name: str = if who is .Job { index } { "$index" } else { "$who".replace("Side.", "") }
+                    if cause is .Some(why) {
+                        told.push("$name breaks: $why".replace("Cause.", ""))
+                    } else {
+                        told.push("$name ends")
+                    }
+                },
+                _ => (),
+            }
+        }
+    }
+}
+
+test "a door for both versions, and a program that need not know which it is" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Side, u64> = Loop.open<Side, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let door: Listener = l.listen(local(0), .Door, ListenOptions {})?
+        let one: Stream = l.connect(local(l.port_of(door)), .Job { index: 1 }, 5_000_000_000)
+        l.speak_http(one, http1.Limits {})
+        let two: Stream = l.connect(local(l.port_of(door)), .Client, 5_000_000_000)
+        l.speak_http2(two, http2.ClientOptions {})
+        let request: http1.Request = http1.Request.new("GET", "/where")
+        request.headers.add("host", "a.example")?
+        assert l.ask(one, request)
+        let second: Stream = l.open_stream(two, .Job { index: 2 }) ?? Stream.none()
+        assert l.is_idle(second)
+        assert l.ask(second, request)
+        assert !l.is_idle(second) && !l.ask(second, request)
+        let events: Vec<Event<Side, u64>> = []
+        let got: Vec<Vec<u8>> = [[], [], []]
+        let done: u64 = 0
+        let asked: u64 = 0
+        while done < 2 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in std.mem.take(mut events) {
+                match move event {
+                    .Accepted { stream, .. } => {
+                        l.rename(stream, .Server)
+                        l.serve_any_http(stream, http1.ServerOptions {}, http2.ServerOptions {})
+                    },
+                    .Request { who, stream, request } => {
+                        assert who == .Server
+                        asked += 1
+                        assert l.peer(stream) is .Some(_)
+                        assert request.headers.text("host") == .Some("a.example")
+                        let answer: http1.Response = http1.Response.new(200)
+                        answer.headers.add("x-path", request.path())?
+                        assert l.reply(stream, move answer, b"body of it")
+                    },
+                    .Response { who: .Job { .. }, response, .. } => { assert response.headers.text("x-path") == .Some("/where") && response.headers.has("date") },
+                    .Readable { who: .Job { index }, stream } => {
+                        got[index].push_bytes(l.input(stream))
+                        l.skip(stream, l.input(stream).len())
+                    },
+                    .Exchanged { who: .Job { index }, reusable, .. } => {
+                        // An HTTP/1.1 connection takes the next one. An HTTP/2 exchange is over with its stream.
+                        assert reusable == (index == 1)
+                        done += 1
+                    },
+                    _ => (),
+                }
+            }
+        }
+        assert asked == 2
+        assert got[1] == b"body of it" && got[2] == b"body of it"
+        assert l.connection_of(two) == two
+    }
+}
+
+test "a connection that retires answers all it was asked, and takes nothing new" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions {})?
+        defer t.shut()
+        for i in 0u64..3 { let _ = t.ask(i, "GET", "/$i", .Empty) }
+        let asked: Vec<Stream> = []
+        while asked.len() < 3 {
+            for event in t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
+        }
+        assert t.l.connection_of(asked[1]) == t.server
+        // Any of its exchanges stands for the connection.
+        t.l.retire(asked[1])
+        t.l.wait(mut t.events, .Some(50_000_000))?
+        t.l.wait(mut t.events, .Some(50_000_000))?
+        assert t.l.open_stream(t.client, .Job { index: 9 }) is .None
+        for stream in asked { assert t.l.reply(stream, http1.Response.new(200), b"late") }
+        let told: Vec<str> = t.settle()?
+        for line in ["0 says 200", "1 says 200", "2 says 200", "0 ends", "1 ends", "2 ends", "Client ends", "Server ends"] {
+            if !told.contains(line) { dbg("$line not in $told") }
+            assert told.contains(line)
+        }
+        assert told.len() == 11
+    }
+}
+
+test "a connection on which nothing was said yet retires at once" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let whole: Vec<u8> = greeting()
+        for length in [0u64, 10, whole.len()] {
+            let t: Town = Town.raw(http2.ServerOptions {})?
+            defer t.shut()
+            let _ = t.l.write(t.client, whole[..length])
+            t.l.wait(mut t.events, .Some(10_000_000))?
+            t.l.wait(mut t.events, .Some(10_000_000))?
+            t.l.retire(t.server)
+            // One that speaks HTTP/2 is told, and gets a second to say that it heard.
+            let told: Vec<str> = []
+            for _ in 0..30 { if told.len() == 0 { told = t.settle()? } }
+            assert told[0] == "Server ends"
+        }
+    }
+}
+
+test "a client that leaves breaks what it had under way, and a server that leaves does too" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        for leaver in 0u64..4 {
+            let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions {})?
+            defer t.shut()
+            for i in 0u64..2 { let _ = t.ask(i, "POST", "/$i", .Streamed) }
+            let asked: Vec<Stream> = []
+            while asked.len() < 2 {
+                for event in t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
+            }
+            match leaver {
+                0 => t.l.reset(t.client),
+                1 => t.l.close(t.client),
+                2 => t.l.reset(t.server),
+                _ => t.l.close(t.server),
+            }
+            let told: Vec<str> = t.settle()?
+            let broken: u64 = 0
+            for line in told {
+                assert !line.contains("ends") || line.starts_with("Client") || line.starts_with("Server")
+                if line.contains("breaks") { broken += 1 }
+            }
+            // Both exchanges, at either end.
+            assert broken >= 4
+            assert !t.l.is_open(asked[0]) && !t.l.respond(asked[0], http1.Response.new(200))
+            assert !t.l.is_open(t.client) && !t.l.is_open(t.server)
+        }
+    }
+}
+
+test "one exchange given up is one exchange" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions {})?
+        defer t.shut()
+        let streams: Vec<Stream> = []
+        for i in 0u64..5 { streams.push(t.ask(i, "POST", "/$i", .Streamed)) }
+        let asked: Vec<Stream> = []
+        while asked.len() < 5 {
+            for event in t.next()? { if event is .Request { stream, .. } { asked.push(stream) } }
+        }
+        t.l.reset(streams[0])
+        t.l.reset(asked[1])
+        t.l.close(streams[2])
+        t.l.close(asked[3])
+        assert t.l.reply(asked[4], http1.Response.new(200), b"still here")
+        t.l.finish(streams[4])
+        let told: Vec<str> = t.settle()?
+        assert told.contains("Server breaks: Reset { code: 8 }")
+        assert told.contains("1 breaks: Reset { code: 8 }") && told.contains("3 breaks: Reset { code: 8 }")
+        assert told.contains("4 says 200") && told.contains("4 ends")
+        assert t.l.is_open(t.client) && t.l.is_open(t.server)
+        assert t.l.stream_count(t.client) == 0 && t.l.stream_count(t.server) == 0
+        let _ = t.ask(7, "GET", "/again", .Empty)
+        assert t.settle()?.contains("7 says 200")
+    }
+}
+
+test "a connection told to hold next to nothing still takes a whole head" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions {})?
+        defer t.shut()
+        let first: Stream = t.ask(0, "GET", "/first", .Empty)
+        assert t.settle()?.contains("0 says 200") && !t.l.is_open(first)
+        t.l.resize(t.server, 1000)
+        t.l.resize(t.client, 1000)
+        let stream: Stream = t.l.open_stream(t.client, .Job { index: 1 }) ?? Stream.none()
+        let request: http1.Request = http1.Request.new("GET", "/second")
+        for i in 0..8 { request.headers.append("x-long-$i", Vec.filled(5000, 126u8)) }
+        assert t.l.ask(stream, request)
+        assert t.settle()?.contains("1 says 200")
+    }
+}
+
+/// What a client says that writes its own frames.
+priv fn greeting() -> Vec<u8> {
+    let bytes: Vec<u8> = std.bytes.of_str(http2.PREFACE)
+    bytes.push_bytes(http2.frame(4, 0, 0, b""))
+    bytes
+}
+
+/// What a server said, a line for each frame.
+priv fn frames_in(bytes: [u8]) -> Vec<str> {
+    let w: http2.Wire = http2.Wire { s: http2.Session.speak(http2.ClientOptions {}, 0, 0), input: Buffer.new(), out: Buffer.new(), now: 0, body: [] }
+    w.out.push(bytes)
+    w.said()
+}
+
+test "a request taken back before anybody saw it is never told" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.raw(http2.ServerOptions {})?
+        defer t.shut()
+        let bytes: Vec<u8> = greeting()
+        for i in 0u32..50 {
+            bytes.push_bytes(http2.frame(1, 5, 2 * i + 1, http2.get("/gone")))
+            bytes.push_bytes(http2.frame(3, 0, 2 * i + 1, http2.word(8)))
+        }
+        bytes.push_bytes(http2.frame(1, 5, 101, http2.get("/kept")))
+        assert t.l.write(t.client, bytes) == bytes.len()
+        let asked: Vec<str> = []
+        while asked.len() == 0 {
+            for event in t.next()? {
+                match move event {
+                    .Request { request, .. } => asked.push(request.target.clone()),
+                    .Closed { .. } => { assert false },
+                    _ => (),
+                }
+            }
+        }
+        assert asked == ["/kept"]
+        assert t.l.stream_count(t.server) == 1
+    }
+}
+
+test "a client that waits to be told is told once the program has seen its request, on HTTP/2 too" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.raw(http2.ServerOptions {})?
+        defer t.shut()
+        let bytes: Vec<u8> = greeting()
+        let fields: Vec<(str, str)> = [(":method", "PUT"), (":scheme", "https"), (":path", "/"), (":authority", "h"), ("expect", "100-continue")]
+        bytes.push_bytes(http2.frame(1, 4, 1, http2.list(fields)))
+        let _ = t.l.write(t.client, bytes)
+        let frames: Vec<str> = []
+        while !frames.contains("Headers 1 :status=100") {
+            let _ = t.next()?
+            frames = frames_in(t.l.input(t.client))
+        }
+        assert frames == ["Settings 0", "Window 0 2031617", "Settings 0!", "Headers 1 :status=100"]
+    }
+}
+
+test "a client that says nothing, or half of its first words, is not waited for" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let whole: Vec<u8> = greeting()
+        for length in [0u64, 1, 10, 24, 30] {
+            let t: Town = Town.raw(http2.ServerOptions { head_patience: 50_000_000 })?
+            defer t.shut()
+            let _ = t.l.write(t.client, whole[..length])
+            let told: Vec<str> = t.settle()?
+            // Until it is known to be HTTP/2, it goes like one that never asked anything.
+            assert told == [if length < 24 { "Server ends" } else { "Server breaks: TimedOut" }]
+        }
+    }
+}
+
+test "a quiet peer is asked whether it is there, and stays if it answers" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let two: http2.ServerOptions = http2.ServerOptions { ask_after: 150_000_000, answer_within: 150_000_000 }
+        let there: Town = Town.open(two, http2.ClientOptions {})?
+        defer there.shut()
+        let gone: Town = Town.raw(two)?
+        defer gone.shut()
+        let _ = gone.l.write(gone.client, greeting())
+        let told: Vec<str> = []
+        for _ in 0..40 { if told.len() == 0 { told = gone.settle()? } }
+        assert told[0] == "Server breaks: TimedOut"
+        for _ in 0..6 { assert there.settle()?.len() == 0 }
+        assert there.l.is_open(there.client) && there.l.is_open(there.server)
+    }
+}
+
+test "a tunnel carries bytes both ways once it is granted" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions {})?
+        defer t.shut()
+        let granted: Stream = t.ask(0, "CONNECT", "far.example:22", .Empty)
+        let refused: Stream = t.ask(1, "CONNECT", "near.example:22", .Empty)
+        // There is nobody to write to yet.
+        assert t.l.room(granted) == 0 && t.l.write(granted, b"early") == 0
+        let body: Vec<u8> = Vec.filled(300_000, 5u8)
+        let written: u64 = 0
+        let received: u64 = 0
+        let closed: u64 = 0
+        let open: bool = false
+        while closed < 2 {
+            if open && written < body.len() {
+                written += t.l.write(granted, body[written..])
+                if written == body.len() { t.l.finish(granted) }
+            }
+            for event in t.next()? {
+                match move event {
+                    .Request { stream, request, .. } => if request.target == "far.example:22" {
+                        assert t.l.respond(stream, http1.Response.new(200))
+                        t.l.pipe(stream, stream, .Shared)
+                    } else {
+                        assert t.l.reply(stream, http1.Response.new(403), b"no")
+                    },
+                    .Response { who, response, .. } => if who is .Job { index: 0 } {
+                        assert response.status == 200
+                        open = true
+                    } else {
+                        assert response.status == 403
+                    },
+                    .Readable { who: .Job { index }, stream } => {
+                        if index == 0 { received += t.l.input(stream).len() } else { assert t.l.input(stream) == b"no" || t.l.input(stream).len() == 0 }
+                        t.l.skip(stream, t.l.input(stream).len())
+                    },
+                    .Exchanged { who: .Job { index }, .. } => { assert index == 1 },
+                    .Closed { who: .Job { .. }, cause, .. } => {
+                        assert cause == .None
+                        closed += 1
+                    },
+                    _ => (),
+                }
+            }
+        }
+        assert received == body.len()
+        assert !t.l.is_open(refused)
+    }
+}
+
+test "HTTP inside a tunnel holds up whoever sends what nobody takes, both ways" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions {})?
+        defer t.shut()
+        let tunnel: Stream = t.ask(0, "CONNECT", "far.example:80", .Empty)
+        let block: Vec<u8> = Vec.filled(65536, 9u8)
+        let inside: Option<Stream> = .None
+        let up: u64 = 0
+        let down: u64 = 0
+        let still: u64 = 0
+        // Neither end reads a body. Each writes until nothing moves any more.
+        while still < 20 {
+            t.l.wait(mut t.events, .Some(5_000_000))?
+            let before: u64 = up + down
+            for event in std.mem.take(mut t.events) {
+                match move event {
+                    .Request { stream, request, .. } => if request.method == "CONNECT" {
+                        assert t.l.respond(stream, http1.Response.new(200))
+                        t.l.serve_http(stream, http1.ServerOptions {})
+                    } else {
+                        assert t.l.respond(stream, http1.Response.new(200))
+                        inside = .Some(stream)
+                    },
+                    .Response { who: .Job { .. }, .. } => if inside is .None && up == 0 {
+                        t.l.speak_http(tunnel, http1.Limits {})
+                        let request: http1.Request = http1.Request.new("POST", "/")
+                        request.headers.append("host", b"h")
+                        request.body = .Streamed
+                        assert t.l.ask(tunnel, request)
+                    },
+                    .Closed { .. } => { assert false },
+                    _ => (),
+                }
+            }
+            up += t.l.write(tunnel, block)
+            if inside is .Some(stream) { down += t.l.write(stream, block) }
+            still = if up + down == before && inside is .Some { still + 1 } else { 0 }
+            assert up < 8_000_000 && down < 8_000_000
+        }
+        assert up > 65536 && down > 65536
+    }
+}
+
+test "a stream nobody reads holds what it may, and the ones beside it go on" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions { memory: 400_000 })?
+        defer t.shut()
+        let slow: Stream = t.ask(0, "GET", "/slow", .Empty)
+        let quick: Stream = t.ask(1, "GET", "/quick", .Empty)
+        let block: Vec<u8> = Vec.filled(65536, 1u8)
+        let served: Vec<Stream> = []
+        let size: u64 = 6_000_000
+        let written: Vec<u64> = [0, 0]
+        let received: Vec<u64> = [0, 0]
+        let closed: u64 = 0
+        while closed < 2 {
+            for i in 0..served.len() {
+                if written[i] > size { continue }
+                written[i] += t.l.write(served[i], block[..least(block.len(), size - written[i])])
+                if written[i] == size {
+                    t.l.finish(served[i])
+                    written[i] += 1
+                }
+            }
+            for event in t.next()? {
+                match move event {
+                    .Request { stream, .. } => {
+                        assert t.l.respond(stream, http1.Response.new(200))
+                        served.push(stream)
+                    },
+                    .Closed { who: .Job { .. }, cause, .. } => {
+                        assert cause == .None
+                        closed += 1
+                    },
+                    _ => (),
+                }
+            }
+            for i in 0u64..2 {
+                let stream: Stream = if i == 0 { slow } else { quick }
+                let there: u64 = t.l.input(stream).len()
+                if i == 0 && closed == 0 {
+                    // Not a byte more than its first window, for as long as nobody takes any.
+                    assert there <= 65535
+                    continue
+                }
+                received[i] += there
+                t.l.skip(stream, there)
+            }
+        }
+        assert received == [size, size]
+    }
+}
+
+test "what is read of many bodies makes room for the next, though none of them needs any itself" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.open(http2.ServerOptions { memory: 65535 }, http2.ClientOptions {})?
+        defer t.shut()
+        // Less than half a window each, and none of them ends.
+        for i in 0u64..10 { assert t.l.write(t.ask(i, "POST", "/$i", .Streamed), Vec.filled(20_000, 1u8)) == 20_000 }
+        let received: u64 = 0
+        while received < 200_000 {
+            for event in t.next()? {
+                if event is .Readable { who: .Server, stream } {
+                    received += t.l.input(stream).len()
+                    t.l.skip(stream, t.l.input(stream).len())
+                }
+            }
+        }
+    }
+}
+
+test "whoever waits for room gets it, though those before it in the line have no more use for any" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.raw(http2.ServerOptions {})?
+        defer t.shut()
+        let bytes: Vec<u8> = greeting()
+        for i in 0u32..200 { bytes.push_bytes(http2.frame(1, 5, 2 * i + 1, http2.get("/"))) }
+        assert t.l.write(t.client, bytes) == bytes.len()
+        // Every answer goes on after what is sent here, and all together are more than the first window of the connection.
+        let answered: u64 = 0
+        let all: Vec<u8> = []
+        let widened: bool = false
+        while bytes_of_bodies(all) < 200_000 {
+            for event in t.next()? {
+                match move event {
+                    .Request { stream, .. } => {
+                        assert t.l.respond(stream, http1.Response.new(200))
+                        assert t.l.write(stream, Vec.filled(1000, 1u8)) == 1000
+                        answered += 1
+                    },
+                    .Readable { who: .Client, stream } => {
+                        all.push_bytes(t.l.input(stream))
+                        t.l.skip(stream, t.l.input(stream).len())
+                    },
+                    _ => (),
+                }
+            }
+            if widened || answered < 200 || bytes_of_bodies(all) < 65535 { continue }
+            // Room for all of it at once: on the connection, and by name for each, which has them send out of their turn.
+            widened = true
+            let more: Vec<u8> = http2.frame(8, 0, 0, http2.word(500_000))
+            for i in 0u32..200 { more.push_bytes(http2.frame(8, 0, 2 * i + 1, http2.word(5000))) }
+            assert t.l.write(t.client, more) == more.len()
+        }
+    }
+}
+
+/// How much of a body is in the frames a server sent.
+priv fn bytes_of_bodies(bytes: [u8]) -> u64 {
+    let at: u64 = 0
+    let count: u64 = 0
+    while at + 9 <= bytes.len() {
+        let length: u64 = std.bytes.load_u16_be(bytes, at + 1).to_u64()
+        if bytes[at + 3] == 0 && at + 9 + length <= bytes.len() { count += length }
+        at += 9 + length
+    }
+    count
+}
+
+test "an answer given before the request was read ends both" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions {})?
+        defer t.shut()
+        let stream: Stream = t.ask(0, "POST", "/upload", .Streamed)
+        let block: Vec<u8> = Vec.filled(65536, 1u8)
+        let told: Vec<str> = []
+        while told.len() < 3 {
+            let _ = t.l.write(stream, block)
+            for event in t.next()? {
+                match move event {
+                    .Request { stream, .. } => { assert t.l.reply(stream, http1.Response.new(413), b"too much") },
+                    .Response { response, .. } => told.push("${response.status}"),
+                    .Readable { who: .Job { .. }, stream } => {
+                        if t.l.input(stream).len() > 0 { told.push(std.text.from_utf8_lossy(t.l.input(stream))) }
+                        t.l.skip(stream, t.l.input(stream).len())
+                    },
+                    .Closed { who: .Job { .. }, cause, .. } => told.push("$cause"),
+                    .Closed { who, cause, .. } => { assert who == .Server && cause == .None },
+                    _ => (),
+                }
+            }
+        }
+        assert told == ["413", "too much", "Option.None"]
+        assert t.l.stream_count(t.server) == 0
+    }
+}
+
+/// Numbers that look drawn and are the same every time. A test with a `Tape` may not have a socket.
+@derive(Copy)
+priv struct Dice { state: u64 }
+
+priv fn Dice.pick(mut d: Dice, below: u64) -> u64 {
+    d.state = d.state.wrapping_add(0x9e37_79b9_7f4a_7c15)
+    let mixed: u64 = (d.state ^ (d.state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9)
+    mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb)
+    (mixed ^ (mixed >> 31)) % below
+}
+
+/// Both ends of a connection doing whatever they may, in an order drawn from `seed`, and then letting go of all of it.
+priv fn quarrel(seed: u64) needs { System, std.test.Asserts } fails { Failed } {
+    let t: Dice = Dice { state: seed }
+    let town: Town = Town.open(
+        http2.ServerOptions { streams: 1 + t.pick(20), memory: 65535 + t.pick(100_000) }, http2.ClientOptions { memory: 65535 + t.pick(100_000) },
+    )?
+    defer town.shut()
+    let block: Vec<u8> = Vec.filled(65536, 1u8)
+    let live: Vec<Stream> = []
+    let asked: u64 = 0
+    let most: u64 = t.pick(60)
+    let quiet: u64 = 0
+    while quiet < 2 {
+        if asked < most && t.pick(2) == 0 {
+            if town.l.open_stream(town.client, .Job { index: asked }) is .Some(stream) {
+                asked += 1
+                live.push(stream)
+                let request: http1.Request = http1.Request.new(["GET", "POST", "HEAD", "CONNECT"][t.pick(4)], "/")
+                request.headers.append("host", "h")
+                if t.pick(2) == 0 { request.body = .Streamed }
+                if t.pick(8) != 0 { let _ = town.l.ask(stream, request) }
+            }
+        }
+        // Something to a stream, whatever state it is in.
+        for _ in 0..t.pick(4) {
+            if live.len() == 0 { break }
+            let at: u64 = t.pick(live.len())
+            let stream: Stream = live[at]
+            match t.pick(12) {
+                0 => town.l.reset(stream),
+                1 => town.l.close(stream),
+                2 | 3 => town.l.finish(stream),
+                4 | 5 => { let _ = town.l.write(stream, block[..t.pick(block.len())]) },
+                6 => town.l.pipe(stream, stream, .Shared),
+                7 => town.l.pipe(stream, live[t.pick(live.len())], if t.pick(2) == 0 { .Own } else { .Shared }),
+                8 => {
+                    let answer: http1.Response = http1.Response.new([200u16, 204, 500, 304][t.pick(4)])
+                    if t.pick(3) == 0 { answer.body = .Sized { bytes: t.pick(100_000) } }
+                    let _ = town.l.respond(stream, answer)
+                },
+                9 => { let _ = town.l.reply(stream, http1.Response.new(200), block[..t.pick(block.len())]) },
+                10 => town.l.tie(stream, live[t.pick(live.len())]),
+                _ => town.l.skip(stream, t.pick(town.l.input(stream).len() + 1)),
+            }
+        }
+        // At the end all that is left is let go of.
+        if asked >= most { for stream in std.mem.take(mut live) { if t.pick(2) == 0 { town.l.close(stream) } else { town.l.reset(stream) } } }
+        town.l.wait(mut town.events, .Some(if asked >= most { 20_000_000 } else { 0 }))?
+        if town.events.len() == 0 && asked >= most { quiet += 1 }
+        for event in std.mem.take(mut town.events) {
+            match move event {
+                .Request { stream, .. } => live.push(stream),
+                .Closed { stream, .. } => { assert stream != town.client && stream != town.server },
+                _ => (),
+            }
+        }
+    }
+    // Two connections, and what is counted on them is nothing.
+    let entries: u64 = 0
+    for k in 0..town.l.entries.len() { entries += town.l.entries[k].pile.len() }
+    let left: (u64, u64, u64) = (town.l.stream_count(town.client), town.l.stream_count(town.server), entries)
+    if left != (0, 0, 2) { dbg("seed $seed leaves $left") }
+    assert left == (0, 0, 2)
+}
+
+test "whatever both ends do, nothing is left behind" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        for seed in 0u64..60 { quarrel(seed)? }
+    }
+}

@@ -1,0 +1,189 @@
+namespace ingress.registry
+
+priv const ID: str = "abcdef012345"
+
+/// The registry with tunnels numbered as they come, and what it asked of the edge.
+struct World { r: Registry, made: u64 = 0, silent: Vec<Tunnel> = [], acts: Vec<Act> = [] }
+
+fn world() -> World { World { r: Registry.new(std.crypto.SipKey.from_bytes([7; 16])) } }
+
+fn World.newcomer(mut w: World, identity: Option<tunnel.Identity>) -> Newcomer {
+    w.made += 1
+    Newcomer { tunnel: Tunnel { id: w.made }, identity: identity.clone(), since: 1000 + w.made }
+}
+
+/// Admits a tunnel and answers it with whether it displaced another.
+fn World.admit(mut w: World, slot: Slot, identity: Option<tunnel.Identity>) -> (Tunnel, bool) fails { Elsewhere } {
+    let by: Newcomer = w.newcomer(identity)
+    let tunnel: Tunnel = by.tunnel
+    let silent: Vec<Tunnel> = w.silent.clone()
+    let admitted: Admitted = w.r.admit(ID, slot, by, { t => !silent.contains(t) })?
+    w.acts = admitted.acts.clone()
+    (tunnel, admitted.displaced)
+}
+
+/// The tunnels the last admission closed, with their codes and reasons.
+fn World.closed(w: World) -> Vec<(u64, u16, str)> {
+    let all: Vec<(u64, u16, str)> = []
+    for act in w.acts {
+        if act is .Close { tunnel, code, reason } { all.push((tunnel.id, code, reason.clone())) }
+    }
+    all
+}
+
+fn World.told(w: World) -> Vec<(Slot, Change)> {
+    let all: Vec<(Slot, Change)> = []
+    for act in w.acts {
+        if act is .Tell { change, holding } { all.push((holding.slot, change)) }
+    }
+    all
+}
+
+fn named(instance: str, host: str) -> Option<tunnel.Identity> { .Some(tunnel.Identity { instance: instance.clone(), host: host.clone() }) }
+
+test "routes a sandbox to the tunnel that registered it" {
+    let w: World = world()
+    let (first, displaced) = w.admit(.Socket, .None)?
+    assert !displaced
+    assert w.r.lookup(ID, .Socket) == .Some(first)
+    assert w.r.lookup("000000000000", .Socket) == .None
+    assert w.r.size() == 1 && w.r.ids() == [ID]
+}
+
+test "a second tunnel takes the id and closes the first" {
+    let w: World = world()
+    let (older, _) = w.admit(.Socket, .None)?
+    let (newer, displaced) = w.admit(.Socket, .None)?
+    assert displaced
+    assert w.closed() == [(older.id, tunnel.DISPLACED, "displaced by a newer tunnel")]
+    assert w.r.lookup(ID, .Socket) == .Some(newer)
+    assert w.r.size() == 1
+}
+
+test "a bulk lane is held beside the socket tunnel and displaces only its own kind" {
+    let w: World = world()
+    let (interactive, _) = w.admit(.Socket, .None)?
+    let (older, first) = w.admit(.Bulk, .None)?
+    // The bulk lane's arrival is news of its own, which never touches the socket's.
+    assert !first && w.told() == [(Slot.Bulk, Change.Arrived)]
+    let (newer, second) = w.admit(.Bulk, .None)?
+    assert second && w.told() == [(Slot.Bulk, Change.Arrived)]
+    assert w.closed() == [(older.id, tunnel.DISPLACED, "displaced by a newer tunnel")]
+    assert w.r.lookup(ID, .Bulk) == .Some(newer) && w.r.lookup(ID, .Socket) == .Some(interactive)
+    assert w.r.size() == 1
+
+    assert w.r.give_up(ID, older) == .None
+    assert w.r.lookup(ID, .Bulk) == .Some(newer)
+    assert w.r.give_up(ID, newer) is .Some(_)
+    assert w.r.lookup(ID, .Bulk) == .None && w.r.lookup(ID, .Socket) == .Some(interactive)
+}
+
+test "a displaced tunnel's teardown cannot evict its replacement" {
+    let w: World = world()
+    let (older, _) = w.admit(.Socket, .None)?
+    let (newer, _) = w.admit(.Socket, .None)?
+    assert w.r.give_up(ID, older) == .None
+    assert w.r.lookup(ID, .Socket) == .Some(newer)
+    assert w.r.give_up(ID, newer) is .Some(_)
+    assert w.r.lookup(ID, .Socket) == .None
+    assert w.r.size() == 0 && w.r.held_ids().len() == 0
+}
+
+test "arrivals and departures are news and a displacement by a peer is not" {
+    let w: World = world()
+    let (only, _) = w.admit(.Socket, .None)?
+    assert w.acts == [Act.Tell { change: .Arrived, holding: Holding { id: ID, slot: .Socket, since: 1001 } }]
+    assert w.r.give_up(ID, only) == .Some(Holding { id: ID, slot: .Socket, since: 1001 })
+    let (again, _) = w.admit(.Socket, .None)?
+    assert w.r.displace(ID, .Socket) == .Some(again)
+    assert w.r.lookup(ID, .Socket) == .None && w.r.size() == 0
+    assert w.r.give_up(ID, again) == .None
+    assert w.r.displace(ID, .Socket) == .None
+}
+
+// The 2026-10-05 swap: two containers holding one grant, each taking the tunnel from the other every minute.
+test "another live instance is refused in every slot and the holder stands" {
+    let w: World = world()
+    let (first, displaced) = w.admit(.Socket, named("a1", "rog (linux)"))?
+    assert !displaced
+    for slot in SLOTS {
+        w.acts = []
+        assert (try w.admit(slot, named("b2", "omen (windows)"))).err() == .Some(Elsewhere { instance: "a1", host: "rog (linux)" })
+        assert w.acts.len() == 0
+    }
+    assert w.r.held_elsewhere(ID, named("b2", ""), { _ => true }) == .Some(Elsewhere { instance: "a1", host: "rog (linux)" })
+    assert w.r.held_elsewhere(ID, named("a1", ""), { _ => true }) == .None
+    // A netd naming none is never refused.
+    assert w.r.held_elsewhere(ID, .None, { _ => true }) == .None
+    assert w.r.lookup(ID, .Socket) == .Some(first)
+
+    // Its own redial replaces it as always.
+    let (again, replaced) = w.admit(.Socket, named("a1", "rog (linux)"))?
+    assert replaced && w.closed() == [(first.id, tunnel.DISPLACED, "displaced by a newer tunnel")]
+    assert w.r.lookup(ID, .Socket) == .Some(again)
+}
+
+test "a silent holder is taken over with what it held beside" {
+    let w: World = world()
+    let (socket, _) = w.admit(.Socket, named("a1", "rog"))?
+    let (quic, _) = w.admit(.Quic, named("a1", "rog"))?
+    w.silent = [socket, quic]
+    let (taking, displaced) = w.admit(.Socket, named("b2", "omen"))?
+    assert displaced && w.r.lookup(ID, .Socket) == .Some(taking)
+    assert w.closed() == [
+        (socket.id, tunnel.DISPLACED, "displaced by a newer tunnel"),
+        (quic.id, tunnel.DISPLACED, "displaced by another copy that took the sandbox"),
+    ]
+    assert w.told() == [(Slot.Quic, Change.Left), (Slot.Socket, Change.Arrived)]
+    assert w.r.lookup(ID, .Quic) == .None && w.r.size() == 1
+}
+
+test "a silent holder's socket goes when another copy takes a slot beside it" {
+    let w: World = world()
+    let (socket, _) = w.admit(.Socket, named("a1", "rog"))?
+    w.silent = [socket]
+    let (_, displaced) = w.admit(.Quic, named("b2", "omen"))?
+    assert !displaced && w.r.size() == 0
+    assert w.closed() == [(socket.id, tunnel.DISPLACED, "displaced by another copy that took the sandbox")]
+}
+
+// A container started again where it ran (a crash, a recreate) is a new instance from the same place: it takes the sandbox at
+// once rather than being refused while the old carrier's silence runs out.
+test "a new instance from the holder's own place replaces it" {
+    let w: World = world()
+    let (first, _) = w.admit(.Socket, named("a1", "rog (linux, archlinux)"))?
+    assert w.r.held_elsewhere(ID, named("c3", "rog (linux, archlinux)"), { _ => true }) == .None
+    let (again, displaced) = w.admit(.Socket, named("c3", "rog (linux, archlinux)"))?
+    assert displaced && w.r.lookup(ID, .Socket) == .Some(again)
+    assert w.closed() == [(first.id, tunnel.DISPLACED, "displaced by a newer tunnel")]
+    // Another environment of the same machine is another place: still refused while the holder lives.
+    assert w.r.held_elsewhere(ID, named("d4", "rog (windows)"), { _ => true }) is .Some(_)
+}
+
+// An older netd names no instance: the newest still wins against it, and it against a named one, during the roll.
+test "a netd naming no instance keeps newest-wins either way" {
+    let w: World = world()
+    let (named_one, _) = w.admit(.Socket, named("a1", "rog"))?
+    let (older, displaced) = w.admit(.Socket, .None)?
+    assert displaced && w.closed() == [(named_one.id, tunnel.DISPLACED, "displaced by a newer tunnel")]
+    let (_, again) = w.admit(.Socket, named("b2", "omen"))?
+    assert again && w.closed() == [(older.id, tunnel.DISPLACED, "displaced by a newer tunnel")]
+}
+
+test "a proving carrier takes no requests until ready, and every slot counts for the sandbox" {
+    let w: World = world()
+    let by: Newcomer = w.newcomer(named("a1", "rog"))
+    by.ready = false
+    let quic: Tunnel = by.tunnel
+    let _ = w.r.admit(ID, .Quic, by, { _ => true })?
+    assert w.r.lookup(ID, .Quic) == .None && w.r.holding(ID, .Quic) is .Some(_)
+    w.r.prove(ID, quic)
+    assert w.r.lookup(ID, .Quic) == .Some(quic)
+    let (socket, _) = w.admit(.Socket, named("a1", "rog"))?
+    assert w.r.tunnels_of(ID) == [quic, socket]
+    assert w.r.held_ids() == [ID]
+    let holdings: Vec<Holding> = w.r.holdings()
+    assert holdings.len() == 2 && holdings.all({ holding => holding.instance == .Some("a1") && holding.host == "rog" })
+    w.r.clear()
+    assert w.r.size() == 0 && w.r.holdings().len() == 0
+}

@@ -1,0 +1,81 @@
+namespace netd.term.hidden
+
+fn after(output: str) -> Tap {
+    let tap: Tap = Tap.new()
+    tap.output(output)
+    tap
+}
+
+fn entered(value: str) -> Option<Entered> { .Some(Entered { prompt: "Password:", value: value.clone() }) }
+
+/// A line typed after `Password: `, with echo off.
+fn typed(keys: str) -> Option<Entered> {
+    let tap: Tap = after("Password: ")
+    tap.input(keys, true)
+}
+
+test "the question is the last line left without a newline" {
+    assert prompt_of("npm notice\r\nPassword: ") == .Some("Password:")
+    assert prompt_of("\x1b[1m[sudo] password for radar:\x1b[0m ") == .Some("[sudo] password for radar:")
+    assert prompt_of("Password:\r\n") is .None && prompt_of("") is .None && prompt_of(" \x1b[0m\x1b(") is .None
+    assert prompt_of("${"p".repeat(200)}\u{a0}") == .Some("p".repeat(200)) && prompt_of("p".repeat(201)) is .None
+}
+
+test "a one-time code is not a secret worth keeping" {
+    for prompt in ["Password:", "Enter passphrase for key '/root/.ssh/id_ed25519':", "Passwort:", "Podaj hasło:", "HASŁO:", "Contraseña:"] {
+        assert asks_for_secret(prompt)
+    }
+    for prompt in ["Enter your one-time password:", "2FA code:", "Username:", "PIN:", "Enter the 6-digit code:"] { assert !asks_for_secret(prompt) }
+}
+
+test "a hidden line is edited as a terminal would and handed on once" {
+    let tap: Tap = after("Password: ")
+    assert tap.wonders() && tap.input("hunx", true) is .None
+    // The tty is asked once, when typing starts.
+    assert !tap.wonders() && tap.input("\x7fter2", false) is .None && tap.input("\r", false) == entered("hunter2")
+    // The question is spent: typing after it is the shell's again.
+    assert !tap.wonders() && tap.input("ls\r", true) is .None
+}
+
+test "ctrl-u erases the line and ctrl-w the last word" { assert typed("wrong\x15right one\x17two\r") == entered("right two") }
+
+test "ctrl-c, ctrl-z and an arrow key give the question up" {
+    for keys in ["abc\x03", "abc\x1a", "abc\x1b[D"] {
+        let tap: Tap = after("Password: ")
+        assert tap.input(keys, true) is .None && tap.input("def\r", true) is .None
+    }
+}
+
+test "ctrl-d gives up only on an empty line" { assert typed("\x04a\r") is .None && typed("ab\x04c\r") == entered("abc") }
+
+test "an empty line is nothing, and one longer than any password is given up" {
+    assert typed("\r") is .None
+    assert typed("${"é".repeat(LINE_MOST)}\r") == entered("é".repeat(LINE_MOST)) && typed("${"a".repeat(LINE_MOST + 1)}\r") is .None
+}
+
+test "nothing is kept where echo is on or the question is not one" {
+    let shown: Tap = after("Password: ")
+    assert shown.input("visible\r", false) is .None
+    let shell: Tap = after("$$ ")
+    assert shown.input("again\r", true) == entered("again")
+    assert !shell.wonders() && shell.input("echo hi\r", true) is .None
+}
+
+test "only the end of what the pane drew is kept" {
+    let tap: Tap = after("Password: ")
+    tap.output("x".repeat(5000))
+    assert tap.tail.len() == TAIL_MOST && tap.input("a\r", true) is .None
+    tap.output("\r\nPassword: ")
+    assert tap.tail.len() == TAIL_MOST && tap.input("a\r", true) == entered("a")
+}
+
+test "a tty is asked whether it shows what is typed, and one that cannot be read does" {
+    provide { std.sys.Host, netd.native.Native } {
+        assert !echo_off("/dev/does-not-exist") && !echo_off("not-a-tty") && !echo_off("/dev/null")
+        // `script` gives its command a terminal of its own.
+        let dir: str = netd.testing.scratch("echo")
+        defer { netd.testing.sweep("echo") }
+        let started: bool = netd.testing.run("sh", ["-c", "script -qc \"stty -echo; tty > $$1/tty; sleep 2\" /dev/null > /dev/null 2>&1 < /dev/null &", "sh", dir.clone()])
+        assert started && netd.testing.settles(5 * netd.span.SECOND, { => echo_off((netd.files.text("$dir/tty") ?? "").trim()) })
+    }
+}

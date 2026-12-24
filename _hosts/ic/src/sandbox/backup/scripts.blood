@@ -1,0 +1,133 @@
+/// The restic command lines a backup, a prune and a restore run in the worker's shell. A repository written by one ic is
+/// read by every other, so the paths, tags and names here are what every backup already taken has.
+namespace ic.sandbox.backup
+
+/// Where a consistent copy of the conversation database is taken while the daemon runs, and the same in a snapshot.
+const STAGED_DB: str = "/history/.ic/backup/conversations.db"
+const STAGED_DB_SRC: str = "/src$STAGED_DB"
+
+/// The daemon's auth root under /work as a restored tree holds it (authRootOf, _sandbox/sandbox/src/state-paths.ts):
+/// where the stores encrypted with the sandbox's own at-rest key are.
+const AUTH_SRC: str = "/src/work/.intentic/secrets/auth"
+
+/// Rebuildable or regrowable, and some of it large: never worth a backup's time or disk. `/history/nix` is the Nix store
+/// of a container that bound it onto /nix itself, rebuilt from the workspace's declaration; `/history/cache` a compiler
+/// cache that marks itself with no CACHEDIR.TAG; `/work/refs` other projects' clones, never edited; `/history/bases` a
+/// commit's files, checked out again whenever asked. Of a browser's profiles only the caches stay out: the cookies and
+/// site storage keep the accounts signed in.
+const ALWAYS_EXCLUDED: [str; 18] = [
+    "node_modules",
+    ".venv",
+    "__pycache__",
+    "/src/work/.intentic/local/cache",
+    "/src/work/.intentic/local/tmp",
+    "/src/history/engines",
+    "/src/history/said-index",
+    "/src/history/logs",
+    "/src/history/offload",
+    "/src/history/overlays",
+    "/src/history/.pnpm-store",
+    "/src/history/.ic/backup-restore",
+    "/src/history/nix",
+    "/src/history/cache",
+    "/src/history/bases",
+    "/src/work/refs",
+    "/src/work/.intentic/local/browser/**/*Cache",
+    "/src/work/.intentic/local/browser/**/CacheStorage",
+]
+
+/// Single-quoted for the image's shell.
+fn quoted(value: str) -> str { "'${value.replace("'", r"'\''")}'" }
+
+/// The lines a backup runs. `sealed` is the at-rest key sealed under the backup password, written into the worker's own
+/// filesystem and backed up in the same snapshot; `.None` when the sandbox has no at-rest key, and then nothing is.
+///
+/// Its folder is in every snapshot, empty when nothing sealed rides in it: restic reads again every file of a run whose
+/// paths differ from the last snapshot's (its parent is the newest snapshot of the same paths), so a key or a definition
+/// there one day and not the next would cost a re-read of the whole sandbox each time.
+fn backup_script(slug: str, database_staged: bool, reason: str, sealed: Option<str>, progress: bool) -> str {
+    let dir = ic.sandbox.backup_seal.SEALED_DIR
+    let script = "mkdir -p $dir && "
+    if sealed is .Some(key) { script.push("printf '%s' ${quoted(key)} > ${ic.sandbox.backup_seal.SEALED_FILE} && ") }
+    // Without --quiet restic's JSON says where it is (a status line at RESTIC_PROGRESS_FPS), read for a drive backup's
+    // progress; the daily run keeps quiet.
+    let quiet = if progress { "" } else { " --quiet" }
+    script.push("restic backup --json$quiet --host ${quoted(slug)} --tag intentic --tag ${quoted(reason)} --exclude-caches")
+    for path in ALWAYS_EXCLUDED { script.push(" --exclude ${quoted(path)}") }
+    if database_staged {
+        // The live database files are replaced by the consistent copy.
+        for end in ["", "-wal", "-shm"] { script.push(" --exclude ${quoted("/src/history/conversations.db$end")}") }
+    }
+    script.push(" /src/work /src/history $dir")
+    script
+}
+
+/// ONE BACKUP PER REPOSITORY. A repository keeps the newest snapshot of the sandbox and nothing else: what a backup is
+/// for is getting the sandbox back after its disk or Docker's is lost, and a sandbox's own timeline already holds its
+/// history. The newest snapshot is kept until the next one has finished, so a run that fails leaves the last one whole.
+///
+/// Grouped by host alone, with no path filter: restic's own grouping is by host AND the exact set of paths, and a set
+/// that changed left the older snapshots a series of their own that `--keep-last` never reaches. Then one prune, which
+/// on a `tight` disk deletes what nothing holds and repacks nothing.
+fn forget_script(slug: str, tight: bool) -> str {
+    let prune = if tight { "restic prune --max-unused unlimited" } else { "restic prune" }
+    "restic forget --host ${quoted(slug)} --group-by host --keep-last 1 >/dev/null && $prune >/dev/null"
+}
+
+/// What a run stopped from outside left: its lock, and the packs it wrote that no snapshot holds.
+const CLEAR_STOPPED: str = "restic unlock --remove-all >/dev/null; restic prune --max-unused unlimited >/dev/null"
+
+/// The files of a snapshot written over the volumes mounted at /src. The consistent database copy the backup holds
+/// becomes the database, and a log from another moment goes. `auth` is false to leave the credential stores out.
+fn restore_script(snapshot: str, auth: bool) -> str {
+    let exclude = " --exclude ${quoted(ic.sandbox.backup_seal.SEALED_DIR)}"
+    if !auth { exclude.push(" --exclude ${quoted(AUTH_SRC)}") }
+    "restic restore ${quoted(snapshot)}$exclude --target / && if [ -f $STAGED_DB_SRC ]; then rm -f /src/history/conversations.db-wal /src/history/conversations.db-shm && mv $STAGED_DB_SRC /src/history/conversations.db; fi"
+}
+
+/// What the lines of [[carried_script]] print for a snapshot that does not carry the file.
+const NO_SEALED_KEY: str = "ic:no-sealed-key"
+const NO_DEFINITION: str = "ic:no-definition"
+
+/// Whether the snapshot carries `file` (`restic ls`), and if so what it holds (`restic dump`), else `none`. Any failure
+/// of either, a remote repository that does not answer included, exits non-zero, so it is never mistaken for a snapshot
+/// that carries none.
+fn carried_script(snapshot: str, file: str, none: str) -> str {
+    let snap = quoted(snapshot)
+    let listed = quoted("\"path\":\"$file\"")
+    "restic ls --json $snap ${quoted(ic.sandbox.backup_seal.SEALED_DIR)} > /tmp/ls || exit $$?; if grep -q $listed /tmp/ls; then restic dump --quiet $snap ${quoted(file)}; else echo $none; fi"
+}
+
+/// What a snapshot says about the at-rest key it may carry.
+@derive(Eq)
+enum Sealed {
+    /// The snapshot has no sealed key: taken before keys travelled, or of a sandbox with encryption at rest off.
+    Absent,
+    Present { file: std.json.Value },
+    /// A file is there but is not a sealed key.
+    Garbled,
+}
+
+fn sealed_of(stdout: str) -> Sealed {
+    let said = stdout.trim()
+    if said == NO_SEALED_KEY { return .Absent }
+    if ic.json.parse(said) is .Some(file) { .Present { file } } else { .Garbled }
+}
+
+/// restic's JSON summary of a backup.
+fn summary_of(stdout: str) -> Option<std.json.Value> {
+    for line in stdout.lines() {
+        let .Some(said) = ic.json.parse(line) else { continue }
+        if ic.json.text(said, "/message_type") == .Some("summary") { return .Some(said) }
+    }
+    .None
+}
+
+/// The snapshot it names, as restic shows ids.
+fn snapshot_of(stdout: str) -> Option<str> {
+    let id = ic.json.text(summary_of(stdout)?, "/snapshot_id")?
+    .Some(if id.len() > 8 && id.is_char_boundary(8) { id[..8].clone() } else { id })
+}
+
+/// The bytes it says the backup read.
+fn bytes_of(stdout: str) -> Option<u64> { ic.json.count(summary_of(stdout)?, "/total_bytes_processed") }

@@ -1,0 +1,393 @@
+/// VA-API's H.264 encoder: Intel's (Quick Sync, through the iHD or i965 driver) and AMD's (Mesa's radeonsi), and on WSL2
+/// the GPU behind D3D12 (Mesa's d3d12 driver).
+///
+/// castd's contract, as NVENC keeps it: the low-power entry point where the driver has one (Intel's VDEnc), no B pictures
+/// and one reference, an infinite GOP with an IDR only when asked, each picture's access unit back from the call that
+/// encoded it, and a rate change that is a new rate-control parameter on the next picture rather than a new sequence. Rate
+/// control is NVENC's floor: VBR (CBR where the driver has no VBR, never stuffing) aiming at the controller's cap inside
+/// castd's 1.25-frame buffer, with the QP held at or above castd's CRF, so easy content stops at that quality instead of
+/// spending the cap.
+///
+/// The SPS and PPS are castd's own (h264.blood), handed over as a packed header where the driver takes one, so the stream
+/// says what x264's and NVENC's do: BT.601 limited range from sRGB, nothing reordered. A driver that takes none writes its
+/// own, which only an IDR shows: such an encoder makes one of a black picture when it opens, and drops it. Pictures go in as
+/// I420 interleaved into the NV12 surface; with [[cast.encoder.Kind.VaapiVpp]] as BGRX that the driver's video processor
+/// converts, the CPU then only copying.
+///
+/// A driver may crash rather than fail (Mesa's d3d12 does, in its video processor and without a packed header): a daemon
+/// that must outlive its encoder runs `cast.encoder.self_test` in a child process first.
+///
+/// A program provides the shim, libva and this: `provide { cast.vaapi.Native, cast.vaapi.Libva.Live,
+/// cast.vaapi.Encoder(settings) }`, the settings being [[Settings.of_environment]]'s.
+namespace cast.vaapi
+
+/// The GOP length the driver is told: intra-only pictures come when asked, never on a schedule. 2^15 - 1, which drivers
+/// that keep the GOP in 16 bits take (0 is "intra only" to some).
+priv const GOP: u32 = 32_767
+
+/// frame_num's range is 2^16, so it wraps once every 18 minutes at 60 pictures a second (which the standard allows).
+priv const LOG2_MAX_FRAME_NUM: u32 = 16
+priv const MAX_FRAME_NUM: u64 = 65_536
+
+// VAConfigAttribType, VA_RC_* and VA_ENC_PACKED_HEADER_SEQUENCE.
+priv const RATE_CONTROL: i32 = 5
+priv const PACKED_HEADERS: i32 = 10
+priv const CONSTANT_BITRATE: u32 = 2
+priv const VARIABLE_BITRATE: u32 = 4
+priv const PACKED_SEQUENCE: u32 = 1
+
+/// What rate control is told, before the next picture when it changed.
+@derive(Copy, Eq, Show)
+priv struct RateControl {
+    bps: u32
+    buffer_bits: u32
+    /// The lowest QP it may go to.
+    min_qp: u32
+}
+
+/// castd's CRF as the lowest QP rate control may go to (NVENC's floor).
+priv fn floor_qp(crf: f32) -> u32 { crf.round().clamp(1.0, 51.0).to_u32() }
+
+priv fn rate_control(crf: f32, max_kbps: u32, buffer_kbit: u32) -> RateControl {
+    RateControl {
+        bps: std.num.max(max_kbps, 100u32).saturating_mul(1000),
+        buffer_bits: buffer_kbit.saturating_mul(1000),
+        min_qp: floor_qp(crf),
+    }
+}
+
+/// What the pipeline asks for, with its buffer.
+priv fn rate_of(fps: u32, rate: cast.encoder.Rate) -> RateControl {
+    match rate {
+        .Steady { crf, max_kbps } | .Still { crf, max_kbps, .. } =>
+            rate_control(crf, max_kbps, cast.encoder.vbv_buffer_kbit(std.num.max(max_kbps, 100u32), fps)),
+        .Full { crf, max_kbps, buf_kbit } => rate_control(crf, max_kbps, std.num.max(buf_kbit, 1u32)),
+        .Key { crf, max_kbps, most_kbit } => rate_control(crf, max_kbps, std.num.max(most_kbit, 1u32)),
+    }
+}
+
+/// One encoder.
+priv struct Coder {
+    encoder: u64
+    display: u64
+    /// The driver's name for itself.
+    vendor: str
+    width: u32
+    height: u32
+    fps: u32
+    /// Whether it has the driver's video processor.
+    vpp: bool
+    /// The stream's SPS and PPS: castd's own, which each IDR hands the driver, when `packed`; else what the driver writes.
+    headers: Vec<u8>
+    packed: bool
+    rate: RateControl
+    applied: Option<RateControl>
+    /// Pictures since the last IDR; none before the first.
+    since_idr: Option<u64>
+    idr_pic_id: u32
+    current: u32
+}
+
+/// What came of looking for a GPU, once per process.
+priv enum Found {
+    Ready(Device)
+    Refused { why: str }
+}
+
+/// The GPU VA-API runs on.
+pub shareable service Gpu {
+    /// The first call looks for it, if no encoder has yet; the error says what was tried.
+    fn device() -> Device fails { cast.encoder.EncoderError };
+}
+
+/// VA-API for [[cast.encoder.Kind.Vaapi]] and [[cast.encoder.Kind.VaapiVpp]]; every other kind goes to the encoders outside
+/// it.
+pub layer Encoder(settings: Settings): cast.encoder.Encoders, Gpu
+needs { cast.encoder.Encoders, Libva, std.sys.Fs, std.Log } {
+    let gpu: std.sync.Mutex<Option<Found>> = std.sync.Mutex.new<Option<Found>>(.None)
+    let coders: std.sync.Mutex<Vec<Option<Coder>>> = std.sync.Mutex.new<Vec<Option<Coder>>>([])
+    defer close_all(move coders)
+
+    fn open(kind: cast.encoder.Kind, config: cast.encoder.Config) -> cast.encoder.Opened
+        fails { cast.encoder.EncoderError } {
+        if kind != .Vaapi && kind != .VaapiVpp { return cast.encoder.Encoders.open(kind, config)? }
+        let on: Device = match gpu.with({ mut held => found(mut held, settings) }) {
+            .Ready(d) => d,
+            .Refused { why } => fail .Refused { why },
+        }
+        let made: Result<Coder, cast.encoder.EncoderError> = try open_coder(on, settings, kind, config)
+        log_messages(on.display)
+        let coder: Coder = made?
+        let vpp: bool = coder.vpp
+        let headers: Vec<u8> = coder.headers.clone()
+        let held: Option<Coder> = .Some(move coder)
+        let slot: u64 = coders.with({ mut table => put_in(mut table, mut held) })
+        cast.encoder.Opened {
+            id: kind.id(slot),
+            formats: if vpp { [.Bgra, .I420] } else { [.I420] },
+            threaded: false,
+            headers,
+        }
+    }
+
+    fn rate(id: u64, rate: cast.encoder.Rate) {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        let .Some(coder) = move held else {
+            cast.encoder.Encoders.rate(id, rate)
+            return
+        }
+        coder.rate = rate_of(coder.fps, rate)
+        held = .Some(move coder)
+        coders.with({ mut table => put_back(mut table, id, mut held) })
+    }
+
+    fn encode(id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        let .Some(coder) = move held else {
+            return cast.encoder.Encoders.encode(id, frame, picture, still, mut out)?
+        }
+        let encoded: Result<cast.encoder.Encoded, cast.encoder.EncoderError> =
+            try encode_one(mut coder, frame, picture, mut out)
+        held = .Some(move coder)
+        coders.with({ mut table => put_back(mut table, id, mut held) })
+        encoded?
+    }
+
+    fn sharper(id: u64) -> bool { if ours(id) { false } else { cast.encoder.Encoders.sharper(id) } }
+
+    fn close(id: u64) {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        match held {
+            .Some(coder) => Libva.close_encoder(coder.encoder),
+            .None => cast.encoder.Encoders.close(id),
+        }
+    }
+
+    fn device() -> Device fails { cast.encoder.EncoderError } {
+        match gpu.with({ mut held => found(mut held, settings) }) {
+            .Ready(d) => d,
+            .Refused { why } => fail .Refused { why },
+        }
+    }
+}
+
+/// The GPU, looked for the first time and remembered whatever came of it.
+priv fn found(mut held: Option<Found>, settings: Settings) -> Found needs { Libva, std.sys.Fs, std.Log } {
+    if held is .Some(found) { return found.clone() }
+    let looked: Result<Device, cast.encoder.EncoderError> = try find(settings)
+    let answer: Found = match looked {
+        .Ok(d) => .Ready(d.clone()),
+        .Err(e) => .Refused { why: e.why() },
+    }
+    held = .Some(answer.clone())
+    answer
+}
+
+/// Whether `id` was made by this layer.
+priv fn ours(id: u64) -> bool { cast.encoder.Kind.owns(.Vaapi, id) || cast.encoder.Kind.owns(.VaapiVpp, id) }
+
+/// Keeps `coder` in the first free place of `table`, which it answers.
+priv fn put_in(mut table: Vec<Option<Coder>>, mut coder: Option<Coder>) -> u64 {
+    for i in 0..table.len() {
+        if table[i] is .None {
+            table[i] = coder.take()
+            return i
+        }
+    }
+    table.push(coder.take())
+    table.len() - 1
+}
+
+/// The coder `id` names, out of the table while it works; none when the id is not one of ours.
+priv fn take_out(mut table: Vec<Option<Coder>>, id: u64) -> Option<Coder> {
+    let slot: u64 = cast.encoder.slot_of(id)
+    if !ours(id) || slot >= table.len() { return .None }
+    table[slot].take()
+}
+
+priv fn put_back(mut table: Vec<Option<Coder>>, id: u64, mut coder: Option<Coder>) {
+    table[cast.encoder.slot_of(id)] = coder.take()
+}
+
+priv fn close_all(move coders: std.sync.Mutex<Vec<Option<Coder>>>) needs { Libva } {
+    for held in coders.into_inner() { if held is .Some(coder) { Libva.close_encoder(coder.encoder) } }
+}
+
+priv fn open_coder(on: Device, settings: Settings, kind: cast.encoder.Kind, config: cast.encoder.Config) -> Coder
+needs { Libva, std.Log } fails { cast.encoder.EncoderError } {
+    let small: bool = config.width < 16 || config.height < 16
+    let large: bool = config.width > 0xffff || config.height > 0xffff
+    if small || large || config.width % 2 == 1 || config.height % 2 == 1 {
+        fail .Refused { why: "vaapi: a ${config.width}x${config.height} picture" }
+    }
+    let modes: u32 = Libva.attribute(on.display, on.profile, on.entrypoint, RATE_CONTROL) ?? 0
+    let variable: bool = (modes & VARIABLE_BITRATE) != 0 && !settings.constant_bitrate
+    if !variable && (modes & CONSTANT_BITRATE) == 0 {
+        fail .Refused { why: "vaapi: ${on.vendor} offers no bitrate control (rate control modes ${hex(modes)})" }
+    }
+    let headers: u32 = Libva.attribute(on.display, on.profile, on.entrypoint, PACKED_HEADERS) ?? 0
+    let packed: bool = (headers & PACKED_SEQUENCE) != 0
+    let stream: Stream = Stream {
+        profile_idc: match on.profile {
+            PROFILE_HIGH => 100,
+            PROFILE_MAIN => 77,
+            _ => 66,
+        },
+        level_idc: level_for(config.width, config.height, config.fps),
+        width: config.width,
+        height: config.height,
+        log2_max_frame_num: LOG2_MAX_FRAME_NUM,
+        cabac: on.profile != PROFILE_CONSTRAINED_BASELINE,
+        transform_8x8: on.profile == PROFILE_HIGH,
+        pic_init_qp: 26,
+    }
+    let fps: u32 = std.num.max(config.fps, 1u32)
+    let encoder: u64 = Libva.open_encoder(on.display, setup_of(on, stream, fps, variable, packed))?
+    errdefer Libva.close_encoder(encoder)
+    let vpp: bool = false
+    if kind == .VaapiVpp && on.vpp {
+        let refused: Option<cast.encoder.EncoderError> = (try Libva.convert(encoder, config.width, config.height)).err()
+        vpp = refused is .None
+        if refused is .Some(e) { std.Log.info("vaapi: no video processor (${e.why()}): I420 is uploaded instead") }
+    }
+    let coder: Coder = Coder {
+        encoder,
+        display: on.display,
+        vendor: on.vendor.clone(),
+        width: config.width,
+        height: config.height,
+        fps,
+        vpp,
+        headers: [],
+        packed,
+        rate: rate_of(fps, .Steady { crf: config.crf, max_kbps: config.max_kbps }),
+        applied: .None,
+        since_idr: .None,
+        idr_pic_id: 0,
+        current: 0,
+    }
+    if packed {
+        coder.headers = sps(stream)
+        coder.headers.push_bytes(pps(stream))
+    } else {
+        coder.headers = headers_of_driver(mut coder)?
+    }
+    coder
+}
+
+/// The numbers the driver is told of `stream`. Surfaces are whole macroblocks; the SPS crops what is past the picture.
+priv fn setup_of(on: Device, stream: Stream, fps: u32, variable: bool, packed: bool) -> Setup {
+    let mb_width: u32 = macroblocks(stream.width)
+    let mb_height: u32 = macroblocks(stream.height)
+    let pixels: u64 = mb_width.to_u64() * mb_height.to_u64() * 256
+    Setup {
+        profile: on.profile,
+        entrypoint: on.entrypoint,
+        rate_control: if variable { VARIABLE_BITRATE } else { CONSTANT_BITRATE },
+        packed: flag(packed),
+        mb_width,
+        mb_height,
+        // Room for the worst picture: raw 4:2:0 and then some.
+        coded_size: std.num.min(pixels * 3 / 2 + 0x10_0000, 0xffff_ffffu64).to_u32(),
+        level_idc: stream.level_idc.to_u32(),
+        crop_right: crop(stream.width),
+        crop_bottom: crop(stream.height),
+        fps,
+        gop: GOP,
+        log2_max_frame_num: stream.log2_max_frame_num,
+        cabac: flag(stream.cabac),
+        transform_8x8: flag(stream.transform_8x8),
+        pic_init_qp: stream.pic_init_qp.to_u32(),
+    }
+}
+
+priv fn flag(on: bool) -> u32 { if on { 1 } else { 0 } }
+
+/// `0x14`.
+priv fn hex(v: u32) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("0x")
+    out.push_hex(v.to_u64(), 1, .Lower)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The SPS and PPS of a driver that writes its own: those of an IDR of a black picture, which nobody sees. The next picture
+/// is an IDR again.
+priv fn headers_of_driver(mut coder: Coder) -> Vec<u8> needs { Libva } fails { cast.encoder.EncoderError } {
+    let black: cast.frame.Frame = .I420(cast.frame.I420.new(coder.width, coder.height))
+    let au: std.bytes.Bytes = std.bytes.Bytes.new()
+    let picture: cast.encoder.Picture = cast.encoder.Picture { y: 0, height: coder.height, ts_ms: 0, idr: true }
+    let _ = encode_one(mut coder, black, picture, mut au)?
+    coder.since_idr = .None
+    parameter_sets(au.view_of())
+}
+
+/// Puts the stripe `picture` names of `frame` into the encoder's input.
+priv fn upload(coder: Coder, frame: cast.frame.Frame, y: u32) needs { Libva } fails { cast.encoder.EncoderError } {
+    let bottom: u64 = y.to_u64() + coder.height.to_u64()
+    match frame {
+        .I420(p) => {
+            if p.width < coder.width || p.height.to_u64() < bottom { fail .Refused { why: SMALLER } }
+            let stride: u64 = p.stride()
+            let top: u64 = y.to_u64() * stride
+            Libva.upload_i420(coder.encoder, p.data, Planes {
+                y: top,
+                u: top + p.width.to_u64(),
+                v: top + stride + p.width.to_u64(),
+                stride_y: stride,
+                stride_uv: 2 * stride,
+            }, coder.width, coder.height)?
+        }
+        .Bgra(p) => {
+            if !coder.vpp { fail .Refused { why: "vaapi: a BGRA picture without a video processor" } }
+            if p.width < coder.width || p.height.to_u64() < bottom { fail .Refused { why: SMALLER } }
+            Libva.upload_bgrx(coder.encoder, p.data, y.to_u64() * p.stride(), p.stride())?
+        }
+        .Native(_) => fail .Refused { why: "vaapi: this encoder takes no native frames" },
+    }
+}
+
+priv const SMALLER: str = "vaapi: the picture is smaller than the encoder"
+
+priv fn encode_one(mut coder: Coder, frame: cast.frame.Frame, picture: cast.encoder.Picture, mut out: std.bytes.Bytes)
+    -> cast.encoder.Encoded needs { Libva } fails { cast.encoder.EncoderError } {
+    upload(coder, frame, picture.y)?
+    let idr: bool = picture.idr || coder.since_idr is .None
+    let count: u64 = if idr { 0 } else { (coder.since_idr ?? 0) + 1 }
+    let shot: Shot = Shot {
+        idr: flag(idr),
+        send_rate: flag(idr || coder.applied != .Some(coder.rate)),
+        current: coder.current,
+        frame_num: (count % MAX_FRAME_NUM).to_u32(),
+        previous_frame_num: ((count + MAX_FRAME_NUM - 1) % MAX_FRAME_NUM).to_u32(),
+        order: (2 * count).to_i32(),
+        idr_pic_id: coder.idr_pic_id,
+        bps: coder.rate.bps,
+        buffer_bits: coder.rate.buffer_bits,
+        min_qp: coder.rate.min_qp,
+    }
+    if (try take_unit(coder, shot, mut out)).err() is .Some(e) { fail .Refused { why: "vaapi: ${e.why()}" } }
+    if idr { coder.idr_pic_id = (coder.idr_pic_id + 1) % 65_536 }
+    coder.applied = .Some(coder.rate)
+    coder.since_idr = .Some(count)
+    coder.current = 1 - coder.current
+    cast.encoder.Encoded { keyframe: idr, qp: .None, crf_avg: 0.0 }
+}
+
+/// Encodes the uploaded picture and appends its access unit; a failure leaves `out` as it was.
+priv fn take_unit(coder: Coder, shot: Shot, mut out: std.bytes.Bytes) needs { Libva } fails { cast.encoder.EncoderError } {
+    let size: u64 = if coder.packed && shot.idr == 1 {
+        Libva.encode(coder.encoder, shot, coder.headers)?
+    } else {
+        Libva.encode(coder.encoder, shot, [])?
+    }
+    let before: u64 = out.len()
+    out.resize(before + size, 0)
+    if (try Libva.take(coder.encoder, mut out.slice_mut(before, before + size))).err() is .Some(e) {
+        out.truncate(before)
+        fail .Refused { why: e.why() }
+    }
+    // Mesa's d3d12 driver on an Intel GPU under WSL2 does this for every picture, FFmpeg's included.
+    if size == 0 { fail .Refused { why: "${coder.vendor} encoded nothing" } }
+}

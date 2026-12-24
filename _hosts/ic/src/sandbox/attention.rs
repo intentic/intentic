@@ -21,6 +21,7 @@ at once, each with a short deadline: a sandbox that does not answer is `reachabl
 /// A loopback answer takes milliseconds; a daemon that has not answered by now is busy or gone.
 const ASK_LIMIT: Duration = Duration::from_secs(3);
 const CONNECT_LIMIT: Duration = Duration::from_secs(1);
+const LARGEST_ANSWER: u64 = 64 * 1024;
 
 /// The route, as the contract names it (agents.contract.ts `attention`).
 const ROUTE: &str = "/agents/attention";
@@ -51,12 +52,14 @@ fn counts_from(body: &Value) -> Option<Counts> {
 }
 
 fn ask(port: u16, token: &str) -> Asked {
-    // No proxy: a loopback address is this machine's own, whatever HTTP_PROXY says about the rest of the world.
+    // No proxy: a loopback address is this machine's own, whatever HTTP_PROXY says about the rest of the world. A redirect
+    // is no answer: the daemon sends nobody anywhere else.
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(ASK_LIMIT))
         .timeout_connect(Some(CONNECT_LIMIT))
         .http_status_as_error(false)
         .proxy(None)
+        .max_redirects(0)
         .build()
         .new_agent();
     let Ok(mut response) = agent
@@ -70,6 +73,8 @@ fn ask(port: u16, token: &str) -> Asked {
         401 | 403 => Asked::Refused,
         200..=299 => response
             .body_mut()
+            .with_config()
+            .limit(LARGEST_ANSWER)
             .read_json::<Value>()
             .ok()
             .as_ref()
@@ -281,5 +286,30 @@ mod tests {
             ask(serve("500 Internal Server Error", "{}"), "t"),
             Asked::Silent
         );
+    }
+
+    /// A session is the daemon's alone: whatever listens on its port after it cannot send it on, nor fill this process.
+    #[test]
+    fn a_redirect_and_an_answer_without_end_are_silence() {
+        use std::io::{Read, Write};
+        let serve = |answer: String| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 2048]);
+                let _ = stream.write_all(answer.as_bytes());
+            });
+            port
+        };
+        let counts = |padding: usize| {
+            let body = format!("{{\"needsYou\":4,\"pad\":\"{}\"}}", "x".repeat(padding));
+            format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+        };
+        assert!(matches!(ask(serve(counts(10)), "t"), Asked::Counted(_)));
+        assert_eq!(ask(serve(counts(100_000)), "t"), Asked::Silent);
+        let elsewhere = serve(counts(10));
+        let sent_on = format!("HTTP/1.1 302 Found\r\nlocation: http://127.0.0.1:{elsewhere}/x\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        assert_eq!(ask(serve(sent_on), "t"), Asked::Silent);
     }
 }

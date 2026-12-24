@@ -1,0 +1,250 @@
+namespace cast.win.sound
+
+/// A packet that comes `at` ms after the start, all its samples `value`.
+@derive(Copy)
+struct Coming { at: u64, frames: u32, value: i16, is_discontinuity: bool = false, start: u64 = 0 }
+
+shareable service Stage.Hand {
+    fn told() -> str;
+    fn comes(packets: [Coming]);
+    fn moves();
+    fn exits();
+    fn refuses(e: Stopped);
+}
+
+struct Props {
+    told: Vec<str> = []
+    packets: Vec<Coming> = []
+    is_moved: bool = false
+    has_exited: bool = false
+    refusal: Option<Stopped> = Option.None
+}
+
+fn props() -> std.sync.Mutex<Props> { std.sync.Mutex.new<Props>(Props {}) }
+
+fn none_asked() -> std.sync.Mutex<u32> { std.sync.Mutex.new<u32>(0u32) }
+fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }
+
+struct Setup {
+    channels: u32 = 2
+    /// How often it is asked before it is activated.
+    asks: u32 = 0
+    build: u32 = 26100
+}
+
+/// WASAPI with packets that come when a test says.
+layer Windows.Staged(setup: Setup): Wasapi, Stage.Hand, cast.win.words.Words
+    needs { std.sys.Clock, std.sys.Clock.TestControl } {
+    let p: std.sync.Mutex<Props> = props()
+    let asked: std.sync.Mutex<u32> = none_asked()
+    let since: u64 = now()
+    fn open(heard: Heard, backlog_ms: u32) -> u64 fails { Stopped } {
+        p.with({ mut p => p.told.push("open $backlog_ms") })
+        if p.with({ mut p => p.refusal }) is .Some(e) { fail e }
+        3
+    }
+    fn start(id: u64, ms: u32) -> Option<Started> fails { Stopped } {
+        if asked.with({ mut n => n += 1; n }) <= setup.asks {
+            std.sys.Clock.Test.advance(std.time.nanos(ms.to_u64() * MS))
+            return .None
+        }
+        .Some(Started { channels: setup.channels, buffer_frames: 4800, unwatched: 0 })
+    }
+    fn is_moved(id: u64) -> bool { p.with({ mut p => p.is_moved }) }
+    fn has_exited(id: u64) -> bool { p.with({ mut p => p.has_exited }) }
+    fn packet(id: u64, mut pcm: [i16]) -> Took fails { Stopped } {
+        let now: u64 = (std.sys.Clock.now() - since) / MS
+        let next: Option<Coming> = p.with({ mut p => if p.packets.len() > 0 { .Some(p.packets[0]) } else { .None } })
+        let .Some(one) = next else { return .Nothing }
+        if one.at > now { return .Nothing }
+        let samples: u64 = one.frames.to_u64() * setup.channels.to_u64()
+        if samples > pcm.len() { return .Longer { frames: one.frames } }
+        for i in 0..samples { pcm[i] = one.value }
+        p.with({ mut p => let _ = try p.packets.remove(0) })
+        .Packet { frames: one.frames, is_discontinuity: one.is_discontinuity, start: one.start }
+    }
+    fn wait(id: u64, ms: u32) { std.sys.Clock.Test.advance(std.time.nanos(MS)) }
+    fn close(id: u64) { p.with({ mut p => p.told.push("close") }) }
+    fn build() -> u32 { setup.build }
+    fn message(code: u32) -> str { "Why." }
+
+    fn told() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p.told, mut all) })
+        std.text.join(all, ", ")
+    }
+    fn comes(packets: [Coming]) { p.with({ mut p => for one in packets { p.packets.push(one) } }) }
+    fn moves() { p.with({ mut p => p.is_moved = true }) }
+    fn exits() { p.with({ mut p => p.has_exited = true }) }
+    fn refuses(e: Stopped) { p.with({ mut p => p.refusal = .Some(e) }) }
+}
+
+fn output() -> Heard { .Output { device: .None } }
+
+/// What a read gave, and after how many ms: `10 ms: 7..7` for its first and last sample.
+fn heard(mut s: Stream) -> str
+    needs { Wasapi, cast.win.words.Words, std.sys.Clock, std.Log } fails { cast.audio.SoundError } {
+    let pcm: Vec<i16> = Vec.filled(960u64, 99i16)
+    let before: u64 = std.sys.Clock.now()
+    s.read(mut pcm)?
+    "${(std.sys.Clock.now() - before) / MS} ms: ${pcm[0]}..${pcm[959]}"
+}
+
+test "a packet of dither is silence and anything louder is kept" {
+    let dither: Vec<i16> = [1, -1, 0, 1, 0, -1]
+    squelch(mut dither)
+    assert dither == [0, 0, 0, 0, 0, 0]
+    let quiet: Vec<i16> = [1, -1, 2, 0, 0, -1]
+    squelch(mut quiet)
+    assert quiet == [1, -1, 2, 0, 0, -1]
+    let deep: Vec<i16> = [-32768, 0]
+    squelch(mut deep)
+    assert deep == [-32768, 0]
+}
+
+test "reads are packets of 10 ms however the sound comes" {
+    provide { std.sys.Clock.Test, std.Log.Null } {
+        provide { Windows.Staged(Setup {}) } {
+            let s: Stream = Stream.open(output(), 100)?
+            assert s.buffer_ns == 100 * MS
+            // Two halves, one of 20 ms, which is longer than the room there was.
+            Stage.Hand.comes([
+                Coming { at: 0, frames: 240, value: 5 }, Coming { at: 4, frames: 240, value: 6 },
+                Coming { at: 5, frames: 960, value: 7 },
+            ])
+            assert heard(mut s)? == "4 ms: 5..6"
+            assert heard(mut s)? == "1 ms: 7..7"
+            assert heard(mut s)? == "0 ms: 7..7"
+            // It was delivering a moment ago: a late packet is waited for, up to 30 ms after the last one.
+            Stage.Hand.comes([Coming { at: 30, frames: 480, value: 8 }])
+            assert heard(mut s)? == "25 ms: 8..8"
+            assert heard(mut s)? == "30 ms: 0..0"
+            // Quiet: silence, a packet's time each.
+            assert heard(mut s)? == "10 ms: 0..0"
+            // What came of a packet that never came whole is played, and nothing of it twice.
+            Stage.Hand.comes([Coming { at: 70, frames: 240, value: 9 }])
+            assert heard(mut s)? == "30 ms: 9..0"
+            assert heard(mut s)? == "10 ms: 0..0"
+            assert s.gaps == Gaps {}
+            (move s).close()
+            assert Stage.Hand.told() == "open 100, close"
+        }
+    }
+}
+
+test "one channel is heard by both ears" {
+    provide { std.sys.Clock.Test, std.Log.Null } {
+        provide { Windows.Staged(Setup { channels: 1 }) } {
+            let s: Stream = Stream.open(.Microphone { device: .Some("{0.0.1.00000000}.{a}") }, 100)?
+            Stage.Hand.comes([Coming { at: 0, frames: 480, value: 5 }])
+            assert heard(mut s)? == "0 ms: 5..5"
+            (move s).close()
+        }
+    }
+}
+
+test "sound the buffer could not hold is told from a gap of WASAPI's own" {
+    provide { std.sys.Clock.Test, std.Log.Null } {
+        provide { Windows.Staged(Setup {}) } {
+            let s: Stream = Stream.open(output(), 100)?
+            let ten: u64 = 100_000
+            Stage.Hand.comes([
+                Coming { at: 0, frames: 480, value: 5, start: 1_000_000 },
+                Coming { at: 10, frames: 480, value: 5, start: 1_000_000 + 3 * ten, is_discontinuity: true },
+            ])
+            let _ = heard(mut s)?
+            let _ = heard(mut s)?
+            assert s.gaps == Gaps { packets: 1, frames: 480, gap_ns: 20 * MS, lost_ns: 0 }
+            // The reader does nothing for 300 ms; what was held comes first, the flagged packet after.
+            std.sys.Clock.Test.advance(std.time.nanos(300 * MS))
+            Stage.Hand.comes([
+                Coming { at: 20, frames: 480, value: 5, start: 1_000_000 + 4 * ten },
+                Coming { at: 315, frames: 480, value: 5, start: 1_000_000 + 25 * ten, is_discontinuity: true },
+            ])
+            let _ = heard(mut s)?
+            let _ = heard(mut s)?
+            assert s.gaps == Gaps { packets: 2, frames: 960, gap_ns: 220 * MS, lost_ns: 200 * MS }
+            // A capture time that goes back is no gap.
+            Stage.Hand.comes([Coming { at: 316, frames: 480, value: 5, start: 1, is_discontinuity: true }])
+            let _ = heard(mut s)?
+            assert s.gaps.gap_ns == 220 * MS
+            (move s).close()
+        }
+    }
+}
+
+fn why(e: std.Result<str, cast.audio.SoundError>) -> str {
+    match e {
+        .Ok(heard) => heard.clone(),
+        .Err(e) => e.why(),
+    }
+}
+
+/// Opens it and reads once.
+fn once(h: Heard) -> str needs { Wasapi, cast.win.words.Words, std.sys.Clock, std.Log } {
+    let how: std.Result<str, cast.audio.SoundError> = try {
+        let s: Stream = Stream.open(h, 100)?
+        let read: std.Result<str, cast.audio.SoundError> = try heard(mut s)
+        (move s).close()
+        why(read)
+    }
+    why(how)
+}
+
+test "a source says why it ended" {
+    let held: Heard = .Output { device: .Some("{0.0.0.00000000}.{a}") }
+    provide { std.sys.Clock.Test, std.Log.Null } {
+        provide { Windows.Staged(Setup {}) } {
+            Stage.Hand.moves()
+            assert once(output()) == "loopback: the default device changed"
+            assert once(.Microphone { device: .None }) == "microphone: the default device changed"
+            assert once(held) == "loopback: the device was removed"
+            Stage.Hand.exits()
+            assert once(.Program { pid: 77 }) == "process loopback: process 77 exited"
+            Stage.Hand.refuses(Stopped { step: .NotConnected, code: 0 })
+            assert once(held) == "loopback: the device is not connected"
+            Stage.Hand.refuses(Stopped { step: .NoProcess, code: 0x8007_0057 })
+            assert once(.AllBut { pid: 77 }) == "process loopback: no process 77"
+            Stage.Hand.refuses(Stopped { step: .Process, code: 0x8007_001f })
+            assert once(.AllBut { pid: 77 }) == "process loopback: process 77: Why. (0x8007001F)"
+            Stage.Hand.refuses(Stopped { step: .Wasapi, code: 0x8889_0004 })
+            assert once(output()) == "loopback: Why. (0x88890004)"
+            // An id no device has is not asked for.
+            let _ = Stage.Hand.told()
+            assert once(.Output { device: .Some("a\0b") }) == "loopback: the device is not connected"
+            assert once(.Output { device: .Some("a".repeat(300)) }) == "loopback: the device is not connected"
+            assert Stage.Hand.told() == ""
+        }
+        provide { Windows.Staged(Setup { asks: 3 }) } {
+            assert once(.Program { pid: 77 }) == "10 ms: 0..0"
+        }
+        provide { Windows.Staged(Setup { asks: 10_000 }) } {
+            assert once(.Program { pid: 77 }) == "process loopback: Windows did not activate it in 5 s"
+            assert Stage.Hand.told() == "open 100, close"
+        }
+        provide { Windows.Staged(Setup { build: 18363 }) } {
+            assert once(.Program { pid: 77 }) ==
+                "process loopback needs Windows 10 version 2004 (build 19041) or later" && Stage.Hand.told() == ""
+        }
+    }
+}
+
+test "the source is opened again after it failed" {
+    provide { std.sys.Clock.Test, std.Log.Null } {
+        provide { Windows.Staged(Setup {}) } {
+            provide { Source(output(), 2_000) } {
+                let pcm: Vec<i16> = Vec.filled(960u64, 0i16)
+                assert why(try { cast.audio.Sound.read(mut pcm)?; "read" }) == "loopback is not open"
+                assert cast.audio.Sound.backlog_ns() == 2_000 * MS
+                cast.audio.Sound.open()?
+                assert cast.audio.Sound.backlog_ns() == 100 * MS
+                cast.audio.Sound.read(mut pcm)?
+                cast.audio.Sound.open()?
+                cast.audio.Sound.close()
+                cast.audio.Sound.close()
+                cast.audio.Sound.open()?
+            }
+            assert Stage.Hand.told() == "open 2000, close, open 2000, close, open 2000, close"
+        }
+    }
+}

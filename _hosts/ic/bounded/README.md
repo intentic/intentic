@@ -1,4 +1,4 @@
-# intentic-bounded
+# bounded
 
 Runs a child process with a time limit and keeps everything it printed, for `ic` and the desktop app.
 
@@ -11,4 +11,6 @@ Runs a child process with a time limit and keeps everything it printed, for `ic`
 
 ## Key files
 
-- [src/lib.rs](src/lib.rs): the capture, the two kinds of kill, and the wait.
+- [src/bounded.blood](src/bounded.blood): the capture, the two kinds of kill, and the wait. [src/live.blood](src/live.blood) is a real
+  child and [src/scripted.blood](src/scripted.blood) one for tests.
+- [src/lib.rs](src/lib.rs): the same in Rust, for the desktop app and the ic of Intel Macs.

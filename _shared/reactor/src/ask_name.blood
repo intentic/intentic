@@ -1,0 +1,38 @@
+/// A name looked up by a thread that may wait, which a loop's may not: [[Loop.look_up]] is for that one.
+namespace reactor
+
+/// What the waiting thread's poller calls the lookup.
+priv const ANSWERED: std.sys.Token = std.sys.Token { raw: 1 }
+
+/// The addresses of the machine called `host`, which may also be an address, each with `port`. None when nobody knows the
+/// name; it fails when no answer came within `patience` nanoseconds.
+pub fn addresses_of(host: str, port: u16, patience: u64) -> Vec<std.sys.SocketAddr> needs { System } fails { Failed } {
+    if (try std.sys.SocketAddr.parse_ip(host, port)).ok() is .Some(addr) { return [addr] }
+    let lines: std.bytes.Bytes = std.bytes.Bytes.new()
+    let got: std.Result<(), std.sys.IoError> = try {
+        let way: std.os.Fd = begin_lookup(host)?
+        let heard: std.Result<(), std.sys.IoError> = try hear_out(way, mut lines, std.sys.Clock.now().saturating_add(patience))
+        std.sys.Net.close_quiet(move way)
+        heard?
+    }
+    if got is .Err(why) { fail Failed { kind: why.kind } }
+    [std.sys.SocketAddr.from_ip(ip, port) for ip in addresses(lines)]
+}
+
+/// Reads all a lookup says.
+priv fn hear_out(way: std.os.Fd, mut lines: std.bytes.Bytes, until: u64) needs { System } fails { std.sys.IoError } {
+    let poller: std.sys.Poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register(mut poller, way.borrow().raw_fd(), ANSWERED, std.sys.Interest.of(.Readable))?
+    let ready: Vec<std.sys.PollEvent> = []
+    loop {
+        let got: std.Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(way, mut lines, LOOKUP_BYTES)
+        match got {
+            .Ok(count) => if count == 0 { return },
+            .Err(refused) => if !(refused.kind is .WouldBlock) { fail refused.clone() },
+        }
+        let now: u64 = std.sys.Clock.now()
+        if now >= until { fail std.sys.io(.TimedOut, "") }
+        let _ = std.sys.Poll.wait(mut poller, mut ready, .Some(until - now))?
+    }
+}

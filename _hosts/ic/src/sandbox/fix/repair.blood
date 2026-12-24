@@ -1,0 +1,114 @@
+/// APPLYING ONE REPAIR. A sandbox's own repairs go through ic's own verbs, never raw docker: they keep the saved shape,
+/// power the tunnel sidecar with the sandbox, and take the sandbox's lock.
+namespace ic.sandbox.fix.repair
+
+/// How long a started sandbox's daemon gets to answer before the next look judges it.
+const HEALTH_WAIT: std.time.Duration = std.time.seconds(90)
+const HEALTH_EVERY: std.time.Duration = std.time.seconds(3)
+
+const PRUNE_LIMIT: std.time.Duration = std.time.seconds(600)
+
+/// `slug` is the sandbox a sandbox's repair is for; `patient` whether to wait for another ic run on it (a person does,
+/// the machine agent's `--auto` comes back later).
+pub fn apply(
+    repair: ic.sandbox.fix.model.Repair, slug: Option<str>, device: ic.sandbox.fix.host.DeviceFacts, patient: bool,
+) -> ic.sandbox.fix.desktop.Applied needs { ic.Device } fails { ic.Fail } {
+    match repair {
+        .StartDesktop => ic.sandbox.fix.desktop.start(device)?,
+        .RestartDesktop => ic.sandbox.fix.desktop.restart(device)?,
+        .ShutdownWsl => ic.sandbox.fix.desktop.shutdown_wsl(device)?,
+        .ReapplyIntegration => ic.sandbox.fix.desktop.reapply_integration()?,
+        .LinuxContainers => ic.sandbox.fix.desktop.linux_containers(device)?,
+        .StartEngine => ic.sandbox.fix.desktop.start_engine()?,
+        .StartIntenticEngine => ic.sandbox.fix.desktop.start_intentic_engine()?,
+        .RestartIntenticEngine => ic.sandbox.fix.desktop.restart_intentic_engine()?,
+        .AutoStart => ic.sandbox.fix.desktop.enable_autostart(device)?,
+        .Prerequisite { id } => ic.sandbox.fix.desktop.prerequisite(device, id)?,
+        .Tidy => {
+            ic.sandbox.tidy.run(false, false, !patient)?
+            .Now
+        },
+        .PruneBuilder => {
+            prune_builder()?
+            .Now
+        },
+        _ => {
+            let .Some(on) = slug else { fail ic.Fail { said: "a sandbox repair needs its sandbox" } }
+            let .Some(held) = ic.sandbox.lock.hold(on, if patient { .Block } else { .Skip })? else {
+                fail ic.Fail { said: "another ic run is working on $on, so it was left alone." }
+            }
+            defer held.release()
+            on_sandbox(repair, on, !patient)?
+            .Now
+        },
+    }
+}
+
+priv fn prune_builder() needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_bounded(["builder", "prune", "-f"], PRUNE_LIMIT)?
+    if ran.timed_out || ran.code != .Some(0) {
+        fail ic.Fail { said: "docker builder prune did not finish: ${ran.stderr}" }
+    }
+}
+
+/// One sandbox's repair through ic's own verbs; `auto` when nobody is there (the machine agent's `--auto`), which is
+/// what the ledger counts against the keeper's limit. The power verbs count their starts and restarts themselves.
+priv fn on_sandbox(repair: ic.sandbox.fix.model.Repair, slug: str, auto: bool) needs { ic.Device } fails { ic.Fail } {
+    let by: ic.sandbox.power.By = if auto { .Keeper } else { .Person }
+    let on: Option<str> = .Some(slug.clone())
+    match repair {
+        .Start | .StartHeld => ic.sandbox.power.run_by(.Start, on, by)?,
+        .Restart | .RestartBusy | .RestartAgain => ic.sandbox.power.run_by(.Restart, on, by)?,
+        .RetireSidecar => retire_sidecar(slug)?,
+        .Watch => ic.ui.Screen.note(ic.sandbox.probation.watch_one(slug)?.sentence()),
+        .Rollback => ic.sandbox.recreate.run(.Rollback { to: .None }, on, .Run)?,
+        .RaiseMemory { gib } =>
+            ic.sandbox.recreate.reshape(slug, ic.shape.Ask { memory: .Some("${gib}g") }, .Run)?,
+        _ => fail ic.Fail { said: "${repair.doing()} is not a sandbox's repair." },
+    }
+    if ledger_kind(repair) is .Some(kind) { ic.sandbox.ledger.note(slug, kind, auto) }
+    if repair is .Start | .StartHeld | .Restart | .RestartBusy | .RestartAgain | .Watch { wait_answering(slug) }
+}
+
+/// The ledger's name for a repair the power verbs do not already count.
+fn ledger_kind(repair: ic.sandbox.fix.model.Repair) -> Option<str> {
+    match repair {
+        .Watch => .Some("watch"),
+        .Rollback => .Some("rollback"),
+        .RaiseMemory { .. } => .Some("raise-memory"),
+        .RetireSidecar => .Some("retire-sidecar"),
+        _ => .None,
+    }
+}
+
+/// The tunnel container an older setup ran beside the sandbox, stopped: removed, and said. It holds no state (its token
+/// is in its own env, and the sandbox no longer dials through it), so nothing is lost with it.
+///
+/// A sandbox may be called `tunnel-<another>`, and its container then has the very name a sidecar of that other one
+/// would have. Every sandbox carries its connect token, and no sidecar does.
+priv fn retire_sidecar(slug: str) needs { ic.Device } fails { ic.Fail } {
+    let sidecar = "${ic.sandbox.TUNNEL_PREFIX}$slug"
+    if ic.docker.container_env_value(sidecar, "CONNECT_TOKEN") is .Some(_) {
+        fail ic.Fail { said: "$sidecar is a sandbox of its own, so it was left alone." }
+    }
+    ic.docker.quiet(["stop", "$sidecar"])
+    ic.docker.quiet(["rm", "$sidecar"])
+    if ic.docker.container_exists(sidecar) {
+        fail ic.Fail { said: "Docker would not remove $sidecar. Remove it yourself: docker rm $sidecar" }
+    }
+    ic.ui.Screen.note("removed $sidecar, the tunnel container an older setup left: $slug dials its own tunnel and never used it.")
+}
+
+/// Until the daemon answers `/health`, it stops for good, or the wait runs out: whichever it is, the next look says so.
+priv fn wait_answering(slug: str) needs { ic.Device } {
+    let container = ic.sandbox.container_of(slug)
+    let until = std.sys.Clock.now().saturating_add(HEALTH_WAIT.ns.to_u64())
+    // allow(product-polling): the daemon's /health answers nobody but an asker; asked until a deadline.
+    while std.sys.Clock.now() < until {
+        let asked = ic.docker.ask(
+            ["exec", "$container", "curl", "-sf", "-m", "5", ic.health.HEALTH_URL], std.time.seconds(15),
+        )
+        if asked is .Said { .. } || !ic.sandbox.inside.running(container) { return }
+        std.sys.Clock.sleep(HEALTH_EVERY)
+    }
+}

@@ -1,0 +1,40 @@
+/// The files the TypeScript side reads this socket from, in `_shared/sandbox-contract/src/netd/generated/`: the types, and
+/// a manifest which the contract's lock (`contract-lock.ts`) pins. A message, field or header that changes or goes away is
+/// a removal the lock flags, so a Node and a netd that disagree are caught before they meet.
+namespace netd_wire.generated
+
+priv fn catalog() -> jsonx.Catalog {
+    let c: jsonx.Catalog = jsonx.Catalog.new()
+    c.add<netd_wire.NetdHeader>()
+    c.add<netd_wire.FromNode>()
+    c.add<netd_wire.ToNode>()
+    c
+}
+
+/// `wire.ts`.
+pub fn typescript() -> str { jsonx.ts(catalog(), "bigint") }
+
+/// `netd-wire.json`.
+pub fn manifest() -> str {
+    let c: jsonx.Catalog = catalog()
+    jsonx.pretty(jsonx.object([
+        ("env", jsonx.object([
+            ("netdSocket", text(netd_wire.NETD_SOCKET_ENV)),
+            ("nodeSocket", text(netd_wire.NODE_SOCKET_ENV)),
+            ("instance", text(netd_wire.INSTANCE_ENV)),
+            ("generation", text(netd_wire.GENERATION_ENV)),
+        ])),
+        ("askPatienceMs", number(netd_wire.ASK_PATIENCE_MS)),
+        ("frame", jsonx.object([
+            ("lengthBytes", number(netd_wire.LENGTH_BYTES)),
+            ("maxBytes", number(netd_wire.MAX_FRAME_BYTES)),
+        ])),
+        ("headers", jsonx.to_value(netd_wire.NETD_HEADERS.to_vec())),
+        ("fromNode", jsonx.json_schema(c, "FromNode")),
+        ("toNode", jsonx.json_schema(c, "ToNode")),
+    ]))
+}
+
+priv fn text(x: str) -> std.json.Value { .Str(x.clone()) }
+
+priv fn number(x: u64) -> std.json.Value { .from_u64(x) }

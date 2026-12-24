@@ -1,0 +1,221 @@
+/// AN APPROVED ENVIRONMENT, APPLIED TO THE RUNNING SANDBOX WITHOUT A RESTART.
+///
+/// `ic sandbox rebuild` recreates the container from the new image, which ends every process the sandbox runs: its
+/// desktop, its agents' turns, its terminals, its dev servers. Most approved changes are files a later build step adds
+/// (a tool installed, a font, a setting), and those can go into the container it has. `ic sandbox apply` builds exactly
+/// what `rebuild` would build, under the tag `rebuild` uses, and then, when the change allows it, puts the new build's
+/// layers into the running container:
+///
+/// 1. what the change is, is decided from the two image configurations ([[ic.sandbox.live_apply.decide]]): the running
+///    build's layers must be the new build's first layers, and nothing a container only takes when it starts (its user,
+///    entrypoint, ports, runtime flags) may differ. Otherwise nothing is touched and the answer says why;
+/// 2. the new layers are read out of `docker save` ([[ic.sandbox.live_apply.export]]), and each is unpacked by GNU tar
+///    inside the container into a staging directory of its own, whiteouts taken out and kept aside
+///    ([[ic.sandbox.live_apply.whiteout]]). No live path changes yet, so a full disk or a broken layer stops here with
+///    the sandbox as it was;
+/// 3. one short script inside the container deletes what the layers removed and hard-links each staged layer over the
+///    live filesystem ([[ic.sandbox.live_apply.commit]]), then writes the marker the daemon reads.
+///
+/// THE CONTAINER KEEPS ITS FIRST IMAGE. Its labels and `.Config.Image` name the build it was created from; what is in it
+/// now is recorded beside ic's other state ([[ic.sandbox.live_apply.applied]]) and in `/run/intentic/live-apply.json`
+/// inside it. Every reader asks the applied record first: a second apply diffs from what the files are, an update leaves
+/// its rollback pin on the build that runs, and the next recreate builds the image this one built.
+///
+/// A daemon with no code for a live apply (a base from before the marker) still gets the files; it goes on showing the
+/// change as waiting for a rebuild, and the rebuild it asks for runs the image already built.
+namespace ic.sandbox.live_apply
+
+priv fn refuse(slug: str, hash: str, why: str) -> ic.Fail {
+    ic.Fail {
+        said: ic.ui.explain(
+            "Nothing changed: this change cannot go into the running sandbox.",
+            .Some("$why."),
+            .Some("rebuild it instead, which restarts the sandbox: ic sandbox rebuild $slug $hash"),
+        ),
+    }
+}
+
+/// What the daemon reads of an environment put in place: which, from what, and the values new shells start with.
+priv fn applied_json(
+    hash: str, from: Option<str>, image: str, image_id: str, layers: u64, env: [(str, str)],
+) -> str needs { std.sys.Clock } {
+    let values: Vec<(str, std.json.Value)> = [(one.0.clone(), ic.json.str(one.1)) for one in env]
+    jsonx.encode(ic.json.object([
+        ("format", ic.json.num(1)),
+        ("hash", ic.json.str(hash)),
+        ("from", ic.json.maybe(from)),
+        ("image", ic.json.str(image)),
+        ("imageId", ic.json.str(image_id)),
+        ("at", ic.json.num(ic.util.now_ms())),
+        ("layers", ic.json.num(layers)),
+        ("env", ic.json.object(move values)),
+    ]))
+}
+
+priv fn plural(count: u64, one: str, more: str) -> str { if count == 1 { one.clone() } else { more.clone() } }
+
+pub fn run(slug: str, hash: str) needs { ic.Device } fails { ic.Fail } {
+    if !ic.docker.cli_present() {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed.",
+                .Some("Docker is not installed on this device."),
+                .Some("run this on the device that runs the sandbox."),
+            ),
+        }
+    }
+    let .Some(held) = ic.sandbox.lock.hold(slug, .Block)? else {
+        fail ic.Fail { said: "$slug is busy with another ic run." }
+    }
+    defer held.release()
+    let container = ic.sandbox.container_of(slug)
+    if ic.docker.container_presence(container) is .Unknown { why } {
+        fail ic.Fail {
+            said: "docker did not answer about $container ($why), so nothing was changed. Run it again once docker answers.",
+        }
+    }
+    if !ic.docker.container_exists(container) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    if (ic.docker.inspect(container, "{{.State.Running}}") ?? "").trim() != "true" {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed: $slug is not running, so there is nothing to apply a change to without a restart.",
+                .None,
+                .Some("start it and apply again, or rebuild it: ic sandbox rebuild $slug $hash"),
+            ),
+        }
+    }
+    if ic.docker.container_env_value(container, "SANDBOX_VM") == .Some("1") {
+        fail refuse(slug, hash, "a hosted sandbox's image is the platform's to change")
+    }
+    if !is_overlay_hash(hash) {
+        fail ic.Fail { said: "the hash must be the sha256 of the approved overlay, as the Environment card shows it." }
+    }
+
+    let log = ic.logfile.Log.create_named("recreate", "recreate-apply")?
+    defer log.close()
+    let done: Option<Result<(), ic.Fail>> = ic.files.with_scratch { dir =>
+        try { .Ok(apply_from(dir, slug, hash, container, log)?) } catch { e => .Err(e) }
+    }
+    match move done {
+        .Some(.Ok(_)) => (),
+        .Some(.Err(e)) => fail e,
+        .None => fail ic.Fail { said: "ic could not make a temporary folder to build in, so nothing was changed." },
+    }
+}
+
+/// Whether `hash` can be the sha256 of a recipe: hexadecimal, and long enough to name a build by.
+priv fn is_overlay_hash(hash: str) -> bool {
+    hash.len() >= 12 && std.bytes.of_str(hash).all({ b => std.text.is_ascii_hexdigit(b) })
+}
+
+priv fn apply_from(dir: str, slug: str, hash: str, container: str, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let overlay_path = ic.files.join(dir, "overlay.Dockerfile")
+    // Copied out ONCE and the same copy hashed and built, exactly as `rebuild` does: only content that still hashes to
+    // what the owner approved is ever built.
+    let overlay = ic.sandbox.recreate.approved_overlay(container, overlay_path, hash)?
+    let base = ic.sandbox.recreate.overlay_base(overlay) ?? ""
+    if base.is_empty() { fail ic.Fail { said: "the approved overlay has no FROM instruction." } }
+    let current_base = ic.docker.container_env_value(container, "SANDBOX_BASE_IMAGE")
+    if !ic.sandbox.recreate.base_is_allowed(base, current_base, .None) {
+        fail ic.Fail { said: ic.sandbox.recreate.base_refusal("approved", base, current_base) }
+    }
+    if current_base is .Some(running) && running != base {
+        fail refuse(slug, hash, "it is built on $base, and this sandbox runs on $running")
+    }
+    // Asked before building, since it needs nothing built: the flags a container is created with.
+    let running_runtime = (ic.docker.container_env_value(container, "SANDBOX_OVERLAY_RUNTIME") ?? "").split_whitespace()
+    let new_runtime = ic.sandbox.live_apply.decide.runtime_tokens(ic.sandbox.recreate.runtime_lines(overlay))
+
+    let before = ic.sandbox.live_apply.applied.of_container(slug, container)?
+    let .Some(first) = ic.docker.inspect(container, "{{.Image}}") else {
+        fail ic.Fail { said: "docker did not say which image $container runs, so nothing was changed." }
+    }
+    let created_id = first.trim()
+    let running_id = if before is .Some(applied) { applied.image_id.clone() } else { created_id.clone() }
+    // An environment applied over a release a live update put in stays on that release's base.
+    let base_id: Option<str> = if before is .Some(applied) { applied.base_id.clone() } else { .None }
+
+    // The same tag and the same build cache as `ic sandbox rebuild`, so a later recreate runs exactly the image applied
+    // here. Laid out as the running build was, not as the recipe's weight would decide now: only then are the new
+    // build's lower layers the running build's own.
+    let target = "intentic-sandbox-env-$slug:${hash[..12]}"
+    let layout = ic.sandbox.layered.running_layout(overlay, base, running_id, log)
+    ic.ui.Screen.stage(.Download, "building $target from the approved overlay…")
+    ic.sandbox.recreate.build_overlay_laid_out(target, slug, overlay_path, false, base, log, layout)?
+
+    let .Some(running) = inspect_image(running_id) else {
+        fail refuse(slug, hash, "the build this sandbox runs is no longer on this machine to compare with")
+    }
+    let .Some(new) = inspect_image(target) else {
+        fail ic.Fail {
+            said: "$target was built but cannot be inspected, so nothing was changed. Log: ${log.path}",
+        }
+    }
+    let layers = match ic.sandbox.live_apply.decide.decide(running, new, running_runtime, new_runtime) {
+        .Refuse { why } => fail refuse(slug, hash, why),
+        .Apply { layers } => layers,
+    }
+    let created: Option<ic.sandbox.live_apply.decide.Image> = if created_id == running.id { .Some(running.clone()) } else { inspect_image(created_id) }
+    let created_env: Option<Vec<str>> = if created is .Some(image) { .Some(image.env()) } else { .None }
+    let env = ic.sandbox.live_apply.decide.env_changes(created_env, env_entries(container)?, new.env())
+    let from_hash = ic.docker.container_env_value(container, "SANDBOX_ENVIRONMENT_HASH")
+
+    let marker = applied_json(hash, from_hash, target, new.id, layers.len(), env)
+    let done = match (try put_in_place(container, target, new, running.layers.len(), marker, log)) {
+        .Ok(done) => done,
+        .Err(.Refused { why }) => fail refuse(slug, hash, why),
+        .Err(.Untouched { why }) => fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed in the sandbox: the new layers could not be unpacked beside it.",
+                .Some(why),
+                .Some(
+                    "free space in the sandbox and apply again, or rebuild it: ic sandbox rebuild $slug $hash. Log: ${log.path}",
+                ),
+            ),
+        },
+        .Err(.Partway { reached, said }) => fail ic.Fail {
+            said: ic.ui.explain(
+                "The apply stopped partway, and $slug now holds part of the new environment.",
+                .Some(
+                    "it got as far as \"$reached\": the layers before that one are in place whole, that one partly. Inside the sandbox: ${said.trim()}",
+                ),
+                .Some(
+                    "recreate it from the new build, which is ready and puts every file right: ic sandbox rebuild $slug $hash. Log: ${log.path}",
+                ),
+            ),
+        },
+    }
+
+    let record = ic.sandbox.live_apply.applied.Applied {
+        container: (ic.docker.inspect(container, "{{.Id}}") ?? "").trim(),
+        image: target.clone(),
+        image_id: new.id.clone(),
+        hash: .Some(hash.clone()),
+        from_image: .Some(created_id),
+        base_id,
+        at: ic.util.now_ms(),
+    }
+    if (try ic.sandbox.live_apply.applied.write(slug, record)) is .Err(e) {
+        ic.ui.Screen.warn(
+            "the new environment is in place, but ic could not note it (${e.said}): until the sandbox is next rebuilt, a restart that recreates it goes back to its earlier build.",
+        )
+    }
+    if done.skipped > 0 {
+        let paths = plural(done.skipped, "path", "paths")
+        let examples = std.text.join(done.skipped_examples, ", ")
+        ic.ui.Screen.note("left ${done.skipped} $paths alone because something is mounted there ($examples).")
+    }
+    if !env.is_empty() {
+        let names = std.text.join([one.0.clone() for one in env], ", ")
+        ic.ui.Screen.note(
+            "new environment variables for what starts from now on: $names. Terminals already open keep their old values.",
+        )
+    }
+    let count = layers.len()
+    let entries = plural(done.placed, "entry", "entries")
+    ic.ui.Screen.done(
+        "Applied the approved environment to $slug without a restart: $count ${plural(count, "layer", "layers")}, ${done.placed} $entries placed.",
+    )
+}

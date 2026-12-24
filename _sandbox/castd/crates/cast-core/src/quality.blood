@@ -1,0 +1,162 @@
+/// What an x264 stripe is encoded with: how many threads, and which quality its motion gets.
+namespace cast.quality
+
+/// x264's sliced threading costs ~3x the CPU of one thread on desktop content (and on small updates is even slower), so a
+/// stripe encodes single-threaded and only fans out while sustained heavy motion would otherwise blow the frame budget.
+pub struct ThreadGovernor {
+    pub threads: u32
+    pub ewma_ms: f64
+    priv heavy: u32
+    priv light_since: Option<u64>
+    priv budget_ms: f64
+    /// One-thread encode time as a function of changed macroblocks, learned from single-threaded frames, to tell when one
+    /// thread would fit again.
+    priv fit: CostFit
+    /// Predicted one-thread time while threaded.
+    priv predicted_ms: f64
+}
+
+/// Exponentially weighted least squares fit of encode ms = a + b * changed macroblocks.
+@derive(Copy)
+priv struct CostFit { w: f64, x: f64, y: f64, xx: f64, xy: f64 }
+
+/// How much a frame counts for after the next one.
+const KEEP: f64 = 0.995
+
+priv fn CostFit.add(mut f: CostFit, x: f64, y: f64) {
+    f.w = f.w * KEEP + 1.0
+    f.x = f.x * KEEP + x
+    f.y = f.y * KEEP + y
+    f.xx = f.xx * KEEP + x * x
+    f.xy = f.xy * KEEP + x * y
+}
+
+priv fn CostFit.predict(f: CostFit, x: f64) -> Option<f64> {
+    if f.w < 30.0 { return .None }
+    let spread: f64 = f.xx * f.w - f.x * f.x
+    if spread <= std.f64.EPSILON * f.w * f.w { return .Some(f.y / f.w) }
+    let b: f64 = (f.xy * f.w - f.x * f.y) / spread
+    let a: f64 = (f.y - b * f.x) / f.w
+    .Some(a + b * x)
+}
+
+pub fn ThreadGovernor.new(fps: u32) -> ThreadGovernor {
+    ThreadGovernor {
+        threads: 1,
+        ewma_ms: 0.0,
+        heavy: 0,
+        light_since: .None,
+        budget_ms: 1000.0 / fps.to_f64(),
+        fit: CostFit { w: 0.0, x: 0.0, y: 0.0, xx: 0.0, xy: 0.0 },
+        predicted_ms: 0.0,
+    }
+}
+
+/// How long one thread must have been enough before the encoder goes back to it (it opens again for that, which costs a
+/// keyframe, so not on a brief lull).
+const LIGHT_FOR: u64 = 2_000_000_000
+
+/// Notes that a frame with `changed` macroblocks took `took_ms`; how many threads the encoder should have instead of what it
+/// has, `most` at most.
+pub fn ThreadGovernor.want(mut g: ThreadGovernor, took_ms: f64, changed: f64, most: u32, now: u64) -> Option<u32> {
+    g.ewma_ms = g.ewma_ms * 0.8 + took_ms * 0.2
+    if g.threads == 1 {
+        g.fit.add(changed, took_ms)
+        // Before one thread runs out of frame budget: encode times vary from frame to frame, and at ~90% of the budget on
+        // average enough frames miss it to drop the frame rate.
+        g.heavy = if g.ewma_ms > g.budget_ms * 0.65 { g.heavy + 1 } else { 0 }
+        if g.heavy < 20 { return .None }
+        g.predicted_ms = g.ewma_ms
+        return .Some(most)
+    }
+    // Without enough one-thread history, assume one thread is no faster than these.
+    let one: f64 = g.fit.predict(changed) ?? took_ms
+    g.predicted_ms = g.predicted_ms * 0.8 + one * 0.2
+    if g.predicted_ms >= g.budget_ms * 0.5 {
+        g.light_since = .None
+        return .None
+    }
+    let since: u64 = g.light_since ?? now
+    g.light_since = .Some(since)
+    if now.saturating_sub(since) >= LIGHT_FOR { .Some(1) } else { .None }
+}
+
+/// The encoder opened again with `threads`.
+pub fn ThreadGovernor.opened(mut g: ThreadGovernor, threads: u32) {
+    g.threads = threads
+    g.heavy = 0
+    g.light_since = .None
+}
+
+/// x264's CRF raises the QP of frames it judges complex, and its quick half-resolution estimate can't follow a dragged window
+/// or a fast scroll: the moved area counts as new pixels and the QP lands 7-10 steps above `--crf`, although the real search
+/// codes the move as cheap motion vectors (a few KB a frame). Big moves went blocky, with nothing saved that the bitrate cap
+/// needed. Motion frames that come out that cheap get a CRF lowered by what the estimate adds, so they stay at the configured
+/// quality. Video and new content really are complex, and x264's higher QP there saves real bits, so those are left alone, as
+/// are the lower QPs x264 picks for small updates (typing) and paint-overs. VBV still raises the QP when the link is short.
+@derive(Copy)
+pub struct MotionQuality {
+    /// QP steps x264's complexity estimate adds to the next frame (negative for simple ones). x264 blurs it over the frames
+    /// it encodes, paint-overs included, so each frame's is a good guess at the next one's.
+    pub complexity: f32
+    /// log2 of the bits per changed macroblock of recent motion frames, scaled to the configured CRF. Averaged in the log
+    /// domain: one frame of new content (a menu opening mid-drag) shouldn't outweigh the run of cheap frames around it.
+    priv mb_bits_log2: f32
+    /// QP steps taken off the CRF of motion frames now.
+    priv applied: f32
+}
+
+/// Most QP steps taken off a motion frame's CRF.
+const MAX_MOTION_EXCESS: f32 = 12.0
+
+/// Bits per changed macroblock (at the configured CRF) under which motion counts as cheap: a dragged window or a scrolled
+/// page costs 10-30, video and new content 50 and more.
+const CHEAP_MB_BITS: f32 = 40.0
+
+pub fn MotionQuality.new() -> MotionQuality { MotionQuality { complexity: 0.0, mb_bits_log2: 0.0, applied: 0.0 } }
+
+/// The CRF to encode a motion frame with, for the configured `crf`.
+pub fn MotionQuality.crf(mut m: MotionQuality, crf: f32) -> f32 {
+    let want: f32 = if m.mb_bits_log2 < CHEAP_MB_BITS.log2() { m.complexity.clamp(0.0, MAX_MOTION_EXCESS) } else { 0.0 }
+    // Whole steps, and only once the estimate has moved a full step: every change reconfigures x264.
+    if (want - m.applied).abs() >= 1.0 { m.applied = want.round() }
+    (crf - m.applied).max(0.0)
+}
+
+/// How big a motion frame came out.
+@derive(Copy)
+pub struct MotionSize {
+    pub bits: u64
+    /// Macroblocks that changed, of the stripe's `mbs`.
+    pub changed: u64
+    pub mbs: u64
+    /// The configured CRF.
+    pub crf: f32
+}
+
+/// Notes what x264 made of a frame it was given `crf` for. `size` is set for a motion frame (not a paint-over).
+pub fn MotionQuality.note(mut m: MotionQuality, e: cast.encoder.Encoded, crf: f32, size: Option<MotionSize>) {
+    // A keyframe's QP isn't picked from the complexity estimate.
+    if e.keyframe { return }
+    let .Some(qp) = e.qp else { return }
+    m.observe(crf, qp, e)
+    // Small updates cost more per macroblock (headers, a cursor's edges) and never get x264's QP up; only big ones tell what
+    // kind of motion this is.
+    let .Some(s) = size else { return }
+    if s.changed * 16 < s.mbs { return }
+    // Halving the quantizer step (6 QP) about doubles the bits.
+    let bits: f32 = std.num.max(s.bits, 1).to_f32() / std.num.max(s.changed, 1).to_f32()
+    m.mb_bits_log2 = m.mb_bits_log2 * 0.7 + (bits.log2() + (qp - s.crf) / 6.0) * 0.3
+}
+
+/// x264 starts from QP0 = `crf` + complexity. VBV may raise that before the frame (to `qp`) and row by row within it (to an
+/// average x264 doesn't report), never below QP0 or, with a VBV buffer over 1.1 frames, below the frame's starting QP, and
+/// `e.crf_avg` is `crf` + average - QP0. So the complexity lies between `qp - e.crf_avg` (no row raised) and `qp - crf`
+/// (nothing raised before the frame), give or take the rounding of `qp`: one value when VBV stayed out, a range when it
+/// didn't. Then the last estimate is kept while it fits, else moved to the nearest end, so a frame VBV squeezed doesn't throw
+/// away what earlier frames showed.
+priv fn MotionQuality.observe(mut m: MotionQuality, crf: f32, qp: f32, e: cast.encoder.Encoded) {
+    let lo: f32 = qp - 0.5 - e.crf_avg
+    let hi: f32 = qp + 0.5 - crf
+    m.complexity = if hi - lo < 1.25 { (lo + hi) / 2.0 } else { m.complexity.max(lo).min(hi) }
+}

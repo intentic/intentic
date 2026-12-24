@@ -1,0 +1,290 @@
+/// What the screen of a run does with its state: the live line, the settled ones above it, and the estimate.
+namespace ic.ui
+
+fn State.rich(s: State) -> bool { s.look.mode is .Rich }
+
+fn State.pen(s: State) -> Pen { Pen { color: s.look.color, glyphs: s.look.glyphs, width: s.look.width } }
+
+/// Writes a line in one piece. A stream that is gone lets it go.
+fn State.print(s: State, line: str) needs { std.sys.Stdio } {
+    if s.on_stderr { std.sys.Stdio.eprintln(line) } else { let _ = try std.sys.Stdio.write_out("$line\n") }
+}
+
+fn State.pass_on(s: State, bytes: [u8]) needs { std.sys.Stdio } {
+    let _ = if s.on_stderr { try std.sys.Stdio.write_err_bytes(bytes) } else { try std.sys.Stdio.write_out(bytes) }
+}
+
+fn State.emit(s: State, lines: [str]) needs { std.sys.Stdio } { for line in lines { s.print(line) } }
+
+fn State.line_of(s: State, event: ic_client.Event) -> str { if s.look.events { event.wire() } else { event.plain() } }
+
+fn State.tell(s: State, move event: ic_client.Event) needs { std.sys.Stdio } { s.print(s.line_of(event)) }
+
+fn State.now_says(mut s: State, text: str) needs { std.sys.Clock, std.sys.Stdio } {
+    s.detail = text.clone()
+    s.repaint()
+}
+
+fn State.begin(mut s: State, title: str, plan: Vec<PlanStep>, scope: Option<str>)
+    needs { std.sys.Clock, std.sys.Stdio }
+{
+    s.go_on(plan)
+    if !s.rich() { return }
+    let promise = match scope {
+        .Some(own) => own.clone(),
+        .None => if plan.len() > 0 { plan_summary(plan.len(), s.whole()) } else { "" },
+    }
+    s.emit(heading_lines(s.pen(), title, s.look.stamp, promise))
+}
+
+fn State.go_on(mut s: State, plan: Vec<PlanStep>) needs { std.sys.Clock } {
+    s.plan = plan.clone()
+    s.started = std.sys.Clock.now()
+    if s.rich() { s.spinning = true }
+}
+
+/// The weight of the whole plan.
+fn State.whole(s: State) -> u32 {
+    let total: u32 = 0
+    for step in s.plan { total += step.weight }
+    total
+}
+
+fn State.step(mut s: State, phase: str, message: str) needs { std.sys.Clock, std.sys.Stdio } {
+    let planned = s.plan.find_index { p => p.phase == phase }
+    if !s.rich() {
+        s.tell(
+            .Step { phase: phase.clone(), weight: planned.map { move i => s.plan[i].weight }, said: message.clone() },
+        )
+        return
+    }
+    s.settle(.Ok, .None)
+    // A phase behind the running one is not walked back to.
+    if planned is .Some(at) && s.index is .Some(current) && at < current { planned = .None }
+    s.index = planned
+    s.numbered = true
+    s.label = match planned { .Some(at) => s.plan[at].label.clone(), .None => capitalize(message) }
+    s.detail = ""
+    s.layers = []
+    s.percent = 0
+    s.ordinal += 1
+    s.step_started = std.sys.Clock.now()
+    s.frame = 0
+    s.repaint()
+}
+
+fn State.narrate(mut s: State, text: str, move event: ic_client.Event) needs { std.sys.Clock, std.sys.Stdio } {
+    if !s.rich() { s.tell(event); return }
+    let pen = s.pen()
+    let lines: Vec<str> = [pen.paint("        $part", DIM) for part in wrap_lines(text, pen.width.saturating_sub(8))]
+    s.above(lines)
+}
+
+/// Continuation lines align under the first, so a two-sentence caution reads as one thing.
+fn State.caution(mut s: State, text: str, move event: ic_client.Event) needs { std.sys.Clock, std.sys.Stdio } {
+    if !s.rich() { std.sys.Stdio.eprintln(s.line_of(event)); return }
+    let pen = s.pen()
+    let lines: Vec<str> = []
+    for part in wrap_lines(text, pen.width.saturating_sub(9)) {
+        let lead = if lines.len() == 0 { "     ${pen.paint("!", YELLOW)}  " } else { "        " }
+        lines.push("$lead${pen.paint(part, DIM)}")
+    }
+    s.above(lines)
+}
+
+fn State.pull_line(mut s: State, text: str) -> bool needs { std.sys.Clock, std.sys.Stdio } {
+    let layer = ic_client.Event.layer(text)
+    if s.look.events {
+        let .Some(event) = layer else { return false }
+        s.tell(event)
+        return true
+    }
+    if is_pull_noise(text) { return true }
+    let .Some(.Layer { id, share, .. }) = layer else { return false }
+    match s.layers.find_index({ l => l.id == id }) {
+        .Some(i) => s.layers[i].share = share,
+        .None => s.layers.push(Layer { id: id.clone(), share }),
+    }
+    s.percent = pull_percent(s.layers, s.percent)
+    s.now_says("${s.layers.len()} layers · ${s.percent}%")
+    true
+}
+
+fn State.finished(mut s: State, verdict: str, address: Option<str>, instruction: str, footnotes: Vec<(str, str)>)
+    needs { std.sys.Clock, std.sys.Stdio }
+{
+    s.settle(.Ok, .None)
+    s.spinning = false
+    let pen = s.pen()
+    let lines = verdict_lines(pen, .Ok, verdict, "took ${human_duration(since_ms(s.started))}")
+    if address is .Some(place) { lines.append_move(["", "     ${pen.paint(place, CYAN)}"].to_vec()) }
+    if instruction.len() > 0 {
+        lines.push("")
+        for part in wrap(instruction, pen.width.saturating_sub(6)) { lines.push("     $part") }
+    }
+    if footnotes.len() > 0 {
+        lines.push("")
+        lines.append_move(footnote_lines(pen, footnotes))
+    }
+    lines.push("")
+    s.emit(lines)
+}
+
+fn State.stop(mut s: State, message: str) needs { std.sys.Clock, std.sys.Stdio } {
+    if !s.rich() { std.sys.Stdio.eprintln(s.line_of(.Stop(ic_client.Stop.of(message)))); return }
+    s.settle(.Fail, .None)
+    s.spinning = false
+    for line in stop_lines(s.pen(), message) { std.sys.Stdio.eprintln(line) }
+}
+
+fn State.act(mut s: State, label: str) needs { std.sys.Clock, std.sys.Stdio } {
+    if !s.rich() { s.tell(.Note { said: "${as_narration(label)}…", caution: false }); return }
+    s.settle(.Ok, .None)
+    s.index = .None
+    s.numbered = false
+    s.label = label.clone()
+    s.detail = ""
+    s.step_started = std.sys.Clock.now()
+    s.frame = 0
+    s.repaint()
+    s.spinning = true
+}
+
+fn State.done(mut s: State, verdict: str) needs { std.sys.Clock, std.sys.Stdio } {
+    if !s.rich() {
+        s.tell(.Result { said: verdict.clone() })
+    } else if s.label.len() == 0 {
+        s.print(settled_line(s.pen(), .Ok, .None, verdict, ""))
+    } else {
+        s.settle(.Ok, .Some(verdict.clone()))
+    }
+}
+
+/// Turns the running step into a settled line above the cursor. Its duration is the point: afterwards a four-minute
+/// pull and a half-second check look identical, and neither the user nor whoever reads their pasted transcript can tell
+/// which part was slow. A failed step settles as failed, so the reader sees where the run stopped; `label` replaces the
+/// running words (an action settles as its past-tense verdict).
+fn State.settle(mut s: State, tone: Tone, label: Option<str>) needs { std.sys.Clock, std.sys.Stdio } {
+    if s.label.len() == 0 { return }
+    s.erase()
+    if s.index is .Some(at) { s.behind += s.plan[at].weight }
+    let took = human_duration(since_ms(s.step_started))
+    let shown = label ?? s.label.clone()
+    s.print(settled_line(s.pen(), tone, s.shown_ordinal(), shown, took))
+    s.label = ""
+    s.detail = ""
+}
+
+fn State.shown_ordinal(s: State) -> Option<u64> { if s.numbered { .Some(s.ordinal) } else { .None } }
+
+/// Prints above the live line: erase, write, redraw.
+fn State.above(mut s: State, lines: [str]) needs { std.sys.Clock, std.sys.Stdio } {
+    for line in lines {
+        s.erase()
+        s.print(line)
+        s.repaint()
+    }
+}
+
+/// Spaces rather than an erase-to-end-of-line escape: this is the one repaint that has to work on a console that
+/// refused virtual-terminal processing, where an escape would print as literal text. One short of the width, as the
+/// live line is: a console that wraps on reaching the last column would push this a row down.
+fn State.erase(mut s: State) needs { std.sys.Stdio } {
+    if !s.live { return }
+    let _ = try std.sys.Stdio.write_out("\r${spaces(s.look.width.saturating_sub(1))}\r")
+    s.live = false
+}
+
+fn State.repaint(mut s: State) needs { std.sys.Clock, std.sys.Stdio } {
+    if !s.rich() || s.suspended || s.label.len() == 0 { return }
+    let ran = since_ms(s.step_started)
+    let took = human_duration(ran)
+    if s.remaining() is .Some(left) && ran >= 5000 { took = "$took · ~$left left" }
+    let line = live_line(s.pen(), s.look.glyphs.spinner(s.frame), s.shown_ordinal(), s.label, s.detail, took)
+    let _ = try std.sys.Stdio.write_out("\r$line")
+    s.live = true
+}
+
+/// Milliseconds since a reading of the monotonic clock.
+priv fn since_ms(start: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now().saturating_sub(start) / 1_000_000 }
+
+/// How far through a pull docker says it is, 0 to 1.
+priv fn pulled(layers: [Layer]) -> f32 {
+    if layers.len() == 0 { return 0.0 }
+    let sum: f32 = 0.0
+    for layer in layers { sum += layer.share }
+    sum / layers.len().to_f32()
+}
+
+/// The pull's readout: a fraction, not a tally of finished layers, which freezes when docker does not report one as
+/// complete. Never below `floor`, as a layer that turns up late would pull it back, and never a hundred, since only the
+/// flow knows the step is over.
+pub fn pull_percent(layers: [Layer], floor: u32) -> u32 {
+    if layers.len() == 0 { return floor }
+    let percent = ((pulled(layers) * 100.0f32).to_f64() + 0.5).to_u64()
+    std.num.max<u32>(floor, std.num.min<u64>(percent, 99).to_u32())
+}
+
+/// Time left, as a human phrase, from the plan's remaining weight and the pace this run has actually kept. Clamped,
+/// because one slow step on a fast machine (or the reverse) should nudge the estimate rather than replace it. `.None`
+/// while there is not yet enough evidence to say anything, and below the threshold where a countdown stops helping.
+fn estimate(total: u32, consumed: f64, elapsed: f64) -> Option<str> {
+    if total == 0 || consumed < 1.0 { return .None }
+    let pace = std.num.clamp<f64>(elapsed / consumed, 0.5, 3.0)
+    let left = (total.to_f64() - consumed) * pace
+    if left < 20.0 { .None } else { .Some(human_duration((left * 1000.0).to_u64())) }
+}
+
+/// This run's own numbers, handed to [[estimate]]. How far into the running step it is comes from docker's layers when
+/// there are any, real progress through the biggest download in the install, and otherwise from the clock against the
+/// step's own weight, capped short of the end: only the flow knows a step has finished.
+fn State.remaining(s: State) -> Option<str> needs { std.sys.Clock } {
+    let at = s.index?
+    let weight = s.plan[at].weight.to_f64()
+    let inside = if s.layers.len() > 0 {
+        pulled(s.layers).to_f64()
+    } else if weight > 0.0 {
+        std.num.min<f64>(since_ms(s.step_started).to_f64() / 1000.0 / weight, 0.9)
+    } else {
+        0.0
+    }
+    estimate(s.whole(), s.behind.to_f64() + weight * inside, since_ms(s.started).to_f64() / 1000.0)
+}
+
+/// A step's sentence as a label: its first letter large, and nothing trailing.
+fn capitalize(text: str) -> str {
+    let kept = text.clone()
+    while kept.ends_with("…") || kept.ends_with(".") || kept.ends_with(" ") {
+        kept = kept[..kept.char_start_before(kept.len())].clone()
+    }
+    if kept.len() == 0 { return kept }
+    let first = kept.decode_char(0).len
+    "${kept[..first].clone().upper()}${kept[first..]}"
+}
+
+/// Names that keep their capital in the middle of a sentence.
+const NAMES: [str; 4] = ["Docker", "Intentic", "WSL", "Windows"]
+
+/// A label as plain narration: lower-cased unless its first word is a name ("ic", "Docker" stay as they are).
+fn as_narration(label: str) -> str {
+    let word = label[..label.find(" ") ?? label.len()].clone()
+    if word.len() == 0 || NAMES.any({ name => name == word }) { return label.clone() }
+    let first = word.decode_char(0).len
+    let rest = word[first..].clone()
+    // A word with another capital in it is a name too, and so is one letter alone.
+    if rest.len() == 0 || rest.lower() != rest { return label.clone() }
+    "${word[..first].clone().lower()}${label[first..]}"
+}
+
+/// Docker's pull output brackets the fetch of an image with what the step's label already says: the reference alone on
+/// a line, and "stable: Pulling from …".
+fn is_pull_noise(line: str) -> bool {
+    let trimmed = line.trim()
+    for c in trimmed.chars() {
+        if std.text.is_whitespace(c) {
+            let .Ok(pair) = try trimmed.split_once(": ") else { return false }
+            return pair.after.starts_with("Pulling from ")
+        }
+    }
+    true
+}

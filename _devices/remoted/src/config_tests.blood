@@ -1,0 +1,218 @@
+namespace remoted.config
+
+priv const KEY: str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+
+priv fn uplink(id: str) -> str { uplink_with(id, "\"allow\":{\"terminal\":true}") }
+
+priv fn uplink_with(id: str, more: str) -> str {
+    "{\"id\":\"$id\",\"url\":\"https://sandbox.example\",\"device\":\"rog\",\"uplinkToken\":\"t\",\"mediaKey\":\"$KEY\",$more,\"generation\":2}"
+}
+
+priv fn read_text(text: str) -> Config fails { Bad } { parse(std.bytes.of_str(text), .None)? }
+
+priv fn refusal(text: str) -> str {
+    try {
+        let _ = read_text(text)?
+        ""
+    } catch { Bad { said } => said }
+}
+
+test "the agent's file reads with every uplink and switch" {
+    let config: Config = read_text("{\"paused\":true,\"notBefore\":5,\"uplinks\":[${uplink("a")},${uplink("b")}]}")?
+    assert config.paused && config.not_before == 5 && config.uplinks.len() == 2
+    assert config.uplinks[0].id == "a" && config.uplinks[0].allow == Allow { terminal: true }
+    assert config.uplinks[0].generation == 2
+    assert config.uplinks[0].key() == .Some(Vec.filled(32, 7u8))
+}
+
+test "an uplink's STUN servers are read, and absent ones are none" {
+    let with: str = uplink_with("a", "\"iceServers\":[\"stun:stun.example:3478\",\"turn:relay.example\"]")
+    let config: Config = read_text("{\"uplinks\":[$with,${uplink("b")}]}")?
+    assert config.uplinks[0].ice_servers == .Some(["stun:stun.example:3478", "turn:relay.example"])
+    assert config.uplinks[1].ice_servers is .None
+}
+
+test "the switches read by their card names and count as allowing something" {
+    let text: str = uplink_with("a", "\"allow\":{\"hearOutput\":true,\"hearMic\":false}")
+    let allow: Allow = read_text("{\"uplinks\":[$text]}")?.uplinks[0].allow
+    assert allow == Allow { hear_output: true } && allow.any() && !Allow {}.any()
+    let written: str = r#"{"view":false,"control":false,"terminal":false,"hearOutput":true,"hearMic":false,"seeCamera":false}"#
+    assert jsonx.encode(allow) == written
+    let camera: str = uplink_with("a", "\"allow\":{\"seeCamera\":true}")
+    let seeing: Allow = read_text("{\"uplinks\":[$camera]}")?.uplinks[0].allow
+    assert seeing == Allow { see_camera: true } && seeing.any()
+    // An agent from before the camera says nothing of it: off.
+    assert !read_text("{\"uplinks\":[${uplink("a")}]}")?.uplinks[0].allow.see_camera
+}
+
+test "an empty file object serves nothing" { assert read_text("{}")? == Config {} }
+
+test "a command line uplink takes its secrets from the top level" {
+    let named: Named = Named { url: "http://127.0.0.1:9", device: "dev" }
+    let text: str = "{\"uplinkToken\":\"tok\",\"mediaKey\":\"$KEY\",\"allow\":{\"view\":true}}"
+    let config: Config = parse(std.bytes.of_str(text), .Some(named))?
+    assert config.uplinks.len() == 1
+    let only: UplinkConfig = config.uplinks[0].clone()
+    assert only.id == "default" && only.url == "http://127.0.0.1:9" && only.device == "dev"
+    assert only.uplink_token == "tok" && only.allow.view
+}
+
+test "a bad key, a bad url, a repeated id or an empty token is refused by name" {
+    let bad_key: str = std.text.replace(uplink("a"), KEY, "!!!")
+    assert refusal("{\"uplinks\":[$bad_key]}") == "uplink \"a\": mediaKey is not base64url"
+    let bad_url: str = std.text.replace(uplink("a"), "https://sandbox.example", "ftp://x")
+    assert refusal("{\"uplinks\":[$bad_url]}") == "uplink \"a\": url must be http:// or https://"
+    assert refusal("{\"uplinks\":[${uplink("a")},${uplink("a")}]}") == "uplink \"a\" is listed twice"
+    let bare: str = std.text.replace(uplink("a"), "\"uplinkToken\":\"t\"", "\"uplinkToken\":\"\"")
+    assert refusal("{\"uplinks\":[$bare]}") == "uplink \"a\": uplinkToken is empty"
+}
+
+test "what is said of a file that does not read quotes none of it" {
+    for text in [
+        "{\"uplinks\":[{\"id\":\"a\",\"uplinkToken\":\"hunter2\",\"mediaKey\":7}]}",
+        "{\"uplinks\":[{\"id\":\"a\",\"allow\":\"hunter2\"}]}", "{\"uplinks\":\"hunter2\"}", "{\"paused\":hunter2}",
+    ] {
+        let said: str = refusal(text)
+        assert !said.is_empty() && !said.contains("hunter2")
+    }
+}
+
+
+
+
+/// Keeps what was logged, in the order it was.
+priv layer Kept(said: std.sync.Shared<std.sync.Mutex<Vec<str>>>): std.Log {
+    fn enabled(_level: std.log.Level, _target: str) -> bool { true }
+    fn emit(_level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        std.sync.Shared.with_mutex<Vec<str>, ()>(said, |mut all: Vec<str>| -> () { all.push(msg.clone()) })
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}
+
+priv fn taken(said: std.sync.Shared<std.sync.Mutex<Vec<str>>>) -> Vec<str> {
+    std.sync.Shared.with_mutex<Vec<str>, Vec<str>>(said, |mut all: Vec<str>| -> Vec<str> { std.mem.take(mut all) })
+}
+
+priv bundle Machine = { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Poll, remoted.file_watch.System, std.Log }
+
+priv fn scratch(tag: str) -> str needs { Machine } fails { std.sys.IoError } {
+    let root: str = std.sys.Env.var(if std.os.target() is .Windows { "TEMP" } else { "TMPDIR" }) ?? "/tmp"
+    let dir: str = "$root/remoted-config-$tag-${std.sys.Process.pid()}"
+    let _ = (try std.sys.Fs.remove_tree(dir)).is_ok()
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    dir
+}
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { put_with(path, text, 0o600)? }
+
+priv fn put_with(path: str, text: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = (try std.sys.Fs.remove(path)).is_ok()
+    let fd: std.os.Fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, mode)?
+    let written = try std.sys.Fs.write_all(fd, std.bytes.of_str(text))
+    std.sys.Fs.close(move fd)?
+    written?
+}
+
+/// Runs the loop until the configuration is another one, for five seconds at most.
+priv fn changes(mut f: Following) -> bool needs { Machine } fails { std.sys.IoError } {
+    let end: u64 = std.sys.Clock.now() + 5_000_000_000
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if f.turn(now) { return true }
+        if now >= end { return false }
+        let until: u64 = f.due() ?? end
+        let wait: u64 = if until <= now { 0 } else { until - now }
+        let poller: std.sys.Poller = std.sys.Poll.open()?
+        let is_told: bool = true
+        if f.event() is .Some(fd) {
+            is_told = (try std.sys.Poll.register(
+                mut poller, fd.borrow().raw_fd(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable),
+            )).is_ok()
+        }
+        let events: Vec<std.sys.PollEvent> = []
+        let waited = try std.sys.Poll.wait(mut poller, mut events, .Some(wait))
+        std.sys.Poll.close(mut poller)?
+        assert is_told && waited.is_ok()
+    }
+}
+
+test "a file renamed into place reaches the one who follows it when it is told" {
+    let said = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move said)
+    provide { std.sys.Host, remoted.file_watch.Native, terminals.Native, Kept(said) } {
+        let dir: str = scratch("rename")?
+        let path: str = "$dir/remoted.json"
+        put(path, "{}")?
+        let f: Following = follow(path, .None, read(path, .None)?, std.sys.Clock.now())
+        defer f.close()
+        assert f.event() is .Some(_) && !f.turn(std.sys.Clock.now()) && f.due() is .None
+        // As the agent writes it: whole, beside, then renamed over the old one.
+        put("$dir/remoted.json.part", "{\"paused\":true}")?
+        std.sys.Fs.rename("$dir/remoted.json.part", path)?
+        assert changes(mut f)? && f.follower.held.paused
+        put(path, "{\"notBefore\":9}")?
+        assert changes(mut f)? && f.follower.held.not_before == 9
+        assert taken(said).is_empty()
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a file whose folder comes and goes is looked at every so often" {
+    let said = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move said)
+    provide { std.sys.Host, remoted.file_watch.Native, terminals.Native, Kept(said) } {
+        let dir: str = scratch("gone")?
+        let path: str = "$dir/remoted.json"
+        std.sys.Fs.remove_tree(dir)?
+        let f: Following = follow(path, .None, Config {}, std.sys.Clock.now())
+        defer f.close()
+        let first: Vec<str> = taken(said)
+        assert first.len() == 1 && first[0].contains("the system will not tell its changes") && f.event() is .None
+        assert !f.turn(std.sys.Clock.now()) && f.due() is .Some(_)
+        let missing: Vec<str> = taken(said)
+        assert missing.len() == 1 && missing[0].starts_with("cannot read $path: ")
+        std.sys.Fs.create_dir_mode(dir, 0o700)?
+        put(path, "{\"paused\":true}")?
+        assert changes(mut f)? && f.follower.held.paused
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a broken write keeps the last and is said once" {
+    let said = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move said)
+    provide { std.sys.Host, remoted.file_watch.Native, terminals.Native, Kept(said) } {
+        let dir: str = scratch("broken")?
+        let path: str = "$dir/remoted.json"
+        put(path, "{\"paused\":true}")?
+        let f: Follower = Follower { path: path.clone(), named: .None, held: Config {} }
+        assert f.look() && f.held.paused && !f.look() && taken(said).is_empty()
+        put(path, "{\"paused\":")?
+        assert !f.look() && f.held.paused && !f.look()
+        let once: Vec<str> = taken(said)
+        assert once.len() == 1 && once[0].starts_with("$path does not read: ")
+        assert once[0].ends_with("; keeping the last configuration")
+        // A good one is taken, and the next bad one is said again.
+        put(path, "{}")?
+        assert f.look() && !f.held.paused
+        put(path, "{\"paused\":")?
+        assert !f.look() && taken(said).len() == 1
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a file that others can read is said to be" {
+    if !(std.os.target() is .Linux) { return }
+    let said = std.sync.Shared.new_mutex<Vec<str>>([])
+    defer std.sync.Shared.release_mutex(move said)
+    provide { std.sys.Host, remoted.file_watch.Native, terminals.Native, Kept(said) } {
+        let dir: str = scratch("open")?
+        let path: str = "$dir/remoted.json"
+        put_with(path, "{}", 0o640)?
+        std.sys.Fs.symlink(path, "$dir/link")?
+        assert read("$dir/link", .None)? == Config {}
+        assert taken(said) == ["$dir/link can be read by others (mode 640); it holds the uplinks' secrets"]
+        std.sys.Fs.remove_tree(dir)?
+    }
+}

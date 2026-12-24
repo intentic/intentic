@@ -1,0 +1,34 @@
+/// The Windows platform of castd's engine: a monitor captured by DXGI desktop duplication (or GDI), NVENC on Direct3D 11
+/// and Media Foundation's encoders, SendInput, the clipboard, WASAPI, and the half of the lock screen and admin prompts
+/// helper that is about screens. Windows' interfaces are held by a C shim of our own (shim/); what is decided is decided
+/// here, behind services that a test provides without Windows.
+Package {
+    name: "cast_win"
+    src: "src"
+    caps: [.Clock, .Net, .Scheduler]
+    deps: [
+        Dep { name: "browser_wire", source: .Path { path: "../../../netd/crates/browser-wire" }, caps: [] }
+        Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [.Clock, .Net, .Scheduler], allow_ffi: true }
+        Dep { name: "cast_nvenc", source: .Path { path: "../cast-nvenc" }, caps: [], allow_ffi: true }
+        Dep { name: "cast_openh264", source: .Path { path: "../cast-openh264" }, caps: [], allow_ffi: true }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" }, caps: [] }
+    ]
+    ffi: Ffi {
+        symbols: ["cwin_*"]
+        common: Link {
+            c_sources: [
+                "shim/plain.c", "shim/desk.c", "shim/gpu.c", "shim/dup.c", "shim/gdi.c", "shim/input.c", "shim/clip.c", "shim/mft.c",
+                "shim/sound.c", "shim/peer.c", "shim/notice.c",
+            ]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        windows: Link {
+            libs: [
+                "user32", "gdi32", "d3d11", "dxgi", "dxguid", "uuid", "powrprof", "shcore", "wtsapi32", "ws2_32", "ole32", "mfuuid",
+                "strmiids", "version", "advapi32", "kernel32",
+            ]
+        }
+    }
+}

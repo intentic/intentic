@@ -1,0 +1,343 @@
+/// Where a viewer has an exact picture. A viewer that asked for one (browser-wire's `lossless`, `packed`) gets every video
+/// frame drawn only where its picture is not exact yet (`clip`, `clips`), and, once a part of the screen is still, an exact
+/// copy of that part, after which none of it needs drawing again until something changes there. A viewer on this computer's
+/// loopback is sent the pixels themselves (`lossless`), one rectangle once the whole screen is still; one across a network
+/// is sent them packed, tile by tile, at the pace its link has room for (`packed`, packed.blood). Where the pictures ride a
+/// video track, the viewer's browser draws those itself and the tiles lie over them: it is told where a frame changed what a
+/// tile showed (`uncovered`), and shows the video there again.
+///
+/// It is kept for each 16x16 block, the encoder's own macroblocks. A frame is drawn over the blocks it changed and those it
+/// sharpened that are not exact, and nothing else: one rectangle around all of it would make a blinking caret at the top of
+/// a page and an unsent copy at its foot one box, lossy from edge to edge again at every blink.
+namespace cast.exact
+
+/// The side of a block, in pixels.
+pub const BLOCK: u32 = 16
+
+/// What a viewer has of one block.
+@derive(Copy, Eq, Show)
+priv enum Block {
+    /// The screen's own pixels.
+    Exact
+    /// What video drew there; an exact copy is due once it is still.
+    Lossy
+    /// What video drew there, and what it stays: an exact copy would cost more than it shows (a photograph). Sharpened by
+    /// refinements as before.
+    Photo
+}
+
+/// One viewer's exactness, kept by the encode task as it sends.
+pub struct Exact {
+    priv width: u32
+    priv height: u32
+    priv cols: u64
+    /// One for each block, row after row; empty before the viewer's first frame.
+    priv blocks: Vec<Block>
+    /// The id of the last video frame sent to the viewer: the one an exact copy is drawn after.
+    pub last_id: u32
+}
+
+pub fn Exact.new() -> Exact { Exact { width: 0, height: 0, cols: 0, blocks: [], last_id: 0 } }
+
+/// What a video frame did to the picture, by block (non-zero: it did).
+pub struct FrameBlocks {
+    /// Whose content changed; None: nothing's did.
+    pub changed: Option<Vec<u8>>
+    /// Which the encoder could draw anew: what changed and what it sharpened. None: every one.
+    pub coded: Option<Vec<u8>>
+}
+
+/// Whether `map` marks block `i`; `without` where there is no map.
+priv fn marked(map: Option<Vec<u8>>, i: u64, without: bool) -> bool {
+    match map {
+        .Some(m) => i < m.len() && m[i] != 0,
+        .None => without,
+    }
+}
+
+/// The picture a viewer's first frame starts, `width` x `height`, all of it video's.
+pub fn Exact.start(mut e: Exact, width: u32, height: u32) {
+    e.width = width
+    e.height = height
+    e.cols = cast.capture.blocks_in(width)
+    e.blocks = Vec.filled(e.cols * cast.capture.blocks_in(height), Block.Lossy)
+}
+
+/// Where video frame `id` is drawn for the viewer, in at most `most` rectangles, which are its own from then on: what it
+/// changed, and what it sharpened of the blocks that are not exact.
+pub fn Exact.frame(mut e: Exact, id: u32, did: FrameBlocks, most: u64) -> Vec<cast.geometry.Rect> {
+    e.last_id = id
+    let drawn: Vec<u8> = Vec.with_capacity(e.blocks.len())
+    for i in 0..e.blocks.len() {
+        let on: bool = marked(did.changed, i, false) || (e.blocks[i] != .Exact && marked(did.coded, i, true))
+        drawn.push(if on { 1 } else { 0 })
+    }
+    let rects: Vec<cast.geometry.Rect> = cover(drawn, e.cols, e.width, e.height, most)
+    for r in rects {
+        let s: Span = Span.of(r, e.cols)
+        for row in s.r0..s.r1 {
+            for i in row * e.cols + s.c0..row * e.cols + s.c1 {
+                // Changed, or exact until the rectangle around its neighbours drew over it: a copy is due. A photograph that
+                // was only sharpened stays one.
+                if e.blocks[i] == .Exact || marked(did.changed, i, false) { e.blocks[i] = .Lossy }
+            }
+        }
+    }
+    rects
+}
+
+/// The same for a viewer whose browser draws frame `id` itself, whole, on a `<video>` its exact tiles lie over: where those
+/// no longer show the screen, in at most `most` rectangles. What was sharpened under a tile stays covered.
+pub fn Exact.uncovered(mut e: Exact, id: u32, changed: Option<Vec<u8>>, most: u64) -> Vec<cast.geometry.Rect> {
+    e.last_id = id
+    let .Some(map) = changed else { return [] }
+    let gone: Vec<u8> = Vec.filled(e.blocks.len(), 0u8)
+    for i in 0..std.num.min(e.blocks.len(), map.len()) {
+        if map[i] == 0 { continue }
+        if e.blocks[i] == .Exact { gone[i] = 1 }
+        e.blocks[i] = .Lossy
+    }
+    let rects: Vec<cast.geometry.Rect> = cover(gone, e.cols, e.width, e.height, most)
+    for r in rects {
+        let s: Span = Span.of(r, e.cols)
+        for row in s.r0..s.r1 {
+            for i in row * e.cols + s.c0..row * e.cols + s.c1 {
+                if e.blocks[i] == .Exact { e.blocks[i] = .Lossy }
+            }
+        }
+    }
+    rects
+}
+
+/// Whether an exact copy is due anywhere.
+pub fn Exact.wants_copy(e: Exact) -> bool { e.blocks.contains(.Lossy) }
+
+/// Whether every block shows the screen's own pixels.
+pub fn Exact.is_exact(e: Exact) -> bool {
+    if e.blocks.is_empty() { return false }
+    for b in e.blocks { if b != .Exact { return false } }
+    true
+}
+
+/// The box around every block an exact copy is due for.
+pub fn Exact.lossy(e: Exact) -> Option<cast.geometry.Rect> {
+    let due: Vec<u8> = Vec.filled(e.blocks.len(), 0u8)
+    e.add_due(mut due)
+    bounding_box(due, e.cols, e.width, e.height)
+}
+
+/// Marks in `due` the blocks an exact copy is due for. Nothing where the viewer's picture is of another size than `due` is
+/// of.
+pub fn Exact.add_due(e: Exact, mut due: Vec<u8>) {
+    if due.len() != e.blocks.len() { return }
+    for i in 0..due.len() { if e.blocks[i] == .Lossy { due[i] = 1 } }
+}
+
+/// Whether an exact copy of `r` is worth sending the viewer: it covers a block one is due for.
+pub fn Exact.wants(e: Exact, r: cast.geometry.Rect) -> bool {
+    let s: Span = Span.of(r, e.cols)
+    for row in s.r0..s.r1 {
+        for i in row * e.cols + s.c0..row * e.cols + s.c1 {
+            if i < e.blocks.len() && e.blocks[i] == .Lossy { return true }
+        }
+    }
+    false
+}
+
+/// The viewer was sent an exact copy of `r`: every block it covers whole is exact.
+pub fn Exact.copied(mut e: Exact, r: cast.geometry.Rect) {
+    e.each_whole(r, { mut b => b = .Exact })
+}
+
+/// An exact copy of `r` would cost more than it shows: what video drew there stays.
+pub fn Exact.left(mut e: Exact, r: cast.geometry.Rect) {
+    e.each_whole(r, { mut b => if b == .Lossy { b = .Photo } })
+}
+
+/// Whether every block marked in `map` is exact.
+pub fn Exact.exact_in(e: Exact, map: Vec<u8>) -> bool {
+    if map.len() != e.blocks.len() { return false }
+    for i in 0..map.len() { if map[i] != 0 && e.blocks[i] != .Exact { return false } }
+    true
+}
+
+/// Runs `f` on every block `r` covers whole.
+priv fn Exact.each_whole(mut e: Exact, r: cast.geometry.Rect, f: |mut Block| -> ()) {
+    let s: Span = Span.of(r, e.cols)
+    for row in s.r0..s.r1 {
+        for col in s.c0..s.c1 {
+            let i: u64 = row * e.cols + col
+            if i >= e.blocks.len() { return }
+            let x: u32 = col.to_u32() * BLOCK
+            let y: u32 = row.to_u32() * BLOCK
+            let w: u32 = std.num.min(BLOCK, e.width - x)
+            let h: u32 = std.num.min(BLOCK, e.height - y)
+            if contains(r, cast.geometry.Rect { x, y, w, h }) { f(mut e.blocks[i]) }
+        }
+    }
+}
+
+/// The blocks a rectangle touches: columns [c0, c1) of rows [r0, r1).
+@derive(Copy)
+priv struct Span {
+    c0: u64
+    c1: u64
+    r0: u64
+    r1: u64
+}
+
+/// In a picture `cols` blocks wide.
+priv fn Span.of(r: cast.geometry.Rect, cols: u64) -> Span {
+    Span {
+        c0: (r.x / BLOCK).to_u64(),
+        c1: std.num.min(end(r.x, r.w), cols),
+        r0: (r.y / BLOCK).to_u64(),
+        r1: end(r.y, r.h),
+    }
+}
+
+/// The block after the last one `len` pixels from `at` touch.
+priv fn end(at: u32, len: u32) -> u64 { if len == 0 { (at / BLOCK).to_u64() } else { cast.capture.blocks_in(at + len) } }
+
+/// A box of blocks: left, top, right, bottom.
+@derive(Copy)
+priv struct Box {
+    x0: u64
+    y0: u64
+    x1: u64
+    y1: u64
+}
+
+priv fn Box.area(b: Box) -> u64 { (b.x1 - b.x0) * (b.y1 - b.y0) }
+
+priv fn Box.join(a: Box, b: Box) -> Box {
+    Box {
+        x0: std.num.min(a.x0, b.x0),
+        y0: std.num.min(a.y0, b.y0),
+        x1: std.num.max(a.x1, b.x1),
+        y1: std.num.max(a.y1, b.y1),
+    }
+}
+
+/// Rectangles, `most` at most, that together hold every block marked in `map` (`cols` to a row) of a `width` x `height`
+/// picture, and as little else as merging the two that cost least each time one too many comes up leaves.
+pub fn cover(map: Vec<u8>, cols: u64, width: u32, height: u32, most: u64) -> Vec<cast.geometry.Rect> {
+    let boxes: Vec<Box> = []
+    let across: u64 = std.num.max(cols, 1)
+    for row in 0..map.len() / across {
+        let line: [u8] = map.view_of()[row * across..(row + 1) * across]
+        let col: u64 = 0
+        loop {
+            while col < across && line[col] == 0 { col += 1 }
+            if col == across { break }
+            let x0: u64 = col
+            while col < across && line[col] != 0 { col += 1 }
+            let x1: u64 = col
+            match boxes.find_index({ b => b.x0 == x0 && b.x1 == x1 && b.y1 == row }) {
+                .Some(i) => { boxes[i].y1 = row + 1 },
+                .None => boxes.push(Box { x0, y0: row, x1, y1: row + 1 }),
+            }
+            while boxes.len() > std.num.max(most, 1) { merge_cheapest(mut boxes) }
+        }
+    }
+    let rects: Vec<cast.geometry.Rect> = Vec.with_capacity(boxes.len())
+    for b in boxes {
+        let x: u32 = pixels(b.x0, width)
+        let y: u32 = pixels(b.y0, height)
+        let r: cast.geometry.Rect =
+            cast.geometry.Rect { x, y, w: pixels(b.x1, width) - x, h: pixels(b.y1, height) - y }
+        if r.w > 0 && r.h > 0 { rects.push(r) }
+    }
+    rects
+}
+
+/// Joins the two boxes whose union holds the least beside them.
+priv fn merge_cheapest(mut boxes: Vec<Box>) {
+    let least: u64 = std.u64.MAX
+    let keep: u64 = 0
+    let gone: u64 = 1
+    for i in 0..boxes.len() {
+        for j in i + 1..boxes.len() {
+            let extra: u64 = boxes[i].join(boxes[j]).area().saturating_sub(boxes[i].area() + boxes[j].area())
+            if extra < least {
+                least = extra
+                keep = i
+                gone = j
+            }
+        }
+    }
+    let taken: Box = boxes[gone]
+    boxes.swap(gone, boxes.len() - 1)
+    boxes.truncate(boxes.len() - 1)
+    boxes[keep] = boxes[keep].join(taken)
+}
+
+priv fn pixels(blocks: u64, most: u32) -> u32 { std.num.min(blocks.to_u32() * BLOCK, most) }
+
+/// Whether `outer` holds all of `inner`.
+pub fn contains(outer: cast.geometry.Rect, inner: cast.geometry.Rect) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.x + inner.w <= outer.x + outer.w
+        && inner.y + inner.h <= outer.y + outer.h
+}
+
+/// Whether the two share any pixel.
+pub fn overlaps(a: cast.geometry.Rect, b: cast.geometry.Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// The bounding box of the blocks marked in `map` (`cols` to a row), inside a `width` x `height` picture. None when none is.
+pub fn bounding_box(map: Vec<u8>, cols: u64, width: u32, height: u32) -> Option<cast.geometry.Rect> {
+    if cols == 0 { return .None }
+    let all: Box = Box { x0: std.u64.MAX, y0: std.u64.MAX, x1: 0, y1: 0 }
+    for i in 0..map.len() {
+        if map[i] == 0 { continue }
+        let row: u64 = i / cols
+        let col: u64 = i % cols
+        all = all.join(Box { x0: col, y0: row, x1: col + 1, y1: row + 1 })
+    }
+    if all.x1 == 0 { return .None }
+    let x: u32 = all.x0.to_u32() * BLOCK
+    let y: u32 = all.y0.to_u32() * BLOCK
+    let x1: u32 = pixels(all.x1, width)
+    let y1: u32 = pixels(all.y1, height)
+    if x1 <= x || y1 <= y { return .None }
+    .Some(cast.geometry.Rect { x, y, w: x1 - x, h: y1 - y })
+}
+
+/// When an exact copy is due: once the screen has been still for `wait`. A copy the screen moves under before it has held
+/// that long (an animation that pauses between steps) was wasted, so the next one waits twice as long, up to
+/// [[MAX_COPY_WAIT]]; one that holds brings the wait back to the base. Measured 2026-11-20 on a page of 60 animated cards
+/// at 16-18 fps, whose frames now and then came 100 ms apart: without it castd sent a whole-screen copy every 250 ms or so,
+/// 29 MB/s at 2560x1600, each drawn over by the next frame. All times are nanoseconds.
+@derive(Copy)
+pub struct CopyPace {
+    priv base: u64
+    /// How long the screen must be still before the next copy.
+    pub wait: u64
+    /// A copy went out and has not yet held for `wait`: the moment it has is due a `still`, which brings the pace back.
+    pub unproven: bool
+}
+
+/// The longest a copy waits for the screen to hold still after copies kept being drawn over.
+pub const MAX_COPY_WAIT: u64 = 2_000_000_000
+
+pub fn CopyPace.new(base: u64) -> CopyPace { CopyPace { base, wait: base, unproven: false } }
+
+/// Notes a copy sent now.
+pub fn CopyPace.sent(mut p: CopyPace) { p.unproven = true }
+
+/// Notes that the screen moved, `since_copy` after the last copy.
+pub fn CopyPace.moved(mut p: CopyPace, since_copy: u64) {
+    if p.unproven && since_copy < p.wait { p.wait = std.num.min(p.wait * 2, MAX_COPY_WAIT) }
+    p.unproven = false
+}
+
+/// Notes that nothing moved for `since_copy` after the last copy: once that is its wait, the copy held.
+pub fn CopyPace.still(mut p: CopyPace, since_copy: u64) {
+    if p.unproven && since_copy >= p.wait {
+        p.wait = p.base
+        p.unproven = false
+    }
+}

@@ -1,0 +1,435 @@
+/// More of the pipeline over the fakes of pipeline_tests.blood: when a picture is taken, exact copies, and viewers that fall
+/// silent, fall behind, or join late.
+namespace cast.pipeline
+
+/// Shows a viewer of an encoder that takes 60 ms a picture the time, in steps of 4 ms as a shade of grey, and answers how old
+/// the shade of each picture is as it comes.
+priv fn ages(hub: cast.hub.Hub, v: Viewer) -> Vec<u64> needs { std.sys.Clock, Easel } {
+    let from: u64 = std.sys.Clock.now()
+    let all: Vec<u64> = []
+    while all.len() < 20 && std.sys.Clock.now() - from < 10_000 * MS {
+        Easel.paint(0, 48, ((std.sys.Clock.now() - from) / (4 * MS)).to_u8())
+        if v.within(hub, 2 * MS) is .Some(.Video { mean, .. }) {
+            all.push(((std.sys.Clock.now() - from) / (4 * MS)).to_u8().wrapping_sub(mean).to_u64() * 4)
+        }
+    }
+    all
+}
+
+test "an encoder slower than the screen is handed the picture of the moment it comes free" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, true), Stand([.Native], 0, 60_000_000) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        scope {
+            let viewer = fork {
+                let v: Viewer = Viewer.new(hub, .plain())
+                let all: Vec<u64> = ages(hub, v)
+                v.release()
+                hub.stop()
+                all
+            }
+            assert run(config(), hub, mut p)
+            let all: Vec<u64> = viewer.join_ok()
+            assert all.len() == 20
+            // The first pictures teach it how long one takes. One encode old, then: taken when the last came out of the
+            // encoder it was two.
+            let settled: Vec<u64> = all[5..].to_vec()
+            settled.sort()
+            assert settled[settled.len() / 2] < 96
+        }
+        std.sys.Poll.close(mut p)?
+    }
+}
+
+/// What a viewer across a network has on its canvas: video's drawing as a colour no screen here has, and the exact tiles.
+priv struct Canvas {
+    w: u32
+    /// RGBX.
+    px: Vec<u8>
+    /// The tiles drawn since last asked.
+    tiles: Vec<cast.geometry.Rect>
+    /// Something came that is not for this viewer, or could not be read.
+    wrong: bool
+}
+
+const WIDE: cast.geometry.Size = cast.geometry.Size { w: 640, h: 256 }
+const WHOLE: cast.geometry.Rect = cast.geometry.Rect { x: 0, y: 0, w: 640, h: 256 }
+
+priv fn Canvas.new() -> Canvas { Canvas { w: 640, px: Vec.filled(640 * 256 * 4, 0u8), tiles: [], wrong: false } }
+
+/// Draws `r` as video: a colour of its own.
+priv fn Canvas.video(mut c: Canvas, r: cast.geometry.Rect) {
+    for y in r.y..r.y + r.h {
+        for x in r.x..r.x + r.w {
+            let at: u64 = (y.to_u64() * c.w.to_u64() + x.to_u64()) * 4
+            c.px[at] = 1
+            c.px[at + 1] = 2
+            c.px[at + 2] = 3
+        }
+    }
+}
+
+/// How many pixels are video's.
+priv fn Canvas.videos(c: Canvas) -> u64 {
+    let n: u64 = 0
+    for i in 0..c.px.len() / 4 { if c.px[i * 4] == 1 && c.px[i * 4 + 1] == 2 && c.px[i * 4 + 2] == 3 { n += 1 } }
+    n
+}
+
+priv fn rect_of(r: browser_wire.MediaRect) -> cast.geometry.Rect {
+    cast.geometry.Rect { x: r.x.to_u32(), y: r.y.to_u32(), w: r.width.to_u32(), h: r.height.to_u32() }
+}
+
+/// Draws the tiles of a packed copy.
+priv fn Canvas.tile(mut c: Canvas, payload: Vec<u8>) {
+    let at: u64 = 0
+    while browser_wire.MediaTile.read(payload, at) is .Some(t) {
+        at = t.to
+        let r: cast.geometry.Rect = rect_of(t.rect)
+        let read: Option<cast.png.Read> = (try cast.png.read(payload[t.from..t.to])).ok()
+        let .Some(png) = read else {
+            c.wrong = true
+            return
+        }
+        if png.width != r.w || png.height != r.h || png.color != 2 { c.wrong = true }
+        for y in 0..r.h.to_u64() {
+            for x in 0..r.w.to_u64() {
+                let to: u64 = ((r.y.to_u64() + y) * c.w.to_u64() + r.x.to_u64() + x) * 4
+                let from: u64 = (y * r.w.to_u64() + x) * 3
+                for i in 0..3u64 { c.px[to + i] = png.data[from + i] }
+            }
+        }
+        c.tiles.push(r)
+    }
+}
+
+/// Draws one message, answering it as the viewer does. `track`: its browser draws every frame whole, by itself, under the
+/// tiles, so what is video's here is where none lies.
+priv fn Canvas.draw(mut c: Canvas, hub: cast.hub.Hub, id: u64, m: cast.message.Out, track: bool) needs { std.sys.Clock } {
+    if m.is_media() { hub.taken(id) }
+    match m {
+        .Media { media, clip } => {
+            if !track { hub.acked(id, media.with({ f => f.header.id }), .None) }
+            match clip {
+                .Several { rects } if !track => for r in rects { c.video(r) },
+                .Whole if track => {},
+                _ => c.wrong = true,
+            }
+        },
+        .Packed { copy, after } => {
+            c.tile(copy.tiles)
+            hub.copied(id, after, 0.0)
+        },
+        .Uncovered { gone } => {
+            if !track { c.wrong = true }
+            for r in gone.rects { c.video(r) }
+        },
+        .Lossless { .. } => c.wrong = true,
+        _ => {},
+    }
+}
+
+/// Draws what comes for `v` until `done` says so, for at most 10 s; how long that took, in ms.
+priv fn Canvas.until(mut c: Canvas, hub: cast.hub.Hub, v: Viewer, track: bool, done: |Canvas| -> bool) -> u64
+    needs { std.sys.Clock } {
+    let from: u64 = std.sys.Clock.now()
+    while !done(c) {
+        let spent: u64 = std.sys.Clock.now() - from
+        assert spent < 10_000 * MS && !c.wrong
+        let next: std.Result<cast.message.Out, std.sync.RecvTimeoutError> = v.queue.recv_timeout(MS)
+        match move next {
+            .Ok(m) => {
+                c.draw(hub, v.id, m, track)
+                m.drop()
+            },
+            .Err(_) => {},
+        }
+    }
+    (std.sys.Clock.now() - from) / MS
+}
+
+/// Draws what comes for `ms`.
+priv fn Canvas.for_ms(mut c: Canvas, hub: cast.hub.Hub, v: Viewer, track: bool, ms: u64) needs { std.sys.Clock } {
+    let end: u64 = std.sys.Clock.now() + ms * MS
+    let _ = c.until(hub, v, track, { _c => std.sys.Clock.now() > end })
+}
+
+priv fn rect(x: u32, y: u32, w: u32, h: u32) -> cast.geometry.Rect { cast.geometry.Rect { x, y, w, h } }
+
+/// The page the tests of exact copies begin with: stripes, as text is to PNG.
+const PAGE: Look = Look.Text { x: 0, y: 0 }
+
+priv fn packed() -> cast.viewer.Joining {
+    cast.viewer.Joining { read_only: false, internal: false, local: false, lossless: true, packed: true }
+}
+
+priv fn exact_by_tiles(hub: cast.hub.Hub, v: Viewer) needs { std.sys.Clock, Easel } {
+    let c: Canvas = Canvas.new()
+    // The whole picture is exact once it has been still.
+    let _ = c.until(hub, v, false, { c => Easel.unlike(c.px, WHOLE) == 0 })
+    assert hub.figures()[0].exact
+
+    // A letter: exact at once, the tile around it alone, and no sharpening pass sent after it.
+    c.tiles = []
+    let passes: u64 = hub.counts.with({ mut n => n.paintovers })
+    Easel.draw(rect(100, 50, 9, 12), .Ramp { by: 77 })
+    let took: u64 = c.until(hub, v, false, { c => Easel.unlike(c.px, WHOLE) == 0 })
+    assert took * MS < cast.packed.STILL
+    assert c.tiles == [rect(96, 48, 16, 16)]
+    c.for_ms(hub, v, false, 300)
+    assert hub.counts.with({ mut n => n.paintovers }) == passes
+
+    // A new page, and a key pressed just before its copies are due: they leave the link to the key's answer first.
+    let is_shown: bool = false
+    for x in 2..40u32 {
+        let drawn: u64 = std.sys.Clock.now()
+        Easel.draw(WHOLE, .Text { x, y: 0 })
+        c.for_ms(hub, v, false, cast.packed.STILL / MS - 10)
+        c.tiles = []
+        hub.note_press()
+        // On a busy computer the press may come too late for a page. Another one then shows it.
+        is_shown = std.sys.Clock.now() - drawn < cast.packed.STILL
+        let waited: u64 = c.until(hub, v, false, { c => !c.tiles.is_empty() })
+        assert !is_shown || waited + 2 >= cast.packed.CLEAR / MS
+        let _ = c.until(hub, v, false, { c => Easel.unlike(c.px, WHOLE) == 0 })
+        if is_shown { break }
+    }
+    assert is_shown
+
+    // A spinner that never stops, a new page beside it with a photograph on it. The page becomes exact all the same, the
+    // photograph stays video's, and the spinner is not copied at every turn.
+    c.tiles = []
+    let spinner: cast.geometry.Rect = rect(592, 208, 48, 48)
+    let photo: cast.geometry.Rect = rect(0, 64, 256, 64)
+    let page: cast.geometry.Rect = rect(256, 0, 320, 256)
+    Easel.draw(page, .Text { x: 1, y: 2 })
+    Easel.draw(photo, .Noise)
+    let turned: std.sync.Atomic<u32> = std.sync.Atomic.new(0u32)
+    let _ = c.until(hub, v, false, { c =>
+        let turn: u32 = turned.fetch_add(1, .AcqRel) + 1
+        if turn % 16 == 0 { Easel.draw(spinner, .Ramp { by: turn }) }
+        Easel.unlike(c.px, page) == 0 && hub.counts.with({ mut n => n.photo_tiles }) > 0
+    })
+    let spun: u64 = c.tiles.count({ t => cast.exact.overlaps(t, spinner) })
+    assert spun <= 1 + cast.packed.HOT.to_u64()
+    assert Easel.unlike(c.px, photo) == 256 * 64
+}
+
+/// A pipeline that sends exact copies.
+priv fn exact_config() -> cast.video.VideoConfig {
+    let cfg: cast.video.VideoConfig = config()
+    cfg.lossless = true
+    cfg
+}
+
+test "a viewer across a network gets what is still exact, tile by tile" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(WIDE, false), Stand([.I420], 0, 0) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        Easel.draw(WHOLE, PAGE)
+        scope {
+            let viewer = fork {
+                let v: Viewer = Viewer.new(hub, packed())
+                exact_by_tiles(hub, v)
+                v.release()
+                hub.stop()
+            }
+            assert run(exact_config(), hub, mut p)
+            viewer.join_ok()
+        }
+        std.sys.Poll.close(mut p)?
+    }
+}
+
+priv fn exact_over_track(hub: cast.hub.Hub, v: Viewer) needs { std.sys.Clock, Easel } {
+    let c: Canvas = Canvas.new()
+    let _ = c.until(hub, v, true, { c => Easel.unlike(c.px, WHOLE) == 0 })
+    // A letter: its block alone is the video's again until its own tile comes.
+    c.tiles = []
+    let block: cast.geometry.Rect = rect(96, 48, 16, 16)
+    Easel.draw(rect(100, 50, 9, 12), .Ramp { by: 77 })
+    let _ = c.until(hub, v, true, { c => c.videos() > 0 })
+    assert c.videos() == 256 && Easel.unlike(c.px, block) == 256
+    let _ = c.until(hub, v, true, { c => Easel.unlike(c.px, WHOLE) == 0 })
+    assert c.tiles == [block]
+    // A decoder that lost the stream asks for a keyframe: no tile is left over what follows, and all come again.
+    hub.lost_picture(v.id, 0)
+    let _ = c.until(hub, v, true, { c => c.videos() == 640 * 256 })
+    let _ = c.until(hub, v, true, { c => Easel.unlike(c.px, WHOLE) == 0 })
+}
+
+test "a viewer on a video track gets exact tiles to lay over it" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(WIDE, false), Stand([.I420], 0, 0) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        Easel.draw(WHOLE, PAGE)
+        scope {
+            let viewer = fork {
+                let v: Viewer = Viewer.new(hub, packed())
+                let idle: cast.viewer.TrackFeedback =
+                    cast.viewer.TrackFeedback { estimate_kbps: .None, media_kbps: .None, queue_ms: 0.0, copies: false, loss: 0.0 }
+                let _ = hub.carry(v.id, true, .Some(idle))
+                exact_over_track(hub, v)
+                v.release()
+                hub.stop()
+            }
+            assert run(exact_config(), hub, mut p)
+            viewer.join_ok()
+        }
+        std.sys.Poll.close(mut p)?
+    }
+}
+
+/// Repaints the screen for `ms`, 50 times a second.
+priv fn keep_painting(ms: u64) needs { std.sys.Clock, Easel } {
+    let until: u64 = std.sys.Clock.now() + ms * MS
+    let n: u32 = 0
+    while std.sys.Clock.now() < until {
+        n += 1
+        Easel.paint(0, 48, if n % 2 == 0 { 0x80 } else { 0x90 })
+        std.time.sleep(std.time.millis(20))
+    }
+}
+
+/// What waits for a viewer whose socket takes nothing: `K` for a keyframe, `.` for another picture.
+priv fn Viewer.waiting(v: Viewer) -> str {
+    let out: str = ""
+    loop {
+        let next: std.Result<cast.message.Out, std.sync.TryRecvError> = v.queue.try_recv()
+        let .Ok(m) = move next else { return out }
+        if seen(m) is .Video { key, .. } { out.push(if key { "K" } else { "." }) }
+        m.drop()
+    }
+}
+
+priv fn takes_nothing(hub: cast.hub.Hub, v: Viewer) needs { std.sys.Clock, Easel } {
+    hub.listen(v.id, true)
+    // The screen keeps changing under a viewer that acknowledges nothing and takes nothing, until well past the four seconds
+    // its silence is waited out.
+    keep_painting(5500)
+    assert hub.state.with({ mut s => s.clients[0].stream == .Stuck && !s.clients[0].takes_video() })
+    let sent: str = v.waiting()
+    assert hub.figures()[0].queued == sent.len()
+    // The keyframe it began with, what followed until it was seen to be behind, and no second one behind those.
+    assert sent.len() > 1 && sent.byte(0) == 'K'
+    for i in 1..sent.len() { assert sent.byte(i) == '.' }
+    // Its socket takes them: only the last one starts it over, from a keyframe, and the stream goes on.
+    for left in 0..sent.len() {
+        assert hub.state.with({ mut s => s.clients[0].stream == .Stuck })
+        hub.taken(v.id)
+    }
+    assert hub.state.with({ mut s => s.clients[0].stream != .Stuck })
+    keep_painting(100)
+    let after: str = v.waiting()
+    assert after.len() > 0 && after.byte(0) == 'K'
+}
+
+test "a viewer whose socket stopped taking is sent nothing more until it has taken what waits" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        scope {
+            let viewer = fork {
+                let v: Viewer = Viewer.new(hub, .plain())
+                takes_nothing(hub, v)
+                v.release()
+                hub.stop()
+            }
+            assert run(config(), hub, mut p)
+            viewer.join_ok()
+        }
+        std.sys.Poll.close(mut p)?
+    }
+}
+
+/// Waits for a keyframe for `v`, answering for `other` meanwhile; how long it took in ms.
+priv fn keyframe_for(hub: cast.hub.Hub, v: Viewer, other: Viewer) -> u64 needs { std.sys.Clock } {
+    let from: u64 = std.sys.Clock.now()
+    loop {
+        let spent: u64 = (std.sys.Clock.now() - from) / MS
+        assert spent < 5000
+        let _ = other.within(hub, MS)
+        if v.within(hub, MS) is .Some(.Video { key: true, .. }) { return spent }
+    }
+}
+
+priv fn starts_again(hub: cast.hub.Hub, a: Viewer, b: Viewer) needs { std.sys.Clock, Easel, Bench } {
+    let _ = keyframe_for(hub, a, b)
+    hub.note_input(a.id)
+    let _ = a.all(hub, 700 * MS)
+    // The encoder fails the keyframe a viewer asks for: the viewer still gets one, a second later.
+    Bench.fail_next()
+    hub.lost_picture(a.id, 0)
+    assert keyframe_for(hub, a, b) >= 900
+    // The screen moves while `b` answers nothing, until it is skipped.
+    let _ = b.all(hub, 300 * MS)
+    let until: u64 = std.sys.Clock.now() + 1500 * MS
+    let shade: u8 = 0
+    while std.sys.Clock.now() < until {
+        shade += 1
+        Easel.paint(0, 48, shade)
+        let _ = a.within(hub, 10 * MS)
+    }
+    assert hub.state.with({ mut s => s.clients[1].stream == .Skipped })
+    let _ = a.all(hub, 1200 * MS)
+    // Then the screen stands still, and it answers all it was sent: it gets the picture as it is now.
+    let _ = b.waiting()
+    hub.acked(b.id, 1 << 30, .None)
+    assert keyframe_for(hub, b, a) < 1000
+}
+
+test "a viewer whose keyframe failed, or who was skipped as the screen stopped, still gets one" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        scope {
+            let viewer = fork {
+                let a: Viewer = Viewer.new(hub, .plain())
+                let b: Viewer = Viewer.new(hub, .plain())
+                starts_again(hub, a, b)
+                a.release()
+                b.release()
+                hub.stop()
+            }
+            assert run(config(), hub, mut p)
+            viewer.join_ok()
+        }
+        std.sys.Poll.close(mut p)?
+    }
+}
+
+priv fn joins_late(hub: cast.hub.Hub, a: Viewer) needs { std.sys.Clock } {
+    // The keyframe for `a` is with the encoder, which takes 200 ms over it, as `b` joins: one keyframe serves them both.
+    std.time.sleep(std.time.millis(100))
+    let b: Viewer = Viewer.new(hub, .plain())
+    let first: u64 = keyframe_for(hub, b, a)
+    let more: str = b.all(hub, 1200 * MS)
+    b.release()
+    assert first < 200
+    assert more == "ppp"
+    assert hub.counts.with({ mut n => n.keyframes }) == 1
+}
+
+test "a viewer that joins while a keyframe is encoded is shown that one" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 200_000_000) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        scope {
+            let viewer = fork {
+                let a: Viewer = Viewer.new(hub, .plain())
+                joins_late(hub, a)
+                a.release()
+                hub.stop()
+            }
+            assert run(config(), hub, mut p)
+            viewer.join_ok()
+        }
+        std.sys.Poll.close(mut p)?
+    }
+}

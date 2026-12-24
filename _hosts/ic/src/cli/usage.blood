@@ -1,0 +1,138 @@
+namespace ic.cli
+
+/// How an argument is written in a usage line: `--channel <CHANNEL>`, `<SLUG>`, or `[SLUG]` when it may be left out.
+priv fn shown(arg: Arg, required: bool) -> str { plain(shown_styled(arg, required)) }
+
+priv fn shown_styled(arg: Arg, required: bool) -> str {
+    if !arg.is_operand() {
+        let name = styled(LITERAL, "--${arg.long}")
+        return if arg.takes_value() { "$name <${arg.value}>" } else { name }
+    }
+    let more = if arg.many { "..." } else { "" }
+    if required { "<${arg.value}>$more" } else { "[${arg.value}]$more" }
+}
+
+/// The name a refusal and a help page give it.
+priv fn name_of(arg: Arg) -> str { shown(arg, arg.required) }
+
+/// `<TO|--abort>`: any one of the group's arguments.
+priv fn shown_group(spec: Spec, group: Group) -> str {
+    let names: Vec<str> = []
+    for id in group.members {
+        let .Some(arg) = arg_of(spec, id) else { continue }
+        names.push(if arg.is_operand() { arg.value.clone() } else { name_of(arg) })
+    }
+    "<${std.text.join(names, "|")}>"
+}
+
+/// Adds what is not there yet, keeping the order.
+priv fn add(mut list: Vec<str>, id: str) { if !list.contains(id) { list.push(id.clone()) } }
+
+priv fn add_all(mut list: Vec<str>, ids: Vec<str>) {
+    for id in ids { if !list.contains(id) { list.push(id.clone()) } }
+}
+
+/// The arguments and groups this command never goes without.
+priv fn always(spec: Spec) -> Vec<str> {
+    let out: Vec<str> = []
+    for arg in spec.args { if arg.required { add(mut out, arg.id) } }
+    for group in spec.groups { if group.required { add(mut out, group.id) } }
+    out
+}
+
+/// What giving `id` asks for as well, one asking for the next.
+priv fn asked_by(spec: Spec, id: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let next = id.clone()
+    loop {
+        let .Some(arg) = arg_of(spec, next) else { return out }
+        if arg.needs.is_empty() || out.contains(arg.needs) { return out }
+        out.push(arg.needs.clone())
+        next = arg.needs.clone()
+    }
+}
+
+/// The required ids with everything they ask for before them, then `also`.
+priv fn spelled_out(spec: Spec, required: Vec<str>, also: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in required {
+        out.append_move(asked_by(spec, id))
+        out.push(id.clone())
+    }
+    for id in also { out.push(id.clone()) }
+    out
+}
+
+/// The usage line of a command: with every option summed up as `[OPTIONS]`, or, once a mistake is about certain
+/// arguments (`used`), with those spelled out.
+priv fn usage(spec: Spec, bin: str, required: Vec<str>, used: Vec<str>) -> str {
+    let line = "${styled(HEADING, "Usage:")} ${styled(LITERAL, bin)}"
+    if used.is_empty() && has_free_options(spec) { line.push(" [OPTIONS]") }
+    let ids = spelled_out(spec, required, used)
+    let grouped: Vec<str> = []
+    let groups: Vec<str> = []
+    for id in ids {
+        if group_of(spec, id) is .Some(group) {
+            add_all(mut grouped, group.members)
+            let form = shown_group(spec, group)
+            add(mut groups, form)
+        }
+    }
+    let options: Vec<str> = []
+    for id in ids {
+        if arg_of(spec, id) is .Some(arg) {
+            if !arg.is_operand() && !grouped.contains(id) { add(mut options, shown_styled(arg, true)) }
+        }
+    }
+    for option in options { line.push(" $option") }
+    for group in groups { line.push(" $group") }
+    for arg in spec.args {
+        if !arg.is_operand() || grouped.contains(arg.id) { continue }
+        let named = ids.contains(arg.id)
+        if named || !arg.hidden { line.push(" ${shown_styled(arg, named)}") }
+    }
+    if !spec.subs.is_empty() {
+        if spec.needs_sub { line.push(" <COMMAND>") } else if used.is_empty() { line.push(" [COMMAND]") }
+    }
+    line
+}
+
+/// Whether there is an option nobody has to give, which `[OPTIONS]` stands for.
+priv fn has_free_options(spec: Spec) -> bool {
+    for arg in spec.args {
+        if arg.is_operand() || arg.hidden || arg.required || arg.kind is .Help || arg.kind is .Version { continue }
+        let grouped = false
+        for group in spec.groups { grouped = grouped || (group.required && group.members.contains(arg.id)) }
+        if !grouped { return true }
+    }
+    false
+}
+
+/// The arguments still missing, as they would be typed: options, then groups, then operands.
+priv fn still_missing(spec: Spec, required: Vec<str>, also: Vec<str>, given: Vec<str>) -> Vec<str> {
+    let ids = spelled_out(spec, required, also)
+    let grouped: Vec<str> = []
+    let groups: Vec<str> = []
+    for id in ids {
+        let .Some(group) = group_of(spec, id) else { continue }
+        let met = false
+        for member in group.members { met = met || given.contains(member) }
+        if met { continue }
+        add_all(mut grouped, group.members)
+        let form = shown_group(spec, group)
+        add(mut groups, form)
+    }
+    let options: Vec<str> = []
+    for id in ids {
+        let .Some(arg) = arg_of(spec, id) else { continue }
+        if !arg.is_operand() && !grouped.contains(id) && !given.contains(id) { add(mut options, shown(arg, true)) }
+    }
+    let out = move options
+    for group in groups { out.push(group.clone()) }
+    for arg in spec.args {
+        if arg.is_operand() && ids.contains(arg.id) && !grouped.contains(arg.id) && !given.contains(arg.id) {
+            out.push(shown(arg, true))
+        }
+    }
+    out
+}

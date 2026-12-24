@@ -1,0 +1,103 @@
+namespace ingress.grant
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Claim { sandbox_id: str, issued_at: f64 }
+
+@derive(jsonx.Json)
+struct Case { token: str, claim: Option<Claim> }
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Fixture { public_key: str, grants: Vec<Case>, public_key_pq: str, grants_pq: Vec<Case> }
+
+priv fn fixture() -> Fixture needs { std.sys.Fs } fails { std.sys.IoError, jsonx.Bad } {
+    jsonx.decode<Fixture>(std.sys.Fs.read("_shared/sandbox-contract/src/protocol/ingress-contract.fixture.json")?)?
+}
+
+priv fn expected(claim: Option<Claim>) -> Option<Grant> {
+    match claim {
+        .Some(known) => .Some(Grant { sandbox_id: known.sandbox_id.clone(), issued_at: known.issued_at }),
+        .None => .None,
+    }
+}
+
+priv fn key_of(pem: str) -> GrantKey needs { awslc.Native } fails { std.NotFound } {
+    let .Some(key) = GrantKey.from_pem(pem) else { fail std.NotFound {} }
+    key
+}
+
+test "every grant in the shared fixture verifies as the contract verifies it" {
+    provide { std.sys.Host, awslc.Native } {
+        let f: Fixture = fixture()?
+        let key: GrantKey = key_of(f.public_key)?
+        assert f.grants.len() > 20
+        for case in f.grants { assert key.verify(case.token) == expected(case.claim) }
+    }
+}
+
+// The hybrid cases, with both keys held: both kinds of answer, and every ig1 case still answered as before.
+test "every hybrid grant in the shared fixture verifies as the contract verifies it" {
+    provide { std.sys.Host, awslc.Native } {
+        let f: Fixture = fixture()?
+        let key: GrantKey = key_of(f.public_key)?
+        assert key.add_hybrid(f.public_key_pq)
+        assert f.grants_pq.any({ case => case.claim is .Some(_) })
+        assert f.grants_pq.any({ case => case.claim is .None })
+        for case in f.grants { assert key.verify(case.token) == expected(case.claim) }
+        for case in f.grants_pq { assert key.verify(case.token) == expected(case.claim) }
+    }
+}
+
+// An edge without the hybrid key refuses every ig2, the valid ones included, and says it takes ig1 alone.
+test "an edge without the hybrid key takes no ig2 and says so" {
+    provide { std.sys.Host, awslc.Native } {
+        let f: Fixture = fixture()?
+        let key: GrantKey = key_of(f.public_key)?
+        assert key.versions() == ["ig1"] && key.hybrid_fingerprint() == .None
+        for case in f.grants_pq { assert key.verify(case.token) == .None }
+        assert key.add_hybrid(f.public_key_pq)
+        assert key.versions() == ["ig1", "ig2"]
+        assert (key.hybrid_fingerprint() ?? "").len() == 64
+    }
+}
+
+test "a hybrid key that is not one hsig public key is refused" {
+    provide { std.sys.Host, awslc.Native } {
+        let f: Fixture = fixture()?
+        let key: GrantKey = key_of(f.public_key)?
+        assert !key.add_hybrid("")
+        assert !key.add_hybrid("%%%")
+        assert !key.add_hybrid(f.public_key_pq[4..])
+        assert key.versions() == ["ig1"]
+    }
+}
+
+// A P-256 key's SPKI: well-formed PEM naming another algorithm.
+priv const P256: str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUVyTWx+ba0rORouIzlxorOCevyMl\nlHcEsW3R00YaI7S6+7FIgmh/8zuBIX0NJn0oHMGs9ccIcwyXZsPl3rSU4g==\n-----END PUBLIC KEY-----\n"
+
+test "a key that is not one Ed25519 SPKI is refused" {
+    provide { std.sys.Host, awslc.Native } {
+        assert GrantKey.from_pem("") is .None
+        assert GrantKey.from_pem("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n") is .None
+        assert (try awslc.pem_first(P256, "PUBLIC KEY")).is_ok()
+        assert GrantKey.from_pem(P256) is .None
+    }
+}
+
+test "an env value with escaped newlines is the same key" {
+    provide { std.sys.Host, awslc.Native } {
+        let f: Fixture = fixture()?
+        let key: GrantKey = key_of(f.public_key.replace("\n", "\\n"))?
+        assert key.verify(f.grants[0].token) is .Some(_)
+    }
+}
+
+// The reference is Rust's base64 with its padding "indifferent": right padding or none, and no bits left over.
+test "base64url is read padded or not, and only as it is written" {
+    assert base64url("") == .Some([])
+    assert base64url("YQ") == .Some(b"a") && base64url("YQ=") == .Some(b"a") && base64url("YQ==") == .Some(b"a")
+    assert base64url("YWI") == .Some(b"ab") && base64url("YWI=") == .Some(b"ab")
+    assert base64url("YWJj") == .Some(b"abc") && base64url("_-8") == .Some([0xff, 0xef])
+    for bad in ["YQ===", "YWI==", "YWJj=", "=", "Y", "YR", "YWJ", "+/8", "YQ ", "Y=Q", "YQ==YQ=="] { assert base64url(bad) == .None }
+}

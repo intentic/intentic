@@ -1,0 +1,37 @@
+namespace cast.encode
+
+test "a viewer that was let go is sent nothing until a keyframe, whoever steers" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = cast.hub.Hub.new(mut p, Vec.new_linear<std.sys.Waker>(), cast.hub.Setup { scale: 1.0, audio: .None, rtc: false })?
+        defer hub.release()
+        let queue: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer queue.close_drain({ move m => m.drop() })
+        let id: u64 = hub.join(.plain(), queue)
+        hub.watch(id, std.u64.MAX)
+        // A keyframe starts it; it answers nothing for a second.
+        assert frame_to(hub, 1, true, 0) == "sent"
+        assert frame_to(hub, 2, false, 1000) == "skipped"
+        // It starts to steer (it was clicked in): the frames it missed are still missing.
+        hub.state.with({ mut s => s.steering = id })
+        assert frame_to(hub, 3, false, 1016) == "skipped"
+        // Its link drains, so it asks for a keyframe, and only that starts it again.
+        hub.acked(id, 1, .None)
+        let _ = hub.state.with({ mut s => s.clients[0].recover(16.0, 1100 * 1_000_000) })
+        assert frame_to(hub, 4, false, 1100) == "nothing"
+        assert frame_to(hub, 5, true, 1116) == "sent"
+        assert frame_to(hub, 6, false, 1132) == "sent"
+    }
+}
+
+/// What came of sending every viewer frame `id`, `ms` after the first.
+priv fn frame_to(hub: cast.hub.Hub, id: u32, key: bool, ms: u64) -> str {
+    let shared: Vec<std.sync.Shared<cast.message.Media>> = Vec.new_linear<std.sync.Shared<cast.message.Media>>()
+    let header: browser_wire.MediaHeader = std.Default.default<browser_wire.MediaHeader>()
+    shared.push_linear(std.sync.Shared.new(cast.message.Media { header, captured: 0, payload: [1] }))
+    let did: cast.exact.FrameBlocks = cast.exact.FrameBlocks { changed: .None, coded: .None }
+    let out: Outcome = hub.state.with({ mut s => s.distribute(shared, id, key, key, 1, did, 0, ms * 1_000_000) })
+    Vec.drain_with(move shared) { move m => std.sync.Shared.release(move m) }
+    if out.sent { return "sent" }
+    if out.skipped > 0 { "skipped" } else { "nothing" }
+}

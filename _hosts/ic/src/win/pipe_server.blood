@@ -1,0 +1,113 @@
+/// A named pipe of this account's, served: `shim/pipe.c`, which hands its clients to an event loop as connections on
+/// 127.0.0.1.
+namespace ic.win
+
+/// Where the clients of a pipe come in. A listener is a number between [[PipeServer.open]] and [[PipeServer.listen]] or
+/// [[PipeServer.drop]], which end it.
+pub shareable service PipeServer {
+    /// A listener for `pipe` that hears of every change in `folder` from now on. It holds no pipe yet.
+    fn open(pipe: str, folder: str) -> u64 fails { PipeRefused };
+    /// Takes the pipe: its first instance, or one more beside this account's own.
+    fn claim(listener: u64) fails { PipeRefused };
+    /// Takes clients in from now on. Answers the port on 127.0.0.1 where whoever says `word` first hears of them, as
+    /// [[PipeNews]], until it closes its side.
+    fn listen(listener: u64, word: [u8; 16]) -> u16 fails { PipeRefused };
+    fn drop(listener: u64);
+    /// Whether every client has gone, waited for at most `limit`.
+    fn rest(limit: std.time.Duration) -> bool;
+}
+
+/// Why a pipe could not be served.
+@derive(Eq, Show)
+pub enum PipeRefused {
+    /// It is held by this other account.
+    OfAnother { account: str },
+    Windows { error: u32 },
+}
+
+pub fn PipeRefused.message(why: PipeRefused) -> str {
+    match why {
+        .OfAnother { account } => "the pipe is held by another account ($account)",
+        .Windows { error } => windows_error(error),
+    }
+}
+
+/// Windows' number for a failure, with words for the one that has a usual cause.
+pub fn windows_error(error: u32) -> str {
+    if error == 5 { "access is denied (Windows error 5)" } else { "Windows error $error" }
+}
+
+/// What the listener tells, eight bytes each.
+@derive(Copy, Eq, Show)
+pub enum PipeNews {
+    /// A client came, and waits at this port on 127.0.0.1 for whoever says the word.
+    Client { port: u16 },
+    /// Something changed in the folder, or it cannot be watched and a while has passed.
+    Look,
+    /// Waiting for a client failed. The listener goes on with a fresh instance, or ends after the third time in a row.
+    Failed { error: u32 },
+    /// There is no instance for the next client. The listener ends.
+    NoInstance { error: u32 },
+}
+
+pub const PIPE_NEWS_BYTES: u64 = 8
+
+pub fn PipeNews.read(said: [u8]) -> Option<PipeNews> {
+    if said.len() < PIPE_NEWS_BYTES { return .None }
+    let port = said[2].to_u16() << 8 | said[3].to_u16()
+    let error = said[4].to_u32() << 24 | said[5].to_u32() << 16 | said[6].to_u32() << 8 | said[7].to_u32()
+    match said[0] {
+        1 => .Some(.Client { port }),
+        2 => .Some(.Look),
+        3 => .Some(.Failed { error }),
+        4 => .Some(.NoInstance { error }),
+        _ => .None,
+    }
+}
+
+/// `shim/pipe.c`, which is linked on Windows alone: every call sits behind a branch on the system.
+pub shareable extern service PipeShim {
+    priv fn open(@ptr name: [u16], @ptr folder: [u16], mut error: u32) -> u64 = "ic_pipe_open";
+    priv fn claim(listener: u64, @ptr mut owner: [u16]) -> u32 = "ic_pipe_claim";
+    priv fn listen(listener: u64, @ptr word: [u8]) -> u32 = "ic_pipe_listen";
+    priv fn drop(listener: u64) = "ic_pipe_drop";
+    priv fn rest(limit_ms: u32) -> i32 = "ic_pipe_rest";
+}
+
+const NOT_SUPPORTED: u32 = 50
+const NOT_ENOUGH_MEMORY: u32 = 8
+const HELD_BY_ANOTHER: u32 = 0xffff_ffff
+/// The room the shim takes for an account's name.
+const ACCOUNT_UNITS: u64 = 200
+
+pub layer PipeServer.OfWindows: PipeServer needs { PipeShim } {
+    fn open(pipe: str, folder: str) -> u64 fails { PipeRefused } {
+        if !(std.os.target() is .Windows) { fail .Windows { error: NOT_SUPPORTED } }
+        let error = 0u32
+        let listener = PipeShim.open(wide(pipe), wide(folder), mut error)
+        if listener == 0 { fail .Windows { error } }
+        listener
+    }
+    fn claim(listener: u64) fails { PipeRefused } {
+        if !(std.os.target() is .Windows) { fail .Windows { error: NOT_SUPPORTED } }
+        let owner = std.Vec.filled<u16>(ACCOUNT_UNITS, 0)
+        let error = PipeShim.claim(listener, mut owner)
+        if error == HELD_BY_ANOTHER {
+            let size = owner.index_of(0) ?? owner.len()
+            fail .OfAnother { account: std.utf16.utf16_to_utf8_lossy(owner[..size]) }
+        }
+        if error != 0 { fail .Windows { error } }
+    }
+    fn listen(listener: u64, word: [u8; 16]) -> u16 fails { PipeRefused } {
+        if !(std.os.target() is .Windows) { fail .Windows { error: NOT_SUPPORTED } }
+        let port = PipeShim.listen(listener, word)
+        if port == 0 || port > 65535 { fail .Windows { error: NOT_ENOUGH_MEMORY } }
+        port.to_u16()
+    }
+    fn drop(listener: u64) { if std.os.target() is .Windows { PipeShim.drop(listener) } }
+    fn rest(limit: std.time.Duration) -> bool {
+        if !(std.os.target() is .Windows) { return true }
+        let ms = limit.ns / 1_000_000
+        PipeShim.rest(if ms > 3_600_000 { 3_600_000 } else { ms.to_u32() }) != 0
+    }
+}

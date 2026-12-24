@@ -1,0 +1,217 @@
+/// The program's side of the helper: what the screens of this process ask of it, over one connection that remoted makes, checks
+/// and reads (its `service.windows`), and which may go at any moment.
+namespace cast.win.helper
+
+/// The connection, as the screens use it.
+pub shareable service Wire {
+    /// Sends one message to the helper; false when it cannot.
+    fn send(message: str) -> bool;
+    /// Connects if there is a helper to connect to and none was tried a moment ago, and comes back once that is settled.
+    fn reach();
+}
+
+/// What whoever keeps the connection tells of it.
+pub shareable service Link {
+    /// The helper said welcome.
+    fn connected();
+    /// One message of the helper's.
+    fn heard(message: [u8]);
+    /// The connection is over: every screen on the helper opens its capture again, here this time.
+    fn gone(why: str);
+}
+
+/// A duplication asked for.
+priv struct Lease {
+    id: u64
+    bell: cast.win.bell.Bell
+    came: Came = .Nothing
+    /// What the screen has not taken.
+    news: Vec<cast.win.duplicate.News> = []
+    width: u32 = 0
+    height: u32 = 0
+}
+
+priv enum Came {
+    Nothing
+    /// The mirror's handle, which is this process's to close until the screen has it.
+    Mirror(Lent)
+    Refused(str)
+    /// The screen has the mirror.
+    Taken
+}
+
+priv struct Ties {
+    is_connected: bool = false
+    next: u64 = 1
+    leases: Vec<Lease> = []
+}
+
+priv fn untied() -> std.sync.Mutex<Ties> { std.sync.Mutex.new<Ties>(Ties {}) }
+
+/// How many areas a screen that does not look for its news is kept, past which all of it changed.
+priv const MOST_AREAS: u64 = 1024
+/// How much other news it is kept.
+priv const MOST_NEWS: u64 = 256
+
+pub layer Helper.Linked: Helper, Link needs { Wire, cast.win.gpu.Gpus, std.sys.Net, std.Log } {
+    let ties: std.sync.Mutex<Ties> = untied()
+    fn is_there() -> bool { ties.with({ mut t => t.is_connected }) }
+    fn reach() -> bool {
+        if ties.with({ mut t => t.is_connected }) { return true }
+        Wire.reach()
+        ties.with({ mut t => t.is_connected })
+    }
+    fn open(monitor: str, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed } {
+        // Kept before it is asked for: the first areas may come with the answer.
+        let id: Option<u64> = ties.with({ mut t =>
+            if !t.is_connected { return .None }
+            let id: u64 = t.next
+            t.next += 1
+            t.leases.push(Lease { id, bell })
+            .Some(id)
+        })
+        let .Some(asked) = id else { fail cast.win.bell.Failed { why: "the helper went away" } }
+        if !Wire.send(jsonx.encode(ToHelper.Open { id: asked, monitor: monitor.clone() })) {
+            ties.with({ mut t => let _ = t.take(asked) })
+            fail cast.win.bell.Failed { why: "the helper went away" }
+        }
+        asked
+    }
+    fn lent(id: u64) -> Option<Lent> fails { cast.win.bell.Failed } {
+        let came: Came = ties.with({ mut t =>
+            let .Some(i) = t.leases.find_index({ l => l.id == id }) else { return .Refused("the helper went away") }
+            let next: Came = if t.leases[i].came is .Mirror(_) { .Taken } else { t.leases[i].came.clone() }
+            std.mem.replace(mut t.leases[i].came, next)
+        })
+        match came {
+            .Mirror(m) => .Some(m),
+            .Refused(why) => fail cast.win.bell.Failed { why: why.clone() },
+            .Nothing | .Taken => .None,
+        }
+    }
+    fn news(id: u64) -> Vec<cast.win.duplicate.News> {
+        let all: Vec<cast.win.duplicate.News> = []
+        ties.with({ mut t =>
+            if t.leases.find_index({ l => l.id == id }) is .Some(i) { std.mem.swap(mut t.leases[i].news, mut all) }
+        })
+        all
+    }
+    fn close(id: u64) {
+        let (held, is_connected): (Option<Lease>, bool) = ties.with({ mut t => (t.take(id), t.is_connected) })
+        let .Some(l) = held else { return }
+        if l.came is .Mirror(m) { cast.win.gpu.Gpus.close_handle(m.handle) }
+        if is_connected { let _ = Wire.send(jsonx.encode(ToHelper.Close { id })) }
+    }
+    fn input(monitor: str, event: cast.input.InputEvent) -> bool {
+        if !ties.with({ mut t => t.is_connected }) { return false }
+        let .Some(wire) = Input.of(event) else { return true }
+        Wire.send(jsonx.encode(ToHelper.Input { monitor: monitor.clone(), event: wire }))
+    }
+    fn connected() {
+        ties.with({ mut t => t.is_connected = true })
+        std.Log.info("the lock screen and admin prompts helper is connected")
+    }
+    fn heard(message: [u8]) {
+        let read: std.Result<FromHelper, jsonx.Bad> = try jsonx.decode<FromHelper>(message)
+        // What only a newer helper says is nothing to this one.
+        let .Some(said) = read.ok() else { return }
+        let left_over: Option<(u64, u64)> = ties.with({ mut t => t.hear(said) })
+        if left_over is .Some((id, handle)) {
+            // Nobody waits for it any more: the screen gave up on it.
+            cast.win.gpu.Gpus.close_handle(handle)
+            let _ = Wire.send(jsonx.encode(ToHelper.Close { id }))
+            return
+        }
+        ring(ties, .Some(said.id()))
+    }
+    fn gone(why: str) {
+        let was: bool = ties.with({ mut t =>
+            for i in 0..t.leases.len() {
+                if t.leases[i].came is .Nothing { t.leases[i].came = .Refused("the helper went away") }
+                t.leases[i].news.push(.Rebuild)
+            }
+            std.mem.replace(mut t.is_connected, false)
+        })
+        if !was { return }
+        std.Log.warn("the lock screen and admin prompts helper went away ($why); screens capture by themselves")
+        ring(ties, .None)
+    }
+}
+
+/// Wakes the screen that asked for `id`, or every one.
+priv fn ring(ties: std.sync.Mutex<Ties>, id: Option<u64>) needs { std.sys.Net } {
+    let bells: Vec<cast.win.bell.Bell> =
+        ties.with({ mut t => [l.bell for l in t.leases if id is .None || id == .Some(l.id)] })
+    for b in bells { b.ring() }
+}
+
+priv fn Ties.take(mut t: Ties, id: u64) -> Option<Lease> {
+    let .Some(i) = t.leases.find_index({ l => l.id == id }) else { return .None }
+    (try t.leases.swap_remove(i)).ok()
+}
+
+/// Which duplication it is about.
+priv fn FromHelper.id(m: FromHelper) -> u64 {
+    match m {
+        .Opened { id, .. } | .OpenFailed { id, .. } | .Rects { id, .. } | .Rebuild { id } | .Gone { id, .. }
+            | .Fallback { id, .. } | .Cursor { id, .. } | .Status { id, .. } => id,
+    }
+}
+
+/// Puts what the helper said where the screen finds it; a mirror nobody waits for comes back.
+priv fn Ties.hear(mut t: Ties, said: FromHelper) -> Option<(u64, u64)> {
+    let at: Option<u64> = t.leases.find_index({ l => l.id == said.id() })
+    let .Some(i) = at else { return if said is .Opened { id, handle, .. } { .Some((id, handle)) } else { .None } }
+    let news: cast.win.duplicate.News = match said {
+        .Opened { handle, width, height, .. } => {
+            if !(t.leases[i].came is .Nothing) { return .None }
+            t.leases[i].came = .Mirror(Lent { handle, width, height })
+            t.leases[i].width = width
+            t.leases[i].height = height
+            return .None
+        },
+        .OpenFailed { why, .. } => {
+            if t.leases[i].came is .Nothing { t.leases[i].came = .Refused(why.clone()) }
+            return .None
+        },
+        .Rects { rects, .. } => {
+            t.leases[i].add(areas_of(rects, t.leases[i].width, t.leases[i].height))
+            return .None
+        },
+        .Rebuild { .. } => .Rebuild,
+        .Gone { why, .. } => .Gone { why: why.clone() },
+        .Fallback { why, .. } => .Fallback { why: why.clone() },
+        .Cursor { cursor, .. } => .Cursor { cursor: cursor.clone() },
+        .Status { status, .. } => .Status { status: status.clone() },
+    }
+    if t.leases[i].news.len() >= MOST_NEWS { let _ = try t.leases[i].news.remove(0) }
+    t.leases[i].news.push(news)
+    .None
+}
+
+/// The areas the helper names, inside the mirror.
+priv fn areas_of(rects: [Vec<u32>], w: u32, h: u32) -> Vec<cast.geometry.Area> {
+    let all: Vec<cast.geometry.Area> = []
+    for r in rects {
+        if r.len() != 4 { continue }
+        let a: cast.geometry.Area = cast.geometry.Area {
+            x0: r[0], y0: r[1], x1: std.num.min(r[2], w), y1: std.num.min(r[3], h),
+        }
+        if a.x0 < a.x1 && a.y0 < a.y1 { all.push(a) }
+    }
+    all
+}
+
+/// Adds areas to the ones the screen has not looked for yet.
+priv fn Lease.add(mut l: Lease, move areas: Vec<cast.geometry.Area>) {
+    if areas.is_empty() { return }
+    let last: u64 = l.news.len()
+    if last > 0 && l.news[last - 1] is .Rects { areas: before } {
+        let all: Vec<cast.geometry.Area> = before.clone()
+        all.append_cloned(areas)
+        if all.len() > MOST_AREAS { all = [cast.geometry.Area { x0: 0, y0: 0, x1: l.width, y1: l.height }] }
+        l.news[last - 1] = .Rects { areas: all }
+        return
+    }
+    l.news.push(.Rects { areas })
+}

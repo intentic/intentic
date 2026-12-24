@@ -1,0 +1,41 @@
+/// UTF-16 text, the form Windows takes and gives. None of it carries its NUL until `ended` adds one for a call.
+namespace explorer_menu
+
+priv fn wide(text: str) -> Vec<u16> { std.utf16.utf8_to_utf16(text) }
+
+/// `text` with the NUL a call reads up to.
+priv fn ended(text: str) -> Vec<u16> {
+    let out = wide(text)
+    out.push(0)
+    out
+}
+
+/// `units` as text, with U+FFFD for each half of a surrogate pair.
+priv fn shown(units: [u16]) -> str { std.utf16.utf16_to_utf8_lossy(units) }
+
+priv fn is_separator(unit: u16) -> bool { unit == '\\' || unit == '/' }
+
+priv fn contains(text: [u16], unit: u16) -> bool { text.any({ each => each == unit }) }
+
+priv fn push_units(mut to: Vec<u16>, from: [u16]) {
+    for unit in from { to.push(unit) }
+}
+
+priv fn push_text(mut to: Vec<u16>, text: str) { push_units(mut to, wide(text)) }
+
+priv fn push_repeated(mut to: Vec<u16>, unit: u16, times: u64) {
+    for _ in 0..times { to.push(unit) }
+}
+
+/// The texts in `units`, each of which ends with a NUL.
+priv fn split_ended(units: [u16]) -> Vec<str> {
+    let texts: Vec<str> = []
+    let from: u64 = 0
+    for at in 0..units.len() {
+        if units[at] == 0 {
+            texts.push(shown(units[from..at]))
+            from = at + 1
+        }
+    }
+    texts
+}

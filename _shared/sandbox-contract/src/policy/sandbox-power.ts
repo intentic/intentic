@@ -34,7 +34,7 @@ export type SandboxPowerOp =
     | "os-update"
     | "os-rollback"
     | "os-reboot"
-    // It stays off until someone presses its power button; `ic` refuses it to an agent's command (reboot.rs).
+    // It stays off until someone presses its power button; `ic` refuses it to an agent's command (reboot.blood).
     | "os-shutdown"
     | "os-channel";
 

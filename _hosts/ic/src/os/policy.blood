@@ -1,0 +1,291 @@
+/// THE HOST POLICY, AND HOW A SANDBOX CONTAINER RUNS ON INTENTIC OS.
+///
+/// `/usr/lib/intentic-os/os.json` ships the defaults and `/etc/intentic/os.json` holds the owner's own values, which win
+/// key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage" }`. A file that is missing or unreadable
+/// counts as saying nothing, so a machine with neither runs on the defaults.
+///
+/// `isolation` is why this file exists. A sandbox started privileged (the Docker capability) holds the host's root under
+/// runc: a `--privileged` container can mount the host's disks and load kernel modules. In a Kata microVM it gets a
+/// kernel of its own, and the privilege stops at the VM's edge. `container` keeps runc, `vm` puts every sandbox container
+/// in a microVM, and `auto` puts the privileged ones there. The image owns its run line ([[ic.contract]]); all ic does is
+/// add `--runtime=kata` right after `run`, at each place it executes a sandbox's run line (connect, every recreate, the
+/// runner), and never on the tunnel sidecar. A run line a microVM cannot honour (the host's network, PID or IPC
+/// namespace, the Docker socket, a GPU), or a dockerd without the `kata` runtime, is refused before Docker can start it.
+///
+/// [[ic.os.policy.line]] reads a run line, [[ic.os.policy.desktop]] adds what a sandbox needs to draw on this machine's
+/// screen, and [[ic.os.policy.handed]] the devices its owner hands it.
+///
+/// `trusted` in the owner's file names the sandboxes that `auto` and `vm` leave on this machine's own kernel, privileged
+/// or not (`ic os trust <slug>`): a virtual machine cannot share the graphics card or the memory at full speed, and the
+/// owner may want both from a sandbox they would trust with the machine anyway. An image's defaults cannot name one.
+namespace ic.os.policy
+
+/// How sandbox containers run.
+@derive(Copy, Eq, Show)
+pub enum Isolation {
+    /// A microVM for a sandbox started privileged, runc for the rest.
+    Auto,
+    /// A microVM for every sandbox container.
+    Vm,
+    /// runc for every sandbox container.
+    Container,
+}
+
+/// The policy file's word for it.
+pub fn Isolation.word(isolation: Isolation) -> str {
+    match isolation { .Auto => "auto", .Vm => "vm", .Container => "container" }
+}
+
+fn isolation_of(word: str) -> Option<Isolation> {
+    match word {
+        "auto" => .Some(.Auto),
+        "vm" => .Some(.Vm),
+        "container" => .Some(.Container),
+        _ => .None,
+    }
+}
+
+/// What the daily update timer does.
+@derive(Copy, Eq, Show)
+pub enum Updates {
+    /// Downloads a newer image and stages it for the next boot; a reboot into it waits for an approval.
+    Stage,
+    /// Checks nothing.
+    Off,
+}
+
+pub fn Updates.word(updates: Updates) -> str { if updates is .Stage { "stage" } else { "off" } }
+
+/// The host policy, both files laid over the defaults.
+@derive(Copy, Eq, Show)
+pub struct Policy {
+    isolation: Isolation = Isolation.Auto
+    /// Whether first-boot pairing serves its page on the local network.
+    pair_on_lan: bool = false
+    updates: Updates = Updates.Stage
+}
+
+/// The defaults with each layer (its file's name, what it holds) laid over them in order, key by key, and a sentence
+/// pushed to `said` for every value that was not understood. An isolation word nobody knows is `auto`, said, rather than
+/// whatever the layer under it said: a typo in the owner's file must not quietly keep a looser setting.
+pub fn merged(layers: [(str, std.json.Value)], mut said: Vec<str>) -> Policy {
+    let policy = Policy {}
+    for layer in layers {
+        let name: view str = layer.0
+        if !layer.1.is_object() {
+            said.push("$name is not a JSON object; its settings were ignored.")
+            continue
+        }
+        if ic.json.find(layer.1, "/isolation") is .Some(value) {
+            policy.isolation = isolation_of(value.as_str() ?? "") ?? {
+                let got = jsonx.encode(value)
+                said.push("$name: isolation $got is not one of auto, vm or container; using auto.")
+                Isolation.Auto
+            }
+        }
+        if ic.json.find(layer.1, "/pairOnLan") is .Some(value) {
+            if value.as_bool() is .Some(on) {
+                policy.pair_on_lan = on
+            } else {
+                said.push("$name: pairOnLan ${jsonx.encode(value)} is not true or false; kept ${policy.pair_on_lan}.")
+            }
+        }
+        if ic.json.find(layer.1, "/updates") is .Some(value) {
+            match value.as_str() ?? "" {
+                "stage" => policy.updates = .Stage,
+                "off" => policy.updates = .Off,
+                _ => said.push(
+                    "$name: updates ${jsonx.encode(value)} is not stage or off; kept ${policy.updates.word()}.",
+                ),
+            }
+        }
+    }
+    policy
+}
+
+/// Both files as they are on this machine, merged, with what was not understood. A missing file says nothing; one that is
+/// there and is not JSON is said and skipped.
+pub fn read(paths: ic.os.Paths) -> (Policy, Vec<str>) needs { std.sys.Fs } {
+    let layers: Vec<(str, std.json.Value)> = []
+    let said: Vec<str> = []
+    for path in [paths.policy_defaults(), paths.policy_owner()] {
+        let .Some(text) = ic.files.text(path) else { continue }
+        match (try jsonx.decode<std.json.Value>(text)) {
+            .Ok(value) => layers.push((path.clone(), value)),
+            .Err(e) => said.push("$path is not JSON (${e.describe(text)}); its settings were ignored."),
+        }
+    }
+    let policy = merged(layers, mut said)
+    (policy, said)
+}
+
+/// The machine's egress baseline on Intentic OS: the `egress` key of both files, laid over each other in the same order as
+/// the rest of the policy ([[ic.sandbox.egress.policy.baseline_over]] reads each), with a sentence for anything in them
+/// that did not read. `.None` on any other machine, whose baseline is ic's own `~/.intentic/egress.json`.
+pub fn egress(paths: ic.os.Paths) -> Option<(ic.sandbox.egress.policy.Baseline, Vec<str>)>
+    needs { std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    if !ic.files.exists(paths.release()) { return .None }
+    let baseline = ic.sandbox.egress.policy.Baseline {}
+    let said: Vec<str> = []
+    for path in [paths.policy_defaults(), paths.policy_owner()] {
+        let text = match ic.files.read(path) {
+            .Text { text } => text,
+            .Absent => continue,
+            // Read below as no JSON: a fence that cannot read the machine's word is the tightest one rather than none.
+            .Unreadable { .. } => "",
+        }
+        if ic.json.parse(text) is .Some(value) {
+            if ic.json.find(value, "/egress") is .Some(layer) {
+                baseline = ic.sandbox.egress.policy.baseline_over(baseline, path, layer, mut said)
+            }
+        } else {
+            baseline.minimum = .InternetOnly
+            said.push("$path is not JSON; egress is held at internet-only until it reads.")
+        }
+    }
+    .Some((baseline, said))
+}
+
+/// This machine's policy, read once per run, its warnings said once.
+pub fn current() -> Policy needs { ic.Device } fails { ic.Fail } {
+    if ic.os.Once.policy() is .Some(known) { return known }
+    let (policy, said) = read(ic.os.Paths.here())
+    for sentence in said { ic.ui.Screen.warn(sentence) }
+    ic.os.Once.keep_policy(policy)
+    policy
+}
+
+/// The sandboxes the owner's file trusts with this machine's own kernel. A file that does not read trusts none.
+fn trusted(paths: ic.os.Paths) -> Vec<str> needs { std.sys.Fs } {
+    let slugs: Vec<str> = []
+    for one in ic.json.list(ic.os.read_json(paths.policy_owner()) ?? .Null, "/trusted") {
+        if one.as_str() is .Some(slug) { slugs.push(slug.clone()) }
+    }
+    slugs
+}
+
+/// The owner's file with this sandbox trusted, or no longer; every other key as it was.
+fn with_trust(owner: std.json.Value, slug: str, on: bool) -> std.json.Value {
+    let slugs = ic.json.list(owner, "/trusted").filter({ known => known.as_str() != .Some(slug.clone()) })
+    if on { slugs.push(ic.json.str(slug)) }
+    let fields = ic.json.members(owner, "").filter({ field => field.0 != "trusted" })
+    fields.push(("trusted", ic.json.items(slugs)))
+    ic.json.object(move fields)
+}
+
+/// The owner's file as it is. One that is there and cannot be read, or is not JSON, is a failure: writing it anew would
+/// lose what the owner said in it.
+priv fn owners(file: str) -> std.json.Value needs { std.sys.Fs } fails { ic.Fail } {
+    let text = match ic.files.read(file) {
+        .Text { text } => text,
+        .Absent => return ic.json.object([]),
+        .Unreadable { why } => fail ic.Fail { said: "$file could not be read ($why); it was left as it is." },
+    }
+    try { jsonx.decode<std.json.Value>(text)? } catch {
+        e => fail ic.Fail { said: "$file is not JSON (${e.describe(text)}); it was left as it is." },
+    }
+}
+
+/// `ic os trust <slug> [--off]`.
+pub fn trust(slug: str, on: bool) needs { ic.Device } fails { ic.Fail } {
+    if on && ic.os.screen.from_an_agent() {
+        fail ic.Fail { said: "Only the owner, at this machine, can trust a sandbox with it." }
+    }
+    if !ic.sandbox.is_slug(slug) {
+        fail ic.Fail { said: "${ic.sandbox.backup_repo.quoted(slug)} is not a sandbox slug." }
+    }
+    let file = ic.os.Paths.here().policy_owner()
+    let read: Result<std.json.Value, ic.Fail> = .Ok(.Null)
+    ic.os.changing(file, { =>
+        read = try owners(file)
+        if read is .Ok(owner) { .Some("${jsonx.encode(with_trust(owner, slug, on))}\n") } else { .None }
+    })?
+    let _owner = read?
+    ic.ui.Screen.done(if on {
+        "$slug runs on this machine's own kernel once it is made again: ic sandbox rebuild $slug"
+    } else {
+        "$slug runs in a virtual machine again once it is made again, if it has its own Docker: ic sandbox rebuild $slug"
+    })
+}
+
+/// How long dockerd may take to list its runtimes.
+const RUNTIMES_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// Whether `docker info --format '{{json .Runtimes}}'` names a runtime called `kata`.
+pub fn has_kata(runtimes: str) -> bool {
+    let .Some(named) = ic.json.parse(runtimes) else { return false }
+    ic.json.has(named, "/kata")
+}
+
+/// Whether dockerd has the `kata` runtime; false on any failure.
+pub fn kata_available() -> bool needs { ic.docker.Cli } {
+    let ran = try ic.docker.capture_bounded(["info", "--format", "{{json .Runtimes}}"], RUNTIMES_LIMIT)
+    ran is .Ok(said) && said.success() && has_kata(said.stdout)
+}
+
+/// [[kata_available]], asked once per run.
+fn kata_here() -> bool needs { ic.os.Once, ic.docker.Cli } {
+    if ic.os.Once.answered("kata") is .Some(known) { return known }
+    let there = kata_available()
+    ic.os.Once.keep_answer("kata", there)
+    there
+}
+
+/// Which runtime a sandbox's run line gets.
+@derive(Eq, Show)
+pub enum Decision {
+    /// runc, as the line stands: the policy does not ask for a microVM.
+    Runc,
+    /// A Kata microVM: `--runtime=kata` goes in after `run`.
+    Kata,
+    /// The requested microVM cannot be provided.
+    Refuse { why: str },
+}
+
+/// The runtime for one run line under `policy`.
+pub fn vm_runtime(argv: [str], policy: Policy, kata_available: bool) -> Decision {
+    let asks = line.read(argv)
+    let wanted = match policy.isolation {
+        .Container => false,
+        .Vm => true,
+        .Auto => asks.privileged || asks.requires_vm,
+    }
+    if !wanted { return .Runc }
+    if !kata_available { return .Refuse { why: "dockerd has no kata runtime" } }
+    if asks.blockers.len() > 0 { .Refuse { why: asks.blockers[0].clone() } } else { .Kata }
+}
+
+/// The run line with `--runtime=kata` right after its leading `run`; any other line as it is.
+pub fn with_kata(argv: [str]) -> Vec<str> { ic.sandbox.labels.into_run(argv, ["--runtime=kata"]) }
+
+/// A sandbox's run line under the host's runtime and desktop policies. Off Intentic OS nothing changes. What runtime was
+/// decided is said once a run; the desktop socket, and with it the GPU and a browser-sized /dev/shm, is given only where
+/// it can cross the container boundary.
+pub fn sandbox_run(move argv: Vec<str>) -> Vec<str> needs { ic.Device } fails { ic.Fail } {
+    if !ic.os.on_intentic_os() { return argv }
+    let policy = current()?
+    let paths = ic.os.Paths.here()
+    let fenced = !(policy.isolation is .Container)
+    let own_kernel = fenced && line.slug(argv) is .Some(slug) && trusted(paths).contains(slug)
+    // Container isolation needs no question to Docker about its runtimes, but still gets the desktop policy below.
+    let kata = fenced && !own_kernel && kata_here()
+    let first = ic.os.Once.first("isolation")
+    let asked = policy.isolation.word()
+    let run = match if own_kernel { Decision.Runc } else { vm_runtime(argv, policy, kata) } {
+        .Runc if own_kernel => {
+            if first { ic.ui.Screen.note("this sandbox is trusted with this machine's own kernel (ic os trust).") }
+            argv
+        },
+        // The daemon needs mount namespaces, but routine sandboxes do not need to trace other processes.
+        .Runc => if policy.isolation is .Auto { line.without_ptrace(argv) } else { argv },
+        .Kata => {
+            if first { ic.ui.Screen.note("this sandbox runs in a Kata microVM (isolation: $asked).") }
+            with_kata(argv)
+        },
+        .Refuse { why } => fail ic.Fail {
+            said: "This sandbox requires a Kata microVM (isolation: $asked), but $why. Refusing to start it as a host container.",
+        },
+    }
+    handed.mount(desktop.mount(run, paths), paths)
+}

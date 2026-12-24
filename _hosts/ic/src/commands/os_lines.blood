@@ -1,0 +1,440 @@
+namespace ic.commands
+
+/// `ic os`: its commands and arguments, and what the help says of them.
+priv fn os_spec() -> ic.cli.Spec {
+    ic.cli.family("os", """
+        Intentic OS, the Linux that boots straight into Intentic: its image, updates, boot health and first-boot
+        pairing. Exit 3 on any machine that is not Intentic OS
+        """, [
+        os_screen_spec(),
+        os_devices_spec(),
+        ic.cli.command("bar", "The desktop system bar (i3bar JSON stream with click events)", []),
+        ic.cli.command("watch", """
+            Follow the network, the sound, the battery, a staged update and the screen lock: the whole state as one
+            line, then a line each time any of it changes, read on the system's own events (no polling). What the
+            desktop's bar draws
+            """, [
+            ic.cli.flag("json", """
+                One line of JSON per state: {"network","sound","power","updateStaged","lock"}; every human line goes
+                to stderr
+                """),
+        ]),
+        os_lock_spec(),
+        ic.cli.command("trust", """
+            Let a sandbox that has its own Docker run on this machine's own kernel, sharing its graphics card and memory at
+            full speed, instead of in a virtual machine. Such a sandbox can do anything to this machine, so it is the
+            owner's to say, at the machine
+            """, [
+            ic.cli.operand("slug", "The sandbox").must(),
+            ic.cli.flag("off", "Trust it no longer: from its next restart it runs in a virtual machine again"),
+        ]),
+        ic.cli.command("status", """
+            Where this machine stands: edition, version, channel, the booted, staged and rollback images, whether a
+            reboot is needed, this boot's health verdict and the isolation policy
+            """, [
+            ic.cli.flag("json", """
+                One line of JSON (what the machine agent and the desktop app read); every human line goes to stderr
+                """),
+        ]),
+        ic.cli.command("update", """
+            Download the newest OS image of this machine's channel and stage it for the next boot; nothing restarts
+            """, [
+            ic.cli.flag("check", """
+                Only ask whether a newer image is out, and download nothing
+                """).not_with(["apply", "scheduled"]),
+            ic.cli.flag("json", """
+                With --check: one line of JSON, {"available","version","digest"}
+                """).only_with("check"),
+            ic.cli.flag("apply", """
+                Stage it, then reboot into it the orderly way (each running sandbox asked to resume what the reboot
+                cuts)
+                """).not_with(["scheduled"]),
+            ic.cli.flag("scheduled", """
+                The daily timer's run: stage as without it, but with `updates: off` in the policy say so and check
+                nothing
+                """),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns the reboot cuts for you instead of having each sandbox pick them up again once
+                it is back (and withdraw an earlier restart's ask that is still standing)
+                """).only_with("apply"),
+        ]),
+        ic.cli.command("rollback", "Queue the previous OS deployment for the next boot", [
+            ic.cli.flag("apply", "Reboot into it now, the orderly way"),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns the reboot cuts for you (with --apply)
+                """).only_with("apply"),
+        ]),
+        ic.cli.command("channel", """
+            Follow another channel of the same edition (stable, beta), staged for the next boot
+            """, [
+            ic.cli.operand("name", "The channel: the image tag to follow, e.g. stable or beta").must(),
+        ]),
+        ic.cli.command("reboot", """
+            Reboot the orderly way: each running sandbox asked to resume what the reboot cuts, which sandboxes run
+            recorded for the next boot's health check, then systemd's reboot
+            """, [
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns the reboot cuts for you instead of having each sandbox pick them up again
+                """),
+        ]),
+        ic.cli.command("shutdown", """
+            Turn the machine off the same orderly way; only its power button starts it again. Refused to an agent's
+            command
+            """, [
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns the shutdown cuts for you instead of having each sandbox pick them up at the
+                next start
+                """),
+        ]),
+        ic.cli.command("record", """
+            Record which sandboxes run now, for the next boot's health check (the shutdown unit runs this)
+            """, []),
+        ic.cli.command("health", """
+            This boot's health verdict: docker answers and every sandbox recorded as running answers again. Exit 0
+            healthy, 1 not (greenboot's required check)
+            """, [
+            ic.cli.option("wait", """
+                How long to wait for everything to answer, in seconds
+                """).called("SECONDS").of(.Unsigned { lo: 0, hi: std.u64.MAX }).or("600"),
+        ]),
+        ic.cli.command("pair", """
+            Pair with a setup code on the console, or on the LAN page when pairOnLan is enabled
+            """, [
+            ic.cli.option("port", """
+                The port the local page is served on (when 80 cannot be had, 8080 is tried)
+                """).of(.Signed { lo: 0, hi: 65535 }).or("80"),
+            ic.cli.flag("no_lan", "Serve no page on the local network; take the code on the console only"),
+            ic.cli.flag("no_console", "Use only the LAN page (requires pairOnLan)"),
+        ]),
+        os_network_spec(),
+        os_sound_spec(),
+        os_power_spec(),
+        os_display_spec(),
+        os_keyboard_spec(),
+        os_pointer_spec(),
+        os_clock_spec(),
+        os_drives_spec(),
+        os_recovery_spec(),
+        ic.cli.command("nvidia", """
+            The NVIDIA image's driver: which driver each NVIDIA card runs on, and the one step at a restart its
+            signing key may need from a person at the keyboard
+            """, [
+            ic.cli.flag("json", """
+                One line of JSON: {"image","version","cards":[{"address","driver"}],"key","secureBoot","password"};
+                every human line goes to stderr
+                """),
+        ]),
+    ])
+}
+
+/// `ic os recovery`: its commands and arguments, and what the help says of them.
+priv fn os_recovery_spec() -> ic.cli.Spec {
+    ic.cli.family("recovery", """
+        The encrypted disk's recovery key, kept until the owner says it is written down, and the boot menu's password
+        """, [
+        ic.cli.command("show", "Show the saved disk key and boot menu password (requires root on a server)", [
+            ic.cli.flag("json", """
+                One line of JSON: {"recoveryKeys":[{"volume","uuid","key"}],"createdAt","acknowledged","bootMenu"}
+                """),
+        ]),
+        ic.cli.command("acknowledge", """
+            The owner has written the recovery key down: overwrite and delete the copy this machine keeps
+            """, []),
+    ])
+}
+
+/// `ic os network`: its commands and arguments, and what the help says of them.
+priv fn os_network_spec() -> ic.cli.Spec {
+    ic.cli.family("network", "How this machine is online, and the Wi-Fi it joins", [
+        ic.cli.command("status", """
+            Whether this machine is online, and how: {"connected","kind","name","signal"}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        os_wifi_spec(),
+    ])
+}
+
+/// `ic os network wifi`: its commands and arguments, and what the help says of them.
+priv fn os_wifi_spec() -> ic.cli.Spec {
+    ic.cli.family("wifi", """
+        Wi-Fi: the networks in reach, joining and forgetting one, turning it on and off
+        """, [
+        ic.cli.command("list", "Scan, then list the networks in reach, strongest first", [
+            ic.cli.flag("json", """
+                One line of JSON: {"adapter","enabled","networks":[{"ssid","signal","secured","known","active"}]}
+                """),
+        ]),
+        ic.cli.command("connect", """
+            Join a network. A known one rejoins with its saved password; a new one that needs a password takes it from
+            stdin with --password-stdin, or a hidden prompt at a terminal, never from the command line. Exit 5 when it
+            needs a password it was not given, or refused the one given
+            """, [
+            ic.cli.operand("ssid", "The network's name").must(),
+            ic.cli.flag("password_stdin", "Read the password from stdin (its first line)"),
+        ]),
+        ic.cli.command("forget", "Forget a network, so this machine no longer joins it by itself", [
+            ic.cli.operand("ssid", "The network's name").must(),
+        ]),
+        ic.cli.command("on", "Turn Wi-Fi on", []),
+        ic.cli.command("off", "Turn Wi-Fi off", []),
+    ])
+}
+
+/// `ic os sound`: its commands and arguments, and what the help says of them.
+priv fn os_sound_spec() -> ic.cli.Spec {
+    ic.cli.family("sound", "The volume, mute, which speaker or headphones play and which microphone hears", [
+        ic.cli.command("status", """
+            The volume, whether it is muted, and where sound plays: {"volume","muted","output"}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("set", "Set the volume (0-100), mute or unmute what plays now", [
+            ic.cli.option("volume", "The volume, 0 to 100").of(.Signed { lo: 0, hi: 100 }),
+            ic.cli.flag("mute", "").not_with(["unmute"]),
+            ic.cli.flag("unmute", ""),
+            ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
+        ]),
+        ic.cli.command("outputs", """
+            Every speaker, headphone and screen that plays sound: {"outputs":[{"id","name","default"}]}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("output", "Play on this output from now on (its id from `ic os sound outputs`)", [
+            ic.cli.operand("id", "The output's id").must().of(.Signed { lo: 0, hi: 4294967295 }),
+        ]),
+        ic.cli.command("inputs", """
+            Every microphone, and the level of the one in use: {"volume","muted","inputs":[{"id","name","default"}]}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("input", "Hear through this microphone from now on (its id from `ic os sound inputs`)", [
+            ic.cli.operand("id", "The microphone's id").must().of(.Signed { lo: 0, hi: 4294967295 }),
+        ]),
+        ic.cli.command("set-input", "Set the level (0-100) of the microphone in use, mute or unmute it", [
+            ic.cli.option("volume", "The level, 0 to 100").of(.Signed { lo: 0, hi: 100 }),
+            ic.cli.flag("mute", "").not_with(["unmute"]),
+            ic.cli.flag("unmute", ""),
+            ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
+        ]),
+    ])
+}
+
+/// `ic os power`: its commands and arguments, and what the help says of them.
+priv fn os_power_spec() -> ic.cli.Spec {
+    ic.cli.family("power", "The battery: whether there is one, how full it is, and whether it charges", [
+        ic.cli.command("status", """
+            Whether this machine has a battery, how full it is and whether it charges:
+            {"battery","percent","charging"}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+    ])
+}
+
+/// `ic os display`: its commands and arguments, and what the help says of them.
+priv fn os_display_spec() -> ic.cli.Spec {
+    ic.cli.family("display", """
+        The screens: resolution and size (desktop edition; exit 4 on the server edition)
+        """, [
+        ic.cli.command("list", """
+            Every screen: its name, make and model, whether it is on, its mode, the modes it offers, its scale
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("set", "Set a screen's mode and/or scale, now and at every start", [
+            ic.cli.operand("output", """
+                The screen, by its connector name from `ic os display list` (HDMI-A-1, eDP-1)
+                """).must(),
+            ic.cli.option("mode", """
+                The mode, as WIDTHxHEIGHT@HZ (1920x1080@60); the rate may be left out for the fastest
+                """),
+            ic.cli.option("scale", """
+                How much bigger everything is drawn: 1 is actual size, 2 twice as big (0.5 to 4)
+                """).of(.Real),
+        ]),
+    ])
+}
+
+/// `ic os pointer`: its commands and arguments, and what the help says of them.
+priv fn os_pointer_spec() -> ic.cli.Spec {
+    ic.cli.family("pointer", """
+        The touchpad and the mouse: speed, scrolling, tap to click (desktop edition; exit 4 on the server edition)
+        """, [
+        ic.cli.command("status", """
+            The touchpad and the mouse plugged in, and how each moves:
+            {"touchpad":{"tap","naturalScroll","speed"}|null, "mouse":{"naturalScroll","speed"}|null}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("set", "Change one of them, now and at every start", [
+            ic.cli.operand("device", "Which: touchpad or mouse").must().one_of(["touchpad", "mouse"]),
+            ic.cli.option("tap", "Whether a tap on the touchpad clicks").one_of(["on", "off"]),
+            ic.cli.option("natural_scroll", """
+                Whether the page follows the fingers instead of the wheel
+                """).one_of(["on", "off"]),
+            ic.cli.option("speed", """
+                How fast the pointer moves, -100 to 100; 0 is the device's own speed
+                """).of(.Signed { lo: -100, hi: 100 }).with_dashes(),
+            ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
+        ]),
+    ])
+}
+
+/// `ic os clock`: its commands and arguments, and what the help says of them.
+priv fn os_clock_spec() -> ic.cli.Spec {
+    ic.cli.family("clock", "The time zone this machine shows its time in", [
+        ic.cli.command("status", """
+            The time zone, and whether the clock is set from the network: {"timezone","synced"}
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("zones", "Every time zone this machine knows", [
+            ic.cli.flag("json", "One line of JSON: {\"zones\":[\"Africa/Abidjan\",…]}"),
+        ]),
+        ic.cli.command("set-timezone", "Show the time in this zone from now on", [
+            ic.cli.operand("zone", "The zone, by its tz database name (Europe/Warsaw)").must(),
+        ]),
+    ])
+}
+
+/// `ic os keyboard`: its commands and arguments, and what the help says of them.
+priv fn os_keyboard_spec() -> ic.cli.Spec {
+    ic.cli.family("keyboard", "The keyboard layout (desktop edition; exit 4 on the server edition)", [
+        ic.cli.command("status", "The layout in use: {\"layout\",\"variant\",\"name\"}", [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("layouts", "Every layout this machine knows, with its variants", [
+            ic.cli.flag("json", """
+                One line of JSON: {"layouts":[{"layout","name","variants":[{"variant","name"}]}]}
+                """),
+        ]),
+        ic.cli.command("set", "Use a layout (and variant), now and at every start", [
+            ic.cli.operand("layout", "The layout, as xkb names it (us, de, fr, pl)").must(),
+            ic.cli.option("variant", "One of its variants (nodeadkeys, intl, dvorak)"),
+        ]),
+    ])
+}
+
+/// `ic os drives`: its commands and arguments, and what the help says of them.
+priv fn os_drives_spec() -> ic.cli.Spec {
+    ic.cli.family("drives", "USB drives and memory cards: list them, copy one into a sandbox, eject it", [
+        ic.cli.command("list", "The USB drives and memory cards plugged in (never the machine's own disks)", [
+            ic.cli.flag("json", """
+                One line of JSON:
+                {"drives":[{"device","label","size","filesystem","mountedAt","readOnly","model","kind"}]}
+                """),
+        ]),
+        ic.cli.command("files", """
+            One folder of a drive (its top, or --path), folders first, at most 5,000 entries. Opens the drive
+            read-only when it is not open and leaves it open; eject closes it
+            """, [
+            ic.cli.operand("device", "The drive, as `ic os drives list` names it (/dev/sdb1)").must(),
+            ic.cli.option("path", "A folder on the drive, from its top (DCIM/100CANON)"),
+            ic.cli.flag("json", """
+                One line of JSON:
+                {"device","mountedAt","path","entries":[{"name","kind","size","modified","hidden"}],"truncated"}
+                """),
+        ]),
+        ic.cli.command("import", """
+            Copy what is on a drive into a sandbox's /work/Imports/<label>-<date>/ (or --path), opening it read-only
+            first. Exit 6, with nothing copied, when it would not fit
+            """, [
+            ic.cli.operand("device", "The drive, as `ic os drives list` names it (/dev/sdb1)").must(),
+            ic.cli.option("to", "The sandbox to copy into, by its slug or its name").must(),
+            ic.cli.option("path", "A folder inside the sandbox's /work to copy into instead (Photos/2026)"),
+            ic.cli.option("from", """
+                Copy only this folder or file on the drive, from its top (DCIM/100CANON), into the folder under its
+                own name (or <name>-2 when that is taken there)
+                """),
+            ic.cli.flag("json", """
+                Progress as {"progress":{"bytes","total"}} lines, then the result as the last line of JSON
+                """),
+        ]),
+        ic.cli.command("eject", "Close a drive and power it off, so it can be pulled out", [
+            ic.cli.operand("device", "The drive, as `ic os drives list` names it (/dev/sdb1)").must(),
+        ]),
+    ])
+}
+
+/// `ic os screen`: its commands and arguments, and what the help says of them.
+priv fn os_screen_spec() -> ic.cli.Spec {
+    ic.cli.family("screen", """
+        Let sandboxes show labelled windows on the owner's screen (desktop edition, Linux only)
+        """, [
+        ic.cli.command("serve", """
+            Serve restricted Wayland sockets for running sandboxes; started inside the sway session
+            """, []),
+        ic.cli.command("status", """
+            Whether the screen service is available, and for every sandbox whether it may draw and has a socket
+            """, [
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("allow", """
+            Let a sandbox show windows on this computer's screen again, each in an amber frame (every one may unless
+            denied)
+            """, [
+            ic.cli.operand("slug", "The sandbox, by its slug").must(),
+            ic.cli.flag("trusted", """
+                Its windows act as your own apps: they open focused, may go fullscreen and have no amber frame. Only
+                the owner grants this; a command an agent started is refused. Without it, a trusted sandbox goes back
+                to the frame
+                """),
+        ]),
+        ic.cli.command("deny", "Stop a sandbox showing windows here; any it has open are closed", [
+            ic.cli.operand("slug", "The sandbox, by its slug").must(),
+        ]),
+    ])
+}
+
+/// `ic os devices`: its commands and arguments, and what the help says of them.
+priv fn os_devices_spec() -> ic.cli.Spec {
+    ic.cli.family("devices", """
+        Hand a sandbox this computer's game controllers or its hardware virtualization (Linux only; either edition)
+        """, [
+        ic.cli.command("serve", """
+            Keep every sandbox granted game controllers supplied with the ones plugged in; root, run by
+            intentic-input.service
+            """, []),
+        ic.cli.command("status", """
+            Whether this computer can give each device now, and for every sandbox which it is granted
+            """, [
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("allow", """
+            Grant a sandbox a device, from its next recreate on. Only the owner grants these; a command an agent
+            started is refused
+            """, [
+            ic.cli.operand("slug", "The sandbox, by its slug").must(),
+            ic.cli.flag("controllers", "The gamepads and joysticks plugged in, never a keyboard or mouse"),
+            ic.cli.flag("kvm", """
+                The processor's hardware virtualization (/dev/kvm), for virtual machines at full speed
+                """),
+        ])
+            .grouped(ic.cli.Group { id: "power", members: ["controllers", "kvm"], required: true, several: true }),
+        ic.cli.command("deny", """
+            Take a device grant away (both without a flag): controllers at once, virtualization at the next recreate
+            """, [
+            ic.cli.operand("slug", "The sandbox, by its slug").must(),
+            ic.cli.flag("controllers", ""),
+            ic.cli.flag("kvm", ""),
+        ]),
+    ])
+}
+
+/// `ic os lock`: its commands and arguments, and what the help says of them.
+priv fn os_lock_spec() -> ic.cli.Spec {
+    ic.cli.family("lock", "The optional screen PIN and automatic screen lock", [
+        ic.cli.command("status", "", [
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("set-pin", "Read a new PIN (4 to 12 digits) from standard input", []),
+        ic.cli.command("off", "Turn the screen lock off and forget the PIN", []),
+        ic.cli.command("check", """
+            Read a PIN from standard input and exit 0 when it is the screen PIN: what the lock screen's PAM asks
+            """, []),
+        ic.cli.command("idle", "Lock after this many minutes without activity (1 to 240)", [
+            ic.cli.operand("minutes", "").must().of(.Signed { lo: 0, hi: 65535 }),
+        ]),
+    ])
+}

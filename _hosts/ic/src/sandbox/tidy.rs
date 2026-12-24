@@ -13,7 +13,7 @@ use crate::sandbox::side::{self, Adoption, Keeper, Side};
 use crate::sandbox::superseded::{self, Swept};
 use crate::sandbox::{backup, container_of, live_slugs, mirror, now_ms, parked_of, trash};
 use crate::ui;
-use crate::util::{bail, Result};
+use crate::util::{bail, Fail, Result};
 
 /* Reclaim unused images/builds/pins under sandbox locks; never directly delete volumes. Archive stale/report-only records for 90 days.
  * The releases updates leave with no tag go by a rule of their own (superseded.rs).
@@ -313,28 +313,40 @@ fn archive_dir() -> std::path::PathBuf {
 
 /// Move a record (and its pre-swap copy) into the archive, dated now: its modified time is when it was archived,
 /// which is what the archive's 90 days and a gone sandbox's backups count from (a rename alone keeps the time the
-/// record was last written, which can be long before its sandbox went).
-fn archive_record(slug: &str) {
-    let archive = archive_dir();
-    let _ = std::fs::create_dir_all(&archive);
-    let name = format!("sandbox-{slug}.channel");
-    let target = archive.join(&name);
-    if std::fs::rename(record::record_path(slug), &target).is_ok() {
-        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&target) {
+/// record was last written, which can be long before its sandbox went). True when the record moved.
+fn archive_record(slug: &str) -> bool {
+    let _ = std::fs::create_dir_all(archive_dir());
+    let target = archived(slug);
+    let moved = |from: &Path, to: &Path| {
+        if std::fs::rename(from, to).is_err() {
+            return false;
+        }
+        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(to) {
             let _ = file.set_modified(std::time::SystemTime::now());
         }
-    }
-    let _ = std::fs::rename(
-        record::before_path(slug),
-        archive.join(format!("{name}.before")),
+        true
+    };
+    let went = moved(&record::record_path(slug), &target);
+    moved(
+        &record::before_path(slug),
+        &target.with_extension("channel.before"),
     );
+    went
+}
+
+/// Where a gone sandbox's record is kept.
+fn archived(slug: &str) -> std::path::PathBuf {
+    archive_dir().join(format!("sandbox-{slug}.channel"))
 }
 
 /// What one tidy found and did, for the person and for `--json`.
 #[derive(Default)]
 struct Tally {
     images: Vec<String>,
+    /// The sandboxes another ic run holds.
     busy: Vec<String>,
+    /// The sandboxes something could not be told about, and what.
+    untold: Vec<(String, String)>,
     adopted: Vec<(String, Adoption)>,
     dangling: usize,
     superseded: Swept,
@@ -350,6 +362,36 @@ struct Tally {
     build_cache: BuildCache,
     /// Bytes of ic's own files nothing reads any more: downloads another way overtook, spools of runs that died.
     spent_files: u64,
+}
+
+impl Tally {
+    fn left_busy(&mut self, slug: &str) {
+        if !self.busy.iter().any(|one| one == slug) {
+            self.busy.push(slug.to_string());
+        }
+    }
+
+    fn left_untold(&mut self, slug: &str, why: &str) {
+        if !self.untold.iter().any(|(one, _)| one == slug) {
+            let first = why.lines().next().unwrap_or_default().trim();
+            self.untold.push((slug.to_string(), first.to_string()));
+        }
+    }
+}
+
+/// The sandboxes docker names on this computer as the run began.
+struct Known {
+    live: Vec<String>,
+    trashed: Vec<String>,
+    /// Of the trash, those whose recovery window is over, for a dry run: a real one has deleted them by the time it
+    /// looks at what they leave behind.
+    overdue: Vec<String>,
+}
+
+impl Known {
+    fn has(&self, slug: &str) -> bool {
+        self.live.iter().chain(&self.trashed).any(|one| one == slug)
+    }
 }
 
 /// What the build cache step did, or in a dry run would do.
@@ -370,6 +412,19 @@ impl Default for BuildCache {
 /// `ic sandbox tidy [--dry-run] [--json] [--auto]`. Unattended (`--auto`, or no terminal: the machine agent's daily
 /// round, or `ic sandbox fix --auto`'s repair) it also moves unclaimed volumes into the trash.
 pub fn run(dry_run: bool, as_json: bool, auto: bool) -> Result<()> {
+    let unattended = auto || !crate::tty::have_tty();
+    let (tally, purged) = tidied(dry_run, unattended)?;
+    if as_json {
+        // allow(terminal-output): the --json answer, one line the machine agent's daily tidy reads.
+        println!("{}", report(&tally, dry_run, &purged));
+        return Ok(());
+    }
+    say(&tally, dry_run, &purged, unattended);
+    Ok(())
+}
+
+/// The run itself: what was found and done, and the removed sandboxes whose recovery window was over.
+fn tidied(dry_run: bool, unattended: bool) -> Result<(Tally, Vec<String>)> {
     docker::require_daemon()?;
     // The copies a move between engines left on the other engine, once their days are up (engine/moves.rs): they sit
     // where this tidy's own listing never looks, so they are named to the move's own cleanup instead.
@@ -395,14 +450,20 @@ pub fn run(dry_run: bool, as_json: bool, auto: bool) -> Result<()> {
             }
         }
     }
-    let unattended = auto || !crate::tty::have_tty();
     let Some(live) = live_slugs() else {
         bail!("{}", nothing_listed("sandboxes"));
     };
-    let trashed: Vec<String> = trash::list().into_iter().map(|entry| entry.slug).collect();
-    // The trash's own overdue entries go first, as every other verb that touches sandboxes does.
-    let purged = if dry_run { Vec::new() } else { trash::sweep() };
-    let known = |slug: &str| live.iter().any(|l| l == slug) || trashed.iter().any(|t| t == slug);
+    let Some(trashed) = trashed_now(&live) else {
+        bail!("{}", nothing_listed("removed sandboxes"));
+    };
+    // The trash's own overdue entries go first, as every other verb that touches sandboxes does. Nothing brings those
+    // back, so a dry run names them before anything else.
+    let purged = if dry_run { overdue() } else { trash::sweep() };
+    let known = Known {
+        live,
+        trashed,
+        overdue: if dry_run { purged.clone() } else { Vec::new() },
+    };
 
     // A listing docker would not give is a failure, never an empty machine: read as empty, it reported "nothing to
     // clear" while the snapshotter was failing, and hid the volumes it should have named.
@@ -418,180 +479,321 @@ pub fn run(dry_run: bool, as_json: bool, auto: bool) -> Result<()> {
     let Some(networks) = docker::try_capture(&["network", "ls", "--format", "{{.Name}}"]) else {
         bail!("{}", nothing_listed("networks"));
     };
-    let here = side::here();
     let mut tally = Tally::default();
+    let keepers = images(&mut tally, &listing, &known, dry_run);
+    tally.dangling = dangling_builds(dry_run);
+    // After the pins and the builds above, which hold the releases they were made on.
+    tally.superseded = superseded::sweep(dry_run, &known.live);
+    // After the images, whose removal can leave cache that backed them private, and so prunable.
+    tally.build_cache = build_cache(dry_run);
+    // An image fetched ahead that Docker got another way or no setup came for, the downloads of earlier engines, and the
+    // layers an apply was reading when it was killed.
+    tally.spent_files = crate::image_cache::sweep(dry_run)
+        + crate::engine::sweep_cache(dry_run)
+        + crate::sandbox::live_apply::spool::sweep(&intentic_home(), dry_run);
+    records(&mut tally, &keepers, &known, dry_run);
+    archive(&mut tally, dry_run);
+    unclaimed(&mut tally, &volumes, &networks, &known, unattended, dry_run);
+    backups(&mut tally, &known, dry_run);
+    Ok((tally, purged))
+}
 
-    /* IMAGES, per sandbox. */
-    let mut images: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+/// The sandboxes in the trash; None when docker would not list its markers. A trash that reads as empty makes every
+/// sandbox in it one that is gone, and takes the images a restore starts it from.
+fn trashed_now(live: &[String]) -> Option<Vec<String>> {
+    Some(
+        trash::listed(live)?
+            .into_iter()
+            .map(|entry| entry.slug)
+            .collect(),
+    )
+}
+
+/// The sandboxes in the trash whose recovery window is over.
+fn overdue() -> Vec<String> {
+    let now = trash::now_secs();
+    trash::list()
+        .into_iter()
+        .filter(|entry| entry.expired(now))
+        .map(|entry| entry.slug)
+        .collect()
+}
+
+/// The sandbox's lock, for as long as something of it is decided and removed: a swap in flight is about to name the
+/// very build that looks unused. None, and noted, when another ic run holds it.
+fn locked(tally: &mut Tally, slug: &str) -> Option<lock::Held> {
+    match lock::hold(slug, Wait::Skip) {
+        Ok(Some(held)) => return Some(held),
+        Ok(None) => tally.left_busy(slug),
+        Err(err) => tally.left_untold(slug, &err.0),
+    }
+    None
+}
+
+/// Whether no container and no trash entry stands for the sandbox now, asked under its lock: the listing this run began
+/// with is minutes old by the time its things are looked at, and a setup, a restore or a removal ran in between.
+fn still_gone(slug: &str) -> Result<bool> {
+    let Some(live) = live_slugs() else {
+        bail!("docker could not list the sandboxes");
+    };
+    if live.iter().any(|one| one == slug) {
+        return Ok(false);
+    }
+    let Some(trashed) = trashed_now(&live) else {
+        bail!("docker could not list the removed sandboxes");
+    };
+    Ok(!trashed.iter().any(|one| one == slug))
+}
+
+/// Who keeps a sandbox docker names. One in the trash is asked of the container it was stopped in, which has another
+/// name there: read as nobody's, another side's removed sandbox would lose what a restore on that side goes back to.
+fn keeper_of(slug: &str, known: &Known) -> Keeper {
+    if known.live.iter().any(|one| one == slug) || !known.has(slug) {
+        return side::keeper(slug);
+    }
+    let stamp = side::stamp_of(&format!("{}{slug}", trash::TRASH_PREFIX));
+    side::keeper_from(&[stamp], &side::here())
+}
+
+/// Removes the images of ours nothing can use, one sandbox at a time. Answers who keeps each sandbox it asked about.
+///
+/// Which of the other side's images are still of use is in that side's record, not this one's: its own tidy decides
+/// (side.rs), unless it has fallen silent and this run adopts the sandbox. A sandbox docker would not say the side of is
+/// left alone too: deleting needs a yes, never a guess.
+fn images(
+    tally: &mut Tally,
+    listing: &str,
+    known: &Known,
+    dry_run: bool,
+) -> HashMap<String, Keeper> {
+    let mut by_sandbox: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for line in listing.lines() {
-        let Some((reference, short_id)) = line.split_once(' ') else {
+        let Some((reference, _)) = line.split_once(' ') else {
             continue;
         };
-        if let Some((slug, _pin)) = owner_of(reference) {
-            images
+        if let Some((slug, _)) = owner_of(reference) {
+            by_sandbox
                 .entry(slug)
                 .or_default()
-                .push((reference.to_string(), short_id.to_string()));
+                .push(reference.to_string());
         }
     }
     let mut keepers: HashMap<String, Keeper> = HashMap::new();
-    for (slug, references) in &images {
-        let gone = !known(slug);
-        if !gone {
-            // Which of the other side's images are still of use is in that side's record, not this one's: its own
-            // tidy decides (side.rs), unless it has fallen silent and this run adopts the sandbox. A sandbox docker
-            // would not say the side of is left alone too: deleting needs a yes, never a guess.
-            let keeper = match side::keeper(slug) {
-                Keeper::Elsewhere(side) => match side::lease(slug, &side) {
-                    Some(adoption) => {
-                        tally.adopted.push((slug.clone(), adoption));
-                        Keeper::Here
-                    }
-                    None => Keeper::Elsewhere(side),
-                },
-                keeper => keeper,
-            };
+    for (slug, references) in &by_sandbox {
+        if known.has(slug) {
+            let mut keeper = keeper_of(slug, known);
+            if let Keeper::Elsewhere(side) = &keeper {
+                if let Some(adoption) = side::lease(slug, side) {
+                    tally.adopted.push((slug.clone(), adoption));
+                    keeper = Keeper::Here;
+                }
+            }
             keepers.insert(slug.clone(), keeper.clone());
             if keeper != Keeper::Here {
                 continue;
             }
         }
-        // What is in use is decided, and the images removed, while this run holds the sandbox's lock: a swap in flight
-        // is about to name the very build that looks unused (2026-10-05: tidy took no lock).
-        let _held = if dry_run {
-            None
-        } else {
-            match lock::hold(slug, Wait::Skip) {
-                Ok(Some(held)) => Some(held),
-                _ => {
-                    tally.busy.push(slug.clone());
-                    continue;
-                }
-            }
-        };
-        let removable: Vec<&String> = if gone {
-            references.iter().map(|(reference, _)| reference).collect()
-        } else {
-            let mut used_ids: Vec<String> = [container_of(slug), parked_of(slug)]
-                .iter()
-                .filter_map(|container| docker::inspect(container, "{{.Image}}"))
-                .collect();
-            let mut named: Vec<String> = Vec::new();
-            // The build a live apply put into one of them is in use as much as the one it was created from.
-            for applied in crate::sandbox::live_apply::applied::kept(slug) {
-                used_ids.push(applied.image_id);
-                named.push(applied.image);
-            }
-            // The record on the sandbox's own volume too: an adopted sandbox's rollback pins are named in its
-            // keeper's record.
-            for rec in [
-                record::read(slug).ok(),
-                record::read_before(slug).ok().flatten(),
-                mirror::volume_record(slug),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                named.extend(rec.targets().iter().flat_map(Pin::images));
-                named.extend(rec.staged.clone());
-                named.extend(rec.current.clone());
-            }
-            references
-                .iter()
-                .filter(|(reference, short_id)| {
-                    let id = docker::image_id(reference).unwrap_or_else(|| short_id.clone());
-                    !in_use(reference, &id, &used_ids, &named)
-                })
-                .map(|(reference, _)| reference)
-                .collect()
-        };
-        for reference in removable {
-            // Never -f: an image a container still uses is refused, which is the right answer for anything missed.
-            if dry_run || docker::ok(&["rmi", reference]) {
-                tally.images.push(reference.clone());
-            }
+        if dry_run {
+            drop_images(tally, slug, references, known, true);
+        } else if let Some(_held) = locked(tally, slug) {
+            drop_images(tally, slug, references, known, false);
         }
     }
+    keepers
+}
 
-    /* OVERLAY BUILDS LEFT DANGLING: a rebuild retags, and the build before it keeps only its label. */
-    tally.dangling = dangling_builds(dry_run);
+fn drop_images(tally: &mut Tally, slug: &str, references: &[String], known: &Known, dry_run: bool) {
+    let removable = match unneeded(slug, references, known) {
+        Ok(removable) => removable,
+        Err(err) => return tally.left_untold(slug, &err.0),
+    };
+    for reference in removable {
+        // Never -f: an image a container still uses is refused, which is the right answer for anything missed.
+        if dry_run || docker::ok(&["rmi", &reference]) {
+            tally.images.push(reference);
+        }
+    }
+}
 
-    /* RELEASES UPDATES LEFT BEHIND: after the pins and the builds above, which hold the releases they were made on. */
-    tally.superseded = superseded::sweep(dry_run, &live);
+/// Which of a sandbox's images nothing can use. Of a sandbox that is gone, all of them; of one that is here, those that
+/// none of its containers runs and none of its records names. Fails when any of that could not be told: a pin is the
+/// only way back to the version before an update, and it looks just as unused when its record was not read.
+fn unneeded(slug: &str, references: &[String], known: &Known) -> Result<Vec<String>> {
+    if !known.has(slug) {
+        return Ok(if still_gone(slug)? {
+            references.to_vec()
+        } else {
+            Vec::new()
+        });
+    }
+    let mut containers = vec![container_of(slug), parked_of(slug)];
+    if !known.overdue.iter().any(|one| one == slug) {
+        containers.push(format!("{}{slug}", trash::TRASH_PREFIX));
+    }
+    let mut used: Vec<String> = Vec::new();
+    let mut holder: Option<String> = None;
+    for container in containers {
+        let Some(image) = docker::container_read(&container, "{{.Image}}").map_err(Fail)? else {
+            continue;
+        };
+        used.push(image.trim().to_string());
+        holder.get_or_insert(container);
+    }
+    let mut named: Vec<String> = Vec::new();
+    // The build a live apply put into one of them is in use as much as the one it was created from.
+    for applied in crate::sandbox::live_apply::applied::kept(slug)? {
+        used.push(applied.image_id);
+        named.push(applied.image);
+    }
+    let mut written = vec![record::read(slug)?];
+    written.extend(record::read_before(slug)?);
+    // The record on the sandbox's own volume too: an adopted sandbox's pins are named in its keeper's record.
+    if let Some(container) = &holder {
+        written.extend(mirror::volume_record(container)?);
+    }
+    for record in written {
+        named.extend(record.targets().iter().flat_map(Pin::images));
+        named.extend(record.staged);
+        named.extend(record.current);
+    }
+    Ok(references
+        .iter()
+        .filter(|reference| {
+            // Asked now, since a rebuild may have moved the tag; one docker names no image for is left as it is.
+            docker::image_id(reference)
+                .is_some_and(|id| !in_use(reference, id.trim(), &used, &named))
+        })
+        .cloned()
+        .collect())
+}
 
-    /* BUILD CACHE no build has used in a week, then the least recently used above the cap: after the images, whose
-     * removal can leave cache that backed them private, and so prunable. */
-    tally.build_cache = build_cache(dry_run);
-
-    /* FILES OF OUR OWN nothing reads any more: an image fetched ahead that Docker got another way or no setup came for, the
-     * downloads of earlier engines, and the layers an apply was reading when it was killed. */
-    tally.spent_files = crate::image_cache::sweep(dry_run)
-        + crate::engine::sweep_cache(dry_run)
-        + crate::sandbox::live_apply::spool::sweep(&intentic_home(), dry_run);
-
-    /* RECORDS. */
-    if let Ok(entries) = std::fs::read_dir(intentic_home()) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            let Some(slug) = name
-                .strip_prefix("sandbox-")
-                .and_then(|rest| rest.strip_suffix(".channel"))
-            else {
+/// Archives the records of sandboxes that are gone, and those of another side's sandboxes that hold nothing but a report
+/// key an older listing made. A record from before records named their side says from now on whose sandbox it describes,
+/// so a run with Docker down no longer reads the other side's sandbox as one of its own (fix/mod.rs, own_records).
+///
+/// A record that is there but does not read is left as it is: it may name the only way back to an earlier version.
+fn records(tally: &mut Tally, keepers: &HashMap<String, Keeper>, known: &Known, dry_run: bool) {
+    for slug in recorded_here() {
+        let slug = slug.as_str();
+        if !known.has(slug) {
+            if dry_run {
+                tally.records.push(slug.to_string());
+                continue;
+            }
+            let Some(_held) = locked(tally, slug) else {
                 continue;
             };
-            let record = record::read(slug).unwrap_or_default();
-            let archive = if !known(slug) {
-                true
-            } else {
-                // Another side's sandbox, of which this home holds only a report key an older listing made.
-                report_only(&record)
-                    && matches!(
-                        keepers
-                            .get(slug)
-                            .cloned()
-                            .unwrap_or_else(|| side::keeper(slug)),
-                        Keeper::Elsewhere(_)
-                    )
-            };
-            if archive {
+            match still_gone(slug) {
+                Ok(gone) => {
+                    if gone && archive_record(slug) {
+                        tally.records.push(slug.to_string());
+                    }
+                }
+                Err(err) => tally.left_untold(slug, &err.0),
+            }
+            continue;
+        }
+        let record = match record::read(slug) {
+            Ok(record) => record,
+            Err(err) => {
+                tally.left_untold(slug, &err.0);
+                continue;
+            }
+        };
+        let bare = report_only(&record);
+        if !bare && record.side.is_some() {
+            continue;
+        }
+        let whose = keepers
+            .get(slug)
+            .cloned()
+            .unwrap_or_else(|| keeper_of(slug, known));
+        let elsewhere = bare && matches!(whose, Keeper::Elsewhere(_));
+        if dry_run {
+            if elsewhere {
                 tally.records.push(slug.to_string());
-                if !dry_run {
-                    archive_record(slug);
-                }
-            } else if record.side.is_none() && !dry_run {
-                // A record from before records named their side says from now on whose sandbox it describes: this
-                // side's, or the side that keeps it, so a run with Docker down no longer reads the other side's
-                // sandbox as one of its own (fix/mod.rs, own_records). One docker cannot place is left as it is.
-                let owner = match side::keeper(slug) {
-                    Keeper::Here => Some(here.wire()),
-                    Keeper::Elsewhere(keeper) => Some(keeper.wire()),
-                    Keeper::Unknown => None,
-                };
-                if owner.is_some() {
-                    let _ = record::write_file(
-                        &record::record_path(slug),
-                        &ChannelRecord {
-                            side: owner,
-                            ..record
-                        },
-                    );
-                }
             }
+            continue;
+        }
+        if !elsewhere && (record.side.is_some() || whose == Keeper::Unknown) {
+            continue;
+        }
+        let Some(_held) = locked(tally, slug) else {
+            continue;
+        };
+        // Read again: the run that held the lock a moment ago may have written it.
+        let Ok(record) = record::read(slug) else {
+            continue;
+        };
+        if elsewhere {
+            if report_only(&record) && archive_record(slug) {
+                tally.records.push(slug.to_string());
+            }
+        } else if record.side.is_none() {
+            // The side docker names, not the one that looks after it for now: a keeper that has gone silent may be back.
+            let side = match keeper_of(slug, known) {
+                Keeper::Here => side::here().wire(),
+                Keeper::Elsewhere(side) => side.wire(),
+                Keeper::Unknown => continue,
+            };
+            let _ = record::write_file(
+                &record::record_path(slug),
+                &ChannelRecord {
+                    side: Some(side),
+                    ..record
+                },
+            );
         }
     }
-    if let Ok(entries) = std::fs::read_dir(archive_dir()) {
-        let now = now_ms();
-        for entry in entries.flatten() {
-            if modified_ms(&entry.path()).is_some_and(|at| archive_expired(at, now)) {
-                tally.records_pruned += 1;
-                if !dry_run {
-                    let _ = std::fs::remove_file(entry.path());
-                }
-            }
-        }
-    }
+}
 
-    /* VOLUMES AND NETWORKS nothing claims. */
+/// Every sandbox this home holds a record of, whoever's it is and whether or not it reads.
+fn recorded_here() -> Vec<String> {
+    let mut slugs: Vec<String> = std::fs::read_dir(intentic_home())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            name.strip_prefix("sandbox-")?
+                .strip_suffix(".channel")
+                .map(str::to_string)
+        })
+        .collect();
+    slugs.sort();
+    slugs
+}
+
+fn archive(tally: &mut Tally, dry_run: bool) {
+    let now = now_ms();
+    for entry in std::fs::read_dir(archive_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().to_string();
+        // A real run has just put a newer record in its place.
+        let replaced = |slug: &String| name.starts_with(&format!("sandbox-{slug}.channel"));
+        if dry_run && tally.records.iter().any(replaced) {
+            continue;
+        }
+        if modified_ms(&entry.path()).is_some_and(|at| archive_expired(at, now))
+            && (dry_run || std::fs::remove_file(entry.path()).is_ok())
+        {
+            tally.records_pruned += 1;
+        }
+    }
+}
+
+/// Volumes and networks nothing claims: named, and in an unattended run the volumes this side made go into the trash.
+fn unclaimed(
+    tally: &mut Tally,
+    volumes: &str,
+    networks: &str,
+    known: &Known,
+    unattended: bool,
+    dry_run: bool,
+) {
     let volume_rows: Vec<(String, String)> = volumes
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -606,44 +808,37 @@ pub fn run(dry_run: bool, as_json: bool, auto: bool) -> Result<()> {
         .filter(|line| !line.is_empty())
         .map(str::to_string)
         .collect();
-    for orphan in orphans(&volume_rows, &network_rows, &known) {
+    let here = side::here();
+    for orphan in orphans(&volume_rows, &network_rows, &|slug| known.has(slug)) {
+        let slug = orphan.slug.as_str();
         tally.orphan_volumes.extend(orphan.volumes.iter().cloned());
         tally.orphan_networks.extend(orphan.network.iter().cloned());
-        let recorded = record::record_path(&orphan.slug).exists();
+        // A record a real run would have archived by now claims nothing in a dry one either.
+        let recorded =
+            record::record_path(slug).exists() && !tally.records.iter().any(|one| one == slug);
         match orphan_fate(&orphan, recorded, &here) {
             OrphanFate::Trash if unattended => {
                 if dry_run {
-                    tally.trashed_sets.push(orphan.slug.clone());
+                    tally.trashed_sets.push(slug.to_string());
                     continue;
                 }
-                let Ok(Some(_held)) = lock::hold(&orphan.slug, Wait::Skip) else {
-                    tally.busy.push(orphan.slug.clone());
+                let Some(_held) = locked(tally, slug) else {
                     continue;
                 };
-                // Looked at once more: a setup that made its volumes a moment ago has a container by now. Only docker's own
-                // "no such container" lets the volumes go; an engine that did not answer leaves them for the next sweep.
-                if !docker::container_absent(&container_of(&orphan.slug)) {
-                    continue;
-                }
-                if trash::adopt_orphan(&orphan.slug) {
-                    tally.trashed_sets.push(orphan.slug.clone());
+                // Looked at once more: a setup that made its volumes a moment ago has a container by now.
+                match still_gone(slug) {
+                    Ok(gone) => {
+                        if gone && trash::adopt_orphan(slug) {
+                            tally.trashed_sets.push(slug.to_string());
+                        }
+                    }
+                    Err(err) => tally.left_untold(slug, &err.0),
                 }
             }
-            OrphanFate::OtherSide(side) => tally.other_sides.push((orphan.slug.clone(), side)),
+            OrphanFate::OtherSide(side) => tally.other_sides.push((slug.to_string(), side)),
             _ => {}
         }
     }
-
-    /* BACKUPS this side holds. */
-    backups(dry_run, &known, &mut tally);
-
-    if as_json {
-        // allow(terminal-output): the --json answer, one line the machine agent's daily tidy reads.
-        println!("{}", report(&tally, dry_run, &purged));
-        return Ok(());
-    }
-    say(&tally, dry_run, &purged, unattended);
-    Ok(())
 }
 
 /// Remove the overlay builds a rebuild left dangling, by the label every build ic makes carries (identity.rs), and
@@ -974,8 +1169,9 @@ fn build_cache_row(cache: &BuildCache, dry_run: bool) -> Option<(ui::Tone, Strin
     }
 }
 
-/// Decide, and in a real run carry out, the fate of every sandbox's backups this side holds; every decision is logged.
-fn backups(dry_run: bool, known: &dyn Fn(&str) -> bool, tally: &mut Tally) {
+/// Decides, and in a real run carries out, the fate of every sandbox's backups this side holds; every decision is logged.
+/// A real run decides under the sandbox's lock, so that what it saw is what it acts on.
+fn backups(tally: &mut Tally, known: &Known, dry_run: bool) {
     let held = backup::held_here();
     if held.is_empty() {
         return;
@@ -986,105 +1182,110 @@ fn backups(dry_run: bool, known: &dyn Fn(&str) -> bool, tally: &mut Tally) {
             log.line(line);
         }
     };
-    let trashed: Vec<String> = trash::list().into_iter().map(|entry| entry.slug).collect();
-    let now = now_ms();
     for slug in held {
-        let presences = [
-            docker::container_presence(&container_of(&slug)),
-            docker::container_presence(&parked_of(&slug)),
-        ];
-        let live = presences.iter().any(docker::Presence::exists);
-        // A container docker did not answer about may be the live sandbox: whose the backup is stays unknown, and kept.
-        let standing = if !live
-            && presences
-                .iter()
-                .any(|presence| presence.unknown().is_some())
-        {
-            Standing::Unknown
-        } else if live {
-            match side::keeper(&slug) {
-                Keeper::Here => Standing::Ours,
-                Keeper::Unknown => Standing::Unknown,
-                // A keeper fallen silent is adopted here, and this side's backup may be the freshest there is.
-                Keeper::Elsewhere(keeper) => match side::lease(&slug, &keeper) {
-                    Some(_) => Standing::Ours,
-                    None => Standing::Theirs(keeper),
-                },
-            }
-        } else if trashed.contains(&slug) {
-            Standing::Trashed
-        } else if known(&slug) || record::record_path(&slug).exists() {
-            Standing::Unknown
-        } else {
-            Standing::Gone
-        };
-        let keepers_last = match &standing {
-            Standing::Theirs(_) => backup::last_said(&slug),
-            _ => None,
-        };
-        let archived_at = modified_ms(&archive_dir().join(format!("sandbox-{slug}.channel")));
-        let fate = backup_fate(
-            &standing,
-            backup::last_here(&slug),
-            keepers_last,
-            archived_at,
-            now,
-        );
-        let (BackupFate::Keep(why) | BackupFate::Remove(why)) = &fate;
-        note(&format!(
-            "backups of {slug}: {} — {why}",
-            if matches!(fate, BackupFate::Remove(_)) {
-                if dry_run {
-                    "would remove"
-                } else {
-                    "remove"
-                }
-            } else {
-                "keep"
-            }
-        ));
-        let BackupFate::Remove(why) = fate else {
-            // One kept is one backup (backup.rs `forget_script`): a repository of older ones is trimmed to its newest.
-            if dry_run {
-                continue;
-            }
-            let Ok(Some(_held)) = lock::hold(&slug, Wait::Skip) else {
-                tally.busy.push(slug.clone());
-                continue;
-            };
-            if let Some(freed) = backup::trim_to_one(&slug) {
-                note(&format!(
-                    "backups of {slug}: trimmed to the newest, {:.1} GB given back",
-                    freed as f64 / 1e9
-                ));
-                tally.trimmed.push((slug.clone(), freed));
-            }
-            continue;
-        };
         if dry_run {
-            tally.backups.push((slug.clone(), why, 0));
+            // A real run has moved what this sandbox left behind into the trash by now, from where it may come back.
+            if tally.trashed_sets.contains(&slug) {
+                note(&format!(
+                    "backups of {slug}: keep — its volumes would be in the trash"
+                ));
+                continue;
+            }
+            match decided(&slug, known).1 {
+                BackupFate::Keep(why) => note(&format!("backups of {slug}: keep — {why}")),
+                BackupFate::Remove(why) => {
+                    note(&format!("backups of {slug}: would remove — {why}"));
+                    tally.backups.push((slug, why, 0));
+                }
+            }
             continue;
         }
-        let Ok(Some(_held)) = lock::hold(&slug, Wait::Skip) else {
-            tally.busy.push(slug.clone());
+        let Some(_held) = locked(tally, &slug) else {
+            note(&format!(
+                "backups of {slug}: left for the next tidy, their lock could not be taken"
+            ));
             continue;
         };
-        match backup::discard(&slug) {
-            Ok(bytes) => {
-                // The last copy of a sandbox gone for good takes its at-rest key with it (at_rest.rs). A live one keeps it.
-                if standing == Standing::Gone {
-                    crate::sandbox::at_rest::forget(&crate::sandbox::at_rest::sandbox_key(&slug));
+        let (standing, fate) = decided(&slug, known);
+        match fate {
+            BackupFate::Keep(why) => {
+                note(&format!("backups of {slug}: keep — {why}"));
+                // One kept is one backup (backup.rs `forget_script`): a repository of older ones is trimmed to its newest.
+                if let Some(freed) = backup::trim_to_one(&slug) {
+                    note(&format!(
+                        "backups of {slug}: trimmed to the newest, {:.1} GB given back",
+                        freed as f64 / 1e9
+                    ));
+                    tally.trimmed.push((slug, freed));
                 }
-                tally.backups.push((slug.clone(), why, bytes))
             }
-            Err(failed) => note(&format!("backups of {slug}: could not remove — {failed}")),
+            BackupFate::Remove(why) => {
+                note(&format!("backups of {slug}: remove — {why}"));
+                match backup::discard(&slug) {
+                    Ok(bytes) => {
+                        // The last copy of a sandbox gone for good takes its at-rest key with it (at_rest.rs). A live one keeps it.
+                        if standing == Standing::Gone {
+                            crate::sandbox::at_rest::forget(&crate::sandbox::at_rest::sandbox_key(
+                                &slug,
+                            ));
+                        }
+                        tally.backups.push((slug, why, bytes));
+                    }
+                    Err(failed) => note(&format!("backups of {slug}: could not remove — {failed}")),
+                }
+            }
         }
+    }
+}
+
+fn decided(slug: &str, known: &Known) -> (Standing, BackupFate) {
+    let standing = standing_of(slug, known);
+    let keepers_last = match &standing {
+        Standing::Theirs(_) => backup::last_said(slug),
+        _ => None,
+    };
+    let fate = backup_fate(
+        &standing,
+        backup::last_here(slug),
+        keepers_last,
+        modified_ms(&archived(slug)),
+        now_ms(),
+    );
+    (standing, fate)
+}
+
+/// Where the sandbox stands now. A container docker did not answer about may be the live sandbox: whose the backup is
+/// stays unknown, and kept.
+fn standing_of(slug: &str, known: &Known) -> Standing {
+    let seen = [
+        docker::container_presence(&container_of(slug)),
+        docker::container_presence(&parked_of(slug)),
+    ];
+    if seen.iter().any(docker::Presence::exists) {
+        return match side::keeper(slug) {
+            Keeper::Here => Standing::Ours,
+            Keeper::Unknown => Standing::Unknown,
+            // A keeper fallen silent is adopted here, and this side's backup may be the freshest there is.
+            Keeper::Elsewhere(keeper) => match side::lease(slug, &keeper) {
+                Some(_) => Standing::Ours,
+                None => Standing::Theirs(keeper),
+            },
+        };
+    }
+    if seen.iter().any(|one| one.unknown().is_some()) {
+        return Standing::Unknown;
+    }
+    match trashed_now(&known.live) {
+        None => Standing::Unknown,
+        Some(trashed) if trashed.iter().any(|one| one == slug) => Standing::Trashed,
+        Some(_) if known.has(slug) || record::record_path(slug).exists() => Standing::Unknown,
+        Some(_) => Standing::Gone,
     }
 }
 
 /// The `--json` answer. Pure over what was found.
 fn report(tally: &Tally, dry_run: bool, purged: &[String]) -> Value {
-    json!({
+    let mut said = json!({
         "dryRun": dry_run,
         "images": tally.images,
         "skippedBusy": tally.busy,
@@ -1113,7 +1314,15 @@ fn report(tally: &Tally, dry_run: bool, purged: &[String]) -> Value {
         "otherSidesVolumes": tally.other_sides.iter().map(|(slug, side)| json!({ "slug": slug, "side": side.wire() })).collect::<Vec<Value>>(),
         "backups": tally.backups.iter().map(|(slug, why, bytes)| json!({ "slug": slug, "reason": why, "bytes": bytes })).collect::<Vec<Value>>(),
         "trimmedBackups": tally.trimmed.iter().map(|(slug, bytes)| json!({ "slug": slug, "bytes": bytes })).collect::<Vec<Value>>(),
-    })
+    });
+    if !tally.untold.is_empty() {
+        said["skippedUnknown"] = tally
+            .untold
+            .iter()
+            .map(|(slug, why)| json!({ "slug": slug, "reason": why }))
+            .collect();
+    }
+    said
 }
 
 /// The stop for a listing Docker would not give: never read as an empty device.
@@ -1196,7 +1405,8 @@ fn say(tally: &Tally, dry_run: bool, purged: &[String], unattended: bool) {
             ui::Tone::Ok,
             "removed sandboxes",
             format!(
-                "deleted {} whose recovery window ran out: {}",
+                "{} {} whose recovery window ran out: {}",
+                if dry_run { "would delete" } else { "deleted" },
                 plural(purged.len(), "sandbox"),
                 purged.join(", ")
             ),
@@ -1247,6 +1457,13 @@ fn say(tally: &Tally, dry_run: bool, purged: &[String], unattended: bool) {
             ),
         ));
     }
+    for (slug, why) in &tally.untold {
+        rows.push(ui::Item::new(
+            ui::Tone::Skip,
+            slug.clone(),
+            format!("left for the next tidy: {why}"),
+        ));
+    }
     for (slug, adoption) in &tally.adopted {
         rows.push(ui::Item::new(
             ui::Tone::Skip,
@@ -1294,6 +1511,8 @@ fn say(tally: &Tally, dry_run: bool, purged: &[String], unattended: bool) {
     }
 }
 
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

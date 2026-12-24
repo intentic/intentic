@@ -1,0 +1,76 @@
+namespace terminals.procs
+
+priv fn process(pid: i32, name: str, parent: i32, group: i32, session: i32) -> Process {
+    Process { pid, name: name.clone(), state: 'S', parent, group, session }
+}
+
+test "a stat line reads with spaces and parentheses in the name" {
+    let line: str = "4242 (tmux: server (1)) S 1 4242 4242 0 -1 4194560 1006 0 0 0 3 1 0 0 20 0 1 0 1234 8000000 900 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 3 0 0 0 0 0\n"
+    assert parse_stat(line) == .Some(process(4242, "tmux: server (1)", 1, 4242, 4242))
+    let assert .Some(zombie) = parse_stat("77 (sleep) Z 70 77 70 34817 77 4228108 0 0")
+    assert zombie.state == 'Z' && zombie.parent == 70 && zombie.session == 70
+    assert !zombie.is_alive()
+    for line in ["", "12 (cut", "12 (x) S 1 2", "x (y) S 1 2 3", ") 1 (", "12 (x)"] { assert parse_stat(line) == .None }
+}
+
+test "a process whose name was cut in the middle of a character is there" {
+    // The Rust version reads the line as text and leaves such a process out, so a closed terminal does not end it.
+    let line: Vec<u8> = std.bytes.of_str("77 (przegl")
+    for byte in [0xc4u8, 0x85, 0x64, 0xc5] { line.push(byte) }
+    for byte in std.bytes.of_str(") S 70 77 70 34817 77") { line.push(byte) }
+    let assert .Some(cut) = parse_stat(line)
+    assert cut.name == "przegląd\u{fffd}"
+    assert something_in_front(line) == false
+}
+
+test "a shell runs something while its terminal belongs to another group" {
+    assert something_in_front("70 (ba) sh) S 1 70 70 34817 77 4228108 0")
+    assert !something_in_front("70 (bash) S 1 70 70 34817 70 4228108 0")
+    // No terminal at all, and a line cut short.
+    assert !something_in_front("70 (bash) S 1 70 70 0 -1 4228108 0")
+    assert !something_in_front("70 (bash) S 1 70")
+}
+
+/// A terminal's session 100: the shell (100), `make` in front (200) running a compiler (201) and a worker that made a
+/// group of its own (210) with a child (211), a daemon `make` started that left with a setsid (220, and its child 221),
+/// a background job (300), a dev server whose launcher exited (310, now init's), and a zombie of the group (202). 400 is
+/// another terminal's.
+priv fn terminal() -> Vec<Process> {
+    let zombie: Process = process(202, "cc", 200, 200, 100)
+    zombie.state = 'Z'
+    [
+        process(1, "init", 0, 1, 1), process(100, "bash", 50, 100, 100), process(200, "make", 100, 200, 100),
+        process(201, "cc", 200, 200, 100), zombie, process(210, "worker", 200, 210, 100),
+        process(211, "worker-child", 210, 210, 100), process(220, "daemon", 200, 220, 220),
+        process(221, "daemon-child", 220, 220, 220), process(300, "sleep", 100, 300, 100),
+        process(310, "node", 1, 309, 100), process(400, "bash", 50, 400, 400),
+    ]
+}
+
+test "a force quit takes the group and what it started in the session and spares the shell" {
+    let none: Vec<i32> = []
+    assert force_quit_targets(terminal(), 100, 200) == [200, 201, 210, 211]
+    // A background job is its own group, and started nothing.
+    assert force_quit_targets(terminal(), 100, 300) == [300]
+    assert force_quit_targets(terminal(), 100, 999) == none
+}
+
+test "a closed terminal ends its whole session and nothing outside it" {
+    assert session_members(terminal(), 100) == [100, 200, 201, 210, 211, 300, 310]
+    assert session_members(terminal(), 400) == [400]
+}
+
+test "this process reads from /proc as it is" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host } {
+        let me: i32 = std.sys.Process.pid().to_i32()
+        let assert .Some(own) = parse_stat(std.sys.Fs.read("/proc/self/stat")?)
+        let found: bool = false
+        for process in table() {
+            if process.pid == me {
+                found = process.is_alive() && process.session == own.session && process.group == own.group
+            }
+        }
+        assert found && own.pid == me
+    }
+}

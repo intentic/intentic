@@ -1,0 +1,269 @@
+/// One sandbox carried to the other engine, and put back when that fails.
+namespace ic.engine.moves
+
+/// How long a container may take to stop, start or be made.
+const CONTAINER_LIMIT: std.time.Duration = std.time.seconds(120)
+
+/// How often a long silent step says that the move is alive.
+const SILENT_BEAT: std.time.Duration = std.time.seconds(60)
+
+/// Carries `sandbox` to the other engine and brings it up there. `carry` is what was done so far, for [[undo]]: each
+/// step stands in it, and in the journal, before it is taken, so it may name one that never happened.
+fn move_one(sandbox: Sandbox, ends: Ends, mut carry: Carried, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let slug = sandbox.slug.clone()
+    log.section("moving $slug")
+    let images = sandbox.images.clone()
+    images.append_move(set_aside(sandbox, ends.source, mut carry)?)
+    let missing: Vec<str> = [image.clone() for image in images if !same_image(ends.source, ends.target, image)]
+    if missing.len() > 0 {
+        say(slug, "image", [("images", ic.json.strings(missing))])
+        carry_images(ends, missing, slug, log)?
+        for image in missing {
+            if !same_image(ends.source, ends.target, image) {
+                fail ic.Fail { said: "$image did not arrive whole on the other engine." }
+            }
+        }
+    }
+    for (volume, docker_data) in sandbox.volumes { carry_volume(sandbox, volume, docker_data, ends, mut carry, log)? }
+    bring_up(sandbox, ends.target, ends.to, mut carry)?
+}
+
+/// Stops a sandbox and everything beside it, under their `.moved` names. The files of what is beside it (an SSH key the
+/// deploy target was given lives in its container, not on a volume) go across as images of themselves: the answer.
+fn set_aside(sandbox: Sandbox, source: ic.docker.Target, mut carry: Carried) -> Vec<str> needs { ic.Device } fails { ic.Fail } {
+    if (try ic.record.read(sandbox.slug)) is .Ok(record) { carry.record = .Some(ic.record.serialize(record)) }
+    stop_and_rename(sandbox.container, sandbox.inspect, source, mut carry)?
+    for beside in sandbox.companions { stop_and_rename(beside.name, beside.inspect, source, mut carry)? }
+    let images: Vec<str> = []
+    for beside in sandbox.companions {
+        let image = "intentic-moved-${beside.name}:${ic.util.now_ms()}"
+        carry.committed.push(image.clone())
+        keep_progress(carry)?
+        run_on(source, ["commit", "${beside.name}${ic.sandbox.MOVED_SUFFIX}", "$image"], std.time.seconds(600))?
+        images.push(image)
+    }
+    images
+}
+
+/// Makes the sandbox, and what was beside it, on `target` out of what was carried there. What ran runs again.
+fn bring_up(sandbox: Sandbox, target: ic.docker.Target, to: Place, mut carry: Carried) needs { ic.Device } fails { ic.Fail } {
+    let slug = sandbox.slug.clone()
+    // The sandbox's network, then a stopped placeholder the reshape makes the sandbox from.
+    ensure_network_on(target, slug)?
+    free_name(target, to, slug, sandbox.container, mut carry)?
+    free_name(target, to, slug, ic.sandbox.parked_of(slug), mut carry)?
+    if store_to_make(target, slug) is .Some(store) {
+        note_made(slug, to, store, false)?
+        carry.created_volumes.push(store)
+        keep_progress(carry)?
+    }
+    let placeholder = placeholder_args(sandbox.inspect, sandbox.given, sandbox.container, sandbox.images[0])
+    run_on(target, placeholder, CONTAINER_LIMIT)?
+
+    say(slug, "starting", [])
+    let key = mounted_key_file(sandbox.inspect)?
+    match beating(SILENT_BEAT, { => try come_up(target, slug, key) }) {
+        .Ok(_) => (),
+        .Err(e) => fail ic.Fail { said: "the sandbox did not come up on ${to.name()}: ${e.said}" },
+    }
+    heartbeat()
+
+    // What lived beside it, as it was.
+    for i in 0..sandbox.companions.len() {
+        let beside = sandbox.companions[i].clone()
+        free_name(target, to, slug, beside.name, mut carry)?
+        run_on(target, clone_args(beside.inspect, beside.name, carry.committed[i]), CONTAINER_LIMIT)?
+        if carry.running.contains(beside.name) { run_on(target, ["start", "${beside.name}"], CONTAINER_LIMIT)? }
+    }
+    // A sandbox somebody had stopped stays stopped.
+    if !carry.running.contains(sandbox.container) {
+        stop_on(target, slug)?
+    }
+    say(slug, "moved", [])
+}
+
+/// Stops a container and gives it its `.moved` name.
+priv fn stop_and_rename(name: str, inspect: std.json.Value, source: ic.docker.Target, mut carry: Carried) needs { ic.Device } fails { ic.Fail } {
+    let moved = "$name${ic.sandbox.MOVED_SUFFIX}"
+    if ic.json.flag(inspect, "/State/Running") == .Some(true) { carry.running.push(name.clone()) }
+    carry.renamed.push((name.clone(), moved.clone()))
+    keep_progress(carry)?
+    say(carry.slug, "stopping", [("container", ic.json.str(name))])
+    run_on(source, ["stop", "-t", "60", "$name"], CONTAINER_LIMIT)?
+    let _ = removed_on(source, ["rm", "-f", "$moved"])
+    run_on(source, ["rename", "$name", "$moved"], ic.docker.READ_LIMIT)?
+}
+
+/// One volume copied, and checked against the original.
+priv fn carry_volume(
+    sandbox: Sandbox, volume: str, docker_data: bool, ends: Ends, mut carry: Carried, log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    let slug = sandbox.slug.clone()
+    let helper = sandbox.images[0].clone()
+    prepare_volume(ends, slug, volume, helper, mut carry)?
+    let total = beating(SILENT_BEAT, { => volume_bytes(ends.source, volume, helper) }) ?? 0
+    say(slug, "volume", [("volume", ic.json.str(volume)), ("total", ic.json.num(total))])
+    let cargo = Cargo { volume: volume.clone(), docker_data, helper: helper.clone(), slug, total }
+    copy_volume(ends, cargo, log)?
+    let theirs = beating(SILENT_BEAT, { => try manifest(ends.source, volume, helper, docker_data) })?
+    let ours = beating(SILENT_BEAT, { => try manifest(ends.target, volume, helper, docker_data) })?
+    if theirs != ours {
+        fail ic.Fail {
+            said: "the copy of $volume does not match the original (${theirs.files} files there, ${ours.files} here).",
+        }
+    }
+    log.line("$volume: ${ours.files} files match")
+    carry.volumes.push(volume.clone())
+    keep_progress(carry)?
+}
+
+/// Writes a container down as made on the target, where nobody has the name but a move that was cut off.
+priv fn free_name(target: ic.docker.Target, to: Place, slug: str, name: str, mut carry: Carried)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let ours = made_by_a_move(load_journal(), slug, to.id(), name)
+    match presence_on(target, ["container", "inspect", "$name"]) {
+        .Absent => (),
+        .Exists if ours => run_on(target, ["rm", "-f", "$name"], ic.docker.READ_LIMIT)?,
+        .Exists => fail ic.Fail { said: "a container named $name is on ${to.name()} already, and no earlier move left it there — remove or rename it, then try again." },
+        .Unknown { why } => fail ic.Fail { said: "${to.name()} does not say whether it has a container named $name: $why" },
+    }
+    note_made(slug, to, name, true)?
+    carry.created_containers.push(name.clone())
+    keep_progress(carry)?
+}
+
+/// Makes the sandbox on `on` from its placeholder there, by the flow every recreate goes through. `key` is the file of
+/// the at-rest key that it had.
+pub fn come_up(on: ic.docker.Target, slug: str, key: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let vars = arriving(key)?
+    let before = ic.docker.Route.target()
+    ic.docker.Route.adopt(on)
+    let done = provide { std.sys.Env.Fixed(vars) } {
+        try ic.sandbox.recreate.run(.Reshape { ask: ic.shape.Ask {} }, .Some(slug.clone()), .Skip)
+    }
+    ic.docker.Route.adopt(before)
+    done?
+}
+
+/// This run's variables for a sandbox that arrives: without a probation, since it has nothing on this engine to go back
+/// to, and with its at-rest key. Its placeholder binds nothing, so the recreate finds none mounted there, and takes the
+/// one the operator names; a key the operator named for this run stands.
+fn arriving(key: Option<str>) -> std.sys.EnvMap needs { std.sys.Env } fails { ic.Fail } {
+    let vars = std.sys.Env.snapshot()
+    try {
+        vars = vars.set("IC_PROBATION_SECONDS", "0")?
+        let named = vars.get(ic.sandbox.at_rest.HOST_FILE_ENV) ?? ""
+        if key is .Some(path) && named.len() == 0 { vars = vars.set(ic.sandbox.at_rest.HOST_FILE_ENV, path)? }
+    } catch { std.Malformed { .. } => fail ic.Fail { said: "the at-rest key's path cannot be an environment variable" } }
+    vars
+}
+
+/// Stops the sandbox on `on`.
+priv fn stop_on(on: ic.docker.Target, slug: str) needs { ic.Device } fails { ic.Fail } {
+    let before = ic.docker.Route.target()
+    ic.docker.Route.adopt(on)
+    let done = try ic.sandbox.power.run(.Stop, .Some(slug.clone()))
+    ic.docker.Route.adopt(before)
+    done?
+}
+
+/// How far a sandbox came back.
+@derive(Eq, Show)
+struct Undone {
+    /// Every container has its own name again, so the sandbox is found by it. Until then the move is not over: its entry
+    /// says which names are missing, and the next ic tries again.
+    named: bool = true
+    /// What was not put back, a sentence each.
+    left: Vec<str> = []
+}
+
+/// Puts a sandbox back as it was on the source: what the target got is removed, and the source's own take their names
+/// back and run again if they ran. Without a `target` (it does not answer) nothing is removed there, and what the move
+/// made stays written down as [[Made]].
+fn undo(
+    carry: Carried, source: ic.docker.Target, target: Option<ic.docker.Target>, to: Place, log: ic.logfile.Log,
+) -> Undone needs { ic.Device } {
+    log.section("undoing ${carry.slug}")
+    let undone = Undone {}
+    let runs_there = if target is .Some(on) { remove_made(carry, on, to, log) } else { false }
+    for (name, moved) in carry.renamed {
+        match (try give_back(source, name, moved)) {
+            .Ok(true) => log.line("gave $name its name back"),
+            .Ok(false) => (),
+            .Err(e) => {
+                undone.named = false
+                undone.left.push("could not give $name its name back: ${e.said}")
+            },
+        }
+    }
+    for name in carry.running {
+        // Two of one sandbox would write the same conversations and answer at the same address.
+        if runs_there {
+            undone.left.push("did not start $name again: its copy on ${to.name()} would not go and may still run")
+        } else if (try run_on(source, ["start", "$name"], CONTAINER_LIMIT)) is .Err(e) {
+            undone.left.push("could not start $name again: ${e.said}")
+        }
+    }
+    for image in carry.committed { let _ = removed_on(source, ["image", "rm", "$image"]) }
+    if carry.record is .Some(record) { let _ = try ic.record.write(carry.slug, ic.record.parse(record)) }
+    for problem in undone.left {
+        log.line(problem)
+        ic.ui.Screen.warn(problem)
+    }
+    if undone.left.is_empty() { ic.ui.Screen.note("${carry.slug} is back as it was.") }
+    undone
+}
+
+/// Gives a container its own name back, when the move got as far as taking it: one still under its own name was never
+/// set aside, and is left as it is. Answers whether it was renamed.
+fn give_back(source: ic.docker.Target, name: str, moved: str) -> bool needs { ic.docker.Cli } fails { ic.Fail } {
+    match presence_on(source, ["container", "inspect", "$name"]) {
+        .Exists => return false,
+        .Absent => (),
+        .Unknown { why } => fail ic.Fail { said: why },
+    }
+    match presence_on(source, ["container", "inspect", "$moved"]) {
+        .Exists => (),
+        .Absent => return false,
+        .Unknown { why } => fail ic.Fail { said: why },
+    }
+    run_on(source, ["rename", "$moved", "$name"], ic.docker.READ_LIMIT)?
+    true
+}
+
+/// Removes what a sandbox's move made on the target. What the engine keeps stays written down as made, for the next move
+/// to replace. Answers whether a container of it may still run there.
+fn remove_made(carry: Carried, on: ic.docker.Target, to: Place, log: ic.logfile.Log) -> bool
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    // A helper of a run that died may still hold a volume.
+    let _ = removed_on(on, ["rm", "-f", "${helper_name(carry.slug, "read")}", "${helper_name(carry.slug, "write")}"])
+    let gone: Vec<str> = []
+    let runs = false
+    let made: Vec<(str, Vec<str>)> = []
+    for i in 0..carry.created_containers.len() {
+        let name = carry.created_containers[carry.created_containers.len() - 1 - i].clone()
+        made.push((name.clone(), ["rm", "-f", "$name"]))
+    }
+    let containers = made.len()
+    for volume in carry.created_volumes { made.push((volume.clone(), ["volume", "rm", "-f", "$volume"])) }
+    for i in 0..made.len() {
+        let (name, args) = made[i].clone()
+        match removed_on(on, args) {
+            .None => gone.push(name),
+            .Some(why) => {
+                log.line("could not remove $name from the other engine: $why")
+                if i < containers && may_run(on, name) { runs = true }
+            },
+        }
+    }
+    let _ = try update_journal({ mut journal => forget_made(mut journal, carry.slug, to.id(), .Some(gone.clone())) })
+    runs
+}
+
+/// Whether a container that would not go may still run. An engine that does not answer at all runs nothing now.
+priv fn may_run(on: ic.docker.Target, name: str) -> bool needs { ic.docker.Cli } {
+    let asked = try ic.docker.capture_on(on, ["inspect", "--format", "{{.State.Running}}", "$name"], ic.docker.READ_LIMIT)
+    if asked is .Ok(ran) && ran.success() { ran.stdout.trim() != "false" } else { answers(on) }
+}

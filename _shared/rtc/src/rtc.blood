@@ -1,0 +1,452 @@
+/// One peer connection: the way to a browser found by ICE, a DTLS session on it, and through that data channels and one
+/// H.264 track.
+///
+/// A connection is given what happens and when, and never waits. After each call, take `transmit` until it gives none
+/// and `poll` until it gives none, and call `expire` at `next_timeout`. Times are nanoseconds of a clock that only goes
+/// forward.
+///
+/// Why not a C library: the candidates were `libsrtp`, `usrsctp`, `libjuice` and `libdatachannel` over all three. This
+/// package's part of the work is parsing what a stranger sent, which is where memory safety pays most, and `usrsctp` alone is
+/// 93,000 lines of C with state and threads shared by the whole process. None of them has the estimate, the pacing, the H.264
+/// packets or the choice of codecs castd needs. Data channels use a small part of SCTP: one association over DTLS, one address
+/// at each end, no authentication and no key exchange.
+namespace rtc
+
+/// The longest datagram of a DTLS handshake. Everything else stays below it too.
+priv const DATAGRAM: u32 = 1200
+
+/// The two descriptions do not lead to a connection.
+@derive(Eq, Show)
+pub struct Refused { pub why: str }
+
+@derive(Copy)
+pub struct Settings {
+    /// Whether to only answer the peer's checks (RFC 8445, 2.5): for an address the peer can reach without help.
+    pub is_lite: bool
+    /// The longest message taken from the peer.
+    pub takes: u64
+    /// How many bytes of messages may wait or be on their way.
+    pub room: u64
+    /// What to add to a time given here to get the time since 1970.
+    pub unix: u64
+}
+
+pub enum Event {
+    /// How ICE stands. A connection that was lost can come back.
+    Link { state: rtc.ice.State }
+    /// A channel is open, whoever opened it.
+    Opened { channel: u16, label: str }
+    Message { channel: u16, is_text: bool, bytes: Vec<u8> }
+    /// `send` refused a message on it for what waited, and half of that is gone.
+    Room { channel: u16 }
+    /// The peer closed the channel.
+    Shut { channel: u16 }
+    /// The peer cannot go on without a picture that stands by itself.
+    Key
+    /// What the way to the peer holds, in bits/s.
+    Estimate { rate: f64 }
+    Picture { picture: rtc.video.Picture }
+    /// The connection is over. What `transmit` still has tells the peer.
+    Closed { why: str }
+}
+
+/// A video the peer wants to see.
+priv struct Wanted { mid: str, numbers: rtc.rtp.Numbers, codecs: Vec<rtc.sdp.H264> }
+
+pub linear struct Connection {
+    priv settings: Settings
+    priv agent: rtc.ice.Agent
+    priv session: awslc.dtls.Session
+    priv media: rtc.media.Media
+    /// Random bytes, which every number that has to be one is taken from.
+    priv random: [u8; 72]
+    /// Once the peer's description is here: whether we begin DTLS, and with whom.
+    priv is_client: bool
+    priv theirs: Option<[u8; 32]>
+    priv is_started: bool
+    priv is_up: bool
+    priv is_over: bool
+    priv dtls_at: Option<u64>
+    /// Our socket and the peer's address.
+    priv selected: Option<(std.sys.SocketAddr, std.sys.SocketAddr)>
+    /// None or one, for a description may have no channels.
+    priv channels: Vec<rtc.channel.Channels>
+    priv kinds: Vec<rtc.channel.Kind>
+    priv video: Option<Wanted>
+    priv record: std.bytes.Bytes
+    priv events: std.VecDeque<Event>
+}
+
+pub fn Connection.new(settings: Settings) -> Connection needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    let random: [u8; 72] = [0; 72]
+    // The system's randomness does not fail once it has started.
+    assert (try awslc.random_into(mut random)).is_ok()
+    Connection {
+        settings
+        agent: rtc.ice.Agent.new(rtc.ice.Credentials.random(), settings.is_lite)
+        session: awslc.dtls.Session.new(DATAGRAM)
+        media: rtc.media.Media.new(ssrc_of(random), cname_of(random), settings.unix)
+        random, is_client: false, theirs: .None, is_started: false, is_up: false, is_over: false, dtls_at: .None
+        selected: .None, channels: [], kinds: [], video: .None, record: std.bytes.Bytes.new(), events: std.VecDeque.new()
+    }
+}
+
+pub fn Connection.free(move c: Connection) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let Connection { agent, session, media, .. } = move c
+    rtc.ice.Agent.free(move agent)
+    awslc.dtls.Session.free(move session)
+    rtc.media.Media.free(move media)
+}
+
+// 0 is no SSRC anyone sends pictures on.
+priv fn ssrc_of(random: [u8; 72]) -> u32 { std.num.max(std.bytes.load_u32_be(random, 40), 1) }
+
+priv fn rtx_ssrc_of(random: [u8; 72]) -> u32 {
+    let ssrc = ssrc_of(random)
+    let other = std.num.max(std.bytes.load_u32_be(random, 44), 1)
+    if other == ssrc { ssrc ^ 0x8000_0001 } else { other }
+}
+
+priv fn cname_of(random: [u8; 72]) -> str { std.enc.hex_str(random[48..56]) }
+
+/// The name of the connection in its peer's checks, before there is a peer's address to know it by.
+pub fn Connection.ufrag(c: Connection) -> str { c.agent.credentials().ufrag.clone() }
+
+/// Adds a socket of ours, or an address it is seen at from outside. Before `answer` or `offer`, which name them. False
+/// for one that is there already or cannot be used.
+pub fn Connection.add_local(mut c: Connection, kind: rtc.ice.Kind, address: std.sys.SocketAddr, base: std.sys.SocketAddr) -> bool {
+    c.agent.add_local(kind, address, base) is .Some(_)
+}
+
+priv fn Connection.own(c: Connection) -> rtc.sdp.Own needs { awslc.dtls.Native } {
+    rtc.sdp.Own {
+        session: std.bytes.load_u64_be(c.random, 56) >> 1
+        credentials: c.agent.credentials().to_owned()
+        fingerprint: c.session.fingerprint()
+        ice_lite: c.settings.is_lite
+        candidates: c.agent.locals().to_owned()
+        max_message: c.settings.takes
+        ssrc: ssrc_of(c.random)
+        rtx_ssrc: rtx_ssrc_of(c.random)
+        cname: cname_of(c.random)
+    }
+}
+
+/// Answers the peer's offer, once in the life of a connection.
+pub fn Connection.answer(mut c: Connection, offer: rtc.sdp.Description, now: u64) -> str
+needs { awslc.dtls.Native, awslc.srtp.Native } fails { Refused } {
+    assert c.theirs is .None
+    if c.settings.is_lite && offer.ice_lite { fail Refused { why: "neither side would begin with ICE" } }
+    let (channels, video) = rtc.sdp.taken(offer)
+    if channels is .None && video is .None { fail Refused { why: "it has neither channels nor a video we can send" } }
+    // RFC 8842, 5.3: whoever leaves it to us begins, as a browser does.
+    c.is_client = offer.setup is .Passive
+    // RFC 8445, 6.1.1.
+    c.agent.set_controlling(offer.ice_lite)
+    if channels is .Some(i) { c.open_channels(offer.medias[i].max_message) }
+    if video is .Some(i) {
+        let media: view rtc.sdp.Media = offer.medias[i]
+        if media.direction is .RecvOnly || media.direction is .SendRecv {
+            c.video = .Some(Wanted { mid: media.mid.clone(), numbers: numbers_of(media.extensions), codecs: rtc.sdp.usable(media) })
+        }
+    }
+    let answer = rtc.sdp.answer(offer, c.own(), if c.is_client { .Active } else { .Passive })
+    c.meet(offer, now)
+    answer
+}
+
+/// Makes an offer to a peer that sends pictures, with these channels and, unless `video` is empty, a wish to see one.
+pub fn Connection.offer(mut c: Connection, kinds: Vec<rtc.channel.Kind>, video: [rtc.sdp.H264]) -> str needs { awslc.dtls.Native } {
+    c.agent.set_controlling(true)
+    c.kinds = kinds.clone()
+    rtc.sdp.offer(c.own(), video)
+}
+
+/// Takes the peer's answer to our offer.
+pub fn Connection.accept(mut c: Connection, answer: rtc.sdp.Description, now: u64) needs { awslc.dtls.Native, awslc.srtp.Native } fails { Refused } {
+    assert c.theirs is .None
+    if c.settings.is_lite && answer.ice_lite { fail Refused { why: "neither side would begin with ICE" } }
+    if answer.setup is .ActPass { fail Refused { why: "it leaves open who begins with DTLS" } }
+    c.is_client = answer.setup is .Passive
+    for media in answer.medias {
+        if media.rejected { continue }
+        if media.what is .Channels && c.channels.is_empty() {
+            c.open_channels(media.max_message)
+            for channels in mut c.channels { for kind in c.kinds { channels.add(kind.clone()) } }
+        }
+        if media.what is .Video && !media.h264.is_empty() {
+            let codec = media.h264[0]
+            c.media.expect(rtc.media.Expected {
+                pt: codec.pt, rtx: codec.rtx, ssrc: media.ssrc, rtx_ssrc: media.rtx_ssrc, numbers: numbers_of(media.extensions)
+            })
+        }
+    }
+    c.meet(answer, now)
+}
+
+priv fn Connection.open_channels(mut c: Connection, longest: u64) {
+    let random: [u8; 40] = [0; 40]
+    for i in 0u64..40 { random[i] = c.random[i] }
+    c.channels = [rtc.channel.Channels.new(random, c.is_client, c.settings.takes, longest, c.settings.room)]
+}
+
+priv fn numbers_of(extensions: Vec<rtc.sdp.Extension>) -> rtc.rtp.Numbers {
+    let numbers = rtc.rtp.Numbers { transport_cc: .None, playout_delay: .None, mid: .None }
+    for extension in extensions {
+        let id: Option<u8> = .Some(extension.id)
+        if extension.uri == rtc.sdp.TRANSPORT_CC { numbers.transport_cc = id }
+        if extension.uri == rtc.sdp.PLAYOUT_DELAY { numbers.playout_delay = id }
+        if extension.uri == rtc.sdp.MID { numbers.mid = id }
+    }
+    numbers
+}
+
+priv fn Connection.meet(mut c: Connection, peer: rtc.sdp.Description, now: u64) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    c.theirs = .Some(peer.fingerprint)
+    c.agent.set_remote_credentials(peer.credentials.clone())
+    for candidate in peer.candidates { c.agent.add_remote(candidate) }
+    // The one that begins does so when there is a way to the peer.
+    if !c.is_client { c.start(now) }
+}
+
+priv fn Connection.start(mut c: Connection, now: u64) needs { awslc.dtls.Native } {
+    let .Some(theirs) = c.theirs else { return }
+    if c.is_started { return }
+    c.is_started = true
+    c.session.start(if c.is_client { .Client } else { .Server }, theirs, now)
+}
+
+/// Adds an address the peer sent after its description (`candidate:…`). Answers whether it reads.
+pub fn Connection.add_candidate(mut c: Connection, line: str) -> bool {
+    let .Some(candidate) = rtc.ice.parse_candidate(line) else { return false }
+    c.agent.add_remote(candidate)
+    true
+}
+
+// ---- What is sent ------------------------------------------------------------------------------------------------------------
+
+/// Queues a message on an open channel. False for one it does not take: then nothing of it is sent, and `Room` follows
+/// if too much waited.
+pub fn Connection.send(mut c: Connection, channel: u16, is_text: bool, bytes: [u8]) -> bool {
+    if c.is_over { return false }
+    for channels in mut c.channels { return channels.send(channel, is_text, bytes) }
+    false
+}
+
+/// How the peer takes H.264, if it wants to see a video.
+pub fn Connection.codecs(c: Connection) -> Vec<rtc.sdp.H264> {
+    match c.video {
+        .Some(video) => video.codecs.clone(),
+        .None => [],
+    }
+}
+
+/// The name of that video in the peer's description.
+pub fn Connection.video_mid(c: Connection) -> Option<str> {
+    let .Some(video) = c.video else { return .None }
+    .Some(video.mid.clone())
+}
+
+/// Begins the video, in one of `codecs`.
+pub fn Connection.start_video(mut c: Connection, codec: rtc.sdp.H264, rates: rtc.media.Rates) {
+    let .Some(video) = c.video else { return }
+    let numbers = video.numbers
+    if !codec.transport_cc { numbers.transport_cc = .None }
+    let again: Option<(u32, u8)> = if codec.rtx is .Some(pt) { .Some((rtx_ssrc_of(c.random), pt)) } else { .None }
+    let track = rtc.video.Track { ssrc: ssrc_of(c.random), pt: codec.pt, again, numbers }
+    c.media.send(track, video.mid, std.bytes.load_u32_be(c.random, 64), rates)
+}
+
+/// Queues a picture (one H.264 access unit in Annex B), with its time in 1/90000 s and when it was captured. False when
+/// there is no video or too much of it waits.
+pub fn Connection.write(mut c: Connection, unit: [u8], timestamp: u32, captured: u64, now: u64) -> bool {
+    !c.is_over && c.media.write(unit, timestamp, captured, now)
+}
+
+/// Whether every packet of the video goes out twice.
+pub fn Connection.set_copies(mut c: Connection, copies: bool) { c.media.set_copies(copies) }
+
+/// Since when the oldest packet of the video that has yet to go out waits.
+pub fn Connection.waits_since(c: Connection) -> Option<u64> { c.media.waits_since() }
+
+/// How long a packet and the word of it take, as the video's packets show.
+pub fn Connection.round_trip(c: Connection) -> Option<u64> { c.media.round_trip() }
+
+/// The share of the video's packets that got lost in the last second.
+pub fn Connection.loss(c: Connection, now: u64) -> Option<f64> { c.media.loss(now) }
+
+pub fn Connection.is_over(c: Connection) -> bool { c.is_over }
+
+// ---- What arrives ------------------------------------------------------------------------------------------------------------
+
+/// Whether a datagram is for this connection, where several share the socket `destination`. Asked before `receive`, which
+/// then finds out whether it is genuine.
+pub fn Connection.is_for(c: Connection, datagram: [u8], source: std.sys.SocketAddr, destination: std.sys.SocketAddr) -> bool {
+    if !rtc.stun.is_stun(datagram) { return c.agent.is_peer(source, destination) }
+    let .Some(message) = rtc.stun.parse(datagram) else { return false }
+    c.agent.is_named(message)
+}
+
+/// Takes a datagram that came to our socket `destination`. Answers whether it was the peer's: signed by it, or from an
+/// address it has signed something from.
+pub fn Connection.receive(mut c: Connection, datagram: [u8], source: std.sys.SocketAddr, destination: std.sys.SocketAddr, now: u64) -> bool
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    if c.is_over || datagram.is_empty() { return false }
+    // RFC 7983, 7.
+    let first = datagram[0]
+    if first < 4 {
+        let is_theirs = c.agent.receive(datagram, source, destination, now)
+        c.follow(now)
+        return is_theirs
+    }
+    if !c.agent.is_peer(source, destination) { return false }
+    if first >= 20 && first < 64 {
+        if c.is_started {
+            c.session.feed(datagram, now)
+            c.read(now)
+        }
+    } else if first >= 128 && first < 192 {
+        c.media.receive(datagram, now)
+        c.collect()
+    }
+    true
+}
+
+/// What ICE has come to.
+priv fn Connection.follow(mut c: Connection, now: u64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    while c.agent.poll() is .Some(event) {
+        match event {
+            .Changed(state) => c.events.push_back(Event.Link { state }),
+            .Selected { local, remote } => {
+                c.selected = .Some((local, remote))
+                if c.is_client && !c.is_started {
+                    c.start(now)
+                    c.read(now)
+                }
+            },
+        }
+    }
+}
+
+/// Goes through what DTLS has.
+priv fn Connection.read(mut c: Connection, now: u64) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let step = try c.session.step()
+    c.dtls_at = c.session.wait(now).map({ move ns => now + ns })
+    match step {
+        .Ok(is_done) => if !is_done { return },
+        .Err(failed) => return c.end("DTLS: ${failed.why}"),
+    }
+    if !c.is_up { c.rise(now) }
+    loop {
+        c.record.clear()
+        let got = try c.session.read(mut c.record)
+        match got {
+            .Ok(.Record) => { for channels in mut c.channels { channels.receive(c.record, now) } },
+            .Ok(.Empty) => break,
+            .Ok(.Goodbye) => {
+                c.session.goodbye(now)
+                c.end("the peer said goodbye")
+                break
+            },
+            .Err(failed) => {
+                c.end("DTLS: ${failed.why}")
+                break
+            },
+        }
+    }
+    c.collect()
+}
+
+/// The handshake is done: there are keys for media, and the side that began DTLS begins SCTP (RFC 8832, 6).
+priv fn Connection.rise(mut c: Connection, now: u64) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    c.is_up = true
+    if c.session.srtp_profile() is .Some(profile) {
+        let keys: Vec<u8> = Vec.filled(rtc.srtp.key_bytes(profile), 0u8)
+        if c.session.srtp_keys(mut keys) { c.media.set_keys(profile, keys, c.is_client) }
+        keys.zeroize()
+    }
+    if c.is_client { for channels in mut c.channels { channels.start(now) } }
+}
+
+/// Hands on what the parts have to say.
+priv fn Connection.collect(mut c: Connection) {
+    let over: Option<str> = .None
+    for channels in mut c.channels {
+        while channels.poll() is .Some(event) {
+            match move event {
+                .Open { id, label } => c.events.push_back(Event.Opened { channel: id, label }),
+                .Message { id, is_text, bytes } => c.events.push_back(Event.Message { channel: id, is_text, bytes }),
+                .Room { id } => c.events.push_back(Event.Room { channel: id }),
+                .Closed { id } => c.events.push_back(Event.Shut { channel: id }),
+                .Ended { why } => { over = .Some(why) },
+            }
+        }
+    }
+    while c.media.poll() is .Some(event) {
+        match move event {
+            .Key => c.events.push_back(Event.Key),
+            .Estimate { rate } => c.events.push_back(Event.Estimate { rate }),
+            .Picture { picture } => c.events.push_back(Event.Picture { picture }),
+        }
+    }
+    if over is .Some(why) { c.end("SCTP: $why") }
+}
+
+priv fn Connection.end(mut c: Connection, why: str) {
+    if c.is_over { return }
+    c.is_over = true
+    c.events.push_back(Event.Closed { why: why.clone() })
+}
+
+/// Ends it from our side. What `transmit` still has tells the peer.
+pub fn Connection.close(mut c: Connection, now: u64) needs { awslc.dtls.Native } {
+    if c.is_up { c.session.goodbye(now) }
+    c.end("closed")
+}
+
+pub fn Connection.poll(mut c: Connection) -> Option<Event> { c.events.pop_front() }
+
+// ---- What goes out -----------------------------------------------------------------------------------------------------------
+
+/// The next datagram, which of our sockets it leaves by, and where it goes.
+pub fn Connection.transmit(mut c: Connection, now: u64) -> Option<rtc.ice.Outgoing> needs { awslc.dtls.Native, awslc.srtp.Native } {
+    if !c.is_over && c.agent.transmit() is .Some(check) { return .Some(check) }
+    let .Some((source, destination)) = c.selected else { return .None }
+    let bytes = std.bytes.Bytes.with_capacity(DATAGRAM.to_u64())
+    if c.session.next(mut bytes) { return .Some(rtc.ice.Outgoing { source, destination, bytes }) }
+    if c.is_over || !c.is_up { return .None }
+    for channels in mut c.channels {
+        if channels.transmit(now) is .Some(packet) && c.session.write(packet, now) && c.session.next(mut bytes) {
+            return .Some(rtc.ice.Outgoing { source, destination, bytes })
+        }
+    }
+    if c.media.transmit(now) is .Some(packet) { return .Some(rtc.ice.Outgoing { source, destination, bytes: packet }) }
+    .None
+}
+
+/// Does what has come due.
+pub fn Connection.expire(mut c: Connection, now: u64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    if c.is_over { return }
+    if now >= (c.agent.next_timeout() ?? std.u64.MAX) {
+        c.agent.expire(now)
+        c.follow(now)
+    }
+    if now >= (c.dtls_at ?? std.u64.MAX) {
+        if (try c.session.expire(now)) is .Err(failed) { return c.end("DTLS: ${failed.why}") }
+        c.dtls_at = c.session.wait(now).map({ move ns => now + ns })
+    }
+    for channels in mut c.channels { if now >= (channels.next_timeout() ?? std.u64.MAX) { channels.expire(now) } }
+    c.media.expire(now)
+    c.collect()
+}
+
+/// When `expire` has something to do, once `transmit` has nothing any more. None once it is over.
+pub fn Connection.next_timeout(c: Connection, now: u64) -> Option<u64> {
+    if c.is_over { return .None }
+    let next = std.num.min(c.agent.next_timeout() ?? std.u64.MAX, c.dtls_at ?? std.u64.MAX)
+    if c.is_up {
+        for channels in c.channels { next = std.num.min(next, channels.next_timeout() ?? next) }
+        next = std.num.min(next, c.media.next_timeout(now) ?? next)
+    }
+    if next == std.u64.MAX { .None } else { .Some(next) }
+}

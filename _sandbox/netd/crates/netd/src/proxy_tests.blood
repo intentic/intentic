@@ -1,0 +1,13 @@
+namespace netd.proxy
+
+test "a page is written as Node rendered it" {
+    let headers: std.BTreeMap<str, str> = std.BTreeMap.new<str, str>()
+    headers.insert("content-type", "text/html; charset=utf-8")
+    headers.insert("bad name", "dropped")
+    let answer: netd.answer.Answer = answer_page(netd_wire.Page { status: 404, headers, body: "<p>No preview here</p>" })
+    assert answer.status == 404 && answer.headers.len() == 1
+    assert answer.headers.text("content-type") == .Some("text/html; charset=utf-8")
+    assert std.text.from_utf8_lossy(answer.body.view_of()) == "<p>No preview here</p>"
+    // A status HTTP has no words for is no answer of anybody's.
+    for wrong in [0u16, 99, 1000] { assert answer_page(netd_wire.Page { status: wrong, headers: std.BTreeMap.new<str, str>(), body: "" }).status == 502 }
+}

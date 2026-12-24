@@ -1,0 +1,181 @@
+/// tmux control mode (`tmux -C`) read line by line: `%output` lines carry a pane's bytes octal-escaped, command replies are
+/// `%begin`/`%end` blocks, and every other `%` line is a notice tmux broadcasts to all of its control clients.
+namespace netd.term.control
+
+/// What one line of a control client's stdout says.
+@derive(Eq, Show)
+pub enum Event {
+    /// A pane's bytes, unescaped, and never decoded as UTF-8 here, since one line can end inside a character.
+    Output {
+        pane: str
+        bytes: Vec<u8>
+    }
+    /// One command's reply. `initial` marks the attach's own block, which no command asked for.
+    Reply {
+        ok: bool
+        initial: bool
+        lines: Vec<Vec<u8>>
+    }
+    Notice {
+        name: str
+        args: str
+    }
+    /// The client is ending: its session was destroyed, or it was detached.
+    Exit { reason: str }
+}
+
+/// `-CC` opens its first line with this DCS. `-C` does not, and it is stripped either way.
+priv const DCS_PREFIX: str = "\x1bP1000p"
+
+/// No line tmux writes comes near this. One that does is left out rather than grown.
+pub const LINE_MOST: u64 = 16 * 1024 * 1024
+
+/// What one reply may hold, its lines counted with what each costs to keep. Past it the oldest lines go, which are a capture's
+/// history.
+pub const REPLY_MOST: u64 = 32 * 1024 * 1024
+
+priv const LINE_COST: u64 = 32
+
+/// Bytes below 0x20 and the backslash itself arrive as `\ooo`. Everything else, UTF-8's upper range included, as is.
+pub fn decode_output(value: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(value.len())
+    let (from, at): (u64, u64) = (0, 0)
+    while at < value.len() {
+        let next: u64 = std.bytes.find_byte(value, at, value.len(), '\\')
+        if next + 3 >= value.len() { break }
+        let (a, b, c): (u8, u8, u8) = (value[next + 1], value[next + 2], value[next + 3])
+        if is_octal(a) && is_octal(b) && is_octal(c) {
+            out.push_bytes(value[from..next])
+            out.push((((a - '0').to_u32() * 64 + (b - '0').to_u32() * 8 + (c - '0').to_u32()) & 0xff).to_u8())
+            at = next + 4
+            from = at
+        } else {
+            at = next + 1
+        }
+    }
+    out.push_bytes(value[from..])
+    out
+}
+
+priv fn is_octal(byte: u8) -> bool { byte >= '0' && byte <= '7' }
+
+@derive(Copy, Eq, Show)
+priv enum Verb { Begin, End, Error }
+
+/// `%begin <time> <number> <flags>`: the first two are the stamp the closing `%end` or `%error` repeats.
+priv struct BlockLine { verb: Verb, stamp: str, initial: bool }
+
+priv fn block_line(text: [u8]) -> Option<BlockLine> {
+    let (verb, skip): (Verb, u64) = if text.starts_with("%begin ") { (.Begin, 7) } else if text.starts_with("%end ") {
+        (.End, 5)
+    } else if text.starts_with("%error ") { (.Error, 7) } else { return .None }
+    let rest: [u8] = text[skip..]
+    // Two numbers of 20 digits, a flag and two spaces: anything longer is no such line.
+    if rest.len() > 64 { return .None }
+    let fields: Vec<str> = std.text.from_utf8_lossy(rest).split(" ")
+    if fields.len() != 3 { return .None }
+    for field in fields { if field.is_empty() || !all_digits(field) { return .None } }
+    .Some(BlockLine { verb, stamp: "${fields[0]} ${fields[1]}", initial: fields[2] == "0" })
+}
+
+priv fn all_digits(field: str) -> bool {
+    for i in 0..field.len() { if !std.text.is_ascii_digit(field.byte(i)) { return false } }
+    true
+}
+
+/// Where the first blank is, or the end.
+priv fn word_end(text: [u8]) -> u64 { std.bytes.find_byte(text, 0, text.len(), ' ') }
+
+priv fn after(text: [u8], end: u64) -> [u8] { if end < text.len() { text[end + 1..] } else { text[text.len()..] } }
+
+/// A `%` line outside any block: a pane's output, the exit, or one of tmux's state notices.
+priv fn notification(text: [u8]) -> Event {
+    let body: [u8] = text[1..]
+    let space: u64 = word_end(body)
+    let args: [u8] = after(body, space)
+    let name: str = std.text.from_utf8_lossy(body[..space])
+    match name {
+        "output" => {
+            // An empty payload after `%output %5 ` is a real line, not a missing one.
+            let gap: u64 = word_end(args)
+            .Output { pane: std.text.from_utf8_lossy(args[..gap]), bytes: decode_output(after(args, gap)) }
+        },
+        "exit" => .Exit { reason: std.text.from_utf8_lossy(args) },
+        _ => .Notice { name: name.clone(), args: std.text.from_utf8_lossy(args) },
+    }
+}
+
+/// Holds a partial line across reads, and the reply block a line may be inside.
+pub struct Parser {
+    priv rest: Vec<u8> = []
+    /// The line at hand grew past any bound: nothing of it is kept until it ends.
+    priv skipping: bool = false
+    /// The stamp that closes the block a line is inside, while there is one.
+    priv stamp: Option<str> = .None
+    priv initial: bool = false
+    priv lines: Vec<Vec<u8>> = []
+    priv held: u64 = 0
+}
+
+pub fn Parser.new() -> Parser { Parser {} }
+
+pub fn Parser.feed(mut p: Parser, chunk: [u8], mut events: Vec<Event>) {
+    let at: u64 = 0
+    while at < chunk.len() {
+        let end: u64 = std.bytes.find_byte(chunk, at, chunk.len(), '\n')
+        let whole: bool = end < chunk.len()
+        if p.skipping {
+            p.skipping = !whole
+        } else if p.rest.len() + (end - at) > LINE_MOST {
+            p.rest = []
+            p.skipping = !whole
+        } else if whole && p.rest.is_empty() {
+            p.line(chunk[at..end], mut events)
+        } else {
+            p.rest.push_bytes(chunk[at..end])
+            if whole {
+                let line: Vec<u8> = std.mem.take(mut p.rest)
+                p.line(line.view_of(), mut events)
+            }
+        }
+        at = end + 1
+    }
+}
+
+priv fn Parser.line(mut p: Parser, raw: [u8], mut events: Vec<Event>) {
+    let text: [u8] = if raw.starts_with(DCS_PREFIX) { raw[DCS_PREFIX.len()..] } else { raw }
+    let said: Option<BlockLine> = block_line(text)
+    if p.stamp is .Some(stamp) {
+        // Only the block's own stamp closes it, so a captured line that reads `%end …` is content.
+        if said is .Some(closing) {
+            if closing.verb != .Begin && closing.stamp == stamp {
+                events.push(.Reply { ok: closing.verb == .End, initial: p.initial, lines: std.mem.take(mut p.lines) })
+                p.stamp = .None
+                p.held = 0
+                return
+            }
+        }
+        p.held += text.len() + LINE_COST
+        p.lines.push(text.to_vec())
+        if p.held > REPLY_MOST { p.shed() }
+        return
+    }
+    // Nothing tmux writes outside a block is unprefixed: noise, not data.
+    if !text.starts_with("%") { return }
+    let .Some(opening) = said else { return events.push(notification(text)) }
+    // A stray `%end` or `%error` closes nothing.
+    if opening.verb == .Begin {
+        p.stamp = .Some(opening.stamp)
+        p.initial = opening.initial
+    }
+}
+
+/// Lets the older half of what a reply holds go, so that a long one is not moved once for every line.
+priv fn Parser.shed(mut p: Parser) {
+    let count: u64 = 0
+    while count < p.lines.len() && p.held > REPLY_MOST / 2 {
+        p.held -= p.lines[count].len() + LINE_COST
+        count += 1
+    }
+    p.lines.drop_front(count)
+}

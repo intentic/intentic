@@ -1,0 +1,125 @@
+/// What the loop and a thread that captures for it tell each other. The loop leaves what it wishes, and the thread looks
+/// at it between two reads of its device. The thread leaves what it has to say, and tells the loop once that there is
+/// something, however much more it says before the loop looks.
+namespace remoted.line
+
+/// What the loop wishes of a capture.
+@derive(Copy, Eq, Show)
+pub struct Wish {
+    /// The device is to be closed for good.
+    pub is_over: bool = false
+    /// The device is to be closed until this no longer holds.
+    pub is_paused: bool = false
+    /// How what is captured is asked for: numbers up to 127. Of sound the channels, of pictures the JPEG quality.
+    pub low: u64 = 0
+    pub high: u64 = 0
+}
+
+pub fn Wish.add(mut w: Wish, kind: u8) {
+    if kind < 64 { w.low |= 1u64 << kind.to_u64() } else if kind < 128 { w.high |= 1u64 << (kind - 64).to_u64() }
+}
+
+pub fn Wish.has(w: Wish, kind: u8) -> bool {
+    if kind < 64 { (w.low >> kind.to_u64()) & 1 == 1 } else { kind < 128 && (w.high >> (kind - 64).to_u64()) & 1 == 1 }
+}
+
+/// The loop's end. `S` is what the thread says.
+pub linear struct Wisher<S> {
+    priv wish: std.sync.Shared<std.sync.Mutex<Wish>>
+    priv said: std.sync.Channel<S>
+    /// Whether the loop was told that something waits in `said`.
+    priv is_told: std.sync.Shared<std.sync.Atomic<bool>>
+    /// Rings the thread out of a wait.
+    priv bell: std.sync.Sink<bool>
+}
+
+/// The thread's end.
+pub linear struct Worker<S> {
+    priv wish: std.sync.Shared<std.sync.Mutex<Wish>>
+    priv said: std.sync.Sink<S>
+    /// To take back what is no longer worth hearing.
+    priv unheard: std.sync.Receiver<S>
+    priv is_told: std.sync.Shared<std.sync.Atomic<bool>>
+    priv bell: std.sync.Channel<bool>
+}
+
+/// More words than ever wait: a thread takes its oldest back long before.
+priv const WORDS: u64 = 1024
+
+/// A new line, with the loop's first wish on it.
+pub fn new<S: std.Portable>(wish: Wish) -> (Wisher<S>, Worker<S>) {
+    let bell: std.sync.Channel<bool> = std.sync.Channel.new<bool>(1)
+    let said: std.sync.Channel<S> = std.sync.Channel.new<S>(WORDS)
+    let wished: std.sync.Shared<std.sync.Mutex<Wish>> = std.sync.Shared.new_mutex<Wish>(wish)
+    let is_told: std.sync.Shared<std.sync.Atomic<bool>> = std.sync.Shared.new_atomic<bool>(false)
+    let worker: Worker<S> = Worker<S> {
+        wish: wished.share(), said: said.sink(), unheard: said.with_receiver({ r => r.share() }), is_told: is_told.share(),
+        bell: move bell,
+    }
+    (Wisher<S> { wish: move wished, said: move said, is_told: move is_told, bell: worker.bell.sink() }, move worker)
+}
+
+pub fn Wisher.release<S: std.Portable>(move w: Wisher<S>) {
+    let Wisher { wish, said, is_told, bell } = move w
+    std.sync.Shared.release_mutex(move wish)
+    std.sync.Channel.release(move said)
+    std.sync.Shared.release_atomic(move is_told)
+    std.sync.Sink.release(move bell)
+}
+
+pub fn Worker.release<S: std.Portable>(move w: Worker<S>) {
+    let Worker { wish, said, unheard, is_told, bell } = move w
+    std.sync.Shared.release_mutex(move wish)
+    std.sync.Sink.release(move said)
+    std.sync.Receiver.release(move unheard)
+    std.sync.Shared.release_atomic(move is_told)
+    std.sync.Channel.release(move bell)
+}
+
+/// Wishes for something else from now on, and has the thread look.
+pub fn Wisher.want<S: std.Portable>(w: Wisher<S>, wish: Wish) {
+    w.wish.with_mutex({ mut held => held = wish })
+    w.ring()
+}
+
+/// Has the thread look at whatever else it is told by.
+pub fn Wisher.ring<S: std.Portable>(w: Wisher<S>) { let _ = w.bell.try_send(true).is_ok() }
+
+/// Everything said since it last asked.
+pub fn Wisher.hear<S: std.Portable>(w: Wisher<S>) -> Vec<S> {
+    // First: a word said from here on is told of anew.
+    w.is_told.with({ told => told.store(false, .SeqCst) })
+    let words: Vec<S> = []
+    let _ = w.said.drain(mut words)
+    words
+}
+
+/// What the loop wishes now.
+pub fn Worker.wish<S: std.Portable>(w: Worker<S>) -> Wish { w.wish.with_mutex({ mut held => held }) }
+
+/// Waits until the loop has wished for something since the last wait, for `span` nanoseconds at most, or without a limit.
+pub fn Worker.wait<S: std.Portable>(w: Worker<S>, span: Option<u64>) {
+    match span {
+        .None => { let _ = (try w.bell.recv()).ok() },
+        .Some(most) => { let _ = w.bell.recv_timeout(most) },
+    }
+}
+
+/// How much of what it said the loop has not asked for yet.
+pub fn Worker.waiting<S: std.Portable>(w: Worker<S>) -> u64 { w.unheard.len() }
+
+/// Takes back everything the loop has not asked for yet.
+pub fn Worker.take_back<S: std.Portable>(w: Worker<S>) -> Vec<S> {
+    let words: Vec<S> = []
+    while w.unheard.try_recv().ok() is .Some(word) { words.push(move word) }
+    words
+}
+
+/// Says one thing more. True when the loop has to be told that there is something: it has not been since it last asked.
+pub fn Worker.say<S: std.Portable>(w: Worker<S>, move word: S) -> bool {
+    let _ = w.said.try_send(move word).is_ok()
+    w.is_told.with({ told => !told.swap(true, .SeqCst) })
+}
+
+/// The loop could not be told: the next word says it again.
+pub fn Worker.untell<S: std.Portable>(w: Worker<S>) { w.is_told.with({ told => told.store(false, .SeqCst) }) }

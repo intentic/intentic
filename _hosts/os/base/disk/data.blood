@@ -29,34 +29,34 @@ pub fn name_machine(kept: bool) needs { Kernel } {
     let id = if kept { (read_text("/var/lib/os/machine-id") ?? "").trim() } else { "" }
     if id.len() != 32 {
         id = new_uuid().replace("-", "")
-        if kept { save_file("/var/lib/os/machine-id", "$id\n", 0o444) catch { std.os.Errno { .. } => {} } }
+        if kept { let _ = try save_file("/var/lib/os/machine-id", "$id\n", 0o444) }
     }
-    save_file("/run/os/machine-id", "$id\n", 0o444) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file("/run/os/machine-id", "$id\n", 0o444)
 }
 
 /// Gives a new data file system its folders and binds `/var` onto it.
 priv fn furnish() -> bool needs { Kernel } {
     for d in ["var", "var/log", "var/log/os", "var/lib", "var/lib/os", "var/lib/os/home", "var/lib/docker", "var/cache", "var/home"] {
-        mkdir("$DATA/$d", 0o755) catch { std.os.Errno { .. } => {} }
+        let _ = try mkdir("$DATA/$d", 0o755)
     }
     if !exists("$DATA/var/tmp") {
-        mkdir("$DATA/var/tmp", 0o1777) catch { std.os.Errno { .. } => {} }
-        chmod("$DATA/var/tmp", 0o1777) catch { std.os.Errno { .. } => {} }
+        let _ = try mkdir("$DATA/var/tmp", 0o1777)
+        let _ = try chmod("$DATA/var/tmp", 0o1777)
     }
     // The first owner's account. The root holds its name; its home is data.
     if !exists("$DATA/var/home/intentic") {
-        mkdir("$DATA/var/home/intentic", 0o700) catch { std.os.Errno { .. } => {} }
-        chown("$DATA/var/home/intentic", OWNER, OWNER) catch { std.os.Errno { .. } => {} }
+        let _ = try mkdir("$DATA/var/home/intentic", 0o700)
+        let _ = try chown("$DATA/var/home/intentic", OWNER, OWNER)
     }
     // What `ic` keeps, and the owner's settings: `/etc/intentic` in the root points at the second.
     for d in ["$DATA/var/lib/intentic-os", "$DATA/var/lib/intentic-os/etc"] {
-        mkdir(d, 0o755) catch { std.os.Errno { .. } => {} }
-        chown(d, OWNER, OWNER) catch { std.os.Errno { .. } => {} }
+        let _ = try mkdir(d, 0o755)
+        let _ = try chown(d, OWNER, OWNER)
     }
     mount("$DATA/var", "/var", "", MS_BIND | MS_REC, "") catch {
         std.os.Errno { code } => { warn("data", "cannot place /var: ${errno_text(code)}"); return false }
     }
-    if !exists("/var/run") { symlink("/run", "/var/run") catch { std.os.Errno { .. } => {} } }
+    if !exists("/var/run") { let _ = try symlink("/run", "/var/run") }
     true
 }
 
@@ -74,7 +74,7 @@ pub fn keep_screens() needs { Kernel } {
             // The folder is the owner's, so what is in it may point anywhere.
             if read_link("$kept/$name") is .Some(_) { unlink("$kept/$name")?; continue }
             // What was served there ended with the machine.
-            for left in list_dir("$kept/$name") { unlink("$kept/$name/$left") catch { std.os.Errno { .. } => {} } }
+            for left in list_dir("$kept/$name") { let _ = try unlink("$kept/$name/$left") }
             chown("$kept/$name", OWNER, OWNER)?
         }
         mount(kept, SCREENS, "", MS_BIND, "")?
@@ -93,6 +93,6 @@ pub fn close_data() needs { Kernel } {
         }
     }
     // What would not come away is at least made read-only, which writes its log out.
-    mount("", DATA, "", MS_REMOUNT | MS_RDONLY, "") catch { std.os.Errno { .. } => {} }
-    dm_remove("data") catch { std.os.Errno { .. } => {} }
+    let _ = try mount("", DATA, "", MS_REMOUNT | MS_RDONLY, "")
+    let _ = try dm_remove("data")
 }

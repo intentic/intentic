@@ -1,0 +1,233 @@
+/// The shim as Blood calls it (shim/cwin.h), and Windows behind each of this package's services. Every operation of the shim is
+/// private: what leaves this namespace is the layers.
+///
+/// A program that shows monitors provides, in this order: `Native`, then `Windows`, `Duplicating`, `Gpus`, `Shots`,
+/// `Keys(false)`, `Board`, `Mf` and `cast.win.helper`'s `Helper.Nothing` or `Helper.Linked`; one that hears, `Native`, `Sound`
+/// and `Windows`. The helper provides `Keys(true)`, `Peers` and `Strip` besides. [[start]] goes first in each.
+namespace cast.win.native
+
+/// The shim. A program's root provides it: `provide { cast.win.native.Native } { .. }`.
+pub shareable extern service Native {
+    // desk.c
+    priv fn begin() -> i32 = "cwin_start";
+    priv fn outputs(mut out: [u8]) -> u32 = "cwin_outputs";
+    priv fn adapters(mut out: [u8]) -> u32 = "cwin_adapters";
+    priv fn named(mut out: [u8]) -> u32 = "cwin_named_sources";
+    priv fn monitor_rect(monitor: u64, mut out: cast.win.displays.Rect) -> u32 = "cwin_monitor_rect";
+    priv fn session_now(mut out: RawSession) = "cwin_session_now";
+    priv fn display() -> u32 = "cwin_display";
+    priv fn display_ring(port: u16, on: u32) = "cwin_display_ring";
+    priv fn message(code: u32, mut out: [u16]) -> u32 = "cwin_message";
+    priv fn cpu_100ns() -> u64 = "cwin_cpu_100ns";
+    // gpu.c
+    priv fn gpu_open(luid: i64, mut fault: cast.win.gpu.Fault) -> u64 = "cwin_gpu_open";
+    priv fn gpu_close(gpu: u64) = "cwin_gpu_close";
+    priv fn gpu_removed(gpu: u64) -> u32 = "cwin_gpu_removed";
+    priv fn gpu_device(gpu: u64) -> u64 = "cwin_gpu_device";
+    priv fn texture(gpu: u64, w: u32, h: u32, mut fault: cast.win.gpu.Fault) -> u64 = "cwin_texture";
+    priv fn texture_free(texture: u64) = "cwin_texture_free";
+    priv fn upload(gpu: u64, texture: u64, pixels: [u8], stride: u32, w: u32, y0: u32, y1: u32) -> i32 = "cwin_upload";
+    priv fn mirror_open(gpu: u64, handle: u64, mut fault: cast.win.gpu.Fault) -> u64 = "cwin_mirror_open";
+    priv fn mirror_close(mirror: u64) = "cwin_mirror_close";
+    priv fn handle_close(handle: u64) = "cwin_handle_close";
+    priv fn mirror_copy(mirror: u64, texture: u64, w: u32, y0: u32, y1: u32, mut fault: cast.win.gpu.Fault) -> i32 = "cwin_mirror_copy";
+    priv fn mirror_read(mirror: u64, mut out: [u8], stride: u32, w: u32, y0: u32, y1: u32, mut fault: cast.win.gpu.Fault) -> i32 = "cwin_mirror_read";
+    // dup.c
+    priv fn dup_open(luid: i64, follows: u32, port: u16, mut fault: cast.win.gpu.Fault) -> u64 = "cwin_dup_open";
+    priv fn dup_duplicate(dup: u64, gdi: [u16]) = "cwin_dup_duplicate";
+    priv fn dup_take(dup: u64) = "cwin_dup_take";
+    priv fn dup_nap(dup: u64, ms: u32) = "cwin_dup_nap";
+    priv fn dup_halt(dup: u64) = "cwin_dup_halt";
+    priv fn dup_answer(dup: u64, mut out: cast.win.duplicate.Answer) -> u32 = "cwin_dup_answer";
+    priv fn dup_areas(dup: u64, mut out: [u8]) -> u32 = "cwin_dup_areas";
+    priv fn dup_pointer(dup: u64, mut out: cast.win.duplicate.Look) -> u32 = "cwin_dup_pointer";
+    priv fn dup_shape(dup: u64, mut out: [u8]) -> u32 = "cwin_dup_shape";
+    priv fn dup_mirror(dup: u64, w: u32, h: u32, mut fault: cast.win.gpu.Fault) -> u64 = "cwin_dup_mirror";
+    priv fn dup_paint(dup: u64, pixels: [u8]) -> i32 = "cwin_dup_paint";
+    priv fn dup_removed(dup: u64) -> u32 = "cwin_dup_removed";
+    priv fn dup_close(dup: u64) = "cwin_dup_close";
+    priv fn dup_works(luid: i64, gdi: [u16]) -> u32 = "cwin_dup_works";
+    // gdi.c
+    priv fn shots_open(left: i32, top: i32, w: u32, h: u32, every_ms: u32, port: u16) -> u64 = "cwin_shots_open";
+    priv fn shots_take(shots: u64, mut tiles: [u8], mut out: cast.win.gdi.Shot) = "cwin_shots_take";
+    priv fn shots_rows(shots: u64, y0: u32, y1: u32, mut out: [u8]) -> i32 = "cwin_shots_rows";
+    priv fn shots_pointer(shots: u64, mut out: cast.win.gdi.Icon) -> u32 = "cwin_shots_pointer";
+    priv fn shots_bitmap(shots: u64, is_mask: u32, mut out: [u8]) -> u32 = "cwin_shots_bitmap";
+    priv fn shots_move(shots: u64, left: i32, top: i32) = "cwin_shots_move";
+    priv fn shots_close(shots: u64) = "cwin_shots_close";
+    priv fn draw_words(mut picture: [u8], w: u32, h: u32, text: [u16], layout: cast.win.placeholder.Layout) = "cwin_draw_words";
+    // input.c
+    priv fn surroundings_now(follows: u32, mut out: cast.win.input.Surroundings) = "cwin_surroundings_now";
+    priv fn key_of(unit: u16, layout: u64) -> i32 = "cwin_key_of";
+    priv fn scan_of(vk: u16, layout: u64) -> u32 = "cwin_scan_of";
+    priv fn vk_of(scan: u32, layout: u64) -> u32 = "cwin_vk_of";
+    priv fn send(strokes: [u8], mut code: u32) -> u32 = "cwin_send";
+    // clip.c
+    priv fn clip_put(text: [u16], html: [u8], png: [u8], dib: [u8]) -> u32 = "cwin_clip_put";
+    priv fn watch_open(port: u16, most: u64, mut code: u32) -> u64 = "cwin_watch_open";
+    priv fn watch_sizes(watch: u64, mut text: u64, mut html: u64, mut png: u64, mut dib: u64) -> u32 = "cwin_watch_sizes";
+    priv fn watch_take(watch: u64, mut text: [u8], mut html: [u8], mut png: [u8], mut dib: [u8]) -> u32 = "cwin_watch_take";
+    priv fn watch_close(watch: u64) = "cwin_watch_close";
+    // mft.c
+    priv fn mft_count(luid: i64, mut name: [u16]) -> u32 = "cwin_mft_count";
+    priv fn mft_open(gpu: u64, luid: i64, setup: cast.win.mft.Setup, mut info: RawInfo, mut fault: cast.win.gpu.Fault) -> u64 = "cwin_mft_open";
+    priv fn mft_close(mft: u64) = "cwin_mft_close";
+    priv fn mft_header(mft: u64, mut out: [u8]) -> u32 = "cwin_mft_header";
+    priv fn mft_set(mft: u64, what: u32, value: u32) -> u32 = "cwin_mft_set";
+    priv fn mft_wait(mft: u64, for_output: u32, ms: u32, mut fault: cast.win.gpu.Fault) -> i32 = "cwin_mft_wait";
+    priv fn mft_give(mft: u64, texture: u64, time: i64, length: i64, mut fault: cast.win.gpu.Fault) -> i32 = "cwin_mft_give";
+    priv fn mft_output(mft: u64, mut size: u32, mut is_key: u32, mut fault: cast.win.gpu.Fault) -> i32 = "cwin_mft_output";
+    priv fn mft_take(mft: u64, mut out: [u8], mut fault: cast.win.gpu.Fault) -> i32 = "cwin_mft_take";
+    // sound.c
+    priv fn sound_open(setup: RawHeard, device: [u16], mut fault: cast.win.gpu.Fault) -> u64 = "cwin_sound_open";
+    priv fn sound_start(sound: u64, ms: u32, mut info: cast.win.sound.Started, mut fault: cast.win.gpu.Fault) -> i32 = "cwin_sound_start";
+    priv fn sound_gone(sound: u64) -> u32 = "cwin_sound_gone";
+    priv fn sound_packet(sound: u64, mut pcm: [i16], mut out: RawPacket, mut code: u32) -> i32 = "cwin_sound_packet";
+    priv fn sound_wait(sound: u64, ms: u32) = "cwin_sound_wait";
+    priv fn sound_close(sound: u64) = "cwin_sound_close";
+    priv fn windows_build() -> u32 = "cwin_windows_build";
+    priv fn endpoints(microphones: u32, mut out: [u8]) -> u32 = "cwin_endpoints";
+    priv fn playings(mut out: [u8]) -> u32 = "cwin_playings";
+    priv fn default_name(microphones: u32, mut out: [u16]) -> u32 = "cwin_default_name";
+    priv fn program(pid: u32, mut path: [u16], mut description: [u16]) -> i32 = "cwin_program";
+    // peer.c, notice.c
+    priv fn peer_open(pid: u32, mut code: u32) -> u64 = "cwin_peer_open";
+    priv fn peer_give(process: u64, handle: u64, mut code: u32) -> u64 = "cwin_peer_give";
+    priv fn peer_close(process: u64) = "cwin_peer_close";
+    priv fn notice_open(text: [u16]) -> u64 = "cwin_notice_open";
+    priv fn notice_close(notice: u64) = "cwin_notice_close";
+}
+
+/// What a program needs of Windows once, before anything else here: pixels that are pixels at any DPI, and word of the display
+/// going off.
+pub fn start() needs { Native, std.Log } {
+    let code: i32 = Native.begin()
+    if code < 0 { std.Log.warn("this process is not DPI aware: 0x${cast.win.words.hex(code.cast_unsigned())}") }
+}
+
+@repr(C) @derive(Copy)
+priv struct RawSession {
+    session: u32
+    console: u32
+    remote: u32
+    connected: u32
+    locked: i32
+    display: u32
+    idle_ms: u64
+    has_desktop: u32
+    desktop: [u16; 64]
+}
+
+// ---- reading what the shim filled in ----
+
+/// UTF-16 up to its zero.
+priv fn wide(units: [u16]) -> str {
+    let end: u64 = 0
+    while end < units.len() && units[end] != 0 { end += 1 }
+    std.utf16.utf16_to_utf8_lossy(units[0..end])
+}
+
+priv fn u16_at(b: [u8], at: u64) -> u16 { b[at].to_u16() | (b[at + 1].to_u16() << 8) }
+
+priv fn u32_at(b: [u8], at: u64) -> u32 { u16_at(b, at).to_u32() | (u16_at(b, at + 2).to_u32() << 16) }
+
+priv fn u64_at(b: [u8], at: u64) -> u64 { u32_at(b, at).to_u64() | (u32_at(b, at + 4).to_u64() << 32) }
+
+/// `units` of UTF-16 at `at`, up to the first zero.
+priv fn wide_at(b: [u8], at: u64, units: u64) -> str {
+    let all: Vec<u16> = []
+    for i in 0..units { all.push(u16_at(b, at + 2 * i)) }
+    wide(all)
+}
+
+/// Every record of `size` bytes that `fill` has, which says how many there are and writes the ones that fit.
+priv fn records(size: u64, fill: |mut [u8]| -> u32) -> Vec<u8> {
+    let room: u64 = 16
+    loop {
+        let out: Vec<u8> = Vec.filled(room * size, 0u8)
+        let count: u64 = fill(mut out).to_u64()
+        if count <= room {
+            out.truncate(count * size)
+            return out
+        }
+        // One was plugged in between the calls: counted again.
+        room = std.num.min(count + 4, 4096u64)
+        if count > 4096 { return out }
+    }
+}
+
+// The C side's sizes, which cwin.h asserts.
+priv const ADAPTER: u64 = 272
+priv const OUTPUT: u64 = 368
+priv const NAMED: u64 = 464
+
+priv fn rect_at(b: [u8], at: u64) -> cast.win.displays.Rect {
+    cast.win.displays.Rect {
+        left: u32_at(b, at).cast_signed(), top: u32_at(b, at + 4).cast_signed(), right: u32_at(b, at + 8).cast_signed(),
+        bottom: u32_at(b, at + 12).cast_signed(),
+    }
+}
+
+priv fn adapter_at(b: [u8], at: u64) -> cast.win.displays.Adapter {
+    cast.win.displays.Adapter {
+        luid: u64_at(b, at).cast_signed(), vendor: u32_at(b, at + 8), software: u32_at(b, at + 12) != 0,
+        name: wide_at(b, at + 16, 128),
+    }
+}
+
+/// The monitors, the session, Windows' words, and words drawn.
+pub layer Windows: cast.win.displays.Displays, cast.win.session.Desk, cast.win.words.Words, cast.win.placeholder.Painter
+    needs { Native } {
+    fn outputs() -> Vec<cast.win.displays.Output> {
+        let b: Vec<u8> = records(OUTPUT, |mut out: [u8]| -> u32 { Native.outputs(mut out) })
+        [cast.win.displays.Output {
+            adapter: adapter_at(b, i * OUTPUT), rect: rect_at(b, i * OUTPUT + ADAPTER), monitor: u64_at(b, i * OUTPUT + 288),
+            dpi: u32_at(b, i * OUTPUT + 296), gdi: wide_at(b, i * OUTPUT + 300, 32),
+        } for i in 0..b.len() / OUTPUT]
+    }
+    fn named() -> Vec<cast.win.displays.Named> {
+        let b: Vec<u8> = records(NAMED, |mut out: [u8]| -> u32 { Native.named(mut out) })
+        [cast.win.displays.Named {
+            gdi: wide_at(b, i * NAMED, 32), friendly: wide_at(b, i * NAMED + 64, 64), path: wide_at(b, i * NAMED + 192, 128),
+            edid_manufacturer: u16_at(b, i * NAMED + 448), edid_product: u16_at(b, i * NAMED + 450),
+            technology: u32_at(b, i * NAMED + 452).cast_signed(), connector: u32_at(b, i * NAMED + 456),
+            target: u32_at(b, i * NAMED + 460),
+        } for i in 0..b.len() / NAMED]
+    }
+    fn adapters() -> Vec<cast.win.displays.Adapter> {
+        let b: Vec<u8> = records(ADAPTER, |mut out: [u8]| -> u32 { Native.adapters(mut out) })
+        [adapter_at(b, i * ADAPTER) for i in 0..b.len() / ADAPTER]
+    }
+    fn rect_of(monitor: u64) -> Option<cast.win.displays.Rect> {
+        let r: cast.win.displays.Rect = cast.win.displays.Rect { left: 0, top: 0, right: 0, bottom: 0 }
+        if Native.monitor_rect(monitor, mut r) == 0 { .None } else { .Some(r) }
+    }
+    fn state() -> cast.win.session.State {
+        let s: RawSession = RawSession {
+            session: 0, console: 0, remote: 0, connected: 0, locked: -1, display: 3, idle_ms: 0, has_desktop: 0,
+            desktop: [0; 64],
+        }
+        Native.session_now(mut s)
+        cast.win.session.State {
+            session: s.session,
+            console: s.console,
+            remote: s.remote != 0,
+            connected: s.connected != 0,
+            locked: if s.locked < 0 { .None } else { .Some(s.locked != 0) },
+            input_desktop: if s.has_desktop != 0 { .Some(wide(s.desktop)) } else { .None },
+            display: cast.win.session.Display.of(s.display),
+            idle_ms: s.idle_ms,
+        }
+    }
+    fn display() -> cast.win.session.Display { cast.win.session.Display.of(Native.display()) }
+    fn ring(bell: cast.win.bell.Bell, on: bool) { Native.display_ring(bell.port, if on { 1 } else { 0 }) }
+    fn cpu_seconds() -> f64 { Native.cpu_100ns().to_f64() / 1e7 }
+    fn message(code: u32) -> str {
+        let out: Vec<u16> = Vec.filled(512, 0u16)
+        let used: u64 = Native.message(code, mut out).to_u64()
+        std.utf16.utf16_to_utf8_lossy(out[0..std.num.min(used, out.len())])
+    }
+    fn draw(mut picture: [u8], w: u32, h: u32, text: [u16], layout: cast.win.placeholder.Layout) {
+        Native.draw_words(mut picture, w, h, text, layout)
+    }
+}

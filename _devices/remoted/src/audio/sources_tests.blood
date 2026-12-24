@@ -1,0 +1,40 @@
+namespace remoted.audio
+
+priv fn back(text: str) -> Option<str> { if SourceId.parse(text) is .Some(source) { .Some(source.text()) } else { .None } }
+
+test "a source id is the contract's and nothing else" {
+    assert SourceId.parse("output") == .Some(.Output) && SourceId.parse("mic") == .Some(.Mic)
+    assert SourceId.parse("app:4242") == .Some(.App { pid: 4242 }) && SourceId.App { pid: 4242 }.text() == "app:4242"
+    assert SourceId.parse("app:4294967295") == .Some(.App { pid: 4_294_967_295 })
+    for refused in ["", "app:", "app:0", "app:012", "app:-1", "app:12a", "app:99999999999", "Output", "app:4294967296", ":", "output:", "app"] {
+        assert SourceId.parse(refused) is .None
+    }
+    assert SourceId.parse("mic:microphone-array-realtek-r-audio-3f2a1c") == .Some(.MicAt { endpoint: "microphone-array-realtek-r-audio-3f2a1c" })
+    assert SourceId.parse("output:speakers-00aa11") == .Some(.OutputAt { endpoint: "speakers-00aa11" })
+    for text in ["output", "mic", "app:7", "output:speakers-00aa11", "mic:microphone-array-realtek-r-audio-3f2a1c"] { assert back(text) == .Some(text.clone()) }
+    for refused in ["mic:", "mic:speakers", "mic:speakers-3F2A1C", "app:speakers-3f2a1c", "mic:usb-mic-3f2a1c:x"] { assert back(refused) is .None }
+}
+
+test "a program is heard under what the computer plays and the microphone under its own" {
+    let allow: remoted.config.Allow = remoted.config.Allow { hear_output: true }
+    for source in ["app:7", "output", "output:speakers-00aa11"] {
+        assert (SourceId.parse(source) ?? .Mic).kind().switch().is_on(allow)
+    }
+    for source in ["mic", "mic:array-00aa11"] {
+        let switch: Switch = (SourceId.parse(source) ?? .Output).kind().switch()
+        assert !switch.is_on(allow) && switch.name() == "hearMic"
+    }
+}
+
+test "a capture without one program is another than the one of everything" {
+    assert Key { source: .Output }.text() == "output" && Key { source: .Output, exclude: .Some(42) }.text() == "output-42"
+    assert Key { source: .Output } != Key { source: .Output, exclude: .Some(42) }
+}
+
+test "a computer remoted hears nothing on says so of each source" {
+    provide { Unsupported } {
+        let listed: Vec<Listed> = Sounds.list()
+        assert listed.len() == 2 && listed[0].reason == .Some(not_here()) && listed[1].label == "Microphone"
+        assert ((try Sounds.open(.Output, .None)).err() ?? .NoSuch { words: "" }).status() == 501
+    }
+}

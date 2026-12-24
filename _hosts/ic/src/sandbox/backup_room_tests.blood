@@ -1,0 +1,139 @@
+namespace ic.sandbox.backup_room
+
+const HEAD: str = "Filesystem     1024-blocks      Used Available Capacity Mounted on"
+
+/// What `df -Pk` says of a disk of `total` GiB with `free` left, mounted at `place`.
+priv fn df_of(place: str, total: u64, free: u64) -> bounded.Captured {
+    bounded.said("$HEAD\n/dev/sdb1 ${total * 1024 * 1024} 5 ${free * 1024 * 1024} 50% $place\n")
+}
+
+test "this computers disk keeps a tenth and 15 gib at least and another drive one" {
+    assert floor_for(1000 * GIB, true) == 100 * GIB
+    assert floor_for(100 * GIB, true) == 15 * GIB
+    assert floor_for(1000 * GIB, false) == GIB
+}
+
+priv fn on_c(free: u64) -> Room { Room { place: "/mnt/c", free, total: 500 * GIB } }
+
+test "a run is not started within a gib of the floor" {
+    assert short_before(on_c(100 * GIB), 50 * GIB, true) is .None
+    assert short_before(on_c(51 * GIB), 50 * GIB, true) is .None
+    let said = short_before(on_c(50 * GIB + GIB / 2), 50 * GIB, true).get()?
+    assert said == "/mnt/c has ${ic.util.human_bytes(50 * GIB + GIB / 2)} free, and a backup leaves at least ${ic.util.human_bytes(50 * GIB)} there (a tenth of this computer's disk, kept for its sandboxes and its owner)"
+    let drive = short_before(on_c(GIB), GIB, false).get()?
+    assert !drive.contains("a tenth")
+    // A disk without end has no floor to come down to, and no sum to overflow.
+    assert short_before(on_c(0), std.u64.MAX, false) is .Some(_)
+}
+
+test "df is read for size room and mount point" {
+    assert parse_df("$HEAD\nC:\\            999511548 700000000 299511548      71% /mnt/c\n")
+        == .Some(Room { place: "/mnt/c", free: 299_511_548 * 1024, total: 999_511_548 * 1024 })
+    assert parse_df("$HEAD\n/dev/sdb1 100 50 50 50% /media/my drive\n").get()?.place == "/media/my drive"
+    for other in ["Filesystem\n", "", "$HEAD\n/dev/sdb1 100 50 50 50%\n", "$HEAD\n/dev/sdb1 a b c 50% /x\n"] {
+        assert parse_df(other) is .None
+    }
+    assert parse_df("$HEAD\n/dev/sdb1 ${std.u64.MAX} 5 ${std.u64.MAX} 50% /x\n").get()?.free == std.u64.MAX
+}
+
+test "inside wsl the distros own disk is measured on the windows drive under it" {
+    let home = "/home/me/.intentic/backups/s/repo"
+    assert measured_at(home, true, WINDOWS_DRIVE) == WINDOWS_DRIVE
+    assert measured_at(home, false, WINDOWS_DRIVE) == home
+    let usb = "/mnt/e/intentic-backups"
+    assert measured_at(usb, true, WINDOWS_DRIVE) == usb
+}
+
+test "a folder that is not there yet is measured where it will be" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/backups")?
+        assert existing("/h/backups/s/repo") == .Some("/h/backups")
+        assert existing("/h/backups") == .Some("/h/backups")
+        assert existing("repo") is .None
+    }
+}
+
+test "a drive is named by its root" {
+    if !(std.os.target() is .Windows) { return }
+    assert root_of(r"C:\Users\ada\.intentic") == r"C:\"
+    assert root_of(r"D:\") == r"D:\"
+}
+
+test "a backup by hand is refused near the floor of the disk it goes to" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        for dir in ["/h", "/usb/b"] { std.sys.Fs.make_dir_all(dir)? }
+        bounded.Script.on("df -Pk /h", df_of("/", 1000, 100))
+        bounded.Script.on("df -Pk /usb/b", df_of("/usb", 100, 90))
+        // This computer's own disk keeps its tenth, and the gibibyte before it.
+        assert short_now("/h").get()?.starts_with("/ has ")
+        // The other drive has its one gibibyte many times over.
+        assert short_now("/usb/b") is .None
+        // Nothing is refused on a disk that does not say.
+        bounded.Script.on("df -Pk /usb/b", bounded.refused(1, "df: /usb/b: Input/output error"))
+        assert short_now("/usb/b") is .None
+    }
+}
+
+/// Runs a worker that takes `beats` looks at the disk to write what it writes, the disk saying `free` GiB from the
+/// second one on.
+priv fn run_beside(free: u64, beats: u64) -> (u64, Option<Tripped>) needs {
+    bounded.Script,
+    ic.docker.Cli,
+    ic.win.Files,
+    std.sys.Clock,
+    std.sys.Fs,
+    std.tasks.Tasks,
+} {
+    // One for the floor, one for whose disk it is, and one that is still well.
+    for _ in 0..3 { bounded.Script.on("df -Pk", df_of("/usb", 100, 50)) }
+    bounded.Script.on("df -Pk", df_of("/usb", 100, free))
+    bounded.Script.on("docker rm -f w", bounded.said(""))
+    watched_each(std.time.millis(1), "w", std.sys.temp_dir(), { =>
+        for _ in 0..5000 {
+            let looks = bounded.Script.lines()
+            if looks.len() >= beats || looks.any({ line => line.starts_with("docker") }) { break }
+            std.sys.Clock.sleep(std.time.millis(1))
+        }
+        7
+    })
+}
+
+test "a worker is removed when its disk comes down to the floor and the run says so" {
+    if std.os.target() is .Windows { return }
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        bounded.Programs.Scripted,
+        docker_host.engine_pipe.Pipes.Unserved,
+        ic.docker.Route.OfRun,
+        ic.win.Files,
+    } {
+        let (done, tripped) = run_beside(0, 5000)
+        assert done == 7
+        // Both reads say one place, so it is this computer's own disk and keeps 15 GiB.
+        assert tripped == .Some(Tripped { place: "/usb", floor: 15 * GIB })
+        assert bounded.Script.lines().any({ line => line == "docker rm -f w" })
+    }
+}
+
+test "a worker whose disk keeps its room is left alone and the watch ends with it" {
+    if std.os.target() is .Windows { return }
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        bounded.Programs.Scripted,
+        docker_host.engine_pipe.Pipes.Unserved,
+        ic.docker.Route.OfRun,
+        ic.win.Files,
+    } {
+        let (done, tripped) = run_beside(16, 10)
+        assert done == 7 && tripped is .None
+        let looks = bounded.Script.lines()
+        assert looks.len() >= 10 && !looks.any({ line => line.starts_with("docker") })
+        // Joined with the run: no look at the disk comes after it.
+        std.sys.Clock.sleep(std.time.millis(20))
+        assert bounded.Script.lines().len() == looks.len()
+    }
+}

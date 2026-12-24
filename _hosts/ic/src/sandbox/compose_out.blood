@@ -1,0 +1,223 @@
+/// A RUNNING SANDBOX AS A COMPOSE FOLDER, `ic sandbox compose`. Moving a sandbox to another computer once meant writing
+/// its Compose file by hand: the at-rest key bind, the overlay build, SANDBOX_ENVIRONMENT_HASH, the side stamps, the
+/// 30 s stop grace (Compose's 10 s SIGKILL read as a crash and the machine agent restarted the container). Each was a
+/// fact the run contract already holds, so ic asks the sandbox's own IMAGE for the file (`intentic sandbox run-command
+/// --format compose`, sandbox-run's compose.ts) exactly as it asks it for a run line, handing it what only this machine
+/// knows: the container's env (credentials included, which come back for the `.env` and never into the file), the
+/// approved recipe, where the key will sit, and which side keeps the sandbox. The folder holds:
+///
+/// - `compose.yaml`: the service, its storage `external: true` (the volumes already exist and `compose down` must never
+///   delete a workspace);
+/// - `.env` (0600): the credentials and LOCAL_PORT;
+/// - `at-rest.key` (0400): a copy of the key the container mounts, which the file binds as `./at-rest.key`.
+///
+/// The default is ~/.intentic/compose/<slug>/, a folder of this machine's own, never inside a volume. A folder holding
+/// another sandbox's compose.yaml is refused rather than overwritten.
+namespace ic.sandbox.compose_out
+
+/// What the folder's files are called; the Compose file names the key by this path.
+const COMPOSE_FILE: str = "compose.yaml"
+const ENV_FILE: str = ".env"
+const KEY_FILE: str = "at-rest.key"
+
+/// The side stamps a Compose file carries (HOST_PLATFORM, HOST_LABEL, HOST_ENV): which ic keeps the sandbox.
+@derive(Eq, Show)
+pub struct HostStamps {
+    platform: Option<str> = .None
+    label: Option<str> = .None
+    env: Option<str> = .None
+}
+
+/// The stamps a container carries, each one it does not falling back to this side's: a sandbox ic made here carries all
+/// three.
+fn HostStamps.of_env(env: [u8], here: ic.sandbox.side.Side, label: str) -> HostStamps {
+    let stamps = HostStamps {
+        platform: ic.sandbox.at_rest.env_value(env, "HOST_PLATFORM"),
+        label: ic.sandbox.at_rest.env_value(env, "HOST_LABEL"),
+        env: ic.sandbox.at_rest.env_value(env, "HOST_ENV"),
+    }
+    if stamps.platform is .None { stamps.platform = .Some(here.platform.clone()) }
+    if stamps.label is .None && label.len() > 0 { stamps.label = .Some(label.clone()) }
+    if stamps.env is .None { stamps.env = here.env.clone() }
+    stamps
+}
+
+/// The default folder for a sandbox's Compose files.
+pub fn default_dir(home: str, slug: str) -> str { ic.files.join(ic.files.join(home, "compose"), slug) }
+
+/// The container a Compose file names (`container_name:`), the way compose.ts writes it.
+fn container_named(compose: str) -> Option<str> {
+    for line in compose.lines() {
+        let .Ok(name) = try line.trim().strip_prefix("container_name:") else { continue }
+        let bare = name.trim()
+        while bare.starts_with("\"") { bare = bare[1..].clone() }
+        while bare.ends_with("\"") { bare = bare[..bare.len() - 1].clone() }
+        return if bare.len() > 0 { .Some(bare) } else { .None }
+    }
+    .None
+}
+
+/// Why `dir` may not take `container`'s files: it already holds a Compose file for another one.
+fn refusal(existing: str, container: str, dir: str) -> Option<str> {
+    let .Some(named) = container_named(existing) else {
+        return .Some("$dir already holds a $COMPOSE_FILE that is not a sandbox's: choose another folder (--out).")
+    }
+    if named == container { return .None }
+    .Some("$dir holds the Compose file of $named, not $container: choose another folder (--out).")
+}
+
+/// The optional directives the container was started without, read off their stamps (`SANDBOX_GPU=unsupported`): the
+/// file keeps them dropped, as the run line did.
+fn unsupported_of(env: [u8]) -> Vec<str> {
+    let gpu = ic.sandbox.at_rest.env_value(env, "SANDBOX_GPU")
+    if gpu == .Some("unsupported") { [ic.shape.GPUS_TOKEN.clone()] } else { [] }
+}
+
+/// The flags only the Compose rendering reads, attached (`--name=value`) since a value may begin with `-`.
+fn compose_flags(recipe: Option<str>, key: bool, host: HostStamps) -> Vec<str> {
+    let flags: Vec<str> = []
+    if recipe is .Some(content) { flags.push("--recipe-b64=${ic.util.base64(content)}") }
+    if key { flags.push("--at-rest-key=./$KEY_FILE") }
+    for (flag, value) in [
+        ("--host-platform", host.platform.clone()),
+        ("--host-label", host.label.clone()),
+        ("--host-env", host.env.clone()),
+    ] {
+        if value is .Some(said) && said.len() > 0 { flags.push("$flag=$said") }
+    }
+    flags
+}
+
+/// What to do with the folder once it is written, for a person.
+fn next_step(slug: str, dir: str) -> str {
+    let container = ic.sandbox.container_of(slug)
+    "Wrote $dir. To hand $slug to Docker Compose on this machine: `ic sandbox stop $slug`, `docker rm $container` (its volumes stay), then `docker compose up -d` in that folder. On a Komodo server: copy the folder there and point a stack at it (files on host, run directory = the folder). The volumes and the network must already exist where it runs."
+}
+
+/// What one container is made of that its Compose file has to say.
+struct Service {
+    image: str
+    env: Vec<u8>
+    recipe: Option<str> = .None
+    /// The at-rest key's own bytes, when the container mounts one.
+    key: Option<Vec<u8>> = .None
+}
+
+/// Writes the sandbox's Compose files into `dir`, and answers it. `host` is the side stamps of the machine the file
+/// will run on, when that is not the one the container names (a move to another device).
+pub fn write_folder_as(slug: str, dir: str, host: Option<HostStamps>) -> str needs { ic.Device } fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: "'$slug' is not a sandbox name." } }
+    let container = ic.sandbox.container_of(slug)
+    if !ic.docker.container_exists(container) {
+        fail ic.Fail { said: "there is no sandbox $slug on this device ($container)." }
+    }
+    if held_by_another(dir, container)? is .Some(why) { fail ic.Fail { said: why } }
+    let service = service_of(slug, container)?
+    let answer = rendered(slug, container, service, host)?
+    if (try std.sys.Fs.make_dir_all(dir)) is .Err(e) {
+        fail ic.Fail { said: "could not make $dir: ${bounded.words(e.kind)}" }
+    }
+    put(ic.files.join(dir, COMPOSE_FILE), answer.compose, 0o644)?
+    put(ic.files.join(dir, ENV_FILE), answer.env_file, 0o600)?
+    if service.key is .Some(key) { put(ic.files.join(dir, KEY_FILE), key, 0o400)? }
+    dir.clone()
+}
+
+/// [[refusal]] of the folder as it stands. A Compose file there that cannot be read is not this sandbox's to replace.
+priv fn held_by_another(dir: str, container: str) -> Option<str> needs { std.sys.Fs } fails { ic.Fail } {
+    let path = ic.files.join(dir, COMPOSE_FILE)
+    match ic.files.read(path) {
+        .Text { text } => refusal(text, container, dir),
+        .Absent => .None,
+        .Unreadable { why } => fail ic.Fail { said: "could not read $path: $why" },
+    }
+}
+
+/// The env the container runs with, whatever changed it since it was made, and the two files copied out of it.
+priv fn service_of(slug: str, container: str) -> Service needs { ic.Device } fails { ic.Fail } {
+    let env = ic.docker.given_env_nul(container)?
+    // The swap and the caps a live reshape put in force ([[ic.sandbox.desired]]), which the container's env does not
+    // name: the file carries the shape the sandbox runs with, as a recreate does.
+    if ic.sandbox.containment.live_override(container) is .Some(live) {
+        let running = ic.sandbox.desired.running(container)
+        env = ic.shape.with_swap_env(env, running.swap)
+        if live.names_caps() { env = ic.shape.with_caps_env(env, running) }
+    }
+    // The values a live update moved, which the container's env does not name either.
+    env = ic.sandbox.live_apply.with_moved_env(container, env)
+    ic.engine.host_disk.refresh_hints()
+    let image = ic.docker.inspect(container, "{{.Config.Image}}") ?? ""
+    if image.len() == 0 { fail ic.Fail { said: "could not read $container's image." } }
+    let service = Service { image, env }
+    // The approved recipe, built by Compose on `up`; its hash is the one a rebuild would stamp. A sandbox whose recipe
+    // could not be read is not written down as one that has none.
+    let recipe = try { ic.sandbox.copied.text(container, ic.sandbox.recreate.APPROVED_FILE)? } catch {
+        e => fail ic.Fail { said: "$slug's environment recipe could not be read (${e.said}), so nothing was written." },
+    }
+    if recipe is .Some(content) && content.trim().len() > 0 {
+        let kept = ic.sandbox.granted.of_container(container).keep(content)
+        kept.say(slug)
+        service.recipe = .Some(kept.recipe.clone())
+    }
+    // The key the container mounts, copied through docker so its spelling on this engine's host does not matter.
+    // Without it the sandbox Compose starts could not read what it stored, so a key that does not come out ends this.
+    let mount = ic.sandbox.at_rest.KEY_MOUNT
+    if ic.docker.mount_source(container, mount) is .Some(_) {
+        let key = try { ic.sandbox.copied.file(container, mount)? } catch {
+            e => fail ic.Fail { said: "$slug's at-rest key could not be copied (${e.said}), so nothing was written." },
+        }
+        let .Some(held) = key else {
+            fail ic.Fail { said: "$slug's at-rest key is not where the container mounts it, so nothing was written." }
+        }
+        service.key = .Some(held)
+    }
+    if ic.docker.mount_source(container, ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT) is .Some(_) {
+        ic.ui.Screen.warn(
+            "$slug is in the middle of an at-rest key rotation: the Compose file carries only its current key. Finish the rotation (restart it through ic) before moving it.",
+        )
+    }
+    service
+}
+
+/// The image's own rendering of the service.
+priv fn rendered(slug: str, container: str, service: Service, host: Option<HostStamps>) -> ic.contract.ComposeAnswer
+    needs { ic.Device } fails { ic.Fail }
+{
+    let env = service.env.view_of()
+    let stamps = host.clone()
+        ?? HostStamps.of_env(env, ic.sandbox.side.here(), ic.sandbox.connect.machine_label())
+    let mounts: Vec<str> = []
+    let auth = ic.sandbox.at_rest.AUTH_MOUNT
+    if ic.docker.mount_source(container, auth) is .Some(source) { mounts.push("$source:$auth") }
+    if ic.engine.host_disk.mount_spec() is .Some(mount) { mounts.push(mount) }
+    let dns = ic.docker.inspect(container, "{{join .HostConfig.Dns \" \"}}") ?? ""
+    let request = ic.contract.RunRequest {
+        image: service.image.clone(),
+        slug: slug.clone(),
+        base_image: ic.sandbox.at_rest.env_value(env, "SANDBOX_BASE_IMAGE") ?? service.image.clone(),
+        channel: ic.sandbox.at_rest.env_value(env, "SANDBOX_CHANNEL"),
+        previous_image: ic.sandbox.at_rest.env_value(env, "SANDBOX_PREVIOUS_IMAGE"),
+        // The recipe's own directive lines ride inside it: the rendering reads them there.
+        environment_hash: if service.recipe is .Some(content) { .Some(ic.util.sha256_hex(content)) } else { .None },
+        mounts: if mounts.is_empty() { .None } else { .Some(std.text.join(mounts, "\n")) },
+        dns: if dns.len() > 0 { .Some(dns) } else { .None },
+    }
+    let log = ic.logfile.Log.create_named("compose", "compose-$slug")?
+    defer log.close()
+    let flags = compose_flags(service.recipe, service.key is .Some(_), stamps)
+    ic.contract.compose_command(request, env, unsupported_of(env), flags, log)?
+}
+
+/// Writes `body` beside `path` and renames it over it, so a read-only key from an earlier run is replaced rather than
+/// refused.
+priv fn put(path: str, body: [u8], mode: u32) needs { std.sys.Fs } fails { ic.Fail } {
+    try { ic.files.replace(path, body, mode)? } catch {
+        e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// `ic sandbox compose <slug> [--out <dir>]`.
+pub fn run(slug: str, out: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let dir = write_folder_as(slug, out ?? default_dir(ic.logfile.intentic_home(), slug), .None)?
+    ic.ui.Screen.done(next_step(slug, dir))
+}

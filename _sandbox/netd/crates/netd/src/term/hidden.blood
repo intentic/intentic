@@ -1,0 +1,170 @@
+/// A password typed into a person's own terminal, noticed so that Passwords can remember it (the daemon's `terminal-capture.ts`, the
+/// keyring's `remember.sandbox` switch). Only the editor's sessions (`web-…`) are watched, never an agent's, and only this far: the
+/// pane's output is kept as a short tail, and when the person starts typing after output that stopped on a password-ish question,
+/// the pane's tty is asked whether echo is off (a program is reading a hidden line). If it is, what is typed up to Enter is edited
+/// here as a terminal would (backspace, Ctrl-U, Ctrl-C) and handed on once, as `ToNode.HiddenLine`, then dropped. Nothing here logs
+/// a keystroke. Whether any of the owner's computers keeps it, and what it is called, the daemon decides.
+namespace netd.term.hidden
+
+/// The editor's own sessions: the person types there. An agent's sessions are never watched.
+pub const WEB_SESSION_PREFIX: str = "web-"
+
+/// Enough output to hold the question. A pane's history is not this module's to keep.
+priv const TAIL_MOST: u64 = 2048
+/// A hidden line longer than any password: past it the line is given up, not grown.
+const LINE_MOST: u64 = 4096
+/// A prompt line longer than this is not a question.
+priv const PROMPT_MOST: u64 = 200
+
+/// A line typed with echo off, entered: the question it answered and what was typed.
+@derive(Eq, Show)
+pub struct Entered {
+    pub prompt: str
+    pub value: str
+}
+
+/// One session's watch over its pane.
+pub struct Tap {
+    priv tail: Vec<u8> = []
+    priv typing: Option<Typing> = .None
+}
+
+priv struct Typing { prompt: str, line: Vec<u32> }
+
+pub fn Tap.new() -> Tap { Tap {} }
+
+/// The last line of the pane's output when it stopped short of a newline: the question a program is waiting on.
+pub fn prompt_of(tail: [u8]) -> Option<str> {
+    let from: u64 = tail.len()
+    while from > 0 && tail[from - 1] != '\n' && tail[from - 1] != '\r' { from -= 1 }
+    if from == tail.len() { return .None }
+    let prompt: str = trimmed(without_escapes(std.text.from_utf8_lossy(tail[from..])))
+    if prompt.is_empty() || codes_of(prompt).len() > PROMPT_MOST { .None } else { .Some(prompt) }
+}
+
+/// A question asking for something secret, and not a one-time code: what is typed after it is worth remembering. The same words as the
+/// daemon's `remembersPrompt` (prompt-capture.ts), which asks again before anything is kept. Here it only decides whether the tty is
+/// asked and the line collected at all.
+pub fn asks_for_secret(prompt: str) -> bool {
+    let words: str = std.text.lower(prompt)
+    let secret: bool = false
+    for word in ["pass", "pwd", "secret", "passwort", "kennwort", "contraseña", "mot de passe", "hasło"] { if words.contains(word) { secret = true } }
+    if !secret { return false }
+    for word in [
+        "otp", "2fa", "mfa", "totp", "one-time", "one time", "onetime", "verification", "verify", "authenticator", "security code", "passcode",
+        "pin", "digit", "yubikey", "touch",
+    ] { if words.contains(word) { return false } }
+    true
+}
+
+priv const OPENS: u32 = '['
+
+/// Colours and cursor moves out of a prompt's words: CSI sequences (`ESC [ … final`) and other escapes of two characters.
+priv fn without_escapes(text: str) -> str {
+    let out: str = ""
+    // Behind an escape: 1 for its next character, 2 within a sequence.
+    let within: u64 = 0
+    for c in text.chars() {
+        let code: u32 = c
+        match within {
+            0 => if code == 0x1b { within = 1 } else if !is_control(code) { out.push_scalar(code) },
+            1 => within = if code == OPENS { 2 } else { 0 },
+            _ => if code >= 0x40 && code <= 0x7e { within = 0 },
+        }
+    }
+    out
+}
+
+priv fn is_control(code: u32) -> bool { code < 32 || (code >= 127 && code < 160) }
+
+/// Blanks as Unicode has them.
+priv fn is_blank(code: u32) -> bool {
+    match code {
+        32 | 0x85 | 0xa0 | 0x1680 | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000 => true,
+        _ => (code >= 9 && code <= 13) || (code >= 0x2000 && code <= 0x200a),
+    }
+}
+
+priv fn codes_of(text: str) -> Vec<u32> {
+    let codes: Vec<u32> = []
+    for c in text.chars() {
+        let code: u32 = c
+        codes.push(code)
+    }
+    codes
+}
+
+priv fn trimmed(text: str) -> str {
+    let codes: Vec<u32> = codes_of(text)
+    let (from, to): (u64, u64) = (0, codes.len())
+    while from < to && is_blank(codes[from]) { from += 1 }
+    while to > from && is_blank(codes[to - 1]) { to -= 1 }
+    text_of(codes.view_of()[from..to])
+}
+
+priv fn text_of(codes: [u32]) -> str {
+    let out: str = ""
+    for code in codes { out.push_scalar(code) }
+    out
+}
+
+/// Whether the terminal at `tty` has echo off. Asked of the tty itself, never of a process. Anything that cannot be read is "no", so
+/// that nothing is captured on a guess.
+pub fn echo_off(tty: str) -> bool needs { netd.native.Native } { tty.starts_with("/dev/") && netd.native.Native.echo_off(tty) == 1 }
+
+/// What the pane drew, kept as a short tail.
+pub fn Tap.output(mut t: Tap, bytes: [u8]) {
+    t.tail.push_bytes(if bytes.len() > TAIL_MOST { bytes[bytes.len() - TAIL_MOST..] } else { bytes })
+    if t.tail.len() > TAIL_MOST { t.tail.drop_front(t.tail.len() - TAIL_MOST) }
+}
+
+/// Whether typing that starts now follows a password-ish question, so that the tty is worth asking whether its echo is off.
+pub fn Tap.wonders(t: Tap) -> bool { t.typing is .None && prompt_of(t.tail.view_of()) is .Some(prompt) && asks_for_secret(prompt) }
+
+/// What the person typed. `hidden` is whether the pane's tty has echo off right now, which counts only when typing starts (`wonders`).
+/// The entered line, once, when Enter ends it.
+pub fn Tap.input(mut t: Tap, bytes: [u8], hidden: bool) -> Option<Entered> {
+    if t.typing is .None {
+        let prompt: str = prompt_of(t.tail.view_of())?
+        if !hidden || !asks_for_secret(prompt) { return .None }
+        t.typing = .Some(Typing { prompt, line: [] })
+    }
+    let taken: Option<Typing> = t.typing.take()
+    let .Some(typing) = move taken else { return .None }
+    // As the tty's canonical mode edits a line: Backspace (DEL or ^H) drops a character, ^U the line, ^W the last word. ^C, ^Z, ^D on
+    // an empty line, or an escape sequence (an arrow key: the program is no longer reading a line) give the question up. Enter ends
+    // it.
+    for c in std.text.from_utf8_lossy(bytes).chars() {
+        let code: u32 = c
+        match code {
+            13 | 10 => {
+                t.tail.clear()
+                let value: str = text_of(typing.line.view_of())
+                return if value.is_empty() { .None } else { .Some(Entered { prompt: typing.prompt.clone(), value }) }
+            },
+            3 | 26 | 27 => {
+                t.tail.clear()
+                return .None
+            },
+            4 => if typing.line.is_empty() {
+                t.tail.clear()
+                return .None
+            },
+            127 | 8 => { let _ = try typing.line.pop() },
+            21 => typing.line.clear(),
+            23 => {
+                while typing.line.len() > 0 && is_blank(typing.line[typing.line.len() - 1]) { typing.line.truncate(typing.line.len() - 1) }
+                while typing.line.len() > 0 && !is_blank(typing.line[typing.line.len() - 1]) { typing.line.truncate(typing.line.len() - 1) }
+            },
+            _ => if !is_control(code) {
+                if typing.line.len() >= LINE_MOST {
+                    t.tail.clear()
+                    return .None
+                }
+                typing.line.push(code)
+            },
+        }
+    }
+    t.typing = .Some(typing)
+    .None
+}

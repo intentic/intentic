@@ -1,0 +1,159 @@
+namespace sway_ipc
+
+priv fn json(text: str) -> std.json.Value fails { std.json.Bad } { std.json.decode<std.json.Value>(text)? }
+
+priv fn arrived(bytes: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(bytes)
+    out
+}
+
+test "frames have little endian lengths and types" {
+    let frame = framed(EVENT_BINDING, r#"{"change":"run"}"#)?
+    assert std.bytes.eq(frame[..14], b"i3-ipc\x10\0\0\0\x05\0\0\x80")
+    let waiting = arrived(frame)
+    waiting.push_bytes(frame)
+    let want = Frame { kind: EVENT_BINDING, value: json(r#"{"change":"run"}"#)? }
+    // Two that came in one read are two frames.
+    assert take_frame(mut waiting)? == .Some(want.clone())
+    assert take_frame(mut waiting)? == .Some(want)
+    assert take_frame(mut waiting)? == .None && waiting.len() == 0
+}
+
+test "refuses wrong magic and unbounded allocations and waits for a whole frame" {
+    assert (try take_frame(mut arrived("xxxxxx\0\0\0\0\0\0\0\0"))).is_err()
+    assert (try take_frame(mut arrived(b"i3-ipc\xff\xff\xff\x7f\0\0\0\0"))).is_err()
+    assert (try framed(RUN_COMMAND, Vec.filled(MAX_PAYLOAD + 1, 0u8))).is_err()
+    let whole = framed(RUN_COMMAND, "{}")?
+    for cut in 0..whole.len() {
+        assert take_frame(mut arrived(whole[..cut]))? == .None
+    }
+}
+
+test "a command run succeeds only when every command did" {
+    assert succeeded(json(r#"[{"success":true},{"success":true}]"#)?)
+    assert !succeeded(
+        json(r#"[{"success":true},{"success":false,"error":"No matching node"}]"#)?
+    )
+    assert !succeeded(json(r#"{"success":true}"#)?)
+}
+
+test "versions compare by major then minor" {
+    assert at_least(json(r#"{"major":1,"minor":11,"patch":0}"#)?, 1, 11)
+    assert at_least(json(r#"{"major":2,"minor":0}"#)?, 1, 11)
+    assert !at_least(json(r#"{"major":1,"minor":10,"patch":9}"#)?, 1, 11)
+    assert !at_least(json(r#"{"human_readable":"1.11"}"#)?, 1, 11)
+}
+
+test "windows are found tiled and floating at any depth but never containers" {
+    let tree = json(r#"{"type":"root","nodes":[{"type":"output","nodes":[{"type":"workspace",
+        "nodes":[{"type":"con","id":2,"pid":10},{"type":"con","id":3,"nodes":[{"type":"con","id":4,"pid":11}]}],
+        "floating_nodes":[{"type":"floating_con","id":5,"pid":12}]}]}]}"#)?
+    let ids = [number(w, "id") ?? 0 for w in windows(tree)]
+    assert ids == [2, 4, 5]
+}
+
+test "a windows tier is the engine sway attests and never its own names" {
+    assert sandbox_tier(json(r#"{"sandbox_engine":"dev.intentic.sandbox","app_id":"x"}"#)?) == .Some(.Ordinary)
+    assert sandbox_tier(json(r#"{"sandbox_engine":"dev.intentic.trusted-sandbox"}"#)?) == .Some(.Trusted)
+    for other in [
+        json(r#"{"app_id":"dev.intentic.trusted-sandbox"}"#)?,
+        json(r#"{"sandbox_engine":null,"title":"dev.intentic.sandbox"}"#)?,
+        json(r#"{"sandbox_engine":"org.flatpak"}"#)?,
+        json(r#"{"sandbox_engine":"dev.intentic.sandbox.trusted"}"#)?,
+    ] {
+        assert sandbox_tier(other) == .None
+    }
+}
+
+test "the focused node is found tiled or floating at any depth" {
+    let tree = json(r#"{"type":"root","nodes":[{"type":"workspace","focused":false,
+        "nodes":[{"type":"con","id":2,"pid":10,"focused":false}],
+        "floating_nodes":[{"type":"floating_con","id":5,"pid":12,"focused":true}]}]}"#)?
+    assert focused(tree) is .Some(node) && number(node, "id") == .Some(5)
+    assert focused(json(r#"{"type":"root","nodes":[]}"#)?).is_none()
+}
+
+/// What sway receives on a connection of its own, answered as the kind of request it is.
+priv fn answer_one(listener: std.os.Fd) -> () needs { std.sys.Net, std.sys.Unix } fails { std.sys.IoError, Failed } {
+    let peer = std.sys.Unix.accept(listener)?
+    defer std.sys.Net.close_quiet(move peer)
+    let asked = std.bytes.Bytes.new()
+    while asked.len() < HEADER_BYTES || asked.len() < (frame_length(asked.view_of())? ?? 0) {
+        if std.sys.Net.recv(peer, mut asked)? == 0 { return }
+    }
+    // A request's payload is a command list or an event list, not always JSON.
+    let payload = std.text.from_utf8_lossy(asked.view_of()[HEADER_BYTES..])
+    let kind = le_u32(asked.view_of()[10..14])
+    if kind == RUN_COMMAND && payload == "nop" {
+        std.sys.Net.send(peer, framed(RUN_COMMAND, r#"[{"success":true}]"#)?)?
+    } else if kind == SUBSCRIBE && payload == r#"["window"]"# {
+        // The answer and the first event in one piece, as a busy session sends them.
+        let both = framed(SUBSCRIBE, r#"{"success":true}"#)?
+        both.push_bytes(framed(EVENT_WINDOW, r#"{"change":"new"}"#)?)
+        std.sys.Net.send(peer, both)?
+    } else {
+        std.sys.Net.send(peer, framed(kind + 1, "{}")?)?
+    }
+}
+
+/// Answers three connections. How many it could.
+priv fn answer_three(listener: std.os.Fd) -> u64 needs { std.sys.Net, std.sys.Unix } {
+    let served = 0
+    for _ in 0..3 { let answered: Option<()> = try answer_one(listener)
+        if answered is .Some(_) { served += 1 } }
+    served
+}
+
+/// The client's half: a command, a request answered with another kind, and a subscription until it ends.
+priv fn speak(path: str) -> Vec<str> needs { Compositor } fails { Failed } {
+    command(path, "nop")?
+    let said: Vec<str> = []
+    if (try Compositor.request(path, GET_TREE, "")) is .Err(e) { said.push(e.why.clone()) }
+    let events = Compositor.subscribe(path, ["window"])?
+    defer Compositor.close(move events)
+    while true {
+        let next = try Compositor.next(mut events, std.time.seconds(20))
+        match next {
+            .Ok(.Some(frame)) => said.push("${frame.kind} ${frame.value.encode()}"),
+            .Ok(.None) => said.push("quiet"),
+            .Err(e) => { said.push(e.why.clone()); return said },
+        }
+    }
+    said
+}
+
+test "a request and a subscription speak to a real socket" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, std.tasks.PoolTasks, Compositor.Live } {
+        let dir = std.r#test.TempDir.with_prefix("sway-ipc-test")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("sock")?
+        let listener = std.sys.Unix.listen(path, 4)?
+        defer std.sys.Net.close_quiet(move listener)
+        scope {
+            let server = fork { answer_three(listener) }
+            let spoke = try speak(path)
+            assert std.tasks.Task.join_ok(move server) == 3
+            assert spoke? == [
+                "Unexpected compositor reply",
+                "$EVENT_WINDOW {\"change\":\"new\"}",
+                "The compositor closed the connection",
+            ]
+        }
+    }
+}
+
+test "a scripted session answers what the test said" {
+    provide { Compositor.Scripted } {
+        assert (try command("sock", "nop")).is_err()
+        Session.on(RUN_COMMAND, r#"[{"success":true}]"#)
+        Session.happens(EVENT_WINDOW, r#"{"change":"new"}"#)
+        command("sock", "workspace 2")?
+        assert Session.asked() == [(RUN_COMMAND, "nop"), (RUN_COMMAND, "workspace 2")]
+        let events = Compositor.subscribe("sock", ["window"])?
+        defer Compositor.close(move events)
+        assert Compositor.next(mut events, std.time.seconds(1))? is .Some(frame) && frame.kind == EVENT_WINDOW
+        assert (try Compositor.next(mut events, std.time.seconds(1))).is_err()
+    }
+}

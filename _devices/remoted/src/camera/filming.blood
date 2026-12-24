@@ -1,0 +1,290 @@
+/// One capture's thread: opens its camera, starts it in the format that suits who asked first, and reads frame after frame.
+/// Each frame is made a JPEG once for each quality its readers asked for, and a camera's own JPEG once for all. It never
+/// waits for a reader. Between frames it answers what is asked of the camera. While the person at the computer has paused,
+/// the camera is stopped (its light is off); one that fails is opened and started again a few times before its readers hear
+/// `lost`. It ends once nobody reads it, and what it says last is that the camera is closed.
+namespace remoted.camera.filming
+
+pub bundle System = { remoted.camera.Cameras, std.sys.Clock, std.Log }
+
+/// How many times, a second apart, a failed camera is opened again before its readers hear `lost`.
+const REOPEN_TRIES: u32 = 5
+priv const SECOND: u64 = 1_000_000_000
+
+/// How long a camera has to run to count as working. One that starts and breaks at once is not started for ever.
+priv const STEADY: u64 = SECOND
+
+/// How soon a wish or a question is seen while no frame comes.
+priv const GLANCE: u64 = 50_000_000
+
+/// How long a camera may take to its first frame before its streams are answered anyway: one in the dark is slow to start,
+/// and the ticks say the stream lives.
+priv const FIRST_FRAME_PATIENCE: u64 = 3 * SECOND
+
+/// How long after a capture's first frame exposure and white balance count as found.
+pub const SETTLE: u64 = 750_000_000
+
+/// Pictures left waiting for the loop before older ones are taken back.
+priv const UNSEEN: u64 = 2
+
+priv const HERE: str = "remoted::camera::capture"
+
+/// A frame made ready to send: `seq` counts the frames its capture took, and each quality asked for has its JPEG. The camera's
+/// own is there once, as quality 0.
+pub struct Picture {
+    pub seq: u64
+    pub mono_ns: u64
+    /// It was taken after the camera had time to find its exposure.
+    pub is_settled: bool
+    pub made: Vec<Made>
+}
+
+pub struct Made { pub quality: u8, pub jpeg: std.bytes.Bytes }
+
+/// Where in `made` the JPEG for this quality is.
+pub fn Picture.place(p: Picture, quality: u8) -> Option<u64> {
+    p.made.find_index({ one => one.quality == quality || one.quality == 0 })
+}
+
+/// What the thread tells the loop.
+pub enum Said {
+    /// The camera sends frames, or waits for the pause to lift, or is slow to its first frame. This is what it captures in.
+    Opened { format: remoted.camera.Format }
+    /// It never started.
+    Refused { why: remoted.camera.Refused }
+    Taken { picture: Picture }
+    /// It came back in another format.
+    Reformed { format: remoted.camera.Format }
+    Answered { number: u64, answer: remoted.camera.Answer }
+    /// No more frames come. The camera is closed.
+    Ended { end: remoted.audio.frames.End }
+    /// The camera is closed, and the thread ends.
+    Closed
+}
+
+/// What a thread is given.
+pub linear struct Duty {
+    pub number: u64
+    /// The camera's id, and what the computer calls it.
+    pub camera: str
+    pub label: str
+    pub asked: remoted.camera.Asked
+    pub line: remoted.line.Worker<Said>
+    pub asks: std.sync.Receiver<remoted.camera.Ask>
+    pub post: reactor.Post<remoted.daemon.Told>
+}
+
+pub fn Duty.new(number: u64, camera: str, label: str, asked: remoted.camera.Asked, move line: remoted.line.Worker<Said>, move asks: std.sync.Receiver<remoted.camera.Ask>, move post: reactor.Post<remoted.daemon.Told>) -> Duty {
+    Duty { number, camera: camera.clone(), label: label.clone(), asked, line: move line, asks: move asks, post: move post }
+}
+
+pub fn Duty.drop(move d: Duty) {
+    let Duty { line, asks, post, .. } = move d
+    line.release()
+    std.sync.Receiver.release(move asks)
+    post.release()
+}
+
+priv fn Duty.say(d: Duty, move word: Said) {
+    if word is .Taken { .. } && d.line.waiting() >= UNSEEN {
+        let words: Vec<Said> = d.line.take_back()
+        // The loop is behind: of the pictures it has not seen, only this one is worth it.
+        for old in move words { if !(old is .Taken { .. }) { d.say_now(move old) } }
+    }
+    d.say_now(move word)
+}
+
+priv fn Duty.say_now(d: Duty, move word: Said) {
+    if d.line.say(move word) && d.post.send(.Seen { number: d.number }) is .Some(_) { d.line.untell() }
+}
+
+struct Filming {
+    /// The camera, while it is open.
+    camera: Option<u64> = Option.None
+    is_running: bool = false
+    /// The loop knows how opening went.
+    is_announced: bool = false
+    /// What it captures in, once chosen.
+    format: Option<remoted.camera.Format> = Option.None
+    seq: u64 = 0
+    started_at: u64 = 0
+    /// From when on its frames are settled. None before the first.
+    settled_from: Option<u64> = Option.None
+    tries: u32 = 0
+    /// Not opened again before this.
+    due: u64 = 0
+}
+
+/// Captures until nobody reads it any more or it cannot.
+pub fn run(move d: Duty) needs { System } {
+    let f: Filming = Filming {}
+    while f.turn(d) {}
+    f.shut()
+    if f.is_announced { remoted.log.info(HERE, "seeing ${d.camera}: capture closed") }
+    d.say(.Closed)
+    d.drop()
+}
+
+/// Looks at what is wished and asked, and starts, or takes one frame. False when there is nothing more to do.
+priv fn Filming.turn(mut f: Filming, d: Duty) -> bool needs { System } {
+    let wish: remoted.line.Wish = d.line.wish()
+    if wish.is_over { return false }
+    let now: u64 = std.sys.Clock.now()
+    if now < f.due && !wish.is_paused {
+        d.line.wait(.Some(f.due - now))
+        return true
+    }
+    let .Some(camera) = f.camera else { return f.open(d, wish) }
+    f.answer(d, camera)
+    if wish.is_paused { return f.stand_by(d, camera) }
+    if !f.is_running { return f.start(d, camera) }
+    f.film(d, wish, camera)
+}
+
+/// Opens the camera and settles on a format, the one it had if it is opened again.
+priv fn Filming.open(mut f: Filming, d: Duty, wish: remoted.line.Wish) -> bool needs { System } {
+    let opened: std.Result<u64, remoted.camera.Refused> = try remoted.camera.Cameras.open(d.camera)
+    match opened {
+        .Ok(camera) => { f.camera = .Some(camera) },
+        .Err(why) => return f.failed(d, why, wish.is_paused),
+    }
+    if f.format is .Some(_) { return true }
+    match (try chosen(d, f.camera ?? 0)) {
+        .Ok(format) => {
+            f.format = .Some(format)
+            true
+        },
+        .Err(why) => f.failed(d, why, wish.is_paused),
+    }
+}
+
+priv fn chosen(d: Duty, camera: u64) -> remoted.camera.Format needs { System } fails { remoted.camera.Refused } {
+    let formats: remoted.camera.Formats = remoted.camera.Cameras.formats(camera)?
+    let .Some(format) = remoted.camera.choose(formats, d.asked) else {
+        fail .Unavailable { words: "${d.label} offers no format remoted can capture" }
+    }
+    format
+}
+
+/// It did not open or start, or broke right after. False when that is the end: it never worked, or was tried often enough.
+priv fn Filming.failed(mut f: Filming, d: Duty, why: remoted.camera.Refused, is_paused: bool) -> bool needs { System } {
+    f.shut()
+    if !f.is_announced {
+        remoted.log.warn(HERE, "seeing ${d.camera}: the camera did not start: ${why.words()}")
+        d.say(.Refused { why: why.clone() })
+        return false
+    }
+    // Nobody waits for a camera while it is paused.
+    f.tries = if is_paused { 0 } else { f.tries + 1 }
+    f.due = std.sys.Clock.now() + SECOND
+    if is_paused { d.line.wait(.None) }
+    if f.tries < REOPEN_TRIES { return true }
+    remoted.log.warn(HERE, "seeing ${d.camera}: ended (Lost: ${why.words()})")
+    d.say(.Ended { end: remoted.audio.frames.End { reason: .Lost, message: .Some(why.words()) } })
+    false
+}
+
+/// Stops and closes it, whatever it was at.
+priv fn Filming.shut(mut f: Filming) needs { System } {
+    if f.camera is .Some(camera) {
+        if f.is_running { remoted.camera.Cameras.stop(camera) }
+        remoted.camera.Cameras.close(camera)
+    }
+    f.camera = .None
+    f.is_running = false
+}
+
+/// The person has paused: the camera is not started until that is over.
+priv fn Filming.stand_by(mut f: Filming, d: Duty, camera: u64) -> bool needs { System } {
+    if f.is_running {
+        remoted.camera.Cameras.stop(camera)
+        f.is_running = false
+        remoted.log.info(HERE, "seeing ${d.camera}: paused by the person at this computer")
+    }
+    f.announce(d)
+    f.tries = 0
+    f.due = 0
+    d.line.wait(.None)
+    true
+}
+
+priv fn Filming.announce(mut f: Filming, d: Duty) needs { System } {
+    if f.is_announced { return }
+    f.is_announced = true
+    if f.format is .Some(format) { d.say(.Opened { format }) }
+}
+
+priv fn Filming.start(mut f: Filming, d: Duty, camera: u64) -> bool needs { System } {
+    let .Some(format) = f.format else { return false }
+    match (try remoted.camera.Cameras.start(camera, format)) {
+        .Ok(now) => {
+            f.is_running = true
+            f.started_at = std.sys.Clock.now()
+            f.settled_from = .None
+            f.format = .Some(now)
+            if !f.is_announced { remoted.log.info(HERE, "seeing ${d.camera}: capturing ${std.text.fmt_quoted(d.label)} at ${described(now)}") }
+            if f.is_announced && !now.is_same_picture(format) {
+                remoted.log.info(HERE, "seeing ${d.camera}: now ${described(now)}")
+                d.say(.Reformed { format: now })
+            }
+            true
+        },
+        .Err(why) => f.failed(d, why, false),
+    }
+}
+
+fn described(format: remoted.camera.Format) -> str {
+    "${format.width}x${format.height} ${jsonx.encode(format.fps)} fps ${if format.encoding is .Mjpeg { "MJPEG" } else { "raw" }}"
+}
+
+priv fn Filming.film(mut f: Filming, d: Duty, wish: remoted.line.Wish, camera: u64) -> bool needs { System } {
+    let read: std.Result<Option<remoted.camera.Shot>, remoted.camera.Refused> = try remoted.camera.Cameras.read(camera, GLANCE)
+    let now: u64 = std.sys.Clock.now()
+    match move read {
+        .Ok(.Some(shot)) => {
+            f.seq += 1
+            if f.settled_from is .None { f.settled_from = .Some(shot.mono_ns.saturating_add(SETTLE)) }
+            f.announce(d)
+            f.take(d, wish, move shot)
+            true
+        },
+        .Ok(.None) => {
+            if now - f.started_at >= FIRST_FRAME_PATIENCE { f.announce(d) }
+            true
+        },
+        .Err(why) => {
+            if !f.is_announced || now - f.started_at < STEADY { return f.failed(d, why, false) }
+            remoted.log.warn(HERE, "seeing ${d.camera}: ${why.words()}; starting it again")
+            f.shut()
+            f.tries = 0
+            f.due = 0
+            true
+        },
+    }
+}
+
+/// Makes the frame what each reader asked for. One the camera garbled (cut short, no JPEG) is dropped, and is a gap in `seq`.
+priv fn Filming.take(mut f: Filming, d: Duty, wish: remoted.line.Wish, move shot: remoted.camera.Shot) needs { System } {
+    let made: Vec<Made> = []
+    let is_ready: bool = shot.image.layout is .Jpeg
+    for quality in (if is_ready { 0u8 } else { 1 })..(if is_ready { 1u8 } else { 101 }) {
+        if !is_ready && !wish.has(quality) { continue }
+        let jpeg: std.Result<std.bytes.Bytes, remoted.camera.jpeg.Unfit> = try remoted.camera.jpeg.encode(shot.image, quality)
+        let why: str = ""
+        match move jpeg {
+            .Ok(bytes) => if remoted.camera.pictures.fits(bytes.len()) { made.push(Made { quality, jpeg: bytes }) }
+                else { why = "a frame of ${bytes.len()} bytes is too large to send" },
+            .Err(unfit) => { why = unfit.why() },
+        }
+        if why != "" { return std.Log.log(.Debug, HERE, "seeing ${d.camera}: frame ${f.seq} dropped: $why") }
+    }
+    let is_settled: bool = shot.mono_ns >= (f.settled_from ?? 0)
+    d.say(.Taken { picture: Picture { seq: f.seq, mono_ns: shot.mono_ns, is_settled, made } })
+}
+
+/// What was asked of the camera since the last frame.
+priv fn Filming.answer(f: Filming, d: Duty, camera: u64) needs { System } {
+    while d.asks.try_recv().ok() is .Some(ask) {
+        d.say(.Answered { number: ask.number(), answer: remoted.camera.put(camera, ask) })
+    }
+}

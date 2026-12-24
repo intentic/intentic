@@ -1,0 +1,15 @@
+/// A small complete server on the reactor, to copy from: src/server.blood.
+///
+///     _tools/blood/build.sh linux-x64 example.main example-server      # the entry, from the workspace root
+///     ./example-server 8080 [UPSTREAM_PORT]
+Package {
+    name: "reactor-example"
+    src: "src"
+    caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler]
+    entry: "example.main"
+    deps: [
+        Dep { name: "reactor", source: .Path { path: ".." }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "relay", source: .Path { path: "../../relay" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "awslc", source: .Path { path: "../../awslc" }, allow_ffi: true },
+    ]
+}

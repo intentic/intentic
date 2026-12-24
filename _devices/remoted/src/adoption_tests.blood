@@ -1,0 +1,39 @@
+namespace remoted.adoption
+
+priv const START: u64 = 1_000 * SECOND
+
+priv fn offered() -> Adoption {
+    let a: Adoption = Adoption.new(START)
+    a.is_offered = true
+    a
+}
+
+test "unadopted it leaves once idle, and with something open after the orphan limit" {
+    let a: Adoption = offered()
+    assert leaves_at(a) == .Some((START + IDLE_EXIT, "nobody adopted it and nothing was open"))
+    a.quiet_since = .None
+    assert leaves_at(a) == .Some((START + ORPHAN_LIMIT, "no machine agent adopted it for too long"))
+    // Quiet at last, but too late for the idle time to pass before the orphan's.
+    a.quiet_since = .Some(START + ORPHAN_LIMIT - SECOND)
+    assert leaves_at(a) == .Some((START + ORPHAN_LIMIT, "no machine agent adopted it for too long"))
+}
+
+test "adopted it stays, and the idle clock starts when the last terminal ends" {
+    let a: Adoption = offered()
+    a.quiet_since = .None
+    a.adopter = .Some(3)
+    assert leaves_at(a) is .None
+    a.adopter = .None
+    a.unadopted_since = START + 3 * ORPHAN_LIMIT
+    assert leaves_at(a) == .Some((START + 4 * ORPHAN_LIMIT, "no machine agent adopted it for too long"))
+    let quiet: u64 = a.unadopted_since + 2 * IDLE_EXIT
+    a.quiet_since = .Some(quiet)
+    assert leaves_at(a) == .Some((quiet + IDLE_EXIT, "nobody adopted it and nothing was open"))
+    // Quiet all along, the time counts from when the agent let go.
+    a.quiet_since = .Some(START)
+    assert leaves_at(a) == .Some((a.unadopted_since + IDLE_EXIT, "nobody adopted it and nothing was open"))
+}
+
+test "without an endpoint nobody can adopt it, and it stays" {
+    assert leaves_at(Adoption.new(START)) is .None
+}

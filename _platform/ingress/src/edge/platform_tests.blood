@@ -1,0 +1,250 @@
+/// The platform's word on sandboxes that hold no tunnel: whether they exist, and whether a request wakes them.
+namespace ingress.edge
+
+priv const WAKE_PATH: str = "/api/ingress/wake"
+
+/// An edge that asks a platform which knows the sandboxes in `answers`.
+priv fn asking_platform(answers: [(str, u16, str)], slash: str) -> Scene needs { Theatre } fails { reactor.Failed, Unopened } {
+    let around: Around = among_others([])?
+    for (id, status, body) in answers { around.platform.answers.insert("/api/reachability/$id", (status, body.clone())) }
+    let options: Options = alone()
+    options.platform_url = "${around.platform.url}$slash"
+    around.open(move options)?
+}
+
+priv fn Scene.verdict(mut s: Scene, id: str) -> str needs { Theatre } fails { reactor.Failed, Unopened } {
+    let answer: Answer = s.get(host_of(id), "/")?
+    assert answer.status == 502
+    answer.field("x-intentic-edge")
+}
+
+priv fn Scene.times_asked(s: Scene, id: str) -> u64 { s.platform.asked.count({ question => question.path.ends_with(id) }) }
+
+test "the platform is asked by the sandbox's id, trailing slash or not, and its answer is kept" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        for slash in ["", "/"] {
+            let s: Scene = asking_platform([(ID, 200, "ok")], slash)?
+            defer s.shut()
+            for _ in 0..2 { assert s.verdict(ID)? == "no-tunnel" }
+            assert [question.path.clone() for question in s.platform.asked] == ["/api/reachability/$ID"]
+            s.pass(61 * SECOND)?
+            assert s.verdict(ID)? == "no-tunnel" && s.platform.asked.len() == 2
+        }
+    } }
+}
+
+test "only the platform's own record, said twice, deletes, and a failure changes nothing" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let answers: Vec<(str, u16, str)> = [
+            ("000000000000", 404, DELETION),
+            ("000000000001", 404, r#"{"error":"deleted sandbox","deleted":true}"#),
+            ("000000000002", 404, "gone"),
+            ("000000000003", 404, "404 Not Found"),
+            ("000000000004", 404, "<!DOCTYPE html><html><body>There is nothing here.</body></html>"),
+            ("000000000005", 404, r#"{"error":"not a sandbox id"}"#),
+            ("000000000006", 404, "{}"),
+            ("000000000007", 404, ""),
+            ("000000000008", 500, DELETION),
+            ("000000000009", 503, "later"),
+            ("00000000000a", 200, "ok"),
+            ("00000000000b", 200, r#"{"ok":true}"#),
+        ]
+        let s: Scene = asking_platform(answers, "")?
+        defer s.shut()
+        let doubted: str = "00000000ffff"
+        let wavering: str = "00000000fffe"
+        for (id, _, _) in answers { assert s.verdict(id)? == "no-tunnel" }
+        for id in [doubted.clone(), wavering.clone()] { assert s.verdict(id)? == "no-tunnel" }
+        // Asked sooner, the doubt stands without asking the platform.
+        assert s.verdict(doubted)? == "no-tunnel" && s.times_asked(doubted) == 1
+        // A failure is never kept.
+        assert s.verdict("000000000009")? == "no-tunnel" && s.times_asked("000000000009") == 2
+        s.pass(31 * SECOND)?
+        // The answer that it exists clears the doubt.
+        s.platform.answers.insert("/api/reachability/$wavering", (200, EXISTS))
+        assert s.verdict(wavering)? == "no-tunnel"
+        for (id, _, _) in answers { assert s.verdict(id)? == (if id < "000000000002" { "unknown-sandbox" } else { "no-tunnel" }) }
+        assert s.verdict(doubted)? == "unknown-sandbox"
+        assert s.get(host_of(doubted), "/")?.body.contains("no longer exists")
+        let gone: u64 = s.dial(doubted, "x")?
+        assert s.refusal(gone) == 403
+        // A believed deletion outlasts the platform being down.
+        s.platform.answers.insert("/api/reachability/$doubted", (503, "later"))
+        assert s.verdict(doubted)? == "unknown-sandbox"
+    } }
+}
+
+test "a platform that is not there says nothing, and none at all is asked nothing" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        for url in ["http://127.0.0.1:1", ""] {
+            let options: Options = alone()
+            options.platform_url = url.clone()
+            let s: Scene = scene(move options)?
+            defer s.shut()
+            assert s.verdict(ID)? == "no-tunnel"
+            let sandbox: u64 = s.dial(ID, "served")?
+            assert s.refusal(sandbox) == 0 && s.get(host_of(ID), "/")?.status == 200
+        }
+    } }
+}
+
+// A round trip is 300 ms, and the answer is lost when the platform's connection dies in it: a dial waits no longer than five
+// seconds for the platform's word and is then taken, since its grant was good.
+test "a platform that never answers holds a dial up for five seconds, and many dials for the same five" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = asking_platform([], "")?
+        defer s.shut()
+        s.platform.silent_at = .Some("/")
+        let first: u64 = s.call_at(s.port, asking("GET", host_of(ID), "/", []), [])
+        let second: u64 = s.call_at(s.port, asking("GET", host_of(ID), "/x", []), [])
+        s.until("the question") { s => s.platform.asked.len() > 0 }?
+        s.settle()?
+        s.pass(4 * SECOND)?
+        assert !s.callers[first].is_over && !s.callers[second].is_over
+        assert s.answer_within(first, 2 * SECOND)?.field("x-intentic-edge") == "no-tunnel"
+        assert s.answer_within(second, 0)?.status == 502
+        assert s.platform.asked.len() == 1
+    } }
+}
+
+// A hosted sandbox is reached down the tunnel it dials, like any other, and the edge replays nothing: with no tunnel held, its
+// name answers the `no-tunnel` verdict the editor wakes it on, whatever lane the platform names.
+test "a hosted sandbox with no tunnel is not connected, whatever asks" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = asking_platform([(ID, 200, r#"{"ok":true,"lane":"hosted","app":"intentic-sbx-abcdef012345"}"#), (OTHER, 200, r#"{"ok":true}"#)], "")?
+        defer s.shut()
+        for host in [host_of(ID), "preview-web-$ID.$ZONE:443", host_of(OTHER)] {
+            let answer: Answer = s.get(host, "/events")?
+            assert answer.status == 502 && answer.field("x-intentic-edge") == "no-tunnel" && !answer.headers.has("fly-replay")
+        }
+        let at: u64 = s.upgrade(host_of(ID), "/system/terminal", "websocket")?
+        assert s.callers[at].status == 502 && s.callers[at].headers.text("x-intentic-edge") == .Some("no-tunnel")
+        let _ = s.dial(ID, "hosted")?
+        assert s.get(host_of(ID), "/")?.body.starts_with("hosted ")
+    } }
+}
+
+// A 404 that is not the record, a record taken back and a record said twice, each on a sandbox of its own (2026-11-09).
+test "a held sandbox that the platform deleted is closed, and no other" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let ids: [str; 4] = ["00000000000a", "00000000000b", "00000000000c", "00000000000d"]
+        let known: Vec<(str, u16, str)> = [(id.clone(), 200, EXISTS) for id in ids]
+        let s: Scene = asking_platform(known, "")?
+        defer s.shut()
+        let held: Vec<u64> = []
+        for id in ids { held.push(s.dial_as(id, "held", "a1", "rog")?) }
+        s.platform.answers.insert("/api/reachability/${ids[1]}", (404, "<html><body>Not Found</body></html>"))
+        s.platform.answers.insert("/api/reachability/${ids[2]}", (404, DELETION))
+        s.platform.answers.insert("/api/reachability/${ids[3]}", (404, DELETION))
+        // An answer lasts a minute, and all are looked at every minute.
+        let waited: u64 = 0
+        while !ids.all({ id => s.times_asked(id) > 1 }) {
+            s.pass(SECOND)?
+            waited += 1
+            assert waited <= 122
+        }
+        s.platform.answers.insert("/api/reachability/${ids[2]}", (200, EXISTS))
+        s.pass(25 * SECOND)?
+        assert held.all({ at => s.sandboxes[at].ended is .None })
+        s.pass(8 * SECOND)?
+        assert s.sandboxes[held[3]].ended is .Some(.Closed { code: .Some(tunnel.DELETED), .. })
+        for at in held[..3] { assert s.sandboxes[at].ended is .None }
+        assert s.e.registry.size() == 3 && s.e.tunnels.len() == 3
+        let again: u64 = s.dial_as(ids[3], "held", "a1", "rog")?
+        assert s.refusal(again) == 403
+        let .Some(refused) = s.sandboxes[again].refused else { assert false }
+        assert refused.headers.text("x-intentic-edge") == .Some("unknown-sandbox")
+    } }
+}
+
+/// An edge that may ask a platform to wake a sandbox, which answers that so.
+priv fn waking(status: u16, answer: str) -> Scene needs { Theatre } fails { reactor.Failed, Unopened } {
+    let around: Around = among_others([])?
+    for id in [ID, OTHER] { around.platform.answers.insert("/api/reachability/$id", (200, EXISTS)) }
+    around.platform.answers.insert(WAKE_PATH.clone(), (status, answer.clone()))
+    let options: Options = alone()
+    options.platform_url = around.platform.url.clone()
+    options.platform_token = TOKEN
+    around.open(move options)?
+}
+
+/// What the platform was asked to wake.
+priv fn Scene.wakes_asked(s: Scene) -> Vec<Question> { [question.clone() for question in s.platform.asked if question.path == WAKE_PATH] }
+
+priv const FIRE: str = "/automations/auto-1/fire?token=fire-secret-xyz"
+
+test "a start the platform began is a 503 that names when to come back" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = waking(200, r#"{"waking":true,"listening":true,"retryAfter":42}"#)?
+        defer s.shut()
+        let answer: Answer = s.send("POST", host_of(ID), FIRE, [("authorization", "Bearer hook-bearer")], "{\"event\":1}")?
+        assert answer.status == 503 && answer.field("retry-after") == "42"
+        assert answer.field("x-intentic-edge") == "no-tunnel" && answer.field("cache-control") == "no-store"
+        assert answer.body.contains("waking up")
+        // The question carries digests, never the secret.
+        let digests: [str; 2] = [std.enc.hex_str(awslc.sha256("hook-bearer")), std.enc.hex_str(awslc.sha256("fire-secret-xyz"))]
+        assert s.wakes_asked() == [Question {
+            path: WAKE_PATH, authorization: "Bearer $TOKEN",
+            body: "{\"sandboxId\":\"$ID\",\"path\":\"/automations/auto-1/fire\",\"digests\":[\"${digests[0]}\",\"${digests[1]}\"]}",
+        }]
+    } }
+}
+
+test "a request that wakes nothing is answered as before, and asked about again next time" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = waking(200, r#"{"waking":false,"listening":true}"#)?
+        defer s.shut()
+        for _ in 0..2 {
+            let answer: Answer = s.get(host_of(ID), FIRE)?
+            assert answer.status == 502 && answer.field("x-intentic-edge") == "no-tunnel" && !answer.headers.has("retry-after")
+        }
+        assert s.wakes_asked().len() == 2
+    } }
+}
+
+test "a sandbox with no doors is not asked about again for a while" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = waking(200, r#"{"waking":false,"listening":false}"#)?
+        defer s.shut()
+        for _ in 0..3 { assert s.get(host_of(ID), "/hook")?.status == 502 }
+        let _ = s.get(host_of(OTHER), "/hook")?
+        let asked: Vec<Question> = s.wakes_asked()
+        assert asked.len() == 2 && asked[0].body.contains(ID) && asked[1].body.contains(OTHER)
+    } }
+}
+
+test "an older platform is tolerated and left alone" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = waking(404, "Not Found")?
+        defer s.shut()
+        for id in [ID, OTHER] {
+            let answer: Answer = s.get(host_of(id), FIRE)?
+            assert answer.status == 502 && answer.field("x-intentic-edge") == "no-tunnel"
+        }
+        assert s.wakes_asked().len() == 1
+    } }
+}
+
+test "a platform slow to answer never holds the request past its patience" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = waking(200, r#"{"waking":true,"listening":true}"#)?
+        defer s.shut()
+        s.platform.silent_at = .Some(WAKE_PATH)
+        let at: u64 = s.call_at(s.port, asking("GET", host_of(ID), FIRE, []), [])
+        let answer: Answer = s.answer_within(at, 5 * SECOND)?
+        assert answer.status == 502
+    } }
+}
+
+test "an upgrade, a preflight and a held tunnel ask for nothing to be woken" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = waking(200, r#"{"waking":true,"listening":true}"#)?
+        defer s.shut()
+        let at: u64 = s.upgrade(host_of(ID), "/hook", "websocket")?
+        assert s.callers[at].status == 502
+        assert s.send("OPTIONS", host_of(ID), "/hook", [("access-control-request-method", "POST")], [])?.status == 204
+        let _ = s.dial(ID, "held")?
+        assert s.get(host_of(ID), FIRE)?.status == 200
+        assert s.wakes_asked().len() == 0
+    } }
+}

@@ -8,11 +8,15 @@ use futures_util::StreamExt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sse::{Frame, SseEvent, SseParser, orpc_frame};
+use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
 /// A daemon writes to a stream at least every five seconds (oRPC's keep-alive): this long with no bytes is a dead
 /// connection, though nothing closed it. The web client gives a turn's stream the same thirty seconds.
 pub const STREAM_IDLE: Duration = Duration::from_secs(30);
+
+/// The most of an answer, or of one event of a stream, that is held in memory: far past anything a daemon sends.
+const LARGEST: usize = 64 << 20;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Auth<'a> {
@@ -41,9 +45,10 @@ impl From<reqwest::Error> for HttpError {
     }
 }
 
-#[derive(Clone)]
 pub struct Http {
-    client: reqwest::Client,
+    client: RwLock<reqwest::Client>,
+    /// How long a stream may say nothing, and how long its server has to begin it.
+    pub(crate) idle: Duration,
 }
 
 impl Default for Http {
@@ -58,13 +63,16 @@ impl Http {
         if rustls::crypto::CryptoProvider::get_default().is_none() {
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         }
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("IntenticAndroid/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(10))
-            .pool_idle_timeout(Duration::from_secs(90))
-            .build()
-            .unwrap_or_default();
-        Http { client }
+        Http {
+            client: RwLock::new(client()),
+            idle: STREAM_IDLE,
+        }
+    }
+
+    /// Lets go of the connections kept for the next call. A phone that slept or changed networks holds connections that
+    /// look alive and are not, and a call sent on one waits its whole time for nothing.
+    pub fn forget(&self) {
+        *self.client.write().unwrap_or_else(PoisonError::into_inner) = client();
     }
 
     fn request(
@@ -74,7 +82,11 @@ impl Http {
         auth: Auth,
         headers: &[(&str, &str)],
     ) -> reqwest::RequestBuilder {
-        let mut builder = self.client.request(method, url);
+        let mut builder = self
+            .client
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .request(method, url);
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
@@ -103,12 +115,9 @@ impl Http {
         let response = builder.send().await?;
         let status = response.status();
         let cookies = set_cookies(&response);
-        let bytes = response.bytes().await?;
+        let bytes = body_of(response).await?;
         if !status.is_success() {
-            return Err(HttpError::Status {
-                status: status.as_u16(),
-                body: String::from_utf8_lossy(&bytes).into_owned(),
-            });
+            return Err(refused(status, &bytes));
         }
         // An empty body reads as JSON null, for calls that answer nothing; `empty` says so, for a caller to whom null
         // is a statement (`Platform::me`).
@@ -180,12 +189,9 @@ impl Http {
             .send()
             .await?;
         let status = response.status();
-        let bytes = response.bytes().await?;
+        let bytes = body_of(response).await?;
         if !status.is_success() {
-            return Err(HttpError::Status {
-                status: status.as_u16(),
-                body: String::from_utf8_lossy(&bytes).into_owned(),
-            });
+            return Err(refused(status, &bytes));
         }
         let text = if bytes.is_empty() {
             &b"null"[..]
@@ -196,7 +202,7 @@ impl Http {
     }
 
     /// Opens an oRPC event iterator and hands each frame to `each` until the stream ends, goes quiet, or `each`
-    /// returns false.
+    /// returns false. A server that accepts the call and never begins to answer is a quiet stream too.
     pub async fn events<T: DeserializeOwned>(
         &self,
         method: reqwest::Method,
@@ -211,20 +217,23 @@ impl Http {
         if let Some(body) = body {
             builder = builder.json(body);
         }
-        let response = builder.send().await?;
+        let quiet = |_| HttpError::Idle;
+        let response = tokio::time::timeout(self.idle, builder.send())
+            .await
+            .map_err(quiet)??;
         let status = response.status();
         if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(HttpError::Status {
-                status: status.as_u16(),
-                body,
-            });
+            let body = tokio::time::timeout(self.idle, body_of(response))
+                .await
+                .map_err(quiet)?
+                .unwrap_or_default();
+            return Err(refused(status, &body));
         }
         let mut bytes = response.bytes_stream();
         let mut parser = SseParser::default();
         let mut events: Vec<SseEvent> = Vec::new();
         loop {
-            let chunk = match tokio::time::timeout(STREAM_IDLE, bytes.next()).await {
+            let chunk = match tokio::time::timeout(self.idle, bytes.next()).await {
                 Err(_) => return Err(HttpError::Idle),
                 Ok(None) => {
                     parser.end(&mut events);
@@ -245,7 +254,39 @@ impl Http {
             if chunk.is_none() {
                 return Ok(());
             }
+            if parser.held() > LARGEST {
+                return Err(HttpError::Decode("an event too large".into()));
+            }
         }
+    }
+}
+
+fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(concat!("IntenticAndroid/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .build()
+        .unwrap_or_default()
+}
+
+/// The answer's body, refused past [`LARGEST`].
+async fn body_of(response: reqwest::Response) -> Result<Vec<u8>, HttpError> {
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        body.extend_from_slice(&chunk?);
+        if body.len() > LARGEST {
+            return Err(HttpError::Decode("an answer too large".into()));
+        }
+    }
+    Ok(body)
+}
+
+fn refused(status: reqwest::StatusCode, body: &[u8]) -> HttpError {
+    HttpError::Status {
+        status: status.as_u16(),
+        body: String::from_utf8_lossy(body).into_owned(),
     }
 }
 
@@ -363,5 +404,108 @@ mod tests {
         assert!(http.picture(&at("/page"), 32).await.is_err());
         assert!(http.picture(&at("/large"), 32).await.is_err());
         assert!(http.picture(&at("/gone"), 32).await.is_err());
+    }
+
+    /// A server that answers each connection with `head`, then what `more` writes, and leaves it open.
+    fn server(
+        head: &'static str,
+        more: impl Fn(&mut std::net::TcpStream) + Send + 'static,
+    ) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(head.as_bytes());
+                more(&mut stream);
+                open.push(stream);
+            }
+        });
+        format!("http://{address}")
+    }
+
+    async fn streamed(http: &Http, url: &str) -> Result<(), HttpError> {
+        let streamed = http.events::<serde_json::Value>(
+            reqwest::Method::GET,
+            url,
+            Auth::None,
+            None::<&()>,
+            |_| true,
+        );
+        tokio::time::timeout(Duration::from_secs(20), streamed)
+            .await
+            .expect("the stream ends by itself")
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_never_begins_is_a_quiet_one() {
+        let mut http = Http::new();
+        http.idle = Duration::from_millis(300);
+        let url = server("", |_| {});
+        assert!(matches!(streamed(&http, &url).await, Err(HttpError::Idle)));
+        let url = server("HTTP/1.1 503 Busy\r\ncontent-length: 9\r\n\r\n", |_| {});
+        assert!(matches!(streamed(&http, &url).await, Err(HttpError::Idle)));
+    }
+
+    #[tokio::test]
+    async fn an_answer_or_an_event_without_an_end_is_refused() {
+        use std::io::Write;
+        fn endless(stream: &mut std::net::TcpStream) {
+            let _ = stream.write_all(b"data: \"");
+            let part = vec![b'a'; 1 << 20];
+            for _ in 0..80 {
+                if stream.write_all(&part).is_err() {
+                    return;
+                }
+            }
+        }
+        const HEAD: &str = "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n";
+        let http = Http::new();
+        assert!(matches!(
+            streamed(&http, &server(HEAD, endless)).await,
+            Err(HttpError::Decode(_))
+        ));
+        let url = server(HEAD, endless);
+        let answer = http
+            .json::<serde_json::Value>(reqwest::Method::GET, &url, Auth::None, &[], None::<&()>)
+            .await;
+        assert!(
+            matches!(&answer, Err(HttpError::Decode(why)) if why.contains("too large")),
+            "{answer:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_after_forget_goes_out_on_a_connection_of_its_own() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let taken = Arc::new(AtomicU32::new(0));
+        let count = taken.clone();
+        // Answers the first call of a connection, and is deaf to the rest.
+        let url = server(
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}",
+            move |_| {
+                count.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        let http = Http::new();
+        for calls in 1..=2 {
+            let answer = http.json::<serde_json::Value>(
+                reqwest::Method::GET,
+                &url,
+                Auth::None,
+                &[],
+                None::<&()>,
+            );
+            tokio::time::timeout(Duration::from_secs(10), answer)
+                .await
+                .expect("answered")
+                .unwrap();
+            assert_eq!(taken.load(Ordering::SeqCst), calls);
+            http.forget();
+        }
     }
 }

@@ -1,0 +1,91 @@
+namespace ic.engine.removing
+
+/// An engine with everything an install leaves, and WSL doing as it is told.
+priv fn engine() needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    bounded.Script.on("wsl.exe", bounded.said(""))
+    bounded.Script.on("reg", bounded.said(""))
+    bounded.Script.on("docker", bounded.said(""))
+    ic.engine.fake.put(ic.files.join(ic.engine.paths.tls_dir() ?? "", "key.pem"), b"key")?
+    ic.engine.fake.put(ic.files.join(ic.engine.paths.bin_dir() ?? "", "docker.exe"), b"docker")?
+    ic.engine.fake.put(ic.files.join(ic.engine.paths.cache_dir() ?? "", "a.tgz"), b"a")?
+}
+
+/// What of it is on this side.
+priv fn left() -> (bool, bool, bool, bool) needs { std.sys.Env, std.sys.Fs } {
+    (
+        ic_client.engine.EngineRecord.load() is .Some,
+        ic.files.exists(ic.engine.paths.tls_dir() ?? ""),
+        ic.files.exists(ic.engine.paths.bin_dir() ?? ""),
+        ic.files.exists(ic.engine.paths.cache_dir() ?? ""),
+    )
+}
+
+/// The commands that act on the distro.
+priv fn acts() -> str needs { bounded.Script } {
+    std.text.join(ic.engine.fake.done().filter({ step => !step.starts_with("docker") }), "\n")
+}
+
+const WHOLE: str = "write /usr/local/bin/intentic-engine-teardown\n/usr/local/bin/intentic-engine-teardown\nterminate\nwsl.exe --unregister intentic-engine"
+
+test "a removal takes the distro first, and then everything of it but the downloads" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine()?
+        ic_client.engine.hold(.Stopped, "x")?
+        remove(true)?
+        assert acts().starts_with(WHOLE)
+        assert left() == (false, false, false, true)
+        assert ic_client.engine.hold_kind() is .None
+        // The sign-in start goes last.
+        assert ic.engine.fake.done()[ic.engine.fake.done().len() - 1]
+            == "reg delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v IntenticEngine /f"
+        // Run again, over a distro that is gone.
+        bounded.Script.on("wsl.exe --unregister", bounded.refused(1, "The distro is not registered."))
+        remove(true)?
+    }
+}
+
+test "a distro that would not go keeps everything that reaches it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine()?
+        bounded.Script.on("wsl.exe --unregister", bounded.refused(1, "WSL is busy"))
+        assert (try remove(true)).err() == .Some(ic.Fail { said: "WSL is busy" })
+        assert left() == (true, true, true, true)
+    }
+}
+
+test "nothing before the distro goes stops a removal" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine()?
+        bounded.Script.on("wsl.exe -d intentic-engine", bounded.refused(1, "no such file"))
+        bounded.Script.on("wsl.exe --terminate", bounded.refused(1, "WSL is busy"))
+        remove(true)?
+        // A teardown that could not be written is not run.
+        assert acts().starts_with("write /usr/local/bin/intentic-engine-teardown\nterminate\nwsl.exe --unregister intentic-engine")
+        assert left() == (false, false, false, true)
+    }
+}
+
+test "a record that names somebody elses distro removes nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine()?
+        ic.engine.fake.installed(ic_client.engine.EngineRecord { distro: "Ubuntu", ..ic.engine.fake.record() })?
+        let refused = (try remove(true)).err()
+        assert refused is .Some(e) && e.said.contains("Ubuntu, which ic did not import, so nothing was removed")
+        assert bounded.Script.lines().len() == 0
+        // One ic imported under a name of its own has its disk where an install puts it.
+        std.sys.Fs.make_dir_all(ic.engine.paths.wsl_store_for("Ubuntu") ?? "")?
+        remove(true)?
+        assert acts().contains("wsl.exe --unregister Ubuntu")
+    }
+}
+
+test "nobody to ask is no yes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine()?
+        let refused = (try remove(false)).err()
+        assert refused is .Some(e) && e.said.starts_with("refusing to remove the intentic engine without --yes")
+        assert bounded.Script.lines().len() == 0
+        assert left() == (true, true, true, true)
+    }
+}

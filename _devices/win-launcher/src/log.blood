@@ -1,0 +1,96 @@
+/// The agent's log file, which this program opens and hands to the child.
+namespace launcher
+
+/// How big the log may get before the previous one is set aside. One rollover is kept, so the pair is bounded at twice
+/// this. Matches LOG_ROTATE_BYTES in @intentic/local-agent, the other place that opens this file.
+priv const LOG_ROTATE_BYTES: u64 = 8 * 1024 * 1024
+
+/// Appending, and nothing else: every access of FILE_GENERIC_WRITE but FILE_WRITE_DATA. Each write then lands at the
+/// end of the file even while another process appends to it.
+priv const APPEND_ONLY: u32 = 0x0012_0114
+priv const DELETE: u32 = 0x0001_0000
+/// Needed to open a directory, which a path given as a log may turn out to be.
+priv const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000
+priv const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000
+priv const MOVEFILE_REPLACE_EXISTING: u32 = 1
+
+/// Makes the log's directory and rolls a large log over. Both are best-effort: a log that will not roll is not a reason
+/// to refuse to start the agent, and a directory that cannot be made is reported by `open_log`.
+priv fn prepare_log(log: std.bytes.Bytes) needs { Kernel } {
+    let path = wide(log)
+    make_directories(parent_path(path))
+    // Rolled here because this is where the file is opened. The agent cannot do it: it writes through the handle this
+    // process hands it, so renaming the path from inside would move a name nothing is writing to.
+    if file_size(path_for_calls(path)) >= LOG_ROTATE_BYTES {
+        let previous = path.clone()
+        push_all(mut previous, std.utf16.utf8_to_utf16(".1"))
+        replace_file(path_for_calls(path), path_for_calls(previous))
+    }
+}
+
+/// Opens the log for appending, to be inherited by the child when `inherit` is 1.
+priv fn open_log(log: std.bytes.Bytes, inherit: i32) -> u64 needs { Kernel } fails { Refused } {
+    let path = path_for_calls(wide(log))
+    let file = Kernel.create_file_with(path, APPEND_ONLY, SHARE_ALL, SecurityAttributes { inherit }, OPEN_ALWAYS, 0, 0)
+    if file == INVALID_HANDLE {
+        let why = last_failure()
+        fail Refused { why: "could not open ${shown(log)}: $why" }
+    }
+    file
+}
+
+/// The failure of a launch nobody watched, written where the agent's own notes and docs already point. Silent if even
+/// that fails: there is no second place to say it.
+priv fn note(log: std.bytes.Bytes, why: str) needs { Kernel } {
+    let .Ok(file) = (try open_log(log, 0)) else { return }
+    let line = "intentic-launch: $why\n"
+    let written: Option<Count> = .Some(Count {})
+    let _ = Kernel.write_bytes(address(file), line, line.len().to_u32(), mut written, .None)
+    let _ = Kernel.close(file)
+}
+
+/// The size of the file at `path`, a link followed; 0 when there is none.
+priv fn file_size(path: [u16]) -> u64 needs { Kernel } {
+    let file = Kernel.create_file(path, 0, SHARE_ALL, .None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0)
+    if file == INVALID_HANDLE { return 0 }
+    let size: u64 = 0
+    let _ = Kernel.file_size(file, mut size)
+    let _ = Kernel.close(file)
+    size
+}
+
+/// Renames `from` to `to`, over whatever is there.
+priv fn replace_file(from: [u16], to: [u16]) needs { Kernel } {
+    if Kernel.move_file(from, to, MOVEFILE_REPLACE_EXISTING) != 0 { return }
+    if Kernel.last_error() != ERROR_ACCESS_DENIED { return }
+    // MoveFileExW does not replace a file that is still open, and the previous log is still open when a process that
+    // outlived the last agent has it as its stdout. A POSIX rename takes the name from it.
+    let flags = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS
+    let file = Kernel.create_file(from, DELETE, SHARE_ALL, .None, OPEN_EXISTING, flags, 0)
+    if file == INVALID_HANDLE { return }
+    let request = rename_request(to)
+    let _ = Kernel.set_file_information(file, FILE_RENAME_INFO_EX, request, request.len().to_u32() * 2)
+    let _ = Kernel.close(file)
+}
+
+priv const FILE_RENAME_INFO_EX: u32 = 22
+/// FILE_RENAME_FLAG_REPLACE_IF_EXISTS and FILE_RENAME_FLAG_POSIX_SEMANTICS.
+priv const REPLACE_AND_POSIX: u16 = 3
+
+/// FILE_RENAME_INFO for `to`, a path with its NUL: the flags at 0, a NULL root directory at 8, the name's length in
+/// bytes without the NUL at 16, and the name at 20.
+priv fn rename_request(to: [u16]) -> Vec<u16> {
+    let bytes = (to.len() - 1) * 2
+    let request: Vec<u16> = [REPLACE_AND_POSIX, 0, 0, 0, 0, 0, 0, 0, bytes.to_u16(), (bytes >> 16).to_u16()]
+    push_all(mut request, to)
+    request
+}
+
+/// Makes the directory at `path` and those above it that are missing.
+priv fn make_directories(path: [u16]) needs { Kernel } {
+    if path.len() == 0 || Kernel.create_directory(path_for_calls(path), .None) != 0 { return }
+    let code = Kernel.last_error()
+    if code != ERROR_PATH_NOT_FOUND && code != ERROR_FILE_NOT_FOUND { return }
+    make_directories(parent_path(path))
+    let _ = Kernel.create_directory(path_for_calls(path), .None)
+}

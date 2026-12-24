@@ -1,0 +1,251 @@
+/// The whole screen: the normal one and the alternate one that full-screen programs draw on, how the next character is
+/// drawn, and the modes a program sets for what the terminal sends it.
+namespace vt100
+
+@derive(Copy, Eq, Show)
+pub enum Mouse { Off, Press, PressRelease, ButtonMotion, AnyMotion }
+
+@derive(Copy, Eq, Show)
+pub enum MouseCoding { Plain, Utf8, Sgr }
+
+pub struct Screen {
+    /// The one that is seen, and the other.
+    priv grid: Grid
+    priv behind: Grid
+    priv is_alternate: bool = false
+    priv attrs: Attrs = Attrs {}
+    priv saved_attrs: Attrs = Attrs {}
+    priv keypad: bool = false
+    priv cursor_keys: bool = false
+    priv hides_cursor: bool = false
+    priv brackets_paste: bool = false
+    priv mouse: Mouse = Mouse.Off
+    priv mouse_coding: MouseCoding = MouseCoding.Plain
+    /// How the cursor looks, by its number: 0 as the viewer likes it, 1 to 6 a block, a line under and a bar, in turn
+    /// blinking and still.
+    priv cursor_style: u64 = 0
+    /// The last character that took a place of its own, which a program may ask for again.
+    priv last: Option<u32> = Option.None
+}
+
+/// A screen of no rows or no columns has one.
+priv fn size_of(rows: u16, cols: u16) -> Size {
+    Size { rows: if rows == 0 { 1 } else { rows.to_u64() }, cols: if cols == 0 { 1 } else { cols.to_u64() } }
+}
+
+fn Screen.new(rows: u16, cols: u16, history: u64) -> Screen {
+    let size: Size = size_of(rows, cols)
+    let grid: Grid = Grid.new(size, history)
+    grid.fill()
+    Screen { grid: move grid, behind: Grid.new(size, 0) }
+}
+
+/// Changes the size. Lines are cut at the right and none is folded; what no longer fits above the cursor goes to the
+/// history, and comes back when there is room for it again.
+pub fn Screen.resize(mut s: Screen, rows: u16, cols: u16) {
+    let size: Size = size_of(rows, cols)
+    s.grid.resize(size)
+    s.behind.resize(size)
+}
+
+pub fn Screen.size(s: Screen) -> Size { s.grid.size }
+
+/// Where the cursor is. It is one past the last column after a character was drawn there.
+pub fn Screen.cursor(s: Screen) -> Pos { s.grid.at }
+
+pub fn Screen.is_alternate(s: Screen) -> bool { s.is_alternate }
+
+/// The text on the screen, one line each, without the empty ones at the end. A line that was too long is one line.
+pub fn Screen.contents(s: Screen) -> str { text_of(s.grid.rows[..]) }
+
+/// The text of the lines that have scrolled away, oldest first.
+pub fn Screen.history_contents(s: Screen) -> str {
+    let lines: Vec<Row> = []
+    for i in 0..s.history_len() { lines.push(s.grid.history_line(i).to_owned()) }
+    text_of(lines)
+}
+
+priv fn text_of(rows: [Row]) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let continues: bool = false
+    for row in rows {
+        row.push_text(mut out, continues)
+        if !row.wrapped { out.push_byte('\n') }
+        continues = row.wrapped
+    }
+    let len: u64 = out.len()
+    while len > 0 && out.byte(len - 1) == '\n' { len -= 1 }
+    out.truncate(len)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// How many lines have scrolled away and are kept. The alternate screen keeps none.
+pub fn Screen.history_len(s: Screen) -> u64 { s.grid.history.len() }
+
+/// Appends what draws line `i` of the history, counted from the oldest, as line `row` of a terminal, and answers whether
+/// the next line is the rest of this one. `continues` is what it answered for the line before.
+pub fn Screen.draw_history(s: Screen, mut out: std.bytes.Bytes, i: u64, row: u64, continues: bool) -> bool {
+    let line: view Row = s.grid.history_line(i)
+    let from: Pos = if continues && row > 0 { Pos { row: row - 1, col: line.cols } } else { Pos { row, col: 0 } }
+    let pen: Pen = Pen { at: from, attrs: Attrs {} }
+    line.draw(mut out, row, s.grid.size.cols, continues, mut pen)
+    line.wrapped
+}
+
+/// Appends what gives a terminal this screen, its cursor and its modes. It clears what the terminal showed.
+pub fn Screen.draw_state(s: Screen, mut out: std.bytes.Bytes) {
+    out.push_str(if s.hides_cursor { "\x1b[?25l" } else { "\x1b[?25h" })
+    let drawn: Attrs = s.grid.draw_into(mut out)
+    push_attrs(mut out, s.attrs, drawn)
+    out.push_str(if s.keypad { "\x1b=" } else { "\x1b>" })
+    out.push_str(if s.cursor_keys { "\x1b[?1h" } else { "\x1b[?1l" })
+    out.push_str(if s.brackets_paste { "\x1b[?2004h" } else { "\x1b[?2004l" })
+    out.push_str(match s.mouse {
+        .Off => "",
+        .Press => "\x1b[?9h",
+        .PressRelease => "\x1b[?1000h",
+        .ButtonMotion => "\x1b[?1002h",
+        .AnyMotion => "\x1b[?1003h",
+    })
+    out.push_str(match s.mouse_coding { .Plain => "", .Utf8 => "\x1b[?1005h", .Sgr => "\x1b[?1006h" })
+    if s.cursor_style != 0 {
+        out.push_str("\x1b[")
+        out.push_u64(s.cursor_style)
+        out.push_str(" q")
+    }
+}
+
+// What the program writes.
+
+/// Draws a character. What has no width goes on top of the one before the cursor.
+fn Screen.draw(mut s: Screen, scalar: u32) {
+    let width: u64 = width_of(scalar)
+    if width == 0 {
+        s.grid.stack(scalar)
+    } else if width <= s.grid.size.cols {
+        // Wider than the whole screen there is no place for it.
+        s.grid.draw(scalar, width, s.attrs)
+        s.last = .Some(scalar)
+    }
+}
+
+/// `CSI b`: the last character, `count` times more.
+fn Screen.draw_last(mut s: Screen, count: u64) {
+    let .Some(scalar) = s.last else { return }
+    for _ in 0..count { s.draw(scalar) }
+}
+
+fn Screen.save_cursor(mut s: Screen) {
+    s.grid.save()
+    s.saved_attrs = s.attrs
+}
+
+fn Screen.restore_cursor(mut s: Screen) {
+    s.grid.restore()
+    s.attrs = s.saved_attrs
+}
+
+/// `CSI q` after a space. A style nobody knows changes nothing.
+fn Screen.set_cursor_style(mut s: Screen, style: u64) {
+    if style <= 6 { s.cursor_style = style }
+}
+
+fn Screen.set_keypad(mut s: Screen, on: bool) { s.keypad = on }
+
+/// Everything as it was at the start. The history goes too.
+fn Screen.reset(mut s: Screen) {
+    let kept: u64 = if s.is_alternate { s.behind.kept } else { s.grid.kept }
+    let size: Size = s.grid.size
+    let grid: Grid = Grid.new(size, kept)
+    grid.fill()
+    s = Screen { grid: move grid, behind: Grid.new(size, 0) }
+}
+
+fn Screen.show_alternate(mut s: Screen, on: bool) {
+    if s.is_alternate == on { return }
+    std.mem.swap(mut s.grid, mut s.behind)
+    s.is_alternate = on
+    s.grid.fill()
+}
+
+/// `CSI ? h` and `CSI ? l`, for one number.
+fn Screen.set_mode(mut s: Screen, mode: u16, on: bool) {
+    match mode {
+        1 => s.cursor_keys = on,
+        6 => s.grid.set_origin(on),
+        9 => s.set_mouse(.Press, on),
+        25 => s.hides_cursor = !on,
+        47 => s.show_alternate(on),
+        1000 => s.set_mouse(.PressRelease, on),
+        1002 => s.set_mouse(.ButtonMotion, on),
+        1003 => s.set_mouse(.AnyMotion, on),
+        1005 => s.set_mouse_coding(.Utf8, on),
+        1006 => s.set_mouse_coding(.Sgr, on),
+        1049 => if on {
+            s.save_cursor()
+            if s.is_alternate { s.grid.clear() } else { s.behind.clear() }
+            s.show_alternate(true)
+        } else {
+            s.show_alternate(false)
+            s.restore_cursor()
+        },
+        2004 => s.brackets_paste = on,
+        _ => (),
+    }
+}
+
+/// Turning off a kind that is not the one in use changes nothing.
+priv fn Screen.set_mouse(mut s: Screen, mouse: Mouse, on: bool) {
+    if on { s.mouse = mouse } else if s.mouse == mouse { s.mouse = .Off }
+}
+
+priv fn Screen.set_mouse_coding(mut s: Screen, coding: MouseCoding, on: bool) {
+    if on { s.mouse_coding = coding } else if s.mouse_coding == coding { s.mouse_coding = .Plain }
+}
+
+/// `CSI m`: how the next characters are drawn. A colour that is not one ends it.
+fn Screen.set_attrs(mut s: Screen, params: Params) {
+    let at: u64 = 0
+    while params.next(mut at) is .Some((from, count)) {
+        let first: u16 = params.values[from]
+        if count > 1 {
+            // A colour in one parameter, its parts apart by colons.
+            if first != 38 && first != 48 { continue }
+            let .Some(color) = params.color_within(from, count) else { continue }
+            let .Some(right) = color else { return }
+            if first == 38 { s.attrs.foreground = right } else { s.attrs.background = right }
+            continue
+        }
+        match first {
+            0 => s.attrs = Attrs {},
+            1 => s.attrs.weight = .Bold,
+            2 => s.attrs.weight = .Dim,
+            3 => s.attrs.italic = true,
+            4 => s.attrs.underline = true,
+            7 => s.attrs.inverse = true,
+            22 => s.attrs.weight = .Normal,
+            23 => s.attrs.italic = false,
+            24 => s.attrs.underline = false,
+            27 => s.attrs.inverse = false,
+            38 => {
+                let .Some(color) = params.color_after(mut at) else { return }
+                s.attrs.foreground = color
+            },
+            39 => s.attrs.foreground = .Plain,
+            48 => {
+                let .Some(color) = params.color_after(mut at) else { return }
+                s.attrs.background = color
+            },
+            49 => s.attrs.background = .Plain,
+            _ => if first >= 30 && first <= 37 {
+                s.attrs.foreground = .Index((first - 30).to_u8())
+            } else if first >= 40 && first <= 47 {
+                s.attrs.background = .Index((first - 40).to_u8())
+            } else if first >= 90 && first <= 97 {
+                s.attrs.foreground = .Index((first - 82).to_u8())
+            } else if first >= 100 && first <= 107 {
+                s.attrs.background = .Index((first - 92).to_u8())
+            },
+        }
+    }
+}

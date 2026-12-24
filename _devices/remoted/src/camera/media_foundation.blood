@@ -1,0 +1,476 @@
+/// Windows' cameras through Media Foundation: the video capture sources it lists, as webcams (the default) and as sensor
+/// cameras (`KSCATEGORY_SENSOR_CAMERA`: Windows Hello's infrared one), each named by its friendly name and identified by its
+/// symbolic link. A camera is captured in one of its native media types: MJPG passed on as the camera made it, YUY2, NV12 or L8
+/// (an infrared camera's grey) encoded to JPEG here. Its controls are the media source's own `IAMVideoProcAmp` and
+/// `IAMCameraControl` ([[remoted.camera.windows_controls]]).
+///
+/// The camera privacy setting (CapabilityAccessManager's ConsentStore `webcam`, the computer's, the user's and desktop apps')
+/// lists every camera unavailable, saying which switch is off; Windows refusing the camera anyway (`E_ACCESSDENIED`) is a 503
+/// with the same words. Another program holding the camera without sharing it (Windows' frame server shares most) is a 409.
+///
+/// No camera was on any computer this was written or tested on.
+namespace remoted.camera.media_foundation
+
+pub bundle System = { Foundation, cast.win.words.Words, awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll }
+
+// The shim's sizes, which it asserts, and how long its texts are.
+priv const FOUND: u64 = 2564
+priv const NAME: u64 = 256
+priv const LINK: u64 = 1024
+priv const TYPE: u64 = 24
+priv const PROPERTY: u64 = 16
+priv const CONTROL: u64 = 32
+
+/// The largest frame taken, as on Linux.
+priv const FRAME_MAX: u64 = 256 * 1024 * 1024
+/// JPEG's largest width or height.
+priv const SIDE_MAX: u32 = 65535
+
+// The flags both of DirectShow's control interfaces share.
+priv const AUTOMATIC: i32 = 1
+priv const MANUAL: i32 = 2
+
+// What a frame's flags say.
+priv const CAPTURE_ERROR: u32 = 1
+priv const END_OF_STREAM: u32 = 2
+
+/// How long a job's bell is waited for before its state is looked at anyway, and how often without a bell.
+priv const LOOK: u64 = 1_000_000_000
+priv const LOOK_WITHOUT_BELL: u64 = 10_000_000
+
+priv const DENIED: u32 = 0x8007_0005
+
+/// Windows' own word for something that did not work.
+@derive(Copy)
+priv struct Broken { code: u32, is_opening: bool }
+
+/// Has the shim do one thing, and waits until it has. `answer` is what it said; None when it found nothing like it.
+priv fn job(camera: u64, what: u32, given: [u8]) -> Option<Vec<u8>> needs { Foundation, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Broken } {
+    let opened: std.Result<cast.win.bell.Line, cast.win.bell.Failed> = try cast.win.bell.Line.open()
+    let done: std.Result<Done, Broken> = match move opened {
+        .Ok(line) => {
+            let started: std.Result<(), Broken> = try begin(camera, what, given, line.bell().port)
+            let over: Option<Done> = if started.is_ok() { Foundation.done(camera) } else { .Some(Done { code: 0, is_opening: false, length: 0 }) }
+            // allow(product-polling): the bell wakes this; it sleeps only where waiting on the bell itself failed.
+            while over is .None {
+                // Waiting itself may fail: then it is looked for as without a bell.
+                if !line.wait(.Some(LOOK)) { std.sys.Clock.sleep(std.time.nanos(LOOK_WITHOUT_BELL)) }
+                over = Foundation.done(camera)
+            }
+            line.close()
+            match started {
+                .Ok(_) => .Ok(over ?? Done { code: 0, is_opening: false, length: 0 }),
+                .Err(broken) => .Err(broken),
+            }
+        },
+        // No socket to be had. What has to be stopped is stopped nevertheless.
+        .Err(_) => try {
+            begin(camera, what, given, 0)?
+            // allow(product-polling): only where no socket could be had for the bell, until what was asked is done.
+            loop {
+                if Foundation.done(camera) is .Some(over) { break over }
+                std.sys.Clock.sleep(std.time.nanos(LOOK_WITHOUT_BELL))
+            }
+        },
+    }
+    let over: Done = done?
+    if over.code >= 0x8000_0000 { fail Broken { code: over.code, is_opening: over.is_opening } }
+    if over.code != 0 { return .None }
+    let answer: Vec<u8> = Vec.filled(over.length, 0u8)
+    Foundation.answer(camera, mut answer)
+    .Some(answer)
+}
+
+priv fn begin(camera: u64, what: u32, given: [u8], port: u16) -> () needs { Foundation } fails { Broken } {
+    let why: u32 = Foundation.begin(camera, what, given, port)
+    // A Win32 error as an HRESULT.
+    if why != 0 { fail Broken { code: 0x8007_0000 | (why & 0xffff), is_opening: false } }
+}
+
+priv fn at(bytes: [u8], place: u64) -> u32 { std.bytes.load_u32_le(bytes, place) }
+
+priv fn put(mut bytes: Vec<u8>, value: u32) { for i in 0..4u32 { bytes.push(((value >> (8 * i)) & 0xff).to_u8()) } }
+
+priv fn text(bytes: [u8], from: u64, most: u64) -> str {
+    let units: Vec<u16> = []
+    for i in 0..most {
+        let unit: u16 = bytes[from + 2 * i].to_u16() | (bytes[from + 2 * i + 1].to_u16() << 8)
+        if unit == 0 { break }
+        units.push(unit)
+    }
+    std.utf16.utf16_to_utf8_lossy(units)
+}
+
+/// Why the camera privacy setting leaves remoted no camera, if it does.
+priv fn consent() -> Option<str> needs { Foundation } {
+    remoted.camera.consent_reason(Foundation.consent(0), Foundation.consent(1), Foundation.consent(2))
+}
+
+/// What Windows answered, as the route says it.
+priv fn refused(broken: Broken, doing: str, label: str) -> remoted.camera.Refused needs { Foundation, cast.win.words.Words } {
+    let why: str = cast.win.words.of_result(broken.code)
+    match broken.code {
+        DENIED => .Unavailable {
+            words: "Windows refused $label: ${consent() ?? "camera access may be off for desktop apps (Settings > Privacy & security > Camera)"}",
+        },
+        // Taken from this program (MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED), the hardware did not start for it
+        // (MF_E_HW_MFT_FAILED_START_STREAMING), a sharing violation, busy.
+        0xc00d_3ea3 | 0xc00d_3704 | 0x8007_0020 | 0x8007_00aa => .Busy { words: "$label is in use by another program that will not share it ($why)" },
+        // MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED, not found, not connected, and a device that stopped working (a camera
+        // unplugged while it is read).
+        0xc00d_3ea2 | 0x8007_0490 | 0x8007_048f | 0x8007_001f => .NoSuch { words: "$label went away (unplugged?) ($why)" },
+        _ => .Unavailable { words: "${if broken.is_opening { "opening" } else { doing }} $label failed: $why" },
+    }
+}
+
+priv struct Found { camera: remoted.camera.Listed, link: str }
+
+/// Every camera, webcams before sensor cameras, once each however many categories list it.
+priv fn found() -> Vec<Found> needs { System } fails { Broken } {
+    let listing: u64 = Foundation.new()
+    if listing == 0 { return [] }
+    let answered: std.Result<Option<Vec<u8>>, Broken> = try job(listing, LIST, [])
+    Foundation.free(listing)
+    let all: Vec<u8> = answered? ?? []
+    let reason: Option<str> = consent()
+    let out: Vec<Found> = []
+    let devices: Vec<str> = []
+    for i in 0..all.len() / FOUND {
+        let one: [u8] = all[i * FOUND..(i + 1) * FOUND]
+        let link: str = text(one, 4 + 2 * NAME, LINK)
+        let device: str = remoted.camera.windows_device_path(link)
+        if devices.any({ held => held == device }) { continue }
+        let name: str = text(one, 4, NAME)
+        let label: str = if name.is_empty() { "Camera" } else { name }
+        out.push(Found {
+            camera: remoted.camera.Listed {
+                id: remoted.camera.camera_id(label, device), label: label.clone(), kind: remoted.camera.windows_kind(label, at(one, 0) != 0),
+                facing: .Unknown, available: reason.is_none(), reason: reason.clone(),
+            },
+            link,
+        })
+        devices.push(device)
+    }
+    out
+}
+
+/// One of its native types that is taken, and how the shim names it.
+@derive(Copy)
+priv struct Offer { format: remoted.camera.Format, how: remoted.camera.Subtype, width: u32, height: u32, numerator: u32, denominator: u32, subtype: u32 }
+
+priv fn offer(one: [u8]) -> Option<Offer> {
+    let (width, height, numerator, denominator): (u32, u32, u32, u32) = (at(one, 0), at(one, 4), at(one, 8), at(one, 12))
+    let .Some(how) = remoted.camera.subtype(at(one, 16)) else { return .None }
+    if width == 0 || width > SIDE_MAX || height == 0 || height > SIDE_MAX || numerator == 0 || denominator == 0 { return .None }
+    let fps: f64 = (numerator.to_f64() / denominator.to_f64() * 100.0).round() / 100.0
+    .Some(Offer { format: remoted.camera.Format.of(width, height, fps, how.encoding), how, width, height, numerator, denominator, subtype: at(one, 16) })
+}
+
+/// What it captures in now.
+@derive(Copy)
+priv struct Capturing { layout: remoted.camera.Layout, width: u32, height: u32 }
+
+/// A frame's time and the moment on this computer's clock it stands for.
+@derive(Copy, Eq, Show)
+struct Anchor { time: i64, at: u64 }
+
+struct Device {
+    camera: u64
+    label: str
+    capturing: Option<Capturing> = Option.None
+    anchor: Option<Anchor> = Option.None
+}
+
+priv fn Device.ask(d: Device, what: u32, given: [u8], doing: str) -> Option<Vec<u8>> needs { System } fails { remoted.camera.Refused } {
+    let answered: std.Result<Option<Vec<u8>>, Broken> = try job(d.camera, what, given)
+    match move answered { .Ok(answer) => answer, .Err(broken) => fail refused(broken, doing, d.label) }
+}
+
+/// Its native types that are taken, in its own order, and the one it is in.
+priv fn Device.offers(d: Device) -> (Vec<Offer>, Option<Offer>) needs { System } fails { remoted.camera.Refused } {
+    let answer: Vec<u8> = d.ask(FORMATS, [], "reading the formats of")? ?? []
+    let all: Vec<Offer> = []
+    let now: Option<Offer> = .None
+    for i in 0..answer.len() / TYPE {
+        let one: [u8] = answer[i * TYPE..(i + 1) * TYPE]
+        if offer(one) is .Some(found) { if at(one, 20) != 0 { now = .Some(found) } else { all.push(found) } }
+    }
+    (all, now)
+}
+
+fn Device.formats(d: Device) -> remoted.camera.Formats needs { System } fails { remoted.camera.Refused } {
+    let (all, now): (Vec<Offer>, Option<Offer>) = d.offers()?
+    let list: Vec<remoted.camera.Format> = []
+    for one in all { if !list.any({ held => held == one.format }) { list.push(one.format) } }
+    remoted.camera.Formats { list, default: if now is .Some(one) { .Some(one.format) } else { .None } }
+}
+
+/// A control's limits and state.
+@derive(Copy)
+priv struct Reading { min: i32, max: i32, step: i32, default: i32, can: i32, value: i32, flags: i32 }
+
+/// Those of `asked` it has, in their order.
+priv fn Device.readings(d: Device, asked: [remoted.camera.WindowsControl]) -> Vec<Option<Reading>> needs { System } fails { remoted.camera.Refused } {
+    let given: Vec<u8> = []
+    for one in asked { put_property(mut given, one, 0, 0) }
+    let answer: Vec<u8> = d.ask(CONTROLS, given, "reading the controls of")? ?? []
+    let out: Vec<Option<Reading>> = []
+    for i in 0..asked.len() {
+        if answer.len() < (i + 1) * CONTROL || at(answer, i * CONTROL) == 0 {
+            out.push(.None)
+            continue
+        }
+        let n: Vec<i32> = [at(answer, i * CONTROL + 4 * k).cast_signed() for k in 1..8u64]
+        out.push(.Some(Reading { min: n[0], max: n[1], step: n[2], default: n[3], can: n[4], value: n[5], flags: n[6] }))
+    }
+    out
+}
+
+priv fn put_property(mut given: Vec<u8>, one: remoted.camera.WindowsControl, value: i32, flags: i32) {
+    put(mut given, if one.interface is .CameraControl { 1 } else { 0 })
+    for number in [one.property, value, flags] { put(mut given, number.cast_unsigned()) }
+}
+
+fn Device.controls(d: Device) -> Vec<remoted.camera.Control> needs { System } fails { remoted.camera.Refused } {
+    let known: Vec<remoted.camera.WindowsControl> = remoted.camera.windows_controls()
+    let readings: Vec<Option<Reading>> = d.readings(known)?
+    let out: Vec<remoted.camera.Control> = []
+    for i in 0..known.len() {
+        let .Some(now) = readings[i] else { continue }
+        if now.min > now.max { continue }
+        let (min, max): (i64, i64) = (now.min.to_i64(), now.max.to_i64())
+        let kind: remoted.camera.ControlType = remoted.camera.windows_control_type(known[i].id, min, max)
+        out.push(remoted.camera.Control {
+            id: known[i].id.clone(), label: known[i].label.clone(), kind, min, max, step: std.num.max(now.step, 1).to_i64(),
+            default: now.default.to_i64(), value: now.value.to_i64(), auto_capable: now.can & AUTOMATIC != 0, auto: now.flags & AUTOMATIC != 0,
+            options: if kind is .Menu { .Some(remoted.camera.power_line_options(min, max)) } else { .None }, unit: known[i].unit.clone(),
+        })
+    }
+    out
+}
+
+fn Device.set(d: Device, id: str, to: remoted.camera.Setting) -> () needs { System } fails { remoted.camera.Refused } {
+    let known: Vec<remoted.camera.WindowsControl> = [one.clone() for one in remoted.camera.windows_controls() if one.id == id]
+    let now: Option<Reading> = if known.is_empty() { .None } else { d.readings(known)?[0] }
+    let .Some(reading) = now else { fail .Unavailable { words: "this camera has no control ${std.text.fmt_quoted(id)}" } }
+    let (value, flags): (i32, i32) = match to {
+        .Auto => (reading.value, AUTOMATIC),
+        .Value(value) => {
+            if value < -0x8000_0000 || value > 0x7fff_ffff { fail .Unavailable { words: "$value is out of range" } }
+            (value.to_i32(), MANUAL)
+        },
+    }
+    let given: Vec<u8> = []
+    put_property(mut given, known[0], value, flags)
+    let answered: std.Result<Option<Vec<u8>>, Broken> = try job(d.camera, SET, given)
+    if answered is .Err(broken) { fail .Unavailable { words: cast.win.words.of_result(broken.code) } }
+}
+
+fn Device.start(mut d: Device, format: remoted.camera.Format) -> remoted.camera.Format needs { System } fails { remoted.camera.Refused } {
+    d.stop()
+    let best: Option<Offer> = .None
+    let (all, _): (Vec<Offer>, Option<Offer>) = d.offers()?
+    for one in all {
+        if one.format.encoding != format.encoding || !one.format.is_same_picture(format) { continue }
+        if (if best is .Some(held) { one.how.place < held.how.place } else { true }) { best = .Some(one) }
+    }
+    if best is .Some(one) {
+        let given: Vec<u8> = []
+        for number in [one.width, one.height, one.numerator, one.denominator, one.subtype, 0] { put(mut given, number) }
+        if d.ask(START, given, "starting")? is .Some(_) {
+            d.capturing = .Some(Capturing { layout: one.how.layout, width: one.width, height: one.height })
+            return one.format
+        }
+    }
+    fail .Unavailable { words: "${d.label} no longer offers ${format.width}x${format.height} at ${jsonx.encode(format.fps)} fps" }
+}
+
+/// The next frame, waited for `patience` nanoseconds at most.
+fn Device.read(mut d: Device, patience: u64) -> Option<remoted.camera.Shot> needs { System } fails { remoted.camera.Refused } {
+    let end: u64 = std.sys.Clock.now() + patience
+    let opened: std.Result<cast.win.bell.Line, cast.win.bell.Failed> = try cast.win.bell.Line.open()
+    let shot: std.Result<Option<remoted.camera.Shot>, remoted.camera.Refused> = match move opened {
+        .Ok(line) => {
+            let shot: std.Result<Option<remoted.camera.Shot>, remoted.camera.Refused> = try d.look(line.bell().port)
+            while shot is .Ok(.None) {
+                let now: u64 = std.sys.Clock.now()
+                if now >= end || !line.wait(.Some(end - now)) { break }
+                shot = try d.look(line.bell().port)
+            }
+            line.close()
+            move shot
+        },
+        .Err(_) => {
+            let shot: std.Result<Option<remoted.camera.Shot>, remoted.camera.Refused> = try d.look(0)
+            // allow(product-polling): only where no socket could be had for the bell, until the frame or its deadline.
+            while shot is .Ok(.None) && std.sys.Clock.now() < end {
+                std.sys.Clock.sleep(std.time.nanos(LOOK_WITHOUT_BELL))
+                shot = try d.look(0)
+            }
+            move shot
+        },
+    }
+    match move shot { .Ok(one) => one, .Err(why) => fail why }
+}
+
+/// What has come since, if it is a frame.
+priv fn Device.look(mut d: Device, port: u16) -> Option<remoted.camera.Shot> needs { System } fails { remoted.camera.Refused } {
+    let .Some(capturing) = d.capturing else { fail .Unavailable { words: "the camera is not started" } }
+    let .Some(frame) = Foundation.take(d.camera, port) else { return .None }
+    if frame.code >= 0x8000_0000 { fail refused(Broken { code: frame.code, is_opening: false }, "reading", d.label) }
+    if frame.flags & CAPTURE_ERROR != 0 { fail .Unavailable { words: "${d.label} reported a capture error" } }
+    if frame.flags & END_OF_STREAM != 0 { fail .NoSuch { words: "${d.label} stopped sending frames" } }
+    // It sends other frames from here on.
+    if remoted.camera.subtype(frame.subtype) is .Some(how) && frame.width > 0 && frame.width <= SIDE_MAX && frame.height > 0 && frame.height <= SIDE_MAX {
+        capturing = Capturing { layout: how.layout, width: frame.width, height: frame.height }
+        d.capturing = .Some(capturing)
+    }
+    // Said without a frame: a moment the camera skipped.
+    if frame.length == 0 { return .None }
+    let at: u64 = d.stamp(frame.time, std.sys.Clock.now())
+    let (row, rows): (u32, u32) = match capturing.layout {
+        .Jpeg => (0, 0),
+        .Yuy2 => (capturing.width * 2, capturing.height),
+        .Nv12 => (capturing.width, capturing.height + (capturing.height + 1) / 2),
+        .Gray => (capturing.width, capturing.height),
+    }
+    let length: u64 = if capturing.layout is .Jpeg { frame.length.to_u64() } else { row.to_u64() * rows.to_u64() }
+    if length > FRAME_MAX { fail .Unavailable { words: "a frame of ${d.label} of $length bytes" } }
+    let data: Vec<u8> = Vec.filled(length, 0u8)
+    match Foundation.copy(d.camera, mut data, row, rows) {
+        .Whole => .Some(remoted.camera.Shot {
+            mono_ns: at,
+            image: remoted.camera.Image { layout: capturing.layout, width: capturing.width, height: capturing.height, stride: row, data },
+        }),
+        // Shorter than its size says: no frame.
+        .Short => .None,
+        .Failed { code } => fail refused(Broken { code, is_opening: false }, "reading a frame of", d.label),
+    }
+}
+
+/// A frame's time (100 ns, on Media Foundation's clock) on this computer's: lined up at the first, and again when the two drift
+/// apart (a pause in the camera, a clock begun anew).
+fn Device.stamp(mut d: Device, time: i64, now: u64) -> u64 {
+    // A driver may say any number: one that no clock has is read as none.
+    let said: i64 = if time < 0 || time > 0x7f_ffff_ffff_ffff { 0 } else { time }
+    if d.anchor is .Some(anchor) {
+        let at: i64 = anchor.at.to_i64() + (said - anchor.time) * 100
+        let (early, late): (i64, i64) = (now.to_i64() - 250_000_000, now.to_i64() + 5_000_000)
+        if at > early && at <= late && at >= 0 { return at.to_u64() }
+    }
+    d.anchor = .Some(Anchor { time: said, at: now })
+    now
+}
+
+fn Device.stop(mut d: Device) needs { Foundation, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    d.anchor = .None
+    if d.capturing is .None { return }
+    d.capturing = .None
+    let _ = (try job(d.camera, STOP, [])).is_ok()
+}
+
+fn Device.close(mut d: Device) needs { Foundation, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    // On a thread of its own, however long the driver takes. Freeing it stops what this could not.
+    let _ = (try job(d.camera, STOP, [])).is_ok()
+    Foundation.free(d.camera)
+}
+
+pub layer MediaFoundation: remoted.camera.Cameras needs { System } {
+    let held: std.sync.Mutex<remoted.held.Slots<Device>> = std.sync.Mutex.new<remoted.held.Slots<Device>>(remoted.held.Slots.new<Device>())
+    defer drop(move held)
+
+    fn list() -> Vec<remoted.camera.Listed> {
+        let all: std.Result<Vec<Found>, Broken> = try found()
+        match all { .Ok(cameras) => [one.camera.clone() for one in cameras], .Err(_) => [] }
+    }
+
+    fn open(id: str) -> u64 fails { remoted.camera.Refused } {
+        let all: std.Result<Vec<Found>, Broken> = try found()
+        let cameras: Vec<Found> = match move all {
+            .Ok(cameras) => cameras,
+            // An edition of Windows without the media features, or one that does not start them.
+            .Err(broken) => fail .Unavailable { words: "Media Foundation does not start: ${cast.win.words.of_result(broken.code)}" },
+        }
+        for one in cameras {
+            if one.camera.id != id { continue }
+            if one.camera.reason is .Some(reason) { fail .Unavailable { words: reason.clone() } }
+            let camera: u64 = Foundation.new()
+            if camera == 0 { fail .Unavailable { words: "opening ${one.camera.label} failed: out of memory" } }
+            let link: Vec<u8> = []
+            for unit in std.utf16.utf8_to_utf16(one.link) {
+                link.push((unit & 0xff).to_u8())
+                link.push((unit >> 8).to_u8())
+            }
+            let opened: std.Result<Option<Vec<u8>>, Broken> = try job(camera, OPEN, link)
+            if opened is .Ok(.Some(_)) {
+                let device: Option<Device> = .Some(Device { camera, label: one.camera.label.clone() })
+                let number: u64 = held.with({ mut all => all.number() })
+                held.with({ mut all => all.swap(number, mut device) })
+                return number
+            }
+            Foundation.free(camera)
+            if opened is .Err(broken) { fail refused(broken, "opening", one.camera.label) }
+        }
+        fail .NoSuch { words: "this computer has no camera $id now (unplugged?)" }
+    }
+    fn formats(camera: u64) -> remoted.camera.Formats fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let formats: std.Result<remoted.camera.Formats, remoted.camera.Refused> = try device.formats()
+        give(held, camera, move device)
+        match move formats { .Ok(all) => all, .Err(why) => fail why }
+    }
+    fn controls(camera: u64) -> Vec<remoted.camera.Control> fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let controls: std.Result<Vec<remoted.camera.Control>, remoted.camera.Refused> = try device.controls()
+        give(held, camera, move device)
+        match move controls { .Ok(all) => all, .Err(why) => fail why }
+    }
+    fn set(camera: u64, id: str, to: remoted.camera.Setting) -> () fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let set: std.Result<(), remoted.camera.Refused> = try device.set(id, to)
+        give(held, camera, move device)
+        if set is .Err(why) { fail why.clone() }
+    }
+    fn start(camera: u64, format: remoted.camera.Format) -> remoted.camera.Format fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let started: std.Result<remoted.camera.Format, remoted.camera.Refused> = try device.start(format)
+        give(held, camera, move device)
+        match started { .Ok(now) => now, .Err(why) => fail why.clone() }
+    }
+    fn read(camera: u64, patience: u64) -> Option<remoted.camera.Shot> fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let read: std.Result<Option<remoted.camera.Shot>, remoted.camera.Refused> = try device.read(patience)
+        give(held, camera, move device)
+        match move read { .Ok(shot) => shot, .Err(why) => fail why }
+    }
+    fn stop(camera: u64) {
+        let device: Option<Device> = try take(held, camera)
+        if move device is .Some(one) {
+            one.stop()
+            give(held, camera, move one)
+        }
+    }
+    fn close(camera: u64) {
+        let device: Option<Device> = try take(held, camera)
+        if move device is .Some(one) {
+            one.close()
+            held.with({ mut all => all.free(camera) })
+        }
+    }
+}
+
+priv fn take(held: std.sync.Mutex<remoted.held.Slots<Device>>, camera: u64) -> Device fails { remoted.camera.Refused } {
+    let device: Option<Device> = .None
+    held.with({ mut all => all.swap(camera, mut device) })
+    device ?? fail .Unavailable { words: "the camera is not open" }
+}
+
+priv fn give(held: std.sync.Mutex<remoted.held.Slots<Device>>, camera: u64, move device: Device) {
+    let one: Option<Device> = .Some(move device)
+    held.with({ mut all => all.swap(camera, mut one) })
+}
+
+priv fn drop(move held: std.sync.Mutex<remoted.held.Slots<Device>>) needs { Foundation, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let ones: Vec<Option<Device>> = std.sync.Mutex.into_inner(move held).take_all()
+    for one in move ones { if move one is .Some(device) { device.close() } }
+}

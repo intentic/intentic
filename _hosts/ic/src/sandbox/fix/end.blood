@@ -1,0 +1,241 @@
+/// How a run ends: the last report of every sandbox, one sentence for a person, and an exit code.
+namespace ic.sandbox.fix
+
+/// How it ended for one sandbox, or, with no `slug`, for a machine without any.
+struct End {
+    slug: Option<str>
+    outcome: model.Outcome
+    asleep: bool = false
+    /// The failures that are its own or the machine's.
+    left: Vec<model.Check>
+}
+
+struct Ended {
+    snapshot: Snapshot
+    ends: Vec<End>
+    /// Every failure once: the machine's, then each sandbox's own, and a network failure two sandboxes share once.
+    left: Vec<model.Left>
+    /// The sandboxes left to the other side of this computer, by name.
+    elsewhere: Vec<(str, ic.sandbox.side.Side)>
+}
+
+/// What a well run says of a sandbox asleep, in place of "running and reachable".
+const ASLEEP_VERDICT: str = "Your sandbox is asleep; it starts again when somebody opens it."
+
+/// The `--json` answer for a sandbox an unattended run left to the side that created it: settled as far as this side
+/// goes, with nothing checked. Never posted: the side that keeps it reports for it.
+fn elsewhere_report(side: ic.sandbox.side.Side) -> std.json.Value {
+    ic.json.object([
+        ("stage", ic.json.str(model.Stage.Done.wire())),
+        ("outcome", ic.json.str("elsewhere")),
+        ("doing", ic.json.str(ic.sandbox.side.sentence(side))),
+        ("checks", ic.json.items([])),
+    ])
+}
+
+/// What rides beside a sandbox's report in its `--json` line, never inside it, which is the platform's shape.
+struct Beside {
+    /// What this side adopted.
+    adopted: Option<ic.sandbox.side.Adoption> = .None
+    /// The repairs ic has made to it.
+    ledger: ic.sandbox.ledger.Ledger = ic.sandbox.ledger.Ledger {}
+    /// For doctor: how it last went down, and what would hold a runaway in it.
+    last_down: Option<std.json.Value> = .None
+    containment: Option<std.json.Value> = .None
+}
+
+/// One sandbox's final `--json` line.
+fn answer_line(slug: str, report: std.json.Value, beside: Beside) -> str {
+    let fields: Vec<(str, std.json.Value)> = [("slug", ic.json.str(slug)), ("report", report.clone())]
+    if beside.adopted is .Some(adoption) { fields.push(("adopted", adoption.json())) }
+    if !beside.ledger.entries.is_empty() { fields.push(("repairs", beside.ledger.json())) }
+    if beside.last_down is .Some(down) { fields.push(("lastDown", down.clone())) }
+    if beside.containment is .Some(holds) { fields.push(("containment", holds.clone())) }
+    jsonx.encode(ic.json.object(fields))
+}
+
+/// How a sandbox last went down, for doctor's `--json` reader: what docker says of the container's last exit (its code,
+/// whether the kernel killed it for memory, when it stopped and started, how often docker restarted it) and the last
+/// restart intent ic left on its volume, which says who stopped it on purpose and why. An exit with no intent newer than
+/// it is a crash or a stop from outside ic. `.None` when there is nothing to say.
+fn last_down(container: chain.Container, intent: Option<std.json.Value>) -> Option<std.json.Value> {
+    let fields: Vec<(str, std.json.Value)> = []
+    if container is .Present { state } {
+        fields.push(("container", ic.json.object([
+            ("status", ic.json.str(state.status)),
+            ("exitCode", std.json.Value.from_i64(state.exit_code)),
+            ("oomKilled", ic.json.bool(state.oom)),
+            ("restarts", ic.json.num(state.restarts)),
+            ("startedAt", moment(state.started_ms)),
+            ("finishedAt", moment(state.finished_ms)),
+        ])))
+    }
+    if intent is .Some(why) { fields.push(("restartIntent", why.clone())) }
+    if fields.is_empty() { .None } else { .Some(ic.json.object(fields)) }
+}
+
+priv fn moment(ms: Option<u64>) -> std.json.Value { if ms is .Some(at) { ic.json.str(ic.util.iso_utc(at)) } else { .Null } }
+
+/// Every failure once.
+priv fn left_of(snapshot: Snapshot) -> Vec<model.Left> {
+    let left: Vec<model.Left> = [model.Left { check: check.clone() } for check in snapshot.host_checks if check.failed()]
+    for sandbox in snapshot.sandboxes {
+        for check in sandbox.own {
+            if check.failed() { left.push(model.Left { slug: .Some(sandbox.slug.clone()), check: check.clone() }) }
+        }
+        let network = sandbox.network
+        if network.failed() && !left.any({ one => one.check.id is .Network && one.check.problem == network.problem }) {
+            left.push(model.Left { check: network.clone() })
+        }
+    }
+    left
+}
+
+/// The last report of every sandbox sent and, for `--json`, its line printed.
+fn wrap_up(job: Job, move snapshot: Snapshot, queue: std.sync.Channel<report.Pending>) -> Ended needs { ic.Device } {
+    let left = left_of(snapshot)
+    let ends: Vec<End> = []
+    // The engine's own answers about what holds a runaway are the same for every sandbox: asked once.
+    let engine: Option<ic.sandbox.containment.Machine> = .None
+    for sandbox in snapshot.sandboxes {
+        let slug = sandbox.slug
+        let checks = snapshot.checks_of(sandbox)
+        let outcome = model.outcome(checks, job.fixed_for(.Some(slug.clone())), job.attempted)
+        let body = model.with_upkeep(report_of(job, sandbox, .Done, .None, .Some(outcome), checks), job.upkeep)
+        let holds: Option<std.json.Value> = .None
+        if job.doctor && snapshot.host.engine.up() && sandbox.facts.container is .Present { state } {
+            if engine is .None { engine = .Some(ic.sandbox.containment.machine()) }
+            if engine is .Some(known) { holds = .Some(say_containment(known, slug, state)) }
+        }
+        if job.json {
+            let beside = Beside {
+                ledger: sandbox.facts.ledger.clone(),
+                containment: holds,
+                // Doctor is asked what happened; its reader gets the last exit and the last intent. A fix does not pay
+                // the extra docker read on every keeper round.
+                last_down: if job.doctor { last_down(sandbox.facts.container, last_intent(slug)) } else { .None },
+            }
+            for (known, side) in job.sides {
+                if known == slug && side is .Adopted { adoption } { beside.adopted = .Some(adoption.clone()) }
+            }
+            report.emit(answer_line(slug, body, beside))
+        }
+        if !job.doctor { send(job, sandbox, .Done, body, queue) }
+        let theirs = [one.check.clone() for one in left if one.slug is .None || one.slug == .Some(slug.clone())]
+        ends.push(End { slug: .Some(slug.clone()), outcome, asleep: chain.asleep(sandbox.facts), left: theirs })
+    }
+    let elsewhere: Vec<(str, ic.sandbox.side.Side)> = []
+    for (slug, side) in job.sides { if side is .Theirs { side: keeper } { elsewhere.push((slug.clone(), keeper.clone())) } }
+    elsewhere.sort_by({ a, b => a.0.cmp(b.0) })
+    if job.json {
+        for (slug, side) in elsewhere { report.emit(report.result_line(slug, elsewhere_report(side))) }
+        let others = job.away.clone()
+        others.sort_by({ a, b => a.0.cmp(b.0) })
+        for (slug, hand) in others { report.emit(report.result_line(slug, away.report(hand, slug))) }
+    }
+    if snapshot.sandboxes.is_empty() {
+        let outcome = model.outcome(snapshot.host_checks, job.fixed_for(.None), job.attempted)
+        if job.json { report.emit(machine_line(job, snapshot, outcome)) }
+        ends.push(End { slug: .None, outcome, left: [one.check.clone() for one in left] })
+    }
+    Ended { snapshot, ends, left, elsewhere }
+}
+
+priv fn last_intent(slug: str) -> Option<std.json.Value> needs { ic.docker.Cli, std.sys.Fs } {
+    ic.sandbox.intent.last(ic.sandbox.inside.holder(slug)?)
+}
+
+/// What would hold a runaway in it: doctor's alone, warnings at worst, beside the report rather than in it (the
+/// report's checks are the platform's fixed list). Printed under the rows for a person, and carried in the `--json` line.
+priv fn say_containment(engine: ic.sandbox.containment.Machine, slug: str, state: chain.Inspected) -> std.json.Value
+    needs { ic.docker.Cli, ic.ui.Screen }
+{
+    let findings = ic.sandbox.containment.findings(engine, slug, ic.sandbox.container_of(slug), state.memory, state.running())
+    ic.ui.Screen.note("sandbox $slug: what holds a runaway")
+    for finding in findings { ic.checks.print_row(finding) }
+    ic.sandbox.containment.findings_json(findings)
+}
+
+/// The `--json` line of a machine with no sandbox to speak of.
+priv fn machine_line(job: Job, snapshot: Snapshot, outcome: model.Outcome) -> str needs { std.sys.Env, std.sys.Fs } {
+    let body = model.wire(model.Report {
+        source: job.source,
+        machine: job.machine.clone(),
+        os: job.os.wire(),
+        env: job.env.clone(),
+        stage: .Done,
+        outcome: .Some(outcome),
+        checks: snapshot.host_checks.clone(),
+    })
+    jsonx.encode(ic.json.object([("slug", std.json.Value.Null), ("report", model.with_upkeep(body, job.upkeep))]))
+}
+
+/// The last lines, and the exit code as a failure with nothing more to say.
+fn say_ending(job: Job, end: Ended) needs { ic.Device } fails { ic.Fail } {
+    if job.doctor {
+        doctor_ending(end)?
+        return
+    }
+    fix_ending(job, end)
+    let left = [one.check.clone() for one in end.left]
+    let session = job.session || left.any({ check => check.session })
+    let code = model.exit_code(left, session, !job.unasked)
+    // A machine with no sandbox, and none left to another hand, has nothing that was fixed or found well.
+    if code == 0 && end.snapshot.sandboxes.is_empty() && end.elsewhere.is_empty() && job.away.is_empty() { code = 1 }
+    if code != 0 { fail ic.Fail { said: "", code } }
+}
+
+priv fn fix_ending(job: Job, end: Ended) needs { ic.ui.Screen } {
+    for (slug, side) in end.elsewhere { ic.ui.Screen.note("$slug: ${ic.sandbox.side.sentence(side)}") }
+    if end.snapshot.sandboxes.is_empty() && end.left.is_empty() {
+        if end.elsewhere.is_empty() && job.away.is_empty() {
+            ic.ui.Screen.note("there is no sandbox on this device — run the setup command from your browser to set one up.")
+        }
+        return
+    }
+    for one in end.ends {
+        let sentence = if one.asleep && one.outcome is .Healthy {
+            ASLEEP_VERDICT
+        } else {
+            model.verdict(one.outcome, job.fixed_for(one.slug), one.left)
+        }
+        ic.ui.Screen.note(if end.ends.len() > 1 && one.slug is .Some(slug) { "$slug: $sentence" } else { sentence })
+    }
+    if end.left.len() > 1 { ic.ui.Screen.note(model.left_block(end.left)) }
+    if job.unasked && end.left.any({ one => one.check.who() == .Some(.Consent) }) {
+        ic.ui.Screen.note(if job.auto {
+            "the fixes above that need a yes were left alone: run ic sandbox fix in a terminal to be asked."
+        } else {
+            "nobody could be asked for the fixes above that need a yes: re-run with --yes, or --accept <check>, to go ahead."
+        })
+    }
+}
+
+/// Doctor's ending: a probation or an interrupted swap named, then either every link checking out or the numbered block
+/// of what is broken, with the way back when a version before it is kept.
+priv fn doctor_ending(end: Ended) needs { ic.ui.Screen, std.sys.Clock } fails { ic.Fail } {
+    let sandboxes = end.snapshot.sandboxes
+    for sandbox in sandboxes {
+        if chain.swap_note(sandbox.facts.record, sandbox.slug, ic.util.now_ms()) is .Some(note) { ic.ui.Screen.note(note) }
+    }
+    if end.left.is_empty() {
+        let urls: Vec<str> = []
+        for sandbox in sandboxes { if sandbox.facts.env.public_url is .Some(url) { urls.push(url.clone()) } }
+        ic.ui.Screen.note(if sandboxes.is_empty() {
+            "no sandbox on this device to check."
+        } else if sandboxes.all({ sandbox => chain.asleep(sandbox.facts) }) {
+            "every checkable link checks out. $ASLEEP_VERDICT"
+        } else if urls.len() == 1 {
+            "every link checks out — the sandbox is reachable at ${urls[0]}."
+        } else {
+            "every checkable link checks out."
+        })
+        return
+    }
+    let count = ic.util.plural(end.left.len(), "problem")
+    let text = "found $count — ic sandbox fix puts right what it can:\n${model.left_block(end.left)}"
+    if sandboxes.len() == 1 && sandboxes[0].facts.record.previous is .Some(_) && sandboxes[0].own.any({ check => check.failed() }) {
+        text.push("\n       If this began with an update, go back to the version before it: ic sandbox rollback ${sandboxes[0].slug}")
+    }
+    fail ic.Fail { said: text }
+}

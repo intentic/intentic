@@ -1,0 +1,173 @@
+/// The optional named pipe that speeds Docker up on Windows: one per distro and account, served by a hidden copy of ic
+/// (`ic engine relay`) that carries each connection to the engine's TLS endpoint.
+///
+/// The relay runs from a copy named by its hash, so an upgrade of ic never replaces a program that is serving;
+/// `relay/current` says which copy is to serve, and older ones drain their connections. A newer copy joins the pipe
+/// beside the older one, which listens until the newer names itself in `relay/serving`. Stopping, holding and removing
+/// the engine clear `relay/current`. Clients use engine.json's pipe while a relay listens on it, and TLS otherwise.
+namespace ic.engine.relay
+
+/// How long `ic engine start` waits for a relay it started to say it holds the pipe.
+const READY_WAIT: std.time.Duration = std.time.seconds(10)
+
+priv fn home() -> Option<str> needs { std.sys.Env } { .Some(ic.files.join(ic_client.engine.dir()?, "relay")) }
+
+priv fn file(name: str) -> Option<str> needs { std.sys.Env } { .Some(ic.files.join(home()?, name)) }
+
+priv fn homeless() -> ic.Fail { ic.Fail { said: "could not find this account's home folder." } }
+
+/// `relay/current` as it reads now, the copy that is to serve: empty after a stop, `.None` while it cannot be read at
+/// all (a replacement that is not one rename, an antivirus holding it), which says nothing about who serves.
+fn named() -> Option<str> needs { std.sys.Env, std.sys.Fs } { .Some(ic.files.text(file("current")?)?.trim()) }
+
+/// `relay/serving`: the copy that last said it holds the pipe. Written by the relay itself once it does, which is what
+/// the relay it replaces waits for before it stops listening.
+fn serving() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let name = ic.files.text(file("serving")?)?.trim()
+    if name.len() > 0 { .Some(name) } else { .None }
+}
+
+/// `relay/current` or `relay/serving` replaced by a rename rather than written in place: a rename is a change of name
+/// in the folder, which a relay's watch hears at once, where Windows may hold back a write-time change until its cache
+/// is flushed. A rename Windows refuses falls back to the write in place, which the watch hears too, if later.
+fn write_name(which: str, name: str) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let path = file(which) ?? fail homeless()
+    let staged = "$path.new"
+    try {
+        ic.files.write(staged, std.bytes.of_str(name))?
+        if (try std.sys.Fs.rename(staged, path)).is_err() {
+            let _ = try std.sys.Fs.remove(staged)
+            ic.files.write(path, std.bytes.of_str(name))?
+        }
+    } catch { e => fail ic.Fail { said: "$path: ${bounded.words(e.kind)}" } }
+}
+
+/// The pipe's last path segment for this account's engine.
+pub fn leaf(distro: str) -> str needs { std.sys.Env } {
+    docker_host.engine_pipe.leaf(distro, std.sys.Env.var("USERNAME") ?? "user")
+}
+
+/// The relay's log, beside every other log of ic's (`~/.intentic/logs`) rather than in the relay's folder, which the
+/// engine's removal deletes: a relay that misbehaved during a move is read after the engine has gone.
+fn log_path() -> str needs { std.sys.Env } { ic.files.join(ic.logfile.log_dir(), "pipe-relay.log") }
+
+fn log(line: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    ic.logfile.append_rotating(log_path(), line, 1024 * 1024)
+}
+
+/// A relay of this ic serving `record`'s engine, and the record naming its pipe. Started from a copy of this program
+/// (copied once per build), handed over to when an older copy serves, left alone when this copy already does.
+pub fn ensure(mut record: ic_client.engine.EngineRecord) needs { ic.Device } fails { ic.Fail } {
+    let this = ic.win.this_program() ?? fail ic.Fail { said: "could not find ic itself" }
+    ensure_from(mut record, this)?
+}
+
+fn ensure_from(mut record: ic_client.engine.EngineRecord, program: str) needs { ic.Device } fails { ic.Fail } {
+    let dir = home() ?? fail homeless()
+    ic.engine.fetch.ensure_dir(dir)?
+    let name = private_copy(dir, program)?
+    let leaf = leaf(record.distro)
+    let pipe = "\\\\.\\pipe\\$leaf"
+    let before = named()
+    // Written only to change it: every relay wakes for each write.
+    if before != .Some(name.clone()) { write_name("current", name)? }
+    // Left alone only when this copy is the one named, said it serves, and a relay listens on the pipe: a pipe that is
+    // merely there may be an older relay's connections draining with nobody listening.
+    let served = before == .Some(name.clone()) && serving() == .Some(name.clone())
+        && docker_host.engine_pipe.Pipes.present(pipe)
+    if !served && !started(ic.files.join(dir, name))? {
+        fail ic.Fail { said: "the relay did not open $pipe (see ${log_path()})" }
+    }
+    let host = docker_host.engine_pipe.host_for(leaf)
+    if record.pipe != .Some(host.clone()) {
+        record.pipe = .Some(host)
+        try { record.save()? } catch { e => fail ic.Fail { said: e.why.clone() } }
+    }
+    // Copies no relay runs from any more; one still running refuses to go, and goes on a later start.
+    for entry in ic.files.list(dir) {
+        if is_copy(entry.name) && entry.name != name {
+            let _ = try std.sys.Fs.remove(ic.files.join(dir, entry.name))
+        }
+    }
+}
+
+/// Every relay of this account stops taking connections, and ends once its own are done. A copy of ic there may run
+/// without `relay/current`, which a removal that was cut off had deleted before the copy it could not: it serves on until
+/// it reads the word.
+pub fn stop() needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = home() else { return }
+    let may_run = ic.files.exists(ic.files.join(dir, "current")) || ic.files.list(dir).any({ entry => is_copy(entry.name) })
+    if may_run { let _ = try write_name("current", "") }
+}
+
+/// Whether a name in the relay's folder is a copy of ic that a relay runs from.
+priv fn is_copy(name: str) -> bool { name.starts_with("ic-") && name.ends_with(".exe") }
+
+/// The relay's folder, once nothing runs from it any more (the removal of the engine). The copies of ic go first, which
+/// Windows refuses for one that runs: a relay that finds `relay/current` gone, and not empty, serves on. Where one still
+/// runs at the end of the wait, the folder stays with that word in it.
+pub fn remove_files() needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    stop()
+    let .Some(dir) = home() else { return }
+    let deadline = std.sys.Clock.now() + 8_000_000_000
+    // Nothing here holds a handle on a relay's process to wait for: tried again for a few seconds while they end.
+    // allow(product-polling): see above, until a deadline.
+    while still_run(dir) {
+        if std.sys.Clock.now() >= deadline { return }
+        std.sys.Clock.sleep(std.time.millis(500))
+    }
+    let _ = try ic.files.remove_tree(dir)
+}
+
+/// Deletes the copies of ic in `dir`, and answers whether one would not go.
+priv fn still_run(dir: str) -> bool needs { std.sys.Fs } {
+    let left = false
+    for entry in ic.files.list(dir) {
+        if !entry.name.starts_with("ic-") { continue }
+        if (try std.sys.Fs.remove(ic.files.join(dir, entry.name))) is .Err(e) && !(e.kind is .NotFound) { left = true }
+    }
+    left
+}
+
+/// This program, copied to `ic-<first 12 hex of its SHA-256>.exe` in `dir` unless that copy is there already, and whole.
+/// Answers the copy's name.
+priv fn private_copy(dir: str, program: str) -> str needs { awslc.Native, std.sys.Fs } fails { ic.Fail } {
+    let bytes = try { std.sys.Fs.read(program)? } catch { e => fail unwritten(program, e) }
+    let name = "ic-${ic.util.sha256_hex(bytes)[..12]}.exe"
+    let copy = ic.files.join(dir, name)
+    if (try std.sys.Fs.read(copy)) is .Ok(there) && there == bytes { return name }
+    try { ic.files.replace(copy, bytes, 0o777)? } catch { e => fail unwritten(copy, e) }
+    name
+}
+
+priv fn unwritten(path: str, e: std.sys.IoError) -> ic.Fail { ic.Fail { said: "$path: ${bounded.words(e.kind)}" } }
+
+/// Starts the relay from `copy`, hidden and left to itself, and waits at most [[READY_WAIT]] until it says `serving` (it
+/// holds the pipe) or ends without it (it could not). Its standard output is a pipe to this run, so either is heard as
+/// it happens. True when it said `serving`.
+priv fn started(copy: str) -> bool needs { bounded.Programs, std.sys.Clock } fails { ic.Fail } {
+    let asked = bounded.cmd(copy, ["engine", "relay"])
+    let relay = try {
+        bounded.Programs.start(asked, bounded.Streams { stdin: .Nothing, stdout: .Reader, stderr: .Nothing })?
+    } catch { e => fail ic.Fail { said: "could not start the relay: ${e.reason()}" } }
+    defer bounded.Programs.let_run(move relay)
+    let deadline = std.sys.Clock.now() + READY_WAIT.ns.to_u64()
+    let said: Vec<u8> = []
+    // allow(product-polling): a pipe with nothing in it yet, read again after 10 ms, for the seconds a relay takes to start.
+    while std.sys.Clock.now() < deadline && said.len() < 4096 {
+        let left = std.time.nanos(deadline - std.sys.Clock.now())
+        match bounded.Programs.next(mut relay, left) {
+            .Out { bytes } => {
+                said.append_copy(bytes)
+                if said.contains('\n') { break }
+            },
+            .Err { .. } => (),
+            .Quiet => std.sys.Clock.sleep(std.time.millis(10)),
+            .Exited { .. } => break,
+        }
+    }
+    (std.text.from_utf8_lossy(said).lines().get(0) ?? "").trim() == "serving"
+}
+
+/// `ic engine relay`: serves the pipe until a newer relay or a stop takes over ([[Server]]).
+pub fn run() needs { ic.Device } fails { ic.Fail } { Server.run()? }

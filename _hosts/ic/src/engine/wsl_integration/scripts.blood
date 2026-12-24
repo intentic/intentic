@@ -1,0 +1,183 @@
+/// What runs inside a distro to connect it to the engine, and to let go of it again.
+namespace ic.engine.wsl_integration
+
+const INTEGRATE_PATH: str = "/usr/local/lib/intentic/engine-integration"
+const UNIT_PATH: str = "/etc/systemd/system/intentic-engine-integration.service"
+const TOOLS_DIR: str = "/usr/local/lib/intentic/docker"
+/// The docker context a distro another engine also serves reaches ours by.
+const CONTEXT: str = "intentic-engine"
+/// The CLI's plugin directories after the user's own, in the order it searches them.
+const SYSTEM_PLUGIN_DIRS: str = "/usr/local/lib/docker/cli-plugins /usr/local/libexec/docker/cli-plugins /usr/lib/docker/cli-plugins /usr/libexec/docker/cli-plugins"
+
+/// `text` as it stands between a shell script's double quotes.
+fn inside(text: str) -> str {
+    text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "\\$$").replace("`", "\\`")
+}
+
+/// `text` as one word of a systemd unit's command line. A name of letters, digits, dots, dashes and underscores stands
+/// as it is.
+fn unit_word(text: str) -> str {
+    let plain = text.len() > 0
+    for byte in std.bytes.of_str(text) {
+        if !(std.text.is_ascii_alnum(byte) || byte == '.' || byte == '-' || byte == '_') { plain = false }
+    }
+    if plain { return text.clone() }
+    let escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%").replace("$$", "$$$$")
+    "\"$escaped\""
+}
+
+/// The distro's systemd unit: the integration at every start of the distro, before anything that wants Docker.
+fn unit(engine: str, distro: str) -> str {
+    let words = "$INTEGRATE_PATH ${unit_word(engine)} ${unit_word(distro)}"
+    UNIT.replace("@ENGINE@", engine).replace("@COMMAND@", words)
+}
+
+const UNIT: str = r#"[Unit]
+Description=Docker from the intentic engine (@ENGINE@), as `ic engine wsl enable` set it up
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@COMMAND@
+
+[Install]
+WantedBy=multi-user.target
+"#
+
+/// The CLI and its plugins from the cache into the distro, linked where nothing of the distro's own packages is. The
+/// three are Windows paths, which the distro reads through `wslpath`.
+fn tools_script(tgz: str, compose: str, buildx: str) -> str {
+    TOOLS.replace("@DIR@", TOOLS_DIR)
+        .replace("@TGZ@", ic.engine.distro.quoted(tgz))
+        .replace("@COMPOSE@", ic.engine.distro.quoted(compose))
+        .replace("@BUILDX@", ic.engine.distro.quoted(buildx))
+}
+
+const TOOLS: str = r##"set -eu
+DIR=@DIR@
+mkdir -p "$DIR" /usr/local/bin /usr/local/lib/docker/cli-plugins
+WORK="$(mktemp -d)"
+tar -xzf "$(wslpath -a @TGZ@)" -C "$WORK" docker/docker
+install -m 755 "$WORK/docker/docker" "$DIR/docker"
+install -m 755 "$(wslpath -a @COMPOSE@)" "$DIR/docker-compose"
+install -m 755 "$(wslpath -a @BUILDX@)" "$DIR/docker-buildx"
+rm -rf "$WORK"
+# A link this integration or Docker Desktop's made (into /mnt/wsl) is ours to point; a file the distro's packages
+# installed is not.
+managed() {
+  [ ! -e "$1" ] && [ ! -L "$1" ] && return 0
+  case "$(readlink "$1" 2>/dev/null)" in /mnt/wsl/* | "$DIR"/*) return 0 ;; esac
+  return 1
+}
+# A docker the distro's packages installed stays the one on PATH; Windows' own on the appended PATH (Docker Desktop's
+# shim, which only says to turn its integration on) does not count.
+own=""
+for candidate in /usr/local/bin/docker /usr/local/sbin/docker /usr/sbin/docker /usr/bin/docker /sbin/docker /bin/docker; do
+  if [ -e "$candidate" ] && ! managed "$candidate"; then own="$candidate"; break; fi
+done
+if [ -z "$own" ]; then
+  ln -sfn "$DIR/docker" /usr/local/bin/docker
+fi
+for plugin in docker-compose docker-buildx; do
+  link=/usr/local/lib/docker/cli-plugins/$plugin
+  if managed "$link"; then ln -sfn "$DIR/$plugin" "$link"; fi
+done
+"$DIR/docker" --version
+"##
+
+/// Makes the `intentic-engine` context (our socket) and makes it current, run as the distro's default user.
+fn context_script(engine: str) -> str {
+    MAKE_CONTEXT.replace("@DIR@", TOOLS_DIR).replace("@CONTEXT@", CONTEXT).replace("@ENGINE@", inside(engine))
+}
+
+const MAKE_CONTEXT: str = r#"set -eu
+D=@DIR@/docker
+"$D" context inspect @CONTEXT@ >/dev/null 2>&1 || "$D" context create @CONTEXT@ --description "the intentic engine" --docker "host=unix:///mnt/wsl/@ENGINE@/docker.sock" >/dev/null
+"$D" context use @CONTEXT@ >/dev/null
+"#
+
+/// The `intentic-engine` context gone, the default one current again if it was ours.
+fn uncontext_script() -> str { LEAVE_CONTEXT.replace("@DIR@", TOOLS_DIR).replace("@CONTEXT@", CONTEXT) }
+
+const LEAVE_CONTEXT: str = r#"set +e
+D=@DIR@/docker
+[ -x "$D" ] || D=docker
+[ "$("$D" context show 2>/dev/null)" = @CONTEXT@ ] && "$D" context use default >/dev/null 2>&1
+"$D" context rm -f @CONTEXT@ >/dev/null 2>&1
+exit 0
+"#
+
+/// Compose and buildx linked into the user's own plugin directory as well, run as the distro's default user.
+///
+/// Docker Desktop takes the system links back every time it starts and leaves them dangling when it stops. Its
+/// integration points `/usr/local/lib/docker/cli-plugins/docker-{compose,buildx}` into `/mnt/wsl/docker-desktop/cli-tools`,
+/// which is gone once it quits, and until the distro or the engine restarts the CLI has no buildx: a rebuild then dies
+/// on `docker buildx build --file …` with "unknown flag: --file" (125). The CLI searches `~/.docker/cli-plugins` first
+/// and Docker Desktop never writes there, so with these links this user keeps our compose and buildx whichever engine
+/// is up. A plugin the distro's packages installed in a system directory still wins: our link is not made, or is
+/// removed, so it cannot shadow theirs. A file the user put there themselves is left alone.
+fn user_plugins_script() -> str {
+    LINK_PLUGINS.replace("@DIR@", TOOLS_DIR).replace("@SYSTEM@", SYSTEM_PLUGIN_DIRS)
+}
+
+const LINK_PLUGINS: str = r#"set -eu
+DIR=@DIR@
+PLUGINS="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+managed() {
+  [ ! -e "$1" ] && [ ! -L "$1" ] && return 0
+  case "$(readlink "$1" 2>/dev/null)" in /mnt/wsl/* | "$DIR"/*) return 0 ;; esac
+  return 1
+}
+packaged() {
+  for dir in @SYSTEM@; do
+    managed "$dir/$1" || return 0
+  done
+  return 1
+}
+mkdir -p "$PLUGINS"
+for plugin in docker-compose docker-buildx; do
+  link="$PLUGINS/$plugin"
+  if packaged "$plugin"; then
+    case "$(readlink "$link" 2>/dev/null)" in "$DIR"/*) rm -f "$link" ;; esac
+  elif managed "$link"; then
+    ln -sfn "$DIR/$plugin" "$link"
+  fi
+done
+"#
+
+/// The user's links to our plugins gone again; anything else in that directory is left alone.
+fn user_unplugins_script() -> str { UNLINK_PLUGINS.replace("@DIR@", TOOLS_DIR) }
+
+const UNLINK_PLUGINS: str = r#"set +e
+PLUGINS="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+for plugin in docker-compose docker-buildx; do
+  case "$(readlink "$PLUGINS/$plugin" 2>/dev/null)" in @DIR@/*) rm -f "$PLUGINS/$plugin" ;; esac
+done
+exit 0
+"#
+
+/// Everything the integration put into the distro taken out again. Links that lead anywhere else stay.
+fn leave_script(engine: str, distro: str) -> str {
+    LEAVE.replace("@UNIT@", UNIT_PATH)
+        .replace("@DIR@", TOOLS_DIR)
+        .replace("@ENGINE@", inside(engine))
+        .replace("@DISTRO@", inside(distro))
+}
+
+const LEAVE: str = r#"set +e
+systemctl disable intentic-engine-integration.service 2>/dev/null
+rm -f @UNIT@
+systemctl daemon-reload 2>/dev/null
+for link in /run/docker.sock /var/run/docker.sock; do
+  [ "$(readlink "$link" 2>/dev/null)" = "/mnt/wsl/@ENGINE@/docker.sock" ] && rm -f "$link"
+done
+for link in /usr/local/bin/docker /usr/local/lib/docker/cli-plugins/docker-compose /usr/local/lib/docker/cli-plugins/docker-buildx; do
+  case "$(readlink "$link" 2>/dev/null)" in @DIR@/*) rm -f "$link" ;; esac
+done
+umount "/mnt/wsl/@ENGINE@/distros/@DISTRO@/home" 2>/dev/null
+rmdir "/mnt/wsl/@ENGINE@/distros/@DISTRO@/home" "/mnt/wsl/@ENGINE@/distros/@DISTRO@" 2>/dev/null
+rm -rf /usr/local/lib/intentic
+exit 0
+"#

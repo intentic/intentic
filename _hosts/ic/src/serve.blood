@@ -1,0 +1,159 @@
+/// `ic serve --stdio`: the machine agent's periodic reads, answered by one process that stays.
+///
+/// The agent asks ic the same few questions every minute (what swaps are going on, how full the engine's disk is, what
+/// runs here), and on Windows a process is dear to start: one `ic sandbox list --json` cost 182 ms of CPU. So the agent
+/// keeps one of these and sends it the words it would have spawned ic with, one JSON line each:
+///
+/// ```text
+/// → {"id": 7, "args": ["sandbox", "swaps", "--json"]}
+/// ← {"id": 7, "code": 0, "stdout": "[]\n", "stderr": "", "output": "[]\n"}
+/// ```
+///
+/// Each answer is what the per-call verb prints, byte for byte: a request runs as `ic <args>` does ([[ic.run]]), on
+/// standard streams of its own ([[ic.answer.Kept]]). `output` is both streams in the order they were written. A request
+/// for anything not among [[VERBS]] answers `{"id", "error"}` and runs nothing, as does a line that is no request, with
+/// `"id": null` when it has none.
+///
+/// Only verbs that read are served, and none that asks a person or changes how the next request would run. One request
+/// runs at a time, in the order they came: the agent sends the next once the last is answered, and starts an ic for
+/// anything it needs meanwhile. The first line out is the hello, which tells an agent that this ic serves at all, and
+/// which verbs. Standard input closing ends it: an agent that goes away takes its server with it.
+namespace ic.serve
+
+/// The protocol's version, said in the hello. A change to the lines' shape is a new number.
+const PROTOCOL: u64 = 1
+
+/// Every command served, exactly as the agent words it.
+const VERBS: [[str; 3]; 3] = [
+    ["sandbox", "list", "--json"],
+    ["sandbox", "swaps", "--json"],
+    ["engine", "disk", "--json"],
+]
+
+/// The longest request read. The longest one served is under a hundred bytes.
+const LONGEST: u64 = 1_048_576
+
+/// Answers until standard input closes, or nobody reads the answers any more.
+pub fn run(stdio: bool) needs { ic.Machine } fails { ic.Fail } {
+    if !stdio {
+        fail ic.Fail { said: "ic serve speaks over stdin and stdout only: run `ic serve --stdio`.", code: 2 }
+    }
+    lines({ words => one(words) })
+}
+
+/// One served command, as `ic <words>` runs it, and what it wrote.
+fn one(words: [str]) -> (u8, ic.answer.Written) needs { ic.Machine } {
+    provide { ic.answer.Kept } {
+        let code = ran(words)
+        (code, ic.answer.Capture.take())
+    }
+}
+
+priv fn ran(words: [str]) -> u8 needs { ic.Machine } {
+    let given: Vec<Vec<u8>> = []
+    for word in words { given.push(std.bytes.of_str(word)) }
+    // Neither fails for a served command.
+    let matches = try { ic.cli.parse(ic.commands.root(ic.VERSION), "ic", given)? } catch { _ => return ic.cli.MISTAKE }
+    let command = try { ic.commands.Command.read(matches, 0)? } catch { _ => return ic.cli.MISTAKE }
+    // What ic draws with for an agent that reads it through pipes.
+    ic.run.one(command, ic.ui.Look { events: std.sys.Env.var(ic_client.EVENTS_ENV) == .Some("1") })
+}
+
+/// The hello, then one answer for each line that is not empty.
+fn lines(run: |[str]| -> (u8, ic.answer.Written)) needs { std.sys.Stdio } {
+    if !said(hello()) { return }
+    let input = Lines {}
+    while input.next() is .Some(line) {
+        if line.bytes.all({ byte => std.text.is_ascii_space(byte) }) && !line.too_long { continue }
+        let answered = if line.too_long { refused(.Null, "not a request: longer than $LONGEST bytes") } else { answer(line.bytes, run) }
+        if !said(answered) { return }
+    }
+}
+
+/// One line out. False when nobody reads any more.
+priv fn said(answer: std.json.Value) -> bool needs { std.sys.Stdio } {
+    // allow(terminal-output): the answer to one request, a line of JSON on the pipe to the machine agent.
+    (try std.sys.Stdio.write_out(std.bytes.of_str("${jsonx.encode(answer)}\n"))).is_ok()
+}
+
+fn hello() -> std.json.Value {
+    let verbs: Vec<std.json.Value> = []
+    for verb in VERBS { verbs.push(ic.json.strings(verb)) }
+    ic.json.object([("serve", ic.json.num(PROTOCOL)), ("verbs", ic.json.items(verbs))])
+}
+
+priv fn refused(move id: std.json.Value, why: str) -> std.json.Value {
+    ic.json.object([("id", id), ("error", ic.json.str(why))])
+}
+
+/// The answer to one request, which `run` runs when it is a served command.
+fn answer(line: [u8], run: |[str]| -> (u8, ic.answer.Written)) -> std.json.Value {
+    let request = try { jsonx.decode<std.json.Value>(line)? } catch { e => return refused(.Null, "not a request: ${e.reason()}") }
+    let id: std.json.Value = .Null
+    if ic.json.find(request, "/id") is .Some(said) { id = said.to_owned() }
+    let .Some(words) = words_of(request) else { return refused(id, "a request carries `args`, a list of strings.") }
+    if !served(words) {
+        return refused(id, "ic serve does not answer `ic ${std.text.join(words, " ")}`; run it as its own process.")
+    }
+    let (code, wrote) = run(words)
+    ic.json.object([
+        ("id", id),
+        ("code", ic.json.num(code.to_u64())),
+        ("stdout", ic.json.str(std.text.from_utf8_lossy(wrote.stdout))),
+        ("stderr", ic.json.str(std.text.from_utf8_lossy(wrote.stderr))),
+        ("output", ic.json.str(std.text.from_utf8_lossy(wrote.output))),
+    ])
+}
+
+priv fn words_of(request: std.json.Value) -> Option<Vec<str>> {
+    if !ic.json.find(request, "/args")?.is_array() { return .None }
+    let words: Vec<str> = []
+    for word in ic.json.list(request, "/args") { words.push(word.as_str()?) }
+    .Some(words)
+}
+
+fn served(words: [str]) -> bool {
+    for verb in VERBS {
+        if words.len() == 3 && words[0] == verb[0] && words[1] == verb[1] && words[2] == verb[2] { return true }
+    }
+    false
+}
+
+/// Standard input, a line at a time.
+struct Lines {
+    held: Vec<u8> = []
+    ended: bool = false
+    /// The line under way is past [[LONGEST]], and what comes of it is let go.
+    too_long: bool = false
+}
+
+struct Line { bytes: Vec<u8>, too_long: bool }
+
+/// The next line without its end; the last one may have none.
+fn Lines.next(mut l: Lines) -> Option<Line> needs { std.sys.Stdio } {
+    let looked: u64 = 0
+    loop {
+        while looked < l.held.len() && l.held[looked] != '\n' { looked += 1 }
+        if looked < l.held.len() {
+            let line = Line { bytes: if l.too_long { [] } else { l.held[..looked].to_vec() }, too_long: l.too_long }
+            l.held = l.held[looked + 1..].to_vec()
+            l.too_long = false
+            return .Some(line)
+        }
+        if l.ended {
+            if l.held.len() == 0 && !l.too_long { return .None }
+            let line = Line { bytes: if l.too_long { [] } else { std.mem.take(mut l.held) }, too_long: l.too_long }
+            l.held = []
+            l.too_long = false
+            return .Some(line)
+        }
+        if l.too_long || l.held.len() > LONGEST {
+            l.too_long = true
+            l.held = []
+            looked = 0
+        }
+        let piece = std.bytes.Bytes.new()
+        let got = (try std.sys.Stdio.read_in_max(mut piece, 65_536)).ok() ?? 0
+        if got == 0 { l.ended = true } else { l.held.push_bytes(piece.view_of()) }
+    }
+}

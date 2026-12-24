@@ -1,0 +1,88 @@
+/// What a clipboard holds, as the platform's clipboard and the wire both carry it. A viewer's `clipboard` reaches the
+/// platform as `InputEvent.Clipboard`, in order with the keys around it (a paste is the clipboard, then Ctrl+V); a copy made
+/// on the screen comes back through `Hub.clipboard_changed`.
+namespace cast.clipboard
+
+/// Largest image moved through the clipboard (X requests are capped near 16 MiB, and a media socket's largest message is 24
+/// MiB of base64).
+pub const MAX_IMAGE: u64 = 15 * 1024 * 1024
+
+/// What a clipboard holds, any part absent; the PNG as bytes.
+@derive(Eq, Show)
+pub struct Content {
+    pub text: Option<str>
+    pub html: Option<str>
+    pub png: Option<Vec<u8>>
+}
+
+/// From the wire, dropping a PNG that is not base64 or is too large to move.
+pub fn Content.from_wire(move c: browser_wire.ClipboardContent) -> Content {
+    let png: Option<Vec<u8>> = .None
+    if c.png is .Some(text) {
+        png = (try std.enc.base64_decode_vec(text, .Standard)).ok()
+        if png is .Some(p) && (p.is_empty() || p.len() > MAX_IMAGE) { png = .None }
+    }
+    Content { text: c.text.clone(), html: c.html.clone(), png }
+}
+
+pub fn Content.to_wire(c: Content) -> browser_wire.ClipboardContent {
+    let png: Option<str> = match c.png {
+        .Some(p) => .Some(std.enc.base64_str(p, .Standard)),
+        .None => .None,
+    }
+    browser_wire.ClipboardContent { text: c.text.clone(), html: c.html.clone(), png }
+}
+
+pub fn Content.is_empty(c: Content) -> bool { c.text is .None && c.html is .None && c.png is .None }
+
+/// An alpha this low reads as nothing on any background (the editor draws the same line).
+const SEEN_ALPHA: u8 = 16
+
+/// A pointer's image: straight (not premultiplied) RGBA, `width` x `height`, and its hotspot.
+pub struct Shape {
+    pub width: u32
+    pub height: u32
+    pub rgba: Vec<u8>
+    pub hot_x: u32
+    pub hot_y: u32
+}
+
+/// A pointer shape as viewers draw it, `css` the CSS keyword for it where the platform's name is a standard one. Hand the
+/// result to `Hub.set_cursor`.
+///
+/// A shape with nothing to see in it is a hidden pointer, and is said as one (`none`, no image): QEMU's window over a VM that
+/// paints its own pointer wears a blank cursor, as does an app hiding the pointer while you type, and a viewer told only of a
+/// transparent image would leave its person with no pointer at all instead of its stand-in.
+pub fn cursor(shape: Shape, css: Option<str>) -> browser_wire.MediaCursor {
+    let empty: bool = shape.width == 0 || shape.height == 0
+    if !empty && is_clear(shape) {
+        return browser_wire.MediaCursor { css: .Some("none"), png: .None, hot_x: .None, hot_y: .None }
+    }
+    browser_wire.MediaCursor {
+        css: css.clone(),
+        png: if empty { .None } else { image(shape) },
+        hot_x: .Some(shape.hot_x),
+        hot_y: .Some(shape.hot_y),
+    }
+}
+
+/// Whether no pixel is one a person would see.
+priv fn is_clear(s: Shape) -> bool {
+    let end: u64 = std.num.min(s.width.to_u64() * s.height.to_u64() * 4, s.rgba.len())
+    let i: u64 = 3
+    while i < end {
+        if s.rgba[i] >= SEEN_ALPHA { return false }
+        i += 4
+    }
+    true
+}
+
+/// The image as a PNG in base64; none when there are not `width` x `height` pixels.
+priv fn image(s: Shape) -> Option<str> {
+    let row: u64 = s.width.to_u64() * 4
+    if s.rgba.len() != row * s.height.to_u64() { return .None }
+    let file: Vec<u8> = cast.png.encode(s.width, s.height, .Rgba, .Small, { y, mut out =>
+        let _ = out.copy_bytes(s.rgba[y.to_u64() * row..(y.to_u64() + 1) * row])
+    })
+    .Some(std.enc.base64_str(file, .Standard))
+}

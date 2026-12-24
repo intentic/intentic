@@ -1,0 +1,215 @@
+/// A volume carried from one engine to the other, and looked into on either.
+namespace ic.engine.moves
+
+/// Where docker keeps everything of its own, in a volume that holds an engine's data: its overlay layers carry
+/// `trusted.*` attributes and whiteout device files, which only a privileged helper can read and write back.
+pub const DOCKER_DATA: str = "/var/lib/docker"
+
+/// GNU tar on both ends (the sandbox image is Debian): numeric owners, extended attributes of every namespace (an
+/// overlay layer's `trusted.overlay.*` are what make its deletions deletions), ACLs, sparse files kept sparse.
+pub const TAR_OUT: [str; 10] =
+    ["-C", "/from", "--numeric-owner", "--xattrs", "--xattrs-include=*", "--acls", "--sparse", "-cf", "-", "."]
+pub const TAR_IN: [str; 9] =
+    ["-C", "/to", "--numeric-owner", "--xattrs", "--xattrs-include=*", "--acls", "--same-owner", "-xpf", "-"]
+
+/// Every file, link and device in a volume with its size, listed and hashed: the same on both sides after a copy that
+/// lost nothing. Sockets are left out, since tar does not carry them.
+const MANIFEST: str = "cd /v && find . -xdev ! -type d ! -type s -printf '%y %s %p\\n' | LC_ALL=C sort > /tmp/m && wc -l < /tmp/m && sha256sum < /tmp/m"
+
+/// How many times one volume's stream is sent before one that is cut short fails the move.
+const COPY_ATTEMPTS: u32 = 3
+
+/// A helper container's name: one for each sandbox and end, so what a killed run left is the next run's to remove.
+pub fn helper_name(slug: str, end: str) -> str { "intentic-move-$slug-$end" }
+
+/// Runs `program` of the image `helper` over a volume it can only read. A container that outlives its limit is removed:
+/// docker's own CLI ends by itself and leaves it reading.
+fn look_into(
+    on: ic.docker.Target, volume: str, docker_data: bool, helper: str, program: str, args: [str], limit: std.time.Duration,
+) -> bounded.Captured needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let (pid, seed) = std.sys.Fs.temp_seed(volume)
+    let name = helper_name("$pid", "$seed")
+    let run: Vec<str> = ["run", "--rm", "--network", "none", "--log-driver", "none"]
+    if docker_data { run.push("--privileged") }
+    run.append_move(["-v", "$volume:/v:ro", "--entrypoint", "$program", "--name", "$name", "$helper"])
+    run.append_cloned(args.to_vec())
+    let ran = ic.docker.capture_on(on, run, limit)?
+    if ran.timed_out { let _ = removed_on(on, ["rm", "-f", "$name"]) }
+    ran
+}
+
+/// How many bytes a volume's files hold. `.None` when it could not be measured.
+pub fn volume_bytes(on: ic.docker.Target, volume: str, helper: str) -> Option<u64> needs { ic.docker.Cli, std.sys.Fs } {
+    let .Ok(ran) = try look_into(on, volume, false, helper, "du", ["-sxb", "/v"], std.time.seconds(900)) else { return .None }
+    if !ran.success() { return .None }
+    for word in ran.stdout.split_whitespace() { return ic.util.number(word) }
+    .None
+}
+
+/// Whether a volume holds nothing at all. `.None` when that could not be read.
+fn volume_empty(on: ic.docker.Target, volume: str, helper: str) -> Option<bool> needs { ic.docker.Cli, std.sys.Fs } {
+    let args = ["/v", "-mindepth", "1", "-print", "-quit"]
+    let .Ok(ran) = try look_into(on, volume, false, helper, "find", args, std.time.seconds(120)) else { return .None }
+    if ran.success() { .Some(ran.stdout.trim().len() == 0) } else { .None }
+}
+
+/// The files of a volume: how many, and a hash over their list.
+@derive(Eq, Show)
+pub struct Manifest {
+    files: u64
+    hash: str
+}
+
+pub fn manifest(on: ic.docker.Target, volume: str, helper: str, docker_data: bool) -> Manifest
+    needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail }
+{
+    let ran = look_into(on, volume, docker_data, helper, "sh", ["-c", "$MANIFEST"], std.time.seconds(1800))?
+    if ran.timed_out { fail ic.Fail { said: "could not list the files of $volume: docker did not answer in time" } }
+    if !ran.success() { fail ic.Fail { said: "could not list the files of $volume: ${ran.stderr}" } }
+    parse_manifest(ran.stdout) ?? fail ic.Fail { said: "could not read the file list of $volume" }
+}
+
+pub fn parse_manifest(out: str) -> Option<Manifest> {
+    let words: Vec<str> = [word.clone() for word in out.split_whitespace()]
+    if words.len() < 2 { return .None }
+    .Some(Manifest { files: ic.util.number(words[0])?, hash: words[1].clone() })
+}
+
+/// `volume` made on `target` with the labels it has on `source`: compose finds its own volumes by them.
+pub fn create_like(source: ic.docker.Target, target: ic.docker.Target, volume: str) needs { ic.docker.Cli } fails { ic.Fail } {
+    let args: Vec<str> = ["volume", "create"]
+    let asked = try ic.docker.capture_on(source, ["volume", "inspect", "--format", "{{json .Labels}}", "$volume"], ic.docker.READ_LIMIT)
+    if asked is .Ok(ran) {
+        for (key, value) in ic.json.members(ic.json.parse(ran.stdout) ?? .Null, "") {
+            args.append_move(["--label", "$key=${value.as_str() ?? ""}"])
+        }
+    }
+    args.push(volume.clone())
+    run_on(target, args, ic.docker.READ_LIMIT)?
+}
+
+/// Both engines of a move.
+@derive(Eq, Show)
+struct Ends {
+    source: ic.docker.Target
+    target: ic.docker.Target
+    from: Place
+    to: Place
+}
+
+/// One volume to carry.
+struct Cargo {
+    volume: str
+    /// Holds a Docker engine's own data ([[DOCKER_DATA]]).
+    docker_data: bool
+    /// The image whose tar, find and du do the work.
+    helper: str
+    slug: str
+    total: u64
+}
+
+/// The files of a volume into the one of the same name on the other engine. A stream that is cut short is sent again:
+/// tar extracts over what the cut attempt left, and the manifests the caller compares are what proves the copy whole.
+fn copy_volume(ends: Ends, cargo: Cargo, log: ic.logfile.Log) needs { Copying } fails { ic.Fail } {
+    let reading = helper_name(cargo.slug, "read")
+    let writing = helper_name(cargo.slug, "write")
+    let out: Vec<str> = ["run", "--rm", "--name", "$reading", "--network", "none", "--log-driver", "none"]
+    let into: Vec<str> = ["run", "--rm", "-i", "--name", "$writing", "--network", "none", "--log-driver", "none"]
+    if cargo.docker_data { out.push("--privileged"); into.push("--privileged") }
+    out.append_move(["-v", "${cargo.volume}:/from:ro", "--entrypoint", "tar", "${cargo.helper}"])
+    out.append_cloned(TAR_OUT.to_vec())
+    into.append_move(["-v", "${cargo.volume}:/to", "--entrypoint", "tar", "${cargo.helper}"])
+    into.append_cloned(TAR_IN.to_vec())
+    // A docker CLI that was ended leaves its container running on the engine: named, it is found and ended here.
+    defer {
+        let _ = removed_on(ends.source, ["rm", "-f", "$reading"])
+        let _ = removed_on(ends.target, ["rm", "-f", "$writing"])
+    }
+    let load = Load { slug: cargo.slug.clone(), step: "volume", total: cargo.total, record: GNU_TAR_RECORD }
+    for attempt in 1..COPY_ATTEMPTS + 1 {
+        let _ = removed_on(ends.source, ["rm", "-f", "$reading"])
+        let _ = removed_on(ends.target, ["rm", "-f", "$writing"])
+        try {
+            pipe(archive_command(ends.source, out), archive_command(ends.target, into), load, log)?
+            return
+        } catch {
+            e => {
+                if attempt == COPY_ATTEMPTS || !e.said.starts_with(CUT_SHORT) { fail e }
+                log.line("${cargo.volume}: attempt $attempt of $COPY_ATTEMPTS was cut short; sending it again")
+            },
+        }
+    }
+}
+
+/// What becomes of a volume of the same name that the target already has.
+@derive(Copy, Eq, Show)
+enum VolumeAction {
+    Create,
+    /// A copy a move left there: removed with what it left beside it, then made again.
+    Replace,
+    /// Nobody's record, and nothing in it: made again, with nothing lost.
+    Adopt,
+    Refuse,
+}
+
+/// `empty` says whether a volume no move left there holds nothing; one that could not be read is refused.
+fn volume_action(there: bool, left_by_a_move: bool, empty: Option<bool>) -> VolumeAction {
+    if !there { return .Create }
+    if left_by_a_move { return .Replace }
+    if empty == .Some(true) { .Adopt } else { .Refuse }
+}
+
+/// Makes the volume on the target. One of the same name there is a copy an earlier move left (one it kept, or one it
+/// made and never finished: [[Made]]), which this move takes the place of, or an empty one; anything else is somebody's,
+/// and is not touched.
+fn prepare_volume(ends: Ends, slug: str, volume: str, helper: str, mut carry: Carried)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let there = match presence_on(ends.target, ["volume", "inspect", "$volume"]) {
+        .Exists => true,
+        .Absent => false,
+        .Unknown { why } => fail ic.Fail { said: "${ends.to.name()} does not say whether it has a volume named $volume: $why" },
+    }
+    let journal = load_journal()
+    // Only a copy an earlier move left on this engine: the journal names each by the engine it stayed on.
+    let kept_there: Vec<Moved> = [
+        moved.clone() for moved in journal.moved
+        if !moved.removed && moved.slug == slug && moved.from == ends.to.id()
+    ]
+    let left = kept_there.any({ moved => moved.volumes.contains(volume) })
+        || made_by_a_move(journal, slug, ends.to.id(), volume)
+    let empty: Option<bool> = if there && !left { volume_empty(ends.target, volume, helper) } else { .None }
+    match volume_action(there, left, empty) {
+        .Create => (),
+        .Replace => {
+            for moved in kept_there { for name in moved.containers { let _ = removed_on(ends.target, ["rm", "-f", "$name"]) } }
+            clear_leftovers(ends, journal, slug)
+            run_on(ends.target, ["volume", "rm", "$volume"], ic.docker.READ_LIMIT)?
+        },
+        .Adopt => run_on(ends.target, ["volume", "rm", "$volume"], ic.docker.READ_LIMIT)?,
+        .Refuse => fail ic.Fail {
+            said: "a volume named $volume already exists on the other engine, holds files, and no earlier move left it there — remove or rename it, then try again.",
+        },
+    }
+    note_made(slug, ends.to, volume, false)?
+    carry.created_volumes.push(volume.clone())
+    keep_progress(carry)?
+    create_like(ends.source, ends.target, volume)?
+}
+
+/// The Nix store's volume of `slug`, when it is not on `on` and the recreate will be what makes it there: a sandbox from
+/// before each had one brings none along. A move that fails takes it away with the rest.
+pub fn store_to_make(on: ic.docker.Target, slug: str) -> Option<str> needs { ic.docker.Cli } {
+    let name = ic.sandbox.nix_store.volume(slug)
+    if presence_on(on, ["volume", "inspect", "$name"]) is .Absent { .Some(name) } else { .None }
+}
+
+/// What a move that was cut off left on the target and holding its volumes: its helpers, and the containers it wrote
+/// down as made. What still holds a volume after it, `volume rm` says.
+priv fn clear_leftovers(ends: Ends, journal: Journal, slug: str) needs { ic.docker.Cli } {
+    let names: Vec<str> = [helper_name(slug, "write"), helper_name(slug, "read")]
+    for made in journal.made {
+        if made.container && made.slug == slug && made.on == ends.to.id() { names.push(made.name.clone()) }
+    }
+    for name in names { let _ = removed_on(ends.target, ["rm", "-f", "$name"]) }
+}

@@ -12,6 +12,9 @@ needs to decide: the path (ustar name and prefix, a PAX `path`, a GNU long name)
 
 pub const BLOCK: usize = 512;
 
+/// What the headers in front of one entry may come to: a name, a few records.
+const EXTENDED: u64 = 16 << 20;
+
 /// One entry: what was read of it, and every header block in front of its data (PAX and GNU long-name blocks
 /// included), verbatim.
 #[derive(Debug, Clone)]
@@ -181,6 +184,9 @@ impl<R: Read> Reader<R> {
             headers.extend_from_slice(&block);
             match kind {
                 b'x' | b'L' | b'K' => {
+                    if size > EXTENDED || headers.len() as u64 > EXTENDED {
+                        return Err(bad("an extended tar header past 16 MiB"));
+                    }
                     let data = self.read_data(size)?;
                     headers.extend_from_slice(&data);
                     headers.resize(headers.len() + padding(size) as usize, 0);
@@ -210,13 +216,17 @@ impl<R: Read> Reader<R> {
                     } else {
                         format!("{prefix}/{name}")
                     };
+                    let size = pax_size.unwrap_or(size);
+                    if size > u64::MAX - BLOCK as u64 {
+                        return Err(bad("a tar size past 64 bits"));
+                    }
                     return Ok(Some(Entry {
                         path: pax_path.or(long_name).unwrap_or(ustar),
                         link: pax_link
                             .or(long_link)
                             .unwrap_or_else(|| field(&block[157..257])),
                         kind,
-                        size: pax_size.unwrap_or(size),
+                        size,
                         headers,
                     }));
                 }
@@ -224,11 +234,8 @@ impl<R: Read> Reader<R> {
         }
     }
 
-    /// The data of an extended header, which is small (a name, a few records).
+    /// The data of an extended header, no longer than [`EXTENDED`].
     fn read_data(&mut self, size: u64) -> io::Result<Vec<u8>> {
-        if size > 16 << 20 {
-            return Err(bad("an extended tar header past 16 MiB"));
-        }
         let mut data = vec![0u8; size as usize];
         self.inner.read_exact(&mut data)?;
         Ok(data)
@@ -295,7 +302,7 @@ pub mod build {
         out.copy_from_slice(text.as_bytes());
     }
 
-    fn header(name: &str, link: &str, kind: u8, size: u64, mode: u64) -> [u8; BLOCK] {
+    pub fn header(name: &str, link: &str, kind: u8, size: u64, mode: u64) -> [u8; BLOCK] {
         let mut block = [0u8; BLOCK];
         block[..name.len()].copy_from_slice(name.as_bytes());
         octal(&mut block[100..108], mode);
@@ -405,6 +412,50 @@ mod tests {
         let mut out = Vec::new();
         reader.pass(&entry, &mut out).unwrap();
         assert_eq!(out, bytes[..BLOCK * 2]);
+    }
+
+    /// An archive that opens with a PAX header of these records.
+    fn with_pax(records: &str, times: usize) -> Vec<u8> {
+        let mut length = records.len() + 3;
+        while format!("{length} {records}").len() != length {
+            length += 1;
+        }
+        let data = format!("{length} {records}");
+        let mut one = build::header("PaxHeader", "", b'x', data.len() as u64, 0o644).to_vec();
+        one.extend_from_slice(data.as_bytes());
+        one.resize(one.len() + padding(data.len() as u64) as usize, 0);
+        let mut bytes = one.repeat(times);
+        bytes.extend_from_slice(&Archive::default().file("a", b"12345").done());
+        bytes
+    }
+
+    #[test]
+    fn a_size_no_archive_has_stops_the_reading() {
+        for size in [u64::MAX, u64::MAX - 511] {
+            let bytes = with_pax(&format!("size={size}\n"), 1);
+            assert!(Reader::new(bytes.as_slice()).next().is_err(), "{size}");
+        }
+        // One the archive does not hold is found missing, and nothing is set aside for it.
+        let bytes = with_pax(&format!("size={}\n", 1u64 << 60), 1);
+        let mut reader = Reader::new(bytes.as_slice());
+        let entry = reader.next().unwrap().unwrap();
+        assert!(reader.skip_data(&entry).is_err());
+    }
+
+    #[test]
+    fn extended_headers_without_end_are_refused_before_they_are_all_held() {
+        let megabyte = format!("comment={}\n", "c".repeat(1 << 20));
+        let bytes = with_pax(&megabyte, 40);
+        let mut left = bytes.as_slice();
+        let refused = Reader::new(&mut left).next().unwrap_err();
+        assert!(refused.to_string().contains("16 MiB"), "{refused}");
+        assert!(left.len() > 20 << 20, "{} left unread", left.len());
+        // A few of them are an archive like any other.
+        let bytes = with_pax(&megabyte, 3);
+        assert_eq!(
+            Reader::new(bytes.as_slice()).next().unwrap().unwrap().path,
+            "a"
+        );
     }
 
     #[test]

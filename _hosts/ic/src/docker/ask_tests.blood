@@ -1,0 +1,188 @@
+namespace ic.docker
+
+test "the containerd store is read off the driver status and its builds export zstd" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        // `docker info --format '{{json .DriverStatus}}'` on Docker 29's default store, and on a classic one.
+        for (status, containerd) in [
+            (r#"[["driver-type","io.containerd.snapshotter.v1"]]"#, true),
+            (r#"[["Backing Filesystem","extfs"],["Supports d_type","true"]]"#, false),
+            ("null", false),
+        ] {
+            bounded.Script.on("docker info", bounded.said(status))
+            assert containerd_image_store() == containerd
+        }
+        assert local_image_output("intentic-sandbox-env-abc:123")
+            == "type=image,name=intentic-sandbox-env-abc:123,oci-mediatypes=true,compression=zstd,compression-level=1"
+    }
+}
+
+test "a container is absent only when docker says so and an engine that did not answer is unknown" {
+    assert presence_of(bounded.said("")) == .Exists
+    assert presence_of(
+        bounded.refused(1, "Error response from daemon: No such container: intentic-sandbox-x"),
+    ) == .Absent
+    assert presence_of(bounded.refused(1, "Error: No such object: intentic-sandbox-x")) == .Absent
+    // One PC, 2026-10-31 23:35: the engine was running and stuck, and inspect failed without saying the container was
+    // gone.
+    let stuck = "error during connect: Get \"http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.47/containers/x/json\": context deadline exceeded"
+    assert presence_of(bounded.refused(1, stuck)) == .Unknown { why: stuck }
+    assert presence_of(bounded.hung()) == .Unknown { why: SILENT }
+    assert presence_of(bounded.refused(125, "")) == .Unknown { why: "docker exited with 125 and said nothing" }
+    assert presence_of(bounded.Captured { code: .Some(0), timed_out: true }) == .Unknown { why: SILENT }
+}
+
+const SILENT: str = "docker did not answer within 20 seconds"
+const STILL_LISTED: str = "docker inspect says there is no c, but docker ps -a lists it"
+const NO_C: str = "Error response from daemon: No such container: c"
+
+test "a container is gone only after two absent reads a pause apart and ps agreeing" {
+    let absent = bounded.refused(1, NO_C)
+    let there = bounded.said("/c")
+    let hung = bounded.hung()
+    let quiet = bounded.said("")
+    // What `docker container inspect` answers in turn, what `docker ps -a` lists, and what comes of it: the reading,
+    // the seconds waited and the commands run.
+    let cases: Vec<(Vec<bounded.Captured>, bounded.Captured, Presence, u64, u64)> = [
+        ([absent.clone(), absent.clone()], bounded.said("c-parked"), .Absent, 10, 3),
+        // The first read decides alone when it is not an absence: nothing is paused for, nothing else asked.
+        ([hung.clone()], quiet.clone(), .Unknown { why: SILENT }, 0, 1),
+        ([there.clone()], quiet.clone(), .Exists, 0, 1),
+        // Back on the second look, or the engine stalling between the two: not gone.
+        ([absent.clone(), there.clone()], quiet.clone(), .Exists, 10, 2),
+        ([absent.clone(), hung.clone()], quiet.clone(), .Unknown { why: SILENT }, 10, 2),
+        // ps disagreeing, or not answering, is not a confirmation.
+        ([absent.clone(), absent.clone()], bounded.said("c"), .Unknown { why: STILL_LISTED }, 10, 3),
+        ([absent.clone(), absent.clone()], hung.clone(), .Unknown { why: "docker ps -a did not answer" }, 10, 3),
+    ]
+    for (reads, listed, said, waited, ran) in cases {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            for read in reads { bounded.Script.on("docker container inspect", read.clone()) }
+            bounded.Script.on("docker ps", listed.clone())
+            assert container_gone("c") == said
+            assert std.sys.Clock.Test.reading() / 1_000_000_000 == waited
+            assert bounded.Script.ran().len() == ran
+        }
+    }
+}
+
+test "every docker goes to the engine this run is on" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("PATH", "/bin")
+        assert command(["ps"]).env.len() == 0
+        let ours = EngineEnv {
+            host: "tcp://127.0.0.1:2378",
+            cert_path: "/certs",
+            bin: "/ours",
+            pipe: .Some("npipe:////./pipe/intentic-engine.a"),
+        }
+        Route.adopt(.Intentic { env: ours })
+        Route.also_look_in("/late")
+        let cmd = command(["ps"])
+        let separator = if std.os.target() is .Windows { ";" } else { ":" }
+        assert value(cmd, "PATH") == .Some("/ours$separator/bin$separator/late")
+        assert value(cmd, "DOCKER_HOST") == .Some("tcp://127.0.0.1:2378")
+        assert value(cmd, "DOCKER_TLS_VERIFY") == .Some("1")
+        assert value(cmd, "DOCKER_CERT_PATH") == .Some("/certs")
+        assert bind_source("C:\\work") == .Some("/mnt/c/work")
+        assert (try bind_spec("\\\\nas\\share", "/work")).is_err()
+        // While the relay serves its pipe, that is the way in, and a pipe takes no TLS.
+        provide { docker_host.engine_pipe.Pipes.Fixed(true) } {
+            let piped = command(["ps"])
+            assert value(piped, "DOCKER_HOST") == .Some("npipe:////./pipe/intentic-engine.a")
+            assert value(piped, "DOCKER_TLS_VERIFY") == .None
+        }
+        let desktop = command_on(.DockerDesktop, ["ps"])
+        assert [v.name.clone() for v in desktop.env if v.value is .None] == ENGINE_VARS.to_vec()
+    }
+}
+
+/// What `cmd` sets `name` to.
+priv fn value(cmd: bounded.Cmd, name: str) -> Option<str> {
+    let set: Option<str> = .None
+    for v in cmd.env { if v.name == name { set = v.value.clone() } }
+    set
+}
+
+test "an engine is told apart by what docker says of it" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        assert engine(ENGINE_PROBE) == .NoCli
+        for (answer, said) in [
+            (bounded.said("Linux\n"), Engine.Up { os: "linux" }),
+            (bounded.hung(), Engine.Silent),
+            (
+                bounded.refused(1, "Cannot connect to the Docker daemon at unix:///x. Is the docker daemon running?"),
+                Engine.Down { said: "Cannot connect to the Docker daemon at unix:///x. Is the docker daemon running?" },
+            ),
+        ] {
+            bounded.Script.on("docker version", answer.clone())
+            assert engine(ENGINE_PROBE) == said
+        }
+    }
+}
+
+test "a container's own environment is read whole and by name" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("A=1\0KEY=two\nlines\0EMPTY=\0\n"))
+        assert container_env_nul("c")? == b"A=1\0KEY=two\nlines\0EMPTY=\0"
+        assert container_env_value("c", "KEY") == .Some("two\nlines")
+        assert container_env_value("c", "EMPTY") == .None
+        assert container_env_value("c", "ABSENT") == .None
+    }
+}
+
+test "what a container was given is its environment without its images" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect --format {{range", bounded.said("KEY=two\nlines\0WORKSPACE_ROOT=/work\0PATH=/mine\0PATH=/bin\0\n"))
+        bounded.Script.on("docker inspect --format {{.Image}}", bounded.said("sha256:build\n"))
+        bounded.Script.on("docker image inspect --format {{range", bounded.said("PATH=/bin\0WORKSPACE_ROOT=/work\0\n"))
+        assert given_env_nul("c")? == b"KEY=two\nlines\0PATH=/mine\0"
+        assert bounded.Script.lines().any({ line => line.starts_with("docker image inspect") && line.ends_with(" sha256:build") })
+        // An image that cannot be read leaves nothing to tell the two apart by.
+        bounded.Script.on("docker image inspect --format {{range", bounded.refused(1, "No such image: sha256:build"))
+        assert (try given_env_nul("c")).err() == .Some(ic.Fail { said: "could not read the env of sha256:build: No such image: sha256:build" })
+    }
+}
+
+test "an exec that failed on its own is told apart from an engine that did not answer" {
+    assert engine_trouble(
+        "error during connect: Get \"http://%2F%2F.%2Fpipe%2Fdocker_engine/v1.47/exec\": EOF"
+    )
+    assert engine_trouble(
+        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+    )
+    assert engine_trouble(
+        "Error response from daemon: context deadline exceeded"
+    )
+    assert !engine_trouble("")
+    assert !engine_trouble(
+        "Error response from daemon: container 0123 is not running"
+    )
+    assert !engine_trouble(
+        "OCI runtime exec failed: exec failed: unable to start container process"
+    )
+}
+
+test "a mount is named the way docker run takes it back" {
+    // Byte for byte the template the /agent-auth replay used before it moved here: the recreate that mounts
+    // the shared credentials and the pre-flight that mounts /work and /history read one template.
+    assert mount_source_format("/agent-auth") == "{{range .Mounts}}{{if eq .Destination \"/agent-auth\"}}{{if eq .Type \"volume\"}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}{{end}}"
+    // The destination is matched exactly, so /work never also answers for a mount at /workspace.
+    assert mount_source_format("/work").contains("eq .Destination \"/work\"}}")
+}
+
+test "a linux daemon is what we want" {
+    assert wrong_container_platform(.Some("linux")).is_none()
+}
+
+test "a windows daemon is refused with the click that fixes it" {
+    let (problem, remedy) =
+        wrong_container_platform(.Some("windows")).get()?
+    assert problem.contains("windows containers")
+    assert remedy.contains("Switch to Linux containers")
+}
+
+test "an unidentifiable daemon is not a misconfigured one" {
+    // A daemon too old to report Server.Os has done nothing wrong. Refusing what we cannot identify would
+    // turn "we could not tell" into "you are misconfigured" — the exact failure this preflight avoids.
+    assert wrong_container_platform(.None).is_none()
+}

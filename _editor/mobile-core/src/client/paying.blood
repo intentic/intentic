@@ -1,0 +1,108 @@
+/// A payment card's yes. The wallet's signer on the platform pays above the owner's "pay without asking" ceiling, or to a host off its
+/// allow list, only against an approval the owner made on the platform, bound to exactly the payment the card showed (`wallet.approve`,
+/// over the session cookie). So a yes on a card whose daemon names the paid host asks the platform first and carries the approval's id to
+/// the daemon. A card from a daemon before that names no host, and its yes goes as it always did.
+///
+/// A wallet that asks for a passkey takes one pinned on the web, scoped to the editor's host, which the phone's passkeys (Credential
+/// Manager, the app's own origin) are not. So the phone sends no yes the platform would refuse: the card stays waiting, and the person is
+/// told to approve it on the web. A payment such a wallet makes unasked needs no approval, and its yes goes as before.
+namespace mobile
+
+/// How many payment cards read from daemons are remembered for their yes.
+priv const SEEN: u64 = 32
+
+struct Wallet {
+    /// Waiting payment cards read from a daemon rather than an open conversation, oldest first.
+    seen: Vec<SeenPayment> = []
+    /// The owner's wallet by network, with when it was read.
+    status: std.BTreeMap<str, (u64, mobile.wire.WalletStatus)> = std.BTreeMap.new()
+}
+
+struct SeenPayment {
+    sandbox: str
+    request: str
+    terms: mobile.wallet.Terms
+}
+
+/// How a yes on a payment goes.
+enum Yes {
+    /// As it always did: a card from a daemon before approvals, or a payment the signer makes unasked.
+    Plain
+    /// With the owner's approval of exactly this payment.
+    Approved(str)
+    /// Not from here: the wallet asks for a passkey.
+    OnTheWeb
+}
+
+/// What a passkey wallet's yes says on the phone. The card is left waiting; the app says the code in its own words.
+fn on_the_web() -> mobile.bridge.Outcome {
+    .Failed {
+        message: "This wallet approves payments with a passkey, which this phone can't use. Approve this payment on the web."
+        code: .Some("WALLET_APPROVE_ON_WEB")
+    }
+}
+
+/// Remembers the waiting payment cards among `rows`, read from `sandbox`'s daemon, for the yes that may follow.
+fn Wallet.saw(mut w: Wallet, sandbox: str, rows: [mobile.wire.TranscriptRow]) {
+    for row in rows {
+        let .Some((request, terms)) = mobile.wallet.waiting_terms(row) else { continue }
+        w.seen.retain { one => one.request != request }
+        w.seen.push(SeenPayment { sandbox: sandbox.clone(), request, terms })
+    }
+    while w.seen.len() > SEEN { let _ = try w.seen.remove(0) }
+}
+
+/// The terms of payment card `request` in `sandbox`: from an open conversation's rows, else as its daemon was last read. Every way the app
+/// answers one reads it first (the conversation, its dock, the board's answer sheet).
+priv fn terms(core: Core, sandbox: str, request: str) -> Option<mobile.wallet.Terms> {
+    let is_open: bool = Shared.with_mutex(core.state) { mut s => s.is_open(sandbox) }
+    if is_open {
+        let found: Option<mobile.wallet.Terms> = .None
+        let rooms = Shared.with_mutex(core.rooms) { mut rooms => rooms.all() }
+        rooms.drain_with { move room =>
+            Shared.with_mutex(room.rows) { mut held => if held.payment(request) is .Some(terms) { found = .Some(terms) } }
+            mobile.conversation.Room.release(move room)
+        }
+        if found is .Some(_) { return found }
+    }
+    Shared.with_mutex(core.state) { mut s => s.wallet.seen_terms(sandbox, request) }
+}
+
+priv fn Wallet.seen_terms(w: Wallet, sandbox: str, request: str) -> Option<mobile.wallet.Terms> {
+    for one in w.seen { if one.sandbox == sandbox && one.request == request { return .Some(one.terms.clone()) } }
+    .None
+}
+
+/// How a yes on payment card `request` in `sandbox` (the platform's row id) goes. A platform that refuses, or does not answer, is an error,
+/// and nothing goes to the daemon.
+fn payment_yes(core: Core, sandbox: str, request: str, errand: mobile.net.Errand) -> Yes needs { Means } fails { mobile.session.SessionError } {
+    let .Some(terms) = terms(core, sandbox, request) else { return .Plain }
+    let .Some(host) = terms.host.clone() else { return .Plain }
+    let (cookie, _) = kept_sandbox(core, sandbox)?
+    let network = mobile.wallet.caip2(terms.network)
+    let status = wallet_status(core, cookie, network, errand)?
+    if status.require_passkey { return if mobile.wallet.unasked(status, terms.amount_usd, host) { .Plain } else { .OnTheWeb } }
+    let approve = mobile.wire.WalletApprove {
+        sandbox_id: sandbox.clone()
+        item: request.clone()
+        subject: .Payment { network: network.clone(), pay_to: terms.pay_to, amount_usd: terms.amount_usd, host }
+    }
+    match (try core.platform().approve(cookie, approve, errand)) {
+        .Ok(approval) => .Approved(approval.approval_id)
+        .Err(why) => {
+            // Read the wallet again for the next yes: what refused may be a switch flipped since.
+            Shared.with_mutex(core.state) { mut s => { let _ = s.wallet.status.remove(network) } }
+            fail why
+        }
+    }
+}
+
+/// The owner's wallet on `network`, from a recent read or the platform.
+priv fn wallet_status(core: Core, cookie: str, network: str, errand: mobile.net.Errand) -> mobile.wire.WalletStatus needs { fetch.Http, std.sys.Clock } fails { mobile.session.SessionError } {
+    let held: Option<(u64, mobile.wire.WalletStatus)> = Shared.with_mutex(core.state) { mut s => s.wallet.status.get_cloned(network) }
+    if held is .Some(held) && std.sys.Clock.now() - held.0 < core.pace.wallet_fresh { return held.1.clone() }
+    let status = core.platform().wallet_status(cookie, network, errand)?
+    let at = std.sys.Clock.now()
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { let _ = s.wallet.status.replace(network.clone(), (at, status.clone())) } }
+    status
+}

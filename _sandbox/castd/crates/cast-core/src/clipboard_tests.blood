@@ -1,0 +1,36 @@
+namespace cast.clipboard
+
+priv fn shape(width: u32, height: u32, move rgba: Vec<u8>, hot_x: u32, hot_y: u32) -> Shape {
+    Shape { width, height, rgba, hot_x, hot_y }
+}
+
+test "a wire png that is not base64 is dropped" {
+    let c: Content = Content.from_wire(browser_wire.ClipboardContent { text: .Some("t"), html: .None, png: .Some("***") })
+    assert c.png is .None && c.text == .Some("t")
+    let round: Content = Content { text: .None, html: .None, png: .Some([1, 2, 3]) }
+    assert Content.from_wire(round.to_wire()) == round
+    let empty: Content = Content.from_wire(browser_wire.ClipboardContent { text: .None, html: .None, png: .Some("") })
+    assert empty.is_empty()
+}
+
+test "a cursor is a png with its hotspot" {
+    let c: browser_wire.MediaCursor = cursor(shape(2, 1, [255, 0, 0, 255, 0, 0, 0, 0], 1, 0), .Some("default"))
+    assert c.hot_x == .Some(1) && c.hot_y == .Some(0) && c.css == .Some("default")
+    let file: Vec<u8> = std.enc.base64_decode_vec(c.png ?? "", .Standard)?
+    let read: cast.png.Read = cast.png.read(file)?
+    assert read.width == 2 && read.height == 1 && read.data == [255, 0, 0, 255, 0, 0, 0, 0]
+    // An empty image has no picture, only its keyword; nor has one with pixels missing.
+    assert cursor(shape(0, 0, [], 0, 0), .Some("none")).png is .None
+    assert cursor(shape(2, 1, [255, 0, 0, 255], 0, 0), .None).png is .None
+}
+
+test "a cursor with nothing to see in it is a hidden pointer" {
+    // QEMU's blank cursor: one transparent pixel, no name.
+    let blank: browser_wire.MediaCursor = cursor(shape(1, 1, [0, 0, 0, 0], 1, 1), .None)
+    assert blank.css == .Some("none") && blank.png is .None && blank.hot_x is .None
+    // Nearly clear everywhere, whatever it is called, is still nothing to see.
+    assert cursor(shape(2, 1, [255, 255, 255, 8, 0, 0, 0, 0], 0, 0), .Some("default")).css == .Some("none")
+    // One pixel a person would see makes it a shape.
+    let seen: browser_wire.MediaCursor = cursor(shape(2, 1, [0, 0, 0, 0, 0, 0, 0, 255], 0, 0), .None)
+    assert seen.png is .Some(_) && seen.css is .None
+}

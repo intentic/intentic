@@ -1,0 +1,67 @@
+namespace ic.sandbox.probation
+
+priv fn build_pin(id: str) -> ic.record.Pin {
+    ic.record.Pin {
+        image: "intentic-sandbox-rollback-x:$id",
+        env_image: .Some("intentic-sandbox-rollback-x:env-$id"),
+        env_hash: .Some("h"),
+    }
+}
+
+test "a pin that falls off the list takes its environment build with it and a kept one keeps it" {
+    let first = build_pin("111111111111")
+    let before = ic.record.ChannelRecord { kept: [build_pin("222222222222")] }.with_previous(.Some(first.clone()))
+    let now = ic.record.ChannelRecord {}.with_previous(.Some(first))
+    assert unnamed_pins("x", before, now)
+        == ["intentic-sandbox-rollback-x:222222222222", "intentic-sandbox-rollback-x:env-222222222222"]
+    assert unnamed_pins("x", before, before).is_empty()
+    // Only this sandbox's own pins are ever removed, whatever a record names.
+    assert unnamed_pins("y", before, now).is_empty()
+}
+
+test "going back says when the version put back does not come up either" {
+    let reason = "the new version kept crashing (3 restarts)"
+    assert went_back_because(reason, .None) == reason
+    assert went_back_because(reason, .Some("it did not answer within 480s"))
+        == "$reason; the version put back does not come up either: it did not answer within 480s (`ic sandbox doctor` checks every layer between here and it)"
+}
+
+test "a beat marks only the cutover it was started for" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        let swap = ic.record.Swap { phase: .Cutover, at: 1_000 }
+        ic.record.write("abc", ic.record.ChannelRecord { channel: .Some("stable"), swap: .Some(swap.clone()) })?
+        assert beat("abc", 1_000)
+        let beaten = ic.record.read("abc")?.swap.get()?
+        assert beaten.alive == .Some(ic.util.now_ms())
+        // Another cutover's record, and one whose swap is settled, are left alone, and end the beating.
+        assert !beat("abc", 2_000)
+        ic.record.write("abc", ic.record.ChannelRecord { swap: .Some(ic.record.Swap { phase: .Probation, ..swap }) })?
+        assert !beat("abc", 1_000)
+        ic.record.write("abc", ic.record.ChannelRecord { channel: .Some("stable") })?
+        assert !beat("abc", 1_000)
+        assert ic.record.read("abc")?.swap is .None
+    }
+}
+
+test "settling an interrupted cutover goes back to the record from before it" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        let before = ic.record.ChannelRecord { channel: .Some("stable"), current_version: .Some("1.0.0") }
+        let during = ic.record.ChannelRecord {
+            channel: .Some("beta"),
+            current_version: .Some("2.0.0"),
+            swap: .Some(ic.record.Swap { phase: .Cutover, at: 1_000 }),
+        }
+        ic.record.write_before("abc", before)?
+        ic.record.write("abc", during)?
+        assert settle("abc", during, true)?.current_version == .Some("1.0.0")
+        assert ic.record.read("abc")?.channel == .Some("stable")
+        assert ic.record.read_before("abc")? is .None
+        // One that is over without being interrupted stays on the version it moved onto.
+        ic.record.write_before("abc", before)?
+        let over = settle("abc", during, false)?
+        assert over.current_version == .Some("2.0.0") && over.swap is .None
+        assert ic.record.read_before("abc")? is .None
+    }
+}

@@ -1,0 +1,428 @@
+/// The port and its viewers over a link in memory, with times that only the tests move.
+namespace cast.rtc.host_tests
+
+priv const MS: u64 = 1_000_000
+priv const SECOND: u64 = 1_000_000_000
+/// 2026-01-01.
+priv const UNIX: u64 = 1_767_225_600_000_000_000
+priv const HELLO: str = "{\"type\":\"hello\"}"
+
+fn at(last: u8, port: u16) -> std.sys.SocketAddr { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127, 0, 0, last]), port) }
+
+/// Where a fake NAT says the port is reached from outside (TEST-NET-3).
+fn outside(port: u16) -> std.sys.SocketAddr { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([203, 0, 113, 7]), port) }
+
+fn port() -> std.sys.SocketAddr { at(1, 41_000) }
+
+fn server() -> std.sys.SocketAddr { at(9, 3478) }
+
+/// A STUN server that answers every question with an address outside at the asker's port.
+fn answer_of(question: [u8], asker: std.sys.SocketAddr) -> Option<std.bytes.Bytes> {
+    let message = rtc.stun.parse(question)?
+    if message.class != .Request { return .None }
+    .Some(rtc.stun.success(message.id, outside(asker.port())))
+}
+
+struct World {
+    host: cast.rtc.Host
+    viewers: Vec<cast.rtc.viewer.Viewer>
+    now: u64
+    /// Nothing the viewers send arrives, or nothing of the host's.
+    is_deaf: bool
+    is_mute: bool
+    events: Vec<(u64, cast.rtc.PeerEvent)>
+    lines: Vec<str>
+}
+
+fn addresses(count: u64) -> std.sys.SocketAddr { at(2, 52_000 + count.to_u16()) }
+
+fn World.new(config: cast.rtc.Config) -> World needs { awslc.Native, cast.rtc.Native } {
+    World {
+        host: cast.rtc.Host.new(port(), config, 1000 * SECOND), viewers: Vec.new_linear<cast.rtc.viewer.Viewer>(), now: 1000 * SECOND
+        is_deaf: false, is_mute: false, events: [], lines: []
+    }
+}
+
+fn World.free(move w: World) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let World { host, viewers, .. } = move w
+    cast.rtc.Host.free(move host)
+    Vec.drain_with(move viewers) { move v => cast.rtc.viewer.Viewer.free(move v) }
+}
+
+fn lite() -> cast.rtc.Config { cast.rtc.Config { candidates: [at(1, 0)], unix: UNIX } }
+
+fn pictures() -> cast.rtc.Pictures { cast.rtc.Pictures { trackable: true, profile: .Some(0x42), start_kbps: 2000, max_kbps: 30_000 } }
+
+/// Connects one more viewer. Answers its peer's name and castd's answer.
+fn World.connect(mut w: World, has_track: bool, pictures: cast.rtc.Pictures) -> cast.rtc.Accepted
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { cast.rtc.Refused, rtc.Refused, rtc.sdp.Unreadable } {
+    let count = w.viewers.len()
+    w.viewers.push_linear(cast.rtc.viewer.Viewer.new(addresses(count), UNIX))
+    let offer = w.viewers[count].offer(has_track)
+    if offer.contains("m=video") != has_track { fail rtc.Refused { why: offer } }
+    let accepted = w.host.accept(offer, pictures, w.now)?
+    w.viewers[count].answer(accepted.answer, w.now)?
+    accepted
+}
+
+/// Hands on all there is to hand on, and moves the time on to what is next, `most` at most.
+fn World.turn(mut w: World, most: u64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    loop {
+        let is_quiet = true
+        while w.host.transmit(w.now) is .Some(datagram) {
+            is_quiet = false
+            if datagram.destination == server() {
+                if answer_of(datagram.bytes, port()) is .Some(answer) { w.host.receive(answer, server(), w.now) }
+            }
+            for i in 0..w.viewers.len() {
+                if datagram.destination == addresses(i) && !w.is_mute { w.viewers[i].receive(datagram.bytes, port(), w.now) }
+            }
+        }
+        for i in 0..w.viewers.len() {
+            while w.viewers[i].transmit(w.now) is .Some(datagram) {
+                is_quiet = false
+                if datagram.destination == port() && !w.is_deaf { w.host.receive(datagram.bytes, datagram.source, w.now) }
+            }
+        }
+        if is_quiet { break }
+    }
+    let next = std.num.min(w.now + most, w.host.next_timeout(w.now) ?? std.u64.MAX)
+    for i in 0..w.viewers.len() { next = std.num.min(next, w.viewers[i].next_timeout(w.now) ?? next) }
+    w.now = std.num.max(next, w.now + 1000)
+    w.host.expire(w.now)
+    for i in 0..w.viewers.len() { w.viewers[i].expire(w.now) }
+    while w.host.poll() is .Some(event) { w.events.push(event) }
+    while w.host.poll_line() is .Some(line) { w.lines.push(line.1) }
+}
+
+fn World.run(mut w: World, ns: u64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    let end = w.now + ns
+    while w.now < end { w.turn(end - w.now) }
+}
+
+fn World.why(w: World, peer: u64) -> str {
+    for event in w.events { if event.0 == peer { if event.1 is .Closed { why } { return why.clone() } } }
+    ""
+}
+
+/// A video message: castd's header (kind video, the key flag, frame `id`) and `len` bytes of payload.
+fn video(id: u8, len: u64) -> Vec<u8> {
+    let m: Vec<u8> = [1, 1, 0, 0, 0, id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0..len { m.push((i * 7 % 256).to_u8()) }
+    m
+}
+
+test "a viewer opens the channels and the stream crosses both ways" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(lite())
+        defer World.free(move w)
+        assert w.host.is_offered() && !w.host.is_gathering()
+        // Port 0 names the port bound.
+        assert w.host.gathered() == cast.rtc.Gathered { host: [port()], reflexive: [] }
+        let accepted = w.connect(false, cast.rtc.Pictures {})?
+        // ICE-lite: castd's one host candidate, on the port it bound, is in the answer; nothing trickles.
+        assert accepted.answer.contains("a=ice-lite") && accepted.answer.contains("127.0.0.1 41000 typ host")
+        w.run(SECOND)
+        assert w.events == [(accepted.peer, cast.rtc.PeerEvent.Open { has_track: false })]
+        for label in ["media", "audio", "input", "pointer"] { assert w.viewers[0].is_open(label) }
+
+        // castd to viewer: a hello, a keyframe five chunks long, a delta that fits whole, and a sound packet, in order on
+        // `media` apart from the sound.
+        let key = video(1, 4 * (browser_wire.RTC_MESSAGE_MAX - browser_wire.MEDIA_HEADER_LEN) + 99)
+        let delta = video(2, 300)
+        let sound: Vec<u8> = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xfc]
+        assert w.host.send(accepted.peer, .Text { text: HELLO }, w.now)
+        assert w.host.send(accepted.peer, .Video { message: std.bytes.Bytes.from_vec(key.clone()) }, w.now)
+        assert w.host.send(accepted.peer, .Video { message: std.bytes.Bytes.from_vec(delta.clone()) }, w.now)
+        assert w.host.send(accepted.peer, .Audio { packet: std.bytes.Bytes.from_vec(sound.clone()) }, w.now)
+        w.run(SECOND)
+        let media: Vec<Vec<u8>> = []
+        let sounds: Vec<Vec<u8>> = []
+        while w.viewers[0].poll() is .Some(arrived) {
+            match move arrived {
+                .Text { text } => media.push(std.bytes.of_str(text)),
+                .Media { message, .. } => if message[0] == 2 { sounds.push(message) } else { media.push(message) },
+                _ => { assert false },
+            }
+        }
+        assert media == [std.bytes.of_str(HELLO), key, delta] && sounds == [sound]
+        // ICE-lite answers checks and sends none of its own.
+        assert w.viewers[0].checks_heard == 0
+
+        // Viewer to castd: an ack, then a paste longer than a message may be, which arrives whole.
+        w.events.clear()
+        let ack = "{\"type\":\"ack\",\"id\":1}"
+        let paste = "{\"type\":\"text\",\"text\":\"${std.text.repeat("ą", browser_wire.RTC_MESSAGE_MAX)}\"}"
+        assert w.viewers[0].send(ack) && w.viewers[0].send(paste)
+        w.run(SECOND)
+        assert w.events == [
+            (accepted.peer, cast.rtc.PeerEvent.Input { text: ack }), (accepted.peer, cast.rtc.PeerEvent.Input { text: paste })
+        ]
+
+        // Dropping castd's side ends it: the viewer stops hearing castd.
+        w.host.drop(accepted.peer)
+        assert !w.host.send(accepted.peer, .Text { text: HELLO }, w.now)
+        w.run(40 * SECOND)
+        assert w.viewers[0].link is .Disconnected
+    }
+}
+
+test "an offer that is no SDP, or that castd cannot answer, is refused with words" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(lite())
+        defer World.free(move w)
+        let refused = (try w.host.accept("not sdp", cast.rtc.Pictures {}, w.now)).err()
+        assert refused is .Some(r) && r.why.starts_with("not an SDP offer: ")
+        let sound = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\n"
+        let print = "a=fingerprint:sha-256 ${std.text.repeat("AB:", 31)}AB\r\na=setup:actpass\r\n"
+        let other = (try w.host.accept("$sound${print}m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\n", cast.rtc.Pictures {}, w.now)).err()
+        assert other is .Some(r) && r.why.starts_with("the offer cannot be answered: ")
+        let nowhere = cast.rtc.Host.new(port(), cast.rtc.Config { candidates: [], unix: UNIX }, w.now)
+        defer cast.rtc.Host.free(move nowhere)
+        assert !nowhere.is_offered()
+        let lost = (try nowhere.accept("not sdp", cast.rtc.Pictures {}, w.now)).err()
+        assert lost == .Some(cast.rtc.Refused { why: "castd's peer port is published nowhere a viewer can reach" })
+    }
+}
+
+/// An H.264 access unit as castd's encoders write one, Annex B: an SPS (Constrained Baseline), a PPS and an IDR slice
+/// whose body is `fill`.
+fn idr(fill: u8) -> std.bytes.Bytes {
+    let unit = std.bytes.Bytes.new()
+    unit.push_bytes([0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0xda, 0x01, 0x40, 0x16, 0xec, 0x04, 0x40])
+    unit.push_bytes([0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1, 0x65, 0x88, 0x84])
+    for _ in 0..3000 { unit.push_byte(fill) }
+    unit
+}
+
+test "the pictures ride the track only where both ends say so" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(lite())
+        defer World.free(move w)
+        // Both ask: the access unit castd hands the peer arrives on the track whole, its RTP time the capture's.
+        let both = w.connect(true, pictures())?.peer
+        // castd not asked to carry them there: the section stays silent.
+        let silent = w.connect(true, cast.rtc.Pictures {})?.peer
+        // An offer with no video section (an older viewer): the pictures stay on `media`, whatever castd could do.
+        let older = w.connect(false, pictures())?.peer
+        w.run(SECOND)
+        assert w.events.any({ e => e == (both, cast.rtc.PeerEvent.Open { has_track: true }) })
+        assert w.events.any({ e => e == (silent, cast.rtc.PeerEvent.Open { has_track: false }) })
+        assert w.events.any({ e => e == (older, cast.rtc.PeerEvent.Open { has_track: false }) })
+        assert w.lines.any({ line => line == "rtc: the pictures ride the video track (1, payload type 102)" })
+        assert w.host.link(both) is .Some(_) && w.host.link(silent) is .None && w.host.link(older) is .None
+
+        let start = w.now
+        assert w.host.send(both, .Frame { unit: idr(7), captured: start, key: true }, w.now)
+        assert w.host.send(both, .Frame { unit: idr(9), captured: start + 100 * MS, key: true }, w.now)
+        // Dropped where there is no track.
+        assert w.host.send(older, .Frame { unit: idr(9), captured: start, key: true }, w.now)
+        let pointer = "{\"type\":\"pointer\",\"x\":3,\"y\":4}"
+        assert w.host.send(both, .Pointer { text: pointer.clone() }, w.now)
+        w.events.clear()
+        w.run(2 * SECOND)
+        let shown: Vec<(std.bytes.Bytes, u64)> = []
+        let pointers: Vec<str> = []
+        while w.viewers[0].poll() is .Some(arrived) {
+            match move arrived {
+                .Picture { unit, ticks } => shown.push((unit, ticks)),
+                .Pointer { text } => pointers.push(text),
+                _ => { assert false },
+            }
+        }
+        assert shown.len() == 2 && pointers == [pointer]
+        assert std.slice.eq(shown[0].0, idr(7)) && std.slice.eq(shown[1].0, idr(9))
+        // 100 ms apart on the 90 kHz clock, as they were captured.
+        assert shown[1].1 - shown[0].1 == 9000
+        assert w.viewers[1].poll() is .None && w.viewers[2].poll() is .None
+        // The track says how its link is doing, twice a second.
+        let trips: u64 = 0
+        for event in w.events { if event.0 == both { if event.1 is .RoundTrip { .. } { trips += 1 } } }
+        assert trips >= 3 && w.host.queue_ms(both, w.now) == .Some(0.0)
+    }
+}
+
+test "a full agent learns its outside address, checks the viewer itself, and takes trickled candidates" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        // No host candidate named: the address the STUN server is reached from becomes the one the reflexive is based on.
+        let w = World.new(cast.rtc.Config { candidates: [], ice: .Full, stun: [server()], unix: UNIX })
+        defer World.free(move w)
+        assert w.host.is_gathering()
+        w.turn(MS)
+        assert !w.host.is_gathering()
+        assert w.host.gathered() == cast.rtc.Gathered { host: [port()], reflexive: [outside(41_000)] }
+        let accepted = w.connect(false, cast.rtc.Pictures {})?
+        assert !accepted.answer.contains("a=ice-lite") && accepted.answer.contains("127.0.0.1 41000 typ host")
+        assert accepted.answer.contains("203.0.113.7 41000 typ srflx raddr")
+        // One for an address nobody answers at changes nothing; garbage is ignored.
+        for line in ["candidate:9 1 udp 1 192.0.2.9 9 typ host", "not a candidate", "", " a=candidate:8 1 udp 1 192.0.2.8 9 typ host "] {
+            assert w.host.send(accepted.peer, .Candidate { line: line.clone() }, w.now)
+        }
+        w.run(2 * SECOND)
+        assert w.events == [(accepted.peer, cast.rtc.PeerEvent.Open { has_track: false })]
+        assert w.lines == ["rtc: ignoring a candidate that does not read"]
+        assert w.viewers[0].checks_heard > 0
+        assert w.host.send(accepted.peer, .Text { text: HELLO }, w.now)
+        w.run(100 * MS)
+        assert w.viewers[0].poll() is .Some(.Text { text }) && text == HELLO
+        assert w.viewers[0].send(std.text.repeat("x", browser_wire.RTC_MESSAGE_MAX / 2))
+    }
+}
+
+test "a STUN server that says nothing is asked three times, half a second apart, and left out" {
+    provide { awslc.Native, cast.rtc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let now = 7 * SECOND
+        let host = cast.rtc.Host.new(port(), cast.rtc.Config { candidates: [port()], ice: .Full, stun: [server(), at(8, 1)], unix: UNIX }, now)
+        defer cast.rtc.Host.free(move host)
+        let asked: u64 = 0
+        let end = now + 1500 * MS
+        while host.is_gathering() {
+            while host.transmit(now) is .Some(question) {
+                asked += 1
+                // The other one answers the second time it is asked, and what answers no question of ours is no answer.
+                if question.destination == at(8, 1) && asked > 2 {
+                    host.receive(rtc.stun.success([9; 12], outside(1)), at(8, 1), now)
+                    if answer_of(question.bytes, port()) is .Some(answer) { host.receive(answer, at(8, 1), now) }
+                }
+            }
+            if !host.is_gathering() { break }
+            now = host.next_timeout(now) ?? end
+            host.expire(now)
+        }
+        assert now == end && asked == 5
+        assert host.gathered().reflexive == [outside(41_000)]
+        assert host.poll_line() is .Some(line) && line.1 == "rtc: STUN server 127.0.0.9:3478: no answer in 3 tries"
+        assert host.poll_line() is .None
+    }
+}
+
+test "a peer that does not open, falls silent or closes its channels is let go, each with its reason" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        // Its checks arrive and castd's answers do not.
+        let shut = World.new(lite())
+        defer World.free(move shut)
+        let first = shut.connect(false, cast.rtc.Pictures {})?.peer
+        shut.is_mute = true
+        let began = shut.now
+        while shut.why(first) == "" { shut.turn(SECOND) }
+        assert shut.why(first) == "no channels open within 20s" && (shut.now - began) / SECOND == 20
+
+        let w = World.new(lite())
+        defer World.free(move w)
+        let second = w.connect(false, cast.rtc.Pictures {})?.peer
+        w.run(SECOND)
+        w.is_deaf = true
+        began = w.now
+        while w.why(second) == "" { w.turn(SECOND) }
+        assert w.why(second) == "nothing heard for 15s" && w.now - began <= 15 * SECOND
+        assert !w.host.send(second, .Text { text: HELLO }, w.now)
+        w.host.drop(second)
+        assert w.host.next_timeout(w.now) is .None
+    }
+}
+
+test "each viewer hears its own, and one that comes from the address of another before it is heard" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(lite())
+        defer World.free(move w)
+        let peers: Vec<u64> = [w.connect(false, cast.rtc.Pictures {})?.peer, w.connect(false, cast.rtc.Pictures {})?.peer]
+        w.run(SECOND)
+        for i in 0u64..2 { assert w.host.send(peers[i], .Text { text: "for ${i}" }, w.now) && w.viewers[i].send("from ${i}") }
+        w.events.clear()
+        w.run(SECOND)
+        for i in 0u64..2 {
+            assert w.viewers[i].poll() is .Some(.Text { text }) && text == "for ${i}"
+            assert w.events.any({ e => e == (peers[i], cast.rtc.PeerEvent.Input { text: "from ${i}" }) })
+        }
+        // The first viewer goes and another comes, from where it was, before castd knows.
+        let gone = w.viewers[0].offer(false)
+        assert gone != ""
+        let next = cast.rtc.viewer.Viewer.new(addresses(0), UNIX)
+        std.mem.swap(mut w.viewers[0], mut next)
+        cast.rtc.viewer.Viewer.free(move next)
+        let accepted = w.host.accept(w.viewers[0].offer(false), cast.rtc.Pictures {}, w.now)?
+        w.viewers[0].answer(accepted.answer, w.now)?
+        w.events.clear()
+        w.run(SECOND)
+        assert w.events == [(accepted.peer, cast.rtc.PeerEvent.Open { has_track: false })]
+    }
+}
+
+test "copies go on over a long link that loses some, and the environment's word stands" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(cast.rtc.Config { copies: .Some(true), ..lite() })
+        defer World.free(move w)
+        let peer = w.connect(true, pictures())?.peer
+        w.run(SECOND)
+        assert w.host.link(peer) is .Some(link) && link.copies
+        assert w.lines.any({ line => line == "rtc: the track's packets go out twice (round trip unknown, loss 0.00%)" })
+    }
+}
+
+test "what no viewer sent reaches none, and stops nothing" (seed: u64) {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let random = std.tape.fresh(seed)
+        let w = World.new(cast.rtc.Config { candidates: [at(1, 0)], ice: .Full, stun: [at(7, 7)], unix: UNIX })
+        defer World.free(move w)
+        let peer = w.connect(true, pictures())?.peer
+        w.run(2 * SECOND)
+        for _ in 0..300 {
+            let junk = std.bytes.Bytes.new()
+            // Half of them look like checks as far as the cookie.
+            let len = random.pick(60)
+            if random.bool() {
+                junk.push_u16_be(1)
+                junk.push_u16_be(len.to_u16())
+                junk.push_u32_be(0x2112a442)
+                for _ in 0..12 { junk.push_byte(random.pick(256).to_u8()) }
+            }
+            for _ in 0..len { junk.push_byte(random.pick(256).to_u8()) }
+            w.host.receive(junk, if random.bool() { addresses(0) } else { at(5, 5) }, w.now)
+        }
+        w.events.clear()
+        assert w.host.send(peer, .Text { text: HELLO }, w.now) && w.viewers[0].send("still here")
+        w.run(SECOND)
+        assert w.events.any({ e => e == (peer, cast.rtc.PeerEvent.Input { text: "still here" }) })
+        assert w.viewers[0].poll() is .Some(.Text { text }) && text == HELLO
+    }
+}
+
+test "after a picture that could not go out none does until the next keyframe" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(lite())
+        defer World.free(move w)
+        let peer = w.connect(true, pictures())?.peer
+        w.run(SECOND)
+        w.events.clear()
+        assert w.host.send(peer, .Frame { unit: idr(1), captured: w.now, key: true }, w.now)
+        w.run(SECOND)
+        // More packets than may wait.
+        let huge = idr(8)
+        huge.push_bytes(Vec.filled(5_000_000, 8u8))
+        assert w.host.send(peer, .Frame { unit: huge, captured: w.now + 1, key: false }, w.now)
+        assert w.host.send(peer, .Frame { unit: idr(2), captured: w.now + 2, key: false }, w.now)
+        assert w.host.send(peer, .Frame { unit: idr(3), captured: w.now + 3, key: true }, w.now)
+        w.run(SECOND)
+        assert w.events.any({ e => e == (peer, cast.rtc.PeerEvent.Keyframe) })
+        let shown: Vec<std.bytes.Bytes> = []
+        while w.viewers[0].poll() is .Some(arrived) { if move arrived is .Picture { unit, .. } { shown.push(unit) } }
+        assert shown.len() == 2 && std.slice.eq(shown[0], idr(1)) && std.slice.eq(shown[1], idr(3))
+    }
+}
+
+test "a viewer that takes nothing of the stream is let go before it fills the memory" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(lite())
+        defer World.free(move w)
+        let peer = w.connect(false, cast.rtc.Pictures {})?.peer
+        w.run(SECOND)
+        let header: Vec<u8> = [1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        let message = std.bytes.Bytes.from_vec(header)
+        message.push_bytes(Vec.filled(4_000_000, 7u8))
+        let sent: u64 = 0
+        while w.host.send(peer, .Video { message: message.clone() }, w.now) { sent += 1 }
+        w.turn(MS)
+        // What waits for castd's buffer of 4 MiB may be 64 MiB.
+        assert w.why(peer) == "the viewer takes nothing of what it is sent" && sent == 17
+    }
+}

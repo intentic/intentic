@@ -1,0 +1,290 @@
+/// The desktop's optional screen PIN. It is the lock screen's own secret, never an account password: ic keeps a salted
+/// hash of it in a folder only the `intentic` user can read, and the lock screen asks ic (`ic os lock check`, through
+/// pam_exec in the desktop image's /etc/pam.d/swaylock) instead of the account database. The `intentic` account's own
+/// password stays locked, so no login (a console, the session's text prompt, SSH) ever accepts the PIN, and the PIN is
+/// never a way in to the account that runs Docker.
+///
+/// Whether the screen locks is whether a PIN is stored, and nothing else. The session's lock lines are the image's
+/// (/usr/share/intentic-os/sway/config.d/60-lock.conf) and do nothing without a PIN, and the idle delay sits beside the
+/// PIN, so all of it is in /var, which every bootc deployment shares: a rollback past the day a PIN was set still boots
+/// with the lock. The desktop image's intentic-lock-migrate.service moves the delay of an older machine's
+/// /etc/intentic/sway.d/60-lock.conf here and removes that file.
+namespace ic.os.lock
+
+/// PBKDF2-HMAC-SHA256 rounds. Only the account the PIN protects can read the hash, so the lockout below is what stands
+/// between a person at the keyboard and the PIN; the rounds make a copied file slow to search, at about a tenth of a
+/// second per unlock.
+const ROUNDS: u32 = 210_000
+
+/// Misses in a row that cost nothing. From this one on, each miss starts a wait, doubling from [[FIRST_WAIT]] up to
+/// [[LONGEST_WAIT]] seconds, during which no PIN is checked at all.
+const FREE_MISSES: u32 = 5
+const FIRST_WAIT: u64 = 30
+const LONGEST_WAIT: u64 = 3600
+
+/// The idle delay when none was chosen, as the image's idle-lock reads it too.
+const IDLE_MINUTES: u16 = 5
+
+/// What the lock is: on exactly while a PIN is stored, since a lock without one cannot open and the session's lock lines
+/// do nothing without one.
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    enabled: bool
+    idle_minutes: u16
+}
+
+/// Where everything `ic os` keeps between boots goes, and the PIN's own folder in it: the `intentic` user's alone (0700).
+const KEPT: str = "/var/lib/intentic-os"
+const OWN: str = "screen-lock"
+
+/// The PIN's own folder.
+pub fn folder(paths: ic.os.Paths) -> str { ic.files.join(paths.at(KEPT), OWN) }
+
+fn pin_file(paths: ic.os.Paths) -> str { ic.files.join(folder(paths), "pin") }
+
+fn attempts_file(paths: ic.os.Paths) -> str { ic.files.join(folder(paths), "attempts.json") }
+
+/// The idle delay, which the image's idle-lock reads as well (a number of minutes on the first line).
+fn idle_file(paths: ic.os.Paths) -> str { ic.files.join(folder(paths), "idle-minutes") }
+
+/// The idle delay in a file's text: one whole number of minutes, 1 to 240.
+fn idle_in(text: str) -> Option<u16> {
+    let lines = text.lines()
+    let first = if lines.len() > 0 { lines[0].trim() } else { "" }
+    let minutes = ic.util.number(first)?
+    if minutes >= 1 && minutes <= 240 { .Some(minutes.to_u16()) } else { .None }
+}
+
+pub fn settings(paths: ic.os.Paths) -> Settings needs { std.sys.Fs } {
+    Settings {
+        enabled: ic.files.is_file(pin_file(paths)),
+        idle_minutes: idle_in(ic.files.text(idle_file(paths)) ?? "") ?? IDLE_MINUTES,
+    }
+}
+
+/// The lock as `ic os lock status --json` shows it: `{ "enabled", "idleMinutes" }`.
+pub fn settings_value(now: Settings) -> std.json.Value {
+    ic.json.object([
+        ("enabled", ic.json.bool(now.enabled)), ("idleMinutes", ic.json.num(now.idle_minutes.to_u64())),
+    ])
+}
+
+/// `ic os lock status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    let now = settings(ic.os.Paths.here())
+    if json {
+        ic.os.emit_json(settings_value(now))
+        return
+    }
+    ic.ui.Screen.note("Screen lock is ${if now.enabled { "on" } else { "off" }}; locks after ${now.idle_minutes} minutes.")
+}
+
+fn is_pin(pin: [u8]) -> bool {
+    if pin.len() < 4 || pin.len() > 12 { return false }
+    for b in pin { if b < '0' || b > '9' { return false } }
+    true
+}
+
+/// The stored form of a PIN: `pbkdf2-sha256$<rounds>$<salt>$<hash>`, both in hex.
+fn hashed(pin: [u8], salt: [u8]) -> str needs { awslc.Native } fails { awslc.Refused } {
+    let hash: [u8; 32] = [0; 32]
+    awslc.pbkdf2_sha256_into(pin, salt, ROUNDS, mut hash[..])?
+    "pbkdf2-sha256$$$ROUNDS$$${std.enc.hex_str(salt)}$$${std.enc.hex_str(hash[..])}"
+}
+
+/// Whether `pin` is the one `stored` was made from, compared in constant time. Anything malformed matches nothing.
+fn matches(stored: str, pin: [u8]) -> bool needs { awslc.Native } {
+    let fields = stored.trim().split("$$")
+    if fields.len() != 4 || fields[0] != "pbkdf2-sha256" { return false }
+    let rounds = ic.util.number(fields[1]) ?? 0
+    if rounds == 0 || rounds > 0xffff_ffff { return false }
+    let .Ok(salt) = try std.text.from_hex(fields[2]) else { return false }
+    let .Ok(hash) = try std.text.from_hex(fields[3]) else { return false }
+    if salt.len() < 16 || hash.len() != 32 { return false }
+    let own: [u8; 32] = [0; 32]
+    (try awslc.pbkdf2_sha256_into(pin, salt, rounds.to_u32(), mut own[..])).is_ok() && awslc.same(own[..], hash)
+}
+
+/// The misses in a row since the last right PIN, and until when (seconds since the epoch) no PIN is checked.
+@derive(Copy, Eq, Show)
+struct Attempts {
+    misses: u32 = 0
+    wait_until: u64 = 0
+}
+
+/// The count after one more miss at `now`.
+fn Attempts.missed(before: Attempts, now: u64) -> Attempts {
+    let misses = if before.misses == 0xffff_ffff { before.misses } else { before.misses + 1 }
+    if misses < FREE_MISSES { return Attempts { misses, wait_until: 0 } }
+    let doublings = std.num.min(misses - FREE_MISSES, 16)
+    Attempts { misses, wait_until: now + std.num.min(FIRST_WAIT << doublings, LONGEST_WAIT) }
+}
+
+/// How much longer no PIN is checked. A wait longer than the longest one there is was counted on a clock that has been
+/// set back since, and holds nobody out.
+fn Attempts.wait(attempts: Attempts, now: u64) -> u64 {
+    if attempts.wait_until <= now { return 0 }
+    let left = attempts.wait_until - now
+    if left > LONGEST_WAIT { 0 } else { left }
+}
+
+fn attempts(paths: ic.os.Paths) -> Attempts needs { std.sys.Fs } {
+    let read = ic.os.read_json(attempts_file(paths)) ?? .Null
+    let .Some(misses) = ic.json.count(read, "/misses") else { return Attempts {} }
+    let .Some(wait_until) = ic.json.count(read, "/waitUntil") else { return Attempts {} }
+    if misses > 0xffff_ffff { Attempts {} } else { Attempts { misses: misses.to_u32(), wait_until } }
+}
+
+/// Writes one of the lock's files. A folder root makes for it is handed to `intentic`, whose lock screen reads it: `sudo
+/// ic os lock set-pin` at a console must not leave a PIN the session can never check.
+fn keep(paths: ic.os.Paths, name: str, text: str) needs { ic.os.kernel.Kernel, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let base = paths.at(KEPT)
+    if (try std.sys.Fs.make_dir_all(base)) is .Err(e) {
+        fail ic.Fail { said: "Could not make ${folder(paths)}: ${bounded.words(e.kind)}." }
+    }
+    let hand = ic.os.kernel.Hand.FromRoot { user: ic.os.tool.intentic_uid() }
+    try { ic.os.kernel.Kernel.private_file(base, [OWN], name, std.bytes.of_str(text), hand)? } catch {
+        unmade => fail ic.Fail {
+            said: match unmade.step {
+                .Make => "Could not make ${unmade.path}: ${unmade.why()}.",
+                .NotAFolder => "${unmade.path} must be a folder, not a link.",
+                .Secure => "Could not make ${unmade.path} private: ${unmade.why()}.",
+                .Give => "Could not give ${unmade.path} to intentic: ${unmade.why()}.",
+                .Write | .Replace | .Open => "could not write ${unmade.path}: ${unmade.why()}",
+            },
+        },
+    }
+}
+
+/// Whether `pin` opens the lock at `now` (seconds since the epoch), counting a miss. A wait in force refuses before any
+/// PIN is compared. One check at a time: many at once would each read the count before any had written its miss.
+fn verify(paths: ic.os.Paths, pin: [u8], now: u64)
+    needs { awslc.Native, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let alone = ic.os.alone_in(folder(paths))
+    defer ic.os.let_go(move alone)
+    let before = attempts(paths)
+    let wait = before.wait(now)
+    if wait > 0 { fail ic.Fail { said: "Too many wrong PINs: the lock screen takes another in $wait seconds." } }
+    let .Some(stored) = ic.files.text(pin_file(paths)) else { fail ic.Fail { said: "No screen PIN is set." } }
+    if is_pin(pin) && matches(stored, pin) {
+        if before != (Attempts {}) { let _ = try std.sys.Fs.remove(attempts_file(paths)) }
+        return
+    }
+    // A miss that cannot be written down still fails. It only goes uncounted: a full disk must not lock the owner out.
+    let after = before.missed(now)
+    let counted = try keep(paths, "attempts.json", "{\"misses\":${after.misses},\"waitUntil\":${after.wait_until}}\n")
+    if counted is .Err(e) { ic.ui.Screen.warn("A wrong PIN could not be counted: ${e.said}") }
+    fail ic.Fail { said: "That is not the screen PIN." }
+}
+
+/// Up to `most` bytes of what this run is told, for one that overwrites them once they are used.
+fn told(most: u64) -> std.bytes.Bytes needs { std.sys.Stdio } fails { ic.Fail } {
+    // Room for all of it from the start: what grows leaves copies behind.
+    let told = std.bytes.Bytes.with_capacity(most)
+    while told.len() < most {
+        let got = try std.sys.Stdio.read_in_max(mut told, most - told.len())
+        if got is .Err(e) {
+            told.zeroize()
+            fail ic.Fail.io(e)
+        }
+        if got == .Ok(0) { break }
+    }
+    told
+}
+
+/// `ic os lock check`: the PIN on stdin, as pam_exec's `expose_authtok` writes it. Exit 0 opens the lock screen.
+pub fn check() needs { ic.Device } fails { ic.Fail } {
+    // pam_exec names the account being unlocked. The PIN belongs to the session's account and nobody else's.
+    if std.sys.Env.var_bytes("PAM_USER") is .Some(user) && !std.bytes.eq(user.view_of(), "intentic") {
+        fail ic.Fail { said: "The screen PIN unlocks only the intentic user's session." }
+    }
+    let pin = told(64)?
+    defer pin.zeroize()
+    // Some pam_exec releases send the PIN's terminating NUL too.
+    let end = pin.len()
+    while end > 0 && (pin.byte(end - 1) == 0 || pin.byte(end - 1) == '\n' || pin.byte(end - 1) == '\r') { end -= 1 }
+    verify(ic.os.Paths.here(), pin.view_of()[..end], ic.util.now_ms() / 1000)?
+}
+
+/// Starts the session's idle lock again with what is stored now, or stops it when no PIN is. The next login reads the
+/// same files, so with no desktop session there is nothing to do now. The session is looked for rather than read off
+/// SWAYSOCK: the machine agent that may call this starts before sway and has none.
+fn apply(enabled: bool) needs { bounded.Programs, std.sys.Env, std.sys.Fs, sway_ipc.Compositor } fails { ic.Fail } {
+    let .Some(sway) = ic.os.sway.socket() else { return }
+    if ic.os.base.here() { return apply_on_base(sway, enabled)? }
+    let verb = if enabled { "restart" } else { "stop" }
+    let cmd = bounded.cmd("systemctl", ["--user", verb, "intentic-lock.service"]).reaching(.Tree)
+    let ran = try bounded.Programs.capture(cmd, std.time.seconds(10))
+    if ran is .Ok(done) && done.success() { return }
+    fail ic.Fail {
+        said: "The PIN settings were saved, but the screen lock could not start. Sign out and back in to use them.",
+    }
+}
+
+/// On Intentic OS's own system no service manager holds the idle lock: the one that runs is ended, and sway starts it
+/// again as its own (`_hosts/os/image/desktop`).
+priv fn apply_on_base(sway: str, enabled: bool) needs { bounded.Programs, sway_ipc.Compositor } fails { ic.Fail } {
+    let _ended = try bounded.Programs.capture(bounded.cmd("pkill", ["-x", "swayidle"]), std.time.seconds(5))
+    if !enabled { return }
+    try { sway_ipc.command(sway, "exec /usr/lib/os/desktop/idle-lock")? } catch {
+        e => fail ic.Fail {
+            said: "The PIN settings were saved, but the screen lock could not start: ${e.why}.",
+        },
+    }
+}
+
+fn store_pin(paths: ic.os.Paths, pin: [u8])
+    needs { awslc.Native, ic.os.kernel.Kernel, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let salt: [u8; 16] = [0; 16]
+    let record = try {
+        awslc.random_into(mut salt[..])?
+        hashed(pin, salt[..])?
+    }
+    let .Ok(text) = record else { fail ic.Fail { said: "Could not make a salt for the PIN: the random source failed." } }
+    let alone = ic.os.alone_in(folder(paths))
+    defer ic.os.let_go(move alone)
+    keep(paths, "pin", "$text\n")?
+    // A new PIN starts with a clean count.
+    let _ = try std.sys.Fs.remove(attempts_file(paths))
+}
+
+/// `ic os lock set-pin`: the PIN on stdin, a line of its own or not.
+pub fn set_pin() needs { ic.Device } fails { ic.Fail } {
+    let pin = told(14)?
+    defer pin.zeroize()
+    let end = pin.len()
+    if end > 0 && pin.byte(end - 1) == '\n' { end -= 1 }
+    if !is_pin(pin.view_of()[..end]) { fail ic.Fail { said: "Use a PIN of 4 to 12 digits." } }
+    store_pin(ic.os.Paths.here(), pin.view_of()[..end])?
+    apply(true)?
+}
+
+/// Opens a lock screen that is already up when the PIN goes (turned off over SSH, or by the machine's agent): it would
+/// have nothing left that it accepts. swaylock unlocks and exits on SIGUSR1.
+fn release_lock_screen() needs { bounded.Programs } {
+    let _ = try bounded.Programs.capture(bounded.cmd("pkill", ["-USR1", "-x", "swaylock"]), std.time.seconds(5))
+}
+
+/// `ic os lock off`.
+pub fn off() needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    if (try std.sys.Fs.remove(pin_file(paths))) is .Err(e) && !(e.kind is .NotFound) {
+        fail ic.Fail { said: "Could not remove the screen PIN: ${bounded.words(e.kind)}." }
+    }
+    let _ = try std.sys.Fs.remove(attempts_file(paths))
+    let stopped = try apply(false)
+    // Whatever became of the idle lock: the PIN is gone, and a screen left locked could not be opened again.
+    release_lock_screen()
+    stopped?
+}
+
+/// `ic os lock idle <minutes>`.
+pub fn idle(minutes: u16) needs { ic.Device } fails { ic.Fail } {
+    if minutes < 1 || minutes > 240 { fail ic.Fail { said: "Choose between 1 and 240 minutes." } }
+    let paths = ic.os.Paths.here()
+    keep(paths, "idle-minutes", "$minutes\n")?
+    // A running idle lock reads the delay as it starts. Without a PIN there is none, and none is started.
+    if settings(paths).enabled { apply(true)? }
+}

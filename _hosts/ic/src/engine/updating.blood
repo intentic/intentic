@@ -1,0 +1,161 @@
+/// The engine brought up to this ic's, and put on another daemon, with as little of it interrupted as can be.
+///
+/// Every way out leaves the engine as it was found or says how it is left: one that was running is started again also
+/// where the update did not work out, and one that was held stays held.
+namespace ic.engine.updating
+
+/// `ic engine update`: Docker's binaries, the Windows CLI beside them, and the keeper.
+///
+/// A running engine whose containers can outlive its dockerd ([[ic.engine.in_order.can_hand_over]]) is handed over with
+/// every sandbox running. Any other one ends in order first, its sandboxes told, and starts again after, held down in
+/// between so the desktop app does not start the half of it that is there.
+pub fn update() needs { ic.Device } fails { ic.Fail } {
+    let record = ic.engine.running.installed_record()?
+    let answers = ic.engine.keeper.answers(record)
+    if answers && hand_over_possible(record) {
+        ic.ui.Screen.detail("the sandboxes keep running while it updates")
+        in_place(mut record)?
+        if (try hand_over(record)) is .Err(problem) {
+            ic.ui.Screen.note("the running engine could not be handed over (${problem.said}); starting it over.")
+            return ic.engine.running.restart()?
+        }
+        ic.engine.running.keep_relay(mut record, false)
+        return
+    }
+    let was_held = ic_client.engine.hold_kind() is .Some(_)
+    if !was_held { ic.engine.running.hold(.Stopped, "stopped by `ic engine update`")? }
+    if answers {
+        ic.engine.running.pause_sandboxes(record, "`ic engine update` puts the engine's new version in place; the sandbox starts again with it.")
+    }
+    let updated = try {
+        if answers { ic.engine.running.end_in_order()? } else { ic.engine.distro.terminate()? }
+        in_place(mut record)?
+    }
+    ic.engine.running.adopt(record)
+    if was_held { return updated? }
+    // Lifts the hold, and brings the sandboxes back also where the update did not work out.
+    let started = try ic.engine.running.start(false)
+    updated?
+    started?
+}
+
+/// Whether the running engine can be handed over; one that cannot say is not.
+priv fn hand_over_possible(record: ic_client.engine.EngineRecord) -> bool needs { ic.Device } {
+    let args: Vec<str> = ["info", "--format", "${ic.engine.in_order.RUNNING_FORMAT}"]
+    let asked = try ic.docker.capture_on(.Intentic { env: ic.engine.env_of(record) }, args, ic.docker.READ_LIMIT)
+    let .Ok(said) = asked else { return false }
+    let daemon = ic.engine.running.notes_of(record.distro).daemon ?? .Dockerd
+    said.success() && ic.engine.in_order.can_hand_over(said.stdout, daemon, ic.engine.pins.docker_linux_version())
+}
+
+/// The keeper written and the running one asked to give way to it, then the engine waited for.
+priv fn hand_over(record: ic_client.engine.EngineRecord) needs { ic.Device } fails { ic.Fail } {
+    ic.engine.distro.write(record.distro, ic.engine.keeper.PATH, ic.engine.rootfs.keeper())?
+    let ran = ic.engine.distro.shell(record.distro, ic.engine.in_order.HAND_OVER, ic.engine.running.IN_ORDER_LIMIT)?
+    if !ran.success() {
+        fail ic.Fail { said: ic.engine.distro.nonempty(ran.stderr, "no new dockerd came up").trim() }
+    }
+    let limit = ic.engine.keeper.START_WAIT
+    let deadline = std.sys.Clock.now() + limit.ns.to_u64()
+    // Nothing on this side is told when dockerd inside the distro answers on its port.
+    // allow(product-polling): see above, until a deadline.
+    while std.sys.Clock.now() < deadline {
+        if ic.engine.keeper.answers(record) { return }
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
+    fail ic.Fail { said: ic.engine.keeper.not_answering(record, limit, false) }
+}
+
+/// The pinned docker binaries into the distro, the pinned CLI beside them, and the record's version: an engine imported
+/// from an older rootfs brought up to this ic's, its images, volumes and containers kept (they live in the distro's
+/// `/var/lib/docker`). The keeper needs nothing here: every start writes the current one. The version is written last,
+/// so an update that was cut short is made again.
+pub fn in_place(mut record: ic_client.engine.EngineRecord) needs { ic.Device } fails { ic.Fail } {
+    replace_linux_binaries(record.distro)?
+    if !ic.engine.installing.cli_current() {
+        let _zip = ic.engine.fetch.ensure_cli_zip()?
+        ic.engine.installing.install_cli()?
+    }
+    ic.engine.installing.ensure_buildx()?
+    if ic.engine.engined.is_behind(record) { ic.engine.engined.renew(mut record)? }
+    record.version = ic.engine.pins.ENGINE_VERSION.clone()
+    try { record.save()? } catch { e => fail ic.Fail { said: e.why.clone() } }
+}
+
+/// Puts the binaries of the tarball at `$TGZ` in place.
+const REPLACE: str = r#"WORK=/tmp/intentic-engine-update
+rm -rf "$WORK" && mkdir -p "$WORK"
+tar -xzf "$TGZ" -C "$WORK"
+# Beside the old one and moved over it: an engine that is handed over still runs the old one.
+for b in dockerd containerd containerd-shim-runc-v2 runc docker-init docker-proxy; do
+  install -m 755 "$WORK/docker/$b" "/usr/local/bin/$b.new"
+  mv -f "/usr/local/bin/$b.new" "/usr/local/bin/$b"
+done
+rm -rf "$WORK"
+"#
+
+priv fn replace_linux_binaries(distro: str) needs { ic.Device } fails { ic.Fail } {
+    let tgz = ic.engine.fetch.ensure_pinned(
+        ic.engine.pins.DOCKER_LINUX_URL,
+        ic.engine.pins.linux_tgz_name(),
+        ic.engine.pins.DOCKER_LINUX_SHA256,
+    )?
+    let script = "set -eu\nTGZ=\"$$(wslpath -a ${ic.engine.distro.quoted(tgz)})\"\n$REPLACE"
+    // The first command after a boot is the one that waits for the distro.
+    let _booted = ic.engine.distro.run(distro, ["true"], std.time.seconds(30))?
+    let ran = ic.engine.distro.shell(distro, script, std.time.seconds(120))?
+    if !ran.success() { fail ic.Fail { said: ic.engine.distro.words_of(ran) } }
+}
+
+/// The daemon this engine is set to run, and the build of engined in its distro.
+pub fn daemon() -> ic.engine.daemon.Chosen needs { ic.Device } fails { ic.Fail } {
+    let record = ic.engine.running.installed_record()?
+    if !record.is_ours() { fail ic.Fail { said: "the intentic engine is not installed on this device." } }
+    let ran = ic.engine.distro.shell(record.distro, ic.engine.daemon.READ, std.time.seconds(30))?
+    if !ran.success() { fail ic.Fail { said: ic.engine.distro.words_of(ran) } }
+    ic.engine.daemon.chosen(ran.stdout)
+}
+
+/// A build of engined put into the distro when one is given, and the engine on `next`, whatever is on it. A
+/// running engine that only gets another build of the daemon it runs is handed over, its sandboxes left running, where
+/// it can be; any other ends in order and starts again. One that does not come up on `next`, or could not be put on it,
+/// goes back to the daemon it ran.
+pub fn set_daemon(next: ic.engine.daemon.Daemon, build: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let record = ic.engine.running.installed_record()?
+    let before = daemon()?.daemon
+    let answers = ic.engine.keeper.answers(record)
+    if build is .Some(path) {
+        ic.engine.engined.install(record.distro, path)?
+    }
+    if before == next {
+        if !answers { return }
+        if hand_over_possible(record) && (try hand_over(record)).is_ok() {
+            return ic.engine.running.keep_relay(mut record, false)
+        }
+        return ic.engine.running.restart()?
+    }
+    let was_held = ic_client.engine.hold_kind() is .Some(_)
+    if !was_held { ic.engine.running.hold(.Stopped, "stopped by `ic engine daemon`")? }
+    if answers {
+        ic.engine.running.pause_sandboxes(record, "`ic engine daemon --leave` starts the engine on another daemon; the sandbox is back when it is changed back.")
+    }
+    let changed = try {
+        if answers { ic.engine.running.end_in_order()? } else { ic.engine.distro.terminate()? }
+        ic.engine.distro.write(record.distro, ic.engine.daemon.CHOICE_PATH, next.id())?
+        if !was_held { ic.engine.running.start(false)? }
+    }
+    let .Err(problem) = changed else { return }
+    if was_held { fail problem }
+    match (try back_on(record.distro, before)) {
+        .Ok(_) => fail ic.Fail { said: "${problem.said}\nThe engine is back on ${before.id()}." },
+        .Err(again) => fail ic.Fail {
+            said: "${problem.said}\nGoing back to ${before.id()} did not work out either: ${again.said}",
+        },
+    }
+}
+
+priv fn back_on(distro: str, daemon: ic.engine.daemon.Daemon) needs { ic.Device } fails { ic.Fail } {
+    let _ = try ic.engine.distro.terminate()
+    ic.engine.distro.write(distro, ic.engine.daemon.CHOICE_PATH, daemon.id())?
+    ic.engine.running.start(false)?
+}

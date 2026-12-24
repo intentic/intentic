@@ -27,18 +27,24 @@ sandbox's stored credentials. To change it, run `ic sandbox connect --replace` w
 `INTENTIC_AT_REST_KEY_HOST_FILE` and the old one in `INTENTIC_AT_REST_PREVIOUS_KEY_HOST_FILE`. After a restart and a
 backup, run it once more with `INTENTIC_AT_REST_DROP_PREVIOUS_KEY=1`.
 
+## Two builds
+
+Everything ships from Blood but the ic for Intel Macs, which Blood cannot build for
+([blood#179](https://github.com/anomalyco/blood/issues/179)). That one is the Rust in the same folder. Change both
+together: `src/x.blood` has its `src/x.rs`.
+
 ## Key files
 
-- [src/main.rs](src/main.rs): every command and flag, with its help text.
-- [src/sandbox/recreate.rs](src/sandbox/recreate.rs): every image swap (update, rollback, rebuild, reshape).
-- [src/sandbox/probation.rs](src/sandbox/probation.rs): rolls a failing new version back.
-- [src/sandbox/fix/mod.rs](src/sandbox/fix/mod.rs): `ic sandbox fix` and `doctor`.
-- [src/sandbox/side.rs](src/sandbox/side.rs): which side of a computer keeps a sandbox.
-- [src/sandbox/egress/](src/sandbox/egress): what a sandbox may reach on the networks around its host.
+- [src/main.blood](src/main.blood): how a command line becomes a command.
+- [src/sandbox/recreate.blood](src/sandbox/recreate.blood): every image swap (update, rollback, rebuild, reshape).
+- [src/sandbox/probation.blood](src/sandbox/probation.blood): rolls a failing new version back.
+- [src/sandbox/fix.blood](src/sandbox/fix.blood): `ic sandbox fix` and `doctor`.
+- [src/sandbox/side.blood](src/sandbox/side.blood): which side of a computer keeps a sandbox.
 
 ## Commands
 
 ```sh
+blood test _hosts/ic
 cargo test --manifest-path _hosts/ic/Cargo.toml --workspace
 bash _tools/scripts/build/build-ic.sh linux-x64
 ```

@@ -9,7 +9,7 @@ use crate::sandbox::backup_repo::Location;
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::side::{self, Unattended};
 use crate::sandbox::{container_of, now_ms, parked_of, resolve_slug};
-use crate::util::{bail, Fail, Result};
+use crate::util::{bail, visible, Fail, Result};
 
 /* BACKUPS ONTO A DRIVE (2026-12-15).
 
@@ -189,12 +189,49 @@ pub fn run_to(slug: Option<String>, all: bool, folder: PathBuf, as_json: bool) -
 
 const BUSY: &str = "another ic run is working on it";
 
+/// The folder a sandbox's repository is in on the drive, made. restic writes there as root and then hands every file in
+/// it to this user, so none of the folders ic makes under the one it was given may be a link that leads elsewhere: what
+/// is on a drive or a share may have been put there by somebody else.
+fn made_on(folder: &Path, slug: &str) -> Result<PathBuf> {
+    let mut at = folder.to_path_buf();
+    for name in [DRIVE_DIR, slug, "repo"] {
+        at = at.join(name);
+        if std::fs::symlink_metadata(&at)
+            .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
+        {
+            std::fs::create_dir(&at).map_err(|err| Fail(format!("{}: {err}", at.display())))?;
+        }
+        if !std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.is_dir()) {
+            bail!(
+                "{} is not a folder of its own (it is a link or a file), so ic does not write a backup there. Take it away, or back up into another folder.",
+                at.display()
+            );
+        }
+    }
+    Ok(at)
+}
+
+/// More than an index ever is. A drive is somebody else's to fill.
+const INDEX_MOST: u64 = 64 * 1024;
+
+/// An index on a drive; None for what is not a file of ic's own size and kind there (a link, a pipe).
+fn index_at(path: &Path) -> Option<Value> {
+    use std::io::Read;
+    let plain = std::fs::symlink_metadata(path).ok()?;
+    if !plain.is_file() || plain.len() > INDEX_MOST {
+        return None;
+    }
+    let mut text = Vec::new();
+    let file = std::fs::File::open(path).ok()?;
+    file.take(INDEX_MOST).read_to_end(&mut text).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
 fn one(slug: &str, folder: &Path, as_json: bool) -> Result<Taken> {
     let Some(_held) = lock::hold(slug, Wait::Skip)? else {
         bail!("{BUSY}");
     };
-    let dir = drive_repo(folder, slug);
-    std::fs::create_dir_all(&dir)?;
+    let dir = made_on(folder, slug)?;
     let log = Log::create_named("backup", &format!("drive-{slug}"))?;
     let repo = Repo {
         location: Location::Folder(dir.clone()),
@@ -210,7 +247,6 @@ fn one(slug: &str, folder: &Path, as_json: bool) -> Result<Taken> {
         }
     };
     let taken = backup::take_into(slug, "drive", &repo, &log, Some(&mut progress))?;
-    backup::forget_old(slug, &repo, &log);
     let at = now_ms();
     let index = index_body(
         slug,
@@ -220,28 +256,36 @@ fn one(slug: &str, folder: &Path, as_json: bool) -> Result<Taken> {
         &taken.snapshot,
         taken.bytes,
     );
-    std::fs::write(
-        drive_dir(folder, slug).join(INDEX_FILE),
-        format!("{index:#}\n"),
+    crate::util::write_whole(
+        &drive_dir(folder, slug).join(INDEX_FILE),
+        format!("{index:#}\n").as_bytes(),
+        0o644,
     )?;
     let _ = std::fs::create_dir_all(backup::backups_dir(slug));
     let _ = std::fs::write(
         backup::last_drive_path(slug),
         json!({ "at": at, "repo": dir.to_string_lossy(), "snapshot": taken.snapshot }).to_string(),
     );
+    // Last, so whatever stopped before it left the older one there too.
+    backup::forget_old(slug, &repo, &log);
     Ok(taken)
 }
 
 /// What an index says, with whether this machine holds the key that opens it and a sandbox of that slug. Pure over what
 /// it is given; None for a file that is not an index.
 pub fn found_row(index: &Value, key_here: bool, sandbox_here: bool) -> Option<Value> {
-    if index["format"] != INDEX_FORMAT || index["slug"].as_str().is_none_or(str::is_empty) {
-        return None;
-    }
+    index_slug(index)?;
     let mut row = index.clone();
     row["keyHere"] = json!(key_here);
     row["sandboxHere"] = json!(sandbox_here);
     Some(row)
+}
+
+/// Whose index it is. It becomes a file's name and a container's, so nothing else than a slug is taken. Pure.
+fn index_slug(index: &Value) -> Option<&str> {
+    index["slug"]
+        .as_str()
+        .filter(|slug| index["format"] == INDEX_FORMAT && crate::sandbox::is_slug(slug))
 }
 
 /// `ic sandbox backups-in <folder> [--json]`: the drive backups a folder holds. Read-only, no key needed.
@@ -250,16 +294,15 @@ pub fn list_in(folder: PathBuf, as_json: bool) -> Result<()> {
     let mut rows: Vec<Value> = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&root) {
         for entry in entries.flatten() {
-            let Ok(text) = std::fs::read_to_string(entry.path().join(INDEX_FILE)) else {
+            let Some(index) = index_at(&entry.path().join(INDEX_FILE)) else {
                 continue;
             };
-            let Ok(index) = serde_json::from_str::<Value>(&text) else {
+            let Some(slug) = index_slug(&index) else {
                 continue;
             };
-            let slug = index["slug"].as_str().unwrap_or_default().to_string();
-            let sandbox_here = docker::container_exists(&container_of(&slug))
-                || docker::container_exists(&parked_of(&slug));
-            if let Some(row) = found_row(&index, backup::key_path(&slug).is_file(), sandbox_here) {
+            let sandbox_here = docker::container_exists(&container_of(slug))
+                || docker::container_exists(&parked_of(slug));
+            if let Some(row) = found_row(&index, backup::key_path(slug).is_file(), sandbox_here) {
                 rows.push(row);
             }
         }
@@ -292,10 +335,10 @@ pub fn list_in(folder: PathBuf, as_json: bool) -> Result<()> {
             };
             crate::ui::Item::new(
                 crate::ui::Tone::Ok,
-                name,
+                visible(name),
                 format!(
                     "{slug} · snapshot {} · {key}",
-                    row["snapshot"].as_str().unwrap_or("?")
+                    visible(row["snapshot"].as_str().unwrap_or("?"))
                 ),
             )
         })
@@ -314,6 +357,17 @@ pub fn list_in(folder: PathBuf, as_json: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_index_is_read_only_when_it_is_a_file_of_its_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sandbox.json");
+        std::fs::write(&file, "{\"slug\":\"a\"}").unwrap();
+        assert_eq!(index_at(&file).unwrap()["slug"], "a");
+        std::fs::write(&file, format!("{{}}{}", " ".repeat(INDEX_MOST as usize))).unwrap();
+        assert!(index_at(&file).is_none());
+        assert!(index_at(dir.path()).is_none());
+    }
 
     #[test]
     fn a_drive_backup_lives_under_its_own_folder_on_the_drive() {
@@ -356,7 +410,11 @@ mod tests {
             (json!(true), json!(false))
         );
         assert!(found_row(&json!({ "format": "other", "slug": "s" }), true, true).is_none());
-        assert!(found_row(&json!({ "format": INDEX_FORMAT, "slug": "" }), true, true).is_none());
+        for slug in ["", "../../x", "/etc"] {
+            assert!(
+                found_row(&json!({ "format": INDEX_FORMAT, "slug": slug }), true, true).is_none()
+            );
+        }
     }
 
     #[test]

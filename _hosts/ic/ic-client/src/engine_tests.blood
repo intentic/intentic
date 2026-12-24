@@ -1,0 +1,76 @@
+namespace ic_client.engine
+
+test "record round trips json" {
+    let record = EngineRecord {
+        engine: "intentic",
+        host: "tcp://127.0.0.1:2378",
+        cert_path: r"C:\Users\me\.intentic\engine\tls",
+        bin: r"C:\Users\me\.intentic\engine\bin",
+        version: "1.0.0",
+        active: false,
+        distro: "intentic-engine",
+        pipe: .Some("npipe:////./pipe/intentic-engine.me"),
+        wsl: ["Ubuntu"],
+    }
+    let json = jsonx.encode(record)
+    let back: EngineRecord = jsonx.decode<EngineRecord>(json)?
+    assert record == back
+    assert !back.is_active()
+}
+
+test "a record from before the switch is active on the default distro" {
+    let old = r#"{"engine":"intentic","host":"tcp://127.0.0.1:2378","certPath":"C:\\t","bin":"C:\\b","version":"1.0.0"}"#
+    let record: EngineRecord = jsonx.decode<EngineRecord>(old)?
+    assert record.active
+    assert record.is_active()
+    assert record.distro == "intentic-engine"
+    // No relay has run yet: clients reach the TLS endpoint, and the record says no pipe when written back.
+    assert record.pipe == .None
+    assert !jsonx.encode(record).contains("pipe")
+}
+
+test "modes read the words people and the app use" {
+    for mode in [Mode.Always, Mode.WhenOpen, Mode.Off] {
+        assert Mode.parse(mode.id()) == .Some(mode)
+    }
+    assert Mode.parse("when-open") == .Some(Mode.WhenOpen)
+    assert Mode.parse("sometimes") == .None
+    assert jsonx.encode(Background { mode: .WhenOpen }) == r#"{"mode":"whenOpen"}"#
+}
+
+test "a hold says its kind and an old one is a persons stop" {
+    assert hold_of("stopped by `ic engine stop`") == HoldKind.Stopped
+    assert hold_of("held by a move") == HoldKind.Stopped
+    for kind in [HoldKind.Off, HoldKind.Closed, HoldKind.Stopped] {
+        assert hold_of(hold_text(kind, "why")) == kind
+    }
+    assert hold_text(.Off, "set to off") == "off: set to off"
+}
+
+test "what is kept is read back and a stale move is over" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        // Without a home nothing is kept, and nothing is found.
+        assert mode() == .None && hold_kind() == .None
+        assert (try save_mode(.Off)).is_err()
+        std.sys.Env.Test.set(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }, "/home/ada")
+        assert EngineRecord.load() == .None
+        let record = EngineRecord { engine: "intentic", host: "h", cert_path: "c", bin: "b", version: "1" }
+        record.save()?
+        assert EngineRecord.load() == .Some(record)
+        EngineRecord.remove_file()?
+        EngineRecord.remove_file()?
+        assert EngineRecord.load() == .None
+        save_mode(.WhenOpen)?
+        assert mode() == .Some(.WhenOpen)
+        hold(.Closed, "the app quit")?
+        assert hold_kind() == .Some(.Closed)
+        assert release()
+        assert hold_kind() == .None
+        assert !move_running(0)
+    }
+    let journal = r#"{"moving":{"heartbeat":1000}}"#
+    assert move_running_in(journal, 1000) && move_running_in(journal, 500)
+    assert move_running_in(journal, STALE_HEARTBEAT_MS + 999)
+    assert !move_running_in(journal, STALE_HEARTBEAT_MS + 1000)
+    assert !move_running_in("{}", 0) && !move_running_in("", 0)
+}

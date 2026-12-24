@@ -1,0 +1,20 @@
+namespace ic.engine.paths
+
+test "a pc keeps the engines things in its users own folders" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("USERPROFILE", r"C:\Users\ada")
+        std.sys.Env.Test.set("LOCALAPPDATA", r"C:\Users\ada\AppData\Local")
+        std.sys.Env.Test.set("ProgramFiles", r"C:\Program Files")
+        assert tls_dir() == .Some(r"C:\Users\ada\.intentic\engine\tls")
+        assert cache_dir() == .Some(r"C:\Users\ada\.intentic\engine-cache")
+        assert ic_exe() == .Some(r"C:\Users\ada\.intentic\ic\bin\ic.exe")
+        assert system_cli_plugins_dirs() == [r"C:\Program Files\Docker\cli-plugins"]
+        assert user_cli_plugins_dir() == .Some(r"C:\Users\ada\.docker\cli-plugins")
+        std.sys.Env.Test.set("DOCKER_CONFIG", r"D:\docker")
+        assert user_cli_plugins_dir() == .Some(r"D:\docker\cli-plugins")
+        // A test engine never imports over the real one's disk.
+        assert wsl_store_for("intentic-engine") == .Some(r"C:\Users\ada\AppData\Local\Intentic\engine")
+        assert wsl_store_for("trial") == .Some(r"C:\Users\ada\AppData\Local\Intentic\engine-trial")
+    }
+}

@@ -1,0 +1,239 @@
+namespace ic.sandbox.versions
+
+fn pin(image: str, version: str) -> ic.record.Pin {
+    ic.record.Pin { image: image.clone(), version: .Some(version.clone()) }
+}
+
+fn env_pin(image: str, version: str, env: str) -> ic.record.Pin {
+    ic.record.Pin { env_image: .Some(env.clone()), env_hash: .Some("hash-of-$env"), ..pin(image, version) }
+}
+
+/// A record with these ways back, newest first.
+fn keeping(targets: [ic.record.Pin]) -> ic.record.ChannelRecord {
+    let first: Option<ic.record.Pin> = if targets.len() > 0 { .Some(targets[0].clone()) } else { .None }
+    let kept: Vec<ic.record.Pin> = []
+    for i in 1..targets.len() { kept.push(targets[i].clone()) }
+    ic.record.ChannelRecord { kept, ..ic.record.ChannelRecord {}.with_previous(first) }
+}
+
+const HERE: str = "intentic-sandbox-rollback-x:"
+
+test "an update keeps what ran first and pushes the rest down dropping the oldest" {
+    let saved = keeping([pin("pin:b", "1.2.0"), pin("pin:a", "1.1.0"), pin("pin:z", "1.0.0")])
+    assert next_targets(saved, .Some(pin("pin:c", "1.3.0")), "ghcr.io/intentic/sandbox:stable", 2) == Targets {
+        previous: .Some(pin("pin:c", "1.3.0")),
+        kept: [pin("pin:b", "1.2.0"), pin("pin:a", "1.1.0")],
+        dropped: ["pin:z"],
+    }
+}
+
+test "a rollback swaps so pressing it twice goes forward again" {
+    let saved = keeping([pin("pin:b", "1.2.0"), pin("pin:a", "1.1.0")])
+    // Running c, going back to b: c becomes the way forward, b leaves the list, a stays.
+    let back = next_targets(saved, .Some(pin("pin:c", "1.3.0")), "pin:b", 2)
+    assert back == Targets { previous: .Some(pin("pin:c", "1.3.0")), kept: [pin("pin:a", "1.1.0")] }
+    // And back again.
+    let forward = next_targets(keeping([pin("pin:c", "1.3.0"), pin("pin:a", "1.1.0")]), .Some(pin("pin:b", "1.2.0")), "pin:c", 2)
+    assert forward == Targets { previous: .Some(pin("pin:b", "1.2.0")), kept: [pin("pin:a", "1.1.0")] }
+}
+
+test "going back further takes that build out of the list and keeps the rest" {
+    let saved = keeping([pin("pin:b", "1.2.0"), pin("pin:a", "1.1.0"), pin("pin:z", "1.0.0")])
+    assert next_targets(saved, .Some(pin("pin:c", "1.3.0")), "pin:a", 2) == Targets {
+        previous: .Some(pin("pin:c", "1.3.0")),
+        kept: [pin("pin:b", "1.2.0"), pin("pin:z", "1.0.0")],
+    }
+}
+
+test "an unknown identity keeps the list and a short disk keeps only previous" {
+    let saved = keeping([pin("pin:b", "1.2.0"), pin("pin:a", "1.1.0")])
+    assert next_targets(saved, .None, "img:new", 2)
+        == Targets { previous: .Some(pin("pin:b", "1.2.0")), kept: [pin("pin:a", "1.1.0")] }
+    assert next_targets(saved, .Some(pin("pin:c", "1.3.0")), "img:new", 0)
+        == Targets { previous: .Some(pin("pin:c", "1.3.0")), dropped: ["pin:b", "pin:a"] }
+    // Left and kept under one name is one target.
+    assert next_targets(saved, .Some(pin("pin:b", "1.2.0")), "img:new", 2).kept == [pin("pin:a", "1.1.0")]
+    assert next_targets(ic.record.ChannelRecord {}, .None, "img:new", 2) == Targets {}
+}
+
+test "a way back is found by its image its short id or its version" {
+    let ways = ways_back(keeping([pin("${HERE}0123456789ab", "1.2.0")]), { _ => true })
+    for to in ["1.2.0", "${HERE}0123456789ab", "0123456789ab"] { assert find_way(ways, to) is .Some(_) }
+    assert find_way(ways, "1.2.1") is .None
+    assert find_way(ways, "") is .None
+}
+
+test "a version nobody kept is downloaded by its release tag and anything else is refused" {
+    let kept = "${HERE}bbbbbbbbbbbb"
+    let ways = ways_back(keeping([pin(kept, "1.2.0")]), { _ => true })
+    assert resolve_to(ways, "1.2.0")?.image == kept
+    let release = "ghcr.io/intentic/sandbox:1.1.0"
+    assert resolve_to(ways, "1.1.0")? == WayBack { pin: pin(release, "1.1.0"), image: "$release" }
+    assert resolve_to(ways, "v1.1.0")?.image == release
+    // What the listing offers for a pin whose image is gone.
+    assert resolve_to(ways, release)?.image == release
+    let refused = (try resolve_to(ways, "yesterday")).err().get()?
+    assert refused.said.contains("kept: 1.2.0.")
+    let nothing = (try resolve_to([], "ghcr.io/intentic/sandbox:")).err().get()?
+    assert nothing.said.contains("kept: nothing.")
+}
+
+// The menu offers the ways back and sends a row's exact image; the plain rollback and `--to` read the same list, so
+// neither reaches a build the menu hid.
+test "a rollback and the menu offering it name the same builds" {
+    let gone = "${HERE}0d0d0d0d0d0d"
+    let kept = "${HERE}aaaaaaaaaaaa"
+    let dev = "${HERE}f5eb7476ff5c"
+    let record = keeping([pin(gone, "0.0.0"), pin(kept, "1.3.0"), pin(dev, "0.0.0")])
+    let ways = ways_back(record, { image => image != gone })
+    // The pruned dev build is no way back, and the plain rollback takes the first that is.
+    assert [way.image.clone() for way in ways] == ["$kept", "$dev"]
+    assert resolve_to(ways, "0.0.0")?.image == dev
+    let listed = ic.json.list(targets_json(record, { image => image != gone }), "")
+    assert listed.len() == 2
+    for row in listed {
+        let image = ic.json.text(row, "/image").get()?
+        assert resolve_to(ways, image)?.image == image
+    }
+}
+
+test "a pin gone back past leaves the list and the rest move up" {
+    let saved = keeping([pin("pin:b", "1.2.0"), pin("pin:a", "1.1.0"), pin("pin:z", "1.0.0")])
+    assert without(saved, "pin:b") == keeping([pin("pin:a", "1.1.0"), pin("pin:z", "1.0.0")])
+    assert without(saved, "pin:q") == saved
+}
+
+test "a pin whose image was pruned is reached through its version or not offered" {
+    let local = pin("${HERE}0123456789ab", "1.2.0")
+    assert reachable(local, true) == .Some("${HERE}0123456789ab")
+    assert reachable(local, false) == .Some("ghcr.io/intentic/sandbox:1.2.0")
+    let nameless = ic.record.Pin { image: "${HERE}fedcba987654" }
+    assert reachable(nameless, false) is .None
+    // An older record named the registry's own tag: pulled as it is.
+    let published = ic.record.Pin { image: "ghcr.io/intentic/sandbox:1.1.0" }
+    assert reachable(published, false) == .Some("ghcr.io/intentic/sandbox:1.1.0")
+    let record = keeping([local, nameless])
+    assert jsonx.encode(targets_json(record, { _ => false }))
+        == r#"[{"download":true,"image":"ghcr.io/intentic/sandbox:1.2.0","version":"1.2.0"}]"#
+    assert ic.json.list(targets_json(record, { _ => true }), "").len() == 2
+}
+
+test "pruned dev builds are no way back and one release is offered once" {
+    // Every dev build says 0.0.0, which no registry publishes: pruned, it cannot be downloaded again.
+    let dev = pin("${HERE}c6cc76cfeece", "0.0.0")
+    assert reachable(dev, false) is .None
+    assert reachable(dev, true) == .Some("${HERE}c6cc76cfeece")
+    let record = keeping([
+        dev,
+        pin("${HERE}f5eb7476ff5c", "0.0.0"),
+        pin("${HERE}aaaaaaaaaaaa", "1.2.0"),
+        pin("${HERE}bbbbbbbbbbbb", "1.2.0"),
+    ])
+    assert jsonx.encode(targets_json(record, { _ => false }))
+        == r#"[{"download":true,"image":"ghcr.io/intentic/sandbox:1.2.0","version":"1.2.0"}]"#
+    assert (try resolve_to([], "0.0.0")).is_err()
+    assert is_published("1.2.0") && !is_published("0.0.0") && !is_published("v0.0.0")
+}
+
+test "a rollback runs the environment build kept beside its base and rebuilds only when it is gone" {
+    let base = "${HERE}bbbbbbbbbbbb"
+    let build = "${HERE}env-bbbbbbbbbbbb"
+    let kept = env_pin(base, "1.2.0", build)
+    assert pinned_environment(kept, base, true, { _ => true }) == .Some(("$build", "hash-of-$build"))
+    // Pruned outside ic: today's recipe is rebuilt on the base, as before.
+    assert pinned_environment(kept, base, true, { image => image != build }) is .None
+    // The base itself gone, its release run instead: the build rode a base that is not the one going back to.
+    assert pinned_environment(kept, "ghcr.io/intentic/sandbox:1.2.0", true, { _ => true }) is .None
+    // No approved recipe now: the owner removed what that build installs.
+    assert pinned_environment(kept, base, false, { _ => true }) is .None
+    // A stock sandbox's pin, or one an older ic wrote, has nothing beside it.
+    assert pinned_environment(pin(base, "1.2.0"), base, true, { _ => true }) is .None
+}
+
+test "the environment build travels with its pin through a rollback and back" {
+    let saved = keeping([env_pin("pin:b", "1.2.0", "pin:env-b")])
+    // Running c on its own environment build, going back to b: c's pair becomes the way forward.
+    let back = next_targets(saved, .Some(env_pin("pin:c", "1.3.0", "pin:env-c")), "pin:b", 2)
+    assert back == Targets { previous: .Some(env_pin("pin:c", "1.3.0", "pin:env-c")) }
+    // And forward again: b's pair is the way back, environment build and all.
+    let after = keeping([env_pin("pin:c", "1.3.0", "pin:env-c")])
+    let forward = next_targets(after, .Some(env_pin("pin:b", "1.2.0", "pin:env-b")), "pin:c", 2)
+    assert forward.previous == .Some(env_pin("pin:b", "1.2.0", "pin:env-b"))
+    // Taking a gone pin off the list takes its environment build with it.
+    assert without(after, "pin:c") == ic.record.ChannelRecord {}
+}
+
+test "a release version is three numbers with an optional suffix" {
+    for version in ["1.316.0", "v1.316.0", "1.316.0-rc.1", "1.316.0+7"] { assert is_version(version) }
+    for other in ["1.316", "stable", "1.x.0", "1..0", "", "v"] { assert !is_version(other) }
+}
+
+const RECORD: str = "current=ghcr.io/intentic/sandbox:stable
+current_version=1.3.0
+previous=intentic-sandbox-rollback-x:0123456789ab
+previous_version=1.2.0
+kept_1=intentic-sandbox-rollback-x:fedcba987654
+swap_phase=probation
+swap_at=1
+probation_until=7200000
+"
+
+fn at_a_sandbox() needs { bounded.Script, std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+    std.sys.Fs.make_dir_all("/h")?
+    ic.files.write("/h/sandbox-x.channel", RECORD)?
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    bounded.Script.on("docker inspect --format {{.Config.Image}} intentic-sandbox-x", bounded.said("intentic-sandbox-env-x:1\n"))
+    bounded.Script.on("docker image inspect", bounded.refused(1, "no such image"))
+    bounded.Script.on("docker image inspect intentic-sandbox-rollback-x:0123456789ab", bounded.said("[]"))
+}
+
+test "a listing says what runs what is kept and how long the version before stands by" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_a_sandbox()?
+        run(.Some("x"), false)?
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        assert said == "intentic: x runs intentic-sandbox-env-x:1 (1.3.0).
+  ok    1.2.0 — rollback goes back to this
+  FAIL  an unnamed build — its image is gone from this device and it names no version to download, so it is no way back
+intentic: The version before this update is parked and ready for 2 h 0 min more.
+Go back with: ic sandbox rollback x   (or --to <version> for an older one)
+"
+        run(.Some("x"), true)?
+        let lines = std.sys.Stdio.Capture.stdout_text()?.lines()
+        assert lines[lines.len() - 1] == r#"{"current":{"image":"intentic-sandbox-env-x:1","version":"1.3.0"},"probationUntil":7200000,"slug":"x","targets":[{"image":"intentic-sandbox-rollback-x:0123456789ab","version":"1.2.0"}]}"#
+    }
+}
+
+test "a name this device never had has no versions" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        bounded.Script.on("docker inspect", bounded.refused(1, "Error: No such object: intentic-sandbox-y"))
+        bounded.Script.on("docker ps", bounded.said(""))
+        let refused = (try run(.Some("y"), false)).err().get()?
+        assert refused.said.starts_with("There is no sandbox named y on this device.")
+    }
+}
+
+test "an image that is neither a pin of ics nor a published release is no way back" {
+    // The record is also kept on the sandbox's own volume, where the sandbox can write it, and what a rollback runs is
+    // asked for its own run line.
+    for image in [
+        "evil.example.com/sandbox:1.2.0",
+        "alpine",
+        "ghcr.io/intentic/sandbox-evil:1.2.0",
+        "intentic-sandbox-rollback-x",
+        "intentic-sandbox-rollback-x:",
+        "intentic-sandbox-rollback-x/evil:1",
+        "--privileged",
+        "",
+    ] {
+        let planted = pin(image, "1.2.0")
+        assert reachable(planted, true) is .None
+        assert ways_back(keeping([planted]), { _ => true }).is_empty()
+        let beside = env_pin("${HERE}0123456789ab", "1.2.0", image)
+        assert pinned_environment(beside, beside.image, true, { _ => true }) is .None
+    }
+    // A build from a checkout, which an older record can name, is this machine's own.
+    assert reachable(pin("intentic-sandbox:dev", "0.0.0"), true) == .Some("intentic-sandbox:dev")
+}

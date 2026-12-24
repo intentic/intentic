@@ -108,7 +108,7 @@ const removeEngine = async (harness: Harness): Promise<void> => {
         await removeContainer(name);
     }
     await run(`docker`, [`volume`, `rm`, `-f`, `intentic-workspace-${slug}`, `intentic-history-${slug}`, `intentic-docker-${slug}`]);
-    // ic names a sandbox's network as its workspace volume (ic's sandbox/trash.rs `network`).
+    // ic names a sandbox's network as its workspace volume (ic's sandbox/trash.blood `network`).
     await run(`docker`, [`network`, `rm`, `intentic-workspace-${slug}`]);
 };
 

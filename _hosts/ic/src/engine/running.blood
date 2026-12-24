@@ -1,0 +1,302 @@
+/// The engine started, stopped, held and started over, and what it is doing now.
+///
+/// The hold is what keeps it down: while there is one, nothing that keeps it running (the desktop app, the machine
+/// agent's repairs, the sign-in start) brings it back until `ic engine start`.
+namespace ic.engine.running
+
+/// How long the engine has to end in order before it is ended anyway: each sandbox's own stop (30 seconds, its
+/// `--stop-timeout`) and dockerd's few after the last.
+pub const IN_ORDER_LIMIT: std.time.Duration = std.time.seconds(90)
+
+/// How long a distro that was ended is left before it is started again.
+const SETTLE: std.time.Duration = std.time.seconds(2)
+
+priv fn failed(e: ic_client.engine.Failed) -> ic.Fail { ic.Fail { said: e.why.clone() } }
+
+/// This account's record of the engine, or the refusal of a verb that needs one.
+pub fn installed_record() -> ic_client.engine.EngineRecord needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic_client.engine.EngineRecord.load() ?? fail ic.Fail { said: "the intentic engine is not installed on this device." }
+}
+
+pub fn hold(kind: ic_client.engine.HoldKind, why: str) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    try { ic_client.engine.hold(kind, why)? } catch { e => fail failed(e) }
+}
+
+pub fn status() -> ic.engine.Status needs { ic.Device } {
+    let record = ic_client.engine.EngineRecord.load()
+    let hold = ic_client.engine.hold_kind()
+    let status = ic.engine.Status {
+        distro: ic.engine.distro.name(),
+        held: hold is .Some(_),
+        hold,
+    }
+    status.installed = ic.engine.wsl.distro_installed(status.distro)
+    let .Some(engine) = record else { return status }
+    status.version = .Some(engine.version.clone())
+    status.active = engine.is_active()
+    status.running = engine.is_ours() && ic.engine.keeper.answers(engine)
+    if status.running {
+        let notes = notes_of(status.distro)
+        status.network = notes.network.clone()
+        status.disk_read_only = notes.disk_read_only
+        // A keeper that says nothing of it runs dockerd, the only one it knew.
+        status.daemon = .Some((notes.daemon ?? .Dockerd).id())
+    }
+    if engine.pipe is .Some(pipe) && docker_host.engine_pipe.path_of(pipe) is .Some(path) {
+        if docker_host.engine_pipe.Pipes.present(path) { status.pipe = .Some(pipe.clone()) }
+    }
+    status.mode = .Some(ic.engine.sign_in.mode())
+    status
+}
+
+/// What the keeper wrote about its daemon, the network that runs in, and a disk that can only be read.
+pub fn notes_of(distro: str) -> ic.engine.in_order.KeeperNotes needs { bounded.Programs, std.sys.Clock } {
+    let files = [
+        "cat", "/run/intentic-engine/network", "/run/intentic-engine/read-only", "/run/intentic-engine/daemon",
+    ]
+    // `cat` ends with 1 when one of the files is missing, which the second almost always is.
+    let asked = try ic.engine.distro.run(distro, files, std.time.seconds(15))
+    if asked is .Ok(ran) { ic.engine.in_order.keeper_notes(ran.stdout) } else { ic.engine.in_order.KeeperNotes {} }
+}
+
+/// Starts it and waits until it answers. `quiet` for a start nobody asked for in words.
+pub fn start(quiet: bool) needs { ic.Device } fails { ic.Fail } {
+    let record = installed_record()?
+    if !record.is_ours() { fail ic.Fail { said: "this account's engine record is not intentic's." } }
+    // A start asked for is the end of any hold.
+    let _ = ic_client.engine.release()
+    ic.engine.sign_in.reconcile(record.distro)
+    if ic.engine.keeper.answers(record) {
+        ic_client.engine.forget_wedged()
+        serve_clients(mut record, quiet)
+        return
+    }
+    if !quiet { ic.ui.Screen.detail("starting the intentic engine") }
+    if ic.engine.background.start_over(ic_client.engine.wedged_at(), ic.util.now_ms()) {
+        if !quiet { ic.ui.Screen.detail("its keeper was stuck at the last start; ending the engine first") }
+        ic.engine.distro.terminate()?
+        std.sys.Clock.sleep(SETTLE)
+    }
+    if ic.engine.distro.forgotten_disk(record.distro) is .Some(disk) {
+        // Where WSL only failed to name it, this fails too, and the start says what is wrong.
+        if (try ic.engine.distro.take_back(record.distro, disk)) is .Err(problem) { ic.ui.Screen.note(problem.said) }
+    }
+    // Before anything below boots the distro, while its disk can still be changed.
+    if (try ic.engine.distro.keep_disk_dense(record.distro)) is .Err(problem) {
+        ic.ui.Screen.note("the engine's disk stays sparse for now (${problem.said}); starting it as it is.")
+    }
+    // An engine from an older ic is brought up to this one's docker as it starts: it is down already, so nothing that
+    // runs on it is interrupted for it. One that cannot be (offline) starts as it is, and is tried again next time.
+    if record.version != ic.engine.pins.ENGINE_VERSION {
+        if !quiet {
+            ic.ui.Screen.detail("updating the engine from ${record.version} to ${ic.engine.pins.ENGINE_VERSION} (docker ${ic.engine.pins.DOCKER_CLI_VERSION})")
+        }
+        let _ = try ic.engine.distro.terminate()
+        if (try ic.engine.updating.in_place(mut record)) is .Err(problem) {
+            ic.ui.Screen.note("the engine was not updated (${problem.said}); starting the docker it has.")
+        }
+    } else if ic.engine.engined.is_behind(record) {
+        if !quiet { ic.ui.Screen.detail("updating engined to ${ic.engine.pins.ENGINED_VERSION}") }
+        if (try ic.engine.engined.renew(mut record)) is .Err(problem) {
+            ic.ui.Screen.note("engined was not updated (${problem.said}); starting the one it has.")
+        }
+    }
+    let keeper = ic.engine.rootfs.keeper()
+    if (try ic.engine.distro.write(record.distro, ic.engine.keeper.PATH, keeper)) is .Err(problem) {
+        // The rootfs carries a keeper of its own: an older one, but one that runs.
+        ic.ui.Screen.note("could not refresh the engine's keeper (${problem.said}); starting the one it has.")
+    }
+    try { ic.engine.keeper.start(record, ic.engine.keeper.START_WAIT)? } catch {
+        e => {
+            if ic.engine.wsl_errors.broken_disk_attachment(e.said) {
+                fail ic.Fail { said: ic.engine.keeper.reattaching_message(e.said) }
+            }
+            fail e
+        },
+    }
+    ic_client.engine.forget_wedged()
+    serve_clients(mut record, quiet)
+}
+
+/// What an engine that answers is still to do for whoever uses it: its pipe served, and the distros it is the Docker of
+/// reached.
+priv fn serve_clients(mut record: ic_client.engine.EngineRecord, quiet: bool) needs { ic.Device } {
+    keep_relay(mut record, quiet)
+    ic.engine.wsl_integration.apply_all(record, quiet)
+}
+
+/// The engine's named pipe served by this ic's relay, and the record naming it; then every `docker` of this run pointed
+/// the way the record now says. A relay that will not run costs speed, never the start: clients reach the TLS endpoint
+/// without it.
+pub fn keep_relay(mut record: ic_client.engine.EngineRecord, quiet: bool) needs { ic.Device } {
+    if (try ic.engine.relay.ensure(mut record)) is .Err(problem) && !quiet {
+        ic.ui.Screen.note("the engine's named pipe is not up (${problem.said}); docker reaches it over TCP meanwhile.")
+    }
+    adopt(record)
+}
+
+/// Points this run's `docker` at the engine, when this account's sandboxes run on it.
+pub fn adopt(record: ic_client.engine.EngineRecord) needs { ic.docker.Route } {
+    if record.is_active() { ic.docker.Route.adopt(.Intentic { env: ic.engine.env_of(record) }) }
+}
+
+/// [[ic.engine.set_active]], where the engine runs.
+pub fn set_active(on: bool) needs { ic.docker.Route, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let record = installed_record()?
+    if !record.is_ours() { fail ic.Fail { said: "the intentic engine is not installed on this device." } }
+    record.active = on
+    try { record.save()? } catch { e => fail failed(e) }
+    if on { adopt(record) } else { ic.docker.Route.adopt(.Inherited) }
+}
+
+/// A start nobody asked for in words: the sign-in start (the Run key), and the desktop app's keeper. An engine nobody's
+/// sandboxes run on stays down rather than holding memory, one stopped on purpose stays stopped, and the background
+/// setting decides the rest. `app`: the desktop app asks, open on this PC, which is what `whenOpen` waits for and what
+/// lifts the hold its own quit left.
+pub fn start_in_background(app: bool) needs { ic.Device } fails { ic.Fail } {
+    let .Some(record) = ic_client.engine.EngineRecord.load() else { return }
+    // Wanted when this account's sandboxes run on it, or when a WSL distro uses it as its Docker, whichever engine the
+    // Windows side's sandboxes are on.
+    if !record.is_active() && !(record.is_ours() && record.wsl.len() > 0) { return }
+    match ic.engine.background.quiet_start(ic.engine.sign_in.mode(), ic_client.engine.hold_kind(), app) {
+        // A sign-in entry a mode no longer wants goes now, so it does not start this again at the next sign-in.
+        .Skip => ic.engine.sign_in.reconcile(record.distro),
+        .Start { lift_closed } => {
+            if lift_closed { let _ = ic_client.engine.release() }
+            start(true)?
+        },
+    }
+}
+
+/// The engine down at once, and held down.
+pub fn stop(why: str) needs { ic.Device } fails { ic.Fail } {
+    hold(.Stopped, why)?
+    ic.engine.relay.stop()
+    ic.engine.distro.terminate()?
+}
+
+/// [[stop]], with every container ended by dockerd first, for a stop somebody planned (`ic engine compact`).
+pub fn stop_in_order() needs { ic.Device } fails { ic.Fail } {
+    hold(.Stopped, "stopped by `ic engine compact`")?
+    ic.engine.relay.stop()
+    end_in_order()?
+}
+
+/// The distro stopped, every container in it ended by dockerd first. `wsl --terminate` on its own ends the distro's
+/// processes where they stand: a sandbox gets no SIGTERM, so its daemon writes nothing down and its next boot reads a
+/// crash. An engine that will not end in time is terminated as a plain stop does it.
+pub fn end_in_order() needs { ic.Device } fails { ic.Fail } {
+    let _ = try ic.engine.distro.shell(ic.engine.distro.name(), ic.engine.in_order.END_IN_ORDER, IN_ORDER_LIMIT)
+    ic.engine.distro.terminate()?
+}
+
+/// The engine down until the app's next start (`ic engine stop --until-app-opens`): what the app does as it quits in
+/// `whenOpen`, or when the person quitting chose to stop everything. The app's next `start --quiet --app` lifts it; the
+/// sign-in start and the agent's repairs leave it. A person's own stop or the `off` setting stays as it is.
+pub fn stop_until_app_opens() needs { ic.Device } fails { ic.Fail } {
+    let now = ic_client.engine.hold_kind()
+    if now == .Some(.Stopped) || now == .Some(.Off) { return }
+    hold(.Closed, "stopped as the Intentic app closed; its next start starts it again")?
+    ic.engine.relay.stop()
+    ic.engine.distro.terminate()?
+}
+
+/// `ic engine mode <mode>`: the setting written, then carried out. `off` stops the engine and holds it; `always` lifts
+/// any hold, puts back the sign-in start (switching it on again in Startup apps when the person had switched it off
+/// there) and starts the engine; `whenOpen` lifts any hold and starts nothing, since the app it waits for starts it.
+pub fn set_mode(mode: ic_client.engine.Mode) needs { ic.Device } fails { ic.Fail } {
+    try { ic_client.engine.save_mode(mode)? } catch { e => fail failed(e) }
+    let distro = ic.engine.distro.name()
+    match mode {
+        .Off => {
+            hold(.Off, "Intentic is set to Off on this computer (ic engine mode)")?
+            ic.engine.relay.stop()
+            ic.engine.sign_in.reconcile(distro)
+            ic.engine.distro.terminate()?
+        },
+        .WhenOpen => {
+            let _ = ic_client.engine.release()
+            ic.engine.sign_in.reconcile(distro)
+        },
+        .Always => {
+            let _ = ic_client.engine.release()
+            ic.engine.sign_in.switch_on(distro)
+            if ic_client.engine.EngineRecord.load() is .Some(record) && record.is_ours() { start(true)? }
+        },
+    }
+}
+
+/// The engine as its sandboxes need it once the desktop app is gone (`ic uninstall --keep-sandboxes`, which says that
+/// they keep running): started at sign-in by an entry of its own, and up again where the app took it down as it closed.
+/// `whenOpen` becomes `always`, since nothing is left to open. One the person stopped or set to `off` stays so.
+pub fn outlive_app() needs { ic.Device } fails { ic.Fail } {
+    let .Some(record) = ic_client.engine.EngineRecord.load() else { return }
+    match ic.engine.sign_in.mode() {
+        .Off => return,
+        .WhenOpen => try { ic_client.engine.save_mode(.Always)? } catch { e => fail failed(e) },
+        .Always => {},
+    }
+    ic.engine.sign_in.keep_ic()?
+    ic.engine.sign_in.without_app(record.distro)
+    start_in_background(true)?
+}
+
+/// Stop, then start. An engine that answers ends in order, its sandboxes told first; one that is up and does not answer
+/// is terminated, since nothing in it would hear the stop. One that would not end is started all the same: it may be
+/// half way down.
+pub fn restart() needs { ic.Device } fails { ic.Fail } {
+    let ended = try end_for_restart()
+    std.sys.Clock.sleep(SETTLE)
+    let started = try start(false)
+    ended?
+    started?
+}
+
+priv fn end_for_restart() needs { ic.Device } fails { ic.Fail } {
+    let record = ic_client.engine.EngineRecord.load()
+    if record is .Some(engine) && ic.engine.keeper.answers(engine) {
+        pause_sandboxes(engine, "`ic engine restart` starts the engine over; the sandbox starts again with it.")
+        end_in_order()?
+    } else {
+        ic.engine.distro.terminate()?
+    }
+}
+
+/// Every running sandbox told that the engine goes down on purpose and comes back. Best effort, and only on the engine
+/// ic's own docker reaches.
+pub fn pause_sandboxes(record: ic_client.engine.EngineRecord, reason: str) needs { ic.Device } {
+    if !record.is_active() { return }
+    let asked = try ic.engine.compact.running_sandboxes(.Intentic { env: ic.engine.env_of(record) })
+    if asked is .Ok(running) { ic.engine.compact.pause(running, reason) }
+}
+
+/// The normal restart first. Only the explicit `--wsl` option (`consent`) authorizes the machine-wide WSL shutdown
+/// needed to detach a VHDX that Windows could not read after its host drive filled.
+pub fn restart_with_wsl(consent: bool) needs { ic.Device } fails { ic.Fail } {
+    try { restart()? } catch {
+        problem => {
+            if !consent || !ic.engine.wsl_errors.needs_reattaching(problem.said) { fail problem }
+            reattach()?
+        },
+    }
+}
+
+priv fn reattach() needs { ic.Device } fails { ic.Fail } {
+    let drive = ic.checks.data_drive()
+    let room = ic.win.drive_room(drive)
+    let free: Option<u64> = if room is .Some(r) { .Some(r.available) } else { .None }
+    if !ic.engine.wsl_errors.enough_recovery_space(free) {
+        let has = if free is .Some(bytes) { "${bytes / (1024 * 1024 * 1024)} GiB" } else { "an unknown amount of space" }
+        fail ic.Fail {
+            said: "the intentic engine's disk cannot be read because Windows ran out of space under it / WSL still holds a broken attachment. The $drive drive has $has; free at least 5 GiB before `wsl --shutdown` can re-attach the disk. Docker Desktop and every other WSL distro restart too.",
+        }
+    }
+    ic.ui.Screen.note("running `wsl --shutdown` to re-attach the engine disk; Docker Desktop and every other WSL distro restart too.")
+    let ran = ic.engine.wsl.run_wsl(["--shutdown"], std.time.seconds(120))?
+    if !ran.success() {
+        let why = ic.engine.distro.words_of(ran)
+        fail ic.Fail { said: "`wsl --shutdown` could not re-attach the engine disk: $why" }
+    }
+    std.sys.Clock.sleep(std.time.seconds(3))
+    start(false)?
+}

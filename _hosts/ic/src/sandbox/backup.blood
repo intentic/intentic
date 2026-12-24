@@ -1,0 +1,316 @@
+/// BACKUPS THAT OUTLIVE DOCKER.
+///
+/// Everything a sandbox holds lives in two Docker volumes, and so does every other safety net: the workspace timeline,
+/// the conversion journal's pre-images, the parked container. Docker Desktop's "Purge data", a lost WSL disk image or a
+/// `docker system prune --volumes` takes all of them at once. `ic sandbox backup` copies the sandbox's /work and
+/// /history into a restic repository on this machine's own disk, outside Docker (`~/.intentic/backups/<slug>/repo`):
+/// incremental, deduplicated, and encrypted with a key kept apart from it (`~/.intentic/keys/backup-<slug>.key`), so the
+/// repository alone reveals nothing, secrets included, to whatever else reads or syncs that folder.
+///
+/// A backup is self-contained: each snapshot also carries the sandbox's at-rest key and its definition, sealed under the
+/// backup password ([[ic.sandbox.backup_seal]]), so the repository and its key are all a restore on another machine, or
+/// into another sandbox, needs. The repository may live elsewhere: a folder or a restic URL saved per sandbox
+/// ([[ic.sandbox.backup_repo]]). And a backup goes into the repository it went into before or nowhere
+/// ([[ic.sandbox.backup_target]]).
+///
+/// Here: the verbs. `backup/take.blood` takes one, `backup/restic.blood` runs restic, `backup/scripts.blood` has its
+/// command lines, `backup/markers.blood` what is written down about the last one, and `backup/restore.blood` the way
+/// back.
+namespace ic.sandbox.backup
+
+/// A background run skips a sandbox whose last full backup is younger than this.
+const AUTO_EVERY_MS: u64 = 20 * 60 * 60 * 1000
+
+/// What `--repo default` says: back to this machine's own disk.
+const DEFAULT_REPO: str = "default"
+
+/// Whether a run is a person's or the machine agent's (`--auto`).
+@derive(Copy, Eq, Show)
+enum Who { Person, Unattended }
+
+/// The repository a run uses, and when it is not the saved one, why.
+@derive(Eq, Show)
+struct Chosen {
+    location: ic.sandbox.backup_repo.Location
+    fell_back: Option<str> = .None
+}
+
+/// A saved remote repository whose credential variables are missing from this run's environment would fail inside
+/// restic: a person is stopped and told which; an unattended run backs up to this machine's own disk (`local`) instead,
+/// and says so in its answer, since a daily run that fails quietly is a sandbox that silently stopped being backed up.
+fn location_for_run(
+    slug: str,
+    saved: Option<ic.sandbox.backup_repo.Location>,
+    missing: [str],
+    local: str,
+    who: Who,
+) -> Chosen fails { ic.Fail } {
+    let .Some(kept) = saved else { return Chosen { location: .Folder { path: local.clone() } } }
+    if missing.len() == 0 { return Chosen { location: kept.clone() } }
+    let lacking = "${kept.spelled()} needs ${std.text.join(missing.to_vec(), ", ")}, which this run's environment does not set"
+    if who is .Unattended {
+        let why = "$lacking, so this backup went to this machine's disk ($local) instead"
+        return Chosen { location: .Folder { path: local.clone() }, fell_back: .Some(why) }
+    }
+    fail ic.Fail { said: ic.ui.explain(
+        "Nothing was done: $slug's backup repository $lacking.",
+        .Some("ic keeps only the names of a repository's credentials, never their values."),
+        .Some("set them and run it again, or `ic sandbox backup $slug --repo default` to back up to this machine"),
+    ) }
+}
+
+/// [[location_for_run]] with what this machine has: the saved repository, and the credential names this process lacks.
+fn run_location(slug: str, who: Who) -> Chosen
+    needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let missing = ic.sandbox.backup_repo.missing_here(slug)
+    location_for_run(slug, ic.sandbox.backup_repo.saved(slug), missing, repo_dir(slug), who)?
+}
+
+/// Why a background backup should not run now, if it should not. `stopped_at` is when the sandbox's container last
+/// stopped, while it is stopped (`.None` while it runs, or for one never started): a sandbox that sleeps most of the day
+/// is still backed up once after each time it ran, and one that stays stopped is not read again every day for nothing.
+fn auto_skip(
+    last_full: Option<u64>,
+    now: u64,
+    disk_short: bool,
+    swapping: bool,
+    stopped_at: Option<u64>,
+) -> Option<str> {
+    if swapping { return .Some("a swap is in flight") }
+    if disk_short { return .Some("this machine is short of disk; `ic sandbox backup` by hand still takes one") }
+    let .Some(last) = last_full else { return .None }
+    if stopped_at is .Some(stopped) && last >= stopped {
+        return .Some("it has been stopped since its last backup, so nothing changed")
+    }
+    if now.saturating_sub(last) < AUTO_EVERY_MS { return .Some("a backup ran within the last day") }
+    .None
+}
+
+/// When the sandbox's container stopped, while it is stopped. `.None` while it runs, when there is no container, or when
+/// it never ran (docker's zero time), which all leave the daily rule alone.
+priv fn stopped_at(slug: str) -> Option<u64> needs { ic.docker.Cli } {
+    let state = ic.docker.inspect(ic.sandbox.container_of(slug), "{{.State.Running}}|{{.State.FinishedAt}}")?
+    let .Ok(halves) = try state.trim().split_once("|") else { return .None }
+    if halves.before == "true" { .None } else { ic.sandbox.fix.clock.rfc3339_ms(halves.after) }
+}
+
+/// What a run answers with, as a line for a program or as sentences.
+priv struct Telling {
+    slug: str
+    json: bool
+    /// The repository as it is shown.
+    repo: str
+    fell_back: Option<str>
+    adopted: Option<ic.sandbox.side.Adoption>
+}
+
+/// It took a backup.
+priv fn Telling.took(to: Telling, snapshot: str) needs { ic.ui.Screen } {
+    // A backup that went to this machine's disk instead of the saved repository is its own result, so the machine
+    // agent's log line carries the reason (it shows the reason of any result but "done").
+    let result = if to.fell_back is .Some(_) { "fell-back" } else { "done" }
+    if to.json {
+        to.answer(result, [("snapshot", ic.json.str(snapshot)), ("repo", ic.json.str(to.repo))], to.fell_back)
+        return
+    }
+    if to.adopted is .Some(adoption) { ic.ui.Screen.note("${to.slug}: ${adoption.sentence()}") }
+    if to.fell_back is .Some(why) { ic.ui.Screen.warn("${to.slug}'s saved repository $why.") }
+    ic.ui.Screen.done("Backed up ${to.slug} (snapshot $snapshot) to ${to.repo}.")
+    ic.ui.Screen.later([("see them", "ic sandbox backups ${to.slug}")])
+}
+
+/// It took none.
+priv fn Telling.passed(to: Telling, result: str, reason: str) needs { ic.ui.Screen } {
+    if to.json { to.answer(result, [], .Some(reason.clone())) } else {
+        ic.ui.Screen.quiet("No backup of ${to.slug} this time: $reason.")
+    }
+}
+
+/// The `--json` answer, one line the machine agent's daily backup reads.
+priv fn Telling.answer(to: Telling, result: str, move more: Vec<(str, std.json.Value)>, reason: Option<str>)
+    needs { ic.ui.Screen }
+{
+    more.append_move([("slug", ic.json.str(to.slug)), ("result", ic.json.str(result))])
+    if to.adopted is .Some(adoption) { more.push(("adopted", adoption.json())) }
+    if reason is .Some(why) { more.push(("reason", ic.json.str(why))) }
+    ic.ui.Screen.line(jsonx.encode(ic.json.object(move more)))
+}
+
+/// `ic sandbox backup [slug] [--repo <where>] [--auto] [--json]`. `--repo` is kept for the sandbox, and every later
+/// backup of it, the unattended ones included, goes there.
+pub fn run(slug: Option<str>, repo: Option<str>, auto: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slug = ic.sandbox.resolve_slug(slug, "ic sandbox backup")?
+    if repo is .Some(asked) { choose_repository(slug, asked, json)? }
+    let chosen = run_location(slug, if auto { .Unattended } else { .Person })?
+    // The daily backup of a sandbox is its own side's: the other side's machine agent backs it up into its own repo,
+    // for as long as it looks after it.
+    let unattended = if auto { ic.sandbox.side.unattended(slug) } else { ic.sandbox.side.Unattended.Ours }
+    let to = Telling {
+        slug: slug.clone(),
+        json,
+        repo: chosen.location.spelled(),
+        fell_back: chosen.fell_back.clone(),
+        adopted: if unattended is .Adopted { adoption } { .Some(adoption.clone()) } else { .None },
+    }
+    if unattended is .Theirs { side } {
+        to.passed("elsewhere", ic.sandbox.side.sentence(side))
+        return
+    }
+    // The keeper's own round is also its heartbeat, beside the one its fix sweep writes.
+    if auto && unattended is .Ours { ic.sandbox.side.beat(slug) }
+    let held = match move (ic.sandbox.lock.hold(slug, if auto { .Skip } else { .Block })?) {
+        .Some(lock) => lock,
+        .None => {
+            to.passed("skipped", "another ic run is working on it")
+            return
+        },
+    }
+    defer held.release()
+    if auto && waits(slug, chosen.location) is .Some(reason) {
+        to.passed("skipped", reason)
+        return
+    }
+    to.took(take(slug, if auto { "daily" } else { "manual" }, chosen.location)?)
+}
+
+/// Keeps the repository a person named as the sandbox's.
+priv fn choose_repository(slug: str, asked: str, json: bool)
+    needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let named: Option<ic.sandbox.backup_repo.Location> =
+        if ic.util.trimmed(asked) == DEFAULT_REPO { .None } else { .Some(ic.sandbox.backup_repo.parse(asked)?) }
+    if named is .Some(.Folder { path }) && !ic.files.is_dir(path) {
+        fail ic.Fail { said: ic.ui.explain(
+            "Nothing was changed: $path does not exist.",
+            .Some("ic never makes a backup folder outside its own: one that is missing is a drive or share that is not mounted, and making it would put the backups on this machine's own disk."),
+            .Some("mount the drive, make the folder on it, then run this again."),
+        ) }
+    }
+    ic.sandbox.backup_repo.save(slug, named)?
+    if !json { ic.ui.Screen.note("$slug's backups go to ${location_of(slug).spelled()} from now on.") }
+}
+
+/// Why this daily run waits for another day.
+priv fn waits(slug: str, location: ic.sandbox.backup_repo.Location) -> Option<str>
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Clock, std.sys.Fs }
+{
+    let last = last_full(slug, location)
+    let disk = ic.checks.check_disk()
+    let short = disk is .Warn { .. } || disk is .Fail { .. }
+    let swapping = if (try ic.record.read(slug)) is .Ok(record) {
+        record.swap is .Some(swap) && swap.phase is .Cutover
+    } else {
+        false
+    }
+    if auto_skip(last, ic.util.now_ms(), short, swapping, stopped_at(slug)) is .Some(why) { return .Some(why) }
+    // The repository's own disk, which Docker's is not always (a drive, the Windows drive under WSL's): a daily run that
+    // would leave it under its floor waits for room as one on a short Docker disk does.
+    short_of_room(location)
+}
+
+/// `ic sandbox backup-delete <slug> [--json]`: the backup this device keeps of a sandbox on its own disk deleted. Its
+/// key stays, since a backup onto a drive opens with it, and so does a repository saved elsewhere (`--repo`), which is
+/// not on this disk. The slug is taken as given: a sandbox removed from here may have left its backup behind.
+pub fn delete_here(slug: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    let repo = repo_dir(slug)
+    let bytes = ic.util.folder_bytes(repo) ?? 0
+    let had = ic.files.exists(repo)
+    if had && (try std.sys.Fs.remove_tree(repo)) is .Err(e) {
+        fail ic.Fail {
+            said: "$slug's backup in $repo was not deleted (${bounded.words(e.kind)}); part of it may be gone, so back it up again before relying on it.",
+        }
+    }
+    forget_file(.Some(held_path(slug)))
+    // The stamp of a backup into this folder goes with it, so a daily run takes a new one; one naming a saved repository
+    // elsewhere stays.
+    if last_full(slug, ours(slug)) is .Some(_) { forget_file(.Some(last_path(slug))) }
+    if json {
+        let result = if had { "deleted" } else { "none" }
+        ic.ui.Screen.line(jsonx.encode(ic.json.object([
+            ("slug", ic.json.str(slug)),
+            ("result", ic.json.str(result)),
+            ("bytes", ic.json.num(bytes)),
+        ])))
+    } else if had {
+        ic.ui.Screen.done("Deleted $slug's backup on this device, ${gigabytes(bytes)} GB given back. Its key stays, for any backup of it on a drive.")
+    } else {
+        ic.ui.Screen.quiet("$slug has no backup on this device's disk.")
+    }
+}
+
+/// A size in GB to one decimal.
+fn gigabytes(bytes: u64) -> str { std.text.fmt_f64_fixed_ties_even(bytes.to_f64() / 1e9, 1) }
+
+/// `ic sandbox backups [slug] [--json]`: the snapshots kept for this sandbox, read only.
+pub fn list(slug: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slug = ic.sandbox.resolve_slug(slug, "ic sandbox backups")?
+    let location = run_location(slug, .Person)?.location
+    // A folder says whether it is a repository; a remote one is asked, since it may hold backups this machine never
+    // stamped (another machine's, or ones taken before it was saved here).
+    if folder_gone(slug, location) is .Some(why) {
+        fail ic.Fail { said: ic.ui.explain(
+            "$slug's backups could not be read.",
+            .Some(why),
+            .Some("mount it, then run this again."),
+        ) }
+    }
+    let empty = location is .Folder { path } && !ic.files.exists(ic.files.join(path, "config"))
+    let repo = Repo { location: location.clone(), key: key_path(slug) }
+    if empty || !ic.files.is_file(repo.key) {
+        none_yet(slug, location, json)
+        return
+    }
+    let log = ic.logfile.Log.create_named("backup", "backups-$slug")?
+    defer log.close()
+    let ran = restic(slug, repo, [], "restic snapshots --json --host ${quoted(slug)}", .Yes, log)?
+    if ran.code == .Some(ic.sandbox.backup_target.NO_REPOSITORY) {
+        none_yet(slug, location, json)
+        return
+    }
+    if ran.code != .Some(0) {
+        fail ic.Fail { said: ic.ui.explain(
+            "$slug's backups could not be read.",
+            .Some("restic stopped. Its log is ${log.path}."),
+            .None,
+        ) }
+    }
+    let snapshots = ic.json.list(ic.json.parse(ran.stdout.trim()) ?? .Null, "")
+    if json {
+        let rows: Vec<std.json.Value> = [
+            ic.json.object([
+                ("id", field(snapshot, "/short_id")),
+                ("time", field(snapshot, "/time")),
+                ("tags", field(snapshot, "/tags")),
+            ])
+            for snapshot in snapshots
+        ]
+        ic.ui.Screen.line(jsonx.encode(ic.json.items(rows)))
+        return
+    }
+    ic.ui.Screen.report("intentic · $slug backups", .Some(location.spelled()))
+    if snapshots.len() == 0 { ic.ui.Screen.quiet("There are no snapshots yet.") }
+    let rows: Vec<ic.ui.Item> = []
+    for snapshot in snapshots {
+        let tags: Vec<str> = []
+        for tag in ic.json.list(snapshot, "/tags") { if tag.as_str() is .Some(text) { tags.push(text) } }
+        let taken = ic.json.text(snapshot, "/time") ?? "?"
+        rows.push(ic.ui.item(.Ok, ic.json.text(snapshot, "/short_id") ?? "?", "$taken  ${std.text.join(tags, ", ")}"))
+    }
+    ic.ui.Screen.items(rows)
+    ic.ui.Screen.later([("restore one", "ic sandbox backup-restore $slug --snapshot <id> --to <folder>")])
+}
+
+priv fn field(value: std.json.Value, path: str) -> std.json.Value {
+    if ic.json.find(value, path) is .Some(found) { found.to_owned() } else { .Null }
+}
+
+priv fn none_yet(slug: str, location: ic.sandbox.backup_repo.Location, json: bool) needs { ic.ui.Screen } {
+    if json { ic.ui.Screen.line("[]"); return }
+    ic.ui.Screen.quiet("$slug has no backups in ${location.spelled()} yet.")
+    ic.ui.Screen.later([("take one", "ic sandbox backup $slug")])
+}

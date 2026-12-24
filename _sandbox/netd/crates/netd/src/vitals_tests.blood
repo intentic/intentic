@@ -1,0 +1,249 @@
+namespace netd.vitals
+
+priv const MS: u64 = netd.span.MILLISECOND
+priv const SECOND: u64 = netd.span.SECOND
+
+priv const CPU: str = "some avg10=12.34 avg60=5.00 avg300=1.25 total=5007643\nfull avg10=99.00 avg60=0.00 avg300=0.00 total=1097926\n"
+
+test "node is starting until it first comes and restarting whenever it is down after" {
+    assert node_link(false, false) == .Starting
+    assert node_link(true, false) == .Up
+    assert node_link(true, true) == .Up
+    assert node_link(false, true) == .Restarting
+}
+
+test "lag is the last round trip or the outstanding wait, whichever is longer" {
+    let ping: Ping = Ping {}
+    assert ping.lag(.None, 0) == .None
+    // Before the first ping.
+    assert ping.lag(.Some(1), 0) == .None
+
+    ping.sent(1, 0)
+    // Only the wait so far.
+    assert ping.lag(.Some(1), 300 * MS) == .Some(300)
+    ping.replied(1, 40 * MS)
+    assert ping.lag(.Some(1), 5_000 * MS) == .Some(40)
+
+    ping.sent(1, 2_000 * MS)
+    // A fresh wait is shorter, and a longer one wins.
+    assert ping.lag(.Some(1), 2_010 * MS) == .Some(40)
+    assert ping.lag(.Some(1), 2_900 * MS) == .Some(900)
+    // Node is not up.
+    assert ping.lag(.None, 2_900 * MS) == .None
+    assert ping.lag(.Some(2), 3_000 * MS) == .None
+    ping.sent(2, 4_000 * MS)
+    assert ping.lag(.Some(2), 4_005 * MS) == .Some(5)
+    // A late reply on the old connection moves nothing.
+    ping.replied(1, 4_001 * MS)
+    assert ping.lag(.Some(2), 4_005 * MS) == .Some(5)
+}
+
+// The connection ended first: nothing measured, and the next Node's lag starts unknown.
+test "a ping whose connection ended measures nothing" {
+    provide { std.Log.Null } {
+        let heart: Heartbeat = Heartbeat.new()
+        heart.link(.Some(1))
+        assert heart.turn(0) == .Some(.Ping { connection: 1 })
+        heart.answered(1, 40 * MS)
+        assert heart.turn(2 * SECOND) == .Some(.Ping { connection: 1 })
+        heart.link(.None)
+        assert heart.ping.lag(.Some(1), 9 * SECOND) == .Some(40) && heart.due() is .None && heart.turn(9 * SECOND) is .None
+        heart.link(.Some(2))
+        assert heart.ping.lag(.Some(2), 9 * SECOND) == .None
+        // An answer to the old one still says nothing.
+        heart.answered(1, 9 * SECOND)
+        assert heart.turn(9 * SECOND) == .Some(.Ping { connection: 2 })
+        assert heart.ping.lag(.Some(2), 9 * SECOND + 5 * MS) == .Some(5)
+    }
+}
+
+test "a lag past u32 saturates" {
+    let ping: Ping = Ping {}
+    ping.sent(1, 0)
+    ping.replied(1, 0xffff_ffff * SECOND)
+    assert ping.lag(.Some(1), 0) == .Some(0xffff_ffff)
+}
+
+test "pressure is the some line's avg10" {
+    assert some_avg10(CPU) == .Some(12.34f32)
+    assert some_avg10("some avg10=0.00 avg60=0.00 avg300=0.00 total=0") == .Some(0.0f32)
+    for text in ["full avg10=3.00 avg60=0.00 avg300=0.00 total=0", "some avg60=1.00 total=0", "some avg10=NaN", "some avg10=inf", "some avg10=1e39", ""] { assert some_avg10(text) == .None }
+}
+
+test "pressure is read from the cgroup's three files or not at all" {
+    provide { std.sys.Host } {
+        let dir: str = netd.testing.scratch("vitals-psi")
+        netd.files.put("$dir/cpu.pressure", CPU)?
+        netd.files.put("$dir/memory.pressure", "some avg10=0.49 avg60=1.51 avg300=0.84 total=5186628\n")?
+        // io.pressure is missing.
+        assert pressure(dir) == .None
+        netd.files.put("$dir/io.pressure", "some avg10=100.00 avg60=1.09 avg300=0.57 total=9188501\n")?
+        assert pressure(dir) == .Some(browser_wire.Pressure { cpu: 12.34f32, memory: 0.49f32, io: 100.0f32 })
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+priv fn header(answer: netd.answer.Answer, name: str) -> str {
+    let .Some(value) = answer.headers.get(name) else { return "(none)" }
+    std.text.from_utf8_lossy(value)
+}
+
+test "a preflight names back the headers it was asked for" {
+    let asked: reactor.http1.Headers = reactor.http1.Headers.new()
+    assert !preflight(asked).headers.has("access-control-allow-headers")
+    asked.set("access-control-request-headers", "authorization, x-request-id")?
+    let answer: netd.answer.Answer = preflight(asked)
+    assert answer.status == 204 && answer.body.is_empty()
+    assert header(answer, "access-control-allow-headers") == "authorization, x-request-id"
+    assert header(answer, "access-control-allow-methods") == "GET, HEAD, OPTIONS"
+    assert header(answer, "access-control-max-age") == "7200"
+}
+
+test "the route answers any origin and lets nothing keep it" {
+    provide { std.sys.Host, std.Log.Null } {
+        let vitals: Vitals = Vitals.new("/nowhere", 0)
+        let request: reactor.http1.Headers = reactor.http1.Headers.new()
+        for (method, status) in [("GET", 200u16), ("HEAD", 200), ("OPTIONS", 204), ("POST", 405), ("get", 405)] {
+            let answer: netd.answer.Answer = vitals.respond(method, request, 65 * SECOND)
+            assert answer.status == status
+            assert header(answer, "cache-control") == "no-store" && header(answer, "access-control-allow-origin") == "*" && header(answer, "timing-allow-origin") == "*"
+            assert (header(answer, "allow") == "GET, HEAD, OPTIONS") == (status == 405)
+            if status == 200 {
+                assert header(answer, "content-type") == "application/json"
+                assert answer.body.to_str()? == "{\"node\":\"starting\",\"lagMs\":null,\"restarts\":0,\"uptimeS\":65,\"pressure\":null,\"tunnel\":{\"state\":\"off\",\"dropsLastHour\":0,\"quic\":false}}"
+            } else {
+                assert answer.body.is_empty()
+            }
+        }
+        assert serves("/system/vitals") && !serves("/system/vitals/") && !serves("/system")
+    }
+}
+
+// A booting Node, then a slow one, then a stuck one, against a limit of two seconds.
+test "only a ping unanswered for the limit calls node stuck" {
+    provide { std.Log.Null } {
+        let limit: u64 = 2 * SECOND
+        let heart: Heartbeat = Heartbeat.new()
+        heart.stuck_after = limit
+        // Still booting: it has not said hello, so nothing is asked and nothing is timed.
+        assert heart.due() is .None && heart.turn(100 * SECOND) is .None
+        heart.link(.Some(1))
+        assert heart.turn(100 * SECOND) == .Some(.Ping { connection: 1 })
+        // A quarter of the limit to answer is lag, not a hang.
+        assert heart.turn(100 * SECOND + limit / 4) is .None
+        assert heart.due() == .Some(102 * SECOND)
+        heart.answered(1, 100 * SECOND + limit / 4)
+        // The next one waits for its time.
+        assert heart.due() == .Some(102 * SECOND) && heart.turn(101 * SECOND) is .None
+        assert heart.turn(103 * SECOND) == .Some(.Ping { connection: 1 })
+        // It goes unanswered: the verdict comes once the limit has passed, not before, and dates the silence from the ping.
+        assert heart.turn(103 * SECOND + limit - 1) is .None
+        assert heart.turn(103 * SECOND + limit) == .Some(.Stuck { verdict: Verdict { kind: .Stuck, since: 103 * SECOND } })
+        // Said once, and the ping still waits for its connection to end.
+        assert heart.due() is .None && heart.turn(200 * SECOND) is .None
+        assert heart.ping.lag(.Some(1), 200 * SECOND) == .Some(97_000)
+        heart.link(.None)
+        heart.link(.Some(2))
+        assert heart.turn(200 * SECOND) == .Some(.Ping { connection: 2 })
+    }
+}
+
+// One that answers after it was called stuck is asked again, and may be called stuck again.
+test "a ping answered late starts the heartbeat afresh" {
+    provide { std.Log.Null } {
+        let heart: Heartbeat = Heartbeat.new()
+        heart.link(.Some(1))
+        assert heart.turn(0) is .Some(.Ping { .. })
+        assert heart.turn(STUCK_AFTER) is .Some(.Stuck { .. })
+        heart.answered(1, STUCK_AFTER + SECOND)
+        assert heart.turn(STUCK_AFTER + SECOND) is .Some(.Ping { .. })
+        assert heart.turn(2 * STUCK_AFTER + SECOND) is .Some(.Stuck { .. })
+    }
+}
+
+// A Node that never says hello is called stuck once the deadline passes. The next one, which does, is left alone.
+test "a node silent past its first hello deadline is called stuck" {
+    provide { std.Log.Null } {
+        let limit: u64 = 500 * MS
+        let heart: Heartbeat = Heartbeat.new()
+        heart.hello_within = limit
+        heart.node(.Some(41), 10 * SECOND)
+        assert heart.due() == .Some(10 * SECOND + limit) && heart.turn(10 * SECOND + limit - 1) is .None
+        assert heart.turn(10 * SECOND + limit) == .Some(.Stuck { verdict: Verdict { kind: .NoHello, since: 10 * SECOND } })
+        assert heart.turn(11 * SECOND) is .None && heart.due() is .None
+
+        heart.node(.None, 12 * SECOND)
+        heart.node(.Some(42), 13 * SECOND)
+        heart.link(.Some(2))
+        heart.answered(2, 13 * SECOND)
+        assert heart.turn(13 * SECOND + 3 * limit) is .Some(.Ping { .. })
+
+        // The connection of the Node before is not known to be gone yet: it is no hello of the next one's.
+        heart.answered(2, 15 * SECOND)
+        heart.node(.None, 15 * SECOND)
+        heart.node(.Some(43), 15 * SECOND)
+        heart.link(.Some(2))
+        heart.link(.None)
+        assert heart.turn(15 * SECOND + limit) == .Some(.Stuck { verdict: Verdict { kind: .NoHello, since: 15 * SECOND } })
+        // A Node that ended before its deadline is not missed.
+        heart.node(.Some(44), 20 * SECOND)
+        heart.node(.None, 20 * SECOND)
+        assert heart.due() is .None && heart.turn(30 * SECOND) is .None
+    }
+}
+
+// As the program does it: what is news goes to the file.
+priv fn keep(mut vitals: Vitals, path: str, now: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if vitals.news(now) is .Some(text) { put_down(path, text)? }
+}
+
+priv fn written(path: str) -> browser_wire.SandboxVitals needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, jsonx.Bad } {
+    let text: str = std.sys.Fs.read_text(path)?
+    std.sys.Fs.remove(path)?
+    jsonx.decode<browser_wire.SandboxVitals>(text)?
+}
+
+// The file a host reads when it cannot reach the address: written at once, and again on each restart, with the count the route would
+// answer. The count is a window that empties as it ages: the file is written again the moment its oldest restart leaves, and on a
+// change of the tunnel's standing.
+test "the vitals are written down and written again on every change" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("vitals-file")
+        let path: str = "$dir/vitals.json"
+        let start: u64 = 5000 * SECOND
+        let vitals: Vitals = Vitals.new(dir, start)
+        keep(mut vitals, path, start)?
+        let first: browser_wire.SandboxVitals = written(path)?
+        assert first.node == .Starting && first.restarts == 0 && vitals.due() is .None
+        // Nothing changed, nothing is written.
+        keep(mut vitals, path, start + SECOND)?
+        assert !std.sys.Fs.exists(path)?
+
+        for i in 0u64..3 { vitals.restarted(start + i * SECOND) }
+        keep(mut vitals, path, start + 3 * SECOND)?
+        let looping: browser_wire.SandboxVitals = written(path)?
+        assert looping.node == .Restarting && looping.restarts == 3 && looping.uptime_s == 3
+        assert !std.sys.Fs.exists("$path.partial")?
+
+        let .Some(ages) = vitals.due() else { assert false; return }
+        assert ages == start + netd.supervise.RESTART_WINDOW + MS
+        keep(mut vitals, path, ages - 1)?
+        assert !std.sys.Fs.exists(path)?
+        keep(mut vitals, path, ages)?
+        assert written(path)?.restarts == 2
+
+        vitals.tunnel.configure(true)
+        keep(mut vitals, path, ages)?
+        assert written(path)?.tunnel is .Some(tunnel) && tunnel.state == .Dialling
+        vitals.link(.Some(1))
+        keep(mut vitals, path, ages)?
+        assert written(path)?.node == .Up
+        vitals.link(.None)
+        keep(mut vitals, path, ages)?
+        assert written(path)?.node == .Restarting
+        std.sys.Fs.remove_tree(dir)?
+        // A directory that is gone is said so.
+        vitals.restarted(ages)
+        assert (try keep(mut vitals, path, ages)) is .Err(_)
+    }
+}

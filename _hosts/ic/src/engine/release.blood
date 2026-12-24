@@ -1,0 +1,85 @@
+/// What a file off this ic's own GitHub release is checked against before the engine runs it: the release's SHA256SUMS,
+/// believed once SHA256SUMS.sig is the release key's signature over it for this version. The machine agent checks its
+/// own updates, and the ic it fetches, the same way (_devices/machine/src/release/release-signature.ts).
+namespace ic.engine.release
+
+/// The desktop updater's minisign key, exactly as `plugins.updater.pubkey` in tauri.conf.json spells it (a test holds
+/// them equal).
+const RELEASE_KEY: str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYzODRDRTZGODg4RkY5NkEKUldScStZK0liODZFODh5UWRTdmhLaCsyK09PS3dlV25XUUdQa0hiY1lUR2NGSGI3Smxaby9zRzYK"
+
+const TRUSTED: str = "trusted comment: "
+
+/// The SHA-256 the signed `sums` of release `version` list for `name`. A failure says why they are not to be believed.
+pub fn digest_of(name: str, sums: str, signature: str, version: str) -> str needs { awslc.Native } fails { ic.Fail } {
+    try { signed(sums, signature, RELEASE_KEY, version)? } catch {
+        why => fail ic.Fail { said: "the SHA256SUMS of v$version is not signed by the release key: ${why.said}" },
+    }
+    listed(sums, name) ?? fail ic.Fail { said: "v$version publishes no $name" }
+}
+
+/// What `sums` say of `name`, in lower case.
+fn listed(sums: str, name: str) -> Option<str> {
+    for line in sums.lines() {
+        let words = line.split_whitespace()
+        if words.len() != 2 || words[0].len() != 64 { continue }
+        let file = (try words[1].strip_prefix("*")).ok() ?? words[1].clone()
+        if ((try file.strip_prefix("./")).ok() ?? file) == name { return .Some(words[0].ascii_lower_str()) }
+    }
+    .None
+}
+
+/// Fails unless `signature` is `key`'s over `sums` as release `version`'s. The version in the signed comment is what
+/// stops an older release's sums from answering for a newer one.
+fn signed(sums: str, signature: str, key: str, version: str) needs { awslc.Native } fails { ic.Fail } {
+    let key_lines = lines_of(key)
+    let held: Option<Vec<u8>> = if key_lines.len() > 1 { bytes_of(key_lines[1], 42) } else { .None }
+    let public = held ?? fail ic.Fail { said: "the release key built into this ic does not read" }
+    let written = lines_of(signature)
+    if written.len() < 4 { fail not_a_signature() }
+    let over_file = bytes_of(written[1], 74) ?? fail not_a_signature()
+    let over_comment = bytes_of(written[3], 64) ?? fail not_a_signature()
+    let comment = try { written[2].strip_prefix(TRUSTED)? } catch { _ => fail not_a_signature() }
+    // `ED`, over the file's BLAKE2b-512: the only one Tauri's signer, which signs every release, makes.
+    if over_file[..2] != b"ED" { fail ic.Fail { said: "it is not a prehashed Ed25519 signature" } }
+    if over_file[2..10] != public[2..10] { fail ic.Fail { said: "another key signed it" } }
+    if !verifies(public[10..], awslc.blake2b512(std.bytes.of_str(sums)), over_file[10..]) {
+        fail ic.Fail { said: "the signature does not match the file" }
+    }
+    let commented = over_file[10..].to_vec()
+    commented.push_bytes(std.bytes.of_str(comment))
+    if !verifies(public[10..], commented, over_comment) {
+        fail ic.Fail { said: "the signature over its comment does not match" }
+    }
+    let file = field(comment, "file")
+    if file != "SHA256SUMS" { fail ic.Fail { said: "it is for $file, not SHA256SUMS" } }
+    let release = field(comment, "version")
+    if release != version { fail ic.Fail { said: "it is for release $release" } }
+}
+
+priv fn verifies(public: [u8], message: [u8], signature: [u8]) -> bool needs { awslc.Native } {
+    // allow(crypto-primitives): minisign's Ed25519 is the key every release is signed with; a release's second, post-quantum signature is checked by the machine agent, which brings this ic
+    awslc.ed25519_verify(public, message, signature)
+}
+
+priv fn not_a_signature() -> ic.Fail { ic.Fail { said: "it is not a minisign signature" } }
+
+/// What the signed comment says under `name`: tab-separated `name:value`s.
+priv fn field(comment: str, name: str) -> str {
+    for part in comment.split("\t") {
+        if (try part.strip_prefix("$name:")) is .Ok(value) { return value.clone() }
+    }
+    "nothing it names"
+}
+
+/// A line of base64 that holds exactly `len` bytes.
+priv fn bytes_of(line: str, len: u64) -> Option<Vec<u8>> {
+    let raw: Option<Vec<u8>> = try std.enc.base64_decode_vec(line, .Standard)
+    if raw is .Some(bytes) && bytes.len() == len { .Some(bytes) } else { .None }
+}
+
+/// A minisign file's lines. Tauri keeps the whole file in base64, minisign keeps it as text.
+priv fn lines_of(file: str) -> Vec<str> {
+    let raw: Option<Vec<u8>> = try std.enc.base64_decode_vec(file.trim(), .Standard)
+    let text = if raw is .Some(bytes) { (try std.bytes.to_str(bytes)).ok() ?? file.trim() } else { file.trim() }
+    [line.trim().clone() for line in text.trim().lines()]
+}

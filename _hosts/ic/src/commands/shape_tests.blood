@@ -1,0 +1,125 @@
+namespace ic.commands
+
+/// `reshape` changes a container's PRIVILEGES, so its surface is held tighter than the swaps': the slug is never
+/// inferred.
+test "reshape names its sandbox and parses each ask" {
+    provide { std.sys.Env.Test } {
+        // A bare reshape PARSES: it applies the share saved for the next restart, and the verb refuses it when nothing
+        // is saved (that check needs the host, not the argv).
+        assert verb("reshape abc123") == .Some(.Reshape {
+            slug: "abc123",
+            memory: .None,
+            cpus: .None,
+            privileged: .None,
+            gpus: .None,
+            swap: .None,
+            later: false,
+            forget: false,
+            skip_preflight: false,
+            no_resume: false,
+        })
+        assert verb("reshape abc123 --memory 12g --cpus 4 --privileged on --gpus off --swap default") == .Some(.Reshape {
+            slug: "abc123",
+            memory: .Some("12g"),
+            cpus: .Some("4"),
+            privileged: .Some(true),
+            gpus: .Some(false),
+            swap: .Some("default"),
+            later: false,
+            forget: false,
+            skip_preflight: false,
+            no_resume: false,
+        })
+        // One ask is enough, and an untouched switch stays unsaid rather than defaulting to either state.
+        assert verb("reshape abc123 --memory default") is .Some(.Reshape { privileged: .None, gpus: .None, .. })
+        // A switch needs its word: a bare `--privileged` must not be read as "on".
+        assert accepted([
+            "sandbox reshape",
+            "sandbox reshape abc123 --privileged",
+            "sandbox reshape abc123 --privileged yes",
+        ]) == ""
+    }
+}
+
+/// `--later` saves an ask for the next restart, so it needs one; `--forget` drops what is saved, so it takes none.
+test "reshape later needs an ask and forget refuses one" {
+    provide { std.sys.Env.Test } {
+        assert verb("reshape abc123 --memory 20g --later")
+            is .Some(.Reshape { memory: .Some(_), later: true, forget: false, .. })
+        assert verb("reshape abc123 --forget") is .Some(.Reshape { forget: true, later: false, .. })
+        assert accepted([
+            "sandbox reshape abc123 --later",
+            "sandbox reshape abc123 --forget --cpus 4",
+            "sandbox reshape abc123 --forget --later",
+        ]) == ""
+    }
+}
+
+/// `shape` is the one verb that sets a shape: it always says when, or that it forgets.
+test "shape says when or forgets and never both" {
+    provide { std.sys.Env.Test } {
+        let whole = "shape abc123 --memory 20g --cpus default --privileged off --gpus on --swap 4g --when next-restart"
+        assert verb(whole) == .Some(.Shape {
+            slug: "abc123",
+            set: [],
+            memory: .Some("20g"),
+            cpus: .Some("default"),
+            privileged: .Some(false),
+            gpus: .Some(true),
+            swap: .Some("4g"),
+            when: .Some(.NextRestart),
+            forget: false,
+            skip_preflight: false,
+            no_resume: false,
+        })
+        assert verb("shape abc123 --cpus 4 --when now") is .Some(.Shape { when: .Some(.Now), .. })
+        assert verb("shape abc123 --forget") is .Some(.Shape { forget: true, when: .None, .. })
+        assert accepted([
+            // Saying nothing about when is refused: a shape that silently restarted, or silently didn't, is the bug.
+            "sandbox shape abc123 --cpus 4",
+            // A when with nothing to set is refused; `restart` is the verb that applies what is saved.
+            "sandbox shape abc123 --when now",
+            "sandbox shape abc123 --when later",
+            "sandbox shape abc123 --forget --cpus 4",
+            "sandbox shape abc123 --forget --when now",
+            "sandbox shape abc123 --forget --skip-preflight",
+            // Always named, like reshape: this changes a container's privileges.
+            "sandbox shape --forget",
+        ]) == ""
+    }
+}
+
+/// What every program sends: the contract's own shape as `--set` pairs and its own `when` (the argv the sandbox
+/// contract's `icShapeArgs` builds, asserted in its ic-shape-args.test.ts).
+test "shape takes the contracts own object and word for when" {
+    provide { std.sys.Env.Test } {
+        let line = "shape work --set memoryGib=20 --set cpus=null --set privileged=false --set gpu=true --when nextRestart"
+        let .Some(.Shape { set, when, .. }) = verb(line) else { return assert false }
+        assert when == .Some(.NextRestart)
+        let ask = ic.shape.Ask.from_fields(set)?
+        assert ask == ic.shape.Ask {
+            memory: .Some("20g"),
+            cpus: .Some(""),
+            privileged: .Some(false),
+            gpus: .Some(true),
+            swap: .None,
+        }
+        // One spelling per call: the pairs and the older flags never mix.
+        assert accepted([
+            "sandbox shape work --set cpus=4 --swap 4g --when now",
+            "sandbox shape work --set cpus=4 --memory 12g --when now",
+            "sandbox shape work --set cpus=4 --forget",
+        ]) == ""
+    }
+}
+
+/// The machine agent hands over the other computer's key as a word of its own, and one key in 64 begins with a dash.
+test "a move takes a key that begins with a dash" {
+    provide { std.sys.Env.Test } {
+        for key in ["-abc", "--plan-only", "-h_1", "abc"] {
+            assert verb("move-out abc123 --move m1 --peer $key --listen") is .Some(.MoveOut { peer: .Some(given), listen: true, .. })
+                && given == key
+            assert verb("move-in abc123 --move m1 --peer $key") is .Some(.MoveIn { peer: .Some(given), .. }) && given == key
+        }
+    }
+}

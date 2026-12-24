@@ -1,0 +1,82 @@
+/// What the change feed reads off the disk besides notices.
+namespace netd.feed.files
+
+/// More than a file of ignore rules, or of git's settings, ever holds.
+const RULES_MOST: u64 = 16 * 1024 * 1024
+
+pub enum Contents {
+    Missing
+    /// Too long, no plain file, or the system would not have it read.
+    Unreadable
+    Held { bytes: std.bytes.Bytes }
+}
+
+/// A file of at most `most` bytes. Whatever stands in its place is left alone: opening a pipe would wait for somebody to write.
+pub fn contents(path: [u8], most: u64) -> Contents needs { std.sys.Fs } {
+    try {
+        let fd: std.os.Fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_bytes(path), .ReadNonBlock, 0)?
+        defer { let _ = try std.sys.Fs.close(move fd) }
+        let at: std.sys.Stat = std.sys.Fs.stat_fd(fd)?
+        if !(at.kind is .File) || at.len > most { return .Unreadable }
+        let held: std.bytes.Bytes = std.bytes.Bytes.with_capacity(at.len)
+        while held.len() < most { if std.sys.Fs.read_some_max(fd, mut held, most - held.len())? == 0 { break } }
+        .Held { bytes: held }
+    } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound | .NotDir { .Missing } else { .Unreadable },
+    }
+}
+
+/// The same for a file of rules, where nothing is as good as a file that is not there.
+pub fn rules(path: [u8]) -> netd.feed.ignores.Rules needs { std.sys.Fs } {
+    match contents(path, RULES_MOST) {
+        .Held { bytes } => netd.feed.ignores.Rules.parse(bytes.view_of()),
+        _ => netd.feed.ignores.Rules.parse(""),
+    }
+}
+
+/// Whether anything stands at `path`, links followed.
+pub fn stands(path: [u8]) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_bytes(path))).ok() is .Some(_) }
+
+/// Whether a directory does, and no link to one.
+pub fn is_directory(path: [u8]) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.stat_os(std.path.OsPath.from_bytes(path))).ok() is .Some(at) { at.kind is .Dir } else { false }
+}
+
+/// What a directory holds as far as the feed cares.
+pub struct Listing {
+    /// The directories in it but `.git`, links left out.
+    pub directories: Vec<Vec<u8>>
+    /// Whether it is a repository's own.
+    pub has_git: bool = false
+    pub has_rules: bool = false
+}
+
+/// `path` as it stands now. `-errno` as `std.os.Errno` where it cannot be listed.
+pub fn list(path: [u8]) -> Listing needs { netd.native.Native } fails { std.os.Errno } {
+    let room: Vec<u8> = Vec.zeroed_u8(4096)
+    loop {
+        let took: i64 = netd.native.Native.folders(path, mut room[..])
+        if took < 0 { fail std.os.Errno { code: (0 - took).to_i32() } }
+        if took.to_u64() <= room.len() { return listing(room[..took.to_u64()]) }
+        // It may have grown meanwhile.
+        room = Vec.zeroed_u8(took.to_u64() + 4096)
+    }
+}
+
+priv fn listing(entries: [u8]) -> Listing {
+    let found: Listing = Listing { directories: [] }
+    let at: u64 = 0
+    while at < entries.len() {
+        let length: u64 = entries[at + 1..].find_byte_opt(0) ?? break
+        let name: [u8] = entries[at + 1..at + 1 + length]
+        if std.slice.eq(name, ".git") {
+            found.has_git = true
+        } else if entries[at] == 'd' {
+            found.directories.push(name.to_vec())
+        } else {
+            found.has_rules = true
+        }
+        at += length + 2
+    }
+    found
+}

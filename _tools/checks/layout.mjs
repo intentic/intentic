@@ -160,6 +160,7 @@ const TOLERATED_TWINS = new Map([
         "_sandbox/sandbox/src: roles/rules",
         "both are the product's own words: roles (what a conversation wears, the `roles` wire group, personas until 2026-11-18) and rules (the settings' rules a turn runs under); neither has a truer name",
     ],
+    ["_shared/reactor/src: http1/http2", "the two versions of HTTP, each under the name the protocol has"],
 ]);
 const oneApart = (a, b) => {
     if (a.length === b.length) {

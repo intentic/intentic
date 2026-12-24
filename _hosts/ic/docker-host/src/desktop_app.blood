@@ -1,0 +1,178 @@
+/// Where Docker Desktop for Windows is installed: one discovery, in two depths.
+///
+/// Program Files is only the default. The installer takes a folder of its own, newer builds install per user under
+/// `LOCALAPPDATA`, and a PC whose Docker was put somewhere else still has to be found rather than told it has no Docker
+/// to start. [[LOCATE]] asks every way an install can answer (the registry, the uninstall entry, the CLI on PATH, the
+/// Start-menu shortcuts) and costs a PowerShell start, so it is run where a flow asks once: ic's probe of the PC, its
+/// repairs, the desktop app's start, and any lookup from inside WSL. [[default_installs]] is its first list, the
+/// folders an install lands in by default, which a plain file check answers in microseconds: what a path that runs on
+/// every `docker` spawn can afford.
+///
+/// Paths are cut by `\` here, never by the running system's own rules, because a Windows path is also read on Linux:
+/// inside WSL, and by the tests. They are translated for WSL ([[wsl_path]]) rather than assumed to sit at `/mnt/c`.
+namespace docker_host.desktop_app
+
+/// The launcher's file name.
+pub const EXE: str = "Docker Desktop.exe"
+
+/// The PowerShell that finds Docker Desktop: leaves its launcher's full path in `$dd` (empty when there is none) and
+/// the version its uninstall entry records in `$ddVer`. A fragment, so ic's probe of the PC embeds it and
+/// [[locate_script]] prints it. ASCII and PowerShell 5.1.
+pub const LOCATE: str = r#"
+$ddCandidates = @()
+foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA, (Join-Path $env:LOCALAPPDATA 'Programs'))) {
+  if ($base) { $ddCandidates += (Join-Path $base 'Docker\Docker\Docker Desktop.exe') }
+}
+# A per-user install (Docker Desktop 4.72+, the installer's default since 4.83, and what Intentic's setup installs).
+if ($env:LOCALAPPDATA) { $ddCandidates += (Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\Docker Desktop.exe') }
+foreach ($key in @('HKLM:\SOFTWARE\Docker Inc.\Docker\1.0', 'HKCU:\SOFTWARE\Docker Inc.\Docker\1.0')) {
+  $app = (Get-ItemProperty -Path $key -ErrorAction SilentlyContinue).AppPath
+  if ($app) { $ddCandidates += (Join-Path $app 'Docker Desktop.exe') }
+}
+$ddVer = ''
+foreach ($key in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Docker Desktop', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Docker Desktop')) {
+  $uninstall = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+  if ($uninstall) {
+    if (($ddVer -eq '') -and $uninstall.DisplayVersion) { $ddVer = [string]$uninstall.DisplayVersion }
+    if ($uninstall.InstallLocation) { $ddCandidates += (Join-Path $uninstall.InstallLocation 'Docker Desktop.exe') }
+    if ($uninstall.DisplayIcon) { $ddCandidates += ([string]$uninstall.DisplayIcon -replace ',-?\d+$', '').Trim('"') }
+  }
+}
+# The docker CLI ships inside the app: <app>\resources\bin\docker.exe, so a docker on PATH names its own app.
+$cli = Get-Command docker.exe -ErrorAction SilentlyContinue
+if ($cli -and $cli.Source) {
+  $ddCandidates += (Join-Path (Split-Path (Split-Path (Split-Path $cli.Source -Parent) -Parent) -Parent) 'Docker Desktop.exe')
+}
+# The shortcuts Docker's installer leaves, read for the app they point at.
+foreach ($lnk in @(
+  (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Docker Desktop.lnk'),
+  (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Docker Desktop.lnk'),
+  (Join-Path $env:PUBLIC 'Desktop\Docker Desktop.lnk'))) {
+  if (Test-Path $lnk) {
+    try { $ddCandidates += (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath } catch { }
+  }
+}
+$dd = ''
+foreach ($candidate in $ddCandidates) {
+  if (($dd -eq '') -and $candidate -and ($candidate -like '*Docker Desktop.exe') -and (Test-Path $candidate)) { $dd = $candidate }
+}
+"#
+
+/// [[LOCATE]] as a script of its own, printing the launcher's path (nothing when there is none). Read its output with
+/// [[located]].
+pub fn locate_script() -> str {
+    "$$ProgressPreference = 'SilentlyContinue'\n${LOCATE}\nWrite-Output $$dd\n"
+}
+
+/// The path [[locate_script]] printed, or `.None` when it found nothing. The last line naming the launcher, so a stray
+/// line a profile or a warning printed ahead of it is not taken for the answer.
+pub fn located(stdout: str) -> Option<str> {
+    let text = stdout.replace("\0", "")
+    let found: Option<str> = .None
+    for line in text.lines_views() {
+        let path = line.trim().trim_matches("\"")
+        if is_launcher(path) { found = .Some(path) }
+    }
+    found
+}
+
+/// Whether a Windows path names the launcher itself.
+priv fn is_launcher(path: str) -> bool {
+    let .Ok(cut) = try path.rfind("\\") else { return false }
+    cut > 0 && path[cut + 1..].eq_ignore_ascii_case(EXE)
+}
+
+/// Where a default install puts the launcher, in the order worth trying: [[LOCATE]]'s first list. Each base is the
+/// Windows variable of that name (`ProgramFiles`, `ProgramFiles(x86)`, `LOCALAPPDATA`); an unset or empty one is
+/// skipped.
+pub fn default_installs(
+    program_files: Option<str>,
+    program_files_x86: Option<str>,
+    local_app_data: Option<str>,
+) -> Vec<str> {
+    let local = (local_app_data ?? "").clone()
+    let bases: Vec<str> = [(program_files ?? "").clone(), (program_files_x86 ?? "").clone(), local.clone()]
+    if local.len() > 0 { bases.push("${cut_trailing(local)}\\Programs") }
+    let found = ["${cut_trailing(base)}\\Docker\\Docker\\${EXE}" for base in bases if base.len() > 0]
+    if local.len() > 0 { found.push("${cut_trailing(local)}\\Programs\\DockerDesktop\\${EXE}") }
+    found
+}
+
+priv fn cut_trailing(folder: str) -> str {
+    let end = folder.len()
+    while end > 0 && folder.byte(end - 1) == '\\' { end -= 1 }
+    folder[..end]
+}
+
+/// [[default_installs]] from this process's own environment. Empty off Windows, where none of the three is set.
+pub fn default_installs_here() -> Vec<str> needs { std.sys.Env } {
+    default_installs(
+        std.sys.Env.var("ProgramFiles"),
+        std.sys.Env.var("ProgramFiles(x86)"),
+        std.sys.Env.var("LOCALAPPDATA"),
+    )
+}
+
+/// The launcher beside the CLI that shipped inside it, `<app>\resources\bin\docker.exe`, which is how an install in a
+/// folder nobody guessed still gets found.
+pub fn app_beside_cli(cli: str) -> Option<str> {
+    let bin = "\\resources\\bin\\"
+    let .Ok(cut) = try cli.rfind(bin) else { return .None }
+    if !cli[cut + bin.len()..].eq_ignore_ascii_case("docker.exe") { return .None }
+    .Some("${cli[..cut]}\\${EXE}")
+}
+
+/// The folder of the CLI Docker Desktop ships inside itself, beside its launcher: `<app>\resources\bin`.
+pub fn cli_folder_beside(app: str) -> Option<str> {
+    if !is_launcher(app) { return .None }
+    app_folder(app).map { move folder => "${folder}\\resources\\bin" }
+}
+
+/// That CLI itself: `<app>\resources\bin\docker.exe`, the inverse of [[app_beside_cli]].
+pub fn cli_beside(app: str) -> Option<str> {
+    cli_folder_beside(app).map { move folder => "${folder}\\docker.exe" }
+}
+
+/// The folder the launcher sits in, where Docker Desktop's other tools (`DockerCli.exe`) live too.
+pub fn app_folder(app: str) -> Option<str> {
+    let .Ok(cut) = try app.rfind("\\") else { return .None }
+    if cut == 0 { .None } else { .Some(app[..cut].clone()) }
+}
+
+/// Where WSL mounts the Windows drives, from `/etc/wsl.conf`'s `[automount] root`; `/mnt/` when it says nothing.
+/// Always ends in `/`.
+pub fn wsl_mount_root(wsl_conf: str) -> str {
+    let section = ""
+    for full in wsl_conf.lines_views() {
+        let line = full[..full.find("#") ?? full.len()].trim_view()
+        if line.len() >= 2 && line.starts_with("[") && line.ends_with("]") {
+            section = line[1..line.len() - 1].trim().ascii_lower_str()
+            continue
+        }
+        if section != "automount" { continue }
+        let .Ok(equals) = try line.find("=") else { continue }
+        if !line[..equals].trim_view().eq_ignore_ascii_case("root") { continue }
+        let root = line[equals + 1..].trim().trim_matches("\"").trim_matches("'")
+        if root.len() > 0 { return "${cut_slashes(root)}/" }
+    }
+    "/mnt/"
+}
+
+priv fn cut_slashes(path: str) -> str {
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) == '/' { end -= 1 }
+    path[..end]
+}
+
+/// A Windows drive path as a WSL distro reaches it: `C:\Program Files\x` under `/mnt/` is `/mnt/c/Program Files/x`.
+/// `.None` for anything that is not on a drive letter (a UNC share, a relative path), which no mount spells.
+pub fn wsl_path(windows: str, mount_root: str) -> Option<str> {
+    if windows.len() < 2 || !std.text.is_ascii_alpha(windows.byte(0)) || windows.byte(1) != ':' { return .None }
+    let rest = windows[2..].clone().replace("\\", "/")
+    if rest.len() > 0 && !rest.starts_with("/") { return .None }
+    let start = 0
+    while start < rest.len() && rest.byte(start) == '/' { start += 1 }
+    let drive = std.text.from_scalar(std.text.ascii_lower(windows.byte(0)).to_u32())
+    let between = if start == rest.len() { "" } else { "/" }
+    .Some("${cut_slashes(mount_root)}/${drive}${between}${rest[start..]}")
+}

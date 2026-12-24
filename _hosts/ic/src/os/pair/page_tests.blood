@@ -1,0 +1,49 @@
+namespace ic.os.pair.page
+
+test "the page is one self contained form that escapes what it shows" {
+    let state = State { phase: .Failed, message: "the platform said <no>" }
+    state.push_log("error: \"code\" & co")
+    let html = drawn(state, .Some("That is not a <setup> code."))
+    for there in [
+        "<form method=\"post\" action=\"/pair\">", "<label for=\"code\">", "name=\"code\"", "the platform said &lt;no&gt;",
+        "error: &quot;code&quot; &amp; co", "That is not a &lt;setup&gt; code.",
+    ] {
+        assert html.contains(there)
+    }
+    // Nothing loaded from anywhere, nothing run.
+    for absent in ["http-equiv=\"refresh\"", " disabled", "<script", "src=", "<link"] { assert !html.contains(absent) }
+}
+
+test "while a code is tried the form rests and the page reloads" {
+    let html = drawn(State { phase: .Pairing }, .None)
+    assert html.contains("http-equiv=\"refresh\"") && html.contains("required disabled")
+    let done = drawn(State { phase: .Done }, .None)
+    assert !done.contains("http-equiv=\"refresh\"") && done.contains("Paired")
+}
+
+test "status answers the same state and keeps only the last lines" {
+    let state = State {}
+    for line in 0..20 { state.push_log("line $line") }
+    assert state.log.len() == LOG_LINES && state.log[0] == "line 8"
+    let said = status(state)
+    assert ic.json.text(said, "/phase") == .Some("waiting")
+    assert ic.json.text(said, "/message") == .Some("Waiting for a setup code.")
+    assert ic.json.list(said, "/log").len() == LOG_LINES
+}
+
+test "the first code wins and a failed one frees the attempt" {
+    let state = State {}
+    assert state.claim("FirstCode1", "the console") is .Accepted
+    assert state.claim("SecondCode", "this page") is .Busy
+    assert state.next == .Some("FirstCode1")
+    assert state.message.contains("the console")
+    state.next = .None
+    state.phase = .Failed
+    state.push_log("error: no")
+    assert state.claim("SecondCode", "this page") is .Accepted
+    assert state.next == .Some("SecondCode") && state.log.is_empty()
+    state.next = .None
+    state.phase = .Done
+    assert state.claim("ThirdCode1", "this page") is .Done
+    assert state.next is .None
+}

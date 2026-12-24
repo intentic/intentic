@@ -79,7 +79,7 @@ export type MediaOffer = z.infer<typeof MediaOfferSchema>;
 const TokenPayloadSchema = z.object({ ro: z.boolean().catch(false) });
 
 /**
- * Whether a media token opens a read-only socket, read off its payload (cast-core's token.rs: base64url JSON before the
+ * Whether a media token opens a read-only socket, read off its payload (cast-core's token.blood: base64url JSON before the
  * dot). Only a hint for when to dial again: castd checks the token, and its `hello` says what the socket is.
  */
 export const tokenReadOnly = (token: string): boolean => {

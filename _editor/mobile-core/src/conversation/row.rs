@@ -40,7 +40,8 @@ pub const PART_ARRIVAL: u32 = 5;
 pub const PART_DETAILS: u32 = 6;
 pub const PART_CARD: u32 = 7;
 pub const PART_NOTES: u32 = 8;
-/// A grouped block's members: `PART_MEMBERS + k` opens member k's words.
+/// A grouped block's members: `PART_MEMBERS + k` opens member k's words, however many there are, since a block has no
+/// calls.
 pub const PART_MEMBERS: u32 = 16;
 pub const PART_TOOLS: u32 = 32;
 

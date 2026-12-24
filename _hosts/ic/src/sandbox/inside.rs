@@ -98,10 +98,12 @@ pub fn parse(text: &str) -> Read {
     }
 }
 
-/// Docker's own words for a path the container does not hold. Pure.
+/// Docker's own words for a path the container does not hold. A docker that is off says "no such file" too, of the socket
+/// it was dialled at. Pure.
 pub fn absent(said: &str) -> bool {
     let lower = said.to_ascii_lowercase();
-    lower.contains("could not find the file") || lower.contains("no such file or directory")
+    lower.contains("could not find the file")
+        || (lower.contains("no such file or directory") && !lower.contains("dial unix"))
 }
 
 /// Write `body` at `path`, with every [`NOW`] in it (quoted, as a JSON string) replaced by the moment of writing: the
@@ -222,6 +224,9 @@ mod tests {
             "Cannot connect to the Docker daemon at unix:///var/run/docker.sock"
         ));
         assert!(!absent("Error: No such container: intentic-sandbox-x"));
+        assert!(!absent(
+            "failed to connect to the docker API at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: no such file or directory"
+        ));
         assert_eq!(
             parse("{\"at\": 5}\n"),
             Read::Found(serde_json::json!({"at": 5}))

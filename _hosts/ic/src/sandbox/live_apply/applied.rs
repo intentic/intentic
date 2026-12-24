@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
-use crate::docker;
+use crate::docker::{self, Asked};
 use crate::logfile::intentic_home;
-use crate::sandbox::{container_of, parked_of};
+use crate::sandbox::{container_of, copied, parked_of};
+use crate::util::{Fail, Result};
 
 /* WHAT A LIVE APPLY OR A LIVE UPDATE PUT INTO A CONTAINER, as ic remembers it.
 
@@ -81,9 +82,11 @@ pub fn parse(text: &str) -> Option<Applied> {
             _ => {}
         }
     }
+    // The copy on the volume is the sandbox's own to write, and these two go onto docker's command line.
+    let is_name = |text: &str| !text.is_empty() && !text.starts_with('-');
     (!applied.container.is_empty()
-        && !applied.image.is_empty()
-        && !applied.image_id.is_empty()
+        && is_name(&applied.image)
+        && is_name(&applied.image_id)
         && (applied.hash.is_some() || applied.base_id.is_some()))
     .then_some(applied)
 }
@@ -128,45 +131,74 @@ pub fn forget(slug: &str) {
     ]);
 }
 
-fn volume_copy(container: &str) -> Option<String> {
-    let dir = tempfile::tempdir().ok()?;
-    let dest = dir.path().join(VOLUME_NAME);
-    docker::cp_out(container, &format!("{VOLUME_DIR}/{VOLUME_NAME}"), &dest)
-        .is_none()
-        .then(|| std::fs::read_to_string(&dest).ok())
-        .flatten()
+/// The build put into this very container (the sandbox's container, or the one a swap parked), while it is still on this
+/// machine; None when it runs the image it was made from, which every container a recreate made since does. Refused where
+/// neither can be told, or a recreate would put the container back onto the older build.
+pub fn of_container(slug: &str, container: &str) -> Result<Option<Applied>> {
+    build_in(slug, container).map_err(|why| {
+        Fail(format!(
+            "{why}, so nothing was changed. Run it again once docker answers."
+        ))
+    })
 }
 
-/// What a live apply put into `container` (the sandbox's container, or the one a swap parked), when one did and its
-/// build is still on this machine; None for a container no apply touched, which is every container a recreate made
-/// since.
-pub fn of_container(slug: &str, container: &str) -> Option<Applied> {
-    let home = std::fs::read_to_string(path(slug))
-        .ok()
-        .and_then(|text| parse(&text));
-    let id = docker::inspect(container, "{{.Id}}")?;
-    let id = id.trim();
+/// [`of_container`] for a caller that has another way on: the failure is only the reason, without a full stop.
+pub fn build_in(slug: &str, container: &str) -> std::result::Result<Option<Applied>, String> {
+    let untold = |why: String| format!("ic could not tell which build {container} runs ({why})");
+    let Some(id) = docker::container_read(container, "{{.Id}}").map_err(untold)? else {
+        return Ok(None);
+    };
+    let holds = |text: &str| parse(text).filter(|applied| holds_for(applied, id.trim()));
+    let home = match std::fs::read_to_string(path(slug)) {
+        Ok(text) => holds(&text),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(untold(format!("{}: {err}", path(slug).display()))),
+    };
     let found = match home {
-        Some(applied) if holds_for(&applied, id) => Some(applied),
-        _ => volume_copy(container)
-            .and_then(|text| parse(&text))
-            .filter(|applied| holds_for(applied, id)),
-    }?;
-    docker::image_exists(&found.image_id).then_some(found)
+        Some(applied) => Some(applied),
+        None => copied::text(container, &format!("{VOLUME_DIR}/{VOLUME_NAME}"))
+            .map_err(|err| untold(err.0))?
+            .and_then(|text| holds(&text)),
+    };
+    let Some(applied) = found else {
+        return Ok(None);
+    };
+    Ok(on_machine(&applied.image_id)
+        .map_err(untold)?
+        .then_some(applied))
 }
 
-/// The builds live applies put into this sandbox's containers, by tag and by id, for what tidy keeps and what a build
-/// must not take with it (recreate.rs `keep_running_build`).
-pub fn kept(slug: &str) -> Vec<Applied> {
-    [container_of(slug), parked_of(slug)]
-        .iter()
-        .filter_map(|container| of_container(slug, container))
-        .collect()
+/// Whether docker holds the image `id`.
+fn on_machine(id: &str) -> std::result::Result<bool, String> {
+    match docker::ask(&["image", "inspect", id], docker::READ_LIMIT) {
+        Asked::Said(_) => Ok(true),
+        Asked::Refused(why) => {
+            let said = why.to_ascii_lowercase();
+            if said.contains("no such image") || said.contains("no such object") {
+                Ok(false)
+            } else {
+                Err(why)
+            }
+        }
+        Asked::Silent => Err("docker did not answer in time".to_string()),
+    }
+}
+
+/// The builds live applies put into this sandbox's containers, its own and one a swap parked: what tidy keeps, and what a
+/// build must not take with it (recreate.rs `keep_running_build`). Refused where they cannot be read: a tidy that took
+/// that for none would remove the image a container runs on.
+pub fn kept(slug: &str) -> Result<Vec<Applied>> {
+    let mut all = Vec::new();
+    for container in [container_of(slug), parked_of(slug)] {
+        all.extend(of_container(slug, &container)?);
+    }
+    Ok(all)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::{Reply, World};
 
     fn sample() -> Applied {
         Applied {
@@ -205,5 +237,56 @@ mod tests {
         assert!(holds_for(&sample(), "abc123"));
         assert!(!holds_for(&sample(), "def456"));
         assert!(!holds_for(&Applied::default(), ""));
+    }
+
+    #[test]
+    fn an_option_in_place_of_an_image_is_no_record() {
+        // The copy on the volume is the sandbox's to write, and these two go onto docker's command line.
+        assert_eq!(
+            parse("container=c\nhash=y\nimage=--privileged\nimage_id=z\n"),
+            None
+        );
+        assert_eq!(
+            parse("container=c\nhash=y\nimage=x\nimage_id=-v/:/host\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_docker_that_does_not_answer_is_a_reason_and_a_refusal_for_who_has_no_other_way_on() {
+        let world = World::new();
+        world.docker.refused("container inspect", "injected");
+        world.docker.refused("ps", "injected");
+        assert_eq!(
+            build_in("lab", "c").unwrap_err(),
+            "ic could not tell which build c runs (injected)"
+        );
+        assert_eq!(of_container("lab", "c").unwrap_err().0, "ic could not tell which build c runs (injected), so nothing was changed. Run it again once docker answers.");
+    }
+
+    #[test]
+    fn the_volumes_copy_is_believed_only_as_a_plain_file_about_this_very_container() {
+        let world = World::new();
+        let applied = Applied {
+            container: "id".into(),
+            ..sample()
+        };
+        world.docker.said("container inspect", "id\n");
+        world.docker.said("image inspect", "[]");
+        let copy = "cp intentic-sandbox-lab:/history/.ic/applied";
+        world.docker.copies(copy, serialize(&applied));
+        let read = || of_container("lab", "intentic-sandbox-lab");
+        assert_eq!(read().unwrap(), Some(applied.clone()));
+        world.docker.copies(copy, serialize(&sample()));
+        assert_eq!(read().unwrap(), None);
+        #[cfg(unix)]
+        {
+            let own = world.home().join("own");
+            std::fs::write(&own, serialize(&applied)).unwrap();
+            world
+                .docker
+                .on(copy, Reply::Linked(own.to_string_lossy().into_owned()));
+            assert!(read().is_err());
+        }
     }
 }

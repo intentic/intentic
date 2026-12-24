@@ -1,0 +1,32 @@
+/// AFTER A LAUNCH: say once when the engine dropped the bound it was handed.
+namespace ic.sandbox.containment
+
+/// docker's own words when it accepts a run and drops its `--memory-swap` (daemon/daemon_unix.go): an engine that
+/// reports no swap-limit support.
+const SWAP_DROPPED: str = "Memory limited without swap"
+
+/// Whether a launch docker accepted said it dropped the swap bound.
+pub fn swap_dropped(said: str) -> bool { said.contains(SWAP_DROPPED) }
+
+/// Whether the engine reports no swap-limit support (`docker info`'s SwapLimit); `.None` when it did not say.
+pub fn engine_swap_limit() -> Option<bool> needs { ic.docker.Cli } {
+    match ic.docker.ask(["info", "--format", "{{.SwapLimit}}"], std.time.seconds(15)).said()?.trim() {
+        "true" => .Some(true),
+        "false" => .Some(false),
+        _ => .None,
+    }
+}
+
+/// The one line said after a launch whose swap bound the engine ignored: what it means and where to read the bound in
+/// force.
+pub fn ignored_line(slug: str) -> str {
+    "this Docker engine ignores --memory-swap (it reports no swap-limit support), so docker does not bound how much swap $slug may use: the sandbox's own workload bound applies instead. `ic sandbox doctor $slug` reports the bound in force."
+}
+
+/// After `docker run` created a sandbox container: one warning when the engine dropped its swap bound. docker's own
+/// warning is the evidence when the run line asked for a bound; `docker info` is asked only when it did not (an image
+/// whose run contract predates `--memory-swap`), so a launch on a healthy engine costs nothing more.
+pub fn after_launch(slug: str, argv: [str], said: str) needs { ic.docker.Cli, ic.ui.Screen } {
+    let asked = argv.any({ arg => arg == "--memory-swap" })
+    if swap_dropped(said) || (!asked && engine_swap_limit() == .Some(false)) { ic.ui.Screen.warn(ignored_line(slug)) }
+}

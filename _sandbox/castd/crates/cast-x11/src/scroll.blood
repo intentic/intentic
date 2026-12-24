@@ -1,0 +1,55 @@
+/// Smooth scrolling through relative motion on the XTEST pointer's scroll axes. Stock X servers give that device no scroll
+/// axes; Xvfb built with patches/xorg-server-xtest-scroll.patch does.
+namespace cast.x11
+
+@derive(Copy, Eq, Show)
+priv struct SmoothScroll {
+    device: u16
+    vertical: u16
+    horizontal: u16
+    /// XTEST's code, and XInput's first event.
+    xtest: u8
+    first_event: u8
+}
+
+/// The XTEST pointer's scroll axes, when it has both.
+priv fn smooth_scroll(mut c: Connection) -> Option<SmoothScroll>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let .Some(xtest) = c.extension("XTEST")? else { return .None }
+    let .Some(xi) = c.extension("XInputExtension")? else { return .None }
+    if (try c.ask(cast.x11.wire.xi_query_version(xi.major, 2, 2), 32)).is_err() { return .None }
+    let .Ok(said) = try c.ask(cast.x11.wire.xi_query_devices(xi.major), 4 * 1024 * 1024) else { return .None }
+    let .Ok(all) = try cast.x11.wire.devices(said) else { return .None }
+    for d in all {
+        if !d.name.contains("XTEST pointer") { continue }
+        let (v, h): (u16, u16) = (d.vertical ?? 6, d.horizontal ?? 6)
+        // A motion event carries six axes at most, and names its device in one byte.
+        if v < 6 && h < 6 && d.id < 256 {
+            return .Some(SmoothScroll { device: d.id, vertical: v, horizontal: h, xtest: xtest.major, first_event: xi.first_event })
+        }
+    }
+    .None
+}
+
+/// XTestFakeInput with an XInput DeviceMotionNotify (relative), then the DeviceValuator event with how far each axis went.
+priv fn smooth_motion(s: SmoothScroll, vertical: i32, horizontal: i32) -> cast.x11.wire.Request {
+    let r: cast.x11.wire.Request = cast.x11.wire.request(s.xtest, 2, [])
+    let motion: Vec<u8> = Vec.filled(32, 0u8)
+    motion[0] = s.first_event.wrapping_add(5)
+    motion[1] = 1
+    motion[31] = s.device.to_u8()
+    r.data(motion)
+    // Always from axis 0: XTEST stores the values at their own axes but builds the event's mask from the first one, so a first
+    // axis that is not zero loses them. The pointer's own axes go nowhere.
+    let axes: u16 = std.num.max(s.vertical, s.horizontal) + 1
+    r.bytes.push_byte(s.first_event)
+    r.bytes.push_byte(s.device.to_u8())
+    r.bytes.push_u32_le(0)
+    r.bytes.push_byte(axes.to_u8())
+    r.bytes.push_byte(0)
+    for axis in 0u16..6 {
+        let far: i32 = if axis == s.vertical { vertical } else if axis == s.horizontal { horizontal } else { 0 }
+        r.bytes.push_u32_le(far.to_u32())
+    }
+    r
+}

@@ -1,0 +1,23 @@
+/// ic, Intentic on this device: the flows that must run on the machine that runs the sandbox.
+namespace ic
+
+/// One error type for the whole binary: a message for a person at a terminal. Every failure path here ends in prose
+/// (the flows are interactive installers, not a library), so carrying anything richer than the sentence would only be
+/// unwrapped again at the one place it is printed, [[ic.run]]. [[ic.ui.explain]] composes one that says what did not
+/// happen, why, and the one thing to do.
+@derive(Eq, Show)
+pub struct Fail {
+    /// Empty when the verb has said it all already and only the exit code is left.
+    said: str
+    /// What `ic` exits with, for a caller that tells outcomes apart by it: 1 unless the verb promises another.
+    code: u8 = 1
+}
+
+/// The answer of a verb this build does not carry. Whatever is not here yet names itself through this function, so a
+/// search for its name lists what is missing. A function that has no way to refuse warns with it on the screen, or,
+/// where it has none, calls it for nothing and answers as a machine with nothing on it would.
+pub fn unported(what: str) -> Fail { Fail { said: "$what is not in this build of ic yet. Nothing was changed." } }
+
+/// A failure of the file system in the words every message here uses, `No such file or directory (os error 2)`. The
+/// sentence around it names the file.
+pub fn Fail.io(e: std.sys.IoError) -> Fail { Fail { said: bounded.words(e.kind) } }

@@ -1,0 +1,57 @@
+namespace ic.cli
+
+/// The known words a mistyped one could have been, the closest last.
+priv fn alike(word: str, known: Vec<str>) -> Vec<str> {
+    let scores: Vec<f64> = []
+    let out: Vec<str> = []
+    for candidate in known {
+        let score = jaro(word, candidate)
+        if score <= 0.7 { continue }
+        let at: u64 = 0
+        while at < scores.len() && scores[at] <= score { at += 1 }
+        scores.insert(at, score) ?? ()
+        out.insert(at, candidate.clone()) ?? ()
+    }
+    out
+}
+
+/// The Jaro similarity of two words, from 0 (nothing in common) to 1 (the same).
+priv fn jaro(a: str, b: str) -> f64 {
+    let left = letters(a)
+    let right = letters(b)
+    if left.is_empty() && right.is_empty() { return 1.0 }
+    if left.is_empty() || right.is_empty() { return 0.0 }
+    let reach = (std.num.max(left.len(), right.len()) / 2).saturating_sub(1)
+    let left_met = std.Vec.filled(left.len(), false)
+    let right_met = std.Vec.filled(right.len(), false)
+    let met: u64 = 0
+    for i in 0..left.len() {
+        let end = std.num.min(right.len(), i + reach + 1)
+        for j in i.saturating_sub(reach)..end {
+            if left[i] == right[j] && !right_met[j] {
+                left_met[i] = true
+                right_met[j] = true
+                met += 1
+                break
+            }
+        }
+    }
+    if met == 0 { return 0.0 }
+    let swapped: u64 = 0
+    let j: u64 = 0
+    for i in 0..left.len() {
+        if !left_met[i] { continue }
+        while !right_met[j] { j += 1 }
+        if left[i] != right[j] { swapped += 1 }
+        j += 1
+    }
+    let same = met.to_f64()
+    let moved = (swapped / 2).to_f64()
+    (same / left.len().to_f64() + same / right.len().to_f64() + (same - moved) / same) / 3.0
+}
+
+priv fn letters(word: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    for c in word.chars() { out.push(c) }
+    out
+}

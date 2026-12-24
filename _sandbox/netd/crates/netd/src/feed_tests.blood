@@ -1,0 +1,587 @@
+namespace netd.feed
+
+priv const MS: u64 = netd.span.MILLISECOND
+
+fn git(dir: str, arguments: Vec<str>) needs { std.sys.Process } {
+    let line: Vec<str> = ["-C", dir.clone(), "-c", "user.name=t", "-c", "user.email=t@t"]
+    line.append_cloned(arguments)
+    assert netd.testing.run("git", line)
+}
+
+fn put(path: str, text: str) needs { std.sys.Fs } { assert (try std.sys.Fs.write(path, std.bytes.of_str(text))) is .Ok(_) }
+
+fn make(path: str) needs { std.sys.Fs } { assert (try std.sys.Fs.make_dir_all(path)) is .Ok(_) }
+
+/// A repository at `work` in a directory of the test's own: `src/a.txt`, and `target/` ignored.
+fn repository(name: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let dir: str = "${netd.testing.scratch("feed-$name")}/work"
+    make("$dir/src")
+    git(dir, ["init", "-q"])
+    put("$dir/.gitignore", "target/\n")
+    put("$dir/src/a.txt", "a\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "one"])
+    dir
+}
+
+fn checkout(dir: str) -> netd_wire.WatchedCheckout { netd_wire.WatchedCheckout { dir: dir.clone(), git_dir: "$dir/.git", common_dir: "$dir/.git" } }
+
+/// A repository whose git dir stands elsewhere, as the daemon makes every one of the workspace's.
+fn apart(name: str) -> netd_wire.WatchedCheckout needs { std.sys.Fs, std.sys.Process } {
+    let dir: str = repository(name)
+    let git_dir: str = "$dir-gits"
+    let _ = try std.sys.Fs.remove_tree(git_dir)
+    assert (try std.sys.Fs.rename("$dir/.git", git_dir)) is .Ok(_)
+    put("$dir/.git", "gitdir: $git_dir\n")
+    netd_wire.WatchedCheckout { dir, git_dir: git_dir.clone(), common_dir: git_dir }
+}
+
+/// What a caller is answered who asks now.
+fn counts(mut f: Feed, dirs: Vec<str>) -> Vec<Option<u64>> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } {
+    f.ask(1, dirs.clone(), std.sys.Clock.now())
+    loop {
+        for answer in f.turn(std.sys.Clock.now()) { return answer.generations.clone() }
+        if f.due() != .Some(0) { std.sys.Clock.sleep(std.time.millis(1)) }
+    }
+}
+
+fn count(mut f: Feed, dir: str) -> Option<u64> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } { counts(mut f, [dir.clone()])[0] }
+
+/// A feed that counts these and has walked them.
+fn counting(checkouts: Vec<netd_wire.WatchedCheckout>) -> Feed needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } {
+    let f: Feed = Feed.new()
+    for checkout in checkouts { f.watch(checkout) }
+    settle(mut f)
+    f
+}
+
+/// Turns until everything that came is watched.
+fn settle(mut f: Feed) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } {
+    loop {
+        let _ = f.turn(std.sys.Clock.now())
+        let waits: u64 = if f.inotify is .Some(inotify) { inotify.pending() } else { 0 }
+        if waits == 0 && f.due() != .Some(0) { return }
+    }
+}
+
+/// The directories of the only checkout that are watched.
+fn trees(f: Feed) -> Vec<str> {
+    let found: Vec<str> = []
+    for path in f.checkouts[0].dirs.all() { found.push(std.text.from_utf8_lossy(path.view_of())) }
+    found.sort()
+    found
+}
+
+test "a write that finished before the count was asked is always counted" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("write")
+        defer { netd.testing.sweep("feed-write") }
+        let f: Feed = counting([checkout(dir)])
+        let before: Option<u64> = count(mut f, dir)
+        assert before is .Some(_)
+        for round in 0..50 {
+            put("$dir/src/a.txt", "$round\n")
+            let after: Option<u64> = count(mut f, dir)
+            assert after > before
+            before = after
+        }
+        f.close()
+    }
+}
+
+test "nothing moves the count while nothing changes" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("still")
+        defer { netd.testing.sweep("feed-still") }
+        let f: Feed = counting([checkout(dir)])
+        let first: Option<u64> = count(mut f, dir)
+        assert first is .Some(_) && count(mut f, dir) == first
+        // A read is not a change.
+        assert netd.files.text("$dir/src/a.txt") == .Some("a\n")
+        assert count(mut f, dir) == first
+        f.close()
+    }
+}
+
+// A file written through a mapping says nothing until it is closed.
+test "a file opened for writing moves the count as it closes" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("mapped")
+        defer { netd.testing.sweep("feed-mapped") }
+        let f: Feed = counting([checkout(dir)])
+        let opened: Result<std.os.Fd, std.sys.IoError> = try std.sys.Fs.open("$dir/src/a.txt", .WriteOnly)
+        let .Ok(fd) = move opened else {
+            assert false
+            return
+        }
+        let before: Option<u64> = count(mut f, dir)
+        std.sys.close_quiet(move fd)
+        // The kernel says it once the last copy of the descriptor closes, and a process another test is starting holds one from its
+        // fork to its exec: the close is this test's own, the moment it is said is not.
+        let until: u64 = std.sys.Clock.now() + 10 * netd.span.SECOND
+        while count(mut f, dir) <= before && std.sys.Clock.now() < until { std.sys.Clock.sleep(std.time.millis(5)) }
+        assert before is .Some(_) && count(mut f, dir) > before
+        f.close()
+    }
+}
+
+test "a checkout whose git dir cannot be watched whole claims no count until it can" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("refused")
+        defer { netd.testing.sweep("feed-refused") }
+        assert (try std.sys.Fs.remove_tree("$dir/.git/info")) is .Ok(_)
+        put("$dir/.git/info", "")
+        let f: Feed = counting([checkout(dir)])
+        assert count(mut f, dir) is .None && f.checkouts[0].refused
+        // It keeps no watches it has no use for.
+        assert f.checkouts[0].dirs.len() == 0
+        // Asked for anew once that was put right.
+        assert (try std.sys.Fs.remove("$dir/.git/info")) is .Ok(_)
+        f.watch(checkout(dir))
+        settle(mut f)
+        assert count(mut f, dir) is .Some(_)
+        f.close()
+    }
+}
+
+test "an ignored directory is not watched and a new one is" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("dirs")
+        defer { netd.testing.sweep("feed-dirs") }
+        make("$dir/target/debug")
+        let f: Feed = counting([checkout(dir)])
+        let first: Option<u64> = count(mut f, dir)
+        put("$dir/target/debug/out.bin", "x")
+        assert first is .Some(_) && count(mut f, dir) == first
+
+        make("$dir/src/deep")
+        let grown: Option<u64> = count(mut f, dir)
+        assert grown > first
+        // Its watch stands by the time the count that knows of it is said.
+        put("$dir/src/deep/b.txt", "b")
+        assert count(mut f, dir) > grown
+        f.close()
+    }
+}
+
+test "staging and committing move the count" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("index")
+        defer { netd.testing.sweep("feed-index") }
+        let f: Feed = counting([checkout(dir)])
+        put("$dir/src/a.txt", "changed\n")
+        let edited: Option<u64> = count(mut f, dir)
+        git(dir, ["add", "-A"])
+        let staged: Option<u64> = count(mut f, dir)
+        assert edited is .Some(_) && staged > edited
+        git(dir, ["commit", "-q", "-m", "two"])
+        assert count(mut f, dir) > staged
+        f.close()
+    }
+}
+
+test "a checkout not counted answers none and stops when it is let go" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("unwatch")
+        defer { netd.testing.sweep("feed-unwatch") }
+        let f: Feed = counting([])
+        assert count(mut f, dir) is .None
+        f.watch(checkout(dir))
+        let was: Option<u64> = count(mut f, dir)
+        assert was is .Some(_)
+        f.unwatch(dir)
+        assert count(mut f, dir) is .None
+        // Every watch went with it.
+        assert f.purposes.is_empty()
+        // Counted again, it takes up no count it had before.
+        f.watch(checkout(dir))
+        assert count(mut f, dir) > was
+        f.reset()
+        assert count(mut f, dir) is .None && f.checkouts.is_empty() && f.purposes.is_empty()
+        f.close()
+    }
+}
+
+test "a nested repository is left to its own count" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("nested")
+        defer { netd.testing.sweep("feed-nested") }
+        make("$dir/inner")
+        git("$dir/inner", ["init", "-q"])
+        put("$dir/.git/info/exclude", "/inner\n")
+        let f: Feed = counting([checkout(dir)])
+        let first: Option<u64> = count(mut f, dir)
+        put("$dir/inner/x.txt", "x")
+        assert first is .Some(_) && count(mut f, dir) == first
+        f.close()
+    }
+}
+
+// The Rust version watched it twice over from then on, once for each, and the outer one's end took the inner one's watches along.
+test "a directory that becomes a repository is let go by the one around it, whose end leaves it counted" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("becomes")
+        defer { netd.testing.sweep("feed-becomes") }
+        let inner: str = "$dir/inner"
+        make("$inner/deep")
+        let f: Feed = counting([checkout(dir)])
+        assert trees(f) == ["", "inner", "inner/deep", "src"]
+        // Both have it, as they do between a clone's first directory and its `.git`.
+        git("$dir/src", ["init", "-q", "../made", "--separate-git-dir", "$dir-made"])
+        put("$dir-info", "")
+        f.watch(netd_wire.WatchedCheckout { dir: inner.clone(), git_dir: "$dir-made", common_dir: "$dir-made" })
+        settle(mut f)
+        assert f.checkouts[1].dirs.len() == 2
+        let both: Vec<Option<u64>> = counts(mut f, [dir.clone(), inner.clone()])
+        put("$inner/deep/a.txt", "a")
+        let after: Vec<Option<u64>> = counts(mut f, [dir.clone(), inner.clone()])
+        assert both[1] is .Some(_) && after[0] > both[0] && after[1] > both[1]
+        put("$inner/.git", "gitdir: $dir-made\n")
+        settle(mut f)
+        assert trees(f) == ["", "src"] && f.checkouts[1].dirs.len() == 2
+        let left: Vec<Option<u64>> = counts(mut f, [dir.clone(), inner.clone()])
+        put("$inner/deep/a.txt", "b")
+        let again: Vec<Option<u64>> = counts(mut f, [dir.clone(), inner.clone()])
+        assert again[0] == left[0] && again[1] > left[1]
+        f.unwatch(dir)
+        put("$inner/deep/a.txt", "c")
+        assert count(mut f, inner) > again[1]
+        f.close()
+    }
+}
+
+test "the exclude file of a git dir elsewhere is read and its exceptions are watched" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let elsewhere: netd_wire.WatchedCheckout = apart("apart")
+        defer { netd.testing.sweep("feed-apart") }
+        let dir: str = elsewhere.dir.clone()
+        make("$dir/.state/logs/deep")
+        make("$dir/.state/config")
+        let exclude: str = "${elsewhere.common_dir}/info/exclude"
+        put(exclude, "/.state/*\n!/.state/config/\n")
+        let f: Feed = counting([elsewhere])
+        assert trees(f) == ["", ".state", ".state/config", "src"]
+        let first: Option<u64> = count(mut f, dir)
+        put("$dir/.state/logs/a.jsonl", "x")
+        make("$dir/.state/logs/more")
+        assert first is .Some(_) && count(mut f, dir) == first
+        put("$dir/.state/config/settings.json", "x")
+        assert count(mut f, dir) > first
+
+        // A line taken out un-ignores a directory, which is watched from then on.
+        put(exclude, "")
+        let open: Option<u64> = count(mut f, dir)
+        put("$dir/.state/logs/a.jsonl", "y")
+        assert open is .Some(_) && count(mut f, dir) > open
+        // And one put in lets go of it.
+        put(exclude, "/.state/\n")
+        let closed: Option<u64> = count(mut f, dir)
+        assert trees(f) == ["", "src"]
+        put("$dir/.state/logs/a.jsonl", "z")
+        assert closed is .Some(_) && count(mut f, dir) == closed
+        f.close()
+    }
+}
+
+// The Rust version watched `info` only if it was there from the start.
+test "an exclude file in a directory made later is read" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("late-exclude")
+        defer { netd.testing.sweep("feed-late-exclude") }
+        assert (try std.sys.Fs.remove_tree("$dir/.git/info")) is .Ok(_)
+        make("$dir/out")
+        let f: Feed = counting([checkout(dir)])
+        assert trees(f) == ["", "out", "src"]
+        make("$dir/.git/info")
+        put("$dir/.git/info/exclude", "/out/\n")
+        let first: Option<u64> = count(mut f, dir)
+        assert trees(f) == ["", "src"]
+        put("$dir/.git/info/exclude", "")
+        assert first is .Some(_) && count(mut f, dir) > first
+        assert trees(f) == ["", "out", "src"]
+        f.close()
+    }
+}
+
+test "a linked worktree reads the exclude file of its repository" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("linked")
+        defer { netd.testing.sweep("feed-linked") }
+        let linked: str = "$dir-linked"
+        put("$dir/.git/info/exclude", "/out/\n")
+        let _ = try std.sys.Fs.remove_tree(linked)
+        git(dir, ["worktree", "add", "-q", linked.clone()])
+        make("$linked/out/deep")
+        let f: Feed = counting([netd_wire.WatchedCheckout { dir: linked.clone(), git_dir: "$dir/.git/worktrees/work-linked", common_dir: "$dir/.git" }])
+        let first: Option<u64> = count(mut f, linked)
+        put("$linked/out/deep/a.bin", "x")
+        assert first is .Some(_) && count(mut f, linked) == first
+        put("$linked/src/a.txt", "x")
+        assert count(mut f, linked) > first
+        f.close()
+    }
+}
+
+// `git status` reads a tracked file wherever it stands, ignored directory or not.
+test "a tracked file in an ignored directory is counted the moment the index holds it" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("tracked")
+        defer { netd.testing.sweep("feed-tracked") }
+        put("$dir/.git/info/exclude", "/dist/\n")
+        for path in ["dist/js", "target/keep"] {
+            make("$dir/$path")
+            put("$dir/$path/a.js", "a")
+        }
+        git(dir, ["add", "-f", "dist/js/a.js"])
+        let f: Feed = counting([checkout(dir)])
+        assert trees(f) == ["", "dist", "dist/js", "src"]
+        let first: Option<u64> = count(mut f, dir)
+        put("$dir/dist/js/a.js", "b")
+        assert first is .Some(_) && count(mut f, dir) > first
+
+        put("$dir/target/keep/a.js", "b")
+        git(dir, ["add", "-f", "target/keep/a.js"])
+        let staged: Option<u64> = count(mut f, dir)
+        put("$dir/target/keep/a.js", "c")
+        assert staged is .Some(_) && count(mut f, dir) > staged
+
+        // A build that removes the folder and writes it again.
+        assert (try std.sys.Fs.remove_tree("$dir/dist")) is .Ok(_)
+        make("$dir/dist/js")
+        let rebuilt: Option<u64> = count(mut f, dir)
+        put("$dir/dist/js/a.js", "d")
+        assert rebuilt is .Some(_) && count(mut f, dir) > rebuilt
+        // Going over the rules again lets go of none of them.
+        put("$dir/.gitignore", "target/\n*.log\n")
+        assert count(mut f, dir) is .Some(_)
+        assert trees(f) == ["", "dist", "dist/js", "src", "target", "target/keep"]
+        f.close()
+    }
+}
+
+test "new directories cost a walk of themselves and not of the checkout" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("cost")
+        defer { netd.testing.sweep("feed-cost") }
+        for i in 0..400 { make("$dir/src/d$i") }
+        let f: Feed = counting([checkout(dir)])
+        let before: u64 = f.listed
+        assert before == 402
+        for i in 0..100 {
+            make("$dir/src/new$i")
+            // Told apart, so that no two of them are walked together.
+            settle(mut f)
+        }
+        assert f.listed - before == 100
+        let last: Option<u64> = count(mut f, dir)
+        put("$dir/src/new99/a.txt", "a")
+        assert last is .Some(_) && count(mut f, dir) > last
+        f.close()
+    }
+}
+
+test "a tree made in one burst is watched to its leaves" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("burst")
+        defer { netd.testing.sweep("feed-burst") }
+        let f: Feed = counting([checkout(dir)])
+        for i in 0..200 { make("$dir/src/$i/a/b") }
+        settle(mut f)
+        // The root, `src`, and three directories for each.
+        assert trees(f).len() == 2 + 600
+        f.close()
+    }
+}
+
+test "a directory moved is followed and one moved out is let go" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("moved")
+        defer { netd.testing.sweep("feed-moved") }
+        make("$dir/src/one/deep")
+        let f: Feed = counting([checkout(dir)])
+        assert (try std.sys.Fs.rename("$dir/src/one", "$dir/two")) is .Ok(_)
+        settle(mut f)
+        assert trees(f) == ["", "src", "two", "two/deep"]
+        make("$dir/two/deep/new")
+        let grown: Option<u64> = count(mut f, dir)
+        put("$dir/two/deep/new/a.txt", "a")
+        assert grown is .Some(_) && count(mut f, dir) > grown
+
+        let outside: str = "$dir-outside"
+        let _ = try std.sys.Fs.remove_tree(outside)
+        assert (try std.sys.Fs.rename("$dir/two", outside)) is .Ok(_)
+        let left: Option<u64> = count(mut f, dir)
+        assert trees(f) == ["", "src"]
+        put("$outside/deep/a.txt", "a")
+        assert left is .Some(_) && count(mut f, dir) == left
+        f.close()
+    }
+}
+
+// A checkout let go while it was walked. The Rust version, which walks on another thread, could add a watch nobody would remove.
+test "a walk that is cut off leaves no watch" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("late")
+        defer { netd.testing.sweep("feed-late") }
+        for i in 0..50 { make("$dir/src/d$i") }
+        let f: Feed = counting([])
+        f.watch(checkout(dir))
+        f.step(0)
+        f.step(0)
+        assert is_busy(f.checkouts[0]) && f.checkouts[0].dirs.len() == 2
+        f.unwatch(dir)
+        settle(mut f)
+        assert f.purposes.is_empty() && f.checkouts.is_empty()
+        // Nothing is said of it any more.
+        put("$dir/src/a.txt", "b")
+        assert (if f.inotify is .Some(inotify) { inotify.pending() } else { 1 }) == 0
+        f.close()
+    }
+}
+
+// The Rust version went on with a count that no later change moved.
+test "a checkout that is removed is counted again once it is back" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("back")
+        defer { netd.testing.sweep("feed-back") }
+        let f: Feed = counting([checkout(dir)])
+        let was: Option<u64> = count(mut f, dir)
+        assert (try std.sys.Fs.remove_tree(dir)) is .Ok(_)
+        assert was is .Some(_) && count(mut f, dir) is .None
+        assert count(mut f, dir) is .None
+        assert repository("back") == dir
+        // It is looked for whenever it is asked for.
+        let back: Option<u64> = count(mut f, dir)
+        assert back > was
+        git(dir, ["commit", "-q", "--allow-empty", "-m", "two"])
+        assert count(mut f, dir) > back
+        f.close()
+    }
+}
+
+// An overflow says that something went unseen: a new directory, say, whose files nobody would have counted from then on.
+test "a queue that overflows has every checkout gone over again" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("overflow")
+        defer { netd.testing.sweep("feed-overflow") }
+        let f: Feed = counting([checkout(dir)])
+        let was: Option<u64> = count(mut f, dir)
+        let most: u64 = netd.files.count((netd.files.text("/proc/sys/fs/inotify/max_queued_events") ?? "").trim()) ?? 16384
+        // Each two notices, told apart by the names.
+        for i in 0..most / 2 + 200 {
+            assert (try std.sys.Fs.create_dir_mode("$dir/src/o$i", 0o755)) is .Ok(_)
+            assert (try std.sys.Fs.remove("$dir/src/o$i")) is .Ok(_)
+        }
+        make("$dir/src/unseen")
+        assert was is .Some(_) && count(mut f, dir) is .None && f.inotify is .None
+        assert f.due() is .Some(at) && at > std.sys.Clock.now() + 500 * MS
+        f.again = 0
+        settle(mut f)
+        let again: Option<u64> = count(mut f, dir)
+        assert again > was
+        put("$dir/src/unseen/a.txt", "a")
+        assert count(mut f, dir) > again
+        f.close()
+    }
+}
+
+// Unknown while it is down, and past where it stood once it is back.
+test "a failed reader opens again and counts on from past where it was" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("reopen")
+        defer { netd.testing.sweep("feed-reopen") }
+        let f: Feed = counting([checkout(dir)])
+        let was: Option<u64> = count(mut f, dir)
+        f.lose(std.sys.Clock.now())
+        assert was is .Some(_) && count(mut f, dir) is .None
+        f.again = 0
+        settle(mut f)
+        let again: Option<u64> = count(mut f, dir)
+        assert again > was
+        put("$dir/src/a.txt", "after\n")
+        assert count(mut f, dir) > again
+        f.close()
+    }
+}
+
+test "a caller waits for a walk that is owed, and not past its patience" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("patience")
+        defer { netd.testing.sweep("feed-patience") }
+        for i in 0..20 { make("$dir/src/d$i") }
+        let f: Feed = counting([checkout(dir)])
+        owe(mut f.checkouts[0], [])
+        f.ask(7, [dir.clone(), "/nowhere"], 1_000)
+        assert f.answers(1_000).is_empty() && f.due() == .Some(0)
+        assert f.answers(1_000 + SYNC_PATIENCE) == [Answer { id: 7, generations: [.None, .None] }]
+        settle(mut f)
+        f.ask(8, [dir.clone()], 1_000)
+        let answers: Vec<Answer> = f.answers(1_000)
+        assert answers.len() == 1 && answers[0].id == 8 && answers[0].generations[0] is .Some(_)
+        f.close()
+    }
+}
+
+// Whoever puts a pipe where a file of rules is read holds nobody up.
+test "a pipe for an ignore file is no ignore file" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("pipe")
+        defer { netd.testing.sweep("feed-pipe") }
+        assert netd.testing.run("rm", ["$dir/.gitignore"]) && netd.testing.run("mkfifo", ["$dir/.gitignore", "$dir/src/.gitignore"])
+        make("$dir/target")
+        let f: Feed = counting([checkout(dir)])
+        assert count(mut f, dir) is .Some(_) && trees(f) == ["", "src", "target"]
+        f.close()
+    }
+}
+
+test "names that are no text are watched like any" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = repository("bytes")
+        defer { netd.testing.sweep("feed-bytes") }
+        assert netd.testing.run("sh", ["-c", "mkdir -p \"$$1/src/$$(printf 'a\\377b')/deep\" \"$$1/$$(printf 'n\\303\\251')\"", "sh", dir.clone()])
+        let f: Feed = counting([checkout(dir)])
+        assert trees(f).len() == 5
+        let was: Option<u64> = count(mut f, dir)
+        assert netd.testing.run("sh", ["-c", "touch \"$$1/src/$$(printf 'a\\377b')/deep/x\"", "sh", dir.clone()])
+        assert was is .Some(_) && count(mut f, dir) > was
+        f.close()
+    }
+}
+
+fn paths_of(git_dir: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let .Known { directories } = read_index(git_dir) else { return .None }
+    let found: Vec<str> = []
+    for path in directories { found.push(std.text.from_utf8_lossy(path.view_of())) }
+    .Some(found)
+}
+
+test "an index names the directories git says it does" {
+    provide { std.sys.Host, netd.native.Native } {
+        let dir: str = repository("index-format")
+        defer { netd.testing.sweep("feed-index-format") }
+        let long: str = "src/${"x".repeat(200)}/${"y".repeat(200)}"
+        for path in ["a", "a/b/c", "src/deep", "a-b", long.clone()] {
+            make("$dir/$path")
+            put("$dir/$path/f", "f")
+        }
+        git(dir, ["add", "-A"])
+        // An intent-to-add entry carries the extended flags, version 3.
+        put("$dir/a/later", "l")
+        git(dir, ["add", "-N", "a/later"])
+        let wanted: Vec<str> = ["a-b", "a", "a/b", "a/b/c", "src", "src/deep", "src/${"x".repeat(200)}", long]
+        assert paths_of("$dir/.git") == .Some(wanted.clone())
+        git(dir, ["update-index", "--index-version", "4"])
+        assert paths_of("$dir/.git") == .Some(wanted)
+        git(dir, ["update-index", "--split-index"])
+        assert paths_of("$dir/.git") is .None
+        assert paths_of("$dir/nowhere") == .Some([])
+        let of_sha256: str = "$dir-sha256"
+        let _ = try std.sys.Fs.remove_tree(of_sha256)
+        git(dir, ["init", "-q", "--object-format=sha256", of_sha256.clone()])
+        make("$of_sha256/one/two")
+        put("$of_sha256/one/two/f", "f")
+        git(of_sha256, ["add", "-A"])
+        assert paths_of("$of_sha256/.git") == .Some(["one", "one/two"])
+    }
+}

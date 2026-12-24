@@ -1,0 +1,404 @@
+/// What the screen service asks of sway as a Wayland client: a security context (`security-context-v1`) for each sandbox,
+/// which is a socket of its own whose windows sway marks with the sandbox's name and holds back from everything that
+/// reads or drives another window. The messages are Wayland's own wire format, on the one connection to this session's
+/// compositor.
+///
+/// A context accepts for as long as one end of a pair of sockets stays open, which only this process holds: stopping a
+/// sandbox, a crash and a killed service all end it without another word.
+namespace ic.os.screen.wayland
+
+/// The name a sandbox's socket has in its folder.
+pub const SOCKET: str = "wayland-0"
+
+/// What sway is told of everything that connects through one socket.
+@derive(Eq, Show)
+pub struct Context {
+    engine: str
+    app: str
+    instance: str
+    /// The mode of the socket's file, where the umask's is not the one it needs.
+    mode: Option<u32> = .None
+}
+
+/// A socket sway accepts at, and the end that keeps it doing so.
+priv struct Listener {
+    dir: str
+    held: i32
+}
+
+/// The connection to the compositor and the sockets it accepts at. It has to reach [[Display.close]].
+pub linear struct Link {
+    /// The connection, unless a test says what happens.
+    priv fds: Vec<std.os.Fd> = []
+    priv arrived: std.bytes.Bytes
+    /// The first number never given to an object, and those given back.
+    priv next: u32 = 2
+    priv free: Vec<u32> = []
+    /// The compositor's name for the manager of security contexts, and our number for it.
+    priv offered: Option<u32> = .None
+    priv manager: u32 = 0
+    priv listeners: Vec<Listener> = []
+}
+
+/// The descriptor sway's words come through, for a program that waits on several things at once. `.None` for a link only
+/// a test speaks through.
+pub fn Link.raw(link: Link) -> Option<i32> {
+    if link.fds.is_empty() { .None } else { .Some(link.fds[0].borrow().raw_fd()) }
+}
+
+/// This session's compositor.
+pub service Display {
+    /// Connects, and finds the compositor's security contexts.
+    fn connect() -> Link fails { ic.Fail };
+    /// Waits until the compositor has done all it was asked. Fails once it is gone.
+    fn sync(mut link: Link) fails { ic.Fail };
+    /// Has the compositor accept at a socket in the folder `dir`, in the place of what is there.
+    fn listen(mut link: Link, dir: str, who: Context) fails { ic.Fail };
+    /// Has it accept there no more, and takes the socket away. What is connected already stays connected.
+    fn withdraw(mut link: Link, dir: str);
+    /// Whether the socket of the folder `dir` is still in it.
+    fn stands(dir: str) -> bool;
+    fn close(move link: Link);
+}
+
+// The wire. Every message is the number of the object it is for, its size and what is asked, and the arguments, in words
+// of this machine's own byte order: every machine Intentic OS runs on puts the low byte first.
+
+const DISPLAY: u32 = 1
+const REGISTRY: u32 = 2
+const MANAGER: str = "wp_security_context_manager_v1"
+
+/// The number of what is asked, or said, in its interface.
+const DISPLAY_SYNC: u32 = 0
+const DISPLAY_GET_REGISTRY: u32 = 1
+const DISPLAY_ERROR: u32 = 0
+const DISPLAY_DELETE_ID: u32 = 1
+const REGISTRY_BIND: u32 = 0
+const REGISTRY_GLOBAL: u32 = 0
+const CALLBACK_DONE: u32 = 0
+const MANAGER_CREATE_LISTENER: u32 = 1
+const CONTEXT_DESTROY: u32 = 0
+const CONTEXT_SET_ENGINE: u32 = 1
+const CONTEXT_SET_APP: u32 = 2
+const CONTEXT_SET_INSTANCE: u32 = 3
+const CONTEXT_COMMIT: u32 = 4
+
+/// The most a message's size field can say.
+const LARGEST: u64 = 0xffff
+
+fn push_word(mut out: Vec<u8>, word: u32) {
+    for shift in [0u32, 8, 16, 24] { out.push((word >> shift & 0xff).to_u8()) }
+}
+
+/// A text's length with the zero that ends it, the text, the zero, and what fills the last word.
+fn push_text(mut out: Vec<u8>, text: str) {
+    push_word(mut out, (text.len() + 1).to_u32())
+    out.push_bytes(std.bytes.of_str(text))
+    out.push(0)
+    while out.len() % 4 != 0 { out.push(0) }
+}
+
+/// Adds a message to `out`.
+fn push_message(mut out: Vec<u8>, object: u32, asked: u32, arguments: [u8]) {
+    push_word(mut out, object)
+    push_word(mut out, (arguments.len() + 8).to_u32() << 16 | asked)
+    out.push_bytes(arguments)
+}
+
+fn word_at(bytes: [u8], at: u64) -> Option<u32> {
+    if at + 4 > bytes.len() { return .None }
+    .Some(bytes[at].to_u32() | bytes[at + 1].to_u32() << 8 | bytes[at + 2].to_u32() << 16 | bytes[at + 3].to_u32() << 24)
+}
+
+/// The text whose length is at `at`.
+fn text_at(bytes: [u8], at: u64) -> Option<str> {
+    let len = word_at(bytes, at)?.to_u64()
+    if len == 0 || at + 4 + len > bytes.len() { return .None }
+    .Some(std.text.from_utf8_lossy(bytes[at + 4..at + 3 + len]))
+}
+
+/// One message from the compositor.
+@derive(Eq, Show)
+struct Message {
+    object: u32
+    said: u32
+    arguments: Vec<u8>
+}
+
+/// Takes the first whole message off what has arrived. `.None` when there is no whole one yet.
+fn take_message(mut arrived: std.bytes.Bytes) -> Option<Message> fails { ic.Fail } {
+    let bytes = arrived.view_of()
+    let .Some(object) = word_at(bytes, 0) else { return .None }
+    let .Some(rest) = word_at(bytes, 4) else { return .None }
+    let size = (rest >> 16).to_u64()
+    if size < 8 || size % 4 != 0 { fail ic.Fail { said: "it said what is no Wayland message" } }
+    if bytes.len() < size { return .None }
+    let message = Message { object, said: rest & 0xffff, arguments: bytes[8..size].to_vec() }
+    arrived.consume(size)
+    .Some(message)
+}
+
+/// A number for a new object: one given back, else the next.
+fn Link.number(mut link: Link) -> u32 {
+    if (try link.free.pop()) is .Ok(number) { return number }
+    link.next += 1
+    link.next - 1
+}
+
+/// What a message changes. True when it is the end of what `callback` waits for.
+fn Link.take(mut link: Link, message: Message, callback: u32) -> bool fails { ic.Fail } {
+    let words = message.arguments[..]
+    match (message.object, message.said) {
+        (DISPLAY, DISPLAY_ERROR) => {
+            let code = word_at(words, 4) ?? 0
+            fail ic.Fail { said: "it refused what it was asked ($code: ${text_at(words, 8) ?? ""})" }
+        },
+        (DISPLAY, DISPLAY_DELETE_ID) => if word_at(words, 0) is .Some(number) {
+            if number > REGISTRY && number < link.next && !link.free.contains(number) { link.free.push(number) }
+        },
+        (REGISTRY, REGISTRY_GLOBAL) => if text_at(words, 4) == .Some(MANAGER.clone()) && link.offered is .None {
+            link.offered = word_at(words, 0)
+        },
+        (object, CALLBACK_DONE) => return object == callback,
+        _ => {},
+    }
+    false
+}
+
+/// How long the compositor may take. It answers from memory; one that does not in this time is not coming back.
+const ANSWER_LIMIT: std.time.Duration = std.time.seconds(30)
+
+pub layer Display.Live: Display needs {
+    ic.os.kernel.Native,
+    std.os.Libc,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Net,
+    std.sys.Unix,
+} {
+    fn connect() -> Link fails { ic.Fail } {
+        let fd = try { opened()? } catch {
+            e => fail ic.Fail {
+                said: "The screen service could not connect to sway: ${e.said}. Start it from the sway session.",
+            },
+        }
+        let link = Link { fds: [move fd], arrived: std.bytes.Bytes.new() }
+        errdefer shut(move link)
+        try { link.greet()? } catch {
+            e => fail ic.Fail { said: "Could not read sway's Wayland globals: ${e.said}." },
+        }
+        let .Some(name) = link.offered else {
+            fail ic.Fail {
+                said: "This compositor has no Wayland security-context-v1 support. Sandbox windows are unavailable; the unrestricted display will not be shared.",
+            }
+        }
+        link.manager = link.number()
+        let asked: Vec<u8> = []
+        let arguments: Vec<u8> = []
+        push_word(mut arguments, name)
+        push_text(mut arguments, MANAGER)
+        push_word(mut arguments, 1)
+        push_word(mut arguments, link.manager)
+        push_message(mut asked, REGISTRY, REGISTRY_BIND, arguments)
+        try { link.send(asked, [])?; link.settle()? } catch { e => fail lost(e) }
+        link
+    }
+
+    fn sync(mut link: Link) fails { ic.Fail } { try { link.settle()? } catch { e => fail lost(e) } }
+
+    fn listen(mut link: Link, dir: str, who: Context) fails { ic.Fail } {
+        let path = ic.files.join(dir, SOCKET)
+        let step = "Could not open $dir"
+        let held: i32 = -1
+        try {
+            let at = ic.os.kernel.Native.folder(std.bytes.of_str(dir))?
+            defer drop(at)
+            step = "Could not replace $path"
+            let gone = try ic.os.kernel.Native.remove(at, std.bytes.of_str(SOCKET))
+            if gone is .Err(e) && e.code != std.os.ENOENT { fail e }
+            step = "Could not listen at $path"
+            let mode: i32 = if who.mode is .Some(m) { m.to_i32() } else { -1 }
+            // The name of a sandbox may be longer than a socket's address has room for behind its folder's, so it is
+            // bound through the folder itself. The container connects through its own short path to the same socket.
+            let listener = ic.os.kernel.Native.listen(at, std.bytes.of_str(SOCKET), mode)?
+            // No copy of the socket is kept: once sway dies, a file left behind must refuse new connections.
+            defer drop(listener)
+            let theirs: i32 = -1
+            let _ = ic.os.kernel.Native.pair(mut held, mut theirs)?
+            defer drop(theirs)
+            let context = link.number()
+            let _ = ic.os.kernel.Native.send_fds(link.raw() ?? -1, registration(link.manager, context, who), [listener, theirs])?
+        } catch {
+            std.os.Errno { code } => {
+                drop(held)
+                let _ = try std.sys.Fs.remove(path)
+                fail ic.Fail { said: "$step: ${ic.os.kernel.worded(code)}." }
+            },
+        }
+        link.listeners.push(Listener { dir: dir.clone(), held })
+        try { link.settle()? } catch {
+            e => {
+                link.stop(dir)
+                fail lost(e)
+            },
+        }
+    }
+
+    fn withdraw(mut link: Link, dir: str) { link.stop(dir) }
+
+    fn stands(dir: str) -> bool { ic.os.screen.pipes.socket_at(ic.files.join(dir, SOCKET)) }
+
+    fn close(move link: Link) { shut(move link) }
+}
+
+priv fn drop(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(move std.os.from_raw(fd)) } }
+
+priv fn lost(why: ic.Fail) -> ic.Fail {
+    ic.Fail { said: "The screen service lost its connection to sway: ${why.said}." }
+}
+
+priv fn shut(move link: Link) needs { std.os.Libc, std.sys.Fs, std.sys.Net } {
+    while link.listeners.len() > 0 {
+        let dir = link.listeners[0].dir.clone()
+        link.stop(dir)
+    }
+    let Link { fds, .. } = move link
+    for fd in move fds { std.sys.Net.close_quiet(move fd) }
+}
+
+/// Where a Wayland client finds its compositor.
+fn socket_path(display: Option<str>, runtime: Option<str>) -> Option<str> {
+    let name = display?
+    if name.starts_with("/") { return .Some(name.clone()) }
+    let dir = runtime?
+    if dir.starts_with("/") && name != "" { .Some(ic.files.join(dir, name)) } else { .None }
+}
+
+priv fn opened() -> std.os.Fd needs { std.sys.Env, std.sys.Unix } fails { ic.Fail } {
+    let none = ic.Fail { said: "Could not find wayland compositor" }
+    let .Some(path) = socket_path(std.sys.Env.var("WAYLAND_DISPLAY"), std.sys.Env.var("XDG_RUNTIME_DIR")) else { fail none }
+    try { std.sys.Unix.connect(path)? } catch { _ => fail none }
+}
+
+/// The four words sway hears of a new context, and that it stands.
+fn registration(manager: u32, context: u32, who: Context) -> Vec<u8> {
+    let asked: Vec<u8> = []
+    let number: Vec<u8> = []
+    push_word(mut number, context)
+    // The two descriptors travel beside the bytes and have no place among them.
+    push_message(mut asked, manager, MANAGER_CREATE_LISTENER, number)
+    push_told(mut asked, context, CONTEXT_SET_ENGINE, who.engine)
+    push_told(mut asked, context, CONTEXT_SET_APP, who.app)
+    push_told(mut asked, context, CONTEXT_SET_INSTANCE, who.instance)
+    push_message(mut asked, context, CONTEXT_COMMIT, [])
+    push_message(mut asked, context, CONTEXT_DESTROY, [])
+    asked
+}
+
+priv fn push_told(mut asked: Vec<u8>, context: u32, what: u32, text: str) {
+    let words: Vec<u8> = []
+    push_text(mut words, text)
+    push_message(mut asked, context, what, words)
+}
+
+/// Asks what the compositor offers.
+priv fn Link.greet(mut link: Link)
+    needs { ic.os.kernel.Native, std.os.Libc, std.sys.Clock } fails { ic.Fail }
+{
+    let registry = link.number()
+    let asked: Vec<u8> = []
+    let number: Vec<u8> = []
+    push_word(mut number, registry)
+    push_message(mut asked, DISPLAY, DISPLAY_GET_REGISTRY, number)
+    link.send(asked, [])?
+    link.settle()?
+}
+
+priv fn Link.send(mut link: Link, bytes: [u8], fds: [i32]) needs { ic.os.kernel.Native } fails { ic.Fail } {
+    let sent = try ic.os.kernel.Native.send_fds(link.raw() ?? -1, bytes, fds)
+    match sent {
+        .Ok(count) => if count != bytes.len().to_i64() { fail ic.Fail { said: "it does not take what it is told" } },
+        .Err(e) => fail ic.Fail { said: ic.os.kernel.worded(e.code) },
+    }
+}
+
+/// Everything asked so far done, and everything said so far read.
+priv fn Link.settle(mut link: Link)
+    needs { ic.os.kernel.Native, std.os.Libc, std.sys.Clock } fails { ic.Fail }
+{
+    let callback = link.number()
+    let asked: Vec<u8> = []
+    let number: Vec<u8> = []
+    push_word(mut number, callback)
+    push_message(mut asked, DISPLAY, DISPLAY_SYNC, number)
+    link.send(asked, [])?
+    let end = std.sys.Clock.now() + ANSWER_LIMIT.ns.to_u64()
+    while true {
+        while take_message(mut link.arrived)? is .Some(message) { if link.take(message, callback)? { return } }
+        let left = end.saturating_sub(std.sys.Clock.now())
+        let fd = link.raw() ?? -1
+        let got = try { std.sys.read_fd_within(fd, "sway", mut link.arrived, left, false)? } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => fail ic.Fail { said: "it does not answer" },
+            e => fail ic.Fail { said: bounded.words(e.kind) },
+        }
+        if got == 0 { fail ic.Fail { said: "it closed the connection" } }
+    }
+}
+
+priv fn Link.stop(mut link: Link, dir: str) needs { std.os.Libc, std.sys.Fs } {
+    for one in link.listeners {
+        if one.dir != dir { continue }
+        let _ = try std.sys.Fs.remove(ic.files.join(dir, SOCKET))
+        drop(one.held)
+    }
+    link.listeners.retain({ one => one.dir != dir })
+}
+
+/// How a test sees what a compositor was asked.
+pub shareable service Told {
+    /// Every socket opened and withdrawn, oldest first: `listen <folder> <engine> <app> <instance>`, `withdraw <folder>`.
+    fn asked() -> Vec<str>;
+    /// The compositor is gone from now on.
+    fn leaves();
+    /// It refuses a socket in this folder.
+    fn refuses(dir: str);
+}
+
+priv struct Book {
+    asked: Vec<str> = []
+    gone: bool = false
+    refused: Vec<str> = []
+}
+
+/// A compositor that does as it is asked.
+pub layer Display.Scripted: Display, Told needs { std.sys.Fs } {
+    let book: std.sync.Shared<std.sync.Mutex<Book>> = std.sync.Shared.new_mutex<Book>(Book {})
+
+    fn asked() -> Vec<str> { book.with_mutex { b => b.asked.clone() } }
+    fn leaves() { book.with_mutex { mut b => b.gone = true } }
+    fn refuses(dir: str) { book.with_mutex { mut b => b.refused.push(dir.clone()) } }
+
+    fn connect() -> Link fails { ic.Fail } { Link { arrived: std.bytes.Bytes.new() } }
+    fn sync(mut link: Link) fails { ic.Fail } {
+        if book.with_mutex({ b => b.gone }) { fail lost(ic.Fail { said: "it closed the connection" }) }
+    }
+    fn listen(mut link: Link, dir: str, who: Context) fails { ic.Fail } {
+        let refused = book.with_mutex { mut b =>
+            if b.refused.contains(dir) { return true }
+            b.asked.push("listen $dir ${who.engine} ${who.app} ${who.instance}")
+            false
+        }
+        if refused { fail ic.Fail { said: "Could not listen at $dir/$SOCKET: ${ic.os.kernel.worded(std.os.EACCES)}." } }
+        ic.fake.file(ic.files.join(dir, SOCKET), "")
+    }
+    fn withdraw(mut link: Link, dir: str) {
+        let _ = try std.sys.Fs.remove(ic.files.join(dir, SOCKET))
+        book.with_mutex { mut b => b.asked.push("withdraw $dir") }
+    }
+    fn stands(dir: str) -> bool { ic.files.exists(ic.files.join(dir, SOCKET)) }
+    fn close(move link: Link) {
+        let Link { fds, .. } = move link
+        for fd in move fds { let _ = std.os.into_raw(move fd) }
+    }
+}

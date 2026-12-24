@@ -1,0 +1,131 @@
+/// What an uninstall asks of the system itself: its log, which process started which, and what an installer registered.
+/// Each is asked of one system and answers nothing on the others.
+namespace ic.uninstall
+
+/// `shim/uninstall.c`, and the registry. The calls of one system are linked there alone: every one sits behind a
+/// branch.
+pub shareable extern service Native {
+    priv fn log_send(path: [u8], @ptr text: [u8], len: u64) -> i32 = "ic_log_send";
+    priv fn log_event(@ptr source: [u16], @ptr text: [u16], warning: i32, id: u32) -> i32 = "ic_log_event";
+    priv fn process_named(pid: u32, mut parent: u32, @ptr mut name: [u16], units: u32) -> i32 = "ic_process_named";
+    priv fn registry(
+        root: u64, @ptr key: [u16], @ptr name: [u16], kinds: u32, @ptr mut kind: [u32], @ptr mut into: [u16], mut bytes: u32,
+    ) -> i32 = "RegGetValueW";
+}
+
+pub shareable service System {
+    /// Hands `entry` to the syslog that listens on the socket at `path`. True when it took it.
+    fn syslog(path: str, entry: str) -> bool;
+    /// Adds an entry to Windows' Application event log. True when it is in.
+    fn event(source: str, text: str, warning: bool, id: u32) -> bool;
+    /// This process.
+    fn pid() -> u32;
+    /// What started the process `pid` on Windows, and what `pid` is called.
+    fn process(pid: u32) -> Option<(u32, str)>;
+    /// The text `name` of a key below `HKEY_CURRENT_USER`.
+    fn registered(key: str, name: str) -> Option<str>;
+}
+
+const HKEY_CURRENT_USER: u64 = 0xffff_ffff_8000_0001
+/// `REG_SZ`, and a `REG_EXPAND_SZ` with its variables put in.
+const RRF_RT_REG_SZ: u32 = 2
+const LONGEST_NAME: u64 = 260
+const LONGEST_VALUE: u64 = 4096
+
+pub layer System.OfThis: System needs { Native, std.sys.Process } {
+    fn pid() -> u32 { std.sys.Process.pid() }
+
+    fn syslog(path: str, entry: str) -> bool {
+        if std.os.target() is .Windows { return false }
+        let bytes = std.bytes.of_str(entry)
+        let len = bytes.len()
+        bytes.push(0)
+        Native.log_send(std.bytes.of_str(path), bytes, len) == 1
+    }
+
+    fn event(source: str, text: str, warning: bool, id: u32) -> bool {
+        if !(std.os.target() is .Windows) { return false }
+        Native.log_event(ic.win.wide(source), ic.win.wide(text), if warning { 1 } else { 0 }, id) == 1
+    }
+
+    fn process(pid: u32) -> Option<(u32, str)> {
+        if !(std.os.target() is .Windows) { return .None }
+        let parent: u32 = 0
+        let name = std.Vec.filled<u16>(LONGEST_NAME, 0)
+        if Native.process_named(pid, mut parent, mut name, LONGEST_NAME.to_u32()) != 1 { return .None }
+        .Some((parent, until_zero(name)))
+    }
+
+    fn registered(key: str, name: str) -> Option<str> {
+        if !(std.os.target() is .Windows) { return .None }
+        let kind: Vec<u32> = [0]
+        let into = std.Vec.filled<u16>(LONGEST_VALUE, 0)
+        let bytes = (LONGEST_VALUE * 2).to_u32()
+        let error = Native.registry(
+            HKEY_CURRENT_USER, ic.win.wide(key), ic.win.wide(name), RRF_RT_REG_SZ, mut kind, mut into, mut bytes,
+        )
+        let said = until_zero(into)
+        if error != 0 || ic.util.trimmed(said).len() == 0 { .None } else { .Some(ic.util.trimmed(said)) }
+    }
+}
+
+priv fn until_zero(units: [u16]) -> str {
+    let end = 0u64
+    while end < units.len() && units[end] != 0 { end += 1 }
+    std.utf16.utf16_to_utf8_lossy(units[..end])
+}
+
+/// How a test says what the system holds.
+pub shareable service Held {
+    /// What an installer registered. After `looks` readings the entry is gone, as it goes some time after an
+    /// uninstaller was started; `.None` keeps it.
+    fn registers(name: str, text: str, looks: Option<u64>);
+    /// The system's log takes entries from now on.
+    fn takes_entries();
+    /// Every entry it took.
+    fn entries() -> Vec<str>;
+}
+
+priv struct Kept {
+    entries: Vec<str> = []
+    listening: bool = false
+    registry: Vec<Registered> = []
+}
+
+priv struct Registered { name: str, text: str, looks: Option<u64> }
+
+/// A system that says what the test has it say ([[Held]]): nothing registered, and no log that takes anything.
+pub layer System.Scripted: System, Held needs {} {
+    let kept: std.sync.Shared<std.sync.Mutex<Kept>> = std.sync.Shared.new_mutex<Kept>(Kept {})
+
+    fn registers(name: str, text: str, looks: Option<u64>) {
+        kept.with_mutex { mut k => k.registry.push(Registered { name: name.clone(), text: text.clone(), looks }) }
+    }
+    fn takes_entries() { kept.with_mutex { mut k => k.listening = true } }
+    fn entries() -> Vec<str> { kept.with_mutex { k => k.entries.clone() } }
+
+    fn syslog(path: str, entry: str) -> bool { kept.with_mutex { mut k => k.took(entry) } }
+    fn event(source: str, text: str, warning: bool, id: u32) -> bool {
+        kept.with_mutex { mut k => k.took("$source $id${if warning { " warning" } else { "" }}: $text") }
+    }
+    fn pid() -> u32 { 42 }
+    fn process(pid: u32) -> Option<(u32, str)> { .None }
+    fn registered(key: str, name: str) -> Option<str> { kept.with_mutex { mut k => k.read(name) } }
+}
+
+priv fn Kept.took(mut k: Kept, entry: str) -> bool {
+    if k.listening { k.entries.push(entry.clone()) }
+    k.listening
+}
+
+priv fn Kept.read(mut k: Kept, name: str) -> Option<str> {
+    for i in 0..k.registry.len() {
+        if k.registry[i].name != name { continue }
+        if k.registry[i].looks is .Some(left) {
+            if left == 0 { return .None }
+            k.registry[i].looks = .Some(left - 1)
+        }
+        return .Some(k.registry[i].text.clone())
+    }
+    .None
+}

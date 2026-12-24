@@ -1,0 +1,208 @@
+namespace ic.engine.moves
+
+test "the repository of an image drops its tag and keeps a registry's port" {
+    assert repository_of("ghcr.io/intentic/sandbox:latest") == "ghcr.io/intentic/sandbox"
+    assert repository_of("localhost:5000/sandbox:dev") == "localhost:5000/sandbox"
+    assert repository_of("localhost:5000/sandbox") == "localhost:5000/sandbox"
+    assert repository_of("alpine") == "alpine"
+    assert repository_of("alpine@sha256:abc") == "alpine"
+}
+
+/// A sandbox as docker inspects it.
+fn inspected() -> std.json.Value {
+    ic.fake.json(r#"{
+        "Id": "c1",
+        "Image": "sha256:abc",
+        "Config": {
+            "Env": ["SANDBOX_IMAGE=intentic-sandbox-env-abc:1234", "HOST_PLATFORM=windows", "A=b=c"],
+            "Labels": { "dev.intentic.sandbox": "abc", "dev.intentic.kind": "sandbox" },
+            "Image": "intentic-sandbox-env-abc:1234",
+            "Entrypoint": ["dockerd-entrypoint.sh"],
+            "Cmd": ["--tls=false"],
+            "WorkingDir": "",
+            "User": ""
+        },
+        "HostConfig": {
+            "Privileged": true,
+            "RestartPolicy": { "Name": "unless-stopped" },
+            "NetworkMode": "intentic-abc",
+            "Dns": ["1.1.1.1", "1.0.0.1"],
+            "PortBindings": { "8787/tcp": [{ "HostIp": "127.0.0.1", "HostPort": "41234" }] },
+            "DeviceRequests": null
+        },
+        "Mounts": [
+            { "Type": "volume", "Name": "intentic-workspace-abc", "Destination": "/work" },
+            { "Type": "volume", "Name": "intentic-docker-abc", "Destination": "/var/lib/docker" },
+            { "Type": "bind", "Source": "/x", "Destination": "/y" }
+        ],
+        "State": { "Running": true }
+    }"#)
+}
+
+test "the placeholder carries what the sandbox was given, its volumes, resolvers and labels, and never runs" {
+    let given = ["SANDBOX_IMAGE=intentic-sandbox-env-abc:1234", "A=b=c"]
+    let args = placeholder_args(inspected(), given, "intentic-sandbox-abc", "intentic-sandbox-env-abc:1234")
+    // What it binds of this computer is the run contract's to bind.
+    assert args == [
+        "create", "--name", "intentic-sandbox-abc", "--entrypoint", "true",
+        "--label", "dev.intentic.kind=sandbox", "--label", "dev.intentic.sandbox=abc",
+        "-v", "intentic-workspace-abc:/work", "-v", "intentic-docker-abc:/var/lib/docker",
+        "-e", "SANDBOX_IMAGE=intentic-sandbox-env-abc:1234", "-e", "A=b=c",
+        "--dns", "1.1.1.1", "--dns", "1.0.0.1",
+        "intentic-sandbox-env-abc:1234",
+    ]
+}
+
+test "a companion is made again with the options it had" {
+    assert clone_args(inspected(), "intentic-dind-host-abc", "intentic-moved-x:1") == [
+        "create", "--name", "intentic-dind-host-abc",
+        "--label", "dev.intentic.kind=sandbox", "--label", "dev.intentic.sandbox=abc",
+        "--privileged", "--restart", "unless-stopped", "--network", "intentic-abc",
+        "-v", "intentic-workspace-abc:/work", "-v", "intentic-docker-abc:/var/lib/docker",
+        "-e", "SANDBOX_IMAGE=intentic-sandbox-env-abc:1234", "-e", "HOST_PLATFORM=windows", "-e", "A=b=c",
+        "--dns", "1.1.1.1", "--dns", "1.0.0.1",
+        "-p", "127.0.0.1:41234:8787/tcp",
+        "--entrypoint", "dockerd-entrypoint.sh", "intentic-moved-x:1", "--tls=false",
+    ]
+}
+
+test "a companion's ports, user, folder and second entrypoint word come along, whichever it has" {
+    let inspect = ic.fake.json(r#"{
+        "Config": { "Entrypoint": ["sh", "-c"], "Cmd": ["serve"], "WorkingDir": "/srv", "User": "me" },
+        "HostConfig": {
+            "RestartPolicy": { "Name": "no" }, "NetworkMode": "default", "CapAdd": ["NET_ADMIN"],
+            "ExtraHosts": ["host.docker.internal:host-gateway"],
+            "PortBindings": { "80/tcp": [{ "HostIp": "", "HostPort": "8080" }], "81/tcp": [{ "HostIp": "", "HostPort": "" }], "82/tcp": null }
+        }
+    }"#)
+    assert clone_args(inspect, "x", "i") == [
+        "create", "--name", "x", "--cap-add", "NET_ADMIN", "--add-host", "host.docker.internal:host-gateway",
+        "-p", "8080:80/tcp", "-p", "81/tcp", "--workdir", "/srv", "--user", "me", "--entrypoint", "sh", "i", "-c", "serve",
+    ]
+}
+
+test "a GPU is seen in the devices or in what the owner asked for" {
+    let device = ic.fake.json(r#"{ "HostConfig": { "DeviceRequests": [{ "Capabilities": [["gpu"]] }] } }"#)
+    assert uses_gpu(device, [])
+    assert uses_gpu(inspected(), ["SANDBOX_RUNTIME=--gpus=all"])
+    assert !uses_gpu(inspected(), ic.docker.env_pairs(inspected()))
+}
+
+test "what an image says of its variables is not what the container was given" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        let from_a_recipe = ic.fake.json(r#"{ "Image": "sha256:abc", "Config": { "Env": [
+            "SANDBOX_IMAGE=env:1", "SANDBOX_RUNTIME=--privileged", "PATH=/bin"
+        ] } }"#)
+        bounded.Script.on(
+            "docker image inspect --format {{json .Config.Env}} sha256:abc",
+            bounded.said(r#"["PATH=/bin","SANDBOX_RUNTIME=--privileged"]"#),
+        )
+        assert given_env(.DockerDesktop, from_a_recipe)? == ["SANDBOX_IMAGE=env:1"]
+        // An image that cannot be read says nothing about which of them it brought.
+        bounded.Script.on("docker image inspect", bounded.refused(1, "Error: No such image: sha256:def"))
+        let unread = try given_env(.DockerDesktop, ic.fake.json(r#"{ "Image": "sha256:def" }"#))
+        assert unread is .Err(e) && e.said == "could not read the image sha256:def: Error: No such image: sha256:def"
+    }
+}
+
+test "an empty variable has no value, and one that begins the same is another" {
+    let given = ["A_LONG=1", "A=", "B=x=y"]
+    assert env_value(given, "A") is .None
+    assert env_value(given, "B") == .Some("x=y")
+    assert env_value(given, "A_L") is .None
+}
+
+/// The key file that a container with these binds and mounts has, as this machine names it.
+fn key_of(binds: [str], mounts: str) -> Option<str> {
+    ic.sandbox.at_rest.key_file(ic.json.object([
+        ("HostConfig", ic.json.object([("Binds", ic.json.strings(binds))])), ("Mounts", ic.fake.json(mounts)),
+    ]))
+}
+
+test "the key file is read off the binds, however the engine names its drive" {
+    let (at, key) = (ic.sandbox.at_rest.KEY_MOUNT, r"C:\Users\me\.intentic\keys\at-rest-a.key")
+    let old = "D:\\keys\\old.key:${ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT}:ro"
+    assert key_of(["intentic-workspace-a:/work", "$key:$at:ro", "$old"], "[]") == .Some(key.clone())
+    for root in ["/mnt/", "/run/desktop/mnt/host/", "/host_mnt/", "/"] {
+        assert key_of(["${root}c/Users/me/.intentic/keys/at-rest-a.key:$at:ro"], "[]") == .Some(key.clone())
+    }
+    assert key_of(["$old"], "[]") is .None
+    for other in ["/run/desktop/mnt/host/wsl/Ubuntu/key", "/srv/keys/a.key"] {
+        assert key_of(["$other:$at:ro"], "[]") == .Some(other.clone())
+    }
+}
+
+test "a key mounted without a bind is known only by its place in the container" {
+    let previous = r#"{"Type":"bind","Source":"D:/keys/old.key","Destination":"PREVIOUS"}"#
+        .replace("PREVIOUS", ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT)
+    let volume = r#"{"Type":"volume","Source":"/var/lib/docker/volumes/key","Destination":"KEY"}"#
+        .replace("KEY", ic.sandbox.at_rest.KEY_MOUNT)
+    let bound = volume.replace("volume\"", "bind\"").replace("/var/lib/docker/volumes/key", "/run/desktop/mnt/host/d/keys/current.key")
+    assert key_of([], "[$previous,$volume]") is .None
+    assert key_of([], "[$previous,$volume,$bound]") == .Some(r"D:\keys\current.key")
+}
+
+test "a move refuses a missing or a folder key and keeps a file that is there" {
+    provide { std.sys.MemFs } {
+        let inspect = ic.fake.json(
+            r#"{ "Mounts": [{ "Type": "bind", "Source": "/keys/a.key", "Destination": "/run/secrets/intentic-at-rest-key" }] }"#,
+        )
+        let refusal = "the mounted at-rest key /keys/a.key is not a file. Restore the original key before moving; no replacement key can read its encrypted credentials."
+        let missing = try mounted_key_file(inspect)
+        assert missing is .Err(e) && e.said == refusal
+        std.sys.Fs.make_dir_all("/keys/a.key")?
+        let folder = try mounted_key_file(inspect)
+        assert folder is .Err(e) && e.said == refusal
+        ic.files.remove_tree("/keys")?
+        ic.fake.file("/keys/a.key", "7777")
+        assert mounted_key_file(inspect)? == .Some("/keys/a.key")
+        assert mounted_key_file(ic.fake.json("{}"))? is .None
+    }
+}
+
+test "an image is the same by its layers, and one that cannot be read is no image" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        let layers = "docker image inspect --format {{json .RootFS.Layers}}"
+        bounded.Script.on("$layers same", bounded.said("[\"a\",\"b\"]\n"))
+        bounded.Script.on("$layers absent", bounded.refused(1, "Error: No such image: absent"))
+        bounded.Script.on("$layers odd", bounded.said("null\n"))
+        assert same_image(.DockerDesktop, .Inherited, "same")
+        assert !same_image(.DockerDesktop, .Inherited, "absent")
+        assert !same_image(.DockerDesktop, .Inherited, "odd")
+    }
+}
+
+test "an engine that does not answer has not said that a thing is missing" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        bounded.Script.on("docker volume inspect here", bounded.said("[]"))
+        bounded.Script.on("docker volume inspect gone", bounded.refused(1, "Error response from daemon: get gone: no such volume"))
+        bounded.Script.on("docker volume inspect silent", bounded.hung())
+        bounded.Script.on("docker volume inspect down", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        assert presence_on(.Inherited, ["volume", "inspect", "here"]) is .Exists
+        assert presence_on(.Inherited, ["volume", "inspect", "gone"]) is .Absent
+        assert presence_on(.Inherited, ["volume", "inspect", "silent"]) == .Unknown { why: "docker did not answer in time" }
+        assert presence_on(.Inherited, ["volume", "inspect", "down"]) == .Unknown { why: "Cannot connect to the Docker daemon" }
+    }
+}
+
+test "a registry's digest is the image's own repository's" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        let digests = "docker image inspect --format {{json .RepoDigests}}"
+        bounded.Script.on("$digests r.io/a:1", bounded.said(r#"["mirror.io/a@sha256:9","r.io/a@sha256:1"]"#))
+        bounded.Script.on("$digests built:1", bounded.said("[]"))
+        assert repo_digest(.Inherited, "r.io/a:1") == .Some("r.io/a@sha256:1")
+        assert repo_digest(.Inherited, "built:1") is .None
+    }
+}
+
+test "a sandbox made again elsewhere keeps what a live reshape set" {
+    let made = ["SANDBOX_CPUS=4", "SANDBOX_SWAP=2g", "HOST_SSH_KEY=a\nb"]
+    let live = ic.sandbox.containment.Live { gib: 3, default: true, memory: .Own { n: 12 }, cpus: .Own { n: 6 } }
+    assert reshaped(made, live) == ["HOST_SSH_KEY=a\nb", "SANDBOX_MEMORY=12g", "SANDBOX_CPUS=6"]
+    // Back to the defaults: no variable, so the other computer derives them.
+    let live = ic.sandbox.containment.Live { gib: 3, default: true, memory: .Default, cpus: .Default }
+    assert reshaped(made, live) == ["HOST_SSH_KEY=a\nb"]
+    // The swap alone was changed: the caps stay as they were given.
+    let live = ic.sandbox.containment.Live { gib: 4, default: false }
+    assert reshaped(made, live) == ["SANDBOX_CPUS=4", "HOST_SSH_KEY=a\nb", "SANDBOX_SWAP=4g"]
+}

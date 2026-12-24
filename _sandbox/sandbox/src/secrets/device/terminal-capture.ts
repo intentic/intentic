@@ -10,7 +10,7 @@ import { clampCommand, commandTitle, remembersPrompt } from "./prompt-capture.js
 // REMEMBERING A PASSWORD TYPED INTO A PERSON'S TERMINAL (source `terminal`, the keyring's `remember.sandbox` switch).
 // netd serves the editor's terminals and never hands this daemon their bytes; it watches only the editor's own
 // sessions (`web-…`, never an agent's), and when the person answers a password-ish question with the pane's echo off it
-// tells this daemon the session, the question and the line typed, once (`ToNode::HiddenLine`, its term/hidden.rs). Here
+// tells this daemon the session, the question and the line typed, once (`ToNode::HiddenLine`, its term/hidden.blood). Here
 // the question is judged again (a one-time code is never kept), the owner's computer that remembers from sandboxes is
 // found, the value is sealed to its inbox key and sent (keyring-capture.ts) and dropped, and the pane hears one dim line
 // saying where it went.

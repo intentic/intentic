@@ -1,0 +1,205 @@
+/// Dynamic resolution: resizes the X screen with RandR so the window's screen is the driving viewer's box times its device
+/// pixel ratio, pixel for pixel, instead of a picture scaled into it.
+///
+/// Xvfb only offers the mode it started with, and that size is its maximum, so start it at the largest size to allow
+/// (castd's `--max-size` can only lower it). Each new size gets a mode of its own. RandR modes belong to the client that
+/// created them and the server reverts when it disconnects, so this keeps its connection for castd's lifetime. Xvfb keeps
+/// the same `-shmem` framebuffer (and stride) across sizes; the screen is its top left.
+namespace cast.x11
+
+/// The largest list of outputs or windows a server's reply may carry here.
+priv const MOST_LIST: u64 = 1024 * 1024
+
+pub struct Resizer {
+    priv c: Connection
+    priv randr: u8
+    priv output: u32
+    priv crtc: u32
+    priv limits: cast.geometry.ResizeLimits
+    /// The mode the server started with, never destroyed, and its size.
+    priv initial_mode: u32
+    priv initial: cast.geometry.Size
+    /// The mode made for the present size, destroyed when the size changes again.
+    priv own_mode: Option<u32>
+    /// Millimetres a pixel, kept the same so that the DPI does not change with the size.
+    priv mm_wide: f64
+    priv mm_high: f64
+}
+
+/// Opens the screen of `display` for resizing, never larger than `cap` (`--max-size`).
+pub fn Resizer.open(display: Display, cap: Option<cast.geometry.Size>) -> Resizer
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns } fails { cast.x11.wire.Error } {
+    let c: Connection = connect(display)?
+    let asked: std.Result<Output, cast.x11.wire.Error> = try output_of(mut c)
+    match asked {
+        .Err(e) => {
+            c.close()
+            fail e.clone()
+        }
+        .Ok(s) => {
+            let most: cast.geometry.Size = cap ?? s.max
+            let root: cast.x11.wire.Root = c.root
+            Resizer {
+                c: move c,
+                randr: s.randr,
+                output: s.output,
+                crtc: s.crtc,
+                limits: cast.geometry.ResizeLimits {
+                    min: cast.geometry.Size {
+                        w: std.num.max(s.min.w, cast.geometry.MIN.w),
+                        h: std.num.max(s.min.h, cast.geometry.MIN.h),
+                    },
+                    max: cast.geometry.Size { w: std.num.min(s.max.w, most.w), h: std.num.min(s.max.h, most.h) },
+                },
+                initial_mode: s.mode,
+                initial: s.size,
+                own_mode: .None,
+                mm_wide: per_pixel(root.width_mm, root.width),
+                mm_high: per_pixel(root.height_mm, root.height),
+            }
+        }
+    }
+}
+
+/// What RandR says of the screen.
+@derive(Copy)
+priv struct Output {
+    randr: u8
+    output: u32
+    crtc: u32
+    mode: u32
+    size: cast.geometry.Size
+    min: cast.geometry.Size
+    max: cast.geometry.Size
+}
+
+priv fn output_of(mut c: Connection) -> Output needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let .Some(randr) = c.extension("RANDR")? else { fail .Lost { why: "the X server has no RandR" } }
+    let _ = c.ask(cast.x11.wire.query_version(randr.major, 1, 3), 32)?
+    let root: u32 = c.root.root
+    let all: cast.x11.wire.Resources =
+        cast.x11.wire.resources(c.ask(cast.x11.wire.randr_get_resources(randr.major, root), MOST_LIST)?)?
+    if all.outputs.is_empty() || all.crtcs.is_empty() { fail .Lost { why: "RandR has no output" } }
+    let now: cast.x11.wire.Crtc = cast.x11.wire.crtc(
+        c.ask(cast.x11.wire.randr_get_crtc(randr.major, all.crtcs[0], all.config_time), MOST_LIST)?)?
+    let range: cast.x11.wire.SizeRange =
+        cast.x11.wire.size_range(c.ask(cast.x11.wire.randr_get_size_range(randr.major, root), 32)?)?
+    Output {
+        randr: randr.major,
+        output: all.outputs[0],
+        crtc: all.crtcs[0],
+        mode: now.mode,
+        size: cast.geometry.Size { w: now.width.to_u32(), h: now.height.to_u32() },
+        min: cast.geometry.Size { w: range.min_width.to_u32(), h: range.min_height.to_u32() },
+        max: cast.geometry.Size { w: range.max_width.to_u32(), h: range.max_height.to_u32() },
+    }
+}
+
+priv fn per_pixel(mm: u16, pixels: u16) -> f64 { mm.to_f64() / std.num.max(pixels, 1).to_f64() }
+
+/// Ends the connection, on which the server goes back to the size it started with.
+pub fn Resizer.close(move r: Resizer) needs { std.sys.Net, std.sys.Poll } {
+    let Resizer { c, .. } = move r
+    c.close()
+}
+
+/// The smallest and the largest size `resize` sets.
+pub fn Resizer.limits(r: Resizer) -> cast.geometry.ResizeLimits { r.limits }
+
+/// Resizes the screen to `size` within the limits, and every window that covered it. On a failure the screen is put back to
+/// the size it had.
+pub fn Resizer.resize(mut r: Resizer, size: cast.geometry.Size)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let to: cast.geometry.Size = r.limits.fit(size.w, size.h)
+    let from: cast.geometry.Size = size_now(mut r)?
+    if to == from { return }
+    let made: Option<u32> = if to == r.initial { .None } else { .Some(make_mode(mut r, to)?) }
+    let mode: u32 = made ?? r.initial_mode
+    let shown: std.Result<(), cast.x11.wire.Error> = try show(mut r, mode, from, to)
+    if shown is .Err(e) {
+        // The mode's name is taken as long as it lives: left behind, this size could never be set again.
+        if made is .Some(m) { drop_mode(mut r, m)? }
+        let _ = try set_size(mut r, from)
+        fail e.clone()
+    }
+    if r.own_mode is .Some(old) { drop_mode(mut r, old)? }
+    r.own_mode = made
+    fit_windows(mut r, from, to)?
+}
+
+priv fn size_now(mut r: Resizer) -> cast.geometry.Size needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let root: u32 = r.c.root.root
+    let g: cast.x11.wire.Geometry = r.c.geometry(root)?
+    cast.geometry.Size { w: g.width.to_u32(), h: g.height.to_u32() }
+}
+
+priv fn make_mode(mut r: Resizer, size: cast.geometry.Size) -> u32
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let make: cast.x11.wire.Request = cast.x11.wire.randr_create_mode(r.randr, r.c.root.root, size.w.to_u16(), size.h.to_u16(),
+        "castd-${size.w}x${size.h}")
+    let mode: u32 = cast.x11.wire.answer(r.c.ask(make, 32)?)?
+    let added: std.Result<(), cast.x11.wire.Error> =
+        try r.c.must(cast.x11.wire.randr_add_output_mode(r.randr, r.output, mode))
+    if added is .Err(e) {
+        drop_mode(mut r, mode)?
+        fail e.clone()
+    }
+    mode
+}
+
+priv fn drop_mode(mut r: Resizer, mode: u32) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let _ = r.c.send(cast.x11.wire.randr_delete_output_mode(r.randr, r.output, mode))?
+    let _ = r.c.send(cast.x11.wire.randr_destroy_mode(r.randr, mode))?
+    r.c.sync()?
+}
+
+/// Shows `mode` of the size `to` on a screen of the size `from`.
+priv fn show(mut r: Resizer, mode: u32, from: cast.geometry.Size, to: cast.geometry.Size)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    // The screen must contain what is shown at every step: grow it first, switch the mode, then shrink it.
+    set_size(mut r, cast.geometry.Size { w: std.num.max(to.w, from.w), h: std.num.max(to.h, from.h) })?
+    let root: u32 = r.c.root.root
+    let all: cast.x11.wire.Resources =
+        cast.x11.wire.resources(r.c.ask(cast.x11.wire.randr_get_resources(r.randr, root), MOST_LIST)?)?
+    let set: Vec<u8> = r.c.ask(cast.x11.wire.randr_set_crtc(r.randr, r.crtc, all.config_time, mode, r.output), 32)?
+    if set[1] != 0 {
+        let why: str = match set[1] {
+            1 => "its configuration changed meanwhile",
+            2 => "it was set by somebody else meanwhile",
+            _ => "it refused",
+        }
+        fail .Lost { why: "RandR did not set the mode ${to.w}x${to.h}: $why" }
+    }
+    set_size(mut r, to)?
+}
+
+priv fn set_size(mut r: Resizer, size: cast.geometry.Size)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let wide: u32 = std.num.max((size.w.to_f64() * r.mm_wide).round().to_u32(), 1)
+    let high: u32 = std.num.max((size.h.to_f64() * r.mm_high).round().to_u32(), 1)
+    let root: u32 = r.c.root.root
+    r.c.must(cast.x11.wire.randr_set_screen_size(r.randr, root, size.w.to_u16(), size.h.to_u16(), wide, high))?
+}
+
+/// Resizes every mapped window on the root that (nearly) covered the old screen to cover the new one, as a window manager
+/// does for a fullscreen window: there is none on these displays, and Chromium does not follow a RandR change by itself.
+/// Menus and popups (override-redirect) are left alone.
+priv fn fit_windows(mut r: Resizer, from: cast.geometry.Size, to: cast.geometry.Size)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let root: u32 = r.c.root.root
+    for w in r.c.children(root)? {
+        // A window may go while it is asked about.
+        let .Ok(is) = try r.c.attributes(w) else { continue }
+        if !is.viewable || is.override_redirect { continue }
+        let .Ok(g) = try r.c.geometry(w) else { continue }
+        // At the origin and nearly the whole old screen: Chromium sizes a kiosk window a pixel short of what it was asked for
+        // (1599x999 on a 1600x1000 screen), so "covered" allows a tenth of slack.
+        let right: i64 = g.x.to_i64() + g.width.to_i64()
+        let bottom: i64 = g.y.to_i64() + g.height.to_i64()
+        if g.x <= 0 && g.y <= 0 && right * 10 >= from.w.to_i64() * 9 && bottom * 10 >= from.h.to_i64() * 9 {
+            let _ = r.c.send(cast.x11.wire.place_window(w,
+                cast.x11.wire.Place { x: 0, y: 0, width: to.w.to_u16(), height: to.h.to_u16() }))?
+        }
+    }
+    r.c.sync()?
+}

@@ -1,0 +1,104 @@
+/// The machine agent of this device, which belongs to a person even when ic runs as root for them.
+namespace ic.sandbox.remove
+
+/// The machine agent's binary: on PATH, else where its installer puts it.
+pub fn machine_agent() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let name = if std.os.target() is .Windows { "intentic-machine.exe" } else { "intentic-machine" }
+    let between = if std.os.target() is .Windows { ";" } else { ":" }
+    for dir in (std.sys.Env.var("PATH") ?? "").split(between) {
+        let found = ic.files.join(dir, name)
+        if dir.len() > 0 && ic.files.is_file(found) { return .Some(found) }
+    }
+    let own = ic.files.join(ic.files.join(ic.files.join(ic.logfile.intentic_home(), "machine"), "bin"), name)
+    if ic.files.is_file(own) { .Some(own) } else { .None }
+}
+
+/// Who typed `sudo ic`; `.None` for a run that is nobody's but its own.
+pub fn invoking_user() -> Option<str> needs { bounded.Programs, std.sys.Env } {
+    if std.os.target() is .Windows || !ic.docker.is_root() { return .None }
+    std.sys.Env.var_non_empty("SUDO_USER")
+}
+
+/// The machine agent's own folder, in the home of the user whose agent it is.
+pub fn machine_dir() -> str needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if invoking_user() is .Some(user) && home_of(ic.files.text("/etc/passwd") ?? "", user) is .Some(home) {
+        return ic.files.join(ic.files.join(home, ".intentic"), "machine")
+    }
+    ic.files.join(ic.logfile.intentic_home(), "machine")
+}
+
+/// A user's home folder in the text of `/etc/passwd`.
+pub fn home_of(passwd: str, user: str) -> Option<str> {
+    for line in passwd.lines() {
+        let fields = line.split(":")
+        if fields.len() >= 6 && fields[0] == user && fields[5].len() > 0 { return .Some(fields[5].clone()) }
+    }
+    .None
+}
+
+/// A command of the machine agent run as the user whose agent it is: `sudo -u <user> -H` under `sudo`, else as it is.
+pub fn as_invoking_user(cmd: bounded.Cmd) -> bounded.Cmd needs { bounded.Programs, std.sys.Env } {
+    if invoking_user() is .Some(user) { as_user(user, cmd) } else { cmd.clone() }
+}
+
+/// `sudo` keeps no variable of this run, so the ones the command sets go on its line.
+fn as_user(user: str, cmd: bounded.Cmd) -> bounded.Cmd {
+    let args: Vec<str> = ["-u", "$user", "-H"]
+    let set = ["${change.name}=${change.value ?? ""}" for change in cmd.env if change.value is .Some(_)]
+    if set.len() > 0 {
+        args.push("env")
+        args.append_move(set)
+    }
+    args.push(cmd.program.clone())
+    args.append_cloned(cmd.args)
+    bounded.Cmd { program: "sudo", args, env: [], ..cmd.clone() }
+}
+
+/// How long the machine agent gets to retire a sandbox's pairings.
+const FORGET_LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// Retires this sandbox's folder-sync pairings in every environment of this machine, through its machine agent
+/// (`intentic-machine sync forget <slug>`): a removed sandbox otherwise stays paired, and its sessions are retried
+/// against an address that no longer answers, forever. Best effort and quiet: no agent, or one too old to know the verb,
+/// is a machine with nothing to forget.
+priv fn forget_pairings(slug: str) needs { bounded.Programs, ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    let .Some(agent) = machine_agent() else { return }
+    let forget = as_invoking_user(bounded.cmd(agent, ["sync", "forget", "$slug"]))
+    if (try bounded.Programs.capture(forget, FORGET_LIMIT)) is .Ok(ran) && ran.success() {
+        ic.ui.Screen.note("$slug's folder sync was retired on this device.")
+    }
+}
+
+/// How long the machine agent gets to disconnect itself.
+const UNINSTALL_LIMIT: std.time.Duration = std.time.seconds(120)
+
+/// The agent's own `intentic-machine uninstall`: every sandbox link, every sync pairing and the login entry go, and the
+/// agent retires itself (on a Windows PC it may stay to keep the WSL distros running, and says so). What it keeps on
+/// purpose stays unless the removal was permanent ([[purge_machine_records]]). Best effort: no agent is a device with
+/// nothing to disconnect.
+priv fn disconnect_machine_agent() needs { bounded.Programs, ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    let .Some(agent) = machine_agent() else { return }
+    ic.ui.Screen.act("Disconnecting this device's machine agent")
+    let leave = as_invoking_user(bounded.cmd(agent, ["uninstall"]))
+    if (try bounded.Programs.capture(leave, UNINSTALL_LIMIT)) is .Ok(ran) && ran.success() {
+        ic.ui.Screen.done("This device's machine agent is disconnected.")
+        return
+    }
+    ic.ui.Screen.warn("This device's machine agent could not be disconnected.")
+    ic.ui.Screen.later([("disconnect it by hand", "intentic-machine uninstall")])
+}
+
+/// What the agent's uninstall keeps on purpose: copies of the owner's own files from before each bring-back, and the
+/// record of what agents ran on this device. A permanent removal of every sandbox deletes them.
+pub const MACHINE_RECORDS: [str; 3] = ["restore", "audit.jsonl", "audit.jsonl.1"]
+
+priv fn purge_machine_records() needs { bounded.Programs, ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    for name in MACHINE_RECORDS {
+        let path = ic.files.join(machine_dir(), name)
+        let is_folder = (try std.sys.Fs.lstat(path)) is .Ok(stat) && stat.kind is .Dir
+        let gone = if is_folder { try std.sys.Fs.remove_tree(path) } else { try std.sys.Fs.remove(path) }
+        if gone is .Err(e) && !(e.kind is .NotFound) {
+            ic.ui.Screen.warn("$path could not be deleted: ${bounded.words(e.kind)}")
+        }
+    }
+}

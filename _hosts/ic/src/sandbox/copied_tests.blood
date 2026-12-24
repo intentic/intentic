@@ -1,0 +1,33 @@
+namespace ic.sandbox.copied
+
+test "a file is read as it stands and one that is not there is none" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on_copy("docker cp c:/work/recipe", "FROM a\n")
+        bounded.Script.on("docker cp c:/work/none", bounded.refused(1, "Could not find the file /work/none in container c"))
+        bounded.Script.on("docker cp c:/work/silent", bounded.hung())
+        assert text("c", "/work/recipe")? == .Some("FROM a\n")
+        assert text("c", "/work/none")? is .None
+        assert (try text("c", "/work/silent")).is_err()
+    }
+}
+
+test "a link that was copied out is not followed" {
+    provide { std.sys.Host } {
+        let own = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move own)
+        let dir = own.path()
+        std.sys.Fs.write("$dir/own", std.bytes.of_str("this computer's"))?
+        // `Fs` makes no links on Windows.
+        if !(std.os.target() is .Windows) {
+            std.sys.Fs.symlink("$dir/own", "$dir/copied")?
+            assert (try bytes("$dir/copied")) is .Err(e) && e.said.starts_with("it is not a file ic reads")
+        }
+        assert bytes("$dir/own")? == std.bytes.of_str("this computer's")
+        assert (try bytes(dir)).is_err()
+    }
+}
+
+test "bytes that are no text are refused" {
+    assert as_text(std.bytes.of_str("FROM ä\n"))? == "FROM ä\n"
+    assert (try as_text([0x46, 0xff, 0x0a])) is .Err(e) && e.said == "it is not text"
+}

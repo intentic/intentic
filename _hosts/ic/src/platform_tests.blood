@@ -1,0 +1,78 @@
+namespace ic.platform
+
+test "a claim names the machine and its side within what the platform keeps" {
+    assert claim_form("abc", "DESK", "linux/archlinux")
+        == [("code", "abc"), ("host", "DESK"), ("os", "linux/archlinux")]
+    let long = claim_form("abc", "  ", "linux/${"d".repeat(60)}")
+    // An empty host is left out.
+    assert long.len() == 2
+    assert long[1].1.char_count() == 40
+    assert claim_form("abc", "é".repeat(200), "")[1].1 == "é".repeat(120)
+}
+
+test "a refused claim says the platforms own sentence" {
+    assert refusal_sentence("error: this setup code was already used on desk (windows) 3 minutes ago, and …")
+        == .Some("this setup code was already used on desk (windows) 3 minutes ago, and …")
+    assert refusal_sentence(r#"{"message":"already used on desk (windows)"}"#)
+        == .Some("already used on desk (windows)")
+    assert refusal_sentence(r#"{"error":"used elsewhere"}"#) == .Some("used elsewhere")
+    assert refusal_sentence("  ") is .None
+    assert refusal_sentence("error: ") is .None
+    assert refusal_sentence("[1]") is .None
+}
+
+const API: str = "https://api.example"
+
+priv fn claimed_with(status: u16, body: str) -> Claim
+    needs { bounded.Programs, fetch.Http, fetch.StubControl, ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    fetch.Http.Stub.on(.Post, "$API/setup/claim", fetch.Canned { status, body: std.bytes.of_str(body) })
+    claim(API, "code-1")?
+}
+
+test "a redeemed code carries what the platform sent and nothing it did not" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOST_LABEL", "desk")
+        let claim = claimed_with(200, "CONNECT_TOKEN=abc\nSANDBOX_HOSTNAME=x.example\nWEB_ORIGIN=\nOTHER=1\n")?
+        assert claim
+            == Claim { connect_token: .Some("abc"), sandbox_hostname: .Some("x.example"), web_origin: .Some("") }
+        let seen = fetch.Http.Stub.seen()
+        assert seen.len() == 1
+        let form = std.text.from_utf8_lossy(seen[0].body)
+        assert form.starts_with("code=code-1&host=desk&os=")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("claiming-code")
+    }
+}
+
+test "each way a claim is refused names its own cause" {
+    for (status, body, said) in [
+        (409u16, "error: used on desk", "used on desk"),
+        (409, "", "this setup code was already used on another machine"),
+        (405, "", "$API/setup/claim returned HTTP 405 — PLATFORM_URL must be"),
+        (404, "", "the setup code is invalid or expired"),
+        (410, "gone", "the setup code is invalid or expired"),
+        (503, "", "the platform returned HTTP 503 redeeming the setup code"),
+        (0, "", "could not reach the platform at $API to redeem the setup code."),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let stop = (try claimed_with(status, body)).err().get()?
+            assert stop.said.starts_with(said)
+        }
+    }
+}
+
+test "a farewell says who removed the sandbox and is told apart from one that did not land" {
+    provide { fetch.Http.Stub } {
+        fetch.Http.Stub.on(.Post, "https://localhost:3443/sandbox/farewell", fetch.Canned { status: 204 })
+        farewell("https://host.docker.internal:3443", "token-1", "desk")?
+        let seen = fetch.Http.Stub.seen()[0]
+        assert std.text.from_utf8_lossy(seen.body) == r#"{"removedBy":"desk"}"#
+        assert seen.headers.contains(("x-intentic-connect", "token-1"))
+        fetch.Http.Stub.on(.Post, "$API/sandbox/farewell", fetch.Canned { status: 401 })
+        assert (try farewell(API, "t", "d")).err() == .Some(.Status { status: 401 })
+        assert (try farewell("https://nowhere.example", "t", "d")).err() == .Some(.Unreached)
+        // A name that only starts like the container's own word for this machine is somebody else's.
+        assert (try farewell("https://host.docker.internal.example", "t", "d")).err() == .Some(.Unreached)
+        assert fetch.Http.Stub.seen().len() == 2
+    }
+}

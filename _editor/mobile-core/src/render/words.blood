@@ -1,0 +1,83 @@
+/// The web's own sentences, in the reader's language, for the words the core puts in rows itself (a card's status, a
+/// tool's "3 matches", a notice worded from its code). `catalog.blood` holds them, generated from the web's catalogs by
+/// `_editor/android-app/scripts/strings.mjs` for the keys `words.keys` lists; this picks the language, the plural form
+/// by the web's own rules, and fills the `{name}` placeholders straight into a row's text without a string per word.
+namespace mobile.words
+
+/// The languages the web has a catalog for (`_editor/android-app/scripts/lib/plurals.mjs`).
+@derive(Copy, Eq)
+pub enum Locale {
+    En
+    De
+    Es
+    Fr
+    Pl
+}
+
+/// A catalog message in each language: its forms, `|` between a plural's, each with its placeholders as `{name}`. A
+/// language that lacks it is empty and falls back to English, as the web does.
+pub struct Word {
+    pub en: str
+    pub de: str = ""
+    pub es: str = ""
+    pub fr: str = ""
+    pub pl: str = ""
+}
+
+/// The language rows are worded in for `tag` (`pl-PL`, `de`, …): English for one the web has no catalog for.
+pub fn Locale.of(tag: str) -> Locale {
+    let end: u64 = 0
+    while end < tag.len() && tag.byte(end) != '-' && tag.byte(end) != '_' { end += 1 }
+    if end != 2 { return .En }
+    match (tag.byte(0) | 0x20, tag.byte(1) | 0x20) {
+        ('d', 'e') => .De,
+        ('e', 's') => .Es,
+        ('f', 'r') => .Fr,
+        ('p', 'l') => .Pl,
+        _ => .En,
+    }
+}
+
+/// Which of a plural's `forms` a count takes in `locale`: vue-i18n's own default and the rules the web adds for Polish
+/// and French (`_editor/ui/src/i18n/i18n.ts`, `pluralRules`), so a count reads the same here as on the web.
+pub fn form(locale: Locale, count: i64, forms: u64) -> u64 {
+    let n: u64 = count.unsigned_abs()
+    let picked: u64 = match locale {
+        .Pl => if n == 1 {
+            0
+        } else if forms < 3 || (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) {
+            1
+        } else {
+            2
+        },
+        .Fr => if n > 1 { 1 } else { 0 },
+        _ => if forms == 2 { if n == 1 { 0 } else { 1 } } else if n > 2 { 2 } else { n },
+    }
+    if picked < forms { picked } else { forms - 1 }
+}
+
+/// The message in `locale`, or in English where that language has none.
+fn Word.said(word: Word, locale: Locale) -> view str {
+    let own: view str = match locale {
+        .En => word.en,
+        .De => word.de,
+        .Es => word.es,
+        .Fr => word.fr,
+        .Pl => word.pl,
+    }
+    if own.len() == 0 { word.en } else { own }
+}
+
+/// Where the form for `count` lies in a message as [[Word.said]] gives it; the first one without a count.
+fn form_of(text: str, locale: Locale, count: Option<i64>) -> (u64, u64) {
+    let from: u64 = 0
+    let to: u64 = std.text.find_byte_in(text, 0, text.len(), '|')
+    if count is .Some(n) {
+        let forms: u64 = 1 + std.text.count(text, "|")
+        for _ in 0..form(locale, n, forms) {
+            from = to + 1
+            to = std.text.find_byte_in(text, from, text.len(), '|')
+        }
+    }
+    (from, to)
+}

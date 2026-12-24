@@ -6,13 +6,13 @@ import { repoRoot } from "@intentic/constants/node";
 import { requires } from "@intentic/testing/requires";
 import { createIcServe, startIcServe } from "./ic-serve.js";
 
-/* The client over real children: the ic built from this checkout (_hosts/ic, `cargo build`) answering as its own
+/* The client over real children: the ic built from this checkout (_tools/scripts/build/build-ic.sh linux-x64) answering as its own
    process would, and an ic from before `serve` (a script refusing it as clap does) given up for per-call runs. */
 
-const BUILT_IC = join(repoRoot(import.meta.url), "_hosts/ic/target/debug/ic");
+const BUILT_IC = join(repoRoot(import.meta.url), "_hosts/ic/dist-bin/ic-linux-amd64");
 const posix = requires(process.platform !== "win32", "POSIX shell scripts");
-const built = requires(existsSync(BUILT_IC), "an ic built by `cargo build` in _hosts/ic", {
-    absentOnCi: "the TypeScript jobs do not build ic; _hosts/ic/tests/serve.rs checks the same answers from the Rust side",
+const built = requires(existsSync(BUILT_IC), "an ic built by _tools/scripts/build/build-ic.sh linux-x64", {
+    absentOnCi: "the TypeScript jobs do not build ic; ic's own serve_tests.blood checks the same answers from its side",
 });
 
 let dir: string;

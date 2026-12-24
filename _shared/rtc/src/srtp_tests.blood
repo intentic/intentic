@@ -1,0 +1,165 @@
+/// Known answers from the RFCs and from libsrtp's own test, and what an attacker on the way can try.
+namespace rtc.srtp
+
+priv fn hex(text: str) -> std.bytes.Bytes { std.bytes.Bytes.from_vec((try std.enc.hex_decode_vec(text)).ok() ?? []) }
+
+test "the keys and salts for a label are RFC 3711's (B.3) and RFC 6188's (7.2)" {
+    provide { awslc.srtp.Native } {
+        let short = awslc.srtp.Ctr.new(hex("E1F97A0D3E018BE0D64FA32C06DE4139"))
+        defer awslc.srtp.Ctr.free(move short)
+        let salt = hex("0EC675AD498AFEEBB6960B3AABE6")
+        let key: [u8; 16] = [1; 16]
+        derive(short, salt, 0, mut key)
+        assert std.enc.hex_str(key) == "c61e7a93744f39ee10734afe3ff7a087"
+        derive(short, salt, 2, mut key)
+        assert std.enc.hex_str(key[..14]) == "30cbbc08863d8c85d49db34a9ae1"
+        let auth: [u8; 94] = [0; 94]
+        derive(short, salt, 1, mut auth)
+        assert std.enc.hex_str(auth) == "cebe321f6ff7716b6fd4ab49af256a156d38baa48f0a0acf3c34e2359e6cdbcee049646c43d9327ad175578ef72270986371c10c9a369ac2f94a8c5fbcdddc256d6e919a48b610ef17c2041e474035766b68642c59bbfc2f34db60dbdfb2"
+
+        let long = awslc.srtp.Ctr.new(hex("f0f04914b513f2763a1b1fa130f10e2998f6f6e43e4309d1e622a0e332b9f1b6"))
+        defer awslc.srtp.Ctr.free(move long)
+        let salt = hex("3b04803de51ee7c96423ab5b78d2")
+        let key: [u8; 32] = [0; 32]
+        derive(long, salt, 0, mut key)
+        assert std.enc.hex_str(key) == "5ba1064e30ec51613cad926c5a28ef731ec7fb397f70a960653caf06554cd8c4"
+        derive(long, salt, 2, mut key[..14])
+        assert std.enc.hex_str(key[..14]) == "fa31791685ca444a9e07c6c64e93"
+        derive(long, salt, 1, mut key[..20])
+        assert std.enc.hex_str(key[..20]) == "fd9c32d39ed5fbb5a9dc96b30818454d1313dc05"
+    }
+}
+
+/// A context with the session keys given, as RFC 7714 gives them.
+priv fn of_session_keys(key: [u8]) -> Context needs { awslc.srtp.Native } {
+    let salt: [u8; 16] = [0x51, 0x75, 0x69, 0x64, 0x20, 0x70, 0x72, 0x6f, 0x20, 0x71, 0x75, 0x6f, 0, 0, 0, 0]
+    Context {
+        rtp: Cipher.Gcm { key: awslc.srtp.Gcm.new(key) }
+        rtp_salt: salt
+        rtcp: Cipher.Gcm { key: awslc.srtp.Gcm.new(key) }
+        rtcp_salt: salt
+    }
+}
+
+test "RTP and RTCP are sealed as RFC 7714 seals them (16.1.1, 16.2.1, 17.1), and open again" {
+    provide { awslc.Native, awslc.srtp.Native } {
+        let key: Vec<u8> = [i.to_u8() for i in 0u64..32]
+        let plain = "8040f17b8041f8d35501a0b247616c6c696120657374206f6d6e69732064697669736120696e207061727465732074726573"
+        let sealed: [str; 2] = [
+            "8040f17b8041f8d35501a0b2f24de3a3fb34de6cacba861c9d7e4bcabe633bd50d294e6f42a5f47a51c7d19b36de3adf8833899d7f27beb16a9152cf765ee4390cce",
+            "8040f17b8041f8d35501a0b232b1de78a822fe12ef9f78fa332e33aab18012389a58e2f3b50b2a0276ffae0f1ba63799b87b7aa3db36dfffd6b0f9bb7878d7a76c13",
+        ]
+        for i in 0u64..2 {
+            let context = of_session_keys(key[..16 + 16 * i])
+            defer Context.free(move context)
+            let packet = hex(plain)
+            context.seal_rtp(mut packet, 12, 0xf17b)
+            assert std.enc.hex_str(packet) == sealed[i]
+            assert context.open_rtp(mut packet, 12, 0xf17b)
+            assert std.enc.hex_str(packet) == plain
+        }
+        let context = of_session_keys(key[..16])
+        defer Context.free(move context)
+        let plain = "81c8000d4d6172734e5450314e545032525450200000042a0000e9304c756e61deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+        let packet = hex(plain)
+        context.seal_rtcp(mut packet, 0x05d4)
+        assert std.enc.hex_str(packet) == "81c8000d4d61727363e94885dcdab67ca727d7662f6b7e997ff5c0f76c06f32dc676a5f1730d6fda4ce09b4686303ded0bb9275bc84aa45896cf4d2fc5abf87245d9eade800005d4"
+        let replay = Replay.new()
+        assert context.open_rtcp(mut packet, mut replay)
+        assert std.enc.hex_str(packet) == plain
+    }
+}
+
+test "AES-CM with HMAC-SHA1 seals what libsrtp's srtp_validate seals" {
+    provide { awslc.Native, awslc.srtp.Native } {
+        let master = hex("e1f97a0d3e018be0d64fa32c06de4139")
+        let salt = hex("0ec675ad498afeebb6960b3aabe6")
+        let ours = Context.with_master(.Aes128CmSha1, master, salt)
+        defer Context.free(move ours)
+        let theirs = Context.with_master(.Aes128CmSha1, master, salt)
+        defer Context.free(move theirs)
+        let packet = hex("800f1234decafbadcafebabeabababababababababababababababab")
+        ours.seal_rtp(mut packet, 12, 0x1234)
+        assert std.enc.hex_str(packet) == "800f1234decafbadcafebabe4e55dc4ce79978d88ca4d215949d2402b78d6acc99ea179b8dbb"
+        assert theirs.open_rtp(mut packet, 12, 0x1234)
+        assert std.enc.hex_str(packet) == "800f1234decafbadcafebabeabababababababababababababababab"
+        let report = hex("81c8000bcafebabeabababababababababababababababab")
+        ours.seal_rtcp(mut report, 1)
+        assert std.enc.hex_str(report) == "81c8000bcafebabe7128035be487b9bdbef89041f977a5a880000001993e08cd54d6c1230798"
+        let replay = Replay.new()
+        assert theirs.open_rtcp(mut report, mut replay)
+        assert std.enc.hex_str(report) == "81c8000bcafebabeabababababababababababababababab"
+    }
+}
+
+test "each side opens what the other sealed under DTLS's keys, and nothing that was touched, cut or sent twice" {
+    provide { awslc.Native, awslc.srtp.Native } {
+        let profiles: [awslc.dtls.Profile; 3] = [.Aes128CmSha1, .Aes128Gcm, .Aes256Gcm]
+        for profile in profiles {
+            let keys: Vec<u8> = Vec.filled(key_bytes(profile), 0u8)
+            awslc.random_into(mut keys)?
+            let client = Context.new(profile, keys, true)
+            defer Context.free(move client)
+            let server = Context.new(profile, keys, false)
+            defer Context.free(move server)
+            let from_client = Context.new(profile, keys, true)
+            defer Context.free(move from_client)
+            for wraps in 0u64..3 {
+                let index = (wraps << 16) | 0xfffe
+                let packet = hex("9060fffe000000010000000abede000100000000010203")
+                client.seal_rtp(mut packet, 20, index)
+                let sealed = packet.view_of().to_vec()
+                for at in 0..sealed.len() {
+                    let bad = std.bytes.Bytes.from_vec(sealed.clone())
+                    bad.set(at, bad.byte(at) ^ 0x40)
+                    assert !from_client.open_rtp(mut bad, 20, index)
+                    let cut = std.bytes.Bytes.from_vec(sealed.clone())
+                    cut.truncate(at)
+                    assert !from_client.open_rtp(mut cut, 20, index)
+                }
+                // Another count of wraps, or the other direction's keys.
+                let other = std.bytes.Bytes.from_vec(sealed.clone())
+                assert !from_client.open_rtp(mut other, 20, index + 65_536)
+                let other = std.bytes.Bytes.from_vec(sealed.clone())
+                assert !server.open_rtp(mut other, 20, index)
+                assert from_client.open_rtp(mut packet, 20, index)
+                assert std.enc.hex_str(packet) == "9060fffe000000010000000abede000100000000010203"
+            }
+            let first: Vec<u8> = []
+            let replay = Replay.new()
+            for i in 0u32..70 {
+                let report = hex("80c900010000000a")
+                client.seal_rtcp(mut report, i)
+                assert report.len() <= 8 + RTCP_OVERHEAD
+                if i == 0 { first = report.view_of().to_vec() }
+                let again = report.clone()
+                for at in 0..report.len() {
+                    let bad = report.clone()
+                    bad.set(at, bad.byte(at) ^ 1)
+                    assert !from_client.open_rtcp(mut bad, mut replay)
+                    let cut = report.clone()
+                    cut.truncate(at)
+                    assert !from_client.open_rtcp(mut cut, mut replay)
+                }
+                assert from_client.open_rtcp(mut report, mut replay)
+                assert std.enc.hex_str(report) == "80c900010000000a"
+                assert !from_client.open_rtcp(mut again, mut replay)
+            }
+            let old = std.bytes.Bytes.from_vec(move first)
+            assert !from_client.open_rtcp(mut old, mut replay)
+        }
+    }
+}
+
+test "a window takes each of the last 64 packets once, in any order" {
+    let window = Window.new()
+    assert window.is_new(5)
+    window.take(5)
+    assert !window.is_new(5) && window.is_new(4) && window.is_new(6)
+    window.take(68)
+    assert window.is_new(6) && !window.is_new(5) && window.is_new(67)
+    window.take(6)
+    assert !window.is_new(6) && window.is_new(7)
+    window.take(1000)
+    assert !window.is_new(68) && window.is_new(999) && !window.is_new(936) && window.is_new(937)
+}

@@ -1,0 +1,99 @@
+/// A terminal's screen as it is held here: every byte the program wrote goes through a vt100 parser, so a viewer joining
+/// (or one that fell behind) is drawn the screen as it stands, history included, instead of being sent everything since
+/// the start. This is also the terminal the program talks to: it answers the program's status and cursor-position
+/// queries itself and keeps them from the viewers, so an answer is typed once whether nobody or five people are watching.
+/// ConPTY asks for the cursor position as it starts (it is opened with PSEUDOCONSOLE_INHERIT_CURSOR) and holds the
+/// program's output until it is answered, so a terminal with no viewer yet would otherwise hang.
+namespace terminals.screen
+
+/// Lines of history a terminal keeps for the snapshot.
+pub const HISTORY_LINES: u64 = 5000
+
+pub struct Screen {
+    priv terminal: vt100.Terminal
+    priv queries: QueryFilter = QueryFilter {}
+}
+
+pub fn Screen.new(cols: u16, rows: u16) -> Screen {
+    Screen { terminal: vt100.Terminal.new(rows, cols, HISTORY_LINES) }
+}
+
+/// Takes the program's output, and answers what the program is owed. What the viewers are sent is appended to `sent`.
+pub fn Screen.output(mut s: Screen, bytes: [u8], mut sent: std.bytes.Bytes) -> std.bytes.Bytes {
+    s.terminal.write(bytes)
+    s.queries.strip(bytes, mut sent)
+    s.terminal.take_replies()
+}
+
+pub fn Screen.resize(mut s: Screen, cols: u16, rows: u16) { s.terminal.screen.resize(rows, cols) }
+
+/// The title the program last set, if it set one.
+pub fn Screen.title(s: Screen) -> view Option<str> { s.terminal.title }
+
+/// Bytes that leave an xterm of this size holding what this screen holds: a reset, the history scrolled into its
+/// scrollback, the screen, then the cursor and the input modes.
+pub fn Screen.snapshot(s: Screen) -> std.bytes.Bytes {
+    let screen: view vt100.Screen = s.terminal.screen
+    // RIS: whatever the viewer's terminal held is gone, its modes with it.
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("\x1bc")
+    if screen.is_alternate() {
+        out.push_str("\x1b[?1049h")
+    } else if screen.history_len() > 0 {
+        let rows: u64 = screen.size().rows
+        let continues: bool = false
+        for i in 0..screen.history_len() {
+            // Drawn a screenful at a time, each from its own first row.
+            let row: u64 = i % rows
+            continues = screen.draw_history(mut out, i, row, continues && row > 0)
+            out.push_str("\x1b[0m\r\n")
+        }
+        // Whatever of the history still shows is scrolled off: rows - 1 more lines, wherever the cursor is.
+        for _ in 1..rows { out.push_byte('\n') }
+    }
+    // Clears the screen, draws it, and puts the cursor and its visibility back.
+    screen.draw_state(mut out)
+    out
+}
+
+/// Takes the status and cursor-position queries (`ESC [ 5 n`, `ESC [ 6 n`) out of a byte stream, across reads.
+@derive(Copy)
+pub struct QueryFilter {
+    /// How many bytes of a query are in, which is not sent on before it is known to be something else.
+    priv held: u64 = 0
+    priv question: u8 = 0
+}
+
+pub fn QueryFilter.strip(mut f: QueryFilter, bytes: [u8], mut sent: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at < bytes.len() {
+        if f.held == 0 {
+            let end: u64 = std.bytes.find_byte(bytes, at, bytes.len(), 0x1b)
+            sent.push_bytes(bytes[at..end])
+            at = end
+            if at < bytes.len() {
+                f.held = 1
+                at += 1
+            }
+            continue
+        }
+        let byte: u8 = bytes[at]
+        if f.held == 1 && byte == '[' {
+            f.held = 2
+            at += 1
+        } else if f.held == 2 && (byte == '5' || byte == '6') {
+            f.held = 3
+            f.question = byte
+            at += 1
+        } else if f.held == 3 && byte == 'n' {
+            f.held = 0
+            at += 1
+        } else {
+            // Something else. This byte may still begin a query of its own.
+            sent.push_byte(0x1b)
+            if f.held > 1 { sent.push_byte('[') }
+            if f.held > 2 { sent.push_byte(f.question) }
+            f.held = 0
+        }
+    }
+}

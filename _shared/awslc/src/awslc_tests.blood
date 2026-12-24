@@ -1,0 +1,144 @@
+/// Known answers for each binding, so a shim that passes the wrong buffer shows here and not in a caller's protocol.
+namespace awslc
+
+priv fn hex(text: str) -> Vec<u8> { std.enc.hex_decode_vec(text) ?? [] }
+
+test "the digests are SHA-256 and SHA-512 (FIPS 180-4's abc)" {
+    provide { Native } {
+        assert std.enc.hex_str(sha256("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        assert std.enc.hex_str(sha256("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        assert std.enc.hex_str(sha512("abc")[0..16]) == "ddaf35a193617abacc417349ae204131"
+    }
+}
+
+test "HKDF-SHA256 is RFC 5869's first case" {
+    provide { Native } {
+        let out: [u8; 42] = [0; 42]
+        hkdf_sha256_into(Vec.filled(22, 11u8), hex("000102030405060708090a0b0c"), hex("f0f1f2f3f4f5f6f7f8f9"), mut out)?
+        assert std.enc.hex_str(out) == "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+        let long: Vec<u8> = Vec.filled(8161, 0)
+        assert (try hkdf_sha256_into("k", "s", "i", mut long)).is_err()
+    }
+}
+
+test "X25519 is RFC 7748's exchange, and a low-order point is refused" {
+    provide { Native } {
+        let secret = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+        let peer = hex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+        assert std.enc.hex_str(x25519_public(secret)?) == "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+        let out: [u8; 32] = [0; 32]
+        x25519_agree_into(secret, peer, mut out)?
+        assert std.enc.hex_str(out) == "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+        assert (try x25519_agree_into(secret, Vec.filled(32, 0u8), mut out)).is_err()
+        assert (try x25519_agree_into(secret[1..], peer, mut out)).is_err()
+    }
+}
+
+test "AES-256-GCM is the GCM paper's case 14, and refuses every wrong length" {
+    provide { Native } {
+        let key: Vec<u8> = Vec.filled(32, 0)
+        let nonce: Vec<u8> = Vec.filled(12, 0)
+        let plain: Vec<u8> = Vec.filled(16, 0)
+        let sealed = aes256gcm_seal(key, nonce, "", plain)?
+        assert std.enc.hex_str(sealed) == "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919"
+        assert aes256gcm_open(key, nonce, "", sealed)? == plain
+        assert (try aes256gcm_open(key, nonce, "x", sealed)).is_err()
+        assert (try aes256gcm_open(key, nonce, "", sealed[0..15])).is_err()
+        assert (try aes256gcm_seal(key[1..], nonce, "", plain)).is_err()
+        assert (try aes256gcm_seal(key, nonce[1..], "", plain)).is_err()
+    }
+}
+
+test "Ed25519 is RFC 8032's second case" {
+    provide { Native } {
+        let public = hex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c")
+        let sig = hex("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")
+        assert ed25519_verify(public, hex("72"), sig)
+        assert !ed25519_verify(public, hex("73"), sig)
+        assert !ed25519_verify(public, hex("72"), sig[1..])
+    }
+}
+
+test "equality is by content and length" {
+    provide { Native } {
+        assert same("abc", "abc") && same("", "")
+        assert !same("abc", "abd") && !same("abc", "ab")
+    }
+}
+
+test "randomness is not the zeros it was given" {
+    provide { Native } {
+        let a: [u8; 32] = [0; 32]
+        let b: [u8; 32] = [0; 32]
+        random_into(mut a)?
+        random_into(mut b)?
+        assert a != b
+    }
+}
+
+test "SHA-256 in pieces is SHA-256, wherever the cuts are" {
+    provide { Native } {
+        let input: Vec<u8> = Vec.from_fn(300) { i => (i * 7 % 251).to_u8() }
+        for cut in [0u64, 1, 55, 56, 63, 64, 65, 128, 299, 300] {
+            let hash = Sha256.new()
+            hash.update(input[0..cut])
+            let halfway = hash.clone()
+            hash.update(input[cut..])
+            assert hash.finish() == sha256(input)
+            // Finishing a copy leaves the other one where it was.
+            assert halfway.finish() == sha256(input[0..cut])
+        }
+    }
+}
+
+test "HMAC-SHA256 is RFC 4231's, and a tag is right as a whole or not at all" {
+    provide { Native } {
+        let cases: Vec<(Vec<u8>, Vec<u8>, str)> = [
+            (Vec.filled(20, 0x0bu8), std.bytes.of_str("Hi There"), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"),
+            (hex("4a656665"), std.bytes.of_str("what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"),
+            (Vec.filled(20, 0xaau8), Vec.filled(50, 0xddu8), "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"),
+            (hex("0102030405060708090a0b0c0d0e0f10111213141516171819"), Vec.filled(50, 0xcdu8), "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b"),
+            (Vec.filled(131, 0xaau8), std.bytes.of_str("Test Using Larger Than Block-Size Key - Hash Key First"), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"),
+            (Vec.filled(131, 0xaau8), std.bytes.of_str("This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm."), "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"),
+        ]
+        for (key, input, tag) in cases {
+            assert std.enc.hex_str(hmac_sha256(key, input)) == tag
+            let right = hex(tag)
+            assert hmac_sha256_verify(key, input, right)
+            assert !hmac_sha256_verify(key, input, right[0..31])
+            assert !hmac_sha256_verify(key, input, "")
+            assert !hmac_sha256_verify(key, "other", right)
+            right.set(31, right[31] ^ 1)?
+            assert !hmac_sha256_verify(key, input, right)
+        }
+    }
+}
+
+test "PBKDF2-HMAC-SHA256 is RFC 7914's two cases" {
+    provide { Native } {
+        let out: [u8; 64] = [0; 64]
+        pbkdf2_sha256_into("passwd", "salt", 1, mut out)?
+        assert std.enc.hex_str(out) == "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783"
+        pbkdf2_sha256_into("Password", "NaCl", 80_000, mut out)?
+        assert std.enc.hex_str(out) == "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56a1d425a1225833549adb841b51c9b3176a272bdebba1d078478f62b397f33c8d"
+        assert (try pbkdf2_sha256_into("p", "s", 0, mut out)).is_err()
+    }
+}
+
+test "Ed25519 signs as RFC 8032's first three cases do" {
+    provide { Native } {
+        let cases: Vec<(str, str, str, str)> = [
+            ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "", "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+            ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72", "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"),
+            ("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7", "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025", "af82", "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"),
+        ]
+        for (secret, public_key, message, signature) in cases {
+            assert std.enc.hex_str(ed25519_public(hex(secret))?) == public_key
+            assert std.enc.hex_str(ed25519_sign(hex(secret), hex(message))?) == signature
+            assert ed25519_verify(hex(public_key), hex(message), hex(signature))
+            assert !ed25519_verify(hex(public_key), "other", hex(signature))
+        }
+        assert (try ed25519_sign("short", "")).is_err()
+        assert (try ed25519_public("short")).is_err()
+    }
+}

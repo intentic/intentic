@@ -1,0 +1,244 @@
+/// `ic os keyboard`: WHICH KEYBOARD LAYOUT THE SCREEN USES. The layouts are xkb's own list (`evdev.lst`, which
+/// xkeyboard-config installs with every Wayland desktop). A layout set here is written to
+/// /etc/intentic/sway.d/40-keyboard.conf, so it holds at the next start, and applied to the running session through
+/// sway's `input type:keyboard` commands. That file is the record of what was chosen: `status` reads it, and only when
+/// nothing was ever chosen asks the running session what it uses. Desktop edition only ([[ic.os.sway]]).
+namespace ic.os.keyboard
+
+/// xkb's list of models, layouts, variants and options, as the session's keymaps are built from it.
+fn evdev_list(paths: ic.os.Paths) -> str { paths.at("/usr/share/X11/xkb/rules/evdev.lst") }
+
+/// The file the chosen layout is kept in.
+fn config_path(paths: ic.os.Paths) -> str { ic.files.join(ic.os.sway.settings_dir(paths), "40-keyboard.conf") }
+
+/// What heads the file: who writes it, so a person reading it knows not to.
+const CONFIG_HEAD: str = """
+    # Written by `ic os keyboard set` (System settings, Input): the layout of every keyboard on this screen.
+    # Changed from there; a hand edit is replaced the next time a layout is chosen.
+    """
+
+/// The layout every machine starts with until someone picks another.
+const DEFAULT_LAYOUT: str = "us"
+
+/// One layout and its variants, as xkb names them.
+@derive(Eq, Show)
+struct Layout {
+    layout: str
+    name: str
+    variants: Vec<Variant> = []
+}
+
+@derive(Eq, Show)
+struct Variant {
+    variant: str
+    name: str
+}
+
+/// A layout, and the variant of it when one was picked.
+@derive(Eq, Show)
+struct Choice {
+    layout: str
+    variant: Option<str> = .None
+}
+
+/// `evdev.lst` read: its `! layout` section (`  us              English (US)`) and its `! variant` section
+/// (`  intl            us: English (US, intl., with dead keys)`), each variant under its layout, in xkb's order.
+fn layouts_in(evdev: str) -> Vec<Layout> {
+    let found: Vec<Layout> = []
+    let section = ""
+    for whole in evdev.lines() {
+        if whole.starts_with("!") {
+            section = whole[1..].trim()
+            continue
+        }
+        let line = whole.trim()
+        let end = std.num.min(line.find(" ") ?? line.len(), line.find("\t") ?? line.len())
+        if end == line.len() { continue }
+        let code = line[..end].clone()
+        let rest = line[end..].trim()
+        if section == "layout" { found.push(Layout { layout: code.clone(), name: rest.clone() }) }
+        let within: Option<u64> = try rest.find(": ")
+        if section == "variant" && within is .Some(colon) {
+            let owner = rest[..colon].clone()
+            for i in 0..found.len() {
+                if found[i].layout != owner { continue }
+                found[i].variants.push(Variant { variant: code.clone(), name: rest[colon + 2..].trim() })
+                break
+            }
+        }
+    }
+    found
+}
+
+/// `ic os keyboard layouts --json`.
+fn layouts_value(layouts: [Layout]) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    for l in layouts {
+        let variants = [ic.json.object([
+            ("name", ic.json.str(v.name)), ("variant", ic.json.str(v.variant)),
+        ]) for v in l.variants]
+        all.push(ic.json.object([
+            ("layout", ic.json.str(l.layout)), ("name", ic.json.str(l.name)), ("variants", ic.json.items(variants)),
+        ]))
+    }
+    ic.json.object([("layouts", ic.json.items(all))])
+}
+
+/// The name a person reads for a choice: the variant's own (it names the layout too), else the layout's.
+fn name_of(layouts: [Layout], choice: Choice) -> Option<str> {
+    for l in layouts {
+        if l.layout != choice.layout { continue }
+        let .Some(wanted) = choice.variant else { return .Some(l.name.clone()) }
+        for v in l.variants { if v.variant == wanted { return .Some(v.name.clone()) } }
+        return .None
+    }
+    .None
+}
+
+/// The layout and variant a name stands for, the way sway reports the active one (`xkb_active_layout_name`).
+fn by_name(layouts: [Layout], name: str) -> Option<Choice> {
+    for l in layouts {
+        if l.name == name { return .Some(Choice { layout: l.layout.clone() }) }
+        for v in l.variants {
+            if v.name == name { return .Some(Choice { layout: l.layout.clone(), variant: .Some(v.variant.clone()) }) }
+        }
+    }
+    .None
+}
+
+/// What the settings file chose: its `xkb_layout` and `xkb_variant`, in a block or on one line each.
+fn chosen(config: str) -> Option<Choice> {
+    let layout: Option<str> = .None
+    let variant: Option<str> = .None
+    for line in config.lines() {
+        let words = line.split_whitespace()
+        if words.is_empty() || words[0].starts_with("#") { continue }
+        for i in 1..words.len() {
+            if words[i - 1] == "xkb_layout" { layout = .Some(words[i].clone()) }
+            if words[i - 1] == "xkb_variant" { variant = if words[i] == "\"\"" { .None } else { .Some(words[i].clone()) } }
+        }
+    }
+    .Some(Choice { layout: layout?, variant })
+}
+
+/// The settings file for a choice.
+fn config_for(choice: Choice) -> str {
+    let variant = if choice.variant is .Some(v) { "\n    xkb_variant $v" } else { "" }
+    "$CONFIG_HEAD\ninput type:keyboard {\n    xkb_layout ${choice.layout}$variant\n}\n"
+}
+
+/// The sway commands that move the running session to a choice: the variant cleared first, so every keymap on the way
+/// is one xkb can build (sway keeps the old one when a step cannot be built, and a layout set over another layout's
+/// variant cannot).
+fn live_commands(choice: Choice) -> Vec<str> {
+    let commands = ["input type:keyboard xkb_variant \"\"", "input type:keyboard xkb_layout ${choice.layout}"].to_vec()
+    if choice.variant is .Some(v) { commands.push("input type:keyboard xkb_variant $v") }
+    commands
+}
+
+/// `ic os keyboard status --json`: the file's choice, else the running session's, else the default.
+fn status_value(layouts: [Layout], file: Option<Choice>, active: Option<str>) -> std.json.Value {
+    let choice = Choice { layout: DEFAULT_LAYOUT.clone() }
+    if active is .Some(name) && by_name(layouts, name) is .Some(running) { choice = running }
+    if file is .Some(kept) { choice = kept.clone() }
+    ic.json.object([
+        ("layout", ic.json.str(choice.layout)),
+        ("name", ic.json.maybe(name_of(layouts, choice))),
+        ("variant", ic.json.maybe(choice.variant)),
+    ])
+}
+
+/// An xkb layout or variant name as ic takes it.
+fn is_xkb_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    let bytes = std.bytes.of_str(name)
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if !(std.text.is_ascii_alnum(b) || (i > 0 && (b == '_' || b == '-' || b == '+'))) { return false }
+    }
+    true
+}
+
+priv fn read_layouts(paths: ic.os.Paths) -> Vec<Layout> needs { std.sys.Fs } fails { ic.Fail } {
+    let path = evdev_list(paths)
+    let why = match ic.files.read(path) {
+        .Text { text } => return layouts_in(text),
+        .Absent => bounded.words(.NotFound),
+        .Unreadable { why } => why,
+    }
+    fail ic.Fail { said: "could not read the keyboard layouts ($path): $why" }
+}
+
+/// The active layout's name, from the running session's first keyboard. `.None` when none runs or none is plugged in.
+priv fn active_name() -> Option<str> needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    let socket = ic.os.sway.socket()?
+    let inputs = (try ic.os.sway.get(socket, "get_inputs")).ok()?
+    for input in ic.json.list(inputs, "") {
+        if ic.json.text(input, "/type") != .Some("keyboard") { continue }
+        if ic.json.text(input, "/xkb_active_layout_name") is .Some(name) { return .Some(name) }
+    }
+    .None
+}
+
+/// `ic os keyboard status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let paths = ic.os.Paths.here()
+    let layouts = read_layouts(paths)?
+    let file = chosen(ic.files.text(config_path(paths)) ?? "")
+    let active: Option<str> = if file is .None { active_name() } else { .None }
+    let status = status_value(layouts, file, active)
+    if json {
+        ic.os.emit_json(status)
+        return
+    }
+    let name = ic.json.text(status, "/name") ?? (ic.json.text(status, "/layout") ?? DEFAULT_LAYOUT.clone())
+    ic.ui.Screen.done("The keyboard layout is $name.")
+}
+
+/// `ic os keyboard layouts [--json]`.
+pub fn list(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let layouts = read_layouts(ic.os.Paths.here())?
+    if json {
+        ic.os.emit_json(layouts_value(layouts))
+        return
+    }
+    ic.ui.Screen.report("Keyboard layouts", .None)
+    let fields: Vec<(str, str)> = []
+    for l in layouts {
+        let variants = std.text.join([v.variant.clone() for v in l.variants], ", ")
+        let also = if l.variants.is_empty() { "" } else { " (variants: $variants)" }
+        fields.push((l.layout.clone(), "${l.name}$also"))
+    }
+    ic.ui.Screen.fields(fields)
+}
+
+/// `ic os keyboard set <layout> [--variant v]`: checked against xkb's list, kept in the settings file, then applied to
+/// the running session when there is one.
+pub fn set(layout: str, variant: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    if !is_xkb_name(layout) || (variant is .Some(v) && !is_xkb_name(v)) {
+        fail ic.Fail {
+            said: "Name a layout and variant as xkb does (ic os keyboard layouts), like de or nodeadkeys.",
+        }
+    }
+    let paths = ic.os.Paths.here()
+    let choice = Choice { layout: layout.clone(), variant: variant.clone() }
+    let .Some(name) = name_of(read_layouts(paths)?, choice) else {
+        let missing = match variant {
+            .Some(v) => "$layout has no variant called $v.",
+            .None => "There is no keyboard layout called $layout.",
+        }
+        fail ic.Fail { said: ic.ui.explain(missing, .None, .Some("ic os keyboard layouts")) }
+    }
+    ic.os.write_atomic(config_path(paths), std.bytes.of_str(config_for(choice)))?
+    let .Some(socket) = ic.os.sway.socket() else {
+        ic.ui.Screen.done("The keyboard is $name from the next time the screen starts (its session is not running now).")
+        return
+    }
+    ic.os.sway.command(socket, live_commands(choice))?
+    ic.ui.Screen.done("The keyboard is $name now, and at every start.")
+}

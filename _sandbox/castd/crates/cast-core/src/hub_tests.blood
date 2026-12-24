@@ -1,0 +1,297 @@
+namespace cast.hub
+
+priv fn setup() -> Setup { Setup { scale: 1.0, audio: .Some(cast.audio.format()), rtc: false } }
+
+/// A hub nobody captures into.
+priv fn hub_of(mut poller: std.sys.Poller) -> Hub needs { std.sys.Clock } fails { std.sys.IoError } {
+    Hub.new(mut poller, Vec.new_linear<std.sys.Waker>(), setup())?
+}
+
+/// The messages waiting in `queue`, as words.
+priv fn heard(queue: std.sync.Channel<cast.message.Out>) -> Vec<str> {
+    let all: Vec<str> = []
+    loop {
+        let next: std.Result<cast.message.Out, std.sync.TryRecvError> = queue.try_recv()
+        let .Ok(m) = move next else { break }
+        all.push(words(m))
+        m.drop()
+    }
+    all
+}
+
+/// JSON as it is, the others by what they are.
+priv fn words(m: cast.message.Out) -> str {
+    match m {
+        .Text { json } | .Hello { json } | .Pointer { json } => json.clone(),
+        .Close { code, reason } => "close ${code} ${reason}",
+        .Ping { .. } => "ping",
+        .Media { .. } => "media",
+        .Lossless { .. } => "lossless",
+        .Packed { .. } => "packed",
+        .Uncovered { .. } => "uncovered",
+    }
+}
+
+priv fn packed_of(bytes: u64) -> cast.message.Out {
+    .Packed { copy: cast.message.Packed { captured: 0, tiles: Vec.filled(bytes, 0u8) }, after: 0 }
+}
+
+test "the pointer is said in picture pixels, once a move, and again to a viewer that joins" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: Hub = hub_of(mut p)?
+        defer h.release()
+        h.state.with({ mut s =>
+            s.crop = .Some(cast.geometry.Rect { x: 100, y: 50, w: 640, h: 480 })
+            s.size = cast.geometry.Size { w: 640, h: 480 }
+        })
+        let a: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer a.close_drain({ move m => m.drop() })
+        let own: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer own.close_drain({ move m => m.drop() })
+        let _ = h.join(.plain(), a)
+        // The program's own viewer (a recording) hears none.
+        let _ = h.join(.recorder(), own)
+        h.pointer_at(110, 60)
+        h.pointer_at(110, 60)
+        // Off the crop to its left: still said, outside the picture.
+        h.pointer_at(90, 60)
+        assert heard(a) == [r#"{"type":"pointer","x":10,"y":10}"#, r#"{"type":"pointer","x":-10,"y":10}"#]
+        assert heard(own) == []
+        h.set_cursor(browser_wire.MediaCursor { css: .Some("text"), png: .None, hot_x: .None, hot_y: .None })
+        let late: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer late.close_drain({ move m => m.drop() })
+        let id: u64 = h.join(.plain(), late)
+        h.watch(id, 0)
+        assert heard(late) == [
+            r#"{"type":"hello","width":640,"height":480,"scale":1.0,"codec":"avc1.640028","audio":{"codec":"opus","sampleRate":48000,"channels":2},"readOnly":false}"#,
+            r#"{"type":"cursor","cursor":{"css":"text"}}"#,
+            r#"{"type":"pointer","x":-10,"y":10}"#,
+        ]
+        assert h.to_screen(-4.0, 10.4) == .Some((100, 60))
+        assert h.to_screen(std.f64.NAN, 1.0) is .None
+    }
+}
+
+test "a drop ends every viewer, or the drivers alone, and the tokens minted before it open nothing" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: Hub = hub_of(mut p)?
+        defer h.release()
+        let drives: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer drives.close_drain({ move m => m.drop() })
+        let watches: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer watches.close_drain({ move m => m.drop() })
+        let records: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer records.close_drain({ move m => m.drop() })
+        let _ = h.join(.plain(), drives)
+        let _ = h.join(cast.viewer.Joining { read_only: true, ..cast.viewer.Joining.plain() }, watches)
+        let _ = h.join(.recorder(), records)
+        let old: cast.token.Claims = cast.token.Claims { s: "s", exp: 9000, ro: false, iat: 100 }
+        let old_ro: cast.token.Claims = cast.token.Claims { s: "s", exp: 9000, ro: true, iat: 100 }
+        assert h.token_allowed(old) && h.token_allowed(old_ro)
+
+        assert h.drop_viewers(true, "control handed back", 200) == 1
+        assert heard(drives) == ["close 4001 control handed back"]
+        assert heard(watches) == []
+        assert !h.token_allowed(old) && h.token_allowed(old_ro)
+        assert h.token_allowed(cast.token.Claims { s: "s", exp: 9000, ro: false, iat: 200 })
+
+        // The first ending holds, and nothing follows it.
+        assert h.drop_viewers(false, "access revoked", 300) == 2
+        assert heard(drives) == []
+        assert heard(watches) == ["close 4001 access revoked"]
+        assert heard(records) == []
+        assert !h.token_allowed(old_ro) && h.viewers() == 2
+    }
+}
+
+test "a socket whose token expired long ago ends unless a fresh one came on it" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: Hub = hub_of(mut p)?
+        defer h.release()
+        h.state.with({ mut s => s.token_grace_ms = 200 })
+        let stale: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer stale.close_drain({ move m => m.drop() })
+        let kept: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer kept.close_drain({ move m => m.drop() })
+        let one: u64 = h.join(.plain(), stale)
+        let two: u64 = h.join(.plain(), kept)
+        h.watch(one, 1000)
+        h.watch(two, 1000)
+        h.refreshed(two, 5000)
+        // A token that runs out sooner than the one it has changes nothing.
+        h.refreshed(two, 10)
+        let _ = heard(stale)
+        let _ = heard(kept)
+        h.tick(one, 1200)
+        assert heard(stale) == ["ping"]
+        h.tick(one, 1201)
+        h.tick(two, 1201)
+        assert heard(stale) == ["close 4002 the token this socket holds expired long ago: dial again with a fresh one"]
+        assert heard(kept) == ["ping"]
+    }
+}
+
+test "the screen follows the box of whoever drives, the pinned one before any" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: Hub = hub_of(mut p)?
+        defer h.release()
+        let a: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer a.close_drain({ move m => m.drop() })
+        let b: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer b.close_drain({ move m => m.drop() })
+        let one: u64 = h.join(.plain(), a)
+        let two: u64 = h.join(.plain(), b)
+        // A screen that keeps its size takes the scale, and says so.
+        h.resize(one, cast.viewer.WantSize { width: 100, height: 60, scale: 2.0 })
+        assert h.picture().scale == 2.0 && heard(a).len() == 1 && heard(b).len() == 1
+        h.state.with({ mut s =>
+            s.limits = .Some(cast.geometry.ResizeLimits {
+                min: cast.geometry.Size { w: 32, h: 32 },
+                max: cast.geometry.Size { w: 256, h: 256 },
+            })
+        })
+        h.resize(one, cast.viewer.WantSize { width: 100, height: 60, scale: 1.0 })
+        assert take_resize(h) == .Some(cast.geometry.Size { w: 100, h: 60 })
+        assert !h.settled_at(cast.geometry.Size { w: 1, h: 1 })
+        // Nobody drives yet, so the other's box counts as well; then the first one types and brings its own back.
+        h.resize(two, cast.viewer.WantSize { width: 80, height: 40, scale: 1.0 })
+        assert take_resize(h) == .Some(cast.geometry.Size { w: 80, h: 40 })
+        h.note_input(one)
+        assert take_resize(h) == .Some(cast.geometry.Size { w: 100, h: 60 })
+        h.note_input(one)
+        assert take_resize(h) is .None
+        h.resize(two, cast.viewer.WantSize { width: 90, height: 40, scale: 1.0 })
+        assert take_resize(h) is .None
+        assert h.pin(.Some(cast.viewer.WantSize { width: 50, height: 90, scale: 2.0 })) == .Some(cast.geometry.Size { w: 100, h: 180 })
+        let _ = take_resize(h)
+        h.note_input(two)
+        h.resize(one, cast.viewer.WantSize { width: 0, height: 60, scale: 1.0 })
+        assert take_resize(h) is .None
+        // Handed back: to the one who drives now.
+        assert h.pin(.None) == .Some(cast.geometry.Size { w: 90, h: 40 })
+    }
+}
+
+priv fn take_resize(h: Hub) -> Option<cast.geometry.Size> {
+    h.state.with({ mut s =>
+        let asked: Option<Resize> = s.resize_ask
+        s.resize_ask = .None
+        match asked {
+            .Some(r) => .Some(r.size),
+            .None => .None,
+        }
+    })
+}
+
+/// Where a viewer's picture stands.
+priv fn stream_of(h: Hub, id: u64) -> Option<cast.viewer.Stream> {
+    h.state.with({ mut s => if s.find(id) is .Some(i) { .Some(s.clients[i].stream) } else { .None } })
+}
+
+test "a viewer that went silent starts over once its socket has taken what waits" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: Hub = hub_of(mut p)?
+        defer h.release()
+        let q: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer q.close_drain({ move m => m.drop() })
+        let id: u64 = h.join(.plain(), q)
+        h.watch(id, 0)
+        h.listen(id, true)
+        assert h.heard()
+        for _ in 0..3u64 { h.send(id, packed_of(4)) }
+        h.state.with({ mut s => s.clients[0].stall() })
+        assert stream_of(h, id) == .Some(.Stuck)
+        // A keyframe it asks for meanwhile waits for its socket too.
+        h.lost_picture(id, 0)
+        h.show(id, true)
+        assert stream_of(h, id) == .Some(.Stuck)
+        h.taken(id)
+        h.taken(id)
+        assert stream_of(h, id) == .Some(.Stuck)
+        h.taken(id)
+        assert stream_of(h, id) == .Some(.Wants { late: false })
+        // With nothing waiting it starts over at once.
+        h.state.with({ mut s => s.clients[0].stall() })
+        assert stream_of(h, id) == .Some(.Wants { late: false })
+        // Sound skips a viewer with a second of packets waiting, and one that hides its window.
+        let packet: cast.message.Media = cast.message.Media {
+            header: std.Default.default<browser_wire.MediaHeader>(),
+            captured: 0,
+            payload: [1],
+        }
+        let _ = heard(q)
+        for _ in 0..120u64 { h.sound(packet.clone()) }
+        assert heard(q).len() == 100
+        for _ in 0..100u64 { h.taken(id) }
+        h.show(id, false)
+        h.sound(packet.clone())
+        assert heard(q).len() == 0
+    }
+}
+
+test "acks say how fast a viewer's link is, and its shortest round trip is its own" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: Hub = hub_of(mut p)?
+        defer h.release()
+        let q: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer q.close_drain({ move m => m.drop() })
+        let id: u64 = h.join(cast.viewer.Joining { packed: true, ..cast.viewer.Joining.plain() }, q)
+        h.watch(id, 0)
+        h.state.with({ mut s =>
+            let now: u64 = 1_000_000_000
+            for frame in 1..4u32 { s.clients[0].sending(frame, 1000, 8000.0, now) }
+            assert s.clients[0].backlog(now + 30_000_000).frames == 3
+            assert s.clients[0].backlog(now + 30_000_000).age_ms == 30.0
+            // One lost ack is made up for by the next; one of a frame that wraps around is not before it.
+            s.clients[0].acked(2, now + 40_000_000)
+            assert s.clients[0].backlog(now).frames == 1
+            s.clients[0].acked(std.u32.MAX, now + 40_000_000)
+            assert s.clients[0].backlog(now).frames == 1
+            assert s.clients[0].rtt_ms() == 40.0
+            assert s.clients[0].trip(9) && !s.clients[0].trip(12) && s.clients[0].trip(3)
+            assert s.clients[0].rtt_ms() == 3.0
+        })
+        // On its peer the socket's pings no longer count, and a track's word stands for acks.
+        let hello: Option<str> = h.carry(id, true, .Some(cast.viewer.TrackFeedback {
+            estimate_kbps: .Some(3000.0),
+            media_kbps: .Some(1500.0),
+            queue_ms: 500.0,
+            copies: true,
+            loss: 0.02,
+        }))
+        assert hello is .Some(json) && json.contains(r#""track":true"#)
+        h.ponged(id, 0)
+        h.peer_trip(id, 2)
+        h.state.with({ mut s =>
+            let now: u64 = match s.clients[0].track {
+                .Some(t) => t.at,
+                .None => 0,
+            }
+            assert s.clients[0].rtt_ms() == 2.0
+            assert s.clients[0].behind(16.7, now) && s.clients[0].track_full(16.7, now)
+            assert s.clients[0].policy(now).delivered_kbps == 1500.0
+            // It counts down by the clock.
+            assert s.clients[0].policy(now + 100_000_000).queue_ms == 400.0
+            assert !s.clients[0].behind(16.7, now + 600_000_000)
+        })
+        assert h.carry(id, false, .None) is .Some(json) && !json.contains("track")
+    }
+}
+
+test "a close frame's words are cut between characters" {
+    assert close_words("dropped") == "dropped"
+    let long: str = "a"
+    for _ in 0..70u64 { long.push("ą") }
+    let cut: str = close_words(long)
+    assert cut.len() == 123 && cut.ends_with("ą")
+    long.push("b")
+    let even: str = "ab"
+    for _ in 0..70u64 { even.push("ą") }
+    assert close_words(even).len() == 122
+}

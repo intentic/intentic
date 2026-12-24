@@ -1,0 +1,349 @@
+/// A warm move with GNU tar and find over real folders: a `docker` made of a shell script stands for each engine, and a
+/// volume is a folder of its own beside it.
+namespace ic.sandbox.device_move
+
+const VOLUME: str = "intentic-work-s"
+
+/// Everything ic stands on, with real programs, files and folders.
+bundle Moving = {
+    Real,
+    fetch.Http.Stub,
+    ic.docker.PullWatch.Nobody,
+    ic.engine.relay.Server.Idle,
+    ic.engine.rootfs.Files,
+    ic.fake.Hosts,
+    ic.os.Once.OfRun,
+    ic.os.base.System.Scripted,
+    ic.os.events.Events.Scripted,
+    ic.os.kernel.Kernel.Scripted,
+    ic.os.pair.desk.Desk.Nowhere,
+    ic.os.screen.pipes.Pipes.Nowhere,
+    ic.os.screen.wayland.Display.Scripted,
+    ic.prepare.rows.Working.OfRun,
+    ic.sandbox.Asked.Plainly,
+    ic.sandbox.intent.Because.OfRun,
+    ic.sandbox.lan_door.Door.Shut,
+    ic.sandbox.lock.Locks.OfRun,
+    ic.tty.Person.Nobody,
+    ic.uninstall.System.Scripted,
+    ic.win.Administrator.Nobody,
+    ic.win.CtrlC,
+    ic.win.Files,
+    std.os.Libc,
+    std.sys.Signals.Test,
+    sway_ipc.Compositor.Scripted,
+}
+
+/// It runs a helper's program with the paths of its mount turned into the volume's folder. What arrives through tar is
+/// kept beside the volumes, one file a section. `on-inspect` runs once, when the sandbox is looked at after its stop.
+/// With `looks-late` there, a look at a volume begins long enough after what was last written to it to trust its times.
+const ENGINE: str = r#"#!/bin/sh
+here=${0%/*}
+PATH=$PATH:/usr/local/bin:/usr/bin:/bin
+export PATH
+printf '%s\n' "$*" >> "$here/calls"
+last() { for one in "$@"; do :; done; printf %s "$one"; }
+here_or_not() { [ -e "$1" ] || { echo "Error: No such $2" >&2; exit 1; }; }
+case "$1 $2" in
+"inspect intentic-sandbox-s")
+    [ -e "$here/on-inspect" ] && [ -e "$here/looked" ] && { mv "$here/on-inspect" "$here/done"; sh "$here/done" "$here/volumes/intentic-work-s"; }
+    cat "$here/inspect.json" ;;
+"container inspect"|"inspect --format") [ "$(last "$@")" = intentic-sandbox-s ] && echo /intentic-sandbox-s || { echo "Error: No such container: x" >&2; exit 1; } ;;
+"image inspect") echo null ;;
+"volume inspect") here_or_not "$here/volumes/$(last "$@")" volume; echo '{}' ;;
+"volume create") mkdir -p "$here/volumes/$(last "$@")" ;;
+"volume rm") rm -rf "$here/volumes/$(last "$@")" ;;
+"exec intentic-sandbox-s")
+    n=$(cat "$here/beats" 2>/dev/null || echo 0); [ "$n" -gt 0 ] && echo $((n - 1)) > "$here/beats"
+    [ -e "$here/beats" ] || exit 1
+    echo "{\"at\":$(date +%s)000,\"liveTurns\":$([ "$n" -gt 0 ] && echo 2 || echo 0)}" ;;
+"run --rm")
+    shift 2
+    while :; do case "$1" in
+        -v) mount=$2; shift 2 ;;
+        --entrypoint) program=$2; shift 2 ;;
+        -w) work=$2; shift 2 ;;
+        --name|--network|--log-driver) shift 2 ;;
+        -*) shift ;;
+        *) shift; break ;;
+    esac; done
+    rest=${mount#*:}; at=${rest%:ro}; folder="$here/volumes/${mount%%:*}"
+    here_or_not "$folder" volume
+    own=$(mktemp -d "$here/helper.XXXXXX")
+    n=$#
+    while [ "$n" -gt 0 ]; do
+        one=$(printf %s "$1" | sed "s#/tmp/#$own/#g; s#\\(^\\|[ ']\\)$at\\([ /']\\|\$\\)#\\1$folder\\2#g")
+        shift; set -- "$@" "$one"; n=$((n - 1))
+    done
+    [ -n "$work" ] && cd "$folder"
+    if [ "$program" = sh ] && [ "$at" = /v ]; then : > "$here/looked"; [ -e "$here/looks-late" ] && sleep 2.3; fi
+    if [ "$at" = /to ] && [ "$program" = tar ]; then
+        tar=$(mktemp "$here/section.$(ls "$here" | grep -c '^section').XXXXXX"); cat > "$tar"; exec tar "$@" < "$tar"
+    fi
+    exec "$program" "$@" ;;
+esac
+"#
+
+/// A computer: its docker and the sandbox on it.
+fn computer(at: str) needs { std.sys.Fs } fails { ic.Fail } {
+    try {
+        std.sys.Fs.make_dir_all(ic.files.join(at, "volumes"))?
+        ic.files.write(ic.files.join(at, "docker"), std.bytes.of_str(ENGINE), 0o755)?
+        ic.files.write(ic.files.join(at, "log"), [])?
+        ic.files.write(ic.files.join(at, "inspect.json"), std.bytes.of_str(
+            r#"[{"Id":"c1","Name":"/intentic-sandbox-s","Image":"sha256:1","State":{"Running":false},"Config":{"Env":["SANDBOX_IMAGE=img"],"Labels":{}},"Mounts":[{"Type":"volume","Name":"intentic-work-s","Destination":"/work"}]}]"#,
+        ))?
+    } catch { e => fail ic.Fail.io(e) }
+}
+
+/// This run's docker is that computer's from here on.
+fn sit_at(at: str) needs { ic.docker.Route, std.sys.Env.TestControl } {
+    ic.fake.home(at)
+    ic.docker.Route.adopt(.Intentic { env: ic.docker.EngineEnv { host: "unix:///nowhere", cert_path: "", bin: at.clone() } })
+}
+
+fn folder(at: str) -> str { ic.files.join(at, "volumes/$VOLUME") }
+
+/// Runs a script of the test's in a folder, and answers what it says.
+fn script(at: str, text: str) -> str needs { bounded.Programs } fails { ic.Fail } {
+    let ran = try { bounded.Programs.capture(shell("cd '$at' && $text"), std.time.seconds(60))? } catch { e => fail ic.Fail { said: e.reason() } }
+    if !ran.success() { fail ic.Fail { said: "$text: ${ran.stderr}" } }
+    ran.stdout
+}
+
+/// Every entry of a folder: its kind, mode, path and where it leads, and the sum of each file.
+fn snapshot(at: str) -> str needs { bounded.Programs } fails { ic.Fail } {
+    script(at, "find . -printf '%y %m %p %l\\n' | LC_ALL=C sort && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2")?
+}
+
+/// What the tar of each section that arrived at a computer holds.
+fn sections(at: str) -> Vec<Vec<str>> needs { bounded.Programs } fails { ic.Fail } {
+    let all: Vec<Vec<str>> = []
+    for name in script(at, "ls | grep '^section' || :")?.split("\n") {
+        if name.is_empty() { continue }
+        let holds = [path.clone() for path in script(at, "tar -tf $name | sed 's#/$$##' | LC_ALL=C sort")?.split("\n") if path.len() > 0]
+        all.push(holds)
+    }
+    all
+}
+
+/// A few files, a big one, a link and a folder in a folder.
+const FILLED: str =
+    "mkdir -p src/deep && echo hello > README && head -c 300000 /dev/zero > big.bin && printf '{\"version\":\"1.2.3\"}' > src/deep/pkg.json && printf bye > src/gone.txt && printf file > src/becomes-dir && ln -s README link"
+
+/// The last writes before a stop, one of each kind of change: a file written again at its own size, which its ctime
+/// alone tells, one that is new, one gone, and one that is a folder now.
+const LAST_WRITES: str =
+    "printf '{\"version\":\"1.2.4\"}' > src/deep/pkg.json && printf new > added.txt && rm src/gone.txt src/becomes-dir && mkdir src/becomes-dir && printf x > src/becomes-dir/inside"
+
+/// Longer than what is written so shortly before a look that it is sent whatever it says.
+const SETTLED: str = "sleep 2.3"
+
+fn fill(at: str) needs { bounded.Programs, std.sys.Fs } fails { ic.Fail } {
+    try { std.sys.Fs.make_dir_all(folder(at))? } catch { e => fail ic.Fail.io(e) }
+    let _ = script(folder(at), FILLED)?
+}
+
+/// Whether this computer has the GNU find and tar that a sandbox's image has. A Mac's own take other flags.
+fn has_gnu_tools() -> bool needs { bounded.Programs } {
+    if std.os.target() is .Windows { return false }
+    (try script("/", "find --version | grep -q GNU && tar --version | grep -q GNU && sort -z /dev/null")).is_ok()
+}
+
+/// What a test says when it fails by more than its result.
+fn failure(done: Result<(), ic.Fail>) -> str { if done is .Err(e) { "${e.said}" } else { "" } }
+
+/// How a warm move went at each end.
+struct Crossed {
+    sent: str
+    taken: Result<Carried, ic.Fail>
+    /// Whether the source had begun to stop its sandbox.
+    stopped: bool = false
+}
+
+/// The source at `from` sends its sandbox, and the target at `to` makes what it can of it.
+fn cross(from: str, to: str, going: Going, kept: Option<Kept>, patience: Patience) -> Crossed
+    needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail }
+{
+    sit_at(from)
+    let log = ic.logfile.Log.append(ic.files.join(from, "log"))?
+    defer log.close()
+    let stopped = false
+    let going = Going { found: find_sandbox("s", .Facts, log)?, ..going.clone() }
+    let (bytes, sent, session) = sent_by({ mut line =>
+        let sent = (try send_warm(mut line, going, mut stopped, patience, log)).map({ move _ => () })
+        if sent is .Err(e) { let _ = try line.say(.Note, ic.json.object([("abort", ic.json.str(e.said))])); return sent }
+        try line.end()
+    })?
+    sit_at(to)
+    let into = Receiving { move_id: going.move_id.clone(), plan: going.found.plan.clone(), kept: kept.clone() }
+    let taken = read_by(bytes, move session, { mut line =>
+        if (try begin(going.move_id, "s", "target")) is .Err(e) { return Result<Carried, ic.Fail>.Err(e) }
+        try into.take(mut line)
+    })
+    Crossed { sent: if sent is .Err(e) { e.said } else { "" }, taken, stopped }
+}
+
+fn going(move_id: str) -> Going { Going { move_id: move_id.clone(), found: Found { plan: plan(), inspect: .Null }, offer: Offer { warm: true }, when_idle: false, running: false } }
+
+test "a warm move copies first and sends only the last changes under stop" {
+    provide { Moving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        if !has_gnu_tools() { return }
+        assert failure(try in_scratch({ dir => try only_the_last_changes(dir) })) == ""
+    }
+}
+
+fn only_the_last_changes(dir: str) needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail } {
+    let (a, b) = (ic.files.join(dir, "a"), ic.files.join(dir, "b"))
+    computer(a)?
+    computer(b)?
+    fill(a)?
+    let _ = script(folder(a), SETTLED)?
+    try { ic.files.write(ic.files.join(a, "on-inspect"), std.bytes.of_str("cd \"$$1\" && $SETTLED && $LAST_WRITES"))? } catch { e => fail ic.Fail.io(e) }
+    let crossed = cross(a, b, going("m1"), .None, Patience {})?
+    assert crossed.sent == ""
+    let carried = crossed.taken?
+    assert carried.looked == [VOLUME]
+    assert carried.manifest.warm is .Some(warm) && warm.last
+    assert snapshot(folder(a))? == snapshot(folder(b))?
+    // The first pass carried the whole volume. The one under stop carried what changed, with the folders whose entries
+    // did: `src/deep` is as it was, since the file in it was written in place.
+    let came = sections(b)?
+    assert came.len() == 2
+    assert came[0].contains("./big.bin") && came[0].contains("./src/gone.txt")
+    assert came[1] == [".", "./added.txt", "./src", "./src/becomes-dir", "./src/becomes-dir/inside", "./src/deep/pkg.json"]
+    // The look that the copy was checked by is what a move back starts from.
+    assert ic.files.is_file(look_in(staging_dir("m1"), VOLUME))
+}
+
+test "a move back onto the kept copy sends only what changed since it arrived" {
+    provide { Moving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        if !has_gnu_tools() { return }
+        assert failure(try in_scratch({ dir => try there_and_back(dir) })) == ""
+    }
+}
+
+fn there_and_back(dir: str) needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail } {
+    let (a, b) = (ic.files.join(dir, "a"), ic.files.join(dir, "b"))
+    computer(a)?
+    computer(b)?
+    fill(a)?
+    let _ = script(folder(a), SETTLED)?
+    let late = ic.files.join(b, "looks-late")
+    try { ic.files.write(late, [])? } catch { e => fail ic.Fail.io(e) }
+    let there = cross(a, b, going("m1"), .None, Patience {})?
+    assert there.sent == ""
+    let _ = there.taken?
+    // It came up there, ran for a while, and goes back onto the copy that was left here.
+    let arrival = Arrival { move_id: "m1", from: "a", at: 1, volumes: [VOLUME] }
+    try { keep_arrival("s", arrival)? } catch { e => fail ic.Fail.io(e) }
+    let _ = script(folder(b), "$SETTLED && $LAST_WRITES && $SETTLED && rm ../../looked")?
+    let start = look_in(arrival_dir("s"), VOLUME)
+    let kept = Kept {
+        moved: ic.engine.moves.Moved { containers: [], volumes: [VOLUME], ..left("s", 5, .Some("m1")) }, move_id: "m1", volumes: [VOLUME],
+    }
+    let back = cross(b, a, Going { base: [(VOLUME.clone(), start.clone())], ..going("m2") }, .Some(kept), Patience {})?
+    assert back.sent == ""
+    assert back.taken?.manifest.warm is .Some(warm) && warm.base == [VOLUME]
+    assert snapshot(folder(a))? == snapshot(folder(b))?
+    // The first pass was changes already: the big file stayed where it was.
+    let came = sections(a)?
+    assert came[0].contains("./src/deep/pkg.json") && came[0].contains("./added.txt")
+    assert !came.any({ section => section.contains("./big.bin") })
+    // The arrival it was measured against is still there: this move has not come up yet.
+    sit_at(b)
+    assert ic.files.is_file(start)
+}
+
+test "a move that waits for idle sends what changed meanwhile and gives up at its limit" {
+    provide { Moving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        if !has_gnu_tools() { return }
+        assert failure(try in_scratch({ dir => try waits_for_idle(dir) })) == ""
+        assert failure(try in_scratch({ dir => try gives_up(dir) })) == ""
+    }
+}
+
+fn beats(at: str, count: u32) needs { std.sys.Fs } fails { ic.Fail } {
+    try { ic.files.write(ic.files.join(at, "beats"), std.bytes.of_str("$count\n"))? } catch { e => fail ic.Fail.io(e) }
+}
+
+/// Four readings say busy and the fifth idle. What changed goes over while it waits.
+fn waits_for_idle(dir: str) needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail } {
+    let (passes, sent) = idled(dir)?
+    assert passes >= 2 && passes <= 4
+    assert sent > 300_000
+}
+
+/// How many passes a wait took, and how much it sent.
+priv fn idled(dir: str) -> (u32, u64) needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail } {
+    let a = ic.files.join(dir, "a")
+    computer(a)?
+    fill(a)?
+    beats(a, 4)?
+    sit_at(a)
+    let log = ic.logfile.Log.append(ic.files.join(a, "log"))?
+    defer log.close()
+    let volumes = find_sandbox("s", .Facts, log)?.plan.volumes.clone()
+    let passes = Passes { slug: "s", image: "img", volumes, dir: dir.clone(), last: [] }
+    let (bytes, session) = sent_whole({ mut line =>
+        let first = (try passes.run(mut line, false, log)).map({ move _ => () })
+        if first is .Err(_) { return first }
+        try wait_until_idle(mut line, mut passes, Patience { read: 200, tell: 1, refresh: 500 }, log)
+    })?
+    session.wipe()
+    (passes.count, bytes.len())
+}
+
+/// It is busy for as long as it is asked, so it is never stopped, and the target is told why nothing more comes.
+fn gives_up(dir: str) needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail } {
+    let (a, b) = (ic.files.join(dir, "a"), ic.files.join(dir, "b"))
+    computer(a)?
+    computer(b)?
+    fill(a)?
+    beats(a, 1_000_000)?
+    let patience = Patience { cap: 1, tell: 1, read: 50 }
+    let crossed = cross(a, b, Going { when_idle: true, running: true, ..going("m1") }, .None, patience)?
+    assert crossed.sent.starts_with("it was still busy (2 turns running)")
+    assert !crossed.stopped
+    let why = if crossed.taken is .Err(e) { e.said } else { "" }
+    assert why == "the other computer gave up: ${crossed.sent}"
+}
+
+test "a cold source is read as the cold move it is" {
+    provide { Moving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        if !has_gnu_tools() { return }
+        assert failure(try in_scratch({ dir => try cold(dir) })) == ""
+    }
+}
+
+fn cold(dir: str) needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail } {
+    let (a, b) = (ic.files.join(dir, "a"), ic.files.join(dir, "b"))
+    let looked = crossed_cold(a, b)?
+    assert looked == []
+    assert snapshot(folder(a))? == snapshot(folder(b))?
+    assert !ic.files.exists(staging_dir("m1"))
+}
+
+/// The volumes that the target looked at itself.
+priv fn crossed_cold(a: str, b: str) -> Vec<str> needs { ic.Device, std.sys.Env.TestControl } fails { ic.Fail } {
+    computer(a)?
+    computer(b)?
+    fill(a)?
+    sit_at(a)
+    let log = ic.logfile.Log.append(ic.files.join(a, "log"))?
+    defer log.close()
+    let found = find_sandbox("s", .Facts, log)?
+    let going = Going { found, offer: Offer {}, ..going("m1") }
+    let (bytes, session) = sent_whole({ mut line =>
+        let sent = (try send_cold(mut line, going, log)).map({ move _ => () })
+        if sent is .Err(_) { return sent }
+        try line.end()
+    })?
+    sit_at(b)
+    let into = Receiving { move_id: "m1", plan: going.found.plan.clone() }
+    let taken = read_by(bytes, move session, { mut line =>
+        if (try begin("m1", "s", "target")) is .Err(e) { return Result<Carried, ic.Fail>.Err(e) }
+        try into.take(mut line)
+    })
+    taken?.looked.clone()
+}

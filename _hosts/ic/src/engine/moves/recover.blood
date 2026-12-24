@@ -1,0 +1,186 @@
+/// A move that was cut off, found and undone.
+///
+/// Somebody quits the desktop app during a copy of 92 GB; the app ends ic with it, so its undo never runs. Each step
+/// that changes the source (a stop, a rename, a commit) stands in the move's entry before it is taken, so the next ic
+/// finds the move interrupted and undoes exactly those steps.
+namespace ic.engine.moves
+
+/// What to do about an interrupted move, by its entry and the engine this device runs on now.
+@derive(Eq, Show)
+enum Recovery {
+    /// The switch was already made, so every sandbox had been carried: the move finished but for its journal.
+    Finish { from: ic.engine.Kind, to: ic.engine.Kind, carried: Vec<Carried> },
+    /// Each sandbox's steps undone, the last first.
+    Undo { from: ic.engine.Kind, to: ic.engine.Kind, carried: Vec<Carried> },
+    /// An entry an older ic wrote, with no steps in it: only the containers that ic's own naming says it set aside are
+    /// given back ([[legacy_restores]]), and nothing is removed.
+    Legacy { from: ic.engine.Kind, to: ic.engine.Kind, switched: bool },
+    /// A change of our engine's daemon ([[change_daemon]]), which is always undone: it is over only once every sandbox
+    /// runs on `to`, and then has no entry.
+    Daemons { from: ic.engine.daemon.Daemon, to: ic.engine.daemon.Daemon, carried: Vec<Carried> },
+    /// An entry that names no engine this ic knows: it is dropped, and nothing else is touched.
+    Forget,
+}
+
+fn recovery_of(moving: Moving, in_use: ic.engine.Kind) -> Recovery {
+    let .Some(place) = Place.parse(moving.to) else { return .Forget }
+    if place.daemon() is .Some(to) {
+        return .Daemons { from: to.other(), to, carried: moving.progress.clone() ?? [] }
+    }
+    let .Some(to) = place.engine() else { return .Forget }
+    let from = Place.parse(moving.from ?? "").and_then({ move from => from.engine() }) ?? other_engine(to)
+    let switched = in_use == to
+    let .Some(carried) = moving.progress.clone() else { return .Legacy { from, to, switched } }
+    if switched { .Finish { from, to, carried } } else { .Undo { from, to, carried } }
+}
+
+/// `ic engine move --abort`: rolls back a move whose ic is gone. Refused while one runs.
+pub fn abort() needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.begin("undo an interrupted move between engines", [], .None)
+    if !recover(true)? {
+        ic.ui.Screen.finished(
+            "nothing to undo",
+            .None,
+            "no move between engines was interrupted on this device: there is nothing to undo",
+            [],
+        )
+    }
+}
+
+/// Puts this device back as it was before a move that was cut off, and answers whether there was one. `explicit` is
+/// `--abort`, which refuses while a move runs; every `ic engine move`, `ic docker prepare` and sandbox verb a person
+/// presses begins with the other, so the device heals itself. While the source engine cannot be reached the entry
+/// stays, for the next run to finish the job.
+pub fn recover(explicit: bool) -> bool needs { ic.Device } fails { ic.Fail } {
+    let .Some(moving) = load_journal().moving else { return false }
+    let .Some(why) = stopped(moving, ic.util.now_ms(), process_alive(moving.pid)) else {
+        if !explicit { return false }
+        fail ic.Fail {
+            said: "a move between engines is running on this device (ic process ${moving.pid}): it can only be undone once it has stopped — let it finish, or end that process first.",
+        }
+    }
+    if !take_over(moving)? { return false }
+    let how = why.words(moving)
+    match (try put_right(moving, how)) {
+        .Ok(_) => true,
+        .Err(e) => {
+            leave_it()
+            fail e
+        },
+    }
+}
+
+/// Makes this ic the one that has the move, so that no other undoes it at the same time. False when another was first.
+priv fn take_over(moving: Moving) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let mine = false
+    let now = ic.util.now_ms()
+    update_journal({ mut journal =>
+        if journal.moving == .Some(moving.clone()) {
+            mine = true
+            journal.moving = .Some(Moving { pid: std.os.current_pid(), heartbeat: now, ..moving.clone() })
+        }
+    })?
+    mine
+}
+
+/// Lets the move go without ending it: it reads as interrupted from now on, though this process may live long.
+fn leave_it() needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let _ = try update_journal({ mut journal => say_alive(mut journal, 0, .None) })
+}
+
+priv fn put_right(moving: Moving, how: str) needs { ic.Device } fails { ic.Fail } {
+    let log = log_of(moving)?
+    defer log.close()
+    log.section("found interrupted")
+    log.line("this move to ${moving.to} was found interrupted: $how. Putting it right.")
+    let ended = match recovery_of(moving, active()) {
+        .Forget => "its entry named no engine this ic knows, so it was dropped and nothing else touched",
+        .Finish { from, to, carried } => {
+            let now = ic.util.now_ms()
+            update_journal({ mut journal => record_finished(mut journal, carried, .of(from), .of(to), now) })?
+            "it had carried every sandbox and switched this device to ${to.name()}, so it was recorded as finished; ${from.name()}'s copies stay, stopped, for $KEEP_DAYS days"
+        },
+        .Undo { from, to, carried } => {
+            let source = ready_source(from)?
+            let target = reachable(to)
+            if target is .None {
+                log.line("${to.name()} does not answer: what the move made there stays recorded, for the next move to replace.")
+            }
+            let left = undo_all(carried, source, target, .of(to), log)?
+            if left.is_empty() {
+                "rolled back: every sandbox it had begun is back on ${from.name()}"
+            } else {
+                "rolled back on ${from.name()}, but for this: ${std.text.join(left, "; ")}"
+            }
+        },
+        .Daemons { from, to, carried } => {
+            let left = go_back(carried, from, to, log)?
+            if left.is_empty() {
+                "rolled back: the engine is on ${from.id()}, and so is every sandbox"
+            } else {
+                "the engine is back on ${from.id()}, but for this: ${std.text.join(left, "; ")}"
+            }
+        },
+        .Legacy { switched: true, .. } => "this device had already switched engines, so its sandboxes run there; nothing was undone",
+        .Legacy { from, to, switched: false } => {
+            let source = ready_source(from)?
+            let (given, names) = give_back_legacy(source, from, log)?
+            if to is .Intentic { note_legacy_leftovers(source, names, to, log) }
+            if given.is_empty() {
+                "rolled back: no container on ${from.name()} was set aside by it"
+            } else {
+                "rolled back: ${std.text.join(given, ", ")} back on ${from.name()} by their own names"
+            }
+        },
+    }
+    update_journal({ mut journal => journal.moving = .None })?
+    log.line("interrupted move: $ended.")
+    ic.ui.Screen.note("A move between engines on this device was interrupted ($how) — $ended. Log: ${log.path}")
+}
+
+/// Undoes every sandbox's steps, the last first, holding them all meanwhile. Answers what was not put back; fails when a
+/// container is still without its own name, since the move is not over then.
+fn undo_all(
+    carried: [Carried], source: ic.docker.Target, target: Option<ic.docker.Target>, to: Place, log: ic.logfile.Log,
+) -> Vec<str> needs { ic.Device } fails { ic.Fail } {
+    let slugs: Vec<str> = [carry.slug.clone() for carry in carried]
+    let held = hold_all(slugs)?
+    defer held.drain_with({ move one => one.release() })
+    let left: Vec<str> = []
+    let named = true
+    for i in 0..carried.len() {
+        heartbeat()
+        let undone = undo(carried[carried.len() - 1 - i], source, target, to, log)
+        named = named && undone.named
+        left.append_move(undone.left)
+    }
+    if !named { fail ic.Fail { said: "${std.text.join(left, "; ")}" } }
+    left
+}
+
+/// The locks of these sandboxes, all or none.
+fn hold_all(slugs: [str]) -> Vec<ic.sandbox.lock.Held> needs { ic.Device } fails { ic.Fail } {
+    let held: Vec<ic.sandbox.lock.Held> = Vec.new_linear()
+    errdefer held.drain_with({ move one => one.release() })
+    for slug in slugs { held.push_linear(ic.sandbox.lock.hold_for_person(slug)?) }
+    held
+}
+
+/// The log of the move itself, opened to add to: the one its entry names, else (an entry of an older ic) the newest
+/// move log written since it started, else a new one.
+priv fn log_of(moving: Moving) -> ic.logfile.Log needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if moving.log is .Some(path) {
+        if move (try ic.logfile.Log.append(path)) is .Ok(log) { return move log }
+    }
+    let dir = ic.logfile.log_dir()
+    let newest: Option<(i64, str)> = .None
+    for entry in ic.files.list(dir) {
+        if !entry.name.starts_with("move-") || !entry.name.ends_with(".log") { continue }
+        let path = ic.files.join(dir, entry.name)
+        let .Some(found) = ic.files.stat(path) else { continue }
+        let written = found.modified.ns
+        if written < 0 || written.to_u64() / 1_000_000 < moving.started { continue }
+        if newest is .None || newest is .Some(best) && written > best.0 { newest = .Some((written, path)) }
+    }
+    if newest is .Some(best) { ic.logfile.Log.append(best.1)? } else { ic.logfile.Log.create_named("engine", "move")? }
+}

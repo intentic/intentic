@@ -1,0 +1,78 @@
+/// The session sheet's changes, the strips' reads and going back to a message, against the contract.
+namespace mobile.wire
+
+/// The acts the session sheet shares with a card's menu, read through the same types (`act.blood`).
+fn shared_acts(mut samples: Samples) needs { mobile.syntax.Onig } fails { Wrong } {
+    let two: bool = false
+    for ids in samples.checked<AgentIds>("AgentIdsSchema")? { if ids.1.ids.len() == 2 { two = true } }
+    assert two
+    let _ = samples.checked<AgentRename>("AgentRenameSchema")?
+    let _ = samples.checked<AgentLand>("AgentLandSchema")?
+    let _ = samples.checked<AgentReact>("AgentReactSchema")?
+    let _ = samples.checked<AgentAutoApprove>("AgentAutoApproveSchema")?
+    let archived: Vec<(str, AgentsArchived)> = samples.checked<AgentsArchived>("AgentsArchivedSchema")?
+    let refused: view AgentsArchived = named(archived, "one refused")
+    assert refused.moved.is_empty() && refused.failed[0].reason.contains("locked")
+    for restored in samples.checked<AgentsMoved>("AgentsMovedSchema")? { assert restored.1.moved.len() == 1 }
+    let landed: Vec<(str, LandResult)> = samples.checked<LandResult>("LandResultSchema")?
+    let blocked: view LandResult = named(landed, "refused")
+    assert !blocked.landed
+    assert blocked.conflicts is .Some(conflicts) && conflicts[0].paths[0].path == "src/app.ts"
+    assert samples.decoded<AutoApproved>("AutoApproved")?[0].1.agents[0].auto_approve == .Some(.Own)
+}
+
+test "session changes and reads" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("sessions.json")?
+        let summaries: Vec<(str, AgentSummary)> = samples.checked<AgentSummary>("AgentSummarySchema")?
+        let held: view AgentSummary = summaries[1].1
+        assert held.auto_land == .Some(false)
+        assert held.auto_approve == .Some(.Own)
+        assert held.press is .Some(.Continue { ending }) && ending.reason == .Limit
+        assert summaries[0].1.failure_repeats == .Some(3)
+        assert summaries[0].1.press == .Some(.None)
+        // Clearing is sent as null: the schema requires the key.
+        let cleared: bool = false
+        for land in samples.checked<AgentAutoLand>("AgentAutoLandSchema")? { if land.1.auto_land is .None { cleared = true } }
+        assert cleared
+        let _ = samples.checked<AgentProceed>("AgentProceedSchema")?
+        let _ = samples.checked<AgentNotify>("AgentNotifySchema")?
+        let _ = samples.checked<AgentId>("AgentIdSchema")?
+        let _ = samples.checked<AgentStopJob>("AgentStopJobSchema")?
+        let _ = samples.checked<RewindTurn>("RewindTurnSchema")?
+        let _ = samples.checked<RewindResult>("RewindResultSchema")?
+        let proceeds: Vec<bool> = [g.1.proceeds_by_default() for g in samples.checked<GuardrailsView>("GuardrailsViewSchema")?]
+        assert proceeds == [true, false]
+        let forked: bool = false
+        let continued: bool = false
+        for run in samples.checked<SendMessage>("AgentRunSchema")? {
+            if run.1.fork_of is .Some(fork) && fork.files == .Then { forked = true }
+            if run.1.continues is .Some(_) { continued = true }
+        }
+        assert forked && continued
+        for reply in samples.checked<Reply>("AgentReplySchema")? { assert reply.1 is .Permission { .. } }
+        // The settings hold a hundred fields; the land rule's view is checked against the rules' own schema.
+        let settings: view std.json.Value = samples.contract.schema("SandboxSettingsSchema")?
+        let lands: Vec<bool> = []
+        for read in samples.decoded<SettingsRules>("SettingsRules")? {
+            lands.push(read.1.lands_by_default())
+            for one in read.1.rules {
+                // The view drops the id and label it does not read; the schema requires them.
+                let whole: std.BTreeMap<str, std.json.Value> = jsonx.decode<std.BTreeMap<str, std.json.Value>>(jsonx.encode<SettingsRule>(one))?
+                whole.insert("id", .Str("rule"))
+                whole.insert("label", .Str("Rule"))
+                fits(rule_schema(settings)?, jsonx.to_value<std.BTreeMap<str, std.json.Value>>(whole), read.0)?
+            }
+        }
+        assert lands == [false, true]
+        shared_acts(mut samples)?
+        samples.finish()?
+        samples.contract.daemon_routes([AUTO_LAND, PROCEED, NOTIFY, DISCARD, STOP_JOB, REWIND, SETTINGS, GUARDRAILS, CARD])?
+    }
+}
+
+/// The schema of one of the settings' rules.
+fn rule_schema(settings: std.json.Value) -> view std.json.Value fails { Wrong } {
+    if settings.get_view("properties") is .Some(all) { if all.get_view("rules") is .Some(rules) { if rules.get_view("items") is .Some(rule) { return rule } } }
+    fail Wrong { why: "the settings hold no rules" }
+}

@@ -1,0 +1,331 @@
+/// castd's command line.
+namespace castd
+
+pub const USAGE: str = r#"castd: one window's picture, sound and input on a Unix socket, in browser-wire's media protocol.
+
+  --session NAME         the browser session, [A-Za-z0-9_-]{1,64} (required)
+  --key-file PATH        the HMAC key media tokens are signed with, raw bytes (required)
+  --display :N           the X display (default: $DISPLAY)
+  --socket PATH          where to listen (default: /run/intentic/cast/<session>.sock)
+  --socket-mode OCTAL    the socket file's permissions (default: 600)
+  --crop X,Y,W,H         capture only this region of the screen; the screen is then never resized
+  --max-size WxH         the largest screen a viewer's resize may ask for (default: what RandR allows)
+  --scale S              display pixels per CSS pixel before any viewer says (default: 1)
+  --fps N                frames per second at most (default: 60)
+  --crf N                x264 quality of moving content (default: 24)
+  --paintover-crf N      quality content is sharpened to once still (default: 16)
+  --paintover-burst N    sharpening passes once still (default: 3)
+  --paintover-delay-ms N how long content is still before it is sharpened (default: 150)
+  --max-kbps N           bitrate ceiling (default: 30000)
+  --min-kbps N           bitrate floor (default: 500)
+  --local-crf N          x264 quality of moving content while a viewer on this computer's loopback drives (default: 18)
+  --local-max-kbps N     bitrate ceiling while such a viewer drives; it starts there (default: 200000)
+  --local-fps N          frames per second at most while such a viewer drives, following what its display shows
+                         (default: --fps; Chromium itself draws faster only when started --disable-frame-rate-limit)
+  --lossless B           send viewers that ask for it an exact copy of what changed once the picture is still, raw on
+                         this computer and packed across a network, and draw video only where theirs is not exact yet
+                         (default: true)
+  --lossless-delay-ms N  how long the picture is still before a raw copy is sent (default: 100)
+  --preset NAME          x264 preset (default: ultrafast)
+  --encoder-threads N    most x264 threads per stripe (default: min(4, cores/4), at least 1)
+  --adaptive-threads B   one encoder thread until frames miss their budget (default: true)
+  --convert-threads N    threads converting a large change to YUV (default: 4)
+  --stripes N            independent horizontal stripes encoded in parallel (default: 1)
+  --coalesce-us N        wait this long after the first damage for the rest of a frame (default: 0)
+  --scroll-px-per-notch N  CSS pixels one wheel notch scrolls the page (default: 120, Chromium on X11)
+  --rtc-udp ADDR         take viewers' peer connections on this UDP address (IP:PORT); no peers without it
+  --rtc-candidates LIST  where a viewer reaches that port, comma-separated IP or IP:PORT (a bare IP or port 0 takes
+                         the bound port; default: the bound address unless it is unspecified, which reaches no one)
+  --audio-source NAME    the PulseAudio source to send as sound; sound is off without it
+  --audio-bitrate N      Opus bits per second (default: 128000)
+  --max-record-seconds N longest recording (default: 300)
+  --record-dir DIR       where a recording started with `file=` is written, streamed as it is made; none without it
+  --not-before MS        refuse media tokens minted before this (ms since the epoch): a drop the daemon asked of the
+                         castd before this one, carried over a restart
+  --encoder NAME         x264 (the default), nvenc, or auto: the first GPU encoder present that passes castd's
+                         self-test, else x264
+"#
+
+/// Every flag there is.
+priv const KNOWN: [str; 35] = [
+    "session", "key-file", "display", "socket", "socket-mode", "crop", "max-size", "scale", "fps", "crf",
+    "paintover-crf", "paintover-burst", "paintover-delay-ms", "max-kbps", "min-kbps", "local-crf", "local-max-kbps",
+    "local-fps", "lossless", "lossless-delay-ms", "preset", "encoder-threads", "adaptive-threads", "convert-threads",
+    "stripes", "coalesce-us", "scroll-px-per-notch", "rtc-udp", "rtc-candidates", "audio-source", "audio-bitrate",
+    "max-record-seconds", "record-dir", "not-before", "encoder",
+]
+
+@derive(Eq, Show)
+pub struct Config {
+    pub session: str
+    pub key_file: str
+    pub display: Option<str>
+    pub socket: str
+    /// The socket file's permissions.
+    pub socket_mode: u32
+    pub crop: Option<cast.geometry.Rect>
+    pub max_size: Option<cast.geometry.Size>
+    pub scale: f64
+    pub fps: u32
+    pub crf: f32
+    pub paintover_crf: f32
+    pub paintover_burst: u32
+    pub paintover_delay_ms: u64
+    pub max_kbps: u32
+    pub min_kbps: u32
+    /// The quality, the bitrate's ceiling and the frame rate while a viewer on this computer's own loopback drives (netd says
+    /// which, browser-wire's MEDIA_LISTENER_HEADER): the link is no network, so nothing is saved by spending less.
+    pub local_crf: f32
+    pub local_max_kbps: u32
+    pub local_fps: u32
+    /// Exact copies of what changed to viewers that ask (browser-wire's `lossless` kind on this computer, `packed` across a
+    /// network), and how long the picture is still before the first.
+    pub lossless: bool
+    pub lossless_delay_ms: u64
+    pub preset: str
+    pub encoder_threads: u32
+    pub adaptive_threads: bool
+    pub convert_threads: u64
+    pub stripes: u32
+    pub coalesce_us: u64
+    pub scroll_px_per_notch: f64
+    /// The UDP address castd takes viewers' peer connections on, and the addresses it tells them to send to.
+    pub rtc_udp: Option<std.sys.SocketAddr>
+    pub rtc_candidates: Vec<std.sys.SocketAddr>
+    pub audio_source: Option<str>
+    pub audio_bitrate: i32
+    pub max_record_seconds: f64
+    /// Where a recording started with a file name is written; None takes only in-memory ones.
+    pub record_dir: Option<str>
+    /// Tokens minted before this (ms since the epoch) open nothing.
+    pub not_before: u64
+    pub encoder: cast.encoder.Request
+}
+
+/// What is wrong with a command line, for the person who wrote it.
+@derive(Eq, Show)
+pub struct Unclear { pub why: str }
+
+priv fn unclear(why: str) -> Unclear { Unclear { why: why.clone() } }
+
+/// The GPU's encoders this castd carries.
+pub const HARDWARE: [cast.encoder.Kind; 2] = [.Nvenc, .Vaapi]
+
+/// Whether a session name is one browser-wire allows: `[A-Za-z0-9_-]{1,64}`.
+pub fn valid_session(s: str) -> bool {
+    let bytes: [u8] = s
+    if bytes.len() == 0 || bytes.len() > 64 { return false }
+    for b in bytes {
+        let fits: bool = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+        if !fits { return false }
+    }
+    true
+}
+
+priv struct Flag { name: str, value: str }
+
+/// `--name value`, `--name=value`, and `--name` alone for `true`.
+priv fn flags(args: Vec<str>) -> Vec<Flag> fails { Unclear } {
+    let out: Vec<Flag> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let arg: str = args[i].clone()
+        i += 1
+        if !arg.starts_with("--") { fail unclear("unexpected argument $arg") }
+        let name: str = arg[2..arg.len()].clone()
+        let value: str = "true"
+        if (try name.split_once("=")).ok() is .Some(parts) {
+            value = parts.after.clone()
+            name = parts.before.clone()
+        } else if i < args.len() && !args[i].starts_with("--") {
+            value = args[i].clone()
+            i += 1
+        }
+        out.push(Flag { name, value })
+    }
+    out
+}
+
+/// What the command line says of one flag: the last word for it.
+priv fn said(all: Vec<Flag>, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    for f in all { if f.name == name { found = .Some(f.value.clone()) } }
+    found
+}
+
+priv fn no_number(name: str, value: str) -> Unclear { unclear("--$name $value: not a number") }
+
+priv fn whole(all: Vec<Flag>, name: str, without: u64, most: u64) -> u64 fails { Unclear } {
+    let .Some(value) = said(all, name) else { return without }
+    let n: Option<u64> = (try std.num.parse_u64(value)).ok()
+    if n is .Some(n) && n <= most { return n }
+    fail no_number(name, value)
+}
+
+priv fn short(all: Vec<Flag>, name: str, without: u32) -> u32 fails { Unclear } {
+    whole(all, name, without.to_u64(), std.u32.MAX.to_u64())?.to_u32()
+}
+
+priv fn real(all: Vec<Flag>, name: str, without: f64) -> f64 fails { Unclear } {
+    let .Some(value) = said(all, name) else { return without }
+    let n: Option<f64> = (try std.num.parse_f64(value)).ok()
+    if n is .Some(n) && n == n { return n }
+    fail no_number(name, value)
+}
+
+priv fn single(all: Vec<Flag>, name: str, without: f32) -> f32 fails { Unclear } {
+    let .Some(value) = said(all, name) else { return without }
+    let n: Option<f32> = (try std.num.parse_f32(value)).ok()
+    if n is .Some(n) && n == n { return n }
+    fail no_number(name, value)
+}
+
+/// On unless it says otherwise.
+priv fn is_on(all: Vec<Flag>, name: str) -> bool {
+    let value: str = said(all, name) ?? "true"
+    value == "true" || value == "1" || value == "yes" || value == "on"
+}
+
+/// `WxH`, neither of them nothing.
+priv fn size(value: str) -> Option<cast.geometry.Size> {
+    let bytes: [u8] = value
+    let at: u64 = std.num.min(std.bytes.find_byte(bytes, 0, bytes.len(), 'x'), std.bytes.find_byte(bytes, 0, bytes.len(), 'X'))
+    if at == bytes.len() { return .None }
+    let w: Option<u32> = (try std.num.parse_u32(value[0..at].trim())).ok()
+    let h: Option<u32> = (try std.num.parse_u32(value[at + 1..value.len()].trim())).ok()
+    if w is .Some(w) && h is .Some(h) && w > 0 && h > 0 { .Some(cast.geometry.Size { w, h }) } else { .None }
+}
+
+priv fn octal(value: str) -> Option<u32> {
+    let bytes: [u8] = value
+    let n: u64 = 0
+    if bytes.len() == 0 { return .None }
+    for b in bytes {
+        if b < '0' || b > '7' || n > 0o7777 { return .None }
+        n = n * 8 + (b - '0').to_u64()
+    }
+    .Some(n.to_u32())
+}
+
+/// Whether an address means every address of the computer: one to bind, and none to send to.
+priv fn is_anywhere(a: std.sys.SocketAddr) -> bool {
+    let port: u16 = a.port()
+    a == std.sys.SocketAddr.unspecified(port) || a == std.sys.SocketAddr.unspecified_v6(port)
+}
+
+/// `--rtc-udp` and `--rtc-candidates`: the address to bind and where viewers reach it. A candidate with no port takes the
+/// bound one (a container's port is published as itself); an unspecified bind address is no candidate.
+priv fn peers(all: Vec<Flag>) -> (Option<std.sys.SocketAddr>, Vec<std.sys.SocketAddr>) fails { Unclear } {
+    let named: Option<str> = said(all, "rtc-candidates")
+    let .Some(text) = said(all, "rtc-udp") else {
+        if named is .Some(_) { fail unclear("--rtc-candidates needs --rtc-udp") }
+        return (.None, [])
+    }
+    let .Some(bind) = (try std.sys.SocketAddr.parse(text)).ok() else { fail unclear("--rtc-udp $text: expected IP:PORT") }
+    let candidates: Vec<std.sys.SocketAddr> = []
+    match named {
+        .None => if !is_anywhere(bind) { candidates.push(bind) },
+        .Some(list) => for part in list.split(",") {
+            let one: str = part.trim().clone()
+            if one.is_empty() { continue }
+            let whole: Option<std.sys.SocketAddr> = (try std.sys.SocketAddr.parse(one)).ok()
+            let bare: Option<std.sys.IpAddr> = (try std.sys.IpAddr.parse(one)).ok()
+            if whole is .Some(at) {
+                candidates.push(at)
+            } else if bare is .Some(ip) {
+                candidates.push(std.sys.SocketAddr.from_ip(ip, bind.port()))
+            } else {
+                fail unclear("--rtc-candidates $one: expected IP or IP:PORT")
+            }
+        },
+    }
+    // Port 0 is the port bound, whatever it turns out to be (a test binding `:0`).
+    if candidates.any({ c => is_anywhere(c) }) {
+        fail unclear("--rtc-candidates: an address a viewer can send to, not 0.0.0.0")
+    }
+    (.Some(bind), candidates)
+}
+
+/// What a computer adds to the command line.
+pub struct Here {
+    /// `$DISPLAY`.
+    pub display: Option<str>
+    pub cores: u64
+}
+
+pub fn Config.parse(args: Vec<str>, here: Here) -> Config fails { Unclear } {
+    let all: Vec<Flag> = flags(args)?
+    for f in all { if !KNOWN.to_vec().contains(f.name) { fail unclear("unknown flag --${f.name}") } }
+    let .Some(session) = said(all, "session") else { fail unclear("--session is required") }
+    if !valid_session(session) { fail unclear("--session $session: must match [A-Za-z0-9_-]{1,64}") }
+    let .Some(key_file) = said(all, "key-file") else { fail unclear("--key-file is required") }
+    let crop: Option<cast.geometry.Rect> = .None
+    if said(all, "crop") is .Some(v) {
+        crop = cast.geometry.Rect.parse(v)
+        if crop is .None { fail unclear("--crop $v: expected x,y,w,h") }
+    }
+    let max_size: Option<cast.geometry.Size> = .None
+    if said(all, "max-size") is .Some(v) {
+        max_size = size(v)
+        if max_size is .None { fail unclear("--max-size $v: expected WxH") }
+    }
+    let scale: f64 = real(all, "scale", 1.0)?
+    if !(scale >= 0.25 && scale <= 8.0) { fail unclear("--scale ${said(all, "scale") ?? ""}: expected 0.25 to 8") }
+    let fps: u32 = std.num.clamp(short(all, "fps", 60)?, 1, 240)
+    let local_fps: u32 = std.num.clamp(short(all, "local-fps", fps)?, 1, 240)
+    let (rtc_udp, rtc_candidates): (Option<std.sys.SocketAddr>, Vec<std.sys.SocketAddr>) = peers(all)?
+    let socket_mode: u32 = 0o600
+    if said(all, "socket-mode") is .Some(v) {
+        let .Some(mode) = octal(v) else { fail unclear("--socket-mode $v: not octal") }
+        socket_mode = mode
+    }
+    let bitrate: str = said(all, "audio-bitrate") ?? "128000"
+    let .Some(audio_bitrate) = (try std.num.parse_i32(bitrate)).ok() else { fail no_number("audio-bitrate", bitrate) }
+    // x264 unless asked: the GPU is the owner's, shared with whatever else they run, and a window must not take it by accident
+    // (software-rendering.ts says the same for the browser's own rendering).
+    let asked: std.Result<cast.encoder.Request, cast.encoder.EncoderError> =
+        try cast.encoder.Request.parse(said(all, "encoder") ?? "x264", HARDWARE.to_vec())
+    let encoder: cast.encoder.Request = match asked {
+        .Ok(r) => r,
+        .Err(e) => fail unclear(e.why()),
+    }
+    Config {
+        socket: said(all, "socket") ?? "${browser_wire.BROWSER_MEDIA_SOCKET_DIR}/$session.sock",
+        session,
+        key_file,
+        display: if said(all, "display") is .Some(named) { .Some(named) } else { here.display.clone() },
+        socket_mode,
+        crop,
+        max_size,
+        scale,
+        fps,
+        crf: single(all, "crf", 24.0)?,
+        paintover_crf: single(all, "paintover-crf", 16.0)?,
+        paintover_burst: short(all, "paintover-burst", 3)?,
+        paintover_delay_ms: whole(all, "paintover-delay-ms", 150, std.u64.MAX)?,
+        max_kbps: short(all, "max-kbps", 30_000)?,
+        min_kbps: short(all, "min-kbps", 500)?,
+        local_crf: single(all, "local-crf", 18.0)?,
+        local_max_kbps: short(all, "local-max-kbps", 200_000)?,
+        local_fps,
+        lossless: is_on(all, "lossless"),
+        lossless_delay_ms: whole(all, "lossless-delay-ms", 100, std.u64.MAX)?,
+        preset: said(all, "preset") ?? "ultrafast",
+        encoder_threads: std.num.max(short(all, "encoder-threads", std.num.clamp(here.cores / 4, 1, 4).to_u32())?, 1),
+        adaptive_threads: is_on(all, "adaptive-threads"),
+        convert_threads: whole(all, "convert-threads", 4, std.u64.MAX)?,
+        stripes: short(all, "stripes", 1)?,
+        coalesce_us: whole(all, "coalesce-us", 0, std.u64.MAX)?,
+        scroll_px_per_notch: real(all, "scroll-px-per-notch", 120.0)?,
+        rtc_udp,
+        rtc_candidates,
+        audio_source: filled(said(all, "audio-source")),
+        audio_bitrate,
+        max_record_seconds: real(all, "max-record-seconds", 300.0)?,
+        record_dir: filled(said(all, "record-dir")),
+        not_before: whole(all, "not-before", 0, std.u64.MAX)?,
+        encoder,
+    }
+}
+
+priv fn filled(value: Option<str>) -> Option<str> { if value is .Some(v) && !v.is_empty() { .Some(v.clone()) } else { .None } }

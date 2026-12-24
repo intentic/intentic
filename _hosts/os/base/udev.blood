@@ -12,7 +12,7 @@ const TOLD: [str; 5] = ["input", "drm", "sound", "video4linux", "backlight"]
 
 /// Notes on everything there is, before a program can ask.
 pub fn note_devices() needs { Kernel } {
-    mkdir_all(NOTES, 0o755) catch { std.os.Errno { .. } => {} }
+    let _ = try mkdir_all(NOTES, 0o755)
     for kind in TOLD { for name in move list_dir("/sys/class/$kind") { note_device(kind, name, "/sys/class/$kind/$name") } }
 }
 
@@ -26,7 +26,7 @@ pub fn pass_on(events: i32, raw: [u8], e: Uevent) needs { Kernel } {
     let facts: Vec<str> = []
     if e.action == "remove" {
         // The kernel's message is all that is left of it.
-        unlink("$NOTES/${note_name(e.subsystem, name, field(raw, "MAJOR="), field(raw, "MINOR="))}") catch { std.os.Errno { .. } => {} }
+        let _ = try unlink("$NOTES/${note_name(e.subsystem, name, field(raw, "MAJOR="), field(raw, "MINOR="))}")
     } else {
         facts = note_device(e.subsystem, name, at)
     }
@@ -40,7 +40,7 @@ pub fn pass_on(events: i32, raw: [u8], e: Uevent) needs { Kernel } {
     let to: [u8; 12] = [0; 12]
     put16(mut to, 0, AF_NETLINK)
     put32(mut to, 8, 2)
-    send_to(events, message, to) catch { std.os.Errno { .. } => {} }
+    let _ = try send_to(events, message, to)
 }
 
 /// Writes what a device is and answers it, one `KEY=value` each.
@@ -62,7 +62,7 @@ priv fn note_device(kind: str, name: str, at: str) -> Vec<str> needs { Kernel } 
     let (major, minor) = if number.len() == 2 { (number[0].clone(), number[1].clone()) } else { ("", "") }
     let text = "I:${now_ms() * 1000 + 1}\n"
     for f in facts { text = "${text}E:$f\n" }
-    save_file("$NOTES/${note_name(kind, name, major, minor)}", text, 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file("$NOTES/${note_name(kind, name, major, minor)}", text, 0o644)
     let node = read_text("$at/uevent") ?? ""
     for l in node.lines() { if l.starts_with("DEVNAME=") { open_to_owner(kind, "/dev/${l[8..l.len()]}") } }
     facts
@@ -71,8 +71,8 @@ priv fn note_device(kind: str, name: str, at: str) -> Vec<str> needs { Kernel } 
 /// Every device file belongs to root when the kernel makes it. The owner's own programs draw, play and record.
 priv fn open_to_owner(kind: str, node: str) needs { Kernel } {
     let group: u64 = match kind { "sound" => 63, "drm" => if node.contains("render") { 105 } else { 39 }, "video4linux" => 39, _ => return () }
-    chown(node, 0, group) catch { std.os.Errno { .. } => {} }
-    chmod(node, 0o660) catch { std.os.Errno { .. } => {} }
+    let _ = try chown(node, 0, group)
+    let _ = try chmod(node, 0o660)
 }
 
 pub fn note_name(kind: str, name: str, major: str, minor: str) -> str {
@@ -89,7 +89,7 @@ priv fn field(raw: [u8], name: str) -> str {
     let from: u64 = 0
     for i in 0..raw.len {
         if raw[i] != 0 { continue }
-        let line = std.text.from_utf8_slice(raw[from..i]) catch { std.Malformed { .. } => "" }
+        let line = std.text.from_utf8_slice(raw[from..i]) ?? ""
         from = i + 1
         if line.starts_with(name) { return line[name.len()..line.len()].clone() }
     }

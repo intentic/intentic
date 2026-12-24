@@ -1,0 +1,92 @@
+/// One connection on one socket with a loop of its own: enough for a test, a probe or a tool. A program that has more to
+/// do gives its connections to its own event loop.
+namespace rtc
+
+priv const DATAGRAM_MAX: u64 = 2048
+/// Datagrams taken in one turn. What they lead to is sent before more is taken.
+priv const TAKEN: u64 = 64
+
+pub linear struct Driver {
+    pub connection: Connection
+    priv socket: std.os.Fd
+    priv poller: std.sys.Poller
+    priv ready: Vec<std.sys.PollEvent>
+    priv address: std.sys.SocketAddr
+    priv received: std.bytes.Bytes
+    /// What the socket had no room for.
+    priv unsent: Option<rtc.ice.Outgoing>
+}
+
+/// Binds a socket to `address`, port 0 for any, with a connection on it that has the socket as its candidate.
+pub fn Driver.open(address: std.sys.SocketAddr, settings: Settings) -> Driver
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let socket = std.sys.bind_udp(address)?
+    errdefer std.sys.Net.close_quiet(move socket)
+    std.sys.Net.set_nonblocking(socket, true)?
+    let bound = address.with_port(std.sys.Net.local_port(socket)?)
+    let poller = std.sys.Poll.open()?
+    errdefer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, socket.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    let connection = Connection.new(settings)
+    let _ = connection.add_local(.Host, bound, bound)
+    Driver {
+        connection: move connection, socket: move socket, poller: move poller, ready: [], address: bound
+        received: std.bytes.Bytes.with_capacity(DATAGRAM_MAX), unsent: .None
+    }
+}
+
+/// Where the socket is bound.
+pub fn Driver.address(d: Driver) -> std.sys.SocketAddr { d.address }
+
+/// Sends what there is to send, waits until something comes or is due, `patience` at most, and takes it. The caller
+/// empties `connection.poll` after each.
+pub fn Driver.turn(mut d: Driver, patience: u64)
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    let is_blocked = !d.send()
+    let now = std.sys.Clock.now()
+    let due = d.connection.next_timeout(now) ?? std.u64.MAX
+    // A full socket has room again soon.
+    let wait = std.num.min(if is_blocked { 1_000_000 } else { due - std.num.min(now, due) }, patience)
+    let _ = std.sys.Poll.wait(mut d.poller, mut d.ready, .Some(wait))?
+    if !d.ready.is_empty() {
+        for _ in 0..TAKEN {
+            d.received.clear()
+            let info = std.sys.Net.recv_from(d.socket, mut d.received, DATAGRAM_MAX) catch {
+                why => {
+                    if why.kind != .WouldBlock { fail why }
+                    break
+                }
+            }
+            let _ = d.connection.receive(d.received, info.addr, d.address, std.sys.Clock.now())
+        }
+    }
+    d.connection.expire(std.sys.Clock.now())
+    let _ = d.send()
+}
+
+/// False when the socket takes no more for now.
+priv fn Driver.send(mut d: Driver) -> bool
+needs { awslc.dtls.Native, awslc.srtp.Native, std.sys.Net, std.sys.Clock } {
+    loop {
+        let next = std.mem.replace(mut d.unsent, .None)
+        if next is .None { next = d.connection.transmit(std.sys.Clock.now()) }
+        let .Some(datagram) = next else { return true }
+        let sent = try std.sys.Net.send_to(d.socket, datagram.destination, datagram.bytes)
+        if sent is .Err(why) {
+            if why.kind == .WouldBlock {
+                d.unsent = .Some(datagram)
+                return false
+            }
+            // An address that cannot be reached is one more loss: ICE finds another or gives up.
+        }
+    }
+}
+
+/// Closes the socket. A connection that still stands does not tell the peer: `connection.close` and one more `turn` do.
+pub fn Driver.close(move d: Driver) needs { awslc.dtls.Native, awslc.srtp.Native, std.sys.Net, std.sys.Poll } {
+    let Driver { connection, socket, poller, .. } = move d
+    Connection.free(move connection)
+    // Nothing is left to do about one that does not close.
+    let _ = (try std.sys.Poll.close(mut poller)).is_ok()
+    std.sys.Net.close_quiet(move socket)
+}

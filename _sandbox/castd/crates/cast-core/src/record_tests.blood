@@ -1,0 +1,90 @@
+namespace cast.record
+
+test "a recording is named by a plain mp4 file name and nothing that leaves its directory" {
+    for ok in ["rec-1.mp4", "a.b_c-D.mp4", "x.mp4"] { assert name_ok(ok) }
+    let long: str = ""
+    for _ in 0..125u64 { long.push("a") }
+    long.push(".mp4")
+    let bad: Vec<str> = [
+        "", ".mp4", ".hidden.mp4", "../x.mp4", "a/b.mp4", "/abs.mp4", "a.mp3", "a.mp4\0", "ą.mp4", "a b.mp4", long,
+    ]
+    for name in bad { assert !name_ok(name) }
+}
+
+test "a screenshot is the screen's own pixels" {
+    let shot: Snapshot = Snapshot {
+        size: cast.geometry.Size { w: 2, h: 1 },
+        bgrx: [1, 2, 3, 255, 4, 5, 6, 255],
+        seq: 3,
+    }
+    let png: Vec<u8> = shot.png()
+    assert png.view_of()[1..4] == b"PNG"
+    assert png.view_of()[16..24] == b"\x00\x00\x00\x02\x00\x00\x00\x01"
+}
+
+/// A keyframe with its SPS and PPS, or a delta.
+priv fn picture(id: u32, key: bool, captured: u64) -> cast.message.Out {
+    let payload: Vec<u8> = if key {
+        b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee\x00\x00\x00\x01\x65\x01\x02".to_vec()
+    } else {
+        b"\x00\x00\x00\x01\x41\x03".to_vec()
+    }
+    let header: browser_wire.MediaHeader = browser_wire.MediaHeader {
+        kind: browser_wire.MEDIA_VIDEO,
+        flags: if key { browser_wire.MEDIA_KEY } else { 0 },
+        id,
+        ..std.Default.default<browser_wire.MediaHeader>()
+    }
+    .Media { media: std.sync.Shared.new(cast.message.Media { header, captured, payload }), clip: .Whole }
+}
+
+/// Records a keyframe and a delta sent to it, into `name` in `dir`.
+priv fn recorded(hub: cast.hub.Hub, name: Option<str>, dir: Option<str>) -> Recorded
+    needs { std.sys.Clock, std.sys.Fs } fails { RecordError } {
+    let r: Recording = begin(hub, name, dir, 5_000_000_000)?
+    let id: u64 = r.id
+    let now: u64 = std.sys.Clock.now()
+    // A delta before the first keyframe is nothing a player could show.
+    hub.send(id, picture(1, false, now))
+    hub.send(id, picture(2, true, now + 10_000_000))
+    hub.send(id, picture(3, false, now + 26_000_000))
+    hub.end(id, 1000, "stopped")
+    r.run(hub)?
+}
+
+test "a recording holds what was sent before its end, in memory or in a file of its own" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.sys.SystemFs } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: cast.hub.Hub = cast.hub.Hub.new(mut p, Vec.new_linear<std.sys.Waker>(), cast.hub.Setup { scale: 1.0, audio: .None, rtc: false })?
+        defer h.release()
+        let whole: Vec<u8> = match recorded(h, .None, .None)? {
+            .Memory { mp4 } => mp4,
+            .File { .. } => [],
+        }
+        assert whole.view_of()[4..8] == b"ftyp" && whole.len() > 600
+        // It left as it ended.
+        assert h.figures().len() == 0
+
+        let dir: str = "/tmp/castd-record-test-${std.sys.Clock.now()}"
+        assert (try recorded(h, .Some("a.mp4"), .None)).err() is .Some(e) && e.status() == 400
+        assert (try recorded(h, .Some("../a.mp4"), .Some(dir.clone()))).err() is .Some(e) && e.status() == 400
+        let (path, bytes): (str, u64) = match recorded(h, .Some("a.mp4"), .Some(dir.clone()))? {
+            .File { path, bytes } => (path, bytes),
+            .Memory { .. } => ("", 0),
+        }
+        assert path == "$dir/a.mp4"
+        let made: Vec<u8> = std.sys.Fs.read(path)?
+        assert made.len() == bytes && made.view_of()[4..8] == b"ftyp"
+        // Never over one that is there.
+        assert (try recorded(h, .Some("a.mp4"), .Some(dir.clone()))).err() is .Some(e) && e.status() == 409
+        // One that no keyframe reached leaves no file.
+        let r: Recording = begin(h, .Some("b.mp4"), .Some(dir.clone()), 5_000_000)?
+        let none: std.Result<Recorded, RecordError> = try r.run(h)
+        assert none.err() is .Some(e) && e.why() == "no frames were recorded"
+        assert !std.sys.Fs.exists("$dir/b.mp4")?
+        // A stream in stripes is none a file could hold.
+        h.state.with({ mut s => s.stripes = 2 })
+        assert (try recorded(h, .None, .None)).err() is .Some(e) && e.status() == 409
+        std.sys.Fs.remove_tree(dir)?
+    }
+}

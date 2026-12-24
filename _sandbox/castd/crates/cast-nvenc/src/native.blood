@@ -1,0 +1,30 @@
+/// The shim as Blood calls it (shim/nvenc.h). Every operation is private: what leaves this package is [[Driver]].
+namespace cast.nvenc
+
+@repr(C)
+priv struct RawFault { step: i32, code: i32, why: [u8; 504] }
+
+priv fn no_fault() -> RawFault { RawFault { step: 0, code: 0, why: [0; 504] } }
+
+/// The shim. A program's root provides it: `provide { cast.nvenc.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn driver_open(ordinal: i32, mut name: [u8], mut fault: RawFault) -> u64 = "itn_driver_open";
+    priv fn api_version() -> u32 = "itn_api_version";
+    priv fn session_open(driver: u64, setup: Setup, rate: RateControl, mut fault: RawFault) -> u64 = "itn_session_open";
+    priv fn session_open_on(driver: u64, device: u64, setup: Setup, rate: RateControl, mut fault: RawFault) -> u64 = "itn_session_open_on";
+    priv fn session_show(session: u64, texture: u64, mut fault: RawFault) -> i32 = "itn_session_show";
+    priv fn session_close(session: u64) = "itn_session_close";
+    priv fn session_headers(session: u64, mut out: [u8], mut used: u32, mut fault: RawFault) -> i32 = "itn_session_headers";
+    priv fn session_rate(session: u64, rate: RateControl, mut fault: RawFault) -> i32 = "itn_session_rate";
+    priv fn session_upload(session: u64, data: [u8], planes: Planes, mut fault: RawFault) -> i32 = "itn_session_upload";
+    priv fn session_encode(session: u64, picture: Shot, mut coded: Coded, mut fault: RawFault) -> i32 = "itn_session_encode";
+    priv fn session_take(session: u64, mut out: [u8], mut fault: RawFault) -> i32 = "itn_session_take";
+    priv fn exec(exe: [u8], args: [u8], env: [u8], mut why: [u8]) -> i32 = "itn_exec";
+}
+
+/// What stands before the NUL.
+priv fn c_text(bytes: [u8]) -> str {
+    let end: u64 = 0
+    while end < bytes.len() && bytes[end] != 0 { end += 1 }
+    std.text.from_utf8_lossy(bytes[0..end])
+}

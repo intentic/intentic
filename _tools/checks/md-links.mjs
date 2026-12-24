@@ -67,7 +67,7 @@ for (const path of markdown) {
 // A comment naming a docs page, in the files that carry comments. Suites are skipped (their comments describe the temp
 // trees they build), and so are applied migrations, which check-migrations.sh keeps byte-identical forever, so a
 // citation in one cannot be corrected. An example path is marked `// allow(md-links): <why>` in its comment.
-const COMMENTED = /\.(ts|tsx|mts|cts|js|mjs|cjs|vue|astro|ya?ml|sql|sh|toml|rs|py|css)$|(^|\/)Dockerfile[^/]*$/;
+const COMMENTED = /\.(ts|tsx|mts|cts|js|mjs|cjs|vue|astro|ya?ml|sql|sh|toml|rs|blood|py|css)$|(^|\/)Dockerfile[^/]*$/;
 const NOT_COMMENTS = [/\.(test|spec)\.[cm]?[jt]sx?$/, /^_platform\/prisma\/migrations\//, /^_tools\/nav\/baselines\//];
 const COMMENT = /(?:^|\s)(?:\/\/|#|\*|\/\*|--|<!--)(.*)$/;
 const DOC_MENTION = /(?<![\w/.@-])((?:\.\.?\/)*(?:[\w.-]+\/)*docs\/[\w./-]*?\.md)\b/g;

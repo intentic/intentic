@@ -1,0 +1,125 @@
+namespace ic.uninstall.steps
+
+test "only intentic's own docker objects are swept" {
+    assert ours(.Container, "intentic-sandbox-ab12")
+    assert ours(.Container, "intentic-sandbox-ab12.moved")
+    assert ours(.Container, "intentic-trash-ab12")
+    assert !ours(.Container, "intentic-app-web")
+    assert !ours(.Container, "postgres")
+    assert ours(.Volume, "intentic-workspace-ab12")
+    assert ours(.Volume, "intentic-trashed-1790000000-ab12")
+    assert !ours(.Volume, "intentic-app-db")
+    assert ours(.Network, "intentic-workspace-ab12")
+    assert !ours(.Network, "bridge")
+    assert ours(.Image, "ghcr.io/intentic/sandbox:stable")
+    assert ours(.Image, "intentic-sandbox-env-ab12:0123456789ab")
+    assert !ours(.Image, "ghcr.io/intentic/sandbox-tools:1")
+    assert !ours(.Image, "node:22")
+}
+
+test "a name is a sandbox's when its slug stands in it whole" {
+    assert names("intentic-sandbox-ab12", "ab12")
+    assert names("intentic-sandbox-ab12.moved", "ab12")
+    assert names("intentic-trashed-1790000000-runner-x", "runner-x")
+    assert !names("intentic-workspace-ab123", "ab12")
+    assert !names("intentic-workspace-xab12", "ab12")
+    assert names("intentic-ab123-ab12", "ab12")
+}
+
+const PS: str = "intentic-sandbox-a\nweb\nintentic-trash-b\n"
+const VOLUMES: str = "intentic-workspace-a\nmine\nintentic-history-b\nintentic-dev-agent-auth\n"
+const NETWORKS: str = "bridge\nintentic-workspace-a\nintentic-workspace-b\n"
+const IMAGES: str = "ghcr.io/intentic/sandbox:stable 1a\nghcr.io/intentic/sandbox:1.2 1a\nintentic-sandbox-env-a:<none> 2b\nnode:22 3c\n"
+
+fn listed(args: Vec<str>) -> Option<str> {
+    .Some(
+        match args[0] { "ps" => PS.clone(), "volume" => VOLUMES.clone(), "network" => NETWORKS.clone(), _ => IMAGES.clone() },
+    )
+}
+
+test "the sweep removes containers before what they hold" {
+    let (removed, stays): (Vec<str>, Vec<str>) = ([], [])
+    let swept = sweep_ours([], { args => listed(args) }, { args =>
+        removed.push(std.text.join(args, " "))
+        true
+    }, mut stays)
+    assert swept == 9 && stays.len() == 0
+    assert removed == [
+        "rm -f intentic-sandbox-a intentic-trash-b",
+        "volume rm -f intentic-workspace-a intentic-history-b intentic-dev-agent-auth",
+        "network rm intentic-workspace-a intentic-workspace-b",
+        "image rm -f 1a 2b",
+    ]
+}
+
+test "a sandbox that stays keeps all that is its own, the images and the shared logins" {
+    let (removed, stays): (Vec<str>, Vec<str>) = ([], [])
+    let swept = sweep_ours(["a"], { args => listed(args) }, { args =>
+        removed.push(std.text.join(args, " "))
+        true
+    }, mut stays)
+    assert swept == 3 && stays.len() == 0
+    assert removed == ["rm -f intentic-trash-b", "volume rm -f intentic-history-b", "network rm intentic-workspace-b"]
+}
+
+test "what docker would not delete is named, and not what it said no to because it was gone" {
+    let stays: Vec<str> = []
+    let looks: u64 = 0
+    let swept = sweep_ours([], { args =>
+        if args[0] == "image" {
+            looks += 1
+            if looks == 2 { return .Some("ghcr.io/intentic/sandbox:stable 1a\n") }
+        }
+        listed(args)
+    }, { args => args[0] != "image" }, mut stays)
+    assert swept == 8 && stays == ["ghcr.io/intentic/sandbox:stable"]
+}
+
+test "a large sweep bounds each command and removes every handle once" {
+    let handles: Vec<str> = ["intentic-workspace-$n" for n in 0..129]
+    let listing = std.text.join(handles, "\n")
+    let commands: Vec<Vec<str>> = []
+    let stays: Vec<str> = []
+    let swept = sweep_ours([], { args =>
+        if args[0] == "volume" { .Some("$listing\n$listing\n") } else { .None }
+    }, { args =>
+        commands.push(args.clone())
+        true
+    }, mut stays)
+    assert swept == 129 && commands.len() == 3
+    assert stays == ["containers it would not list", "networks it would not list", "images it would not list"]
+    let went: Vec<str> = []
+    for command in commands {
+        assert command[..3] == ["volume", "rm", "-f"]
+        went.append_cloned(command[3..].to_vec())
+    }
+    assert went == handles
+}
+
+test "an agent that does not know purge is told apart from one that failed" {
+    assert older_agent(252) && older_agent(-4) && older_agent(2)
+    assert !older_agent(1) && !older_agent(0)
+}
+
+test "a shared home loses only intentic's names" {
+    for name in ["logs", "sandbox-ab12.channel", "sandbox-ab12.channel.before", "sandbox-ab12.shape"] { assert known_name(name) }
+    for name in ["ic", "projects", "sandbox-notes.txt"] { assert !known_name(name) }
+}
+
+test "what a distro holds of its own is what this PC's inventory did not name" {
+    let here = ic.uninstall.inventory.Inventory {
+        facts: ic.uninstall.plan.Facts {},
+        rows: [ic.uninstall.inventory.SandboxRow { slug: "ab12" }],
+    }
+    let facts = ic.uninstall.plan.Facts { sandboxes: 2, passwords: true }
+    let shared = bounded.wsl_text(
+        ic.uninstall.plan.utf16_with_bom(ic.uninstall.plan.ini(facts, "ab12 (4.1 GB), cd34")),
+    )
+    assert untold(here, shared) == .Some("it has 1 sandbox of its own, cd34")
+    let known = bounded.wsl_text(
+        ic.uninstall.plan.utf16_with_bom(ic.uninstall.plan.ini(facts, "ab12 (4.1 GB)")),
+    )
+    assert untold(here, known) == .Some("it has saved passwords of its own")
+    assert untold(here, "passwords=1\n") == .Some("it has saved passwords of its own")
+    assert untold(here, "") is .None
+}

@@ -1,0 +1,111 @@
+/// The same edge for a browser that speaks HTTP/2: many requests at once on one connection, each routed by its own host.
+namespace ingress.edge
+
+/// Opens an HTTP/2 connection to `port`, of a caller that asks nothing itself.
+priv fn Scene.join(mut s: Scene, port: u16) -> u64 needs { Theatre } {
+    let at: u64 = s.callers.len()
+    let stream: reactor.Stream = s.l.connect(here(port), .Caller { at }, 5 * SECOND)
+    s.l.speak_http2(stream, reactor.http2.ClientOptions { https: false, ask_after: 0 })
+    s.callers.push(Caller { stream, owed: [], headers: reactor.http1.Headers.new() })
+    at
+}
+
+/// Asks on the connection of the caller `on`.
+priv fn Scene.ask_beside(mut s: Scene, on: u64, move request: reactor.http1.Request, body: [u8]) -> u64 needs { Theatre } {
+    let at: u64 = s.callers.len()
+    let .Some(stream) = s.l.open_stream(s.callers[on].stream, .Caller { at }) else { assert false }
+    request.body = if body.len() == 0 { .Empty } else { .Sized { bytes: body.len() } }
+    assert s.l.ask(stream, request)
+    let took: u64 = s.l.write(stream, body)
+    s.callers.push(Caller { stream, owed: body[took..].to_vec(), headers: reactor.http1.Headers.new() })
+    if body.len() > 0 && took == body.len() { s.l.finish(stream) }
+    at
+}
+
+test "one connection reaches every sandbox, each request by its host" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let _ = s.dial(ID, "one")?
+        let _ = s.dial_legacy(OTHER, "two", "", .Names)?
+        let browser: u64 = s.join(s.port)
+        let asked: Vec<(u64, str)> = []
+        for i in 0u64..50 {
+            asked.push((s.ask_beside(browser, asking("GET", host_of(ID), "/$i", []), []), "one ${host_of(ID)}/$i"))
+            asked.push((s.ask_beside(browser, asking("GET", host_of(OTHER), "/$i", []), []), "two ${host_of(OTHER)}/$i"))
+        }
+        for (at, expected) in asked {
+            let answer: Answer = s.answer_within(at, 0)?
+            assert answer.status == 200 && answer.body == expected
+        }
+        let nobody: u64 = s.ask_beside(browser, asking("GET", "sandbox-ffffffffffff.$ZONE", "/", []), [])
+        let refused: Answer = s.answer_within(nobody, 0)?
+        assert refused.status == 502 && refused.field("x-intentic-edge") == "no-tunnel" && !refused.headers.has("connection")
+        let health: u64 = s.ask_beside(browser, asking("GET", "ingress.$ZONE", "/health", []), [])
+        assert s.answer_within(health, 0)?.body.contains("\"status\":\"ok\"")
+        assert !s.callers[browser].is_over && s.e.exchanges.len() == 0
+    } }
+}
+
+test "a slow answer holds up nobody beside it, and bodies stream both ways" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let size: u64 = 8 * 1024 * 1024
+        let holding: u64 = s.dial_with("endless", .Endless, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID))])?
+        let _ = s.dial_with("declares", .Declares, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(OTHER))])?
+        let browser: u64 = s.join(s.port)
+        let events: u64 = s.ask_beside(browser, asking("GET", host_of(ID), "/events", []), [])
+        s.until("the first event") { s => s.callers[events].body.len() > 0 }?
+        let upload: u64 = s.ask_beside(browser, asking("POST", host_of(OTHER), "/upload", []), Vec.filled(size, 121u8))
+        assert s.answer_within(upload, 0)?.body == "declared 8388608"
+        assert !s.callers[events].is_over
+        // A tab that closes ends its own request, and the connection stays for the others.
+        s.l.reset(s.callers[events].stream)
+        s.until("the sandbox to hear of it") { s => s.sandboxes[holding].cut == 1 }?
+        assert s.e.exchanges.len() == 0 && !s.callers[browser].is_over
+        // And one that leaves altogether ends everything it had asked for.
+        for _ in 0..20 { let _ = s.ask_beside(browser, asking("GET", host_of(ID), "/events", []), []) }
+        s.until("twenty under way") { s => s.e.exchanges.len() == 20 }?
+        s.l.reset(s.callers[browser].stream)
+        s.until("all of them to be over") { s => s.sandboxes[holding].cut == 21 && s.e.exchanges.len() == 0 }?
+    } }
+}
+
+test "whoever holds the sandbox elsewhere sees the browser's address, and a wake is asked for as ever" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let around: Around = among_others([([ID], true)])?
+        let options: Options = alone()
+        options.discovery = around.discovery()
+        let s: Scene = around.open(move options)?
+        defer s.shut()
+        s.until("the neighbour's holds") { s => s.e.cluster.remote_count() == 1 }?
+        let browser: u64 = s.join(s.port)
+        let at: u64 = s.ask_beside(browser, asking("POST", host_of(ID), "/x?y=1", [("x-forwarded-for", "192.0.2.7")]), b"body")
+        let answer: Answer = s.answer_within(at, 0)?
+        assert answer.status == 200 && answer.body == "served ${host_of(ID)}/x?y=1 body=body"
+        assert answer.field("x-seen-from") == "192.0.2.7, 127.0.0.1"
+    } }
+}
+
+test "a browser that vanished without a word is let go after minutes, and a silent one that answers stays" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let there: u64 = s.join(s.port)
+        // It says what an HTTP/2 client says first, and never anything more.
+        let gone: u64 = s.callers.len()
+        let stream: reactor.Stream = s.l.connect(here(s.port), .Caller { at: gone }, 5 * SECOND)
+        assert s.l.write(stream, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0") == 33
+        s.callers.push(Caller { stream, owed: [], headers: reactor.http1.Headers.new() })
+        s.until("the edge's own first words") { s => s.callers[gone].body.len() > 0 }?
+        s.pass(149 * SECOND)?
+        assert !s.l.is_ended(stream)
+        s.pass(3 * SECOND)?
+        s.until("the edge to give it up") { s => s.l.is_ended(stream) }?
+        s.pass(300 * SECOND)?
+        assert !s.callers[there].is_over
+        let at: u64 = s.ask_beside(there, asking("GET", "ingress.$ZONE", "/health", []), [])
+        assert s.answer_within(at, 0)?.status == 200
+    } }
+}

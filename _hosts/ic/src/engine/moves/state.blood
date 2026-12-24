@@ -1,0 +1,108 @@
+/// Whether the ic doing a move still does it.
+namespace ic.engine.moves
+
+/// A move between engines on this device, when there is one.
+@derive(Copy, Eq, Show)
+pub enum State {
+    None,
+    /// The ic doing it still does.
+    Running,
+    /// It stopped without finishing or undoing itself.
+    Interrupted,
+}
+
+/// How a move was found to have stopped.
+@derive(Copy, Eq, Show)
+enum Interruption {
+    /// No process has its id.
+    ProcessGone,
+    /// A process has its id, yet the move has not said that it is alive for [[ic_client.engine.STALE_HEARTBEAT_MS]]: an
+    /// id the system gave to another program, or an ic that hangs beyond its own limits.
+    HeartbeatStale,
+}
+
+fn Interruption.words(why: Interruption, moving: Moving) -> str {
+    match why {
+        .ProcessGone => "its ic (process ${moving.pid}) is gone",
+        .HeartbeatStale =>
+            "it has not said it was alive for ${ic_client.engine.STALE_HEARTBEAT_MS / 60_000} minutes",
+    }
+}
+
+/// Why a move is over, or `.None` while it runs, by its entry, the time and whether its process lives. A process that is
+/// gone proves that it ended. One that lives proves nothing, since process ids are given out again: it needs a fresh
+/// heartbeat too.
+fn stopped(moving: Moving, now: u64, alive: bool) -> Option<Interruption> {
+    if !alive {
+        .Some(.ProcessGone)
+    } else if now.saturating_sub(moving.heartbeat) >= ic_client.engine.STALE_HEARTBEAT_MS {
+        .Some(.HeartbeatStale)
+    } else {
+        .None
+    }
+}
+
+/// The move written down on this device (`moves.json` beside the engine's own record), and whether it still runs.
+pub fn state() -> State
+    needs { bounded.Programs, ic.win.Files, std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    let .Some(moving) = load_journal().moving else { return .None }
+    if stopped(moving, ic.util.now_ms(), process_alive(moving.pid)) is .None { .Running } else { .Interrupted }
+}
+
+/// Whether a process with this id lives here. Unsure is alive: a move read as dead while it runs would be undone under
+/// its own feet.
+pub fn process_alive(pid: u32) -> bool needs { bounded.Programs, ic.win.Files, std.sys.Fs } {
+    if pid == std.os.current_pid() { return true }
+    match std.os.target() {
+        .Windows => ic.win.process_alive(pid),
+        // Without /proc there is nothing to tell by.
+        .Linux => ic.files.exists("/proc/$pid") || !ic.files.exists("/proc/self"),
+        _ => {
+            let asked = try bounded.Programs.capture(bounded.cmd("kill", ["-0", "$pid"]), std.time.seconds(5))
+            if asked is .Ok(ran) { ran.code is .None || ran.success() || ran.stderr.contains("not permitted") } else { true }
+        },
+    }
+}
+
+/// What `ic engine status --json` says about moves, for the desktop app's card and Repair; `.None` when nothing ever
+/// moved.
+pub fn summary() -> Option<std.json.Value>
+    needs { bounded.Programs, ic.win.Files, std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    let journal = load_journal()
+    let alive = if journal.moving is .Some(moving) { process_alive(moving.pid) } else { false }
+    summary_of(journal, ic.util.now_ms(), alive)
+}
+
+fn summary_of(journal: Journal, now: u64, alive: bool) -> Option<std.json.Value> {
+    if journal.moving is .None && journal.moved.is_empty() { return .None }
+    let over = if journal.moving is .Some(moving) { stopped(moving, now, alive) is .Some(_) } else { false }
+    let last: Option<Moved> = .None
+    for moved in journal.moved {
+        if last is .None || last is .Some(latest) && moved.at >= latest.at { last = .Some(moved.clone()) }
+    }
+    let kept: Vec<std.json.Value> = [
+        ic.json.object([
+            ("slug", ic.json.str(moved.slug)),
+            ("on", ic.json.str(moved.from)),
+            ("removeAfter", ic.json.num(moved.remove_after)),
+        ])
+        for moved in journal.moved
+        if !moved.removed
+    ]
+    .Some(ic.json.object([
+        ("moving", ic.json.bool(journal.moving is .Some(_) && !over)),
+        // The next `ic engine move` or `ic docker prepare` rolls it back, and `ic engine move --abort` does nothing else.
+        ("interrupted", ic.json.bool(over)),
+        ("to", if journal.moving is .Some(moving) { ic.json.str(moving.to) } else { .Null }),
+        ("last", if last is .Some(latest) {
+            ic.json.object([
+                ("from", ic.json.str(latest.from)),
+                ("to", ic.json.str(latest.to)),
+                ("at", ic.json.num(latest.at)),
+            ])
+        } else { .Null }),
+        ("leftBehind", ic.json.items(kept)),
+    ]))
+}

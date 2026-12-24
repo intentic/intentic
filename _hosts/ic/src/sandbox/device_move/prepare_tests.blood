@@ -1,0 +1,82 @@
+namespace ic.sandbox.device_move
+
+const DU: str = "docker run --rm --network none --log-driver none -v intentic-work-s:/v:ro --entrypoint"
+const SPACE: str = "docker run --rm --name intentic-move-s-space"
+
+priv fn mine() -> Plan {
+    let volumes: Vec<PlanVolume> = [PlanVolume { name: "intentic-work-s", destination: "/work", docker_data: false, bytes: 10 }]
+    Plan { slug: "s", volumes, ..plan() }
+}
+
+/// A computer that has the image, no sandbox `s`, and room for one.
+priv fn ready_for_it(over: [(str, bounded.Captured)]) needs { bounded.Script, std.sys.Env.TestControl } {
+    for name in ["HOME", "USERPROFILE"] { std.sys.Env.Test.set(name, "/home/me") }
+    let answers: Vec<(str, bounded.Captured)> = [
+        ("docker image inspect", bounded.said("[]\n")),
+        ("docker volume rm", bounded.Captured {}),
+        (SPACE, bounded.said("Avail\n900000000000\n")),
+    ]
+    for words in ["docker container inspect", "docker volume inspect", "docker rm"] {
+        answers.push(("$words", bounded.refused(1, "Error: No such object")))
+    }
+    ic.fake.script(answers, over)
+}
+
+priv fn refusal(plan: Plan) -> str needs { ic.Device } {
+    let log = (try ic.fake.log())
+    match move log {
+        .Err(_) => "no log",
+        .Ok(log) => {
+            let done = try prepare(plan, false, log)
+            log.close()
+            if done is .Err(e) { "${e.said}" } else { "" }
+        },
+    }
+}
+
+test "a computer that has the sandbox, its volume or another key of it does not take it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ready_for_it([])
+        assert refusal(mine()) == ""
+        bounded.Script.on("docker container inspect --format {{.Name}} intentic-sandbox-s.previous", bounded.said("/intentic-sandbox-s.previous"))
+        assert refusal(mine()).starts_with("a sandbox s is already on this computer (intentic-sandbox-s.previous).")
+        bounded.Script.on("docker container inspect --format {{.Name}} intentic-sandbox-s", bounded.hung())
+        assert refusal(mine()).starts_with("could not look for intentic-sandbox-s: ")
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ready_for_it([])
+        let key = ic.sandbox.at_rest.sandbox_key("s")
+        try { std.sys.Fs.make_dir_all(ic.files.parent(key) ?? "/")?; ic.files.write(key, Vec.filled(32, 7u8))? } catch { e => fail ic.Fail.io(e) }
+        assert refusal(mine()).starts_with("this computer already holds a different at-rest key for s ($key), and a key is never overwritten")
+        assert ic.files.exists(key)
+        assert !bounded.Script.lines().any({ line => line.starts_with("docker run") || line.starts_with("docker pull") })
+    }
+}
+
+test "a volume that is somebody's stays, and one that is empty or was left by a move goes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ready_for_it([("docker volume inspect", bounded.said("[]")), ("$DU find", bounded.said("/v/file\n"))])
+        let part = "a volume named intentic-work-s already holds data on this computer, and no earlier move left it here."
+        assert ic.fake.part_of(refusal(mine()), part) == part
+        // A look that fails is no proof that it is empty.
+        bounded.Script.on("$DU find", bounded.hung())
+        assert refusal(mine()).starts_with("a volume named intentic-work-s already holds data")
+        assert !bounded.Script.lines().contains("docker volume rm intentic-work-s")
+        bounded.Script.on("$DU find", bounded.said(""))
+        assert refusal(mine()) == ""
+        assert bounded.Script.lines().contains("docker volume rm intentic-work-s")
+    }
+}
+
+test "a computer without room for it says how much it needs" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ready_for_it([(SPACE, bounded.said("Avail\n1000000000\n"))])
+        assert refusal(Plan { bytes: 5_000_000_000, ..mine() })
+            == "this computer has 1.0 GB free where docker keeps volumes, and s needs about 7.1 GB. Free some space, then move again."
+        // The volume it was measured in is gone again.
+        assert bounded.Script.lines().contains("docker volume rm -f intentic-move-s-space")
+        // A docker that does not say stops nothing.
+        bounded.Script.on(SPACE, bounded.hung())
+        assert refusal(Plan { bytes: 5_000_000_000, ..mine() }) == ""
+    }
+}

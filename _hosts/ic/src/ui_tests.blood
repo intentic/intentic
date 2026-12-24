@@ -1,0 +1,376 @@
+namespace ic.ui
+
+// THE SHAPES, held to the same file intentic-machine's layout.ts is tested against.
+
+const FIXTURE: str = "_shared/sandbox-run/src/terminal-layout.fixture.json"
+
+priv fn tone_of(name: str) -> Tone { match name { "ok" => .Ok, "fail" => .Fail, "warn" => .Warn, _ => .Skip } }
+
+priv fn pairs(args: std.json.Value, key: str) -> Vec<(str, str)> {
+    [(ic.json.text(p, "/0") ?? "", ic.json.text(p, "/1") ?? "") for p in ic.json.list(args, "/$key")]
+}
+
+priv fn draw(shape: str, args: std.json.Value, width: u64) -> Vec<str> {
+    let glyphs: Glyphs = if ic.json.flag(args, "/ascii") == .Some(true) { .Ascii } else { .Unicode }
+    let pen = Pen { color: false, glyphs, width: ic.json.count(args, "/width") ?? width }
+    let title = ic.json.text(args, "/title") ?? ""
+    let label = ic.json.text(args, "/label") ?? ""
+    let took = ic.json.text(args, "/took") ?? ""
+    let name = ic.json.text(args, "/name") ?? ""
+    let note = ic.json.text(args, "/note") ?? ""
+    let text = ic.json.text(args, "/text") ?? ""
+    let tone = tone_of(ic.json.text(args, "/tone") ?? "")
+    let ordinal = ic.json.count(args, "/ordinal")
+    let items: Vec<Item> = [Item {
+        tone: tone_of(ic.json.text(i, "/tone") ?? ""),
+        name: ic.json.text(i, "/name") ?? "",
+        meta: ic.json.text(i, "/meta") ?? "",
+    } for i in ic.json.list(args, "/items")]
+    match shape {
+        "heading" => heading_lines(pen, title, ic.json.text(args, "/stamp") ?? "", ic.json.text(args, "/scope") ?? ""),
+        "planSummary" => [
+            plan_summary(ic.json.count(args, "/steps") ?? 0, (ic.json.count(args, "/seconds") ?? 0).to_u32()),
+        ],
+        "settled" => [settled_line(pen, tone, ordinal, label, took)],
+        "verdict" => verdict_lines(pen, tone, ic.json.text(args, "/verdict") ?? "", took),
+        "footnotes" => footnote_lines(pen, pairs(args, "footnotes")),
+        "row" => row_lines(pen, tone, name, note),
+        "plainRow" => [plain_row_line(tone, name, note)],
+        "items" => item_lines(pen, items),
+        "plainItems" => plain_item_lines(items),
+        "section" => section_lines(pen, title),
+        "plainSection" => plain_section_lines(title),
+        "fields" => field_lines(pen, pairs(args, "fields")),
+        "plainFields" => plain_field_lines(pairs(args, "fields")),
+        "quiet" => [quiet_line(pen, ic.json.text(args, "/sentence") ?? "")],
+        "question" => question_lines(
+            pen, ic.json.text(args, "/question") ?? "", ic.json.text(args, "/consequence") ?? "",
+        ),
+        "explain" => explain(
+            ic.json.text(args, "/headline") ?? "", ic.json.text(args, "/problem"), ic.json.text(args, "/fix"),
+        ).split("\n"),
+        "stop" => stop_lines(pen, ic.json.text(args, "/message") ?? ""),
+        "pick" => pick_lines(pen, pairs(args, "items")),
+        "live" => [live_line(
+            pen,
+            ic.json.text(args, "/spinner") ?? glyphs.spinner(0),
+            ordinal,
+            label,
+            ic.json.text(args, "/detail") ?? "",
+            took,
+        )],
+        "duration" => [human_duration(ic.json.count(args, "/ms") ?? 0)],
+        "width" => ["${display_width(text)}"],
+        "widths" => widths(ic.json.text(args, "/codepoints") ?? ""),
+        "truncate" => [truncate(text, ic.json.count(args, "/limit") ?? 0)],
+        _ => ["the fixture names a shape that is not drawn: $shape"],
+    }
+}
+
+/// The widths of hexadecimal code points, as digits side by side.
+priv fn widths(points: str) -> Vec<str> {
+    let out = ""
+    for point in points.split(" ") {
+        let c = 0u32
+        for digit in std.bytes.of_str(point) { c = c * 16 + (if digit <= '9' { digit - '0' } else { digit - 'a' + 10 }).to_u32() }
+        out.push("${char_width(c)}")
+    }
+    [out]
+}
+
+test "every shape is drawn as the shared fixture says" {
+    provide { std.sys.Host } {
+        let fixture = ic.json.parse(std.sys.Fs.read_text(FIXTURE)?).get()?
+        let width = ic.json.count(fixture, "/width").get()?
+        let cases = ic.json.list(fixture, "/cases")
+        // It has to cover the shapes to prove anything.
+        assert cases.len() > 20
+        for case in cases {
+            let shape = ic.json.text(case, "/shape").get()?
+            let expected: Vec<str> = [line.as_str() ?? "" for line in ic.json.list(case, "/lines")]
+            let .Some(args) = ic.json.find(case, "/args") else { continue }
+            let drawn = draw(shape, args, width)
+            assert "$shape\n${std.text.join(drawn, "\n")}" == "$shape\n${std.text.join(expected, "\n")}"
+        }
+    }
+}
+
+test "the live line never reaches the last column" {
+    // The label used to be drawn whole and only the detail cut, by characters: a long label, or a short CJK one (two
+    // cells a character), wrapped the repainted line, and a newline in it broke the line outright.
+    let pen = Pen { color: false, glyphs: .Unicode, width: 40 }
+    for (label, detail) in [
+        ("Disconnecting this device from https://swift-otter-4821.sandboxes.intentic.dev", "asking"),
+        ("同步文件夹到沙箱", "正在复制项目文件夹中的所有文件和目录"),
+        ("Working", "line one\nline two\tand a tab\r"),
+    ] {
+        let line = live_line(pen, "⠋", .Some(3), label, detail, "12s · ~3m left")
+        assert display_width(line) == 39
+        for control in ["\n", "\r", "\t"] { assert !line.contains(control) }
+    }
+    // In colour the escapes are not cells, and a cut never lands inside one.
+    let pen = Pen { color: true, glyphs: .Unicode, width: 30 }
+    let line = live_line(pen, "⠋", .None, "下载镜像文件下载镜像文件下载镜像文件", "", "0.4s")
+    assert display_width(line) == 29
+    assert line.count("\u{1b}[") == 4
+}
+
+test "width is counted in terminal cells" {
+    assert display_width("plain") == 5
+    assert display_width("下载镜像") == 8
+    assert display_width("e\u{301}") == 1
+    assert display_width("😀") == 2
+    assert display_width("\u{1b}[31mred\u{1b}[0m") == 3
+    assert truncate("下载镜像文件", 6) == "下载…"
+    assert truncate("\u{1b}[2mhello world\u{1b}[0m", 6) == "\u{1b}[2mhello…\u{1b}[0m"
+    assert pad_to("😀", 4) == "😀  "
+    assert clean("a\nb\tc\u{1b}[2md") == "a b c\u{1b}[2md"
+}
+
+test "truncation never exceeds its budget" {
+    // The live line is repainted with a carriage return; one character over the width wraps it and every later repaint
+    // lands on the wrong row.
+    assert truncate("hello", 10) == "hello"
+    assert truncate("hello", 5) == "hello"
+    assert display_width(truncate("hello", 4)) == 4
+    assert truncate("hello", 1) == ""
+    assert truncate("hello", 0) == ""
+    // Multi-byte characters are counted as cells, not bytes.
+    assert display_width(truncate("★★★★★", 3)) == 3
+}
+
+test "wrapping keeps every word and stays inside the width" {
+    let text = "the docker daemon is running, but this user can't talk to it right now"
+    for width in [20u64, 32, 47, 80] {
+        let lines = wrap(text, width)
+        for line in lines { assert line.char_count() <= width }
+        assert std.text.join(lines, " ") == text
+    }
+}
+
+test "wrapping leaves an unbreakable token whole" {
+    // A URL or a container name is there to be copied; breaking one to protect a margin makes it useless.
+    let long = "https://sandbox-3c469e9d6c58.intentic.dev/some/deep/path"
+    assert wrap(long, 30) == [long]
+    // A width too narrow to lay anything out is handed back untouched rather than shredded.
+    assert wrap("a b c", 5) == ["a b c"]
+    assert wrap("", 40) == [""]
+}
+
+test "text with lines of its own keeps them, and what they are indented by" {
+    let text = "1 thing is in the way:\n\n  1. Windows features\n     problem: the two features it needs are off\n"
+    assert wrap_lines(text, 34) == [
+        "1 thing is in the way:", "", "  1. Windows features", "     problem: the two features it", "     needs are off",
+    ]
+    assert wrap_lines("", 40) == [""]
+}
+
+test "durations read as a person would say them" {
+    assert human_duration(400) == "0.4s"
+    assert human_duration(9_000) == "9.0s"
+    assert human_duration(42_000) == "42s"
+    assert human_duration(89_000) == "89s"
+    assert human_duration(90_000) == "2m"
+    assert human_duration(291_000) == "5m"
+    // Whole tenths, half up, in integers, as ui.ts counts them.
+    let read: Vec<str> = [human_duration(ms) for ms in [150u64, 250, 1050, 9949, 9950]]
+    assert read == ["0.2s", "0.3s", "1.1s", "9.9s", "10s"]
+}
+
+// WHAT THE RUN'S SURROUNDINGS SAY.
+
+test "the terminal width is trusted and never inflated" {
+    assert width_from(.Some(30), .None) == 30
+    assert width_from(.Some(30), .Some("200")) == 30
+    assert width_from(.None, .Some("50")) == 50
+    assert width_from(.None, .Some(" 64 ")) == 64
+    // COLUMNS=30 used to read as 80, and a 30-column terminal then wrapped every repaint.
+    assert width_from(.None, .Some("30")) == 30
+    assert width_from(.None, .Some("wide")) == 80
+    assert width_from(.None, .Some("-5")) == 80
+    assert width_from(.None, .None) == 80
+    assert width_from(.Some(0), .None) == 80
+    // Clamped only so a budget cannot reach zero, and so a line stays readable on a very wide one.
+    assert width_from(.Some(8), .None) == 20
+    assert width_from(.Some(400), .None) == 120
+}
+
+priv fn unicode_with(vars: [(str, str)]) -> bool fails { std.Malformed } {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from(vars)?) } { unicode_safe() }
+}
+
+test "the locale is read as posix reads it" {
+    if std.os.target() is .Windows { return }
+    assert unicode_with([])?
+    assert unicode_with([("LANG", "en_US.UTF-8")])?
+    assert !unicode_with([("LANG", "C")])?
+    assert !unicode_with([("LC_ALL", "C"), ("LANG", "en_US.UTF-8")])?
+    assert unicode_with([("LC_CTYPE", "de_DE.utf8"), ("LANG", "C")])?
+    // An empty variable is unset: LC_ALL="" defers to LANG rather than meaning "no locale, draw Unicode".
+    assert !unicode_with([("LC_ALL", ""), ("LANG", "C")])?
+    assert unicode_with([("LC_ALL", ""), ("LC_CTYPE", ""), ("LANG", "en_US.UTF-8")])?
+}
+
+test "a terminal is drawn for a person unless something says otherwise" {
+    for (set, tty, mode, color) in [
+        ("", true, Mode.Rich, true),
+        ("", false, Mode.Plain, false),
+        ("INTENTIC_UI=plain", true, Mode.Plain, false),
+        ("INTENTIC_UI=rich", false, Mode.Rich, true),
+        ("INTENTIC_UI=nested", true, Mode.Rich, true),
+        ("INTENTIC_PLAIN=1", true, Mode.Plain, false),
+        ("INTENTIC_UI=rich INTENTIC_EVENTS=1", true, Mode.Plain, false),
+        ("NO_COLOR=1", true, Mode.Rich, false),
+        ("NO_COLOR=1 FORCE_COLOR=1", true, Mode.Rich, true),
+    ] {
+        provide {
+            std.sys.MemFs(),
+            std.os.Libc,
+            std.sys.Env.Test,
+            std.sys.Stdio.Capture,
+            std.sys.Tty.Live,
+            ic.tty.Console,
+        } {
+            for word in set.split_whitespace() {
+                std.sys.Env.Test.set(word[..word.find("=")?], word[word.find("=")? + 1..])
+            }
+            std.sys.Stdio.Capture.set_tty(tty)
+            let look = Look.read("1.2.3")
+            assert look.stamp == "ic 1.2.3"
+            assert look.mode == mode
+            // A Windows with no console behind the run has none to colour.
+            assert look.color == (color && std.sys.enable_vt_out())
+        }
+    }
+}
+
+// THE PULL AND THE ESTIMATE.
+
+priv fn layers(shares: [f32]) -> Vec<Layer> {
+    let out: Vec<Layer> = []
+    for share in shares { out.push(Layer { id: "layer${out.len()}", share }) }
+    out
+}
+
+test "the pull readout advances even when docker under reports" {
+    // The measured case this exists for: six layers announced, only three ever reported `Pull complete`. A completion
+    // tally shows "3 of 6" and freezes; the average keeps climbing off the other three.
+    assert pull_percent(layers([1.0, 1.0, 1.0, 0.6, 0.6, 0.8]), 0) == 83
+    // Empty is not zero: it is "nothing measured yet", and must not drag a running readout back down.
+    assert pull_percent([], 42) == 42
+}
+
+test "the pull readout never goes backwards when a layer appears" {
+    // Docker announces layers as it discovers them, so the honest average falls the moment a new one lands at zero.
+    let settled = pull_percent(layers([1.0, 1.0]), 0)
+    assert settled == 99
+    assert pull_percent(layers([1.0, 1.0, 0.0]), settled) == settled
+}
+
+test "the pull readout stops short of a hundred" {
+    // Only the flow knows a step finished, and the tick is what says so.
+    assert pull_percent(layers([1.0, 1.0, 1.0]), 0) == 99
+}
+
+test "the estimate holds still rather than swinging" {
+    // Half the work done in half the budgeted time: the remainder is quoted at the observed pace.
+    assert estimate(400, 200.0, 100.0) == .Some("2m")
+    // A machine three times slower than the plan expects is still only quoted at the 3x clamp, so one stalled step
+    // cannot turn a five-minute install into an hour on screen.
+    assert estimate(400, 100.0, 6000.0) == .Some("15m")
+    // And a machine far faster than the plan is floored at half, for the same reason in reverse.
+    assert estimate(400, 100.0, 1.0) == .Some("3m")
+}
+
+test "the estimate stays quiet when it would be noise" {
+    // Nothing consumed yet: any ratio here is division by almost nothing.
+    assert estimate(400, 0.0, 10.0) == .None
+    // No plan at all: the flows that announce steps without one still show a spinner, never a countdown.
+    assert estimate(0, 50.0, 10.0) == .None
+    // Under twenty seconds a countdown stops helping and starts being wrong on every repaint.
+    assert estimate(100, 95.0, 95.0) == .None
+}
+
+test "a pulls bracketing lines are debris and its diagnoses are not" {
+    // What the step label already says.
+    assert is_pull_noise("stable: Pulling from intentic/sandbox")
+    assert is_pull_noise("ghcr.io/intentic/sandbox:stable")
+    assert is_pull_noise("   ")
+    // What a person needs. Swallowing any of these would turn a failed pull into a silent stop.
+    assert !is_pull_noise("error: unauthorized")
+    assert !is_pull_noise("Status: Downloaded newer image for x")
+    assert !is_pull_noise("Digest: sha256:abc")
+    assert !is_pull_noise("denied: requested access to the resource is denied")
+    // A layer report is absorbed by the readout rather than by this rule: it has spaces.
+    assert !is_pull_noise("6e3729cf69e0: Pull complete")
+}
+
+test "a step sentence becomes a label when the plan does not carry one" {
+    assert capitalize("creating the host SSH tunnel…") == "Creating the host SSH tunnel"
+    assert capitalize("starting sandbox…") == "Starting sandbox"
+    assert capitalize("") == ""
+}
+
+test "narration lowercases words and leaves names" {
+    assert as_narration("Stopping sandbox-x") == "stopping sandbox-x"
+    assert as_narration("Docker is starting") == "Docker is starting"
+    assert as_narration("WSL is updating") == "WSL is updating"
+    assert as_narration("ic is downloading") == "ic is downloading"
+}
+
+// QUESTIONS.
+
+test "a choice takes its default on enter and cancels on q" {
+    assert parse_choice("", 2, 0) == .Ok(.Some(0))
+    assert parse_choice(" 2 ", 2, 0) == .Ok(.Some(1))
+    assert parse_choice("Q", 2, 0) == .Ok(.None)
+    assert parse_choice("3", 2, 0) == .Err("3 is not on the list.")
+    assert parse_choice("1 2", 2, 0) == .Err("1 2 is not on the list.")
+}
+
+test "a pick reads numbers all and cancel" {
+    assert parse_picks("", 3, true) == .Ok(.None)
+    assert parse_picks(" q ", 3, true) == .Ok(.None)
+    assert parse_picks("a", 3, true) == .Ok(.Some([0, 1, 2]))
+    assert parse_picks("3 1,3", 3, true) == .Ok(.Some([2, 0]))
+    assert parse_picks("4", 3, true) == .Err("4 is not on the list.")
+    assert parse_picks("a", 3, false) == .Err("a is not on the list.")
+    assert parse_picks("1 2", 3, false) == .Err("Pick one.")
+}
+
+test "a typed confirmation takes only the right name" {
+    provide { ic.fake.Quiet, Screen.On(Look {}), ic.tty.Person.Nobody } {
+        assert confirm_typed("Delete it?", "", "sandbox-a", .Some("sandbox-a"))?
+        let wrong = (try confirm_typed("Delete it?", "", "sandbox-a", .Some("sandbox-b"))).err().get()?
+        assert wrong.said.contains("--confirm sandbox-a")
+        // Nobody to type it is a stop that names the flag, never a no.
+        let alone = (try confirm_typed("Delete it?", "", "2", .None)).err().get()?
+        assert alone.said.contains("run it again with --confirm 2")
+    }
+}
+
+test "a question in a log says what it is about on the terminal" {
+    provide { ic.fake.Quiet, Screen.On(Look {}), ic.tty.Person.Scripted } {
+        ic.tty.Answers.types("y")
+        ic.tty.Answers.types("7")
+        ic.tty.Answers.types("2")
+        assert confirm("Remove it?", "It goes\nfor good.", false)?
+        assert choose("Which?", [("one", "first"), ("two", "")], 0)? == .Some(1)
+        assert ic.tty.Answers.shown() == """
+            It goes
+            for good.
+            Remove it? [y/N] 
+            Which?
+              1) one  first
+              2) two
+            1-2 (Enter for 1), or q to cancel: 
+            Which?
+              1) one  first
+              2) two
+            7 is not on the list.
+            1-2 (Enter for 1), or q to cancel: 
+
+            """
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}

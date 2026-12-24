@@ -1,0 +1,149 @@
+namespace ic.os.network
+
+const NEW: str = "0f6e1b4c-8d2a-4e6f-9b1c-3d5e7f9a1b2c"
+const ADDED: str = "Connection 'x' (0f6e1b4c-8d2a-4e6f-9b1c-3d5e7f9a1b2c) successfully added.\n"
+
+/// A machine that hears `scan` and has joined Home Fiber and Office before.
+fn nearby(scan: str) needs { bounded.Script } {
+    bounded.Script.on("nmcli -t -f DEVICE,TYPE,STATE,CONNECTION", bounded.said(devices_on_wifi()))
+    bounded.Script.on("nmcli radio wifi", bounded.said("enabled\n"))
+    bounded.Script.on("nmcli -t -f IN-USE,SSID-HEX,SIGNAL,SECURITY", bounded.said(scan))
+    bounded.Script.on("nmcli -t -f NAME,UUID,TYPE", bounded.said(connections()))
+    bounded.Script.on("nmcli -t -e no", bounded.said(profiles_said()))
+    bounded.Script.on("nmcli connection add", bounded.said(ADDED))
+    bounded.Script.on("nmcli connection delete", bounded.said(""))
+}
+
+/// What nmcli was given on its stdin when it brought a profile up.
+fn handed() -> Vec<str> needs { bounded.Script } {
+    [std.text.from_utf8_lossy(ran.cmd.input) for ran in bounded.Script.ran() if ran.cmd.line().contains(" connection up ")]
+}
+
+/// What stops a join, with its exit code.
+fn stopped(ssid: str) -> (str, u8) needs { ic.Device } {
+    match (try wifi_connect(ssid, true)) { .Ok(_) => ("", 0u8), .Err(e) => (e.said.clone(), e.code) }
+}
+
+test "a password goes to nmcli on its stdin and a profile that never joined goes again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Stdio.Capture.feed_text("hunter\\22\r\nmore\n")
+        nearby(scan())
+        bounded.Script.on("nmcli -w 45 connection up", bounded.said("ok"))
+        wifi_connect("Neighbours 5G", true)?
+        assert handed() == ["802-11-wireless-security.psk:hunter\\13422\n"]
+        let lines = bounded.Script.lines()
+        assert lines.contains("nmcli connection add type wifi con-name Neighbours 5G ssid Neighbours 5G wifi-sec.key-mgmt wpa-psk")
+        assert lines.contains("nmcli -w 45 connection up uuid $NEW passwd-file /dev/stdin")
+        assert !lines.any({ line => line.contains("hunter") || line.contains("delete") })
+        assert bounded.Script.ran().all({ ran => ran.cmd.program != "nmcli" || ran.cmd.env.contains(bounded.Var { name: "LC_ALL", value: .Some("C.UTF-8") }) })
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Stdio.Capture.feed_text("wrong\n")
+        nearby(scan())
+        bounded.Script.on(
+            "nmcli -w 45 connection up", bounded.refused(4, "Error: Connection activation failed: Secrets were required, but not provided.\n"),
+        )
+        let (said, code) = stopped("Neighbours 5G")
+        assert said.starts_with("Neighbours 5G did not take that password. (nmcli: ") && code == WIFI_PASSWORD
+        assert bounded.Script.lines().contains("nmcli connection delete uuid $NEW")
+    }
+}
+
+test "a network that needs a password and was given none says so with its own exit code" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Stdio.Capture.feed_text("\n")
+        nearby(scan())
+        assert stopped("Neighbours 5G")
+            == ("Neighbours 5G needs its password: give it on stdin with --password-stdin.", WIFI_PASSWORD)
+        assert !bounded.Script.lines().any({ line => line.contains("connection add") })
+        bounded.Script.on("nmcli -w 45 connection up", bounded.refused(4, "Error: (7) Secrets were required\n"))
+        let (again, code) = stopped("Home Fiber")
+        assert again.starts_with("Home Fiber needs its password again: ") && code == WIFI_PASSWORD
+        let (office, plain) = stopped("Office 2")
+        assert office == "No Wi-Fi network called Office 2 is in reach of this machine." && plain == 1
+    }
+}
+
+test "an open network of the same name never takes the place of one with a password" {
+    // The trap is louder and first.
+    let twins = "${heard_as(" ", "Cafe", 99, "")}${heard_as(" ", "Cafe", 30, "WPA2")}"
+    assert asked_by("Cafe", access_points(twins)) == .Some(Security.Psk)
+    assert asked_by("Cafe", access_points(scan())) is .None
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Stdio.Capture.feed_text("secret99")
+        nearby(heard_as(" ", "Cafe", 99, ""))
+        // The real one is not heard at all, and a password was given: nothing is joined.
+        let (said, code) = stopped("Cafe")
+        assert said.starts_with("Cafe takes no password here") && code == 1
+        assert !bounded.Script.lines().any({ line => line.contains("connect Cafe") })
+        bounded.Script.on("nmcli -w 45 device wifi connect", bounded.said("ok"))
+        wifi_connect("Cafe", false)?
+        assert bounded.Script.lines().contains("nmcli -w 45 device wifi connect Cafe")
+    }
+}
+
+test "a work network is refused and a network joined before comes up from its profile" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        nearby(heard_as(" ", "Campus", 60, "WPA2 802.1X"))
+        assert stopped("Campus").0.contains("this machine cannot join that kind yet")
+        bounded.Script.on("nmcli -w 45 connection up", bounded.said(""))
+        wifi_connect("Office", true)?
+        assert bounded.Script.lines().contains("nmcli -w 45 connection up uuid 7a6b5c4d-3e2f-1a0b-9c8d-7e6f5a4b3c2d")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Connected to Office.")
+        for name in ["", "012345678901234567890123456789012"] { assert stopped(name).0.contains("is not a Wi-Fi network's name") }
+    }
+}
+
+test "forgetting takes every profile of a network and the list is what is in reach" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        nearby("${scan()}${heard_as(" ", "Evil\u{1b}[2J", 5, "")}")
+        wifi_forget("Home Fiber")?
+        assert bounded.Script.lines().contains("nmcli connection delete uuid 5f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b")
+        wifi_forget("Nowhere")?
+        wifi_list(false)?
+        status(false)?
+        bounded.Script.on("nmcli radio wifi off", bounded.said(""))
+        wifi_radio(false)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        for line in [
+            "Forgot Home Fiber: this machine no longer joins it by itself.",
+            "This machine does not know a Wi-Fi network called Nowhere; nothing to forget.",
+            "Home Fiber: 72%, password, joined before, in use", "Evil[2J: 5%",
+            "Connected to the Wi-Fi network Home Fiber (signal 72%).", "Wi-Fi is off.",
+        ] {
+            assert out.contains(line)
+        }
+        assert !out.contains("\u{1b}[2J")
+    }
+}
+
+test "a rescan that will not start still leaves what was heard last" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        nearby(scan())
+        bounded.Script.on("nmcli -t -f IN-USE,SSID-HEX,SIGNAL,SECURITY device wifi list --rescan yes", bounded.refused(1, "Error: Scanning not allowed\n"))
+        wifi_list(true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"ssid\":\"Home Fiber\"")
+        let (_, device) = read_status()?
+        assert device == .Some("wlp2s0")
+    }
+}
+
+/// What joining `ssid` with `password` asks of Intentic OS's own system.
+fn joining(ssid: str, password: str) -> base.Request { .JoinWifi { ssid: ssid.clone(), password: password.clone() } }
+
+test "intentic oss own system joins and says which password is wanted" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.scripted([
+            (joining("Home", ""), .Done), (joining("Office", ""), .NeedsPassword), (joining("Office", "wrong"), .NeedsPassword),
+            (joining("Office", "p\\w"), .Done), (joining("Far", ""), .Refused { why: "there is no such network in reach" }),
+        ])
+        wifi_connect("Home", false)?
+        assert stopped("Far") == ("there is no such network in reach.", 1u8)
+        assert stopped("Office") == ("Office needs its password: give it on stdin with --password-stdin.", WIFI_PASSWORD)
+        std.sys.Stdio.Capture.feed_text("wrong\n")
+        assert stopped("Office") == ("Office did not take that password.", WIFI_PASSWORD)
+        std.sys.Stdio.Capture.feed_text("p\\w\n")
+        wifi_connect("Office", true)?
+        assert bounded.Script.lines().is_empty()
+    }
+}

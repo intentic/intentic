@@ -1,0 +1,215 @@
+/// The Windows clipboard both ways, as the engine carries it: text (`CF_UNICODETEXT`), HTML (`HTML Format`, its fragment) and
+/// an image (`PNG`, else a DIB made into one). A viewer's copy is put on the clipboard in order with the keys around it,
+/// before the next event runs (a paste is the clipboard, then Ctrl+V); a copy made on the computer goes to the viewers that
+/// may type, never echoing back what a viewer just put there.
+namespace cast.win.clipboard
+
+const MS: u64 = 1_000_000
+
+/// What the shim found on the clipboard: each format's bytes, empty where it holds none.
+@derive(Eq, Show)
+pub struct Found {
+    /// UTF-16, little-endian.
+    pub text: Vec<u8>
+    pub html: Vec<u8>
+    pub png: Vec<u8>
+    /// `CF_DIBV5`, else `CF_DIB`; read only where there is no PNG.
+    pub dib: Vec<u8>
+}
+
+/// Another program has the clipboard open.
+pub const HELD: u32 = 5
+
+/// Windows' clipboard.
+pub shareable service Board {
+    /// Empties it and puts these on it, each that is not empty: UTF-16 with its zero, `HTML Format`, a PNG and a DIB. 0, or
+    /// why not: [[HELD]] is worth another try.
+    fn put(text: [u16], html: [u8], png: [u8], dib: [u8]) -> u32;
+    /// Starts watching for changes that `put` did not make: a thread of the shim's reads each at once and rings `bell`.
+    /// Nothing larger than `most` bytes is read.
+    fn watch(bell: cast.win.bell.Bell, most: u64) -> u64 fails { cast.win.bell.Failed };
+    /// What the last change left, once.
+    fn take(watch: u64) -> Option<Found>;
+    fn forget(watch: u64);
+}
+
+/// What viewers copy.
+pub shareable service Clipboard {
+    /// Puts it on the clipboard, returning once it is there.
+    fn set(content: cast.clipboard.Content);
+    /// Whether this is what a viewer put there last.
+    fn is_ours(content: cast.clipboard.Content) -> bool;
+}
+
+/// No clipboard: input that comes with none (the helper's).
+pub layer Clipboard.Nothing: Clipboard {
+    fn set(content: cast.clipboard.Content) {}
+    fn is_ours(content: cast.clipboard.Content) -> bool { false }
+}
+
+/// How often and how many times a clipboard somebody else holds is tried again.
+priv const AGAIN: u64 = 5 * MS
+priv const TRIES: u32 = 20
+
+pub layer Clipboard.Live: Clipboard needs { Board, std.sys.Clock, std.Log } {
+    let last: std.sync.Mutex<Option<cast.clipboard.Content>> = std.sync.Mutex.new<Option<cast.clipboard.Content>>(.None)
+    fn set(content: cast.clipboard.Content) {
+        if content.is_empty() { return }
+        // Before it is there, so that whoever watches never takes it for the computer's own.
+        last.with({ mut l => l = .Some(content.clone()) })
+        let code: u32 = put(content)
+        if code == HELD {
+            std.Log.warn("the clipboard is held by another program; a viewer's copy was dropped")
+        } else if code != 0 {
+            std.Log.warn("the clipboard did not take a viewer's copy (${code})")
+        }
+    }
+    fn is_ours(content: cast.clipboard.Content) -> bool {
+        last.with({ mut l =>
+            match l {
+                .Some(was) => was == content,
+                .None => false,
+            }
+        })
+    }
+}
+
+priv fn put(content: cast.clipboard.Content) -> u32 needs { Board, std.sys.Clock } {
+    let text: Vec<u16> = []
+    if content.text is .Some(t) {
+        text = std.utf16.utf8_to_utf16(t)
+        text.push(0)
+    }
+    let html: Vec<u8> = []
+    if content.html is .Some(h) { html = document(h) }
+    let png: Vec<u8> = content.png.clone() ?? []
+    // Most programs read an image as a DIB.
+    let dib: Vec<u8> = if png.is_empty() { [] } else { cast.win.dib.of_png(png) ?? [] }
+    // allow(product-polling): another program holds the clipboard and tells nobody when it lets go; a bounded number of tries.
+    for i in 0..TRIES {
+        if i > 0 { std.time.sleep(std.time.nanos(AGAIN)) }
+        let code: u32 = Board.put(text, html, png, dib)
+        if code != HELD { return code }
+    }
+    HELD
+}
+
+/// The most of one format read off the clipboard: a media socket's largest message holds no more.
+priv const MOST: u64 = cast.clipboard.MAX_IMAGE
+
+/// The largest DIB read: [[cast.win.dib.MOST_PIXELS]] of it.
+priv const MOST_DIB: u64 = cast.win.dib.MOST_PIXELS * 4 + 4096
+
+/// Sends every copy made on the computer to `hub`'s viewers until the pipeline stops.
+pub fn run(hub: cast.hub.Hub) needs { Board, Clipboard, std.sys.Net, std.sys.Poll, std.Log } {
+    let watched: std.Result<(), cast.win.bell.Failed> = try {
+        let line: cast.win.bell.Line = cast.win.bell.Line.open()?
+        let watch: std.Result<u64, cast.win.bell.Failed> = try {
+            line.until(hub)?
+            Board.watch(line.bell(), MOST_DIB)?
+        }
+        if watch is .Ok(id) {
+            while line.wait(.None) && !hub.is_stopped() {
+                if Board.take(id) is .Some(found) {
+                    let content: cast.clipboard.Content = content_of(found)
+                    if !content.is_empty() && !Clipboard.is_ours(content) { hub.clipboard_changed(content) }
+                }
+            }
+            Board.forget(id)
+        }
+        line.close()
+        if watch.err() is .Some(e) { fail e }
+    }
+    if watched.err() is .Some(e) { std.Log.warn("copies made on this computer do not reach its viewers: ${e.why}") }
+}
+
+/// What was found, as the engine carries it.
+pub fn content_of(f: Found) -> cast.clipboard.Content {
+    let png: Vec<u8> = f.png.clone()
+    if png.is_empty() && !f.dib.is_empty() { png = cast.win.dib.to_png(f.dib) ?? [] }
+    let is_carried: bool = !png.is_empty() && png.len() <= cast.clipboard.MAX_IMAGE
+    cast.clipboard.Content {
+        text: if f.text.len() > MOST { .None } else { text_of(f.text) },
+        html: if f.html.len() > MOST { .None } else { fragment(f.html) },
+        png: if is_carried { .Some(png) } else { .None },
+    }
+}
+
+/// UTF-16 up to its zero; None when that is nothing.
+priv fn text_of(bytes: [u8]) -> Option<str> {
+    let units: Vec<u16> = []
+    for i in 0..bytes.len() / 2 {
+        let unit: u16 = bytes[2 * i].to_u16() | bytes[2 * i + 1].to_u16() << 8
+        if unit == 0 { break }
+        units.push(unit)
+    }
+    if units.is_empty() { .None } else { .Some(std.utf16.utf16_to_utf8_lossy(units)) }
+}
+
+/// The fragment of `HTML Format` (a header of byte offsets, then the document).
+priv fn fragment(raw: [u8]) -> Option<str> {
+    let end: u64 = std.bytes.find_byte(raw, 0, raw.len(), 0)
+    let head: [u8] = raw[0..end]
+    let from: u64 = 0
+    let to: u64 = 0
+    if offset(head, "StartFragment:") is .Some(a) && offset(head, "EndFragment:") is .Some(b) {
+        from = a
+        to = b
+    } else {
+        from = offset(head, "StartHTML:")?
+        to = offset(head, "EndHTML:")?
+    }
+    to = std.num.min(to, raw.len())
+    if from >= to { return .None }
+    .Some(std.text.from_utf8_lossy(raw[from..to]))
+}
+
+/// The number on the first line that starts with `name`; None when it is none, or below zero.
+priv fn offset(head: [u8], name: str) -> Option<u64> {
+    let want: [u8] = name
+    let at: u64 = 0
+    while at < head.len() {
+        let end: u64 = std.bytes.find_byte(head, at, head.len(), '\n')
+        if end - at >= want.len() && head[at..at + want.len()] == want {
+            let n: Option<u64> = .None
+            for i in at + want.len()..end {
+                let c: u8 = head[i]
+                if c == ' ' || c == '\r' || c == '\t' || (c == '+' && n is .None) { continue }
+                if c < '0' || c > '9' { return .None }
+                n = .Some(std.num.min((n ?? 0) * 10 + (c - '0').to_u64(), 1u64 << 40))
+            }
+            return n
+        }
+        at = end + 1
+    }
+    .None
+}
+
+/// HTML as `HTML Format`: its header of byte offsets, then a document holding the fragment, then a zero.
+priv fn document(html: str) -> Vec<u8> {
+    let pre: str = "<html><body>\r\n<!--StartFragment-->"
+    let post: str = "<!--EndFragment-->\r\n</body></html>"
+    let start: u64 = header(0, 0, 0, 0).len()
+    let from: u64 = start + pre.len()
+    let to: u64 = from + html.len()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str(header(start, to + post.len(), from, to))
+    out.push_str(pre)
+    out.push_str(html)
+    out.push_str(post)
+    out.push_byte(0)
+    out.into_vec()
+}
+
+priv fn header(html_from: u64, html_to: u64, from: u64, to: u64) -> str {
+    "Version:0.9\r\nStartHTML:${ten(html_from)}\r\nEndHTML:${ten(html_to)}\r\nStartFragment:${ten(from)}\r\nEndFragment:${ten(to)}\r\n"
+}
+
+/// Ten digits.
+priv fn ten(n: u64) -> str {
+    let digits: str = "$n"
+    let out: str = ""
+    for _i in digits.len()..10 { out.push("0") }
+    out.push(digits)
+    out
+}

@@ -1,0 +1,44 @@
+namespace terminals
+
+test "a Windows command line comes apart again as it went in" {
+    for (args, line) in [
+        ("cmd.exe", "cmd.exe"),
+        ("C:\\Program Files\\x.exe|-NoLogo", "\"C:\\Program Files\\x.exe\" -NoLogo"),
+        ("a|", "a \"\""),
+        ("a|b\"c", "a \"b\\\"c\""),
+        ("a|b c\\", "a \"b c\\\\\""),
+        ("a|b\\\\\"c d", "a \"b\\\\\\\\\\\"c d\""),
+        ("a|b\\c\\", "a b\\c\\"),
+    ] {
+        let parts: Vec<str> = []
+        for part in args.split("|") { parts.push(part.clone()) }
+        assert command_line(parts) == line
+    }
+}
+
+test "variables are set once, and Windows tells no case apart in their names" {
+    let plain: Variables = Variables.new(false)
+    plain.set("Path", "a")
+    plain.set("PATH", "b")
+    assert plain.get("Path") == .Some("a") && plain.get("PATH") == .Some("b")
+    let folding: Variables = Variables.new(true)
+    folding.set("Path", "a")
+    folding.set("PATH", "b")
+    folding.set("alpha", "1")
+    folding.set("BAD", "a\0b")
+    let block: std.bytes.Bytes = std.bytes.Bytes.new()
+    folding.write(mut block)
+    assert std.bytes.Bytes.into_str_lossy(move block) == "alpha=1\0PATH=b\0"
+    folding.unset("path")
+    assert folding.get("PATH") == .None
+}
+
+test "what the registry says goes over what this process was started with" {
+    let v: Variables = Variables.new(true)
+    for (name, value) in [("Path", "C:\\old"), ("USERNAME", "ada"), ("KEPT", "1")] { v.set(name, value) }
+    v.lay_over("Path\0C:\\Windows\0USERNAME\0SYSTEM\0TEMP\0C:\\Windows\\Temp\0", false)
+    v.lay_over("PATH\0C:\\Users\\ada\\bin\0TEMP\0C:\\Users\\ada\\tmp\0NEW\0\0", true)
+    assert v.get("PATH") == .Some("C:\\Windows;C:\\Users\\ada\\bin")
+    assert v.get("USERNAME") == .Some("ada") && v.get("KEPT") == .Some("1")
+    assert v.get("TEMP") == .Some("C:\\Users\\ada\\tmp") && v.get("NEW") == .Some("")
+}

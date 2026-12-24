@@ -1,0 +1,64 @@
+namespace remoted.media.probe
+
+/// A computer where `passing` pass.
+priv fn picked(wanted: Wanted, passing: Vec<str>) -> (Vec<cast.encoder.Kind>, Vec<(str, str)>, Vec<str>) needs { std.sys.Clock } {
+    let asked: Vec<str> = []
+    let got: remoted.media.Picked = provide { std.Log.Null } {
+        pick(wanted, { name =>
+            asked.push(name.clone())
+            if passing.contains(name) { .Passed { detail: .None } } else { .Failed { why: "no $name here" } }
+        })
+    }
+    (got.kinds.clone(), got.notes.clone(), asked)
+}
+
+test "every encoder that passed is tried before the software one, which always is" {
+    provide { std.sys.Host } {
+        assert picked(Wanted {}, ["nvenc", "vaapi"]) == (
+            [.Nvenc, .Vaapi, .Openh264], [("nvenc", "ok"), ("vaapi", "ok"), ("openh264", "ok")], ["nvenc", "vaapi"],
+        )
+        assert picked(Wanted {}, ["vaapi"]) == (
+            [.Vaapi, .Openh264], [("vaapi", "ok"), ("openh264", "ok"), ("nvenc", "no nvenc here")], ["nvenc", "vaapi"],
+        )
+        assert picked(Wanted {}, []).0 == [.Openh264]
+    }
+}
+
+test "the environment leaves encoders out by name" {
+    provide { std.sys.Host } {
+        assert picked(Wanted { only: "software" }, ["nvenc", "vaapi"]) == (
+            [.Openh264],
+            [
+                ("openh264", "ok"), ("nvenc", "left out (INTENTIC_REMOTED_ENCODER=software)"),
+                ("vaapi", "left out (INTENTIC_REMOTED_ENCODER=software)"),
+            ],
+            [],
+        )
+        assert picked(Wanted { only: "vaapi" }, ["nvenc", "vaapi"]).2 == ["vaapi"]
+    }
+}
+
+test "the video processor is tried first where it is wanted, and done without" {
+    provide { std.sys.Host } {
+        let wanted: Wanted = Wanted { only: "vaapi", vpp: true }
+        assert picked(wanted, ["vaapi-vpp", "vaapi"]).0 == [.VaapiVpp, .Openh264]
+        let (kinds, _, asked) = picked(wanted, ["vaapi"])
+        assert kinds == [.Vaapi, .Openh264] && asked == ["vaapi-vpp", "vaapi"]
+    }
+}
+
+test "the last answer of a test counts, whatever its driver wrote around it" {
+    let ok: std.sys.Exit = .Code { code: 0 }
+    assert verdict_of("driver: hello\n{\"detail\":\"A on B\",\"ok\":true}\n", ok) == .Passed { detail: .Some("A on B") }
+    assert verdict_of("{\"detail\":null,\"ok\":true}\nbye", ok) == .Passed { detail: .None }
+    assert verdict_of("{\"error\":\"no\",\"ok\":false}\n", ok) == .Failed { why: "no" }
+    assert verdict_of("{\"ok\":false}\n", ok) == .Failed { why: "the self-test failed" }
+    assert verdict_of("", .Signal { number: 11 }) == .Failed { why: "the GPU driver crashed in the self-test (signal 11)" }
+    assert verdict_of("{}", .Code { code: 3 }) == .Failed { why: "the self-test said nothing (exit 3)" }
+}
+
+test "a missing driver is said in words a person can act on" {
+    assert nvenc_words("libcuda.so.1: cannot open") == "no NVIDIA driver with its encoder is installed (libcuda.so.1: cannot open)"
+    assert vaapi_words("libva-drm.so.2: cannot open").starts_with("libva is not installed (")
+    assert vaapi_words("no render node") == "no render node"
+}

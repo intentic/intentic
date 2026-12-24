@@ -1,0 +1,201 @@
+/// A CEILING ON FILE SYNC, WHATEVER THE TREE HOLDS (2026-11-15). Mutagen's agent is how a device's folder sync reads and writes this
+/// sandbox: the device's Mutagen starts it here through `docker exec` or the sandbox's sshd, so it lands in the `workload` leaf at
+/// the daemon's own nice 0, outside everything the daemon classes as it spawns. On rog, after a swap gave a sandbox a fresh
+/// container, its agent hashed every file of the state backup again: 77 GB of artifacts at about 534 MB/s, 166 GB read in some ten
+/// minutes, the VM's IO pressure `full` near 20% throughout, and the owner's whole PC stuttering with two sandboxes that were doing
+/// nothing. A scan's cost follows what the tree holds, and no ignore list can promise what an agent will write next, so the bound is
+/// put on the process instead.
+///
+/// Every Mutagen agent goes to a `sync` leaf of its own, beside the entrypoint's `daemon` and `workload`, with every thread at nice
+/// 19. The leaf reads and writes at most 64 MiB/s on each block device holding `/work` or `/history` (`io.max`), runs on half a core
+/// at most (`cpu.max`), and weighs 20 against everything else's 100 where the kernel weighs cpu and io at all. `io.max` is the one
+/// IO bound that holds everywhere: WSL's disks run the `none` scheduler, where ionice and `io.weight` do nothing, since both need
+/// BFQ or iocost. A hashed scan of a large tree then takes longer and costs the machine little. An ordinary scan, which only `stat`s
+/// what its cache already knows, never comes near the bound. The leaf's settings are written again every minute, as the daemon's are
+/// (daemon-cgroup.ts), so a write refused at boot is tried again, and said once per file.
+namespace netd.synccap
+
+/// The leaf's name, beside the entrypoint's `daemon` and `workload`.
+pub const SYNC_LEAF: str = "sync"
+/// What `/proc/<pid>/comm` reads for Mutagen's agent, under ssh and docker alike.
+pub const AGENT_COMM: str = "mutagen-agent"
+/// The niceness every thread of the agent runs at.
+pub const SYNC_NICE: i32 = 19
+/// Bytes a second the leaf may read, and write, on each device holding the synced folders.
+pub const SYNC_BYTES_PER_SECOND: u64 = 64 * 1024 * 1024
+/// Half a core: 50 ms of every 100 ms.
+pub const SYNC_CPU_MAX: str = "50000 100000"
+priv const SYNC_CPU_WEIGHT: str = "20"
+priv const SYNC_IO_WEIGHT: str = "default 20"
+/// The mounts whose devices the leaf is bounded on: the workspace and the history volume, where Mutagen keeps its cache.
+pub const SYNCED_MOUNTS: [str; 2] = ["/work", "/history"]
+
+/// How often agents are looked for: one started between two looks reads at most this long uncapped. Mutagen's agent is started by
+/// sshd or `docker exec`, outside anything netd runs, and no event announces a new process inside a container (the proc connector
+/// refuses listeners outside the initial pid namespace).
+pub const LOOK: u64 = 2 * netd.span.SECOND
+/// Looks between two writes of the leaf's settings: a minute.
+priv const SETTLE_EVERY: u64 = 30
+
+/// The distinct block devices (`major:minor`) the given mount points sit on, read from `/proc/self/mountinfo` (field 3 is the device,
+/// field 5 the mount point). A mount point mounted more than once counts as its last line, the mount that shows. Major 0 is no block
+/// device (overlay, tmpfs, a bind of one), which `io.max` refuses, so it is left out.
+pub fn devices_of(mountinfo: str, mounts: [str]) -> Vec<str> {
+    let lines: Vec<str> = mountinfo.lines()
+    let devices: Vec<str> = []
+    for mount in mounts {
+        let shown: Option<str> = .None
+        for line in lines {
+            let fields: Vec<str> = line.split_whitespace()
+            if fields.len() > 4 && fields[4] == mount { shown = .Some(fields[2].clone()) }
+        }
+        if shown is .Some(device) && is_block(device) && !devices.contains(device) { devices.push(device.clone()) }
+    }
+    devices
+}
+
+priv fn is_block(device: str) -> bool {
+    let .Some(colon) = (try device.find(":")).ok() else { return false }
+    device[..colon] != "0" && netd.files.whole(device[..colon]) is .Some(_) && netd.files.whole(device[colon + 1..]) is .Some(_)
+}
+
+/// The `io.max` line that bounds one device: both directions at the sync rate.
+pub fn io_max_line(device: str) -> str { "$device rbps=$SYNC_BYTES_PER_SECOND wbps=$SYNC_BYTES_PER_SECOND" }
+
+/// Whether `io.max` as it reads back already bounds `device` as `io_max_line` asks. The kernel lists a bounded device with all four
+/// keys (`8:64 rbps=… wbps=… riops=max wiops=max`) and leaves an unbounded one out.
+pub fn io_max_holds(current: str, device: str) -> bool {
+    for line in current.lines() {
+        let fields: Vec<str> = line.split_whitespace()
+        if fields.get_cloned(0) == .Some(device.clone()) && fields.contains("rbps=$SYNC_BYTES_PER_SECOND") && fields.contains("wbps=$SYNC_BYTES_PER_SECOND") { return true }
+    }
+    false
+}
+
+/// The sync leaf as `/proc/<pid>/cgroup` names it: the daemon leaf's sibling (`/daemon` → `/sync`).
+pub fn sync_path_of(daemon_path: str) -> Option<str> {
+    let slash: u64 = (try daemon_path.rfind("/")).ok()?
+    .Some("${daemon_path[..slash]}/$SYNC_LEAF")
+}
+
+/// A cgroup file's value as written: its first line, trimmed (io.weight lists per-device overrides after the default).
+fn first_line(text: str) -> str { (text.lines().get_cloned(0) ?? "").trim() }
+
+/// Keeps the sync leaf bounded and every Mutagen agent in it. Only the container's own netd, in the entrypoint's daemon leaf, runs
+/// it. Its reads and writes are of the kernel's own files.
+pub struct Cap {
+    priv dir: str
+    priv path: str
+    /// Files whose write was refused, said once until one goes through.
+    priv refused: Vec<str> = []
+    /// Agents already moved and lowered, of those still running.
+    priv capped: Vec<u32> = []
+    /// Agents whose move was refused, said once each.
+    priv unmoved: Vec<u32> = []
+    priv census: Census = Census.new()
+    priv looks: u64 = 0
+}
+
+/// None when the daemon leaf's name leaves nothing beside it.
+pub fn Cap.new(leaves: netd.cgroup.Leaves) -> Option<Cap> { .Some(Cap { dir: "${leaves.container}/$SYNC_LEAF", path: sync_path_of(leaves.daemon_path)? }) }
+
+/// One look, to be taken every `LOOK`.
+pub fn Cap.look(mut c: Cap) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    if c.looks % SETTLE_EVERY == 0 {
+        c.settle()
+        c.census.ask_again()
+    }
+    c.looks = (c.looks + 1) % SETTLE_EVERY
+    if (try std.sys.Fs.exists("${c.dir}/cgroup.procs")) == .Ok(true) { c.take_agents(netd.memguard.procs.PROC) }
+}
+
+priv fn Cap.write(mut c: Cap, file: str, value: str) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    try {
+        netd.files.put("${c.dir}/$file", value)?
+        c.refused.retain { name => name != file }
+    } catch {
+        std.sys.IoError { kind, path } => if !c.refused.contains(file) {
+            c.refused.push(file.clone())
+            std.Log.warn("file sync's cgroup leaf: a bound was refused, so sync runs without it", [
+                .Str("error", netd.native.worded_io(std.sys.io(kind, path))),
+                .Str("file", std.text.fmt_quoted(file)),
+                .Str("value", std.text.fmt_quoted(value)),
+            ])
+        },
+    }
+}
+
+/// Each setting read, and written where it differs. A file this kernel lacks (io.weight without iocost or BFQ) is nothing to keep.
+fn Cap.settle(mut c: Cap) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    try {
+        std.sys.Fs.make_dir_all(c.dir)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            if !c.refused.contains("mkdir") {
+                c.refused.push("mkdir")
+                std.Log.warn("file sync's cgroup leaf could not be made: Mutagen's agent runs unbounded", [.Str("error", netd.native.worded_io(std.sys.io(kind, path))), .Str("dir", c.dir)])
+            }
+            return
+        },
+    }
+    for (file, value) in [("cpu.max", SYNC_CPU_MAX), ("cpu.weight", SYNC_CPU_WEIGHT), ("io.weight", SYNC_IO_WEIGHT)] {
+        let .Some(current) = netd.files.text("${c.dir}/$file") else { continue }
+        if first_line(current) != value { c.write(file, value) }
+    }
+    let .Some(current) = netd.files.text("${c.dir}/io.max") else { return }
+    for device in devices_of(netd.files.text("/proc/self/mountinfo") ?? "", SYNCED_MOUNTS) {
+        if !io_max_holds(current, device) { c.write("io.max", io_max_line(device)) }
+    }
+}
+
+/// Every running agent into the leaf and down to `SYNC_NICE`. A process that exits mid-move (ESRCH) is no loss.
+fn Cap.take_agents(mut c: Cap, proc: str) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let agents: Vec<u32> = c.census.agents(proc)
+    c.capped.retain { pid => agents.contains(pid) }
+    c.unmoved.retain { pid => agents.contains(pid) }
+    for pid in agents {
+        let .Some(text) = netd.files.text("$proc/$pid/cgroup") else { continue }
+        if netd.cgroup.cgroup_of(text) != .Some(c.path.clone()) && netd.cgroup.move_to(c.dir, pid) is .Some(why) {
+            if netd.native.code_of(why) == std.os.ESRCH { continue }
+            if !c.unmoved.contains(pid) {
+                c.unmoved.push(pid)
+                std.Log.warn("Mutagen's agent stays outside file sync's cgroup leaf: moving it was refused", [.Str("error", netd.native.worded_io(why)), .Uint("pid", pid.to_u64())])
+            }
+        }
+        if !c.capped.contains(pid) && netd.cgroup.lower_to(pid, SYNC_NICE) { c.capped.push(pid) }
+    }
+}
+
+/// The running processes, asked what they are. An agent is started by a shell that becomes it within moments, so a process that was
+/// something else in `ASKED_TWICE` looks is not asked again until the next `ask_again`: every process in the sandbox, hundreds of
+/// them, was asked in every look, all day, for an agent started a few times in it.
+struct Census {
+    /// Each running process that was no agent, and in how many looks it was asked.
+    priv others: std.Map<u32, u8>
+}
+
+priv const ASKED_TWICE: u8 = 2
+
+fn Census.new() -> Census { Census { others: std.Map.new() } }
+
+/// Every running agent under `proc`, a procfs.
+fn Census.agents(mut c: Census, proc: str) -> Vec<u32> needs { std.sys.Fs } {
+    let .Some(running) = netd.files.numbered(proc) else { return [] }
+    let agents: Vec<u32> = []
+    let others: std.Map<u32, u8> = std.Map.new()
+    for pid in running {
+        let asked: u8 = c.others.get_cloned(pid) ?? 0
+        if asked >= ASKED_TWICE {
+            others.insert(pid, asked)
+            continue
+        }
+        // One gone since it was listed says nothing.
+        let .Some(comm) = netd.files.text("$proc/$pid/comm") else { continue }
+        if comm.trim_end_view() == AGENT_COMM { agents.push(pid) } else { others.insert(pid, asked + 1) }
+    }
+    c.others = others
+    agents
+}
+
+/// Asks every process afresh in the next look: a long-lived one may have become an agent, or its pid another's.
+fn Census.ask_again(mut c: Census) { c.others = std.Map.new() }

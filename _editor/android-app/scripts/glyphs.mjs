@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes the glyphs a transcript row draws from the web's own icon pack: the core names each by number and by its name
-// on the web (`glyphs!` in _editor/mobile-core/src/conversation/row.rs), and this turns that icon's paths
+// on the web (Glyph in _editor/mobile-core/src/conversation/glyph.blood), and this turns that icon's paths
 // (_editor/ui/src/icons, the 24-unit box drawn with a square-capped 2-unit stroke and, for some, a solid fill) into a
 // VectorDrawable per glyph, and conversation/Glyphs.kt, which finds the drawable for a span's number. It also draws the
 // composer's model press as the web's ProviderLogo does: each provider's brand mark (_tools/constants
@@ -20,7 +20,8 @@ import { banner, emit } from "./lib/generated.mjs";
 
 const root = repoRoot(import.meta.url);
 const app = resolve(import.meta.dirname, `..`);
-const TABLE = `_editor/mobile-core/src/conversation/row.rs`;
+const TABLE = `_editor/mobile-core/src/conversation/glyph.blood`;
+const RUST_TABLE = `_editor/mobile-core/src/conversation/row.rs`;
 const ICONS = `_editor/ui/src/icons/iconSets.ts`;
 const LOGOS = `_tools/constants/src/provider-logos.ts`;
 const LOGO_SET = `_editor/ui/src/icons/logoGlyphs.ts`;
@@ -47,9 +48,18 @@ const { ICONS: icons } = await import(pathToFileURL(join(root, ICONS)).href);
 const { PROVIDER_BRAND_PATHS: brands, providerFillRule } = await import(pathToFileURL(join(root, LOGOS)).href);
 const { LOGO_ICONS, LOGO_GLYPHS } = await import(pathToFileURL(join(root, LOGO_SET)).href);
 
-const table = [...readFileSync(join(root, TABLE), `utf8`).matchAll(/^\s+([A-Z_]+) = (\d+) => "([a-z0-9-]+)",$/gmu)].map(
-    ([, constant, id, name]) => ({ constant, id: Number(id), name }),
-);
+const source = readFileSync(join(root, TABLE), `utf8`);
+const numbers = new Map([...source.matchAll(/^pub const ([A-Z_]+): i32 = (\d+)$/gmu)].map(([, constant, id]) => [constant, Number(id)]));
+const table = [...source.matchAll(/^\s+\(([A-Z_]+), "([a-z0-9-]+)"\),$/gmu)].map(([, constant, name]) => ({ constant, id: numbers.get(constant), name }));
+// The Rust core of an emulator on a PC draws with the same drawables, so its table has to be this one.
+const rust = [...readFileSync(join(root, RUST_TABLE), `utf8`).matchAll(/^\s+([A-Z_]+) = (\d+) => "([a-z0-9-]+)",$/gmu)].map(([, constant, id, name]) => ({
+    constant,
+    id: Number(id),
+    name,
+}));
+if (JSON.stringify(rust) !== JSON.stringify(table)) {
+    throw new Error(`${TABLE} and ${RUST_TABLE} name different glyphs`);
+}
 if (table.length === 0) {
     throw new Error(`${TABLE} names no glyphs`);
 }
@@ -239,7 +249,7 @@ const kotlin = [
     ``,
     `import dev.intentic.app.R`,
     ``,
-    `/** The web's glyphs a row draws, by the number an icon span carries (\`row.rs\`'s \`glyphs!\`). */`,
+    `/** The web's glyphs a row draws, by the number an icon span carries (\`glyph.blood\`). */`,
     `object Glyphs {`,
     ...table.filter(({ id }) => id !== undefined).map(({ constant, id }) => `    const val ${constant} = ${id}`),
     ``,

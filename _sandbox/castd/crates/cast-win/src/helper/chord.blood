@@ -1,0 +1,85 @@
+/// Ctrl+Alt+Del from a viewer. SendInput cannot make a secure attention sequence, so the Delete that completes one is not
+/// typed: the service sends the sequence instead, as only a service may.
+namespace cast.win.helper
+
+/// What becomes of one input event.
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    Type
+    /// The Delete of a Ctrl+Alt+Del: a secure attention sequence, not a key.
+    Attention
+    /// That Delete's key-up: nothing.
+    Swallow
+}
+
+/// Which keys each viewer holds that make Ctrl+Alt+Del.
+pub struct Chord { priv held: Vec<Fingers> = [] }
+
+@derive(Copy)
+priv struct Fingers {
+    client: u64
+    /// [[CTRL]] and [[ALT]] keys held, each side its own bit.
+    mods: u8 = 0
+    /// Its last Delete was a sequence, so its up is not typed either.
+    is_swallowed: bool = false
+}
+
+priv const CTRL: u8 = 0x3
+priv const ALT: u8 = 0xc
+
+/// Viewers followed at once, past which the longest there is forgotten: the peer says which viewers there are.
+priv const MOST_VIEWERS: u64 = 256
+
+pub fn Chord.new() -> Chord { Chord {} }
+
+priv fn Chord.of(mut c: Chord, client: u64) -> u64 {
+    for i in 0..c.held.len() { if c.held[i].client == client { return i } }
+    if c.held.len() >= MOST_VIEWERS { let _ = try c.held.remove(0) }
+    c.held.push(Fingers { client })
+    c.held.len() - 1
+}
+
+pub fn Chord.judge(mut c: Chord, event: Input) -> Verdict {
+    match event {
+        .Key { client, key, code, action, mods, .. } => {
+            let i: u64 = c.of(client)
+            let bit: u8 = finger(key, code)
+            if bit != 0 {
+                if action == .Down { c.held[i].mods |= bit }
+                if action == .Up { c.held[i].mods &= ~bit }
+                return .Type
+            }
+            if key != "Delete" && code != .Some("Delete") { return .Type }
+            if action == .Up {
+                let was: bool = c.held[i].is_swallowed
+                c.held[i].is_swallowed = false
+                return if was { .Swallow } else { .Type }
+            }
+            let has_ctrl: bool = c.held[i].mods & CTRL != 0 || mods.ctrl is .Some(true)
+            let has_alt: bool = c.held[i].mods & ALT != 0 || mods.alt is .Some(true)
+            if !has_ctrl || !has_alt { return .Type }
+            if action == .Down { c.held[i].is_swallowed = true }
+            .Attention
+        },
+        .ReleaseAll { client } => {
+            c.held = [f for f in c.held if f.client != client]
+            .Type
+        },
+        .Shutdown => {
+            c.held.clear()
+            .Type
+        },
+        _ => .Type,
+    }
+}
+
+/// The bit of a Ctrl or Alt key; 0 for any other.
+priv fn finger(key: str, code: Option<str>) -> u8 {
+    match code ?? "" {
+        "ControlLeft" => 0x1,
+        "ControlRight" => 0x2,
+        "AltLeft" => 0x4,
+        "AltRight" => 0x8,
+        _ => if key == "Control" { 0x1 } else if key == "Alt" { 0x4 } else { 0 },
+    }
+}

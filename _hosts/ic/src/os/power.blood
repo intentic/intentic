@@ -1,0 +1,91 @@
+/// `ic os power`: WHETHER THIS MACHINE RUNS ON A BATTERY, HOW FULL IT IS AND WHETHER IT CHARGES. The kernel says it in
+/// sysfs, one folder per power supply under `/sys/class/power_supply/` (a laptop's `BAT0`, its charger `AC`, a wireless
+/// mouse's `hidpp_battery_0`), each with one value per file. Nothing else on the machine is asked, so the verb needs no
+/// service, no session and no root.
+///
+/// A supply is the machine's battery when its `type` is `Battery`, except a device's own (`scope` `Device`: a mouse, a
+/// keyboard, a headset) and an empty bay (`present` `0`). With more than one (a laptop with a second battery) the
+/// percent is their average and the machine charges unless one of them is discharging.
+namespace ic.os.power
+
+/// One folder of `/sys/class/power_supply/`, as the files in it read, trimmed; empty for one that is not there.
+@derive(Eq, Show)
+struct Supply {
+    kind: str = ""
+    scope: str = ""
+    present: str = ""
+    capacity: str = ""
+    status: str = ""
+}
+
+/// What a battery's `status` says of charging: Charging and Full are on the wire, Discharging and Not charging (held at
+/// a charge limit, or the charger cannot keep up) are not, and Unknown or anything else says nothing.
+fn charging_of(status: str) -> Option<bool> {
+    match status {
+        "Charging" | "Full" => .Some(true),
+        "Discharging" | "Not charging" => .Some(false),
+        _ => .None,
+    }
+}
+
+fn is_battery(supply: Supply) -> bool { supply.kind == "Battery" && supply.scope != "Device" && supply.present != "0" }
+
+/// `ic os power status --json`. A battery that does not say how full it is, or whether it charges, reads null for that.
+fn status_value(supplies: [Supply]) -> std.json.Value {
+    let (count, sum, batteries) = (0u64, 0u64, 0u64)
+    let charging: Option<bool> = .None
+    let discharging = false
+    for supply in supplies {
+        if !is_battery(supply) { continue }
+        batteries += 1
+        if ic.util.number(supply.capacity) is .Some(level) {
+            count += 1
+            sum += std.num.min(level, 100)
+        }
+        let said = charging_of(supply.status)
+        if said == .Some(true) || charging is .None { charging = said }
+        // One battery running down means the machine is on battery, whatever the other says.
+        if supply.status == "Discharging" { discharging = true }
+    }
+    if discharging { charging = .Some(false) }
+    ic.json.object([
+        ("battery", ic.json.bool(batteries > 0)),
+        ("charging", if charging is .Some(yes) { ic.json.bool(yes) } else { .Null }),
+        ("percent", if count > 0 { ic.json.num((sum + count / 2) / count) } else { .Null }),
+    ])
+}
+
+/// Every supply, by folder name. None at all where the folder is missing (a container, a machine with no supplies): that
+/// is a machine with no battery.
+fn read_supplies(paths: ic.os.Paths) -> Vec<Supply> needs { std.sys.Fs } {
+    let all: Vec<Supply> = []
+    for entry in ic.files.list(paths.power_supplies()) {
+        let folder = ic.files.join(paths.power_supplies(), entry.name)
+        all.push(Supply {
+            kind: value(folder, "type"),
+            scope: value(folder, "scope"),
+            present: value(folder, "present"),
+            capacity: value(folder, "capacity"),
+            status: value(folder, "status"),
+        })
+    }
+    all
+}
+
+priv fn value(folder: str, name: str) -> str needs { std.sys.Fs } { (ic.files.text(ic.files.join(folder, name)) ?? "").trim() }
+
+/// The battery and the charger as `ic os power status --json` shows them.
+pub fn read_status(paths: ic.os.Paths) -> std.json.Value needs { std.sys.Fs } { status_value(read_supplies(paths)) }
+
+/// `ic os power status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let status = read_status(ic.os.Paths.here())
+    if json { return ic.os.emit_json(status) }
+    if ic.json.flag(status, "/battery") != .Some(true) {
+        return ic.ui.Screen.quiet("This machine has no battery; it runs on mains power.")
+    }
+    let level = if ic.json.count(status, "/percent") is .Some(percent) { "at $percent%" } else { "at a level it does not say" }
+    let how = if ic.json.flag(status, "/charging") is .Some(yes) { if yes { ", charging" } else { ", not charging" } } else { "" }
+    ic.ui.Screen.done("Battery $level$how.")
+}

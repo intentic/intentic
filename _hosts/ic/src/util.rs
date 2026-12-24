@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use sha2::{Digest, Sha256};
 
 /// One error type for the whole binary: a message for a person at a terminal. Every failure path here ends
@@ -311,6 +313,35 @@ impl RefusingPort {
     }
 }
 
+/// Write `body` at `path` with `mode` (on Unix): into a file beside it, then renamed over it, so a read-only key from
+/// an earlier run is replaced rather than refused.
+pub fn write_whole(path: &Path, body: &[u8], mode: u32) -> Result<()> {
+    use std::io::Write as _;
+    let parent = path
+        .parent()
+        .ok_or_else(|| Fail(format!("{} has no folder", path.display())))?;
+    let fail = |err: std::io::Error| Fail(format!("could not write {}: {err}", path.display()));
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(fail)?;
+    file.write_all(body).map_err(fail)?;
+    file.as_file().sync_all().map_err(fail)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        file.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(mode))
+            .map_err(fail)?;
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    file.persist(path).map_err(|err| fail(err.error))?;
+    Ok(())
+}
+
+/// A text from somebody else without the characters a terminal acts on. Pure.
+pub fn visible(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,6 +564,22 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_text_from_somebody_else_does_not_drive_the_terminal() {
+        assert_eq!(
+            visible("Wo\u{1b}[2Jrk\n\u{9b}1m \u{105}"),
+            "Wo[2Jrk1m \u{105}"
+        );
+    }
+
+    #[test]
+    fn a_count_that_rounds_to_a_thousand_is_one_of_the_next_unit() {
+        assert_eq!(human_bytes(999_900), "999.9 KB");
+        assert_eq!(human_bytes(999_999), "1.0 MB");
+        assert_eq!(human_bytes(999_999_999), "1.0 GB");
+        assert_eq!(human_bytes(1_999_999_999_999_999), "2000.0 TB");
+    }
+
     /// The same rule as `plural` in @intentic/base/format: one tool's count must not read differently from
     /// another's for the same number.
     #[test]
@@ -556,8 +603,12 @@ pub fn human_bytes(bytes: u64) -> String {
         unit += 1;
     }
     if unit == 0 {
-        format!("{bytes} bytes")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
+        return format!("{bytes} bytes");
+    }
+    let said = format!("{value:.1}");
+    // 999.95 and up rounds to a thousand of its unit, which is one of the next.
+    match UNITS.get(unit + 1) {
+        Some(next) if said == "1000.0" => format!("1.0 {next}"),
+        _ => format!("{said} {}", UNITS[unit]),
     }
 }

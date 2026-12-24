@@ -1,0 +1,162 @@
+/// Docker commands whose output goes past as they run: a build, a pull, a launch, a container's own log.
+namespace ic.docker
+
+/// What a streamed command did: its exit, and the tail of what it printed. The log holds all of it, but the log is on
+/// the user's machine: `said` is the only copy a caller can put into the sentence it fails with.
+@derive(Eq, Show)
+pub struct Streamed {
+    ok: bool
+    said: str
+}
+
+/// How much of a streamed command's output is kept for that: a pull's chatter is unbounded, and only its last words
+/// diagnose a failure.
+const SAID_TAIL: u64 = 4096
+
+/// How a streamed command's output reaches the terminal.
+@derive(Copy, Eq, Show)
+pub enum Shown {
+    /// Byte for byte, as docker wrote it.
+    Bytes,
+    /// Not at all by itself: whoever hears the lines draws them.
+    Lines,
+}
+
+/// Runs a docker command to its end, its output in the log as it comes and on the terminal as `shown` says. `heard`
+/// gets each line of either stream that says something, whole however the reads cut it; docker rewrites its status
+/// lines with a carriage return, so that ends a line too. `ok` is false on a non-zero exit, and the caller decides what
+/// that ends.
+pub fn stream(cmd: bounded.Cmd, input: [u8], shown: Shown, log: ic.logfile.Log, heard: (str) -> ()) -> Streamed
+    needs { bounded.Programs, ic.ui.Screen, std.sys.Fs, std.sys.Stdio } fails { ic.Fail }
+{
+    // Every image's `RUN --mount=type=cache` fails the legacy builder, which a host's `DOCKER_BUILDKIT=0` would pick.
+    let asked = cmd.clone().with("DOCKER_BUILDKIT", "1")
+    let streams = bounded.Streams { stdin: if input.len() > 0 { .Writer } else { .Nothing } }
+    let child = try { bounded.Programs.start(asked, streams)? } catch {
+        e => fail ic.Fail { said: "could not run docker: ${e.reason()}" },
+    }
+    defer bounded.Programs.finish(move child)
+    if input.len() > 0 {
+        if !bounded.Programs.write(mut child, input) {
+            fail ic.Fail { said: "could not write to docker's stdin: ${bounded.words(.BrokenPipe)}" }
+        }
+        bounded.Programs.close_input(mut child)
+    }
+    let said = ""
+    let out = ""
+    let err = ""
+    while true {
+        match bounded.Programs.next(mut child, TO_ITS_END) {
+            .Out { bytes } => {
+                if shown is .Bytes { ic.ui.Screen.raw(bytes) }
+                log.write(bytes)
+                keep_tail(mut said, bytes)
+                out.push(std.text.from_utf8_lossy(bytes))
+                for line in whole_lines(mut out) { heard(line) }
+            },
+            .Err { bytes } => {
+                // allow(terminal-output): docker's own progress, passed on as it draws it.
+                if shown is .Bytes { let _ = (try std.sys.Stdio.write_err_bytes(bytes)).is_ok() }
+                log.write(bytes)
+                keep_tail(mut said, bytes)
+                err.push(std.text.from_utf8_lossy(bytes))
+                for line in whole_lines(mut err) { heard(line) }
+            },
+            .Quiet => (),
+            .Exited { code } => {
+                for rest in [out, err] { if rest.trim().len() > 0 { heard(rest) } }
+                return Streamed { ok: code == .Some(0), said }
+            },
+        }
+    }
+    Streamed { ok: false, said }
+}
+
+priv fn keep_tail(mut said: str, bytes: [u8]) {
+    said.push(std.text.from_utf8_lossy(bytes))
+    if said.len() <= SAID_TAIL { return }
+    let from = said.len() - SAID_TAIL
+    while from < said.len() && std.bytes.of_str(said)[from] & 0xc0 == 0x80 { from += 1 }
+    said = said[from..].clone()
+}
+
+/// The whole lines at the front of `pending`, taken out of it; a line split across two reads waits for its end.
+fn whole_lines(mut pending: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    let bytes = std.bytes.of_str(pending)
+    let start = 0u64
+    for at in 0..bytes.len() {
+        if bytes[at] == '\n' || bytes[at] == '\r' {
+            let line = pending[start..at].clone()
+            if line.trim().len() > 0 { lines.push(line) }
+            start = at + 1
+        }
+    }
+    if start > 0 { pending = pending[start..].clone() }
+    lines
+}
+
+/// Executes an argv the run contract printed (`--format json`), all output into the log: the launch itself is silent on
+/// success.
+///
+/// The contract's json form is docker's ARGUMENTS (`["run", "-d", …]`); only its sh form carries the `docker` word,
+/// because that one is text for a shell.
+///
+/// A failure is docker's own refusal, the words a failure message quotes: never the command line, which carries every
+/// env pair the launch was given (a runner's pairing token among them) to whoever reads the error.
+///
+/// The answer is what docker said on stderr beside a launch it accepted: its warnings, which it prints and then starts
+/// the container anyway. One of them is the only sign that it dropped the sandbox's swap bound, so the launch's caller
+/// reads it rather than the log alone.
+pub fn run_argv(argv: [str], log: ic.logfile.Log) -> str needs { Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    if argv.len() == 0 { fail ic.Fail { said: "the run contract printed no docker command." } }
+    // Logged HERE, not by the caller: every caller runs a second, differently-shaped attempt when the first is refused,
+    // and a postmortem that shows only the first command describes a launch that never happened.
+    log.line(ic.logfile.command_for_log("docker", argv))
+    let ran = try { bounded.Programs.capture(command(argv), TO_ITS_END)? } catch {
+        // Silence here reads as "docker refused the flags" in every caller's error message, so the one failure that
+        // isn't docker's answer at all has to say so.
+        e => {
+            let said = "could not run docker: ${e.reason()}"
+            log.line(said)
+            fail ic.Fail { said }
+        },
+    }
+    log.write(ran.stdout)
+    log.write(ran.stderr)
+    if ran.success() { return ran.stderr }
+    fail ic.Fail { said: refusal_of(ran.stderr) ?? "docker exited with ${ended(ran.code)} and said nothing." }
+}
+
+/// How a child ended, in the system's words.
+pub fn ended(code: Option<i32>) -> str {
+    let .Some(n) = code else { return "a signal" }
+    if std.os.target() is .Windows { "exit code: $n" } else { "exit status: $n" }
+}
+
+/// Docker's stderr, trimmed, without the usage pointer it appends to every refusal; `.None` when that is all it said.
+fn refusal_of(stderr: str) -> Option<str> {
+    let lines = [
+        line.trim_end()
+        for line in stderr.lines()
+        if line.trim_end().len() > 0 && !line.starts_with("Run 'docker ")
+    ]
+    if lines.len() > 0 { .Some(std.text.join(lines, "\n")) } else { .None }
+}
+
+/// The container's log tail straight onto this process's own stdout and stderr, docker's two streams kept apart: what
+/// `ic sandbox logs` prints, for a person or for the machine agent reading it back.
+pub fn logs_passthrough(container: str, tail: u32) needs { Cli } fails { ic.Fail } {
+    let code = try { bounded.show(command(["logs", "--tail", "$tail", "$container"]))? } catch {
+        e => fail ic.Fail { said: e.reason() },
+    }
+    if code != .Some(0) { fail ic.Fail { said: "docker logs $container failed." } }
+}
+
+/// The container's log tail into OUR log, captured before an rm destroys it.
+pub fn logs_into(container: str, tail: str, log: ic.logfile.Log) needs { Cli, std.sys.Fs } {
+    if (try bounded.Programs.capture(command(["logs", "--tail", "$tail", "$container"]), TO_ITS_END)) is .Ok(ran) {
+        log.write(ran.stdout)
+        log.write(ran.stderr)
+    }
+}

@@ -21,6 +21,11 @@ just updated to, resize.rs), and says after a launch when the engine ignored the
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
+/// A swap in bytes. The sandbox names the number, and one past what a u64 holds is as good as no bound.
+fn swap_bytes(gib: u64) -> u64 {
+    gib.saturating_mul(GIB)
+}
+
 /// One read inside a running sandbox. A listing makes one per running sandbox, so it is short: a sandbox that does not
 /// answer an exec in this long is listed without the reading rather than holding every screen that waits on the list.
 const READ_LIMIT: Duration = Duration::from_secs(5);
@@ -339,7 +344,7 @@ pub fn write_live(
     gib: u64,
     resized: Option<Resized>,
 ) -> Option<Leaf> {
-    let script = live_script(&override_json(target, gib), gib * GIB, resized);
+    let script = live_script(&override_json(target, gib), swap_bytes(gib), resized);
     let said = docker::ask(&["exec", container, "sh", "-c", &script], DOCTOR_LIMIT).said()?;
     live_outcome(&said)
 }
@@ -448,7 +453,7 @@ pub fn apply_live(container: &str, target: &Shape) -> Option<(u64, Leaf)> {
     let leaf = write_live(container, target, gib, None)?;
     if cap > 0 {
         let memory = cap.to_string();
-        let memory_swap = (cap + gib * GIB).to_string();
+        let memory_swap = cap.saturating_add(swap_bytes(gib)).to_string();
         let _ = docker::ask(
             &[
                 "update",
@@ -914,6 +919,12 @@ mod tests {
     use super::*;
 
     const GIB4: u64 = 4 * GIB;
+
+    #[test]
+    fn a_swap_no_computer_has_does_not_overflow() {
+        assert_eq!(swap_bytes(4), GIB4);
+        assert_eq!(swap_bytes(u64::MAX), u64::MAX);
+    }
 
     #[test]
     fn the_memory_in_use_rides_the_bounds_read_as_the_working_set() {

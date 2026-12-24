@@ -1,0 +1,311 @@
+namespace ic.commands
+
+@derive(Eq, Show)
+pub enum Os {
+    Screen(OsScreen),
+    Devices(OsDevices),
+    Bar,
+    Watch { json: bool },
+    Lock(OsLock),
+    Trust { slug: str, off: bool },
+    Status { json: bool },
+    Update { check: bool, json: bool, apply: bool, scheduled: bool, no_resume: bool },
+    Rollback { apply: bool, no_resume: bool },
+    Channel { name: str },
+    Reboot { no_resume: bool },
+    Shutdown { no_resume: bool },
+    Record,
+    Health { wait: u64 },
+    Pair { port: u16, no_lan: bool, no_console: bool },
+    Network(OsNetwork),
+    Sound(OsSound),
+    Power(OsPower),
+    Display(OsDisplay),
+    Keyboard(OsKeyboard),
+    Pointer(OsPointer),
+    Clock(OsClock),
+    Drives(OsDrives),
+    Recovery(OsRecovery),
+    Nvidia { json: bool },
+}
+
+pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
+    match m.word(at) {
+        "screen" => .Screen(OsScreen.read(m, at + 1)?),
+        "devices" => .Devices(OsDevices.read(m, at + 1)?),
+        "bar" => .Bar,
+        "watch" => .Watch { json: m.on("json") },
+        "lock" => .Lock(OsLock.read(m, at + 1)?),
+        "trust" => .Trust { slug: m.must("slug"), off: m.on("off") },
+        "status" => .Status { json: m.on("json") },
+        "update" => .Update {
+            check: m.on("check"),
+            json: m.on("json"),
+            apply: m.on("apply"),
+            scheduled: m.on("scheduled"),
+            no_resume: m.on("no_resume"),
+        },
+        "rollback" => .Rollback { apply: m.on("apply"), no_resume: m.on("no_resume") },
+        "channel" => .Channel { name: m.must("name") },
+        "reboot" => .Reboot { no_resume: m.on("no_resume") },
+        "shutdown" => .Shutdown { no_resume: m.on("no_resume") },
+        "record" => .Record,
+        "health" => .Health { wait: m.count("wait") ?? 0 },
+        "pair" => .Pair {
+            port: (m.number("port") ?? 0).to_u16(),
+            no_lan: m.on("no_lan"),
+            no_console: m.on("no_console"),
+        },
+        "network" => .Network(OsNetwork.read(m, at + 1)?),
+        "sound" => .Sound(OsSound.read(m, at + 1)?),
+        "power" => .Power(OsPower.read(m, at + 1)?),
+        "display" => .Display(OsDisplay.read(m, at + 1)?),
+        "keyboard" => .Keyboard(OsKeyboard.read(m, at + 1)?),
+        "pointer" => .Pointer(OsPointer.read(m, at + 1)?),
+        "clock" => .Clock(OsClock.read(m, at + 1)?),
+        "drives" => .Drives(OsDrives.read(m, at + 1)?),
+        "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
+        "nvidia" => .Nvidia { json: m.on("json") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum OsRecovery {
+    Show { json: bool },
+    Acknowledge,
+}
+
+pub fn OsRecovery.read(m: ic.cli.Matches, at: u64) -> OsRecovery fails { Unread } {
+    match m.word(at) {
+        "show" => .Show { json: m.on("json") },
+        "acknowledge" => .Acknowledge,
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsNetwork {
+    Status { json: bool },
+    Wifi(OsWifi),
+}
+
+pub fn OsNetwork.read(m: ic.cli.Matches, at: u64) -> OsNetwork fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "wifi" => .Wifi(OsWifi.read(m, at + 1)?),
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsWifi {
+    List { json: bool },
+    Connect { ssid: str, password_stdin: bool },
+    Forget { ssid: str },
+    On,
+    Off,
+}
+
+pub fn OsWifi.read(m: ic.cli.Matches, at: u64) -> OsWifi fails { Unread } {
+    match m.word(at) {
+        "list" => .List { json: m.on("json") },
+        "connect" => .Connect { ssid: m.must("ssid"), password_stdin: m.on("password_stdin") },
+        "forget" => .Forget { ssid: m.must("ssid") },
+        "on" => .On,
+        "off" => .Off,
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum OsSound {
+    Status { json: bool },
+    Set { volume: Option<u8>, mute: bool, unmute: bool, json: bool },
+    Outputs { json: bool },
+    Output { id: u32 },
+    Inputs { json: bool },
+    Input { id: u32 },
+    SetInput { volume: Option<u8>, mute: bool, unmute: bool, json: bool },
+}
+
+pub fn OsSound.read(m: ic.cli.Matches, at: u64) -> OsSound fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "set" => .Set {
+            volume: m.number("volume").map { move n => n.to_u8() },
+            mute: m.on("mute"),
+            unmute: m.on("unmute"),
+            json: m.on("json"),
+        },
+        "outputs" => .Outputs { json: m.on("json") },
+        "output" => .Output { id: (m.number("id") ?? 0).to_u32() },
+        "inputs" => .Inputs { json: m.on("json") },
+        "input" => .Input { id: (m.number("id") ?? 0).to_u32() },
+        "set-input" => .SetInput {
+            volume: m.number("volume").map { move n => n.to_u8() },
+            mute: m.on("mute"),
+            unmute: m.on("unmute"),
+            json: m.on("json"),
+        },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum OsPower {
+    Status { json: bool },
+}
+
+pub fn OsPower.read(m: ic.cli.Matches, at: u64) -> OsPower fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsDisplay {
+    List { json: bool },
+    Set { output: str, mode: Option<str>, scale: Option<f64> },
+}
+
+pub fn OsDisplay.read(m: ic.cli.Matches, at: u64) -> OsDisplay fails { Unread } {
+    match m.word(at) {
+        "list" => .List { json: m.on("json") },
+        "set" => .Set { output: m.must("output"), mode: m.text("mode"), scale: m.real("scale") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum OsPointer {
+    Status { json: bool },
+    Set { device: PointerDevice, tap: Option<bool>, natural_scroll: Option<bool>, speed: Option<i8>, json: bool },
+}
+
+pub fn OsPointer.read(m: ic.cli.Matches, at: u64) -> OsPointer fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "set" => .Set {
+            device: PointerDevice.read(m.must("device")),
+            tap: m.switch("tap"),
+            natural_scroll: m.switch("natural_scroll"),
+            speed: m.number("speed").map { move n => n.to_i8() },
+            json: m.on("json"),
+        },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsClock {
+    Status { json: bool },
+    Zones { json: bool },
+    SetTimezone { zone: str },
+}
+
+pub fn OsClock.read(m: ic.cli.Matches, at: u64) -> OsClock fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "zones" => .Zones { json: m.on("json") },
+        "set-timezone" => .SetTimezone { zone: m.must("zone") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsKeyboard {
+    Status { json: bool },
+    Layouts { json: bool },
+    Set { layout: str, variant: Option<str> },
+}
+
+pub fn OsKeyboard.read(m: ic.cli.Matches, at: u64) -> OsKeyboard fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "layouts" => .Layouts { json: m.on("json") },
+        "set" => .Set { layout: m.must("layout"), variant: m.text("variant") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsDrives {
+    List { json: bool },
+    Files { device: str, path: Option<str>, json: bool },
+    Import { device: str, to: str, path: Option<str>, from: Option<str>, json: bool },
+    Eject { device: str },
+}
+
+pub fn OsDrives.read(m: ic.cli.Matches, at: u64) -> OsDrives fails { Unread } {
+    match m.word(at) {
+        "list" => .List { json: m.on("json") },
+        "files" => .Files { device: m.must("device"), path: m.text("path"), json: m.on("json") },
+        "import" => .Import {
+            device: m.must("device"),
+            to: m.must("to"),
+            path: m.text("path"),
+            from: m.text("from"),
+            json: m.on("json"),
+        },
+        "eject" => .Eject { device: m.must("device") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsScreen {
+    Serve,
+    Status { json: bool },
+    Allow { slug: str, trusted: bool },
+    Deny { slug: str },
+}
+
+pub fn OsScreen.read(m: ic.cli.Matches, at: u64) -> OsScreen fails { Unread } {
+    match m.word(at) {
+        "serve" => .Serve,
+        "status" => .Status { json: m.on("json") },
+        "allow" => .Allow { slug: m.must("slug"), trusted: m.on("trusted") },
+        "deny" => .Deny { slug: m.must("slug") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsDevices {
+    Serve,
+    Status { json: bool },
+    Allow { slug: str, controllers: bool, kvm: bool },
+    Deny { slug: str, controllers: bool, kvm: bool },
+}
+
+pub fn OsDevices.read(m: ic.cli.Matches, at: u64) -> OsDevices fails { Unread } {
+    match m.word(at) {
+        "serve" => .Serve,
+        "status" => .Status { json: m.on("json") },
+        "allow" => .Allow { slug: m.must("slug"), controllers: m.on("controllers"), kvm: m.on("kvm") },
+        "deny" => .Deny { slug: m.must("slug"), controllers: m.on("controllers"), kvm: m.on("kvm") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum OsLock {
+    Status { json: bool },
+    SetPin,
+    Off,
+    Check,
+    Idle { minutes: u16 },
+}
+
+pub fn OsLock.read(m: ic.cli.Matches, at: u64) -> OsLock fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "set-pin" => .SetPin,
+        "off" => .Off,
+        "check" => .Check,
+        "idle" => .Idle { minutes: (m.number("minutes") ?? 0).to_u16() },
+        word => fail Unread { word: word.clone() }
+    }
+}

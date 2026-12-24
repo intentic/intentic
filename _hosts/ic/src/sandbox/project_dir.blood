@@ -1,0 +1,95 @@
+/// A PROJECT SANDBOX is made for one folder on the owner's computer, synced into `/work/<name>` rather than into /work
+/// itself, which is the daemon's own (its state, its starter repo, the public outbox). The desktop app names the folder
+/// in SYNC_REMOTE_DIR and asks for it with SYNC_PROJECT; this checks both before anything starts, hands the installer
+/// what it needs and tells the container which folder it was made for (SANDBOX_PROJECT_DIR).
+///
+/// The name rule is @intentic/sandbox-contract's (`_shared/sandbox-contract/src/ids/project-dir.ts`), the source of
+/// truth; this is its copy for the host side, held to the same cases by `project-dir.fixture.json`.
+namespace ic.sandbox.project_dir
+
+/// The sandbox's workspace root (`WORKSPACE_ROOT` in @intentic/constants).
+const WORKSPACE_ROOT: str = "/work"
+
+/// Top-level names the daemon keeps for itself or never sees: `RESERVED_PROJECT_DIR_NAMES` in project-dir.ts.
+const RESERVED: [str; 12] = [
+    "public",
+    "refs",
+    "site",
+    "root",
+    "intent",
+    "desired-state",
+    "app",
+    "AGENTS.md",
+    "node_modules",
+    "dist",
+    "venv",
+    "claude.json",
+]
+
+/// One path segment starting with a letter or digit, of letters, digits, `.`, `_` and `-`, at most 64 long, and not a
+/// name the daemon keeps.
+pub fn is_project_dir_name(name: str) -> bool {
+    let bytes = std.bytes.of_str(name)
+    bytes.len() > 0 && bytes.len() <= 64 && std.text.is_ascii_alnum(bytes[0])
+        && bytes.all({ b => std.text.is_ascii_alnum(b) || b == '.' || b == '_' || b == '-' })
+        && !RESERVED.any({ kept => kept == name })
+}
+
+/// The name out of a sandbox path that is exactly `/work/<name>`, and nothing for any other path.
+pub fn project_dir_name_of(remote_dir: str) -> Option<str> {
+    let .Ok(name) = try remote_dir.strip_prefix("$WORKSPACE_ROOT/") else { return .None }
+    if is_project_dir_name(name) { .Some(name.clone()) } else { .None }
+}
+
+/// Where the desktop sync of this setup lands in the sandbox, as the installer and the container are told it.
+@derive(Eq, Show)
+pub struct Placement {
+    /// SYNC_REMOTE_DIR for the sync installer, as given; absent means /work.
+    remote_dir: Option<str> = .None
+    /// SANDBOX_PROJECT_DIR for the container, `/work/<name>`: set exactly when this is a project sandbox.
+    project_dir: Option<str> = .None
+}
+
+/// What the sync installer is handed on top of its own variables: the folder, and the project flag exactly when this is
+/// a project, which sync.sh and sync.ps1 pass to `intentic-machine sync setup` as `--remote-dir` and `--project`.
+pub fn Placement.installer_vars(placed: Placement) -> Vec<(str, str)> {
+    let vars: Vec<(str, str)> = []
+    if placed.remote_dir is .Some(dir) { vars.push(("SYNC_REMOTE_DIR", dir.clone())) }
+    if placed.project_dir is .Some(_) { vars.push(("SYNC_PROJECT", "1")) }
+    vars
+}
+
+/// What a SYNC_PROJECTS_HOST from an old app is told, before anything starts: one sandbox per computer that folders
+/// attached to is gone, so a sandbox made for it now would be one no folder ever reaches.
+pub fn retired_projects_host() -> str {
+    "SYNC_PROJECTS_HOST is no longer supported: every folder now gets a sandbox of its own (SYNC_DIR, with SYNC_REMOTE_DIR=$WORKSPACE_ROOT/<name> and SYNC_PROJECT=1). Update the Intentic app, then try again."
+}
+
+/// SYNC_REMOTE_DIR and SYNC_PROJECT, refused before anything starts when they are not a shape the sync agent accepts:
+/// /work (the default), or a project folder under it asked for as one, which also needs SYNC_DIR, the folder on this
+/// computer it syncs with, which is the whole point of it.
+pub fn placement(remote_dir: Option<str>, project: bool, has_sync_dir: bool) -> Placement fails { ic.Fail } {
+    let .Some(dir) = remote_dir else {
+        if project {
+            fail ic.Fail { said: "SYNC_PROJECT needs SYNC_REMOTE_DIR=$WORKSPACE_ROOT/<name>, the folder in the sandbox the project syncs into." }
+        }
+        return Placement {}
+    }
+    if dir == WORKSPACE_ROOT {
+        if project {
+            fail ic.Fail { said: "SYNC_PROJECT needs SYNC_REMOTE_DIR=$WORKSPACE_ROOT/<name>: a project syncs into a folder of its own, never into $WORKSPACE_ROOT itself." }
+        }
+        return Placement { remote_dir: .Some(dir.clone()) }
+    }
+    if project_dir_name_of(dir) is .None {
+        let kept = std.text.join(RESERVED.to_vec(), ", ")
+        fail ic.Fail { said: "SYNC_REMOTE_DIR=$dir is neither $WORKSPACE_ROOT nor $WORKSPACE_ROOT/<name> (a name starting with a letter or digit, of letters, digits, '.', '_' and '-', and not one the sandbox keeps for itself: $kept)." }
+    }
+    if !project {
+        fail ic.Fail { said: "SYNC_REMOTE_DIR=$dir is a project folder, so set SYNC_PROJECT=1 as well: it is what keeps the sandbox's state and git history out of your folder." }
+    }
+    if !has_sync_dir {
+        fail ic.Fail { said: "SYNC_REMOTE_DIR=$dir is a project folder, which needs SYNC_DIR: the folder on this computer it syncs with." }
+    }
+    Placement { remote_dir: .Some(dir.clone()), project_dir: .Some(dir.clone()) }
+}

@@ -1,0 +1,156 @@
+/// When the engine runs, and what starts it at sign-in: the setting ([[ic.engine.background]] says what each means),
+/// and Windows' Run key, where the desktop app has an entry of its own too.
+namespace ic.engine.sign_in
+
+const RUN_KEY: str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+
+/// Where Windows' Startup apps (Task Manager, Settings) keeps whether each Run value may start.
+const STARTUP_APPROVED_KEY: str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
+
+/// The app's own Run value (the desktop app's autostart.rs `VALUE`): when it is there, the app starts at sign-in and
+/// starts the engine itself.
+const APP_RUN_VALUE: str = "Intentic"
+
+/// `reg <args>`, bounded.
+priv fn reg(args: [str]) -> bounded.Captured needs { bounded.Programs } fails { ic.Fail } {
+    ic.docker.bounded_run(bounded.cmd("reg", args.to_vec()), std.time.seconds(15))?
+}
+
+/// The Run key's value: one per distro, so a test engine beside the real one never replaces its sign-in start.
+fn value_of(distro: str) -> str {
+    if distro == ic_client.engine.DISTRO { "IntenticEngine" } else { "IntenticEngine-$distro" }
+}
+
+/// The Run value's command: `ic engine start --quiet` in a console nobody sees. Explorer gives a console program it
+/// starts at sign-in a console of its own, and that console is a window (a Windows Terminal tab) for as long as the
+/// start takes. `conhost.exe --headless` hosts it with no window, and ships with every Windows that runs
+/// WSL 2; the machine agent's windowless `intentic-launch.exe` is not on a PC that has ic alone. Without a SystemRoot to
+/// find conhost by, ic is started as it is.
+fn command(system_root: Option<str>, ic: str) -> str {
+    let start = "\"$ic\" engine start --quiet"
+    if system_root is .Some(root) { "\"$root\\System32\\conhost.exe\" --headless $start" } else { start }
+}
+
+/// The data of the Run value `value` in what `reg query` printed. `.None` when it names no such value.
+fn data_in(listing: str, value: str) -> Option<str> {
+    for line in listing.lines() {
+        let rest = (try line.trim_start().strip_prefix(value)).ok() ?? continue
+        let data = (try rest.trim_start().strip_prefix("REG_SZ")).ok() ?? continue
+        return .Some(data.trim())
+    }
+    .None
+}
+
+/// What the Run key holds under `value`.
+priv fn registered(value: str) -> Option<str> needs { bounded.Programs } {
+    let .Ok(ran) = try reg(["query", RUN_KEY, "/v", "$value"]) else { return .None }
+    data_in(ran.stdout, value)
+}
+
+/// Whether the app starts at sign-in and brings the engine up itself. It knows the default engine alone.
+priv fn app_starts(distro: str) -> bool needs { bounded.Programs } {
+    distro == ic_client.engine.DISTRO && registered(APP_RUN_VALUE) is .Some(_)
+}
+
+/// The background setting: the one chosen, else what this PC did before there was one (written down then, so it is read
+/// the same way from then on).
+pub fn mode() -> ic_client.engine.Mode needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if ic_client.engine.mode() is .Some(chosen) { return chosen }
+    let distro = ic.engine.distro.name()
+    let inferred = ic.engine.background.inferred(registered(value_of(distro)) is .Some(_) || app_starts(distro))
+    // Written only once there is an engine to have a setting: a PC without one infers again when it gets one.
+    if ic_client.engine.EngineRecord.load() is .Some(_) { let _ = try ic_client.engine.save_mode(inferred) }
+    inferred
+}
+
+/// What starts the engine at sign-in, for `ic engine status --json`: `app` (the app's own entry, which starts it),
+/// `engine` (ours), or `none`; and whether the person switched that entry off in Windows' Startup apps.
+pub fn starter() -> (str, bool) needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    let distro = ic.engine.distro.name()
+    let asked = try reg(["query", STARTUP_APPROVED_KEY])
+    let approved = if asked is .Ok(ran) { ran.stdout.clone() } else { "" }
+    if app_starts(distro) { return ("app", ic.engine.background.startup_disabled_in(approved, APP_RUN_VALUE)) }
+    let value = value_of(distro)
+    if registered(value) is .Some(_) {
+        return ("engine", ic.engine.background.startup_disabled_in(approved, value))
+    }
+    ("none", false)
+}
+
+/// Switches the entries that start the engine back on in Startup apps, for somebody who chose `always`: that is asking
+/// for it.
+pub fn switch_on(distro: str) needs { bounded.Programs } {
+    let entries: Vec<str> = [value_of(distro)]
+    if distro == ic_client.engine.DISTRO { entries.push(APP_RUN_VALUE.clone()) }
+    for value in entries { let _ = try reg(["delete", STARTUP_APPROVED_KEY, "/v", "$value", "/f"]) }
+}
+
+/// The ic the sign-in start runs: the installed one, else this one when it is an ic.exe.
+priv fn starting_ic() -> Option<str> needs { ic.win.Files, std.sys.Env, std.sys.Fs } {
+    if ic.engine.paths.ic_exe() is .Some(path) && ic.files.is_file(path) { return .Some(path) }
+    let this = ic.win.this_program()?
+    if ic.files.name_of(this) == .Some("ic.exe") { .Some(this) } else { .None }
+}
+
+/// The installed ic in its place, for a sign-in start that has to outlive the program that is running: on a PC set up by
+/// the app alone that is the app's own copy, which goes with the app.
+pub fn keep_ic() needs { ic.win.Files, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let .Some(path) = ic.engine.paths.ic_exe() else { return }
+    if ic.files.is_file(path) { return }
+    let .Some(this) = ic.win.this_program() else { return }
+    try {
+        std.sys.Fs.make_dir_all(ic.files.parent(path) ?? path)?
+        ic.files.copy(this, path, 0o755)?
+    } catch { e => fail ic.Fail { said: "ic could not be put at $path: ${bounded.words(e.kind)}" } }
+}
+
+/// What an install does at its last step but one: a PC that never chose gets `always` (it was set up to run sandboxes,
+/// and a set-up PC always started its engine at sign-in), then the sign-in entry that setting wants.
+pub fn register(distro: str) needs { bounded.Programs, ic.ui.Screen, ic.win.Files, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if ic_client.engine.mode() is .None {
+        try { ic_client.engine.save_mode(.Always)? } catch { e => fail ic.Fail { said: e.why.clone() } }
+    }
+    reconcile(distro)
+}
+
+/// The engine's sign-in entry made to match the setting: written, or rewritten to this ic's windowless command when an
+/// older one wrote it, while `always` wants it and the app does not start at sign-in itself; taken away otherwise. A
+/// value the person switched off in Startup apps keeps its name, so it stays off there. `IC_ENGINE_AUTOSTART=0` (a test
+/// engine) leaves the Run key alone.
+pub fn reconcile(distro: str) needs { bounded.Programs, ic.ui.Screen, ic.win.Files, std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("IC_ENGINE_AUTOSTART") == .Some("0") { return }
+    let value = value_of(distro)
+    let app_entry = app_starts(distro)
+    let wanted = ic.engine.background.engine_entry_wanted(mode(), app_entry)
+    let now = registered(value)
+    if !wanted {
+        if now is .Some(_) { unregister(distro) }
+        return
+    }
+    let .Some(ic) = starting_ic() else {
+        let looked = ic.engine.paths.ic_exe() ?? "~/.intentic/ic/bin/ic.exe"
+        ic.ui.Screen.note("could not register intentic engine autostart — neither $looked nor the running ic.exe exists.")
+        return
+    }
+    let starts = command(std.sys.Env.var("SystemRoot"), ic)
+    if now != .Some(starts.clone()) {
+        let _ = try reg(["add", RUN_KEY, "/v", value, "/t", "REG_SZ", "/d", starts, "/f"])
+    }
+}
+
+/// The entries once the app is gone and the engine stays: the app's own goes with it, so the engine gets the one it did
+/// without while the app started it. The setting is read by the caller first, since a PC that never chose is read off
+/// these entries.
+pub fn without_app(distro: str) needs { bounded.Programs, ic.ui.Screen, ic.win.Files, std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("IC_ENGINE_AUTOSTART") == .Some("0") { return }
+    if app_starts(distro) { let _ = try reg(["delete", RUN_KEY, "/v", APP_RUN_VALUE, "/f"]) }
+    reconcile(distro)
+}
+
+/// The engine's own entry gone.
+pub fn unregister(distro: str) needs { bounded.Programs } {
+    let _ = try reg(["delete", RUN_KEY, "/v", value_of(distro), "/f"])
+}
+
+/// [[unregister]], where there is something to take out.
+pub fn forget(distro: str) needs { bounded.Programs } { if registered(value_of(distro)) is .Some(_) { unregister(distro) } }

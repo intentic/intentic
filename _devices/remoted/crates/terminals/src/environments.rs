@@ -58,12 +58,10 @@ fn listed(name: &str) -> bool {
     valid_distro(name) && !name.starts_with("docker-desktop")
 }
 
-/// wsl.exe's `--list --quiet`, which it writes in UTF-16LE whatever the console says: one distro a line.
+/// wsl.exe's `--list --quiet`, one distro a line: in UTF-16LE whatever the console says, or plainly from an older one. No
+/// plain list has a NUL in it, and every UTF-16 one has.
 pub fn parse_wsl_list(bytes: &[u8]) -> Vec<String> {
-    let text = if bytes.len() >= 2
-        && bytes.len().is_multiple_of(2)
-        && bytes.iter().skip(1).step_by(2).all(|b| *b == 0)
-    {
+    let text = if bytes.len().is_multiple_of(2) && bytes.contains(&0) {
         let units: Vec<u16> = bytes
             .as_chunks::<2>()
             .0
@@ -101,22 +99,37 @@ pub async fn list() -> Vec<String> {
     names
 }
 
+/// What `wsl.exe --status` exits with where there is no WSL.
+#[cfg(windows)]
+const NOT_INSTALLED: i32 = 50;
+
 #[cfg(windows)]
 async fn distros() -> Vec<String> {
+    // Where Windows' features for WSL are on and WSL itself is not there, every wsl.exe command but `--status` opens a
+    // window that offers to install it and holds the keyboard for a minute.
+    if matches!(ask_wsl(&["--status"]).await, Some(answer) if answer.status.code() == Some(NOT_INSTALLED))
+    {
+        return Vec::new();
+    }
+    match ask_wsl(&["--list", "--quiet"]).await {
+        Some(output) if output.status.success() => parse_wsl_list(&output.stdout),
+        // No WSL, or none installed: no distros, said by the empty list.
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(windows)]
+async fn ask_wsl(args: &[&str]) -> Option<std::process::Output> {
     // CREATE_NO_WINDOW: remoted has no console, and wsl.exe would otherwise get one of its own on the person's screen.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let asked = tokio::process::Command::new("wsl.exe")
-        .args(["--list", "--quiet"])
+        .args(args)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .kill_on_drop(true)
         .output();
-    match tokio::time::timeout(ASK_PATIENCE, asked).await {
-        Ok(Ok(output)) if output.status.success() => parse_wsl_list(&output.stdout),
-        // No WSL, or none installed: no distros, said by the empty list.
-        _ => Vec::new(),
-    }
+    tokio::time::timeout(ASK_PATIENCE, asked).await.ok()?.ok()
 }
 
 #[cfg(not(windows))]
@@ -142,6 +155,12 @@ mod tests {
             parse_wsl_list(b"Debian\nkali-linux\n"),
             ["Debian", "kali-linux"]
         );
+    }
+
+    #[test]
+    fn a_distro_with_a_name_of_other_letters_hides_only_itself() {
+        let listed = utf16("Debian\r\nŁódź\r\nアーチ\r\nUbuntu\r\n");
+        assert_eq!(parse_wsl_list(&listed), ["Debian", "Ubuntu"]);
     }
 
     #[test]

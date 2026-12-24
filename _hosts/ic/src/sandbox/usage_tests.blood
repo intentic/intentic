@@ -1,0 +1,73 @@
+namespace ic.sandbox.usage
+
+const HOUR: u64 = 60 * 60_000
+
+priv fn measured(at: u64, volume_bytes: Option<u64>) -> ic.engine.disk_consumers.Breakdown {
+    ic.engine.disk_consumers.Breakdown {
+        at,
+        owners: [ic.engine.disk_consumers.OwnerTotal { owner: .Sandbox { slug: "work" }, bytes: 90, volume_bytes }],
+    }
+}
+
+test "a measurement is started when the kept one is missing or old or from before volumes" {
+    let now = 100 * HOUR
+    assert measure_due(.None, .None, now)
+    assert !measure_due(.Some(measured(now - HOUR, .Some(80))), .None, now)
+    assert measure_due(.Some(measured(now - 7 * HOUR, .Some(80))), .None, now)
+    assert measure_due(.Some(measured(now - HOUR, .None)), .None, now)
+}
+
+test "one running or failed lately holds back the next until its retry" {
+    let now = 100 * HOUR
+    assert !measure_due(.None, .Some(now - 60_000), now)
+    assert !measure_due(.None, .Some(now - 2 * HOUR), now)
+    assert measure_due(.None, .Some(now - RETRY_MS), now)
+    // A clock set back leaves a lock from later on: it is held, not an overflow.
+    assert !measure_due(.None, .Some(now + HOUR), now)
+}
+
+test "the rows usage is its memory and its volumes at the kept measurement" {
+    let kept = measured(42, .Some(80))
+    assert jsonx.encode(usage_json("work", .Some(7), .Some(kept.clone())).get()?) == r#"{"diskBytes":80,"measuredAt":42,"memoryBytes":7}"#
+    // A stopped sandbox: its disk alone.
+    assert jsonx.encode(usage_json("work", .None, .Some(kept.clone())).get()?) == r#"{"diskBytes":80,"measuredAt":42}"#
+    // Made since the measurement: its memory alone, never a disk of zero.
+    assert jsonx.encode(usage_json("new", .Some(7), .Some(kept.clone())).get()?) == r#"{"memoryBytes":7}"#
+    assert usage_json("new", .None, .Some(kept.clone())) is .None
+    assert usage_json("work", .None, .None) is .None
+}
+
+test "the lock is taken once and a stale one is taken over" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Clock.Test } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let lock = ic.files.join(ic.files.join(dir.path(), "engine"), "disk-consumers.measuring")
+        let now = 100 * HOUR
+        assert take_lock(lock, now)
+        assert lock_started(lock) == .Some(now)
+        assert !take_lock(lock, now + 1)
+        assert take_lock(lock, now + RETRY_MS)
+        assert lock_started(lock) == .Some(now + RETRY_MS)
+        // One with nothing in it is as old as its file.
+        ic.files.write(lock, [])?
+        assert lock_started(lock).get()? > 1_700_000_000_000
+    }
+}
+
+test "a listing starts one measurement in the background and gives the lock back when it could not" {
+    provide { ic.fake.Device } {
+        for name in ["HOME", "USERPROFILE"] { std.sys.Env.Test.set(name, "/home/ada") }
+        std.sys.Clock.sleep(std.time.seconds(1000))
+        let lock = ic.engine.disk_consumers.lock_path().get()?
+        let _ = kept_for_listing(false)
+        assert bounded.Script.lines().len() == 0 && !ic.files.exists(lock)
+        // The program is not one the script knows, so it cannot be started.
+        let _ = kept_for_listing(true)
+        assert !ic.files.exists(lock)
+        bounded.Script.on(this_program().get()?, bounded.said(""))
+        let _ = kept_for_listing(true)
+        let _ = kept_for_listing(true)
+        let started = bounded.Script.lines().filter({ line => line.ends_with(" sandbox measure-usage") })
+        assert started.len() == 2 && ic.files.exists(lock)
+    }
+}

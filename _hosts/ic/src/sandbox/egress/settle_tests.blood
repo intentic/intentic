@@ -1,0 +1,274 @@
+/// Every way the rules can fail to go in, on a scripted engine: each one must leave the sandbox closed, and none may
+/// take a fence away.
+namespace ic.sandbox.egress.settle
+
+const FENCED: str = "{\"profile\":\"internet-only\",\"allow\":[]}"
+
+fn on_docker(words: str, move answer: bounded.Captured) needs { bounded.Script } { bounded.Script.on("docker $words", answer) }
+
+/// How the script knows this run's first helper that starts `entrypoint` from the sandbox's image.
+fn helper(entrypoint: str, again: str) -> str {
+    let name = "intentic-egress-${std.os.current_pid()}-0$again"
+    let script = if entrypoint == "nft" { ic.sandbox.egress.helper.WRITE_SCRIPT } else { ic.sandbox.egress.helper.READ_SCRIPT }
+    std.text.join(ic.sandbox.egress.helper.run_args(name, "sh", "sha256:abc", ["-c", script]), " ")
+}
+
+fn read(table: str) -> bounded.Captured { bounded.said("nameserver 192.168.1.1\n@@ic-egress@@\n$table\n") }
+
+/// A table that holds the chains of these.
+fn chains(slugs: [str]) -> str needs { awslc.Native } {
+    let all: Vec<str> = ["{\"chain\":{\"name\":\"sbx_${ic.sandbox.egress.render.id(slug)}_forward\"}}" for slug in slugs]
+    "{\"nftables\":[${std.text.join(all, ",")}]}"
+}
+
+fn holds(slug: str, policy: str) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let egress = ic.sandbox.egress.policy.parse(policy)?
+    ic.record.write_file(ic.record.record_path(slug), ic.record.ChannelRecord { egress: .Some(egress), side: .Some("linux") })?
+}
+
+fn inspected(slug: str, running: bool) -> bounded.Captured {
+    bounded.said("""
+[{"Image":"sha256:abc","State":{"Running":$running},"HostConfig":{"NetworkMode":"intentic-workspace-$slug"},
+"NetworkSettings":{"Networks":{"intentic-workspace-$slug":{"IPAddress":"172.20.0.2"}}}}]
+""")
+}
+
+/// The sandbox `slug` on the engine, on the network ic made for it.
+fn runs(slug: str) needs { bounded.Script } {
+    on_docker("inspect --type container intentic-sandbox-$slug", inspected(slug, true))
+    network(slug)
+}
+
+fn network(slug: str) needs { bounded.Script } {
+    on_docker("network inspect intentic-workspace-$slug", bounded.said("""
+[{"Name":"intentic-workspace-$slug","Labels":{"dev.intentic.kind":"network","dev.intentic.sandbox":"$slug"},
+"IPAM":{"Config":[{"Subnet":"172.20.0.0/16"}]}}]
+"""))
+}
+
+/// The machine every test here starts from: `names` on the engine, and `work` among them with a policy that fences it.
+fn machine(names: str) needs { bounded.Script, std.sys.Env, std.sys.Env.TestControl, std.sys.Fs } fails { ic.Fail } {
+    std.sys.Env.Test.set("HOME", "/home/ada")
+    on_docker("ps", bounded.said(names))
+    on_docker("inspect --format {{.Image}}", bounded.said("sha256:abc"))
+    holds("work", FENCED)?
+    runs("work")
+}
+
+fn state(all: [(str, std.json.Value)], slug: str) -> str {
+    for (name, shown) in all { if name == slug { return ic.json.text(shown, "/state") ?? "" } }
+    "none"
+}
+
+fn reason(all: [(str, std.json.Value)]) -> str { if all.len() > 0 { ic.json.text(all[0].1, "/reason") ?? "" } else { "" } }
+
+/// Every script nft was given.
+fn scripts() -> Vec<str> needs { bounded.Script } {
+    let all: Vec<str> = []
+    for ran in bounded.Script.ran() {
+        if ran.cmd.line().contains(ic.sandbox.egress.helper.WRITE_SCRIPT) { all.push(std.text.from_utf8_lossy(ran.cmd.input)) }
+    }
+    all
+}
+
+fn ran(words: str) -> bool needs { bounded.Script } { bounded.Script.lines().any({ line => line.starts_with("docker $words") }) }
+
+test "a fenced sandboxs rules go in and are remembered and it is told" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        on_docker(helper("sh", ""), read("{}"))
+        on_docker(helper("nft", ""), bounded.said("applied\n"))
+        assert state(settle(.Some(["work"])), "work") == "enforced"
+        assert scripts().len() == 1
+        assert scripts()[0].contains("ip saddr != { 172.20.0.0/16 } return")
+        assert scripts()[0].contains("ip daddr { 192.168.1.1 } meta l4proto { tcp, udp } th dport 53 accept")
+        let last = ic.sandbox.egress.status.read_applied("work").get()?
+        assert last.state == "enforced" && last.matched == .Some("network")
+        assert ran("exec -i intentic-sandbox-work sh -c mkdir -p /run/intentic")
+        assert !ran("stop")
+        // A machine where nobody set a policy asks the engine nothing.
+        let before = bounded.Script.ran().len()
+        assert settle(.Some(["plain"])).len() == 0
+        assert bounded.Script.ran().len() == before
+    }
+}
+
+test "rules that are refused stop the sandbox and hold it stopped with the reason" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        on_docker(helper("sh", ""), read("{}"))
+        on_docker(helper("nft", ""), bounded.refused(1, "Error: Could not process rule"))
+        on_docker("container inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("false"))
+        let all = settle(.Some(["work"]))
+        assert state(all, "work") == "failed"
+        assert reason(all) == "nft refused the rules: Error: Could not process rule. Its egress policy fences it, so it was stopped rather than left running unfenced; start it again once the cause is fixed (ic sandbox start work)."
+        assert ran("stop intentic-sandbox-work") && !ran("kill")
+        assert ic.record.read("work")?.held
+    }
+}
+
+test "a sandbox that a stop does not stop is killed and one that still runs is said to" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        on_docker(helper("sh", ""), bounded.refused(1, "boom"))
+        on_docker("container inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("true"))
+        on_docker("container inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("false"))
+        assert reason(settle(.Some(["work"]))).contains("so it was stopped")
+        assert ran("kill intentic-sandbox-work")
+        on_docker("container inspect --format {{.State.Running}} intentic-sandbox-work", bounded.hung())
+        let said = reason(settle(.Some(["work"])))
+        assert said.contains("it could not be stopped (docker did not answer within 20 seconds): it may be running unfenced.")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("work may be running unfenced")
+    }
+}
+
+test "an engine that cannot take rules leaves it running and says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        on_docker(helper("sh", ""), bounded.refused(1, "Error: Protocol not supported"))
+        assert state(settle(.Some(["work"])), "work") == "unsupported"
+        assert !ran("stop")
+    }
+}
+
+test "an engine that does not answer keeps the fence it has and closes what has none" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        on_docker(helper("sh", ""), read("{}"))
+        on_docker(helper("nft", ""), bounded.said("applied\n"))
+        assert state(settle(.Some(["work"])), "work") == "enforced"
+        on_docker("inspect --type container intentic-sandbox-work", bounded.hung())
+        // Its chains are in the table: nothing is changed, taken out or stopped, and what ic did stays what it did.
+        on_docker(helper("sh", ""), read(chains(["work"])))
+        assert state(settle(.Some(["work"])), "work") == "enforced"
+        assert scripts().len() == 1 && !ran("stop")
+        assert ic.sandbox.egress.status.read_applied("work").get()?.state == "enforced"
+        // They are not (the machine started again): it is closed.
+        on_docker(helper("sh", ""), read("{}"))
+        on_docker("container inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("false"))
+        let all = settle(.Some(["work"]))
+        assert state(all, "work") == "failed"
+        assert reason(all).starts_with("docker did not say what it runs as: docker did not answer within 20 seconds.")
+        assert ran("stop intentic-sandbox-work")
+    }
+}
+
+test "a network docker does not describe is no reason to fence less" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        on_docker(helper("sh", ""), read("{}"))
+        on_docker("container inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("false"))
+        let _ = ic.sandbox.egress.plan.see("work", [])
+        on_docker("network inspect intentic-workspace-work", bounded.refused(1, "error during connect: EOF"))
+        assert state(settle(.Some(["work"])), "work") == "failed"
+        // One docker says it does not have is an answer: the container's own address is what is left to fence.
+        on_docker("network inspect intentic-workspace-work", bounded.Captured {
+            code: .Some(1),
+            stdout: "[]",
+            stderr: "Error response from daemon: network intentic-workspace-work not found",
+        })
+        on_docker(helper("nft", ""), bounded.said("applied\n"))
+        assert state(settle(.Some(["work"])), "work") == "enforced"
+        assert scripts()[0].contains("ip saddr != { 172.20.0.2 } return")
+    }
+}
+
+test "a record that does not read is the tightest policy" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        // The policy was open to one address; then the record's place is one nothing can be read from.
+        std.sys.Fs.remove(ic.record.record_path("work"))?
+        std.sys.Fs.make_dir_all(ic.record.record_path("work"))?
+        on_docker(helper("sh", ""), read(chains(["work"])))
+        on_docker(helper("nft", ""), bounded.said("applied\n"))
+        assert state(settle(.Some(["work"])), "work") == "enforced"
+        assert scripts()[0].contains("# internet-only: every private range") && !scripts()[0].contains("# allow")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("work is held at internet-only, with no way through, until its record reads")
+    }
+}
+
+test "one sandboxs refusal fails only that sandbox" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\nintentic-sandbox-lab\n")?
+        holds("lab", FENCED)?
+        runs("lab")
+        on_docker(helper("sh", ""), read("{}"))
+        on_docker(helper("nft", ""), bounded.refused(1, "Error: no"))
+        on_docker(helper("nft", ""), bounded.said("applied\n"))
+        on_docker(helper("nft", ""), bounded.refused(1, "Error: no"))
+        on_docker("container inspect --format {{.State.Running}} intentic-sandbox-lab", bounded.said("false"))
+        let all = settle(.None)
+        assert state(all, "work") == "enforced"
+        assert state(all, "lab") == "failed"
+        assert ran("stop intentic-sandbox-lab") && !ran("stop intentic-sandbox-work")
+        assert scripts().len() == 3
+    }
+}
+
+test "rules that could not be taken out are remembered until they are" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        holds("work", "{\"profile\":\"open\",\"allow\":[]}")?
+        ic.sandbox.egress.status.write_applied("work", ic.sandbox.egress.status.Applied { state: "enforced" })
+        on_docker(helper("sh", ""), read(chains(["work"])))
+        on_docker(helper("nft", ""), bounded.refused(1, "Error: busy"))
+        assert state(settle(.Some(["work"])), "work") == "off"
+        // An open sandbox is not stopped for it.
+        assert !ran("stop")
+        assert ic.sandbox.egress.status.remembered() == ["work"]
+        // Nor is it forgotten because the engine did not answer.
+        on_docker(helper("sh", ""), bounded.hung())
+        assert state(settle(.Some(["work"])), "work") == "off"
+        assert ic.sandbox.egress.status.remembered() == ["work"]
+        on_docker(helper("sh", ""), read(chains(["work"])))
+        on_docker(helper("nft", ""), bounded.said("applied\n"))
+        assert state(settle(.Some(["work"])), "work") == "off"
+        assert ic.sandbox.egress.status.remembered() == []
+    }
+}
+
+test "only what is neither on the engine nor remembered is swept and the table stays" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\nintentic-sandbox-other\n")?
+        // Compose is between its remove and its create of this one: it is on no list, and its fence must stand.
+        ic.sandbox.egress.status.write_applied("between", ic.sandbox.egress.status.Applied { state: "enforced" })
+        on_docker(helper("sh", ""), read(chains(["work", "between", "other", "stale"])))
+        on_docker(helper("nft", ""), bounded.said("applied\n"))
+        assert state(settle(.Some(["work"])), "work") == "enforced"
+        let script = scripts()[0].clone()
+        assert script.contains("delete set inet intentic_egress sbx_${ic.sandbox.egress.render.id("stale")}_b4p")
+        for kept in ["between", "other"] { assert !script.contains(ic.sandbox.egress.render.id(kept)) }
+        // Docker is asked which are there once the table was read: one fenced in between is on both.
+        let lines = bounded.Script.lines()
+        let table_at = lines.index_of("docker ${helper("sh", "")}")?
+        let last_list = 0u64
+        for i in 0..lines.len() { if lines[i].starts_with("docker ps") { last_list = i } }
+        assert last_list > table_at
+        // The last one out leaves the table, which another ic may be filling.
+        ic.sandbox.egress.forget("work")
+        for text in scripts() { assert !text.contains("delete table") }
+    }
+}
+
+test "a sandbox another side of this computer keeps is left to it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        let _ = ic.sandbox.egress.plan.see("work", [])
+        let other = if std.os.target() is .Windows { "linux" } else { "windows" }
+        on_docker("inspect --type container intentic-sandbox-work", bounded.said("""
+[{"Image":"sha256:abc","State":{"Running":true},"Config":{"Env":["HOST_PLATFORM=$other"]},"HostConfig":{"NetworkMode":"host"}}]
+"""))
+        assert settle(.Some(["work"])).len() == 0
+        assert !ran("stop") && !ran("run")
+    }
+}
+
+test "what the sandbox answers with cannot hold up the next ones rules" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine("intentic-sandbox-work\n")?
+        on_docker(helper("sh", ""), read("{}"))
+        on_docker(helper("nft", ""), bounded.said("applied\n"))
+        on_docker("exec -i intentic-sandbox-work", bounded.hung())
+        assert state(settle(.Some(["work"])), "work") == "enforced"
+    }
+}

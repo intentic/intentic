@@ -1,0 +1,37 @@
+namespace netd.apart
+
+test "files are read apart, each or not at all" {
+    provide { std.sys.Host, netd.native.Native } {
+        let dir: str = netd.testing.scratch("apart")
+        let large: str = "0123456789".repeat(20_000)
+        netd.files.put("$dir/large", large)?
+        netd.files.put("$dir/empty", "")?
+        let until: u64 = std.sys.Clock.now() + 5 * netd.span.SECOND
+        let .Some(found) = read(["$dir/large", "$dir/missing", "$dir/empty", "$dir", ""], 1_000_000, until) else { assert false; return }
+        assert found.len() == 5
+        let .Some(whole) = found[0] else { assert false; return }
+        assert whole.to_str()? == large
+        assert found[1] is .None
+        assert found[2] is .Some(nothing) && nothing.len() == 0
+        assert found[3] is .None && found[4] is .None
+        let .Some(cut) = read(["$dir/large"], 100, until) else { assert false; return }
+        assert cut[0] is .Some(start) && start.len() == 100
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+// A pipe nobody writes to holds whoever opens it, as a process that waits for memory holds whoever reads its /proc.
+test "a file that does not answer is let go in time" {
+    provide { std.sys.Host, netd.native.Native } {
+        let dir: str = netd.testing.scratch("apart-held")
+        netd.files.put("$dir/first", "1")?
+        assert netd.testing.run("mkfifo", ["$dir/held"])
+        let began: u64 = std.sys.Clock.now()
+        assert read(["$dir/first", "$dir/held"], 100, began + 200 * netd.span.MILLISECOND) is .None
+        let took: u64 = std.sys.Clock.now() - began
+        assert took >= 200 * netd.span.MILLISECOND && took < 2 * netd.span.SECOND
+        // The reader is let go.
+        std.sys.close_quiet(std.sys.Fs.open("$dir/held", .ReadWrite)?)
+        std.sys.Fs.remove_tree(dir)?
+    }
+}

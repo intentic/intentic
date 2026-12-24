@@ -1,0 +1,44 @@
+/// A base that answers what a test says it answers.
+namespace ic.os.base
+
+/// How a test says what the base answers, and reads back what it was asked.
+pub shareable service Replies {
+    /// Answers this request, as it is sent, from now on. Several for the same are given one after another, and the last
+    /// one stays. What nobody said an answer for fails, as when no base runs.
+    fn answers(request: str, reply: str);
+    /// Every request so far, oldest first: `status` or `owner` for the socket, then the request.
+    fn heard() -> Vec<(str, str)>;
+}
+
+priv struct Table {
+    replies: Vec<(str, str)> = []
+    heard: Vec<(str, str)> = []
+}
+
+/// A base for tests. The machine has one once there is a status socket ([[scripted]]).
+pub layer System.Scripted: System, Replies needs {} {
+    let table: std.sync.Shared<std.sync.Mutex<Table>> = std.sync.Shared.new_mutex<Table>(Table {})
+
+    fn answers(request: str, reply: str) {
+        table.with_mutex { mut t => t.replies.push((request.clone(), reply.clone())) }
+    }
+    fn heard() -> Vec<(str, str)> { table.with_mutex { t => t.heard.clone() } }
+
+    fn asked(path: str, line: str, limit: std.time.Duration) -> str fails { Unheard } {
+        let request = line.trim()
+        let name = ic.files.name_of(path) ?? ""
+        let reply = table.with_mutex { mut t =>
+            t.heard.push((name.strip_suffix(".sock") ?? name, request.clone()))
+            let first: Option<u64> = .None
+            let more = false
+            for i in 0..t.replies.len() {
+                if t.replies[i].0 != request { continue }
+                if first is .None { first = .Some(i) } else { more = true }
+            }
+            let said: Option<str> = if first is .Some(at) { .Some(t.replies[at].1.clone()) } else { .None }
+            if more && first is .Some(at) { let _used = try t.replies.remove(at) }
+            said
+        }
+        reply ?? fail Unheard.Broken { why: "Connection refused (os error 111)" }
+    }
+}

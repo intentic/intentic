@@ -1,0 +1,82 @@
+/// A BUILD THAT FAILED ON THE NETWORK IS RUN AGAIN.
+///
+/// An environment's recipe downloads as it builds: apt packages, release zips, toolchains. A mirror that refuses one
+/// connection ended the whole rebuild: on 2026-12-04, `apt-get install htop` met "Could not connect to
+/// debian.map.fastlydns.net:80 ... Connection refused" from a Fastly edge that answered again a minute later, and the
+/// dev rebuild stopped with the sandbox untouched. apt's own retries (three, seconds apart) had already spent
+/// themselves.
+///
+/// Running the same build again is cheap: BuildKit keeps every step that finished, so a second run starts at the step
+/// that broke. So a build whose last words read as the network failing is run again after a wait long enough for an
+/// edge or a resolver to come back, up to [[ATTEMPTS]] in all. Anything else (a typo in the recipe, a package that does
+/// not exist, a checksum that does not match) fails the same way every time and stops at once. So does an engine docker
+/// cannot reach: every attempt asks the same engine that is not there.
+namespace ic.sandbox.build_retry
+
+/// Runs a build gets in all when each one fails on the network.
+const ATTEMPTS: i64 = 3
+
+/// The wait before the run after `attempt`, in seconds: long enough for a refusing edge or a resolver to come back.
+priv fn backoff(attempt: i64) -> i64 { if attempt == 1 { 15 } else { 45 } }
+
+/// Words a build's tail carries when a download broke on the network rather than on the recipe, lowercased: apt's,
+/// curl's, git's, Go's (BuildKit fetching a base or a cache), and the gateways' own statuses.
+const NETWORK_WORDS: [str; 24] = [
+    // apt
+    "could not connect to",
+    "unable to connect to",
+    "temporary failure resolving",
+    "hash sum mismatch",
+    // curl
+    "could not resolve host",
+    "failed to connect to",
+    "operation timed out",
+    "recv failure",
+    "transfer closed with",
+    "ssl_connect",
+    // git
+    "rpc failed",
+    "early eof",
+    // sockets and resolvers, in any tool's wording
+    "connection refused",
+    "connection reset by peer",
+    "connection timed out",
+    "temporary failure in name resolution",
+    "network is unreachable",
+    "no route to host",
+    "i/o timeout",
+    "tls handshake timeout",
+    "unexpected eof",
+    // gateways in front of a mirror or a release host
+    "502 bad gateway",
+    "503 service unavailable",
+    "504 gateway timeout",
+]
+
+/// Whether a failed build's tail reads as the network failing it, so the same build may pass on another run. An engine
+/// docker cannot reach also says "connection refused", and is not this.
+fn network_blip(said: str) -> bool {
+    if docker_host.refusal.unreachable(said) { return false }
+    let lower = said.ascii_lower_str()
+    NETWORK_WORDS.any({ words => lower.contains(words) })
+}
+
+/// Runs `once` until it builds, fails on something other than the network, or has had [[ATTEMPTS]] runs. Answers what
+/// the last run did, so the caller reports the failure it ended on.
+pub fn retrying<E>(once: () -> ic.docker.Streamed fails E) -> ic.docker.Streamed
+    needs { ic.ui.Screen, std.sys.Clock } fails { E }
+{
+    let attempt = 1
+    let built = once()?
+    // allow(product-polling): the pause between a few tries of a build the network broke.
+    while !built.ok && attempt < ATTEMPTS && network_blip(built.said) {
+        let seconds = backoff(attempt)
+        attempt += 1
+        ic.ui.Screen.warn(
+            "the build failed on the network (a download was refused or timed out). Retrying in ${seconds}s, from the step that broke (attempt $attempt of $ATTEMPTS)…",
+        )
+        std.sys.Clock.sleep(std.time.seconds(seconds))
+        built = once()?
+    }
+    built
+}

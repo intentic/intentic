@@ -1,0 +1,517 @@
+/// AN UPDATE PUT INTO THE RUNNING SANDBOX, WITHOUT RECREATING ITS CONTAINER.
+///
+/// `ic sandbox update` swaps the container onto the new release: it stops it, sets it aside and starts a new one, which
+/// ends every process the sandbox runs (its terminals, its desktop and browser, its services, its agents' turns) and the
+/// container's own changes since it started. Most releases change only the image's per-commit stage (the daemon, the
+/// CLI, netd, the extensions' code: the `runtime` stage of the core Dockerfile), and for those the update goes into the
+/// container it has, when [[ic.sandbox.live_apply.update_decide]] says it can:
+///
+/// 1. the release is pulled, its environment built, its state conversions checked and the rollback pins written exactly
+///    as for a swap ([[ic.sandbox.recreate]]), so the build of record is the same and the next recreate runs it;
+/// 2. the per-commit paths are streamed out of the new build (a throwaway `docker run --rm` of it, `tar`), and unpacked
+///    by GNU tar inside the container into a staging directory of its own, owners, modes and hard links kept. Nothing the
+///    sandbox uses changes, so a full disk or a broken stream stops here and the update recreates the container instead;
+/// 3. one short script then freezes the daemon (`kill -STOP`), replaces each path with its staged copy and writes a
+///    marker (`/var/lib/intentic/live-update.json`) saying it is done, with the run-line values the update moves (the
+///    rollback target, the base's digest) for the new daemon to read;
+/// 4. the daemon is restarted under netd (`kill -KILL`, which netd answers by starting it again in a second, while every
+///    port, the tunnel, the terminals and the desktop stay up), or, when the release changes what the container itself
+///    starts with (netd, or the entrypoint script), the container is restarted (`docker restart`: the same container,
+///    mounts, environment and files, every process started again);
+/// 5. the new daemon is waited for as a swap's new container is (it answers, then commits its state journal). One that
+///    does not come up has the previous build's paths put back the same way and is restarted onto them; the update ends
+///    with the sandbox on the version it had, and says why.
+///
+/// The probation watch then judges the update as it judges a swap. There is no parked container to put back: its way
+/// back is a rollback onto the pin the update left, which recreates the container from the previous build.
+namespace ic.sandbox.live_apply
+
+/// How long the daemon netd restarts may take to start again before the wait gives up on it.
+const DAEMON_START: std.time.Duration = std.time.seconds(90)
+
+/// What restarting the new release takes.
+@derive(Eq, Show)
+enum Restart {
+    /// The daemon alone, under netd: everything else in the container keeps running.
+    Daemon,
+    /// The container (`docker restart`), because the release changes what it starts with: why.
+    Container { why: str },
+}
+
+fn Restart.word(how: Restart) -> str { if how is .Daemon { "daemon" } else { "container" } }
+
+/// What the update reads before it decides.
+pub struct Ask {
+    slug: str
+    container: str
+    /// The image a recreate would run (its tag), and the build the container's files are now (an id), when known.
+    target: str
+    running_id: Option<str>
+    running_hash: Option<str>
+    new_hash: Option<str>
+    shape_waiting: bool
+    env_nul: Vec<u8>
+    unsupported: Vec<str>
+    seeds: Vec<ic.contract.Seed>
+    /// The run line the release answered, and the whole line a recreate would run.
+    new_line: Vec<str>
+    argv: Vec<str>
+}
+
+/// An update ready to go into the container: decided, and the new release's paths staged inside it.
+pub struct Ready {
+    plan: ic.sandbox.live_apply.update_decide.Plan
+    restart: Restart
+    /// The new build's image id.
+    new_id: str
+    stage: str
+    /// The build whose files the container has now, by its image id: the way back.
+    running_id: str
+    created_id: str
+    previous_marker: Option<str>
+    previous_applied: Option<ic.sandbox.live_apply.applied.Applied>
+}
+
+/// Why the update did not take.
+@derive(Eq, Show)
+pub enum Untaken {
+    /// The previous release's paths are back and its daemon runs: why the new one was given up on.
+    Restored { why: str },
+    /// The previous release's paths could not be put back: the container holds part of each, and only a recreate from
+    /// the build it left puts every file right.
+    Broken { why: str },
+}
+
+/// Decides, and when the update can go in, stages the new release's paths inside the container. A failure is why the
+/// container is recreated instead; nothing the sandbox uses has changed either way.
+pub fn prepare(ask: Ask, request: ic.contract.RunRequest, log: ic.logfile.Log) -> Ready
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let container = ask.container.clone()
+    if (ic.docker.inspect(container, "{{.State.Running}}") ?? "").trim() != "true" { fail ic.Fail { said: "it is not running" } }
+    let .Some(created) = ic.docker.inspect(container, "{{.Image}}") else {
+        fail ic.Fail { said: "docker did not say which image it runs" }
+    }
+    let created_id = created.trim()
+    let running_id = ask.running_id.clone() ?? created_id.clone()
+    let .Some(running) = inspect_image(running_id) else {
+        fail ic.Fail { said: "the build it runs is no longer on this machine to compare the release with" }
+    }
+    let .Some(new) = inspect_image(ask.target) else { fail ic.Fail { said: "the new build cannot be inspected" } }
+    let without = ic.contract.Without { unsupported: ask.unsupported.clone() }
+    let old_line = (try ic.contract.run_command_asking(running_id, request, ask.env_nul, without, ask.seeds, log)).ok()
+    let env = env_entries(container)?
+    let mounts = container_mounts(container)
+    let labels = container_labels(container)
+    let .Some(protected) = mounted_paths(container) else { fail ic.Fail { said: "its mounts could not be read" } }
+    let facts = ic.sandbox.live_apply.update_decide.Facts {
+        running,
+        new,
+        running_hash: ask.running_hash.clone(),
+        new_hash: ask.new_hash.clone(),
+        hosted: ic.docker.container_env_value(container, "SANDBOX_VM") == .Some("1"),
+        shape_waiting: ask.shape_waiting,
+        old_line,
+        new_line: ask.new_line.clone(),
+        argv: ask.argv.clone(),
+        container_env: env,
+        container_mounts: mounts,
+        container_labels: labels,
+        protected,
+    }
+    let plan = match ic.sandbox.live_apply.update_decide.qualify(facts) {
+        .Recreate { why } => fail ic.Fail { said: why },
+        .Live { plan } => plan,
+    }
+    log.section("live update: the paths replaced")
+    log.line(std.text.join(plan.roots, " "))
+    if lacking_tools(container) is .Some(why) { fail ic.Fail { said: why } }
+    if (exec_text(container, "command -v pgrep") ?? "").trim().len() == 0 {
+        fail ic.Fail { said: "the sandbox image lacks pgrep to find its daemon with" }
+    }
+    if led_elsewhere(container, plan.roots)? is .Some(path) {
+        fail ic.Fail {
+            said: "$path lies under a link to elsewhere in this sandbox, so the image's copy is not what it runs",
+        }
+    }
+    let marker_path = ic.sandbox.live_apply.update_decide.MARKER_PATH
+    let marker = exec_text(container, "cat $marker_path 2>/dev/null; true") ?? ""
+    let stage = new_stage()
+    ic.ui.Screen.stage(
+        .Check,
+        "copying the new release's files into the sandbox beside the ones it runs (it keeps running meanwhile)…",
+    )
+    try { stage_paths(container, facts.new.id, stage, plan.roots, log)? } catch {
+        e => fail ic.Fail { said: "the new release's files could not be unpacked beside it: ${e.said}" },
+    }
+    // From here on what was staged goes with a refusal.
+    errdefer unstage(container, stage)
+    let restart = restart_needed(container, stage, facts.new, plan.roots)?
+    Ready {
+        plan,
+        restart,
+        new_id: facts.new.id.clone(),
+        running_id: facts.running.id.clone(),
+        created_id,
+        previous_marker: if marker.trim().len() > 0 { .Some(marker) } else { .None },
+        previous_applied: ic.sandbox.live_apply.applied.build_in(ask.slug, container)?,
+        stage,
+    }
+}
+
+/// A staging directory's name, of this run's own.
+priv fn new_stage() -> str needs { std.sys.Clock } {
+    "${ic.sandbox.live_apply.update_decide.STAGE_PREFIX}${ic.util.now_ms()}"
+}
+
+priv fn container_mounts(container: str) -> Vec<str> needs { ic.docker.Cli } {
+    let said = ic.docker.inspect(container, "{{range .Mounts}}{{.Destination}}\n{{end}}") ?? ""
+    [line.trim() for line in said.lines() if line.trim().len() > 0]
+}
+
+priv fn container_labels(container: str) -> Vec<(str, str)> needs { ic.docker.Cli } {
+    let labels: Vec<(str, str)> = []
+    let .Some(value) = ic.json.parse(ic.docker.inspect(container, "{{json .Config.Labels}}") ?? "") else { return labels }
+    for one in ic.json.members(value, "") {
+        if one.1.as_str() is .Some(said) { ic.sandbox.live_apply.decide.put(mut labels, one.0, said) }
+    }
+    labels
+}
+
+/// The first of `roots` whose directory leads elsewhere (a link into a volume): it would be replaced there, not in the
+/// container.
+priv fn led_elsewhere(container: str, roots: Vec<str>) -> Option<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let probe = r#"for p; do d="$(dirname "$p")"; [ "$(realpath -m "$d")" = "$d" ] || echo "$p"; done; true"#
+    let args = exec_args(container, false, ["sh", "-c", probe, "sh"])
+    args.append_cloned(roots)
+    let .Some(said) = ic.docker.try_capture(args) else {
+        fail ic.Fail { said: "the sandbox did not answer a command run in it" }
+    }
+    for line in said.lines() { if line.trim().len() > 0 { return .Some(line.trim()) } }
+    .None
+}
+
+/// Prints an archive of the paths it is given that the image has.
+const PACK: str = r#"cd / && for p; do if [ -e "$p" ] || [ -L "$p" ]; then printf '%s\0' "${p#/}"; fi; done | tar -c -f - --null -T - --numeric-owner --xattrs --xattrs-include='*'"#
+
+/// Streams `roots` out of `image` into `stage` inside `container`: tar in a throwaway container of the image (no
+/// network, as root), untarred by GNU tar inside the sandbox as root, owners, modes, extended attributes and hard links
+/// kept. A path the image lacks is left out, and the switch-over then removes it.
+priv fn stage_paths(container: str, image: str, stage: str, roots: Vec<str>, log: ic.logfile.Log)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    clear_stages(container, ic.sandbox.live_apply.update_decide.STAGE_PREFIX)
+    if !ic.docker.ok(exec_args(container, false, ["mkdir", "-p", "$stage"])) {
+        fail ic.Fail { said: "could not make $stage inside the sandbox" }
+    }
+    errdefer unstage(container, stage)
+    let args: Vec<str> = [
+        "run", "--rm", "--pull=never", "--network", "none", "--user", "0", "--entrypoint", "sh", "$image", "-c",
+        PACK.clone(), "sh",
+    ]
+    args.append_cloned(roots)
+    let begun = std.sys.Clock.now()
+    let source = try { bounded.Programs.start(ic.docker.command(args), bounded.Streams {})? } catch {
+        e => fail ic.Fail { said: "could not run docker: ${e.reason()}" },
+    }
+    defer bounded.Programs.finish(move source)
+    let sink = unpacking(container, stage)?
+    defer bounded.Programs.finish(move sink)
+    let said: Vec<u8> = []
+    let packed = false
+    while true {
+        match bounded.Programs.next(mut source, TO_ITS_END) {
+            // One that stopped reading ends the copy: its own words, below, say why.
+            .Out { bytes } => if !bounded.Programs.write(mut sink, bytes) { break },
+            .Err { bytes } => keep(mut said, bytes),
+            .Quiet => (),
+            .Exited { code } => { packed = code == .Some(0); break },
+        }
+    }
+    let unpacked = end_of(mut sink, [])
+    let (said_out, said_in) = (std.text.from_utf8_lossy(said).trim(), unpacked.said.trim())
+    log.section("live update: staging the new paths")
+    log.line("${(std.sys.Clock.now() - begun) / 1_000_000_000} s; out of the image: $said_out; into the sandbox: $said_in")
+    if packed && unpacked.ok { return }
+    let words = [one.clone() for one in [said_out, said_in] if one.len() > 0]
+    fail ic.Fail { said: if words.is_empty() { "docker stopped and said nothing" } else { std.text.join(words, " / ") } }
+}
+
+/// Whether the release changes what the container starts with: netd's binary (what it runs, `/proc/<netd>/exe`, which
+/// reads the running copy even once its file was replaced) or the entrypoint script, when either lies under a path the
+/// update replaces. The daemon alone is restarted otherwise.
+priv fn restart_needed(container: str, stage: str, new: ic.sandbox.live_apply.decide.Image, roots: Vec<str>) -> Restart
+    needs { ic.docker.Cli } fails { ic.Fail }
+{
+    let probe = r#"netd="$(pgrep -o -x intentic-netd || true)"; [ -z "$netd" ] || echo "$netd $(readlink "/proc/$netd/exe" | sed 's/ (deleted)$//')""#
+    let .Some(said) = exec_text(container, probe) else {
+        fail ic.Fail { said: "the sandbox did not answer a command run in it" }
+    }
+    let .Ok(netd) = try said.trim().split_once(" ") else {
+        return .Container { why: "netd does not run in it, so the daemon cannot be restarted alone" }
+    }
+    let exe = netd.after.clone()
+    if changes(container, stage, roots, "/proc/${netd.before}/exe", exe) {
+        return .Container { why: "the release changes netd ($exe), which runs the container" }
+    }
+    let entrypoint = ic.json.text(new.config, "/Entrypoint/0") ?? ""
+    if entrypoint.starts_with("/") && changes(container, stage, roots, entrypoint, entrypoint) {
+        return .Container { why: "the release changes the entrypoint ($entrypoint), which only a start runs" }
+    }
+    .Daemon
+}
+
+/// Whether `path` is one the update replaces, and its staged copy is not what runs as `running`.
+priv fn changes(container: str, stage: str, roots: Vec<str>, running: str, path: str) -> bool needs { ic.docker.Cli } {
+    roots.any({ root => path == root || path.starts_with("$root/") })
+        && !ic.docker.ok(exec_args(container, false, ["cmp", "-s", "$running", "$stage$path"]))
+}
+
+/// The facts the commit writes down.
+pub struct Commit {
+    slug: str
+    container: str
+    target: str
+    hash: Option<str>
+    base_id: Option<str>
+    /// When the update's swap record began: the marker names it, so the watch can tell this update's marker from an
+    /// earlier one.
+    at: u64
+}
+
+/// The marker's JSON (sandbox-contract LiveUpdateSchema).
+fn marker_json(ready: Ready, commit: Commit, state: str) -> str {
+    let moved: Vec<(str, std.json.Value)> = [(one.0.clone(), ic.json.str(one.1)) for one in ready.plan.moved]
+    let was: Vec<(str, std.json.Value)> = [(one.0.clone(), ic.json.maybe(one.1)) for one in ready.plan.was]
+    jsonx.encode(ic.json.object([
+        ("format", ic.json.num(1)),
+        ("state", ic.json.str(state)),
+        ("at", ic.json.num(commit.at)),
+        ("image", ic.json.str(commit.target)),
+        ("imageId", ic.json.str(ready.new_id)),
+        ("from", ic.json.str(ready.running_id)),
+        ("created", ic.json.str(ready.created_id)),
+        ("baseId", ic.json.maybe(commit.base_id)),
+        ("hash", ic.json.maybe(commit.hash)),
+        ("restart", ic.json.str(ready.restart.word())),
+        ("env", ic.json.object(move moved)),
+        ("was", ic.json.object(move was)),
+    ]))
+}
+
+/// Runs a switch-over script. Answers what it printed, and when it did not get to its end how far it got and what it
+/// said.
+priv fn switch_over(container: str, script: str, log: ic.logfile.Log) -> (str, Option<str>)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    log.section("live update: switch-over script")
+    log.line(script)
+    let mark = ic.sandbox.live_apply.update_decide.MARK
+    let (said, complaint) = try { run_script(container, script, mark, log)? } catch { e => return ("", .Some(e.said)) }
+    let .Some(why) = complaint else { return (said, .None) }
+    let reached = ic.sandbox.live_apply.commit.last_mark(said, mark) ?? "before the first step"
+    (said, .Some("it stopped at \"$reached\": ${why.trim()}"))
+}
+
+priv fn signal(container: str, signal: str, pid: u64) needs { ic.docker.Cli } {
+    ic.docker.quiet(exec_args(container, false, ["kill", "$signal", "$pid"]))
+}
+
+/// The daemon netd runs now, by pid.
+priv fn daemon_pid(container: str) -> Option<u64> needs { ic.docker.Cli } {
+    ic.util.number(exec_text(container, "${ic.sandbox.live_apply.update_decide.DAEMON_PID}; echo \"$$node\"")?.trim())
+}
+
+/// Starts the release now in place: the daemon frozen at `frozen` killed for netd to start again, or the container
+/// restarted.
+priv fn restart(container: str, how: Restart, frozen: Option<u64>, log: ic.logfile.Log)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    match how {
+        .Daemon => {
+            log.section("live update: restarting the daemon under netd")
+            if frozen is .Some(pid) {
+                signal(container, "-KILL", pid)
+            } else {
+                log.line("no daemon was running: netd starts the new one by itself")
+            }
+        },
+        .Container { why } => {
+            log.section("live update: restarting the container ($why)")
+            // Thawed, so it stops the orderly way when docker asks netd to stop.
+            if frozen is .Some(pid) { signal(container, "-CONT", pid) }
+            ic.docker.quiet(["restart", "-t", "30", "$container"])
+        },
+    }
+}
+
+/// Waits for the daemon the restart started: a new one (not `frozen`), then answering and ready as a swap's new
+/// container must be. A failure says why it did not come up.
+priv fn wait_up(container: str, how: Restart, frozen: Option<u64>, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    if how is .Daemon {
+        let begun = std.sys.Clock.now()
+        // allow(product-polling): netd starts the daemon again on its own clock (a second's backoff, held while the
+        // sandbox stalls on memory) and says so to nobody; asked once a second, for DAEMON_START at most.
+        while true {
+            let pid = daemon_pid(container)
+            if pid is .Some(_) && pid != frozen { break }
+            if std.sys.Clock.now() - begun > DAEMON_START.ns.to_u64() {
+                fail ic.Fail { said: "netd did not start the daemon again within ${ic.util.seconds(DAEMON_START)} s" }
+            }
+            std.sys.Clock.sleep(std.time.seconds(1))
+        }
+    }
+    let answered = ic.health.wait_answering(container, log, "")?
+    ic.health.wait_ready(container, answered)?
+}
+
+/// Puts the build the container ran before back, the same way the new one went in (staged, then switched while the
+/// daemon is frozen), with the marker and the applied record as they were, and restarts onto it.
+priv fn put_back(ready: Ready, commit: Commit, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let container = commit.container.clone()
+    let stage = new_stage()
+    stage_paths(container, ready.running_id, stage, ready.plan.roots, log)?
+    let before: Option<str> = if ready.previous_marker is .Some(text) { .Some(text.trim()) } else { .None }
+    let script = ic.sandbox.live_apply.update_decide.switch_script(
+        stage,
+        ready.plan.roots,
+        marker_json(ready, commit, "switching"),
+        before,
+    )
+    let (said, stopped) = switch_over(container, script, log)
+    if stopped is .Some(why) { fail ic.Fail { said: why } }
+    if ready.previous_applied is .Some(applied) {
+        let _ = (try ic.sandbox.live_apply.applied.write(commit.slug, applied)).is_ok()
+    } else {
+        ic.sandbox.live_apply.applied.forget(commit.slug)
+    }
+    let frozen = ic.sandbox.live_apply.update_decide.frozen_daemon(said)
+    restart(container, ready.restart, frozen, log)
+    try { wait_up(container, ready.restart, frozen, log)? } catch {
+        e => fail ic.Fail {
+            said: "the previous release's files are back, but its daemon does not come up either: ${e.said}",
+        },
+    }
+}
+
+/// Puts the staged release in place and restarts onto it, then waits for it. Every way out leaves the container on a
+/// whole release: the new one, or the previous one put back ([[Untaken.Restored]]), unless putting it back failed too.
+pub fn carry_out(ready: Ready, commit: Commit, log: ic.logfile.Log)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Untaken }
+{
+    let container = commit.container.clone()
+    ic.ui.Screen.stage(.Swap, "putting the new release's files in place…")
+    let script = ic.sandbox.live_apply.update_decide.switch_script(
+        ready.stage,
+        ready.plan.roots,
+        marker_json(ready, commit, "switching"),
+        .Some(marker_json(ready, commit, "done")),
+    )
+    let (said, stopped) = switch_over(container, script, log)
+    let frozen = ic.sandbox.live_apply.update_decide.frozen_daemon(said)
+    if stopped is .Some(why) {
+        ic.ui.Screen.warn("putting the new files in place stopped ($why); putting the previous release's back…")
+        if (try put_back(ready, commit, log)) is .Err(back) {
+            // The script froze the daemon and nothing has restarted it: one that runs again can still be reached.
+            if frozen is .Some(pid) { signal(container, "-CONT", pid) }
+            fail .Broken { why: "$why; and going back: ${back.said}" }
+        }
+        fail .Restored { why: "putting its files in place failed: $why" }
+    }
+    let applied = ic.sandbox.live_apply.applied.Applied {
+        container: (ic.docker.inspect(container, "{{.Id}}") ?? "").trim(),
+        image: commit.target.clone(),
+        image_id: ready.new_id.clone(),
+        hash: commit.hash.clone(),
+        from_image: .Some(ready.created_id.clone()),
+        base_id: commit.base_id.clone(),
+        at: ic.util.now_ms(),
+    }
+    if (try ic.sandbox.live_apply.applied.write(commit.slug, applied)) is .Err(e) {
+        ic.ui.Screen.warn(
+            "the new release is in place, but ic could not note it (${e.said}): until the sandbox is next recreated, ic may read it as running the release before.",
+        )
+    }
+    ic.ui.Screen.stage(.Swap, match ready.restart {
+        .Daemon => "restarting the sandbox's daemon onto the new release…",
+        .Container { why } => "restarting the sandbox's container onto the new release: $why…",
+    })
+    restart(container, ready.restart, frozen, log)
+    ic.ui.Screen.stage(.Swap, "waiting for the sandbox daemon to come up…")
+    let .Err(down) = try wait_up(container, ready.restart, frozen, log) else { return }
+    log.section("container logs ($container)")
+    ic.docker.logs_into(container, "500", log)
+    ic.ui.Screen.warn("the new release did not come up; putting the previous release's files back…")
+    if (try put_back(ready, commit, log)) is .Err(back) {
+        fail .Broken { why: "${down.said}; and going back: ${back.said}" }
+    }
+    fail .Restored { why: down.said }
+}
+
+/// `container`'s environment (NUL-separated `NAME=VALUE`) with the values a finished live update moved in place of the
+/// ones it was created with ([[ic.sandbox.live_apply.update_decide.believed_moves]]), for what renders the sandbox's run
+/// line from it.
+pub fn with_moved_env(container: str, env: [u8]) -> Vec<u8> needs { ic.docker.Cli, std.sys.Fs } {
+    let entries = entries_of(env)
+    let moved = ic.sandbox.live_apply.update_decide.believed_moves((try read_marker(container)).ok() ?? .None, entries)
+    if moved.is_empty() { return env.to_vec() }
+    let out: Vec<u8> = []
+    for entry in entries {
+        if (try entry.split_once("=")) is .Ok(pair) && moved.any({ one => one.0 == pair.before }) { continue }
+        out.push_bytes(std.bytes.of_str(entry))
+        out.push(0)
+    }
+    for (name, value) in moved {
+        out.push_bytes(std.bytes.of_str("$name=$value"))
+        out.push(0)
+    }
+    out
+}
+
+/// The marker in `container`, read off its filesystem so that a stopped container answers too. Fails when it could not
+/// be told whether there is one.
+pub fn read_marker(container: str) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    ic.sandbox.copied.text(container, ic.sandbox.live_apply.update_decide.MARKER_PATH)?
+}
+
+/// A field of the marker, when it says something.
+priv fn field(marker: std.json.Value, key: str) -> Option<str> {
+    let said = ic.json.text(marker, "/$key")?
+    if said.len() > 0 { .Some(said) } else { .None }
+}
+
+/// Finishes an update whose switch-over finished and whose ic run was cut off before it restarted onto it
+/// ([[ic.sandbox.probation]]): the applied record written when it is missing, and the daemon restarted when it has not
+/// started since. Best-effort: the probation's own look judges the rest.
+pub fn finish_cut_off(slug: str, container: str, marker: std.json.Value)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    let image_id: Option<str> = field(marker, "imageId")
+    let noted = match (try ic.sandbox.live_apply.applied.of_container(slug, container)) {
+        .Ok(.Some(was)) => image_id is .Some(id) && was.image_id == id,
+        _ => false,
+    }
+    if !noted && image_id is .Some(id) && field(marker, "image") is .Some(image) {
+        let _ = (try ic.sandbox.live_apply.applied.write(slug, ic.sandbox.live_apply.applied.Applied {
+            container: (ic.docker.inspect(container, "{{.Id}}") ?? "").trim(),
+            image,
+            image_id: id.clone(),
+            hash: field(marker, "hash"),
+            from_image: field(marker, "created"),
+            base_id: field(marker, "baseId"),
+            at: ic.util.now_ms(),
+        })).is_ok()
+    }
+    let at = ic.json.count(marker, "/at") ?? 0
+    if ic.sandbox.probation.daemon_started(container) is .Some(started) && started >= at { return }
+    if ic.json.text(marker, "/restart") == .Some("container") {
+        ic.docker.quiet(["restart", "-t", "30", "$container"])
+    } else if daemon_pid(container) is .Some(pid) {
+        signal(container, "-CONT", pid)
+        signal(container, "-KILL", pid)
+    }
+}

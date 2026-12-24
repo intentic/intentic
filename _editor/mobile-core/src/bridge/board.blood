@@ -1,0 +1,244 @@
+/// The board: one agent as its card draws it, and what the card says.
+namespace mobile.bridge
+
+/// One agent on the board, as its card draws it.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct BoardCard {
+    pub id: str
+    /// Absent until a turn has named it.
+    pub title: Option<str> = .None
+    pub lane: BoardLane
+    /// The daemon's own status word (working, awaiting, idle, failed, ...).
+    pub status: str
+    /// A turn is running and doing something.
+    pub working: bool
+    /// It did something since it was last opened.
+    pub unread: bool
+    pub model: Option<str> = .None
+    /// What a running turn is on: the last tool and its target, or the checklist item.
+    pub activity: Option<str> = .None
+    /// The sentence the last turn failed on.
+    pub failure: Option<str> = .None
+    /// When it last did something, epoch milliseconds.
+    pub updated_at: f64
+    /// The agent that started it, for a subagent: the board nests it there.
+    pub parent: Option<str> = .None
+    pub checklist_done: Option<u32> = .None
+    pub checklist_total: Option<u32> = .None
+    // What the web's phone card draws, and what its long press may offer.
+    /// The word its corner says (the web's standing chip, `agentStatus-chips.ts`); absent when its resting glyph,
+    /// read off `status`, speaks instead.
+    pub standing: Option<Standing> = .None
+    /// The standing is its family's: children calling the reader through this card (`calls` on each), this many.
+    /// Above one the corner counts them; at one it is that child's own word.
+    pub family_calls: u32
+    /// What kind of failure its last turn ended on, when the sandbox coded it: the app says the kind's line, unless
+    /// `failure_own`.
+    pub failure_kind: Option<FailureKind> = .None
+    /// `failure` is the sandbox's own sentence, to show as it is.
+    pub failure_own: bool
+    /// A land that broke: which kind of failure it was, never git's words for it.
+    pub land_failure: Option<LandFailed> = .None
+    /// The sandbox's own sentence for it, where `land_failure` is `Said`.
+    pub land_said: Option<str> = .None
+    /// The progress ring around its tile.
+    pub ring: Ring
+    /// When its running turn started, epoch milliseconds: the live elapsed clock counts from it.
+    pub started_at: Option<f64> = .None
+    /// When its model last answered, epoch milliseconds: what a resting card's age counts from.
+    pub answered_at: f64
+    /// Its worktree branch (`agent/<id>`), whose bare name is the session's name.
+    pub branch: Option<str> = .None
+    /// The provider session behind its last turn, which the filter finds it by.
+    pub session_id: Option<str> = .None
+    /// Who answers for it (an email); absent until somebody claims it.
+    pub owner: Option<str> = .None
+    pub auto_approve: Option<AutoApproveMark> = .None
+    /// The card this one rides under in its tray, for a child the board folds; absent for a card of its own. A host
+    /// card's `lane` is already the one its family asks for.
+    pub host: Option<str> = .None
+    /// A child in a tray that calls the reader through its host.
+    pub calls: bool
+    /// Filed away: drawn only in the archive, its age counted from `archived_at` (epoch milliseconds).
+    pub archived: bool
+    pub archived_at: Option<f64> = .None
+    /// What its long press and swipe may offer, by the web's rules (`cardMenu.ts`, `cardSwipe.ts`).
+    pub can_archive: bool
+    /// The Finished lane's Clear takes it.
+    pub clearable: bool
+    /// A workflow run or a subagent below it is at work: Stop all is offered.
+    pub family_going: bool
+    /// Waiting on outside conditions it watches: Stop watching is offered.
+    pub watching: bool
+    /// Marks people left on it, in the order they were first used.
+    pub reactions: Vec<CardReaction>
+    /// The tool a running turn is in (Edit, Bash, Read, Grep, ...), which picks the clock's icon (`activityIcon`);
+    /// absent while it is on a checklist line with no tool.
+    pub tool: Option<str> = .None
+    // Every field from here on is optional, so a card the app builds itself (a preview, a test) need not name them.
+    /// What it waits on the reader for, compact enough to answer on the card: the ask its corner names (a plan, a
+    /// question, a permission). Absent while nothing of those waits, and from the moment it is answered here.
+    pub ask: Option<BoardAsk> = .None
+    /// Everything it has written, measured from where it started: files, lines added, lines removed.
+    pub diff_files: Option<u32> = .None
+    pub diff_insertions: Option<u32> = .None
+    pub diff_deletions: Option<u32> = .None
+    /// A conversation this phone just started that the roster does not hold yet: when it was sent, epoch milliseconds.
+    /// The card stands in, titled from its first words, until the roster's own replaces it.
+    pub started_here: Option<f64> = .None
+    /// The effort its last turn ran at, as the sandbox says it (`high`); absent when it named none.
+    pub effort: Option<str> = .None
+}
+
+/// The board's three lanes, as the web board draws them (`agent-lanes.ts`).
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum BoardLane {
+    Attention
+    Active
+    Finished
+}
+
+/// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the
+/// whole of it with [`Request::PendingAsks`].
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct BoardAsk {
+    /// `Plan`, `Question` or `Permission`.
+    pub kind: CardRowKind
+    /// What an answer names ([`CardAnswer`]).
+    pub request_id: str
+    /// What it asks, in a line: the question, the plan's title, what the permission would do.
+    pub title: str
+    /// A single-select question's choices, the first three.
+    pub options: Vec<CardOption>
+    /// The card can answer it in place: one single-select question of at most three short choices.
+    pub inline: bool
+    /// A plan's first three steps, as plain lines, each `code` run kept in its backticks.
+    pub steps: Vec<str>
+    /// A permission's command, whole.
+    pub program: Option<str> = .None
+    /// What a permission's "always" allows, in the card's words; absent until its whole card has been read.
+    pub always_label: Option<str> = .None
+}
+
+/// The word a card's corner says, in the web's precedence: why it needs the reader, else that it goes by itself
+/// later, else that it has news. The app says each in the reader's language.
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum Standing {
+    /// A spent usage limit (muted: nothing is wrong).
+    Limit
+    /// Held for memory.
+    Held
+    ApprovalNeeded
+    SetupNeeded
+    NeedsYou
+    ReleaseNeeded
+    Question
+    Permission
+    LandConflict
+    /// A land only the reader's own uncommitted edits block.
+    Edits
+    /// Its last turn said it left work undone: nothing waits for an answer.
+    LeftOpen
+    CouldntLand
+    /// A command it left waits at a prompt.
+    NeedsInput
+    /// A coded failure: the corner names its kind (`failure_kind`).
+    Failure
+    Error
+    Interrupted
+    Stopping
+    Stopped
+    /// Parked on a hand-off no flag names (a browser or terminal one).
+    WaitingOn
+    /// Messages booked for later (muted).
+    Scheduled
+    /// Never opened, with activity.
+    New
+    /// Opened, then worked on since.
+    Updated
+}
+
+/// Why a land broke (`AgentSummary.landFailure`), each said in the reader's language.
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum LandFailed {
+    /// Its copy of the workspace lost its link to the workspace's history.
+    LostLink
+    /// The sandbox's git process stopped: landing again goes through.
+    ProcessStopped
+    TooManyPaths
+    OutputLimit
+    /// The repository's own git storage is damaged; the sandbox repairs it by itself.
+    RepoCorrupt
+    /// Git refused it for any other reason.
+    GitRefused
+    /// A sentence of the sandbox's own (`land_said`).
+    Said
+}
+
+/// What kind of failure a turn ended on (sandbox-contract `policy/failure-codes.ts`).
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum FailureKind {
+    Access
+    SignedOut
+    Key
+    Outage
+    Model
+    Settings
+    ContextFull
+    Update
+    Flagged
+    Limit
+    Privacy
+    Held
+    CutShort
+    Command
+    Advisory
+}
+
+/// The ring around a card's tile (`agentStatus-lanes.ts` `tileRim`): one segment per checklist item (one for a
+/// session that kept none), `filled` done, `active` in hand, in the info ink while it `asking`; `seal` the bead at
+/// 12 o'clock, closed once the card is finished.
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show, std.Default)
+pub struct Ring {
+    pub segments: u32
+    pub filled: u32
+    pub active: u32
+    pub asking: bool
+    pub seal: RingSeal
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show, std.Default)
+pub enum RingSeal {
+    @std.Default(default) Open
+    Active
+    Closed
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum AutoApproveMark {
+    /// Marked itself.
+    Own
+    /// Follows the conversation that started it.
+    Inherited
+}
+
+/// One emoji people left on a card.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct CardReaction {
+    pub emoji: str
+    pub count: u32
+    /// The signed-in person is among them.
+    pub mine: bool
+}
+
+/// A match the daemon's search found (`Request::SearchAgents`): the card's id, and the line that matched with who
+/// said it, absent when the title was the match.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct AgentHit {
+    pub id: str
+    pub snippet: Option<str> = .None
+    /// The person said the snippet (else the agent did).
+    pub by_user: bool
+}

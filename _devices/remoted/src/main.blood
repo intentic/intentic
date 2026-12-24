@@ -1,0 +1,213 @@
+/// The command line: `intentic-remoted run --config <file> [--control <endpoint> | --parent-stdin] [--sandbox-url <url>
+/// --device <name>]`, `intentic-remoted version`, `intentic-remoted control-protocol`, and on Windows `service …` and
+/// `desktop-helper` (the lock screen and admin prompts service, `remoted.service`).
+namespace remoted
+
+/// What every command may use.
+bundle Outside = {
+    awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, Build, file_watch.Native, reactor.Native,
+    terminals.Native, std.tasks.Tasks, Computer,
+}
+
+bundle Computer = {
+    std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals,
+    std.sys.Stdio, std.sys.TlsRoots, std.sys.Unix,
+}
+
+/// The C behind a Linux computer's sound and cameras, and behind a Windows one's.
+bundle LinuxSenses = { cast.opus.Native, audio.pulse.Native, camera.v4l.Native }
+bundle WindowsSenses = { cast.opus.Native, cast.win.native.Native, camera.media_foundation.Native }
+
+/// The C behind a Windows computer's screens, beside what it hears with, and behind a Linux one's.
+bundle WindowsScreens = { cast.nvenc.Native, cast.openh264.Native }
+bundle LinuxScreens = {
+    cast.nvenc.Native, cast.openh264.Native, cast.vaapi.Native, cast.x11.Native, media.desk.Native, media.wayland.bus.Native,
+    media.wayland.pipewire.Native, std.sys.Dns,
+}
+
+/// Threads start terminals with the environment as it was when remoted started: the system's own is not theirs to read. What
+/// calls one system's C is reached on that system alone: the others' programs are linked without it.
+pub fn main() -> u8 needs { Computer } {
+    let args: Vec<str> = std.os.args()
+    if std.os.target() is .Windows {
+        provide { service.windows.Native } {
+            // The mode a child inherits: shim/start_windows.c says why it has to be put back.
+            service.windows.Native.restore_error_mode()
+            provide {
+                awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, Build, file_watch.Native, reactor.Native,
+                terminals.Native, std.sys.Env.Snapshot, std.tasks.PoolTasks, std.sys.Poll.Live, cast.opus.Native, cast.win.native.Native,
+                camera.media_foundation.Native, cast.nvenc.Native, cast.openh264.Native, std.os.Libc,
+            } {
+                // Not returned from `main`, whose exit status is one byte: a command's code has 32 bits.
+                service.windows.Native.exit(on_windows(args, std.os.cpu_count()))
+            }
+        }
+    }
+    provide {
+        awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, Build, file_watch.Native, reactor.Native,
+        terminals.Native, std.sys.Env.Snapshot, std.tasks.PoolTasks, std.sys.Poll.Live,
+    } {
+        let code: u32 = if std.os.target() is .Linux {
+            provide {
+                cast.opus.Native, audio.pulse.Native, camera.v4l.Native, cast.nvenc.Native, cast.openh264.Native, cast.vaapi.Native,
+                cast.x11.Native, media.desk.Native, media.wayland.bus.Native, media.wayland.pipewire.Native, std.sys.Dns.Live, std.os.Libc,
+            } { on_linux(args, std.os.cpu_count()) }
+        } else {
+            on_unlisted(args)
+        }
+        (code & 0xff).to_u8()
+    }
+}
+
+priv fn on_windows(args: [str], cores: u64) -> u32 needs { Outside, WindowsSenses, WindowsScreens, service.windows.Native } {
+    match first(args) {
+        // What a command prints is for whoever asked: `admin-run`'s stderr is the command's own.
+        "service" => return provide { log.Stderr(log.Filter.silent()) } { service.windows.cli(args[1..]) },
+        "desktop-helper" => return provide { log.Stderr(log.Filter.of_environment()) } { service.windows.screen_helper() },
+        _ => {},
+    }
+    let asked: command.Args = match begin(args) { .Over(code) => return code, .Run(asked) => asked }
+    let kept: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    let code: u32 = provide { log.Both(log.Filter.of_environment(), kept, asked.control is .Some(_)) } {
+        cast.win.native.start()
+        provide { cast.opus.Encoder, cast.win.native.Sound, cast.win.native.Windows, camera.media_foundation.Shim } {
+            provide { audio.wasapi.Wasapi, camera.media_foundation.MediaFoundation } {
+                with_monitors(asked, kept, media.windows.Settings.of_environment(cores))
+            }
+        }
+    }
+    std.sync.Shared.release_mutex(move kept)
+    code
+}
+
+/// The monitors of a Windows computer, shown by this process and by the lock screen's helper.
+priv fn with_monitors(args: command.Args, kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>, settings: media.windows.Settings) -> u32
+    needs {
+        Outside, Senses, WindowsScreens, cast.win.native.Native, cast.win.displays.Displays, cast.win.session.Desk, cast.win.words.Words,
+        cast.win.placeholder.Painter, cast.win.sound.Wasapi, service.windows.Native, std.Log,
+    } {
+    provide {
+        cast.win.native.Gpus, cast.win.native.Duplicating, cast.win.native.Shots, cast.win.native.Mf, cast.win.native.Keys(false),
+        cast.win.native.Board, cast.nvenc.Driver.Live, cast.win.select.Tested.Kept, service.windows.HelperWire,
+    } {
+        provide { cast.win.helper.Helper.Linked } { provide { media.windows.Windows(settings) } { run(args, kept) } }
+    }
+}
+
+/// A Linux computer has a command more: it tests one of the screens' encoders in a process of its own.
+priv fn on_linux(args: [str], cores: u64) -> u32 needs { Outside, LinuxSenses, LinuxScreens } {
+    if first(args) == "encoder-probe" {
+        return provide { log.Stderr(log.Filter.of_environment()), cast.encoder.Encoders.Nothing, cast.vaapi.Libva.Live, cast.nvenc.Driver.Live } {
+            provide { cast.vaapi.Encoder(cast.vaapi.Settings.of_environment()), cast.nvenc.Encoder(cast.nvenc.Settings.of_environment()) } {
+                print("${media.probe.answer(args[1..])}\n")
+            }
+        }
+    }
+    let asked: command.Args = match begin_on_unix(args) { .Over(code) => return code, .Run(asked) => asked }
+    let kept: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    let code: u32 = provide { log.Both(log.Filter.of_environment(), kept, asked.control is .Some(_)) } {
+        provide { cast.opus.Encoder, audio.pulse.Pulse(""), camera.v4l.Kernel } {
+            provide { camera.v4l.V4l } { with_screens(asked, kept, media.linux.Settings.of_environment(cores)) }
+        }
+    }
+    std.sync.Shared.release_mutex(move kept)
+    code
+}
+
+/// The encoders are asked for in turn: each layer passes on what is not its own.
+priv fn with_screens(args: command.Args, kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>, settings: media.linux.Settings) -> u32
+    needs { Outside, Senses, LinuxScreens, std.Log } {
+    provide { cast.encoder.Encoders.Nothing, cast.vaapi.Libva.Live, cast.nvenc.Driver.Live } {
+        provide { cast.openh264.Encoder } {
+            provide { cast.vaapi.Encoder(cast.vaapi.Settings.of_environment()) } {
+                provide { cast.nvenc.Encoder(cast.nvenc.Settings.of_environment()) } {
+                    let token_file: Option<str> = media.linux.token_file()
+                    provide { media.wayland.Portal(token_file) } { provide { media.linux.Linux(settings) } { run(args, kept) } }
+                }
+            }
+        }
+    }
+}
+
+/// On a system whose screens remoted does not show, and that it hears and sees nothing of.
+priv fn on_unlisted(args: [str]) -> u32 needs { Outside } {
+    let asked: command.Args = match begin_on_unix(args) { .Over(code) => return code, .Run(asked) => asked }
+    let kept: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    let system: str = if std.os.target() is .MacOs { "macos" } else { "this system" }
+    let code: u32 = provide {
+        log.Both(log.Filter.of_environment(), kept, asked.control is .Some(_)), audio.NoCoder, audio.Unsupported, camera.Unsupported,
+        media.Unsupported(system),
+    } { run(asked, kept) }
+    std.sync.Shared.release_mutex(move kept)
+    code
+}
+
+priv fn begin_on_unix(args: [str]) -> Begun needs { Outside } {
+    match first(args) {
+        "service" => .Over(service.not_here(args[1..])),
+        "desktop-helper" => {
+            std.sys.Stdio.eprintln("intentic-remoted: desktop-helper is Windows' only")
+            .Over(2)
+        },
+        _ => begin(args),
+    }
+}
+
+priv fn first(args: [str]) -> str { if args.is_empty() { "help" } else { args[0].clone() } }
+
+/// What a command line comes to on every system.
+priv enum Begun {
+    /// The exit code: all it asked for is done.
+    Over(u32)
+    /// remoted is to serve. With `--control` each record of its log also goes to the agent that adopted it, which keeps
+    /// remoted's lines in its own.
+    Run(command.Args)
+}
+
+priv fn begin(args: [str]) -> Begun needs { Outside } {
+    match first(args) {
+        "version" | "--version" => .Over(print("${VERSION}\n")),
+        // Asked by the agent before it starts this binary with --control: one from before has no such word and exits 2.
+        "control-protocol" => .Over(print("${control.spoken()}\n")),
+        "help" | "--help" | "-h" => .Over(print(command.USAGE)),
+        _ => try { .Run(command.parse(args)?) } catch {
+            command.Unclear { why } => {
+                std.sys.Stdio.eprintln("intentic-remoted: $why\n\n${command.USAGE}")
+                .Over(2)
+            },
+        },
+    }
+}
+
+priv fn print(text: str) -> u32 needs { std.sys.Stdio } {
+    let _ = (try std.sys.Stdio.write_out(std.bytes.of_str(text))).is_ok()
+    0
+}
+
+/// What it hears and sees with.
+bundle Senses = { audio.Sounds, cast.audio.Opus, camera.Cameras }
+
+priv fn run(args: command.Args, kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>) -> u32 needs { Outside, Senses, media.Platform, std.Log } {
+    // One remoted per environment: the lock beside the configuration, held until the process ends.
+    let held: Vec<claim.Claim> = []
+    if args.control is .Some(endpoint) {
+        try { held.push(claim.claim(claim.folder_of(args.config), endpoint, VERSION, claim.LOCK_PATIENCE)?) } catch {
+            claim.Unclaimed { said } => {
+                std.sys.Stdio.eprintln("intentic-remoted: $said")
+                return let_go(move held, 3)
+            },
+        }
+    }
+    let first: config.Config = try { config.read(args.config, args.named)? } catch {
+        config.Bad { said } => {
+            std.sys.Stdio.eprintln("intentic-remoted: ${args.config}: $said")
+            return let_go(move held, 2)
+        },
+    }
+    provide { media.Keys } { serve.run(args, move first, kept, move held).to_u32() }
+}
+
+priv fn let_go(move held: Vec<claim.Claim>, code: u32) -> u32 needs { std.sys.Fs } {
+    for one in move held { one.release() }
+    code
+}

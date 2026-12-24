@@ -1,0 +1,130 @@
+namespace ic.sandbox.device_move
+
+/// The port the source says that it listens on for the relay, once it does.
+priv fn announced() -> Option<str> needs { std.sys.Stdio.CaptureControl } {
+    for line in (std.sys.Stdio.Capture.stdout_text() ?? "").lines() {
+        let .Ok(step) = try line.split_once("intentic-move: ") else { continue }
+        let said = ic.json.parse(step.after) ?? continue
+        if ic.json.text(said, "/step") == .Some("listening") { return .Some("${ic.json.count(said, "/port") ?? 0}") }
+    }
+    .None
+}
+
+/// The daemon's part of a relayed move: it connects the port the source announces with the target's, and carries what
+/// comes from either to the other, until `most` bytes went to the target.
+priv fn carry_between(target: u16, most: u64) needs { std.sys.Clock, std.sys.Net, std.sys.Stdio.CaptureControl } {
+    let until = std.sys.Clock.now() + ns(std.time.seconds(20))
+    let port: Option<str> = .None
+    while port is .None && std.sys.Clock.now() < until {
+        port = announced()
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    let .Some(there) = port else { return }
+    let .Some(near) = stranger("127.0.0.1:$there", []) else { return }
+    defer std.sys.Net.close_quiet(move near)
+    let .Some(far) = stranger("127.0.0.1:$target", []) else { return }
+    defer std.sys.Net.close_quiet(move far)
+    if (try std.sys.Net.set_nonblocking(near, true)).is_err() || (try std.sys.Net.set_nonblocking(far, true)).is_err() { return }
+    let left = most
+    while left > 0 && std.sys.Clock.now() < until {
+        let out = carried(near, far, left)
+        let back = carried(far, near, 65536)
+        if out is .None || back is .None { return }
+        left -= out ?? 0
+        if out == .Some(0) && back == .Some(0) { std.sys.Clock.sleep(std.time.millis(5)) }
+    }
+}
+
+/// How many bytes went from one to the other; `.None` when one of them is gone.
+priv fn carried(from: std.os.Fd, to: std.os.Fd, most: u64) -> Option<u64> needs { std.sys.Clock, std.sys.Net } {
+    let piece = std.bytes.Bytes.with_capacity(65536)
+    match (try std.sys.Net.recv_upto(from, mut piece, std.num.min(65536, most))) {
+        .Ok(0) => return .None,
+        .Ok(_) => (),
+        .Err(std.sys.IoError { kind: .WouldBlock, .. }) => return .Some(0),
+        .Err(_) => return .None,
+    }
+    let gone = 0u64
+    while gone < piece.len() {
+        match (try std.sys.Net.send_from(to, piece, gone)) {
+            .Ok(sent) => gone += sent,
+            .Err(std.sys.IoError { kind: .WouldBlock, .. }) => std.sys.Clock.sleep(std.time.millis(2)),
+            .Err(_) => return .None,
+        }
+    }
+    .Some(gone)
+}
+
+/// A move by the relay alone. Answers what the target heard and what the source says of it.
+fn relayed(most: u64) -> (str, str) needs { Crossing, std.sys.Stdio.CaptureControl } fails { ic.Fail } {
+    let keys = wire.make_keys()?
+    defer keys.wipe()
+    let door = try { door([])? } catch { e => fail ic.Fail.io(e) }
+    defer door.close()
+    let source = Source { vars: std.sys.Env.snapshot(), target: wire.encode_key(wire.public_half(keys)), relay: true }
+    let port = door.port
+    let word = Word { kind: .Ack, what: ic.fake.json(GO) }
+    scope {
+        let there = fork { source_end(source) }
+        let between = fork { carry_between(port, most) }
+        let heard = match move (try admit(door.listener, keys, "m1", word, QUICK)) {
+            .Ok(line) => {
+                let all = ""
+                let on = true
+                while on {
+                    match (try line.next()) {
+                        .Ok(record) => {
+                            on = !(record.kind is .End)
+                            if on { all.push(std.text.from_utf8_lossy(record.payload)) }
+                        },
+                        .Err(e) => { on = false; all.push(e.said) },
+                    }
+                }
+                line.close()
+                all
+            },
+            .Err(e) => e.said,
+        }
+        let said = std.tasks.Task.join_ok(move there)
+        std.tasks.Task.join_ok(move between)
+        (heard, said)
+    }
+}
+
+test "a relayed move arrives whole, and one whose relay is cut does not" {
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let (heard, said) = (at_home({ => try relayed(std.u64.MAX) })?)?
+        assert heard == r#"{"here":true}"#
+        assert said == "Ack $GO"
+    }
+    // Within the source's first record, and within its last.
+    for more in [10u64, 45] {
+        provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let (heard, _) = (at_home({ => try relayed(HELLO + more) })?)?
+            let part = "the stream from the other computer stopped "
+            assert ic.fake.part_of(heard, part) == part
+        }
+    }
+}
+
+/// How long the greeting of a source of the move `m1` is.
+const HELLO: u64 = wire.MAX_HELLO - wire.MAX_ID + 2
+
+test "a relay that never comes ends the search" {
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let keys = wire.make_keys()?
+        defer keys.wipe()
+        let peer = wire.decode_key(stranger_key()?).get()?
+        let opening = wire.open(keys, peer, "m1")?
+        defer opening.wipe()
+        let search = Search { relay: std.time.seconds(1), head_start: std.time.millis(100) }
+        let missed = match move (try reach(Ways { slug: "s", connect: [], relay: true }, opening, keys, "m1", search)) {
+            .Ok(line) => { line.close(); Unreached { why: "somebody answered", nobody: false, silent: false } },
+            .Err(e) => e.clone(),
+        }
+        // Whatever looks at every new port of a computer may have come by.
+        assert missed == Unreached { why: "", nobody: true, silent: true } || !missed.nobody
+        assert missed.why != "somebody answered"
+        assert announced() is .Some(_)
+    }
+}

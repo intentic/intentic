@@ -1,0 +1,27 @@
+/// A program waited for with a deadline is `std.sys.IoChild.wait_within`; this is what the callers count on.
+namespace remoted.child
+
+test "a program that exits is seen at once, and one that runs on is left at the deadline" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        let quick: std.sys.IoChild = std.sys.spawn_io(program("sh", ["-c", "exit 3"]), std.sys.SpawnOptions.piped())?
+        let first: u64 = std.sys.Clock.now()
+        let exited = try quick.wait_within(10_000_000_000)
+        let took: u64 = std.sys.Clock.now() - first
+        let _ = (try quick.close()).is_ok()
+        assert exited.ok() == .Some(Option.Some(std.sys.Exit.Code(3))) && took < 5_000_000_000
+        let slow: std.sys.IoChild = std.sys.spawn_io(program("sleep", ["30"]), std.sys.SpawnOptions.piped())?
+        let second: u64 = std.sys.Clock.now()
+        let left = try slow.wait_within(50_000_000)
+        // Still the caller's to end and to wait for.
+        slow.abort()
+        assert left.ok() == .Some(Option.None)
+        assert std.sys.Clock.now() - second < 10_000_000_000
+    }
+}
+
+fn program(name: str, args: Vec<str>) -> std.sys.Command {
+    let command: std.sys.Command = std.sys.command(name)
+    command.args = args.clone()
+    command
+}

@@ -1,0 +1,359 @@
+/// THE RECOVERY KIT.
+///
+/// Every key a backup needs lives in `~/.intentic/keys` and nowhere else: each sandbox's backup key (restic's password)
+/// and at-rest key, and the shared at-rest keys. A backup on a drive carries the at-rest key and the sandbox's
+/// definition sealed under its backup key, so the backup key is the one thing that cannot ride with it, and an OS
+/// reinstall takes it with the disk. `ic sandbox backup-kit` puts every one of them into one file, `ickit/1`, sealed
+/// under a passphrase the person types, to be kept off the computer being wiped and apart from the drive;
+/// `backup-kit-open` writes them back on the new one, never over a different key that is already there.
+///
+/// Sealing: Argon2id (m = 64 MiB, t = 3, p = 1, a fresh 16-byte
+/// salt) stretches the passphrase into an AES-256-GCM key; a fresh 96-bit nonce; the header (format, KDF and its
+/// parameters, salt, nonce) is the additional data, so a kit whose parameters were edited does not open. The plaintext
+/// is JSON naming each key file, its kind and its sandbox, and each sandbox's name and saved repository; no key is ever
+/// written anywhere but `~/.intentic/keys`.
+namespace ic.sandbox.backup_kit
+
+const FORMAT: str = "ickit/1"
+const MEMORY: u32 = 65_536
+const PASSES: u32 = 3
+const LANES: u32 = 1
+const MIN_PASSPHRASE: u64 = 12
+
+/// More than a kit ever is: some hundred bytes for each key.
+const KIT_MOST: u64 = 16 * 1024 * 1024
+
+/// One key the kit carries: its file under the keys folder, its kind, its sandbox when it is one's, its bytes.
+@derive(Eq, Show)
+struct KitKey {
+    file: str
+    kind: str
+    slug: Option<str>
+    content: Vec<u8>
+}
+
+/// The kind of a key file under the keys folder, and the sandbox it is of. `.None` for a file that is no key.
+fn kind_of(file: str) -> Option<(str, Option<str>)> {
+    if (try file.strip_prefix("$SHARED/")) is .Ok(name) {
+        return if name.len() > 0 && !name.contains("/") { .Some((SHARED, .None)) } else { .None }
+    }
+    for kind in ["backup", "at-rest"] {
+        let .Ok(rest) = try file.strip_prefix("$kind-") else { continue }
+        if (try rest.strip_suffix(".key")) is .Ok(slug) { return .Some((kind.clone(), .Some(slug.clone()))) }
+    }
+    .None
+}
+
+const SHARED: str = "at-rest-shared"
+
+priv fn keys_dir() -> str needs { std.sys.Env } { ic.sandbox.at_rest.keys_dir(ic.logfile.intentic_home()) }
+
+/// Every key this machine holds, in a stable order. One that cannot be read stops the kit: a kit that lacks it says so
+/// only on the new computer, when the old one is gone.
+fn collect(dir: str) -> Vec<KitKey> needs { std.sys.Fs } fails { ic.Fail } {
+    let files: Vec<str> = []
+    for entry in listed(dir)? {
+        let path = ic.files.join(dir, entry.name)
+        if ic.files.is_file(path) { files.push(entry.name.clone()) }
+        if entry.name != SHARED || !ic.files.is_dir(path) { continue }
+        for shared in listed(path)? {
+            if ic.files.is_file(ic.files.join(path, shared.name)) { files.push("$SHARED/${shared.name}") }
+        }
+    }
+    files.sort()
+    let keys: Vec<KitKey> = []
+    for file in files {
+        let .Some((kind, slug)) = kind_of(file) else { continue }
+        let path = path_in(dir, file)
+        let content = try { std.sys.Fs.read(path)? } catch {
+            e => fail ic.Fail { said: "the key $path could not be read (${bounded.words(e.kind)}), so the kit would lack it. No kit was made." },
+        }
+        keys.push(KitKey { file: file.clone(), kind: kind.clone(), slug: slug.clone(), content })
+    }
+    keys
+}
+
+/// A folder's entries: none when it is not there.
+priv fn listed(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { ic.Fail } {
+    try { std.sys.Fs.list(dir)? } catch {
+        e => {
+            if e.kind is .NotFound { return [] }
+            fail ic.Fail { said: "$dir could not be read (${bounded.words(e.kind)}). No kit was made." }
+        },
+    }
+}
+
+/// A kit's name for a file is spelled with `/` on every system.
+priv fn path_in(dir: str, file: str) -> str {
+    let path = dir.clone()
+    for step in file.split("/") { path = ic.files.join(path, step) }
+    path
+}
+
+/// The kit's plaintext.
+fn payload(keys: [KitKey], sandboxes: [std.json.Value], machine: str, made: u64) -> std.json.Value {
+    let rows: Vec<std.json.Value> = [
+        ic.json.object([
+            ("file", ic.json.str(key.file)),
+            ("kind", ic.json.str(key.kind)),
+            ("slug", ic.json.maybe(key.slug)),
+            ("content", ic.json.str(ic.util.base64(key.content))),
+        ])
+        for key in keys
+    ]
+    ic.json.object([
+        ("v", ic.json.num(1)),
+        ("made", ic.json.num(made)),
+        ("machine", ic.json.str(machine)),
+        ("keys", ic.json.items(rows)),
+        ("sandboxes", ic.json.items(sandboxes)),
+    ])
+}
+
+priv fn stretched(passphrase: str, salt: [u8], cost: awslc.Argon2Params) -> [u8; 32] fails { ic.Fail } {
+    let key: [u8; 32] = [0; 32]
+    try { awslc.argon2id_into(std.bytes.of_str(passphrase), salt, cost, mut key)? } catch {
+        awslc.Refused { .. } => fail ic.Fail { said: "the kit's key parameters are not usable" },
+    }
+    key
+}
+
+/// What the seal binds: every header field, in one spelling.
+fn header(cost: awslc.Argon2Params, salt: str, nonce: str) -> str {
+    "$FORMAT|argon2id|${cost.memory}|${cost.passes}|${cost.lanes}|$salt|$nonce"
+}
+
+/// The plaintext sealed under the passphrase, as the kit's one JSON object.
+fn seal(passphrase: str, plain: [u8]) -> std.json.Value needs { awslc.Native } fails { ic.Fail } {
+    if passphrase.char_count() < MIN_PASSPHRASE {
+        fail ic.Fail { said: "the passphrase must be at least $MIN_PASSPHRASE characters long." }
+    }
+    let salt: [u8; 16] = [0; 16]
+    let nonce: [u8; 12] = [0; 12]
+    try { awslc.random_into(mut salt)?; awslc.random_into(mut nonce)? } catch {
+        awslc.Refused { .. } => fail ic.Fail { said: "the operating system gave no random bytes" },
+    }
+    let cost = awslc.Argon2Params { memory: MEMORY, passes: PASSES, lanes: LANES }
+    let (salt_said, nonce_said) = (ic.util.base64(salt), ic.util.base64(nonce))
+    let key = stretched(passphrase, salt, cost)?
+    let sealed = try { awslc.aes256gcm_seal(key, nonce, header(cost, salt_said, nonce_said), plain)? } catch {
+        awslc.Refused { .. } => fail ic.Fail { said: "the kit could not be sealed" },
+    }
+    ic.json.object([
+        ("format", ic.json.str(FORMAT)),
+        ("kdf", ic.json.object([
+            ("alg", ic.json.str("argon2id")),
+            ("m", ic.json.num(cost.memory.to_u64())),
+            ("t", ic.json.num(cost.passes.to_u64())),
+            ("p", ic.json.num(cost.lanes.to_u64())),
+            ("salt", ic.json.str(salt_said)),
+        ])),
+        ("nonce", ic.json.str(nonce_said)),
+        ("sealed", ic.json.str(ic.util.base64(sealed))),
+    ])
+}
+
+/// What the kit's fields say, read before anything is worked out from them. `.None` for one that is not whole.
+priv struct Sealed {
+    cost: awslc.Argon2Params
+    salt: str
+    nonce: str
+    sealed: str
+}
+
+priv fn sealed_of(kit: std.json.Value) -> Option<Sealed> {
+    .Some(Sealed {
+        cost: awslc.Argon2Params {
+            memory: cost_at(kit, "/kdf/m")?,
+            passes: cost_at(kit, "/kdf/t")?,
+            lanes: cost_at(kit, "/kdf/p")?,
+        },
+        salt: ic.json.text(kit, "/kdf/salt")?,
+        nonce: ic.json.text(kit, "/nonce")?,
+        sealed: ic.json.text(kit, "/sealed")?,
+    })
+}
+
+priv fn cost_at(kit: std.json.Value, path: str) -> Option<u32> {
+    let n = ic.json.count(kit, path)?
+    if n <= std.u32.MAX.to_u64() { .Some(n.to_u32()) } else { .None }
+}
+
+priv fn bytes_of(text: str) -> Option<Vec<u8>> {
+    let bytes: Option<Vec<u8>> = try std.enc.base64_decode_vec(text, .Standard)
+    bytes
+}
+
+/// The plaintext out of a kit. One sentence for a wrong passphrase or an edited kit, which cannot be told apart.
+fn open(passphrase: str, kit: std.json.Value) -> Vec<u8> needs { awslc.Native } fails { ic.Fail } {
+    if ic.json.text(kit, "/format") != .Some(FORMAT) || ic.json.text(kit, "/kdf/alg") != .Some("argon2id") {
+        fail ic.Fail { said: NOT_A_KIT }
+    }
+    let .Some(said) = sealed_of(kit) else { fail ic.Fail { said: NOT_WHOLE } }
+    // Parameters past what ic makes are refused rather than run: an edited kit must not make this machine stretch for
+    // hours.
+    if said.cost.memory > 4 * MEMORY || said.cost.passes > 4 * PASSES || said.cost.lanes > 4 {
+        fail ic.Fail { said: "the recovery kit asks for more work than any kit ic makes; it was not opened." }
+    }
+    let .Some(salt) = bytes_of(said.salt) else { fail ic.Fail { said: NOT_WHOLE } }
+    let .Some(nonce) = bytes_of(said.nonce) else { fail ic.Fail { said: NOT_WHOLE } }
+    let .Some(sealed) = bytes_of(said.sealed) else { fail ic.Fail { said: NOT_WHOLE } }
+    if nonce.len() != awslc.GCM_NONCE_BYTES { fail ic.Fail { said: NOT_WHOLE } }
+    let key = stretched(passphrase, salt, said.cost)?
+    try { awslc.aes256gcm_open(key, nonce, header(said.cost, said.salt, said.nonce), sealed)? } catch {
+        awslc.Refused { .. } => fail ic.Fail {
+            said: "the passphrase does not open this recovery kit (or the kit was changed).",
+        },
+    }
+}
+
+const NOT_A_KIT: str = "this is not an Intentic recovery kit this ic reads."
+const NOT_WHOLE: str = "the recovery kit is not whole."
+
+/// What writing a kit's keys did: each written, already there the same, or left for a different key there.
+@derive(Eq, Show)
+struct Opened {
+    imported: Vec<str> = []
+    same: Vec<str> = []
+    conflicts: Vec<str> = []
+}
+
+/// The kit's keys out of its plaintext; a file name that is no key, or one that climbs out of the folder, is refused.
+fn keys_of(plain: std.json.Value) -> Vec<KitKey> fails { ic.Fail } {
+    let keys: Vec<KitKey> = []
+    for entry in ic.json.list(plain, "/keys") {
+        let file = ic.json.text(entry, "/file") ?? ""
+        let content = bytes_of(ic.json.text(entry, "/content") ?? "-")
+        let known = kind_of(file)
+        if known is .None || content is .None {
+            fail ic.Fail { said: "the recovery kit holds an entry ic does not read ($file); nothing was written." }
+        }
+        let (kind, slug) = known ?? ("", .None)
+        if slug is .Some(name) && !ic.sandbox.is_slug(name) {
+            fail ic.Fail { said: "the recovery kit names a key of no sandbox ($file); nothing was written." }
+        }
+        if file.contains("..") || file.starts_with("/") || file.contains("\\") {
+            fail ic.Fail { said: "the recovery kit names a file outside the keys folder ($file); nothing was written." }
+        }
+        keys.push(KitKey { file: file.clone(), kind: kind.clone(), slug: slug.clone(), content: content ?? [] })
+    }
+    keys
+}
+
+/// Each key written into `dir`, never over a different one. A label lands in one list only: a sandbox whose backup key
+/// was written but whose at-rest key conflicts is a conflict.
+fn write_keys(dir: str, keys: [KitKey]) -> Opened needs { std.sys.Fs } fails { ic.Fail } {
+    let opened = Opened {}
+    for key in keys {
+        let path = path_in(dir, key.file)
+        let label = if key.slug is .Some(slug) { slug.clone() } else { "shared:${ic.files.name_of(path) ?? ""}" }
+        if ic.sandbox.at_rest.place(path, key.content)? {
+            once(mut opened.imported, label)
+            continue
+        }
+        let here = try { std.sys.Fs.read(path)? } catch {
+            e => fail ic.Fail { said: "$path could not be read to compare it with the kit's: ${bounded.words(e.kind)}" },
+        }
+        if here == key.content { once(mut opened.same, label) } else { once(mut opened.conflicts, label) }
+    }
+    let clash = opened.conflicts.clone()
+    opened.imported.retain({ label => !clash.contains(label) })
+    let written = opened.imported.clone()
+    opened.same.retain({ label => !clash.contains(label) && !written.contains(label) })
+    opened
+}
+
+priv fn once(mut list: Vec<str>, label: str) { if !list.contains(label) { list.push(label.clone()) } }
+
+/// The passphrase off standard input's first line (its line ending dropped), and the rest of it.
+priv fn passphrase_and_rest() -> (str, str) needs { std.sys.Stdio } fails { ic.Fail } {
+    let bytes = try { std.sys.Stdio.read_all_bytes(KIT_MOST)? } catch {
+        e => fail ic.Fail { said: "could not read stdin (${bounded.words(e.kind)})" },
+    }
+    let .Ok(all) = try std.text.from_utf8_slice(bytes.view_of()) else {
+        fail ic.Fail { said: "could not read stdin (stream did not contain valid UTF-8)" }
+    }
+    let (first, rest) = if (try all.split_once("\n")) is .Ok(halves) {
+        (halves.before.clone(), halves.after.clone())
+    } else {
+        (all.clone(), "")
+    }
+    while first.ends_with("\r") { first = first[..first.len() - 1].clone() }
+    (first, rest)
+}
+
+/// `ic sandbox backup-kit --out <path|-> --passphrase-stdin [--json]`.
+pub fn make(out: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let (passphrase, _) = passphrase_and_rest()?
+    let keys = collect(keys_dir())?
+    if keys.len() == 0 {
+        fail ic.Fail { said: "this machine holds no backup or at-rest keys, so there is no kit to make." }
+    }
+    let slugs: Vec<str> = []
+    for key in keys { if key.slug is .Some(slug) { slugs.push(slug.clone()) } }
+    slugs.sort()
+    slugs.dedup()
+    let names = ic.sandbox.loopback.display_names(slugs)
+    let sandboxes: Vec<std.json.Value> = []
+    for slug in slugs {
+        let name: Option<str> = .None
+        for (of, said) in names { if of == slug { name = said.clone() } }
+        sandboxes.push(ic.json.object([
+            ("slug", ic.json.str(slug)),
+            ("name", ic.json.maybe(name)),
+            ("repo", ic.json.str(ic.sandbox.backup.location_of(slug).spelled())),
+        ]))
+    }
+    let plain = payload(keys, sandboxes, ic.sandbox.connect.machine_label(), ic.util.now_ms())
+    let kit = jsonx.encode(seal(passphrase, jsonx.encode(plain))?)
+    if out == "-" {
+        // The kit itself, one line, which the machine agent hands to the browser to save.
+        ic.ui.Screen.line(kit)
+        return
+    }
+    let path = ic.files.absolute(out)?
+    if (try ic.files.replace(path, "$kit\n")) is .Err(e) {
+        fail ic.Fail { said: "the kit was not written to $path: ${bounded.words(e.kind)}" }
+    }
+    if json {
+        ic.ui.Screen.line(jsonx.encode(ic.json.object([
+            ("written", ic.json.str(path)),
+            ("keys", ic.json.num(keys.len())),
+            ("sandboxes", ic.json.strings(slugs)),
+        ])))
+    } else {
+        ic.ui.Screen.done("The recovery kit is in $path: ${keys.len()} keys of ${slugs.len()} sandboxes. Keep it off this computer, and its passphrase apart from it.")
+    }
+}
+
+/// `ic sandbox backup-kit-open <path|-> --passphrase-stdin [--json]`.
+pub fn open_into_keys(kit: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let (passphrase, text) = passphrase_and_rest()?
+    if kit != "-" {
+        let bytes = try { std.sys.Fs.read_regular_bounded(kit, KIT_MOST)? } catch {
+            e => fail ic.Fail { said: "could not read $kit (${bounded.words(e.kind)})" },
+        }
+        let .Ok(read) = try std.text.from_utf8_slice(bytes.view_of()) else {
+            fail ic.Fail { said: "could not read $kit (stream did not contain valid UTF-8)" }
+        }
+        text = read.clone()
+    }
+    let .Some(sealed) = ic.json.parse(ic.util.trimmed(text)) else { fail ic.Fail { said: NOT_A_KIT } }
+    let said = std.text.from_utf8_lossy(open(passphrase, sealed)?)
+    let .Some(plain) = ic.json.parse(said) else { fail ic.Fail { said: "the recovery kit opened but does not read." } }
+    let opened = write_keys(keys_dir(), keys_of(plain)?)?
+    if json {
+        ic.ui.Screen.line(jsonx.encode(ic.json.object([
+            ("imported", ic.json.strings(opened.imported)),
+            ("same", ic.json.strings(opened.same)),
+            ("conflicts", ic.json.strings(opened.conflicts)),
+            ("sandboxes", (ic.json.find(plain, "/sandboxes") ?? std.json.Value.Null).to_owned()),
+        ])))
+        return
+    }
+    ic.ui.Screen.done("Opened the recovery kit: ${opened.imported.len()} written, ${opened.same.len()} already here.")
+    if opened.conflicts.len() > 0 {
+        let left = std.text.join(opened.conflicts, ", ")
+        ic.ui.Screen.warn("left as they are, since this machine holds different keys for them: $left")
+    }
+}

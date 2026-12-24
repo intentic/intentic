@@ -1,0 +1,444 @@
+/// `ic sandbox tidy`: what updates, rebuilds and removals leave behind on this computer. Images no sandbox here can go
+/// back to, builds a rebuild left untagged, build cache no build uses, records of sandboxes that are gone, and backups
+/// that are stale duplicates or of sandboxes long gone. No volume is ever deleted: a set no sandbox claims goes into
+/// the trash, from which it comes back for a week, and only in an unattended run.
+///
+/// What goes is decided under the sandbox's own lock, on answers docker gave. A question docker or a file did not
+/// answer leaves that sandbox's things for the next tidy, and says so.
+///
+/// `tidy/names.blood` knows whose a thing is, `tidy/cache.blood` prunes the build cache, `tidy/backups.blood` decides
+/// about backups, and `tidy/report.blood` says what was found.
+namespace ic.sandbox.tidy
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000
+/// How long `records-archive/` keeps a record.
+const ARCHIVE_KEEP_MS: u64 = 90 * DAY_MS
+
+/// What one tidy found and did, for the person and for `--json`.
+struct Tally {
+    images: Vec<str> = []
+    /// The sandboxes another ic run holds.
+    busy: Vec<str> = []
+    /// The sandboxes something could not be told about, and what.
+    untold: Vec<(str, str)> = []
+    adopted: Vec<(str, ic.sandbox.side.Adoption)> = []
+    dangling: u64 = 0
+    superseded: ic.sandbox.superseded.Swept = .Removed { images: [] }
+    records: Vec<str> = []
+    records_pruned: u64 = 0
+    orphan_volumes: Vec<str> = []
+    orphan_networks: Vec<str> = []
+    trashed_sets: Vec<str> = []
+    other_sides: Vec<(str, ic.sandbox.side.Side)> = []
+    /// Whose backups went, why, and the bytes they held.
+    backups: Vec<(str, str, u64)> = []
+    /// Repositories from before one backup was all one kept, trimmed to their newest snapshot: the bytes given back.
+    trimmed: Vec<(str, u64)> = []
+    build_cache: BuildCache = .Reclaimed { bytes: 0 }
+    /// Bytes of ic's own files nothing reads any more: downloads another way overtook, spools of runs that died.
+    spent_files: u64 = 0
+}
+
+fn Tally.left_busy(mut tally: Tally, slug: str) { if !tally.busy.contains(slug) { tally.busy.push(slug.clone()) } }
+
+fn Tally.left_untold(mut tally: Tally, slug: str, why: str) {
+    if !tally.untold.any({ one => one.0 == slug }) { tally.untold.push((slug.clone(), why.clone())) }
+}
+
+/// The sandboxes docker names on this computer as the run began.
+struct Known {
+    live: Vec<str>
+    trashed: Vec<str>
+    /// Of the trash, those whose recovery window is over, for a dry run: a real one has deleted them by the time it
+    /// looks at what they leave behind.
+    overdue: Vec<str> = []
+}
+
+fn Known.has(known: Known, slug: str) -> bool { known.live.contains(slug) || known.trashed.contains(slug) }
+
+/// `ic sandbox tidy [--dry-run] [--json] [--auto]`. Unattended (`--auto`, or no terminal: the machine agent's daily
+/// round, or `ic sandbox fix --auto`'s repair) it also moves unclaimed volumes into the trash.
+pub fn run(dry_run: bool, json: bool, auto: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    if !dry_run { settle_moves() }
+    let unattended = auto || !ic.tty.Person.present()
+    let .Some(live) = ic.sandbox.live_slugs() else { fail nothing_listed("sandboxes") }
+    let .Some(trashed) = trashed_now(live) else { fail nothing_listed("removed sandboxes") }
+    // The trash's own overdue entries go first, as every other verb that touches sandboxes does. Nothing brings those
+    // back, so a dry run names them before anything else.
+    let purged = if dry_run { overdue() } else { ic.sandbox.trash.sweep() }
+    let known = Known { live, trashed, overdue: if dry_run { purged.clone() } else { [] } }
+
+    // A listing docker would not give is a failure, never an empty machine: read as empty, it reported "nothing to
+    // clear" while the snapshotter was failing, and hid the volumes it should have named.
+    let listing = listing_of("images", ["images", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}"])?
+    let labelled = "{{.Name}}\t{{.Label \"${ic.sandbox.labels.SIDE}\"}}"
+    let volumes = listing_of("volumes", ["volume", "ls", "--format", labelled])?
+    let networks = listing_of("networks", ["network", "ls", "--format", "{{.Name}}"])?
+
+    let tally = Tally {}
+    let keepers = images(mut tally, listing, known, dry_run)
+    tally.dangling = dangling_builds(dry_run)
+    // After the pins and the builds above, which hold the releases they were made on.
+    tally.superseded = ic.sandbox.superseded.sweep(dry_run, known.live)
+    // After the images, whose removal can leave cache that backed them private, and so prunable.
+    tally.build_cache = build_cache(dry_run)
+    // An image fetched ahead that Docker got another way or no setup came for, the downloads of earlier engines, and
+    // the layers an apply was reading when it was killed.
+    tally.spent_files = ic.image_cache.sweep(dry_run) + ic.engine.sweep_cache(dry_run)
+        + ic.sandbox.live_apply.spool.sweep(ic.logfile.intentic_home(), dry_run)
+    records(mut tally, keepers, known, dry_run)
+    archive(mut tally, dry_run)
+    unclaimed(mut tally, volumes, networks, known, unattended, dry_run)
+    backups(mut tally, known, dry_run)
+
+    if json { ic.ui.Screen.line(jsonx.encode(answer(tally, dry_run, purged))) } else { say(tally, dry_run, purged, unattended) }
+}
+
+/// What earlier moves left to settle. The copies a move between engines left on the other engine sit where this tidy's
+/// own listing never looks, so they are named to the move's own cleanup, once their days are up.
+priv fn settle_moves() needs { ic.Device } {
+    // A move to another computer whose ic died halfway is settled first: its partial copy removed, or the sandbox it
+    // stopped started again.
+    ic.sandbox.device_move.recover()
+    if (try ic.engine.moves.cleanup(false)) is .Err(e) {
+        ic.ui.Screen.warn("the copies an engine move left behind were not removed this time: ${e.said}")
+    }
+    // A move to another computer keeps the sandbox's whole copy here for a week, for a fast move back: not on a disk
+    // that has run short, where the space is worth more than the speed.
+    if !(ic.checks.check_disk() is .Warn { .. } | .Fail { .. }) { return }
+    if (try ic.engine.moves.release_device_copies()) is .Err(e) {
+        ic.ui.Screen.warn("the copies of sandboxes moved away were not removed for room this time: ${e.said}")
+    }
+}
+
+/// The stop for a listing Docker would not give: never read as an empty device.
+priv fn nothing_listed(what: str) -> ic.Fail {
+    ic.Fail { said: ic.ui.explain(
+        "Nothing was removed.",
+        .Some("Docker could not list the $what on this device."),
+        .Some("ic docker prepare --dry-run"),
+    ) }
+}
+
+priv fn listing_of(what: str, args: [str]) -> str needs { ic.docker.Cli } fails { ic.Fail } {
+    let .Some(said) = ic.docker.try_capture(args) else { fail nothing_listed(what) }
+    said
+}
+
+/// The sandboxes in the trash; `.None` when docker would not list its markers. A trash that reads as empty makes every
+/// sandbox in it one that is gone, and takes the images a restore starts it from.
+fn trashed_now(live: [str]) -> Option<Vec<str>> needs { ic.docker.Cli } {
+    let filter = "name=${ic.sandbox.trash.MARKER_PREFIX}"
+    let markers = ic.docker.try_capture(["volume", "ls", "-q", "--filter", filter])?
+    let lines = [line.clone() for line in markers.lines() if line.len() > 0]
+    .Some([entry.slug.clone() for entry in ic.sandbox.trash.recoverable_in(lines, live)])
+}
+
+/// The sandboxes in the trash whose recovery window is over.
+fn overdue() -> Vec<str> needs { ic.docker.Cli, std.sys.Clock } {
+    let now = ic.sandbox.trash.now_secs()
+    [entry.slug.clone() for entry in ic.sandbox.trash.list() if entry.expired(now)]
+}
+
+/// The sandbox's lock, for as long as something of it is decided and removed: a swap in flight is about to name the
+/// very build that looks unused. `.None`, and noted, when another ic run holds it.
+fn locked(mut tally: Tally, slug: str) -> Option<ic.sandbox.lock.Held> needs { ic.Device } {
+    match move (try ic.sandbox.lock.hold(slug, .Skip)) {
+        .Ok(.Some(held)) => .Some(move held),
+        .Ok(.None) => {
+            tally.left_busy(slug)
+            .None
+        },
+        .Err(e) => {
+            tally.left_untold(slug, first_line(e.said))
+            .None
+        },
+    }
+}
+
+fn first_line(said: str) -> str { said[..(said.find("\n") ?? said.len())].trim() }
+
+/// Whether no container and no trash entry stands for the sandbox now, asked under its lock: the listing this run began
+/// with is minutes old by the time its things are looked at, and a setup, a restore or a removal ran in between.
+priv fn still_gone(slug: str) -> bool needs { ic.docker.Cli } fails { ic.Fail } {
+    let .Some(live) = ic.sandbox.live_slugs() else { fail ic.Fail { said: "docker could not list the sandboxes" } }
+    if live.contains(slug) { return false }
+    let .Some(trashed) = trashed_now(live) else { fail ic.Fail { said: "docker could not list the removed sandboxes" } }
+    !trashed.contains(slug)
+}
+
+/// Who keeps a sandbox docker names. One in the trash is asked of the container it was stopped in, which has another
+/// name there: read as nobody's, another side's removed sandbox would lose what a restore on that side goes back to.
+priv fn keeper_of(slug: str, known: Known) -> ic.sandbox.side.Keeper needs { ic.docker.Cli, std.sys.Fs } {
+    if known.live.contains(slug) || !known.trashed.contains(slug) { return ic.sandbox.side.keeper(slug) }
+    let stamp: ic.sandbox.side.Stamp = match (try ic.docker.container_env_nul("${ic.sandbox.trash.TRASH_PREFIX}$slug")) {
+        .Ok(env) => ic.sandbox.side.stamp_in(env),
+        .Err(e) => if ic.sandbox.side.no_such_container(e.said) { .Absent } else { .Unreadable },
+    }
+    ic.sandbox.side.keeper_from([stamp], ic.sandbox.side.here())
+}
+
+/// Removes the images of ours nothing can use, one sandbox at a time. Answers who keeps each sandbox it asked about.
+///
+/// Which of the other side's images are still of use is in that side's record, not this one's: its own tidy decides,
+/// unless it has fallen silent and this run adopts the sandbox. A sandbox docker would not say the side of is left
+/// alone too: deleting needs a yes, never a guess.
+priv fn images(mut tally: Tally, listing: str, known: Known, dry_run: bool) -> Vec<(str, ic.sandbox.side.Keeper)>
+    needs { ic.Device }
+{
+    let keepers: Vec<(str, ic.sandbox.side.Keeper)> = []
+    for (slug, references) in by_sandbox(listing) {
+        if known.has(slug) {
+            let keeper = keeper_of(slug, known)
+            if keeper is .Elsewhere { side } && ic.sandbox.side.lease(slug, side) is .Some(adoption) {
+                tally.adopted.push((slug.clone(), adoption))
+                keeper = .Here
+            }
+            keepers.push((slug.clone(), keeper.clone()))
+            if !(keeper is .Here) { continue }
+        }
+        if dry_run {
+            drop_images(mut tally, slug, references, known, true)
+            continue
+        }
+        let .Some(held) = locked(mut tally, slug) else { continue }
+        defer held.release()
+        drop_images(mut tally, slug, references, known, false)
+    }
+    keepers
+}
+
+/// The images of ours in a listing (`<repository>:<tag> <id>` a line), by the sandbox each belongs to.
+fn by_sandbox(listing: str) -> Vec<(str, Vec<str>)> {
+    let all: Vec<(str, Vec<str>)> = []
+    for line in listing.lines() {
+        let .Ok(halves) = try line.split_once(" ") else { continue }
+        let .Some((slug, _)) = owner_of(halves.before) else { continue }
+        if all.find_index({ one => one.0 == slug }) is .Some(at) {
+            all[at].1.push(halves.before.clone())
+        } else {
+            all.push((slug, [halves.before.clone()]))
+        }
+    }
+    all.sort_by({ a, b => a.0.cmp(b.0) })
+    all
+}
+
+priv fn drop_images(mut tally: Tally, slug: str, references: [str], known: Known, dry_run: bool) needs { ic.Device } {
+    let removable = try { unneeded(slug, references, known)? } catch {
+        e => {
+            tally.left_untold(slug, first_line(e.said))
+            return
+        },
+    }
+    for reference in removable {
+        // Never -f: an image a container still uses is refused, which is the right answer for anything missed.
+        if dry_run || ic.docker.ok(["rmi", "$reference"]) { tally.images.push(reference.clone()) }
+    }
+}
+
+/// Which of a sandbox's images nothing can use. Of a sandbox that is gone, all of them; of one that is here, those that
+/// none of its containers runs and none of its records names. Fails when any of that could not be told: a pin is the
+/// only way back to the version before an update, and it looks just as unused when its record was not read.
+priv fn unneeded(slug: str, references: [str], known: Known) -> Vec<str> needs { ic.Device } fails { ic.Fail } {
+    if !known.has(slug) { return if still_gone(slug)? { references.to_vec() } else { [] } }
+    let used: Vec<str> = []
+    let named: Vec<str> = []
+    let holder: Option<str> = .None
+    let containers: Vec<str> = [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)]
+    if !known.overdue.contains(slug) { containers.push("${ic.sandbox.trash.TRASH_PREFIX}$slug") }
+    for container in containers {
+        let .Some(image) = ic.docker.container_read(container, "{{.Image}}")? else { continue }
+        used.push(image.trim())
+        if holder is .None { holder = .Some(container.clone()) }
+    }
+    // The build a live apply put into one of them is in use as much as the one it was created from.
+    for applied in ic.sandbox.live_apply.applied.kept(slug)? {
+        used.push(applied.image_id.clone())
+        named.push(applied.image.clone())
+    }
+    let written: Vec<ic.record.ChannelRecord> = [ic.record.read(slug)?]
+    if ic.record.read_before(slug)? is .Some(before) { written.push(before) }
+    // The record on the sandbox's own volume too: an adopted sandbox's pins are named in its keeper's record.
+    if holder is .Some(container) {
+        if ic.sandbox.copied.text(container, "${ic.sandbox.mirror.DIR}/channel")? is .Some(text) {
+            written.push(ic.record.parse(text))
+        }
+    }
+    for record in written {
+        for pin in record.targets() { for image in pin.images() { named.push(image.clone()) } }
+        if record.staged is .Some(image) { named.push(image.clone()) }
+        if record.current is .Some(image) { named.push(image.clone()) }
+    }
+    let removable: Vec<str> = []
+    for reference in references {
+        // Asked now, since a rebuild may have moved the tag; one docker names no image for is left as it is.
+        let .Some(id) = ic.docker.image_id(reference) else { continue }
+        if !in_use(reference, id.trim(), used, named) { removable.push(reference.clone()) }
+    }
+    removable
+}
+
+/// Removes the overlay builds a rebuild left dangling, by the label every build ic makes carries, and nothing else: a
+/// dangling image of anyone else's is theirs. The count is the listing before less the one after.
+priv fn dangling_builds(dry_run: bool) -> u64 needs { ic.docker.Cli } {
+    let filter = "label=${ic.sandbox.identity.BASE_ID_LABEL}"
+    let .Some(before) = dangling_now(filter) else { return 0 }
+    if dry_run || before == 0 { return before }
+    ic.docker.quiet(["image", "prune", "-f", "--filter", "$filter"])
+    before.saturating_sub(dangling_now(filter) ?? before)
+}
+
+priv fn dangling_now(filter: str) -> Option<u64> needs { ic.docker.Cli } {
+    let ids = ic.docker.try_capture(["images", "-q", "--no-trunc", "--filter", "dangling=true", "--filter", "$filter"])?
+    let count = 0u64
+    for line in ids.lines() { if line.trim().len() > 0 { count += 1 } }
+    .Some(count)
+}
+
+/// Archives the records of sandboxes that are gone, and those of another side's sandboxes that hold nothing but a
+/// report key an older listing made. A record from before records named their side says from now on whose sandbox it
+/// describes, so a run with Docker down no longer reads the other side's sandbox as one of its own.
+///
+/// A record that is there but does not read is left as it is: it may name the only way back to an earlier version.
+priv fn records(mut tally: Tally, keepers: [(str, ic.sandbox.side.Keeper)], known: Known, dry_run: bool) needs { ic.Device } {
+    for slug in ic.sandbox.fix.recorded_here() {
+        if !known.has(slug) {
+            if dry_run {
+                tally.records.push(slug.clone())
+                continue
+            }
+            let .Some(held) = locked(mut tally, slug) else { continue }
+            defer held.release()
+            match (try still_gone(slug)) {
+                .Ok(gone) => if gone && archive_record(slug) { tally.records.push(slug.clone()) },
+                .Err(e) => tally.left_untold(slug, first_line(e.said)),
+            }
+            continue
+        }
+        let record = try { ic.record.read(slug)? } catch {
+            e => {
+                tally.left_untold(slug, first_line(e.said))
+                continue
+            },
+        }
+        let bare = report_only(record)
+        if !bare && record.side is .Some(_) { continue }
+        let keeper: Option<ic.sandbox.side.Keeper> = .None
+        for (known_as, one) in keepers { if known_as == slug { keeper = .Some(one.clone()) } }
+        let whose = keeper ?? keeper_of(slug, known)
+        let elsewhere = bare && whose is .Elsewhere { .. }
+        if dry_run {
+            if elsewhere { tally.records.push(slug.clone()) }
+            continue
+        }
+        if !elsewhere && (record.side is .Some(_) || whose is .Unknown) { continue }
+        let .Some(held) = locked(mut tally, slug) else { continue }
+        defer held.release()
+        // Read again: the run that held the lock a moment ago may have written it.
+        let .Ok(now) = try ic.record.read(slug) else { continue }
+        if elsewhere {
+            if report_only(now) && archive_record(slug) { tally.records.push(slug.clone()) }
+        } else if now.side is .None {
+            // The side docker names, not the one that looks after it for now: a keeper that has gone silent may be back.
+            let named: Option<str> = match keeper_of(slug, known) {
+                .Here => .Some(ic.sandbox.side.here().wire()),
+                .Elsewhere { side } => .Some(side.wire()),
+                .Unknown => .None,
+            }
+            if named is .None { continue }
+            now.side = named
+            let _ = (try ic.record.write_file(ic.record.record_path(slug), now)).is_ok()
+        }
+    }
+}
+
+fn archive_dir() -> str needs { std.sys.Env } { ic.files.join(ic.logfile.intentic_home(), "records-archive") }
+
+/// Where a gone sandbox's record is kept.
+fn archived(slug: str) -> str needs { std.sys.Env } { ic.files.join(archive_dir(), "sandbox-$slug.channel") }
+
+/// Moves a record (and its copy from before a swap) into the archive, dated now: its modified time is when it was
+/// archived, which is what the archive's 90 days and a gone sandbox's backups count from (a rename alone keeps the time
+/// the record was last written, which can be long before its sandbox went). True when the record moved.
+priv fn archive_record(slug: str) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let _made = try std.sys.Fs.make_dir_all(archive_dir())
+    let now = std.sys.FileTime.At(std.sys.Clock.wall())
+    let moved = false
+    for (from, to) in [
+        (ic.record.record_path(slug), archived(slug)), (ic.record.before_path(slug), "${archived(slug)}.before"),
+    ] {
+        if (try std.sys.Fs.rename(from, to)).is_err() { continue }
+        let _dated = try std.sys.Fs.set_times(to, .Omit, now)
+        if from == ic.record.record_path(slug) { moved = true }
+    }
+    moved
+}
+
+/// Whether an archived record is past its keeping, by the moment it was archived.
+fn archive_expired(archived_at: u64, now: u64) -> bool { now.saturating_sub(archived_at) >= ARCHIVE_KEEP_MS }
+
+priv fn archive(mut tally: Tally, dry_run: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let now = ic.util.now_ms()
+    for entry in ic.files.list(archive_dir()) {
+        let path = ic.files.join(archive_dir(), entry.name)
+        let .Some(at) = modified_ms(path) else { continue }
+        // A real run has just put a newer record in its place.
+        if dry_run && tally.records.any({ slug => entry.name.starts_with("sandbox-$slug.channel") }) { continue }
+        if archive_expired(at, now) && (dry_run || (try std.sys.Fs.remove(path)).is_ok()) { tally.records_pruned += 1 }
+    }
+}
+
+/// The moment a file was last modified, in epoch milliseconds.
+fn modified_ms(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let at = ic.files.stat(path)?.modified.ns / 1_000_000
+    if at < 0 { .None } else { .Some(at.to_u64()) }
+}
+
+/// Volumes and networks nothing claims: named, and in an unattended run the volumes this side made go into the trash.
+fn unclaimed(mut tally: Tally, volumes: str, networks: str, known: Known, unattended: bool, dry_run: bool)
+    needs { ic.Device }
+{
+    let here = ic.sandbox.side.here()
+    for orphan in orphans(volume_rows(volumes), filled(networks), { slug => known.has(slug) }) {
+        let slug = orphan.slug
+        for volume in orphan.volumes { tally.orphan_volumes.push(volume.clone()) }
+        if orphan.network is .Some(network) { tally.orphan_networks.push(network.clone()) }
+        // A record a real run would have archived by now claims nothing in a dry one either.
+        let recorded = ic.files.exists(ic.record.record_path(slug)) && !tally.records.contains(slug)
+        match orphan_fate(orphan, recorded, here) {
+            .Trash => if unattended {
+                if dry_run {
+                    tally.trashed_sets.push(slug.clone())
+                    continue
+                }
+                let .Some(held) = locked(mut tally, slug) else { continue }
+                defer held.release()
+                // Looked at once more: a setup that made its volumes a moment ago has a container by now.
+                match (try still_gone(slug)) {
+                    .Ok(gone) => if gone && ic.sandbox.trash.adopt_orphan(slug) { tally.trashed_sets.push(slug.clone()) },
+                    .Err(e) => tally.left_untold(slug, first_line(e.said)),
+                }
+            },
+            .OtherSide { side } => tally.other_sides.push((slug.clone(), side)),
+            _ => {},
+        }
+    }
+}
+
+/// `docker volume ls` with a side label beside each name.
+fn volume_rows(said: str) -> Vec<(str, str)> {
+    let rows: Vec<(str, str)> = []
+    for line in said.lines() {
+        if line.trim().len() == 0 { continue }
+        if (try line.split_once("\t")) is .Ok(halves) {
+            rows.push((halves.before.trim(), halves.after.trim()))
+        } else {
+            rows.push((line.trim(), ""))
+        }
+    }
+    rows
+}
+
+priv fn filled(said: str) -> Vec<str> { [line.trim() for line in said.lines() if line.trim().len() > 0] }

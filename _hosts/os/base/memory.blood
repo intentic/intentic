@@ -7,7 +7,7 @@ pub fn memory_service() needs { Kernel } {
     if r is .Err(e) { warn("memory", "no compressed swap: ${errno_text(e.code)}") }
     // Three quarters of this machine for each virtual one, which it takes only as it needs them. They come in blocks.
     let microvm = (read_text("/usr/lib/os/microvm.toml") ?? "").replace("MEMORY_MIB", "${memory_kib() / 1024 * 3 / 4 / 128 * 128}")
-    save_file("/run/os/microvm.toml", microvm, 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file("/run/os/microvm.toml", microvm, 0o644)
     // A disk's time goes to a control group by its weight only once the kernel is told to keep count.
     if root_slice() is .Some(root) {
         let _ = try_put("/sys/fs/cgroup/io.cost.qos", "${device_number(root.disk)} enable=1")

@@ -14,7 +14,7 @@ import { CAST_DIR } from "./media-token.js";
 const NAME = /^[A-Za-z0-9_-]{1,64}$/u;
 
 // The session a media path names; undefined for any other path, "invalid" for a media path naming none. Read off the
-// request target as written, as netd's route reads it (route.rs `media`), never normalised: the target is what castd is
+// request target as written, as netd's route reads it (route.blood `media`), never normalised: the target is what castd is
 // sent, so the path checked is the path castd routes, and a target no URL parses (`//`) is simply not this route's.
 const mediaSessionOf = (url: string | undefined): string | undefined | "invalid" => {
     const raw = url ?? "/";

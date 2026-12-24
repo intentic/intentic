@@ -1,0 +1,282 @@
+/// The half of the bandwidth estimate that listens to loss, after libWebRTC's `LossBasedBweV2`. A link may lose a share of
+/// all packets whatever is sent, as radio does. What it loses on top of that comes from sending too much. Which of the two
+/// it is gets found by likelihood over the last observations, and the estimate can only be lower than what the delay says.
+namespace rtc.bwe
+
+priv const OBSERVATIONS: u64 = 15
+priv const OBSERVATION_MIN: u64 = 250 * MS
+/// How much less each older observation counts.
+priv const AGEING: f64 = 0.9
+priv const INHERENT_MIN: f64 = 1.0e-3
+/// How long the estimate is held under a limit after it went down, and how far that limit lies above it.
+priv const RECOVERY: u64 = 300 * MS
+priv const RECOVERY_FACTOR: f64 = 1.3
+priv const HOLD_FIRST: u64 = 300 * MS
+priv const HOLD_MAX: u64 = 60 * SECOND
+priv const LOWEST: f64 = 1000.0
+
+@derive(Copy, Eq, Show)
+pub enum Limit {
+    /// Loss says nothing lower than the delay does.
+    Delay
+    Increasing
+    Decreasing
+}
+
+@derive(Copy)
+priv struct Observation {
+    bytes: i64 = 0
+    lost: i64 = 0
+    rate: f64 = 0.0
+    /// In what order it came, from 0. None for a place that was not filled yet.
+    order: Option<u64> = .None
+}
+
+/// A thought about the link: the share it loses whatever is sent, and how much fits before it loses more.
+@derive(Copy)
+priv struct Channel { inherent: f64, rate: f64 }
+
+pub struct Loss {
+    priv limit: Limit
+    priv observations: Vec<Observation>
+    priv count: u64
+    /// What the observation that is being made has so far.
+    priv partial: Observation
+    /// When the last packet of the last observation was sent.
+    priv last: Option<u64>
+    priv ageing: Vec<f64>
+    priv channel: Channel
+    priv estimate: f64
+    /// The most the losses of the last observations leave room for.
+    priv roof: f64
+    priv reduced: Option<u64>
+    priv recovering: Option<u64>
+    priv recovery_roof: f64
+    priv hold_until: Option<u64>
+    priv hold_for: u64
+    priv hold_rate: f64
+    priv arrived: Option<f64>
+    priv delay: f64
+    priv idle: bool
+    priv capacity: Option<f64>
+}
+
+pub fn Loss.new(rate: f64) -> Loss {
+    let ageing: Vec<f64> = []
+    let weight: f64 = 1.0
+    for _ in 0..OBSERVATIONS {
+        ageing.push(weight)
+        weight = weight * AGEING
+    }
+    Loss {
+        limit: .Delay, observations: Vec.filled(OBSERVATIONS, Observation {}), count: 0, partial: Observation {}
+        last: .None, ageing, channel: Channel { inherent: 0.01, rate }, estimate: rate, roof: std.f64.INFINITY
+        reduced: .None, recovering: .None, recovery_roof: std.f64.MAX, hold_until: .None, hold_for: HOLD_FIRST
+        hold_rate: std.f64.INFINITY, arrived: .None, delay: std.f64.INFINITY, idle: false, capacity: .None
+    }
+}
+
+pub fn Loss.limit(l: Loss) -> Limit { l.limit }
+
+pub fn Loss.rate(l: Loss) -> f64 { l.estimate }
+
+pub fn Loss.set(mut l: Loss, rate: f64) {
+    l.channel.rate = rate
+    l.estimate = rate
+}
+
+pub fn Loss.set_arrived(mut l: Loss, rate: f64) { l.arrived = .Some(rate) }
+
+/// Whether the application sends far less than would fit, and what a probe then found to fit. What was seen in the one
+/// state says nothing of the other.
+pub fn Loss.set_idle(mut l: Loss, idle: bool, capacity: Option<f64>) {
+    if idle != l.idle {
+        l.partial = Observation {}
+        l.last = .None
+        for i in 0..OBSERVATIONS { l.observations[i] = Observation {} }
+        l.roof = std.f64.INFINITY
+    }
+    l.idle = idle
+    l.capacity = capacity
+}
+
+/// Takes in what a report says of the packets, with the estimate by the delay.
+pub fn Loss.update(mut l: Loss, packets: [rtc.twcc.Record], delay: f64) {
+    l.delay = delay
+    let .Some(last) = l.observe(packets) else { return }
+
+    let best = l.channel
+    let most = std.f64.MIN
+    for rate in l.candidates() {
+        let channel = Channel { rate, inherent: feasible(l.channel.inherent, rate) }
+        let (first, second) = l.derivatives(channel)
+        channel.inherent = feasible(channel.inherent - 0.75 * (first / second), rate)
+        let objective = l.objective(channel)
+        if objective > most {
+            most = objective
+            best = channel
+        }
+    }
+    if best.rate < l.channel.rate { l.reduced = .Some(last) }
+    // More is lost than the link would lose by itself: no time to go up.
+    if l.average_loss() > best.inherent && l.channel.rate < best.rate { best.rate = l.channel.rate }
+
+    if l.limit != .Delay {
+        if l.recovering is .Some(since) && since + RECOVERY > last && best.rate > l.recovery_roof { best.rate = l.recovery_roof }
+        if l.arrived is .Some(arrived) && l.goes_up(l.channel.rate, best.rate) {
+            let factor = if l.hold_rate.is_finite() && arrived < l.hold_rate * RECOVERY_FACTOR { 1.2 } else { 1.5 }
+            best.rate = l.channel.rate.max(best.rate.min(arrived * factor))
+            if l.limit == .Decreasing && best.rate == l.channel.rate { best.rate = l.channel.rate + 1.0 }
+        }
+    }
+
+    // What arrives does fit.
+    let floor = LOWEST.max(l.arrived ?? LOWEST)
+    let rate = best.rate.min(delay).min(l.roof).max(floor)
+    if rate < best.rate {
+        l.channel = Channel { inherent: 0.0, rate }
+    } else {
+        l.channel = Channel { inherent: best.inherent, rate: best.rate.max(floor) }
+    }
+
+    if l.limit == .Decreasing && l.hold_until is .Some(until) && until > last && rate < delay {
+        l.hold_rate = l.hold_rate.max(floor)
+        l.estimate = rate.min(l.hold_rate)
+        return
+    }
+    if rate >= delay {
+        l.hold_until = .None
+        l.hold_for = HOLD_FIRST
+        l.hold_rate = std.f64.INFINITY
+        l.limit = .Delay
+    } else if l.goes_up(l.estimate, rate) {
+        l.limit = .Increasing
+    } else {
+        if l.limit != .Decreasing {
+            l.hold_until = .Some(last + l.hold_for)
+            l.hold_for = std.num.min(l.hold_for * 2, HOLD_MAX)
+            l.hold_rate = rate
+        }
+        l.limit = .Decreasing
+    }
+    l.estimate = rate
+    if l.limit != .Delay && (l.recovering is .None || (l.recovering ?? 0) + RECOVERY < last) {
+        l.recovery_roof = (l.channel.rate * RECOVERY_FACTOR).max(5000.0)
+        l.recovering = .Some(last)
+    }
+}
+
+/// Adds the packets to the observation, and answers when its last one was sent once it is long enough.
+priv fn Loss.observe(mut l: Loss, packets: [rtc.twcc.Record]) -> Option<u64> {
+    if packets.is_empty() { return .None }
+    let newest: u64 = 0
+    for packet in packets {
+        newest = std.num.max(newest, packet.sent)
+        l.partial.bytes += packet.bytes.to_i64()
+        if packet.received is .None { l.partial.lost += packet.bytes.to_i64() }
+    }
+    let .Some(last) = l.last else {
+        l.last = .Some(newest)
+        return .None
+    }
+    if newest <= last || newest - last <= OBSERVATION_MIN { return .None }
+    l.last = .Some(newest)
+    l.observations[l.count % OBSERVATIONS] = Observation {
+        rate: rtc.rate.rate_of(l.partial.bytes, newest - last), order: .Some(l.count), ..l.partial
+    }
+    l.count += 1
+    l.partial = Observation {}
+    let loss = l.average_loss()
+    l.roof = if loss > 0.05 { 100_000.0 / (loss - 0.05) } else { std.f64.INFINITY }
+    .Some(newest)
+}
+
+/// The rates to weigh against each other.
+priv fn Loss.candidates(l: Loss) -> Vec<f64> {
+    let current = l.channel.rate
+    let rates: Vec<f64> = [1.02 * current, 1.0 * current, 0.95 * current]
+    if l.delay > current { rates.push(l.delay) }
+    if l.arrived is .Some(arrived) { rates.push(arrived) }
+    let roof = current.max(l.candidate_roof())
+    [rate.min(roof) for rate in rates]
+}
+
+priv fn Loss.candidate_roof(l: Loss) -> f64 {
+    let roof = std.f64.INFINITY
+    if l.idle && l.capacity is .Some(capacity) { roof = capacity }
+    if l.limit != .Delay { roof = roof.min(l.recovery_roof) }
+    roof = roof.min(l.roof).min(l.delay)
+    // The longer ago it went down, the further it may go up.
+    if l.arrived is .Some(arrived) && l.reduced is .Some(reduced) && l.last is .Some(last) {
+        roof = roof + arrived * rtc.rate.seconds(last - std.num.min(reduced, last)).min(60.0)
+    }
+    roof
+}
+
+priv fn feasible(inherent: f64, rate: f64) -> f64 {
+    let most = if rate == 0.0 { 1.0 } else { (0.05 + 100_000.0 / rate).min(1.0) }
+    inherent.max(INHERENT_MIN).min(most)
+}
+
+/// How probable the channel makes losing a packet that is sent at `rate`.
+priv fn Channel.loss_at(c: Channel, rate: f64) -> f64 {
+    let inherent = c.inherent.clamp(0.0, 1.0)
+    let loss = if rate > c.rate { inherent + (1.0 - inherent) * ((rate - c.rate) / rate) } else { inherent }
+    loss.clamp(1.0e-6, 1.0 - 1.0e-6)
+}
+
+priv fn Loss.weight(l: Loss, order: u64) -> f64 { l.ageing[l.count - 1 - order] }
+
+/// The slope of the likelihood by the inherent loss, and the slope of that.
+priv fn Loss.derivatives(l: Loss, channel: Channel) -> (f64, f64) {
+    let first: f64 = 0.0
+    let second: f64 = 0.0
+    for o in l.observations {
+        let .Some(order) = o.order else { continue }
+        let loss = channel.loss_at(o.rate)
+        let weight = l.weight(order)
+        let lost = o.lost.to_f64() / 1000.0
+        let came = (o.bytes - o.lost).to_f64() / 1000.0
+        first += weight * (lost / loss - came / (1.0 - loss))
+        second -= weight * (lost / (loss * loss) + came / ((1.0 - loss) * (1.0 - loss)))
+    }
+    if second < 0.0 { (first, second) } else { (first, -1.0e-6) }
+}
+
+/// How well the channel explains what was seen, with a liking for more bandwidth that high losses turn around.
+priv fn Loss.objective(l: Loss, channel: Channel) -> f64 {
+    let liking = l.liking(channel.rate)
+    let sum: f64 = 0.0
+    for o in l.observations {
+        let .Some(order) = o.order else { continue }
+        let loss = channel.loss_at(o.rate)
+        let weight = l.weight(order)
+        let lost = o.lost.to_f64() / 1000.0
+        let came = (o.bytes - o.lost).to_f64() / 1000.0
+        sum += weight * (lost / 1000.0 * loss.ln() + came / 1000.0 * (1.0 - loss).ln())
+        sum += weight * liking * (o.bytes.to_f64() / 1000.0) / 1000.0
+    }
+    sum
+}
+
+priv fn Loss.liking(l: Loss, rate: f64) -> f64 {
+    let off = 0.2 - l.average_loss()
+    let scale = off / 0.002 + off.abs()
+    0.0002 * scale * rate + 0.02 * scale * (1.0 + rate).ln()
+}
+
+priv fn Loss.average_loss(l: Loss) -> f64 {
+    let all: f64 = 0.0
+    let lost: f64 = 0.0
+    for o in l.observations {
+        let .Some(order) = o.order else { continue }
+        let weight = l.weight(order)
+        all += weight * o.bytes.to_f64()
+        lost += weight * o.lost.to_f64()
+    }
+    if all == 0.0 { 0.0 } else { lost / all }
+}
+
+priv fn Loss.goes_up(l: Loss, from: f64, to: f64) -> bool {
+    l.limit != .Delay && (from < to || (from == to && l.limit == .Increasing))
+}

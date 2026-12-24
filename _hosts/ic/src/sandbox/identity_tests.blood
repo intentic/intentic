@@ -1,0 +1,52 @@
+namespace ic.sandbox.identity
+
+priv fn layers_of(names: [str]) -> Vec<str> { ["sha256:$name" for name in names] }
+
+test "an image is built on the image its layers start with" {
+    let base = layers_of(["a", "b"])
+    let overlay = layers_of(["a", "b", "c"])
+    assert is_built_on(overlay, base)
+    assert is_built_on(base, base)
+    // The same number of layers in another order, and a sibling built on another base, are not.
+    assert !is_built_on(layers_of(["b", "a", "c"]), base)
+    assert !is_built_on(layers_of(["a", "x", "c"]), base)
+    // A base deeper than the image cannot be under it, and nothing is built on no layers at all.
+    assert !is_built_on(base, overlay)
+    assert !is_built_on(overlay, [])
+}
+
+test "the base among local images is the deepest one the running image starts with" {
+    let running = layers_of(["a", "b", "c"])
+    let lines: Vec<str> = [
+        // The new base a prepare pulled: it shares only the first layer, so it is not what this was built on.
+        "sha256:new ${jsonx.encode(layers_of(["a", "z"]))}",
+        "sha256:old ${jsonx.encode(layers_of(["a", "b"]))}",
+        "sha256:root ${jsonx.encode(layers_of(["a"]))}",
+        // A copy of the running image (another tag) is not its base.
+        "sha256:copy ${jsonx.encode(layers_of(["a", "b", "c"]))}",
+        "sha256:broken not-json",
+    ]
+    assert deepest_base(std.text.join(lines, "\n"), running) == .Some("sha256:old")
+    assert deepest_base("", running) is .None
+}
+
+test "the base digest is the one under the base references repository" {
+    let digest = "sha256:${std.text.repeat("ab", 32)}"
+    let other = "sha256:${std.text.repeat("cd", 32)}"
+    let listing = "[\"mirror.example/sandbox@$other\",\"ghcr.io/intentic/sandbox@$digest\"]"
+    assert digest_under(listing, "ghcr.io/intentic/sandbox:stable") == .Some(digest.clone())
+    // A reference already naming a digest, or none, is the same repository.
+    assert digest_under(listing, "ghcr.io/intentic/sandbox@$other") == .Some(digest.clone())
+    assert digest_under(listing, "ghcr.io/intentic/sandbox") == .Some(digest.clone())
+    // A local build has no repo digest; a repository the image was never pulled from names none.
+    assert digest_under("[]", "intentic-sandbox:dev") is .None
+    assert digest_under(listing, "ghcr.io/intentic/other:stable") is .None
+    assert digest_under("not json", "ghcr.io/intentic/sandbox:stable") is .None
+}
+
+test "a repository keeps its registry port and drops its tag" {
+    assert repository_of("localhost:5000/sandbox:1.2") == "localhost:5000/sandbox"
+    assert repository_of("localhost:5000/sandbox") == "localhost:5000/sandbox"
+    assert repository_of("ghcr.io/intentic/sandbox:stable@sha256:00") == "ghcr.io/intentic/sandbox"
+    assert repository_of("sandbox") == "sandbox"
+}

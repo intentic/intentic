@@ -1,0 +1,118 @@
+namespace ic.sandbox.inspect
+
+fn refusal(command: str, args: [str]) -> str { if argv(command, args) is .Err(said) { said } else { "" } }
+
+test "every read runs as its own argv" {
+    for verb in AGENTS_READS { assert argv("agents", [verb.clone(), "glad-falcon-puep"]) == .Ok(["agents", verb.clone(), "glad-falcon-puep"]) }
+    for verb in DIAGNOSTICS_READS {
+        assert argv("diagnostics", [verb.clone(), "--since", "60", "--json"])
+            == .Ok(["diagnostics", verb.clone(), "--since", "60", "--json"])
+    }
+    // Words stay whole: a search with spaces and quotes is one argument, never a shell's to split.
+    let words = ["show", "glad-falcon-puep", "--transcript", "--last", "40", "--grep", "it's; rm -rf /"]
+    let whole: Vec<str> = ["agents"]
+    whole.append_cloned(words.to_vec())
+    assert argv("agents", words) == .Ok(whole)
+}
+
+test "help is a read on its own" {
+    assert argv("agents", ["--help"]) == .Ok(["agents", "--help"])
+    assert argv("diagnostics", ["-h"]) == .Ok(["diagnostics", "-h"])
+    assert argv("agents", ["show", "--help"]) == .Ok(["agents", "show", "--help"])
+    assert argv("agents", ["--help", "message"]).is_err()
+}
+
+test "a verb that writes or reaches elsewhere is refused naming what is allowed" {
+    for verb in [
+        "message", "resume", "delegate", "spawn", "wait", "send", "answer", "cancel", "merge", "settle", "links",
+        "providers", "list", "help",
+    ] {
+        let said = refusal("agents", [verb.clone(), "x"])
+        assert said.contains("does not run agents $verb")
+        assert said.contains(allowed())
+    }
+    // A read of one command is not a read of the other.
+    assert argv("diagnostics", ["show", "x"]).is_err()
+    assert argv("agents", ["timeline", "x"]).is_err()
+    assert allowed()
+        == "Allowed: agents ls, show, find or bundle; diagnostics errors, slow, turns, resources, restarts, timeline or failures; or either one's --help."
+}
+
+test "only the two commands run and each needs a read" {
+    for command in ["", "sh", "bash", "cat", "node", "Agents", "agents;id"] { assert argv(command, ["ls"]).is_err() }
+    assert refusal("", []).starts_with("inspect needs a command to run.")
+    assert refusal("agents", []).contains(allowed())
+    assert argv("diagnostics", [""]).is_err()
+    // A flag first is not a verb.
+    assert argv("agents", ["--json", "ls"]).is_err()
+}
+
+test "on and out are refused in every spelling and place" {
+    let every: Vec<(str, Vec<str>)> = [
+        ("agents", ["ls", "--on", "work"]),
+        ("agents", ["show", "x", "--on=work"]),
+        ("diagnostics", ["errors", "--on"]),
+        ("agents", ["bundle", "x", "--out", "/tmp/x.json"]),
+        ("agents", ["bundle", "x", "--out=/tmp/x.json"]),
+        ("agents", ["find", "--", "--on"]),
+    ]
+    for (command, args) in every { assert refusal(command, args).contains(allowed()) }
+    assert refusal("agents", ["ls", "--on"]).contains("does not take --on")
+    assert refusal("agents", ["bundle", "x", "--out", "f"]).contains("does not take --out")
+    // Flags that merely start with the same letters are someone else's.
+    assert argv("agents", ["ls", "--owner", "me"]).is_ok()
+    assert argv("agents", ["find", "--online"]).is_ok()
+    assert argv("diagnostics", ["errors", "--output"]).is_ok()
+}
+
+fn exited(code: i32, stdout: str, stderr: str) -> bounded.Captured {
+    bounded.Captured { code: .Some(code), stdout: stdout.clone(), stderr: stderr.clone() }
+}
+
+test "a command the image does not have is told apart from one that failed" {
+    // Docker 29 says it on stdout, older engines on stderr, and some exit 126.
+    let said = r#"OCI runtime exec failed: exec failed: unable to start container process: exec: "diagnostics": executable file not found in $PATH"#
+    assert command_missing("diagnostics", exited(127, said, ""))
+    assert command_missing("diagnostics", exited(127, "", "$said: unknown"))
+    assert command_missing("diagnostics", exited(
+        126,
+        "",
+        r#"OCI runtime exec failed: exec failed: container_linux.go:380: starting container process caused: exec: "diagnostics": executable file not found in $PATH: unknown"#,
+    ))
+    // The command's own failures are its own, even when what it printed quotes docker's words.
+    assert !command_missing("agents", exited(127, said, ""))
+    assert !command_missing("diagnostics", exited(1, said, ""))
+    assert !command_missing("agents", exited(1, "", r#"agents: no conversation matches "x""#))
+    assert !command_missing("diagnostics", exited(127, "", "diagnostics: something else went wrong"))
+    assert !command_missing("diagnostics", exited(0, said, ""))
+    // An `agents` from before `bundle` answers it with its usage page; a newer one's refusal is its own sentence.
+    let bundle = ["bundle", "glad-falcon-puep"]
+    let old_usage = "agents — every conversation in this workspace: look one up, or start and supervise a new one\n\nLOOK UP\n  agents show <handle>"
+    assert bundle_missing(bundle, exited(1, old_usage, ""))
+    assert !bundle_missing(bundle, exited(1, "agents — every conversation…\n  agents bundle <handle>", ""))
+    assert !bundle_missing(bundle, exited(1, r#"agents: no conversation matches "x""#, ""))
+    assert !bundle_missing(["show", "x"], exited(1, old_usage, ""))
+    assert !bundle_missing(bundle, exited(0, old_usage, ""))
+}
+
+test "a stopped sandbox and an old image are said with their fix" {
+    assert not_running("work", true).starts_with("work is asleep")
+    assert not_running("work", false).starts_with("work is not running")
+    assert not_running("work", false).contains("ic sandbox start work")
+    let old = too_old("work", "diagnostics")
+    assert old.starts_with("work has no diagnostics command: its image predates it.")
+    assert old.contains("ic sandbox update work")
+}
+
+test "what the command printed goes through whole and its exit code is ics" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        bounded.Script.on("docker container inspect", bounded.said("/intentic-sandbox-work\n"))
+        bounded.Script.on("docker inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("true\n"))
+        bounded.Script.on("docker exec intentic-sandbox-work agents ls --json", exited(3, "[1]\n", "a warning\n"))
+        let ended = try run("work", "agents", ["ls", "--json"])
+        assert ended.err() == .Some(ic.Fail { said: "", code: 3 })
+        assert std.sys.Stdio.Capture.stdout_text()? == "[1]\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "a warning\n"
+    }
+}

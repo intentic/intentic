@@ -1,0 +1,186 @@
+/// What a message carries beside its words, and what the composer's pickers list.
+namespace mobile.bridge
+
+/// What a message carries beside its words. Each choice left out keeps what the conversation already runs with; those
+/// marked "first message" are read only from the message that opens a conversation.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, std.Default)
+@jsonx.Json(rename_all: "camelCase", default: true)
+pub struct SendOptions {
+    /// Workspace paths the words `@`-mention; one that names no file is dropped rather than refused.
+    pub mentions: Vec<str> = []
+    /// The model provider (`claude`, `codex`, `endpoint/<id>`…); Claude when absent.
+    pub provider: Option<str> = .None
+    pub model: Option<str> = .None
+    /// Auto, first message: the sandbox reads the message and picks the model (and its account and effort) before it
+    /// goes; `provider` and `model` are what it goes on when the reading names none.
+    pub auto: bool = false
+    /// How hard the model thinks: `low`, `medium`, `high`, or a level the model lists.
+    pub effort: Option<str> = .None
+    pub thinking: Option<bool> = .None
+    pub fast: Option<bool> = .None
+    /// Which agentic loop runs it (`native`, `claude-code`…); the provider's own when absent.
+    pub harness: Option<str> = .None
+    /// Which connected account pays, picked by hand.
+    pub account: Option<str> = .None
+    /// Which role the turn acts as; every account when absent.
+    pub acts_as: Option<str> = .None
+    /// How much it may do before asking.
+    pub mode: Option<AgentMode> = .None
+    /// Work in the conversation's own copy of the repositories rather than the shared tree.
+    pub isolated: Option<bool> = .None
+    /// First message: one of this sandbox's runners to run on, by id; this sandbox when absent.
+    pub runner: Option<str> = .None
+    /// First message: start it private (true) or shared (false).
+    pub private: Option<bool> = .None
+    /// First message: whether its finished work lands by itself, as its own answer to the sandbox's setting.
+    pub lands: Option<bool> = .None
+    /// First message: start from this branch of one repository rather than the main line.
+    pub from_branch: Option<StartBranch> = .None
+    /// First message: start from another conversation's copy, by its id, as the person's own ask.
+    pub from_copy: Option<str> = .None
+    /// Hold it until then (epoch milliseconds) instead of starting a turn now.
+    pub send_at: Option<f64> = .None
+    /// Hold it until this conversation has finished and its work has landed.
+    pub send_after: Option<str> = .None
+    /// With `send_after`: wait only for that conversation's turn to end, not for its work to land.
+    pub send_after_turn: bool = false
+}
+
+/// How much a turn may do before asking (the contract's `permissionMode`).
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub enum AgentMode {
+    /// Manual: asks before each tool.
+    Default
+    /// Proposes a plan and waits for approval.
+    Plan
+    /// Auto: runs everything without asking.
+    BypassPermissions
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct StartBranch {
+    /// `root` for the workspace itself, else a repository's folder.
+    pub repo: str
+    pub branch: str
+}
+
+/// A fork's link to the conversation it was cut from.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct ForkOf {
+    pub conversation_id: str
+    /// How many of that conversation's recorded messages it copies in before its first turn.
+    pub keep: u32
+    pub files: ForkFiles
+}
+
+/// `Then`: the files as they were at the cut, in a copy of its own. `Now`: the workspace as it stands.
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum ForkFiles {
+    Then
+    Now
+}
+
+/// Why a message is reported ([`Request::ReportMessage`]).
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum ReportReason {
+    Offensive
+    Sexual
+    Dangerous
+    Other
+}
+
+/// One provider a message can go to, as the model picker lists it.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct ModelProvider {
+    /// What a message names (`claude`, `codex`, `endpoint/<id>`, an ACP agent's id).
+    pub id: str
+    /// What to call it: "Claude Code", "Codex", an endpoint's own label.
+    pub label: str
+    /// Something here can run it now: connected, and the reader's to spend.
+    pub runnable: bool
+    /// Which model a fresh conversation starts on.
+    pub default_model: Option<str> = .None
+    /// In the provider's own order. Empty when it publishes no catalog (an ACP agent).
+    pub models: Vec<ModelChoice>
+    /// The connected accounts that pay for it, where the reader may see them.
+    pub accounts: Vec<AccountChoice>
+    /// What the composer's model press wears, as the web's `ProviderLogo`: a native sign-in's brand (`claude`), the
+    /// brand a vendor's API key sits beside, else the glyph standing in for one (`cpu` for a model the sandbox runs,
+    /// `server` for another endpoint, `sparkles` for an installed agent).
+    pub mark: Option<str> = .None
+    /// The effort tiers, weakest first, its models climb where their own row names none (`effortScale.ts`): Claude's
+    /// sign-in to Max, every other native one to Extra high, a vendor's key as the sign-in it sits beside. Absent for an
+    /// installed agent or an endpoint no vendor owns, which take no effort from the composer.
+    pub ladder: Option<Vec<str>> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct ModelChoice {
+    pub id: str
+    pub label: str
+    /// What it is good for, in the provider's words.
+    pub description: Option<str> = .None
+    /// The provider marks it as a reasoning model.
+    pub reasoning: bool
+    /// The provider marks it as fast.
+    pub fast: bool
+    /// The effort levels it takes; empty means the usual low, medium and high.
+    pub efforts: Vec<str>
+}
+
+/// A connected account and how full its plan is.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AccountChoice {
+    pub id: str
+    pub label: str
+    pub email: Option<str> = .None
+    /// How full its fullest plan limit was at the last reading, 0 to 1; absent until one exists.
+    pub used: Option<f64> = .None
+    /// When that limit opens again, epoch milliseconds.
+    pub resets_at: Option<f64> = .None
+    /// Somebody has to sign in to it again before a turn can run on it.
+    pub needs_sign_in: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct RunnerChoice {
+    pub id: str
+    pub label: str
+    /// Connected now; an offline runner is listed but cannot be picked.
+    pub online: bool
+    /// What it is, in a few words (its cores and load, or why it is offline).
+    pub detail: Option<str> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct RoleChoice {
+    /// What `SendOptions.acts_as` names.
+    pub id: str
+    pub label: str
+    /// The accounts it carries, by name.
+    pub accounts: Vec<str>
+    pub read_only: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct BranchChoice {
+    /// `root` for the workspace itself, else a repository's folder.
+    pub repo: str
+    pub branch: str
+    /// When its tip was committed, epoch milliseconds.
+    pub at: Option<f64> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct CommandChoice {
+    /// Without its slash.
+    pub name: str
+    pub description: Option<str> = .None
+    /// What it takes after its name (`[model]`).
+    pub hint: Option<str> = .None
+}

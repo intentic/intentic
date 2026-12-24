@@ -1,0 +1,75 @@
+namespace ic.engine.moves
+
+test "a move runs only while its process is alive and its heartbeat fresh" {
+    let entry = moving(70892, 1_000_000)
+    let fresh = 1_000_000u64 + 60_000
+    let stale = 1_000_000 + ic_client.engine.STALE_HEARTBEAT_MS
+    assert stopped(entry, fresh, true) is .None
+    // The desktop app ended ic in the middle of a copy, seconds after its last heartbeat.
+    assert stopped(entry, fresh, false) == .Some(.ProcessGone)
+    // A process that lives while the move says nothing is another program with its id, or an ic hung past its limits.
+    assert stopped(entry, stale, true) == .Some(.HeartbeatStale)
+    assert stopped(entry, stale, false) == .Some(.ProcessGone)
+    // A clock set back is no silence.
+    assert stopped(entry, 5, true) is .None
+    // The desktop app reads the same journal, by the heartbeat alone.
+    let text = jsonx.encode(Journal { moving: .Some(entry) })
+    assert ic_client.engine.move_running_in(text, fresh)
+    assert !ic_client.engine.move_running_in(text, stale)
+}
+
+test "a move whose process is gone is interrupted, however fresh its heartbeat" {
+    provide { ic.fake.Docker, std.sys.Clock.Test } {
+        at_home()
+        assert state() is .None
+        update_journal({ mut journal => journal.moving = .Some(moving(std.os.current_pid(), ic.util.now_ms())) })?
+        assert state() is .Running
+        std.sys.Clock.sleep(std.time.seconds(10 * 60))
+        assert state() is .Interrupted
+        if std.os.target() is .Linux {
+            // A machine with a /proc, and no such process in it.
+            ic.fake.file("/proc/self/status", "")
+            ic.fake.file("/proc/41/status", "")
+            for (pid, expected) in [(41u32, State.Running), (42, State.Interrupted)] {
+                update_journal({ mut journal => journal.moving = .Some(moving(pid, ic.util.now_ms())) })?
+                assert state() == expected
+            }
+        }
+    }
+}
+
+test "this process lives, and one that has ended does not" {
+    provide { std.sys.Host, bounded.Programs.Live, ic.win.Files } {
+        assert process_alive(std.os.current_pid())
+        let program = if std.os.target() is .Windows { bounded.cmd("cmd.exe", ["/c", "exit"]) } else { bounded.cmd("true", []) }
+        let child = bounded.Programs.start(program, bounded.Streams { stdout: .Nothing, stderr: .Nothing })?
+        let pid = child.pid
+        while !(bounded.Programs.next(mut child, std.time.seconds(5)) is .Exited { .. }) {}
+        bounded.Programs.finish(move child)
+        assert !process_alive(pid)
+    }
+}
+
+test "the summary says when a move was interrupted" {
+    let journal = Journal { moving: .Some(moving(70892, 1_000)) }
+    let running = summary_of(journal, 2_000, true).get()?
+    assert ic.json.flag(running, "/moving") == .Some(true)
+    assert ic.json.flag(running, "/interrupted") == .Some(false)
+    let dead = summary_of(journal, 2_000, false).get()?
+    assert ic.json.flag(dead, "/moving") == .Some(false)
+    assert ic.json.flag(dead, "/interrupted") == .Some(true)
+    assert ic.json.text(dead, "/to") == .Some("intentic")
+    let stale = summary_of(journal, 1_000 + ic_client.engine.STALE_HEARTBEAT_MS, true).get()?
+    assert ic.json.flag(stale, "/interrupted") == .Some(true)
+}
+
+test "the summary names what is kept and where" {
+    assert summary_of(Journal {}, 0, true) is .None
+    let kept = summary_of(Journal { moved: [moved("a", 10, 100)] }, 20, true).get()?
+    assert jsonx.encode(kept) ==
+        r#"{"interrupted":false,"last":{"at":10,"from":"dockerDesktop","to":"intentic"},"leftBehind":[{"on":"dockerDesktop","removeAfter":100,"slug":"a"}],"moving":false,"to":null}"#
+    // One that is removed is history: it is the last move, and nothing of it is left behind.
+    let gone = summary_of(Journal { moved: [Moved { removed: true, ..moved("a", 10, 100) }] }, 20, true).get()?
+    assert jsonx.encode(gone).contains(r#""leftBehind":[]"#)
+    assert ic.json.count(gone, "/last/at") == .Some(10)
+}

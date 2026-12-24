@@ -1,0 +1,18 @@
+namespace netd.quic_lane
+
+test "the edge is the tunnel url's host on its port or 443" {
+    assert edge_address("wss://ingress.sbx.example.test/tunnel/v2") == .Some(("ingress.sbx.example.test", 443))
+    assert edge_address("wss://127.0.0.1:8443/tunnel/v2") == .Some(("127.0.0.1", 8443))
+    assert edge_address("wss://[::1]:8443/tunnel/v2") == .Some(("::1", 8443))
+    assert edge_address("wss:///tunnel/v2") == .None
+}
+
+test "the edge's close of a held connection says what to do next" {
+    assert ended(.Application { code: 4001, reason: "" }, true) == .Displaced
+    assert ended(.Application { code: 4009, reason: "rog" }, true) == .Elsewhere { host: "rog" }
+    assert ended(.Application { code: 4010, reason: "" }, true) == .Deleted
+    assert ended(.Application { code: 4008, reason: "" }, true) == .Demoted
+    assert ended(.Application { code: 4003, reason: "" }, true) == .Dropped { why: "the edge refused the tunnel", proven: false }
+    assert ended(.Application { code: 1001, reason: "going away" }, true) == .Dropped { why: "closed by peer: going away (code 1001)", proven: true }
+    assert ended(.TimedOut, false) == .Dropped { why: "timed out", proven: false }
+}

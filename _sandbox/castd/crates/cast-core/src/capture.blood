@@ -1,0 +1,209 @@
+/// What a platform implements for the picture, the threads around it, and how a frame moves.
+///
+/// **What a platform implements** is one layer of the service [[Screen]]: a screen (or a region of it) that opens at its
+/// present size, says what changed, and writes the changed rows into a frame. One layer instance is one screen, with its
+/// connection in the layer's state; a program that shows several screens provides one around each `cast.video.run`. The
+/// other seams are as small: `cast.encoder.Encoders` (what codes a frame), `cast.input.InputSink` (keys, pointer, scroll,
+/// clipboard), `cast.audio.Sound` (what is played), and the platform tells the `Hub` of the cursor's shape
+/// (`Hub.set_cursor`), the pointer's place (`Hub.pointer_at`) and copies made on the screen (`Hub.clipboard_changed`).
+///
+/// **What threads exist.** `cast.video.run` is the capture loop and runs on the task it is called on; the platform's
+/// `Screen` is only ever called from there, one call at a time, so a layer needs no lock of its own for that. Beside it one
+/// encode task turns frames into messages for every viewer, and stripes, when the picture is cut into several, are coded in
+/// parallel by tasks that end with the frame. A platform may keep threads of its own (a DXGI duplication thread, an X
+/// connection for the cursor): one that learns of a change stores it where `pump` finds it and calls `news.wake()`, a
+/// `std.sys.Waker` that any thread may call. Sound, input and each viewer's socket are tasks of their own, which meet the
+/// pipeline only in the `Hub`.
+///
+/// **How the loop waits.** It blocks on one poller that holds the screen's own descriptor, when `open` names one (an X
+/// connection's socket), and the waker `news`. So damage starts a capture at once, and nothing is captured, converted or
+/// encoded while the screen is still.
+///
+/// **How a frame moves.** The pipeline owns two frames, made by `new_frame`. While the encode task reads one, `fill` writes
+/// the rows that changed since the other was last filled into it; the two are then moved through a pair of channels, and
+/// their pixels are never copied. The encoder borrows the frame's rows in place, and what it makes is one buffer shared by
+/// every viewer. A `Native` frame is only a handle in this, so a screen and an encoder on the same GPU pass a texture from
+/// one to the other without the picture ever reaching memory.
+///
+/// - **X11**: XDamage on the root window says what changed and its connection's socket is the descriptor; pixels are read in
+///   place from the X server's shared framebuffer, or fetched band by band (`grab`), and `fill` converts them from there.
+/// - **DXGI**: a thread of the screen's own runs `AcquireNextFrame`, adds up each frame's dirty and moved rectangles, and
+///   wakes `news`. In memory: `grab` copies the damaged rows of the desktop texture to a staging texture that `fill` reads.
+///   On the GPU: `open` offers `Native` first, `new_frame` makes textures, and `fill` copies the damaged rows there, where
+///   an encoder on the same device reads them.
+namespace cast.capture
+
+/// What a screen is when it opens.
+pub struct Opened {
+    /// The picture: the whole screen, or the crop of it, in screen pixels; its size is even.
+    pub area: cast.geometry.Rect
+    /// The whole screen's size.
+    pub screen: cast.geometry.Size
+    /// Whether the picture is a crop of the screen.
+    pub cropped: bool
+    /// The frames `fill` writes, the best first.
+    pub formats: Vec<cast.frame.Format>
+    /// A descriptor that is readable when `pump` has something to take. None for a screen that wakes `news` instead.
+    pub ready: Option<i32>
+}
+
+/// Why a call to the screen failed.
+pub enum ScreenError {
+    /// The screen changed size as it was read: the pipeline opens it again, and nothing is wrong.
+    Raced { why: str }
+    /// The screen is gone or refuses: the pipeline ends.
+    Broken { why: str }
+}
+
+/// Whether the screen can go on as it was opened.
+@derive(Copy, Eq, Show)
+pub enum Pumped {
+    Same
+    /// It changed size, or the platform lost it: the pipeline finishes what it has and opens it again. Said by every `pump`
+    /// from then until `close`.
+    Reopen
+}
+
+/// One screen. The order of calls is `open`, `new_frame` twice, then `pump`, `grab`, `fill`, `copy` and
+/// `snapshot` as the picture changes, and `close` before the next `open` or at the end.
+pub shareable service Screen {
+    /// Opens the screen, or `crop` of it (screen pixels, fitted to the screen), and starts reporting what changes. `news`
+    /// wakes the capture loop; `share` it to keep it past the call.
+    fn open(crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> Opened fails { ScreenError };
+    /// Adds what the platform reported since the last call to `damage`, without blocking.
+    fn pump(mut damage: Damage) -> Pumped fails { ScreenError };
+    /// Brings `band` of the screen to where `fill` reads it: a GetImage, a staging copy. Nothing for a screen whose pixels
+    /// are read in place.
+    fn grab(band: cast.geometry.Band) fails { ScreenError } {}
+    /// A frame of the picture's size in `format`, one of those `open` named. One of the platform's own is freed by `close`.
+    fn new_frame(format: cast.frame.Format) -> cast.frame.Frame fails { ScreenError };
+    /// Writes rows `band` (even) of the picture into `frame`, on up to `threads` tasks (`cast.frame.Frame.fill_from` does it
+    /// for a picture in memory).
+    fn fill(mut frame: cast.frame.Frame, band: cast.geometry.Band, threads: u64) fails { ScreenError };
+    /// An exact copy of `rect` (inside the picture) as packed BGRX, `rect.w * 4` bytes a row: what an exact copy for a viewer
+    /// carries. It brings the rows here itself. Asked for once the screen has been still; a repaint that lands meanwhile
+    /// brings its own damage.
+    fn copy(rect: cast.geometry.Rect) -> Vec<u8> fails { ScreenError };
+    /// The whole picture the same way, for a screenshot, with the damage of everything it shows added to `damage`, so that
+    /// `/wait` counts on from it. A platform that can hold the screen still meanwhile (X11's server grab) takes the damage
+    /// for exactly these pixels; the default may count a change between the two that the pixels already show as a later one.
+    fn snapshot(mut damage: Damage) -> Vec<u8> fails { ScreenError } {
+        let _ = Screen.pump(mut damage)?
+        Screen.copy(cast.geometry.Rect { x: 0, y: 0, w: damage.size.w, h: damage.size.h })?
+    }
+    /// Ends this opening of the screen and frees its frames, which nothing reads any more.
+    fn close();
+    /// The smallest and the largest size `resize` may set. None when the screen keeps its size (somebody's own monitor):
+    /// viewers' boxes then only change the scale.
+    fn limits() -> Option<cast.geometry.ResizeLimits> { .None }
+    /// Resizes the screen, within the limits and to even sides, while it is closed.
+    fn resize(size: cast.geometry.Size) fails { ScreenError } {
+        fail .Broken { why: "this screen cannot be resized to ${size.w}x${size.h}" }
+    }
+}
+
+/// What changed since the pipeline last looked: the rows a frame must convert, the 16x16 blocks an encoder may skip, and the
+/// rectangles `/wait` counts. In picture pixels (a crop's origin taken off).
+pub struct Damage {
+    pub size: cast.geometry.Size
+    /// Something changed since the last take (or nothing has been taken yet).
+    pub damaged: bool
+    /// When the first damage since the last take happened: a frame's capture time, and how long the burst coalesces.
+    pub since: Option<u64>
+    /// Rows touched since the last take.
+    priv rows: Option<cast.geometry.Band>
+    /// Blocks touched since the last take, row by row: 1 where something changed.
+    priv blocks: Vec<u8>
+    pub columns: u64
+    /// Areas changed since the pipeline last noted them for `/wait`.
+    pub changes: Vec<cast.geometry.Area>
+}
+
+/// Damage for a picture of `size`, all of it pending: the first frame is the whole picture.
+pub fn Damage.new(size: cast.geometry.Size) -> Damage {
+    let columns: u64 = blocks_in(size.w)
+    Damage {
+        size,
+        damaged: true,
+        since: .None,
+        rows: .None,
+        blocks: Vec.filled(columns * blocks_in(size.h), 0u8),
+        columns,
+        changes: [],
+    }
+}
+
+/// How many 16-pixel blocks cover `pixels`.
+pub fn blocks_in(pixels: u32) -> u64 { (pixels.to_u64() + 15) / 16 }
+
+/// Notes that `area` of the picture changed at `at` (the clock's nanoseconds), clamped to the picture; nothing for an empty
+/// one.
+pub fn Damage.add(mut d: Damage, area: cast.geometry.Area, at: u64) {
+    let x1: u32 = std.num.min(area.x1, d.size.w)
+    let y1: u32 = std.num.min(area.y1, d.size.h)
+    if x1 <= area.x0 || y1 <= area.y0 { return }
+    for row in area.y0.to_u64() / 16..blocks_in(y1) {
+        for i in row * d.columns + area.x0.to_u64() / 16..row * d.columns + blocks_in(x1) { d.blocks[i] = 1 }
+    }
+    d.changes.push(cast.geometry.Area { x0: area.x0, y0: area.y0, x1, y1 })
+    let band: cast.geometry.Band = cast.geometry.Band { y0: area.y0, y1 }
+    d.rows = match d.rows {
+        .Some(b) => .Some(b.union(band)),
+        .None => .Some(band),
+    }
+    d.damaged = true
+    if d.since is .None { d.since = .Some(at) }
+}
+
+/// Takes the rows that changed as one band, on even rows for 4:2:0.
+pub fn Damage.take_band(mut d: Damage) -> Option<cast.geometry.Band> {
+    d.damaged = false
+    d.since = .None
+    let .Some(b) = d.rows else { return .None }
+    d.rows = .None
+    .Some(cast.geometry.Band { y0: b.y0 & ~1u32, y1: std.num.min((b.y1 + 1) & ~1u32, d.size.h) })
+}
+
+/// Takes the map of the blocks that changed.
+pub fn Damage.take_blocks(mut d: Damage) -> Vec<u8> {
+    let blank: Vec<u8> = Vec.filled(d.blocks.len(), 0u8)
+    std.mem.replace(mut d.blocks, move blank)
+}
+
+/// Every row of the picture.
+pub fn Damage.full(d: Damage) -> cast.geometry.Band { cast.geometry.Band { y0: 0, y1: d.size.h } }
+
+/// Writes rows `band` of a picture in memory into a frame: BGRX from the picture's first pixel, `stride` bytes a row.
+pub fn cast.frame.Frame.fill_from(mut f: cast.frame.Frame, pixels: [u8], stride: u64, band: cast.geometry.Band, threads: u64)
+    needs { cast.convert.Convert, std.tasks.Tasks } fails { ScreenError } {
+    if f is .Native(_) { fail .Broken { why: "this screen makes no native frames" } }
+    f = match move f {
+        .I420(p) => {
+            p.convert(pixels, stride, band.y0.to_u64(), band.y1.to_u64(), threads)
+            .I420(move p)
+        },
+        .Bgra(p) => {
+            p.copy_rows(pixels, stride, band.y0.to_u64(), band.y1.to_u64())
+            .Bgra(move p)
+        },
+        .Native(n) => .Native(n),
+    }
+}
+
+/// `rect` of a picture in memory, packed.
+pub fn copy_out(pixels: [u8], stride: u64, rect: cast.geometry.Rect) -> Vec<u8> {
+    let row: u64 = rect.w.to_u64() * 4
+    let out: Vec<u8> = Vec.with_capacity(row * rect.h.to_u64())
+    for y in rect.y.to_u64()..rect.y.to_u64() + rect.h.to_u64() {
+        let at: u64 = y * stride + rect.x.to_u64() * 4
+        out.push_bytes(pixels[at..at + row])
+    }
+    out
+}
+
+/// The part of `rect` inside a picture of `size`; empty when none of it is.
+pub fn within(rect: cast.geometry.Rect, size: cast.geometry.Size) -> cast.geometry.Rect {
+    let x: u32 = std.num.min(rect.x, size.w)
+    let y: u32 = std.num.min(rect.y, size.h)
+    cast.geometry.Rect { x, y, w: std.num.min(rect.w, size.w - x), h: std.num.min(rect.h, size.h - y) }
+}

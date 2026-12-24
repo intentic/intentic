@@ -1,0 +1,23 @@
+/// A terminal socket's output, deflated for a browser that asked for it with `?deflate=1`. It is text that repeats itself:
+/// a prompt, a progress bar, a build log, the redraws of a full-screen program. One stream for the socket keeps every
+/// earlier message for the next one's dictionary, so 200 bytes leave at a fifth of their size where deflating them alone
+/// would leave three quarters. This is the terminal's own protocol and not the WebSocket's `permessage-deflate`, because
+/// the editor's WebTransport carrier needs it as well.
+namespace reactor.deflate
+
+/// Whether the browser asked for deflated output, in the query of the socket's address. An older editor never does.
+pub fn asked(query: str) -> bool {
+    for pair in query.split("&") {
+        if pair == "deflate=1" { return true }
+    }
+    false
+}
+
+/// `raw` as one binary message: its length in four bytes, big end first, then its deflated bytes. The length lets the
+/// browser hand each message to the terminal whole, and in order with the text messages between them.
+pub fn Deflater.framed(mut d: Deflater, raw: [u8]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_u32_be(raw.len().to_u32())
+    d.message(raw, mut out)
+    out
+}

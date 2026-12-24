@@ -228,7 +228,11 @@ impl Kept {
         let id = match agent.or_else(|| self.new.clone()) {
             Some(id) => id,
             None if blank => return now,
-            None => self.new.insert(uuid()).clone(),
+            None => match uuid() {
+                Ok(id) => self.new.insert(id).clone(),
+                // No id to keep them under: they stay in the box.
+                Err(_) => return now,
+            },
         };
         let held = self.drafts.get(&id).cloned().unwrap_or_default();
         let before = DraftWords::from(&held.words);
@@ -301,10 +305,9 @@ impl Kept {
         let Some(mine) = mine.filter(|mine| mine.pending && !mine.unchanged()) else {
             return;
         };
-        let id = if fresh {
-            self.new.insert(uuid()).clone()
-        } else {
-            id.to_owned()
+        let id = match fresh.then(uuid) {
+            Some(Ok(other)) => self.new.insert(other).clone(),
+            _ => id.to_owned(),
         };
         let left = Held {
             synced: None,
@@ -463,7 +466,7 @@ impl Client {
         was: DraftWords,
         words: DraftWords,
     ) {
-        let Some(sandbox) = self.state.lock().await.open.clone() else {
+        let Some(sandbox) = self.state().await.open.clone() else {
             return;
         };
         let held = self.change_drafts(&sandbox, |_, kept| {
@@ -480,7 +483,7 @@ impl Client {
     }
 
     pub(super) async fn draft(&self, agent: Option<&str>) -> Outcome {
-        let sandbox = self.state.lock().await.open.clone();
+        let sandbox = self.state().await.open.clone();
         let words = sandbox
             .and_then(|sandbox| {
                 self.change_drafts(&sandbox, |_, kept| {
@@ -495,7 +498,7 @@ impl Client {
 
     /// The conversation a first message opens: the one its words were a draft for, so the draft another device shows
     /// becomes it. One that device has started meanwhile is left to it.
-    pub(super) fn new_conversation(&'static self, sandbox: &str) -> String {
+    pub(super) fn new_conversation(&'static self, sandbox: &str) -> Result<String, SessionError> {
         let drafted = self
             .change_drafts(sandbox, |_, kept| kept.sent_new(now()))
             .flatten();
@@ -505,7 +508,7 @@ impl Client {
             .unwrap_or_default();
         drafted
             .filter(|id| board.iter().all(|card| &card.id != id))
-            .unwrap_or_else(uuid)
+            .map_or_else(uuid, Ok)
     }
 
     /// The open sandbox's drafts moved, up to `named`; without it, its link said hello.
@@ -516,7 +519,9 @@ impl Client {
             .is_ok_and(|mut drafts| drafts.behind(sandbox, named));
         if behind {
             let sandbox = sandbox.to_owned();
-            tokio::spawn(async move { self.read_drafts(&sandbox).await });
+            self.spawn(async move {
+                self.read_drafts(&sandbox).await;
+            });
         }
     }
 
@@ -554,7 +559,7 @@ impl Client {
                 .collect::<Vec<_>>()
         });
         for id in due.unwrap_or_default() {
-            tokio::spawn(self.write_draft(sandbox.to_owned(), id, read));
+            self.spawn(self.write_draft(sandbox.to_owned(), id, read));
         }
     }
 

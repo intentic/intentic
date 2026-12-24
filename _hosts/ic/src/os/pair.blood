@@ -1,0 +1,338 @@
+/// FIRST BOOT: TURNING A MACHINE WITH NOTHING ON IT INTO A SANDBOX'S DEVICE. `intentic-pair.service` runs `ic os pair` as the
+/// `intentic` user while the machine has no sandbox, with tty1 as its terminal on the server edition. The desktop pairs
+/// within the app.
+///
+/// It starts the sandbox image's download at once ([[pull_ahead]]), so the gigabytes come in while the owner fetches a
+/// code. It says where to get a setup code (app.intentic.dev, New sandbox, On my own machine) and takes one from two places
+/// at once ([[ic.os.pair.desk]]): a line typed on the console, and a small page on the local network, only if the owner
+/// chose `pairOnLan: true`. Either may carry the whole setup command; the code is read out of it ([[ic.os.pair.code]]). The
+/// first code to arrive is tried and the others wait: `ic sandbox connect <code> -y` runs as its own process, so its
+/// progress goes to the console and the page line by line, and a connect that fails leaves this one waiting for another
+/// code rather than gone. Success leaves `/var/lib/intentic-os/paired`, keeps the page saying so for half a minute, and
+/// ends.
+namespace ic.os.pair
+
+/// What `ic os pair` was asked to do.
+@derive(Copy)
+pub struct Args {
+    port: u16
+    no_lan: bool
+    no_console: bool
+}
+
+/// How long the machine's docker may take to answer at first boot before pairing gives up (and systemd starts it again).
+const DOCKER_WAIT: std.time.Duration = std.time.seconds(5 * 60)
+/// How long one `ic sandbox connect` may run: a first image pull is gigabytes.
+const CONNECT_LIMIT: std.time.Duration = std.time.seconds(90 * 60)
+/// How long the page keeps saying "paired" before the process ends.
+const DONE_LINGER: std.time.Duration = std.time.seconds(30)
+/// Tried when the asked port cannot be had, if that was the default.
+const FALLBACK_PORT: u16 = 8080
+/// The longest line of the connect's that is kept.
+const LINE_MAX: u64 = 2000
+/// How much of what the connect says is taken in at once, before the desk is looked after again.
+const AT_ONCE: u64 = 64
+
+const RECOVERY_CONSOLE: str = "/usr/libexec/intentic-os/recovery-console"
+
+/// `ic os pair`.
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
+    wait_for_docker()?
+    let seen = ic.sandbox.listing.seen()?
+    if seen.len() > 0 {
+        let slugs = [one.slug.clone() for one in seen]
+        ic.ui.Screen.done("This machine already has a sandbox (${std.text.join(slugs, ", ")}); there is nothing to pair.")
+        return
+    }
+    pull_ahead()
+    let lan = !args.no_lan && ic.os.policy.current()?.pair_on_lan
+    let ports: Vec<u16> = if !lan { [] } else if args.port == 80 { [80, FALLBACK_PORT] } else { [args.port] }
+    let hostname = ic.util.trimmed(ic.files.text("/proc/sys/kernel/hostname") ?? "")
+    let pairing = Pairing { hostname, console: !args.no_console, lan }
+    defer pairing.shut()
+    ic.os.pair.desk.Desk.sit(ports, !args.no_console, { word => pairing.hear(word) })
+    if pairing.stopped is .Some(why) { fail why.clone() }
+}
+
+/// The sandbox image, pulled from now on: it is a first setup's longest wait (gigabytes), and the owner is only now off
+/// fetching a setup code. The `ic sandbox connect` the code starts joins that pull rather than starting another, since
+/// Docker shares one pull between everyone asking. It says nothing, because this one's output is the console a person
+/// reads, and if it fails, the connect pulls the image as it always did.
+priv fn pull_ahead() needs { bounded.Programs, std.sys.Fs } {
+    let quietly = bounded.Streams { stdin: .Nothing, stdout: .Nothing, stderr: .Nothing }
+    let _ = try bounded.Programs.leave(bounded.cmd(ic.os.bar.own_program(), ["image", "prefetch"]), quietly)
+}
+
+/// Docker at first boot may still be starting: waits for it, within a bound.
+fn wait_for_docker() needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock } fails { ic.Fail } {
+    let deadline = std.sys.Clock.now() + DOCKER_WAIT.ns.to_u64()
+    let said = false
+    // The unit is ordered after docker.service, so this almost always answers at once, and a Docker still starting says
+    // nothing a waiter could hear but its answer.
+    // allow(product-polling): see above, within a bound.
+    while !ic.docker.engine(ic.docker.ENGINE_PROBE).up() {
+        if std.sys.Clock.now() >= deadline {
+            fail ic.Fail {
+                said: "Docker did not answer within ${ic.util.seconds(DOCKER_WAIT) / 60} minutes, so this machine cannot be paired yet.",
+            }
+        }
+        if !said { ic.ui.Screen.line("Waiting for Docker to start…") }
+        said = true
+        std.sys.Clock.sleep(std.time.seconds(3))
+    }
+}
+
+/// A line of the connect's on its way.
+struct Line { bytes: Vec<u8> = [] }
+
+/// Takes what came and gives back the lines it completes, as a terminal and the page may show them.
+fn Line.take(mut l: Line, bytes: [u8]) -> Vec<str> {
+    let whole: Vec<str> = []
+    for b in bytes {
+        if b == '\n' { whole.push(l.end()) } else if l.bytes.len() < LINE_MAX { l.bytes.push(b) }
+    }
+    whole
+}
+
+fn Line.end(mut l: Line) -> str {
+    let bytes = std.mem.take(mut l.bytes)
+    ic.util.visible(std.text.replace(std.text.from_utf8_lossy(bytes), "\t", "    "))
+}
+
+/// Pairing on its way: what the desk tells it goes in, and what it starts it looks after at every tick.
+linear struct Pairing {
+    state: ic.os.pair.page.State = ic.os.pair.page.State {}
+    hostname: str = ""
+    /// Whether the console was asked for, and is still there.
+    console: bool = true
+    lan: bool = true
+    /// The port the page is served on.
+    page: Option<u16> = .None
+    /// The `ic sandbox connect` that runs, one at most, and what it said of its last lines.
+    connect: Vec<bounded.Running> = []
+    out: Line = Line {}
+    err: Line = Line {}
+    /// When the connect has run too long; once paired, when the page has said so long enough.
+    until: u64 = 0
+    /// The recovery console, one at most. What is said while it has the screen waits for its end.
+    recovery: Vec<bounded.Running> = []
+    waiting: Vec<str> = []
+    /// Why this machine is not paired after all.
+    stopped: Option<ic.Fail> = .None
+}
+
+fn Pairing.shut(move p: Pairing) needs { bounded.Programs } {
+    let Pairing { connect, recovery, .. } = move p
+    for child in move connect { bounded.Programs.finish(move child) }
+    for child in move recovery { bounded.Programs.finish(move child) }
+}
+
+fn Pairing.hear(mut p: Pairing, word: ic.os.pair.desk.Word) -> ic.os.pair.desk.Reply needs { ic.Device } {
+    match word {
+        .Open { page, refused } => return p.open(page, refused),
+        .Asked { request } => return .Answer { bytes: ic.os.pair.http.answer(request, p.hostname, mut p.state) },
+        .Typed { line } => p.typed(line),
+        .Left => p.console = false,
+        .Tick => return p.look(),
+    }
+    .Go
+}
+
+/// One line on the pairing console, once the screen is this program's.
+priv fn Pairing.say(mut p: Pairing, line: str) needs { ic.ui.Screen } {
+    if p.recovery.len() == 0 { ic.ui.Screen.line(line); return }
+    p.waiting.push(line.clone())
+    if p.waiting.len() > 2 * ic.os.pair.page.LOG_LINES { let _ = try p.waiting.remove(0) }
+}
+
+priv fn Pairing.open(mut p: Pairing, page: Option<u16>, refused: [(u16, str)]) -> ic.os.pair.desk.Reply needs { ic.Device } {
+    for (port, why) in refused {
+        ic.ui.Screen.warn(match port {
+            80 => "the pairing page could not be served on port 80 ($why); trying $FALLBACK_PORT.",
+            FALLBACK_PORT if refused.len() > 1 => "the pairing page could not be served on port $FALLBACK_PORT either: $why.",
+            _ => "the pairing page could not be served on port $port: $why.",
+        })
+    }
+    p.page = page
+    if page is .None && !p.console {
+        let why = if p.lan {
+            "the pairing page could not be served, and --no-console turns the console off."
+        } else {
+            "the pairing page is off (--no-lan, or pairOnLan: false in /etc/intentic/os.json), and --no-console turns the console off."
+        }
+        p.stopped = .Some(ic.Fail {
+            said: ic.ui.explain("There is nowhere to take a setup code from.", .Some(why), .Some("ic os pair (on the console)")),
+        })
+        return .Over
+    }
+    let urls: Vec<str> = []
+    if page is .Some(port) {
+        let addresses = [ip.text() for ip in ic.sandbox.lan_addresses.lan_ipv4s()]
+        urls = page_urls(addresses, port)
+    }
+    for line in instructions(urls, p.console) { p.say(line) }
+    .Go
+}
+
+/// Where to get a code, and where to put it.
+fn instructions(urls: [str], console: bool) -> Vec<str> {
+    let lines: Vec<str> = [
+        "",
+        "Intentic OS: pair this machine with your Intentic account",
+        "",
+        "  1. On any device, open app.intentic.dev, choose New sandbox, then On my own machine.",
+        "     Copy the setup code it shows (or the whole setup command).",
+    ]
+    if console { lines.push("  On a TPM-encrypted server, type /recovery here to view the disk recovery key before pairing.") }
+    lines.push(match (urls.len() > 0, console) {
+        (true, true) => "  2. Type the code here and press Enter, or paste it on this machine's page:",
+        (true, false) => "  2. Paste it on this machine's page, from a device on the same network:",
+        _ => "  2. Type the code here and press Enter.",
+    })
+    for url in urls { lines.push("       $url") }
+    lines.push("")
+    lines
+}
+
+/// The page's addresses as a person types them: its name on the network first, then each address.
+fn page_urls(addresses: [str], port: u16) -> Vec<str> {
+    let suffix = if port == 80 { "" } else { ":$port" }
+    let urls: Vec<str> = ["http://intentic.local$suffix"]
+    for address in addresses { urls.push("http://$address$suffix") }
+    urls
+}
+
+/// A line typed on the console.
+priv fn Pairing.typed(mut p: Pairing, line: str) needs { ic.Device } {
+    let word = ic.util.trimmed(line)
+    if word.len() == 0 || p.state.phase is .Done { return }
+    if word == "/recovery" { return p.show_recovery() }
+    let .Some(code) = ic.os.pair.code.setup_code(line) else {
+        p.say("That is not a setup code. Type the code at the end of the setup command, or paste the whole command.")
+        return
+    }
+    if p.state.claim(code, "the console") is .Busy { p.say("A code is being tried already; wait for it to finish.") }
+}
+
+const NO_RECOVERY: str = "Recovery requires the local first-boot console."
+
+/// Hands the screen to the recovery console, for a person who sits at it and for nobody else: nothing of it enters the
+/// page or the connect's log.
+priv fn Pairing.show_recovery(mut p: Pairing) needs { bounded.Programs, ic.ui.Screen, std.sys.Stdio } {
+    if p.recovery.len() > 0 || !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) { return }
+    match move (try bounded.Programs.start(ic.os.bootc.privileged(RECOVERY_CONSOLE, []), bounded.Streams.terminal())) {
+        .Ok(child) => p.recovery.push(move child),
+        .Err(_) => p.say(NO_RECOVERY),
+    }
+}
+
+/// Looks after what runs.
+priv fn Pairing.look(mut p: Pairing) -> ic.os.pair.desk.Reply needs { ic.Device } {
+    if p.recovery.len() > 0 && bounded.Programs.next(mut p.recovery[0], std.time.nanos(0)) is .Exited { code } {
+        if (try p.recovery.pop()) is .Ok(over) { bounded.Programs.finish(move over) }
+        for line in std.mem.take(mut p.waiting) { p.say(line) }
+        p.say(if code == .Some(0) { "Enter your setup code to pair this computer." } else { NO_RECOVERY })
+    }
+    if p.connect.len() > 0 { p.follow() }
+    let next = p.state.next.clone()
+    if next is .Some(code) {
+        p.state.next = .None
+        p.try_code(code)
+    }
+    if p.recovery.len() > 0 { return .Hush }
+    match p.state.phase {
+        .Done => if p.page is .None || std.sys.Clock.now() >= p.until { return .Over },
+        .Waiting | .Failed => if p.page is .None && !p.console {
+            p.stopped = .Some(ic.Fail { said: "No setup code can arrive any more: the console closed and no pairing page is served." })
+            return .Over
+        },
+        .Pairing => (),
+    }
+    .Go
+}
+
+/// `ic sandbox connect <code> -y`, as its own process.
+priv fn Pairing.try_code(mut p: Pairing, code: str) needs { ic.Device } {
+    p.say(p.state.message.clone())
+    let cmd = bounded.cmd(ic.os.bar.own_program(), ["sandbox", "connect", "-y", "--", "$code"])
+        .with(ic.tty.NO_PROMPT, "1").with("INTENTIC_UI", "plain")
+    p.out = Line {}
+    p.err = Line {}
+    p.until = std.sys.Clock.now() + CONNECT_LIMIT.ns.to_u64()
+    match move (try bounded.Programs.start(cmd, bounded.Streams {})) {
+        .Ok(child) => p.connect.push(move child),
+        .Err(e) => p.failed("could not start ic sandbox connect (${e.reason()})."),
+    }
+}
+
+/// Passes on what the connect said since, and hears its end.
+priv fn Pairing.follow(mut p: Pairing) needs { ic.Device } {
+    for _ in 0..AT_ONCE {
+        match bounded.Programs.next(mut p.connect[0], std.time.nanos(0)) {
+            .Out { bytes } => for line in p.out.take(bytes) { p.heard(line) },
+            .Err { bytes } => for line in p.err.take(bytes) { p.heard(line) },
+            .Quiet => {
+                if std.sys.Clock.now() < p.until { return }
+                p.let_go()
+                p.failed("setting the sandbox up took longer than ${ic.util.seconds(CONNECT_LIMIT) / 60} minutes and was stopped.")
+                return
+            },
+            .Exited { code } => {
+                p.let_go()
+                if code == .Some(0) { p.paired() } else { p.failed(stopped_on(p.state.log)) }
+                return
+            },
+        }
+    }
+}
+
+priv fn Pairing.let_go(mut p: Pairing) needs { ic.Device } {
+    if (try p.connect.pop()) is .Ok(over) { bounded.Programs.finish(move over) }
+    if p.out.bytes.len() > 0 { p.heard(p.out.end()) }
+    if p.err.bytes.len() > 0 { p.heard(p.err.end()) }
+}
+
+priv fn Pairing.heard(mut p: Pairing, line: str) needs { ic.ui.Screen } {
+    p.say(line)
+    p.state.push_log(line)
+}
+
+priv fn Pairing.failed(mut p: Pairing, why: str) needs { ic.ui.Screen } {
+    p.state.phase = .Failed
+    p.state.message = "Pairing did not finish: $why Paste another code to try again."
+    p.say(p.state.message.clone())
+}
+
+/// The machine is paired: says so everywhere, leaves the marker, and gives the page time to say it too.
+priv fn Pairing.paired(mut p: Pairing) needs { ic.Device } {
+    p.state.phase = .Done
+    p.state.message = "Paired. This machine runs your sandbox now; open it from app.intentic.dev."
+    p.say(p.state.message.clone())
+    let marker = jsonx.encode(ic.json.object([("pairedAt", ic.json.num(ic.util.now_ms()))]))
+    if (try ic.os.write_atomic(ic.os.Paths.here().paired(), "$marker\n")) is .Err(e) {
+        ic.ui.Screen.warn("the paired marker was not written: ${e.said}")
+    }
+    p.until = std.sys.Clock.now() + DONE_LINGER.ns.to_u64()
+}
+
+/// The sentence a failed connect stopped on: the `problem:` under its last `error:` (a stop that lists what failed heads
+/// the list with a line of its own), else that `error:` line, else the last line it printed.
+fn stopped_on(log: [str]) -> str {
+    let last: Option<str> = .None
+    let error: Option<str> = .None
+    let problem: Option<str> = .None
+    for one in log {
+        let line = ic.util.trimmed(one)
+        if (try line.strip_prefix("error:")) is .Ok(what) {
+            error = .Some(ic.util.trimmed(what))
+            problem = .None
+        } else if problem is .None && error is .Some && (try line.strip_prefix("problem:")) is .Ok(what) {
+            problem = .Some(ic.util.trimmed(what))
+        }
+        if line.len() > 0 { last = .Some(line) }
+    }
+    let line = problem ?? error ?? last ?? ""
+    if line.len() == 0 { line = "ic sandbox connect stopped without saying why" }
+    while line.ends_with(".") || line.ends_with(":") { line = line[..line.len() - 1].clone() }
+    "$line."
+}

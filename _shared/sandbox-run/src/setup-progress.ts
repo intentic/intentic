@@ -32,7 +32,7 @@ export interface PlanInput {
     readonly imageReady?: boolean | undefined;
 }
 
-/** The setup's plan on a machine: its steps in the order they run, from the table ic itself plans by (ic-client's plan.rs). */
+/** The setup's plan on a machine: its steps in the order they run, from the table ic itself plans by (ic-client's plan.blood). */
 export const setupSteps = (input: PlanInput): readonly SetupStep[] => {
     const key = [
         input.os === `windows` ? `windows` : `unix`,

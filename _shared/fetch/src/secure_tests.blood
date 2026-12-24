@@ -1,0 +1,125 @@
+/// TLS over sockets, and the way through a proxy.
+namespace fetch
+
+fn trusting(issued: awslc.Issued) -> Options {
+    Options { tls: awslc.tls.ClientOptions { alpn: ["http/1.1"], bundled_roots: false, extra_roots: [std.bytes.of_str(issued.certificate_pem)] } }
+}
+
+test "a server whose certificate is trusted is spoken to over TLS, and one connection serves two requests" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        let issued = awslc.self_signed(["localhost"], awslc.IssueOptions {})?
+        provide { Http.Live(trusting(issued)) } {
+            let large = "x".repeat(300_000)
+            let script = Script { connections: [[.Hear, ok(large), .Hear, ok("two")]], secret: .Some(issued) }
+            let (answers, heard) = with_server(script) { base => (try call(get(base), 1_000_000), try call(Request { limits: brief(), ..json(base, large) }, 100)) }?
+            assert answers.0?.body.len() == 300_000
+            assert answers.1?.text() == "two"
+            assert heard.len() == 2 && heard[1].len() > 300_000
+        }
+    }
+}
+
+test "a server nobody vouches for, or for another name, is refused, unless anyone will do" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        let issued = awslc.self_signed(["localhost"], awslc.IssueOptions {})?
+        let other = awslc.self_signed(["other.test"], awslc.IssueOptions {})?
+        for (trusted, shown) in [(other.clone(), issued.clone()), (other.clone(), other.clone())] {
+            provide { Http.Live(trusting(trusted)) } {
+                let (answer, heard) = with_server(Script { connections: [[.Hear, ok("secret")]], secret: .Some(shown.clone()) }) { base => try call(get(base), 100) }?
+                assert answer.err() is .Some(.Tls(.Certificate(_, _)))
+                // The server is told, and never sees the request.
+                assert heard.len() == 1 && heard[0].starts_with("broken: ")
+                let (anyone, _) = with_server(Script { connections: [[.Hear, ok("fine")]], secret: .Some(shown.clone()) }) { base => try call(Request { verify: .Anyone, ..get(base) }, 100) }?
+                assert anyone?.text() == "fine"
+            }
+        }
+    }
+}
+
+test "a body that ends with the connection is whole only when TLS said goodbye" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        let issued = awslc.self_signed(["localhost"], awslc.IssueOptions {})?
+        provide { Http.Live(trusting(issued)) } {
+            let open = say("HTTP/1.1 200 OK\r\n\r\nto the end")
+            let (whole, _) = with_server(Script { connections: [[.Hear, open.clone()]], secret: .Some(issued.clone()) }) { base => try call(get(base), 100) }?
+            assert whole?.text() == "to the end"
+            let (cut, _) = with_server(Script { connections: [[.Hear, open, .Cut]], secret: .Some(issued.clone()) }) { base => try call(get(base), 100) }?
+            assert cut.err() == .Some(.Truncated)
+            // One of a known length needs no goodbye.
+            let (known, _) = with_server(Script { connections: [[.Hear, ok("known"), .Cut]], secret: .Some(issued) }) { base => try call(get(base), 100) }?
+            assert known?.text() == "known"
+        }
+    }
+}
+
+fn behind(proxy: str) -> Options { Options { agent: "test/1", proxies: Proxies { through: if proxy_of(proxy) is .Http(way) { .Some(way.clone()) } else { .None }, around: around_of("around.test") } } }
+
+test "a proxy opens the way, to an http server too" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        let issued = awslc.self_signed(["far.test"], awslc.IssueOptions {})?
+        let steps: Vec<Step> = [.Hear, say("HTTP/1.1 200 Connection established\r\nVia: x\r\n\r\n"), .Hear, ok("through")]
+        let secured: Vec<Step> = [.Hear, say("HTTP/1.1 200 OK\r\n\r\n"), .Secure, .Hear, ok("through")]
+        // The name is the proxy's to resolve: it has no address here.
+        for (url, steps) in [("http://far.test/a", steps), ("https://far.test/a", secured)] {
+            let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+            defer std.sys.Net.close_quiet(move listener)
+            let port = std.sys.Net.local_port(listener)?
+            provide { Http.Live(behind("http://user:p@ss@localhost:$port")) } {
+                let (answer, heard) = through_proxy(listener, steps, issued, url)
+                assert answer?.text() == "through"
+                let target = if url.starts_with("https") { "far.test:443" } else { "far.test:80" }
+                assert heard[0] == "CONNECT $target HTTP/1.1\r\nHost: $target\r\nUser-Agent: test/1\r\nProxy-Connection: Keep-Alive\r\nProxy-Authorization: Basic dXNlcjpwQHNz\r\n\r\n"
+                assert heard[1].starts_with("GET /a HTTP/1.1\r\n") && heard[1].contains("\r\nhost: far.test\r\n")
+                assert !heard[1].contains("roxy")
+            }
+        }
+    }
+}
+
+fn through_proxy(listener: std.os.Fd, steps: Vec<Step>, issued: awslc.Issued, url: str) -> (Result<Answer, Error>, Vec<str>) needs { Http, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, awslc.tls.Native } {
+    scope {
+        let proxy = fork { serve_proxy(listener, steps, issued) }
+        let answer = try call(Request { verify: .Anyone, ..get(url) }, 100)
+        (answer, proxy.join().ok() ?? [])
+    }
+}
+
+/// One connection that starts without TLS and may go on with it.
+fn serve_proxy(listener: std.os.Fd, steps: [Step], issued: awslc.Issued) -> Vec<str> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } {
+    let heard: Vec<str> = []
+    let nobody = Cancel.new()
+    defer nobody.release()
+    match (try accepted(listener, nobody)) {
+        .Err(why) => heard.push(why.message()),
+        .Ok(line) => {
+            if (try line.play(steps, .Some(issued.clone()), nobody, mut heard)).err() is .Some(why) { heard.push("broken: ${why.message()}") }
+            line.close()
+        },
+    }
+    heard
+}
+
+test "a proxy that refuses, says nothing or says too much is an error of its own" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        let issued = awslc.self_signed(["far.test"], awslc.IssueOptions {})?
+        let cases: Vec<(Vec<Step>, str)> = [
+            ([.Hear, say("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")], "proxy server responded 407/407"),
+            ([.Hear], "proxy server did not respond"),
+            ([.Hear, say("HTTP/1.1 200 OK\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")], "proxy server said more than its answer"),
+        ]
+        for (steps, why) in cases {
+            let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+            defer std.sys.Net.close_quiet(move listener)
+            provide { Http.Live(behind("localhost:${std.sys.Net.local_port(listener)?}")) } {
+                let (answer, _) = through_proxy(listener, steps, issued, "http://far.test/")
+                assert answer.err() == .Some(.Proxy(why.clone()))
+            }
+        }
+        provide { Http.Live(behind("localhost:1")) } {
+            // Around the proxy, or past it.
+            assert (try call(get("http://around.test.invalid"), 100)).err() is .Some(.Io(_))
+            let (answer, _) = ask([.Hear, ok("direct")]) { base => Request { direct: true, ..get(base) } }?
+            assert answer?.text() == "direct"
+        }
+    }
+}

@@ -1,0 +1,483 @@
+/// Whole connections against each other, over a link with a rate, a buffer, a delay and faults.
+namespace rtc.rtc_tests
+
+priv const MS: u64 = 1_000_000
+priv const SECOND: u64 = 1_000_000_000
+/// 2026-01-01.
+priv const UNIX: u64 = 1_767_225_600_000_000_000
+
+@derive(Copy)
+struct Way {
+    /// Out of 1000 datagrams.
+    pub loss: u64 = 0
+    pub doubled: u64 = 0
+    pub delay: u64 = 20_000_000
+    /// How much later a datagram may come than the one before it would.
+    pub spread: u64 = 0
+    /// In bits/s, 0 for no limit, with a buffer of so many bytes.
+    pub rate: u64 = 0
+    pub buffer: u64 = 100_000
+}
+
+struct Flying { at: u64, order: u64, to_viewer: bool, source: std.sys.SocketAddr, destination: std.sys.SocketAddr, bytes: std.bytes.Bytes }
+
+@derive(Copy)
+struct Pipe { free_at: u64 = 0, sent: u64 = 0, dropped: u64 = 0, bytes: u64 = 0 }
+
+/// What one side has been told.
+struct Told {
+    opened: Vec<str> = []
+    messages: Vec<(u16, bool, Vec<u8>)> = []
+    keys: u64 = 0
+    rooms: u64 = 0
+    estimate: f64 = 0.0
+    pictures: Vec<(u64, u64, bool)> = []
+    /// When each picture was there.
+    seen: Vec<u64> = []
+    units: Vec<Vec<u8>> = []
+    link: rtc.ice.State = rtc.ice.State.New
+    shut: Vec<u16> = []
+    closed: Option<str> = .None
+}
+
+pub linear struct World {
+    server: rtc.Connection
+    viewer: rtc.Connection
+    at_server: Told
+    at_viewer: Told
+    now: u64
+    up: Way
+    down: Way
+    pipes: [Pipe; 2]
+    flying: Vec<Flying>
+    order: u64
+    random: std.Tape
+    keeps_units: bool
+    /// Pictures written, how many of them stand by themselves, and the keys asked for that were answered.
+    count: u64
+    answered: u64
+    /// When each picture was written, 0 for one left out.
+    written: Vec<u64>
+}
+
+priv fn server_address() -> std.sys.SocketAddr { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([10, 0, 0, 1]), 41_000) }
+
+priv fn viewer_address() -> std.sys.SocketAddr { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([10, 0, 0, 2]), 52_000) }
+
+priv fn kinds() -> Vec<rtc.channel.Kind> {
+    [
+        rtc.channel.Kind { label: "media" }
+        rtc.channel.Kind { label: "audio", is_ordered: false, retries: .Some(0) }
+        rtc.channel.Kind { label: "input" }
+    ]
+}
+
+priv const H264: rtc.sdp.H264 = rtc.sdp.H264 {
+    pt: 102, rtx: .Some(103), profile_level: 0x42_e0_1f, packetization_mode: 1, nack: true, pli: true, fir: true, transport_cc: true
+}
+
+priv fn World.new(is_lite: bool, seed: u64, with_video: bool) -> World
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { rtc.Refused, rtc.sdp.Unreadable } {
+    let now = 5 * SECOND
+    let settings = rtc.Settings { is_lite, takes: 1_048_576, room: 4_194_304, unix: UNIX }
+    let server = rtc.Connection.new(settings)
+    errdefer rtc.Connection.free(move server)
+    let viewer = rtc.Connection.new(rtc.Settings { is_lite: false, ..settings })
+    errdefer rtc.Connection.free(move viewer)
+    let _ = server.add_local(.Host, server_address(), server_address())
+    let _ = viewer.add_local(.Host, viewer_address(), viewer_address())
+    let video: Vec<rtc.sdp.H264> = if with_video { [H264] } else { [] }
+    let offer = viewer.offer(kinds(), video)
+    let answer = server.answer(rtc.sdp.parse(offer)?, now)?
+    viewer.accept(rtc.sdp.parse(answer)?, now)?
+    World {
+        server: move server, viewer: move viewer, at_server: Told {}, at_viewer: Told {}, now, up: Way {}, down: Way {}
+        pipes: [Pipe {}, Pipe {}], flying: [], order: 0, random: std.tape.fresh(seed), keeps_units: false, count: 0, answered: 0, written: []
+    }
+}
+
+pub fn World.free(move w: World) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let World { server, viewer, .. } = move w
+    rtc.Connection.free(move server)
+    rtc.Connection.free(move viewer)
+}
+
+fn World.carry(mut w: World, to_viewer: bool, move datagram: rtc.ice.Outgoing) {
+    let way: view Way = if to_viewer { w.down } else { w.up }
+    let k: u64 = if to_viewer { 1 } else { 0 }
+    let pipe = w.pipes[k]
+    let size = datagram.bytes.len() + 28
+    assert datagram.bytes.len() <= 1232
+    pipe.sent += 1
+    pipe.bytes += size
+    let at = w.now
+    if way.rate > 0 {
+        let free_at = std.num.max(pipe.free_at, w.now)
+        if (free_at - w.now) * way.rate / 8 / SECOND > way.buffer {
+            pipe.dropped += 1
+            w.pipes[k] = pipe
+            return
+        }
+        pipe.free_at = free_at + size * 8 * SECOND / way.rate
+        at = pipe.free_at
+    }
+    w.pipes[k] = pipe
+    if w.random.pick(1000) < way.loss { return }
+    let copies: u64 = if w.random.pick(1000) < way.doubled { 2 } else { 1 }
+    for _ in 0..copies {
+        w.order += 1
+        let late = if way.spread > 0 { w.random.pick(way.spread) } else { 0 }
+        w.flying.push(Flying {
+            at: at + way.delay + late, order: w.order, to_viewer, source: datagram.source, destination: datagram.destination
+            bytes: datagram.bytes.clone()
+        })
+    }
+}
+
+fn hear(mut c: rtc.Connection, mut told: Told, now: u64, keeps_units: bool) {
+    while c.poll() is .Some(event) {
+        match move event {
+            .Link { state } => told.link = state,
+            .Opened { channel: _, label } => told.opened.push(label),
+            .Message { channel, is_text, bytes } => told.messages.push((channel, is_text, bytes)),
+            .Room { channel: _ } => told.rooms += 1,
+            .Shut { channel } => told.shut.push(channel),
+            .Key => told.keys += 1,
+            .Estimate { rate } => told.estimate = rate,
+            .Picture { picture } => {
+                told.pictures.push((picture.ticks, picture.unit.len(), picture.follows))
+                told.seen.push(now)
+                if keeps_units { told.units.push(picture.unit.view_of().to_vec()) }
+            },
+            .Closed { why } => told.closed = .Some(why),
+        }
+    }
+}
+
+fn World.flush(mut w: World) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    hear(mut w.server, mut w.at_server, w.now, w.keeps_units)
+    hear(mut w.viewer, mut w.at_viewer, w.now, w.keeps_units)
+    while w.server.transmit(w.now) is .Some(datagram) { w.carry(true, datagram) }
+    while w.viewer.transmit(w.now) is .Some(datagram) { w.carry(false, datagram) }
+}
+
+/// Lets so much time pass.
+pub fn World.run(mut w: World, ns: u64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    let end = w.now + ns
+    loop {
+        w.flush()
+        let next = end
+        for flying in w.flying { next = std.num.min(next, flying.at) }
+        next = std.num.min(next, w.server.next_timeout(w.now) ?? next)
+        next = std.num.min(next, w.viewer.next_timeout(w.now) ?? next)
+        w.now = std.num.max(next, w.now)
+        if w.now >= end { return }
+        let due: Vec<Flying> = []
+        let i: u64 = 0
+        while i < w.flying.len() {
+            if w.flying[i].at <= w.now {
+                if w.flying.try_remove(i) is .Some(one) { due.push(one) }
+            } else { i += 1 }
+        }
+        due.sort_by { a, b => a.at.cmp(b.at).then(a.order.cmp(b.order)) }
+        for flying in due {
+            if flying.to_viewer {
+                let _ = w.viewer.receive(flying.bytes, flying.source, flying.destination, w.now)
+            } else {
+                let _ = w.server.receive(flying.bytes, flying.source, flying.destination, w.now)
+            }
+        }
+        w.server.expire(w.now)
+        w.viewer.expire(w.now)
+    }
+}
+
+priv fn World.is_open(w: World) -> bool { w.at_server.opened.len() == 3 && w.at_viewer.opened.len() == 3 }
+
+/// A picture of so many bytes, with parameter sets if it is one that stands by itself.
+priv fn picture(number: u64, size: u64, is_key: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if is_key {
+        out.push_bytes([0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x1f, 0xda, 0x01])
+        out.push_bytes([0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80])
+    }
+    out.push_bytes([0, 0, 0, 1, if is_key { 0x65 } else { 0x41 }])
+    // In digits, for zeros and a one would begin another unit.
+    out.push_u64(1_000_000 + number)
+    let from = out.len()
+    if from >= size { return out }
+    out.resize_u8(size, (number % 251 + 2).to_u8())
+    // Marks that tell one place from another.
+    let at = from
+    while at < size {
+        out[at] = (at / 97 % 251 + 2).to_u8()
+        at += 97
+    }
+    out
+}
+
+test "a browser and castd find each other, and channels open" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        for is_lite in [true, false] {
+            let w = World.new(is_lite, 1, true)?
+            defer World.free(move w)
+            w.run(2 * SECOND)
+            assert w.is_open()
+            assert w.at_server.opened.any({ l => l == "media" })
+            assert w.at_viewer.link == .Connected && w.at_server.link == .Connected
+            assert w.viewer.send(0, true, "héllo")
+        }
+    }
+}
+
+test "messages cross whole and in order, with loss, copies and disorder on the way" (seed: u64) {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(seed % 2 == 0, seed, false)?
+        defer World.free(move w)
+        w.up = Way { loss: 50, doubled: 30, spread: 15 * MS }
+        w.down = Way { loss: 50, doubled: 30, spread: 15 * MS }
+        w.run(20 * SECOND)
+        assert w.is_open()
+        for i in 0u64..40 {
+            assert w.viewer.send(if i % 2 == 0 { 0 } else { 4 }, i % 3 == 0, picture(i, 9 + i * 700, false))
+            assert w.server.send(0, false, picture(i, 9 + i * 1000, false))
+            w.run(10 * MS)
+        }
+        w.run(60 * SECOND)
+        assert w.at_server.messages.len() == 40 && w.at_viewer.messages.len() == 40
+        for i in 0u64..40 { assert w.at_viewer.messages[i].2 == picture(i, 9 + i * 1000, false) }
+        for channel in 0u64..2 {
+            let next = channel
+            for message in w.at_server.messages {
+                if message.0.to_u64() != channel * 4 { continue }
+                assert message.2 == picture(next, 9 + next * 700, false) && message.1 == (next % 3 == 0)
+                next += 2
+            }
+            assert next == 40 + channel
+        }
+        assert w.at_viewer.closed is .None && w.at_server.closed is .None
+    }
+}
+
+test "a message that finds no room is refused, and room is told of" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(true, 3, false)?
+        defer World.free(move w)
+        w.run(2 * SECOND)
+        let long: Vec<u8> = Vec.filled(1_048_576, 7u8)
+        for _ in 0..4 { assert w.server.send(0, false, long) }
+        assert !w.server.send(0, false, [1])
+        // Longer than the peer said it takes.
+        assert !w.server.send(4, false, Vec.filled(1_048_577, 7u8))
+        // No such channel.
+        assert !w.server.send(9, false, [1]) && !w.server.send(6000, false, [1])
+        assert w.at_server.rooms == 0
+        w.run(10 * SECOND)
+        assert w.at_server.rooms == 1 && w.at_viewer.messages.len() == 4
+        assert w.server.send(0, false, []) && w.server.send(0, true, "")
+        w.run(1 * SECOND)
+        assert w.at_viewer.messages[4].2.is_empty() && !w.at_viewer.messages[4].1
+        assert w.at_viewer.messages[5].2.is_empty() && w.at_viewer.messages[5].1
+    }
+}
+
+/// Sends pictures as castd does: 60 a second, at 85 % of the estimate and `most` at most, none while one waits for long,
+/// and one that stands by itself first and when it is asked for.
+fn World.stream(mut w: World, seconds: u64, most: f64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    for _ in 0..seconds * 60 {
+        let rate = std.f64.min(if w.at_server.estimate > 0.0 { w.at_server.estimate } else { 2e6 }, most) * 0.85
+        let size = (rate / 60.0 / 8.0).to_u64()
+        let is_key = w.count == 0 || w.at_server.keys > w.answered
+        w.answered = w.at_server.keys
+        let size = if is_key { size * 3 } else { size }
+        if is_key || w.now - (w.server.waits_since() ?? w.now) < 150 * MS {
+            assert w.server.write(picture(w.count, std.num.max(size, 40), is_key), (w.count * 1500).to_u32(), w.now, w.now)
+            w.written.push(w.now)
+        } else {
+            w.written.push(0)
+        }
+        w.count += 1
+        w.run(16_666_667)
+    }
+}
+
+fn rates(start: f64, most: f64) -> rtc.media.Rates { rtc.media.Rates { start, least: 300_000.0, most } }
+
+test "pictures arrive whole and in order over a link that loses some" (seed: u64) {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(true, seed, true)?
+        defer World.free(move w)
+        w.keeps_units = true
+        w.run(1 * SECOND)
+        let codecs = w.server.codecs()
+        assert codecs.len() == 1 && codecs[0].pt == 102 && codecs[0].rtx == .Some(103)
+        w.server.start_video(codecs[0], rates(4e6, 20e6))
+        // The first packets and the last: nothing shows that they are missing.
+        w.stream(1, 4e6)
+        w.down = Way { loss: 20, doubled: 10, delay: 25 * MS, spread: 5 * MS }
+        w.up = Way { loss: 20, delay: 25 * MS }
+        w.stream(5, 4e6)
+        // There and back, and what the peer waits before it reports.
+        let round_trip = w.server.round_trip() ?? 0
+        assert round_trip >= 50 * MS && round_trip < 65 * MS
+        w.down.loss = 0
+        w.stream(1, 4e6)
+        w.run(1 * SECOND)
+        assert w.at_viewer.pictures.len() == w.count && w.at_server.keys == 0
+        for i in 0..w.count {
+            let unit: view Vec<u8> = w.at_viewer.units[i]
+            assert w.at_viewer.pictures[i].2 == (i > 0) && w.at_viewer.pictures[i].0 == i * 1500
+            assert unit == picture(i, unit.len(), i == 0)
+        }
+    }
+}
+
+test "what a picture lost for good breaks is mended by one that stands by itself" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(true, 5, true)?
+        defer World.free(move w)
+        w.run(1 * SECOND)
+        w.server.start_video(w.server.codecs()[0], rates(4e6, 20e6))
+        w.stream(1, 4e6)
+        let before = w.at_viewer.pictures.len()
+        assert before > 55
+        // Longer than what was sent is kept to be sent again.
+        w.down.loss = 1000
+        w.stream(4, 4e6)
+        w.down.loss = 0
+        w.stream(3, 4e6)
+        assert w.at_server.keys >= 1
+        let breaks: u64 = 0
+        for i in before..w.at_viewer.pictures.len() { if !w.at_viewer.pictures[i].2 { breaks += 1 } }
+        assert breaks >= 1 && breaks < 4
+        assert w.at_viewer.pictures.len() > before + 100
+    }
+}
+
+/// How many of the last pictures took longer than that.
+fn World.late(w: World, count: u64, ns: u64) -> u64 {
+    let late: u64 = 0
+    let all = w.at_viewer.pictures.len()
+    for i in all - count..all { if w.at_viewer.seen[i] - w.written[w.at_viewer.pictures[i].0 / 1500] > ns { late += 1 } }
+    late
+}
+
+test "the estimate finds what the way holds, up and down, and no queue stands" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(true, 5, true)?
+        defer World.free(move w)
+        w.down.rate = 6_000_000
+        w.run(1 * SECOND)
+        w.server.start_video(w.server.codecs()[0], rates(2e6, 20e6))
+        w.stream(20, 20e6)
+        assert w.at_server.estimate > 4e6 && w.at_server.estimate < 7.5e6
+        // It asks for more now and then, and a queue forms until it knows.
+        assert w.late(600, 100 * MS) < 400
+        w.down.rate = 2_000_000
+        w.stream(20, 20e6)
+        assert w.at_server.estimate > 1.2e6 && w.at_server.estimate < 2.5e6
+        assert w.late(600, 100 * MS) < 300
+        // Near where the limit was it goes up slowly, and then by more and more.
+        w.down.rate = 0
+        w.stream(60, 20e6)
+        assert w.at_server.estimate > 6e6
+        assert w.late(600, 60 * MS) < 60
+    }
+}
+
+test "copies of all packets make up for what is lost at once" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        for copies in [false, true] {
+            let w = World.new(true, 9, true)?
+            defer World.free(move w)
+            w.down = Way { loss: 20, delay: 100 * MS }
+            w.up = Way { delay: 100 * MS }
+            w.run(3 * SECOND)
+            w.server.start_video(w.server.codecs()[0], rates(4e6, 20e6))
+            w.server.set_copies(copies)
+            w.stream(10, 4e6)
+            let late = w.late(540, 150 * MS)
+            // Asking for it takes another round trip, which holds back all that follow.
+            if copies { assert late < 60 } else { assert late > 200 }
+        }
+    }
+}
+
+test "both ends tell the time by the same reports" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(false, 2, true)?
+        defer World.free(move w)
+        w.down.delay = 70 * MS
+        w.up.delay = 50 * MS
+        w.run(2 * SECOND)
+        assert w.server.round_trip() is .None && w.server.loss(w.now) is .None
+        w.server.start_video(w.server.codecs()[0], rates(4e6, 20e6))
+        w.stream(3, 4e6)
+        assert w.server.loss(w.now) == .Some(0.0)
+        // The peer waits up to 50 ms before it reports.
+        let round_trip = w.server.round_trip() ?? 0
+        assert round_trip >= 120 * MS && round_trip < 170 * MS
+        w.down.loss = 100
+        w.stream(5, 4e6)
+        let loss = w.server.loss(w.now) ?? 0.0
+        assert loss > 0.05 && loss < 0.17
+    }
+}
+
+test "an end the peer tells of ends the connection" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(true, 4, false)?
+        defer World.free(move w)
+        w.run(2 * SECOND)
+        w.viewer.close(w.now)
+        w.run(1 * SECOND)
+        assert w.at_server.closed == .Some("the peer said goodbye") && w.server.is_over()
+        assert !w.server.send(0, false, [1]) && w.server.next_timeout(w.now) is .None
+    }
+}
+
+test "what a stranger sends changes nothing, and what is spoiled on the way ends nothing" (seed: u64) {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(seed % 2 == 0, seed, true)?
+        defer World.free(move w)
+        // From the first datagram on each comes from a stranger too, and spoiled, before it comes as it is. Once there are
+        // keys the spoiled one may come from the peer's own address.
+        for round in 0..400 {
+            hear(mut w.server, mut w.at_server, w.now, false)
+            hear(mut w.viewer, mut w.at_viewer, w.now, false)
+            if round == 200 { w.server.start_video(w.server.codecs()[0], rates(2e6, 4e6)) }
+            if round > 200 { let _ = w.server.write(picture(round, 3000, round == 201), (round * 900).to_u32(), w.now, w.now) }
+            if round > 200 && round % 10 == 0 { assert w.viewer.send(0, true, "still here") }
+            for to_viewer in [true, false] {
+                loop {
+                    let datagram = if to_viewer { w.server.transmit(w.now) } else { w.viewer.transmit(w.now) }
+                    let .Some(datagram) = datagram else { break }
+                    let bad = datagram.bytes.view_of().to_vec()
+                    for _ in 0..1 + w.random.pick(4) { bad[w.random.pick(bad.len())] = w.random.pick(256).to_u8() }
+                    if w.random.pick(4) == 0 { bad.truncate(w.random.pick(bad.len())) }
+                    // One that came out the same is not spoiled. Nor is a check that differs in its last attribute alone, the
+                    // fingerprint: what the password signs ends before it.
+                    let signed = datagram.bytes.len() - if rtc.stun.is_stun(datagram.bytes) { 8 } else { 0 }
+                    let is_same = bad.len() == datagram.bytes.len() && std.slice.eq(bad[..signed], datagram.bytes.view_of()[..signed])
+                    let source = if w.is_open() && w.random.bool() { datagram.source } else { datagram.source.with_port(7) }
+                    if to_viewer {
+                        if !is_same { let _ = w.viewer.receive(bad, source, datagram.destination, w.now) }
+                        let _ = w.viewer.receive(datagram.bytes, datagram.source, datagram.destination, w.now)
+                        // And a second time.
+                        let _ = w.viewer.receive(datagram.bytes, datagram.source, datagram.destination, w.now)
+                    } else {
+                        if !is_same { let _ = w.server.receive(bad, source, datagram.destination, w.now) }
+                        let _ = w.server.receive(datagram.bytes, datagram.source, datagram.destination, w.now)
+                        let _ = w.server.receive(datagram.bytes, datagram.source, datagram.destination, w.now)
+                    }
+                }
+            }
+            w.now += 10 * MS
+            w.server.expire(w.now)
+            w.viewer.expire(w.now)
+        }
+        assert w.at_server.closed is .None && w.at_viewer.closed is .None
+        assert w.is_open() && w.at_server.messages.len() == 19
+        assert w.at_viewer.pictures.len() > 190
+    }
+}

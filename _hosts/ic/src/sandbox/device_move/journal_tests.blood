@@ -1,0 +1,47 @@
+namespace ic.sandbox.device_move
+
+bundle Here = { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Test }
+
+test "an entry holds what a move did until the move is over" {
+    provide { Here } {
+        ic.fake.home("/home/me")
+        assert load() == Journal {}
+        begin("m1", "s", "target")?
+        begin("m2", "t", "source")?
+        let first = attempt_of("m1").get()?
+        assert first.pid == .Some(std.os.current_pid())
+        std.sys.Clock.sleep(std.time.seconds(60))
+        update("m1", { mut attempt => attempt.volumes.push("v") })?
+        let now = attempt_of("m1").get()?
+        assert now.volumes == ["v"]
+        assert now.heartbeat == first.heartbeat + 60_000
+        assert attempt_of("m2").get()?.volumes == []
+        // Begun again, it starts from nothing.
+        begin("m1", "s", "target")?
+        assert attempt_of("m1").get()?.volumes == []
+        finish("m1")?
+        assert attempt_of("m1") is .None
+        // What comes after the end makes no entry again: a late heartbeat, say.
+        update("m1", { mut attempt => attempt.volumes.push("v") })?
+        assert load().attempts.len() == 1
+    }
+}
+
+test "an entry of an ic from before reads and none of it is lost" {
+    let text = r#"{"attempts":[{"moveId":"m1","slug":"s","role":"source","started":1,"heartbeat":2,"wasRunning":true,"stopped":true,"awaitingVerdict":false,"volumes":[],"containers":[],"files":[]}]}"#
+    let journal = jsonx.decode<Journal>(text)?
+    let attempt = journal.attempts[0].clone()
+    assert attempt.was_running && attempt.stopped && attempt.pid is .None && attempt.to is .None
+    // It writes the same, so that one reads it back.
+    assert jsonx.encode(journal) == text
+}
+
+test "a move says that it is alive while it works" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Live, std.tasks.PoolTasks } {
+        ic.fake.home("/home/me")
+        begin("m1", "s", "source")?
+        let got = beating("m1", { => (try finish("m1")).is_ok() })
+        assert got
+        assert load() == Journal {}
+    }
+}

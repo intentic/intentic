@@ -1,0 +1,132 @@
+namespace ic.prepare.facts
+
+// What the probe prints on a real PC, whole.
+const REAL: str = r#"{"build":22631,"displayVersion":"23H2","productName":"Windows 11 Pro","editionId":"Professional","arch":9,"hypervisorPresent":true,"virtualizationFirmware":false,"slat":true,"vmHint":"asus system product name","serviceVmcompute":true,"serviceWsl":true,"wslStatusOk":true,"wslStatus":"Default Version: 2","wslVersion":"WSL version: 2.2.4.0","rebootPending":false,"elevated":false,"winget":true,"dockerDesktopPath":"C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe","dockerDesktopVersion":"4.34.0","inDockerUsers":true,"inDockerUsersGroup":true,"freeGib":412,"user":"ann","userQualified":"pc\\ann"}"#
+
+test "every field the probe prints lands somewhere" {
+    let facts = parse(REAL)?
+    assert facts.build == 22631
+    assert facts.display_version == "23H2"
+    assert facts.product_name == "Windows 11 Pro"
+    assert facts.edition_id == "Professional"
+    assert facts.arch == .Some(ic.prepare.plan.ARCH_X64)
+    assert facts.hypervisor_present == .Some(true)
+    assert facts.virtualization_firmware == .Some(false)
+    assert facts.slat == .Some(true)
+    assert facts.vm_hint == "asus system product name"
+    assert facts.service_vmcompute && facts.service_wsl
+    assert facts.wsl_status_ok
+    assert facts.wsl_version == "WSL version: 2.2.4.0"
+    assert !facts.reboot_pending
+    assert !facts.elevated
+    assert facts.winget
+    assert facts.docker_desktop_path.ends_with("Docker Desktop.exe")
+    assert facts.docker_desktop_version == "4.34.0"
+    assert facts.in_docker_users
+    // The roster is a fact of its own beside the token's.
+    assert facts.in_docker_users_group
+    assert facts.free_gib == .Some(412)
+    assert facts.user == "ann"
+    assert facts.user_qualified == "pc\\ann"
+}
+
+// A second real PC: it runs Docker, and its CPU flags read false because a hypervisor masks them.
+const SECOND: str = r#"{"winget":true,"productName":"Windows 10 Pro","freeGib":402,"inDockerUsers":true,"inDockerUsersGroup":true,"wslVersion":"WSL version: 2.7.11.0\r\nKernel version: 6.18.33.2-2\r\n","arch":9,"dockerDesktopVersion":"4.82.0","build":26200,"user":"ann","displayVersion":"25H2","rebootPending":false,"dockerDesktopPath":"C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe","virtualizationFirmware":false,"userQualified":"pc-17\\ann","editionId":"Professional","wslStatus":"Default Distribution: archlinux\r\nDefault Version: 2\r\n","wslStatusOk":true,"hypervisorPresent":true,"slat":false,"serviceVmcompute":true,"vmHint":"hp by hp laptop 17","serviceWsl":true,"elevated":false}"#
+
+test "a running hypervisor is believed over the cpu flags it masks" {
+    let facts = parse(SECOND)?
+    facts.docker_cli = true
+    facts.docker_daemon = true
+    facts.docker_server_os = .Some("linux")
+    facts.engine = .DockerDesktop
+    assert facts.slat == .Some(false)
+    assert facts.virtualization_firmware == .Some(false)
+    assert facts.hypervisor_present == .Some(true)
+    // A PC that runs Docker on WSL2 has nothing left to fix.
+    assert [r.id.clone() for r in ic.prepare.plan.requirements(facts)] == []
+}
+
+// WSL from the Store registers `WslService` and never creates `LxssManager`. Reading only the old name told this PC to
+// switch WSL on and restart while WSL was running a distro.
+test "modern wsl is recognised by its own service name" {
+    let facts = parse(SECOND)?
+    assert facts.service_wsl
+    assert !ic.prepare.plan.requirements(facts).any({ r => r.id == "wsl-features" })
+}
+
+// `$$null` is how the probe says "I could not tell".
+test "nulls arrive as unknown rather than false" {
+    let facts = parse(r#"{"build":0,"arch":null,"hypervisorPresent":null,"virtualizationFirmware":null,"slat":null,"freeGib":null}"#)?
+    assert facts.hypervisor_present == .None
+    assert facts.virtualization_firmware == .None
+    assert facts.slat == .None
+    assert facts.free_gib == .None
+    // It is not read as a broken PC.
+    assert ic.prepare.plan.requirements(facts).all({ r => r.id != "virtualization" })
+}
+
+test "a field the probe did not print defaults instead of failing" {
+    let facts = parse(r#"{"build":19045,"somethingNew":"ignored"}"#)?
+    assert facts.build == 19045
+    assert facts.user == ""
+}
+
+test "utf16 noise from older wsl is cleaned up" {
+    let facts = parse("{\"wslVersion\":\"W\\u0000S\\u0000L\\u0000\",\"wslStatus\":\"  x  \"}")?
+    assert facts.wsl_version == "WSL"
+    assert facts.wsl_status == "x"
+}
+
+// The PC that reported this was added to the group and never signed out: its token is older than its membership.
+test "the group roster and the login token are reported separately" {
+    let facts = parse(r#"{"inDockerUsers":false,"inDockerUsersGroup":true,"user":"ann"}"#)?
+    assert !facts.in_docker_users
+    assert facts.in_docker_users_group
+}
+
+// The probe runs before anybody agreed to anything, so it reads the group and never changes it.
+test "the group is read and never added to" {
+    assert probe_script().contains("net.exe localgroup docker-users")
+    assert !probe_script().contains("/add")
+}
+
+test "junk is a message rather than a panic" {
+    for junk in ["not json", "", "[1", "{\"build\":\"x\"}"] { assert (try parse(junk)) is .Err(_) }
+}
+
+test "the probe is ascii and asks for nothing it should not" {
+    let probe = probe_script()
+    assert std.text.is_ascii(probe)
+    for mutating in ["Set-", "New-Item", "Remove-", "Start-Process", "Install-", "Enable-"] {
+        assert !probe.contains(mutating)
+    }
+    // Set for this process alone.
+    assert probe.contains("$$env:WSL_UTF8")
+}
+
+// PowerShell 5.1 reads none of a script with one such comma in it, and the PC described nothing.
+test "no list or call of the probe ends in a comma" {
+    let probe = std.text.join(std.text.split_whitespace(probe_script()), "")
+    for end in [",)", ",}", ",]"] { assert !probe.contains(end) }
+}
+
+test "the probe finds docker desktop with the shared discovery" {
+    let probe = probe_script()
+    assert probe.contains(docker_host.desktop_app.LOCATE)
+    assert !probe.contains("%LOCATE_DOCKER_DESKTOP%")
+    assert probe.contains("dockerDesktopPath = $$dd")
+    assert probe.contains("dockerDesktopVersion = $$ddVer")
+}
+
+test "a pc that describes nothing says why" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("powershell.exe", bounded.refused(1, "Access is denied.\r\n"))
+        assert (try read(LIMIT))
+            == .Err(ic.Fail { said: "could not read this device's configuration: Access is denied." })
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("powershell.exe", bounded.hung())
+        let said = "could not read this device's configuration: it did not answer within 180 seconds"
+        assert (try read(LIMIT)) == .Err(ic.Fail { said })
+    }
+}

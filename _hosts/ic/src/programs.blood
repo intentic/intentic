@@ -1,0 +1,30 @@
+/// The programs this one starts.
+namespace ic.programs
+
+/// Children of this process, none of which is asked for events: whoever set `INTENTIC_EVENTS` asked this `ic`, and an
+/// agent or an installer it starts would answer into the middle of its lines. A command that names the variable itself
+/// keeps it.
+pub layer WithoutEvents: bounded.Programs needs { bounded.Programs } {
+    fn capture(cmd: bounded.Cmd, limit: std.time.Duration) -> bounded.Captured fails { bounded.NotStarted } {
+        bounded.Programs.capture(unasked(cmd), limit)?
+    }
+    fn start(cmd: bounded.Cmd, streams: bounded.Streams) -> bounded.Running fails { bounded.NotStarted } {
+        bounded.Programs.start(unasked(cmd), streams)?
+    }
+    fn next(mut child: bounded.Running, within: std.time.Duration) -> bounded.Event {
+        bounded.Programs.next(mut child, within)
+    }
+    fn write(mut child: bounded.Running, bytes: [u8]) -> bool { bounded.Programs.write(mut child, bytes) }
+    fn close_input(mut child: bounded.Running) { bounded.Programs.close_input(mut child) }
+    fn finish(move child: bounded.Running) { bounded.Programs.finish(move child) }
+    fn let_run(move child: bounded.Running) { bounded.Programs.let_run(move child) }
+    fn leave(cmd: bounded.Cmd, streams: bounded.Streams) -> u32 fails { bounded.NotStarted } {
+        bounded.Programs.leave(unasked(cmd), streams)?
+    }
+    fn signal_tree(pid: u32, signal: bounded.Signal) -> bool { bounded.Programs.signal_tree(pid, signal) }
+}
+
+priv fn unasked(cmd: bounded.Cmd) -> bounded.Cmd {
+    if cmd.env.any({ change => change.name == ic_client.EVENTS_ENV }) { return cmd.clone() }
+    cmd.clone().without(ic_client.EVENTS_ENV)
+}

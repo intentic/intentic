@@ -1,0 +1,393 @@
+/// What a program does with a stream. None of it waits, and none of it can fail: bytes that do not fit are not taken, and a
+/// stream that has closed ignores what is asked of it.
+namespace reactor
+
+// Reading.
+
+/// What has arrived and was not taken yet, in one piece. It stays there until `skip`.
+pub fn Loop.input<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> [u8] from { l } {
+    let .Some(k) = l.find_input(stream) else { return b"" }
+    let top: u64 = l.entries[k].pile[0].top()
+    l.entries[k].pile[0].layers[top].duplex.input.view()
+}
+
+/// Takes the first `count` bytes of the input as read. Until they are taken, a full input holds the sender up.
+pub fn Loop.skip<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, count: u64) {
+    let .Some(k) = l.find_input(stream) else { return }
+    let top: u64 = l.entries[k].pile[0].top()
+    l.entries[k].pile[0].layers[top].duplex.input.skip(count)
+    l.entries[k].told = l.entries[k].pile[0].layers[top].duplex.input.len()
+    l.queue_up(k)
+}
+
+/// Moves up to `limit` bytes of the input to the end of `out` and says how many.
+pub fn Loop.read<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, mut out: std.bytes.Bytes, limit: u64 = std.u64.MAX) -> u64 {
+    let input: [u8] = l.input(stream)
+    let count: u64 = least(limit, input.len())
+    out.push_bytes(input[..count])
+    if count > 0 { l.skip(stream, count) }
+    count
+}
+
+/// Whether the input is over: everything was taken and nothing more comes. On an HTTP stream that is the end of one body.
+pub fn Loop.is_ended<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> bool {
+    let .Some(k) = l.find_input(stream) else { return true }
+    let top: u64 = l.entries[k].pile[0].top()
+    l.entries[k].pile[0].layers[top].duplex.is_ended()
+}
+
+// Writing.
+
+/// How many bytes `write` takes now.
+pub fn Loop.room<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> u64 {
+    let .Some(k) = l.find(stream) else { return 0 }
+    if !l.takes_body(k) { return 0 }
+    let top: u64 = l.entries[k].pile[0].top()
+    l.entries[k].pile[0].layers[top].duplex.room()
+}
+
+/// Sends as much of `bytes` as there is room for, and says how much that was. After a short write, `Writable` comes once
+/// half the room is free again.
+pub fn Loop.write<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, bytes: [u8]) -> u64 {
+    let .Some(k) = l.find(stream) else { return 0 }
+    if !l.takes_body(k) { return 0 }
+    let top: u64 = l.entries[k].pile[0].top()
+    let count: u64 = l.entries[k].pile[0].layers[top].duplex.write(bytes)
+    if count < bytes.len() { l.entries[k].short = true }
+    if count > 0 { l.queue_up(k) }
+    count
+}
+
+/// Nothing more will be written; the other way stays open. It ends the body of an HTTP message, and a TCP connection's
+/// sending half.
+pub fn Loop.finish<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) {
+    let .Some(k) = l.find(stream) else { return }
+    if !l.takes_body(k) { return }
+    let top: u64 = l.entries[k].pile[0].top()
+    l.entries[k].pile[0].layers[top].duplex.finish()
+    l.queue_up(k)
+}
+
+/// Lets go of the stream: what was written still goes, and the loop ends the connection by itself. No event about it comes
+/// any more.
+pub fn Loop.close<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) {
+    let .Some(k) = l.find(stream) else { return }
+    l.part(k)
+    l.entries[k].pile[0].let_go()
+    let opening: bool = l.entries[k].opening
+    let by: Option<u64> = l.entries[k].limit
+    l.leave(k)
+    if opening { l.entries[k].limit = by }
+}
+
+/// Gives a stream that was closed no longer than `span` nanoseconds from now to pass on what was written, instead of the loop's
+/// `flush_patience`. It is cut off then.
+pub fn Loop.hurry<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, span: u64) {
+    let .Some(k) = l.find_input(stream) else { return }
+    let last: u64 = l.now.saturating_add(span)
+    if l.entries[k].leaving is .Closing && l.entries[k].limit is .Some(limit) && limit > last { l.entries[k].limit = .Some(last) }
+    l.set_limit(k)
+}
+
+/// Whether nothing of a stream that was closed is left: what was written has gone, or was given up. No event tells of it, so a
+/// program that waits for it asks again after short waits.
+pub fn Loop.is_gone<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> bool {
+    if l.find_input(stream) is .Some(k) { l.entries[k].leaving is .Dead } else { true }
+}
+
+/// Drops the stream and what was not sent yet, and tells the other side that it was cut off. No event about it comes any
+/// more.
+pub fn Loop.reset<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) {
+    let .Some(k) = l.find(stream) else { return }
+    l.part(k)
+    l.break_base(k, .Cancelled)
+    l.leave(k)
+}
+
+/// Takes a stream the program lets go of out of its pipes. The other ends hear of it like of any other end.
+priv fn Loop.part<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    let events: Vec<Event<T, M>> = []
+    l.unlink(k, .Cancelled, mut events)
+    l.abandon(k)
+    for event in move events { l.late.push(move event) }
+}
+
+// What a stream is called and allowed.
+
+/// Events about the stream carry `who` from now on.
+pub fn Loop.rename<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, who: T) {
+    if l.find(stream) is .Some(k) { l.entries[k].who = who }
+}
+
+pub fn Loop.name_of<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<T> {
+    if l.find(stream) is .Some(k) { .Some(l.entries[k].who) } else { .None }
+}
+
+/// Whether the stream is still there for the program.
+pub fn Loop.is_open<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> bool { l.find(stream) is .Some }
+
+/// Breaks the stream with `Idle` when no byte moves on it, either way, for `span` nanoseconds. 0 lets it be idle for ever.
+pub fn Loop.idle_after<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, span: u64) {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].idle = span
+    l.entries[k].moved_at = l.now
+    l.set_limit(k)
+}
+
+/// Changes what each direction of the stream holds, on every layer it has now.
+pub fn Loop.resize<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, bytes: u64) {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].pile[0].resize(bytes)
+    l.queue_up(k)
+}
+
+/// Where the other end is: for an HTTP/2 exchange, the other end of its connection. `None` for a Unix socket, a pipe, or a
+/// stream inside a session.
+pub fn Loop.peer<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<std.sys.SocketAddr> needs { System } {
+    let .Some(k) = l.find_input(l.connection_of(stream)) else { return .None }
+    if l.entries[k].pile[0].port.len() == 0 { return .None }
+    let found: [u8; 20] = [0; 20]
+    if Native.peer(handle_of(l.entries[k].pile[0].port[0].fd), mut found) != 1 { return .None }
+    let port: u16 = (found[1].to_u16() << 8) | found[2].to_u16()
+    let ip: std.sys.IpAddr = if found[0] == 6 {
+        let whole: [u8; 16] = [0; 16]
+        for i in 0..16 { whole[i] = found[4 + i] }
+        .V6(std.sys.Ipv6Addr.from_octets(whole))
+    } else {
+        .V4(std.sys.Ipv4Addr.from_octets([found[4], found[5], found[6], found[7]]))
+    }
+    .Some(std.sys.SocketAddr.from_ip(ip, port))
+}
+
+/// Whether the process at the other end of a Unix socket or a named pipe runs as the user this one runs as. On Windows it
+/// always does: a pipe the loop listens on is open to nobody else.
+pub fn Loop.is_own_user<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> bool needs { System } {
+    let .Some(k) = l.find(stream) else { return false }
+    if l.entries[k].pile[0].port.len() == 0 || !(l.entries[k].pile[0].port[0].kind is .Unix) { return false }
+    Native.own_user(handle_of(l.entries[k].pile[0].port[0].fd)) == 1
+}
+
+/// The process at the other end of a local connection, where the system says who that is. None for a peer whose process this program
+/// cannot see, as in another PID namespace, where Linux says 0.
+pub fn Loop.peer_process<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<i32> needs { System } {
+    let .Some(k) = l.find(stream) else { return .None }
+    if l.entries[k].pile[0].port.len() == 0 || !(l.entries[k].pile[0].port[0].kind is .Unix) { return .None }
+    let pid: i32 = (try std.sys.Unix.peer(l.entries[k].pile[0].port[0].fd)).ok()?.pid()?
+    if pid > 0 { .Some(pid) } else { .None }
+}
+
+/// Has the kernel ask a silent TCP peer whether it is still there.
+pub fn Loop.keepalive<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream, probes: KeepAlive) needs { System } {
+    let .Some(k) = l.find(stream) else { return }
+    if l.entries[k].pile[0].port.len() == 0 { return }
+    let _ = Native.keepalive(handle_of(l.entries[k].pile[0].port[0].fd), probes.idle_s, probes.every_s, probes.count)
+}
+
+/// How far the kernel may run ahead of what it has sent. A small number keeps bytes here, where a later and more urgent one
+/// can still overtake them, instead of in a socket buffer of megabytes.
+pub fn Loop.unsent_limit<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream, bytes: i32) needs { System } {
+    let .Some(k) = l.find(stream) else { return }
+    if l.entries[k].pile[0].port.len() == 0 { return }
+    let _ = Native.unsent_limit(handle_of(l.entries[k].pile[0].port[0].fd), bytes)
+}
+
+// Pipes.
+
+/// What becomes of the stream a pipe reads from when the one it writes to is lost.
+@derive(Copy, Eq, Show)
+pub enum Fate {
+    /// It goes on, and its input is the program's again.
+    Own
+    /// It is broken too: nobody else wants what it brings.
+    Shared
+}
+
+/// Sends the input of `from` to `to` from now on, its end included, without the program seeing the bytes. A `from` that
+/// breaks always cuts `to` short. `Piped` says when it is over.
+pub fn Loop.pipe<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, from: Stream, to: Stream, fate: Fate) {
+    let .Some(s) = l.find(from) else {
+        if l.find(to) is .Some(d) {
+            let top: u64 = l.entries[d].pile[0].top()
+            l.entries[d].pile[0].layers[top].duplex.cut(.Uncarried)
+            l.queue_up(d)
+        }
+        return
+    }
+    let .Some(d) = l.find(to) else {
+        if fate is .Shared { l.break_base(s, .Uncarried) }
+        return
+    }
+    // The pipe breaks `from` by itself when it should.
+    if l.entries[s].owner == .Some(to) { l.entries[s].owner = .None }
+    l.entries[s].into = .Some(to)
+    l.entries[s].bound = fate is .Shared
+    l.entries[s].moved = 0
+    l.entries[d].from = .Some(from)
+    l.queue_up(s)
+}
+
+/// Pipes both ways, each stream's end becoming the other's.
+pub fn Loop.splice<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, a: Stream, b: Stream) {
+    l.pipe(a, b, .Shared)
+    l.pipe(b, a, .Shared)
+}
+
+/// Breaks `stream` when `owner` closes, for one that works for that alone: a connection on which an answer is awaited that
+/// nobody else wants. It holds until the exchange on `stream` is over or `stream` is piped into `owner`. An `owner` that has
+/// closed already breaks it at once.
+pub fn Loop.tie<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, owner: Stream) {
+    let .Some(k) = l.find(stream) else { return }
+    if l.find(owner) is .Some(o) {
+        l.entries[k].owner = .Some(owner)
+        l.entries[o].servant = .Some(stream)
+    } else {
+        l.break_base(k, .Uncarried)
+    }
+}
+
+// From one loop to another.
+
+/// A stream on its way to another loop. It holds the open connection: one that is dropped instead of handed to `take_over`
+/// is never closed.
+pub struct Passage {
+    priv layers: Vec<Layer>
+    priv raw: i32
+    priv kind: PortKind
+}
+
+/// Takes the stream out of this loop, to be sent to another one with `Post`. Not a stream that is part of a pipe, that is
+/// still being connected, that lives inside another or has others inside it, or that has TLS on it.
+pub fn Loop.give_away<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) -> Option<Passage> needs { System } {
+    let .Some(k) = l.find(stream) else { return .None }
+    if l.entries[k].into is .Some || l.entries[k].from is .Some || l.entries[k].opening { return .None }
+    if l.entries[k].pile[0].port.len() == 0 { return .None }
+    if !l.entries[k].pile[0].is_plain() || l.entries[k].pile[0].has_session() { return .None }
+    let none: Vec<Port> = []
+    let held: Vec<Port> = std.mem.replace(mut l.entries[k].pile[0].port, move none)
+    let layers: Vec<Layer> = std.mem.replace(mut l.entries[k].pile[0].layers, [])
+    let raw: i32 = -1
+    let kind: PortKind = .Tcp
+    for port in move held {
+        if port.wish != .Nothing { let _ = try std.sys.Poll.deregister(mut l.poller[0], port.fd.borrow().raw_fd()) }
+        let Port { fd, kind: was, .. } = move port
+        kind = was
+        raw = std.os.into_raw(move fd)
+    }
+    l.entries[k].leaving = .Dead
+    l.dead.push(k.to_u32())
+    .Some(Passage { layers, raw, kind })
+}
+
+/// Takes in a stream another loop gave away, with everything that was on it.
+pub fn Loop.take_over<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, move passage: Passage, who: T) -> Stream {
+    let Passage { layers, raw, kind } = move passage
+    let held: Vec<Port> = []
+    held.push(Port { fd: std.os.from_raw(raw), kind, dialing: false, abort: false, wish: .Nothing })
+    let none: Vec<awslc.tls.Session> = []
+    l.enter(Pile { layers, port: move held, tls: move none }, who)
+}
+
+// Streams somebody else moves the bytes of.
+
+/// A stream with nothing under it: a QUIC stream, or one end in a test. The program is its carrier, and `Carry` tells it
+/// that there is something to do with the functions below.
+pub fn Loop.outside<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, who: T) -> Stream {
+    l.enter(Pile.outside(l.config.stream_bytes), who)
+}
+
+/// Whether the loop still wants the stream carried, which can go on for a while after `Closed`. Once it does not, the carrier
+/// tells the other side to stop and forgets the stream. A last `Carry` comes for that.
+pub fn Loop.is_carried<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> bool { l.find_outside(stream) is .Some }
+
+/// How many bytes `carry_in` takes now. After none, `Carry` comes when there is space again, so a carrier that can leave the
+/// bytes where they are asks this first.
+pub fn Loop.carry_space<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) -> u64 {
+    let .Some(k) = l.find_outside(stream) else { return 0 }
+    let space: u64 = l.entries[k].pile[0].layers[0].duplex.space()
+    if space == 0 { l.entries[k].starved = true }
+    space
+}
+
+/// Bytes that arrived for the stream. Says how many it took: the rest stays with the carrier, and `Carry` comes when there
+/// is space again.
+pub fn Loop.carry_in<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, bytes: [u8]) -> u64 {
+    let .Some(k) = l.find_outside(stream) else { return bytes.len() }
+    let count: u64 = least(bytes.len(), l.entries[k].pile[0].layers[0].duplex.space())
+    if count > 0 { l.entries[k].pile[0].layers[0].duplex.input.push(bytes[..count]) }
+    if count < bytes.len() { l.entries[k].starved = true }
+    l.entries[k].moved_at = l.now
+    l.queue_up(k)
+    count
+}
+
+/// The other side has ended its half.
+pub fn Loop.carry_end<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) {
+    let .Some(k) = l.find_outside(stream) else { return }
+    l.entries[k].pile[0].layers[0].duplex.end()
+    l.queue_up(k)
+}
+
+/// The other side has broken the stream off, or what carries it is gone.
+pub fn Loop.carry_break<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, cause: Cause) {
+    let .Some(k) = l.find_outside(stream) else { return }
+    l.entries[k].pile[0].layers[0].duplex.break_off(cause)
+    l.entries[k].pile[0].layers[0].duplex.sent_end = true
+    l.queue_up(k)
+}
+
+/// The other side takes no more of what the stream sends. What it said itself can still be read.
+pub fn Loop.carry_refused<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, cause: Cause) {
+    let .Some(k) = l.find_outside(stream) else { return }
+    if l.entries[k].pile[0].layers[0].duplex.sent_end { return }
+    l.entries[k].pile[0].layers[0].duplex.output.clear()
+    l.entries[k].pile[0].layers[0].duplex.went = .Broken { cause }
+    l.entries[k].pile[0].layers[0].duplex.sent_end = true
+    l.queue_up(k)
+}
+
+/// What the stream wants sent.
+pub fn Loop.carry_out<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> [u8] from { l } {
+    let .Some(k) = l.find_outside(stream) else { return b"" }
+    l.entries[k].pile[0].layers[0].duplex.output.view()
+}
+
+/// The first `count` bytes of it were sent.
+pub fn Loop.carried<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, count: u64) {
+    let .Some(k) = l.find_outside(stream) else { return }
+    l.entries[k].pile[0].layers[0].duplex.output.skip(count)
+    l.entries[k].moved_at = l.now
+    l.queue_up(k)
+}
+
+/// How the stream's output ends, once all of it was sent: `Open` while there may be more. The carrier passes a `Finished`
+/// or `Broken` on and says so with `carried_end`.
+pub fn Loop.carry_out_end<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> End {
+    let .Some(k) = l.find_outside(stream) else { return .Broken { cause: .Cancelled } }
+    if l.entries[k].pile[0].layers[0].duplex.output.is_empty() { l.entries[k].pile[0].layers[0].duplex.went } else { .Open }
+}
+
+pub fn Loop.carried_end<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) {
+    let .Some(k) = l.find_outside(stream) else { return }
+    l.entries[k].pile[0].layers[0].duplex.sent_end = true
+    l.queue_up(k)
+}
+
+/// A carrier serves its stream until the loop is through with it, which is longer than the program holds it.
+priv fn Loop.find_outside<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<u64> {
+    let .Some(k) = l.find_input(stream) else { return .None }
+    if l.entries[k].pile[0].is_outside() && !(l.entries[k].leaving is .Dead) { .Some(k) } else { .None }
+}
+
+fn Loop.call_carrier<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, mut events: Vec<Event<T, M>>) {
+    if l.entries[k].carry_told { return }
+    let hungry: bool = l.entries[k].starved && l.entries[k].pile[0].layers[0].duplex.space() > 0
+    let ends: bool = !(l.entries[k].pile[0].layers[0].duplex.went is .Open) && !l.entries[k].pile[0].layers[0].duplex.sent_end
+    if hungry || ends || !l.entries[k].pile[0].layers[0].duplex.output.is_empty() {
+        l.entries[k].starved = false
+        l.entries[k].carry_told = true
+        l.carried.push(k.to_u32())
+        events.push(.Carry { who: l.entries[k].who, stream: l.stream_at(k) })
+    }
+}
+
+fn Loop.takes_body<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, k: u64) -> bool { l.entries[k].pile[0].takes_body() }

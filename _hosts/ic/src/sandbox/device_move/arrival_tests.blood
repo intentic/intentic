@@ -1,0 +1,53 @@
+namespace ic.sandbox.device_move
+
+fn arrival() -> Arrival {
+    Arrival { move_id: "m1", from: "rog", at: 1_000, volumes: ["intentic-work-s", "intentic-history-s"] }
+}
+
+test "only the offered volumes of the same move with their looks are sent as changes" {
+    let offer = Offer {
+        warm: true, base_move: .Some("m1"), base: ["intentic-work-s", "intentic-history-s", "intentic-nix-s"],
+    }
+    let all = ["intentic-work-s", "intentic-history-s", "intentic-nix-s"]
+    assert usable(offer, .Some(arrival()), all) == ["intentic-work-s", "intentic-history-s"]
+    // Another move's copy over there, or none kept here: every volume is copied whole.
+    assert usable(Offer { base_move: .Some("m0"), ..offer.clone() }, .Some(arrival()), all) == []
+    assert usable(Offer { base_move: .None, ..offer.clone() }, .Some(arrival()), all) == []
+    assert usable(offer, .None, all) == []
+    // A volume that this move leaves behind, or whose look is gone.
+    assert usable(offer, .Some(arrival()), ["intentic-history-s"]) == ["intentic-history-s"]
+    assert usable(offer, .Some(arrival()), []) == []
+}
+
+test "an arrival lasts as long as the copy it matches and a day" {
+    let day = ic.engine.moves.DAY_MS
+    assert !is_over(arrival(), 1_000 + ic.engine.moves.KEEP_DAYS * day)
+    assert is_over(arrival(), 1_000 + (ic.engine.moves.KEEP_DAYS + 1) * day)
+    let text = jsonx.encode(arrival())
+    assert text.contains("\"moveId\":\"m1\"")
+    assert jsonx.decode<Arrival>(text)? == arrival()
+}
+
+test "the looks of a move that came up take the place of the ones before and go with the sandbox" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        ic.fake.home("/home/me")
+        assert arrival_of("s") is .None
+        for (move_id, look) in [("m1", "one"), ("m2", "two")] {
+            std.sys.Fs.make_dir_all(staging_dir(move_id))?
+            ic.files.write(look_in(staging_dir(move_id), "intentic-work-s"), std.bytes.of_str(look))?
+            keep_arrival("s", Arrival { move_id: move_id.clone(), ..arrival() })?
+            assert !ic.files.exists(staging_dir(move_id))
+            assert arrival_of("s").get()?.move_id == move_id
+            assert ic.files.text(look_in(arrival_dir("s"), "intentic-work-s")) == .Some(look.clone())
+        }
+        // One that is still kept stays, and one whose record does not read goes.
+        std.sys.Fs.make_dir_all(arrival_dir("t"))?
+        ic.files.write(ic.files.join(arrival_dir("t"), "arrival.json"), "{")?
+        prune_arrivals(1_000)
+        assert arrival_of("s") is .Some(_)
+        assert !ic.files.exists(arrival_dir("t"))
+        prune_arrivals(1_000 + 30 * ic.engine.moves.DAY_MS)
+        assert !ic.files.exists(arrival_dir("s"))
+        forget_arrival("s")
+    }
+}

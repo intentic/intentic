@@ -1,0 +1,224 @@
+/// One stream or snapshot of a camera, from the loop's side: what it is still to be sent. A stream holds no frame but the
+/// one on its way. When that is gone it takes the capture's newest, so one that reads slowly misses frames (a gap in
+/// `seq`) and is never behind.
+namespace remoted.camera.seeing
+
+/// How long a stream may send nothing before it says it lives.
+priv const TICK_EVERY: u64 = 1_000_000_000
+
+/// What the loop itself holds of a stream that is not read: about a frame.
+priv const HELD: u64 = 256 * 1024
+
+/// A stream whose sandbox takes nothing at all for this long is over: a camera is not kept on for it.
+priv const UNREAD_PATIENCE: u64 = 60_000_000_000
+
+/// How long the last frame, or a snapshot, may take to be read.
+priv const LAST_PATIENCE: u64 = 10_000_000_000
+
+/// How long a snapshot waits for a settled frame, the camera's start included.
+const SNAPSHOT_SECONDS: u64 = 8
+
+/// How long a snapshot is listed as watching at least, so that the person sees it even when it took a running stream's
+/// frame at once.
+const SNAPSHOT_SEEN: u64 = 500_000_000
+
+/// How old the newest frame may be for a snapshot to take it.
+priv const FRESH: u64 = 2_000_000_000
+
+/// A snapshot's times, on the loop's clock.
+@derive(Copy)
+struct Snapshot {
+    /// It is listed for long enough.
+    seen: u64
+    /// It has waited for too long.
+    until: u64
+}
+
+struct Taken { seq: u64, mono_ns: u64, jpeg: std.bytes.Bytes }
+
+struct Reader {
+    number: u64
+    stream: reactor.Stream
+    /// The uplink it came down, by its number and by its id.
+    call: u64
+    uplink: str
+    camera: str
+    label: str
+    asked: remoted.camera.Asked
+    /// JPEG's quality for the frames remoted encodes for it.
+    quality: u8
+    since: u64
+    /// None for a stream.
+    snapshot: Option<Snapshot> = Option.None
+    /// The frame a snapshot is answered with.
+    taken: Option<Taken> = Option.None
+    /// The capture it reads. None while the camera's last capture still closes, and once this one has ended.
+    capture: Option<u64> = Option.None
+    timer: reactor.Timer
+    is_answered: bool = false
+    /// The last of it waits or is sent.
+    is_over: bool = false
+    is_finished: bool = false
+    /// Events and the last frame, before the next picture.
+    words: std.VecDeque<std.bytes.Bytes> = std.VecDeque.new<std.bytes.Bytes>()
+    /// The frame on its way, and how much of it is gone.
+    frame: std.bytes.Bytes
+    gone: u64 = 0
+    /// When a frame was last made, on the loop's clock.
+    said_at: u64 = 0
+    /// The last picture sent.
+    seq: u64 = 0
+}
+
+/// More events than wait for anyone who reads.
+priv const WORDS: u64 = 256
+
+fn Reader.tell(mut r: Reader, event: remoted.camera.pictures.Event) {
+    if r.words.len() >= WORDS { return }
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    remoted.camera.pictures.event(event, mut bytes)
+    r.words.push_back(bytes)
+}
+
+/// Whether it is a stream that pictures and events go to.
+fn Reader.is_streaming(r: Reader) -> bool { r.snapshot is .None && r.is_answered && !r.is_over }
+
+/// The stream is answered: its camera is open.
+fn Reader.begin(mut r: Reader, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, format: remoted.camera.Format, is_paused: bool) needs { std.sys.Clock } {
+    let response: reactor.http1.Response = reactor.http1.Response.new(200)
+    response.headers.append("content-type", remoted.camera.pictures.CONTENT_TYPE)
+    response.headers.append("cache-control", "no-store")
+    response.body = .Streamed
+    r.is_answered = true
+    // False when the client has left: `Closed` comes.
+    if !l.respond(r.stream, response) { return }
+    l.resize(r.stream, HELD)
+    let hello: std.bytes.Bytes = std.bytes.Bytes.new()
+    remoted.camera.pictures.hello(remoted.camera.pictures.Hello {
+        camera: r.camera.clone(), label: r.label.clone(), width: format.width, height: format.height, fps: format.fps,
+        clock: remoted.audio.frames.clock(),
+    }, mut hello)
+    r.words.push_back(hello)
+    if is_paused { r.tell(.Paused) }
+    r.breathe(mut l, is_paused)
+}
+
+/// Its ticks, and how long it may stand still: neither while the person has paused.
+fn Reader.breathe(mut r: Reader, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, is_paused: bool) {
+    if is_paused { l.disarm(r.timer) } else { l.arm(r.timer, TICK_EVERY) }
+    l.idle_after(r.stream, if is_paused { 0 } else { UNREAD_PATIENCE })
+}
+
+/// The last frame it will send.
+fn Reader.end(mut r: Reader, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, end: remoted.audio.frames.End) {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    remoted.audio.frames.end(end, mut bytes)
+    r.words.push_back(bytes)
+    r.capture = .None
+    r.is_over = true
+    l.disarm(r.timer)
+    l.idle_after(r.stream, LAST_PATIENCE)
+}
+
+/// Sends what waits, as far as there is room.
+fn Reader.pump(mut r: Reader, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, newest: Option<remoted.camera.filming.Picture>) {
+    loop {
+        let frame: [u8] = r.frame
+        if r.gone < frame.len() {
+            r.gone += l.write(r.stream, frame[r.gone..])
+            if r.gone < r.frame.len() { return }
+        }
+        r.frame.clear()
+        r.gone = 0
+        if !r.next(l.now(), newest) { break }
+    }
+    if r.is_over && !r.is_finished {
+        r.is_finished = true
+        l.finish(r.stream)
+    }
+}
+
+/// Makes the next frame. False when nothing waits.
+priv fn Reader.next(mut r: Reader, now: u64, newest: Option<remoted.camera.filming.Picture>) -> bool {
+    if r.words.pop_front() is .Some(word) {
+        r.frame.push_bytes(word)
+    } else {
+        if !r.is_streaming() { return false }
+        let .Some(picture) = newest else { return false }
+        // Until the camera's thread has heard of a new quality, no frame has it.
+        let .Some(at) = picture.place(r.quality) else { return false }
+        if picture.seq <= r.seq { return false }
+        r.seq = picture.seq
+        remoted.camera.pictures.begin_picture(picture.seq, picture.mono_ns, picture.made[at].jpeg.len(), mut r.frame)
+        r.frame.push_bytes(picture.made[at].jpeg)
+    }
+    r.said_at = now
+    true
+}
+
+/// A second without a frame is said, unless one still waits to be read.
+fn Reader.tick(mut r: Reader, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) needs { std.sys.Clock } {
+    let quiet: u64 = l.now().saturating_sub(r.said_at)
+    if quiet >= TICK_EVERY && r.frame.is_empty() {
+        remoted.audio.frames.tick(std.sys.Clock.now(), mut r.frame)
+        r.said_at = l.now()
+        r.pump(mut l, .None)
+    }
+    l.arm(r.timer, TICK_EVERY - std.num.min(l.now().saturating_sub(r.said_at), TICK_EVERY - 1_000_000))
+}
+
+/// What a snapshot has come to.
+@derive(Copy, Eq, Show)
+enum Shot {
+    /// It goes on waiting: its timer rings.
+    Waits
+    /// It has its frame, and was seen for long enough.
+    Ready
+    /// It waited for too long.
+    Late
+}
+
+/// Takes the newest frame if it will do, and says what the snapshot is at.
+fn Reader.look(mut r: Reader, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, newest: Option<remoted.camera.filming.Picture>) -> Shot needs { std.sys.Clock } {
+    let .Some(snapshot) = r.snapshot else { return .Waits }
+    let now: u64 = l.now()
+    if r.taken is .None { r.taken = taken_of(newest, r.quality, now >= snapshot.seen) }
+    let has_frame: bool = r.taken is .Some(_)
+    if has_frame && now >= snapshot.seen { return .Ready }
+    if !has_frame && now >= snapshot.until { return .Late }
+    l.arm(r.timer, std.num.max(if now < snapshot.seen { snapshot.seen - now } else { snapshot.until - now }, 1_000_000))
+    .Waits
+}
+
+/// The newest frame, when the camera had settled and it is not old. One made for a stream at another quality will do
+/// (`is_any`) once the snapshot has waited for its own for as long as it is there anyway.
+priv fn taken_of(newest: Option<remoted.camera.filming.Picture>, quality: u8, is_any: bool) -> Option<Taken> needs { std.sys.Clock } {
+    let .Some(picture) = newest else { return .None }
+    if !picture.is_settled || picture.made.is_empty() || std.sys.Clock.now().saturating_sub(picture.mono_ns) >= FRESH { return .None }
+    let own: Option<u64> = picture.place(quality)
+    if own is .None && !is_any { return .None }
+    .Some(Taken { seq: picture.seq, mono_ns: picture.mono_ns, jpeg: picture.made[own ?? 0].jpeg.clone() })
+}
+
+/// The snapshot is answered with its frame. False when it has none.
+fn Reader.deliver(mut r: Reader, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) -> bool needs { std.sys.Clock } {
+    let taken: Option<Taken> = r.taken.take()
+    let .Some(one) = move taken else { return false }
+    let mono: u64 = std.sys.Clock.now()
+    let wall: u64 = remoted.token.now_ms().saturating_sub(mono.saturating_sub(one.mono_ns) / 1_000_000)
+    let response: reactor.http1.Response = reactor.http1.Response.new(200)
+    response.headers.append("content-type", "image/jpeg")
+    response.headers.append("cache-control", "no-store")
+    response.headers.append(remoted.camera.pictures.CAPTURED_HEADER, "${one.mono_ns} $wall")
+    response.body = .Sized { bytes: one.jpeg.len() }
+    r.is_answered = true
+    r.is_over = true
+    r.capture = .None
+    r.seq = one.seq
+    l.disarm(r.timer)
+    if !l.respond(r.stream, response) { return true }
+    l.idle_after(r.stream, LAST_PATIENCE)
+    r.words.push_back(one.jpeg)
+    r.pump(mut l, .None)
+    true
+}

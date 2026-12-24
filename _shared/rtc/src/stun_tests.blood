@@ -1,0 +1,131 @@
+/// RFC 5769's samples, and what castd's own port asks and is asked.
+namespace rtc.stun
+
+priv fn hex(text: str) -> std.bytes.Bytes { std.bytes.Bytes.from_vec((try std.enc.hex_decode_vec(text)).ok() ?? []) }
+
+priv const REQUEST: str = "000100582112a442b7e7a701bc34d686fa87dfae802200105354554e207465737420636c69656e74002400046e0001ff80290008932ff9b151263b36000600096576746a3a68367659202020000800149aeaa70cbfd8cb56781ef2b5b2d3f249c1b571a280280004e57a3bcf"
+priv const RESPONSE_V4: str = "0101003c2112a442b7e7a701bc34d686fa87dfae8022000b7465737420766563746f7220002000080001a147e112a643000800142b91f599fd9e90c38c7489f92af9ba53f06be7d780280004c07d4c96"
+priv const RESPONSE_V6: str = "010100482112a442b7e7a701bc34d686fa87dfae8022000b7465737420766563746f7220002000140002a1470113a9faa5d3f179bc25f4b5bed2b9d900080014a382954e4be67bf11784c97c8292c275bfe3ed4180280004c8fb0b4c"
+
+test "RFC 5769's samples read as it says, are signed with its password and with no other" {
+    provide { awslc.Native, awslc.srtp.Native } {
+        let key = awslc.srtp.HmacSha1.new("VOkJxbRl1RmTxUk/WvJxBt")
+        defer awslc.srtp.HmacSha1.free(move key)
+        let other = awslc.srtp.HmacSha1.new("VOkJxbRl1RmTxUk/WvJxBT")
+        defer awslc.srtp.HmacSha1.free(move other)
+        let packet = hex(REQUEST)
+        let message = parse(packet).get()?
+        assert message.class is .Request && message.username == .Some("evtj:h6vY")
+        assert message.priority == .Some(0x6e00_01ff) && message.role == .Some(.Controlled(0x932f_f9b1_5126_3b36))
+        assert is_signed(packet, message, key) && !is_signed(packet, message, other)
+        assert local_ufrag(message) == .Some("evtj")
+        let packet = hex(RESPONSE_V4)
+        let message = parse(packet).get()?
+        assert message.class is .Success && is_signed(packet, message, key)
+        assert message.mapped == .Some(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.parse("192.0.2.1")?, 32853))
+        let packet = hex(RESPONSE_V6)
+        let message = parse(packet).get()?
+        assert is_signed(packet, message, key)
+        assert message.mapped == .Some(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.parse("2001:db8:1234:5678:11:2233:4455:6677")?, 32853))
+        // One bit anywhere, and the checksum or a length is off.
+        let samples: [str; 3] = [REQUEST, RESPONSE_V4, RESPONSE_V6]
+        for sample in samples {
+            let good = hex(sample)
+            for at in 0..good.len() {
+                let bad = good.clone()
+                bad.set(at, bad.byte(at) ^ 4)
+                // In the checksum's own name, it is no checksum any more and is passed over.
+                assert parse(bad) is .None || at / 2 == good.len() / 2 - 4
+                let cut = good.clone()
+                cut.truncate(at)
+                assert parse(cut) is .None
+            }
+        }
+    }
+}
+
+test "what is after the signature is not believed" {
+    provide { awslc.Native, awslc.srtp.Native } {
+        let key = awslc.srtp.HmacSha1.new("password")
+        defer awslc.srtp.HmacSha1.free(move key)
+        let id: [u8; 12] = [1; 12]
+        let packet = check(id, Check { username: "them:us", priority: 1, role: .Controlling(9) }, key)
+        // The fingerprint is replaced by USE-CANDIDATE and a new fingerprint.
+        packet.truncate(packet.len() - 8)
+        attribute(mut packet, USE_CANDIDATE, "")
+        let message = parse(packet).get()?
+        assert !message.use_candidate && is_signed(packet, message, key)
+    }
+}
+
+// A binding request as a browser sends it: a priority, then the user names.
+priv fn browser_check(username: str) -> std.bytes.Bytes {
+    let id: [u8; 12] = [7; 12]
+    let packet = request(id)
+    attribute(mut packet, PRIORITY, b"\x00\x00\x00\x01")
+    attribute(mut packet, USERNAME, username)
+    packet
+}
+
+test "a binding request names the peer it checks" {
+    assert local_ufrag(parse(browser_check("Ab3+/xyz:remoteFrag")).get()?) == .Some("Ab3+/xyz")
+    // Padding after an odd length is not part of it.
+    assert local_ufrag(parse(browser_check("abcde:f")).get()?) == .Some("abcde")
+}
+
+test "a STUN server's answer maps the port's address" {
+    provide { awslc.Native } {
+        let id = new_id()
+        assert id != new_id()
+        let question = request(id)
+        let message = parse(question).get()?
+        assert question.len() == 20 && message.class is .Request && message.id == id
+        // It names no peer: it is the port's own question.
+        assert local_ufrag(message) is .None
+        let v4 = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.parse("203.0.113.7")?, 61000)
+        let v6 = std.sys.SocketAddr.v6(std.sys.Ipv6Addr.parse("2001:db8::5")?, 443)
+        let mapped: [std.sys.SocketAddr; 2] = [v4, v6]
+        for address in mapped {
+            let answer = success(id, address)
+            let message = parse(answer).get()?
+            assert message.class is .Success && message.id == id && message.mapped == .Some(address)
+            answer.truncate(24)
+            assert parse(answer) is .None
+        }
+        // A server of RFC 3489 does not hide the address.
+        let old = start(0x0101, id)
+        attribute(mut old, MAPPED_ADDRESS, b"\x00\x01\x00\x50\xc0\x00\x02\x01")
+        assert parse(old).get()?.mapped == .Some(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.parse("192.0.2.1")?, 80))
+    }
+}
+
+test "anything else names no peer" {
+    assert parse("") is .None
+    let bad: [str; 3] = ["no-colon", "../x:y", "abc:y"]
+    for username in bad { assert local_ufrag(parse(browser_check(username)).get()?) is .None }
+    // An answer, DTLS, a length that runs past the packet.
+    let answer = browser_check("abcd:efgh")
+    answer.set(0, 1)
+    assert local_ufrag(parse(answer).get()?) is .None
+    let dtls = std.bytes.Bytes.zeroed(40)
+    dtls.set(0, 22)
+    assert parse(dtls) is .None && !is_stun(dtls)
+    let cut = browser_check("abcd:efgh")
+    cut.truncate(30)
+    assert parse(cut) is .None
+}
+
+test "no bytes make the parser do more than say no" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    for _ in 0u64..400 {
+        let packet = browser_check("abcd:efgh")
+        for _ in 0..random.pick(6) { packet.set(random.pick(packet.len()), random.pick(256).to_u8()) }
+        if random.bool() { packet.truncate(random.pick(packet.len())) }
+        // The length it gives is that of the datagram, and a multiple of four.
+        assert parse(packet) is .None || packet.len() % 4 == 0
+        let noise = std.bytes.Bytes.new()
+        noise.push_bytes(b"\x00\x01")
+        for _ in 0..random.pick(120) { noise.push_byte(random.pick(256).to_u8()) }
+        assert parse(noise) is .None
+    }
+}

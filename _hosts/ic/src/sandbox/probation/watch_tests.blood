@@ -1,0 +1,44 @@
+namespace ic.sandbox.probation
+
+const STUCK: ic.docker.Presence = .Unknown { why: "docker did not answer within 20 seconds" }
+
+test "what watch says is one json line the agent reads" {
+    let back = Report {
+        slug: "abc",
+        action: "rolled-back",
+        reason: .Some("the new version kept crashing (3 restarts)"),
+    }
+    assert back.json()
+        == r#"{"action":"rolled-back","reason":"the new version kept crashing (3 restarts)","slug":"abc"}"#
+    assert back.sentence()
+        == "abc: the new version kept failing, so the previous version is back (the new version kept crashing (3 restarts))."
+    let none = Report { slug: "abc", action: "none" }
+    assert none.json() == r#"{"action":"none","slug":"abc"}"#
+    assert none.sentence() == "abc: nothing to do."
+    let adopted = Report { slug: "abc", action: "kept", adopted: .Some("its side fell silent") }
+    assert adopted.json() == r#"{"action":"kept","adopted":"its side fell silent","slug":"abc"}"#
+}
+
+test "a round the engine did not answer judges nothing and undoes nothing" {
+    let why: Option<str> = .Some("docker did not answer within 20 seconds")
+    assert engine_silence(STUCK, .Exists) == why
+    assert engine_silence(.Absent, STUCK) == why
+    assert engine_silence(.Absent, .Exists) is .None
+    assert engine_silence(.Exists, .Absent) is .None
+    assert unanswered("abc", why.get()?) == Report {
+        slug: "abc",
+        action: "watching",
+        reason: .Some(
+            "docker did not answer (docker did not answer within 20 seconds), so nothing was judged or changed; it is looked at again next round",
+        ),
+    }
+}
+
+test "going back because the container is gone waits for the absence to be confirmed" {
+    assert unless_gone("abc", .Absent) is .None
+    let answered = unless_gone("abc", .Exists).get()?
+    assert answered.action == "watching"
+    assert answered.reason == .Some("the new version's container answered again")
+    assert unless_gone("abc", .Unknown { why: "docker ps -a did not answer" })
+        == .Some(unanswered("abc", "docker ps -a did not answer"))
+}

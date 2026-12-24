@@ -214,6 +214,52 @@ fn opens_an_edit_to_its_diff() {
 }
 
 #[test]
+fn a_diff_far_longer_than_what_is_drawn_of_it_takes_no_time() {
+    let (sent, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let same = "same\n".repeat(60_000);
+        let answer = row(serde_json::json!({
+            "role": "assistant", "text": "",
+            "tools": [tool(serde_json::json!({"name": "Edit", "category": "edit", "target": "a.ts",
+                "content": [{"type": "diff", "path": "a.ts",
+                    "oldText": format!("{same}{}", "old\n".repeat(60_000)),
+                    "newText": format!("{same}{}", "new\n".repeat(60_000))}]}))],
+        }));
+        let context = layout::Context {
+            open: 1 << PART_STEPS,
+            keys: vec![steps::key_at(answer.tools.as_deref().unwrap(), 0).unwrap()],
+            ..layout::Context::default()
+        };
+        sent.send(texts_of(&render(&answer, &context).1, SPAN_DIFF))
+            .ok();
+    });
+    let drawn = heard
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("drawn in time");
+    assert_eq!(drawn[0], "- old");
+}
+
+// Numbers are the daemon's, and no sum of them may stop the app.
+#[test]
+fn a_calls_numbers_may_be_as_large_as_they_like() {
+    let mut inner = tool(serde_json::json!({"id": "t9", "nested": u64::MAX,
+        "startedAt": i64::MIN, "endedAt": i64::MAX}));
+    let mut keys = vec![steps::key("t9", false)];
+    for depth in 0..6 {
+        let id = format!("t{depth}");
+        keys.push(steps::key(&id, false));
+        inner = tool(serde_json::json!({"id": id, "nested": u64::MAX, "children": [inner]}));
+    }
+    let answer = row(serde_json::json!({"role": "assistant", "text": "", "tools": [inner]}));
+    let context = layout::Context {
+        open: 1 << PART_STEPS,
+        keys,
+        ..layout::Context::default()
+    };
+    assert!(shown(&render(&answer, &context).1).contains("Read"));
+}
+
+#[test]
 fn draws_a_subagents_call_with_the_door_to_its_chat() {
     let answer = row(serde_json::json!({
         "role": "assistant", "text": "",
@@ -467,6 +513,35 @@ fn draws_reports_that_arrived_back_to_back_as_one_block() {
     );
     let opened = shown(&drawn(&rows, 1, 1 << (PART_MEMBERS + 1)).1);
     assert!(opened.contains("◇ two\t10:45 ◇\nBroke two.\n"), "{opened}");
+}
+
+// A press names a report by its number, and a block holds as many as arrived back to back.
+#[test]
+fn every_report_of_a_long_block_opens() {
+    let mut conversation = crate::conversation::Conversation::default();
+    conversation.local(
+        (0..200)
+            .map(|_| report("cnv_a", "Report", false, "Did one."))
+            .collect(),
+    );
+    for member in [0, 15, 16, 40, 111, 112, 199] {
+        let shut = shown(&conversation.rendered(0).unwrap().1);
+        assert_eq!(
+            conversation.fold(0, PART_MEMBERS + member),
+            Some(crate::conversation::Change::Changed { at: 0, count: 1 })
+        );
+        assert_ne!(
+            shown(&conversation.rendered(0).unwrap().1),
+            shut,
+            "{member}"
+        );
+        conversation.fold(0, PART_MEMBERS + member);
+        assert_eq!(
+            shown(&conversation.rendered(0).unwrap().1),
+            shut,
+            "{member}"
+        );
+    }
 }
 
 #[test]

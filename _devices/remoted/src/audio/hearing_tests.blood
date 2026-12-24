@@ -1,0 +1,626 @@
+/// The routes and the captures they read, against a source of our own.
+namespace remoted.audio.hearing
+
+/// What the made-up computer does, and what was done to it.
+struct Room {
+    /// Every source opened, and those open now.
+    opens: u64 = 0
+    open: u64 = 0
+    refuse: Option<remoted.audio.Refused> = Option.None
+    /// The device is unplugged: it neither reads nor opens.
+    is_gone: bool = false
+    /// It takes this long to open and to close.
+    slow: u64 = 0
+    /// Nothing plays at all.
+    is_quiet: bool = false
+    /// Reads before it is late once, by as long as a read waits.
+    late_in: Option<u64> = Option.None
+    /// It opens, and its first read fails.
+    is_broken: bool = false
+    /// The most of them open at once.
+    most: u64 = 0
+    speakers: str = "Speakers"
+    at: u64 = 0
+}
+
+priv const SPEAKERS: str = "speakers-0a0a0a"
+priv const HEADPHONES: str = "headphones-0b0b0b"
+priv const ARRAY: str = "microphone-array-realtek-r-audio-0c0c0c"
+
+/// A computer that plays a tone, 10 ms a read.
+layer Tone(state: std.sync.Shared<std.sync.Mutex<Room>>): remoted.audio.Sounds needs { std.sys.Clock } {
+    fn list() -> Vec<remoted.audio.Listed> {
+        [
+            remoted.audio.Listed { id: .Output, label: "Speakers" },
+            remoted.audio.Listed { id: .Mic, label: "Microphone", reason: .Some("this computer has no microphone") },
+            remoted.audio.Listed { id: .OutputAt { endpoint: SPEAKERS }, label: "Speakers", is_default: true },
+            remoted.audio.Listed { id: .OutputAt { endpoint: HEADPHONES }, label: "Headphones" },
+            remoted.audio.Listed { id: .MicAt { endpoint: ARRAY }, label: "Microphone Array (Realtek(R) Audio)" },
+            remoted.audio.Listed { id: .App { pid: 42 }, label: "Teams", process: .Some("Teams.exe") },
+        ]
+    }
+    fn name(source: remoted.audio.SourceId, _exclude: Option<u32>) -> str fails { remoted.audio.Refused } {
+        let now: Room = state.with_mutex({ mut s => copied(s) })
+        if now.refuse is .Some(why) { fail why.clone() }
+        if source.endpoint() == .Some(ARRAY) {
+            if now.is_gone { fail .NoSuch { words: "no microphone called $ARRAY is connected to this computer" } }
+            return "Microphone Array (Realtek(R) Audio)"
+        }
+        now.speakers.clone()
+    }
+    fn open(_source: remoted.audio.SourceId, _exclude: Option<u32>) -> u64 fails { remoted.audio.Refused } {
+        let now: Room = state.with_mutex({ mut s => copied(s) })
+        if now.slow > 0 { std.sys.Clock.sleep(std.time.nanos(now.slow)) }
+        if now.is_gone { fail .Unavailable { words: "the device is gone" } }
+        state.with_mutex({ mut s =>
+            s.opens += 1
+            s.open += 1
+            s.most = std.num.max(s.most, s.open)
+        })
+        1
+    }
+    fn read(_source: u64, mut pcm: [i16], patience: u64) -> remoted.audio.Heard fails { cast.audio.SoundError } {
+        let now: Room = state.with_mutex({ mut s =>
+            let was: Room = copied(s)
+            s.at += pcm.len() / 2
+            s.late_in = match s.late_in { .Some(0) | .None => .None, .Some(reads) => .Some(reads - 1) }
+            was
+        })
+        if now.is_broken { fail .Sound { why: "it broke" } }
+        if now.is_quiet || now.late_in == .Some(0) {
+            std.sys.Clock.sleep(std.time.nanos(patience))
+            return .Quiet
+        }
+        std.sys.Clock.sleep(std.time.nanos(10_000_000))
+        if now.is_gone { fail .Sound { why: "the device is gone" } }
+        for i in 0..pcm.len() { pcm[i] = (((now.at + i / 2).to_f64() * 0.05).sin() * 6000.0).to_i16() }
+        .Sound
+    }
+    fn close(_source: u64) {
+        let slow: u64 = state.with_mutex({ mut s => s.slow })
+        if slow > 0 { std.sys.Clock.sleep(std.time.nanos(slow)) }
+        state.with_mutex({ mut s => s.open -= 1 })
+    }
+    fn backlog_ns(_source: u64) -> u64 { 2_000_000_000 }
+}
+
+priv fn copied(s: Room) -> Room {
+    Room {
+        opens: s.opens, open: s.open, refuse: s.refuse.clone(), is_gone: s.is_gone, slow: s.slow, is_quiet: s.is_quiet,
+        late_in: s.late_in,
+        is_broken: s.is_broken, most: s.most, speakers: "${s.speakers}", at: s.at,
+    }
+}
+
+priv const HEAR: remoted.config.Allow = remoted.config.Allow { hear_output: true }
+priv const HEAR_MIC: remoted.config.Allow = remoted.config.Allow { hear_mic: true }
+
+priv fn computer() -> std.sync.Shared<std.sync.Mutex<Room>> { std.sync.Shared.new_mutex<Room>(Room {}) }
+priv fn open_now(state: std.sync.Shared<std.sync.Mutex<Room>>) -> u64 { state.with_mutex({ mut s => s.open }) }
+priv fn opens(state: std.sync.Shared<std.sync.Mutex<Room>>) -> u64 { state.with_mutex({ mut s => s.opens }) }
+priv fn most(state: std.sync.Shared<std.sync.Mutex<Room>>) -> u64 { state.with_mutex({ mut s => s.most }) }
+
+/// One test's own part, played on a daemon with threads for what it captures.
+priv enum Play { TwoReaders, Pause, FailsAsTheLastLeaves, Refusals, OneMicrophone, PausedAtStart, NothingPlays, Late, Flaps, Deaf, AskedWhileItCloses, LeftWhileItOpens, SwitchOffWhileItOpens, Stops, TooMany }
+
+priv fn play(room: std.sync.Shared<std.sync.Mutex<Room>>, move uplinks: Vec<remoted.config.UplinkConfig>, part: Play)
+    needs { remoted.bench.Machine, remoted.crew.System, std.tasks.Tasks } {
+    let orders: std.sync.Channel<remoted.crew.Order> = remoted.crew.orders()
+    let is_open: bool = false
+    scope {
+        let crew = fork { remoted.crew.run(orders) }
+        let opened: std.Result<remoted.bench.Bench, reactor.Failed> = try remoted.bench.Bench.open(orders, move uplinks)
+        match move opened {
+            .Ok(b) => {
+                is_open = true
+                match part {
+                    .TwoReaders => two_readers(mut b, room),
+                    .Pause => pause(mut b, room),
+                    .FailsAsTheLastLeaves => fails_as_the_last_leaves(mut b, room),
+                    .Refusals => refusals(mut b, room),
+                    .OneMicrophone => one_microphone(mut b, room),
+                    .PausedAtStart => paused_at_start(mut b, room),
+                    .NothingPlays => nothing_plays(mut b, room),
+                    .Late => late(mut b, room),
+                    .Flaps => flaps(mut b, room),
+                    .Deaf => deaf(mut b, room),
+                    .AskedWhileItCloses => asked_while_it_closes(mut b, room),
+                    .LeftWhileItOpens => left_while_it_opens(mut b, room),
+                    .SwitchOffWhileItOpens => switch_off_while_it_opens(mut b, room),
+                    .Stops => stops(mut b, room),
+                    .TooMany => too_many(mut b, room),
+                }
+                b.shut()
+            },
+            .Err(_) => {},
+        }
+        std.sync.Channel.close(orders)
+        crew.join_ok()
+    }
+    std.sync.Channel.close_drain(move orders) { move order => order.drop() }
+    // Whatever happened, nothing is left open.
+    assert is_open && open_now(room) == 0
+}
+
+test "two readers share one capture each hears its channels and the status lists them" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR), remoted.bench.uplink("b", HEAR)], .TwoReaders)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn two_readers(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let mono: u64 = b.stream("a", "/audio/stream?source=output")
+    let hello: str = b.words(mono, 1)
+    assert hello.starts_with("{\"v\":1,\"codec\":\"opus\",\"sampleRate\":48000,\"channels\":1,\"frameMs\":20,\"source\":\"output\",\"label\":\"Speakers\",\"clock\":{\"monoNs\":\"")
+    let stereo: u64 = b.stream("b", "/audio/stream?source=output&channels=2")
+    assert b.words(stereo, 1).contains("\"channels\":2")
+    let first: Vec<u8> = b.next(mono, 2)
+    let next: Vec<u8> = b.next(mono, 2)
+    assert std.bytes.load_u64_le(first, 0) == 0 && std.bytes.load_u64_le(next, 0) == 1
+    assert std.bytes.load_u64_le(next, 8) > std.bytes.load_u64_le(first, 8)
+    // The packet's own word on its channels (RFC 6716 3.1).
+    assert first[16] & 4 == 0 && b.next(stereo, 2)[16] & 4 == 4
+    assert opens(room) == 1
+    let line: str = b.d.status.line<std.json.Value>([])
+    assert line.contains("\"listening\":[{\"source\":\"output\",\"label\":\"Speakers\",\"since\":")
+    assert line.contains("\"readers\":[{\"uplink\":\"a\",") && line.contains("{\"uplink\":\"b\",")
+    assert b.d.features.hearing.count(.Output) == 2
+    // Both gone: the source closes and leaves the status.
+    b.hang_up(mono)
+    b.until(|b| b.d.features.hearing.count(.Output) == 1)
+    assert open_now(room) == 1
+    b.hang_up(stereo)
+    b.until(|b| is_over(b.d))
+    assert open_now(room) == 0 && b.d.status.line<std.json.Value>([]).contains("\"listening\":[]")
+}
+
+test "a pause closes the source and sends nothing until it lifts and a switch turned off ends the stream" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .Pause)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn pause(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", "/audio/stream?source=output")
+    let _ = b.next(n, 2)
+    b.set_paused(true)
+    assert b.words(n, 4) == "{\"kind\":\"paused\"}"
+    // Nothing at all while paused, ticks included, and the source closed.
+    b.pass(1500)
+    assert open_now(room) == 0 && b.frame(n) is .None
+    b.set_paused(false)
+    assert b.any(n) == (4u8, "{\"kind\":\"resumed\"}")
+    let _ = b.next(n, 2)
+    assert opens(room) == 2
+    b.set_allow("a", remoted.config.Allow {})
+    assert b.words(n, 5) == "{\"reason\":\"revoked\"}"
+    b.until(|b| b.calls[n].is_over)
+    assert b.frame(n) is .None
+    b.until(|b| is_over(b.d))
+}
+
+test "a source that fails as its last reader leaves is closed and the next stream captures it afresh" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .FailsAsTheLastLeaves)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn fails_as_the_last_leaves(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", "/audio/stream?source=output")
+    let _ = b.next(n, 2)
+    // Unplugged: the capture tries it again a second apart, and its only reader leaves meanwhile.
+    room.with_mutex({ mut s => s.is_gone = true })
+    b.pass(200)
+    b.hang_up(n)
+    let left: u64 = std.sys.Clock.now()
+    b.until(|b| is_over(b.d))
+    // It does not wait for its next try.
+    assert std.sys.Clock.now() - left < 700_000_000
+    room.with_mutex({ mut s => s.is_gone = false })
+    let again: u64 = b.stream("a", "/audio/stream?source=output")
+    let _ = b.next(again, 2)
+    assert opens(room) == 2
+}
+
+test "a stream is refused with its switch off or its source missing and listed by what this uplink may hear" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR), remoted.bench.uplink("c", HEAR_MIC)], .Refusals)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn refusals(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let (off, words) = b.call("a", "/audio/stream?source=mic")
+    assert off == 403
+    assert words.encode() == "{\"error\":\"\\\"Hear its microphone\\\" is switched off for this sandbox on this computer\",\"switch\":\"hearMic\"}"
+    room.with_mutex({ mut s => s.refuse = .Some(.NoSuch { words: "no program 9" }) })
+    let (missing, why) = b.call("a", "/audio/stream?source=app:9")
+    assert missing == 404 && why.encode() == "{\"error\":\"no program 9\"}"
+    room.with_mutex({ mut s => s.refuse = .None })
+    b.until(|b| is_over(b.d))
+    let (status, listed) = b.call("a", "/audio/sources")
+    assert status == 200
+    let sources: Vec<str> = [
+        "{\"available\":true,\"granted\":true,\"id\":\"output\",\"kind\":\"output\",\"label\":\"Speakers\",\"listeners\":0}",
+        "{\"available\":false,\"granted\":false,\"id\":\"mic\",\"kind\":\"mic\",\"label\":\"Microphone\",\"listeners\":0,\"reason\":\"this computer has no microphone\"}",
+        "{\"available\":true,\"endpoint\":\"$SPEAKERS\",\"granted\":true,\"id\":\"output:$SPEAKERS\",\"isDefault\":true,\"kind\":\"output\",\"label\":\"Speakers\",\"listeners\":0}",
+        "{\"available\":true,\"endpoint\":\"$HEADPHONES\",\"granted\":true,\"id\":\"output:$HEADPHONES\",\"isDefault\":false,\"kind\":\"output\",\"label\":\"Headphones\",\"listeners\":0}",
+        "{\"available\":true,\"endpoint\":\"$ARRAY\",\"granted\":false,\"id\":\"mic:$ARRAY\",\"isDefault\":false,\"kind\":\"mic\",\"label\":\"Microphone Array (Realtek(R) Audio)\",\"listeners\":0}",
+        "{\"available\":true,\"granted\":true,\"id\":\"app:42\",\"kind\":\"app\",\"label\":\"Teams\",\"listeners\":0,\"pid\":42,\"process\":\"Teams.exe\"}",
+    ]
+    assert listed.encode() == "{\"sources\":[${std.text.join(sources, ",")}]}"
+    // Without hearOutput no program is listed.
+    let (_, fewer) = b.call("c", "/audio/sources")
+    assert !fewer.encode().contains("app:42") && fewer.encode().contains(ARRAY)
+    // Two at once are answered by one listing.
+    let one: u64 = b.ask("a", "GET", "/audio/sources", "")
+    let other: u64 = b.ask("c", "GET", "/audio/sources", "")
+    b.until(|b| b.calls[one].is_over && b.calls[other].is_over)
+    assert b.calls[one].status == 200 && b.calls[other].status == 200
+    let (gone, _) = b.call("a", "/audio/stream?source=output&channels=3")
+    assert gone == 400 && opens(room) == 0
+}
+
+test "one microphone is heard alone under its switch and its streams end lost once it is removed" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR_MIC), remoted.bench.uplink("b", HEAR)], .OneMicrophone)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn one_microphone(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    // A microphone is held to hearMic, an output to hearOutput, as the defaults are.
+    assert b.call("b", "/audio/stream?source=mic:$ARRAY").0 == 403
+    assert b.call("a", "/audio/stream?source=output:$HEADPHONES").0 == 403
+    let n: u64 = b.stream("a", "/audio/stream?source=mic%3A$ARRAY")
+    let hello: str = b.words(n, 1)
+    assert hello.contains("\"source\":\"mic:$ARRAY\",\"label\":\"Microphone Array (Realtek(R) Audio)\"")
+    let _ = b.next(n, 2)
+    assert b.d.features.hearing.count(.MicAt { endpoint: ARRAY }) == 1 && b.d.features.hearing.count(.Mic) == 0
+    assert b.d.status.line<std.json.Value>([]).contains("\"listening\":[{\"source\":\"mic:$ARRAY\"")
+    // Unplugged: reads fail, every open after fails, and once the tries run out the stream ends.
+    room.with_mutex({ mut s => s.is_gone = true })
+    assert b.words(n, 5) == "{\"reason\":\"lost\",\"message\":\"the device is gone\"}"
+    b.until(|b| b.calls[n].is_over && is_over(b.d))
+    // A new stream of it is no such source.
+    assert b.call("a", "/audio/stream?source=mic:$ARRAY").0 == 404
+    b.until(|b| b.d.status.line<std.json.Value>([]).contains("\"listening\":[]"))
+}
+
+test "a stream asked for while paused opens nothing until that lifts" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .PausedAtStart)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn paused_at_start(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    b.set_paused(true)
+    let n: u64 = b.stream("a", "/audio/stream?source=output")
+    assert b.words(n, 1).contains("\"label\":\"Speakers\"") && b.any(n) == (4u8, "{\"kind\":\"paused\"}")
+    b.pass(300)
+    assert opens(room) == 0
+    b.set_paused(false)
+    assert b.any(n) == (4u8, "{\"kind\":\"resumed\"}")
+    let _ = b.next(n, 2)
+    assert opens(room) == 1
+}
+
+test "a source that hands out nothing says a tick each second and closes as soon as its reader leaves" {
+    let room = computer()
+    room.with_mutex({ mut s => s.is_quiet = true })
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .NothingPlays)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn nothing_plays(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", "/audio/stream?source=output")
+    let _ = b.next(n, 1)
+    let from: u64 = std.sys.Clock.now()
+    let tick: Vec<u8> = b.next(n, 3)
+    assert tick.len() == 8 && std.bytes.load_u64_le(tick, 0) >= from
+    let _ = b.next(n, 3)
+    assert std.sys.Clock.now() - from >= 1_900_000_000
+    b.hang_up(n)
+    b.until(|b| is_over(b.d))
+    assert open_now(room) == 0
+}
+
+test "a device that is late once neither breaks the timeline nor gets silence put in" {
+    let room = computer()
+    // In the middle of a packet.
+    room.with_mutex({ mut s => s.late_in = .Some(5) })
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .Late)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn late(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", "/audio/stream?source=output")
+    let last: u64 = std.bytes.load_u64_le(b.next(n, 2), 8)
+    for _ in 0..8 {
+        let at: u64 = std.bytes.load_u64_le(b.next(n, 2), 8)
+        assert at - last == 20_000_000
+        last = at
+    }
+    assert room.with_mutex({ mut s => s.late_in }) is .None
+}
+
+test "a source that opens and breaks at once is given up after five tries" {
+    let room = computer()
+    room.with_mutex({ mut s => s.is_broken = true })
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .Flaps)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn flaps(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", "/audio/stream?source=output")
+    assert b.words(n, 5).contains("\"reason\":\"lost\"")
+    assert opens(room) == 5
+    b.until(|b| is_over(b.d))
+}
+
+test "a sandbox that reads nothing keeps no source open once its switch is off" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR), remoted.bench.uplink("b", HEAR)], .Deaf)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn deaf(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", "/audio/stream?source=output")
+    let _ = b.next(n, 2)
+    b.calls[n].is_deaf = true
+    // Another reader is not held up by it, and hears every packet.
+    let other: u64 = b.stream("b", "/audio/stream?source=output&channels=2")
+    let last: u64 = std.bytes.load_u64_le(b.next(other, 2), 0)
+    for _ in 0..50 {
+        let now: u64 = std.bytes.load_u64_le(b.next(other, 2), 0)
+        assert now == last + 1
+        last = now
+    }
+    b.hang_up(other)
+    b.set_allow("a", remoted.config.Allow {})
+    b.until(|b| b.d.features.hearing.captures.is_empty())
+    // Closed, though the sandbox has not even read its last frame.
+    assert open_now(room) == 0
+    b.calls[n].is_deaf = false
+    b.until(|b| is_over(b.d))
+}
+
+test "a source asked for while it closes is opened again after that" {
+    let room = computer()
+    room.with_mutex({ mut s => s.slow = 200_000_000 })
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .AskedWhileItCloses)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn asked_while_it_closes(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", "/audio/stream?source=output")
+    let _ = b.next(n, 2)
+    b.hang_up(n)
+    b.until(|b| b.d.features.hearing.count(.Output) == 0)
+    let again: u64 = b.stream("a", "/audio/stream?source=output")
+    let _ = b.next(again, 2)
+    assert opens(room) == 2 && open_now(room) == 1 && most(room) == 1
+}
+
+test "a source whose reader leaves while it opens is closed" {
+    let room = computer()
+    room.with_mutex({ mut s => s.slow = 300_000_000 })
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .LeftWhileItOpens)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn left_while_it_opens(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.ask("a", "GET", "/audio/stream?source=output", "")
+    b.until(|b| b.d.features.hearing.captures.len() == 1)
+    b.pass(50)
+    b.hang_up(n)
+    b.until(|b| is_over(b.d))
+    assert open_now(room) == 0 && b.calls[n].status == 0
+}
+
+test "a switch turned off while the source opens refuses the stream and closes it" {
+    let room = computer()
+    room.with_mutex({ mut s => s.slow = 300_000_000 })
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .SwitchOffWhileItOpens)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn switch_off_while_it_opens(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.ask("a", "GET", "/audio/stream?source=output", "")
+    b.until(|b| b.d.features.hearing.captures.len() == 1)
+    b.set_allow("a", remoted.config.Allow {})
+    b.until(|b| b.calls[n].is_over)
+    assert b.calls[n].status == 403
+    b.until(|b| is_over(b.d))
+    assert open_now(room) == 0
+}
+
+test "the end of the program closes every source and tells every stream" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR), remoted.bench.uplink("b", HEAR)], .Stops)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn stops(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let one: u64 = b.stream("a", "/audio/stream?source=output")
+    let other: u64 = b.stream("b", "/audio/stream?source=app:42")
+    let _ = b.next(one, 2)
+    let _ = b.next(other, 2)
+    assert open_now(room) == 2
+    remoted.features.end(mut b.d)
+    assert b.words(one, 5) == "{\"reason\":\"shutdown\"}" && b.words(other, 5) == "{\"reason\":\"shutdown\"}"
+    b.until(|b| b.calls[one].is_over && b.calls[other].is_over && remoted.features.is_over(b.d))
+    assert open_now(room) == 0
+}
+
+test "no more sources are captured at once than there is room for" {
+    let room = computer()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, cast.opus.Native,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, cast.opus.Encoder, Tone(room), remoted.camera.Unsupported } {
+            play(room, [remoted.bench.uplink("a", HEAR)], .TooMany)
+        }
+    }
+    std.sync.Shared.release_mutex(move room)
+}
+
+priv fn too_many(mut b: remoted.bench.Bench, room: std.sync.Shared<std.sync.Mutex<Room>>) needs { remoted.bench.Machine } {
+    let asked: Vec<u64> = [b.ask("a", "GET", "/audio/stream?source=app:$pid", "") for pid in 1..MAX_CAPTURES + 1]
+    for n in asked {
+        b.until(|b| b.calls[n].status != 0)
+        assert b.calls[n].status == 200
+    }
+    assert b.call("a", "/audio/stream?source=app:999").0 == 503
+    // One that is captured already is shared.
+    let also: u64 = b.stream("a", "/audio/stream?source=app:1&channels=2")
+    b.hang_up(also)
+    for n in asked { b.hang_up(n) }
+    b.until(|b| is_over(b.d))
+    assert open_now(room) == 0 && opens(room) == MAX_CAPTURES
+}
+
+test "a stream a second behind loses its oldest packets and counts them" {
+    let o: Outbox = Outbox.new()
+    for n in 0..QUEUE_PACKETS + 3 { o.push(n, [1u8]) }
+    assert o.packets == QUEUE_PACKETS
+    assert o.next(0)
+    let lost: str = std.text.from_utf8_lossy(o.frame)
+    assert lost.ends_with("{\"kind\":\"overrun\",\"droppedMs\":60}")
+    o.frame.clear()
+    assert o.next(0)
+    // The first that is left is the fourth.
+    let first: [u8] = o.frame
+    assert std.bytes.load_u64_le(first, 13) == 3 && o.dropped_ms == 0
+}
+
+priv fn bad(query: str) -> (u16, str) {
+    match asked(query) {
+        .Err(why) => (why.status, why.words.clone()),
+        .Ok(_) => (200u16, ""),
+    }
+}
+
+test "a query is the contract's and is refused in its own words" {
+    assert asked("source=output") == .Ok(Asked { key: remoted.audio.Key { source: .Output }, channels: 1 })
+    assert asked("source=app%3A42&channels=2") == .Ok(Asked { key: remoted.audio.Key { source: .App { pid: 42 } }, channels: 2 })
+    assert asked("source=output&exclude=42") == .Ok(Asked { key: remoted.audio.Key { source: .Output, exclude: .Some(42) }, channels: 1 })
+    assert bad("").0 == 404 && bad("source=screen").0 == 404 && bad("source=app:0").0 == 404
+    assert bad("source=output&channels=6") == (400u16, "channels is 1 or 2, not \"6\"")
+    assert bad("source=mic&exclude=42") == (400u16, "only `output` leaves programs out")
+    assert bad("source=output&exclude=4,x") == (400u16, "exclude is a list of process ids, not \"4,x\"")
+    assert bad("source=output&exclude=0").0 == 400
+    assert bad("source=output&exclude=4%2C5") == (501u16, "one program at most can be left out of what this computer plays")
+}

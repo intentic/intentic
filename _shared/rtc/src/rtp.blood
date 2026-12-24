@@ -1,0 +1,114 @@
+/// RTP packets (RFC 3550, 5.1) and the header extensions written into them (RFC 8285).
+namespace rtc.rtp
+
+/// The most a packet spends before its payload, with every extension.
+pub const HEADER_MAX: u64 = 80
+
+/// The numbers a description gives the extensions we use. None is one the peer does not take.
+@derive(Copy, Eq, Show)
+pub struct Numbers {
+    pub transport_cc: Option<u8> = .None
+    pub playout_delay: Option<u8> = .None
+    pub mid: Option<u8> = .None
+}
+
+pub struct Header {
+    pub pt: u8
+    pub marker: bool = false
+    pub padded: bool = false
+    pub sequence: u16
+    pub timestamp: u32
+    pub ssrc: u32
+    /// The packet's place among all the transport carries, for the peer to report on.
+    pub transport_sequence: Option<u16> = .None
+    /// Which m-line it belongs to, for as long as the peer has not shown that it knows the SSRC.
+    pub mid: Option<str> = .None
+    /// Whether to ask that it is shown as soon as it can be.
+    pub no_delay: bool = false
+}
+
+/// Appends a header to `out`. Its length is a multiple of 4.
+pub fn write_header(mut out: std.bytes.Bytes, header: Header, numbers: Numbers) {
+    let start = out.len()
+    out.push_byte(if header.padded { 0b1011_0000 } else { 0b1001_0000 })
+    out.push_byte((header.pt & 0x7f) | (if header.marker { 0x80 } else { 0 }))
+    out.push_u16_be(header.sequence)
+    out.push_u32_be(header.timestamp)
+    out.push_u32_be(header.ssrc)
+    // One byte before each extension: its number and one less than its length.
+    out.push_u16_be(0xbede)
+    out.push_u16_be(0)
+    if numbers.transport_cc is .Some(id) && header.transport_sequence is .Some(sequence) {
+        out.push_byte((id << 4) | 1)
+        out.push_u16_be(sequence)
+    }
+    if numbers.playout_delay is .Some(id) && header.no_delay {
+        // The least and the most delay, in 12 bits each: none.
+        out.push_byte((id << 4) | 2)
+        out.push_u24_be(0)
+    }
+    if numbers.mid is .Some(id) && header.mid is .Some(mid) && mid.len() > 0 && mid.len() <= 16 {
+        out.push_byte((id << 4) | (mid.len() - 1).to_u8())
+        out.push_str(mid)
+    }
+    while (out.len() - start) % 4 != 0 { out.push_byte(0) }
+    out.put_u16_be(start + 14, ((out.len() - start - 16) / 4).to_u16())
+}
+
+/// Reads a header and answers its length. None for what is no RTP.
+pub fn parse_header(packet: [u8], numbers: Numbers) -> Option<(Header, u64)> {
+    let r = std.bytes.Reader.new(packet)
+    let first = r.u8()?
+    if first >> 6 != 2 { return .None }
+    let second = r.u8()?
+    let header = Header {
+        pt: second & 0x7f
+        marker: second & 0x80 != 0
+        padded: first & 0x20 != 0
+        sequence: r.u16_be()?
+        timestamp: r.u32_be()?
+        ssrc: r.u32_be()?
+    }
+    r.skip((first & 0x0f).to_u64() * 4)?
+    if first & 0x10 == 0 { return .Some((header, r.pos())) }
+    let form = r.u16_be()?
+    let len = r.u16_be()?.to_u64() * 4
+    let at = r.pos()
+    r.skip(len)?
+    if form == 0xbede { extensions(mut header, packet[at..at + len], numbers) }
+    .Some((header, at + len))
+}
+
+priv fn extensions(mut header: Header, bytes: [u8], numbers: Numbers) {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let id = bytes[at] >> 4
+        // Padding.
+        if id == 0 {
+            at += 1
+            continue
+        }
+        let end = at + 2 + (bytes[at] & 0x0f).to_u64()
+        if id == 15 || end > bytes.len() { return }
+        let value = bytes[at + 1..end]
+        if numbers.transport_cc == .Some(id) && value.len() == 2 { header.transport_sequence = .Some(std.bytes.load_u16_be(value, 0)) }
+        if numbers.playout_delay == .Some(id) && value.len() == 3 { header.no_delay = std.bytes.load_u24_be(value, 0) == 0 }
+        if numbers.mid == .Some(id) { header.mid = (try std.bytes.to_str(value)).ok() }
+        at = end
+    }
+}
+
+/// The full number whose last 16 bits are `low`, nearest to `near`. What would come before 0 is taken for what it says.
+pub fn extend(near: u64, low: u16) -> u64 {
+    let ahead = low.wrapping_sub(near.to_u16()).to_i16().to_i64()
+    let full = near.to_i64() + ahead
+    if full < 0 { low.to_u64() } else { full.to_u64() }
+}
+
+/// What is left of a payload without its padding (RFC 3550, 5.1), which says its own length in its last byte. None for a
+/// length that cannot be.
+pub fn unpadded(payload: [u8]) -> Option<u64> {
+    if payload.is_empty() { return .None }
+    let count = payload[payload.len() - 1].to_u64()
+    if count == 0 || count > payload.len() { .None } else { .Some(payload.len() - count) }
+}

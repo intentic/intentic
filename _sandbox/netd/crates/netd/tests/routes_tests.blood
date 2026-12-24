@@ -1,0 +1,433 @@
+/// Every listener against the netd: which of Node, a preview's upstream or netd's own refusal a request reaches, and what each hears of
+/// the request.
+namespace netd_it.routes
+
+priv struct Started { of: u64, daemon: u16, preview: u16, loopback: u16, dir: str }
+
+priv const ID: str = netd_it.SANDBOX_ID
+
+// A netd whose previews lead to `upstream`, and whose outbox is Node's.
+priv fn started(mut w: netd_it.World, name: str, upstream: u16) -> Started needs { netd_it.kernel.Kernel, netd.state.All, std.sys.Clock, std.tasks.Tasks } fails { netd_it.Wrong } {
+    let of: u64 = w.serving(name)?
+    w.netds[of].routes = [
+        ("public-", .Outbox),
+        ("preview-web-", .Upstream { upstream: netd_wire.Upstream { host: "127.0.0.1", port: upstream, scheme: .Http, localhost: true, frameable: true } }),
+    ]
+    Started { of, daemon: w.netds[of].daemon, preview: w.netds[of].preview, loopback: w.netds[of].loopback, dir: w.netds[of].dir.clone() }
+}
+
+priv fn web() -> str { "preview-web-$ID.sbx.test" }
+
+
+test "each listener reaches what its host names" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "listeners", w.serve(.Upstream)?)?
+        let (own, web): (str, str) = (netd_it.own_host(), web())
+        assert w.get(s.daemon, own, "/health?x=1")?.text() == "node saw $own /health?x=1 mark=-"
+        assert w.get(s.daemon, web, "/")?.text() == "node saw $web / mark=-"
+        assert w.get(s.preview, own, "/fleet")?.text() == "node saw $own /fleet mark=-"
+        // What Node decided is what netd does, asked once: a page it rendered is written as it stands, the probe too, whatever a cached
+        // upstream says, and only the outbox is handed back to Node, marked as what it is.
+        let refused: netd_it.Talk = w.get(s.preview, "port-zz-0123456789ab.sbx.test", "/")?
+        assert refused.status() == 404 && refused.text() == "no preview here" && refused.field("content-type") == "text/plain"
+        assert w.get(s.preview, web, "/app.js")?.text().starts_with("upstream saw")
+        let probed: netd_it.Talk = w.get(s.preview, web, "/__intentic/preview-probe")?
+        assert probed.status() == 200 && probed.text() == "probed $web" && probed.field("access-control-allow-origin") == "*"
+        let outbox: str = "public-salt-$ID.sbx.test"
+        assert w.get(s.preview, outbox, "/report.pdf")?.text() == "node saw $outbox /report.pdf mark=outbox"
+        assert w.get(s.loopback, "127.0.0.1:28123", "/agents")?.text() == "node saw 127.0.0.1:28123 /agents mark=-"
+    }
+}
+
+test "a preview is relayed as its localhost with the editor's framing" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let upstream: u16 = w.serve(.Upstream)?
+        let s: Started = started(mut w, "preview", upstream)?
+        let web: str = web()
+        let relayed: netd_it.Talk = w.get(s.preview, web, "/app.js", [("origin", "https://preview.example")])?
+        assert relayed.status() == 200
+        assert relayed.text() == "upstream saw host=localhost:$upstream origin=http://localhost:$upstream forwarded=$web proto=http"
+        assert relayed.field("x-frame-options") == "-"
+        assert relayed.field("content-security-policy") == "default-src 'self'; frame-ancestors 'self' https://app.example"
+        let local: str = "preview-web-$ID.localhost:28123"
+        let forwarded: netd_it.Talk = w.get(s.loopback, local, "/", [("x-forwarded-proto", "https")])?
+        assert forwarded.text() == "upstream saw host=localhost:$upstream origin=- forwarded=$local proto=https"
+    }
+}
+
+test "a forged netd header never reaches node" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "forged", w.serve(.Upstream)?)?
+        let own: str = netd_it.own_host()
+        assert w.get(s.daemon, own, "/", [("x-intentic-preview", "outbox"), ("x-intentic-preview-unreachable", "1")])?.text() == "node saw $own / mark=-"
+    }
+}
+
+test "an upgrade is spliced byte for byte" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "upgrade", w.serve(.Upstream)?)?
+        let (stream, answer): (reactor.Stream, str) = w.upgrade(s.daemon, "/ws", "Host: ${netd_it.own_host()}\r\nConnection: Upgrade\r\nUpgrade: echo\r\n")?
+        assert answer.starts_with("HTTP/1.1 101")
+        // Origin form, as an HTTP/1.1 server expects it from anything but a proxy.
+        assert std.text.ascii_lower_str(answer).contains("\r\nx-node-saw: /ws\r\n")
+        w.say(stream, "ping")?
+        w.hears(stream, "ping")?
+    }
+}
+
+test "a preview's upgrade reaches its upstream in origin form" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        // A dev server's own socket matches the target as a path and refuses a whole URL (2026-10-06: Vite's went unanswered).
+        let s: Started = started(mut w, "upgrade-preview", w.serve(.Agreeing)?)?
+        let (stream, answer): (reactor.Stream, str) = w.upgrade(s.preview, "/hmr?token=t", "Host: ${web()}\r\nConnection: Upgrade\r\nUpgrade: echo\r\n")?
+        assert answer.starts_with("HTTP/1.1 101")
+        let seen: reactor.http1.Request = w.next_seen(.Agreeing)?
+        assert seen.method == "GET" && seen.target == "/hmr?token=t" && seen.minor == 1
+        w.say(stream, "ping")?
+        w.hears(stream, "ping")?
+    }
+}
+
+test "a media socket is spliced to its window's castd and never to node" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "media", w.serve(.Upstream)?)?
+        w.serve_at("${s.dir}/cast/browser-own.sock", .Agreeing)?
+        // The daemon's own port, and the daemon's host on the preview port, where the tunnel's streams are routed alike.
+        for port in [s.daemon, s.preview] {
+            let (stream, answer): (reactor.Stream, str) = w.upgrade(port, "/system/browser-media/browser-own?token=a.b", "Host: ${netd_it.own_host()}\r\n${netd_it.UPGRADE}")?
+            assert answer.starts_with("HTTP/1.1 101")
+            // In origin form with its query, the token castd checks. Neither port is this computer's loopback, so castd is not told the
+            // viewer is local.
+            let seen: reactor.http1.Request = w.next_seen(.Agreeing)?
+            assert seen.target == "/system/browser-media/browser-own?token=a.b" && !seen.headers.has("x-intentic-listener")
+            w.say(stream, "frame")?
+            w.hears(stream, "frame")?
+        }
+    }
+}
+
+test "a media socket from the loopback port tells castd its viewer is local" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "media-local", w.serve(.Upstream)?)?
+        w.serve_at("${s.dir}/cast/browser-own.sock", .Agreeing)?
+        // The name castd reads is netd's own header, so netd strips a copy any request arrives with.
+        let name: str = browser_wire.MEDIA_LISTENER_HEADER
+        assert name == netd_wire.NetdHeader.Listener.name() && browser_wire.MEDIA_LOOPBACK == netd_wire.LOOPBACK_LISTENER
+        for (port, local) in [(s.loopback, true), (s.daemon, false)] {
+            // A spoofed copy from the browser is never what castd hears.
+            let spoof: str = "$name: ${browser_wire.MEDIA_LOOPBACK}\r\n"
+            let (_, answer): (reactor.Stream, str) = w.upgrade(port, "/system/browser-media/browser-own?token=a.b", "Host: ${netd_it.own_host()}\r\n$spoof${netd_it.UPGRADE}")?
+            assert answer.starts_with("HTTP/1.1 101")
+            let seen: reactor.http1.Request = w.next_seen(.Agreeing)?
+            assert seen.headers.count(name) == (if local { 1u64 } else { 0 })
+            assert !local || seen.headers.text(name) == .Some(browser_wire.MEDIA_LOOPBACK)
+        }
+    }
+}
+
+test "a media socket nobody serves or names wrongly is answered by netd" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "media-refused", w.serve(.Upstream)?)?
+        // `close` beside `Upgrade`, so that a refusal ends the connection and its answer can be read to the end.
+        let upgrade: str = "Host: ${netd_it.own_host()}\r\nConnection: Upgrade, close\r\nUpgrade: websocket\r\n\r\n"
+        let gone: str = w.raw(s.daemon, "GET /system/browser-media/browser-gone HTTP/1.1\r\n$upgrade")?
+        assert gone.starts_with("HTTP/1.1 502") && gone.ends_with("no media daemon is serving the browser session browser-gone")
+        // A name that could leave the directory never reaches the filesystem, even with a socket where it would point.
+        w.serve_at("${s.dir}/escape.sock", .Agreeing)?
+        assert w.raw(s.daemon, "GET /system/browser-media/..%2Fescape HTTP/1.1\r\n$upgrade")?.starts_with("HTTP/1.1 404")
+        // Only an upgrade is relayed: castd's own routes are Node's to ask on the socket.
+        w.serve_at("${s.dir}/cast/browser-own.sock", .Agreeing)?
+        let plain: str = "Host: ${netd_it.own_host()}\r\nConnection: close\r\n\r\n"
+        assert w.raw(s.daemon, "GET /system/browser-media/browser-own HTTP/1.1\r\n$plain")?.starts_with("HTTP/1.1 426")
+        // A path that only begins alike is Node's.
+        assert w.raw(s.daemon, "GET /system/browser-mediax HTTP/1.1\r\n$plain")?.ends_with("/system/browser-mediax mark=-")
+        assert w.seen.find_index { one => one.0 == .Agreeing } is .None
+    }
+}
+
+test "an absolute-form request names its target in the host it forwards" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "absolute", w.serve(.Upstream)?)?
+        let own: str = netd_it.own_host()
+        // Routed by its target (RFC 9112, 3.2.2), so Node must hear that as its host, never the one it came with.
+        let answer: str = w.raw(s.preview, "GET http://$own/hello HTTP/1.1\r\nHost: ${web()}\r\nConnection: close\r\n\r\n")?
+        assert answer.ends_with("node saw $own /hello mark=-")
+    }
+}
+
+test "a request naming two hosts is refused" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "two-hosts", w.serve(.Upstream)?)?
+        for port in [s.daemon, s.preview] {
+            assert w.raw(port, "GET / HTTP/1.1\r\nHost: ${netd_it.own_host()}\r\nHost: ${web()}\r\nConnection: close\r\n\r\n")?.starts_with("HTTP/1.1 400")
+        }
+    }
+}
+
+test "a port moved to another host is bound there" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "rehost", w.serve(.Upstream)?)?
+        let moved: netd_wire.ListenConfig = w.netds[s.of].config()
+        moved.daemon.host = "0.0.0.0"
+        w.tell(s.of, .Listen { config: moved })?
+        // 127.0.0.2 reaches only the listener for every address: the one on 127.0.0.1 that it replaces never answers there.
+        let there: std.sys.SocketAddr = std.sys.SocketAddr.parse_ip("127.0.0.2", s.daemon)?
+        let limit: u64 = std.sys.Clock.now() + netd_it.PATIENCE
+        loop {
+            let stream: reactor.Stream = w.connect(.Ip { addr: there })
+            w.pass(10 * netd.span.MILLISECOND)?
+            if !w.heard(stream).over {
+                let own: str = netd_it.own_host()
+                assert w.ask(stream, "GET", own, "/moved", [])?.text() == "node saw $own /moved mark=-"
+                break
+            }
+            let _ = w.hang_up(stream)
+            assert std.sys.Clock.now() < limit
+        }
+    }
+}
+
+/// Past the 30 s a request's head may take, and the 10 s a connection to the loopback port has to say what it speaks, with room for a
+/// loaded machine: a connection still open then was never going to be closed.
+priv const STALLED: u64 = 45 * netd.span.SECOND
+
+@timeout(ms: 60000)
+test "a request head that never ends is hung up on" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "slow-head", w.serve(.Upstream)?)?
+        let stream: reactor.Stream = w.dial(s.daemon)
+        w.say(stream, "GET / HTTP/1.1\r\nHost: ${netd_it.own_host()}\r\n")?
+        let from: u64 = std.sys.Clock.now()
+        w.until("the end of a connection whose head never ends", { w => w.heard(stream).over }, STALLED)?
+        assert std.sys.Clock.now() - from >= 25 * netd.span.SECOND
+    }
+}
+
+/// Node hands netd a certificate for this computer's own name. Answers with who trusts it, offering `protocols`.
+priv fn certified(mut w: netd_it.World, of: u64, name: str, protocols: Vec<str>) -> awslc.tls.Config needs { reactor.System, awslc.Native } fails { netd_it.Wrong } {
+    let issued: awslc.Issued = try { awslc.self_signed([name.clone()], awslc.IssueOptions {})? } catch { _ => fail netd_it.Wrong { what: "no certificate" } }
+    w.tell(of, .Certificate { certificate: .Some(netd_wire.Certificate { certificate: issued.certificate_pem.clone(), private_key: issued.key_pem.clone() }) })?
+    let trust: awslc.tls.ClientOptions = awslc.tls.ClientOptions { alpn: protocols.clone(), bundled_roots: false, extra_roots: [std.bytes.of_str(issued.certificate_pem)] }
+    try { awslc.tls.Config.client(trust)? } catch { _ => fail netd_it.Wrong { what: "no trust" } }
+}
+
+@timeout(ms: 60000)
+test "a TLS handshake that never ends is hung up on" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "slow-tls", w.serve(.Upstream)?)?
+        let name: str = "$ID.local.sbx.test"
+        let trust: awslc.tls.Config = certified(mut w, s.of, name, ["http/1.1"])?
+        defer trust.release()
+        // Without a certificate a hello is closed at once, which would prove nothing.
+        let _ = w.secured(s.loopback, trust, name)?
+        let stream: reactor.Stream = w.dial(s.loopback)
+        // The header of a TLS record, and nothing of the hello it announces.
+        w.say(stream, [0x16, 0x03, 0x01, 0x02, 0x00])?
+        let from: u64 = std.sys.Clock.now()
+        w.until("the end of a handshake that never ends", { w => w.heard(stream).over }, STALLED)?
+        assert std.sys.Clock.now() - from >= 5 * netd.span.SECOND
+    }
+}
+
+test "the loopback port speaks HTTP/2 over TLS once it holds a certificate" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "tls", w.serve(.Upstream)?)?
+        let name: str = "$ID.local.sbx.test"
+        let trust: awslc.tls.Config = certified(mut w, s.of, name, ["h2"])?
+        defer trust.release()
+        let connection: reactor.Stream = w.secured(s.loopback, trust, name)?
+        assert w.l.alpn(connection) == .Some("h2")
+        w.l.speak_http2(connection, reactor.http2.ClientOptions { https: true })
+        let stream: reactor.Stream = w.stream_in(connection)?
+        assert w.exchange(stream, "GET", "$name:28123", "/info", [])?.text() == "node saw $name:28123 /info mark=-"
+    }
+}
+
+priv fn read(answer: netd_it.Talk) -> browser_wire.SandboxVitals fails { netd_it.Wrong } {
+    if answer.status() != 200 { fail netd_it.Wrong { what: "no vitals: ${answer.text()}" } }
+    try { jsonx.decode<browser_wire.SandboxVitals>(answer.text())? } catch { _ => fail netd_it.Wrong { what: "no vitals: ${answer.text()}" } }
+}
+
+// The vitals once netd sees Node as `node`: a hello and a new connection take effect on their way. Every one of them is there far
+// sooner than the 30 s a request for a restarting Node waits.
+priv fn settled(mut w: netd_it.World, port: u16, node: browser_wire.NodeLink) -> browser_wire.SandboxVitals needs { reactor.System } fails { netd_it.Wrong } {
+    let limit: u64 = std.sys.Clock.now() + netd_it.PATIENCE
+    loop {
+        let vitals: browser_wire.SandboxVitals = read(w.get(port, netd_it.own_host(), "/system/vitals")?)?
+        if vitals.node == node && (vitals.lag_ms is .Some(_)) == (node == .Up) { return vitals }
+        if std.sys.Clock.now() >= limit { fail netd_it.Wrong { what: "the vitals never settled" } }
+        w.pass(20 * netd.span.MILLISECOND)?
+    }
+}
+
+test "the netd answers its vitals itself whatever state node is in" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.start("vitals")?
+        w.tell(of, .Listen { config: w.netds[of].config() })?
+        let (daemon, preview): (u16, u16) = (w.netds[of].daemon, w.netds[of].preview)
+        w.bound(daemon)?
+        let own: str = netd_it.own_host()
+        // Node has handed over its ports and not said hello.
+        let first: netd_it.Talk = w.get(daemon, own, "/system/vitals")?
+        let starting: browser_wire.SandboxVitals = read(first)?
+        assert starting.node == .Starting && starting.lag_ms is .None && starting.restarts == 0
+        assert first.field("content-type") == "application/json" && first.field("cache-control") == "no-store"
+        assert first.field("access-control-allow-origin") == "*" && first.field("access-control-allow-credentials") == "-"
+        // Up, and pinged at once: the stand-in answers every ping.
+        w.hello(of)?
+        assert settled(mut w, daemon, .Up)?.lag_ms is .Some(_)
+        let asking: Vec<(str, str)> = [("origin", "https://app.example"), ("access-control-request-method", "GET"), ("access-control-request-headers", "authorization")]
+        let preflight: netd_it.Talk = w.send(daemon, "OPTIONS", own, "/system/vitals", asking)?
+        assert preflight.status() == 204 && preflight.field("access-control-allow-origin") == "*" && preflight.field("access-control-allow-headers") == "authorization"
+        // The daemon's name on the tunnel's port is the daemon's too. A preview's app keeps its own path of that name.
+        assert read(w.get(preview, own, "/system/vitals")?)?.node == .Up
+        let previewed: netd_it.Talk = w.get(preview, web(), "/system/vitals")?
+        assert previewed.status() == 404 && previewed.text() == "no preview here"
+
+        // Whatever else dials the control socket leaves Node's link as it was: here an agent that took it for HTTP.
+        let control: reactor.Address = .Local { path: "${w.netds[of].dir}/netd.sock" }
+        let stray: reactor.Stream = w.connect(control)
+        w.say(stray, "GET /agents HTTP/1.1\r\nHost: sandbox\r\n\r\n")?
+        w.until("a refusal on the control socket", { w => w.heard(stray).over })?
+        assert w.heard(stray).text().starts_with("HTTP/1.1 400 ")
+        assert read(w.get(daemon, own, "/system/vitals")?)?.node == .Up
+
+        // A second daemon's first frame takes the link from none that said hello (2026-10-05). It is held back until its own hello, which
+        // takes the link only when it names a newer start.
+        let next: reactor.Stream = w.connect(control)
+        let frames: std.bytes.Bytes = std.bytes.Bytes.new()
+        netd_wire.frame_into<netd_wire.FromNode>(.Unwatch { dir: "/nowhere" }, mut frames)?
+        w.say(next, frames)?
+        w.pass(200 * netd.span.MILLISECOND)?
+        assert read(w.get(daemon, own, "/system/vitals")?)?.node == .Up && w.heard(next).bytes.is_empty()
+        frames.clear()
+        netd_wire.frame_into<netd_wire.FromNode>(.Hello { build: "test", pid: 2, generation: .Some(2) }, mut frames)?
+        w.say(next, frames)?
+        // The newer start holds the link: it is told where the tunnel stands, as every Node that says hello is, and the next ping is its.
+        w.until("a ping for the daemon that holds the link", { w => w.heard(next).text().contains("\"question\":\"ping\"") })?
+        assert w.heard(next).text().contains("\"kind\":\"tunnel\"")
+        // Once it goes, netd reads Node as restarting.
+        let _ = w.hang_up(next)
+        assert settled(mut w, daemon, .Restarting)?.lag_ms is .None
+    }
+}
+
+priv const PASS_COOKIE: str = "__Host-intentic-preview-pass"
+priv const PASS_KEY: str = "the-pass-key"
+
+/// A pass as the daemon mints one: `v1.<expiry>.<HMAC-SHA256 of v1.<expiry>>`, base64url.
+priv fn pass(expiry: u64) -> str needs { awslc.Native } {
+    let signed: str = "v1.$expiry"
+    let tag: [u8; 32] = awslc.hmac_sha256(PASS_KEY, signed)
+    "$signed.${std.enc.base64_str(tag[..], .UrlNoPad)}"
+}
+
+test "a guarded preview opens only with a pass that never reaches the app" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let s: Started = started(mut w, "guard", w.serve(.Cookies)?)?
+        let guarded: netd_wire.ListenConfig = w.netds[s.of].config()
+        guarded.preview_guard = .Some(netd_wire.PreviewGuard { panels: true, ports: false, cookie: PASS_COOKIE, key: PASS_KEY, pass_path: "/__intentic/preview-pass" })
+        w.tell(s.of, .Listen { config: guarded })?
+        let web: str = web()
+        // Until the config is taken the preview is open.
+        let refused: netd_it.Talk = settled_at(mut w, s.preview, web, "/app.js", 401)?
+        assert refused.field("cache-control") == "no-store" && refused.text().contains("members only")
+        assert w.get(s.preview, web, "/", [("sec-fetch-mode", "navigate")])?.text() == "node saw $web / mark=signin"
+        assert w.get(s.preview, web, "/__intentic/preview-pass?ticket=t&to=%2F")?.text() == "node saw $web /__intentic/preview-pass?ticket=t&to=%2F mark=pass"
+        let probed: netd_it.Talk = w.get(s.preview, web, "/__intentic/preview-probe")?
+        assert probed.status() == 200 && probed.text() == "probed $web"
+        let preflight: netd_it.Talk = w.send(s.preview, "OPTIONS", web, "/api", [("origin", "https://elsewhere.example"), ("access-control-request-method", "POST")])?
+        assert preflight.text() == "upstream saw OPTIONS /api cookie=- authorization=-"
+
+        // A pass that holds reaches the app with the app's own cookies and authorization as they were, and the pass taken off. The app
+        // cannot set the pass's cookie in its answer.
+        let now: u64 = netd.records.now_ms() / 1000
+        let passed: netd_it.Talk = w.send(s.preview, "POST", web, "/api", [("cookie", "theme=dark; $PASS_COOKIE=${pass(now + 600)}"), ("authorization", "Bearer app-token")])?
+        assert passed.text() == "upstream saw POST /api cookie=theme=dark authorization=Bearer app-token"
+        let .Some(answer) = passed.response else { return assert false }
+        assert answer.headers.count("set-cookie") == 1 && answer.headers.text("set-cookie") == .Some("app=1")
+        assert w.get(s.preview, web, "/", [("cookie", "$PASS_COOKIE=${pass(now - 1)}")])?.status() == 401
+
+        // What the guard leaves alone: a forwarded port, which was not chosen here, the outbox, and the machine's own loopback port.
+        assert w.get(s.preview, "port-zz-$ID.sbx.test", "/")?.status() == 404
+        let outbox: str = "public-salt-$ID.sbx.test"
+        assert w.get(s.preview, outbox, "/report.pdf")?.text() == "node saw $outbox /report.pdf mark=outbox"
+        assert w.get(s.loopback, "preview-web-$ID.localhost:28123", "/x")?.text() == "upstream saw GET /x cookie=- authorization=-"
+    }
+}
+
+/// Asks the preview port for `host`'s `path` until the answer has this status, as a config that was just sent is taken.
+priv fn settled_at(mut w: netd_it.World, port: u16, host: str, path: str, status: u16) -> netd_it.Talk needs { netd.state.All, std.sys.Clock } fails { netd_it.Wrong } {
+    for _ in 0..200 {
+        let talk: netd_it.Talk = w.get(port, host, path)?
+        if talk.status() == status { return talk }
+        w.pass(10 * netd.span.MILLISECOND)?
+    }
+    fail netd_it.Wrong { what: "$host$path never answered $status" }
+}
+
+// A sandbox reached at its owner's domain (2026-12-24): each name under it is served as the minted name it stands for, while Node and the
+// app hear the host the browser asked for.
+test "the names under an own domain are served as the minted ones" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let upstream: u16 = w.serve(.Upstream)?
+        let s: Started = started(mut w, "own-domain", upstream)?
+        let domain: str = "dev.acme.test"
+        assert w.get(s.preview, domain, "/")?.status() == 404
+
+        let attached: netd_wire.ListenConfig = w.netds[s.of].config()
+        attached.own_domain = .Some(domain.clone())
+        w.tell(s.of, .Listen { config: attached.clone() })?
+        assert settled_at(mut w, s.preview, domain, "/fleet", 200)?.text() == "node saw $domain /fleet mark=-"
+
+        let panel: str = "web.$domain"
+        // The app is told of the host the page is on, whichever name Node was asked by.
+        assert w.get(s.preview, panel, "/app.js")?.text() == "upstream saw host=localhost:$upstream origin=- forwarded=$panel proto=http"
+        assert w.get(s.preview, panel, "/__intentic/preview-probe")?.text() == "probed preview-web-$ID.$domain"
+        let outbox: str = "public-salt.$domain"
+        assert w.get(s.preview, outbox, "/report.pdf")?.text() == "node saw $outbox /report.pdf mark=outbox"
+        assert w.get(s.preview, "a.$panel", "/")?.status() == 404
+        // Its minted names go on working.
+        assert w.get(s.preview, netd_it.own_host(), "/fleet")?.status() == 200 && w.get(s.preview, web(), "/app.js")?.status() == 200
+
+        // The owner's guard covers a panel at this name as at its minted one.
+        attached.preview_guard = .Some(netd_wire.PreviewGuard { panels: true, ports: true, cookie: PASS_COOKIE, key: PASS_KEY, pass_path: "/__intentic/preview-pass" })
+        w.tell(s.of, .Listen { config: attached })?
+        assert settled_at(mut w, s.preview, panel, "/app.js", 401)?.text().contains("members only")
+        assert w.get(s.preview, domain, "/fleet")?.status() == 200
+    }
+}

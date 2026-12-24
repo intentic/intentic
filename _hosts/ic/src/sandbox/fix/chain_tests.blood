@@ -1,0 +1,38 @@
+namespace ic.sandbox.fix.chain
+
+test "the work signal is believed only while it is fresh" {
+    let signal = WorkSignal.parse(r#"{"liveTurns":2,"at":1000}"#).get()?
+    assert signal.turns(1_000 + 60_000) == .Some(2)
+    assert signal.turns(1_000 + 3 * 60_000) == .Some(2)
+    // A count a hung daemon left behind.
+    assert signal.turns(1_000 + 3 * 60_000 + 1) is .None
+    // A clock that went back leaves it fresh.
+    assert signal.fresh(0)
+    assert WorkSignal.parse("{\"liveTurns\":0,\"at\":1000}\n").get()?.turns(1_000) == .Some(0)
+}
+
+test "the quiet reading rides the work signal and an older daemon names none" {
+    let whole = r#"{"liveTurns":0,"at":5000,"bootedAt":1,"quietSince":4000,"nextWakeAt":9000,"personAt":3000,"workedAt":0}"#
+    assert WorkSignal.parse(whole) == .Some(WorkSignal {
+        at: 5_000,
+        quiet_since: .Some(4_000),
+        next_wake_at: .Some(9_000),
+        person_at: .Some(3_000),
+        worked_at: .Some(0),
+    })
+    assert WorkSignal.parse(r#"{"liveTurns":1,"at":5000}"#) == .Some(WorkSignal { at: 5_000, live_turns: 1 })
+    // Sleep switched off by the owner, which only a true says.
+    assert WorkSignal.parse(r#"{"liveTurns":0,"at":5000,"keepAwake":true}"#)
+        == .Some(WorkSignal { at: 5_000, keep_awake: true })
+    assert !WorkSignal.parse(r#"{"liveTurns":0,"at":5000,"keepAwake":"yes"}"#).get()?.keep_awake
+    // A moment that is not a number says nothing.
+    assert WorkSignal.parse(r#"{"liveTurns":0,"at":5000,"quietSince":"soon"}"#).get()?.quiet_since is .None
+}
+
+test "a body that is not the signal is none" {
+    for body in [
+        "", "cat: /run/intentic/work.json: No such file", "[]", "{}", r#"{"at":1000}"#, r#"{"liveTurns":1}"#,
+        r#"{"at":-1,"liveTurns":1}"#, r#"{"at":1,"liveTurns":-1}"#, r#"{"at":1,"liveTurns":4294967296}"#,
+        r#"{"at":1,"liveTurns":1.5}"#,
+    ] { assert WorkSignal.parse(body) is .None }
+}

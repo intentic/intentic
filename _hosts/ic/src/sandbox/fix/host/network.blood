@@ -1,0 +1,157 @@
+/// Whether this machine reaches the platform and the edge, and whether its clock agrees with them.
+namespace ic.sandbox.fix.host
+
+/// How far this machine's clock may be from the platform's before signed requests start failing.
+const CLOCK_SKEW_MAX_SECS: i64 = 300
+
+/// How long one network probe may take.
+pub const NET_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// What `GET {platform}/health` came to.
+@derive(Eq, Show)
+pub enum Health {
+    Answered {
+        status: u16,
+        /// How far this machine's clock is ahead of the platform's `Date`, in seconds.
+        ahead: Option<i64>,
+    },
+    Unreached { why: str },
+}
+
+/// The edge the daemon dials.
+@derive(Eq, Show)
+pub struct Edge {
+    url: str
+    /// Why it did not answer at all.
+    unreached: Option<str> = .None
+}
+
+@derive(Eq, Show)
+pub struct NetFacts {
+    platform: str
+    /// Why the platform's host did not resolve.
+    unresolved: Option<str> = .None
+    https: Health
+    ingress: Option<Edge> = .None
+    /// `HTTPS_PROXY`, when this machine sends HTTPS through one.
+    proxy: Option<str> = .None
+}
+
+pub fn gather_network(platform: str, ingress: Option<str>) -> NetFacts needs { ic.Device } {
+    let looked_up = try resolve(ic.sandbox.fix.chain.host_of(platform) ?? "", NET_LIMIT)
+    let unresolved: Option<str> = if looked_up is .Err(e) { .Some(e.said.clone()) } else { .None }
+    let https = if unresolved is .None { health(platform) } else { Health.Unreached { why: "its name did not resolve" } }
+    let edge: Option<Edge> = .None
+    if ingress is .Some(address) && address.len() > 0 {
+        let url = trimmed_url(address)
+        let asked = try ic.web.ask(fetch.Request { url: url.clone() }, NET_LIMIT)
+        edge = .Some(Edge { unreached: if asked is .Err(e) { .Some(e.message()) } else { .None }, url })
+    }
+    let proxy: Option<str> = .None
+    for name in ["HTTPS_PROXY", "https_proxy"] {
+        if proxy is .None && std.sys.Env.var(name) is .Some(set) && set.len() > 0 { proxy = .Some(set) }
+    }
+    NetFacts { platform: platform.clone(), unresolved, https, ingress: edge, proxy }
+}
+
+priv fn health(platform: str) -> Health needs { ic.Device } {
+    match (try ic.web.ask(fetch.Request { url: "$platform/health" }, NET_LIMIT)) {
+        .Ok(answer) => {
+            let theirs = ic.sandbox.fix.clock.http_date_secs(answer.head.headers.get("date") ?? "")
+            let ahead: Option<i64> = if theirs is .Some(at) { .Some(ic.sandbox.fix.clock.now_secs() - at) } else { .None }
+            .Answered { status: answer.head.status, ahead }
+        },
+        .Err(e) => .Unreached { why: e.message() },
+    }
+}
+
+priv fn trimmed_url(url: str) -> str {
+    let end = url.len()
+    while end > 0 && url.byte(end - 1) == '/' { end -= 1 }
+    url[..end].clone()
+}
+
+/// A name lookup with a deadline: the resolver's own timeouts are the system's, and can be minutes.
+pub fn resolve(host: str, limit: std.time.Duration) needs { ic.Device } fails { ic.Fail } {
+    if host.len() == 0 { fail ic.Fail { said: "no host to resolve" } }
+    let cancel = fetch.Cancel.new()
+    defer cancel.release()
+    let until = std.sys.Clock.now() + limit.ns.to_u64()
+    try { let _ = fetch.Names.addresses(host, 443, fetch.Patience { until: .Some(until) }, cancel)? } catch {
+        e => match e {
+            .Timeout(_) => fail ic.Fail { said: "no answer within ${ic.util.seconds(limit)} seconds" },
+            // The system's own sentence, without the request it did not come from.
+            _ => {
+                let said = e.message()
+                fail ic.Fail { said: said.strip_prefix("io: ") ?? said }
+            },
+        },
+    }
+}
+
+/// A proxy's address without the user and password it may carry: what is said here is also what the platform stores.
+fn without_sign_in(proxy: str) -> str {
+    let start = (try proxy.find("://")).ok() ?? return proxy[host_start(proxy, 0)..].clone()
+    "${proxy[..start]}://${proxy[host_start(proxy, start + 3)..]}"
+}
+
+/// Past the last `@`, wherever it is: a password may hold a `/` or an `@` that nobody escaped.
+priv fn host_start(proxy: str, from: u64) -> u64 {
+    let start = from
+    for at in from..proxy.len() { if proxy.byte(at) == '@' { start = at + 1 } }
+    start
+}
+
+pub fn network(facts: NetFacts) -> ic.sandbox.fix.model.Check {
+    let proxied = if facts.proxy is .Some(proxy) {
+        " This machine sends HTTPS through the proxy in HTTPS_PROXY (${without_sign_in(proxy)}): check it too."
+    } else {
+        ""
+    }
+    let host = ic.sandbox.fix.chain.host_of(facts.platform) ?? facts.platform.clone()
+    if facts.unresolved is .Some(why) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Network,
+            "this device cannot resolve $host: $why.",
+            "check this device's DNS (a VPN or a captive portal is the usual cause), then run ic sandbox fix again.$proxied",
+            .You,
+        )
+    }
+    match facts.https {
+        .Unreached { why } => return ic.sandbox.fix.model.Check.fail(
+            .Network,
+            "this device could not reach ${facts.platform} over HTTPS within ${ic.util.seconds(NET_LIMIT)} seconds: $why",
+            "check this device's internet connection and firewall, then run ic sandbox fix again.$proxied",
+            .You,
+        ),
+        .Answered { status, ahead } => {
+            if status != 200 {
+                return ic.sandbox.fix.model.Check.fail(
+                    .Network,
+                    "${facts.platform}/health answered HTTP $status — that origin is not the platform API.",
+                    "PLATFORM_URL must be the platform's API origin (e.g. https://api.intentic.dev), not the web app.",
+                    .You,
+                )
+            }
+            let skew = ahead ?? 0
+            if skew > CLOCK_SKEW_MAX_SECS || skew < -CLOCK_SKEW_MAX_SECS {
+                let minutes = (if skew < 0 { -skew } else { skew }) / 60
+                return ic.sandbox.fix.model.Check.fail(
+                    .Network,
+                    "this device's clock is $minutes minutes ${if skew > 0 { "ahead of" } else { "behind" }} the platform's, and signed requests from it are refused.",
+                    "set the clock automatically: Windows, Settings → Time & language → Date & time → Sync now; Linux, sudo timedatectl set-ntp true; macOS, System Settings → General → Date & Time.",
+                    .You,
+                )
+            }
+        },
+    }
+    if facts.ingress is .Some(edge) && edge.unreached is .Some(why) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Network,
+            "this device reaches the platform but not the edge your sandbox dials (${edge.url}): $why",
+            "check this device's firewall for outbound HTTPS to ${edge.url}, then run ic sandbox fix again.$proxied",
+            .You,
+        )
+    }
+    ic.sandbox.fix.model.Check.ok(.Network)
+}

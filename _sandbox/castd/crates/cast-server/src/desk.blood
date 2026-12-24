@@ -1,0 +1,168 @@
+/// The work that takes longer than the event loop may be held for: a screenshot's PNG, and recordings with their files. Tasks
+/// of their own do it ([[Desk.run]]), and each result wakes the loop, which looks here ([[Desk.next]]). Another task ends the
+/// loop here too ([[Desk.end]]).
+namespace cast.server
+
+/// Recordings that run or wait to be fetched at once. Each has a thread of its own, and one in memory holds its frames.
+pub const RECORDINGS: u64 = 8
+
+/// PNGs made at once.
+priv const DRAWERS: u64 = 2
+
+/// What a recording's viewer is ended with. No socket hears it.
+const ENDED: u16 = 1000
+
+/// How many jobs may wait for a drawer.
+priv const JOBS: u64 = 64
+
+/// Something to do off the loop.
+enum Job {
+    /// Makes the PNG `stream` asked for.
+    Draw { stream: reactor.Stream, shot: std.sync.Shared<cast.record.Snapshot> }
+    /// Removes a recording nobody came for.
+    Remove { path: str }
+}
+
+fn Job.drop(move j: Job) {
+    if move j is .Draw { shot, .. } { std.sync.Shared.release(move shot) }
+}
+
+/// A recording to make, under the loop's name for it.
+struct Take { pub key: u64, pub file: Option<str>, pub dir: Option<str>, pub max: u64 }
+
+/// What came of a job.
+enum Done {
+    Drawn { stream: reactor.Stream, seq: u64, png: Vec<u8> }
+    /// The recording runs, as this viewer of the hub.
+    Begun { key: u64, viewer: u64 }
+    /// It is over, or never began.
+    Ended { key: u64, made: std.Result<cast.record.Recorded, cast.record.RecordError> }
+}
+
+/// The recordings that run, as viewers of the hub.
+struct Running { viewers: Vec<u64>, is_over: bool }
+
+pub struct Desk {
+    priv jobs: std.sync.Channel<Job>
+    priv takes: std.sync.Channel<Take>
+    priv done: std.sync.Channel<Done>
+    /// The code to end with, and one more; 0 until then.
+    priv ending: std.sync.Atomic<u32>
+    priv running: std.sync.Mutex<Running>
+    priv news: std.sys.Waker
+}
+
+/// A desk that wakes `news` for each result: the loop's own waker.
+pub fn Desk.new(move news: std.sys.Waker) -> Desk {
+    Desk {
+        jobs: std.sync.Channel.new<Job>(JOBS), takes: std.sync.Channel.new<Take>(RECORDINGS), done: std.sync.Channel.unbounded<Done>(),
+        ending: std.sync.Atomic.new(0u32), running: std.sync.Mutex.new(Running { viewers: [], is_over: false }), news: move news,
+    }
+}
+
+/// Lets go of it, once no task runs it.
+pub fn Desk.release(move d: Desk) {
+    let Desk { jobs, takes, done, news, running, .. } = move d
+    jobs.close_drain({ move j => j.drop() })
+    takes.release()
+    done.release()
+    news.release()
+    let _ = std.sync.Mutex.into_inner(move running)
+}
+
+/// Has the loop ([[run]]) end with `code`, the program's exit code. The first to say so is heard.
+pub fn Desk.end(d: Desk, code: u8) {
+    let _ = d.ending.compare_exchange(0, code.to_u32() + 1, .AcqRel, .Acquire)
+    d.news.wake()
+}
+
+/// The code [[Desk.end]] was given, once it was.
+pub fn Desk.ended(d: Desk) -> Option<u8> {
+    let said: u32 = d.ending.load(.Acquire)
+    if said == 0 { .None } else { .Some((said - 1).to_u8()) }
+}
+
+/// Has [[Desk.run]] return, once what it is at is done. Recordings that run end now: nobody is left to stop them.
+pub fn Desk.shut(d: Desk, hub: cast.hub.Hub) {
+    d.jobs.close()
+    d.takes.close()
+    let running: Vec<u64> = d.running.with({ mut r =>
+        r.is_over = true
+        r.viewers.clone()
+    })
+    for viewer in running { hub.end(viewer, ENDED, "") }
+}
+
+/// Does the work until [[Desk.shut]].
+pub fn Desk.run(d: Desk, hub: cast.hub.Hub) needs { std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    scope {
+        let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        for _ in 0..DRAWERS { tasks.push(fork { d.draw() }) }
+        for _ in 0..RECORDINGS { tasks.push(fork { d.record(hub) }) }
+        for task in move tasks { task.join_ok() }
+    }
+}
+
+priv fn Desk.draw(d: Desk) needs { std.sys.Fs } {
+    loop {
+        let next: std.Result<Job, std.sync.ChannelClosed> = try d.jobs.recv()
+        let .Ok(job) = move next else { return }
+        match move job {
+            .Draw { stream, shot } => {
+                let (seq, png): (u64, Vec<u8>) = shot.with({ s => (s.seq, s.png()) })
+                std.sync.Shared.release(move shot)
+                d.tell(.Drawn { stream, seq, png })
+            },
+            .Remove { path } => { let _ = try std.sys.Fs.remove(path) },
+        }
+    }
+}
+
+priv fn Desk.record(d: Desk, hub: cast.hub.Hub) needs { std.sys.Clock, std.sys.Fs } {
+    loop {
+        let next: std.Result<Take, std.sync.ChannelClosed> = try d.takes.recv()
+        let .Ok(take) = move next else { return }
+        let begun: std.Result<cast.record.Recording, cast.record.RecordError> =
+            try cast.record.begin(hub, take.file.clone(), take.dir.clone(), take.max)
+        match move begun {
+            .Err(e) => d.tell(.Ended { key: take.key, made: .Err(e) }),
+            .Ok(recording) => {
+                let viewer: u64 = recording.id
+                d.tell(.Begun { key: take.key, viewer })
+                let is_over: bool = d.running.with({ mut r =>
+                    r.viewers.push(viewer)
+                    r.is_over
+                })
+                if is_over { hub.end(viewer, ENDED, "") }
+                let made: std.Result<cast.record.Recorded, cast.record.RecordError> = try recording.run(hub)
+                d.running.with({ mut r => r.viewers.retain({ v => v != viewer }) })
+                d.tell(.Ended { key: take.key, made: move made })
+            },
+        }
+    }
+}
+
+priv fn Desk.tell(d: Desk, move done: Done) {
+    let _ = d.done.send(move done)
+    d.news.wake()
+}
+
+/// Gives the desk a job; false when it has too many.
+fn Desk.give(d: Desk, move job: Job) -> bool {
+    match d.jobs.try_send(move job) {
+        .Ok(_) => true,
+        .Err(e) => {
+            match move e {
+                .Full { item } => item.drop(),
+                .Closed { item } => item.drop(),
+            }
+            false
+        },
+    }
+}
+
+/// Has a recording made; false when all who make them are busy.
+fn Desk.take(d: Desk, move take: Take) -> bool { d.takes.try_send(move take) is .Ok(_) }
+
+/// The next result, if there is one.
+fn Desk.next(d: Desk) -> Option<Done> { (d.done.try_recv()).ok() }

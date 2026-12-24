@@ -1,0 +1,403 @@
+/// What an uninstall touches outside ic's own home, platform by platform: the desktop app (its installer's own
+/// uninstaller on Windows, its package or AppImage on Linux, and the per-user folders and entries it writes that no
+/// package manager knows about), the PATH entries and links the install scripts made, and ic's own binary, which on
+/// Windows cannot delete itself while it runs.
+///
+/// Every function here is best-effort and says what it could not do rather than stopping: an uninstall that stops
+/// halfway leaves more behind than one that finishes and names its leftovers.
+namespace ic.uninstall.host
+
+/// The desktop app's identifier (tauri.conf.json `identifier`): the name of every per-user folder it writes.
+const APP_ID: str = "dev.intentic.desktop"
+
+@derive(Copy, Eq, Show)
+pub enum Packager {
+    Dpkg,
+    Rpm,
+}
+
+/// How the desktop app is installed here.
+@derive(Eq, Show)
+pub enum AppInstall {
+    /// Its NSIS uninstaller, as the Windows uninstall entry names it.
+    Windows { uninstaller: str },
+    /// A deb or rpm, by package name.
+    Package { manager: Packager, name: str },
+    /// An AppImage the person downloaded, found through the deep-link handler it registered.
+    AppImage { path: str },
+    /// Only the folders and entries a run of the app left; the program itself is gone.
+    LeftoversOnly,
+}
+
+@derive(Eq, Show)
+pub struct App {
+    install: AppInstall
+    version: Option<str> = .None
+}
+
+/// Ends the app, so neither its engine keeper nor its sandbox supervisor puts back what the uninstall removes: the
+/// window app and its file server, which the NSIS hook ends by name as well.
+pub fn stop_app() needs { bounded.Programs } {
+    if std.os.target() is .Windows {
+        for name in ["intentic-desktop.exe", "intentic-files.exe"] {
+            let _ = try bounded.Programs.capture(
+                bounded.cmd("taskkill", ["/F", "/T", "/IM", "$name"]),
+                std.time.seconds(20),
+            )
+        }
+        return
+    }
+    // Linux matches a process's 15-character `comm`, in which `intentic-desktop` is `intentic-deskto`.
+    for name in ["intentic-deskto", "intentic-files"] {
+        let _ = try bounded.Programs.capture(bounded.cmd("pkill", ["-x", "$name"]), std.time.seconds(10))
+    }
+}
+
+/// The per-user folders the app's files are in off Windows. The XDG variables move them.
+priv struct UserDirs { config: str, data: str, cache: str }
+
+priv fn user_dirs() -> Option<UserDirs> needs { std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("HOME")?
+    .Some(UserDirs {
+        config: std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? ic.files.join(home, ".config"),
+        data: std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? ic.files.join(ic.files.join(home, ".local"), "share"),
+        cache: std.sys.Env.var_non_empty("XDG_CACHE_HOME") ?? ic.files.join(home, ".cache"),
+    })
+}
+
+/// The folders and files the app writes for this user, wherever they are now.
+pub fn app_files() -> Vec<str> needs { std.sys.Env } {
+    let files: Vec<str> = []
+    if std.os.target() is .Windows {
+        for name in ["APPDATA", "LOCALAPPDATA"] {
+            if std.sys.Env.var_non_empty(name) is .Some(base) { files.push(ic.files.join(base, APP_ID)) }
+        }
+        return files
+    }
+    let .Some(dirs) = user_dirs() else { return files }
+    for base in [dirs.config.clone(), dirs.data.clone(), dirs.cache.clone()] { files.push(ic.files.join(base, APP_ID)) }
+    // The tray's "Start Intentic at login", and the intentic:// handler the app registers at every launch: a removed
+    // package leaves both, and the handler would hand links to a program that is gone.
+    files.push(ic.files.join(ic.files.join(dirs.config, "autostart"), "$APP_ID.desktop"))
+    files.push(handler_file(dirs.data))
+    files
+}
+
+const HANDLER: str = "intentic-desktop-handler.desktop"
+
+priv fn handler_file(data: str) -> str { ic.files.join(ic.files.join(data, "applications"), HANDLER) }
+
+/// The program a `.desktop` file's `Exec=` line starts, unquoted.
+fn exec_program(desktop_file: str) -> Option<str> {
+    for line in desktop_file.lines() {
+        let .Ok(rest) = try ic.util.trimmed(line).strip_prefix("Exec=") else { continue }
+        let exec = ic.util.trimmed(rest)
+        let program = if exec.starts_with("\"") { exec.split("\"")[1].clone() } else { first_word(exec) }
+        return if program.len() == 0 { .None } else { .Some(program) }
+    }
+    .None
+}
+
+priv fn first_word(text: str) -> str {
+    let words = text.split_whitespace()
+    if words.len() == 0 { "" } else { words[0].clone() }
+}
+
+/// `mimeapps.list` without the lines that hand `intentic://` to our handler. `.None` when there was nothing to take
+/// out.
+fn without_our_handler(mimeapps: str) -> Option<str> {
+    let all = mimeapps.lines()
+    let kept: Vec<str> = [
+        line.clone() for line in all
+        if !(line.trim_start().starts_with("x-scheme-handler/intentic=") && line.contains(HANDLER))
+    ]
+    if kept.len() == all.len() { return .None }
+    let text = std.text.join(kept, "\n")
+    if mimeapps.ends_with("\n") { text.push("\n") }
+    .Some(text)
+}
+
+/// The app's uninstall entry below `HKEY_CURRENT_USER`, the one Tauri's installer writes.
+const UNINSTALL_KEY: str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Intentic"
+
+/// The desktop app, if any of it is here.
+pub fn find_app() -> Option<App> needs { ic.Device } {
+    if std.os.target() is .Windows {
+        let uninstaller = ic.uninstall.System.registered(UNINSTALL_KEY, "UninstallString")?
+        let version = ic.uninstall.System.registered(UNINSTALL_KEY, "DisplayVersion")
+        return .Some(App { install: .Windows { uninstaller }, version })
+    }
+    find_off_windows()
+}
+
+const INSTALLED: str = "/usr/bin/intentic-desktop"
+
+fn find_off_windows() -> Option<App> needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if ic.files.exists(INSTALLED) && owning_package(INSTALLED) is .Some(owner) {
+        let (manager, name) = owner
+        let version = package_version(manager, name)
+        return .Some(App { install: .Package { manager, name }, version })
+    }
+    let dirs = user_dirs()?
+    let program = exec_program(ic.files.text(handler_file(dirs.data)) ?? "") ?? ""
+    if program.ascii_lower_str().ends_with(".appimage") && ic.files.exists(program) {
+        return .Some(App { install: .AppImage { path: program } })
+    }
+    for path in app_files() { if ic.files.exists(path) { return .Some(App { install: .LeftoversOnly }) } }
+    .None
+}
+
+/// What a package manager answers, when it succeeds and says something.
+priv fn answered(program: str, args: Vec<str>) -> Option<str> needs { bounded.Programs } {
+    let .Ok(ran) = try bounded.Programs.capture(bounded.cmd(program, args.clone()), std.time.seconds(15)) else {
+        return .None
+    }
+    let said = ic.util.trimmed(ran.stdout)
+    if ran.success() && said.len() > 0 { .Some(said) } else { .None }
+}
+
+priv fn owning_package(path: str) -> Option<(Packager, str)> needs { bounded.Programs } {
+    if answered("dpkg", ["-S", "$path"]) is .Some(said) {
+        // `intentic: /usr/bin/intentic-desktop`
+        let name = ic.util.trimmed(said.lines()[0].split(":")[0])
+        if name.len() > 0 { return .Some((.Dpkg, name)) }
+    }
+    if answered("rpm", ["-qf", "--qf", "%{NAME}", "$path"]) is .Some(name) { return .Some((.Rpm, name)) }
+    .None
+}
+
+priv fn package_version(manager: Packager, name: str) -> Option<str> needs { bounded.Programs } {
+    match manager {
+        .Dpkg => answered("dpkg-query", ["-W", "-f", "$${Version}", "$name"]),
+        .Rpm => answered("rpm", ["-q", "--qf", "%{VERSION}", "$name"]),
+    }
+}
+
+/// The command that removes the package, as a person would type it.
+fn package_removal(manager: Packager, name: str, root: bool) -> bounded.Cmd {
+    let words: Vec<str> = match manager {
+        .Dpkg => ["apt-get", "remove", "-y", "$name"],
+        .Rpm => ["rpm", "-e", "$name"],
+    }
+    if !root { return bounded.cmd("sudo", words) }
+    let program = words[0].clone()
+    bounded.cmd(program, words[1..].to_vec())
+}
+
+/// The app off this device: its program, then its per-user folders and entries.
+pub fn remove_app(app: App) -> ic.uninstall.plan.End needs { ic.Device } {
+    let outcome = match app.install {
+        .Windows { uninstaller } => run_uninstaller(uninstaller),
+        .Package { manager, name } => remove_package(manager, name),
+        .AppImage { path } => match (try std.sys.Fs.remove(path)) {
+            .Err(e) if !(e.kind is .NotFound) => ic.uninstall.plan.End.Left {
+                problem: "$path could not be deleted: ${bounded.words(e.kind)}.",
+                fix: "rm $path",
+            },
+            _ => ic.uninstall.plan.End.Done { note: .None },
+        },
+        .LeftoversOnly => ic.uninstall.plan.End.Done { note: .None },
+    }
+    let stuck = remove_app_files()
+    if outcome is .Done { .. } && stuck.len() > 0 {
+        return .Left {
+            problem: "${std.text.join(stuck, ", ")} could not be deleted.",
+            fix: "close Intentic, then run ic uninstall again",
+        }
+    }
+    outcome
+}
+
+/// The app's per-user folders and entries. Answers what could not be removed.
+pub fn remove_app_files() -> Vec<str> needs { bounded.Programs, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let stuck: Vec<str> = [path.clone() for path in app_files() if !remove_path(path, 6)]
+    if std.os.target() is .Windows {
+        // The intentic:// handler: the uninstaller removes it only while it still names the app it installed, and one
+        // an older or a moved install wrote stays, starting a program that is gone.
+        let forget = bounded.cmd("reg", ["delete", r"HKCU\Software\Classes\intentic", "/f"])
+        let _ = try bounded.Programs.capture(forget, std.time.seconds(15))
+    } else {
+        unhand_links()
+    }
+    stuck
+}
+
+/// Removes a file or a folder, trying again a few times: a WebView's helper processes outlive the app by a moment and
+/// hold its files until they exit. A link goes, and what it leads to stays. True when it is gone.
+pub fn remove_path(path: str, tries: u64) -> bool needs { std.sys.Clock, std.sys.Fs } {
+    // allow(product-polling): another program's hold on a file tells nobody when it ends; a bounded number of tries.
+    for attempt in 0..tries {
+        if attempt > 0 { std.sys.Clock.sleep(std.time.millis(500)) }
+        if (try ic.files.remove_tree(path)).is_ok() || !stands(path) { return true }
+    }
+    false
+}
+
+/// Whether anything is at `path`, a link that leads nowhere too.
+priv fn stands(path: str) -> bool needs { std.sys.Fs } {
+    match (try std.sys.Fs.lstat(path)) { .Ok(_) => true, .Err(e) => !(e.kind is .NotFound) }
+}
+
+/// Takes our handler out of the lists that say which program opens what. A list that is a link stays one.
+priv fn unhand_links() needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    let .Some(dirs) = user_dirs() else { return }
+    let applications = ic.files.join(dirs.data, "applications")
+    for folder in [dirs.config.clone(), applications.clone()] {
+        let list = ic.files.join(folder, "mimeapps.list")
+        let .Some(text) = without_our_handler(ic.files.text(list) ?? "") else { continue }
+        let .Ok(real) = try std.sys.Fs.resolve(list) else { continue }
+        let mode = if ic.files.stat(real) is .Some(stat) { stat.mode.to_u32() & 0o777 } else { 0o644 }
+        let _ = try ic.files.replace(real, std.bytes.of_str(text), mode)
+    }
+    let _ = try bounded.Programs.capture(bounded.cmd("update-desktop-database", [applications]), std.time.seconds(15))
+}
+
+fn remove_package(manager: Packager, name: str)
+    -> ic.uninstall.plan.End needs { bounded.Programs, ic.tty.Person, ic.ui.Screen }
+{
+    let root = ic.docker.is_root()
+    let removal = package_removal(manager, name, root)
+    if !root {
+        // Root is asked for at the step that needs it, and only where somebody is there to give it.
+        if !ic.tty.Person.present() {
+            return .Left {
+                problem: "removing the $name package needs an administrator, and nobody is at this terminal.",
+                fix: removal.line(),
+            }
+        }
+        ic.ui.Screen.note("Removing the $name package needs your password.")
+    }
+    ic.ui.Screen.suspend()
+    let ran = try bounded.show(removal)
+    ic.ui.Screen.resume()
+    if ran == .Ok(.Some(0)) { return .Done { note: .None } }
+    .Left { problem: "the $name package was not removed.", fix: removal.line() }
+}
+
+/// The program an `UninstallString` names: `"C:\…\uninstall.exe"` or a bare path.
+fn uninstaller_program(uninstall_string: str) -> str {
+    let said = ic.util.trimmed(uninstall_string)
+    if said.starts_with("\"") { said.split("\"")[1].clone() } else { said }
+}
+
+/// How long the app's own uninstaller may take, each half of it.
+const UNINSTALLER_LIMIT: std.time.Duration = std.time.seconds(240)
+
+/// The app's own uninstaller, silent. NSIS copies itself to `%TEMP%` and starts that copy (an uninstaller cannot delete
+/// the folder it runs from), so the program started here returns at once: the removal is waited for by watching the
+/// uninstall entry go. `INTENTIC_UNINSTALL=done` tells its hook that this run already did the rest
+/// (installer-hooks.nsh), so it does not call ic back. Never with `_?=`: an uninstaller run in place is how the hook
+/// recognises the first half of a reinstall, which keeps the shortcuts and the start-at-login value.
+fn run_uninstaller(uninstall_string: str) -> ic.uninstall.plan.End
+    needs { bounded.Programs, ic.uninstall.System, std.sys.Clock }
+{
+    let unfinished = "the Intentic app's uninstaller did not finish within 4 minutes."
+    let cmd = bounded.cmd(uninstaller_program(uninstall_string), ["/S"]).with("INTENTIC_UNINSTALL", "done")
+    let started = try bounded.Programs.start(cmd, bounded.Streams { stdout: .Nothing, stderr: .Nothing })
+    let child = match move started {
+        .Ok(running) => running,
+        .Err(e) => return left("the Intentic app's uninstaller did not start: ${e.reason()}."),
+    }
+    let event = bounded.Programs.next(mut child, UNINSTALLER_LIMIT)
+    while event is .Out { .. } || event is .Err { .. } { event = bounded.Programs.next(mut child, UNINSTALLER_LIMIT) }
+    let .Exited { code } = event else {
+        // It may still get there: ending it halfway would leave the app half removed.
+        bounded.Programs.let_run(move child)
+        return left(unfinished)
+    }
+    bounded.Programs.finish(move child)
+    if code != .Some(0) { return left("the Intentic app's uninstaller ended with ${code ?? -1}.") }
+    let deadline = std.sys.Clock.now() + UNINSTALLER_LIMIT.ns.to_u64()
+    // allow(product-polling): the uninstaller runs on as a copy that is no child of this one; its entry is looked at until a
+    // deadline.
+    while std.sys.Clock.now() < deadline {
+        if ic.uninstall.System.registered(UNINSTALL_KEY, "UninstallString") is .None { return .Done { note: .None } }
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
+    left(unfinished)
+}
+
+priv fn left(problem: str) -> ic.uninstall.plan.End {
+    .Left { problem: problem.clone(), fix: "Settings, then Apps, then Intentic, then Uninstall" }
+}
+
+/// The command-line links and PATH entries the install scripts and the agent's setup made, for the folders given. Off
+/// Windows: the `~/.local/bin` links that point into one of them. Windows: those folders' entries in the user's PATH,
+/// matched whole, the rest of the value left as it was. Answers what was not done.
+pub fn unlink_commands(dirs: [str]) -> Option<str> needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if std.os.target() is .Windows { return drop_from_user_path(dirs) }
+    let home = std.sys.Env.var_non_empty("HOME")?
+    let bin = ic.files.join(ic.files.join(home, ".local"), "bin")
+    for name in ["ic", "intentic-machine"] {
+        let link = ic.files.join(bin, name)
+        let .Ok(target) = try std.sys.Fs.read_link(link) else { continue }
+        if dirs.any({ dir => target.starts_with("$dir/") }) { let _ = try std.sys.Fs.remove(link) }
+    }
+    .None
+}
+
+/// The edit the app's installer makes for its own `bin` (installer-hooks.nsh `INTENTIC_CLI_PATH`): the value is read
+/// unexpanded and written back under the kind it had, so `%USERPROFILE%`-style entries keep expanding, and only whole
+/// entries naming one of the folders go. The folders arrive by environment variable, so no character in a name can end
+/// a quoted string. Then the broadcast, so a terminal started from Explorer sees the change. What fails is written as
+/// plain text: PowerShell's own report of it is XML when the script came encoded.
+const PATH_DROP: str = r#"try {
+$ErrorActionPreference = 'Stop'
+$drop = @($env:INTENTIC_PATH_DROP -split '\|' | Where-Object { $_ })
+$k = Get-Item -LiteralPath 'HKCU:\Environment'
+if ($k.GetValueNames() -contains 'Path') {
+  $raw = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+  $e = @($raw -split ';')
+  $keep = @($e | Where-Object { $entry = $_; $expanded = [Environment]::ExpandEnvironmentVariables($entry).TrimEnd('\'); -not ($drop | Where-Object { $_.TrimEnd('\') -ieq $expanded }) })
+  if ($keep.Count -ne $e.Count) {
+    Set-ItemProperty -LiteralPath 'HKCU:\Environment' -Name Path -Type $k.GetValueKind('Path') -Value ($keep -join ';')
+    $s = '[DllImport("user32.dll",CharSet=CharSet.Auto)]public static extern IntPtr SendMessageTimeout(IntPtr w,uint m,UIntPtr wp,string lp,uint f,uint t,out UIntPtr r);'
+    Add-Type -Namespace Intentic -Name Native -MemberDefinition $s
+    $r = [UIntPtr]::Zero
+    [void][Intentic.Native]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$r)
+  }
+}
+} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"#
+
+fn drop_from_user_path(dirs: [str]) -> Option<str> needs { bounded.Programs } {
+    let edit = ic.prepare.shell.command(PATH_DROP).with("INTENTIC_PATH_DROP", std.text.join(dirs.to_vec(), "|"))
+    let ran = ic.prepare.shell.ran(edit, std.time.seconds(90))
+    if ran.ok() { return .None }
+    let said = ic.util.trimmed(ran.stderr)
+    let why = if said.len() == 0 { "PowerShell refused the change" } else { said.lines()[0].trim().clone() }
+    .Some("your PATH still names ${std.text.join(dirs.to_vec(), " and ")}: $why")
+}
+
+/// Deletes ic's own binary, the one that is running as a rule. Answers what was not done.
+pub fn remove_binary(path: str)
+    -> Option<str> needs { bounded.Programs, ic.win.Files, ic.uninstall.System, std.sys.Env, std.sys.Fs }
+{
+    let .Err(e) = try std.sys.Fs.remove(path) else { return .None }
+    if e.kind is .NotFound { return .None }
+    let problem = "$path could not be deleted: ${bounded.words(e.kind)}"
+    if std.os.target() is .Windows { delete_after_exit(path, problem) } else { .Some(problem) }
+}
+
+/// A running program cannot delete itself on Windows, but it can be moved aside on its own drive: to `%TEMP%`, or where
+/// that is on another drive beside ic's home. A `cmd` on its own deletes it there once this process has exited.
+fn delete_after_exit(path: str, problem: str) -> Option<str>
+    needs { bounded.Programs, ic.win.Files, ic.uninstall.System, std.sys.Env, std.sys.Fs }
+{
+    let name = "ic-uninstalled-${ic.uninstall.System.pid()}.exe"
+    let folders: Vec<str> = [std.sys.temp_dir()]
+    if ic.files.parent(ic.logfile.intentic_home()) is .Some(beside) { folders.push(beside) }
+    for folder in folders {
+        let aside = ic.files.join(folder, name)
+        if (try std.sys.Fs.rename(path, aside)).is_err() { continue }
+        // `ping` is the wait cmd has: three echoes are two seconds, by which this process has long exited. The file is
+        // named by where cmd runs, so that no folder's name has to survive its quoting.
+        let system = ic.win.system_folder() ?? r"C:\Windows\System32"
+        let script = "${ic.files.join(system, "ping.exe")} -n 3 127.0.0.1 >nul & del /f /q $name"
+        let later = bounded.Cmd { cwd: folder.clone(), ..bounded.cmd(ic.files.join(system, "cmd.exe"), ["/d", "/c", script]) }
+        return match (try bounded.Programs.leave(later, bounded.Streams { stdout: .Nothing, stderr: .Nothing })) {
+            .Ok(_) => .None,
+            .Err(e) => .Some("$aside is ic itself, and nothing could be started to delete it once it has ended: ${e.reason()}"),
+        }
+    }
+    .Some(problem.clone())
+}

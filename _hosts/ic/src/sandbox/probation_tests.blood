@@ -1,0 +1,45 @@
+namespace ic.sandbox.probation
+
+const NOW: u64 = 1_800_000_000_000
+
+test "a cutover is left to the ic doing it while that ic is alive" {
+    let swap = ic.record.Swap { phase: .Cutover, at: NOW - 600_000 }
+    assert !cutover_in_progress(swap, NOW)
+    assert cutover_in_progress(ic.record.Swap { alive: .Some(NOW - 5_000), ..swap.clone() }, NOW)
+    assert !cutover_in_progress(ic.record.Swap { alive: .Some(NOW - 90_000), ..swap.clone() }, NOW)
+    // One that never said it was alive is judged by when it began.
+    assert cutover_in_progress(ic.record.Swap { phase: .Cutover, at: NOW - 5_000 }, NOW)
+    assert !cutover_in_progress(ic.record.Swap { phase: .Probation, at: NOW - 5_000 }, NOW)
+    // A beat a little ahead of this clock is a live run's on another side of the computer; one far ahead is nobody's.
+    assert cutover_in_progress(ic.record.Swap { alive: .Some(NOW + 5_000), ..swap.clone() }, NOW)
+    assert !cutover_in_progress(ic.record.Swap { alive: .Some(18_446_744_073_709_551_615), ..swap.clone() }, NOW)
+}
+
+test "what is left of a probation is said for a person" {
+    assert remaining(NOW + 200 * 60_000, NOW) == "3 h 20 min"
+    assert remaining(NOW + 12 * 60_000, NOW) == "12 min"
+    assert remaining(NOW + 1_000, NOW) == "less than a minute"
+    assert remaining(NOW - 1_000, NOW) == "less than a minute"
+}
+
+test "a probation settles once no look can still be waiting on the new version" {
+    let swap = ic.record.Swap { phase: .Probation, at: NOW }
+    let minute = 60_000u64
+    provide { std.sys.Env.Test } {
+        assert !settled(swap, NOW + 15 * minute - 1)
+        assert settled(swap, NOW + 15 * minute)
+        assert !settled(ic.record.Swap { strikes: 1, ..swap.clone() }, NOW + 60 * minute)
+        assert !settled(ic.record.Swap { phase: .Cutover, ..swap.clone() }, NOW + 60 * minute)
+        // A clock behind the swap's has settled nothing.
+        assert !settled(swap, NOW - minute)
+        std.sys.Env.Test.set("IC_WATCH_GRACE_SECONDS", " 1200 ")
+        assert !settled(swap, NOW + 25 * minute - 1)
+        assert settled(swap, NOW + 25 * minute)
+        for said in ["", "soon", "-1"] {
+            std.sys.Env.Test.set("IC_WATCH_GRACE_SECONDS", said)
+            assert settled(swap, NOW + 15 * minute)
+        }
+        std.sys.Env.Test.set("IC_WATCH_GRACE_SECONDS", "18446744073709551615")
+        assert !settled(swap, NOW + 15 * minute)
+    }
+}

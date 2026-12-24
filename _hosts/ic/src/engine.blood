@@ -1,0 +1,109 @@
+/// OUR OWN CONTAINER ENGINE: on a Windows PC, sandboxes run on the open-source Docker engine in a small WSL distro of
+/// ours (`intentic-engine`), which ic imports, starts and points every `docker` it runs at. Every setup goes onto it,
+/// Docker Desktop installed or not. Sandboxes already on Docker Desktop are carried across by the setup (`ic engine
+/// move`): until then the engine is installed beside it inactive, and only the move switches the PC onto it.
+///
+/// Here is what the rest of ic asks about the engines: which kinds there are, and which one a container made now runs
+/// on.
+namespace ic.engine
+
+/// The distro a new install imports: `IC_ENGINE_DISTRO` names another one for a test or CI engine that must never touch
+/// a real one; an installed engine's own name is in its record.
+pub fn install_distro() -> str needs { std.sys.Env } {
+    let name = (std.sys.Env.var("IC_ENGINE_DISTRO") ?? "").trim()
+    let plain = std.bytes.of_str(name).all({ b => std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.' })
+    if name.len() > 0 && plain { name } else { ic_client.engine.DISTRO.clone() }
+}
+
+/// Which container engine a PC's sandboxes run on.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    DockerDesktop,
+    Intentic,
+    Native,
+}
+
+pub fn Kind.id(kind: Kind) -> str {
+    match kind { .DockerDesktop => "dockerDesktop", .Intentic => "intentic", .Native => "native" }
+}
+
+pub fn Kind.parse(id: str) -> Option<Kind> {
+    match id {
+        "dockerDesktop" => .Some(.DockerDesktop),
+        "docker-desktop" => .Some(.DockerDesktop),
+        "intentic" => .Some(.Intentic),
+        "native" => .Some(.Native),
+        _ => .None,
+    }
+}
+
+/// How a person reads it.
+pub fn Kind.name(kind: Kind) -> str {
+    match kind {
+        .DockerDesktop => "Docker Desktop",
+        .Intentic => "the intentic engine",
+        .Native => "this system's Docker",
+    }
+}
+
+/// The engine a container made now runs on, as the sandbox is told it (`HOST_ENGINE`, beside HOST_ENV): the one this
+/// run's `docker` reaches, which during a move is the engine being moved onto. `dockerDesktop`, `intentic`, `own`
+/// (Rancher Desktop), `native` (Docker on Linux or macOS).
+pub fn stamp() -> str needs { ic.docker.Route, std.sys.Env, std.sys.Fs } {
+    if ic.docker.intentic_engine_in_use() { return Kind.Intentic.id() }
+    if !(std.os.target() is .Windows) { return Kind.Native.id() }
+    if !docker_desktop_installed() && own_engine_installed() { return "own" }
+    Kind.DockerDesktop.id()
+}
+
+/// Points this run's `docker` at our engine when this account's sandboxes run on it.
+pub fn adopt() needs { ic.docker.Route, std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return }
+    let .Some(record) = ic_client.engine.EngineRecord.load() else { return }
+    if record.is_active() {
+        ic.docker.Route.adopt(.Intentic { env: env_of(record) })
+        return
+    }
+    // Started by an app that read the record while it was active (before a move back to Docker Desktop): its engine
+    // variables would send every `docker` of this run to an engine no sandbox runs on.
+    let .Some(inherited) = std.sys.Env.var("DOCKER_HOST") else { return }
+    if record.is_ours() && (inherited == record.host || record.pipe == .Some(inherited)) {
+        ic.docker.Route.adopt(.DockerDesktop)
+    }
+}
+
+/// The options every sandbox's and runner's run line gets from this side, beside its labels: the engine it runs on
+/// (`HOST_ENGINE`), its own slug as this computer names it (`HOST_SANDBOX_SLUG`: how a sandbox finds itself in the
+/// host's reserve file, reserve.json beside the hints), and on Windows, and in a WSL distro its engine serves, the
+/// read-only mount of the host hint folder. Stamped afresh on every run, never replayed: a move between engines or
+/// computers is a recreate, and the sandbox then runs on the other one.
+pub fn run_stamps(slug: str) -> Vec<str> needs { ic.docker.Route, std.sys.Env, std.sys.Fs } {
+    let args: Vec<str> = ["-e", "HOST_ENGINE=${stamp()}", "-e", "HOST_SANDBOX_SLUG=$slug"]
+    args.append_move(host_disk.mount_args())
+    args
+}
+
+pub fn docker_desktop_installed() -> bool needs { std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return false }
+    for path in docker_host.desktop_app.default_installs_here() { if ic.files.exists(path) { return true } }
+    false
+}
+
+/// Rancher Desktop, the other engine people install on Windows for themselves: its own WSL distros and its own `docker`
+/// pipe, which ic uses as it uses Docker Desktop's, and never installs or repairs.
+pub fn own_engine_installed() -> bool needs { std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return false }
+    for (var, below) in [("ProgramFiles", ""), ("LOCALAPPDATA", "Programs\\")] {
+        if std.sys.Env.var(var) is .Some(dir) {
+            if ic.files.exists(ic.files.join(dir, "${below}Rancher Desktop\\Rancher Desktop.exe")) { return true }
+        }
+    }
+    false
+}
+
+/// The engine this account's sandboxes run on NOW, which every `docker` ic runs is pointed at: ours when its record is
+/// active, else whatever `docker` reaches by itself (Docker Desktop on Windows).
+pub fn in_use() -> Kind needs { std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return .Native }
+    if ic_client.engine.EngineRecord.load() is .Some(record) && record.is_active() { .Intentic } else { .DockerDesktop }
+}

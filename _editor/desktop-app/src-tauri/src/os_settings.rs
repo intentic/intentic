@@ -2319,6 +2319,7 @@ mod tests {
             timed_out: false,
             stdout: String::new(),
             stderr: stderr.into(),
+            cut: false,
         })
     }
 

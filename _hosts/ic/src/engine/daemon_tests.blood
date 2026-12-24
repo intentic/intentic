@@ -1,0 +1,75 @@
+namespace ic.engine.daemon
+
+test "a distro nobody chose in runs dockerd" {
+    assert chosen("\n\n") == Chosen { daemon: .Dockerd, engined: .None }
+    assert chosen("").daemon is .Dockerd
+    assert chosen("engined\n0.3.4-intentic.1\n") == Chosen { daemon: .Engined, engined: .Some("0.3.4-intentic.1") }
+}
+
+// The choice is written as its bare name, without an end of line, and the build's version must not run on from it.
+test "the choice is read as it is written" {
+    // The script runs inside the distro, which is a Linux.
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let distro = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move distro)
+        let dir = distro.path().clone()
+        assert read_in(dir)? == chosen("")
+        ic.files.write(ic.files.join(dir, "daemon"), Daemon.Engined.id())?
+        assert read_in(dir)? == chosen("engined\n\n")
+        for bin in ["engined", "engined-init"] { ic.files.write(ic.files.join(dir, bin), [], 0o755)? }
+        ic.files.write(ic.files.join(dir, "version"), "0.3.4-intentic.1")?
+        assert read_in(dir)? == chosen("engined\n0.3.4-intentic.1\n")
+    }
+}
+
+/// What [[READ]] says of a distro whose files are all in `dir`.
+priv fn read_in(dir: str) -> Chosen needs { bounded.Programs } fails { bounded.NotStarted } {
+    let script = READ.replace("/etc/intentic-engine", dir).replace("/usr/local/bin", dir).replace(
+        "/usr/local/share/engined",
+        dir,
+    )
+    let ran = bounded.Programs.capture(bounded.cmd("sh", ["-c", script]), std.time.seconds(20))?
+    assert ran.success()
+    chosen(ran.stdout)
+}
+
+test "the disk says what a copy takes" {
+    assert disk("xfs\n1000\n") == .Some(Disk { free: 1_024_000, shares_blocks: true })
+    assert disk("ext2/ext3\n1000\n") == .Some(Disk { free: 1_024_000, shares_blocks: false })
+    for nothing in ["xfs\n", "", "xfs\nmuch\n"] { assert disk(nothing) is .None }
+}
+
+test "engined is fetched when the distro has another and a new build of it is no switch" {
+    let bare = chosen("\n\n")
+    assert wants_build(bare, .Engined, false, "2")
+    assert !wants_build(bare, .Engined, true, "2")
+    assert !wants_build(bare, .Dockerd, false, "2")
+    assert wants_build(chosen("dockerd\n1\n"), .Engined, false, "2")
+    assert !wants_build(chosen("dockerd\n2\n"), .Engined, false, "2")
+    // Chosen, and its binaries gone: the keeper does not start, and choosing it again brings them.
+    assert wants_build(chosen("engined\n\n"), .Engined, false, "2")
+    assert plan(bare, .Engined, true) is .Switch
+    assert plan(bare, .Dockerd, false) is .Nothing
+    let on_it = chosen("engined\n1\n")
+    assert plan(on_it, .Engined, true) is .Renew
+    assert plan(on_it, .Engined, false) is .Nothing
+    assert plan(on_it, .Dockerd, false) is .Switch
+    assert Daemon.Dockerd.other() is .Engined && Daemon.Engined.other() is .Dockerd
+}
+
+test "the keeper and the build use the same names" {
+    provide { std.sys.Host } {
+        let keeper = std.sys.Fs.read_text("_hosts/ic/engine/rootfs/intentic-engine")?
+        for part in [
+            "cat $CHOICE_PATH",
+            "/usr/local/bin/engined-init",
+            "DAEMON_DATA=\"${Daemon.Dockerd.data()}\"",
+            "DAEMON_DATA=\"${Daemon.Engined.data()} ",
+        ] {
+            assert keeper.contains(part)
+        }
+        let build = std.sys.Fs.read_text("_hosts/ic/engine/daemon/build.sh")?
+        for file in ["engined engined-init", "LICENSE", "NOTICE", "CHANGES", "version"] { assert build.contains(file) }
+    }
+}

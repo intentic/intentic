@@ -1,0 +1,179 @@
+/// Connecting: to an address, or to a name that is looked up first.
+namespace reactor
+
+/// Each address comes from the lookup as one line: 4 or 6, a zero, and sixteen bytes.
+priv const ADDRESS_LINE: u64 = 18
+priv const LOOKUP_BYTES: u64 = 32 * ADDRESS_LINE
+
+/// Connects to `at`. The stream is there at once and takes writes and protocols before `Opened`, which are passed on once
+/// the connection stands. When it does not come about within `patience` (nanoseconds), or not at all, the stream closes
+/// with the cause.
+pub fn Loop.connect<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, at: Address, who: T, patience: u64) -> Stream needs { System } {
+    match at {
+        .Ip { addr } => {
+            let stream: Stream = l.enter_dial(0, who, patience)
+            let k: u64 = stream.index.to_u64()
+            l.entries[k].dial[0].addresses.push(addr)
+            l.dial_next(k, .Unreachable)
+            stream
+        },
+        .Local { path } => {
+            let stream: Stream = l.enter_dial(0, who, patience)
+            let k: u64 = stream.index.to_u64()
+            let got: std.Result<std.os.Fd, std.sys.IoError> = try connect_local(path)
+            match move got {
+                .Ok(fd) => {
+                    l.entries[k].pile[0].port.push(Port { fd: move fd, kind: .Unix, dialing: true, abort: false, wish: .Nothing })
+                },
+                .Err(refused) => l.dial_next(k, cause_of(refused.kind)),
+            }
+            stream
+        },
+    }
+}
+
+/// Connects to `port` of the machine called `host`, which may also be an address. A name with several addresses is tried
+/// at one after the other, each for its share of the time that is left.
+pub fn Loop.dial<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, host: str, port: u16, who: T, patience: u64) -> Stream needs { System } {
+    if (try std.sys.SocketAddr.parse_ip(host, port)).ok() is .Some(addr) { return l.connect(.Ip { addr }, who, patience) }
+    let stream: Stream = l.enter_dial(port, who, patience)
+    let k: u64 = stream.index.to_u64()
+    let got: std.Result<std.os.Fd, std.sys.IoError> = try begin_lookup(host)
+    match move got {
+        .Ok(fd) => {
+            l.entries[k].dial[0].asking = true
+            l.entries[k].limit = .Some(l.entries[k].dial[0].by)
+            l.entries[k].pile[0].port.push(Port { fd: move fd, kind: .PipeIn, dialing: true, abort: false, wish: .Nothing })
+        },
+        .Err(_) => l.dial_next(k, .Unreachable),
+    }
+    stream
+}
+
+priv fn connect_local(path: str) -> std.os.Fd needs { System } fails { std.sys.IoError } {
+    let word: [u8; 16] = a_word()?
+    come_by(Native.local_connect(path, word), word)?
+}
+
+priv fn begin_lookup(host: str) -> std.os.Fd needs { System } fails { std.sys.IoError } {
+    let word: [u8; 16] = a_word()?
+    come_by(Native.lookup(host, word), word)?
+}
+
+priv fn Loop.enter_dial<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, port: u16, who: T, patience: u64) -> Stream {
+    let stream: Stream = l.enter(Pile.dialing(l.config.stream_bytes), who)
+    let k: u64 = stream.index.to_u64()
+    let by: u64 = l.now.saturating_add(patience)
+    l.entries[k].dial.push(Dial { port, asking: false, lines: std.bytes.Bytes.new(), addresses: [], next: 0, by })
+    l.entries[k].opening = true
+    l.entries[k].limit = .Some(by)
+    stream
+}
+
+/// Asks the system what `host` stands for, for a program that does not connect to it itself. `Readable` comes for the stream until
+/// `looked_up` has the answer. None when the system cannot be asked now.
+pub fn Loop.look_up<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, host: str, who: T) -> Option<Stream> needs { System } {
+    let got: std.Result<std.os.Fd, std.sys.IoError> = try begin_lookup(host)
+    match move got {
+        .Ok(fd) => .Some(l.adopt(move fd, .PipeIn, who)),
+        .Err(_) => .None,
+    }
+}
+
+/// The addresses a `look_up` came to, best first, and none at all for a name nobody knows. None while that is still open. The stream is
+/// the program's to `reset` afterwards.
+pub fn Loop.looked_up<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<Vec<std.sys.IpAddr>> {
+    let .Some(k) = l.find_input(stream) else { return .Some([]) }
+    if l.entries[k].pile[0].layers[0].duplex.came is .Open { return .None }
+    .Some(addresses(l.input(stream)))
+}
+
+priv fn addresses(answer: [u8]) -> Vec<std.sys.IpAddr> {
+    let found: Vec<std.sys.IpAddr> = []
+    for line in 0..answer.len() / ADDRESS_LINE {
+        let bytes: [u8] = answer[line * ADDRESS_LINE..(line + 1) * ADDRESS_LINE]
+        if bytes[0] == 6 {
+            let whole: [u8; 16] = [0; 16]
+            for i in 0..16 { whole[i] = bytes[2 + i] }
+            found.push(.V6(std.sys.Ipv6Addr.from_octets(whole)))
+        } else {
+            found.push(.V4(std.sys.Ipv4Addr.from_octets([bytes[2], bytes[3], bytes[4], bytes[5]])))
+        }
+    }
+    found
+}
+
+/// What a dial waited for has happened.
+fn Loop.finish_dial<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, mut events: Vec<Event<T, M>>) needs { System } {
+    if l.entries[k].dial[0].asking {
+        l.read_addresses(k)
+        return
+    }
+    // A Unix socket connects at once or not at all.
+    let got: std.Result<(), std.sys.IoError> = if l.entries[k].pile[0].port[0].kind is .Unix {
+        .Ok(())
+    } else {
+        try std.sys.Net.connect_finish(l.entries[k].pile[0].port[0].fd)
+    }
+    match got {
+        .Ok(_) => {
+            l.entries[k].pile[0].port[0].dialing = false
+            l.entries[k].dial = []
+            l.entries[k].opening = false
+            l.entries[k].limit = if l.entries[k].leaving is .No { .None } else { .Some(l.now.saturating_add(l.config.flush_patience)) }
+            l.entries[k].moved_at = l.now
+            if l.entries[k].leaving is .No { events.push(.Opened { who: l.entries[k].who, stream: l.stream_at(k) }) }
+            l.queue_up(k)
+        },
+        .Err(refused) => if !(refused.kind is .WouldBlock) { l.dial_next(k, cause_of(refused.kind)) },
+    }
+}
+
+priv fn Loop.read_addresses<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) needs { System } {
+    let lines: std.bytes.Bytes = std.mem.take(mut l.entries[k].dial[0].lines)
+    let got: std.Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(l.entries[k].pile[0].port[0].fd, mut lines, LOOKUP_BYTES)
+    let over: bool = match got {
+        .Ok(count) => count == 0,
+        .Err(refused) => !(refused.kind is .WouldBlock),
+    }
+    if !over {
+        l.entries[k].dial[0].lines = move lines
+        return
+    }
+    let port: u16 = l.entries[k].dial[0].port
+    for ip in addresses(lines) { l.entries[k].dial[0].addresses.push(std.sys.SocketAddr.from_ip(ip, port)) }
+    l.entries[k].dial[0].asking = false
+    l.dial_next(k, .Unreachable)
+}
+
+/// Tries the next address, or gives the stream up for `cause` when there is none left.
+fn Loop.dial_next<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, cause: Cause) needs { System } {
+    l.drop_ports(k)
+    let why: Cause = cause
+    while l.entries[k].dial[0].next < l.entries[k].dial[0].addresses.len() && l.now < l.entries[k].dial[0].by {
+        let next: u64 = l.entries[k].dial[0].next
+        let addr: std.sys.SocketAddr = l.entries[k].dial[0].addresses[next]
+        l.entries[k].dial[0].next = next + 1
+        let left: u64 = l.entries[k].dial[0].addresses.len() - next
+        let share: u64 = (l.entries[k].dial[0].by - l.now) / left
+        let got: std.Result<std.os.TcpConnectStart, std.sys.IoError> = try std.sys.Net.connect_start(addr)
+        match move got {
+            .Ok(start) => {
+                // A connection that stands at once is told by the poller like any other.
+                let fd: std.os.Fd = match move start {
+                    .Connected { fd } => fd,
+                    .InProgress { fd } => fd,
+                }
+                l.entries[k].pile[0].port.push(Port { fd: move fd, kind: .Tcp, dialing: true, abort: false, wish: .Nothing })
+                l.entries[k].limit = .Some(l.now.saturating_add(share))
+                l.queue_up(k)
+                return
+            },
+            .Err(refused) => why = cause_of(refused.kind),
+        }
+    }
+    l.entries[k].dial = []
+    l.entries[k].opening = false
+    l.break_base(k, why)
+    l.entries[k].pile[0].layers[0].duplex.sent_end = true
+}

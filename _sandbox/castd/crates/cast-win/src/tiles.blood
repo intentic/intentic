@@ -1,0 +1,36 @@
+/// What changed between two pictures GDI read, in tiles: GDI says nothing about it.
+namespace cast.win.tiles
+
+/// The tile a change is found in, in pixels.
+pub const WIDTH: u32 = 64
+pub const HEIGHT: u32 = 32
+
+/// How many tiles cover a picture of `w` pixels by `h`.
+pub fn count(w: u32, h: u32) -> u64 { across(w) * down(h) }
+
+priv fn across(w: u32) -> u64 { (w.to_u64() + WIDTH.to_u64() - 1) / WIDTH.to_u64() }
+
+priv fn down(h: u32) -> u64 { (h.to_u64() + HEIGHT.to_u64() - 1) / HEIGHT.to_u64() }
+
+/// The tiles marked in `changed` (one byte each, row by row, 0 for one that is as it was), merged along each row of tiles.
+pub fn areas(changed: [u8], w: u32, h: u32) -> Vec<cast.geometry.Area> {
+    let all: Vec<cast.geometry.Area> = []
+    let columns: u64 = across(w)
+    if changed.len() < columns * down(h) { return all }
+    for row in 0..down(h) {
+        let y0: u32 = row.to_u32() * HEIGHT
+        let y1: u32 = std.num.min(y0 + HEIGHT, h)
+        let from: Option<u32> = .None
+        for column in 0..columns {
+            let x: u32 = column.to_u32() * WIDTH
+            let differs: bool = changed[row * columns + column] != 0
+            if differs && from is .None { from = .Some(x) }
+            if !differs && from is .Some(x0) {
+                all.push(cast.geometry.Area { x0, y0, x1: x, y1 })
+                from = .None
+            }
+        }
+        if from is .Some(x0) { all.push(cast.geometry.Area { x0, y0, x1: w, y1 }) }
+    }
+    all
+}

@@ -1,0 +1,219 @@
+/// `ic os drives`: THE USB STICKS AND MEMORY CARDS PLUGGED INTO THIS MACHINE, WHAT IS ON THEM, AND WHAT OF IT IS COPIED
+/// INTO A SANDBOX. `lsblk -J` says what is plugged in (as util-linux 2.40-2.41 prints it), and [[ic.os.drives.plugged]]
+/// keeps only removable drives, never one that holds part of the machine itself, so a verb here can never be pointed at
+/// the OS's own disk. udisks mounts, unmounts and powers off, as the `intentic` user, which the image's polkit rule
+/// allows for removable drives and nothing else. On Intentic OS's own system the base lists, opens and ejects them instead
+/// ([[ic.os.base]]), under the same rules.
+///
+/// `files` lists one folder of a drive at a time ([[ic.os.drives.folder]]). It opens the drive read-only when it is not
+/// open already and leaves it open (read-only, so pulling it out loses nothing; `eject` closes it), so the next folder
+/// lists at once. `import` copies from it into a sandbox ([[ic.os.drives.copy]]).
+///
+/// What a drive says of itself (its label, its names) is whoever wrote it's: a person is shown it through
+/// [[ic.util.visible]].
+namespace ic.os.drives
+
+/// lsblk reads sysfs.
+const LSBLK_LIMIT: std.time.Duration = std.time.seconds(10)
+/// The base looks at each drive to say what is on it.
+const DRIVES_LIMIT: std.time.Duration = std.time.seconds(30)
+/// udisks mounting or unmounting a drive, which may flush what was written to it first.
+const UDISKS_LIMIT: std.time.Duration = std.time.seconds(90)
+
+const LSBLK_ARGS: [str; 4] = [
+    "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,RM,HOTPLUG,RO,TRAN,LABEL,FSTYPE,MOUNTPOINTS,MODEL",
+]
+
+/// A device path as ic takes it: `/dev/` and a name, nothing that walks out of /dev.
+fn valid_device(device: str) -> bool {
+    let name = device.strip_prefix("/dev/") ?? ""
+    if name.len() == 0 || name.len() > 64 || name.contains("..") { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !std.text.is_ascii_alnum(b) && !(i > 0 && (b == '-' || b == '_' || b == '.')) { return false }
+    }
+    true
+}
+
+/// The drives plugged in now.
+fn read() -> Vec<plugged.Drive> needs { bounded.Programs, ic.os.base.System, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if ic.os.base.here() { return plugged.from_base(ic.os.base.drives(DRIVES_LIMIT)?) }
+    let said = ic.os.tool.capture("lsblk", LSBLK_ARGS, LSBLK_LIMIT)?
+    let listing = try { jsonx.decode<std.json.Value>(said)? } catch {
+        e => fail ic.Fail { said: "lsblk answered what is not JSON: ${e.describe(said)}" },
+    }
+    plugged.drives(listing)
+}
+
+/// The listed drive a device names, or the stop that says it is not a removable drive here.
+fn listed(device: str) -> plugged.Drive
+    needs { bounded.Programs, ic.os.base.System, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    if !valid_device(device) {
+        fail ic.Fail {
+            said: "${ic.sandbox.backup_repo.quoted(device)} is not a drive's device (like /dev/sdb1; ic os drives list).",
+        }
+    }
+    let found = read()?
+    for drive in found { if drive.device == device { return drive.clone() } }
+    for drive in found { if drive.disk == device { return drive.clone() } }
+    fail ic.Fail {
+        said: ic.ui.explain(
+            "$device is not a USB drive or memory card plugged into this machine.", .None, .Some("ic os drives list"),
+        ),
+    }
+}
+
+fn udisksctl(args: [str]) -> str needs { bounded.Programs } fails { ic.Fail } {
+    ic.os.tool.capture("udisksctl", args, UDISKS_LIMIT)?
+}
+
+fn close(device: str) needs { bounded.Programs } fails { ic.Fail } {
+    let _ = udisksctl(["unmount", "-b", "$device", "--no-user-interaction"])?
+}
+
+/// `ic os drives list [--json]`.
+pub fn list(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let found = read()?
+    if json { return ic.os.emit_json(plugged.list_value(found)) }
+    if found.is_empty() { return ic.ui.Screen.quiet("No USB drive or memory card is plugged in.") }
+    ic.ui.Screen.report("Drives plugged in", .None)
+    let fields: Vec<(str, str)> = []
+    for drive in found {
+        let words: Vec<str> = [ic.util.visible(drive.called()), ic.util.human_bytes(drive.size)]
+        if drive.mounted_at is .Some(place) { words.push("open at ${ic.util.visible(place)}") }
+        if drive.read_only { words.push("read-only") }
+        fields.push((drive.device.clone(), std.text.join(words, ", ")))
+    }
+    ic.ui.Screen.fields(fields)
+}
+
+/// Where a drive is open.
+@derive(Eq, Show)
+struct Opened {
+    at: str
+    /// It was opened by this run: read-only, by udisks, since it was not open already.
+    here: bool
+}
+
+fn open(drive: plugged.Drive) -> Opened
+    needs { bounded.Programs, ic.os.base.System, ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    if drive.mounted_at is .Some(place) { return Opened { at: place.clone(), here: false } }
+    ic.ui.Screen.note("opening ${ic.util.visible(drive.called())} (read-only)…")
+    if ic.os.base.here() {
+        // Left open afterwards, since it is only read: `eject` closes it.
+        return Opened { at: ic.os.base.open_drive(drive.device, UDISKS_LIMIT)?, here: false }
+    }
+    let said = udisksctl(["mount", "-b", "${drive.device}", "-o", "ro", "--no-user-interaction"])?
+    if mounted_at(said) is .Some(place) { return Opened { at: place.clone(), here: true } }
+    for now in (try read()).ok() ?? [] {
+        if now.device == drive.device && now.mounted_at is .Some(place) { return Opened { at: place.clone(), here: true } }
+    }
+    fail ic.Fail { said: "udisks opened ${drive.device} but did not say where: ${ic.util.visible(said)}" }
+}
+
+/// Where udisksctl says it mounted a drive: `Mounted /dev/sda1 at /run/media/intentic/KINGSTON`. Older versions end the
+/// sentence with a full stop, which a label can end with too: the folder that is there says which it is.
+fn mounted_at(said: str) -> Option<str> needs { std.sys.Fs } {
+    for line in said.lines() {
+        if !line.starts_with("Mounted ") { continue }
+        let at = (try line.find(" at ")).ok()?
+        let place = line[at + 4..].trim()
+        if place.len() == 0 { return .None }
+        if place.ends_with(".") && !ic.files.is_dir(place) { place = place[..place.len() - 1].clone() }
+        return .Some(place)
+    }
+    .None
+}
+
+/// `ic os drives files <device> [--path <folder>] [--json]`.
+pub fn files(device: str, path: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    if path is .Some(asked) && !folder.valid_path(asked) {
+        let headline = "${ic.sandbox.backup_repo.quoted(asked)} is not a folder on the drive"
+        fail ic.Fail { said: "$headline: give one from its top, like DCIM/100CANON." }
+    }
+    let drive = listed(device)?
+    // Left open, read-only so pulling the drive out loses nothing, so the next folder lists at once: eject closes it.
+    let root = open(drive)?.at
+    let within = path ?? ""
+    let place = folder.on_drive(drive, root, within)?
+    let called = ic.util.visible(drive.called())
+    if !(place.stat.kind is .Dir) { fail ic.Fail { said: "${ic.util.visible(within)} on $called is not a folder." } }
+    let listing = folder.entries(place.at)?
+    if json { return ic.os.emit_json(folder.files_value(drive.device, root, within, listing)) }
+    let title = if within.len() == 0 { called } else { "$called/${ic.util.visible(within)}" }
+    ic.ui.Screen.report(title, .Some("open at ${ic.util.visible(root)}"))
+    if listing.entries.is_empty() { return ic.ui.Screen.quiet("Nothing is in this folder.") }
+    ic.ui.Screen.fields([entry.told() for entry in listing.entries])
+    if listing.truncated {
+        ic.ui.Screen.note("only the first ${folder.MOST_ENTRIES} are listed; the folder holds more")
+    }
+}
+
+/// `ic os drives eject <device>`: every part of the drive closed, then the drive powered off, so it can be pulled out.
+pub fn eject(device: str) needs { ic.Device } fails { ic.Fail } {
+    let drive = listed(device)?
+    if ic.os.base.here() {
+        ic.os.base.tell(.Eject { device: drive.disk.clone() }, UDISKS_LIMIT)?
+        return ic.ui.Screen.done("${ic.util.visible(drive.called())} can be pulled out now.")
+    }
+    for part in read()? {
+        if part.disk != drive.disk || part.mounted_at is .None { continue }
+        try { close(part.device)? } catch {
+            e => fail ic.Fail {
+                said: "${ic.util.visible(part.called())} is still in use, so it was not ejected: close what uses it and try again. (${e.said})",
+            },
+        }
+    }
+    let _ = udisksctl(["power-off", "-b", "${drive.disk}", "--no-user-interaction"])?
+    ic.ui.Screen.done("${ic.util.visible(drive.called())} can be pulled out now.")
+}
+
+/// What `ic os drives import` was asked.
+pub struct Import {
+    device: str
+    /// The sandbox.
+    to: str
+    /// The folder inside /work it goes into.
+    path: Option<str>
+    /// Only this folder or file on the drive, from its top.
+    from: Option<str>
+    json: bool
+}
+
+/// `ic os drives import <device> --to <slug> [--path <folder>] [--from <path>] [--json]`.
+pub fn import(args: Import) needs { ic.Device } fails { ic.Fail } {
+    if args.json { ic.ui.Screen.human_to_stderr() }
+    if args.path is .Some(path) && !copy.valid_subfolder(path) {
+        let headline = "${ic.sandbox.backup_repo.quoted(path)} is not a folder inside the sandbox's /work"
+        fail ic.Fail { said: "$headline: give one like Photos/2026." }
+    }
+    if args.from is .Some(from) && !folder.valid_path(from) {
+        let headline = "${ic.sandbox.backup_repo.quoted(from)} is not a folder or file on the drive"
+        fail ic.Fail { said: "$headline: give one from its top, like DCIM/100CANON." }
+    }
+    let drive = listed(args.device)?
+    ic.docker.require_daemon()?
+    let slug = ic.sandbox.resolve_slug(.Some(args.to.clone()), "ic os drives import")?
+    if !ic.sandbox.inside.running(ic.sandbox.container_of(slug)) {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "The sandbox $slug is not running, so nothing can be copied into it.", .None, .Some("ic sandbox start $slug"),
+            ),
+        }
+    }
+    let opened = open(drive)?
+    let copied = try copy.into_sandbox(copy.Asked {
+        drive: drive.clone(), root: opened.at.clone(), slug, path: args.path.clone(), from: args.from.clone(), json: args.json,
+    })
+    if opened.here {
+        // Closed again as it was found, so it can be pulled out (or ejected) at once.
+        if (try close(drive.device)) is .Err(e) {
+            ic.ui.Screen.warn("${ic.util.visible(drive.called())} could not be closed again: ${e.said}")
+        }
+    }
+    copied?
+}

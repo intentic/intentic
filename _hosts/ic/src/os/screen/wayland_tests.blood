@@ -1,0 +1,277 @@
+namespace ic.os.screen.wayland
+
+fn words(all: [u32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for word in all { push_word(mut out, word) }
+    out
+}
+
+/// A message as either side writes it.
+fn a_message(object: u32, what: u32, arguments: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    push_message(mut out, object, what, arguments)
+    out
+}
+
+fn a_global(name: u32, interface: str) -> Vec<u8> {
+    let arguments = words([name])
+    push_text(mut arguments, interface)
+    push_word(mut arguments, 1)
+    a_message(REGISTRY, REGISTRY_GLOBAL, arguments)
+}
+
+fn arrived(bytes: [u8]) -> std.bytes.Bytes {
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(bytes)
+    all
+}
+
+test "a text is its length with its end filled up to a word" {
+    let out: Vec<u8> = []
+    push_text(mut out, "work")
+    assert out == [5, 0, 0, 0, 'w', 'o', 'r', 'k', 0, 0, 0, 0]
+    assert text_at(out, 0) == .Some("work")
+    let three: Vec<u8> = []
+    push_text(mut three, "vm1")
+    assert three == [4, 0, 0, 0, 'v', 'm', '1', 0]
+    // What says it is longer than it is, or has no end, is no text.
+    assert text_at([9, 0, 0, 0, 'w', 'o', 'r', 'k'], 0) == .None
+    assert text_at([0, 0, 0, 0], 0) == .None
+    assert text_at([0xff, 0xff, 0xff, 0xff, 0], 0) == .None
+    assert text_at([5, 0], 0) == .None
+}
+
+test "messages are taken whole and what is none is refused" {
+    let bytes = a_message(7, 3, words([42]))
+    let some = arrived(bytes[..11])
+    assert take_message(mut some)? == .None
+    some.push_bytes(bytes[11..])
+    some.push_bytes(bytes[..5])
+    assert take_message(mut some)? == .Some(Message { object: 7, said: 3, arguments: words([42]) })
+    assert take_message(mut some)? == .None
+    for size in [0u32, 4, 7, 10] {
+        let bad = arrived(words([1, size << 16, 0]))
+        assert (try take_message(mut bad)) == .Err(ic.Fail { said: "it said what is no Wayland message" })
+    }
+}
+
+test "numbers given back are given out again and none is skipped" {
+    let link = Link { arrived: std.bytes.Bytes.new() }
+    defer forgotten(move link)
+    assert link.number() == 2
+    assert link.number() == 3
+    assert link.number() == 4
+    assert !link.take(Message { object: DISPLAY, said: DISPLAY_DELETE_ID, arguments: words([3]) }, 4)?
+    // The registry is never given back, nor what was never given out, nor the same twice.
+    for number in [2u32, 9, 3] {
+        let _ = link.take(Message { object: DISPLAY, said: DISPLAY_DELETE_ID, arguments: words([number]) }, 4)?
+    }
+    assert link.number() == 3
+    assert link.number() == 5
+    assert link.take(Message { object: 4, said: CALLBACK_DONE, arguments: words([0]) }, 4)?
+}
+
+fn forgotten(move link: Link) {
+    let Link { fds, .. } = move link
+    for fd in move fds { let _ = std.os.into_raw(move fd) }
+}
+
+test "what the compositor refuses is said" {
+    let link = Link { arrived: std.bytes.Bytes.new() }
+    defer forgotten(move link)
+    let arguments = words([5, 1])
+    push_text(mut arguments, "listen_fd is not a listening socket")
+    assert (try link.take(Message { object: DISPLAY, said: DISPLAY_ERROR, arguments }, 4)) == .Err(ic.Fail {
+        said: "it refused what it was asked (1: listen_fd is not a listening socket)",
+    })
+}
+
+test "the compositor is where the session says it is" {
+    assert socket_path(.Some("wayland-1"), .Some("/run/user/1990")) == .Some("/run/user/1990/wayland-1")
+    assert socket_path(.Some("/tmp/own"), .None) == .Some("/tmp/own")
+    for (display, runtime) in [
+        (Option<str>.None, Option<str>.Some("/run/user/1990")),
+        (.Some("wayland-1"), .None),
+        (.Some("wayland-1"), .Some("run")),
+        (.Some(""), .Some("/run/user/1990")),
+    ] {
+        assert socket_path(display, runtime) == .None
+    }
+}
+
+/// What a compositor hears of the first socket a sandbox gets.
+fn registered(manager: u32, context: u32) -> Vec<u8> {
+    let all = a_message(manager, 1, words([context]))
+    for (what, text) in [(1u32, "dev.intentic.sandbox"), (2, "work"), (3, "id1")] {
+        let arguments: Vec<u8> = []
+        push_text(mut arguments, text)
+        all.push_bytes(a_message(context, what, arguments))
+    }
+    all.push_bytes(a_message(context, 4, []))
+    all.push_bytes(a_message(context, 0, []))
+    all
+}
+
+fn work() -> Context { Context { engine: "dev.intentic.sandbox", app: "work", instance: "id1" } }
+
+test "a socket is registered in one go with its two descriptors named nowhere" {
+    assert registration(3, 5, work()) == registered(3, 5)
+}
+
+/// A compositor for one connection: answers each of `answers` once it has heard as many bytes as go with it, and keeps
+/// what it heard. Descriptors that come along are dropped, so what they were for ends.
+fn stand_in(sockets: std.sync.Channel<std.os.Fd>, answers: Vec<(u64, Vec<u8>)>, heard: std.sync.Channel<Vec<u8>>)
+    needs { std.os.Libc, std.sys.Net }
+{
+    let .Ok(listening) = try sockets.recv() else { return }
+    let accepted = provide { std.sys.Unix.Live } { try std.sys.Unix.accept(listening) }
+    std.sys.Net.close_quiet(move listening)
+    let .Ok(peer) = move accepted else { return }
+    defer std.sys.Net.close_quiet(move peer)
+    let all = std.bytes.Bytes.new()
+    for (until, answer) in answers {
+        while all.len() < until {
+            let got = try std.sys.read_fd_within(peer.borrow().raw_fd(), "a client", mut all, 5_000_000_000, false)
+            if !(got is .Ok(n) && n > 0) { return }
+        }
+        if (try std.sys.Net.send(peer, answer)) is .Err(_) { return }
+    }
+    let _over = heard.send(all.view_of().to_vec())
+}
+
+/// The answer to a sync: done, and then the number of what it was asked through given back.
+fn done(callback: u32) -> Vec<u8> {
+    let all = a_message(callback, CALLBACK_DONE, words([0]))
+    all.push_bytes(a_message(DISPLAY, DISPLAY_DELETE_ID, words([callback])))
+    all
+}
+
+fn joined(parts: Vec<Vec<u8>>) -> Vec<u8> {
+    let all: Vec<u8> = []
+    for part in parts { all.push_bytes(part) }
+    all
+}
+
+/// A session whose compositor listens in `dir`, for one connection through `sockets`.
+fn session(dir: str, sockets: std.sync.Channel<std.os.Fd>)
+    needs { std.sys.Env.TestControl, std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError }
+{
+    std.sys.Fs.make_dir_all("$dir/work")?
+    let listening = std.sys.Unix.listen("$dir/wayland-9", 1)?
+    std.sys.Env.Test.set("XDG_RUNTIME_DIR", dir)
+    std.sys.Env.Test.set("WAYLAND_DISPLAY", "wayland-9")
+    match sockets.send(move listening) {
+        .Ok(_) => {},
+        .Err(.Full { item }) => std.sys.Net.close_quiet(move item),
+        .Err(.Closed { item }) => std.sys.Net.close_quiet(move item),
+    }
+}
+
+fn a_folder() -> str needs { std.sys.Clock } { "/tmp/ic-wayland-${std.sys.Clock.now()}" }
+
+test "a sandbox gets a socket through the compositors own words and it is gone once withdrawn" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host, std.os.Libc, ic.os.kernel.Native, std.tasks.PoolTasks } {
+    provide { std.sys.Env.Test } {
+    provide { Display.Live } {
+        let greeting = joined([a_message(DISPLAY, 1, words([2])), a_message(DISPLAY, 0, words([3]))])
+        let bind = words([7])
+        push_text(mut bind, MANAGER)
+        bind.push_bytes(words([1, 4]))
+        let bound = joined([a_message(REGISTRY, 0, bind), a_message(DISPLAY, 0, words([5]))])
+        // 3 has been given back by now.
+        let listened = joined([registered(4, 3), a_message(DISPLAY, 0, words([6]))])
+        let synced = a_message(DISPLAY, 0, words([5]))
+        let ends: Vec<u64> = [greeting.len(), bound.len(), listened.len(), synced.len()]
+        for i in 1..4 { ends[i] = ends[i] + ends[i - 1] }
+        let answers: Vec<(u64, Vec<u8>)> = [
+            (ends[0], joined([a_global(1, "wl_compositor"), a_global(7, MANAGER), done(3)])),
+            (ends[1], done(5)),
+            (ends[2], done(6)),
+            (ends[3], done(5)),
+        ]
+        let dir = a_folder()
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let sockets = std.sync.Channel.unbounded<std.os.Fd>()
+        let heard = std.sync.Channel.unbounded<Vec<u8>>()
+        defer { sockets.close_drain({ move left => std.sys.Net.close_quiet(move left) }); heard.release() }
+        session(dir, sockets)?
+        scope {
+            let compositor = fork { stand_in(sockets, answers, heard) }
+            defer std.tasks.Task.join_ok(move compositor)
+            let link = Display.connect()?
+            defer Display.close(move link)
+            let folder = "$dir/work"
+            assert !Display.stands(folder)
+            Display.listen(mut link, folder, work())?
+            assert Display.stands(folder)
+            Display.sync(mut link)?
+            Display.withdraw(mut link, folder)
+            assert !Display.stands(folder)
+            // It has said all it had to say, and is gone.
+            assert (try Display.sync(mut link)) is .Err(e)
+                && e.said.starts_with("The screen service lost its connection to sway: ")
+        }
+        assert heard.recv()? == joined([greeting, bound, listened, synced])
+    }
+    }
+    }
+}
+
+test "a compositor without security contexts or none at all is said" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host, std.os.Libc, ic.os.kernel.Native, std.tasks.PoolTasks } {
+    provide { std.sys.Env.Test } {
+    provide { Display.Live } {
+        assert refused() == "The screen service could not connect to sway: Could not find wayland compositor. Start it from the sway session."
+        let plain: Vec<(u64, Vec<u8>)> = [(24, joined([a_global(1, "wl_compositor"), done(3)]))]
+        assert refused_by(plain)?
+            == "This compositor has no Wayland security-context-v1 support. Sandbox windows are unavailable; the unrestricted display will not be shared."
+        let gone: Vec<(u64, Vec<u8>)> = [(24, a_global(1, "wl_compositor"))]
+        assert refused_by(gone)? == "Could not read sway's Wayland globals: it closed the connection."
+        let odd: Vec<(u64, Vec<u8>)> = [(24, words([1, 3, 0]))]
+        assert refused_by(odd)? == "Could not read sway's Wayland globals: it said what is no Wayland message."
+    }
+    }
+    }
+}
+
+/// Why there is no connection.
+fn refused() -> str needs { Display } {
+    match (try Display.connect()) {
+        .Ok(link) => {
+            Display.close(move link)
+            "connected"
+        },
+        .Err(e) => e.said,
+    }
+}
+
+/// Why there is none to a compositor that answers `answers`.
+fn refused_by(answers: Vec<(u64, Vec<u8>)>) -> str
+    needs {
+        Display,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Env.TestControl,
+        std.sys.Fs,
+        std.sys.Net,
+        std.sys.Unix,
+        std.tasks.Tasks,
+    }
+    fails { std.sys.IoError }
+{
+    let dir = a_folder()
+    defer { let _ = try std.sys.Fs.remove_tree(dir) }
+    let sockets = std.sync.Channel.unbounded<std.os.Fd>()
+    let heard = std.sync.Channel.unbounded<Vec<u8>>()
+    defer { sockets.close_drain({ move left => std.sys.Net.close_quiet(move left) }); heard.release() }
+    session(dir, sockets)?
+    let why = ""
+    scope {
+        let compositor = fork { stand_in(sockets, answers, heard) }
+        defer std.tasks.Task.join_ok(move compositor)
+        why = refused()
+    }
+    why
+}

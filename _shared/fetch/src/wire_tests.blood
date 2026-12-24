@@ -1,0 +1,130 @@
+namespace fetch
+
+fn framing(method: Method, head: str) -> Framing fails { Error } { framing_of(method, read_head(std.bytes.of_str(head))?)? }
+
+/// The body a chunked `wire` stands for, given in pieces of `piece` bytes and taken `limit` bytes at a time; and how
+/// much of it was left over.
+fn unchunk(wire: [u8], piece: u64, limit: u64) -> (Vec<u8>, u64) fails { Error } {
+    let chunks = Chunks {}
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < wire.len && !(chunks.phase is .Done) {
+        let end = std.num.min(at + piece, wire.len)
+        while at < end {
+            let before = out.len()
+            let used = chunks.take(wire[at..end], mut out, limit)?
+            assert out.len() - before <= limit
+            at += used
+            if used == 0 || chunks.phase is .Done { break }
+        }
+    }
+    if !(chunks.phase is .Done) { fail Error.Truncated }
+    (out.view_of().to_vec(), wire.len - at)
+}
+
+test "a head ends at its empty line, whichever way its lines end and wherever it is cut" {
+    for head in ["HTTP/1.1 200 OK\r\nA: b\r\n\r\n", "HTTP/1.1 200 OK\nA: b\n\n", "HTTP/1.1 200 OK\r\nA: b\n\r\n"] {
+        let whole = std.bytes.of_str("${head}body\r\n\r\n")
+        assert head_end(whole, 0) == .Some(head.len())
+        for cut in 0..head.len() { assert head_end(whole[0..cut], 0) is .None }
+        // What was looked at before is not looked at again, except for the line end it may have stopped in.
+        for from in 0..head.len() { assert head_end(whole, from) == .Some(head.len()) }
+    }
+}
+
+test "a head gives its status and its headers in order" {
+    let status = read_head(std.bytes.of_str("HTTP/1.1 404 Not Found\r\nSet-Cookie: a=1; Path=/\r\nX:\t padded \t\r\nset-cookie: b=2\r\nEmpty:\r\n\r\n"))?
+    assert status.code == 404
+    assert !status.old
+    assert status.headers.get("x") == .Some("padded")
+    assert status.headers.get("EMPTY") == .Some("")
+    assert status.headers.get("none") is .None
+    assert status.headers.all("Set-Cookie") == ["a=1; Path=/", "b=2"]
+    assert status.headers.cookies() == ["a=1", "b=2"]
+    assert read_head(std.bytes.of_str("HTTP/1.0 200\r\n\r\n"))?.old
+    // Bytes that are no text are kept, and not offered as text.
+    let latin: Vec<u8> = std.bytes.of_str("HTTP/1.1 200 OK\r\nName: caf")
+    latin.push_byte(0xe9)
+    latin.append_copy(std.bytes.of_str("\r\n\r\n"))
+    let kept = read_head(latin)?
+    assert kept.headers.get("name") is .None
+    assert kept.headers.lines[0].value.len() == 4
+}
+
+test "a head that is not HTTP is refused" {
+    for head in [
+        "", "\r\n", "HTTP/1.1\r\n\r\n", "HTTP/2.0 200 OK\r\n\r\n", "HTTP/1.2 200 OK\r\n\r\n", "http/1.1 200 OK\r\n\r\n", "HTTP/1.1 20 OK\r\n\r\n",
+        "HTTP/1.1 099 No\r\n\r\n", "HTTP/1.1 2000 OK\r\n\r\n", "HTTP/1.1 abc OK\r\n\r\n", "HTTP/1.1 200 OK\r\nno colon\r\n\r\n",
+        "HTTP/1.1 200 OK\r\n: nameless\r\n\r\n", "HTTP/1.1 200 OK\r\nA : b\r\n\r\n", "HTTP/1.1 200 OK\r\nA: b\r\n folded\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nA: b\0c\r\n\r\n", "HTTP/1.1 200 OK\r\nA: b\rc\r\n\r\n", "SSH-2.0-OpenSSH_9.9\r\n\r\n",
+    ] {
+        assert (try read_head(std.bytes.of_str(head))).err() is .Some(.Protocol(_))
+    }
+    let many = "HTTP/1.1 200 OK\r\n${"a: b\r\n".repeat(128)}"
+    assert read_head(std.bytes.of_str("$many\r\n"))?.headers.lines.len() == 128
+    assert (try read_head(std.bytes.of_str("${many}a: b\r\n\r\n"))).is_err()
+}
+
+test "how a body ends follows from the method, the status and the headers" {
+    let ok = "HTTP/1.1 200 OK\r\n"
+    assert framing(.Get, "${ok}Content-Length: 5\r\n\r\n")? == .Length(5)
+    assert framing(.Get, "${ok}Content-Length: 005\r\nContent-Length: 5, 5\r\n\r\n")? == .Length(5)
+    assert framing(.Get, "$ok\r\n")? == .Close
+    assert framing(.Get, "${ok}Transfer-Encoding: gzip, Chunked\r\nContent-Length: 5\r\n\r\n")? is .Chunked
+    assert framing(.Get, "HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")? == .Close
+    assert framing(.Head, "${ok}Content-Length: 5\r\n\r\n")? == .None
+    for code in ["204", "304"] { assert framing(.Get, "HTTP/1.1 $code X\r\nContent-Length: 5\r\n\r\n")? == .None }
+    assert framing(.Get, "HTTP/1.1 302 Found\r\n\r\n")? == .None
+    assert framing(.Get, "HTTP/1.1 302 Found\r\nContent-Length: 5\r\n\r\n")? == .Length(5)
+    for length in ["", "-1", "+1", "1 2", "0x5", "5, 6", "5,", "99999999999999999999", "18446744073709551616"] {
+        assert (try framing(.Get, "${ok}Content-Length: $length\r\n\r\n")).err() is .Some(.Protocol(_))
+    }
+    assert framing(.Get, "${ok}Content-Length: 18446744073709551615\r\n\r\n")? == .Length(18_446_744_073_709_551_615)
+}
+
+test "a chunked body comes out whole, wherever it is cut and however little is taken at a time" {
+    let wire = std.bytes.of_str("5\r\nhello\r\n00006;name=value\r\n world\r\n0\r\nTrailer: x\r\n\r\nnext")
+    for piece in 1u64..wire.len() + 1 {
+        for limit in [1u64, 3, 1000] {
+            let (body, left) = unchunk(wire, piece, limit)?
+            assert body == std.bytes.of_str("hello world")
+            assert left == 4
+        }
+    }
+    let (empty, _) = unchunk(std.bytes.of_str("0\r\n\r\n"), 100, 100)?
+    assert empty.len() == 0
+}
+
+test "a broken chunk is an error and never a crash" {
+    for wire in [
+        "\r\n", "g\r\n", ";\r\n", "-1\r\n", "5hello", "5\nhello", "5\r\nhelloX", "5\r\nhello\rX", "5\r\nhello\n", "5\rX", "11111111111111111\r\n",
+        "5 6\nx", "0\r\nX: y\nZ", "0\r\n\rX", "0\r\n\n",
+    ] {
+        assert (try unchunk(std.bytes.of_str(wire), 100, 100)).err() is .Some(.Protocol(_))
+    }
+    for wire in ["5\r\nhell", "0\r\n", "0\r\n\r", "ffffffffffffffff\r\nx", "5"] {
+        assert (try unchunk(std.bytes.of_str(wire), 100, 100)).err() == .Some(.Truncated)
+    }
+    let endless = "5;${"x".repeat(5000)}\r\n"
+    assert (try unchunk(std.bytes.of_str(endless), 100, 100)).err() is .Some(.Protocol(_))
+    let trailing = "0\r\n${"a: b\r\n".repeat(3000)}\r\n"
+    assert (try unchunk(std.bytes.of_str(trailing), 100, 100)).err() is .Some(.Protocol(_))
+}
+
+test "a request's head says what it has to, and leaves what the caller said" {
+    let at = address_of("https://user@host.test:8443/a?b=c")?
+    let head = head_of(Request { url: "", method: .Post, headers: [("Accept", "text/plain"), ("X", "y")], body: .Bytes([1, 2, 3]) }, at, "agent/1")?
+    assert std.bytes.to_str(head)? == "POST /a?b=c HTTP/1.1\r\naccept-encoding: gzip\r\ncontent-length: 3\r\nuser-agent: agent/1\r\nhost: host.test:8443\r\nauthorization: Basic dXNlcjo=\r\naccept: text/plain\r\nx: y\r\n\r\n"
+    let plain = address_of("http://host.test")?
+    let own = Request { url: "", headers: [("Host", "other"), ("Authorization", "Bearer t"), ("Accept-Encoding", "identity"), ("User-Agent", "me"), ("Content-Length", "9")] }
+    assert std.bytes.to_str(head_of(own, plain, "agent/1")?)? == "GET / HTTP/1.1\r\naccept: */*\r\nhost: other\r\nauthorization: Bearer t\r\naccept-encoding: identity\r\nuser-agent: me\r\n\r\n"
+    assert std.bytes.to_str(head_of(Request { url: "", method: .Post }, plain, "")?)?.contains("\r\ncontent-length: 0\r\n")
+    assert std.bytes.to_str(head_of(Request { url: "", method: .Put, body: .Chunked }, plain, "")?)?.contains("\r\ntransfer-encoding: chunked\r\n")
+}
+
+test "a header that would start another is refused" {
+    let at = address_of("http://host.test")?
+    for (name, value) in [("a", "b\r\nc: d"), ("a", "b\nc"), ("a", "b\0"), ("a b", "c"), ("a:", "b"), ("", "b"), ("a\r\nb", "c")] {
+        assert (try head_of(Request { url: "", headers: [(name.clone(), value.clone())] }, at, "")).err() is .Some(.BadHeader(_))
+    }
+}

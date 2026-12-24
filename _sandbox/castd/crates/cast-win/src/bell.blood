@@ -1,0 +1,99 @@
+/// How a thread of the shim's wakes a task here.
+///
+/// A call into C keeps the task's place in Blood's pool of threads for as long as it lasts, so nothing here waits inside
+/// one: the shim's own threads wait (for a desktop image, a clipboard that changes, a duplication to try again), and send a
+/// datagram to a port of this computer when they have something. That port is waited on with everything else a task waits
+/// for. Any program here can send one too, and wakes a task that finds nothing to do.
+namespace cast.win.bell
+
+/// Why the shim did not start something, in words.
+@derive(Eq, Show)
+pub struct Failed { pub why: str }
+
+/// What a thing of the shim's rings.
+@derive(Copy, Eq, Show)
+pub struct Bell {
+    /// The port on 127.0.0.1.
+    pub port: u16
+    /// The socket that is readable once it rang.
+    pub socket: i32
+}
+
+priv const RANG: std.sys.Token = std.sys.Token { raw: 1 }
+priv const STOPPED: std.sys.Token = std.sys.Token { raw: 2 }
+
+/// A task's wait for one bell.
+pub linear struct Line {
+    priv socket: std.os.Fd
+    priv bell: Bell
+    priv poller: std.sys.Poller
+    priv events: Vec<std.sys.PollEvent> = []
+}
+
+pub fn Line.open() -> Line needs { std.sys.Net, std.sys.Poll } fails { Failed } {
+    let bound: std.Result<std.os.Fd, std.sys.IoError> = try std.sys.bind_udp(std.sys.SocketAddr.localhost(0))
+    let socket: std.os.Fd = match move bound {
+        .Ok(fd) => move fd,
+        .Err(e) => fail Failed { why: "waiting on the shim: ${e.kind}" },
+    }
+    let opened: std.Result<(Bell, std.sys.Poller), std.sys.IoError> = try {
+        std.sys.Net.set_nonblocking(socket, true)?
+        let bell: Bell = Bell { port: std.sys.Net.local_port(socket)?, socket: socket.borrow().raw_fd() }
+        let poller: std.sys.Poller = std.sys.Poll.open()?
+        std.sys.Poll.register(mut poller, bell.socket, RANG, std.sys.Interest.of(.Readable))?
+        (bell, poller)
+    }
+    match move opened {
+        .Ok(made) => {
+            let (bell, poller) = move made
+            Line { socket: move socket, bell, poller }
+        },
+        .Err(e) => {
+            std.sys.Net.close_quiet(move socket)
+            fail Failed { why: "waiting on the shim: ${e.kind}" }
+        },
+    }
+}
+
+/// The end of `hub`'s pipeline ends a wait too.
+pub fn Line.until(mut l: Line, hub: cast.hub.Hub) fails { Failed } {
+    let waker: std.Result<std.sys.Waker, std.sys.IoError> = try l.poller.waker(STOPPED)
+    match move waker {
+        .Ok(w) => hub.on_stop(move w),
+        .Err(e) => fail Failed { why: "waiting on the pipeline's end: ${e.kind}" },
+    }
+}
+
+pub fn Line.bell(l: Line) -> Bell { l.bell }
+
+/// Waits until it rings, the pipeline of [[Line.until]] stops or `within` ns pass. False when waiting itself fails.
+pub fn Line.wait(mut l: Line, within: Option<u64>) -> bool needs { std.sys.Net, std.sys.Poll } {
+    if (try std.sys.Poll.wait(mut l.poller, mut l.events, within)).is_err() { return false }
+    l.hush()
+    true
+}
+
+/// Rings it from here, as the shim's threads do.
+pub fn Bell.ring(b: Bell) needs { std.sys.Net } {
+    let bound: std.Result<std.os.Fd, std.sys.IoError> = try std.sys.bind_udp(std.sys.SocketAddr.localhost(0))
+    let .Ok(from) = move bound else { return }
+    let _ = (try std.sys.Net.send_to(from, std.sys.SocketAddr.localhost(b.port), [1])).is_ok()
+    std.sys.Net.close_quiet(move from)
+}
+
+/// Takes every ring so far. This goes before what there is to do is looked at, so that nothing said in between is lost.
+pub fn Line.hush(l: Line) needs { std.sys.Net } {
+    let sink: std.bytes.Bytes = std.bytes.Bytes.new()
+    // One or two lie there. With more, the task is woken again.
+    for _i in 0..16u32 {
+        sink.clear()
+        if (try std.sys.Net.recv_from(l.socket, mut sink, 16)).is_err() { return }
+    }
+}
+
+/// Ends it. What rang the bell rings a port nobody listens on, if it still does.
+pub fn Line.close(move l: Line) needs { std.sys.Net, std.sys.Poll } {
+    let Line { socket, poller, .. } = move l
+    let _ = try std.sys.Poll.close(mut poller)
+    std.sys.Net.close_quiet(move socket)
+}

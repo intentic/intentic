@@ -1,0 +1,69 @@
+/// Code coloured, as the rest of the core asks for it.
+namespace mobile.syntax
+
+/// A stretch of code in one role of its own, in bytes.
+@derive(Copy)
+pub struct Coloured {
+    pub from: u64
+    pub to: u64
+    pub role: Ink
+}
+
+/// What code is coloured with.
+pub shareable service Colours {
+    /// The stretches of `code` drawn in a role, in order; the rest is plain. `language` is what a fence says.
+    fn colour(language: str, code: str) -> Vec<Coloured>;
+}
+
+fn coloured_runs(mut g: Grammars, language: str, code: str) -> Vec<Coloured> needs { Onig } {
+    g.ready()
+    let runs: Vec<Coloured> = []
+    g.colour(language, code) { from, to, role =>
+        if role == .Plain { return }
+        let n: u64 = runs.len()
+        if n > 0 && runs[n - 1].to == from && runs[n - 1].role == role {
+            runs[n - 1].to = to
+        } else {
+            runs.push(Coloured { from, to, role })
+        }
+    }
+    runs
+}
+
+/// The grammars no thread colours with now. What a set of them unpacked and compiled is one thread's at a time, so there are as many as
+/// threads have coloured side by side. (2026-12-23) With one set, a scroll's three row threads coloured no faster than one, and the main
+/// thread waited behind them for its own row.
+pub struct Spare { sets: Vec<Grammars> = [] }
+
+/// The app draws rows on three threads of its own and the main one.
+priv const MOST_SETS: u64 = 4
+
+/// Lets go of every compiled regex.
+pub fn Spare.close(move s: Spare) needs { Onig } { while s.sets.try_pop() is .Some(set) { Grammars.close(set) } }
+
+/// With a set of the grammars the program holds. A thread that dies colouring takes its set with it.
+pub layer Colours.Of(spare: Shared<Mutex<Spare>>): Colours needs { Onig } {
+    fn colour(language: str, code: str) -> Vec<Coloured> {
+        let set: Option<Grammars> = Shared.with_mutex(spare) { mut held => held.sets.try_pop() }
+        let g: Grammars = set ?? Grammars.new()
+        let runs: Vec<Coloured> = coloured_runs(mut g, language, code)
+        let over: Option<Grammars> = Shared.with_mutex(spare) { mut held =>
+            if held.sets.len() < MOST_SETS {
+                held.sets.push(g)
+                .None
+            } else {
+                .Some(g)
+            }
+        }
+        if over is .Some(set) { Grammars.close(set) }
+        runs
+    }
+}
+
+/// With grammars of its own, loaded as it starts: for a test or a tool.
+pub layer Colours.Own(): Colours needs { Onig } {
+    let grammars: Mutex<Grammars> = Mutex.new<Grammars>(Grammars.new())
+    fn colour(language: str, code: str) -> Vec<Coloured> {
+        grammars.with { mut g => coloured_runs(mut g, language, code) }
+    }
+}

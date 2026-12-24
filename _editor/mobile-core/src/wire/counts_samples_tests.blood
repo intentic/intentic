@@ -1,0 +1,137 @@
+/// What the bottom bar's tiles count, each rule pinned on samples where it reads true and where it reads false, and the "Needs you"
+/// list as the daemon judges it.
+namespace mobile.wire
+
+/// Writes `part`'s fields over `base`, object by object.
+fn overlaid(base: std.json.Value, part: std.json.Value) -> std.json.Value fails { jsonx.Bad } {
+    if !base.is_object() || !part.is_object() { return part.clone() }
+    let whole: std.BTreeMap<str, std.json.Value> = jsonx.from_value<std.BTreeMap<str, std.json.Value>>(base)?
+    let over: std.BTreeMap<str, std.json.Value> = jsonx.from_value<std.BTreeMap<str, std.json.Value>>(part)?
+    for key in over.keys_cloned() {
+        let value: std.json.Value = over.get_cloned(key) ?? .Null
+        whole.insert(key.clone(), overlaid(whole.get_cloned(key) ?? .Null, value)?)
+    }
+    jsonx.to_value<std.BTreeMap<str, std.json.Value>>(whole)
+}
+
+/// `v` without the field at `key` of its object at `part`.
+fn without(v: std.json.Value, part: str, key: str) -> std.json.Value fails { jsonx.Bad } {
+    let whole: std.BTreeMap<str, std.json.Value> = jsonx.from_value<std.BTreeMap<str, std.json.Value>>(v)?
+    let inner: std.BTreeMap<str, std.json.Value> = jsonx.from_value<std.BTreeMap<str, std.json.Value>>(whole.get_cloned(part) ?? .Null)?
+    inner.remove(key)
+    whole.insert(part.clone(), jsonx.to_value<std.BTreeMap<str, std.json.Value>>(inner))
+    jsonx.to_value<std.BTreeMap<str, std.json.Value>>(whole)
+}
+
+test "messages and programs" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("counts.json")?
+        // Messages: unread threads, contact requests, and contacts' tasks held for an Allow.
+        let threads: Vec<(str, S2sThreads)> = samples.checked<S2sThreads>("S2sThreadsListSchema")?
+        let tasks: Vec<(str, S2sTasks)> = samples.checked<S2sTasks>("S2sContactTasksSchema")?
+        let waiting: view S2sThreads = named(threads, "two unread threads and a contact request")
+        let read: view S2sThreads = named(threads, "everything read")
+        let some_held: S2sTasks = named(tasks, "one held, one running, one finished").to_owned()
+        let none_held: S2sTasks = named(tasks, "nothing held").to_owned()
+        assert some_held.tasks[0].state == .Held && some_held.tasks[1].state == .Running && some_held.tasks[2].state == .Finished
+        assert some_held.tasks.len() == 3
+        assert none_held.tasks[0].state == .Declined
+        assert waiting.unread_threads() == 2 && waiting.requests == 1
+        assert waiting.waiting(.Some(some_held.clone())) == 4
+        assert waiting.waiting(.None) == 3
+        assert waiting.waiting(.Some(none_held)) == 3
+        assert read.waiting(.None) == 0
+        assert read.waiting(.Some(some_held)) == 1
+        assert jsonx.decode<S2sThreads>("{\"threads\":[]}")?.requests == 0
+
+        // Run: whether a repository's program runs here, and which computers to ask about theirs.
+        let panels: Vec<(str, Panels)> = samples.checked<Panels>("PanelsListSchema")?
+        let running: view Panels = named(panels, "a dev server running")
+        let stopped: view Panels = named(panels, "installed, nothing running")
+        let none: view Panels = named(panels, "no panels")
+        assert running.running() && !running.is_empty()
+        assert !stopped.running() && !stopped.is_empty()
+        assert !none.running() && none.is_empty()
+        let targets: Vec<(str, RunTargets)> = samples.checked<RunTargets>("RunTargetsListSchema")?
+        assert named(targets, "three computers, one to ask").devices_to_ask() == ["studio"]
+        assert named(targets, "no computers").devices_to_ask().is_empty()
+        let runs: Vec<(str, DeviceRuns)> = samples.checked<DeviceRuns>("DeviceRunsSchema")?
+        let program: view DeviceRuns = named(runs, "a program running")
+        assert program.runs[0].state == .Running && program.runs[1].state == .Ended
+        assert program.up()
+        assert !named(runs, "only ended runs").up()
+        let unsure: view DeviceRuns = named(runs, "a computer that cannot say")
+        assert unsure.runs[0].state == .Unknown && unsure.up()
+        samples.contract.daemon_routes([THREADS, TASKS, PANELS, RUN_TARGETS, RUNS_ACTIVE])?
+        assert runs_query("studio pc") == "?device=studio%20pc"
+    }
+}
+
+test "needs you" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("counts.json")?
+        // Every row with the parts its sentence names, and a kind from a newer sandbox read past.
+        let needs: Vec<(str, NeedsYou)> = samples.checked<NeedsYou>("NeedsYouSchema")?
+        let rows: Vec<NeedsYouRow> = named(needs, "every row there is").rows.clone()
+        assert !rows.any({ row => row.what is .Other })
+        assert rows[0].what is .Disk { pressure } && pressure.free_percent() == 7
+        let left: Vec<Option<Removing>> = []
+        let stopped: bool = false
+        for row in rows {
+            if row.what is .Away { left: said, .. } { left.push(match said { .Some(said) => .Some(said.removing.clone()), .None => .None }) }
+            if row.what is .CiDisk { trouble, .. } && trouble.kind == .Stopped { stopped = true }
+        }
+        assert left == [.None, .Some(.Agent), .Some(.Link)] && stopped
+        assert named(needs, "nothing").rows.is_empty()
+        let newer: NeedsYou = jsonx.decode<NeedsYou>(r#"{"rows": [{"kind": "printerOnFire", "owed": true, "printer": "lp0"}, {"kind": "gpu", "owed": true}]}"#)?
+        assert newer.rows[0].what == .Other && newer.rows[1].what == .Gpu
+        let hosts: Vec<(str, Hosts)> = samples.checked<Hosts>("HostsListSchema")?
+        // Live: the computers whose native side answers, or any side of one seen only through a distro.
+        assert named(hosts, "two computers, one away").live() == 1
+        assert named(hosts, "all here").live() == 1
+        assert named(hosts, "a native side asleep, its distro awake").live() == 1
+        let attention: Vec<(str, AgentsAttention)> = samples.checked<AgentsAttention>("AgentsAttentionSchema")?
+        let calls: view AgentsAttention = named(attention, "three need you, two working")
+        assert calls.needs_you == 3 && calls.working == 2
+
+        // The settings hold a hundred required fields, of which the view keeps what agents do while the owner is away: each sample
+        // is checked whole, read as the view, and the view written over it with its own fields taken out gives the sample back.
+        let settings: Vec<(str, std.json.Value)> = samples.checked<std.json.Value>("ServedSettingsSchema")?
+        for (label, left) in [("the owner at the editor", 0u64), ("the owner on their way out", 1_765_700_000_000)] {
+            let whole: view std.json.Value = named(settings, label)
+            let read: SettingsRead = jsonx.from_value<SettingsRead>(whole)?
+            assert read.when_away is .Some(away) && away.after_minutes == 30 && (away.left_at ?? 0) == left
+            let written: std.json.Value = without(whole, "whenAway", "leftAt")?
+            assert jsonx.encode<std.json.Value>(overlaid(written, jsonx.to_value<SettingsRead>(read))?) == jsonx.encode<std.json.Value>(whole)
+        }
+        for key in ["S2sThreadsListSchema", "S2sContactTasksSchema", "PanelsListSchema", "RunTargetsListSchema", "DeviceRunsSchema"] {
+            let _ = samples.checked<std.json.Value>(key)?
+        }
+        samples.finish()?
+        samples.contract.daemon_routes([
+            NEEDS_YOU,
+            HOSTS,
+            ATTENTION_MINE,
+            SETTINGS,
+            SETTINGS_PATCH,
+        ])?
+    }
+}
+
+test "recordable changes" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        // git.json is read whole by composer_samples_tests.blood's branches test; this reads its changes for the Workspace
+        // tile's count.
+        let samples: Samples = Samples.load("git.json")?
+        let changes: Vec<(str, GitChanges)> = samples.checked<GitChanges>("GitChangesSchema")?
+        assert named(changes, "two repositories, one with changes").recordable() == 1
+        let cut: view GitChanges = named(changes, "with scratch folders, cut short")
+        assert cut.repos[0].truncated is .Some(over) && over.unstaged == 50
+        assert cut.repos[0].scratch is .Some(scratch) && scratch[1].path == "dist/"
+        // root: 1 conflict + 2 staged + 2 unstaged (`.env` and `dist/`'s rows are scratch; `distribution.txt` is not under
+        // `dist/`) + 50 cut, less the 38 of `dist/`'s 40 files not listed = 17. site: 3 staged + 5 + 10 cut, less
+        // `public/build/`'s 199 unlisted capped at the 10 cut = 8. intentic: 1.
+        assert cut.recordable() == 26
+        assert (GitChanges { repos: [] }).recordable() == 0
+    }
+}

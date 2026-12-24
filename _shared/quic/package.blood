@@ -1,0 +1,23 @@
+/// QUIC for the Blood code in this repository, client and server, with HTTP/3 and WebTransport on it: ngtcp2 over AWS-LC,
+/// through a shim of our own (shim/quic.h).
+///
+/// `Endpoint` is given packets and times and gives packets and events back, so any event loop can drive it. `quic.udp`
+/// moves its packets in batches, and `quic.Driver` is a small loop of its own for tests and tools. build.sh makes the
+/// native library, which `_tools/blood/cc.sh` adds to each build.
+Package {
+    name: "quic"
+    src: "src"
+    caps: [.Net, .Clock]
+    deps: [Dep { name: "awslc", source: .Path { path: "../awslc" }, caps: [], allow_ffi: true }]
+    test_caps: [.Fs, .Random]
+    ffi: Ffi {
+        symbols: ["itq_*", "itc_tls_config_*"]
+        // The programs that speak QUIC run on Linux. One for another system that depends on this package links none of it.
+        linux: Link {
+            c_sources: ["shim/conn.c", "shim/streams.c", "shim/packets.c", "shim/tls.c", "shim/udp.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-Wno-sign-compare", "-O2"]
+            libs: ["ngtcp2_awslc", "awslc_ssl", "awslc_crypto"]
+        }
+    }
+}

@@ -248,13 +248,12 @@ FROM tools AS runtime
 # image-top: /opt/sandbox/node_modules/.pnpm
 COPY --link --from=trees layers/sandbox-deps/ /
 # castd, each browser window's media daemon (_sandbox/castd): its picture, sound and the person's input on a socket of
-# its own that netd relays the editor's media socket to. The tree is castd's own build (build.Dockerfile there, run by
-# _tools/scripts/image/build-castd.sh on the image's Debian release): /opt/castd/bin/castd, its patched Xvfb beside it
-# (XTEST scroll axes, for a trackpad's smooth scrolling) and its patched libx264 in /opt/castd/lib, which castd's rpath
-# names and falls back from to Debian's libx264-164. In every image, the core one included (16 MB; a pack of the standard
-# one until 2026-12-22): it is the one way the daemon shows a window, a browser can be added to any image by an
-# environment's recipe, and a recipe cannot add castd, which is in no registry. The libraries it links, PulseAudio and
-# xsettingsd come with the browser pack. A static layer root, so an update whose castd did not change reuses it.
+# its own that netd relays the editor's media socket to. The tree is castd's own build
+# (_tools/scripts/image/build-castd.sh): /opt/castd/bin/castd and its patched Xvfb beside it (XTEST scroll axes, for a
+# trackpad's smooth scrolling). In every image, the core one included (12 MB; a pack of the standard one until
+# 2026-12-22): it is the one way the daemon shows a window, a browser can be added to any image by an environment's
+# recipe, and a recipe cannot add castd, which is in no registry. PulseAudio and xsettingsd come with the browser pack.
+# A static layer root, so an update whose castd did not change reuses it.
 # image-top: /opt/castd
 COPY --link --from=trees layers/castd/ /
 # The intentic CLI on PATH — ic runs it via `--entrypoint intentic` for the sandbox's own run command, and
@@ -285,8 +284,8 @@ COPY _sandbox/sandbox/claude-policy /opt/intentic-claude-policy
 COPY _sandbox/sandbox/claude-policy/managed-settings.json /etc/claude-code/managed-settings.json
 # The sandbox daemon.
 COPY --from=trees sandbox /opt/sandbox
-# netd the entrypoint execs: every port, the ingress tunnel, and the daemon's supervision (_sandbox/netd). Built
-# on this image's Debian release by build-netd.sh, so it links against the glibc this layer carries.
+# netd the entrypoint execs: every port, the ingress tunnel, and the daemon's supervision (_sandbox/netd), built by
+# build-netd.sh.
 COPY --from=trees netd /opt/sandbox/netd
 # The editor's own copy, which the daemon serves at /editor/ when the platform cannot serve the app (EDITOR_COPY_DIR
 # below; src/system/editor-copy/editor-copy.ts), so a sandbox's own address still opens an editor while app.intentic.dev is down.

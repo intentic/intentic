@@ -29,7 +29,7 @@ const VITALS_URL: &str = concat!(daemon_origin!(), "/system/vitals");
 /// tini under `--init` locally, netd itself on a hosted machine, Fly's init on Fly).
 pub const CRASH_LOOP_RESTARTS: u32 = 3;
 
-/// The line netd logs each time it restarts a daemon that crashed (_sandbox/netd/crates/netd/src/supervise.rs, held to
+/// The line netd logs each time it restarts a daemon that crashed (_sandbox/netd/crates/netd/src/supervise.blood, held to
 /// it by a test below).
 const NETD_RESTARTING: &str = "the daemon crashed; restarting it";
 
@@ -491,7 +491,7 @@ mod tests {
 
     /// netd's own source, for the one line of its log this binary reads.
     const NETD_SUPERVISE: &str =
-        include_str!("../../../_sandbox/netd/crates/netd/src/supervise.rs");
+        include_str!("../../../_sandbox/netd/crates/netd/src/supervise.blood");
 
     #[test]
     fn the_restart_line_read_is_the_one_netd_logs() {

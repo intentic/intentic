@@ -1,0 +1,161 @@
+/// netd's own log: a line per event on stderr, `2026-12-23T04:30:56.756185Z  WARN what happened name=value`, as the Rust crate `tracing` writes one.
+/// `NETD_LOG` says how much of it.
+namespace netd.log
+
+/// What netd's events are filed under.
+priv const NAME: str = "intentic_netd"
+
+/// How much of the log is written: `info`, `off`, `warn,intentic_netd=debug`. The longest target that begins netd's own decides,
+/// and a filter that names only others silences it. A module of netd's (`intentic_netd::feed`) counts for all of netd.
+pub struct Filter {
+    priv rules: Vec<Rule>
+}
+
+priv struct Rule {
+    target: str
+    /// How chatty an event may be: 0 for nothing, 1 for errors alone, up to 5 for everything.
+    most: u8
+}
+
+/// `None` for text that is no filter.
+pub fn Filter.parse(text: str) -> Option<Filter> {
+    let rules: Vec<Rule> = []
+    for part in text.split(",") {
+        if part.is_empty() { continue }
+        // A rule about spans, of which netd has none.
+        if part.contains("[") {
+            if part.contains("]") { continue }
+            return .None
+        }
+        if (try part.split_once("=")).ok() is .Some(rule) {
+            let .Some(most) = chattiness(rule.after) else { return .None }
+            rules.push(Rule { target: whole(rule.before), most })
+        } else if chattiness(part) is .Some(most) {
+            rules.push(Rule { target: "", most })
+        } else {
+            rules.push(Rule { target: whole(part), most: 5 })
+        }
+    }
+    .Some(Filter { rules })
+}
+
+priv fn whole(target: str) -> str {
+    if (try target.split_once("::")).ok() is .Some(path) { path.before } else { target.clone() }
+}
+
+/// What `NETD_LOG` asks for, `info` when it is absent or means nothing.
+pub fn Filter.of_environment() -> Filter needs { std.sys.Env } {
+    if std.sys.Env.var("NETD_LOG") is .Some(text) {
+        if Filter.parse(text) is .Some(filter) { return filter.clone() }
+    }
+    Filter { rules: [Rule { target: "", most: 3 }] }
+}
+
+pub fn Filter.allows(f: Filter, level: std.log.Level) -> bool {
+    let best: Option<u64> = .None
+    let most: u8 = 0
+    for rule in f.rules {
+        if !NAME.starts_with(rule.target) { continue }
+        if best is .Some(length) && rule.target.len() < length { continue }
+        best = .Some(rule.target.len())
+        most = rule.most
+    }
+    rank(level) <= most
+}
+
+priv fn chattiness(name: str) -> Option<u8> {
+    match std.text.ascii_lower_str(name) {
+        "off" | "0" => .Some(0),
+        "error" | "1" => .Some(1),
+        "warn" | "2" => .Some(2),
+        "info" | "3" => .Some(3),
+        "debug" | "4" => .Some(4),
+        "trace" | "5" => .Some(5),
+        _ => .None,
+    }
+}
+
+priv fn rank(level: std.log.Level) -> u8 {
+    match level { .Error => 1, .Warn => 2, .Info => 3, .Debug => 4, .Trace => 5 }
+}
+
+/// Writes to stderr, in colour unless `NO_COLOR` is set. Nothing here is a terminal's: a log collector reads it.
+pub layer Stderr(move filter: Filter, colour: bool): std.Log needs { std.sys.Stdio, std.sys.Clock } {
+    fn enabled(level: std.log.Level, _target: str) -> bool { filter.allows(level) }
+    fn emit(level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        if !filter.allows(level) { return }
+        // A log nobody can take any more is no reason to stop.
+        let _ = try std.sys.Stdio.write_err_bytes(line(std.sys.Clock.wall(), level, msg, fields, colour))
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}
+
+priv const DIM: str = "\x1b[2m"
+priv const ITALIC: str = "\x1b[3m"
+priv const PLAIN: str = "\x1b[0m"
+
+/// One line of the log.
+fn line(at: std.time.Timestamp, level: std.log.Level, message: str, fields: [std.log.Field], colour: bool) -> str {
+    let (name, paint): (str, str) = match level {
+        .Error => ("ERROR", "\x1b[31m"),
+        .Warn => (" WARN", "\x1b[33m"),
+        .Info => (" INFO", "\x1b[32m"),
+        .Debug => ("DEBUG", "\x1b[34m"),
+        .Trace => ("TRACE", "\x1b[35m"),
+    }
+    let out: str = if colour { "$DIM${stamp(at)}$PLAIN $paint$name$PLAIN " } else { "${stamp(at)} $name " }
+    push_safe(mut out, message)
+    for field in fields {
+        let value: str = match field {
+            .Str(_, text) => text.to_owned(),
+            .Int(_, number) => "$number",
+            .Uint(_, number) => "$number",
+            .Float(_, number) => "$number",
+            .Bool(_, truth) => if truth { "true" } else { "false" },
+        }
+        out.push(if colour { " $ITALIC${field.key()}$PLAIN$DIM=$PLAIN" } else { " ${field.key()}=" })
+        push_safe(mut out, value)
+    }
+    out.push("\n")
+    out
+}
+
+/// A name or a path may hold anything. One that could move a terminal's cursor or start a line of its own is spelt out.
+priv fn push_safe(mut out: str, text: str) {
+    if !needs_care(text) {
+        out.push(text)
+        return
+    }
+    for c in text.chars() {
+        let code: u32 = c
+        match code {
+            10 => out.push("\\n"),
+            13 => out.push("\\r"),
+            _ => if (code < 32 && code != 9) || code == 127 {
+                out.push("\\x")
+                out.push_hex_u64(code.to_u64(), 2)
+            } else if code >= 128 && code < 160 {
+                out.push("\\u{")
+                out.push_hex_u64(code.to_u64(), 2)
+                out.push("}")
+            } else {
+                out.push_scalar(code)
+            },
+        }
+    }
+}
+
+priv fn needs_care(text: str) -> bool {
+    for i in 0..text.len() {
+        let byte: u8 = text.byte(i)
+        if (byte < 32 && byte != 9) || byte == 127 || byte == 0xc2 { return true }
+    }
+    false
+}
+
+/// `2026-12-23T04:30:56.756185Z`
+pub fn stamp(at: std.time.Timestamp) -> str {
+    let utc: std.time.DateTime = std.time.utc(at)
+    "${std.time.format_civil(utc, "%FT%T")}.${netd.names.padded(utc.time.nano.to_u64() / 1000, 6)}Z"
+}

@@ -1,0 +1,14 @@
+namespace ic.engine.moves
+
+test "a sandbox arrives without a probation and with the key it had" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("IC_PROBATION_SECONDS", "600")
+        let vars = arriving(.Some("/keys/a.key"))?
+        assert vars.get("IC_PROBATION_SECONDS") == .Some("0")
+        assert vars.get(ic.sandbox.at_rest.HOST_FILE_ENV) == .Some("/keys/a.key")
+        assert arriving(.None)?.get(ic.sandbox.at_rest.HOST_FILE_ENV) is .None
+        // One that the operator named for this run stands.
+        std.sys.Env.Test.set(ic.sandbox.at_rest.HOST_FILE_ENV, "/mine.key")
+        assert arriving(.Some("/keys/a.key"))?.get(ic.sandbox.at_rest.HOST_FILE_ENV) == .Some("/mine.key")
+    }
+}

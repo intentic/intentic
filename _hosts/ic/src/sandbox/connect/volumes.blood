@@ -1,0 +1,24 @@
+/// The volumes of a new sandbox, and taking them away again when it never started.
+namespace ic.sandbox.connect
+
+/// The volumes the run contract mounts, made with ic's labels where they do not exist yet; returns the ones made now.
+pub fn make_volumes(slug: str) -> Vec<str> needs { ic.docker.Cli, std.sys.Fs } {
+    let made: Vec<str> = []
+    for (name, kind) in [
+        ("intentic-workspace-$slug", ic.sandbox.labels.Kind.VolumeWorkspace),
+        ("intentic-history-$slug", ic.sandbox.labels.Kind.VolumeHistory),
+        ("intentic-docker-$slug", ic.sandbox.labels.Kind.VolumeDocker),
+    ] {
+        if ic.sandbox.labels.create_volume(name, slug, kind) { made.push(name.clone()) }
+    }
+    made
+}
+
+/// Removes the volumes this run made, after a launch that never started: they hold nothing yet. Says which could not
+/// go, as the tail of the failure message.
+pub fn remove_made(made: [str]) -> str needs { ic.docker.Cli } {
+    let left = [volume.clone() for volume in made if !ic.docker.ok(["volume", "rm", "$volume"])]
+    if left.len() == 0 { return "" }
+    let names = std.text.join(left, ", ")
+    "\n       These empty volumes this setup made could not be removed: $names (docker volume rm <name>)."
+}

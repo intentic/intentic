@@ -1,0 +1,40 @@
+namespace launcher
+
+/// Why these words are refused as a Ctrl-Break, or "" when they ask for one.
+priv fn refused_break(parts: [str]) -> str {
+    try {
+        let _ = BreakAsk.parse(words(parts))?
+        ""
+    } catch {
+        Refused { why } => why
+    }
+}
+
+test "takes a pid, and who must not hear it" {
+    assert asks_for_break(words(["--ctrl-break", "4120"]))
+    assert !asks_for_break(words(["--log", "x", "--", "agent"]))
+    assert !asks_for_break([])
+    assert BreakAsk.parse(words(["--ctrl-break", "4120"]))? == BreakAsk { pid: 4120, except: .None }
+    assert BreakAsk.parse(words(["--ctrl-break", "4120", "--except", "88"]))? == BreakAsk { pid: 4120, except: .Some(88) }
+}
+
+test "refuses what is not one pid" {
+    let not_a_pid = "a process id is a whole number above zero. $BREAK_USAGE"
+    assert refused_break(["--ctrl-break"]) == BREAK_USAGE
+    assert refused_break(["--ctrl-break", "0"]) == not_a_pid
+    assert refused_break(["--ctrl-break", "-3"]) == not_a_pid
+    assert refused_break(["--ctrl-break", "notepad"]) == not_a_pid
+    assert refused_break(["--ctrl-break", "4294967296"]) == not_a_pid
+    assert refused_break(["--ctrl-break", "1", "2"]) == BREAK_USAGE
+    assert refused_break(["--ctrl-break", "1", "--except"]) == BREAK_USAGE
+    assert refused_break(["--ctrl-break", "1", "--besides", "2"]) == BREAK_USAGE
+    assert refused_break(["--ctrl-break", "1", "--except", "x"]) == not_a_pid
+}
+
+// The input-method windows every windowed thread gets would otherwise read as "it has a window, WM_CLOSE asks it".
+test "does not count input-method windows" {
+    assert !counts_as_its_window("IME")
+    assert !counts_as_its_window("MSCTFIME UI")
+    assert counts_as_its_window("ConsoleWindowClass")
+    assert counts_as_its_window("GameServerHiddenWindow")
+}

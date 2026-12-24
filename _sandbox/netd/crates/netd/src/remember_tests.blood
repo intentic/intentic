@@ -1,0 +1,66 @@
+namespace netd.remember
+
+priv fn listen(port: u16) -> netd_wire.ListenConfig fails { jsonx.Bad } {
+    jsonx.decode<netd_wire.ListenConfig>("{\"daemon\":{\"host\":\"0.0.0.0\",\"port\":$port},\"frameAncestors\":[],\"previewProbePath\":\"/__probe\"}")?
+}
+
+priv fn mode_of(path: str) -> u16 needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat(path)?.mode & 0o777 }
+
+test "what node said is what the next netd starts with" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let run: str = netd.testing.scratch("remember-round-trip")
+        let memory: Memory = open(run)
+        assert memory.held() == Remembered {}
+        let tunnel: netd_wire.TunnelConfig = netd_wire.TunnelConfig { url: "wss://ingress.example/tunnel", grant: "grant-1", bulk: ["PUT /files"] }
+        let certificate: netd_wire.Certificate = netd_wire.Certificate { certificate: "a chain", private_key: "a key" }
+        memory.listen(listen(8787)?)
+        memory.certificate(.Some(certificate.clone()))
+        memory.tunnel(.Some(tunnel.clone()))
+        assert open(run).held() == Remembered { listen: .Some(listen(8787)?), certificate: .Some(certificate), tunnel: .Some(tunnel) }
+        // Node saying there is no tunnel (loopback only) is remembered too.
+        memory.tunnel(.None)
+        assert open(run).held().tunnel is .None
+        std.sys.Fs.remove_tree(run)?
+    }
+}
+
+test "the file is root's alone and never read half written" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let run: str = netd.testing.scratch("remember-mode")
+        let memory: Memory = open(run)
+        memory.listen(listen(8787)?)
+        assert mode_of("$run/$FILE")? == 0o600
+        assert !std.sys.Fs.exists("$run/$FILE.partial")?
+        std.sys.Fs.remove_tree(run)?
+        // A directory that is gone is no reason to stop, and what was said holds for this netd.
+        memory.listen(listen(8788)?)
+        assert memory.held().listen is .Some(held) && held.daemon.port == 8788
+    }
+}
+
+test "a file netd cannot read is no memory" {
+    provide { std.sys.Host } {
+        let run: str = netd.testing.scratch("remember-garbage")
+        for text in ["{not json", "{\"listen\":{\"daemon\":7}}", "", "[]"] {
+            netd.files.put("$run/$FILE", text)?
+            assert open(run).held() == Remembered {}
+        }
+        std.sys.Fs.remove_tree(run)?
+    }
+}
+
+test "the same config again is not written again" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let run: str = netd.testing.scratch("remember-unchanged")
+        let memory: Memory = open(run)
+        memory.listen(listen(8787)?)
+        std.sys.Fs.remove("$run/$FILE")?
+        memory.listen(listen(8787)?)
+        memory.tunnel(.None)
+        memory.certificate(.None)
+        assert !std.sys.Fs.exists("$run/$FILE")?
+        memory.listen(listen(8788)?)
+        assert open(run).held().listen is .Some(held) && held.daemon.port == 8788
+        std.sys.Fs.remove_tree(run)?
+    }
+}

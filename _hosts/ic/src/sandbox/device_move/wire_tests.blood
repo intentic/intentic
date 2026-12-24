@@ -1,0 +1,443 @@
+namespace ic.sandbox.device_move.wire
+
+/// One handshake in memory, step by step, so a test can change a hello in flight.
+linear struct Run {
+    source: pq_suite.hkem.KeyPair
+    target: pq_suite.hkem.KeyPair
+    opening: Opening
+}
+
+fn Run.wipe(move run: Run) {
+    let Run { source, target, opening } = move run
+    source.wipe()
+    target.wipe()
+    opening.wipe()
+}
+
+fn run(id: str) -> Run needs { awslc.Native } fails { ic.Fail } {
+    let target = make_keys()?
+    errdefer target.wipe()
+    let source = make_keys()?
+    errdefer source.wipe()
+    let opening = open(source, public_half(target), id)?
+    Run { source, target, opening }
+}
+
+/// What was written to a connection in memory.
+fn Connection.written(c: Connection) -> Vec<u8> { std.bytes.Bytes.view_of(c.sent).to_vec() }
+
+/// A public key nobody here has the other half of.
+fn stranger() -> pq_suite.hkem.PublicKey needs { awslc.Native } fails { ic.Fail } {
+    let keys = make_keys()?
+    defer keys.wipe()
+    public_half(keys)
+}
+
+fn read(bytes: [u8], me: Role, id: str) -> Hello
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let from = Connection.in_memory(bytes)
+    defer from.close()
+    greeting(mut from, me, id)?
+}
+
+/// The one record in `bytes`, as this side of the move reads it.
+fn next_of(mut session: Session, bytes: [u8]) -> Record
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let from = Connection.in_memory(bytes)
+    defer from.close()
+    session.receive.next(mut from)?
+}
+
+fn record(kind: Kind, text: str) -> Record { Record { kind, payload: std.bytes.of_str(text).clone() } }
+
+const NOT_IT: str = "not the one this move was set up with"
+
+test "a handshake agrees both directions from both encapsulations" {
+    provide { std.sys.Host, awslc.Native } {
+        let r = run("m1")?
+        defer r.wipe()
+        let said = r.opening.hello.clone()
+        // The source's hello: magic, role, its key, its encapsulation to the target, the move id.
+        assert said.len() == 8 + 1 + KEY_BYTES + ENC_BYTES + 1 + 2
+        assert said[..9] == std.bytes.of_str("ICMOVE2\nS")
+        let Answered { hello: back, session: receiving } =
+            answer(r.target, read(said, .Target, "m1")?, public_half(r.source), "m1")?
+        defer receiving.wipe()
+        let sending = r.opening.finish(r.source, read(back, .Source, "m1")?)?
+        defer sending.wipe()
+        assert back[..9] == std.bytes.of_str("ICMOVE2\nT")
+        let manifest = sending.send.seal(.Manifest, "{}")?
+        assert next_of(mut receiving, manifest)? == record(.Manifest, "{}")
+        let ack = receiving.send.seal(.Ack, "ready")?
+        assert next_of(mut sending, ack)? == record(.Ack, "ready")
+    }
+}
+
+test "one hello over two connections agrees on each by itself" {
+    provide { std.sys.Host, awslc.Native } {
+        let r = run("m1")?
+        defer r.wipe()
+        let said = r.opening.hello.clone()
+        let Answered { hello: one, session: first } =
+            answer(r.target, read(said, .Target, "m1")?, public_half(r.source), "m1")?
+        defer first.wipe()
+        let Answered { hello: other, session: second } =
+            answer(r.target, read(said, .Target, "m1")?, public_half(r.source), "m1")?
+        defer second.wipe()
+        let sending = r.opening.finish(r.source, read(other, .Source, "m1")?)?
+        defer sending.wipe()
+        let manifest = sending.send.seal(.Manifest, "{}")?
+        // What is sealed for one of them opens on that one alone.
+        assert (try next_of(mut first, manifest)).is_err()
+        assert next_of(mut second, manifest)? == record(.Manifest, "{}")
+        assert one != other
+    }
+}
+
+test "a hello is known at its first bytes and read once it is whole" {
+    provide { std.sys.Host, awslc.Native } {
+        let r = run("move-1")?
+        defer r.wipe()
+        let said = r.opening.hello.clone()
+        for n in [0u64, 1, 7, 8, 9, 10, 9 + KEY_BYTES + ENC_BYTES, said.len() - 1] {
+            assert greeted(said[..n], .Target, "move-1")? is .None
+        }
+        said.push_str("more")
+        let whole = greeted(said, .Target, "move-1")?.get()?
+        assert whole.used == said.len() - 4
+        assert whole.hello.public.to_bytes() == public_half(r.source).to_bytes()
+        // Whatever else knocks is told from a move at once, and so is the wrong side of one.
+        for stranger in ["G", "GET / HTTP/1.1", "ICMOVE2\nT", "ICMOVE2 ", "ICMOVE1\nS", "\0"] {
+            assert (try greeted(std.bytes.of_str(stranger), .Target, "move-1")).is_err()
+        }
+        assert (try greeted(said, .Target, "move-2")).is_err()
+        assert MAX_HELLO >= whole.used
+    }
+}
+
+test "a hello naming any key but the one handed over is refused on both sides" {
+    provide { std.sys.Host, awslc.Native } {
+        // The target was handed another source key than the one that greets it.
+        let another = stranger()?
+        let r = run("m1")?
+        defer r.wipe()
+        assert refusal(try answered(r.target, r.opening.hello, another)).contains(NOT_IT)
+        // The source hears back from a target whose key is not the one it encapsulated to.
+        assert refusal(try finished(r, another)).contains(NOT_IT)
+    }
+}
+
+/// What a step was refused with, or nothing when it was not.
+fn refusal(done: std.Result<(), ic.Fail>) -> str { match done { .Ok(_) => "", .Err(e) => e.said.clone() } }
+
+fn answered(target: pq_suite.hkem.KeyPair, said: [u8], source: pq_suite.hkem.PublicKey)
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let Answered { session, .. } = answer(target, read(said, .Target, "m1")?, source, "m1")?
+    session.wipe()
+}
+
+/// Ends the source's half with a hello from `named`, that carries an encapsulation to the source's own key.
+fn finished(r: Run, named: pq_suite.hkem.PublicKey)
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let heard: Option<Hello> = try {
+        let (enc, key) = pq_suite.hkem.encapsulate(public_half(r.source), "anything", INFO_TO_SOURCE)?
+        key.wipe()
+        read(hello(.Target, "m1", named, enc), .Source, "m1")?
+    }
+    let .Some(theirs) = heard else { fail ic.Fail { said: "no hello" } }
+    let session = r.opening.finish(r.source, theirs)?
+    session.wipe()
+}
+
+test "an impostor replaying the right key derives nothing" {
+    provide { std.sys.Host, awslc.Native } {
+        // A stranger that knows the source's public key (it is no secret) greets with it, encapsulating to the target
+        // as the source would: without the source's private key it cannot open the target's encapsulation back, so its
+        // keys differ, and the target's first record does not open for it, nor does its manifest for the target.
+        let source_key = stranger()?
+        let target = make_keys()?
+        defer target.wipe()
+        let own = make_keys()?
+        defer own.wipe()
+        let bound = context("m1", target.public_key(), source_key)
+        let (enc, to_target) = pq_suite.hkem.encapsulate(target.public_key(), bound, INFO_TO_TARGET)?
+        defer to_target.wipe()
+        let forged = hello(.Source, "m1", source_key, enc)
+        let Answered { hello: back, session: receiving } =
+            answer(target, read(forged, .Target, "m1")?, source_key, "m1")?
+        defer receiving.wipe()
+        // Its best guess at the other key: opening the target's encapsulation with its own keys.
+        let guess = own.decapsulate(read(back, .Source, "m1")?.enc, bound, INFO_TO_SOURCE)?
+        defer guess.wipe()
+        let forging = session(.Source, to_target.expose_bytes(), guess.expose_bytes(), bound)?
+        defer forging.wipe()
+        let ack = receiving.send.seal(.Ack, "ready")?
+        assert (try next_of(mut forging, ack)).is_err()
+        let manifest = forging.send.seal(.Manifest, "{}")?
+        assert (try next_of(mut receiving, manifest)).is_err()
+    }
+}
+
+test "a tampered encapsulation agrees on nothing" {
+    provide { std.sys.Host, awslc.Native } {
+        // Any changed byte of either half of the source's encapsulation, X25519's or ML-KEM's: the target either
+        // refuses it outright (a low-order point) or derives other keys, and the first record fails.
+        for at in [0u64, 31, 32 + 100, ENC_BYTES - 1] { assert !agrees_after_a_change(true, at)? }
+        // And the target's encapsulation back to the source.
+        for at in [0u64, 31, 500, ENC_BYTES - 1] { assert !agrees_after_a_change(false, at)? }
+    }
+}
+
+/// Whether a move still works when byte `at` of the encapsulation in the source's hello, or in the target's, was
+/// changed on the way.
+fn agrees_after_a_change(in_the_sources: bool, at: u64) -> bool
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let r = run("m1")?
+    defer r.wipe()
+    let said = r.opening.hello.clone()
+    if in_the_sources { said[9 + KEY_BYTES + at] ^= 1 }
+    let first = try { answer(r.target, read(said, .Target, "m1")?, public_half(r.source), "m1")? }
+    let .Ok(replied) = move first else { return false }
+    let Answered { hello: back, session: receiving } = move replied
+    defer receiving.wipe()
+    if !in_the_sources { back[9 + KEY_BYTES + at] ^= 1 }
+    let .Ok(theirs) = try read(back, .Source, "m1") else { return false }
+    let .Ok(sending) = try r.opening.finish(r.source, theirs) else { return false }
+    defer sending.wipe()
+    let ack = receiving.send.seal(.Ack, "ready")?
+    let manifest = sending.send.seal(.Manifest, "{}")?
+    (try next_of(mut sending, ack)).is_ok() || (try next_of(mut receiving, manifest)).is_ok()
+}
+
+test "hellos name role move and key" {
+    provide { std.sys.Host, awslc.Native } {
+        let r = run("move-1")?
+        defer r.wipe()
+        let said = r.opening.hello.clone()
+        assert read(said, .Target, "move-1")?.public.to_bytes() == public_half(r.source).to_bytes()
+        assert (try read(said, .Source, "move-1")).is_err()
+        // The same keys and hellos read for another move are refused before any agreement.
+        assert (try read(said, .Target, "move-2")).is_err()
+        for short in [0u64, 8, 9, 10, said.len() - 1] {
+            assert (try read(said[..short], .Target, "move-1")).is_err()
+        }
+        let probe = "GET / HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\n\r\n"
+        assert (try read(std.bytes.of_str(probe), .Target, "m")).err().get()?.said.contains("not an ic")
+        let old = "ICMOVE1\nS000000000000000000000000000000000"
+        assert (try read(std.bytes.of_str(old), .Target, "m")).err().get()?.said.contains("too old")
+    }
+}
+
+/// A source on a thread of its own: `said` gets its public key, and its answer is how the move went for it.
+priv fn as_source(port: u16, target: str, said: std.sync.Channel<str>) -> str
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll }
+{
+    match (try sent_to(port, target, said)) { .Ok(heard) => heard, .Err(e) => "refused: ${e.said}" }
+}
+
+priv fn dialled(port: u16) -> Connection needs { std.sys.Net, std.sys.Poll } fails { ic.Fail } {
+    let connected: Option<Connection> = try {
+        Connection.over(
+            std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?,
+            std.time.seconds(30),
+            std.time.seconds(20),
+        )?
+    }
+    let .Some(stream) = move connected else { fail ic.Fail { said: "no connection" } }
+    stream
+}
+
+priv fn sent_to(port: u16, target: str, said: std.sync.Channel<str>) -> str
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let .Some(wanted) = decode_key(target) else { fail ic.Fail { said: "no key" } }
+    let keys = make_keys()?
+    defer keys.wipe()
+    let _ = said.send(encode_key(keys.public_key()))
+    // Somebody else knocks first.
+    if (try dialled(port)) is .Ok(probe) {
+        let _ = try probe.put(std.bytes.of_str("GET / HTTP/1.1\r\n\r\n"))
+        probe.close()
+    }
+    let stream = dialled(port)?
+    defer stream.close()
+    let session = source_handshake(mut stream, keys, "m", wanted)?
+    defer session.wipe()
+    let first = session.receive.next(mut stream)?
+    session.send.send(mut stream, .Manifest, "{}")?
+    "${first.kind.byte()} ${first.payload.len()}"
+}
+
+/// The first connection that greets as a source does. Anything on the machine may try a port that has just opened, and
+/// is no part of the test.
+priv fn first_greeting(listener: std.os.Fd) -> (Connection, Hello)
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    for _ in 0..8 {
+        let connected: Option<Connection> = try {
+            Connection.over(std.sys.Net.accept(listener)?, std.time.seconds(10), std.time.seconds(20))?
+        }
+        let .Some(stream) = move connected else { fail ic.Fail { said: "no connection" } }
+        match (try greeting(mut stream, .Target, "m")) {
+            .Ok(opening) => return (move stream, opening),
+            .Err(_) => stream.close(),
+        }
+    }
+    fail ic.Fail { said: "only strangers came" }
+}
+
+/// The target's half over a real connection. `another` hands it a source key that is not the one that greets it.
+fn as_target(listener: std.os.Fd, keys: pq_suite.hkem.KeyPair, said: std.sync.Channel<str>, another: bool) -> Record
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let (stream, opening) = first_greeting(listener)?
+    defer stream.close()
+    let .Some(source) = decode_key((try said.recv()).ok() ?? "") else { fail ic.Fail { said: "no key" } }
+    if another { source = stranger()? }
+    let session = target_handshake(mut stream, keys, "m", opening, source)?
+    defer session.wipe()
+    session.send.send(mut stream, .Ack, "ready")?
+    session.receive.next(mut stream)?
+}
+
+/// A move over this machine's loopback: what the target read, or was refused with, and what the source says.
+fn over_a_socket(another: bool) -> (std.Result<Record, ic.Fail>, str) needs {
+    awslc.Native,
+    std.sys.Clock,
+    std.sys.Net,
+    std.sys.Poll,
+    std.tasks.Tasks,
+} fails { ic.Fail, std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    let keys = make_keys()?
+    defer keys.wipe()
+    let key = encode_key(keys.public_key())
+    let said = std.sync.Channel.unbounded<str>()
+    defer said.release()
+    let theirs = ""
+    let ours: std.Result<Record, ic.Fail> = .Err(ic.Fail { said: "" })
+    scope {
+        let source = fork { as_source(port, key, said) }
+        ours = try as_target(listener, keys, said, another)
+        theirs = std.tasks.Task.join_ok(move source)
+    }
+    (ours, theirs)
+}
+
+test "a handshake over a socket agrees" {
+    provide { std.sys.Host, awslc.Native, std.tasks.PoolTasks } {
+        let (ours, theirs) = over_a_socket(false)?
+        assert ours == .Ok(record(.Manifest, "{}"))
+        assert theirs == "7 5"
+    }
+}
+
+test "a handshake with the wrong expected key sends nothing sealed" {
+    provide { std.sys.Host, awslc.Native, std.tasks.PoolTasks } {
+        let (ours, theirs) = over_a_socket(true)?
+        assert ours.err().get()?.said.contains(NOT_IT)
+        // The target sends nothing back, so the source hears the connection close instead of a hello.
+        assert theirs.starts_with("refused: the other computer sent no greeting (")
+    }
+}
+
+/// One in 64 would: 200 keys without a dash in front are chance once in 23.
+test "no key looks like a flag" {
+    provide { awslc.Native } {
+        for _ in 0..200 {
+            let keys = make_keys()?
+            let text = encode_key(keys.public_key())
+            keys.wipe()
+            assert !text.starts_with("-")
+        }
+    }
+}
+
+test "keys travel as base64url" {
+    provide { awslc.Native } {
+        let key = stranger()?
+        let text = encode_key(key)
+        assert text.len() == 2134
+        for sign in ["=", "+", "/"] { assert !text.contains(sign) }
+        assert decode_key(text).get()?.to_bytes() == key.to_bytes()
+        assert decode_key(" $text\n").get()?.to_bytes() == key.to_bytes()
+        // A 32-byte X25519 key, what an ic from before ICMOVE2 hands over, is no move key, and is told apart.
+        assert is_classical_key(text[..43])
+        for other in ["abc", "!", ""] { assert !is_classical_key(other) }
+        assert !is_classical_key(text)
+        for none in ["abc", "", "${text[..43]}", "${text}AA", "$text$text$text", "é$text"] {
+            assert decode_key(none) is .None
+        }
+    }
+}
+
+priv fn send_hello(mut stream: Connection, hello: [u8])
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    try { stream.put(hello)? } catch {
+        Broken { why } => fail ic.Fail { said: "could not greet the other computer ($why)." },
+    }
+}
+
+/// The source's handshake over `stream`: its hello out, the target's in, checked against `target` (the key the daemon
+/// handed over). Nothing sealed has gone either way when it fails.
+fn source_handshake(
+    mut stream: Connection,
+    keys: pq_suite.hkem.KeyPair,
+    move_id: str,
+    target: pq_suite.hkem.PublicKey,
+) -> Session needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail } {
+    let opening = open(keys, target, move_id)?
+    defer opening.wipe()
+    send_hello(mut stream, opening.hello)?
+    let answer = greeting(mut stream, .Source, move_id)?
+    opening.finish(keys, answer)?
+}
+
+/// The rest of the target's handshake over `stream`, once [[greeting]] has read the source's hello and the caller has
+/// the source's key from the daemon (asked for only then): this side's hello out. A stranger is sent nothing at all.
+fn target_handshake(
+    mut stream: Connection,
+    keys: pq_suite.hkem.KeyPair,
+    move_id: str,
+    opening: Hello,
+    source: pq_suite.hkem.PublicKey,
+) -> Session needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail } {
+    let Answered { hello, session } = answer(keys, opening, source, move_id)?
+    if (try send_hello(mut stream, hello)) is .Err(stop) { session.wipe(); fail stop.clone() }
+    session
+}
+
+/// Both ends of one move that was agreed on, without the handshake.
+pub linear struct Pair {
+    source: Session
+    target: Session
+}
+
+pub fn Pair.parts(move pair: Pair) -> (Session, Session) {
+    let Pair { source, target } = move pair
+    (source, target)
+}
+
+pub fn agreed_pair(move_id: str) -> Pair needs { awslc.Native } fails { ic.Fail } {
+    let to_target: [u8; 32] = [0; 32]
+    let to_source: [u8; 32] = [0; 32]
+    try {
+        awslc.random_into(mut to_target)?
+        awslc.random_into(mut to_source)?
+    } catch { awslc.Refused { .. } => fail no_keys() }
+    let bound = std.bytes.of_str(move_id)
+    let source = session(.Source, to_target, to_source, bound)?
+    let .Ok(target) = try session(.Target, to_target, to_source, bound) else {
+        source.wipe()
+        fail no_keys()
+    }
+    Pair { source, target }
+}

@@ -1,0 +1,309 @@
+/// A SANDBOX'S EGRESS POLICY, read the way the sandbox contract writes it
+/// (_shared/sandbox-contract/src/schemas/egress.ts): strictly, a field ic does not know refused rather than dropped,
+/// and spelled back in the contract's one canonical form, so the revision ic reports is the same for every way of
+/// writing the same policy.
+namespace ic.sandbox.egress.policy
+
+/// The contract's `EgressProfileSchema`, tightest last.
+@derive(Copy, Eq, Ord, Show)
+pub enum Profile { Open, InternetOnly }
+
+pub fn Profile.word(p: Profile) -> str { if p is .Open { "open" } else { "internet-only" } }
+
+pub fn Profile.from_word(word: str) -> Option<Profile> {
+    match word {
+        "open" => .Some(.Open),
+        "internet-only" => .Some(.InternetOnly),
+        _ => .None,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Protocol { Tcp, Udp }
+
+pub fn Protocol.word(p: Protocol) -> str { if p is .Tcp { "tcp" } else { "udp" } }
+
+/// One port, or an inclusive range `from-to` (from < to).
+@derive(Copy, Eq, Show)
+pub enum Port {
+    One { port: u16 },
+    Range { from: u16, to: u16 },
+}
+
+priv fn Port.start(p: Port) -> u16 { match p { .One { port } => port, .Range { from, .. } => from } }
+
+/// `80` or `8000-8100`: how nftables spells it, and what the contract orders and tells ports apart by.
+pub fn Port.text(p: Port) -> str { match p { .One { port } => "$port", .Range { from, to } => "$from-$to" } }
+
+/// The contract's spelling: a number, or the string `from-to`.
+priv fn Port.json(p: Port) -> str { if p is .One { port } { "$port" } else { jsonx.encode(p.text()) } }
+
+/// What a destination is (`egressDestinationKind`).
+@derive(Copy, Eq, Show)
+pub enum Kind { V4, V6, Host, Name }
+
+/// One way through `internet-only` (`EgressAllowSchema`).
+@derive(Eq, Show)
+pub struct Allow {
+    to: str
+    ports: Option<Vec<Port>> = .None
+    protocol: Option<Protocol> = .None
+    note: Option<str> = .None
+    from: Option<str> = .None
+}
+
+/// A sandbox's whole policy (`EgressPolicySchema`). The one it starts as is `OPEN_EGRESS`: what a sandbox ic holds
+/// nothing for is read as.
+@derive(Eq, Show)
+pub struct Policy {
+    profile: Profile = .Open
+    allow: Vec<Allow> = []
+}
+
+/// The contract's `EGRESS_HOST`.
+pub const HOST: str = "host"
+/// The contract's `EGRESS_NO_REVISION`.
+pub const NO_REVISION: str = "none"
+
+/// A decimal number of at most three digits and no leading zero, up to `most`: an octet and a prefix length, as zod's
+/// `z.ipv4()` takes them.
+priv fn is_number_to(text: str, most: u64) -> bool {
+    let .Some(number) = digits(text, 3) else { return false }
+    number <= most && (text.len() == 1 || !text.starts_with("0"))
+}
+
+/// The number that one to `most` digits spell; `.None` for anything else.
+priv fn digits(text: str, most: u64) -> Option<u64> {
+    let whole = text.len() > 0 && text.len() <= most && std.bytes.of_str(text).all({ b => std.text.is_ascii_digit(b) })
+    if whole { ic.util.number(text) } else { .None }
+}
+
+priv fn is_ipv4(text: str) -> bool {
+    let parts = 0u64
+    for part in text.split(".") {
+        if !is_number_to(part, 255) { return false }
+        parts += 1
+    }
+    parts == 4
+}
+
+priv fn is_ipv6(text: str) -> bool {
+    text.contains(":") && !text.contains("%") && (try std.sys.IpAddr.parse(text)).is_ok()
+}
+
+/// A hostname as the contract's HOSTNAME pattern takes it: dot-separated labels of letters, digits and hyphens, none
+/// starting or ending with a hyphen, at most 253 characters, an optional trailing dot.
+priv fn is_hostname(text: str) -> bool {
+    if text.len() == 0 || text.len() > 253 { return false }
+    let end = if text.ends_with(".") { text.len() - 1 } else { text.len() }
+    let body = text[..end].clone()
+    for label in body.split(".") {
+        let held = label.len() > 0 && label.len() <= 63 && !label.starts_with("-") && !label.ends_with("-")
+        if !held || !std.bytes.of_str(label).all({ b => std.text.is_ascii_alnum(b) || b == '-' }) { return false }
+    }
+    true
+}
+
+/// `egressDestinationKind`: which kind a destination is, or none when it is none.
+pub fn destination_kind(value: str) -> Option<Kind> {
+    if value == HOST { return .Some(.Host) }
+    let slash = value.find("/") ?? value.len()
+    let address = value[..slash]
+    let prefix: Option<str> = if slash < value.len() { .Some(value[slash + 1..].clone()) } else { .None }
+    if is_ipv4(address) && (prefix is .None || is_number_to(prefix ?? "", 32)) { return .Some(.V4) }
+    if is_ipv6(address) && (prefix is .None || is_number_to(prefix ?? "", 128)) { return .Some(.V6) }
+    // A dotted quad that failed as an address (300.1.1.1) is a typo, never a name.
+    let number_like = std.bytes.of_str(value).all({ b => std.text.is_ascii_digit(b) || b == '.' || b == '/' })
+    if number_like || value.contains(":") || !is_hostname(value) { .None } else { .Some(.Name) }
+}
+
+/// `EgressDestinationSchema`: trimmed, 1-253 characters, of a kind.
+priv fn destination(field: str, value: std.json.Value) -> str fails { ic.Fail } {
+    let given = value.as_str() ?? (fail ic.Fail { said: "$field is a string; got ${jsonx.encode(value)}." })
+    let text = given.trim()
+    if std.text.char_count(text) > 253 || destination_kind(text) is .None {
+        fail ic.Fail {
+            said: "$field `$text` is not a destination: a destination is an address (192.168.1.20), a prefix (192.168.1.0/24, fd00::/8), a hostname (nas.lan) or the word host.",
+        }
+    }
+    text.clone()
+}
+
+/// The fields of an object that has none but `known`.
+priv fn only(value: std.json.Value, what: str, known: [str]) fails { ic.Fail } {
+    if !value.is_object() { fail ic.Fail { said: "$what is a JSON object; got ${jsonx.encode(value)}." } }
+    for (key, _) in ic.json.members(value, "") {
+        if !known.any({ name => name == key }) {
+            let list = std.text.join(known.to_vec(), ", ")
+            fail ic.Fail { said: "this ic does not know the field `$key` of $what (it knows $list): update ic." }
+        }
+    }
+}
+
+priv fn text_field(entry: std.json.Value, field: str, what: str) -> Option<str> fails { ic.Fail } {
+    let .Some(held) = ic.json.find(entry, "/$field") else { return .None }
+    let text = held.as_str() ?? (fail ic.Fail { said: "$what's $field is a string; got ${jsonx.encode(held)}." })
+    if std.text.char_count(text) > 200 { fail ic.Fail { said: "$what's $field is at most 200 characters." } }
+    .Some(text)
+}
+
+priv fn port(value: std.json.Value) -> Port fails { ic.Fail } {
+    if value.as_u64() is .Some(number) {
+        if number >= 1 && number <= 65535 { return .One { port: number.to_u16() } }
+        fail ic.Fail { said: "a port is 1-65535; got $number." }
+    }
+    if value.as_str() is .Some(text) && (try text.split_once("-")) is .Ok(ends) {
+        let from = digits(ends.before, 5) ?? 0
+        let to = digits(ends.after, 5) ?? 0
+        if from >= 1 && to <= 65535 && from < to { return .Range { from: from.to_u16(), to: to.to_u16() } }
+    }
+    fail ic.Fail {
+        said: "a port is a number 1-65535, or a range running upwards spelled FROM-TO like 8000-8100; got ${jsonx.encode(value)}.",
+    }
+}
+
+priv fn allow(value: std.json.Value, index: u64) -> Allow fails { ic.Fail } {
+    let what = "allow[$index]"
+    only(value, what, ["to", "ports", "protocol", "note", "from"])?
+    let to = destination("$what.to", ic.json.find(value, "/to") ?? (fail ic.Fail { said: "$what has no `to`." }))?
+    let ports: Option<Vec<Port>> = .None
+    if ic.json.find(value, "/ports") is .Some(held) {
+        let all = ic.json.list(value, "/ports")
+        if !held.is_array() || all.len() < 1 || all.len() > 32 {
+            fail ic.Fail { said: "$what.ports is a list of 1 to 32 ports." }
+        }
+        ports = .Some([port(one)? for one in all])
+    }
+    let protocol: Option<Protocol> = .None
+    if ic.json.find(value, "/protocol") is .Some(held) {
+        protocol = match held.as_str() ?? "" {
+            "tcp" => .Some(.Tcp),
+            "udp" => .Some(.Udp),
+            _ => fail ic.Fail {
+                said: "$what.protocol is tcp or udp (absent for both); got ${jsonx.encode(held)}.",
+            },
+        }
+    }
+    let note = text_field(value, "note", what)?
+    let from = text_field(value, "from", what)?
+    Allow { to, ports, protocol, note, from }
+}
+
+/// A policy from its JSON, as strictly as the contract's `EgressPolicySchema` reads it.
+pub fn parse(text: str) -> Policy fails { ic.Fail } {
+    let value = try { jsonx.decode<std.json.Value>(text)? } catch {
+        bad => fail ic.Fail { said: "--policy takes the policy as JSON (${bad.describe(text)})." }
+    }
+    only(value, "the policy", ["profile", "allow"])?
+    let profile = Profile.from_word(ic.json.text(value, "/profile") ?? "")
+        ?? (fail ic.Fail { said: "the policy's profile is open or internet-only." })
+    if !(ic.json.find(value, "/allow") is .Some(.List { .. })) {
+        fail ic.Fail { said: "the policy's allow is a list (empty for none)." }
+    }
+    let entries = ic.json.list(value, "/allow")
+    if entries.len() > 64 { fail ic.Fail { said: "the policy's allow holds at most 64 entries." } }
+    Policy { profile, allow: [allow(entries[i], i)? for i in 0..entries.len()] }
+}
+
+priv fn canonical_allow(entry: Allow) -> Allow {
+    let to = entry.to.trim().lower()
+    if to.ends_with(".") { to = to[..to.len() - 1].clone() }
+    let .Some(ports) = entry.ports else { return Allow { to, ..entry.clone() } }
+    let once: Vec<Port> = []
+    for port in ports { if !once.contains(port) { once.push(port) } }
+    once.sort_by({ a, b => a.start().cmp(b.start()).then(a.text().cmp(b.text())) })
+    Allow { to, ports: .Some(once), ..entry.clone() }
+}
+
+/// One entry as the contract's JSON spells it, keys in its order: to, from, note, ports, protocol.
+priv fn allow_text(entry: Allow) -> str {
+    let fields: Vec<str> = ["\"to\":${jsonx.encode(entry.to)}"]
+    if entry.from is .Some(from) { fields.push("\"from\":${jsonx.encode(from)}") }
+    if entry.note is .Some(note) { fields.push("\"note\":${jsonx.encode(note)}") }
+    if entry.ports is .Some(ports) {
+        let all: Vec<str> = [port.json() for port in ports]
+        fields.push("\"ports\":[${std.text.join(all, ",")}]")
+    }
+    if entry.protocol is .Some(protocol) { fields.push("\"protocol\":\"${protocol.word()}\"") }
+    "{${std.text.join(fields, ",")}}"
+}
+
+/// The policy in its one form: destinations lower-cased, ports deduplicated and in order, entries deduplicated and in
+/// order of their text.
+pub fn canonical(policy: Policy) -> Policy {
+    let once: std.Map<str, Allow> = std.Map.new()
+    for entry in policy.allow {
+        let spelled = canonical_allow(entry)
+        once.put(allow_text(spelled), spelled)
+    }
+    let entries = once.into_entries()
+    entries.sort_by({ a, b => a.0.cmp(b.0) })
+    Policy { profile: policy.profile, allow: [entry.1.clone() for entry in entries] }
+}
+
+/// `canonicalEgressPolicyJson`: `{"allow":[...],"profile":"..."}`.
+pub fn canonical_json(policy: Policy) -> str { spelled(canonical(policy)) }
+
+priv fn spelled(policy: Policy) -> str {
+    let entries: Vec<str> = [allow_text(entry) for entry in policy.allow]
+    "{\"allow\":[${std.text.join(entries, ",")}],\"profile\":\"${policy.profile.word()}\"}"
+}
+
+/// The policy as the contract's JSON, as it stands (not re-spelled).
+pub fn to_json(policy: Policy) -> std.json.Value { ic.json.parse(spelled(policy)) ?? .Null }
+
+/// The revision of a held policy: sha256 of its canonical JSON, OPAQUE to everyone but ic; `none` when nothing is held.
+pub fn revision(held: Option<Policy>) -> str needs { awslc.Native } {
+    if held is .Some(policy) { ic.util.sha256_hex(canonical_json(policy)) } else { NO_REVISION }
+}
+
+/// What the machine says over every sandbox on it (`EgressBaselineSchema`): a sandbox's profile is lifted to at least
+/// `minimum`, and `never_allow` is refused before any sandbox's allow is read.
+@derive(Eq, Show)
+pub struct Baseline {
+    minimum: Profile = .Open
+    never_allow: Vec<str> = []
+}
+
+/// A baseline laid over another key by key, with a sentence pushed to `said` for every value not understood. A minimum
+/// nobody knows is `internet-only`, said: a typo in the machine's word must never quietly leave a sandbox looser. A
+/// neverAllow entry that is no destination is said and left out.
+pub fn baseline_over(base: Baseline, name: str, layer: std.json.Value, mut said: Vec<str>) -> Baseline {
+    let next = base.clone()
+    if !layer.is_object() {
+        said.push("$name: egress is not a JSON object; it was ignored.")
+        return next
+    }
+    for (key, _) in ic.json.members(layer, "") {
+        if key != "minimum" && key != "neverAllow" {
+            said.push("$name: egress.$key is not a setting this ic knows; it was ignored.")
+        }
+    }
+    if ic.json.find(layer, "/minimum") is .Some(value) {
+        if Profile.from_word(value.as_str() ?? "") is .Some(profile) {
+            next.minimum = profile
+        } else {
+            let got = jsonx.encode(value)
+            said.push("$name: egress.minimum $got is not open or internet-only; using internet-only.")
+            next.minimum = .InternetOnly
+        }
+    }
+    if ic.json.find(layer, "/neverAllow") is .Some(value) {
+        if !value.is_array() {
+            said.push("$name: egress.neverAllow is not a list; it was ignored.")
+            return next
+        }
+        next.never_allow.clear()
+        for entry in ic.json.list(layer, "/neverAllow") {
+            if next.never_allow.len() == 64 { break }
+            match (try destination("egress.neverAllow", entry)) {
+                .Ok(to) => next.never_allow.push(to.lower()),
+                .Err(e) => said.push("$name: ${e.said}"),
+            }
+        }
+    }
+    next
+}
+
+/// A sandbox's policy after the machine's word: its profile lifted to the minimum.
+pub fn effective_profile(held: Policy, baseline: Baseline) -> Profile { std.num.max(held.profile, baseline.minimum) }

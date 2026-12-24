@@ -1,0 +1,122 @@
+/// The sandbox a setup replaces, set aside while the new container is tried, and put back when that one fails.
+namespace ic.sandbox.connect
+
+/// Everything read off the container before it is set aside.
+struct Replaced {
+    slug: str
+    record: ic.record.ChannelRecord
+    /// The env it was given, NUL-framed.
+    env: Vec<u8>
+    agent_auth: Option<str>
+    at_rest_key: Option<str>
+    at_rest_previous_key: Option<str>
+    image: Option<str>
+    base_image: Option<str>
+    environment_hash: Option<str>
+    /// Its environment build's runtime directives, and the owner's own.
+    runtime_lines: str
+    host_runtime: str
+    dns: Option<str>
+    dev_mounts: Vec<str>
+    side: Option<ic.sandbox.side.Side>
+}
+
+/// Settles any swap still on the sandbox's record and reads what its container is. The caller holds the sandbox's lock.
+priv fn read_replaced(slug: str) -> Replaced needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    // A recreate that died with the sandbox parked left the name empty: the parked container is the sandbox.
+    if ic.docker.container_absent(container) { ic.docker.quiet(["rename", ic.sandbox.parked_of(slug), "$container"]) }
+    let _ = ic.record.read(slug)?
+    let record = ic.sandbox.recreate.supersede_swap(slug, ic.sandbox.mirror.reconcile(slug))?
+    let env = ic.docker.given_env_nul(container)?
+    // A build a live apply put into this container is what it runs, and what its reinstall keeps.
+    let applied = ic.sandbox.live_apply.applied.of_container(slug, container)?
+    let environment_hash = ic.sandbox.at_rest.env_value(env, "SANDBOX_ENVIRONMENT_HASH")
+    let image = ic.sandbox.at_rest.env_value(env, "SANDBOX_IMAGE") ?? ic.docker.inspect(container, "{{.Config.Image}}") ?? ""
+    if applied is .Some(build) {
+        image = build.image.clone()
+        if build.hash is .Some(hash) { environment_hash = .Some(hash.clone()) }
+    }
+    let given = ic.sandbox.recreate.dev_mounts()
+    let servers = ic.docker.inspect(container, "{{join .HostConfig.Dns \" \"}}") ?? ""
+    Replaced {
+        slug: slug.clone(),
+        record,
+        agent_auth: ic.docker.mount_source(container, ic.sandbox.at_rest.AUTH_MOUNT),
+        at_rest_key: ic.docker.mount_source(container, ic.sandbox.at_rest.KEY_MOUNT),
+        at_rest_previous_key: ic.docker.mount_source(container, ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT),
+        image: if image.len() > 0 { .Some(image) } else { .None },
+        base_image: ic.sandbox.at_rest.env_value(env, "SANDBOX_BASE_IMAGE"),
+        // The environment's runtime directives, from its recipe, as a reshape reads them for the image it keeps.
+        runtime_lines: if environment_hash is .Some(_) { recipe_lines(slug, container)? } else { "" },
+        environment_hash,
+        host_runtime: ic.sandbox.at_rest.env_value(env, "SANDBOX_RUNTIME") ?? "",
+        dns: if servers.len() > 0 { .Some(servers) } else { .None },
+        dev_mounts: if given.len() > 0 { given } else { sandbox_binds(ic.docker.bind_mounts(container)) },
+        side: match ic.sandbox.side.stamp_in(env) {
+            .Of { side } => .Some(side.clone()),
+            .Unstamped | .Absent | .Unreadable => .None,
+        },
+        env,
+    }
+}
+
+/// Those of the privileges its recipe names that the container was started with: the owner reviewed no recipe for this
+/// run ([[ic.sandbox.granted]]).
+priv fn recipe_lines(slug: str, container: str) -> str
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let read: Option<Result<str, ic.Fail>> = ic.files.with_scratch { dir =>
+        let recipe = ic.files.join(dir, "overlay.Dockerfile")
+        try {
+            let _ = ic.sandbox.recreate.stage_overlay(container, recipe)?
+            let kept = ic.sandbox.granted.of_container(container).keep(ic.files.text(recipe) ?? "")
+            kept.say(slug)
+            ic.sandbox.recreate.runtime_lines(kept.recipe)
+        }
+    }
+    let .Some(lines) = move read else {
+        fail ic.Fail { said: "there is no temporary folder to read this sandbox's own environment in, so nothing was changed." }
+    }
+    (move lines)?
+}
+
+/// The image the sandbox runs, kept unless SANDBOX_IMAGE names another.
+fn Replaced.kept_image(old: Replaced, asked: Option<str>) -> Option<str> {
+    if asked is .Some(_) { .None } else { old.image.clone() }
+}
+
+/// Sets the old container aside under its parked name, as a recreate's cutover does; any container a swap left parked is
+/// superseded (its record was settled when the sandbox was read).
+fn Replaced.park(old: Replaced) needs { ic.docker.Cli } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(old.slug)
+    let parked = ic.sandbox.parked_of(old.slug)
+    ic.docker.quiet(["rm", "-f", "$parked"])
+    ic.docker.quiet(["stop", "$container"])
+    if (try ic.docker.capture(["rename", "$container", "$parked"])) is .Err(refused) {
+        ic.docker.quiet(["start", "$container"])
+        fail ic.Fail {
+            said: "the sandbox could not be set aside to be replaced (${refused.said}). It was started again as it was, and nothing was replaced.",
+        }
+    }
+}
+
+/// Puts the old container back after a replacement that did not come up; the sentence that ends the failure.
+fn Replaced.put_back(old: Replaced, reason: str, log: ic.logfile.Log) -> str needs { ic.Device } {
+    let swap = ic.record.Swap {
+        phase: .Cutover,
+        at: ic.util.now_ms(),
+        verb: "connect",
+        from: old.image.clone(),
+    }
+    match ic.sandbox.recreate.restore_parked(old.slug, old.record, swap, reason, log) {
+        .Answering => "\n       Your sandbox was put back as it was and answers again. Nothing was replaced.",
+        .Down { why } => "\n       Your sandbox was put back as it was, but it does not come up either: $why.\n       `ic sandbox doctor ${old.slug}` checks every layer between here and it.",
+        .NotPut => "",
+    }
+}
+
+/// The replacement is up: the old container is no longer the way back.
+fn Replaced.let_go(old: Replaced) needs { ic.docker.Cli } {
+    ic.docker.quiet(["rm", "-f", ic.sandbox.parked_of(old.slug)])
+}

@@ -1,0 +1,168 @@
+/// The report a run of `ic sandbox fix` makes of what it found, as the platform's contract reads it.
+namespace ic.sandbox.fix.model
+
+/// The contract's `source`.
+@derive(Copy, Eq, Show)
+pub enum Source {
+    Agent,
+    Command,
+    App,
+}
+
+pub fn Source.wire(source: Source) -> str {
+    match source { .Agent => "agent", .Command => "command", .App => "app" }
+}
+
+/// The one a command line named.
+pub fn Source.of(asked: ic.commands.FixSource) -> Source {
+    match asked { .Agent => .Agent, .Command => .Command, .App => .App }
+}
+
+/// The contract's `stage`.
+@derive(Copy, Eq, Show)
+pub enum Stage {
+    Checking,
+    Fixing,
+    Asking,
+    Done,
+}
+
+pub fn Stage.wire(stage: Stage) -> str {
+    match stage { .Checking => "checking", .Fixing => "fixing", .Asking => "asking", .Done => "done" }
+}
+
+/// One `HostReportInput`, before it is JSON.
+@derive(Eq, Show)
+pub struct Report {
+    source: Source
+    machine: str
+    os: str
+    /// Which environment of the machine ran it ([[ic.sandbox.side]]: `windows`, a WSL distro's name): with `machine`
+    /// and `os` it names the reporter, so a Windows agent's report and a WSL agent's do not overwrite each other.
+    env: Option<str> = .None
+    stage: Stage
+    doing: Option<str> = .None
+    outcome: Option<Outcome> = .None
+    checks: Vec<Check> = []
+    /// The keeper put the sandbox to sleep for idleness and it is still down (`ic sandbox sleep`): the page says it is
+    /// asleep, and that opening it starts it, rather than reading a stopped container as broken.
+    asleep: bool = false
+    /// The run is a wake from that sleep (`ic sandbox wakes`), not a repair: its `fixing` and `done` are the start's,
+    /// and the page says it is waking rather than that the machine is fixing it.
+    waking: bool = false
+}
+
+// The platform's caps (`HostCheckSchema`, `HostReportInputSchema`): a value past one fails the whole report, so it is
+// clipped here rather than lost there.
+const LABEL_MAX: u64 = 120
+const TEXT_MAX: u64 = 2000
+const DOING_MAX: u64 = 300
+const MACHINE_MAX: u64 = 120
+const ENV_MAX: u64 = 80
+const CHECKS_MAX: u64 = 24
+
+/// The report as the contract's `HostReportInputSchema` reads it, field for field. Problem, remedy and fix ride on a
+/// warn or a fail only; `outcome` on `done` only. The free text is scrubbed of this machine's private details before it
+/// is clipped ([[ic.scrub]]): the platform shows it to its admins, and `--json`'s reader hands it to Repair's model.
+pub fn wire(report: Report) -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
+    wire_of(report, ic.scrub.Own.this_machine())
+}
+
+fn wire_of(report: Report, own: ic.scrub.Own) -> std.json.Value {
+    let checks: Vec<std.json.Value> = []
+    for check in report.checks { if checks.len() < CHECKS_MAX { checks.push(row_of(check, own)) } }
+    let fields: Vec<(str, std.json.Value)> = [
+        ("source", ic.json.str(report.source.wire())),
+        ("machine", ic.json.str(clip(report.machine, MACHINE_MAX))),
+        ("os", ic.json.str(report.os)),
+        ("stage", ic.json.str(report.stage.wire())),
+        ("checks", ic.json.items(checks)),
+    ]
+    if report.doing is .Some(doing) && doing.len() > 0 {
+        fields.push(("doing", ic.json.str(clip(ic.scrub.scrub_with(doing, own, []), DOING_MAX))))
+    }
+    if report.env is .Some(env) && env.len() > 0 { fields.push(("env", ic.json.str(clip(env, ENV_MAX)))) }
+    if report.stage is .Done && report.outcome is .Some(outcome) {
+        fields.push(("outcome", ic.json.str(outcome.wire())))
+    }
+    // Only ever `true`: a report that says nothing of sleep is one about a sandbox that is not asleep, and one that
+    // says nothing of a wake is a repair's.
+    if report.asleep { fields.push(("asleep", ic.json.bool(true))) }
+    if report.waking { fields.push(("waking", ic.json.bool(true))) }
+    ic.json.object(move fields)
+}
+
+priv fn row_of(check: Check, own: ic.scrub.Own) -> std.json.Value {
+    let row: Vec<(str, std.json.Value)> = [
+        ("id", ic.json.str(check.id.wire())),
+        ("label", ic.json.str(clip(check.id.label(), LABEL_MAX))),
+        ("state", ic.json.str(check.state.wire())),
+    ]
+    if check.state is .Warn | .Fail {
+        for (field, text) in [("problem", check.problem.clone()), ("remedy", check.remedy.clone())] {
+            let .Some(said) = text else { continue }
+            row.push((field.clone(), ic.json.str(clip(ic.scrub.scrub_with(said, own, []), TEXT_MAX))))
+        }
+        if check.who() is .Some(who) { row.push(("fix", ic.json.str(who.wire()))) }
+    }
+    ic.json.object(move row)
+}
+
+/// How old the machine agent's last upkeep pass may be and still ride a report: a pass runs every six hours, so two days
+/// means the agent has stopped running it, and an old count would read as a machine that never converged.
+const UPKEEP_FRESH_MS: u64 = 2 * 24 * 60 * 60 * 1000
+
+// The contract's caps on the upkeep summary (`HostReportInputSchema.upkeep`).
+const UPKEEP_KINDS_MAX: u64 = 20
+const UPKEEP_KIND_MAX: u64 = 40
+const UPKEEP_VERSION_MAX: u64 = 40
+
+/// The machine agent's last upkeep pass (`~/.intentic/machine/upkeep.json`: its standing clean-up of what older
+/// releases left on this computer) as a report's `upkeep`: the counts summed, the kinds it found, and the agent's
+/// version, so the platform can tell whether a release brought machines to the current shape. `.None` for a pass that is
+/// missing, unreadable or stale.
+pub fn upkeep_summary(raw: std.json.Value, now_ms: u64) -> Option<std.json.Value> {
+    let at = ic.json.count(raw, "/at")?
+    if now_ms.saturating_sub(at) > UPKEEP_FRESH_MS { return .None }
+    let fields: Vec<(str, std.json.Value)> = [
+        ("found", ic.json.num(sum_of(raw, "/found"))),
+        ("fixed", ic.json.num(sum_of(raw, "/fixed"))),
+        ("skipped", ic.json.num(ic.json.list(raw, "/skipped").len())),
+    ]
+    let kinds: Vec<(str, std.json.Value)> = []
+    let taken = 0u64
+    for (kind, count) in ic.json.members(raw, "/found") {
+        let .Some(n) = count.as_u64() else { continue }
+        taken += 1
+        if taken > UPKEEP_KINDS_MAX { break }
+        let name = clip(kind, UPKEEP_KIND_MAX)
+        // Two long kinds may be one once they are clipped, and the later one's count is then the one that rides.
+        if kinds.len() > 0 && kinds[kinds.len() - 1].0 == name { let _ = try kinds.pop() }
+        kinds.push((name, ic.json.num(n)))
+    }
+    if kinds.len() > 0 { fields.push(("kinds", ic.json.object(move kinds))) }
+    let version = ic.json.text(raw, "/version") ?? ""
+    if version.len() > 0 { fields.push(("agentVersion", ic.json.str(clip(version, UPKEEP_VERSION_MAX)))) }
+    .Some(ic.json.object(move fields))
+}
+
+/// The counts under `path`, added up. The file is anyone's to write on this computer, so the sum stops at the largest
+/// number there is.
+priv fn sum_of(raw: std.json.Value, path: str) -> u64 {
+    let sum = 0u64
+    for (_, count) in ic.json.members(raw, path) { sum = std.u64.saturating_add(sum, count.as_u64() ?? 0) }
+    sum
+}
+
+/// A finished report with the upkeep summary on it, when there is one.
+pub fn with_upkeep(body: std.json.Value, upkeep: Option<std.json.Value>) -> std.json.Value {
+    let .Some(summary) = upkeep else { return body.clone() }
+    let fields = ic.json.members(body, "")
+    fields.push(("upkeep", summary.clone()))
+    ic.json.object(move fields)
+}
+
+/// At most `most` characters, the mark of a cut among them: the platform counts code points.
+pub fn clip(text: str, most: u64) -> str {
+    if text.char_count() <= most { text.clone() } else { ic.util.clip(text, most.saturating_sub(1)) }
+}

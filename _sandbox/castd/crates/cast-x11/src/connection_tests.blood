@@ -1,0 +1,199 @@
+namespace cast.x11
+
+test "requests, replies and events of two clients" {
+    provide { std.sys.Host, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(300, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let c: Connection = connect(s.display)?
+        defer c.close()
+        let other: Connection = connect(s.display)?
+        defer other.close()
+        assert c.root.width == 320 && c.root.depth == 24
+        assert c.geometry(c.root.root)? == cast.x11.wire.Geometry { x: 0, y: 0, width: 320, height: 240 }
+        let window: u32 = c.new_id()
+        c.must(cast.x11.wire.create_window(window, c.root.root, cast.x11.wire.Place { x: 5, y: 6, width: 70, height: 80 },
+            false, [cast.x11.wire.Set { bit: cast.x11.wire.EVENT_MASK, value: cast.x11.wire.PROPERTY_CHANGE }]))?
+        assert other.children(c.root.root)? == [window]
+        assert !other.attributes(window)?.viewable
+        let name: u32 = c.atom("CASTD_TEST")?
+        assert name == other.atom("CASTD_TEST")?
+        // More than one request may be long, and more than one buffer.
+        let value: Vec<u8> = Vec.filled(3_000_001, 0x5au8)
+        let _ = other.send(cast.x11.wire.change_property8(window, name, cast.x11.wire.STRING, value, false))?
+        other.sync()?
+        let p: cast.x11.wire.Property = c.property(window, name, 4_000_000, false)?
+        assert p.value == value && p.left == 0 && p.kind == cast.x11.wire.STRING
+        // A part of it, and what is left.
+        let part: cast.x11.wire.Property = c.property(window, name, 1000, true)?
+        assert part.value.len() == 1000 && part.left == 2_999_001
+        assert c.gather()? == 1
+        assert c.next() is .Some(.Property { deleted: false, .. })
+        assert c.next() is .None
+    }
+}
+
+test "a refused request says so, and the connection goes on" {
+    provide { std.sys.Host, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(310, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let c: Connection = connect(s.display)?
+        defer c.close()
+        let refused: Option<cast.x11.wire.Error> = (try c.geometry(12_345)).err()
+        assert refused == .Some(.Refused { code: 9, major: 14, minor: 0, value: 12_345 })
+        let unchecked: u64 = c.send(cast.x11.wire.map_window(77))?
+        let fine: u64 = c.send(cast.x11.wire.change_window(c.root.root, []))?
+        c.check(fine)?
+        let missed: u64 = c.send(cast.x11.wire.map_window(78))?
+        assert cast.x11.testing.words((try c.check(missed)).err()) == "BadWindow from request 8.0 (value 78)"
+        assert unchecked < fine
+        // A reply over the limit is dropped whole.
+        let name: u32 = c.atom("CASTD_TEST")?
+        c.must(cast.x11.wire.change_property8(c.root.root, name, cast.x11.wire.STRING, Vec.filled(200_000, 1u8), false))?
+        let r: cast.x11.wire.Request = cast.x11.wire.get_property(c.root.root, name, 100_000, false)
+        assert (try c.ask(r, 1000)).err() == .Some(.TooLong { bytes: 200_032 })
+        assert c.geometry(c.root.root)?.width == 320
+    }
+}
+
+test "a server that answers more than it is read is never waited for in vain" {
+    provide { std.sys.Host, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(320, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let c: Connection = connect(s.display)?
+        defer c.close()
+        // Each is refused with 32 bytes nobody reads meanwhile: far more than a socket holds. They also pass 65536 of them
+        // without a reply asked for, more than a message's 16 bits of number tell apart.
+        for _ in 0..200_000 { let _ = c.send(cast.x11.wire.map_window(3))? }
+        c.sync()?
+        assert c.geometry(c.root.root)?.width == 320
+        assert c.sent > 200_000 && c.heard == c.sent
+    }
+}
+
+test "a wait ends with an event, with the waker, and with its time" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(330, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let c: Connection = connect(s.display)?
+        defer c.close()
+        let other: Connection = connect(s.display)?
+        defer other.close()
+        c.must(cast.x11.wire.change_window(c.root.root,
+            [cast.x11.wire.Set { bit: cast.x11.wire.EVENT_MASK, value: cast.x11.wire.PROPERTY_CHANGE }]))?
+        let start: u64 = std.sys.Clock.now()
+        c.wait(.Some(30_000_000))?
+        assert std.sys.Clock.now() - start >= 29_000_000 && c.gather()? == 0
+        let name: u32 = other.atom("CASTD_TEST")?
+        other.must(cast.x11.wire.change_property32(c.root.root, name, cast.x11.wire.INTEGER, [1]))?
+        c.wait(.Some(5_000_000_000))?
+        assert c.gather()? == 1
+        let _ = c.next()
+        let waker: std.sys.Waker = c.waker()?
+        defer waker.release()
+        waker.wake()
+        c.wait(.None)?
+        assert c.gather()? == 0
+        // Rung while a reply was awaited, it still ends the wait that follows, and only that one.
+        for _ in 0..50 {
+            waker.wake()
+            c.sync()?
+            let start: u64 = std.sys.Clock.now()
+            c.wait(.Some(20_000_000_000))?
+            assert std.sys.Clock.now() - start < 15_000_000_000
+        }
+        let start: u64 = std.sys.Clock.now()
+        c.wait(.Some(30_000_000))?
+        assert std.sys.Clock.now() - start >= 29_000_000
+    }
+}
+
+/// Listens where the display `host:N` is, for the first free N from `first`.
+priv fn listener(first: u16) -> (std.os.Fd, u16) needs { std.sys.Net } fails { std.sys.IoError } {
+    let number: u16 = first
+    loop {
+        let bound: std.Result<std.os.Fd, std.sys.IoError> =
+            try std.sys.Net.listen(std.sys.SocketAddr.localhost(6000 + number), std.sys.ListenOptions {})
+        match move bound {
+            .Ok(fd) => return (move fd, number),
+            .Err(e) => {
+                if number > first + 200 { fail e }
+                number += 1
+            }
+        }
+    }
+}
+
+/// Answers one client with `said` after its first bytes, and closes.
+priv fn answer(listener: std.os.Fd, said: [u8]) needs { std.sys.Net } fails { std.sys.IoError } {
+    loop {
+        let peer: std.os.Fd = std.sys.Net.accept(listener)?
+        defer std.sys.Net.close_quiet(move peer)
+        let first: std.bytes.Bytes = std.bytes.Bytes.new()
+        let got: u64 = (try std.sys.Net.recv_upto(peer, mut first, 4096)).ok() ?? 0
+        // Something else may be looking what listens here.
+        if got == 0 || first.byte(0) != 'l' { continue }
+        let _ = try std.sys.Net.send(peer, said)
+        return
+    }
+}
+
+/// What a client of a server that says `said` is told when it connects and asks for the root's geometry.
+priv fn told(listener: std.os.Fd, number: u16, said: [u8]) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Dns, std.tasks.Tasks, Native } {
+    scope {
+        let served = fork { let _ = try answer(listener, said) }
+        let words: str = "went well"
+        let met: std.Result<Connection, cast.x11.wire.Error> = try connect(Display { name: "127.0.0.1:$number", authority: .None })
+        match move met {
+            .Err(e) => { words = "connect: ${e.words()}" }
+            .Ok(c) => {
+                if (try c.geometry(1)).err() is .Some(e) { words = e.words() }
+                if (try c.geometry(1)).err() is .Some(e) { words.push("; then ${e.words()}") }
+                c.close()
+            }
+        }
+        served.join_ok()
+        words
+    }
+}
+
+test "a hostile server is told apart from a good one, whatever it says" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Native } {
+        let (fd, number): (std.os.Fd, u16) = listener(20_000)?
+        defer std.sys.Net.close_quiet(move fd)
+        let none: Vec<u8> = []
+        assert told(fd, number, none) == "connect: the X server closed the connection"
+        let good: Vec<u8> = cast.x11.testing.answered().into_vec()
+        assert told(fd, number, good[0..40]) == "connect: the X server closed the connection"
+        let huge: Vec<u8> = good.clone()
+        huge[6] = 0xff
+        huge[7] = 0xff
+        assert told(fd, number, huge) == "connect: the X server's setup has 262148 bytes"
+        // The first reply is QueryExtension's, for BIG-REQUESTS: there is none.
+        let greeted: std.bytes.Bytes = std.bytes.Bytes.from_vec(good.clone())
+        greeted.push_bytes(Vec.filled(32, 0u8))
+        greeted.set(good.len(), 1)
+        greeted.set(good.len() + 2, 1)
+        assert told(fd, number, greeted.view_of()) ==
+            "the X server closed the connection; then the X server closed the connection"
+        // A reply to a request that was never sent.
+        let early: std.bytes.Bytes = greeted.clone()
+        early.set(good.len() + 2, 9)
+        assert told(fd, number, early.view_of()) == "connect: the X server answered a request it was not sent"
+        // A reply of 16 GB, of which nothing more comes.
+        let long: std.bytes.Bytes = greeted.clone()
+        let at: u64 = long.len()
+        long.push_bytes(Vec.filled(4000, 0xffu8))
+        long.set(at, 1)
+        long.put_u16_le(at + 2, 2)
+        assert told(fd, number, long.view_of()) ==
+            "a reply of 17179869212 bytes is more than was asked for; then the X server closed the connection"
+        // Noise after a good beginning.
+        let d: cast.x11.testing.Dice = cast.x11.testing.Dice { state: 5 }
+        for _ in 0..200 {
+            let noise: std.bytes.Bytes = greeted.clone()
+            for _ in 0..cast.x11.testing.roll(mut d, 3000) { noise.push_byte(cast.x11.testing.roll(mut d, 256).to_u8()) }
+            assert told(fd, number, noise.view_of()) != ""
+        }
+    }
+}

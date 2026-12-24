@@ -1,0 +1,210 @@
+/// Keeps the entrypoint's `daemon` cgroup leaf (no swap, top cpu/io weight) to netd and Node alone: anything else that lands there
+/// by inheritance moves to the sibling `workload` leaf, Node moves back in whenever it is found outside, and Node's children run
+/// at nice 10.
+namespace netd.cgroup
+
+pub const CGROUP_ROOT: str = "/sys/fs/cgroup"
+
+/// No event announces a fork inside a container (the proc connector refuses listeners outside the initial pid namespace, and
+/// cgroup.procs raises no inotify or poll event), and a stray's memory stays charged to the no-swap daemon leaf for as long as it
+/// sits there (cgroup v2 never moves a charge), so the leaf is read four times a second: three small procfs reads.
+pub const LOOK: u64 = 250 * netd.span.MILLISECOND
+
+priv const WORKLOAD_NICE: i32 = 10
+
+/// A process's cgroup from its `/proc/<pid>/cgroup`: the unified hierarchy's path, as the reader's cgroup namespace names it
+/// (`/daemon`, `/workload`).
+pub fn cgroup_of(proc_cgroup: str) -> Option<str> {
+    for line in proc_cgroup.lines() { if line.starts_with("0::") { return .Some(line[3..].trim_end()) } }
+    .None
+}
+
+/// netd's cgroup from `/proc/self/cgroup`, when it is the entrypoint's `daemon` leaf.
+pub fn daemon_cgroup_of(proc_self_cgroup: str) -> Option<str> {
+    let path: str = cgroup_of(proc_self_cgroup)?
+    if path.ends_with("/daemon") { .Some(path) } else { .None }
+}
+
+/// Every pid in `procs` but the ones that belong in the daemon leaf.
+fn strays(procs: str, keep: Vec<u32>) -> Vec<u32> {
+    let found: Vec<u32> = []
+    for word in procs.split_whitespace() { if netd.files.whole(word) is .Some(pid) && !keep.contains(pid) { found.push(pid) } }
+    found
+}
+
+/// Which of the daemon leaf's strays move out this time. A child of netd's own waits one look the first time it is seen: it may
+/// be the Node the supervisor is starting, which is in the leaf from its fork (it inherits netd's cgroup) while its pid is told
+/// here only once its exec went through, and on a loaded machine that is long enough for a look to fall between. Moved out then,
+/// it ran in `workload` for good, since nothing moved it back: what was seen live on 2026-11-05, Node in `/workload` and netd
+/// alone in `/daemon`. Seen again and still not Node, it is a stray like any other.
+fn due(found: Vec<u32>, mut waited: Vec<u32>, netd_child: |u32| -> bool) -> Vec<u32> {
+    waited.retain { pid => found.contains(pid) }
+    let moving: Vec<u32> = []
+    for pid in found {
+        if !waited.contains(pid) && netd_child(pid) { waited.push(pid) } else { moving.push(pid) }
+    }
+    moving
+}
+
+/// Where Node is when that is not the daemon leaf (`daemon`, as `/proc/<pid>/cgroup` names it): moved out as a stray, or put
+/// somewhere else by anything at all.
+fn outside(proc_cgroup: str, daemon: str) -> Option<str> {
+    let path: str = cgroup_of(proc_cgroup)?
+    if path == daemon { .None } else { .Some(path) }
+}
+
+/// A field of a `/proc/<pid>/stat` line by its number in proc(5), from 3 on: counted after the `)` that closes the command name,
+/// which may itself hold spaces and parentheses.
+pub fn stat_field(stat: str, number: u64) -> Option<str> {
+    let end: u64 = (try stat.rfind(")")).ok()?
+    let words: Vec<str> = stat[end + 1..].split_whitespace()
+    if number < 3 { return .None }
+    words.get_cloned(number - 3)
+}
+
+/// The parent pid in a `/proc/<pid>/stat` line.
+pub fn parent_of(stat: str) -> Option<u32> { netd.files.whole(stat_field(stat, 4)?) }
+
+/// The niceness in a `/proc/<pid>/stat` line.
+fn nice_of(stat: str) -> Option<i32> { netd.files.signed(stat_field(stat, 19)?) }
+
+/// The entrypoint's two leaves, when netd runs in its `daemon` one: what is kept here, and what the memory guard
+/// (`netd.memguard`) reads and spares.
+@derive(Eq, Show)
+pub struct Leaves {
+    /// The daemon leaf as `/proc/<pid>/cgroup` names it: `/daemon`.
+    pub daemon_path: str
+    /// The daemon leaf's directory under the cgroup filesystem.
+    pub daemon: str
+    /// The `workload` leaf's directory, beside it.
+    pub workload: str
+    /// The cgroup holding both: the container's own, whose pressure covers everything in the box.
+    pub container: str
+}
+
+/// The leaves, when netd runs in the entrypoint's daemon leaf and its workload sibling exists: the container's own netd. A netd
+/// anywhere else (a test's, a developer's) keeps nothing, and nothing guards memory from it.
+pub fn leaves() -> Option<Leaves> needs { std.sys.Fs } {
+    let found: Leaves = leaves_at(CGROUP_ROOT, netd.files.text("/proc/self/cgroup")?)?
+    if (try std.sys.Fs.exists("${found.workload}/cgroup.procs")) == .Ok(true) { .Some(found) } else { .None }
+}
+
+fn leaves_at(root: str, proc_self_cgroup: str) -> Option<Leaves> {
+    let path: str = daemon_cgroup_of(proc_self_cgroup)?
+    let parent: str = path[..path.len() - "/daemon".len()]
+    let container: str = if parent.is_empty() { root.clone() } else { "$root$parent" }
+    .Some(Leaves { daemon: "$container/daemon", workload: "$container/workload", container, daemon_path: path })
+}
+
+/// What keeps the leaves as they should be, a look at a time.
+pub struct Govern {
+    priv leaves: Option<Leaves>
+    priv netd: u32
+    /// Node's children that run at `WORKLOAD_NICE` or lower already.
+    priv reniced: Vec<u32> = []
+    /// Strays whose move was refused, and Nodes said to be outside: each said once.
+    priv refused: Vec<u32> = []
+    priv returned: Vec<u32> = []
+    priv waited: Vec<u32> = []
+}
+
+/// Without `leaves` there is nothing to keep but the niceness of Node's children.
+pub fn Govern.new(leaves: Option<Leaves>, netd: u32) -> Govern { Govern { leaves: leaves.clone(), netd } }
+
+/// One look, to be taken every `LOOK`. `node` is the daemon's pid while it runs.
+pub fn Govern.look(mut g: Govern, node: Option<u32>) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    if g.leaves.clone() is .Some(leaves) {
+        let keep: Vec<u32> = [g.netd]
+        if node is .Some(pid) {
+            keep_in(leaves, pid, mut g.returned)
+            keep.push(pid)
+        }
+        g.move_strays(leaves, keep)
+    }
+    if node is .Some(pid) { renice_children(pid, mut g.reniced) }
+}
+
+// Node back into the daemon leaf, wherever it was found: the guarantee, whatever moved it out (the race `due` closes, or anything
+// not seen from here). Only the process moves, every thread of it. What Node already started stays where it runs, in `workload`,
+// as it should. Memory Node was charged for while outside stays charged there (cgroup v2 never moves a charge), which is only
+// what it allocated in the meantime. Said once per Node, moved or refused.
+priv fn keep_in(leaves: Leaves, node: u32, mut said: Vec<u32>) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    said.retain { pid => pid == node }
+    let .Some(text) = netd.files.text("/proc/$node/cgroup") else { return }
+    let .Some(found) = outside(text, leaves.daemon_path) else { return }
+    let moved: Option<std.sys.IoError> = move_to(leaves.daemon, node)
+    if moved is .Some(why) && netd.native.code_of(why) == std.os.ESRCH { return }
+    if said.contains(node) { return }
+    said.push(node)
+    match moved {
+        .None => std.Log.warn("the daemon was outside its cgroup leaf; moved it back in", [.Uint("pid", node.to_u64()), .Str("found", found)]),
+        .Some(why) => std.Log.warn("the daemon is outside its cgroup leaf: moving it back was refused", [
+            .Str("error", netd.native.worded_io(why)),
+            .Uint("pid", node.to_u64()),
+            .Str("found", found),
+        ]),
+    }
+}
+
+/// Moves a process into the cgroup at `dir`: one pid per write, as cgroup.procs takes them. Why not, when it was refused.
+pub fn move_to(dir: str, pid: u32) -> Option<std.sys.IoError> needs { std.sys.Fs } {
+    try {
+        netd.files.put("$dir/cgroup.procs", "$pid")?
+        .None
+    } catch {
+        std.sys.IoError { kind, path } => .Some(std.sys.io(kind, path)),
+    }
+}
+
+// A process that exits mid-move (ESRCH) is no loss. Any other refusal leaves it in the daemon's leaf at every look after, so it is
+// said once per pid rather than retried in silence.
+priv fn Govern.move_strays(mut g: Govern, leaves: Leaves, keep: Vec<u32>) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let .Some(procs) = netd.files.text("${leaves.daemon}/cgroup.procs") else { return }
+    let found: Vec<u32> = strays(procs, keep)
+    g.refused.retain { pid => found.contains(pid) }
+    let own: u32 = g.netd
+    let moving: Vec<u32> = due(found, mut g.waited) { pid => is_child_of(pid, own) }
+    for pid in moving {
+        let .Some(why) = move_to(leaves.workload, pid) else { continue }
+        if netd.native.code_of(why) == std.os.ESRCH || g.refused.contains(pid) { continue }
+        g.refused.push(pid)
+        std.Log.warn("a stray process stays in the daemon's cgroup: moving it was refused", [.Str("error", netd.native.worded_io(why)), .Uint("pid", pid.to_u64())])
+    }
+}
+
+priv fn is_child_of(pid: u32, parent: u32) -> bool needs { std.sys.Fs } {
+    match netd.files.text("/proc/$pid/stat") {
+        .Some(stat) => parent_of(stat) == .Some(parent),
+        .None => false,
+    }
+}
+
+// The daemon puts what it starts for a purpose in a workload class as it spawns it (src/workload/workload-class.ts), niceness
+// included, and every class runs at this nice or lower. This is the floor for the rest: the git fork broker and every plain spawn
+// (rules, runner commands, the JS tool, Xvfb, VPN clients) would otherwise run at the daemon's own priority. It sets 10 once per
+// child and never raises one a class already lowered further.
+priv fn renice_children(node: u32, mut reniced: Vec<u32>) needs { std.sys.Fs, netd.native.Native } {
+    let .Some(children) = netd.files.text("/proc/$node/task/$node/children") else { return }
+    let current: Vec<u32> = strays(children, [])
+    reniced.retain { pid => current.contains(pid) }
+    for pid in current { if !reniced.contains(pid) && lower_to(pid, WORKLOAD_NICE) { reniced.push(pid) } }
+}
+
+/// Down to `nice`, never back up: a child spawned at 19 (an agent's build) stays at 19 when asked for 10. True once every thread of
+/// the process sits at or below it, so it is not looked at again. Thread by thread, since Linux keeps a niceness per thread: a pid
+/// alone lowered only the main thread, and by the first look a Node or a build already runs threads of its own, which stayed at
+/// the daemon's priority (2026-10-06). Threads started later inherit their starter's. Node's children go to `WORKLOAD_NICE` here,
+/// Mutagen's agent to 19 (`netd.synccap`).
+pub fn lower_to(pid: u32, nice: i32) -> bool needs { std.sys.Fs, netd.native.Native } {
+    let .Some(threads) = netd.files.numbered("/proc/$pid/task") else { return false }
+    let lowered: bool = true
+    for thread in threads {
+        // A thread gone since is an error, and the process is looked at again next time.
+        let current: Option<i32> = if netd.files.text("/proc/$pid/task/$thread/stat") is .Some(stat) { nice_of(stat) } else { .None }
+        match current {
+            .Some(now) => if now < nice && netd.native.Native.set_nice(netd.native.as_pid(thread), nice) < 0 { lowered = false },
+            .None => lowered = false,
+        }
+    }
+    lowered
+}

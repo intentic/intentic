@@ -1,0 +1,65 @@
+/// How sharp a still pass comes out: the QP that spends its budget, and what the last picture says about the next.
+///
+/// Screen-content mode codes a still macroblock again only while the QP it was last coded at is above [[FROZEN_QP]], and
+/// then only at 6 or more below it (`MdInterSCDPskipProcess`: a block whose QP is "similar" is skipped, and a QP of 26 or
+/// below always is). A block skipped keeps the QP it was coded at (`WelsMdUpdateBGDInfo`), so motion elsewhere leaves it as
+/// it was.
+namespace cast.openh264
+
+/// The QP floor: lower spends bits a still picture has room for on sharper text.
+priv const MIN_QP: i32 = 14
+/// The QP ceiling under a short cap: openh264 holds a frame here rather than skip it.
+priv const MAX_QP: i32 = 46
+priv const FROZEN_QP: f64 = 26.0
+
+/// A picture that coded fewer macroblocks than this tells more about its headers than its content, so the reference stays
+/// as it was.
+priv const REFERENCE_MIN_MBS: u64 = 64
+/// Bits a macroblock under which a still pass refined nothing: a picture of skipped blocks costs a few hundredths of a bit
+/// each (14 bytes for 3,600), one that refined costs tens.
+priv const REFINED_MIN_BITS_PER_MB: f64 = 1.0
+/// How much smaller a still pass came out than [[still_qp]]'s textbook estimate, at the least: 1.5 to 1.9 times on three
+/// 1600x900 desktops (QP 16 to 22 against a QP-36 keyframe), six times on a synthetic page of text. A pass sizes itself on
+/// its budget times this; a block it codes at QP 26 or below stays so, so a QP chosen too high is the picture's for good.
+priv const STILL_ESTIMATE_MARGIN: f64 = 1.5
+/// The most runs' budgets one still pass may spend, what runs that found theirs short carried over included. On a 1 Mbit/s
+/// track a burst's budget (three VBV buffers at the paint-over's cap, a quarter second of the rate) left a 720p page of text
+/// at the keyframe's 37.8 dB, short of the 6 QP down screen-content mode codes a block again at; two reach it. A pass is
+/// then up to half a second of the rate, once the screen has been still a second.
+priv const CARRY_RUNS: f64 = 2.0
+
+/// What the last picture spent, which the next still pass sizes itself on.
+@derive(Copy, Eq, Show)
+priv struct Reference {
+    qp: f64
+    /// log2 of the bits it spent per macroblock it coded.
+    bits_per_mb: f64
+}
+
+/// Before any picture: about what a keyframe of a dense desktop at QP 36 spends (25 to 32 bits a macroblock, measured).
+priv const FIRST_REFERENCE: Reference = Reference { qp: 36.0, bits_per_mb: 5.0 }
+
+/// The highest QP a still pass codes a picture last coded at `reference` with again, None when none at or above `floor`
+/// would.
+priv fn refining_qp(reference: Reference, floor: i32) -> Option<i32> {
+    let qp: i32 = (reference.qp - 6.0).floor().to_i32()
+    if reference.qp > FROZEN_QP && qp >= floor { .Some(qp) } else { .None }
+}
+
+/// The QP of a still pass over `mbs` macroblocks that fits `budget_bits`, from what `reference` spent: bits double every 6
+/// QP down, the textbook rule, which errs high here ([[STILL_ESTIMATE_MARGIN]]). None when that QP would not code the
+/// picture again: the pass would refine nothing, and goes at the reference's QP, which skips every block.
+priv fn still_qp(reference: Reference, mbs: u64, budget_bits: f64, floor: i32) -> Option<i32> {
+    let refines: i32 = refining_qp(reference, floor)?
+    let per_mb: f64 = bits_per_mb(budget_bits * STILL_ESTIMATE_MARGIN, mbs)
+    let fits: f64 = reference.qp - 6.0 * (per_mb - reference.bits_per_mb)
+    let qp: i32 = std.num.clamp(fits.ceil().to_i32(), floor, MAX_QP)
+    if qp > refines { return .None }
+    // A pass at FROZEN_QP or below is its blocks' last, so one that would land there short of the floor stops above it when
+    // it can: the next pass sizes the rest on what that refinement cost, far less than the estimate.
+    let staged: i32 = FROZEN_QP.to_i32() + 1
+    .Some(if qp > floor && qp < staged && refines >= staged { staged } else { qp })
+}
+
+/// log2 of `bits` over `mbs` macroblocks, 0 for less than one each.
+priv fn bits_per_mb(bits: f64, mbs: u64) -> f64 { (bits / std.num.max(mbs, 1u64).to_f64()).max(1.0).log2() }

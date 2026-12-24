@@ -5,7 +5,7 @@ import type { DeviceSwap } from "@intentic/sandbox-contract/schemas/device-swaps
 import { CUTOVER_HEARTBEAT_SECS, CUTOVER_STALE_MS, cutoverInProgress, swapOfRecord } from "./swaps-fallback.js";
 
 /* COMPAT(ic-swaps): remove with swaps-fallback.ts. The fallback for an ic without `ic sandbox swaps` applies ic's rule,
-and is held to it by the contract's golden: the same file ic's Rust test builds every row of (ic/src/sandbox/swaps.rs). */
+and is held to it by the contract's golden: the same file ic's test builds every row of (ic/src/sandbox/swaps.blood). */
 
 interface VerdictCase {
     readonly name: string;

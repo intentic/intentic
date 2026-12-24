@@ -180,9 +180,7 @@ jobs:
       - name: ic, from this commit
         if: needs.plan.outputs.channel != 'stable'
         run: |
-          cargo build --release --locked --manifest-path _hosts/ic/Cargo.toml
-          mkdir -p _hosts/ic/dist-bin
-          cp _hosts/ic/target/release/ic _hosts/ic/dist-bin/ic-linux-amd64
+          bash _tools/scripts/build/build-ic.sh linux-x64
 
       - name: KVM for the boot test
         run: |

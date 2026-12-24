@@ -1,0 +1,279 @@
+/// A platform and its daemons for the tests: a server on this machine that answers by the rules it has and remembers what it was asked.
+/// A daemon is a path of its own under the server's address.
+namespace mobile
+
+/// What a request is answered with.
+pub enum Reply {
+    Whole { status: u16, kind: str, body: str, headers: Vec<(str, str)> }
+    /// An event stream that starts with these messages. More are pushed ([[Fake.push]]) until it is cut or, with `ends`, none.
+    Events { messages: Vec<str>, ends: bool }
+    /// Nothing at all, with the connection left open.
+    Silence
+    /// The connection closed with nothing said.
+    Gone
+    /// What the daemon that keeps a person's drafts says ([[Desk]]).
+    Desk
+}
+
+fn json(body: str) -> Reply { .Whole { status: 200, kind: "application/json", body: body.clone(), headers: [] } }
+
+fn refusal(status: u16, body: str) -> Reply { .Whole { status, kind: "application/json", body: body.clone(), headers: [] } }
+
+/// A page that something in front of the server answers with.
+fn page(status: u16) -> Reply {
+    .Whole { status, kind: "text/html", body: "<!DOCTYPE html><html><body>We'll be right back</body></html>", headers: [] }
+}
+
+fn streaming(messages: Vec<str>) -> Reply { .Events { messages: messages.clone(), ends: false } }
+
+fn streamed(messages: Vec<str>) -> Reply { .Events { messages: messages.clone(), ends: true } }
+
+/// A request as the server got it.
+pub struct Asked {
+    pub method: str
+    pub path: str
+    pub query: str
+    pub headers: Vec<(str, str)>
+    pub body: str
+}
+
+fn Asked.header(a: Asked, name: str) -> str {
+    for one in a.headers { if one.0 == name { return one.1.clone() } }
+    ""
+}
+
+struct Rule {
+    method: str
+    /// One that ends in `*` is every path that starts so.
+    path: str
+    /// What the head or the body has to hold.
+    holding: str
+    reply: Reply
+    /// How many more requests it answers. Without a number, all.
+    left: Option<u32>
+}
+
+struct Book {
+    rules: Vec<Rule> = []
+    asked: Vec<Asked> = []
+    /// What is pushed into the open streams at a path.
+    pushed: Vec<(str, str)> = []
+    /// Paths whose connections are closed. An empty one is every connection.
+    cut: Vec<str> = []
+    /// Connections up to this one hear and say nothing any more, as after a change of network.
+    deaf: u64 = 0
+    accepted: u64 = 0
+    desk: Desk = Desk {}
+    over: bool = false
+}
+
+pub struct Fake {
+    book: Shared<Mutex<Book>>
+    base: str
+}
+
+/// Answers `method` at `path` with `reply` from now on. The newest rule that fits a request answers it.
+fn Fake.on(f: Fake, method: str, path: str, reply: Reply) { f.rule(method, path, "", reply, .None) }
+
+/// The same for one request.
+fn Fake.once(f: Fake, method: str, path: str, reply: Reply) { f.rule(method, path, "", reply, .Some(1)) }
+
+/// The same for requests whose head or body holds `text`.
+fn Fake.holding(f: Fake, method: str, path: str, text: str, reply: Reply) { f.rule(method, path, text, reply, .None) }
+
+priv fn Fake.rule(f: Fake, method: str, path: str, holding: str, reply: Reply, left: Option<u32>) {
+    let rule = Rule { method: method.clone(), path: path.clone(), holding: holding.clone(), reply: reply.clone(), left }
+    Shared.with_mutex(f.book) { mut book => book.rules.push(rule) }
+}
+
+/// Forgets the rules for paths that start with `start`.
+fn Fake.clear(f: Fake, start: str) { Shared.with_mutex(f.book) { mut book => book.rules.retain { rule => !rule.path.starts_with(start) } } }
+
+/// Sends `message` into the open streams at `path`.
+fn Fake.push(f: Fake, path: str, message: str) { Shared.with_mutex(f.book) { mut book => book.pushed.push((path.clone(), message.clone())) } }
+
+/// Closes the connections whose last request was at `path`.
+fn Fake.cut(f: Fake, path: str) { Shared.with_mutex(f.book) { mut book => book.cut.push(path.clone()) } }
+
+/// Closes every connection, as a restart does.
+fn Fake.cut_all(f: Fake) { f.cut("") }
+
+/// Leaves every connection there is open and unanswered.
+fn Fake.go_deaf(f: Fake) { Shared.with_mutex(f.book) { mut book => book.deaf = book.accepted } }
+
+/// The requests at `path` so far.
+fn Fake.asked(f: Fake, path: str) -> Vec<Asked> {
+    Shared.with_mutex(f.book) { mut book =>
+        let found: Vec<Asked> = []
+        for one in book.asked { if one.path == path { found.push(one.clone()) } }
+        found
+    }
+}
+
+fn Fake.count(f: Fake, path: str) -> u64 { f.asked(path).len() }
+
+/// Waits for request number `count` at `path`, and answers it.
+fn Fake.expect(f: Fake, path: str, count: u64) -> Asked needs { std.sys.Clock } {
+    let timer = std.time.Timer.start()
+    while f.count(path) < count && timer.elapsed_ms() < PATIENCE_MS { std.time.sleep(std.time.millis(2)) }
+    let asked = f.asked(path)
+    assert "$path was asked ${asked.len()} times" == "$path was asked ${std.num.max(asked.len(), count)} times"
+    asked[count - 1].clone()
+}
+
+/// How long a test waits for what never comes.
+const PATIENCE_MS: u64 = 10_000
+
+// The server.
+
+priv struct Line {
+    fd: std.os.Fd
+    number: u64
+    heard: std.bytes.Bytes
+    to_say: std.bytes.Bytes
+    said: u64 = 0
+    /// The path of its last request.
+    path: str = ""
+    streams: bool = false
+    /// It closes once everything is said.
+    ends: bool = false
+    pushed: u64
+    cut: u64
+}
+
+/// Answers until the book is over.
+fn serve(listener: std.os.Fd, book: Shared<Mutex<Book>>) needs { std.sys.Net, std.sys.Clock } {
+    let _ = try std.sys.Net.set_nonblocking(listener, true)
+    let lines: Vec<Line> = []
+    while !Shared.with_mutex(book, { mut book => book.over }) {
+        let busy = false
+        if (try std.sys.Net.accept_nonblocking(listener)) is .Ok(fd) {
+            busy = true
+            let line = Shared.with_mutex(book) { mut book =>
+                book.accepted += 1
+                (book.accepted, book.pushed.len(), book.cut.len())
+            }
+            lines.push(Line { fd: move fd, number: line.0, heard: std.bytes.Bytes.new(), to_say: std.bytes.Bytes.new(), pushed: line.1, cut: line.2 })
+        }
+        let i: u64 = 0
+        while i < lines.len() {
+            let state = Shared.with_mutex(book) { mut book => lines[i].step(mut book) }
+            if state is .Busy { busy = true }
+            if state is .Over { match move (try lines.swap_remove(i)) { .Ok(line) => Line.close(move line), .Err(_) => {} } } else { i += 1 }
+        }
+        if !busy { std.sys.Clock.sleep(std.time.millis(1)) }
+    }
+    lines.drain_with { move line => Line.close(move line) }
+}
+
+priv fn Line.close(move line: Line) needs { std.sys.Net } {
+    let Line { fd, .. } = move line
+    std.sys.Net.close_quiet(move fd)
+}
+
+@derive(Copy)
+priv enum Stepped { Idle, Busy, Over }
+
+priv fn Line.step(mut line: Line, mut book: Book) -> Stepped needs { std.sys.Net } {
+    if line.number <= book.deaf { return .Idle }
+    while line.cut < book.cut.len() {
+        let path = book.cut[line.cut].clone()
+        line.cut += 1
+        if path == "" || path == line.path { return .Over }
+    }
+    let busy = false
+    match (try std.sys.Net.recv_upto(line.fd, mut line.heard, 65536)) {
+        .Ok(0) => return .Over
+        .Ok(_) => { busy = true }
+        .Err(why) => if !(why.kind is .WouldBlock) { return .Over }
+    }
+    if !line.streams && line.said == line.to_say.len() {
+        if line.request() is .Some(asked) {
+            // Something on this machine asks every new port for its first page.
+            if asked.path == "/" { return .Over }
+            busy = true
+            line.path = asked.path.clone()
+            line.pushed = book.pushed.len()
+            if !line.answer(mut book, asked) { return .Over }
+        }
+    }
+    while line.pushed < book.pushed.len() {
+        let one = book.pushed[line.pushed].clone()
+        line.pushed += 1
+        if line.streams && one.0 == line.path { line.to_say.push_str(framed(one.1)) }
+    }
+    while line.said < line.to_say.len() {
+        match (try std.sys.Net.send_from(line.fd, line.to_say, line.said)) {
+            .Ok(count) => {
+                line.said += count
+                busy = true
+            }
+            .Err(why) => return if why.kind is .WouldBlock { .Idle } else { .Over }
+        }
+    }
+    if line.ends { return .Over }
+    if busy { .Busy } else { .Idle }
+}
+
+priv fn framed(message: str) -> str { "event: message\ndata: $message\n\n" }
+
+/// The next whole request, taken from what was heard.
+priv fn Line.request(mut line: Line) -> Option<Asked> {
+    let text: str = std.text.from_utf8_lossy(line.heard.view_of()).clone()
+    let end: u64 = (try text.find("\r\n\r\n")).ok()?
+    let head: str = text[..end].clone()
+    let lines: Vec<str> = std.text.split(head, "\r\n")
+    let headers: Vec<(str, str)> = []
+    for i in 1..lines.len() { if (try lines[i].split_once(": ")).ok() is .Some(parts) { headers.push((std.text.ascii_lower_str(parts.before), parts.after.clone())) } }
+    let first: Vec<str> = std.text.split(lines[0], " ")
+    let asked = Asked { method: first[0].clone(), path: first[1].clone(), query: "", headers, body: "" }
+    if (try first[1].split_once("?")).ok() is .Some(parts) {
+        asked.path = parts.before.clone()
+        asked.query = parts.after.clone()
+    }
+    let length = (try std.text.parse_u64(asked.header("content-length"))).ok() ?? 0
+    if line.heard.len() < end + 4 + length { return .None }
+    asked.body = std.text.from_utf8_lossy(line.heard.view_range(end + 4, end + 4 + length)).clone()
+    let rest: Vec<u8> = line.heard.view_range(end + 4 + length, line.heard.len()).to_vec()
+    line.heard = std.bytes.Bytes.from_vec(rest)
+    .Some(asked)
+}
+
+/// Files the request and readies its answer. False closes the connection.
+priv fn Line.answer(mut line: Line, mut book: Book, asked: Asked) -> bool {
+    book.asked.push(asked.clone())
+    let reply: Reply = .Whole { status: 404, kind: "application/json", body: "{\"error\":\"nothing answers here\"}", headers: [] }
+    for back in 0..book.rules.len() {
+        let i = book.rules.len() - 1 - back
+        let rule: view Rule = book.rules[i]
+        if rule.left == .Some(0) || rule.method != asked.method || !fits(rule.path, asked.path) { continue }
+        if rule.holding != "" && !asked.body.contains(rule.holding) && !holds_header(asked, rule.holding) { continue }
+        reply = rule.reply.clone()
+        if rule.left is .Some(left) { book.rules[i].left = .Some(left - 1) }
+        break
+    }
+    if reply is .Desk { reply = book.desk.answer(asked) }
+    match reply {
+        .Whole { status, kind, body, headers } => {
+            let head = "HTTP/1.1 $status Said\r\ncontent-type: $kind\r\ncontent-length: ${body.len()}\r\n"
+            for one in headers { head.push("${one.0}: ${one.1}\r\n") }
+            line.to_say.push_str("$head\r\n$body")
+        }
+        .Events { messages, ends } => {
+            line.to_say.push_str("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n")
+            for message in messages { line.to_say.push_str(framed(message)) }
+            line.streams = true
+            line.ends = ends
+        }
+        .Silence => { line.streams = true }
+        .Gone | .Desk => return false
+    }
+    true
+}
+
+priv fn fits(rule: str, path: str) -> bool { if rule.ends_with("*") { path.starts_with(rule[..rule.len() - 1]) } else { rule == path } }
+
+priv fn holds_header(asked: Asked, text: str) -> bool {
+    for one in asked.headers { if one.1.contains(text) { return true } }
+    false
+}

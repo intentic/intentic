@@ -1,0 +1,194 @@
+/// WHAT THE LONG-LIVED `ic os` PROCESSES WAKE ON. `ic os watch` (the system bar's state), `ic os bar` (the text bar), `ic
+/// os screen serve` and `ic os devices serve` run for as long as the session or the machine does, so a timer in any of
+/// them costs the machine every tick for as long as it is up: asking `ic os network|sound|power status` every 5 s, each
+/// spawning nmcli or wpctl, was about 120k processes a day on an idle machine. They sit on events instead, all of one
+/// process's in one [[Hub]]:
+///
+/// - a folder ([[Events.folder]], inotify): a file ic or bootc writes, such as `/run/ostree/staged-deployment`;
+/// - the kernel's own news of a device ([[Events.devices]], its uevent socket): a charger plugged in;
+/// - a monitor child that prints a line per change and otherwise sleeps ([[Events.follow]]): `gdbus monitor` on
+///   NetworkManager, `pactl subscribe` on the sound server, `docker events`. One per source for the life of the process,
+///   ended with it, and started again when it ends: at once after a long run, backing off while it keeps failing;
+/// - what a person clicks ([[Events.input]]), sway's events ([[Events.readable]]), a command's end ([[Events.run]]), and
+///   another task with something to say ([[Bell]]).
+///
+/// An idle machine then starts nothing and wakes nothing here; `tests/idle/idle-spawn.sh` holds `ic os watch` to that with every
+/// exec logged.
+///
+/// A program reads its hub in one loop: [[next]] is one thing that happened, and names which source it came from
+/// by the tag the program gave it.
+namespace ic.os.events
+
+/// One thing that happened.
+@derive(Eq, Show)
+pub enum News {
+    /// A monitor started (again): whatever happened while none ran is unknown, so the reader reads afresh.
+    Started { tag: u32 },
+    /// A line of a monitor's, or of what this process is told on its standard input.
+    Line { tag: u32, text: str },
+    /// A monitor's program is not on this machine: it will say nothing, ever.
+    Missing { tag: u32 },
+    /// A monitor could not be started this time, in words. It is tried again.
+    Unstarted { tag: u32, why: str },
+    /// Something in a folder changed, or a device of a kind.
+    Changed { tag: u32 },
+    /// A command came to its end, or to its limit.
+    Done { tag: u32, ran: bounded.Captured },
+    /// This process's standard input ended.
+    Ended { tag: u32 },
+    /// A descriptor has something to read ([[Events.readable]]).
+    Ready { tag: u32 },
+    /// Another task rang the hub's [[Bell]].
+    Rung,
+    /// Nothing within the time given.
+    Late,
+    /// There is nothing left to wait for: the program ends.
+    Over,
+}
+
+/// Where the news of one program comes from. It is used by the task that made it, and has to reach [[Events.close]].
+pub linear struct Hub {
+    /// Empty for a hub that only a test speaks through.
+    priv real: Vec<Machinery> = []
+}
+
+/// Where one program's news comes from, and what it is told of each.
+pub shareable service Events {
+    /// A hub nothing speaks through yet. Fails where there is no Linux under it.
+    fn open() -> Hub fails { ic.Fail };
+    /// Starts a monitor, and starts it again whenever it ends. `what` is its name in a warning. What it says on its
+    /// standard error is nobody's, unless it is `loud`: then it is this process's own.
+    fn follow(mut hub: Hub, tag: u32, what: str, cmd: bounded.Cmd, loud: bool);
+    /// Every change in a folder (a file made, written, renamed or removed). A folder that is not there yet is waited for
+    /// through the nearest one above it that is, and is news once it appears; one that is removed is waited for again.
+    /// One that is watched already stays as it is. False when the kernel gives no such news.
+    fn folder(mut hub: Hub, tag: u32, dir: str) -> bool;
+    /// Every change the kernel announces of a device of `subsystem` (`power_supply`: a charger plugged in or out, a
+    /// battery's state). False when it cannot be had.
+    fn devices(mut hub: Hub, tag: u32, subsystem: str) -> bool;
+    /// The lines of this process's standard input.
+    fn input(mut hub: Hub, tag: u32);
+    /// Runs a command to its end beside everything else, at most `limit`: past it, the command and all it started are
+    /// ended. Its standard output is kept and its standard error is nobody's.
+    fn run(mut hub: Hub, tag: u32, cmd: bounded.Cmd, limit: std.time.Duration);
+    /// Something to read in `fd`, for as long as there is. The descriptor stays the caller's.
+    fn readable(mut hub: Hub, tag: u32, fd: i32);
+    /// Listens to `fd` no more. Said before it is closed.
+    fn forget(mut hub: Hub, fd: i32);
+    /// What another task rings to wake this one.
+    fn bell(mut hub: Hub) -> Bell fails { ic.Fail };
+    /// The next thing that happens, waiting at most `within`, or for as long as it takes.
+    fn next(mut hub: Hub, within: Option<std.time.Duration>) -> News;
+    /// Ends every monitor and command, and lets go of the rest.
+    fn close(move hub: Hub);
+}
+
+/// Wakes the task that reads a hub, from any other. What it holds makes it linear: it has to reach [[Bell.release]].
+pub struct Bell {
+    priv waker: Option<std.sys.Waker> = .None
+    /// What a test's hub waits on instead.
+    priv rings: Option<std.sync.Shared<std.sync.Semaphore>> = .None
+}
+
+pub fn Bell.ring(bell: Bell) {
+    if bell.waker is .Some(waker) { waker.wake() }
+    if bell.rings is .Some(rings) { rings.with { s => s.release(1) } }
+}
+
+pub fn Bell.release(move bell: Bell) {
+    let Bell { waker, rings } = move bell
+    match move waker {
+        .Some(one) => std.sys.Waker.release(move one),
+        .None => {},
+    }
+    match move rings {
+        .Some(one) => std.sync.Shared.release(move one),
+        .None => {},
+    }
+}
+
+/// The next thing that happens, waiting at most `within`, or for as long as it takes. A monitor that does not start is
+/// said to the person here, and waited for like any other silence.
+pub fn next(mut hub: Hub, within: Option<std.time.Duration>) -> News needs { Events, ic.ui.Screen } {
+    while true {
+        let news = Events.next(mut hub, within)
+        let .Unstarted { why, .. } = news else { return news }
+        ic.ui.Screen.warn(why)
+    }
+    .Over
+}
+
+/// What came in one burst: `first`, and what follows it at most `quiet` after the one before, for at most `most` in all.
+/// A network coming up says a dozen things in a few milliseconds, which are read once, and a stream that never pauses is
+/// still read that often. An ending is always the last.
+pub fn burst(mut hub: Hub, move first: News, quiet: std.time.Duration, most: std.time.Duration) -> Vec<News>
+    needs { Events, ic.ui.Screen, std.sys.Clock }
+{
+    let ends = first is .Over
+    let all: Vec<News> = [move first]
+    let until = std.sys.Clock.now() + most.ns.to_u64()
+    while !ends {
+        let now = std.sys.Clock.now()
+        if now >= until { break }
+        let news = next(mut hub, .Some(std.time.nanos(std.num.min(quiet.ns.to_u64(), until - now))))
+        if news is .Late { break }
+        ends = news is .Over
+        all.push(move news)
+    }
+    all
+}
+
+/// A run at least this long was a healthy one: when it ends, the next starts at once.
+const HEALTHY_RUN: u64 = 30
+/// The longest a monitor that keeps failing waits before it is tried again.
+const LONGEST_RETRY: u64 = 60
+
+/// How long to wait before starting a monitor again: not at all after a healthy run, else twice the last wait, from one
+/// second up to a minute. In seconds.
+pub fn retry_after(last: u64, ran: u64) -> u64 {
+    if ran >= HEALTHY_RUN { 0 } else { std.num.min(std.num.max(last * 2, 1), LONGEST_RETRY) }
+}
+
+/// Whether a kernel uevent (`change@/devices/…\0ACTION=change\0…\0SUBSYSTEM=power_supply\0…`) is about `subsystem`.
+fn names_subsystem(message: str, subsystem: str) -> bool {
+    message.split("\0").any({ part => part == "SUBSYSTEM=$subsystem" })
+}
+
+/// The longest line kept of what somebody else says. What is past it is let go, so that a program that never ends its
+/// line cannot fill this one.
+const LINE_MOST: u64 = 1 << 20
+
+/// A stream cut into lines as it comes.
+struct Lines {
+    held: Vec<u8> = []
+}
+
+/// The lines `bytes` completes, without what ends them.
+fn Lines.take(mut lines: Lines, bytes: [u8]) -> Vec<str> {
+    let done: Vec<str> = []
+    let from = 0
+    for at in 0..bytes.len() {
+        if bytes[at] != '\n' { continue }
+        lines.keep(bytes[from..at])
+        done.push(lines.end())
+        from = at + 1
+    }
+    lines.keep(bytes[from..])
+    done
+}
+
+/// The line that was never ended, when there is one.
+fn Lines.rest(mut lines: Lines) -> Option<str> { if lines.held.is_empty() { .None } else { .Some(lines.end()) } }
+
+priv fn Lines.keep(mut lines: Lines, bytes: [u8]) {
+    let room = LINE_MOST - lines.held.len()
+    lines.held.push_bytes(bytes[..std.num.min(room, bytes.len())])
+}
+
+priv fn Lines.end(mut lines: Lines) -> str {
+    let whole = lines.held.len()
+    if whole > 0 && lines.held[whole - 1] == '\r' { whole -= 1 }
+    let text = std.text.from_utf8_lossy(lines.held[..whole])
+    lines.held.clear()
+    text
+}

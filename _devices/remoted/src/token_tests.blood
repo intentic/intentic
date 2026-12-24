@@ -1,0 +1,60 @@
+namespace remoted.token
+
+// castd's own vector (_sandbox/castd/crates/cast-core/src/token.blood), computed there with Node's crypto: the same bytes must verify here.
+priv const KEY: str = "castd-test-key"
+priv const PAYLOAD: str = "{\"s\":\"browser-own\",\"exp\":1893456000000,\"ro\":false}"
+priv const TOKEN: str = "eyJzIjoiYnJvd3Nlci1vd24iLCJleHAiOjE4OTM0NTYwMDAwMDAsInJvIjpmYWxzZX0.YKTUvxiTZMF1qntsiKCawvxUDDzjYqLIgo9u7ovM2yU"
+priv const READ_ONLY: str = "eyJzIjoiYnJvd3Nlci1vd24iLCJleHAiOjE4OTM0NTYwMDAwMDAsInJvIjp0cnVlfQ.pjevX1BbOWyWEvjGnL0pHTHEPQGANDz1M_C9oDrj9L8"
+priv const NOW: u64 = 1_800_000_000_000
+
+priv fn key() -> Vec<u8> { std.bytes.of_str(KEY) }
+
+priv fn refused(key: [u8], subject: str, token: str, now: u64) -> Option<Refused> needs { awslc.Native } {
+    try {
+        let _ = verify(key, subject, token, now)?
+        .None
+    } catch { why => .Some(why) }
+}
+
+test "castd's test vector signs and verifies here" {
+    provide { awslc.Native } {
+        assert sign_payload(key(), std.bytes.of_str(PAYLOAD)) == TOKEN
+        let claims: Claims = Claims { s: "browser-own", exp: 1_893_456_000_000 }
+        assert sign(key(), claims) == TOKEN
+        assert verify(key(), "browser-own", TOKEN, NOW)? == claims
+        assert verify(key(), "browser-own", READ_ONLY, NOW)?.ro
+    }
+}
+
+test "a wrong key, subject or time is refused" {
+    provide { awslc.Native } {
+        assert refused(std.bytes.of_str("another-key"), "browser-own", TOKEN, NOW) == .Some(.BadSignature)
+        assert refused(key(), "terminal/browser-own", TOKEN, NOW) == .Some(.OtherSession)
+        assert refused(key(), "browser-own", TOKEN, 1_893_456_000_000) == .Some(.Expired)
+        assert refused(key(), "browser-own", TOKEN, 1_893_455_999_999) == .None
+    }
+}
+
+test "garbage is refused" {
+    provide { awslc.Native } {
+        for garbage in ["", ".", "abc", "a.b.c", "!!!.???", TOKEN[0..TOKEN.len() - 1], "${TOKEN}=", "${TOKEN}.x"] {
+            assert refused(key(), "x", garbage, NOW) is .Some(_)
+        }
+        // A tag of another length is no tag, whatever it begins with.
+        let short: str = "${std.enc.base64_str(std.bytes.of_str(PAYLOAD), .UrlNoPad)}."
+        assert refused(key(), "browser-own", short, NOW) == .Some(.BadSignature)
+        for odd in ["[1,2,3]", "{\"s\":\"x\"}", "{\"s\":\"x\",\"exp\":-1}", "{\"s\":\"x\",\"exp\":1.5}", "null", ""] {
+            assert refused(key(), "x", sign_payload(key(), std.bytes.of_str(odd)), NOW) == .Some(.Malformed)
+        }
+    }
+}
+
+test "the media key reads with or without padding" {
+    let bytes: [u8; 32] = [7; 32]
+    let unpadded: str = std.enc.base64_str(bytes, .UrlNoPad)
+    let padded: str = std.enc.base64_str(bytes, .Url)
+    assert unpadded.len() == 43 && padded.len() == 44
+    assert decode_key(unpadded) == .Some(bytes.to_vec()) && decode_key(padded) == .Some(bytes.to_vec())
+    assert decode_key(" ${padded}\n") == .Some(bytes.to_vec())
+    assert decode_key("") is .None && decode_key("==") is .None && decode_key("not base64!") is .None
+}

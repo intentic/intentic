@@ -1,0 +1,43 @@
+namespace tunnel
+
+priv fn named(label: str, platform: str, environment: str) -> str { Identity.new("a1", Machine { label: label.clone(), platform: platform.clone(), environment: environment.clone() }).host }
+
+test "a host is its label and whatever else the environment names" {
+    assert named("rog", "linux", "Ubuntu") == "rog (linux, Ubuntu)"
+    assert named("rog", "windows", "") == "rog (windows)"
+    assert named(" rog ", "", "") == "rog"
+    assert named("rog", " ", "Ubuntu") == "rog (Ubuntu)"
+    assert named("", "linux", "") == "linux"
+    assert named("", "", "") == ""
+    assert named_host("") == "an unnamed machine"
+    assert named_host("rog") == "rog"
+}
+
+test "what a header cannot carry is replaced, and a long name cut" {
+    assert header_safe("Café-PC\n") == "Caf?-PC?"
+    let long: Vec<u8> = Vec.filled(500, 'x')
+    assert header_safe(std.text.from_utf8_lossy(long)).len() == HOST_BYTES
+    assert Identity.of_headers(.Some(" 0af3 "), .Some("rog")) == .Some(Identity { instance: "0af3", host: "rog" })
+    assert Identity.of_headers(.Some("0af3"), .None) == .Some(Identity { instance: "0af3" })
+    assert Identity.of_headers(.Some(""), .Some("rog")) == .None
+    assert Identity.of_headers(.None, .Some("rog")) == .None
+}
+
+test "a carrier is alive until silent past the dead window" {
+    let second: u64 = 1_000_000_000
+    let now: u64 = 7 * second
+    let heard: Heard = Heard.new(now)
+    assert heard.is_alive(now)
+    assert !heard.is_answered()
+    now += DEAD_AFTER - second
+    heard.answer(now)
+    assert heard.is_answered()
+    now += DEAD_AFTER
+    assert heard.is_alive(now)
+    now += 2 * second
+    assert !heard.is_alive(now)
+    assert heard.silent(now) > DEAD_AFTER
+    // A clock read earlier takes nothing back.
+    heard.mark(second)
+    assert heard.silent(now) == DEAD_AFTER + 2 * second
+}

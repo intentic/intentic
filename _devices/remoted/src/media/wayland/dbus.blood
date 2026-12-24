@@ -1,0 +1,426 @@
+/// D-Bus messages: as much of them as talking to the desktop portal takes. Every peer on a session bus may send a message to
+/// every other, so whatever arrives is read as if a stranger had made it: each length against what is there, values nested
+/// [[DEEPEST]] deep at the most, and nothing that is not exactly what its signature says.
+namespace remoted.media.wayland.dbus
+
+/// A value as it travels. A dictionary's entries are pairs.
+@derive(Eq, Show)
+pub enum Value {
+    Byte(u8)
+    Bool(bool)
+    I16(i16)
+    U16(u16)
+    I32(i32)
+    U32(u32)
+    I64(i64)
+    U64(u64)
+    F64(f64)
+    Str(str)
+    Path(str)
+    Signature(str)
+    /// The place of a file descriptor among those that came with the message.
+    Fd(u32)
+    /// `of` is the signature of each.
+    Array { of: str, items: Vec<Value> }
+    /// `of` is the signature of an entry's key and value.
+    Dict { of: str, entries: Vec<Entry> }
+    Struct(Vec<Value>)
+    /// One value, whose type travels with it.
+    Variant(Vec<Value>)
+}
+
+@derive(Eq, Show)
+pub struct Entry { pub key: Value, pub value: Value }
+
+/// What a message is.
+pub const CALL: u8 = 1
+pub const REPLY: u8 = 2
+pub const ERROR: u8 = 3
+pub const SIGNAL: u8 = 4
+
+/// A flag: nobody waits for the reply, so none is sent.
+pub const NO_REPLY: u8 = 1
+
+@derive(Show)
+pub struct Message {
+    pub kind: u8
+    pub flags: u8 = 0
+    pub serial: u32 = 0
+    pub path: str = ""
+    pub interface: str = ""
+    pub member: str = ""
+    pub error: str = ""
+    pub reply_to: u32 = 0
+    pub to: str = ""
+    pub from: str = ""
+    /// How many file descriptors come with it.
+    pub fds: u32 = 0
+    pub body: Vec<Value> = []
+}
+
+/// Arrays, structures and variants in one another. The specification allows 64.
+const DEEPEST: u64 = 24
+
+/// The bytes that say how long a message is.
+pub const HEAD: u64 = 16
+
+pub enum Malformed { Bad }
+
+/// `{key: value}` of a dictionary of variants, as the portal takes its options.
+pub fn options(move all: Vec<(str, Value)>) -> Value {
+    let entries: Vec<Entry> = []
+    for (name, value) in move all { entries.push(Entry { key: .Str(name), value: .Variant([value]) }) }
+    .Dict { of: "sv", entries }
+}
+
+/// What a dictionary has under `name`, a variant's own value rather than the variant.
+pub fn Value.at(v: Value, name: str) -> Option<Value> {
+    let .Dict { entries, .. } = v else { return .None }
+    for e in entries { if e.key == Value.Str(name.clone()) { return .Some(e.value.plain()) } }
+    .None
+}
+
+priv fn Value.plain(v: Value) -> Value { if v is .Variant(of) && of.len() == 1 { of[0].clone() } else { v.clone() } }
+
+pub fn Value.text(v: Value) -> Option<str> {
+    match v {
+        .Str(s) | .Path(s) => .Some(s.clone()),
+        _ => .None,
+    }
+}
+
+pub fn Value.number(v: Value) -> Option<u32> { if v is .U32(n) { .Some(n) } else { .None } }
+
+/// Two numbers, as a place or a size is.
+pub fn Value.pair(v: Value) -> Option<(i32, i32)> {
+    if v is .Struct(of) && of.len() == 2 && of[0] is .I32(a) && of[1] is .I32(b) { .Some((a, b)) } else { .None }
+}
+
+// Writing.
+
+fn Value.signature(v: Value) -> str {
+    match v {
+        .Byte(_) => "y",
+        .Bool(_) => "b",
+        .I16(_) => "n",
+        .U16(_) => "q",
+        .I32(_) => "i",
+        .U32(_) => "u",
+        .I64(_) => "x",
+        .U64(_) => "t",
+        .F64(_) => "d",
+        .Str(_) => "s",
+        .Path(_) => "o",
+        .Signature(_) => "g",
+        .Fd(_) => "h",
+        .Array { of, .. } => "a$of",
+        .Dict { of, .. } => "a{$of}",
+        .Struct(of) => "(${signature_of(of)})",
+        .Variant(_) => "v",
+    }
+}
+
+fn signature_of(all: [Value]) -> str { std.text.join([v.signature() for v in all], "") }
+
+priv fn pad(mut out: std.bytes.Bytes, to: u64) { while out.len() % to != 0 { out.push_byte(0) } }
+
+priv fn put_text(mut out: std.bytes.Bytes, text: str) {
+    pad(mut out, 4)
+    out.push_u32_le(text.len().to_u32())
+    out.push_str(text)
+    out.push_byte(0)
+}
+
+priv fn put_signature(mut out: std.bytes.Bytes, text: str) {
+    out.push_byte(text.len().to_u8())
+    out.push_str(text)
+    out.push_byte(0)
+}
+
+@overflow(wrap)
+fn Value.put(v: Value, mut out: std.bytes.Bytes) {
+    pad(mut out, alignment(v.signature().byte(0)))
+    match v {
+        .Byte(n) => out.push_byte(n),
+        .Bool(yes) => out.push_u32_le(if yes { 1 } else { 0 }),
+        .I16(n) => out.push_u16_le(n.to_u16()),
+        .U16(n) => out.push_u16_le(n),
+        .I32(n) => out.push_u32_le(n.to_u32()),
+        .U32(n) | .Fd(n) => out.push_u32_le(n),
+        .I64(n) => out.push_u64_le(n.to_u64()),
+        .U64(n) => out.push_u64_le(n),
+        .F64(n) => out.push_u64_le(n.to_bits()),
+        .Str(s) | .Path(s) => put_text(mut out, s),
+        .Signature(s) => put_signature(mut out, s),
+        .Array { of, items } => {
+            let at: u64 = open_array(mut out, of.byte(0))
+            for one in items { one.put(mut out) }
+            close_array(mut out, at, of.byte(0))
+        },
+        .Dict { entries, .. } => {
+            let at: u64 = open_array(mut out, '{')
+            for e in entries {
+                pad(mut out, 8)
+                e.key.put(mut out)
+                e.value.put(mut out)
+            }
+            close_array(mut out, at, '{')
+        },
+        .Struct(of) => for one in of { one.put(mut out) },
+        .Variant(of) => {
+            put_signature(mut out, signature_of(of))
+            for one in of { one.put(mut out) }
+        },
+    }
+}
+
+/// An array's length, which is known once it is written, and does not count what brings the first of it to its place.
+priv fn open_array(mut out: std.bytes.Bytes, first: u8) -> u64 {
+    let at: u64 = out.len()
+    out.push_u32_le(0)
+    pad(mut out, alignment(first))
+    at
+}
+
+priv fn close_array(mut out: std.bytes.Bytes, at: u64, first: u8) {
+    let of: u64 = alignment(first)
+    let start: u64 = (at + 4 + of - 1) / of * of
+    out.put_u32_le(at, (out.len() - start).to_u32())
+}
+
+/// What a value of the type `c` begins at a multiple of.
+fn alignment(c: u8) -> u64 {
+    match c {
+        'y' | 'g' | 'v' => 1,
+        'n' | 'q' => 2,
+        'x' | 't' | 'd' | '(' | '{' => 8,
+        _ => 4,
+    }
+}
+
+/// The message as it is sent.
+pub fn Message.bytes(m: Message) -> std.bytes.Bytes {
+    let body: std.bytes.Bytes = std.bytes.Bytes.new()
+    for v in m.body { v.put(mut body) }
+    let fields: Vec<Value> = []
+    let texts: [(u8, str); 5] = [(2, m.interface.clone()), (3, m.member.clone()), (4, m.error.clone()), (6, m.to.clone()), (7, m.from.clone())]
+    if !m.path.is_empty() { fields.push(field(1, .Path(m.path.clone()))) }
+    for (code, text) in texts { if !text.is_empty() { fields.push(field(code, .Str(text.clone()))) } }
+    if m.reply_to != 0 { fields.push(field(5, .U32(m.reply_to))) }
+    if !m.body.is_empty() { fields.push(field(8, .Signature(signature_of(m.body)))) }
+    if m.fds != 0 { fields.push(field(9, .U32(m.fds))) }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(['l', m.kind, m.flags, 1])
+    out.push_u32_le(body.len().to_u32())
+    out.push_u32_le(m.serial)
+    Value.Array { of: "(yv)", items: fields }.put(mut out)
+    pad(mut out, 8)
+    out.push_bytes(body)
+    out
+}
+
+priv fn field(code: u8, value: Value) -> Value { .Struct([.Byte(code), .Variant([value.clone()])]) }
+
+// Reading.
+
+/// How long the message is that `head`, its first [[HEAD]] bytes, begins.
+pub fn length_of(head: [u8]) -> u64 fails { Malformed } {
+    // The other order of bytes is another machine's, which no session bus has on it.
+    if head.len() < HEAD || head[0] != 'l' || head[3] != 1 { fail .Bad }
+    let body: u64 = (remoted.media.wayland.pod.u32_at(head, 4) ?? 0).to_u64()
+    let fields: u64 = (remoted.media.wayland.pod.u32_at(head, 12) ?? 0).to_u64()
+    HEAD + (fields + 7) / 8 * 8 + body
+}
+
+/// The message `bytes` are, all of them.
+pub fn parse(bytes: [u8]) -> Message fails { Malformed } {
+    let at: u64 = 0
+    let kinds: str = ""
+    let m: Message = read_head(bytes, mut at, mut kinds)?
+    let from: u64 = 0
+    while from < kinds.len() {
+        // The body begins at a multiple of 8, so what is in it is where it would be on its own.
+        m.body.push(read(bytes, mut at, bytes.len(), kinds, from, 0)?)
+        from = end_of(kinds, from, 0)?
+    }
+    if at != bytes.len() { fail .Bad }
+    m
+}
+
+/// The message without its body: whom it is from, and what it is.
+pub fn parse_head(bytes: [u8]) -> Message fails { Malformed } {
+    let at: u64 = 0
+    let kinds: str = ""
+    read_head(bytes, mut at, mut kinds)?
+}
+
+/// Reads up to the body, whose signature is put in `kinds`.
+priv fn read_head(bytes: [u8], mut at: u64, mut kinds: str) -> Message fails { Malformed } {
+    if length_of(bytes)? != bytes.len() { fail .Bad }
+    let m: Message = Message { kind: bytes[1], flags: bytes[2], serial: remoted.media.wayland.pod.u32_at(bytes, 8) ?? 0 }
+    at = 12
+    let fields: Value = read(bytes, mut at, bytes.len(), "a(yv)", 0, 0)?
+    if fields is .Array { items, .. } {
+        for item in items {
+            if item is .Struct(of) && of.len() == 2 && of[0] is .Byte(code) { kinds = m.note(code, of[1].plain(), kinds) }
+        }
+    }
+    skip(bytes, mut at, 8)?
+    if (bytes.len() - at) != (remoted.media.wayland.pod.u32_at(bytes, 4) ?? 0).to_u64() { fail .Bad }
+    m
+}
+
+/// Notes a header field; the body's signature is handed on.
+priv fn Message.note(mut m: Message, code: u8, value: Value, kinds: str) -> str {
+    match (code, value) {
+        (1, .Path(s)) => { m.path = s.clone() },
+        (2, .Str(s)) => { m.interface = s.clone() },
+        (3, .Str(s)) => { m.member = s.clone() },
+        (4, .Str(s)) => { m.error = s.clone() },
+        (5, .U32(n)) => { m.reply_to = n },
+        (6, .Str(s)) => { m.to = s.clone() },
+        (7, .Str(s)) => { m.from = s.clone() },
+        (8, .Signature(s)) => return s.clone(),
+        (9, .U32(n)) => { m.fds = n },
+        _ => {},
+    }
+    kinds.clone()
+}
+
+/// Where the one type that begins at `from` in a signature ends.
+priv fn end_of(kinds: str, from: u64, depth: u64) -> u64 fails { Malformed } {
+    if from >= kinds.len() || depth > DEEPEST { fail .Bad }
+    match kinds.byte(from) {
+        'y' | 'b' | 'n' | 'q' | 'i' | 'u' | 'x' | 't' | 'd' | 's' | 'o' | 'g' | 'h' | 'v' => from + 1,
+        'a' => {
+            if from + 1 < kinds.len() && kinds.byte(from + 1) == '{' {
+                let key: u64 = end_of(kinds, from + 2, DEEPEST)?
+                let value: u64 = end_of(kinds, key, depth + 1)?
+                if value >= kinds.len() || kinds.byte(value) != '}' { fail .Bad }
+                return value + 1
+            }
+            end_of(kinds, from + 1, depth + 1)?
+        },
+        '(' => {
+            let at: u64 = from + 1
+            while at < kinds.len() && kinds.byte(at) != ')' { at = end_of(kinds, at, depth + 1)? }
+            if at >= kinds.len() || at == from + 1 { fail .Bad }
+            at + 1
+        },
+        _ => fail .Bad,
+    }
+}
+
+/// Goes on to the next multiple of `to`. What lies between is zeros.
+priv fn skip(bytes: [u8], mut at: u64, to: u64) fails { Malformed } {
+    while at % to != 0 {
+        if at >= bytes.len() || bytes[at] != 0 { fail .Bad }
+        at += 1
+    }
+}
+
+priv fn u32_at(bytes: [u8], mut at: u64, end: u64) -> u32 fails { Malformed } {
+    if end - at < 4 { fail .Bad }
+    let .Some(n) = remoted.media.wayland.pod.u32_at(bytes, at) else { fail .Bad }
+    at += 4
+    n
+}
+
+priv fn u64_at(bytes: [u8], mut at: u64, end: u64) -> u64 fails { Malformed } {
+    let low: u32 = u32_at(bytes, mut at, end)?
+    let high: u32 = u32_at(bytes, mut at, end)?
+    low.to_u64() | (high.to_u64() << 32)
+}
+
+priv fn text_at(bytes: [u8], mut at: u64, end: u64, length: u64) -> str fails { Malformed } {
+    // One more, for the zero that ends it.
+    if length >= end - at || bytes[at + length] != 0 { fail .Bad }
+    let from: u64 = at
+    at += length + 1
+    let .Some(text) = (try std.text.from_utf8_slice(bytes[from..from + length])).ok() else { fail .Bad }
+    if text.contains("\0") { fail .Bad }
+    text.clone()
+}
+
+priv fn signature_at(bytes: [u8], mut at: u64, end: u64) -> str fails { Malformed } {
+    if at >= end { fail .Bad }
+    at += 1
+    text_at(bytes, mut at, end, bytes[at - 1].to_u64())?
+}
+
+/// The value at `at`, which ends by `end`. Its type is the one that begins at `from` in the signature `kinds`.
+@overflow(wrap)
+priv fn read(bytes: [u8], mut at: u64, end: u64, kinds: str, from: u64, depth: u64) -> Value fails { Malformed } {
+    if from >= kinds.len() || depth > DEEPEST { fail .Bad }
+    let c: u8 = kinds.byte(from)
+    skip(bytes, mut at, alignment(c))?
+    if at > end { fail .Bad }
+    match c {
+        'y' => {
+            if at >= end { fail .Bad }
+            at += 1
+            .Byte(bytes[at - 1])
+        },
+        'b' => {
+            let n: u32 = u32_at(bytes, mut at, end)?
+            if n > 1 { fail .Bad }
+            .Bool(n == 1)
+        },
+        'n' | 'q' => {
+            if end - at < 2 { fail .Bad }
+            let n: u16 = bytes[at].to_u16() | (bytes[at + 1].to_u16() << 8)
+            at += 2
+            if c == 'n' { .I16(n.to_i16()) } else { .U16(n) }
+        },
+        'i' => .I32(u32_at(bytes, mut at, end)?.to_i32()),
+        'u' => .U32(u32_at(bytes, mut at, end)?),
+        'h' => .Fd(u32_at(bytes, mut at, end)?),
+        'x' => .I64(u64_at(bytes, mut at, end)?.to_i64()),
+        't' => .U64(u64_at(bytes, mut at, end)?),
+        'd' => .F64(std.f64.from_bits(u64_at(bytes, mut at, end)?)),
+        's' | 'o' => {
+            let length: u32 = u32_at(bytes, mut at, end)?
+            let text: str = text_at(bytes, mut at, end, length.to_u64())?
+            if c == 's' { .Str(text) } else { .Path(text) }
+        },
+        'g' => .Signature(signature_at(bytes, mut at, end)?),
+        'v' => {
+            let of: str = signature_at(bytes, mut at, end)?
+            if end_of(of, 0, 0)? != of.len() { fail .Bad }
+            .Variant([read(bytes, mut at, end, of, 0, depth + 1)?])
+        },
+        '(' => {
+            let all: Vec<Value> = []
+            let part: u64 = from + 1
+            while part < kinds.len() && kinds.byte(part) != ')' {
+                all.push(read(bytes, mut at, end, kinds, part, depth + 1)?)
+                part = end_of(kinds, part, 0)?
+            }
+            .Struct(all)
+        },
+        'a' => read_array(bytes, mut at, end, kinds, from, depth + 1)?,
+        _ => fail .Bad,
+    }
+}
+
+priv fn read_array(bytes: [u8], mut at: u64, end: u64, kinds: str, from: u64, depth: u64) -> Value fails { Malformed } {
+    let last: u64 = end_of(kinds, from, 0)?
+    let length: u32 = u32_at(bytes, mut at, end)?
+    skip(bytes, mut at, alignment(kinds.byte(from + 1)))?
+    if at > end || length.to_u64() > end - at { fail .Bad }
+    let to: u64 = at + length.to_u64()
+    if kinds.byte(from + 1) != '{' {
+        let items: Vec<Value> = []
+        // Every type takes a byte at the least, so this ends.
+        while at < to { items.push(read(bytes, mut at, to, kinds, from + 1, depth)?) }
+        return .Array { of: kinds[from + 1..last].clone(), items }
+    }
+    let value: u64 = end_of(kinds, from + 2, 0)?
+    let entries: Vec<Entry> = []
+    while at < to {
+        skip(bytes, mut at, 8)?
+        let key: Value = read(bytes, mut at, to, kinds, from + 2, depth)?
+        entries.push(Entry { key, value: read(bytes, mut at, to, kinds, value, depth)? })
+    }
+    .Dict { of: kinds[from + 2..last - 1].clone(), entries }
+}

@@ -1,0 +1,135 @@
+namespace cast.x11.wire
+
+test "a server's setup is read whole" {
+    let s: Setup = setup(cast.x11.testing.answered().view_of())?
+    assert s.id_base == 0x20_0000 && s.id_mask == 0x1f_ffff && s.most_words == 0xffff
+    assert s.lsb_first && s.min_keycode == 8 && s.max_keycode == 255
+    assert s.formats == [PixelFormat { depth: 24, bits: 32 }]
+    assert s.roots == [Root { root: 0x47, width: 320, height: 240, width_mm: 85, height_mm: 64, visual: 0x21, depth: 24 }]
+}
+
+test "a refused connection says the server's words" {
+    let b: std.bytes.Bytes = std.bytes.Bytes.zeroed(8)
+    b.set(1, 10)
+    b.put_u16_le(6, 3)
+    b.push_str("No protocol!")
+    assert setup_len(b.view_of())? == 20
+    assert cast.x11.testing.words((try setup(b.view_of())).err()) == "the X server refused the connection: No protoco"
+}
+
+priv fn framed(r: Request, most: u64) -> Vec<u8> fails { Error } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    r.frame(most, mut out)?
+    out.into_vec()
+}
+
+test "a request says its length, and a long one says it the long way" {
+    assert framed(get_geometry(7), 100)? == [14u8, 0, 2, 0, 7, 0, 0, 0]
+    let name: Vec<u8> = framed(intern_atom("CLIPBOARD"), 100)?
+    assert name.len() == 20 && name[2] == 5 && name[4] == 9 && name[17] == 0
+    let long: Request = change_property8(1, 2, 3, Vec.filled(300_000, 7u8), false)
+    assert (try framed(long, 0xffff)).err() == .Some(.TooLong { bytes: 300_024 })
+    let sent: Vec<u8> = framed(long, 1_000_000)?
+    assert sent.len() == 300_028 && sent[0] == 18 && sent[2] == 0 && sent[3] == 0
+    assert u32_at(sent, 4)? == 75_007 && u32_at(sent, 8)? == 1 && u32_at(sent, 24)? == 300_000
+}
+
+test "values go in the order of their bits" {
+    let r: Request = create_window(9, 1, Place { x: -1, y: 2, width: 3, height: 4 }, false,
+        [Set { bit: EVENT_MASK, value: 5 }, Set { bit: BACKGROUND, value: 6 }])
+    let b: Vec<u8> = framed(r, 100)?
+    assert u16_at(b, 2)? == 10 && i16_at(b, 12)? == -1 && u32_at(b, 28)? == 0x802
+    assert u32_at(b, 32)? == 6 && u32_at(b, 36)? == 5
+}
+
+test "a request's number is told from its low bits" {
+    assert widen(5, 3) == 5
+    assert widen(3, 3) == 3
+    assert widen(2, 0xffff) == 0x1_0002
+    assert widen(0xffff, 0x2_0001) == 0x2_ffff
+}
+
+test "events and refusals are read from their 32 bytes" {
+    let b: std.bytes.Bytes = std.bytes.Bytes.zeroed(32)
+    // Sent by another client: the top bit is set.
+    b.set(0, 31 | 0x80)
+    b.put_u32_le(4, 1)
+    b.put_u32_le(8, 2)
+    b.put_u32_le(12, 3)
+    b.put_u32_le(16, 4)
+    b.put_u32_le(20, 5)
+    assert event(b.view_of())? == .SelectionNotify { time: 1, requestor: 2, selection: 3, target: 4, property: 5 }
+    b.set(0, 0)
+    b.set(1, 3)
+    b.set(10, 14)
+    assert refusal(b.view_of())?.words() == "BadWindow from request 14.2 (value 1)"
+    assert (try event(b.view_range(0, 31))).is_err()
+}
+
+/// Every reader on the same bytes. None may trap whatever they hold; the answers do not matter.
+priv fn read_all(b: [u8]) {
+    let _ = try setup_len(b)
+    let _ = try setup(b)
+    let _ = try event(b)
+    let _ = try refusal(b)
+    let _ = try extension(b)
+    let _ = try geometry(b)
+    let _ = try attributes(b)
+    let _ = try children(b)
+    let _ = try answer(b)
+    let _ = try atom_name(b)
+    if (try property(b)).ok() is .Some(p) { let _ = p.numbers() }
+    let _ = try pointer(b)
+    let _ = try keymap(b, 248)
+    let _ = try cursor_image(b)
+    let _ = try resources(b)
+    let _ = try size_range(b)
+    let _ = try crtc(b)
+    let _ = try devices(b)
+}
+
+test "no bytes from a server end the program" {
+    let d: cast.x11.testing.Dice = cast.x11.testing.Dice { state: 99 }
+    let good: std.bytes.Bytes = cast.x11.testing.answered()
+    let read: u64 = 0
+    for round in 0..30_000 {
+        let b: Vec<u8> = if round % 2 == 0 {
+            good.view_of().to_vec()
+        } else {
+            Vec.filled(cast.x11.testing.roll(mut d, 200), 0u8)
+        }
+        if b.len() > 0 {
+            for _ in 0..cast.x11.testing.roll(mut d, 12) { b[cast.x11.testing.roll(mut d, b.len())] = cast.x11.testing.roll(mut d, 256).to_u8() }
+            // Small counts reach further into the lists than large ones.
+            for _ in 0..cast.x11.testing.roll(mut d, 6) { b[cast.x11.testing.roll(mut d, b.len())] = cast.x11.testing.roll(mut d, 4).to_u8() }
+        }
+        read_all(b[0..cast.x11.testing.roll(mut d, b.len() + 1)])
+        read_all(b)
+        read += 1
+    }
+    assert read == 30_000
+}
+
+/// A reply that lists `count` monitors and holds one, which says it has `outputs`.
+priv fn monitors_reply(count: u32, outputs: u16) -> std.bytes.Bytes {
+    let b: std.bytes.Bytes = std.bytes.Bytes.zeroed(60)
+    b.put_u32_le(12, count)
+    b.put_u32_le(32, 0x101)
+    b.set(36, 1)
+    b.put_u16_le(38, outputs)
+    b.put_u16_le(40, 0xffff)
+    b.put_u16_le(42, 7)
+    b.put_u16_le(44, 1920)
+    b.put_u16_le(46, 1080)
+    b
+}
+
+test "a list of monitors is read whole or not at all" {
+    assert monitors(monitors_reply(1, 1).view_of())?
+        == [Monitor { name: 0x101, primary: true, x: -1, y: 7, width: 1920, height: 1080 }]
+    assert monitors(monitors_reply(0, 0).view_of())? == []
+    // More than came, as many as 32 bits say, and a monitor whose outputs reach past the end.
+    for (count, outputs) in [(2u32, 1u16), (0xffff_ffff, 1), (2, 0xffff)] {
+        assert (try monitors(monitors_reply(count, outputs).view_of())).is_err()
+    }
+}

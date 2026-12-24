@@ -1,0 +1,265 @@
+/// `ic sandbox code`: a one-time sign-in code for the sandbox's own editor page, and for a sandbox on another computer of
+/// the person's, a door to it on this network.
+///
+/// Google's sign-in and passkeys belong to the platform's origin ([[ic.sandbox.open]] says why), so with the platform
+/// down a laptop's browser cannot sign in to a sandbox its owner runs on a home server. The sandbox serves its own copy
+/// of the editor at `/editor/` (on its public address and on its loopback port), where a code typed in signs the browser
+/// in. The code is made by the sandbox for its owner, and only on the word of the machine that runs it: this computer
+/// mints a host session ([[ic.sandbox.session]]) and asks the daemon's loopback port for the code with it.
+///
+/// With `--lan` this computer also opens a door ([[ic.sandbox.lan_door]]) on its network for as long as the command runs,
+/// for the case the internet's way in is down too: a device on the same Wi-Fi opens
+/// `http://<this computer>:<port>/editor/`. The door says whose requests they are, so reaching the sandbox through it
+/// gives the powers of a stranger on the network, not of this machine.
+///
+/// The code is a credential for ten minutes: it goes to this terminal (or the one JSON line) and nowhere else, never a
+/// log.
+namespace ic.sandbox.code
+
+/// The daemon's route for it (system/session/codes), authorised by the host session.
+const ROUTE: str = "/system/session/codes"
+const ASK_LIMIT: std.time.Duration = std.time.seconds(15)
+const CONNECT_LIMIT: std.time.Duration = std.time.seconds(3)
+/// The answer is one small object.
+const LARGEST_ANSWER: u64 = 64 * 1024
+/// How many characters of the daemon's own words are repeated.
+const LONGEST_REASON: u64 = 200
+/// How long a code lives, as the daemon makes it (for the sentence that tells a person; the daemon enforces it).
+const CODE_MINUTES: u64 = 10
+/// What a shell reports for a program Ctrl+C ended.
+const INTERRUPTED: u8 = 130
+
+/// What the daemon answered: the code, when it stops working (ms since the epoch) and whose sandbox it signs in to. It
+/// has no `Show`: the code is a credential for as long as it lives.
+struct SignInCode {
+    code: str
+    expires_at: u64
+    email: str
+}
+
+/// The code out of the daemon's answer; `.None` for an answer that is not one: no code, a code with anything in it but
+/// the letters, digits and dash a code is made of, no end.
+fn parsed(body: std.json.Value) -> Option<SignInCode> {
+    let code = ic.json.text(body, "/code")?
+    if code.len() == 0 || code.len() > 32 { return .None }
+    if !std.bytes.of_str(code).all({ b => std.text.is_ascii_alnum(b) || b == '-' }) { return .None }
+    .Some(SignInCode {
+        code,
+        expires_at: ic.json.count(body, "/expiresAt")?,
+        email: ic.util.visible(ic.json.text(body, "/email") ?? ""),
+    })
+}
+
+/// A sentence of the daemon's own out of an error answer: its `error` field, one line, short.
+fn error_of(body: str) -> Option<str> {
+    let said = ic.json.text(ic.json.parse(body)?, "/error")?
+    let first = ""
+    for line in said.lines() { first = ic.util.visible(line.trim()); break }
+    let short = ""
+    let taken = 0u64
+    for c in first.chars() {
+        if taken == LONGEST_REASON { break }
+        short.push_scalar(c)
+        taken += 1
+    }
+    if short.len() > 0 { .Some(short) } else { .None }
+}
+
+/// What the daemon's status and body come to: the code, or the sentence that says what to do.
+fn code_from(slug: str, status: u16, body: str) -> SignInCode fails { ic.Fail } {
+    let doctor = "ic sandbox doctor $slug"
+    if status >= 200 && status < 300 {
+        let read: Option<SignInCode> = match ic.json.parse(body) { .Some(object) => parsed(object), .None => .None }
+        let .Some(issued) = move read else {
+            fail ic.Fail { said: ic.ui.explain("$slug answered, but not with a sign-in code.", .None, .Some(doctor)) }
+        }
+        return issued
+    }
+    fail ic.Fail {
+        said: match status {
+            404 => ic.ui.explain(
+                "$slug cannot make a sign-in code yet.",
+                .Some("It runs a version from before sign-in codes."),
+                .Some("ic sandbox update $slug"),
+            ),
+            401 | 403 => ic.ui.explain("$slug refused this computer's host session.", error_of(body), .Some(doctor)),
+            _ => ic.ui.explain(
+                "$slug did not make a sign-in code.",
+                .Some(error_of(body) ?? "it answered $status."),
+                .Some(doctor),
+            ),
+        },
+    }
+}
+
+/// Asks the daemon for a code over its loopback port with the host session. Neither the token nor the code is in
+/// anything this fails with.
+fn made(slug: str, port: u16, token: str) -> SignInCode needs { fetch.Http } fails { ic.Fail } {
+    let request = fetch.json("http://127.0.0.1:$port$ROUTE", "{}")
+    request.headers.push(("authorization", "Bearer $token"))
+    request.limits = fetch.Limits {
+        connect: .Some(CONNECT_LIMIT.ns.to_u64()),
+        total: .Some(ASK_LIMIT.ns.to_u64()),
+    }
+    // A loopback address is this machine's own, whatever HTTP_PROXY says about the rest of the world, and the daemon
+    // sends nobody anywhere else.
+    request.direct = true
+    request.redirects = 0
+    let answer = try { fetch.call(request, LARGEST_ANSWER)? } catch {
+        why => fail ic.Fail {
+            said: ic.ui.explain(
+                "$slug did not answer on its loopback port.",
+                .Some(why.message()),
+                .Some("ic sandbox doctor $slug"),
+            ),
+        },
+    }
+    code_from(slug, answer.head.status, answer.text())?
+}
+
+/// The sandbox's public address as its container was made with it, without a trailing slash; `.None` when it has none or
+/// what it carries is not a web address.
+fn public_base(object: std.json.Value) -> Option<str> {
+    let url = ic.util.trimmed(ic.sandbox.loopback.env_of(object, "SANDBOX_PUBLIC_URL")?)
+    while url.ends_with("/") { url = url[..url.len() - 1].clone() }
+    let host = if url.starts_with("https://") { url[8..].clone() } else if url.starts_with("http://") { url[7..].clone() } else { "" }
+    if host.len() == 0 || std.text.split_whitespace(url).len() != 1 || ic.util.visible(url) != url { return .None }
+    .Some(url)
+}
+
+fn editor(root: str) -> str { "${root}editor/" }
+
+/// The door's addresses on this network, one per address of this computer.
+fn lan_roots(addresses: [std.sys.Ipv4Addr], port: u16) -> Vec<str> {
+    ["http://${address.text()}:$port/" for address in addresses]
+}
+
+/// The one line `--json` prints.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Printed {
+    code: str
+    expires_at: u64
+    email: str
+    @jsonx.Json(omit: true)
+    public_url: Option<str>
+    @jsonx.Json(omit: true)
+    lan: Option<Vec<str>>
+}
+
+/// A code, and where it can be typed besides a door.
+struct Issued {
+    sign_in: SignInCode
+    /// The sandbox's public address, with its last slash.
+    public_root: Option<str>
+    local_port: u16
+}
+
+/// The host session is what proves this machine runs the sandbox, and raises the refusals for a sandbox nobody has
+/// signed in to, one that is stopped, or one too old. A door is only ever opened after it.
+priv fn issued(slug: str) -> Issued needs { awslc.Native, fetch.Http, ic.sandbox.Look, ic.ui.Screen } fails { ic.Fail } {
+    let host = ic.sandbox.session.mint(slug)?
+    let .Some(local_port) = host.local_port else { fail ic.sandbox.open.no_port(slug) }
+    let sign_in = made(slug, local_port, host.token)?
+    let base: Option<str> = match ic.sandbox.open.inspected(ic.sandbox.container_of(slug)) {
+        .Some(object) => public_base(object),
+        .None => .None,
+    }
+    Issued { sign_in, public_root: base.map { move url => "$url/" }, local_port }
+}
+
+/// Gives the person, or the program that asked with `--json`, the code and every address to type it at.
+fn answer(slug: str, got: Issued, lan: Option<Vec<str>>, json: bool) needs { ic.ui.Screen, std.sys.Stdio } {
+    if !json { return tell(slug, got, lan) }
+    let line = jsonx.encode(Printed {
+        code: got.sign_in.code.clone(),
+        expires_at: got.sign_in.expires_at,
+        email: got.sign_in.email.clone(),
+        public_url: got.public_root.clone(),
+        lan: lan.clone(),
+    })
+    // Not through the screen, which sends a --json run's lines to standard error with the human ones.
+    // allow(terminal-output): the --json answer, one line.
+    let _ = try std.sys.Stdio.write_out("$line\n")
+}
+
+priv fn tell(slug: str, got: Issued, lan: Option<Vec<str>>) needs { ic.ui.Screen } {
+    let email = got.sign_in.email
+    ic.ui.Screen.done("Made a sign-in code for ${if email.len() == 0 { slug.clone() } else { "$slug ($email)" }}.")
+    let fields: Vec<(str, str)> = [("code", got.sign_in.code.clone()), ("works", "once, for $CODE_MINUTES minutes")]
+    if got.public_root is .Some(root) { fields.push(("enter it at", editor(root))) }
+    if lan is .Some(doors) { for door in doors { fields.push(("on this network", editor(door))) } }
+    fields.push(("on this computer", editor("http://127.0.0.1:${got.local_port}/")))
+    ic.ui.Screen.fields(fields)
+    if got.public_root is .None && lan is .None {
+        ic.ui.Screen.warn("$slug has no public address, so only a browser on this computer can reach it now. To sign in from another device on this network, run:\nic sandbox code $slug --lan")
+    }
+}
+
+/// `ic sandbox code`.
+pub fn run(slug: Option<str>, lan: bool, minutes: u64, json: bool) needs { ic.Device } fails { ic.Fail } {
+    // The one JSON line owns standard output; whatever a person reads goes to standard error.
+    if json { ic.ui.Screen.human_to_stderr() }
+    if !lan {
+        let slug = asked_for(slug)?
+        answer(slug, issued(slug)?, .None, json)
+        return
+    }
+    let armed = ic.sandbox.interrupt.arm()
+    defer armed.release()
+    let done = try with_door(slug, minutes, json, armed)
+    // Ctrl+C reaches the docker this waits for as well, and what docker then failed at is not the news.
+    if done is .Err(_) && armed.came() { fail ic.Fail { said: "", code: INTERRUPTED } }
+    done?
+}
+
+priv fn asked_for(slug: Option<str>) -> str needs { ic.sandbox.Look } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    ic.sandbox.resolve_slug(slug, "ic sandbox code")?
+}
+
+priv fn with_door(slug: Option<str>, minutes: u64, json: bool, armed: ic.sandbox.interrupt.Armed)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let slug = asked_for(slug)?
+    let addresses = ic.sandbox.lan_addresses.lan_ipv4s()
+    if addresses.len() == 0 {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "This computer has no network address another device could reach it by.",
+                .Some("It is not on a network, or only on virtual ones."),
+                .Some("connect it to the network the other device is on, then run this again."),
+            ),
+        }
+    }
+    let got = issued(slug)?
+    if armed.came() { fail ic.Fail { said: "", code: INTERRUPTED } }
+    let interrupted = held_open(slug, got.local_port, minutes, armed, { port =>
+        answer(slug, got, .Some(lan_roots(addresses, port)), json)
+        ic.ui.Screen.done("The door is open on this network for $minutes minutes. Press Ctrl+C to close it sooner.")
+        if std.os.target() is .Windows {
+            ic.ui.Screen.note("Windows may ask to allow ic through its firewall: allow it on private networks, or the other device cannot connect.")
+        }
+    })?
+    ic.ui.Screen.done(if interrupted { "Closed the door." } else { "Closed the door after $minutes minutes." })
+}
+
+/// Holds the door open for so many minutes or until Ctrl+C, which it answers. `opened` gets the port before anyone is let
+/// in.
+priv fn held_open(slug: str, local_port: u16, minutes: u64, armed: ic.sandbox.interrupt.Armed, opened: (u16) -> ()) -> bool
+    needs { ic.sandbox.lan_door.Door, ic.win.CtrlC, std.sys.Clock, std.sys.Signals } fails { ic.Fail }
+{
+    let until = std.sys.Clock.now().saturating_add(minutes.saturating_mul(60_000_000_000))
+    let ports = ic.sandbox.lan_door.candidates(local_port)
+    try { ic.sandbox.lan_door.Door.serve(ports, local_port, opened, { () -> bool => armed.came() || std.sys.Clock.now() >= until })? } catch {
+        trouble => {
+            let headline = if trouble.was_open {
+                "The door for $slug closed by itself."
+            } else {
+                "The door for $slug could not be opened on this network."
+            }
+            fail ic.Fail { said: ic.ui.explain(headline, .Some(trouble.why), .None) }
+        },
+    }
+    std.sys.Clock.now() < until
+}

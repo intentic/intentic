@@ -1,0 +1,329 @@
+/// THE MOVE'S OWN CHANNEL. One sandbox crosses from one of the owner's computers to another over a single TCP stream:
+/// dialled directly on the LAN, or pumped by the calling sandbox's daemon between two `devices reach` tunnels when no
+/// direct route exists. Either way the bytes pass through things that must not read them (the relay daemon, the LAN),
+/// and the stream carries the sandbox's env, credentials, at-rest key and backup key: a recording kept until a quantum
+/// computer can break X25519 would open all of them, so the agreement is hkem/1 (X25519 + ML-KEM-1024) from `_shared/pq-suite`, on AWS-LC.
+///
+/// ICMOVE2, step by step (T is the target's hkem/1 public key, S the source's, each 1600 bytes and made for this move
+/// alone):
+/// - The target makes T and prints it (`ready`); the daemon starts the source with it (`move-out --peer T`). The source
+///   makes S and prints it (`key`); the daemon hands it to the waiting target (`move-in --peer S`). The daemon carries
+///   both and never parses them; no agent sees either.
+/// - context = "intentic-move/v2\0" ‖ T ‖ S ‖ move id: what both agreements are bound to (hkem/1's `context`).
+/// - The source sends its hello: "ICMOVE2\n" ‖ 'S' ‖ S ‖ enc_T ‖ id length ‖ id, where (enc_T, k_T) is its hkem/1
+///   encapsulation to T under the context and info "intentic-move/v2 to-target".
+/// - The target refuses a hello whose key is not the S the daemon handed it (constant time), sending nothing. Otherwise
+///   it opens enc_T (k_T), encapsulates back to S, (enc_S, k_S) under info "intentic-move/v2 to-source", and answers
+///   "ICMOVE2\n" ‖ 'T' ‖ T ‖ enc_S ‖ id length ‖ id. The source refuses an answer naming any key but T, then opens
+///   enc_S.
+/// - Each direction's AES-256-GCM key is HKDF-SHA256(salt = context, ikm = k_T ‖ k_S), info "intentic-move/v2
+///   source-to-target" or "intentic-move/v2 target-to-source". Both secrets go into both keys, so only the holder of
+///   T's private half and the holder of S's can read or write either direction: an impostor in either role (even one
+///   that replays the right public key) derives nothing, and its first record fails to open. The target's first record
+///   is the ready Ack the source waits for before it stops the sandbox; the source's first is the manifest.
+/// - Records are framed (u32 length, at most 1 MiB of plaintext each) and sealed with a 96-bit nonce that is the
+///   record's counter: a dropped, repeated or reordered record fails to open. The stream ends with an authenticated END
+///   record naming how many records came before it; a stream that stops without one is a failure, never a short
+///   sandbox.
+///
+/// ICMOVE1 (two ephemeral X25519 keys) is gone: the daemon moves a sandbox only between computers whose ic both say
+/// `sandbox-move-pq` ([[ic.features]]), so no ic of this version ever meets one that speaks it.
+///
+/// Rejected: TLS with self-signed certificates (pinning the certificate is the same key exchange with more parts); a
+/// ticket the daemon mints (it would hold a secret that opens the stream); one hkem/1 agreement with the source
+/// authenticated by its X25519 key alone (its half of the proof would fall with X25519, and two encapsulations cost one
+/// more round trip and 1.6 kB).
+namespace ic.sandbox.device_move.wire
+
+const MAGIC: str = "ICMOVE2\n"
+/// What an ic from before ICMOVE2 greets with, named only to say so.
+const OLD_MAGIC: str = "ICMOVE1\n"
+/// The longest move id a hello carries.
+pub const MAX_ID: u64 = 64
+/// A side's key for one move, as it travels: an hkem/1 public key, X25519's 32 bytes then ML-KEM-1024's 1568.
+pub const KEY_BYTES: u64 = pq_suite.hkem.PUBLIC_BYTES
+const ENC_BYTES: u64 = pq_suite.hkem.ENC_BYTES
+const CONTEXT_LABEL: str = "intentic-move/v2\0"
+const INFO_TO_TARGET: str = "intentic-move/v2 to-target"
+const INFO_TO_SOURCE: str = "intentic-move/v2 to-source"
+const SOURCE_TO_TARGET: str = "intentic-move/v2 source-to-target"
+const TARGET_TO_SOURCE: str = "intentic-move/v2 target-to-source"
+const NOT_THE_ONE: str = "the computer that answered is not the one this move was set up with: its key differs from the one handed over. Nothing was sent."
+
+/// Which end of the move a side is: the source sends the sandbox, the target receives it.
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Source,
+    Target,
+}
+
+fn Role.byte(role: Role) -> u8 { match role { .Source => 'S', .Target => 'T' } }
+
+fn Role.other(role: Role) -> Role { match role { .Source => .Target, .Target => .Source } }
+
+/// A side's keys for one move: their public half travels, the private halves never leave this process. They end with
+/// [[pq_suite.hkem.KeyPair.wipe]].
+///
+/// The other computer's ic is started with the public half after `--peer`. One key in 64 begins with a dash there, which
+/// an ic in Rust takes for another flag and refuses, so none of those is used.
+pub fn make_keys() -> pq_suite.hkem.KeyPair needs { awslc.Native } fails { ic.Fail } {
+    while true {
+        let keys = try { pq_suite.hkem.KeyPair.generate()? } catch { _ => break }
+        if !encode_key(keys.public_key()).starts_with("-") { return keys }
+        keys.wipe()
+    }
+    fail ic.Fail { said: "could not make a key for the move." }
+}
+
+/// The half of a side's keys that travels, as a value of its own.
+pub fn public_half(keys: pq_suite.hkem.KeyPair) -> pq_suite.hkem.PublicKey from {} {
+    let key = keys.public_key()
+    pq_suite.hkem.PublicKey { x25519: key.x25519, mlkem1024: key.mlkem1024.clone() }
+}
+
+/// A public key as it travels in a flow line and a flag: base64url without padding (2134 characters).
+pub fn encode_key(key: pq_suite.hkem.PublicKey) -> str { std.enc.base64_str(key.to_bytes(), .UrlNoPad) }
+
+/// The other way round; `.None` for anything that is not a whole move key of it.
+pub fn decode_key(text: str) -> Option<pq_suite.hkem.PublicKey> {
+    (try pq_suite.hkem.PublicKey.from_bytes(decode(text)?)).ok()
+}
+
+/// Whether a flag holds the 32-byte X25519 key an ic from before ICMOVE2 hands over, so the refusal can say to update
+/// the other computer rather than that the key is no key.
+pub fn is_classical_key(text: str) -> bool { decode(text) is .Some(bytes) && bytes.len() == 32 }
+
+/// Base64 of either alphabet, padded or not, of at most a key's length.
+priv fn decode(text: str) -> Option<Vec<u8>> {
+    let chars = std.bytes.of_str(text.trim())
+    let end = chars.len()
+    while end > 0 && chars[end - 1] == '=' { end -= 1 }
+    if end > 2 * KEY_BYTES { return .None }
+    let out: Vec<u8> = []
+    let acc = 0u32
+    let bits = 0u32
+    for c in chars[..end] {
+        acc = acc << 6 | digit(c)?
+        bits += 6
+        if bits < 8 { continue }
+        bits -= 8
+        out.push((acc >> bits & 0xff).to_u8())
+        acc = acc & ((1 << bits) - 1)
+    }
+    .Some(out)
+}
+
+priv fn digit(c: u8) -> Option<u32> {
+    if c >= 'A' && c <= 'Z' { return .Some((c - 'A').to_u32()) }
+    if c >= 'a' && c <= 'z' { return .Some((c - 'a').to_u32() + 26) }
+    if c >= '0' && c <= '9' { return .Some((c - '0').to_u32() + 52) }
+    if c == '-' || c == '+' { return .Some(62) }
+    if c == '_' || c == '/' { return .Some(63) }
+    .None
+}
+
+/// What to say when the other computer's key is the classical one: its ic predates ICMOVE2.
+pub const CLASSICAL_PEER: str = "the other computer's ic is too old for this move: it only knows the classical channel. Update ic there (it updates with that computer's agent), then move again."
+
+/// A hello as it arrived: the key it names and the encapsulation it carries to the reader's key.
+pub struct Hello {
+    public: pq_suite.hkem.PublicKey
+    enc: pq_suite.hkem.Encapsulation
+}
+
+/// The plaintext hello each side sends: who it is, its key, its encapsulation to the other's key, and which move.
+fn hello(role: Role, move_id: str, public: pq_suite.hkem.PublicKey, enc: pq_suite.hkem.Encapsulation) -> Vec<u8> {
+    let whole = std.bytes.of_str(move_id)
+    let id = whole[..std.num.min(whole.len(), MAX_ID)]
+    let out = std.bytes.Bytes.with_capacity(MAGIC.len() + 2 + KEY_BYTES + ENC_BYTES + id.len())
+    out.push_str(MAGIC)
+    out.push_byte(role.byte())
+    out.push_bytes(public.to_bytes())
+    out.push_bytes(enc.to_bytes())
+    out.push_byte(id.len().to_u8())
+    out.push_bytes(id)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The longest hello there is.
+pub const MAX_HELLO: u64 = 9 + KEY_BYTES + ENC_BYTES + 1 + MAX_ID
+
+/// A hello out of what has arrived so far, and how much of that was it.
+pub struct Greeted {
+    hello: Hello
+    used: u64
+}
+
+/// The other side's hello at the front of `came`; `.None` while more of it has to come. Fails as soon as what is there
+/// is no hello to `me` of this move, so whoever else knocks is let go of at their first bytes. Its key is not yet
+/// checked.
+pub fn greeted(came: [u8], me: Role, move_id: str) -> Option<Greeted>
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let fixed = 9 + KEY_BYTES + ENC_BYTES + 1
+    let whole = fixed
+    if came.len() >= fixed { whole += came[fixed - 1].to_u64() }
+    if came.len() < whole {
+        // As much of the magic as there is, and all of what comes before the key once that is there.
+        let most = std.num.min(came.len(), 8)
+        for magic in [MAGIC, OLD_MAGIC] {
+            if came.len() < 9 && came[..most] == std.bytes.of_str(magic)[..most] { return .None }
+        }
+        if came.len() >= 9 && came[..8] == std.bytes.of_str(MAGIC) && came[8] == me.other().byte() { return .None }
+    }
+    let from = Connection.in_memory(came[..std.num.min(came.len(), whole)])
+    defer from.close()
+    .Some(Greeted { hello: greeting(mut from, me, move_id)?, used: whole })
+}
+
+/// Reads the other side's hello: refused unless it is the other role, of this move.
+fn greeting(mut from: Connection, me: Role, move_id: str) -> Hello
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    // The magic and the role first, so a stranger's probe is told apart before 3 kB are waited for.
+    let head = try { from.take(9)? } catch {
+        Broken { why } => fail ic.Fail { said: "the other computer sent no greeting ($why)." },
+    }
+    if head[..8] == std.bytes.of_str(OLD_MAGIC) { fail ic.Fail { said: CLASSICAL_PEER } }
+    if head[..8] != std.bytes.of_str(MAGIC) {
+        fail ic.Fail { said: "whatever answered is not an ic taking part in a move." }
+    }
+    if head[8] != me.other().byte() {
+        fail ic.Fail { said: "the other end is not the other side of this move." }
+    }
+    let (body, id) = try {
+        let fixed = from.take(KEY_BYTES + ENC_BYTES + 1)?
+        let named = from.take(fixed[KEY_BYTES + ENC_BYTES].to_u64())?
+        (fixed, named)
+    } catch {
+        Broken { why } => fail ic.Fail { said: "the other computer's greeting was cut short ($why)." },
+    }
+    if id != std.bytes.of_str(move_id) {
+        fail ic.Fail { said: "the other end is taking part in a different move." }
+    }
+    try {
+        Hello {
+            public: pq_suite.hkem.PublicKey.from_bytes(body[..KEY_BYTES])?,
+            enc: pq_suite.hkem.Encapsulation.from_bytes(body[KEY_BYTES..KEY_BYTES + ENC_BYTES])?,
+        }
+    } catch { _ => fail ic.Fail { said: "the other computer's greeting is malformed." } }
+}
+
+/// What both agreements are bound to: the move and both sides' keys, the target's first. Every field before the id is
+/// of fixed length, so the bytes read one way only.
+fn context(move_id: str, target: pq_suite.hkem.PublicKey, source: pq_suite.hkem.PublicKey) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(CONTEXT_LABEL.len() + 2 * KEY_BYTES + move_id.len())
+    out.push_str(CONTEXT_LABEL)
+    out.push_bytes(target.to_bytes())
+    out.push_bytes(source.to_bytes())
+    out.push_str(move_id)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn unusable() -> ic.Fail {
+    ic.Fail { said: "the other computer's key or greeting does not make a usable agreement." }
+}
+
+/// The session from both agreements' keys (the one made to the target first): one AES-256-GCM key per direction, each
+/// from both.
+fn session(role: Role, to_target: [u8], to_source: [u8], context: [u8]) -> Session
+    needs { awslc.Native } fails { ic.Fail }
+{
+    let both: Vec<u8> = to_target.to_vec()
+    both.append_copy(to_source.to_vec())
+    defer std.crypto.Wipe.wipe_in_place(mut both)
+    let towards_target = direction(both, context, SOURCE_TO_TARGET)?
+    let .Ok(towards_source) = try direction(both, context, TARGET_TO_SOURCE) else {
+        towards_target.wipe()
+        fail no_keys()
+    }
+    match role {
+        .Source => Session { send: Sealer { key: towards_target }, receive: Opener { key: towards_source } },
+        .Target => Session { send: Sealer { key: towards_source }, receive: Opener { key: towards_target } },
+    }
+}
+
+priv fn no_keys() -> ic.Fail { ic.Fail { said: "could not derive the move's keys." } }
+
+priv fn direction(secrets: [u8], context: [u8], label: str) -> std.crypto.Secret<[u8; 32]>
+    needs { awslc.Native } fails { ic.Fail }
+{
+    let key: [u8; 32] = [0; 32]
+    let made = try awslc.hkdf_sha256_into(secrets, context, label, mut key)
+    let kept = std.crypto.Secret.from_mut(mut key)
+    if made.is_err() { kept.wipe(); fail no_keys() }
+    kept
+}
+
+/// The source's half before the target has answered: the hello to send, and what finishing needs. One hello may go over
+/// several connections, since whichever answers makes its own half of the agreement.
+pub linear struct Opening {
+    hello: Vec<u8>
+    priv target: pq_suite.hkem.PublicKey
+    priv context: Vec<u8>
+    priv to_target: std.crypto.Secret<[u8; 32]>
+}
+
+/// Opens as the source: an encapsulation to the target's key, the one the daemon handed over.
+pub fn open(keys: pq_suite.hkem.KeyPair, target: pq_suite.hkem.PublicKey, move_id: str) -> Opening
+    needs { awslc.Native } fails { ic.Fail }
+{
+    let own = public_half(keys)
+    let bound = context(move_id, target, own)
+    let (enc, to_target) = try { pq_suite.hkem.encapsulate(target, bound, INFO_TO_TARGET)? } catch {
+        _ => fail unusable(),
+    }
+    Opening { hello: hello(.Source, move_id, own, enc), target: target.clone(), context: bound, to_target }
+}
+
+/// The session with whoever sent this hello back: refused unless it names the target's key, then both agreements make
+/// it. `keys` are those the move was opened with.
+pub fn Opening.finish(opening: Opening, keys: pq_suite.hkem.KeyPair, answer: Hello) -> Session
+    needs { awslc.Native } fails { ic.Fail }
+{
+    if !is_expected(answer.public, opening.target) { fail ic.Fail { said: NOT_THE_ONE } }
+    let to_source = try { keys.decapsulate(answer.enc, opening.context, INFO_TO_SOURCE)? } catch { _ => fail unusable() }
+    defer to_source.wipe()
+    session(.Source, opening.to_target.expose_bytes(), to_source.expose_bytes(), opening.context)?
+}
+
+pub fn Opening.wipe(move opening: Opening) {
+    let Opening { to_target, .. } = move opening
+    to_target.wipe()
+}
+
+/// The target's answer to a source.
+pub linear struct Answered {
+    hello: Vec<u8>
+    session: Session
+}
+
+/// The hello to send back, and the session it opens.
+pub fn Answered.parts(move answered: Answered) -> (Vec<u8>, Session) {
+    let Answered { hello, session } = move answered
+    (hello, session)
+}
+
+/// Answers the source's hello as the target: refused unless it names `source`, the key the daemon handed over. Its
+/// encapsulation is then opened and one made back to the source's key. Answers the hello to send back, and the session.
+/// Borrows the target's keys: a stranger's refused hello leaves them for the real source.
+pub fn answer(keys: pq_suite.hkem.KeyPair, opening: Hello, source: pq_suite.hkem.PublicKey, move_id: str) -> Answered
+    needs { awslc.Native } fails { ic.Fail }
+{
+    if !is_expected(opening.public, source) { fail ic.Fail { said: NOT_THE_ONE } }
+    let own = public_half(keys)
+    let bound = context(move_id, own, source)
+    let to_target = try { keys.decapsulate(opening.enc, bound, INFO_TO_TARGET)? } catch { _ => fail unusable() }
+    defer to_target.wipe()
+    let (enc, to_source) = try { pq_suite.hkem.encapsulate(source, bound, INFO_TO_SOURCE)? } catch {
+        _ => fail unusable(),
+    }
+    defer to_source.wipe()
+    let agreed = session(.Target, to_target.expose_bytes(), to_source.expose_bytes(), bound)?
+    Answered { hello: hello(.Target, move_id, own, enc), session: agreed }
+}
+
+/// Whether the key a greeting named is the one the daemon handed over, compared in constant time.
+pub fn is_expected(theirs: pq_suite.hkem.PublicKey, wanted: pq_suite.hkem.PublicKey) -> bool needs { awslc.Native } {
+    awslc.same(theirs.to_bytes(), wanted.to_bytes())
+}

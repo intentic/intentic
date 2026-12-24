@@ -1,0 +1,83 @@
+namespace ic.sandbox.storage
+
+priv fn current(work: str, history: str) -> Vec<Held> {
+    [
+        Held { destination: "/work", source: .Some(work.clone()) },
+        Held { destination: "/history", source: .Some(history.clone()) },
+        Held { destination: "/var/lib/docker", source: .None },
+    ]
+}
+
+test "a run line on the same volumes moves nothing" {
+    // The shape the run contract prints today (sandbox-run index.ts): `-v <volume>:<destination>`.
+    let line = [
+        "run", "-d", "--name", "intentic-sandbox-abc",
+        "-v", "intentic-workspace-abc:/work",
+        "-v", "intentic-history-abc:/history",
+        "-v", "intentic-dev-agent-auth:/agent-auth",
+        "ghcr.io/intentic/sandbox:stable",
+    ]
+    assert moves(current("intentic-workspace-abc", "intentic-history-abc"), line).is_empty()
+}
+
+test "a renamed volume or a dropped mount is named" {
+    let now = current("intentic-workspace-abc", "intentic-history-abc")
+    // The failure this exists for: a slug-derived name that no longer matches what the sandbox runs on.
+    let renamed =
+        ["run", "-v", "intentic-workspace-abc.previous:/work", "-v", "intentic-history-abc:/history", "img"]
+    assert moves(now, renamed)
+        == ["/work would be intentic-workspace-abc.previous instead of intentic-workspace-abc"]
+    let dropped = ["run", "-v", "intentic-workspace-abc:/work", "img"]
+    assert moves(now, dropped) == ["/history (intentic-history-abc) would not be mounted at all"]
+}
+
+test "every spelling docker takes is read" {
+    assert mounted_at(["--volume", "w:/work:ro"], "/work") == .Some("w")
+    assert mounted_at(["-v", "C:/Users/me/w:/work:ro"], "/work") == .Some("C:/Users/me/w")
+    assert mounted_at(["--volume=w:/work"], "/work") == .Some("w")
+    assert mounted_at(["--mount", "type=volume,target=/work,source=w"], "/work") == .Some("w")
+    assert mounted_at(["--mount=type=bind,src=/srv/w,dst=/work"], "/work") == .Some("/srv/w")
+    // A Windows bind source keeps its drive letter.
+    assert mounted_at(["-v", "C:\\Users\\me\\w:/work"], "/work") == .Some("C:\\Users\\me\\w")
+    // A destination is matched exactly: /workspace is not /work.
+    assert mounted_at(["-v", "w:/workspace"], "/work") is .None
+    // The last mount at a path is the one docker keeps.
+    assert mounted_at(["-v", "a:/work", "-v", "b:/work"], "/work") == .Some("b")
+}
+
+test "a line cut short mounts nothing" {
+    for flag in ["-v", "--volume", "--mount"] { assert mounted_at(["run", "$flag"], "/work") is .None }
+    for spec in ["", ":", "/work", "w:", "C:\\w"] { assert mounted_at(["-v", "$spec"], "/work") is .None }
+    for spec in ["", "source=w", "target=/work", "=,=", "target"] { assert mounted_at(["--mount", "$spec"], "/work") is .None }
+}
+
+test "a destination the running container has nothing at is not held to anything" {
+    // A sandbox created before it had its own Docker gains the mount on its next update.
+    let line = ["run", "-v", "w:/work", "-v", "h:/history", "-v", "d:/var/lib/docker", "img"]
+    assert moves(current("w", "h"), line).is_empty()
+}
+
+test "the destinations a swap holds are the run contracts volumes" {
+    provide { std.sys.Host } {
+        let contract: Vec<str> =
+            [path.as_str() ?? "" for path in ic.json.list(ic.fake.shared("_shared/sandbox-run/golden/volumes.json"), "")]
+        assert contract == DATA_DESTINATIONS
+    }
+}
+
+test "a move is refused with every line of it unless a person is standing over it" {
+    provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}), ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("w\n"))
+        assert (try check("c", ["-v", "w:/work", "-v", "w:/history", "-v", "w:/var/lib/docker"])).is_ok()
+        let stop = (try check("c", ["-v", "x:/work", "-v", "w:/history"])).err().get()?
+        assert stop.said.starts_with("the image being moved onto would start this sandbox on different storage")
+        assert stop.said.contains(
+            "\n       /work would be x instead of w\n       /var/lib/docker (w) would not be mounted at all\n",
+        )
+        std.sys.Env.Test.set("IC_ALLOW_STORAGE_MOVE", "1")
+        assert (try check("c", ["-v", "x:/work", "-v", "w:/history"])).is_ok()
+        assert std.sys.Stdio.Capture.stderr_text()?.contains(
+            "onto other storage anyway — /work would be x instead of w; ",
+        )
+    }
+}

@@ -1,0 +1,191 @@
+namespace mobile.board
+
+fn agent(id: str, status: str) -> mobile.wire.AgentSummary {
+    let words: mobile.wire.AgentStatus = jsonx.decode<mobile.wire.AgentStatus>("\"$status\"") ?? .Idle
+    mobile.wire.AgentSummary {
+        id: id.clone(), status: words, provider: "claude", harness: .Native, updated_at: mobile.wire.Millis { at: 1000 },
+        attention: std.Default.default<mobile.wire.AgentAttention>(),
+    }
+}
+
+priv fn one(agent: mobile.wire.AgentSummary) -> mobile.bridge.BoardCard {
+    let found = cards([agent.clone()], .Some("ada@example.com"))
+    found[0].clone()
+}
+
+priv fn at(n: i64) -> Option<mobile.wire.Millis> { .Some(mobile.wire.Millis { at: n }) }
+
+test "the corner says why it needs you before news" {
+    let asking = agent("a", "running")
+    asking.attention.question = true
+    asking.attention.permission = true
+    assert one(asking).standing == .Some(.Question)
+    let limited = agent("b", "error")
+    limited.failure_code = .Some("rate_limit")
+    assert one(limited).standing == .Some(.Limit)
+    // A spent allowance draws no failure line: the corner says all there is.
+    limited.failure = .Some("You hit your limit.")
+    assert one(limited).failure is .None
+    let refused = agent("c", "error")
+    refused.failure_code = .Some("claude-not-entitled")
+    refused.failure = .Some("Your organization disabled Claude Code.\nMore words.")
+    let card = one(refused)
+    assert card.standing == .Some(.Failure)
+    assert card.failure_kind == .Some(.Access)
+    assert card.failure == .Some("Your organization disabled Claude Code")
+    assert one(agent("d", "stopped")).standing == .Some(.Stopped)
+    assert one(agent("e", "awaiting")).standing == .Some(.WaitingOn)
+    // Nothing calls: news, "New" never opened, "Updated" opened since.
+    let idle = agent("f", "idle")
+    assert one(idle).standing == .Some(.New)
+    idle.seen_at = at(500)
+    assert one(idle).standing == .Some(.Updated)
+    idle.seen_at = at(1000)
+    assert one(idle).standing is .None
+    idle.next = .Some(.Send { at: mobile.wire.Millis { at: 5000 }, count: 1 })
+    assert one(idle).standing == .Some(.Scheduled)
+    // Work its last turn left undone, on a sandbox that says the lane alone.
+    let left = agent("g", "landed")
+    left.attention.left_open = .Some(true)
+    left.board = .Some(mobile.wire.BoardPlace { lane: .Attention })
+    let filed = one(left)
+    assert filed.lane == .Attention
+    assert filed.standing == .Some(.LeftOpen)
+}
+
+priv fn why(status: str, why: mobile.wire.BoardWhy) -> Option<mobile.bridge.Standing> {
+    let filed = agent("a", status)
+    filed.board = .Some(mobile.wire.BoardPlace { lane: .Attention, why: .Some(why.clone()) })
+    one(filed).standing
+}
+
+/// Work left open read "Needs you", and offered an answer to nothing: the port of the rule had no word for it.
+test "the corner says the daemon's reason over any rule here" {
+    assert why("landed", .LeftOpen) == .Some(.LeftOpen)
+    assert why("stopped", .Edits) == .Some(.Edits)
+    assert why("idle", .Other("a-later-reason")) == .Some(.NeedsYou)
+    // Nothing calls: news speaks, whatever a rule here would have made of the status.
+    assert why("stopped", .Nothing) == .Some(.New)
+}
+
+test "a failure is the kind the daemon names" {
+    let failed = agent("a", "error")
+    failed.failure_code = .Some("a-code-from-next-year")
+    assert one(failed).failure_kind is .None
+    failed.failure_kind = .Some("signedOut")
+    assert one(failed).failure_kind == .Some(.SignedOut)
+    for unknown in ["a-kind-from-next-year", "", "é", "\""] {
+        failed.failure_kind = .Some(unknown.clone())
+        assert one(failed).failure_kind is .None
+    }
+}
+
+priv fn landed_badly(reason: str, code: Option<str>) -> (Option<mobile.bridge.LandFailed>, Option<str>) {
+    let broke = agent("a", "ready")
+    broke.land_failure = .Some(mobile.wire.LandFailure { reason: reason.clone(), code: code.clone(), at: mobile.wire.Millis { at: 1 } })
+    let card = one(broke)
+    assert card.standing == .Some(.CouldntLand)
+    (card.land_failure, card.land_said.clone())
+}
+
+test "a land that broke never says git's words" {
+    let git = "Command failed: git apply x.patch\nerror: corrupt patch at line 7"
+    for (code, kind) in [
+        ("unlinked", mobile.bridge.LandFailed.LostLink), ("forker_exited", .ProcessStopped), ("too_many_paths", .TooManyPaths),
+        ("output_limit", .OutputLimit), ("repo_corrupt", .RepoCorrupt), ("git_refused", .GitRefused),
+    ] { assert landed_badly(git, .Some(code.clone())) == (.Some(kind), .None) }
+    assert landed_badly(git, .None) == (.Some(.GitRefused), .None)
+    let moved = "The workspace is on `side`, not `main`."
+    assert landed_badly(moved, .Some("off_main_line")) == (.Some(.Said), .Some(moved.clone()))
+    assert landed_badly(moved, .None) == (.Some(.Said), .Some(moved.clone()))
+    // Nor does a git the turn itself died on: the corner says it failed.
+    let died = agent("b", "error")
+    died.failure = .Some(git.clone())
+    let card = one(died)
+    assert card.standing == .Some(.Error)
+    assert card.failure is .None && card.land_failure is .None
+    // Nothing is said of it once a turn runs again.
+    let again = agent("c", "running")
+    again.land_failure = .Some(mobile.wire.LandFailure { reason: git.clone(), code: .None, at: mobile.wire.Millis { at: 1 } })
+    assert one(again).land_failure is .None && one(again).land_said is .None
+}
+
+test "the ring counts the list and seals when finished" {
+    let working = agent("a", "running")
+    working.checklist = .Some(mobile.wire.Checklist { done: 2.0, total: 5.0, doing: .Some(1.0) })
+    assert one(working).ring == mobile.bridge.Ring { segments: 5, filled: 2, active: 1, asking: false, seal: .Open }
+    assert one(agent("b", "landed")).ring == mobile.bridge.Ring { segments: 1, filled: 1, active: 0, asking: false, seal: .Closed }
+    let asking = one(agent("c", "awaiting")).ring
+    assert asking.asking && asking.active == 1
+    // What a daemon counts wrong stays within the ring.
+    working.checklist = .Some(mobile.wire.Checklist { done: 9.0, total: 5.0, doing: .Some(1e300) })
+    assert one(working).ring == mobile.bridge.Ring { segments: 5, filled: 5, active: 0, asking: false, seal: .Active }
+}
+
+test "the clock names the tool beside the step" {
+    let working = agent("a", "running")
+    working.activity = .Some(mobile.wire.AgentActivity { tool: .Some("Edit"), target: .Some("src/row.rs"), todo: .Some("Wire the rows") })
+    let card = one(working)
+    assert card.activity == .Some("Wire the rows")
+    assert card.tool == .Some("Edit")
+    working.activity = .Some(mobile.wire.AgentActivity { todo: .Some("Wire the rows") })
+    assert one(working).tool is .None
+    working.activity = .Some(mobile.wire.AgentActivity { tool: .Some("Edit"), target: .Some("src/row.rs") })
+    assert one(working).activity == .Some("Edit src/row.rs")
+}
+
+test "children ride their parent's tray and lift it when they call" {
+    let parent = agent("p", "idle")
+    let child = agent("c", "running")
+    child.started_by = .Some("agent:p")
+    child.attention.plan = true
+    let ready = agent("r", "ready")
+    ready.started_by = .Some("agent:p")
+    let board = cards([parent, child, ready], .None)
+    for card in board {
+        match card.id {
+            "c" => {
+                assert card.host == .Some("p")
+                assert card.calls
+            }
+            // A land owed keeps a card of its own.
+            "r" => assert card.host is .None
+            _ => {
+                // The child's plan lifts the family into Attention, and its word is the parent's corner.
+                assert card.lane == .Attention
+                assert card.standing == .Some(.ApprovalNeeded)
+                assert card.family_calls == 1
+            }
+        }
+    }
+    assert board.len() == 3
+}
+
+test "the menu offers what the web offers" {
+    let idle = one(agent("a", "idle"))
+    assert idle.can_archive && idle.clearable
+    assert !one(agent("b", "running")).can_archive
+    assert one(agent("c", "stopping")).can_archive
+    let asking = agent("d", "idle")
+    asking.attention.question = true
+    assert !one(asking).can_archive
+    let parent = agent("e", "idle")
+    parent.subagents = .Some(mobile.wire.SubagentCount { running: 1.0, total: 2.0 })
+    assert one(parent).family_going
+    let marked = agent("f", "idle")
+    let by: Vec<mobile.wire.Reactor> = [mobile.wire.Reactor { email: "Ada@example.com", at: mobile.wire.Millis { at: 1 } }, mobile.wire.Reactor { email: "bo@example.com", at: mobile.wire.Millis { at: 2 } }]
+    marked.reactions = .Some([mobile.wire.Reaction { emoji: "👍", by }])
+    assert one(marked).reactions == [mobile.bridge.CardReaction { emoji: "👍", count: 2, mine: true }]
+}
+
+test "the newest comes first, and the archive by when it was filed" {
+    let old = agent("a", "idle")
+    let new = agent("b", "idle")
+    new.updated_at = mobile.wire.Millis { at: 2000 }
+    let gone = agent("c", "idle")
+    gone.archived_at = at(3000)
+    let gone_later = agent("d", "idle")
+    gone_later.archived_at = at(4000)
+    assert [card.id.clone() for card in cards([old, new, gone.clone()], .None)] == ["b", "a"]
+    assert [card.id.clone() for card in archived([gone, gone_later], .None)] == ["d", "c"]
+}

@@ -1,0 +1,114 @@
+namespace ic.cli
+
+/// Whether what was given goes together and is enough, once the whole line has been read.
+priv fn check(spec: Spec, bin: str, given: Vec<Given>) needs { std.sys.Env } fails { Halt } {
+    // The arguments and groups somebody chose, on the line or in the environment.
+    let chosen: Vec<str> = []
+    for g in given { if g.from != .Default { chosen.push(g.id.clone()) } }
+    if spec.needs_sub { fail Halt { text: help(spec, bin), status: MISTAKE } }
+    check_conflicts(spec, bin, chosen)?
+    check_required(spec, bin, chosen)?
+}
+
+/// Everything `id` refuses to be with: what it names itself, and the others of a group that takes only one.
+priv fn refused_by(spec: Spec, id: str) -> Vec<str> {
+    let .Some(arg) = arg_of(spec, id) else { return [] }
+    let out = arg.against.clone()
+    for group in spec.groups {
+        if group.several || !group.members.contains(id) { continue }
+        for member in group.members { if member != id { out.push(member.clone()) } }
+    }
+    out
+}
+
+/// The chosen ones that cannot be with `id`, whichever of the two says so.
+priv fn clashes(spec: Spec, id: str, chosen: Vec<str>) -> Vec<str> {
+    let mine = refused_by(spec, id)
+    let out: Vec<str> = []
+    for other in chosen {
+        if other != id && (mine.contains(other) || refused_by(spec, other).contains(id)) { add(mut out, other) }
+    }
+    out
+}
+
+priv fn check_conflicts(spec: Spec, bin: str, chosen: Vec<str>) fails { Halt } {
+    for id in chosen {
+        let .Some(arg) = arg_of(spec, id) else { continue }
+        let others: Vec<str> = []
+        for other in clashes(spec, id, chosen) {
+            if group_of(spec, other) is .Some(group) {
+                add_all(mut others, group.members)
+            } else {
+                add(mut others, other)
+            }
+        }
+        if others.is_empty() { continue }
+        let names: Vec<str> = []
+        for other in others { if arg_of(spec, other) is .Some(a) { names.push(name_of(a)) } }
+        // The usage line shows a line that would do: this argument and its company, without the ones it refuses.
+        let kept: Vec<str> = []
+        for other in visible(spec, chosen) { if !others.contains(other) { kept.push(other.clone()) } }
+        let used: Vec<str> = []
+        for other in kept {
+            let .Some(a) = arg_of(spec, other) else { continue }
+            if !a.needs.is_empty() && !kept.contains(a.needs) && !others.contains(a.needs) { used.push(a.needs.clone()) }
+        }
+        for other in kept { used.push(other.clone()) }
+        fail conflict(name_of(arg), names, usage(spec, bin, always(spec), used))
+    }
+}
+
+/// Whether a required argument need not be given, because something chosen refuses it or a group it is in.
+priv fn stands_down(spec: Spec, id: str, chosen: Vec<str>) -> bool {
+    if !clashes(spec, id, chosen).is_empty() { return true }
+    for group in spec.groups {
+        if group.members.contains(id) && !clashes(spec, group.id, chosen).is_empty() { return true }
+    }
+    false
+}
+
+/// The arguments among these that the help shows.
+priv fn visible(spec: Spec, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in ids { if arg_of(spec, id) is .Some(arg) { if !arg.hidden { out.push(id.clone()) } } }
+    out
+}
+
+priv fn check_required(spec: Spec, bin: str, chosen: Vec<str>) fails { Halt } {
+    let required = always(spec)
+    for id in chosen { for asked in asked_by(spec, id) { add(mut required, asked) } }
+    let lacking: Vec<str> = []
+    for id in required {
+        if chosen.contains(id) { continue }
+        if group_of(spec, id) is .Some(group) {
+            let met = false
+            for member in group.members { met = met || chosen.contains(member) }
+            if !met { lacking.push(id.clone()) }
+        } else if !stands_down(spec, id, chosen) {
+            lacking.push(id.clone())
+        }
+    }
+    for arg in spec.args {
+        if !arg.unless.is_empty() && !chosen.contains(arg.id) && !chosen.contains(arg.unless) {
+            lacking.push(arg.id.clone())
+        }
+    }
+    if lacking.is_empty() { return }
+    // An operand is read by its place, so a missing one takes those before it with it.
+    let last: u64 = 0
+    let place: u64 = 0
+    for arg in spec.args {
+        if !arg.is_operand() { continue }
+        place += 1
+        if lacking.contains(arg.id) { last = place }
+    }
+    place = 0
+    for arg in spec.args {
+        if !arg.is_operand() { continue }
+        place += 1
+        if place < last && !chosen.contains(arg.id) { lacking.push(arg.id.clone()) }
+    }
+    let used = visible(spec, chosen)
+    for id in lacking { used.push(id.clone()) }
+    fail missing(still_missing(spec, required, lacking, chosen), usage(spec, bin, required, used))
+}

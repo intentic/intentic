@@ -1,0 +1,570 @@
+/// Viewers' input as Windows receives it: `cast.input.InputSink` on SendInput.
+///
+/// - **Keys** as the engine defines them: `key` is the character the viewer's layout produced, `code` the physical key. A
+///   character is typed whatever this computer's layout is: on the key that types it here (found with `VkKeyScanEx` on the
+///   focused window's layout, Shift pressed or lifted around it as the character needs, Caps Lock allowed for), else as a
+///   Unicode character (`KEYEVENTF_UNICODE`), which is also how an AltGr character is typed, with this viewer's Ctrl and Alt
+///   lifted around it. Every other key (modifiers, Enter, arrows, F-keys, the keypad, media and browser keys) is sent as its
+///   scancode, read off `code`, with the E0 prefix where the key has one, so left and right modifiers, the keypad's Enter
+///   and the navigation cluster arrive as a real keyboard sends them.
+/// - **Text** is Unicode characters, Enter and Tab as their keys.
+/// - **The pointer** is absolute over the virtual desktop (`MOUSEEVENTF_VIRTUALDESK`), the monitor's place on it added to the
+///   picture's point; buttons 1-5 (DOM 0-4); the DOM `buttons` mask lets go of a button whose `up` was lost.
+/// - **Scrolling** is the high-resolution wheel: picture pixels become wheel units (120 a notch, a notch being what a browser
+///   here scrolls, 100 px at 100%), fractions carried to the next event, so a trackpad's small steps add up and an
+///   application that takes partial notches scrolls smoothly.
+/// - Each viewer's keys and buttons are its own: `ReleaseAll` (its socket closing) lets go of what it holds and nothing else;
+///   `Shutdown` lets go of everything. `BlockInput` is never used: the person at the computer keeps it.
+/// - **Nothing stays held.** Windows refuses input while another desktop takes it (a UAC prompt) or an elevated window has
+///   focus. A key or button that was to go up then is owed: it goes up before anything else is sent, and [[Owed.settle]]
+///   sends it as soon as Windows takes input again, with no event needed.
+///
+/// The keys' handling follows voxl's Windows backend (MIT), which typed X keysyms; DOM names and per-viewer state are castd's.
+namespace cast.win.input
+
+/// One INPUT as the shim takes it.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Stroke {
+    /// 1 for a key, 0 for the mouse.
+    pub is_key: u32
+    pub vk: u16
+    pub scan: u16
+    pub flags: u32
+    pub dx: i32
+    pub dy: i32
+    pub data: i32
+}
+
+// KEYEVENTF_*
+priv const EXTENDED: u32 = 1
+priv const KEY_UP: u32 = 2
+priv const UNICODE: u32 = 4
+priv const SCANCODE: u32 = 8
+
+// MOUSEEVENTF_*
+priv const TO_POINT: u32 = 0x1 | 0x8000 | 0x4000
+priv const WHEEL: u32 = 0x800
+priv const TILT: u32 = 0x1000
+
+/// What the keyboard and the desktop are like as an event is typed.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Surroundings {
+    /// The keyboard layout of the window that has focus (layouts are per thread).
+    pub layout: u64
+    /// Whether Caps Lock is on.
+    pub caps: u32
+    /// The virtual desktop's rectangle.
+    pub left: i32
+    pub top: i32
+    pub width: i32
+    pub height: i32
+}
+
+/// How many of the strokes went in, and Windows' error for the first that did not.
+@derive(Copy, Eq, Show)
+pub struct Sent {
+    pub count: u64
+    pub code: u32
+}
+
+/// Windows' keyboard and mouse.
+pub shareable service Keyboard {
+    fn surroundings() -> Surroundings;
+    /// `VkKeyScanEx`: the virtual key that types a UTF-16 unit, and in the high byte what is held with it (1 Shift, 2 Ctrl,
+    /// 4 Alt); -1 for one the layout does not type.
+    fn key_of(unit: u16, layout: u64) -> i16;
+    /// A virtual key's scancode with its prefix byte (`MAPVK_VK_TO_VSC_EX`).
+    fn scan_of(vk: u16, layout: u64) -> u32;
+    /// The virtual key of a scancode with its prefix byte (`MAPVK_VSC_TO_VK_EX`); 0 for none.
+    fn vk_of(scan: u32, layout: u64) -> u16;
+    /// Sends them in order, following the desktop that takes input when the first try is refused.
+    fn send(strokes: [Stroke]) -> Sent;
+}
+
+/// A key a viewer holds down, as it went down, so its up lets go of the same key.
+@derive(Copy, Eq, Show)
+priv struct Held {
+    vk: u16
+    scan: u16
+    is_extended: bool
+    /// Sent as a scancode (a physical key), else as a virtual key with its scancode.
+    by_scan: bool
+}
+
+@derive(Eq, Show)
+priv struct Pressed {
+    /// The physical key, as the viewer names it.
+    id: str
+    held: Held
+}
+
+priv struct Viewer {
+    client: u64
+    /// In the order they went down.
+    keys: Vec<Pressed> = []
+    /// DOM `buttons` bits this viewer holds.
+    buttons: u8 = 0
+}
+
+/// Keys one viewer may hold at once, past which the first it pressed goes up: more than a keyboard has fingers for, and a
+/// bound on what a viewer that only presses can make this keep.
+priv const MOST_KEYS: u64 = 64
+
+/// Viewers whose keys are kept at once, past which the one that pressed first lets go of its own.
+priv const MOST_VIEWERS: u64 = 256
+
+/// Sends the ups Windows refused.
+pub shareable service Owed {
+    /// Tries again; whether nothing is owed.
+    fn settle() -> bool;
+}
+
+/// SendInput for one monitor's viewers.
+pub layer Typist: cast.input.InputSink, Owed
+    needs { Keyboard, cast.win.place.Place, cast.win.clipboard.Clipboard, cast.win.words.Words, std.Log } {
+    let hands: std.sync.Mutex<Hands> = Hands.shared()
+    let refusing: std.sync.Atomic<bool> = std.sync.Atomic.new<bool>(false)
+    fn types_key(key: str, code: Option<str>) -> bool { cast.win.keys.types(key, code) }
+    fn handle(event: cast.input.InputEvent) {
+        if event is .Clipboard(content) {
+            cast.win.clipboard.Clipboard.set(content)
+            return
+        }
+        let g: cast.win.place.Geometry = cast.win.place.Place.geometry()
+        let scale: f64 = cast.win.place.Place.scale()
+        let code: Option<u32> = hands.with({ mut h =>
+            let v: Vec<Stroke> = h.strokes(event, g, scale)
+            h.send(v)
+        })
+        let was: bool = refusing.swap(code is .Some(_), .SeqCst)
+        if code is .Some(why) && !was {
+            std.Log.warn("SendInput refused input (${cast.win.words.of_error(why)}): an elevated window has focus, or the desktop is a secure one")
+        }
+    }
+    fn settle() -> bool { hands.with({ mut h => h.settle() }) }
+}
+
+/// The most strokes handed to Windows in one call.
+priv const AT_ONCE: u64 = 512
+
+/// Sends what is owed and then `strokes`; Windows' error when it did not take them all.
+pub fn Hands.send(mut h: Hands, strokes: [Stroke]) -> Option<u32> needs { Keyboard } {
+    let all: Vec<Stroke> = std.mem.replace(mut h.owed, [])
+    for s in strokes { all.push(s) }
+    let at: u64 = 0
+    while at < all.len() {
+        let to: u64 = std.num.min(at + AT_ONCE, all.len())
+        let sent: Sent = Keyboard.send(all[at..to])
+        if sent.count < to - at {
+            h.refused(all, at + sent.count)
+            return .Some(sent.code)
+        }
+        at = to
+    }
+    .None
+}
+
+/// Tries the ups Windows refused again; whether nothing is owed.
+pub fn Hands.settle(mut h: Hands) -> bool needs { Keyboard } {
+    if !h.owed.is_empty() { let _ = h.send([]) }
+    h.owed.is_empty()
+}
+
+/// What viewers hold and what is owed: input turned into strokes, with nothing sent.
+pub struct Hands {
+    priv viewers: Vec<Viewer> = []
+    priv scroll: cast.input.ScrollAcc
+    /// Ups Windows refused.
+    priv owed: Vec<Stroke> = []
+}
+
+pub fn Hands.new() -> Hands { Hands { scroll: cast.input.ScrollAcc.new() } }
+
+priv fn Hands.shared() -> std.sync.Mutex<Hands> { std.sync.Mutex.new<Hands>(Hands.new()) }
+
+/// The longest name of a key, and the longest text typed at once: far more than a browser or a person sends, and a bound on
+/// what one message can make this keep and Windows type.
+priv const MOST_NAME: u64 = 128
+priv const MOST_TEXT: u64 = 1 << 20
+
+/// The strokes of one event; none for one that is not about a key or the pointer.
+pub fn Hands.strokes(mut h: Hands, event: cast.input.InputEvent, g: cast.win.place.Geometry, scale: f64) -> Vec<Stroke>
+    needs { Keyboard } {
+    match event {
+        .Mouse(m) => h.mouse(m, g),
+        .Scroll { x, y, dx, dy } => h.scrolled(x, y, dx, dy, g, scale),
+        .Key(k) => if k.id.len() <= MOST_NAME { h.key(k) } else { [] },
+        .Text { text } => if text.len() <= MOST_TEXT { typed(text) } else { [] },
+        .ReleaseAll { client } => h.release(client),
+        .Shutdown => h.release_all(),
+        .Clipboard(_) => [],
+    }
+}
+
+/// Lets go of everything viewer `client` holds.
+pub fn Hands.release(mut h: Hands, client: u64) -> Vec<Stroke> {
+    let up: Vec<Stroke> = []
+    for i in 0..h.viewers.len() {
+        if h.viewers[i].client != client { continue }
+        let .Some(v) = (try h.viewers.swap_remove(i)).ok() else { break }
+        for k in v.keys { up.push(k.held.stroke(false)) }
+        for bit in BUTTONS { if v.buttons & bit != 0 { up.push(button(bit, false)) } }
+        break
+    }
+    up
+}
+
+/// Lets go of everything.
+pub fn Hands.release_all(mut h: Hands) -> Vec<Stroke> {
+    let up: Vec<Stroke> = []
+    while h.viewers.len() > 0 {
+        let client: u64 = h.viewers[0].client
+        for s in h.release(client) { up.push(s) }
+    }
+    up
+}
+
+/// What one viewer holds, its place made when it is new.
+priv fn Hands.viewer(mut h: Hands, client: u64) -> u64 {
+    for i in 0..h.viewers.len() { if h.viewers[i].client == client { return i } }
+    if h.viewers.len() >= MOST_VIEWERS {
+        // One that holds nothing is forgotten; else the first, whose ups go before whatever this event sends.
+        let idle: u64 = h.viewers.find_index({ v => v.keys.is_empty() && v.buttons == 0 }) ?? 0
+        let gone: u64 = h.viewers[idle].client
+        for s in h.release(gone) { h.owed.push(s) }
+    }
+    h.viewers.push(Viewer { client })
+    h.viewers.len() - 1
+}
+
+priv fn Hands.mouse(mut h: Hands, m: cast.input.Mouse, g: cast.win.place.Geometry) -> Vec<Stroke> needs { Keyboard } {
+    let near: Surroundings = Keyboard.surroundings()
+    let v: Vec<Stroke> = [to_point(m.x, m.y, g, near)]
+    let i: u64 = h.viewer(m.client)
+    let (before, after): (Vec<Stroke>, Vec<Stroke>) = h.viewers[i].around(m.mods, .None, near.layout)
+    let changes: Vec<(u8, bool)> = []
+    if m.button is .Some(n) && (m.action == .Down || m.action == .Up) {
+        let bit: u8 = button_bit(n)
+        let is_down: bool = m.action == .Down
+        if bit != 0 && is_down != (h.viewers[i].buttons & bit != 0) { changes.push((bit, is_down)) }
+    }
+    // A button this viewer holds that its `buttons` says is up: its `up` was lost.
+    if m.buttons is .Some(mask) {
+        for bit in BUTTONS {
+            if h.viewers[i].buttons & bit != 0 && mask & bit == 0 && !changes.any({ c => c.0 == bit }) {
+                changes.push((bit, false))
+            }
+        }
+    }
+    v.append_cloned(before)
+    for (bit, is_down) in changes {
+        if is_down { h.viewers[i].buttons |= bit } else { h.viewers[i].buttons &= ~bit }
+        v.push(button(bit, is_down))
+    }
+    v.append_cloned(after)
+    v
+}
+
+/// The most one event turns the wheel, in notches.
+priv const MOST_NOTCHES: i64 = 50
+
+priv fn Hands.scrolled(mut h: Hands, x: i32, y: i32, dx: f64, dy: f64, g: cast.win.place.Geometry, scale: f64) -> Vec<Stroke>
+    needs { Keyboard } {
+    let k: f64 = cast.input.NOTCH / (100.0 * (if scale > 0.5 { scale } else { 0.5 }))
+    // DOM: positive dy scrolls down, dx right. The wheel: positive scrolls up (away), the tilt wheel right.
+    let steps: cast.input.Steps = h.scroll.take(dx * k, -(dy * k), 1.0)
+    let most: i64 = cast.input.NOTCH.to_i64() * MOST_NOTCHES
+    if steps.x == 0 && steps.y == 0 { return [] }
+    let v: Vec<Stroke> = [to_point(x, y, g, Keyboard.surroundings())]
+    if steps.y != 0 { v.push(pointer(WHEEL, std.num.clamp(steps.y, -most, most).to_i32())) }
+    if steps.x != 0 { v.push(pointer(TILT, std.num.clamp(steps.x, -most, most).to_i32())) }
+    v
+}
+
+priv fn Hands.key(mut h: Hands, k: cast.input.Key) -> Vec<Stroke> needs { Keyboard } {
+    let i: u64 = h.viewer(k.client)
+    if k.action == .Up {
+        let up: Vec<Stroke> = []
+        if h.viewers[i].let_go(k.id) is .Some(held) { up.push(held.stroke(false)) }
+        return up
+    }
+    let near: Surroundings = Keyboard.surroundings()
+    let char: Option<u32> = cast.win.keys.character(k.key)
+    // An AltGr character: lift this viewer's Ctrl and Alt, type the character, put them back.
+    if k.altgr && char is .Some(c) {
+        let lifted: Vec<Held> = h.viewers[i].holding(.Ctrl)
+        lifted.append_cloned(h.viewers[i].holding(.Alt))
+        let v: Vec<Stroke> = [s.stroke(false) for s in lifted]
+        push_character(mut v, c)
+        for s in lifted { v.push(s.stroke(true)) }
+        return v
+    }
+    let physical: Option<cast.win.keys.Scan> = match k.code {
+        .Some(code) => cast.win.keys.scan_of(code),
+        .None => .None,
+    }
+    // The keypad's digits and operators stay the keypad's keys, whatever character they made.
+    let is_keypad: bool = match k.code {
+        .Some(code) => code.starts_with("Numpad"),
+        .None => false,
+    }
+    let on_key: Option<(Held, Vec<Stroke>, Vec<Stroke>)> = .None
+    if char is .Some(c) && !is_keypad { on_key = h.viewers[i].typing(c, k.mods, near) }
+    // One this layout has no key for is typed as Unicode, unless it is a shortcut: Ctrl with the key's own place then.
+    let is_unicode: bool = char is .Some(_) && !is_keypad && on_key is .None
+        && (physical is .None || !h.viewers[i].is_shortcut(k.mods))
+    let named: Option<u16> = cast.win.keys.vk_of(k.key)
+    // A modifier's own event says of itself what it is about to be, not what is held around it.
+    let own: Option<cast.win.keys.Modifier> = match named {
+        .Some(vk) => cast.win.keys.modifier_of(vk),
+        .None => .None,
+    }
+    let (v, after): (Vec<Stroke>, Vec<Stroke>) = h.viewers[i].around(k.mods, own, near.layout)
+    let held: Option<Held> = .None
+    if on_key is .Some((key, shift_before, shift_after)) {
+        // The character's own key on this layout, Shift as the character needs around its down.
+        v.append_cloned(shift_before)
+        v.push(key.stroke(true))
+        v.append_cloned(shift_after)
+        held = .Some(key)
+    } else if is_unicode && char is .Some(c) {
+        push_character(mut v, c)
+    } else if physical is .Some(scan) {
+        let vk: u16 = match named {
+            .Some(vk) if char is .None => vk,
+            _ => Keyboard.vk_of(scan.code.to_u32() | (if scan.is_extended { 0xe000 } else { 0 }), near.layout),
+        }
+        let key: Held = Held {
+            vk,
+            scan: scan.code,
+            is_extended: scan.is_extended,
+            by_scan: named is .None || cast.win.keys.modifier_of(vk) is .Some(_) || is_keypad,
+        }
+        v.push(key.stroke(true))
+        held = .Some(key)
+    } else if named is .Some(vk) {
+        let scan: u32 = Keyboard.scan_of(vk, near.layout)
+        let key: Held = Held {
+            vk,
+            scan: (scan & 0xff).to_u16(),
+            is_extended: scan & 0xff00 == 0xe000 || cast.win.keys.is_extended(vk),
+            by_scan: false,
+        }
+        v.push(key.stroke(true))
+        held = .Some(key)
+    }
+    if held is .Some(key) {
+        if k.action == .Down {
+            // The same physical key again: the auto-repeat, or a key the layout has moved since.
+            if h.viewers[i].let_go(k.id) is .Some(was) && was != key { v.push(was.stroke(false)) }
+            if h.viewers[i].keys.len() >= MOST_KEYS && h.viewers[i].let_go_at(0) is .Some(was) { v.push(was.stroke(false)) }
+            h.viewers[i].keys.push(Pressed { id: k.id.clone(), held: key })
+        } else {
+            v.push(key.stroke(false))
+        }
+    }
+    v.append_cloned(after)
+    v
+}
+
+/// Takes the key that went down as `id` out of what is held.
+priv fn Viewer.let_go(mut v: Viewer, id: str) -> Option<Held> {
+    for i in 0..v.keys.len() { if v.keys[i].id == id { return v.let_go_at(i) } }
+    .None
+}
+
+priv fn Viewer.let_go_at(mut v: Viewer, i: u64) -> Option<Held> {
+    match (try v.keys.remove(i)).ok() {
+        .Some(k) => .Some(k.held),
+        .None => .None,
+    }
+}
+
+/// The keys held that are modifier `m`.
+priv fn Viewer.holding(v: Viewer, m: cast.win.keys.Modifier) -> Vec<Held> {
+    [k.held for k in v.keys if cast.win.keys.modifier_of(k.held.vk) == .Some(m)]
+}
+
+/// What an event's modifier flags press before it and let go after: Some(true) holds one this viewer does not; Some(false)
+/// lets go of one it holds, stranded. `own` is the modifier the event is itself about.
+priv fn Viewer.around(mut v: Viewer, mods: cast.input.Mods, own: Option<cast.win.keys.Modifier>, layout: u64)
+    -> (Vec<Stroke>, Vec<Stroke>) needs { Keyboard } {
+    let before: Vec<Stroke> = []
+    let after: Vec<Stroke> = []
+    let flags: [(Option<bool>, cast.win.keys.Modifier, u16); 3] = [
+        (mods.ctrl, .Ctrl, cast.win.keys.VK_LCONTROL), (mods.shift, .Shift, cast.win.keys.VK_LSHIFT),
+        (mods.alt, .Alt, cast.win.keys.VK_LMENU),
+    ]
+    for (flag, m, vk) in flags {
+        if own == .Some(m) { continue }
+        let held: Vec<Held> = v.holding(m)
+        if flag is .Some(true) && held.is_empty() {
+            before.push(virtual_key(vk, true, layout))
+            after.push(virtual_key(vk, false, layout))
+        }
+        if flag is .Some(false) && !held.is_empty() {
+            for h in held { before.push(h.stroke(false)) }
+            let kept: Vec<Pressed> = [k.clone() for k in v.keys if cast.win.keys.modifier_of(k.held.vk) != .Some(m)]
+            v.keys = move kept
+        }
+    }
+    after.reverse()
+    (before, after)
+}
+
+/// Whether a key pressed now is a shortcut: Ctrl or Alt is held.
+priv fn Viewer.is_shortcut(v: Viewer, mods: cast.input.Mods) -> bool {
+    !v.holding(.Ctrl).is_empty() || mods.ctrl is .Some(true) || !v.holding(.Alt).is_empty() || mods.alt is .Some(true)
+}
+
+/// Where character `c` is on this computer's layout, with the Shift presses or lifts around its down that type it as the
+/// viewer sees it; None where the layout cannot type it with Shift alone (it is typed as Unicode then).
+priv fn Viewer.typing(v: Viewer, c: u32, mods: cast.input.Mods, near: Surroundings) -> Option<(Held, Vec<Stroke>, Vec<Stroke>)>
+    needs { Keyboard } {
+    if c > 0xffff { return .None }
+    let found: i16 = Keyboard.key_of(c.to_u16(), near.layout)
+    if found == -1 { return .None }
+    let vk: u16 = found.to_u16() & 0xff
+    let need: u16 = found.to_u16() >> 8
+    let is_shortcut: bool = v.is_shortcut(mods)
+    // Ctrl or Alt to type it is AltGr on this layout: Unicode instead, unless it is a shortcut being pressed.
+    if need & 6 != 0 && !is_shortcut { return .None }
+    let scan: u32 = Keyboard.scan_of(vk, near.layout)
+    let key: Held = Held { vk, scan: (scan & 0xff).to_u16(), is_extended: scan & 0xff00 == 0xe000, by_scan: false }
+    // Ctrl+C is the C key with Ctrl held, as held: Shift stays as the viewer has it.
+    if is_shortcut { return .Some((key, [], [])) }
+    // Caps Lock here flips Shift on letters: the viewer already sent the character cased.
+    let wants_shift: bool = (need & 1 != 0) != (near.caps != 0 && has_case(c))
+    // A Shift the event says is up goes up around it (`around`), and stays up.
+    let shifts: Vec<Held> = if mods.shift is .Some(false) { [] } else { v.holding(.Shift) }
+    let has_shift: bool = !shifts.is_empty() || mods.shift is .Some(true)
+    if wants_shift && !has_shift {
+        return .Some((key, [virtual_key(cast.win.keys.VK_LSHIFT, true, near.layout)],
+            [virtual_key(cast.win.keys.VK_LSHIFT, false, near.layout)]))
+    }
+    if !wants_shift && has_shift {
+        return .Some((key, [s.stroke(false) for s in shifts], [s.stroke(true) for s in shifts]))
+    }
+    .Some((key, [], []))
+}
+
+/// Whether a character has a capital and a small form.
+priv fn has_case(c: u32) -> bool {
+    std.text.upper_char(std.text.Char(c)) != std.text.lower_char(std.text.Char(c))
+}
+
+/// Text as it stands: Unicode characters, Enter and Tab as their keys.
+priv fn typed(text: str) -> Vec<Stroke> needs { Keyboard } {
+    let v: Vec<Stroke> = []
+    let layout: u64 = Keyboard.surroundings().layout
+    for c in text.chars() {
+        if c == '\r' { continue }
+        if c == '\n' || c == '\t' {
+            let vk: u16 = if c == '\n' { cast.win.keys.VK_RETURN } else { cast.win.keys.VK_TAB }
+            v.push(virtual_key(vk, true, layout))
+            v.push(virtual_key(vk, false, layout))
+        } else {
+            push_character(mut v, c)
+        }
+    }
+    v
+}
+
+priv fn Held.stroke(h: Held, down: bool) -> Stroke {
+    let flags: u32 = (if h.is_extended { EXTENDED } else { 0 }) | (if down { 0 } else { KEY_UP })
+    // A physical key goes as its scancode alone, as a keyboard sends it: Windows reads the virtual key off this computer's
+    // layout, and raw input (games) sees the scancode.
+    if h.by_scan { return key_stroke(0, h.scan, flags | SCANCODE) }
+    key_stroke(h.vk, h.scan, flags)
+}
+
+priv fn virtual_key(vk: u16, down: bool, layout: u64) -> Stroke needs { Keyboard } {
+    let scan: u16 = (Keyboard.scan_of(vk, layout) & 0xff).to_u16()
+    Held { vk, scan, is_extended: cast.win.keys.is_extended(vk), by_scan: false }.stroke(down)
+}
+
+priv fn key_stroke(vk: u16, scan: u16, flags: u32) -> Stroke { Stroke { is_key: 1, vk, scan, flags, dx: 0, dy: 0, data: 0 } }
+
+/// A character as Unicode key events: down and up of each UTF-16 unit.
+priv fn push_character(mut v: Vec<Stroke>, c: u32) {
+    let units: Vec<u16> = []
+    if c > 0xffff {
+        units.push((0xd800 + (c - 0x1_0000 >> 10)).to_u16())
+        units.push((0xdc00 + (c & 0x3ff)).to_u16())
+    } else {
+        units.push(c.to_u16())
+    }
+    for u in units {
+        v.push(key_stroke(0, u, UNICODE))
+        v.push(key_stroke(0, u, UNICODE | KEY_UP))
+    }
+}
+
+priv fn pointer(flags: u32, data: i32) -> Stroke { Stroke { is_key: 0, vk: 0, scan: 0, flags, dx: 0, dy: 0, data } }
+
+/// The DOM `buttons` bits: left, right, middle, back, forward.
+priv const BUTTONS: [u8; 5] = [1, 2, 4, 8, 16]
+
+/// A DOM button's bit; 0 for one there is no such.
+priv fn button_bit(button: u8) -> u8 {
+    match button {
+        0 => 1,
+        1 => 4,
+        2 => 2,
+        3 => 8,
+        4 => 16,
+        _ => 0,
+    }
+}
+
+priv fn button(bit: u8, down: bool) -> Stroke {
+    let (flags, data): (u32, i32) = match bit {
+        1 => (0x2, 0),
+        2 => (0x8, 0),
+        4 => (0x20, 0),
+        8 => (0x80, 1),
+        _ => (0x80, 2),
+    }
+    // Each button's up is the flag after its down.
+    pointer(if down { flags } else { flags << 1 }, data)
+}
+
+/// The pointer moved to a picture point, as SendInput's absolute coordinates over the virtual desktop.
+priv fn to_point(x: i32, y: i32, g: cast.win.place.Geometry, near: Surroundings) -> Stroke {
+    let dx: i32 = absolute(x, g.left, g.width, near.left, near.width)
+    let dy: i32 = absolute(y, g.top, g.height, near.top, near.height)
+    Stroke { is_key: 0, vk: 0, scan: 0, flags: TO_POINT, dx, dy, data: 0 }
+}
+
+/// Windows maps n back to n * size / 65536 pixels: aim at the pixel's centre.
+priv fn absolute(at: i32, from: i32, len: u32, desktop_from: i32, desktop_len: i32) -> i32 {
+    let inside: i64 = std.num.clamp(at.to_i64(), 0i64, std.num.max(len.to_i64(), 1i64) - 1)
+    let p: i64 = from.to_i64() + inside - desktop_from.to_i64()
+    ((p * 65536 + 32768) / std.num.max(desktop_len.to_i64(), 1i64)).to_i32()
+}
+
+/// Notes which of `strokes` Windows did not take from `from` on: what was to go up is owed, unless its down was refused too.
+priv fn Hands.refused(mut h: Hands, strokes: [Stroke], from: u64) {
+    let never: Vec<Stroke> = []
+    for i in from..strokes.len() {
+        let .Some(up) = up_of(strokes[i]) else { continue }
+        if strokes[i] != up {
+            never.push(up)
+        } else if never.contains(up) {
+            never = [n for n in never if n != up]
+        } else if !h.owed.contains(up) {
+            h.owed.push(up)
+        }
+    }
+}
+
+/// The stroke that lets go of what `s` presses or lets go of; None for one that holds nothing (a move, the wheel, a Unicode
+/// character).
+priv fn up_of(s: Stroke) -> Option<Stroke> {
+    if s.is_key == 1 {
+        if s.flags & UNICODE != 0 { return .None }
+        return .Some(Stroke { flags: s.flags | KEY_UP, ..s })
+    }
+    for bit in BUTTONS { if s == button(bit, true) || s == button(bit, false) { return .Some(button(bit, false)) } }
+    .None
+}

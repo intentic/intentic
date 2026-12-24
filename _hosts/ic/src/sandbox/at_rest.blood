@@ -1,0 +1,246 @@
+/// A SANDBOX'S STORES ARE ENCRYPTED AT REST with a 32-byte key mounted read-only. The container's own key is used
+/// first, then ic's, or one is made outside the container's volumes. `INTENTIC_AT_REST=off` is sticky and applies only
+/// where there is no key yet: replacing a key would make the stored secrets unreadable. Whose key it is follows the
+/// auth store, so sandboxes that share a logins volume share its key. Keys stay with the trash and the backups until
+/// the data they encrypt is gone, and an operator's own key is never deleted.
+///
+/// Here: which key a run uses. The key files themselves are in [[ensure]]'s file, and what a container mounts in
+/// [[lost_key]]'s.
+namespace ic.sandbox.at_rest
+
+/// Where the daemon reads the key ([[KEY_ENV]] names it), and the one a rotation reads the stores' old key from.
+pub const KEY_MOUNT: str = "/run/secrets/intentic-at-rest-key"
+pub const PREVIOUS_KEY_MOUNT: str = "/run/secrets/intentic-at-rest-previous-key"
+pub const KEY_ENV: str = "INTENTIC_AT_REST_KEY_FILE"
+pub const PREVIOUS_KEY_ENV: str = "INTENTIC_AT_REST_PREVIOUS_KEY_FILE"
+
+/// The operator's own key files on this machine, which win over ic's.
+pub const HOST_FILE_ENV: str = "INTENTIC_AT_REST_KEY_HOST_FILE"
+pub const PREVIOUS_HOST_FILE_ENV: str = "INTENTIC_AT_REST_PREVIOUS_KEY_HOST_FILE"
+
+/// `off` leaves a sandbox that has no key without one. This run's value wins over the one the container carries.
+pub const SWITCH_ENV: str = "INTENTIC_AT_REST"
+
+/// Where a dev sandbox's shared logins volume is mounted: the daemon's auth root, and so the stores, when it is there.
+pub const AUTH_MOUNT: str = "/agent-auth"
+
+/// ic's own key for a sandbox's stores under the ic home `home`: the logins volume's when the container mounts one at
+/// [[AUTH_MOUNT]] (`auth`, its source as docker names it), else the sandbox's.
+pub fn own_key_in(home: str, slug: str, auth: Option<str>) -> str needs { awslc.Native } {
+    if auth is .Some(source) { shared_key_in(home, source) } else { sandbox_key_in(home, slug) }
+}
+
+/// The one key of a logins volume the sandboxes mounting it share, in a folder of its own so no slug can name it. A
+/// volume's name is a file name already; a host folder bound there instead is named by a digest of its path.
+priv fn shared_key_in(home: str, source: str) -> str needs { awslc.Native } {
+    let name = if ic.sandbox.is_slug(source) { source.clone() } else { ic.util.sha256_hex(source)[..16].clone() }
+    ic.files.join(ic.files.join(keys_dir(home), "at-rest-shared"), "$name.key")
+}
+
+/// The folder ic keeps keys in, the backup keys' too: this home, never a volume or a bind of a container's.
+pub fn keys_dir(home: str) -> str { ic.files.join(home, "keys") }
+
+pub fn sandbox_key_in(home: str, slug: str) -> str { ic.files.join(keys_dir(home), "at-rest-$slug.key") }
+
+pub fn sandbox_key(slug: str) -> str needs { std.sys.Env } { sandbox_key_in(ic.logfile.intentic_home(), slug) }
+
+pub fn shared_key(source: str) -> str needs { awslc.Native, std.sys.Env } {
+    shared_key_in(ic.logfile.intentic_home(), source)
+}
+
+/// Whether a value of [[SWITCH_ENV]] turns encryption off: `off`, as the README says, or the other ways a person writes
+/// no. Anything else, unset included, leaves it on.
+pub fn says_off(value: Option<str>) -> bool {
+    let said = (value ?? "").trim().ascii_lower_str()
+    ["off", "0", "false", "no"].any({ no => said == no })
+}
+
+/// One value out of a NUL-framed env: the first non-empty one, which is the run contract's reading.
+pub fn env_value(env: [u8], name: str) -> Option<str> {
+    let text = std.text.from_utf8_lossy(env)
+    let head = "$name="
+    for pair in text.split("\0") {
+        if pair.starts_with(head) && pair.len() > head.len() { return .Some(pair[head.len()..].clone()) }
+    }
+    .None
+}
+
+/// An operator's key file, named in the variable `name`: an absolute path to a file that exists, refused before
+/// anything starts otherwise. `.None` when the variable is unset.
+pub fn host_file(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let path = std.sys.Env.var(name) ?? ""
+    if path.len() == 0 { return .None }
+    if !std.path.OsPath.from_str(path).is_absolute_in(std.path.host_flavor()) || !ic.files.is_file(path) {
+        fail ic.Fail { said: "$name must name an existing absolute host file" }
+    }
+    .Some(path)
+}
+
+/// Where a run's key comes from.
+@derive(Eq, Show)
+pub enum Source {
+    /// The operator's own file ([[HOST_FILE_ENV]]), mounted from where it is.
+    Given { path: str },
+    /// What the container being replaced mounts, replayed as docker names it: an operator's file or ic's, it is the key
+    /// the stores are encrypted with.
+    Kept { source: str },
+    /// ic's own key, made the first time a sandbox needs it ([[prepare]]).
+    Own { path: str },
+    /// No key: the operator opted out, and none exists that anything could be encrypted with.
+    Off,
+}
+
+pub fn Source.is_on(source: Source) -> bool { !(source is .Off) }
+
+/// The `-v` spec that mounts the key read-only where the daemon reads it; `.None` when there is no key. A host file
+/// goes through [[ic.docker.bind_spec]], which spells it the way the engine in use reaches it.
+pub fn Source.mount(source: Source) -> Option<str> needs { ic.docker.Route } fails { ic.Fail } {
+    match source {
+        .Given { path } => .Some(ic.docker.bind_spec(path, "$KEY_MOUNT:ro")?),
+        .Own { path } => .Some(ic.docker.bind_spec(path, "$KEY_MOUNT:ro")?),
+        // Docker's own name for the source, handed back as it is, as the logins volume and the dev binds are.
+        .Kept { source: name } => .Some("$name:$KEY_MOUNT:ro"),
+        .Off => .None,
+    }
+}
+
+/// What a run knows when it decides.
+pub struct Facts {
+    /// The operator's own file, named on this run.
+    given: Option<str> = .None
+    /// What the container being replaced mounts at [[KEY_MOUNT]].
+    mounted: Option<str> = .None
+    /// Whether what it mounts is ic's own key file, and that file is gone from this machine.
+    mounted_gone: bool = false
+    /// Whether that container's env names a key ([[KEY_ENV]]): it was given one, still mounted or not.
+    named: bool = false
+    /// The opt-out, this run's or the one the container carries.
+    off: bool = false
+    /// Whether Docker Compose runs the container being replaced: its next `up` starts it from Compose's file, which
+    /// mounts no key ic adds, so a key made here would leave its stores encrypted with a key the next container lacks.
+    compose: bool = false
+    /// ic's own key for these stores, and whether it exists.
+    own: str
+    own_made: bool = false
+}
+
+/// The rule, in order: the operator's file; the key the container has; ic's own key if it exists already, whatever this
+/// run asks, since something may be encrypted with it (a sandbox removed and set up again under its name gets its kept
+/// volumes back, and a shared logins volume holds its siblings' stores); for a container that was given a key it no
+/// longer mounts and that is not ic's, a stop, since a new key cannot read what the lost one encrypted and the daemon
+/// would refuse to boot; the opt-out, or a container Docker Compose runs; a new key of ic's.
+pub fn choose(slug: str, facts: Facts) -> Source fails { ic.Fail } {
+    if facts.given is .Some(path) { return .Given { path: path.clone() } }
+    if facts.mounted is .Some(source) {
+        // Handed a bind source that is not there, docker makes an empty folder in its place and the daemon cannot
+        // start.
+        if facts.mounted_gone {
+            fail ic.Fail { said: ic.ui.explain(
+                "$slug was left as it is: its at-rest key $source is gone from this machine.",
+                .Some("its stored credentials are encrypted with that key, and cannot be read without it."),
+                .Some("put the key file back from wherever you keep a copy of it, and run this again."),
+            ) }
+        }
+        return .Kept { source: source.clone() }
+    }
+    if facts.own_made { return .Own { path: facts.own.clone() } }
+    if facts.named {
+        fail ic.Fail { said: ic.ui.explain(
+            "$slug was left as it is: its container was given an at-rest key that it no longer mounts.",
+            .Some("its stored credentials are encrypted with that key, and ic holds no copy of it: with a new one the sandbox could not read them, and would not start."),
+            .Some("run this again with $HOST_FILE_ENV=<that key file>."),
+        ) }
+    }
+    if facts.off || facts.compose { return .Off }
+    .Own { path: facts.own.clone() }
+}
+
+/// What a run knows of the container it replaces.
+pub struct Old {
+    /// Its [[KEY_MOUNT]] source, as docker names it.
+    mounted: Option<str>
+    /// Its whole env, NUL-framed.
+    env: Vec<u8>
+    /// Whether Docker Compose runs it.
+    compose: bool
+}
+
+/// This run's key for a sandbox ([[choose]]), from what the container it replaces carries (`old`, `.None` for a new
+/// one), the logins volume it mounts (`auth`), the operator's file (`given`) and [[SWITCH_ENV]].
+pub fn decide(slug: str, old: Option<Old>, auth: Option<str>, given: Option<str>) -> Source
+    needs { awslc.Native, ic.docker.Route, ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let own = own_key_in(ic.logfile.intentic_home(), slug, auth)
+    let facts = Facts { given: given.clone(), own_made: ic.files.exists(own), own: own.clone() }
+    let asked = std.sys.Env.var(SWITCH_ENV) ?? ""
+    let carried: Option<str> = .None
+    if old is .Some(before) {
+        carried = env_value(before.env, SWITCH_ENV)
+        facts.named = env_value(before.env, KEY_ENV) is .Some(_)
+        facts.compose = before.compose
+        facts.mounted = before.mounted.clone()
+        if before.mounted is .Some(source) && !facts.own_made {
+            facts.mounted_gone = source == own || ic.docker.bind_source(own) == .Some(source.clone())
+        }
+    }
+    facts.off = says_off(if asked.len() > 0 { .Some(asked) } else { carried })
+    let source = choose(slug, facts)?
+    // Overruled only by a key that exists already: one this sandbox was given, or the one its logins volume's siblings
+    // made.
+    if facts.off && source.is_on() {
+        ic.ui.Screen.note("$SWITCH_ENV=off does not apply to $slug: it has an at-rest key already, and its stored credentials may be encrypted with it.")
+    }
+    source
+}
+
+/// Makes ic's own key when this run's answer is a new one and `make` says it starts a container (a check starts none),
+/// and says so: losing it loses the stores, so a person is told where it is the moment it exists.
+pub fn prepare(source: Source, slug: str, auth: Option<str>, make: bool)
+    needs { awslc.Native, ic.docker.Cli, ic.ui.Screen, std.sys.Fs } fails { ic.Fail }
+{
+    let .Own { path } = source else { return }
+    if !make || !ensure(path)? { return }
+    let whose = if auth is .Some(volume) { "the logins volume $volume" } else { slug.clone() }
+    ic.ui.Screen.note("The credentials $whose stores are encrypted at rest from now on, with a key made for it: $path. Keep that file: without it they cannot be read.")
+    let .Some(volume) = auth else { return }
+    let others = siblings_without_key(volume, slug)
+    if others.len() == 1 {
+        let other = others[0].clone()
+        ic.ui.Screen.warn("$other also mounts $volume and has no key yet: it reads those credentials only once a recreate gives it this key (ic sandbox update $other, rollback or rebuild).")
+    } else if others.len() > 1 {
+        ic.ui.Screen.warn("${std.text.join(others, ", ")} also mount $volume and have no key yet: each reads those credentials only once a recreate gives it this key (ic sandbox update <slug>, rollback or rebuild).")
+    }
+}
+
+/// The other sandboxes mounting the logins volume `volume` with no key yet. They cannot read the stores once this one
+/// has encrypted them, until a recreate gives them the same key, which it does once that key exists ([[choose]]).
+priv fn siblings_without_key(volume: str, this: str) -> Vec<str> needs { ic.docker.Cli } {
+    let asked = ic.docker.try_capture(["ps", "-a", "--filter", "volume=$volume", "--format", "{{.Names}}"])
+    let names = [line.trim().clone() for line in (asked ?? "").lines()]
+    [slug.clone() for slug in ic.sandbox.slugs_of(names)
+        if slug != this && ic.docker.mount_source(ic.sandbox.container_of(slug), KEY_MOUNT) is .None]
+}
+
+/// The env a recreate replays with the previous key named where the daemon reads it.
+pub fn with_previous_key_env(env: [u8]) -> Vec<u8> { with_env(env, PREVIOUS_KEY_ENV, PREVIOUS_KEY_MOUNT) }
+
+/// The env a recreate replays, naming the key it mounts: a container that had none, or that was made through an image
+/// whose contract did not replay the name, carries none.
+pub fn with_key_env(env: [u8]) -> Vec<u8> { with_env(env, KEY_ENV, KEY_MOUNT) }
+
+priv fn with_env(env: [u8], name: str, value: str) -> Vec<u8> {
+    let named = env.to_vec()
+    if env_value(env, name) is .Some(_) { return named }
+    if env.len() > 0 && env[env.len() - 1] != 0 { named.push(0) }
+    named.append_move(ic.util.nul_frame([(name.clone(), value.clone())]))
+    named
+}
+
+/// What ic adds to a run line beside the contract's for this answer: the opt-out, so the container carries it to every
+/// later recreate. It rides there for HOST_ENV's reason: the contract replays only the names it lists, and the images
+/// already published do not list it.
+pub fn stamp(source: Source) -> Vec<str> { if source is .Off { ["-e", "$SWITCH_ENV=off"] } else { [] } }
+
+/// Whether a run line passes the daemon its key: an image from before encryption at rest replays no [[KEY_ENV]], so the
+/// daemon it starts reads nothing a newer one encrypted.
+pub fn passes_key(argv: [str]) -> bool { argv.any({ arg => arg.starts_with("$KEY_ENV=") }) }

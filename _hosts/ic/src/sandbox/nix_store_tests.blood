@@ -1,0 +1,11 @@
+namespace ic.sandbox.nix_store
+
+test "each sandbox mounts a store of its own at nix" {
+    assert mount("sandbox-abc") == "intentic-nix-sandbox-abc:/nix"
+    assert mount("sandbox-abc") != mount("sandbox-def")
+}
+
+test "the swap storage check does not hold the store" {
+    // Rebuilt from the workspace's declaration, it may come or go with an image without refusing the swap.
+    assert !ic.sandbox.storage.DATA_DESTINATIONS.any({ held => held == MOUNT })
+}

@@ -19,7 +19,7 @@ import { answerPreview, type PreviewDeps } from "../../panels/preview-routes.js"
 
 // The owner's guard on previews, the daemon's half: who gets a pass, how it is signed, what netd is told, and the two
 // requests netd hands back for it (the exchange, and a navigation with no pass). netd's half, checking a pass on every
-// request, is _sandbox/netd's (guard.rs, tests/routes.rs).
+// request, is _sandbox/netd's (guard.blood, tests/routes_tests.blood).
 
 const panel = `preview-web-${TEST_SANDBOX_ID}.${TEST_ZONE}`;
 const port = `port-s4lt-${TEST_SANDBOX_ID}.${TEST_ZONE}`;
@@ -27,7 +27,7 @@ const outbox = `public-s4lt-${TEST_SANDBOX_ID}.${TEST_ZONE}`;
 
 describe("a pass", () => {
     test("is signed as netd checks it, the same vector its own test holds", () => {
-        // _sandbox/netd/crates/netd/src/guard.rs `the_signature_is_unpadded_base64url_hmac_sha256`.
+        // _sandbox/netd/crates/netd/src/guard.blood `the_signature_is_unpadded_base64url_hmac_sha256`.
         expect(signPass("the-key", 1_800_000_600)).toBe("v1.1800000600.zbHcT57NxCUGoNelaFg8Dixw68sRHEsWoNaSeobR2AI");
     });
 

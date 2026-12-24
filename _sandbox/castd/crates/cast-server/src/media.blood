@@ -1,0 +1,662 @@
+/// Viewers' media sockets: `GET /system/browser-media/<session>?token=…` upgraded to a WebSocket that speaks browser-wire's
+/// media protocol. JSON text both ways (`BrowserMediaClientMessage` in, `BrowserMediaServerMessage` out), and binary video
+/// and audio out, each behind the 16-byte header. A message that cannot be read is ignored, never an error: the socket and
+/// the program outlive any viewer's mistake.
+///
+/// A viewer may offer a peer connection on its socket. Once that is open the stream moves onto it, and back to the socket
+/// when it fails; the socket stays open all the while, for signalling and as the way back.
+///
+/// [[Viewers]] keeps them all, on whatever streams the program's loop has: castd's Unix socket, or a stream inside a
+/// connection it dialled itself. The program gives a viewer's stream to [[Viewers.open]] with what its token allows, passes
+/// on every event about it ([[Viewers.on]]), calls [[Viewers.look]] when the hub wakes the loop, and [[Viewers.settle]] once
+/// it is through with a batch of events.
+namespace cast.media
+
+const MS: u64 = 1_000_000
+
+/// How often a viewer is pinged for the round trip; every other time it hears `stats` too.
+const PING_EVERY: u64 = 500 * MS
+
+/// Least time between two keyframes a track's lost pictures bring.
+const LOST_EVERY: u64 = 500 * MS
+
+/// A media socket's largest message from a viewer: a clipboard image (15 MiB of PNG) in base64.
+pub const MESSAGE_MAX: u64 = 24 << 20
+
+/// What a viewer's stream holds each way beside the message at hand. Small: what has to wait waits here, where a newer
+/// pointer takes an older one's place and a viewer that is let go takes nothing with it.
+const STREAM_BYTES: u64 = 16384
+
+/// What may wait for a viewer that does not read. The hub stops sending pictures to one that stops acknowledging them long
+/// before this; one that acknowledges what it never read, or asks and asks without reading, is let go here.
+const WAITING_MAX: u64 = 128 << 20
+
+/// How a viewer reaches the program, as its upgrade said: on this computer's loopback (netd's header), and whether it draws
+/// `clip`ped frames and `lossless` copies, and `clips` frames and `packed` copies too (its query).
+@derive(Copy, Eq, Show)
+pub struct Reach {
+    pub local: bool = false
+    pub lossless: bool = false
+    pub packed: bool = false
+}
+
+/// What an upgrade's query asks for; `local` is not the query's to say.
+pub fn Reach.asked(local: bool, query: cast.server.Query) -> Reach {
+    Reach {
+        local,
+        lossless: query.is_on(browser_wire.MEDIA_LOSSLESS_QUERY),
+        packed: query.is_on(browser_wire.MEDIA_PACKED_QUERY),
+    }
+}
+
+/// Whether netd marked this upgrade as one from the sandbox's loopback port. It strips the header from everything else.
+pub fn is_local(request: reactor.http1.Request) -> bool {
+    request.headers.get(browser_wire.MEDIA_LISTENER_HEADER) is .Some(from) && from.eq(browser_wire.MEDIA_LOOPBACK)
+}
+
+/// The screen viewers watch and drive, shared with the tasks that serve it.
+pub struct Scene {
+    pub hub: cast.hub.Hub
+    pub input: cast.input.Input
+    /// False where nothing runs `input` (the display takes no input): viewers then only watch, though what they press still
+    /// counts as input.
+    pub takes_input: bool
+}
+
+pub fn Scene.release(move s: Scene) {
+    let Scene { hub, input, .. } = move s
+    input.release()
+    hub.release()
+}
+
+fn Scene.send(s: Scene, move event: cast.input.InputEvent) { if s.takes_input { s.input.send(move event) } }
+
+/// What a viewer has beside its socket.
+@derive(Copy, Eq)
+priv enum Side {
+    None
+    /// It was answered, and its channels are not open yet.
+    Offered { peer: u64 }
+    /// The stream is on it, its pictures on the video track when `track`.
+    Carrying { peer: u64, track: bool }
+}
+
+/// A message its socket had no room for.
+priv struct Waiting { kind: reactor.ws.Kind, is_media: bool, bytes: std.bytes.Bytes }
+
+priv linear struct Viewer {
+    stream: reactor.Stream
+    /// Its name in the hub, and in the log.
+    id: u64
+    read_only: bool
+    /// Its input is not let through for now ([[Viewers.hold]]).
+    is_held: bool
+    /// What the hub sends it.
+    queue: std.sync.Channel<cast.message.Out>
+    waiting: std.VecDeque<Waiting>
+    waiting_bytes: u64
+    /// Where the pointer is, when its socket had no room to say so: only the last place matters.
+    pointer: Option<str>
+    /// When it was last sent a `hello`: its headers' times count from then.
+    epoch: u64
+    side: Side
+    tick_at: u64
+}
+
+pub linear struct Viewers {
+    priv all: Vec<Viewer>
+    priv port: Vec<cast.server.Port>
+    priv scratch: std.bytes.Bytes
+}
+
+/// A token a viewer sent on its open socket, for the program to judge. One that holds, for the access the viewer has, makes
+/// its socket live until the new expiry: `cast.hub.Hub.refreshed`.
+@derive(Eq, Show)
+pub struct Fresh {
+    pub viewer: u64
+    pub read_only: bool
+    pub token: str
+}
+
+/// Viewers with no peer connections, until [[Viewers.take_peers]].
+pub fn Viewers.new() -> Viewers {
+    Viewers { all: Vec.new_linear<Viewer>(), port: Vec.new_linear<cast.server.Port>(), scratch: std.bytes.Bytes.new() }
+}
+
+/// Takes viewers' offers on this port from now on. The hub's `Setup.rtc` says whether `hello` invites them.
+pub fn Viewers.take_peers(mut v: Viewers, move port: cast.server.Port) { v.port.push_linear(move port) }
+
+/// Whether the port still asks STUN servers how it is reached from outside: a peer connection answered now goes without that.
+pub fn Viewers.is_gathering(v: Viewers) -> bool { !v.port.is_empty_linear() && v.port[0].host.is_gathering() }
+
+/// Where viewers reach the port, as far as is known. None when there is no port, or nobody could reach it.
+pub fn Viewers.reached_at(v: Viewers) -> Option<cast.rtc.Gathered> {
+    if v.port.is_empty_linear() || !v.port[0].is_offered() { .None } else { .Some(v.port[0].gathered()) }
+}
+
+/// Lets every viewer go, without a word, and the port with them.
+pub fn Viewers.close<T: Copy + std.Storable, M: std.Portable>(move v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene)
+    needs { cast.server.Serving } {
+    let held: Viewers = move v
+    held.let_go(mut l, scene)
+    held.free(mut l)
+}
+
+/// Lets every viewer go, without a word: the first half of [[Viewers.close]], for a scene that is only lent.
+pub fn Viewers.let_go<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene)
+    needs { cast.server.Serving } {
+    while !v.all.is_empty_linear() {
+        let stream: reactor.Stream = v.all[v.all.len_linear() - 1].stream
+        v.leave(scene, stream)
+        l.reset(stream)
+    }
+}
+
+/// Closes the port. No viewer is left ([[Viewers.let_go]]).
+pub fn Viewers.free<T: Copy + std.Storable, M: std.Portable>(move v: Viewers, mut l: reactor.Loop<T, M>) needs { cast.server.Serving } {
+    let Viewers { all, port, .. } = move v
+    Vec.drain_with(move all) { move one => one.drop() }
+    for p in move port { p.close(mut l) }
+}
+
+priv fn Viewer.drop(move one: Viewer) {
+    let Viewer { queue, .. } = move one
+    queue.close_drain({ move m => m.drop() })
+}
+
+pub fn Viewers.len(v: Viewers) -> u64 { v.all.len_linear() }
+
+/// Whether this stream is a viewer's.
+pub fn Viewers.has(v: Viewers, stream: reactor.Stream) -> bool { v.find(stream) is .Some }
+
+priv fn Viewers.find(v: Viewers, stream: reactor.Stream) -> Option<u64> {
+    for i in 0..v.all.len_linear() { if v.all[i].stream == stream { return .Some(i) } }
+    .None
+}
+
+priv fn Viewers.find_peer(v: Viewers, peer: u64) -> Option<u64> {
+    for i in 0..v.all.len_linear() {
+        match v.all[i].side {
+            .Offered { peer: its } | .Carrying { peer: its, .. } => if its == peer { return .Some(i) },
+            .None => {},
+        }
+    }
+    .None
+}
+
+/// Whether a viewer's input (keys, pointer, scroll, clipboard, a resize) is kept from the screen: its switch was turned off,
+/// or somebody at the screen took over. It goes on watching. What it holds down is let go.
+pub fn Viewers.hold(mut v: Viewers, scene: Scene, viewer: u64, is_held: bool) {
+    for i in 0..v.all.len_linear() {
+        if v.all[i].id != viewer || v.all[i].is_held == is_held { continue }
+        v.all[i].is_held = is_held
+        if is_held { scene.send(.ReleaseAll { client: viewer }) }
+    }
+}
+
+/// Makes the request on `stream` a viewer of `scene`'s hub, for a token that was checked and expires at `token_exp` (ms since
+/// 1970). Its name in the hub, or None when the request was for no WebSocket, which it was answered.
+pub fn Viewers.open<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, stream: reactor.Stream, request: reactor.http1.Request,
+    read_only: bool, token_exp: u64, reach: Reach,
+) -> Option<u64> needs { cast.server.Serving } {
+    if !l.accept_websocket(stream, request, .None, reactor.ws.Options { message_bytes: MESSAGE_MAX }) { return .None }
+    .Some(v.seat(mut l, scene, stream, read_only, token_exp, reach))
+}
+
+/// The same for a stream that is a WebSocket already, taking messages of [[MESSAGE_MAX]] bytes: a program whose screen takes
+/// a while to open answers the upgrade first. Its name in the hub.
+pub fn Viewers.seat<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, stream: reactor.Stream, read_only: bool, token_exp: u64, reach: Reach,
+) -> u64 needs { cast.server.Serving } {
+    l.resize(stream, STREAM_BYTES)
+    let queue: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+    let id: u64 = scene.hub.join(cast.viewer.Joining {
+        read_only, internal: false, local: reach.local, lossless: reach.lossless, packed: reach.packed,
+    }, queue)
+    let way: str = if reach.local && reach.lossless {
+        " on this computer, exact pictures"
+    } else if reach.local {
+        " on this computer"
+    } else if reach.packed {
+        ", exact pictures as its link allows"
+    } else {
+        ""
+    }
+    std.Log.info("viewer $id connected${if read_only { " (read-only)" } else { "" }}$way")
+    let now: u64 = l.now()
+    v.all.push_linear(Viewer {
+        stream, id, read_only, is_held: false, queue: move queue, waiting: std.VecDeque.new(), waiting_bytes: 0, pointer: .None,
+        epoch: now, side: .None, tick_at: now,
+    })
+    scene.hub.watch(id, token_exp)
+    id
+}
+
+/// Takes one event about a viewer's stream or the peer port. A token the viewer sent comes back for the program to judge.
+pub fn Viewers.on<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, move event: reactor.Event<T, M>,
+) -> Option<Fresh> needs { cast.server.Serving } {
+    match move event {
+        .Message { stream, kind, bytes, .. } => {
+            let .Some(i) = v.find(stream) else { return .None }
+            if kind is .Binary { return .None }
+            let read: std.Result<browser_wire.BrowserMediaClientMessage, jsonx.Bad> = try jsonx.decode<browser_wire.BrowserMediaClientMessage>(bytes)
+            match move read {
+                .Ok(m) => v.hear(mut l, scene, i, move m),
+                .Err(e) => {
+                    std.Log.debug("viewer ${v.all[i].id}: ignoring a message castd cannot read: ${e.reason()} at byte ${e.at}")
+                    .None
+                },
+            }
+        },
+        .Ponged { stream, payload, .. } => {
+            if v.find(stream) is .Some(i) && payload.len() == 8 { scene.hub.ponged(v.all[i].id, std.bytes.load_u64_be(payload, 0)) }
+            .None
+        },
+        .Writable { stream, .. } => {
+            if v.find(stream) is .Some(i) { v.pump(mut l, scene, i) }
+            .None
+        },
+        .Farewell { stream, .. } | .Closed { stream, .. } => {
+            v.leave(scene, stream)
+            .None
+        },
+        .Ready { readable, .. } => {
+            if readable && !v.port.is_empty_linear() { v.port[0].read(l.now()) }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+/// A viewer is gone: what it held down is let go, and the hub forgets it.
+priv fn Viewers.leave(mut v: Viewers, scene: Scene, stream: reactor.Stream) needs { cast.server.Serving } {
+    let .Some(i) = v.find(stream) else { return }
+    let .Some(gone) = v.all.try_remove(i) else { return }
+    scene.send(.ReleaseAll { client: gone.id })
+    scene.hub.leave(gone.id)
+    std.Log.info("viewer ${gone.id} disconnected")
+    match gone.side {
+        .Offered { peer } | .Carrying { peer, .. } => if !v.port.is_empty_linear() { v.port[0].host.drop(peer) },
+        .None => {},
+    }
+    gone.drop()
+}
+
+// What the hub sends.
+
+/// Sends every viewer what the hub has for it: the hub's waker brought the loop here.
+pub fn Viewers.look<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene)
+    needs { cast.server.Serving } {
+    let i: u64 = 0
+    while i < v.all.len_linear() {
+        // One that is let go gives its place to another.
+        if v.empty(mut l, scene, i) { i += 1 }
+    }
+}
+
+/// Takes everything out of a viewer's queue. False when the viewer is no more.
+priv fn Viewers.empty<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, i: u64) -> bool
+    needs { cast.server.Serving } {
+    let stream: reactor.Stream = v.all[i].stream
+    loop {
+        let next: std.Result<cast.message.Out, std.sync.TryRecvError> = v.all[i].queue.try_recv()
+        let .Ok(m) = move next else { break }
+        if m is .Close { code, reason } {
+            // Nothing it says counts any more, and what waited for it is of no use to it: it hears why, now.
+            std.Log.info("viewer ${v.all[i].id}: ending its socket ($code: $reason)")
+            l.close_with(stream, code, reason)
+            m.drop()
+            v.leave(scene, stream)
+            return false
+        }
+        v.give(mut l, scene, i, m)
+        m.drop()
+        if v.all[i].waiting_bytes > WAITING_MAX {
+            std.Log.warn("viewer ${v.all[i].id}: does not read what it is sent (${v.all[i].waiting_bytes >> 20} MiB waiting): ending its socket")
+            l.reset(stream)
+            v.leave(scene, stream)
+            return false
+        }
+    }
+    if v.all[i].pointer is .Some(_) { v.pump(mut l, scene, i) }
+    true
+}
+
+/// Hands one message to whatever carries this viewer's stream.
+priv fn Viewers.give<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, i: u64, m: cast.message.Out)
+    needs { cast.server.Serving } {
+    if m is .Hello { .. } { v.all[i].epoch = l.now() }
+    if v.all[i].side is .Carrying { peer, track } && v.give_peer(mut l, i, peer, track, m) {
+        if m.is_media() { scene.hub.taken(v.all[i].id) }
+        if track { v.tell_link(scene, i, peer, l.now()) }
+        return
+    }
+    match m {
+        // Pings go before anything that waits: they time the way, not the queue. One that finds no room is left out.
+        .Ping { at } => {
+            let told: std.bytes.Bytes = std.bytes.Bytes.with_capacity(8)
+            told.push_u64_be(at)
+            l.ping(v.all[i].stream, told)
+        },
+        .Pointer { json } => v.all[i].pointer = .Some(json.clone()),
+        .Text { json } | .Hello { json } => v.say(mut l, i, json),
+        // Its track closed since: the stream starts over on the socket.
+        .Uncovered { .. } | .Close { .. } => {},
+        .Media { .. } | .Lossless { .. } | .Packed { .. } => {
+            v.scratch.clear()
+            let _ = m.push(v.all[i].epoch, mut v.scratch)
+            if v.all[i].waiting.is_empty() && l.send(v.all[i].stream, .Binary, v.scratch) {
+                scene.hub.taken(v.all[i].id)
+                return
+            }
+            v.all[i].waiting_bytes += v.scratch.len()
+            let bytes: std.bytes.Bytes = v.scratch.clone()
+            v.all[i].waiting.push_back(Waiting { kind: .Binary, is_media: true, bytes: move bytes })
+        },
+    }
+}
+
+/// Says something on a viewer's socket, after what waits for it.
+priv fn Viewers.say<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, mut l: reactor.Loop<T, M>, i: u64, json: str) {
+    if v.all[i].waiting.is_empty() && l.send(v.all[i].stream, .Text, json) { return }
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.with_capacity(json.len())
+    bytes.push_str(json)
+    v.all[i].waiting_bytes += json.len()
+    v.all[i].waiting.push_back(Waiting { kind: .Text, is_media: false, bytes: move bytes })
+}
+
+/// Sends what waits for a viewer's socket for as long as there is room; `Writable` brings the loop back here.
+priv fn Viewers.pump<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, i: u64) {
+    while v.all[i].waiting.front() is .Some(next) {
+        if !l.send(v.all[i].stream, next.kind, next.bytes) { return }
+        let is_media: bool = next.is_media
+        v.all[i].waiting_bytes -= next.bytes.len()
+        let _ = v.all[i].waiting.pop_front()
+        if is_media { scene.hub.taken(v.all[i].id) }
+    }
+    if v.all[i].pointer is .Some(json) && l.send(v.all[i].stream, .Text, json) { v.all[i].pointer = .None }
+}
+
+// The peer connection.
+
+/// Hands a message to the peer that carries the stream. False for what stays on the socket: pings, which keep it open, and a
+/// JSON message longer than a channel's may be (a copied image), which nothing orders against the pictures.
+priv fn Viewers.give_peer<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, i: u64, peer: u64, track: bool, m: cast.message.Out,
+) -> bool needs { cast.server.Serving } {
+    let epoch: u64 = v.all[i].epoch
+    let to_peer: cast.rtc.ToPeer = match m {
+        .Ping { .. } | .Close { .. } => return false,
+        .Text { json } => {
+            if json.len() > browser_wire.RTC_MESSAGE_MAX { return false }
+            .Text { text: json.clone() }
+        },
+        .Hello { json } => .Text { text: json.clone() },
+        .Pointer { json } => .Pointer { text: json.clone() },
+        // One rectangle is how a viewer on this computer's socket is sent its frames, queued as the stream moved here: the
+        // restart that moved it starts the picture over from a keyframe anyway.
+        .Media { media, clip } => {
+            let whole: bool = track || clip is .One { .. }
+            media.with({ f =>
+                if f.header.kind == browser_wire.MEDIA_AUDIO {
+                    .Audio { packet: encoded(f, epoch, clip) }
+                } else if track {
+                    let unit: std.bytes.Bytes = std.bytes.Bytes.with_capacity(f.payload.len())
+                    unit.push_bytes(f.payload)
+                    .Frame { unit: move unit, captured: f.captured, key: (f.header.flags & browser_wire.MEDIA_KEY) != 0 }
+                } else {
+                    .Video { message: encoded(f, epoch, if whole { .Whole } else { clip.clone() }) }
+                }
+            })
+        },
+        // In order with the frames, as the socket carries them; and beside a track, what each frame there uncovers.
+        .Packed { .. } => {
+            let message: std.bytes.Bytes = std.bytes.Bytes.new()
+            let _ = m.push(epoch, mut message)
+            .Video { message: move message }
+        },
+        .Uncovered { .. } => {
+            if !track { return true }
+            let message: std.bytes.Bytes = std.bytes.Bytes.new()
+            let _ = m.push(epoch, mut message)
+            .Video { message: move message }
+        },
+        // Raw copies are for this computer's own socket.
+        .Lossless { .. } => return true,
+    }
+    // A peer that has ended drops what it is handed until its end is heard of and the stream moves back.
+    let _ = v.port[0].host.send(peer, move to_peer, l.now())
+    true
+}
+
+priv fn encoded(f: cast.message.Media, epoch: u64, clip: cast.message.Clip) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(f.payload.len() + 32)
+    f.push(epoch, clip, mut out)
+    out
+}
+
+/// What the track under a viewer's pictures says of its link, for the hub.
+priv fn Viewers.link(mut v: Viewers, peer: u64, now: u64) -> Option<cast.viewer.TrackFeedback> {
+    let .Some(queue_ms) = v.port[0].host.queue_ms(peer, now) else { return .None }
+    let .Some(link) = v.port[0].host.link(peer) else { return .None }
+    .Some(cast.viewer.TrackFeedback {
+        estimate_kbps: link.estimate_kbps, media_kbps: link.media_kbps, queue_ms, copies: link.copies, loss: link.loss,
+    })
+}
+
+priv fn Viewers.tell_link(mut v: Viewers, scene: Scene, i: u64, peer: u64, now: u64) needs { std.sys.Clock } {
+    if v.link(peer, now) is .Some(feedback) { scene.hub.track_feedback(v.all[i].id, feedback) }
+}
+
+/// The stream moves onto the peer: a fresh `hello` there goes ahead of everything, and a keyframe follows it. The viewer
+/// believes pictures only from the carrier of the `hello` it heard last.
+priv fn Viewers.move_to_peer<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, i: u64, peer: u64, track: bool,
+) needs { cast.server.Serving } {
+    let id: u64 = v.all[i].id
+    let now: u64 = l.now()
+    let feedback: Option<cast.viewer.TrackFeedback> = if track { v.link(peer, now) } else { .None }
+    let on_track: bool = feedback is .Some(_)
+    let .Some(hello) = scene.hub.carry(id, true, feedback) else { return }
+    std.Log.info("viewer $id: the stream moves onto its peer connection${if on_track { ", its pictures onto the video track" } else { "" }}")
+    v.shed(scene, i)
+    v.all[i].side = .Carrying { peer, track: on_track }
+    v.all[i].epoch = now
+    let _ = v.port[0].host.send(peer, .Text { text: hello }, now)
+}
+
+/// The stream is the socket's again, which hears why, then a `hello`, then the pictures from a keyframe.
+priv fn Viewers.move_to_socket<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, i: u64, why: str,
+) needs { cast.server.Serving } {
+    let id: u64 = v.all[i].id
+    std.Log.info("viewer $id: the stream is back on its socket ($why)")
+    v.all[i].side = .None
+    v.all[i].epoch = l.now()
+    v.say(mut l, i, jsonx.encode(browser_wire.BrowserMediaServerMessage.RtcClosed { reason: why.clone() }))
+    if scene.hub.carry(id, false, .None) is .Some(hello) { v.say(mut l, i, hello) }
+}
+
+/// Drops the pictures that wait for a socket the stream leaves: the viewer starts over from a keyframe.
+priv fn Viewers.shed(mut v: Viewers, scene: Scene, i: u64) {
+    let kept: std.VecDeque<Waiting> = std.VecDeque.new()
+    while v.all[i].waiting.pop_front() is .Some(next) {
+        if next.is_media {
+            v.all[i].waiting_bytes -= next.bytes.len()
+            scene.hub.taken(v.all[i].id)
+        } else {
+            kept.push_back(move next)
+        }
+    }
+    v.all[i].waiting = move kept
+}
+
+/// Tells the viewer its offer was not taken; the stream never left the socket.
+priv fn Viewers.refuse<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, mut l: reactor.Loop<T, M>, i: u64, why: str) needs { std.Log } {
+    std.Log.info("viewer ${v.all[i].id}: no peer connection: $why")
+    v.say(mut l, i, jsonx.encode(browser_wire.BrowserMediaServerMessage.RtcClosed { reason: why.clone() }))
+}
+
+/// Lets go of a viewer's peer. Only a stream that had left the socket comes back with a `hello`; an offer that never opened
+/// changes nothing.
+priv fn Viewers.drop_peer<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, i: u64, why: str,
+) needs { cast.server.Serving } {
+    match v.all[i].side {
+        .None => {},
+        .Offered { peer } => {
+            v.port[0].host.drop(peer)
+            v.all[i].side = .None
+        },
+        .Carrying { peer, .. } => {
+            v.port[0].host.drop(peer)
+            v.move_to_socket(mut l, scene, i, why)
+        },
+    }
+}
+
+/// Takes a viewer's offer of a peer connection, in place of any it had: the viewer made a new one.
+priv fn Viewers.offer<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, i: u64, sdp: str)
+    needs { cast.server.Serving } {
+    v.drop_peer(mut l, scene, i, "the viewer offered another peer connection")
+    if v.port.is_empty_linear() {
+        v.refuse(mut l, i, cast.rtc.NO_PORT)
+        return
+    }
+    let answered: std.Result<cast.rtc.Accepted, cast.rtc.Refused> = try v.port[0].host.accept(sdp, pictures(scene.hub), l.now())
+    match move answered {
+        .Ok(accepted) => {
+            std.Log.info("viewer ${v.all[i].id}: answering its peer connection")
+            v.all[i].side = .Offered { peer: accepted.peer }
+            v.say(mut l, i, jsonx.encode(browser_wire.BrowserMediaServerMessage.RtcAnswer { sdp: accepted.answer }))
+        },
+        .Err(refused) => v.refuse(mut l, i, refused.why),
+    }
+}
+
+/// What the pictures are, for an offer that asks for them on a video track: a track carries one H.264 stream, so a picture cut
+/// into stripes stays on `media`; the stream's profile picks the payload type; the track's congestion control starts at the
+/// bitrate aimed for now and probes up to its ceiling.
+priv fn pictures(hub: cast.hub.Hub) -> cast.rtc.Pictures {
+    let p: cast.hub.Picture = hub.picture()
+    cast.rtc.Pictures {
+        trackable: p.stripes <= 1, profile: profile_of(p.codec), start_kbps: p.target_kbps, max_kbps: p.ceiling_kbps,
+    }
+}
+
+/// The `profile_idc` in a codec string (`avc1.64001f`).
+fn profile_of(codec: str) -> Option<u8> {
+    if !codec.starts_with("avc1.") || codec.len() < 7 { return .None }
+    let digits: [u8] = codec[5..7]
+    let profile: u8 = 0
+    for digit in digits { profile = (profile << 4) | hex(digit)? }
+    .Some(profile)
+}
+
+priv fn hex(digit: u8) -> Option<u8> {
+    if digit >= '0' && digit <= '9' { return .Some(digit - '0') }
+    let lower: u8 = digit | 0x20
+    if lower >= 'a' && lower <= 'f' { .Some(lower - 'a' + 10) } else { .None }
+}
+
+/// Acts on what the peers said.
+priv fn Viewers.hear_peers<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, mut fresh: Vec<Fresh>,
+) needs { cast.server.Serving } {
+    while v.port[0].host.poll() is .Some((peer, event)) {
+        let .Some(i) = v.find_peer(peer) else {
+            v.port[0].host.drop(peer)
+            continue
+        }
+        let carrying: bool = v.all[i].side is .Carrying { .. }
+        let id: u64 = v.all[i].id
+        match event {
+            .Open { has_track } => if !carrying { v.move_to_peer(mut l, scene, i, peer, has_track) },
+            // As the channel's `keyframe` asks, but not again while the last keyframe may still be on its way: a decoder waiting
+            // for one asks every few hundred milliseconds.
+            .Keyframe => if carrying { scene.hub.lost_picture(id, LOST_EVERY) },
+            // While a track carries the pictures nothing acknowledges them: the track's own round trip is the viewer's.
+            .RoundTrip { ms } => if carrying { scene.hub.peer_trip(id, ms) },
+            .Input { text } => {
+                let read: std.Result<browser_wire.BrowserMediaClientMessage, jsonx.Bad> = try jsonx.decode<browser_wire.BrowserMediaClientMessage>(text)
+                match move read {
+                    // Signalling belongs on the socket; here it is ignored.
+                    .Ok(m) => if !is_signal(m) && v.act(scene, i, move m) is .Some(token) { fresh.push(move token) },
+                    .Err(e) => std.Log.debug("viewer $id: ignoring a peer message castd cannot read: ${e.reason()} at byte ${e.at}"),
+                }
+            },
+            .Closed { why } => {
+                // What the peer still has to send tells the viewer's own end.
+                v.port[0].flush(mut l, l.now())
+                v.port[0].host.drop(peer)
+                if carrying {
+                    v.move_to_socket(mut l, scene, i, why)
+                } else {
+                    v.all[i].side = .None
+                    v.refuse(mut l, i, why)
+                }
+            },
+        }
+    }
+}
+
+priv fn is_signal(m: browser_wire.BrowserMediaClientMessage) -> bool {
+    m is .RtcOffer { .. } || m is .RtcCandidate { .. } || m is .RtcClose
+}
+
+/// Takes one message from a viewer's socket.
+priv fn Viewers.hear<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, i: u64, move m: browser_wire.BrowserMediaClientMessage,
+) -> Option<Fresh> needs { cast.server.Serving } {
+    match m {
+        .RtcOffer { sdp } => v.offer(mut l, scene, i, sdp),
+        // ICE-lite learns the viewer's address from its checks and ignores these; full ICE takes them, up to the moment the
+        // peer opens, after which the pair it found is the one used.
+        .RtcCandidate { candidate, .. } => if v.all[i].side is .Offered { peer } {
+            let _ = v.port[0].host.send(peer, .Candidate { line: candidate.clone() }, l.now())
+        },
+        .RtcClose => v.drop_peer(mut l, scene, i, "the viewer closed its peer connection"),
+        _ => return v.act(scene, i, move m),
+    }
+    .None
+}
+
+/// Acts on one message about the window.
+priv fn Viewers.act(v: Viewers, scene: Scene, i: u64, move m: browser_wire.BrowserMediaClientMessage) -> Option<Fresh>
+    needs { cast.server.Serving } {
+    let id: u64 = v.all[i].id
+    let read_only: bool = v.all[i].read_only
+    if (read_only || v.all[i].is_held) && !is_watching(m) { return .None }
+    let .Some(token) = act(scene, id, move m) else { return .None }
+    .Some(Fresh { viewer: id, read_only, token })
+}
+
+// The clock.
+
+/// Does what has come due, passes on what the peers have to say, and says when it wants to be called again, on the loop's
+/// clock: after every batch of events, and when that time comes. Tokens viewers sent over their peers come back in `fresh`.
+pub fn Viewers.settle<T: Copy + std.Storable, M: std.Portable>(
+    mut v: Viewers, mut l: reactor.Loop<T, M>, scene: Scene, mut fresh: Vec<Fresh>,
+) -> Option<u64> needs { cast.server.Serving } {
+    let now: u64 = l.now()
+    let next: u64 = std.u64.MAX
+    let wall_ms: u64 = cast.server.now_ms()
+    for i in 0..v.all.len_linear() {
+        if v.all[i].tick_at <= now {
+            scene.hub.tick(v.all[i].id, wall_ms)
+            // A program that slept does not make up for the pings it missed.
+            v.all[i].tick_at = std.num.max(v.all[i].tick_at + PING_EVERY, now)
+        }
+        next = std.num.min(next, v.all[i].tick_at)
+    }
+    if !v.port.is_empty_linear() {
+        v.port[0].host.expire(now)
+        v.hear_peers(mut l, scene, mut fresh)
+        v.port[0].flush(mut l, now)
+        v.port[0].log()
+        if v.port[0].host.next_timeout(now) is .Some(at) { next = std.num.min(next, at) }
+    }
+    if next == std.u64.MAX { .None } else { .Some(next) }
+}

@@ -1,0 +1,260 @@
+namespace reactor
+
+/// A certificate for `localhost` and the two configurations that agree on it.
+linear struct Trust { server: awslc.tls.Config, client: awslc.tls.Config }
+
+fn Trust.make(alpn: Vec<str>) -> Trust needs { awslc.Native, awslc.tls.Native } fails { awslc.Refused, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let issued = awslc.self_signed(["localhost"], awslc.IssueOptions {})?
+    let slot: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+    defer slot.release()
+    slot.replace(issued.certificate_pem, issued.key_pem)?
+    let client: awslc.tls.Config = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: alpn.clone(), bundled_roots: false, extra_roots: [std.bytes.of_str(issued.certificate_pem)] })?
+    let server: awslc.tls.Config = try { awslc.tls.Config.server(slot, awslc.tls.ServerOptions { alpn: alpn.clone() })? } catch {
+        refused => {
+            client.release()
+            fail refused
+        },
+    }
+    Trust { server: move server, client: move client }
+}
+
+fn Trust.drop(move t: Trust) needs { awslc.tls.Native } {
+    let Trust { server, client } = move t
+    server.release()
+    client.release()
+}
+
+test "HTTP over TLS, with what both ends agreed on, up to a tidy end" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } {
+        let trust: Trust = Trust.make(["http/1.1"])?
+        defer trust.drop()
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        l.serve_tls(server, trust.server)
+        l.speak_tls(client, trust.client, "localhost")?
+        // Put on top and asked before the handshake has begun.
+        l.serve_http(server, http1.ServerOptions {})
+        l.speak_http(client, http1.Limits {})
+        let request: http1.Request = http1.Request.new("POST", "/")
+        request.body = .Sized { bytes: 500_000 }
+        assert l.ask(client, request)
+        let body: Vec<u8> = Vec.filled(500_000, 7u8)
+        let events: Vec<Event<Who, u64>> = []
+        let written: u64 = 0
+        let received: u64 = 0
+        let secured: u64 = 0
+        let closed: bool = false
+        while !closed {
+            written += l.write(client, body[written..])
+            if written == body.len() { l.finish(client) }
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in std.mem.take(mut events) {
+                match move event {
+                    .Secured { stream, .. } => {
+                        assert l.alpn(stream) == .Some("http/1.1")
+                        if stream == server { assert l.server_name(stream) == .Some("localhost") }
+                        secured += 1
+                    },
+                    .Request { stream, .. } => {
+                        assert l.respond(stream, http1.Response.new(200))
+                        l.pipe(stream, stream, .Shared)
+                    },
+                    .Readable { who: .Client, stream } => {
+                        let there: u64 = l.input(stream).len()
+                        received += there
+                        l.skip(stream, there)
+                    },
+                    .Exchanged { who: .Client, .. } => l.close(client),
+                    .Closed { who: .Server, cause, .. } => {
+                        assert cause == .None
+                        closed = true
+                    },
+                    _ => (),
+                }
+            }
+        }
+        assert secured == 2
+        assert received == body.len()
+    }
+}
+
+test "a client that does not trust the server says why, and the server hears of it" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } {
+        let trust: Trust = Trust.make([])?
+        defer trust.drop()
+        let other: Trust = Trust.make([])?
+        defer other.drop()
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        l.serve_tls(server, trust.server)
+        l.speak_tls(client, other.client, "localhost")?
+        let events: Vec<Event<Who, u64>> = []
+        let told: Vec<str> = []
+        let closed: u64 = 0
+        while closed < 2 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                match event {
+                    .Refused { who, error, .. } => told.push("$who ${error.message()}"),
+                    .Closed { cause, .. } => {
+                        assert cause == .Some(.Insecure)
+                        closed += 1
+                    },
+                    .Secured { who, .. } => { assert who == .Server },
+                    _ => (),
+                }
+            }
+        }
+        assert told.len() == 2
+        assert told[0].starts_with("Who.Client invalid peer certificate: ")
+        assert told[1] == "Who.Server received fatal alert: UnknownCA" || told[1] == "Who.Server received fatal alert: BadCertificate"
+    }
+}
+
+test "somebody who speaks no TLS is refused, one who says nothing is given up, one who leaves is cut short" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } {
+        let trust: Trust = Trust.make([])?
+        defer trust.drop()
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let events: Vec<Event<Who, u64>> = []
+        let cases: Vec<Option<Cause>> = [.Some(.Insecure), .Some(.TimedOut), .Some(.CutShort)]
+        for expected in cases {
+            let (server, client): (Stream, Stream) = connected(mut l)?
+            l.serve_tls(server, trust.server, 50_000_000)
+            if expected == .Some(.Insecure) { let _ = l.write(client, b"GET / HTTP/1.1\r\n\r\n") }
+            if expected == .Some(.CutShort) { l.finish(client) }
+            let over: bool = false
+            while !over {
+                l.wait(mut events, PATIENCE)?
+                assert events.len() > 0
+                for event in events {
+                    if event is .Closed { stream, cause, .. } {
+                        if stream == server {
+                            assert cause == expected
+                            over = true
+                        }
+                    }
+                }
+            }
+            l.reset(client)
+        }
+    }
+}
+
+test "the end of a TLS connection without a goodbye is a break, and what came before it is there" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } {
+        let trust: Trust = Trust.make([])?
+        defer trust.drop()
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        l.serve_tls(server, trust.server)
+        l.speak_tls(client, trust.client, "localhost")?
+        let _ = l.write(client, b"some")
+        let events: Vec<Event<Who, u64>> = []
+        while l.input(server).len() < 4 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+        }
+        // The TCP connection ends under it.
+        let k: u64 = l.find(client) ?? 0
+        l.entries[k].pile[0].layers[0].duplex.finish()
+        l.queue_up(k)
+        let over: bool = false
+        while !over {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                if event is .Closed { stream, cause, .. } {
+                    if stream == server {
+                        assert cause == .Some(.CutShort)
+                        assert l.input(server) == b"some"
+                        over = true
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The bottom layer of `stream`: the TCP connection under its TLS.
+priv fn under(l: Loop<Who, u64>, stream: Stream) -> End {
+    l.entries[l.find(stream) ?? 0].pile[0].layers[0].duplex.came
+}
+
+test "one direction ends with TLS's goodbye alone, and the connection under it once the answer is through" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } {
+        let trust: Trust = Trust.make([])?
+        defer trust.drop()
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        l.serve_tls(server, trust.server)
+        l.speak_tls(client, trust.client, "localhost")?
+        let _ = l.write(client, b"all I have to say")
+        l.finish(client)
+        let events: Vec<Event<Who, u64>> = []
+        while !l.is_ended(server) {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            l.skip(server, l.input(server).len())
+        }
+        // Time for an end of the connection itself to come, were one sent.
+        l.wait(mut events, .Some(50_000_000))?
+        assert under(l, server) is .Open
+        let _ = l.write(server, b"the answer")
+        l.finish(server)
+        let answer: Vec<u8> = []
+        let closed: u64 = 0
+        while closed < 2 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            answer.push_bytes(l.input(client))
+            l.skip(client, l.input(client).len())
+            for event in events {
+                if event is .Closed { cause, .. } {
+                    assert cause is .None
+                    closed += 1
+                }
+            }
+        }
+        assert answer == b"the answer"
+    }
+}
+
+test "a TLS stream the program let go of ends the connection under it at once, whether it had finished before or not" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } {
+        for finished in [true, false] {
+            let trust: Trust = Trust.make([])?
+            defer trust.drop()
+            let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+            defer l.shut()
+            let (server, client): (Stream, Stream) = connected(mut l)?
+            l.serve_tls(server, trust.server)
+            l.speak_tls(client, trust.client, "localhost")?
+            let _ = l.write(client, b"goodbye")
+            let events: Vec<Event<Who, u64>> = []
+            if finished {
+                l.finish(client)
+                while !l.is_ended(server) {
+                    l.wait(mut events, PATIENCE)?
+                    assert events.len() > 0
+                    l.skip(server, l.input(server).len())
+                }
+            }
+            l.close(client)
+            // The server's program has heard the end already, so no event says that the connection went too.
+            let waits: u64 = 0
+            while under(l, server) is .Open {
+                l.wait(mut events, .Some(10_000_000))?
+                waits += 1
+                assert waits < 500
+            }
+        }
+    }
+}

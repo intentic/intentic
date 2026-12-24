@@ -1,0 +1,471 @@
+/// One turn of the loop: what the program did is passed on, what the system has is taken in, and what follows from both
+/// becomes events.
+namespace reactor
+
+/// How many messages one `wait` takes out of the mailbox, so that a busy sender does not starve the sockets.
+priv const MESSAGES: u64 = 1024
+
+/// Passes on everything the program wrote, asked and closed since the last call, then waits until something happens and
+/// says what in `events`, which it empties first. It returns without an event when `patience` (nanoseconds) runs out.
+pub fn Loop.wait<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, mut events: Vec<Event<T, M>>, patience: Option<u64>,
+) needs { System } fails { Failed } {
+    events.clear()
+    l.now = std.sys.Clock.now()
+    l.tell_date()
+    l.late.reverse()
+    while (try l.late.pop()).ok() is .Some(event) { events.push(move event) }
+    let until: Option<u64> = if patience is .Some(ns) { .Some(l.now.saturating_add(ns)) } else { .None }
+    l.settle_last(mut events)
+    loop {
+        l.run(mut events)
+        let pause: Option<u64> = if events.len() > 0 || l.more_mail {
+            .Some(0)
+        } else {
+            remaining(sooner(sooner(until, l.door_due()), sooner(l.limits.next(), l.rings.next())), l.now)
+        }
+        try { std.sys.Poll.wait(mut l.poller[0], mut l.ready, pause)? } catch {
+            std.sys.IoError { kind, .. } => fail Failed { kind },
+        }
+        l.now = std.sys.Clock.now()
+        for i in 0..l.ready.len() {
+            let ready: std.sys.PollEvent = l.ready[i]
+            l.take_in(ready, mut events)
+        }
+        l.ring(mut events)
+        if l.more_mail { l.take_mail(mut events) }
+        l.run(mut events)
+        if events.len() > 0 { return }
+        if until is .Some(end) && l.now >= end { return }
+    }
+}
+
+priv fn remaining(until: Option<u64>, now: u64) -> Option<u64> {
+    if until is .Some(at) { .Some(at.saturating_sub(now)) } else { .None }
+}
+
+/// The program has seen the last batch: streams told as closed go, and an end it was told of counts as seen.
+priv fn Loop.settle_last<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, mut events: Vec<Event<T, M>>) needs { System } {
+    let dead: Vec<u32> = std.mem.take(mut l.dead)
+    for k in dead {
+        let i: u64 = k.to_u64()
+        // Its carrier may hold something for it still, and this is where it hears that nobody wants it.
+        if l.entries[i].pile[0].is_outside() { events.push(.Carry { who: l.entries[i].who, stream: l.stream_at(i) }) }
+        l.release(i)
+    }
+    let ended: Vec<u32> = std.mem.take(mut l.ended)
+    for k in ended {
+        let i: u64 = k.to_u64()
+        if l.entries[i].pile.len() == 0 { continue }
+        let top: u64 = l.entries[i].pile[0].top()
+        if !(l.entries[i].pile[0].layers[top].duplex.came is .Open) {
+            l.entries[i].pile[0].layers[top].duplex.end_seen = true
+            l.queue_up(i)
+        }
+    }
+    let expecting: Vec<u32> = std.mem.take(mut l.expecting)
+    for k in expecting {
+        if l.entries[k.to_u64()].pile.len() > 0 { l.proceed(k.to_u64()) }
+    }
+    let carried: Vec<u32> = std.mem.take(mut l.carried)
+    for k in carried { l.entries[k.to_u64()].carry_told = false }
+}
+
+/// Runs every stream with something to do, and the ones that get something to do meanwhile.
+priv fn Loop.run<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, mut events: Vec<Event<T, M>>) needs { System } {
+    let at: u64 = 0
+    while at < l.queue.len() {
+        let k: u64 = l.queue[at].to_u64()
+        at += 1
+        l.entries[k].queued = false
+        if l.entries[k].pile.len() > 0 && !(l.entries[k].leaving is .Dead) { l.advance(k, mut events) }
+    }
+    l.queue.clear()
+}
+
+fn Loop.queue_up<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    if !l.entries[k].queued {
+        l.entries[k].queued = true
+        l.queue.push(k.to_u32())
+    }
+}
+
+/// Moves one stream as far as it goes: what arrived up through its layers, what the program wrote down through them, and
+/// out.
+fn Loop.advance<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, mut events: Vec<Event<T, M>>) needs { System } {
+    let up: u64 = 1
+    while up < l.entries[k].pile[0].layers.len() {
+        l.step(k, up, mut events)
+        up += 1
+    }
+    let pulled: u64 = l.pull(k, mut events)
+    l.push_on(k, mut events)
+    if l.entries[k].leaving is .Dead { return }
+    let down: u64 = l.entries[k].pile[0].top()
+    // A layer that found more to give once the one above had taken what was there: that one has run already.
+    let fed: bool = false
+    while down > 0 {
+        let had: u64 = l.input_of(k, down)
+        l.step(k, down, mut events)
+        if l.input_of(k, down) > had && (down < l.entries[k].pile[0].top() || l.entries[k].into is .Some) { fed = true }
+        down = least(down - 1, l.entries[k].pile[0].top())
+    }
+    if fed { l.queue_up(k) }
+    let before: u64 = l.entries[k].pile[0].layers[0].duplex.output.len()
+    l.flush(k, mut events)
+    // What went out made room for more, from the layers above or the stream that is piped in, and nobody else will say so.
+    if l.entries[k].pile.len() > 0 && l.entries[k].pile[0].layers.len() > 0 {
+        let went: bool = l.entries[k].pile[0].layers[0].duplex.output.len() < before
+        if (went && l.entries[k].pile[0].is_held_up()) || ((went || pulled > 0) && l.can_pull(k)) { l.queue_up(k) }
+    }
+    l.tell(k, mut events)
+    l.rest(k)
+    l.set_limit(k)
+}
+
+priv fn Loop.input_of<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, k: u64, at: u64) -> u64 {
+    if at < l.entries[k].pile[0].layers.len() { l.entries[k].pile[0].layers[at].duplex.input.len() } else { 0 }
+}
+
+priv fn Loop.step<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, at: u64, mut events: Vec<Event<T, M>>) needs { System } {
+    if at >= l.entries[k].pile[0].layers.len() { return }
+    if l.entries[k].pile[0].layers[at].kind is .HttpChoice { l.entries[k].pile[0].choose(at, l.config.stream_bytes) }
+    if l.entries[k].pile[0].layers[at].kind is .Mux {
+        l.step_session(k, at, mut events)
+        return
+    }
+    if l.entries[k].pile[0].layers[at].kind is .Http2 {
+        l.step_http2(k, at, mut events)
+        return
+    }
+    let now: u64 = l.now
+    let signs: Signs = std.mem.replace(mut l.signs, Signs.none())
+    l.entries[k].pile[0].step(at, now, mut signs)
+    if signs.http.len() > 0 {
+        let who: T = l.entries[k].who
+        let stream: Stream = l.stream_at(k)
+        let quiet: bool = !(l.entries[k].leaving is .No)
+        let found: Vec<http1.Sign> = std.mem.take(mut signs.http)
+        for sign in move found {
+            match move sign {
+                .Request(request) => {
+                    if request.body is .Empty { l.know_end(k) }
+                    if request.headers.has("expect") { l.expecting.push(k.to_u32()) }
+                    if !quiet { events.push(.Request { who, stream, request: move request }) }
+                },
+                .Response(response) => {
+                    if response.body is .Empty { l.know_end(k) }
+                    if !quiet { events.push(.Response { who, stream, response: move response }) }
+                },
+                .Exchanged { reusable } => {
+                    l.unlink(k, .Cancelled, mut events)
+                    l.entries[k].owner = .None
+                    l.entries[k].told = 0
+                    l.entries[k].told_end = false
+                    l.entries[k].short = false
+                    if !quiet { events.push(.Exchanged { who, stream, reusable }) }
+                },
+                .Upgraded => {
+                    l.entries[k].pile[0].shed()
+                    l.entries[k].told = 0
+                    l.entries[k].told_end = false
+                },
+            }
+        }
+    }
+    if signs.socket.len() > 0 { l.hear_socket(k, mut signs.socket, mut events) }
+    if signs.seals.len() > 0 {
+        let seals: Vec<Seal> = std.mem.take(mut signs.seals)
+        for seal in move seals {
+            if !(l.entries[k].leaving is .No) { continue }
+            let who: T = l.entries[k].who
+            let stream: Stream = l.stream_at(k)
+            match move seal {
+                .Secured => events.push(.Secured { who, stream }),
+                .Refused(error) => events.push(.Refused { who, stream, error: move error }),
+            }
+        }
+    }
+    l.signs = move signs
+}
+
+/// The program knows from the head that no body follows, and needs no event to say so.
+fn Loop.know_end<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    l.entries[k].told_end = true
+    l.ended.push(k.to_u32())
+}
+
+// Pipes.
+
+/// Moves what the stream piped into `k` has received into what `k` sends.
+priv fn Loop.pull<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, mut events: Vec<Event<T, M>>) -> u64 {
+    let .Some(source) = l.entries[k].from else { return 0 }
+    let .Some(s) = l.find(source) else { return 0 }
+    l.transfer(s, k, mut events)
+}
+
+/// Moves what `k` has received into the stream it is piped to.
+priv fn Loop.push_on<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, mut events: Vec<Event<T, M>>) {
+    let .Some(to) = l.entries[k].into else { return }
+    let .Some(d) = l.find(to) else { return }
+    if l.transfer(k, d, mut events) > 0 { l.queue_up(d) }
+}
+
+priv fn Loop.can_pull<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, k: u64) -> bool {
+    let .Some(source) = l.entries[k].from else { return false }
+    let .Some(s) = l.find(source) else { return false }
+    let from: u64 = l.entries[s].pile[0].top()
+    let to: u64 = l.entries[k].pile[0].top()
+    !l.entries[s].pile[0].layers[from].duplex.input.is_empty() && l.entries[k].pile[0].layers[to].duplex.room() > 0
+}
+
+/// One direction of a splice, from stream `s` to stream `d`. The bytes change hands and are not copied when `d` has sent
+/// all it had.
+priv fn Loop.transfer<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, s: u64, d: u64, mut events: Vec<Event<T, M>>) -> u64 {
+    let from: u64 = l.entries[s].pile[0].top()
+    let to: u64 = l.entries[d].pile[0].top()
+    if !l.takes_body(d) { return 0 }
+    let source: Duplex = std.mem.replace(mut l.entries[s].pile[0].layers[from].duplex, Duplex.new())
+    let moved: u64 = if s == d { source.turn_back() } else { Duplex.pass(mut source, mut l.entries[d].pile[0].layers[to].duplex) }
+    let ended: bool = source.is_ended()
+    let cause: Option<Cause> = source.broken()
+    l.entries[s].pile[0].layers[from].duplex = move source
+    l.entries[s].moved += moved
+    if moved > 0 || ended { l.queue_up(s) }
+    if ended {
+        l.queue_up(d)
+        events.push(.Piped {
+            who: l.entries[s].who,
+            stream: l.stream_at(s),
+            to: l.stream_at(d),
+            moved: l.entries[s].moved,
+            cause: if l.entries[s].pile[0].layers[from].duplex.came is .Broken { .. } { cause } else { .None },
+        })
+        l.entries[s].into = .None
+        l.entries[s].moved = 0
+        l.entries[s].told_end = true
+        l.entries[d].from = .None
+    }
+    moved
+}
+
+/// `k` takes no further part in the pipes it is in. The stream it was feeding is cut, since its end will not come; the one
+/// it was fed by is told, and broken off as well when the two were bound to each other.
+fn Loop.unlink<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, cause: Cause, mut events: Vec<Event<T, M>>) {
+    if l.entries[k].into is .Some(to) {
+        l.entries[k].into = .None
+        l.entries[k].moved = 0
+        if l.find(to) is .Some(d) {
+            let top: u64 = l.entries[d].pile[0].top()
+            l.entries[d].from = .None
+            l.entries[d].pile[0].layers[top].duplex.cut(cause)
+            l.queue_up(d)
+        }
+    }
+    if l.entries[k].from is .Some(source) {
+        l.entries[k].from = .None
+        if l.find(source) is .Some(s) {
+            let moved: u64 = l.entries[s].moved
+            l.entries[s].into = .None
+            l.entries[s].moved = 0
+            if l.entries[s].leaving is .No {
+                events.push(.Piped { who: l.entries[s].who, stream: source, to: l.stream_at(k), moved, cause: .Some(cause) })
+            }
+            if l.entries[s].bound { l.break_base(s, cause) }
+            l.queue_up(s)
+        }
+    }
+}
+
+/// `k` is over, and what works for it alone stops.
+fn Loop.abandon<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    let .Some(servant) = l.entries[k].servant else { return }
+    l.entries[k].servant = .None
+    if l.find(servant) is .Some(s) && l.entries[s].owner == .Some(l.stream_at(k)) {
+        l.entries[s].owner = .None
+        l.break_base(s, .Uncarried)
+    }
+}
+
+// What the program hears.
+
+priv fn Loop.tell<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, mut events: Vec<Event<T, M>>) needs { System } {
+    if l.entries[k].leaving is .Closing {
+        let top: u64 = l.entries[k].pile[0].top()
+        l.entries[k].pile[0].layers[0].duplex.input.clear()
+        l.entries[k].pile[0].layers[top].duplex.input.clear()
+        l.linger(k)
+        return
+    }
+    let who: T = l.entries[k].who
+    let stream: Stream = l.stream_at(k)
+    let top: u64 = l.entries[k].pile[0].top()
+    let waiting: u64 = l.entries[k].pile[0].layers[top].duplex.input.len()
+    let is_piped: bool = l.entries[k].into is .Some
+    if !is_piped {
+        let news: bool = waiting > l.entries[k].told
+        l.entries[k].told = waiting
+        if !(l.entries[k].pile[0].layers[top].duplex.came is .Open) && !l.entries[k].told_end {
+            if !l.entries[k].pile[0].layers[top].duplex.end_seen { news = true }
+            l.know_end(k)
+        }
+        if news { events.push(.Readable { who, stream }) }
+    }
+    if l.entries[k].short && l.entries[k].pile[0].layers[top].duplex.room() >= l.entries[k].pile[0].layers[top].duplex.output_limit / 2 {
+        l.entries[k].short = false
+        events.push(.Writable { who, stream })
+    }
+    let broken: Option<Cause> = l.entries[k].pile[0].layers[top].duplex.broken()
+    if broken is .Some(cause) {
+        // A pipe still gets what had come before the break.
+        if !is_piped || waiting == 0 { l.conclude(k, .Some(cause), mut events) }
+    } else if l.entries[k].pile[0].layers[top].duplex.is_done() && l.entries[k].pile[0].layers[top].duplex.end_seen {
+        // An exchange inside a connection is a stream that is over with it.
+        if l.entries[k].pile[0].layers[top].kind is .Exchange && !l.entries[k].pile[0].layers[top].exchange[0].is_plain() {
+            events.push(.Exchanged { who, stream, reusable: false })
+        }
+        l.conclude(k, .None, mut events)
+    }
+}
+
+/// The stream is over for the program. What carried it may still have to send its last bytes.
+priv fn Loop.conclude<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, cause: Option<Cause>, mut events: Vec<Event<T, M>>) needs { System } {
+    l.unlink(k, cause ?? .Cancelled, mut events)
+    l.abandon(k)
+    events.push(.Closed { who: l.entries[k].who, stream: l.stream_at(k), cause })
+    l.leave(k)
+    l.linger(k)
+}
+
+/// From here on the loop alone holds the stream, until what it stands on is through.
+fn Loop.leave<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    l.entries[k].leaving = .Closing
+    l.entries[k].limit = .Some(l.now.saturating_add(l.config.flush_patience))
+    l.queue_up(k)
+}
+
+/// Looks whether what carried the stream is through. It keeps reading for a moment after the last byte has gone, because a
+/// connection closed on bytes nobody read is cut off, and the peer may then never see our last word.
+priv fn Loop.linger<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) needs { System } {
+    let sent: bool = l.entries[k].pile[0].layers[0].duplex.sent_end
+    if sent && (!(l.entries[k].pile[0].layers[0].duplex.came is .Open) || l.entries[k].pile[0].layers[0].duplex.went is .Broken { .. }) {
+        // The connection closes now. What the program may still read of it stays until the next `wait`.
+        l.entries[k].leaving = .Dead
+        l.dead.push(k.to_u32())
+        l.leave_session(k)
+        l.drop_ports(k)
+    } else if sent {
+        let last: u64 = l.now.saturating_add(l.config.linger)
+        if l.entries[k].limit is .Some(limit) && limit > last { l.entries[k].limit = .Some(last) }
+    }
+}
+
+// What the system has.
+
+priv fn Loop.take_in<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, ready: std.sys.PollEvent, mut events: Vec<Event<T, M>>) needs { System } {
+    if ready.token == std.sys.WAKE_TOKEN {
+        l.take_mail(mut events)
+        // Several wakes are one to the system, so any of them may have been a bare one.
+        if l.lent_waker { events.push(.Woken) }
+        return
+    }
+    let index: u64 = ready.token.raw & 0xffff_ffff
+    let gen: u64 = (ready.token.raw >> 32) & GEN_BITS
+    if (ready.token.raw & DOOR_BIT) != 0 {
+        if index < l.doors.len() && (l.doors[index].gen.to_u64() & GEN_BITS) == gen { l.open_door(index, ready, mut events) }
+        return
+    }
+    if index >= l.entries.len() || (l.entries[index].gen.to_u64() & GEN_BITS) != gen { return }
+    if l.entries[index].pile.len() == 0 || l.entries[index].leaving is .Dead { return }
+    if l.entries[index].pile[0].port.len() == 0 { return }
+    if l.entries[index].pile[0].port[0].dialing {
+        l.finish_dial(index, mut events)
+    } else {
+        if ready.readable || ready.hangup || ready.error { l.read_port(index) }
+        l.queue_up(index)
+    }
+}
+
+fn Loop.take_mail<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, mut events: Vec<Event<T, M>>) {
+    l.more_mail = false
+    for _ in 0..MESSAGES {
+        match move l.mail[0].try_recv() {
+            .Ok(message) => events.push(.Posted(move message)),
+            .Err(_) => return,
+        }
+    }
+    l.more_mail = true
+}
+
+/// Everything whose time has come: timers ring, and streams that took too long are given up.
+priv fn Loop.ring<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, mut events: Vec<Event<T, M>>) needs { System } {
+    while l.rings.pop_due(l.now) is .Some(index) {
+        if l.clocks[index].live {
+            events.push(.Rang { who: l.clocks[index].who, timer: Timer { index: index.to_u32(), gen: l.clocks[index].gen } })
+        }
+    }
+    while l.limits.pop_due(l.now) is .Some(index) {
+        if index < l.entries.len() && l.entries[index].pile.len() > 0 && !(l.entries[index].leaving is .Dead) { l.check_limits(index) }
+    }
+    l.resume_doors()
+}
+
+/// When `k` has to be looked at even if nothing happens on it.
+priv fn Loop.due<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, k: u64) -> Option<u64> {
+    let due: Option<u64> = l.entries[k].limit
+    if l.entries[k].idle > 0 && l.entries[k].leaving is .No {
+        due = sooner(due, .Some(l.entries[k].moved_at.saturating_add(l.entries[k].idle)))
+    }
+    for at in 1..l.entries[k].pile[0].layers.len() { due = sooner(due, l.entries[k].pile[0].deadline(at)) }
+    due
+}
+
+priv fn sooner(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    if a is .Some(one) {
+        if b is .Some(two) && two < one { b } else { a }
+    } else {
+        b
+    }
+}
+
+/// Keeps the heap no later than what is due. It may be earlier, and is then looked at again when it rings: a connection
+/// that is busy moves its deadline with every byte, and the heap only once in a while.
+fn Loop.set_limit<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    let .Some(due) = l.due(k) else { return }
+    if l.limits.due_of(k) is .Some(set) && set <= due { return }
+    l.limits.set(k, .Some(due))
+}
+
+priv fn Loop.check_limits<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) needs { System } {
+    let now: u64 = l.now
+    if l.entries[k].limit is .Some(limit) && limit <= now {
+        l.entries[k].limit = .None
+        if l.entries[k].dial.len() > 0 {
+            l.dial_next(k, .TimedOut)
+        } else {
+            l.break_base(k, .TimedOut)
+            // A closed stream has had its time, and nobody is left to pass the news to.
+            if !(l.entries[k].leaving is .No) { l.entries[k].pile[0].layers[0].duplex.sent_end = true }
+        }
+    } else if l.entries[k].idle > 0 && l.entries[k].leaving is .No && l.entries[k].moved_at.saturating_add(l.entries[k].idle) <= now {
+        l.entries[k].idle = 0
+        l.break_base(k, .Idle)
+    } else {
+        for at in 1..l.entries[k].pile[0].layers.len() {
+            if l.entries[k].pile[0].deadline(at) is .Some(due) && due <= now { l.entries[k].pile[0].expire(at, now) }
+        }
+    }
+    // It runs next and says then when it is due again. A layer that acts on its time only when it runs is still due now.
+    l.queue_up(k)
+}
+
+/// Gives a stream up at once, on every layer: what was not sent stays unsent, and the other side is told that it was cut
+/// off.
+fn Loop.break_base<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, cause: Cause) {
+    for at in 0..l.entries[k].pile[0].layers.len() {
+        l.entries[k].pile[0].layers[at].duplex.went = .Broken { cause }
+        l.entries[k].pile[0].layers[at].duplex.break_off(cause)
+    }
+    for at in 0..l.entries[k].pile[0].port.len() { l.entries[k].pile[0].port[at].abort = true }
+    l.queue_up(k)
+}

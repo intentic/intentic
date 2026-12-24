@@ -1,0 +1,50 @@
+namespace ic.commands
+
+/// The engine verb of a line.
+priv fn engine_verb(line: str) -> Option<Engine> needs { std.sys.Env } {
+    if read("engine $line") is .Some(.Engine(.Some(found))) { .Some(found.clone()) } else { .None }
+}
+
+test "engine disk reads only by default and relieves only when asked" {
+    provide { std.sys.Env.Test } {
+        // Clearing is never implied: a read is what runs during a move between engines.
+        assert engine_verb("disk --json --consumers --kept") == .Some(.Disk {
+            json: true,
+            consumers: true,
+            max_age: 60,
+            kept: true,
+            relieve: false,
+            relieve_level: .None,
+            trim: false,
+        })
+        assert engine_verb("disk --json --relieve --max-age 360") is .Some(.Disk { relieve: true, max_age: 360, .. })
+        // What the machine agent runs when the drive is under the host's reserve.
+        assert engine_verb("disk --json --relieve --relieve-level critical --trim")
+            is .Some(.Disk { relieve: true, relieve_level: .Some(.Critical), trim: true, .. })
+        assert accepted([
+            // A level without relief would read as clearing nothing; refused, so the mistake is seen.
+            "engine disk --relieve-level critical",
+            "engine disk --relieve --relieve-level ok",
+        ]) == ""
+    }
+}
+
+test "a move is aborted without naming an engine" {
+    provide { std.sys.Env.Test } {
+        assert engine_verb("move --abort") == .Some(.Move { to: .None, yes: false, abort: true })
+        assert engine_verb("move --to intentic --yes") == .Some(.Move { to: .Some("intentic"), yes: true, abort: false })
+        assert accepted(["engine move --abort --to intentic", "engine move"]) == ""
+        assert read("engine") == .Some(.Engine(.None))
+    }
+}
+
+/// `docker prepare` is on the shims' critical path: connect.ps1 stops dead if it will not parse.
+test "docker prepare defaults to asking and to acting" {
+    provide { std.sys.Env.Test } {
+        // Consent is never a default: this installs software. And a bare prepare is the one that fixes things.
+        assert read("docker prepare") == .Some(.Docker(.Prepare { yes: false, dry_run: false }))
+        assert read("docker prepare -y --dry-run") == .Some(.Docker(.Prepare { yes: true, dry_run: true }))
+        // A stray argument must be refused rather than silently ignored.
+        assert read("docker prepare extra") is .None
+    }
+}

@@ -1,0 +1,103 @@
+/// The few things a row does to words that the standard library does not do as the web does: it trims by Unicode's white
+/// space, counts characters, and cuts with an ellipsis.
+namespace mobile.conversation
+
+/// `text` without the white space around it.
+fn trimmed(text: str) -> view str {
+    let (from, to) = (first_word(text), last_word(text))
+    if from >= to { text[..0] } else { text[from..to] }
+}
+
+/// `text` without the white space at its start.
+fn trimmed_start(text: str) -> view str { text[first_word(text)..] }
+
+/// `text` without the white space at its end.
+fn trimmed_end(text: str) -> view str { text[..last_word(text)] }
+
+/// Whether `text` holds anything but white space.
+fn has_words(text: str) -> bool { last_word(text) > 0 }
+
+/// Where the first character that is not white space starts.
+priv fn first_word(text: str) -> u64 {
+    let at: u64 = 0
+    while at < text.len() {
+        let (c, width) = mobile.render.scalar(text, at)
+        if !mobile.render.white(c) { return at }
+        at += width
+    }
+    at
+}
+
+/// Where the last character that is not white space ends; 0 where there is none.
+priv fn last_word(text: str) -> u64 {
+    let end: u64 = text.len()
+    while end > 0 {
+        let at: u64 = end - 1
+        while at > 0 && text.byte(at) & 0xc0 == 0x80 { at -= 1 }
+        let (c, _) = mobile.render.scalar(text, at)
+        if !mobile.render.white(c) { return end }
+        end = at
+    }
+    0
+}
+
+/// How many characters `text` holds, counting no further than `most`.
+fn chars_to(text: str, most: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) & 0xc0 != 0x80 { n += 1 }
+        if n == most { return n }
+    }
+    n
+}
+
+/// `text` cut to `most` characters, an ellipsis standing for the rest.
+fn cut(text: str, most: u64) -> str {
+    let n: u64 = 0
+    let last: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) & 0xc0 == 0x80 { continue }
+        n += 1
+        if n == most { last = i }
+        if n > most { return "${text[..last]}…" }
+    }
+    "$text"
+}
+
+/// The first line of `text`, without its end.
+fn first_line(text: str) -> view str {
+    let end: u64 = text.find("\n") ?? text.len()
+    if end > 0 && end < text.len() && text.byte(end - 1) == '\r' { text[..end - 1] } else { text[..end] }
+}
+
+/// How many lines of `text` hold a word.
+fn lines_with_words(text: str) -> i64 {
+    let n: i64 = 0
+    for line in std.text.lines_views(text) { if has_words(line) { n += 1 } }
+    n
+}
+
+/// What follows the last `/` of a path.
+fn file_name(path: str) -> view str {
+    let at: u64 = path.len()
+    while at > 0 && path.byte(at - 1) != '/' { at -= 1 }
+    path[at..]
+}
+
+/// `text` with its first character a capital.
+fn capital(text: str) -> str {
+    if text.len() == 0 { return "" }
+    let (_, width) = mobile.render.scalar(text, 0)
+    "${std.text.upper(text[..width])}${text[width..]}"
+}
+
+/// A cause's first sentence: up to a stop followed by a space or the end, so a version never cuts it.
+fn first_sentence(text: str) -> view str {
+    let text: view str = trimmed(text)
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c != '.' && c != '!' && c != '?' { continue }
+        if i + 1 == text.len() || std.text.is_ascii_space(text.byte(i + 1)) { return text[..i + 1] }
+    }
+    text
+}

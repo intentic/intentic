@@ -1,0 +1,255 @@
+/// What the attributes say about a type, read once for the codec and the description, and checked.
+namespace jsonx
+
+/// A field as the wire has it.
+priv struct Slot {
+    priv name: str
+    priv doc: str
+    priv wire: str
+    /// The wire name and the other names that are read.
+    priv names: Vec<str>
+    priv ty: std.meta.Ty
+    /// What it is an `Option` of.
+    priv option: Option<std.meta.Ty>
+    priv omit: bool
+    priv defaulted: bool
+    priv literal: Option<std.meta.Literal>
+    priv flatten: bool
+    priv skip: bool
+    priv ts: str
+}
+
+/// A variant as the wire has it.
+priv struct Case {
+    priv name: str
+    priv doc: str
+    priv wire: str
+    priv names: Vec<str>
+    priv slots: Vec<Slot>
+    priv shape: CaseShape
+    priv other: bool
+    priv untagged: bool
+}
+
+@derive(Copy)
+priv enum CaseShape {
+    Unit
+    /// One value and no field name: `Move(Point)`.
+    Newtype
+    Fields
+}
+
+/// How an enum's variants are told apart.
+priv enum Tagging {
+    /// `"name"` or `{"name": …}`.
+    External
+    /// `{"tag": "name", …}`.
+    Internal { tag: str }
+    /// `{"tag": "name", "content": …}`.
+    Adjacent { tag: str, content: str }
+    Untagged
+}
+
+priv enum Shape {
+    Struct { slots: Vec<Slot> }
+    Transparent { slot: Slot }
+    Enum { tagging: Tagging, cases: Vec<Case> }
+}
+
+priv struct Plan {
+    priv shape: Shape
+    priv strict: bool
+}
+
+priv fn refuse(field: str, reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: field.clone(), reason: reason.clone() }
+}
+
+priv fn plan_of(s: std.meta.Schema) -> Plan fails { std.meta.Refused } {
+    let info: std.meta.DefInfo = std.meta.def_info(s, s.target)
+    if info.type_args.len() > 0 || info.generic_path.len() > 0 { fail refuse("", "jsonx derives for a type without type parameters") }
+    let attrs: Vec<std.meta.AttrArg> = std.meta.def_attrs(s, s.target)
+    let strict: bool = std.meta.attr_bool(attrs, "deny_unknown_fields")?
+    let rule: str = std.meta.attr_str(attrs, "rename_all", "")?
+    let tag: str = std.meta.attr_str(attrs, "tag", "")?
+    let content: str = std.meta.attr_str(attrs, "content", "")?
+    match info.shape {
+        std.meta.DefShape.Struct { linear: false, fields } => {
+            let slots: Vec<Slot> = slots_of(s, fields, rule, std.meta.attr_bool(attrs, "default")?)?
+            if tag != "" { fail refuse("", "`tag` is for an enum") }
+            if strict && flattened(slots) { fail refuse("", "`deny_unknown_fields` and `flatten` do not go together") }
+            if std.meta.attr_bool(attrs, "transparent")? {
+                if slots.len() != 1 { fail refuse("", "`transparent` is for a struct of one field") }
+                return Plan { shape: .Transparent(slots[0].clone()), strict }
+            }
+            Plan { shape: .Struct(slots), strict }
+        },
+        std.meta.DefShape.Enum { linear: false, variants } => {
+            let inner: str = std.meta.attr_str(attrs, "rename_all_fields", "")?
+            let cases: Vec<Case> = []
+            for v in variants { cases.push(case_of(s, v, rule, inner)?) }
+            let tagging: Tagging = if std.meta.attr_bool(attrs, "untagged")? {
+                .Untagged
+            } else if content != "" {
+                if tag == "" { fail refuse("", "`content` needs a `tag`") }
+                .Adjacent { tag: tag.clone(), content }
+            } else if tag != "" {
+                .Internal(tag.clone())
+            } else {
+                .External
+            }
+            check_cases(cases, tagging, tag)?
+            Plan { shape: .Enum { tagging, cases }, strict }
+        },
+        _ => fail refuse("", "jsonx derives for a struct or an enum that is not linear"),
+    }
+}
+
+priv fn flattened(slots: Vec<Slot>) -> bool {
+    for slot in slots {
+        if slot.flatten { return true }
+    }
+    false
+}
+
+priv fn case_of(s: std.meta.Schema, v: std.meta.Variant, rule: str, inner: str) -> Case fails { std.meta.Refused } {
+    let own: str = std.meta.attr_str(v.attrs, "rename_all", "")?
+    let shape: CaseShape = if v.fields.len() == 0 { .Unit } else if v.positional { .Newtype } else { .Fields }
+    if v.positional && v.fields.len() > 1 { fail refuse(v.name, "a variant holds named fields or one value") }
+    let wire: str = std.meta.attr_str(v.attrs, "rename", "")?
+    if wire == "" { wire = respell_variant(v.name, rule)? }
+    Case {
+        name: v.name.clone()
+        doc: v.doc.clone()
+        names: names_of(wire, std.meta.attr_str(v.attrs, "alias", "")?)
+        wire
+        slots: slots_of(s, v.fields, if own != "" { own } else { inner }, false)?
+        shape
+        other: std.meta.attr_bool(v.attrs, "other")?
+        untagged: std.meta.attr_bool(v.attrs, "untagged")?
+    }
+}
+
+priv fn check_cases(cases: Vec<Case>, tagging: Tagging, tag: str) fails { std.meta.Refused } {
+    let seen: Vec<str> = []
+    for i in 0..cases.len() {
+        let last: bool = i + 1 == cases.len()
+        if cases[i].other && (!(cases[i].shape is .Unit) || !last) {
+            fail refuse(cases[i].name, "`other` is for the last variant, without fields")
+        }
+        if cases[i].untagged && !last { fail refuse(cases[i].name, "an `untagged` variant comes last") }
+        for name in cases[i].names {
+            if seen.contains(name) { fail refuse(cases[i].name, "two variants named `$name`") }
+            seen.push(name.clone())
+        }
+        if tagging is .Internal(_) {
+            for slot in cases[i].slots {
+                if slot.names.contains(tag) { fail refuse(slot.name, "the field has the name of the tag") }
+            }
+        }
+    }
+}
+
+priv fn names_of(wire: str, alias: str) -> Vec<str> {
+    let names: Vec<str> = [wire.clone()]
+    let word: str = ""
+    for i in 0..alias.len() {
+        if alias.byte(i) == ' ' {
+            if word != "" { names.push(word.clone()) }
+            word = ""
+        } else {
+            word.push(alias[i..i + 1])
+        }
+    }
+    if word != "" { names.push(word) }
+    names
+}
+
+priv fn slots_of(s: std.meta.Schema, fields: Vec<std.meta.Field>, rule: str, defaulted: bool) -> Vec<Slot> fails { std.meta.Refused } {
+    let slots: Vec<Slot> = []
+    let seen: Vec<str> = []
+    let flat: bool = false
+    for f in fields {
+        if f.refined is .Some(_) { fail refuse(f.name, "a refined type has no `jsonx.Json`: write the impl for a struct around it") }
+        let wire: str = std.meta.attr_str(f.attrs, "rename", "")?
+        if wire == "" { wire = respell_field(f.name, rule)? }
+        let slot: Slot = Slot {
+            name: f.name.clone()
+            doc: f.doc.clone()
+            names: names_of(wire, std.meta.attr_str(f.attrs, "alias", "")?)
+            wire
+            ty: f.ty
+            option: std.meta.instance_item(s, f.ty, "std.Option")
+            omit: std.meta.attr_bool(f.attrs, "omit")?
+            defaulted: defaulted || std.meta.attr_bool(f.attrs, "default")?
+            literal: if f.default is .Literal(l) { .Some(l.clone()) } else { .None }
+            flatten: std.meta.attr_bool(f.attrs, "flatten")?
+            skip: std.meta.attr_bool(f.attrs, "skip")?
+            ts: std.meta.attr_str(f.attrs, "ts", "")?
+        }
+        // `= []` and `= .None` reach a deriver as this; `default: true` says the same and can be written out.
+        if f.default is .Computed && !slot.defaulted && !slot.omit && slot.option is .None && !slot.skip {
+            fail refuse(f.name, "a computed default needs `@jsonx.Json(default: true)`")
+        }
+        if slot.flatten {
+            if flat { fail refuse(f.name, "one `flatten` a struct") }
+            flat = true
+        } else if !slot.skip {
+            for name in slot.names {
+                if seen.contains(name) { fail refuse(f.name, "two fields named `$name`") }
+                seen.push(name.clone())
+            }
+        }
+        slots.push(slot)
+    }
+    slots
+}
+
+/// A `snake_case` field name under one of serde's rules.
+priv fn respell_field(name: str, rule: str) -> str fails { std.meta.Refused } {
+    if rule == "" || rule == "lowercase" || rule == "snake_case" { return name.clone() }
+    if rule == "UPPERCASE" || rule == "SCREAMING_SNAKE_CASE" { return cased(name, .Upper, '_') }
+    if rule == "PascalCase" { return cased(name, .Pascal, '_') }
+    if rule == "camelCase" { return cased(name, .Camel, '_') }
+    if rule == "kebab-case" { return cased(name, .Keep, '-') }
+    if rule == "SCREAMING-KEBAB-CASE" { return cased(name, .Upper, '-') }
+    fail refuse(name, "`$rule` is not a case")
+}
+
+@derive(Copy)
+priv enum Casing { Keep, Upper, Pascal, Camel }
+
+priv fn cased(name: str, casing: Casing, gap: u8) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(name.len())
+    let raise: bool = casing is .Pascal
+    for i in 0..name.len() {
+        let c: u8 = name.byte(i)
+        let lower: bool = c >= 'a' && c <= 'z'
+        if c == '_' {
+            if casing is .Pascal | .Camel { raise = casing is .Pascal || out.len() > 0 } else { out.push_byte(gap) }
+        } else if lower && (raise || casing is .Upper) {
+            out.push_byte(c - 32)
+            raise = false
+        } else {
+            out.push_byte(c)
+            raise = false
+        }
+    }
+    out.into_str() ?? ""
+}
+
+/// A `PascalCase` variant name under one of serde's rules.
+priv fn respell_variant(name: str, rule: str) -> str fails { std.meta.Refused } {
+    if rule == "" || rule == "PascalCase" { return name.clone() }
+    if rule == "lowercase" { return std.text.lower(name) }
+    if rule == "UPPERCASE" { return std.text.upper(name) }
+    if rule == "camelCase" { return "${std.text.lower(name[0..1])}${name[1..]}" }
+    let snake: str = ""
+    for i in 0..name.len() {
+        let c: u8 = name.byte(i)
+        if i > 0 && c >= 'A' && c <= 'Z' { snake.push("_") }
+        snake.push(std.text.lower(name[i..i + 1]))
+    }
+    if rule == "snake_case" { return snake }
+    respell_field(snake, rule)?
+}

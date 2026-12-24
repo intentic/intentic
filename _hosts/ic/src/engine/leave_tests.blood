@@ -1,0 +1,35 @@
+namespace ic.engine.leave
+
+test "only containers not named intentic count as someone elses" {
+    assert foreign_names("intentic-sandbox-ab\nintentic-trash-cd\nmy-postgres\n\nweb\n") == 2
+    assert foreign_names("") == 0
+}
+
+test "a folder is measured by its files" {
+    provide { std.sys.MemFs } {
+        ic.engine.fake.put("/d/a", [0u8; 10])?
+        ic.engine.fake.put("/d/sub/b", [0u8; 5])?
+        assert ic.util.folder_bytes("/d") == .Some(15)
+        assert ic.util.folder_bytes("/missing") == .None
+    }
+}
+
+test "what a removal keeps on purpose goes with an uninstall, and a folder with a disk in it stays" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.installed(ic.engine.fake.record())?
+        let cache = ic.engine.paths.cache_dir() ?? ""
+        ic.engine.fake.put(ic.files.join(cache, "a.tgz"), b"a")?
+        let store = ic.engine.paths.wsl_store() ?? ""
+        let beside = ic.files.parent(store) ?? ""
+        std.sys.Fs.make_dir_all(store)?
+        ic.engine.fake.put(ic.files.join(ic.files.join(beside, "engine-ci"), "ext4.vhdx"), b"disk")?
+        std.sys.Fs.make_dir_all(ic.files.join(beside, "other"))?
+        assert leftovers_gone() == []
+        assert !ic.files.exists(cache)
+        assert !ic.files.exists(ic_client.engine.dir() ?? "")
+        assert ic.files.exists(ic.files.join(ic.files.join(beside, "engine-ci"), "ext4.vhdx"))
+        assert ic.files.exists(ic.files.join(beside, "other"))
+        // Again, with nothing left.
+        assert leftovers_gone() == []
+    }
+}

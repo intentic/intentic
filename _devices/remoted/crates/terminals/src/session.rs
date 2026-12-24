@@ -44,6 +44,18 @@ const FOREGROUND_AFTER_OUTPUT: Duration = Duration::from_millis(100);
 // ...and this often while anyone watches, for a program that starts or ends without a word.
 const FOREGROUND_EVERY: Duration = Duration::from_secs(1);
 
+/// The most columns and rows a terminal has, whatever a viewer says its window holds: a screen takes memory for each cell.
+/// The contract's own limit is this one (`RemoteOpenTerminalInputSchema`).
+pub const MOST_CELLS: u16 = 1000;
+
+/// Past this much waiting for the program to read, it is given no more: neither what is typed nor answers to what it asks.
+/// What is typed at once is taken as a whole.
+pub const INPUT_HIGH: usize = 1024 * 1024;
+
+fn within(cells: u16) -> u16 {
+    cells.clamp(1, MOST_CELLS)
+}
+
 /// What a terminal is, as `GET /terminals` lists it.
 pub struct Info {
     pub session: String,
@@ -92,6 +104,7 @@ enum Command {
 pub struct Session {
     pub info: Arc<Info>,
     commands: mpsc::UnboundedSender<Command>,
+    waiting: Waiting,
 }
 
 /// One viewer's seat at a terminal; dropping it leaves.
@@ -105,11 +118,34 @@ pub struct Seat {
 pub struct Controls {
     viewer: u64,
     commands: mpsc::UnboundedSender<Command>,
+    waiting: Waiting,
+}
+
+// How many bytes wait for the program to read them.
+#[derive(Clone, Default)]
+struct Waiting(Arc<AtomicUsize>);
+
+impl Waiting {
+    // Whether there is room for `count` more, which are counted if so.
+    fn takes(&self, count: usize) -> bool {
+        let has_room = self.0.load(Ordering::Relaxed) < INPUT_HIGH;
+        if has_room {
+            self.0.fetch_add(count, Ordering::Relaxed);
+        }
+        has_room
+    }
+
+    fn read(&self, count: usize) {
+        self.0.fetch_sub(count, Ordering::Relaxed);
+    }
 }
 
 impl Controls {
+    /// Types for the program; nothing while it has left [`INPUT_HIGH`] unread.
     pub fn input(&self, bytes: Vec<u8>) {
-        let _ = self.commands.send(Command::Input(bytes));
+        if self.waiting.takes(bytes.len()) {
+            let _ = self.commands.send(Command::Input(bytes));
+        }
     }
 
     /// Force quit: SIGKILL to what runs in front and what it started, the shell spared; nothing at the prompt, nor where
@@ -161,7 +197,8 @@ pub struct Ended {
 }
 
 impl Session {
-    /// Starts `launch` on a pseudo-terminal of `cols` x `rows`; `ended` is called once, as the terminal ends.
+    /// Starts `launch` on a pseudo-terminal of `cols` x `rows`, up to [`MOST_CELLS`] each; `ended` is called once, as the
+    /// terminal ends.
     pub fn start(
         session: String,
         environment: String,
@@ -170,6 +207,9 @@ impl Session {
         rows: u16,
         ended: impl FnOnce(Ended) + Send + 'static,
     ) -> anyhow::Result<Arc<Self>> {
+        #[cfg(windows)]
+        spare_the_current_folder();
+        let (cols, rows) = (within(cols), within(rows));
         let size = PtySize {
             rows,
             cols,
@@ -191,10 +231,12 @@ impl Session {
         std::thread::Builder::new()
             .name(format!("pty-read-{session}"))
             .spawn(move || read_into(reader, output))?;
+        let waiting = Waiting::default();
         let (writes, pending) = std::sync::mpsc::channel::<Vec<u8>>();
+        let written = waiting.clone();
         std::thread::Builder::new()
             .name(format!("pty-write-{session}"))
-            .spawn(move || write_from(writer, pending))?;
+            .spawn(move || write_from(writer, pending, &written))?;
         let (exited, exit) = oneshot::channel();
         std::thread::Builder::new()
             .name(format!("pty-wait-{session}"))
@@ -220,6 +262,7 @@ impl Session {
             screen: Screen::new(cols, rows),
             master: Some(pair.master),
             writes,
+            waiting: waiting.clone(),
             viewers: HashMap::new(),
             grid: (cols, rows),
             info: info.clone(),
@@ -228,7 +271,11 @@ impl Session {
             ending: false,
         };
         tokio::spawn(hub.run(queue, chunks, exit, killer, ended));
-        Ok(Arc::new(Self { info, commands }))
+        Ok(Arc::new(Self {
+            info,
+            commands,
+            waiting,
+        }))
     }
 
     /// Seats a viewer: it is drawn the screen as it stands, then everything after. `shown` false for a socket opened out
@@ -248,6 +295,7 @@ impl Session {
             controls: Controls {
                 viewer,
                 commands: self.commands.clone(),
+                waiting: self.waiting.clone(),
             },
         }
     }
@@ -280,15 +328,27 @@ fn read_into(mut reader: Box<dyn Read + Send>, output: mpsc::Sender<Vec<u8>>) {
     }
 }
 
-fn write_from(mut writer: Box<dyn Write + Send>, pending: std::sync::mpsc::Receiver<Vec<u8>>) {
+fn write_from(
+    mut writer: Box<dyn Write + Send>,
+    pending: std::sync::mpsc::Receiver<Vec<u8>>,
+    waiting: &Waiting,
+) {
     while let Ok(bytes) = pending.recv() {
-        if writer
-            .write_all(&bytes)
-            .and_then(|()| writer.flush())
-            .is_err()
-        {
+        let wrote = writer.write_all(&bytes).and_then(|()| writer.flush());
+        waiting.read(bytes.len());
+        if wrote.is_err() {
             return;
         }
+    }
+}
+
+// portable-pty prefers a conpty.dll it finds by that name alone, and Windows looks for one in the folder the app was
+// started in too: a folder somebody was sent must not bring its own.
+#[cfg(windows)]
+fn spare_the_current_folder() {
+    // SAFETY: an empty name, which takes the current folder out of where libraries are looked for.
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW([0u16].as_ptr());
     }
 }
 
@@ -338,6 +398,7 @@ struct Hub {
     screen: Screen,
     master: Option<Box<dyn MasterPty + Send>>,
     writes: std::sync::mpsc::Sender<Vec<u8>>,
+    waiting: Waiting,
     viewers: HashMap<u64, Viewer>,
     grid: (u16, u16),
     info: Arc<Info>,
@@ -378,13 +439,18 @@ impl Hub {
                 command = queue.recv() => match command {
                     Some(Command::End { reason: said }) => {
                         reason.get_or_insert(said);
-                        let _ = killer.kill();
+                        // Once it is gone its number may be another process's.
+                        if code.is_none() {
+                            let _ = killer.kill();
+                        }
                         self.end_session();
                     }
                     Some(command) => self.command(command),
                     // Every handle is gone (whoever serves it is ending): the program goes with it.
                     None => {
-                        let _ = killer.kill();
+                        if code.is_none() {
+                            let _ = killer.kill();
+                        }
                         self.end_session();
                         reason.get_or_insert_with(|| "the terminal's own program stopped".to_owned());
                         break;
@@ -431,7 +497,8 @@ impl Hub {
 
     fn output(&mut self, bytes: &[u8]) {
         let (forwarded, replies) = self.screen.output(bytes);
-        if !replies.is_empty() {
+        // A program that asks and asks and never reads gets no more answers.
+        if !replies.is_empty() && self.waiting.takes(replies.len()) {
             let _ = self.writes.send(replies);
         }
         if let Some(title) = self.screen.title() {
@@ -458,8 +525,11 @@ impl Hub {
                 shown,
                 read_only,
             } => {
-                let viewport =
-                    (!read_only && cols > 0 && rows > 0).then_some(Viewport { cols, rows, shown });
+                let viewport = (!read_only && cols > 0 && rows > 0).then_some(Viewport {
+                    cols: within(cols),
+                    rows: within(rows),
+                    shown,
+                });
                 self.viewers.insert(
                     viewer,
                     Viewer {
@@ -499,8 +569,8 @@ impl Hub {
                     && rows > 0
                 {
                     *viewport = Viewport {
-                        cols,
-                        rows,
+                        cols: within(cols),
+                        rows: within(rows),
                         shown: true,
                     };
                     self.reconcile_grid();
@@ -610,5 +680,101 @@ impl Hub {
         for viewer in self.viewers.values() {
             viewer.outbox.grid(cols, rows);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::outbox::Taken;
+    use portable_pty::CommandBuilder;
+
+    fn started(script: &str, cols: u16, rows: u16) -> Arc<Session> {
+        let mut command = CommandBuilder::new("sh");
+        command.args(["-c", script]);
+        let launch = Launch {
+            command,
+            title: "sh".into(),
+        };
+        Session::start("t".into(), "native".into(), launch, cols, rows, |_| {}).unwrap()
+    }
+
+    // The next grid a viewer is told.
+    // Whether the terminal comes to be drawn at `wanted`, and never larger than the limit on the way.
+    async fn drawn_at(seat: &Seat, wanted: (u16, u16)) -> bool {
+        let looking = async {
+            loop {
+                match seat.outbox.take(65536) {
+                    Taken::Grid(cols, rows) if (cols, rows) == wanted => return true,
+                    Taken::Grid(cols, rows) if cols.max(rows) > MOST_CELLS => return false,
+                    Taken::Nothing => seat.outbox.changed().await,
+                    _ => {}
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), looking)
+            .await
+            .unwrap_or(false)
+    }
+
+    // What the terminal has shown until `wanted` is in it.
+    async fn shown(seat: &Seat, wanted: &str) -> bool {
+        let mut all = String::new();
+        let looking = async {
+            while !all.contains(wanted) {
+                match seat.outbox.take(65536) {
+                    Taken::Bytes(bytes) => all.push_str(&String::from_utf8_lossy(&bytes)),
+                    Taken::Resync => seat.resync(),
+                    Taken::Nothing => seat.outbox.changed().await,
+                    _ => {}
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), looking)
+            .await
+            .is_ok()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_window_said_to_be_huge_is_drawn_no_larger_than_the_contracts_limit() {
+        let session = started("sleep 30", 3000, 3000);
+        let seat = session.join(1, 0, 0, true, true);
+        assert!(drawn_at(&seat, (MOST_CELLS, MOST_CELLS)).await);
+        let typing = session.join(2, 2000, 40, true, false);
+        assert!(drawn_at(&typing, (MOST_CELLS, 40)).await);
+        typing.controls().resize(65535, 65535);
+        assert!(drawn_at(&typing, (MOST_CELLS, MOST_CELLS)).await);
+        session.end("done");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_program_that_reads_nothing_is_owed_a_bounded_amount() {
+        // It asks where the cursor is two million times, says so, and has read none of the answers.
+        let session = started(
+            "stty raw -echo; yes \"$(printf '\\033[6n')\" | head -n 2000000 | tr -d '\\n'; echo asked; sleep 30",
+            80,
+            24,
+        );
+        let seat = session.join(1, 80, 24, true, false);
+        assert!(shown(&seat, "asked").await);
+        let owed = session.waiting.0.load(Ordering::Relaxed);
+        assert!(owed <= INPUT_HIGH + READ_CHUNK * 4, "{owed}");
+        seat.controls().input(vec![b'x'; 1000]);
+        assert!(session.waiting.0.load(Ordering::Relaxed) <= owed);
+        session.end("done");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_is_pasted_at_once_arrives_whole() {
+        let session = started(
+            "stty raw -echo; echo ready; head -c 3000000 | wc -c",
+            80,
+            24,
+        );
+        let seat = session.join(1, 80, 24, true, false);
+        assert!(shown(&seat, "ready").await);
+        seat.controls().input(vec![b'x'; 3_000_000]);
+        assert!(shown(&seat, "3000000").await);
+        session.end("done");
     }
 }

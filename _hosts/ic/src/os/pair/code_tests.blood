@@ -1,0 +1,64 @@
+namespace ic.os.pair.code
+
+const CODE: str = "vphf3wkQ7xK"
+
+test "the code alone is the code" {
+    for pasted in [
+        "vphf3wkQ7xK", "  vphf3wkQ7xK\n", "'vphf3wkQ7xK'", "\"vphf3wkQ7xK\"", "\u{201c}vphf3wkQ7xK\u{201d}", "\u{a0}vphf3wkQ7xK\u{2028}",
+    ] {
+        assert setup_code(pasted) == .Some(CODE)
+    }
+}
+
+test "every command the setup page gives carries it out" {
+    // The shapes _editor/web's installCommand.test.ts pins, as a person copies them.
+    for pasted in [
+        "curl -fsSL https://intentic.dev/setup/vphf3wkQ7xK | sh",
+        "curl -fsSL https://intentic.dev/setup/vphf3wkQ7xK/my-project-ab12 | sh",
+        "irm https://intentic.dev/setup/vphf3wkQ7xK | iex",
+        "https://intentic.dev/setup/vphf3wkQ7xK",
+        "curl -fsSL https://intentic.dev/connect | env SYNC_DIR='~/Projects/mine' sh -s -- 'vphf3wkQ7xK'",
+        "curl -fsSL https://intentic.dev/connect | env CF_TOKEN=cf-token PLATFORM_URL=https://localhost:6480 INTENTIC_AGENT_AUTH_VOLUME='intentic-dev-agent-auth' sh -s -- vphf3wkQ7xK",
+        "$$env:SETUP_CODE='vphf3wkQ7xK'; irm https://intentic.dev/connect.ps1 | iex",
+        "$$env:WEB_ORIGIN='https://app.example.dev'; $$env:SETUP_CODE='vphf3wkQ7xK'; irm https://intentic.dev/connect.ps1 | iex",
+        "env SYNC_DIR='~/intentic/proj' sh _site/site/public/scripts/connect.sh 'vphf3wkQ7xK'",
+        "& ./_site/site/public/scripts/connect.ps1 -SetupCode 'vphf3wkQ7xK' -SyncDir '~/intentic/proj'",
+        "& ./connect.ps1 -setupcode:vphf3wkQ7xK",
+        "SETUP_CODE=vphf3wkQ7xK ic sandbox connect",
+        "ic sandbox connect vphf3wkQ7xK",
+        "sudo ic sandbox connect -y vphf3wkQ7xK",
+        "ic sandbox connect -y -- vphf3wkQ7xK",
+    ] {
+        assert setup_code(pasted) == .Some(CODE)
+    }
+}
+
+test "what carries no code is none" {
+    for pasted in [
+        "", "   ", "hello", "vphf3wk-Q7xK", "curl -fsSL https://intentic.dev/connect | sh", "https://intentic.dev/setup/",
+        "https://intentic.dev/setup/abc", "ic sandbox connect", "ic sandbox connect -y", "sh -s -- 'a b'",
+        "$$env:SETUP_CODE=''; irm https://intentic.dev/connect.ps1 | iex", "'", "\u{201c}", "vphf3wkQ7x\u{e9}",
+    ] {
+        assert setup_code(pasted) is .None
+    }
+    assert setup_code("a".repeat(65)) is .None
+}
+
+test "a huge paste is read only as far as a command goes" {
+    assert setup_code("${" ".repeat(PASTE_MAX)}$CODE") is .None
+    assert setup_code("ic sandbox connect $CODE ${"x".repeat(10_000)}") == .Some(CODE)
+    // The cut falls inside a character.
+    assert setup_code("ic sandbox connect $CODE ${"\u{17c}".repeat(5_000)}") == .Some(CODE)
+    assert setup_code("ic sandbox connect $CODE  ${"\u{17c}".repeat(5_000)}") == .Some(CODE)
+}
+
+/// Whatever is pasted, what comes out is a word a setup code can be.
+test "a paste of anything gives a code or none" (seed: u64, mut tape: std.Tape) {
+    let parts = ["/setup/", "SETUP_CODE=", "-SetupCode", "--", "connect.sh", "sandbox", "connect", " ", "'", "\u{2019}", ";", "|", ":", "-y", "abcdef", CODE, "\u{17c}", "\n"]
+    let pasted = ""
+    for _ in 0..tape.pick(24) { pasted.push(parts[tape.pick(parts.len())]) }
+    if setup_code(pasted) is .Some(code) {
+        assert is_code(code)
+        assert pasted.contains(code)
+    }
+}

@@ -12,6 +12,8 @@ Reads what Docker's errors mean and where Docker Desktop is installed, the same 
 
 ## Key files
 
-- [src/refusal.rs](src/refusal.rs): the kinds of refusal, read off the docker CLI's output.
-- [src/desktop_app.rs](src/desktop_app.rs): finding Docker Desktop, also from inside WSL.
-- [src/powershell.rs](src/powershell.rs): how both pass a script to PowerShell.
+Each has a `.rs` beside it, for the desktop app and the ic of Intel Macs.
+
+- [src/refusal.blood](src/refusal.blood): the kinds of refusal, read off the docker CLI's output.
+- [src/desktop_app.blood](src/desktop_app.blood): finding Docker Desktop, also from inside WSL.
+- [src/powershell.blood](src/powershell.blood): how both pass a script to PowerShell.

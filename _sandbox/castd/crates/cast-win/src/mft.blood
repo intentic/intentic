@@ -1,0 +1,377 @@
+/// Media Foundation's hardware H.264 encoder: Intel's Quick Sync, AMD's, or NVIDIA's own behind Windows' interface. It reads the
+/// textures the screen was copied into, on the same GPU: BGRA where it takes it, else NV12, which the GPU's video processor makes.
+///
+/// Its rate control is a mean under a peak with a floor under the QP, which is the closest it has to castd's quality under a cap.
+/// The peak is set once, at twice the cap it opened with: room for a keyframe or a new page. From then on the mean moves under
+/// it, alone: changing both at once had Intel's encoder start over with an IDR, either one alone did not.
+///
+/// An asynchronous encoder asks for input and says when it has output. One picture is in it at a time, so a picture that does not
+/// come back within two seconds means that it holds pictures back, which a live screen cannot have.
+namespace cast.win.mft
+
+const MS: u64 = 1_000_000
+/// How long an encoder may take to ask for a picture, or to give one back.
+priv const PATIENCE: u64 = 2_000 * MS
+/// How long one call into the shim waits.
+priv const LOOK: u32 = 10
+
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Setup {
+    pub width: u32
+    pub height: u32
+    pub fps: u32
+    /// The mean, and the most.
+    pub bps: u32
+    pub peak_bps: u32
+    pub min_qp: u32
+    /// 1: NV12 even where the encoder reads BGRA.
+    pub nv12: u32
+}
+
+@derive(Eq, Show)
+pub struct Info {
+    /// Its own (`Intel® Quick Sync Video H.264 Encoder MFT`), empty when it has none.
+    pub name: str
+    pub is_async: bool
+    pub is_low_delay: bool
+    pub is_nv12: bool
+    pub has_min_qp: bool
+}
+
+/// What changes between two pictures.
+@derive(Copy, Eq, Show)
+pub enum Knob { Bitrate, MinQp, Keyframe }
+
+@derive(Copy, Eq, Show)
+pub enum Event { WantsInput, HasOutput }
+
+/// An access unit, before its bytes are taken.
+@derive(Copy, Eq, Show)
+pub struct Coded { pub size: u32, pub is_key: bool }
+
+/// The encoder, one call at a time.
+pub shareable service Transform {
+    /// The name of the one Media Foundation prefers on this adapter; None when it has no hardware encoder.
+    fn found(luid: i64) -> Option<str>;
+    /// Opens it on the device the frames are textures of.
+    fn open(target: cast.win.gpu.Target, setup: Setup) -> (u64, Info) fails { cast.win.gpu.Failed };
+    fn close(id: u64);
+    /// SPS and PPS as its output type has them; empty while it has none.
+    fn header(id: u64) -> Vec<u8>;
+    /// Whether it took the value.
+    fn set(id: u64, knob: Knob, value: u32) -> bool;
+    /// Waits for `event` for `ms` at most; false when it did not come. One that is not asynchronous is always ready.
+    fn wait(id: u64, event: Event, ms: u32) -> bool fails { cast.win.gpu.Failed };
+    /// Gives it a picture: a texture of its device, when it is shown and for how long, in 100 ns units.
+    fn give(id: u64, texture: u64, time: i64, length: i64) fails { cast.win.gpu.Failed };
+    /// Takes one access unit out of it and keeps it; None when there is none after all.
+    fn output(id: u64) -> Option<Coded> fails { cast.win.gpu.Failed };
+    /// Copies the kept one, `out` being as long as it is.
+    fn take(id: u64, mut out: [u8]) fails { cast.win.gpu.Failed };
+}
+
+/// What a failed call is called, as the shim numbers them (CWIN_MFT_*).
+priv fn step_name(step: i32) -> str {
+    match step {
+        1 => "mfplat.dll",
+        2 => "MFStartup",
+        4 => "ActivateObject",
+        5 => "GetAttributes",
+        6 => "MF_TRANSFORM_ASYNC_UNLOCK",
+        7 => "MFCreateDXGIDeviceManager",
+        8 => "ResetDevice",
+        9 => "MFT_MESSAGE_SET_D3D_MANAGER",
+        10 => "MFCreateMediaType",
+        11 => "SetOutputType",
+        12 => "SetInputType (NV12)",
+        13 => "the video processor",
+        14 => "BEGIN_STREAMING",
+        15 => "the frame could not be converted",
+        16 => "MFCreateSample",
+        17 => "ProcessInput",
+        18 => "ProcessOutput",
+        19 => "the encoder's output",
+        20 => "the encoder failed",
+        _ => "Media Foundation",
+    }
+}
+
+/// No hardware encoder on the adapter.
+priv const STEP_NONE: i32 = 3
+
+priv fn refused(why: str) -> cast.encoder.EncoderError { .Refused { why: why.clone() } }
+
+priv fn explain(e: cast.win.gpu.Failed) -> str needs { cast.win.words.Words } {
+    "${step_name(e.step)}: ${cast.win.words.of_result(e.code)}"
+}
+
+/// What to try, for finding out what an encoder does.
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    /// NV12 even where the encoder reads BGRA (`CAST_WIN_MF_NV12`).
+    pub nv12: bool = false
+    /// Take the request for an IDR back once it came: some encoders keep it standing (`CAST_WIN_MF_UNFORCE`).
+    pub unforce: bool = false
+}
+
+pub fn Settings.of_environment() -> Settings needs { std.sys.Env } {
+    Settings {
+        nv12: std.sys.Env.var("CAST_WIN_MF_NV12") is .Some(_),
+        unforce: std.sys.Env.var("CAST_WIN_MF_UNFORCE") is .Some(_),
+    }
+}
+
+priv struct Coder {
+    id: u64
+    name: str
+    width: u32
+    height: u32
+    fps: u32
+    is_async: bool
+    has_min_qp: bool
+    peak: u32
+    /// The mean and the QP floor it has: one that does not change costs nothing.
+    bps: u32
+    min_qp: u32
+    headers: Vec<u8>
+    /// The next picture has to be an IDR: the one that gave the headers was one nobody saw.
+    wants_idr: bool = false
+}
+
+/// The QP floor for castd's CRF, on the same scale.
+priv fn target_qp(crf: f32) -> u32 { crf.round().clamp(1.0, 51.0).to_u32() }
+
+priv fn bps_of(max_kbps: u32) -> u32 { std.num.max(max_kbps, 100u32).saturating_mul(1000) }
+
+priv fn quality_of(rate: cast.encoder.Rate) -> (f32, u32) {
+    match rate {
+        .Steady { crf, max_kbps } => (crf, max_kbps),
+        .Full { crf, max_kbps, .. } => (crf, max_kbps),
+        .Key { crf, max_kbps, .. } => (crf, max_kbps),
+        .Still { crf, max_kbps, .. } => (crf, max_kbps),
+    }
+}
+
+/// Media Foundation for [[cast.encoder.Kind.MediaFoundation]], on the GPU the frames are on; `adapter` is its name. Every other
+/// kind goes to the encoders outside it.
+pub layer Encoder(settings: Settings, adapter: str): cast.encoder.Encoders
+    needs { cast.encoder.Encoders, Transform, cast.win.gpu.Gpus, cast.win.gpu.Bench, cast.win.words.Words, std.sys.Clock, std.Log } {
+    let coders: std.sync.Mutex<Vec<Option<Coder>>> = no_coders()
+    defer close_all(move coders)
+
+    fn open(kind: cast.encoder.Kind, config: cast.encoder.Config) -> cast.encoder.Opened
+        fails { cast.encoder.EncoderError } {
+        if kind != .MediaFoundation { return cast.encoder.Encoders.open(kind, config)? }
+        let made: Coder = open_one(settings, adapter, config)?
+        let headers: Vec<u8> = made.headers.clone()
+        let held: Option<Coder> = .Some(move made)
+        let slot: u64 = coders.with({ mut table => put_in(mut table, mut held) })
+        cast.encoder.Opened { id: cast.encoder.Kind.id(.MediaFoundation, slot), formats: [.Native], threaded: false, headers }
+    }
+
+    fn rate(id: u64, rate: cast.encoder.Rate) {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        let .Some(coder) = held else {
+            cast.encoder.Encoders.rate(id, rate)
+            return
+        }
+        coder.move_rate(rate)
+        held = .Some(move coder)
+        coders.with({ mut table => put_back(mut table, id, mut held) })
+    }
+
+    fn encode(id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        let .Some(coder) = held else {
+            return cast.encoder.Encoders.encode(id, frame, picture, still, mut out)?
+        }
+        let encoded: std.Result<cast.encoder.Encoded, cast.encoder.EncoderError> =
+            try coder.encode_frame(settings, frame, picture, mut out)
+        held = .Some(move coder)
+        coders.with({ mut table => put_back(mut table, id, mut held) })
+        encoded?
+    }
+
+    fn sharper(id: u64) -> bool {
+        if cast.encoder.Kind.owns(.MediaFoundation, id) { false } else { cast.encoder.Encoders.sharper(id) }
+    }
+
+    fn close(id: u64) {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        match held {
+            .Some(coder) => Transform.close(coder.id),
+            .None => cast.encoder.Encoders.close(id),
+        }
+    }
+}
+
+priv fn no_coders() -> std.sync.Mutex<Vec<Option<Coder>>> { std.sync.Mutex.new<Vec<Option<Coder>>>([]) }
+
+/// Keeps `coder` in the first free place of `table`, which it answers.
+priv fn put_in(mut table: Vec<Option<Coder>>, mut coder: Option<Coder>) -> u64 {
+    for i in 0..table.len() {
+        if table[i] is .None {
+            table[i] = coder.take()
+            return i
+        }
+    }
+    table.push(coder.take())
+    table.len() - 1
+}
+
+/// The coder `id` names, out of the table while it works; none when the id is not one of ours.
+priv fn take_out(mut table: Vec<Option<Coder>>, id: u64) -> Option<Coder> {
+    let slot: u64 = cast.encoder.slot_of(id)
+    if !cast.encoder.Kind.owns(.MediaFoundation, id) || slot >= table.len() { return .None }
+    table[slot].take()
+}
+
+priv fn put_back(mut table: Vec<Option<Coder>>, id: u64, mut coder: Option<Coder>) {
+    table[cast.encoder.slot_of(id)] = coder.take()
+}
+
+priv fn close_all(move coders: std.sync.Mutex<Vec<Option<Coder>>>) needs { Transform } {
+    for held in coders.into_inner() { if held is .Some(coder) { Transform.close(coder.id) } }
+}
+
+priv fn open_one(settings: Settings, adapter: str, config: cast.encoder.Config) -> Coder
+    needs { Transform, cast.win.gpu.Gpus, cast.win.gpu.Bench, cast.win.words.Words, std.sys.Clock, std.Log }
+    fails { cast.encoder.EncoderError } {
+    let .Some(target) = cast.win.gpu.Bench.target() else { fail refused("mf: there is no GPU the frames are on") }
+    let bps: u32 = bps_of(config.max_kbps)
+    let setup: Setup = Setup {
+        width: config.width,
+        height: config.height,
+        fps: std.num.max(config.fps, 1u32),
+        bps,
+        peak_bps: bps.saturating_mul(2),
+        min_qp: target_qp(config.crf),
+        nv12: if settings.nv12 { 1 } else { 0 },
+    }
+    let (id, info) = Transform.open(target, setup) catch { e =>
+        fail refused(if e.step == STEP_NONE {
+            "Media Foundation has no hardware H.264 encoder on $adapter"
+        } else {
+            explain(e)
+        })
+    }
+    let coder: Coder = Coder {
+        id,
+        name: if info.name.is_empty() { "a hardware H.264 encoder" } else { info.name.clone() },
+        width: setup.width,
+        height: setup.height,
+        fps: setup.fps,
+        is_async: info.is_async,
+        has_min_qp: info.has_min_qp,
+        peak: setup.peak_bps,
+        bps,
+        min_qp: setup.min_qp,
+        headers: Transform.header(id),
+    }
+    if coder.headers.is_empty() && (try coder.prime(settings, target)).err() is .Some(e) {
+        Transform.close(id)
+        fail e
+    }
+    std.Log.debug("${coder.name}: ${setup.width}x${setup.height}, ${if info.is_async { "asynchronous" } else { "synchronous" }}, ${
+        if info.is_nv12 { "NV12" } else { "BGRA" }}, ${
+        if info.is_low_delay { "low-delay" } else { "peak-constrained" }} VBR${
+        if info.has_min_qp { " with a QP floor" } else { "" }}")
+    coder
+}
+
+/// Encodes a black picture to learn SPS and PPS from its IDR, where the output type does not have them.
+priv fn Coder.prime(mut c: Coder, settings: Settings, target: cast.win.gpu.Target)
+    needs { Transform, cast.win.gpu.Gpus, cast.win.words.Words, std.sys.Clock } fails { cast.encoder.EncoderError } {
+    let black: u64 = cast.win.gpu.Gpus.texture(target.gpu, c.width, c.height) catch { e => fail refused(e.why()) }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let how: std.Result<bool, cast.encoder.EncoderError> = try c.encode_texture(settings, black, 0, true, mut out)
+    cast.win.gpu.Gpus.free(black)
+    let _ = how?
+    let headers: std.bytes.Bytes = std.bytes.Bytes.new()
+    for n in cast.mp4.nals(out.view_of()) {
+        let kind: u8 = out.view_of()[n.from] & 0x1f
+        if kind != 7 && kind != 8 { continue }
+        headers.push_bytes([0, 0, 0, 1])
+        headers.push_bytes(out.view_of()[n.from..n.to])
+    }
+    if headers.len() == 0 { fail refused("the encoder's IDR carries no SPS") }
+    c.headers = headers.into_vec()
+    c.wants_idr = true
+}
+
+priv fn Coder.move_rate(mut c: Coder, rate: cast.encoder.Rate) needs { Transform } {
+    let (crf, max_kbps) = quality_of(rate)
+    let bps: u32 = std.num.min(bps_of(max_kbps), c.peak)
+    let qp: u32 = target_qp(crf)
+    if c.bps != bps { let _ = Transform.set(c.id, .Bitrate, bps) }
+    if c.has_min_qp && c.min_qp != qp { let _ = Transform.set(c.id, .MinQp, qp) }
+    c.bps = bps
+    c.min_qp = qp
+}
+
+priv fn Coder.encode_frame(mut c: Coder, settings: Settings, frame: cast.frame.Frame, picture: cast.encoder.Picture,
+    mut out: std.bytes.Bytes) -> cast.encoder.Encoded
+    needs { Transform, cast.win.words.Words, std.sys.Clock } fails { cast.encoder.EncoderError } {
+    let .Native(native) = frame else { fail refused("mf reads textures on its GPU, not frames in memory") }
+    if native.width != c.width || native.height != c.height || picture.y != 0 {
+        fail refused("mf: the frame is not of the encoder's size")
+    }
+    let before: u64 = out.len()
+    let coded: std.Result<bool, cast.encoder.EncoderError> =
+        try c.encode_texture(settings, native.handle, picture.ts_ms, picture.idr || c.wants_idr, mut out)
+    if coded.is_err() { out.truncate(before) }
+    let keyframe: bool = coded?
+    c.wants_idr = false
+    cast.encoder.Encoded { keyframe, qp: .None, crf_avg: 0.0 }
+}
+
+/// Waits for `event`, for two seconds at most.
+priv fn Coder.await(c: Coder, event: Event)
+    needs { Transform, cast.win.words.Words, std.sys.Clock } fails { cast.encoder.EncoderError } {
+    let since: u64 = std.sys.Clock.now()
+    loop {
+        let came: bool = Transform.wait(c.id, event, LOOK) catch { e => fail refused("${c.name}: ${explain(e)}") }
+        if came { return }
+        if std.sys.Clock.now() - since >= PATIENCE {
+            let what: str = if event == .HasOutput { "output" } else { "request for input" }
+            fail refused("${c.name}: no $what within 2 s: the encoder holds pictures back")
+        }
+    }
+}
+
+/// Encodes one texture; whether it came out as a keyframe.
+priv fn Coder.encode_texture(mut c: Coder, settings: Settings, texture: u64, ts_ms: i64, idr: bool, mut out: std.bytes.Bytes)
+    -> bool needs { Transform, cast.win.words.Words, std.sys.Clock } fails { cast.encoder.EncoderError } {
+    c.await(.WantsInput)?
+    if idr { let _ = Transform.set(c.id, .Keyframe, 1) }
+    // A day of milliseconds is far below where this would not fit.
+    let time: i64 = std.num.clamp(ts_ms, 0i64, 900_000_000_000_000i64) * 10_000
+    Transform.give(c.id, texture, time, 10_000_000 / c.fps.to_i64()) catch { e => fail refused(explain(e)) }
+    let since: u64 = std.sys.Clock.now()
+    loop {
+        c.await(.HasOutput)?
+        let coded: Option<Coded> = Transform.output(c.id) catch { e => fail refused("${c.name}: ${explain(e)}") }
+        if c.headers.is_empty() { c.headers = Transform.header(c.id) }
+        if coded is .Some(one) {
+            if idr && settings.unforce { let _ = Transform.set(c.id, .Keyframe, 0) }
+            return c.take(one, mut out)?
+        }
+        // One that is not asynchronous has the picture by now, or keeps it.
+        if !c.is_async || std.sys.Clock.now() - since >= PATIENCE {
+            fail refused("${c.name}: the encoder holds pictures back")
+        }
+    }
+}
+
+/// Takes the access unit, with SPS and PPS before an IDR that comes without.
+priv fn Coder.take(c: Coder, coded: Coded, mut out: std.bytes.Bytes) -> bool
+    needs { Transform, cast.win.words.Words } fails { cast.encoder.EncoderError } {
+    let unit: Vec<u8> = Vec.filled(coded.size.to_u64(), 0u8)
+    Transform.take(c.id, mut unit) catch { e => fail refused(explain(e)) }
+    let types: Vec<u8> = cast.encoder.nal_types(unit)
+    let is_key: bool = coded.is_key || types.contains(5)
+    if is_key && !types.contains(7) { out.push_bytes(c.headers) }
+    out.push_bytes(unit)
+    is_key
+}

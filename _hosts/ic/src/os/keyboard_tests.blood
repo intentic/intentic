@@ -1,0 +1,182 @@
+namespace ic.os.keyboard
+
+/// Lines of `/usr/share/X11/xkb/rules/evdev.lst` from xkeyboard-config 2.42, as they are there: a model, three layouts,
+/// their variants (one, `us` of `ba`, named like a layout), and an option.
+const EVDEV: str = """
+    ! model
+      pc105           Generic 105-key PC
+
+    ! layout
+      us              English (US)
+      de              German
+      pl              Polish
+
+    ! variant
+      intl            us: English (US, intl., with dead keys)
+      dvorak          us: English (Dvorak)
+      nodeadkeys      de: German (no dead keys)
+      us              ba: Bosnian (US)
+
+    ! option
+      grp                  Switching to another layout
+      grp:switch           Right Alt (while pressed)
+    """
+
+fn golden(of: str, at: u64) -> std.json.Value needs { std.sys.Fs } {
+    ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), of)[at].clone()
+}
+
+fn choice(layout: str, variant: str = "") -> Choice {
+    Choice { layout: layout.clone(), variant: if variant.is_empty() { .None } else { .Some(variant.clone()) } }
+}
+
+test "xkbs list reads as layouts with their variants" {
+    provide { std.sys.Host } {
+        let read = layouts_in(EVDEV)
+        assert read.len() == 3
+        assert read[0] == Layout {
+            layout: "us",
+            name: "English (US)",
+            variants: [
+                Variant { variant: "intl", name: "English (US, intl., with dead keys)" },
+                Variant { variant: "dvorak", name: "English (Dvorak)" },
+            ],
+        }
+        // A variant whose layout is not in the list is left out, not hung on another.
+        assert read[2].variants.is_empty()
+        assert layouts_value(read) == golden("/keyboardLayouts", 0)
+    }
+}
+
+test "every keyboard status the contract shows is what the mapping makes" {
+    provide { std.sys.Host } {
+        let read = layouts_in(EVDEV)
+        let german = golden("/keyboardStatus", 0)
+        assert status_value(read, chosen(config_for(choice("de", "nodeadkeys"))), .None) == german
+        // Nothing chosen and no session: the default.
+        assert status_value(read, .None, .None) == golden("/keyboardStatus", 1)
+        // Nothing chosen: the running session's own, by its name.
+        assert status_value(read, .None, .Some("German (no dead keys)")) == german
+        // A choice xkb has no name for still says what it is.
+        let odd = jsonx.encode(status_value(read, .Some(choice("xx")), .None))
+        assert odd == "{\"layout\":\"xx\",\"name\":null,\"variant\":null}"
+    }
+}
+
+test "the settings file says the choice and reads back as it" {
+    let file = config_for(choice("de", "nodeadkeys"))
+    assert file == "# Written by `ic os keyboard set` (System settings, Input): the layout of every keyboard on this screen.\n# Changed from there; a hand edit is replaced the next time a layout is chosen.\ninput type:keyboard {\n    xkb_layout de\n    xkb_variant nodeadkeys\n}\n"
+    assert chosen(file) == .Some(choice("de", "nodeadkeys"))
+    assert config_for(choice("pl")).ends_with("chosen.\ninput type:keyboard {\n    xkb_layout pl\n}\n")
+    assert chosen(config_for(choice("pl"))) == .Some(choice("pl"))
+    assert chosen("input type:keyboard xkb_layout fr\ninput type:keyboard xkb_variant \"\"\n") == .Some(choice("fr"))
+    assert chosen("# nothing yet\n") is .None
+    assert chosen("# xkb_layout de\n") is .None
+}
+
+test "the running session moves through keymaps xkb can build" {
+    assert live_commands(choice("us", "intl")) == [
+        "input type:keyboard xkb_variant \"\"", "input type:keyboard xkb_layout us",
+        "input type:keyboard xkb_variant intl",
+    ]
+    assert live_commands(choice("pl")).len() == 2
+}
+
+test "names go both ways and only xkbs names are taken" {
+    let read = layouts_in(EVDEV)
+    assert name_of(read, choice("us", "dvorak")) == .Some("English (Dvorak)")
+    assert name_of(read, choice("us", "nodeadkeys")) is .None
+    assert by_name(read, "Polish") == .Some(choice("pl"))
+    assert by_name(read, "Klingon") is .None
+    for good in ["us", "de", "nodeadkeys", "alt-intl", "mac_nodeadkeys", "ch+fr"] { assert is_xkb_name(good) }
+    for bad in ["", "-de", "de;exec x", "de fr", "\"\"", "de,fr", "é", "de\n"] { assert !is_xkb_name(bad) }
+}
+
+/// The real list on this machine, when it has one: every layout named and none lost.
+test "the installed list reads whole where there is one" {
+    provide { std.sys.Host } {
+        let .Some(text) = ic.files.text("/usr/share/X11/xkb/rules/evdev.lst") else { return }
+        let read = layouts_in(text)
+        assert read.len() > 50
+        assert read.any({ l => l.layout == "us" && !l.variants.is_empty() })
+    }
+}
+
+const FILE: str = "/os/etc/intentic/sway.d/40-keyboard.conf"
+
+/// The desktop edition, with xkb's list and no session yet.
+fn desk() needs { std.sys.Env.TestControl, std.sys.Fs } {
+    std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+    ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition": "desktop"}"#)
+    ic.fake.file("/os/usr/share/X11/xkb/rules/evdev.lst", EVDEV)
+}
+
+fn session() needs { std.sys.Env.TestControl, std.sys.Fs } {
+    std.sys.Env.Test.set("SWAYSOCK", "/run/sway.sock")
+    ic.fake.file("/run/sway.sock", "")
+}
+
+test "a layout is kept and applied to the session that runs" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        set("pl", .None)?
+        assert bounded.Script.ran().is_empty()
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("The keyboard is Polish from the next time the screen starts")
+        session()
+        bounded.Script.on("swaymsg", bounded.said(r#"[{"success": true}, {"success": true}]"#))
+        set("de", .Some("nodeadkeys"))?
+        assert ic.files.text(FILE) == .Some(config_for(choice("de", "nodeadkeys")))
+        assert bounded.Script.ran()[0].cmd.args[3]
+            == "input type:keyboard xkb_variant \"\"; input type:keyboard xkb_layout de; input type:keyboard xkb_variant nodeadkeys"
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("The keyboard is German (no dead keys) now, and at every start.")
+    }
+}
+
+test "what xkb does not name is refused and nothing is kept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        let fix = "\n   fix:     ic os keyboard layouts"
+        let odd = "Name a layout and variant as xkb does (ic os keyboard layouts), like de or nodeadkeys."
+        let cases: Vec<(str, Option<str>, str)> = [
+            ("de;exec x", .None, odd.clone()),
+            ("de", .Some("-"), odd.clone()),
+            ("xx", .None, "There is no keyboard layout called xx.$fix"),
+            ("de", .Some("intl"), "de has no variant called intl.$fix"),
+        ]
+        for (layout, variant, said) in cases { assert (try set(layout, variant)) is .Err(e) && e.said == said }
+        assert !ic.files.exists(FILE)
+        std.sys.Fs.remove("/os/usr/share/X11/xkb/rules/evdev.lst")?
+        assert (try status(false)) is .Err(e)
+            && e.said == "could not read the keyboard layouts (/os/usr/share/X11/xkb/rules/evdev.lst): ${bounded.words(.NotFound)}"
+    }
+}
+
+test "the layout in use is the file's and else the session's own" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        session()
+        bounded.Script.on("swaymsg", bounded.said(r#"[
+            {"type": "pointer", "xkb_active_layout_name": "German"},
+            {"type": "keyboard"},
+            {"type": "keyboard", "xkb_active_layout_name": "Polish"}
+        ]"#))
+        status(true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "{\"layout\":\"pl\",\"name\":\"Polish\",\"variant\":null}\n"
+        ic.fake.file(FILE, config_for(choice("us", "dvorak")))
+        std.sys.Stdio.Capture.clear_stdout()
+        status(true)?
+        assert std.sys.Stdio.Capture.stdout_text()?
+            == "{\"layout\":\"us\",\"name\":\"English (Dvorak)\",\"variant\":\"dvorak\"}\n"
+        assert bounded.Script.ran().len() == 1
+    }
+}
+
+test "the layouts are listed with the variants of each" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        list(false)?
+        let shown = std.sys.Stdio.Capture.stdout_text()?
+        assert shown.contains("English (US) (variants: intl, dvorak)")
+        assert shown.contains("Polish\n")
+    }
+}

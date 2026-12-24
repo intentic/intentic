@@ -1,6 +1,6 @@
 // Writes soft-deletes.json: the web demo's longest conversation (cnv_soft_deletes), the one the phone and long-chat
 // labs inflate, reduced to what a transcript row draws. The core inflates it the same way _tools/perf does
-// (src/conversation/fixture.rs), so the app's preview and the web labs draw the same text.
+// (src/conversation/fixture.blood), so the app's preview and the web labs draw the same text.
 //
 //   cd _site/demo && bun --conditions=@intentic/src ../../_editor/mobile-core/fixtures/make-soft-deletes.ts
 import { writeFileSync } from "node:fs";

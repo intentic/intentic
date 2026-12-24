@@ -280,6 +280,8 @@ pub struct Opener {
     key: LessSafeKey,
     counter: u64,
     ended: bool,
+    /// Read already, and to be read again: the record that proved who the other end is.
+    early: Option<(Kind, Vec<u8>)>,
 }
 
 /// Both directions of an agreed move, as this side sees them.
@@ -330,6 +332,7 @@ fn session(
             key: receive,
             counter: 0,
             ended: false,
+            early: None,
         },
     })
 }
@@ -344,7 +347,8 @@ pub struct Opening {
 }
 
 /// Open as the source: an encapsulation to the target's key, the one the daemon handed over. Consumes the source's
-/// keys: one move each.
+/// keys: one move each. One opening greets every address that may be the target's: each answer to it carries an
+/// encapsulation of its own, so no two sessions share a key.
 pub fn open(keys: Keys, target: &MoveKey, move_id: &str) -> Result<Opening> {
     let context = context(move_id, target, &keys.public);
     let to = hkem::PublicKey::from_bytes(target).map_err(|_| unusable())?;
@@ -361,7 +365,7 @@ pub fn open(keys: Keys, target: &MoveKey, move_id: &str) -> Result<Opening> {
 
 impl Opening {
     /// Finish with the target's hello: refused unless it names the target's key, then both agreements make the session.
-    pub fn finish(self, answer: &Hello) -> Result<Session> {
+    pub fn finish(&self, answer: &Hello) -> Result<Session> {
         if !is_expected(&answer.public, &self.target) {
             bail!("{NOT_THE_ONE}");
         }
@@ -443,6 +447,9 @@ impl Opener {
     /// Read and open the next record. A record that does not open (tampered, reordered, replayed, under another key)
     /// is an error, and so is the stream stopping before its END.
     pub fn next(&mut self, from: &mut impl Read) -> Result<(Kind, Vec<u8>)> {
+        if let Some(record) = self.early.take() {
+            return Ok(record);
+        }
         if self.ended {
             bail!("the other computer sent more after it said it was done.");
         }
@@ -491,7 +498,14 @@ impl Opener {
     }
 }
 
-fn send_hello(stream: &mut impl Write, hello: &[u8]) -> Result<()> {
+impl Opener {
+    /// Has `record` be the next one again.
+    pub fn unread(&mut self, record: (Kind, Vec<u8>)) {
+        self.early = Some(record);
+    }
+}
+
+pub fn send_hello(stream: &mut impl Write, hello: &[u8]) -> Result<()> {
     stream
         .write_all(hello)
         .and_then(|()| stream.flush())
@@ -505,34 +519,6 @@ pub fn is_expected(theirs: &MoveKey, wanted: &MoveKey) -> bool {
         .zip(wanted)
         .fold(0u8, |differ, (a, b)| differ | (a ^ b))
         == 0
-}
-
-/// The source's handshake over `stream`: its hello out, the target's in, checked against `target` (the key the daemon
-/// handed over). Nothing sealed has gone either way when it fails.
-pub fn source_handshake<S: Read + Write>(
-    stream: &mut S,
-    keys: Keys,
-    move_id: &str,
-    target: &MoveKey,
-) -> Result<Session> {
-    let opening = open(keys, target, move_id)?;
-    send_hello(stream, &opening.hello)?;
-    let answer = read_hello(stream, Role::Source, move_id)?;
-    opening.finish(&answer)
-}
-
-/// The target's handshake over `stream`: the source's hello in, then `expected` (the source's key the daemon handed
-/// over, asked only once a hello is in), then this side's hello out. A stranger is sent nothing at all.
-pub fn target_handshake<S: Read + Write>(
-    stream: &mut S,
-    keys: &Keys,
-    move_id: &str,
-    expected: impl FnOnce() -> Result<MoveKey>,
-) -> Result<Session> {
-    let opening = read_hello(stream, Role::Target, move_id)?;
-    let (hello, session) = answer(keys, &opening, &expected()?, move_id)?;
-    send_hello(stream, &hello)?;
-    Ok(session)
 }
 
 /// Both ends of one honest move, agreed in memory: for the tests that need a session and not the handshake.
@@ -878,59 +864,6 @@ mod tests {
             .unwrap()
             .0
             .contains("too old"));
-    }
-
-    #[test]
-    fn a_handshake_with_the_wrong_expected_key_sends_nothing_sealed() {
-        use std::net::{TcpListener, TcpStream};
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let source = Keys::generate().unwrap();
-        let target = Keys::generate().unwrap();
-        let stranger = Keys::generate().unwrap().public;
-        let target_public = target.public;
-        let accepting = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            target_handshake(&mut stream, &target, "m", || Ok(stranger)).map(|_| ())
-        });
-        let mut stream = TcpStream::connect(address).unwrap();
-        // The target sends nothing back, so the source hears the connection close instead of a hello.
-        let ours = source_handshake(&mut stream, source, "m", &target_public);
-        let theirs = accepting.join().unwrap().unwrap_err();
-        assert!(
-            theirs.0.contains("not the one this move was set up with"),
-            "{}",
-            theirs.0
-        );
-        assert!(ours.is_err());
-    }
-
-    #[test]
-    fn a_handshake_over_a_socket_agrees() {
-        use std::net::{TcpListener, TcpStream};
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let source = Keys::generate().unwrap();
-        let target = Keys::generate().unwrap();
-        let (source_public, target_public) = (source.public, target.public);
-        let accepting = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut session =
-                target_handshake(&mut stream, &target, "m", || Ok(source_public)).unwrap();
-            session.send.send(&mut stream, Kind::Ack, b"ready").unwrap();
-            session.receive.next(&mut stream).unwrap()
-        });
-        let mut stream = TcpStream::connect(address).unwrap();
-        let mut session = source_handshake(&mut stream, source, "m", &target_public).unwrap();
-        assert_eq!(
-            session.receive.next(&mut stream).unwrap(),
-            (Kind::Ack, b"ready".to_vec())
-        );
-        session
-            .send
-            .send(&mut stream, Kind::Manifest, b"{}")
-            .unwrap();
-        assert_eq!(accepting.join().unwrap(), (Kind::Manifest, b"{}".to_vec()));
     }
 
     #[test]

@@ -241,7 +241,7 @@ export const EnvironmentLiveApplySchema = z.object({
 });
 export type EnvironmentLiveApply = z.infer<typeof EnvironmentLiveApplySchema>;
 // (2026-12-09) WHAT A LIVE APPLY PUT INTO THIS CONTAINER, as ic writes it into the container's own filesystem at
-// LIVE_ENVIRONMENT_PATH (_hosts/ic/src/sandbox/live_apply/commit.rs MARKER_PATH), last, once every file is in place. It
+// LIVE_ENVIRONMENT_PATH (_hosts/ic/src/sandbox/live_apply/commit.blood MARKER_PATH), last, once every file is in place. It
 // lives exactly as long as the files it describes: both go when the container is recreated. `from` is the overlay hash
 // the container was created with (its SANDBOX_ENVIRONMENT_HASH; null for a stock image), which the daemon matches before
 // it believes the rest. `env` is the new build's `ENV` values the processes the daemon starts from now on get.
@@ -258,7 +258,7 @@ export const LiveEnvironmentSchema = z.object({
 });
 export type LiveEnvironment = z.infer<typeof LiveEnvironmentSchema>;
 // (2026-12-09) A RELEASE PUT INTO THIS CONTAINER WITHOUT RECREATING IT (`ic sandbox update`, when the release changes only
-// the image's per-commit stage), as ic writes it at LIVE_UPDATE_PATH (_hosts/ic/src/sandbox/live_apply/update_decide.rs
+// the image's per-commit stage), as ic writes it at LIVE_UPDATE_PATH (_hosts/ic/src/sandbox/live_apply/update_decide.blood
 // MARKER_PATH): `switching` before the first file is touched, `done` last, once the new trees are in place. A container's
 // environment is fixed for its life, so the values the update moves (`env`: the rollback target SANDBOX_PREVIOUS_IMAGE, the
 // base's digest SANDBOX_BASE_DIGEST, the channel SANDBOX_CHANNEL) are here, beside what they were (`was`, null for unset),

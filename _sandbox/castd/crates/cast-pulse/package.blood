@@ -1,0 +1,18 @@
+/// A PulseAudio source as castd's sound, Linux only; PipeWire's Pulse server answers it too. libpulse-simple is opened when
+/// a program first asks for sound, never linked, so one binary runs on computers that have none.
+Package {
+    name: "cast_pulse"
+    src: "src"
+    caps: []
+    deps: [Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [] }]
+    ffi: Ffi {
+        symbols: ["cast_pulse_*"]
+        common: Link {
+            c_sources: ["shim/shim.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        // glibc before 2.34 has dlopen in a library of its own.
+        linux: Link { libs: ["dl"] }
+    }
+}

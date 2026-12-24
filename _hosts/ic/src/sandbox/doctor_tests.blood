@@ -1,0 +1,188 @@
+namespace ic.sandbox.doctor
+
+/// The problem and the remedy of a failed link, and whether it is for good.
+priv fn failed(verdict: Verdict) -> (str, str, bool) {
+    match verdict {
+        .Settled { outcome: .Fail { problem, remedy } } => (problem.clone(), remedy.clone(), true),
+        .Pending { outcome: .Fail { problem, remedy } } => (problem.clone(), remedy.clone(), false),
+        _ => ("not a failure", "", false),
+    }
+}
+
+priv fn health(text: str) -> Option<std.json.Value> { .Some(ic.fake.json(text)) }
+
+test "a missing container names where to set it up again" {
+    let (_, remedy, settled) = failed(no_container("intentic-sandbox-x"))
+    assert remedy.contains("set it up again on this machine") && settled
+}
+
+test "a running container passes and a crash loop is named" {
+    assert container_state("running 0", "c") == passed()
+    let (looping, log, waits) = failed(container_state("running 7", "intentic-sandbox-work"))
+    assert looping.contains("7 restarts") && !waits
+    assert log == "read its log: ic sandbox logs work --tail 100"
+    let (_, start, settled) = failed(container_state("exited 0", "intentic-sandbox-work"))
+    assert start == "start it: ic sandbox start work" && settled
+}
+
+test "readiness is read where the daemon reports it and a failed conversion is a failure" {
+    // Every daemon since the boot chain reports `boot.ready`; the top-level `ready` was an older daemon's.
+    let warming = daemon(health(r#"{"boot":{"ready":false,"steps":[]}}"#), .None, "c")
+    assert warming is .Pending { outcome: .Warn { .. } }
+    let converted = health(r#"{"boot":{"ready":true},"state":{"journal":"failed"}}"#)
+    let (_, remedy, settled) = failed(daemon(converted, .None, "intentic-sandbox-work"))
+    assert remedy.contains("ic sandbox rollback work") && settled
+}
+
+test "a daemon netd keeps restarting is settled as a crash not waited on as silence" {
+    // Docker counts no restart of a container whose netd restarts its daemon, so this is the only word of it.
+    let looping = "netd restarted it 3 times in the last ten minutes, and it is down again"
+    let (problem, remedy, settled) = failed(daemon(.None, .Some("$looping\u{1b}[2J"), "intentic-sandbox-work"))
+    assert settled
+    // What it says comes from inside the sandbox: nothing a terminal acts on is passed on.
+    assert problem == "the daemon keeps crashing: $looping[2J."
+    assert remedy.contains("ic sandbox logs work") && remedy.contains("ic sandbox rollback work")
+    // Without netd's word, silence is still waited on.
+    let (_, _, waited) = failed(daemon(.None, .None, "c"))
+    assert !waited
+}
+
+test "a warming daemon is a warning with its step not a failure" {
+    let warming = health(r#"{"ready":false,"boot":{"steps":[{"state":"running","label":"index the workspace"}]}}"#)
+    let said = daemon(warming, .None, "c")
+    assert said is .Pending { outcome: .Warn { problem } } && problem.contains("index the workspace")
+    assert daemon(health(r#"{"ready":true}"#), .None, "c") == passed()
+}
+
+test "announce states map to the link verdicts" {
+    assert registration(health(r#"{"announce":{"state":"registered"}}"#), "c") == passed()
+    let gave_up = health(
+        r#"{"announce":{"state":"unreachable","detail":"the platform could not be reached","retrying":false}}"#,
+    )
+    let (problem, restart, settled) = failed(registration(gave_up, "intentic-sandbox-work"))
+    assert problem == "the platform could not be reached" && !settled
+    assert restart.contains("ic sandbox restart work")
+    // A platform with no record of the sandbox (forgotten or never known) is the owner's Reconnect to fix; a deletion
+    // record is final, and restarting would only be refused again.
+    let unknown = health(
+        r#"{"announce":{"state":"rejected","reason":"unknown","retrying":true,"detail":"the platform has no record of this sandbox"}}"#,
+    )
+    let (_, reconnect, _) = failed(registration(unknown, "c"))
+    assert reconnect == "open the app and press Reconnect to have the platform take it back; the daemon keeps retrying meanwhile."
+    let deleted = health(
+        r#"{"announce":{"state":"rejected","reason":"deleted","retrying":false,"detail":"the platform says this sandbox was deleted"}}"#,
+    )
+    let (_, restore, _) = failed(registration(deleted, "c"))
+    assert restore == "it was deleted from intentic — restore it from the trash in the app, or set it up again."
+    // An older daemon has no block: the reading is said to be missing, never a verdict made up.
+    let older = registration(health(r#"{"ready":true}"#), "c")
+    assert older is .Settled { outcome: .Skip { why } } && why.contains("update the sandbox")
+    assert registration(.None, "c") is .Pending { outcome: .Skip { .. } }
+    assert registration(health(r#"{"announce":{"state":"off"}}"#), "c") is .Settled { outcome: .Skip { .. } }
+    assert registration(health(r#"{"announce":{"state":"new"}}"#), "c") == skipped("unrecognized registration state 'new'")
+}
+
+test "the public probe tells an edge that is up from one that cannot be reached" {
+    let (problem, _, settled) = failed(public_answer(.Status { code: 530 }, "sandbox-x.example.com", []))
+    assert problem.contains("no tunnel is registered") && !settled
+    assert public_answer(.Status { code: 200 }, "h", []) == passed()
+    let (why, _, for_good) = failed(public_answer(.Unreachable { why: "tls handshake" }, "h", []))
+    assert why == "could not reach https://h from this machine: tls handshake" && !for_good
+}
+
+// The 502 that will never clear.
+test "a 502 from a container that was given no grant is settled and names the missing value" {
+    let both = public_answer(.Status { code: 502 }, "sandbox-x.example.com", ["SANDBOX_GRANT", "INGRESS_URL"])
+    let (problem, remedy, settled) = failed(both)
+    assert settled
+    assert problem.contains("SANDBOX_GRANT and INGRESS_URL") && problem.contains("dials no tunnel")
+    assert remedy.contains("take its setup command again")
+    // One half missing is the same fact, named precisely.
+    let (half, _, for_good) = failed(public_answer(.Status { code: 503 }, "h", ["INGRESS_URL"]))
+    assert for_good && half.contains("no INGRESS_URL") && !half.contains("SANDBOX_GRANT")
+    // A sandbox that answers still passes, and a status that is not the edge's is untouched by any of this.
+    assert public_answer(.Status { code: 200 }, "h", ["SANDBOX_GRANT"]) == passed()
+    let (other, _, never) = failed(public_answer(.Status { code: 404 }, "h", ["SANDBOX_GRANT"]))
+    assert other.contains("404") && !never
+}
+
+test "the host is read from the shapes connect writes" {
+    assert ic.sandbox.fix.chain.host_of("https://sandbox-x.example.com") == .Some("sandbox-x.example.com")
+    assert ic.sandbox.fix.chain.host_of("https://sandbox-x.example.com/") == .Some("sandbox-x.example.com")
+    assert ic.sandbox.fix.chain.host_of("not a url") is .None
+    assert ic.sandbox.fix.chain.host_of("https://") is .None
+}
+
+/// A sandbox `work` whose daemon answers `health` and is registered.
+priv fn sandbox(state: bounded.Captured, health: bounded.Captured) needs { bounded.Script, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/me")
+    bounded.Script.on("docker inspect", bounded.refused(1, "Error response from daemon: No such container"))
+    bounded.Script.on("docker inspect --format {{.State.Status}} {{.RestartCount}} intentic-sandbox-work", state.clone())
+    bounded.Script.on("docker exec", bounded.refused(1, "no"))
+    bounded.Script.on("docker exec intentic-sandbox-work curl", health.clone())
+}
+
+const WELL: str = r#"{"boot":{"ready":true},"announce":{"state":"registered"}}"#
+
+test "a sandbox with no public name answers at once and says what cannot be checked" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(bounded.said("running 0\n"), bounded.said(WELL))
+        let findings = verify_chain("work", .None, std.time.seconds(120))?
+        assert [one.name.clone() for one in findings] == LINKS.to_vec()
+        assert findings[0].outcome is .Pass && findings[1].outcome is .Pass && findings[2].outcome is .Pass
+        assert findings[3].outcome is .Warn { .. } && findings[4].outcome is .Skip { .. }
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("waiting on")
+    }
+}
+
+test "what does not settle is asked again until patience runs out" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(bounded.said("running 0\n"), bounded.refused(7, "refused"))
+        let began = std.sys.Clock.now()
+        let findings = verify_chain("work", .None, std.time.seconds(12))?
+        assert std.sys.Clock.now() - began == 15_000_000_000
+        assert findings[1].outcome is .Fail { problem, .. } && problem.contains("does not answer /health")
+        assert findings[2].outcome is .Skip { .. }
+    }
+}
+
+test "a stopped sandbox is not asked what only a running one can say" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(bounded.said("exited 0\n"), bounded.said(WELL))
+        let findings = verify_chain("work", .None, std.time.seconds(120))?
+        assert findings[0].failed()
+        assert findings[1].outcome == .Skip { why: "unknowable while the container is down" }
+        assert !bounded.Script.lines().any({ line => line.starts_with("docker exec") })
+    }
+}
+
+test "a docker that does not answer is never told as a sandbox that is not there" {
+    for silent in [bounded.hung(), bounded.refused(1, "error during connect: the pipe is gone")] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            sandbox(silent, bounded.hung())
+            let findings = verify_chain("work", .None, std.time.seconds(0))?
+            let (problem, remedy, _) = failed(.Settled { outcome: findings[0].outcome.clone() })
+            assert problem.starts_with("Docker did not answer about this container") && !remedy.contains("one-liner")
+        }
+    }
+}
+
+test "an interrupted update is a sandbox to put back" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(bounded.refused(1, "Error response from daemon: No such container"), bounded.hung())
+        bounded.Script.on("docker inspect --format {{.Id}} intentic-sandbox-work.previous", bounded.said("abc\n"))
+        let findings = verify_chain("work", .None, std.time.seconds(0))?
+        assert findings[0].outcome is .Fail { remedy, .. } && remedy == "put it back: ic sandbox start work"
+    }
+}
+
+test "a grant that is empty is one the container was not given" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("SANDBOX_GRANT=\0NOTE=a\nINGRESS_URL=x\0"))
+        assert missing_reach("c") == ["SANDBOX_GRANT", "INGRESS_URL"]
+        bounded.Script.on("docker inspect", bounded.said("SANDBOX_GRANT=g\0INGRESS_URL=https://edge\0"))
+        assert missing_reach("c").is_empty()
+        bounded.Script.on("docker inspect", bounded.hung())
+        assert missing_reach("c").is_empty()
+    }
+}

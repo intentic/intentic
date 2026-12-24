@@ -1,0 +1,318 @@
+/// Downloading a published image, and saying why a download stopped.
+namespace ic.docker
+
+/// Whoever counts a pull as it goes: a prepare being announced to a sandbox, a pull ahead of the first setup. They
+/// provide their own over [[PullWatch.Nobody]] for as long as they run one.
+pub shareable service PullWatch {
+    /// One line of docker's pull output, on a terminal or not.
+    fn saw(line: str);
+}
+
+pub layer PullWatch.Nobody: PullWatch needs {} { fn saw(line: str) {} }
+
+/// Why a pull stopped, as docker's own words say it, and every branch here answers a different question: who has to
+/// act. Only a registry that refuses the image to everyone is ours; a transfer that broke is nobody's fault and beaten
+/// by another attempt, so a failure is never called a packaging fault on the strength of a non-zero exit alone.
+@derive(Copy, Eq, Show)
+enum PullRefusal {
+    /// Docker reached no engine: it stopped (Docker Desktop quit, Intentic's engine's distro ended) after the setup
+    /// checked it. Read first and never retried: every attempt asks the same engine that is not there.
+    EngineGone,
+    /// The registry answered and refuses this package anonymously: it is private, and publishing it is ours.
+    Refused,
+    /// The registry answered and has no such reference: the tag is missing from the package, also ours.
+    Missing,
+    /// Docker could not read its own credential store, so nothing reached the registry: the machine's to fix.
+    Credentials,
+    /// The registry answered and the transfer did not finish: network, and a re-run usually beats it.
+    Broken,
+}
+
+/// Attempts a broken transfer gets before the flow stops. A pull that dies mid-transfer keeps the layers that finished,
+/// so each retry is cheaper than the one before.
+const PULL_ATTEMPTS: u32 = 3
+
+/// A pull that stopped, in the two halves a setup report keeps apart: what happened, closed by docker's own last words,
+/// and what to do about it, which the wizard shows as the fix. Every other flow reads it as the one sentence
+/// [[PullStop.said]] gives.
+@derive(Eq, Show)
+pub struct PullStop {
+    what: str
+    /// Empty when `what` already says it.
+    remedy: str = ""
+    words: Option<str> = .None
+}
+
+/// What happened, with docker's own words at the end: the only trace of the cause that leaves a machine whose install
+/// log stays on it.
+pub fn PullStop.problem(stop: PullStop) -> str {
+    if stop.words is .Some(words) { "${stop.what} Docker said: $words" } else { stop.what.clone() }
+}
+
+/// The terminal's sentence: what happened, what to do, and docker's words last.
+pub fn PullStop.said(stop: PullStop) -> str {
+    let said = stop.what.clone()
+    if stop.remedy.len() > 0 { said.push(" ${stop.remedy}") }
+    if stop.words is .Some(words) { said.push(" Docker said: $words") }
+    said
+}
+
+pub fn PullStop.fail(stop: PullStop) -> ic.Fail { ic.Fail { said: stop.said() } }
+
+/// How a pull that lets the flow go on ended.
+@derive(Eq, Show)
+pub enum Pulled {
+    /// The registry answered: the tag here names what it names there.
+    Fresh,
+    /// The registry could not be asked, and the copy this machine already holds stands in for it: fine to start a
+    /// sandbox on, never evidence that nothing newer exists. Carries why the pull stopped.
+    LocalCopy { stop: PullStop },
+}
+
+/// Why the registry was not asked, when it was not.
+pub fn Pulled.unasked(pulled: Pulled) -> Option<PullStop> {
+    if pulled is .LocalCopy { stop } { .Some(stop.clone()) } else { .None }
+}
+
+/// Pulls a published image, with the recoveries this can make itself: an existing local copy beats a failed pull, a
+/// stale `docker login ghcr.io` (Docker Desktop's credential store) makes docker present a dead token instead of
+/// pulling anonymously, and a broken transfer is retried. The login is cleared only for a failure shaped like an auth
+/// refusal: a user's own ghcr.io login is not a network blip's to throw away. An engine that is not there is said at
+/// once, before the first attempt as after any: a setup's own check of it can be minutes old by the time its pull
+/// starts, and three pulls at a dead engine only delay the one thing a person can do about it.
+pub fn pull(image: str, log: ic.logfile.Log) -> Pulled
+    needs { Cli, PullWatch, ic.ui.Screen, ic.win.Files, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { PullStop }
+{
+    log.section("docker pull $image")
+    if engine(ENGINE_PROBE) is .Down { said } {
+        if engine_gone(said) is .Some(stop) {
+            log.write(said)
+            fail stop
+        }
+    }
+    let server = try_capture(["version", "--format", "{{.Server.Platform.Name}}|{{.Server.Version}}"])
+    if too_old_to_unpack(image, server ?? "") is .Some(stop) {
+        log.write(stop.what)
+        fail stop
+    }
+    pull_retrying(image, log)?
+}
+
+/// The oldest Docker Engine that unpacks zstd layers (moby#41759, first released in 23.0). The sandbox image is
+/// published with zstd layers: smaller to pull and quicker to unpack than gzip. An older engine downloads each layer
+/// and then refuses it with a media-type error that reads like a broken network, so it is told before the download.
+const ZSTD_ENGINE_MAJOR: u64 = 23
+
+/// A pull of the sandbox image refused before it starts, on a Docker Engine too old to unpack its zstd layers. `server`
+/// is `docker version`'s `<platform name>|<version>`. Podman reads zstd whatever its own version numbers say, and an
+/// engine that does not say what it is is let through to try.
+fn too_old_to_unpack(image: str, server: str) -> Option<PullStop> {
+    let .Ok(halves) = try server.split_once("|") else { return .None }
+    if !image.starts_with("ghcr.io/intentic/sandbox") || halves.before.lower().contains("podman") { return .None }
+    let version = halves.after.trim()
+    let major = version[..version.find(".") ?? version.len()].clone().parse_u64() ?? ZSTD_ENGINE_MAJOR
+    if major >= ZSTD_ENGINE_MAJOR { return .None }
+    .Some(PullStop {
+        what: "Docker Engine $version on this device cannot unpack $image: its layers are zstd-compressed, which Docker reads from version $ZSTD_ENGINE_MAJOR.0 on.",
+        remedy: "Update Docker to 23 or newer, then re-run: Docker Desktop updates itself from its own menu; on Linux a distribution's docker.io package can be years behind, and Docker's own packages (https://docs.docker.com/engine/install/) are current.",
+    })
+}
+
+/// The attempts [[pull]] makes.
+fn pull_retrying(image: str, log: ic.logfile.Log) -> Pulled
+    needs { Cli, PullWatch, ic.ui.Screen, ic.win.Files, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { PullStop }
+{
+    let cleared_login = false
+    // allow(product-polling): the pause between tries of a pull the network broke, a bounded number of them.
+    for attempt in 1u32..100 {
+        let pulled = try { pull_once(image, log)? } catch { e => fail PullStop { what: e.said } }
+        if pulled.ok { return .Fresh }
+        let refusal = pull_refusal(pulled.said)
+        let stop = pull_stop(image, refusal, pulled.said, ic.engine.stamp())
+        // No local copy to fall back on is asked of an engine that is not there: it cannot answer either.
+        if refusal != .EngineGone && image_exists(image) {
+            ic.ui.Screen.warn("pull failed but the image exists locally — using the local copy.")
+            return .LocalCopy { stop }
+        }
+        if refusal == .Refused && !cleared_login {
+            cleared_login = true
+            ic.ui.Screen.warn(
+                "the registry refused the pull — clearing a stale ghcr.io login and retrying anonymously…",
+            )
+            quiet(["logout", "ghcr.io"])
+        } else if refusal == .Broken && attempt < PULL_ATTEMPTS {
+            // Long enough for a blip to pass, short enough that a person waits it out.
+            let wait = if attempt == 1 { 3i64 } else { 10 }
+            ic.ui.Screen.warn(
+                "the download broke before it finished — retrying in ${wait}s (attempt ${attempt + 1} of $PULL_ATTEMPTS)…",
+            )
+            std.sys.Clock.sleep(std.time.seconds(wait))
+        } else {
+            fail stop
+        }
+    }
+    fail PullStop { what: "docker pull $image did not finish." }
+}
+
+/// The stop for a download whose engine went away, when docker's words say it reached none; `.None` when they do not.
+/// Any download's words will do: a pull's, a `docker load`'s, a probe's.
+pub fn engine_gone(said: str) -> Option<PullStop> needs { Route, std.sys.Env, std.sys.Fs } {
+    if docker_host.refusal.unreachable(said) { .Some(gone_stop(gone_engine(said, ic.engine.stamp()), said)) } else { .None }
+}
+
+/// Which engine went away, for the remedy that names it: the pipe or socket docker's words name, else the engine this
+/// device's sandboxes run on ([[ic.engine.stamp]]). `.None` when neither says, and the remedy stays general.
+fn gone_engine(said: str, stamp: str) -> Option<ic.engine.Kind> {
+    let lower = said.ascii_lower_str()
+    if stamp == ic.engine.Kind.Intentic.id() || lower.contains("/pipe/intentic-engine") { return .Some(.Intentic) }
+    // Docker Desktop's pipe on Windows, and its per-user socket on macOS and Linux.
+    let desktop = [
+        "/pipe/dockerdesktoplinuxengine",
+        "/.docker/run/docker.sock",
+        "/.docker/desktop/docker.sock",
+    ].any({ place => lower.contains(place) })
+    if desktop || stamp == ic.engine.Kind.DockerDesktop.id() { .Some(.DockerDesktop) } else { .None }
+}
+
+/// What a download says when its engine went away: which engine stopped, how to start it again, and that nothing
+/// downloaded so far is lost.
+fn gone_stop(engine: Option<ic.engine.Kind>, said: str) -> PullStop {
+    let (what, start) = match engine {
+        .Some(.DockerDesktop) => (
+            "Docker Desktop stopped while the sandbox image was downloading.",
+            "Start Docker Desktop and wait until it says it's running, then re-run the setup.",
+        ),
+        .Some(.Intentic) => (
+            "Intentic's engine stopped while the sandbox image was downloading.",
+            "Start Intentic's engine again (open the Intentic app, which starts it by itself, or run ic engine start), then re-run the setup.",
+        ),
+        _ => (
+            "Docker stopped while the sandbox image was downloading.",
+            "Start Docker again and wait until it is running, then re-run the setup.",
+        ),
+    }
+    PullStop {
+        what: what.clone(),
+        remedy: "$start The parts already downloaded are kept.",
+        words: docker_last_words(said),
+    }
+}
+
+/// Reads docker's output for the one distinction that decides who acts. Needles are the registry's own error codes,
+/// matched narrowly: Windows' "Access is denied." is a daemon refusing this account, not a registry refusing this
+/// package, and must never be read as one.
+fn pull_refusal(said: str) -> PullRefusal {
+    // Read before anything about the registry: with no engine, nothing reached it, and nothing here is about it.
+    if docker_host.refusal.unreachable(said) { return .EngineGone }
+    let text = said.lower()
+    // Read first: the credential store fails before any registry answer, and its message is the only one carrying these
+    // words.
+    if ["error getting credentials", "credential helper", "credsstore"].any({ words => text.contains(words) }) {
+        return .Credentials
+    }
+    // ": denied" is ghcr.io's refusal when the word ends the line, as in "error from registry: denied" or
+    // "...manifests/stable\": denied". Windows' "...docker_engine: Access is denied." never contains it.
+    let refused = [
+        "unauthorized",
+        "authentication required",
+        "denied:",
+        ": denied",
+        "access denied",
+        "insufficient_scope",
+        "forbidden",
+    ].any({ words => text.contains(words) })
+    if refused { return .Refused }
+    let missing = [
+        "manifest unknown",
+        "manifest for",
+        "repository does not exist",
+        "name unknown",
+    ].any({ words => text.contains(words) })
+    if missing { .Missing } else { .Broken }
+}
+
+/// Where a stopped pull ends: what happened, who fixes it and how, and docker's own last line, which is the only trace
+/// of the cause that reaches a user whose install log stays on their machine. `stamp` names the engine in use.
+fn pull_stop(image: str, refusal: PullRefusal, said: str, stamp: str) -> PullStop {
+    let (what, remedy) = match refusal {
+        .EngineGone => return gone_stop(gone_engine(said, stamp), said),
+        .Refused => (
+            "the registry refused an anonymous pull of $image — its package is not public, which is a packaging fault on our side, not a problem with your machine.",
+            "Report it, or if this org is yours make the package public at https://github.com/orgs/intentic/packages, then re-run.",
+        ),
+        .Missing => (
+            "the registry has no $image — that reference is missing from the package, which is ours to fix, not a problem with your machine.",
+            "Report it, then re-run.",
+        ),
+        .Credentials => (
+            "docker could not read its own saved credentials, so the pull of $image never reached the registry.",
+            "Run 'docker logout ghcr.io' (or remove \"credsStore\" from ~/.docker/config.json), then re-run.",
+        ),
+        .Broken => (
+            "$image did not finish downloading in $PULL_ATTEMPTS attempts. That is most often the network between this machine and the registry (docker's own words close this message).",
+            "Re-run when the connection is steadier: the layers that finished are kept, so the next pull resumes rather than starting over.",
+        ),
+    }
+    PullStop { what: what.clone(), remedy: remedy.clone(), words: docker_last_words(said) }
+}
+
+/// The most characters of docker's own words a message quotes.
+const QUOTED: u64 = 200
+
+/// Docker's last sentence about the pull, picked out of the layer chatter the readout already absorbed, trimmed to fit
+/// a message a person reads. `.None` when docker printed nothing but chatter.
+fn docker_last_words(said: str) -> Option<str> {
+    let last = ""
+    for part in said.replace("\r", "\n").split("\n") {
+        let line = part.trim()
+        if line.len() > 0 && !is_layer_chatter(line) { last = line }
+    }
+    if last.len() == 0 { return .None }
+    let end = 0u64
+    for _ in 0..QUOTED {
+        if end >= last.len() { return .Some(last) }
+        end += last.decode_char(end).len
+    }
+    if end >= last.len() { .Some(last) } else { .Some("${last[..end]}…") }
+}
+
+/// A line the pull readout accounts for: a layer report, the `tag: Pulling from repo` header, or a bare token (an image
+/// reference, a digest). Everything else docker prints is a sentence about the pull.
+priv fn is_layer_chatter(line: str) -> bool {
+    let .Ok(halves) = try line.split_once(": ") else { return line.split_whitespace().len() < 2 }
+    let layer = halves.before.len() >= 6
+        && std.bytes.of_str(halves.before).all({ b => std.text.is_ascii_hexdigit(b) })
+    layer || halves.after.starts_with("Pulling from ")
+}
+
+/// One attempt. A pipe gets docker's own output byte for byte: it is what an install log has always held, and the
+/// desktop app counts those same layer lines for its bar. A terminal gets the count instead, and a program reading
+/// events gets each layer line as one, and docker's other lines as they are.
+priv fn pull_once(image: str, log: ic.logfile.Log) -> Streamed
+    needs { Cli, PullWatch, ic.ui.Screen, ic.win.Files, std.sys.Fs, std.sys.Stdio } fails { ic.Fail }
+{
+    let cmd = command(["pull", "$image"])
+    // The PATH the child runs with: our engine's own CLI folder may come first.
+    let path = std.sys.Env.var("PATH") ?? ""
+    for v in cmd.env { if v.name == "PATH" && v.value is .Some(set) { path = set.clone() } }
+    if ic.docker.credentials.for_pull(path) is .Some(copy) {
+        let helpers = std.text.join(copy.dropped, ", ")
+        let said = "docker's config names a credential helper it cannot run here ($helpers), so this pull reads a copy without it (${copy.dir}): the image is public and needs no login."
+        log.write("$said\n")
+        ic.ui.Screen.note_once(said)
+        cmd = cmd.with("DOCKER_CONFIG", copy.dir)
+    }
+    let drawn = ic.ui.Screen.mode() is .Rich || ic.ui.Screen.events()
+    stream(
+        cmd,
+        [],
+        if drawn { .Lines } else { .Bytes },
+        log,
+        { line =>
+            PullWatch.saw(line)
+            if drawn && !ic.ui.Screen.pull_line(line) {
+                if ic.ui.Screen.events() { ic.ui.Screen.plain(line) } else { ic.ui.Screen.note(line) }
+            }
+        },
+    )?
+}

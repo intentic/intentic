@@ -8,6 +8,7 @@ use crate::sandbox::ledger;
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::power::{self, By, Power};
 use crate::sandbox::recreate::{self, Mode, Preflight};
+use crate::util::{bail, Result};
 
 /* APPLYING ONE REPAIR. A sandbox's own repairs go through ic's own verbs, never raw docker: they keep the saved shape,
 power the tunnel sidecar with the sandbox, and take the sandbox's lock (ic is the one host authority, README). */
@@ -67,10 +68,7 @@ fn on_sandbox(repair: &Repair, slug: &str, auto: bool) -> Done {
         Repair::Restart | Repair::RestartBusy | Repair::RestartAgain => {
             power::run_by(Power::Restart, Some(slug_owned), by)
         }
-        Repair::RetireSidecar => {
-            retire_sidecar(slug);
-            Ok(())
-        }
+        Repair::RetireSidecar => retire_sidecar(slug),
         Repair::Watch => crate::sandbox::probation::watch_one(slug).map(|report| {
             crate::ui::note(&report.sentence());
         }),
@@ -119,14 +117,22 @@ fn ledger_kind(repair: &Repair) -> Option<&'static str> {
 }
 
 /// The tunnel container an older setup ran beside the sandbox, stopped: removed, and said. It holds no state (its
-/// token is in its own env, and the sandbox no longer dials through it), so nothing is lost with it.
-fn retire_sidecar(slug: &str) {
+/// token is in its own env, and the sandbox no longer dials through it), so nothing is lost with it. A sandbox somebody
+/// named `tunnel-<slug>` has the same container name, and carries a token of its own.
+fn retire_sidecar(slug: &str) -> Result<()> {
     let sidecar = format!("{}{slug}", crate::sandbox::TUNNEL_PREFIX);
+    if docker::container_env_value(&sidecar, "CONNECT_TOKEN").is_some() {
+        bail!("{sidecar} is a sandbox of its own, so it was left alone.");
+    }
     docker::quiet(&["stop", &sidecar]);
     docker::quiet(&["rm", &sidecar]);
+    if docker::container_exists(&sidecar) {
+        bail!("Docker would not remove {sidecar}. Remove it yourself: docker rm {sidecar}");
+    }
     crate::ui::note(&format!(
         "removed {sidecar}, the tunnel container an older setup left: {slug} dials its own tunnel and never used it."
     ));
+    Ok(())
 }
 
 /// Until the daemon answers /health, it stops for good, or the wait runs out: whichever it is, the re-check says so.
@@ -162,5 +168,33 @@ fn wait_answering(slug: &str) {
             return;
         }
         std::thread::sleep(Duration::from_secs(3));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::World;
+
+    #[test]
+    fn a_tunnel_container_is_removed_only_when_it_is_one_and_said_to_be_only_then() {
+        let world = World::new();
+        let docker = &world.docker;
+        docker.said("", "");
+        docker.refused("container inspect", "Error: No such container: x");
+        docker.refused("inspect", "Error: No such container: x");
+        assert!(retire_sidecar("one").is_ok());
+        assert_eq!(docker.ran_with("rm").len(), 1);
+
+        docker.said("container inspect", "abc");
+        docker.said("inspect", "abc");
+        let kept = retire_sidecar("two").unwrap_err().0;
+        assert!(kept.contains("would not remove"), "{kept}");
+
+        docker.forget();
+        world.environment(&["CONNECT_TOKEN=t"], &[]);
+        let own = retire_sidecar("three").unwrap_err().0;
+        assert!(own.contains("a sandbox of its own"), "{own}");
+        assert!(docker.ran_with("stop").is_empty() && docker.ran_with("rm").is_empty());
     }
 }

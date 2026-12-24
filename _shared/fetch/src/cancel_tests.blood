@@ -1,0 +1,25 @@
+namespace fetch
+
+test "a cancellation is for every share of it, and wakes who waits" {
+    provide { std.sys.Host } {
+        let cancel = Cancel.new()
+        defer cancel.release()
+        let other = cancel.share()
+        defer other.release()
+        let poller = std.sys.Poll.open()?
+        let waker = poller.waker(std.sys.WAKE_TOKEN)?
+        defer waker.release()
+        let gone = cancel.watch(waker)
+        let id = cancel.watch(waker)
+        cancel.unwatch(gone)
+        assert !cancel.is_cancelled()
+        other.cancel()
+        assert cancel.is_cancelled()
+        let events: Vec<std.sys.PollEvent> = []
+        assert std.sys.Poll.wait(mut poller, mut events, .Some(0))? == 1
+        // Neither a second call nor a watch that is over is an error.
+        other.cancel()
+        cancel.unwatch(id)
+        std.sys.Poll.close(mut poller)?
+    }
+}

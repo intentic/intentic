@@ -1,0 +1,131 @@
+namespace ic.os.screen
+
+fn a_seen(slug: str, running: bool) -> ic.sandbox.listing.Seen {
+    ic.sandbox.listing.Seen { slug: slug.clone(), container: ic.sandbox.container_of(slug), running }
+}
+
+fn a_sandbox(slug: str, id: str, trusted: bool = false) -> Sandbox {
+    Sandbox { slug: slug.clone(), id: id.clone(), trusted }
+}
+
+test "only running inspected containers outside kata that may draw get sockets" {
+    let seen = [
+        a_seen("work", true),
+        a_seen("held", false),
+        a_seen("vm", true),
+        a_seen("missing", true),
+        a_seen("../escape", true),
+        a_seen("unasked", true),
+    ]
+    let inspected = "/intentic-sandbox-work\tid1\trunc\n/intentic-sandbox-held\tid2\trunc\n/intentic-sandbox-vm\tid3\tkata\n/intentic-sandbox-unasked\tid4\trunc\n"
+    assert wanted(seen, inspected, let_draw([], [], ["unasked"])) == [a_sandbox("work", "id1")]
+    // Asked of nobody, every one that can take a socket gets one.
+    assert wanted(seen, inspected, Grants {}).len() == 2
+    assert wanted(seen, inspected, grants_in(.None)).is_empty()
+    // A trusted sandbox's socket carries its tier.
+    assert wanted(seen, inspected, let_draw(["work", "unasked"], ["unasked"], []))
+        == [a_sandbox("unasked", "id4", true), a_sandbox("work", "id1")]
+    // What says less than was asked is no container.
+    assert wanted(seen, "/intentic-sandbox-work\tid1\n/intentic-sandbox-unasked\t\trunc\n", Grants {}).is_empty()
+}
+
+test "a change of tier registers the socket again" {
+    let ordinary: Vec<Sandbox> = [a_sandbox("work", "id")]
+    let trusted: Vec<Sandbox> = [a_sandbox("work", "id", true)]
+    let present: Vec<str> = ["work"]
+    assert changes(trusted, ordinary, present) == Changes { remove: ["work"], start: trusted.clone() }
+    assert changes(ordinary, trusted, present) == Changes { remove: ["work"], start: ordinary.clone() }
+}
+
+test "a trusted listener is registered under its own engine" {
+    assert engine_for(false) == "dev.intentic.sandbox"
+    assert engine_for(true) == "dev.intentic.trusted-sandbox"
+}
+
+/// The service's engines and sway's rules are one decision in two files: the rules must match exactly these.
+test "the sway rules match each engine and the attention key cannot be held" {
+    provide { std.sys.Host } {
+        let path = "_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config.d/50-sandbox-windows.conf"
+        let rules = ic.files.text(path) ?? ""
+        let ordinary = "[sandbox_engine=\"^${engine_for(false).replace(".", "\\.")}$$\"]"
+        let trusted = "[sandbox_engine=\"^${engine_for(true).replace(".", "\\.")}$$\"]"
+        // An ordinary sandbox's: amber title, tiled, no keyboard as it opens.
+        assert rules.contains(
+            "for_window $ordinary title_format \"<b>%sandbox_app_id</b> · %title\", border normal 3, floating disable\n",
+        )
+        assert rules.contains("no_focus $ordinary\n")
+        // A trusted one: a hairline, and the keyboard as it opens (no no_focus).
+        assert rules.contains("for_window $trusted border pixel 1\n")
+        assert !rules.contains("no_focus $trusted")
+        // Ctrl+Alt+Delete works while a window holds the keyboard shortcuts and on the lock screen, and leaves fullscreen
+        // for both tiers.
+        let keys = rules.lines().filter({ line => line.starts_with("bindsym") && line.contains("Ctrl+Mod1+Delete") })
+        assert keys.len() == 1
+        assert keys[0].contains("--inhibited") && keys[0].contains("--locked")
+        assert keys[0].contains("nop intentic-attention")
+        assert keys[0].contains(
+            "[sandbox_engine=\"^dev\\.intentic\\.(sandbox|trusted-sandbox)$$\"] fullscreen disable",
+        )
+    }
+}
+
+test "the diff stops removed and replaced instances and repairs vanished sockets" {
+    let old: Vec<Sandbox> = [a_sandbox("lost", "id"), a_sandbox("stopped", "id"), a_sandbox("work", "old")]
+    let now: Vec<Sandbox> = [a_sandbox("fresh", "id"), a_sandbox("lost", "id"), a_sandbox("work", "new")]
+    assert changes(now, old, ["work", "stopped"]) == Changes { remove: ["lost", "stopped", "work"], start: now.clone() }
+    assert changes(now, now, ["fresh", "lost", "work"]) == Changes {}
+}
+
+/// A window as sway tells of it.
+fn a_window(engine: str, slug: str, fullscreen: u64, id: str = "42") -> std.json.Value {
+    ic.fake.json(
+        "{\"id\": $id, \"sandbox_engine\": $engine, \"sandbox_app_id\": $slug, \"fullscreen_mode\": $fullscreen, \"app_id\": \"work\"}",
+    )
+}
+
+const ORDINARY: str = "\"dev.intentic.sandbox\""
+const TRUSTED: str = "\"dev.intentic.trusted-sandbox\""
+
+test "sandbox windows never stay fullscreen and close once their sandbox may not draw" {
+    let grants = let_draw([], [], ["other"])
+    let kill: Option<str> = .Some("[con_id=42] kill")
+    let shrink: Option<str> = .Some("[con_id=42] fullscreen disable")
+    assert window_rule(a_window(ORDINARY, "\"work\"", 0), grants) == .None
+    assert window_rule(a_window(ORDINARY, "\"work\"", 1), grants) == shrink
+    assert window_rule(a_window(ORDINARY, "\"work\"", 2), grants) == shrink
+    // A sandbox that may not draw, or no longer: closed, fullscreen or not. The window's own app id says nothing: only
+    // what sway attests counts.
+    assert window_rule(a_window(ORDINARY, "\"other\"", 0), grants) == kill
+    assert window_rule(a_window(ORDINARY, "\"other\"", 1), grants) == kill
+    assert window_rule(a_window(ORDINARY, "null", 0), grants) == kill
+    // Not a sandbox's window (the app, its link card): never touched, even fullscreen.
+    assert window_rule(a_window("null", "\"work\"", 1), grants) == .None
+    assert window_rule(a_window("\"org.flatpak\"", "\"work\"", 1), grants) == .None
+    assert window_rule(a_window(ORDINARY, "\"other\"", 1, "null"), grants) == .None
+    assert window_rule(a_window(ORDINARY, "\"other\"", 1, "0"), grants) == .None
+}
+
+test "a trusted sandboxs windows may stay fullscreen until its trust is withdrawn" {
+    let kill: Option<str> = .Some("[con_id=42] kill")
+    let trusting = let_draw(["home", "work"], ["home"], [])
+    for fullscreen in 0..3 { assert window_rule(a_window(TRUSTED, "\"home\"", fullscreen), trusting) == .None }
+    // Trust withdrawn, still allowed: its trusted connection's windows close; it draws again through the ordinary one.
+    assert window_rule(a_window(TRUSTED, "\"home\"", 0), let_draw(["home", "work"], [], [])) == kill
+    assert window_rule(a_window(TRUSTED, "\"home\"", 1), Grants {}) == kill
+    // The trusted engine never covers another sandbox: work is allowed but not trusted.
+    assert window_rule(a_window(TRUSTED, "\"work\"", 1), trusting) == kill
+    // A window from before the trust, on the ordinary engine, keeps the ordinary rules.
+    assert window_rule(a_window(ORDINARY, "\"home\"", 1), trusting) == .Some("[con_id=42] fullscreen disable")
+    // A trusted sandbox's tier is what sway attests, never what its window calls itself.
+    let claims = ic.fake.json(
+        "{\"id\": 42, \"sandbox_engine\": $ORDINARY, \"sandbox_app_id\": \"work\", \"fullscreen_mode\": 1, \"app_id\": $TRUSTED, \"title\": \"home\"}",
+    )
+    assert window_rule(claims, trusting) == .Some("[con_id=42] fullscreen disable")
+}
+
+test "the whole tree is squared with the rules tiled and floating" {
+    let tree = ic.fake.json(
+        "{\"type\":\"root\",\"nodes\":[{\"type\":\"workspace\",\"nodes\":[{\"type\":\"con\",\"id\":2,\"pid\":1,\"sandbox_engine\":$ORDINARY,\"sandbox_app_id\":\"work\",\"fullscreen_mode\":1},{\"type\":\"con\",\"id\":3,\"pid\":1,\"app_id\":\"intentic\",\"fullscreen_mode\":0}],\"floating_nodes\":[{\"type\":\"floating_con\",\"id\":4,\"pid\":2,\"sandbox_engine\":$ORDINARY,\"sandbox_app_id\":\"gone\",\"fullscreen_mode\":0}]}]}",
+    )
+    assert tree_rules(tree, let_draw([], [], ["gone"])) == ["[con_id=2] fullscreen disable", "[con_id=4] kill"]
+}

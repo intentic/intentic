@@ -1,0 +1,407 @@
+/// PNG files of pictures that were on a screen a moment ago: the exact tiles a viewer is sent (packed.blood), a pointer's
+/// shape, a screenshot. Fast enough to run between two frames, which is what fdeflate's fixed codes are for (`Fast`); a
+/// picture that is kept or sent as text can take the time for a smaller one (`Small`).
+///
+/// The compressor and the choice of filter are those of the Rust crates `fdeflate` 0.3.7 and `png` 0.18.1 (both MIT or
+/// Apache-2.0), byte for byte, so a tile here is the tile the Rust version sent.
+namespace cast.png
+
+@derive(Copy, Eq, Show)
+pub enum Color {
+    Rgb
+    Rgba
+}
+
+@derive(Copy, Eq, Show)
+pub enum Effort {
+    /// Runs of zeros and fixed Huffman codes.
+    Fast
+    /// Deflate at its usual level.
+    Small
+}
+
+/// The codes `Fast` writes for each symbol whatever the picture, made for filtered pictures: the code in the upper twelve
+/// bits, its length in the lower four.
+priv const CODES: [u16; 286] = [
+    2, 35, 20, 85, 341, 470, 982, 823, 1847, 183, 440, 2488, 1464, 3512, 952, 3193, 7289, 633, 4729, 2681, 6777, 1657,
+    3450, 11642, 7546, 15738, 890, 9082, 4986, 13178, 2938, 8443, 24827, 4347, 20731, 12539, 28923, 2299, 18683, 10491,
+    26875, 6395, 22779, 25340, 58108, 4860, 37628, 21244, 54012, 13052, 45820, 29436, 62204, 2812, 35580, 19196, 51964,
+    11004, 43772, 27388, 60156, 6908, 39676, 23292, 56060, 15100, 47868, 31484, 64252, 1788, 34556, 18172, 50940, 9980,
+    42748, 26364, 59132, 5884, 38652, 22268, 55036, 14076, 46844, 30460, 63228, 3836, 36604, 20220, 52988, 12028,
+    44796, 28412, 61180, 7932, 40700, 24316, 57084, 16124, 48892, 32508, 65276, 508, 33276, 16892, 49660, 8700, 41468,
+    25084, 57852, 4604, 37372, 20988, 53756, 12796, 45564, 29180, 61948, 2556, 35324, 18940, 51708, 10748, 43516,
+    27132, 59900, 6652, 39420, 23036, 55804, 14844, 47612, 31228, 63996, 1532, 34300, 17916, 50684, 9724, 42492, 26108,
+    58876, 5628, 38396, 22012, 54780, 13820, 46588, 30204, 62972, 3580, 36348, 19964, 52732, 11772, 44540, 28156,
+    60924, 7676, 40444, 24060, 56828, 15868, 48636, 32252, 65020, 1020, 33788, 17404, 50172, 9212, 41980, 25596, 58364,
+    5116, 37884, 21500, 54268, 13308, 46076, 29692, 62460, 3068, 35836, 19452, 52220, 11260, 44028, 27644, 60412, 7164,
+    39932, 23548, 56316, 15356, 48124, 31740, 64508, 2044, 34812, 18428, 51196, 10236, 43004, 26620, 59388, 6140,
+    38908, 22524, 55292, 14332, 47100, 30716, 63484, 4092, 14587, 30971, 1275, 17659, 9467, 25851, 5371, 21755, 13563,
+    29947, 11130, 3323, 7034, 15226, 1914, 10106, 6010, 14202, 3962, 12154, 8058, 5753, 3705, 7801, 377, 4473, 3000,
+    2425, 1976, 4024, 120, 2168, 1144, 1207, 695, 1719, 54, 566, 310, 213, 148, 99, 36860, 20476, 53244, 6521, 1401,
+    19707, 16250, 11515, 27899, 250, 7419, 23803, 15611, 31995, 763, 17147, 12284, 8955, 45052, 28668, 61436, 8188,
+    40956, 24572, 57340, 16380, 49148, 32764, 65532, 5497,
+]
+
+/// What a `Fast` stream begins with: the zlib header, and a block's header that spells out the lengths of `CODES`. The last
+/// byte is 5 bits of the next.
+priv const HEADER: [u8; 54] = [
+    120, 1, 237, 192, 3, 160, 36, 89, 150, 198, 241, 255, 119, 238, 141, 200, 204, 167, 114, 75, 99, 174, 109, 219, 182,
+    109, 219, 182, 109, 219, 182, 109, 105, 140, 158, 150, 74, 175, 158, 50, 51, 34, 238, 249, 118, 183, 106, 122, 166,
+    135, 59, 107, 213, 15,
+]
+
+priv const STORED_MAX: u64 = 65535
+
+/// A PNG of `width` x `height`, 8 bits a channel, no colour profile. `row` writes row `y` of the picture: `width * 3` bytes
+/// of RGB, or `width * 4` of RGBA. It may be asked for the rows twice over.
+pub fn encode(width: u32, height: u32, color: Color, effort: Effort, row: |u32, mut [u8]| -> ()) -> Vec<u8> {
+    let step: u64 = if color == .Rgb { 3 } else { 4 }
+    let filtered: Filtered = Filtered {
+        step,
+        line: Vec.filled(width.to_u64() * step, 0u8),
+        above: Vec.filled(width.to_u64() * step, 0u8),
+        out: Vec.filled(width.to_u64() * step + 1, 0u8),
+    }
+    let raw: u64 = filtered.out.len() * height.to_u64()
+    let file: std.bytes.Bytes = std.bytes.Bytes.with_capacity(raw / 6 + 128)
+    file.push_bytes([0x89, 'P', 'N', 'G', 13, 10, 26, 10])
+    let header: std.bytes.Bytes = std.bytes.Bytes.new()
+    header.push_u32_be(width)
+    header.push_u32_be(height)
+    header.push_bytes([8, if color == .Rgb { 2u8 } else { 6u8 }, 0, 0, 0])
+    push_chunk(mut file, "IHDR", header.view_of())
+    match effort {
+        .Fast => {
+            // The data is written in place, its length and checksum once it is known.
+            let start: u64 = file.len()
+            file.push_bytes([0, 0, 0, 0, 'I', 'D', 'A', 'T'])
+            let bits: Bits = Bits { out: move file, held: 0, count: 0 }
+            let sum: u32 = 1
+            bits.out.push_bytes(HEADER[..53])
+            bits.push(HEADER[53].to_u64(), 5)
+            for y in 0..height {
+                row(y, mut filtered.line)
+                filtered.filter()
+                sum = std.compress.deflate.adler32_from(sum, filtered.out)
+                bits.push_line(filtered.out)
+                filtered.advance()
+            }
+            bits.push_code(256)
+            bits.flush()
+            file = move bits.out
+            file.push_u32_be(sum)
+            if file.len() - start - 8 > stored_size(raw) {
+                file.truncate(start + 8)
+                push_stored(mut file, height, mut filtered.line, row)
+            }
+            finish_chunk(mut file, start)
+        },
+        .Small => {
+            let plain: Vec<u8> = Vec.with_capacity(raw)
+            for y in 0..height {
+                row(y, mut filtered.line)
+                filtered.filter()
+                plain.push_bytes(filtered.out)
+                filtered.advance()
+            }
+            push_chunk(mut file, "IDAT", std.compress.deflate.deflate_zlib_level(plain, 6))
+        },
+    }
+    push_chunk(mut file, "IEND", [])
+    file.into_vec()
+}
+
+priv fn push_chunk(mut file: std.bytes.Bytes, kind: str, data: [u8]) {
+    let start: u64 = file.len()
+    file.push_u32_be(data.len().to_u32())
+    file.push_str(kind)
+    file.push_bytes(data)
+    file.push_u32_be(std.hash.crc32(file.view_range(start + 4, file.len())))
+}
+
+/// Writes the length and the checksum of the chunk that began at `start` and holds everything since.
+priv fn finish_chunk(mut file: std.bytes.Bytes, start: u64) {
+    file.put_u32_be(start, (file.len() - start - 8).to_u32())
+    file.push_u32_be(std.hash.crc32(file.view_range(start + 4, file.len())))
+}
+
+/// How long the picture is stored without compression.
+priv fn stored_size(raw: u64) -> u64 {
+    raw.saturating_sub(1) / STORED_MAX * (STORED_MAX + 5) + (raw % STORED_MAX + 5) + 6
+}
+
+/// The rows as they are, for a picture that compresses to more than itself.
+priv fn push_stored(mut file: std.bytes.Bytes, height: u32, mut line: Vec<u8>, row: |u32, mut [u8]| -> ()) {
+    file.push_bytes([0x78, 1])
+    let sum: u32 = 1
+    let left: u64 = (line.len() + 1) * height.to_u64()
+    // What the open block still takes.
+    let block: u64 = 0
+    for y in 0..height {
+        row(y, mut line)
+        sum = std.compress.deflate.adler32_from(std.compress.deflate.adler32_from(sum, [0u8]), line)
+        let at: u64 = 0
+        while at <= line.len() {
+            if block == 0 {
+                block = std.num.min(left, STORED_MAX)
+                file.push_byte(if block == left { 1 } else { 0 })
+                file.push_u16_le(block.to_u16())
+                file.push_u16_le(~block.to_u16())
+            }
+            // The filter's byte is the row's first.
+            let n: u64 = std.num.min(block, line.len() + 1 - at)
+            if at == 0 {
+                file.push_byte(0)
+                file.push_bytes(line.view_of()[..n - 1])
+            } else {
+                file.push_bytes(line.view_of()[at - 1..at - 1 + n])
+            }
+            at += n
+            block -= n
+            left -= n
+        }
+    }
+    file.push_u32_be(sum)
+}
+
+/// The bits not yet written, from the lowest.
+priv struct Bits {
+    out: std.bytes.Bytes
+    held: u64
+    count: u32
+}
+
+@overflow(wrap)
+@inline
+priv fn Bits.push(mut b: Bits, bits: u64, n: u32) {
+    b.held = b.held | (bits << b.count)
+    b.count = b.count + n
+    if b.count >= 64 {
+        b.out.push_u64_le(b.held)
+        b.count = b.count - 64
+        let used: u32 = n - b.count
+        b.held = if used < 64 { bits >> used } else { 0 }
+    }
+}
+
+@inline
+priv fn Bits.push_code(mut b: Bits, symbol: u64) {
+    let c: u32 = CODES[symbol].to_u32()
+    b.push((c >> 4).to_u64(), c & 15)
+}
+
+/// Eight bytes, two pushes.
+@overflow(wrap)
+priv fn Bits.push_eight(mut b: Bits, word: u64) {
+    let rest: u64 = word
+    for _ in 0u32..2 {
+        let bits: u64 = 0
+        let n: u32 = 0
+        for _ in 0u32..4 {
+            let c: u32 = CODES[rest & 255].to_u32()
+            bits = bits | ((c >> 4).to_u64() << n)
+            n = n + (c & 15)
+            rest = rest >> 8
+        }
+        b.push(bits, n)
+    }
+}
+
+/// `count` zeros: one, and a copy of it as long as the rest.
+priv fn Bits.push_zeros(mut b: Bits, count: u32) {
+    b.push_code(0)
+    let left: u32 = count - 1
+    // The longest copy, 258 bytes from one back: the code, and the distance's one bit, zero.
+    while left >= 258 {
+        let c: u32 = CODES[285].to_u32()
+        b.push((c >> 4).to_u64(), (c & 15) + 1)
+        left -= 258
+    }
+    if left <= 4 {
+        // Shorter written out: a zero is two bits, both zero.
+        b.push(0, left * 2)
+        return
+    }
+    let n: u32 = left - 3
+    if n == 255 {
+        b.push_code(285)
+        b.push(0, 1)
+    } else if n < 8 {
+        b.push_code(257 + n.to_u64())
+        b.push(0, 1)
+    } else {
+        let extra: u32 = 29 - n.leading_zeros()
+        b.push_code((257 + 4 * (extra + 1) + ((n >> extra) & 3)).to_u64())
+        b.push((n & ((1u32 << extra) - 1)).to_u64(), extra + 1)
+    }
+}
+
+/// One filtered row. Runs of zeros are looked for eight bytes at a time.
+priv fn Bits.push_line(mut b: Bits, line: [u8]) {
+    let zeros: u32 = 0
+    let whole: u64 = line.len() / 8
+    for i in 0..whole {
+        let word: u64 = std.bytes.load_u64_le(line, i * 8)
+        if word == 0 {
+            zeros += 8
+            continue
+        }
+        let from: u32 = 0
+        if zeros > 0 {
+            from = word.trailing_zeros().to_u32() / 8
+            b.push_zeros(zeros + from)
+            zeros = 0
+        }
+        let tail: u32 = word.leading_zeros().to_u32() / 8
+        if from == 0 && tail == 0 {
+            b.push_eight(word)
+            continue
+        }
+        for k in from..8 - tail { b.push_code((word >> (k * 8)) & 255) }
+        zeros = tail
+    }
+    if zeros > 0 { b.push_zeros(zeros) }
+    for i in whole * 8..line.len() { b.push_code(line[i].to_u64()) }
+}
+
+priv fn Bits.flush(mut b: Bits) {
+    if b.count % 8 != 0 { b.push(0, 8 - b.count % 8) }
+    while b.count > 0 {
+        b.out.push_byte((b.held & 255).to_u8())
+        b.held = b.held >> 8
+        b.count -= 8
+    }
+}
+
+/// A row of the picture and the one above it, and the row as the filter that suits it best leaves it.
+priv struct Filtered {
+    /// Bytes from one pixel to the next.
+    step: u64
+    line: Vec<u8>
+    above: Vec<u8>
+    /// The filter's number, then the row.
+    out: Vec<u8>
+}
+
+/// What a pixel is told from: PNG's filters, by their numbers.
+@derive(Copy, Eq)
+priv enum Filter {
+    Sub
+    Up
+    Average
+    Paeth
+}
+
+/// The next row's `above` is this one.
+priv fn Filtered.advance(mut f: Filtered) { std.mem.swap(mut f.line, mut f.above) }
+
+/// Leaves the filter whose bytes are nearest zero in `out`, the last of those that tie.
+priv fn Filtered.filter(mut f: Filtered) {
+    let least: u64 = std.u64.MAX
+    let best: Filter = .Up
+    for kind in [Filter.Up, .Sub, .Average, .Paeth] {
+        f.apply(kind)
+        let cost: u64 = far_from_zero(f.out.view_of()[1..])
+        if cost <= least {
+            least = cost
+            best = kind
+            if cost == 0 { break }
+        }
+    }
+    if best != .Paeth && least != 0 { f.apply(best) }
+    f.out[0] = match best {
+        .Sub => 1,
+        .Up => 2,
+        .Average => 3,
+        .Paeth => 4,
+    }
+}
+
+priv fn Filtered.apply(mut f: Filtered, kind: Filter) {
+    let n: u64 = f.line.len()
+    let s: u64 = f.step
+    let out: [u8] = f.out.slice_mut(1, n + 1)
+    if n < s { return }
+    match kind {
+        .Up => up(f.line, f.above, mut out),
+        .Sub => {
+            up(f.line.view_of()[s..], f.line.view_of()[..n - s], mut out[s..])
+            for i in 0..s { out[i] = f.line[i] }
+        },
+        .Average => {
+            average(f.line.view_of()[s..], f.line.view_of()[..n - s], f.above.view_of()[s..], mut out[s..])
+            for i in 0..s { out[i] = f.line[i].wrapping_sub(f.above[i] / 2) }
+        },
+        .Paeth => {
+            paeth(f.line.view_of()[s..], f.line.view_of()[..n - s], f.above.view_of()[s..], f.above.view_of()[..n - s], mut out[s..])
+            for i in 0..s { out[i] = f.line[i].wrapping_sub(nearest(0, f.above[i], 0)) }
+        },
+    }
+}
+
+/// Each byte less the one it is told from.
+@overflow(wrap)
+priv fn up(line: [u8], from: [u8], mut out: [u8]) {
+    let n: u64 = std.num.min(std.num.min(line.len(), from.len()), out.len())
+    for i in 0..n { out[i] = line[i] - from[i] }
+}
+
+/// Each byte less the mean of the one to its left and the one above.
+@overflow(wrap)
+priv fn average(line: [u8], left: [u8], above: [u8], mut out: [u8]) {
+    let n: u64 = std.num.min(std.num.min(line.len(), left.len()), std.num.min(above.len(), out.len()))
+    for i in 0..n { out[i] = line[i] - ((left[i] & above[i]) + ((left[i] ^ above[i]) >> 1)) }
+}
+
+/// Each byte less whichever of its left, upper and upper left neighbours is nearest to left + upper - upper left.
+@overflow(wrap)
+priv fn paeth(line: [u8], left: [u8], above: [u8], corner: [u8], mut out: [u8]) {
+    let n: u64 = std.num.min(std.num.min(line.len(), left.len()), std.num.min(above.len(), corner.len()))
+    let i: u64 = 0
+    while i + 16 <= n {
+        let a: simd<u8, 16> = std.simd.u8x16.load(left, i)
+        let b: simd<u8, 16> = std.simd.u8x16.load(above, i)
+        let c: simd<u8, 16> = std.simd.u8x16.load(corner, i)
+        // Unsigned distances, as FPNGE takes them; that of the sum itself is their difference, or beyond both.
+        let pa: simd<u8, 16> = std.simd.u8x16.max(b, c) - std.simd.u8x16.min(b, c)
+        let pb: simd<u8, 16> = std.simd.u8x16.max(a, c) - std.simd.u8x16.min(a, c)
+        let apart: simd<u8, 16> = std.simd.u8x16.max(pa, pb) - std.simd.u8x16.min(pa, pb)
+        let between: simd<bool, 16> = ((a < c) & (c < b)) | (!(a < c) & !(c < b))
+        let pc: simd<u8, 16> = std.simd.u8x16.select(between, apart, std.simd.u8x16.splat(255))
+        let upper: simd<u8, 16> = std.simd.u8x16.select(pb <= pc, b, c)
+        let near: simd<u8, 16> = std.simd.u8x16.select((pa <= pb) & (pa <= pc), a, upper)
+        std.simd.u8x16.store(std.simd.u8x16.wrapping_sub(std.simd.u8x16.load(line, i), near), mut out, i)
+        i += 16
+    }
+    while i < n {
+        out[i] = line[i] - nearest(left[i], above[i], corner[i])
+        i += 1
+    }
+}
+
+/// `paeth`'s choice for one byte.
+priv fn nearest(a: u8, b: u8, c: u8) -> u8 {
+    let pa: u8 = std.num.max(b, c) - std.num.min(b, c)
+    let pb: u8 = std.num.max(a, c) - std.num.min(a, c)
+    let pc: u8 = if (a < c) == (c < b) { std.num.max(pa, pb) - std.num.min(pa, pb) } else { 255 }
+    if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+}
+
+/// The sum of the bytes' distances from zero, taken as signed: a guess at how well a row packs.
+@overflow(wrap)
+priv fn far_from_zero(row: [u8]) -> u64 {
+    let sum: u64 = 0
+    let i: u64 = 0
+    while i < row.len() {
+        let end: u64 = std.num.min(i + 256, row.len())
+        let part: u32 = 0
+        for k in i..end {
+            let b: u8 = row[k]
+            let back: u8 = 0 - b
+            part = part + (if b < back { b } else { back }).to_u32()
+        }
+        sum = sum + part.to_u64()
+        i = end
+    }
+    sum
+}

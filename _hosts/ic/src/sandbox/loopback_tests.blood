@@ -1,0 +1,134 @@
+namespace ic.sandbox.loopback
+
+priv fn names() -> std.json.Value needs { std.sys.Fs } { ic.fake.shared("_shared/sandbox-run/src/names.fixture.json") }
+
+/// The band is the run contract's: a port derived here that the container did not publish is a dial to nothing.
+test "the port formula is the run contracts" {
+    provide { std.sys.SystemFs } {
+        let shared = names()
+        assert ic.json.count(shared, "/portBands/daemonLoopback/base") == .Some(LOCAL_PORT_BASE)
+        assert ic.json.count(shared, "/portBands/daemonLoopback/span") == .Some(LOCAL_PORT_SPAN)
+    }
+    // 0x3c469e is 3,950,238, which leaves 2,238 over the band's 4,000.
+    assert local_port_of("3c469e9d6c58") == .Some(30238)
+    assert local_port_of("3C469E9d6c58") == .Some(30238)
+    assert local_port_of("ffffff000000") == .Some(29215)
+    assert local_port_of("xyz") is .None
+    assert local_port_of("zzzzzz123456") is .None
+}
+
+test "a sandbox is addressed by its tokens id and the port docker holds" {
+    provide { std.sys.SystemFs, awslc.Native } {
+        let shared = names()
+        let token = ic.json.text(shared, "/sandboxIds/vectors/0/token").get()?
+        let id = ic.json.text(shared, "/sandboxIds/vectors/0/id").get()?
+        let env = "\"Config\":{\"Env\":[\"CONNECT_TOKEN=$token\",\"HISTORY_ROOT=/history\"]}"
+        let bound = ic.fake.json("{$env,\"HostConfig\":{\"PortBindings\":{\"8788/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"28111\"}],\"8787/tcp\":[{\"HostPort\":\"9\"}]}}}")
+        assert addressing(bound) == Address { sandbox_id: .Some(id.clone()), port: .Some(28111) }
+        // Published nothing on the loopback listener: no port, whatever the formula would say.
+        let unpublished = ic.fake.json("{$env,\"HostConfig\":{\"PortBindings\":{}}}")
+        assert addressing(unpublished) == Address { sandbox_id: .Some(id.clone()), port: .None }
+        // Nothing said about bindings at all: the formula.
+        assert addressing(ic.fake.json("{$env}")) == Address { sandbox_id: .Some(id.clone()), port: local_port_of(id) }
+        // No connect token (a dev container run by hand): no id, and so no formula either.
+        let tokenless = ic.fake.json(r#"{ "Config": { "Env": ["CONNECT_TOKEN="] } }"#)
+        assert addressing(tokenless) == Address { sandbox_id: .None, port: .None }
+    }
+}
+
+test "the platforms id is read only off a file that names one" {
+    assert platform_id_from(ic.fake.json(r#"{ "platformId": "cm1abc" }"#)) == .Some("cm1abc")
+    assert platform_id_from(ic.fake.json(r#"{ "platformId": "" }"#)) is .None
+    assert platform_id_from(ic.fake.json(r#"{ "id": "cm1abc" }"#)) is .None
+}
+
+test "listed rows gain their addressing and an uninspected one stays as it was" {
+    let rows = ic.json.list(ic.fake.json(r#"[
+        { "slug": "work", "container": "intentic-sandbox-work", "running": true },
+        { "slug": "gone", "container": "intentic-sandbox-gone", "running": false },
+        { "slug": "new", "container": "intentic-sandbox-new", "running": true }
+    ]"#), "")
+    let inspected: Vec<Inspected> = [
+        Inspected {
+            container: "intentic-sandbox-work",
+            object: ic.fake.json(r#"{ "Config": { "Env": ["CONNECT_TOKEN=token"] }, "HostConfig": { "PortBindings": { "8788/tcp": [{ "HostPort": "30238" }] } } }"#),
+        },
+        Inspected {
+            container: "intentic-sandbox-new",
+            object: ic.fake.json(r#"{ "Config": { "Env": [] }, "HostConfig": { "PortBindings": {} } }"#),
+        },
+    ]
+    let facts: Vec<VolumeFacts> = [
+        VolumeFacts {
+            platform_id: .Some("cm1"),
+            display_name: .Some("Work"),
+            logo: .Some("data:image/png;base64,iVBORw0KGgo="),
+        },
+    ]
+    provide { awslc.Native } {
+        assert ic.json.items(with_addressing(rows, inspected, facts)) == ic.fake.json(r#"[
+            { "slug": "work", "container": "intentic-sandbox-work", "running": true, "sandboxId": "3c469e9d6c58", "localPort": 30238,
+              "platformId": "cm1", "displayName": "Work", "logo": "data:image/png;base64,iVBORw0KGgo=", "runnerOf": null },
+            { "slug": "gone", "container": "intentic-sandbox-gone", "running": false },
+            { "slug": "new", "container": "intentic-sandbox-new", "running": true, "sandboxId": null, "localPort": null,
+              "platformId": null, "displayName": null, "logo": null, "runnerOf": null }
+        ]"#)
+    }
+}
+
+/// A runner says whose it is: the parent's address from the env it was made with, else the one its daemon kept, and the
+/// parent's name only its daemon knows. Anything else is no runner at all.
+test "a runner names its parent and a persons sandbox names none" {
+    let runner = ic.fake.json(r#"{ "Config": { "Env": ["RUNNER_PARENT_URL=https://x.intentic.dev", "HISTORY_ROOT=/history"] } }"#)
+    let kept = runner_of_from(
+        ic.fake.json(r#"{ "name": "Gaming PC", "runnerOf": { "url": "https://old.intentic.dev", "name": "intentic" } }"#),
+    )
+    assert kept == Parent { url: .Some("https://old.intentic.dev"), name: .Some("intentic") }
+    assert runner_of(runner, kept) == ic.fake.json(r#"{ "url": "https://x.intentic.dev", "name": "intentic" }"#)
+    // A runner from before its daemon kept a name: its address alone.
+    assert runner_of(runner, Parent {}) == ic.fake.json(r#"{ "url": "https://x.intentic.dev", "name": null }"#)
+    // An env stripped of its address: the one its daemon kept.
+    let bare = ic.fake.json(r#"{ "Config": { "Env": [] } }"#)
+    assert runner_of(bare, kept) == ic.fake.json(r#"{ "url": "https://old.intentic.dev", "name": "intentic" }"#)
+    // A person's sandbox.
+    let person = ic.fake.json(r#"{ "Config": { "Env": ["CONNECT_TOKEN=token"] } }"#)
+    assert runner_of(person, Parent {}).is_null()
+    assert runner_of_from(ic.fake.json(r#"{ "name": "Work" }"#)) == Parent {}
+    assert runner_of_from(ic.fake.json(r#"{ "runnerOf": { "url": " ", "name": 7 } }"#)) == Parent {}
+}
+
+test "the owners name and logo are read only when the file says them" {
+    let svg = "data:image/svg+xml;base64,PHN2Zy8+"
+    let whole = ic.fake.json("{\"name\":\"Work\",\"image\":\"$svg\",\"digest\":\"abc\",\"at\":\"2026-11-09T10:00:00.000Z\"}")
+    assert name_from(whole) == .Some("Work") && logo_from(whole) == .Some(svg)
+    // A name alone, with no logo chosen.
+    let named = ic.fake.json(r#"{ "name": "Work", "at": "2026-11-09T10:00:00.000Z" }"#)
+    assert name_from(named) == .Some("Work") && logo_from(named) is .None
+    // An empty name is none, and so is a logo that is not a data URL of an image. A file of another shape says nothing.
+    for none in [
+        r#"{ "name": "  ", "image": "https://example.com/logo.png" }"#,
+        r#"{ "name": "", "image": "data:text/html;base64,PGgxPg==" }"#,
+        r#"{ "name": 7, "image": true }"#,
+        r#"["Work"]"#,
+        "null",
+    ] {
+        assert name_from(ic.fake.json(none)) is .None && logo_from(ic.fake.json(none)) is .None
+    }
+}
+
+test "every containers two files are read off its volume in the order asked" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on_copy("docker cp intentic-sandbox-a:/history/platform-row.json", r#"{"platformId":"cm1"}"#)
+        bounded.Script.on_copy("docker cp intentic-sandbox-a:/history/presentation.json", r#"{"name":"Work"}"#)
+        bounded.Script.on("docker cp intentic-sandbox-b:/vol/platform-row.json", bounded.refused(1, "Could not find the file"))
+        bounded.Script.on_copy("docker cp intentic-sandbox-b:/vol/presentation.json", r#"{"name":"Play"}"#)
+        let facts = volume_facts([
+            Inspected { container: "intentic-sandbox-a", object: .Null },
+            Inspected { container: "intentic-sandbox-b", object: ic.fake.json(r#"{"Config":{"Env":["HISTORY_ROOT=/vol/"]}}"#) },
+        ])
+        assert facts == [
+            VolumeFacts { platform_id: .Some("cm1"), display_name: .Some("Work") },
+            VolumeFacts { display_name: .Some("Play") },
+        ]
+    }
+}

@@ -1,0 +1,111 @@
+namespace ic.sandbox.session
+
+priv fn lab(expires_at: u64) -> HostSession {
+    HostSession {
+        slug: "lab",
+        sandbox_id: .None,
+        platform_id: .None,
+        local_port: .None,
+        email: "o@x.dev",
+        token: "t",
+        expires_at,
+    }
+}
+
+test "the scripts line is read out of whatever else was printed" {
+    let stdout =
+        "(node:1) ExperimentalWarning: something\n{\"email\":\"o@x.dev\",\"token\":\"t\",\"expiresAt\":5,\"platformId\":null}\n"
+    let minted = minted_from(stdout).get()?
+    assert minted.email == "o@x.dev" && minted.token == "t"
+    assert minted.expires_at == 5 && minted.platform_id is .None
+    // A field left out reads as none, as serde reads it.
+    assert minted_from(r#"{"email":"o","token":"t","expiresAt":5}"#) is .Some(_)
+    assert minted_from("nothing here") is .None
+    assert minted_from(r#"{"email":"o","token":"t","expiresAt":-5}"#) is .None
+}
+
+test "each refusal says what a person does about it" {
+    let missing = "Error: Cannot find module '/opt/sandbox/dist/auth/host/host-session-cli.js'"
+    assert refusal("lab", .Some(1), missing).contains("ic sandbox update lab")
+    assert refusal("lab", .Some(126), "").contains("ic sandbox update lab")
+    assert refusal("lab", .Some(NO_OWNER), "").contains("Nobody has signed in")
+    assert refusal("lab", .Some(OWNER_UNREADABLE), "").contains("ic sandbox reset-owner lab")
+    assert refusal("lab", .Some(ACCESS_REMOVED), "").contains("turned off")
+    assert refusal("lab", .None, "").contains("in time")
+    assert refusal("lab", .Some(1), "disk full").contains("disk full")
+}
+
+test "a session close to its end is minted again" {
+    let session = HostSession {
+        sandbox_id: .Some("3c469e9d6c58"),
+        local_port: .Some(30238),
+        ..lab(10 * RENEW_AHEAD_MS)
+    }
+    assert session.fresh_at(0)
+    assert !session.fresh_at(9 * RENEW_AHEAD_MS)
+    assert !session.fresh_at(std.u64.MAX)
+    // What --json prints, in the shape the desktop app reads.
+    assert jsonx.encode(session)
+        == r#"{"slug":"lab","sandboxId":"3c469e9d6c58","platformId":null,"localPort":30238,"email":"o@x.dev","token":"t","expiresAt":36000000}"#
+}
+
+test "the cache is this users alone" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Clock.Test } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        std.sys.Env.Test.set("INTENTIC_HOME", ic.files.join(dir.path(), "home"))
+        remember(lab(30 * RENEW_AHEAD_MS))?
+        // And over one that is there.
+        remember(lab(31 * RENEW_AHEAD_MS))?
+        if !(std.os.target() is .Windows) {
+            assert std.sys.Fs.stat(cache_dir())?.mode & 0o777 == 0o700
+            assert std.sys.Fs.stat(cache_file("lab"))?.mode & 0o777 == 0o600
+        }
+        assert cached("lab").get()?.expires_at == 31 * RENEW_AHEAD_MS
+        assert cached("other") is .None
+        // Another sandbox's name finds nothing, even in a file of its name.
+        ic.files.write(cache_file("other"), jsonx.encode(lab(31 * RENEW_AHEAD_MS)))?
+        assert cached("other") is .None
+        // Close to its end it is not handed out.
+        remember(lab(RENEW_AHEAD_MS))?
+        assert cached("lab") is .None
+        forget("lab")
+        forget("lab")
+        assert !ic.files.exists(cache_file("lab"))
+    }
+}
+
+/// A sandbox `lab` that runs, or does not, and what its script answers.
+priv fn asked(running: bool, move answer: bounded.Captured) needs { bounded.Script, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    bounded.Script.on("docker inspect", bounded.said("{\"State\":{\"Running\":$running},\"Config\":{\"Env\":[]}}"))
+    bounded.Script.on("docker exec intentic-sandbox-lab node $SCRIPT", answer)
+}
+
+test "a minted session is printed whole and kept and never written to the log" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let line = r#"{"email":"o@x.dev","token":"secret","expiresAt":36000000,"platformId":"p"}"#
+        asked(true, bounded.said("$line\n"))
+        run_json("lab")?
+        assert std.sys.Stdio.Capture.stdout_text()?
+            == "{\"slug\":\"lab\",\"sandboxId\":null,\"platformId\":\"p\",\"localPort\":null,\"email\":\"o@x.dev\",\"token\":\"secret\",\"expiresAt\":36000000}\n"
+        assert std.sys.Stdio.Capture.stderr_text()?.len() == 0
+        // The next caller is served from the cache.
+        let calls = bounded.Script.lines().len()
+        assert cached_or_minted("lab")?.token == "secret"
+        assert bounded.Script.lines().len() == calls
+    }
+}
+
+test "a sandbox that does not run or does not answer makes no session" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        asked(false, bounded.said(""))
+        assert (try mint("lab")).err().get()?.said.contains("ic sandbox start lab")
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        asked(true, bounded.hung())
+        assert (try mint("lab")).err().get()?.said.contains("in time")
+        assert cached("lab") is .None
+    }
+}

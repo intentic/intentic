@@ -1,0 +1,172 @@
+/// The processes netd starts, and as the container's first process (a hosted machine runs without an init) every orphan that is
+/// handed to it.
+///
+/// A process that ended keeps its number until its parent asks how it ended. Everything that names a process by its number (a
+/// kill, a signal to its group) is safe exactly as long as that has not happened, so it happens in one place: here a child that
+/// ended is first only looked at, and its number, its group's with it, stays taken until `release`.
+///
+/// One thread starts children, and it must live as long as they do: the kernel sends them SIGTERM when it ends.
+namespace netd.children
+
+/// How a process ended, as a shell gives it: its exit code, or 128 and the signal that ended it.
+@derive(Copy, Eq, Show)
+pub struct Ending { pub pid: u32, pub code: i32 }
+
+pub struct Children {
+    /// Readable whenever any child of this process ended.
+    priv alarm: i32
+    /// Whether orphans come here to be taken off the kernel's books.
+    priv is_init: bool
+    /// Children of netd's own whose end was not told yet, and those whose end was.
+    priv running: Vec<u32> = []
+    priv ended: Vec<u32> = []
+    /// Children somebody else in this process started and waits for.
+    priv others: Vec<u32> = []
+}
+
+/// Once per program. `is_init` when this process is the container's first.
+pub fn Children.open(is_init: bool) -> Children needs { netd.native.Native } fails { std.os.Errno } {
+    let alarm: i32 = netd.native.Native.child_alarm()
+    if alarm < 0 { fail std.os.Errno { code: 0 - alarm } }
+    Children { alarm, is_init }
+}
+
+/// The descriptor to wait on: once it is readable, `turn` has something to say.
+pub fn Children.fd(c: Children) -> i32 { c.alarm }
+
+/// Starts `arguments[0]`, found as a shell finds it, on netd's own standard streams and with netd's environment and
+/// `environment` (each `NAME=VALUE`) over it. It leads a process group of its own, so its "my group" means its own descendants
+/// and never netd, and it dies with netd, so a netd killed outright never leaves a daemon serving a socket nobody dials.
+pub fn Children.start(mut c: Children, arguments: Vec<std.bytes.Bytes>, environment: Vec<str>) -> u32 needs { netd.native.Native } fails { std.os.Errno } {
+    let spec: std.bytes.Bytes = std.bytes.Bytes.new()
+    spec.push_u64(arguments.len())
+    spec.push_byte(0)
+    for argument in arguments {
+        // One with a NUL in it cannot be said to the kernel, and would be taken for two.
+        if argument.view_of().find_byte_opt(0) is .Some(_) { fail std.os.Errno { code: std.os.EINVAL } }
+        spec.push_bytes(argument.view_of())
+        spec.push_byte(0)
+    }
+    for variable in environment {
+        let bytes: [u8] = variable
+        if bytes.find_byte_opt(0) is .Some(_) { fail std.os.Errno { code: std.os.EINVAL } }
+        spec.push_str(variable)
+        spec.push_byte(0)
+    }
+    let pid: i32 = netd.native.Native.spawn(spec.view_of())
+    if pid < 0 { fail std.os.Errno { code: 0 - pid } }
+    c.running.push(pid.to_u32())
+    pid.to_u32()
+}
+
+/// Leaves `pid` to whoever in this process started it some other way and waits for it, until `forget`.
+pub fn Children.leave(mut c: Children, pid: u32) { c.others.push(pid) }
+
+/// Whoever waited for `pid` heard how it ended.
+pub fn Children.forget(mut c: Children, pid: u32) { c.others.retain { left => left != pid } }
+
+/// Which children of netd's own ended since the last time, each told once and kept until `release`. Orphans that ended are gone
+/// with this call.
+pub fn Children.turn(mut c: Children) -> Vec<Ending> needs { std.sys.Fs, netd.native.Native } {
+    // Taken back before looking: an end after this look is counted anew.
+    let _ = netd.native.Native.child_alarm_clear(c.alarm)
+    let told: Vec<Ending> = []
+    for pid in c.running { if peek(pid) is .Some(ending) { told.push(ending) } }
+    for ending in told {
+        c.running.retain { pid => pid != ending.pid }
+        c.ended.push(ending.pid)
+    }
+    if c.is_init { c.sweep() }
+    told
+}
+
+/// Ends the wait for a child whose end was told: its number may be another process's from here on.
+pub fn Children.release(mut c: Children, pid: u32) needs { netd.native.Native } {
+    if !c.ended.contains(pid) { return }
+    c.ended.retain { held => held != pid }
+    let _ = netd.native.Native.reap(netd.native.as_pid(pid))
+}
+
+/// Whether `pid` is a child of netd's own whose number is still its own.
+pub fn Children.holds(c: Children, pid: u32) -> bool { c.running.contains(pid) || c.ended.contains(pid) }
+
+/// Signals a child of netd's own. One that ended already takes it without a word.
+pub fn Children.signal(c: Children, pid: u32, signal: i32) needs { netd.native.Native } {
+    if c.holds(pid) { let _ = netd.native.Native.kill(netd.native.as_pid(pid), signal) }
+}
+
+/// Signals every process in the group `leader` leads or led, while the group's number is still held for it.
+pub fn Children.signal_group(c: Children, leader: u32, signal: i32) needs { netd.native.Native } {
+    if c.holds(leader) { let _ = netd.native.Native.kill_group(netd.native.as_pid(leader), signal) }
+}
+
+/// Who else is alive in the group `leader` leads or led.
+pub fn group_of(leader: u32) -> Vec<u32> needs { std.sys.Fs } {
+    let members: Vec<u32> = []
+    for pid in netd.files.numbered("/proc") ?? [] {
+        if pid == leader { continue }
+        let .Some(stat) = netd.files.text("/proc/$pid/stat") else { continue }
+        if netd.cgroup.stat_field(stat, 5) == .Some("$leader") && !is_over(stat) { members.push(pid) }
+    }
+    members
+}
+
+/// Whether a `/proc/<pid>/stat` line is of a process that ended and only waits to be asked how.
+priv fn is_over(stat: str) -> bool {
+    match netd.cgroup.stat_field(stat, 3) {
+        .Some(state) => state == "Z" || state == "X" || state == "x",
+        .None => true,
+    }
+}
+
+priv fn peek(pid: u32) -> Option<Ending> needs { netd.native.Native } {
+    let number: i32 = netd.native.as_pid(pid)
+    if number == 0 { return .None }
+    let said: Vec<u8> = Vec.zeroed_u8(12)
+    match netd.native.Native.peek(number, mut said[..]) {
+        1 => .Some(ending_in(said[..])),
+        0 => .None,
+        // No child of this process's any more, which nothing here can bring about: gone, with nobody to say how.
+        _ => .Some(Ending { pid, code: 1 }),
+    }
+}
+
+priv fn peek_any() -> Option<Ending> needs { netd.native.Native } {
+    let said: Vec<u8> = Vec.zeroed_u8(12)
+    if netd.native.Native.peek(0, mut said[..]) == 1 { .Some(ending_in(said[..])) } else { .None }
+}
+
+priv fn ending_in(said: [u8]) -> Ending requires said.len() >= 12 {
+    let number: i32 = netd.native.number(said, 2)
+    Ending { pid: netd.native.number(said, 0).to_u32(), code: if netd.native.number(said, 1) == 1 { number } else { 128 + number } }
+}
+
+// Every orphan that ended, off the books. The kernel shows one ended child at a time, and shows a child that is kept here again and
+// again, so behind one of those the others are looked for by hand.
+priv fn Children.sweep(c: Children) needs { std.sys.Fs, netd.native.Native } {
+    while peek_any() is .Some(ending) {
+        if c.is_awaited(ending.pid) {
+            c.sweep_by_hand()
+            return
+        }
+        if netd.native.Native.reap(netd.native.as_pid(ending.pid)) < 1 { return }
+    }
+}
+
+priv fn Children.sweep_by_hand(c: Children) needs { std.sys.Fs, netd.native.Native } {
+    let own: u32 = own_pid()
+    for pid in netd.files.numbered("/proc") ?? [] {
+        if c.is_awaited(pid) { continue }
+        let .Some(stat) = netd.files.text("/proc/$pid/stat") else { continue }
+        if netd.cgroup.parent_of(stat) == .Some(own) && is_over(stat) { let _ = netd.native.Native.reap(netd.native.as_pid(pid)) }
+    }
+}
+
+priv fn Children.is_awaited(c: Children, pid: u32) -> bool { c.holds(pid) || c.others.contains(pid) }
+
+// As `/proc` numbers it, which is what its own listing is compared with.
+priv fn own_pid() -> u32 needs { std.sys.Fs } {
+    let .Some(stat) = netd.files.text("/proc/self/stat") else { return 0 }
+    let .Some(end) = (try stat.find(" ")).ok() else { return 0 }
+    netd.files.whole(stat[..end]) ?? 0
+}

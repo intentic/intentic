@@ -1,0 +1,57 @@
+namespace remoted.camera.asking
+
+priv fn status(query: str) -> u16 { match read(query) { .Ok(_) => 200, .Err(bad) => bad.status } }
+
+test "a query is read as the contract says" {
+    assert read("camera=default") == .Ok(Query { camera: "default", asked: remoted.camera.Asked {}, quality: QUALITY_DEFAULT })
+    assert read("camera=asus-fhd-webcam-3f2a1c&width=1280&height=720&fps=15&quality=60") == .Ok(Query {
+        camera: "asus-fhd-webcam-3f2a1c", asked: remoted.camera.Asked { width: .Some(1280), height: .Some(720), fps: .Some(15.0) }, quality: 60,
+    })
+    for query in ["width=640", "camera=Webcam", "camera=webcam-3f2a1", "camera=webcam-3F2A1C", ""] { assert status(query) == 404 }
+    for query in ["width=0", "height=16385", "width=-1", "width=1.5", "fps=-1", "fps=0", "fps=nan", "fps=inf", "fps=1001", "fps=", "quality=101", "quality=0", "quality=256"] {
+        assert status("camera=default&$query") == 400
+    }
+    for query in ["width=16384", "fps=1000", "fps=29.97", "fps=.5", "fps=1e1", "fps=+5", "width=+640", "quality=1", "quality=100"] {
+        assert status("camera=default&$query") == 200
+    }
+}
+
+test "a control set keeps its order and names the control it cannot read" {
+    assert settings(std.bytes.of_str(r#"{"set": {"zoom": 200, "focus": "auto", "exposure": -6}}"#)) == .Ok([
+        remoted.camera.Change { id: "zoom", to: .Value(200) }, remoted.camera.Change { id: "focus", to: .Auto }, remoted.camera.Change { id: "exposure", to: .Value(-6) },
+    ])
+    assert settings(std.bytes.of_str(r#"{"set": {}, "and": 1}"#)) == .Ok([])
+    // One said twice is set twice, in turn.
+    assert settings(std.bytes.of_str(r#"{"set": {"pan": 1, "zoom": 2, "pan": 3}}"#)) == .Ok([
+        remoted.camera.Change { id: "pan", to: .Value(1) }, remoted.camera.Change { id: "zoom", to: .Value(2) }, remoted.camera.Change { id: "pan", to: .Value(3) },
+    ])
+    for (body, control, words) in [
+        (r#"{"set": {"zoom": 1.5}}"#, "zoom", "zoom is set to a whole number or \"auto\", not 1.5"),
+        (r#"{"set": {"zoom": 1e2}}"#, "zoom", "zoom is set to a whole number or \"auto\", not 100.0"),
+        (r#"{"set": {"zoom": 9223372036854775808}}"#, "zoom", "zoom is set to a whole number or \"auto\", not 9223372036854775808"),
+        (r#"{"set": {"zoom": "max"}}"#, "zoom", "zoom is set to a whole number or \"auto\", not \"max\""),
+        (r#"{"set": {"zoom": {"b": 1, "a": null}}}"#, "zoom", "zoom is set to a whole number or \"auto\", not {\"a\":null,\"b\":1}"),
+        (r#"{"set": {"Zoom": 1}}"#, "Zoom", "\"Zoom\" is not a control id"),
+    ] {
+        assert settings(std.bytes.of_str(body)) == .Err(Bad { status: 400, words: words.clone(), control: .Some(control.clone()) })
+    }
+    for body in [r#"{"zoom": 1}"#, "", "[]", "{\"set\": [1]}", "{\"set\": {\"zoom\": 1}"] {
+        let refused: Option<Bad> = settings(std.bytes.of_str(body)).err()
+        assert refused is .Some(bad) && bad.control is .None && bad.words.starts_with("the body is {\"set\": {<control>: <value> | \"auto\"}}: ")
+    }
+}
+
+priv fn listed(id: str, kind: remoted.camera.Kind, available: bool) -> remoted.camera.Listed {
+    let reason: Option<str> = if available { .None } else { .Some("the camera privacy setting is off") }
+    remoted.camera.Listed { id: id.clone(), label: id.clone(), kind, facing: .Unknown, available, reason }
+}
+
+test "default is the first colour camera that can be opened" {
+    let cameras: Vec<remoted.camera.Listed> = [listed("ir-camera-000001", .Infrared, true), listed("unplugged-000002", .Color, false), listed("webcam-000003", .Color, true)]
+    assert resolve(cameras, "default")?.id == "webcam-000003" && resolve(cameras, "ir-camera-000001")?.id == "ir-camera-000001"
+    assert (try resolve(cameras, "unplugged-000002")).err() == .Some(.Unavailable { words: "the camera privacy setting is off" })
+    assert (try resolve(cameras, "gone-000004")).err() == .Some(.NoSuch { words: "this computer has no camera gone-000004 now (unplugged?)" })
+    assert (try resolve(cameras[..1], "default")).err() == .Some(.NoSuch { words: "this computer has no colour camera" })
+    // Every colour camera unavailable: why the first is.
+    assert (try resolve(cameras[..2], "default")).err() is .Some(.Unavailable { .. })
+}

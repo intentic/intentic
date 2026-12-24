@@ -1,0 +1,57 @@
+/// Keeps the pages of netd's own binary that it has used in memory. They are clean file pages, the first thing the kernel drops when
+/// memory is short, and netd runs exactly then. Each one dropped came back as a page fault, and a fault on a mapped file reads the
+/// disk's whole read-ahead window around the page: 8 MiB on WSL's disks (2026-12-22: 50,827 faults in a day read 76 GB to run a
+/// 13 MB binary, 16 GB of it for the memory guard's thread, which waited on the disk each time it was needed).
+///
+/// Locked as they are used (`MLOCK_ONFAULT`), so what netd never runs costs nothing. Where the lock is refused (a container without
+/// `CAP_IPC_LOCK`, past its `RLIMIT_MEMLOCK`), the mapping is marked as read at random instead: a dropped page still comes back from
+/// the disk, but by itself.
+namespace netd.resident
+
+/// How netd's binary is held, for the line that says so.
+@derive(Copy, Eq, Show)
+pub struct Held {
+    /// Bytes of mappings whose pages stay once used.
+    pub locked: u64 = 0
+    /// Bytes of mappings read a page at a time instead.
+    pub paged: u64 = 0
+}
+
+/// Holds every file this process has mapped: its binary and the libraries it is linked against. None when it cannot be said which.
+pub fn hold_binary() -> Option<Held> needs { std.sys.Fs, netd.native.Native } {
+    let maps: str = netd.files.text("/proc/self/maps")?
+    let held: Held = Held {}
+    for (start, length) in mapped_files(maps) {
+        match netd.native.Native.hold(start, length) {
+            1 => held.locked += length,
+            2 => held.paged += length,
+            _ => (),
+        }
+    }
+    .Some(held)
+}
+
+/// Start and length of each mapping of a file on disk in a `/proc/<pid>/maps`: the ones with an inode and a path. A file replaced
+/// since (`(deleted)`, as an update leaves netd's own) is still mapped.
+fn mapped_files(maps: str) -> Vec<(u64, u64)> {
+    let found: Vec<(u64, u64)> = []
+    for line in maps.lines() {
+        let fields: Vec<str> = line.split_whitespace()
+        if fields.len() < 6 || fields[4] == "0" || !fields[5].starts_with("/") { continue }
+        if range_of(fields[0]) is .Some((start, end)) && end >= start { found.push((start, end - start)) }
+    }
+    found
+}
+
+/// `5cc7dfbf1000-5cc7dff2c000`
+fn range_of(text: str) -> Option<(u64, u64)> {
+    let dash: u64 = (try text.find("-")).ok()?
+    .Some((address(text, 0, dash)?, address(text, dash + 1, text.len())?))
+}
+
+priv fn address(text: str, from: u64, to: u64) -> Option<u64> requires from <= to && to <= text.len() {
+    if from == to || to - from > 16 { return .None }
+    let number: u64 = 0
+    for i in from..to { number = number << 4 | netd.files.hex_digit(text.byte(i))? }
+    .Some(number)
+}

@@ -1,0 +1,118 @@
+/// A move that ic 1.429.0 or older was cut off in: it wrote nothing down of what it had done, so what it did is read off
+/// the names it gave.
+namespace ic.engine.moves
+
+/// One container an older ic's move set aside, to be given its name back.
+@derive(Eq, Show)
+struct Restore {
+    slug: str
+    /// Its name now, `<name>.moved`.
+    moved: str
+    name: str
+}
+
+/// The containers on the source that a move set aside before it was cut off: a sandbox's own, its dind host or its
+/// tunnel, with [[ic.sandbox.MOVED_SUFFIX]] on a slug ic could have made, whose own name is free (a sandbox still there
+/// by its name was never set aside), and which is not a copy a finished move keeps for its days (`kept`). A sandbox's
+/// own container comes first, as a move sets them aside.
+fn legacy_restores(names: Vec<str>, kept: Vec<str>) -> Vec<Restore> {
+    let sandboxes: Vec<Restore> = []
+    let beside: Vec<Restore> = []
+    for moved in names {
+        if kept.contains(moved) { continue }
+        let .Ok(name) = try moved.strip_suffix(ic.sandbox.MOVED_SUFFIX) else { continue }
+        // The tunnel's prefix starts with the sandbox's own, so it is asked first.
+        let slug: Option<str> = .None
+        for prefix in [ic.sandbox.TUNNEL_PREFIX, ic.sandbox.DIND_PREFIX, ic.sandbox.CONTAINER_PREFIX] {
+            if name.starts_with(prefix) { slug = .Some(name[prefix.len()..].clone()); break }
+        }
+        let .Some(of) = slug else { continue }
+        if !ic.sandbox.is_slug(of) || of.ends_with(ic.sandbox.PARKED_SUFFIX) || names.contains(name) { continue }
+        let restore = Restore { slug: of.clone(), moved: moved.clone(), name: name.clone() }
+        if name == ic.sandbox.container_of(of) { sandboxes.push(restore) } else { beside.push(restore) }
+    }
+    sandboxes.append_move(beside)
+    sandboxes
+}
+
+/// Gives each of [[legacy_restores]] on this side of the device its name back and starts it. Nothing is removed.
+/// Answers the names given back, and the source's containers as they were listed before.
+fn give_back_legacy(source: ic.docker.Target, from: ic.engine.Kind, log: ic.logfile.Log) -> (Vec<str>, Vec<str>)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let names = containers_on(source, .of(from), [])?
+    let kept: Vec<str> = []
+    for moved in load_journal().moved {
+        if !moved.removed && moved.from == from.id() { kept.append_cloned(moved.containers) }
+    }
+    let given: Vec<str> = []
+    for restore in legacy_restores(names, kept) {
+        // Another side of this device (a WSL distro with its own ic) keeps its own sandboxes: not ours to start.
+        let .Ok(inspect) = try inspect_on(source, restore.moved) else { continue }
+        if kept_elsewhere(source, inspect) { continue }
+        if (try run_on(source, ["rename", "${restore.moved}", "${restore.name}"], ic.docker.READ_LIMIT)) is .Err(e) {
+            told("could not give ${restore.name} its name back: ${e.said}", log)
+            continue
+        }
+        log.line("gave ${restore.name} its name back")
+        if (try run_on(source, ["start", "${restore.name}"], CONTAINER_LIMIT)) is .Err(e) {
+            told("could not start ${restore.name} again: ${e.said}", log)
+        }
+        given.push(restore.name.clone())
+    }
+    (given, names)
+}
+
+priv fn told(problem: str, log: ic.logfile.Log) needs { ic.ui.Screen, std.sys.Clock, std.sys.Fs } {
+    ic.ui.Screen.warn(problem)
+    log.line(problem)
+}
+
+priv fn kept_elsewhere(on: ic.docker.Target, inspected: std.json.Value) -> bool needs { ic.docker.Cli, std.sys.Fs } {
+    let .Ok(given) = try given_env(on, inspected) else { return true }
+    ic.sandbox.side.elsewhere(ic.sandbox.side.side_in(given), ic.sandbox.side.here()) is .Some(_)
+}
+
+/// The volumes on the target that are one of `sources` (a slug and its volume), which no move still keeps as a copy and
+/// which are not written down as made yet: what the older move left there.
+fn legacy_leftovers(sources: [(str, str)], on_target: Vec<str>, journal: Journal, to: str) -> Vec<(str, str)> {
+    let found: Vec<(str, str)> = []
+    for (slug, volume) in sources {
+        let kept = journal.moved.any({ moved => !moved.removed && moved.volumes.contains(volume) })
+        if on_target.contains(volume) && !kept && !made_by_a_move(journal, slug, to, volume)
+            && !found.any({ seen => seen.1 == volume })
+        {
+            found.push((slug.clone(), volume.clone()))
+        }
+    }
+    found
+}
+
+/// Writes [[legacy_leftovers]] down as made, so that the next move replaces them where it would refuse them as somebody
+/// else's. As far as it goes: what cannot be read is left out.
+fn note_legacy_leftovers(source: ic.docker.Target, names: Vec<str>, to: ic.engine.Kind, log: ic.logfile.Log) needs { ic.Device } {
+    let .Some(target) = reachable(to) else {
+        log.line("${to.name()} does not answer: what the move left there is not written down.")
+        return
+    }
+    // Every sandbox the move set aside, and every one the source has by its name.
+    let slugs: Vec<str> = [restore.slug.clone() for restore in legacy_restores(names, [])]
+    slugs.append_move(ic.sandbox.slugs_of(names))
+    let sources: Vec<(str, str)> = []
+    for slug in ic.sandbox.each_once(slugs) {
+        for name in [ic.sandbox.container_of(slug), "${ic.sandbox.DIND_PREFIX}$slug", "${ic.sandbox.TUNNEL_PREFIX}$slug"] {
+            let inspected = try inspect_on(source, name)
+            if inspected is .Err(_) { inspected = try inspect_on(source, "$name${ic.sandbox.MOVED_SUFFIX}") }
+            let .Ok(inspect) = inspected else { continue }
+            if kept_elsewhere(source, inspect) { continue }
+            for (volume, _) in named_volumes(inspect) { sources.push((slug.clone(), volume.clone())) }
+        }
+    }
+    let .Ok(listed) = try ic.docker.capture_on(target, ["volume", "ls", "--format", "{{.Name}}"], ic.docker.READ_LIMIT) else { return }
+    if !listed.success() { return }
+    for (slug, volume) in legacy_leftovers(sources, lines(listed.stdout), load_journal(), to.id()) {
+        if (try note_made(slug, .of(to), volume, false)).is_ok() {
+            log.line("$volume on ${to.name()} is this move's partial copy: written down for the next move to replace")
+        }
+    }
+}

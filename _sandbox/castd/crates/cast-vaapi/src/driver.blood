@@ -1,0 +1,202 @@
+/// What the encoder asks of libva, one step at a time, and what a refusal says.
+namespace cast.vaapi
+
+/// How an encoder is opened.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Setup {
+    /// A VAProfile and a VAEntrypoint the driver has.
+    pub profile: i32
+    pub entrypoint: i32
+    /// One VA_RC_* bit.
+    pub rate_control: u32
+    /// 1 when the SPS and PPS are handed over with each IDR.
+    pub packed: u32
+    /// The coded size in macroblocks.
+    pub mb_width: u32
+    pub mb_height: u32
+    /// Bytes of the largest access unit.
+    pub coded_size: u32
+    pub level_idc: u32
+    /// What is cut off the right and the bottom, in units of 2 pixels.
+    pub crop_right: u32
+    pub crop_bottom: u32
+    pub fps: u32
+    /// Pictures from an IDR to the one the driver would make by itself.
+    pub gop: u32
+    pub log2_max_frame_num: u32
+    pub cabac: u32
+    pub transform_8x8: u32
+    pub pic_init_qp: u32
+}
+
+/// Where a 4:2:0 picture's planes begin in a buffer, and the bytes from one row to the next.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Planes {
+    pub y: u64
+    pub u: u64
+    pub v: u64
+    pub stride_y: u64
+    pub stride_uv: u64
+}
+
+/// How the uploaded picture is encoded.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Shot {
+    /// 1 for an IDR.
+    pub idr: u32
+    /// 1 when the rate below is new.
+    pub send_rate: u32
+    /// Which of the encoder's two reconstructed pictures this one becomes; a P picture predicts from the other.
+    pub current: u32
+    pub frame_num: u32
+    pub previous_frame_num: u32
+    /// Its picture order count; the picture before has two less.
+    pub order: i32
+    pub idr_pic_id: u32
+    pub bps: u32
+    /// The buffer rate control works in, which starts full.
+    pub buffer_bits: u32
+    pub min_qp: u32
+}
+
+/// libva and the driver behind it. Different encoders may be used at the same time, one encoder by one task at a time.
+pub shareable service Libva {
+    /// Opens libva, which stays for the life of the process.
+    fn load() -> u64 fails { cast.encoder.EncoderError };
+    /// Opens a GPU's render node.
+    fn open(library: u64, node: str) -> u64 fails { cast.encoder.EncoderError };
+    /// Starts the driver libva picks for the node, or the one named `driver` when that is not empty. When it fails it can
+    /// be tried again.
+    fn start(display: u64, driver: str) fails { cast.encoder.EncoderError };
+    fn close(display: u64);
+    /// The driver's name for itself, empty when it has none.
+    fn vendor(display: u64) -> str;
+    /// The entry points it has for a VAProfile.
+    fn entrypoints(display: u64, profile: i32) -> Vec<i32>;
+    /// A VAConfigAttribType's value, when the driver says it.
+    fn attribute(display: u64, profile: i32, entrypoint: i32, kind: i32) -> Option<u32>;
+    /// What libva and the driver had to say since the last call.
+    fn messages(display: u64) -> Vec<str>;
+    fn open_encoder(display: u64, setup: Setup) -> u64 fails { cast.encoder.EncoderError };
+    /// Gives an encoder the driver's video processor, for BGRX pictures of `width` x `height`.
+    fn convert(encoder: u64, width: u32, height: u32) fails { cast.encoder.EncoderError };
+    fn close_encoder(encoder: u64);
+    /// Puts a 4:2:0 picture into the encoder's input.
+    fn upload_i420(encoder: u64, data: [u8], planes: Planes, width: u32, height: u32) fails { cast.encoder.EncoderError };
+    /// Has the video processor put a BGRX picture into it: rows of `stride` bytes from `at` on.
+    fn upload_bgrx(encoder: u64, data: [u8], at: u64, stride: u64) fails { cast.encoder.EncoderError };
+    /// Encodes the uploaded picture and says how long its access unit is, which stays with the driver until [[Libva.take]],
+    /// which must follow. `headers` are the SPS and PPS a packed encoder's IDR brings.
+    fn encode(encoder: u64, shot: Shot, headers: [u8]) -> u64 fails { cast.encoder.EncoderError };
+    /// Copies the access unit out, `out` being as long as it is; an empty `out` drops it.
+    fn take(encoder: u64, mut out: [u8]) fails { cast.encoder.EncoderError };
+}
+
+/// The machine's own libva, through the shim.
+pub layer Libva.Live: Libva needs { Native } {
+    fn load() -> u64 fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        let library: u64 = Native.load(mut fault)
+        if library == 0 { fail .Refused { why: refusal(fault) } }
+        library
+    }
+    fn open(library: u64, node: str) -> u64 fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        let display: u64 = Native.display_open(library, c_string(node), mut fault)
+        if display == 0 { fail .Refused { why: refusal(fault) } }
+        display
+    }
+    fn start(display: u64, driver: str) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.display_start(display, c_string(driver), mut fault) != 0 { fail .Refused { why: refusal(fault) } }
+    }
+    fn close(display: u64) { Native.display_close(display) }
+    fn vendor(display: u64) -> str {
+        let out: Vec<u8> = Vec.filled(512, 0u8)
+        Native.display_vendor(display, mut out)
+        c_text(out)
+    }
+    fn entrypoints(display: u64, profile: i32) -> Vec<i32> {
+        let out: Vec<i32> = Vec.filled(64, 0i32)
+        out.truncate(Native.display_entrypoints(display, profile, mut out).to_u64())
+        out
+    }
+    fn attribute(display: u64, profile: i32, entrypoint: i32, kind: i32) -> Option<u32> {
+        let value: u32 = 0
+        if Native.display_attribute(display, profile, entrypoint, kind, mut value) == 1 { .Some(value) } else { .None }
+    }
+    fn messages(display: u64) -> Vec<str> {
+        let said: Vec<u8> = Vec.filled(8192, 0u8)
+        said.truncate(Native.display_messages(display, mut said))
+        let lines: Vec<str> = []
+        let from: u64 = 0
+        for i in 0..said.len() {
+            if said[i] != '\n' { continue }
+            lines.push(std.text.from_utf8_lossy(said[from..i]))
+            from = i + 1
+        }
+        lines
+    }
+    fn open_encoder(display: u64, setup: Setup) -> u64 fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        let encoder: u64 = Native.encoder_open(display, setup, mut fault)
+        if encoder == 0 { fail .Refused { why: refusal(fault) } }
+        encoder
+    }
+    fn convert(encoder: u64, width: u32, height: u32) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.encoder_convert(encoder, width, height, mut fault) != 0 { fail .Refused { why: refusal(fault) } }
+    }
+    fn close_encoder(encoder: u64) { Native.encoder_close(encoder) }
+    fn upload_i420(encoder: u64, data: [u8], planes: Planes, width: u32, height: u32) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.encoder_upload_i420(encoder, data, planes, width, height, mut fault) != 0 {
+            fail .Refused { why: refusal(fault) }
+        }
+    }
+    fn upload_bgrx(encoder: u64, data: [u8], at: u64, stride: u64) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.encoder_upload_bgrx(encoder, data, at, stride, mut fault) != 0 { fail .Refused { why: refusal(fault) } }
+    }
+    fn encode(encoder: u64, shot: Shot, headers: [u8]) -> u64 fails { cast.encoder.EncoderError } {
+        let coded: u64 = 0
+        let fault: RawFault = no_fault()
+        if Native.encoder_encode(encoder, shot, headers, mut coded, mut fault) != 0 {
+            fail .Refused { why: refusal(fault) }
+        }
+        coded
+    }
+    fn take(encoder: u64, mut out: [u8]) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.encoder_take(encoder, mut out, mut fault) != 0 { fail .Refused { why: refusal(fault) } }
+    }
+}
+
+/// What the shim's `fault` says.
+priv fn refusal(fault: RawFault) -> str {
+    let why: str = c_text(fault.why)
+    // The shim's ITV_STEP_* numbers.
+    let call: str = match fault.step {
+        1 => return "libva.so.2 not found (${why})",
+        2 => return "libva-drm.so.2 not found (${why})",
+        3 => return "libva lacks ${why}",
+        4 => return "cannot open it: ${why} (os error ${fault.code})",
+        5 => return "vaGetDisplayDRM failed",
+        6 => "vaInitialize",
+        7 => "vaCreateConfig",
+        8 => "vaCreateSurfaces",
+        9 => "vaCreateContext",
+        10 => "vaCreateBuffer",
+        11 => "vaCreateImage",
+        12 => "vaMapBuffer",
+        13 => "vaUnmapBuffer",
+        14 => "vaPutImage",
+        15 => "vaBeginPicture",
+        16 => "vaRenderPicture",
+        17 => "vaEndPicture",
+        18 => "vaSyncSurface",
+        19 => return "vaapi: the picture is smaller than the encoder",
+        _ => "libva",
+    }
+    if why == "" { "${call}: VA status ${fault.code}" } else { "${call}: ${why}" }
+}

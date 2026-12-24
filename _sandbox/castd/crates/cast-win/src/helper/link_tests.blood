@@ -1,0 +1,130 @@
+namespace cast.win.helper
+
+shareable service Wire.Hand {
+    fn sent() -> str;
+    fn breaks(yes: bool);
+    fn tries() -> u32;
+}
+
+struct Sent { told: Vec<str> = [], is_broken: bool = false, tries: u32 = 0 }
+
+fn nothing_sent() -> std.sync.Mutex<Sent> { std.sync.Mutex.new<Sent>(Sent {}) }
+
+layer Wire.Staged: Wire, Wire.Hand {
+    let p: std.sync.Mutex<Sent> = nothing_sent()
+    fn send(message: str) -> bool {
+        p.with({ mut p =>
+            if !p.is_broken { p.told.push(message.clone()) }
+            !p.is_broken
+        })
+    }
+    fn sent() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p.told, mut all) })
+        std.text.join(all, " ")
+    }
+    fn breaks(yes: bool) { p.with({ mut p => p.is_broken = yes }) }
+    fn reach() { p.with({ mut p => p.tries += 1 }) }
+    fn tries() -> u32 { p.with({ mut p => p.tries }) }
+}
+
+fn hear(m: FromHelper) needs { Link } { Link.heard(jsonx.encode(m)) }
+
+fn why_not<T>(r: std.Result<T, cast.win.bell.Failed>) -> str {
+    match r {
+        .Ok(_) => "",
+        .Err(e) => e.why.clone(),
+    }
+}
+
+test "a monitor is asked for, its mirror handed over once and its news kept until they are taken" {
+    provide { Wire.Staged, cast.win.gpu.Gpus.Staged, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let line: cast.win.bell.Line = cast.win.bell.Line.open()?
+        defer line.close()
+        provide { Helper.Linked } {
+            assert !Helper.is_there() && why_not(try Helper.open("m", line.bell())) == "the helper went away"
+            // Only a screen that opens or waits has it connected to.
+            assert !Helper.reach() && Wire.Hand.tries() == 1
+            Link.connected()
+            let id: u64 = Helper.open("m", line.bell())?
+            assert Helper.reach() && Wire.Hand.tries() == 1
+            assert Helper.is_there() && Wire.Hand.sent() == "{\"t\":\"open\",\"id\":1,\"monitor\":\"m\"}"
+            assert Helper.lent(id)? is .None
+            hear(.Opened { id, handle: 40, width: 100, height: 50 })
+            // It rings, so a screen that waits finds it.
+            assert line.wait(.Some(2_000 * MS))
+            assert Helper.lent(id)? == .Some(Lent { handle: 40, width: 100, height: 50 }) && Helper.lent(id)? is .None
+            // What is outside the mirror, or no rectangle at all, is left out.
+            hear(.Rects { id, rects: [[0, 0, 10, 10], [90, 40, 200, 60], [5, 5, 5, 9], [1, 2, 3], [200, 0, 300, 9]] })
+            hear(.Rects { id, rects: [[1, 1, 2, 2]] })
+            hear(.Rebuild { id })
+            assert Helper.news(id) == [
+                .Rects {
+                    areas: [
+                        cast.geometry.Area { x0: 0, y0: 0, x1: 10, y1: 10 }, cast.geometry.Area { x0: 90, y0: 40, x1: 100, y1: 50 },
+                        cast.geometry.Area { x0: 1, y0: 1, x1: 2, y1: 2 },
+                    ],
+                },
+                .Rebuild,
+            ]
+            assert Helper.news(id).is_empty()
+            // Of a screen that does not look, no more is kept than that all of it changed.
+            for _i in 0..5000u32 { hear(.Rects { id, rects: [[1, 1, 2, 2]] }) }
+            let much: Vec<cast.win.duplicate.News> = Helper.news(id)
+            assert much.len() == 1 && much[0] is .Rects { areas } && areas.len() <= 1024
+            Link.heard([1, 2, 3])
+            Helper.close(id)
+            assert Wire.Hand.sent() == "{\"t\":\"close\",\"id\":1}" && cast.win.gpu.Notes.told() == ""
+        }
+    }
+}
+
+test "a mirror nobody waits for any more is closed, and a refusal says why" {
+    provide { Wire.Staged, cast.win.gpu.Gpus.Staged, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let line: cast.win.bell.Line = cast.win.bell.Line.open()?
+        defer line.close()
+        provide { Helper.Linked } {
+            Link.connected()
+            let late: u64 = Helper.open("m", line.bell())?
+            Helper.close(late)
+            let _ = Wire.Hand.sent()
+            hear(.Opened { id: late, handle: 41, width: 1, height: 1 })
+            assert cast.win.gpu.Notes.told() == "handle 41 closed" && Wire.Hand.sent() == "{\"t\":\"close\",\"id\":1}"
+            // One that came and was never looked for.
+            let unseen: u64 = Helper.open("m", line.bell())?
+            hear(.Opened { id: unseen, handle: 42, width: 1, height: 1 })
+            Helper.close(unseen)
+            assert cast.win.gpu.Notes.told() == "handle 42 closed"
+            let no: u64 = Helper.open("m", line.bell())?
+            hear(.OpenFailed { id: no, why: "no monitor m here" })
+            assert why_not(try Helper.lent(no)) == "no monitor m here"
+        }
+    }
+}
+
+test "every screen on a helper that goes opens again, and input is typed here" {
+    provide { Wire.Staged, cast.win.gpu.Gpus.Staged, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let line: cast.win.bell.Line = cast.win.bell.Line.open()?
+        defer line.close()
+        provide { Helper.Linked } {
+            Link.connected()
+            let open: u64 = Helper.open("m", line.bell())?
+            hear(.Opened { id: open, handle: 41, width: 1, height: 1 })
+            let _ = Helper.lent(open)?
+            let waiting: u64 = Helper.open("n", line.bell())?
+            let _ = Wire.Hand.sent()
+            assert Helper.input("m", .Text { text: "x" })
+            assert Wire.Hand.sent() == "{\"t\":\"input\",\"monitor\":\"m\",\"event\":{\"k\":\"text\",\"text\":\"x\"}}"
+            Link.gone("it hung up")
+            assert !Helper.is_there() && !Helper.input("m", .Text { text: "x" })
+            assert Helper.news(open) == [.Rebuild]
+            assert why_not(try Helper.lent(waiting)) == "the helper went away"
+            Helper.close(open)
+            Helper.close(waiting)
+            assert Wire.Hand.sent() == ""
+            // Back again, its numbers go on.
+            Link.connected()
+            assert Helper.open("m", line.bell())? == 3
+        }
+    }
+}

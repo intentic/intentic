@@ -127,7 +127,7 @@ and the boot say what happened and what brings it back. A sandbox that never had
 volume that arrives empty (a move between processors, a volume made again) is still the store, rebuilt into. The daemon
 refuses to hand a recreate to an ic that would drop the volume (src/hosts/flows/nix-volume-gate.ts reads this mark). */
 
-// The newest ic release that runs a sandbox without its store volume (_hosts/ic nix_store.rs came after it).
+// The newest ic release that runs a sandbox without its store volume (_hosts/ic nix_store.blood came after it).
 export const LAST_IC_WITHOUT_STORE = "1.444.0";
 
 // The bind ensureStore and boot make from FALLBACK: its root, the folder of its own filesystem the mount shows, is a nix

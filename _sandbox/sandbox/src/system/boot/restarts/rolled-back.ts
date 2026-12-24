@@ -7,7 +7,7 @@ import { recordStandingProblem } from "../../../store/manifest/manifest-problems
 import { bootHistoryDocument } from "./boot-history.js";
 
 // THIS DAEMON IS THE LAST BUILD THAT BOOTED (2026-11-16). netd starts it in place of the compiled trees mounted from a
-// checkout when that build failed STRIKES times in a row before it was ready (netd/crates/netd/src/fallback.rs), and
+// checkout when that build failed STRIKES times in a row before it was ready (netd/crates/netd/src/fallback.blood), and
 // tells it so in this variable. netd has already written the rollback into netd-kills.jsonl, which the restart record's
 // post-mortem tells; this puts it on the owner's settings-problems card, beside a restart storm, for the life of the run.
 const ROLLED_BACK_ENV = "INTENTIC_ROLLED_BACK";

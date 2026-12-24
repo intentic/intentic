@@ -1,0 +1,81 @@
+/// What is asked of a camera besides its pictures: its formats and controls as they stand, and controls set, all or none. A
+/// running capture's own thread answers between two frames, and otherwise a thread that opens the camera for this alone and
+/// never starts it.
+namespace remoted.camera
+
+/// A question about one camera. `number` is the loop's name for it.
+pub enum Ask {
+    Describe { number: u64 }
+    Set { number: u64, changes: Vec<Change> }
+}
+
+pub fn Ask.number(a: Ask) -> u64 { match a { .Describe { number } => number, .Set { number, .. } => number } }
+
+pub enum Answer {
+    Described { formats: Vec<Format>, controls: Vec<Control> }
+    /// They were set, and stand like this now.
+    Set { controls: Vec<Control> }
+    /// One of them could not be, and nothing was changed.
+    Rejected { rejected: Rejected }
+    Refused { why: Refused }
+}
+
+priv const HERE: str = "remoted::camera"
+
+/// Asks an open camera.
+pub fn put(camera: u64, ask: Ask) -> Answer needs { Cameras, std.Log } {
+    let answer: std.Result<Answer, Refused> = match ask {
+        .Describe { .. } => try described(camera),
+        .Set { changes, .. } => try apply(camera, changes),
+    }
+    match answer { .Ok(said) => said, .Err(why) => .Refused { why } }
+}
+
+/// Opens the camera for this one question.
+pub fn put_alone(id: str, ask: Ask) -> Answer needs { Cameras, std.Log } {
+    match (try Cameras.open(id)) {
+        .Ok(camera) => {
+            let answer: Answer = put(camera, ask)
+            Cameras.close(camera)
+            answer
+        },
+        .Err(why) => .Refused { why },
+    }
+}
+
+priv fn described(camera: u64) -> Answer needs { Cameras } fails { Refused } {
+    let formats: Vec<Format> = Cameras.formats(camera)?.list
+    .Described { formats, controls: Cameras.controls(camera)? }
+}
+
+/// Sets what is asked in the order given, once every change was found takeable. One the camera refuses nevertheless puts
+/// back those before it.
+fn apply(camera: u64, changes: [Change]) -> Answer needs { Cameras, std.Log } fails { Refused } {
+    let before: Vec<Control> = Cameras.controls(camera)?
+    if check(before, changes) is .Some(rejected) { return .Rejected { rejected } }
+    for at in 0..changes.len() {
+        let id: str = changes[at].id.clone()
+        let set: std.Result<(), Refused> = try Cameras.set(camera, id, changes[at].to)
+        let .Err(why) = set else { continue }
+        for n in 0..at { if named(before, changes[at - 1 - n].id) is .Some(was) { restore(camera, was) } }
+        let label: str = if named(before, id) is .Some(was) { was.label.clone() } else { id.clone() }
+        return .Rejected { rejected: Rejected { control: id, error: "the camera did not take $label: ${why.words()}; nothing was changed" } }
+    }
+    .Set { controls: Cameras.controls(camera)? }
+}
+
+priv fn named(controls: [Control], id: str) -> Option<Control> {
+    for one in controls { if one.id == id { return .Some(one.clone()) } }
+    .None
+}
+
+/// A control as it was: its value, and then its automatic mode if that was on.
+priv fn restore(camera: u64, was: Control) needs { Cameras, std.Log } {
+    let steps: Vec<Setting> = [.Value(was.value)]
+    if was.auto { steps.push(.Auto) }
+    for to in steps {
+        if (try Cameras.set(camera, was.id, to)) is .Err(why) {
+            remoted.log.warn(HERE, "camera: ${was.id} could not be put back: ${why.words()}")
+        }
+    }
+}

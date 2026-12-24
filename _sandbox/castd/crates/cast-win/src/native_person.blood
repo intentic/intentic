@@ -1,0 +1,176 @@
+/// The keyboard and the mouse, the clipboard, sound, and what the helper needs besides, through the shim.
+namespace cast.win.native
+
+/// SendInput. With `follows` each call goes to the desktop that takes input, the secure one included, which only SYSTEM may.
+pub layer Keys(follows: bool): cast.win.input.Keyboard needs { Native } {
+    fn surroundings() -> cast.win.input.Surroundings {
+        let s: cast.win.input.Surroundings =
+            cast.win.input.Surroundings { layout: 0, caps: 0, left: 0, top: 0, width: 0, height: 0 }
+        Native.surroundings_now(if follows { 1 } else { 0 }, mut s)
+        s
+    }
+    fn key_of(unit: u16, layout: u64) -> i16 { Native.key_of(unit, layout).to_i16() }
+    fn scan_of(vk: u16, layout: u64) -> u32 { Native.scan_of(vk, layout) }
+    fn vk_of(scan: u32, layout: u64) -> u16 { Native.vk_of(scan, layout).to_u16() }
+    fn send(strokes: [cast.win.input.Stroke]) -> cast.win.input.Sent {
+        let b: std.bytes.Bytes = std.bytes.Bytes.new()
+        for s in strokes {
+            push_u32(mut b, s.is_key)
+            push_u16(mut b, s.vk)
+            push_u16(mut b, s.scan)
+            push_u32(mut b, s.flags)
+            for v in [s.dx, s.dy, s.data] { push_u32(mut b, v.cast_unsigned()) }
+        }
+        let code: u32 = 0
+        let count: u32 = Native.send(b.view_of(), mut code)
+        cast.win.input.Sent { count: count.to_u64(), code }
+    }
+}
+
+priv fn push_u16(mut b: std.bytes.Bytes, v: u16) {
+    b.push_byte((v & 0xff).to_u8())
+    b.push_byte((v >> 8).to_u8())
+}
+
+priv fn push_u32(mut b: std.bytes.Bytes, v: u32) {
+    push_u16(mut b, (v & 0xffff).to_u16())
+    push_u16(mut b, (v >> 16).to_u16())
+}
+
+pub layer Board: cast.win.clipboard.Board needs { Native, cast.win.words.Words } {
+    fn put(text: [u16], html: [u8], png: [u8], dib: [u8]) -> u32 { Native.clip_put(text, html, png, dib) }
+    fn watch(bell: cast.win.bell.Bell, most: u64) -> u64 fails { cast.win.bell.Failed } {
+        let code: u32 = 0
+        let id: u64 = Native.watch_open(bell.port, most, mut code)
+        if id == 0 { fail cast.win.bell.Failed { why: cast.win.words.of_error(code) } }
+        id
+    }
+    fn take(watch: u64) -> Option<cast.win.clipboard.Found> {
+        // Another copy may land between the two calls, which are then made again.
+        for _i in 0..5u32 {
+            let (text, html, png, dib): (u64, u64, u64, u64) = (0, 0, 0, 0)
+            if Native.watch_sizes(watch, mut text, mut html, mut png, mut dib) == 0 { return .None }
+            let f: cast.win.clipboard.Found = cast.win.clipboard.Found {
+                text: Vec.filled(text, 0u8), html: Vec.filled(html, 0u8), png: Vec.filled(png, 0u8), dib: Vec.filled(dib, 0u8),
+            }
+            if Native.watch_take(watch, mut f.text, mut f.html, mut f.png, mut f.dib) != 0 { return .Some(f) }
+        }
+        .None
+    }
+    fn forget(watch: u64) { Native.watch_close(watch) }
+}
+
+// ---- sound ----
+
+@repr(C) @derive(Copy)
+priv struct RawHeard { kind: u32, pid: u32, backlog_ms: u32 }
+
+@repr(C) @derive(Copy)
+priv struct RawPacket { frames: u32, is_silent: u32, is_discontinuity: u32, start: u64 }
+
+priv fn stopped(f: cast.win.gpu.Fault) -> cast.win.sound.Stopped {
+    let step: cast.win.sound.Step = match f.step {
+        2 => .NotConnected,
+        3 => .NoProcess,
+        4 => .Process,
+        5 => .NoClient,
+        _ => .Wasapi,
+    }
+    cast.win.sound.Stopped { step, code: f.code }
+}
+
+// The C side's sizes, which cwin.h asserts, and how long its names are.
+priv const ENDPOINT: u64 = 1028
+priv const PLAYING: u64 = 520
+priv const NAME: u64 = 256
+
+priv fn is_microphone(f: cast.win.sounds.Flow) -> u32 { if f == .Capture { 1 } else { 0 } }
+
+pub layer Sound: cast.win.sound.Wasapi, cast.win.sounds.Devices needs { Native } {
+    fn open(heard: cast.win.sound.Heard, backlog_ms: u32) -> u64 fails { cast.win.sound.Stopped } {
+        let (kind, pid, device): (u32, u32, str) = match heard {
+            .Output { device } => (1u32, 0u32, device.clone() ?? ""),
+            .Microphone { device } => (2, 0, device.clone() ?? ""),
+            .Program { pid } => (3, pid, ""),
+            .AllBut { pid } => (4, pid, ""),
+        }
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let id: u64 = Native.sound_open(RawHeard { kind, pid, backlog_ms }, std.utf16.utf8_to_utf16(device), mut f)
+        if id == 0 { fail stopped(f) }
+        id
+    }
+    fn start(id: u64, ms: u32) -> Option<cast.win.sound.Started> fails { cast.win.sound.Stopped } {
+        let s: cast.win.sound.Started = cast.win.sound.Started { channels: 0, buffer_frames: 0, unwatched: 0 }
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let how: i32 = Native.sound_start(id, ms, mut s, mut f)
+        if how < 0 { fail stopped(f) }
+        if how == 0 { .None } else { .Some(s) }
+    }
+    fn is_moved(id: u64) -> bool { Native.sound_gone(id) & 1 != 0 }
+    fn has_exited(id: u64) -> bool { Native.sound_gone(id) & 2 != 0 }
+    fn packet(id: u64, mut pcm: [i16]) -> cast.win.sound.Took fails { cast.win.sound.Stopped } {
+        let p: RawPacket = RawPacket { frames: 0, is_silent: 0, is_discontinuity: 0, start: 0 }
+        let code: u32 = 0
+        match Native.sound_packet(id, mut pcm, mut p, mut code) {
+            1 => .Packet { frames: p.frames, is_discontinuity: p.is_discontinuity != 0, start: p.start },
+            0 => .Nothing,
+            -2 => .Longer { frames: p.frames },
+            _ => fail cast.win.sound.Stopped { step: .Wasapi, code },
+        }
+    }
+    fn wait(id: u64, ms: u32) { Native.sound_wait(id, ms) }
+    fn close(id: u64) { Native.sound_close(id) }
+    fn build() -> u32 { Native.windows_build() }
+
+    fn endpoints(flow: cast.win.sounds.Flow) -> Vec<cast.win.sounds.Endpoint> {
+        let kind: u32 = is_microphone(flow)
+        let b: Vec<u8> = records(ENDPOINT, |mut out: [u8]| -> u32 { Native.endpoints(kind, mut out) })
+        [cast.win.sounds.Endpoint {
+            id: wide_at(b, i * ENDPOINT + 4, NAME), label: wide_at(b, i * ENDPOINT + 4 + 2 * NAME, NAME),
+            is_default: u32_at(b, i * ENDPOINT) != 0,
+        } for i in 0..b.len() / ENDPOINT]
+    }
+    fn default_name(flow: cast.win.sounds.Flow) -> Option<str> {
+        let out: Vec<u16> = Vec.filled(NAME, 0u16)
+        if Native.default_name(is_microphone(flow), mut out) == 0 { .None } else { .Some(wide(out)) }
+    }
+    fn sessions() -> Vec<cast.win.sounds.Session> {
+        let b: Vec<u8> = records(PLAYING, |mut out: [u8]| -> u32 { Native.playings(mut out) })
+        [cast.win.sounds.Session {
+            pid: u32_at(b, i * PLAYING), is_active: u32_at(b, i * PLAYING + 4) != 0, name: wide_at(b, i * PLAYING + 8, NAME),
+        } for i in 0..b.len() / PLAYING]
+    }
+    fn program(pid: u32) -> cast.win.sounds.Program {
+        let path: Vec<u16> = Vec.filled(1024, 0u16)
+        let description: Vec<u16> = Vec.filled(NAME, 0u16)
+        match Native.program(pid, mut path, mut description) {
+            1 => .Is { path: wide(path), description: wide(description) },
+            0 => .Unknown,
+            _ => .Gone,
+        }
+    }
+}
+
+// ---- the helper's ----
+
+/// The processes the pipe let in.
+pub layer Peers: cast.win.helper.Handover needs { Native, cast.win.words.Words } {
+    fn open(pid: u32) -> u64 fails { cast.win.bell.Failed } {
+        let code: u32 = 0
+        let process: u64 = Native.peer_open(pid, mut code)
+        if process == 0 { fail cast.win.bell.Failed { why: "the client's process $pid: ${cast.win.words.of_error(code)}" } }
+        process
+    }
+    fn give(process: u64, handle: u64) -> u64 fails { cast.win.bell.Failed } {
+        let code: u32 = 0
+        let theirs: u64 = Native.peer_give(process, handle, mut code)
+        if theirs == 0 { fail cast.win.bell.Failed { why: cast.win.words.of_error(code) } }
+        theirs
+    }
+    fn forget(process: u64) { Native.peer_close(process) }
+}
+
+pub layer Strip: cast.win.helper.Banner needs { Native } {
+    fn raise(text: str) -> u64 { Native.notice_open(std.utf16.utf8_to_utf16(text)) }
+    fn lower(id: u64) { if id != 0 { Native.notice_close(id) } }
+}

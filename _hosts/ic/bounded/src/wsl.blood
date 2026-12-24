@@ -1,0 +1,61 @@
+/// What wsl.exe says, as text. Its own words are UTF-16LE, unless it knows `WSL_UTF8` and is given it, which the one
+/// that comes with Windows does not; what it runs in a distro writes UTF-8; and one run may write both. So each line is
+/// read as what it is. Read as UTF-8 with the NULs dropped, a Polish "Nie można" becomes "Nie mo|na".
+namespace bounded
+
+/// A command's own output, decoded.
+fn text_of(program: str, bytes: [u8]) -> str {
+    let speaks_utf16 = std.text.eq_ignore_ascii_case(program, "wsl.exe")
+    if speaks_utf16 { wsl_text(bytes) } else { std.text.from_utf8_lossy(bytes) }
+}
+
+/// `bytes` of wsl.exe's, or of a log it wrote into.
+pub fn wsl_text(bytes: [u8]) -> str {
+    let text = ""
+    let at = 0u64
+    while at < bytes.len() {
+        let rest = bytes[at..]
+        if is_wide(rest) {
+            let units: Vec<u16> = []
+            let i = 0u64
+            while i + 1 < rest.len() {
+                units.push(unit(rest, i))
+                i += 2
+                if units[units.len() - 1] == 0x0a { break }
+            }
+            // Half a character, where the output was cut.
+            if i + 1 == rest.len() { i += 1 }
+            text.push(std.utf16.utf16_to_utf8_lossy(units))
+            at += i
+        } else {
+            let end = std.num.min(line_of(rest).len() + 1, rest.len())
+            text.push(std.text.from_utf8_lossy(rest[..end]))
+            at += end
+        }
+    }
+    text
+}
+
+priv fn unit(bytes: [u8], at: u64) -> u16 { bytes[at].to_u16() | bytes[at + 1].to_u16() << 8 }
+
+/// Up to the first byte that ends a line of UTF-8. In UTF-16 that byte is also half of other characters, 上 for one.
+priv fn line_of(bytes: [u8]) -> [u8] { bytes[..bytes.find_index({ b => b == '\n' }) ?? bytes.len()] }
+
+priv fn is_plain(line: [u8]) -> bool {
+    !line.any({ b => b < ' ' && b != '\t' && b != '\r' && b != 0x08 && b != 0x1b }) && (try std.text.from_utf8(line.to_vec())).is_ok()
+}
+
+/// Whether the line `bytes` begin with is UTF-16. Its Latin letters and its end have their NULs in second place.
+priv fn is_wide(bytes: [u8]) -> bool {
+    let line = line_of(bytes)
+    if is_plain(line) && (line.len() > 0 || bytes.len() < 2 || is_plain(line_of(bytes[1..]))) { return false }
+    let (first, second): (u64, u64) = (0, 0)
+    let at = 0u64
+    while at + 1 < bytes.len() {
+        if bytes[at] == 0 { first += 1 }
+        if bytes[at + 1] == 0 { second += 1 }
+        if unit(bytes, at) == 0x0a { break }
+        at += 2
+    }
+    second > first
+}

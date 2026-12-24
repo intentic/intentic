@@ -1,0 +1,54 @@
+namespace ic.sandbox.lock
+
+test "a second holder in another handle is refused while the first holds" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ic.files.join(dir.path(), "sandbox-x.lock")
+        let first = std.sys.Fs.open(path, .ReadWriteCreate)?
+        errdefer std.sys.Fs.close_quiet(move first)
+        assert free(first)
+        let second = std.sys.Fs.open(path, .ReadWriteCreate)?
+        assert !free(second)
+        std.sys.Fs.close_quiet(move first)
+        // Free again once the first lets go.
+        assert free(second)
+        std.sys.Fs.close_quiet(move second)
+    }
+}
+
+test "a name that is not a slug is refused before any file is made" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}), Locks.OfRun } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
+        for slug in ["../../x", "a/b", "..", ""] {
+            assert (try path(slug)).is_err()
+            assert refused(slug)
+        }
+        assert path("sandbox-2e8d89d75865")? == "/home/ada/.intentic/locks/sandbox-sandbox-2e8d89d75865.lock"
+        assert !ic.files.exists("/home/ada/.intentic/locks")
+    }
+}
+
+priv fn refused(slug: str) -> bool needs { Locks, ic.sandbox.Look, ic.ui.Screen, std.sys.Clock } {
+    match move (try hold(slug, .Skip)) {
+        .Ok(.Some(held)) => { held.release(); false },
+        .Ok(.None) => false,
+        .Err(_) => true,
+    }
+}
+
+test "a run that holds a sandbox is let through again instead of waiting on itself" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}), Locks.OfRun } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
+        let outer = hold_for_person("work")?
+        errdefer outer.release()
+        assert Locks.has("work")
+        let inner = hold_for_person("work")?
+        // The inner hold owns no file, so letting it go releases nothing.
+        assert inner.file is .None
+        inner.release()
+        assert Locks.has("work")
+        outer.release()
+        assert !Locks.has("work")
+    }
+}

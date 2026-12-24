@@ -19,6 +19,8 @@ pub struct Captured {
     pub timed_out: bool,
     pub stdout: String,
     pub stderr: String,
+    /// A stream ran past [`KEPT_BYTES`]: what is here is its beginning.
+    pub cut: bool,
 }
 
 impl Captured {
@@ -37,6 +39,9 @@ pub enum Reach {
     Child,
     Tree,
 }
+
+/// How much of each stream is kept. The rest is read, so the child can go on, and dropped.
+pub const KEPT_BYTES: usize = 32 * 1024 * 1024;
 
 /// How long the pipes of a child that has exited (or been killed) are waited on. A background process the child
 /// left behind inherits them, and would otherwise hold the answer open for as long as it lives.
@@ -102,15 +107,20 @@ fn run(
         }
     };
     await_drain(&drains, 2, DRAIN_GRACE);
-    let text = |bytes: &Mutex<Vec<u8>>| {
-        String::from_utf8_lossy(&bytes.lock().map(|held| held.clone()).unwrap_or_default())
-            .to_string()
+    let kept = |stream: &Mutex<Kept>| {
+        stream
+            .lock()
+            .map(|held| (String::from_utf8_lossy(&held.bytes).into_owned(), held.cut))
+            .unwrap_or_default()
     };
+    let (stdout, out_cut) = kept(&stdout);
+    let (stderr, err_cut) = kept(&stderr);
     Ok(Captured {
         code,
         timed_out,
-        stdout: text(&stdout),
-        stderr: text(&stderr),
+        stdout,
+        stderr,
+        cut: out_cut || err_cut,
     })
 }
 
@@ -286,11 +296,18 @@ pub fn await_drain(drains: &Receiver<()>, pumps: usize, grace: Duration) -> bool
     true
 }
 
+/// What was kept of one stream.
+#[derive(Default)]
+struct Kept {
+    bytes: Vec<u8>,
+    cut: bool,
+}
+
 /// Read one stream to its end on a thread of its own, reporting on `drained` when it gets there. What arrived is
 /// readable at any moment, so a finished child's output is kept even while a leftover holder keeps the pipe open.
-fn collect(handle: Option<impl Read + Send + 'static>, drained: Sender<()>) -> Arc<Mutex<Vec<u8>>> {
-    let bytes = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&bytes);
+fn collect(handle: Option<impl Read + Send + 'static>, drained: Sender<()>) -> Arc<Mutex<Kept>> {
+    let kept = Arc::new(Mutex::new(Kept::default()));
+    let sink = Arc::clone(&kept);
     std::thread::spawn(move || {
         if let Some(mut handle) = handle {
             let mut chunk = [0u8; 8192];
@@ -299,13 +316,15 @@ fn collect(handle: Option<impl Read + Send + 'static>, drained: Sender<()>) -> A
                     break;
                 }
                 if let Ok(mut held) = sink.lock() {
-                    held.extend_from_slice(&chunk[..read]);
+                    let room = read.min(KEPT_BYTES - held.bytes.len());
+                    held.bytes.extend_from_slice(&chunk[..room]);
+                    held.cut |= room < read;
                 }
             }
         }
         let _ = drained.send(());
     });
-    bytes
+    kept
 }
 
 #[cfg(test)]
@@ -336,6 +355,7 @@ mod tests {
                     timed_out: false,
                     stdout: "out\n".to_string(),
                     stderr: "err\n".to_string(),
+                    cut: false,
                 }
             );
             assert!(!answer.success());
@@ -363,6 +383,21 @@ mod tests {
         )
         .expect("sh runs");
         assert!(ignored.success());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_prints_without_end_is_heard_out_and_only_its_beginning_is_kept() {
+        let answer = capture(
+            shell("head -c 40000000 /dev/zero; echo tail >&2; exit 4"),
+            Duration::from_secs(60),
+            Reach::Child,
+        )
+        .expect("sh runs");
+        assert!(answer.cut);
+        assert_eq!(answer.code, Some(4));
+        assert_eq!(answer.stdout.len(), KEPT_BYTES);
+        assert_eq!(answer.stderr, "tail\n");
     }
 
     #[cfg(unix)]

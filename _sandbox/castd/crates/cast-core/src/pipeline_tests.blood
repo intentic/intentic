@@ -1,0 +1,507 @@
+/// The pipeline with no platform under it: a screen in memory the test paints, captured the way a DXGI screen's path through
+/// memory is (changes are noted apart and wake the loop; `grab` copies the damaged rows), an encoder that writes stand-in NAL
+/// units saying what picture it was handed, and a viewer read straight off the hub. On 4:2:0 frames and on native ones.
+namespace cast.pipeline
+
+const MS: u64 = 1_000_000
+
+/// The "GPU": pictures in memory that a frame names by a handle.
+shareable service Textures {
+    fn make(bytes: u64) -> u64;
+    fn write(handle: u64, at: u64, bytes: [u8]);
+    fn mean(handle: u64) -> u8;
+}
+
+layer Memory: Textures {
+    let all: std.sync.Mutex<Vec<Vec<u8>>> = std.sync.Mutex.new<Vec<Vec<u8>>>([])
+    fn make(bytes: u64) -> u64 {
+        all.with({ mut a =>
+            a.push(Vec.filled(bytes, 0u8))
+            a.len() - 1
+        })
+    }
+    fn write(handle: u64, at: u64, bytes: [u8]) {
+        all.with({ mut a => for i in 0..bytes.len() { a[handle][at + i] = bytes[i] } })
+    }
+    fn mean(handle: u64) -> u8 { all.with({ mut a => mean_of(a[handle]) }) }
+}
+
+fn mean_of(bytes: [u8]) -> u8 {
+    let sum: u64 = 0
+    for i in 0..bytes.len() { sum += bytes[i].to_u64() }
+    (sum / std.num.max(bytes.len(), 1)).to_u8()
+}
+
+/// What the test does to the screen, and sees of it.
+shareable service Easel {
+    /// Fills rows [y0, y1) with grey `v`.
+    fn paint(y0: u32, y1: u32, v: u8);
+    /// Draws `r` with the colour `of` its pixels.
+    fn draw(r: cast.geometry.Rect, look: Look);
+    /// How many pixels of `r` are not what `canvas` (RGBX, the screen's size) has there.
+    fn unlike(canvas: Vec<u8>, r: cast.geometry.Rect) -> u64;
+}
+
+/// What is drawn: stripes, as text is to PNG, moved by so much; noise, as a photograph is; a gradient.
+@derive(Copy)
+enum Look {
+    Text { x: u32, y: u32 }
+    Noise
+    Ramp { by: u32 }
+}
+
+@overflow(wrap)
+fn Look.at(l: Look, x: u32, y: u32) -> (u8, u8, u8) {
+    match l {
+        .Text { x: dx, y: dy } => (((x + dx) / 3 % 2 * 200).to_u8(), ((y + dy) / 5 % 2 * 90).to_u8(), 40),
+        .Noise => {
+            let r: u32 = y * 40_503
+            let v: u32 = (x * 2_654_435_761 ^ ((r << 13) | (r >> 19))) * 2_246_822_519
+            ((v >> 8).to_u8(), (v >> 16).to_u8(), (v >> 24).to_u8())
+        },
+        .Ramp { by } => ((x + by).to_u8(), y.to_u8(), 7),
+    }
+}
+
+/// The screen: BGRX rows, what changed since the last `pump`, and the picture as last grabbed.
+struct Sheet {
+    size: cast.geometry.Size
+    px: Vec<u8>
+    dirty: Vec<cast.geometry.Area>
+    grabbed: Vec<u8>
+    news: Option<std.sys.Waker>
+}
+
+/// A screen of `size` in grey 0x20, which makes native frames when `native`.
+layer Painted(size: cast.geometry.Size, native: bool): cast.capture.Screen, Easel
+    needs { Textures, cast.convert.Convert, std.tasks.Tasks, std.sys.Clock } {
+    let sheet: std.sync.Mutex<Sheet> = Sheet.of(size)
+    defer put_away(move sheet)
+    fn open(crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> cast.capture.Opened fails { cast.capture.ScreenError } {
+        if crop is .Some(_) { fail .Broken { why: "no crop here" } }
+        let old: Option<std.sys.Waker> = sheet.with({ mut s => std.mem.replace(mut s.news, .Some(news.share())) })
+        if move old is .Some(w) { w.release() }
+        sheet.with({ mut s =>
+            s.dirty = []
+            cast.capture.Opened {
+                area: cast.geometry.Rect { x: 0, y: 0, w: s.size.w, h: s.size.h },
+                screen: s.size,
+                cropped: false,
+                formats: if native { [.Native, .I420] } else { [.I420, .Bgra] },
+                ready: .None,
+            }
+        })
+    }
+    fn pump(mut damage: cast.capture.Damage) -> cast.capture.Pumped fails { cast.capture.ScreenError } {
+        let now: u64 = std.sys.Clock.now()
+        let changed: Vec<cast.geometry.Area> = sheet.with({ mut s => std.mem.replace(mut s.dirty, []) })
+        for a in changed { damage.add(a, now) }
+        .Same
+    }
+    fn grab(band: cast.geometry.Band) fails { cast.capture.ScreenError } {
+        sheet.with({ mut s =>
+            let row: u64 = s.size.w.to_u64() * 4
+            for i in band.y0.to_u64() * row..band.y1.to_u64() * row { s.grabbed[i] = s.px[i] }
+        })
+    }
+    fn new_frame(format: cast.frame.Format) -> cast.frame.Frame fails { cast.capture.ScreenError } {
+        let (w, h): (u32, u32) = sheet.with({ mut s => (s.size.w, s.size.h) })
+        if format == .Native {
+            return .Native(cast.frame.Native { width: w, height: h, handle: Textures.make(w.to_u64() * h.to_u64() * 4) })
+        }
+        cast.frame.Frame.in_memory(format, w, h) ?? .I420(cast.frame.I420.new(w, h))
+    }
+    fn fill(mut frame: cast.frame.Frame, band: cast.geometry.Band, threads: u64) fails { cast.capture.ScreenError } {
+        let (pixels, row): (Vec<u8>, u64) = sheet.with({ mut s => (s.grabbed.clone(), s.size.w.to_u64() * 4) })
+        if frame is .Native(n) {
+            let (a, b): (u64, u64) = (band.y0.to_u64() * row, band.y1.to_u64() * row)
+            Textures.write(n.handle, a, pixels[a..b])
+            return
+        }
+        frame.fill_from(pixels, row, band, threads)?
+    }
+    fn copy(rect: cast.geometry.Rect) -> Vec<u8> fails { cast.capture.ScreenError } {
+        sheet.with({ mut s => cast.capture.copy_out(s.px, s.size.w.to_u64() * 4, rect) })
+    }
+    fn close() {
+        let news: Option<std.sys.Waker> = sheet.with({ mut s => s.news.take() })
+        if move news is .Some(w) { w.release() }
+    }
+    fn limits() -> Option<cast.geometry.ResizeLimits> {
+        .Some(cast.geometry.ResizeLimits {
+            min: cast.geometry.Size { w: 32, h: 32 },
+            max: cast.geometry.Size { w: 256, h: 256 },
+        })
+    }
+    fn resize(size: cast.geometry.Size) fails { cast.capture.ScreenError } {
+        sheet.with({ mut s =>
+            s.size = size
+            s.px = Vec.filled(size.w.to_u64() * size.h.to_u64() * 4, 0x40u8)
+            s.grabbed = s.px.clone()
+        })
+    }
+    fn paint(y0: u32, y1: u32, v: u8) {
+        let news: Option<std.sys.Waker> = sheet.with({ mut s =>
+            let row: u64 = s.size.w.to_u64() * 4
+            for i in y0.to_u64() * row..y1.to_u64() * row { s.px[i] = v }
+            s.changed(cast.geometry.Area { x0: 0, y0, x1: s.size.w, y1 })
+        })
+        if move news is .Some(w) {
+            w.wake()
+            w.release()
+        }
+    }
+    fn draw(r: cast.geometry.Rect, look: Look) {
+        let news: Option<std.sys.Waker> = sheet.with({ mut s =>
+            for y in r.y..r.y + r.h {
+                for x in r.x..r.x + r.w {
+                    let at: u64 = (y.to_u64() * s.size.w.to_u64() + x.to_u64()) * 4
+                    let (b, g, red): (u8, u8, u8) = look.at(x, y)
+                    s.px[at] = b
+                    s.px[at + 1] = g
+                    s.px[at + 2] = red
+                }
+            }
+            s.changed(cast.geometry.Area { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h })
+        })
+        if move news is .Some(w) {
+            w.wake()
+            w.release()
+        }
+    }
+    fn unlike(canvas: Vec<u8>, r: cast.geometry.Rect) -> u64 {
+        sheet.with({ mut s =>
+            let n: u64 = 0
+            for y in r.y..r.y + r.h {
+                for x in r.x..r.x + r.w {
+                    let at: u64 = (y.to_u64() * s.size.w.to_u64() + x.to_u64()) * 4
+                    if canvas[at] != s.px[at + 2] || canvas[at + 1] != s.px[at + 1] || canvas[at + 2] != s.px[at] { n += 1 }
+                }
+            }
+            n
+        })
+    }
+}
+
+fn Sheet.of(size: cast.geometry.Size) -> std.sync.Mutex<Sheet> {
+    let bytes: u64 = size.w.to_u64() * size.h.to_u64() * 4
+    std.sync.Mutex.new<Sheet>(Sheet { size, px: Vec.filled(bytes, 0x20u8), dirty: [], grabbed: Vec.filled(bytes, 0u8), news: .None })
+}
+
+fn put_away(move sheet: std.sync.Mutex<Sheet>) {
+    let Sheet { news, .. } = std.sync.Mutex.into_inner(move sheet)
+    if move news is .Some(w) { w.release() }
+}
+
+/// Notes a change; what to wake for it.
+fn Sheet.changed(mut s: Sheet, area: cast.geometry.Area) -> Option<std.sys.Waker> {
+    s.dirty.push(area)
+    match s.news {
+        .Some(w) => .Some(w.share()),
+        .None => .None,
+    }
+}
+
+/// What the test sees of the encoder.
+shareable service Bench {
+    /// How many still runs it was given a budget for.
+    fn still_runs() -> u32;
+    /// Has the next picture it encodes fail.
+    fn fail_next();
+}
+
+/// Writes an IDR (with SPS and PPS) or a delta slice, followed by what kind of frame it was handed and the mean of its
+/// brightness (of a texture's bytes): of the first kind, an encoder of `formats`, and of any other one of 4:2:0. It says that
+/// another still run would sharpen until it has had `sharp_runs`, and takes `takes` over a picture.
+layer Stand(formats: Vec<cast.frame.Format>, sharp_runs: u32, takes: u64): cast.encoder.Encoders, Bench
+    needs { Textures, std.sys.Clock } {
+    let runs: std.sync.Atomic<u32> = std.sync.Atomic.new(0u32)
+    let failing: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    fn open(kind: cast.encoder.Kind, _config: cast.encoder.Config) -> cast.encoder.Opened fails { cast.encoder.EncoderError } {
+        cast.encoder.Opened {
+            id: kind.id(0),
+            formats: if kind == .Nvenc { formats.clone() } else { [.I420] },
+            threaded: false,
+            headers: b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee".to_vec(),
+        }
+    }
+    fn rate(_id: u64, rate: cast.encoder.Rate) {
+        if rate is .Still { budget_kbit, .. } && budget_kbit > 0 { let _ = runs.fetch_add(1, .AcqRel) }
+    }
+    fn encode(_id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, _still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        if takes > 0 { std.time.sleep(std.time.nanos(takes)) }
+        if failing.swap(false, .AcqRel) { fail .Refused { why: "asked to fail" } }
+        let (kind, mean): (u8, u8) = match frame {
+            .I420(p) => ('i', mean_of(luma(p))),
+            .Bgra(p) => ('b', mean_of(p.data)),
+            .Native(n) => ('n', Textures.mean(n.handle)),
+        }
+        if picture.idr { out.push_bytes(b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee") }
+        out.push_bytes(if picture.idr { b"\x00\x00\x00\x01\x65" } else { b"\x00\x00\x00\x01\x41" })
+        out.push_byte(kind)
+        out.push_byte(mean)
+        cast.encoder.Encoded { keyframe: picture.idr, qp: .None, crf_avg: 0.0 }
+    }
+    fn sharper(_id: u64) -> bool { runs.load(.Acquire) < sharp_runs }
+    fn close(_id: u64) {}
+    fn still_runs() -> u32 { runs.load(.Acquire) }
+    fn fail_next() { failing.store(true, .Release) }
+}
+
+fn luma(p: cast.frame.I420) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in 0..p.height.to_u64() { out.push_bytes(p.y_row(y)) }
+    out
+}
+
+fn config() -> cast.video.VideoConfig {
+    cast.video.VideoConfig {
+        crop: .None,
+        fps: 60,
+        preset: "ultrafast",
+        threads: 1,
+        convert_threads: 1,
+        crf: 24.0,
+        max_kbps: 8000,
+        paintover_crf: 16.0,
+        paintover_burst: 3,
+        paintover_delay: 150 * MS,
+        min_kbps: 500,
+        local_crf: 18.0,
+        local_max_kbps: 200_000,
+        local_fps: 60,
+        lossless: false,
+        lossless_delay: 100 * MS,
+        coalesce: 0,
+        stripes: 1,
+        adaptive_threads: true,
+        encoders: [.Nvenc, .Vaapi],
+    }
+}
+
+fn hub_of(mut poller: std.sys.Poller) -> cast.hub.Hub needs { std.sys.Clock } fails { std.sys.IoError } {
+    cast.hub.Hub.new(mut poller, Vec.new_linear<std.sys.Waker>(), cast.hub.Setup { scale: 1.0, audio: .None, rtc: false })?
+}
+
+/// A viewer read off its queue.
+linear struct Viewer { id: u64, queue: std.sync.Channel<cast.message.Out> }
+
+fn Viewer.new(hub: cast.hub.Hub, who: cast.viewer.Joining) -> Viewer needs { std.sys.Clock } {
+    let queue: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+    let id: u64 = hub.join(who, queue)
+    hub.watch(id, std.u64.MAX)
+    Viewer { id, queue: move queue }
+}
+
+fn Viewer.release(move v: Viewer) {
+    let Viewer { queue, .. } = move v
+    queue.close_drain({ move m => m.drop() })
+}
+
+/// What a viewer reads: a video message's flags and what the encoder said of its picture, or a hello's size.
+@derive(Copy, Eq, Show)
+enum Seen {
+    Video { id: u32, key: bool, refine: bool, kind: u8, mean: u8 }
+    Hello { width: u32, height: u32 }
+    Other
+}
+
+fn seen(m: cast.message.Out) -> Seen {
+    match m {
+        .Media { media, .. } => media.with({ f =>
+            let n: u64 = f.payload.len()
+            if f.header.kind != browser_wire.MEDIA_VIDEO { return .Other }
+            .Video {
+                id: f.header.id,
+                key: (f.header.flags & browser_wire.MEDIA_KEY) != 0,
+                refine: (f.header.flags & browser_wire.MEDIA_REFINE) != 0,
+                kind: f.payload[n - 2],
+                mean: f.payload[n - 1],
+            }
+        }),
+        .Hello { json } => {
+            let told: std.Result<browser_wire.BrowserMediaServerMessage, jsonx.Bad> =
+                try jsonx.decode<browser_wire.BrowserMediaServerMessage>(std.bytes.of_str(json))
+            if told.ok() is .Some(.Hello { width, height, .. }) { .Hello { width, height } } else { .Other }
+        },
+        _ => .Other,
+    }
+}
+
+/// The next message within `wait`, a picture acknowledged at once; None without one.
+fn Viewer.within(v: Viewer, hub: cast.hub.Hub, wait: u64) -> Option<Seen> needs { std.sys.Clock } {
+    let next: std.Result<cast.message.Out, std.sync.RecvTimeoutError> = v.queue.recv_timeout(wait)
+    let .Ok(m) = move next else { return .None }
+    let what: Seen = seen(m)
+    if m.is_media() { hub.taken(v.id) }
+    m.drop()
+    if what is .Video { id, .. } { hub.acked(v.id, id, .None) }
+    .Some(what)
+}
+
+/// The next picture that is no paint-over, or the next hello.
+fn Viewer.next(v: Viewer, hub: cast.hub.Hub) -> Seen needs { std.sys.Clock } {
+    loop {
+        let .Some(s) = v.within(hub, 10_000 * MS) else { return .Other }
+        if s is .Hello { .. } || s is .Video { refine: false, .. } { return s }
+    }
+}
+
+/// Every picture for `wait`, as `K` for a keyframe, `p` for a paint-over and `.` for another.
+fn Viewer.all(v: Viewer, hub: cast.hub.Hub, wait: u64) -> str needs { std.sys.Clock } {
+    let until: u64 = std.sys.Clock.now() + wait
+    let out: str = ""
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if now >= until { return out }
+        if v.within(hub, until - now) is .Some(.Video { key, refine, .. }) {
+            out.push(if key { "K" } else if refine { "p" } else { "." })
+        }
+    }
+}
+
+/// What the encoder sees of a grey screen: the bytes themselves on a texture, else BT.601 brightness.
+fn grey(kind: u8, v: u8) -> u8 { if kind == 'n' { v } else { ((v.to_u32() * 220 + 0x1080) >> 8).to_u8() } }
+
+/// Whether it is a picture of grey `v` on a frame of `kind`.
+fn Seen.shows(s: Seen, kind: u8, key: bool, v: u8) -> bool {
+    s is .Video { key: k, refine: false, kind: of, mean, .. } && k == key && of == kind && mean == grey(kind, v)
+}
+
+/// The size of the screen most of these tests paint.
+const SMALL: cast.geometry.Size = cast.geometry.Size { w: 64, h: 48 }
+
+/// A first keyframe, a delta, a screenshot and a resize, on frames of `kind`.
+fn streams(hub: cast.hub.Hub, v: Viewer, kind: u8) needs { std.sys.Clock, Easel } {
+    // The first picture is a keyframe of the whole screen. (The hello it joined with came before the screen opened, or after.)
+    let first: Seen = v.next(hub)
+    while first is .Hello { .. } { first = v.next(hub) }
+    assert first.shows(kind, true, 0x20)
+    let p: cast.hub.Picture = hub.picture()
+    assert p.codec == "avc1.64001f"
+    assert hub.state.with({ mut s => s.limits is .Some(l) && l.max.w == 256 })
+    // Paint the whole screen: the next picture is a delta of the new content.
+    Easel.paint(0, 48, 0xa0)
+    assert v.next(hub).shows(kind, false, 0xa0)
+    // A screenshot is the picture as captured, and /wait has seen the change.
+    let shots: std.sync.Channel<std.sync.Shared<cast.record.Snapshot>> = std.sync.Channel.new<std.sync.Shared<cast.record.Snapshot>>(1)
+    hub.screenshot(shots)
+    let shot: std.Result<std.sync.Shared<cast.record.Snapshot>, std.sync.RecvTimeoutError> = shots.recv_timeout(10_000 * MS)
+    let whole: bool = match move shot {
+        .Ok(s) => {
+            let right: bool = s.with({ p => p.size == SMALL && p.bgrx.all({ b => b == 0xa0 }) && p.seq >= 2 })
+            std.sync.Shared.release(move s)
+            right
+        },
+        .Err(_) => false,
+    }
+    shots.close_drain({ move s => std.sync.Shared.release(move s) })
+    assert whole
+    // The viewer's box asks for another size: the screen is resized between captures, and the viewer hears the new geometry
+    // before a keyframe of it.
+    hub.resize(v.id, cast.viewer.WantSize { width: 100, height: 60, scale: 1.0 })
+    let next: Seen = v.next(hub)
+    while next is .Video { .. } { next = v.next(hub) }
+    assert next == .Hello { width: 100, height: 60 }
+    assert v.next(hub).shows(kind, true, 0x40)
+    assert hub.picture().size == cast.geometry.Size { w: 100, h: 60 }
+}
+
+/// Runs the pipeline on this task until the hub is stopped.
+fn run(cfg: cast.video.VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller) -> bool
+    needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.sys.Poll, std.tasks.Tasks } {
+    provide { std.Log.Null } { (try cast.video.run(cfg, hub, mut poller)).is_ok() }
+}
+
+test "a painted screen streams through the pipeline on frames in memory" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        scope {
+            let viewer = fork {
+                let v: Viewer = Viewer.new(hub, .plain())
+                streams(hub, v, 'i')
+                v.release()
+                hub.stop()
+            }
+            assert run(config(), hub, mut p)
+            viewer.join_ok()
+        }
+        std.sys.Poll.close(mut p)?
+    }
+}
+
+test "a native screen and encoder meet on native frames" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, true), Stand([.Native], 0, 0) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        scope {
+            let viewer = fork {
+                let v: Viewer = Viewer.new(hub, .plain())
+                streams(hub, v, 'n')
+                v.release()
+                hub.stop()
+            }
+            assert run(config(), hub, mut p)
+            viewer.join_ok()
+        }
+        assert hub.picture().encoder == "nvenc"
+        std.sys.Poll.close(mut p)?
+    }
+}
+
+test "an encoder of native frames alone leaves the picture to the next where the screen makes none" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.Native], 0, 0) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        scope {
+            let viewer = fork {
+                let v: Viewer = Viewer.new(hub, .plain())
+                streams(hub, v, 'i')
+                v.release()
+                hub.stop()
+            }
+            assert run(config(), hub, mut p)
+            viewer.join_ok()
+        }
+        assert hub.picture().encoder == "vaapi"
+        std.sys.Poll.close(mut p)?
+    }
+}
+
+/// The first keyframe, its burst of three paint-overs, and a second later a top-off burst: then nothing, the encoder having
+/// said that left nothing to sharpen.
+fn sharpens(hub: cast.hub.Hub, v: Viewer) needs { std.sys.Clock, Bench } {
+    assert v.all(hub, 700 * MS) == "Kppp"
+    assert Bench.still_runs() == 1
+    assert v.all(hub, 1000 * MS) == "ppp"
+    assert Bench.still_runs() == 2
+    assert v.all(hub, 1500 * MS) == ""
+    // A keyframe the viewer asks for while the screen stays still (a decoder that lost a picture) is squeezed into the rate as
+    // the first was, and painted over the same.
+    hub.lost_picture(v.id, 0)
+    assert v.all(hub, 700 * MS) == "Kppp"
+}
+
+test "a still screen is painted over after every keyframe, and topped off while the encoder can sharpen" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 2, 0) } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = hub_of(mut p)?
+        defer hub.release()
+        scope {
+            let viewer = fork {
+                let v: Viewer = Viewer.new(hub, .plain())
+                sharpens(hub, v)
+                v.release()
+                hub.stop()
+            }
+            assert run(config(), hub, mut p)
+            viewer.join_ok()
+        }
+        std.sys.Poll.close(mut p)?
+    }
+}

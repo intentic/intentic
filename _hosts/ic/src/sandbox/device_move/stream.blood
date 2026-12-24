@@ -1,0 +1,275 @@
+/// A section of the stream: one program's output on the source (a volume's tar, a `docker save`) becomes one program's
+/// input on the target (its tar, a `docker load`), sealed record by record between them. [[ic.engine.moves]] does the
+/// same between two engines of one computer. A program that moves no byte for [[ic.engine.moves.STALL]] is ended, on
+/// either side, rather than waited for.
+namespace ic.sandbox.device_move
+
+/// How far a step is, across every section it sends or takes: said at most every two seconds, and at the end of each.
+struct Tally {
+    slug: str
+    step: str
+    done: u64 = 0
+    total: u64
+    priv said_at: u64
+}
+
+const SAY_EVERY: std.time.Duration = std.time.seconds(2)
+
+fn Tally.begin(slug: str, step: str, total: u64) -> Tally needs { std.sys.Clock } {
+    Tally { slug: slug.clone(), step: step.clone(), total, said_at: std.sys.Clock.now() }
+}
+
+fn Tally.add(mut tally: Tally, count: u64) needs { ic.ui.Screen, std.sys.Clock } {
+    tally.done += count
+    if std.sys.Clock.now() - tally.said_at > SAY_EVERY.ns.to_u64() { tally.tell() }
+}
+
+fn Tally.tell(mut tally: Tally) needs { ic.ui.Screen, std.sys.Clock } {
+    tally.said_at = std.sys.Clock.now()
+    let total = std.num.max(tally.total, tally.done)
+    say(tally.slug, tally.step, [("done", ic.json.num(tally.done)), ("total", ic.json.num(total))])
+}
+
+/// One section to send.
+struct Section {
+    /// What it is, for the target.
+    begin: std.json.Value
+    command: bounded.Cmd
+    /// A file that the program reads on its input before it writes anything.
+    list: Option<str> = .None
+    /// What closes it.
+    finish: std.json.Value
+    /// It is read while the sandbox runs: tar's exit 1, "file changed as we read it", is expected then, since the next
+    /// look sees the change and sends it again. Any other exit but 0 is a failure, and so is that one under stop.
+    live: bool = false
+}
+
+/// Runs the section's program and sends its output. Answers how many bytes there were.
+fn send_section(mut line: Line, section: Section, mut tally: Tally) -> u64 needs { Crossing } fails { ic.Fail } {
+    send_section_within(mut line, section, mut tally, ic.engine.moves.STALL)?
+}
+
+fn send_section_within(mut line: Line, section: Section, mut tally: Tally, stall: std.time.Duration) -> u64
+    needs { Crossing } fails { ic.Fail }
+{
+    line.say(.Begin, section.begin)?
+    let child = started(section.command, bounded.Streams { stdin: if section.list is .Some(_) { .Writer } else { .Nothing } })?
+    defer bounded.Programs.finish(move child)
+    let stuck = ic.Fail { said: "reading it stopped moving for ${ic.util.seconds(stall) / 60} minutes." }
+    if section.list is .Some(path) && !fed(mut child, path, stall)? { fail stuck }
+    let sent = 0u64
+    let said = ""
+    let (moved_at, heard_at) = (std.sys.Clock.now(), std.sys.Clock.now())
+    while true {
+        match bounded.Programs.next(mut child, std.time.seconds(1)) {
+            .Out { bytes } => {
+                send_pieces(mut line, bytes)?
+                sent += bytes.len()
+                tally.add(bytes.len())
+                moved_at = std.sys.Clock.now()
+            },
+            .Err { bytes } => said = ic.engine.moves.tail("$said${std.text.from_utf8_lossy(bytes)}"),
+            .Quiet => if std.sys.Clock.now() - moved_at >= stall.ns.to_u64() { fail stuck.clone() },
+            .Exited { code } => {
+                if code == .Some(0) || section.live && code == .Some(1) { break }
+                fail ic.Fail { said: "reading it failed: ${ic.engine.moves.diagnostic(said)}" }
+            },
+        }
+        if std.sys.Clock.now() - heard_at > SAY_EVERY.ns.to_u64() {
+            line.is_heard()?
+            heard_at = std.sys.Clock.now()
+        }
+    }
+    tally.tell()
+    line.say(.Finish, section.finish)?
+    sent
+}
+
+/// Bytes as records of the section in progress.
+fn send_pieces(mut line: Line, bytes: [u8]) needs { Crossing } fails { ic.Fail } {
+    let from = 0u64
+    while from < bytes.len() {
+        let to = std.num.min(bytes.len(), from + wire.MAX_RECORD)
+        line.send(.Data, bytes[from..to])?
+        from = to
+    }
+}
+
+/// A file as one section.
+fn send_file(mut line: Line, begin: std.json.Value, path: str, finish: std.json.Value) needs { Crossing } fails { ic.Fail } {
+    line.say(.Begin, begin)?
+    let file = opened(path)?
+    defer std.sys.Fs.close_quiet(move file)
+    let piece = std.bytes.Bytes.with_capacity(wire.MAX_RECORD)
+    while read_piece(file, mut piece, path)? { send_pieces(mut line, piece)? }
+    line.say(.Finish, finish)?
+}
+
+priv fn opened(path: str) -> std.os.Fd needs { std.sys.Fs } fails { ic.Fail } {
+    try { std.sys.Fs.open(path, .Read)? } catch { e => fail ic.Fail { said: "could not read $path: ${bounded.words(e.kind)}" } }
+}
+
+/// The next piece of a file, in place of the last; `false` at its end.
+priv fn read_piece(file: std.os.Fd, mut piece: std.bytes.Bytes, path: str) -> bool needs { std.sys.Fs } fails { ic.Fail } {
+    piece.clear()
+    try { std.sys.Fs.read_some(file, mut piece)? > 0 } catch {
+        e => fail ic.Fail { said: "could not read $path: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// Writes the file to the child's input and ends that. `false` when the child was ended because it took nothing.
+priv fn fed(mut child: bounded.Running, path: str, stall: std.time.Duration) -> bool needs { Crossing } fails { ic.Fail } {
+    let file = opened(path)?
+    defer std.sys.Fs.close_quiet(move file)
+    let moved_at = std.sync.Atomic.new(std.sys.Clock.now())
+    let over = std.sync.WaitFlag.new()
+    let one: Vec<u32> = [child.pid]
+    let (done, stalled) = scope {
+        let watch = fork { ic.engine.moves.end_when_still(one, moved_at, stall, over) }
+        let done = try write_all_of(file, path, mut child, moved_at)
+        over.notify_all()
+        (done, std.tasks.Task.join_ok(move watch))
+    }
+    std.sync.WaitFlag.close(move over)
+    done?
+    bounded.Programs.close_input(mut child)
+    !stalled
+}
+
+/// What the child does not take it does not need: its exit says why.
+priv fn write_all_of(file: std.os.Fd, path: str, mut child: bounded.Running, moved_at: std.sync.Atomic<u64>)
+    needs { bounded.Programs, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let piece = std.bytes.Bytes.with_capacity(wire.MAX_RECORD)
+    while read_piece(file, mut piece, path)? {
+        if !bounded.Programs.write(mut child, piece) { return }
+        moved_at.store(std.sys.Clock.now(), .SeqCst)
+    }
+}
+
+priv fn started(cmd: bounded.Cmd, streams: bounded.Streams) -> bounded.Running needs { bounded.Programs } fails { ic.Fail } {
+    try { bounded.Programs.start(cmd.clone().reaching(.Tree), streams)? } catch {
+        e => fail ic.Fail { said: "could not run ${e.program}: ${e.reason()}" },
+    }
+}
+
+/// How a program ended, and the end of what it said on standard error.
+struct Exit {
+    code: Option<i32>
+    said: str
+}
+
+/// Runs `cmd` to its end with its output going to the file `path`. One that has not ended within `limit` is ended, and
+/// that is a failure.
+fn kept_output(cmd: bounded.Cmd, path: str, limit: std.time.Duration) -> Exit
+    needs { bounded.Programs, std.sys.Clock } fails { ic.Fail }
+{
+    let child = started(cmd, bounded.Streams { stdout: .File { path: path.clone(), append: false } })?
+    defer bounded.Programs.finish(move child)
+    ended_within(mut child, limit) ?? fail ic.Fail { said: "listing a volume's files took over ${ic.util.seconds(limit) / 60} minutes." }
+}
+
+/// `.None` when it has not ended by then.
+priv fn ended_within(mut child: bounded.Running, limit: std.time.Duration) -> Option<Exit> needs { bounded.Programs, std.sys.Clock } {
+    let said = ""
+    let until = std.sys.Clock.now() + limit.ns.to_u64()
+    while true {
+        let now = std.sys.Clock.now()
+        if now >= until { return .None }
+        match bounded.Programs.next(mut child, std.time.nanos(std.num.min(until - now, 1_000_000_000))) {
+            .Exited { code } => return .Some(Exit { code, said }),
+            .Err { bytes } => said = ic.engine.moves.tail("$said${std.text.from_utf8_lossy(bytes)}"),
+            .Out { .. } => (),
+            .Quiet => (),
+        }
+    }
+    .None
+}
+
+/// How long the receiving program may work on after the last byte: `docker load` unpacks gigabytes then.
+const FINISHING: std.time.Duration = std.time.seconds(60 * 60)
+
+/// How long it may take to end once its input has ended early.
+const LETTING_GO: std.time.Duration = std.time.seconds(20)
+
+/// The rest of a section that has begun, written to `cmd`. Answers what closed it.
+fn take_section(mut line: Line, cmd: bounded.Cmd, mut tally: Tally) -> std.json.Value needs { Crossing } fails { ic.Fail } {
+    take_section_within(mut line, cmd, mut tally, ic.engine.moves.STALL)?
+}
+
+fn take_section_within(mut line: Line, cmd: bounded.Cmd, mut tally: Tally, stall: std.time.Duration) -> std.json.Value
+    needs { Crossing } fails { ic.Fail }
+{
+    in_scratch({ dir => try take_section_in(mut line, cmd, mut tally, stall, dir) })?
+}
+
+/// Runs `work` with a folder of its own, gone with all it holds when it is done.
+@inline
+fn in_scratch<T>(work: (str) -> Result<T, ic.Fail>) -> T needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let done = ic.files.with_scratch({ dir => work(dir) }) ?? fail ic.Fail { said: "could not make a temporary folder." }
+    done?
+}
+
+priv fn take_section_in(mut line: Line, cmd: bounded.Cmd, mut tally: Tally, stall: std.time.Duration, dir: str) -> std.json.Value
+    needs { Crossing } fails { ic.Fail }
+{
+    // What it says goes to a file: nobody would read it while a write waits for the program.
+    let said_in = ic.files.join(dir, "said")
+    let child = started(cmd, bounded.Streams { stdin: .Writer, stdout: .Nothing, stderr: .File { path: said_in.clone(), append: true } })?
+    defer bounded.Programs.finish(move child)
+    let moved_at = std.sync.Atomic.new(ic.engine.moves.AT_REST)
+    let over = std.sync.WaitFlag.new()
+    let one: Vec<u32> = [child.pid]
+    let (taken, stalled) = scope {
+        let watch = fork { ic.engine.moves.end_when_still(one, moved_at, stall, over) }
+        let taken = try write_section(mut line, mut child, moved_at, mut tally)
+        over.notify_all()
+        (taken, std.tasks.Task.join_ok(move watch))
+    }
+    std.sync.WaitFlag.close(move over)
+    if stalled { fail ic.Fail { said: "writing it stopped moving for ${ic.util.seconds(stall) / 60} minutes." } }
+    bounded.Programs.close_input(mut child)
+    // Docker's own program ends with its input, and its container with it. Killed while it still asks for the container,
+    // it would leave one that is made after everybody has looked for it.
+    if taken.is_err() { let _ = ended_within(mut child, LETTING_GO) }
+    let finish = taken?
+    let code = ended_within(mut child, FINISHING).and_then({ move ended => ended.code })
+    if finish is .None || code != .Some(0) {
+        fail ic.Fail { said: "writing it failed: ${ic.engine.moves.diagnostic(ic.engine.moves.tail(ic.files.text(said_in) ?? ""))}" }
+    }
+    tally.tell()
+    finish ?? .Null
+}
+
+/// `.None` when the program stopped taking bytes.
+priv fn write_section(mut line: Line, mut child: bounded.Running, moved_at: std.sync.Atomic<u64>, mut tally: Tally)
+    -> Option<std.json.Value> needs { Crossing } fails { ic.Fail }
+{
+    while true {
+        let record = line.next()?
+        match record.kind {
+            .Data => {
+                moved_at.store(std.sys.Clock.now(), .SeqCst)
+                let took = bounded.Programs.write(mut child, record.payload)
+                moved_at.store(ic.engine.moves.AT_REST, .SeqCst)
+                if !took { return .None }
+                tally.add(record.payload.len())
+            },
+            .Finish => return .Some(ic.json.parse(std.text.from_utf8_lossy(record.payload)) ?? .Null),
+            _ => fail out_of_order(record.kind, true),
+        }
+    }
+    .None
+}
+
+/// What is wrong with a record that is not due.
+fn out_of_order(kind: wire.Kind, inside: bool) -> ic.Fail {
+    let said = match kind {
+        .End => if inside { "the stream ended inside a section." } else { "the stream is out of order." },
+        .Note => "the source answered out of turn.",
+        .Verdict => "the source answered out of turn.",
+        .Ack => "the source answered out of turn.",
+        _ => "the stream is out of order.",
+    }
+    ic.Fail { said }
+}

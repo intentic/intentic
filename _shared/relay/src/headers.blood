@@ -1,0 +1,55 @@
+/// What a request or an answer keeps as it crosses a hop, and what every hop reads off one: which host it names, and that
+/// host's leftmost label. Whether it is an upgrade is `reactor.http1.Request.is_upgrade`.
+namespace relay
+
+/// Connection management, which never crosses a hop (RFC 9110, section 7.6.1, and h2c's `http2-settings`), and which HTTP/2
+/// and HTTP/3 refuse to carry at all. `host` is not among them: it names the target end to end, and a hop that carries it
+/// as `:authority` drops it itself.
+pub const HOP_BY_HOP: [str; 10] = [
+    "connection", "http2-settings", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer",
+    "transfer-encoding", "upgrade",
+]
+
+/// Drops every hop-by-hop field and every field that `connection` names, as RFC 9110 asks of a proxy.
+pub fn strip_hop_by_hop(mut headers: reactor.http1.Headers) {
+    let named: Vec<str> = []
+    for i in 0..headers.len() {
+        if !headers.name_at(i).eq(b"connection") { continue }
+        let value: [u8] = headers.value_at(i)
+        let at: u64 = 0
+        while at <= value.len() {
+            let comma: u64 = std.bytes.find_byte(value, at, value.len(), ',')
+            if (try value[at..comma].trim_ascii().to_str()).ok() is .Some(name) { named.push(name) }
+            at = comma + 1
+        }
+    }
+    for name in named { headers.remove(name) }
+    for name in HOP_BY_HOP { headers.remove(name) }
+}
+
+/// The fields a request crosses to its next hop with. The two of an upgrade are said again, since it asks the next hop for
+/// exactly what they say.
+pub fn for_next_hop(mut headers: reactor.http1.Headers, upgrade: bool) {
+    let protocol: Vec<u8> = []
+    if upgrade { protocol.push_bytes(headers.get("upgrade") ?? b"") }
+    strip_hop_by_hop(mut headers)
+    if protocol.len() > 0 {
+        headers.append("connection", b"upgrade")
+        // It was read off a head, so it is sound.
+        headers.append("upgrade", protocol)
+    }
+}
+
+/// The host and port a request names, or nothing. The target's own authority wins over the `host` field: a request with a
+/// whole URL has to be routed by it whatever its `host` says (RFC 9112, section 3.2.2).
+pub fn host_of(request: reactor.http1.Request) -> str {
+    if request.authority() is .Some(place) { return place }
+    request.headers.text("host") ?? ""
+}
+
+/// The leftmost DNS label of a host, without its port. Empty when there is none.
+pub fn label_of(host: str) -> str {
+    let bytes: [u8] = host
+    let colon: u64 = std.bytes.find_byte(bytes, 0, bytes.len(), ':')
+    host[..std.bytes.find_byte(bytes, 0, colon, '.')].clone()
+}

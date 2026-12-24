@@ -1,0 +1,62 @@
+namespace ic.sandbox.live_apply.commit
+
+priv fn none() -> ic.sandbox.live_apply.whiteout.Protected { ic.sandbox.live_apply.whiteout.Protected.new([]) }
+
+priv fn removal(path: str) -> ic.sandbox.live_apply.whiteout.Delete { .Remove { path: path.clone() } }
+
+priv fn clearing(dir: str) -> ic.sandbox.live_apply.whiteout.Delete { .Clear { dir: dir.clone() } }
+
+/// Whether each step comes after the one before it.
+pub fn in_order(script: str, steps: [str]) -> bool {
+    let from = 0u64
+    for step in steps {
+        let .Ok(at) = try script.find_from(step, from) else { return false }
+        from = at + step.len()
+    }
+    true
+}
+
+test "quoting survives a single quote" { assert sq("it's") == r"'it'\''s'" }
+
+test "a plain removal and a plain clear" {
+    assert delete_lines(removal("etc/old.conf"), none()) == "rm -rf --one-file-system -- '/etc/old.conf'"
+    assert delete_lines(clearing("opt/tool"), none())
+        == "if [ -d '/opt/tool' ] && [ ! -L '/opt/tool' ]; then find '/opt/tool' -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} +; fi"
+}
+
+test "a clear above a mount spares it and the way down to it" {
+    let protected = ic.sandbox.live_apply.whiteout.Protected.new(["/run/secrets/intentic-at-rest-key"])
+    assert delete_lines(clearing("run"), protected)
+        == r"if [ -d '/run' ] && [ ! -L '/run' ]; then find '/run' -mindepth 1 \( -path '/run/secrets/intentic-at-rest-key' \) -prune -o \( -path '/run/secrets' \) -o -prune -exec rm -rf --one-file-system -- {} +; fi"
+}
+
+test "a removal above a mount keeps it" {
+    let line = delete_lines(removal("srv"), ic.sandbox.live_apply.whiteout.Protected.new(["/srv/data"]))
+    assert line.starts_with("if [ -d '/srv' ]")
+    assert line.contains(r"\( -path '/srv/data' \) -prune -o -prune -exec")
+}
+
+test "patterns match only themselves" { assert literal_pattern("/a*b[c]") == r"'/a\*b\[c\]'" }
+
+test "the script runs each layer in order and writes the marker last" {
+    let script = commit_script("/.intentic-live-apply.1", [[removal("a")], []], none(), r#"{"hash":"h"}"#)
+    assert in_order(script, [
+        "set -eu",
+        "layer 1/2: removing 1 paths",
+        "rm -rf --one-file-system -- '/a'",
+        "layer 1/2: placing files",
+        "cp -a -l --remove-destination -- '/.intentic-live-apply.1/1/.' /",
+        "layer 2/2: placing files",
+        "cp -a -l --remove-destination -- '/.intentic-live-apply.1/2/.' /",
+        "rm -rf --one-file-system -- '/.intentic-live-apply.1'",
+        r#"printf '%s\n' '{"hash":"h"}' > '/var/lib/intentic/live-environment.json.tmp'"#,
+        "mv -f '/var/lib/intentic/live-environment.json.tmp' '/var/lib/intentic/live-environment.json'",
+        "@intentic-apply done",
+    ])
+}
+
+test "the last mark is how far it got" {
+    let out = "@intentic-apply layer 1/2: removing 0 paths\n@intentic-apply layer 1/2: placing files\nnoise\n"
+    assert last_mark(out, MARK) == .Some("layer 1/2: placing files")
+    assert last_mark("nothing", MARK) is .None
+}

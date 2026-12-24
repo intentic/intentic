@@ -1,0 +1,177 @@
+/// The spike's fixture conversation (`fixtures/soft-deletes.json`) as real transcript rows and real patches, so the app's own
+/// conversation screen can be measured and previewed without a sandbox: the same 2,000 rows and the same streamed turn every
+/// arm of the spike drew (`README.md`).
+namespace mobile.conversation.fixture
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+pub struct StreamSpec {
+    prose: str
+    chunk: u64
+    every_ms: u64
+    tools: Vec<str>
+    tool_ms: u64
+    gap_ms: u64
+}
+
+@derive(jsonx.Json)
+priv struct FixtureTool {
+    name: str
+    summary: str
+}
+
+@derive(jsonx.Json)
+priv struct FixtureRow {
+    role: mobile.wire.Role
+    text: str
+    tools: Vec<FixtureTool>
+}
+
+@derive(jsonx.Json)
+priv struct Fixture {
+    addition: str
+    stream: StreamSpec
+    rows: Vec<FixtureRow>
+}
+
+priv const PROMPT: str = "Run the migration against a copy of the schema, then its tests."
+priv const TOOL_TARGET: str = "api/src/users.ts"
+/// The most rows a fixture is made of: the count comes from the app's bench, and every row is held in memory.
+priv const MOST_ROWS: u64 = 100_000
+
+priv fn tool(index: u64, name: str, target: str, move status: mobile.wire.ToolStatus) -> mobile.wire.Tool {
+    mobile.wire.Tool {
+        id: "fixture-$index-$name"
+        name: name.clone()
+        category: .Read
+        status
+        target: if target.len() > 0 { .Some(target.clone()) } else { .None }
+    }
+}
+
+/// The fixture's rows copied until there are `count`; every assistant answer of an even copy gains the fixture's `addition` (a
+/// list, a table and a TypeScript block), the rule `_tools/perf` inflates the demo's conversation by.
+pub fn inflate(json: [u8], count: u64) -> (Vec<mobile.wire.TranscriptRow>, StreamSpec) fails { jsonx.Bad } {
+    let fixture: Fixture = jsonx.decode<Fixture>(json)?
+    let count: u64 = std.num.min(count, MOST_ROWS)
+    let rows: Vec<mobile.wire.TranscriptRow> = []
+    let copy: u64 = 0
+    while rows.len() < count && fixture.rows.len() > 0 {
+        for source in fixture.rows {
+            if rows.len() == count { break }
+            let text: str = source.text.clone()
+            if source.role is .Assistant && copy % 2 == 0 { text.push(fixture.addition.replace("{index}", "$copy")) }
+            let tools: Vec<mobile.wire.Tool> = []
+            for one in source.tools { tools.push(tool(rows.len(), one.name, one.summary, .Completed)) }
+            rows.push(mobile.wire.TranscriptRow {
+                role: source.role.clone()
+                text
+                tools: if tools.len() > 0 { .Some(tools) } else { .None }
+            })
+        }
+        copy += 1
+    }
+    (rows, fixture.stream)
+}
+
+@derive(Copy)
+priv enum Phase {
+    Prompt
+    Writing { row: u64, at: u64 }
+    ToolRunning { row: u64, tool: u64 }
+    ToolGap { row: u64, tool: u64 }
+}
+
+/// The turn `_tools/perf/src/chat/stream.ts` streams, as the patches a daemon would send: a prompt, then answers that grow by
+/// `chunk` characters every `every_ms`, each followed by its tool calls, until the duration has passed. Indices count from the
+/// run's first row, as a real run's do.
+pub struct Stream {
+    spec: StreamSpec
+    rows: u64 = 0
+    deadline: u64
+    next: u64
+    phase: Phase = .Prompt
+    over: bool = false
+}
+
+pub fn Stream.new(move spec: StreamSpec, now_ms: u64, duration_ms: u64) -> Stream {
+    // Every turn takes some time, or a tick would never reach its end.
+    spec.chunk = std.num.max(spec.chunk, 1)
+    spec.every_ms = std.num.max(spec.every_ms, 1)
+    spec.tool_ms = std.num.max(spec.tool_ms, 1)
+    let over: bool = spec.prose.len() == 0 && spec.tools.len() == 0
+    Stream { spec, deadline: now_ms.saturating_add(duration_ms), next: now_ms, over }
+}
+
+pub fn Stream.done(s: Stream) -> bool { s.over }
+
+priv fn Stream.answer(mut s: Stream, mut patches: Vec<mobile.wire.TranscriptPatch>) {
+    patches.push(.Append { row: Box.new(mobile.wire.TranscriptRow { role: .Assistant, text: "" }) })
+    s.phase = .Writing { row: s.rows, at: 0 }
+    s.rows += 1
+}
+
+priv fn Stream.call(s: Stream, row: u64, index: u64, move status: mobile.wire.ToolStatus, mut patches: Vec<mobile.wire.TranscriptPatch>) {
+    patches.push(.Tool { index: row, tool: Box.new(tool(row, s.spec.tools[index], TOOL_TARGET, status)), parent: .None })
+}
+
+/// The patches due by `now_ms`; a late tick catches up on every step it missed, as a timer would have run them.
+pub fn Stream.tick(mut s: Stream, now_ms: u64) -> Vec<mobile.wire.TranscriptPatch> {
+    let patches: Vec<mobile.wire.TranscriptPatch> = []
+    while !s.over && s.next <= now_ms {
+        match s.phase {
+            .Prompt => {
+                patches.push(.Append { row: Box.new(mobile.wire.TranscriptRow { role: .User, text: PROMPT.clone() }) })
+                s.rows += 1
+                s.answer(mut patches)
+            },
+            .Writing { row, at } => {
+                if s.next >= s.deadline {
+                    s.over = true
+                } else if at < s.spec.prose.len() {
+                    let end: u64 = after_chars(s.spec.prose, at, s.spec.chunk)
+                    patches.push(.Text { index: row, text: s.spec.prose[at..end].clone() })
+                    s.phase = .Writing { row, at: end }
+                    s.next = s.next.saturating_add(s.spec.every_ms)
+                } else if s.spec.tools.len() == 0 {
+                    s.answer(mut patches)
+                } else {
+                    s.call(row, 0, .InProgress, mut patches)
+                    s.phase = .ToolRunning { row, tool: 0 }
+                    s.next = s.next.saturating_add(s.spec.tool_ms)
+                }
+            },
+            .ToolRunning { row, tool } => {
+                s.call(row, tool, .Completed, mut patches)
+                s.phase = .ToolGap { row, tool }
+                s.next = s.next.saturating_add(s.spec.gap_ms)
+            },
+            .ToolGap { row, tool } => {
+                if tool + 1 < s.spec.tools.len() {
+                    s.call(row, tool + 1, .InProgress, mut patches)
+                    s.phase = .ToolRunning { row, tool: tool + 1 }
+                    s.next = s.next.saturating_add(s.spec.tool_ms)
+                } else if s.next >= s.deadline {
+                    s.over = true
+                } else {
+                    s.answer(mut patches)
+                }
+            },
+        }
+    }
+    patches
+}
+
+/// Where the `count` characters from `at` end.
+priv fn after_chars(text: str, at: u64, count: u64) -> u64 {
+    let end: u64 = at
+    let n: u64 = 0
+    while end < text.len() {
+        if text.byte(end) & 0xc0 != 0x80 {
+            if n == count { break }
+            n += 1
+        }
+        end += 1
+    }
+    end
+}

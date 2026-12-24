@@ -1,0 +1,171 @@
+/// How remoted would start a virtual desktop on this computer: the X server and the desktop session installed on it, or the
+/// names of what is missing. Nothing is installed by remoted.
+namespace remoted.media.virtual
+
+/// What the environment says of where things are, read as remoted starts.
+@derive(Eq, Show)
+pub struct Places {
+    pub path: str = ""
+    /// `$XDG_RUNTIME_DIR`.
+    pub runtime: Option<str> = .None
+}
+
+/// Desktop sessions and window managers known to run on an X server with no GPU, the lightest complete desktop first. GNOME
+/// and KDE (which want OpenGL compositing) come after every lighter one, and only as named in `xsessions`.
+priv const SESSIONS: [(str, str); 11] = [
+    ("Xfce", "startxfce4"), ("MATE", "mate-session"), ("LXQt", "startlxqt"), ("LXDE", "startlxde"), ("Cinnamon", "cinnamon-session"),
+    ("Openbox", "openbox-session"), ("IceWM", "icewm-session"), ("Fluxbox", "startfluxbox"), ("i3", "i3"), ("Plasma", "startplasma-x11"),
+    ("GNOME", "gnome-session"),
+]
+
+/// Window managers alone, when no session is installed: a desktop with nothing but windows.
+priv const WINDOW_MANAGERS: [str; 8] = ["xfwm4", "openbox", "icewm", "fluxbox", "marco", "metacity", "fvwm", "twm"]
+
+@derive(Eq, Show)
+pub enum Server {
+    Xvfb(str)
+    /// Xorg and the dummy driver: the server runs as remoted's user only where Xorg allows it (root, or a wrapper set to
+    /// `needs_root_rights=no`).
+    XorgDummy(str)
+}
+
+pub fn Server.name(s: Server) -> str { if s is .Xvfb(_) { "Xvfb" } else { "Xorg (dummy)" } }
+
+/// How remoted would start a virtual desktop on this computer.
+@derive(Eq, Show)
+pub struct Plan {
+    pub server: Server
+    /// The session's name as `/info` shows it.
+    pub session: str
+    /// Its program's file, then its arguments.
+    pub command: Vec<str>
+    /// `dbus-run-session`, when there is one, to give the session a bus of its own.
+    pub bus: Option<str>
+}
+
+/// What is missing for a virtual desktop: package names for this distribution, and the words.
+@derive(Eq, Show)
+pub struct Missing {
+    pub packages: Vec<str>
+    pub words: str
+}
+
+/// Looks for an X server and a session on `PATH` (and `/usr/bin`, for a service started with a bare one).
+pub fn plan(places: Places) -> std.Result<Plan, Missing> needs { std.sys.Fs } {
+    let server: Option<Server> = match which("Xvfb", places) {
+        .Some(xvfb) => .Some(.Xvfb(xvfb)),
+        .None => if has_dummy_driver() && which("Xorg", places) is .Some(xorg) { .Some(.XorgDummy(xorg)) } else { .None },
+    }
+    let session: Option<(str, Vec<str>)> = find_session(places)
+    if server is .Some(server) && session is .Some((name, command)) {
+        return .Ok(Plan { server: server.clone(), session: name.clone(), command: command.clone(), bus: which("dbus-run-session", places) })
+    }
+    .Err(missing(server is .None, session is .None, Distro.here()))
+}
+
+fn missing(server: bool, session: bool, distro: Distro) -> Missing {
+    let packages: Vec<str> = []
+    let words: Vec<str> = []
+    if server {
+        packages.push(distro.xvfb())
+        words.push("an X server to draw the desktop on (Xvfb)")
+    }
+    if session {
+        packages.push(distro.desktop())
+        words.push("a desktop session or window manager (Xfce, for one)")
+    }
+    let what: str = "this computer has no display, and a virtual desktop needs ${std.text.join(words, " and ")}"
+    Missing { words: "$what: install ${std.text.join(packages, " and ")}", packages }
+}
+
+priv fn find_session(places: Places) -> Option<(str, Vec<str>)> needs { std.sys.Fs } {
+    for (name, program) in SESSIONS { if which(program, places) is .Some(file) { return .Some((name.clone(), [file])) } }
+    // Something else the display managers know of (a session the list does not name).
+    for entry in (try std.sys.Fs.list("/usr/share/xsessions")).ok() ?? [] {
+        let read: std.Result<std.bytes.Bytes, std.sys.IoError> =
+            try std.sys.Fs.read_regular_bounded("/usr/share/xsessions/${entry.name}", 1024 * 1024)
+        let .Ok(bytes) = move read else { continue }
+        let .Some((name, command)) = session_in(std.text.from_utf8_lossy(bytes)) else { continue }
+        if which(command[0], places) is .Some(file) {
+            command[0] = file
+            return .Some((name, command))
+        }
+    }
+    for program in WINDOW_MANAGERS { if which(program, places) is .Some(file) { return .Some((program.clone(), [file])) } }
+    .None
+}
+
+/// The name and the command of a session's `.desktop` file.
+fn session_in(text: str) -> Option<(str, Vec<str>)> {
+    let command: Vec<str> = []
+    for word in field(text, "Exec=")?.split(" ") { if !word.trim().is_empty() { command.push(word.trim()) } }
+    if command.is_empty() { return .None }
+    .Some((field(text, "Name=") ?? command[0].clone(), command))
+}
+
+/// What follows `key` on the first line that begins with it.
+priv fn field(text: str, key: str) -> Option<str> {
+    for line in text.lines() { if line.starts_with(key) { return .Some(line[key.len()..].trim().clone()) } }
+    .None
+}
+
+/// A program on `PATH`, or in the system's bin directories when `PATH` is bare. One named with its folder is itself.
+pub fn which(program: str, places: Places) -> Option<str> needs { std.sys.Fs } {
+    if program.starts_with("/") { return if is_executable(program) { .Some(program.clone()) } else { .None } }
+    let folders: Vec<str> = places.path.split(":")
+    for more in ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin"] { folders.push(more.clone()) }
+    for folder in folders {
+        if folder.is_empty() { continue }
+        let file: str = std.path.join(folder, program)
+        if is_executable(file) { return .Some(file) }
+    }
+    .None
+}
+
+priv fn is_executable(file: str) -> bool needs { std.sys.Fs } {
+    let .Ok(is) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file)) else { return false }
+    is.kind is .File && (is.mode & 0o111) != 0
+}
+
+priv fn has_dummy_driver() -> bool needs { std.sys.Fs } {
+    for folder in ["/usr/lib/xorg", "/usr/lib64/xorg", "/usr/lib/x86_64-linux-gnu/xorg"] {
+        if (try std.sys.Fs.exists("$folder/modules/drivers/dummy_drv.so")).ok() ?? false { return true }
+    }
+    false
+}
+
+/// The package names a distribution gives what a virtual desktop needs.
+@derive(Copy, Eq, Show)
+pub enum Distro { Debian, Fedora, Arch, Suse, Other }
+
+pub fn Distro.here() -> Distro needs { std.sys.Fs } {
+    Distro.of_os_release((try std.sys.Fs.read_text("/etc/os-release")).ok() ?? "")
+}
+
+pub fn Distro.of_os_release(text: str) -> Distro {
+    let ids: str = std.text.ascii_lower_str("${field(text, "ID=") ?? ""} ${field(text, "ID_LIKE=") ?? ""}").replace("\"", "")
+    let named: Vec<str> = ids.split(" ")
+    if named.contains("debian") || named.contains("ubuntu") { return .Debian }
+    if named.contains("fedora") || named.contains("rhel") || named.contains("centos") { return .Fedora }
+    if named.contains("arch") { return .Arch }
+    if named.contains("suse") || named.contains("opensuse") { return .Suse }
+    .Other
+}
+
+pub fn Distro.xvfb(d: Distro) -> str {
+    match d {
+        .Debian => "xvfb",
+        .Fedora | .Suse => "xorg-x11-server-Xvfb",
+        .Arch => "xorg-server-xvfb",
+        .Other => "Xvfb",
+    }
+}
+
+pub fn Distro.desktop(d: Distro) -> str {
+    match d {
+        .Debian | .Arch => "xfce4",
+        .Fedora => "@xfce-desktop-environment",
+        .Suse => "patterns-xfce-xfce",
+        .Other => "Xfce",
+    }
+}

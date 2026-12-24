@@ -1,0 +1,223 @@
+namespace ic.engine.disk_consumers
+
+const HOUR: u64 = 60 * 60_000
+
+test "a measurement is good while it is young and says whose everything is" {
+    let mine = Owner.Sandbox { slug: "work" }
+    let whole = Breakdown {
+        at: HOUR,
+        consumers: [Consumer { kind: "volume", bytes: 5, owner: .Some(mine.clone()), what: "a volume" }],
+        owners: [OwnerTotal { owner: mine.clone(), bytes: 5, volume_bytes: .Some(4) }],
+    }
+    assert fresh(whole, HOUR, 0)
+    assert fresh(whole, 2 * HOUR, 60)
+    assert !fresh(whole, 2 * HOUR + 1, 60)
+    // From the future, before owners were summed, before their volumes were.
+    assert !fresh(whole, HOUR - 1, 60)
+    assert !fresh(Breakdown { owners: [], ..whole.clone() }, HOUR, 60)
+    assert !fresh(Breakdown { owners: [OwnerTotal { owner: mine, bytes: 5 }], ..whole.clone() }, HOUR, 60)
+    assert volume_bytes_of(whole, "work") == .Some(4)
+    assert volume_bytes_of(whole, "home") is .None
+}
+
+test "a volume is named by the sandbox or project it belongs to" {
+    assert volume("intentic-history-sandbox-a4ba63bf2aa5", "", 462_000_000_000) == Consumer {
+            kind: "volume",
+            bytes: 462_000_000_000,
+            owner: .Some(Owner.Sandbox { slug: "sandbox-a4ba63bf2aa5" }),
+            what: "sandbox a4ba63bf2aa5's history volume",
+        }
+    // The dind family is told apart from the docker one it starts like.
+    assert volume("intentic-dind-docker-dev", "", 1).what == "sandbox dev's deploy target's Docker volume"
+    assert volume("intentic-docker-sandbox-6a4ac5492592", "", 1).what == "sandbox 6a4ac5492592's Docker volume"
+    assert volume("intentic-workspace-runner-abc", "", 1).owner == .Some(Owner.Runner { slug: "runner-abc" })
+    // ic's labels name the sandbox even where the name would not.
+    assert volume(
+            "data",
+            "dev.intentic.sandbox=sandbox-82789f4106b4,dev.intentic.kind=volume-history",
+            1
+        )
+        .what == "sandbox 82789f4106b4's history volume"
+    let postgres = volume(
+        "00-canonical-repo_pgdata",
+        "com.docker.compose.project=00-canonical-repo,com.docker.compose.version=2.40.0,com.docker.compose.volume=pgdata",
+        3_000_000_000,
+    )
+    assert postgres.owner == .Some(Owner.Compose { project: "00-canonical-repo" })
+    assert postgres.what == "compose project 00-canonical-repo's volume pgdata"
+    assert volume(std.text.repeat("ab", 32), "", 1).what == "an unnamed volume (abababababab)"
+    assert volume("mine", "", 1).what == "volume mine"
+}
+
+/// What `docker system df -v --format '{{json .}}'` prints, cut down to one of each kind of thing.
+const SYSTEM_DF: str = r#"{
+    "Images": [
+        {"Repository":"intentic-sandbox-rollback-sandbox-a4ba63bf2aa5","Tag":"9d7fad203971","Size":"8.09GB","SharedSize":"7GB","UniqueSize":"1.09GB"},
+        {"Repository":"intentic-sandbox-env-sandbox-a4ba63bf2aa5","Tag":"5479fba670d4","Size":"10.3GB","SharedSize":"7GB","UniqueSize":"3.3GB"},
+        {"Repository":"postgres","Tag":"17-alpine","Size":"424MB","SharedSize":"0B","UniqueSize":"424MB"},
+        {"Repository":"<none>","Tag":"<none>","Size":"2GB","SharedSize":"N/A","UniqueSize":"N/A"}
+    ],
+    "Containers": [
+        {"Names":"intentic-sandbox-sandbox-a4ba63bf2aa5","Labels":"dev.intentic.kind=sandbox","Size":"1.5GB (virtual 11.8GB)"},
+        {"Names":"00-canonical-repo-postgres-1","Labels":"com.docker.compose.project=00-canonical-repo,com.docker.compose.service=postgres","Size":"63B (virtual 424MB)"},
+        {"Names":"scratch","Labels":"","Size":"0B"}
+    ],
+    "Volumes": [
+        {"Name":"intentic-history-sandbox-a4ba63bf2aa5","Labels":"","Size":"462GB"},
+        {"Name":"00-canonical-repo_pgdata","Labels":"com.docker.compose.project=00-canonical-repo,com.docker.compose.volume=pgdata","Size":"3GB"},
+        {"Name":"remote","Labels":"","Size":"N/A"}
+    ],
+    "BuildCache": [
+        {"ID":"blw88m371bnv","Shared":"true","Size":"11.19GB"},
+        {"ID":"x2","Shared":"false","Size":"77.4GB"}
+    ]
+}"#
+
+test "the breakdown names the biggest first with images counted by what only they hold" {
+    let breakdown = from_system_df(SYSTEM_DF, 42).get()?
+    let named: Vec<(str, u64)> = [(one.what.clone(), one.bytes) for one in breakdown.consumers]
+    assert named == [
+            ("sandbox a4ba63bf2aa5's history volume", 462_000_000_000),
+            ("the build cache", 88_590_000_000),
+            ("sandbox a4ba63bf2aa5's images", 4_390_000_000),
+            (
+                "compose project 00-canonical-repo's volume pgdata",
+                3_000_000_000
+            ),
+            ("dangling images", 2_000_000_000),
+            ("sandbox a4ba63bf2aa5's container", 1_500_000_000),
+            ("image postgres:17-alpine", 424_000_000),
+            ("compose project 00-canonical-repo's containers", 63),
+        ]
+    assert breakdown.totals == Totals {
+            volumes: 465_000_000_000,
+            images: 6_814_000_000,
+            build_cache: 88_590_000_000,
+            containers: 1_500_000_063
+        }
+    assert breakdown.at == 42
+    assert from_system_df("not json", 0) is .None
+}
+
+test "a kept measurement is used while it is young enough" {
+    let kept = Breakdown {
+        at: 1_000_000,
+        consumers: [],
+        totals: Totals {},
+        owners: [],
+    }
+    assert fresh(kept, 1_000_000 + 60 * 60_000, 60)
+    assert !fresh(kept, 1_000_000 + 60 * 60_000 + 1, 60)
+    // A clock set back makes it no younger.
+    assert !fresh(kept, 999_999, 60)
+}
+
+test "a measurement kept before owners were summed still reads and is measured again" {
+    // What an older ic kept: no `owners`.
+    let older = r#"{"at":5,"consumers":[{"kind":"volume","bytes":9,"owner":{"kind":"runner","id":"runner-omen"},"what":"runner omen's workspace volume"}],"totals":{"volumes":9,"images":0,"buildCache":0,"containers":0}}"#
+    let kept = jsonx.decode<Breakdown>(older)?
+    assert kept.owners.len() == 0
+    assert !fresh(kept, 5, 60)
+    // Kept with its owners: young enough, it is used.
+    let now = from_system_df(SYSTEM_DF, 5).get()?
+    let text = jsonx.encode(now)
+    assert jsonx.decode<Breakdown>(text)? == now
+    assert fresh(now, 5, 60)
+    // Kept with owners but not their volumes: it reads, names no sandbox's disk, and is measured
+    // again.
+    let before_volumes = r#"{"at":5,"consumers":[],"totals":{"volumes":9,"images":0,"buildCache":0,"containers":0},"owners":[{"kind":"runner","id":"runner-omen","bytes":9}]}"#
+    let earlier = jsonx.decode<Breakdown>(before_volumes)?
+    assert volume_bytes_of(earlier, "runner-omen") is .None
+    assert !fresh(earlier, 5, 60)
+}
+
+test "each owner is summed over everything it takes before the answer is cut short" {
+    let breakdown = from_system_df(SYSTEM_DF, 42).get()?
+    assert breakdown.owners == [
+            OwnerTotal {
+                owner: Owner.Sandbox { slug: "sandbox-a4ba63bf2aa5" },
+                bytes: 462_000_000_000 + 4_390_000_000 + 1_500_000_000,
+                volume_bytes: .Some(462_000_000_000),
+            },
+            OwnerTotal {
+                owner: Owner.Compose { project: "00-canonical-repo" },
+                bytes: 3_000_000_063,
+                volume_bytes: .Some(3_000_000_000),
+            },
+        ]
+    // Twelve sandboxes' volumes bigger than anything of the runner's: the named list drops its images and its
+    // container, and its whole is still counted.
+    let volumes: Vec<str> = [
+        "{\"Name\":\"intentic-history-sandbox-${ic.util.zeros(n, 2)}\",\"Labels\":\"\",\"Size\":\"${100 + n}GB\"}"
+        for n in 0..NAMED
+    ]
+    volumes.push(r#"{"Name":"intentic-workspace-runner-omen","Labels":"","Size":"50GB"}"#)
+    let said = r#"{"Images":[{"Repository":"intentic-sandbox-env-runner-omen","Tag":"5479fba670d4","Size":"9GB","UniqueSize":"3GB"}],
+        "Containers":[{"Names":"intentic-sandbox-runner-omen","Labels":"","Size":"2GB (virtual 11GB)"}],
+        "Volumes":[VOLUMES],"BuildCache":[]}"#.replace("VOLUMES", std.text.join(volumes, ","))
+    let crowded = from_system_df(said, 1).get()?
+    assert crowded.consumers.len() == NAMED
+    let omen = Owner.Runner { slug: "runner-omen" }
+    assert !crowded.consumers.any({ one => one.owner is .Some(owner) && owner == omen })
+    let whole = [sum.clone() for sum in crowded.owners if sum.owner == omen][0].clone()
+    assert whole.bytes == 55_000_000_000
+    // Of which its volumes, what a move carries: what the listing says it holds.
+    assert whole.volume_bytes == .Some(50_000_000_000)
+    assert volume_bytes_of(crowded, "runner-omen") == .Some(50_000_000_000)
+    assert volume_bytes_of(crowded, "sandbox-03") == .Some(103_000_000_000)
+    assert volume_bytes_of(crowded, "sandbox-made-since") is .None
+    assert crowded.owners.len() == NAMED + 1
+    assert crowded.owners[0].owner == Owner.Sandbox { slug: "sandbox-11" }
+    for i in 1..crowded.owners.len() { assert crowded.owners[i - 1].bytes >= crowded.owners[i].bytes }
+}
+
+test "a runners images are the runners" {
+    assert image_owner("intentic-sandbox-rollback-runner-omen", "9d7fad203971") == .Some(Owner.Runner { slug: "runner-omen" })
+    assert image_owner("intentic-sandbox-env-sandbox-a4ba63bf2aa5", "5479fba670d4") == .Some(Owner.Sandbox { slug: "sandbox-a4ba63bf2aa5" })
+}
+
+test "the json answer carries the consumers or why there are none" {
+    let breakdown = from_system_df(SYSTEM_DF, 42).get()?
+    let answer = ic.json.object(breakdown_json(.Ok(breakdown)))
+    assert ic.json.list(answer, "/consumers")[0] == ic.fake.json(r#"{ "kind": "volume", "bytes": 462000000000, "owner": { "kind": "sandbox", "id": "sandbox-a4ba63bf2aa5" }, "what": "sandbox a4ba63bf2aa5's history volume" }"#)
+    assert ic.json.count(answer, "/totals/buildCache") == .Some(88_590_000_000)
+    // Each owner's whole, in the shape the machine agent reads: kind, id, bytes, and of them its volumes'.
+    assert ic.json.list(answer, "/owners")[1] == ic.fake.json(r#"{ "kind": "compose", "id": "00-canonical-repo", "bytes": 3000000063, "volumeBytes": 3000000000 }"#)
+    assert ic.json.count(answer, "/consumersAt") == .Some(42)
+    assert ic.json.object(breakdown_json(.Err(ic.Fail { said: "slow" }))) == ic.fake.json(r#"{ "consumersUnread": "slow" }"#)
+}
+
+test "a measurement is kept and used again until it is too old" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }, "/home/me")
+        assert (try current(60, true)).err() == .Some(ic.Fail { said: "nothing has measured it on this PC yet" })
+        assert bounded.Script.ran().len() == 0
+        bounded.Script.on("docker system df", bounded.said(SYSTEM_DF))
+        let measured = current(60, false)?
+        assert kept() == .Some(measured.clone())
+        assert current(60, false)? == measured && current(0, true)? == measured
+        assert bounded.Script.lines() == ["docker system df -v --format {{json .}}"]
+        std.sys.Clock.sleep(std.time.seconds(61))
+        assert current(1, false)?.at == measured.at + 61_000
+        assert bounded.Script.ran().len() == 2
+    }
+}
+
+test "a measurement that fails leaves the kept one and says why" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }, "/home/me")
+        bounded.Script.on("docker system df", bounded.said(SYSTEM_DF))
+        let before = current(60, false)?
+        std.sys.Clock.sleep(std.time.seconds(3600))
+        for (answer, said) in [
+            (bounded.hung(), "Docker did not finish sizing the disk within 30 minutes"),
+            (bounded.refused(1, "a\nno space left on device"), "docker system df: no space left on device"),
+            (bounded.refused(1, ""), "docker system df: no reason given"),
+            (bounded.said("{"), "docker system df answered something ic cannot read"),
+        ] {
+            bounded.Script.on("docker system df", answer.clone())
+            assert (try current(1, false)).err() == .Some(ic.Fail { said: said.clone() })
+            assert kept() == .Some(before.clone())
+        }
+    }
+}

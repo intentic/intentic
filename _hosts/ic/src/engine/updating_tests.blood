@@ -1,0 +1,141 @@
+namespace ic.engine.updating
+
+/// Our engine as `docker` finds it by turns in `answers`, everything in its distro working, and no network.
+priv fn engine(answers: [bool]) needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    ic.engine.fake.distros(["intentic-engine"], [])
+    for up in answers {
+        bounded.Script.on("docker version", if up { bounded.said("linux\n") } else { bounded.refused(1, "connection refused") })
+    }
+    bounded.Script.on("wsl.exe", bounded.said(""))
+    bounded.Script.on("docker ps", bounded.said(""))
+    ic.engine.fake.keeper_runs()
+}
+
+/// The first of `lines` that begins with "sha", "could" or any other word: what an update without a network says.
+priv fn said_of(done: std.Result<(), ic.Fail>) -> str { if done is .Err(e) { e.said.clone() } else { "" } }
+
+test "an update that cannot be fetched leaves an engine it would hand over as it was" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([true])?
+        bounded.Script.on("docker info", bounded.said("true ${ic.engine.pins.docker_linux_version()}\n"))
+        assert said_of(try update()) != ""
+        assert ic.engine.fake.story() == "docker info"
+        assert ic_client.engine.hold_kind() is .None
+        assert ic.engine.fake.recorded()?.version == ic.engine.pins.ENGINE_VERSION
+    }
+}
+
+test "an engine that had to stop for an update that failed is started again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([true, false, true])?
+        bounded.Script.on("docker info", bounded.said("false 29.0.0\n"))
+        assert said_of(try update()) != ""
+        assert ic.engine.fake.story()
+            == "docker info\ndocker ps\nend in order\nterminate\nwrite /usr/local/bin/intentic-engine\nkeeper"
+        assert ic_client.engine.hold_kind() is .None
+    }
+}
+
+test "an engine that was held stays held through an update" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([false])?
+        ic_client.engine.hold(.Off, "x")?
+        assert said_of(try update()) != ""
+        assert ic.engine.fake.story() == "terminate"
+        assert ic_client.engine.hold_kind() == .Some(.Off)
+    }
+}
+
+test "the engine goes onto another daemon in order" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([true, false, true])?
+        set_daemon(.Engined, .None)?
+        assert ic.engine.fake.story()
+            == "read the daemon\ndocker ps\nend in order\nterminate\nwrite /etc/intentic-engine/daemon\nwrite /usr/local/bin/intentic-engine\nkeeper"
+        assert choices() == ["engined"]
+        assert ic_client.engine.hold_kind() is .None
+    }
+}
+
+/// What was written as the daemon to run, in turn.
+priv fn choices() -> Vec<str> needs { bounded.Script } {
+    let wrote = bounded.Script.ran().filter({ ran => ran.cmd.line().contains("cat > '${ic.engine.daemon.CHOICE_PATH}.new'") })
+    [std.text.from_utf8_lossy(ran.cmd.input) for ran in wrote]
+}
+
+test "an engine that does not come up on another daemon goes back to the one it ran" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([true, false, false, false, false, true])?
+        bounded.Script.on(ic.engine.fake.KEEPER, bounded.refused(1, ""))
+        bounded.Script.on_events(ic.engine.fake.KEEPER, [])
+        assert said_of(try set_daemon(.Engined, .None))
+            == "the engine stopped as it started (exit 1)\nThe engine is back on dockerd."
+        assert choices() == ["engined", "dockerd"]
+        assert ic_client.engine.hold_kind() is .None
+    }
+}
+
+test "a change that fails on its way leaves no engine down and held" {
+    // The engine would not end.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([true, false, true])?
+        bounded.Script.on("wsl.exe --terminate", bounded.refused(1, "WSL is busy"))
+        assert said_of(try set_daemon(.Engined, .None)) == "WSL is busy\nThe engine is back on dockerd."
+        assert choices() == ["dockerd"]
+        assert ic_client.engine.hold_kind() is .None
+    }
+    // The choice could not be written, and then neither could the old one.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([true, false, true])?
+        bounded.Script.on("wsl.exe -d intentic-engine -u root --exec sh -c cat", bounded.refused(1, "no space left"))
+        assert said_of(try set_daemon(.Engined, .None))
+            == "no space left\nGoing back to dockerd did not work out either: no space left"
+    }
+}
+
+test "a held engine is put on another daemon without a start" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([false])?
+        ic_client.engine.hold(.Stopped, "x")?
+        set_daemon(.Engined, .None)?
+        assert ic.engine.fake.story() == "read the daemon\nterminate\nwrite /etc/intentic-engine/daemon"
+        assert ic_client.engine.hold_kind() == .Some(.Stopped)
+    }
+}
+
+test "another build of the daemon that runs is handed over, and started over where it cannot be" {
+    let build = "/b/engined-x86_64.tar.gz"
+    for hands_over in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            // A restart looks once more whether it answers before it ends it.
+            let ups: Vec<bool> = if hands_over { [true] } else { [true, true, false, true] }
+            engine(ups)?
+            ic.engine.fake.put(build, b"tarball")?
+            bounded.Script.on("wsl.exe -d intentic-engine -u root --exec sh -c ${ic.engine.daemon.READ}", bounded.said("engined\n0.1\n"))
+            bounded.Script.on("wsl.exe -d intentic-engine -u root --exec cat", bounded.said("engined\n"))
+            bounded.Script.on("docker info", bounded.said(if hands_over { "true 0.1\n" } else { "false 0.1\n" }))
+            set_daemon(.Engined, .Some(build.clone()))?
+            let sent = bounded.Script.ran().filter({ ran => ran.cmd.line().contains("engined-init.new") || ran.cmd.line().contains("$$bin.new") })
+            assert sent[0].cmd.input == b"tarball".to_vec()
+            assert ic.engine.fake.story() == if hands_over {
+                    "read the daemon\nput engined in\ndocker info\nwrite /usr/local/bin/intentic-engine\nhand over"
+                } else {
+                    "read the daemon\nput engined in\ndocker info\ndocker ps\nend in order\nterminate\nwrite /usr/local/bin/intentic-engine\nkeeper"
+                }
+        }
+    }
+}
+
+test "a file that is no build of engined changes nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine([true])?
+        assert said_of(try set_daemon(.Engined, .Some("/missing.tar.gz"))).starts_with("/missing.tar.gz: ")
+        ic.engine.fake.put("/b.tar.gz", b"x")?
+        bounded.Script.on("wsl.exe -d intentic-engine -u root --exec sh -c ${ic.engine.daemon.INSTALL}", bounded.refused(1, "tar: short read"))
+        assert said_of(try set_daemon(.Engined, .Some("/b.tar.gz")))
+            == "/b.tar.gz is not a build of engined this engine can run: tar: short read"
+        assert choices().len() == 0
+        assert ic_client.engine.hold_kind() is .None
+    }
+}

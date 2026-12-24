@@ -387,6 +387,10 @@ fn warm_move(
         &mut Fake(Duration::ZERO),
         &log,
     );
+    let sent = sent.and_then(|went| {
+        source_session.send.end(&mut source_end)?;
+        Ok(went)
+    });
     if let Err(Fail(reason)) = &sent {
         warm::abort(&mut source_session.send, &mut source_end, reason);
     }

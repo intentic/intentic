@@ -1,0 +1,43 @@
+namespace mobile.conversation.fixture
+
+test "inflates the spike's conversation and streams its turn as patches" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            // A test runs in the workspace's root, where its paths start.
+            let json: str = std.sys.Fs.read_text("_editor/mobile-core/fixtures/soft-deletes.json")?
+            let (rows, spec) = inflate(json, 2000)?
+            assert rows.len() == 2000
+            assert rows[1].text.contains("What changed in step 0:")
+            assert !rows[10].text.contains("What changed")
+            let c: mobile.conversation.Conversation = mobile.conversation.Conversation.new(mobile.conversation.Settings {})
+            let _ = c.attached("fixture", [])
+            let stream: Stream = Stream.new(spec, 0, 1_000)
+            let now: u64 = 0
+            while !stream.done() {
+                for patch in stream.tick(now) { let _ = c.apply(patch.clone()) }
+                now += 16
+            }
+            // A prompt and at least one answer that grew and ran its tools.
+            assert c.len() >= 2
+            assert c.rendered(0) is .Some(prompt) && prompt.rendered.text == PROMPT
+            // Its calls fold under the band that counts them.
+            assert c.rendered(1) is .Some(answer) && answer.rendered.text.contains(" step")
+        }
+    }
+}
+
+test "a glyph has the number the app draws it by" {
+    provide { std.sys.Host } {
+        let ours: str = std.sys.Fs.read_text("_editor/mobile-core/src/conversation/glyph.blood")?
+        let theirs: str = std.sys.Fs.read_text("_editor/android-app/app/src/main/kotlin/dev/intentic/app/conversation/Glyphs.kt")?
+        let seen: u64 = 0
+        for line in std.text.lines(ours) {
+            if !line.starts_with("pub const ") || !line.contains(": i32 = ") { continue }
+            seen += 1
+            let glyph = "${line["pub const ".len()..]}"
+            let named = "${glyph.replace(": i32", "")}"
+            assert theirs.contains("    const val ${named}\n")
+        }
+        assert seen == 53
+    }
+}

@@ -1,0 +1,126 @@
+/// A peer written by hand, for the tests beside this file: frames as bytes, and what a session makes of them as lines of text.
+namespace reactor.http2
+
+/// One session with what goes to it and comes from it.
+struct Wire { s: Session, input: reactor.Buffer, out: reactor.Buffer, now: u64, body: Vec<u8> }
+
+/// A server that has been greeted, with nothing of that left to look at.
+fn served(options: ServerOptions) -> Wire fails { Violation } {
+    let w: Wire = Wire { s: Session.serve(options, 65536, 0), input: reactor.Buffer.new(), out: reactor.Buffer.new(), now: 1, body: [] }
+    w.s.greet(mut w.out)
+    w.input.push_str(PREFACE)
+    w.input.push(frame(4, 0, 0, b""))
+    let _ = w.turn()?
+    w.out.clear()
+    w
+}
+
+/// A client whose server has greeted it.
+fn spoken(options: ClientOptions) -> Wire fails { Violation } {
+    let w: Wire = Wire { s: Session.speak(options, 65536, 0), input: reactor.Buffer.new(), out: reactor.Buffer.new(), now: 1, body: [] }
+    w.s.greet(mut w.out)
+    w.input.push(frame(4, 0, 0, b""))
+    let _ = w.turn()?
+    w.out.clear()
+    w
+}
+
+fn frame(kind: u8, flags: u8, id: u32, payload: [u8]) -> Vec<u8> {
+    let made: Vec<u8> = [0, (payload.len() / 256).to_u8(), (payload.len() % 256).to_u8(), kind, flags]
+    made.push_bytes(word(id))
+    made.push_bytes(payload)
+    made
+}
+
+fn word(value: u32) -> Vec<u8> {
+    [(value >> 24).to_u8(), ((value >> 16) & 255).to_u8(), ((value >> 8) & 255).to_u8(), (value & 255).to_u8()]
+}
+
+/// A header list with every field in full and none of them kept.
+fn list(fields: Vec<(str, str)>) -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for (name, value) in fields {
+        out.push_byte(0)
+        push_number(mut out, 7, 0, name.len())
+        out.push_str(name)
+        push_number(mut out, 7, 0, value.len())
+        out.push_str(value)
+    }
+    out.view_of().to_vec()
+}
+
+fn get(path: str) -> Vec<u8> { list([(":method", "GET"), (":scheme", "https"), (":path", path.clone()), (":authority", "h")]) }
+fn post(path: str) -> Vec<u8> { list([(":method", "POST"), (":scheme", "https"), (":path", path.clone()), (":authority", "h")]) }
+
+const WHOLE: u8 = 5
+
+fn Wire.say(mut w: Wire, kind: u8, flags: u8, id: u32, payload: [u8]) { w.input.push(frame(kind, flags, id, payload)) }
+
+/// Reads all there is, takes every body at once as the loop would, and lets go of what was reset.
+fn Wire.turn(mut w: Wire) -> Vec<str> fails { Violation } {
+    let told: Vec<str> = []
+    while w.s.read(mut w.input, mut w.out, 65536, w.now)? is .Some(sign) {
+        match move sign {
+            .Request { flow, request } => {
+                let line: str = "$flow ${request.method} ${request.target}"
+                match request.body {
+                    .Empty => (),
+                    .Sized { bytes } => line = "$line of $bytes",
+                    .Streamed => line = "$line with a body",
+                }
+                told.push(line)
+            },
+            .Response { flow, response } => told.push("$flow says ${response.status}"),
+            .Data { flow, count } => {
+                w.body.push_bytes(w.input.range(0, count))
+                w.input.skip(count)
+                told.push("$flow data $count")
+            },
+            .Ended { flow } => told.push("$flow ended"),
+            .Reset { flow, cause } => {
+                let why: str = "$cause".replace("Cause.", "")
+                told.push("$flow $why")
+                w.s.release(flow, NO_ERROR, mut w.out)
+            },
+            .Satisfied { flow } => told.push("$flow satisfied"),
+            .Widened { flow } => told.push("$flow wider"),
+            .AllWidened => told.push("all wider"),
+        }
+    }
+    told
+}
+
+/// The code the session ends with, or none when it goes on.
+fn Wire.fails_with(mut w: Wire) -> Option<u32> {
+    try { let _ = w.turn()?; .None } catch { Violation { code } => .Some(code) }
+}
+
+/// What the session has said since the last look, a line for each frame.
+fn Wire.said(mut w: Wire) -> Vec<str> {
+    let told: Vec<str> = []
+    let u: Unpacker = Unpacker.new()
+    while (try read_frame(w.out.view())).ok() is .Some(.Some(frame)) {
+        let payload: [u8] = w.out.range(9, 9 + frame.length)
+        let tag: str = "${frame.tag}".replace("Tag.", "")
+        let line: str = "$tag ${frame.id}"
+        if (frame.flags & 1) != 0 { line = "$line!" }
+        match frame.tag {
+            .Reset => line = "$line ${std.bytes.load_u32_be(payload, 0)}",
+            .Window => line = "$line ${std.bytes.load_u32_be(payload, 0)}",
+            .GoAway => line = "$line ${std.bytes.load_u32_be(payload, 0)} ${std.bytes.load_u32_be(payload, 4)}",
+            .Data => line = "$line ${payload.len()}",
+            .Headers => {
+                let at: u64 = 0
+                while (try u.next(payload, mut at, true)).ok() == .Some(true) {
+                    let name: str = std.text.from_utf8_lossy(u.name)
+                    let value: str = std.text.from_utf8_lossy(u.value)
+                    line = "$line $name=$value"
+                }
+            },
+            _ => (),
+        }
+        told.push(line)
+        w.out.skip(9 + frame.length)
+    }
+    told
+}

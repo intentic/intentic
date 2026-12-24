@@ -2,7 +2,7 @@ import { desktopBundleOnLoopback } from "../browser-origins.js";
 import { LAN_DOOR_HEADER, LISTENER_HEADER, listenerIn, listenerOf, LOOPBACK_LISTENER, PARENT_LISTENER, throughLanDoor } from "./listener.js";
 import { assertChannel } from "./proof-methods.js";
 
-// A runner's netd marks what its parent carried down the uplink `parent` (netd proxy.rs `stamp_listener`): never the
+// A runner's netd marks what its parent carried down the uplink `parent` (netd proxy.blood `stamp_listener`): never the
 // machine's own loopback, so nothing a loopback request may do follows from it.
 describe("a request from a runner's parent", () => {
     test("is not the loopback port: the host proof is refused on it", () => {

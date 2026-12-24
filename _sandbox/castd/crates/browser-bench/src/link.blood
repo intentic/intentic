@@ -1,0 +1,129 @@
+/// A link in between a viewer and the server: a delay each way and, downstream, a bottleneck whose buffer holds
+/// [[HELD]]. It stands on this computer's own loopback, so a bench runs wherever a browser does, with no network namespaces.
+/// A track goes past it: only connections do through it.
+namespace browserbench
+
+/// How much a bottleneck's buffer holds.
+const HELD: u64 = 200 * MS
+
+/// About two packets, so the bottleneck interleaves nothing coarser than a real one.
+const PIECE: u64 = 3000
+
+pub struct Link {
+    /// Where viewers come in, and the server they reach.
+    pub far: std.sys.SocketAddr
+    pub near: std.sys.SocketAddr
+    /// One way, in nanoseconds.
+    pub way: u64
+    /// Downstream; 0 carries everything at once.
+    pub kbps: f64
+}
+
+/// Bytes on their way, and when they arrive.
+struct Piece { at: u64, bytes: Vec<u8>, sent: u64 }
+
+/// One direction of a connection.
+struct Lane {
+    from: reactor.Stream
+    to: reactor.Stream
+    kbps: f64
+    /// When the bottleneck is through with what it took.
+    free: u64
+    going: std.VecDeque<Piece>
+    is_over: bool
+}
+
+fn Lane.new(from: reactor.Stream, to: reactor.Stream, kbps: f64) -> Lane {
+    Lane { from, to, kbps, free: 0, going: std.VecDeque.new(), is_over: false }
+}
+
+/// How long the bottleneck takes over so many bytes.
+fn passage(bytes: u64, kbps: f64) -> u64 { if kbps > 0.0 { (bytes.to_f64() * 8.0 / kbps * 1.0e6).to_u64() } else { 0 } }
+
+/// Takes what came and hands on what has arrived; when it has something to do next.
+fn Lane.turn(mut lane: Lane, mut l: reactor.Loop<End, ()>, way: u64) -> Option<u64> {
+    let now: u64 = l.now()
+    let next: u64 = std.u64.MAX
+    // What the buffer has no room for stays with its sender.
+    loop {
+        let there: [u8] = l.input(lane.from)
+        if there.is_empty() { break }
+        if lane.free > now + HELD {
+            next = lane.free - HELD
+            break
+        }
+        let bytes: Vec<u8> = there[..std.num.min(PIECE, there.len())].to_vec()
+        let count: u64 = bytes.len()
+        l.skip(lane.from, count)
+        lane.free = std.num.max(lane.free, now) + passage(count, lane.kbps)
+        lane.going.push_back(Piece { at: lane.free + way, bytes, sent: 0 })
+    }
+    while lane.going.pop_front() is .Some(first) {
+        if first.at > now {
+            next = std.num.min(next, first.at)
+            lane.going.push_front(first)
+            break
+        }
+        first.sent += l.write(lane.to, first.bytes[first.sent..first.bytes.len()])
+        if first.sent < first.bytes.len() {
+            // `Writable` says when the rest can go.
+            lane.going.push_front(first)
+            break
+        }
+    }
+    if lane.going.is_empty() && !lane.is_over && l.is_ended(lane.from) && l.input(lane.from).is_empty() {
+        l.finish(lane.to)
+        lane.is_over = true
+    }
+    if next == std.u64.MAX { .None } else { .Some(next) }
+}
+
+@derive(Copy, Eq, Show)
+enum End { Door, Viewer, Server }
+
+/// Carries connections until the hub is stopped. Why it cannot, when it cannot.
+pub fn Link.run(link: Link, hub: cast.hub.Hub) -> Option<str> needs { reactor.System } {
+    let opened: std.Result<reactor.Loop<End, ()>, reactor.Failed> = try reactor.Loop.open<End, ()>(reactor.Config { linger: 0 })
+    let l: reactor.Loop<End, ()> = match move opened {
+        .Ok(l) => move l,
+        .Err(e) => return .Some("the link: ${e.kind}"),
+    }
+    hub.on_stop(l.waker())
+    let bound: std.Result<reactor.Listener, reactor.Failed> = try l.listen(.Ip { addr: link.far }, .Door, reactor.ListenOptions {})
+    if bound.err() is .Some(e) {
+        l.shut()
+        return .Some("${link.far.text()}: ${e.kind}")
+    }
+    let lanes: Vec<Lane> = []
+    let events: Vec<reactor.Event<End, ()>> = []
+    let why: Option<str> = .None
+    while !hub.is_stopped() {
+        let next: u64 = std.u64.MAX
+        for lane in mut lanes { if lane.turn(mut l, link.way) is .Some(at) { next = std.num.min(next, at) } }
+        let patience: Option<u64> = if next == std.u64.MAX { .None } else { .Some(next.saturating_sub(std.sys.Clock.now())) }
+        if (try l.wait(mut events, patience)).err() is .Some(e) {
+            why = .Some("the link: ${e.kind}")
+            break
+        }
+        let told: Vec<reactor.Event<End, ()>> = std.mem.take(mut events)
+        for event in move told {
+            match move event {
+                .Accepted { stream, .. } => {
+                    l.rename(stream, .Viewer)
+                    let server: reactor.Stream = l.connect(.Ip { addr: link.near }, .Server, 5000 * MS)
+                    lanes.push(Lane.new(server, stream, link.kbps))
+                    lanes.push(Lane.new(stream, server, 0.0))
+                },
+                .Closed { stream, .. } => {
+                    for i in 0..lanes.len() {
+                        if lanes[i].from == stream { l.close(lanes[i].to) } else if lanes[i].to == stream { l.close(lanes[i].from) }
+                    }
+                    lanes.retain({ lane => lane.from != stream && lane.to != stream })
+                },
+                _ => (),
+            }
+        }
+    }
+    l.shut()
+    why
+}

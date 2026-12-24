@@ -1,0 +1,334 @@
+/// Following the conversations the app has open: the kept page at once, the newest page from the daemon, then the live run over
+/// `/agent/attach`, again whenever the board shows that agent starting a new one. Every change of a conversation's rows is said as an
+/// [[mobile.bridge.Event.Rows]], under the lock the list reads them with.
+namespace mobile
+
+/// How many of the person's turns a page holds: a phone screen or two.
+const PAGE_TURNS: u32 = 10
+
+fn page_key(sandbox: str, agent: str) -> str { "conversation:$sandbox:$agent" }
+
+fn page_route(agent: str, before: Option<u64>, turns: u32) -> Route {
+    get("${mobile.wire.TRANSCRIPT.path_with([("id", agent.clone())])}${mobile.wire.transcript_query(before, .Some(turns))}")
+}
+
+/// Tells the app which of `agent`'s rows changed. The conversation's lock is held, so the app hears changes in the order they were made.
+/// One the app let go says nothing more.
+fn say_rows(agent: str, c: mobile.conversation.Conversation, change: mobile.conversation.Change) needs { Events } {
+    if c.closed { return }
+    Events.say(.Rows {
+        agent: agent.clone()
+        count: c.len().to_u32()
+        change: match change {
+            .Reset => .Reset
+            .Inserted { at, count } => .Inserted { at: at.to_u32(), count: count.to_u32() }
+            .Changed { at, count } => .Changed { at: at.to_u32(), count: count.to_u32() }
+            .Removed { at, count } => .Removed { at: at.to_u32(), count: count.to_u32() }
+        }
+        live: c.is_live()
+        more: c.has_more()
+    })
+}
+
+fn say_all(agent: str, c: mobile.conversation.Conversation, changes: [mobile.conversation.Change]) needs { Events } {
+    for change in changes { say_rows(agent, c, change) }
+}
+
+fn open_conversation(core: Core, agent: str, call: i32) needs { Events, Tasks } {
+    if core.rows(agent) is .Some(rows) {
+        // A screen made again (a new look, a rotation) goes on with the conversation it had, from the rows it has. Nothing is said while there
+        // are none: those are on their way.
+        Shared.with_mutex(rows) { mut held => if held.len() > 0 { say_rows(agent, held, .Reset) } }
+        Shared.release_mutex(move rows)
+        return
+    }
+    // Under the state's lock: a sandbox opened meanwhile closes the conversations of the one before.
+    Shared.with_mutex(core.state) { mut s =>
+        if s.open is .Some(sandbox) {
+            let room: Option<mobile.conversation.Room> = Shared.with_mutex(core.rooms) { mut rooms => if rooms.is_overtaken(agent, call) { .None } else { .Some(rooms.open(agent)) } }
+            if move room is .Some(room) { Tasks.start(core, .Follow { room, sandbox: sandbox.clone(), again: false }) }
+        }
+    }
+}
+
+/// Lets `agent`'s conversation go.
+fn close_conversation(core: Core, agent: str, call: i32) {
+    Shared.with_mutex(core.rooms) { mut rooms => if !rooms.is_overtaken(agent, call) { rooms.close(agent) } }
+}
+
+/// The page above the first row held.
+fn older_rows(core: Core, agent: str, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let .Some(rows) = core.rows(agent) else { return }
+    defer Shared.release_mutex(move rows)
+    let sandbox: Option<str> = Shared.with_mutex(core.state) { mut s => s.open.clone() }
+    let .Some(sandbox) = sandbox else { return }
+    let first: Option<u64> = Shared.with_mutex(rows) { mut held => if held.has_more() { .Some(held.first()) } else { .None } }
+    let .Some(before) = first else { return }
+    let page = asked<mobile.wire.AgentTranscript>(core, sandbox, .Held, page_route(agent, .Some(before), PAGE_TURNS), errand) catch {
+        mobile.session.SessionError.NoAddress => return
+        _ => ?
+    }
+    Shared.with_mutex(rows) { mut held =>
+        // Another page landed first: this one is no longer the one above.
+        if held.has_more() && held.first() == before {
+            let change = held.older(page.clone())
+            say_rows(agent, held, change)
+        }
+    }
+}
+
+/// How an attach ended.
+priv enum Attached {
+    /// The run finished and every frame came.
+    Ended
+    /// No run is live.
+    Idle
+    /// Another run than the one whose rows stream here: that one ended with nobody listening, and its last rows are in the record.
+    Behind
+    /// The stream dropped before the run's end.
+    Dropped(str)
+}
+
+/// What a thread that follows a conversation knows.
+priv struct Follower {
+    sandbox: str
+    agent: str
+    /// The newest page has been read.
+    paged: bool = false
+    /// The word about the run it last acted on ([[mobile.conversation.Wanted.version]]).
+    acted: Option<u64> = .None
+    /// The last stream dropped: its run is attached to again.
+    dropped: bool = false
+    pause: u64
+}
+
+/// Follows `room` until the app lets it go. `again` where its rows are there already.
+fn follow(core: Core, room: mobile.conversation.Room, sandbox: str, again: bool) needs { Means } {
+    if !again { show_kept(core, room, sandbox) }
+    let f = Follower { sandbox: sandbox.clone(), agent: room.agent.clone(), paged: again, pause: core.pace.retry }
+    loop {
+        if room.errand.is_over() { return }
+        let wait: Option<u64> = f.step(core, room)
+        match room.errand.wait(wait ?? EVER) {
+            .Ended => return
+            // Something changed: it is looked at now, and a failure after it is a new one.
+            .Rung => f.pause = core.pace.retry
+            .Late => {}
+        }
+    }
+}
+
+/// Does what there is to do; how long until it has to be done again, or `None` when only a ring brings more.
+priv fn Follower.step(mut f: Follower, core: Core, room: mobile.conversation.Room) -> Option<u64> needs { Means } {
+    loop {
+        // The link has not minted a session yet: it rings when it has, or it has said why not. Noted before the look, so one minted
+        // between the two is not missed.
+        Shared.with_mutex(room.wanted) { mut w => w.shut = true }
+        if daemon(core, f.sandbox) is .None { return .None }
+        Shared.with_mutex(room.wanted) { mut w => w.shut = false }
+        let (run, version, stale): (Option<str>, u64, bool) = Shared.with_mutex(room.wanted) { mut w => (w.run.clone(), w.version, w.stale) }
+        // A run that dropped is picked up first: the record holds nothing of it until it ends, and a page would take its rows away.
+        if !f.dropped && (!f.paged || stale) {
+            Shared.with_mutex(room.wanted) { mut w => w.stale = false }
+            let read = try asked<mobile.wire.AgentTranscript>(core, f.sandbox, .Held, page_route(f.agent, .None, PAGE_TURNS), room.errand)
+            match read {
+                .Ok(page) => {
+                    f.show(core, room, page)
+                    f.paged = true
+                    f.pause = core.pace.retry
+                }
+                .Err(why) => {
+                    if is_status(why, 404) && (run ?? "") == "" && assistant(core, f.sandbox) == .Some(f.agent.clone()) {
+                        // Nobody has spoken to their assistant yet, so there is nothing to page: an empty conversation, read again once a run starts in it.
+                        Shared.with_mutex(room.rows) { mut held =>
+                            if held.len() == 0 {
+                                let change = held.local([])
+                                say_rows(f.agent, held, change)
+                            }
+                        }
+                        return .None
+                    }
+                    if stale { Shared.with_mutex(room.wanted) { mut w => w.stale = true } }
+                    return f.failed(core, why.message())
+                }
+            }
+        }
+        if !f.dropped && (run is .None || f.acted == .Some(version)) { return .None }
+        match f.attach(core, room) {
+            .Dropped(why) => {
+                f.dropped = true
+                return f.failed(core, why)
+            }
+            .Behind => {
+                f.dropped = false
+                Shared.with_mutex(room.wanted) { mut w => w.stale = true }
+            }
+            .Ended | .Idle => {
+                f.dropped = false
+                f.acted = .Some(version)
+                f.pause = core.pace.retry
+                // It ended while nobody listened: the record has it whole.
+                let cut: bool = Shared.with_mutex(room.rows) { mut held => held.is_live() }
+                if cut { Shared.with_mutex(room.wanted) { mut w => w.stale = true } }
+            }
+        }
+        if room.errand.is_over() { return .None }
+    }
+}
+
+priv fn Follower.failed(mut f: Follower, core: Core, why: str) -> Option<u64> needs { Process } {
+    note("conversation ${f.agent}: $why")
+    let pause = f.pause
+    f.pause = std.num.min(pause * 2, core.pace.retry_most)
+    .Some(pause)
+}
+
+/// The conversation as it was last here, before anything answers: its kept page, and the messages that have not gone out yet.
+priv fn show_kept(core: Core, room: mobile.conversation.Room, sandbox: str) needs { Events, Process, mobile.store.Sqlite } {
+    let page = kept_json<mobile.wire.AgentTranscript>(core, page_key(sandbox, room.agent))
+    let waiting: Vec<mobile.outgoing.Outgoing> = outbox(core, sandbox)
+    Shared.with_mutex(room.rows) { mut held =>
+        if page is .Some(page) {
+            let change = held.reset(page.clone())
+            say_rows(room.agent, held, change)
+        }
+        for one in waiting {
+            if one.agent == room.agent && !held.awaits(one.message_id) {
+                let change = held.sent(one.row())
+                say_rows(room.agent, held, change)
+            }
+        }
+    }
+}
+
+/// Keeps the newest page and puts it on screen. The first one read replaces the kept one whole; after that only what differs changes, so a
+/// reader's place in the older rows holds.
+priv fn Follower.show(f: Follower, core: Core, room: mobile.conversation.Room, page: mobile.wire.AgentTranscript) needs { Events, Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.state) { mut _s => if !room.errand.is_over() { keep_json(core, page_key(f.sandbox, f.agent), page) } }
+    Shared.with_mutex(room.rows) { mut held =>
+        let changes: Vec<mobile.conversation.Change> = if f.paged { held.renewed(page.clone()) } else { [held.reset(page.clone())] }
+        say_all(f.agent, held, changes)
+    }
+}
+
+/// Streams the agent's newest run into its rows until it ends or drops.
+priv fn Follower.attach(f: Follower, core: Core, room: mobile.conversation.Room) -> Attached needs { Means } {
+    let .Some(first) = daemon(core, f.sandbox) else { return .Dropped("no session yet") }
+    let ended = f.attach_as(core, room, first)
+    let refusal: mobile.net.HttpError = match ended {
+        .Ok(attached) => return attached
+        .Err(why) => why
+    }
+    if !token_refused(refusal) { return .Dropped(refusal.message()) }
+    let again = renewed(core, f.sandbox, first.token, room.errand) catch { why => return .Dropped(why.message()) }
+    match f.attach_as(core, room, again) {
+        .Ok(attached) => attached
+        .Err(why) => .Dropped(why.message())
+    }
+}
+
+priv fn Follower.attach_as(f: Follower, core: Core, room: mobile.conversation.Room, d: Daemon) -> Result<Attached, mobile.net.HttpError> needs { fetch.Http, Events, Process } {
+    let run: Option<str> = Shared.with_mutex(room.rows) { mut held => held.run_name() }
+    let what = d.ask(post(mobile.wire.ATTACH.path, jsonx.encode(mobile.wire.AttachTurn { conversation_id: f.agent.clone(), run })))
+    let ended: Option<Attached> = .None
+    let streamed = try mobile.net.frames<mobile.wire.AttachFrame>(what, core.pace.stream_idle, room.errand, { frame =>
+        if frame is .Some(frame) {
+            ended = taken_in(f.agent, room, frame)
+        }
+        ended is .None
+    })
+    if ended is .Some(ended) { return .Ok(ended.clone()) }
+    match streamed {
+        .Ok(_) => .Ok(.Dropped("the stream closed before its end"))
+        .Err(why) => if why is .Status { status, .. } && status == 404 { .Ok(.Idle) } else { .Err(why) }
+    }
+}
+
+priv fn taken_in(agent: str, room: mobile.conversation.Room, frame: mobile.net.Frame<mobile.wire.AttachFrame>) -> Option<Attached> needs { Events, Process } {
+    Shared.with_mutex(room.rows) { mut held => taken(agent, mut held, frame) }
+}
+
+/// Takes one frame into the rows; how the attach ended, where the frame ends it.
+priv fn taken(agent: str, mut held: mobile.conversation.Conversation, frame: mobile.net.Frame<mobile.wire.AttachFrame>) -> Option<Attached> needs { Events, Process } {
+    match frame {
+        .Message(.Attached { run, rows, .. }) => {
+            if held.is_live() && held.run_name() is .Some(before) && before != run { return .Some(.Behind) }
+            let changes = held.attached(run.clone(), rows.clone())
+            say_all(agent, held, changes)
+            .None
+        }
+        .Message(.Patch { patch, .. }) => {
+            let changes = held.apply(patch.clone())
+            say_all(agent, held, changes)
+            .None
+        }
+        .Message(.End) | .Done => {
+            let change = held.ended()
+            say_rows(agent, held, change)
+            .Some(.Ended)
+        }
+        .Message(_) => .None
+        .Thrown(why) => {
+            let error = (try jsonx.decode<mobile.wire.RpcError>(why)).ok()
+            if error is .Some(error) && error.code == "NOT_FOUND" { .Some(.Idle) } else { .Some(.Dropped("the stream threw: $why")) }
+        }
+        .Unread(why) => {
+            note("an attach frame did not read: $why")
+            .None
+        }
+    }
+}
+
+/// Opens `agent`'s conversation on rows of its own, as a finished page: what the app's bench and previews draw.
+fn show(core: Core, agent: str, move rows: Vec<mobile.wire.TranscriptRow>) needs { Events } {
+    let room = Shared.with_mutex(core.rooms) { mut rooms => rooms.open(agent) }
+    Shared.with_mutex(room.rows) { mut c =>
+        let change = c.local(rows)
+        say_rows(agent, c, change)
+    }
+    mobile.conversation.Room.release(move room)
+}
+
+/// A press opened or folded part of a row.
+fn fold(core: Core, agent: str, index: u32, part: u32) needs { Events } {
+    let .Some(held) = core.rows(agent) else { return }
+    Shared.with_mutex(held) { mut c => if c.fold(index.to_u64(), part) is .Some(change) { say_rows(agent, c, change) } }
+    Shared.release_mutex(move held)
+}
+
+/// What every row reads changed: every open conversation is drawn again.
+fn settle(core: Core, settings: mobile.conversation.Settings) needs { Events } {
+    let open = Shared.with_mutex(core.rooms) { mut rooms => rooms.set(settings) }
+    open.drain_with { move room =>
+        Shared.with_mutex(room.rows) { mut c => if c.set(settings) is .Some(change) { say_rows(room.agent, c, change) } }
+        mobile.conversation.Room.release(move room)
+    }
+}
+
+/// How long a recorded turn waits between looks at what is due: a frame, as a daemon's patches arrive between frames.
+priv const FRAME_MS: i64 = 16
+
+/// Plays a recorded turn into `agent`'s open conversation at the pace it was recorded, until it ends or the app lets the
+/// conversation go.
+fn stream(core: Core, agent: str, move turn: Turn) needs { Events, std.sys.Clock } {
+    let .Some(held) = core.rows(agent) else { return }
+    defer Shared.release_mutex(move held)
+    std.time.sleep(std.time.millis(turn.delay_ms.to_i64()))
+    let clock = std.time.Timer.start()
+    let play = mobile.conversation.fixture.Stream.new(turn.spec, 0, turn.stream_ms)
+    Shared.with_mutex(held) { mut c => let _ = c.attached("fixture", []) }
+    // allow(product-polling): the frame clock of a recorded conversation played back, until it is done or closed.
+    while !play.done() {
+        let patches = play.tick(clock.elapsed_ms())
+        let open: bool = Shared.with_mutex(held) { mut c =>
+            patches.drain_with { move patch => for change in c.apply(move patch) { say_rows(agent, c, change) } }
+            !c.closed
+        }
+        if !open { return }
+        std.time.sleep(std.time.millis(FRAME_MS))
+    }
+    Shared.with_mutex(held) { mut c =>
+        let change = c.ended()
+        say_rows(agent, c, change)
+    }
+}

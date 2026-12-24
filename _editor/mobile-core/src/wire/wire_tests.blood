@@ -1,0 +1,61 @@
+/// The small readers of the wire: routes, versions, instants, refusals, names.
+namespace mobile.wire
+
+test "fills a path and a query" {
+    let route: Endpoint = Endpoint { method: .Get, path: "/agents/{id}/transcript" }
+    assert route.path_with([("id", "cnv 1/2")]) == "/agents/cnv%201%2F2/transcript"
+    assert query([("before", .Some("40")), ("turns", .None)]) == "?before=40"
+    assert query([("turns", .None)]) == ""
+}
+
+test "reads the version off the build" {
+    let hello: Hello = Hello { workspace_id: "w", build: .Some("1.312.4:1729000000") }
+    assert hello.daemon_version() == .Some("1.312.4")
+    hello.build = .Some("dev:1729000000")
+    assert hello.daemon_version() == .None
+}
+
+test "keeps an unknown value as it came" {
+    let lane: AgentStatus = jsonx.decode<AgentStatus>("\"ultraviolet\"")?
+    assert lane == .Other("ultraviolet")
+    assert jsonx.encode<AgentStatus>(lane) == "\"ultraviolet\""
+    assert jsonx.decode<AgentStatus>("\"running\"")? == .Running
+}
+
+test "reads a fractional instant as a whole one" {
+    assert jsonx.decode<Millis>("1729000000000.7")? == Millis { at: 1729000000000 }
+    assert jsonx.encode<Millis>(Millis { at: 5 }) == "5"
+    assert jsonx.decode<Seq>("-3")? == Seq { n: 0 }
+    // Past what a whole number holds, it is the largest one.
+    assert jsonx.decode<Millis>("1e300")? == Millis { at: std.i64.MAX }
+    assert (Secs { at: std.i64.MAX }).millis() == Millis { at: std.i64.MAX }
+}
+
+test "an iso instant reads as epoch milliseconds in any zone" {
+    assert iso_millis("1970-01-01T00:00:00.000Z") == .Some(0.0)
+    assert iso_millis("2026-12-15T09:12:44.250Z") == .Some(1797325964250.0)
+    assert iso_millis("2026-12-15T10:12:44.250+01:00") == iso_millis("2026-12-15T09:12:44.250Z")
+    assert iso_millis("2024-02-29T23:59:59Z") == .Some(1709251199000.0)
+    for text in ["yesterday", "", "T", "2026-12-15T", "2026-13-15T09:12:44Z", "2026-12-15T09:12:44", "99999999999999999999-12-15T09:12:44Z"] {
+        assert iso_millis(text) == .None
+    }
+}
+
+test "reads each refusal the way the web does" {
+    let step_up: SessionRefusal = SessionRefusal.of(428, "{\"error\":\"x\",\"requires\":\"passkey\",\"enrolled\":true}")
+    assert step_up is .StepUp(asked) && asked.enrolled
+    assert SessionRefusal.of(428, "<html>") is .StepUp(asked) && !asked.enrolled
+    assert SessionRefusal.of(401, "{\"error\":\"unauthorized\",\"reason\":\"platform-key-unknown\"}") == .PlatformKeyUnknown
+    assert SessionRefusal.of(403, "{\"error\":\"no\",\"reason\":\"email-sign-in-off\"}") == .EmailSignInOff
+    assert SessionRefusal.of(401, "{\"error\":\"unauthorized\"}") is .Unauthorized(.Some(_))
+    assert SessionRefusal.of(502, "") == .Failed { status: 502 }
+}
+
+test "names a part and a file" {
+    assert upload_query(".intentic/records/artifacts/attachments/u1/a b.png", 0) ==
+        "?path=.intentic%2Frecords%2Fartifacts%2Fattachments%2Fu1%2Fa%20b.png&offset=0"
+    assert file_name("../../etc/passwd") == "passwd"
+    assert file_name("IMG_0001.jpg") == "IMG_0001.jpg"
+    assert file_name("dir/") == "file"
+    assert file_name("..") == "file"
+}

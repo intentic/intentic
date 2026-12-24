@@ -1,0 +1,126 @@
+namespace ic.uninstall.inventory
+
+test "one disk usage query sizes every sandbox, and a size that is not known stays unknown" {
+    let sizes: Vec<(str, u64)> = [
+        ("intentic-workspace-a", 10),
+        ("intentic-history-a", 5),
+        ("intentic-workspace-b", 7),
+        ("unrelated", 100),
+    ]
+    assert sized(["a", "b"], .Some(sizes)) == [
+        SandboxRow { slug: "a", bytes: .Some(15) },
+        SandboxRow { slug: "b", bytes: .Some(7) },
+    ]
+    assert sized(["a"], .None) == [SandboxRow { slug: "a" }]
+}
+
+test "docker's sizes are read in its own units" {
+    assert ic.docker.size_of("0B") == .Some(0)
+    assert ic.docker.size_of("512kB") == .Some(512_000)
+    assert ic.docker.size_of("1.5GB") == .Some(1_500_000_000)
+    assert ic.docker.size_of("N/A") is .None
+}
+
+test "a sandbox's bytes are its data volumes" {
+    let sizes = parse_volume_sizes(r#"[{"Name":"intentic-workspace-a","Size":"2GB"},{"Name":"intentic-history-a","Size":"1GB"},{"Name":"intentic-workspace-b","Size":"5GB"},{"Name":"other","Size":"9GB"}]"#) ?? []
+    assert slug_bytes(sizes, "a") == 3_000_000_000
+    assert slug_bytes(sizes, "c") == 0
+    assert parse_volume_sizes("null") is .None
+}
+
+test "only folder pairings count as synced folders" {
+    // A retired projects host's folderless pairing, in a sync.json from before 2026-10-21, is not a folder.
+    let json = r#"{"pairings":[{"mode":"sync","localDir":"/a"},{"mode":"sync","projectsHost":true},{"mode":"mirror"}]}"#
+    assert folders_in(json) == 1
+    assert folders_in("not json") == 0
+}
+
+test "the supervised distros come from machine.json" {
+    assert children_of(r#"{"children":["Arch","Ubuntu"]}"#) == ["Arch", "Ubuntu"]
+    assert children_of("{}").len() == 0
+}
+
+test "records name the sandboxes when docker does not answer" {
+    provide { ic.fake.Device } {
+        for name in ["sandbox-runner-x.channel", "sandbox-ab12.channel", "sandbox-ab12.channel.before", "notes.txt", "sandbox-..channel"] {
+            ic.fake.file("/i/$name", "")
+        }
+        assert recorded_slugs("/i") == ["ab12", "runner-x"]
+        assert recorded_slugs("/none").len() == 0
+    }
+}
+
+test "a moved image cache counts for what is in it of an image, and nothing beside" {
+    provide { ic.fake.Device } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Env.Test.set("USERPROFILE", "/home/me")
+        assert image_caches() == [ic.files.join(ic.logfile.intentic_home(), "image-cache")]
+        std.sys.Env.Test.set("INTENTIC_IMAGE_CACHE", "/data")
+        ic.fake.file("/data/ghcr.io_intentic_sandbox_stable/state.json", "{}")
+        ic.fake.file("/data/half/blobs/sha256/1", "x")
+        ic.fake.file("/data/photos/2026/a.jpg", "x")
+        ic.fake.file("/data/notes.txt", "x")
+        assert image_caches() == ["/data/ghcr.io_intentic_sandbox_stable", "/data/half"]
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a device without sandboxes is read without asking docker how much disk it uses" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        ic.fake.file("/home/me/.intentic/keyring/vault.json", "{}")
+        ic.fake.file("/home/me/.intentic/machine/bin/intentic-machine", "x")
+        ic.fake.file("/home/me/.intentic/machine/sync.json", r#"{"pairings":[{"mode":"sync"}]}"#)
+        ic.fake.file("/home/me/.intentic/logs/a.log", "12345")
+        bounded.Script.on("", bounded.said(""))
+        bounded.Script.on("id -u", bounded.said("1000"))
+        let found = gather()
+        assert found.rows.len() == 0 && found.app is .None
+        assert found.facts == ic.uninstall.plan.Facts {
+            passwords: true,
+            docker: true,
+            agent: true,
+            folders: 1,
+            cache_bytes: 5,
+            stays: ["Docker"],
+        }
+        for line in bounded.Script.lines() { assert !line.contains("system df") }
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "sandboxes are listed with what they hold, the recoverable ones too" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        bounded.Script.on("", bounded.said(""))
+        bounded.Script.on("docker version", bounded.said("linux"))
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-ab12\n"))
+        bounded.Script.on("docker volume ls", bounded.said("intentic-trashed-1790000000-cd34\n"))
+        bounded.Script.on("docker system df", bounded.said(r#"[{"Name":"intentic-workspace-ab12","Size":"5GB"}]"#))
+        let found = gather()
+        assert found.rows
+            == [SandboxRow { slug: "ab12", bytes: .Some(5_000_000_000) }, SandboxRow { slug: "cd34", bytes: .Some(0) }]
+        assert found.facts.sandboxes == 2 && found.facts.data_bytes == .Some(5_000_000_000)
+        assert found.sandbox_list() == "ab12 (5.0 GB), cd34"
+        assert found.list_names() == "ab12, cd34"
+    }
+}
+
+test "more than three sandboxes are named by the first three" {
+    let rows: Vec<SandboxRow> = [SandboxRow { slug: slug.clone() } for slug in ["a", "b", "c", "d", "e"]]
+    let found = Inventory { facts: ic.uninstall.plan.Facts {}, rows }
+    assert found.list_names() == "a, b, c and 2 more"
+}
+
+test "an account's identifier is read off whoami, whatever its name" {
+    assert sid_in("\"pc\\michał!\",\"S-1-5-21-1004336348-1177238915-682003330-1001\"\r\n")
+        == .Some("S-1-5-21-1004336348-1177238915-682003330-1001")
+    assert sid_in("\"pc\\s-1-5\",\"S-1-x\"") is .None
+    assert sid_in("") is .None
+}
+
+test "another account's protected vault is not this one's" {
+    let theirs: Vec<str> = ["bin", "S-1-5-21-7-1002", "S-1-5-21-7-1002.hardened"]
+    assert !marked_for("S-1-5-21-7-1001", theirs)
+    assert marked_for("s-1-5-21-7-1002", theirs)
+}

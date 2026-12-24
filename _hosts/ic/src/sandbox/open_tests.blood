@@ -1,0 +1,75 @@
+namespace ic.sandbox.open
+
+priv fn session() -> ic.sandbox.session.HostSession {
+    ic.sandbox.session.HostSession {
+        slug: "work",
+        sandbox_id: .Some("3c469e9d6c58"),
+        platform_id: .Some("cm1"),
+        local_port: .Some(30238),
+        email: "o@x.dev",
+        token: "t",
+        expires_at: 5,
+    }
+}
+
+test "the payload is the contracts JSON in the alphabet of a link" {
+    assert payload(session(), .Some("cm1"), .Some("Work"))
+        == "eyJ2IjoxLCJzZXNzaW9uIjp7InRva2VuIjoidCIsImV4cGlyZXNBdCI6NSwiZW1haWwiOiJvQHguZGV2In0sInNhbmRib3giOnsiaWQiOiJjbTEiLCJuYW1lIjoiV29yayIsInRpZXIiOiJvd25lciJ9fQ"
+    // An unknown id and name are left out, and a blank one is an unknown one.
+    let bare = std.text.from_utf8_lossy(std.enc.base64_decode_vec(std.bytes.of_str(payload(session(), .None, .None)), .UrlNoPad)?)
+    assert bare == r#"{"v":1,"session":{"token":"t","expiresAt":5,"email":"o@x.dev"},"sandbox":{"tier":"owner"}}"#
+    assert payload(session(), .Some(" "), .Some("\t")) == payload(session(), .None, .None)
+    assert link(30238, "abc-_") == "http://127.0.0.1:30238/editor/#handoff=abc-_"
+}
+
+/// A running sandbox `lab` on port 30238, or on none, whose script mints a session.
+priv fn lab(published: bool) needs { bounded.Script, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    let ports = if published { r#"{"8788/tcp":[{"HostIp":"127.0.0.1","HostPort":"30238"}]}"# } else { "{}" }
+    let object = "{\"Name\":\"/intentic-sandbox-lab\",\"State\":{\"Running\":true},\"Config\":{\"Env\":[]},\"HostConfig\":{\"PortBindings\":$ports},\"NetworkSettings\":{\"Ports\":$ports}}"
+    bounded.Script.on("docker inspect", bounded.said(object))
+    bounded.Script.on("docker container inspect", bounded.said(object))
+    bounded.Script.on("docker exec intentic-sandbox-lab node", bounded.said(r#"{"email":"o@x.dev","token":"secret","expiresAt":36000000}"#))
+}
+
+const LINK: str = "http://127.0.0.1:30238/editor/#handoff="
+
+test "the link alone is printed when it is asked for" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        lab(true)
+        run(.Some("lab"), true)?
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        assert said.starts_with(LINK) && said.lines().len() == 1
+        assert !bounded.Script.lines().any({ line => line.contains("handoff") })
+    }
+}
+
+test "the link goes to the browser and is printed only when none could be opened" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        lab(true)
+        let words = opener("").program
+        bounded.Script.on(words, bounded.said(""))
+        run(.Some("lab"), false)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "intentic: Opened lab's own editor in your browser.\n"
+        bounded.Script.on(words, bounded.refused(3, ""))
+        std.sys.Stdio.Capture.clear_stdout()
+        run(.Some("lab"), false)?
+        run(.Some("lab"), false)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(LINK)
+        let warned = std.sys.Stdio.Capture.stderr_text()?
+        assert warned.contains("could not be opened in a browser") && warned.contains("do not share it")
+        assert warned.contains(ic.docker.ended(.Some(3)))
+        assert !warned.contains("handoff")
+    }
+}
+
+test "a sandbox with no port of its own is said to have none before a session is made" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        lab(false)
+        let stop = try run(.Some("lab"), true)
+        assert stop is .Err(e) && e.said.contains("has no loopback port")
+        assert !bounded.Script.lines().any({ line => line.contains("docker exec") })
+    }
+}

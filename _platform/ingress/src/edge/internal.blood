@@ -1,0 +1,94 @@
+/// The cluster over HTTP: its own surface on the private port, and what is sent to the other machines.
+namespace ingress.edge
+
+/// How long a peer may stop in the middle of a message.
+priv const INTERNAL_IDLE: u64 = 75_000_000_000
+
+fn Edge.on_internal(mut e: Edge, stream: reactor.Stream, request: reactor.http1.Request) needs { World } {
+    let path: str = ingress.wakes.path_of(request)
+    if ingress.cluster.hears(request.method, path) && !(request.body is .Empty) {
+        e.hearing.insert(stream, std.bytes.Bytes.new())
+        return
+    }
+    e.answer_peer(stream, request.method, path, .Some(b""))
+}
+
+/// More of a peer's message is here.
+fn Edge.on_internal_body(mut e: Edge, stream: reactor.Stream) needs { World } {
+    let .Some(message) = e.hearing.remove(stream) else {
+        // Whatever else is sent is not listened to.
+        let count: u64 = e.l.input(stream).len()
+        e.l.skip(stream, count)
+        return
+    }
+    let _ = e.l.read(stream, mut message, ingress.cluster.HOLDS_BYTES + 1 - message.len())
+    if message.len() > ingress.cluster.HOLDS_BYTES {
+        e.answer_peer(stream, "POST", ingress.cluster.HOLDS_PATH, .None)
+    } else if e.l.is_ended(stream) {
+        e.answer_peer(stream, "POST", ingress.cluster.HOLDS_PATH, .Some(message))
+    } else {
+        e.hearing.insert(stream, move message)
+    }
+}
+
+priv fn Edge.answer_peer(mut e: Edge, stream: reactor.Stream, method: str, path: str, body: Option<[u8]>) needs { World } {
+    let answer: ingress.cluster.Answer = answer_of(mut e.cluster, mut e.registry, e.l, e.tunnels, method, path, body)
+    e.answer(stream, ingress.answers.json(answer.status, answer.body))
+    e.close_beaten(answer.beaten)
+}
+
+priv fn answer_of(
+    mut cluster: ingress.cluster.Cluster, mut registry: ingress.registry.Registry, l: reactor.Loop<ingress.Who, ingress.Told>, tunnels: std.Map<u64, Held>, method: str, path: str, body: Option<[u8]>,
+) -> ingress.cluster.Answer needs { ingress.log.Log } { cluster.answer(mut registry, method, path, body, l.now(), { held => is_alive(l, tunnels, held) }) }
+
+priv fn greeted(
+    mut cluster: ingress.cluster.Cluster, mut registry: ingress.registry.Registry, l: reactor.Loop<ingress.Who, ingress.Told>, tunnels: std.Map<u64, Held>, peer: ingress.peers.Peer, answer: Option<ingress.cluster.Holds>,
+) -> Vec<ingress.cluster.Beaten> needs { ingress.log.Log } { cluster.greeted(mut registry, peer, answer, l.now(), { held => is_alive(l, tunnels, held) }) }
+
+/// Tunnels here that a peer's claim beat.
+priv fn Edge.close_beaten(mut e: Edge, beaten: Vec<ingress.cluster.Beaten>) needs { World } {
+    for each in beaten { e.close_tunnel(each.tunnel, each.code, each.reason) }
+}
+
+/// The machine set as discovery knows it now. One that has just been met is asked what it holds, and hears what is held here.
+fn Edge.meet(mut e: Edge, move peers: Vec<ingress.peers.Peer>) needs { World } {
+    for arrived in e.cluster.know(move peers, e.registry) {
+        e.ask(.Greeting { peer: arrived.clone() }, ingress.calls.Question {
+            url: holds_url(arrived), most: ingress.cluster.HOLDS_BYTES, patience: ingress.cluster.SEND_PATIENCE,
+        })
+    }
+}
+
+priv fn holds_url(peer: ingress.peers.Peer) -> str { "http://${peer.address(peer.internal_port)}${ingress.cluster.HOLDS_PATH}" }
+
+fn Edge.send_holds(mut e: Edge, due: ingress.cluster.Due) needs { World } {
+    e.ask(.Holds { peer: due.peer.clone(), op: due.holds.op }, ingress.calls.Question {
+        method: "POST", url: holds_url(due.peer), body: jsonx.encode(due.holds), most: 4096, patience: ingress.cluster.SEND_PATIENCE,
+    })
+}
+
+fn Edge.on_holds_sent(mut e: Edge, peer: ingress.peers.Peer, op: ingress.cluster.Op, outcome: ingress.calls.Outcome) needs { World } {
+    e.cluster.was_sent(peer)
+    let about: Vec<ingress.log.Field> = [ingress.log.bare("peer", peer.key()), ingress.log.bare("op", op.label())]
+    match outcome {
+        .Answered { status, .. } | .Headed { status, .. } => if !ingress.calls.is_success(status) {
+            about.push(ingress.log.bare("status", ingress.calls.status_line(status)))
+            ingress.log.warn("holds message refused", about)
+        },
+        .Failed(why) => {
+            about.push(ingress.log.bare("error", why))
+            ingress.log.warn("holds message failed", about)
+        },
+        .TimedOut => ingress.log.warn("holds message timed out", about),
+    }
+}
+
+fn Edge.on_greeted(mut e: Edge, peer: ingress.peers.Peer, outcome: ingress.calls.Outcome) needs { World } {
+    let answered: Option<ingress.cluster.Holds> = match outcome {
+        .Answered { status, body, .. } if ingress.calls.is_success(status) => ingress.cluster.read_holds(body).ok(),
+        _ => .None,
+    }
+    if answered is .None { ingress.log.info("could not read a new peer's holds; the sync will", [ingress.log.bare("peer", peer.key())]) }
+    let beaten: Vec<ingress.cluster.Beaten> = greeted(mut e.cluster, mut e.registry, e.l, e.tunnels, peer, answered)
+    e.close_beaten(beaten)
+}

@@ -1,0 +1,43 @@
+/// The source's public key on its way to the run that waits for it, a second `ic sandbox move-in` handing it over in a
+/// file.
+namespace ic.sandbox.device_move
+
+fn peer_path(move_id: str) -> str needs { std.sys.Env } { ic.files.join(moves_dir(), "$move_id.peer") }
+
+/// Where an ic that waits on a loopback port, instead of looking for the file, writes which one it is.
+priv fn peer_wake_path(move_id: str) -> str needs { std.sys.Env } { ic.files.join(moves_dir(), "$move_id.peer-wake") }
+
+/// `ic sandbox move-in <slug> --move <id> --peer <key>`.
+fn hand_peer(slug: str, move_id: str, peer: str)
+    needs { ic.ui.Screen, std.sys.Env, std.sys.Fs, std.sys.Net } fails { ic.Fail }
+{
+    check_move_id(move_id)?
+    if wire.is_classical_key(peer) { fail ic.Fail { said: wire.CLASSICAL_PEER } }
+    if wire.decode_key(peer) is .None { fail ic.Fail { said: "that is not a move key." } }
+    let waits = attempt_of(move_id) is .Some(attempt) && attempt.slug == slug && attempt.role == "target"
+    if !waits { fail ic.Fail { said: "no move $move_id of $slug is waiting on this computer." } }
+    let path = peer_path(move_id)
+    try {
+        std.sys.Fs.make_dir_all(moves_dir())?
+        ic.files.replace(path, std.bytes.of_str(peer.trim()), 0o600)?
+    } catch { e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" } }
+    if ic.util.number((ic.files.text(peer_wake_path(move_id)) ?? "").trim()) is .Some(port) && port <= 65535 {
+        let _ = try wake(port.to_u16())
+    }
+    say(slug, "peer", [])
+}
+
+priv fn wake(port: u16) needs { std.sys.Net } fails { std.sys.IoError } {
+    let within = std.os.Timespec { sec: 2, nsec: 0 }
+    std.sys.Net.close_quiet(std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(within))?)
+}
+
+/// The source's key, once it is there.
+fn peer_key(move_id: str) -> Option<pq_suite.hkem.PublicKey> needs { std.sys.Env, std.sys.Fs } {
+    wire.decode_key(ic.files.text(peer_path(move_id))?)
+}
+
+/// One step of the move, for the daemon that asked for it.
+fn say(slug: str, step: str, move detail: Vec<(str, std.json.Value)>) needs { ic.ui.Screen } {
+    ic.engine.moves.say(slug, step, detail)
+}

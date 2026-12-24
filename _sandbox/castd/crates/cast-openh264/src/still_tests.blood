@@ -1,0 +1,25 @@
+namespace cast.openh264
+
+test "a still pass takes the qp its budget affords" {
+    let spent: f64 = 25.0f64.log2()
+    let keyframe: Reference = Reference { qp: 36.0, bits_per_mb: spent }
+    // 1600x900 at 3 Mbit/s: QP 20 for 637 kbit (the light page measured 43 kB at QP 23), which would be the blocks' last, so
+    // the pass stops at 27 and the next takes it from there.
+    assert still_qp(keyframe, 5700, 637_500.0, 16) == .Some(27)
+    let staged: Reference = Reference { qp: 27.0, bits_per_mb: spent }
+    assert still_qp(staged, 5700, 250_000.0, 16) == .Some(19)
+    // A fast link reaches the floor; a short one still gets the least QP that refines (6 under the keyframe's).
+    assert still_qp(keyframe, 5700, 5_000_000.0, 16) == .Some(16)
+    assert still_qp(keyframe, 5700, 212_500.0, 16) == .Some(30)
+    // Far too short a budget, or a picture already within 6 of the floor: nothing it could refine.
+    assert still_qp(keyframe, 5700, 20_000.0, 16) == .None
+    let sharp: Reference = Reference { qp: 20.0, bits_per_mb: 7.0 }
+    assert still_qp(sharp, 5700, 5_000_000.0, 16) == .None
+}
+
+test "a budget of nothing and a picture of no blocks refine nothing they cannot" {
+    assert still_qp(FIRST_REFERENCE, 0, 0.0, MIN_QP) == .None
+    assert still_qp(FIRST_REFERENCE, 0, -5.0, MIN_QP) == .None
+    assert still_qp(FIRST_REFERENCE, 0, 1.0e12, MIN_QP) == .Some(MIN_QP)
+    assert bits_per_mb(0.0, 0) == 0.0
+}

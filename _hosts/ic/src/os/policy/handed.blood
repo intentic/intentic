@@ -1,0 +1,117 @@
+/// THE DEVICES THE OWNER HANDS A SANDBOX ([[ic.os.devices]] says why each flag): game controllers, as the controllers'
+/// cgroup rule, no CAP_MKNOD and the folder the controller service fills mounted at /dev/input read-only, and with them
+/// /dev/ntsync for Wine; and hardware virtualization, as /dev/kvm with the group that owns it. Read when the line is
+/// built, so a grant reaches a sandbox at its next recreate, as the render nodes do. A privileged line already has every
+/// device and a Kata line can reach none, so neither gets anything; a line that adds CAP_MKNOD back, or turns off
+/// SELinux's labels for its container, could make or open a keyboard's file itself, so it gets no controllers. None of
+/// that touches /dev/ntsync, which opens nothing but sync objects of its own: it comes with the controllers grant wherever
+/// the machine has it, whether or not the controllers themselves can be handed out.
+namespace ic.os.policy.handed
+
+/// What the owner grants the sandbox a run line is for.
+@derive(Copy, Eq, Show)
+struct Wants {
+    controllers: bool = false
+    kvm: bool = false
+}
+
+/// What this machine offers for them: why controllers may not be handed out here, when they may not, and /dev/kvm's and
+/// /dev/ntsync's groups when there are those.
+@derive(Eq, Show)
+struct Machine {
+    no_controllers: Option<str> = .None
+    kvm: Option<u32> = .None
+    ntsync: Option<u32> = .None
+}
+
+/// Whether a capability as `--cap-add` names it is CAP_MKNOD (`MKNOD`, `cap_mknod`).
+fn is_mknod(capability: str) -> bool {
+    let named = capability.trim().ascii_upper_str()
+    named == "MKNOD" || named == "CAP_MKNOD"
+}
+
+/// The run line with the devices the owner grants, put in right after `run`, and a sentence pushed to `said` for each
+/// grant it could not carry.
+fn with_devices(argv: [str], wants: Wants, input: str, machine: Machine, mut said: Vec<str>) -> Vec<str> {
+    if !wants.controllers && !wants.kvm { return argv.to_vec() }
+    let given = ic.os.policy.line.options(argv)
+    if !ic.os.screen.shares_sockets(ic.os.policy.line.value_of(given, "runtime") ?? "") {
+        said.push(
+            "This sandbox runs in a microVM, which reaches neither this computer's game controllers nor its hardware virtualization.",
+        )
+        return argv.to_vec()
+    }
+    if ic.os.policy.line.read(argv).privileged {
+        said.push(
+            "This sandbox runs privileged (its own Docker), so it already reaches every device on this computer; its game controller and virtual machine grants add nothing.",
+        )
+        return argv.to_vec()
+    }
+    let flags: Vec<str> = []
+    if wants.controllers {
+        if refusal(given, machine) is .Some(why) {
+            said.push("This sandbox gets no game controllers: $why.")
+        } else {
+            flags.append_move([
+                "--device-cgroup-rule=${ic.os.devices.CGROUP_RULE}",
+                "--cap-drop=MKNOD",
+                "-v",
+                "$input:/dev/input:ro",
+            ])
+        }
+        if machine.ntsync is .Some(group) {
+            add_device(mut flags, "/dev/ntsync", group)
+        } else {
+            said.push("This sandbox gets no fast Windows synchronization: ${ic.os.devices.NO_NTSYNC}")
+        }
+    }
+    if wants.kvm {
+        if machine.kvm is .Some(group) {
+            add_device(mut flags, "/dev/kvm", group)
+        } else {
+            said.push("This sandbox gets no hardware virtualization: ${ic.os.devices.NO_KVM}")
+        }
+    }
+    ic.sandbox.labels.into_run(argv, flags)
+}
+
+/// Why this line may not be handed controllers.
+fn refusal(given: [ic.os.policy.line.Given], machine: Machine) -> Option<str> {
+    if machine.no_controllers is .Some(why) { return .Some(why.clone()) }
+    if given.any({ one => one.name == "cap-add" && is_mknod(one.value ?? "") }) {
+        return .Some("its run line adds the MKNOD capability back, with which it could make a keyboard's device file itself")
+    }
+    if given.any({ one => one.is("security-opt", "label=disable") || one.is("security-opt", "label:disable") }) {
+        return .Some(
+            "its run line turns off SELinux's labels for its container (label=disable), the guard that keeps it from the keyboard's device file",
+        )
+    }
+    .None
+}
+
+/// `--device` for `device`, and `--group-add` for the group owning it unless that is root's or already added.
+fn add_device(mut flags: Vec<str>, device: str, group: u32) {
+    flags.push("--device=$device")
+    let added = "--group-add=$group"
+    if group != 0 && !flags.contains(added) { flags.push(added) }
+}
+
+/// A sandbox's run line with the devices its owner grants it, read when the line is built. Either edition.
+pub fn mount(move argv: Vec<str>, paths: ic.os.Paths) -> Vec<str>
+    needs { ic.docker.Cli, ic.os.Once, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs }
+{
+    let .Some(slug) = ic.os.policy.line.slug(argv) else { return argv }
+    let grants = ic.os.devices.grants(paths)
+    let wants = Wants { controllers: grants.controllers.contains(slug), kvm: grants.kvm.contains(slug) }
+    if !wants.controllers && !wants.kvm { return argv }
+    let .Ok(input) = try ic.os.devices.input_directory(paths, slug) else { return argv }
+    let machine = Machine {
+        no_controllers: if wants.controllers { ic.os.devices.controllers_blocker_here(paths) } else { .None },
+        kvm: ic.os.devices.kvm_group(paths),
+        ntsync: ic.os.devices.ntsync_group(paths),
+    }
+    let said: Vec<str> = []
+    let run = with_devices(argv, wants, input, machine, mut said)
+    for sentence in said { ic.ui.Screen.warn(sentence) }
+    run
+}

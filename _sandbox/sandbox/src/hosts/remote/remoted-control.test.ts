@@ -1,7 +1,7 @@
 import { RemoteStartResultSchema } from "@intentic/sandbox-contract/schemas/device-remote";
 import { type RemotedAnswer, type RemotedAsk, RemotedRefused, remotedControl } from "./remoted-control.js";
 
-// remoted's control routes as its http.rs answers them, read into what the daemon and the contract hold.
+// remoted's control routes as its http.blood answers them, read into what the daemon and the contract hold.
 
 const answering =
     (answers: Readonly<Record<string, RemotedAnswer>>): RemotedAsk =>

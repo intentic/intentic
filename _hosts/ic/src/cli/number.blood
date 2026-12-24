@@ -1,0 +1,65 @@
+namespace ic.cli
+
+/// Why a text is not the number it should be.
+@derive(Eq, Show)
+priv struct NoNumber { why: str }
+
+priv const EMPTY: str = "cannot parse integer from empty string"
+priv const NOT_DIGITS: str = "invalid digit found in string"
+priv const TOO_LARGE: str = "number too large to fit in target type"
+priv const TOO_SMALL: str = "number too small to fit in target type"
+
+priv fn whole_signed(text: str) -> i64 fails { NoNumber } {
+    let negative = text.starts_with("-")
+    if !negative {
+        let n = whole_unsigned(text)?
+        if n > std.i64.MAX.to_u64() { fail NoNumber { why: TOO_LARGE } }
+        return n.to_i64()
+    }
+    let digits = text[1..].clone()
+    if !only_digits(digits) { fail NoNumber { why: NOT_DIGITS } }
+    std.num.parse_i64(text) ?? (fail NoNumber { why: TOO_SMALL })
+}
+
+priv fn whole_unsigned(text: str) -> u64 fails { NoNumber } {
+    if text.is_empty() { fail NoNumber { why: EMPTY } }
+    let digits = if text.starts_with("+") { text[1..].clone() } else { text.clone() }
+    if !only_digits(digits) { fail NoNumber { why: NOT_DIGITS } }
+    std.num.parse_u64(digits) ?? (fail NoNumber { why: TOO_LARGE })
+}
+
+priv fn only_digits(text: str) -> bool {
+    let bytes: [u8] = text
+    for b in bytes { if b < '0' || b > '9' { return false } }
+    !text.is_empty()
+}
+
+/// A decimal number: a sign, digits with one point among them, an exponent, or `inf` and `nan`.
+priv fn decimal(text: str) -> f64 fails { NoNumber } {
+    if text.is_empty() { fail NoNumber { why: "cannot parse float from empty string" } }
+    let refused = "invalid float literal"
+    let rest = if text.starts_with("+") || text.starts_with("-") { text[1..].clone() } else { text.clone() }
+    let sign: f64 = if text.starts_with("-") { -1.0 } else { 1.0 }
+    let word = rest.ascii_lower_str()
+    if word == "inf" || word == "infinity" { return sign * std.f64.INFINITY }
+    if word == "nan" { return std.f64.NAN }
+    let e = word.find("e") ?? word.len()
+    let mantissa = word[..e].clone()
+    let point = mantissa.find(".") ?? mantissa.len()
+    let whole = mantissa[..point].clone()
+    let part = if point < mantissa.len() { mantissa[point + 1..].clone() } else { "" }
+    let fine = (whole.is_empty() || only_digits(whole)) && (part.is_empty() || only_digits(part))
+    if !fine || (whole.is_empty() && part.is_empty()) { fail NoNumber { why: refused } }
+    let exponent = "0"
+    if e < word.len() {
+        exponent = word[e + 1..].clone()
+        let signed = exponent.starts_with("+") || exponent.starts_with("-")
+        let bare = if signed { exponent[1..].clone() } else { exponent.clone() }
+        if !only_digits(bare) { fail NoNumber { why: refused } }
+        if exponent.starts_with("+") { exponent = bare }
+    }
+    let lead = if whole.is_empty() { "0" } else { whole }
+    let tail = if part.is_empty() { "0" } else { part }
+    let size = std.num.parse_f64("$lead.${tail}e$exponent") ?? (fail NoNumber { why: refused })
+    sign * size
+}

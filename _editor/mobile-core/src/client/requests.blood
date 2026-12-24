@@ -1,0 +1,114 @@
+/// What the app asks for, each by its name.
+namespace mobile
+
+/// Answers `request`, the app's call `id`. Nothing is answered before the app has heard what was kept.
+fn handle(core: Core, id: i32, move request: mobile.bridge.Request) -> mobile.bridge.Outcome needs { Means } {
+    let _ = Shared.with(core.said) { said => said.wait_timeout(FIRST_WORDS) }
+    let errand = visit(core)
+    let outcome: mobile.bridge.Outcome = match (try handled(core, id, request, errand)) {
+        .Ok(outcome) => outcome
+        .Err(why) => failed(why)
+    }
+    errand.release()
+    outcome
+}
+
+/// How long a call waits for the boot to have said what was kept. The boot does it as it starts, before anything it waits for itself.
+priv const FIRST_WORDS: u64 = 5 * SECOND
+
+priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    match request {
+        .Ping { echo } => return .Pong { echo: echo.clone() }
+
+        .SendEmailCode { email } => core.platform().send_email_code(email, errand)?
+        .SignInWithEmailCode { email, code } => signed_in(core, core.platform().sign_in_email(email, code, errand)?, errand)
+        .SignInWithGoogle { id_token } => {
+            let who = core.platform().sign_in_google(id_token, errand)?
+            // The same token opens the sandboxes this account bound with Google, for its hour.
+            keep(core, VIA_GOOGLE, "1")
+            let _ = keep_google(core, id_token, who.email)
+            signed_in(core, who, errand)
+        }
+        // An answer that came after the open sandbox stopped waiting (Google's chooser waits on the person) opens it again, now with the token.
+        .GoogleToken { id_token } => if google_answered(core, id_token) { visible(core, true, errand) }
+        .RedeemHandoff { handoff, verifier } => signed_in(core, core.platform().redeem(handoff, verifier, errand)?, errand)
+        .SignOut => sign_out(core, errand)
+
+        .RefreshSandboxes => refresh_sandboxes(core, errand)?
+        .OpenSandbox { sandbox } => open(core, sandbox, errand)
+        .DeletedSandboxes => return deleted_sandboxes(core, errand)?
+        .WatchSandboxes { on } => watch_others(core, on)
+        .Visible { visible: on } => visible(core, on, errand)
+
+        .OpenConversation { agent } => open_conversation(core, agent, id)
+        .CloseConversation { agent } => close_conversation(core, agent, id)
+        .OlderRows { agent } => older_rows(core, agent, errand)?
+        .Send { agent, text, attachments, fork_of, options } => return send(core, agent, text, attachments, options, fork_of, errand)?
+        .Steer { agent, text, attachments, mentions } => return steer(core, agent, text, attachments, mentions, errand)?
+        .Stop { agent } => return stop(core, agent, errand)?
+        .Answer { answer: said, sandbox } => return answer(core, said, sandbox, errand)?
+        .PendingAsks { sandbox, agent } => return pending_asks(core, sandbox, agent, errand)?
+
+        .Archive { agents } => return archive(core, agents, errand)?
+        .Restore { agents } => return restore(core, agents, errand)?
+        .Rename { agent, title } => return rename(core, agent, title, errand)?
+        .Land { agent, sandbox } => return land(core, agent, sandbox, errand)?
+        .React { agent, emoji, on } => return react(core, agent, emoji, on, errand)?
+        .AutoApprove { agents, on } => return auto_approve(core, agents, on, errand)?
+        .StopFamily { agent } => return stop_family(core, agent, errand)?
+        .StopWatching { agent } => return stop_watching(core, agent, errand)?
+        .SearchAgents { query, match_case } => return search_agents(core, query, match_case, errand)?
+        .ArchivedAgents => return archived_agents(core, errand)?
+        .Leave { leaving } => return leave(core, leaving, errand)?
+
+        .RegisterPush { token } => register_push(core, token, errand)?
+        .Notification { sandbox, tag } => return notification(core, sandbox, tag, errand)?
+        .NotifyCard { sandbox, agent } => return notify_card(core, sandbox, agent, errand)?
+        .NotifyMessage { sandbox, agent, text } => return notify_message(core, sandbox, agent, text, errand)?
+        .WebSession { sandbox } => return web_session(core, sandbox, errand)?
+        .PasskeyOptions { sandbox, register } => return passkey_options(core, sandbox, register, errand)?
+        .PasskeyResponse { sandbox, register, json } => passkey_response(core, sandbox, register, json, errand)?
+
+        .Models => return models(core, errand)?
+        .Runners => return runners(core, errand)?
+        .Roles => return roles(core, errand)?
+        .Branches => return branches(core, errand)?
+        .FindFiles { query } => return find_files(core, query, errand)?
+        .Commands { provider } => return commands(core, provider, errand)?
+        .Upload { file, name } => return upload(core, file, name, errand)?
+        .KeepDraft { agent, was, words } => keep_draft(core, agent, was, words, errand)
+        .Draft { agent } => return draft(core, agent)
+        .Seal => return seal(core, errand)?
+
+        .SessionFacts { agent } => return .SessionFacts { facts: session_facts(core, agent, errand) }
+        .SessionDefaults => return session_defaults(core, errand)
+        .SetAutoLand { agent, auto_land } => set_auto_land(core, agent, auto_land, errand)?
+        .SetProceed { agent, proceed } => set_proceed(core, agent, proceed, errand)?
+        .Notify { agent, level } => set_notify(core, agent, level, errand)?
+        .Discard { agent } => discard(core, agent, errand)?
+        .StopJob { agent, job } => stop_job(core, agent, job, errand)?
+        .Continue { agent } => carry_on(core, agent, errand)?
+        .Asks { agent } => return .Asks { asks: asks_open(core, agent) ?? [] }
+        .MessageActions { agent, index } => return .MessageActions { actions: message_actions(core, agent, index) }
+        .Rewind { agent, message_id } => rewind(core, agent, message_id, errand)?
+        .ReportMessage { reason, text } => report_message(core, reason, text, errand)?
+
+        .Fold { agent, index, part } => fold(core, agent, index, part)
+        .RowSettings { locale, show_steps, utc_offset_minutes } =>
+            settle(core, mobile.conversation.Settings { steps: show_steps, clock_offset: utc_offset_minutes, locale: mobile.words.Locale.of(locale) })
+        .OpenSpecimen { agent, json } => {
+            let rows = jsonx.decode<Vec<mobile.wire.TranscriptRow>>(json) catch { jsonx.Bad { .. } => return refused("the specimen does not read") }
+            show(core, agent, rows)
+        }
+        .OpenFixture { agent, json, rows, stream_ms, stream_delay_ms } => {
+            let (rows, spec) = mobile.conversation.fixture.inflate(json, rows.to_u64()) catch { jsonx.Bad { .. } => return refused("the fixture does not read") }
+            show(core, agent, rows)
+            if stream_ms > 0 {
+                let turn = Turn { spec, stream_ms: stream_ms.to_u64(), delay_ms: stream_delay_ms.to_u64() }
+                Tasks.start(core, .Stream { agent: agent.clone(), turn })
+            }
+        }
+        .FixtureAsks { agent } => fixture_asks(core, agent)
+    }
+    .Done
+}

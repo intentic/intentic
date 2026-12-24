@@ -86,22 +86,25 @@ const moveSelfAside = async (): Promise<string | undefined> => {
     }
 };
 
-// Started hidden and detached, so it outlives this process and holds none of its pipes (a caller reading this run's
-// output, `ic uninstall`, sees it end); the script travels base64-encoded, past every quoting rule on the way. Answers
-// why it could not start, or undefined once it has.
+// The cleanup's script, handed over in the environment: a command line through cmd ends at 8191 characters.
+const AFTER_EXIT = "INTENTIC_AFTER_EXIT";
+
+// Started through `cmd /c start` and holding none of this process's pipes (a caller reading this run's output, `ic
+// uninstall`, sees it end). A PowerShell this process starts itself ends with it, detached or not, before it deletes
+// anything: every purge left its 90 MB program in %TEMP% (2026-12-24). One that a child of ours started lives on, so
+// this answers only once that child is done: why it could not start, or undefined once it has.
 const scheduleAfterExit = async (paths: readonly string[], emptyDirs: readonly string[]): Promise<string | undefined> => {
-    const encoded = Buffer.from(windowsCleanupScript(process.pid, paths, emptyDirs), "utf16le").toString("base64");
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded], {
-        detached: true,
+    const start = `start "" /b powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command Invoke-Expression $env:${AFTER_EXIT}`;
+    const child = spawn("cmd.exe", ["/d", "/c", start], {
+        env: { ...process.env, [AFTER_EXIT]: windowsCleanupScript(process.pid, paths, emptyDirs) },
         stdio: "ignore",
         windowsHide: true,
+        windowsVerbatimArguments: true,
     });
-    const started = await new Promise<string | undefined>((resolve) => {
-        child.once("spawn", () => resolve(undefined));
+    return await new Promise<string | undefined>((resolve) => {
+        child.once("exit", (code) => resolve(code === 0 ? undefined : `cmd.exe answered ${String(code)}`));
         child.once("error", (error) => resolve(errorMessage(error)));
     });
-    child.unref();
-    return started;
 };
 
 /** Sweeps both folders; `holdBin` keeps the binaries a step that did not finish still needs (Passwords' protected service, which only the keyring's own program removes). */

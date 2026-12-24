@@ -4,7 +4,7 @@
 // - interval: a repeating timer: `setInterval(`, a call of the editor's `usePoll`/`usePollWhile` or of VueUse's
 //   interval helpers, Rust's `tokio::time::interval(`.
 // - sleep-loop: a loop whose own body waits on a timer before it looks again: `await sleep(`/`delay(`/`wait(<ms>)`, a
-//   `new Promise((r) => setTimeout(r, …))`, timers/promises' `setTimeout`, Rust's `sleep(`, a shell `sleep` inside a
+//   `new Promise((r) => setTimeout(r, …))`, timers/promises' `setTimeout`, Rust's and Blood's `sleep(`, a shell `sleep` inside a
 //   `while`/`until`/`for` loop. Anchored to the loop's line, once per loop.
 // - rearming-timeout: a named function that hands itself to `setTimeout` (`setTimeout(tick, …)`,
 //   `setTimeout(() => this.poll(), …)`), which is setInterval spelled by hand.
@@ -26,8 +26,8 @@
 //
 // Read line by line with braces counted, as lib/timing-hazards.mjs reads a test, so a wait is placed in the loop or
 // function around it. A JS file is read with its comments and literals blanked first (lib/code-mask.mjs), which keeps a
-// page script embedded in a template, or a doc comment quoting `setInterval`, from reading as code; a Rust file through
-// lib/rust-mask.mjs; a shell file line by line with timing-hazards' codeOf, here-documents skipped.
+// page script embedded in a template, or a doc comment quoting `setInterval`, from reading as code; a Rust or Blood file
+// through lib/rust-mask.mjs (they write comments and literals alike); a shell file line by line with timing-hazards' codeOf, here-documents skipped.
 import { codeOf as maskedJs } from "./code-mask.mjs";
 import { maskedRust } from "./rust-mask.mjs";
 import { codeOf } from "./timing-hazards.mjs";
@@ -54,8 +54,8 @@ const PRODUCT_AREAS = ["_sandbox", "_editor", "_hosts", "_devices", "_shared", "
 // the daemon's public files are product.
 const NOT_PRODUCT = [
     /\.(?:test|spec|testing|bench|stories|story|fixture)\.[^/]+$/u,
-    /(?:^|\/)(?:tests?|[\w-]+_tests?)\.rs$/u,
-    /(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|testing|fixtures?|mocks?|[\w-]*bench(?:es)?|examples?|stories|\.storybook)\//u,
+    /(?:^|\/)(?:tests?|[\w-]+_tests?)\.(?:rs|blood)$/u,
+    /(?:^|\/)(?:tests?|__tests__|__mocks__|e2e|testing|fixtures?|mocks?|[\w-]*bench(?:es)?|cast-win-programs|examples?|stories|\.storybook)\//u,
     /(?:^|\/)e2e[-.][^/]*$/u,
     /(?:^|\/)(?:node_modules|dist|target|\.turbo|\.cache|generated|vendor)\//u,
     /^(?:[^/]+\/)*refs\//u,
@@ -81,16 +81,19 @@ const shellNamed = (path) => SHELL_SOURCE.test(path) || extensionless(path);
 export const isProductPath = (path) =>
     PRODUCT_AREAS.some((area) => path.startsWith(`${area}/`)) && !NOT_PRODUCT.some((pattern) => pattern.test(path)) && (!shellNamed(path) || SHIPPED_SHELL.test(path));
 
-/** Whether the name alone may hold a language this reads: a JS, Rust or shell source, or an extensionless script. */
-export const mayHoldSource = (path) => JS_SOURCE.test(path) || path.endsWith(".rs") || shellNamed(path);
+/** Whether the name alone may hold a language this reads: a JS, Rust, Blood or shell source, or an extensionless script. */
+export const mayHoldSource = (path) => JS_SOURCE.test(path) || path.endsWith(".rs") || path.endsWith(".blood") || shellNamed(path);
 
-/** The language of one file, `"js"`, `"rust"` or `"shell"`, or undefined for any other. */
+/** The language of one file, `"js"`, `"rust"`, `"blood"` or `"shell"`, or undefined for any other. */
 export const languageOf = (path, text) => {
     if (JS_SOURCE.test(path)) {
         return "js";
     }
     if (path.endsWith(".rs")) {
         return "rust";
+    }
+    if (path.endsWith(".blood")) {
+        return "blood";
     }
     return SHELL_SOURCE.test(path) || (extensionless(path) && SHELL_SHEBANG.test(text)) ? "shell" : undefined;
 };
@@ -315,6 +318,47 @@ const rustFindings = (text, add) => {
     });
 };
 
+/* BLOOD. */
+
+// Every sleep is called on what grants it (`std.sys.Clock.sleep(`, `std.time.sleep(`, a test clock's `Kernel.sleep(`); a
+// local function of the name is not one.
+const BLOOD_SLEEP = /\b(?:Clock|time|Kernel)\.sleep\s*\(/u;
+const BLOOD_LOOP = /\bloop\s*\{|\bwhile\b[^{]*\{|\bfor\b[^{]*\bin\b[^{]*\{/u;
+// `while (try answers.recv()) is .Ok(answer)` waits on what it is told, as `while netd.wait.left(until) > 0` does not.
+const BLOOD_EVENT_LOOP = /\bwhile\b[^{]*\.(?:recv|accept|read_line)\w*\(/u;
+const BLOOD_COLLECTION_LOOP = /\bfor\b(?:(?!\.\.)[^{])*\{/u;
+// A function, or a closure's block (`{ job => …`, `{ mut _ => …`): its body runs elsewhere or later.
+const BLOOD_FUNCTION = /\bfn\s+[\w.]+|\{\s*(?:(?:mut|move)\s+)?(?:\w+|\([\w\s,]*\))\s*=>/u;
+
+const bloodFrameOf = (code, at) => {
+    if (BLOOD_EVENT_LOOP.test(code)) {
+        return { kind: "event-loop", at };
+    }
+    if (BLOOD_LOOP.test(code)) {
+        return { kind: BLOOD_COLLECTION_LOOP.test(code) ? "block" : "loop", at };
+    }
+    return { kind: BLOOD_FUNCTION.test(code) ? "function" : "block", at };
+};
+
+const bloodFindings = (text, add) => {
+    if (!text.includes("sleep")) {
+        return;
+    }
+    const stack = [];
+    maskedRust(text)
+        .split("\n")
+        .forEach((code, at) => {
+            if (BLOOD_SLEEP.test(code)) {
+                const here = bloodFrameOf(code, at).kind === "loop";
+                const loop = here ? { at } : loopAround(stack);
+                if (loop !== undefined) {
+                    add("sleep-loop", loop.at);
+                }
+            }
+            countBraces(stack, code, bloodFrameOf(code, at));
+        });
+};
+
 /* SHELL. */
 
 // A word at a command's position: the line's start, or after `;`, `&`, `|`, `(`, `{`, `!`, `then`, `do` or `else`.
@@ -368,7 +412,7 @@ export const pollingIn = (path, text) => {
     const lines = text.split("\n");
     const found = new Map();
     const add = (rule, at) => found.set(`${rule}@${at}`, { rule, line: at + 1, text: (lines[at] ?? "").trim().slice(0, 160) });
-    const read = { js: () => jsFindings(path, text, add), rust: () => rustFindings(text, add), shell: () => shellFindings(text, add) }[languageOf(path, text)];
+    const read = { js: () => jsFindings(path, text, add), rust: () => rustFindings(text, add), blood: () => bloodFindings(text, add), shell: () => shellFindings(text, add) }[languageOf(path, text)];
     read?.();
     return [...found.values()].toSorted((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
 };

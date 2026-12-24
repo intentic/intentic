@@ -1,0 +1,45 @@
+namespace remoted.audio
+
+/// Turns the moment each 20 ms frame finished arriving into the moment its first sample was captured, steadily. A frame
+/// read late (sound the source had buffered, read in a burst after a stall in reading) is placed where the timeline says it
+/// belongs, not where the read returned. The timeline is set again from the clock only when a frame could not have been held
+/// that long (later than the source's backlog plus [[LATE]]: the source dropped its oldest sound, and that much is reported
+/// lost), or when it is earlier than [[EARLY]] ahead of the timeline (sound cannot arrive before it was captured, so the
+/// timeline ran fast).
+pub struct Stamper {
+    /// How much sound the source holds while nobody reads it.
+    backlog: u64
+    priv next: Option<u64> = Option.None
+}
+
+pub fn Stamper.new(backlog: u64) -> Stamper { Stamper { backlog } }
+
+/// A frame's capture time, and how much sound the source dropped just before it (zero but after a stall longer than its
+/// backlog).
+@derive(Copy, Eq, Show)
+pub struct Stamp { pub at: u64, pub lost: u64 = 0 }
+
+priv const LATE: u64 = 60_000_000
+priv const EARLY: u64 = 10_000_000
+
+/// The capture time of a frame of `frame` nanoseconds whose last sample arrived at `arrived`.
+pub fn Stamper.stamp(mut s: Stamper, arrived: u64, frame: u64) -> Stamp {
+    let measured: u64 = arrived.saturating_sub(frame)
+    let expected: u64 = s.next ?? measured
+    let stamp: Stamp = if expected > measured.saturating_add(EARLY) {
+        // Ahead of the clock: the timeline ran fast.
+        Stamp { at: measured }
+    } else if measured > expected.saturating_add(s.backlog).saturating_add(LATE) {
+        // Later than the source could have held it: it dropped its oldest, and what it hands over now is the newest it kept,
+        // which began a backlog before this frame ended.
+        let at: u64 = measured - s.backlog
+        Stamp { at, lost: at - expected }
+    } else {
+        Stamp { at: expected }
+    }
+    s.next = .Some(stamp.at.saturating_add(frame))
+    stamp
+}
+
+/// The source closed (a pause, a reopen): the next frame starts a timeline of its own.
+pub fn Stamper.reset(mut s: Stamper) { s.next = .None }

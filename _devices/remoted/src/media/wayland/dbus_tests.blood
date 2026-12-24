@@ -1,0 +1,83 @@
+namespace remoted.media.wayland.dbus
+
+/// The call that asks the bus for a name, as its own library sends it.
+fn hello() -> Message {
+    Message {
+        kind: CALL, serial: 1, path: "/org/freedesktop/DBus", interface: "org.freedesktop.DBus", member: "Hello", to: "org.freedesktop.DBus",
+    }
+}
+
+fn everything() -> Message {
+    Message {
+        kind: SIGNAL, serial: 7, path: "/a/b", interface: "x.Y", member: "Z", from: ":1.9", fds: 2,
+        body: [
+            .Byte(9), .Bool(true), .I16(-2), .U16(65535), .I32(-3), .U32(4), .I64(-5), .U64(6), .F64(1.5), .Str("ą"), .Path("/x"), .Signature("a{sv}"),
+            .Fd(1), .Array { of: "(ii)", items: [.Struct([.I32(1), .I32(2)])] }, .Array { of: "t", items: [] },
+            options([("size", .Struct([.I32(10), .I32(20)])), ("name", .Str("n")), ("deep", options([("in", .U32(1))]))]),
+        ],
+    }
+}
+
+fn read_back(m: Message) -> Message fails { Malformed } { parse(m.bytes())? }
+
+test "a message is written as the specification lays it out" {
+    let bytes: Vec<u8> = hello().bytes().into_vec()
+    assert bytes.len() == 128
+    // Its fields are 109 bytes long, the last three of the 128 bring the message to a multiple of 8.
+    assert bytes[0..16] == ['l', 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 109, 0, 0, 0]
+    assert bytes[16..24] == [1, 1, 'o', 0, 21, 0, 0, 0]
+    assert length_of(bytes)? == 128
+}
+
+fn under(v: Value, name: str) -> Value { v.at(name) ?? .Byte(0) }
+
+test "every type reads back as it was written" {
+    let m: Message = everything()
+    let back: Message = read_back(m)?
+    assert back.body == m.body
+    assert back.kind == SIGNAL && back.serial == 7 && back.path == "/a/b" && back.interface == "x.Y" && back.member == "Z"
+    assert back.from == ":1.9" && back.fds == 2
+    let last: Value = back.body[back.body.len() - 1].clone()
+    assert under(last, "size").pair() == .Some((10, 20))
+    assert under(last, "name").text() == .Some("n")
+    assert under(last, "deep").at("in") == .Some(.U32(1))
+    assert last.at("nothing") is .None
+}
+
+test "whatever a peer on the bus sends for a message is read without a fault" {
+    let good: Vec<u8> = everything().bytes().into_vec()
+    let refused: u64 = 0
+    for at in 0..good.len() {
+        for by in [0u8, 1, 2, 0x10, 0x7f, 0x80, 0xff] {
+            let bad: Vec<u8> = good.clone()
+            if by == 0 { bad.truncate(at) } else { bad[at] = bad[at] ^ by }
+            if (try parse(bad)).is_err() { refused += 1 }
+        }
+    }
+    assert refused > good.len()
+}
+
+test "a length longer than the message ends it" {
+    let good: Vec<u8> = Message { kind: REPLY, reply_to: 3, body: [.Str("abcd")] }.bytes().into_vec()
+    let at: u64 = good.len() - 9
+    assert good[at] == 4
+    for n in [5u8, 0x80, 0xff] {
+        let bad: Vec<u8> = good.clone()
+        bad[at] = n
+        assert (try parse(bad)).is_err()
+        bad[at + 3] = 0xff
+        assert (try parse(bad)).is_err()
+    }
+}
+
+/// `n` variants in one another around a number.
+fn nested(n: u64) -> Value {
+    let v: Value = .U32(1)
+    for _ in 0..n { v = .Variant([v.clone()]) }
+    v
+}
+
+test "values nested too deep are refused" {
+    assert (try read_back(Message { kind: SIGNAL, body: [nested(20)] })).is_ok()
+    assert (try read_back(Message { kind: SIGNAL, body: [nested(200)] })).is_err()
+}

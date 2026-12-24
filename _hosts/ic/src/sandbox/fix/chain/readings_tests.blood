@@ -1,0 +1,432 @@
+namespace ic.sandbox.fix.chain
+
+const NOW: u64 = 1_790_769_600_000
+const GIB: u64 = 1024 * 1024 * 1024
+const SLUG: str = "sandbox-0123456789ab"
+
+priv fn running_box() -> Inspected { Inspected { status: "running", started_ms: .Some(NOW - 3_600_000) } }
+
+priv fn facts(container: Container) -> ChainFacts {
+    ChainFacts {
+        slug: SLUG,
+        env: Env {
+            token: .Some("t"),
+            public_url: .Some("https://sandbox-0123456789ab.intentic.app"),
+            grant: .Some("g"),
+            ingress: .Some("https://edge.intentic.dev"),
+        },
+        container: container.clone(),
+        now_ms: NOW,
+    }
+}
+
+priv fn present(state: Inspected) -> ChainFacts { facts(.Present { state: state.clone() }) }
+
+priv fn stopped() -> ChainFacts { present(Inspected { status: "exited", exit_code: 137, ..running_box() }) }
+
+priv fn answering(health: str) -> ChainFacts {
+    ChainFacts { health: .Answered { document: ic.fake.json(health) }, ..present(running_box()) }
+}
+
+priv fn updated() -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord { previous: .Some("ghcr.io/intentic/sandbox:1.2.3") }
+}
+
+priv fn on_probation() -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord {
+        swap: .Some(ic.record.Swap {
+            phase: .Probation, at: NOW - 60_000, verb: "update", until: .Some(NOW + 60_000),
+        }),
+    }
+}
+
+priv fn says(check: ic.sandbox.fix.model.Check, words: str) -> bool { (check.problem ?? "").contains(words) }
+
+priv fn tells(check: ic.sandbox.fix.model.Check, words: str) -> bool { (check.remedy ?? "").contains(words) }
+
+test "inspect output parses and dockers zero time is no time" {
+    let parsed = Inspected.parse("exited|false|4|true|137|0001-01-01T00:00:00Z|8589934592").get()?
+    assert parsed == Inspected { status: "exited", restarts: 4, oom: true, exit_code: 137, memory: 8 * GIB }
+    assert Inspected.parse("running|false") is .None
+}
+
+test "the restart policy and the last stop are read and an older reading lacks them" {
+    let parsed = Inspected.parse(
+        "exited|false|0|false|143|2026-10-05T20:00:00Z|0|unless-stopped|2026-10-05T22:45:30.5Z",
+    ).get()?
+    assert parsed.restart_policy == "unless-stopped"
+    assert parsed.finished_ms == .Some(1_791_240_330_500)
+    let older = Inspected.parse("exited|false|0|false|0|0001-01-01T00:00:00Z|0").get()?
+    assert older.restart_policy == ""
+    assert older.finished_ms is .None
+}
+
+test "a stopped sandbox is started unasked unless its owner stopped it" {
+    let check = container(stopped(), true, [])
+    assert check.repair() == .Some(.Start)
+    assert check.who() == .Some(.Auto)
+    assert check.remedy == .Some("start it: ic sandbox start $SLUG")
+    assert says(check, "exit code 137")
+    let held = ChainFacts { record: ic.record.ChannelRecord { held: true }, ..stopped() }
+    let asked = container(held, true, [])
+    assert asked.repair() == .Some(.StartHeld)
+    assert asked.who() == .Some(.Consent)
+    assert says(asked, "stopped on purpose")
+    // Asked and tried once, it is the person's.
+    assert container(held, true, [.StartHeld]).who() == .Some(.You)
+}
+
+test "a start that did not hold after an update offers the way back" {
+    let check = container(ChainFacts { record: updated(), ..stopped() }, true, [.Start])
+    assert check.repair() == .Some(.Rollback)
+    let never_updated = container(stopped(), true, [.Start])
+    assert never_updated.who() == .Some(.You)
+    assert tells(never_updated, "ic sandbox logs")
+}
+
+test "a crash loop after an oom kill asks for memory first" {
+    let looping = ChainFacts {
+        engine_memory: .Some(32 * GIB),
+        ..present(Inspected { restarts: 5, oom: true, memory: 8 * GIB, ..running_box() })
+    }
+    let check = container(looping, true, [])
+    assert check.repair() == .Some(.RaiseMemory { gib: 12 })
+    assert says(check, "5 restarts") && says(check, "memory")
+    // A probation on record is the watch's to judge first.
+    assert container(ChainFacts { record: on_probation(), ..looping.clone() }, true, []).repair() == .Some(.Watch)
+}
+
+test "memory is raised by half within what the engine has" {
+    assert raised_memory(8 * GIB, .Some(32 * GIB)) == .Some(12)
+    // At least two more.
+    assert raised_memory(2 * GIB, .Some(32 * GIB)) == .Some(4)
+    // A GiB is left for the rest.
+    assert raised_memory(8 * GIB, .Some(10 * GIB)) == .Some(9)
+    // No room to raise into.
+    assert raised_memory(8 * GIB, .Some(9 * GIB)) is .None
+    // No cap: the engine itself ran out.
+    assert raised_memory(0, .Some(32 * GIB)) is .None
+    // A cap docker never enforced counts nothing past the end of a number.
+    assert raised_memory(0xffff_ffff_ffff_ffff, .Some(32 * GIB)) is .None
+}
+
+test "a missing container is the setup commands and a parked one is put back" {
+    let missing = container(facts(.Missing { parked: false }), true, [])
+    assert missing.who() == .Some(.You)
+    assert tells(missing, "setup command")
+    assert container(facts(.Missing { parked: true }), true, []).repair() == .Some(.Watch)
+    assert container(facts(.Missing { parked: true }), true, [.Watch]).who() == .Some(.You)
+    assert container(stopped(), false, []).state is .Skip
+}
+
+test "a container docker says nothing about is a failure and never an absence" {
+    let unknown = container(facts(.Unknown), true, [])
+    assert unknown.failed() && unknown.who() == .Some(.You)
+    assert (unknown.problem ?? "").contains("did not answer") && tells(unknown, "check Docker itself")
+}
+
+test "a silent daemon is restarted unless it is still starting or a swap owns it" {
+    let silent = ChainFacts { health: .Silent, ..present(running_box()) }
+    assert daemon(silent, []).repair() == .Some(.Restart)
+    let young = ChainFacts {
+        health: .Silent, ..present(Inspected { started_ms: .Some(NOW - 30_000), ..running_box() })
+    }
+    assert daemon(young, []).state is .Warn
+    let failed = daemon(ChainFacts { boot_failure: .Some("state conversion 12 threw"), ..silent.clone() }, [])
+    assert says(failed, "could not start: state conversion 12 threw")
+    assert failed.who() == .Some(.You)
+}
+
+test "a daemon netd keeps restarting goes back rather than restarting the container" {
+    // netd's answer from inside a container Docker counts no restart of.
+    let looping = "netd restarted it 3 times in the last ten minutes, and it is down again; it last died on Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ssh2'"
+    let crashing = ChainFacts { health: .Silent, crashing: .Some("$looping"), ..present(running_box()) }
+    let check = daemon(crashing, [])
+    assert check.repair() != .Some(.Restart)
+    assert check.who() == .Some(.You)
+    assert check.problem == .Some("the daemon keeps crashing: $looping.")
+    assert tells(check, "ic sandbox logs")
+    // After an update, the version before it.
+    assert daemon(ChainFacts { record: updated(), ..crashing.clone() }, []).repair() == .Some(.Rollback)
+    // Three restarts within the container's first minute are a loop, not a start still under way.
+    let young = ChainFacts {
+        container: .Present { state: Inspected { started_ms: .Some(NOW - 30_000), ..running_box() } }, ..crashing.clone()
+    }
+    assert daemon(young, []).state is .Fail
+    // A probation on record is the watch's to judge, as for any daemon that does not answer.
+    assert daemon(ChainFacts { record: on_probation(), ..crashing.clone() }, []).repair() == .Some(.Watch)
+}
+
+test "a failed conversion offers the rollback and a warming daemon names its step" {
+    let failed = ChainFacts {
+        record: updated(), ..answering(r#"{"boot":{"ready":true},"state":{"journal":"failed"}}"#)
+    }
+    let check = daemon(failed, [])
+    assert check.repair() == .Some(.Rollback)
+    assert check.remedy
+        == .Some("if this began with an update, go back to the version before it: ic sandbox rollback $SLUG")
+    let warming = daemon(
+        answering(r#"{"boot":{"ready":false,"steps":[{"state":"running","label":"index the workspace"}]}}"#), [],
+    )
+    assert warming.state is .Warn
+    assert says(warming, "index the workspace")
+}
+
+test "a registration that gave up is restarted and one still trying is left to the network" {
+    let gave_up = answering(
+        r#"{"announce":{"state":"unreachable","detail":"the platform could not be reached","retrying":false}}"#,
+    )
+    let check = registration(gave_up, [])
+    assert check.repair() == .Some(.Restart)
+    assert check.remedy == .Some("restart it to retry: ic sandbox restart $SLUG")
+    assert registration(gave_up, [.Restart]).who() == .Some(.You)
+    let trying = answering(r#"{"announce":{"state":"unreachable","detail":"x","retrying":true}}"#)
+    assert registration(trying, []).who() == .Some(.You)
+    assert registration(answering(r#"{"announce":{"state":"registered"}}"#), []).state is .Ok
+    assert registration(answering(r#"{"ready":true}"#), []).state is .Skip
+}
+
+priv fn edge(status: u16, verdict: Option<str>) -> ChainFacts {
+    ChainFacts { public: .Answered { status, edge: verdict.clone() }, ..answering(r#"{"ready":true}"#) }
+}
+
+test "the edges verdict decides the tunnels fix" {
+    assert tunnel(edge(200, .None), []).state is .Ok
+    // An hour up and no tunnel: restart.
+    assert tunnel(edge(502, .Some("no-tunnel")), []).repair() == .Some(.Restart)
+    let unknown = tunnel(edge(502, .Some("unknown-sandbox")), [])
+    assert unknown.who() == .Some(.You)
+    assert says(unknown, "no longer knows")
+    let ungranted = edge(502, .Some("no-tunnel"))
+    ungranted.env.grant = .None
+    let check = tunnel(ungranted, [])
+    assert says(check, "carries no SANDBOX_GRANT")
+    assert check.who() == .Some(.You)
+    // A daemon that only just started gets its minute to dial.
+    let young = ChainFacts {
+        container: .Present { state: Inspected { started_ms: .Some(NOW - 20_000), ..running_box() } }, ..edge(530, .None)
+    }
+    assert tunnel(young, []).who() == .Some(.You)
+}
+
+test "a restart that would cut running turns waits for a yes" {
+    let idle = ChainFacts { live_turns: .Some(0), ..edge(502, .Some("no-tunnel")) }
+    // Nothing runs: unasked.
+    assert tunnel(idle, []).repair() == .Some(.Restart)
+    let one = tunnel(ChainFacts { live_turns: .Some(1), ..idle.clone() }, [])
+    assert one.repair() == .Some(.RestartBusy)
+    assert one.who() == .Some(.Consent)
+    assert tells(one, "1 agent turn is running here, and a restart cuts it")
+    let three = ChainFacts { live_turns: .Some(3), ..idle.clone() }
+    assert tells(tunnel(three, []), "3 agent turns are running here")
+    // Restarted already this run, either way: not again.
+    assert tunnel(three, [.RestartBusy]).who() == .Some(.You)
+    let gave_up = ChainFacts {
+        live_turns: .Some(2), ..answering(r#"{"announce":{"state":"unreachable","detail":"x","retrying":false}}"#)
+    }
+    assert registration(gave_up, []).repair() == .Some(.RestartBusy)
+    assert registration(gave_up, [.RestartBusy]).who() == .Some(.You)
+}
+
+test "only a reading that would restart gets a second look" {
+    let silent = ChainFacts { health: .Silent, ..present(running_box()) }
+    assert health_worth_a_second_look(silent)
+    // Still starting: no restart to confirm.
+    let young = ChainFacts {
+        container: .Present { state: Inspected { started_ms: .Some(NOW - 30_000), ..running_box() } }, ..silent.clone()
+    }
+    assert !health_worth_a_second_look(young)
+    assert !health_worth_a_second_look(answering(r#"{"ready":true}"#))
+    assert public_worth_a_second_look(.Answered { status: 502, edge: .Some("no-tunnel") })
+    assert public_worth_a_second_look(.Answered { status: 530, edge: .None })
+    assert !public_worth_a_second_look(.Answered { status: 200, edge: .None })
+    assert !public_worth_a_second_look(.Answered { status: 502, edge: .Some("unknown-sandbox") })
+    assert !public_worth_a_second_look(.Answered { status: 502, edge: .Some("dropped") })
+    assert !public_worth_a_second_look(.Unreachable { why: "timeout" })
+}
+
+test "a container a person stopped outside ic waits for a yes" {
+    let by_hand = Inspected { status: "exited", exit_code: 143, restart_policy: "unless-stopped", ..running_box() }
+    assert stop_worth_asking(by_hand)
+    assert stopped_by_person(by_hand, true)
+    // A stop the engine's log does not hold is not proven.
+    assert !stopped_by_person(by_hand, false)
+    assert !stop_worth_asking(Inspected { exit_code: 137, ..by_hand.clone() })
+    assert !stop_worth_asking(Inspected { restart_policy: "no", ..by_hand.clone() })
+    assert !stop_worth_asking(Inspected { restarting: true, ..by_hand.clone() })
+    assert !stop_worth_asking(Inspected { status: "running", ..by_hand.clone() })
+    assert stop_in_events("kill\ndie\nstop\n")
+    assert stop_in_events("kill\n")
+    assert !stop_in_events("die\nstart\n")
+    assert !stop_in_events("")
+    let check = container(
+        ChainFacts { stopped_outside: true, ..present(Inspected { exit_code: 0, ..by_hand.clone() }) }, true, [],
+    )
+    assert check.repair() == .Some(.StartHeld)
+    assert check.who() == .Some(.Consent)
+    assert says(check, "stopped outside intentic")
+}
+
+priv fn slept(exit_code: i64) -> ChainFacts {
+    ChainFacts {
+        record: ic.record.ChannelRecord { asleep: true },
+        ..present(Inspected { status: "exited", exit_code, restart_policy: "unless-stopped", ..running_box() })
+    }
+}
+
+test "a sandbox put to sleep is well and the links that need it running are skipped" {
+    let asleep_box = slept(143)
+    assert asleep(asleep_box)
+    let own = container(asleep_box, true, [])
+    assert own.state is .Ok
+    // Nothing to start: a wake starts it.
+    assert own.repair() is .None
+    assert own.note == .Some(ASLEEP)
+    let checks = [own, daemon(asleep_box, []), registration(asleep_box, []), tunnel(asleep_box, [])]
+    for check in checks[1..] {
+        assert check.state is .Skip
+        assert check.note == .Some(ASLEEP)
+    }
+    assert ic.sandbox.fix.model.outcome(checks, 0, true) is .Healthy
+    // However it went down (docker stop's SIGKILL after the grace), and whatever the stop looked like from outside.
+    for other in [slept(137), ChainFacts { stopped_outside: true, ..asleep_box.clone() }] {
+        let check = container(other, true, [])
+        assert check.state is .Ok && check.repair() is .None
+    }
+    // Found running, it is awake whatever the record says; gone or crash-looping, it is that.
+    let woke = ChainFacts { container: .Present { state: running_box() }, ..asleep_box.clone() }
+    assert !asleep(woke)
+    assert container(woke, true, []).note is .None
+    assert container(ChainFacts { container: .Missing { parked: false }, ..asleep_box.clone() }, true, []).failed()
+    let looping = ChainFacts {
+        container: .Present {
+            state: Inspected { status: "exited", restarting: true, restarts: 6, ..running_box() },
+        },
+        ..asleep_box.clone()
+    }
+    assert !asleep(looping)
+    assert container(looping, true, []).failed()
+    // And a stopped sandbox nobody put to sleep is still started.
+    let other = ChainFacts { record: ic.record.ChannelRecord {}, ..asleep_box.clone() }
+    assert container(other, true, []).repair() == .Some(.Start)
+}
+
+test "an attended fix starts a sandbox asleep unasked and the keeper leaves it" {
+    // The keeper's run (and doctor): well, nothing to do.
+    let keeper = slept(0)
+    assert asleep(keeper)
+    let left = container(keeper, true, [])
+    assert left.state is .Ok && left.repair() is .None
+    // A person's run: the ordinary start, no consent asked, and nothing said asleep.
+    let person = ChainFacts { attended: true, ..keeper.clone() }
+    assert sleeping(person)
+    assert !asleep(person)
+    let check = container(person, true, [])
+    assert check.failed()
+    assert check.repair() == .Some(.Start)
+    assert check.who() == .Some(.Auto)
+    assert says(check, "put to sleep")
+    assert daemon(person, []).state is .Skip
+    assert daemon(person, []).note == .Some("unknowable while the container is not running")
+    // Even had its stop been seen from outside: the keeper's sleep is no person's stop to ask about.
+    assert container(ChainFacts { stopped_outside: true, ..person.clone() }, true, []).repair() == .Some(.Start)
+    // A start that did not hold goes the ordinary way.
+    assert container(person, true, [.Start]).who() == .Some(.You)
+}
+
+test "a stopped tunnel container from an older setup is retired not started" {
+    let beside = ChainFacts { sidecar_running: .Some(false), ..present(running_box()) }
+    let check = container(beside, true, [])
+    // Nothing about the sandbox is broken.
+    assert check.state is .Warn
+    assert check.repair() == .Some(.RetireSidecar)
+    assert check.who() == .Some(.Auto)
+    assert container(beside, true, [.RetireSidecar]).state is .Ok
+    assert container(ChainFacts { sidecar_running: .Some(true), ..beside.clone() }, true, []).state is .Ok
+}
+
+test "a silent daemon running turns is not restarted unasked" {
+    let busy = ChainFacts { health: .Silent, live_turns: .Some(2), ..present(running_box()) }
+    let check = daemon(busy, [])
+    assert check.repair() == .Some(.RestartBusy)
+    assert check.who() == .Some(.Consent)
+    assert tells(check, "2 agent turns are running here")
+    assert daemon(busy, [.RestartBusy]).who() == .Some(.You)
+}
+
+test "three automatic restarts in two hours hand the fourth to a person" {
+    let ledger = ic.sandbox.ledger.Ledger {}
+    for minutes_ago in [90u64, 40, 10] {
+        ledger = ledger.noted(ic.sandbox.ledger.RESTART, NOW - minutes_ago * 60_000, true)
+    }
+    let looping = ChainFacts { health: .Silent, ledger, ..present(running_box()) }
+    let check = daemon(looping, [])
+    assert check.repair() == .Some(.RestartAgain)
+    assert check.who() == .Some(.Consent)
+    assert tells(check, "restarted 3 times since")
+    assert tells(check, "ic sandbox logs $SLUG")
+    // With a version to go back to, the way back is named first.
+    let after_update = ChainFacts { record: updated(), ..looping.clone() }
+    assert tells(daemon(after_update, []), "roll back (ic sandbox rollback $SLUG)")
+    // The same rule holds for the tunnel's restart and a registration that gave up.
+    let tunnel_down = ChainFacts {
+        public: .Answered { status: 502, edge: .Some("no-tunnel") },
+        health: .Answered { document: ic.fake.json(r#"{"ready":true}"#) },
+        ..after_update.clone()
+    }
+    assert tunnel(tunnel_down, []).repair() == .Some(.RestartAgain)
+}
+
+test "env is read off the nul framed listing with empties absent" {
+    let env = Env.parse("CONNECT_TOKEN=abc\0PLATFORM_URL=https://api.intentic.dev\0SANDBOX_GRANT=\0HOST_LABEL=ada\0")
+    assert env.token == .Some("abc")
+    assert env.platform == .Some("https://api.intentic.dev")
+    assert env.grant is .None
+    assert env.host_label == .Some("ada")
+    assert env.host_platform is .None
+    assert env.side() is .None
+    let wsl = Env.parse("HOST_PLATFORM=linux\0HOST_LABEL=rog\0HOST_ENV=archlinux\0")
+    assert wsl.host_platform == .Some("linux")
+    assert wsl.side() == .Some(ic.sandbox.side.Side.new("linux", .Some("archlinux")))
+}
+
+test "host extraction handles the shapes connect writes" {
+    assert host_of("https://sandbox-x.example.com/") == .Some("sandbox-x.example.com")
+    assert host_of("http://localhost:6480") == .Some("localhost")
+    assert host_of("https://a.example/b:1") == .Some("a.example")
+    assert host_of("not a url") is .None
+    assert host_of("https://") is .None
+}
+
+test "what the daemon says reaches a row without what a terminal acts on" {
+    let odd = answering("{\"announce\":{\"state\":\"rejected\",\"detail\":\"no\\u001b[2Jway\"}}")
+    assert registration(odd, []).problem == .Some("no[2Jway")
+}
+
+test "only dockers own word that there is none is an absence" {
+    let none = bounded.refused(1, "Error: No such object: c")
+    let down = bounded.refused(1, "Cannot connect to the Docker daemon")
+    let state = bounded.said("running|false|0|false|0|2026-10-05T20:00:00Z|0|unless-stopped|0001-01-01T00:00:00Z")
+    let worlds: Vec<(bounded.Captured, bounded.Captured, str)> = [
+        (none.clone(), none.clone(), "missing"),
+        (none.clone(), bounded.said("abc"), "parked"),
+        (down.clone(), down.clone(), "unknown"),
+        (bounded.hung(), none.clone(), "unknown"),
+        (none.clone(), down.clone(), "unknown"),
+        (none.clone(), bounded.hung(), "unknown"),
+        (state, none.clone(), "present"),
+    ]
+    for (said, parked, reads) in worlds {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            bounded.Script.on("docker inspect", said.clone())
+            bounded.Script.on("docker inspect --format {{.Id}} p", parked.clone())
+            let seen = match look("c", "p") {
+                .Missing { parked: true } => "parked",
+                .Missing { parked: false } => "missing",
+                .Present { .. } => "present",
+                .Unknown => "unknown",
+            }
+            assert seen == reads
+        }
+    }
+}

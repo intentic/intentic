@@ -1,0 +1,230 @@
+/// The target's half, `ic sandbox move-in`.
+///
+/// It gets everything ready while the source still runs ([[prepare]]), says that it is ready, takes the stream in from
+/// whoever proves to be the source ([[admit]], [[receive]]), and makes the sandbox ([[make]]). Only one of the two
+/// computers may run it in the end, so what it says of that is settled here first: the sandbox is up and this move's
+/// entry closed before the source hears that it is, and what was made is gone before the source hears that it failed.
+namespace ic.sandbox.device_move
+
+/// The most a plan may hold.
+const MOST_PLAN: u64 = 16 * 1024 * 1024
+
+pub fn move_in(args: InArgs) needs { ic.Device } fails { ic.Fail } {
+    check_move_id(args.move_id)?
+    let slug = args.slug.clone()
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: "'$slug' is not a sandbox name." } }
+    if args.peer is .Some(peer) { hand_peer(slug, args.move_id, peer)?; return }
+    let .Some(manager) = Manager.named(args.manager) else {
+        fail ic.Fail { said: "--manager is `ic` or `compose`, not '${args.manager}'." }
+    }
+    let plan = plan_of(args)?
+    ic.docker.require_daemon()?
+    recover()
+    let log = ic.logfile.Log.create_named("move", "move-in-$slug")?
+    defer log.close()
+    // To the end: nothing else of ic's makes a sandbox of this name meanwhile.
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    let done = try take_in(args.move_id, plan, manager, log)
+    held.release()
+    done?
+}
+
+/// The source's plan, as it was handed over.
+priv fn plan_of(args: InArgs) -> Plan needs { std.sys.Stdio } fails { ic.Fail } {
+    let given = args.plan ?? fail ic.Fail { said: "hand the source's plan with --plan (JSON, or - for stdin)." }
+    let text = if given == "-" { typed()? } else { given }
+    let plan = try { jsonx.decode<Plan>(text)? } catch {
+        e => fail ic.Fail { said: "the plan is not readable: ${e.reason()}" },
+    }
+    if plan.v > VERSION {
+        fail ic.Fail {
+            said: "the other computer's ic is newer than this one: update ic here (it updates with this computer's agent), then move again.",
+        }
+    }
+    if plan.slug != args.slug {
+        fail ic.Fail { said: "the plan is for ${ic.util.clip(ic.util.visible(plan.slug), 80)}, not ${args.slug}." }
+    }
+    if unusable(plan) is .Some(why) { fail ic.Fail { said: why.clone() } }
+    plan
+}
+
+priv fn typed() -> str needs { std.sys.Stdio } fails { ic.Fail } {
+    let bytes = try { std.sys.Stdio.read_all_bytes(MOST_PLAN)? } catch {
+        e => fail ic.Fail { said: "could not read stdin (${bounded.words(e.kind)})" },
+    }
+    std.text.from_utf8_lossy(bytes)
+}
+
+/// The whole of it, under the move's entry.
+priv fn take_in(move_id: str, plan: Plan, manager: Manager, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let slug = plan.slug.clone()
+    begin(move_id, slug, "target")?
+    let settled = beating(move_id, { =>
+        match (try meet(move_id, plan, manager, log)) {
+            .Ok(settled) => settled.clone(),
+            // Nobody was let in yet, so there is nobody to tell.
+            .Err(e) => undone(move_id, e.said),
+        }
+    })
+    let _ = try std.sys.Fs.remove(peer_path(move_id))
+    if settled.verdict is .Failed { why } {
+        say(slug, "failed", [("reason", ic.json.str(why))])
+        fail ic.Fail { said: "$slug was not moved here: $why ${settled.left ?? "What this computer made for it is removed."}" }
+    }
+}
+
+/// How the move ended on this computer.
+@derive(Eq, Show)
+struct Settled {
+    verdict: Verdict
+    /// What of a failed move could not be taken away again.
+    left: Option<str> = .None
+    /// The sandbox's container is among that, so whether it runs here is not known.
+    in_doubt: bool = false
+}
+
+/// Gets ready, lets the source in, takes the sandbox from it and tells it what became of that. Fails for what happens
+/// before the source is there.
+priv fn meet(move_id: str, plan: Plan, manager: Manager, log: ic.logfile.Log) -> Settled needs { ic.Device } fails { ic.Fail } {
+    let slug = plan.slug.clone()
+    say(slug, "checking", [])
+    let fresh_nix = leaves_nix_behind(plan, engine_arch())
+    if fresh_nix {
+        log.line("the source runs ${plan.arch ?? "?"}, this computer another processor: its Nix store stays there and is rebuilt here")
+    }
+    let ready = prepare(plan, fresh_nix, log)?
+    let keys = wire.make_keys()?
+    defer keys.wipe()
+    let deaf = "could not listen for the other computer"
+    let listener = try { std.sys.Net.listen(std.sys.SocketAddr.unspecified(0), std.sys.ListenOptions {})? } catch {
+        e => fail ic.Fail { said: "$deaf: ${bounded.words(e.kind)}" },
+    }
+    defer std.sys.Net.close_quiet(move listener)
+    let port = try { std.sys.Net.local_port(listener)? } catch { e => fail ic.Fail { said: "$deaf: ${bounded.words(e.kind)}" } }
+    // `warm` and `base` are for the daemon: a source that can will copy warm, and there is a copy here to send onto.
+    say(slug, "ready", [
+        ("publicKey", ic.json.str(wire.encode_key(wire.public_half(keys)))),
+        ("listen", ic.json.strings(reached_at(port))),
+        ("port", ic.json.num(port.to_u64())),
+        ("warm", ic.json.bool(true)),
+        ("base", ic.json.bool(ready.kept is .Some(_))),
+    ])
+    let word = Word { kind: .Ack, what: go_ahead(ready.needs_image, fresh_nix, ready.kept) }
+    let line = admit(listener, keys, move_id, word, Welcome { anybody: CONNECT_WAIT })?
+    let coming = Receiving { move_id: move_id.clone(), plan: plan.clone(), fresh_nix, kept: ready.kept.clone() }
+    let settled = match (try take_and_make(mut line, mut coming, manager, log)) {
+        .Ok(host) => Settled { verdict: .Up { host: host.clone() } },
+        .Err(e) => undone(move_id, e.said),
+    }
+    if settled.verdict is .Up { host } {
+        say(slug, "moved", [("host", ic.json.str(host))])
+        ic.ui.Screen.done("$slug moved here from ${plan.from} and is up.")
+    }
+    if settled.in_doubt {
+        // The source starts its copy again when it hears that this move failed, and there would be two.
+        line.close()
+    } else if !tell(move line, listener, keys, coming, settled.verdict, Telling {}) && settled.verdict is .Up { .. } {
+        ic.ui.Screen.warn("$slug is up here, but the other computer could not be told: it keeps its copy stopped until somebody looks.")
+    }
+    settled
+}
+
+/// Where this computer is reached on its network, for the source's own dial.
+priv fn reached_at(port: u16) -> Vec<str> needs { std.sys.Net } {
+    if ic.sandbox.lan_addresses.route_address() is .Some(ip) { [std.sys.SocketAddr.v4(ip, port).text()] } else { [] }
+}
+
+/// Answers this computer's label. The move's entry is closed then: the sandbox is this computer's.
+priv fn take_and_make(mut line: Line, mut coming: Receiving, manager: Manager, log: ic.logfile.Log) -> str
+    needs { ic.Device } fails { ic.Fail }
+{
+    let move_id = coming.move_id.clone()
+    let slug = coming.plan.slug.clone()
+    let carried = coming.take(mut line)?
+    coming.whole = true
+    update(move_id, { mut attempt => attempt.arrived = true })?
+    let host = make(move_id, coming.plan, carried, manager, log)?
+    if carried.looked.len() > 0 {
+        let arrival = Arrival { move_id: move_id.clone(), from: coming.plan.from.clone(), at: ic.util.now_ms(), volumes: carried.looked.clone() }
+        if (try keep_arrival(slug, arrival)) is .Err(e) {
+            log.line("could not keep what arrived for a move back: ${bounded.words(e.kind)}")
+        }
+    }
+    finish(move_id)?
+    host
+}
+
+/// How long the container of a move that failed is tried to be removed, while an engine is busy or being started again.
+const UNDO_WAIT: std.time.Duration = std.time.seconds(10 * 60)
+
+/// Takes away again what this move made here.
+priv fn undone(move_id: str, why: str) -> Settled needs { ic.Device } {
+    let verdict: Verdict = .Failed { why: why.clone() }
+    let until = std.sys.Clock.now() + ns(UNDO_WAIT)
+    // allow(product-polling): docker still removing what this made says nothing when it is done; a bounded number of tries.
+    while taken_away(move_id) is .Some(left) {
+        let stays = attempt_of(move_id) is .Some(kept) && kept.containers.contains(ic.sandbox.container_of(kept.slug))
+        if !stays { return Settled { verdict, left: .Some(left.clone()) } }
+        if std.sys.Clock.now() > until {
+            let more = "The other computer was not told that it failed, since its copy would then start while this one may run."
+            return Settled { verdict, left: .Some("$left $more"), in_doubt: true }
+        }
+        std.sys.Clock.sleep(std.time.seconds(5))
+    }
+    Settled { verdict }
+}
+
+/// How long the source is waited for to say that it knows.
+@derive(Copy)
+struct Telling {
+    /// On the connection that the sandbox came by.
+    answer: std.time.Duration = std.time.seconds(60)
+    /// The same for a source that says nothing more: it only has to have read it.
+    reading: std.time.Duration = std.time.seconds(10)
+    /// On another connection, when everything had come: the source has stopped its sandbox and asks.
+    again: std.time.Duration = std.time.seconds(300)
+    /// When not everything had come, it asks only if it could not know that.
+    unsure: std.time.Duration = std.time.seconds(60)
+}
+
+/// Tells the source what became of the sandbox, on the connection that it came by, and when that one breaks on the
+/// next that the source makes. `false` when it may not know.
+priv fn tell(
+    move line: Line, listener: std.os.Fd, keys: pq_suite.hkem.KeyPair, coming: Receiving, verdict: Verdict, wait: Telling,
+) -> bool needs { Crossing } {
+    if coming.gave_up { line.close(); return true }
+    let known = told(mut line, verdict, coming.again, wait)
+    line.close()
+    if known || !coming.again { return known }
+    let word = Word { kind: .Verdict, what: verdict.said() }
+    let until = std.sys.Clock.now() + ns(if coming.whole { wait.again } else { wait.unsure })
+    while std.sys.Clock.now() < until {
+        let left = Welcome { anybody: std.time.nanos(until - std.sys.Clock.now()), proof: wait.answer }
+        let .Ok(back) = try admit(listener, keys, coming.move_id, word, left) else { return false }
+        let heard = (try back.next()) is .Ok(record) && record.kind is .Ack
+        back.close()
+        if heard { return true }
+    }
+    false
+}
+
+/// What the source still had on its way is read and thrown away: a connection closed on unread bytes takes back what was
+/// said on it.
+priv fn told(mut line: Line, verdict: Verdict, again: bool, wait: Telling) -> bool needs { Crossing } {
+    line.read_on()
+    if (try line.say(.Verdict, verdict.said())).is_err() { return false }
+    let _ = try line.end()
+    line.connection.read_wait = if again || verdict is .Up { .. } { wait.answer } else { wait.reading }
+    line.connection.hurried()
+    while true {
+        match (try line.next()) {
+            .Ok(record) => {
+                let gave_up = record.kind is .Note && std.text.from_utf8_lossy(record.payload).contains("\"abort\"")
+                if record.kind is .Ack || gave_up { return true }
+            },
+            // One that knows no answer closes the connection.
+            .Err(_) => return !again,
+        }
+    }
+    false
+}

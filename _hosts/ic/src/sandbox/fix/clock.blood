@@ -1,0 +1,57 @@
+/// THE TWO TIMESTAMPS A DIAGNOSIS READS, without a date library: the platform's `Date` header (is this machine's clock
+/// right?) and docker's `State.StartedAt` (how long has this container been up?). Both are UTC.
+namespace ic.sandbox.fix.clock
+
+pub fn now_secs() -> i64 needs { std.sys.Clock } { (ic.util.now_ms() / 1000).to_i64() }
+
+/// A moment of the calendar in seconds since 1970; `.None` for one no clock shows. A day a month does not have reads as
+/// one of the next month.
+priv fn epoch(year: u64, month: u64, day: u64, time: (u64, u64, u64)) -> Option<i64> {
+    let (hour, minute, second) = time
+    if year > 9999 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60 { return .None }
+    let named = std.time.Month.check(month.to_u8())?
+    let first = std.time.days_from_civil(std.time.Date { year: year.to_i32(), month: named, day: 1 })
+    .Some((first + day.to_i64() - 1) * 86_400 + (hour * 3600 + minute * 60 + second).to_i64())
+}
+
+priv fn clock_of(hms: str) -> Option<(u64, u64, u64)> {
+    let parts = hms.split(":")
+    if parts.len() < 3 { return .None }
+    .Some((ic.util.number(parts[0])?, ic.util.number(parts[1])?, ic.util.number(parts[2])?))
+}
+
+const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// An HTTP `Date` (IMF-fixdate, `Sun, 06 Nov 1994 08:49:37 GMT`, the only form a server may send) in epoch seconds.
+pub fn http_date_secs(value: str) -> Option<i64> {
+    let words = std.text.split_whitespace(value)
+    if words.len() < 5 { return .None }
+    let month = 0
+    for i in 0..MONTHS.len() { if MONTHS[i] == words[2] { month = i + 1 } }
+    epoch(ic.util.number(words[3])?, month, ic.util.number(words[1])?, clock_of(words[4])?)
+}
+
+/// Docker's RFC 3339 time (`2026-09-30T10:00:00.123456789Z`) in epoch milliseconds. Docker's never-started zero value
+/// (`0001-01-01T00:00:00Z`) reads as `.None`.
+pub fn rfc3339_ms(value: str) -> Option<u64> {
+    let .Ok(halves) = try value.trim().split_once("T") else { return .None }
+    let date = halves.before.split("-")
+    if date.len() < 3 { return .None }
+    let year = ic.util.number(date[0])?
+    if year < 1970 { return .None }
+    let time = halves.after.clone()
+    while time.ends_with("Z") { time = time[..time.len() - 1].clone() }
+    // An offset other than Z is not something docker writes; refuse rather than misread it.
+    if time.contains("+") || time.contains("-") { return .None }
+    let point = time.find(".") ?? time.len()
+    let secs = epoch(year, ic.util.number(date[1])?, ic.util.number(date[2])?, clock_of(time[..point])?)?
+    let fraction = if point < time.len() { time[point + 1..].clone() } else { "" }
+    let bytes = std.bytes.of_str(fraction)
+    let millis = 0u64
+    for i in 0..3u64 {
+        let digit = if i < bytes.len() { bytes[i] } else { '0' }
+        if !std.text.is_ascii_digit(digit) { return .None }
+        millis = millis * 10 + (digit - '0').to_u64()
+    }
+    .Some(secs.to_u64() * 1000 + millis)
+}

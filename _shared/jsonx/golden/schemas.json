@@ -1,0 +1,411 @@
+{
+  "Holder": {
+    "$defs": {
+      "Level": {
+        "enum": [
+          "LOW",
+          "VERY-HIGH",
+          "top"
+        ],
+        "type": "string"
+      }
+    },
+    "properties": {
+      "grid": {
+        "items": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "id": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "ids": {
+        "items": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "map": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Level"
+        },
+        "type": "object"
+      }
+    },
+    "required": [
+      "id",
+      "ids",
+      "map",
+      "grid"
+    ],
+    "title": "Holder",
+    "type": "object"
+  },
+  "Level": {
+    "enum": [
+      "LOW",
+      "VERY-HIGH",
+      "top"
+    ],
+    "title": "Level",
+    "type": "string"
+  },
+  "Numbers": {
+    "properties": {
+      "a": {
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "b": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "c": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "d": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "e": {
+        "format": "int8",
+        "maximum": 127,
+        "minimum": -128,
+        "type": "integer"
+      },
+      "f": {
+        "format": "int16",
+        "maximum": 32767,
+        "minimum": -32768,
+        "type": "integer"
+      },
+      "g": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "h": {
+        "format": "int64",
+        "type": "integer"
+      },
+      "i": {
+        "format": "float",
+        "type": "number"
+      },
+      "j": {
+        "format": "double",
+        "type": "number"
+      },
+      "k": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "g",
+      "h",
+      "i",
+      "j",
+      "k"
+    ],
+    "title": "Numbers",
+    "type": "object"
+  },
+  "Row": {
+    "properties": {
+      "SIZE": {
+        "default": 7,
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "hot": {
+        "default": false,
+        "type": "boolean"
+      },
+      "name": {
+        "type": "string"
+      },
+      "nick": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "note": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "tags": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "userId": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "userId",
+      "name"
+    ],
+    "title": "Row",
+    "type": "object"
+  },
+  "Shape": {
+    "$defs": {
+      "Level": {
+        "enum": [
+          "LOW",
+          "VERY-HIGH",
+          "top"
+        ],
+        "type": "string"
+      },
+      "Row": {
+        "properties": {
+          "SIZE": {
+            "default": 7,
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hot": {
+            "default": false,
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nick": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "userId": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "userId",
+          "name"
+        ],
+        "type": "object"
+      }
+    },
+    "oneOf": [
+      {
+        "properties": {
+          "type": {
+            "const": "ping",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "held": {
+            "type": "boolean"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Level"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "const": "moveTo",
+            "type": "string"
+          },
+          "xPos": {
+            "format": "double",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "xPos"
+        ],
+        "type": "object"
+      },
+      {
+        "$ref": "#/$defs/Row",
+        "properties": {
+          "type": {
+            "const": "SIZED",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "inner-one": {
+            "$ref": "#"
+          },
+          "other-one": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Level"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "const": "nested",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "inner-one"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "Value": true,
+          "list": {
+            "default": [],
+            "items": {
+              "$ref": "#"
+            },
+            "type": "array"
+          },
+          "type": {
+            "const": "set",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "Value"
+        ],
+        "type": "object"
+      }
+    ],
+    "title": "Shape"
+  },
+  "Strict": {
+    "additionalProperties": false,
+    "properties": {
+      "a": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "b": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "a"
+    ],
+    "title": "Strict",
+    "type": "object"
+  },
+  "StrictShape": {
+    "oneOf": [
+      {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "Ping",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "Move",
+            "type": "string"
+          },
+          "x": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "x"
+        ],
+        "type": "object"
+      }
+    ],
+    "title": "StrictShape"
+  }
+}

@@ -1,0 +1,182 @@
+/// `ic sandbox session <slug> --json`: a daemon session for the sandbox's owner, minted by the machine that runs it.
+///
+/// The desktop app's offline face and `ic sandbox attention` reach a sandbox over its loopback port with no network,
+/// where no sign-in the browser knows works (Google's keys and the platform are fetched; a passkey answers only on the
+/// editor's own origin). The daemon takes one more proof: the machine itself. `docker exec` runs its
+/// `host-session-cli.js` inside the container as root, which reads the session secret and the owner file directly and
+/// prints a session for the bound owner (the daemon's auth/host/host-session.ts has the trust model). There is no HTTP
+/// route for it, and a sandbox nobody has signed in to yet mints none: the first binding still takes a real sign-in.
+///
+/// The token is a credential: it goes to standard output and to this user's own session cache (0600, under
+/// ~/.intentic/sessions), and nowhere else: never a log, never an argument.
+namespace ic.sandbox.session
+
+/// The daemon's mint, as the image ships it. An image from before it has no such file.
+const SCRIPT: str = "/opt/sandbox/dist/auth/host/host-session-cli.js"
+
+/// A mint reads two small files and signs a token; past this the container is in trouble.
+const LIMIT: std.time.Duration = std.time.seconds(20)
+
+/// How long before a cached session expires it is minted again rather than used: a session that runs out between the
+/// read and the call is a refusal nobody needed.
+const RENEW_AHEAD_MS: u64 = 60 * 60 * 1000
+
+// The daemon's exit codes (host-session.ts `HOST_SESSION_EXIT`).
+const NO_OWNER: i32 = 3
+const OWNER_UNREADABLE: i32 = 4
+const ACCESS_REMOVED: i32 = 5
+
+/// One minted session and where to use it: what `--json` prints, and what the cache keeps.
+@derive(Eq, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+pub struct HostSession {
+    slug: str
+    sandbox_id: Option<str>
+    platform_id: Option<str>
+    local_port: Option<u16>
+    email: str
+    token: str
+    expires_at: u64
+}
+
+/// Whether it is still worth sending at `now`.
+pub fn HostSession.fresh_at(session: HostSession, now: u64) -> bool {
+    session.expires_at > now.saturating_add(RENEW_AHEAD_MS)
+}
+
+/// What the daemon's script printed.
+@derive(Eq, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Minted {
+    email: str
+    token: str
+    expires_at: u64
+    platform_id: Option<str>
+}
+
+/// The script's one JSON line, out of whatever else rode on standard output.
+fn minted_from(stdout: str) -> Option<Minted> {
+    let last = ""
+    for line in stdout.lines() { if line.trim().starts_with("{") { last = line.trim() } }
+    (try jsonx.decode<Minted>(last)).ok()
+}
+
+/// Why no session came back, in words a person can act on. `code` is `.None` when there was no answer in time.
+fn refusal(slug: str, code: Option<i32>, stderr: str) -> str {
+    let said = stderr.trim()
+    if code == .Some(127) || code == .Some(126) || said.contains("Cannot find module") {
+        return ic.ui.explain(
+            "$slug cannot be opened without the internet yet.",
+            .Some("It runs a version from before this computer could sign in to it on its own."),
+            .Some("ic sandbox update $slug"),
+        )
+    }
+    let doctor = "ic sandbox doctor $slug"
+    let .Some(exit) = code else {
+        return ic.ui.explain(
+            "$slug did not make a session in time.",
+            .Some("It did not answer within ${ic.util.seconds(LIMIT)}s."),
+            .Some(doctor),
+        )
+    }
+    if exit == NO_OWNER {
+        ic.ui.explain(
+            "Nobody has signed in to $slug yet.",
+            .Some("Its owner signs in once, with the internet, before this computer can open it on its own."),
+            .None,
+        )
+    } else if exit == OWNER_UNREADABLE {
+        ic.ui.explain(
+            "$slug's owner file cannot be read, so it cannot say whose it is.",
+            .None,
+            .Some("ic sandbox reset-owner $slug"),
+        )
+    } else if exit == ACCESS_REMOVED {
+        ic.ui.explain(
+            "Signing in to $slug has been turned off.",
+            .Some("Its account was deleted, which ends every way in."),
+            .None,
+        )
+    } else {
+        ic.ui.explain("$slug did not make a session.", if said.len() > 0 { .Some(said) } else { .None }, .Some(doctor))
+    }
+}
+
+/// The container's inspect object, for its addressing.
+priv fn inspected(container: str) -> Option<std.json.Value> needs { ic.docker.Cli } {
+    ic.json.parse(ic.docker.ask(["inspect", "--format", "{{json .}}", "$container"], LIMIT).said()?.trim())
+}
+
+/// A fresh session from the sandbox, kept in this user's cache for the next caller. Fails with why there is none.
+pub fn mint(slug: str) -> HostSession
+    needs { awslc.Native, ic.sandbox.Look, ic.ui.Screen } fails { ic.Fail }
+{
+    ic.docker.require_daemon()?
+    let container = ic.sandbox.container_of(slug)
+    let .Some(object) = inspected(container) else { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    if ic.json.flag(object, "/State/Running") != .Some(true) {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "$slug is not running, so it cannot make a session.",
+                .None,
+                .Some("ic sandbox start $slug"),
+            ),
+        }
+    }
+    // Run as the container's own user (root): the script reads the 0600 session secret, which nothing else may.
+    let ran = ic.docker.capture_bounded(["exec", container, "node", SCRIPT], LIMIT)?
+    if ran.timed_out { fail ic.Fail { said: refusal(slug, .None, ran.stderr) } }
+    let answered: Option<Minted> = if ran.success() { minted_from(ran.stdout) } else { .None }
+    let .Some(minted) = answered else { fail ic.Fail { said: refusal(slug, ran.code, ran.stderr) } }
+    let address = ic.sandbox.loopback.addressing(object)
+    let session = HostSession {
+        slug: slug.clone(),
+        sandbox_id: address.sandbox_id,
+        platform_id: minted.platform_id,
+        local_port: address.port.map { move at => at.to_u16() },
+        email: minted.email,
+        token: minted.token,
+        expires_at: minted.expires_at,
+    }
+    if (try remember(session)) is .Err(e) {
+        // A cache that cannot be written costs the next caller a mint, nothing more.
+        ic.ui.Screen.warn("The session was not kept for later: ${bounded.words(e.kind)}")
+    }
+    session
+}
+
+/// `ic sandbox session <slug> --json`: one line of JSON on standard output, and nothing else there.
+pub fn run_json(slug: str) needs { ic.Device } fails { ic.Fail } { ic.ui.Screen.line(jsonx.encode(mint(slug)?)) }
+
+/// THE CACHE: one file per sandbox, this user's alone. A session lasts a week, the daemon takes it only on the loopback
+/// port (host-session.ts), and minting one is a `docker exec` of a second or so, which `ic sandbox attention` would
+/// otherwise pay for every sandbox on every round.
+priv fn cache_dir() -> str needs { std.sys.Env } { ic.files.join(ic.logfile.intentic_home(), "sessions") }
+
+priv fn cache_file(slug: str) -> str needs { std.sys.Env } { ic.files.join(cache_dir(), "$slug.json") }
+
+/// The session last minted for `slug`, while it is still worth sending; `.None` otherwise (none kept, one this binary
+/// cannot read, one about to expire).
+pub fn cached(slug: str) -> Option<HostSession> needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let session = (try jsonx.decode<HostSession>(ic.files.text(cache_file(slug))?)).ok()?
+    if session.slug == slug && session.fresh_at(ic.util.now_ms()) { .Some(session) } else { .None }
+}
+
+/// The cached session or a fresh one.
+pub fn cached_or_minted(slug: str) -> HostSession
+    needs { awslc.Native, ic.sandbox.Look, ic.ui.Screen, std.sys.Clock } fails { ic.Fail }
+{
+    match cached(slug) { .Some(session) => session, .None => mint(slug)? }
+}
+
+/// Drops the cached session, after the daemon refused it (re-keyed, a new owner).
+pub fn forget(slug: str) needs { std.sys.Env, std.sys.Fs } { let _ = (try std.sys.Fs.remove(cache_file(slug))).is_ok() }
+
+/// Written whole and private: the folder 0700 and the file 0600 from the moment it exists, never widened after. A
+/// Windows profile folder is the user's own already.
+priv fn remember(session: HostSession) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let dir = cache_dir()
+    std.sys.Fs.make_dir_all(ic.logfile.intentic_home())?
+    if (try std.sys.Fs.create_dir_mode(dir, 0o700)) is .Err(e) && !(e.kind is .Exists) { fail e }
+    ic.files.replace(cache_file(session.slug), jsonx.encode(session), 0o600)?
+}

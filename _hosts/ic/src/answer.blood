@@ -1,0 +1,44 @@
+/// Where a verb's output goes. A run of `ic` writes its two streams, as it always has; a request `ic serve` answers
+/// runs the same verb in this process with [[Kept]] in place of them, so the answer is, byte for byte, what the
+/// per-call verb would have printed.
+namespace ic.answer
+
+/// What a verb wrote.
+pub struct Written {
+    stdout: std.bytes.Bytes = std.bytes.Bytes.new()
+    stderr: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// Both streams in the order they were written: what a caller reading the two as one sees (the machine agent's
+    /// runIc), line for line.
+    output: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// Reads back what [[Kept]] holds.
+pub shareable service Capture {
+    /// What was written so far, which starts over.
+    fn take() -> Written;
+}
+
+/// Standard streams that keep what is written, and have nothing to read. A line is one write, so two workers' lines
+/// never split each other.
+pub layer Kept: std.sys.Stdio, Capture needs {} {
+    let kept: std.sync.Shared<std.sync.Mutex<Written>> = std.sync.Shared.new_mutex<Written>(Written {})
+
+    fn take() -> Written { kept.with_mutex { mut k => std.mem.replace(mut k, Written {}) } }
+
+    fn write_out(bytes: [u8]) {
+        kept.with_mutex { mut k =>
+            k.stdout.push_bytes(bytes)
+            k.output.push_bytes(bytes)
+        }
+    }
+    fn write_err_bytes(bytes: [u8]) { kept.with_mutex { mut k => k.complain(bytes) } }
+    fn eprintln(s: str) { kept.with_mutex { mut k => k.complain(std.bytes.of_str("$s\n")) } }
+    fn is_tty(fd: i32) -> bool { false }
+    fn read_in(mut into: std.bytes.Bytes) -> u64 { 0 }
+    fn read_in_max(mut into: std.bytes.Bytes, max_bytes: u64) -> u64 { 0 }
+}
+
+priv fn Written.complain(mut k: Written, bytes: [u8]) {
+    k.stderr.push_bytes(bytes)
+    k.output.push_bytes(bytes)
+}

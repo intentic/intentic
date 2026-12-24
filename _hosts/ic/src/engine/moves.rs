@@ -254,27 +254,72 @@ pub struct Moved {
     pub bytes: Option<u64>,
 }
 
+fn journal_file() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return Some(home.join("engine").join(engine::MOVES));
+    }
+    engine::dir().map(|dir| dir.join(engine::MOVES))
+}
+
 pub(crate) fn load_journal() -> Journal {
-    engine::dir()
-        .and_then(|dir| std::fs::read_to_string(dir.join(engine::MOVES)).ok())
+    journal_file()
+        .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }
 
-fn save_journal(journal: &Journal) -> Result<()> {
-    let dir = engine::dir().ok_or_else(|| Fail("no home folder".to_string()))?;
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(engine::MOVES);
-    let staged = path.with_extension("json.new");
-    std::fs::write(&staged, serde_json::to_string_pretty(journal)?)?;
-    std::fs::rename(&staged, &path)?;
-    Ok(())
+pub(crate) fn update_journal(change: impl FnOnce(&mut Journal)) -> Result<()> {
+    let path = journal_file().ok_or_else(|| Fail("no home folder".to_string()))?;
+    change_file(&path, |kept| {
+        let mut journal: Journal = serde_json::from_str(kept).unwrap_or_default();
+        change(&mut journal);
+        Ok(serde_json::to_string_pretty(&journal)?)
+    })
 }
 
-pub(crate) fn update_journal(change: impl FnOnce(&mut Journal)) -> Result<()> {
-    let mut journal = load_journal();
-    change(&mut journal);
-    save_journal(&journal)
+/// How long one change waits for another ic to finish its own. Each takes as long as a small file takes to write.
+const JOURNAL_WAIT: Duration = Duration::from_secs(20);
+
+/// Rewrites a small file that several ic share, as `next` makes it of the text that is there (empty for none). One
+/// change at a time: a heartbeat and a step of the same move, or two ic at once, would each lose what the other wrote.
+/// A file that is there and cannot be read is left alone, since what it says would be lost. Only this account may read
+/// it.
+pub(crate) fn change_file(
+    path: &std::path::Path,
+    next: impl FnOnce(&str) -> Result<String>,
+) -> Result<()> {
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    std::fs::create_dir_all(dir)
+        .map_err(|err| Fail(format!("could not create {}: {err}", dir.display())))?;
+    let mut lock = path.as_os_str().to_owned();
+    lock.push(".lock");
+    let turn = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock)
+        .map_err(|err| {
+            Fail(format!(
+                "could not open {}: {err}",
+                std::path::Path::new(&lock).display()
+            ))
+        })?;
+    // Past the wait, or on a file system that cannot lock, the change is made all the same.
+    let _turn = match turn.try_lock() {
+        Err(std::fs::TryLockError::WouldBlock) => {
+            crate::util::lock_waiting(&turn, JOURNAL_WAIT, &mut || false)
+                .ok()
+                .flatten()
+        }
+        _ => None,
+    };
+    let kept = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => bail!("could not read {}: {err}", path.display()),
+    };
+    crate::util::write_whole(path, next(&kept)?.as_bytes(), 0o600)
 }
 
 pub(super) fn now_ms() -> u64 {
@@ -1094,19 +1139,10 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
     let mut removed = super::carry::clean_up(&due);
     for moved in &due {
         if moved.from == DEVICE_FROM {
-            for container in &moved.containers {
-                let _ = docker::capture_on(
-                    &Target::DockerDesktop,
-                    &["rm", "-f", container],
-                    docker::READ_LIMIT,
-                );
-            }
-            for volume in &moved.volumes {
-                let _ = docker::capture_on(
-                    &Target::DockerDesktop,
-                    &["volume", "rm", volume],
-                    docker::READ_LIMIT,
-                );
+            // The entry is the only thing that knows of the copy: it stays while a part of that does.
+            if let Err(Fail(why)) = device_copy_gone(moved) {
+                ui::note(&format!("the copy of {} stays for now: {why}", moved.slug));
+                continue;
             }
             if !acted {
                 ui::act("clean up moved copies");
@@ -1198,6 +1234,22 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
     })?;
     if acted {
         ui::done("cleaned up");
+    }
+    Ok(())
+}
+
+/// Removes the copy a move to another computer left on this one. It fails when a container or a volume of it stays.
+fn device_copy_gone(moved: &Moved) -> Result<()> {
+    let on = crate::sandbox::device_move::here_target();
+    for container in &moved.containers {
+        if let Some(why) = removed_on(&on, &["rm", "-f", container]) {
+            bail!("{container} would not go: {why}");
+        }
+    }
+    for volume in &moved.volumes {
+        if let Some(why) = removed_on(&on, &["volume", "rm", volume]) {
+            bail!("{volume} would not go: {why}");
+        }
     }
     Ok(())
 }
@@ -2488,7 +2540,7 @@ pub(crate) fn archive_command(on: &Target, args: &[&str]) -> Command {
             direct.pipe = None;
             docker::command_on(&Target::Intentic(direct), args)
         }
-        Target::DockerDesktop => docker::command_on(on, args),
+        Target::Inherited | Target::DockerDesktop => docker::command_on(on, args),
     }
 }
 
@@ -3249,6 +3301,71 @@ fn record_progress(moving: &mut Moving, carry: &Carried) {
     }
 }
 
+/// Why a docker that answered nothing useful did not.
+fn unanswered(ran: &docker::Bounded) -> String {
+    if ran.timed_out {
+        "docker did not answer in time".to_string()
+    } else {
+        last_words(&ran.stderr)
+    }
+}
+
+/// Whether docker says that what it was asked about is not there. A socket that is missing is "no such file or
+/// directory", which says nothing about the container.
+fn says_gone(said: &str) -> bool {
+    let said = said.to_ascii_lowercase();
+    ["container", "object", "volume", "image", "network"]
+        .iter()
+        .any(|kind| said.contains(&format!("no such {kind}")))
+}
+
+/// Whether `on` has what this `inspect` asks for. An engine that does not say so has not said that it is missing.
+pub(crate) fn presence_on(on: &Target, inspect: &[&str]) -> docker::Presence {
+    use docker::Presence;
+    match docker::capture_on(on, inspect, docker::READ_LIMIT) {
+        Err(Fail(why)) => Presence::Unknown(why),
+        Ok(ran) if ran.code == Some(0) => Presence::Exists,
+        Ok(ran) if says_gone(&ran.stderr) => Presence::Absent,
+        Ok(ran) => Presence::Unknown(unanswered(&ran)),
+    }
+}
+
+/// Removes something that may not be there. Why it stays, when it does.
+pub(crate) fn removed_on(on: &Target, args: &[&str]) -> Option<String> {
+    match docker::capture_on(on, args, docker::READ_LIMIT) {
+        Err(Fail(why)) => Some(why),
+        Ok(ran) if ran.code == Some(0) => None,
+        Ok(ran) if says_gone(&ran.stderr) => None,
+        Ok(ran) => Some(unanswered(&ran)),
+    }
+}
+
+/// What a container was given on its run line, off its inspect: docker lists the variables its image sets among them,
+/// and an environment image is built from a recipe that the sandbox can write. One of those that names an image, a
+/// privilege or a path is the sandbox's word and not this computer's. `image` is the one whose word is left out.
+pub(crate) fn given_beside(on: &Target, inspect: &Value, image: &str) -> Result<Vec<String>> {
+    let ran = docker::capture_on(
+        on,
+        &[
+            "image",
+            "inspect",
+            "--format",
+            "{{json .Config.Env}}",
+            image,
+        ],
+        docker::READ_LIMIT,
+    )?;
+    if ran.code != Some(0) {
+        bail!("could not read the image {image}: {}", unanswered(&ran));
+    }
+    let own: Option<Vec<String>> = serde_json::from_str(ran.stdout.trim()).unwrap_or_default();
+    let own = own.unwrap_or_default();
+    Ok(env_of(inspect)
+        .into_iter()
+        .filter(|pair| !own.contains(pair))
+        .collect())
+}
+
 /// One step of a move, for the desktop app's card and the daemon at the other end.
 pub(crate) fn say(slug: &str, step: &str, detail: Value) {
     ui::tell(&Event::Move(MoveStep {
@@ -3271,6 +3388,89 @@ fn cli_id(kind: Kind) -> &'static str {
         Kind::DockerDesktop => "docker-desktop",
         Kind::Intentic => "intentic",
         Kind::Native => "native",
+    }
+}
+
+#[cfg(test)]
+mod journal_tests {
+    use super::*;
+
+    #[test]
+    fn two_at_once_lose_nothing_of_what_the_other_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("moves.json");
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..25 {
+                        change_file(&path, |kept| {
+                            Ok((kept.parse::<u32>().unwrap_or(0) + 1).to_string())
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "100");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn a_journal_that_cannot_be_read_is_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("moves.json");
+        std::fs::write(&path, b"\xff\xfe").unwrap();
+        let failed = change_file(&path, |_| Ok("{}".to_string())).unwrap_err();
+        assert!(failed.0.starts_with("could not read"), "{}", failed.0);
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xff\xfe");
+    }
+
+    #[test]
+    fn a_socket_that_is_missing_is_no_word_about_a_container() {
+        assert!(says_gone("Error: No such container: x"));
+        assert!(says_gone(
+            "Error response from daemon: get x: no such volume"
+        ));
+        assert!(!says_gone(
+            "dial unix /var/run/docker.sock: connect: no such file or directory"
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kept_copy_that_would_not_go_is_not_forgotten() {
+        let world = crate::world::World::new();
+        update_journal(|journal| {
+            journal.moved.push(Moved {
+                slug: "s".into(),
+                from: DEVICE_FROM.into(),
+                to: "z440".into(),
+                at: 1,
+                containers: vec!["intentic-sandbox-s.moved".into()],
+                volumes: vec!["intentic-work-s".into()],
+                images: Vec::new(),
+                remove_after: 2,
+                removed: false,
+                move_id: Some("m1".into()),
+                name: None,
+                bytes: None,
+            })
+        })
+        .unwrap();
+        world.docker.said("rm", "");
+        world
+            .docker
+            .refused("volume rm", "Cannot connect to the Docker daemon");
+        cleanup(false).unwrap();
+        assert!(!load_journal().moved[0].removed);
+        world.docker.said("volume rm", "");
+        cleanup(false).unwrap();
+        assert!(load_journal().moved[0].removed);
     }
 }
 

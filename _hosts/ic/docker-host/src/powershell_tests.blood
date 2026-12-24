@@ -1,0 +1,21 @@
+namespace docker_host.powershell
+
+test "encoded commands are utf16le which is what powershell decodes" {
+    // `echo hi` as PowerShell itself produces it — the one assertion that proves the byte order.
+    assert encoded("hi") == "aABpAA=="
+    // Every ASCII character becomes two bytes, so the base64 is 4 chars per 3 BYTES, not per character.
+    assert encoded("abc").len() == 8
+    // Outside the first plane a character is a pair of units, high one first.
+    assert encoded("🎬") == "PNis3w=="
+}
+
+test "a run is non interactive and ends with the encoded script" {
+    assert args("hi") == [
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-EncodedCommand",
+            "aABpAA=="
+        ]
+}

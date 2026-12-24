@@ -1,0 +1,633 @@
+/// The capture loop. It takes a picture when the screen changed, when a viewer needs a keyframe or when what stopped moving
+/// is due for sharpening, as the encoder is about to want it and never into a link that is behind; and it reads exact copies
+/// of what stands still. While nobody watches, or nothing is due, it blocks: on the screen's own descriptor, on the hub's
+/// wake, and until the first deadline it keeps. Times are the clock's nanoseconds.
+///
+/// While a viewer watches a screen that moves it also wakes by the clock: for the frame interval, for a burst of changes to
+/// land, every 4 ms while acks or a track's share hold the capture back, and every 100 ms while the bitrate settles.
+namespace cast.watch
+
+const MS: u64 = 1_000_000
+
+/// Longest a track that ran ahead holds a keyframe back: past it one goes, however far ahead.
+const TRACK_HOLD_MAX: u64 = 1000 * MS
+
+/// Least time between two keyframes a lagging viewer's recovery may ask for: each one is a burst for every viewer.
+const RECOVERY_KEYFRAME_GAP: u64 = 1000 * MS
+
+/// How long a viewer may acknowledge nothing before it counts as stalled.
+const STALL_MS: f64 = 4000.0
+
+/// How soon a link that held the capture back is looked at again.
+const FLOW_AGAIN: u64 = 4 * MS
+
+/// How often the bitrate steps while it settles.
+const RATE_AGAIN: u64 = 100 * MS
+
+/// The longest sleep without a look at what the hub asks for.
+const SLEEP_MAX: u64 = 20 * MS
+
+/// Past this, a step of the loop is logged by name: a bench once saw six seconds with no picture encoded, the flow open and
+/// nothing skipped, and never again in 60 runs, so a stall says where it is.
+const STEP_SLOW: u64 = 1000 * MS
+
+/// What the loop keeps between two turns.
+priv struct Watch {
+    size: cast.geometry.Size
+    damage: cast.capture.Damage
+    /// The two frames, None while the encode task has one, and the rows each lacks of what the screen shows.
+    frames: Vec<Option<cast.frame.Frame>>
+    lacks: Vec<Option<cast.geometry.Band>>
+    /// Which of them is filled next.
+    next: u64
+    /// The frame rate follows the viewer driving: the local one's display, up to `local_fps`, else `fps`.
+    fps: u32
+    last_capture: u64
+    last_motion: u64
+    last_copy: u64
+    copy_pace: cast.exact.CopyPace
+    /// How many paint-overs the picture still gets, and whether the next of them starts the burst.
+    paintover_left: u32
+    burst_start: bool
+    top_off: Option<cast.refine.TopOff>
+    rate: cast.rate.RateCtl
+    /// A viewer on this computer steers.
+    local: bool
+    /// Somebody was watching at the last turn.
+    watched: bool
+    /// The next capture is of the whole picture, whatever the damage says.
+    whole_next: bool
+    refiner: cast.refine.Refiner
+    fresh: cast.refine.FreshContent
+    encoder: cast.pace.EncoderPace
+    /// Since when the links have held the capture back.
+    held_since: Option<u64>
+    /// The step it is in, and since when.
+    step: str
+    step_at: u64
+}
+
+/// What one look at the viewers says.
+@derive(Copy)
+priv struct Look {
+    watched: bool
+    /// The frame rate moved: from, and to.
+    paced: Option<(u32, u32)>
+    want_key: bool
+    /// A lagging viewer's keyframe waits for the gap since the last one.
+    late_key: bool
+    since_key: u64
+    /// What is lossy for viewers that take raw copies.
+    lossy: Option<cast.geometry.Rect>
+    /// When a skipped viewer's track may have drained.
+    again: Option<u64>
+}
+
+/// What holds the next capture back.
+@derive(Copy, Eq, Show)
+priv enum Flow {
+    Open
+    /// The steering viewer's acks are behind; a keyframe still goes.
+    Acks
+    /// The steering viewer's track has run too far ahead of its link's share: the frame is dropped at the source, a keyframe
+    /// too (one sent into a full link only waits there longer), up to [[TRACK_HOLD_MAX]].
+    Track
+}
+
+@derive(Copy)
+priv struct Stalled { id: u64, backlog: cast.rate.Backlog, stuck: bool }
+
+/// Runs until the hub is stopped, somebody asks for another size or region, or the screen says it changed.
+pub fn run(cfg: cast.video.VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller, size: cast.geometry.Size,
+    format: cast.frame.Format, work: std.sync.Channel<cast.encode.Work>, back: std.sync.Channel<cast.encode.Done>,
+    told: cast.encode.Told)
+    needs { cast.capture.Screen, std.sys.Clock, std.sys.Poll, std.Log } fails { cast.capture.ScreenError } {
+    let now: u64 = std.sys.Clock.now()
+    let damage: cast.capture.Damage = cast.capture.Damage.new(size)
+    let full: cast.geometry.Band = damage.full()
+    let columns: u64 = damage.columns
+    let w: Watch = Watch {
+        size,
+        damage,
+        frames: [.Some(cast.capture.Screen.new_frame(format)?), .Some(cast.capture.Screen.new_frame(format)?)],
+        lacks: [.Some(full), .Some(full)],
+        next: 0,
+        fps: cfg.fps,
+        last_capture: now.saturating_sub(1000 * MS),
+        last_motion: now,
+        last_copy: now.saturating_sub(1000 * MS),
+        copy_pace: cast.exact.CopyPace.new(cfg.lossless_delay),
+        paintover_left: 0,
+        burst_start: false,
+        top_off: .None,
+        rate: cast.rate.RateCtl.new(cfg.max_kbps.to_f64(), cfg.min_kbps.to_f64()),
+        local: false,
+        watched: false,
+        whole_next: true,
+        refiner: cast.refine.Refiner.new(columns * cast.capture.blocks_in(size.h), columns, now),
+        fresh: cast.refine.FreshContent.new(),
+        encoder: cast.pace.EncoderPace.new(),
+        held_since: .None,
+        step: "start",
+        step_at: now,
+    }
+    hub.state.with({ mut s =>
+        if s.fps == 0 { s.fps = cfg.fps }
+        w.fps = s.fps
+        s.ceiling_kbps = cfg.max_kbps
+        s.local_steering = false
+        s.target_kbps = w.rate.target.to_u32()
+    })
+    let events: Vec<std.sys.PollEvent> = []
+    while !hub.is_stopped() && !hub.state.with({ mut s => s.resize_ask is .Some(_) || s.crop_ask is .Some(_) }) {
+        if !w.turn(cfg, hub, mut poller, mut events, work, back, told)? { return }
+    }
+}
+
+/// One turn: at most one wait, one copy or one capture. False when the screen has to be opened again.
+priv fn Watch.turn(mut w: Watch, cfg: cast.video.VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller,
+    mut events: Vec<std.sys.PollEvent>, work: std.sync.Channel<cast.encode.Work>, back: std.sync.Channel<cast.encode.Done>,
+    told: cast.encode.Told) -> bool
+    needs { cast.capture.Screen, std.sys.Clock, std.sys.Poll, std.Log } fails { cast.capture.ScreenError } {
+    w.enter("pump")
+    if cast.capture.Screen.pump(mut w.damage)? == .Reopen { return false }
+    hub.note_changes(mut w.damage.changes, std.sys.Clock.now())
+    w.enter("snapshots")
+    w.snapshots(hub)?
+    loop {
+        let done: std.Result<cast.encode.Done, std.sync.TryRecvError> = back.try_recv()
+        let .Ok(d) = move done else { break }
+        w.returned(move d)
+    }
+    w.enter("clients")
+    let bytes: u64 = hub.counts.with({ mut c => c.bytes })
+    let now: u64 = std.sys.Clock.now()
+    let look: Look = hub.state.with({ mut s => w.look(mut s, cfg, bytes, now) })
+    if !look.watched {
+        // Damage (noted for /wait), a viewer joining, a screenshot, a resize or a stop wakes it.
+        w.rest(mut poller, mut events, .None)?
+        return true
+    }
+    if look.paced is .Some((was, fps)) {
+        std.Log.info("$was -> $fps frames per second at most")
+        return true
+    }
+    if !w.watched {
+        w.watched = true
+        // What was grabbed may be stale: all of it once more.
+        cast.capture.Screen.grab(w.damage.full())?
+        w.lacks = [.Some(w.damage.full()), .Some(w.damage.full())]
+        w.damage.damaged = true
+        w.whole_next = true
+    }
+    w.arm_top_off(cfg, told, now)
+    // A burst waits until both the motion and the keyframe are that long past.
+    let settled: u64 = std.num.min(now.saturating_sub(w.last_motion), look.since_key)
+    let paintover_due: bool = w.paintover_left > 0 && settled >= cfg.paintover_delay
+    let damaged: bool = w.damage.damaged
+    let quiet: u64 = std.num.min(now.saturating_sub(w.last_motion), now.saturating_sub(w.last_copy))
+    if !damaged { w.copy_pace.still(quiet) }
+    if look.lossy is .Some(rect) && quiet >= w.copy_pace.wait {
+        // Read here, sent by the encode task after every frame queued before it.
+        w.last_copy = now
+        w.copy_pace.sent()
+        let pixels: Vec<u8> = cast.capture.Screen.copy(rect)?
+        let _ = work.send(.Copy { copy: cast.copies.ExactCopy { rect, pixels, captured: std.sys.Clock.now() } })
+        return true
+    }
+    // The same for viewers across a network, block by block and as their links allow. A paint-over goes first, unless the
+    // flow holds it back: a viewer that froze as it steered kept every other one's copies back with it.
+    let plan: cast.copies.Plan = cast.copies.Plan.none()
+    if cfg.lossless && !damaged && !look.want_key && !(paintover_due && w.held_since is .None) {
+        w.enter("copies")
+        plan = cast.copies.plan(hub, w.refiner, told.packing, now)
+    }
+    if !plan.tiles.is_empty() {
+        let within: cast.geometry.Rect = plan.tiles[0]
+        for t in plan.tiles { within = within.union(t) }
+        let pixels: Vec<u8> = cast.capture.Screen.copy(within)?
+        told.packing.busy.store(true, .Release)
+        let captured: u64 = std.sys.Clock.now()
+        let cast.copies.Plan { tiles, .. } = move plan
+        let _ = work.send(.Pack { job: cast.copies.PackJob { tiles, within, pixels, captured } })
+        return true
+    }
+    if !damaged && !look.want_key && !paintover_due {
+        w.rest(mut poller, mut events, w.idle_for(cfg, look, plan, settled, quiet, now))?
+        return true
+    }
+    let interval: u64 = 1_000_000_000 / std.num.max(w.fps, 1u32).to_u64()
+    // A slightly early capture is allowed, so that a source's jitter does not alias into dropped frames.
+    let least: u64 = interval * 85 / 100
+    let since: u64 = now.saturating_sub(w.last_capture)
+    if since < least {
+        std.time.sleep(std.time.nanos(std.num.min(least - since, SLEEP_MAX)))
+        return true
+    }
+    // Apps present a frame as a burst of puts; the burst gets a moment to land, so that the capture holds one whole frame
+    // instead of its first tiles.
+    if w.damage.since is .Some(at) && now.saturating_sub(at) < cfg.coalesce {
+        std.time.sleep(std.time.nanos(std.num.min(cfg.coalesce - now.saturating_sub(at), SLEEP_MAX)))
+        return true
+    }
+    w.enter("flow")
+    if w.held(hub, look.want_key, interval.to_f64() / 1.0e6, now) {
+        hub.count({ mut c => c.flow_blocked += 1 })
+        wait(mut poller, mut events, .Some(FLOW_AGAIN))?
+        return true
+    }
+    // The picture is taken as the encoder is about to want it, into the frame it does not hold.
+    w.enter("encoder")
+    let left: Option<u64> = w.encoder.wait(now)
+    if left is .None && w.frames[w.next] is .None { left = .Some(cast.pace.RETURN_WAIT) }
+    if left is .Some(ns) {
+        let done: std.Result<cast.encode.Done, std.sync.RecvTimeoutError> =
+            back.recv_timeout(std.num.min(ns, cast.pace.RETURN_WAIT))
+        match move done {
+            .Ok(d) => w.returned(move d),
+            .Err(_) => {},
+        }
+        return true
+    }
+    w.take(cfg, hub, work, look.want_key, paintover_due)?
+    true
+}
+
+/// Names the step the loop is in from now on; one that took too long is logged.
+priv fn Watch.enter(mut w: Watch, step: str) needs { std.sys.Clock, std.Log } {
+    let now: u64 = std.sys.Clock.now()
+    let took: u64 = now.saturating_sub(w.step_at)
+    if took > STEP_SLOW { std.Log.warn("capture: ${took / MS} ms in ${w.step}") }
+    w.step = step.clone()
+    w.step_at = now
+}
+
+/// [[wait]] with nothing to do meanwhile: however long it is, it is no slow step.
+priv fn Watch.rest(mut w: Watch, mut poller: std.sys.Poller, mut events: Vec<std.sys.PollEvent>, timeout: Option<u64>)
+    needs { std.sys.Clock, std.sys.Poll, std.Log } fails { cast.capture.ScreenError } {
+    w.enter("idle")
+    wait(mut poller, mut events, timeout)?
+    w.step_at = std.sys.Clock.now()
+}
+
+/// Blocks until the screen or the hub has news, or `timeout` passes.
+priv fn wait(mut poller: std.sys.Poller, mut events: Vec<std.sys.PollEvent>, timeout: Option<u64>)
+    needs { std.sys.Poll } fails { cast.capture.ScreenError } {
+    let ready: std.Result<u64, std.sys.IoError> = try std.sys.Poll.wait(mut poller, mut events, timeout)
+    if ready.err() is .Some(e) { fail .Broken { why: "waiting for the screen: ${e.kind}" } }
+}
+
+/// A frame came back from the encode task.
+priv fn Watch.returned(mut w: Watch, move d: cast.encode.Done) {
+    let cast.encode.Done { frame, index, at, took } = move d
+    w.encoder.done(at, took)
+    w.frames[index] = .Some(move frame)
+}
+
+/// Answers whoever asked for a screenshot with the whole current screen, whether or not anyone is watching. What changed
+/// stays pending, so the stream still sends it. Only the pixels are copied here (the screen is live); who asked makes the
+/// PNG. The screen takes the damage for exactly these pixels with them, so the screenshot's `seq` covers what it shows and
+/// nothing drawn after it.
+priv fn Watch.snapshots(mut w: Watch, hub: cast.hub.Hub)
+    needs { cast.capture.Screen, std.sys.Clock } fails { cast.capture.ScreenError } {
+    if hub.state.with({ mut s => s.snapshots.is_empty() }) { return }
+    let bgrx: Vec<u8> = cast.capture.Screen.snapshot(mut w.damage)?
+    hub.note_changes(mut w.damage.changes, std.sys.Clock.now())
+    let shot: std.sync.Shared<cast.record.Snapshot> =
+        std.sync.Shared.new(cast.record.Snapshot { size: w.size, bgrx, seq: hub.activity.seq() })
+    hub.answer_snapshots(shot)
+    std.sync.Shared.release(move shot)
+}
+
+/// Reads the viewers: who steers, what the encoder aims at, how fast to capture, and what they need. The bitrate and the frame
+/// rate are set by it.
+priv fn Watch.look(mut w: Watch, mut s: cast.hub.State, cfg: cast.video.VideoConfig, bytes: u64, now: u64) -> Look {
+    let since_key: u64 = match s.last_keyframe {
+        .Some(at) => now.saturating_sub(at),
+        .None => std.u64.MAX,
+    }
+    let look: Look = Look {
+        watched: false,
+        paced: .None,
+        want_key: false,
+        late_key: false,
+        since_key,
+        lossy: .None,
+        again: .None,
+    }
+    let interval_ms: f64 = 1000.0 / std.num.max(w.fps, 1u32).to_f64()
+    let gap: bool = since_key >= RECOVERY_KEYFRAME_GAP
+    let viewers: Vec<cast.rate.Viewer> = []
+    for i in 0..s.clients.len() {
+        if !s.clients[i].takes_video() { continue }
+        look.again = cast.copies.sooner(look.again, s.clients[i].recover(interval_ms, now))
+        viewers.push(s.clients[i].policy(now))
+        // A lagging viewer's recovery waits for a gap since the last keyframe; a new viewer, and one whose decoder broke, do
+        // not. One that is still being encoded serves them all.
+        if s.clients[i].wants_key(gap) && !s.key_coming { look.want_key = true }
+        if !gap && s.clients[i].wants_key(true) { look.late_key = true }
+    }
+    look.watched = !viewers.is_empty()
+    if !look.watched {
+        w.leave_alone(mut s, cfg)
+        return look
+    }
+    let steer: Option<cast.rate.Viewer> = cast.rate.steering(viewers)
+    let steering: Option<u64> = if steer is .Some(v) { s.find(v.id) } else { .None }
+    s.steering = if steer is .Some(v) { v.id } else { 0 }
+    // A viewer on this computer's loopback drives: no network to spare, so the ceiling (and the rate, at once) is the local
+    // one, motion is encoded sharper, and the frame rate may follow its display.
+    let local: bool = steering is .Some(i) && s.clients[i].who.local
+    if local != w.local {
+        w.local = local
+        w.rate.set_ceiling((if local { cfg.local_max_kbps } else { cfg.max_kbps }).to_f64(), local)
+        s.local_steering = local
+    }
+    w.rate.note_encoded(bytes, now)
+    w.rate.update(steer, now)
+    s.target_kbps = w.rate.target.to_u32()
+    // The pace is the driving viewer's (its last input), else the steering one's; with neither (a restart's viewers waiting
+    // on their keyframe) it holds. Only the capture's: Chromium on Xvfb draws on its own 60 Hz clock whatever RandR's refresh
+    // rate says (measured 2026-11-20), so a faster pace needs a window started with --disable-frame-rate-limit.
+    let pacing: Option<u64> = s.driver()
+    if pacing is .None { pacing = steering }
+    if pacing is .Some(i) {
+        let hz: Option<u32> = if s.clients[i].who.local { .Some(s.clients[i].display_hz) } else { .None }
+        let fps: u32 = cast.rate.frame_rate(cfg.fps, cfg.local_fps, hz)
+        if fps != w.fps {
+            look.paced = .Some((w.fps, fps))
+            w.fps = fps
+            s.fps = fps
+            return look
+        }
+    }
+    if cfg.lossless && !w.damage.damaged && !look.want_key { look.lossy = cast.copies.lossy_area(s) }
+    look
+}
+
+/// Nobody watches any more: the next viewer starts from the beginning.
+priv fn Watch.leave_alone(mut w: Watch, mut s: cast.hub.State, cfg: cast.video.VideoConfig) {
+    if w.watched {
+        w.rate = cast.rate.RateCtl.new(cfg.max_kbps.to_f64(), cfg.min_kbps.to_f64())
+        w.local = false
+        s.local_steering = false
+        s.target_kbps = w.rate.target.to_u32()
+        s.steering = 0
+    }
+    w.watched = false
+    w.fps = cfg.fps
+    s.fps = cfg.fps
+}
+
+/// Another burst over what earlier still pictures sharpened, while an encoder says it could do more. Motion does not put it
+/// off (a blinking caret would forever): what is pending of it rides the refinements.
+priv fn Watch.arm_top_off(mut w: Watch, cfg: cast.video.VideoConfig, told: cast.encode.Told, now: u64) {
+    let .Some(t) = w.top_off else { return }
+    if now.saturating_sub(t.at) < cast.refine.TOP_OFF_EVERY { return }
+    if told.sharper.swap(false, .Relaxed) {
+        w.refiner.mark_due(t.blocks, now)
+        if w.paintover_left == 0 {
+            w.paintover_left = cfg.paintover_burst
+            w.burst_start = true
+        }
+    }
+    w.top_off = .None
+}
+
+/// How long there is nothing to do unless something wakes the loop: the first of the deadlines it keeps; None without any.
+priv fn Watch.idle_for(w: Watch, cfg: cast.video.VideoConfig, look: Look, plan: cast.copies.Plan, settled: u64, quiet: u64,
+    now: u64) -> Option<u64> {
+    let due: Option<u64> = cast.copies.sooner(plan.again, look.again)
+    if w.paintover_left > 0 { due = cast.copies.sooner(due, .Some(cfg.paintover_delay.saturating_sub(settled))) }
+    // The next exact copy, and the moment a copy sent has held long enough to bring the pace back.
+    if look.lossy is .Some(_) || w.copy_pace.unproven {
+        due = cast.copies.sooner(due, .Some(w.copy_pace.wait.saturating_sub(quiet)))
+    }
+    if w.top_off is .Some(t) {
+        due = cast.copies.sooner(due, .Some(cast.refine.TOP_OFF_EVERY.saturating_sub(now.saturating_sub(t.at))))
+    }
+    if look.late_key { due = cast.copies.sooner(due, .Some(RECOVERY_KEYFRAME_GAP.saturating_sub(look.since_key))) }
+    // The bitrate still steps toward what a still screen says.
+    if w.rate.settling() { due = cast.copies.sooner(due, .Some(RATE_AGAIN)) }
+    due
+}
+
+/// Whether the links hold this capture back.
+priv fn Watch.held(mut w: Watch, hub: cast.hub.Hub, want_key: bool, interval_ms: f64, now: u64) -> bool needs { std.Log } {
+    let stalled: Vec<Stalled> = []
+    let flow: Flow = hub.state.with({ mut s => s.flow(interval_ms, now, mut stalled) })
+    for v in stalled {
+        let next: str = if v.stuck { "waiting for its socket to take them" } else { "resyncing" }
+        std.Log.warn("viewer ${v.id} stalled (${v.backlog.frames} frames, ${v.backlog.age_ms.to_u64()} ms); $next")
+    }
+    let held: bool = match flow {
+        .Open => false,
+        .Acks => !want_key,
+        .Track => !want_key || (w.held_since is .Some(at) && now.saturating_sub(at) < TRACK_HOLD_MAX),
+    }
+    if !held {
+        w.held_since = .None
+    } else if w.held_since is .None {
+        w.held_since = .Some(now)
+    }
+    held
+}
+
+/// What may hold the next capture back. Only the steering viewer does: anyone else who falls behind is skipped by the encode
+/// task instead. A viewer silent for 4 s (a dead socket, a tab the browser froze) stops counting as behind and starts over
+/// from a keyframe once its socket has taken what it was sent (`Client.stall`). A viewer whose pictures ride a track acks
+/// nothing: what gates it is how far the track runs ahead of its link's share (`Client.track_full`).
+priv fn cast.hub.State.flow(mut s: cast.hub.State, interval_ms: f64, now: u64, mut stalled: Vec<Stalled>) -> Flow {
+    let flow: Flow = .Open
+    for i in 0..s.clients.len() {
+        if !s.clients[i].takes_video() || s.clients[i].who.internal { continue }
+        let steers: bool = s.clients[i].id == s.steering
+        if s.clients[i].on_track() {
+            if steers && s.clients[i].track_full(interval_ms, now) { flow = .Track }
+            continue
+        }
+        let backlog: cast.rate.Backlog = s.clients[i].backlog(now)
+        if backlog.frames == 0 { continue }
+        if backlog.age_ms > STALL_MS {
+            s.clients[i].stall()
+            stalled.push(Stalled { id: s.clients[i].id, backlog, stuck: s.clients[i].stream == .Stuck })
+        } else if steers && cast.rate.behind(backlog.frames, backlog.age_ms, s.clients[i].rtt_ms(), interval_ms) {
+            flow = .Acks
+        }
+    }
+    flow
+}
+
+priv fn both(a: Option<cast.geometry.Band>, b: Option<cast.geometry.Band>) -> Option<cast.geometry.Band> {
+    let .Some(x) = a else { return b }
+    let .Some(y) = b else { return a }
+    .Some(x.union(y))
+}
+
+/// Takes the picture as it is now into the next frame and hands that to the encode task with what is asked of it, unless
+/// there turns out to be nothing to send.
+priv fn Watch.take(mut w: Watch, cfg: cast.video.VideoConfig, hub: cast.hub.Hub, work: std.sync.Channel<cast.encode.Work>,
+    want_key: bool, paintover_due: bool)
+    needs { cast.capture.Screen, std.sys.Clock, std.Log } fails { cast.capture.ScreenError } {
+    w.enter("grab")
+    let start: u64 = std.sys.Clock.now()
+    let captured: u64 = w.damage.since ?? start
+    // The blocks that changed; None: all of them.
+    let dirty: Option<Vec<u8>> = .Some(w.damage.take_blocks())
+    if w.whole_next { dirty = .None }
+    w.whole_next = false
+    match dirty {
+        .Some(map) => w.refiner.mark(map, start),
+        .None => w.refiner.mark_all(start),
+    }
+    let band: Option<cast.geometry.Band> = if w.damage.damaged { w.damage.take_band() } else { .None }
+    if band is .Some(b) { cast.capture.Screen.grab(b)? }
+    let grabbed: u64 = std.sys.Clock.now()
+    let moved: bool = band is .Some(_)
+    // There was no damage after all.
+    if !moved && !want_key && !paintover_due { return }
+    // Sharpen only what was sent at motion quality; with nothing pending, or all of it exact by now, there is nothing to send.
+    let paint: Option<cast.refine.Sharpen> = if paintover_due && !moved && !want_key { w.refiner.pending_map() } else { .None }
+    if paintover_due && !moved && !want_key && !worth_sending(hub, paint) {
+        w.paintover_left = 0
+        w.refiner.clear_all()
+        return
+    }
+    // What this capture changed, for the exact viewers: the changed blocks, else the damaged rows.
+    let changed: Option<Vec<u8>> = .None
+    if band is .Some(b) {
+        changed = .Some(match dirty {
+            .Some(map) => map.clone(),
+            .None => w.blocks_of(b),
+        })
+    }
+    let index: u64 = w.next
+    let free: Option<cast.frame.Frame> = std.mem.replace(mut w.frames[index], .None)
+    let .Some(frame) = move free else { return }
+    let todo: Option<cast.geometry.Band> = both(w.lacks[index], band)
+    w.lacks[1 - index] = both(w.lacks[1 - index], band)
+    w.lacks[index] = .None
+    if todo is .Some(rows) { cast.capture.Screen.fill(mut frame, rows, cfg.convert_threads)? }
+    let now: u64 = std.sys.Clock.now()
+
+    let blocks: u64 = w.refiner.blocks()
+    let share: u64 = match dirty {
+        .Some(map) => map.count({ d => d != 0 }),
+        .None => blocks,
+    }
+    let fresh: bool = moved && !want_key && w.fresh.motion(share, blocks, start)
+    let refine: Option<cast.refine.Sharpen> = .None
+    if moved {
+        w.copy_pace.moved(now.saturating_sub(w.last_copy))
+        w.last_motion = now
+        w.paintover_left = cfg.paintover_burst
+        w.burst_start = true
+        // Blocks that have gone still are sharpened beside what moves; not on a fresh frame, whose budget is for the new
+        // content at motion quality.
+        if !want_key && !fresh {
+            let due: Option<cast.refine.Sharpen> = w.refiner.due(now)
+            if worth_sending(hub, due) { refine = move due }
+        }
+    } else if paintover_due {
+        w.paintover_left -= 1
+    }
+    let refines: bool = refine is .Some(_)
+    // The whole picture's, on a screen that stands still.
+    let paints: bool = !moved && paintover_due
+    if want_key {
+        // A keyframe is squeezed into the rate cap; sharpen all of it once still. On a still screen nothing else arms the
+        // burst (motion does), and a viewer that joined or lost a picture would keep the keyframe's blur.
+        w.refiner.mark_all(now)
+        w.paintover_left = cfg.paintover_burst
+        w.burst_start = true
+    }
+    let last: bool = paints && w.paintover_left == 0
+    if last { w.refiner.clear_all() }
+    // A refinement is a run of one pass; a burst's budget comes with its first.
+    let still_passes: u32 = 0
+    if refines {
+        still_passes = 1
+    } else if paints && !want_key && w.burst_start {
+        still_passes = std.num.max(cfg.paintover_burst, 1u32)
+        w.burst_start = false
+    }
+    // A refinement encodes what moved plus what is due; everything else stays skipped.
+    let coded: Option<Vec<u8>> = .None
+    if refine is .Some(r) {
+        cast.refine.note_still(mut w.top_off, r.map, now)
+        band = both(band, .Some(r.band))
+        let map: Vec<u8> = dirty ?? Vec.filled(r.map.len(), 1u8)
+        for i in 0..std.num.min(map.len(), r.map.len()) { map[i] = map[i] | r.map[i] }
+        coded = .Some(move map)
+    } else if paint is .Some(p) {
+        cast.refine.note_still(mut w.top_off, p.map, now)
+        band = both(band, .Some(p.band))
+        coded = .Some(p.map.clone())
+    } else if !want_key {
+        coded = move dirty
+    }
+    let key_kbit: Option<u32> = hub.state.with({ mut s => s.captured(want_key, now) })
+    hub.count({ mut c =>
+        c.captured += 1
+        c.damage_wait_us += start.saturating_sub(captured) / 1000
+        c.grab_us += grabbed.saturating_sub(start) / 1000
+        c.convert_us += now.saturating_sub(grabbed) / 1000
+        if paints { c.paintovers += 1 }
+        if refines { c.refines += 1 }
+    })
+    w.last_capture = start
+    w.next = 1 - index
+    let handed: u64 = std.sys.Clock.now()
+    w.encoder.sent(handed, handed.saturating_sub(start))
+    let _ = work.send(.Frame { job: cast.encode.Job {
+        frame,
+        index,
+        idr: want_key,
+        paintover: refines || paints,
+        last,
+        still_passes,
+        fresh,
+        key_kbit,
+        band,
+        coded,
+        changed,
+        captured,
+    } })
+}
+
+/// Whether there is something to sharpen that some viewer does not already have exactly.
+priv fn worth_sending(hub: cast.hub.Hub, s: Option<cast.refine.Sharpen>) -> bool {
+    match s {
+        .Some(what) => !cast.copies.exact_for_all(hub, what.map),
+        .None => false,
+    }
+}
+
+/// The blocks of the rows `b`.
+priv fn Watch.blocks_of(w: Watch, b: cast.geometry.Band) -> Vec<u8> {
+    let map: Vec<u8> = Vec.filled(w.refiner.blocks(), 0u8)
+    for i in b.y0.to_u64() / 16 * w.refiner.columns..cast.capture.blocks_in(b.y1) * w.refiner.columns { map[i] = 1 }
+    map
+}
+
+/// Notes a picture taken for the encoder at `now`, a keyframe when `key`. The most a keyframe, or a fresh frame, may take when
+/// some viewer's pictures ride a track: every viewer gets a keyframe, the one that asked for it (not started, so not
+/// steering) as well, so the slowest track's link sets its size.
+priv fn cast.hub.State.captured(mut s: cast.hub.State, key: bool, now: u64) -> Option<u32> {
+    if key {
+        s.last_keyframe = .Some(now)
+        s.key_coming = true
+    }
+    let least: Option<f64> = .None
+    for i in 0..s.clients.len() {
+        if !s.clients[i].takes_video() { continue }
+        if key { s.clients[i].key_captured() }
+        if s.clients[i].who.internal { continue }
+        let .Some(kbps) = s.clients[i].track_kbps() else { continue }
+        least = .Some(kbps.min(least ?? kbps))
+    }
+    match least {
+        .Some(kbps) => .Some(cast.pace.key_budget_kbit(kbps)),
+        .None => .None,
+    }
+}

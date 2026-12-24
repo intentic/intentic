@@ -230,6 +230,8 @@ pub struct Network {
     /// The containers on it now, by name, with their addresses there (`Containers`: only those connected, which is
     /// every running one).
     pub members: Vec<(String, Vec<Net>)>,
+    /// The interface on the host that everything on it goes through, for a network of docker's bridge driver.
+    pub bridge: Option<String>,
 }
 
 /// A network's facts from its `docker network inspect` object. Pure.
@@ -257,7 +259,22 @@ pub fn network(inspected: &Value) -> Network {
         labelled: labels
             .is_some_and(|labels| labels.keys().any(|key| key.starts_with("dev.intentic."))),
         members: members(&inspected["Containers"]),
+        bridge: bridge(inspected),
     }
+}
+
+/// The bridge driver's interface: the one the network was made with a name for, else `br-` and the id's first twelve.
+/// A name is written into the rules, so one with anything in it but what docker's own have is none. Pure.
+fn bridge(inspected: &Value) -> Option<String> {
+    if inspected["Driver"] != "bridge" {
+        return None;
+    }
+    let name = match inspected["Options"].get("com.docker.network.bridge.name") {
+        Some(named) => named.as_str()?.to_string(),
+        None => format!("br-{}", inspected["Id"].as_str()?.get(..12)?),
+    };
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte);
+    ((1..=15).contains(&name.len()) && name.bytes().all(plain)).then_some(name)
 }
 
 /// A network inspect's `Containers`, as names and addresses, sorted by name. Docker writes each address with the
@@ -315,6 +332,9 @@ pub struct Fence {
     /// The shared networks (not ic's own) it is fenced on by subnet, remembered with what ic applied, so a sandbox whose
     /// container was removed (Compose's recreate) stays fenced on them until it comes back: [`fence`] with no container.
     pub networks: Vec<String>,
+    /// The interface of ic's own network for it. What comes in there is the sandbox's whatever source address it
+    /// carries: a link-local one is in no subnet, and root in a container writes any address it likes.
+    pub bridge: Option<String>,
 }
 
 /// Why no fence can be drawn yet, or at all.
@@ -365,9 +385,11 @@ pub fn fence(
         let mut excluded: Vec<Net> = Vec::new();
         let mut names: Vec<String> = Vec::new();
         let mut matched: Option<Match> = None;
+        let mut bridge: Option<String> = None;
         if let Some(ours) = ours.filter(|ours| !ours.subnets.is_empty()) {
             push_unique(&mut sources, ours.subnets.iter().cloned());
             matched = Some(Match::Network);
+            bridge = ours.bridge.clone();
         }
         for network in networks
             .iter()
@@ -392,6 +414,7 @@ pub fn fence(
                 sources,
                 excluded,
                 networks: names,
+                bridge,
             }),
             None => Err(NoFence::NotYet(
                 "the sandbox has no container yet".to_string(),
@@ -419,19 +442,20 @@ pub fn fence(
         }
     }
     let on_ours = ours.filter(|ours| {
-        container
-            .attachments
-            .iter()
-            .any(|attachment| attachment.network == ours.name)
+        !ours.subnets.is_empty()
+            && container
+                .attachments
+                .iter()
+                .any(|attachment| attachment.network == ours.name)
     });
     let mut sources: Vec<Net> = Vec::new();
     let mut excluded: Vec<Net> = Vec::new();
     let matched = match on_ours {
-        Some(ours) if !ours.subnets.is_empty() => {
+        Some(ours) => {
             push_unique(&mut sources, ours.subnets.iter().cloned());
             Match::Network
         }
-        _ => Match::Address,
+        None => Match::Address,
     };
     /* EVERY OTHER NETWORK IT IS ON, FAIL SAFE: the network's subnet, less the addresses of the containers on it that are
     not this sandbox. A sandbox recreated onto a new address is fenced from its first packet (it is in the subnet and
@@ -445,28 +469,29 @@ pub fn fence(
         .flat_map(|attachment| attachment.addresses.iter())
         .collect();
     for attachment in &container.attachments {
-        if matched == Match::Network && on_ours.is_some_and(|ours| ours.name == attachment.network)
-        {
+        if on_ours.is_some_and(|ours| ours.name == attachment.network) {
             continue;
         }
-        match networks
+        if let Some(network) = networks
             .iter()
             .find(|network| network.name == attachment.network)
             .filter(|network| !network.subnets.is_empty())
         {
-            Some(network) => {
-                push_unique(&mut sources, network.subnets.iter().cloned());
-                let siblings = network
-                    .members
-                    .iter()
-                    .filter(|(name, _)| !own.contains(name))
-                    .flat_map(|(_, addresses)| addresses.iter().cloned())
-                    .filter(|address| !own_addresses.contains(&address));
-                push_unique(&mut excluded, siblings);
-                names.push(network.name.clone());
-            }
-            // A network docker would not describe: the container's own addresses there, as docker gave them.
-            None => push_unique(&mut sources, attachment.addresses.iter().cloned()),
+            push_unique(&mut sources, network.subnets.iter().cloned());
+            let siblings = network
+                .members
+                .iter()
+                .filter(|(name, _)| !own.contains(name))
+                .flat_map(|(_, addresses)| addresses.iter().cloned())
+                .filter(|address| !own_addresses.contains(&address));
+            push_unique(&mut excluded, siblings);
+            names.push(network.name.clone());
+        }
+    }
+    // An address of its own that no described network holds is fenced as docker gave it.
+    for address in own_addresses {
+        if !sources.iter().any(|range| address.within(range)) {
+            sources.push(address.clone());
         }
     }
     if sources.is_empty() {
@@ -483,6 +508,7 @@ pub fn fence(
         excluded,
         peers,
         networks: names,
+        bridge: on_ours.and_then(|ours| ours.bridge.clone()),
     })
 }
 
@@ -698,6 +724,7 @@ mod tests {
             ],
             ours_for: None,
             labelled: false,
+            bridge: None,
         };
         let fence_ = fence("work", None, std::slice::from_ref(&shared)).unwrap();
         assert_eq!(fence_.matched, Match::Address);
@@ -739,6 +766,7 @@ mod tests {
             ours_for: None,
             labelled: false,
             members: vec![],
+            bridge: None,
         };
         let fence_ = fence("work", Some(&stopped), &[shared]).unwrap();
         assert_eq!(fence_.matched, Match::Address);
@@ -751,6 +779,74 @@ mod tests {
             fence("work", Some(&host), &[]),
             Err(NoFence::Never(_))
         ));
+    }
+
+    #[test]
+    fn the_interface_of_a_bridge_network_is_the_one_its_packets_come_in_through() {
+        let on = |options: Value| {
+            network(&json!({
+                "Name": "intentic-workspace-work",
+                "Id": "0123456789abcdef0123",
+                "Driver": "bridge",
+                "Options": options,
+                "Labels": { "dev.intentic.sandbox": "work", "dev.intentic.kind": "network" },
+                "IPAM": { "Config": [{ "Subnet": "172.20.0.0/16" }] },
+            }))
+        };
+        let own = on(json!({}));
+        assert_eq!(own.bridge.as_deref(), Some("br-0123456789ab"));
+        let named = |name: &str| on(json!({ "com.docker.network.bridge.name": name })).bridge;
+        assert_eq!(named("sbx0").as_deref(), Some("sbx0"));
+        // A name goes into the rules as it is, so one that could end the word there is none.
+        for odd in ["", "a\" accept", "far-too-long-a-name"] {
+            assert_eq!(named(odd), None, "{odd}");
+        }
+        let other = json!({ "Name": "n", "Id": "0123456789abcdef", "Driver": "macvlan" });
+        assert_eq!(network(&other).bridge, None);
+
+        // Fenced by it with a container and without one, and only on ic's own network.
+        let box_ = container(&inspected(
+            "intentic-workspace-work",
+            json!({ "intentic-workspace-work": { "IPAddress": "172.20.0.2" } }),
+            false,
+            "runc",
+        ));
+        for container in [Some(&box_), None] {
+            let fence_ = fence("work", container, std::slice::from_ref(&own)).unwrap();
+            assert_eq!(fence_.bridge.as_deref(), Some("br-0123456789ab"));
+        }
+        let shared = Network {
+            name: "proj_default".into(),
+            ours_for: None,
+            labelled: false,
+            ..own.clone()
+        };
+        let composed = container(&inspected(
+            "proj_default",
+            json!({ "proj_default": { "IPAddress": "172.20.0.2" } }),
+            false,
+            "runc",
+        ));
+        assert_eq!(
+            fence("work", Some(&composed), &[shared]).unwrap().bridge,
+            None
+        );
+    }
+
+    #[test]
+    fn an_address_of_its_own_no_described_network_holds_is_fenced_too() {
+        // Docker described the network without its IPv6 half.
+        let box_ = container(&inspected(
+            "intentic-workspace-work",
+            json!({ "intentic-workspace-work": { "IPAddress": "172.20.0.2", "GlobalIPv6Address": "fd00:20::2" } }),
+            false,
+            "runc",
+        ));
+        let fence_ = fence("work", Some(&box_), &[ours("work", &["172.20.0.0/16"])]).unwrap();
+        assert_eq!(
+            fence_.sources,
+            vec![net("172.20.0.0/16"), net("fd00:20::2")]
+        );
     }
 
     #[test]

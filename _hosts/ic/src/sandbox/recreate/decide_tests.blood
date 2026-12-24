@@ -1,0 +1,242 @@
+namespace ic.sandbox.recreate
+
+const PLAIN_UPDATE: Mode = .Update { channel: .None, force: false, recreate: false }
+
+test "a rollback remembers the version it left so no background download brings it back" {
+    // A rollback onto a release tag (a pruned pin, `--to <version>`) follows the registry again, and the unattended
+    // prepare then staged the very version just left for the daemon to install by itself.
+    let rollback: Mode = .Rollback { to: .None }
+    assert gone_back_from(rollback, .None, .Some("1.3.0"), .Some("1.2.0")) == .Some("1.3.0")
+    // An update keeps what the record said, and forgets it once that version is chosen again.
+    assert gone_back_from(PLAIN_UPDATE, .Some("1.3.0"), .Some("1.2.0"), .Some("1.4.0")) == .Some("1.3.0")
+    assert gone_back_from(PLAIN_UPDATE, .Some("1.3.0"), .Some("1.2.0"), .Some("1.3.0")) is .None
+    // A rollback whose left version could not be named keeps the record's.
+    assert gone_back_from(rollback, .Some("1.3.0"), .None, .Some("1.2.0")) == .Some("1.3.0")
+}
+
+/// A record with an update prepared for `channel`, built from base id `base` with the recipe hash `env`.
+fn prepared(channel: str, base: str, env: Option<str>) -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord {
+        channel: .Some("stable"),
+        current: .Some("ghcr.io/intentic/sandbox:stable"),
+        staged: .Some("intentic-sandbox-env-abc:0123456789ab"),
+        staged_base: .Some(base.clone()),
+        staged_env: env.clone(),
+        staged_channel: .Some(channel.clone()),
+        staged_version: .Some("1.4.2"),
+    }
+}
+
+test "switches edit only their own token and leave the rest of the owners list alone" {
+    assert apply_switches("", .Some(true), .None) == "--privileged"
+    assert apply_switches("--privileged", .Some(true), .None) == "--privileged"
+    assert apply_switches("--privileged --gpus=all", .Some(false), .None) == "--gpus=all"
+    assert apply_switches("--privileged", .None, .Some(true)) == "--privileged --gpus=all"
+    // A token the owner carries that this binary knows nothing about rides on untouched.
+    assert apply_switches("--device=/dev/net/tun --privileged", .Some(false), .Some(true))
+        == "--device=/dev/net/tun --gpus=all"
+    assert apply_switches("--gpus=all", .Some(false), .Some(false)) == ""
+    assert apply_switches("  --privileged   --privileged ", .None, .None) == "--privileged"
+}
+
+test "only a held port is worth waiting out and the address is never matched on" {
+    // Verbatim dockerd, the refusal this whole retry exists for.
+    assert port_still_held(
+        "docker: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint intentic-sandbox-sandbox-0738cd6b5027 (c3808c38): Bind for 127.0.0.1:29293 failed: port is already allocated",
+    )
+    // The same refusal for another sandbox's port: matched on the message, so no port arithmetic here has to agree with
+    // the contract's.
+    assert port_still_held("Bind for 127.0.0.1:28937 failed: port is already allocated")
+    // The failures the second attempt is for: waiting changes none of them.
+    for refusal in [
+        r#"docker: Error response from daemon: could not select device driver "" with capabilities: [[gpu]]"#,
+        "docker: Error response from daemon: privileged mode is incompatible with this host",
+        "",
+    ] { assert !port_still_held(refusal) }
+}
+
+fn seed(name: str, value: str) -> ic.contract.Seed { ic.contract.Seed { name: name.clone(), value: value.clone() } }
+
+test "a reshape seeds exactly what was asked and states the token list again only when a switch moved" {
+    let caps = ic.shape.Ask { memory: .Some("12g"), cpus: .Some("") }
+    // The carried list is still what the host is probed about, but it is NOT stated again as a seed: it replays off the
+    // old container like every other pair.
+    assert reshape_seeds(caps, "--gpus=all")
+        == ("--gpus=all", [seed("SANDBOX_MEMORY", "12g"), seed("SANDBOX_CPUS", "")])
+    let switch = ic.shape.Ask { privileged: .Some(true) }
+    assert reshape_seeds(switch, "--gpus=all")
+        == ("--gpus=all --privileged", [seed("SANDBOX_RUNTIME", "--gpus=all --privileged")])
+    // Withdrawing the last token seeds an EMPTY list, which is the contract's "clear", not "leave it".
+    let withdraw = ic.shape.Ask { gpus: .Some(false) }
+    assert reshape_seeds(withdraw, "--gpus=all") == ("", [seed("SANDBOX_RUNTIME", "")])
+}
+
+test "a prepared update for this channel and this recipe is taken" {
+    // The ordinary case, and the whole point: the pull and the build already happened, so the click is a cutover.
+    assert staged_still_fits(
+        prepared("stable", "sha256:new", .Some("deadbeef")),
+        "stable",
+        .Some("deadbeef"),
+        .Some("sha256:old"),
+    )
+    // A stock sandbox has no recipe on either side, and absent must match absent.
+    assert staged_still_fits(prepared("stable", "sha256:new", .None), "stable", .None, .Some("sha256:old"))
+}
+
+test "a prepared update for a different channel is not this update" {
+    // `ic sandbox update --channel beta` on a sandbox with a stable build staged must fetch beta.
+    assert !staged_still_fits(prepared("stable", "sha256:new", .None), "beta", .None, .Some("sha256:old"))
+}
+
+test "a recipe the owner has approved again since invalidates what was staged" {
+    // The staged image holds the recipe it was built with.
+    let with_recipe = prepared("stable", "sha256:new", .Some("deadbeef"))
+    assert !staged_still_fits(with_recipe, "stable", .Some("cafebabe"), .Some("sha256:old"))
+    // Approved since a STOCK prepare: still not what is staged.
+    let stock = prepared("stable", "sha256:new", .None)
+    assert !staged_still_fits(stock, "stable", .Some("cafebabe"), .Some("sha256:old"))
+    // And the reverse: a recipe withdrawn after the prepare.
+    assert !staged_still_fits(with_recipe, "stable", .None, .Some("sha256:old"))
+}
+
+test "a sandbox that already reached the staged base has nothing to apply" {
+    // Prepared, then updated by some other route. The container is already on it, so the ordinary path runs and says so
+    // instead of the fast path performing a restart that changes nothing.
+    assert !staged_still_fits(prepared("stable", "sha256:same", .None), "stable", .None, .Some("sha256:same"))
+}
+
+test "a record with nothing staged never takes the fast path" {
+    let bare = ic.record.ChannelRecord { channel: .Some("stable"), current: .Some("img:1") }
+    assert !staged_still_fits(bare, "stable", .None, .Some("sha256:old"))
+    // A base identity that could not be resolved at prepare time is an unknown, and an unknown must not be read as
+    // "already applied".
+    let unknown = ic.record.ChannelRecord { staged_base: .None, ..prepared("stable", "sha256:new", .None) }
+    assert staged_still_fits(unknown, "stable", .None, .None)
+}
+
+test "an update runs a staged image only when a prepare for this sandbox can have left it" {
+    assert is_prepared_build("abc", "ghcr.io/intentic/sandbox:stable")
+    assert is_prepared_build("abc", "intentic-sandbox-env-abc:0123456789ab")
+    for planted in ["intentic-sandbox-env-other:0123456789ab", "evil.example.com/sandbox:stable", "alpine", ""] {
+        assert !is_prepared_build("abc", planted)
+    }
+}
+
+test "only a sandbox on the official registry is tracked unattended" {
+    let stable: Option<str> = .Some("ghcr.io/intentic/sandbox:stable")
+    // The stock shape: base and image are the same registry reference.
+    assert follows_registry(stable, stable)
+    // An environment build: the image is local, the base it extends is the registry's.
+    assert follows_registry(stable, .Some("intentic-sandbox-env-abc:0123456789ab"))
+    // Any channel counts: following beta is still following the registry.
+    assert follows_registry(.Some("ghcr.io/intentic/sandbox:beta"), .None)
+}
+
+test "a pinned dev or rolled back sandbox is left alone unattended" {
+    // The dev loop: staging :stable here would light an "update ready" card whose click moves a deliberately local
+    // sandbox onto the release it is dogfooding ahead of.
+    assert !follows_registry(.Some("intentic-sandbox:dev"), .Some("intentic-sandbox:dev"))
+    // A rollback pin: the owner just fled the current release; the next one is theirs to take by hand.
+    assert !follows_registry(.Some("intentic-sandbox-rollback-abc:0123456789ab"), .None)
+    // A custom registry, and a bare tag with no registry at all.
+    assert !follows_registry(.Some("registry.example.com/sandbox:v1"), .None)
+    assert !follows_registry(.None, .Some("my-own-build:latest"))
+    // Neither stamp: a container older than the run contract, so untouched.
+    assert !follows_registry(.None, .None)
+    // The registry name alone, with no tag, names nothing that can be pulled.
+    assert !follows_registry(.Some("ghcr.io/intentic/sandbox:"), .None)
+}
+
+test "only the dogfood base refuses a registry update" {
+    let dev: Option<str> = .Some(DEV_TAG)
+    // The dev loop, with and without a recipe of its own.
+    assert built_from_checkout(dev, dev)
+    assert built_from_checkout(dev, .Some("intentic-sandbox-dev-env-abc:0123456789ab"))
+    // No base stamped at all, the shape of a bare dev run: the image itself answers.
+    assert built_from_checkout(.None, dev)
+    // NARROWER THAN follows_registry ON PURPOSE. Both of these are unpublished too, and updating off either is ordinary:
+    // a rollback pin is how a rolled-back sandbox rejoins its channel, and a pinned build is a choice of image rather
+    // than a checkout.
+    assert !built_from_checkout(.Some("intentic-sandbox-rollback-abc:0123456789ab"), .None)
+    assert !built_from_checkout(.None, .Some("my-own-build:latest"))
+    assert !built_from_checkout(
+        .Some("ghcr.io/intentic/sandbox:stable"),
+        .Some("intentic-sandbox-env-abc:0123456789ab"),
+    )
+    // A container older than the run contract stamps neither, and is left updatable.
+    assert !built_from_checkout(.None, .None)
+}
+
+test "a forced update off a checkout moves the recipe onto the registry" {
+    let registry = "ghcr.io/intentic/sandbox:stable"
+    // --force on a checkout build: the recipe's dev FROM is left behind, or the update rebuilds on (or tries to pull)
+    // the very image it was asked to leave.
+    assert update_base(.Some(DEV_TAG), true, registry) == registry
+    // An ordinary update moves along whatever base the recipe names.
+    assert update_base(.Some("ghcr.io/intentic/sandbox:beta"), false, registry) == "ghcr.io/intentic/sandbox:beta"
+    // No recipe: the registry image either way.
+    assert update_base(.None, false, registry) == registry
+    assert update_base(.None, true, registry) == registry
+}
+
+test "a runner built from a checkout updates without being forced" {
+    let forced: Mode = .Update { channel: .None, force: true, recreate: false }
+    // A person's dogfood sandbox keeps its guard: only --force leaves the checkout build behind.
+    assert !update_leaves_checkout(PLAIN_UPDATE, false)
+    assert update_leaves_checkout(forced, false)
+    // A runner's image is its parent's call: the Update button and the parent's own update move it.
+    assert update_leaves_checkout(PLAIN_UPDATE, true)
+}
+
+test "a failed swap ends on where the sandbox stands not where it was meant to" {
+    assert restored_line(.Answering, false, "abc")
+        == "\n       Your previous sandbox was restored and answers again — the update did not take."
+    // The restored container down too, named with the reason the wait found.
+    let why = "its daemon keeps crashing: netd restarted it 3 times in the last ten minutes, each time after Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ssh2'"
+    let line = restored_line(.Down { why: "$why" }, false, "abc")
+    assert line.contains("does not come up either: $why.")
+    assert line.contains("`ic sandbox doctor abc`")
+    assert !line.contains("restored and answers")
+    // A dev sandbox's previous container runs the same checkout code: the code is named, with both ways out.
+    let dev = restored_line(.Down { why: "$why" }, true, "abc")
+    assert dev.contains("the compiled trees from your checkout")
+    assert dev.contains("`sh _sandbox/sandbox/scripts/dev-restart.sh abc`")
+    assert dev.contains("`pnpm rebuild:sandbox abc`")
+    // Nothing to put back says nothing more: where it could not, the restore said so itself.
+    assert restored_line(.NotPut, true, "abc") == ""
+}
+
+test "the sandbox is told which verb moves it and between which versions" {
+    assert intent_of(PLAIN_UPDATE, "stable", .Some("1.315.0"), .Some("1.316.0"))
+        == (.Update, "`ic sandbox update`: from 1.315.0 to 1.316.0 (channel stable).")
+    assert intent_of(.Rollback { to: .None }, "stable", .Some("1.316.0"), .None)
+        == (.Swap, "`ic sandbox rollback`: from 1.316.0 back to the new image.")
+    let reshape: Mode = .Reshape { ask: ic.shape.Ask { memory: .Some("12g"), cpus: .Some("") } }
+    assert intent_of(reshape, "stable", .Some("1.316.0"), .Some("1.316.0"))
+        == (.Reshape, "`ic sandbox reshape`: recreated on 1.316.0 with memory 12g, cpus default.")
+    let (action, said) = intent_of(.Rebuild { hash: "0123456789abcdef" }, "stable", .None, .Some("1.316.0"))
+    assert action == .Rebuild
+    assert said.contains("0123456789ab on 1.316.0")
+    let every: Mode = .Reshape {
+        ask: ic.shape.Ask { privileged: .Some(true), gpus: .Some(false), swap: .Some("4g") },
+    }
+    assert intent_of(every, "stable", .None, .None)
+        == (.Reshape, "`ic sandbox reshape`: recreated on the running version with privileged on, gpus off, swap 4g.")
+    assert intent_of(.Reshape { ask: ic.shape.Ask {} }, "stable", .Some("1.3.0"), .None)
+        == (.Reshape, "`ic sandbox reshape`: recreated on 1.3.0 with the shape saved for its next restart.")
+}
+
+test "a base that cannot be named is current only on proof" {
+    // A sandbox stayed on an old release for good: a prepare rebuilt its environment's tag on the new base, the
+    // containerd image store took the running build's record with it, and "the pull moved nothing" was read as "already
+    // current" on every update after that.
+    let pulled = "sha256:new"
+    // The running image IS the tag's, or its layers show it is built on it.
+    assert unnamed_base_is_current(.Some("$pulled"), pulled, .None)
+    assert unnamed_base_is_current(.Some("sha256:overlay"), pulled, .Some(true))
+    // Built on something else, an image that cannot be inspected any more, or a container that cannot be read: not
+    // current, whatever the pull said.
+    assert !unnamed_base_is_current(.Some("sha256:overlay"), pulled, .Some(false))
+    assert !unnamed_base_is_current(.Some("sha256:gone"), pulled, .None)
+    assert !unnamed_base_is_current(.None, pulled, .None)
+}

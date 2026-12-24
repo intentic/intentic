@@ -1,0 +1,71 @@
+/// Signing in, the board, a conversation and a message, end to end.
+namespace mobile
+
+test "signs in and shows the board live, then a conversation, then sends" {
+    provide { Props.Real } {
+        let store = "/tmp/intentic-mobile-flow-${std.sys.Clock.wall().ns}"
+        let kept = store.clone()
+        let s = Stage.open(store, Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            let agent = "cnv_1"
+            assert s.next("the first word") == .Session { state: .SignedOut }
+            s.platform(["sbx_1"])
+            s.daemon("sbx_1", [mobile.board.agent(agent, "idle")])
+            let id = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
+            let signed = false
+            let live = false
+            let board = false
+            let done = false
+            while !(signed && live && board && done) {
+                match s.next("the sign-in") {
+                    .Session { state: .SignedIn { email, .. } } => {
+                        assert email == "ada@example.com"
+                        signed = true
+                    }
+                    // Before the roster is here the board is empty.
+                    .Board { sandbox, cards } => {
+                        assert sandbox == "sbx_1"
+                        if cards.len() == 1 && cards[0].id == agent { board = true }
+                    }
+                    .Link { state: .Live, .. } => { live = true }
+                    .Reply { id: of, outcome } => {
+                        assert of == id && outcome == .Done
+                        done = true
+                    }
+                    _ => {}
+                }
+            }
+            // The platform is asked with its cookie, the daemon with the session it gave for the platform's word.
+            assert s.fake.asked("/rpc/sandbox/list")[0].header("cookie") == COOKIE
+            assert s.fake.asked("/sbx_1/system/session")[0].header("authorization") == "Bearer ia1.proof"
+            assert s.fake.asked("/sbx_1/agents")[0].header("authorization") == "Bearer sbx_1-token"
+
+            // A conversation: its newest page, then its live run, a patch, and the run's end.
+            s.fake.on("GET", "/sbx_1/agents/$agent/transcript", json(r#"{"messages":[{"role":"user","text":"Add soft deletes","run":"r1"},{"role":"assistant","text":"Done.","run":"r1"}],"from":0,"more":false}"#))
+            s.fake.on("POST", "/sbx_1/agent/attach", streamed([
+                r#"{"kind":"attached","run":"r2","startedAt":1,"seq":1,"rows":[{"role":"user","text":"Now the tests","run":"r2"},{"role":"assistant","text":"Running","run":"r2"}]}"#,
+                r#"{"kind":"patch","seq":2,"patch":{"op":"text","index":1,"text":" **them**"}}"#,
+                r#"{"kind":"end"}"#,
+            ]))
+            let _ = s.begin(.OpenConversation { agent: agent.clone() })
+            let _ = s.until("the run's end") { event => event is .Rows { count: 4, live: false, .. } }
+            assert s.text(agent, 3) == "Running them"
+
+            // Sending: the row shows at once, and the receipt answers the call.
+            s.fake.on("POST", "/sbx_1/agent", json(r#"{"delivered":"started","run":"r3"}"#))
+            let (sent, seen) = s.ask(saying(.Some(agent.clone()), "Ship it"))
+            assert sent == .Sent { agent: agent.clone(), queued: false }
+            let shown = false
+            for event in seen { if event is .Rows { count: 5, change: .Inserted { at: 4, count: 1 }, .. } { shown = true } }
+            assert shown
+            s.finish(move hands)
+        }
+        s.close()
+        let bytes = std.sys.Fs.read(kept)?
+        assert bytes.len() > 0
+        assert std.text.from_utf8_lossy(bytes).contains("ada@example.com")
+        assert !std.text.from_utf8_lossy(bytes).contains("tok.sig")
+        std.sys.Fs.remove(kept)?
+    }
+}

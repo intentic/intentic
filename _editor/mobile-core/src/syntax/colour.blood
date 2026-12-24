@@ -1,0 +1,559 @@
+/// Code cut into tokens by the role each is drawn in: syntect's reading of a Sublime Text grammar, step for step, so the
+/// app keeps the colours it had.
+///
+/// A grammar is a set of contexts, each a list of regexes with what to do when one matches. The parser holds a stack of
+/// contexts and, from its place in the line, takes the match that starts first among the patterns of the context on top;
+/// of two that start together, the one listed first. A match can push contexts, set others in the top one's place, or pop
+/// it. Matches may be empty, so a push that took no character followed by a pop that takes none would go round for ever:
+/// the parser then takes another pattern at that place, or steps one character on.
+namespace mobile.syntax
+
+/// Oniguruma and the grammars in the library (shim/onig.c).
+pub shareable extern service Onig {
+    fn compile(pattern: [u8]) -> u64 = "itm_regex_new";
+    fn free(regex: u64) = "itm_regex_free";
+    fn search(regex: u64, text: [u8], from: u64, mut groups: [i32]) -> i32 = "itm_regex_search";
+    fn grammars_len() -> u64 = "itm_grammars_len";
+    fn grammars_read(from: u64, mut out: [u8]) -> u64 = "itm_grammars_read";
+}
+
+/// The place a match pushes or an include names is in no grammar here.
+pub struct Nowhere {}
+
+/// The most groups of one match that are read.
+priv const GROUPS: u64 = 64
+/// A stack this deep takes no more: code cannot make the parser hold more than this.
+priv const DEEPEST: u64 = 100
+
+/// Every grammar, with what has been unpacked and compiled of them so far.
+pub struct Grammars {
+    grammars: Vec<Grammar>
+    contexts: Vec<Context> = []
+    /// Each context's patterns in the order they are tried, its includes' among them: places in `patterns`, once asked for.
+    flat: Vec<Option<Vec<u64>>> = []
+    patterns: Vec<Pattern> = []
+    /// How many lines were read, which dates what a pattern found.
+    line: u64 = 0
+    /// What the library holds was looked for.
+    ready: bool = false
+}
+
+/// None yet: the first code to be coloured reads them, tens of milliseconds the program may spend sooner ([[Grammars.ready]]).
+pub fn Grammars.new() -> Grammars { Grammars { grammars: [] } }
+
+/// Reads the grammars unless that was done. A library without them, which is a build gone wrong, colours nothing.
+pub fn Grammars.ready(mut g: Grammars) needs { Onig } {
+    if g.ready { return }
+    g.ready = true
+    g.grammars = (Grammars.load() catch { Corrupt { .. } => Grammars.new() }).grammars
+}
+
+/// Reads what the library holds: every grammar's name, and nothing else yet.
+pub fn Grammars.load() -> Grammars needs { Onig } fails { Corrupt } {
+    let src: Vec<u8> = Vec.filled(Onig.grammars_len(), 0u8)
+    if Onig.grammars_read(0, mut src) != src.len() { fail Corrupt {} }
+    Grammars { grammars: index(src)?, ready: true }
+}
+
+/// Lets go of every compiled regex.
+pub fn Grammars.close(move g: Grammars) needs { Onig } {
+    for p in g.patterns { if p.regex != 0 { Onig.free(p.regex) } }
+}
+
+/// The grammar a fence names: by a file extension first, then by name, the later of two.
+priv fn named(g: Grammars, token: str) -> Option<u64> {
+    let i: u64 = g.grammars.len()
+    while i > 0 {
+        i -= 1
+        for e in g.grammars[i].extensions { if same_word(e, token) { return .Some(i) } }
+    }
+    i = g.grammars.len()
+    while i > 0 {
+        i -= 1
+        if same_word(g.grammars[i].name, token) { return .Some(i) }
+    }
+    .None
+}
+
+/// Equal but for the case of ASCII letters.
+priv fn same_word(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if small(a.byte(i)) != small(b.byte(i)) { return false } }
+    true
+}
+
+priv fn small(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// Unpacks a grammar's contexts the first time they are needed.
+priv fn unpacked(mut g: Grammars, grammar: u64) -> u64 needs { Onig } fails { Nowhere } {
+    if grammar >= g.grammars.len() { fail Nowhere {} }
+    if g.grammars[grammar].base is .Some(base) { return base }
+    let from: u64 = g.grammars[grammar].from
+    let packed: Vec<u8> = Vec.filled(g.grammars[grammar].to - from, 0u8)
+    if Onig.grammars_read(from, mut packed) != packed.len() { fail Nowhere {} }
+    let all: Unpacked = unpack(packed, mut g.patterns) catch { _ => fail Nowhere {} }
+    let base: u64 = g.contexts.len()
+    g.grammars[grammar].base = .Some(base)
+    g.grammars[grammar].start = all.start
+    g.grammars[grammar].contexts = all.contexts.len()
+    for _ in 0..all.contexts.len() { g.flat.push(.None) }
+    g.contexts.append_move(move all.contexts)
+    base
+}
+
+/// Where a context lies in `g.contexts`.
+priv fn at_place(mut g: Grammars, p: Place) -> u64 needs { Onig } fails { Nowhere } {
+    let base: u64 = unpacked(mut g, p.grammar.to_u64())?
+    if p.context.to_u64() >= g.grammars[p.grammar.to_u64()].contexts { fail Nowhere {} }
+    base + p.context.to_u64()
+}
+
+/// Lists a context's patterns, once.
+priv fn flatten(mut g: Grammars, context: u64) needs { Onig } fails { Nowhere } {
+    if g.flat[context] is .Some(_) { return }
+    let order: Vec<u64> = []
+    // The contexts being listed, from the outermost, with how far each is.
+    let open: Vec<(u64, u64)> = [(context, 0)]
+    while open.len() > 0 {
+        let top: u64 = open.len() - 1
+        let (within, i) = open[top]
+        if i >= g.contexts[within].items.len() {
+            open.truncate(top)
+            continue
+        }
+        open[top].1 = i + 1
+        match g.contexts[within].items[i] {
+            .Match(at) => order.push(at),
+            // A name that is in no grammar here is passed over, and so is one that includes what is being listed.
+            .Include(p) => if p != NOWHERE {
+                let next: u64 = at_place(mut g, p)?
+                if !open.view_of().any({ o => o.0 == next }) { open.push((next, 0)) }
+            },
+        }
+    }
+    g.flat[context] = .Some(order)
+}
+
+/// The match that opened a context whose patterns name its groups.
+struct Opened {
+    groups: Vec<i32>
+    line: str
+}
+
+/// One context on the stack.
+struct Level {
+    context: Place
+    /// Contexts whose patterns come before every other's while this level or one above it stands.
+    prototypes: Vec<Place>
+    opened: Option<Opened>
+}
+
+/// What the parser is in the middle of between two lines.
+struct Parser {
+    levels: Vec<Level>
+    first_line: bool = true
+    /// The heights at which a prototype's match pushed: prototypes below the last are not in force.
+    floors: Vec<u64> = []
+}
+
+/// A change to the scopes of the text from byte `at` on.
+@derive(Copy)
+struct Change {
+    at: u64
+    what: What
+}
+
+@derive(Copy)
+enum What {
+    Push(Ink)
+    Pop(u64)
+    /// Takes scopes away until they are restored.
+    Clear(u64)
+    Restore
+}
+
+/// The match the parser takes next.
+struct Best {
+    /// -1 for none.
+    start: i64 = -1
+    end: u64 = 0
+    pattern: u64 = 0
+    from_prototype: bool = false
+    /// It pops what an empty match just pushed.
+    loops: bool = false
+    groups: Vec<i32> = []
+}
+
+/// The bytes group `i` took, unless it took no part.
+priv fn group(groups: [i32], i: u64) -> Option<(u64, u64)> {
+    if i >= GROUPS || i * 2 + 1 >= groups.len() || groups[i * 2] < 0 || groups[i * 2 + 1] < groups[i * 2] { return .None }
+    .Some((groups[i * 2].to_u64(), groups[i * 2 + 1].to_u64()))
+}
+
+/// A pattern's source with `\1` to `\9` replaced by what those groups took, taken literally.
+priv fn filled(source: str, opened: Opened) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(source.len() + 16)
+    let escaped: bool = false
+    for i in 0..source.len() {
+        let c: u8 = source.byte(i)
+        if escaped && c >= '0' && c <= '9' {
+            if group(opened.groups, (c - '0').to_u64()) is .Some((from, to)) {
+                for k in from..to {
+                    let x: u8 = opened.line.byte(k)
+                    if is_meta(x) { out.push_byte('\\') }
+                    out.push_byte(x)
+                }
+            }
+            escaped = false
+        } else if escaped {
+            out.push_byte('\\')
+            out.push_byte(c)
+            escaped = false
+        } else if c == '\\' {
+            escaped = true
+        } else {
+            out.push_byte(c)
+        }
+    }
+    if escaped { out.push_byte('\\') }
+    out.into_str() ?? ""
+}
+
+/// The characters a regex reads as anything but themselves.
+priv fn is_meta(c: u8) -> bool {
+    match c {
+        '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' | '#' | '&' | '-' | '~' => true,
+        _ => false,
+    }
+}
+
+/// Searches a pattern from byte `start` of line number `no`, with the groups of the match that opened its context where it
+/// names any. True when it matched something worth doing, with the groups in its record.
+priv fn search(mut p: Pattern, no: u64, line: str, start: u64, opened: Option<Opened>, height: u64) -> bool needs { Onig } {
+    let lent: bool = p.borrows && opened is .Some(_)
+    if !lent && p.line == no {
+        // What it found on this line still stands while it lies ahead; what was not there is not there now.
+        if !p.found { return false }
+        if p.groups[0].to_u64() >= start { return true }
+    }
+    let want: Option<str> = if lent && opened is .Some(by) { .Some(filled(p.source, by)) } else { .None }
+    if p.regex == 0 || want != p.filled {
+        if p.regex != 0 { Onig.free(p.regex) }
+        p.regex = if want is .Some(source) { Onig.compile(source) } else { Onig.compile(p.source) }
+        p.filled = want
+    }
+    let room: [i32; 128] = [-1; 128]
+    let count: i32 = if p.regex == 0 { 0 } else { Onig.search(p.regex, line, start, mut room) }
+    if count <= 0 {
+        if !lent {
+            p.line = no
+            p.found = false
+        }
+        return false
+    }
+    // An empty match that changes nothing would match for ever, and a stack that is full takes no more.
+    let useful: bool = match p.step {
+        .Stay => room[0] != room[1],
+        .Push(_) => height < DEEPEST,
+        _ => true,
+    }
+    if !useful { return false }
+    p.groups.clear()
+    for i in 0..count.to_u64() * 2 { if i < room.len() { p.groups.push(room[i]) } }
+    p.line = if lent { 0 } else { no }
+    p.found = true
+    true
+}
+
+/// Tries the patterns of context `within`. True when nothing after them can start earlier.
+priv fn try_context(
+    mut g: Grammars,
+    mut best: Best,
+    line: str,
+    start: u64,
+    within: u64,
+    opened: Option<Opened>,
+    from_prototype: bool,
+    height: u64,
+    after_push: bool,
+) -> bool needs { Onig } fails { Nowhere } {
+    flatten(mut g, within)?
+    let .Some(order) = g.flat[within] else { return false }
+    for at in order {
+        if !search(mut g.patterns[at], g.line, line, start, opened, height) { continue }
+        let p: view Pattern = g.patterns[at]
+        let from: i64 = p.groups[0].to_i64()
+        if best.start >= 0 && from >= best.start && !(from == best.start && best.loops) { continue }
+        let end: u64 = p.groups[1].to_u64()
+        best.start = from
+        best.end = end
+        best.pattern = at
+        best.from_prototype = from_prototype
+        best.loops = after_push && end <= start && p.step is .Pop
+        best.groups.clear()
+        for n in p.groups { best.groups.push(n) }
+        if from == start.to_i64() && !best.loops { return true }
+    }
+    false
+}
+
+/// The match that starts first from byte `start` on, over the prototypes in force, then the top context's own prototype,
+/// then the context itself.
+priv fn find(mut g: Grammars, p: Parser, mut best: Best, line: str, start: u64, after_push: bool) needs { Onig } fails { Nowhere } {
+    let height: u64 = p.levels.len()
+    best.start = -1
+    best.loops = false
+    let floor: u64 = if p.floors.len() == 0 { 0 } else { p.floors[p.floors.len() - 1] }
+    for i in floor..height {
+        for prototype in p.levels[i].prototypes {
+            let within: u64 = at_place(mut g, prototype)?
+            if try_context(mut g, mut best, line, start, within, p.levels[i].opened, true, height, after_push)? { return }
+        }
+    }
+    let top: view Level = p.levels[height - 1]
+    let context: u64 = at_place(mut g, top.context)?
+    if g.contexts[context].prototype is .Some(prototype) {
+        let within: u64 = at_place(mut g, prototype)?
+        if try_context(mut g, mut best, line, start, within, .None, false, height, after_push)? { return }
+    }
+    let _ = try_context(mut g, mut best, line, start, context, top.opened, false, height, after_push)?
+}
+
+priv fn change(mut changes: Vec<Change>, at: u64, what: What) { changes.push(Change { at, what }) }
+
+/// The scopes a match's step puts around the text it took: `before` the match, and after it.
+priv fn step_scopes(
+    mut g: Grammars,
+    mut changes: Vec<Change>,
+    before: bool,
+    at: u64,
+    context: u64,
+    pattern: u64,
+) needs { Onig } fails { Nowhere } {
+    let set: bool = g.patterns[pattern].step is .Set(_)
+    let refs: Vec<Place> = match g.patterns[pattern].step {
+        .Push(refs) | .Set(refs) => refs.clone(),
+        .Pop => {
+            let n: u64 = if before { g.contexts[context].content.len() } else { g.contexts[context].meta.len() }
+            if n > 0 { change(mut changes, at, .Pop(n)) }
+            // Scopes the context took away come back once those of the match that pops it are gone.
+            if !before && g.contexts[context].clears is .Some(_) { change(mut changes, at, .Restore) }
+            return
+        },
+        .Stay => return,
+    }
+    let places: Vec<u64> = []
+    for r in refs { places.push(at_place(mut g, r)?) }
+    if before {
+        if set && g.contexts[context].clears is .Some(_) { change(mut changes, at, .Restore) }
+        for c in places {
+            if !set && g.contexts[c].clears is .Some(n) { change(mut changes, at, .Clear(n)) }
+            for s in g.contexts[c].meta { change(mut changes, at, .Push(s)) }
+        }
+        return
+    }
+    // The new contexts' scopes were put before the match; their content's scopes come after it, in the order of the stack.
+    let again: bool = set && (g.contexts[context].meta.len() > 0 || g.contexts[context].content.len() > 0)
+    let gone: u64 = if set { g.contexts[context].meta.len() + g.contexts[context].content.len() } else { 0 }
+    for c in places {
+        again = again || g.contexts[c].content.len() > 0 || (set && g.contexts[c].clears is .Some(_))
+        gone += g.contexts[c].meta.len()
+    }
+    if !again { return }
+    if gone > 0 { change(mut changes, at, .Pop(gone)) }
+    for c in places {
+        if set && g.contexts[c].clears is .Some(n) { change(mut changes, at, .Clear(n)) }
+        for s in g.contexts[c].meta { change(mut changes, at, .Push(s)) }
+        for s in g.contexts[c].content { change(mut changes, at, .Push(s)) }
+    }
+}
+
+/// One capture's edge: closing edges come before opening ones at the same byte, and a longer capture opens first.
+struct Edge {
+    at: u64
+    rank: i64
+    what: What
+}
+
+/// The scopes and the stack a match leaves behind it.
+priv fn take(mut g: Grammars, mut p: Parser, mut changes: Vec<Change>, line: str, best: Best) needs { Onig } fails { Nowhere } {
+    let context: u64 = at_place(mut g, p.levels[p.levels.len() - 1].context)?
+    let start: u64 = best.start.to_u64()
+    step_scopes(mut g, mut changes, true, start, context, best.pattern)?
+    for s in g.patterns[best.pattern].inks { change(mut changes, start, .Push(s)) }
+    let edges: Vec<Edge> = []
+    for c in g.patterns[best.pattern].captures {
+        let .Some((from, to)) = group(best.groups, c.group) else { continue }
+        if from == to { continue }
+        for s in c.inks { edges.push(Edge { at: from, rank: from.to_i64() - to.to_i64(), what: .Push(s) }) }
+        edges.push(Edge { at: to, rank: std.i64.MIN, what: .Pop(c.inks.len()) })
+    }
+    edges.sort_by { a, b => if a.at == b.at { a.rank.cmp(b.rank) } else { a.at.cmp(b.at) } }
+    for e in edges { change(mut changes, e.at, e.what) }
+    let n: u64 = g.patterns[best.pattern].inks.len()
+    if n > 0 { change(mut changes, best.end, .Pop(n)) }
+    step_scopes(mut g, mut changes, false, best.end, context, best.pattern)?
+
+    let kept: Vec<Place> = []
+    let refs: Vec<Place> = match g.patterns[best.pattern].step {
+        .Push(refs) => refs.clone(),
+        .Set(refs) => {
+            // A prototype stays in force when its context is set in another's place, until that one is popped.
+            if p.levels.try_pop() is .Some(old) { kept = old.prototypes.clone() }
+            refs.clone()
+        },
+        .Pop => {
+            let _ = p.levels.try_pop()
+            return
+        },
+        .Stay => return,
+    }
+    for i in 0..refs.len() {
+        let prototypes: Vec<Place> = if i == 0 { std.mem.take(mut kept) } else { [] }
+        // The match's own prototype goes with the last context it pushes, the one that ends on top.
+        if i + 1 == refs.len() && g.patterns[best.pattern].with_prototype is .Some(own) {
+            if own == NOWHERE { fail Nowhere {} }
+            prototypes.push(own)
+        }
+        let borrows: bool = g.contexts[at_place(mut g, refs[i])?].borrows
+        for prototype in prototypes { borrows = borrows || g.contexts[at_place(mut g, prototype)?].borrows }
+        let opened: Option<Opened> = if borrows {
+            .Some(Opened { groups: best.groups.clone(), line: line.clone() })
+        } else {
+            .None
+        }
+        p.levels.push(Level { context: refs[i], prototypes, opened })
+    }
+}
+
+/// Reads one line, its newline included, into the changes it makes to the scopes, in the order of the text.
+priv fn read_line(mut g: Grammars, mut p: Parser, mut best: Best, mut changes: Vec<Change>, line: str) needs { Onig } fails { Nowhere } {
+    if p.levels.len() == 0 { fail Nowhere {} }
+    g.line += 1
+    changes.clear()
+    if p.first_line {
+        let context: u64 = at_place(mut g, p.levels[p.levels.len() - 1].context)?
+        if g.contexts[context].content.len() > 0 { change(mut changes, 0, .Push(g.contexts[context].content[0])) }
+        p.first_line = false
+    }
+    let start: u64 = 0
+    // Where an empty match last pushed, and the height it left.
+    let pushed_at: u64 = 0
+    let pushed_to: u64 = 0
+    loop {
+        // A grammar that pops its last context has nothing left to read with.
+        if p.levels.len() == 0 { fail Nowhere {} }
+        while p.floors.len() > 0 && p.floors[p.floors.len() - 1] >= p.levels.len() { p.floors.truncate(p.floors.len() - 1) }
+        find(mut g, p, mut best, line, start, pushed_at == start && pushed_to == p.levels.len())?
+        if best.start < 0 { break }
+        if best.loops {
+            // One character on, unless the line has no more.
+            if start >= line.len() { break }
+            start += std.text.scalar_len(line.byte(start))
+            if start >= line.len() { break }
+            continue
+        }
+        if best.end <= start && g.patterns[best.pattern].step is .Push(_) {
+            pushed_at = best.end
+            pushed_to = p.levels.len() + 1
+        }
+        start = best.end
+        if best.from_prototype { p.floors.push(p.levels.len()) }
+        take(mut g, mut p, mut changes, line, best)?
+    }
+}
+
+/// What the scopes up to one height of the stack come to.
+@derive(Copy)
+struct Shade {
+    ink: Ink
+    /// The role of the highest scope that has one of its own, and its height; -1 for none.
+    role: Ink = .Plain
+    role_at: i64 = -1
+    /// The lowest `keyword` scope, -1 for none, and whether an operator's scope is among them.
+    word_at: i64 = -1
+    operator: bool = false
+}
+
+/// The scopes the text is under.
+struct Scopes {
+    shades: Vec<Shade> = []
+    cleared: Vec<Vec<Ink>> = []
+}
+
+priv fn push_scope(mut s: Scopes, ink: Ink) {
+    let at: i64 = s.shades.len().to_i64()
+    let shade: Shade = if at == 0 { Shade { ink } } else { Shade { ink, ..s.shades[s.shades.len() - 1] } }
+    match ink {
+        .Plain => (),
+        .Word => if shade.word_at < 0 { shade.word_at = at },
+        .Operator => {
+            // An operator's scope is under `keyword` too.
+            if shade.word_at < 0 { shade.word_at = at }
+            shade.operator = true
+        },
+        _ => {
+            shade.role = ink
+            shade.role_at = at
+        },
+    }
+    s.shades.push(shade)
+}
+
+priv fn apply(mut s: Scopes, what: What) {
+    match what {
+        .Push(ink) => push_scope(mut s, ink),
+        .Pop(n) => s.shades.truncate(if n > s.shades.len() { 0 } else { s.shades.len() - n }),
+        .Clear(n) => {
+            let keep: u64 = if n > s.shades.len() { 0 } else { s.shades.len() - n }
+            let gone: Vec<Ink> = []
+            for i in keep..s.shades.len() { gone.push(s.shades[i].ink) }
+            s.shades.truncate(keep)
+            s.cleared.push(gone)
+        },
+        .Restore => if s.cleared.try_pop() is .Some(back) { for ink in back { push_scope(mut s, ink) } },
+    }
+}
+
+/// The role of text under these scopes: what the scope that says most of it, the highest, is drawn as.
+priv fn role(s: Scopes) -> Ink {
+    if s.shades.len() == 0 { return .Plain }
+    let top: Shade = s.shades[s.shades.len() - 1]
+    if !top.operator && top.word_at > top.role_at { .Keyword } else { top.role }
+}
+
+/// Cuts `code` into runs of one role, in order and end to end: `run(from, to, role)`, in bytes. `language` is what a fence
+/// says; code in a language no grammar here reads is plain text.
+pub fn Grammars.colour(mut g: Grammars, language: str, code: str, run: (u64, u64, Ink) -> ()) needs { Onig } {
+    let grammar: u64 = named(g, language) ?? named(g, "txt") ?? 0
+    let _ = try unpacked(mut g, grammar)
+    let p: Parser = Parser { levels: [] }
+    if g.grammars.len() > 0 && g.grammars[grammar].start is .Some(start) {
+        p.levels.push(Level { context: start, prototypes: [], opened: .None })
+    }
+    let best: Best = Best {}
+    let changes: Vec<Change> = []
+    let scopes: Scopes = Scopes {}
+    let from: u64 = 0
+    while from < code.len() {
+        let to: u64 = std.text.find_byte_in(code, from, code.len(), '\n')
+        if to < code.len() { to += 1 }
+        let line: str = code[from..to].clone()
+        if (try read_line(mut g, mut p, mut best, mut changes, line)).is_err() {
+            run(from, to, .Plain)
+            from = to
+            continue
+        }
+        let at: u64 = from
+        for c in changes {
+            // A capture may end past the match that holds it, where it looked ahead.
+            if from + c.at > at {
+                run(at, from + c.at, role(scopes))
+                at = from + c.at
+            }
+            apply(mut scopes, c.what)
+        }
+        if at < to { run(at, to, role(scopes)) }
+        from = to
+    }
+}

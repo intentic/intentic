@@ -1,0 +1,118 @@
+namespace ic.run
+
+/// `ic os`: refused with [[ic.os.NOT_INTENTIC_OS]] off Intentic OS, before anything else.
+fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
+    if ic.os.refusal() is .Some(why) { fail ic.Fail { said: why, code: ic.os.NOT_INTENTIC_OS } }
+    match verb {
+        .Screen(screen) => match screen {
+            .Serve => ic.os.screen.serve()?,
+            .Status { json } => ic.os.screen.status(json)?,
+            .Allow { slug, trusted } =>
+                ic.os.screen.set_allowed(named(slug)?, if trusted { .Trusted } else { .Ordinary })?,
+            .Deny { slug } => ic.os.screen.set_allowed(named(slug)?, .None)?,
+        },
+        .Devices(devices) => match devices {
+            .Serve => ic.os.devices.serve()?,
+            .Status { json } => ic.os.devices.status(json)?,
+            .Allow { slug, controllers, kvm } => ic.os.devices.set(named(slug)?, powers(controllers, kvm), true)?,
+            .Deny { slug, controllers, kvm } => ic.os.devices.set(named(slug)?, powers(controllers, kvm), false)?,
+        },
+        .Bar => ic.os.bar.run()?,
+        .Watch { json } => ic.os.watch.run(json)?,
+        .Lock(lock) => match lock {
+            .Status { json } => ic.os.lock.status(json)?,
+            .SetPin => ic.os.lock.set_pin()?,
+            .Off => ic.os.lock.off()?,
+            .Check => ic.os.lock.check()?,
+            .Idle { minutes } => ic.os.lock.idle(minutes)?,
+        },
+        .Trust { slug, off } => ic.os.policy.trust(slug, !off)?,
+        .Status { json } => ic.os.status.run(json)?,
+        .Update { check, json, apply, scheduled, .. } =>
+            ic.os.update.run(ic.os.update.Args { check, json, apply, scheduled })?,
+        .Rollback { apply, .. } => ic.os.update.rollback(apply)?,
+        .Channel { name } => ic.os.update.channel(name)?,
+        .Reboot { .. } => ic.os.reboot.orderly()?,
+        .Shutdown { .. } => ic.os.reboot.shutdown()?,
+        .Record => ic.os.reboot.record()?,
+        .Health { wait } => ic.os.health.run(wait)?,
+        .Pair { port, no_lan, no_console } => ic.os.pair.run(ic.os.pair.Args { port, no_lan, no_console })?,
+        .Recovery(recovery) => match recovery {
+            .Show { json } => ic.os.recovery.show(json)?,
+            .Acknowledge => ic.os.recovery.acknowledge()?,
+        },
+        .Nvidia { json } => ic.os.nvidia.status(json)?,
+        rest => settings(rest)?,
+    }
+}
+
+/// The verbs of the desktop's settings.
+fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
+    match verb {
+        .Network(network) => match network {
+            .Status { json } => ic.os.network.status(json)?,
+            .Wifi(wifi) => match wifi {
+                .List { json } => ic.os.network.wifi_list(json)?,
+                .Connect { ssid, password_stdin } => ic.os.network.wifi_connect(ssid, password_stdin)?,
+                .Forget { ssid } => ic.os.network.wifi_forget(ssid)?,
+                .On => ic.os.network.wifi_radio(true)?,
+                .Off => ic.os.network.wifi_radio(false)?,
+            },
+        },
+        .Sound(sound) => match sound {
+            .Status { json } => ic.os.sound.status(json)?,
+            .Set { volume, mute, unmute, json } => ic.os.sound.set(change(volume, mute, unmute, json))?,
+            .Outputs { json } => ic.os.sound.outputs(json)?,
+            .Output { id } => ic.os.sound.output(id)?,
+            .Inputs { json } => ic.os.sound.inputs(json)?,
+            .Input { id } => ic.os.sound.input(id)?,
+            .SetInput { volume, mute, unmute, json } => ic.os.sound.set_input(change(volume, mute, unmute, json))?,
+        },
+        .Power(power) => match power { .Status { json } => ic.os.power.status(json)? },
+        .Display(display) => match display {
+            .List { json } => ic.os.display.list(json)?,
+            .Set { output, mode, scale } => ic.os.display.set(output, mode, scale)?,
+        },
+        .Keyboard(keyboard) => match keyboard {
+            .Status { json } => ic.os.keyboard.status(json)?,
+            .Layouts { json } => ic.os.keyboard.list(json)?,
+            .Set { layout, variant } => ic.os.keyboard.set(layout, variant)?,
+        },
+        .Pointer(pointer) => match pointer {
+            .Status { json } => ic.os.pointer.status(json)?,
+            .Set { device, tap, natural_scroll, speed, json } =>
+                ic.os.pointer.set(device, ic.os.pointer.Choice { tap, natural_scroll, speed }, json)?,
+        },
+        .Clock(clock) => match clock {
+            .Status { json } => ic.os.clock.status(json)?,
+            .Zones { json } => ic.os.clock.list(json)?,
+            .SetTimezone { zone } => ic.os.clock.set_timezone(zone)?,
+        },
+        .Drives(drives) => match drives {
+            .List { json } => ic.os.drives.list(json)?,
+            .Files { device, path, json } => ic.os.drives.files(device, path, json)?,
+            .Import { device, to, path, from, json } =>
+                ic.os.drives.import(ic.os.drives.Import {
+                    device: device.clone(),
+                    to: named(to)?,
+                    path: path.clone(),
+                    from: from.clone(),
+                    json,
+                })?,
+            .Eject { device } => ic.os.drives.eject(device)?,
+        },
+        _ => fail ic.unported("This command"),
+    }
+}
+
+/// The powers a command names: both for a `deny` that names none.
+fn powers(controllers: bool, kvm: bool) -> Vec<ic.os.devices.Power> {
+    let named: Vec<ic.os.devices.Power> = []
+    if controllers || !kvm { named.push(.Controllers) }
+    if kvm || !controllers { named.push(.Kvm) }
+    named
+}
+
+fn change(volume: Option<u8>, mute: bool, unmute: bool, json: bool) -> ic.os.sound.Change {
+    ic.os.sound.Change { volume, muted: if mute { .Some(true) } else if unmute { .Some(false) } else { .None }, json }
+}

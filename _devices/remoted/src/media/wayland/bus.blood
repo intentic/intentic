@@ -1,0 +1,457 @@
+/// A connection to the person's session bus: calls that wait for their reply, calls nobody answers, and the signals of the one
+/// service that is spoken to. One task owns it.
+///
+/// A session bus carries messages from every program of the session. A reply or a signal counts only when it comes from the
+/// program that owns the service's name (or from the bus itself), and the rest is passed over unread.
+namespace remoted.media.wayland.bus
+
+/// The shim (shim/bus_linux.c). A program's `main` provides it.
+pub shareable extern service Native {
+    priv fn dial(path: [u8], is_abstract: i32) -> i32 = "itr_bus_dial";
+    priv fn read(fd: i32, mut into: [u8], mut fds: [i32]) -> i64 = "itr_bus_read";
+    priv fn write(fd: i32, bytes: [u8], ms: u32) -> i32 = "itr_bus_write";
+    priv fn close(fd: i32) = "itr_bus_close";
+}
+
+pub bundle System = { Native, terminals.Native, std.sys.Poll, std.sys.Clock }
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// How long a reply is waited for. The bus itself gives a service that it has to start 25 s.
+priv const REPLY_PATIENCE: u64 = 30 * SECOND
+
+/// The same for a call the next one waits behind, and once such a wait was in vain.
+priv const ORDER_PATIENCE: u64 = 2 * SECOND
+priv const BEHIND_PATIENCE: u64 = SECOND / 50
+
+/// How long the bus may take to let a program in.
+priv const GREETING_PATIENCE: u64 = 10 * SECOND
+
+/// How long a write waits for the bus to take more, in milliseconds.
+priv const WRITE_PATIENCE: u32 = 5000
+
+/// A longer message ends the connection: the portal's are a few KiB.
+priv const MESSAGE_MOST: u64 = 1024 * 1024
+
+/// The signals and descriptors kept until they are asked for.
+priv const SIGNALS_MOST: u64 = 64
+priv const FDS_MOST: u64 = 16
+
+priv const READ_BYTES: u64 = 16 * 1024
+
+const BUS: str = "org.freedesktop.DBus"
+
+/// Why there is no answer.
+@derive(Eq, Show)
+pub enum Unanswered {
+    /// The service said no: the error's name and what it says.
+    Refused { name: str, said: str }
+    /// It took too long.
+    Late { what: str, within: u64 }
+    /// The connection is gone, or the service is.
+    Lost { why: str }
+    /// remoted ends.
+    Leaving
+}
+
+pub fn Unanswered.words(u: Unanswered) -> str {
+    match u {
+        .Refused { name, said } => "$name: ${if said.is_empty() { "no details" } else { said }}",
+        .Late { what, within } => "no answer to $what within ${within / SECOND} s",
+        .Lost { why } => why.clone(),
+        .Leaving => "remoted stopped",
+    }
+}
+
+/// A file descriptor that came with a message.
+pub linear struct Handed { fd: i32 }
+
+pub fn Handed.close(move h: Handed) needs { Native } {
+    let Handed { fd } = move h
+    Native.close(fd)
+}
+
+/// The descriptor, which is the caller's to close from now on.
+pub fn Handed.take(move h: Handed) -> i32 {
+    let Handed { fd } = move h
+    fd
+}
+
+pub linear struct Bus {
+    fd: i32
+    poller: std.sys.Poller
+    bell: std.sys.Waker
+    /// The service that is spoken to, and the program that owns its name, once that is known.
+    service: str
+    owner: str = ""
+    serial: u32 = 0
+    input: Vec<u8> = []
+    fds: Vec<Handed>
+    signals: Vec<remoted.media.wayland.dbus.Message> = []
+    /// The call that is waited for, and its answer.
+    awaited: u32 = 0
+    awaited_from: str = ""
+    answer: Option<remoted.media.wayland.dbus.Message> = .None
+    given: Vec<Handed>
+    /// The last call of [[Bus.tell_in_order]] was not answered in time.
+    is_behind: bool = false
+    lost: Option<str> = .None
+}
+
+/// The two things the poller waits for.
+priv const SOCKET: std.sys.Token = std.sys.Token { raw: 1 }
+priv const BELL: std.sys.Token = std.sys.Token { raw: 2 }
+
+// Addresses.
+
+/// A Unix socket an address names.
+@derive(Eq, Show)
+struct Place { path: str, is_abstract: bool }
+
+/// The Unix sockets of a bus address, which lists alternatives between `;`, each `transport:key=value,…` with `%` escapes.
+fn places(address: str) -> Vec<Place> {
+    let out: Vec<Place> = []
+    for one in address.split(";") {
+        if !one.starts_with("unix:") { continue }
+        let keys: str = one[5..].clone()
+        for pair in keys.split(",") {
+            if pair.starts_with("path=") { if unescaped(pair[5..]) is .Some(path) { out.push(Place { path, is_abstract: false }) } }
+            if pair.starts_with("abstract=") { if unescaped(pair[9..]) is .Some(path) { out.push(Place { path, is_abstract: true }) } }
+        }
+    }
+    out
+}
+
+priv fn unescaped(text: str) -> Option<str> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) == '%' {
+            if i + 2 >= text.len() { return .None }
+            out.push(hex(text.byte(i + 1))? * 16 + hex(text.byte(i + 2))?)
+            i += 3
+        } else {
+            out.push(text.byte(i))
+            i += 1
+        }
+    }
+    let read: str = (try std.text.from_utf8_slice(out)).ok()?.clone()
+    if read.is_empty() { .None } else { .Some(read) }
+}
+
+priv fn hex(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { .Some(c - 'A' + 10) } else { .None }
+}
+
+// Opening.
+
+/// Connects to the bus at `address`, to speak to `service`. [[Bus.enter]] comes next.
+pub fn Bus.open(address: str, service: str) -> std.Result<Bus, Unanswered> needs { System } {
+    let why: str = "no Unix socket in it"
+    for place in places(address) {
+        let fd: i32 = Native.dial(place.path, if place.is_abstract { 1 } else { 0 })
+        if fd < 0 {
+            why = terminals.system_text(0 - fd)
+            continue
+        }
+        let opened: std.Result<Bus, std.sys.IoError> = try bus_on(fd, service)
+        match move opened {
+            .Ok(b) => return .Ok(move b),
+            .Err(e) => {
+                Native.close(fd)
+                return .Err(.Lost { why: e.kind.message() })
+            },
+        }
+    }
+    .Err(.Lost { why })
+}
+
+priv fn bus_on(fd: i32, service: str) -> Bus needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poller: std.sys.Poller = std.sys.Poll.open()?
+    let watched: std.Result<(), std.sys.IoError> = try std.sys.Poll.register(mut poller, fd, SOCKET, std.sys.Interest.of(.Readable))
+    let made: std.Result<std.sys.Waker, std.sys.IoError> = try poller.waker(BELL)
+    match (watched, move made) {
+        (.Ok(_), .Ok(bell)) => Bus {
+            fd, poller: move poller, bell: move bell, service: service.clone(), fds: Vec.new_linear<Handed>(), given: Vec.new_linear<Handed>(),
+        },
+        (.Err(e), .Ok(bell)) => {
+            bell.release()
+            close_poller(move poller)
+            fail e
+        },
+        (_, .Err(e)) => {
+            close_poller(move poller)
+            fail e
+        },
+    }
+}
+
+priv fn close_poller(move p: std.sys.Poller) needs { std.sys.Poll } { let _ = try std.sys.Poll.close(mut p) }
+
+pub fn Bus.close(move b: Bus) needs { System } {
+    let Bus { fd, poller, bell, fds, given, .. } = move b
+    bell.release()
+    close_poller(move poller)
+    Native.close(fd)
+    Vec.drain_with(move fds) { move one => one.close() }
+    Vec.drain_with(move given) { move one => one.close() }
+}
+
+/// Rings the bus's task out of [[Bus.listen]].
+pub fn Bus.waker(b: Bus) -> std.sys.Waker { b.bell.share() }
+
+/// Is let in as the user `uid`, says hello, and finds the service. `is_over` ends this wait and every later one: the bell has
+/// it asked.
+pub fn Bus.enter(mut b: Bus, uid: u32, is_over: || -> bool) needs { System } fails { Unanswered } {
+    let until: u64 = std.sys.Clock.now() + GREETING_PATIENCE
+    let id: str = "$uid"
+    let named: str = std.text.join([two_hex(id.byte(i)) for i in 0..id.len()], "")
+    if !b.say("\0AUTH EXTERNAL $named", until, is_over)?.starts_with("OK ") { fail .Lost { why: "it does not let this user in" } }
+    // What a screen cast is read from comes as a descriptor.
+    if !b.say("NEGOTIATE_UNIX_FD", until, is_over)?.starts_with("AGREE_UNIX_FD") { fail .Lost { why: "it passes no file descriptors" } }
+    b.write(std.bytes.of_str("BEGIN\r\n"))?
+    // What came right behind the greeting.
+    b.sort()?
+    let _ = b.ask_bus("Hello", [], is_over)?
+    b.watch("type='signal',sender='$BUS',interface='$BUS',member='NameOwnerChanged',arg0='${b.service}'", is_over)?
+    // A service nobody has asked for yet is started by this. One that cannot be has no owner, and says so to every call.
+    let service: str = b.service.clone()
+    let _ = try b.ask_bus("StartServiceByName", [.Str(service.clone()), .U32(0)], is_over)
+    let found: std.Result<Vec<remoted.media.wayland.dbus.Value>, Unanswered> = try b.ask_bus("GetNameOwner", [.Str(service)], is_over)
+    match found {
+        .Ok(body) => { b.owner = first_text(body) },
+        .Err(.Refused { .. }) => {},
+        .Err(e) => fail e.clone(),
+    }
+}
+
+priv fn first_text(body: [remoted.media.wayland.dbus.Value]) -> str { if body.is_empty() { "" } else { body[0].text() ?? "" } }
+
+priv fn two_hex(c: u8) -> str {
+    let digits: str = "0123456789abcdef"
+    let (high, low): (u64, u64) = ((c >> 4).to_u64(), (c & 15).to_u64())
+    "${digits[high..high + 1]}${digits[low..low + 1]}"
+}
+
+/// Has the signals that fit `rule` sent here.
+pub fn Bus.watch(mut b: Bus, rule: str, is_over: || -> bool) needs { System } fails { Unanswered } {
+    let _ = b.ask_bus("AddMatch", [.Str(rule.clone())], is_over)?
+}
+
+/// A line of the greeting, and the bus's answer to it.
+priv fn Bus.say(mut b: Bus, line: str, until: u64, is_over: || -> bool) -> str needs { System } fails { Unanswered } {
+    b.write(std.bytes.of_str("$line\r\n"))?
+    while true {
+        let end: u64 = std.bytes.find_byte(b.input, 0, b.input.len(), '\n')
+        if end < b.input.len() {
+            let said: str = std.text.from_utf8_lossy(b.input[..end])
+            b.drop_input(end + 1)
+            return said.trim().clone()
+        }
+        if b.input.len() > 1024 { fail .Lost { why: "it does not speak D-Bus" } }
+        // The bell may ring meanwhile: somebody wants the screen.
+        if !b.fill(.Some(until), is_over)? && std.sys.Clock.now() >= until { fail .Late { what: "a greeting", within: GREETING_PATIENCE } }
+    }
+    fail .Leaving
+}
+
+// The socket.
+
+priv fn Bus.write(mut b: Bus, bytes: [u8]) needs { System } fails { Unanswered } {
+    if b.lost is .Some(why) { fail .Lost { why: why.clone() } }
+    let done: i32 = Native.write(b.fd, bytes, WRITE_PATIENCE)
+    if done < 0 { fail b.lose(terminals.system_text(0 - done)) }
+}
+
+priv fn Bus.lose(mut b: Bus, why: str) -> Unanswered {
+    b.lost = .Some(why.clone())
+    .Lost { why: why.clone() }
+}
+
+priv fn Bus.drop_input(mut b: Bus, count: u64) {
+    let rest: Vec<u8> = Vec.with_capacity(b.input.len() - count)
+    rest.push_bytes(b.input[count..])
+    b.input = rest
+}
+
+/// Waits for the socket, `until` at the latest, and takes what is there. False when it is time, or the bell rang.
+priv fn Bus.fill(mut b: Bus, until: Option<u64>, is_over: || -> bool) -> bool needs { System } fails { Unanswered } {
+    if b.lost is .Some(why) { fail .Lost { why: why.clone() } }
+    if is_over() { fail .Leaving }
+    let left: Option<u64> = if until is .Some(at) { .Some(at.saturating_sub(std.sys.Clock.now())) } else { .None }
+    let events: Vec<std.sys.PollEvent> = []
+    if (try std.sys.Poll.wait(mut b.poller, mut events, left)) is .Err(e) { fail b.lose(e.kind.message()) }
+    if is_over() { fail .Leaving }
+    if !events.any({ e => e.token.raw == SOCKET.raw }) { return false }
+    let into: Vec<u8> = Vec.filled(READ_BYTES, 0u8)
+    let fds: [i32; 16] = [-1; 16]
+    let count: i64 = Native.read(b.fd, mut into, mut fds)
+    for fd in fds { if fd >= 0 { b.fds.push_linear(Handed { fd }) } }
+    if count == 0 { fail b.lose("it closed the connection") }
+    if count < 0 {
+        // Nothing there after all.
+        if count == 0 - EAGAIN { return true }
+        fail b.lose(terminals.system_text((0 - count).to_i32()))
+    }
+    b.input.push_bytes(into[..count.to_u64()])
+    if b.fds.len_linear() > FDS_MOST { fail b.lose("more descriptors than messages") }
+    true
+}
+
+priv const EAGAIN: i64 = 11
+
+/// Takes in every message that has come whole.
+priv fn Bus.sort(mut b: Bus) needs { System } fails { Unanswered } {
+    let at: u64 = 0
+    while b.input.len() - at >= remoted.media.wayland.dbus.HEAD {
+        let length: Option<u64> = (try remoted.media.wayland.dbus.length_of(b.input[at..])).ok()
+        let size: u64 = length ?? u64.MAX
+        if size > MESSAGE_MOST { fail b.lose("it sent what is no message") }
+        if b.input.len() - at < size { break }
+        let bytes: Vec<u8> = Vec.with_capacity(size)
+        bytes.push_bytes(b.input[at..at + size])
+        at += size
+        b.take(bytes)?
+    }
+    if at > 0 { b.drop_input(at) }
+}
+
+priv fn Bus.take(mut b: Bus, bytes: [u8]) needs { System } fails { Unanswered } {
+    let read: Option<remoted.media.wayland.dbus.Message> = (try remoted.media.wayland.dbus.parse_head(bytes)).ok()
+    let .Some(head) = read else { fail b.lose("it sent what is no message") }
+    let handed: Vec<Handed> = Vec.new_linear<Handed>()
+    for _ in 0..head.fds {
+        match move b.fds.try_remove(0) {
+            .Some(one) => handed.push_linear(move one),
+            .None => break,
+        }
+    }
+    if b.is_wanted(head) {
+        if (try remoted.media.wayland.dbus.parse(bytes)).ok() is .Some(whole) {
+            if whole.kind == remoted.media.wayland.dbus.SIGNAL {
+                b.note(whole)
+            } else {
+                b.awaited = 0
+                b.answer = .Some(whole)
+                let old: Vec<Handed> = std.mem.replace(mut b.given, std.mem.replace(mut handed, Vec.new_linear<Handed>()))
+                Vec.drain_with(move old) { move one => one.close() }
+            }
+        }
+    }
+    Vec.drain_with(move handed) { move one => one.close() }
+}
+
+/// Whether a message is the answer that is waited for, or a signal of the bus or of the service.
+priv fn Bus.is_wanted(b: Bus, m: remoted.media.wayland.dbus.Message) -> bool {
+    match m.kind {
+        2 | 3 => b.awaited != 0 && m.reply_to == b.awaited && (m.from == b.awaited_from || m.from == BUS),
+        4 => m.from == BUS || (!b.owner.is_empty() && m.from == b.owner),
+        _ => false,
+    }
+}
+
+priv fn Bus.note(mut b: Bus, m: remoted.media.wayland.dbus.Message) {
+    if m.from == BUS {
+        if m.member != "NameOwnerChanged" || m.body.len() != 3 || m.body[0].text() != .Some(b.service.clone()) { return }
+        if !b.owner.is_empty() && m.body[2].text() != .Some(b.owner.clone()) { b.lost = .Some("${b.service} stopped") }
+        return
+    }
+    if b.signals.len() < SIGNALS_MOST { b.signals.push(m.clone()) }
+}
+
+// Asking.
+
+priv fn Bus.next_serial(mut b: Bus) -> u32 {
+    b.serial = if b.serial == u32.MAX { 1 } else { b.serial + 1 }
+    b.serial
+}
+
+/// Sends a call to the service that nobody answers.
+pub fn Bus.tell(mut b: Bus, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value]) needs { System } fails { Unanswered } {
+    let m: remoted.media.wayland.dbus.Message = remoted.media.wayland.dbus.Message {
+        kind: remoted.media.wayland.dbus.CALL, flags: remoted.media.wayland.dbus.NO_REPLY, serial: b.next_serial(), path: path.clone(),
+        interface: interface.clone(), member: member.clone(), to: b.service.clone(), body: [v.clone() for v in body],
+    }
+    b.write(m.bytes())?
+}
+
+/// Sends the service a call whose order among the others matters. The portal hands each call to a thread of its own, so the
+/// next one goes once this was answered. A service that does not answer in time is not waited for as long again, until it does.
+pub fn Bus.tell_in_order(
+    mut b: Bus, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value], is_over: || -> bool,
+) needs { System } fails { Unanswered } {
+    let (to, from): (str, str) = (b.service.clone(), b.owner.clone())
+    let patience: u64 = if b.is_behind { BEHIND_PATIENCE } else { ORDER_PATIENCE }
+    match (try b.call(to, from, path, interface, member, body, patience, is_over)).err() {
+        .None => { b.is_behind = false },
+        .Some(e) => {
+            // One that says no has answered.
+            b.is_behind = e is .Late { .. }
+            fail e.clone()
+        },
+    }
+}
+
+/// Calls the service, and waits for what it answers.
+pub fn Bus.ask(mut b: Bus, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value], is_over: || -> bool)
+    -> Vec<remoted.media.wayland.dbus.Value> needs { System } fails { Unanswered } {
+    let (to, from): (str, str) = (b.service.clone(), b.owner.clone())
+    b.call(to, from, path, interface, member, body, REPLY_PATIENCE, is_over)?
+}
+
+/// The same for a call whose answer carries a file descriptor.
+pub fn Bus.ask_fd(mut b: Bus, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value], is_over: || -> bool)
+    -> Option<Handed> needs { System } fails { Unanswered } {
+    let said: Vec<remoted.media.wayland.dbus.Value> = b.ask(path, interface, member, body, is_over)?
+    // Its value is a place among those that came with it.
+    if said.is_empty() || said[0] != remoted.media.wayland.dbus.Value.Fd(0) { return .None }
+    b.given.try_remove(0)
+}
+
+priv fn Bus.ask_bus(mut b: Bus, member: str, body: [remoted.media.wayland.dbus.Value], is_over: || -> bool)
+    -> Vec<remoted.media.wayland.dbus.Value> needs { System } fails { Unanswered } {
+    b.call(BUS, BUS, "/org/freedesktop/DBus", BUS, member, body, REPLY_PATIENCE, is_over)?
+}
+
+priv fn Bus.call(
+    mut b: Bus, to: str, from: str, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value], patience: u64,
+    is_over: || -> bool,
+) -> Vec<remoted.media.wayland.dbus.Value> needs { System } fails { Unanswered } {
+    let serial: u32 = b.next_serial()
+    let m: remoted.media.wayland.dbus.Message = remoted.media.wayland.dbus.Message {
+        kind: remoted.media.wayland.dbus.CALL, serial, path: path.clone(), interface: interface.clone(), member: member.clone(), to: to.clone(),
+        body: [v.clone() for v in body],
+    }
+    b.awaited = serial
+    b.awaited_from = from.clone()
+    b.answer = .None
+    Vec.drain_with(std.mem.replace(mut b.given, Vec.new_linear<Handed>())) { move one => one.close() }
+    b.write(m.bytes())?
+    let until: u64 = std.sys.Clock.now() + patience
+    while b.answer is .None {
+        if !b.fill(.Some(until), is_over)? && std.sys.Clock.now() >= until {
+            b.awaited = 0
+            fail .Late { what: member.clone(), within: patience }
+        }
+        b.sort()?
+    }
+    let .Some(answer) = b.answer.take() else { fail .Leaving }
+    if answer.kind == remoted.media.wayland.dbus.ERROR { fail .Refused { name: answer.error.clone(), said: first_text(answer.body) } }
+    answer.body.clone()
+}
+
+/// Waits for a signal of the service, or for the bell, which answers None.
+pub fn Bus.listen(mut b: Bus, is_over: || -> bool) -> Option<remoted.media.wayland.dbus.Message> needs { System } fails { Unanswered } {
+    while b.signals.is_empty() {
+        let is_data: bool = b.fill(.None, is_over)?
+        b.sort()?
+        if !is_data && b.signals.is_empty() { return .None }
+        if b.lost is .Some(why) { fail .Lost { why: why.clone() } }
+    }
+    b.signals.try_remove(0)
+}
+
+/// Forgets the signals that came until now.
+pub fn Bus.forget_signals(mut b: Bus) { b.signals.clear() }

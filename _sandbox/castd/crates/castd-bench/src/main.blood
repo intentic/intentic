@@ -1,0 +1,286 @@
+/// Connects to a castd socket as one viewer and reports, as JSON on stdout, the frames per second, the bitrate, and each
+/// frame's capture -> receive latency read off its header (capture time since `hello`). It acks every frame on arrival, like a
+/// decoder that takes no time, so castd's flow control never holds it back.
+///
+/// `--scroll-px N` also drives the page: a scroll of N picture pixels at the picture's centre every `--scroll-hz` (default 60),
+/// turning direction every `--flip-s` seconds (default 2) so a finite page keeps moving.
+namespace castd.bench
+
+const USAGE: str = r#"castd-bench --socket PATH --session NAME (--key-file PATH | --token T) [options]
+
+  --seconds N        how long to measure, after the first keyframe (default: 10)
+  --warmup N         seconds to wait after the first keyframe before measuring (default: 1)
+  --resize WxH@S     send this box (CSS px) and scale first, and measure the stream that follows
+  --scroll-px N      scroll by N picture pixels per step while measuring
+  --scroll-hz N      scroll steps per second (default: 60)
+  --flip-s N         turn the scroll's direction every N seconds (default: 2)
+  --read-only        mint a read-only token (with --key-file)
+  --audio            ask for sound too, and count its packets
+  --local            dial as a viewer on this computer's loopback (the header netd sets on such an upgrade)
+  --lossless         ask for clipped frames and exact copies, and count them
+  --packed           ask for the exact copies a viewer across a network is sent, and count those
+  --hz N             say the display shows N pictures a second (with --resize)
+"#
+
+const SECOND: f64 = 1.0e9
+/// How long the stream may take to settle into the size asked for.
+const PATIENCE: u64 = 15_000_000_000
+
+struct Flag { name: str, value: str }
+
+/// The command line's flags, `--name value`, `--name=value` or `--name` alone.
+struct Asked { flags: Vec<Flag> }
+
+fn Asked.get(a: Asked, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    for f in a.flags { if f.name == name { found = .Some(f.value.clone()) } }
+    found
+}
+
+fn Asked.has(a: Asked, name: str) -> bool { a.get(name) is .Some(_) }
+
+/// A number, what is none counting as left out.
+fn Asked.number(a: Asked, name: str, without: f64) -> f64 {
+    let .Some(text) = a.get(name) else { return without }
+    (try std.num.parse_f64(text)).ok() ?? without
+}
+
+/// None for something that is no flag.
+fn read_flags(args: Vec<str>) -> Option<Asked> {
+    let out: Vec<Flag> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let arg: str = args[i].clone()
+        i += 1
+        if !arg.starts_with("--") { return .None }
+        let name: str = arg[2..arg.len()].clone()
+        let value: str = "true"
+        if (try name.split_once("=")).ok() is .Some(parts) {
+            value = parts.after.clone()
+            name = parts.before.clone()
+        } else if i < args.len() && !args[i].starts_with("--") {
+            value = args[i].clone()
+            i += 1
+        }
+        out.push(Flag { name, value })
+    }
+    .Some(Asked { flags: out })
+}
+
+struct Unable { why: str }
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let read: Option<Asked> = read_flags(std.os.args())
+    let .Some(asked) = read else {
+        let _ = try std.sys.Stdio.write_err_bytes(USAGE)
+        return 2
+    }
+    if !asked.has("socket") || !asked.has("session") {
+        let _ = try std.sys.Stdio.write_err_bytes(USAGE)
+        return 2
+    }
+    provide { reactor.Native, awslc.Native, awslc.tls.Native } {
+        let done: std.Result<Report, Unable> = try run(asked)
+        match done {
+            .Ok(report) => {
+                let _ = try std.sys.Stdio.write_out("${std.json.format_pretty(jsonx.encode(report)) ?? ""}\n")
+                return 0
+            },
+            .Err(e) => {
+                std.sys.Stdio.eprintln("castd-bench: ${e.why}")
+                return 1
+            },
+        }
+    }
+    1
+}
+
+fn token_of(a: Asked, session: str) -> str needs { std.sys.Fs, std.sys.Clock, awslc.Native } fails { Unable } {
+    if a.get("token") is .Some(token) { return token }
+    let .Some(path) = a.get("key-file") else { fail Unable { why: "--key-file or --token is required" } }
+    let key: Vec<u8> = std.sys.Fs.read(path) catch { e => fail Unable { why: "$path: ${e.kind}" } }
+    let now: u64 = cast.server.now_ms()
+    cast.token.sign(key, cast.token.Claims { s: session.clone(), exp: now + 3_600_000, ro: a.has("read-only"), iat: now })
+}
+
+/// A box in CSS pixels and its scale, as `WxH@S`.
+@derive(Copy)
+struct Box { width: u32, height: u32, scale: f64 }
+
+fn box_of(text: str) -> Box fails { Unable } {
+    let size: str = text.clone()
+    let scale: str = "1"
+    if (try text.split_once("@")).ok() is .Some(parts) {
+        size = parts.before.clone()
+        scale = parts.after.clone()
+    }
+    let sides: Option<(str, str)> = if (try size.split_once("x")).ok() is .Some(p) { .Some((p.before.clone(), p.after.clone())) } else { .None }
+    let .Some((w, h)) = sides else { fail Unable { why: "--resize WxH@S" } }
+    let .Some(width) = (try std.num.parse_u32(w)).ok() else { fail Unable { why: "--resize width" } }
+    let .Some(height) = (try std.num.parse_u32(h)).ok() else { fail Unable { why: "--resize height" } }
+    let .Some(s) = (try std.num.parse_f64(scale)).ok() else { fail Unable { why: "--resize scale" } }
+    Box { width, height, scale: s }
+}
+
+/// A side of the screen a box asks for: in display pixels, and even.
+fn pixels(css: u32, scale: f64) -> u32 {
+    let px: f64 = (css.to_f64() * scale).round()
+    if px > 0.0 && px < 1.0e6 { px.to_u32() / 2 * 2 } else { 0 }
+}
+
+fn seconds_of(ns: u64) -> f64 { ns.to_f64() / SECOND }
+
+fn ns_of(seconds: f64) -> u64 { if seconds > 0.0 && seconds < 1.0e6 { (seconds * SECOND).to_u64() } else { 0 } }
+
+/// The stream as it is when it has settled.
+struct Settled {
+    hello: Option<browser_wire.BrowserMediaServerMessage>
+    width: u32
+    height: u32
+    first_key_ms: f64
+}
+
+fn run(a: Asked) -> Report needs { reactor.System, std.sys.Fs, awslc.Native } fails { Unable } {
+    let session: str = a.get("session") ?? ""
+    let token: str = token_of(a, session)?
+    let wanted: Option<Box> = .None
+    if a.get("resize") is .Some(text) { wanted = .Some(box_of(text)?) }
+    let reach: cast.media.Reach = cast.media.Reach { local: a.has("local"), lossless: a.has("lossless"), packed: a.has("packed") }
+    let met: std.Result<cast.client.MediaClient, cast.client.ClientError> =
+        try cast.client.MediaClient.connect(a.get("socket") ?? "", session, token, reach)
+    let c: cast.client.MediaClient = match move met {
+        .Ok(c) => move c,
+        .Err(e) => fail Unable { why: e.why() },
+    }
+    let done: std.Result<Report, Unable> = try measure(mut c, a, wanted)
+    c.close()
+    done?
+}
+
+/// Asks for what is wanted and waits for the geometry asked for: its hello, then a keyframe.
+fn settle(mut c: cast.client.MediaClient, a: Asked, wanted: Option<Box>) -> Settled needs { reactor.System } fails { Unable } {
+    if a.has("audio") { let _ = c.send(.Audio { on: true }) }
+    let hellos_wanted: u64 = 1
+    if wanted is .Some(b) {
+        let hz: Option<f64> = if a.get("hz") is .Some(text) { (try std.num.parse_f64(text)).ok() } else { .None }
+        let _ = c.send(.Resize { width: b.width, height: b.height, scale: b.scale, hz })
+        hellos_wanted = 2
+    }
+    let start: u64 = std.sys.Clock.now()
+    let hellos: u64 = 0
+    let out: Settled = Settled { hello: .None, width: 0, height: 0, first_key_ms: 0.0 }
+    while std.sys.Clock.now() - start < PATIENCE {
+        let next: Option<cast.client.Received> = c.recv(PATIENCE)
+        match move next {
+            .None => fail Unable { why: "the socket closed before a keyframe" },
+            .Some(.Json(m)) => if m is .Hello { width, height, .. } {
+                hellos += 1
+                out.width = width
+                out.height = height
+                // A resize to the size the screen already has sends no second hello.
+                if hellos == 1 && wanted is .Some(b) && pixels(b.width, b.scale) == width && pixels(b.height, b.scale) == height {
+                    hellos_wanted = 1
+                }
+                out.hello = .Some(m)
+            },
+            .Some(.Media(m)) => if m.header.kind == browser_wire.MEDIA_VIDEO {
+                let _ = c.send(.Ack { id: m.header.id, decode_ms: .Some(0.0) })
+                let passed: u64 = std.sys.Clock.now() - start
+                if (m.header.flags & browser_wire.MEDIA_KEY) != 0 && (hellos >= hellos_wanted || passed > 2_000_000_000) {
+                    out.first_key_ms = seconds_of(passed) * 1000.0
+                    return out
+                }
+            },
+        }
+    }
+    fail Unable { why: "no keyframe within 15 s" }
+}
+
+/// What the measured time brought.
+struct Seen {
+    frames: u64
+    keyframes: u64
+    refines: u64
+    bytes: u64
+    audio: u64
+    /// Clipped frames, those of them that draw nothing, exact copies and their bytes.
+    clipped: u64
+    undrawn: u64
+    copies: u64
+    copy_bytes: u64
+    /// When the last packed copy came: how long a still screen took to be exact.
+    last_copy_ms: Option<f64>
+    stats: Option<browser_wire.BrowserMediaServerMessage>
+    late: Vec<f64>
+}
+
+fn measure(mut c: cast.client.MediaClient, a: Asked, wanted: Option<Box>) -> Report needs { reactor.System } fails { Unable } {
+    let settled: Settled = settle(mut c, a, wanted)?
+    let seconds: f64 = a.number("seconds", 10.0)
+    let from: u64 = std.sys.Clock.now() + ns_of(a.number("warmup", 1.0))
+    let to: u64 = from + ns_of(seconds)
+    let seen: Seen = Seen {
+        frames: 0, keyframes: 0, refines: 0, bytes: 0, audio: 0, clipped: 0, undrawn: 0, copies: 0, copy_bytes: 0,
+        last_copy_ms: .None, stats: .None, late: [],
+    }
+    let step: f64 = a.number("scroll-px", 0.0)
+    let every: u64 = ns_of(1.0 / std.num.max(a.number("scroll-hz", 60.0), 1.0))
+    let flip: u64 = ns_of(std.num.max(a.number("flip-s", 2.0), 0.1))
+    let next: u64 = std.sys.Clock.now()
+    let flipped: u64 = next
+    let way: f64 = 1.0
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if now >= to { break }
+        let wait: u64 = to - now
+        if step > 0.0 {
+            if now >= next {
+                if now - flipped >= flip {
+                    way = -way
+                    flipped = now
+                }
+                let _ = c.send(.Scroll { x: settled.width.to_f64() / 2.0, y: settled.height.to_f64() / 2.0, dx: 0.0, dy: step * way })
+                next += every
+            }
+            wait = std.num.max(next.saturating_sub(std.sys.Clock.now()), 1_000_000)
+        }
+        let came: Option<cast.client.Received> = c.recv(wait)
+        match move came {
+            .Some(.Media(m)) => take(mut c, mut seen, m, from),
+            .Some(.Json(m)) => if m is .Stats { .. } { seen.stats = .Some(m) },
+            .None => if c.is_closed { fail Unable { why: "the socket closed" } },
+        }
+    }
+    report(settled, seen, seconds)
+}
+
+/// Answers a message and counts it, when it came in the measured time.
+fn take(mut c: cast.client.MediaClient, mut seen: Seen, m: cast.client.Arrived, from: u64) needs { reactor.System } {
+    let counts: bool = m.at >= from
+    let size: u64 = m.payload().len()
+    if m.header.kind == browser_wire.MEDIA_VIDEO {
+        let _ = c.send(.Ack { id: m.header.id, decode_ms: .Some(0.0) })
+        if !counts { return }
+        seen.frames += 1
+        seen.bytes += size
+        if (m.header.flags & browser_wire.MEDIA_CLIP) != 0 {
+            seen.clipped += 1
+            if m.rect() is .Some(r) && (r.width == 0 || r.height == 0) { seen.undrawn += 1 }
+        }
+        if (m.header.flags & browser_wire.MEDIA_CLIPS) != 0 {
+            seen.clipped += 1
+            if m.clips() is .Some(r) && r.is_empty() { seen.undrawn += 1 }
+        }
+        if (m.header.flags & browser_wire.MEDIA_KEY) != 0 { seen.keyframes += 1 }
+        if (m.header.flags & browser_wire.MEDIA_REFINE) != 0 { seen.refines += 1 }
+        if c.latency_ms(m) is .Some(ms) { seen.late.push(ms) }
+        return
+    }
+    if m.header.kind == browser_wire.MEDIA_AUDIO { seen.audio += 1 }
+    if m.header.kind == browser_wire.MEDIA_PACKED { let _ = c.send(.Copied { id: m.header.id, held_ms: 0.0 }) }
+    if counts && (m.header.kind == browser_wire.MEDIA_PACKED || m.header.kind == browser_wire.MEDIA_LOSSLESS) {
+        seen.copies += 1
+        seen.copy_bytes += size
+        if m.header.kind == browser_wire.MEDIA_PACKED { seen.last_copy_ms = .Some(seconds_of(m.at - from) * 1000.0) }
+    }
+}

@@ -1,0 +1,137 @@
+/// `ic sandbox attention --json`: how many conversations on this machine's sandboxes need the person, and how many are
+/// working, read from each sandbox over its loopback port with no network (the status bar of the desktop app and of
+/// Intentic OS draws it).
+///
+/// Each running sandbox is asked `GET /agents/attention`, which counts with the editor's own rules, so the bar and the
+/// board cannot disagree. It is asked with a session the machine minted ([[ic.sandbox.session]]), cached per sandbox and
+/// minted again when the daemon refuses it or it nears its end. Every sandbox is asked at once, each with a short
+/// deadline: one that does not answer is `reachable: false` with zeros, never a wait.
+namespace ic.sandbox.attention
+
+/// A loopback answer takes milliseconds; a daemon that has not answered by now is busy or gone.
+const ASK_LIMIT: std.time.Duration = std.time.seconds(3)
+const CONNECT_LIMIT: std.time.Duration = std.time.seconds(1)
+
+/// The route, as the sandbox's contract names it.
+const ROUTE: str = "/agents/attention"
+
+/// The most of an answer that is read: it is two numbers.
+const LARGEST_ANSWER: u64 = 64 * 1024
+
+/// One sandbox's counts.
+@derive(Copy, Eq, Show)
+struct Counts {
+    needs_you: u64 = 0
+    working: u64 = 0
+}
+
+/// What one sandbox answered, or why it did not.
+@derive(Copy, Eq, Show)
+enum Asked {
+    Counted { counts: Counts },
+    /// 401 or 403: the session is no longer good (re-keyed, a new owner). Worth one fresh mint.
+    Refused,
+    Silent,
+}
+
+/// The daemon's answer, read leniently: a count of work it did not give is zero rather than the whole answer lost.
+fn counts_from(body: std.json.Value) -> Option<Counts> {
+    .Some(Counts { needs_you: ic.json.count(body, "/needsYou")?, working: ic.json.count(body, "/working") ?? 0 })
+}
+
+/// Asks one daemon. Straight to it, past any proxy: a loopback address is this machine's own. A redirect is no answer:
+/// the session goes to this port and nowhere else.
+fn ask(port: u64, token: str) -> Asked needs { fetch.Http } {
+    let request = fetch.Request {
+        url: "http://127.0.0.1:$port$ROUTE",
+        headers: [("authorization", "Bearer $token")],
+        limits: fetch.Limits {
+            connect: .Some(CONNECT_LIMIT.ns.to_u64()),
+            total: .Some(ASK_LIMIT.ns.to_u64()),
+        },
+        direct: true,
+        redirects: 0,
+    }
+    let .Ok(answer) = try fetch.call(request, LARGEST_ANSWER) else { return .Silent }
+    let status = answer.head.status
+    if status == 401 || status == 403 { return .Refused }
+    if status < 200 || status > 299 { return .Silent }
+    let .Some(body) = ic.json.parse(answer.text()) else { return .Silent }
+    if counts_from(body) is .Some(counts) { .Counted { counts } } else { .Silent }
+}
+
+/// One sandbox, asked with its cached session, and once more with a fresh one if the daemon refused that.
+priv fn counted(slug: str, port: u64) -> Option<Counts>
+    needs { awslc.Native, fetch.Http, ic.sandbox.Look, ic.ui.Screen, std.sys.Clock }
+{
+    let first = (try ic.sandbox.session.cached_or_minted(slug)).ok()?
+    let asked = ask(port, first.token)
+    if asked is .Refused {
+        ic.sandbox.session.forget(slug)
+        asked = ask(port, (try ic.sandbox.session.mint(slug)).ok()?.token)
+    }
+    if asked is .Counted { counts } { .Some(counts) } else { .None }
+}
+
+/// One row of the answer: the sandbox, its names, and its counts or that it has none.
+fn row(
+    seen: ic.sandbox.listing.Seen, inspected: Option<std.json.Value>, platform_id: Option<str>, counts: Option<Counts>,
+) -> std.json.Value needs { awslc.Native } {
+    let sandbox_id: Option<str> = .None
+    let name = seen.slug.clone()
+    if inspected is .Some(object) {
+        sandbox_id = ic.sandbox.loopback.addressing(object).sandbox_id
+        name = ic.sandbox.loopback.env_of(object, "SANDBOX_NAME") ?? name
+    }
+    let said = counts ?? Counts {}
+    ic.json.object([
+        ("slug", ic.json.str(seen.slug)),
+        ("name", ic.json.str(name)),
+        ("sandboxId", ic.json.maybe(sandbox_id)),
+        ("platformId", ic.json.maybe(platform_id)),
+        ("needsYou", ic.json.num(said.needs_you)),
+        ("working", ic.json.num(said.working)),
+        ("reachable", ic.json.bool(counts is .Some(_))),
+    ])
+}
+
+/// The whole answer: every sandbox's row, and the machine's totals over the ones that answered.
+fn answer(rows: Vec<std.json.Value>) -> std.json.Value {
+    let (needs_you, working) = (0u64, 0u64)
+    for one in rows {
+        needs_you = needs_you.saturating_add(ic.json.count(one, "/needsYou") ?? 0)
+        working = working.saturating_add(ic.json.count(one, "/working") ?? 0)
+    }
+    ic.json.object([
+        ("needsYou", ic.json.num(needs_you)),
+        ("working", ic.json.num(working)),
+        ("sandboxes", ic.json.items(rows.clone())),
+    ])
+}
+
+/// One sandbox's row, on a thread of its own, which has no environment but the one it is handed.
+priv fn row_within(move vars: std.sys.EnvMap, seen: ic.sandbox.listing.Seen, inspected: Option<std.json.Value>) -> std.json.Value
+    needs { awslc.Native, fetch.Http, ic.docker.Reach, ic.ui.Screen, std.sys.Clock, std.sys.Fs, std.tasks.Tasks }
+{
+    provide { std.sys.Env.Fixed(move vars) } {
+        let port: Option<u64> = if inspected is .Some(object) { ic.sandbox.loopback.addressing(object).port } else { .None }
+        // Asleep, stopped, parked or publishing no loopback port: nothing to ask, and nothing to mint for.
+        let counts: Option<Counts> = if seen.running && port is .Some(at) { counted(seen.slug, at) } else { .None }
+        // The session minted for it knows the platform's id already; only a sandbox with none is read.
+        let platform_id: Option<str> = .None
+        if ic.sandbox.session.cached(seen.slug) is .Some(minted) { platform_id = minted.platform_id }
+        if platform_id is .None {
+            platform_id = ic.sandbox.loopback.platform_id(seen.container, inspected ?? std.json.Value.Null)
+        }
+        row(seen, inspected, platform_id, counts)
+    }
+}
+
+/// One line of JSON on stdout, and nothing else there.
+pub fn run_json() needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let sandboxes = ic.sandbox.listing.seen_inspected()?
+    let vars = std.sys.Env.snapshot()
+    let rows = std.tasks.par_map(sandboxes, { one => row_within(vars.clone(), one.0, one.1) })
+    ic.ui.Screen.line(jsonx.encode(answer(rows)))
+}

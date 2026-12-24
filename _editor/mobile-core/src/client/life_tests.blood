@@ -1,0 +1,274 @@
+/// A phone's network: it changes under open connections, stops for as long as the phone sleeps, and answers in the sandbox's place.
+namespace mobile
+
+priv const PAGE: str = r#"{"messages":[{"role":"user","text":"One","run":"r0"},{"role":"assistant","text":"Two","run":"r0"}],"from":0,"more":false}"#
+
+priv fn at_work(id: str, run: str) -> mobile.wire.AgentSummary {
+    let agent = mobile.board.agent(id, "running")
+    agent.run = .Some(run.clone())
+    agent
+}
+
+priv const FIRST_ROWS: str = r#"[{"role":"user","text":"Go on","run":"r1"},{"role":"assistant","text":"Part","run":"r1"}]"#
+
+/// Waits until row `index` of `agent` reads `text`.
+fn Stage.reads(s: Stage, agent: str, index: u64, text: str) -> bool needs { mobile.syntax.Onig, std.sys.Clock } {
+    let timer = std.time.Timer.start()
+    while timer.elapsed_ms() < PATIENCE_MS {
+        if s.text(agent, index) == text { return true }
+        std.time.sleep(std.time.millis(2))
+    }
+    false
+}
+
+/// Has the run say more until `agent`'s row reads it: it is attached to again in its own time, and only what is said after that
+/// reaches it.
+priv fn Stage.hears_on(s: Stage, agent: str) -> bool needs { mobile.syntax.Onig, std.sys.Clock } {
+    let timer = std.time.Timer.start()
+    while s.text(agent, 3) != "Part two" && timer.elapsed_ms() < PATIENCE_MS {
+        s.fake.push("/sbx_1/agent/attach", r#"{"kind":"patch","seq":2,"patch":{"op":"text","index":1,"text":" two"}}"#)
+        std.time.sleep(std.time.millis(50))
+    }
+    s.text(agent, 3) == "Part two"
+}
+
+/// Live, with a conversation open whose run is under way.
+priv fn Stage.streams(s: Stage) needs { std.sys.Clock, Process, mobile.syntax.Onig } {
+    s.live("sbx_1", [at_work("cnv_1", "r1")])
+    s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(PAGE))
+    s.run_head("sbx_1", "cnv_1", FIRST_ROWS)
+    let _ = s.begin(.OpenConversation { agent: "cnv_1" })
+    assert s.reads("cnv_1", 3, "Part")
+}
+
+test "a network that dies without a word is noticed, and everything goes on over a new one" {
+    provide { Props.Real } {
+        let pace = Pace.quick()
+        pace.stream_idle = 600 * MILLI
+        let s = Stage.open(":memory:", pace)?
+        scope {
+            let hands = fork { s.run() }
+            s.streams()
+            let attached = s.fake.count("/sbx_1/agent/attach")
+            // From Wi-Fi to mobile: every connection stays open and says nothing more, the ones kept for the next call too.
+            s.fake.go_deaf()
+            s.link("sbx_1", .Connecting)
+            s.link("sbx_1", .Live)
+            // The run is attached to again, and what it says from here on is read.
+            let _ = s.fake.expect("/sbx_1/agent/attach", attached + 1)
+            assert s.text("cnv_1", 3) == "Part"
+            s.fake.push("/sbx_1/agent/attach", r#"{"kind":"patch","seq":2,"patch":{"op":"text","index":1,"text":" two"}}"#)
+            assert s.reads("cnv_1", 3, "Part two")
+            // A call does not go out on a connection that is dead.
+            let timer = std.time.Timer.start()
+            s.fake.on("GET", "/sbx_1/agent/commands", json(r#"{"commands":[]}"#))
+            assert s.call(.Commands { provider: .None }) == .Commands { commands: [] }
+            assert timer.elapsed_ms() < 5000
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "an hour asleep: everything is asked afresh when the app is back in sight" {
+    provide { Props.Real } {
+        let pace = Pace.quick()
+        // Nothing but the return to sight would notice in time.
+        pace.stream_idle = 60 * SECOND
+        let s = Stage.open(":memory:", pace)?
+        scope {
+            let hands = fork { s.run() }
+            s.streams()
+            assert s.call(.Visible { visible: false }) == .Done
+            s.fake.go_deaf()
+            let _ = s.during(100 * MILLI)
+            // While it slept the run ended and another began.
+            s.fake.on("GET", "/sbx_1/agents", json(roster_of([at_work("cnv_1", "r2")])))
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(r#"{"messages":[{"role":"user","text":"One","run":"r0"},{"role":"assistant","text":"Two","run":"r0"},{"role":"user","text":"Go on","run":"r1"},{"role":"assistant","text":"Part and the rest","run":"r1"}],"from":0,"more":false}"#))
+            s.fake.on("POST", "/sbx_1/agent/attach", streaming([r#"{"kind":"attached","run":"r2","startedAt":1,"seq":1,"rows":[{"role":"user","text":"Next","run":"r2"},{"role":"assistant","text":"On it","run":"r2"}]}"#]))
+            let timer = std.time.Timer.start()
+            let _ = s.begin(.Visible { visible: true })
+            s.link("sbx_1", .Live)
+            assert s.reads("cnv_1", 5, "On it")
+            assert s.text("cnv_1", 3) == "Part and the rest"
+            assert s.text("cnv_1", 4) == "Next"
+            assert timer.elapsed_ms() < 8000
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a server that restarts is found again, and the run it carried on is followed to its end" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.streams()
+            // Down: every connection is cut, and what comes finds nothing.
+            s.asleep("sbx_1")
+            s.fake.on("POST", "/rpc/sandbox/wake", refusal(404, r#"{"code":"NOT_FOUND","message":"sandbox not found"}"#))
+            s.fake.cut_all()
+            let _ = s.until("the outage") { event => event is .Link { state: .Reconnecting { .. }, .. } }
+            let _ = s.fake.expect("/sbx_1/agent/attach", 3)
+            // What was on screen stays there.
+            assert s.text("cnv_1", 3) == "Part"
+            // Up again, on the run it had.
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(PAGE))
+            s.run_head("sbx_1", "cnv_1", r#"[{"role":"user","text":"Go on","run":"r1"},{"role":"assistant","text":"Part and more","run":"r1"}]"#)
+            s.up("sbx_1", [at_work("cnv_1", "r1")])
+            s.link("sbx_1", .Live)
+            assert s.reads("cnv_1", 3, "Part and more")
+            s.fake.push("/sbx_1/agent/attach", r#"{"kind":"end"}"#)
+            let _ = s.until("the run's end") { event => event is .Rows { live: false, count: 4, .. } }
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a page in the sandbox's place takes nothing away" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            let minted = s.fake.count("/sbx_1/system/session")
+            for wall in [page(200), page(401), page(403)] {
+                s.fake.clear("/sbx_1")
+                s.fake.on("GET", "/sbx_1/*", wall)
+                s.fake.on("POST", "/sbx_1/*", wall)
+                s.fake.cut_all()
+                let _ = s.until("the outage") { event => event is .Link { state: .Reconnecting { .. }, .. } }
+                let sent = s.call(saying(.Some("cnv_1"), "Hello"))
+                assert sent == .Sent { agent: "cnv_1", queued: true }
+                for event in s.during(60 * MILLI) {
+                    assert !(event is .Session { .. } | .Sandboxes { .. })
+                    assert !(event is .Board { cards, .. } && cards.is_empty())
+                }
+            }
+            // The session it holds was not thrown away for a page's word.
+            assert held_session(s.core, "sbx_1") is .Some(held) && held.token == "sbx_1-token"
+            assert minted == 1
+            s.fake.on("POST", "/sbx_1/agent", json(r#"{"delivered":"started","run":"r1"}"#))
+            s.up("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            s.link("sbx_1", .Live)
+            let _ = s.fake.expect("/sbx_1/agent", 1)
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a token refused in the middle is minted again once, whoever asks" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.streams()
+            assert s.fake.count("/sbx_1/system/session") == 1
+            // The daemon forgets the token: a restore, or a change of what this person may do.
+            s.fake.on("POST", "/sbx_1/system/session", json(a_session("second-token")))
+            s.fake.on("GET", "/sbx_1/agent/commands", json(r#"{"commands":[]}"#))
+            s.fake.holding("GET", "/sbx_1/*", "Bearer sbx_1-token", refusal(401, r#"{"error":"unauthorized"}"#))
+            s.fake.holding("POST", "/sbx_1/agent/*", "Bearer sbx_1-token", refusal(401, r#"{"error":"unauthorized"}"#))
+            s.fake.cut_all()
+            let calls: Vec<i32> = []
+            for _ in 0..4 { calls.push(s.begin(.Commands { provider: .None })) }
+            let answered: u64 = 0
+            let live = false
+            let timer = std.time.Timer.start()
+            while (answered < 4 || !live) && timer.elapsed_ms() < PATIENCE_MS {
+                match s.next("four answers and the link") {
+                    .Reply { id, outcome } => if calls.contains(id) {
+                        assert outcome == .Commands { commands: [] }
+                        answered += 1
+                    }
+                    .Link { state: .Live, .. } => { live = true }
+                    _ => {}
+                }
+            }
+            assert answered == 4 && live
+            assert s.hears_on("cnv_1")
+            assert s.fake.count("/sbx_1/system/session") == 2
+            assert held_session(s.core, "sbx_1") is .Some(held) && held.token == "second-token"
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a call made while a refused token is being replaced waits for the new one" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            s.fake.on("GET", "/sbx_1/agent/commands", json(r#"{"commands":[]}"#))
+            s.fake.holding("GET", "/sbx_1/agent/commands", "Bearer sbx_1-token", refusal(401, r#"{"error":"unauthorized"}"#))
+            s.fake.on("POST", "/sbx_1/system/session", .Silence)
+            let _ = s.begin(.Commands { provider: .None })
+            let _ = s.fake.expect("/sbx_1/system/session", 2)
+            let second = s.begin(.Commands { provider: .None })
+            let _ = s.fake.expect("/sbx_1/agent/commands", 2)
+            for event in s.during(100 * MILLI) { assert !(event is .Reply { .. }) }
+            // The first one's sign-in is lost. The second makes its own.
+            s.fake.on("POST", "/sbx_1/system/session", json(a_session("second-token")))
+            s.fake.cut("/sbx_1/system/session")
+            let reply = s.until("the second call's reply") { event => event is .Reply { id, .. } && id == second }
+            assert reply is .Reply { outcome: .Commands { .. }, .. }
+            assert held_session(s.core, "sbx_1") is .Some(held) && held.token == "second-token"
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a run whose stream dropped is attached to again, and read from the record where it ended meanwhile" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.streams()
+            // The board names the run the rows are of: nothing new in it says that the stream is gone.
+            s.fake.push("/sbx_1/events", "{\"kind\":\"agents\",\"rev\":1,\"agents\":${jsonx.encode([at_work("cnv_1", "r1")].to_vec())}}")
+            let _ = s.during(50 * MILLI)
+            let attached = s.fake.count("/sbx_1/agent/attach")
+            s.run_head("sbx_1", "cnv_1", r#"[{"role":"user","text":"Go on","run":"r1"},{"role":"assistant","text":"Part and more","run":"r1"}]"#)
+            s.fake.cut("/sbx_1/agent/attach")
+            assert s.reads("cnv_1", 3, "Part and more")
+            assert s.fake.count("/sbx_1/agent/attach") == attached + 1
+
+            // It drops once more, and the run ends before it is asked for again: no run is live, and the record has all of it.
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", json(r#"{"messages":[{"role":"user","text":"One","run":"r0"},{"role":"assistant","text":"Two","run":"r0"},{"role":"user","text":"Go on","run":"r1"},{"role":"assistant","text":"Part and more, to the end","run":"r1"}],"from":0,"more":false}"#))
+            s.fake.on("POST", "/sbx_1/agent/attach", refusal(404, r#"{"code":"NOT_FOUND","message":"no run is live"}"#))
+            s.fake.cut("/sbx_1/agent/attach")
+            assert s.reads("cnv_1", 3, "Part and more, to the end")
+            let _ = s.until("the run's end") { event => event is .Rows { live: false, count: 4, .. } }
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a daemon that refuses every session is not asked without a pause, however many conversations are open" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.streams()
+            s.fake.on("GET", "/sbx_1/agents/cnv_2/transcript", json(PAGE))
+            let _ = s.begin(.OpenConversation { agent: "cnv_2" })
+            assert s.reads("cnv_2", 1, "Two")
+            // It mints a session for whoever asks, and knows none of them.
+            for method in ["GET", "POST"] { s.fake.on(method, "/sbx_1/agent*", refusal(401, r#"{"error":"unauthorized"}"#)) }
+            let minted = s.fake.count("/sbx_1/system/session")
+            s.fake.cut_all()
+            let _ = s.during(1000 * MILLI)
+            // The link's four waits and each conversation's go up to 50 and 40 milliseconds.
+            assert s.fake.count("/sbx_1/system/session") - minted < 80
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

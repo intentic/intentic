@@ -1,0 +1,120 @@
+/// The tunnel against a stand-in edge that speaks what `_platform/ingress` speaks at `/tunnel/v2`: the grant on the WebSocket's upgrade,
+/// then yamux over its binary messages, the edge opening a stream per exchange and each stream one HTTP/1.1 connection, where an
+/// upgrade, a terminal's too, is itself.
+namespace netd_it.tunnel_tests
+
+priv const GRANT: str = "ig1.test-grant"
+
+priv fn header(request: reactor.http1.Request, name: str) -> str { (request.headers.text(name) ?? "").clone() }
+
+priv fn dials(w: netd_it.World) -> Vec<reactor.http1.Request> {
+    let heard: Vec<reactor.http1.Request> = []
+    for (role, request) in w.seen { if role == .Edge { heard.push(request.clone()) } }
+    heard
+}
+
+test "the edge reaches Node and upgrades through the tunnel" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let edge: u16 = w.serve(.Edge)?
+        let of: u64 = w.serving("tunnel")?
+        // An older daemon names the legacy door; netd dials the one it speaks.
+        w.dial_edge(of, "ws://127.0.0.1:$edge/tunnel/v1", GRANT, ["GET /workspace/media", "POST /extensions/{id}/bundle"])?
+        // Two sockets, each naming its lane and announcing the daemon's transfers, on the door this netd speaks.
+        w.until("both lanes", { w => w.edge.carriers.len() == 2 })?
+        let heard: Vec<reactor.http1.Request> = dials(w)
+        let lanes: Vec<str> = heard.map { one => header(one, "x-intentic-lane") }
+        lanes.sort()
+        assert lanes == ["bulk", "interactive"]
+        for one in heard {
+            assert one.path() == "/tunnel/v2" && header(one, "x-intentic-grant") == GRANT
+            assert header(one, "x-intentic-bulk") == "GET /workspace/media, POST /extensions/{id}/bundle"
+            assert header(one, "x-intentic-instance").len() == 16
+        }
+        // Both sockets present this netd's one instance, so the edge can tell it from another copy of the sandbox.
+        assert header(heard[0], "x-intentic-instance") == header(heard[1], "x-intentic-instance")
+        assert header(heard[0], "x-intentic-host") == header(heard[1], "x-intentic-host")
+        w.until("the tunnel reported held", { w => w.netds[of].tunnel() == .Some(true) })?
+        let (_, carrier): (str, reactor.Stream) = w.edge.carriers[(w.edge.carriers.find_index { one => one.0 == "interactive" }) ?? 0]
+        let own: str = netd_it.own_host()
+
+        // Every exchange a stream of its own, a transfer and a call alike, so nothing is routed by what it is for.
+        for path in ["/health", "/workspace/media?path=a.mp4"] {
+            let stream: reactor.Stream = w.stream_in(carrier)?
+            assert w.ask(stream, "GET", own, path, [])?.text() == "node saw $own $path mark=-"
+        }
+
+        let echoing: reactor.Stream = w.stream_in(carrier)?
+        assert w.ask(echoing, "GET", own, "/ws", [("connection", "Upgrade"), ("upgrade", "echo")])?.status() == 101
+        w.say(echoing, "ping")?
+        w.hears(echoing, "ping")?
+
+        // A terminal is netd's own: it asks Node, answers the 101 itself, and speaks the WebSocket on the stream.
+        let terminal: reactor.Stream = w.stream_in(carrier, .Socket)?
+        w.ask_socket(terminal, own, "/system/terminal?ticket=t&session=main", [])?
+        w.until("the refusal of the terminal", { w => w.heard(terminal).farewell is .Some(_) })?
+        assert w.heard(terminal).farewell == .Some((1008, "no terminals here"))
+
+        // The length-framed upgrade an earlier editor spoke on a WebTransport stream is no terminal at all, refused with no verdict of
+        // the edge's, which sends that editor to its WebSocket.
+        let old: reactor.Stream = w.stream_in(carrier)?
+        let refused: netd_it.Talk = w.ask(old, "GET", own, "/system/terminal?ticket=t&session=main", [("connection", "Upgrade"), ("upgrade", "intentic-terminal")])?
+        assert refused.status() == 426 && refused.field("x-intentic-edge") == "-"
+    }
+}
+
+// The edge refuses a second copy of a sandbox with 409, naming where the copy that holds it runs: netd says so to Node and stands back a
+// minute or more instead of redialling at once, so that two copies stop trading the tunnel.
+test "a netd another copy holds out stands back and tells Node where it runs" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let refusal: reactor.http1.Response = reactor.http1.Response.new(409)
+        refusal.headers.append("x-intentic-holder", "omen (windows)")
+        w.edge.refusal = .Some(refusal)
+        let edge: u16 = w.serve(.Edge)?
+        let of: u64 = w.start("tunnel-elsewhere", [("HOST_LABEL", "rog"), ("HOST_PLATFORM", "linux"), ("HOST_ENV", "Ubuntu")])?
+        w.dial_edge(of, "ws://127.0.0.1:$edge/tunnel/v2", GRANT, [])?
+        w.hello(of)?
+        w.until("why there is no tunnel", { w => w.netds[of].told.any { one => one is .Tunnel { connected: false, reason: .Some(reason), .. } && reason.contains("omen (windows)") } })?
+        w.pass(3 * netd.span.SECOND)?
+        // One refusal is not yet a copy that stays: Node is told why, not that it should say so to its owner.
+        assert !(w.netds[of].told.any { one => one is .Tunnel { refused: .Some(_), .. } })
+        // One dial for each socket, then standing back.
+        let heard: Vec<reactor.http1.Request> = dials(w)
+        assert heard.len() == 2
+        for one in heard { assert header(one, "x-intentic-instance").len() == 16 && header(one, "x-intentic-host") == "rog (linux, Ubuntu)" }
+    }
+}
+
+// The edge closes a held tunnel with the code for deleted once the platform recorded the sandbox's deletion: netd stops dialling, and
+// tells Node.
+test "a tunnel closed for a deleted sandbox is not redialled" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        w.edge.closes = .Some((tunnel.DELETED, "deleted"))
+        let edge: u16 = w.serve(.Edge)?
+        let of: u64 = w.start("tunnel-deleted")?
+        w.dial_edge(of, "ws://127.0.0.1:$edge/tunnel/v2", GRANT, [])?
+        w.hello(of)?
+        w.until("word of the deletion", { w => w.netds[of].told.any { one => one is .Tunnel { connected: false, refused: .Some(.Deleted), .. } } })?
+        w.pass(3 * netd.span.SECOND)?
+        assert dials(w).len() == 2
+    }
+}
+
+test "tunnels whose edge says nothing more hold a stop for one wait, not one each" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let edge: u16 = w.serve(.Edge)?
+        let of: u64 = w.serving("tunnel-stuck")?
+        w.dial_edge(of, "ws://127.0.0.1:$edge/tunnel/v2", GRANT, [])?
+        w.until("both lanes", { w => w.edge.carriers.len() == 2 && w.netds[of].tunnel() == .Some(true) })?
+        let from: u64 = std.sys.Clock.now()
+        assert w.stop(of)
+        assert std.sys.Clock.now() - from < 2 * netd.lanes.SHUT_WAIT
+    }
+}

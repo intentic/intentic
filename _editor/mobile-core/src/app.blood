@@ -1,0 +1,97 @@
+/// The core as the app's library runs it: one for the process, kept by the shim as a handle, with its work on threads of the
+/// system's and its events in the shim's queue.
+namespace mobile
+
+/// Threads, and the process's one core (shim/process.c).
+pub shareable extern service Process {
+    fn log(level: i32, text: [u8]) = "itm_log";
+    fn spawn(task: u64) -> i32 = "itm_spawn";
+    fn claim(core: u64) -> u64 = "itm_core_claim";
+    fn core() -> u64 = "itm_core";
+    fn start_begin() -> i32 = "itm_start_begin";
+    fn start_end() = "itm_start_end";
+    fn call_next() -> i32 = "itm_call_next";
+    fn pause(turn: u32) = "itm_pause";
+}
+
+pub const INFO: i32 = 4
+pub const WARNING: i32 = 5
+
+priv const CORE: std.hot.BoxKey<Core> = std.hot.box_key<Core>()
+/// How often a thread asks for the core while another one takes its hold, which is a matter of nanoseconds: a second in all.
+priv const TURNS: u32 = 10_000
+
+/// A hold on the process's core; `None` before the app has started it.
+pub fn running() -> Option<Core> needs { Process } {
+    let raw: u64 = Process.core()
+    if raw == 0 { return .None }
+    for turn in 0..TURNS {
+        match std.hot.try_box_lease<Core>(raw, CORE) {
+            .Claimed(held) => {
+                let (lease, core) = move held
+                let mine = core.share()
+                std.hot.box_restore(move lease, move core)
+                return .Some(mine)
+            }
+            .Busy => Process.pause(turn)
+            .Invalid => return .None
+        }
+    }
+    .None
+}
+
+/// Makes `core` the process's own and starts its work. Its caller is the one thread that starts it.
+pub fn settle_in(move core: Core) needs { Process, Tasks, Closing } {
+    let mine = core.share()
+    match std.hot.try_box_new_shared<Core>(move core) {
+        .Ok(raw) => {
+            let _ = Process.claim(raw)
+            Tasks.start(mine, .Boot)
+            Tasks.start(mine, .Warm)
+        }
+        .Err(lost) => Core.release(move lost)
+    }
+    Core.release(move mine)
+}
+
+/// To the app's listener, from the one thread that calls it.
+pub layer Events.App(): Events needs { mobile.bridge.jni.Jvm } {
+    fn say(move event: mobile.bridge.Event) { let _ = mobile.bridge.jni.Jvm.push(jsonx.encode(event)) }
+}
+
+/// Work on its way to its thread.
+priv linear struct Job {
+    core: Core
+    task: Task
+}
+
+pub layer Tasks.App(): Tasks needs { Process, Events, Closing } {
+    fn start(core: Core, move task: Task) {
+        let call: Option<i32> = if task is .Call { id, .. } { .Some(id) } else { .None }
+        let refused: Option<Job> = match std.hot.try_box_new_shared<Job>(Job { core: core.share(), task }) {
+            .Ok(raw) => if Process.spawn(raw) == 1 { .None } else { std.hot.try_box_into_inner<Job>(raw) }
+            .Err(job) => .Some(job)
+        }
+        let .Some(job) = move refused else { return }
+        let Job { core, task } = move job
+        Task.release(move task)
+        Core.release(move core)
+        Process.log(WARNING, "the system refused a thread")
+        if call is .Some(id) { Events.say(.Reply { id, outcome: .Failed { message: "the system refused a thread", code: .None } }) }
+    }
+}
+
+/// A thread's whole life: [[Tasks.App]] starts it with the job it is for.
+@export("mobile_task")
+pub fn mobile_task(raw: u64) {
+    provide { Process, mobile.bridge.jni.Jvm, mobile.store.Sqlite, mobile.syntax.Onig, awslc.Native, awslc.tls.Native, std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Net.Live, std.sys.Dns.Live, std.sys.Poll.Live, fetch.Resolver, fetch.Names.System } {
+        let .Some(job) = std.hot.try_box_into_inner<Job>(raw) else { return }
+        let Job { core, task } = move job
+        let pool = core.pool.share()
+        provide { Events.App, fetch.Http.Over(pool) } {
+            provide { Tasks.App } { core.run(move task) }
+        }
+        pool.release()
+        Core.release(move core)
+    }
+}

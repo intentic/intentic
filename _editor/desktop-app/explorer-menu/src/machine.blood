@@ -1,0 +1,300 @@
+/// What a registration asks of Windows, and the C in win/ that asks it.
+namespace explorer_menu
+
+/// A copy of the package this user has.
+@derive(Eq, Show)
+pub struct Registered {
+    full_name: str
+    publisher: str
+    version: str
+    /// The folder it is registered for.
+    location: str
+}
+
+/// Whose certificate it is, and who vouched for it, as text.
+@derive(Eq, Show)
+pub struct Names {
+    subject: str
+    issuer: str
+}
+
+priv service Machine {
+    /// Windows' build number as the registry has it, or nothing.
+    fn build() -> str;
+    /// This DLL's own path, or nothing.
+    fn dll() -> str;
+    /// The directory for temporary files, with its closing backslash.
+    fn temporary() -> str;
+    fn process_id() -> u32;
+
+    /// AppxManifest.xml, its placeholders not filled in.
+    fn manifest() -> str;
+    /// Writes the identity package: `manifest`, and the logos it names.
+    fn write_package(path: str, manifest: str) fails { Refused };
+    /// The full name the package file at `path` will register under, read from its own manifest.
+    fn full_name(path: str) -> str fails { Refused };
+    /// Registers the package at the URI `package` with the folder at the URI `location` as its external location.
+    fn add_package(package: str, location: str) fails { Refused };
+    fn remove_package(full_name: str) fails { Refused };
+    /// Every package named `name` this user has, whoever signed it.
+    fn packages(name: str) -> Vec<Registered> fails { Refused };
+
+    /// Makes a key named `key` and a certificate for `subject` that it signs itself, and answers that certificate. One
+    /// exists at a time, until `end_certificate`.
+    fn new_certificate(subject: str, key: str) -> Vec<u8> fails { Refused };
+    /// Signs the package at `path` with it.
+    fn sign(path: str) fails { Refused };
+    /// Deletes its key, and answers whether that is gone.
+    fn end_certificate() -> bool;
+
+    /// The certificates in the PC's Trusted People.
+    fn trusted() -> Vec<Vec<u8>> fails { Refused };
+    fn names(certificate: [u8]) -> Names fails { Refused };
+    fn trust(certificate: [u8], friendly_name: str) fails { Refused };
+    fn distrust(certificate: [u8]) fails { Refused };
+    /// Runs `program` as an administrator, behind the UAC prompt, and answers its exit code, or `None` when the prompt was
+    /// declined.
+    fn elevate(program: str, parameters: str) -> Option<u32> fails { Refused };
+}
+
+/// Why a call was refused. win/shim.h's `Failure`.
+@repr(C)
+priv struct Failure {
+    code: u32 = 0
+    units: u32 = 0
+    bare: u32 = 0
+    step: [u8; 32] = [0; 32]
+    text: [u16; 2048] = [0; 2048]
+}
+
+priv fn refused(failure: Failure) -> Refused {
+    let end: u64 = 0
+    while end < failure.step.len() && failure.step[end] != 0 { end += 1 }
+    let step = std.text.from_utf8_lossy(failure.step[..end])
+    let text = shown(failure.text[..failure.units.to_u64()])
+    let code = "0x${hex(failure.code, "0123456789abcdef")}"
+    if failure.bare != 0 { return Refused { why: "$step: $code $text" } }
+    let shouted = "0x${hex(failure.code, "0123456789ABCDEF")}"
+    let said = text.trim_end()
+    if said.len() == 0 { return Refused { why: "$step: $shouted ($code)" } }
+    Refused { why: "$step: $said ($shouted) ($code)" }
+}
+
+/// `number` as eight of `digits`.
+priv fn hex(number: u32, digits: str) -> str {
+    let out = ""
+    for place in 0..8 {
+        let digit = (number >> (28 - 4 * place).to_u32()) & 0xF
+        out.push(digits[digit.to_u64()..digit.to_u64() + 1])
+    }
+    out
+}
+
+/// win/shim.h. Text goes in with its NUL, and what a call answers is 0 when it was refused, unless it says otherwise.
+priv shareable extern service Shim {
+    fn process_id() -> u32 = "GetCurrentProcessId";
+
+    fn picked(items: u64, mut count: u32) -> u32 = "intentic_menu_picked";
+    fn picked_path(items: u64, at: u32, mut path: [u16], mut units: u32) -> u32 = "intentic_menu_picked_path";
+    fn start(@ptr program: [u16], @ptr mut line: [u16]) -> u32 = "intentic_menu_start";
+
+    fn build(mut out: [u16]) -> u32 = "intentic_menu_build";
+    fn dll(mut out: [u16]) -> u32 = "intentic_menu_dll";
+    fn temporary(mut out: [u16]) -> u32 = "intentic_menu_temp";
+
+    fn manifest(mut out: [u8]) -> u32 = "intentic_menu_manifest";
+    fn write_package(@ptr path: [u16], manifest: [u8], mut failure: Failure) -> i32 = "intentic_menu_write_package";
+    fn full_name(@ptr path: [u16], mut out: [u16], mut units: u32, mut failure: Failure) -> i32 = "intentic_menu_full_name";
+    fn add_package(@ptr package: [u16], @ptr location: [u16], mut failure: Failure) -> i32 = "intentic_menu_add_package";
+    fn remove_package(@ptr full_name: [u16], mut failure: Failure) -> i32 = "intentic_menu_remove_package";
+    fn packages(@ptr name: [u16], mut out: [u16], mut used: u64, mut failure: Failure) -> i32 = "intentic_menu_packages";
+
+    fn certificate_new(@ptr subject: [u16], @ptr mut key: [u16], mut failure: Failure) -> i32 = "intentic_menu_certificate_new";
+    fn certificate(mut out: [u8]) -> u32 = "intentic_menu_certificate";
+    fn certificate_end() -> i32 = "intentic_menu_certificate_end";
+    fn sign(@ptr path: [u16], mut failure: Failure) -> i32 = "intentic_menu_sign";
+
+    fn trusted(at: u32, mut out: [u8], mut length: u32, mut failure: Failure) -> i32 = "intentic_menu_trusted";
+    fn names(certificate: [u8], mut out: [u16], mut units: u32, mut failure: Failure) -> i32 = "intentic_menu_names";
+    fn trust(certificate: [u8], @ptr mut name: [u16], mut failure: Failure) -> i32 = "intentic_menu_trust_certificate";
+    fn distrust(certificate: [u8], mut failure: Failure) -> i32 = "intentic_menu_distrust_certificate";
+    fn elevate(
+        @ptr program: [u16],
+        @ptr parameters: [u16],
+        mut declined: u32,
+        mut exit_code: u32,
+        mut failure: Failure,
+    ) -> i32 = "intentic_menu_elevate";
+}
+
+/// The most UTF-16 units a path can have in Windows, its NUL included.
+priv const PATH_UNITS: u64 = 32_768
+
+/// Room for a certificate or for the names in one: far past any that is real, and what is larger is asked for again.
+priv const CERTIFICATE_ROOM: u64 = 8 * 1024
+
+priv const FAILED: u32 = 0x8000_0000
+/// No path, which is an answer.
+priv const S_FALSE: u32 = 1
+
+/// The first `units` of what a call wrote.
+priv fn taken(buffer: Vec<u16>, units: u32) -> Vec<u16> { buffer[..units.to_u64()].to_vec() }
+
+priv fn dll_path() -> Vec<u16> needs { Shim } {
+    let buffer: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+    let units = Shim.dll(mut buffer)
+    taken(buffer, units)
+}
+
+/// The IShellItemArray at the address `items`.
+priv layer Picked(items: u64): Explorer needs { Shim } {
+    fn dll() -> Vec<u16> { dll_path() }
+    fn picked() -> u32 fails { ComFailure } {
+        let count: u32 = 0
+        let code = Shim.picked(items, mut count)
+        if code >= FAILED { fail ComFailure { code } }
+        count
+    }
+    fn path(at: u32) -> Option<Vec<u16>> fails { ComFailure } {
+        let buffer: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+        let units: u32 = 0
+        let code = Shim.picked_path(items, at, mut buffer, mut units)
+        if code >= FAILED { fail ComFailure { code } }
+        if code == S_FALSE || units.to_u64() > buffer.len() { return .None }
+        .Some(taken(buffer, units))
+    }
+    fn start(program: [u16], line: [u16]) fails { ComFailure } {
+        let path = program.to_vec()
+        path.push(0)
+        let words = line.to_vec()
+        words.push(0)
+        let code = Shim.start(path, mut words)
+        if code >= FAILED { fail ComFailure { code } }
+    }
+}
+
+priv layer Windows: Machine needs { Shim } {
+    fn build() -> str {
+        let buffer: Vec<u16> = Vec.filled(32, 0)
+        let units = Shim.build(mut buffer)
+        shown(taken(buffer, units))
+    }
+    fn dll() -> str { shown(dll_path()) }
+    fn temporary() -> str {
+        let buffer: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+        let units = Shim.temporary(mut buffer)
+        shown(taken(buffer, units))
+    }
+    fn process_id() -> u32 { Shim.process_id() }
+
+    fn manifest() -> str {
+        let nowhere: Vec<u8> = []
+        let bytes: Vec<u8> = Vec.filled(Shim.manifest(mut nowhere).to_u64(), 0)
+        let _ = Shim.manifest(mut bytes)
+        std.text.from_utf8_lossy(bytes)
+    }
+    fn write_package(path: str, manifest: str) fails { Refused } {
+        let failure = Failure {}
+        if Shim.write_package(ended(path), manifest, mut failure) == 0 { fail refused(failure) }
+    }
+    fn full_name(path: str) -> str fails { Refused } {
+        let failure = Failure {}
+        let buffer: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+        let units: u32 = 0
+        if Shim.full_name(ended(path), mut buffer, mut units, mut failure) == 0 { fail refused(failure) }
+        shown(taken(buffer, units))
+    }
+    fn add_package(package: str, location: str) fails { Refused } {
+        let failure = Failure {}
+        if Shim.add_package(ended(package), ended(location), mut failure) == 0 { fail refused(failure) }
+    }
+    fn remove_package(full_name: str) fails { Refused } {
+        let failure = Failure {}
+        if Shim.remove_package(ended(full_name), mut failure) == 0 { fail refused(failure) }
+    }
+    fn packages(name: str) -> Vec<Registered> fails { Refused } {
+        let failure = Failure {}
+        let buffer: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+        loop {
+            let used: u64 = 0
+            if Shim.packages(ended(name), mut buffer, mut used, mut failure) == 0 { fail refused(failure) }
+            if used <= buffer.len() { return registered(split_ended(buffer[..used])) }
+            buffer = Vec.filled(used, 0)
+        }
+    }
+
+    fn new_certificate(subject: str, key: str) -> Vec<u8> fails { Refused } {
+        let failure = Failure {}
+        let name = ended(key)
+        if Shim.certificate_new(ended(subject), mut name, mut failure) == 0 { fail refused(failure) }
+        let nowhere: Vec<u8> = []
+        let bytes: Vec<u8> = Vec.filled(Shim.certificate(mut nowhere).to_u64(), 0)
+        let _ = Shim.certificate(mut bytes)
+        bytes
+    }
+    fn sign(path: str) fails { Refused } {
+        let failure = Failure {}
+        if Shim.sign(ended(path), mut failure) == 0 { fail refused(failure) }
+    }
+    fn end_certificate() -> bool { Shim.certificate_end() != 0 }
+
+    fn trusted() -> Vec<Vec<u8>> fails { Refused } {
+        let failure = Failure {}
+        let found: Vec<Vec<u8>> = []
+        let buffer: Vec<u8> = Vec.filled(CERTIFICATE_ROOM, 0)
+        loop {
+            let length: u32 = 0
+            if Shim.trusted(found.len().to_u32(), mut buffer, mut length, mut failure) == 0 { fail refused(failure) }
+            if length == 0 { return found }
+            if length.to_u64() <= buffer.len() {
+                found.push(buffer[..length.to_u64()].to_vec())
+            } else {
+                buffer = Vec.filled(length.to_u64(), 0)
+            }
+        }
+    }
+    fn names(certificate: [u8]) -> Names fails { Refused } {
+        let failure = Failure {}
+        let buffer: Vec<u16> = Vec.filled(CERTIFICATE_ROOM, 0)
+        loop {
+            let units: u32 = 0
+            if Shim.names(certificate, mut buffer, mut units, mut failure) == 0 { fail refused(failure) }
+            if units.to_u64() <= buffer.len() {
+                let texts = split_ended(taken(buffer, units))
+                return Names { subject: texts[0].clone(), issuer: texts[1].clone() }
+            }
+            buffer = Vec.filled(units.to_u64(), 0)
+        }
+    }
+    fn trust(certificate: [u8], friendly_name: str) fails { Refused } {
+        let failure = Failure {}
+        let name = ended(friendly_name)
+        if Shim.trust(certificate, mut name, mut failure) == 0 { fail refused(failure) }
+    }
+    fn distrust(certificate: [u8]) fails { Refused } {
+        let failure = Failure {}
+        if Shim.distrust(certificate, mut failure) == 0 { fail refused(failure) }
+    }
+    fn elevate(program: str, parameters: str) -> Option<u32> fails { Refused } {
+        let failure = Failure {}
+        let declined: u32 = 0
+        let exit_code: u32 = 0
+        if Shim.elevate(ended(program), ended(parameters), mut declined, mut exit_code, mut failure) == 0 { fail refused(failure) }
+        if declined != 0 { return .None }
+        .Some(exit_code)
+    }
+}
+
+/// The packages `texts` lists, four texts each (win/packages.c `intentic_menu_packages`).
+priv fn registered(texts: Vec<str>) -> Vec<Registered> {
+    let found: Vec<Registered> = []
+    for i in 0..texts.len() / 4 {
+        found.push(Registered {
+            full_name: texts[4 * i].clone(),
+            publisher: texts[4 * i + 1].clone(),
+            version: texts[4 * i + 2].clone(),
+            location: texts[4 * i + 3].clone(),
+        })
+    }
+    found
+}

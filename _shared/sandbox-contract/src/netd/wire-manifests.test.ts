@@ -42,7 +42,7 @@ import {
     NODE_SOCKET_ENV,
 } from "./netd-wire.js";
 
-// The manifests `cargo test` writes from the Rust crates that define this wire: every value TypeScript restates is read
+// The manifests `blood test` writes from the packages that define this wire: every value TypeScript restates is read
 // back against them, so the two languages cannot drift and contract.lock.json pins what both agree on.
 const manifest = (name: string): Record<string, unknown> =>
     JSON.parse(readFileSync(new URL(`./generated/${name}.json`, import.meta.url), "utf8")) as Record<string, unknown>;
@@ -89,8 +89,8 @@ const browser = manifest("browser-wire") as {
     webTransport: { path: string };
 };
 
-describe("the wire outside oRPC, as the Rust crates define it", () => {
-    it("names the tunnel door and its headers as the tunnel crate does", () => {
+describe("the wire outside oRPC, as the Blood packages define it", () => {
+    it("names the tunnel door and its headers as the tunnel package does", () => {
         expect({ path: INGRESS_TUNNEL_PATH, grant: INGRESS_GRANT_HEADER }).toEqual({
             path: tunnel.path,
             grant: tunnel.headers.grant,

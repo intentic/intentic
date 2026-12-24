@@ -1,0 +1,198 @@
+/// The software encoder, castd's default: libx264 tuned for low-latency streaming of a screen. Zero latency and no
+/// B-frames, so a picture's access unit comes back from the call that encoded it; sliced threads, so more of them make a
+/// picture faster rather than later; constant quality under a cap, whose buffer of about 1.25 frames keeps a single
+/// frame's spike bounded. What is asked of x264 beside its preset is in shim/shim.c.
+///
+/// A program provides `cast.x264.Encoder(cast.x264.Options.of_environment())`.
+namespace cast.x264
+
+/// What a person looking into the encoder asks for.
+@derive(Copy)
+pub struct Options {
+    /// What x264 itself says on stderr.
+    pub log: Detail = .Warnings
+    /// Whether x264 is told which macroblocks have not changed, or left to find them.
+    pub maps: bool = true
+    /// Whether every picture's size and times are logged.
+    pub every_picture: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Detail {
+    Warnings
+    /// A summary of each encoder too.
+    Summary
+    /// Every frame's QP, macroblock types and size too.
+    EveryFrame
+}
+
+/// `CASTD_X264_INFO` (`debug` for every frame, anything else for a summary), `CASTD_NO_MBINFO` and `CASTD_DEBUG_ENCODER`.
+pub fn Options.of_environment() -> Options needs { std.sys.Env } {
+    Options {
+        log: match std.sys.Env.var("CASTD_X264_INFO") {
+            .None => .Warnings,
+            .Some(level) => if level == "debug" { .EveryFrame } else { .Summary },
+        },
+        maps: std.sys.Env.var("CASTD_NO_MBINFO") is .None,
+        every_picture: std.sys.Env.var("CASTD_DEBUG_ENCODER") is .Some(_),
+    }
+}
+
+/// x264's encoders, for `cast.encoder.Kind.X264`.
+pub layer Encoder(options: Options): cast.encoder.Encoders needs { cast.encoder.Encoders, Native, std.Log } {
+    let coders: std.sync.Mutex<Vec<Option<Coder>>> = std.sync.Mutex.new<Vec<Option<Coder>>>([])
+    defer close_all(move coders)
+
+    fn open(kind: cast.encoder.Kind, config: cast.encoder.Config) -> cast.encoder.Opened
+        fails { cast.encoder.EncoderError } {
+        if kind != .X264 { return cast.encoder.Encoders.open(kind, config)? }
+        let headers: Vec<u8> = []
+        let held: Option<Coder> = .Some(open(config, options, mut headers)?)
+        let slot: u64 = coders.with({ mut all =>
+            let free: u64 = all.find_index({ one => one is .None }) ?? all.len()
+            if free == all.len() { all.push(.None) }
+            all[free] = held.take()
+            free
+        })
+        cast.encoder.Opened { id: kind.id(slot), formats: [.I420], threaded: true, headers }
+    }
+
+    fn rate(id: u64, rate: cast.encoder.Rate) {
+        if !cast.encoder.Kind.X264.owns(id) { return cast.encoder.Encoders.rate(id, rate) }
+        let held: Option<Coder> = take(coders, cast.encoder.slot_of(id))
+        let .Some(c) = held.take() else { return }
+        c.set_rate(rate)
+        put(coders, cast.encoder.slot_of(id), move c)
+    }
+
+    fn encode(id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        if !cast.encoder.Kind.X264.owns(id) { return cast.encoder.Encoders.encode(id, frame, picture, still, mut out)? }
+        let held: Option<Coder> = take(coders, cast.encoder.slot_of(id))
+        let .Some(c) = held.take() else { fail .Refused { why: "no such encoder" } }
+        let done: Result<cast.encoder.Encoded, cast.encoder.EncoderError> =
+            try c.encode(frame, picture, still, options.every_picture, mut out)
+        put(coders, cast.encoder.slot_of(id), move c)
+        match move done {
+            .Ok(encoded) => encoded,
+            .Err(e) => fail e,
+        }
+    }
+
+    fn close(id: u64) {
+        if !cast.encoder.Kind.X264.owns(id) { return cast.encoder.Encoders.close(id) }
+        if take(coders, cast.encoder.slot_of(id)) is .Some(c) { Native.close(c.native) }
+    }
+}
+
+/// Takes an encoder out of the table, so that others are used meanwhile. None for one that is out already, or closed.
+priv fn take(coders: view std.sync.Mutex<Vec<Option<Coder>>>, slot: u64) -> Option<Coder> {
+    let held: Option<Coder> = .None
+    coders.with({ mut all => if slot < all.len() { held = all[slot].take() } })
+    held
+}
+
+priv fn put(coders: view std.sync.Mutex<Vec<Option<Coder>>>, slot: u64, move c: Coder) {
+    let held: Option<Coder> = .Some(move c)
+    coders.with({ mut all => all[slot] = held.take() })
+}
+
+priv fn close_all(move coders: std.sync.Mutex<Vec<Option<Coder>>>) needs { Native } {
+    for held in std.sync.Mutex.into_inner(move coders) {
+        if held is .Some(c) { Native.close(c.native) }
+    }
+}
+
+@derive(Copy)
+priv struct Coder {
+    native: std.ffi.MutPtr<u8>
+    fps: u32
+    /// The last picture's presentation time.
+    pts: i64
+}
+
+priv fn open(config: cast.encoder.Config, options: Options, mut headers: Vec<u8>) -> Coder needs { Native }
+    fails { cast.encoder.EncoderError } {
+    let status: i32 = 0
+    let made: Option<std.ffi.MutPtr<u8>> = Native.open(config.preset, RawConfig {
+        width: config.width,
+        height: config.height,
+        fps: config.fps,
+        // None would be x264's own choice, with frame threads, which hold pictures back.
+        threads: std.num.max(config.threads, 1),
+        crf: config.crf,
+        max_kbps: config.max_kbps,
+        buffer_kbit: cast.encoder.vbv_buffer_kbit(config.max_kbps, config.fps),
+        log: match options.log {
+            .Warnings => 0,
+            .Summary => 1,
+            .EveryFrame => 2,
+        },
+        mb_info: if options.maps { 1 } else { 0 },
+        reserved: 0,
+    }, mut status)
+    let .Some(native) = made else {
+        fail .Refused { why: if status == BAD_PRESET { "bad x264 preset ${config.preset}" } else { "x264_encoder_open failed" } }
+    }
+    headers = Vec.filled(Native.headers(native), 0u8)
+    let _ = Native.take(native, mut headers)
+    Coder { native, fps: config.fps, pts: 0 }
+}
+
+/// An explicit buffer starts full. Stock x264 keeps the fill a reconfigure finds, so a larger buffer gave the next frame no
+/// more room than the old one held, and less: past five frames of buffer x264 lets a frame take only half the fill, and
+/// raises the QP while the fill is under half the buffer. patches/x264's 0007 takes the fill from `f_vbv_buffer_init`.
+priv fn Coder.set_rate(c: Coder, rate: cast.encoder.Rate) needs { Native, std.Log } {
+    let status: i32 = match rate {
+        // x264 reaches the paint-over's quality within a picture or two.
+        .Steady { crf, max_kbps } | .Still { crf, max_kbps, .. } =>
+            Native.rate(c.native, crf, max_kbps, cast.encoder.vbv_buffer_kbit(max_kbps, c.fps), 0.0),
+        .Full { crf, max_kbps, buf_kbit } => Native.rate(c.native, crf, max_kbps, buf_kbit, 1.0),
+        .Key { crf, max_kbps, most_kbit } => Native.rate(c.native, crf, max_kbps, most_kbit, 1.0),
+    }
+    if status != 0 { std.Log.warn("x264_encoder_reconfig failed") }
+}
+
+priv fn Coder.encode(mut c: Coder, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], logged: bool,
+    mut out: std.bytes.Bytes) -> cast.encoder.Encoded needs { Native, std.Log } fails { cast.encoder.EncoderError } {
+    match frame {
+        .I420(p) => c.encode_planes(p, picture, still, logged, mut out)?,
+        .Bgra(_) => fail .Refused { why: "this encoder takes I420, not BGRA" },
+        .Native(_) => fail .Refused { why: "this encoder takes I420, not a native frame" },
+    }
+}
+
+priv fn Coder.encode_planes(mut c: Coder, p: cast.frame.I420, picture: cast.encoder.Picture, still: [u8], logged: bool,
+    mut out: std.bytes.Bytes) -> cast.encoder.Encoded needs { Native, std.Log } fails { cast.encoder.EncoderError } {
+    // Strictly increasing even when the wall clock stalls.
+    c.pts = std.num.max(picture.ts_ms, c.pts.saturating_add(1))
+    let encoded: RawEncoded = RawEncoded { len: 0, pts: 0, delayed: 0, keyframe: 0, qp: 0, crf_avg: 0.0 }
+    let status: i32 =
+        Native.encode(c.native, p.data, planes(p, picture.y.to_u64()), still, c.pts, if picture.idr { 1 } else { 0 }, mut encoded)
+    if status == BAD_ARGUMENT { fail .Refused { why: "x264: the picture or its map is not the encoder's size" } }
+    if status != 0 { fail .Refused { why: "x264_encoder_encode failed" } }
+    let start: u64 = out.len()
+    out.resize(start + encoded.len, 0)
+    let _ = Native.take(c.native, mut out.slice_mut(start, start + encoded.len))
+    if logged {
+        std.Log.info("x264 out ${encoded.len} bytes, delayed ${encoded.delayed}, pts in ${c.pts} out ${encoded.pts}")
+    }
+    cast.encoder.Encoded {
+        keyframe: encoded.keyframe != 0,
+        qp: if encoded.qp >= 0 { .Some(encoded.qp.to_f32()) } else { .None },
+        crf_avg: encoded.crf_avg,
+    }
+}
+
+/// Where the picture's planes lie from its row `y` on, an even one.
+priv fn planes(p: cast.frame.I420, y: u64) -> RawPlanes {
+    let stride: u64 = p.stride()
+    let from: u64 = y * stride
+    RawPlanes {
+        y: from,
+        u: from + p.width.to_u64(),
+        v: from + stride + p.width.to_u64(),
+        luma_stride: stride,
+        chroma_stride: stride * 2,
+    }
+}

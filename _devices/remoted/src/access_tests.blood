@@ -1,0 +1,79 @@
+namespace remoted.access
+
+priv const KEY: str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+
+priv const NOW: u64 = 1_000_000
+
+priv fn uplink(id: str, allow: remoted.config.Allow) -> remoted.config.UplinkConfig {
+    remoted.config.UplinkConfig {
+        id: id.clone(), url: "http://127.0.0.1:1", device: "dev", uplink_token: "t", media_key: KEY, allow, generation: 1,
+    }
+}
+
+priv fn terminals() -> remoted.config.Allow { remoted.config.Allow { terminal: true } }
+
+priv fn holding(move uplinks: Vec<remoted.config.UplinkConfig>) -> Access {
+    Access { config: remoted.config.Config { uplinks: move uplinks } }
+}
+
+priv fn minted(ro: bool, iat: u64) -> str needs { awslc.Native } {
+    let key: Vec<u8> = Vec.filled(32, 7u8)
+    remoted.token.sign(key, remoted.token.Claims { s: "terminal/t-1", exp: NOW + 60_000, ro, iat })
+}
+
+priv fn refusal(a: Access, token: str) -> Option<remoted.token.Refused> needs { awslc.Native } {
+    let .Some(held) = a.uplink("a") else { return .Some(.Malformed) }
+    (try a.check(held, "terminal/t-1", token, NOW + 1)).err()
+}
+
+test "a drop refuses every token minted before it, and one for those who type spares the watchers" {
+    provide { awslc.Native } {
+        let a: Access = holding([uplink("a", terminals())])
+        assert refusal(a, minted(false, NOW - 1)) is .None
+        a.drop_before("a", true, NOW)
+        assert refusal(a, minted(false, NOW - 1)) == .Some(.Dropped) && refusal(a, minted(false, NOW)) is .None
+        assert refusal(a, minted(true, NOW - 1)) is .None
+        // A minter that does not say when is one from before.
+        assert refusal(a, minted(false, 0)) == .Some(.Dropped)
+        a.drop_before("a", false, NOW)
+        assert refusal(a, minted(true, NOW - 1)) == .Some(.Dropped)
+    }
+}
+
+test "a drop holds when its uplink leaves the configuration and comes back" {
+    provide { awslc.Native } {
+        let a: Access = holding([uplink("a", terminals())])
+        a.drop_before("a", false, NOW)
+        let _ = a.take(remoted.config.Config {})
+        let _ = a.take(remoted.config.Config { uplinks: [uplink("a", terminals())] })
+        assert refusal(a, minted(false, NOW - 1)) == .Some(.Dropped)
+    }
+}
+
+test "typing reaches a terminal only while its switch is on and nobody paused" {
+    let a: Access = holding([uplink("a", terminals()), uplink("b", remoted.config.Allow {})])
+    assert a.takes_typing("a") && !a.takes_typing("b") && !a.takes_typing("c")
+    let _ = a.take(remoted.config.Config { paused: true, uplinks: [uplink("a", terminals())] })
+    assert !a.takes_typing("a")
+}
+
+test "a switch turned off ends what it allowed and nothing else" {
+    let all: remoted.config.Allow = remoted.config.Allow { view: true, control: true, terminal: true }
+    let a: Access = Access {}
+    assert a.take(remoted.config.Config { uplinks: [uplink("a", all), uplink("b", all)] }) == Ends {}
+    assert a.take(remoted.config.Config { uplinks: [uplink("a", remoted.config.Allow { control: false, ..all }), uplink("b", all)] }) == Ends {}
+    let ends: Ends = a.take(remoted.config.Config { uplinks: [uplink("a", terminals()), uplink("b", remoted.config.Allow { view: true })] })
+    assert ends == Ends { terminals: [("b", "terminals were switched off on this computer")], viewers: [.Watching("a")] }
+    let gone: Ends = a.take(remoted.config.Config { not_before: 5, uplinks: [uplink("a", terminals())] })
+    assert gone == Ends { terminals: [("b", "remote access to this computer was turned off")], viewers: [.Everybody, .Uplink("b")] }
+    // One that moves back ends nobody.
+    assert a.take(remoted.config.Config { not_before: 4, uplinks: [uplink("a", terminals())] }) == Ends {}
+}
+
+test "whom a change ends is told by the uplink and by what a person does" {
+    let person: remoted.status.Person = remoted.status.Person { uplink: "a", kind: .Terminal, session: "t", read_only: true, since: 0 }
+    assert Whose.Everybody.is(person) && Whose.Uplink("a").is(person) && !Whose.Uplink("b").is(person)
+    assert !Whose.Watching("a").is(person)
+    person.kind = .Control
+    assert Whose.Watching("a").is(person) && !Whose.Watching("b").is(person)
+}

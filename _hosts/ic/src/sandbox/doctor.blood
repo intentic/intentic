@@ -1,0 +1,335 @@
+/// The links between a browser and a sandbox, checked one by one: the container, the daemon inside it, its registration
+/// with the platform, the DNS of its public name and that name from outside. A setup ends on this, and so does a person
+/// who asks why a sandbox does not open.
+///
+/// A link that is still settling is asked again every few seconds until it settles or patience runs out, so a check just
+/// after a setup waits for the daemon to boot and a check of a sandbox that has run for days answers at once.
+namespace ic.sandbox.doctor
+
+/// The five links, in the order they depend on each other, by the names their rows carry.
+const LINKS: [str; 5] = [
+    "Sandbox container", "Daemon health", "Platform registration", "Public DNS", "Public URL",
+]
+const CONTAINER: u64 = 0
+const DAEMON: u64 = 1
+const ANNOUNCE: u64 = 2
+const DNS: u64 = 3
+const URL: u64 = 4
+
+/// How long between two rounds over the links that have not settled.
+const EVERY: std.time.Duration = std.time.seconds(5)
+
+/// How long `/health` gets from inside the container, and the exec around it.
+const HEALTH_CURL_SECS: str = "5"
+const EXEC_LIMIT: std.time.Duration = std.time.seconds(15)
+
+/// What one look at a link says: for good, or only if it still says so when patience runs out.
+@derive(Eq, Show)
+enum Verdict {
+    Settled { outcome: ic.checks.Outcome },
+    Pending { outcome: ic.checks.Outcome },
+}
+
+fn passed() -> Verdict { .Settled { outcome: .Pass } }
+
+fn skipped(why: str) -> Verdict { .Settled { outcome: .Skip { why: why.clone() } } }
+
+fn broken(problem: str, remedy: str) -> Verdict {
+    .Settled { outcome: .Fail { problem: problem.clone(), remedy: remedy.clone() } }
+}
+
+fn not_yet(problem: str, remedy: str) -> Verdict {
+    .Pending { outcome: .Fail { problem: problem.clone(), remedy: remedy.clone() } }
+}
+
+/// Probes every link until each settles or `patience` runs out, printing verdicts as they land. The public URL is
+/// `.None` when the container does not carry one: the reachability links then say so rather than guess.
+pub fn verify_chain(slug: str, public_url: Option<str>, patience: std.time.Duration) -> Vec<ic.checks.Finding>
+    needs { ic.Device } fails { ic.Fail }
+{
+    let container = ic.sandbox.container_of(slug)
+    let deadline = std.sys.Clock.now().saturating_add(patience.ns.to_u64())
+    // What this container was given to dial the edge with, read once, before any patience is spent.
+    let missing = if public_url is .Some(_) { missing_reach(container) } else { [] }
+    let settled: Vec<Option<ic.checks.Outcome>> = [.None, .None, .None, .None, .None]
+    // allow(product-polling): links across docker, a tunnel and a public name tell nobody when they come up; asked until each
+    // settles or the patience ends.
+    loop {
+        let last = std.sys.Clock.now() >= deadline
+        if settled[CONTAINER] is .None { settle(mut settled, CONTAINER, probe_container(container), last) }
+        look_inside(mut settled, container, last)
+        look_from_outside(mut settled, public_url, missing, last)
+        let waiting: Vec<str> = []
+        for i in 0..LINKS.len() { if settled[i] is .None { waiting.push(LINKS[i].ascii_lower_str()) } }
+        if waiting.is_empty() || last { break }
+        ic.ui.Screen.detail("waiting on ${std.text.join(waiting, ", ")}")
+        std.sys.Clock.sleep(EVERY)
+    }
+    let findings: Vec<ic.checks.Finding> = []
+    for i in 0..LINKS.len() {
+        if settled[i] is .Some(outcome) { findings.push(ic.checks.Finding { name: LINKS[i].clone(), outcome: outcome.clone() }) }
+    }
+    findings
+}
+
+/// Records a verdict: one for good at once, a pending one only when patience is spent. Prints the row the moment it is
+/// recorded, so a patient check tells what it found instead of standing still.
+priv fn settle(mut settled: Vec<Option<ic.checks.Outcome>>, link: u64, verdict: Verdict, last: bool)
+    needs { ic.ui.Screen }
+{
+    let outcome = match verdict {
+        .Settled { outcome: found } => found.clone(),
+        .Pending { outcome: found } => {
+            if !last { return }
+            found.clone()
+        },
+    }
+    ic.checks.print_row(ic.checks.Finding { name: LINKS[link].clone(), outcome: outcome.clone() })
+    settled[link] = .Some(outcome)
+}
+
+/// The daemon and its registration, which both read the same `/health`: one exec, two links. Neither can be known while
+/// the container's own check has failed, and the rows say so rather than show three results of one cause.
+priv fn look_inside(mut settled: Vec<Option<ic.checks.Outcome>>, container: str, last: bool) needs { ic.Device } {
+    if settled[DAEMON] is .Some(_) && settled[ANNOUNCE] is .Some(_) { return }
+    if settled[CONTAINER] is .Some(.Fail { .. }) {
+        for link in [DAEMON, ANNOUNCE] {
+            if settled[link] is .None { settle(mut settled, link, skipped("unknowable while the container is down"), last) }
+        }
+        return
+    }
+    let asked = ic.docker.ask(
+        ["exec", "$container", "curl", "-sf", "-m", HEALTH_CURL_SECS, ic.health.HEALTH_URL], EXEC_LIMIT,
+    )
+    let health = ic.json.parse(asked.said() ?? "")
+    if settled[DAEMON] is .None {
+        // Asked only of a daemon that did not answer: netd's own count of its restarts, which Docker's restart count
+        // never sees.
+        let crashing: Option<str> = if health is .None { ic.health.crashing(container) } else { .None }
+        settle(mut settled, DAEMON, daemon(health, crashing, container), last)
+    }
+    if settled[ANNOUNCE] is .None { settle(mut settled, ANNOUNCE, registration(health, container), last) }
+}
+
+/// The public name and what answers under it.
+priv fn look_from_outside(
+    mut settled: Vec<Option<ic.checks.Outcome>>, public_url: Option<str>, missing: [str], last: bool,
+) needs { ic.Device } {
+    let url = public_url ?? ""
+    let .Some(host) = ic.sandbox.fix.chain.host_of(url) else {
+        if settled[DNS] is .Some(_) { return }
+        let unknown = "the container carries no SANDBOX_PUBLIC_URL, so reachability from outside cannot be verified"
+        settle(mut settled, DNS, .Settled { outcome: .Warn { problem: unknown } }, last)
+        settle(mut settled, URL, skipped("no public URL to probe"), last)
+        return
+    }
+    if settled[DNS] is .None { settle(mut settled, DNS, probe_dns(host), last) }
+    if settled[URL] is .Some(_) { return }
+    // Before its name resolves the URL can only fail for the reason the DNS link already gives: that link is waited for
+    // rather than one cause told twice.
+    match settled[DNS] {
+        .Some(.Pass) => {
+            let answer = status_of(url)
+            settle(mut settled, URL, public_answer(answer, host, missing), last)
+        },
+        .Some(_) => settle(mut settled, URL, skipped("unknowable while DNS does not resolve"), last),
+        .None => (),
+    }
+}
+
+/// The container under its own name. Only docker's own word that there is none is an absence: a docker that does not
+/// answer says nothing about the sandbox, and nobody must be told to set it up again for that.
+priv fn probe_container(container: str) -> Verdict needs { ic.docker.Cli } {
+    let asked = ["inspect", "--format", "{{.State.Status}} {{.RestartCount}}", "$container"]
+    match ic.docker.ask(asked, ic.docker.READ_LIMIT) {
+        .Said { text } => return container_state(text, container),
+        .Refused { why } => if !ic.sandbox.side.no_such_container(why) { return unanswered(why) },
+        .Silent => return unanswered(""),
+    }
+    // An interrupted swap leaves the sandbox set aside under its parked name: that is not a sandbox to set up again.
+    let parked = "$container${ic.sandbox.PARKED_SUFFIX}"
+    match ic.docker.ask(["inspect", "--format", "{{.Id}}", parked], ic.docker.READ_LIMIT) {
+        .Said { .. } => broken(
+            "an interrupted update left this sandbox set aside, with nothing started in its place.",
+            "put it back: ic sandbox start ${slug_of(container)}",
+        ),
+        .Refused { why } => if ic.sandbox.side.no_such_container(why) { no_container(container) } else { unanswered(why) },
+        .Silent => unanswered(""),
+    }
+}
+
+/// Docker did not say anything about the container: asked again until patience runs out.
+fn unanswered(why: str) -> Verdict {
+    let said = ic.util.visible(why.trim())
+    let problem = if said.len() == 0 {
+        "Docker did not answer about this container."
+    } else {
+        "Docker did not answer about this container: $said"
+    }
+    not_yet(problem, "check Docker itself: ic docker prepare --dry-run")
+}
+
+fn no_container(container: str) -> Verdict {
+    broken(
+        "no container named $container on this machine.",
+        "open this sandbox at https://app.intentic.dev and set it up again on this machine.",
+    )
+}
+
+/// The slug a container name carries, for the `ic sandbox …` remedies: ic is the one authority on this computer, and a
+/// raw docker verb would skip the saved shape, the tunnel sidecar and the lock.
+fn slug_of(container: str) -> str { container.strip_prefix(ic.sandbox.CONTAINER_PREFIX) ?? container }
+
+fn container_state(said: str, container: str) -> Verdict {
+    let words = std.text.split_whitespace(said)
+    let status = if words.len() > 0 { words[0].clone() } else { "?" }
+    let restarts = if words.len() > 1 { ic.util.number(words[1]) ?? 0 } else { 0 }
+    let slug = slug_of(container)
+    let read_its_log = "read its log: ic sandbox logs $slug --tail 100"
+    if status == "running" && restarts >= ic.health.CRASH_LOOP_RESTARTS {
+        return not_yet("the container is crash-looping ($restarts restarts).", read_its_log)
+    }
+    match status {
+        "running" => passed(),
+        "restarting" => not_yet("the container keeps restarting.", read_its_log),
+        _ => broken("the container is $status, not running.", "start it: ic sandbox start $slug"),
+    }
+}
+
+/// `crashing` is netd's word that the daemon keeps crashing, asked when it did not answer.
+fn daemon(health: Option<std.json.Value>, crashing: Option<str>, container: str) -> Verdict {
+    let slug = slug_of(container)
+    let .Some(said) = health else {
+        // For good: netd has already restarted it into the same crash, and more patience only watches it die again.
+        if crashing is .Some(looping) {
+            return broken(
+                "the daemon keeps crashing: ${ic.util.visible(looping)}.",
+                "read its log (ic sandbox logs $slug --tail 100); if this began with an update, go back to the version before it: ic sandbox rollback $slug",
+            )
+        }
+        return not_yet(
+            "the daemon inside the container does not answer /health.",
+            "read its log: ic sandbox logs $slug --tail 100",
+        )
+    }
+    if ic.health.journal_failed(said) {
+        return broken(
+            "the daemon could not convert this sandbox's stored files to its version, and put them back.",
+            "go back to the version before it: ic sandbox rollback $slug",
+        )
+    }
+    // `boot.ready` where the daemon reports it (every daemon since the boot chain), a top-level `ready` for older ones.
+    let ready = ic.json.flag(said, if ic.json.has(said, "/boot/ready") { "/boot/ready" } else { "/ready" })
+    if ready == .Some(false) {
+        let step = ic.util.visible(ic.health.running_step(said) ?? "converging")
+        return .Pending {
+            outcome: .Warn {
+                problem: "the daemon answers but is still warming up ($step) — it keeps going in the background.",
+            },
+        }
+    }
+    passed()
+}
+
+/// The `announce` block of `/health`: the one link nothing outside the container can probe, whether THIS daemon reached
+/// the platform to register. Without it the setup page waits forever on a sandbox that is, on this computer, perfectly
+/// well.
+fn registration(health: Option<std.json.Value>, container: str) -> Verdict {
+    let slug = slug_of(container)
+    let .Some(said) = health else {
+        return .Pending { outcome: .Skip { why: "unknowable while the daemon does not answer" } }
+    }
+    if !ic.json.has(said, "/announce") {
+        return skipped("this daemon predates registration reporting — update the sandbox")
+    }
+    let state = ic.json.text(said, "/announce/state") ?? ""
+    match state {
+        "registered" => return passed(),
+        "off" => return skipped("headless — this sandbox has no platform to register with"),
+        "pending" => return not_yet(
+            "the daemon has not been able to register with the platform yet.",
+            "check the container's outbound network, then re-check with: ic sandbox doctor $slug",
+        ),
+        "rejected" | "unreachable" => (),
+        _ => return skipped("unrecognized registration state '${ic.util.visible(state)}'"),
+    }
+    // Which no, from a daemon new enough to say: `unknown` (the platform has no record of the sandbox, which one that
+    // lost track of it says too) or `deleted` (a deletion record, which ends the retrying).
+    let reason = ic.json.text(said, "/announce/reason") ?? ""
+    let remedy = if reason == "deleted" {
+        "it was deleted from intentic — restore it from the trash in the app, or set it up again."
+    } else if reason == "unknown" {
+        "open the app and press Reconnect to have the platform take it back; the daemon keeps retrying meanwhile."
+    } else if ic.json.flag(said, "/announce/retrying") == .Some(false) {
+        // A daemon from before it retried forever, out of its window.
+        "the daemon stopped retrying — restart it to retry: ic sandbox restart $slug"
+    } else {
+        "it is still retrying; if this persists, check the container's outbound network."
+    }
+    not_yet(ic.util.visible(ic.json.text(said, "/announce/detail") ?? "no detail"), remedy)
+}
+
+/// Whether the name resolves from here, with a deadline: the system resolver's own can run to minutes.
+priv fn probe_dns(host: str) -> Verdict needs { ic.Device } {
+    if (try ic.sandbox.fix.host.resolve(host, ic.sandbox.fix.host.NET_LIMIT)).is_ok() { return passed() }
+    not_yet(
+        "DNS for $host does not resolve from this machine.",
+        "a fresh name can take a minute to propagate; if this persists, check this machine's DNS — every sandbox name is served by the hub's one wildcard record.",
+    )
+}
+
+/// The values for reaching the edge this container was NOT given, off its own environment: what the run that made it
+/// carried. One that cannot be read reads as nothing missing: a cause is never made up, and the container's own link
+/// names that case.
+priv fn missing_reach(container: str) -> Vec<str> needs { ic.docker.Cli } {
+    let format = "{{range .Config.Env}}{{.}}{{printf \"\\x00\"}}{{end}}"
+    let asked = ic.docker.ask(["inspect", "--format", format, "$container"], ic.docker.READ_LIMIT)
+    let .Some(env) = asked.said() else { return [] }
+    let set = env.split("\0")
+    [name.clone() for name in ["SANDBOX_GRANT", "INGRESS_URL"] if !set.any({ entry => gives(entry, name) })]
+}
+
+fn gives(entry: str, name: str) -> bool { (entry.strip_prefix("$name=") ?? "").trim().len() > 0 }
+
+/// What the public URL's `/health` answers from here.
+enum Answer {
+    Status { code: u16 },
+    Unreachable { why: str },
+}
+
+priv fn status_of(url: str) -> Answer needs { ic.Device } {
+    match (try ic.web.ask(fetch.Request { url: "$url/health" }, ic.sandbox.fix.host.NET_LIMIT)) {
+        .Ok(answer) => .Status { code: answer.head.status },
+        .Err(e) => .Unreachable { why: e.message() },
+    }
+}
+
+fn public_answer(answer: Answer, host: str, missing: [str]) -> Verdict {
+    let code = match answer {
+        .Status { code: said } => said,
+        .Unreachable { why } => return not_yet(
+            "could not reach https://$host from this machine: $why",
+            "check this machine's outbound HTTPS, then re-check with: ic sandbox doctor",
+        ),
+    }
+    if code == 200 { return passed() }
+    // The edge's own "I am up, nothing is registered for this name" answers.
+    if code != 502 && code != 503 && code != 530 {
+        return not_yet(
+            "https://$host answered HTTP $code instead of the daemon's health.",
+            "if this persists, re-run the connect one-liner.",
+        )
+    }
+    // The cause is in hand where this container was made without the values its daemon dials with: there is no tunnel to
+    // wait for.
+    if missing.len() > 0 {
+        return broken(
+            "the edge answers HTTP $code for $host — this container carries no ${std.text.join(missing.to_vec(), " and ")}, so its daemon dials no tunnel.",
+            "open this sandbox at https://app.intentic.dev, take its setup command again and run it here — what the container is missing rides in with it.",
+        )
+    }
+    not_yet(
+        "the edge answers HTTP $code for $host — it is up, but no tunnel is registered for this sandbox.",
+        "if the daemon check passed, give it a moment to dial the edge; if this persists, re-run the connect one-liner.",
+    )
+}

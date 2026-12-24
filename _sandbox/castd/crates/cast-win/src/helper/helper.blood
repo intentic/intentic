@@ -1,0 +1,49 @@
+/// The lock screen and admin prompts helper: a process running as SYSTEM in the person's session, which can duplicate the secure
+/// desktop and type into it, as no program of the person's can. It is a mode of remoted's Windows service, installed when the
+/// person asks for it and only then.
+///
+/// It does two things for a program of this session that knows the secret the service made at its installation:
+///
+/// - it duplicates a monitor, follows the desktop that takes input onto the secure one, and hands over the mirror (a shared
+///   texture, by a handle it puts into the caller's process) and the rectangles that changed. No picture goes through the pipe,
+///   and the picture never leaves the GPU;
+/// - it types a viewer's input on whichever desktop takes it, and sends the secure attention sequence for Ctrl+Alt+Del.
+///
+/// messages.blood has what goes over the pipe, served.blood the helper's side of it, link.blood the program's; the pipe itself,
+/// who may connect to it and the secret are remoted's (service/windows/). This is what a screen asks for.
+namespace cast.win.helper
+
+/// A duplication the helper made: the mirror's handle in this process, which is the asker's, and its size.
+@derive(Copy, Eq, Show)
+pub struct Lent { pub handle: u64, pub width: u32, pub height: u32 }
+
+/// The helper, as a screen sees it.
+pub shareable service Helper {
+    /// Whether it can be asked now.
+    fn is_there() -> bool;
+    /// The same, after it was connected to if that is possible now: what a screen asks as it opens, and every few seconds
+    /// while it cannot see its desktop.
+    fn reach() -> bool;
+    /// Asks it to duplicate `monitor` and ring `bell` whenever there is news of it.
+    fn open(monitor: str, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed };
+    /// What came of that; None while it is being done.
+    fn lent(id: u64) -> Option<Lent> fails { cast.win.bell.Failed };
+    /// Takes what there is to tell of it.
+    fn news(id: u64) -> Vec<cast.win.duplicate.News>;
+    fn close(id: u64);
+    /// Has it type a viewer's input for `monitor`; false when it cannot, and it is to be typed here.
+    fn input(monitor: str, event: cast.input.InputEvent) -> bool;
+}
+
+/// A computer without it.
+pub layer Helper.Nothing: Helper {
+    fn is_there() -> bool { false }
+    fn reach() -> bool { false }
+    fn open(monitor: str, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed } {
+        fail cast.win.bell.Failed { why: "it is not installed" }
+    }
+    fn lent(id: u64) -> Option<Lent> fails { cast.win.bell.Failed } { .None }
+    fn news(id: u64) -> Vec<cast.win.duplicate.News> { [] }
+    fn close(id: u64) {}
+    fn input(monitor: str, event: cast.input.InputEvent) -> bool { false }
+}

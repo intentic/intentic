@@ -10,36 +10,44 @@ mod chrome;
 mod composer;
 mod conversations;
 mod counts;
+mod daemon;
 mod drafts;
 mod google;
 mod link;
 mod listed;
 mod logo;
 mod notify;
+mod outbox;
 mod passkey;
 mod pickers;
 mod picture;
 mod push;
 mod title;
+mod visit;
 mod waiting;
 mod wallet;
+
+#[cfg(test)]
+mod tests;
 
 use crate::bridge::{
     Config, Event, Outcome, Placement, ReportReason, Request, SandboxAccess, SandboxRow,
     SessionState,
 };
 use crate::conversation::Conversation;
-use crate::net::Auth;
 use crate::net::Http;
 use crate::session::{Platform, SessionError, SignedInAs};
 use crate::store::{Store, StoreError};
 use crate::wire::agents::AgentSummary;
-use crate::wire::attach::{AgentTranscript, TRANSCRIPT, transcript_query};
+use crate::wire::attach::AgentTranscript;
 use crate::wire::platform::{MessageReport, MessageReportReason, SandboxSummary};
-use crate::wire::session::DaemonSession;
+use conversations::Wanted;
+use daemon::Way;
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub(crate) type Sink = Box<dyn Fn(Event) + Send + Sync>;
@@ -129,8 +137,17 @@ struct State {
     sandboxes: Vec<SandboxSummary>,
     open: Option<String>,
     link: Option<JoinHandle<()>>,
-    /// The app is in sight (`Request::Visible`); a core a notification started is not until the app says so.
-    visible: bool,
+    /// Whether the app is in sight (`Request::Visible`); absent until it says.
+    visible: Option<bool>,
+    /// When it left sight.
+    left: Option<SystemTime>,
+}
+
+impl State {
+    /// The open sandbox's link goes on.
+    fn linked(&self) -> bool {
+        self.link.as_ref().is_some_and(|link| !link.is_finished())
+    }
 }
 
 pub(crate) struct Client {
@@ -138,12 +155,29 @@ pub(crate) struct Client {
     config: Config,
     store: Mutex<Store>,
     events: Sink,
+    visits: visit::Visits,
+    /// Behind [`Client::state`], which only lets in work whose visit goes on.
     state: tokio::sync::Mutex<State>,
+    /// What was kept has been read and said ([`Client::boot`]).
+    booted: watch::Sender<bool>,
     /// The conversations the app has open, by agent id: read by the JNI row functions, so behind a plain lock.
     conversations: Mutex<HashMap<String, conversations::Open>>,
+    /// How many of the app's calls opened or closed each conversation. Every call is a task of its own, so one can come
+    /// after the next: a screen that closed must not take away the rows of the one opened after it.
+    turns: Mutex<HashMap<String, u64>>,
     /// Rung when what [`Client::daemon`] answers may have changed: the link minted a session (link.rs), the sandboxes'
     /// list (their addresses) changed. A conversation waiting for its daemon waits on it rather than looking every second.
     daemon_known: tokio::sync::Notify,
+    /// The token each sandbox's daemon refused last, until another is held (daemon.rs).
+    refused: Mutex<HashMap<String, String>>,
+    /// The locks of [`Client::door`].
+    doors: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    outbox: outbox::Outbox,
+    /// The open sandbox has been live since it was opened.
+    was_live: AtomicBool,
+    /// Held while a kept board is read, changed, kept and said: an answer to a write and the roster on `/events` come at
+    /// once, and the older of the two must not be what stays.
+    boards: Mutex<()>,
     /// The one outstanding ask for a fresh Google token (google.rs).
     google_ask: Mutex<google::Ask>,
     /// Counts the app's answers to that ask: every sandbox waiting on one watches it.
@@ -170,9 +204,17 @@ impl Client {
             config,
             store: Mutex::new(store),
             events,
+            visits: visit::Visits::default(),
             state: tokio::sync::Mutex::new(State::default()),
+            booted: watch::Sender::new(false),
             conversations: Mutex::new(HashMap::new()),
+            turns: Mutex::default(),
             daemon_known: tokio::sync::Notify::new(),
+            refused: Mutex::default(),
+            doors: Mutex::default(),
+            outbox: outbox::Outbox::default(),
+            was_live: AtomicBool::new(false),
+            boards: Mutex::default(),
             google_ask: Mutex::new(google::Ask::default()),
             google_fresh: tokio::sync::watch::Sender::new(0),
             overlay: Mutex::new(asks::Overlay::default()),
@@ -190,27 +232,29 @@ impl Client {
         open.get(agent).map(|open| open.rows.clone())
     }
 
-    /// The open sandbox's daemon address and session token, once the link has minted one.
-    async fn daemon(&self, sandbox: &str) -> Option<(String, String)> {
-        let base = {
-            let state = self.state.lock().await;
-            state
-                .sandboxes
-                .iter()
-                .find(|summary| summary.id == sandbox)?
-                .daemon_url
-                .clone()?
+    /// The turn of a call that opens or closes a conversation, among those about the same one.
+    fn turn(&self, request: &Request) -> u64 {
+        let (Request::OpenConversation { agent } | Request::CloseConversation { agent }) = request
+        else {
+            return 0;
         };
-        let session: Option<DaemonSession> = self.stored(|store| {
-            Ok(store
-                .secret(&session_key(sandbox))?
-                .and_then(|json| serde_json::from_str(&json).ok()))
-        });
-        Some((base, session?.token))
+        let Ok(mut turns) = self.turns.lock() else {
+            return 0;
+        };
+        let last = turns.entry(agent.clone()).or_default();
+        *last += 1;
+        *last
     }
 
-    async fn open_conversation(&'static self, agent: String) {
-        let Some(sandbox) = self.state.lock().await.open.clone() else {
+    /// Whether a call after the one with `turn` opens or closes `agent`'s conversation.
+    fn is_overtaken(&self, agent: &str, turn: u64) -> bool {
+        (self.turns.lock()).is_ok_and(|turns| turns.get(agent).is_some_and(|last| *last != turn))
+    }
+
+    async fn open_conversation(&'static self, agent: String, turn: u64) {
+        // Under the state's lock: a sandbox opened meanwhile closes the conversations of the one before.
+        let state = self.state().await;
+        let Some(sandbox) = state.open.clone() else {
             return;
         };
         let Ok(mut open) = self.conversations.lock() else {
@@ -221,31 +265,48 @@ impl Client {
             conversations::said_again(self, &agent, &held.rows);
             return;
         }
-        // The board knows whether a run is going; until it says, try attaching once.
-        let (runs, watching) = tokio::sync::watch::channel(Some(String::new()));
+        if self.is_overtaken(&agent, turn) {
+            return;
+        }
+        let wanted = Arc::new(watch::Sender::new(Wanted::default()));
         let rows = Arc::new(Mutex::new(Conversation::default()));
-        let task = tokio::spawn(conversations::follow(
-            self,
-            sandbox,
-            agent.clone(),
-            rows.clone(),
-            watching,
-        ));
-        open.insert(agent, conversations::Open { rows, task, runs });
+        let task = self.follow(sandbox.clone(), agent.clone(), rows.clone(), &wanted, false);
+        let held = conversations::Open {
+            rows,
+            task,
+            wanted,
+            sandbox: Some(sandbox),
+        };
+        open.insert(agent, held);
     }
 
-    fn close_conversation(&self, agent: &str) {
+    /// Opens a conversation no daemon has, with what draws `rows`.
+    fn open_recorded(&self, agent: String, rows: Arc<Mutex<Conversation>>, task: JoinHandle<()>) {
+        let held = conversations::Open {
+            rows,
+            task,
+            wanted: Arc::new(watch::Sender::new(Wanted::default())),
+            sandbox: None,
+        };
+        if let Ok(mut open) = self.conversations.lock() {
+            open.insert(agent, held);
+        }
+    }
+
+    /// Lets `agent`'s conversation go, unless it is `still_wanted`: asked while no other call can open one.
+    fn close_conversation(&self, agent: &str, still_wanted: impl FnOnce() -> bool) {
         if let Ok(mut open) = self.conversations.lock()
+            && !still_wanted()
             && let Some(open) = open.remove(agent)
         {
-            open.task.abort();
+            open.close();
         }
     }
 
     fn close_conversations(&self) {
         if let Ok(mut open) = self.conversations.lock() {
             for (_, open) in open.drain() {
-                open.task.abort();
+                open.close();
             }
         }
     }
@@ -255,22 +316,74 @@ impl Client {
         if let Ok(open) = self.conversations.lock()
             && let Some(open) = open.get(agent)
         {
-            open.runs.send_replace(Some(run));
+            open.wanted.send_modify(|wanted| wanted.hears(Some(run)));
         }
     }
 
-    /// Tells each open conversation its agent's run as the board now sees it.
-    fn runs_changed(&self, agents: &[AgentSummary]) {
+    /// Tells each open conversation of `sandbox` its agent's run and queue as the board now sees them.
+    fn follow_board(&self, sandbox: &str, agents: &[AgentSummary]) {
         let Ok(open) = self.conversations.lock() else {
             return;
         };
         for agent in agents {
-            if let Some(open) = open.get(&agent.id) {
-                open.runs.send_if_modified(|run| {
-                    let changed = *run != agent.run;
-                    *run = agent.run.clone();
-                    changed
-                });
+            let Some(open) = open
+                .get(&agent.id)
+                .filter(|open| open.sandbox.as_deref() == Some(sandbox))
+            else {
+                continue;
+            };
+            let queued: Vec<&str> = agent
+                .queue
+                .iter()
+                .flat_map(|queue| &queue.items)
+                .map(|message| message.id.as_str())
+                .collect();
+            if let Ok(mut held) = open.rows.lock() {
+                held.queue_holds(&queued);
+            }
+            open.wanted.send_if_modified(|wanted| {
+                let changed = wanted.run != agent.run;
+                if changed {
+                    wanted.hears(agent.run.clone());
+                }
+                changed
+            });
+        }
+    }
+
+    /// The sandbox answers: an open conversation that waits to ask it again does so now.
+    fn look_again(&self) {
+        if let Ok(open) = self.conversations.lock() {
+            for open in open.values() {
+                open.wanted.send_modify(|_| {});
+            }
+        }
+    }
+
+    /// Runs may have come and gone with nobody following: each open conversation reads its newest page again.
+    fn missed(&self) {
+        if let Ok(open) = self.conversations.lock() {
+            for open in open.values() {
+                open.wanted.send_modify(|wanted| wanted.missed += 1);
+            }
+        }
+    }
+
+    /// Follows every open conversation anew on the rows it has, whatever each waits for on the network.
+    fn follow_afresh(&'static self) {
+        let Ok(mut open) = self.conversations.lock() else {
+            return;
+        };
+        for (agent, open) in open.iter_mut() {
+            if let Some(sandbox) = open.sandbox.clone() {
+                open.task.abort();
+                open.task = self.follow(
+                    sandbox,
+                    agent.clone(),
+                    open.rows.clone(),
+                    &open.wanted,
+                    true,
+                );
             }
         }
     }
@@ -279,10 +392,7 @@ impl Client {
         let Some(rows) = self.conversation(agent) else {
             return Ok(());
         };
-        let Some(sandbox) = self.state.lock().await.open.clone() else {
-            return Ok(());
-        };
-        let Some((base, token)) = self.daemon(&sandbox).await else {
+        let Some(sandbox) = self.state().await.open.clone() else {
             return Ok(());
         };
         let Some(before) = rows
@@ -293,41 +403,17 @@ impl Client {
         else {
             return Ok(());
         };
-        let url = format!(
-            "{base}{}{}",
-            TRANSCRIPT.path_with(&[("id", agent)]),
-            transcript_query(Some(before), Some(10))
-        );
-        let page = self
-            .http
-            .json::<AgentTranscript>(
-                reqwest::Method::GET,
-                &url,
-                Auth::Bearer(&token),
-                &[],
-                None::<&()>,
-            )
-            .await?;
+        let path = conversations::page_path(agent, Some(before));
+        let page: AgentTranscript = match self.get(&sandbox, Way::Held, &path).await {
+            Err(SessionError::NoAddress) => return Ok(()),
+            read => read?,
+        };
         if let Ok(mut held) = rows.lock()
             // Another page landed first: this one is no longer the one above.
             && held.from() == before
         {
-            let change = held.older(page.value);
-            self.emit(Event::Rows {
-                agent: agent.to_owned(),
-                count: held.len() as u32,
-                change: match change {
-                    crate::conversation::Change::Inserted { at, count } => {
-                        crate::bridge::RowChange::Inserted {
-                            at: at as u32,
-                            count: count as u32,
-                        }
-                    }
-                    _ => crate::bridge::RowChange::Reset,
-                },
-                live: held.live(),
-                more: held.more(),
-            });
+            let change = held.older(page);
+            self.say_rows(agent, &held, change);
         }
         Ok(())
     }
@@ -341,11 +427,15 @@ impl Client {
     }
 
     pub(crate) fn emit(&self, event: Event) {
-        (self.events)(event);
+        self.during(|| (self.events)(event));
     }
 
     /// Runs `work` on the store; a store that fails is logged and read as empty, never a crash.
     fn stored<T: Default>(&self, work: impl FnOnce(&Store) -> Result<T, StoreError>) -> T {
+        self.during(|| self.in_store(work)).unwrap_or_default()
+    }
+
+    fn in_store<T: Default>(&self, work: impl FnOnce(&Store) -> Result<T, StoreError>) -> T {
         match self.store.lock() {
             Ok(store) => work(&store).unwrap_or_else(|error| {
                 log::warn!("store: {error}");
@@ -356,7 +446,11 @@ impl Client {
     }
 
     /// What the app sees first: the kept session, sandboxes and board, then the same refreshed from the network.
-    pub(crate) async fn boot(&'static self) {
+    pub(crate) fn boot(&'static self) -> JoinHandle<()> {
+        self.spawn(self.booting())
+    }
+
+    async fn booting(&'static self) {
         let cookie: Option<String> = self.stored(|store| store.secret(PLATFORM));
         let email: Option<String> = self.stored(|store| store.get(EMAIL));
         let sandboxes: Vec<SandboxSummary> = self
@@ -372,7 +466,7 @@ impl Client {
             _ => None,
         };
         {
-            let mut state = self.state.lock().await;
+            let mut state = self.state().await;
             state.picture = signed_in.as_ref().and_then(|_| self.kept_picture());
             state.platform = signed_in.clone();
             state.sandboxes = sandboxes;
@@ -382,17 +476,15 @@ impl Client {
         }
         self.daemon_known.notify_waiters();
         if let Some(open) = &open {
-            let cards: Vec<AgentSummary> = self
-                .stored(|store| store.get_json(&board_key(open)))
-                .unwrap_or_default();
-            self.say_board(open, &cards);
+            self.say_kept_board(open);
         }
+        self.booted.send_replace(true);
         let Some(signed_in) = signed_in else {
             return;
         };
         match self.platform().me(&signed_in.cookie).await {
             Ok(Some(user)) => {
-                tokio::spawn(self.account_picture(user.image));
+                self.spawn(self.account_picture(user.image));
                 self.after_sign_in().await;
             }
             // The platform's own word that the session ended (`Platform::me` says which answers are).
@@ -405,7 +497,28 @@ impl Client {
         }
     }
 
-    pub(crate) async fn handle(&'static self, request: Request) -> Outcome {
+    /// Answers `request`, once the app has heard what was kept: a call that comes first finds it. One a sign-out overtook
+    /// is not carried on.
+    pub(crate) fn handle(
+        &'static self,
+        request: Request,
+    ) -> impl Future<Output = Outcome> + Send + 'static {
+        // Taken now, not when the task first runs: calls count in the order the app makes them.
+        let turn = self.turn(&request);
+        async move {
+            let mut booted = self.booted.subscribe();
+            let answer = self.on_visit(async move {
+                while !*booted.borrow_and_update() && booted.changed().await.is_ok() {}
+                self.answered(request, turn).await
+            });
+            answer.await.unwrap_or_else(|| Outcome::Failed {
+                message: "no longer wanted".into(),
+                code: None,
+            })
+        }
+    }
+
+    async fn answered(&'static self, request: Request, turn: u64) -> Outcome {
         let done = match request {
             Request::Ping { echo } => return Outcome::Pong { echo },
             Request::SendEmailCode { email } => self.platform().send_email_code(&email).await,
@@ -436,8 +549,7 @@ impl Client {
             }
             Request::SignOut => {
                 let cookie = self
-                    .state
-                    .lock()
+                    .state()
                     .await
                     .platform
                     .clone()
@@ -455,11 +567,11 @@ impl Client {
                 Ok(())
             }
             Request::OpenConversation { agent } => {
-                self.open_conversation(agent).await;
+                self.open_conversation(agent, turn).await;
                 Ok(())
             }
             Request::CloseConversation { agent } => {
-                self.close_conversation(&agent);
+                self.close_conversation(&agent, || self.is_overtaken(&agent, turn));
                 Ok(())
             }
             Request::OlderRows { agent } => self.older_rows(&agent).await,
@@ -643,20 +755,10 @@ impl Client {
                         code: None,
                     };
                 };
-                self.close_conversation(&agent);
+                self.close_conversation(&agent, || false);
                 let held = Arc::new(Mutex::new(Conversation::default()));
                 conversations::specimen(self, &agent, &held, rows);
-                let (runs, _) = tokio::sync::watch::channel(None);
-                if let Ok(mut open) = self.conversations.lock() {
-                    open.insert(
-                        agent,
-                        conversations::Open {
-                            rows: held,
-                            task: tokio::spawn(async {}),
-                            runs,
-                        },
-                    );
-                }
+                self.open_recorded(agent, held, self.spawn(async {}));
                 Ok(())
             }
             Request::OpenFixture {
@@ -672,10 +774,9 @@ impl Client {
                         code: None,
                     };
                 }
-                self.close_conversation(&agent);
-                let (runs, _) = tokio::sync::watch::channel(None);
+                self.close_conversation(&agent, || false);
                 let held = Arc::new(Mutex::new(Conversation::default()));
-                let task = tokio::spawn(conversations::fixture(
+                let task = self.spawn(conversations::fixture(
                     self,
                     agent.clone(),
                     held.clone(),
@@ -684,16 +785,7 @@ impl Client {
                     u64::from(stream_ms),
                     u64::from(stream_delay_ms),
                 ));
-                if let Ok(mut open) = self.conversations.lock() {
-                    open.insert(
-                        agent,
-                        conversations::Open {
-                            rows: held,
-                            task,
-                            runs,
-                        },
-                    );
-                }
+                self.open_recorded(agent, held, task);
                 Ok(())
             }
         };
@@ -714,11 +806,11 @@ impl Client {
         });
         let image = signed_in.image.clone();
         {
-            let mut state = self.state.lock().await;
+            let mut state = self.state().await;
             state.platform = Some(signed_in);
             self.say_session(&state);
         }
-        tokio::spawn(self.account_picture(image));
+        self.spawn(self.account_picture(image));
         self.after_sign_in().await;
         Ok(())
     }
@@ -728,15 +820,17 @@ impl Client {
         if let Err(error) = self.refresh_sandboxes().await {
             log::info!("sandboxes: {error}");
             // Said all the same: the app waits for the list before it shows a shell, and this is the list it has.
-            self.say_sandboxes(&*self.state.lock().await);
+            self.say_sandboxes(&*self.state().await);
         }
         let next = {
-            let state = self.state.lock().await;
-            state
-                .open
-                .clone()
-                .filter(|open| state.sandboxes.iter().any(|sandbox| &sandbox.id == open))
-                .or_else(|| state.sandboxes.first().map(|sandbox| sandbox.id.clone()))
+            let state = self.state().await;
+            let listed = |open: &String| state.sandboxes.iter().any(|sandbox| &sandbox.id == open);
+            match state.open.clone().filter(listed) {
+                // Its link goes on already, as when the app came into sight first.
+                Some(_) if state.linked() => None,
+                Some(open) => Some(open),
+                None => state.sandboxes.first().map(|sandbox| sandbox.id.clone()),
+            }
         };
         if let Some(next) = next {
             self.open(next).await;
@@ -746,8 +840,7 @@ impl Client {
     /// How many of the account's deleted sandboxes can still come back (redesign area 3).
     async fn deleted_sandboxes(&self) -> Result<Outcome, SessionError> {
         let cookie = self
-            .state
-            .lock()
+            .state()
             .await
             .platform
             .clone()
@@ -765,8 +858,7 @@ impl Client {
     /// Reports a message to the platform's operators, over the person's own session.
     async fn report_message(&self, reason: ReportReason, text: &str) -> Result<(), SessionError> {
         let cookie = self
-            .state
-            .lock()
+            .state()
             .await
             .platform
             .clone()
@@ -785,8 +877,7 @@ impl Client {
 
     async fn refresh_sandboxes(&self) -> Result<(), SessionError> {
         let cookie = self
-            .state
-            .lock()
+            .state()
             .await
             .platform
             .clone()
@@ -807,7 +898,7 @@ impl Client {
             other => other?,
         };
         let held_identity: Option<String> = self.stored(|store| store.get(SANDBOXES_IDENTITY));
-        let mut state = self.state.lock().await;
+        let mut state = self.state().await;
         let kept = listed::merge(
             &state.sandboxes,
             held_identity.as_deref(),
@@ -827,52 +918,54 @@ impl Client {
         Ok(())
     }
 
-    /// Opens `sandbox`: shows its kept board at once, then (re)starts its link.
+    /// Opens `sandbox`: shows its kept board at once, then (re)starts its link, unless the app said it is out of sight.
     async fn open(&'static self, sandbox: String) {
-        if self.state.lock().await.open.as_deref() != Some(sandbox.as_str()) {
+        let mut state = self.state().await;
+        if state.open.as_deref() != Some(sandbox.as_str()) {
             self.close_conversations();
+            self.was_live.store(false, Ordering::Relaxed);
         }
-        let cards: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(&sandbox)))
-            .unwrap_or_default();
-        self.counts_for(&sandbox).await;
-        self.say_board(&sandbox, &cards);
+        self.counts_for(&state, &sandbox);
+        self.say_kept_board(&sandbox);
         self.stored(|store| store.put(OPEN, &sandbox));
-        let mut state = self.state.lock().await;
         if let Some(link) = state.link.take() {
             link.abort();
         }
         state.open = Some(sandbox.clone());
         self.say_sandboxes(&state);
-        let summary = state
-            .sandboxes
-            .iter()
-            .find(|summary| summary.id == sandbox)
-            .cloned();
-        let cookie = state.platform.clone().map(|platform| platform.cookie);
-        if let (Some(summary), Some(cookie)) = (summary, cookie) {
-            state.link = Some(tokio::spawn(link::run(self, summary, cookie)));
+        let listed = state.sandboxes.iter().any(|summary| summary.id == sandbox);
+        if listed && state.platform.is_some() && state.visible != Some(false) {
+            state.link = Some(self.spawn(link::run(self, sandbox)));
         }
     }
 
+    /// The account is gone, and everything kept of it. The caller waits for nothing after this: its visit is over.
     async fn forget_everything(&self) {
-        self.close_conversations();
-        self.forget_overlay();
-        self.forget_wallet();
-        self.forget_counts();
-        self.stop_watching_sandboxes();
-        self.stored(|store| store.forget_all());
-        let mut state = self.state.lock().await;
-        if let Some(link) = state.link.take() {
+        let mut state = self.state().await;
+        let before = std::mem::take(&mut *state);
+        if let Some(link) = before.link {
             link.abort();
         }
-        let visible = state.visible;
-        *state = State {
-            visible,
-            ..State::default()
-        };
-        self.say_session(&state);
-        self.say_sandboxes(&state);
+        state.visible = before.visible;
+        state.left = before.left;
+        self.close_conversations();
+        self.end_visit(|| {
+            self.in_store(|store| store.forget_all());
+            (self.events)(Event::Session {
+                state: SessionState::SignedOut,
+            });
+            (self.events)(Event::Sandboxes {
+                sandboxes: Vec::new(),
+                open: None,
+            });
+        });
+        self.was_live.store(false, Ordering::Relaxed);
+        self.forget_sessions();
+        self.forget_overlay();
+        self.forget_wallet();
+        self.forget_google_ask();
+        self.forget_counts();
+        self.stop_watching_sandboxes();
     }
 
     fn say_session(&self, state: &State) {
@@ -909,23 +1002,51 @@ impl Client {
         });
     }
 
+    /// `sandbox`'s board as last kept.
+    fn roster(&self, sandbox: &str) -> Vec<AgentSummary> {
+        self.stored(|store| store.get_json(&board_key(sandbox)))
+            .unwrap_or_default()
+    }
+
+    fn say_kept_board(&self, sandbox: &str) {
+        let _board = self.boards.lock();
+        self.say_board(sandbox, &self.roster(sandbox));
+    }
+
     /// Changes `sandbox`'s kept board by a write's own answer and says it, ahead of the roster the daemon publishes.
     fn board_patched(&self, sandbox: &str, patch: impl FnOnce(&mut Vec<AgentSummary>)) {
-        let mut agents: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(sandbox)))
-            .unwrap_or_default();
+        let _board = self.boards.lock();
+        let mut agents = self.roster(sandbox);
         patch(&mut agents);
         self.stored(|store| store.put_json(&board_key(sandbox), &agents));
         self.say_board(sandbox, &agents);
     }
 
+    /// The same for a write whose answer may change what the board stands for, where `patch` says it changed any.
+    fn board_moved(
+        &'static self,
+        sandbox: &str,
+        patch: impl FnOnce(&mut Vec<AgentSummary>) -> bool,
+    ) {
+        let _board = self.boards.lock();
+        let mut agents = self.roster(sandbox);
+        if patch(&mut agents) {
+            self.keep_board(sandbox, &agents);
+        }
+    }
+
     /// Keeps `agents` as `sandbox`'s board and says it, with the asks of waiting cards read again where their
     /// attention moved (asks.rs).
     fn board_changed(&'static self, sandbox: &str, agents: &[AgentSummary]) {
+        let _board = self.boards.lock();
+        self.keep_board(sandbox, agents);
+    }
+
+    fn keep_board(&'static self, sandbox: &str, agents: &[AgentSummary]) {
         self.stored(|store| store.put_json(&board_key(sandbox), &agents));
         self.assistant_opened(sandbox, agents);
         self.follow_asks(sandbox, agents);
         self.say_board(sandbox, agents);
-        self.runs_changed(agents);
+        self.follow_board(sandbox, agents);
     }
 }

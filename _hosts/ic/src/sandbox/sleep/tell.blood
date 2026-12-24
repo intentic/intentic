@@ -1,0 +1,65 @@
+/// REPORTING FOR A SANDBOX THAT SLEEPS OR WAKES, beside the fix engine's own reports and named the same way (the
+/// container's HOST_LABEL, this side's os and environment), so the page sees one reporter. The page reads the newest:
+/// `asleep` says asleep, a `fixing` while it wakes says who is waking it, and a `done` after says it is back. The stages
+/// are the fix engine's, so every wake report also says `waking`: without it the page would read a wake as the machine
+/// "fixing" the sandbox and its end as "fixed", a repair nobody needed.
+namespace ic.sandbox.sleep
+
+/// What a report of this file tells the page: the sandbox went to sleep, or it is being woken from one.
+@derive(Copy, Eq, Show)
+enum Told {
+    Asleep,
+    Waking,
+}
+
+/// Where a sandbox's reports go, and the name this computer has in them.
+@derive(Eq)
+struct Reporter {
+    target: ic.sandbox.fix.report.Target
+    machine: str
+}
+
+/// A container's env as a reporter reads it; `.None` when docker would not say.
+priv fn env_text(slug: str) -> Option<str> needs { ic.docker.Cli } {
+    let .Ok(env) = try ic.docker.container_env_nul(ic.sandbox.container_of(slug)) else { return .None }
+    .Some(std.text.from_utf8_lossy(env))
+}
+
+/// Off its container's env and its record; `.None` when it has no key or no id.
+fn Reporter.of(slug: str) -> Option<Reporter> needs { ic.Device } { Reporter.with_env(slug, .None, env_text(slug)) }
+
+/// The same off an env already read, and for a wake the platform asked for, the target its ask already went to.
+fn Reporter.with_env(slug: str, asked: Option<ic.sandbox.fix.report.Target>, env: Option<str>) -> Option<Reporter>
+    needs { ic.Device }
+{
+    let read = ic.sandbox.fix.chain.Env.parse(env ?? "")
+    let machine = read.host_label.clone() ?? ic.sandbox.connect.machine_label()
+    if asked is .Some(target) { return .Some(Reporter { target: target.clone(), machine }) }
+    let record = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
+    let forced = ic.sandbox.fix.report.forced_platform()
+    let target = ic.sandbox.fix.report.target_of(slug, read.token, read.platform, record, forced)?
+    .Some(Reporter { target, machine })
+}
+
+fn Reporter.body(
+    reporter: Reporter,
+    source: ic.sandbox.fix.model.Source,
+    told: Told,
+    stage: ic.sandbox.fix.model.Stage,
+    doing: Option<str>,
+    outcome: Option<ic.sandbox.fix.model.Outcome>,
+    checks: [ic.sandbox.fix.model.Check],
+) -> std.json.Value needs { ic.Device } {
+    ic.sandbox.fix.model.wire(ic.sandbox.fix.model.Report {
+        source,
+        machine: reporter.machine.clone(),
+        os: ic.sandbox.fix.host.detect().wire(),
+        env: ic.sandbox.side.here().env,
+        stage,
+        doing: doing.clone(),
+        outcome,
+        checks: checks.to_vec(),
+        asleep: told is .Asleep,
+        waking: told is .Waking,
+    })
+}

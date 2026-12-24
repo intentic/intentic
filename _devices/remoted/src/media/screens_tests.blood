@@ -1,0 +1,239 @@
+/// The screens of a daemon with a platform of the test's own: a picture in memory and a stand-in encoder, so they run where
+/// there is neither a display nor an H.264 encoder.
+namespace remoted.media
+
+const W: u32 = 64
+const H: u32 = 48
+
+/// What the platform was asked, and what the test has it do.
+@derive(Copy)
+struct Tally {
+    opened: u32 = 0
+    stopped: u32 = 0
+    /// Every capture fails at its next pump.
+    is_failing: bool = false
+}
+
+priv fn note(tally: std.sync.Shared<std.sync.Mutex<Tally>>, act: |mut Tally| -> ()) { std.sync.Shared.with_mutex<Tally, ()>(tally, |mut t: Tally| -> () { act(mut t) }) }
+
+priv fn read(tally: std.sync.Shared<std.sync.Mutex<Tally>>) -> Tally { std.sync.Shared.with_mutex<Tally, Tally>(tally, |mut t: Tally| -> Tally { t }) }
+
+layer Grey(tally: std.sync.Shared<std.sync.Mutex<Tally>>): cast.capture.Screen needs { std.sys.Clock } {
+    fn open(_crop: Option<cast.geometry.Rect>, _news: std.sys.Waker) -> cast.capture.Opened fails { cast.capture.ScreenError } {
+        cast.capture.Opened {
+            area: cast.geometry.Rect { x: 0, y: 0, w: W, h: H }, screen: cast.geometry.Size { w: W, h: H }, cropped: false, formats: [.I420],
+            ready: .None,
+        }
+    }
+    fn pump(mut damage: cast.capture.Damage) -> cast.capture.Pumped fails { cast.capture.ScreenError } {
+        if read(tally).is_failing { fail .Broken { why: "the test pulled the monitor out" } }
+        // Something always changes, so that it is asked again.
+        damage.add(cast.geometry.Area { x0: 0, y0: 0, x1: W, y1: H }, std.sys.Clock.now())
+        .Same
+    }
+    fn new_frame(_format: cast.frame.Format) -> cast.frame.Frame fails { cast.capture.ScreenError } { .I420(cast.frame.I420.new(W, H)) }
+    fn fill(mut _frame: cast.frame.Frame, _band: cast.geometry.Band, _threads: u64) fails { cast.capture.ScreenError } {}
+    fn copy(rect: cast.geometry.Rect) -> Vec<u8> fails { cast.capture.ScreenError } { Vec.filled(rect.w.to_u64() * rect.h.to_u64() * 4, 0x80u8) }
+    fn close() {}
+}
+
+layer StandIn: cast.encoder.Encoders {
+    fn open(kind: cast.encoder.Kind, _config: cast.encoder.Config) -> cast.encoder.Opened fails { cast.encoder.EncoderError } {
+        cast.encoder.Opened {
+            id: kind.id(0), formats: [.I420], threaded: false, headers: b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee".to_vec(),
+        }
+    }
+    fn rate(_id: u64, _rate: cast.encoder.Rate) {}
+    fn encode(_id: u64, _frame: cast.frame.Frame, picture: cast.encoder.Picture, _still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        if picture.idr { out.push_bytes(b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee") }
+        out.push_bytes(if picture.idr { b"\x00\x00\x00\x01\x65\x01" } else { b"\x00\x00\x00\x01\x41\x01" })
+        cast.encoder.Encoded { keyframe: picture.idr, qp: .None, crf_avg: 0.0 }
+    }
+    fn close(_id: u64) {}
+}
+
+/// A computer with the one monitor `one`, and `two`, which it lists and cannot show.
+layer Drawn(tally: std.sync.Shared<std.sync.Mutex<Tally>>): Platform needs { std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.Log } {
+    fn look() -> Seen {
+        let monitors: Vec<Monitor> = [Monitor { id: id.clone(), name: id.clone(), width: W, height: H } for id in ["one", "two"]]
+        Seen { monitors, how: [("mode", .Str("painted"))] }
+    }
+    fn encoders() -> Picked { Picked.software(.Some(.Openh264)) }
+    fn show(stage: Stage) fails { Unshown } {
+        if stage.monitor != "one" { fail .Because { why: "no ${stage.monitor}" } }
+        note(tally, { mut t => t.opened += 1 })
+        let ended: std.Result<(), Unshown> = provide { Grey(tally), StandIn, remoted.bench.Keyless } { try stage.play() }
+        note(tally, { mut t => t.stopped += 1 })
+        ended?
+    }
+}
+
+@derive(Copy)
+priv enum Part { Shares, Fails }
+
+/// A step of the test that did not come out. Nothing here asserts inside the scope: a scope is not left while the director waits
+/// for orders.
+priv enum Stuck { At { step: str } }
+
+priv fn play(tally: std.sync.Shared<std.sync.Mutex<Tally>>, linger: u64, part: Part) needs { remoted.bench.Machine, Showings, std.tasks.Tasks } {
+    let captures: std.sync.Channel<remoted.crew.Order> = remoted.crew.orders()
+    let orders: std.sync.Channel<Order> = std.sync.Channel.unbounded<Order>()
+    let posts: std.sync.Channel<reactor.Post<remoted.daemon.Told>> = std.sync.Channel.unbounded<reactor.Post<remoted.daemon.Told>>()
+    let stuck: str = "the bench did not open"
+    scope {
+        let directing = fork { direct(orders, posts) }
+        let opened: std.Result<remoted.bench.Bench, reactor.Failed> =
+            try remoted.bench.Bench.open(captures, [remoted.bench.uplink("a", remoted.config.Allow { view: true })])
+        if move opened is .Ok(b) {
+            b.d.features.screens.picked = .Some(Picked.software(.Some(.Openh264)))
+            // Nobody looks at this computer for the bench: it is as it was seen.
+            b.d.features.screens.seen = Platform.look()
+            b.d.features.screens.options = Options { linger, peers: false }
+            b.d.features.screens.orders.push_linear(orders.sink())
+            let ended: std.Result<(), Stuck> = match part {
+                .Shares => try shares(mut b, tally),
+                .Fails => try fails_alone(mut b, tally),
+            }
+            stuck = match ended {
+                .Ok(_) => "",
+                .Err(.At { step }) => "$step; the last call: ${b.calls[b.calls.len() - 1].farewell}",
+            }
+            b.shut()
+        }
+        orders.close()
+        directing.join_ok()
+    }
+    std.sync.Channel.close_drain(move captures) { move order => order.drop() }
+    std.sync.Channel.close_drain(move orders) { move order => order.drop() }
+    std.sync.Channel.close_drain(move posts) { move post => post.release() }
+    assert stuck == ""
+}
+
+/// Goes on until `is_so`, for ten seconds at most. The bench's threads do not work, so the daemon is told that it has just looked.
+priv fn soon(mut b: remoted.bench.Bench, step: str, is_so: |remoted.bench.Bench| -> bool) needs { remoted.bench.Machine } fails { Stuck } {
+    let end: u64 = std.sys.Clock.now() + 10_000_000_000
+    while !is_so(b) {
+        if std.sys.Clock.now() >= end { fail .At { step: step.clone() } }
+        b.d.features.screens.looked_at = .Some(b.d.l.now())
+        b.d.features.screens.look_began = .None
+        b.d.features.screens.is_outdated = false
+        b.turn()
+    }
+}
+
+priv fn that(is_so: bool, step: str) fails { Stuck } { if !is_so { fail .At { step: step.clone() } } }
+
+priv fn view(mut b: remoted.bench.Bench, session: str) -> u64 needs { remoted.bench.Machine } fails { Stuck } {
+    let n: u64 = b.view("a", session)
+    soon(mut b, "$session is answered", { b => b.calls[n].status != 0 })?
+    n
+}
+
+/// Looks on until there is a picture.
+priv fn watch(mut b: remoted.bench.Bench) -> u64 needs { remoted.bench.Machine } fails { Stuck } {
+    let n: u64 = view(mut b, "screen-one")?
+    soon(mut b, "viewer $n has a picture", { b => b.calls[n].pictures > 0 })?
+    n
+}
+
+priv fn shares(mut b: remoted.bench.Bench, tally: std.sync.Shared<std.sync.Mutex<Tally>>) needs { remoted.bench.Machine } fails { Stuck } {
+    let first: u64 = watch(mut b)?
+    let second: u64 = watch(mut b)?
+    that(read(tally).opened == 1, "both viewers share one pipeline")?
+    let stats: str = stats(b.d).encode()
+    that(stats.contains("\"monitor\":\"one\"") && stats.contains("\"viewers\":2"), "two viewers are counted: $stats")?
+    // One the platform cannot show, and one there is not.
+    let refused: u64 = view(mut b, "screen-two")?
+    soon(mut b, "the screen that cannot be shown is over", { b => b.calls[refused].is_over })?
+    that(b.calls[refused].farewell == .Some((SCREEN_FAILED, "the screen did not open: no two")), "its viewer is told why")?
+    let unknown: u64 = view(mut b, "screen-three")?
+    that(b.calls[unknown].status == 404, "a screen that is not there is not found")?
+
+    b.hang_up(first)
+    b.pass(400)
+    that(read(tally).stopped == 0, "one viewer still watches")?
+    // The last leaves and another comes back within the linger: the same pipeline, warm.
+    b.hang_up(second)
+    b.pass(50)
+    let third: u64 = watch(mut b)?
+    b.pass(400)
+    that(read(tally).opened == 1 && read(tally).stopped == 0, "who comes back finds the screen warm")?
+
+    b.hang_up(third)
+    soon(mut b, "the screen lingers out", { _ => read(tally).stopped == 1 })?
+    soon(mut b, "and is gone", { b => b.d.features.screens.running.is_empty_linear() })?
+    let _ = watch(mut b)?
+    that(read(tally).opened == 2, "it opens again")?
+}
+
+priv fn fails_alone(mut b: remoted.bench.Bench, tally: std.sync.Shared<std.sync.Mutex<Tally>>) needs { remoted.bench.Machine } fails { Stuck } {
+    let first: u64 = watch(mut b)?
+    note(tally, { mut t => t.is_failing = true })
+    soon(mut b, "the screen is over", { b => b.calls[first].is_over })?
+    let (code, words): (u16, str) = b.calls[first].farewell ?? (0u16, "")
+    that(code == SCREEN_FAILED && words.starts_with("the screen stopped: ") && words.contains("the test pulled the monitor out"), "its viewer is told why: $code $words")?
+    soon(mut b, "what showed it has ended", { _ => read(tally).stopped == 1 })?
+    // The daemon lives on, and the next viewer opens the screen again.
+    note(tally, { mut t => t.is_failing = false })
+    let _ = watch(mut b)?
+    that(read(tally).opened == 2, "it opens again")?
+}
+
+test "a screen opens once for its viewers and stops after the last lingered out" {
+    let tally: std.sync.Shared<std.sync.Mutex<Tally>> = std.sync.Shared.new_mutex<Tally>(Tally {})
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.log.Stderr(remoted.log.Filter.silent()), std.tasks.PoolTasks, remoted.bench.Keyless,
+    } {
+        provide { Drawn(tally) } { play(tally, 200 * MS, .Shares) }
+    }
+    std.sync.Shared.release_mutex(move tally)
+}
+
+test "a failed capture ends its screen alone and tells its viewers why" {
+    let tally: std.sync.Shared<std.sync.Mutex<Tally>> = std.sync.Shared.new_mutex<Tally>(Tally {})
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.log.Stderr(remoted.log.Filter.silent()), std.tasks.PoolTasks, remoted.bench.Keyless,
+    } {
+        provide { Drawn(tally) } { play(tally, 60_000 * MS, .Fails) }
+    }
+    std.sync.Shared.release_mutex(move tally)
+}
+
+test "a session names a screen only when the platform lists it" {
+    let seen: Seen = Seen { monitors: [Monitor { id: "one", name: "One", width: W, height: H }], how: [] }
+    assert monitor_of(seen, "screen-one") == .Some("one")
+    assert monitor_of(seen, "screen-two") is .None && monitor_of(seen, "one") is .None && monitor_of(seen, "screen-") is .None
+    assert monitor_of(seen, "") is .None && monitor_of(seen, "screen-one ") is .None
+}
+
+test "a STUN url names its host and port" {
+    assert stun_host("stun:stun.cloudflare.com:3478") == .Some(("stun.cloudflare.com", 3478))
+    assert stun_host("stun:stun.example") == .Some(("stun.example", 3478))
+    assert stun_host("stun:stun.example:19302?transport=udp") == .Some(("stun.example", 19302))
+    assert stun_host("stun:[2001:db8::1]") == .Some(("2001:db8::1", 3478))
+    assert stun_host("stun:[2001:db8::1]:5000") == .Some(("2001:db8::1", 5000))
+    for other in ["turn:relay.example:3478", "stuns:secure.example", "stun:", "stun::3478", "stun:?transport=udp", ""] { assert stun_host(other) is .None }
+}
+
+test "a monitor's id is its output's name made a session's" {
+    assert monitor_id("DP-1", 0) == "DP-1"
+    assert monitor_id("HDMI-A-0", 1) == "HDMI-A-0"
+    assert monitor_id("eDP 1/2", 2) == "eDP_1_2"
+    assert monitor_id("", 3) == "monitor-3"
+    assert monitor_id("::", 4) == "monitor-4"
+    assert monitor_id("x".repeat(80), 0).len() == 57
+    // A character counts once, however many bytes it takes.
+    assert monitor_id("\u{e9}cran 1", 0) == "_cran_1"
+}
+
+test "what a close frame says is cut between two characters" {
+    assert shortened("short") == "short" && shortened("") == ""
+    let long: str = "a".repeat(200)
+    assert shortened(long) == "a".repeat(123)
+    let wide: str = "\u{20ac}".repeat(60)
+    assert shortened(wide) == "\u{20ac}".repeat(41)
+    assert shortened("a$wide") == "a${"\u{20ac}".repeat(40)}"
+}

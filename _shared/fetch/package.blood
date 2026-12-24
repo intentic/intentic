@@ -1,0 +1,17 @@
+/// An HTTPS client that waits: requests, streamed bodies, event streams and downloads that resume, for command-line and
+/// app code. HTTP/1.1 over `awslc.tls` and the system's sockets.
+Package {
+    name: "fetch"
+    src: "src"
+    caps: [.Net, .Clock, .Fs, .Env]
+    test_caps: [.Process, .Random, .Stdio, .Tty, .Scheduler]
+    deps: [Dep { name: "awslc", source: .Path { path: "../awslc" }, allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["itf_*"]
+        common: Link {
+            c_sources: ["shim/resolve.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+    }
+}

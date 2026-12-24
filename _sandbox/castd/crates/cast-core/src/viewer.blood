@@ -1,0 +1,479 @@
+/// One viewer of the screen: how it reaches the pipeline, where its picture stands, what it was sent and has not answered,
+/// and what that says of its link. The hub keeps them all (hub.blood); the capture loop reads them to pace itself, and the
+/// encode task sends each frame to those whose picture can take it. Times are the clock's nanoseconds.
+namespace cast.viewer
+
+const MS: u64 = 1_000_000
+
+/// Who a new viewer is: what its token allows, whether it is the program's own (a recording), and how it reaches the
+/// program.
+@derive(Copy, Eq, Show)
+pub struct Joining {
+    /// Input from it is ignored (a read-only token).
+    pub read_only: bool
+    /// The program's own viewer (a recording): never steers the bitrate, never falls behind.
+    pub internal: bool
+    /// It is on this computer's own loopback (netd said so): while it drives, the encoder works for no network at all.
+    pub local: bool
+    /// Asked for `clip`ped frames and `lossless` copies; it is sent them while it is `local` and its stream is on the
+    /// socket.
+    pub lossless: bool
+    /// Asked for `clips` frames and `packed` copies as well: how it gets an exact picture across a network.
+    pub packed: bool
+}
+
+/// A viewer that asked for nothing, across a network.
+pub fn Joining.plain() -> Joining {
+    Joining { read_only: false, internal: false, local: false, lossless: false, packed: false }
+}
+
+/// A recording.
+pub fn Joining.recorder() -> Joining {
+    Joining { read_only: true, internal: true, local: false, lossless: false, packed: false }
+}
+
+/// A size the viewer's box asks for: CSS pixels and device pixel ratio.
+@derive(Copy, Eq, Show)
+pub struct WantSize {
+    pub width: u32
+    pub height: u32
+    pub scale: f64
+}
+
+/// Whether it is a box a screen can be sized to: 1 to 16384 CSS pixels a side, 0.25 to 8 display pixels per CSS pixel.
+pub fn WantSize.sane(w: WantSize) -> bool {
+    w.width >= 1 && w.width <= 16384 && w.height >= 1 && w.height <= 16384 && w.scale >= 0.25 && w.scale <= 8.0
+}
+
+/// What the congestion control of the video track a viewer's pictures ride says of its link. No acks come from a track, so
+/// this stands for them. The server says it again after each frame it hands the track, and as the estimate moves.
+@derive(Copy, Eq, Show)
+pub struct TrackFeedback {
+    /// What it estimates the link carries, kbit/s. None until it knows.
+    pub estimate_kbps: Option<f64>
+    /// What of that pictures may take: less while the track's packets go out twice.
+    pub media_kbps: Option<f64>
+    /// How far what was handed to it runs ahead of its share of the link, in ms. Between two of these the hub counts it
+    /// down by the clock.
+    pub queue_ms: f64
+    /// Whether its packets go out twice.
+    pub copies: bool
+    /// The share of packets lost.
+    pub loss: f64
+}
+
+/// Where a viewer's picture stands.
+@derive(Copy, Eq, Show)
+pub enum Stream {
+    /// It needs a keyframe: it joined, came back, or its decoder lost the stream. `late`: it fell behind before, so its
+    /// keyframe, a burst for every viewer, waits for a gap since the last one.
+    Wants { late: bool }
+    /// The keyframe for it is captured and on its way through the encoder.
+    Coming { late: bool }
+    /// It is sent every frame.
+    Shows
+    /// It fell behind while another viewer steers the bitrate: it is sent nothing until what it has drains, and then a
+    /// keyframe.
+    Skipped
+    /// It went silent with media still queued for it: nothing more goes to it until its socket has taken that.
+    Stuck
+}
+
+/// A frame sent and not yet acknowledged.
+@derive(Copy)
+struct Inflight {
+    id: u32
+    sent: u64
+    bytes: u64
+    /// How long its own size takes on a link carrying the target, behind what went before it (`AckDelay.sent`): what its
+    /// ack's delay holds that is not queueing.
+    expect_ms: f64
+}
+
+/// What a viewer acknowledged lately.
+@derive(Copy)
+struct Delivered { since: u64, bytes: u64, bits_per_second: f64 }
+
+/// The most media messages a viewer may have queued before sound skips it: a second of 10 ms packets.
+const SOUND_QUEUED_MAX: u64 = 100
+
+/// How many round trips a viewer's shortest is taken from.
+const TRIPS: u64 = 20
+
+/// Frames sent and unacknowledged past which a viewer is hopeless: only the steering one can get there, since it gates the
+/// capture, so it is a leak and not a link.
+pub const INFLIGHT_MAX: u64 = 600
+
+pub linear struct Client {
+    pub id: u64
+    pub who: Joining
+    /// Where its messages wait for the task that writes them to it.
+    queue: std.sync.Sink<cast.message.Out>
+    pub stream: Stream
+    /// Somebody can see its picture; it says when nobody can.
+    pub watching: bool
+    /// It turned the sound on.
+    pub listening: bool
+    /// Its stream rides a peer connection now, where no raw copy goes.
+    pub on_peer: bool
+    /// Its pictures ride that peer's video track: what the track last said, and when.
+    track: Option<Told>
+    /// Where its picture is exact, kept by the encode task.
+    pub exact: cast.exact.Exact
+    /// How much of its link packed copies may use.
+    pub copies: cast.packed.CopyLink
+    /// How many pictures a second its display shows, as it last said; 0 when it never did.
+    pub display_hz: u32
+    /// Oldest first.
+    inflight: std.VecDeque<Inflight>
+    /// Its last round trips (ms), and the least of them; 0 before the first.
+    trips: std.VecDeque<u32>
+    pub trip_ms: u32
+    delivered: Delivered
+    /// Its acks' delays, read as how full its link is.
+    pub delay: cast.rate.AckDelay
+    /// Media handed to its queue that its socket has not taken yet; a recording counts none.
+    pub queued: u64
+    /// When it last sent input; 0 for never.
+    pub last_input: u64
+    /// The size its box last asked for.
+    pub want_size: Option<WantSize>
+    /// Video messages sent since `stats` last went to it, and when that was.
+    pub frames: u32
+    pub stats_at: u64
+    /// The decode time its last ack reported, in microseconds.
+    pub decode_us: u32
+    /// When the newest token it showed expires, in ms since 1970: the one it opened with or a fresher one it sent on the
+    /// socket. `std.u64.MAX` for one that holds none.
+    pub token_exp: u64
+    /// It was sent its close frame, and nothing goes after that.
+    pub ended: bool
+}
+
+@derive(Copy)
+struct Told { feedback: TrackFeedback, at: u64 }
+
+fn Client.new(id: u64, who: Joining, queue: std.sync.Channel<cast.message.Out>, now: u64) -> Client {
+    Client {
+        id,
+        who,
+        queue: queue.sink(),
+        stream: .Wants { late: false },
+        watching: false,
+        listening: false,
+        on_peer: false,
+        track: .None,
+        exact: cast.exact.Exact.new(),
+        copies: cast.packed.CopyLink.new(),
+        display_hz: 0,
+        inflight: std.VecDeque.new(),
+        trips: std.VecDeque.new(),
+        trip_ms: 0,
+        delivered: Delivered { since: now, bytes: 0, bits_per_second: 0.0 },
+        delay: cast.rate.AckDelay.new(),
+        queued: 0,
+        last_input: 0,
+        want_size: .None,
+        frames: 0,
+        stats_at: now,
+        decode_us: 0,
+        token_exp: std.u64.MAX,
+        ended: false,
+    }
+}
+
+fn Client.drop(move c: Client) {
+    let Client { queue, .. } = move c
+    std.sync.Sink.release(move queue)
+}
+
+/// Queues a message for it. Whoever writes to it is told by the hub's caller once the hub is let go (`Hub.tell`).
+pub fn Client.send(mut c: Client, move m: cast.message.Out) {
+    if c.ended {
+        m.drop()
+        return
+    }
+    let media: bool = m.is_media() && !c.who.internal
+    match move c.queue.send(move m) {
+        .Ok(_) => if media { c.queued += 1 },
+        .Err(e) => match move e {
+            .Full { item } => item.drop(),
+            .Closed { item } => item.drop(),
+        },
+    }
+}
+
+/// Its socket took one of the media messages it was sent. True when that was the last one a stuck viewer waited on, which
+/// starts it over from a keyframe.
+fn Client.taken(mut c: Client) -> bool {
+    c.queued = c.queued.saturating_sub(1)
+    if c.queued > 0 || c.stream != .Stuck { return false }
+    c.stream = .Wants { late: false }
+    true
+}
+
+/// It acknowledged nothing for too long (a dead socket, a tab the browser froze, a laptop asleep): what it was sent no
+/// longer counts as on its way. Once its socket has taken all of it, a keyframe starts it over, at once when it already
+/// has. Until then it is no viewer: a keyframe more would only wait behind the last one here, one after another for as long
+/// as the socket stays open.
+pub fn Client.stall(mut c: Client) {
+    c.inflight.clear()
+    c.stream = if c.queued == 0 { .Wants { late: false } } else { .Stuck }
+}
+
+/// Starts its video over: a keyframe first, old acks void. One that is stuck still waits for its socket.
+pub fn Client.restart_video(mut c: Client) {
+    c.inflight.clear()
+    if c.stream != .Stuck { c.stream = .Wants { late: false } }
+}
+
+/// A keyframe was captured: it is on its way to it when it waits for one.
+fn Client.key_captured(mut c: Client) { if c.stream is .Wants { late } { c.stream = .Coming { late } } }
+
+/// A keyframe goes to it now, and every frame after.
+fn Client.start(mut c: Client) {
+    c.inflight.clear()
+    c.stream = .Shows
+}
+
+/// The encoder made nothing of a picture that was to go to it: what it shows no longer follows, so it waits for a keyframe,
+/// after a gap, lest an encoder that keeps failing be asked for one after another.
+fn Client.missed(mut c: Client) {
+    match c.stream {
+        .Shows | .Coming { .. } => { c.stream = .Wants { late: true } }
+        _ => {}
+    }
+}
+
+/// Its decoder lost the stream: a keyframe, please.
+fn Client.lost_picture(mut c: Client) {
+    c.stream = match c.stream {
+        .Stuck => .Stuck,
+        .Wants { late } | .Coming { late } => .Wants { late },
+        .Skipped => .Wants { late: true },
+        .Shows => .Wants { late: false },
+    }
+}
+
+/// Whether pictures go to it now: not while it hides its window, nor while it is stuck behind what it was already sent.
+pub fn Client.takes_video(c: Client) -> bool { c.watching && c.stream != .Stuck }
+
+/// Whether it waits for a keyframe. `late` ones only when `gap`, the least time between two keyframes, has passed.
+pub fn Client.wants_key(c: Client, gap: bool) -> bool {
+    match c.stream {
+        .Wants { late } => gap || !late,
+        _ => false,
+    }
+}
+
+/// Whether a packet of sound goes to it: it plays (its window is seen and its sound on), and its socket is not a second of
+/// packets behind, past which more would only be heard late, or never.
+pub fn Client.takes_sound(c: Client) -> bool { c.listening && c.watching && c.queued < SOUND_QUEUED_MAX }
+
+/// Whether its frames are drawn only where its picture is not exact, and exact copies go to it.
+pub fn Client.exacting(c: Client) -> bool { c.takes_raw() || c.takes_packed() }
+
+/// Whether its exact copies are the pixels themselves: it is on this computer's loopback, and on its socket.
+pub fn Client.takes_raw(c: Client) -> bool { c.who.lossless && c.who.local && !c.on_peer }
+
+/// Whether its exact copies go packed: it is across a network.
+pub fn Client.takes_packed(c: Client) -> bool { c.who.packed && !c.takes_raw() }
+
+/// It acknowledged every frame up to `frame`.
+fn Client.acked(mut c: Client, frame: u32, now: u64) {
+    let bytes: u64 = 0
+    while c.inflight.front() is .Some(f) && at_or_before(f.id, frame) {
+        let Some(f) = c.inflight.pop_front() else { break }
+        bytes += f.bytes
+        if f.id == frame { c.delay.acked(ms(now.saturating_sub(f.sent)), f.expect_ms, now) }
+    }
+    c.delivered.bytes += bytes
+    let span: f64 = now.saturating_sub(c.delivered.since).to_f64() / 1.0e9
+    if span < 0.5 { return }
+    let rate: f64 = c.delivered.bytes.to_f64() * 8.0 / span
+    let was: f64 = c.delivered.bits_per_second
+    c.delivered =
+        Delivered { since: now, bytes: 0, bits_per_second: if was == 0.0 { rate } else { was * 0.6 + rate * 0.4 } }
+}
+
+/// Whether frame `a` was sent no later than `b`, by ids that wrap.
+priv fn at_or_before(a: u32, b: u32) -> bool { b.wrapping_sub(a) < 0x8000_0000 }
+
+priv fn ms(ns: u64) -> f64 { ns.to_f64() / 1.0e6 }
+
+/// How long frame `id` has been on its way, in ms. None when it is acknowledged or never went.
+fn Client.out_for(c: Client, id: u32, now: u64) -> Option<f64> {
+    for i in 0..c.inflight.len() {
+        if c.inflight.get(i) is .Some(f) && f.id == id { return .Some(ms(now.saturating_sub(f.sent))) }
+    }
+    .None
+}
+
+/// Notes a round trip; whether its shortest changed.
+fn Client.trip(mut c: Client, took_ms: u32) -> bool {
+    c.trips.push_back(std.num.max(took_ms, 1u32))
+    if c.trips.len() > TRIPS { let _ = c.trips.pop_front() }
+    let least: u32 = std.u32.MAX
+    for i in 0..c.trips.len() { if c.trips.get(i) is .Some(t) && t < least { least = t.to_owned() } }
+    let changed: bool = least != c.trip_ms
+    c.trip_ms = least
+    changed
+}
+
+/// Frame `id` of `bytes` goes out to it now, while the bitrate aims at `target_kbps`.
+pub fn Client.sending(mut c: Client, id: u32, bytes: u64, target_kbps: f64, now: u64) {
+    let expect_ms: f64 = c.delay.sent(bytes, target_kbps, now)
+    c.inflight.push_back(Inflight { id, sent: now, bytes, expect_ms })
+}
+
+/// Frames in flight and the age of the oldest unacknowledged one.
+pub fn Client.backlog(c: Client, now: u64) -> cast.rate.Backlog {
+    let age_ms: f64 = match c.inflight.front() {
+        .Some(f) => ms(now.saturating_sub(f.sent)),
+        .None => 0.0,
+    }
+    cast.rate.Backlog { frames: c.inflight.len(), age_ms }
+}
+
+/// How much longer its oldest unacknowledged frame has been out than its own size explains, ms (0: none out).
+priv fn Client.excess_ms(c: Client, now: u64) -> f64 {
+    match c.inflight.front() {
+        .Some(f) => (ms(now.saturating_sub(f.sent)) - f.expect_ms).max(0.0),
+        .None => 0.0,
+    }
+}
+
+/// Its round trip, or a guess before one was seen.
+pub fn Client.rtt_ms(c: Client) -> f64 { if c.trip_ms == 0 { 40.0 } else { c.trip_ms.to_f64() } }
+
+/// Whether its pictures ride a video track.
+pub fn Client.on_track(c: Client) -> bool { c.track is .Some(_) }
+
+/// Puts its pictures on a track, or takes them off it.
+fn Client.set_track(mut c: Client, track: Option<TrackFeedback>, now: u64) {
+    c.track = match track {
+        .Some(feedback) => .Some(Told { feedback, at: now }),
+        .None => .None,
+    }
+}
+
+/// How far its track runs ahead of its link's share now, ms. None when its pictures are on no track.
+fn Client.track_queue_ms(c: Client, now: u64) -> Option<f64> {
+    match c.track {
+        .Some(t) => .Some((t.feedback.queue_ms - ms(now.saturating_sub(t.at))).max(0.0)),
+        .None => .None,
+    }
+}
+
+/// What of its link its track gives pictures, kbit/s.
+pub fn Client.track_kbps(c: Client) -> Option<f64> {
+    match c.track {
+        .Some(t) => t.feedback.media_kbps,
+        .None => .None,
+    }
+}
+
+/// Whether it cannot keep up: too many frames, or too old a frame, unacknowledged (`cast.rate.behind`); on a track, further
+/// ahead of its link's share than a round trip and 120 ms, the bound acks give a frame's age.
+pub fn Client.behind(c: Client, interval_ms: f64, now: u64) -> bool {
+    if c.track_queue_ms(now) is .Some(queue) { return queue > c.rtt_ms() + 120.0 }
+    let b: cast.rate.Backlog = c.backlog(now)
+    cast.rate.behind(b.frames, b.age_ms, c.rtt_ms(), interval_ms)
+}
+
+/// Whether its track has run further ahead of its link's share than the capture should add to: two frames' worth, and never
+/// less than 60 ms. A viewer whose pictures are on a channel never has (its acks gate it instead).
+pub fn Client.track_full(c: Client, interval_ms: f64, now: u64) -> bool {
+    match c.track_queue_ms(now) {
+        .Some(queue) => queue > (2.0 * interval_ms).max(60.0),
+        .None => false,
+    }
+}
+
+/// Whether what it was sent has all arrived (on a track: caught up with its share), so a skipped viewer may restart.
+fn Client.drained(c: Client, interval_ms: f64, now: u64) -> bool {
+    match c.track_queue_ms(now) {
+        .Some(queue) => queue < interval_ms,
+        .None => c.inflight.is_empty(),
+    }
+}
+
+/// Has a viewer that was skipped, and whose link has drained since, ask for the keyframe that starts it over. How long
+/// until it may have drained, where no ack will say so (on a track).
+fn Client.recover(mut c: Client, interval_ms: f64, now: u64) -> Option<u64> {
+    if c.stream != .Skipped { return .None }
+    if c.drained(interval_ms, now) {
+        c.stream = .Wants { late: true }
+        return .None
+    }
+    let .Some(queue) = c.track_queue_ms(now) else { return .None }
+    .Some(((queue - interval_ms).max(0.0) * 1.0e6).to_u64() + 1)
+}
+
+/// It as the bitrate policy sees it: what its acks say, or on a track what its congestion control says.
+pub fn Client.policy(c: Client, now: u64) -> cast.rate.Viewer {
+    let v: cast.rate.Viewer = cast.rate.Viewer {
+        id: c.id,
+        started: c.stream == .Shows || c.stream == .Skipped,
+        internal: c.who.internal,
+        last_input: c.last_input,
+        delivered_kbps: c.delivered.bits_per_second / 1000.0,
+        // Nothing of ours in flight, nothing of ours queued: the last acks' reading stands until the next ack otherwise.
+        queue_ms: if c.inflight.is_empty() { 0.0 } else { c.delay.queue_ms },
+        backlog_age_ms: c.excess_ms(now),
+        rtt_ms: c.rtt_ms(),
+        estimate_kbps: .None,
+    }
+    if c.track_queue_ms(now) is .Some(queue) {
+        v.estimate_kbps = c.track_kbps()
+        v.delivered_kbps = v.estimate_kbps ?? 0.0
+        v.queue_ms = queue
+        v.backlog_age_ms = 0.0
+    }
+    v
+}
+
+/// What `/stats` says of it.
+pub struct Figures {
+    pub id: u64
+    pub who: Joining
+    /// Its picture is the screen's own everywhere.
+    pub exact: bool
+    pub display_hz: u32
+    pub watching: bool
+    /// Its stream rides a peer connection, and what that peer's video track says when its pictures are on it.
+    pub on_peer: bool
+    pub track: Option<TrackFeedback>
+    pub skipping: bool
+    pub inflight: u64
+    pub queued: u64
+    pub oldest_ms: f64
+    pub trip_ms: u32
+    pub queue_ms: f64
+    pub delivered_kbps: f64
+    pub decode_us: u32
+}
+
+fn Client.figures(c: Client, now: u64) -> Figures {
+    let b: cast.rate.Backlog = c.backlog(now)
+    Figures {
+        id: c.id,
+        who: c.who,
+        exact: c.exacting() && !c.exact.wants_copy(),
+        display_hz: c.display_hz,
+        watching: c.watching,
+        on_peer: c.on_peer,
+        track: match c.track {
+            .Some(t) => .Some(TrackFeedback { queue_ms: c.track_queue_ms(now) ?? 0.0, ..t.feedback }),
+            .None => .None,
+        },
+        skipping: c.stream == .Skipped || c.stream == .Wants { late: true } || c.stream == .Coming { late: true },
+        inflight: b.frames,
+        queued: c.queued,
+        oldest_ms: b.age_ms,
+        trip_ms: c.trip_ms,
+        queue_ms: c.delay.queue_ms,
+        delivered_kbps: c.delivered.bits_per_second / 1000.0,
+        decode_us: c.decode_us,
+    }
+}

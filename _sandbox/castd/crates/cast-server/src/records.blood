@@ -1,0 +1,123 @@
+/// Recordings between their start and their stop, and what else the desk brings back.
+namespace cast.server
+
+/// One recording: from the request for it to its stop, or to when it is given up on.
+struct Kept {
+    /// The desk's name for it.
+    key: u64
+    /// Its name outside, and the viewer of the hub it is, once it runs.
+    id: u64
+    viewer: u64
+    /// Who asked for it, until it runs.
+    starter: Option<reactor.Stream>
+    /// Who asked for its stop.
+    stopper: Option<reactor.Stream>
+    made: Option<std.Result<cast.record.Recorded, cast.record.RecordError>>
+    /// When it is given up on, if nobody has stopped it.
+    until: u64
+}
+
+/// An error of the recorder's or a screenshot's.
+fn plain(status: u16, error: str) -> Reply { Reply { is_kept: true, ..wrong(status, error) } }
+
+fn Server.start<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, desk: Desk, stream: reactor.Stream, query: Query,
+) {
+    s.last_key += 1
+    let key: u64 = s.last_key
+    let take: Take = Take { key, file: query.get("file"), dir: s.setup.record_dir.clone(), max: s.setup.record_max }
+    if s.kept.len() >= RECORDINGS || !desk.take(take) {
+        send(mut l, stream, plain(503, "too many recordings"))
+        return
+    }
+    s.kept.push(Kept { key, id: 0, viewer: 0, starter: .Some(stream), stopper: .None, made: .None, until: std.u64.MAX })
+}
+
+fn Server.stop<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, query: Query,
+) needs { std.Log } {
+    let id: u64 = if query.get("id") is .Some(text) { (try std.num.parse_u64(text)).ok() ?? 0 } else { 0 }
+    let found: Option<u64> = s.kept.find_index({ k => id != 0 && k.id == id && k.stopper is .None })
+    let .Some(i) = found else {
+        send(mut l, stream, plain(404, "no such recording"))
+        return
+    }
+    std.Log.info("recording $id stopped")
+    if s.kept[i].made.take() is .Some(made) {
+        // It ended by itself: it ran into its longest time, or the picture changed size.
+        send(mut l, stream, recorded(made))
+        let _ = try s.kept.swap_remove(i)
+        return
+    }
+    s.kept[i].stopper = .Some(stream)
+    scene.hub.end(s.kept[i].viewer, ENDED, "")
+}
+
+priv fn recorded(made: std.Result<cast.record.Recorded, cast.record.RecordError>) -> Reply {
+    match made {
+        .Ok(.Memory { mp4 }) => Reply { status: 200, kind: "video/mp4", is_kept: true, seq: .None, name: "castd.mp4", body: mp4.clone() },
+        .Ok(.File { path, bytes }) =>
+            Reply { is_kept: true, ..json(200, jsonx.encode(Written { bytes, file: path.clone() })) },
+        .Err(e) => plain(e.status(), e.why()),
+    }
+}
+
+/// Takes in what the desk has done.
+fn Server.take_in<T: Copy + std.Storable, M: std.Portable>(mut s: Server, mut l: reactor.Loop<T, M>, desk: Desk, move done: Done) needs { std.Log } {
+    match move done {
+        .Drawn { stream, seq, png } =>
+            send(mut l, stream, Reply { status: 200, kind: "image/png", is_kept: false, seq: .Some(seq), name: "", body: move png }),
+        .Begun { key, viewer } => {
+            let .Some(i) = s.kept.find_index({ k => k.key == key }) else { return }
+            s.last_id += 1
+            let id: u64 = s.last_id
+            s.kept[i].id = id
+            s.kept[i].viewer = viewer
+            s.kept[i].until = l.now().saturating_add(s.setup.record_max).saturating_add(cast.record.UNCLAIMED)
+            std.Log.info("recording $id started")
+            if s.kept[i].starter.take() is .Some(stream) {
+                let started: Started = Started { id, max_seconds: s.setup.record_max / (1000 * MS) }
+                send(mut l, stream, Reply { is_kept: true, ..json(200, jsonx.encode(started)) })
+            }
+        },
+        .Ended { key, made } => {
+            let .Some(i) = s.kept.find_index({ k => k.key == key }) else {
+                discard(desk, made)
+                return
+            }
+            let asker: Option<reactor.Stream> = if s.kept[i].starter is .Some(_) { s.kept[i].starter } else { s.kept[i].stopper }
+            match asker {
+                .Some(stream) => {
+                    send(mut l, stream, recorded(made))
+                    let _ = try s.kept.swap_remove(i)
+                },
+                .None => s.kept[i].made = .Some(move made),
+            }
+        },
+    }
+}
+
+/// A file nobody came for is not left in the recording directory.
+priv fn discard(desk: Desk, made: std.Result<cast.record.Recorded, cast.record.RecordError>) {
+    if made is .Ok(.File { path, .. }) { let _ = desk.give(.Remove { path: path.clone() }) }
+}
+
+/// Gives up on recordings nobody stopped a while after they could last; when the next one is due.
+fn Server.give_up(mut s: Server, now: u64, scene: cast.media.Scene, desk: Desk) -> u64 needs { std.Log } {
+    let next: u64 = std.u64.MAX
+    let i: u64 = 0
+    while i < s.kept.len() {
+        if s.kept[i].stopper is .Some(_) || s.kept[i].until > now {
+            if s.kept[i].stopper is .None { next = std.num.min(next, s.kept[i].until) }
+            i += 1
+            continue
+        }
+        std.Log.info("recording ${s.kept[i].id} was never stopped; discarded")
+        match s.kept[i].made {
+            .Some(made) => discard(desk, made),
+            .None => scene.hub.end(s.kept[i].viewer, ENDED, ""),
+        }
+        let _ = try s.kept.swap_remove(i)
+    }
+    next
+}

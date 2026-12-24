@@ -1,0 +1,33 @@
+/// The far end of what netd dials, on the loop of the test itself: it agrees to every WebSocket and carries a tunnel on it.
+namespace netd.testing.far_end
+
+pub struct FarEnd {
+    pub port: u16
+    /// The sockets it agreed to, and how each of them was closed.
+    pub held: Vec<reactor.Stream> = []
+    pub farewells: Vec<(u16, str)> = []
+}
+
+pub fn FarEnd.open(mut l: reactor.Loop<netd.who.Who, netd.who.Told>) -> FarEnd needs { reactor.System } fails { reactor.Failed } {
+    let door: reactor.Listener = l.listen(.Ip { addr: std.sys.SocketAddr.localhost(0) }, .Control, reactor.ListenOptions {})?
+    FarEnd { port: l.port_of(door) }
+}
+
+/// What one event means to it. An event of the end under test is none of its business.
+pub fn FarEnd.hear(mut f: FarEnd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, event: reactor.Event<netd.who.Who, netd.who.Told>) needs { reactor.System } {
+    match event {
+        .Accepted { who: .Control, stream } => {
+            l.rename(stream, .Spare)
+            l.serve_http(stream, reactor.http1.ServerOptions {})
+        },
+        .Request { who: .Spare, stream, request } => {
+            let .Some(response) = netd.answer.switching(request) else {
+                l.reset(stream)
+                return
+            }
+            if l.respond(stream, response) && tunnel.carry(mut l, stream, .Edge) { f.held.push(stream) }
+        },
+        .Farewell { who: .Spare, code, reason, .. } => f.farewells.push((code, reason.clone())),
+        _ => (),
+    }
+}

@@ -1,0 +1,380 @@
+/// What the bottom bar's tiles count, read from the open sandbox's daemon (the web's `sectionTiles.ts`,
+/// `messagesView.ts`, `runLanes.ts`), and the "Needs you" list as the daemon judged it.
+namespace mobile.wire
+
+/// The conversations with contacts: `S2sThreads`. A guest is shown none.
+pub const THREADS: Endpoint = Endpoint { method: .Get, path: "/s2s/threads" }
+/// What contacts asked this sandbox to do: `S2sTasks`.
+pub const TASKS: Endpoint = Endpoint { method: .Get, path: "/s2s/tasks" }
+/// Each repository's operator panel and dev server: `Panels`.
+pub const PANELS: Endpoint = Endpoint { method: .Get, path: "/panels" }
+/// What can run where, and the computers that could run it: `RunTargets`.
+pub const RUN_TARGETS: Endpoint = Endpoint { method: .Get, path: "/runs/targets" }
+/// What one computer runs, `runs_query` naming it: `DeviceRuns`.
+pub const RUNS_ACTIVE: Endpoint = Endpoint { method: .Get, path: "/runs/active" }
+/// What needs the reader, worst first: `NeedsYou`. A guest is refused.
+pub const NEEDS_YOU: Endpoint = Endpoint { method: .Get, path: "/system/needs-you" }
+/// The owner's computers: `Hosts`.
+pub const HOSTS: Endpoint = Endpoint { method: .Get, path: "/system/hosts" }
+/// The board's Attention lane, counted for the reader: `AgentsAttention`.
+pub const ATTENTION_MINE: Endpoint = Endpoint { method: .Get, path: "/agents/attention/mine" }
+/// The sandbox's settings, of which `SettingsRead` reads what agents do while the owner is away.
+pub const SETTINGS: Endpoint = Endpoint { method: .Get, path: "/settings" }
+/// Some of the settings changed and the rest left as they stand, each one sent whole: the board's moon (redesign area
+/// 3b). A maintainer's.
+pub const SETTINGS_PATCH: Endpoint = Endpoint { method: .Post, path: "/settings/patch" }
+
+/// `S2sThreadsListSchema`, of which the app reads what waits unread and the contact requests.
+@derive(jsonx.Json, Eq, Default)
+pub struct S2sThreads {
+    pub threads: Vec<S2sThread>
+    /// Contact requests waiting on a person here.
+    @jsonx.Json(default: true) pub requests: u32
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct S2sThread {
+    pub id: str
+    pub contact: str
+    pub contact_name: str
+    /// The sandbox as itself, or one person's route.
+    pub r#scope: std.json.Value
+    /// The newest message's preview.
+    pub last: std.json.Value
+    /// Messages in it not read yet.
+    pub unread: u32
+    pub messages: u32
+    pub undelivered: u32
+}
+
+/// `S2sContactTasksSchema`, of which the app reads each task's state.
+@derive(jsonx.Json, Eq, Default)
+pub struct S2sTasks {
+    pub tasks: Vec<S2sTask>
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct S2sTask {
+    pub contact: str
+    pub contact_name: str
+    pub request_id: str
+    pub conversation_id: str
+    pub state: S2sTaskState
+    pub asked_at: Millis
+    pub updated_at: Millis
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum S2sTaskState {
+    /// Waiting for the owner's Allow.
+    Held
+    Running
+    Finished
+    Failed
+    Declined
+    Stopped
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// `PanelsListSchema`, of which the app reads whether a repository's program runs.
+@derive(jsonx.Json, Eq, Default)
+pub struct Panels {
+    pub panels: Vec<Panel>
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Panel {
+    pub repo: str
+    pub has_panel: bool
+    /// Its program runs.
+    pub running: bool
+    pub installed: bool
+    pub healthy: bool
+    pub servers: Vec<std.json.Value>
+    pub directory_ui: bool
+    pub monorepo: bool
+    pub tests: bool
+    pub user_stories: bool
+    pub docs: bool
+}
+
+/// `RunTargetsListSchema`, of which the app reads the computers.
+@derive(jsonx.Json, Eq, Default)
+pub struct RunTargets {
+    /// Each repository's targets, unread here.
+    pub repos: Vec<std.json.Value>
+    pub devices: Vec<RunDevice>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct RunDevice {
+    pub id: str
+    pub online: bool
+    /// It runs programs at all.
+    pub programs: bool
+    pub allowed: bool
+}
+
+/// `DeviceRunsSchema`: what one computer runs.
+@derive(jsonx.Json, Eq, Default)
+pub struct DeviceRuns {
+    pub runs: Vec<DeviceRun>
+    /// Terminals still open, unread here.
+    pub terminals: Vec<std.json.Value>
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct DeviceRun {
+    pub device: str
+    pub id: str
+    pub name: str
+    pub state: RunState
+    /// Its last line of output.
+    pub said: str
+    /// ISO 8601.
+    pub started_at: str
+    pub ports: Vec<u16>
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum RunState {
+    Running
+    Ended
+    Unknown
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// `NeedsYouSchema`: what the sandbox needs from the reader, worst first, as the daemon judged it
+/// (`models/needs-you/needs-rule.ts`).
+@derive(jsonx.Json, Eq, Default)
+pub struct NeedsYou {
+    pub rows: Vec<NeedsYouRow>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct NeedsYouRow {
+    /// Whether somebody has to do something about it; false is only worth knowing.
+    pub owed: bool
+    @jsonx.Json(flatten: true) pub what: NeedsYouWhat
+}
+
+/// One row by its `kind`, with the parts its sentence names.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", rename_all: "camelCase")
+pub enum NeedsYouWhat {
+    /// The history volume is under 10% free.
+    Disk { pressure: DiskPressure }
+    Gpu
+    /// A computer of the owner's is gone, since when, and what it said as it went.
+    Away { device: str, since: Millis, @jsonx.Json(omit: true) left: Option<HostLeft> = .None }
+    CiDisk { device: str, trouble: CiDiskTrouble }
+    Backup { repo: RepoBackup }
+    NoAccount
+    Rebuild
+    Apply
+    Building
+    Proposal
+    MovedExtension { reason: str }
+    Extensions { count: u32 }
+    Sync { devices: Vec<str> }
+    NoCopy
+    NoRemote
+    Ports { count: u32 }
+    /// `staged`: already downloaded, a restart away.
+    Update { staged: bool }
+    Access { count: u32 }
+    Unread { count: u32 }
+    Contacts { count: u32 }
+    /// A row this build has no words for.
+    @jsonx.Json(other: true) Other
+}
+
+/// `DiskPressureSchema`: the history volume's free space as the daemon's watch last read it.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct DiskPressure {
+    pub level: str
+    pub free_bytes: f64
+    pub total_bytes: f64
+    pub measured_at: Millis
+    /// The last storage scan's biggest categories, unread here.
+    pub using: Vec<std.json.Value>
+}
+
+/// `HostLeftSchema`: what a computer said as it went.
+@derive(jsonx.Json, Eq)
+pub struct HostLeft {
+    /// The agent itself was uninstalled, or its link to this sandbox removed.
+    pub removing: Removing
+    pub reason: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Removing {
+    Agent
+    Link
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// `CiDiskTroubleSchema`: a computer whose CI disk nothing keeps, or that cannot be kept.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct CiDiskTrouble {
+    pub kind: CiDiskKind
+    pub since: Millis
+    pub drive: str
+    pub free_bytes: f64
+    pub total_bytes: f64
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum CiDiskKind {
+    /// Nothing keeps it.
+    Unkept
+    /// Its upkeep stopped reporting.
+    Stopped
+    /// Its upkeep runs and fails.
+    Failing
+    /// Upkeep ran and the drive is still short.
+    Short
+    /// The runners are held down for the disk.
+    Held
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// `RepoBackupSchema`: a repository whose saved work did not reach its remote.
+@derive(jsonx.Json, Eq)
+pub struct RepoBackup {
+    pub repo: str
+    pub state: str
+    pub ahead: u64
+    pub behind: u64
+    /// `branch` or `pull-request`, unread here.
+    pub destination: str
+    /// What stopped it, unread here.
+    @jsonx.Json(omit: true) pub problem: Option<std.json.Value> = .None
+}
+
+/// `HostsListSchema`, of which the app reads which computers answer.
+@derive(jsonx.Json, Eq, Default)
+pub struct Hosts {
+    pub hosts: Vec<Host>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct Host {
+    pub id: str
+    pub platform: str
+    /// Its environments (the computer, its WSL distros): read for whether each answers.
+    pub environments: Vec<std.json.Value>
+    pub online: bool
+}
+
+/// The environment named after the computer itself (`HOST_NATIVE_ENVIRONMENT`).
+pub const NATIVE: str = "native"
+
+/// `AgentsAttentionSchema`: the board's Attention lane, counted for the reader.
+@derive(jsonx.Json, Eq, Copy, Default)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AgentsAttention {
+    /// The cards the Attention lane draws, plus automations waiting for a yes.
+    pub needs_you: u32
+    /// Conversations working now.
+    pub working: u32
+}
+
+/// The part of `ServedSettingsSchema` the app reads: what agents do while the owner is away (redesign area 3b). Read
+/// leniently (every other setting ignored), since a phone needs a few answers out of a hundred fields.
+@derive(jsonx.Json, Eq, Default)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SettingsRead {
+    /// Absent from a daemon from before 2026-12-22, which kept night hours instead: the board then has no moon.
+    @jsonx.Json(omit: true) pub when_away: Option<WhenAwayRead> = .None
+}
+
+/// `WhenAwaySchema` (`schemas/when-away.ts`): whether agents carry on by themselves once nobody has been at the editor
+/// for a while, and the owner having said they are leaving.
+@derive(jsonx.Json, Eq, Default)
+@jsonx.Json(rename_all: "camelCase")
+pub struct WhenAwayRead {
+    pub carry_on: bool
+    /// How many minutes nobody has to have been at the editor.
+    pub after_minutes: u32
+    /// `decide` or `defer`: what a question asked then gets.
+    pub questions: str
+    /// When the owner said they were leaving, epoch milliseconds; taken out once somebody is back at the editor.
+    @jsonx.Json(omit: true) pub left_at: Option<u64> = .None
+}
+
+/// `RUNS_ACTIVE`'s query (`DeviceRunsQuerySchema`): `?device=<id>`.
+pub fn runs_query(device: str) -> str { query([("device", .Some(device.clone()))]) }
+
+/// Threads with something unread in them, not the messages (`unreadThreads`, messagesView.ts).
+pub fn S2sThreads.unread_threads(t: S2sThreads) -> u32 {
+    let n: u32 = 0
+    for thread in t.threads { if thread.unread > 0 { n += 1 } }
+    n
+}
+
+/// The Messages tile's badge: unread threads, contact requests and contacts' tasks held for an Allow (`messagesBadge`,
+/// messagesView.ts).
+pub fn S2sThreads.waiting(t: S2sThreads, tasks: Option<S2sTasks>) -> u32 {
+    let n: u32 = t.unread_threads()
+    if tasks is .Some(held) {
+        for task in held.tasks { if task.state is .Held { n += 1 } }
+    }
+    // The count of requests is the peer's own number.
+    if t.requests > std.u32.MAX - n { std.u32.MAX } else { n + t.requests }
+}
+
+/// Whether any repository's program runs here (the Apps tile's running mark).
+pub fn Panels.running(p: Panels) -> bool { p.panels.view_of().any { panel => panel.running } }
+
+/// No repository has a panel: the web shows no Apps tile then.
+pub fn Panels.is_empty(p: Panels) -> bool { p.panels.is_empty() }
+
+/// The computers worth asking what they run: online, with the programs switch on (`useRunLanes.ts`).
+pub fn RunTargets.devices_to_ask(t: RunTargets) -> Vec<str> {
+    let ids: Vec<str> = []
+    for device in t.devices { if device.online && device.programs { ids.push(device.id.clone()) } }
+    ids
+}
+
+/// Whether anything runs on it: a run `running`, or `unknown` while the computer cannot say (`up`, runLanes.ts).
+pub fn DeviceRuns.up(d: DeviceRuns) -> bool { d.runs.view_of().any { run => run.state is .Running | .Unknown } }
+
+/// The percent still free, rounded down (`freePercent`, sandboxAttention.ts; redesign area 3).
+pub fn DiskPressure.free_percent(d: DiskPressure) -> u32 {
+    if d.total_bytes <= 0.0 { 0 } else { (d.free_bytes / d.total_bytes * 100.0).floor().to_u32() }
+}
+
+/// How many computers answer: `machinePresence` (`schemas/hosts.ts`) is `online`, their native side answering, or, for one
+/// seen only through a distro, any side. More's Devices row says it.
+pub fn Hosts.live(h: Hosts) -> u32 {
+    let n: u32 = 0
+    for host in h.hosts { if answers(host) { n += 1 } }
+    n
+}
+
+/// Its native side answers, or it has none and another side does (`machinePresence` reads `online`).
+priv fn answers(host: Host) -> bool {
+    let any: bool = false
+    for side in host.environments {
+        let online: bool = flag_in(side, "online")
+        if (text_in(side, "key") ?? "") == NATIVE { return online }
+        any = any || online
+    }
+    any
+}

@@ -27,9 +27,11 @@ pub enum When {
 /// put in force since (containment.rs, resize.rs), which change no env var. The default shape when the container could
 /// not be read, which only ever feeds a comparison or a base for an ask.
 pub fn running(container: &str) -> Shape {
-    let env: Vec<String> = docker::inspect(container, "{{json .Config.Env}}")
-        .and_then(|json| serde_json::from_str(&json).ok())
-        .unwrap_or_default();
+    let given = docker::given_env_nul(container).unwrap_or_default();
+    let env: Vec<String> = String::from_utf8_lossy(&given)
+        .split('\0')
+        .map(str::to_string)
+        .collect();
     let live = containment::live_override(container);
     Shape::from_env(&env)
         .with_live_swap(live.map(containment::Live::ask))
@@ -383,6 +385,7 @@ fn legacy_ask(content: &str) -> (Ask, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::World;
 
     #[test]
     fn an_old_files_lines_are_an_ask_and_what_no_contract_takes_is_named_not_kept() {
@@ -421,5 +424,21 @@ mod tests {
         let path = dir.path().join("sandbox-abc.shape");
         std::fs::create_dir(&path).expect("a directory where the file should be");
         assert!(adopt_legacy_at(&path, "abc", Shape::default).is_err());
+    }
+
+    #[test]
+    fn a_privilege_the_image_names_for_itself_is_not_one_the_container_runs_with() {
+        let world = World::new();
+        world.environment(
+            &["SANDBOX_CPUS=4"],
+            &[
+                "SANDBOX_RUNTIME=--privileged --gpus=all",
+                "SANDBOX_MEMORY=512g",
+            ],
+        );
+        let shape = running("c");
+        assert_eq!(shape.cpus.as_deref(), Some("4"));
+        assert_eq!(shape.memory, None);
+        assert!(!shape.privileged && !shape.gpus, "{shape:?}");
     }
 }

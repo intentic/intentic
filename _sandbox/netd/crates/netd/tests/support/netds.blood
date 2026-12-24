@@ -1,0 +1,195 @@
+/// The netds of a test, and the Node each of them hears: what it says on the control socket, and how it answers.
+namespace netd_it
+
+/// How a Node plans terminals.
+@derive(Copy, Eq, Show)
+pub enum Plans {
+    None
+    /// As the query spells it (`plan`, `session`, `path`, `member`), so that each socket asks for its own case.
+    AsAsked
+    /// Each is over at once.
+    Over
+}
+
+pub struct Netd {
+    pub pid: i32
+    pub dir: str
+    pub daemon: u16
+    pub preview: u16
+    pub loopback: u16
+    priv control: reactor.Stream
+    /// Whether the control socket stands, once that is known.
+    priv linked: Option<bool> = .None
+    /// All netd said, but for its questions.
+    pub told: Vec<netd_wire.ToNode> = []
+    /// Where a preview's host leads, by how the host begins. Nowhere else is there anything.
+    pub routes: Vec<(str, netd_wire.PreviewRoute)> = []
+    pub plans: Plans = .None
+    /// The queries it planned a terminal for.
+    pub planned: Vec<str> = []
+    /// The tickets for a view of a runner, each good once, and what was asked with them.
+    pub tickets: Vec<str> = []
+    pub asked: Vec<str> = []
+}
+
+/// Whose terminals and views these are.
+pub const MEMBER: str = "maintainer@example.test"
+
+/// Starts a netd and the Node behind it. Answers its place among them.
+pub fn World.start(mut w: World, name: str, variables: Vec<(str, str)> = [], runs: bool = false) -> u64 needs { netd_it.kernel.Kernel, netd.state.All, std.sys.Clock, std.tasks.Tasks } fails { Wrong } {
+    let of: u64 = w.netds.len()
+    let dir: str = w.dir(name, runs)
+    let (daemon, preview, loopback): (u16, u16, u16) = (w.free_port(), w.free_port(), w.free_port())
+    // Its temporary files go with the world too.
+    let all: Vec<(str, str)> = [("TMPDIR", dir.clone())]
+    for one in variables { all.push(one.clone()) }
+    let pid: i32 = netd_it.kernel.start(dir, all)
+    w.netds.push(Netd { pid, dir: dir.clone(), daemon, preview, loopback, control: reactor.Stream.none() })
+    w.serve_at("$dir/node.sock", .Node { of })?
+    let limit: u64 = std.sys.Clock.now() + PATIENCE
+    while w.netds[of].linked != .Some(true) {
+        if std.sys.Clock.now() >= limit { fail Wrong { what: "netd never served its control socket" } }
+        w.netds[of].linked = .None
+        w.netds[of].control = w.l.connect(.Local { path: "$dir/netd.sock" }, .Control { of }, PATIENCE)
+        w.until("the control socket", { w => w.netds[of].linked is .Some(_) })?
+        w.turn()?
+    }
+    of
+}
+
+/// Ends a netd before its world does, with nobody around it doing anything meanwhile. False when it had to be killed.
+pub fn World.stop(mut w: World, of: u64) -> bool needs { netd_it.kernel.Kernel, std.sys.Clock } {
+    let pid: i32 = w.netds[of].pid
+    w.netds[of].pid = 0
+    netd_it.kernel.end(pid)
+}
+
+/// What Node tells it to listen on: all three of its ports.
+pub fn Netd.config(n: Netd) -> netd_wire.ListenConfig {
+    netd_wire.ListenConfig {
+        daemon: here(n.daemon),
+        preview: .Some(here(n.preview)),
+        loopback: .Some(here(n.loopback)),
+        sandbox_id: .Some(SANDBOX_ID),
+        own_domain: .None,
+        frame_ancestors: ["https://app.example"],
+        preview_probe_path: "/__intentic/preview-probe",
+        preview_guard: .None,
+    }
+}
+
+priv fn here(port: u16) -> netd_wire.Endpoint { netd_wire.Endpoint { host: "127.0.0.1", port } }
+
+/// The same with its Node configured and up, and its ports bound.
+pub fn World.serving(mut w: World, name: str, variables: Vec<(str, str)> = [], runs: bool = false) -> u64 needs { netd_it.kernel.Kernel, netd.state.All, std.sys.Clock, std.tasks.Tasks } fails { Wrong } {
+    let of: u64 = w.start(name, variables, runs)?
+    w.tell(of, .Listen { config: w.netds[of].config() })?
+    w.hello(of)?
+    for port in [w.netds[of].daemon, w.netds[of].preview, w.netds[of].loopback] { w.bound(port)? }
+    of
+}
+
+/// Waits until somebody listens on the port.
+pub fn World.bound(mut w: World, port: u16) needs { reactor.System } fails { Wrong } {
+    let limit: u64 = std.sys.Clock.now() + PATIENCE
+    loop {
+        let tried: reactor.Stream = w.dial(port)
+        w.pass(5 * netd.span.MILLISECOND)?
+        let stands: bool = !w.heard(tried).over
+        let _ = w.hang_up(tried)
+        if stands { return }
+        if std.sys.Clock.now() >= limit { fail Wrong { what: "netd never bound port $port" } }
+    }
+}
+
+/// Sends what Node says.
+pub fn World.tell(mut w: World, of: u64, message: netd_wire.FromNode) needs { reactor.System } fails { Wrong } {
+    let frame: std.bytes.Bytes = std.bytes.Bytes.new()
+    if (try netd_wire.frame_into(message, mut frame)) is .Err(_) { fail Wrong { what: "too long to say" } }
+    let control: reactor.Stream = w.netds[of].control
+    if w.l.write(control, frame) != frame.len() { fail Wrong { what: "netd takes no more" } }
+}
+
+pub fn World.hello(mut w: World, of: u64, generation: Option<u64> = .None) needs { reactor.System } fails { Wrong } { w.tell(of, .Hello { build: "test", pid: 1, generation })? }
+
+/// Reads what netd said, and answers what it asked.
+fn World.hear(mut w: World, of: u64) needs { reactor.System } fails { Wrong } {
+    let control: reactor.Stream = w.netds[of].control
+    loop {
+        let came: [u8] = w.l.input(control)
+        if came.len() < 4 { return }
+        let end: u64 = 4 + std.bytes.load_u32_be(came, 0).to_u64()
+        if came.len() < end { return }
+        let said: str = std.text.from_utf8_lossy(came[4..end])
+        w.l.skip(control, end)
+        let read: Result<netd_wire.ToNode, jsonx.Bad> = try jsonx.decode<netd_wire.ToNode>(said)
+        match move read {
+            .Err(_) => fail Wrong { what: "netd said $said" },
+            .Ok(.Ask { id, question }) => {
+                let answer: netd_wire.Answer = w.netds[of].answer(question)
+                w.tell(of, .Answer { id, answer })?
+            },
+            .Ok(message) => w.netds[of].told.push(message.clone()),
+        }
+    }
+}
+
+priv fn Netd.answer(mut n: Netd, question: netd_wire.Question) -> netd_wire.Answer {
+    match question {
+        .Ping => .Pong,
+        .Preview { host, probe } => .Preview { route: n.route(host, probe) },
+        .Terminal { query } => {
+            n.planned.push(query.clone())
+            let (plan, member): (netd_wire.TerminalPlan, Option<str>) = n.plan(query)
+            .Terminal { plan, member }
+        },
+        .RunnerView { runner, path, query } => {
+            n.asked.push("$runner $path $query")
+            let ticket: str = value_of(query, "ticket")
+            let held: Option<u64> = n.tickets.find_index { one => one == ticket }
+            if held is .Some(i) && (runner == "r1" || runner == "r9") {
+                let _ = n.tickets.try_remove(i)
+                return .RunnerView { allowed: true, member: .Some(MEMBER), reason: .None }
+            }
+            .RunnerView { allowed: false, member: .None, reason: .Some("no such ticket") }
+        },
+    }
+}
+
+/// A page as Node renders one.
+pub fn page(status: u16, name: str, value: str, body: str) -> netd_wire.PreviewRoute {
+    let headers: std.BTreeMap<str, str> = std.BTreeMap.new<str, str>()
+    headers.insert(name.clone(), value.clone())
+    .Page { page: netd_wire.Page { status, headers, body: body.clone() } }
+}
+
+priv fn Netd.route(n: Netd, host: str, probe: bool) -> netd_wire.PreviewRoute {
+    if probe { return page(200, "access-control-allow-origin", "*", "probed $host") }
+    for (start, route) in n.routes { if host.starts_with(start) { return route.clone() } }
+    page(404, "content-type", "text/plain", "no preview here")
+}
+
+/// One parameter of a query string, or nothing.
+priv fn value_of(query: str, name: str) -> str {
+    for pair in query.split("&") {
+        let .Ok(parts) = try pair.split_once("=") else { continue }
+        if parts.before == name { return parts.after.clone() }
+    }
+    ""
+}
+
+priv fn Netd.plan(n: Netd, query: str) -> (netd_wire.TerminalPlan, Option<str>) {
+    match n.plans {
+        .None => return (.Refused { code: 1008, reason: "no terminals here" }, .None),
+        .Over => return (.Exit { code: 0, reason: "the runner's terminal" }, .None),
+        .AsAsked => (),
+    }
+    let plan: netd_wire.TerminalPlan = match value_of(query, "plan") {
+        "tmux" => .Session { name: value_of(query, "session"), create_in: .None },
+        "tail" => .Tail { path: value_of(query, "path") },
+        "exit" => .Exit { code: 0, reason: "no such service" },
+        _ => .Refused { code: 1008, reason: "unauthorized" },
+    }
+    let member: str = value_of(query, "member")
+    (plan, if member.is_empty() { .None } else { .Some(member) })
+}

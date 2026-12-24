@@ -1,0 +1,214 @@
+namespace netd.memguard
+
+priv const SECOND: u64 = netd.span.SECOND
+priv const GIB: u64 = 1024 * MIB
+
+priv const PSI: str = "some avg10=61.20 avg60=40.00 avg300=12.00 total=99\nfull avg10=47.05 avg60=30.00 avg300=9.00 total=42\n"
+
+priv fn psi(full: f64) -> Option<netd.records.Psi> { .Some(netd.records.Psi { some_avg10: full, full_avg10: full }) }
+
+priv fn stalled(full: f64) -> Reading { Reading { psi: psi(full) } }
+
+// A leaf bounded at 8 GiB of memory and 2 GiB of swap, using `memory` and `swap` of them, in a container with no cap: there the leaf's
+// share alone says whose the pressure is.
+priv fn leaf(full: f64, memory: u64, swap: u64) -> Reading {
+    Reading { psi: psi(full), workload: Usage { memory_current: .Some(memory), memory_max: .Some(8 * GIB), swap_current: .Some(swap), swap_max: .Some(2 * GIB) } }
+}
+
+// The same leaf in a container capped at 12 GiB, its swap unbounded, using `memory` and `swap` of it in all (the leaf's share, the
+// daemon's and any Docker container the sandbox runs itself).
+priv fn capped(full: f64, leaf_memory: u64, memory: u64, swap: u64) -> Reading {
+    let reading: Reading = leaf(full, leaf_memory, 0)
+    reading.container = Usage { memory_current: .Some(memory), memory_max: .Some(12 * GIB), swap_current: .Some(swap) }
+    reading
+}
+
+test "pressure is both avg10s or none" {
+    assert parse_psi(PSI) == .Some(netd.records.Psi { some_avg10: 61.2, full_avg10: 47.05 })
+    for text in ["some avg10=1.00 avg60=0.00 avg300=0.00 total=0\n", "fuller avg10=1.00\nsome avg10=1.00\n", "", "some avg10=nan\nfull avg10=1\n"] { assert parse_psi(text) == .None }
+}
+
+test "a bound of max is none" {
+    assert parse_bytes("8589934592\n") == .Some(8 * GIB)
+    for text in ["max\n", "", "-1", "18446744073709551616"] { assert parse_bytes(text) == .None }
+}
+
+// (a): ten seconds of readings at or above 20, and not one fewer. A dip below starts the run again.
+test "a stall held ten seconds triggers and a dip starts it again" {
+    let trigger: Trigger = Trigger.new()
+    for s in 0u64..10 { assert trigger.observe(s * SECOND, stalled(20.0)) == .None }
+    assert trigger.observe(10 * SECOND, stalled(19.99)) == .None
+    for s in 11u64..21 { assert trigger.observe(s * SECOND, stalled(47.0)) == .None }
+    assert trigger.observe(21 * SECOND, stalled(47.0)) == .Some("memory pressure: every task in the sandbox stalled on memory 47.0% of the last 10 s (full avg10), at or above 20% for 10 s, counted as the sandbox's own, with no bound to measure it against")
+
+    // An unreadable pressure breaks a run as a dip does.
+    let other: Trigger = Trigger.new()
+    let _ = other.observe(0, stalled(50.0))
+    let _ = other.observe(5 * SECOND, Reading {})
+    assert other.observe(10 * SECOND, stalled(50.0)) == .None
+}
+
+// (a) counts only the sandbox's own pressure: a neighbour thrashing the VM stalls this sandbox too while it uses a sliver of its
+// bound (2026-11-05: 0.7 of 18 GiB, `full` near 50%), and killing here frees nothing the VM lacks.
+test "a stall while the workload is small is a neighbour's and kills nothing" {
+    let trigger: Trigger = Trigger.new()
+    for s in 0u64..31 { assert trigger.observe(s * SECOND, leaf(47.0, GIB, 0)) == .None }
+    // Memory and swap together at 80% of the leaf's 8 GiB: the pressure is this sandbox's own.
+    let own: Trigger = Trigger.new()
+    for s in 0u64..10 { assert own.observe(s * SECOND, leaf(47.0, 6 * GIB, 410 * MIB)) == .None }
+    assert own.observe(10 * SECOND, leaf(47.0, 6 * GIB, 410 * MIB)) is .Some(reason) && reason.ends_with("the sandbox's own: the workload's memory and swap at 6554 of 8192 MiB")
+}
+
+// A runaway in a Docker container the sandbox runs itself is in `/docker`, outside the workload leaf: the leaf reads small while the
+// whole container fills its cap and pages, and the pressure is still this sandbox's own.
+test "an inner container's runaway counts though the workload is small" {
+    let runaway: Reading = capped(47.0, GIB, 11 * GIB, 3 * GIB)
+    assert runaway.workload.held_at_least(OURS_PERCENT) == .Some(false)
+    let trigger: Trigger = Trigger.new()
+    for s in 0u64..10 { assert trigger.observe(s * SECOND, runaway) == .None }
+    assert trigger.observe(10 * SECOND, runaway) is .Some(reason) && reason.contains("the whole container's memory and swap at 14336 of 12288 MiB")
+    // Memory and swap together at 80% of the cap is enough, as it is for the leaf.
+    let edge: Reading = capped(47.0, GIB, 9 * GIB, 615 * MIB)
+    let edged: Trigger = Trigger.new()
+    for s in 0u64..10 { assert edged.observe(s * SECOND, edge) == .None }
+    assert edged.observe(10 * SECOND, edge) is .Some(_)
+}
+
+// The rule's purpose holds with the whole container counted: a neighbour thrashing the VM while this sandbox, leaf and all, uses a
+// sliver of its cap kills nothing. And a leaf with no bound (the entrypoint could not write it) is judged by the container's cap,
+// where there is one, rather than counted unseen.
+test "a neighbour's thrash with a small container kills nothing" {
+    let neighbour: Reading = capped(47.0, GIB / 2, GIB, 0)
+    let unbounded_leaf: Reading = neighbour
+    unbounded_leaf.workload.memory_max = .None
+    let trigger: Trigger = Trigger.new()
+    let leafless: Trigger = Trigger.new()
+    for s in 0u64..31 {
+        assert trigger.observe(s * SECOND, neighbour) == .None
+        assert leafless.observe(s * SECOND, unbounded_leaf) == .None
+    }
+    // Neither bounded, no cap and no leaf bound: the pressure counts as it reads.
+    let nothing_bounded: Reading = unbounded_leaf
+    nothing_bounded.container.memory_max = .None
+    assert nothing_bounded.pressure_is_ours()
+    let bare: Trigger = Trigger.new()
+    for s in 0u64..10 { assert bare.observe(s * SECOND, nothing_bounded) == .None }
+    assert bare.observe(10 * SECOND, nothing_bounded) is .Some(reason) && reason.contains("no bound to measure it against")
+}
+
+// (b): both shares at or above 95% of a bound, five seconds on end.
+test "a spent leaf held five seconds triggers" {
+    let full_memory: u64 = 8 * GIB / 100 * 96
+    let full_swap: u64 = 2 * GIB / 100 * 96
+    let trigger: Trigger = Trigger.new()
+    for s in 0u64..5 { assert trigger.observe(s * SECOND, leaf(0.0, full_memory, full_swap)) == .None }
+    assert trigger.observe(5 * SECOND, leaf(0.0, full_memory, full_swap)) == .Some("the workload's memory is spent: 7864 of 8192 MiB in memory and 1966 of 2048 MiB of swap, both at or above 95% for 5 s")
+
+    // Memory spent with swap to spare, or the reverse, is not spent.
+    let half: Trigger = Trigger.new()
+    for s in 0u64..20 {
+        assert half.observe(s * SECOND, leaf(0.0, full_memory, GIB)) == .None
+        assert half.observe(s * SECOND, leaf(0.0, 4 * GIB, full_swap)) == .None
+    }
+}
+
+// A leaf with no bound, or a swap bound of 0, never meets (b): there is no share of nothing to have spent.
+test "an unbounded leaf or one without swap is never spent" {
+    let unbounded: Reading = leaf(0.0, 8 * GIB, 2 * GIB)
+    unbounded.workload.memory_max = .None
+    let no_swap: Reading = leaf(0.0, 8 * GIB, 0)
+    no_swap.workload.swap_max = .Some(0)
+    let trigger: Trigger = Trigger.new()
+    for s in 0u64..20 {
+        assert trigger.observe(s * SECOND, unbounded) == .None
+        assert trigger.observe(s * SECOND, no_swap) == .None
+    }
+    // Nor is it short of swap.
+    assert !no_swap.short()
+}
+
+// After a kill nothing triggers for the cooldown, however short memory is, and then the trigger has to hold afresh.
+test "a kill rests the trigger and it must hold again after" {
+    let trigger: Trigger = Trigger.new()
+    for s in 0u64..10 { let _ = trigger.observe(s * SECOND, stalled(60.0)) }
+    assert trigger.observe(10 * SECOND, stalled(60.0)) is .Some(_)
+    trigger.rest(10 * SECOND)
+    for s in 11u64..35 { assert trigger.observe(s * SECOND, stalled(60.0)) == .None }
+    assert trigger.observe(35 * SECOND, stalled(60.0)) is .Some(_)
+}
+
+test "samples come every ten seconds while short and once more after" {
+    let sampler: Sampler = Sampler.new()
+    assert !sampler.observe(0, false)
+    let written: Vec<u64> = []
+    for s in 1u64..25 { if sampler.observe(s * SECOND, true) { written.push(s) } }
+    // The first at once, then every ten seconds.
+    assert written == [1, 11, 21]
+    // The last, once it eased.
+    assert sampler.observe(25 * SECOND, false)
+    assert !sampler.observe(26 * SECOND, false)
+    assert sampler.observe(27 * SECOND, true)
+}
+
+// The guard sleeps on its alarm only once nothing can come of the next look: memory short, a trigger's run under way or the last
+// sample owed each keep it reading.
+test "the guard sleeps only once memory is calm and the last sample is written" {
+    let trigger: Trigger = Trigger.new()
+    let sampler: Sampler = Sampler.new()
+    let eased: Reading = stalled(1.0)
+    assert calm(eased, trigger, sampler)
+    let short: Reading = stalled(25.0)
+    assert trigger.observe(0, short) is .None
+    assert sampler.observe(0, short.short())
+    assert !calm(short, trigger, sampler)
+    // Eased: the trigger's run ends and the last sample is written in this same look, after which it may sleep.
+    assert trigger.observe(SECOND, eased) is .None
+    assert sampler.observe(SECOND, eased.short())
+    assert calm(eased, trigger, sampler)
+    // A sample still owed keeps it reading.
+    let owing: Sampler = Sampler.new()
+    assert owing.observe(0, true)
+    assert !calm(eased, Trigger.new(), owing)
+}
+
+test "short is full pressure or half the swap" {
+    assert !stalled(9.99).short()
+    assert stalled(10.0).short()
+    assert leaf(0.0, 0, GIB).short()
+    assert !leaf(0.0, 0, GIB - 1).short()
+    assert !Reading {}.short()
+}
+
+test "a restart is held from twenty until below ten for ten minutes at most" {
+    assert !holds_restart(psi(19.9))
+    assert holds_restart(psi(20.0))
+    assert !holds_restart(.None)
+    assert keeps_holding(psi(10.0), netd.span.MINUTE, HOLD_AT_MOST)
+    assert !keeps_holding(psi(9.9), netd.span.MINUTE, HOLD_AT_MOST)
+    // Unreadable: go.
+    assert !keeps_holding(.None, netd.span.MINUTE, HOLD_AT_MOST)
+    assert !keeps_holding(psi(80.0), HOLD_AT_MOST, HOLD_AT_MOST)
+}
+
+test "the container's pressure is read from its cgroup" {
+    provide { std.sys.Host } {
+        let dir: str = netd.testing.scratch("memguard-psi")
+        netd.files.put("$dir/memory.pressure", PSI)?
+        assert psi_of(dir) is .Some(psi) && psi.full_avg10 == 47.05
+        assert psi_of("/nowhere") is .None
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+// Nothing a file can hold ends the process: the largest numbers there are compare as numbers do.
+test "shares of the largest numbers are still shares" {
+    let most: u64 = std.u64.MAX
+    let usage: Usage = Usage { memory_current: .Some(most), memory_max: .Some(most), swap_current: .Some(most), swap_max: .Some(most) }
+    assert usage.held_at_least(100) == .Some(true) && usage.memory_spent() && usage.swap_at_least(100)
+    let half: Usage = Usage { memory_current: .Some(most / 2), memory_max: .Some(most), swap_current: .Some(0), swap_max: .Some(most) }
+    assert half.held_at_least(49) == .Some(true) && half.held_at_least(50) == .Some(false) && half.held_at_least(80) == .Some(false)
+    assert Reading { container: usage }.in_use() == .Some(most)
+    let trigger: Trigger = Trigger.new()
+    let reading: Reading = Reading { psi: psi(100.0), workload: usage, container: usage }
+    assert trigger.observe(0, reading) is .None && trigger.observe(10 * SECOND, reading) is .Some(_)
+}

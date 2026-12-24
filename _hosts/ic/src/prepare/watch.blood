@@ -1,0 +1,116 @@
+/// What a long, quiet fix says while it works, so that a row that is busy never reads like one that is stuck.
+///
+/// A setup once sat on "installing Docker Desktop (about 600 MB)..." for minutes with nothing else on the screen: the
+/// download, Windows' permission prompt and Docker's installer were one silent wait, and nothing told a person whether
+/// the setup was working or waiting for them. Each of the three now says what it is doing, once a second, with a clock
+/// that moves. Plain ASCII, since a console's code page is not to be trusted with more.
+namespace ic.prepare.watch
+
+/// What a row says while Windows' permission prompt is up. A prompt opened by a process that does not own the
+/// foreground (a setup resumed by itself after a restart) does not come up in front: it waits as a flashing shield on
+/// the taskbar, and that is the one thing a person cannot guess.
+pub fn asking(waited: std.time.Duration) -> str {
+    "Windows is asking for permission: choose Yes in its prompt. Don't see it? Look for a flashing shield on the taskbar. Waiting ${clock(waited)}."
+}
+
+/// A row that is past the prompt and working: what it is doing, and for how long. `stage` is the work's own account of
+/// where it is, when it gives one.
+pub fn working(what: str, stage: Option<str>, elapsed: std.time.Duration) -> str {
+    let where = if stage is .Some(at) { ": $at" } else { "" }
+    "$what$where. ${clock(elapsed)} so far."
+}
+
+/// `0:07`, `4:32`, `1:02:09`.
+pub fn clock(elapsed: std.time.Duration) -> str {
+    let all = ic.util.seconds(elapsed)
+    let (hours, minutes, seconds) = (all / 3600, all / 60 % 60, ic.util.zeros(all % 60, 2))
+    if hours > 0 { "$hours:${ic.util.zeros(minutes, 2)}:$seconds" } else { "$minutes:$seconds" }
+}
+
+const MB: u64 = 1024 * 1024
+
+/// One reading of the Docker Desktop download: how much, out of what, how fast, and how long is left. The rate and the
+/// estimate are given once there is enough of a run to measure; a guess in the first second swings by minutes. `from`
+/// is what an earlier run left: it counts towards how far the download is and not towards how fast, or a resumed one
+/// would claim a rate the line never had.
+pub fn download(written: u64, total: u64, elapsed: std.time.Duration, from: u64 = 0) -> str {
+    let done = written / MB
+    let fresh = written.saturating_sub(from)
+    let secs = elapsed.ns.to_f64() / 1_000_000_000.0
+    let so_far = if percent(written, total) is .Some(percent) {
+        "Downloading Docker Desktop: $done of ${total / MB} MB ($percent%)"
+    } else {
+        "Downloading Docker Desktop: $done MB"
+    }
+    if elapsed.ns < std.time.seconds(2).ns || fresh == 0 { return "$so_far." }
+    let rate = fresh.to_f64() / secs
+    let line = "$so_far at ${std.text.fmt_f64_fixed_ties_even(rate / MB.to_f64(), 1)} MB/s"
+    if total > written { line = "$line, ${time_left((total - written).to_f64() / rate)}" }
+    "$line."
+}
+
+/// How far through, for a bar to draw; `.None` without a size to fill towards.
+pub fn percent(written: u64, total: u64) -> Option<u64> {
+    if total == 0 { .None } else { .Some(std.num.min(written.saturating_mul(100) / total, 100)) }
+}
+
+priv fn time_left(secs: f64) -> str {
+    if secs < 60.0 { return "less than a minute left" }
+    // A line this slow has no estimate worth a number of its own; the cap keeps the conversion inside a u64.
+    let minutes = (std.num.min(secs, 1.0e15).to_u64() + 30) / 60
+    if minutes == 1 { "about 1 minute left" } else { "about $minutes minutes left" }
+}
+
+/// Where Docker Desktop's installer writes which phase it is in (`[InstallWorkflow][I] Phase 1: Staging`): the per-user
+/// install's file under the account's LOCALAPPDATA, and the all-users install's under ProgramData. An older file is the
+/// last install's, so the caller believes only one written since its own run began, and the newest of those.
+pub fn docker_install_logs(local_app_data: Option<str>, program_data: Option<str>) -> Vec<str> {
+    let paths: Vec<str> = []
+    if local_app_data is .Some(local) && local.len() > 0 {
+        let local = without_slash(local)
+        for file in [
+            r"Docker\install-log.txt", r"Docker\install-log-user.txt", r"DockerDesktop\install-log.txt",
+            r"DockerDesktop\install-log-user.txt",
+        ] { paths.push("$local\\$file") }
+    }
+    let base = program_data ?? ""
+    let shared = if base.len() > 0 { without_slash(base) } else { r"C:\ProgramData" }
+    paths.push("$shared\\DockerDesktop\\install-log-admin.txt")
+    paths
+}
+
+priv fn without_slash(dir: str) -> str {
+    let end = dir.len()
+    while end > 0 && dir.byte(end - 1) == '\\' { end -= 1 }
+    dir[..end].clone()
+}
+
+/// Docker's phase names, as its 4.8x and 4.9x installers write them, in the order they come.
+const PHASES: [(str, str); 8] = [
+    ("pre-check", "checking this device"),
+    ("staging", "copying Docker's files"),
+    ("teardown", "stopping the old version"),
+    ("backup", "setting the old version aside"),
+    ("activation", "putting the new files in place"),
+    ("components", "setting up Docker's components"),
+    ("validation", "checking the installation"),
+    ("cleanup", "cleaning up"),
+]
+
+/// The phase Docker's installer last reported, in a reader's words. `.None` when the log names none: the row then says
+/// what it is doing without a stage. A phase this build does not know is shown as Docker wrote it: a newer installer is
+/// no reason to go quiet.
+pub fn docker_stage(log: str) -> Option<str> {
+    let last: Option<str> = .None
+    for line in log.lines() {
+        if line.contains("[InstallWorkflow]") && (line.contains("] Phase ") || line.contains("Installation succeeded")) {
+            last = .Some(line.clone())
+        }
+    }
+    let line = last?
+    if line.contains("Installation succeeded") { return .Some("finishing up") }
+    let phase = (try line.split_once("] Phase ")).ok()?.after
+    let name = (try phase.split_once(": ")).ok()?.after.trim().ascii_lower_str()
+    for (known, said) in PHASES { if name.starts_with(known) { return .Some(said.clone()) } }
+    .Some(name)
+}

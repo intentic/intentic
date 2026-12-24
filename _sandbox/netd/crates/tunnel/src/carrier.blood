@@ -1,0 +1,73 @@
+/// A tunnel over TCP: one WebSocket carrying yamux, the edge opening a stream per exchange and netd serving each as one
+/// HTTP/1.1 connection, as a QUIC stream is. Opening a stream costs no round trip (its first frame opens it), and a
+/// transfer's frames interleave with every other stream's, so nothing is routed by what a request is for.
+///
+/// The socket's liveness is the tunnel's only one: netd pings, and both ends drop a peer silent past `DEAD_AFTER`, since a
+/// path that died without a goodbye reports nothing else. A write stalled on a dead path postpones that for neither.
+namespace tunnel
+
+/// Which end of the tunnel this is.
+@derive(Copy, Eq, Show)
+pub enum Side {
+    /// It holds thousands of tunnels: it opens the streams, refuses any the far end opens, and sends no pings.
+    Edge
+    /// It dialled: it serves the streams and pings every `PING_EVERY`.
+    Netd
+}
+
+/// How each side opens a tunnel's WebSocket. Closing without a reason of its own says that this end is going away (a
+/// restart, a shutdown), and the far end redials.
+pub fn socket_options(side: Side) -> reactor.ws.Options {
+    reactor.ws.Options {
+        as_bytes: true,
+        pings: if side == .Netd { .Every { span: PING_EVERY } } else { .Never },
+        dead_after: DEAD_AFTER,
+        close_code: 1001,
+        close_reason: "going away",
+    }
+}
+
+/// yamux gives every stream a window of 256 KiB from the start, and the session's limit covers that for every stream.
+pub fn mux_options(side: Side) -> reactor.mux.Options {
+    reactor.mux.Options { streams: MAX_STREAMS, window_bytes: MAX_STREAMS * reactor.mux.CREDIT, accepts: side == .Netd }
+}
+
+/// Turns `stream`, whose upgrade to a WebSocket was just agreed on by both sides, into a tunnel. For the edge that is after
+/// `reactor.Loop.respond` with `reactor.ws.answer`'s 101, for netd after a `Response` that `reactor.ws.agrees` to. The edge
+/// then opens a stream per exchange with `reactor.Loop.open_stream`; at netd each comes as `Accepted` under the tunnel's
+/// name. The tunnel's end is `Farewell`, when the far end says why, and `Closed`: `Ended` reads the two.
+pub fn carry<T: Copy + std.Storable, M: std.Portable>(mut l: reactor.Loop<T, M>, stream: reactor.Stream, side: Side) -> bool needs { reactor.System } {
+    let (socket, session): (reactor.ws.Role, reactor.mux.Role) = if side == .Edge { (.Server, .Client) } else { (.Client, .Server) }
+    l.open_websocket(stream, socket, socket_options(side)) && l.open_mux(stream, session, mux_options(side))
+}
+
+/// How a tunnel ended.
+@derive(Eq, Show)
+pub enum Ended {
+    /// The far end closed it, with the code it gave, and what it said to that: where another copy runs, for a tunnel closed
+    /// with `HELD_ELSEWHERE`.
+    Closed { code: Option<u16>, reason: str }
+    /// Anything else, and why.
+    Dropped { why: str }
+}
+
+/// What `Farewell` says.
+pub fn Ended.of_farewell(code: u16, reason: str) -> Ended {
+    // 1005 stands for a close that gives none.
+    .Closed { code: if code == 1005 { .None } else { .Some(code) }, reason: reason.clone() }
+}
+
+/// What `Closed` says when no `Farewell` came before it.
+pub fn Ended.of_cause(cause: Option<reactor.Cause>) -> Ended {
+    .Dropped {
+        why: match cause {
+            .None => "the session ended",
+            .Some(.Idle) => "no frame from the far end in ${DEAD_AFTER / 1_000_000_000}s",
+            .Some(.TimedOut) => "a write to the tunnel socket stalled for ${DEAD_AFTER / 1_000_000_000}s",
+            .Some(.CutShort) => "the tunnel socket ended",
+            .Some(.Cancelled) => "closed here",
+            .Some(.Malformed) => "the far end broke the protocol",
+            .Some(other) => "the tunnel socket failed: $other",
+        },
+    }
+}

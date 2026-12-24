@@ -1,0 +1,62 @@
+/// The directories of one checkout that are watched: which path each watch stands for, and which watch each path has.
+namespace netd.feed.dirs
+
+pub struct Dirs {
+    priv paths: std.Map<i32, Vec<u8>>
+    /// Keyed, since whoever makes a repository picks the names in it.
+    priv watches: std.SecureMap<Vec<u8>, i32>
+}
+
+pub fn Dirs.new(key: std.crypto.SipKey) -> Dirs { Dirs { paths: std.Map.new(), watches: std.SecureMap.with_key(key) } }
+
+pub fn Dirs.len(d: Dirs) -> u64 { d.paths.len() }
+
+pub fn Dirs.path(d: Dirs, wd: i32) -> Option<view Vec<u8>> { d.paths.get_view(wd) }
+
+pub fn Dirs.watch(d: Dirs, path: [u8]) -> Option<i32> {
+    let at: u64 = d.watches.index_of_slice_opt(path)?
+    .Some(d.watches.values_view()[at])
+}
+
+pub fn Dirs.has(d: Dirs, path: [u8]) -> bool { d.watches.index_of_slice_opt(path) is .Some(_) }
+
+/// The watch `wd` stands for `path` from now on, wherever it stood. Whether it is new.
+pub fn Dirs.put(mut d: Dirs, wd: i32, move path: Vec<u8>) -> bool {
+    let before: Option<Vec<u8>> = d.paths.replace(wd, path.clone())
+    if before is .Some(was) { d.forget(was, wd) }
+    d.watches.insert(path, wd)
+    before is .None
+}
+
+/// Whether there was such a watch.
+pub fn Dirs.remove(mut d: Dirs, wd: i32) -> bool {
+    let .Some(was) = d.paths.remove(wd) else { return false }
+    d.forget(was, wd)
+    true
+}
+
+/// The path is nobody's, unless another watch took it over already.
+priv fn Dirs.forget(mut d: Dirs, path: Vec<u8>, wd: i32) { if d.watches.get_cloned(path) == .Some(wd) { let _ = d.watches.remove(path) } }
+
+/// The watches of `path` and of everything in it.
+pub fn Dirs.under(d: Dirs, path: [u8]) -> Vec<i32> {
+    let found: Vec<i32> = []
+    let paths: [Vec<u8>] = d.paths.values_view()
+    let watches: [i32] = d.paths.keys_view()
+    for i in 0..paths.len() { if netd.feed.paths.holds(path, paths[i].view_of()) { found.push(watches[i]) } }
+    found
+}
+
+/// The directory at `from` is at `to` now, with everything in it.
+pub fn Dirs.rename(mut d: Dirs, from: [u8], to: [u8]) {
+    for wd in d.under(from) {
+        let .Some(was) = d.paths.get_cloned(wd) else { continue }
+        let path: Vec<u8> = to.to_vec()
+        path.push_bytes(was[from.len()..])
+        let _ = d.put(wd, path)
+    }
+}
+
+pub fn Dirs.watches(d: Dirs) -> Vec<i32> { d.paths.keys() }
+
+pub fn Dirs.all(d: Dirs) -> Vec<Vec<u8>> { d.paths.values() }

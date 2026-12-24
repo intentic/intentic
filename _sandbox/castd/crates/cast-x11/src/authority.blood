@@ -1,0 +1,126 @@
+/// Which display to connect to, and the cookie it asks for. castd's displays are its own (Xvfb), reached as `$XAUTHORITY`
+/// says; a daemon serving a person's session found the session's display and cookie file itself (a systemd user service
+/// starts without `DISPLAY` or `XAUTHORITY` in its environment) and names the file in the [[Display]] it passes around.
+namespace cast.x11
+
+/// A display and the Xauthority file its cookie is in.
+@derive(Eq, Show)
+pub struct Display {
+    /// `:N`, `:N.S`, `unix:N`, or `host:N` for one across the network.
+    pub name: str
+    /// None connects without a cookie.
+    pub authority: Option<str>
+}
+
+/// The display `name`, else `$DISPLAY`'s, with `$XAUTHORITY`, else `~/.Xauthority`. The environment is read once, in `main`:
+/// a layer cannot.
+pub fn Display.of_environment(name: Option<str>) -> Display needs { std.sys.Env } {
+    let authority: Option<str> = std.sys.Env.var_non_empty("XAUTHORITY")
+    if authority is .None && std.sys.Env.var_non_empty("HOME") is .Some(home) { authority = .Some("$home/.Xauthority") }
+    Display {
+        name: match name {
+            .Some(n) => n.clone(),
+            .None => std.sys.Env.var_non_empty("DISPLAY") ?? "",
+        },
+        authority,
+    }
+}
+
+/// Where a display's server listens.
+@derive(Eq, Show)
+pub struct Address {
+    /// None on this computer.
+    pub host: Option<str>
+    pub number: u16
+    pub screen: u64
+}
+
+/// The display and screen numbers of a display on this computer: `:N`, `:N.S` or `unix:N`.
+pub fn local_display(name: str) -> Option<Address> {
+    let .Some(a) = address(name) else { return .None }
+    if a.host is .Some(_) { return .None }
+    .Some(a)
+}
+
+/// Reads any display's name.
+pub fn address(name: str) -> Option<Address> {
+    let .Ok(at) = try name.rfind(":") else { return .None }
+    let host: view str = name[0..at]
+    let rest: str = name[at + 1..]
+    let number: str = rest.clone()
+    let screen: u64 = 0
+    if (try rest.split_once(".")).ok() is .Some(parts) {
+        number = parts.before.clone()
+        let .Some(s) = digits(parts.after) else { return .None }
+        screen = s
+    }
+    let .Some(n) = digits(number) else { return .None }
+    if n > 0xffff { return .None }
+    // `[::1]:0` names its address in brackets.
+    let bare: view str = if host.starts_with("[") && host.ends_with("]") { host[1..host.len() - 1] } else { host }
+    .Some(Address {
+        host: if bare.is_empty() || bare == "unix" { .None } else { .Some(bare.to_owned()) },
+        number: n.to_u16(),
+        screen,
+    })
+}
+
+priv fn digits(s: str) -> Option<u64> {
+    if s.is_empty() || s.len() > 9 { return .None }
+    (try std.text.parse_u64(s)).ok()
+}
+
+/// A cookie as the server is shown it.
+@derive(Eq, Show)
+pub struct Cookie {
+    pub name: Vec<u8>
+    pub data: Vec<u8>
+}
+
+const COOKIE: str = "MIT-MAGIC-COOKIE-1"
+
+/// The largest Xauthority file read.
+const MOST_AUTHORITY: u64 = 1024 * 1024
+
+/// The cookie an Xauthority file holds for display `number` of this computer: an entry of this host's first, else any entry
+/// for that number or for every display.
+pub fn cookie(file: str, number: u16) -> Option<Cookie> needs { std.sys.Fs } {
+    let host: str = ((try std.sys.Fs.read_text("/proc/sys/kernel/hostname")).ok() ?? "").trim()
+    let bytes: std.Result<std.bytes.Bytes, std.sys.IoError> = try std.sys.Fs.read_regular_bounded(file, MOST_AUTHORITY)
+    match bytes {
+        .Ok(b) => cookie_in(b, host, number),
+        .Err(_) => .None,
+    }
+}
+
+/// The same from the file's bytes, on the computer `host`.
+///
+/// Each entry is a family, then an address, a display number, a scheme's name and its data, each a length and its bytes;
+/// every number is 16 bits, big-endian. A truncated file yields what it holds whole.
+pub fn cookie_in(file: [u8], host: str, number: u16) -> Option<Cookie> {
+    let wanted: str = "$number"
+    let fallback: Option<Cookie> = .None
+    let at: u64 = 0
+    while at + 2 <= file.len() {
+        let is_local: bool = file[at] == 1 && file[at + 1] == 0
+        at += 2
+        let .Some(address) = field(file, mut at) else { break }
+        let .Some(display) = field(file, mut at) else { break }
+        let .Some(name) = field(file, mut at) else { break }
+        let .Some(data) = field(file, mut at) else { break }
+        if !name.eq(COOKIE) || !(display.is_empty() || display.eq(wanted)) { continue }
+        // Family 256 is FamilyLocal: an entry for this host's local connections.
+        if is_local && address.eq(host) { return .Some(Cookie { name: name.to_vec(), data: data.to_vec() }) }
+        if fallback is .None { fallback = .Some(Cookie { name: name.to_vec(), data: data.to_vec() }) }
+    }
+    fallback
+}
+
+priv fn field(file: [u8], mut at: u64) -> Option<[u8]> {
+    if at + 2 > file.len() { return .None }
+    let len: u64 = file[at].to_u64() * 256 + file[at + 1].to_u64()
+    let from: u64 = at + 2
+    if len > file.len() - from { return .None }
+    at = from + len
+    .Some(file[from..from + len])
+}

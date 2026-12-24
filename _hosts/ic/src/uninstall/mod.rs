@@ -7,6 +7,8 @@ mod host;
 mod inventory;
 mod plan;
 mod record;
+#[cfg(test)]
+mod run_tests;
 mod steps;
 
 /// Docker's size words read as bytes, which the engine's disk watch reads too (engine/disk.rs).
@@ -17,7 +19,7 @@ use std::path::PathBuf;
 use crate::ui;
 use crate::util::{Fail, Result};
 use plan::{Choice, Decision, Planned, Step};
-use steps::End;
+use steps::{End, Run};
 
 pub struct Args {
     pub keep_sandboxes: bool,
@@ -73,7 +75,7 @@ pub fn run(args: Args) -> Result<()> {
         }
         Decision::Pick => {
             let (question, rows) = plan::pick_question(facts);
-            match ui::choose(&question, &rows, 0)? {
+            match ui::choose(&question, &rows, plan::pick_default(facts))? {
                 Some(0) if facts.sandboxes > 0 => {
                     if !typed(facts)? {
                         ui::cancelled();
@@ -265,21 +267,20 @@ fn execute(
     let mut places: Vec<record::Place> = run_record.write_started().into_iter().collect();
     ui::continue_with(planned.iter().map(plan_step).collect());
     let mut left: Vec<Left> = Vec::new();
-    let mut failed: Vec<Step> = Vec::new();
+    let by = run_record.line.clone();
+    let mut run = Run {
+        inventory,
+        choice,
+        without_app: args.without_app,
+        by: &by,
+        failed: Vec::new(),
+        kept: Vec::new(),
+        spared: false,
+    };
     for step in &planned {
         ui::step(step.step.id(), &step.label);
-        let end = run_step(
-            step.step,
-            inventory,
-            choice,
-            args,
-            &failed,
-            &run_record.line,
-        );
+        let end = run_step(step.step, &mut run);
         run_record.step(step.step.id(), &end);
-        if matches!(end, End::Left { .. }) {
-            failed.push(step.step);
-        }
         let (tone, note) = match end {
             End::Done(note) => (ui::Tone::Ok, note),
             End::Skipped(why) => (ui::Tone::Skip, Some(why)),
@@ -298,17 +299,19 @@ fn execute(
         }
         ui::settle_step(tone);
     }
-    let stays = plan::stays(facts);
+    let staying = plan::staying(facts);
     let verdict = plan::verdict(facts, choice, left.len());
     places.extend(run_record.write_finished(&verdict, left.len()));
     let kept = record::where_sentence(&places);
-    let instruction = if stays.is_empty() {
+    let instruction = if staying.is_empty() {
         kept.clone()
     } else {
-        format!(
-            "{} stay: they are not Intentic's. {kept}",
-            plan::capitalize(&plan::and_list(&stays))
-        )
+        let they = if plan::one_stays(facts) {
+            "it is"
+        } else {
+            "they are"
+        };
+        format!("{staying}: {they} not Intentic's. {kept}")
     };
     if !left.is_empty() {
         return Err(Fail(format!("{}\n\n{kept}", stop_message(&verdict, &left))));
@@ -358,29 +361,25 @@ fn plan_step(planned: &Planned) -> ui::PlanStep {
     }
 }
 
-/// One step, knowing which before it left something: whatever finishes the job later must still be here, so a failed
-/// agent step keeps the agent's folder, and any failure keeps ic itself, which every fix names (`ic uninstall` again).
-/// `by` is the record's line, which every machine agent uninstall is given (INTENTIC_UNINSTALL_BY).
-fn run_step(
-    step: Step,
-    inventory: &inventory::Inventory,
-    choice: Choice,
-    args: &Args,
-    failed: &[Step],
-    by: &str,
-) -> End {
-    match step {
-        Step::Stop => steps::stop(inventory, choice, args.without_app),
-        Step::Distros => steps::distros(inventory, by),
-        Step::Sandboxes => steps::sandboxes(inventory),
-        Step::Agent => steps::agent(inventory, by),
-        Step::Sync => steps::sync(inventory, by),
+/// One step, knowing which before it left something: any failure keeps ic itself, which every fix names (`ic uninstall`
+/// again).
+fn run_step(step: Step, run: &mut Run) -> End {
+    let end = match step {
+        Step::Stop => steps::stop(run.inventory, run.choice, run.without_app),
+        Step::Distros => steps::distros(run.inventory, run.by),
+        Step::Sandboxes => steps::sandboxes(run),
+        Step::Agent => steps::agent(run.inventory, run.by),
+        Step::Sync => steps::sync(run.inventory, run.by),
         Step::Engine => steps::engine_step(),
-        Step::Files => steps::files(choice, args.without_app, failed.contains(&Step::Agent)),
-        Step::App => steps::app(inventory),
-        Step::Ic if !failed.is_empty() => {
+        Step::Files => steps::files(run),
+        Step::App => steps::app(run.inventory),
+        Step::Ic if !run.failed.is_empty() => {
             End::Skipped("Kept, so ic uninstall can finish what is listed below.".to_string())
         }
         Step::Ic => steps::ic(),
+    };
+    if matches!(end, End::Left { .. }) {
+        run.failed.push(step);
     }
+    end
 }

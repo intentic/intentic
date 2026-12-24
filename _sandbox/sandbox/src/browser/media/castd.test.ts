@@ -23,7 +23,7 @@ describe("castdBinary", () => {
 
     test("else the image's, else a build in the checkout, else none, which keeps every window on the old path", () => {
         expect(castdBinary({}, (path) => path === IMAGE_CASTD)).toBe(IMAGE_CASTD);
-        expect(castdBinary({}, (path) => path.endsWith("/_sandbox/castd/target/release/castd"))).toMatch(/\/_sandbox\/castd\/target\/release\/castd$/u);
+        expect(castdBinary({}, (path) => path.endsWith("/_sandbox/castd/dist-bin/castd"))).toMatch(/\/_sandbox\/castd\/dist-bin\/castd$/u);
         expect(castdBinary({}, () => false)).toBeUndefined();
     });
 });
@@ -249,7 +249,7 @@ describe("dropCastdViewers", () => {
         // Started after the drop: it refuses what was handed out before it, as the running ones now do.
         const after = ensureCastd({ ...SCREEN, key: "drop-own" });
         await after?.ready();
-        expect(fake.children.at(-1)?.args).toEqual(expect.arrayContaining(["--not-before", "1800000000000"]));
+        expect(fake.children.at(-1)?.args).toEqual(expect.arrayContaining(["--not-before", "1800000000001"]));
         stopCastd("drop-own");
         stopCastd("drop-agent");
     });

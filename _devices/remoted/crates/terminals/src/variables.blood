@@ -1,0 +1,98 @@
+/// The environment a terminal's program starts with.
+namespace terminals
+
+@derive(Eq, Show)
+priv struct Variable { name: str, value: Vec<u8> }
+
+/// Each name once. Windows tells no case apart in one.
+pub struct Variables {
+    priv list: Vec<Variable> = []
+    priv folds: bool = false
+}
+
+fn Variables.new(folds: bool) -> Variables { Variables { folds } }
+
+/// This process's, and on Windows what the registry says over it: a person who changed a variable since this process
+/// started finds it in a new terminal, as in one they open themselves.
+pub fn Variables.inherited() -> Variables needs { Native, std.sys.Env } {
+    let v: Variables = Variables.new(std.os.target() is .Windows)
+    for entry in std.sys.Env.vars_bytes() { v.set(std.text.from_utf8_lossy(entry.key.view_of()), entry.value.view_of()) }
+    if v.folds {
+        v.lay_over(all_of(|mut out| Native.registry(0, mut out)), false)
+        v.lay_over(all_of(|mut out| Native.registry(1, mut out)), true)
+    }
+    v
+}
+
+/// Lays variables of the registry over these: a name, a NUL, a value, a NUL. A person's PATH is what goes after the
+/// computer's. The computer has a USERNAME of its own, SYSTEM, that is nobody's.
+fn Variables.lay_over(mut v: Variables, said: [u8], of_person: bool) {
+    let parts: Vec<Vec<u8>> = []
+    let from: u64 = 0
+    while from < said.len() {
+        let end: u64 = std.bytes.find_byte(said, from, said.len(), 0)
+        parts.push(said[from..end].to_vec())
+        from = end + 1
+    }
+    for i in 0..parts.len() / 2 {
+        let name: str = std.text.from_utf8_lossy(parts[i * 2])
+        let value: [u8] = parts[i * 2 + 1]
+        if name.is_empty() || name.contains("=") { continue }
+        if !of_person && std.text.eq_ignore_ascii_case(name, "USERNAME") { continue }
+        if of_person && std.text.eq_ignore_ascii_case(name, "PATH") {
+            if v.find(name) is .Some(at) {
+                let both: Vec<u8> = v.list[at].value.clone()
+                both.push(';')
+                for byte in value { both.push(byte) }
+                v.set(name, both)
+                continue
+            }
+        }
+        v.set(name, value)
+    }
+}
+
+priv fn Variables.find(v: Variables, name: str) -> Option<u64> {
+    for i in 0..v.list.len() {
+        let is_same: bool = if v.folds { std.text.eq_ignore_ascii_case(v.list[i].name, name) } else { v.list[i].name == name }
+        if is_same { return .Some(i) }
+    }
+    .None
+}
+
+/// What it is set to, unless that is no text.
+pub fn Variables.get(v: Variables, name: str) -> Option<str> {
+    let at: u64 = v.find(name)?
+    (try std.text.from_utf8(v.list[at].value)).ok()
+}
+
+/// Sets it. A NUL would end it early, so what holds one is left out.
+pub fn Variables.set(mut v: Variables, name: str, value: [u8]) {
+    if std.bytes.find_byte(value, 0, value.len(), 0) < value.len() || name.contains("\0") { return }
+    if v.find(name) is .Some(at) {
+        v.list[at] = Variable { name: name.clone(), value: value.to_vec() }
+    } else {
+        v.list.push(Variable { name: name.clone(), value: value.to_vec() })
+    }
+}
+
+pub fn Variables.unset(mut v: Variables, name: str) {
+    if v.find(name) is .Some(at) { let _ = v.list.try_remove(at) }
+}
+
+/// Appends `NAME=value` and a NUL for each, in the order Windows wants: by name, no case told apart.
+fn Variables.write(v: Variables, mut out: std.bytes.Bytes) {
+    let order: Vec<(str, u64)> = []
+    for i in 0..v.list.len() {
+        let name: std.bytes.Bytes = std.bytes.Bytes.new()
+        for byte in std.bytes.of_str(v.list[i].name) { name.push_byte(std.text.ascii_upper(byte)) }
+        order.push((std.bytes.Bytes.into_str_lossy(move name), i))
+    }
+    order.sort()
+    for (_, i) in order {
+        out.push_str(v.list[i].name)
+        out.push_byte('=')
+        out.push_bytes(v.list[i].value)
+        out.push_byte(0)
+    }
+}

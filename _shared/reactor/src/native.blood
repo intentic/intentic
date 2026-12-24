@@ -1,0 +1,82 @@
+/// The operating system as the loop uses it: Blood's own services, and a small shim (shim/shim.h) for what they lack.
+namespace reactor
+
+/// The shim. A program's root provides it with the rest: `provide { reactor.Native, awslc.tls.Native } { .. }` inside a
+/// `main` that needs `std.sys.Host`.
+pub shareable extern service Native {
+    priv fn ignore_sigpipe() -> i32 = "itr_ignore_sigpipe";
+    priv fn abort_on_close(handle: i64) -> i32 = "itr_abort_on_close";
+    priv fn keepalive(handle: i64, idle_s: i32, every_s: i32, count: i32) -> i32 = "itr_keepalive";
+    priv fn unsent_limit(handle: i64, bytes: i32) -> i32 = "itr_unsent_limit";
+    priv fn peer(handle: i64, mut out: [u8]) -> i32 = "itr_peer";
+    priv fn own_user(handle: i64) -> i32 = "itr_own_user";
+    priv fn write(handle: i64, bytes: [u8]) -> i32 = "itr_write";
+    priv fn lookup(host: [u8], word: [u8]) -> i32 = "itr_lookup";
+    priv fn local_connect(path: [u8], word: [u8]) -> i32 = "itr_local_connect";
+    priv fn local_listen(path: [u8], word: [u8]) -> i32 = "itr_local_listen";
+    priv fn console(which: i32, word: [u8]) -> i32 = "itr_console";
+    priv fn spawn(spec: [u8], pipes: i32, word: [u8], mut ways: [u8]) -> i32 = "itr_spawn";
+    priv fn reap(pid: i32, mut status: [u8]) -> i32 = "itr_reap";
+    priv fn kill(pid: i32, signal: i32, group: i32) -> i32 = "itr_kill";
+}
+
+/// What the system itself calls this connection. On Windows Blood numbers its own and keeps the socket behind the number.
+fn handle_of(fd: std.os.Fd) -> i64 {
+    if std.os.target() is .Windows {
+        (std.os.with_win32_socket<u64>(fd.borrow(), |socket| socket) ?? 0).to_i64()
+    } else {
+        fd.borrow().raw_fd().to_i64()
+    }
+}
+
+/// What this loop says first, on Windows, to a thread of the shim that waits for it (shim/shim.h). Nobody else on the
+/// machine knows it.
+fn a_word() -> [u8; 16] needs { std.sys.Random } fails { std.sys.IoError } {
+    if !(std.os.target() is .Windows) { return [0; 16] }
+    let .Some(word) = sixteen_random() else { fail std.sys.io(.Invalid, "") }
+    word
+}
+
+/// The descriptor for a `way` the shim answered: that itself, or on Windows the connection to the port it is.
+fn come_by(way: i32, word: [u8; 16]) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    if way < 0 { fail std.sys.io_of(0 - way, "") }
+    if !(std.os.target() is .Windows) { return std.os.from_raw(way) }
+    // To this machine, where somebody listens: neither the connection nor sixteen bytes are waited for.
+    let fd: std.os.Fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(way.to_u16()), .None)?
+    try {
+        std.sys.Net.send(fd, word)?
+        std.sys.Net.set_nonblocking(fd, true)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            std.sys.Net.close_quiet(move fd)
+            fail std.sys.IoError { kind, path }
+        },
+    }
+    fd
+}
+
+/// What a function that opens, waits for or closes something needs.
+pub bundle System = { std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Signals, Native, awslc.tls.Native }
+
+/// Why the operating system would not.
+@derive(Copy, Eq, Show)
+pub struct Failed { pub kind: std.sys.IoKind }
+
+/// The cause a stream breaks with for an error of its descriptor.
+pub fn cause_of(kind: std.sys.IoKind) -> Cause {
+    match kind {
+        .BrokenPipe => .Reset { code: 0 },
+        .TimedOut => .TimedOut,
+        .NotFound => .Unreachable,
+        .Other { code } => if code == std.os.ECONNRESET || code == std.os.ECONNABORTED {
+            .Reset { code: 0 }
+        } else if code == std.os.ECONNREFUSED {
+            .Refused
+        } else if code == std.os.EHOSTUNREACH || code == std.os.ENETUNREACH || code == std.os.EADDRNOTAVAIL {
+            .Unreachable
+        } else {
+            .System { code }
+        },
+        _ => .System { code: 0 },
+    }
+}

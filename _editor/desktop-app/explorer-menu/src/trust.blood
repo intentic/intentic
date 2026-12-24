@@ -1,0 +1,55 @@
+/// The one step that needs an administrator: the PC's Trusted People gets the certificate the package here is signed with.
+namespace explorer_menu
+
+/// What certmgr shows for that certificate, so a person who finds it there can tell what it is.
+priv const FRIENDLY_NAME: str = "Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed)"
+
+/// Far more than a certificate for one key takes.
+priv const CERTIFICATE_FILE_BYTES: u64 = 64 * 1024
+
+/// `certificate` handed to an elevated copy of this DLL (`trust_signer`) through a file, behind one UAC prompt. Declining
+/// the prompt is an answer, not an error worth more than a line in the log.
+priv fn trust_elevated(certificate: Vec<u8>) needs { Machine, std.sys.Env, std.sys.Fs } fails { Refused } {
+    let dll = Machine.dll()
+    let file = "${Machine.temporary()}intentic-explorer-menu-${Machine.process_id()}.cer"
+    defer remove_file(file)
+    if (try std.sys.Fs.write(file, certificate)) is .Err(error) {
+        fail Refused { why: "write certificate: ${error.kind.message()}" }
+    }
+    let system = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
+    let .Some(code) = Machine.elevate("$system\\System32\\rundll32.exe", "\"$dll\",TrustSigner $file")? else {
+        fail Refused { why: "the admin prompt was declined; the classic entry stays" }
+    }
+    if code != 0 { fail Refused { why: "the elevated step failed ($code); its reason is in this log" } }
+    if !Machine.trusted()?.any({ each => each == certificate }) {
+        fail Refused { why: "the elevated step finished, but the certificate is not in Trusted People" }
+    }
+}
+
+/// The elevated half: adds the certificate in `file` to the PC's Trusted People, and takes out the ones earlier
+/// registrations added (each signed a package that is being replaced, and none has a key any more). Refuses anything but a
+/// certificate this DLL makes, though whoever runs it elevated could add any certificate by other means anyway.
+priv fn trust_signer(file: str) -> str needs { Machine, std.sys.Fs } fails { Refused } {
+    let path = file.trim().replace("\"", "")
+    let certificate = match (try std.sys.Fs.read_regular_bounded(path, CERTIFICATE_FILE_BYTES)) {
+        .Ok(bytes) => bytes,
+        .Err(error) => fail Refused { why: "read $path: ${error.kind.message()}" },
+    }
+    if !is_ours(certificate)? { fail Refused { why: "not a certificate this DLL made; refused" } }
+    let earlier = Machine.trusted()?
+    Machine.trust(certificate, FRIENDLY_NAME)?
+    let removed: u64 = 0
+    for old in earlier {
+        if old != certificate && is_ours(old)? {
+            Machine.distrust(old)?
+            removed += 1
+        }
+    }
+    "certificate trusted; $removed earlier one(s) removed"
+}
+
+/// Whether `certificate` is one this DLL makes: for `PUBLISHER`, and by it.
+priv fn is_ours(certificate: [u8]) -> bool needs { Machine } fails { Refused } {
+    let names = Machine.names(certificate)?
+    names.subject == PUBLISHER && names.issuer == PUBLISHER
+}

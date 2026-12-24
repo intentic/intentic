@@ -1,0 +1,171 @@
+/// DTLS 1.2 for WebRTC (RFC 5764): a session with one peer, as datagrams in and datagrams out.
+///
+/// Each session makes its own key and certificate, and the peer is known by the SHA-256 of its own, which its session
+/// description names. After every call the datagrams that `next` gives are to be sent, after a failed one too: that is how
+/// the peer hears why. Times are nanoseconds of the caller's clock and only ever go forward.
+namespace awslc.dtls
+
+/// The session is over: the peer is not who it should be, or it broke the protocol. Each call after it fails the same way.
+@derive(Eq, Show)
+pub struct Failed { pub why: str }
+
+@derive(Copy, Eq, Show)
+pub enum Side { Client, Server }
+
+/// How SRTP seals packets, by the numbers of RFC 5764 and RFC 7714.
+@derive(Copy, Eq, Show)
+pub enum Profile { Aes128CmSha1, Aes128Gcm, Aes256Gcm }
+
+/// Bytes of a certificate's SHA-256.
+pub const FINGERPRINT_BYTES: u64 = 32
+
+/// The longest datagram `feed` takes: a full record and what sealing adds.
+pub const DATAGRAM_MAX: u64 = 16_896
+
+pub shareable extern service Native {
+    priv fn create(mtu: u32) -> u64 = "itc_dtls_new";
+    priv fn free(session: u64) = "itc_dtls_free";
+    priv fn fingerprint(session: u64, mut out: [u8]) -> i32 = "itc_dtls_fingerprint";
+    priv fn start(session: u64, client: i32, expected: [u8]) -> i32 = "itc_dtls_start";
+    priv fn clock(session: u64, now: u64) = "itc_dtls_clock";
+    priv fn feed(session: u64, datagram: [u8]) -> i32 = "itc_dtls_feed";
+    priv fn step(session: u64) -> i32 = "itc_dtls_step";
+    priv fn read(session: u64, mut out: [u8], mut got: u64) -> i32 = "itc_dtls_read";
+    priv fn write(session: u64, plain: [u8]) -> i32 = "itc_dtls_write";
+    priv fn next(session: u64, mut out: [u8]) -> u64 = "itc_dtls_next";
+    priv fn wait(session: u64, mut nanoseconds: u64) -> i32 = "itc_dtls_wait";
+    priv fn expire(session: u64) -> i32 = "itc_dtls_expire";
+    priv fn goodbye(session: u64) -> i32 = "itc_dtls_goodbye";
+    priv fn srtp_profile(session: u64) -> u16 = "itc_dtls_srtp_profile";
+    priv fn srtp_keys(session: u64, mut out: [u8]) -> i32 = "itc_dtls_srtp_keys";
+    priv fn fault(session: u64, mut out: [u8]) -> u64 = "itc_dtls_fault";
+}
+
+pub linear struct Session { priv handle: u64 }
+
+/// A session that has yet to take a side. The handshake keeps its datagrams to `mtu` bytes.
+pub fn Session.new(mtu: u32) -> Session needs { Native } {
+    let handle = Native.create(mtu)
+    // Only without memory or randomness.
+    assert handle != 0
+    Session { handle }
+}
+
+pub fn Session.free(move session: Session) needs { Native } {
+    let Session { handle } = move session
+    Native.free(handle)
+}
+
+/// The SHA-256 of our certificate, which our session description names.
+pub fn Session.fingerprint(session: Session) -> [u8; 32] needs { Native } {
+    let out: [u8; 32] = [0; 32]
+    assert Native.fingerprint(session.handle, mut out) == 1
+    out
+}
+
+/// Takes a side of the handshake with the peer whose certificate has this SHA-256. A client's first flight is ready after
+/// the next `step`.
+pub fn Session.start(mut session: Session, side: Side, expected: [u8; 32], now: u64) needs { Native } {
+    Native.clock(session.handle, now)
+    let client: i32 = if side is .Client { 1 } else { 0 }
+    // Refused only for a session that has started already.
+    assert Native.start(session.handle, client, expected) == 1
+}
+
+/// Takes a datagram that arrived. `step` and `read` have to have been through with the one before it.
+pub fn Session.feed(mut session: Session, datagram: [u8], now: u64) needs { Native } {
+    Native.clock(session.handle, now)
+    // One longer than any record is nothing DTLS can have sent.
+    let _ = Native.feed(session.handle, datagram)
+}
+
+/// Moves the handshake on and answers whether it is done.
+pub fn Session.step(mut session: Session) -> bool needs { Native } fails { Failed } {
+    let answer = Native.step(session.handle)
+    if answer < 0 { fail fault(session) }
+    answer == 1
+}
+
+@derive(Copy, Eq, Show)
+pub enum Read {
+    /// One record's bytes were appended.
+    Record
+    /// Nothing is left of what arrived.
+    Empty
+    /// The peer said goodbye, and says no more.
+    Goodbye
+}
+
+/// Appends the plaintext of the next record to `out`.
+pub fn Session.read(mut session: Session, mut out: std.bytes.Bytes) -> Read needs { Native } fails { Failed } {
+    let at = out.len()
+    out.resize(at + RECORD_MAX, 0)
+    let got: u64 = 0
+    let answer = Native.read(session.handle, mut out.slice_mut(at, at + RECORD_MAX), mut got)
+    out.truncate(at + got)
+    match answer {
+        0 => if got == 0 { .Empty } else { .Record },
+        -2 => .Goodbye,
+        _ => fail fault(session),
+    }
+}
+
+priv const RECORD_MAX: u64 = 16_384
+
+/// Seals `plain`, at most 16 KiB, into one datagram. False when the session is not up, or not any more.
+pub fn Session.write(mut session: Session, plain: [u8], now: u64) -> bool needs { Native } {
+    Native.clock(session.handle, now)
+    Native.write(session.handle, plain) == 1
+}
+
+/// Appends the next datagram to send to `out`. False when there is none.
+pub fn Session.next(mut session: Session, mut out: std.bytes.Bytes) -> bool needs { Native } {
+    let empty: [u8; 0] = []
+    let len = Native.next(session.handle, mut empty)
+    if len == 0 { return false }
+    let at = out.len()
+    out.resize(at + len, 0)
+    let _ = Native.next(session.handle, mut out.slice_mut(at, at + len))
+    true
+}
+
+/// How long after `now` `expire` has something to do. None when no answer is waited for.
+pub fn Session.wait(mut session: Session, now: u64) -> Option<u64> needs { Native } {
+    Native.clock(session.handle, now)
+    let nanoseconds: u64 = 0
+    if Native.wait(session.handle, mut nanoseconds) == 1 { .Some(nanoseconds) } else { .None }
+}
+
+/// Sends the last flight again if it is due.
+pub fn Session.expire(mut session: Session, now: u64) needs { Native } fails { Failed } {
+    Native.clock(session.handle, now)
+    if Native.expire(session.handle) < 0 { fail fault(session) }
+}
+
+/// Tells the peer that nothing follows.
+pub fn Session.goodbye(mut session: Session, now: u64) needs { Native } {
+    Native.clock(session.handle, now)
+    let _ = Native.goodbye(session.handle)
+}
+
+/// How the two ends agreed to seal media, once the handshake is done, if they agreed on anything.
+pub fn Session.srtp_profile(session: Session) -> Option<Profile> needs { Native } {
+    match Native.srtp_profile(session.handle) {
+        1 => .Some(.Aes128CmSha1),
+        7 => .Some(.Aes128Gcm),
+        8 => .Some(.Aes256Gcm),
+        _ => .None,
+    }
+}
+
+/// Fills `out` with the keys of RFC 5764, 4.2: the client's key, the server's, the client's salt, the server's. False
+/// before the handshake is done.
+pub fn Session.srtp_keys(session: Session, mut out: [u8]) -> bool needs { Native } {
+    Native.srtp_keys(session.handle, mut out) == 1
+}
+
+priv fn fault(session: Session) -> Failed needs { Native } {
+    let text: [u8; 256] = [0; 256]
+    let len = Native.fault(session.handle, mut text)
+    Failed { why: std.text.from_utf8_lossy(text[..len]) }
+}

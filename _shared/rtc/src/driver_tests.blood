@@ -1,0 +1,58 @@
+/// Two connections over real sockets on loopback.
+namespace rtc
+
+test "channels and pictures cross real sockets" {
+    provide { std.sys.Host, awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 0 }
+        let settings = Settings { is_lite: true, takes: 1_048_576, room: 4_194_304, unix: 1_767_225_600_000_000_000 }
+        let server = Driver.open(any, settings)?
+        defer Driver.close(move server)
+        let viewer = Driver.open(any, Settings { is_lite: false, ..settings })?
+        defer Driver.close(move viewer)
+        let h264 = rtc.sdp.H264 { pt: 102, rtx: .Some(103), profile_level: 0x42_e0_1f, packetization_mode: 1, nack: true, pli: true, transport_cc: true }
+        let kinds: Vec<rtc.channel.Kind> = [rtc.channel.Kind { label: "media" }]
+        let offer = rtc.sdp.parse(viewer.connection.offer(kinds, [h264]))?
+        let answer = rtc.sdp.parse(server.connection.answer(offer, std.sys.Clock.now())?)?
+        viewer.connection.accept(answer, std.sys.Clock.now())?
+
+        let end = std.sys.Clock.now() + 60_000_000_000
+        let message: Vec<u8> = Vec.filled(200_000, 7u8)
+        let picture = std.bytes.of_str("\0\0\0\u{1}e")
+        for i in 0u64..30_000 { picture.push((i % 200).to_u8() + 2) }
+        let echoed = false
+        let pictures: u64 = 0
+        let written: u64 = 0
+        let due: u64 = 0
+        while std.sys.Clock.now() < end && (!echoed || pictures < 30) {
+            server.turn(1_000_000)?
+            while server.connection.poll() is .Some(event) {
+                match move event {
+                    .Opened { .. } => server.connection.start_video(
+                        server.connection.codecs()[0], rtc.media.Rates { start: 20e6, least: 300e3, most: 40e6 }
+                    ),
+                    .Message { channel, is_text, bytes } => { let _ = server.connection.send(channel, is_text, bytes) },
+                    _ => {},
+                }
+            }
+            let now = std.sys.Clock.now()
+            if now >= due && server.connection.write(picture, (written * 1500).to_u32(), now, now) {
+                written += 1
+                due = now + 16_000_000
+            }
+            viewer.turn(1_000_000)?
+            while viewer.connection.poll() is .Some(event) {
+                match move event {
+                    .Opened { channel, .. } => { assert viewer.connection.send(channel, false, message) },
+                    .Message { bytes, .. } => { echoed = bytes == message },
+                    .Picture { picture: got } => {
+                        assert std.slice.eq(got.unit, picture)
+                        pictures += 1
+                    },
+                    _ => {},
+                }
+            }
+        }
+        assert echoed && pictures >= 30
+        assert server.connection.round_trip() is .Some(_)
+    }
+}

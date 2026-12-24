@@ -1,0 +1,88 @@
+/// One remoted per environment: `remoted.lock` beside the configuration is held locked for the process's life (the system
+/// lets go when it ends, however it ends), and `remoted.pid` beside it says who holds it. A second remoted waits
+/// `LOCK_PATIENCE` for the lock, since one asked to stop may still be leaving, and then gives up.
+namespace remoted.claim
+
+/// How long a starting remoted waits for the environment's lock.
+pub const LOCK_PATIENCE: u64 = 5_000_000_000
+
+/// How often the lock is tried meanwhile, in milliseconds. Waiting inside the system instead could not be given up again.
+priv const TRY_EVERY: i64 = 50
+
+/// The environment's lock, held until the process ends.
+pub linear struct Claim { lock: std.os.Fd, pid_path: str }
+
+/// Why it cannot be had.
+@derive(Eq, Show)
+pub struct Unclaimed { pub said: str }
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct PidRecord {
+    pid: u32
+    protocol: u32
+    accepts: Vec<u32>
+    build: str
+    control: str
+    started_at: u64
+}
+
+/// The folder a file is in, `.` for a name alone.
+pub fn folder_of(path: str) -> str {
+    let on_windows: bool = std.os.target() is .Windows
+    let at: u64 = path.len()
+    while at > 0 && path.byte(at - 1) != '/' && !(on_windows && path.byte(at - 1) == '\\') { at -= 1 }
+    if at == 0 { return "." }
+    // The root keeps its slash, and so does a drive's.
+    if at == 1 || path.byte(at - 2) == ':' { path[0..at].clone() } else { path[0..at - 1].clone() }
+}
+
+/// Takes `dir`'s `remoted.lock`, waiting up to `patience` for another remoted to let go, and writes `remoted.pid`.
+pub fn claim(dir: str, endpoint: str, version: str, patience: u64) -> Claim
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Unclaimed }
+{
+    let lock_path: str = std.path.join(dir, "remoted.lock")
+    let lock: std.os.Fd = try { std.sys.Fs.open(lock_path, .ReadWriteCreate)? } catch {
+        why => fail Unclaimed { said: "$lock_path: ${why.kind.message()}" },
+    }
+    errdefer std.sys.Fs.close_quiet(move lock)
+    let until: u64 = std.sys.Clock.now().saturating_add(patience)
+    // allow(product-polling): a file lock held by another remoted tells nobody that it came free within a patience; tried until
+    // that ends.
+    loop {
+        match (try std.sys.Fs.lock(lock, .ExclusiveNonBlocking)) {
+            .Ok(_) => break,
+            .Err(why) => if !(why.kind is .WouldBlock) { fail Unclaimed { said: "$lock_path: ${why.kind.message()}" } },
+        }
+        if std.sys.Clock.now() >= until {
+            fail Unclaimed { said: "another intentic-remoted holds $lock_path (see remoted.pid beside it)" }
+        }
+        std.time.sleep(std.time.millis(TRY_EVERY))
+    }
+    let pid_path: str = std.path.join(dir, "remoted.pid")
+    let part: str = std.path.join(dir, "remoted.pid.part")
+    let record: str = jsonx.encode(PidRecord {
+        pid: std.sys.Process.pid(),
+        protocol: remoted.control.PROTOCOL,
+        accepts: remoted.control.ACCEPTS.to_vec(),
+        build: version.clone(),
+        control: endpoint.clone(),
+        started_at: remoted.token.now_ms(),
+    })
+    try {
+        // Whoever looks for who holds the lock may read it.
+        let file: std.os.Fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .Truncate, 0o666)?
+        let written = try std.sys.Fs.write_all(file, std.bytes.of_str(record))
+        std.sys.Fs.close(move file)?
+        written?
+        std.sys.Fs.rename(part, pid_path)?
+    } catch { why => fail Unclaimed { said: "$pid_path: ${why.kind.message()}" } }
+    Claim { lock: move lock, pid_path }
+}
+
+/// The pidfile goes with a graceful end; after a crash the next holder writes it again.
+pub fn Claim.release(move c: Claim) needs { std.sys.Fs } {
+    let Claim { lock, pid_path } = move c
+    let _ = (try std.sys.Fs.remove(pid_path)).is_ok()
+    std.sys.Fs.close_quiet(move lock)
+}

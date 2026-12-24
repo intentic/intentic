@@ -1,0 +1,96 @@
+/// A sandbox this machine already has under the name a setup is about to use.
+namespace ic.sandbox.connect
+
+/// What connect does about it.
+@derive(Copy, Eq, Show)
+enum Existing {
+    /// Nothing here by that name: a new sandbox.
+    New,
+    /// One is here and nobody said to replace it.
+    Refuse,
+    /// One is here, and `--replace` or a person said to reinstall it, keeping what it was set up as.
+    Replace,
+}
+
+/// A sandbox that exists, parked or not, is reinstalled only on `--replace` or on a person at this machine's terminal
+/// answering yes. -y answers the other-sandboxes question, never this one, so a script or the machine agent has to say
+/// --replace; no terminal is no. The question comes after the setup code was spent (the slug is only in the claim), so
+/// a yes carries on with the claim in hand, where a refusal costs a new code. `ask` is called only when a person could
+/// answer it.
+fn existing(exists: bool, replace: bool, yes: bool, ask: () -> bool) -> Existing {
+    if !exists { return .New }
+    if replace || (!yes && ask()) { .Replace } else { .Refuse }
+}
+
+/// What a refused connect says: what is here, what connect would have done, and what to run instead.
+fn refusal(slug: str) -> str {
+    ic.ui.explain(
+        "$slug already exists on this device, and setting it up would install it again from scratch. Nothing changed.",
+        .Some("to repair it: ic sandbox fix $slug. To go back to the version before: ic sandbox rollback $slug, or rebuild its environment from the command on its Environment card: ic sandbox rebuild $slug <hash>."),
+        .Some("to reinstall it anyway, keeping its files, history, logins, settings and device, run the setup command again with a new code (this one is used up) from a terminal and answer yes, or add --replace."),
+    )
+}
+
+/// The names a replace keeps from the container it replaces over this run's own defaults: what to call this machine and
+/// which side made it, the browser origin it answers, the logins volume, and the dev checkout it was launched from.
+const CARRIED: [str; 7] = [
+    "HOST_LABEL",
+    "HOST_PLATFORM",
+    "WEB_ORIGIN",
+    "AGENT_AUTH_DIR",
+    ic.sandbox.at_rest.KEY_ENV,
+    ic.sandbox.at_rest.PREVIOUS_KEY_ENV,
+    "SANDBOX_DEV_ROOT",
+]
+
+/// The env a replace hands the image, NUL-framed. The contract takes each name's FIRST occurrence and keeps only the
+/// names it replays, so the order is the policy: the carried values (unless this run set one of them on purpose,
+/// `explicit`), then this run's own non-empty pairs, the claim's tokens and the sandbox's identity among them, then
+/// everything the old container carried, for whatever this run left empty. One claim key gives way: the device pairing,
+/// while the old container's device is kept ([[connected_device]]), since a fresh pairing nobody redeems would sit armed
+/// in the sandbox for a device that is already connected.
+fn replace_env(fresh: [(str, str)], old: [u8], explicit: [str]) -> Vec<u8> {
+    let kept: Vec<str> = [name.clone() for name in CARRIED if !explicit.any({ one => one == name })]
+    if connected_device(old) is .Some(_) { kept.push("HOST_PAIR_TOKEN") }
+    let pairs: Vec<(str, str)> = []
+    for name in kept {
+        if ic.sandbox.at_rest.env_value(old, name) is .Some(value) { pairs.push((name.clone(), value)) }
+    }
+    for pair in fresh { if pair.1.len() > 0 { pairs.push(pair.clone()) } }
+    pairs.append_move(pairs_of(old))
+    ic.util.nul_frame(pairs)
+}
+
+/// The pairs of a NUL-framed env.
+fn pairs_of(env: [u8]) -> Vec<(str, str)> {
+    let pairs: Vec<(str, str)> = []
+    for entry in std.text.from_utf8_lossy(env).split("\0") {
+        if (try entry.split_once("=")) is .Ok(halves) { pairs.push((halves.before.clone(), halves.after.clone())) }
+    }
+    pairs
+}
+
+/// The same env without `name`.
+fn without(env: [u8], name: str) -> Vec<u8> {
+    let kept: Vec<(str, str)> = [pair.clone() for pair in pairs_of(env) if pair.0 != name]
+    ic.util.nul_frame(kept)
+}
+
+/// The device the old container's setup connected, by the name it was given: a container carrying both the pairing it
+/// armed and the machine's label. A replace enrolls nothing again for it.
+fn connected_device(old: [u8]) -> Option<str> {
+    let _paired = ic.sandbox.at_rest.env_value(old, "HOST_PAIR_TOKEN")?
+    ic.sandbox.at_rest.env_value(old, "HOST_LABEL")
+}
+
+/// The dev wrapper's binds of a checkout's compiled trees over the image's own copies, and of the read-only checkout
+/// beside them (dev-mounts.mjs): the ones a replace keeps, mode and all, when the run was not handed its own.
+fn sandbox_binds(binds: [str]) -> Vec<str> {
+    [bind.clone() for bind in binds if over_the_image(bind)]
+}
+
+priv fn over_the_image(bind: str) -> bool {
+    let spec = if bind.ends_with(":ro") { bind[..bind.len() - 3].clone() } else { bind.clone() }
+    let .Ok(halves) = try spec.rsplit_once(":") else { return false }
+    halves.after.starts_with("/opt/sandbox/")
+}

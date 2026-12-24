@@ -1,0 +1,464 @@
+/// `ic os screen serve` hands every sandbox a security-context-v1 Wayland socket of its own, unless its owner denied it
+/// one in screen-allowed.json. Read-only socket-folder mounts let allow and deny take effect without a recreate; contexts
+/// block the protocols that read or drive other windows. Fullscreen is refused, which keeps the amber sandbox frame and
+/// name. If the watch on sway fails, every socket closes, and so do the windows no longer allowed.
+///
+/// EVERY SANDBOX MAY DRAW UNLESS DENIED. The native window is what an app opens in and the video of the sandbox's own
+/// desktop the fallback, here as on a Windows PC ([[ic.engine]]). What makes that a fair default is what an ordinary
+/// sandbox gets with it: an amber frame with its name, no keyboard as it opens, never fullscreen, no way to see or drive
+/// another window. The file keeps who was denied; an older one, which kept only who was allowed, denies nobody. One that
+/// cannot be read lets none draw, since whoever it denied is not known. Trust (below) stays the owner's own press.
+///
+/// WHEN IT LOOKS. The service looks again only when something that decides what it serves changes: Docker's container
+/// events (one `docker events` child: a sandbox made, started, stopped, removed, renamed), the grants file and each served
+/// socket's folder, and its own watch on sway falling. What failed (sway's subscription, Docker's listing) is tried again
+/// after a backoff from 1 s to a minute. Docker is asked by a task of its own ([[keep_looking]]): it can take many seconds
+/// to answer, and a sandbox the owner denies loses its socket and its windows at once all the same.
+///
+/// THE OWNER'S OWN APPS. The owner's everyday browser lives in a sandbox too, and the rules above made it a stranger on
+/// its own screen: no keyboard as it opens, never fullscreen, an amber title over every window. A sandbox the owner trusts
+/// (`trusted` in screen-allowed.json, `ic os screen allow <slug> --trusted`, the card's second switch) gets its listener
+/// registered under an engine of its own, which sway attests on every window drawn through it and which no client can
+/// claim: the sway rules match that engine for a focused window with a hairline frame, and this service leaves its
+/// fullscreen alone. Withdrawn, the trusted engine's windows are closed like those of a sandbox no longer allowed: a
+/// connection made through the trusted listener keeps its context for as long as it lives. Since the frame no longer tells
+/// the system's windows from a sandbox's, Ctrl+Alt+Delete (config.d/50-sandbox-windows.conf) is the key no client can hold
+/// or draw: it takes every sandbox window out of fullscreen and brings back the system's bar. Only the owner grants trust:
+/// no device tool asks for it, and a command marked as an agent's is refused here ([[set_allowed]]).
+///
+/// SOUND. Each sandbox with a live socket also gets a FIFO beside it, `sound`, whose raw PCM one `pw-cat` plays into the
+/// owner's graph as one stream named after the sandbox; it comes and goes with the socket ([[ic.os.screen.sound]]). No
+/// sound socket of the owner's is ever served.
+namespace ic.os.screen
+
+const DOCKER_LIMIT: std.time.Duration = std.time.seconds(20)
+/// What Docker says in one burst (a sandbox recreated is a die, a destroy, a create and a start) is looked at once: when
+/// it has been quiet for this long, or after five of these.
+const QUIET: std.time.Duration = std.time.millis(50)
+/// The longest a look waits for whatever else is coming in.
+const BURST_MOST: u64 = 50_000_000
+
+/// Docker's word on containers, the events a sandbox's screen socket follows: one line each, nothing of it read.
+const DOCKER_EVENTS: [str; 15] = [
+    "events",
+    "--filter",
+    "type=container",
+    "--filter",
+    "event=create",
+    "--filter",
+    "event=start",
+    "--filter",
+    "event=die",
+    "--filter",
+    "event=destroy",
+    "--filter",
+    "event=rename",
+    "--format",
+    "{{.Action}}",
+]
+
+/// The first sway that names a window's security context, which the sandbox-window rules match on (sway 1.11).
+const MARKING_SWAY: (u64, u64) = (1, 11)
+
+/// `ic os screen serve`: hands out the sockets for as long as this session's sway runs.
+pub fn serve() needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    ic.os.sway.require_screen()?
+    prepare_root(paths)?
+    let lock = ic.os.only_one(lock_file(paths), "The screen service")?
+    defer std.sys.Fs.close_quiet(move lock)
+    record(paths, body(.Some("The screen service is connecting to sway."), []))?
+    try { serve_session(paths)? } catch {
+        e => {
+            record(paths, body(.Some(e.said.clone()), []))?
+            fail e
+        },
+    }
+}
+
+/// The sources in this program's hub.
+const SWAY: u32 = 1
+const COMPOSITOR: u32 = 2
+const DOCKER: u32 = 3
+const FOLDERS: u32 = 4
+
+fn serve_session(paths: ic.os.Paths) needs { ic.Device } fails { ic.Fail } {
+    let sway = ic.os.sway.require_socket()?
+    marks_windows(sway)?
+    let link = ic.os.screen.wayland.Display.connect()?
+    defer ic.os.screen.wayland.Display.close(move link)
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let bell = ic.os.events.Events.bell(mut hub)?
+    defer bell.release()
+    let sounds = ic.os.events.Events.open()?
+    let sound_bell = try { ic.os.events.Events.bell(mut sounds)? } catch {
+        e => {
+            ic.os.events.Events.close(move sounds)
+            fail e
+        },
+    }
+    defer sound_bell.release()
+    // A task is handed what is its own through a channel.
+    let hubs = std.sync.Channel.unbounded<ic.os.events.Hub>()
+    match hubs.send(move sounds) {
+        .Ok(_) => {},
+        .Err(.Full { item }) => ic.os.events.Events.close(move item),
+        .Err(.Closed { item }) => ic.os.events.Events.close(move item),
+    }
+    defer hubs.close_drain({ move left => ic.os.events.Events.close(move left) })
+    let looks = std.sync.Channel.unbounded<()>()
+    let answers = std.sync.Channel.unbounded<Looked>()
+    let lives = std.sync.Channel.unbounded<Vec<str>>()
+    defer { looks.release(); answers.release(); lives.release() }
+    let vars = std.sys.Env.snapshot()
+    scope {
+        let looker = fork { keep_looking(looks, answers, bell, vars.clone()) }
+        defer { looks.close(); std.tasks.Task.join_ok(move looker) }
+        // Each sandbox's sound lives exactly as long as its socket. Its FIFO sits in the socket's folder, which is watched,
+        // so a FIFO removed is made again at once.
+        let player = fork { ic.os.screen.sound.keep_playing(hubs, sound_bell, paths, lives, vars.clone()) }
+        defer { lives.close(); sound_bell.ring(); std.tasks.Task.join_ok(move player) }
+        let s = Session { paths: paths.clone(), sway }
+        let watch: Vec<ic.os.sway.Listening> = []
+        defer { for one in move watch { ic.os.sway.Listening.stop(move one, mut hub) } }
+        try {
+            serve_browser(paths, mut link)?
+            listen_to(paths, mut hub, link, looks)
+            served(mut s, mut hub, mut link, mut watch, looks, answers, { live =>
+                let _over = lives.send(live.clone())
+                sound_bell.ring()
+            })?
+        } catch {
+            e => {
+                // Docker may keep the tasks above a while, and nobody should read meanwhile that sockets are served.
+                s.withdraw_all(mut link)
+                record(paths, body(.Some(e.said.clone()), []))?
+                fail e
+            },
+        }
+    }
+}
+
+/// An older sway would show sandbox windows with no frame and no name: indistinguishable from the system's own.
+fn marks_windows(sway: str) needs { sway_ipc.Compositor } fails { ic.Fail } {
+    let version = try { sway_ipc.Compositor.request(sway, sway_ipc.GET_VERSION, "")? } catch {
+        e => fail ic.Fail { said: "The screen service could not ask sway its version: ${e.why}." },
+    }
+    if sway_ipc.at_least(version, MARKING_SWAY.0, MARKING_SWAY.1) { return }
+    let named = ic.json.text(version, "/human_readable") ?? "of this age"
+    fail ic.Fail {
+        said: "sway $named cannot mark sandbox windows (that takes ${MARKING_SWAY.0}.${MARKING_SWAY.1}), so none are shown.",
+    }
+}
+
+// What Docker says.
+
+/// What Docker last said of the sandboxes here.
+@derive(Eq, Show)
+enum Looked {
+    /// Every sandbox on the machine, and [[INSPECTED]] of each one running.
+    Found { seen: Vec<ic.sandbox.listing.Seen>, inspected: str },
+    Failed { why: str },
+}
+
+/// Asks Docker when asked to, and again by itself while it does not say everything, until no more is wanted. `bell` is
+/// rung after each answer.
+fn keep_looking(
+    asks: std.sync.Channel<()>,
+    answers: std.sync.Channel<Looked>,
+    bell: ic.os.events.Bell,
+    move vars: std.sys.EnvMap,
+) needs { ic.docker.Reach } {
+    let retry: u64 = 0
+    while ic.os.passes.asked(asks, if retry == 0 { .None } else { .Some(std.time.seconds(retry.to_i64())) }) {
+        ic.os.passes.settle(asks, QUIET, 5)
+        let whole = true
+        let looked = provide { std.sys.Env.Fixed(vars.clone()) } {
+            try { look(mut whole)? } catch {
+                e => {
+                    whole = false
+                    Looked.Failed { why: e.said }
+                },
+            }
+        }
+        let _over = answers.send(move looked)
+        bell.ring()
+        retry = if whole { 0 } else { ic.os.events.retry_after(retry, 0) }
+    }
+}
+
+/// Every sandbox on the machine, and what is asked of each one running. `whole` is false when one was not answered for.
+fn look(mut whole: bool) -> Looked needs { ic.docker.Cli } fails { ic.Fail } {
+    let seen = ic.sandbox.listing.seen()?
+    let inspected = inspected(seen, mut whole)?
+    .Found { seen, inspected }
+}
+
+/// [[INSPECTED]] of every sandbox that runs. One that ends between the listing and this makes Docker answer for the rest
+/// and fail: they keep their sockets.
+fn inspected(seen: [ic.sandbox.listing.Seen], mut whole: bool) -> str needs { ic.docker.Cli } fails { ic.Fail } {
+    let args: Vec<str> = ["inspect", "--format", INSPECTED.clone()]
+    for one in seen { if one.running { args.push(one.container.clone()) } }
+    if args.len() == 3 { return "" }
+    let ran = ic.docker.capture_bounded(args, DOCKER_LIMIT)?
+    if ran.success() { return ran.stdout }
+    if ran.timed_out || ran.stdout.trim() == "" {
+        fail ic.Fail {
+            said: "Docker could not identify the running sandboxes; their screen listeners were closed.",
+        }
+    }
+    whole = false
+    ran.stdout
+}
+
+// The service.
+
+/// What the service knows between two things that happen.
+struct Session {
+    paths: ic.os.Paths
+    /// Where sway's own socket is.
+    sway: str
+    /// The sockets handed out, by slug.
+    served: Vec<Sandbox> = []
+    /// `.None` until Docker has answered once.
+    looked: Option<Looked> = .None
+    told: ic.os.passes.Told = ic.os.passes.Told.new()
+}
+
+/// Has the hub say what decides what is served, and asks Docker for the first time.
+fn listen_to(paths: ic.os.Paths, mut hub: ic.os.events.Hub, link: ic.os.screen.wayland.Link, looks: std.sync.Channel<()>)
+    needs { ic.docker.Cli, ic.os.events.Events, ic.ui.Screen }
+{
+    if link.raw() is .Some(fd) { ic.os.events.Events.readable(mut hub, COMPOSITOR, fd) }
+    ic.os.events.Events.follow(mut hub, DOCKER, "docker events", ic.docker.command(DOCKER_EVENTS), false)
+    if !ic.os.events.Events.folder(mut hub, FOLDERS, ic.os.devices.grants_folder(paths)) {
+        ic.ui.Screen.warn(
+            "the owner's screen grants and sockets cannot be watched here, so a change shows with Docker's next event",
+        )
+    }
+    ic.os.passes.ask(looks)
+}
+
+/// The personal browser's own display: tmpfiles makes its setgid folder outside all sandbox mounts. Older desktops lack
+/// it.
+fn serve_browser(paths: ic.os.Paths, mut link: ic.os.screen.wayland.Link)
+    needs { ic.os.screen.wayland.Display, std.sys.Fs } fails { ic.Fail }
+{
+    let folder = paths.at("/run/intentic-browser")
+    if !ic.files.is_dir(folder) { return }
+    let who = ic.os.screen.wayland.Context {
+        engine: "dev.intentic.browser",
+        app: "chromium",
+        instance: "personal",
+        mode: .Some(0o620),
+    }
+    ic.os.screen.wayland.Display.listen(mut link, folder, who)?
+}
+
+/// The service's one loop: until the compositor is gone, which is a failure. `watch` holds the watch on sway's windows
+/// while it stands, and `live` is told whose sockets stand after every look.
+fn served(
+    mut s: Session,
+    mut hub: ic.os.events.Hub,
+    mut link: ic.os.screen.wayland.Link,
+    mut watch: Vec<ic.os.sway.Listening>,
+    looks: std.sync.Channel<()>,
+    answers: std.sync.Channel<Looked>,
+    live: |Vec<str>| from { live },
+) needs { ic.Device } fails { ic.Fail } {
+    // By when to look again, once something calls for it: when nothing more comes in, or then at the latest.
+    let due: Option<u64> = .Some(0)
+    // When to try again what failed, and how long that waits, in seconds.
+    let again: Option<u64> = .None
+    let retry: u64 = 0
+    // Whether sway has said more than was taken.
+    let more = false
+    while true {
+        let now = std.sys.Clock.now()
+        let news = ic.os.events.next(
+            mut hub,
+            if more || due is .Some(_) {
+                .Some(std.time.nanos(0))
+            } else if again is .Some(at) {
+                .Some(std.time.nanos(at.saturating_sub(now)))
+            } else {
+                .None
+            },
+        )
+        let calls = match news {
+            .Over => return,
+            .Rung => {
+                while answers.try_recv() is .Ok(looked) { s.looked = .Some(looked) }
+                true
+            },
+            .Changed { .. } => true,
+            .Started { tag: DOCKER } | .Line { tag: DOCKER, .. } => {
+                ic.os.passes.ask(looks)
+                false
+            },
+            .Missing { .. } => {
+                ic.ui.Screen.warn("docker is not here, so no sandbox is seen starting")
+                false
+            },
+            // Read here rather than at the next look: that it is gone ends the service.
+            .Ready { tag: COMPOSITOR } => {
+                ic.os.screen.wayland.Display.sync(mut link)?
+                false
+            },
+            _ => false,
+        }
+        if more || news is .Ready { tag: SWAY } {
+            more = s.heard(mut hub, mut watch)
+            if watch.is_empty() {
+                // Closed at once: no socket outlives the rules on its windows.
+                s.withdraw_all(mut link)
+                calls = true
+            }
+        }
+        let since = std.sys.Clock.now()
+        if again is .Some(at) && since >= at { due = .Some(since) }
+        if calls { due = .Some(due ?? since + BURST_MOST) }
+        if !(due is .Some(by) && (news is .Late || since >= by)) { continue }
+        due = .None
+        let looked = s.look_once(mut hub, mut link, mut watch)?
+        if looked.failed is .Some(why) {
+            s.withdraw_all(mut link)
+            record(s.paths, body(.Some(why), []))?
+        }
+        live([one.slug.clone() for one in s.served])
+        retry = if looked.whole { 0 } else { ic.os.events.retry_after(retry, 0) }
+        again = if looked.whole { .None } else { .Some(std.sys.Clock.now() + retry * 1_000_000_000) }
+    }
+}
+
+/// Holds every new or changed sandbox window to its rules as sway reports it, so a fullscreen request is taken back at
+/// once rather than at the next look. True when sway has said more; nothing is left in `watch` once it fell.
+fn Session.heard(mut s: Session, mut hub: ic.os.events.Hub, mut watch: Vec<ic.os.sway.Listening>) -> bool
+    needs { ic.os.events.Events, std.sys.Fs, sway_ipc.Compositor }
+{
+    let .Ok(one) = try watch.pop() else { return false }
+    let heard = one.heard()
+    if !heard.frames.is_empty() {
+        let grants = grants(s.paths)
+        for frame in heard.frames {
+            if frame.kind != sway_ipc.EVENT_WINDOW { continue }
+            let .Some(window) = ic.json.find(frame.value, "/container") else { continue }
+            if window_rule(window.to_owned(), grants) is .Some(rule) { enforce(s.sway, [rule]) }
+        }
+    }
+    if heard.fell { ic.os.sway.Listening.stop(move one, mut hub) } else { watch.push(move one) }
+    heard.more && !heard.fell
+}
+
+/// What came of a look: why nothing can be served, and whether it is to be tried again without anything happening.
+struct Outcome {
+    failed: Option<str> = .None
+    whole: bool = true
+}
+
+/// One look: the watch on sway's windows standing, the windows already open squared with the rules, and the sockets
+/// served squared with the sandboxes that run and may draw. Fails once the compositor is gone.
+fn Session.look_once(
+    mut s: Session,
+    mut hub: ic.os.events.Hub,
+    mut link: ic.os.screen.wayland.Link,
+    mut watch: Vec<ic.os.sway.Listening>,
+) -> Outcome
+    needs {
+        ic.os.events.Events,
+        ic.os.kernel.Kernel,
+        ic.os.screen.wayland.Display,
+        ic.ui.Screen,
+        std.sys.Env,
+        std.sys.Fs,
+        sway_ipc.Compositor,
+    }
+    fails { ic.Fail }
+{
+    ic.os.screen.wayland.Display.sync(mut link)?
+    if watch.is_empty() {
+        s.withdraw_all(mut link)
+        try { watch.push(ic.os.sway.listen(mut hub, SWAY, s.sway, ["window"])?) } catch {
+            e => return Outcome {
+                failed: .Some("The screen service could not watch sway's windows: ${e.why}."),
+                whole: false,
+            },
+        }
+    }
+    let grants = grants(s.paths)
+    // Every look also squares the windows already open with the rules: those from before a (re)subscription, and a
+    // sandbox's windows once its owner has stopped letting it draw, or stopped trusting it.
+    if (try sway_ipc.Compositor.request(s.sway, sway_ipc.GET_TREE, "")) is .Ok(tree) {
+        enforce(s.sway, tree_rules(tree, grants))
+    }
+    match s.looked.clone() {
+        .None => Outcome {},
+        // The task that asks Docker tries again by itself.
+        .Some(.Failed { why }) => Outcome { failed: .Some(why) },
+        .Some(.Found { seen, inspected }) => {
+            let whole = s.square(mut hub, mut link, wanted(seen, inspected, grants))
+            let live = [one.slug.clone() for one in s.served]
+            let rows = rows(seen, grants, ic.os.devices.grants(s.paths), { slug =>
+                live.contains(slug) && stands(s.paths, slug)
+            })
+            record(s.paths, body(.None, rows))?
+            Outcome { whole }
+        },
+    }
+}
+
+/// Withdraws and opens what it takes for the sockets served to be the ones wanted. False when one could not be opened.
+fn Session.square(
+    mut s: Session,
+    mut hub: ic.os.events.Hub,
+    mut link: ic.os.screen.wayland.Link,
+    wanted: Vec<Sandbox>,
+) -> bool
+    needs {
+        ic.os.events.Events,
+        ic.os.kernel.Kernel,
+        ic.os.screen.wayland.Display,
+        ic.ui.Screen,
+        std.sys.Env,
+        std.sys.Fs,
+    }
+{
+    let present = [one.slug.clone() for one in s.served if stands(s.paths, one.slug)]
+    let changes = changes(wanted, s.served, present)
+    for slug in changes.remove { s.withdraw(mut link, slug) }
+    let whole = true
+    for one in changes.start {
+        try {
+            let dir = prepare_directory(s.paths, one.slug)?
+            let engine = engine_for(one.trusted)
+            let who = ic.os.screen.wayland.Context { engine, app: one.slug.clone(), instance: one.id.clone() }
+            ic.os.screen.wayland.Display.listen(mut link, dir, who)?
+            s.served.push(one.clone())
+            // So that a socket removed is served afresh at once.
+            let _ = ic.os.events.Events.folder(mut hub, FOLDERS, dir)
+        } catch {
+            e => {
+                s.told.warn("${one.slug} has no screen socket: ${e.said}")
+                whole = false
+            },
+        }
+    }
+    s.told.turn()
+    s.served.sort_by({ a, b => a.slug.cmp(b.slug) })
+    whole
+}
+
+/// Has sway accept no more for a sandbox. The windows it has open stay, unless the rules on them say otherwise.
+fn Session.withdraw(mut s: Session, mut link: ic.os.screen.wayland.Link, slug: str)
+    needs { ic.os.screen.wayland.Display, std.sys.Env, std.sys.Fs }
+{
+    s.served.retain({ one => one.slug != slug })
+    if (try directory(s.paths, slug)) is .Ok(dir) { ic.os.screen.wayland.Display.withdraw(mut link, dir) }
+}
+
+fn Session.withdraw_all(mut s: Session, mut link: ic.os.screen.wayland.Link)
+    needs { ic.os.screen.wayland.Display, std.sys.Env, std.sys.Fs }
+{
+    for one in s.served.clone() { s.withdraw(mut link, one.slug) }
+}

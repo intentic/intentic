@@ -1,0 +1,510 @@
+namespace cast.x11
+
+/// What stands for castd in these tests: a hub with one viewer, and the clipboard's handle.
+priv struct Stand {
+    hub: cast.hub.Hub
+    viewer: std.sync.Channel<cast.message.Out>
+    board: Clipboard
+}
+
+priv fn stand(mut p: std.sys.Poller) -> Stand needs { std.sys.Clock } fails { std.sys.IoError } {
+    let hub: cast.hub.Hub = cast.hub.Hub.new(mut p, Vec.new_linear<std.sys.Waker>(),
+        cast.hub.Setup { scale: 1.0, audio: .None, rtc: false })?
+    let viewer: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+    let _ = hub.join(.plain(), viewer)
+    Stand { hub: move hub, viewer: move viewer, board: Clipboard.new() }
+}
+
+priv fn clear_away(move s: Stand) {
+    let Stand { hub, viewer, board } = move s
+    viewer.close_drain({ move m => m.drop() })
+    board.release()
+    hub.release()
+}
+
+priv fn said_in(m: cast.message.Out) -> str {
+    match m {
+        .Text { json } | .Pointer { json } => json.clone(),
+        _ => "",
+    }
+}
+
+/// The next message of `kind` the viewer gets, its JSON; "nothing" when none comes in `within` ns.
+priv fn next_said(s: Stand, kind: str, within: u64) -> str needs { std.sys.Clock } {
+    let until: u64 = std.sys.Clock.now() + within
+    loop {
+        let left: u64 = until.saturating_sub(std.sys.Clock.now())
+        let .Ok(m) = s.viewer.recv_timeout(std.num.max(left, 1)) else { return "nothing" }
+        let json: str = said_in(m)
+        m.drop()
+        if json.contains("\"type\":\"$kind\"") { return json }
+        if left == 0 { return "nothing" }
+    }
+}
+
+/// The next copy the viewer gets.
+priv fn next_copy(s: Stand, within: u64) -> Option<cast.clipboard.Content> needs { std.sys.Clock } {
+    let json: str = next_said(s, "clipboard", within)
+    let .Ok(m) = try jsonx.decode<browser_wire.BrowserMediaServerMessage>(json) else { return .None }
+    match m {
+        .Clipboard { content } => .Some(cast.clipboard.Content.from_wire(content)),
+        _ => .None,
+    }
+}
+
+/// Sets the clipboard as a viewer does, and waits for it past the 300 ms that a computer with too much to do may need.
+priv fn Stand.set(s: Stand, content: cast.clipboard.Content) needs { std.sys.Clock } {
+    s.board.set_blocking(content.clone())
+    while s.board.board.with({ mut b => b.done < b.asked }) { std.sys.Clock.sleep(std.time.millis(5)) }
+}
+
+priv const SOON: u64 = 20_000_000_000
+
+priv fn just(text: str) -> cast.clipboard.Content {
+    cast.clipboard.Content { text: .Some(text.clone()), html: .None, png: .None }
+}
+
+/// Another client of the display, with a window of its own.
+priv struct Peer {
+    c: Connection
+    a: Atoms
+    window: u32
+}
+
+priv fn peer(display: Display) -> Peer
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns } fails { cast.x11.wire.Error } {
+    let c: Connection = connect(display)?
+    let named: std.Result<(Atoms, u32), cast.x11.wire.Error> = try named_window(mut c)
+    match named {
+        .Ok(made) => {
+            let (a, window): (Atoms, u32) = made
+            Peer { c: move c, a, window }
+        }
+        .Err(e) => {
+            c.close()
+            fail e
+        }
+    }
+}
+
+priv fn named_window(mut c: Connection) -> (Atoms, u32) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    (atoms(mut c)?, hidden_window(mut c)?)
+}
+
+priv fn Peer.leave(move p: Peer) needs { std.sys.Net, std.sys.Poll } {
+    let Peer { c, .. } = move p
+    c.close()
+}
+
+/// The next event, waited for.
+priv fn Peer.event(mut p: Peer) -> cast.x11.wire.Event
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    loop {
+        if p.c.next() is .Some(e) { return e }
+        if p.c.gather()? == 0 { p.c.wait(.Some(SOON))? }
+    }
+}
+
+/// Pastes `target` of `selection` as an application does; nothing when its owner has none.
+priv fn Peer.paste(mut p: Peer, selection: u32, target: u32) -> Option<Vec<u8>>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let _ = p.c.send(cast.x11.wire.convert_selection(p.window, selection, target, p.a.slot, 0))?
+    loop { if p.event()? is .SelectionNotify { property, .. } { if property == 0 { return .None } else { break } } }
+    let got: cast.x11.wire.Property = p.c.property(p.window, p.a.slot, 64 * 1024 * 1024, true)?
+    if got.kind != p.a.incr { return .Some(got.value) }
+    let all: Vec<u8> = []
+    loop {
+        if p.event()? is .Property { deleted: false, .. } {
+            let piece: cast.x11.wire.Property = p.c.property(p.window, p.a.slot, 64 * 1024 * 1024, true)?
+            // The property that said INCR may be told of only now.
+            if piece.kind == 0 { continue }
+            if piece.value.is_empty() { return .Some(all) }
+            all.append_copy(piece.value)
+        }
+    }
+}
+
+priv fn Peer.own(mut p: Peer) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    p.c.must(cast.x11.wire.set_selection_owner(p.window, p.a.clipboard, 0))?
+}
+
+/// The next request for what this client owns.
+priv fn Peer.asked(mut p: Peer) -> cast.x11.wire.SelectionRequest
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    loop { if p.event()? is .SelectionRequest(r) { return r } }
+}
+
+priv fn Peer.answer(mut p: Peer, r: cast.x11.wire.SelectionRequest, kind: u32, data: [u8])
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let _ = p.c.send(cast.x11.wire.change_property8(r.requestor, r.property, kind, data, false))?
+    let _ = p.c.send(cast.x11.wire.notify_selection(r, r.property))?
+    p.c.flush()?
+}
+
+/// Answers what is offered.
+priv fn Peer.offer(mut p: Peer, targets: [u32]) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let r: cast.x11.wire.SelectionRequest = p.asked()?
+    assert r.target == p.a.targets
+    let _ = p.c.send(cast.x11.wire.change_property32(r.requestor, r.property, cast.x11.wire.ATOM, targets))?
+    let _ = p.c.send(cast.x11.wire.notify_selection(r, r.property))?
+    p.c.flush()?
+}
+
+/// Answers the next request with `pieces`, one by one as they are taken.
+priv fn Peer.answer_in_pieces(mut p: Peer, pieces: [Vec<u8>]) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let r: cast.x11.wire.SelectionRequest = p.asked()?
+    let hear: cast.x11.wire.Set = cast.x11.wire.Set { bit: cast.x11.wire.EVENT_MASK, value: cast.x11.wire.PROPERTY_CHANGE }
+    let _ = p.c.send(cast.x11.wire.change_window(r.requestor, [hear]))?
+    let _ = p.c.send(cast.x11.wire.change_property32(r.requestor, r.property, p.a.incr, [1]))?
+    let _ = p.c.send(cast.x11.wire.notify_selection(r, r.property))?
+    for piece in pieces {
+        loop { if p.event()? is .Property { window, deleted: true, .. } && window == r.requestor { break } }
+        let _ = p.c.send(cast.x11.wire.change_property8(r.requestor, r.property, r.target, piece, false))?
+    }
+    p.c.flush()?
+}
+
+priv fn noise(len: u64) -> Vec<u8> {
+    let d: cast.x11.testing.Dice = cast.x11.testing.Dice { state: len + 1 }
+    [cast.x11.testing.roll(mut d, 256).to_u8() for _ in 0..len]
+}
+
+test "standard cursor names become css keywords" {
+    assert css_cursor("left_ptr") == .Some("default")
+    assert css_cursor("xterm") == .Some("text")
+    assert css_cursor("hand2") == .Some("pointer")
+    assert css_cursor("sb_h_double_arrow") == .Some("ew-resize")
+    assert css_cursor("some-app-cursor") is .None
+}
+
+test "clipboard text decodes utf-8 and utf-16 behind a mark" {
+    assert decode_text("zażółć") == "zażółć"
+    assert decode_text([0xff, 0xfe, 'h', 0, 'i', 0]) == "hi"
+    assert decode_text([0xfe, 0xff, 0, 'h', 0, 'i']) == "hi"
+    assert decode_text([0xff, 0xfe, 'h', 0, 'i']) == "h"
+    assert decode_text([0xff, 0xfe, 0x3d, 0xd8]) == "\u{fffd}" && decode_text([0xff, 0xfe]) == ""
+    assert decode_text("x\0\0") == "x" && decode_text([]) == "" && decode_text([0xff]) == "\u{fffd}"
+    assert from_latin1([0x61, 0xe9, 0xff]) == "aéÿ"
+    assert to_latin1("aé€ÿ") == [0x61, 0xe9, 0x3f, 0xff]
+}
+
+test "a cursor is drawn with its colours as they were before its alpha" {
+    let image: cast.x11.wire.CursorImage = cast.x11.wire.CursorImage {
+        width: 2, height: 1, hot_x: 1, hot_y: 0, serial: 7, pixels: [0xff10_2030, 0x8040_2000], name: "xterm",
+    }
+    let said: browser_wire.MediaCursor = drawn(image)
+    assert said.css == .Some("text") && said.hot_x == .Some(1) && said.png is .Some(_)
+    assert straight(0x40, 0x80) == 128 && straight(0xff, 0x80) == 255 && straight(9, 0) == 0
+    let blank: browser_wire.MediaCursor = drawn(cast.x11.wire.CursorImage { pixels: [0, 0], ..image })
+    assert blank.css == .Some("none") && blank.png is .None
+}
+
+test "the desktop task says where the pointer moves, and what shape it has" {
+    provide { std.sys.Host, std.Log.Null, std.tasks.PoolTasks, Native } {
+        let .Some(x) = cast.x11.testing.xvfb(490, false) else { return }
+        defer cast.x11.testing.stop(move x)
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let s: Stand = stand(mut p)?
+        defer clear_away(move s)
+        let other: Peer = peer(x.display)?
+        defer other.leave()
+        let d: Desktop = Desktop.open(x.display, s.board, false)?
+        defer d.close()
+        let met: std.Result<(), cast.x11.wire.Error> = scope {
+            let task = fork { d.run(s.hub, s.board) }
+            let met: std.Result<(), cast.x11.wire.Error> = try pointer_moves(mut other, s)
+            s.hub.stop()
+            task.join_ok()
+            met
+        }
+        met?
+    }
+}
+
+priv fn pointer_moves(mut other: Peer, s: Stand)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error } {
+    assert next_said(s, "cursor", SOON) != "nothing"
+    // Something other than a viewer moves the pointer: XTEST, as a person's mouse would.
+    let .Some(xtest) = other.c.extension("XTEST")? else { fail .Lost { why: "no XTEST" } }
+    let root: u32 = other.c.root.root
+    other.c.must(cast.x11.wire.fake_input(xtest.major, cast.x11.wire.MOTION, 0, root, 123, 45))?
+    loop {
+        let said: str = next_said(s, "pointer", SOON)
+        if said == r#"{"type":"pointer","x":123,"y":45}"# { break }
+        assert said != "nothing"
+    }
+    // A shape of an application's own: the arrow of the cursor font.
+    let font: u32 = other.c.new_id()
+    let _ = other.c.send(cast.x11.wire.open_font(font, "cursor"))?
+    let shape: u32 = other.c.new_id()
+    let _ = other.c.send(cast.x11.wire.create_glyph_cursor(shape, font, 152, 153))?
+    other.c.must(cast.x11.wire.change_window(root, [cast.x11.wire.Set { bit: cast.x11.wire.CURSOR, value: shape }]))?
+    assert next_said(s, "cursor", SOON).contains("\"png\":")
+}
+
+test "the clipboard goes both ways, in every format, and no copy comes back to where it was made" {
+    provide { std.sys.Host, std.Log.Null, std.tasks.PoolTasks, Native } {
+        let .Some(x) = cast.x11.testing.xvfb(500, false) else { return }
+        defer cast.x11.testing.stop(move x)
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let s: Stand = stand(mut p)?
+        defer clear_away(move s)
+        let other: Peer = peer(x.display)?
+        defer other.leave()
+        let d: Desktop = Desktop.open(x.display, s.board, true)?
+        defer d.close()
+        let met: std.Result<(), cast.x11.wire.Error> = scope {
+            let task = fork { d.run(s.hub, s.board) }
+            let met: std.Result<(), cast.x11.wire.Error> = try both_ways(mut other, s)
+            s.hub.stop()
+            task.join_ok()
+            met
+        }
+        met?
+        // The selections are let go of with the task, and the handle no longer waits for it.
+        assert cast.x11.wire.answer(other.c.ask(cast.x11.wire.get_selection_owner(other.a.clipboard), 32)?)? == 0
+        s.board.set_blocking(just("late"))
+    }
+}
+
+priv fn both_ways(mut other: Peer, s: Stand)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error } {
+    let a: Atoms = atoms(mut other.c)?
+    let all: cast.clipboard.Content =
+        cast.clipboard.Content { text: .Some("zażółć é"), html: .Some("<b>x</b>"), png: .Some([1, 2, 3, 0]) }
+    s.set(all)
+    let offered: Vec<u8> = other.paste(a.clipboard, a.targets)? ?? []
+    let list: Vec<u32> = cast.x11.wire.list_at(offered, 0, offered.len() / 4)?
+    let every: Vec<u32> = [
+        a.targets, a.timestamp, a.utf8, a.plain_utf8, a.plain, a.text, cast.x11.wire.STRING, a.html, a.png,
+    ]
+    assert "$list" == "$every"
+    assert other.paste(a.clipboard, a.utf8)? == .Some(std.bytes.of_str("zażółć é"))
+    assert other.paste(a.clipboard, cast.x11.wire.STRING)? == .Some(to_latin1("za?ó?? é"))
+    assert other.paste(a.clipboard, a.html)? == .Some(std.bytes.of_str("<b>x</b>"))
+    assert other.paste(a.clipboard, a.png)? == .Some([1, 2, 3, 0])
+    assert other.paste(a.clipboard, a.incr)? is .None
+    assert other.paste(a.clipboard, a.timestamp)? is .Some(_)
+    // PRIMARY has the text alone.
+    assert other.paste(cast.x11.wire.PRIMARY, a.plain)? == .Some(std.bytes.of_str("zażółć é"))
+    assert other.paste(cast.x11.wire.PRIMARY, a.html)? is .None
+
+    // A copy with every format, the PNG in pieces.
+    let png: Vec<u8> = noise(300_000)
+    other.own()?
+    other.offer([a.png, a.html, cast.x11.wire.STRING, a.utf8, a.timestamp])?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    assert r.target == a.utf8
+    other.answer(r, a.utf8, "skąd")?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    assert r.target == a.html
+    other.answer(r, a.html, [0xff, 0xfe, '<', 0, 'p', 0, '>', 0])?
+    other.answer_in_pieces([png[0..200_000].to_vec(), png[200_000..300_000].to_vec(), []])?
+    let got: cast.clipboard.Content = cast.clipboard.Content { text: .Some("skąd"), html: .Some("<p>"), png: .Some(png) }
+    assert next_copy(s, SOON) == .Some(got)
+
+    // PRIMARY is still castd's, though CLIPBOARD went.
+    assert other.paste(cast.x11.wire.PRIMARY, a.utf8)? == .Some(std.bytes.of_str("zażółć é"))
+
+    // What a viewer set last, a clipboard manager takes over: viewers have it.
+    s.set(just("one"))
+    other.own()?
+    other.offer([cast.x11.wire.STRING])?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    other.answer(r, cast.x11.wire.STRING, "one")?
+    // Another copy follows, and is what is heard next.
+    let _ = other.c.send(cast.x11.wire.set_selection_owner(0, a.clipboard, 0))?
+    other.own()?
+    other.offer([cast.x11.wire.STRING])?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    other.answer(r, cast.x11.wire.STRING, [0xe9])?
+    assert next_copy(s, SOON) == .Some(just("é"))
+
+    // Taken and taken again at once: castd still answers with what was set last.
+    for n in 0..20 {
+        s.set(just("first $n"))
+        other.own()?
+        s.set(just("second $n"))
+        assert other.paste(a.clipboard, a.utf8)? == .Some(std.bytes.of_str("second $n"))
+    }
+}
+
+test "a paste larger than one request goes in pieces, and one given up holds nothing" {
+    provide { std.sys.Host, std.Log.Null, std.tasks.PoolTasks, Native } {
+        let .Some(x) = cast.x11.testing.xvfb(510, false) else { return }
+        defer cast.x11.testing.stop(move x)
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let s: Stand = stand(mut p)?
+        defer clear_away(move s)
+        let other: Peer = peer(x.display)?
+        defer other.leave()
+        let d: Desktop = Desktop.open(x.display, s.board, true)?
+        defer d.close()
+        let met: std.Result<(), cast.x11.wire.Error> = scope {
+            let task = fork { d.run(s.hub, s.board) }
+            let met: std.Result<(), cast.x11.wire.Error> = try large_pastes(mut other, x.display, s)
+            s.hub.stop()
+            task.join_ok()
+            met
+        }
+        met?
+    }
+}
+
+priv fn large_pastes(mut other: Peer, display: Display, s: Stand)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Dns, Native } fails { cast.x11.wire.Error } {
+    let a: Atoms = atoms(mut other.c)?
+    let text: str = "0123456789abcdef".repeat(1_100_000)
+    s.set(just(text))
+    assert other.paste(a.clipboard, a.utf8)? == .Some(std.bytes.of_str(text))
+    // More than castd gives at once, by clients that ask, take nothing and go.
+    for _ in 0..3 {
+        for _ in 0..6 {
+            let gone: Peer = peer(display)?
+            defer gone.leave()
+            let _ = gone.c.send(cast.x11.wire.convert_selection(gone.window, a.clipboard, a.utf8, a.slot, 0))?
+            let _ = gone.event()?
+        }
+        assert other.paste(a.clipboard, a.utf8)? == .Some(std.bytes.of_str(text))
+    }
+}
+
+test "an owner that keeps silent, never ends or sends too much costs no more than its own copy" {
+    provide { std.sys.Host, std.Log.Null, std.tasks.PoolTasks, Native } {
+        let .Some(x) = cast.x11.testing.xvfb(520, false) else { return }
+        defer cast.x11.testing.stop(move x)
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let s: Stand = stand(mut p)?
+        defer clear_away(move s)
+        let other: Peer = peer(x.display)?
+        defer other.leave()
+        let session: Session = session(x.display, s.board, true)?
+        session.patience = 1_500_000_000
+        let d: Desktop = Desktop { ready: in_place(move session) }
+        defer d.close()
+        let met: std.Result<(), cast.x11.wire.Error> = scope {
+            let task = fork { d.run(s.hub, s.board) }
+            let met: std.Result<(), cast.x11.wire.Error> = try hostile_owners(mut other, s)
+            s.hub.stop()
+            task.join_ok()
+            met
+        }
+        met?
+    }
+}
+
+priv fn hostile_owners(mut other: Peer, s: Stand)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error } {
+    let a: Atoms = atoms(mut other.c)?
+    // It gives its text, and says nothing when asked for the HTML: the text is what was copied.
+    other.own()?
+    other.offer([a.utf8, a.html])?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    other.answer(r, a.utf8, "text")?
+    let late: cast.x11.wire.SelectionRequest = other.asked()?
+    assert next_copy(s, SOON) == .Some(just("text"))
+
+    // The answer to that comes while the next copy is read, and is not taken for part of it.
+    other.own()?
+    other.offer([a.utf8, a.html])?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    other.answer(late, a.html, "<p>late")?
+    other.answer(r, a.utf8, "next")?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    let _ = other.c.send(cast.x11.wire.notify_selection(r, 0))?
+    assert next_copy(s, SOON) == .Some(just("next"))
+
+    // A PNG past what is carried, in one property and piece by piece: the text beside it is copied, and no part of the PNG.
+    let big: Vec<u8> = Vec.filled(8 * 1024 * 1024, 7u8)
+    other.own()?
+    other.offer([a.utf8, a.png])?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    other.answer(r, a.utf8, "beside")?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    let _ = other.c.send(cast.x11.wire.change_property8(r.requestor, r.property, a.png, big, false))?
+    let _ = other.c.send(cast.x11.wire.change_property8(r.requestor, r.property, a.png, big, true))?
+    let _ = other.c.send(cast.x11.wire.notify_selection(r, r.property))?
+    assert next_copy(s, SOON) == .Some(just("beside"))
+    other.own()?
+    other.offer([a.utf8, a.png])?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    other.answer(r, a.utf8, "again")?
+    other.answer_in_pieces([big.clone(), big.clone()])?
+    assert next_copy(s, SOON) == .Some(just("again"))
+
+    // It offers thousands of formats, none, and numbers that are no atoms.
+    other.own()?
+    let many: Vec<u32> = [0xffff_ffffu32 - i.to_u32() for i in 0..50_000]
+    other.offer(many)?
+    other.own()?
+    let r: cast.x11.wire.SelectionRequest = other.asked()?
+    let _ = other.c.send(cast.x11.wire.notify_selection(r, 0))?
+    // Owners one after another, none of which waits for its question.
+    for _ in 0..500 { other.own()? }
+    s.set(just("still here"))
+    assert other.paste(a.clipboard, a.utf8)? == .Some(std.bytes.of_str("still here"))
+}
+
+test "a paste is the clipboard, then the keys, and pastes what was just set" {
+    provide { std.sys.Host, std.Log.Null, std.tasks.PoolTasks, Native } {
+        let .Some(x) = cast.x11.testing.xvfb(530, false) else { return }
+        defer cast.x11.testing.stop(move x)
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let s: Stand = stand(mut p)?
+        defer clear_away(move s)
+        let d: Desktop = Desktop.open(x.display, s.board, true)?
+        defer d.close()
+        let dir: std.test.TempDir = std.test.TempDir.with_prefix("cast-x11-paste")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let note: str = dir.join("keymap")?
+        let met: std.Result<(), cast.x11.wire.Error> = scope {
+            let task = fork { d.run(s.hub, s.board) }
+            let met: std.Result<(), cast.x11.wire.Error> = try paste_by_keys(x.display, note, s.hub, s.board)
+            s.hub.stop()
+            task.join_ok()
+            met
+        }
+        met?
+    }
+}
+
+priv fn paste_by_keys(display: Display, note: str, hub: cast.hub.Hub, board: Clipboard)
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.Log } fails { cast.x11.wire.Error } {
+    let app: Peer = peer(display)?
+    let done: std.Result<(), cast.x11.wire.Error> = try pastes(mut app, display, note, hub, board)
+    app.leave()
+    done?
+}
+
+priv fn pastes(mut app: Peer, display: Display, note: str, hub: cast.hub.Hub, board: Clipboard)
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.Log } fails { cast.x11.wire.Error } {
+    let hears: cast.x11.wire.Set = cast.x11.wire.Set { bit: cast.x11.wire.EVENT_MASK, value: cast.x11.wire.KEY_PRESS_MASK }
+    let shown: u32 = app.c.new_id()
+    let whole: cast.x11.wire.Place = cast.x11.wire.Place { x: 0, y: 0, width: 320, height: 240 }
+    let _ = app.c.send(cast.x11.wire.create_window(shown, app.c.root.root, whole, false, [
+        cast.x11.wire.Set { bit: cast.x11.wire.OVERRIDE_REDIRECT, value: 1 }, hears,
+    ]))?
+    app.c.must(cast.x11.wire.map_window(shown))?
+    app.c.must(cast.x11.wire.set_input_focus(shown, 0))?
+    let a: Atoms = atoms(mut app.c)?
+    let injector: Injector = Injector.open(display, note)?
+    let given: Option<Injector> = .Some(move injector)
+    provide { Input(move given, hub, board, 120.0) } { type_pastes(mut app, a, board)? }
+}
+
+priv fn type_pastes(mut app: Peer, a: Atoms, board: Clipboard)
+    needs { cast.input.InputSink, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error } {
+    assert cast.input.InputSink.types_key("a", .None) && !cast.input.InputSink.types_key("Dead", .None)
+    for n in 0..10 {
+        let ctrl: cast.input.Mods = cast.input.Mods { ctrl: .Some(true), shift: .None, alt: .None }
+        cast.input.InputSink.pump()
+        cast.input.InputSink.handle(.Clipboard(just("paste $n")))
+        while board.board.with({ mut b => b.done < b.asked }) { std.sys.Clock.sleep(std.time.millis(5)) }
+        cast.input.InputSink.handle(.Key(cast.input.Key { mods: ctrl, ..a_key(1, "v", "KeyV", .Press) }))
+        cast.input.InputSink.flush()
+        loop { if app.event()? is .Input { detail: 55, state, .. } && state & 4 != 0 { break } }
+        assert app.paste(a.clipboard, a.utf8)? == .Some(std.bytes.of_str("paste $n"))
+    }
+    cast.input.InputSink.handle(.Shutdown)
+    cast.input.InputSink.flush()
+}

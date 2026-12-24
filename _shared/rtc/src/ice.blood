@@ -1,0 +1,478 @@
+/// Finding a way to the peer and keeping it (RFC 8445), as a full agent or as one that only answers ("lite", 2.5).
+///
+/// An agent is given the peer's datagrams and the time, and gives checks and answers to send. A pair is one of our
+/// sockets and one address of the peer's: candidates that share both are one pair, checked once.
+namespace rtc.ice
+
+priv const MS: u64 = 1_000_000
+/// A check that got no answer is sent again after this, and after twice as long each time it still gets none.
+priv const RETRY_FIRST: u64 = 250_000_000
+priv const RETRY_MOST: u64 = 3_000_000_000
+/// Checks without an answer after which a pair is given up.
+priv const TRIES: u64 = 9
+/// No two checks closer together than this, over all pairs.
+priv const PACE: u64 = 50_000_000
+/// A peer that still sends checks can be reached, whether or not it answers ours.
+priv const HEARD_LATELY: u64 = 15_000_000_000
+/// How often an agent with nothing to send looks at the time.
+priv const IDLE: u64 = 3_000_000_000
+/// More would only be a peer's way to have us check addresses for it.
+priv const PAIRS_MAX: u64 = 100
+
+@derive(Copy, Eq, Show)
+pub enum State {
+    New
+    Checking
+    /// There is a way to the peer.
+    Connected
+    /// There is none, or none any more. A check of the peer's can still bring one.
+    Disconnected
+}
+
+@derive(Copy, Eq, Show)
+pub enum Event {
+    Changed(State)
+    /// Everything else goes this way from here on.
+    Selected { local: std.sys.SocketAddr, remote: std.sys.SocketAddr }
+}
+
+/// A datagram to send, from one of our sockets.
+pub struct Outgoing {
+    pub source: std.sys.SocketAddr
+    pub destination: std.sys.SocketAddr
+    pub bytes: std.bytes.Bytes
+}
+
+@derive(Copy, Eq)
+priv enum Progress { Waiting, UnderWay, Succeeded }
+
+/// Whether the controlling side has picked this pair, and how far the check that says so has come.
+@derive(Copy, Eq)
+priv enum Nomination { None, Due, Asked, Done }
+
+@derive(Copy)
+priv struct Attempt { id: [u8; 12], at: u64, answered: bool, nominates: bool, controlling: bool }
+
+priv struct Pair {
+    name: u64
+    /// Into `locals`, always a host candidate.
+    local: u64
+    remote: std.sys.SocketAddr
+    remote_priority: u32
+    priority: u64
+    progress: Progress = Progress.Waiting
+    nomination: Nomination = Nomination.None
+    attempts: Vec<Attempt> = []
+    /// When the peer last checked this pair.
+    heard: Option<u64> = .None
+}
+
+pub linear struct Agent {
+    priv lite: bool
+    priv controlling: bool
+    priv tie_breaker: u64
+    priv ours: Credentials
+    priv our_key: awslc.srtp.HmacSha1
+    priv theirs: Option<Credentials>
+    priv their_key: Option<awslc.srtp.HmacSha1>
+    priv locals: Vec<Candidate>
+    priv pairs: Vec<Pair>
+    priv names: u64
+    priv selected: Option<u64>
+    priv state: State
+    priv last_now: u64
+    priv outgoing: std.VecDeque<Outgoing>
+    priv events: std.VecDeque<Event>
+}
+
+/// The one that does the checking is told by `set_controlling`.
+pub fn Agent.new(move ours: Credentials, is_lite: bool) -> Agent needs { awslc.Native, awslc.srtp.Native } {
+    let number: [u8; 8] = [0; 8]
+    // The system's randomness does not fail once it has started.
+    assert (try awslc.random_into(mut number)).is_ok()
+    let our_key = awslc.srtp.HmacSha1.new(ours.password)
+    Agent {
+        lite: is_lite
+        controlling: false
+        tie_breaker: std.bytes.load_u64_be(number, 0)
+        ours: move ours
+        our_key: move our_key
+        theirs: .None
+        their_key: .None
+        locals: []
+        pairs: []
+        names: 0
+        selected: .None
+        state: State.New
+        last_now: 0
+        outgoing: std.VecDeque.new()
+        events: std.VecDeque.new()
+    }
+}
+
+pub fn Agent.free(move agent: Agent) needs { awslc.srtp.Native } {
+    let Agent { our_key, their_key, .. } = move agent
+    awslc.srtp.HmacSha1.free(move our_key)
+    match move their_key {
+        .Some(key) => awslc.srtp.HmacSha1.free(move key),
+        .None => {},
+    }
+}
+
+pub fn Agent.credentials(agent: Agent) -> view Credentials { agent.ours }
+
+pub fn Agent.state(agent: Agent) -> State { agent.state }
+
+pub fn Agent.set_controlling(mut agent: Agent, controlling: bool) {
+    if agent.controlling == controlling { return }
+    agent.controlling = controlling
+    for pair in mut agent.pairs { pair.priority = pair_priority(controlling, agent.locals[pair.local].priority, pair.remote_priority) }
+    agent.sort()
+}
+
+/// What the peer's checks are signed for and ours are signed with. Checks start with it.
+pub fn Agent.set_remote_credentials(mut agent: Agent, move theirs: Credentials) needs { awslc.srtp.Native } {
+    let key = awslc.srtp.HmacSha1.new(theirs.password)
+    match move std.mem.replace(mut agent.their_key, .Some(move key)) {
+        .Some(old) => awslc.srtp.HmacSha1.free(move old),
+        .None => {},
+    }
+    agent.theirs = .Some(move theirs)
+}
+
+/// Adds a socket of ours the peer may reach, or an address a STUN server saw one at (`base` is the socket then), and
+/// answers how our session description names it. None for one that is there already, and for what a lite agent does not
+/// have (RFC 8445, 2.5).
+pub fn Agent.add_local(mut agent: Agent, kind: Kind, address: std.sys.SocketAddr, base: std.sys.SocketAddr) -> Option<Candidate> {
+    if agent.lite && !(kind is .Host) { return .None }
+    let before: u32 = 0
+    for other in agent.locals {
+        if other.address == address && other.base == base { return .None }
+        if other.kind == kind && other.address.is_v6() == address.is_v6() { before += 1 }
+    }
+    let candidate = Candidate {
+        kind
+        address
+        base
+        priority: priority_of(kind, local_preference(kind, address.is_v6(), before))
+        foundation: foundation_of(kind, base)
+        ufrag: .Some(agent.ours.ufrag.clone())
+    }
+    agent.locals.push(candidate.clone())
+    .Some(candidate)
+}
+
+pub fn Agent.locals(agent: Agent) -> view Vec<Candidate> { agent.locals }
+
+/// Adds an address the peer says it may be reached at. One of other credentials than its description is of another
+/// session and is ignored.
+pub fn Agent.add_remote(mut agent: Agent, candidate: Candidate) {
+    if agent.theirs is .Some(theirs) && candidate.ufrag is .Some(ufrag) && ufrag != theirs.ufrag { return }
+    // A pair a check has made already learns what its address is worth to the peer.
+    let known = false
+    for pair in mut agent.pairs {
+        if pair.remote != candidate.address { continue }
+        known = true
+        pair.remote_priority = std.num.max(pair.remote_priority, candidate.priority)
+        pair.priority = pair_priority(agent.controlling, agent.locals[pair.local].priority, pair.remote_priority)
+    }
+    if !known {
+        for i in 0..agent.locals.len() {
+            let local: view Candidate = agent.locals[i]
+            if !(local.kind is .Host) || local.address.is_v6() != candidate.address.is_v6() { continue }
+            agent.add_pair(i, candidate.address, candidate.priority)
+        }
+    }
+    agent.sort()
+    if agent.pairs.len() > PAIRS_MAX { agent.pairs.truncate(PAIRS_MAX) }
+}
+
+priv fn Agent.add_pair(mut agent: Agent, local: u64, remote: std.sys.SocketAddr, remote_priority: u32) {
+    agent.names += 1
+    let priority = pair_priority(agent.controlling, agent.locals[local].priority, remote_priority)
+    agent.pairs.push(Pair { name: agent.names, local, remote, remote_priority, priority })
+}
+
+/// The pairs both sides want most first.
+priv fn Agent.sort(mut agent: Agent) {
+    agent.pairs.sort_by { a, b => b.priority.cmp(a.priority) }
+}
+
+/// RFC 8445, 6.1.2.3.
+priv fn pair_priority(controlling: bool, ours: u32, theirs: u32) -> u64 {
+    let g = (if controlling { ours } else { theirs }).to_u64()
+    let d = (if controlling { theirs } else { ours }).to_u64()
+    (std.num.min(g, d) << 32) + 2 * std.num.max(g, d) + (if g > d { 1 } else { 0 })
+}
+
+// ---- What arrives ---------------------------------------------------------------------------------------------------------
+
+/// Takes a STUN message that came to our socket `destination`. Answers whether it was the peer's: signed as only
+/// somebody who has read our description, or our peer's, can.
+pub fn Agent.receive(
+    mut agent: Agent,
+    packet: [u8],
+    source: std.sys.SocketAddr,
+    destination: std.sys.SocketAddr,
+    now: u64,
+) -> bool needs { awslc.Native, awslc.srtp.Native } {
+    let .Some(message) = rtc.stun.parse(packet) else { return false }
+    agent.last_now = std.num.max(agent.last_now, now)
+    match message.class {
+        .Request => agent.asked(packet, message, source, destination, now),
+        .Success => agent.answered(packet, message, source, now),
+        .Error => agent.refused(packet, message, source),
+        .Indication => false,
+    }
+}
+
+priv fn Agent.asked(
+    mut agent: Agent,
+    packet: [u8],
+    message: rtc.stun.Message,
+    source: std.sys.SocketAddr,
+    destination: std.sys.SocketAddr,
+    now: u64,
+) -> bool needs { awslc.Native, awslc.srtp.Native } {
+    // Before its description is here the peer cannot be told from somebody else, and it asks again.
+    let .Some(theirs) = agent.theirs else { return false }
+    let .Some(username) = message.username else { return false }
+    let .Some(priority) = message.priority else { return false }
+    if username != "${agent.ours.ufrag}:${theirs.ufrag}" || !rtc.stun.is_signed(packet, message, agent.our_key) { return false }
+    let local: Option<u64> = .None
+    for i in 0..agent.locals.len() {
+        if agent.locals[i].kind is .Host && agent.locals[i].address == destination { local = .Some(i) }
+    }
+    let .Some(local) = local else { return false }
+
+    // Both sides took themselves for the same one: the larger number stays (RFC 8445, 7.3.1.1).
+    let conflict: Option<u64> = match message.role {
+        .Some(.Controlling(number)) => if agent.controlling { .Some(number) } else { .None },
+        .Some(.Controlled(number)) => if agent.controlling { .None } else { .Some(number) },
+        .None => .None,
+    }
+    if conflict is .Some(number) {
+        if agent.tie_breaker >= number {
+            let bytes = rtc.stun.error(message.id, 487, "Role Conflict")
+            rtc.stun.sign(mut bytes, agent.our_key)
+            agent.outgoing.push_back(Outgoing { source: destination, destination: source, bytes: move bytes })
+            return true
+        }
+        agent.set_controlling(!agent.controlling)
+    }
+    if message.use_candidate && agent.controlling { return true }
+
+    let at = agent.find(local, source)
+    if at is .None {
+        if agent.pairs.len() >= PAIRS_MAX { return true }
+        agent.add_pair(local, source, priority)
+        agent.sort()
+        at = agent.find(local, source)
+    }
+    let .Some(k) = at else { return true }
+    agent.pairs[k].heard = .Some(now)
+    if agent.lite { agent.pairs[k].progress = .Succeeded }
+    if !agent.controlling && message.use_candidate && agent.pairs[k].nomination is .None {
+        // A full agent first has to see an answer of its own come back that way.
+        agent.pairs[k].nomination = if agent.lite { .Done } else { .Due }
+    }
+    let bytes = rtc.stun.success(message.id, source)
+    rtc.stun.sign(mut bytes, agent.our_key)
+    agent.outgoing.push_back(Outgoing { source: destination, destination: source, bytes: move bytes })
+    agent.settle(now)
+    true
+}
+
+priv fn Agent.answered(mut agent: Agent, packet: [u8], message: rtc.stun.Message, source: std.sys.SocketAddr, now: u64) -> bool
+needs { awslc.Native, awslc.srtp.Native } {
+    let .Some((k, a)) = agent.attempt(message.id) else { return false }
+    // An answer comes from where the question went (RFC 8445, 7.2.5.2.1).
+    if message.mapped is .None || agent.pairs[k].remote != source || !agent.is_theirs(packet, message) { return false }
+    if agent.pairs[k].attempts[a].answered { return true }
+    agent.pairs[k].attempts[a].answered = true
+    if agent.pairs[k].attempts[a].nominates && agent.pairs[k].nomination is .Asked { agent.pairs[k].nomination = .Done }
+    agent.pairs[k].progress = .Succeeded
+    agent.settle(now)
+    true
+}
+
+priv fn Agent.refused(mut agent: Agent, packet: [u8], message: rtc.stun.Message, source: std.sys.SocketAddr) -> bool
+needs { awslc.Native, awslc.srtp.Native } {
+    let .Some((k, a)) = agent.attempt(message.id) else { return false }
+    if agent.pairs[k].remote != source || !agent.is_theirs(packet, message) { return false }
+    // A refusal of the role we had when we asked: the peer keeps it, so ours is the other.
+    if message.error == .Some(487) && agent.pairs[k].attempts[a].controlling == agent.controlling { agent.set_controlling(!agent.controlling) }
+    true
+}
+
+priv fn Agent.is_theirs(mut agent: Agent, packet: [u8], message: rtc.stun.Message) -> bool needs { awslc.Native, awslc.srtp.Native } {
+    match agent.their_key {
+        .Some(key) => rtc.stun.is_signed(packet, message, key),
+        .None => false,
+    }
+}
+
+/// Whether the peer has proved that it is at `source`, for our socket `destination`. Nothing else is worth a look from
+/// anywhere else.
+pub fn Agent.is_peer(agent: Agent, source: std.sys.SocketAddr, destination: std.sys.SocketAddr) -> bool {
+    agent.pairs.any({ pair =>
+        pair.remote == source && agent.locals[pair.local].address == destination
+            && (pair.heard is .Some(_) || pair.progress is .Succeeded)
+    })
+}
+
+/// Whether a STUN message is for this agent, where several share a socket: a check names whom it is for, and an answer
+/// carries the number of a question. Nothing is proved by it.
+pub fn Agent.is_named(agent: Agent, message: rtc.stun.Message) -> bool {
+    match message.class {
+        .Request => (rtc.stun.local_ufrag(message) ?? "") == agent.ours.ufrag,
+        .Success | .Error => agent.attempt(message.id) is .Some(_),
+        .Indication => false,
+    }
+}
+
+priv fn Agent.find(agent: Agent, local: u64, remote: std.sys.SocketAddr) -> Option<u64> {
+    for i in 0..agent.pairs.len() {
+        if agent.pairs[i].local == local && agent.pairs[i].remote == remote { return .Some(i) }
+    }
+    .None
+}
+
+priv fn Agent.attempt(agent: Agent, id: [u8; 12]) -> Option<(u64, u64)> {
+    for i in 0..agent.pairs.len() {
+        for j in 0..agent.pairs[i].attempts.len() {
+            if agent.pairs[i].attempts[j].id == id { return .Some((i, j)) }
+        }
+    }
+    .None
+}
+
+// ---- What is decided ------------------------------------------------------------------------------------------------------
+
+/// Picks the pair to send on, and says how the agent stands.
+priv fn Agent.settle(mut agent: Agent, now: u64) {
+    // The pairs are sorted, so the first that fits is the best.
+    let best: Option<u64> = .None
+    for i in 0..agent.pairs.len() {
+        let pair: view Pair = agent.pairs[i]
+        if pair.progress is .Succeeded && (agent.controlling || !(pair.nomination is .None)) {
+            best = .Some(i)
+            break
+        }
+    }
+    if best is .Some(k) {
+        let now_selected: Option<u64> = .None
+        for pair in agent.pairs {
+            if agent.selected == .Some(pair.name) { now_selected = .Some(pair.priority) }
+        }
+        if now_selected != .Some(agent.pairs[k].priority) {
+            if agent.pairs[k].nomination is .None { agent.pairs[k].nomination = .Due }
+            agent.selected = .Some(agent.pairs[k].name)
+            agent.events.push_back(Event.Selected { local: agent.locals[agent.pairs[k].local].base, remote: agent.pairs[k].remote })
+        }
+    }
+    let connected = false
+    let possible = agent.pairs.is_empty() && agent.selected is .None
+    for pair in agent.pairs {
+        if pair.progress is .Succeeded && !(pair.nomination is .None) {
+            connected = true
+        } else if agent.is_possible(pair, now) {
+            possible = true
+        }
+    }
+    let state: State = if connected { .Connected } else if possible { .Checking } else { .Disconnected }
+    if state != agent.state {
+        agent.state = state
+        agent.events.push_back(Event.Changed(state))
+    }
+}
+
+priv fn Agent.is_possible(agent: Agent, pair: Pair, now: u64) -> bool {
+    if pair.heard is .Some(at) && now - std.num.min(at, now) < HEARD_LATELY { return true }
+    // A lite agent has nothing but the peer's checks to go by.
+    if agent.lite { return pair.heard is .None }
+    if pair.attempts.len() < TRIES || unanswered(pair) < TRIES { return true }
+    now < pair.attempts[pair.attempts.len() - 1].at + RETRY_MOST
+}
+
+/// How many of the last checks have had no answer.
+priv fn unanswered(pair: Pair) -> u64 {
+    let count: u64 = 0
+    while count < pair.attempts.len() && !pair.attempts[pair.attempts.len() - 1 - count].answered { count += 1 }
+    count
+}
+
+// ---- What is due ------------------------------------------------------------------------------------------------------------
+
+/// Does what has come due: gives up pairs, and sends one check.
+pub fn Agent.expire(mut agent: Agent, now: u64) needs { awslc.Native, awslc.srtp.Native } {
+    agent.last_now = std.num.max(agent.last_now, now)
+    let at: u64 = 0
+    while at < agent.pairs.len() {
+        if agent.is_possible(agent.pairs[at], now) { at += 1 } else { let _ = agent.pairs.try_remove(at) }
+    }
+    agent.settle(now)
+    if agent.theirs is .None { return }
+    if agent.lite {
+        // A pair that has never been checked gets as long as one that has.
+        for pair in mut agent.pairs { if pair.heard is .None { pair.heard = .Some(now) } }
+        return
+    }
+    let next: Option<u64> = .None
+    let least: u64 = 0
+    for i in 0..agent.pairs.len() {
+        let due = next_check(agent.pairs[i], now)
+        if next is .None || due < least {
+            next = .Some(i)
+            least = due
+        }
+    }
+    if next is .Some(k) && now >= least { agent.send_check(k, now) }
+}
+
+pub fn Agent.next_timeout(agent: Agent) -> Option<u64> {
+    if agent.theirs is .None { return .None }
+    if agent.lite || agent.pairs.is_empty() { return .Some(agent.last_now + IDLE) }
+    let least: u64 = agent.last_now + IDLE
+    for pair in agent.pairs { least = std.num.min(least, next_check(pair, agent.last_now)) }
+    .Some(std.num.max(least, agent.last_now + PACE))
+}
+
+priv fn next_check(pair: Pair, now: u64) -> u64 {
+    // A nomination does not wait its turn.
+    if pair.nomination is .Due { return 0 }
+    if pair.attempts.is_empty() { return now }
+    let last = pair.attempts[pair.attempts.len() - 1].at
+    let count = pair.attempts.len()
+    let missed = unanswered(pair)
+    // A pair that has just stopped answering is asked more often than one that is well.
+    if missed > 0 && now - std.num.min(now, pair.attempts[count - missed].at) > RETRY_MOST / 2 { count = missed }
+    last + std.num.min(RETRY_FIRST << (count - 1), RETRY_MOST)
+}
+
+priv fn Agent.send_check(mut agent: Agent, k: u64, now: u64) needs { awslc.Native, awslc.srtp.Native } {
+    let .Some(theirs) = agent.theirs else { return }
+    let username = "${theirs.ufrag}:${agent.ours.ufrag}"
+    let nominates = !(agent.pairs[k].nomination is .None)
+    if agent.pairs[k].nomination is .Due { agent.pairs[k].nomination = .Asked }
+    let id = rtc.stun.new_id()
+    agent.pairs[k].attempts.push(Attempt { id, at: now, answered: false, nominates, controlling: agent.controlling })
+    if agent.pairs[k].attempts.len() > TRIES { agent.pairs[k].attempts.drop_front(1) }
+    if agent.pairs[k].progress is .Waiting { agent.pairs[k].progress = .UnderWay }
+    let local: view Candidate = agent.locals[agent.pairs[k].local]
+    let asks = rtc.stun.Check {
+        username: move username
+        // What the peer should call us if the address it sees is new to it.
+        priority: priority_of(.PeerReflexive, (local.priority >> 8) & 0xffff)
+        role: if agent.controlling { .Controlling(agent.tie_breaker) } else { .Controlled(agent.tie_breaker) }
+        use_candidate: agent.controlling && nominates
+    }
+    let source = local.base
+    let .Some(key) = agent.their_key else { return }
+    let bytes = rtc.stun.check(id, asks, key)
+    agent.outgoing.push_back(Outgoing { source, destination: agent.pairs[k].remote, bytes: move bytes })
+}
+
+pub fn Agent.transmit(mut agent: Agent) -> Option<Outgoing> { agent.outgoing.pop_front() }
+
+pub fn Agent.poll(mut agent: Agent) -> Option<Event> { agent.events.pop_front() }

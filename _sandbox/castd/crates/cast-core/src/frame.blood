@@ -1,0 +1,132 @@
+/// The picture between the screen and the encoder. The capture task fills a frame, only the rows that changed, and the
+/// encode task reads it; two frames take turns and are moved, never copied. A frame is 4:2:0 or BGRX in memory, or the
+/// platform's own surface (`Native`: a D3D11 texture the screen was copied into on the GPU), which only the platform's
+/// screen and an encoder on the same device look into. Which one is the first of the encoder's `formats` the screen can
+/// fill, so a path that never leaves the GPU is a screen and an encoder that agree on `Native`, and the rest of the
+/// pipeline is the same.
+namespace cast.frame
+
+/// The kinds of frame there are.
+@derive(Copy, Eq, Show)
+pub enum Format {
+    /// 4:2:0 in memory, BT.601 limited range: what x264 and openh264 take.
+    I420
+    /// BGRX in memory, `width * 4` bytes a row.
+    Bgra
+    /// The platform's own surface.
+    Native
+}
+
+/// A picture as a full plane of brightness and two of colour at half the size each way (rounded up), all in one buffer
+/// of rows `width + ceil(width / 2)` bytes long. Row `r` holds brightness row `r`, and beside it one row of colour: U on
+/// even rows, V on odd ones. So any pair of rows is a slice of its own, which lets several tasks convert parts of one
+/// picture at once, and the colour planes are planes to an encoder like any other, with twice the row length.
+pub struct I420 {
+    pub width: u32
+    pub height: u32
+    pub data: Vec<u8>
+}
+
+/// A black picture.
+pub fn I420.new(width: u32, height: u32) -> I420 {
+    let p: I420 = I420 { width, height, data: [] }
+    let stride: u64 = p.stride()
+    let rows: u64 = p.rows()
+    p.data = Vec.filled(stride * rows, 16u8)
+    for r in 0..rows {
+        for i in r * stride + width.to_u64()..(r + 1) * stride { p.data[i] = 128 }
+    }
+    p
+}
+
+/// Bytes from one row of brightness to the next; a colour plane's rows are twice that apart.
+pub fn I420.stride(p: I420) -> u64 { p.width.to_u64() + p.chroma_width() }
+
+/// Bytes in a row of U or of V.
+pub fn I420.chroma_width(p: I420) -> u64 { (p.width.to_u64() + 1) / 2 }
+
+/// Rows in the buffer: the height, rounded up to a pair.
+pub fn I420.rows(p: I420) -> u64 { (p.height.to_u64() + 1) & ~1u64 }
+
+/// Row `r` of the brightness.
+pub fn I420.y_row(p: I420, r: u64) -> [u8] {
+    let at: u64 = r * p.stride()
+    p.data[at..at + p.width.to_u64()]
+}
+
+/// Row `r` of U (of V when `v`), which covers two rows of the picture.
+pub fn I420.chroma_row(p: I420, r: u64, v: bool) -> [u8] {
+    let line: u64 = if v { 2 * r + 1 } else { 2 * r }
+    let at: u64 = line * p.stride() + p.width.to_u64()
+    p.data[at..at + p.chroma_width()]
+}
+
+/// A picture as packed BGRX (the fourth byte unused), `width * 4` bytes a row: for an encoder that converts itself, or
+/// takes RGB.
+pub struct Bgra {
+    pub width: u32
+    pub height: u32
+    pub data: Vec<u8>
+}
+
+/// A black picture.
+pub fn Bgra.new(width: u32, height: u32) -> Bgra {
+    Bgra { width, height, data: Vec.filled(width.to_u64() * height.to_u64() * 4, 0u8) }
+}
+
+pub fn Bgra.stride(p: Bgra) -> u64 { p.width.to_u64() * 4 }
+
+/// Copies rows [y0, y1) of `src` in: BGRX from the picture's first pixel, `src_stride` bytes a row. Nothing when `src` is
+/// too short for them.
+pub fn Bgra.copy_rows(mut p: Bgra, src: [u8], src_stride: u64, y0: u64, y1: u64) {
+    let row: u64 = p.stride()
+    let end: u64 = std.num.min(y1, p.height.to_u64())
+    if end <= y0 || src.len() < src_stride * (end - 1) + row { return }
+    for y in y0..end {
+        let from: u64 = y * src_stride
+        let to: [u8] = p.data.slice_mut(y * row, (y + 1) * row)
+        let _ = to.copy_bytes(src[from..from + row])
+    }
+}
+
+/// A picture in the platform's own memory: a GPU texture, a surface of the capture's. The screen that made it and the
+/// encoder that reads it know what `handle` is; the pipeline only passes it along, and the screen frees it when it
+/// closes (`Screen.close`).
+@derive(Copy, Eq, Show)
+pub struct Native {
+    pub width: u32
+    pub height: u32
+    pub handle: u64
+}
+
+/// One of the two pictures the screen fills and the encoder reads.
+pub enum Frame {
+    I420(I420)
+    Bgra(Bgra)
+    Native(Native)
+}
+
+/// A blank frame in memory; none for `Native`, which only the screen can make.
+pub fn Frame.in_memory(format: Format, width: u32, height: u32) -> Option<Frame> {
+    match format {
+        .I420 => .Some(.I420(I420.new(width, height))),
+        .Bgra => .Some(.Bgra(Bgra.new(width, height))),
+        .Native => .None,
+    }
+}
+
+pub fn Frame.format(f: Frame) -> Format {
+    match f {
+        .I420(_) => .I420,
+        .Bgra(_) => .Bgra,
+        .Native(_) => .Native,
+    }
+}
+
+pub fn Frame.width(f: Frame) -> u32 {
+    match f {
+        .I420(p) => p.width,
+        .Bgra(p) => p.width,
+        .Native(p) => p.width,
+    }
+}

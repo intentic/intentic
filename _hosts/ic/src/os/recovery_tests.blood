@@ -1,0 +1,169 @@
+namespace ic.os.recovery
+
+const KEY: str = "fhcdcbtb-ldtfnkbl-vrtnnubh-ihgthrgl-dukcretr-lkuvnbvg-kfgtbrdb-dnhjiudn"
+
+fn kept() -> std.json.Value {
+    ic.fake.json(ic.os.crash.quoted("{'createdAt':'2026-12-07T10:00:00Z','keys':[{'volume':'/dev/nvme0n1p3','uuid':'0b7c5f0e-1d5e-4a8e-9c47-1c1f2b3a4d5e','key':'$KEY'}]}"))
+}
+
+fn menu() -> std.json.Value {
+    ic.fake.json(r#"{"user":"root","password":"abcd-efgh-ijkm-npqr-stuv-wxyz","setAt":"2026-12-07T10:00:01Z"}"#)
+}
+
+/// All a person reads, a line each.
+fn reads(answer: std.json.Value) -> str {
+    let reading = human(answer, false)
+    let out = reading.lead.clone()
+    for (name, value) in reading.fields { out.push("\n$name: $value") }
+    for note in reading.notes { out.push("\n$note") }
+    out
+}
+
+test "a kept key is shown with the boot menu password" {
+    let shown = answer(.Some(kept()), false, .Some(menu()))
+    assert shown == ic.fake.json(ic.os.crash.quoted("{'recoveryKeys':[{'volume':'/dev/nvme0n1p3','uuid':'0b7c5f0e-1d5e-4a8e-9c47-1c1f2b3a4d5e','key':'$KEY'}],'createdAt':'2026-12-07T10:00:00Z','acknowledged':false,'bootMenu':{'user':'root','password':'abcd-efgh-ijkm-npqr-stuv-wxyz'}}"))
+    let said = reads(shown)
+    assert said.contains(KEY) && said.contains("ic os recovery acknowledge")
+    assert said.contains("password abcd-efgh-ijkm-npqr-stuv-wxyz")
+}
+
+test "nothing kept says whether it was handed over" {
+    let handed = answer(.None, true, .Some(menu()))
+    assert ic.json.list(handed, "/recoveryKeys").is_empty()
+    assert ic.json.flag(handed, "/acknowledged") == .Some(true)
+    assert ic.fake.part(handed, "/createdAt").is_null()
+    assert reads(handed).contains("handed over")
+    let plain = answer(.None, false, .None)
+    assert plain == ic.fake.json(r#"{"recoveryKeys":[],"createdAt":null,"acknowledged":false,"bootMenu":null}"#)
+    assert reads(plain).contains("no saved disk recovery key")
+}
+
+/// The mark is written before the key is removed: a cut between them shows the key again, not nothing.
+test "a key left beside the mark is still shown" {
+    let both = answer(.Some(kept()), true, .None)
+    assert ic.json.flag(both, "/acknowledged") == .Some(false)
+    assert ic.json.text(both, "/recoveryKeys/0/key") == .Some(KEY)
+}
+
+test "acknowledging marks first then overwrites and deletes the key" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let paths = ic.os.Paths { root: dir.path().clone() }
+        assert !forget(paths)?
+        assert !ic.files.exists(mark_file(paths))
+        std.sys.Fs.make_dir_all(ic.files.parent(key_file(paths)).get()?)?
+        ic.fake.file(key_file(paths), "${jsonx.encode(kept())}\n")
+        ic.fake.file(menu_file(paths), "${jsonx.encode(menu())}\n")
+        // What still has the file open sees what became of its bytes.
+        let held = std.sys.Fs.open(key_file(paths), .Read)?
+        defer std.sys.Fs.close_quiet(move held)
+        assert ic.json.text(read(paths)?, "/recoveryKeys/0/key") == .Some(KEY)
+        assert forget(paths)?
+        assert !ic.files.exists(key_file(paths))
+        assert std.sys.Fs.read("/proc/self/fd/${held.borrow().raw_fd()}")?.all({ b => b == 0 })
+        assert ic.files.stat(mark_file(paths)).get()?.mode & 0o777 == 0o600
+        let after = read(paths)?
+        assert ic.json.list(after, "/recoveryKeys").is_empty()
+        assert ic.json.flag(after, "/acknowledged") == .Some(true)
+        assert ic.json.text(after, "/bootMenu/password") == .Some("abcd-efgh-ijkm-npqr-stuv-wxyz")
+        assert !forget(paths)?
+    }
+}
+
+test "a link in the keys place is neither followed nor emptied" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let paths = ic.os.Paths { root: dir.path().clone() }
+        std.sys.Fs.make_dir_all(ic.files.parent(key_file(paths)).get()?)?
+        let elsewhere = "${dir.path()}/elsewhere"
+        ic.fake.file(elsewhere, "mine")
+        std.sys.Fs.symlink(elsewhere, key_file(paths))?
+        assert (try forget(paths)).err().get()?.said.starts_with("could not open ")
+        assert ic.files.text(elsewhere) == .Some("mine")
+        assert !ic.files.exists(mark_file(paths))
+    }
+}
+
+test "a key file that is not json is an error not an absent key" {
+    provide { ic.fake.Quiet, std.sys.MemFs } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file(key_file(paths), "half a fi")
+        let said = (try read(paths)).err().get()?.said
+        assert said.contains("is not JSON") && !said.contains("half a fi")
+    }
+}
+
+test "every recovery the contract shows is the shape made here" {
+    provide { std.sys.Host } {
+        let examples = ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/recovery")
+        assert examples.len() > 0
+        for example in examples {
+            let keys = [key.clone() for key in ic.json.list(example, "/recoveryKeys")]
+            let key: Option<std.json.Value> = .None
+            if keys.len() > 0 {
+                key = .Some(ic.json.object([("createdAt", ic.json.maybe(ic.json.text(example, "/createdAt"))), ("keys", ic.json.items(keys))]))
+            }
+            let menu: Option<std.json.Value> = .None
+            if ic.json.has(example, "/bootMenu/user") { menu = .Some(ic.fake.part(example, "/bootMenu")) }
+            assert answer(key, ic.json.flag(example, "/acknowledged") == .Some(true), menu) == example
+        }
+    }
+}
+
+test "only the owner is shown it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        let paths = ic.os.Paths.here()
+        ic.fake.file(key_file(paths), jsonx.encode(kept()))
+        show(false)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(KEY)
+        acknowledge()?
+        acknowledge()?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("was handed over already; nothing is kept here.")
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "")
+        if !ic.docker.is_root() { assert (try show(true)).err().get()?.said.contains("requires root") }
+    }
+}
+
+/// A machine whose disk opens with `guard`.
+fn on_base(guard: str) needs { ic.Device, ic.os.base.Replies } {
+    let status = ic.os.base.standing([], "")
+    status.guard = guard.clone()
+    ic.os.base.scripted([(.Status, .Status(status))])
+}
+
+test "intentic oss own system hands the key to root and shows it to anyone else on its screen" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_base("chip")
+        ic.os.base.Replies.answers("\"RecoveryKey\"", base.reply_text(.RecoveryKey { key: KEY }))
+        ic.os.base.Replies.answers("\"RecoveryKey\"", base.reply_text(.Done))
+        show(false)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("Recovery key (intentic-data): $KEY")
+        // Nothing here ever forgets it, so nobody is sent to a verb that would be refused.
+        assert !std.sys.Stdio.Capture.stderr_text()?.contains("acknowledge") && !out.contains("acknowledge")
+        show(false)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("The disk's recovery key is on this machine's own screen now.")
+        assert (try acknowledge()).err().get()?.said.starts_with("This machine keeps its recovery key")
+        // It is no matter of being root on this machine: the base says who it gives the key to.
+        assert bounded.Script.lines().is_empty()
+    }
+}
+
+test "a disk that opens by itself has no key to show and an agent is told none" {
+    if !(std.os.target() is .Linux) { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_base("nothing")
+        show(true)?
+        assert ic.fake.json(std.sys.Stdio.Capture.stdout_text()?) == ic.fake.json(r#"{"recoveryKeys":[],"createdAt":null,"acknowledged":false,"bootMenu":null}"#)
+        assert ic.os.base.Replies.heard() == [("status", "\"Status\"")]
+        std.sys.Env.Test.set("INTENTIC_AGENT_COMMAND", "1")
+        assert (try show(true)).err().get()?.said == "Disk recovery is available only to the owner at the machine."
+        assert ic.os.base.Replies.heard().len() == 1
+    }
+}

@@ -1,0 +1,42 @@
+namespace relay
+
+priv const SECOND: u64 = 1_000_000_000
+
+test "the ceiling doubles to the cap, and a stable life starts it again" {
+    let backoff: Backoff = Backoff.new(SECOND, 30 * SECOND, 60 * SECOND)
+    for seconds in [2u64, 4, 8, 16, 30, 30] { assert backoff.climb(0, false) == seconds * SECOND }
+    assert backoff.climb(60 * SECOND, false) == 2 * SECOND
+    assert backoff.climb(0, false) == 4 * SECOND
+}
+
+test "a short life in which a ping was answered starts it again" {
+    let backoff: Backoff = Backoff.new(SECOND, 30 * SECOND, 60 * SECOND)
+    for _ in 0..5 { let _ = backoff.climb(45 * SECOND, false) }
+    assert backoff.climb(45 * SECOND, false) == 30 * SECOND
+    assert backoff.climb(45 * SECOND, true) == 2 * SECOND
+}
+
+test "a drawn wait falls between its bounds" {
+    assert drawn_between(60 * SECOND, 120 * SECOND, 0) == 60 * SECOND
+    assert drawn_between(60 * SECOND, 120 * SECOND, 0x8000_0000) == 90 * SECOND
+    assert drawn_between(5, 3, 0xffff_ffff) == 5
+    provide { std.sys.Host } {
+        let waits: Vec<u64> = []
+        for _ in 0..50 {
+            let wait: u64 = between(60 * SECOND, 120 * SECOND)
+            assert wait >= 60 * SECOND && wait <= 120 * SECOND
+            waits.push(wait)
+        }
+        assert waits[0] != waits[1] || waits[1] != waits[2]
+    }
+}
+
+test "a wait is never under the floor nor over the cap" {
+    provide { std.sys.Host } {
+        let backoff: Backoff = Backoff.new(SECOND, 30 * SECOND, 60 * SECOND)
+        for _ in 0..50 {
+            let wait: u64 = backoff.after(0)
+            assert wait >= SECOND && wait <= 30 * SECOND
+        }
+    }
+}

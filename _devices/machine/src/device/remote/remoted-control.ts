@@ -10,14 +10,14 @@ import { z } from "zod";
 import { baseDir } from "../../config.js";
 import { lineSplitter } from "../tools/ic-run.js";
 
-/* HOW THE AGENT FINDS AND ADOPTS A RUNNING intentic-remoted (2026-11-24; remoted's src/control.rs is the other side).
+/* HOW THE AGENT FINDS AND ADOPTS A RUNNING intentic-remoted (2026-11-24; remoted's src/control.blood is the other side).
    remoted started with `--control <endpoint>` outlives the agent: an upgrade, a watchdog kill or a crash leaves people's
    terminals and screens running, and the next agent connects to the endpoint and adopts it instead of starting another.
    The endpoint is a Unix socket beside the agent's state (owner-only, 0600) or a named pipe only this user may open;
    remoted greets every connection with `{type: "hello", protocol, accepts, build, pid}`, the agent answers
    `{type: "adopt", protocol}` with the highest protocol both speak, and from then on reads status and log lines.
    remoted holds `remoted.lock` beside its config for its life, so there is one per environment, and leaves by itself
-   once unadopted for a while (control.rs says how long). The hello and `{type: "stop"}` keep their shape in every
+   once unadopted for a while (control.blood says how long). The hello and `{type: "stop"}` keep their shape in every
    protocol, so an agent can always ask a remoted it cannot adopt to leave.
 
    REMOTED_CONTROL_PROTOCOL moves with remoted's `PROTOCOL`; the protocol it replaces stays in

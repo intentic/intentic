@@ -1,0 +1,149 @@
+/// The source finds its target.
+namespace ic.sandbox.device_move
+
+/// Where the target may be reached.
+struct Ways {
+    slug: str
+    /// The addresses it listens on.
+    connect: Vec<str>
+    /// The calling sandbox can carry the bytes, to a port this side listens on.
+    relay: bool
+}
+
+/// How long each way is given.
+@derive(Copy)
+struct Search {
+    /// A connection to an address.
+    dial: std.time.Duration = std.time.seconds(5)
+    /// The addresses alone, before the relay is asked for beside them.
+    head_start: std.time.Duration = std.time.seconds(15)
+    /// The relay to connect.
+    relay: std.time.Duration = std.time.seconds(300)
+    /// The target's answer: it waits for this side's key to reach it.
+    answer: std.time.Duration = std.time.seconds(300)
+}
+
+/// Why no way led to the target.
+@derive(Eq, Show)
+struct Unreached {
+    why: str
+    /// Nothing answered at an address, or the relay never came.
+    nobody: bool
+    /// Some way was open and nobody spoke: the target may be busy.
+    silent: bool
+}
+
+/// Greets whatever answers on any of the ways, all at once, and answers the line to the one that is the target, with its
+/// first record on it. Any number of strangers may answer beside it.
+fn reach(ways: Ways, opening: wire.Opening, keys: pq_suite.hkem.KeyPair, move_id: str, search: Search) -> Line
+    needs { Crossing } fails { Unreached }
+{
+    let crowd = try { Crowd.open(search.answer)? } catch { e => fail Unreached { why: e.said, nobody: false, silent: false } }
+    let relays: Vec<std.os.Fd> = Vec.new_linear<std.os.Fd>()
+    let reached = try reach_one(mut crowd, mut relays, ways, opening, keys, move_id, search)
+    crowd.close()
+    relays.drain_with(|move relay| std.sys.Net.close_quiet(move relay))
+    reached?
+}
+
+priv fn reach_one(
+    mut crowd: Crowd, mut relays: Vec<std.os.Fd>, ways: Ways, opening: wire.Opening, keys: pq_suite.hkem.KeyPair,
+    move_id: str, search: Search,
+) -> Line needs { Crossing } fails { Unreached } {
+    let began = std.sys.Clock.now()
+    let missed = Unreached { why: "", nobody: true, silent: false }
+    for address in ways.connect { dial(mut crowd, address, opening.hello, began + ns(search.dial)) }
+    // Until when the relay may still come: it is asked for once.
+    let relay_until: Option<u64> = if ways.relay { .None } else { .Some(0) }
+    while true {
+        let now = std.sys.Clock.now()
+        if relay_until is .None && (crowd.guests.len() == 0 || now >= began + ns(search.head_start)) {
+            relay_until = .Some(if open_relay(mut crowd, mut relays, ways.slug) { now + ns(search.relay) } else { 0 })
+        }
+        let relay_ends = relay_until ?? began + ns(search.head_start)
+        if crowd.guests.len() == 0 && now >= relay_ends {
+            if ways.relay && relays.len() > 0 && missed.why.is_empty() { missed.silent = true }
+            fail missed
+        }
+        let turn = try { crowd.turn(if now < relay_ends { relay_ends } else { now + 1_000_000_000 })? } catch {
+            e => fail Unreached { why: e.said, ..missed },
+        }
+        for lost in turn.lost { missed.note(lost, search) }
+        if turn.knocked && relays.len() > 0 {
+            missed.nobody = false
+            crowd.admit_all(relays[0], true, opening.hello)
+        }
+        let i = 0u64
+        while i < crowd.guests.len() {
+            match (try hear_answer(mut crowd, i, opening, keys, move_id, search)) {
+                .Ok(.None) => i += 1,
+                .Ok(.Some(record)) => {
+                    let via = if crowd.guests[i].relayed { "relay" } else { "direct" }
+                    let line = try { crowd.won(i, move record, ic.engine.moves.STALL, ic.engine.moves.STALL)? } catch {
+                        e => { missed.why = e.said; continue },
+                    }
+                    say(ways.slug, "connected", [("via", ic.json.str(via))])
+                    return line
+                },
+                .Err(e) => { missed.why = e.said; missed.nobody = false; crowd.drop(i) },
+            }
+        }
+    }
+    fail missed
+}
+
+/// Takes down how a way ended.
+priv fn Unreached.note(mut missed: Unreached, lost: Lost, search: Search) {
+    if lost.stage is .Dialling {
+        if lost.why.is_empty() { missed.silent = true }
+        return
+    }
+    missed.nobody = false
+    if lost.why.is_empty() { missed.silent = true }
+    let why = if lost.why.is_empty() { "nothing moved for ${ic.util.seconds(search.answer)}s" } else { lost.why.clone() }
+    missed.why = if lost.stage is .Proving {
+        "the stream from the other computer stopped before its end ($why)."
+    } else {
+        "the other computer sent no greeting ($why)."
+    }
+}
+
+/// Starts a connection to an address the target gave. It gives numbers: a name would have to be looked up first.
+priv fn dial(mut crowd: Crowd, address: str, hello: [u8], until: u64) needs { std.sys.Net, std.sys.Poll } {
+    let .Ok(to) = try std.sys.SocketAddr.parse(address) else { return }
+    let .Ok(start) = try std.sys.Net.connect_start(to) else { return }
+    match move start {
+        .Connected { fd } => crowd.join(move fd, .Dialling, false, hello, until),
+        .InProgress { fd } => crowd.join(move fd, .Dialling, false, hello, until),
+    }
+}
+
+/// Listens on this computer alone for the calling sandbox, which is told the port and carries the bytes from there.
+priv fn open_relay(mut crowd: Crowd, mut relays: Vec<std.os.Fd>, slug: str) -> bool needs { ic.ui.Screen, std.sys.Net, std.sys.Poll } {
+    let .Ok(listener) = try std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {}) else { return false }
+    let port = (try std.sys.Net.local_port(listener)).ok()
+    let heard = (try crowd.listen(listener)).is_ok()
+    relays.push(move listener)
+    let .Some(port) = port else { return false }
+    if !heard { return false }
+    say(slug, "listening", [("port", ic.json.num(port.to_u64()))])
+    true
+}
+
+/// How far a guest's answer is: its first record, once it has come. Fails for one that is not the target.
+priv fn hear_answer(
+    mut crowd: Crowd, i: u64, opening: wire.Opening, keys: pq_suite.hkem.KeyPair, move_id: str, search: Search,
+) -> Option<wire.Record> needs { Crossing } fails { ic.Fail } {
+    if crowd.guests[i].stage is .Greeting {
+        let .Some(greeted) = wire.greeted(crowd.guests[i].came, .Source, move_id)? else { return .None }
+        let session = opening.finish(keys, greeted.hello)?
+        crowd.guests[i].came.consume(greeted.used)
+        crowd.agree(i, move session, [], crowd.guests[i].until)
+        if i >= crowd.guests.len() { return .None }
+    }
+    match crowd.proof(i) {
+        .None => .None,
+        .Some(.Ok(record)) => .Some(record.clone()),
+        .Some(.Err(e)) => fail e.clone(),
+    }
+}

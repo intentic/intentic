@@ -1,0 +1,481 @@
+/// Linux's screens, whichever of three cases this computer is (looked at again every few seconds, and said in `/info` as
+/// `screen.mode`):
+///
+/// - **`x11`**: a person's X11 session (Xorg on a seat). Its display and cookie file are found from the session's own
+///   processes (`remoted.media.seat`) when remoted's environment does not name them, and every monitor RandR lists is a
+///   screen of its own (`screen-<output name>`), a crop of the X screen captured with MIT-SHM GetImage and XDamage. The
+///   person's pointer stays on their display; viewers draw it from its shape.
+/// - **`wayland`**: a Wayland session (GNOME, KDE, wlroots). Xwayland's root shows X clients only, so it is not captured; the
+///   desktop portal is the way in (`remoted.media.wayland`): its screen cast over PipeWire, its RemoteDesktop for input, the
+///   person at the computer asked once.
+/// - **`virtual`**: no display at all. A virtual desktop (`remoted.media.virtual`) is started for the first viewer and shown
+///   like the sandbox's own; `/info` names the packages it needs when they are missing.
+///
+/// `INTENTIC_REMOTED_SCREEN` decides instead of looking: `virtual`, `x11:<display>` (with `XAUTHORITY`), or `wayland` (the
+/// session bus in `DBUS_SESSION_BUS_ADDRESS`).
+namespace remoted.media.linux
+
+const HERE: str = "remoted::media::linux"
+
+/// The virtual desktop's one screen.
+pub const VIRTUAL_ID: str = "virtual"
+
+/// A wheel notch on X, in CSS pixels: what a scroll of that many picture pixels turns into one click of.
+priv const SCROLL_PX_PER_NOTCH: f64 = 120.0
+
+/// A monitor narrower or lower than this is no screen to watch.
+priv const SMALLEST: u16 = 16
+
+/// What the environment says, read once as remoted starts.
+pub struct Settings {
+    pub places: remoted.media.virtual.Places = remoted.media.virtual.Places {}
+    /// `INTENTIC_REMOTED_SCREEN`.
+    pub forced: Option<str> = .None
+    /// `DISPLAY` and `XAUTHORITY`: started from inside a session, remoted has that session's.
+    pub display: Option<str> = .None
+    pub authority: Option<str> = .None
+    pub is_wayland: bool = false
+    /// `DBUS_SESSION_BUS_ADDRESS`.
+    pub bus: Option<str> = .None
+    /// `XDG_CURRENT_DESKTOP`.
+    pub desktop: Option<str> = .None
+    pub encoders: remoted.media.probe.Wanted = remoted.media.probe.Wanted {}
+    pub capture: cast.x11.Options = cast.x11.Options {}
+    pub cores: u64 = 2
+}
+
+pub fn Settings.of_environment(cores: u64) -> Settings needs { std.sys.Env } {
+    let forced: Option<str> = std.sys.Env.var("INTENTIC_REMOTED_SCREEN")
+    Settings {
+        places: remoted.media.virtual.Places { path: std.sys.Env.var("PATH") ?? "", runtime: std.sys.Env.var("XDG_RUNTIME_DIR") },
+        forced,
+        display: std.sys.Env.var("DISPLAY"),
+        authority: std.sys.Env.var("XAUTHORITY"),
+        is_wayland: std.sys.Env.var_bytes("WAYLAND_DISPLAY") is .Some(_),
+        bus: std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS"),
+        desktop: std.sys.Env.var("XDG_CURRENT_DESKTOP"),
+        encoders: remoted.media.probe.Wanted {
+            only: std.sys.Env.var("INTENTIC_REMOTED_ENCODER") ?? "", vpp: cast.vaapi.kind_of_environment() == .VaapiVpp,
+        },
+        capture: cast.x11.Options.of_environment(),
+        cores,
+    }
+}
+
+/// Where the desktop portal's restore token is kept: in the state folder of the user remoted runs as, who is the session's.
+pub fn token_file() -> Option<str> needs { std.sys.Env, std.sys.Fs, remoted.media.desk.Native } {
+    let named: str = std.sys.Env.var("XDG_STATE_HOME") ?? ""
+    if !named.is_empty() { return .Some(remoted.media.wayland.portal.token_file(named)) }
+    let home: str = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { home = remoted.media.seat.home_of(remoted.media.desk.own_uid())? }
+    .Some(remoted.media.wayland.portal.token_file("$home/.local/state"))
+}
+
+/// Which case this computer is.
+enum Mode {
+    X11 { display: cast.x11.Display, desktop: Option<str> }
+    /// `bus` is the session bus's address, which the desktop portal is on.
+    Wayland { desktop: Option<str>, bus: str }
+    Virtual(std.Result<remoted.media.virtual.Plan, remoted.media.virtual.Missing>)
+}
+
+/// What the looks, the director and the screens share.
+struct State {
+    /// As the last look found it.
+    mode: Option<Mode> = .None
+    /// A Wayland session's screen can be read.
+    has_pipewire: bool = false
+    /// A virtual desktop is being started: this computer has no other screen meanwhile.
+    is_starting: bool = false
+    is_leaving: bool = false
+}
+
+/// What Linux's screens take of the computer and of remoted.
+pub bundle System = {
+    remoted.media.virtual.System, remoted.media.Pipeline, std.sys.Process,
+}
+
+pub layer Linux(settings: Settings): remoted.media.Platform needs { System, remoted.media.wayland.Desktop } {
+    let state: std.sync.Mutex<State> = std.sync.Mutex.new<State>(State {})
+    // None or one.
+    let desks: std.sync.Mutex<Vec<remoted.media.virtual.Desktop>> = no_desks()
+    defer end_desks(move desks)
+
+    fn look() -> remoted.media.Seen {
+        let (is_dead, held): (bool, Option<cast.x11.Display>) = desks.with({ mut all =>
+            if all.is_empty_linear() { (false, .None) } else { (!all[0].is_alive(), .Some(all[0].display.clone())) }
+        })
+        let is_starting: bool = state.with({ mut s => s.is_starting })
+        let is_running: bool = held is .Some(_) && !is_dead
+        // A virtual desktop stays the screen while it runs, even if someone logs in at the computer meanwhile.
+        let mode: Mode = if is_running || is_starting {
+            .Virtual(remoted.media.virtual.plan(settings.places))
+        } else {
+            find_mode(settings, if held is .Some(display) { [display.name.clone()] } else { [] })
+        }
+        let running: Option<cast.x11.Display> = if is_running { held.clone() } else { .None }
+        let seen: remoted.media.Seen = seen_as(mode, running)
+        state.with({ mut s =>
+            s.mode = .Some(mode.clone())
+            s.has_pipewire = !seen.monitors.is_empty()
+        })
+        remoted.media.Seen { is_untidy: is_dead, ..seen }
+    }
+
+    fn encoders() -> remoted.media.Picked { remoted.media.probe.pick(settings.encoders, { name => remoted.media.probe.in_child(name) }) }
+
+    fn ready(monitor: str) fails { remoted.media.Unshown } {
+        let plan: remoted.media.virtual.Plan = match state.with({ mut s => s.mode.clone() }) {
+            .Some(.Virtual(.Ok(plan))) => plan,
+            .Some(.Virtual(.Err(missing))) => fail .Because { why: missing.words },
+            _ => return,
+        }
+        if monitor != VIRTUAL_ID { fail .Because { why: "no screen $monitor on this computer's virtual desktop" } }
+        if desks.with({ mut all => !all.is_empty_linear() && all[0].is_alive() }) { return }
+        clear(desks)
+        state.with({ mut s => s.is_starting = true })
+        let started: std.Result<remoted.media.virtual.Desktop, str> =
+            remoted.media.virtual.start(plan, settings.places, || state.with({ mut s => s.is_leaving }))
+        let refused: Option<str> = match move started {
+            .Ok(desk) => {
+                keep(desks, move desk)
+                .None
+            },
+            .Err(why) => .Some(why),
+        }
+        state.with({ mut s => s.is_starting = false })
+        if refused is .Some(why) { fail .Because { why } }
+    }
+
+    fn show(stage: remoted.media.Stage) fails { remoted.media.Unshown } {
+        defer remoted.media.desk.give_back()
+        match state.with({ mut s => s.mode.clone() }) {
+            .Some(.X11 { display, .. }) => {
+                let scratch: str = scratch_file(settings, display, stage.monitor)
+                // The person's pointer stays drawn on their display; GetImage leaves it out of the picture, and a capture that
+                // reads an Xvfb's framebuffer in place hides it there itself.
+                show_x11(stage, display, settings.capture, scratch, .Some(stage.monitor.clone()), Vec.new_linear<remoted.media.virtual.Randr>())?
+            },
+            .Some(.Virtual(_)) => {
+                let (display, randr): (Option<cast.x11.Display>, Vec<remoted.media.virtual.Randr>) = desks.with({ mut all =>
+                    let shared: Vec<remoted.media.virtual.Randr> = Vec.new_linear<remoted.media.virtual.Randr>()
+                    if all.is_empty_linear() {
+                        (.None, move shared)
+                    } else {
+                        shared.push_linear(all[0].randr.share())
+                        (.Some(all[0].display.clone()), move shared)
+                    }
+                })
+                let on: cast.x11.Display = display ?? cast.x11.Display { name: "", authority: .None }
+                show_x11(stage, on, settings.capture, scratch_file(settings, on, stage.monitor), .None, move randr)?
+            },
+            .Some(.Wayland { bus, .. }) => {
+                if stage.monitor != remoted.media.wayland.SCREEN_ID {
+                    fail .Because { why: "no screen ${stage.monitor} on this computer's Wayland session" }
+                }
+                remoted.media.wayland.Desktop.show(stage, bus)?
+            },
+            .None => fail .Because { why: "this computer was not looked at yet" },
+        }
+    }
+
+    fn keep() { remoted.media.wayland.Desktop.keep() }
+
+    fn now() -> Vec<(str, std.json.Value)> {
+        if state.with({ mut s => s.has_pipewire && s.mode is .Some(.Wayland { .. }) }) { consent() } else { [] }
+    }
+
+    fn tidy() {
+        if desks.with({ mut all => !all.is_empty_linear() && !all[0].is_alive() }) {
+            remoted.log.info(HERE, "the virtual desktop ended (its session exited)")
+            clear(desks)
+        }
+    }
+
+    fn leave() {
+        state.with({ mut s => s.is_leaving = true })
+        remoted.media.wayland.Desktop.leave()
+    }
+
+    fn end() { clear(desks) }
+
+    fn cores() -> u64 { settings.cores }
+
+    fn types_key(key: str, code: Option<str>) -> bool {
+        if state.with({ mut s => s.mode is .Some(.Wayland { .. }) }) { return remoted.media.wayland.input.types_key(key, code) }
+        !cast.x11.keys.key_keysyms(key, code).is_empty()
+    }
+}
+
+priv fn no_desks() -> std.sync.Mutex<Vec<remoted.media.virtual.Desktop>> {
+    std.sync.Mutex.new<Vec<remoted.media.virtual.Desktop>>(Vec.new_linear<remoted.media.virtual.Desktop>())
+}
+
+priv fn end_desks(move desks: std.sync.Mutex<Vec<remoted.media.virtual.Desktop>>) needs { System } {
+    Vec.drain_with(std.sync.Mutex.into_inner(move desks)) { move desk => desk.end() }
+}
+
+/// Ends the virtual desktop, if there is one.
+priv fn clear(desks: std.sync.Mutex<Vec<remoted.media.virtual.Desktop>>) needs { System } {
+    let all: Vec<remoted.media.virtual.Desktop> =
+        desks.with({ mut held => std.mem.replace(mut held, Vec.new_linear<remoted.media.virtual.Desktop>()) })
+    Vec.drain_with(move all) { move desk => desk.end() }
+}
+
+priv fn keep(desks: std.sync.Mutex<Vec<remoted.media.virtual.Desktop>>, move desk: remoted.media.virtual.Desktop) needs { System } {
+    let one: Vec<remoted.media.virtual.Desktop> = Vec.new_linear<remoted.media.virtual.Desktop>()
+    one.push_linear(move desk)
+    let none: Vec<remoted.media.virtual.Desktop> = desks.with({ mut held => std.mem.replace(mut held, std.mem.replace(mut one, Vec.new_linear<remoted.media.virtual.Desktop>())) })
+    Vec.drain_with(move none) { move desk => desk.end() }
+    Vec.drain_with(move one) { move desk => desk.end() }
+}
+
+/// Where the keycodes borrowed for a screen's viewers are noted, in case remoted does not get to give them back.
+priv fn scratch_file(settings: Settings, display: cast.x11.Display, monitor: str) -> str {
+    let name: str = std.text.replace(std.text.replace(display.name, ":", "_"), "/", "_")
+    "${settings.places.runtime ?? "/tmp"}/castd-keymap$name-remoted-$monitor"
+}
+
+// Looking.
+
+fn find_mode(settings: Settings, skip: Vec<str>) -> Mode needs { System } {
+    let virtual: Mode = .Virtual(remoted.media.virtual.plan(settings.places))
+    if settings.forced is .Some(forced) {
+        if forced == "virtual" { return virtual }
+        if forced == "wayland" { return .Wayland { desktop: settings.desktop.clone(), bus: own_bus(settings) } }
+        if forced.starts_with("x11:") {
+            return .X11 { display: cast.x11.Display { name: forced[4..].clone(), authority: settings.authority.clone() }, desktop: .None }
+        }
+        remoted.log.warn(HERE, "INTENTIC_REMOTED_SCREEN=$forced: expected `virtual`, `x11:<display>` or `wayland`; looking instead")
+    }
+    // remoted's own environment first.
+    if settings.is_wayland { return .Wayland { desktop: settings.desktop.clone(), bus: own_bus(settings) } }
+    if settings.display is .Some(name) {
+        let display: cast.x11.Display = cast.x11.Display { name: name.clone(), authority: settings.authority.clone() }
+        if !skip.contains(name) && connects(display) { return .X11 { display, desktop: settings.desktop.clone() } }
+    }
+    let .Some(found) = remoted.media.seat.find(skip) else { return virtual }
+    if found.is_wayland() {
+        return .Wayland {
+            desktop: found.desktop.clone(), bus: remoted.media.wayland.portal.bus_address(found.bus, found.runtime_dir, found.uid),
+        }
+    }
+    if found.display is .Some(name) {
+        let display: cast.x11.Display = cast.x11.Display { name: name.clone(), authority: found.authority.clone() }
+        if connects(display) { return .X11 { display, desktop: found.desktop.clone() } }
+    }
+    virtual
+}
+
+/// remoted's own session bus, for one started from inside a session.
+priv fn own_bus(settings: Settings) -> str needs { System } {
+    remoted.media.wayland.portal.bus_address(settings.bus, settings.places.runtime, remoted.media.desk.own_uid())
+}
+
+/// Whether the display takes a connection with its cookie.
+priv fn connects(display: cast.x11.Display) -> bool needs { System } {
+    let tried: std.Result<cast.x11.Connection, cast.x11.wire.Error> = try cast.x11.connect(display)
+    match move tried {
+        .Ok(c) => {
+            c.close()
+            true
+        },
+        .Err(_) => false,
+    }
+}
+
+/// What a case has to show, and says of itself. `running` is the virtual desktop's display, while there is one.
+priv fn seen_as(mode: Mode, running: Option<cast.x11.Display>) -> remoted.media.Seen needs { System, remoted.media.wayland.Desktop } {
+    match mode {
+        .X11 { display, desktop } => {
+            let read: std.Result<(cast.geometry.Size, Vec<cast.x11.Monitor>), cast.x11.wire.Error> = try cast.x11.monitors(display)
+            let monitors: Vec<remoted.media.Monitor> = match read {
+                .Ok((size, all)) => listed(size, all),
+                .Err(e) => {
+                    remoted.log.warn(HERE, "the monitors of ${display.name} cannot be read: ${e.words()}")
+                    []
+                },
+            }
+            remoted.media.Seen { monitors, how: [("mode", .Str("x11")), ("display", .Str(display.name.clone())), ("desktop", jsonx.to_value(desktop))] }
+        },
+        .Wayland { desktop, .. } => {
+            let how: Vec<(str, std.json.Value)> = [("mode", .Str("wayland")), ("desktop", jsonx.to_value(desktop))]
+            match remoted.media.wayland.Desktop.look() {
+                .Ok(version) => {
+                    how.push(("pipewire", .Str(version.clone())))
+                    for one in consent() { how.push(one.clone()) }
+                    let size: cast.geometry.Size = remoted.media.wayland.Desktop.size()
+                    let id: str = remoted.media.wayland.SCREEN_ID
+                    remoted.media.Seen { monitors: [remoted.media.Monitor { id, name: "Screen", width: size.w, height: size.h }], how }
+                },
+                .Err(why) => {
+                    how.push(("missing", jsonx.to_value<Vec<str>>(["pipewire"])))
+                    how.push(("reason", .Str("this computer's session is Wayland, whose screen comes through PipeWire: $why")))
+                    remoted.media.Seen { how }
+                },
+            }
+        },
+        .Virtual(.Err(missing)) => remoted.media.Seen {
+            how: [("mode", .Str("virtual")), ("missing", jsonx.to_value(missing.packages)), ("reason", .Str(missing.words.clone()))],
+        },
+        .Virtual(.Ok(plan)) => {
+            let size: cast.geometry.Size = remoted.media.virtual.FIRST
+            if running is .Some(display) && (try cast.x11.monitors(display)).ok() is .Some((now, _)) { size = now }
+            let name: Option<str> = if running is .Some(display) { .Some(display.name.clone()) } else { .None }
+            remoted.media.Seen {
+                monitors: [remoted.media.Monitor { id: VIRTUAL_ID, name: "Virtual desktop (${plan.session})", width: size.w, height: size.h }],
+                how: [
+                    ("mode", .Str("virtual")), ("session", .Str(plan.session.clone())), ("server", .Str(plan.server.name())),
+                    ("running", jsonx.to_value(name)),
+                ],
+            }
+        },
+    }
+}
+
+/// What the person at a Wayland session has said about sharing it.
+priv fn consent() -> Vec<(str, std.json.Value)> needs { remoted.media.wayland.Desktop } {
+    let (consent, reason): (str, Option<str>) = remoted.media.wayland.Desktop.consent()
+    [("consent", .Str(consent)), ("reason", jsonx.to_value(reason))]
+}
+
+/// A display's monitors as screens: the whole screen as one where RandR lists none.
+fn listed(size: cast.geometry.Size, all: Vec<cast.x11.Monitor>) -> Vec<remoted.media.Monitor> {
+    let out: Vec<remoted.media.Monitor> = []
+    for i in 0..all.len() {
+        let m: view cast.x11.Monitor = all[i]
+        let id: str = remoted.media.monitor_id(m.name, i)
+        if m.width < SMALLEST || m.height < SMALLEST || out.any({ o => o.id == id }) { continue }
+        out.push(remoted.media.Monitor {
+            id, name: m.name.clone(), x: m.x.to_i32(), y: m.y.to_i32(), width: m.width.to_u32(), height: m.height.to_u32(), primary: m.primary,
+        })
+    }
+    if out.is_empty() { out.push(remoted.media.Monitor { id: "0", name: "Screen", width: size.w, height: size.h }) }
+    if !out.any({ m => m.primary }) { out[0].primary = true }
+    out
+}
+
+// Showing.
+
+/// Shows an X display on the stage: the monitor `monitor` of it, or all of it, resized through `randr` when that is there. The
+/// pointer is hidden on a virtual desktop's own display, whose picture has it drawn in.
+priv fn show_x11(
+    stage: remoted.media.Stage, display: cast.x11.Display, options: cast.x11.Options, scratch: str, monitor: Option<str>,
+    move randr: Vec<remoted.media.virtual.Randr>,
+) needs { System } fails { remoted.media.Unshown } {
+    let clipboard: cast.x11.Clipboard = cast.x11.Clipboard.new()
+    let desktops: std.sync.Channel<cast.x11.Desktop> = std.sync.Channel.unbounded<cast.x11.Desktop>()
+    let desktop: std.Result<cast.x11.Desktop, cast.x11.wire.Error> = try cast.x11.Desktop.open(display, clipboard, monitor is .None)
+    match move desktop {
+        .Ok(d) => {
+            let sent: std.Result<(), std.sync.SendError<cast.x11.Desktop>> = desktops.send(move d)
+            if move sent is .Err(refused) {
+                match move refused {
+                    .Full { item } => item.close(),
+                    .Closed { item } => item.close(),
+                }
+            }
+        },
+        .Err(e) => remoted.log.warn(HERE, "${display.name}: no cursor or clipboard: ${e.words()}"),
+    }
+    let opened: std.Result<cast.x11.Injector, cast.x11.wire.Error> = try cast.x11.Injector.open(display, scratch)
+    let injector: Option<cast.x11.Injector> = match move opened {
+        .Ok(i) => .Some(move i),
+        .Err(e) => {
+            remoted.log.warn(HERE, "${display.name}: no input: ${e.words()}")
+            .None
+        },
+    }
+    let ended: std.Result<(), remoted.media.Unshown> = provide { cast.convert.Convert.Portable } {
+        provide { cast.x11.Screen(display, options, .None) } {
+            provide { Part(display, monitor, move randr) } { with_input(stage, move injector, desktops, clipboard) }
+        }
+    }
+    desktops.close_drain({ move d => d.close() })
+    clipboard.release()
+    ended?
+}
+
+priv fn with_input(
+    stage: remoted.media.Stage, move injector: Option<cast.x11.Injector>, desktops: std.sync.Channel<cast.x11.Desktop>, clipboard: cast.x11.Clipboard,
+) -> std.Result<(), remoted.media.Unshown> needs { System, cast.capture.Screen } {
+    provide { cast.x11.Input(move injector, stage.scene.hub, clipboard, SCROLL_PX_PER_NOTCH) } { with_desktop(stage, desktops, clipboard) }
+}
+
+/// The picture and the input, and beside them the display's cursor and clipboard.
+priv fn with_desktop(stage: remoted.media.Stage, desktops: std.sync.Channel<cast.x11.Desktop>, clipboard: cast.x11.Clipboard) -> std.Result<(), remoted.media.Unshown>
+    needs { System, cast.capture.Screen, cast.input.InputSink } {
+    scope {
+        let beside = fork { mind(desktops, stage.scene.hub, clipboard) }
+        let shown: std.Result<(), remoted.media.Unshown> = try stage.play()
+        // It ends by itself once the hub is stopped.
+        beside.join_ok()
+        shown
+    }
+}
+
+priv fn mind(desktops: std.sync.Channel<cast.x11.Desktop>, hub: cast.hub.Hub, clipboard: cast.x11.Clipboard) needs { System } {
+    let next: std.Result<cast.x11.Desktop, std.sync.TryRecvError> = desktops.try_recv()
+    let .Ok(d) = move next else { return }
+    d.run(hub, clipboard)
+    d.close()
+}
+
+/// The part of the X screen a stage shows, over the capture of all of it. One monitor of several is looked up again each time
+/// the screen opens, so one the person moved or resized is followed and one unplugged ends the screen. A virtual desktop is
+/// resized through its own RandR client, which outlives the capture.
+layer Part(display: cast.x11.Display, monitor: Option<str>, move randr: Vec<remoted.media.virtual.Randr>): cast.capture.Screen
+    needs { cast.capture.Screen, System } {
+    // None or one.
+    let resizing: std.sync.Mutex<Vec<remoted.media.virtual.Randr>> = kept(move randr)
+    defer let_go(move resizing)
+
+    fn open(crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> cast.capture.Opened fails { cast.capture.ScreenError } {
+        let part: Option<cast.geometry.Rect> = if monitor is .Some(id) { part_of(display, id)? } else { crop }
+        cast.capture.Screen.open(part, news)?
+    }
+    fn pump(mut damage: cast.capture.Damage) -> cast.capture.Pumped fails { cast.capture.ScreenError } { cast.capture.Screen.pump(mut damage)? }
+    fn grab(band: cast.geometry.Band) fails { cast.capture.ScreenError } { cast.capture.Screen.grab(band)? }
+    fn new_frame(format: cast.frame.Format) -> cast.frame.Frame fails { cast.capture.ScreenError } { cast.capture.Screen.new_frame(format)? }
+    fn fill(mut frame: cast.frame.Frame, band: cast.geometry.Band, threads: u64) fails { cast.capture.ScreenError } {
+        cast.capture.Screen.fill(mut frame, band, threads)?
+    }
+    fn copy(rect: cast.geometry.Rect) -> Vec<u8> fails { cast.capture.ScreenError } { cast.capture.Screen.copy(rect)? }
+    fn snapshot(mut damage: cast.capture.Damage) -> Vec<u8> fails { cast.capture.ScreenError } { cast.capture.Screen.snapshot(mut damage)? }
+    fn close() { cast.capture.Screen.close() }
+    fn limits() -> Option<cast.geometry.ResizeLimits> {
+        resizing.with({ mut all => if all.is_empty_linear() { .None } else { .Some(all[0].limits()) } })
+    }
+    fn resize(size: cast.geometry.Size) fails { cast.capture.ScreenError } {
+        let refused: Option<str> = resizing.with({ mut all =>
+            if all.is_empty_linear() { return .Some("this screen is somebody's own monitor") }
+            let done: std.Result<(), cast.x11.wire.Error> = try all[0].resize(size)
+            if done is .Err(e) { .Some(e.words()) } else { .None }
+        })
+        if refused is .Some(why) { fail .Broken { why } }
+        std.Log.info("screen resized to ${size.w}x${size.h}")
+    }
+}
+
+priv fn kept(move randr: Vec<remoted.media.virtual.Randr>) -> std.sync.Mutex<Vec<remoted.media.virtual.Randr>> {
+    std.sync.Mutex.new<Vec<remoted.media.virtual.Randr>>(move randr)
+}
+
+priv fn let_go(move randr: std.sync.Mutex<Vec<remoted.media.virtual.Randr>>) needs { System } {
+    Vec.drain_with(std.sync.Mutex.into_inner(move randr)) { move one => one.release() }
+}
+
+/// Where the monitor `id` is on the X screen. None when it is all of it.
+priv fn part_of(display: cast.x11.Display, id: str) -> Option<cast.geometry.Rect> needs { System } fails { cast.capture.ScreenError } {
+    let read: std.Result<(cast.geometry.Size, Vec<cast.x11.Monitor>), cast.x11.wire.Error> = try cast.x11.monitors(display)
+    let (size, all): (cast.geometry.Size, Vec<cast.x11.Monitor>) = match read {
+        .Ok(both) => both.clone(),
+        .Err(e) => fail .Broken { why: e.words() },
+    }
+    for m in listed(size, all) {
+        if m.id != id { continue }
+        if m.x == 0 && m.y == 0 && m.width == size.w && m.height == size.h { return .None }
+        return .Some(cast.geometry.Rect { x: std.num.max(m.x, 0).to_u32(), y: std.num.max(m.y, 0).to_u32(), w: m.width, h: m.height })
+    }
+    fail .Broken { why: "monitor $id is no longer connected" }
+}

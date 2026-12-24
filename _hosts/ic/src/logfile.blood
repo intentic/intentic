@@ -1,0 +1,199 @@
+/// Every connect and recreate leaves a log on this machine: otherwise a failed setup is only ever seen on the terminal
+/// it scrolled past.
+///
+/// Each line ic writes itself (a section, a step, the verdict) starts with its moment in UTC, so an agent reading the
+/// log next to the sandbox's own can line the two up; output copied in as it streams (a docker build or pull) is left
+/// as docker wrote it. And one file stops growing at [[CAP]]: a build that prints for an hour must not leave a log
+/// nobody can open. What streams in past it is left out, except its last [[TAIL]] bytes, which are written when ic
+/// speaks again or the log closes: the end of a failed build is where its error is.
+namespace ic.logfile
+
+/// How large one log grows from streamed output before the middle of what follows is left out.
+const CAP: u64 = 8 * 1024 * 1024
+
+/// How much of the output left out is kept: its end.
+const TAIL: u64 = 256 * 1024
+
+pub fn log_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty("INTENTIC_LOG_DIR")
+        ?? ic.files.join(ic.files.join(home_dir(), ".intentic"), "logs")
+}
+
+/// ~/.intentic, the per-user state directory (channel records, logs), which INTENTIC_HOME moves.
+pub fn intentic_home() -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty("INTENTIC_HOME") ?? ic.files.join(home_dir(), ".intentic")
+}
+
+pub fn home_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }) ?? ""
+}
+
+/// Renders a command line for logs without copying credentials from docker's env arguments into the log, so every path
+/// that records a command shares the same policy.
+pub fn command_for_log(program: str, args: [str]) -> str {
+    let words: Vec<str> = [program.clone()]
+    let env_value_follows = false
+    for arg in args {
+        if env_value_follows {
+            words.push(redact_env_assignment(arg))
+            env_value_follows = false
+        } else if arg == "-e" || arg == "--env" {
+            words.push(arg.clone())
+            env_value_follows = true
+        } else if arg.starts_with("--env=") {
+            words.push("--env=${redact_env_assignment(arg[6..].clone())}")
+        } else if arg.starts_with("-e") && arg.contains("=") {
+            words.push("-e${redact_env_assignment(arg[2..].clone())}")
+        } else {
+            words.push(arg.clone())
+        }
+    }
+    std.text.join(words, " ")
+}
+
+priv fn redact_env_assignment(value: str) -> str {
+    let .Ok(pair) = try value.split_once("=") else { return value.clone() }
+    if sensitive_env_name(pair.before) { "${pair.before}=…redacted…" } else { value.clone() }
+}
+
+pub fn sensitive_env_name(name: str) -> bool {
+    let upper = name.ascii_upper_str()
+    if upper == "OWNER_EMAIL" || upper == "SANDBOX_GRANT" { return true }
+    ["_TOKEN", "_SECRET", "_PASSWORD", "_KEY"].any({ suffix => upper.ends_with(suffix) })
+}
+
+/// An open log. Whoever opens one closes it (`defer log.close()`), which is when the held-back end of a long output
+/// reaches it. A task beside the flow writes to the same file with a log of its own, from [[Log.append]].
+pub linear struct Log {
+    path: str
+    priv sink: std.sync.Mutex<Sink>
+}
+
+/// The file, and what has gone into it: how much, and the output held back past [[CAP]].
+linear struct Sink {
+    file: std.os.Fd
+    written: u64 = 0
+    /// Bytes streamed in past CAP since ic last spoke, the end of which is held in `tail`.
+    skipped: u64 = 0
+    tail: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// Opens `<log dir>/<prefix>-<timestamp>.log`, pruning that prefix to the newest 10 first.
+pub fn Log.create(prefix: str) -> Log needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    Log.create_named(prefix, prefix)?
+}
+
+/// The same, with a longer filename prefix pruned under a shared family: recreate logs are named `recreate-<mode>-…`
+/// but all count against one `recreate-` retention.
+pub fn Log.create_named(family: str, prefix: str) -> Log
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let dir = log_dir()
+    try { std.sys.Fs.make_dir_all(dir)? } catch {
+        e => fail ic.Fail { said: "could not create log dir $dir: ${bounded.words(e.kind)}" },
+    }
+    prune(dir, family)
+    // A name outside its family (`move-…` under `engine`, `restore-…` under `backup`) is pruned under its own name too,
+    // or the family's count never reaches it and those logs pile up for ever.
+    if prefix != family && !prefix.starts_with("$family-") { prune(dir, prefix) }
+    let path = ic.files.join(dir, "$prefix-${ic.util.timestamp()}.log")
+    try { ic.files.write(path, "")? } catch {
+        e => fail ic.Fail { said: "could not create $path: ${bounded.words(e.kind)}" },
+    }
+    Log.append(path)?
+}
+
+/// An earlier run's log, opened to add to its end: a move found interrupted says so in the log of the move itself.
+pub fn Log.append(path: str) -> Log needs { std.sys.Fs } fails { ic.Fail } {
+    if !ic.files.exists(path) { fail ic.Fail { said: "could not open $path: ${bounded.words(.NotFound)}" } }
+    let file = try { std.sys.Fs.open(path, .Append)? } catch {
+        e => fail ic.Fail { said: "could not open $path: ${bounded.words(e.kind)}" },
+    }
+    Log { path: path.clone(), sink: std.sync.Mutex.new<Sink>(Sink { file }) }
+}
+
+/// One line of ic's own, with its moment in front.
+pub fn Log.line(log: Log, text: str) needs { std.sys.Clock, std.sys.Fs } {
+    let at = ic.util.now_ms()
+    log.sink.with { mut s => s.line(text, at) }
+}
+
+/// A `== title ==` section header, the shape the shell logs used: greppable seams between phases.
+pub fn Log.section(log: Log, title: str) needs { std.sys.Clock, std.sys.Fs } { log.line("== $title ==") }
+
+/// Output copied in as it was printed (a docker build or pull, a container's logs): as it came, up to [[CAP]].
+pub fn Log.write(log: Log, bytes: [u8]) needs { std.sys.Fs } { log.sink.with { mut s => s.stream(bytes) } }
+
+pub fn Log.close(move log: Log) needs { std.sys.Fs } {
+    let Log { sink, .. } = move log
+    let s = std.sync.Mutex.into_inner<Sink>(move sink)
+    s.flush_tail()
+    let Sink { file, .. } = move s
+    std.sys.Fs.close_quiet(move file)
+}
+
+fn Sink.put(mut s: Sink, bytes: [u8]) needs { std.sys.Fs } {
+    if (try std.sys.Fs.write_all(s.file, bytes)).is_ok() { s.written += bytes.len() }
+}
+
+/// Streamed output: written while the file is under CAP, held back (its end only) past it.
+fn Sink.stream(mut s: Sink, bytes: [u8]) needs { std.sys.Fs } {
+    if s.skipped == 0 && s.written + bytes.len() <= CAP {
+        s.put(bytes)
+        return
+    }
+    s.skipped += bytes.len()
+    s.tail.push_bytes(bytes)
+    if s.tail.len() <= TAIL { return }
+    let start = s.tail.len() - TAIL
+    // From the next line on when one starts soon, so the kept end does not open mid-line.
+    for at in start..std.num.min<u64>(start + 4096, s.tail.len()) {
+        if s.tail.byte(at) == '\n' {
+            start = at + 1
+            break
+        }
+    }
+    let kept = std.bytes.Bytes.new()
+    kept.push_bytes(s.tail.view_range(start, s.tail.len()))
+    s.tail = kept
+}
+
+/// What was held back: how much was left out, then the end of it.
+fn Sink.flush_tail(mut s: Sink) needs { std.sys.Fs } {
+    if s.skipped == 0 { return }
+    let tail = std.mem.replace(mut s.tail, std.bytes.Bytes.new())
+    let left_out = s.skipped - tail.len()
+    s.skipped = 0
+    s.put(
+        "[ic: $left_out bytes of output left out here to keep this log under ${CAP / 1024 / 1024} MiB; the last ${tail.len()} bytes follow]\n",
+    )
+    s.put(tail.view_of())
+    if tail.len() == 0 || tail.byte(tail.len() - 1) != '\n' { s.put("\n") }
+}
+
+/// A line ic writes itself, always kept, after whatever output it follows.
+fn Sink.line(mut s: Sink, text: str, at: u64) needs { std.sys.Fs } {
+    s.flush_tail()
+    s.put("${ic.util.iso_utc(at)} $text\n")
+}
+
+/// One line onto a long-lived log (a relay that serves for days), with its moment in front: the file is moved to
+/// `<name>.1` once it passes `max` bytes, so two files at most are kept. Best-effort, like every log here.
+pub fn append_rotating(path: str, line: str, max: u64) needs { std.sys.Clock, std.sys.Fs } {
+    if ic.files.stat(path) is .Some(found) {
+        if found.len > max { let _ = (try std.sys.Fs.rename(path, "$path.1")).is_ok() }
+    }
+    if ic.files.parent(path) is .Some(dir) { let _ = (try std.sys.Fs.make_dir_all(dir)).is_ok() }
+    let _ = (try ic.files.append(path, "${ic.util.iso_utc(ic.util.now_ms())} $line\n")).is_ok()
+}
+
+/// Keeps the newest 9 `<prefix>-*.log` (by name, which the timestamp in it sorts) and deletes the rest, so the one
+/// about to be created makes ten. Best-effort.
+fn prune(dir: str, prefix: str) needs { std.sys.Fs } {
+    let logs: Vec<str> = []
+    for entry in ic.files.list(dir) {
+        if entry.name.starts_with("$prefix-") && entry.name.ends_with(".log") { logs.push(entry.name.clone()) }
+    }
+    logs.sort()
+    for i in 0..logs.len().saturating_sub(9) { let _ = (try std.sys.Fs.remove(ic.files.join(dir, logs[i]))).is_ok() }
+}

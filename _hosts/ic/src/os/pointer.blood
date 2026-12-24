@@ -1,0 +1,209 @@
+/// `ic os pointer`: HOW THE TOUCHPAD AND THE MOUSE MOVE THE POINTER. libinput drives both, and the screen's sway sets it
+/// through `input type:touchpad` and `input type:pointer` (a mouse, a trackball, a pointing stick). What is chosen here
+/// is written to /etc/intentic/sway.d/45-pointer.conf, so it holds at the next start, and applied to the running session
+/// through the same lines. `status` reads the devices plugged in now, as sway reports them, so what a person never chose
+/// reads as what the device does, and a machine with no touchpad has nothing to show for one. Desktop edition only
+/// ([[ic.os.sway]]).
+///
+/// libinput's speed runs from -1 to 1 around the device's own; here it is -100 to 100.
+namespace ic.os.pointer
+
+/// The file the choices are kept in.
+fn config_path(paths: ic.os.Paths) -> str { ic.files.join(ic.os.sway.settings_dir(paths), "45-pointer.conf") }
+
+/// The type sway knows a device by (`type:touchpad`, `type:pointer`).
+priv fn sway_type(device: ic.commands.PointerDevice) -> str {
+    match device { .Touchpad => "touchpad", .Mouse => "pointer" }
+}
+
+priv fn called(device: ic.commands.PointerDevice) -> str {
+    match device { .Touchpad => "touchpad", .Mouse => "mouse" }
+}
+
+/// What a person chose for one device: only what was chosen, the rest left as the device has it.
+@derive(Copy, Eq, Show)
+pub struct Choice {
+    /// A tap on the touchpad clicks. A mouse has no tap.
+    tap: Option<bool> = .None
+    /// The page follows the fingers, rather than the wheel.
+    natural_scroll: Option<bool> = .None
+    /// -100 to 100, 0 the device's own.
+    speed: Option<i8> = .None
+}
+
+fn Choice.is_empty(choice: Choice) -> bool { choice == (Choice {}) }
+
+/// `before` with what `newer` chose over it.
+fn Choice.with(before: Choice, newer: Choice) -> Choice {
+    Choice {
+        tap: if newer.tap is .None { before.tap } else { newer.tap },
+        natural_scroll: if newer.natural_scroll is .None { before.natural_scroll } else { newer.natural_scroll },
+        speed: if newer.speed is .None { before.speed } else { newer.speed },
+    }
+}
+
+priv fn word(on: bool) -> str { if on { "enabled" } else { "disabled" } }
+
+/// Its sway settings, one `name value` each.
+fn Choice.settings(choice: Choice) -> Vec<str> {
+    let all: Vec<str> = []
+    if choice.tap is .Some(on) { all.push("tap ${word(on)}") }
+    if choice.natural_scroll is .Some(on) { all.push("natural_scroll ${word(on)}") }
+    if choice.speed is .Some(n) { all.push("pointer_accel ${std.text.fmt_f64_fixed(n.to_f64() / 100.0, 2)}") }
+    all
+}
+
+/// The choices for both devices.
+@derive(Copy, Eq, Show)
+struct Choices {
+    touchpad: Choice = Choice {}
+    mouse: Choice = Choice {}
+}
+
+/// The choices with what `newer` chose for `device` over what it had.
+fn Choices.with(before: Choices, device: ic.commands.PointerDevice, newer: Choice) -> Choices {
+    let Choices { touchpad, mouse } = before
+    match device {
+        .Touchpad => Choices { touchpad: touchpad.with(newer), mouse },
+        .Mouse => Choices { touchpad, mouse: mouse.with(newer) },
+    }
+}
+
+/// libinput's -1 to 1 as a person's -100 to 100. What is no number is the device's own.
+fn percent(speed: f64) -> i8 {
+    if speed != speed { return 0 }
+    let most: f64 = 100.0
+    std.num.max(-most, std.num.min(most, (speed * most).round())).to_i64().to_i8()
+}
+
+/// What heads the file: who writes it, so a person reading it knows not to.
+const CONFIG_HEAD: str = """
+    # Written by `ic os pointer set` (System settings, Keyboard and pointer): the touchpad and the mouse.
+    # Changed from there; a hand edit is replaced the next time one is set.
+    """
+
+/// What the settings file holds: each `input type:…` block's settings, as [[config_for]] writes them.
+fn chosen(config: str) -> Choices {
+    let choices = Choices {}
+    let device: Option<ic.commands.PointerDevice> = .None
+    for line in config.lines() {
+        let words = line.split_whitespace()
+        if words == ["input", "type:touchpad", "{"] { device = .Some(.Touchpad) }
+        if words == ["input", "type:pointer", "{"] { device = .Some(.Mouse) }
+        if words == ["}"] { device = .None }
+        let .Some(of) = device else { continue }
+        if words.len() != 2 { continue }
+        let on: Option<bool> = .Some(words[1] == "enabled")
+        let one = match words[0] {
+            "tap" => Choice { tap: on },
+            "natural_scroll" => Choice { natural_scroll: on },
+            "pointer_accel" => match (try std.num.parse_f64(words[1])) {
+                .Ok(speed) => Choice { speed: .Some(percent(speed)) },
+                .Err(_) => Choice {},
+            },
+            _ => Choice {},
+        }
+        choices = choices.with(of, one)
+    }
+    choices
+}
+
+/// The settings file for the choices.
+fn config_for(choices: Choices) -> str {
+    let text = "$CONFIG_HEAD\n"
+    let blocks: Vec<(ic.commands.PointerDevice, Choice)> = [(.Touchpad, choices.touchpad), (.Mouse, choices.mouse)]
+    for (device, choice) in blocks {
+        if choice.is_empty() { continue }
+        text.push("input type:${sway_type(device)} {\n")
+        for setting in choice.settings() { text.push("    $setting\n") }
+        text.push("}\n")
+    }
+    text
+}
+
+/// The sway commands that change the running session's devices of this kind.
+fn live_commands(device: ic.commands.PointerDevice, change: Choice) -> Vec<str> {
+    ["input type:${sway_type(device)} $setting" for setting in change.settings()]
+}
+
+/// The first plugged-in device of a kind, in what `swaymsg -t get_inputs` says: only one libinput drives, so a virtual
+/// pointer (the machine agent's, a remote viewer's) is not taken for a mouse.
+priv fn plugged(inputs: std.json.Value, device: ic.commands.PointerDevice) -> Option<std.json.Value> {
+    for input in ic.json.list(inputs, "") {
+        if ic.json.text(input, "/type") != .Some(sway_type(device)) { continue }
+        if ic.json.number(input, "/libinput/accel_speed") is .None { continue }
+        if ic.json.find(input, "/libinput") is .Some(found) { return .Some(found.to_owned()) }
+    }
+    .None
+}
+
+priv fn is_on(device: std.json.Value, path: str) -> std.json.Value {
+    ic.json.bool(ic.json.text(device, path) == .Some("enabled"))
+}
+
+/// `ic os pointer status --json`.
+fn status_value(inputs: std.json.Value) -> std.json.Value {
+    let devices: Vec<(str, std.json.Value)> = []
+    for device in [ic.commands.PointerDevice.Mouse, .Touchpad] {
+        let says: std.json.Value = .Null
+        if plugged(inputs, device) is .Some(found) {
+            let speed = percent(ic.json.number(found, "/accel_speed") ?? 0.0)
+            let fields: Vec<(str, std.json.Value)> = [
+                ("naturalScroll", is_on(found, "/natural_scroll")), ("speed", std.json.Value.from_i64(speed.to_i64())),
+            ]
+            if device is .Touchpad { fields.push(("tap", is_on(found, "/tap"))) }
+            says = ic.json.object(fields)
+        }
+        devices.push((called(device), says))
+    }
+    ic.json.object(devices)
+}
+
+priv fn read_status() -> std.json.Value needs { bounded.Programs, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    status_value(ic.os.sway.get(ic.os.sway.require_socket()?, "get_inputs")?)
+}
+
+priv fn show(status: std.json.Value) needs { ic.ui.Screen } {
+    for name in ["touchpad", "mouse"] {
+        let .Some(speed) = ic.json.integer(status, "/$name/speed") else {
+            ic.ui.Screen.quiet("No $name is plugged in.")
+            continue
+        }
+        let says = ["speed $speed"].to_vec()
+        if ic.json.flag(status, "/$name/naturalScroll") == .Some(true) { says.push("natural scrolling") }
+        if ic.json.flag(status, "/$name/tap") == .Some(true) { says.push("tap to click") }
+        ic.ui.Screen.done("The $name: ${std.text.join(says, ", ")}.")
+    }
+}
+
+priv fn tell(status: std.json.Value, json: bool) needs { ic.ui.Screen, std.sys.Stdio } {
+    if json { ic.os.emit_json(status) } else { show(status) }
+}
+
+/// `ic os pointer status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    tell(read_status()?, json)
+}
+
+/// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed N] [--json]`: applied to the
+/// running session first, so a refusal is said and nothing is kept, then written over what was chosen before.
+pub fn set(device: ic.commands.PointerDevice, change: Choice, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    if change.is_empty() {
+        fail ic.Fail { said: "Say what to change: --tap on|off, --natural-scroll on|off or --speed -100 to 100." }
+    }
+    if device is .Mouse && change.tap is .Some(_) {
+        fail ic.Fail { said: "A mouse has no tap to click with; only a touchpad does." }
+    }
+    let socket = ic.os.sway.require_socket()?
+    if plugged(ic.os.sway.get(socket, "get_inputs")?, device) is .None {
+        fail ic.Fail { said: "This machine has no ${called(device)} plugged in." }
+    }
+    ic.os.sway.command(socket, live_commands(device, change))?
+    let path = config_path(ic.os.Paths.here())
+    ic.os.changing(path, { => .Some(config_for(chosen(ic.files.text(path) ?? "").with(device, change))) })?
+    tell(read_status()?, json)
+}

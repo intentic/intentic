@@ -15,9 +15,9 @@ pub fn init() needs { Kernel, std.sys.Env } {
     allow_many_files()
     make_cgroups()
     apply_kernel_settings("/usr/lib/os/kernel.settings")
-    for d in ["/run/os", "/run/lock", "/run/user", "/run/intentic-os"] { mkdir(d, 0o755) catch { std.os.Errno { .. } => {} } }
-    mkdir("/run/user/$OWNER", 0o700) catch { std.os.Errno { .. } => {} }
-    chown("/run/user/$OWNER", OWNER, OWNER) catch { std.os.Errno { .. } => {} }
+    for d in ["/run/os", "/run/lock", "/run/user", "/run/intentic-os"] { let _ = try mkdir(d, 0o755) }
+    let _ = try mkdir("/run/user/$OWNER", 0o700)
+    let _ = try chown("/run/user/$OWNER", OWNER, OWNER)
     let _ = try_put("/proc/sys/kernel/hostname", "intentic")
     bring_up_loopback()
     open_image()
@@ -27,7 +27,7 @@ pub fn init() needs { Kernel, std.sys.Env } {
 
     let signals = signal_fd([SIGHUP, SIGCHLD, SIGTERM, SIGINT, SIGUSR1, SIGUSR2]) catch { std.os.Errno { .. } => return () }
     let ep = epoll() catch { std.os.Errno { .. } => return () }
-    epoll_add(ep, signals, 1) catch { std.os.Errno { .. } => {} }
+    let _ = try epoll_add(ep, signals, 1)
 
     while true {
         start_what_can(mut me)
@@ -52,7 +52,7 @@ priv fn take_data(mut me: Init) needs { Kernel } {
     me.data = mount_data()
     if me.data { say("init", "data after ${now_ms()} ms"); look_at_trial(); if has_desktop() { keep_screens() } }
     name_machine(me.data)
-    save_file(DATA_KNOWN, if me.data { "yes" } else { "no" }, 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file(DATA_KNOWN, if me.data { "yes" } else { "no" }, 0o644)
 }
 
 pub const SIGINT: u64 = 2
@@ -73,7 +73,7 @@ priv fn start_what_can(mut me: Init) needs { Kernel, std.sys.Env } {
 
 priv fn start(mut r: Running) needs { Kernel, std.sys.Env } {
     let group = "/sys/fs/cgroup/os/${r.service.name}"
-    mkdir(group, 0o755) catch { std.os.Errno { .. } => {} }
+    let _ = try mkdir(group, 0o755)
     if r.service.weight != 100 { let _ = try_put("$group/cpu.weight", "${r.service.weight}") }
     let cg = open(group, O_RDONLY | O_DIRECTORY, 0) catch { std.os.Errno { .. } => -1 }
     let f = fork_into(cg, 0) catch {
@@ -104,7 +104,7 @@ priv fn run_service(s: Service) needs { Kernel, std.sys.Env } {
     let log = open(log_path(s.name), O_WRONLY | O_CREAT | O_APPEND, 0o640) catch {
         std.os.Errno { .. } => open("/dev/kmsg", O_WRONLY, 0) catch { std.os.Errno { .. } => null }
     }
-    for pair in [(null, 0i32), (log, 1i32), (log, 2i32)] { dup_to(pair.0, pair.1) catch { std.os.Errno { .. } => {} } }
+    for pair in [(null, 0i32), (log, 1i32), (log, 2i32)] { let _ = try dup_to(pair.0, pair.1) }
     close_from(3)
     match s.run {
         .Own(task) => run_task(task)
@@ -198,7 +198,7 @@ priv fn write_state(me: Init) needs { Kernel } {
         let word = match r.state { .Waiting => "waiting", .Starting => "starting", .Up => "up", .Done => "done", .Failed => "failed" }
         out.push(ServiceState { name: r.service.name.clone(), state: word, upMs: r.up_ms, crashes: r.crashes })
     }
-    save_file("/run/os/services.json", std.json.encode(out), 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file("/run/os/services.json", std.json.encode(out), 0o644)
 }
 
 @derive(Copy) enum Stop { Off, Restart }
@@ -211,7 +211,7 @@ priv fn stop(mut me: Init, how: Stop) needs { Kernel } {
         let f = fork_into(-1, 0) catch { std.os.Errno { .. } => Forked { pid: -1, pidfd: -1 } }
         if f.pid == 0 {
             as_owner() catch { std.os.Errno { .. } => exit(1) }
-            exec("/usr/bin/ic", ["ic", "os", "record"], owner_environment()) catch { std.os.Errno { .. } => {} }
+            let _ = try exec("/usr/bin/ic", ["ic", "os", "record"], owner_environment())
             exit(127)
         }
         let until = now_ms() + 10_000

@@ -1,0 +1,82 @@
+/// What Node last told netd to be: its ports, its loopback certificate and its tunnel, written down as Node says them and applied
+/// again when netd starts, before any Node has said anything. Every address netd has comes from Node, so a Node that dies before it
+/// speaks left netd listening on nothing and holding no tunnel: a sandbox whose daemon crashed on every start answered nobody at all,
+/// not even with the vitals that say it is crashing, and its owner watched a spinner (2026-10-06: a restarted container whose daemon
+/// could not load a package). With the last config applied, the same box answers its vitals and netd's own "restarting" over the
+/// tunnel and on its ports, and a Node that does speak replaces all of it as it always did.
+///
+/// The file lives in netd's run directory, root's alone, on the container's own filesystem: it survives a restart of the container
+/// and goes with it on a recreate, where the next Node's word is the first. It holds the tunnel's grant and the loopback key, neither
+/// of which reaches further than it already did: the grant is in this process's own environment (the container's, which only root
+/// reads), and the key in the daemon's certificate store on disk.
+namespace netd.remember
+
+/// The file's name in netd's run directory.
+pub const FILE: str = "last-config.json"
+
+/// Read and written by root alone: 0600.
+priv const ROOTS_ALONE: u32 = 384
+
+/// Node's last word on each of the three, none where it has said none yet or said there is none.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Remembered {
+    @jsonx.Json(omit: true) pub listen: Option<netd_wire.ListenConfig> = .None
+    @jsonx.Json(omit: true) pub certificate: Option<netd_wire.Certificate> = .None
+    @jsonx.Json(omit: true) pub tunnel: Option<netd_wire.TunnelConfig> = .None
+}
+
+pub struct Memory {
+    priv path: str
+    priv held: Remembered = Remembered {}
+}
+
+/// What the run directory remembers, or nothing: a file missing, unreadable or of another shape is no memory, and netd starts as it
+/// always did, waiting for Node.
+pub fn open(run_dir: str) -> Memory needs { std.sys.Fs } {
+    let memory: Memory = Memory { path: netd.files.join(run_dir, FILE) }
+    let .Some(text) = netd.files.text(memory.path) else { return memory }
+    if (try jsonx.decode<Remembered>(text)).ok() is .Some(held) { memory.held = held }
+    memory
+}
+
+pub fn Memory.held(m: Memory) -> Remembered { m.held.clone() }
+
+pub fn Memory.listen(mut m: Memory, config: netd_wire.ListenConfig) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    // Written only when it changed: Node says the same config again on every start.
+    if m.held.listen == .Some(config.clone()) { return }
+    m.held.listen = .Some(config.clone())
+    m.keep()
+}
+
+pub fn Memory.certificate(mut m: Memory, certificate: Option<netd_wire.Certificate>) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    if m.held.certificate == certificate { return }
+    m.held.certificate = certificate.clone()
+    m.keep()
+}
+
+pub fn Memory.tunnel(mut m: Memory, tunnel: Option<netd_wire.TunnelConfig>) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    if m.held.tunnel == tunnel { return }
+    m.held.tunnel = tunnel.clone()
+    m.keep()
+}
+
+// Owner-only from its first byte, whole and then renamed into place: it holds the tunnel's grant and the loopback key, and a netd
+// starting while it is written must read the last one or none.
+priv fn Memory.keep(m: Memory) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let partial: str = "${m.path}.partial"
+    try {
+        let file: std.os.Fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(partial), .Truncate, ROOTS_ALONE)?
+        let wrote: Result<(), std.sys.IoError> = try write_whole(file, jsonx.encode(m.held))
+        std.sys.Fs.close(move file)?
+        if wrote is .Err(why) { fail why.clone() }
+        std.sys.Fs.rename(partial, m.path)?
+    } catch {
+        std.sys.IoError { kind, path } => std.Log.warn("could not remember the daemon's config", [.Str("error", netd.native.worded_io(std.sys.io(kind, path))), .Str("path", m.path)]),
+    }
+}
+
+priv fn write_whole(file: std.os.Fd, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_all(file, text)?
+    std.sys.Fs.sync(file, .Stable)?
+}

@@ -1,0 +1,154 @@
+/// What a tidy says of itself: one report for a person, a row per kind of thing tidied with the leftovers it would not
+/// touch named under it, or one line of JSON for the machine agent's daily round.
+namespace ic.sandbox.tidy
+
+fn answer(tally: Tally, dry_run: bool, purged: [str]) -> std.json.Value {
+    let adopted: Vec<std.json.Value> = []
+    for (slug, adoption) in tally.adopted {
+        let fields = ic.json.members(adoption.json(), "")
+        fields.push(("slug", ic.json.str(slug)))
+        adopted.push(ic.json.object(fields))
+    }
+    let removed: Vec<str> = if tally.superseded is .Removed { images } { images.clone() } else { [] }
+    // In a dry run, `bytes` is what the prune would take.
+    let cache: Vec<(str, std.json.Value)> = [
+        ("bytes", ic.json.num(if tally.build_cache is .Reclaimed { bytes } { bytes } else { 0 })),
+        ("unusedForHours", ic.json.num(UNUSED_HOURS)),
+        ("cacheMountUnusedForHours", ic.json.num(MOUNT_UNUSED_HOURS)),
+        ("keptBytes", ic.json.num(KEPT_BYTES)),
+    ]
+    if tally.build_cache is .Skipped { why } { cache.push(("skipped", ic.json.str(why))) }
+    let theirs: Vec<std.json.Value> = []
+    for (slug, side) in tally.other_sides {
+        theirs.push(ic.json.object([("slug", ic.json.str(slug)), ("side", ic.json.str(side.wire()))]))
+    }
+    let dropped: Vec<std.json.Value> = []
+    for (slug, why, bytes) in tally.backups {
+        dropped.push(ic.json.object([("slug", ic.json.str(slug)), ("reason", ic.json.str(why)), ("bytes", ic.json.num(bytes))]))
+    }
+    let trimmed: Vec<std.json.Value> = []
+    for (slug, bytes) in tally.trimmed {
+        trimmed.push(ic.json.object([("slug", ic.json.str(slug)), ("bytes", ic.json.num(bytes))]))
+    }
+    let untold: Vec<std.json.Value> = []
+    for (slug, why) in tally.untold {
+        untold.push(ic.json.object([("slug", ic.json.str(slug)), ("reason", ic.json.str(why))]))
+    }
+    let fields: Vec<(str, std.json.Value)> = [
+        ("dryRun", ic.json.bool(dry_run)),
+        ("images", ic.json.strings(tally.images)),
+        ("skippedBusy", ic.json.strings(tally.busy)),
+        ("adopted", ic.json.items(adopted)),
+        ("danglingBuilds", ic.json.num(tally.dangling)),
+        ("supersededImages", ic.json.strings(removed)),
+        ("buildCache", ic.json.object(cache)),
+        ("spentFileBytes", ic.json.num(tally.spent_files)),
+        ("records", ic.json.strings(tally.records)),
+        ("recordsPruned", ic.json.num(tally.records_pruned)),
+        ("purgedFromTrash", ic.json.strings(purged)),
+        ("orphanVolumes", ic.json.strings(tally.orphan_volumes)),
+        ("orphanNetworks", ic.json.strings(tally.orphan_networks)),
+        ("trashedVolumeSets", ic.json.strings(tally.trashed_sets)),
+        ("otherSidesVolumes", ic.json.items(theirs)),
+        ("backups", ic.json.items(dropped)),
+        ("trimmedBackups", ic.json.items(trimmed)),
+    ]
+    if !untold.is_empty() { fields.push(("skippedUnknown", ic.json.items(untold))) }
+    ic.json.object(fields)
+}
+
+/// The report's row for the releases updates left behind, or `.None` when there was nothing to take.
+fn superseded_row(swept: ic.sandbox.superseded.Swept, verb: str) -> Option<(ic.ui.Tone, str)> {
+    match swept {
+        .Removed { images } => if images.is_empty() {
+            .None
+        } else {
+            .Some((.Ok, "$verb ${ic.util.plural(images.len(), "image")} updates left behind, unused for a day"))
+        },
+        .Skipped { why } => .Some((.Skip, "not looked at: $why")),
+    }
+}
+
+/// The report's build cache row, or `.None` when there was nothing to take.
+fn build_cache_row(cache: BuildCache, dry_run: bool) -> Option<(ic.ui.Tone, str)> {
+    match cache {
+        .Reclaimed { bytes } => {
+            if bytes == 0 { return .None }
+            let took = "${if dry_run { "would remove about" } else { "removed" }} ${ic.util.human_bytes(bytes)}"
+            let (days, mount_days) = (UNUSED_HOURS / 24, MOUNT_UNUSED_HOURS / 24)
+            .Some((.Ok, "$took no build has used in $days days ($mount_days for cache mounts), or past ${ic.util.human_bytes(KEPT_BYTES)} least recently used first"))
+        },
+        .Skipped { why } => .Some((.Skip, "${if dry_run { "not measured" } else { "not pruned" }}: $why")),
+    }
+}
+
+/// The rows of what went, and of what was left for the next tidy.
+priv fn rows(tally: Tally, dry_run: bool, purged: [str]) -> Vec<ic.ui.Item> needs { std.sys.Env } {
+    let verb = if dry_run { "would remove" } else { "removed" }
+    let moved = if dry_run { "would move" } else { "moved" }
+    let rows: Vec<ic.ui.Item> = [ic.ui.item(
+        if tally.images.is_empty() { .Skip } else { .Ok }, "images",
+        "$verb ${ic.util.plural(tally.images.len(), "image")} no sandbox here can use",
+    )]
+    if tally.dangling > 0 {
+        rows.push(ic.ui.item(.Ok, "environment builds", "$verb ${tally.dangling} a rebuild left behind"))
+    }
+    if superseded_row(tally.superseded, verb) is .Some((tone, meta)) { rows.push(ic.ui.item(tone, "earlier releases", meta)) }
+    if build_cache_row(tally.build_cache, dry_run) is .Some((tone, meta)) { rows.push(ic.ui.item(tone, "build cache", meta)) }
+    if tally.spent_files > 0 {
+        rows.push(ic.ui.item(.Ok, "files",
+            "$verb ${ic.util.human_bytes(tally.spent_files)} of downloads and working files nothing reads any more"))
+    }
+    if !tally.records.is_empty() {
+        rows.push(ic.ui.item(.Ok, "records",
+            "$moved ${tally.records.len()} of sandboxes that are gone or kept by another side to ${archive_dir()}"))
+    }
+    if tally.records_pruned > 0 {
+        rows.push(ic.ui.item(.Ok, "archived records", "$verb ${tally.records_pruned} older than 90 days"))
+    }
+    if purged.len() > 0 {
+        rows.push(ic.ui.item(.Ok, "removed sandboxes",
+            "${if dry_run { "would delete" } else { "deleted" }} ${ic.util.plural(purged.len(), "sandbox")} whose recovery window ran out: ${std.text.join(purged.to_vec(), ", ")}"))
+    }
+    if !tally.trashed_sets.is_empty() {
+        rows.push(ic.ui.item(.Ok, "unclaimed volumes",
+            "$moved those of ${std.text.join(tally.trashed_sets, ", ")} into the trash for ${ic.sandbox.trash.GRACE_DAYS} days"))
+    }
+    for (slug, freed) in tally.trimmed {
+        rows.push(ic.ui.item(.Ok, "backups of $slug", "trimmed to the newest, ${gigabytes(freed)} GB given back"))
+    }
+    for (slug, why, bytes) in tally.backups {
+        rows.push(ic.ui.item(.Ok, "backups of $slug", "$verb${if bytes > 0 { " ${gigabytes(bytes)} GB" } else { "" }}: $why"))
+    }
+    if !tally.busy.is_empty() {
+        rows.push(ic.ui.item(.Skip, "busy",
+            "left for the next tidy, another ic run holds ${std.text.join(tally.busy, ", ")}"))
+    }
+    for (slug, why) in tally.untold { rows.push(ic.ui.item(.Skip, slug, "left for the next tidy: $why")) }
+    for (slug, adoption) in tally.adopted { rows.push(ic.ui.item(.Skip, slug, adoption.sentence())) }
+    rows
+}
+
+fn say(tally: Tally, dry_run: bool, purged: [str], unattended: bool) needs { ic.ui.Screen, std.sys.Env } {
+    ic.ui.Screen.report("intentic · tidy", .Some(if dry_run { "a dry run: nothing is removed" } else { "this device's sandboxes" }))
+    ic.ui.Screen.items(rows(tally, dry_run, purged))
+    for image in tally.images { ic.ui.Screen.plain("          $image") }
+    let left: Vec<ic.ui.Item> = []
+    for name in tally.orphan_volumes {
+        if volume_slug(name) is .Some(slug) && tally.trashed_sets.contains(slug) { continue }
+        left.push(ic.ui.item(.Skip, name, ""))
+    }
+    for name in tally.orphan_networks {
+        if network_slug(name) is .Some(slug) && tally.trashed_sets.contains(slug) { continue }
+        left.push(ic.ui.item(.Skip, name, ""))
+    }
+    if left.is_empty() { return }
+    ic.ui.Screen.section("left alone, no sandbox here claims them")
+    for (slug, side) in tally.other_sides {
+        left.push(ic.ui.item(.Skip, "$slug's", "made by ic on ${side.name()}, whose own tidy decides"))
+    }
+    ic.ui.Screen.items(left)
+    if unattended { return }
+    ic.ui.Screen.note("If you might need them they are safe where they are: the machine agent's daily tidy moves unclaimed ones into the trash.")
+    ic.ui.Screen.later([("remove one now", "docker volume rm <name>")])
+}

@@ -1,0 +1,259 @@
+namespace ic.sandbox.probation
+
+const MIN: u64 = 60_000
+const GRACE: u64 = 10 * MIN
+
+fn swapped(at: u64, reach: Option<str>) -> ic.record.Swap {
+    ic.record.Swap {
+        phase: .Probation,
+        at,
+        verb: "update",
+        from: .Some("1.315.0"),
+        to: .Some("1.316.0"),
+        until: .Some(at + 24 * 60 * MIN),
+        reach: reach.clone(),
+    }
+}
+
+const UP: Look = Look { running: true, answered: true, ready: .Some(true), journal: .Some("none"), reach: .Some("reachable") }
+
+test "a healthy new version is healthy at any time" {
+    assert judge(UP, swapped(0, .Some("reachable")), 1, GRACE) == .Healthy
+    assert judge(UP, swapped(0, .Some("reachable")), 600 * MIN, GRACE) == .Healthy
+}
+
+test "slowness inside the grace is waited out and held against it after" {
+    let starting = Look { ready: .Some(false), ..UP.clone() }
+    assert judge(starting, swapped(0, .None), 5 * MIN, GRACE) == .Pending
+    assert judge(starting, swapped(0, .None), 11 * MIN, GRACE) is .Strike { .. }
+    let silent = Look { answered: false, ..UP.clone() }
+    assert judge(silent, swapped(0, .None), 5 * MIN, GRACE) == .Pending
+    assert judge(silent, swapped(0, .None), 11 * MIN, GRACE) is .Strike { .. }
+}
+
+test "a crash loop a failed conversion or a failed boot goes back at once" {
+    assert judge(Look { restarts: 3 }, swapped(0, .None), MIN, GRACE) is .Fail { .. }
+    assert judge(Look { journal: .Some("failed"), ..UP.clone() }, swapped(0, .None), MIN, GRACE) is .Fail { .. }
+    assert judge(Look { boot_failure: .Some("SQLITE_CORRUPT") }, swapped(0, .None), MIN, GRACE)
+        == .Fail { why: "the new version could not start: SQLITE_CORRUPT" }
+    // A container that stopped once is a strike, not yet a loop.
+    assert judge(Look { restarts: 1 }, swapped(0, .None), MIN, GRACE) is .Strike { .. }
+}
+
+test "a tunnel is only required of a version whose predecessor had one" {
+    let lost = Look { reach: .Some("unreachable"), ..UP.clone() }
+    assert judge(lost, swapped(0, .Some("reachable")), 11 * MIN, GRACE) is .Strike { .. }
+    assert judge(lost, swapped(0, .Some("reachable")), 5 * MIN, GRACE) == .Pending
+    // The old version had no tunnel to lose (a loopback-only sandbox, or one whose edge was already down).
+    assert judge(lost, swapped(0, .Some("unreachable")), 11 * MIN, GRACE) == .Healthy
+    assert judge(lost, swapped(0, .None), 11 * MIN, GRACE) == .Healthy
+    // A daemon too old to probe itself is not held to a probe.
+    let unprobed = Look { reach: .None, ..UP.clone() }
+    assert judge(unprobed, swapped(0, .Some("reachable")), 11 * MIN, GRACE) == .Healthy
+}
+
+test "a long open journal is a boot that will not finish" {
+    let converting = Look { journal: .Some("open"), ..UP.clone() }
+    assert judge(converting, swapped(0, .None), 14 * MIN, GRACE) == .Pending
+    assert judge(converting, swapped(0, .None), 16 * MIN, GRACE) is .Strike { .. }
+}
+
+test "a daemon that keeps starting again inside a running container is a crash loop" {
+    let first = swapped(1_000, .None)
+    // The first start the watch sees is the baseline, not a restart.
+    let known = restarts_seen(first, .Some(1_010), .None, .None)
+    assert known.daemon_start == .Some(1_010) && known.daemon_restarts == 0
+    assert restarts_seen(known, .Some(1_010), .None, .None) == known
+    let again = restarts_seen(known, .Some(1_050), .None, .None)
+    assert again.daemon_start == .Some(1_050) && again.daemon_restarts == 1
+    // A marker that cannot be read changes nothing.
+    assert restarts_seen(known, .None, .None, .None) == known
+    let looping = Look { daemon_restarts: 3, ..UP.clone() }
+    assert judge(looping, first, 2 * MIN, GRACE) == .Fail { why: "the new version's daemon kept crashing (3 restarts)" }
+}
+
+test "a container restart does not count as a daemon crash" {
+    let tracked = ic.record.Swap {
+        daemon_start: .Some(1_010),
+        container_start_ticks: .Some(100),
+        ..swapped(1_000, .None)
+    }
+    // Three daemon starts, each in a container the host restarted. The marker changes each time, but the first
+    // process's start ticks show that none was a restart of the daemon alone.
+    for (started, ticks) in [(1_050u64, 200u64), (1_060u64, 300u64), (1_070u64, 400u64)] {
+        tracked = restarts_seen(tracked, .Some(started), .Some(ticks), .None)
+        assert tracked.daemon_restarts == 0
+    }
+    // Once the new container is the baseline, a later restart of the daemon alone still counts.
+    let after = restarts_seen(tracked, .Some(1_090), .Some(400), .None)
+    assert after.daemon_start == .Some(1_090) && after.container_start_ticks == .Some(400) && after.daemon_restarts == 1
+}
+
+test "a start from a stop is no crash before or after the ledger has it" {
+    let slept = ic.record.Swap {
+        daemon_start: .Some(1_010),
+        container_start_ticks: .Some(100),
+        ..swapped(1_000, .None)
+    }
+    // Asked for at 1040, up at 1050, and the ledger (nothing, or ic's start before this one) not written yet.
+    let before: [Option<u64>; 2] = [.None, .Some(1_005)]
+    let woken = restarts_seen(slept, .Some(1_050), .Some(200), .None)
+    for ledger in before {
+        let seen = restarts_seen(slept, .Some(1_050), .Some(200), ledger)
+        assert seen.daemon_start == .Some(1_050) && seen.container_start_ticks == .Some(200) && seen.daemon_restarts == 0
+    }
+    // The entry that arrives after the look adds nothing, and does not excuse the daemon's own restart later on.
+    assert restarts_seen(woken, .Some(1_050), .Some(200), .Some(1_040)) == woken
+    let again = restarts_seen(woken, .Some(1_090), .Some(200), .Some(1_040))
+    assert again.daemon_start == .Some(1_090) && again.daemon_restarts == 1
+}
+
+test "a record without a container identity learns it without counting a crash" {
+    let older = ic.record.Swap { daemon_start: .Some(1_010), ..swapped(1_000, .None) }
+    let learned = restarts_seen(older, .Some(1_050), .Some(200), .None)
+    assert learned.container_start_ticks == .Some(200) && learned.daemon_restarts == 0
+}
+
+test "a daemon netd keeps restarting goes back at once inside the grace" {
+    // A daemon that cannot load a module dies before it writes its boot marker, so the probation's own count stays at
+    // nought while netd restarts it every few seconds: netd's word is enough.
+    let looping = "netd restarted it 3 times in the last ten minutes, and it is down again"
+    assert judge(Look { running: true, crash_loop: .Some("$looping") }, swapped(0, .None), MIN, GRACE)
+        == .Fail { why: "the new version's daemon kept crashing: $looping" }
+}
+
+test "a sandbox stopped on purpose during its probation is waited for not rolled back" {
+    // The watch once struck a sandbox its owner had stopped every minute, then went back to the parked version and
+    // started it, undoing both the update and the stop.
+    let stopped = Look { held: true }
+    assert judge(stopped, swapped(0, .Some("reachable")), 5 * 60 * MIN, GRACE) == .Pending
+    // Not even a boot failure from before the stop sends it back while it stands stopped on purpose.
+    let failed = Look { held: true, boot_failure: .Some("boom") }
+    assert judge(failed, swapped(0, .None), 5 * 60 * MIN, GRACE) == .Pending
+    // A container nobody stopped that is not running is still held against it.
+    assert judge(Look {}, swapped(0, .None), 5 * 60 * MIN, GRACE) is .Strike { .. }
+}
+
+test "a sandbox asleep is stopped on purpose and a probation that runs out meanwhile keeps it" {
+    assert stopped_on_purpose(ic.record.ChannelRecord { asleep: true })
+    assert stopped_on_purpose(ic.record.ChannelRecord { held: true })
+    assert !stopped_on_purpose(ic.record.ChannelRecord {})
+    assert judge(Look { held: true }, swapped(0, .Some("reachable")), 3 * 60 * MIN, GRACE) == .Pending
+    assert step(.Pending, 0, true) == .Keep
+}
+
+test "a start or restart made through ic is not a crash" {
+    // Three restarts by a person or the keeper, each noted in the ledger before it is made, once read as a daemon crash
+    // loop and rolled a healthy version back.
+    let tracked = ic.record.Swap { daemon_start: .Some(1_010), ..swapped(1_000, .None) }
+    for (restart, started) in [(1_100u64, 1_105u64), (1_200u64, 1_203u64), (1_300u64, 1_310u64)] {
+        tracked = restarts_seen(tracked, .Some(started), .None, .Some(restart))
+    }
+    assert tracked.daemon_restarts == 0
+    // A start after the last one ic made is the daemon's own, and counts. So does one with no ic restart at all.
+    assert restarts_seen(tracked, .Some(1_400), .None, .Some(1_300)).daemon_restarts == 1
+    assert restarts_seen(tracked, .Some(1_400), .None, .None).daemon_restarts == 1
+}
+
+test "the latest start or restart made through ic is read off the ledger" {
+    let ledger = ic.sandbox.ledger.Ledger {}
+        .noted(ic.sandbox.ledger.RESTART, 5_000, true)
+        .noted(ic.sandbox.ledger.START, 7_000, false)
+        .noted("rollback", 9_000, false)
+    assert ic_started_at(ledger) == .Some(7_000)
+    assert ic_started_at(ic.sandbox.ledger.Ledger {}) is .None
+}
+
+// THE POLICY AND THE RULE ARE THE CONTRACT'S TOO: golden/update-probation.json, which the platform's hosted watch
+// applies through `judgeProbation`, tested against the same file.
+const GOLDEN: str = "_shared/sandbox-contract/golden/update-probation.json"
+
+/// A field of a case's look, else the base's; `null` where a case says so.
+priv fn field(case: std.json.Value, base: std.json.Value, name: str) -> std.json.Value {
+    if ic.json.find(case, "/look/$name") is .Some(value) { return value.to_owned() }
+    if ic.json.find(base, "/$name") is .Some(value) { value.to_owned() } else { .Null }
+}
+
+priv fn look_of(case: std.json.Value, base: std.json.Value) -> Look {
+    Look {
+        running: field(case, base, "running").as_bool() ?? false,
+        restarting: field(case, base, "restarting").as_bool() ?? false,
+        restarts: field(case, base, "restarts").as_u64() ?? 0,
+        answered: field(case, base, "answered").as_bool() ?? false,
+        ready: field(case, base, "ready").as_bool(),
+        journal: field(case, base, "journal").as_str(),
+        reach: field(case, base, "reach").as_str(),
+        boot_failure: field(case, base, "bootFailure").as_str(),
+        daemon_restarts: field(case, base, "daemonRestarts").as_u64() ?? 0,
+        crash_loop: field(case, base, "crashLoop").as_str(),
+        held: field(case, base, "held").as_bool() ?? false,
+    }
+}
+
+priv fn verdict_of(case: std.json.Value) -> Option<Verdict> {
+    let why = ic.json.text(case, "/verdict/reason") ?? ""
+    match ic.json.text(case, "/verdict/kind")? {
+        "healthy" => .Some(.Healthy),
+        "pending" => .Some(.Pending),
+        "strike" => .Some(.Strike { why }),
+        "fail" => .Some(.Fail { why }),
+        _ => .None,
+    }
+}
+
+test "the contracts policy numbers are the ones ic runs by" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared(GOLDEN)
+        let told = [ic.json.count(golden, "/policy/$name") ?? 0 for name in [
+            "watchMs", "graceMs", "journalMs", "strikes", "keptBuilds", "crashLoopRestarts",
+        ]]
+        assert told == [
+            PROBATION_SECS * 1000, GRACE_SECS * 1000, JOURNAL_SECS * 1000, STRIKES, ic.record.MAX_KEPT, RESTARTS,
+        ]
+        assert DAEMON_RESTARTS == RESTARTS
+    }
+}
+
+test "every look in the contracts cases is judged as the golden says" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared(GOLDEN)
+        let base = field(golden, golden, "base")
+        let grace = ic.json.count(golden, "/policy/graceMs").get()?
+        let cases = ic.json.list(golden, "/judge")
+        assert cases.len() >= 25
+        for case in cases {
+            let name = ic.json.text(case, "/name") ?? "a case"
+            let swap = swapped(ic.json.count(case, "/swap/at").get()?, ic.json.text(case, "/swap/reach"))
+            let verdict = judge(
+                look_of(case, base),
+                swap,
+                ic.json.count(case, "/now").get()?,
+                ic.json.count(case, "/graceMs") ?? grace,
+            )
+            let wanted = verdict_of(case).get()?
+            assert "$name: ${verdict}" == "$name: ${wanted}"
+        }
+    }
+}
+
+test "every step in the contracts cases is decided as the golden says" {
+    provide { std.sys.Host } {
+        let cases = ic.json.list(ic.fake.shared(GOLDEN), "/steps")
+        assert cases.len() >= 10
+        for case in cases {
+            let name = ic.json.text(case, "/name") ?? "a case"
+            let why = ic.json.text(case, "/step/reason")
+            let wanted: Step = match ic.json.text(case, "/step/action") ?? "" {
+                "roll-back" => .RollBack { why: why ?? "" },
+                "watch" => .Watch { strikes: ic.json.count(case, "/step/strikes").get()?, why },
+                _ => .Keep,
+            }
+            let decided = step(
+                verdict_of(case).get()?,
+                ic.json.count(case, "/strikes").get()?,
+                ic.json.flag(case, "/over").get()?,
+            )
+            assert "$name: ${decided}" == "$name: ${wanted}"
+        }
+    }
+}

@@ -1,0 +1,35 @@
+/// The model picker's list, made of what each provider let be read.
+namespace mobile
+
+test "lists the models with what each provider let be read" {
+    provide { Props.Real } {
+        // Claude answers whole; Grok's accounts refuse this reader; the Anthropic key's catalog fails; every other native provider is a 404.
+        let whole: Vec<(str, str)> = [
+            ("/providers", sample_of("providers", "RunnableProvidersSchema", "two sign-ins")),
+            ("/providers/claude/models", sample_of("providers", "ModelsSchema", "claude's catalog")),
+            ("/accounts/claude", sample_of("providers", "OauthAccountListSchema", "two accounts")),
+            ("/endpoints/qwen-local/models", sample_of("providers", "ModelsSchema", "a local model")),
+        ]
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [])
+            for one in whole { s.fake.on("GET", "/sbx_1${one.0}", json(one.1)) }
+            s.fake.on("GET", "/sbx_1/accounts/grok", refusal(403, r#"{"defined":false,"code":"FORBIDDEN","status":403,"message":"Forbidden"}"#))
+            s.fake.on("GET", "/sbx_1/endpoints/anthropic/models", refusal(500, "{}"))
+            let outcome = s.call(.Models)
+            assert outcome is .Models { .. }
+            if outcome is .Models { providers } {
+                assert providers.map({ provider => provider.id.clone() }) == ["claude", "codex", "grok", "kimi", "gemini", "cursor", "devin", "meta", "zai", "endpoint/anthropic", "endpoint/qwen-local", "goose"]
+                assert providers[0].runnable && providers[0].models.len() == 2 && providers[0].accounts.len() == 2
+                assert providers[0].accounts[0].used == .Some(0.715)
+                assert providers[2].runnable && providers[2].accounts.is_empty() && providers[2].models.is_empty()
+                assert !providers[1].runnable
+                assert providers[9].label == "Anthropic API key" && providers[9].models.is_empty()
+                assert providers[10].models.len() == 2 && providers[10].default_model == .Some("qwen3-32b")
+            }
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

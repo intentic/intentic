@@ -1,0 +1,109 @@
+/// The Windows console, reached as the devices `CONIN$` and `CONOUT$` whatever the standard streams are.
+namespace ic.tty
+
+/// The Win32 calls about a console. They are linked on Windows alone: every call sits behind a branch on the system, in
+/// this file or at its callers.
+pub shareable extern service Console {
+    priv fn create_file(
+        @ptr name: [u16], access: u32, share: u32, security: u64, disposition: u32, flags: u32, template: u64,
+    ) -> u64 = "CreateFileW";
+    priv fn close_handle(handle: u64) -> i32 = "CloseHandle";
+    priv fn read_console(handle: u64, @ptr mut into: [u16], units: u32, mut read: u32, control: u64) -> i32 =
+        "ReadConsoleW";
+    priv fn write_console(handle: u64, @ptr text: [u16], units: u32, mut written: u32, reserved: u64) -> i32 =
+        "WriteConsoleW";
+    priv fn screen_buffer_info(handle: u64, mut info: ScreenBuffer) -> i32 = "GetConsoleScreenBufferInfo";
+    priv fn std_handle(which: u32) -> u64 = "GetStdHandle";
+}
+
+/// CONSOLE_SCREEN_BUFFER_INFO.
+@repr(C) @derive(Copy)
+struct ScreenBuffer {
+    columns: i16 = 0
+    rows: i16 = 0
+    cursor_x: i16 = 0
+    cursor_y: i16 = 0
+    attributes: u16 = 0
+    left: i16 = 0
+    top: i16 = 0
+    right: i16 = 0
+    bottom: i16 = 0
+    most_columns: i16 = 0
+    most_rows: i16 = 0
+}
+
+const GENERIC_READ_WRITE: u32 = 0xC000_0000
+const FILE_SHARE_READ_WRITE: u32 = 3
+const OPEN_EXISTING: u32 = 3
+const INVALID_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5
+const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4
+
+/// The most UTF-16 units of one call: WriteConsoleW refuses far larger ones.
+const CHUNK: u64 = 8192
+
+/// An open console device. It has to reach [[Device.close]].
+priv linear struct Device { handle: u64 }
+
+priv fn open_device(name: str) -> Option<Device> needs { Console } {
+    let handle = Console.create_file(ic.win.wide(name), GENERIC_READ_WRITE, FILE_SHARE_READ_WRITE, 0, OPEN_EXISTING, 0, 0)
+    if handle == INVALID_HANDLE { .None } else { .Some(Device { handle }) }
+}
+
+priv fn Device.close(move d: Device) needs { Console } {
+    let Device { handle } = move d
+    let _ = Console.close_handle(handle)
+}
+
+/// Writes to the console window. False when this process has none.
+priv fn console_write(text: str) -> bool needs { Console } {
+    if !(std.os.target() is .Windows) { return false }
+    let .Some(device) = open_device("CONOUT$") else { return false }
+    defer Device.close(move device)
+    let units = std.utf16.utf8_to_utf16(text)
+    let at = 0
+    while at < units.len() {
+        let size = std.num.min<u64>(units.len() - at, CHUNK)
+        let written: u32 = 0
+        if Console.write_console(device.handle, units[at..at + size], size.to_u32(), mut written, 0) == 0 || written == 0 {
+            return false
+        }
+        at += written.to_u64()
+    }
+    true
+}
+
+/// What was typed at the console up to the end of a line, at most `longest` units of it.
+priv fn console_read(longest: u64) -> Option<str> needs { Console } {
+    if !(std.os.target() is .Windows) { return .None }
+    let .Some(device) = open_device("CONIN$") else { return .None }
+    defer Device.close(move device)
+    let typed: Vec<u16> = []
+    while typed.len() <= longest {
+        let chunk = std.Vec.filled(CHUNK, 0u16)
+        let read: u32 = 0
+        if Console.read_console(device.handle, mut chunk, CHUNK.to_u32(), mut read, 0) == 0 { return .None }
+        for unit in chunk[..read.to_u64()] { typed.push(unit) }
+        if read == 0 || typed[typed.len() - 1] == 10 { return .Some(std.utf16.utf16_to_utf8_lossy(typed)) }
+    }
+    .None
+}
+
+/// How wide the console window is: as standard output has it, else standard error, else the console itself.
+priv fn console_columns() -> Option<u64> needs { Console } {
+    if !(std.os.target() is .Windows) { return .None }
+    for which in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        let handle = Console.std_handle(which)
+        if handle != 0 && handle != INVALID_HANDLE && window_columns(handle) is .Some(found) { return .Some(found) }
+    }
+    let .Some(device) = open_device("CONOUT$") else { return .None }
+    defer Device.close(move device)
+    window_columns(device.handle)
+}
+
+priv fn window_columns(handle: u64) -> Option<u64> needs { Console } {
+    let info = ScreenBuffer {}
+    if Console.screen_buffer_info(handle, mut info) == 0 { return .None }
+    let columns = info.right.to_i64() - info.left.to_i64() + 1
+    if columns > 0 { .Some(columns.to_u64()) } else { .None }
+}

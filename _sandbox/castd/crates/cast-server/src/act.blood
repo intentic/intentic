@@ -1,0 +1,71 @@
+/// What a viewer's message does to the window.
+namespace cast.media
+
+/// Whether a message only watches: everything else acts on the window, which a read-only viewer may not.
+fn is_watching(m: browser_wire.BrowserMediaClientMessage) -> bool {
+    match m {
+        .Ack { .. } | .Copied { .. } | .Keyframe | .Pause | .Resume | .Audio { .. } | .Ping { .. } | .RtcOffer { .. }
+        | .RtcCandidate { .. } | .RtcClose | .Token { .. } => true,
+        .Mouse { .. } | .Scroll { .. } | .Key { .. } | .Text { .. } | .Clipboard { .. } | .ReleaseAll | .Resize { .. } => false,
+    }
+}
+
+/// Acts on one message from viewer `id`, which may send it. A token comes back: whether it holds is the program's to say.
+fn act(scene: Scene, id: u64, move m: browser_wire.BrowserMediaClientMessage) -> Option<str> needs { std.sys.Clock, cast.input.InputSink } {
+    let hub: view cast.hub.Hub = scene.hub
+    match m {
+        .Mouse { action, x, y, button, buttons, ctrl, shift, alt, .. } => {
+            if action == .Wheel { return .None }
+            let .Some((x, y)) = hub.to_screen(x, y) else { return .None }
+            hub.note_input(id)
+            if action != .Move || (buttons is .Some(held) && held != 0) { hub.note_press() }
+            scene.send(.Mouse(cast.input.Mouse {
+                client: id, action, x, y, button, buttons, mods: cast.input.Mods { ctrl, shift, alt },
+            }))
+        },
+        .Scroll { x, y, dx, dy } => {
+            let .Some((x, y)) = hub.to_screen(x, y) else { return .None }
+            hub.note_input(id)
+            hub.note_press()
+            scene.send(.Scroll { x, y, dx, dy })
+        },
+        .Key { key, code, action, ctrl, shift, alt } => {
+            if scene.takes_input && !cast.input.InputSink.types_key(key, code) { return .None }
+            hub.note_input(id)
+            if action != .Some(.Up) { hub.note_press() }
+            let altgr: bool = cast.input.is_altgr_character(key, ctrl == .Some(true), alt == .Some(true))
+            let name: str = if code is .Some(physical) && !physical.is_empty() { physical.clone() } else { key.clone() }
+            scene.send(.Key(cast.input.Key {
+                client: id, key: key.clone(), code: code.clone(), id: name, action: action ?? .Press,
+                mods: cast.input.Mods { ctrl, shift, alt }, altgr,
+            }))
+        },
+        .Text { text } => {
+            if text.is_empty() { return .None }
+            hub.note_input(id)
+            hub.note_press()
+            scene.send(.Text { text: text.clone() })
+        },
+        .Clipboard { content } => {
+            hub.note_input(id)
+            scene.send(.Clipboard(cast.clipboard.Content.from_wire(content)))
+        },
+        .ReleaseAll => scene.send(.ReleaseAll { client: id }),
+        // The next copy waits for the room this one took.
+        .Copied { id: frame, held_ms } => hub.copied(id, frame, held_ms),
+        .Ack { id: frame, decode_ms } => hub.acked(id, frame, decode_ms),
+        .Keyframe => hub.lost_picture(id, 0),
+        .Resize { width, height, scale, hz } => {
+            if hz is .Some(shows) { hub.display(id, shows) }
+            hub.resize(id, cast.viewer.WantSize { width, height, scale })
+        },
+        .Pause => hub.show(id, false),
+        .Resume => hub.show(id, true),
+        .Audio { on } => hub.listen(id, on),
+        .Ping { t } => hub.send(id, .Text { json: jsonx.encode(browser_wire.BrowserMediaServerMessage.Pong { t }) }),
+        .Token { token } => return .Some(token.clone()),
+        // Signalling is the socket's, never an action on the window.
+        .RtcOffer { .. } | .RtcCandidate { .. } | .RtcClose => {},
+    }
+    .None
+}

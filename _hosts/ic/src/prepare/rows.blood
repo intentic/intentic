@@ -1,0 +1,90 @@
+/// The requirements as the desktop app draws them: one row each, and how it is going, told while it is worked on.
+///
+/// They go out only where a program reads standard output; at a terminal they would be a screenful of JSON in the
+/// middle of the one screen somebody is trying to read.
+namespace ic.prepare.rows
+
+/// Which requirement is being fixed, so that a fix's readings go to its row. One slot is enough: fixes run one after
+/// another, and what runs beside them names its own row ([[live_for]]).
+pub shareable service Working {
+    fn row() -> Option<str>;
+    fn put(row: Option<str>);
+}
+
+pub layer Working.OfRun: Working needs {} {
+    let kept: std.sync.Shared<std.sync.Mutex<Option<str>>> = std.sync.Shared.new_mutex<Option<str>>(.None)
+
+    fn row() -> Option<str> { kept.with_mutex { row => row.clone() } }
+    fn put(row: Option<str>) { kept.with_mutex { mut now => now = row.clone() } }
+}
+
+/// What telling a row takes.
+pub bundle Telling = { Working, ic.ui.Screen, std.sys.Stdio }
+
+/// What a reading carries beside its sentence, for an app to draw: a bar that fills, and a row that turns to the person
+/// when the wait is for them. Neither is in the marker when it is not set, so an older app reads the marker it knows.
+@derive(Copy, Eq, Show)
+pub struct Live {
+    /// The row waits for the person (Windows' permission prompt), not for the PC.
+    needs_you: bool = false
+    /// How far through a measured job, 0 to 100.
+    percent: Option<u64> = .None
+}
+
+/// Whether a program reads standard output.
+pub fn read_by_a_program() -> bool needs { std.sys.Stdio } { !std.sys.Stdio.is_tty(1) }
+
+/// One requirement, listed.
+pub fn announce(requirement: ic.prepare.plan.Requirement) needs { ic.ui.Screen, std.sys.Stdio } {
+    if !read_by_a_program() { return }
+    let (admin, ours) = requirement.admin_ours()
+    ic.ui.Screen.tell(.Requirement(ic_client.Requirement {
+        id: requirement.id.clone(),
+        title: requirement.title.clone(),
+        problem: requirement.problem.clone(),
+        remedy: requirement.remedy.clone(),
+        action: requirement.action.id(),
+        detail: requirement.detail.clone(),
+        admin,
+        ours,
+    }))
+}
+
+/// How the requirement `id` is going: `running`, `done` or `failed`, and a sentence about it.
+pub fn state(id: str, state: str, detail: Option<str> = .None, live: Live = Live {})
+    needs { ic.ui.Screen, std.sys.Stdio }
+{
+    if read_by_a_program() { ic.ui.Screen.tell(.RequirementState(as_told(id, state, detail, live))) }
+}
+
+fn as_told(id: str, state: str, detail: Option<str>, live: Live) -> ic_client.RequirementState {
+    ic_client.RequirementState {
+        id: id.clone(),
+        state: state.clone(),
+        detail: detail.clone(),
+        needs: if live.needs_you { .Some("you") } else { .None },
+        percent: if live.percent is .Some(percent) { .Some(std.num.min(percent, 100)) } else { .None },
+    }
+}
+
+/// A milestone of the fix at hand: a line of the log, which is the record of where a slow install went, and a reading
+/// of its row.
+pub fn progress(text: str) needs { Telling } {
+    ic.ui.Screen.progress(text)
+    if Working.row() is .Some(id) { state(id, "running", .Some(text.clone())) }
+}
+
+/// A reading that changes every second (a clock, a download): the row's sentence and the screen's live line, never a
+/// line of the log.
+pub fn live(text: str, live: Live) needs { Telling } {
+    ic.ui.Screen.live(text)
+    if Working.row() is .Some(id) { state(id, "running", .Some(text.clone()), live) }
+}
+
+/// A reading for the row `id` from work that runs beside the fix at hand (the download, while WSL2 is turned on). The
+/// row always gets it; the screen's one live line only while no other fix owns it.
+pub fn live_for(id: str, text: str, live: Live) needs { Telling } {
+    let row = Working.row()
+    if row is .None || row == .Some(id.clone()) { ic.ui.Screen.live(text) }
+    state(id, "running", .Some(text.clone()), live)
+}

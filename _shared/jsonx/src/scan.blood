@@ -1,0 +1,190 @@
+/// Numbers, and the two ways to pass over a value nobody reads.
+namespace jsonx
+
+@inline(always)
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Moves past the digits at `at`, which must be there.
+@inline
+priv fn digits(r: Reader, src: [u8], mut at: u64) fails { Bad } {
+    let from: u64 = at
+    while at < src.len() && is_digit(src[at]) { at += 1 }
+    if at == from { fail syntax(at, "malformed number") }
+}
+
+/// Moves past a number's fraction and exponent, and says whether it had one of them.
+@inline
+priv fn fraction(r: Reader, src: [u8], mut at: u64) -> bool fails { Bad } {
+    let n: u64 = src.len()
+    let found: bool = false
+    if at < n && src[at] == '.' {
+        at += 1
+        digits(r, src, mut at)?
+        found = true
+    }
+    if at < n && (src[at] == 'e' || src[at] == 'E') {
+        at += 1
+        if at < n && (src[at] == '+' || src[at] == '-') { at += 1 }
+        digits(r, src, mut at)?
+        found = true
+    }
+    found
+}
+
+pub fn Reader.number(mut r: Reader, src: [u8]) -> Num fails { Bad } {
+    let c: u8 = peek(mut r, src)
+    let start: u64 = r.at
+    let negative: bool = c == '-'
+    if !negative && !is_digit(c) { fail expected(r, src, start, "a number") }
+    let at: u64 = if negative { start + 1 } else { start }
+    let n: u64 = src.len()
+    if at >= n { fail syntax(at, "malformed number") }
+    let first: u8 = src[at]
+    if !is_digit(first) { fail syntax(at, "malformed number") }
+    let whole: u64 = 0
+    let fits: bool = true
+    if first == '0' {
+        at += 1
+        if at < n && is_digit(src[at]) { fail syntax(at, "malformed number") }
+    } else {
+        while at < n && is_digit(src[at]) {
+            let d: u64 = (src[at] - '0').to_u64()
+            if whole > 1844674407370955161 || (whole == 1844674407370955161 && d > 5) {
+                fits = false
+            } else {
+                whole = whole * 10 + d
+            }
+            at += 1
+        }
+    }
+    let real: bool = fraction(r, src, mut at)?
+    r.at = at
+    if fits && !real {
+        if !negative { return .U(whole) }
+        if whole > 0 && whole <= 9223372036854775808 { return .I(0u64.wrapping_sub(whole).to_i64()) }
+    }
+    let value: f64 = std.num.parse_f64_bytes(src[start..at]) ?? fail syntax(start, "malformed number")
+    if !value.is_finite() { fail Bad { at: start, why: .OutOfRange } }
+    .F(value)
+}
+
+/// The containers a value is inside of while it is skipped, innermost last: one bit each, set for an object. The first 64
+/// need no allocation.
+priv struct Nest {
+    priv depth: u64
+    priv bits: u64
+    priv outer: Vec<u64>
+}
+
+priv fn Nest.enter(mut n: Nest, object: bool) {
+    if n.depth != 0 && n.depth % 64 == 0 { n.outer.push(n.bits) }
+    n.depth += 1
+    n.bits = (n.bits << 1) | (if object { 1 } else { 0 })
+}
+
+priv fn Nest.leave(mut n: Nest) {
+    n.depth -= 1
+    n.bits = n.bits >> 1
+    if n.depth != 0 && n.depth % 64 == 0 { n.bits = n.outer.pop() ?? 0 }
+}
+
+/// Passes over a value whose contents do not matter: the grammar holds, but a string may be ill-formed Unicode, a number
+/// may be out of range and the depth has no end.
+priv fn skip_unread(mut r: Reader, src: [u8]) fails { Bad } {
+    pass(mut r, src, false)?
+}
+
+/// Passes over a value and checks all of it.
+priv fn skip_kept(mut r: Reader, src: [u8]) fails { Bad } {
+    pass(mut r, src, true)?
+}
+
+priv fn pass(mut r: Reader, src: [u8], kept: bool) fails { Bad } {
+    let nest: Nest = Nest { depth: 0, bits: 0, outer: [] }
+    loop {
+        let c: u8 = peek(mut r, src)
+        if c == '{' || c == '[' {
+            if kept && nest.depth.to_u32() + 1 >= r.depth { fail Bad { at: r.at, why: .TooDeep } }
+            r.at += 1
+            nest.enter(c == '{')
+            let next: u8 = peek(mut r, src)
+            if next != (if c == '{' { '}' } else { ']' }) {
+                if c == '{' { pass_key(mut r, src, kept)? }
+                continue
+            }
+            r.at += 1
+            nest.leave()
+        } else {
+            pass_scalar(mut r, src, c, kept)?
+        }
+        let more: bool = false
+        while nest.depth > 0 && !more {
+            let object: bool = nest.bits & 1 == 1
+            let next: u8 = peek(mut r, src)
+            if next == ',' {
+                r.at += 1
+                if object { pass_key(mut r, src, kept)? }
+                more = true
+                continue
+            }
+            if next != (if object { '}' } else { ']' }) { fail syntax(r.at, "expected `,` or the end of the container") }
+            r.at += 1
+            nest.leave()
+        }
+        if !more { return }
+    }
+}
+
+priv fn pass_key(mut r: Reader, src: [u8], kept: bool) fails { Bad } {
+    if peek(mut r, src) != '"' { fail syntax(r.at, "expected a key") }
+    pass_string(mut r, src, kept)?
+    if peek(mut r, src) != ':' { fail syntax(r.at, "expected `:`") }
+    r.at += 1
+}
+
+priv fn pass_scalar(mut r: Reader, src: [u8], c: u8, kept: bool) fails { Bad } {
+    if c == '"' { return pass_string(mut r, src, kept)? }
+    if c == '-' || is_digit(c) {
+        if kept {
+            let _: Num = r.number(src)?
+            return
+        }
+        let at: u64 = if c == '-' { r.at + 1 } else { r.at }
+        let zero: bool = at < src.len() && src[at] == '0'
+        let from: u64 = at
+        digits(r, src, mut at)?
+        if zero && at - from > 1 { fail syntax(at, "malformed number") }
+        let _: bool = fraction(r, src, mut at)?
+        r.at = at
+        return
+    }
+    if c == 't' && word(mut r, src, "true") || c == 'f' && word(mut r, src, "false") || c == 'n' && word(mut r, src, "null") { return }
+    fail syntax(r.at, "expected a value")
+}
+
+priv fn pass_string(mut r: Reader, src: [u8], kept: bool) fails { Bad } {
+    let start: u64 = r.at
+    if kept {
+        r.at = string_span(r, src, start)?.end
+        return
+    }
+    let i: u64 = start + 1
+    let n: u64 = src.len()
+    loop {
+        while i < n && src[i] != '"' && src[i] != '\\' && src[i] >= ' ' { i += 1 }
+        if i >= n || src[i] < ' ' { fail syntax(i, "malformed string") }
+        if src[i] == '"' {
+            r.at = i + 1
+            return
+        }
+        if i + 1 >= n { fail syntax(i, "malformed string") }
+        let e: u8 = src[i + 1]
+        if e == 'u' {
+            if std.json.decode_hex4(src, i + 2) is .None { fail syntax(i, "malformed string") }
+            i += 6
+        } else {
+            if !std.json.is_simple_escape(e) { fail syntax(i, "malformed string") }
+            i += 2
+        }
+    }
+}

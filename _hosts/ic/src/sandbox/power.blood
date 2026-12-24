@@ -1,0 +1,316 @@
+/// `ic sandbox start`, `stop` and `restart`: a sandbox's power, and the one door every restart goes through, so the
+/// shape saved for the next restart is applied whichever button asked.
+namespace ic.sandbox.power
+
+@derive(Copy, Eq, Show)
+pub enum Power { Start, Stop, Restart }
+
+fn Power.verb(power: Power) -> str { match power { .Start => "start", .Stop => "stop", .Restart => "restart" } }
+
+/// The action's live line, in the present tense.
+priv fn Power.acting(power: Power) -> str {
+    match power { .Start => "Starting", .Stop => "Stopping", .Restart => "Restarting" }
+}
+
+/// The past tense its verdict settles on.
+priv fn Power.done(power: Power) -> str {
+    match power { .Start => "started", .Stop => "stopped", .Restart => "restarted" }
+}
+
+/// Who asked: a person (a terminal, the desktop app, the machine agent relaying a button), or the keeper's own repair.
+/// Only the keeper's restarts count toward the ledger's limit on automatic ones ([[ic.sandbox.ledger]]).
+@derive(Copy, Eq, Show)
+pub enum By { Person, Keeper }
+
+/// Long enough for `docker stop`'s grace period plus a slow disk; a docker CLI that takes longer is a machine in
+/// trouble, and the caller is a button somebody is watching.
+const POWER_LIMIT: std.time.Duration = std.time.seconds(180)
+
+/// The verdict a power change settles on: `intentic: <slug> stopped.` in a log.
+fn verdict(slug: str, power: Power, tunnel: bool) -> str {
+    "$slug ${power.done()}${if tunnel { ", with its tunnel" } else { "" }}."
+}
+
+/// The command a reader wants after a power change: the way back.
+priv fn afterwards(slug: str, power: Power) -> Vec<(str, str)> {
+    if power is .Stop { [("start it", "ic sandbox start $slug")] } else { [("check on it", "ic sandbox doctor $slug")] }
+}
+
+/// The order the containers are powered in: the tunnel sidecar goes wherever its sandbox goes, since a started sandbox
+/// nobody can reach is not started. Stopping fells the tunnel first so nothing routes into a container on its way
+/// down; starting raises it last.
+fn order(power: Power, container: str, sidecar: Option<str>) -> Vec<str> {
+    let .Some(tunnel) = sidecar else { return [container.clone()] }
+    if power is .Stop { [tunnel.clone(), container.clone()] } else { [container.clone(), tunnel.clone()] }
+}
+
+/// Whether the turns a power change cuts are asked to go on at the next boot: a restart's always (`--no-resume` turns
+/// the ask into its withdrawal), a stop's only when it was asked for as a pause.
+fn picks_up(power: Power, paused: bool) -> bool {
+    match power { .Restart => true, .Stop => paused, .Start => false }
+}
+
+/// What a power change says of itself in the sandbox's restart intent when its caller gave no reason of its own.
+priv fn asked(power: Power, by: By) -> str {
+    match by {
+        .Person => "`ic sandbox ${power.verb()}` was run on this device (a terminal, the desktop app, or a button relayed by the machine agent).",
+        .Keeper => "the keeper's repair chose to ${power.verb()} it.",
+    }
+}
+
+pub fn run(power: Power, slug: Option<str>) needs { ic.Device } fails { ic.Fail } { run_by(power, slug, .Person)? }
+
+pub fn run_by(power: Power, slug: Option<str>, by: By) needs { ic.Device } fails { ic.Fail } {
+    let ready = look_before(power, slug)?
+    carry_out(move ready, power, by)?
+}
+
+/// What a power change knows before it changes anything: the sandbox, held under its lock, and what docker said of it.
+pub linear struct Ready {
+    slug: str
+    inspected: Option<std.json.Value>
+    /// The sandbox's env, NUL-framed as [[ic.docker.container_env_nul]] reads it; `.None` when docker would not say.
+    pub env: Option<Vec<u8>>
+    has_tunnel: bool
+    held: ic.sandbox.lock.Held
+}
+
+/// The look before the change, under the sandbox's lock: [[carry_out]] does the change. In two halves so that `ic
+/// sandbox wakes` can name who is waking a sandbox, off the env this read, before anything is started and without asking
+/// docker for it again. Fails when docker is down, another ic keeps the lock, or there is no such sandbox.
+pub fn look_before(power: Power, slug: Option<str>) -> Ready needs { ic.Device } fails { ic.Fail } {
+    // Which sandbox is meant, when nobody said, is docker's to answer, so docker is checked before it is asked.
+    if slug is .None { ic.docker.require_daemon()? }
+    let on = ic.sandbox.resolve_slug(slug, "ic sandbox ${power.verb()}")?
+    let held = ic.sandbox.lock.hold_for_person(on)?
+    errdefer held.release()
+    let container = ic.sandbox.container_of(on)
+    let tunnel = "${ic.sandbox.TUNNEL_PREFIX}$on"
+    let found = look(container, tunnel)
+    if !answered_for(found) { ic.docker.require_daemon()? }
+    let exists = if found is .Some(all) { all.sandbox is .Some(_) } else { ic.sandbox.recreate.is_there(container)? }
+    if !exists {
+        // An interrupted swap parked the sandbox with no replacement: starting it IS putting it back.
+        if power is .Stop || !ic.sandbox.recreate.is_there(ic.sandbox.parked_of(on))? {
+            fail ic.Fail { said: ic.sandbox.missing(on) }
+        }
+        let back = ic.sandbox.probation.watch_one(on)?
+        // Looked at again: what is under its own name now is the container that was parked.
+        found = look(container, tunnel)
+        let there = if found is .Some(all) { all.sandbox is .Some(_) } else { ic.sandbox.recreate.is_there(container)? }
+        if !there {
+            fail ic.Fail { said: ic.ui.explain(
+                "$on was left set aside by an interrupted update, and could not be put back.",
+                .Some(back.sentence()),
+                .Some("ic sandbox watch $on"),
+            ) }
+        }
+        ic.ui.Screen.note("$on was left set aside by an interrupted update. It is back under its own name.")
+    }
+    let inspected: Option<std.json.Value> = if found is .Some(all) { all.sandbox.clone() } else { .None }
+    let env: Option<Vec<u8>> = if inspected is .Some(object) { .Some(env_of(object)) } else { env_now(container) }
+    remember_key(on, env)
+    let has_tunnel = if found is .Some(all) { all.tunnel } else { ic.docker.container_exists(tunnel) }
+    Ready { slug: on, inspected, env, has_tunnel, held }
+}
+
+/// The change itself; the lock goes with it.
+pub fn carry_out(move ready: Ready, power: Power, by: By) needs { ic.Device } fails { ic.Fail } {
+    let Ready { slug: on, inspected, env: _, has_tunnel, held } = move ready
+    defer held.release()
+    let container = ic.sandbox.container_of(on)
+    let tunnel = "${ic.sandbox.TUNNEL_PREFIX}$on"
+    if !(power is .Stop) { refuse_lost_key(on, container, inspected)? }
+    // Optional: a sandbox reached over the owner's own proxy has none.
+    let sidecar: Option<str> = if has_tunnel { .Some(tunnel) } else { .None }
+    ic.sandbox.desired.adopt_legacy(on, container)?
+    if !(power is .Stop) && ic.record.read(on)?.desired is .Some(waiting) { return onto_shape(power, on, by, sidecar, waiting)? }
+
+    ic.ui.Screen.act("${power.acting()} $on")
+    // Why it goes down, told to the sandbox before it does.
+    match power {
+        .Restart => { let _ = ic.sandbox.intent.leave(container, .Restart, asked(power, by)) },
+        .Stop => { let _ = ic.sandbox.intent.leave(container, .Stop, asked(power, by)) },
+        .Start => {},
+    }
+    // The turns a restart cuts are picked up again by the daemon's next boot, and so are a pause's.
+    if picks_up(power, ic.sandbox.Asked.manner().resume is .Pause) && ic.sandbox.resume.ask(container) {
+        ic.ui.Screen.note("$on's agents pick up the turns this ${power.verb()} cuts once it is back.")
+    }
+    // COUNTED AT A MOMENT BEFORE IT IS MADE: the ledger's moment then falls before the daemon start it causes, which is
+    // how the probation watch tells a start made through ic from a crash. A start or restart docker refuses still counts
+    // as one tried.
+    // A start from a stop takes that moment and is written down once docker has been asked for it, still under the lock:
+    // the two `docker cp` calls of the write stood between somebody opening a sleeping sandbox and its start.
+    let from_stop = power is .Start && stopped(inspected)
+    let asked_at = ic.util.now_ms()
+    if !(power is .Stop) && !from_stop { note(on, container, inspected, power, by) }
+    let powered = try power_all(power, container, sidecar)
+    // Its egress rules, before anyone is told it is up: a fenced sandbox whose rules cannot go in is stopped again
+    // there, with the reason.
+    if powered.is_ok() && !(power is .Stop) { ic.sandbox.egress.after_start(on) }
+    if from_stop { ic.sandbox.ledger.note_at(container, asked_at, ic.sandbox.ledger.START, by is .Keeper) }
+    powered?
+    rest(on, if power is .Stop { .Held } else { .Awake })
+    ic.ui.Screen.done(verdict(on, power, sidecar is .Some(_)))
+    ic.ui.Screen.later(afterwards(on, power))
+}
+
+/// A START OR RESTART WITH A SHAPE WAITING IS THE RECREATE THAT APPLIES IT: the same image, the saved shape, the same
+/// pre-flight as any swap.
+priv fn onto_shape(power: Power, slug: str, by: By, sidecar: Option<str>, waiting: ic.shape.Shape)
+    needs { ic.Device } fails { ic.Fail }
+{
+    ic.ui.Screen.note(
+        "$slug has a shape saved for its next restart (${waiting.describe()}), so it is recreated with that shape.",
+    )
+    ic.sandbox.recreate.reshape(slug, ic.shape.Ask {}, .Run)?
+    if sidecar is .Some(tunnel) { power_one("start", tunnel)? }
+    ic.sandbox.ledger.note(slug, kind_of(power), by is .Keeper)
+    ic.ui.Screen.done(verdict(slug, power, sidecar is .Some(_)))
+    ic.ui.Screen.later(afterwards(slug, power))
+}
+
+/// What the ledger counts a start or a restart as.
+priv fn kind_of(power: Power) -> str { if power is .Restart { ic.sandbox.ledger.RESTART } else { ic.sandbox.ledger.START } }
+
+/// ONE LOOK BEFORE A POWER CHANGE: the sandbox container's own inspect object, and whether the tunnel sidecar an older
+/// setup left exists.
+///
+/// A start used to ask docker four separate questions about the same two containers before anything started (does the
+/// sandbox exist, its env, its whole inspect, does the sidecar exist), each a docker call of between 90 and 510 ms on
+/// Docker Desktop. `docker inspect --type container <sandbox> <tunnel>` answers all four: docker prints every container
+/// it found as one JSON array and names the rest on stderr, exiting 1. `--type container` asks after nothing but
+/// containers: an untyped inspect of a missing name goes on to ask after an image, a network and a volume of that name
+/// too. An answer that is not a JSON array is asked the old way, one question at a time.
+struct Found {
+    sandbox: Option<std.json.Value>
+    tunnel: bool
+}
+
+/// Whether the look settles what [[ic.docker.require_daemon]] asks: a docker that printed this sandbox's own container
+/// answers, and runs Linux containers. A wake skips that call, one more docker CLI run in front of the start.
+fn answered_for(found: Option<Found>) -> bool { found is .Some(all) && all.sandbox is .Some(_) }
+
+/// Whether the look saw the sandbox stopped, a moment ago under the lock with nothing in between. A look that did not
+/// read, or does not say, is not a stop.
+fn stopped(inspected: Option<std.json.Value>) -> bool {
+    inspected is .Some(object) && ic.json.flag(object, "/State/Running") == .Some(false)
+}
+
+/// The look; `.None` when docker's answer does not read, so the caller asks the old way.
+priv fn look(container: str, tunnel: str) -> Option<Found> needs { ic.docker.Cli } {
+    let .Ok(ran) = try ic.docker.capture_bounded(
+        ["inspect", "--type", "container", "$container", "$tunnel"],
+        ic.docker.READ_LIMIT,
+    ) else { return .None }
+    if ran.timed_out { return .None }
+    let found = found_of(ran.stdout, container, tunnel)?
+    // Docker prints an empty array for an engine it could not reach too, and only its own "no such container" says that
+    // there is none.
+    if found.sandbox is .None && !ic.sandbox.side.no_such_container(ran.stderr) { .None } else { .Some(found) }
+}
+
+/// The look's stdout read, whatever docker exited with. `.None` for anything but a JSON array.
+fn found_of(stdout: str, container: str, tunnel: str) -> Option<Found> {
+    let all = ic.json.parse(stdout.trim())?
+    if !all.is_array() { return .None }
+    let found = Found { sandbox: .None, tunnel: false }
+    for object in ic.json.list(all, "") {
+        let name = ic.json.text(object, "/Name") ?? ""
+        while name.starts_with("/") { name = name[1..].clone() }
+        if name == tunnel { found.tunnel = true }
+        if name == container && found.sandbox is .None { found.sandbox = .Some(object.clone()) }
+    }
+    .Some(found)
+}
+
+/// A container's env out of its inspect object, NUL-framed the way [[ic.docker.container_env_nul]] reads it.
+fn env_of(inspected: std.json.Value) -> Vec<u8> {
+    let env: Vec<u8> = []
+    for pair in ic.docker.env_pairs(inspected) {
+        env.push_str(pair)
+        env.push(0)
+    }
+    env
+}
+
+/// The env asked on its own, for a look that did not read.
+priv fn env_now(container: str) -> Option<Vec<u8>> needs { ic.docker.Cli } {
+    (try ic.docker.container_env_nul(container)).ok()
+}
+
+/// A start that would only end in docker's "not a directory" mount error, refused with what it means and the way on:
+/// the key its stores are encrypted with is gone ([[ic.sandbox.at_rest.lost_key]]), so neither a start nor the recreate
+/// a saved shape asks for can bring it up. Read off the look where there was one, else asked. An inspect that answers
+/// nothing leaves the start to say what docker says.
+priv fn refuse_lost_key(slug: str, container: str, seen: Option<std.json.Value>) needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let inspected = seen.clone()
+    if inspected is .None { inspected = ic.json.parse(ic.docker.inspect(container, "{{json .}}") ?? "") }
+    let .Some(object) = inspected else { return }
+    if ic.sandbox.at_rest.lost_key(object) is .Some(key) {
+        fail ic.Fail { said: ic.sandbox.at_rest.lost_key_message(slug, key) }
+    }
+}
+
+/// The report key rides on the env a verb can read now, for a later `ic sandbox fix` that cannot.
+priv fn remember_key(slug: str, env: Option<Vec<u8>>) needs { awslc.Native, ic.docker.Cli, std.sys.Fs } {
+    if env is .Some(pairs) { ic.sandbox.fix.report.remember_from_env(slug, pairs) }
+}
+
+/// A restart's note in the ledger (or a start's of a sandbox not seen stopped), on the container the look found, so the
+/// ledger need not ask again which container holds the volume. Without a look, the note asks everything itself.
+priv fn note(slug: str, container: str, seen: Option<std.json.Value>, power: Power, by: By)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    let auto = by is .Keeper
+    if seen is .Some(_) {
+        ic.sandbox.ledger.note_on(container, kind_of(power), auto)
+    } else {
+        ic.sandbox.ledger.note(slug, kind_of(power), auto)
+    }
+}
+
+/// Every container is tried, in [[order]], and what refused is said after: a tunnel that would not stop must not leave
+/// the sandbox itself running.
+priv fn power_all(power: Power, container: str, sidecar: Option<str>) needs { ic.docker.Cli } fails { ic.Fail } {
+    let refused: Vec<str> = []
+    for name in order(power, container, sidecar) {
+        if (try power_one(power.verb(), name)) is .Err(e) { refused.push(e.said) }
+    }
+    if refused.len() > 0 { fail ic.Fail { said: std.text.join(refused, "\n       ") } }
+}
+
+priv fn power_one(verb: str, name: str) needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_bounded(["$verb", "$name"], POWER_LIMIT)?
+    if ran.timed_out {
+        fail ic.Fail { said: ic.ui.explain(
+            "docker $verb $name did not finish within ${ic.util.seconds(POWER_LIMIT)}s.",
+            .Some("Docker on this device is not answering in time."),
+            .Some("restart Docker, then run the same command again."),
+        ) }
+    }
+    if !ran.success() { fail ic.Fail { said: "docker $verb $name failed: ${ran.stderr}" } }
+}
+
+/// ASLEEP, NOT STOPPED. `ic sandbox sleep` takes the containers down exactly as a stop does (through Docker's API, so
+/// the `unless-stopped` policy leaves them down, the tunnel first), but nobody decided the sandbox should stay down:
+/// the next wake starts it again, and the fix engine reads it as well rather than as a stop to ask about. Not a repair
+/// the keeper's restart limit counts. The caller holds the sandbox's lock and has seen it running. Answers whether a
+/// tunnel sidecar went down with it.
+pub fn sleep(slug: str, alarm: Option<u64>) -> bool needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    remember_key(slug, env_now(container))
+    let tunnel = "${ic.sandbox.TUNNEL_PREFIX}$slug"
+    let sidecar: Option<str> = if ic.docker.container_exists(tunnel) { .Some(tunnel) } else { .None }
+    // Noted while it still runs, so the moment is the container's own clock.
+    ic.sandbox.ledger.note(slug, ic.sandbox.ledger.SLEEP, false)
+    let _ = ic.sandbox.intent.leave(
+        container,
+        .Stop,
+        "put to sleep: nothing was working in it and it had been quiet past the idle limit; the next wake starts it again.",
+    )
+    power_all(.Stop, container, sidecar)?
+    settle(slug, .Asleep, alarm)
+    sidecar is .Some(_)
+}

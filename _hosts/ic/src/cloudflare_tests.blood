@@ -1,0 +1,31 @@
+namespace ic.cloudflare
+
+/// What [[validate_token]] makes of an answer: nothing for a token that holds, else the sentence.
+priv fn said_of(status: u16, body: str) -> str needs { fetch.Http, fetch.StubControl } {
+    fetch.Http.Stub.on(.Get, VERIFY_URL, fetch.Canned { status, body: std.bytes.of_str(body) })
+    match (try validate_token("t0ken")) { .Ok(_) => "", .Err(e) => e.said }
+}
+
+test "an active token passes and every other answer names what to do" {
+    provide { fetch.Http.Stub } {
+        assert said_of(200, r#"{"success":true,"errors":[],"result":{"id":"x","status":"active"}}"#) == ""
+        let seen = fetch.Http.Stub.seen()
+        assert seen[0].headers.contains(("Authorization", "Bearer t0ken"))
+    }
+    let bad: Vec<(u16, str)> = [
+        (200, r#"{"success":true,"result":{"status":"expired"}}"#),
+        (200, r#"{"success":true,"result":{}}"#),
+        (200, r#"{"success":false,"result":{"status":"active"}}"#),
+        (200, r#"{"success":true}"#),
+        (200, "<html>"),
+        (401, r#"{"success":false}"#),
+        (403, ""),
+    ]
+    for (status, body) in bad {
+        provide { fetch.Http.Stub } { assert said_of(status, body).starts_with("the Cloudflare API token is invalid or inactive") }
+    }
+    // Cloudflare having a bad moment says nothing about the token.
+    provide { fetch.Http.Stub } {
+        assert said_of(503, "") == "could not reach the Cloudflare API to validate the token: http status: 503"
+    }
+}

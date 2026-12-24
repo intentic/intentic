@@ -1,0 +1,19 @@
+/// The cryptography Blood code in this repository uses: AWS-LC, through a shim of our own (shim/shim.h).
+///
+/// `std.crypto` and `pkg/tls` are unaudited and have no post-quantum key exchange, so nothing here that keeps a secret or
+/// checks a signature may call them. AWS-LC is what every Rust part of the repository already runs on (`aws-lc-rs`).
+/// The headers and libraries come from build.sh, one directory per target, which `_tools/blood/cc.sh` adds to each build.
+Package {
+    name: "awslc"
+    src: "src"
+    caps: []
+    ffi: Ffi {
+        symbols: ["itc_*"]
+        common: Link {
+            c_sources: ["shim/shim.c", "shim/certificate.c", "shim/tls_config.c", "shim/tls_session.c", "shim/roots.c", "shim/dtls.c", "shim/srtp.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+            libs: ["awslc_ssl", "awslc_crypto"]
+        }
+    }
+}

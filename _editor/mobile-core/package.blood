@@ -1,0 +1,22 @@
+/// The Android app's core: what the app shows, kept and drawn away from the interface.
+Package {
+    name: "intentic_mobile"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net]
+    test_caps: [.Process, .Random, .Stdio, .Tty, .Scheduler]
+    ffi: Ffi {
+        symbols: ["JNI_OnLoad", "itm_*", "mobile_*"]
+        common: Link {
+            c_sources: ["shim/jni.c", "shim/onig.c", "shim/process.c", "shim/sqlite.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-O2"]
+            libs: ["mobile_native"]
+        }
+    }
+    deps: [
+        Dep { name: "awslc", source: .Path { path: "../../_shared/awslc" }, allow_ffi: true }
+        Dep { name: "fetch", source: .Path { path: "../../_shared/fetch" }, caps: [.Net, .Clock, .Fs, .Env], allow_ffi: true }
+        Dep { name: "jsonx" }
+        Dep { name: "md", source: .Blood }
+    ]
+}

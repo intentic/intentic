@@ -2,6 +2,7 @@
 //! PowerShell; `cmd` when asked for; `wsl.exe -d <distro>` for a `wsl:<distro>` environment. Linux: the user's login
 //! shell, or another one `/etc/shells` lists when asked for by name. A container runs Docker directly in that environment.
 
+use std::ffi::OsStr;
 #[cfg(not(windows))]
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -46,20 +47,48 @@ pub async fn launch(
     };
     // A person's shell, not an agent's: the keyring's hint must not ride along from the agent that started remoted.
     launch.command.env_remove("INTENTIC_AGENT_COMMAND");
+    #[cfg(windows)]
+    in_full(&mut launch.command)?;
     Ok(launch)
+}
+
+// Windows is given the program's file and not its name: a name that is not found it would look for in the folder this
+// process stands in, which may be a stranger's.
+#[cfg(windows)]
+fn in_full(command: &mut CommandBuilder) -> Result<(), Refusal> {
+    let program = command.get_argv()[0].clone();
+    if Path::new(&program).is_absolute() {
+        return Ok(());
+    }
+    let found = first_in(command.get_env("PATH").unwrap_or_default(), &program);
+    let Some(found) = found else {
+        return Err(Refusal(format!(
+            "{} was not found on this computer",
+            program.to_string_lossy()
+        )));
+    };
+    command.get_argv_mut()[0] = found.into_os_string();
+    Ok(())
 }
 
 /// What a distro's shell is told it is called: the variable `consoles::busy_in` finds it by, since no list of Windows'
 /// processes has what runs in a distro.
 pub const NAMED: &str = "INTENTIC_TERMINAL";
 
+fn is_wsl(program: &OsStr) -> bool {
+    program
+        .to_str()
+        .and_then(|path| path.rsplit(['\\', '/']).next())
+        .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
+}
+
 /// Names the terminal to the distro's shell it opens. A shell of this system's own is found by its process, so it is told
 /// nothing.
 pub fn named(command: &mut CommandBuilder, terminal: &str) {
-    if command
+    if !command
         .get_argv()
         .first()
-        .is_none_or(|program| program != "wsl.exe")
+        .is_some_and(|program| is_wsl(program))
     {
         return;
     }
@@ -167,13 +196,18 @@ fn start_in(cwd: Option<&str>) -> Option<PathBuf> {
         .or_else(home)
 }
 
-/// The first `name` on PATH (with PATHEXT's extensions on Windows), as a program would be found.
+/// The first `name` on this process's PATH.
 pub fn on_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).find_map(|dir| {
-        let candidate = dir.join(name);
-        candidate.is_file().then_some(candidate)
-    })
+    first_in(&std::env::var_os("PATH")?, OsStr::new(name))
+}
+
+// A folder that is not said from the root on is left out: what it means changes with the folder a program is started in,
+// and an empty one means that folder itself.
+fn first_in(path: &OsStr, name: &OsStr) -> Option<PathBuf> {
+    std::env::split_paths(path)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(name))
+        .find(|candidate| candidate.is_file())
 }
 
 #[cfg(windows)]
@@ -324,9 +358,27 @@ mod tests {
             env(&command, "WSLENV").as_deref(),
             Some("GOPATH/p:INTENTIC_TERMINAL/u")
         );
+        let mut in_full = CommandBuilder::new(r"C:\Windows\System32\wsl.exe");
+        named(&mut in_full, "web-2");
+        assert_eq!(env(&in_full, NAMED).as_deref(), Some("web-2"));
         let mut native = CommandBuilder::new("pwsh.exe");
         named(&mut native, "web-1");
         assert_eq!(env(&native, NAMED), None);
+    }
+
+    // The tests run in the crate's folder, so a relative PATH finds what lies there, as it would find a stranger's.
+    #[test]
+    fn a_program_is_looked_for_only_in_folders_said_from_the_root_on() {
+        let here = std::env::current_dir().unwrap();
+        let name = OsStr::new("Cargo.toml");
+        let joined = |folders: &[&Path]| std::env::join_paths(folders).unwrap();
+        for folder in ["", ".", "./", "../terminals"] {
+            assert_eq!(first_in(&joined(&[Path::new(folder)]), name), None);
+        }
+        assert_eq!(
+            first_in(&joined(&[Path::new("."), &here]), name),
+            Some(here.join(name))
+        );
     }
 
     #[test]
@@ -451,10 +503,14 @@ mod tests {
                 .await
                 .is_err()
         );
-        let wsl = launch(&Environment::Wsl("Ubuntu".into()), None, Some("/tmp"), None)
-            .await
-            .ok()
-            .unwrap();
+        let wsl = match launch(&Environment::Wsl("Ubuntu".into()), None, Some("/tmp"), None).await {
+            Ok(launched) => launched,
+            Err(refused) => {
+                // A Windows without WSL.
+                assert_eq!(refused.0, "wsl.exe was not found on this computer");
+                return;
+            }
+        };
         assert_eq!(wsl.title, "Ubuntu");
         let argv: Vec<String> = wsl
             .command
@@ -462,6 +518,7 @@ mod tests {
             .iter()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(argv, ["wsl.exe", "-d", "Ubuntu", "--cd", "/tmp"]);
+        assert!(Path::new(&argv[0]).is_absolute() && is_wsl(OsStr::new(&argv[0])));
+        assert_eq!(argv[1..], ["-d", "Ubuntu", "--cd", "/tmp"]);
     }
 }

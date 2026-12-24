@@ -11,7 +11,7 @@ pub const UPLOAD: Endpoint = Endpoint::post("/workspace/upload");
 pub const ATTACHMENTS: &str = ".intentic/records/artifacts/attachments";
 
 /// The query for one part of an upload to `path`, starting `offset` bytes in.
-pub fn upload_query(path: &str, offset: usize) -> String {
+pub fn upload_query(path: &str, offset: u64) -> String {
     query(&[
         ("path", Some(path.to_owned())),
         ("offset", Some(offset.to_string())),

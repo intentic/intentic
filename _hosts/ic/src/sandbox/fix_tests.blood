@@ -1,0 +1,166 @@
+namespace ic.sandbox.fix
+
+const SLUG: str = "sandbox-0123456789ab"
+
+priv fn stand(host_checks: [model.Check], own: [model.Check]) -> Snapshot {
+    Snapshot {
+        host: host.DeviceFacts {
+            os: .Linux, desktop: .Absent, engine: .Up { os: "linux" }, free_gib: .Some(100), disk_place: "/", agent: .Running,
+        },
+        host_checks: host_checks.to_vec(),
+        sandboxes: [Sandbox {
+            slug: SLUG, facts: chain.ChainFacts { slug: SLUG }, own: own.to_vec(), network: model.Check.ok(.Network),
+        }],
+    }
+}
+
+priv fn broken(id: model.Id, repair: model.Repair) -> model.Check {
+    model.Check.fail(id, "p", "r", .Do { repair: repair.clone() })
+}
+
+test "a persons own docker keeps its findings and loses its repairs" {
+    let theirs = own_engine(model.Check.fail(
+        .Docker,
+        "Docker Desktop is running, but its engine does not answer at all.",
+        "restart Docker Desktop.",
+        .Do { repair: .RestartDesktop },
+    ))
+    assert theirs.fix is .You
+    assert theirs.failed()
+    let remedy = theirs.remedy.get()?
+    assert remedy.starts_with("restart Docker Desktop.")
+    assert remedy.contains("your own engine")
+    // A sandbox's own repair, and our engine's, are still Intentic's to make.
+    assert own_engine(broken(.DockerApp, .StartIntenticEngine)).repair() == .Some(.StartIntenticEngine)
+    assert own_engine(broken(.Docker, .Prerequisite { id: "docker-users" })).fix is .You
+    assert own_engine(broken(.Docker, .Prerequisite { id: "wsl-features" })).repair() == .Some(.Prerequisite { id: "wsl-features" })
+}
+
+test "automatic fixes go first and a declined consent is not asked again" {
+    let snapshot = stand([broken(.Docker, .RestartDesktop)], [broken(.Container, .Start)])
+    let start = Step { scope: .Some(SLUG), id: .Container, repair: .Start }
+    let restart = Step { scope: .None, id: .Docker, repair: .RestartDesktop }
+    assert next(snapshot, [], []) == .Some(start.clone())
+    assert next(snapshot, [start.clone()], []) == .Some(restart.clone())
+    assert next(snapshot, [start], [restart]) is .None
+}
+
+test "a sandbox left to the other side is answered as settled and never checked" {
+    let report = elsewhere_report(ic.sandbox.side.Side.new("linux", .None))
+    assert ic.json.text(report, "/outcome") == .Some("elsewhere")
+    assert ic.json.text(report, "/stage") == .Some("done")
+    assert ic.json.list(report, "/checks").is_empty()
+    assert (ic.json.text(report, "/doing") ?? "").contains("ic on WSL or Linux created it")
+}
+
+test "a side that keeps no sandbox names the machines trouble and leaves it" {
+    let left = left_alone(model.Check.fail(
+        .DockerApp,
+        "Docker Desktop is not running, so neither is your sandbox.",
+        "start Docker Desktop",
+        .Do { repair: .StartDesktop },
+    ))
+    assert left.state is .Warn
+    assert left.repair() is .None
+    assert (left.problem ?? "").ends_with("so it was left as it is.")
+    // Nothing to do about it either way: untouched.
+    let yours = model.Check.fail(.Disk, "full", "free some", .You)
+    assert left_alone(yours) == yours
+    assert left_alone(model.Check.ok(.Docker)) == model.Check.ok(.Docker)
+}
+
+test "a record is this sides when it says so or says nothing" {
+    let here = ic.sandbox.side.Side.new("linux", .Some("archlinux"))
+    let by = [("linux/archlinux", true), ("linux", true), ("windows", false), ("linux/ubuntu", false)]
+    for (side, ours) in by {
+        assert record_is_ours(ic.record.ChannelRecord { side: .Some(side.clone()), current: .Some("img") }, here) == ours
+    }
+    // An older record cannot be told apart.
+    assert record_is_ours(ic.record.ChannelRecord { current: .Some("img") }, here)
+}
+
+test "a stop outside ic is held unless the keeper slept it and running again is awake" {
+    let plain = ic.record.ChannelRecord {}
+    let held = ic.record.ChannelRecord { held: true }
+    let asleep = ic.record.ChannelRecord { asleep: true }
+    let cases: Vec<(ic.record.ChannelRecord, bool, bool, Option<ic.sandbox.power.Rest>)> = [
+        (plain.clone(), true, false, .Some(.Held)),
+        // The keeper's sleep is no person's stop.
+        (asleep.clone(), true, false, .None),
+        (held.clone(), true, false, .None),
+        (asleep.clone(), false, false, .None),
+        (plain.clone(), false, false, .None),
+        (held, false, true, .Some(.Awake)),
+        // Started from Docker Desktop: awake.
+        (asleep, false, true, .Some(.Awake)),
+        (plain, false, true, .None),
+    ]
+    for (record, stopped_outside, running, rest) in cases { assert rest_after(record, stopped_outside, running) == rest }
+}
+
+test "the answer line carries an adoption and the ledger beside the report" {
+    let report = ic.fake.json(r#"{"stage":"done","checks":[]}"#)
+    assert answer_line("s", report, Beside {}) == r#"{"report":{"checks":[],"stage":"done"},"slug":"s"}"#
+    let full = ic.fake.json(answer_line("s", report, Beside {
+        adopted: .Some(ic.sandbox.side.Adoption {
+            from: ic.sandbox.side.Side.new("windows", .Some("windows")), since: .Some(7),
+        }),
+        ledger: (ic.sandbox.ledger.Ledger {}).noted("restart", 9, true),
+        containment: .Some(ic.fake.json(r#"[{"check":"Swap bound","state":"ok"}]"#)),
+    }))
+    assert ic.json.text(full, "/containment/0/check") == .Some("Swap bound")
+    assert ic.json.text(full, "/adopted/from") == .Some("windows")
+    assert ic.json.count(full, "/repairs/restart/count") == .Some(1)
+    // The platform's report is untouched.
+    assert ic.json.find(full, "/report") == .Some(report)
+}
+
+test "doctor says how the sandbox last went down and why" {
+    let state = chain.Inspected.parse(
+        "exited|false|3|true|137|2026-10-05T22:00:00Z|8589934592|unless-stopped|2026-10-05T22:45:30Z",
+    ).get()?
+    let intent = ic.fake.json(r#"{"by":"keeper","action":"restart","reason":"Restarting the sandbox"}"#)
+    let down = last_down(.Present { state }, .Some(intent.clone())).get()?
+    assert ic.json.find(down, "/container") == .Some(ic.fake.json(
+        r#"{"exitCode":137,"finishedAt":"2026-10-05T22:45:30.000Z","oomKilled":true,"restarts":3,"startedAt":"2026-10-05T22:00:00.000Z","status":"exited"}"#,
+    ))
+    assert ic.json.find(down, "/restartIntent") == .Some(intent)
+    assert last_down(.Unknown, .None) is .None
+    let line = ic.fake.json(answer_line("s", ic.fake.json("{}"), Beside { last_down: .Some(down) }))
+    assert ic.json.count(line, "/lastDown/container/exitCode") == .Some(137)
+}
+
+test "a repair says the finding that made it" {
+    let check = model.Check.fail(
+        .Daemon,
+        "the daemon inside the container does not answer /health.",
+        "restart it",
+        .Do { repair: .Restart },
+    )
+    assert doing_because(.Restart, .Some(check))
+        == "Restarting the sandbox, because Daemon health: the daemon inside the container does not answer /health."
+    assert doing_because(.Restart, .None) == "Restarting the sandbox"
+    let long = model.Check.fail(.Tunnel, "x".repeat(400), "r", .Do { repair: .Restart })
+    let said = doing_because(.Restart, .Some(long))
+    // Three hundred characters, of which the mark takes three bytes.
+    assert said.len() == DOING_MAX + 2
+    assert said.ends_with("…")
+}
+
+test "a repair says which side of the machine made it and whether anyone asked" {
+    assert actor(ic.sandbox.side.Side.new("linux", .Some("archlinux")), true) == "by ic on WSL (archlinux), unattended"
+    assert actor(ic.sandbox.side.Side.new("windows", .Some("windows")), false) == "by ic on Windows"
+    let wsl: model.Repair = .ShutdownWsl
+    let restart: model.Repair = .Restart
+    let desktop: model.Repair = .StartDesktop
+    assert wsl.restarts_engine() && !restart.restarts_engine() && !desktop.restarts_engine()
+}
+
+test "a sandboxs report is the machines checks and its own in the contracts order" {
+    let snapshot = stand(
+        [model.Check.ok(.Docker), model.Check.ok(.Agent), model.Check.ok(.Disk)],
+        [model.Check.ok(.Container), model.Check.ok(.Tunnel)],
+    )
+    let ids = [check.id.wire() for check in snapshot.checks_of(snapshot.sandboxes[0])]
+    assert ids == ["docker", "disk", "container", "network", "tunnel", "agent"]
+}

@@ -1,0 +1,59 @@
+namespace docker_host.wsl_path
+
+test "a drive path lands under the lowercased drive in both slash spellings" {
+    assert wsl_mount_path(r"C:\Users\ada\.intentic\backups\abc\repo") == .Some("/mnt/c/Users/ada/.intentic/backups/abc/repo")
+    assert wsl_mount_path("D:/movies/films") == .Some("/mnt/d/movies/films")
+    assert wsl_mount_path(r"e:\") == .Some("/mnt/e")
+}
+
+test "the verbatim prefix is dropped and doubled or trailing separators do not survive" {
+    assert wsl_mount_path(r"\\?\C:\Users\me\AppData\Local\Temp\drop-1\") == .Some("/mnt/c/Users/me/AppData/Local/Temp/drop-1")
+    assert wsl_mount_path(r"C:\a\\b//c") == .Some("/mnt/c/a/b/c")
+}
+
+test "spaces and non ascii names are kept as they are" {
+    assert wsl_mount_path(r"C:\Users\Zażółć\Moje filmy\🎬") == .Some("/mnt/c/Users/Zażółć/Moje filmy/🎬")
+}
+
+test "a linux path is handed back unchanged" {
+    assert wsl_mount_path("/mnt/c/Users/me") == .Some("/mnt/c/Users/me")
+    assert wsl_mount_path("/var/lib/x") == .Some("/var/lib/x")
+}
+
+test "shares other distros and relative paths have no place in the distro" {
+    for path in [
+        r"\\nas\films",
+        r"\\?\UNC\nas\films",
+        r"\\wsl.localhost\Ubuntu\home\me",
+        r"\\wsl$\Ubuntu\home\me",
+        r"films\new",
+        r"C:films",
+        "C:",
+        "",
+        "1:/x",
+    ] {
+        assert wsl_mount_path(path) == .None
+    }
+}
+
+test "a bind spec translates only its source" {
+    assert bind_spec(r"C:\stage", "/stage:ro") == .Some("/mnt/c/stage:/stage:ro")
+    assert bind_spec(r"\\nas\x", "/src:ro") == .None
+}
+
+test "the engine distro mounts drives where this module looks" {
+    provide { std.sys.Host } {
+        // A test runs in the workspace's root, where its paths start.
+        let conf = std.sys.Fs.read_text("_hosts/ic/engine/rootfs/wsl.conf")?
+        let section = ""
+        let enabled = false
+        for line in conf.lines() {
+            if line.starts_with("[") { section = line.clone() }
+            if section != "[automount]" { continue }
+            // A root of its own moves the drives away from DRIVES_ROOT, which then has to follow it.
+            assert !line.trim_start().starts_with("root")
+            if line == "enabled=true" { enabled = true }
+        }
+        assert enabled
+    }
+}

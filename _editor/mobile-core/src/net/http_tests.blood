@@ -1,0 +1,24 @@
+namespace mobile.net
+
+test "only a server's own JSON error names its refusal" {
+    assert refusal_names(r#"{"defined":false,"code":"UNAUTHORIZED","status":401,"message":"Unauthorized"}"#, ["code"])
+    assert refusal_names(r#"{"error":"session expired"}"#, ["code", "error"])
+    for page in ["", "Unauthorized", "<!DOCTYPE html><html><body>Sign in to continue</body></html>", "null", "{}", r#"{"code":""}"#, r#"{"code":401}"#, r#"["UNAUTHORIZED"]"#] {
+        assert !refusal_names(page, ["code", "error"])
+    }
+    // A field the caller does not take is not its server's word.
+    assert !refusal_names(r#"{"error":"Forbidden"}"#, ["code"])
+}
+
+priv fn event(name: str, data: str) -> fetch.Event { fetch.Event { event: .Some(name.clone()), data: .Some(data.clone()) } }
+
+test "reads oRPC messages, done and errors" {
+    assert frame_of<Told2>(event("message", r#"{"n":1}"#)) is .Some(.Message(told)) && told.n == 1
+    assert frame_of<Told2>(event("done", "")) is .Some(.Done)
+    assert frame_of<Told2>(event("error", r#"{"code":"GONE"}"#)) is .Some(.Thrown(why)) && why == r#"{"code":"GONE"}"#
+    assert frame_of<Told2>(event("message", "")) is .None
+    assert frame_of<Told2>(event("message", "<html>")) is .Some(.Unread(_))
+}
+
+@derive(jsonx.Json, Eq, Show)
+priv struct Told2 { n: u32 }

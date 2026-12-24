@@ -1,0 +1,168 @@
+namespace ic.runner
+
+const OVERLAY: str = "FROM ghcr.io/intentic/sandbox:stable\n\nRUN apt-get install -y ffmpeg\n"
+
+test "a fresh runner mounts its own nix store beside the key" {
+    let nix = ic.sandbox.nix_store.mount("runner-desk")
+    assert run_mounts(.None, "runner-desk") == nix
+    assert run_mounts(.Some("/keys/k:/run/key:ro"), "runner-desk") == "/keys/k:/run/key:ro\n$nix"
+}
+
+test "a generated name is six lowercase hex digits" {
+    assert generated_name(0x1234_5678_9abc_def0) == "0fedcb"
+    assert slug_of(generated_name(7))? == "runner-700000"
+}
+
+test "a runner with no container and no leftovers is already gone" {
+    let live: Option<Vec<str>> = .Some(["runner-shed"])
+    assert already_gone("runner-desk", live, { => false })
+    assert !already_gone("runner-desk", live, { => true })
+    let asked = false
+    assert !already_gone("runner-shed", live, { => { asked = true; false } })
+    // Not asked when a container answers.
+    assert !asked
+    // Docker that could not answer is never read as "nothing here".
+    assert !already_gone("runner-desk", .None, { => false })
+}
+
+/// The trust anchor: only content that still hashes to what the parent's owner approved is ever built, the exact
+/// property `ic sandbox rebuild` holds, restated for an overlay that arrived over the wire.
+test "a shipped overlay that does not hash to its pin is refused" {
+    provide { awslc.Native } {
+        let pin = "a".repeat(64)
+        assert refusal(try verified_overlay(OVERLAY, pin, "img", "runner-x")).contains("does not hash")
+    }
+}
+
+test "a verified overlay names its base target and runtime asks" {
+    provide { awslc.Native } {
+        let asking = "# intentic:runtime --gpus=all\n$OVERLAY"
+        let hash = ic.util.sha256_hex(asking)
+        let verified = verified_overlay(asking, hash, "img", "runner-x")?
+        assert verified.base == "ghcr.io/intentic/sandbox:stable"
+        // Same derivation as the rebuild flow: the first 12 hash chars tag the built image, per slug.
+        assert verified.target == "intentic-sandbox-env-runner-x:${hash[..12]}"
+        assert verified.runtime_lines == "# intentic:runtime --gpus=all"
+    }
+}
+
+/// The base rule survives the wire: an overlay whose FROM is neither official, the dev tag, nor the image this
+/// invocation was explicitly pointed at must not build, or a crafted overlay picks its own base.
+test "a foreign base is refused and an explicit image match is allowed" {
+    provide { awslc.Native } {
+        let foreign = "FROM evil.example/whatever:latest\nRUN true\n"
+        assert refusal(try verified_overlay(foreign, ic.util.sha256_hex(foreign), "img", "runner-x"))
+            .contains("must start with FROM")
+        let pinned = "FROM my-registry/custom:1\nRUN true\n"
+        assert (try verified_overlay(pinned, ic.util.sha256_hex(pinned), "my-registry/custom:1", "runner-x")).is_ok()
+    }
+}
+
+test "an overlay with no from is refused" {
+    provide { awslc.Native } {
+        assert refusal(try verified_overlay("RUN true\n", ic.util.sha256_hex("RUN true\n"), "img", "runner-x"))
+            .contains("no FROM")
+    }
+}
+
+/// Without these a runner reads its free disk off the engine's growing disk, never the drive under it.
+test "a runner comes up on the contracts own line with its engine its slug and its key" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        docker_answers()
+        up(Up {
+            parent_url: "https://box.example",
+            pair_token: "pair-4711",
+            name: .Some("desk"),
+            definition_file: .None,
+            overlay_file: .None,
+            environment_hash: .None,
+        })?
+        let launch = bounded.Script.lines().filter({ line => line.starts_with("docker run ") && line.contains(" -d ") })
+        let line = launch[0].clone()
+        assert line.contains("-e HOST_ENGINE=${ic.engine.stamp()}")
+        // How it finds itself in the host's reserve file (`rejected[].slug`).
+        assert line.contains("-e HOST_SANDBOX_SLUG=runner-desk")
+        assert line.contains("--label dev.intentic.kind=runner")
+        assert line.ends_with("img")
+        // The key is made on this machine and named to the daemon, the token goes in on standard input.
+        assert ic.files.is_file("/h/keys/at-rest-runner-desk.key")
+        for ran in bounded.Script.ran() {
+            if !ran.cmd.args.contains("run-command") { continue }
+            let env = std.text.from_utf8_lossy(ran.cmd.input)
+            assert env.contains("RUNNER_PAIR_TOKEN=pair-4711\0")
+            assert env.contains("INTENTIC_AT_REST_KEY_FILE=/run/secrets/intentic-at-rest-key\0")
+            assert ran.cmd.args.contains("--no-local-publish")
+        }
+        assert !(std.sys.Stdio.Capture.stdout_text()?.contains("4711"))
+    }
+}
+
+test "a runner that does not start leaves nothing it made" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        docker_answers()
+        bounded.Script.on("docker run", bounded.refused(125, "docker: Error response from daemon: no space left"))
+        let ended = try up(Up {
+            parent_url: "https://box.example",
+            pair_token: "pair-4711",
+            name: .Some("desk"),
+            definition_file: .None,
+            overlay_file: .None,
+            environment_hash: .None,
+        })
+        let why = if ended is .Err(e) { e.said.clone() } else { "" }
+        assert why.contains("starting the runner failed")
+        assert why.contains("no space left")
+        assert !why.contains("4711")
+        assert bounded.Script.lines().contains("docker rm -f intentic-sandbox-runner-desk")
+        assert bounded.Script.lines().contains("docker volume rm intentic-workspace-runner-desk")
+    }
+}
+
+test "a runner needs a web address a token and an overlay with its hash" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_answers()
+        for (url, token, overlay, said) in [
+            ("box.example", "pair-4711", "", "web address"),
+            ("https://box.example", "  ", "", "pairing token is empty"),
+            ("https://box.example", "pair-4711", "/overlay", "travel together"),
+        ] {
+            let ended = try up(Up {
+                parent_url: url.clone(),
+                pair_token: token.clone(),
+                name: .None,
+                definition_file: .None,
+                overlay_file: if overlay.len() > 0 { .Some(overlay.clone()) } else { .None },
+                environment_hash: .None,
+            })
+            assert (if ended is .Err(e) { e.said.clone() } else { "" }).contains(said)
+        }
+    }
+}
+
+test "the runners are listed by their own names" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_answers()
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-runner-desk\nintentic-sandbox-work\n"))
+        bounded.Script.on("docker inspect", bounded.said("running\n"))
+        list()?
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        assert said.contains("desk")
+        assert !said.contains("work")
+    }
+}
+
+/// A docker on which nothing of the runner exists yet, and whose image answers with its own run line.
+priv fn docker_answers() needs { bounded.Script } {
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker version", bounded.said("linux"))
+    bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+    bounded.Script.on("docker volume inspect", bounded.refused(1, "Error: No such volume: x"))
+    bounded.Script.on("docker run -i", bounded.said("[\"run\",\"-d\",\"--memory-swap\",\"2g\",\"img\"]"))
+    bounded.Script.on("docker exec", bounded.said("{\"version\":\"1.0.0\"}"))
+}
+
+priv fn refusal(checked: Result<VerifiedOverlay, ic.Fail>) -> str {
+    if checked is .Err(e) { e.said.clone() } else { "" }
+}

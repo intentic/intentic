@@ -1,4 +1,4 @@
-# GAME CONTROLLERS FOR SANDBOXES (`ic os devices serve`, _hosts/ic/src/os/devices/mirror.rs): keeps the folder of every
+# GAME CONTROLLERS FOR SANDBOXES (`ic os devices serve`, _hosts/ic/src/os/devices/mirror.blood): keeps the folder of every
 # sandbox the owner grants game controllers holding a device file for each gamepad and joystick plugged in, and nothing
 # else, and takes back what a sandbox holds open once it may not keep it. Root, since making a device file takes
 # CAP_MKNOD and taking one back takes reading other processes' descriptors. On the desktop edition it also keeps the

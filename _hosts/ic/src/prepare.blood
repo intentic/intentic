@@ -1,0 +1,30 @@
+/// `ic docker prepare`: this computer brought to a running Docker, or told exactly why not.
+namespace ic.prepare
+
+/// What this PC still needs, all at once; nothing on one that has it all. Fails with why when the PC would not describe
+/// itself, which says nothing about what it lacks.
+pub fn unmet() -> Vec<plan.Requirement> needs { ic.Device } fails { ic.Fail } {
+    plan.requirements(facts.read(facts.LIMIT)?)
+}
+
+@derive(Copy)
+pub struct Args {
+    /// Consent given beforehand: `-y`, or `INSTALL_DOCKER=1` from the desktop app.
+    yes: bool
+    /// Reports and changes nothing.
+    dry_run: bool
+}
+
+/// Ends with 3 when it needs a yes it did not get, and with 4 when the PC has to restart first ([[ic.Fail.code]]).
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
+    if std.os.target() is .Windows { setup.run(args)? } else { elsewhere()? }
+}
+
+/// Off Windows this is a verdict alone: installing Docker is the installer's.
+fn elsewhere() needs { ic.Device } fails { ic.Fail } {
+    ic.util.step(.CheckingDocker, "checking Docker...")
+    let up = try ic.docker.require_daemon()
+    if rows.read_by_a_program() { plan.elsewhere(if up is .Ok(_) { "ready" } else { "needsSetup" }).tell() }
+    up?
+    ic.ui.Screen.note("Docker is ready on this device.")
+}

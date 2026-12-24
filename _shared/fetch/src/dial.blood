@@ -1,0 +1,143 @@
+namespace fetch
+
+/// What a request waits with: a queue for its sockets, and the handle that ends a wait from another thread.
+linear struct Waits {
+    poller: std.sys.Poller
+    waker: std.sys.Waker
+    events: Vec<std.sys.PollEvent>
+}
+
+fn Waits.open() -> Waits needs { std.sys.Poll } fails { Error } {
+    let poller = std.sys.Poll.open() catch { std.sys.IoError { kind, .. } => fail Error.Io(kind) }
+    let waker = poller.waker(std.sys.WAKE_TOKEN) catch { std.sys.IoError { kind, .. } => fail Error.Io(kind) }
+    Waits { poller, waker, events: [] }
+}
+
+fn Waits.close(move waits: Waits) needs { std.sys.Poll } {
+    let Waits { poller, waker, events: _ } = move waits
+    waker.release()
+    let _ = (try std.sys.Poll.close(mut poller)).ok()
+}
+
+/// Waits for a socket that is ready, into `events`. What was asked for may still not be there: a wait can end for nothing.
+fn Waits.wait(mut waits: Waits, patience: Patience, cancel: Cancel) needs { std.sys.Poll, std.sys.Clock } fails { Error } {
+    if cancel.is_cancelled() { fail Error.Cancelled }
+    let left = patience.left()?
+    let _ = std.sys.Poll.wait(mut waits.poller, mut waits.events, left) catch { std.sys.IoError { kind, .. } => fail Error.Io(kind) }
+    if cancel.is_cancelled() { fail Error.Cancelled }
+}
+
+/// How long one address has before the next is tried beside it (RFC 8305, section 8).
+const HEAD_START_NS: u64 = 250_000_000
+
+/// A connection that is being made.
+linear struct Attempt {
+    number: u64
+    fd: std.os.Fd
+}
+
+/// Connects to the first of `addresses` that answers. Each has a head start of a quarter second on the next, so a family
+/// or a machine that does not answer costs no more than that. The socket stays registered with `waits`.
+fn dial(mut waits: Waits, addresses: [std.sys.SocketAddr], patience: Patience, cancel: Cancel) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Error } {
+    let order = by_turns(addresses)
+    let attempts: Vec<Attempt> = []
+    let next: u64 = 0
+    let start = std.sys.Clock.now()
+    let last = Error.NoSuchHost("no address for it")
+    let won: Vec<std.os.Fd> = []
+    let ended: Option<Error> = .None
+    while won.len() == 0 && ended is .None {
+        if next < order.len() && (attempts.len() == 0 || std.sys.Clock.now() >= start) {
+            match begin(mut waits, order[next], next) {
+                .Done { fd } => won.push(move fd),
+                .Begun { attempt } => attempts.push(move attempt),
+                .Failed { why } => { last = why },
+            }
+            next += 1
+            start = std.sys.Clock.now() + HEAD_START_NS
+            continue
+        }
+        if attempts.len() == 0 {
+            ended = .Some(last.clone())
+            break
+        }
+        let until: Option<u64> = if next < order.len() { .Some(start) } else { .None }
+        // Its own end is no error: it is when the next one starts.
+        let turn = patience.or(until, .Connect)
+        if (try waits.wait(turn, cancel)).err() is .Some(why) {
+            if cancel.is_cancelled() || (try patience.left()).is_err() || !(why is .Timeout(_)) { ended = .Some(why) }
+            continue
+        }
+        for i in 0..waits.events.len() {
+            let number = waits.events[i].token.raw
+            let at = attempts.len()
+            for k in 0..attempts.len() {
+                if attempts[k].number == number { at = k }
+            }
+            if (try attempts.swap_remove(at)).ok() is .Some(attempt) {
+                let Attempt { number: _, fd } = move attempt
+                if (try std.sys.Net.connect_finish(fd)).err() is .Some(why) {
+                    last = Error.Io(why.kind)
+                    drop_socket(mut waits, move fd)
+                    // The next need not wait for its turn.
+                    start = 0
+                } else if won.len() == 0 {
+                    won.push(move fd)
+                } else {
+                    drop_socket(mut waits, move fd)
+                }
+            }
+        }
+    }
+    for attempt in move attempts {
+        let Attempt { number: _, fd } = move attempt
+        drop_socket(mut waits, move fd)
+    }
+    let first = won.try_remove(0)
+    // One at most was kept.
+    won.drain_with(|move fd| std.sys.Net.close_quiet(move fd))
+    match move first {
+        .Some(fd) => fd,
+        .None => fail ended ?? last,
+    }
+}
+
+priv enum Begun {
+    Done { fd: std.os.Fd }
+    Begun { attempt: Attempt }
+    Failed { why: Error }
+}
+
+priv fn begin(mut waits: Waits, to: std.sys.SocketAddr, number: u64) -> Begun needs { std.sys.Net, std.sys.Poll } {
+    let started = std.sys.Net.connect_start(to) catch { std.sys.IoError { kind, .. } => return .Failed { why: Error.Io(kind) } }
+    let (fd, done) = match move started {
+        .Connected { fd } => (move fd, true),
+        .InProgress { fd } => (move fd, false),
+    }
+    let watched = try std.sys.Poll.register_fd(mut waits.poller, fd.borrow(), std.sys.Token { raw: number }, std.sys.Interest.of(.Writable))
+    if watched.err() is .Some(why) {
+        std.sys.Net.close_quiet(move fd)
+        return .Failed { why: Error.Io(why.kind) }
+    }
+    if done { .Done { fd } } else { .Begun { attempt: Attempt { number, fd } } }
+}
+
+priv fn drop_socket(mut waits: Waits, move fd: std.os.Fd) needs { std.sys.Net, std.sys.Poll } {
+    let _ = (try std.sys.Poll.deregister_fd(mut waits.poller, fd.borrow())).ok()
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// The families in turns, beginning with the one the system put first (RFC 8305, section 4).
+fn by_turns(addresses: [std.sys.SocketAddr]) -> Vec<std.sys.SocketAddr> {
+    let first: Vec<std.sys.SocketAddr> = []
+    let second: Vec<std.sys.SocketAddr> = []
+    for address in addresses {
+        if address.is_v4() == addresses[0].is_v4() { first.push(address) } else { second.push(address) }
+    }
+    let order: Vec<std.sys.SocketAddr> = []
+    for i in 0..addresses.len {
+        if i < first.len() { order.push(first[i]) }
+        if i < second.len() { order.push(second[i]) }
+    }
+    order
+}

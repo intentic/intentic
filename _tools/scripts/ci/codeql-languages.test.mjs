@@ -34,7 +34,7 @@ test("scans the languages a push touched, and all of them when it cannot tell", 
         [["_editor/web/src/App.vue"], ["javascript-typescript"]],
         [["_shared/base/package.json"], ["javascript-typescript"]],
         [["_hosts/ic/src/main.rs", "docs/a.md"], ["rust"]],
-        [["_sandbox/netd/Cargo.lock"], ["rust"]],
+        [["_hosts/ic/Cargo.lock"], ["rust"]],
         [[".github/workflows/ci.yml", "_tools/x.mjs"], ["javascript-typescript", "actions"]],
         [[".github/codeql/codeql-config.yml"], ALL],
     ];

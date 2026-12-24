@@ -1,0 +1,116 @@
+/// The stream on a viewer's peer connection: asked for on its socket, moved there with a `hello` and a keyframe, and back again
+/// when it ends. The protocol itself is tested in cast-rtc; this is the hub, the socket and the port around it.
+namespace cast.server
+
+priv fn home() -> std.sys.SocketAddr { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127, 0, 0, 1]), 0) }
+
+/// The next JSON message on the socket that `is`, among whatever else comes.
+priv fn hear(mut c: cast.client.MediaClient, is: |browser_wire.BrowserMediaServerMessage| -> bool) -> Option<browser_wire.BrowserMediaServerMessage>
+    needs { reactor.System } {
+    let until: u64 = std.sys.Clock.now() + 5000 * MS
+    while std.sys.Clock.now() < until {
+        let next: Option<cast.client.Received> = c.recv(until.saturating_sub(std.sys.Clock.now()))
+        if move next is .Some(.Json(m)) && is(m) { return .Some(move m) }
+        if c.is_closed { break }
+    }
+    .None
+}
+
+/// Waits on both ways at once until the peer brings what `is`; what came on it before is told in `seen`.
+priv fn on_peer(mut p: cast.client.PeerClient, mut c: cast.client.MediaClient, mut seen: Vec<str>, wanted: str) -> bool
+    needs { reactor.System, cast.client.Peering } {
+    let until: u64 = std.sys.Clock.now() + 10_000 * MS
+    while std.sys.Clock.now() < until {
+        let _ = c.recv(0)
+        let what: str = match p.recv(10 * MS) {
+            .None => continue,
+            .Some(.Text { text }) => if text.contains("\"type\":\"hello\"") {
+                "hello ${if text.contains("\"track\":true") { "track" } else { "channel" }}"
+            } else {
+                "text"
+            },
+            .Some(.Media { message, .. }) => "message ${message[0]} ${message.len()}",
+            .Some(.Picture { unit, .. }) => "picture ${unit.len()}",
+            .Some(.Pointer { text }) => text.clone(),
+        }
+        seen.push(what.clone())
+        if what.starts_with(wanted) { return true }
+    }
+    seen.push("never: $wanted")
+    false
+}
+
+fn over_peer(path: str, hub: cast.hub.Hub, track: bool) -> Vec<str>
+    needs { reactor.System, awslc.Native, awslc.dtls.Native, awslc.srtp.Native, Typed } fails { cast.client.ClientError } {
+    hub.state.with({ mut s =>
+        s.stripes = 1
+        s.codec = "avc1.42e01f"
+        s.size = cast.geometry.Size { w: 640, h: 480 }
+        s.target_kbps = 2000
+        s.ceiling_kbps = 30_000
+    })
+    let c: cast.client.MediaClient = watch(path, a_token(false))?
+    defer cast.client.MediaClient.close(move c)
+    let p: cast.client.PeerClient = cast.client.PeerClient.open(home())?
+    defer cast.client.PeerClient.close(move p)
+    let id: u64 = hub.state.with({ mut s => s.clients[0].id })
+    let _ = c.send(.RtcOffer { sdp: p.viewer.offer(track) })
+    let answer: Option<browser_wire.BrowserMediaServerMessage> = hear(mut c, { m => m is .RtcAnswer { .. } || m is .RtcClosed { .. } })
+    let .Some(.RtcAnswer { sdp }) = answer else { return ["not answered"] }
+    p.answer(sdp)?
+    let seen: Vec<str> = []
+    if !on_peer(mut p, mut c, mut seen, "hello") { return seen }
+    hub.send(id, frame(1, true, 100_000, std.sys.Clock.now()))
+    let _ = on_peer(mut p, mut c, mut seen, if track { "picture" } else { "message 1" })
+    hub.send(id, .Pointer { json: "at 3,4" })
+    let _ = on_peer(mut p, mut c, mut seen, "at 3,4")
+    // Input counts from either way.
+    let _ = p.viewer.send(jsonx.encode(browser_wire.BrowserMediaClientMessage.Text { text: "over the peer" }))
+    let until: u64 = std.sys.Clock.now() + 5000 * MS
+    while Typed.all().is_empty() && std.sys.Clock.now() < until {
+        let _ = p.recv(5 * MS)
+        let _ = c.recv(0)
+    }
+    for line in Typed.all() { seen.push(line.clone()) }
+    // The viewer lets go: the socket hears why, then a `hello`, and the pictures come there.
+    let _ = c.send(.RtcClose)
+    seen.push("closed ${hear(mut c, { m => m is .RtcClosed { .. } }) is .Some(_)}")
+    let back: Option<browser_wire.BrowserMediaServerMessage> = hear(mut c, { m => m is .Hello { .. } })
+    seen.push("back ${back is .Some(.Hello { track: on, .. }) && on is .None}")
+    hub.send(id, frame(2, true, 0, std.sys.Clock.now()))
+    let picture: Option<cast.client.Received> = c.recv(5000 * MS)
+    seen.push("picture ${picture is .Some(.Media(a)) && a.header.id == 2}")
+    seen
+}
+
+test "the stream moves onto a viewer's peer connection and back, on its channels" {
+    provide { Ground } {
+        let seen: Vec<str> = watched(.OverPeer { track: false }, "peer", true)?
+        assert same(seen, ["hello channel", "message 1 100016", "at 3,4", "text over the peer", "closed true", "back true", "picture true", "exit 7"])
+    }
+}
+
+test "the pictures ride the peer's video track when the viewer asks for one" {
+    provide { Ground } {
+        let seen: Vec<str> = watched(.OverPeer { track: true }, "track", true)?
+        assert seen[0] == "hello track" && seen[1].starts_with("picture ")
+        assert same(seen[2..].to_vec(), ["at 3,4", "text over the peer", "closed true", "back true", "picture true", "exit 7"])
+    }
+}
+
+/// A server with no port says so, and one with no use for the offer too.
+fn no_peer(path: str) -> Vec<str> needs { reactor.System, awslc.Native } fails { cast.client.ClientError } {
+    let c: cast.client.MediaClient = watch(path, a_token(true))?
+    defer cast.client.MediaClient.close(move c)
+    let _ = c.send(.RtcOffer { sdp: "v=0" })
+    let told: Option<browser_wire.BrowserMediaServerMessage> = hear(mut c, { m => m is .RtcClosed { .. } })
+    [if told is .Some(.RtcClosed { reason }) { reason.clone() } else { "nothing" }]
+}
+
+test "an offer to a server with no port, or one that is none, is refused with words" {
+    provide { Ground } {
+        assert watched(.NoPeer, "noport", false)?[0] == cast.rtc.NO_PORT
+        let why: str = watched(.NoPeer, "nooffer", true)?[0].clone()
+        assert why != cast.rtc.NO_PORT && why != "nothing"
+    }
+}

@@ -1,0 +1,17 @@
+/// NVIDIA's hardware H.264 encoder: NVENC sessions on a CUDA context (Linux) or on a Direct3D 11 device, whose textures it
+/// encodes in place (Windows), through a shim of our own (shim/nvenc.h) that opens the driver's libraries when the first
+/// encoder is asked for. Nothing of NVIDIA's is linked, so a program
+/// with this package runs unchanged where there is no NVIDIA GPU.
+Package {
+    name: "cast_nvenc"
+    src: "src"
+    deps: [Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [], allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["itn_*"]
+        common: Link {
+            c_sources: ["shim/nvenc.c", "shim/load.c", "shim/exec.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-Wno-sign-compare", "-O2"]
+        }
+    }
+}

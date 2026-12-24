@@ -1,0 +1,240 @@
+namespace ic.os.devices.gpu_memory
+
+const VRAM: str = "drm/0000:03:00.0/vram"
+const VRAM0: str = "drm/0000:00:02.0/vram0"
+const ID: str = "4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
+
+fn a_card(name: str, capacity: u64) -> Region { Region { name: name.clone(), capacity } }
+
+fn write(file: str, line: str) -> Write { Write { file: file.clone(), line: line.clone() } }
+
+/// What a tree of files says at `file`.
+fn at(tree: [(str, str)], file: str) -> Option<str> {
+    let found: Option<str> = .None
+    for one in tree { if one.0 == file { found = .Some(one.1.clone()) } }
+    found
+}
+
+/// The tree with `file` saying `text`.
+fn with(tree: [(str, str)], file: str, text: str) -> Vec<(str, str)> {
+    let after = tree.to_vec()
+    after.push((file.clone(), text.clone()))
+    after
+}
+
+test "regions are the drm lines of the roots capacity file" {
+    let capacity = "$VRAM 8573157376\n$VRAM0 4294967296\naccel/0000:05:00.0/hbm 1024\ndrm/ 12\ndrm/0000:04:00.0/vram lots\n\n"
+    assert regions(capacity) == [a_card(VRAM, 8573157376), a_card(VRAM0, 4294967296)]
+    // No driver registered one.
+    assert regions("").is_empty()
+    let read = values("$VRAM 7499415552\n$VRAM0 max\nbroken\ndrm/x nope\n")
+    assert read.len() == 2
+    assert of_region(read, VRAM) == .Some(.Bytes(7499415552))
+    assert of_region(read, VRAM0) == .Some(.Max)
+    assert of_region(read, "drm/x") == .None
+}
+
+test "the reserve is an eighth between half a gib and one never more than half and the cap is the rest" {
+    let expected: Vec<(u64, u64)> = [
+        (0, 0),
+        (256 * MIB, 128 * MIB),
+        (512 * MIB, 256 * MIB),
+        (GIB, 512 * MIB),
+        (2 * GIB, 512 * MIB),
+        (4 * GIB, 512 * MIB),
+        (6 * GIB, 768 * MIB),
+        (8 * GIB, GIB),
+        (24 * GIB, GIB),
+    ]
+    for (capacity, kept) in expected {
+        assert reserve(capacity) == kept
+        assert cap(capacity) == capacity - kept
+    }
+    assert size(GIB) == "1.0 GiB"
+    assert size(7 * GIB + GIB / 2) == "7.5 GiB"
+    assert size(512 * MIB) == "512 MiB"
+}
+
+test "nothing is done without the controller or a region and each says why" {
+    let vram = [a_card(VRAM, 8 * GIB)]
+    assert blocker(.Some("cpuset cpu io memory hugetlb pids rdma misc dmem\n"), vram) == .None
+    assert blocker(.None, vram) == .Some(NO_CONTROLLER)
+    assert blocker(.Some("cpu io memory pids"), vram) == .Some(NO_CONTROLLER)
+    assert blocker(.Some("cpu dmemx"), vram) == .Some(NO_CONTROLLER)
+    assert blocker(.Some("cpu dmem"), []) == .Some(NO_REGION)
+    assert NO_REGION.contains("i915") && NO_REGION.contains("amdgpu")
+}
+
+/// A container's `docker inspect` with these devices.
+fn inspected(devices: str, privileged: bool, runtime: str, pid: u64) -> std.json.Value {
+    ic.fake.json(
+        "{\"Id\": \"$ID\", \"State\": {\"Pid\": $pid}, \"HostConfig\": {\"Devices\": $devices, \"Privileged\": $privileged, \"Runtime\": \"$runtime\"}}",
+    )
+}
+
+const RENDER: str = r#"[{"PathOnHost": "/dev/dri/renderD128", "PathInContainer": "/dev/dri/renderD128", "CgroupPermissions": "rwm"}]"#
+
+test "a container draws when it runs outside a microvm with a drm device or privileged" {
+    assert draws(inspected(RENDER, false, "runc", 42))
+    assert draws(inspected(r#"[{"PathOnHost": "/dev/dri"}]"#, false, "runc", 42))
+    // Privileged sees every device.
+    assert draws(inspected("null", true, "runc", 42))
+    assert !draws(inspected(r#"[{"PathOnHost": "/dev/kvm"}]"#, false, "runc", 42))
+    assert !draws(inspected("null", false, "runc", 42))
+    assert !draws(inspected(r#"[{"PathOnHost": "/dev/driver"}]"#, false, "runc", 42))
+    // A microVM reaches no GPU.
+    assert !draws(inspected(RENDER, false, "kata", 42))
+    // Not running.
+    assert !draws(inspected(RENDER, false, "runc", 0))
+}
+
+/// A cgroup tree as systemd leaves it at boot: its five controllers enabled, dmem nowhere.
+fn booted(sandbox: str) -> Vec<(str, str)> {
+    [
+        ("/cgroup.controllers", "cpuset cpu io memory hugetlb pids rdma misc dmem\n"),
+        ("/cgroup.subtree_control", "cpuset cpu io memory pids\n"),
+        ("/system.slice/cgroup.controllers", "cpuset cpu io memory pids\n"),
+        ("/system.slice/cgroup.subtree_control", "cpu io memory pids\n"),
+        ("/user.slice/cgroup.controllers", "cpuset cpu io memory pids\n"),
+        ("/user.slice/cgroup.subtree_control", "cpu memory pids\n"),
+        ("$sandbox/cgroup.controllers", "cpu io memory pids\n"),
+    ]
+}
+
+test "the plan enables the controller on the way then keeps the reserve and caps each region" {
+    let sandbox = "/system.slice/docker-$ID.scope"
+    let both = [a_card(VRAM, 8 * GIB), a_card(VRAM0, 2 * GIB)]
+    let tree = booted(sandbox)
+    assert plan(both, [sandbox.clone()], { file => at(tree, file) }) == [
+        write("/cgroup.subtree_control", "+dmem"),
+        write("/system.slice/cgroup.subtree_control", "+dmem"),
+        write("/user.slice/dmem.low", "$VRAM 1073741824"),
+        write("/user.slice/dmem.low", "$VRAM0 536870912"),
+        write("$sandbox/dmem.max", "$VRAM 7516192768"),
+        write("$sandbox/dmem.max", "$VRAM0 1610612736"),
+    ]
+    // Never user.slice's own subtree, nor anything inside the container, nor a cgroup that is not there.
+    let gone = "/system.slice/docker-gone.scope"
+    for one in plan(both, [sandbox.clone(), gone.clone()], { file => at(tree, file) }) {
+        assert !one.file.starts_with("/user.slice/cgroup")
+        assert !one.file.starts_with("$sandbox/cgroup")
+        assert !one.file.starts_with(gone)
+    }
+    // Once all is so, nothing is written again; a value changed by someone else is put back, alone.
+    let kept = with(tree, "/cgroup.subtree_control", "cpuset cpu io memory pids dmem\n")
+    kept = with(kept, "/system.slice/cgroup.subtree_control", "cpu io memory pids dmem\n")
+    kept = with(kept, "/user.slice/dmem.low", "$VRAM 1073741824\n$VRAM0 536870912\n")
+    kept = with(kept, "$sandbox/dmem.max", "$VRAM 7516192768\n$VRAM0 1610612736\n")
+    assert plan(both, [sandbox.clone()], { file => at(kept, file) }).is_empty()
+    kept = with(kept, "$sandbox/dmem.max", "$VRAM max\n$VRAM0 1610612736\n")
+    assert plan(both, [sandbox.clone()], { file => at(kept, file) }) == [write("$sandbox/dmem.max", "$VRAM 7516192768")]
+    // With no sandbox drawing, the reserve, and the controller in system.slice for the next one to start.
+    let one = [a_card(VRAM, 8 * GIB)]
+    assert plan(one, [], { file => at(tree, file) }) == [
+        write("/cgroup.subtree_control", "+dmem"),
+        write("/system.slice/cgroup.subtree_control", "+dmem"),
+        write("/user.slice/dmem.low", "$VRAM 1073741824"),
+    ]
+    // Docker's cgroupfs driver: its /docker on the way as well.
+    let cgroupfs = "/docker/$ID"
+    let other = with(tree, "/docker/cgroup.subtree_control", "cpu memory pids\n")
+    other = with(other, "$cgroupfs/cgroup.controllers", "cpu memory pids\n")
+    let writes = plan(one, [cgroupfs.clone()], { file => at(other, file) })
+    assert writes[..3].to_vec() == [
+        write("/cgroup.subtree_control", "+dmem"),
+        write("/system.slice/cgroup.subtree_control", "+dmem"),
+        write("/docker/cgroup.subtree_control", "+dmem"),
+    ]
+}
+
+test "writes go to the files under the mount and a missing file is said not made" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file("/os/sys/fs/cgroup/cgroup.subtree_control", "")
+        ic.fake.file("/os/sys/fs/cgroup/user.slice/dmem.low", "")
+        let failed = apply(paths, [
+            write("/cgroup.subtree_control", "+dmem"),
+            write("/user.slice/dmem.low", "$VRAM 1073741824"),
+            write("/system.slice/dmem.max", "$VRAM 1"),
+        ])
+        assert ic.os.kernel.Script.wrote() == [
+            "/os/sys/fs/cgroup/cgroup.subtree_control +dmem",
+            "/os/sys/fs/cgroup/user.slice/dmem.low $VRAM 1073741824",
+        ]
+        assert failed == [
+            "could not write \"$VRAM 1\" to /sys/fs/cgroup/system.slice/dmem.max: ${bounded.words(.NotFound)}",
+        ]
+        assert !ic.files.exists("/os/sys/fs/cgroup/system.slice")
+    }
+}
+
+test "status reads the record and the counters now" {
+    let sandbox = "/system.slice/docker-$ID.scope"
+    let capped = [
+        Capped { slug: "work", cgroup: sandbox.clone() },
+        Capped { slug: "stopped", cgroup: "/system.slice/docker-gone.scope" },
+    ]
+    let written = record(.None, [a_card(VRAM, 8 * GIB)], capped)
+    let tree: Vec<(str, str)> = [
+        ("/user.slice/dmem.current", "$VRAM 402653184\n"),
+        ("$sandbox/dmem.max", "$VRAM 7516192768\n"),
+        ("$sandbox/dmem.current", "$VRAM 1073741824\n"),
+    ]
+    let now = report_from(.Some(written.clone()), true, { file => at(tree, file) })
+    assert now.memory == ic.fake.json(
+        "{\"available\": true, \"reason\": null, \"regions\": [{\"region\": \"$VRAM\", \"capacity\": 8589934592, \"reserve\": 1073741824, \"used\": 402653184}]}",
+    )
+    assert now.capped.len() == 1 && now.capped[0].0 == "work"
+    assert now.capped[0].1 == ic.fake.json("[{\"region\": \"$VRAM\", \"max\": 7516192768, \"used\": 1073741824}]")
+    // A cap that reads max is shown as none.
+    let lifted = with(tree, "$sandbox/dmem.max", "$VRAM max\n")
+    let shown = report_from(.Some(written.clone()), true, { file => at(lifted, file) })
+    assert shown.capped[0].1 == ic.fake.json("[{\"region\": \"$VRAM\", \"max\": null, \"used\": 1073741824}]")
+    // Not serving, a record that says why not, or none at all.
+    let none = unavailable(NOT_SERVING).memory
+    assert ic.json.flag(none, "/available") == .Some(false) && ic.json.text(none, "/reason") == .Some(NOT_SERVING)
+    assert report_from(.Some(written.clone()), false, { file => at(tree, file) }).memory == none
+    assert report_from(.None, true, { file => at(tree, file) }).memory == none
+    let blocked = report_from(.Some(record(.Some(NO_REGION), [], [])), true, { file => at(tree, file) })
+    assert ic.json.text(blocked.memory, "/reason") == .Some(NO_REGION)
+    assert blocked.capped.is_empty()
+}
+
+test "a machine with nothing to keep says why once and records it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        let told = ic.os.passes.Told.new()
+        for _ in 0..2 {
+            assert pass(paths, mut told)
+            told.turn()
+        }
+        assert std.sys.Stdio.Capture.stderr_text()? == "intentic: $NO_CONTROLLER\n"
+        assert ic.files.text("/os/run/intentic-os/gpu-memory.json")
+            == .Some("{\"available\":false,\"reason\":\"$NO_CONTROLLER\",\"regions\":[],\"sandboxes\":[]}\n")
+        // Docker was never asked.
+        assert bounded.Script.lines().is_empty()
+    }
+}
+
+fn seen(slug: str, running: bool) -> ic.sandbox.listing.Seen {
+    ic.sandbox.listing.Seen { slug: slug.clone(), container: ic.sandbox.container_of(slug), running }
+}
+
+test "each running sandbox that draws is found with its cgroup and one without is said" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file("/os/proc/42/cgroup", "0::/system.slice/docker-$ID.scope/init\n")
+        ic.fake.file("/os/proc/43/cgroup", "0::/user.slice/elsewhere\n")
+        let sandboxes: Vec<(ic.sandbox.listing.Seen, Option<std.json.Value>)> = [
+            (seen("work", true), .Some(inspected(RENDER, false, "runc", 42))),
+            (seen("lost", true), .Some(inspected(RENDER, false, "runc", 43))),
+            (seen("held", false), .Some(inspected(RENDER, false, "runc", 42))),
+            (seen("plain", true), .Some(inspected("null", false, "runc", 42))),
+            (seen("gone", true), .None),
+        ]
+        let told = ic.os.passes.Told.new()
+        assert drawing(paths, sandboxes, mut told) == [Capped { slug: "work", cgroup: "/system.slice/docker-$ID.scope" }]
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "intentic: lost draws with this computer's graphics card, but its cgroup could not be found, so it is not held to its share of the card's memory.\n"
+    }
+}

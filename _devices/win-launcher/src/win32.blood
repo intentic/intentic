@@ -1,0 +1,374 @@
+/// Every Win32 call this program makes, declared by hand, with the constants and structures those calls take.
+///
+/// A call that `std` makes too has to cross with the machine types `std` gave it, or the link step refuses the two
+/// declarations of one symbol. That is why a handle is an `Address` for WriteFile and DuplicateHandle and a `u64` for
+/// CloseHandle and WaitForSingleObject.
+///
+/// None of the services is marked `@target(os: "windows")`. That is checked one function at a time, so every function
+/// that makes a call would need a branch on the system of its own. `main` has the one branch, and a build for another
+/// system links nothing that is only called behind it.
+namespace launcher
+
+/// A pointer, or a handle where Windows declares it as one. `Option.None` crosses as NULL.
+@derive(Copy)
+@repr(transparent)
+priv struct Address {
+    priv at: u64
+}
+
+priv fn address(at: u64) -> Option<Address> {
+    if at == 0 { .None } else { .Some(Address { at }) }
+}
+
+priv fn raw(pointer: Option<Address>) -> u64 {
+    match pointer {
+        .Some(p) => p.at,
+        .None => 0,
+    }
+}
+
+/// A `DWORD` Windows writes to, where the parameter may also be NULL.
+@derive(Copy)
+@repr(C)
+priv struct Count {
+    value: u32 = 0
+}
+
+/// SECURITY_ATTRIBUTES, 24 bytes: only ever used to say that a handle may be inherited.
+@derive(Copy)
+@repr(C)
+priv struct SecurityAttributes {
+    size: u32 = 24
+    descriptor: u64 = 0
+    inherit: i32 = 0
+}
+
+/// STARTUPINFOEXW, 112 bytes: STARTUPINFOW with the attribute list that names the handles a child inherits.
+@repr(C)
+priv struct StartupInfoEx {
+    size: u32 = 112
+    reserved: u64 = 0
+    desktop: u64 = 0
+    title: u64 = 0
+    x: u32 = 0
+    y: u32 = 0
+    width: u32 = 0
+    height: u32 = 0
+    columns: u32 = 0
+    rows: u32 = 0
+    fill: u32 = 0
+    flags: u32 = 0
+    show: u16 = 0
+    reserved_bytes: u16 = 0
+    reserved_data: u64 = 0
+    stdin: u64 = 0
+    stdout: u64 = 0
+    stderr: u64 = 0
+    attributes: u64 = 0
+}
+
+/// PROCESS_INFORMATION, 24 bytes.
+@derive(Copy)
+@repr(C)
+priv struct ProcessInformation {
+    process: u64 = 0
+    thread: u64 = 0
+    pid: u32 = 0
+    tid: u32 = 0
+}
+
+/// JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 144 bytes, its basic limits and IO_COUNTERS spelled out.
+@repr(C)
+priv struct JobLimits {
+    process_time: i64 = 0
+    job_time: i64 = 0
+    flags: u32 = 0
+    minimum_working_set: u64 = 0
+    maximum_working_set: u64 = 0
+    active_processes: u32 = 0
+    affinity: u64 = 0
+    priority_class: u32 = 0
+    scheduling_class: u32 = 0
+    io: [u64; 6] = [0; 6]
+    process_memory: u64 = 0
+    job_memory: u64 = 0
+    peak_process_memory: u64 = 0
+    peak_job_memory: u64 = 0
+}
+
+/// BITMAPINFO, 44 bytes: a BITMAPINFOHEADER and its one (unused) colour.
+@derive(Copy)
+@repr(C)
+priv struct BitmapInfo {
+    size: u32 = 40
+    width: i32 = 0
+    height: i32 = 0
+    planes: u16 = 1
+    bits: u16 = 32
+    compression: u32 = 0
+    image_size: u32 = 0
+    x_pixels_per_metre: i32 = 0
+    y_pixels_per_metre: i32 = 0
+    colours_used: u32 = 0
+    colours_important: u32 = 0
+    colour: u32 = 0
+}
+
+/// MONITORINFOEXW, 104 bytes, its two RECTs spelled out.
+@repr(C)
+priv struct MonitorInfo {
+    size: u32 = 104
+    left: i32 = 0
+    top: i32 = 0
+    right: i32 = 0
+    bottom: i32 = 0
+    work_left: i32 = 0
+    work_top: i32 = 0
+    work_right: i32 = 0
+    work_bottom: i32 = 0
+    flags: u32 = 0
+    device: [u16; 32] = [0; 32]
+}
+
+/// How many monitors `Monitors` has room for. EnumDisplayMonitors is stopped at the last one, and no graphics stack
+/// Windows runs on drives this many.
+priv const MAX_MONITORS: u64 = 64
+
+/// The monitors EnumDisplayMonitors listed, in its order: what its callback fills in.
+@repr(C)
+priv struct Monitors {
+    count: u32 = 0
+    handles: [u64; 64] = [0; 64]
+}
+
+/// What EnumWindows is looking for, and whether its callback found it.
+@derive(Copy)
+@repr(C)
+priv struct WindowSearch {
+    pid: u32
+    found: u32 = 0
+}
+
+priv const INVALID_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+priv const INVALID_ATTRIBUTES: u32 = 0xFFFF_FFFF
+
+priv const GENERIC_READ: u32 = 0x8000_0000
+priv const GENERIC_WRITE: u32 = 0x4000_0000
+/// Others may read, write, rename and delete the file while it is open.
+priv const SHARE_ALL: u32 = 7
+priv const OPEN_EXISTING: u32 = 3
+priv const OPEN_ALWAYS: u32 = 4
+
+priv const ERROR_FILE_NOT_FOUND: u32 = 2
+priv const ERROR_PATH_NOT_FOUND: u32 = 3
+priv const ERROR_ACCESS_DENIED: u32 = 5
+
+/// The most UTF-16 units a path can have in Windows, its NUL included. Every path buffer here is this long, so no call
+/// has to be repeated with a larger one.
+priv const PATH_UNITS: u64 = 32_768
+
+priv shareable extern service Kernel {
+    fn last_error() -> u32 = "GetLastError";
+    fn format_message(
+        flags: u32,
+        source: Option<Address>,
+        code: u32,
+        language: u32,
+        @ptr mut text: [u16],
+        units: u32,
+        values: Option<Address>,
+    ) -> u32 = "FormatMessageW";
+    fn exit_process(code: u32) = "ExitProcess";
+    fn set_error_mode(mode: u32) -> i32 = "SetErrorMode";
+    fn sleep(milliseconds: u32) = "Sleep";
+    fn close(handle: u64) -> i32 = "CloseHandle";
+
+    fn create_file(
+        @ptr path: [u16],
+        access: u32,
+        share: u32,
+        security: Option<Address>,
+        disposition: u32,
+        flags: u32,
+        template: u64,
+    ) -> u64 = "CreateFileW";
+    fn create_file_with(
+        @ptr path: [u16],
+        access: u32,
+        share: u32,
+        security: SecurityAttributes,
+        disposition: u32,
+        flags: u32,
+        template: u64,
+    ) -> u64 = "CreateFileW";
+    fn write_bytes(
+        file: Option<Address>,
+        @ptr from: [u8],
+        length: u32,
+        mut written: Option<Count>,
+        overlapped: Option<Address>,
+    ) -> i32 = "WriteFile";
+    fn write_memory(
+        file: Option<Address>,
+        from: Option<Address>,
+        length: u32,
+        mut written: Option<Count>,
+        overlapped: Option<Address>,
+    ) -> i32 = "WriteFile";
+    fn set_end_of_file(file: u64) -> i32 = "SetEndOfFile";
+    fn file_size(file: u64, mut size: u64) -> i32 = "GetFileSizeEx";
+    fn set_file_information(
+        file: u64,
+        class: u32,
+        @ptr information: [u16],
+        bytes: u32,
+    ) -> i32 = "SetFileInformationByHandle";
+    fn move_file(@ptr from: [u16], @ptr to: [u16], flags: u32) -> i32 = "MoveFileExW";
+    fn create_directory(@ptr path: [u16], security: Option<Address>) -> i32 = "CreateDirectoryW";
+    fn file_attributes(@ptr path: [u16]) -> u32 = "GetFileAttributesW";
+    fn full_path_name(
+        @ptr path: [u16],
+        units: u32,
+        @ptr mut full: [u16],
+        file_part: Option<Address>,
+    ) -> u32 = "GetFullPathNameW";
+    fn module_file_name(module: u64, @ptr mut path: [u16], units: u32) -> u32 = "GetModuleFileNameW";
+    fn system_directory(@ptr mut path: [u16], units: u32) -> u32 = "GetSystemDirectoryW";
+    fn windows_directory(@ptr mut path: [u16], units: u32) -> u32 = "GetWindowsDirectoryW";
+
+    fn current_process() -> Option<Address> = "GetCurrentProcess";
+    fn duplicate_handle(
+        from: Option<Address>,
+        handle: u64,
+        to: Option<Address>,
+        mut copy: u64,
+        access: u32,
+        inherit: i32,
+        options: u32,
+    ) -> i32 = "DuplicateHandle";
+    fn process_heap() -> u64 = "GetProcessHeap";
+    fn heap_alloc(heap: u64, flags: u32, bytes: u64) -> Option<Address> = "HeapAlloc";
+    fn copy_memory(to: Option<Address>, @ptr from: [u64], bytes: u64) = "RtlMoveMemory";
+    fn init_attribute_list(
+        list: Option<Address>,
+        count: u32,
+        flags: u32,
+        mut bytes: u64,
+    ) -> i32 = "InitializeProcThreadAttributeList";
+    fn update_attribute(
+        list: Option<Address>,
+        flags: u32,
+        attribute: u64,
+        value: Option<Address>,
+        bytes: u64,
+        previous: Option<Address>,
+        returned: Option<Address>,
+    ) -> i32 = "UpdateProcThreadAttribute";
+    fn delete_attribute_list(list: Option<Address>) = "DeleteProcThreadAttributeList";
+    fn create_process(
+        @ptr program: [u16],
+        @ptr mut command_line: [u16],
+        process: Option<Address>,
+        thread: Option<Address>,
+        inherit: i32,
+        flags: u32,
+        environment: Option<Address>,
+        directory: Option<Address>,
+        startup: StartupInfoEx,
+        mut started: ProcessInformation,
+    ) -> i32 = "CreateProcessW";
+    fn resume_thread(thread: u64) -> u32 = "ResumeThread";
+    fn terminate_process(process: Option<Address>, code: u32) -> i32 = "TerminateProcess";
+    fn wait(handle: u64, milliseconds: u32) -> u32 = "WaitForSingleObject";
+    fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess";
+
+    fn create_job(security: Option<Address>, name: Option<Address>) -> u64 = "CreateJobObjectW";
+    fn set_job_limits(job: u64, class: u32, limits: JobLimits, bytes: u32) -> i32 = "SetInformationJobObject";
+    fn assign_to_job(job: u64, process: u64) -> i32 = "AssignProcessToJobObject";
+
+    fn free_console() -> i32 = "FreeConsole";
+    fn attach_console(pid: u32) -> i32 = "AttachConsole";
+    fn console_processes(@ptr mut pids: [u32], count: u32) -> u32 = "GetConsoleProcessList";
+    fn set_ctrl_handler(handler: Option<std.ffi.CFn<fn(u32) -> i32>>, add: i32) -> i32 = "SetConsoleCtrlHandler";
+    fn send_ctrl_event(event: u32, group: u32) -> i32 = "GenerateConsoleCtrlEvent";
+}
+
+priv shareable extern service User {
+    fn set_dpi_awareness(context: i64) -> i32 = "SetProcessDpiAwarenessContext";
+    fn system_metric(index: i32) -> i32 = "GetSystemMetrics";
+    fn get_dc(window: u64) -> u64 = "GetDC";
+    fn release_dc(window: u64, dc: u64) -> i32 = "ReleaseDC";
+    fn each_monitor(
+        dc: u64,
+        clip: u64,
+        callback: std.ffi.CFn<fn(u64, u64, u64, mut Monitors) -> i32>,
+        mut found: Monitors,
+    ) -> i32 = "EnumDisplayMonitors";
+    fn monitor_info(monitor: u64, mut info: MonitorInfo) -> i32 = "GetMonitorInfoW";
+    fn each_window(
+        callback: std.ffi.CFn<fn(u64, mut WindowSearch) -> i32>,
+        mut search: WindowSearch,
+    ) -> i32 = "EnumWindows";
+    fn window_owner(window: u64, mut pid: u32) -> u32 = "GetWindowThreadProcessId";
+    fn window_class(window: u64, @ptr mut name: [u16], units: i32) -> i32 = "GetClassNameW";
+}
+
+priv shareable extern service Gdi {
+    fn create_compatible_dc(dc: u64) -> u64 = "CreateCompatibleDC";
+    fn create_dib_section(
+        dc: u64,
+        info: BitmapInfo,
+        usage: u32,
+        mut bits: u64,
+        section: u64,
+        offset: u32,
+    ) -> u64 = "CreateDIBSection";
+    fn select_object(dc: u64, object: u64) -> u64 = "SelectObject";
+    fn bit_blt(
+        to: u64,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        from: u64,
+        from_x: i32,
+        from_y: i32,
+        operation: u32,
+    ) -> i32 = "BitBlt";
+    fn flush() -> i32 = "GdiFlush";
+    fn delete_object(object: u64) -> i32 = "DeleteObject";
+    fn delete_dc(dc: u64) -> i32 = "DeleteDC";
+}
+
+/// win/start.c.
+priv shareable extern service StartUp {
+    fn given_error_mode() -> u32 = "intentic_launch_given_error_mode";
+}
+
+/// The addresses of the functions in this program that Windows calls back.
+priv shareable extern service Callbacks {
+    @c_symbol("intentic_launch_each_monitor")
+    fn each_monitor() -> std.ffi.CFn<fn(u64, u64, u64, mut Monitors) -> i32>;
+    @c_symbol("intentic_launch_each_window")
+    fn each_window() -> std.ffi.CFn<fn(u64, mut WindowSearch) -> i32>;
+    @c_symbol("intentic_launch_ignore_break")
+    fn ignore_break() -> std.ffi.CFn<fn(u32) -> i32>;
+}
+
+priv const FORMAT_MESSAGE_IGNORE_INSERTS: u32 = 0x0200
+priv const FORMAT_MESSAGE_FROM_SYSTEM: u32 = 0x1000
+
+/// What Windows says of the call that just failed, as `<its text> (os error <number>)`. It reads GetLastError, so it
+/// has to be the first thing done after the call.
+priv fn last_failure() -> str needs { Kernel } {
+    let code = Kernel.last_error()
+    let text: [u16; 2048] = [0; 2048]
+    let flags = FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS
+    let length = Kernel.format_message(flags, .None, code, 0, mut text, 2048, .None)
+    if length == 0 {
+        let other = Kernel.last_error()
+        return "OS Error $code (FormatMessageW() returned error $other) (os error $code)"
+    }
+    let said = std.utf16.utf16_to_utf8_lossy(text[..length.to_u64()]).trim_end()
+    "$said (os error $code)"
+}

@@ -1,0 +1,268 @@
+namespace ic.sandbox.fix.desktop
+
+/// The device a repair is made on.
+priv fn on(os: ic.sandbox.fix.host.Os) -> ic.sandbox.fix.host.DeviceFacts {
+    ic.sandbox.fix.host.DeviceFacts {
+        os,
+        windows: .NotApplicable,
+        desktop: .Running,
+        autostart: .None,
+        engine: .Down { said: "cannot connect" },
+        engine_service: .None,
+        wsl: .NotApplicable,
+        free_gib: .Some(100),
+        disk_place: "C:",
+        agent: .Running,
+    }
+}
+
+priv fn stopping() -> str { ic.prepare.fake.command_of(STOP_DESKTOP) }
+
+priv fn starting() -> str { ic.prepare.fake.command_of(ic.prepare.fix.docker_desktop.start_script("")) }
+
+const SHUTDOWN: str = "wsl.exe --shutdown"
+
+/// What a repair ran, in words: the scripts by what they do, and the asking for the engine left out.
+priv fn story() -> str needs { bounded.Script } {
+    let said: Vec<str> = []
+    for line in ic.engine.fake.ran() {
+        if line.starts_with("docker version") || line.starts_with("reg ") { continue }
+        said.push(if line == stopping() { "stop" } else if line == starting() { "start" } else { line.clone() })
+    }
+    std.text.join(said, "\n")
+}
+
+/// Docker Desktop's engine is up as soon as anybody asks, and its app does as it is told.
+priv fn willing() needs { bounded.Script } {
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    bounded.Script.on(stopping(), bounded.said(""))
+    bounded.Script.on(starting(), bounded.said(""))
+    bounded.Script.on(SHUTDOWN, bounded.said(""))
+}
+
+/// What a repair ended in: its error's sentence, or nothing.
+priv fn why(went: Result<Applied, ic.Fail>) -> str { match went { .Ok(_) => "", .Err(e) => e.said.clone() } }
+
+const DOWN: str = "This repair stopped Docker Desktop, and it is not running now: open it yourself to have it back."
+
+test "autostart is switched on under the key the file already uses" {
+    let current = ic.fake.json(with_autostart(r#"{"AutoStart": false, "MemoryMiB": 8192}"#) ?? "")
+    assert ic.json.flag(current, "/AutoStart") == .Some(true)
+    assert ic.json.count(current, "/MemoryMiB") == .Some(8192)
+    let older = ic.fake.json(with_autostart(r#"{"autoStart": false}"#) ?? "")
+    assert ic.json.flag(older, "/autoStart") == .Some(true) && !ic.json.has(older, "/AutoStart")
+    assert with_autostart("[1, 2]") == .None
+}
+
+// The script runs on a person's Windows: a docker they are running is never in its scope, nor is WSL.
+test "the stop script stops docker desktop and only old docker clis" {
+    assert std.bytes.of_str(STOP_DESKTOP).all({ b => b < 128 })
+    for process in ["'Docker Desktop'", "'com.docker.backend'", "'com.docker.build'"] { assert STOP_DESKTOP.contains(process) }
+    assert STOP_DESKTOP.contains("AddMinutes(-30)")
+    assert !STOP_DESKTOP.contains("wsl")
+}
+
+test "autostart is written where docker desktop keeps it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("APPDATA", "/roaming")
+        assert why(try enable_autostart(on(.Windows)))
+            == "Docker Desktop has not written its settings in /roaming/Docker yet: open it once, then try again."
+        ic.fake.file("/roaming/Docker/settings.json", r#"{"autoStart": false}"#)
+        assert enable_autostart(on(.Windows))? == .Now
+        assert ic.json.flag(ic.fake.json(ic.files.text("/roaming/Docker/settings.json") ?? ""), "/autoStart")
+            == .Some(true)
+        // The current file comes first, and a file that is none is left as it is.
+        ic.fake.file("/roaming/Docker/settings-store.json", "half a fi")
+        assert why(try enable_autostart(on(.Windows)))
+            == "/roaming/Docker/settings-store.json is not the settings file ic expected."
+        assert ic.files.text("/roaming/Docker/settings-store.json") == .Some("half a fi")
+        assert why(try enable_autostart(on(.Wsl))) == "Docker Desktop's settings could not be found from here."
+        bounded.Script.on("systemctl --user enable docker-desktop", bounded.said(""))
+        assert enable_autostart(on(.Linux))? == .Now
+    }
+}
+
+test "a restart stops the app and starts it again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        willing()
+        assert restart(on(.Windows))? == .Now
+        assert story() == "stop\nstart"
+    }
+}
+
+// Whatever fails, Docker Desktop is running again, or the person hears that it is not.
+test "a restart that fails anywhere leaves the app running or says that it is not" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on(stopping(), bounded.refused(5, "no"))
+        willing()
+        assert why(try restart(on(.Windows))) == "powershell.exe failed: no"
+        assert story() == "stop\nstart"
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on(starting(), bounded.refused(5, "no"))
+        willing()
+        let said = why(try restart(on(.Windows)))
+        assert said.starts_with("Docker Desktop would not start (no).") && said.ends_with(DOWN)
+    }
+}
+
+test "wsl is shut down with docker desktop stopped and never under it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        willing()
+        assert shutdown_wsl(on(.Windows))? == .Now
+        assert story() == "stop\nwsl.exe --shutdown\nstart"
+    }
+    // Docker Desktop on Hyper-V, with no WSL to shut down.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        willing()
+        ic.engine.fake.no_wsl()
+        assert shutdown_wsl(on(.Windows))? == .Now
+        assert story() == "stop\nstart"
+    }
+    for os in [ic.sandbox.fix.host.Os.Wsl, .Linux, .Macos] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            assert why(try shutdown_wsl(on(os))) == "WSL is restarted from Windows."
+            assert story() == ""
+        }
+    }
+}
+
+test "a wsl shutdown that fails anywhere starts docker desktop again" {
+    // The stop: WSL is left alone, under what may still run.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on(stopping(), bounded.refused(5, "no"))
+        willing()
+        assert why(try shutdown_wsl(on(.Windows))) == "powershell.exe failed: no"
+        assert story() == "stop\nstart"
+    }
+    // The shutdown.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on(SHUTDOWN, bounded.hung())
+        willing()
+        assert why(try shutdown_wsl(on(.Windows))) == "wsl.exe did not finish within 120 seconds."
+        assert story() == "stop\nwsl.exe --shutdown\nstart"
+    }
+    // The start.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on(starting(), bounded.refused(2, ""))
+        willing()
+        assert why(try shutdown_wsl(on(.Windows))).ends_with(DOWN)
+    }
+}
+
+// With our engine in use Docker Desktop is a guest that a person may be using: stopped for the shutdown when it ran,
+// and started again; left alone when it did not.
+test "our engine comes back from a wsl shutdown and so does a docker desktop that ran" {
+    for refuses in [false, true] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ic.engine.fake.installed(ic.engine.fake.record())?
+            ic.engine.fake.distros(["intentic-engine"], ["intentic-engine"])
+            bounded.Script.on(SHUTDOWN, if refuses { bounded.refused(1, "busy") } else { bounded.said("") })
+            willing()
+            ic.engine.fake.keeper_runs()
+            let facts = on(.Windows)
+            facts.ours = true
+            assert why(try shutdown_wsl(facts)) == if refuses { "wsl.exe --shutdown failed: busy" } else { "" }
+            let ran = story().lines()
+            assert ran[..2] == ["stop", SHUTDOWN]
+            assert ran.any({ line => line == "start" })
+        }
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.installed(ic.engine.fake.record())?
+        ic.engine.fake.distros(["intentic-engine"], ["intentic-engine"])
+        willing()
+        ic.engine.fake.keeper_runs()
+        let facts = on(.Windows)
+        facts.ours = true
+        facts.desktop = .Absent
+        assert shutdown_wsl(facts)? == .Now
+        assert !story().lines().any({ line => line == "start" || line == "stop" })
+    }
+}
+
+/// A Docker Desktop on the Windows side, where the person put it.
+priv fn elsewhere() needs { bounded.Script, std.sys.Fs } {
+    bounded.Script.on(
+        "powershell.exe",
+        bounded.said("C:\\Users\\ada\\AppData\\Local\\Programs\\DockerDesktop\\Docker Desktop.exe\r\n"),
+    )
+    ic.fake.file("/mnt/c/Users/ada/AppData/Local/Programs/DockerDesktop/Docker Desktop.exe", "x")
+}
+
+test "from inside wsl docker desktop is found where it was installed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert why(try reapply_integration()) == "Docker Desktop could not be found on the Windows side of this device."
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        elsewhere()
+        let cli = "/mnt/c/Users/ada/AppData/Local/Programs/DockerDesktop/resources/bin/docker.exe"
+        assert why(try reapply_integration()) == "Docker Desktop's own docker.exe is not at $cli."
+        ic.fake.file(cli, "x")
+        bounded.Script.on("$cli desktop restart", bounded.said(""))
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        assert reapply_integration()? == .Now
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        elsewhere()
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        bounded.Script.on("cmd.exe", bounded.said(""))
+        assert start(on(.Wsl))? == .Now
+        assert bounded.Script.lines().any(
+            { line => line.starts_with("cmd.exe /c start") && line.contains(r"C:\Users\ada\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe") },
+        )
+    }
+}
+
+test "the wait for an engine says how long it goes on and what to look for" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        assert why(try wait_engine(START_WAIT)) == "Docker's engine has not come up after 5 minutes."
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("still waiting for Docker's engine (279s before giving up)")
+        assert out.contains("look for a sign-in or update screen")
+    }
+    // One that turns this account away is up.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on(
+            "docker version",
+            bounded.refused(1, "error during connect: open //./pipe/dockerDesktopLinuxEngine: Access is denied."),
+        )
+        assert wait_engine(START_WAIT)? == .Now
+    }
+}
+
+test "a prerequisite is fixed from windows by its id" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert why(try prerequisite(on(.Wsl), "wsl-kernel")) == "the prerequisite 'wsl-kernel' is fixed from Windows."
+        assert why(try prerequisite(on(.Windows), "docker-path")) == "no fix for the prerequisite 'docker-path'."
+        assert why(try prerequisite(on(.Windows), "wsl-kernel"))
+            == "Windows asked for permission and the prompt was closed, so nothing was changed."
+    }
+    // Features that cannot be staged beside a restart that is due wait for it.
+    for due in [false, true] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let windows = ic.prepare.fake.ready_for_ours()
+            windows.reboot_pending = due
+            let facts = on(.Windows)
+            facts.windows = .Read { facts: windows }
+            let refused = "STEP:wsl-features:start\r\nSTEP:wsl-features:code:1\r\nSTEP:wsl-features:code:50\r\nSTEP:wsl-features:code:50\r\nSTEP:wsl-features:end\r\n"
+            provide { ic.prepare.fake.Prompts([.Yes { says: refused }]) } {
+                let went = try prerequisite(facts, "wsl-features")
+                if due { assert went == .Ok(.AfterRestart) } else { assert why(went).contains("Windows reported code 50") }
+            }
+        }
+    }
+}
+
+test "linux s engine is started as whoever may" {
+    for (uid, command) in [("0", "systemctl start docker"), ("1000", "sudo systemctl start docker")] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            bounded.Script.on("id -u", bounded.said(uid))
+            bounded.Script.on(command, bounded.said(""))
+            bounded.Script.on("docker version", bounded.said("linux\n"))
+            assert start_engine()? == .Now
+            assert story() == "id -u\n$command"
+        }
+    }
+}

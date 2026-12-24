@@ -1,0 +1,110 @@
+/// Which sandboxes are served a socket, and what sway is told of the windows drawn through them.
+namespace ic.os.screen
+
+/// The engine a sandbox's listener is registered under, by whether its owner trusts it: what sway tags every window from
+/// its socket with (`sandbox_engine`). Defined once for ic and the desktop app (the sway-ipc package).
+fn engine_for(trusted: bool) -> str {
+    if trusted { sway_ipc.TRUSTED_SANDBOX_ENGINE.clone() } else { sway_ipc.SANDBOX_ENGINE.clone() }
+}
+
+/// One socket to serve. A change of tier is a different socket: the listener's engine is fixed when sway registers it.
+@derive(Eq, Show)
+struct Sandbox {
+    slug: str
+    /// Its container's.
+    id: str
+    trusted: bool = false
+}
+
+/// A container as `docker inspect` names it, from [[INSPECTED]].
+priv struct Container {
+    name: str
+    id: str
+    runtime: str
+}
+
+/// What is asked of `docker inspect` for each container: a line of its name, id and runtime.
+const INSPECTED: str = "{{.Name}}\t{{.Id}}\t{{.HostConfig.Runtime}}"
+
+/// The running primary containers whose sockets can cross the container boundary and that may draw, by slug. Docker's
+/// runtime is inspected rather than guessed from today's policy: containers started under yesterday's policy may still
+/// run.
+fn wanted(seen: [ic.sandbox.listing.Seen], inspected: str, grants: Grants) -> Vec<Sandbox> {
+    let containers: Vec<Container> = []
+    for line in inspected.lines() {
+        let fields = line.split("\t")
+        if fields.len() < 3 { continue }
+        let name = "${fields[0]}"
+        while name.starts_with("/") { name = "${name[1..]}" }
+        containers.push(Container { name, id: "${fields[1]}", runtime: "${fields[2]}" })
+    }
+    let wanted: Vec<Sandbox> = []
+    for one in seen {
+        if !one.running || !grants.draws(one.slug) || wanted.any({ w => w.slug == one.slug }) { continue }
+        for container in containers {
+            if container.name != one.container || container.id == "" || !shares_sockets(container.runtime) { continue }
+            let trusted = grants.trusted.contains(one.slug)
+            wanted.push(Sandbox { slug: one.slug.clone(), id: container.id.clone(), trusted })
+            break
+        }
+    }
+    wanted.sort_by({ a, b => a.slug.cmp(b.slug) })
+    wanted
+}
+
+/// The sockets to withdraw and the ones to open, in that order.
+@derive(Eq, Show)
+struct Changes {
+    remove: Vec<str> = []
+    start: Vec<Sandbox> = []
+}
+
+/// What squares the sockets served with the sandboxes that want one. A replacement container with the same slug needs a
+/// new instance id. A listener whose pathname vanished also needs replacing, even while sway still accepts through it:
+/// `present` are the slugs whose socket is in its place.
+fn changes(wanted: Vec<Sandbox>, served: Vec<Sandbox>, present: Vec<str>) -> Changes {
+    let changes = Changes {}
+    for one in served {
+        if !wanted.contains(one) || !present.contains(one.slug) { changes.remove.push(one.slug.clone()) }
+    }
+    for one in wanted {
+        if !served.contains(one) || !present.contains(one.slug) { changes.start.push(one.clone()) }
+    }
+    changes
+}
+
+/// What sway is told about one window: nothing for a window that is not a sandbox's; one of a sandbox that may not draw
+/// (or no more) is closed, and so is one drawn through a trusted listener once its sandbox is trusted no longer; an
+/// ordinary sandbox's window is taken out of fullscreen, where it would hide the bar and its own frame and pass for the
+/// system; a trusted one's is left as it is. The sandbox and its tier are the ones sway attests, never the window's own
+/// app id. A window of a sandbox trusted since it connected keeps the ordinary rules: its connection was made through the
+/// ordinary listener.
+fn window_rule(window: std.json.Value, grants: Grants) -> Option<str> {
+    let tier = sway_ipc.sandbox_tier(window)?
+    let id = ic.json.integer(window, "/id")?
+    if id <= 0 { return .None }
+    let slug = ic.json.text(window, "/sandbox_app_id") ?? ""
+    let kill: Option<str> = .Some("[con_id=$id] kill")
+    if !grants.draws(slug) { return kill }
+    match tier {
+        .Trusted => if grants.trusted.contains(slug) { .None } else { kill },
+        .Ordinary => if (ic.json.count(window, "/fullscreen_mode") ?? 0) > 0 {
+            .Some("[con_id=$id] fullscreen disable")
+        } else {
+            .None
+        },
+    }
+}
+
+/// The rules for every window on screen.
+fn tree_rules(tree: std.json.Value, grants: Grants) -> Vec<str> {
+    let rules: Vec<str> = []
+    for window in sway_ipc.windows(tree) { if window_rule(window, grants) is .Some(rule) { rules.push(rule) } }
+    rules
+}
+
+fn enforce(sway: str, commands: Vec<str>) needs { sway_ipc.Compositor } {
+    if commands.is_empty() { return }
+    // A window that closed meanwhile refuses its command; the rest still ran, and the next look covers it.
+    let _ = try sway_ipc.command(sway, std.text.join(commands, "; "))
+}

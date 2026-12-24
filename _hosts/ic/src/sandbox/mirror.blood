@@ -1,0 +1,114 @@
+/// ONE RECORD PER SANDBOX, WHICHEVER ic READS IT.
+///
+/// The channel record lives in the home directory of whoever ran ic, and one Docker engine can be driven from several:
+/// on a Windows PC with WSL the Windows side's ic and a distro's ic see the same containers from two homes, and `sudo
+/// ic` sees root's. Each kept its own record, so a rollback target recorded from one side was invisible from the other,
+/// and the probation watch of one side knew nothing of a swap made from the other. A copy on the sandbox's own /history
+/// volume travels with the sandbox instead: every flow that moves the container writes it beside the home file, and
+/// reads whichever copy is newer.
+namespace ic.sandbox.mirror
+
+const DIR: str = "/history/.ic"
+
+/// Puts the home record (and the pre-swap record, when there is one) on the sandbox's volume, through whichever of its
+/// containers exists: the live one, or the one a swap parked. Best-effort: the home file is still the record.
+pub fn push(slug: str) needs { ic.docker.Cli, std.sys.Fs } {
+    let .Some(container) = holder(slug) else { return }
+    let .Ok(current) = try ic.record.read(slug) else { return }
+    // No swap in flight: an older pre-swap copy on the volume must not outlive the one at home.
+    let before = if (try ic.record.read_before(slug)) is .Ok(.Some(kept)) { ic.record.serialize(kept) } else { "" }
+    let _ = ic.files.with_scratch { dir =>
+        let staged = ic.files.join(dir, ".ic")
+        if (try std.sys.Fs.make_dir_all(staged)).is_err() { return }
+        if (try ic.files.write(ic.files.join(staged, "channel"), ic.record.serialize(current))).is_err() { return }
+        let _ = (try ic.files.write(ic.files.join(staged, "channel.before"), before)).is_ok()
+        // `docker cp <dir> <container>:/history` lands it at /history/.ic whether or not that exists yet, and works on
+        // a stopped container, which is exactly the state of the one a swap has parked.
+        ic.docker.quiet(["cp", staged, "$container:/history"])
+    }
+}
+
+/// The record this machine should act on: the home copy, unless the one on the sandbox's volume is newer, in which case
+/// it is adopted here first (both files), so every later read in this run agrees with it.
+///
+/// A shape saved for the next restart may ask for privileges or the GPUs, and only this computer's own word, or the
+/// container as it was started here, grants those: the volume is the sandbox's own to write, and one that wrote itself
+/// `privileged` there would be given it at the next restart.
+pub fn reconcile(slug: str) -> ic.record.ChannelRecord needs { ic.docker.Cli, ic.ui.Screen, std.sys.Fs } {
+    let home = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
+    let .Some(container) = holder(slug) else { return home }
+    let .Some(text) = fetched(container, "channel") else { return home }
+    let volume = ic.record.parse(text)
+    if !newer(volume, home) { return home }
+    let taken = adopted(volume, home)
+    let asked = taken.desired.clone() ?? ic.shape.Shape {}
+    if asked.privileged || asked.gpus {
+        let runs = ic.sandbox.desired.running(container)
+        let ours = home.desired.clone() ?? runs.clone()
+        let granted = ic.shape.Shape {
+            privileged: asked.privileged && (ours.privileged || runs.privileged),
+            gpus: asked.gpus && (ours.gpus || runs.gpus),
+            ..asked.clone()
+        }
+        if granted != asked {
+            taken.desired = .Some(granted.clone())
+            let what = if granted.privileged != asked.privileged { "--privileged on" } else { "--gpus on" }
+            ic.ui.Screen.warn(
+                "the shape saved for $slug's next restart asks for more than this computer ever granted it, so that part is left out. If it is yours: ic sandbox shape $slug $what --when next-restart",
+            )
+        }
+    }
+    let _ = (try ic.record.write_file(ic.record.record_path(slug), taken)).is_ok()
+    let before = fetched(container, "channel.before") ?? ""
+    if before.trim().len() > 0 {
+        let _ = (try ic.record.write_before(slug, ic.record.parse(before))).is_ok()
+    } else {
+        ic.record.remove_before(slug)
+    }
+    taken
+}
+
+/// Whether the volume's copy should win: it was written later, or the home has none at all.
+pub fn newer(volume: ic.record.ChannelRecord, home: ic.record.ChannelRecord) -> bool {
+    let .Some(theirs) = volume.written else { return false }
+    if home.written is .Some(ours) { theirs > ours } else { home.current.is_none() }
+}
+
+/// The volume's copy as this machine keeps it: a report key cached here ([[ic.record.remember_report]]) is a derived
+/// fact the other side may never have derived, so it is carried over rather than lost.
+///
+/// The egress policy home holds always stands: the copy on the volume is the sandbox's own to write (it is root in its
+/// container), so a newer-stamped copy saying `open` must not open the fence. Only a home that holds no policy at all
+/// takes the volume's, which can only be tighter than none.
+///
+/// Where this computer posts its reports is no word of the sandbox's either: an address only the volume names is dropped
+/// with its key, and the next report reads both off the container ([[ic.sandbox.fix.report.target_of]]).
+pub fn adopted(volume: ic.record.ChannelRecord, home: ic.record.ChannelRecord) -> ic.record.ChannelRecord {
+    let taken = volume.clone()
+    if home.egress is .Some(_) { taken.egress = home.egress.clone() }
+    let known = volume.report_platform is .None || volume.report_platform == home.report_platform
+        || volume.report_platform == .Some("${ic.sandbox.fix.report.DEFAULT_PLATFORM}")
+    if volume.report_key.is_none() || !known {
+        taken.report_key = home.report_key.clone()
+        taken.report_platform = home.report_platform.clone()
+    }
+    taken
+}
+
+/// The container that holds the sandbox's volume: the live one, else the parked one.
+fn holder(slug: str) -> Option<str> needs { ic.docker.Cli } {
+    for name in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        if ic.docker.container_exists(name) { return .Some(name.clone()) }
+    }
+    .None
+}
+
+fn fetched(container: str, name: str) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } {
+    let read: Option<Option<str>> = ic.files.with_scratch { dir =>
+        let dest = ic.files.join(dir, name)
+        if ic.docker.cp_out(container, "$DIR/$name", dest) is .Some(_) { return .None }
+        let copied = (try ic.sandbox.copied.bytes(dest)).ok()?
+        (try ic.sandbox.copied.as_text(copied)).ok()
+    }
+    read ?? .None
+}

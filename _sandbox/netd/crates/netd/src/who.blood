@@ -1,0 +1,91 @@
+/// The names netd's event loop knows its streams, timers, listeners and children by, and what netd's other threads tell it. The loop
+/// hands a name back with every event, so a name carries what belongs with the thing: whose request a connection answers, which lane a
+/// socket is.
+namespace netd.who
+
+@derive(Copy, Eq, Show)
+pub enum Who {
+    /// The control socket.
+    Control
+    /// A connection to it, the daemon's or not, numbered from 1 in the order they came.
+    Link { connection: u64 }
+    /// The control socket could not be bound, and it is time to try again.
+    Rebind
+    /// A port Node's config names, and the lookup of its host's name.
+    Port { listener: netd.route.Listener }
+    Name { listener: netd.route.Listener }
+    /// A connection on the loopback port that has not sent the byte yet which says whether it speaks TLS.
+    First
+    /// One that does, in its handshake.
+    Shaking
+    /// Where a request comes by, and which way it came in.
+    Near { listener: netd.route.Listener }
+    /// Where a request goes, and whose.
+    Far { near: reactor.Stream }
+    /// A connection that waits for another request to the same place.
+    Spare
+    /// Two streams that are one from here on: what is left of an upgrade, or the daemon's connection to a device.
+    Joined
+    /// A far end's uplink, and which of them.
+    Uplink { kind: Kind, id: u64 }
+    /// The daemon's socket for a device, by the uplink it leads to.
+    Device { id: u64 }
+    /// A socket to the edge.
+    Lane { lane: tunnel.Lane }
+    /// The UDP socket to the edge, and the lookup of its name.
+    Quic
+    /// The uplink to the parent sandbox.
+    Parent
+    /// A carrier that was closed and is saying goodbye.
+    Leaving
+    /// A person's terminal.
+    Terminal { id: u64 }
+    /// The tmux client of a hub, and which end of it.
+    Tmux { hub: u64, end: End }
+    /// The `tail` of a terminal that follows a log.
+    Tail { id: u64, end: End }
+    /// The tmux that is asked what terminals answer, and the pipe its answers come by.
+    Probe
+    Replies
+    /// The daemon's own socket, asked whether it is past its boot, and whether it says so.
+    Gate
+    Health
+    /// netd's children have ended, which a descriptor of theirs says.
+    Children
+    Signals
+    /// Whatever is next due.
+    Clock
+}
+
+/// What is at the far end of an uplink.
+@derive(Copy, Eq, Show)
+pub enum Kind { Device, Runner }
+
+/// Which end of a child a stream is.
+@derive(Copy, Eq, Show)
+pub enum End { Process, Stdin, Stdout, Stderr }
+
+/// What becomes of the answer to a question netd asked Node.
+@derive(Eq, Show)
+pub enum Asked {
+    /// The daemon's event loop turns.
+    Ping { connection: u64 }
+    /// Where a preview's host leads. `near` waits for it, or nobody does, when it only replaces a route that has aged.
+    Preview { host: str, probe: bool, near: Option<reactor.Stream> }
+    Terminal { near: reactor.Stream }
+    RunnerView { near: reactor.Stream }
+}
+
+/// What netd's other threads tell the loop.
+pub enum Told {
+    /// Stop, as SIGTERM says.
+    Stop
+    /// How Node is started this time, for the start that asked.
+    Launched { start: u64, launch: netd.fallback.Launch }
+    /// What could be kept of the stuck Node that was asked about `at` then.
+    Gathered { at: u64, evidence: netd.evidence.Evidence }
+    /// The change feed answered.
+    Counted { answer: netd.feed.Answer }
+    /// All that was to be written down has been.
+    Written
+}

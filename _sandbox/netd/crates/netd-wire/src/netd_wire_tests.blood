@@ -1,0 +1,36 @@
+namespace netd_wire
+
+test "a frame is its length then its json" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    frame_into(ToNode.tunnel_held(), mut out)?
+    let json: str = r#"{"kind":"tunnel","connected":true}"#
+    assert std.bytes.eq(out.view_range(0, LENGTH_BYTES), [0u8, 0, 0, json.len().to_u8()])
+    assert std.bytes.eq(out.view_range(LENGTH_BYTES, out.len()), json)
+    assert frame_len(out)? == .Some(json.len())
+    // The next one goes after it.
+    let first: u64 = out.len()
+    frame_into(ToNode.tunnel_held(), mut out)?
+    assert out.len() == 2 * first
+    assert std.bytes.eq(out.view_range(first, out.len()), out.view_range(0, first))
+}
+
+test "a length is read once its bytes came, and one no message has is a corrupt stream" {
+    assert frame_len([])? == .None
+    assert frame_len([0u8, 0, 1])? == .None
+    assert frame_len([0u8, 0, 1, 2])? == .Some(258)
+    assert frame_len([4u8, 0, 0, 0])? == .Some(MAX_FRAME_BYTES)
+    assert (try frame_len([4u8, 0, 0, 1])).err() == .Some(FrameTooLong { len: MAX_FRAME_BYTES + 1 })
+    assert (try frame_len([255u8, 255, 255, 255])).is_err()
+}
+
+test "a message too long for a frame is not written" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("before")
+    let long: str = std.bytes.Bytes.zeroed(MAX_FRAME_BYTES).into_str()?
+    assert (try frame_into(ToNode.Refused { id: 1, message: long }, mut out)).is_err()
+    assert std.bytes.eq(out, "before")
+}
+
+test "a header name is its serialized spelling" {
+    for header in NETD_HEADERS { assert jsonx.encode(header) == "\"${header.name()}\"" }
+}

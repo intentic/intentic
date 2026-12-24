@@ -58,11 +58,10 @@ for (const name of imagePayload) {
 }
 note(`image payload (${imagePayload.size}): ${[...imagePayload].sort().join(", ")}`);
 
-// ic the device-side Rust crates (_hosts/ic, _devices/win-launcher, _devices/remoted), not workspace packages, the
-// netd crates, relay and pq-suite they build by path, and the contract's administrator-grant vector remoted's tests read.
-// netd the tunnel's two Rust ends (_sandbox/netd, _platform/ingress), with the contract files they generate or read,
-// and the daemon's end of netd's socket (src/netd, src/git/feed, src/hosts/remote), whose suites netd-check runs on
-// the binary, the remote terminal's beside intentic-remoted (_devices/remoted), which it builds for that.
+// ic the Rust that stays: ic for Intel Macs (_hosts/ic) with the crates the desktop app shares with it, and pq-suite.
+// blood every package written in Blood (workspace.blood) with the compiler's own folder, the contract files their tests
+// read or write, and the daemon's end of netd's socket (src/netd, src/git/feed, src/hosts/remote), whose suites
+// blood-check runs on the binaries it builds.
 // terminals _devices/remoted/crates/terminals, which the desktop app builds by path too.
 // shims _site/site/public/scripts holds the connect/recreate one-liners bundled into the installer.
 // recipes Dockerfiles and feature packs: the image's own contents, invisible to pnpm.
@@ -75,18 +74,18 @@ note(`image payload (${imagePayload.size}): ${[...imagePayload].sort().join(", "
 // across families (the engine's rootfs rides in the Windows desktop artifact its smoke tier runs).
 const LOOSE = {
     desktop:
-        /^(_hosts\/ic\/|_devices\/remoted\/crates\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|nightly|release|windows-smoke)\.yml))/,
-    ic: /^(_hosts\/ic\/|_devices\/(win-launcher|remoted)\/|_sandbox\/netd\/crates\/(tunnel|browser-wire)\/|_shared\/relay\/|_shared\/pq-suite\/|_shared\/sandbox-contract\/golden\/admin-grant\.json|_site\/site\/public\/scripts\/)/,
-    netd: /^(_sandbox\/netd\/|_sandbox\/sandbox\/src\/(netd|git\/feed|hosts\/remote)\/|_devices\/remoted\/|_platform\/ingress\/|_shared\/relay\/|_shared\/pq-suite\/|_shared\/sandbox-contract\/golden\/crypto-suites\.json|_shared\/sandbox-contract\/src\/(netd\/|ids\/hostnames\.fixture\.json|protocol\/ingress-contract\.(fixture\.json|ts))|\.github\/workflows\/ci\.yml)/,
-    images: /^(_extensions\/delivery\.json$|_sandbox\/sandbox\/(Dockerfile|packs\/)|_sandbox\/netd\/|_shared\/relay\/|_tools\/scripts\/image\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
-    platform: /^(_tools\/scripts\/platform\/|_sandbox\/netd\/crates\/(tunnel|browser-wire)\/|_shared\/relay\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
+        /^(_hosts\/(ic|os\/base)\/|_editor\/desktop-app\/explorer-menu\/|_tools\/blood\/|_devices\/remoted\/crates\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|nightly|release|windows-smoke)\.yml))/,
+    ic: /^(_hosts\/ic\/|_devices\/remoted\/crates\/terminals\/|_shared\/pq-suite\/|_shared\/sandbox-(contract\/golden|run)\/|_site\/site\/public\/scripts\/|\.github\/workflows\/ci\.yml)/,
+    blood: /^(workspace\.blood$|package\.lock$|_tools\/blood\/|_sandbox\/(netd|castd)\/|_sandbox\/sandbox\/(golden|src\/(netd|git\/feed|hosts\/remote))\/|_platform\/ingress\/|_devices\/(remoted|win-launcher)\/|_editor\/(mobile-core|desktop-app\/explorer-menu)\/|_hosts\/(ic|os-image|os\/base)\/|_shared\/(awslc|fetch|jsonx|pq-suite|quic|reactor|relay|rtc|vt100)\/|_shared\/(sandbox-contract\/(golden\/|contract\.lock\.json$|src\/(netd|ids|protocol)\/)|sandbox-run\/|api-contract\/src\/(schemas\.ts$|ingress\/))|\.github\/workflows\/ci\.yml)/,
+    images: /^(_extensions\/delivery\.json$|_sandbox\/sandbox\/(Dockerfile|packs\/)|_sandbox\/(netd|castd)\/|_shared\/(awslc|jsonx|quic|reactor|relay|rtc)\/|_tools\/blood\/|package\.lock$|_tools\/scripts\/image\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
+    platform: /^(_tools\/scripts\/platform\/|_sandbox\/netd\/crates\/(tunnel|browser-wire)\/|_shared\/(awslc|jsonx|pq-suite|quic|reactor|relay)\/|_tools\/blood\/|package\.lock$|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
     // The tier's own spec and harness live in @intentic/e2e, which nothing of the face depends on.
     "local-face": /^(_tools\/e2e\/local-face\/|\.github\/workflows\/ci\.yml)/,
     // The sign-in gate's spec, fakes and stack live in @intentic/e2e, which neither the api nor the web depends on. The
     // N-1 check (`e2e-compat`) is built on that stack and runs on the same trigger, so its own harness is named too.
     signin: /^(_tools\/e2e\/(signin|compat)\/|\.github\/workflows\/ci\.yml)/,
     // The lockfiles the advisory scan reads, its exceptions (osv-scanner.toml beside a lockfile), and the scan itself.
-    advisories: /(?:^|\/)(?:pnpm-lock\.yaml|Cargo\.lock|osv-scanner\.toml)$|^_tools\/scripts\/verify\/dependency-advisories\.sh$/,
+    advisories: /(?:^|\/)(?:pnpm-lock\.yaml|Cargo\.lock|osv-scanner\.toml)$|^_tools\/blood\/pins\.env$|^_tools\/scripts\/verify\/dependency-advisories\.sh$/,
     // Every _devices package by the graph (ROOTS below); by path, the runner the lane runs the suites with and the script
     // that reads its verdict.
     "devices-windows": /^_tools\/(testing\/bin\/suites|scripts\/verify\/suites-verdict)\.mjs$/,
@@ -100,6 +99,7 @@ const LOOSE = {
 // Asserts each named script path still exists: a prefix that stops matching doesn't fail, it silently skips the job it
 // triggers, so a rename or move fails here instead.
 const NAMED_SCRIPT_PATHS = [
+    "_tools/blood",
     "_tools/scripts/desktop",
     "_tools/scripts/image",
     "_tools/scripts/platform",

@@ -1,0 +1,297 @@
+/// The browser view socket: one of the sandbox's browser windows as its tabs, addresses and dialogs. The window's picture
+/// and sound are on the media socket ([[BROWSER_MEDIA_PATH]]).
+namespace browser_wire
+
+/// Where a browser view socket opens, on a sandbox's address: a WebSocket that shows one of the sandbox's browser windows
+/// and carries the person's input back. Node answers it today; it is written here, beside the terminal's, because netd
+/// is to serve it the way it serves terminals.
+pub const BROWSER_VIEW_PATH: str = "/system/browser-view"
+
+/// The tag byte that starts every binary message on a browser view socket, so one socket carries every kind of picture
+/// and the decoder is told what it cannot work out itself. The rest of the message is the picture's bytes.
+pub const BROWSER_FRAME_TAGS: [(str, u8); 7] = [
+    // One whole image each, on the frames path: a browser with no display, photographed by its compositor.
+    ("jpeg", 0),
+    // On the video path, a sharp still of the settled page, laid over the video.
+    ("webp", 1),
+    // The recorded demo's drawn pages; no sandbox sends it.
+    ("svg", 2),
+    // H.264, one access unit each: a keyframe can start a decoder, a delta cannot.
+    ("h264Key", 3),
+    ("h264Delta", 4),
+    // The same two, quiet: nothing in them a still the viewer holds does not show, so decoded but not painted.
+    ("h264KeyQuiet", 5),
+    ("h264DeltaQuiet", 6),
+]
+
+/// What a pointer event did.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "camelCase")
+pub enum PointerAction {
+    Move
+    Down
+    Up
+    Wheel
+}
+
+/// A phone a page is rendered as: its CSS viewport in portrait, whether it is a touch screen with a meta viewport, and
+/// the user agent it sends.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct EmulatedDevice {
+    pub width: u32
+    pub height: u32
+    pub mobile: bool
+    @jsonx.Json(omit: true) pub user_agent: Option<str>
+}
+
+/// What the editor sends on a browser view socket, each a JSON text message. Nothing that drives the page is sent
+/// until the person takes control; watching sends only the view's own housekeeping (`resize`, `pause`, `ping`, …).
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum BrowserViewClientMessage {
+    /// A pointer event in the picture's own pixels, with what a click alone cannot carry: `buttons`, the DOM bitmask of
+    /// what is held, so a lost `up` cannot strand a button down; `clickCount`, the browser's own `detail`; and the
+    /// modifiers. No `meta`: the sandbox's Chromium is Linux, so a Mac's Cmd arrives already as `ctrl`.
+    @jsonx.Json(rename_all: "camelCase")
+    Mouse {
+        action: PointerAction
+        x: f64
+        y: f64
+        /// Which button changed, in DOM numbering (0 left, 1 middle, 2 right, 3 back, 4 forward).
+        @jsonx.Json(omit: true) button: Option<u8>
+        @jsonx.Json(omit: true) buttons: Option<u8>
+        @jsonx.Json(omit: true) click_count: Option<u8>
+        @jsonx.Json(omit: true) ctrl: Option<bool>
+        @jsonx.Json(omit: true) shift: Option<bool>
+        @jsonx.Json(omit: true) alt: Option<bool>
+        @jsonx.Json(omit: true) delta_x: Option<f64>
+        @jsonx.Json(omit: true) delta_y: Option<f64>
+    }
+    /// Typed or pasted text. `raw` puts it on the X display rather than into the page: what Chromium's own find bar
+    /// needs, since a page-level key event goes to the page whatever the browser has focused.
+    Text {
+        text: str
+        @jsonx.Json(omit: true) raw: Option<bool>
+    }
+    /// A keystroke or chord that is not plain text, by its DOM key name.
+    Key {
+        key: str
+        @jsonx.Json(omit: true) ctrl: Option<bool>
+        @jsonx.Json(omit: true) shift: Option<bool>
+        @jsonx.Json(omit: true) alt: Option<bool>
+        @jsonx.Json(omit: true) raw: Option<bool>
+    }
+    /// Asks what the page has selected, for the person's own clipboard; answered by `selection`.
+    Selection
+    /// The entry of a drop-down the viewer drew itself (frames path only) that the person picked.
+    SelectOption {
+        index: u32
+    }
+    /// Brings a tab in front. The window shows one tab at a time for every viewer, so this moves everyone's picture,
+    /// and the next `state` says so; a tab already gone is answered by `gone`.
+    @jsonx.Json(rename_all: "camelCase")
+    Bind {
+        page_id: str
+    }
+    /// Goes to an address, in the tab `pageId` names, or the one in front without it.
+    @jsonx.Json(rename_all: "camelCase")
+    Navigate {
+        url: str
+        @jsonx.Json(omit: true) page_id: Option<str>
+    }
+    Back
+    Forward
+    Reload
+    Stop
+    NewTab {
+        @jsonx.Json(omit: true) url: Option<str>
+    }
+    @jsonx.Json(rename_all: "camelCase")
+    CloseTab {
+        page_id: str
+    }
+    /// The viewer's picture box in CSS px, rounded: the size the browser's viewport is asked to take.
+    Resize {
+        width: u32
+        height: u32
+    }
+    /// The viewer's decoder lost the stream and needs a keyframe to start again.
+    Keyframe
+    /// Renders the page as `device`, or as itself again without one. Answered by a fresh `ready`.
+    Emulate {
+        @jsonx.Json(omit: true) device: Option<EmulatedDevice>
+    }
+    /// Answers the JavaScript dialog the window's state lists; `text` is a prompt's reply.
+    Dialog {
+        accept: bool
+        @jsonx.Json(omit: true) text: Option<str>
+    }
+    /// Nobody can see the picture now (a background tab, a parked view): stop sending it until `resume`.
+    Pause
+    Resume
+    /// The account sign-in window only: the person is finished, and the profile is kept.
+    Done
+    /// The client's liveness; answered by `pong`.
+    Ping
+    /// A fresh `media` now: the viewer must dial its media socket again and the token it holds has lapsed.
+    Media
+    /// What the page shows at a point of the picture, for a person pointing something out to an agent: `x` and `y`
+    /// in the picture's own pixels, as a pointer event's, of a picture `picture` big as the viewer measured them.
+    /// Changes nothing on the page and needs no control of it, so a viewer only watching may ask; answered by
+    /// `inspected` under the same `id`.
+    Inspect {
+        id: u32
+        x: f64
+        y: f64
+        picture: PictureSize
+    }
+    /// A sharp still of `rect`, in the picture's own pixels of a picture `picture` big; answered by `captured` under
+    /// the same `id`. Grabbed off the display where the window has one, so the page is not touched; a browser with no
+    /// display is asked for the rectangle from its compositor.
+    Capture {
+        id: u32
+        rect: PictureRect
+        picture: PictureSize
+    }
+}
+
+/// Which decoder a picture on this socket needs (a sandbox older than 1.468's, or the recorded demo's).
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "camelCase")
+pub enum PictureKind {
+    /// H.264 of the page's viewport off the browser's X display.
+    Video
+    /// One image per change from the page's compositor, for a browser with no display.
+    Frames
+}
+
+/// A native drop-down the frames path cannot show in its pictures, for the viewer to draw: its entries, the one
+/// chosen, and where it opens, in the picture's pixels.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct SelectMenu {
+    pub options: Vec<SelectEntry>
+    pub selected: i32
+    pub rect: PictureRect
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct SelectEntry {
+    pub label: str
+    pub disabled: bool
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+pub struct PictureRect {
+    pub x: f64
+    pub y: f64
+    pub width: f64
+    pub height: f64
+}
+
+/// A width and a height, in whichever pixels the message that carries it names.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+pub struct PictureSize {
+    pub width: f64
+    pub height: f64
+}
+
+/// The element a point of the picture lands on, as an agent would find it again: what it is to a screen reader
+/// (`role`, `name`), what it says (`text`, trimmed), its `tag`, a CSS `selector` that matches it alone in its
+/// document, a Playwright locator (`getByRole`, `getByLabel`, … or `locator(css)`), its border box in the page's
+/// CSS pixels from the top-left of the viewport (`bounds`), and the address of the frame it is in when that is not
+/// the page itself.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct InspectedElement {
+    pub tag: str
+    @jsonx.Json(omit: true) pub role: Option<str>
+    @jsonx.Json(omit: true) pub name: Option<str>
+    @jsonx.Json(omit: true) pub text: Option<str>
+    pub selector: str
+    pub locator: str
+    pub bounds: PictureRect
+    @jsonx.Json(omit: true) pub frame: Option<str>
+}
+
+/// What a browser view socket sends as JSON text. The pictures are on the media socket `media` names; a sandbox older
+/// than 1.468 may send them here instead, as binary messages each starting with one of [`BROWSER_FRAME_TAGS`].
+@derive(jsonx.Json, jsonx.Schema, Eq)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum BrowserViewServerMessage {
+    /// What the pictures after this one are: their decoder, and their size in the display's pixels, `scale` of them per
+    /// CSS pixel, which is what pointer coordinates are in. `codec` is read off the stream, on the video path only.
+    Ready {
+        kind: PictureKind
+        width: u32
+        height: u32
+        scale: f64
+        @jsonx.Json(omit: true) codec: Option<str>
+    }
+    /// The window as the sandbox knows it now, whole: its tabs, which one is in front, what each is loading, an open
+    /// dialog. Sent when the socket opens and again on every change, in order with the pictures, so the tabs a viewer
+    /// draws and the picture it shows agree. It is the window's entry in the browsers list (the contract's
+    /// `BrowserSession`), carrying the same `seq`: of two copies, the higher `seq` is the newer. Absent from an older
+    /// sandbox, whose viewers read the list alone.
+    State {
+        @jsonx.Json(ts: "unknown") session: std.json.Value
+    }
+    /// The CSS cursor the page shows under the pointer, sent when it changes.
+    Cursor {
+        cursor: str
+    }
+    /// A drop-down to draw, or null to close the one drawn (frames path only).
+    Select {
+        menu: Option<SelectMenu>
+    }
+    /// What the page has selected, answering `selection`; empty when nothing is.
+    Selection {
+        text: str
+    }
+    /// The tab a `bind` named has closed.
+    @jsonx.Json(rename_all: "camelCase")
+    Gone {
+        page_id: str
+    }
+    Pong
+    /// The window is gone for good, in words for the person; the viewer must not reconnect.
+    Error {
+        message: str
+    }
+    /// The account sign-in window only: its browser is up and has been sent to the site's page. What it shows until
+    /// `opened` is an empty tab.
+    Opening
+    /// The account sign-in window only: the page `opening` announced has answered, or never will.
+    Opened
+    /// The account sign-in window only: its profile was kept.
+    Saved
+    /// This window's pictures, sound, pointer, keys and clipboard travel on a media socket of their own, answered by the
+    /// window's media daemon (castd) rather than by Node: dial `path` with `?token=`. Sent once castd answers, and again
+    /// with a fresh token before the last one expires; a window castd cannot show is answered with `error` instead. What
+    /// drives the browser as a program (tabs, addresses, dialogs, `emulate`) stays on this socket. A sandbox older than
+    /// 1.468 may send `ready` and pictures here in its place.
+    @jsonx.Json(rename_all: "camelCase")
+    Media {
+        path: str
+        token: str
+        /// When the token stops being accepted for a new connection, in milliseconds since the epoch. A socket already
+        /// open is not closed by it. A JSON number: milliseconds since the epoch stay far inside a double's exact range.
+        @jsonx.Json(ts: "number") expires_at: u64
+    }
+    /// What `inspect` found, under its `id`: the page's address and title, its viewport in CSS pixels (what
+    /// `bounds` are in, and what maps them back onto the picture), and the element at the point. No `element` where
+    /// there is none: no page in front, a point off it, a page mid-navigation.
+    Inspected {
+        id: u32
+        url: str
+        title: str
+        viewport: PictureSize
+        @jsonx.Json(omit: true) element: Option<InspectedElement>
+    }
+    /// The still `capture` asked for, under its `id`: the image as base64 (`data`) of type `mime`, both absent when
+    /// none could be taken.
+    Captured {
+        id: u32
+        @jsonx.Json(omit: true) mime: Option<str>
+        @jsonx.Json(omit: true) data: Option<str>
+    }
+}

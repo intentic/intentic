@@ -1,0 +1,22 @@
+namespace netd.files
+
+test "numbers are read as rust reads them" {
+    assert whole("0") == .Some(0u32) && whole("4294967295") == .Some(0xffff_ffffu32) && whole("+7") == .Some(7u32)
+    for text in ["", "+", "-1", " 1", "1 ", "4294967296", "99999999999999999999999", "0x10", "++1"] { assert whole(text) == .None }
+    assert signed("-2147483648") == .Some(-2147483648i32) && signed("2147483647") == .Some(2147483647i32) && signed("-0") == .Some(0i32)
+    for text in ["-", "-+1", "+-1", "2147483648", "-2147483649", "1.0"] { assert signed(text) == .None }
+    assert count("18446744073709551615") == .Some(0xffff_ffff_ffff_ffffu64) && count("18446744073709551616") == .None
+}
+
+test "a file of the kernel's is read whole though it has no length" {
+    provide { std.sys.Host } {
+        let .Some(own) = text("/proc/self/status") else { assert false; return }
+        assert own.starts_with("Name:") && own.contains("SigCgt:")
+        assert text("/proc/self/no-such-file") == .None
+        let .Some(cut) = bytes("/proc/self/status", 5) else { assert false; return }
+        assert cut.len() == 5
+        let .Some(pids) = numbered("/proc") else { assert false; return }
+        assert pids.contains(std.sys.Process.pid())
+        assert numbered("/proc/self/no-such-dir") == .None
+    }
+}

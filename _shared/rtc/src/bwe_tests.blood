@@ -1,0 +1,188 @@
+/// The parts of the bandwidth estimate, with the numbers str0m's tests expect of its own, which follow libWebRTC's.
+namespace rtc.bwe_tests
+
+priv const MS: u64 = 1_000_000
+priv const SECOND: u64 = 1_000_000_000
+
+fn acked(sent_us: u64, received_us: i64) -> rtc.bwe.Acked {
+    rtc.bwe.Acked { sequence: sent_us, bytes: 0, sent: SECOND + sent_us * 1000, received: received_us * 1000, reported: SECOND + 100 * MS }
+}
+
+test "packets that arrive in one go are one group, also with less than a millisecond between them" {
+    let groups = rtc.bwe.Groups.new()
+    assert groups.add(acked(0, 0)) is .None
+    assert groups.add(acked(6684, 1000)) is .None
+    assert groups.add(acked(6713, 1250)) is .None
+    assert groups.add(acked(20_000, 20_000)) is .None
+    let gaps = groups.add(acked(30_000, 30_000))
+    assert gaps is .Some(g) && g.sending == 13_000_000 && g.arrival == 18_750_000
+}
+
+test "sending times are rounded from the first packet of all, not of each group" {
+    let groups = rtc.bwe.Groups.new()
+    let _ = groups.add(acked(0, 0))
+    let _ = groups.add(acked(20_490, 12_000))
+    let _ = groups.add(acked(26_499, 13_000))
+    let gaps = groups.add(acked(26_501, 14_250))
+    assert gaps is .Some(g) && g.sending == 26_000_000 && g.arrival == 13_000_000
+}
+
+test "a delay that grows for more than 10 ms is over-use, and one that shrinks is under-use" {
+    let trend = rtc.bwe.Trend.new()
+    for g in 0..5 {
+        for i in 0..5 {
+            trend.add(rtc.bwe.Gaps { sending: 1_000_000, arrival: 1_000_000, received: (5_000 * g + i * 40).to_i64() * 1000 })
+        }
+    }
+    assert trend.usage() == .Normal
+    trend.add(rtc.bwe.Gaps { sending: 5_000_000, arrival: 17_000_000, received: 25_000_000 })
+    assert trend.usage() == .Normal
+    trend.add(rtc.bwe.Gaps { sending: 5_000_000, arrival: 18_000_000, received: 25_140_000 })
+    assert trend.usage() == .Normal
+    for i in 0..4 { trend.add(rtc.bwe.Gaps { sending: 8_000_000, arrival: 22_000_000, received: 25_250_000 + i.to_i64() * 110_000 }) }
+    assert trend.usage() == .Over
+    for i in 0..30 { trend.add(rtc.bwe.Gaps { sending: 10_000_000, arrival: 5_000_000, received: 30_000_000 + i.to_i64() * 5_000_000 }) }
+    assert trend.usage() == .Under
+}
+
+test "a report that came out of order leaves the trend in order" {
+    let trend = rtc.bwe.Trend.new()
+    // The delay grows by the time of each report, whatever order they come in.
+    for at in [100i64, 200, 300, 400, -50, -100, -25, -300] {
+        for i in 0..4 {
+            let usage = trend.usage()
+            trend.add(rtc.bwe.Gaps { sending: 1_000_000, arrival: 1_000_000, received: (at + i.to_i64()) * 1_000_000 })
+            assert usage == .Normal && trend.usage() == .Normal
+        }
+    }
+}
+
+test "the rate goes up by a share, down to what arrives, and up slowly near the limit" {
+    let aimd = rtc.bwe.Aimd.new(100_000.0)
+    aimd.update(.Normal, 85_000.0, .Some(80 * MS), SECOND)
+    assert aimd.rate() == 101_000.0
+    let steady = rtc.bwe.Aimd.new(100_000.0)
+    steady.update(.Normal, 85_000.0, .None, SECOND)
+    steady.update(.Normal, 95_000.0, .None, SECOND + 500 * MS)
+    assert steady.rate().ceil() == 104_963.0
+    steady.update(.Under, 97_000.0, .None, SECOND + 1000 * MS)
+    assert steady.rate().ceil() == 104_963.0
+
+    aimd.update(.Over, 90_000.0, .None, SECOND + 500 * MS)
+    assert aimd.rate() == 76_500.0
+    aimd.update(.Over, 75_000.0, .None, SECOND + 1000 * MS)
+    assert aimd.rate() == 63_750.0
+    aimd.update(.Normal, 60_000.0, .None, SECOND + 1500 * MS)
+    assert aimd.rate().ceil() == 66_251.0
+    aimd.update(.Normal, 60_000.0, .None, SECOND + 2500 * MS)
+    assert aimd.rate().ceil() == 71_552.0
+    aimd.update(.Normal, 70_000.0, .None, SECOND + 3500 * MS)
+    assert aimd.rate().ceil() == 72_552.0
+}
+
+test "what arrives is counted by the peer's clock, first over 500 ms and then over 150" {
+    let first = rtc.bwe.Arrived.new()
+    let ms = 1_000_000i64
+    first.add(0, 950)
+    first.add(250 * ms, 381)
+    first.add(499 * ms, 1110)
+    assert first.rate() is .None
+    first.add(501 * ms, 1110)
+    assert first.rate() == .Some(39_056.0)
+
+    let later = rtc.bwe.Arrived.new()
+    for (at, bytes) in [(0i64, 2500i64), (250, 1392), (499, 4021), (500, 0), (550, 271), (558, 813), (648, 731), (651, 900)] {
+        later.add(at * ms, bytes)
+    }
+    assert later.rate() == .Some(108_320.0)
+}
+
+/// A report on 100 packets of 1000 bytes sent over 250 ms, of which every so many-th was lost.
+fn report(number: u64, lost_every: u64) -> Vec<rtc.twcc.Record> {
+    let from = SECOND + number * 260 * MS
+    [rtc.twcc.Record {
+        sequence: number * 100 + i, sent: from + i * 2_600_000, bytes: 1000, reported: .Some(from + 300 * MS)
+        received: if lost_every > 0 && i % lost_every == 0 { .None } else { .Some((from + i * 2_600_000).to_i64()) }
+    } for i in 0..100]
+}
+
+test "loss brings the estimate down to what arrives, a little of it does not, and it comes back" {
+    let loss = rtc.bwe.Loss.new(4e6)
+    loss.set_arrived(3e6)
+    for n in 0..20 { loss.update(report(n, 0), 4e6) }
+    assert loss.limit() == .Delay && loss.rate() == 4e6
+    // 1 % is taken to be the link's own.
+    for n in 20..60 { loss.update(report(n, 100), 4e6) }
+    assert loss.rate() > 3e6
+    loss.set_arrived(1.5e6)
+    for n in 60..80 { loss.update(report(n, 2), 4e6) }
+    assert loss.limit() == .Decreasing && loss.rate() < 1.6e6 && loss.rate() >= 1.5e6
+    loss.set_arrived(3e6)
+    for n in 80..200 { loss.update(report(n, 0), 4e6) }
+    assert loss.limit() == .Delay && loss.rate() == 4e6
+}
+
+test "an application that sends far less than fits is idle until it sends more" {
+    let idle = rtc.bwe.Idle.new(1e6)
+    let now = SECOND
+    idle.sent(0, now)
+    assert idle.since() is .None
+    // A fifth of the rate, and then all of it.
+    for _ in 0..100 {
+        now += 10 * MS
+        idle.sent(250, now)
+    }
+    assert idle.since() is .Some(_)
+    for _ in 0..100 {
+        now += 10 * MS
+        idle.sent(1250, now)
+    }
+    assert idle.since() is .None
+    now += 2 * SECOND
+    idle.expire(now)
+    assert idle.since() == .Some(now)
+}
+
+test "a probe finds the lower of the rates it was sent and received at, and nothing when too little of it came" {
+    for (gap_us, expected) in [(1000i64, 1.92e6f64), (2000, 0.912e6)] {
+        let findings = rtc.bwe.Findings.new()
+        let probe = rtc.bwe.Probe { id: 7, rate: 2e6, why: .Initial }
+        assert findings.begin(probe, SECOND)
+        let packets: Vec<rtc.twcc.Record> = [rtc.twcc.Record {
+            sequence: i, sent: SECOND + i * MS, bytes: 240, probe: .Some(7), reported: .Some(SECOND + 50 * MS)
+            received: .Some(i.to_i64() * gap_us * 1000)
+        } for i in 0..17]
+        assert findings.update(packets[..9]).is_empty()
+        let found = findings.update(packets[9..])
+        assert found.len() == 1 && (found[0].1 - expected).abs() < 1.0
+        findings.end(7, SECOND + 20 * MS)
+        findings.expire(SECOND + 2 * SECOND)
+        assert findings.update(packets).is_empty()
+    }
+}
+
+test "probes begin at three and six times the estimate, and go on while they find more" {
+    let prober = rtc.bwe.Prober.new()
+    prober.set_wanted(20e6)
+    prober.set_estimate(2e6, .Delay)
+    assert prober.expire(SECOND).is_empty()
+    prober.enable(true)
+    let rates: Vec<f64> = [p.rate for p in prober.expire(SECOND)]
+    assert rates == [6e6, 12e6]
+    assert prober.expire(SECOND + 10 * MS).is_empty()
+    // More than 0.7 of the last one: on with twice as much, up to twice of what is wanted.
+    prober.set_estimate(9e6, .Delay)
+    let next = prober.expire(SECOND + 100 * MS)
+    assert next.len() == 1 && next[0].rate == 18e6 && next[0].why == .Exponential
+    prober.set_estimate(12e6, .Delay)
+    assert prober.expire(SECOND + 200 * MS).is_empty()
+    // While queues grow nothing is probed.
+    prober.set_idle(.Some(SECOND), SECOND)
+    prober.set_estimate(12e6, .DelayGrows)
+    assert prober.expire(20 * SECOND).is_empty()
+    prober.set_estimate(12e6, .Delay)
+    let idle = prober.expire(20 * SECOND)
+    assert idle.len() == 1 && idle[0].is_idle() && idle[0].rate == 40e6
+    assert prober.expire(24 * SECOND).is_empty()
+    assert prober.expire(26 * SECOND).len() == 1
+}

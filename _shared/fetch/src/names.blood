@@ -1,0 +1,86 @@
+namespace fetch
+
+/// shim/resolve.h. A program's root provides it beside `awslc.Native`.
+pub shareable extern service Resolver {
+    priv fn lookup_start(name: [u8]) -> u64 = "itf_lookup_start";
+    priv fn lookup_wait(lookup: u64, milliseconds: u32) -> i32 = "itf_lookup_wait";
+    priv fn lookup_count(lookup: u64) -> i32 = "itf_lookup_count";
+    priv fn lookup_address(lookup: u64, index: u32, mut out: [u8]) -> i32 = "itf_lookup_address";
+    priv fn lookup_why(lookup: u64, mut out: [u8]) -> u64 = "itf_lookup_why";
+    priv fn lookup_free(lookup: u64) = "itf_lookup_free";
+}
+
+/// Where the servers are. `Names.System` asks the machine; a test answers itself.
+pub shareable service Names default Names.System {
+    /// The addresses of `host` in the order to try them, for as long as `patience` lasts and nobody cancels.
+    fn addresses(host: str, port: u16, patience: Patience, cancel: Cancel) -> Vec<std.sys.SocketAddr> fails { Error }
+}
+
+/// How long a wait goes on, and which of a request's limits ends it.
+@derive(Copy, Eq, Show)
+pub struct Patience {
+    /// By `std.sys.Clock.now`. None is for ever.
+    pub until: Option<u64> = .None
+    pub limit: Limit = .Total
+}
+
+/// The shorter of the two.
+fn Patience.or(patience: Patience, until: Option<u64>, limit: Limit) -> Patience {
+    if until is .Some(sooner) {
+        if patience.until is .Some(known) && known <= sooner { return patience }
+        return Patience { until, limit }
+    }
+    patience
+}
+
+/// The nanoseconds that are left. A limit that ran out is the error it stands for.
+fn Patience.left(patience: Patience) -> Option<u64> needs { std.sys.Clock } fails { Error } {
+    let until = patience.until ?? return .None
+    let now = std.sys.Clock.now()
+    if now >= until { fail Error.Timeout(patience.limit) }
+    .Some(until - now)
+}
+
+/// How soon a lookup hears that it was called off.
+const LOOKUP_SLICE_MS: u64 = 50
+
+pub layer Names.System: Names needs { Resolver, std.sys.Clock } {
+    fn addresses(host: str, port: u16, patience: Patience, cancel: Cancel) -> Vec<std.sys.SocketAddr> fails { Error } {
+        if (try std.sys.IpAddr.parse(host)).ok() is .Some(ip) { return [std.sys.SocketAddr.from_ip(ip, port)] }
+        let lookup = Resolver.lookup_start(std.bytes.of_str(host))
+        if lookup == 0 { fail Error.NoSuchHost("no thread to look it up in") }
+        defer Resolver.lookup_free(lookup)
+        loop {
+            if cancel.is_cancelled() { fail Error.Cancelled }
+            let left = patience.left()?
+            // Rounded up, so that a last part of a millisecond does not spin.
+            let slice = std.num.min((left ?? u64.MAX) / 1_000_000 + 1, LOOKUP_SLICE_MS)
+            if Resolver.lookup_wait(lookup, slice.to_u32()) != 0 { break }
+        }
+        found_addresses(lookup, port)?
+    }
+}
+
+priv fn found_addresses(lookup: u64, port: u16) -> Vec<std.sys.SocketAddr> needs { Resolver } fails { Error } {
+    let found: Vec<std.sys.SocketAddr> = []
+    let count = Resolver.lookup_count(lookup)
+    if count < 0 {
+        let why = Vec.filled(256, 0u8)
+        let length = std.num.min(Resolver.lookup_why(lookup, mut why), why.len())
+        fail Error.NoSuchHost(std.text.from_utf8_lossy(why[..length]))
+    }
+    for i in 0..count.to_u32() {
+        let raw: Vec<u8> = Vec.filled(21, 0u8)
+        if Resolver.lookup_address(lookup, i, mut raw) == 0 { break }
+        if raw[0] == 4 {
+            let four: [u8; 4] = [raw[1], raw[2], raw[3], raw[4]]
+            found.push(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets(four), port))
+        } else {
+            let six: [u8; 16] = [0u8; 16]
+            for at in 0..16 { six[at] = raw[at + 1] }
+            found.push(std.sys.SocketAddr.v6_scoped(std.sys.Ipv6Addr.from_octets(six), port, std.bytes.load_u32_be(raw, 17)))
+        }
+    }
+    if found.len() == 0 { fail Error.NoSuchHost("no address for it") }
+    found
+}

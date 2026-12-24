@@ -1,0 +1,41 @@
+/// The files the edge keeps between restarts, so that one that starts while the api is down serves what it last held. Each is
+/// written whole or not at all (a temporary file beside it, renamed over it) and readable by the process's user alone, since it
+/// holds private keys. On Fly a machine's root filesystem is rebuilt from the image whenever the machine starts, so a file
+/// outlives a restart only on a volume mounted at its directory (README.md, "Deploying"); without one it is written and lost.
+namespace ingress.kept
+
+/// Why a kept file is passed over.
+@derive(Eq, Show)
+pub struct Unfit { pub why: str }
+
+/// What the file holds. No file is `None`.
+pub fn read(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Unfit } {
+    let bytes: Vec<u8> = std.sys.Fs.read(path) catch { failed => if failed.kind is .NotFound { return .None } else { fail Unfit { why: "reading the file: $failed" } } }
+    .Some(bytes)
+}
+
+/// Replaces the file: a reader sees the old one or the new one, never part of either. The file's mode is 0600 and that of a
+/// directory made for it 0700.
+pub fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    make_directory(path)?
+    let file: std.sys.AtomicFile = std.sys.AtomicFile.create(path, 0o600)?
+    if (try file.write_all(text)).err() is .Some(failed) {
+        file.abort()
+        fail failed
+    }
+    std.sys.AtomicFile.commit_durable_staged(move file, .Stable) catch {
+        // The rename is durable once the directory is: best effort, since a lost rename only costs the next restart.
+        std.sys.AtomicCommitError.SyncDir { .. } => (),
+        staged => fail std.sys.AtomicCommitError.into_io_error(staged),
+    }
+}
+
+/// The directory a file is to be in, with the ones above it that are missing.
+priv fn make_directory(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Ok(at) = (try path.rfind("/")) else { return }
+    if at == 0 { return }
+    let parent: str = path[..at].clone()
+    if std.sys.Fs.exists(parent)? { return }
+    make_directory(parent)?
+    std.sys.Fs.create_dir_mode(parent, 0o700) catch { failed => if !(failed.kind is .Exists) { fail failed } }
+}

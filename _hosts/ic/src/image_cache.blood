@@ -1,0 +1,265 @@
+/// THE SANDBOX IMAGE, FETCHED BEFORE DOCKER EXISTS, so that a fresh device's longest download overlaps its slowest
+/// waits.
+///
+/// Its blobs go to `~/.intentic/image-cache/<image>` without Docker while the device is set up; the setup loads them
+/// into Docker, and pulls when that does not work out. A Docker that answers already pulls for itself, even an image it
+/// holds, which refreshes the layers. `state.json` says how far a fetch is, `blobs/sha256` holds what came, and `lock`
+/// keeps a prefetch and a setup from filling it at once.
+namespace ic.image_cache
+
+/// How long a setup waits on a prefetch that holds the cache without anything arriving before it stops trusting it and
+/// pulls instead.
+const STALL: std.time.Duration = std.time.seconds(120)
+
+/// How often a wait on another fetch looks how far it is.
+const LOOK_EVERY: std.time.Duration = std.time.seconds(2)
+
+/// Whether Docker Desktop (or a docker CLI) is installed here, engine running or not. On a device that has it, the
+/// image goes into Docker by Docker's own pull (now, when its engine answers: [[pull_ahead]]), and fetching 1.8 GB into
+/// a cache of our own beside it is waste.
+priv fn docker_installed() -> bool needs { ic.Device } fails { ic.Fail } {
+    if std.os.target() is .Windows {
+        if ic.engine.choose(ic.engine.docker_desktop_installed())? is .Intentic { return ic.engine.status()?.running }
+        if ic.docker.program_folder("") is .Some(_) { return true }
+    }
+    ic.docker.cli_present()
+}
+
+/// `ic image prefetch`: the image fetched ahead of a setup. How far it is goes to the desktop app as markers.
+pub fn prefetch(image: str) needs { ic.Device } fails { ic.Fail } {
+    let .Some(reference) = Reference.parse(image) else {
+        fail ic.Fail { said: "$image is not an image this can fetch ahead (it needs a registry and a tag); the setup will pull it instead." }
+    }
+    // A copy Docker already holds is asked about rather than taken as current: one an earlier install left can be
+    // releases behind, and the setup ahead would start a sandbox on it. Docker's pull is the registry's answer, a no-op
+    // when the copy is current, and only the new layers when the tag moved.
+    if ic.docker.daemon_refusal() is .None && ic.docker.image_id(image) is .Some(held) {
+        return pull_ahead(reference, image, .Some(held))?
+    }
+    let .Some(dir) = dir_for(reference) else {
+        fail ic.Fail { said: "could not find this account's home folder to keep the image in." }
+    }
+    sweep_around(dir)
+    // The cache is worth it only where Docker is still to come. A device whose engine answers gets the image by
+    // Docker's own pull, now rather than in front of the first setup; one with Docker installed but its engine down is
+    // left to pull when it is up. A fetch an earlier run started (before the restart that installed Docker) is still
+    // carried on.
+    if read_state(dir) is .None && docker_installed()? {
+        if ic.docker.daemon_refusal() is .None { return pull_ahead(reference, image, .None)? }
+        say("skipped", 0, 0)
+        return
+    }
+    let lock = lock_file(dir)?
+    defer std.sys.Fs.close_quiet(move lock)
+    if !taken(lock)? {
+        // Another prefetch (or a setup finishing one) holds it: that one is doing this work already.
+        say("elsewhere", 0, 0)
+        return
+    }
+    fetch_retrying(reference, dir)?
+}
+
+/// Fetches it with the lock held, four times at most: a network that stopped may be back.
+priv fn fetch_retrying(reference: Reference, dir: str) needs { ic.Device } fails { ic.Fail } {
+    let started = std.sys.Clock.now()
+    let told: Option<u64> = .None
+    let attempt: i64 = 0
+    // allow(product-polling): the pause between four tries of a download the network broke.
+    loop {
+        attempt += 1
+        let went = try fetch_locked(reference, dir, { done, total =>
+            if beat(mut told, 2_000_000_000) { say("fetching", done, total) }
+        })
+        match went {
+            .Ok(plan) => {
+                say("ready", plan.total(), plan.total())
+                ic.ui.Screen.note("fetched ${mb(plan.total())} MB of ${reference.full()} in ${since(started)}s")
+                return
+            },
+            .Err(e) => if attempt >= 4 {
+                say("failed", 0, 0)
+                fail ic.Fail { said: "could not fetch ${reference.full()} ahead: ${e.said}" }
+            } else {
+                ic.ui.Screen.note("the prefetch stopped (${e.said}); trying again")
+                std.sys.Clock.sleep(std.time.seconds(10 * attempt))
+            },
+        }
+    }
+}
+
+priv fn say(state: str, done: u64, total: u64) needs { ic.ui.Screen } { ic.engine.fetch.say_prefetch(state, done, total) }
+
+priv fn mb(bytes: u64) -> u64 { bytes / (1024 * 1024) }
+
+/// Whole seconds since `started` on the monotonic clock.
+priv fn since(started: u64) -> u64 needs { std.sys.Clock } {
+    std.sys.Clock.now().saturating_sub(started) / 1_000_000_000
+}
+
+/// The image into Docker by Docker's own pull, ahead of the first setup, where its engine already answers: the setup's
+/// own pull then finds it current instead of downloading it in front of the person. Its bytes are read off docker's
+/// layer lines against the registry's sizes, so the app's bar fills as the cache's would; a registry that will not say
+/// leaves the pull running with nothing counted. Docker shares one pull of an image between everyone asking for it, so
+/// a setup that starts meanwhile joins this one rather than starting over.
+///
+/// `held` is the id of the copy Docker held before, for a pull that refreshes it. Such a pull says nothing until a
+/// layer moves, and ends `ready` with nothing counted when the copy was current (or the registry was out of reach and
+/// the copy stays): the same answer an image already in Docker always gave, so the app shows no download that never
+/// was.
+priv fn pull_ahead(reference: Reference, image: str, held: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let registry = Registry.new(reference)
+    let plan = (try registry.resolve()).ok()
+    registry.release()
+    let pulling = Pulling.of(plan)
+    let total = pulling.total
+    if held is .None { say("fetching", 0, total) }
+    let log = ic.logfile.Log.create("image-prefetch")?
+    defer log.close()
+    let started = std.sys.Clock.now()
+    let stopped: Option<str> = .None
+    let counting = std.sync.Shared.new_mutex<Counting>(Counting { pulling, told: started })
+    defer std.sync.Shared.release_mutex(move counting)
+    provide { Counted(counting) } {
+        if (try ic.docker.pull(image, log)) is .Err(stop) { stopped = .Some(stop.said()) }
+    }
+    if stopped is .Some(why) {
+        say("failed", 0, 0)
+        fail ic.Fail { said: "could not pull $image ahead: $why" }
+    }
+    discard(image)
+    if refreshed_nothing(held, ic.docker.image_id(image)) {
+        say("ready", 0, 0)
+        return
+    }
+    say("ready", total, total)
+    ic.ui.Screen.note("pulled $image into Docker in ${since(started)}s, ahead of the first setup")
+}
+
+/// `ic image load`: the cache into Docker now, with a verdict a person can read. Support's way to finish a prefetch by
+/// hand, and the way a test proves the archive loads without standing a whole sandbox up.
+pub fn load_now(image: str) needs { ic.Device } fails { ic.Fail } {
+    if ic.docker.daemon_refusal() is .Some(refusal) {
+        fail ic.Fail { said: "Docker's engine is not answering ($refusal); start Docker and try again." }
+    }
+    let log = ic.logfile.Log.create("image-load")?
+    defer log.close()
+    let started = std.sys.Clock.now()
+    match load_if_cached(image, log) {
+        .Loaded => ic.ui.Screen.note("$image is in Docker now, loaded from the prefetched cache in ${since(started)}s."),
+        .Nothing => fail ic.Fail { said: "nothing was prefetched for $image; run `ic image prefetch` first." },
+        .Failed { why } => fail ic.Fail { said: "the prefetched $image could not be loaded: $why" },
+    }
+}
+
+/// What the cache did for a setup's pull.
+@derive(Eq, Show)
+pub enum Cached {
+    /// The image is in Docker now, from the cache.
+    Loaded,
+    /// Nothing was fetched ahead for this image: pull as always.
+    Nothing,
+    /// Something was, and it did not work out: pull, saying why.
+    Failed { why: str },
+}
+
+/// If a prefetch ran for `image`, finishes it (waiting for one still running) and loads the result into Docker.
+pub fn load_if_cached(image: str, log: ic.logfile.Log) -> Cached needs { ic.Device } {
+    let .Some(reference) = Reference.parse(image) else { return .Nothing }
+    let .Some(dir) = dir_for(reference) else { return .Nothing }
+    sweep_around(dir)
+    if read_state(dir) is .None { return .Nothing }
+    ic.util.step(.PullingImage, "using the sandbox image downloaded ahead of time ($image)...")
+    match (try finish_and_load(reference, dir, image, log)) {
+        .Ok(_) => .Loaded,
+        .Err(e) => .Failed { why: e.said.clone() },
+    }
+}
+
+priv fn finish_and_load(reference: Reference, dir: str, image: str, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let lock = lock_file(dir)?
+    errdefer std.sys.Fs.close_quiet(move lock)
+    if !taken(lock)? { waited_for(lock, dir)? }
+    let started = std.sys.Clock.now()
+    let told: Option<u64> = .None
+    let plan = fetch_locked(reference, dir, { done, total =>
+        if beat(mut told, 2_000_000_000) {
+            let spent = std.sys.Clock.now().saturating_sub(started).to_f64() / 1_000_000_000.0
+            let rate = done.to_f64() / std.num.max(spent, 1.0) / (1024.0 * 1024.0)
+            ic.ui.Screen.bytes(
+                done,
+                total,
+                "downloading the sandbox image: ${mb(done)} of ${mb(total)} MB (${std.text.fmt_f64_fixed_ties_even(rate, 1)} MB/s)"
+            )
+        }
+    })?
+    ic.ui.Screen.progress("loading the downloaded image into Docker…")
+    load(dir, plan, reference, image, log)?
+    // The image is Docker's now; its 1.8 GB here would only be a second copy.
+    removed(move lock, dir)
+}
+
+/// A prefetch still running holds the lock: watched rather than raced, and no longer trusted once it stalls. Its end
+/// (the lock let go) lets this one through at once.
+priv fn waited_for(lock: std.os.Fd, dir: str) needs { ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let most: u64 = 0
+    let moved = std.sys.Clock.now()
+    let _ = still_arriving(dir, mut most, mut moved)
+    let through = try { ic.util.lock_waiting(lock, LOOK_EVERY, { => still_arriving(dir, mut most, mut moved) })? } catch {
+        e => fail no_lock(e),
+    }
+    if !through {
+        fail ic.Fail { said: "the image download running in the background stopped making progress" }
+    }
+}
+
+/// Draws how far the other fetch is. False once nothing has arrived for [[STALL]].
+priv fn still_arriving(dir: str, mut most: u64, mut moved: u64) -> bool
+    needs { ic.ui.Screen, std.sys.Clock, std.sys.Fs }
+{
+    let state = read_state(dir)
+    let done: u64 = if state is .Some(s) { s.done } else { 0 }
+    let total: u64 = if state is .Some(s) { s.total } else { 0 }
+    let now = std.sys.Clock.now()
+    if done > most {
+        most = done
+        moved = now
+    } else if now.saturating_sub(moved) > STALL.ns.to_u64() {
+        return false
+    }
+    if total > 0 {
+        ic.ui.Screen.bytes(done, total, "downloading the sandbox image: ${mb(done)} of ${mb(total)} MB")
+    }
+    true
+}
+
+/// Drops what was fetched ahead for `image` once Docker has the image by another way (a pull, or a copy it already
+/// held): 1.8 GB that nothing will read again. Left alone while a prefetch holds it.
+pub fn discard(image: str) needs { std.sys.Env, std.sys.Fs } {
+    let .Some(reference) = Reference.parse(image) else { return }
+    let .Some(dir) = dir_for(reference) else { return }
+    if !ic.files.exists(dir) { return }
+    let .Ok(lock) = try lock_file(dir) else { return }
+    if (try taken(lock)).ok() ?? false { removed(move lock, dir) } else { std.sys.Fs.close_quiet(move lock) }
+}
+
+/// How long the registry's word on one id may take: a manifest or a config, a few kilobytes.
+const WORD_LIMIT: std.time.Duration = std.time.seconds(20)
+
+/// Whether the registry serves the image docker knows as `id` (`sha256:…`) in the sandbox's repository, whatever its
+/// tags name now: it is then a release, and a pull brings it back. Docker's id is the manifest's digest in the
+/// containerd store and the config's in the classic one, so both are asked for. A failure is no answer.
+pub fn published(id: str) -> bool needs { awslc.Native, fetch.Http, std.sys.Clock } fails { ic.Fail } {
+    let reference = Reference.parse(DEFAULT_IMAGE) ?? fail ic.Fail { said: "the default image names no registry" }
+    let registry = Registry { limits: fetch.Limits { total: .Some(WORD_LIMIT.ns.to_u64()) }, ..Registry.new(reference) }
+    defer registry.release()
+    registry.serves(id)?
+}
+
+/// Stale fetches over the whole cache, for the daily tidy: a computer whose setup never came is not asked for an image
+/// again, and no other command looks here. Answers the bytes given back, or that would be.
+pub fn sweep(dry_run: bool) -> u64 needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let .Some(root) = cache_root() else { return 0 }
+    sweep_stale(root, .None, dry_run)
+}

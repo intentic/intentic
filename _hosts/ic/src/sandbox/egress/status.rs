@@ -27,11 +27,34 @@ pub struct Applied {
     pub blocked: Vec<Value>,
     /// The shared networks the sandbox was fenced on by subnet (facts.rs `Fence::networks`): kept here, never shown.
     pub fenced_networks: Vec<String>,
+    /// What the neverAllow's hostnames last resolved to: what they still refuse while the host's resolver does not
+    /// answer. Kept here, never shown.
+    pub never_resolved: Vec<(String, Vec<String>)>,
+}
+
+fn resolved_json(all: &[(String, Vec<String>)]) -> Value {
+    all.iter()
+        .map(|(to, addresses)| json!({ "to": to, "addresses": addresses }))
+        .collect()
+}
+
+fn resolved_from(value: &Value) -> Vec<(String, Vec<String>)> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some((
+                entry["to"].as_str()?.to_string(),
+                strings(&entry["addresses"]),
+            ))
+        })
+        .collect()
 }
 
 impl Applied {
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut json = json!({
             "revision": self.revision,
             "effectiveProfile": self.effective,
             "neverAllow": self.never_allow,
@@ -40,10 +63,14 @@ impl Applied {
             "match": self.matched,
             "advisory": self.advisory,
             "appliedAt": self.applied_at,
-            "resolved": self.resolved.iter().map(|(to, addresses)| json!({ "to": to, "addresses": addresses })).collect::<Vec<_>>(),
+            "resolved": resolved_json(&self.resolved),
             "blocked": self.blocked,
             "fencedNetworks": self.fenced_networks,
-        })
+        });
+        if !self.never_resolved.is_empty() {
+            json["neverResolved"] = resolved_json(&self.never_resolved);
+        }
+        json
     }
 
     pub fn from_json(value: &Value) -> Option<Applied> {
@@ -57,20 +84,18 @@ impl Applied {
             matched: text("match"),
             advisory: value["advisory"].as_bool(),
             applied_at: value["appliedAt"].as_u64(),
-            resolved: value["resolved"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|entry| {
-                    Some((
-                        entry["to"].as_str()?.to_string(),
-                        strings(&entry["addresses"]),
-                    ))
-                })
-                .collect(),
+            resolved: resolved_from(&value["resolved"]),
             blocked: value["blocked"].as_array().cloned().unwrap_or_default(),
             fenced_networks: strings(&value["fencedNetworks"]),
+            never_resolved: resolved_from(&value["neverResolved"]),
         })
+    }
+
+    /// Whether what ic last did was done for exactly this policy under exactly this baseline.
+    pub fn holds_for(&self, revision: &str, effective: Profile, never_allow: &[String]) -> bool {
+        self.revision == revision
+            && self.effective == effective.word()
+            && self.never_allow == never_allow
     }
 }
 
@@ -90,9 +115,20 @@ pub fn applied_path(slug: &str) -> PathBuf {
         .join(format!("{slug}.json"))
 }
 
+/// What ic last did for this sandbox. A file that is there and does not read is one it put rules in for: nothing is
+/// known of them but that, so they match no policy.
 pub fn read_applied(slug: &str) -> Option<Applied> {
-    let text = std::fs::read_to_string(applied_path(slug)).ok()?;
-    Applied::from_json(&serde_json::from_str(&text).ok()?)
+    let text = match std::fs::read_to_string(applied_path(slug)) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => String::new(),
+    };
+    let read = serde_json::from_str(&text).ok();
+    Some(
+        read.as_ref()
+            .and_then(Applied::from_json)
+            .unwrap_or_default(),
+    )
 }
 
 pub fn write_applied(slug: &str, applied: &Applied) {
@@ -154,11 +190,8 @@ pub fn assemble(
     status.insert("effectiveProfile".into(), json!(effective.word()));
     status.insert("neverAllow".into(), json!(baseline.never_allow));
     // What ic last did counts only while it was done for exactly this policy and this baseline.
-    let current = applied.filter(|applied| {
-        applied.revision == revision
-            && applied.effective == effective.word()
-            && applied.never_allow == baseline.never_allow
-    });
+    let current =
+        applied.filter(|applied| applied.holds_for(&revision, effective, &baseline.never_allow));
     let blocked = applied
         .map(|applied| applied.blocked.clone())
         .unwrap_or_default();

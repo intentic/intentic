@@ -7,7 +7,7 @@ Nothing here carries traffic between the editor and a sandbox; that is `@intenti
 ## Rules
 
 - Older editors, sandboxes and `ic` builds keep calling. Add fields as optional, and announce a new ability (such as `hostedOffer.startJourney`) so a client does not guess it.
-- Machine routes (`PLATFORM_INGRESS`) answer every refusal as `{ "error": ... }`. A bad label sent by a machine is dropped, not refused. The Rust and shell callers spell the paths themselves, and a test pins them.
+- Machine routes (`PLATFORM_INGRESS`) answer every refusal as `{ "error": ... }`. A bad label sent by a machine is dropped, not refused. The Blood and shell callers spell the paths themselves, and a test pins them.
 - Do not re-export sandbox types. The import should say which contract a type belongs to.
 
 ## Key files

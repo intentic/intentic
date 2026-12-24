@@ -1,0 +1,354 @@
+/// WHAT TAKES THE ENGINE'S DISK, AND WHOSE IT IS, for `ic engine disk --consumers` and the machine agent's word to the
+/// owner when the disk runs short ("sandbox a4ba63bf2aa5's history volume: 462 GB"). Read off one `docker system df
+/// -v`, which sizes every volume by walking it: with one volume of 462 GB of Rust build output and the engine busy, it
+/// took a minute one time and had not finished after ten the next. So a measurement is kept in
+/// `~/.intentic/engine/disk-consumers.json` and reused while it is younger than the caller's `--max-age`, and `--kept`
+/// answers from it however old it is and never measures: the machine agent tells the owner with that at once and
+/// measures in the background. The cheap reading every minute never waits on any of it ([[ic.engine.disk]]).
+///
+/// Whose a thing is comes from what it says about itself: ic's labels ([[ic.sandbox.labels]]) and its volume and image
+/// families ([[ic.sandbox.tidy]]) name a sandbox, `com.docker.compose.project` names a compose project, and anything
+/// else is named by its own name. Images are counted by the space only they hold (Docker's unique size), so a base
+/// layer two images share is not counted twice.
+///
+/// EACH OWNER'S WHOLE. The answer names the [[NAMED]] biggest consumers, which can leave out a runner's smaller pieces
+/// (its images, its container); `owners` sums every consumer by whose it is before that cut, heaviest first, which is
+/// what the machine agent's reserve keeper chooses runners to give their disk back by (`_shared/sandbox-contract`
+/// schemas/host-reserve.ts).
+namespace ic.engine.disk_consumers
+
+/// How long Docker gets to size everything: more than ten minutes on a busy disk of a million files, never forever.
+const MEASURE_LIMIT: std.time.Duration = std.time.seconds(30 * 60)
+/// How many consumers an answer names: enough to see who is big, few enough to read in one line.
+const NAMED: u64 = 12
+
+const COMPOSE_PROJECT: str = "com.docker.compose.project"
+const COMPOSE_VOLUME: str = "com.docker.compose.volume"
+const COMPOSE_SERVICE: str = "com.docker.compose.service"
+
+/// Whose a thing on the disk is.
+@derive(Eq, Show, jsonx.Json)
+@jsonx.Json(tag: "kind", rename_all: "camelCase")
+pub enum Owner {
+    Sandbox { @jsonx.Json(rename: "id") slug: str },
+    Runner { @jsonx.Json(rename: "id") slug: str },
+    Compose { @jsonx.Json(rename: "id") project: str },
+}
+
+/// The owner a sandbox slug names: a runner's (`runner-<name>`, [[ic.runner]]) or a person's sandbox.
+priv fn owner_of_slug(slug: str) -> Owner {
+    if ic.runner.is_runner(slug) { .Runner { slug: slug.clone() } } else { .Sandbox { slug: slug.clone() } }
+}
+
+/// How a person reads the owner: `sandbox a4ba63bf2aa5`, `compose project shop`.
+pub fn Owner.name(owner: Owner) -> str {
+    match owner {
+        .Sandbox { slug } => "sandbox ${slug.strip_prefix("sandbox-") ?? slug.clone()}",
+        .Runner { slug } => "runner ${slug.strip_prefix("runner-") ?? slug.clone()}",
+        .Compose { project } => "compose project $project",
+    }
+}
+
+/// One thing that takes space: a volume, a sandbox's images, the build cache, a project's containers.
+@derive(Eq, Show, jsonx.Json)
+pub struct Consumer {
+    /// `volume`, `images`, `buildCache` or `containers`.
+    kind: str
+    bytes: u64
+    @jsonx.Json(omit: true)
+    owner: Option<Owner> = .None
+    /// What it is, as the owner is told it: `sandbox a4ba63bf2aa5's history volume`.
+    what: str
+}
+
+@derive(Copy, Default, Eq, Show, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Totals {
+    volumes: u64 = 0
+    images: u64 = 0
+    build_cache: u64 = 0
+    containers: u64 = 0
+}
+
+/// Everything one owner takes on the disk: `{"kind": "runner", "id": "runner-omen", "bytes": 61000000000}`.
+@derive(Eq, Show, jsonx.Json)
+pub struct OwnerTotal {
+    @jsonx.Json(flatten: true)
+    owner: Owner
+    bytes: u64
+    /// Of those, what its volumes hold: what a move carries, and the listing's `usage.diskBytes`
+    /// ([[ic.sandbox.usage]]). `.None` in a measurement kept before it was summed.
+    @jsonx.Json(omit: true, rename: "volumeBytes")
+    volume_bytes: Option<u64> = .None
+}
+
+/// One measurement, as kept and as answered.
+@derive(Eq, Show, jsonx.Json)
+pub struct Breakdown {
+    /// When Docker measured it, in epoch milliseconds.
+    at: u64
+    /// The [[NAMED]] biggest, biggest first.
+    @jsonx.Json(default: true)
+    consumers: Vec<Consumer> = []
+    @jsonx.Json(default: true)
+    totals: Totals = Totals {}
+    /// Every owner's sum over all consumers, before the cut to [[NAMED]], heaviest first. Empty in a measurement kept
+    /// before owners were summed, which [[fresh]] then no longer counts as fresh.
+    @jsonx.Json(default: true)
+    owners: Vec<OwnerTotal> = []
+}
+
+/// The value of one label in docker's `k=v,k=v` list. A value holding a comma is cut there, which no label this reads
+/// does.
+fn label(list: str, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    for pair in list.split(",") {
+        if pair.len() > name.len() && pair.starts_with(name) && pair.byte(name.len()) == '=' {
+            found = .Some(pair[name.len() + 1..].clone())
+        }
+    }
+    found
+}
+
+/// The families of ic's volumes: what their names begin with, what `dev.intentic.kind` calls them, and what a person
+/// does. The dind family is told apart from the docker one it starts like by coming before it.
+const FAMILIES: [(str, str, str); 5] = [
+    ("intentic-workspace-", "volume-workspace", "workspace volume"),
+    ("intentic-history-", "volume-history", "history volume"),
+    ("intentic-dind-docker-", "volume-dind-docker", "deploy target's Docker volume"),
+    ("intentic-docker-", "volume-docker", "Docker volume"),
+    (ic.sandbox.nix_store.PREFIX, "volume-nix", "Nix store"),
+]
+
+/// A volume of ic's: the sandbox it belongs to and which of its volumes it is, from its labels or else its name.
+priv fn intentic_volume(name: str, labels: str) -> Option<(Owner, str)> {
+    let kind = label(labels, ic.sandbox.labels.KIND)
+    for (prefix, wire, what) in FAMILIES {
+        let slug = name.strip_prefix(prefix) ?? ""
+        if kind is .Some(of) && of == wire { slug = label(labels, ic.sandbox.labels.SANDBOX) ?? slug }
+        if slug.len() > 0 { return .Some((owner_of_slug(slug), what.clone())) }
+    }
+    .None
+}
+
+/// A volume as a consumer: ic's, a compose project's, or named by itself.
+fn volume(name: str, labels: str, bytes: u64) -> Consumer {
+    let kind = "volume"
+    if intentic_volume(name, labels) is .Some((owner, which)) {
+        return Consumer { kind, bytes, what: "${owner.name()}'s $which", owner: .Some(owner) }
+    }
+    if label(labels, COMPOSE_PROJECT) is .Some(project) {
+        let owner = Owner.Compose { project }
+        let short = label(labels, COMPOSE_VOLUME) ?? name.clone()
+        return Consumer { kind, bytes, what: "${owner.name()}'s volume $short", owner: .Some(owner) }
+    }
+    let unnamed = name.len() == 64 && std.bytes.of_str(name).all({ b => std.text.is_ascii_hexdigit(b) })
+    Consumer { kind, bytes, what: if unnamed { "an unnamed volume (${name[..12]})" } else { "volume $name" } }
+}
+
+/// Whose an image is: a sandbox's or a runner's rollback pin or environment build ([[ic.sandbox.tidy.owner_of]]), or
+/// nobody's in particular.
+fn image_owner(repository: str, tag: str) -> Option<Owner> {
+    let (slug, _) = ic.sandbox.tidy.owner_of("$repository:$tag")?
+    .Some(owner_of_slug(slug))
+}
+
+/// A container's owner: its compose project, ic's label, or its name (`intentic-sandbox-<slug>`).
+priv fn container_owner(names: str, labels: str) -> Option<Owner> {
+    if label(labels, COMPOSE_PROJECT) is .Some(project) { return .Some(.Compose { project }) }
+    if label(labels, ic.sandbox.labels.SANDBOX) is .Some(slug) { return .Some(owner_of_slug(slug)) }
+    for listed in names.split(",") {
+        let name = listed.clone()
+        while name.starts_with("/") { name = name[1..].clone() }
+        if name.starts_with(ic.sandbox.CONTAINER_PREFIX) {
+            return .Some(owner_of_slug(name[ic.sandbox.CONTAINER_PREFIX.len()..].clone()))
+        }
+    }
+    .None
+}
+
+/// A size as `docker system df -v` prints it (`462GB`, `1.2GB (virtual 9GB)`, `N/A`).
+priv fn size(row: std.json.Value, key: str) -> Option<u64> {
+    let text = ic.json.text(row, "/$key")?
+    ic.docker.size_of(text[..text.find("(") ?? text.len()])
+}
+
+/// Adds what `one` takes to the consumer that is the same thing of the same owner, or makes it one of its own.
+priv fn add(mut groups: Vec<Consumer>, move one: Consumer) {
+    for i in 0..groups.len() {
+        if groups[i].kind == one.kind && groups[i].what == one.what && groups[i].owner == one.owner {
+            groups[i].bytes = groups[i].bytes.saturating_add(one.bytes)
+            return
+        }
+    }
+    groups.push(move one)
+}
+
+/// Everything `docker system df -v --format '{{json .}}'` printed, as consumers biggest first and the four totals.
+fn from_system_df(said: str, at: u64) -> Option<Breakdown> {
+    let whole = ic.json.parse(said.trim())?
+    let totals = Totals {}
+    let consumers: Vec<Consumer> = []
+    for row in ic.json.list(whole, "/Volumes") {
+        let bytes = size(row, "Size") ?? 0
+        totals.volumes = totals.volumes.saturating_add(bytes)
+        consumers.push(volume(word(row, "Name"), word(row, "Labels"), bytes))
+    }
+    let grouped: Vec<Consumer> = []
+    for row in ic.json.list(whole, "/Images") {
+        // Unique where Docker could say it, the whole image where it could not.
+        let bytes = size(row, "UniqueSize") ?? size(row, "Size") ?? 0
+        totals.images = totals.images.saturating_add(bytes)
+        add(mut grouped, images(word(row, "Repository"), word(row, "Tag"), bytes))
+    }
+    for row in ic.json.list(whole, "/Containers") {
+        let bytes = size(row, "Size") ?? 0
+        totals.containers = totals.containers.saturating_add(bytes)
+        add(mut grouped, containers(word(row, "Names"), word(row, "Labels"), bytes))
+    }
+    for row in ic.json.list(whole, "/BuildCache") {
+        totals.build_cache = totals.build_cache.saturating_add(size(row, "Size") ?? 0)
+    }
+    consumers.push(Consumer { kind: "buildCache", bytes: totals.build_cache, what: "the build cache" })
+    consumers.append_move(grouped)
+    let taking = [one.clone() for one in consumers if one.bytes > 0]
+    taking.sort_by({ a, b => if a.bytes == b.bytes { a.what.cmp(b.what) } else { b.bytes.cmp(a.bytes) } })
+    let owners = owners_of(taking)
+    taking.truncate(NAMED)
+    .Some(Breakdown { at, consumers: taking, totals, owners })
+}
+
+priv fn word(row: std.json.Value, key: str) -> str { ic.json.text(row, "/$key") ?? "" }
+
+/// One image, as part of its owner's.
+priv fn images(repository: str, tag: str, bytes: u64) -> Consumer {
+    let kind = "images"
+    if image_owner(repository, tag) is .Some(owner) {
+        return Consumer { kind, bytes, what: "${owner.name()}'s images", owner: .Some(owner) }
+    }
+    Consumer { kind, bytes, what: if repository == "<none>" { "dangling images" } else { "image $repository:$tag" } }
+}
+
+/// One container, as part of its owner's.
+priv fn containers(names: str, labels: str, bytes: u64) -> Consumer {
+    let kind = "containers"
+    if container_owner(names, labels) is .Some(owner) {
+        let what = "${owner.name()}'s container${if owner is .Compose { .. } { "s" } else { "" }}"
+        return Consumer { kind, bytes, what, owner: .Some(owner) }
+    }
+    let service = if label(labels, COMPOSE_SERVICE) is .Some(name) { " ($name)" } else { "" }
+    Consumer { kind, bytes, what: "container $names$service" }
+}
+
+/// Each owner's sum over `consumers`, heaviest first (by name where two weigh the same).
+fn owners_of(consumers: [Consumer]) -> Vec<OwnerTotal> {
+    let sums: Vec<OwnerTotal> = []
+    for one in consumers {
+        let .Some(owner) = one.owner else { continue }
+        let volume = if one.kind == "volume" { one.bytes } else { 0 }
+        let at = sums.len()
+        for i in 0..sums.len() { if sums[i].owner == owner { at = i } }
+        if at == sums.len() { sums.push(OwnerTotal { owner: owner.clone(), bytes: 0 }) }
+        sums[at].bytes = sums[at].bytes.saturating_add(one.bytes)
+        sums[at].volume_bytes = .Some((sums[at].volume_bytes ?? 0).saturating_add(volume))
+    }
+    sums.sort_by({ a, b => if a.bytes == b.bytes { a.owner.name().cmp(b.owner.name()) } else { b.bytes.cmp(a.bytes) } })
+    sums
+}
+
+/// What takes the space: the kept measurement while it is young enough (or at any age, `kept_only`, which never
+/// measures), else Docker's, measured now and kept.
+pub fn current(max_age_minutes: u64, kept_only: bool) -> Breakdown
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let before = kept()
+    if kept_only { return before ?? fail ic.Fail { said: "nothing has measured it on this PC yet" } }
+    if before is .Some(young) && fresh(young, ic.util.now_ms(), max_age_minutes) { return young.clone() }
+    let ran = ic.docker.capture_bounded(["system", "df", "-v", "--format", "{{json .}}"], MEASURE_LIMIT)?
+    if ran.timed_out {
+        let minutes = ic.util.seconds(MEASURE_LIMIT) / 60
+        fail ic.Fail { said: "Docker did not finish sizing the disk within $minutes minutes" }
+    }
+    if !ran.success() {
+        let lines = ran.stderr.lines()
+        let last = if lines.len() > 0 { lines[lines.len() - 1].clone() } else { "no reason given" }
+        fail ic.Fail { said: "docker system df: $last" }
+    }
+    let .Some(measured) = from_system_df(ran.stdout, ic.util.now_ms()) else {
+        fail ic.Fail { said: "docker system df answered something ic cannot read" }
+    }
+    keep(measured)
+    measured
+}
+
+/// Written whole beside it and renamed over it, so a reader never sees half of one; a failure only costs the next
+/// caller a measurement.
+priv fn keep(measured: Breakdown) needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = ic.engine.paths.disk_consumers_path() else { return }
+    if ic.files.parent(path) is .Some(dir) && (try std.sys.Fs.make_dir_all(dir)).is_err() { return }
+    let staged = "$path.new"
+    if (try ic.files.write(staged, jsonx.encode(measured))).is_ok() { let _ = try std.sys.Fs.rename(staged, path) }
+}
+
+/// The measurement kept on this account, however old; `.None` before the first one, or where it does not read.
+pub fn kept() -> Option<Breakdown> needs { std.sys.Env, std.sys.Fs } {
+    (try jsonx.decode<Breakdown>(ic.files.text(ic.engine.paths.disk_consumers_path()?)?)).ok()
+}
+
+/// The breakdown in the `--json` answer, or why there is none.
+fn breakdown_json(breakdown: Result<Breakdown, ic.Fail>) -> Vec<(str, std.json.Value)> {
+    match breakdown {
+        .Ok(found) => [
+            ("consumers", jsonx.to_value(found.consumers)),
+            ("owners", jsonx.to_value(found.owners)),
+            ("totals", jsonx.to_value(found.totals)),
+            ("consumersAt", ic.json.num(found.at)),
+        ],
+        .Err(e) => [("consumersUnread", ic.json.str(e.said))],
+    }
+}
+
+/// The breakdown for a person.
+fn show(breakdown: Breakdown) needs { ic.ui.Screen } {
+    ic.ui.Screen.section("What takes the space")
+    ic.ui.Screen.items([ic.ui.item(.Ok, one.what, ic.engine.disk.human(one.bytes)) for one in breakdown.consumers])
+    let totals = breakdown.totals
+    let sums: Vec<str> = []
+    for (what, bytes) in [
+        ("volumes", totals.volumes),
+        ("images", totals.images),
+        ("build cache", totals.build_cache),
+        ("containers", totals.containers),
+    ] { sums.push("$what ${ic.engine.disk.human(bytes)}") }
+    ic.ui.Screen.fields([("In all", std.text.join(sums, ", "))])
+}
+
+/// The lock beside the kept measurement (`disk-consumers.measuring`) while the listing's background measurement runs:
+/// when it started, in epoch milliseconds.
+pub fn lock_path() -> Option<str> needs { std.sys.Env } {
+    .Some(ic.files.join(ic_client.engine.dir()?, "disk-consumers.measuring"))
+}
+
+/// A kept measurement young enough for `max_age_minutes`, against `now`. One kept before owners were summed (it names
+/// owned consumers but no owners) is measured again, or the reserve keeper would read no runner's footprint for up to
+/// an hour after an update; so is one kept before their volumes were, or the listing would show no sandbox's disk until
+/// it aged out.
+pub fn fresh(kept: Breakdown, now: u64, max_age_minutes: u64) -> bool {
+    let before_owners = kept.owners.len() == 0 && kept.consumers.any({ c => c.owner is .Some(_) })
+    let before_volumes = kept.owners.any({ sum => sum.volume_bytes is .None })
+    !before_owners && !before_volumes && kept.at <= now
+        && now - kept.at <= std.u64.saturating_mul(max_age_minutes, 60_000)
+}
+
+/// What the volumes of the sandbox or runner `slug` held when it was measured; `.None` when it names no volumes of it.
+pub fn volume_bytes_of(breakdown: Breakdown, slug: str) -> Option<u64> {
+    for sum in breakdown.owners {
+        let its = match sum.owner {
+            .Sandbox { slug: id } => id == slug,
+            .Runner { slug: id } => id == slug,
+            .Compose { .. } => false,
+        }
+        if its { return sum.volume_bytes }
+    }
+    .None
+}

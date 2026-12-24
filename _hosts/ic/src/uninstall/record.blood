@@ -1,0 +1,445 @@
+/// A record of each uninstall that outlives it.
+///
+/// An uninstall deletes the logs that would say who started it. So every run that is about to remove something leaves
+/// one entry before its first step (when, ic's version, the choice, what started it, ic's own command line, the user
+/// and the parent process) and one after its last (how each step ended), in the system's own log:
+///
+/// - Windows: the Application event log, source `Intentic` (event 1 started, 2 finished), where Windows Installer
+///   records what it installs and removes. Any signed-in user may write to it. The source is not registered, which takes
+///   an administrator, so Event Viewer opens the entry with "The description for Event ID 1 from source Intentic cannot
+///   be found" and shows the text after it.
+/// - Linux: the system log through `/dev/log` (journald, or a syslog daemon), as `intentic-uninstall`.
+/// - macOS: the unified log through `logger`, as `intentic-uninstall`.
+///
+/// Where that log does not take it (a container or a WSL distro without syslog), one small file in the temp folder
+/// instead, which no step deletes: `/var/tmp/intentic-uninstall.log`, which survives a reboot, or
+/// `%TEMP%\intentic-uninstall.log`. The run's last lines name where it went.
+///
+/// The words that say what started the run go to every machine agent uninstall ic runs, as `INTENTIC_UNINSTALL_BY`, for
+/// the agent to tell its sandboxes before it unlinks.
+namespace ic.uninstall.record
+
+/// Set by the Windows uninstaller's hook (installer-hooks.nsh) on the ic it runs: `page` when a person answered its
+/// page, `silent` (/S) or `passive` (/P) when nobody did.
+pub const FROM_VAR: str = "INTENTIC_UNINSTALL_FROM"
+
+/// One line saying what started the uninstall and with which choice, for the machine agent, and through WSLENV for the
+/// ic inside each WSL distro, which passes it on as it is.
+pub const BY_VAR: str = "INTENTIC_UNINSTALL_BY"
+
+/// What the entries are filed under: the event source on Windows, the syslog identifier elsewhere.
+const SOURCE: str = "Intentic"
+const TAG: str = "intentic-uninstall"
+const FILE_NAME: str = "intentic-uninstall.log"
+
+/// What started this uninstall.
+@derive(Eq, Show)
+pub enum Origin {
+    /// The Windows uninstaller's page, answered by a person.
+    Page,
+    /// The Windows uninstaller run without its page: `silent` (/S) or `passive` (/P).
+    Unattended { how: str },
+    /// A person answered ic uninstall's question at a terminal.
+    Terminal,
+    /// Nothing was asked: the command line said what to do, at a terminal or not.
+    Flags { command: str, terminal: bool },
+    /// An outer ic uninstall (Windows, for this WSL distro), with the line it was started with.
+    Nested { by: Option<str> },
+}
+
+/// The kind as one word, for a program reading the record.
+pub fn Origin.kind(origin: Origin) -> str {
+    match origin {
+        .Page => "installer-page",
+        .Unattended { how } => if how == "passive" { "installer-passive" } else { "installer-silent" },
+        .Terminal => "terminal",
+        .Flags { terminal, .. } => if terminal { "terminal-flags" } else { "script" },
+        .Nested { .. } => "nested",
+    }
+}
+
+/// What started the run, from what the hook said (`from`), what an outer run passed down (`inherited`), whether ic
+/// asked a person anything, its own arguments and whether a terminal was there.
+pub fn origin(from: Option<str>, nested: bool, inherited: Option<str>, asked: bool, args: [str], terminal: bool)
+    -> Origin
+{
+    if nested {
+        let line = inherited ?? ""
+        return .Nested { by: if ic.util.trimmed(line).len() == 0 { .None } else { .Some(line.clone()) } }
+    }
+    let said = ic.util.trimmed(from ?? "")
+    if said == "page" { return .Page }
+    if said == "silent" || said == "passive" { return .Unattended { how: said } }
+    if asked { return .Terminal }
+    .Flags { command: "ic ${std.text.join(args.to_vec(), " ")}".trim_end().clone(), terminal }
+}
+
+/// The process that started ic, and the names of those above it as far as they are still running.
+@derive(Eq, Show)
+pub struct Parent {
+    pid: u32
+    name: str
+    /// Its command line, where reading it is cheap (Linux, macOS).
+    command: Option<str> = .None
+    above: Vec<str> = []
+}
+
+/// The choice in the words the uninstaller's page gives it.
+priv fn choice_words(choice: ic.uninstall.plan.Choice) -> str {
+    if choice is .Everything { "Remove everything" } else { "Keep my sandboxes" }
+}
+
+/// The choice in ic's own words (`ic uninstall --keep-sandboxes`, the hook's `IntenticChoice`).
+priv fn choice_id(choice: ic.uninstall.plan.Choice) -> str {
+    if choice is .Everything { "everything" } else { "keep-sandboxes" }
+}
+
+/// The one line that says what started the uninstall and with which choice: the record's headline and the machine
+/// agent's `INTENTIC_UNINSTALL_BY`. The uninstaller's own words match the hook's (installer-hooks.nsh), which sets the
+/// same line where it runs the agent itself.
+pub fn by_line(origin: Origin, choice: ic.uninstall.plan.Choice, parent: Option<Parent>) -> str {
+    let words = choice_words(choice)
+    let from = if parent is .Some(p) { ", started from ${p.name}" } else { "" }
+    match origin {
+        .Page => "the Intentic uninstaller's page ($words)",
+        .Unattended { how } => {
+            let switch = if how == "passive" { "/P" } else { "/S" }
+            "the Intentic uninstaller, run $how ($switch) with no page answered ($words)"
+        },
+        .Terminal => "ic uninstall, answered at a terminal ($words)$from",
+        .Flags { command, terminal } => if terminal {
+            "$command at a terminal, with nothing asked ($words)$from"
+        } else {
+            "$command with no terminal, as a script runs it ($words)$from"
+        },
+        .Nested { by } => by.clone() ?? "ic uninstall in Windows, for this WSL distro ($words)",
+    }
+}
+
+/// Where an entry went.
+@derive(Eq, Show)
+pub enum Place {
+    EventLog,
+    Syslog,
+    UnifiedLog,
+    File { path: str },
+}
+
+/// As the run's last lines name it, with how to read it back.
+pub fn Place.describe(place: Place) -> str {
+    match place {
+        .EventLog => "the Windows Application event log (source $SOURCE)",
+        .Syslog => "the system log as $TAG (journalctl -t $TAG)",
+        .UnifiedLog => "the system log as $TAG",
+        .File { path } => path.clone(),
+    }
+}
+
+/// The sentence the run ends on.
+pub fn where_sentence(places: [Place]) -> str {
+    let named: Vec<str> = []
+    for place in places {
+        let described = place.describe()
+        if !named.contains(described) { named.push(described) }
+    }
+    if named.len() == 0 {
+        "No record of this uninstall could be kept: the system log and the temp folder both refused it."
+    } else {
+        "A record of this uninstall is in ${ic.uninstall.plan.and_list(named)}."
+    }
+}
+
+/// The record of one run: what is known when it starts, and each step as it ends.
+@derive(Eq, Show)
+pub struct Record {
+    started: u64
+    version: str
+    choice: ic.uninstall.plan.Choice
+    origin: Origin
+    command: str
+    user: Option<str> = .None
+    terminal: bool = false
+    parent: Option<Parent> = .None
+    planned: Vec<str> = []
+    /// Each step's id, and how it ended.
+    steps: Vec<(str, str)> = []
+}
+
+/// The record of this run, on this device, now.
+pub fn here(choice: ic.uninstall.plan.Choice, origin: Origin, terminal: bool, planned: [ic.uninstall.plan.Planned])
+    -> Record needs { ic.Device }
+{
+    let line: Vec<str> = [std.text.from_utf8_lossy(std.sys.Env.arg0_bytes() ?? std.bytes.Bytes.new())]
+    line.append_move(arguments())
+    Record {
+        started: ic.util.now_ms(),
+        version: ic.VERSION.clone(),
+        choice,
+        origin: origin.clone(),
+        command: std.text.join(line, " "),
+        user: user(),
+        terminal,
+        parent: parent(),
+        planned: [one.step.id() for one in planned],
+    }
+}
+
+/// What this program was called with.
+pub fn arguments() -> Vec<str> needs { std.sys.Env } {
+    let words: Vec<str> = []
+    while std.sys.Env.arg_bytes(words.len()) is .Some(word) { words.push(std.text.from_utf8_lossy(word)) }
+    words
+}
+
+/// [[by_line]]'s words, given to every agent uninstall.
+pub fn Record.line(record: Record) -> str { by_line(record.origin, record.choice, record.parent) }
+
+/// One step, as it ended.
+pub fn Record.step(mut record: Record, step: ic.uninstall.plan.Step, end: ic.uninstall.plan.End) {
+    let how = match end {
+        .Done { note } => if note is .Some(text) { "done: $text" } else { "done" },
+        .Skipped { why } => "skipped: $why",
+        .Left { problem, fix } => "left: $problem (fix: $fix)",
+    }
+    record.steps.push((step.id(), how))
+}
+
+priv fn Record.by(record: Record) -> str { "${record.origin.kind()} (${record.line()})" }
+
+/// The entry written before the first step.
+pub fn Record.started_text(record: Record) -> str {
+    let lines: Vec<str> = [
+        "Intentic uninstall started by ${record.line()}.",
+        "when: ${ic.util.iso_utc(record.started)}",
+        "ic: ${record.version}",
+        "choice: ${choice_id(record.choice)}",
+        "started by: ${record.by()}",
+        "terminal: ${if record.terminal { "yes" } else { "no" }}",
+        "command: ${record.command}",
+    ]
+    if record.user is .Some(user) { lines.push("user: $user") }
+    if record.parent is .Some(parent) {
+        let under = if parent.above.len() == 0 { "" } else { ", under ${std.text.join(parent.above, " < ")}" }
+        lines.push("parent: ${parent.name} (pid ${parent.pid})$under")
+        if parent.command is .Some(command) { lines.push("parent command: $command") }
+    }
+    lines.push("steps: ${std.text.join(record.planned, ", ")}")
+    std.text.join(lines, "\n")
+}
+
+/// The entry written after the last step, with the run's verdict.
+pub fn Record.finished_text(record: Record, at: u64, verdict: str) -> str {
+    let lines: Vec<str> = [
+        "Intentic uninstall finished: $verdict",
+        "when: ${ic.util.iso_utc(at)}",
+        "started: ${ic.util.iso_utc(record.started)}",
+        "ic: ${record.version}",
+        "choice: ${choice_id(record.choice)}",
+        "started by: ${record.by()}",
+    ]
+    for (id, how) in record.steps { lines.push("step $id: $how") }
+    std.text.join(lines, "\n")
+}
+
+/// The first entry, before anything is removed. Answers where it went.
+pub fn Record.write_started(record: Record) -> Option<Place> needs { ic.Device } {
+    write(record.started_text(), false, 1)
+}
+
+/// The last entry. Answers where it went.
+pub fn Record.write_finished(record: Record, verdict: str, left: u64) -> Option<Place> needs { ic.Device } {
+    write(record.finished_text(ic.util.now_ms(), verdict), left > 0, 2)
+}
+
+/// Who ran it: the signed-in user, and under sudo whose sudo it was.
+fn user() -> Option<str> needs { std.sys.Env } {
+    let named = if std.os.target() is .Windows {
+        std.sys.Env.var_non_empty("USERNAME")
+    } else {
+        std.sys.Env.var_non_empty(if std.sys.Env.var_non_empty("USER") is .Some(_) { "USER" } else { "LOGNAME" })
+    }
+    let user = named?
+    if std.sys.Env.var_non_empty("SUDO_USER") is .Some(by) && by != user {
+        return .Some("$user (through sudo, by $by)")
+    }
+    .Some(user)
+}
+
+/// The entry into the system's log, else the file. `warn` marks a run that left something; `id` is the event's on
+/// Windows (1 started, 2 finished).
+fn write(text: str, warn: bool, id: u32) -> Option<Place> needs { ic.Device } {
+    if system_log(text, warn, id) is .Some(place) { return .Some(place) }
+    for path in file_places() { if append(path, text) { return .Some(.File { path: path.clone() }) } }
+    .None
+}
+
+/// The files tried when the system's log refuses, in order: `/var/tmp` survives a reboot where `/tmp` often does not.
+fn file_places() -> Vec<str> needs { std.sys.Env } {
+    let dirs: Vec<str> = if std.os.target() is .Windows { [] } else { ["/var/tmp"] }
+    let temp = std.sys.temp_dir()
+    if !dirs.contains(temp) { dirs.push(temp) }
+    [ic.files.join(dir, FILE_NAME) for dir in dirs]
+}
+
+/// The entry added to the end of `path`, a blank line after it. True when it is there. Everybody on the machine may put
+/// something under this name in a shared temp folder, and this may be root: a link is not followed, and only a plain
+/// file is written to.
+fn append(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let .Ok(fd) = try std.sys.Fs.open(path, .ReadWriteCreateNoFollow) else { return false }
+    defer std.sys.Fs.close_quiet(move fd)
+    (try added(fd, std.bytes.of_str("$text\n\n"))) == .Ok(true)
+}
+
+priv fn added(fd: std.os.Fd, bytes: [u8]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found = std.sys.Fs.stat_fd(fd)?
+    if !(found.kind is .File) { return false }
+    let done: u64 = 0
+    while done < bytes.len() {
+        let wrote = std.sys.Fs.write_at(fd, found.len + done, bytes[done..])?
+        if wrote == 0 { return false }
+        done += wrote
+    }
+    true
+}
+
+/// The entry as one line, for a log that keeps one line per message.
+fn one_line(text: str) -> str { std.text.join(text.lines(), " | ") }
+
+/// A syslog message as `/dev/log` takes it (RFC 3164's local form): facility user, `info` or `warning`, the tag and
+/// pid, the entry on one line. journald and rsyslog stamp the time themselves.
+fn syslog_message(text: str, warn: bool, pid: u32) -> str {
+    "<${if warn { "12" } else { "14" }}>$TAG[$pid]: ${one_line(text)}"
+}
+
+/// A string of an event holds at most 31,839 characters; an entry is a few hundred.
+const LONGEST_EVENT: u64 = 30_000
+
+fn system_log(text: str, warn: bool, id: u32) -> Option<Place> needs { ic.Device } {
+    match std.os.target() {
+        .Windows => {
+            if ic.uninstall.System.event(SOURCE, first_of(text, LONGEST_EVENT), warn, id) { .Some(.EventLog) } else { .None }
+        },
+        .MacOs => {
+            let level = if warn { "user.warning" } else { "user.info" }
+            let logger = try ic.docker.run_bounded(
+                "logger",
+                ["-p", level, "-t", TAG, one_line(text)],
+                std.time.seconds(10),
+            )
+            if logger is .Ok(ran) && ran.success() { .Some(.UnifiedLog) } else { .None }
+        },
+        _ => {
+            let message = syslog_message(text, warn, ic.uninstall.System.pid())
+            if ic.uninstall.System.syslog("/dev/log", message) { .Some(.Syslog) } else { .None }
+        },
+    }
+}
+
+fn first_of(text: str, most: u64) -> str {
+    let kept = ""
+    let count: u64 = 0
+    for c in text.chars() {
+        if count == most { break }
+        kept.push_scalar(c)
+        count += 1
+    }
+    kept
+}
+
+/// How many processes above ic the record names: the parent, and three more.
+const ANCESTORS: u64 = 4
+
+/// Up from `start` through `lookup` (a pid's parent pid and name), nearest first, as far as each is still there. Stops
+/// past the top of the tree (pid 0, the parent of init and of Windows' System) and at a loop.
+fn ancestry(start: u32, lookup: (u32) -> Option<(u32, str)>) -> Vec<(u32, str)> {
+    let chain: Vec<(u32, str)> = []
+    let pid = start
+    while chain.len() < ANCESTORS && pid > 0 && !chain.any({ seen => seen.0 == pid }) {
+        let .Some((above, name)) = lookup(pid) else { break }
+        chain.push((pid, name.clone()))
+        pid = above
+    }
+    chain
+}
+
+/// The first of `chain`, with those above it, and the command line `command` gives for it.
+fn parent_from(chain: [(u32, str)], command: (u32) -> Option<str>) -> Option<Parent> {
+    if chain.len() == 0 { return .None }
+    let (pid, name) = chain[0].clone()
+    let line = first_of(ic.util.trimmed(command(pid) ?? ""), 400)
+    .Some(Parent {
+        pid,
+        name,
+        command: if line.len() == 0 { .None } else { .Some(line) },
+        above: [one.1.clone() for one in chain[1..]],
+    })
+}
+
+/// What started ic. On Windows its command line is not read: that takes another process's memory, and the name is what
+/// tells an Explorer from a PowerShell from the uninstaller.
+fn parent() -> Option<Parent> needs { ic.Device } {
+    match std.os.target() {
+        .Windows => {
+            let (start, _) = ic.uninstall.System.process(ic.uninstall.System.pid())?
+            parent_from(ancestry(start, { pid => ic.uninstall.System.process(pid) }), { _ => .None })
+        },
+        .MacOs => parent_by_ps(ic.uninstall.System.pid()),
+        _ => {
+            let (start, _) = proc_stat(ic.files.text("/proc/self/stat") ?? "")?
+            let chain = ancestry(start, { pid => proc_stat(ic.files.text("/proc/$pid/stat") ?? "") })
+            parent_from(chain, { pid =>
+                let .Ok(raw) = try std.sys.Fs.read("/proc/$pid/cmdline") else { return .None }
+                .Some(std.text.from_utf8_lossy(raw).replace("\0", " "))
+            })
+        },
+    }
+}
+
+/// A `/proc/<pid>/stat` line's parent pid and name: `1234 (bash) S 1200 ...`, the name in the parentheses. It may hold
+/// spaces and parentheses itself, so the last `)` ends it.
+fn proc_stat(stat: str) -> Option<(u32, str)> {
+    let .Some(end) = (try stat.rfind(")")).ok() else { return .None }
+    let .Some(start) = (try stat[..end].find("(")).ok() else { return .None }
+    let fields = stat[end + 1..].split_whitespace()
+    if fields.len() < 2 { return .None }
+    .Some((ic.util.number(fields[1])?.to_u32(), stat[start + 1..end].clone()))
+}
+
+/// How long `ps` may take.
+const PS_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// What started the process `own`, from one `ps` of every process (macOS).
+fn parent_by_ps(own: u32) -> Option<Parent> needs { ic.docker.Cli } {
+    let rows: Vec<(u32, u32, str)> = []
+    for line in printed_by_ps(["-A", "-o", "pid=,ppid=,comm="])?.lines() {
+        let fields = line.split_whitespace()
+        if fields.len() < 2 { continue }
+        let (.Some(pid), .Some(above)) = (ic.util.number(fields[0]), ic.util.number(fields[1])) else { continue }
+        let command = std.text.join(fields[2..].to_vec(), " ")
+        rows.push((pid.to_u32(), above.to_u32(), ic.files.name_of(command) ?? command))
+    }
+    let start = found_in(rows, own)?.0
+    let chain = ancestry(start, { pid => found_in(rows, pid) })
+    parent_from(chain, { pid => printed_by_ps(["-o", "args=", "-p", "$pid"]) })
+}
+
+priv fn found_in(rows: [(u32, u32, str)], pid: u32) -> Option<(u32, str)> {
+    for (row, above, name) in rows { if row == pid { return .Some((above, name.clone())) } }
+    .None
+}
+
+priv fn printed_by_ps(args: [str]) -> Option<str> needs { ic.docker.Cli } {
+    let .Ok(ran) = try ic.docker.run_bounded("ps", args, PS_LIMIT) else { return .None }
+    if ran.success() { .Some(ran.stdout) } else { .None }
+}
+
+/// `WSLENV` with `INTENTIC_UNINSTALL_BY` added, so the line reaches the ic and the agent inside a WSL distro: `/u`,
+/// from Windows into Linux only. Whatever the variable already lists stays.
+pub fn wslenv(existing: Option<str>) -> str {
+    let kept = existing.clone() ?? ""
+    while (try kept.strip_prefix(":")) is .Ok(rest) { kept = rest.clone() }
+    while (try kept.strip_suffix(":")) is .Ok(rest) { kept = rest.clone() }
+    if kept.len() == 0 { return "$BY_VAR/u" }
+    for entry in kept.split(":") { if entry.split("/")[0] == BY_VAR { return kept.clone() } }
+    "$kept:$BY_VAR/u"
+}

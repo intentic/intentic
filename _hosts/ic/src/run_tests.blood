@@ -1,0 +1,163 @@
+namespace ic.run
+
+/// The command a line stands for, for a test of what is done with it.
+priv fn command_of(line: str) -> ic.commands.Command needs { std.sys.Env } {
+    let words = [std.bytes.of_str(word) for word in line.split(" ")]
+    if (try ic.cli.parse(ic.commands.root("0.0.0"), "ic", words)) is .Ok(matches) {
+        if (try ic.commands.Command.read(matches, 0)) is .Ok(command) { return command }
+    }
+    assert line == "a line that parses"
+    .Features { json: false }
+}
+
+test "the setup verbs recover an interrupted move first and the background rounds never do" {
+    provide { std.sys.Env.Test } {
+        for line in [
+            "engine move --abort",
+            "engine move --to intentic --yes",
+            "docker prepare --yes",
+            // What the desktop app's buttons run (recreate.ps1) and the machine agent's tools run when a person asks.
+            "sandbox update a",
+            "sandbox rebuild a abc",
+            "sandbox rollback a",
+            "sandbox rollback a --to 1.2.3",
+            "sandbox reshape a --memory 8g",
+            "sandbox shape a --cpus 4 --when now",
+            "sandbox start a",
+            "sandbox stop a",
+            "sandbox restart a",
+            "sandbox remove a -y",
+            "sandbox prepare a",
+            "sandbox fix a",
+            "sandbox connect -y -- CODE",
+        ] { assert recovers_an_interrupted_move(command_of(line)) }
+        for line in [
+            "docker prepare --dry-run",
+            "engine status",
+            // The machine agent's own rounds (keeper, auto-backup, tidy, probation watch, sleep), never.
+            "sandbox fix --auto --json --source agent",
+            "sandbox prepare a --auto",
+            "sandbox backup a --auto --json",
+            "sandbox tidy --json",
+            "sandbox watch --json",
+            "sandbox sleep --idle 30 --json --source agent",
+            "sandbox wakes --json --source agent",
+        ] { assert !recovers_an_interrupted_move(command_of(line)) }
+    }
+}
+
+test "only reads run while a move between engines does" {
+    provide { std.sys.Env.Test } {
+        for (line, allowed) in [
+            ("engine disk", true),
+            ("engine disk --json --relieve", false),
+            // A trim is the disk's, not a read.
+            ("engine disk --trim", false),
+            ("engine mode", true),
+            ("engine mode performance", false),
+            ("engine status --json", true),
+            ("sandbox list --json", true),
+            ("sandbox tidy", false),
+            ("os lock check", true),
+            ("os lock off", false),
+            ("features --json", true),
+            ("uninstall --dry-run", true),
+            ("uninstall", false),
+        ] { assert allowed_during_a_move(command_of(line)) == allowed }
+    }
+}
+
+test "default is the persons word for the contracts empty value" {
+    // Forwarded, never interpreted: only the one word this verb documents is translated; a cap's own spelling (right or
+    // wrong) reaches the contract as typed, where it is validated by name.
+    assert seed_value(.Some("default")) == .Some("")
+    assert seed_value(.Some(" default ")) == .Some("")
+    assert seed_value(.Some("12g")) == .Some("12g")
+    assert seed_value(.Some("12G")) == .Some("12G")
+    assert seed_value(.None) is .None
+}
+
+test "how a run goes about its sandboxes is read off its command line" {
+    provide { std.sys.Env.Test, ic.tty.Person.Nobody } {
+        let keeper = ic.sandbox.Manner { by_keeper: true }
+        for (line, manner) in [
+            ("sandbox restart a", ic.sandbox.Manner {}),
+            ("sandbox restart a --no-resume", ic.sandbox.Manner { resume: .Decline }),
+            ("sandbox stop a --resume", ic.sandbox.Manner { resume: .Pause }),
+            ("os reboot --no-resume", ic.sandbox.Manner { resume: .Decline }),
+            // The machine agent's rounds.
+            ("sandbox watch --json", keeper),
+            ("sandbox fix --auto", keeper),
+            ("sandbox sleep --idle 30 --source agent", keeper),
+            ("sandbox sleep a", ic.sandbox.Manner {}),
+        ] { assert manner_of(command_of(line)) == manner }
+    }
+}
+
+/// A restore's source names a backup (possibly another machine's), so only the sandbox it is written into is looked up
+/// by name; the drive import's target is a sandbox here like any other.
+test "only the restore target is looked up by name" {
+    for (line, asked, code) in [
+        ("sandbox backup-restore Translations --snapshot latest --into Other", "Other", 1u8),
+        ("sandbox backup-restore abc --snapshot latest --to /tmp/x", "", 1u8),
+        ("sandbox open Work", "Work", 1u8),
+        ("sandbox code Work", "Work", 1u8),
+        ("sandbox remove Work", "Work", 1u8),
+        // Nothing was removed here, which is an answer and no failure.
+        ("sandbox restore Work", "", 0u8),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            bounded.Script.on("docker", bounded.said(""))
+            assert answered(command_of(line)) == code
+            let looked = [ran.clone() for ran in bounded.Script.lines() if ran.contains("container inspect")]
+            assert looked.any({ ran => ran.contains("Translations") || ran.contains("abc") }) == false
+            assert looked.any({ ran => asked.len() > 0 && ran.contains(asked) }) == (asked.len() > 0)
+        }
+    }
+}
+
+test "a move between engines holds every change back" {
+    for (beats, line, code, said) in [
+        (true, "sandbox tidy", 3u8, "being moved between engines"),
+        (true, "features", 0u8, ""),
+        (false, "sandbox tidy", 3u8, "interrupted part-way"),
+        // Docker Desktop does not answer, so it cannot be undone now.
+        (false, "sandbox restart a", 3u8, "problem:"),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ic.fake.home("/home/ada")
+            std.sys.Clock.sleep(std.time.seconds(3600))
+            bounded.Script.on("docker", bounded.refused(1, "Cannot connect to the Docker daemon"))
+            let beat = if beats { ic.util.now_ms() } else { 1000 }
+            ic.engine.moves.update_journal({ mut journal =>
+                journal.moving = .Some(ic.engine.moves.Moving {
+                    pid: std.os.current_pid(), from: .Some("dockerDesktop"), to: "intentic", started: 0, heartbeat: beat,
+                })
+            })?
+            let exit = answered(command_of(line))
+            assert ic.fake.part_of(std.sys.Stdio.Capture.stderr_text()?, said) == said
+            assert exit == code
+        }
+    }
+}
+
+/// `ic docker prepare` ends on the step that found Docker ready.
+test "no step is left turning when a command ends" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look { mode: .Rich }) } {
+        bounded.Script.on("docker", bounded.said("linux\n"))
+        assert answered(command_of("docker prepare")) == 0
+        let told = std.sys.Stdio.Capture.stdout_text()?
+        assert told.ends_with("\n")
+        let last = ic.fake.part_of(told, "Checking Docker")
+        assert last == "Checking Docker"
+    }
+}
+
+test "ic os says what kind of machine it needs and exits with its own code" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert answered(command_of("os status --json")) == 3
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("Intentic OS")
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}

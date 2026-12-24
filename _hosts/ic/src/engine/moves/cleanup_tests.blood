@@ -1,0 +1,153 @@
+namespace ic.engine.moves
+
+test "only stopped helpers of sandboxes that are gone are removed" {
+    let present: Vec<str> = ["still-here"]
+    assert stale_helper("egress-helper", "exited", .Some("gone"), present)
+    assert stale_helper("egress-helper", "created", .Some("gone"), present)
+    for state in ["running", "restarting", "paused"] { assert !stale_helper("egress-helper", state, .Some("gone"), present) }
+    assert !stale_helper("egress-helper", "exited", .Some("still-here"), present)
+    assert !stale_helper("sandbox", "exited", .Some("gone"), present)
+    // One that does not say whose it was goes only where there is no sandbox at all.
+    assert !stale_helper("egress-helper", "exited", .None, present)
+    assert stale_helper("egress-helper", "exited", .None, [])
+}
+
+/// The engine in use has its own tidy, which knows its sandboxes' rollbacks and builds.
+test "an engine in use loses its dead helpers and no image" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let listed = "intentic-sandbox-ab\tc1\trunning\tsandbox\tab\nhelper-gone\tc2\texited\tegress-helper\tgone\nhelper-ab\tc3\texited\tegress-helper\tab\n"
+        bounded.Script.on("docker ps -a --no-trunc --format $HELPER_FORMAT", bounded.said(listed))
+        bounded.Script.on("docker container rm", bounded.Captured {})
+        assert leftovers(.Inherited, "intentic", false, true)? == (0, 1)
+        assert bounded.Script.lines() == ["docker ps -a --no-trunc --format $HELPER_FORMAT", "docker container rm c2"]
+        // The engine they left is asked for its images too.
+        for words in ["docker image ls", "docker ps -aq", "docker ps -a --no-trunc --format {{.ID}}"] { bounded.Script.on(words, bounded.said("")) }
+        assert leftovers(.Inherited, "intentic", true, true)? == (0, 1)
+        assert bounded.Script.lines().any({ line => line.starts_with("docker image ls") })
+        bounded.Script.on("docker ps -a --no-trunc --format $HELPER_FORMAT", bounded.refused(1, "the daemon is shutting down"))
+        assert (try leftovers(.Inherited, "intentic", true, true)) is .Err(_)
+    }
+}
+
+/// A copy that a move to another computer left, on this machine's own docker unless `engine` says which.
+fn device_copy(slug: str, remove_after: u64, engine: Option<str>) -> Moved {
+    Moved { from: DEVICE_FROM, to: "z440", move_id: .Some("m1"), engine: engine.clone(), ..moved(slug, 1, remove_after) }
+}
+
+test "a round removes the copies that are due and not yet gone" {
+    let (a, b) = (moved("a", 1, 100), moved("b", 1, 300))
+    let (gone, device) = (Moved { removed: true, ..moved("c", 1, 50) }, device_copy("d", 300, .None))
+    let copies = [a, b, gone, device]
+    for (due, slugs) in [(Due.Expired, "a"), (Due.All, "a b d"), (Due.Device, "d")] {
+        let named = [one.slug.clone() for one in copies if is_due(one, due, 200)]
+        assert std.text.join(named, " ") == slugs
+    }
+}
+
+/// A device with these copies on it, whose docker does all it is asked but for what `over` answers.
+priv fn kept(copies: Vec<Moved>, over: [(str, bounded.Captured)])
+    needs { bounded.Script, std.sys.Clock, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    ic.engine.fake.account()
+    std.sys.Clock.sleep(std.time.seconds(10))
+    update_journal({ mut journal => journal.moved = copies.clone() })?
+    let answers: Vec<(str, bounded.Captured)> = [("docker version", bounded.said("linux\n"))]
+    for words in ["docker rm", "docker volume rm", "docker image rm"] { answers.push(("$words", bounded.Captured {})) }
+    ic.fake.script(answers, over)
+}
+
+fn removed_now() -> Vec<bool> needs { std.sys.Env, std.sys.Fs } { [one.removed for one in load_journal().moved] }
+
+const LATER: u64 = 9_000_000_000_000
+
+test "a copy goes when its days are up, and sooner when it is asked for or its room is needed" {
+    let cases: Vec<(Due, Vec<bool>)> = [(.Expired, [true, false]), (.All, [true, true]), (.Device, [true, true])]
+    for (due, gone) in cases {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            kept([device_copy("a", 1, .None), device_copy("b", LATER, .None)], [])?
+            cleanup_of(due, false)?
+            assert removed_now() == gone
+            let lines = [line.clone() for line in bounded.Script.lines() if line.contains("sandbox-a") || line.contains("workspace-a")]
+            assert lines == ["docker rm -f intentic-sandbox-a.moved", "docker volume rm intentic-workspace-a"]
+            assert std.sys.Stdio.Capture.stdout_text()?.contains("removed the copy of a this device kept after it moved to z440.")
+        }
+    }
+}
+
+test "a copy of which something stays is still known, and tried again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept([device_copy("a", 1, .None), device_copy("b", 1, .None)], [])?
+        bounded.Script.on("docker volume rm intentic-workspace-a", bounded.refused(1, "volume is in use"))
+        cleanup_of(.Expired, false)?
+        assert removed_now() == [false, true]
+        bounded.Script.on("docker volume rm intentic-workspace-a", bounded.refused(1, "Error: No such volume: intentic-workspace-a"))
+        cleanup_of(.Expired, false)?
+        assert removed_now() == [true, true]
+    }
+}
+
+test "nothing is removed while a move is interrupted, nor from an engine that does not answer" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept([device_copy("a", 1, .None)], [("docker version", bounded.refused(1, "connection refused"))])?
+        update_journal({ mut journal => journal.moving = .Some(moving(1, 0)) })?
+        cleanup_of(.All, false)?
+        assert bounded.Script.lines() == []
+        update_journal({ mut journal => journal.moving = .None })?
+        cleanup_of(.All, false)?
+        assert removed_now() == [false]
+        assert bounded.Script.lines().len() == 1
+    }
+}
+
+/// Which docker a command went to: ours has a host, Docker Desktop none.
+priv fn on_ours(words: str) -> Vec<bool> needs { bounded.Script } {
+    [
+        ran.cmd.env.any({ v => v.name == "DOCKER_HOST" && v.value is .Some(_) })
+        for ran in bounded.Script.ran() if ran.cmd.line().starts_with(words)
+    ]
+}
+
+test "a copy is removed on the engine it was left on, with the version parked for a rollback" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept([moved("a", 1, 1), device_copy("b", 1, .Some("intentic")), device_copy("c", 1, .Some("dockerDesktop"))], [])?
+        ic.engine.fake.installed(ic.engine.fake.record())?
+        bounded.Script.on("docker container inspect intentic-sandbox-a", bounded.refused(1, "Error: No such container: intentic-sandbox-a"))
+        for words in ["docker ps", "docker image ls"] { bounded.Script.on(words, bounded.said("")) }
+        cleanup_of(.Expired, true)?
+        assert removed_now() == [true, true, true]
+        assert on_ours("docker rm -f intentic-sandbox-a.moved") == [false]
+        assert on_ours("docker rm -f intentic-sandbox-a.previous") == [false]
+        assert on_ours("docker volume rm intentic-workspace-a") == [false]
+        assert on_ours("docker volume rm intentic-workspace-b") == [true]
+        assert on_ours("docker volume rm intentic-workspace-c") == [false]
+    }
+}
+
+test "a version parked beside a sandbox that is back on the engine stays" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept([moved("a", 1, 1)], [])?
+        for words in ["docker container inspect intentic-sandbox-a", "docker ps", "docker image ls"] { bounded.Script.on(words, bounded.said("")) }
+        cleanup_of(.Expired, true)?
+        assert removed_now() == [true]
+        assert on_ours("docker rm -f intentic-sandbox-a.previous") == []
+    }
+}
+
+test "a container that a move could not take away again goes when its engine answers" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept([], [("docker version", bounded.refused(1, "connection refused"))])?
+        ic.engine.fake.installed(ic.engine.fake.record())?
+        update_journal({ mut journal => journal.made = [made("a", "intentic-workspace-a", false), made("a", "intentic-sandbox-a", true)] })?
+        bounded.Script.on("docker container inspect intentic-sandbox-a", bounded.said("[]"))
+        cleanup_of(.Expired, true)?
+        assert load_journal().made.len() == 2
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        cleanup_of(.Expired, true)?
+        // Its volume waits for the next move, which replaces it.
+        assert load_journal().made == [made("a", "intentic-workspace-a", false)]
+        assert on_ours("docker rm -f intentic-sandbox-a") == [true]
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(
+            "removed intentic-sandbox-a, which a move that did not finish left on the intentic engine.",
+        )
+    }
+}

@@ -1,0 +1,145 @@
+/// Rectangles and row bands of the picture, and the sizes a resizable screen may take.
+namespace cast.geometry
+
+/// Rows [y0, y1) of the picture.
+@derive(Copy, Eq, Show)
+pub struct Band {
+    pub y0: u32
+    pub y1: u32
+}
+
+/// The rows of both.
+pub fn Band.union(a: Band, b: Band) -> Band { Band { y0: std.num.min(a.y0, b.y0), y1: std.num.max(a.y1, b.y1) } }
+
+/// Whether any of rows [y, y + h) is in it.
+pub fn Band.touches(b: Band, y: u32, h: u32) -> bool { b.y0 < y + h && b.y1 > y }
+
+/// A rectangle of the screen, in screen pixels.
+@derive(Copy, Eq, Show, jsonx.Json)
+pub struct Rect {
+    pub x: u32
+    pub y: u32
+    pub w: u32
+    pub h: u32
+}
+
+/// An area that changed: columns [x0, x1) of rows [y0, y1), in picture pixels.
+@derive(Copy, Eq, Show)
+pub struct Area {
+    pub x0: u32
+    pub y0: u32
+    pub x1: u32
+    pub y1: u32
+}
+
+/// A width and a height.
+@derive(Copy, Eq, Show)
+pub struct Size {
+    pub w: u32
+    pub h: u32
+}
+
+/// The smallest and the largest screen a resize may set.
+@derive(Copy, Eq, Show)
+pub struct ResizeLimits {
+    pub min: Size
+    pub max: Size
+}
+
+/// The smallest screen a viewer may ask for: a phone's narrowest box, and room for the encoder's 16-pixel blocks.
+pub const MIN: Size = Size { w: 64, h: 64 }
+
+/// Reads `x,y,w,h`; none for anything else, and for an empty rectangle.
+pub fn Rect.parse(s: str) -> Option<Rect> {
+    let bytes: [u8] = s
+    let numbers: [u32; 4] = [0u32; 4]
+    let count: u64 = 0
+    let from: u64 = 0
+    loop {
+        let to: u64 = std.bytes.find_byte(bytes, from, bytes.len(), ',')
+        if count == 4 { return .None }
+        let .Some(n) = number(bytes[from..to]) else { return .None }
+        numbers[count] = n
+        count += 1
+        if to == bytes.len() { break }
+        from = to + 1
+    }
+    if count != 4 || numbers[2] == 0 || numbers[3] == 0 { return .None }
+    .Some(Rect { x: numbers[0], y: numbers[1], w: numbers[2], h: numbers[3] })
+}
+
+/// A decimal number with spaces around it and perhaps a plus before it, as Rust's `trim().parse::<u32>()` takes one.
+priv fn number(text: [u8]) -> Option<u32> {
+    let from: u64 = 0
+    let to: u64 = text.len()
+    while from < to && is_space(text[from]) { from += 1 }
+    while to > from && is_space(text[to - 1]) { to -= 1 }
+    if from < to && text[from] == '+' { from += 1 }
+    if from == to { return .None }
+    let n: u64 = 0
+    for i in from..to {
+        let c: u8 = text[i]
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+        if n > 0xffff_ffff { return .None }
+    }
+    .Some(n.to_u32())
+}
+
+priv fn is_space(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) }
+
+/// This rectangle inside a screen of `sw` x `sh`, its size rounded down to even (4:2:0). None when less than 16x16 of it
+/// is on the screen.
+pub fn Rect.fit(r: Rect, sw: u32, sh: u32) -> Option<Rect> {
+    if r.x >= sw || r.y >= sh { return .None }
+    let w: u32 = std.num.min(r.w, sw - r.x) & ~1u32
+    let h: u32 = std.num.min(r.h, sh - r.y) & ~1u32
+    if w < 16 || h < 16 { return .None }
+    .Some(Rect { x: r.x, y: r.y, w, h })
+}
+
+/// A damage rectangle in screen pixels, clipped to this one and moved into its coordinates.
+pub fn Rect.clip(r: Rect, x: i32, y: i32, w: i32, h: i32) -> Option<Area> {
+    let left: i64 = r.x.to_i64()
+    let top: i64 = r.y.to_i64()
+    let x0: i64 = std.num.max(x.to_i64(), left)
+    let y0: i64 = std.num.max(y.to_i64(), top)
+    let x1: i64 = std.num.min(x.to_i64() + w.to_i64(), left + r.w.to_i64())
+    let y1: i64 = std.num.min(y.to_i64() + h.to_i64(), top + r.h.to_i64())
+    if x1 <= x0 || y1 <= y0 { return .None }
+    .Some(Area {
+        x0: (x0 - left).to_u32(),
+        y0: (y0 - top).to_u32(),
+        x1: (x1 - left).to_u32(),
+        y1: (y1 - top).to_u32(),
+    })
+}
+
+/// The smallest rectangle around both.
+pub fn Rect.union(a: Rect, b: Rect) -> Rect {
+    let x: u32 = std.num.min(a.x, b.x)
+    let y: u32 = std.num.min(a.y, b.y)
+    Rect { x, y, w: std.num.max(a.x + a.w, b.x + b.w) - x, h: std.num.max(a.y + a.h, b.y + b.h) - y }
+}
+
+/// A size the screen can take: within the limits, both sides even (4:2:0 video), rounding down. Where the maximum is below
+/// the minimum, that side stays at the maximum.
+pub fn ResizeLimits.fit(limits: ResizeLimits, w: u32, h: u32) -> Size {
+    Size { w: within(w, limits.min.w, limits.max.w), h: within(h, limits.min.h, limits.max.h) }
+}
+
+priv fn within(n: u32, min: u32, max: u32) -> u32 { std.num.clamp(n, std.num.min(min, max), max) & ~1u32 }
+
+/// The rectangle as a payload carries it.
+pub fn Rect.to_wire(r: Rect) -> browser_wire.MediaRect {
+    let most: u32 = 0xffff
+    browser_wire.MediaRect {
+        x: std.num.min(r.x, most).to_u16(),
+        y: std.num.min(r.y, most).to_u16(),
+        width: std.num.min(r.w, most).to_u16(),
+        height: std.num.min(r.h, most).to_u16(),
+    }
+}
+
+/// How many pixels it holds.
+pub fn Rect.area(r: Rect) -> u64 { r.w.to_u64() * r.h.to_u64() }

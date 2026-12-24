@@ -1,0 +1,139 @@
+namespace fetch
+
+/// Where a request goes and what it asks for there, read from its URL.
+@derive(Eq)
+struct Address {
+    secure: bool
+    /// In lower case; an IPv6 address keeps its brackets.
+    host: str
+    port: u16
+    /// `user:password` as written, for Basic authentication.
+    login: str
+    /// The path and the query, as written, except that only ASCII goes on the wire.
+    target: str
+}
+
+priv fn address_of(url: str) -> Address fails { Error } {
+    let parts = std.url.parse_view(url) catch { std.Malformed => fail Error.BadUrl("$url is not a URL") }
+    let secure = std.text.eq_ignore_ascii_case(parts.scheme, "https")
+    if !secure && !std.text.eq_ignore_ascii_case(parts.scheme, "http") { fail Error.BadUrl("unknown scheme: ${parts.scheme}") }
+    if parts.host.len() == 0 { fail Error.BadUrl("$url is missing host") }
+    let port = parts.port ?? default_port(secure)
+    if port == 0 { fail Error.BadUrl("$url has no port to connect to") }
+    let target = match parts.query {
+        .Some(query) => "${parts.path}?$query",
+        .None => parts.path.to_owned(),
+    }
+    let host = std.text.ascii_lower_str("${parts.host}")
+    if escaped(host) != host { host = std.url.domain_to_ascii(host) catch { std.Malformed => fail Error.BadUrl("$url has no host that can be looked up") } }
+    Address { secure, host, port, login: parts.userinfo.to_owned(), target: escaped(target) }
+}
+
+/// `text` with every byte beyond ASCII as `%XX`.
+priv fn escaped(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let whole = ""
+    let at: u64 = 0
+    while at < bytes.len() {
+        let start = at
+        while at < bytes.len() && (bytes[at] < 0x80) == (bytes[start] < 0x80) { at += 1 }
+        if bytes[start] < 0x80 { whole.push(text[start..at]) } else { std.url.encode_component_bytes(mut whole, bytes[start..at]) }
+    }
+    whole
+}
+
+priv fn default_port(secure: bool) -> u16 { if secure { 443 } else { 80 } }
+
+/// The host as a name to resolve or to check a certificate against.
+fn Address.name(at: Address) -> str { bare(at.host) }
+
+/// What the `Host` header says: the port only where it is not the scheme's own.
+fn Address.authority(at: Address) -> str {
+    if at.port == default_port(at.secure) { at.host.clone() } else { "${at.host}:${at.port}" }
+}
+
+fn Address.same_origin(a: Address, b: Address) -> bool { a.secure == b.secure && a.host == b.host && a.port == b.port }
+
+priv fn bare(host: str) -> str {
+    if host.starts_with("[") && host.ends_with("]") { host[1..host.len() - 1].clone() } else { host.clone() }
+}
+
+/// The URL a redirect from `base` to `location` leads to (RFC 3986, section 5.2). A fragment is the reader's own and is
+/// dropped.
+priv fn redirected(base: str, location: str) -> str fails { Error } {
+    let bad = Error.Protocol("location header is malformed: $location")
+    for byte in std.bytes.of_str(location) {
+        if byte <= 0x20 || byte >= 0x7f { fail bad }
+    }
+    let reference = before(location, "#")
+    let origin = before_path(base)
+    if has_scheme(reference) { return reference }
+    if reference.starts_with("//") { return "${before(base, ":")}:$reference" }
+    let base_target = before(base[origin.len()..], "#")
+    let base_path = before(base_target, "?")
+    if reference.len() == 0 { return "$origin$base_target" }
+    if reference.starts_with("?") { return "$origin$base_path$reference" }
+    let path = before(reference, "?")
+    let query = reference[path.len()..].clone()
+    let directory = if last_of(base_path, '/') is .Some(end) { base_path[..end + 1].clone() } else { "/" }
+    "$origin${without_dots(if path.starts_with("/") { path } else { "$directory$path" })}$query"
+}
+
+/// `text` up to the first `mark`.
+priv fn before(text: str, mark: str) -> str {
+    let end = text.find(mark) ?? text.len()
+    text[..end].clone()
+}
+
+/// `https://host:1` of `https://host:1/a?b`.
+priv fn before_path(url: str) -> str {
+    let start = (url.find("://") ?? 0) + 3
+    let at = start
+    while at < url.len() && url.byte(at) != '/' && url.byte(at) != '?' && url.byte(at) != '#' { at += 1 }
+    url[..at].clone()
+}
+
+priv fn has_scheme(reference: str) -> bool {
+    for i in 0..reference.len() {
+        let byte = reference.byte(i)
+        if byte == ':' { return std.text.is_ascii_alpha(reference.byte(0)) }
+        if !std.text.is_ascii_alnum(byte) && byte != '+' && byte != '-' && byte != '.' { return false }
+    }
+    false
+}
+
+/// `path`, which starts at the root, with its `.` and `..` taken out (RFC 3986, section 5.2.4). More `..` than there are
+/// directories stop at the root.
+priv fn without_dots(path: str) -> str {
+    let kept: Vec<str> = []
+    let segments = path.split("/")
+    for i in 1..segments.len() {
+        let last = i + 1 == segments.len()
+        match segments[i] {
+            "." => { if last { kept.push("") } },
+            ".." => {
+                if kept.len() > 0 { kept.truncate(kept.len() - 1) }
+                if last { kept.push("") }
+            },
+            segment => kept.push(segment.clone()),
+        }
+    }
+    let whole = ""
+    for segment in kept {
+        whole.push("/")
+        whole.push(segment)
+    }
+    if whole.len() == 0 { "/" } else { whole }
+}
+
+/// `fields` as an HTML form sends them (`application/x-www-form-urlencoded`), which is also how a query is written.
+pub fn form_encoded(fields: [(str, str)]) -> str {
+    let out = ""
+    for (name, value) in fields {
+        if out.len() > 0 { out.push("&") }
+        std.url.encode_form(mut out, name)
+        out.push("=")
+        std.url.encode_form(mut out, value)
+    }
+    out
+}

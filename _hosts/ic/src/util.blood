@@ -1,0 +1,274 @@
+/// Small things every flow uses: counts and moments as a person reads them, a sandbox's slug, and the two ways of
+/// waiting.
+namespace ic.util
+
+/// A phase of the flow, announced once: prose for the terminal, and a name for anything watching.
+pub fn step(phase: ic_client.SetupPhase, message: str) needs { ic.ui.Screen } { ic.ui.Screen.step(phase.id(), message) }
+
+/// "1 sandbox" / "3 sandboxes"; sibilant endings (s, x, z, ch, sh) take -es. Mirrors `plural` in @intentic/base/format,
+/// so the Blood and TypeScript tools count the same things the same way. `(s)` is not a number a person reads, and the
+/// one place it appeared most was a permanent-delete confirmation.
+pub fn plural(count: u64, one: str) -> str {
+    if count == 1 { return "1 $one" }
+    for ending in ["s", "x", "z", "ch", "sh"] { if one.ends_with(ending) { return "$count ${one}es" } }
+    "$count ${one}s"
+}
+
+/// A count of bytes as a person reads it: `117.7 MB`, `1.2 GB`.
+pub fn human_bytes(bytes: u64) -> str {
+    let units = ["bytes", "KB", "MB", "GB", "TB"]
+    let value = bytes.to_f64()
+    let unit = 0
+    while value >= 1000.0 && unit < units.len() - 1 { value /= 1000.0; unit += 1 }
+    if unit == 0 { return "$bytes bytes" }
+    let said = std.text.fmt_f64_fixed_ties_even(value, 1)
+    // 999.95 and up rounds to a thousand of its unit, which is one of the next.
+    if said == "1000.0" && unit < units.len() - 1 { return "1.0 ${units[unit + 1]}" }
+    "$said ${units[unit]}"
+}
+
+pub fn sha256_hex(bytes: [u8]) -> str needs { awslc.Native } { std.enc.hex_str(awslc.sha256(bytes)) }
+
+/// Standard base64 with padding, one unwrapped line: how a definition file rides the run contract's argv
+/// (`--definition-b64`, decoded by @intentic/sandbox-run into SANDBOX_DEFINITION_SEED).
+pub fn base64(bytes: [u8]) -> str { std.enc.base64_str(bytes, .Standard) }
+
+/// The per-sandbox slug the connect token derives when no explicit subdomain or hostname names it: sha256(token)
+/// truncated to 12 hex characters, the same key the public hostname uses (sandbox-<id>.<zone>), derived identically
+/// everywhere or a flow targets someone else's container and volumes.
+pub fn slug_from_token(token: str) -> str needs { awslc.Native } { sha256_hex(token)[..12].clone() }
+
+/// The slug a hostname names a sandbox by: its first label, lowercased as DNS reads it; `.None` for an empty label.
+/// What `ic sandbox connect` names a container by when the platform gave the sandbox a public hostname, and what the
+/// launcher and the machine agent address it by (sandbox-run's `slugOfHostname`): one rule, the same vectors in
+/// names.fixture.json.
+pub fn slug_of_hostname(hostname: str) -> Option<str> {
+    let label = hostname[..hostname.find(".") ?? hostname.len()]
+    if label.len() == 0 { .None } else { .Some(label.lower()) }
+}
+
+/// Epoch milliseconds, the unit every record and the sandbox's own files use.
+pub fn now_ms() -> u64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns > 0 { ns.to_u64() / 1_000_000 } else { 0 }
+}
+
+/// `YYYYmmdd-HHMMSS` (UTC) for log-file names. UTC on purpose: the name only has to sort and be readable.
+pub fn timestamp() -> str needs { std.sys.Clock } {
+    let t = moment(now_ms())
+    "${t.year}${t.month}${t.day}-${t.hour}${t.minute}${t.second}"
+}
+
+/// An epoch-milliseconds moment as a person reads it in a sentence ("2026-10-05 22:45 UTC"): what ic says when it names
+/// when something last happened (a keeper falling silent, a run of restarts).
+pub fn utc_minute(ms: u64) -> str {
+    let t = moment(ms)
+    "${t.year}-${t.month}-${t.day} ${t.hour}:${t.minute} UTC"
+}
+
+/// An epoch-milliseconds moment as ISO-8601 in UTC ("2026-10-05T22:45:07.123Z"): what a program reads, in the files ic
+/// leaves for the sandbox and at the head of each line of its own logs.
+pub fn iso_utc(ms: u64) -> str {
+    let t = moment(ms)
+    "${t.year}-${t.month}-${t.day}T${t.hour}:${t.minute}:${t.second}.${zeros(ms % 1000, 3)}Z"
+}
+
+/// The parts of a UTC moment, each at its full width.
+priv struct Moment { year: str, month: str, day: str, hour: str, minute: str, second: str }
+
+priv fn moment(ms: u64) -> Moment {
+    let secs = ms / 1000
+    let days = secs / 86_400
+    // Past the last day std counts to, a moment nobody means.
+    let day = if days < std.time.CIVIL_MAX_DAY.to_u64() { days.to_i64() } else { std.time.CIVIL_MAX_DAY }
+    let date = std.time.civil_from_days(day)
+    let rest = secs % 86_400
+    Moment {
+        year: zeros(date.year.to_u64(), 4),
+        month: zeros(date.month.to_u64(), 2),
+        day: zeros(date.day.to_u64(), 2),
+        hour: zeros(rest / 3600, 2),
+        minute: zeros(rest % 3600 / 60, 2),
+        second: zeros(rest % 60, 2),
+    }
+}
+
+/// The whole number a text spells and nothing else; `.None` for one that is none, or too large.
+pub fn number(text: str) -> Option<u64> {
+    let whole: Option<u64> = try text.parse_u64()
+    whole
+}
+
+/// `n` with zeros in front of it, up to `width` digits.
+pub fn zeros(n: u64, width: u64) -> str {
+    let out = ""
+    out.push_u64_pad_start(n, width, std.text.Char('0'))
+    out
+}
+
+/// `text` with spaces after it, up to `width` characters: a column of a plain listing.
+pub fn padded(text: str, width: u64) -> str {
+    let out = ""
+    out.push_pad_end(text, width, std.text.Char(' '))
+    out
+}
+
+/// NAME=VALUE pairs, NUL-framed: the framing the run contract reads on stdin. NUL and not newline because HOST_SSH_KEY
+/// is a multi-line private key, which line framing re-splits. Empty values are dropped by the caller: an empty secret
+/// would shadow the workspace .env the user writes later.
+pub fn nul_frame(pairs: [(str, str)]) -> Vec<u8> {
+    let framed: Vec<u8> = []
+    for pair in pairs {
+        framed.push_str(pair.0)
+        framed.push('=')
+        framed.push_str(pair.1)
+        framed.push(0)
+    }
+    framed
+}
+
+/// The value of `KEY=value` lines (the setup-code claim, a container's environment). The first occurrence wins,
+/// mirroring how the scripts' `sed -n 's/^KEY=//p' | head -1` reads.
+pub fn kv(text: str, key: str) -> Option<str> {
+    for line in text.lines() {
+        if line.len() > key.len() && line.starts_with(key) && line.byte(key.len()) == '=' {
+            return .Some(line[key.len() + 1..].clone())
+        }
+    }
+    .None
+}
+
+/// How often a lock another run holds is tried again. Its release is heard within this.
+const LOCK_AGAIN: std.time.Duration = std.time.millis(100)
+
+/// Takes the exclusive lock on an open file, waiting while another run holds it. `look` runs every `every` while the
+/// wait lasts (progress to draw, a stall or a deadline to judge) and answers false to give up. True holds the lock,
+/// until the file is closed; false once `look` gave up. Fails when the file system cannot lock at all.
+pub fn lock_waiting(file: std.os.Fd, every: std.time.Duration, look: () -> bool) -> bool
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError }
+{
+    let next = std.sys.Clock.now() + every.ns.to_u64()
+    // allow(product-polling): a lock another run holds, taken while `look` draws progress and may give up.
+    while true {
+        let taken = try { std.sys.Fs.lock(file, .ExclusiveNonBlocking)?; true } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => false,
+            e => fail e,
+        }
+        if taken { return true }
+        if std.sys.Clock.now() >= next {
+            if !look() { return false }
+            next = std.sys.Clock.now() + every.ns.to_u64()
+        }
+        std.sys.Clock.sleep(LOCK_AGAIN)
+    }
+    false
+}
+
+/// Waits for the next beat of a heartbeat, `every` after the last: true when it is time for it, false once `stop` was
+/// raised, which is heard at once. A heartbeat is a task beside the work it vouches for, the lease other processes read
+/// as this run still being alive:
+///
+/// ```blood
+/// let stop = std.sync.WaitFlag.new()
+/// scope {
+///     let heart = fork { beat(stop) }
+///     defer { stop.notify_all(); std.tasks.Task.join_ok(move heart) }
+///     …
+/// }
+/// ```
+///
+/// where `beat` loops `while ic.util.next_beat(stop, every) { … }`. It is joined, so no beat lands after the work.
+pub fn next_beat(stop: std.sync.WaitFlag, every: std.time.Duration) -> bool { !stop.wait_timeout(every.ns.to_u64()) }
+
+/// How long ago `path` was last written, a folder counting what is directly in it. `.None` when that cannot be read, or
+/// lies in the future.
+pub fn untouched_for(path: str) -> Option<std.time.Duration> needs { std.sys.Clock, std.sys.Fs } {
+    let newest = written(path)?
+    for entry in ic.files.list(path) {
+        let own = written(ic.files.join(path, entry.name))?
+        if own > newest { newest = own }
+    }
+    let now = std.sys.Clock.wall()
+    if newest > now { .None } else { .Some(std.time.between(newest, now)) }
+}
+
+priv fn written(path: str) -> Option<std.time.Timestamp> needs { std.sys.Fs } {
+    ic.files.stat(path).map { move s => s.modified }
+}
+
+/// Removes a file or a folder of ours that nothing reads any more, and answers the bytes it held: 0 when it would not
+/// go. A dry run only counts them.
+pub fn reclaim(path: str, dry_run: bool) -> u64 needs { std.sys.Fs } {
+    let .Some(stat) = ic.files.stat(path) else { return 0 }
+    let folder = stat.kind is .Dir
+    let bytes = if folder { folder_bytes(path) ?? 0 } else { stat.len }
+    if dry_run { return bytes }
+    let gone = if folder { (try ic.files.remove_tree(path)).is_ok() } else { (try std.sys.Fs.remove(path)).is_ok() }
+    if gone { bytes } else { 0 }
+}
+
+/// A folder with more in it than this is measured in part, rather than holding the question up.
+const COUNTED: u64 = 200_000
+
+/// Bytes under a folder: its regular files, without following links out of it. `.None` when it is not there.
+pub fn folder_bytes(dir: str) -> Option<u64> needs { std.sys.Fs } {
+    let total: u64 = 0
+    let seen: u64 = 0
+    let folders: Vec<str> = [dir.clone()]
+    while folders.try_pop() is .Some(next) {
+        for entry in ic.files.list(next) {
+            seen += 1
+            if seen > COUNTED { return .Some(total) }
+            let path = ic.files.join(next, entry.name)
+            let .Ok(stat) = try std.sys.Fs.lstat(path) else { continue }
+            match stat.kind {
+                .Dir => folders.push(path),
+                .File => total += stat.len,
+                .Symlink | .Other => (),
+            }
+        }
+    }
+    if ic.files.exists(dir) { .Some(total) } else { .None }
+}
+
+/// Whole seconds, for a sentence.
+pub fn seconds(d: std.time.Duration) -> u64 { d.ns.to_u64() / 1_000_000_000 }
+
+/// A text without the white space around it, whatever kind: `str.trim` takes ASCII's alone, and what a person pastes (a
+/// setup code, a name, a folder) brings a no-break space or a line separator along.
+pub fn trimmed(text: str) -> str {
+    let from = 0u64
+    while from < text.len() {
+        let next = text.decode_char(from)
+        if !std.text.is_whitespace(next.c) { break }
+        from += next.len
+    }
+    let to = text.len()
+    while to > from {
+        let start = text.char_start_before(to)
+        if !std.text.is_whitespace(text.decode_char(start).c) { break }
+        to = start
+    }
+    text[from..to].clone()
+}
+
+/// At most `limit` characters of a text, with a mark behind them when it was cut. Characters and not bytes, so that no
+/// cut goes through one.
+pub fn clip(text: str, limit: u64) -> str {
+    let starts = 0u64
+    let bytes = std.bytes.of_str(text)
+    for i in 0..bytes.len() {
+        if bytes[i] & 0xc0 != 0x80 {
+            if starts == limit { return "${text[..i]}…" }
+            starts += 1
+        }
+    }
+    text.clone()
+}
+
+/// A text from somebody else without the characters a terminal acts on.
+pub fn visible(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if !(c < 0x20 || c >= 0x7f && c < 0xa0) { out.push_scalar(c) } }
+    out
+}

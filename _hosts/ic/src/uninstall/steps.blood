@@ -1,0 +1,684 @@
+/// The steps of an uninstall, a function each, in the order [[ic.uninstall.plan.steps]] gives them.
+///
+/// Each answers how it ended rather than stopping the run: a step that could not finish leaves its thing behind with
+/// the command that finishes it, and the steps after it still run, because an uninstall that stops halfway leaves more
+/// behind than one that carries on and names what is left. Only what is Intentic's is touched, and of the person's own
+/// data only what they were told of: a sandbox that turns up after the question stays, with what it needs to run.
+namespace ic.uninstall.steps
+
+/// One uninstall: what it is to do, and what its steps have left so far.
+pub struct Run {
+    inventory: ic.uninstall.inventory.Inventory
+    choice: ic.uninstall.plan.Choice
+    without_app: bool = false
+    /// The record's line saying what started this ([[ic.uninstall.record.by_line]]), which every machine agent
+    /// uninstall is given.
+    by: str = ""
+    /// A person answered this run's own question, which says so when the engine could not be looked into.
+    asked: bool = false
+    /// Somebody said that everything goes: that person, the Windows uninstaller's page, or `--delete-data`.
+    agreed: bool = false
+    /// The steps that left something.
+    failed: Vec<ic.uninstall.plan.Step> = []
+    /// The sandboxes that stay after all, in the Docker this run's commands reach.
+    kept: Vec<str> = []
+    /// A sandbox stayed somewhere on this device, so what belongs to it in ic's home does too.
+    spared: bool = false
+}
+
+priv fn done(note: str = "") -> ic.uninstall.plan.End {
+    .Done { note: if note.len() == 0 { .None } else { .Some(note.clone()) } }
+}
+
+priv fn skipped(why: str) -> ic.uninstall.plan.End { .Skipped { why: why.clone() } }
+
+priv fn left(problem: str, fix: str) -> ic.uninstall.plan.End { .Left { problem: problem.clone(), fix: fix.clone() } }
+
+/// What a command came to: whether it ended well within its limit.
+priv fn went(cmd: bounded.Cmd, limit: std.time.Duration) -> bool needs { bounded.Programs } {
+    if (try bounded.Programs.capture(cmd, limit)) is .Ok(ran) { ran.success() } else { false }
+}
+
+/// Stops what would put back what the uninstall removes: the app (its engine keeper, its supervisor that makes this
+/// device's own sandbox) and, when everything goes, the resident agent, whose keeper restarts sandboxes and Docker.
+pub fn stop(run: Run) -> ic.uninstall.plan.End needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if run.inventory.app is .Some(_) && !run.without_app { ic.uninstall.host.stop_app() }
+    if run.choice is .Everything && ic.sandbox.remove.machine_agent() is .Some(agent) {
+        let _ = went(ic.sandbox.remove.as_invoking_user(bounded.cmd(agent, ["run", "--stop"])), std.time.seconds(60))
+    }
+    done()
+}
+
+/// What runs inside a distro: whichever ic is there, else the agent, else nothing. An ic too old to know `uninstall`
+/// answers 2, and the agent is asked.
+const INSIDE_A_DISTRO: str = r#"for ic in "$HOME/.intentic/ic/bin/ic" /usr/local/bin/ic; do
+  if [ -x "$ic" ]; then
+    "$ic" uninstall --nested --delete-data --without-app </dev/null
+    code=$?
+    [ "$code" = 2 ] || exit "$code"
+    break
+  fi
+done
+agent="$HOME/.intentic/machine/bin/intentic-machine"
+if [ -x "$agent" ]; then "$agent" uninstall --purge --delete-data </dev/null; exit $?; fi
+exit 0"#
+
+/// Asks the same ic what of the person's own it would delete there. Where there is none to ask, the agent goes with the
+/// passwords it keeps.
+const HELD_BY_A_DISTRO: str = r#"for ic in "$HOME/.intentic/ic/bin/ic" /usr/local/bin/ic; do
+  if [ -x "$ic" ]; then
+    said=$(mktemp) || exit 1
+    "$ic" uninstall --dry-run --ini "$said" </dev/null >/dev/null
+    code=$?
+    cat "$said"
+    rm -f "$said"
+    [ "$code" = 2 ] || exit "$code"
+    break
+  fi
+done
+[ ! -e "$HOME/.intentic/keyring/vault.json" ] || echo passwords=1
+exit 0"#
+
+/// Inside each WSL distro of this PC its own ic does its own uninstall (nested: this run already asked), and where a
+/// distro has only an agent, the agent's own purge. Both hear what started this run, through WSLENV. A distro with
+/// sandboxes or passwords of its own, which nobody was told of here, is left to an uninstall of its own.
+pub fn distros(run: Run) -> ic.uninstall.plan.End needs { ic.Device } {
+    let stuck: Vec<str> = []
+    for distro in run.inventory.facts.distros {
+        ic.ui.Screen.note("Removing Intentic from $distro.")
+        let held: Option<str> = match (try inside(distro, HELD_BY_A_DISTRO, run.by, std.time.seconds(180))) {
+            .Ok(said) => untold(run.inventory, said),
+            .Err(e) => .Some(e.said.clone()),
+        }
+        if held is .None {
+            if (try inside(distro, INSIDE_A_DISTRO, run.by, std.time.seconds(20 * 60))) is .Err(e) {
+                held = .Some(e.said.clone())
+            }
+        }
+        if held is .Some(why) { stuck.push("$distro ($why)") }
+    }
+    if stuck.len() == 0 { return done() }
+    left("Intentic could not be removed from ${std.text.join(stuck, ", ")}.", "in that distro, run: ic uninstall")
+}
+
+/// What `script` printed in a distro. A failure is the last line it said, or that it did not finish.
+priv fn inside(distro: str, script: str, by: str, limit: std.time.Duration) -> str
+    needs { bounded.Programs, std.sys.Env } fails { ic.Fail }
+{
+    let cmd = bounded.cmd("wsl.exe", ["-d", "$distro", "--exec", "sh", "-lc", "$script"])
+        .with(ic.uninstall.record.BY_VAR, by)
+        .with("WSLENV", ic.uninstall.record.wslenv(std.sys.Env.var("WSLENV")))
+    let ran = ic.docker.bounded_run(cmd, limit)?
+    if !ran.success() { fail ic.Fail { said: last_line(ran.stderr) ?? "it did not finish" } }
+    ran.stdout
+}
+
+priv fn last_line(text: str) -> Option<str> {
+    let last: Option<str> = .None
+    for line in text.lines() {
+        let said = ic.util.trimmed(line)
+        if said.len() > 0 { last = .Some(said) }
+    }
+    last
+}
+
+/// What a distro's inventory ([[ic.uninstall.plan.ini]]) holds of the person's own that this PC's did not name. A distro
+/// the engine serves sees the PC's own sandboxes, and those are named.
+fn untold(inventory: ic.uninstall.inventory.Inventory, said: str) -> Option<str> {
+    let strange: Vec<str> = []
+    for one in (ic.util.kv(said, "sandboxList") ?? "").split(", ") {
+        let slug = one.split(" (")[0].trim().clone()
+        if slug.len() > 0 && !inventory.rows.any({ row => row.slug == slug }) { strange.push(slug) }
+    }
+    if strange.len() > 0 {
+        return .Some(
+            "it has ${ic.util.plural(strange.len(), "sandbox")} of its own, ${ic.uninstall.plan.and_list(strange)}",
+        )
+    }
+    if ic.util.kv(said, "passwords") == .Some("1") && !inventory.facts.passwords {
+        return .Some("it has saved passwords of its own")
+    }
+    .None
+}
+
+/// Every sandbox and runner deleted, each through the same removal `ic sandbox remove --now` makes (the platform hears
+/// it leave, its sync pairings are retired), then what no sandbox names any more: orphan volumes and networks, the
+/// shared logins volume, and our images.
+pub fn sandboxes(mut run: Run) -> ic.uninstall.plan.End needs { ic.Device } {
+    let facts = run.inventory.facts.clone()
+    let live: Option<Vec<str>> = if facts.docker || wake_engine(facts) { ic.sandbox.live_slugs() } else { .None }
+    let .Some(running) = live else {
+        let end = out_of_reach(facts)
+        // The records say which sandboxes there are for as long as there is a Docker here that may answer again.
+        run.spared = end is .Left { .. } && ic.docker.cli_present()
+        return end
+    }
+    // An engine that did not answer held nobody knew what, and the question said that all of it goes.
+    let all_told = !facts.docker && facts.engine_silent && run.asked
+    let failed: Vec<str> = []
+    let strangers: Vec<str> = []
+    for slug in ic.uninstall.inventory.in_docker(running) {
+        if !all_told && !run.inventory.rows.any({ row => row.slug == slug }) {
+            strangers.push(slug.clone())
+            continue
+        }
+        match (try ic.sandbox.remove.delete_within_a_step(slug)) {
+            .Ok(_) => {
+                ic.ui.Screen.note("Deleted $slug.")
+                forget(slug)
+            },
+            .Err(why) => {
+                failed.push(why.said.clone())
+                run.kept.push(slug.clone())
+            },
+        }
+    }
+    run.kept.append_cloned(strangers)
+    ic.sandbox.remove.sweep_orphans(true)
+    let auth_gone = run.kept.len() > 0 || ic.sandbox.remove.delete_agent_auth_within_a_step()
+    let stays: Vec<str> = []
+    let swept = sweep_ours(run.kept, { args => ic.docker.try_capture(args) }, { args => ic.docker.ok(args) }, mut stays)
+    if run.kept.len() == 0 && goes_with_the_engine(facts) { stays = [] }
+    let desktop: Vec<str> = []
+    swept += sweep_docker_desktop(run.inventory, mut desktop, mut stays)
+    if swept > 0 {
+        let what = if swept == 1 { "leftover image, volume or network" } else { "leftover images, volumes and networks" }
+        ic.ui.Screen.note("Also deleted $swept of Intentic's $what that no sandbox used any more.")
+    }
+    run.spared = run.kept.len() + desktop.len() > 0
+    if failed.len() > 0 { return left("${std.text.join(failed, "; ")}.", "ic uninstall, once Docker answers") }
+    if strangers.len() > 0 || desktop.len() > 0 {
+        let where_from: Vec<str> = []
+        if strangers.len() > 0 { where_from.push(ic.uninstall.plan.and_list(strangers)) }
+        if desktop.len() > 0 { where_from.push("${ic.uninstall.plan.and_list(desktop)} in Docker Desktop") }
+        let count = strangers.len() + desktop.len()
+        return left(
+            "${ic.util.plural(count, "sandbox")} that this uninstall did not name ${if count == 1 { "was" } else { "were" }} kept: ${ic.uninstall.plan.and_list(where_from)}.",
+            "ic uninstall, which names ${if count == 1 { "it" } else { "them" }} before anything is deleted",
+        )
+    }
+    if !auth_gone {
+        return left(
+            "the shared AI-logins volume is still in use by a container.",
+            "docker volume rm ${ic.sandbox.remove.auth_volume()}",
+        )
+    }
+    if stays.len() > 0 {
+        let it = if stays.len() == 1 && !stays[0].contains(" ") { "it" } else { "them" }
+        return left(
+            "Docker did not delete ${ic.uninstall.plan.and_list(stays)}.",
+            "ic uninstall, once nothing uses $it",
+        )
+    }
+    done()
+}
+
+/// The records of a sandbox that is deleted, at once: an uninstall that is ended here is done again where Docker may be
+/// gone too, and would count the sandbox among those it cannot reach.
+priv fn forget(slug: str) needs { std.sys.Env, std.sys.Fs } {
+    let home = ic.logfile.intentic_home()
+    for entry in ic.files.list(home) {
+        if entry.name.starts_with("sandbox-$slug.") && known_name(entry.name) {
+            let _ = try std.sys.Fs.remove(ic.files.join(home, entry.name))
+        }
+    }
+}
+
+/// Whether what our engine holds is gone with it, whatever Docker said to deleting it.
+priv fn goes_with_the_engine(facts: ic.uninstall.plan.Facts) -> bool needs { std.sys.Env, std.sys.Fs } {
+    facts.engine && !facts.engine_holds_others && ic.engine.in_use() is .Intentic
+}
+
+/// Docker does not answer. The engine about to be removed takes every sandbox in it along; anywhere else the data is
+/// out of reach.
+priv fn out_of_reach(facts: ic.uninstall.plan.Facts) -> ic.uninstall.plan.End needs { ic.Device } {
+    if goes_with_the_engine(facts) {
+        return done("Docker did not answer; the sandboxes go with the intentic engine.")
+    }
+    if facts.sandboxes == 0 {
+        return skipped("Docker is not running here, so there is nothing of Intentic's in it to delete.")
+    }
+    // An uninstall that was cut off once the engine was gone left the records of what was in it.
+    if ic.engine.leave.gone() && (ic.engine.in_use() is .Intentic || !ic.docker.cli_present()) {
+        return skipped("The engine that the sandboxes ran on is gone from this device, and they went with it.")
+    }
+    left(
+        "Docker did not answer, so the sandboxes on this device could not be deleted.",
+        "start Docker, then run ic uninstall again",
+    )
+}
+
+/// A PC whose sandboxes run on our engine while it is down: started, so each sandbox's platform record hears it leave
+/// rather than waiting out its silence. True when Docker answers now.
+priv fn wake_engine(facts: ic.uninstall.plan.Facts) -> bool needs { ic.Device } {
+    if !facts.engine || !(ic.engine.in_use() is .Intentic) { return false }
+    ic.ui.Screen.note("Starting the intentic engine, so each sandbox can be deleted properly.")
+    (try ic.engine.start()).is_ok() && ic.docker.daemon_reachable()
+}
+
+/// The kinds of Docker object the sweep lists.
+@derive(Copy, Eq, Show)
+enum Kind {
+    Container,
+    Volume,
+    Network,
+    Image,
+}
+
+/// The volume of the logins that this device's sandboxes share.
+const LOGINS: str = "intentic-dev-agent-auth"
+
+/// Whether a Docker object of `kind` named `name` is Intentic's own: a sandbox's or a runner's containers (live,
+/// parked, moved, in the trash), its volumes and network, the trash markers and move copies, and the images ic builds
+/// or pulls for sandboxes. Never `intentic-app-*`: those are the deployments a server runs for its owner.
+fn ours(kind: Kind, name: str) -> bool {
+    if name.starts_with("intentic-app-") { return false }
+    let families: Vec<str> = match kind {
+        .Container => ["intentic-sandbox-", "intentic-trash-", "intentic-dind-host-", "intentic-backup-"],
+        .Volume => [
+            "intentic-workspace-",
+            "intentic-history-",
+            "intentic-docker-",
+            "intentic-dind-docker-",
+            "${ic.sandbox.nix_store.PREFIX}",
+            "intentic-trashed-",
+            "intentic-move-",
+            "$LOGINS",
+        ],
+        .Network => ["intentic-workspace-"],
+        .Image => ["ghcr.io/intentic/sandbox:", "intentic-sandbox-", "intentic-moved-"],
+    }
+    families.any({ family => name.starts_with(family) }) || (kind is .Image && name == "ghcr.io/intentic/sandbox")
+}
+
+/// Whether `name` belongs to the sandbox `slug`: the slug stands in it whole, as it does in every name made of one.
+fn names(name: str, slug: str) -> bool {
+    let from: u64 = 0
+    while (try name.find_from(slug, from)) is .Ok(at) {
+        let end = at + slug.len()
+        let starts = at == 0 || !std.text.is_ascii_alnum(name.byte(at - 1))
+        if starts && (end == name.len() || !std.text.is_ascii_alnum(name.byte(end))) { return true }
+        from = at + 1
+    }
+    false
+}
+
+/// Deletes every object of ours on one Docker but those of the sandboxes in `kept`, containers first (they hold the
+/// rest). While a sandbox is kept, what several share is too: the images, and the logins. `list` and `remove` are the
+/// docker calls. Answers how many went; the names of those that docker would not delete go into `stays`, and so does a
+/// kind it would not list.
+fn sweep_ours(
+    kept: [str],
+    list: (Vec<str>) -> Option<str>,
+    remove: (Vec<str>) -> bool,
+    mut stays: Vec<str>,
+)
+    -> u64
+{
+    let swept: u64 = 0
+    let passes: Vec<(Kind, Vec<str>, Vec<str>)> = [
+        (.Container, ["ps", "-a", "--format", "{{.Names}}"], ["rm", "-f"]),
+        (.Volume, ["volume", "ls", "--format", "{{.Name}}"], ["volume", "rm", "-f"]),
+        (.Network, ["network", "ls", "--format", "{{.Name}}"], ["network", "rm"]),
+        // By id: an image a rebuild untagged is listed `<repository>:<none>`, which is no name docker takes back.
+        (.Image, ["image", "ls", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}"], ["image", "rm", "-f"]),
+    ]
+    for (kind, listing, removal) in passes {
+        if kind is .Image && kept.len() > 0 { continue }
+        let .Some(printed) = list(listing.clone()) else {
+            stays.push(unlisted(kind))
+            continue
+        }
+        let found = to_sweep(kind, printed, kept)
+        let handles = [one.1.clone() for one in found]
+        let all_went = true
+        // Each Docker verb takes several objects. Batches keep a command line within what Windows takes, and one kind
+        // is finished before the next is listed.
+        let from: u64 = 0
+        while from < handles.len() {
+            let to = std.num.min(from + 64, handles.len())
+            let args = removal.clone()
+            args.append_cloned(handles[from..to].to_vec())
+            if !remove(args) { all_went = false }
+            from = to
+        }
+        // A command for several says no when one of them is in use, or was gone already.
+        let left: Vec<(str, str)> = []
+        if !all_went { left = if list(listing) is .Some(now) { to_sweep(kind, now, kept) } else { found } }
+        for (name, _) in left { stays.push(name.clone()) }
+        swept += found.len().saturating_sub(left.len())
+    }
+    swept
+}
+
+/// A kind that docker did not list, for the sentence that names what it did not delete.
+priv fn unlisted(kind: Kind) -> str {
+    let these = match kind {
+        .Container => "containers",
+        .Volume => "volumes",
+        .Network => "networks",
+        .Image => "images",
+    }
+    "$these it would not list"
+}
+
+/// What a listing of `kind` names that is ours and no sandbox's in `kept`: its name and what docker takes for it, each
+/// once.
+priv fn to_sweep(kind: Kind, listing: str, kept: [str]) -> Vec<(str, str)> {
+    let found: Vec<(str, str)> = []
+    for line in listing.lines() {
+        let words = line.split_whitespace()
+        if words.len() != (if kind is .Image { 2 } else { 1 }) || !ours(kind, words[0]) { continue }
+        if kept.len() > 0 && words[0].starts_with(LOGINS) { continue }
+        let handle = words[words.len() - 1].clone()
+        if kept.any({ slug => names(words[0], slug) }) || found.any({ one => one.1 == handle }) { continue }
+        found.push((words[0].clone(), handle))
+    }
+    found
+}
+
+/// Docker Desktop's copies of ours, on a PC whose sandboxes moved to our engine: what a move leaves for a week, and the
+/// images it pulled before. Only when Docker Desktop answers; it is never started for this. A sandbox that still lives
+/// there and that nobody was told of goes into `strangers` instead.
+priv fn sweep_docker_desktop(
+    inventory: ic.uninstall.inventory.Inventory,
+    mut strangers: Vec<str>,
+    mut stays: Vec<str>,
+)
+    -> u64 needs { ic.Device }
+{
+    if !(std.os.target() is .Windows) || !ic.docker.intentic_engine_in_use() || !ic.engine.docker_desktop_installed() {
+        return 0
+    }
+    sweep_a_docker(.DockerDesktop, inventory, mut strangers, mut stays)
+}
+
+fn sweep_a_docker(
+    target: ic.docker.Target,
+    inventory: ic.uninstall.inventory.Inventory,
+    mut strangers: Vec<str>,
+    mut stays: Vec<str>,
+)
+    -> u64 needs { ic.docker.Cli }
+{
+    if printed_on(target, ["info", "--format", "{{.ID}}"], 15) is .None { return 0 }
+    let .Some(listed) = printed_on(target, ["ps", "-a", "--format", "{{.Names}}"], 30) else { return 0 }
+    for slug in ic.sandbox.slugs_of(listed.lines()) {
+        if !inventory.rows.any({ row => row.slug == slug }) { strangers.push(slug.clone()) }
+    }
+    let kept = strangers.clone()
+    sweep_ours(
+        kept,
+        { args => printed_on(target, args, 30) },
+        { args => printed_on(target, args, 120) is .Some(_) },
+        mut stays,
+    )
+}
+
+priv fn printed_on(target: ic.docker.Target, args: Vec<str>, most: i64) -> Option<str> needs { ic.docker.Cli } {
+    let .Ok(ran) = try ic.docker.capture_on(target, args, std.time.seconds(most)) else { return .None }
+    if ran.success() { .Some(ran.stdout) } else { .None }
+}
+
+/// The agent's own purge: its links, sync, Mutagen, keyring, login entries, PATH entry and files
+/// (`intentic-machine uninstall --purge --delete-data`). It narrates under this step. An agent from before `--purge`
+/// refuses the flag, and its plain uninstall runs instead: what that leaves is ic's to delete in the files step.
+pub fn agent(run: Run) -> ic.uninstall.plan.End needs { ic.Device } {
+    let .Some(agent) = ic.sandbox.remove.machine_agent() else {
+        return if run.inventory.facts.passwords { passwords() } else { skipped("No machine agent is installed here.") }
+    }
+    let code = told_to(run, agent, ["uninstall", "--purge", "--delete-data"])
+    // Looked at rather than believed: a verdict that nothing is left has to hold for the passwords too.
+    if code == .Some(0) { return if run.inventory.facts.passwords { passwords() } else { done() } }
+    if !older_agent(code ?? 1) {
+        return left("the machine agent could not remove everything of its own; what it said is above.", "ic uninstall")
+    }
+    if told_to(run, agent, ["uninstall"]) != .Some(0) {
+        return left("the machine agent could not remove itself.", "ic uninstall")
+    }
+    done("An older machine agent: its links and login entry are gone, and its files go with Intentic's.")
+}
+
+/// Runs the agent in front of the person, and answers its exit code.
+priv fn told_to(run: Run, agent: str, args: Vec<str>) -> Option<i32> needs { ic.Device } {
+    let cmd = bounded.cmd(agent, args.clone()).with(ic.uninstall.record.BY_VAR, run.by)
+    if ic.ui.Screen.mode() is .Rich { cmd = cmd.with("INTENTIC_UI", "nested") }
+    ic.ui.Screen.suspend()
+    let ran = try bounded.show(ic.sandbox.remove.as_invoking_user(cmd))
+    ic.ui.Screen.resume()
+    if ran is .Ok(code) { code } else { .None }
+}
+
+/// The saved passwords of a device that has no agent any more.
+priv fn passwords() -> ic.uninstall.plan.End needs { ic.Device } {
+    let keyring = ic.uninstall.inventory.keyring_dir()
+    if !ic.uninstall.host.remove_path(keyring, 3) { return left("$keyring could not be deleted.", "delete $keyring") }
+    if ic.uninstall.inventory.protected_vault() is .Some(vault) {
+        return left(
+            "your saved passwords are in $vault, which only an administrator can delete.",
+            "delete $vault and the files beside it that start with its name, as an administrator",
+        )
+    }
+    done()
+}
+
+/// Whether an agent's exit code is it refusing `--purge` as a flag it does not know: its command line's
+/// invalid-argument code, -4, which a Unix exit status reads as 252 and Windows hands over as it is; 2 is the usual
+/// word for it too.
+fn older_agent(code: i32) -> bool { code == 2 || code == 252 || code == -4 }
+
+/// Where the sandboxes stay: only the folders the agent syncs to this device stop, and the agent stays to keep the
+/// sandboxes up.
+pub fn sync(run: Run) -> ic.uninstall.plan.End needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    let .Some(agent) = ic.sandbox.remove.machine_agent() else { return skipped("No machine agent is installed here.") }
+    let cmd = bounded.cmd(agent, ["sync", "uninstall", "--folders"]).with(ic.uninstall.record.BY_VAR, run.by)
+    if !went(ic.sandbox.remove.as_invoking_user(cmd), std.time.seconds(5 * 60)) {
+        return left("folder sync to this device did not stop.", "intentic-machine sync uninstall --folders")
+    }
+    done(
+        if run.inventory.facts.folders == 1 { "The synced folder keeps its files." } else { "The synced folders keep their files." },
+    )
+}
+
+/// The engine that stays with its sandboxes, which the person was told keep running, once the app that started it goes.
+priv fn on_its_own() -> ic.uninstall.plan.End needs { ic.Device } {
+    match (try ic.engine.running.outlive_app()) {
+        .Ok(_) => done(),
+        .Err(why) => left(
+            "your sandboxes may not run without the app: ${ic.util.trimmed(why.said)}",
+            "ic engine start",
+        ),
+    }
+}
+
+/// The engine, with its WSL integrations taken out of the distros it served first, and everything of it `ic engine
+/// remove` keeps on purpose. It is asked once more what it holds: never while it runs containers that are not ours, or
+/// a sandbox that stays, and one that will not say goes only when somebody said that everything does.
+pub fn engine(run: Run) -> ic.uninstall.plan.End needs { ic.Device } {
+    if run.choice is .KeepSandboxes { return on_its_own() }
+    if run.kept.len() > 0 && ic.engine.in_use() is .Intentic {
+        return skipped("Kept, with ${ic.uninstall.plan.and_list(run.kept)} in it.")
+    }
+    let others = ic.engine.leave.others_on_it()
+    if others is .None && (try ic.engine.start()).is_ok() { others = ic.engine.leave.others_on_it() }
+    match others {
+        .Some(count) => {
+            if count > 0 {
+                return left(
+                    "the intentic engine also runs containers that are not Intentic's, so it stays.",
+                    "ic engine remove --yes",
+                )
+            }
+            // What the sandboxes step could not have seen: one made since, or one in an engine this PC no longer uses.
+            let strangers: Vec<str> = [
+                slug.clone() for slug in ic.engine.leave.sandboxes_on_it()
+                if !run.asked_about(slug)
+            ]
+            if strangers.len() > 0 {
+                return left(
+                    "the intentic engine holds ${ic.uninstall.plan.and_list(strangers)}, which this uninstall did not name, so it stays.",
+                    "ic engine remove --yes",
+                )
+            }
+        },
+        .None => if !run.agreed {
+            return left(
+                "the intentic engine does not answer, so what it holds is not known, and it stays.",
+                "ic engine remove --yes",
+            )
+        },
+    }
+    let notes: Vec<str> = []
+    for distro in ic.engine.leave.served_distros() {
+        if (try ic.engine.leave.release_distro(distro)) is .Err(why) {
+            notes.push("$distro keeps its docker integration (${why.said})")
+        }
+    }
+    if (try ic.engine.remove(true)) is .Err(why) {
+        return left("the intentic engine was not removed: ${ic.util.trimmed(why.said)}", "ic engine remove --yes")
+    }
+    let stuck = ic.engine.leave.forget_leftovers()
+    if stuck.len() > 0 { notes.push("${std.text.join(stuck, ", ")} could not be deleted") }
+    if notes.len() == 0 { done() } else { done("${std.text.join(notes, "; ")}.") }
+}
+
+/// Whether whoever answered was told that the sandbox goes: by name, or with an engine nobody could look into.
+priv fn Run.asked_about(run: Run, slug: str) -> bool {
+    run.inventory.rows.any({ row => row.slug == slug }) || (run.inventory.facts.engine_silent && run.asked)
+}
+
+/// The names under ic's home that are Intentic's, for a home moved somewhere shared (`INTENTIC_HOME`), where only these
+/// are deleted. Under the default `~/.intentic` everything but ic's own folder goes: the whole folder is Intentic's.
+const KNOWN: [str; 19] = [
+    "logs",
+    "locks",
+    "sessions",
+    "image-cache",
+    "records-archive",
+    "keys",
+    "backups",
+    "browser",
+    "acp",
+    "engine",
+    "engine-cache",
+    "machine",
+    "keyring",
+    "host",
+    "sync",
+    "repair-session.json",
+    "onboarding-pc-parked.json",
+    "onboarding-pc-running.json",
+    "trash",
+]
+
+/// Whether a name under ic's home is one of ours to delete: the known folders and files, and ic's per-sandbox records
+/// (`sandbox-<slug>.channel`, `.channel.before`, `.shape`).
+fn known_name(name: str) -> bool {
+    KNOWN.any({ known => known == name })
+        || (name.starts_with("sandbox-") && (name.contains(".channel") || name.ends_with(".shape")))
+}
+
+/// Whether ic's home is the default `~/.intentic`, a folder that is Intentic's alone.
+priv fn home_is_dedicated() -> bool needs { std.sys.Env } { std.sys.Env.var_non_empty("INTENTIC_HOME") is .None }
+
+/// Everything: ic's home emptied but for ic's own folder (the last step's), the image cache wherever it was moved, the
+/// installer downloads in the temp folder, and the per-user folders of an app that is gone. Where the
+/// sandboxes stay, or one of them could not be deleted, only the caches and the app's logs: the records, keys and logs
+/// a kept sandbox needs stay.
+pub fn files(run: Run) -> ic.uninstall.plan.End needs { ic.Device } {
+    // An engine this run found had its own step. One that was gone already may have left its relay running, in a folder
+    // that goes here.
+    let stuck: Vec<str> = []
+    if run.choice is .Everything && !run.inventory.facts.engine { stuck = ic.engine.leave.finish_removal() }
+    let paths = if run.choice is .Everything && !run.spared { all_files(run.failed) } else { spare_files() }
+    for path in paths { if !ic.uninstall.host.remove_path(path, 3) { stuck.push(path.clone()) } }
+    if ic.uninstall.inventory.moved_image_cache() is .Some(root) { ic.engine.leave.remove_empty(root) }
+    // An app that is here takes its own along, after its program: an AppImage is found by an entry that is among them.
+    if !run.without_app && run.inventory.app is .None { stuck.append_move(ic.uninstall.host.remove_app_files()) }
+    if stuck.len() == 0 { return done() }
+    left(
+        "${std.text.join(stuck, ", ")} could not be deleted: a program still holds ${if stuck.len() == 1 { "it" } else { "them" }}.",
+        "close Intentic and anything run from it, then run ic uninstall again",
+    )
+}
+
+priv fn all_files(failed: [ic.uninstall.plan.Step]) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let root = ic.logfile.intentic_home()
+    // ic is the last step's; the folder of a part that could not remove itself is what the next try finishes it with.
+    let keep: Vec<str> = ["ic"]
+    if failed.any({ step => step is .Agent }) { keep.push("machine") }
+    if failed.any({ step => step is .Engine }) { keep.push("engine") }
+    let dedicated = home_is_dedicated()
+    let paths: Vec<str> = [
+        ic.files.join(root, entry.name) for entry in ic.files.list(root)
+        if !keep.contains(entry.name) && (dedicated || known_name(entry.name))
+    ]
+    for cache in ic.uninstall.inventory.cache_paths() { if !paths.contains(cache) { paths.push(cache.clone()) } }
+    // The logs an elevated step of `ic docker prepare` wrote in the temp folder.
+    let temp = std.sys.temp_dir()
+    for entry in ic.files.list(temp) {
+        if entry.name.starts_with("intentic-elevated-") { paths.push(ic.files.join(temp, entry.name)) }
+    }
+    paths
+}
+
+/// The caches, the app's logs and what a setup left to go on with.
+priv fn spare_files() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let root = ic.logfile.intentic_home()
+    let logs = ic.files.join(root, "logs")
+    let paths: Vec<str> = [path.clone() for path in ic.uninstall.inventory.cache_paths() if path != logs]
+    for entry in ic.files.list(logs) {
+        if ["desktop-", "prefetch-", "explorer-menu"].any({ prefix => entry.name.starts_with(prefix) }) {
+            paths.push(ic.files.join(logs, entry.name))
+        }
+    }
+    for name in ["repair-session.json", "onboarding-pc-parked.json", "onboarding-pc-running.json"] {
+        paths.push(ic.files.join(root, name))
+    }
+    paths
+}
+
+/// The desktop app, through whatever installed it.
+pub fn app(run: Run) -> ic.uninstall.plan.End needs { ic.Device } {
+    if run.inventory.app is .Some(app) { return ic.uninstall.host.remove_app(app) }
+    skipped("The Intentic app is not installed here.")
+}
+
+const SYSTEM_COPY: str = "/usr/local/bin/ic"
+
+/// ic itself, last: the PATH entries and links the scripts made for it and the agent, its folder, and the binary, which
+/// on Windows is moved aside and deleted once this process has exited. Then ic's home, if nothing is left in it.
+pub fn ic() -> ic.uninstall.plan.End needs { ic.Device } {
+    let root = ic.logfile.intentic_home()
+    let own = ic.files.join(root, "ic")
+    let bin = ic.files.join(own, "bin")
+    let problems: Vec<str> = []
+    let unlinked = ic.uninstall.host.unlink_commands(
+        [bin.clone(), ic.files.join(ic.sandbox.remove.machine_dir(), "bin")],
+    )
+    if unlinked is .Some(problem) { problems.push(problem) }
+    let exe = ic.files.join(bin, if std.os.target() is .Windows { "ic.exe" } else { "ic" })
+    if ic.uninstall.host.remove_binary(exe) is .Some(problem) { problems.push(problem) }
+    if !ic.uninstall.host.remove_path(own, 3) { problems.push("$own could not be deleted") }
+    let fix = "delete what is named above"
+    // A root install's copy (connect.sh as root): removed when this run is root, else said with the command.
+    if !(std.os.target() is .Windows) && ic.files.exists(SYSTEM_COPY) && is_ic(SYSTEM_COPY) {
+        if ic.docker.is_root() {
+            if ic.uninstall.host.remove_binary(SYSTEM_COPY) is .Some(problem) { problems.push(problem) }
+        } else {
+            problems.push("$SYSTEM_COPY was installed as root")
+            fix = "sudo rm $SYSTEM_COPY"
+        }
+    }
+    ic.engine.leave.remove_empty(root)
+    let over: Vec<str> = [entry.name.clone() for entry in ic.files.list(root)]
+    if over.len() > 0 && home_is_dedicated() { problems.push("$root still holds ${std.text.join(over, ", ")}") }
+    if problems.len() == 0 { done() } else { left("${std.text.join(problems, "; ")}.", fix) }
+}
+
+priv fn is_ic(path: str) -> bool needs { bounded.Programs } {
+    let .Ok(ran) = try bounded.Programs.capture(bounded.cmd(path, ["--version"]), std.time.seconds(10)) else {
+        return false
+    }
+    ran.stdout.starts_with("ic ")
+}

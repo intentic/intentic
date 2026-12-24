@@ -1,0 +1,12 @@
+/// What both of the tunnel's ends relay HTTP with: what crosses a hop, which host a request names, one exchange over any
+/// two streams, and when to dial again. The README says more.
+Package {
+    name: "relay"
+    src: "src"
+    caps: [.Net]
+    deps: [
+        Dep { name: "reactor", source: .Path { path: "../reactor" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "awslc", source: .Path { path: "../awslc" }, allow_ffi: true },
+    ]
+    test_caps: [.Net, .Clock, .Random, .Fs, .Process, .Env]
+}

@@ -313,7 +313,12 @@ pub fn remove_path(path: &Path, tries: u32) -> bool {
             Err(_) => {}
         }
     }
-    !path.exists()
+    is_gone(path)
+}
+
+/// Nothing is at `path`, a link that leads nowhere included.
+fn is_gone(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 #[cfg(not(windows))]
@@ -680,5 +685,25 @@ mod tests {
         assert!(remove_path(&inner, 1));
         assert!(remove_path(&inner, 1));
         assert!(!inner.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_goes_without_what_it_leads_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let theirs = dir.path().join("theirs");
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::write(theirs.join("a"), "x").unwrap();
+        for (name, to) in [
+            ("led", theirs.clone()),
+            ("nowhere", dir.path().join("none")),
+        ] {
+            let link = dir.path().join(name);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+            assert!(!is_gone(&link), "{name}");
+            assert!(remove_path(&link, 1));
+            assert!(is_gone(&link), "{name}");
+        }
+        assert!(theirs.join("a").exists());
     }
 }

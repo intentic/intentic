@@ -1,0 +1,44 @@
+/// This sandbox's runners: the other computers a new conversation can run on (`GET /system/runners`).
+namespace mobile.wire
+
+/// `RunnersList`. Every reader may ask.
+pub const RUNNERS: Endpoint = Endpoint { method: .Get, path: "/system/runners" }
+
+/// `RunnersListSchema`.
+@derive(jsonx.Json, Eq, Default)
+pub struct RunnersList {
+    pub runners: Vec<Runner>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct Runner {
+    /// What a message's placement names.
+    pub id: str
+    /// The name a person gave it; absent reads as its id.
+    @jsonx.Json(omit: true) pub label: Option<str> = .None
+    pub online: bool
+    /// Whether it runs this sandbox's own build.
+    pub parity: RunnerParity
+    /// What its hello said of the machine.
+    @jsonx.Json(omit: true) pub facts: Option<RunnerFacts> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum RunnerParity {
+    Current
+    Outdated
+    Unknown
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct RunnerFacts {
+    pub cpus: u32
+    pub memory_mb: u64
+    pub free_disk_mb: u64
+    /// The load average.
+    pub load: f64
+}

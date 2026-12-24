@@ -1,0 +1,255 @@
+/// HOW THE RULES REACH THE ENGINE'S HOST: a short-lived container on the engine's host network, started from an image the
+/// engine already has (a sandbox's own: it ships `nft`), never pulled. That reaches the right namespace wherever docker
+/// is: a Linux server, ic's WSL engine, Intentic OS, Docker Desktop's VM, a remote engine.
+namespace ic.sandbox.egress.helper
+
+/// How long one helper run may take: an image start and one nft transaction.
+pub const LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// What the helper's read prints between the resolvers and the table.
+const MARK: str = "@@ic-egress@@"
+
+/// The read the helper does: the host's resolv.conf (docker's own resolver forwards to these, from the container's side
+/// of the fence), then our table as JSON when there is one.
+pub const READ_SCRIPT: str = "cat /etc/resolv.conf 2>/dev/null; echo '@@ic-egress@@'; command -v nft >/dev/null 2>&1 || { echo 'nft: executable file not found' >&2; exit 127; }; nft list tables inet >/dev/null || exit 3; if nft list tables inet | grep -qx 'table inet intentic_egress'; then nft -j list table inet intentic_egress; else echo '{}'; fi"
+
+/// The last line of the rules handed to [[WRITE_SCRIPT]].
+const END: str = "# whole"
+
+/// What [[WRITE_SCRIPT]] says once nft took the rules.
+const TAKEN: str = "applied"
+
+/// The write the helper does. To nft, rules cut off at the end of a line are rules, and the first lines of ours take the
+/// old chains out: only what arrived to its last line is handed on.
+pub const WRITE_SCRIPT: str = "command -v nft >/dev/null 2>&1 || { echo 'nft: executable file not found' >&2; exit 127; }; rules=$$(cat); case $$rules in *'# whole') ;; *) echo 'they did not arrive whole' >&2; exit 1 ;; esac; printf '%s\\n' \"$$rules\" | nft -f - && echo applied"
+
+/// The images may have none of them nft.
+pub const NO_NFT: str = "no image on this engine has nft: update the sandbox (its newer images carry nftables), or name one that does in IC_EGRESS_IMAGE"
+
+/// What a helper run came to.
+@derive(Eq, Show)
+pub enum Came {
+    Ran { out: str },
+    /// The engine cannot take rules: said for the status.
+    Unsupported { why: str },
+    /// It ran and refused, or could not be run.
+    Failed { why: str },
+}
+
+/// The images a helper may be started from, in the order to try them.
+@derive(Eq, Show)
+pub struct Images {
+    all: Vec<str> = []
+    /// Docker was asked which images its sandboxes run and did not say, so none here is no proof that it has none.
+    silent: bool = false
+}
+
+/// `IC_EGRESS_IMAGE` first, then `preferred`, then the images the engine's sandboxes run, which the engine already
+/// holds (nothing is ever pulled: an engine may reach no registry).
+pub fn images(preferred: [str]) -> Images needs { ic.docker.Cli } {
+    let given: Vec<str> = [std.sys.Env.var("IC_EGRESS_IMAGE") ?? ""]
+    given.append_cloned(preferred.to_vec())
+    let names = ic.docker.ps_names(true, "^${ic.sandbox.CONTAINER_PREFIX}")
+    if names is .Some(all) {
+        for i in 0..std.num.min(all.len(), 8) { given.push(ic.docker.inspect(all[i], "{{.Image}}") ?? "") }
+    }
+    let once: Vec<str> = []
+    for image in given { if image.len() > 0 && !once.contains(image) { once.push(image.clone()) } }
+    Images { all: once, silent: names is .None }
+}
+
+/// The `docker run` that starts the helper: the host's network, NET_ADMIN and nothing else, as root, never pulled.
+pub fn run_args(name: str, entrypoint: str, image: str, args: [str]) -> Vec<str> {
+    let out: Vec<str> = ["run", "--rm", "-i", "--name", "$name"]
+    out.append_move(confined())
+    out.append_move(["--label", LABEL, "--entrypoint", "$entrypoint", "$image"])
+    out.append_cloned(args.to_vec())
+    out
+}
+
+const LABEL: str = "dev.intentic.kind=egress-helper"
+
+priv fn confined() -> Vec<str> {
+    ["--network", "host", "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--user", "0:0", "--pull", "never", "--log-driver", "none"]
+}
+
+/// The `docker run` that starts the follower's kept helper: the same, asleep until it is asked, and named for its side.
+pub fn kept_args(name: str, image: str, side: str) -> Vec<str> {
+    let out: Vec<str> = ["run", "-d", "--name", "$name", "--restart", "no"]
+    out.append_move(confined())
+    out.append_move([
+        "--label",
+        LABEL,
+        "--label",
+        "${ic.sandbox.labels.SIDE}=$side",
+        "--label",
+        "${ic.sandbox.labels.IC}=${ic.VERSION}",
+        "--entrypoint",
+        "sleep",
+        "$image",
+        "infinity",
+    ])
+    out
+}
+
+/// Whether docker said the image has no such program, so the next image is tried.
+pub fn missing_program(stderr: str) -> bool {
+    let said = stderr.ascii_lower_str()
+    said.contains("executable file not found") || said.contains("no such file or directory: unknown")
+}
+
+/// Whether nft's own refusal says the kernel has no nf_tables, or no part the rules use.
+fn kernel_cannot(stderr: str) -> bool {
+    let said = stderr.ascii_lower_str()
+    said.contains("protocol not supported") || said.contains("operation not supported")
+        || said.contains("address family not supported")
+}
+
+/// Whether docker refused a `run` because the name is still held, by a container it is removing or by another's.
+pub fn name_still_taken(stderr: str) -> bool {
+    let said = stderr.ascii_lower_str()
+    said.contains("is already in use") || said.contains("removal of container") || said.contains("is already in progress")
+}
+
+/// Runs `docker <args>` with `input` on its stdin and says what came of it. `.Err` is docker's own words for the caller
+/// to read: a missing program is one image's lack, not a refusal of the rules.
+pub fn asked(args: [str], input: [u8], late: str) -> Came needs { ic.docker.Cli } fails { Refused } {
+    let cmd = ic.docker.command(args).with_input(input.to_vec())
+    let ran = try { bounded.Programs.capture(cmd, LIMIT)? } catch {
+        e => return .Failed { why: "docker could not be run: ${e.reason()}" },
+    }
+    if ran.timed_out { fail Refused { said: "", late: true, why: "$late did not finish within ${ic.util.seconds(LIMIT)}s" } }
+    if ran.success() { return .Ran { out: ran.stdout } }
+    let said = ic.util.trimmed(ran.stderr)
+    if !missing_program(said) && kernel_cannot(said) {
+        return .Unsupported {
+            why: "this engine's kernel cannot take nftables rules (${first_line(said)}): run sandboxes on an engine whose kernel has nf_tables",
+        }
+    }
+    fail Refused { said, why: "nft refused the rules: ${first_lines(said)}" }
+}
+
+/// A run that ended badly for a reason its caller may know what to do about.
+@derive(Eq, Show)
+pub struct Refused {
+    /// Docker's words, and the sentence a status gives them.
+    said: str
+    why: str
+    /// It was ended at the limit: what it was doing may or may not have been done.
+    late: bool = false
+}
+
+pub fn first_line(text: str) -> str {
+    for line in text.lines() { return ic.util.trimmed(line) }
+    ""
+}
+
+priv fn first_lines(text: str) -> str {
+    let kept: Vec<str> = []
+    for line in text.lines() {
+        let said = ic.util.trimmed(line)
+        if said.len() > 0 && kept.len() < 4 { kept.push(said) }
+    }
+    std.text.join(kept, " / ")
+}
+
+/// Runs `entrypoint` in a helper from the first of `images` that has it.
+pub fn run(images: Images, entrypoint: str, args: [str], input: [u8]) -> Came needs { ic.docker.Cli } {
+    if images.all.len() == 0 {
+        // An engine that did not say is not one that has none: read as unsupported, it would leave a sandbox unfenced.
+        if images.silent { return .Failed { why: "docker did not say which images it has to put the rules in with" } }
+        return .Unsupported {
+            why: "no image on this engine to put the rules in with: the rules go in from a sandbox's own image, and none is here yet",
+        }
+    }
+    for i in 0..images.all.len() {
+        match run_from(images.all[i], i, entrypoint, args, input) {
+            .Some(came) => return came,
+            .None => continue,
+        }
+    }
+    .Unsupported { why: NO_NFT }
+}
+
+/// Puts `rules` in through a one-shot helper.
+pub fn put(images: Images, rules: str) -> Came needs { ic.docker.Cli } {
+    taken(move run(images, "sh", ["-c", WRITE_SCRIPT], whole(rules)))
+}
+
+pub fn whole(rules: str) -> str { "$rules$END\n" }
+
+/// What a write came to. One that ended well and did not say that nft took the rules put none in.
+pub fn taken(move came: Came) -> Came {
+    if came is .Ran { out } && ic.util.trimmed(out) != TAKEN {
+        return .Failed { why: "the helper that puts the rules in ended without a word of them" }
+    }
+    came
+}
+
+/// How many names one helper is tried under. A process of the same number on the other side of the computer, or one that
+/// was killed, may hold the first.
+const NAMES: u64 = 3
+
+/// One helper from one image; `.None` when the image has no such program.
+priv fn run_from(image: str, attempt: u64, entrypoint: str, args: [str], input: [u8]) -> Option<Came>
+    needs { ic.docker.Cli }
+{
+    let why = ""
+    for again in 0..NAMES {
+        let name = "intentic-egress-${std.os.current_pid()}-$attempt${if again == 0 { "" } else { "-$again" }}"
+        let refused = match (try asked(run_args(name, entrypoint, image, args), input, "the helper that puts the rules in")) {
+            .Ok(came) => return .Some(came),
+            .Err(refused) => refused,
+        }
+        if refused.late {
+            ic.docker.quiet(["rm", "-f", "$name"])
+            return .Some(.Failed { why: refused.why })
+        }
+        if missing_program(refused.said) { return .None }
+        why = refused.why.clone()
+        if !name_still_taken(refused.said) { break }
+    }
+    .Some(.Failed { why })
+}
+
+/// The table as a read found it.
+pub enum Table {
+    /// The engine's host has none.
+    Absent,
+    Held { json: std.json.Value },
+    /// It is there and did not read, or nobody asked.
+    Unknown,
+}
+
+/// What the engine's host says before anything is changed: the resolvers docker forwards to, and the table as it is.
+pub struct Engine {
+    resolvers: Vec<ic.sandbox.egress.facts.Net> = []
+    table: Table = Table.Unknown
+}
+
+/// The read's output taken apart.
+pub fn engine_of(out: str) -> Engine {
+    let resolv = ""
+    let said = out.clone()
+    if (try out.split_once(MARK)) is .Ok(parts) { resolv = parts.before.clone(); said = parts.after.clone() }
+    let table = match ic.json.parse(ic.util.trimmed(said)) {
+        .None => Table.Unknown,
+        .Some(json) => if ic.json.has(json, "/nftables") { Table.Held { json } } else { Table.Absent },
+    }
+    Engine { resolvers: ic.sandbox.egress.facts.resolvers(resolv), table }
+}
+
+/// Reads the engine's host; the failure is a [[Came]] that is not `.Ran`.
+pub fn read_engine(images: Images) -> Engine needs { ic.docker.Cli } fails { NotRead } {
+    match run(images, "sh", ["-c", READ_SCRIPT], "") {
+        .Ran { out } => engine_of(out),
+        .Unsupported { why } => fail NotRead { unsupported: true, why },
+        .Failed { why } => fail NotRead { why },
+    }
+}
+
+@derive(Eq, Show)
+pub struct NotRead {
+    unsupported: bool = false
+    why: str
+}

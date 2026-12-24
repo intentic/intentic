@@ -1,0 +1,6 @@
+namespace remoted
+
+/// What Blood has no call for (shim/own_posix.c). A program's `main` provides it.
+pub shareable extern service Build {
+    fn own_file(path: [u8]) -> i32 = "itr_own_file";
+}

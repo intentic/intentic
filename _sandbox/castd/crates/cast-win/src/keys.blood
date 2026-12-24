@@ -1,0 +1,150 @@
+/// The keys of a keyboard as the DOM names them, and as Windows does: scancodes and virtual keys.
+namespace cast.win.keys
+
+/// A physical key: its set-1 scancode and whether it carries the E0 prefix.
+@derive(Copy, Eq, Show)
+pub struct Scan {
+    pub code: u16
+    pub is_extended: bool
+}
+
+priv fn plain(code: u16) -> Scan { Scan { code, is_extended: false } }
+
+priv fn extended(code: u16) -> Scan { Scan { code, is_extended: true } }
+
+/// The scancode of a DOM `KeyboardEvent.code`.
+pub fn scan_of(code: str) -> Option<Scan> {
+    if number_after(code, "Digit") is .Some(d) {
+        if d > 9 { return .None }
+        return .Some(plain(if d == 0 { 0x0b } else { 0x01 + d }))
+    }
+    if number_after(code, "F") is .Some(f) {
+        return if f >= 1 && f <= 10 {
+            .Some(plain(0x3a + f))
+        } else if f == 11 || f == 12 {
+            .Some(plain(0x57 + f - 11))
+        } else if f >= 13 && f <= 23 {
+            .Some(plain(0x64 + f - 13))
+        } else if f == 24 {
+            .Some(plain(0x76))
+        } else {
+            .None
+        }
+    }
+    let bytes: [u8] = code
+    if code.starts_with("Key") && bytes.len() == 4 { return letter(bytes[3]) }
+    for (name, scan) in PLAIN { if name == code { return .Some(plain(scan)) } }
+    for (name, scan) in EXTENDED { if name == code { return .Some(extended(scan)) } }
+    .None
+}
+
+/// A letter's key, by the three rows of a QWERTY keyboard.
+priv fn letter(c: u8) -> Option<Scan> {
+    for (row, first) in [("QWERTYUIOP", 0x10u16), ("ASDFGHJKL", 0x1e), ("ZXCVBNM", 0x2c)] {
+        let keys: [u8] = row
+        for i in 0..keys.len() { if keys[i] == c { return .Some(plain(first + i.to_u16())) } }
+    }
+    .None
+}
+
+/// The number that follows `prefix` and ends `name`, of two digits at most.
+priv fn number_after(name: str, prefix: str) -> Option<u16> {
+    let bytes: [u8] = name
+    if !name.starts_with(prefix) || name.len() == prefix.len() || name.len() > prefix.len() + 2 { return .None }
+    let n: u16 = 0
+    for i in prefix.len()..bytes.len() {
+        if bytes[i] < '0' || bytes[i] > '9' { return .None }
+        n = n * 10 + (bytes[i] - '0').to_u16()
+    }
+    .Some(n)
+}
+
+/// The virtual key of a named DOM `key` (one that types no character), for a key with no usable `code`, and for the keys
+/// whose virtual key no layout derives from the scancode (media and browser keys).
+pub fn vk_of(key: str) -> Option<u16> {
+    if number_after(key, "F") is .Some(f) { return if f >= 1 && f <= 24 { .Some(VK_F1 + f - 1) } else { .None } }
+    for (name, vk) in NAMED { if name == key { return .Some(vk) } }
+    .None
+}
+
+/// The one character `key` is, when it is one a layout types (not a control character).
+pub fn character(key: str) -> Option<u32> {
+    if key.is_empty() { return .None }
+    let first: std.text.Decoded = std.text.decode_char_bounded(key, 0, key.len())
+    let is_control: bool = first.c < 32 || (first.c >= 127 && first.c < 160)
+    if first.len != key.len() || is_control { .None } else { .Some(first.c) }
+}
+
+/// Whether anything is typed for a DOM `key` with `code`: a dead key or a composition under way types nothing.
+pub fn types(key: str, code: Option<str>) -> bool {
+    if key == "Dead" || key == "Process" || key == "Compose" { return false }
+    if code is .Some(c) && scan_of(c) is .Some(_) { return true }
+    key != "Unidentified" && (character(key) is .Some(_) || vk_of(key) is .Some(_))
+}
+
+/// A modifier a viewer may hold.
+@derive(Copy, Eq, Show)
+pub enum Modifier { Ctrl, Shift, Alt }
+
+pub fn modifier_of(vk: u16) -> Option<Modifier> {
+    match vk {
+        0x11 | 0xa2 | 0xa3 => .Some(.Ctrl),
+        0x10 | 0xa0 | 0xa1 => .Some(.Shift),
+        0x12 | 0xa4 | 0xa5 => .Some(.Alt),
+        _ => .None,
+    }
+}
+
+/// Keys that carry the E0 prefix whatever the layout's table says: the right Ctrl and Alt, the Windows and menu keys, the
+/// navigation cluster, the keypad's divide, Num Lock and Print Screen.
+pub fn is_extended(vk: u16) -> bool {
+    match vk {
+        0xa3 | 0xa5 | 0x5b | 0x5c | 0x5d | 0x2d | 0x2e | 0x24 | 0x23 | 0x21 | 0x22 | 0x25 | 0x27 | 0x26 | 0x28 | 0x6f | 0x90
+            | 0x2c => true,
+        _ => false,
+    }
+}
+
+pub const VK_TAB: u16 = 0x09
+pub const VK_RETURN: u16 = 0x0d
+pub const VK_LSHIFT: u16 = 0xa0
+pub const VK_LCONTROL: u16 = 0xa2
+pub const VK_LMENU: u16 = 0xa4
+priv const VK_F1: u16 = 0x70
+
+/// `code`s without the prefix.
+priv const PLAIN: [(str, u16); 44] = [
+    ("Escape", 0x01), ("Minus", 0x0c), ("Equal", 0x0d), ("Backspace", 0x0e), ("Tab", 0x0f), ("BracketLeft", 0x1a),
+    ("BracketRight", 0x1b), ("Enter", 0x1c), ("ControlLeft", 0x1d), ("Semicolon", 0x27), ("Quote", 0x28),
+    ("Backquote", 0x29), ("ShiftLeft", 0x2a), ("Backslash", 0x2b), ("Comma", 0x33), ("Period", 0x34), ("Slash", 0x35),
+    ("ShiftRight", 0x36), ("NumpadMultiply", 0x37), ("AltLeft", 0x38), ("Space", 0x39), ("CapsLock", 0x3a),
+    ("ScrollLock", 0x46), ("Numpad7", 0x47), ("Numpad8", 0x48), ("Numpad9", 0x49), ("NumpadSubtract", 0x4a),
+    ("Numpad4", 0x4b), ("Numpad5", 0x4c), ("Numpad6", 0x4d), ("NumpadAdd", 0x4e), ("Numpad1", 0x4f), ("Numpad2", 0x50),
+    ("Numpad3", 0x51), ("Numpad0", 0x52), ("NumpadDecimal", 0x53), ("IntlBackslash", 0x56), ("KanaMode", 0x70),
+    ("IntlRo", 0x73), ("Convert", 0x79), ("NonConvert", 0x7b), ("IntlYen", 0x7d), ("NumpadEqual", 0x59), ("Pause", 0x45),
+]
+
+/// `code`s with it. Num Lock is 0x45 with the extended flag as SendInput wants it (VK_NUMLOCK is an extended key).
+priv const EXTENDED: [(str, u16); 39] = [
+    ("NumLock", 0x45), ("NumpadEnter", 0x1c), ("ControlRight", 0x1d), ("NumpadDivide", 0x35), ("PrintScreen", 0x37),
+    ("AltRight", 0x38), ("Home", 0x47), ("ArrowUp", 0x48), ("PageUp", 0x49), ("ArrowLeft", 0x4b), ("ArrowRight", 0x4d),
+    ("End", 0x4f), ("ArrowDown", 0x50), ("PageDown", 0x51), ("Insert", 0x52), ("Delete", 0x53), ("MetaLeft", 0x5b),
+    ("OSLeft", 0x5b), ("MetaRight", 0x5c), ("OSRight", 0x5c), ("ContextMenu", 0x5d), ("MediaTrackPrevious", 0x10),
+    ("MediaTrackNext", 0x19), ("AudioVolumeMute", 0x20), ("LaunchApp2", 0x21), ("MediaPlayPause", 0x22),
+    ("MediaStop", 0x24), ("AudioVolumeDown", 0x2e), ("AudioVolumeUp", 0x30), ("BrowserHome", 0x32),
+    ("BrowserSearch", 0x65), ("BrowserFavorites", 0x66), ("BrowserRefresh", 0x67), ("BrowserStop", 0x68),
+    ("BrowserForward", 0x69), ("BrowserBack", 0x6a), ("LaunchApp1", 0x6b), ("LaunchMail", 0x6c), ("MediaSelect", 0x6d),
+]
+
+/// `key`s and their virtual keys.
+priv const NAMED: [(str, u16); 44] = [
+    ("Enter", 0xd), ("Tab", 0x9), ("Backspace", 0x8), ("Escape", 0x1b), ("Delete", 0x2e), ("Insert", 0x2d), ("Home", 0x24),
+    ("End", 0x23), ("PageUp", 0x21), ("PageDown", 0x22), ("ArrowLeft", 0x25), ("ArrowRight", 0x27), ("ArrowUp", 0x26),
+    ("ArrowDown", 0x28), ("Shift", 0xa0), ("Control", 0xa2), ("Alt", 0xa4), ("AltGraph", 0xa5), ("Meta", 0x5b),
+    ("OS", 0x5b), ("CapsLock", 0x14), ("NumLock", 0x90), ("ScrollLock", 0x91), ("Pause", 0x13), ("PrintScreen", 0x2c),
+    ("ContextMenu", 0x5d), ("AudioVolumeUp", 0xaf), ("AudioVolumeDown", 0xae), ("AudioVolumeMute", 0xad),
+    ("MediaPlayPause", 0xb3), ("MediaStop", 0xb2), ("MediaTrackNext", 0xb0), ("MediaTrackPrevious", 0xb1),
+    ("BrowserBack", 0xa6), ("BrowserForward", 0xa7), ("BrowserRefresh", 0xa8), ("BrowserStop", 0xa9),
+    ("BrowserSearch", 0xaa), ("BrowserFavorites", 0xab), ("BrowserHome", 0xac), ("LaunchMail", 0xb4), ("LaunchApp1", 0xb6),
+    ("LaunchApp2", 0xb7), ("MediaSelect", 0xb5),
+]

@@ -1,0 +1,168 @@
+namespace ic.image_cache
+
+const STABLE: str = "reg.example/intentic/sandbox:stable"
+
+/// The markers a run printed for the desktop app, as `state done/total`, a line each.
+priv fn markers() -> str needs { std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    let all: Vec<str> = []
+    for line in std.sys.Stdio.Capture.stdout_text()?.lines() {
+        let read = ic_client.Line.read(line)
+        if read.event is .Some(.Prefetch { state, done, total }) { all.push("$state $done/$total") }
+    }
+    std.text.join(all, "\n")
+}
+
+test "an image is fetched before docker is there and by one run at a time" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        bounded.Script.missing("docker")
+        let _ = release("{}", ["the layer"])
+        prefetch(STABLE)?
+        assert ic.files.text(blob_path(CACHE, digest("the layer"))) == .Some("the layer")
+        {
+            let other = lock_file(CACHE)?
+            defer std.sys.Fs.close_quiet(move other)
+            assert taken(other)?
+            prefetch(STABLE)?
+        }
+        assert markers()? == "fetching 11/11\nready 11/11\nelsewhere 0/0"
+    }
+}
+
+test "a fetch the network stops is tried four times and then given up" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        bounded.Script.missing("docker")
+        let before = std.sys.Clock.now()
+        let .Err(why) = try prefetch(STABLE) else { assert false; return }
+        assert why.said.starts_with("could not fetch $STABLE ahead: ${at("manifests", "stable")}: io: failed to lookup")
+        assert std.sys.Clock.now() - before == 60_000_000_000
+        assert markers()? == "failed 0/0"
+    }
+}
+
+test "an image that names no registry is left to the setup" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        let .Err(why) = try prefetch("intentic-sandbox:dev") else { assert false; return }
+        assert why.said == "intentic-sandbox:dev is not an image this can fetch ahead (it needs a registry and a tag); the setup will pull it instead."
+        assert bounded.Script.lines() == []
+    }
+}
+
+test "a docker that is installed and down pulls for itself later" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        bounded.Script.on("docker version", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        bounded.Script.on("docker --version", bounded.said("Docker version 29"))
+        prefetch(STABLE)?
+        assert markers()? == "skipped 0/0"
+        assert fetch.Http.Stub.seen().len() == 0
+        // One an earlier run began is carried on whatever is installed since.
+        let _ = release("{}", ["the layer"])
+        std.sys.Fs.make_dir_all(CACHE)?
+        write_state(CACHE, State { reference: STABLE, manifest_digest: "", done: 1, total: 2, state: "fetching" })
+        prefetch(STABLE)?
+        assert markers()? == "skipped 0/0\nfetching 11/11\nready 11/11"
+    }
+}
+
+/// A docker that answers, and holds the image as `held` before a pull and `now` after it.
+priv fn answering(held: Option<str>, now: str) needs { bounded.Script } {
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    let id = "docker image inspect --format {{.Id}} $STABLE"
+    bounded.Script.on(id, if held is .Some(old) { bounded.said("$old\n") } else { bounded.refused(1, "No such image") })
+    bounded.Script.on(id, bounded.said("$now\n"))
+}
+
+test "a docker that answers pulls ahead and what was cached goes" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        answering(.None, "sha256:new")
+        bounded.Script.on("docker --version", bounded.said("Docker version 29"))
+        let _ = release("{}", ["the layer"])
+        let short = (digits_of(digest("the layer")) ?? "")[..12].clone()
+        bounded.Script.on("docker pull", bounded.said("$short: Pull complete\n"))
+        prefetch(STABLE)?
+        assert markers()? == "fetching 0/11\nready 11/11"
+        assert !ic.files.exists(CACHE)
+    }
+}
+
+test "a copy that is current is asked about and nothing is shown" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        answering(.Some("sha256:old"), "sha256:old")
+        bounded.Script.on("docker pull", bounded.said("Status: Image is up to date\n"))
+        prefetch(STABLE)?
+        assert markers()? == "ready 0/0"
+    }
+}
+
+test "a setup loads what was fetched ahead and the copy here goes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        let log = ic.fake.log()?
+        defer log.close()
+        assert load_if_cached(STABLE, log) == .Nothing
+        assert load_if_cached("intentic-sandbox:dev", log) == .Nothing
+        let _ = release("{}", ["the layer"])
+        let _plan = fetch_locked(stable(), CACHE, { _, _ => () })?
+        loading(bounded.said("Loaded image: $STABLE\n"))
+        bounded.Script.on("docker image inspect", bounded.said("[]"))
+        assert load_if_cached(STABLE, log) == .Loaded
+        assert !ic.files.exists(CACHE)
+    }
+}
+
+test "a load that fails keeps the cache and says why" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        let log = ic.fake.log()?
+        defer log.close()
+        let _ = release("{}", ["the layer"])
+        let _plan = fetch_locked(stable(), CACHE, { _, _ => () })?
+        loading(bounded.refused(1, "no space left on device"))
+        let why = "docker load refused the downloaded image: no space left on device"
+        assert load_if_cached(STABLE, log) == .Failed { why: why.clone() }
+        assert complete(CACHE, cached_plan(CACHE).get()?)
+        // The lock went with the run, so the next one gets as far.
+        assert load_if_cached(STABLE, log) == .Failed { why: why.clone() }
+        bounded.Script.on("docker version", bounded.said("linux"))
+        let .Err(said) = try load_now(STABLE) else { assert false; return }
+        assert said.said == "the prefetched $STABLE could not be loaded: $why"
+    }
+}
+
+test "a fetch that stopped moving is not waited for" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        let log = ic.fake.log()?
+        defer log.close()
+        std.sys.Fs.make_dir_all(CACHE)?
+        write_state(CACHE, State { reference: STABLE, manifest_digest: "", done: 1, total: 2, state: "fetching" })
+        let other = lock_file(CACHE)?
+        defer std.sys.Fs.close_quiet(move other)
+        assert taken(other)?
+        let before = std.sys.Clock.now()
+        assert load_if_cached(STABLE, log)
+            == .Failed { why: "the image download running in the background stopped making progress" }
+        let waited = std.sys.Clock.now() - before
+        assert waited > 120_000_000_000 && waited < 130_000_000_000
+        assert ic.files.exists(CACHE)
+    }
+}
+
+test "a load by hand says what is missing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        bounded.Script.on("docker version", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        let .Err(down) = try load_now(STABLE) else { assert false; return }
+        assert down.said == "Docker's engine is not answering (Cannot connect to the Docker daemon); start Docker and try again."
+        bounded.Script.on("docker version", bounded.said("linux"))
+        let .Err(none) = try load_now(STABLE) else { assert false; return }
+        assert none.said == "nothing was prefetched for $STABLE; run `ic image prefetch` first."
+    }
+}

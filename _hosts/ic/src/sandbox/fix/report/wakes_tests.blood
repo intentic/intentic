@@ -1,0 +1,57 @@
+namespace ic.sandbox.fix.report
+
+priv fn asker(id: str) -> Target { Target { platform: "https://p.example", key: "key-$id", sandbox: id.clone() } }
+
+test "a wake is asked with each key and only what was asked about is woken" {
+    let asked = [asker("0123456789ab"), asker("ba9876543210")]
+    let both = r#"[{"key":"key-0123456789ab","sandbox":"0123456789ab"},{"key":"key-ba9876543210","sandbox":"ba9876543210"}]"#
+    // No wait: the ask as it always was.
+    assert jsonx.encode(wakes_body(asked, 0)) == "{\"asks\":$both}"
+    assert jsonx.encode(wakes_body(asked, 25_000)) == "{\"asks\":$both,\"waitMs\":25000}"
+    // Never one nobody asked about, and each once.
+    assert answer_of(ic.fake.json(r#"{"wake":["ba9876543210","ffffffffffff","ba9876543210",7]}"#), asked)
+        == Answer { woken: ["ba9876543210"] }
+    for nothing in [r#"{"wake":[]}"#, r#"{"error":"nope"}"#, r#"["0123456789ab"]"#, r#"{"wake":"0123456789ab"}"#] {
+        assert answer_of(ic.fake.json(nothing), asked) == Answer {}
+    }
+}
+
+test "an answer is held only when the platform says so" {
+    let asked = [asker("0123456789ab")]
+    assert answer_of(ic.fake.json(r#"{"wake":["0123456789ab"],"held":true}"#), asked)
+        == Answer { woken: ["0123456789ab"], held: true }
+    for said in [r#"{"wake":[],"held":false}"#, r#"{"wake":[],"held":"true"}"#, r#"{"wake":[],"held":1}"#] {
+        assert !answer_of(ic.fake.json(said), asked).held
+    }
+}
+
+const WAKES: str = "https://p.example/host-report/wakes"
+
+test "more sleepers than one ask carries are asked for in several without a wait" {
+    provide { fetch.Http.Stub } {
+        let asks: Vec<Target> = [asker("$n") for n in 0..70]
+        fetch.Http.Stub.on(.Post, WAKES, fetch.Canned { body: std.bytes.of_str(r#"{"wake":["3","69"],"held":true}"#) })
+        fetch.Http.Stub.on(.Post, WAKES, fetch.Canned { body: std.bytes.of_str(r#"{"wake":["3","69"]}"#) })
+        assert wakes("https://p.example", asks, 25_000) == Answer { woken: ["3", "69"], held: true }
+        let seen = fetch.Http.Stub.seen()
+        assert seen.len() == 2
+        for one in seen { assert !std.text.from_utf8_lossy(one.body).contains("waitMs") }
+        assert wakes("https://p.example", asks[..1], 18_446_744_073_709_551_615) == Answer {}
+        assert std.text.from_utf8_lossy(fetch.Http.Stub.seen()[2].body).contains("\"waitMs\":86400000")
+        assert wakes("https://p.example", [], 1) == Answer {}
+    }
+}
+
+test "anything but an answer that reads wakes nothing" {
+    for canned in [
+        fetch.Canned { status: 201, body: std.bytes.of_str(r#"{"wake":["1"]}"#) },
+        fetch.Canned { status: 500, body: std.bytes.of_str(r#"{"wake":["1"]}"#) },
+        fetch.Canned { body: std.bytes.of_str("not json") },
+        fetch.Canned { body: std.bytes.of_str(r#"{"wake":["1"]}"#), breaks: .Some(.Truncated) },
+    ] {
+        provide { fetch.Http.Stub } {
+            fetch.Http.Stub.on(.Post, WAKES, canned)
+            assert wakes("https://p.example", [asker("1")], 0) == Answer {}
+        }
+    }
+}

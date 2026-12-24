@@ -1,0 +1,113 @@
+/// `cast-win <command> [--option value]...`: what a Windows computer offers cast-win, and whether cast-win does on it what it
+/// should. Nothing here ships.
+///
+/// - `probe [--seconds 2] [--shots DIR]`: its adapters, monitors, encoders and sound as JSON; each monitor is captured for some
+///   seconds in memory and on its GPU, with a screenshot of each beside the program.
+/// - `dupcheck [--wake 1]`: tries to duplicate every output and says what each answered.
+/// - `pattern [--monitor N|ID] [--mode still|scroll|video|noise] [--seconds 20] [--fps 60] [--size WxH]`: something for a bench
+///   to capture, in a window of its own that never takes the focus.
+/// - `record [--monitor N|ID|primary] [--seconds 10] [--fps 60] [--crf 24] [--max-kbps 30000] [--out FILE.h264]`: one monitor
+///   sent as remoted sends it, to a viewer in this process that writes the stream to a file, and what that cost each second.
+/// - `check [--monitor N|ID|primary] [--with-me 1]`: goes through what cast-win promises and prints what passed. `--with-me` adds
+///   the steps a person takes part in: locking the screen, an admin prompt, a switch of user, a GPU reset.
+///
+/// `CAST_WIN_ENCODER=nvenc|mf|openh264` and `CAST_WIN_CAPTURE=gdi` choose for it, as they do for remoted.
+namespace cast.win.programs
+
+/// What every command may use.
+bundle Outside = {
+    std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Poll, std.tasks.Tasks, std.Log,
+    cast.win.native.Native, Stage,
+}
+
+/// Windows as cast-win sees it, besides.
+bundle Computer = {
+    cast.win.displays.Displays, cast.win.session.Desk, cast.win.words.Words, cast.win.placeholder.Painter,
+    cast.win.gpu.Gpus, cast.win.duplicate.Duplication, cast.win.gdi.Shots, cast.win.mft.Transform, cast.win.input.Keyboard,
+    cast.win.clipboard.Board, cast.win.sound.Wasapi, cast.win.sounds.Devices, cast.win.helper.Helper, cast.win.select.Tested,
+    cast.nvenc.Driver, cast.openh264.Native, cast.convert.Convert,
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio } {
+    let args: Vec<str> = std.os.args()
+    let command: str = if args.is_empty() { "" } else { args[0].clone() }
+    provide {
+        std.sys.Poll.Live, std.tasks.PoolTasks, Told, cast.win.native.Native, Stage, cast.nvenc.Native, cast.openh264.Native,
+        cast.convert.Convert.Portable,
+    } {
+        cast.win.native.start()
+        provide { cast.win.native.Windows, cast.nvenc.Driver.Live, cast.win.select.Tested.Kept, cast.win.helper.Helper.Nothing } {
+            provide {
+                cast.win.native.Gpus, cast.win.native.Duplicating, cast.win.native.Shots, cast.win.native.Mf,
+                cast.win.native.Keys(false), cast.win.native.Board, cast.win.native.Sound,
+            } {
+                match command {
+                    "probe" => probe(args),
+                    "dupcheck" => dupcheck(args),
+                    "pattern" => pattern(args),
+                    "record" => record(args),
+                    "check" => check(args),
+                    _ => {
+                        std.sys.Stdio.eprintln("cast-win probe|dupcheck|pattern|record|check [--option value]...")
+                        2
+                    },
+                }
+            }
+        }
+    }
+}
+
+// ---- a command's options ----
+
+/// What follows `name` among them.
+fn option(args: [str], name: str) -> Option<str> {
+    for i in 1..args.len() { if args[i - 1] == name { return .Some(args[i].clone()) } }
+    .None
+}
+
+fn number(args: [str], name: str, otherwise: u64) -> u64 {
+    match option(args, name) {
+        .Some(text) => (try std.num.parse_u64(text)).ok() ?? otherwise,
+        .None => otherwise,
+    }
+}
+
+/// `1920x1080`.
+fn size_option(args: [str], name: str) -> Option<cast.geometry.Size> {
+    let text: str = option(args, name)?
+    let sides = (try text.split_once("x")).ok()?
+    let w: u64 = (try std.num.parse_u64(sides.before)).ok()?
+    let h: u64 = (try std.num.parse_u64(sides.after)).ok()?
+    if w == 0 || h == 0 || w > 16384 || h > 16384 { return .None }
+    .Some(cast.geometry.Size { w: w.to_u32(), h: h.to_u32() })
+}
+
+/// The monitor `--monitor` names by its place in the list or its id; the primary one where nothing is said.
+fn monitor_option(args: [str]) -> Option<cast.win.displays.Display> needs { cast.win.displays.Displays, std.sys.Stdio } {
+    let all: Vec<cast.win.displays.Display> = cast.win.displays.all()
+    let pick: str = option(args, "--monitor") ?? "primary"
+    let at: u64 = if pick == "primary" { 0 } else { (try std.num.parse_u64(pick)).ok() ?? std.u64.MAX }
+    if at < all.len() { return .Some(all[at].clone()) }
+    let found: Option<cast.win.displays.Display> = cast.win.displays.find(pick)
+    if found is .None { std.sys.Stdio.eprintln("no monitor $pick") }
+    found
+}
+
+// ---- what is printed ----
+
+fn say(line: str) needs { std.sys.Stdio } { let _ = (try std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))).is_ok() }
+
+/// Tenths and hundredths of milliseconds say enough.
+fn ms(ns: u64) -> f64 { (ns / 10_000).to_f64() / 100.0 }
+
+fn is_told(level: std.log.Level) -> bool { level == .Error || level == .Warn || level == .Info }
+
+/// What cast-win logs, on stderr.
+layer Told: std.Log needs { std.sys.Stdio } {
+    fn enabled(level: std.log.Level, _target: str) -> bool { is_told(level) }
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        if is_told(level) { std.sys.Stdio.eprintln("[$target] $msg") }
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}

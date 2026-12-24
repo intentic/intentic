@@ -1,0 +1,65 @@
+/// How an HTTP/1.1 connection becomes a WebSocket (RFC 6455, section 4), on both sides.
+namespace reactor.ws
+
+/// The value the RFC has every server append to the client's key.
+priv const KEY_SUFFIX: str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+/// The proof that the server read this request as a WebSocket handshake and not as something else. It keeps nothing
+/// secret, so any SHA-1 will do.
+pub fn accept_key(key: [u8]) -> str {
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    text.push_bytes(key)
+    text.push_str(KEY_SUFFIX)
+    std.enc.base64_str(std.crypto.sha1(text), .Standard)
+}
+
+/// The answer that turns the connection into a WebSocket, or the one that says what is wrong with the request.
+pub fn answer(request: reactor.http1.Request) -> std.Result<reactor.http1.Response, reactor.http1.Response> {
+    if !request.is_upgrade() || !request.headers.lists("upgrade", "websocket") { return .Err(refusal(426, "upgrade", "websocket")) }
+    if request.method != "GET" { return .Err(refusal(405, "allow", "GET")) }
+    let version: [u8] = request.headers.get("sec-websocket-version") ?? b""
+    if !version.eq(b"13") { return .Err(refusal(400, "sec-websocket-version", "13")) }
+    let key: [u8] = request.headers.get("sec-websocket-key") ?? b""
+    // Sixteen bytes in base64.
+    if key.len() != 24 || !key.ends_with(b"==") || request.headers.count("sec-websocket-key") != 1 { return .Err(refusal(400, "sec-websocket-version", "13")) }
+    let accepted: reactor.http1.Response = refusal(101, "connection", "upgrade")
+    let _ = try accepted.headers.add("upgrade", b"websocket")
+    let _ = try accepted.headers.add("sec-websocket-accept", accept_key(key))
+    .Ok(move accepted)
+}
+
+priv fn refusal(status: u16, name: str, value: str) -> reactor.http1.Response {
+    let response: reactor.http1.Response = reactor.http1.Response.new(status)
+    response.body = .Empty
+    let _ = try response.headers.add(name, value)
+    response
+}
+
+/// Whether the client offers the subprotocol `name`. A server that takes it up says so with a `sec-websocket-protocol` of
+/// its own.
+pub fn offers(request: reactor.http1.Request, name: str) -> bool {
+    let .Some(offered) = request.headers.get("sec-websocket-protocol") else { return false }
+    let at: u64 = 0
+    while at <= offered.len() {
+        let comma: u64 = std.bytes.find_byte(offered, at, offered.len(), ',')
+        if std.bytes.trim_ascii(offered[at..comma]).eq(name) { return true }
+        at = comma + 1
+    }
+    false
+}
+
+/// Makes `request` ask for a WebSocket, with a key made of 16 random bytes.
+pub fn ask(mut request: reactor.http1.Request, random: [u8; 16]) {
+    let _ = try request.headers.set("connection", b"Upgrade")
+    let _ = try request.headers.set("upgrade", b"websocket")
+    let _ = try request.headers.set("sec-websocket-version", b"13")
+    let _ = try request.headers.set("sec-websocket-key", std.enc.base64_str(random, .Standard))
+}
+
+/// Whether the server agreed to what `request` asked.
+pub fn agrees(request: reactor.http1.Request, response: reactor.http1.Response) -> bool {
+    let .Some(key) = request.headers.get("sec-websocket-key") else { return false }
+    let .Some(accepted) = response.headers.get("sec-websocket-accept") else { return false }
+    // An extension nobody asked for would change what the frames mean.
+    response.status == 101 && response.headers.lists("upgrade", "websocket") && response.headers.lists("connection", "upgrade") && std.bytes.trim_ascii(accepted).eq(accept_key(key)) && !response.headers.has("sec-websocket-extensions")
+}

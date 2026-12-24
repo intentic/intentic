@@ -1,0 +1,65 @@
+namespace ic.engine.in_order
+
+test "a running engine is handed over only within one docker release" {
+    for (said, next, can) in [
+        ("true 29.9.0\n", "29.9.3", true),
+        ("true 29.9.0", "29.9.0", true),
+        ("true 29.9.0", "29.10.0", false),
+        ("true 28.9.0", "29.9.0", false),
+        // An older keeper's dockerd, swarm mode, or a daemon.json of the person's own.
+        ("false 29.9.0", "29.9.0", false),
+        ("", "29.9.0", false),
+        ("true", "29.9.0", false),
+        ("true dev", "dev", false),
+    ] {
+        assert can_hand_over(said, .Dockerd, next) == can
+    }
+}
+
+test "engined is handed over whatever docker version it answers as" {
+    assert can_hand_over("true 28.0.0", .Engined, "29.9.0")
+    assert !can_hand_over("false 28.0.0", .Engined, "29.9.0")
+    assert !can_hand_over("", .Engined, "29.9.0")
+}
+
+test "the keepers notes name its network and a disk that can only be read" {
+    assert keeper_notes("isolated\n") == KeeperNotes { network: .Some("isolated") }
+    assert keeper_notes("shared\n/var/lib/docker\nengined\n")
+        == KeeperNotes { network: .Some("shared"), disk_read_only: true, daemon: .Some(.Engined) }
+    // A word of a newer keeper takes nothing back.
+    assert keeper_notes("engined\nsomething\n").daemon is .Some(.Engined)
+    assert keeper_notes("") == KeeperNotes {}
+}
+
+test "the keeper answers the signals and files ic uses" {
+    provide { std.sys.Host } {
+        let keeper = std.sys.Fs.read_text("_hosts/ic/engine/rootfs/intentic-engine")?
+        for part in [
+            r#"STATE="/run/intentic-engine""#,
+            r#"echo "$$" >"$STATE/keeper.pid""#,
+            r#"exec 9>"$STATE/keeper.lock""#,
+            r#"echo "$at" >"$STATE/read-only""#,
+            r#"echo "$DAEMON" >"$STATE/daemon""#,
+            "trap 'hand_over' USR1",
+            r#"trap 'end_dockerd_in_order "$DOCKERD""#,
+        ] {
+            assert keeper.contains(part)
+        }
+        // A signal ignored as the keeper execs the next one cannot be trapped by it: the second handover would hang.
+        assert !keeper.contains("trap '' USR1")
+    }
+}
+
+test "nothing the keeper leaves running holds its lock" {
+    provide { std.sys.Host } {
+        let keeper = std.sys.Fs.read_text("_hosts/ic/engine/rootfs/intentic-engine")?
+        // `<function> 9>&- &` keeps a copy of fd 9 in the function's shell: the loops go through `background`.
+        let held: Vec<str> = []
+        for line in keeper.lines() {
+            if !line.contains("9>&-") { continue }
+            let words = line.trim().split(" ")
+            if words.len() > 0 && keeper.contains("\n${words[0]}() {") { held.push(line.clone()) }
+        }
+        assert held.is_empty()
+    }
+}

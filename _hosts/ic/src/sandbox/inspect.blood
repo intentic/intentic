@@ -1,0 +1,148 @@
+/// `ic sandbox inspect`: another sandbox's records, read through the sandbox's own `agents` and `diagnostics` commands.
+///
+/// An agent once read another sandbox's /history as root through the machine agent's `run_command`. This verb runs a
+/// fixed list of reads instead, and the machine agent's `inspect_sandbox` tool runs this verb. Both commands answer an
+/// exec with no conversation stamp as an unstamped caller, which the daemon limits to conversations that are nobody's
+/// home and not private.
+namespace ic.sandbox.inspect
+
+/// How long one read may take. `agents bundle` gathers a whole conversation; past this the sandbox is stuck, and a
+/// model or a person is waiting.
+const LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// The `agents` verbs that only read: the fleet, one conversation, a search, and one conversation's debug bundle.
+const AGENTS_READS: [str; 4] = ["ls", "show", "find", "bundle"]
+
+/// The `diagnostics` verbs, every one of them a read of the sandbox's own records.
+const DIAGNOSTICS_READS: [str; 7] = ["errors", "slow", "turns", "resources", "restarts", "timeline", "failures"]
+
+/// Flags no read may carry, wherever they stand: `--on` reads a LINKED sandbox instead of this one, and `--out` writes
+/// a file.
+const REFUSED_FLAGS: [str; 2] = ["--on", "--out"]
+
+/// What inspect runs, said under every refusal.
+fn allowed() -> str {
+    "Allowed: agents ${either(AGENTS_READS)}; diagnostics ${either(DIAGNOSTICS_READS)}; or either one's --help."
+}
+
+/// `a, b or c`.
+priv fn either(words: [str]) -> str {
+    let last = words.len() - 1
+    if last == 0 { return words[0].clone() }
+    "${std.text.join(words[..last].to_vec(), ", ")} or ${words[last]}"
+}
+
+/// The argv `docker exec` runs in the container for `command` and its `args`, or the sentence refusing it. The first
+/// argument has to be one of the command's reads (or `--help`/`-h` alone), and `--on`, `--out` and their `=` spellings
+/// are refused wherever they stand, even after `--`: what a command that is not ours yet does with them is not ours to
+/// guess.
+fn argv(command: str, args: [str]) -> Result<Vec<str>, str> {
+    let reads: Vec<str> = match command {
+        "agents" => AGENTS_READS.to_vec(),
+        "diagnostics" => DIAGNOSTICS_READS.to_vec(),
+        "" => return .Err("inspect needs a command to run. ${allowed()}"),
+        _ => return .Err("inspect does not run $command. ${allowed()}"),
+    }
+    for arg in args {
+        let .Some(flag) = refused_flag(arg) else { continue }
+        return .Err(if flag == "--on" {
+            "inspect reads only the named sandbox's own records, so it does not take --on (that reads a linked sandbox). ${allowed()}"
+        } else {
+            "inspect prints what it reads and writes no file, so it does not take --out. ${allowed()}"
+        })
+    }
+    let verb = if args.len() > 0 { args[0].clone() } else { "" }
+    if verb.len() == 0 { return .Err("inspect needs to know what $command should read. ${allowed()}") }
+    if verb == "--help" || verb == "-h" {
+        if args.len() > 1 { return .Err("$command --help takes nothing after it. ${allowed()}") }
+    } else if !reads.contains(verb) {
+        return .Err("inspect does not run $command $verb: it only reads. ${allowed()}")
+    }
+    let words: Vec<str> = [command.clone()]
+    words.append_cloned(args.to_vec())
+    .Ok(words)
+}
+
+/// The refused flag `arg` spells, if it spells one: `--on`, or `--on=<link>`.
+priv fn refused_flag(arg: str) -> Option<str> {
+    for flag in REFUSED_FLAGS { if arg == flag || arg.starts_with("$flag=") { return .Some(flag.clone()) } }
+    .None
+}
+
+/// Whether a `docker exec` failed because `command` is not in the container: an image from before it. Docker names the
+/// command it could not find (`exec: "diagnostics": executable file not found in $PATH`) and exits 127 (126 on older
+/// engines), on stdout from Docker 29 and on stderr before it, so both streams are read; the command named in docker's
+/// own words is what tells this apart from a command that ran and printed something about a missing file.
+fn command_missing(command: str, ran: bounded.Captured) -> bool {
+    let named = "\"$command\": executable file not found"
+    (ran.code == .Some(126) || ran.code == .Some(127)) && (ran.stderr.contains(named) || ran.stdout.contains(named))
+}
+
+/// Whether `agents` answered a `bundle` with its whole usage page, which is what an `agents` from before `bundle` does
+/// with a verb it does not know (exit 1, the page on stdout). A newer one's own refusals are one sentence.
+fn bundle_missing(args: [str], ran: bounded.Captured) -> bool {
+    args.len() > 0 && args[0] == "bundle" && ran.code == .Some(1) && ran.stdout.starts_with("agents — ")
+        && !ran.stdout.contains("agents bundle")
+}
+
+/// The stop for a container that is there but not running: asleep is said as asleep, since the keeper put it there and
+/// opening it wakes it.
+fn not_running(slug: str, asleep: bool) -> str {
+    let what = if asleep {
+        "$slug is asleep, so its records cannot be read until it runs again."
+    } else {
+        "$slug is not running, so its records cannot be read."
+    }
+    ic.ui.explain(what, .None, .Some("ic sandbox start $slug, then run this command again."))
+}
+
+/// The stop for an image from before `command`.
+fn too_old(slug: str, command: str) -> str {
+    ic.ui.explain(
+        "$slug has no $command command: its image predates it.",
+        .None,
+        .Some("ic sandbox update $slug brings it (the sandbox restarts onto the newer image)."),
+    )
+}
+
+/// Runs one read in the sandbox and passes what it printed through: its stdout onto ic's stdout, untouched, so `--json`
+/// and `agents bundle` stay parseable, and its stderr onto ic's stderr. Ends with the exit code of the command it ran
+/// ([[ic.Fail.code]]).
+pub fn run(slug: str, command: str, args: [str])
+    needs { ic.Device } fails { ic.Fail }
+{
+    // Refused before docker is asked anything: a refusal is the same answer whatever state the machine is in.
+    let words = match argv(command, args) {
+        .Ok(words) => words,
+        .Err(refusal) => fail ic.Fail { said: refusal },
+    }
+    ic.docker.require_daemon()?
+    let on = ic.sandbox.resolve_slug(.Some(slug.clone()), "ic sandbox inspect")?
+    let container = ic.sandbox.container_of(on)
+    if !ic.docker.container_exists(container) { fail ic.Fail { said: ic.sandbox.missing(on) } }
+    if ic.docker.inspect(container, "{{.State.Running}}") != .Some("true") {
+        let asleep = (try ic.record.read(on)) is .Ok(record) && record.asleep
+        fail ic.Fail { said: not_running(on, asleep) }
+    }
+    // argv, never a shell: what the caller typed reaches the command as its own words, one argument each.
+    let exec: Vec<str> = ["exec", "$container"]
+    exec.append_move(words)
+    let ran = ic.docker.capture_bounded(exec, LIMIT)?
+    if !ran.timed_out && command_missing(command, ran) { fail ic.Fail { said: too_old(on, command) } }
+    if command == "agents" && !ran.timed_out && bundle_missing(args, ran) {
+        fail ic.Fail { said: too_old(on, "agents bundle") }
+    }
+    // The command's own answer, written as it printed it: stdout stays the command's stdout, so a pipe into a JSON
+    // reader reads only it. A reader that stopped early (`| head`) is done, not a failure.
+    // allow(terminal-output): what the command inside the sandbox said, as it said it.
+    if ran.stdout.len() > 0 { let _heard = try std.sys.Stdio.write_out("${ran.stdout}\n") }
+    // allow(terminal-output): the same for its standard error.
+    if ran.stderr.len() > 0 { let _heard = try std.sys.Stdio.write_err_bytes("${ran.stderr}\n") }
+    if ran.timed_out {
+        fail ic.Fail {
+            said: "$command in $on did not finish within ${ic.util.seconds(LIMIT)} seconds and was stopped; what it printed before then is above.",
+        }
+    }
+    let .Some(code) = ran.code else { fail ic.Fail { said: "$command in $on was ended by a signal." } }
+    if code != 0 { fail ic.Fail { said: "", code: (code & 0xff).to_u8() } }
+}

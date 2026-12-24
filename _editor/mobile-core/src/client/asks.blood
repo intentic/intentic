@@ -1,0 +1,223 @@
+/// What waits on a person, read without opening a conversation: the short ask a waiting board card answers where it is drawn, and
+/// the whole asks the answer sheet and the notifications walk.
+///
+/// A permission's ask comes with the roster (`permissionAsk`). A plan's or a question's does not: it is a card in the agent's running
+/// turn, which the record does not hold until the turn ends. So the board reads the head of that run once per change of the agent's
+/// plan and question flags, never on a timer, and what it read is kept beside the roster, so a cold start draws the asks with the
+/// board.
+namespace mobile.asks
+
+/// The most choices or steps a board card shows.
+priv const ON_CARD: u64 = 3
+/// A choice the card answers in place is a button: one of at most this many characters...
+priv const SHORT_CHOICE: u64 = 24
+/// ...and the card's choices together at most this many, so they sit on one row of a phone's card.
+priv const SHORT_CHOICES: u64 = 48
+
+/// One card an agent waits on, as the dock and the answer sheet draw it whole, and as its board card does.
+@derive(jsonx.Json, Eq)
+pub struct Waiting {
+    pub card: mobile.bridge.AskCard
+    pub board: Option<mobile.bridge.BoardAsk> = .None
+}
+
+/// An agent's asks as last read, with the attention they were read for ([[mark]]).
+@derive(jsonx.Json, Eq, Default)
+pub struct Kept {
+    pub mark: str
+    pub asks: Vec<Waiting>
+}
+
+/// A conversation this phone started that the roster does not hold yet.
+pub struct Started {
+    pub sandbox: str
+    pub agent: str
+    pub title: str
+    /// Epoch milliseconds.
+    pub at: f64
+}
+
+/// What a read of an agent's asks is good for: its plan and question flags and its run. Absent while neither flag is up, when the
+/// board has nothing to read (a permission's ask comes with the roster).
+pub fn mark(agent: mobile.wire.AgentSummary) -> Option<str> {
+    let (plan, question) = (agent.attention.plan, agent.attention.question)
+    if agent.archived_at is .Some(_) || !(plan || question) { return .None }
+    .Some("${if plan { "1" } else { "0" }}${if question { "1" } else { "0" }}:${agent.run.clone() ?? ""}")
+}
+
+/// Every pending card in `rows`.
+pub fn all_waiting(rows: [mobile.wire.TranscriptRow], locale: mobile.words.Locale) -> Vec<Waiting> needs { mobile.syntax.Colours } {
+    let found: Vec<Waiting> = []
+    for i in 0..rows.len() { if waiting(i, rows[i], locale) is .Some(one) { found.push(one) } }
+    found
+}
+
+/// The pending card in row `index`, whole and as a board card answers it.
+pub fn waiting(index: u64, row: mobile.wire.TranscriptRow, locale: mobile.words.Locale) -> Option<Waiting> needs { mobile.syntax.Colours } {
+    let card = mobile.chrome.ask(index, row, locale)?
+    let board = board_ask(card, row, locale)
+    .Some(Waiting { card, board })
+}
+
+/// A pending plan, question or permission as its board card draws it; `None` for any other kind.
+fn board_ask(ask: mobile.bridge.AskCard, row: mobile.wire.TranscriptRow, locale: mobile.words.Locale) -> Option<mobile.bridge.BoardAsk> needs { mobile.syntax.Colours } {
+    let board = mobile.bridge.BoardAsk { kind: ask.card.kind, request_id: ask.card.request_id.clone(), title: ask.label.clone(), options: [], inline: false, steps: [] }
+    match ask.card.kind {
+        .Question => {
+            let .Some(first) = ask.card.questions.get_view(0) else { return .None }
+            if !first.multi_select {
+                for i in 0..std.num.min(first.options.len(), ON_CARD) { board.options.push(first.options[i].clone()) }
+                board.inline = ask.card.questions.len() == 1 && short(first.options)
+            }
+        }
+        .Plan => if row.plan is .Some(plan) && plan.text("text") is .Some(text) { board.steps = plan_steps(text, locale) }
+        .Permission => {
+            board.program = ask.program.clone()
+            board.always_label = ask.card.always_label.clone()
+        }
+        _ => return .None
+    }
+    .Some(board)
+}
+
+/// Whether a question's choices fit a card as buttons.
+priv fn short(options: [mobile.bridge.CardOption]) -> bool {
+    if options.len() == 0 || options.len() > ON_CARD { return false }
+    let all: u64 = 0
+    for option in options {
+        let size = (option.shown.clone() ?? option.label.clone()).char_count()
+        if size > SHORT_CHOICE { return false }
+        all += size
+    }
+    all <= SHORT_CHOICES
+}
+
+/// A plan's first steps as plain lines, each `code` run kept in its backticks for the card to set in the code face: its list items,
+/// else its lines of prose, headings left out.
+fn plan_steps(text: str, locale: mobile.words.Locale) -> Vec<str> needs { mobile.syntax.Colours } {
+    let steps: Vec<str> = []
+    let lines = std.text.lines_views(text)
+    for line in lines { if steps.len() < ON_CARD && item(line) is .Some(words) { step(mut steps, words, locale) } }
+    if steps.len() > 0 { return steps }
+    for line in lines {
+        let words = mobile.conversation.trimmed(line)
+        if steps.len() < ON_CARD && words.len() > 0 && words.byte(0) != '#' { step(mut steps, words, locale) }
+    }
+    steps
+}
+
+priv fn step(mut steps: Vec<str>, line: str, locale: mobile.words.Locale) needs { mobile.syntax.Colours } {
+    let text = coded(mobile.render.markdown(line, locale))
+    let words = mobile.conversation.trimmed(text)
+    if words.len() > 0 { steps.push(words.to_owned()) }
+}
+
+/// What a list item says behind its marker.
+priv fn item(line: str) -> Option<view str> {
+    let at: u64 = 0
+    while at < line.len() && std.text.is_ascii_space(line.byte(at)) { at += 1 }
+    if at + 1 < line.len() && (line.byte(at) == '-' || line.byte(at) == '*' || line.byte(at) == '+') && line.byte(at + 1) == ' ' { return .Some(line[at + 2..]) }
+    let digits = at
+    while digits < line.len() && std.text.is_ascii_digit(line.byte(digits)) { digits += 1 }
+    if digits > at && digits + 1 < line.len() && (line.byte(digits) == '.' || line.byte(digits) == ')') && line.byte(digits + 1) == ' ' { return .Some(line[digits + 2..]) }
+    .None
+}
+
+/// Rendered markdown as plain text with its inline code back in backticks, as a question's label carries it.
+fn coded(rendered: mobile.render.Rendered) -> str {
+    // Where a backtick goes, in the text's UTF-16 units: once for each run that starts or ends there.
+    let marks: Vec<i32> = []
+    let i: u64 = 0
+    while i + 4 <= rendered.spans.len() {
+        if rendered.spans[i + 2] == mobile.render.SPAN_CODE && rendered.spans[i + 1] > rendered.spans[i] {
+            marks.push(rendered.spans[i])
+            marks.push(rendered.spans[i + 1])
+        }
+        i += 4
+    }
+    if marks.len() == 0 { return rendered.text.clone() }
+    marks.sort()
+    let out: str = ""
+    let (from, at): (u64, u64) = (0, 0)
+    let unit: i32 = 0
+    for mark in marks {
+        while at < rendered.text.len() && unit < mark {
+            let (c, width) = mobile.render.scalar(rendered.text, at)
+            unit += if c >= 0x10000 { 2 } else { 1 }
+            at += width
+        }
+        out.push(rendered.text[from..at])
+        out.push("`")
+        from = at
+    }
+    out.push(rendered.text[from..])
+    out
+}
+
+/// The ask a card leads with: a plan, else a question, else a permission, the oldest of its kind not answered here. A permission is the
+/// roster's own (`permissionAsk`), its always-label borrowed from a read of the same card.
+pub fn leading(agent: mobile.wire.AgentSummary, kept: Option<Kept>, answered: std.BTreeMap<str, Answered>) -> Option<mobile.bridge.BoardAsk> {
+    if agent.archived_at is .Some(_) { return .None }
+    let asks: Vec<Waiting> = match kept { .Some(kept) => kept.asks.clone(), .None => [] }
+    if agent.attention.plan && first_of(asks, .Plan, answered) is .Some(plan) { return .Some(plan) }
+    if agent.attention.question && first_of(asks, .Question, answered) is .Some(question) { return .Some(question) }
+    if !agent.attention.permission { return .None }
+    // A sandbox older than `permissionAsk`: the card read, if one was.
+    let .Some(permission) = agent.permission_ask else { return first_of(asks, .Permission, answered) }
+    if answered.contains(permission.request_id) { return .None }
+    let ask = mobile.bridge.BoardAsk { kind: .Permission, request_id: permission.request_id.clone(), title: permission.ask.clone(), options: [], inline: false, steps: [] }
+    if permission.program is .Some(program) && mobile.wire.text_in(program, "text") is .Some(text) { ask.program = .Some(text.to_owned()) }
+    for one in asks { if one.board is .Some(board) && board.request_id == permission.request_id { ask.always_label = board.always_label.clone() } }
+    .Some(ask)
+}
+
+priv fn first_of(asks: [Waiting], kind: mobile.bridge.CardRowKind, answered: std.BTreeMap<str, Answered>) -> Option<mobile.bridge.BoardAsk> {
+    for one in asks { if one.board is .Some(board) && board.kind == kind && !answered.contains(board.request_id) { return .Some(board.clone()) } }
+    .None
+}
+
+/// Who asked what was answered from this phone, while the roster may still show it.
+pub struct Answered {
+    pub sandbox: str
+    pub agent: str
+}
+
+/// Whether `agent` asks `request`, by the roster or by what was read of it.
+pub fn is_asked(agent: mobile.wire.AgentSummary, kept: Option<Kept>, request: str) -> bool {
+    if agent.permission_ask is .Some(permission) && permission.request_id == request { return true }
+    if kept is .Some(kept) { for one in kept.asks { if one.card.card.request_id == request { return true } } }
+    false
+}
+
+/// The card of a conversation this phone started, until the roster holds it.
+pub fn started_card(started: Started) -> mobile.bridge.BoardCard {
+    mobile.bridge.BoardCard {
+        id: started.agent.clone()
+        title: .Some(started.title.clone())
+        lane: .Active
+        status: "running"
+        working: true
+        unread: false
+        updated_at: started.at
+        family_calls: 0
+        failure_own: false
+        ring: mobile.bridge.Ring { segments: 1, filled: 0, active: 1, asking: false, seal: .Open }
+        started_at: .Some(started.at)
+        answered_at: started.at
+        calls: false
+        archived: false
+        can_archive: false
+        clearable: false
+        family_going: false
+        watching: false
+        reactions: []
+        started_here: .Some(started.at)
+    }
+}
+
+pub fn request_of(answer: mobile.bridge.CardAnswer) -> str {
+    match answer {
+        .Plan { request_id, .. } | .Question { request_id, .. } | .Permission { request_id, .. } | .Help { request_id, .. } | .Offer { request_id, .. } |
+            .Page { request_id, .. } => request_id.clone()
+    }
+}

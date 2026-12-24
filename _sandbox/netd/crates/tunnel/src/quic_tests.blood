@@ -1,0 +1,392 @@
+/// The hello, the probe and the bursts, between two endpoints that hand each other their packets, on a clock of the
+/// test's own.
+namespace tunnel.quic
+
+/// A netd's connection to an edge.
+priv linear struct Pair {
+    edge: quic.Endpoint
+    netd: quic.Endpoint
+    /// Each side's own name for the connection.
+    at_edge: quic.Conn
+    at_netd: quic.Conn
+    now: u64
+}
+
+@derive(Copy)
+priv enum Side { Edge, Netd }
+
+/// What happened on one side, and where.
+priv struct Said { side: Side, event: quic.Event }
+
+priv const EDGE_AT: std.sys.SocketAddr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 443 }
+priv const NETD_AT: std.sys.SocketAddr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 40000 }
+
+priv fn identity_file(name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("_shared/quic/tests/identity/$name") ?? "" }
+
+priv fn connected() -> Pair needs { quic.Native, awslc.tls.Native, std.sys.Fs } fails { quic.Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let edge = quic.Endpoint.new(quic.Limits {})?
+    errdefer quic.Endpoint.free(move edge)
+    let netd = quic.Endpoint.new(quic.Limits {})?
+    errdefer quic.Endpoint.free(move netd)
+    serve(mut edge)?
+    let at_netd = dial(mut netd)?
+    let p = Pair { edge: move edge, netd: move netd, at_edge: at_netd, at_netd, now: quic.SECOND }
+    let _ = p.until(10 * quic.SECOND, { mut p, side, event =>
+        if side is .Edge && event is .Connected { conn } {
+            p.at_edge = conn
+            .Some(true)
+        } else {
+            .None
+        }
+    })
+    move p
+}
+
+priv fn serve(mut edge: quic.Endpoint) needs { quic.Native, awslc.tls.Native, std.sys.Fs } fails { quic.Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let slot = awslc.tls.CertificateSlot.new()
+    defer awslc.tls.CertificateSlot.release(move slot)
+    slot.replace(identity_file("server.pem"), identity_file("server.key"))?
+    let shown = awslc.tls.Config.server(slot, awslc.tls.ServerOptions { alpn: [ALPN, "h3"] })?
+    defer awslc.tls.Config.release(move shown)
+    edge.serve(shown, transport())?
+}
+
+priv fn dial(mut netd: quic.Endpoint) -> quic.Conn needs { quic.Native, awslc.tls.Native, std.sys.Fs } fails { quic.Refusal, awslc.tls.Misconfigured } {
+    let roots: Vec<Vec<u8>> = [std.bytes.of_str(identity_file("root.pem"))]
+    let trusts = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: [ALPN], bundled_roots: false, extra_roots: move roots })?
+    defer awslc.tls.Config.release(move trusts)
+    netd.connect(trusts, transport(), "localhost", NETD_AT, EDGE_AT, quic.SECOND)?
+}
+
+priv fn pair_free(move p: Pair) needs { quic.Native } {
+    let Pair { edge, netd, .. } = move p
+    quic.Endpoint.free(move edge)
+    quic.Endpoint.free(move netd)
+}
+
+/// Hands each side the other's packets. Answers whether there were any.
+priv fn Pair.exchange(mut p: Pair) -> bool needs { quic.Native } {
+    let out = std.bytes.Bytes.zeroed(65536)
+    let any = false
+    while p.edge.transmit(mut out.slice_mut(0, 65536), p.now) is .Some(sent) {
+        any = true
+        p.netd.receive(out.view_range(0, sent.bytes), sent.segment, EDGE_AT, NETD_AT, 0, p.now)
+    }
+    while p.netd.transmit(mut out.slice_mut(0, 65536), p.now) is .Some(sent) {
+        any = true
+        p.edge.receive(out.view_range(0, sent.bytes), sent.segment, NETD_AT, EDGE_AT, 0, p.now)
+    }
+    any
+}
+
+/// Hands `app` each event until it answers something, or `span` of the test's time is over.
+priv fn Pair.until<T: ?Discard>(mut p: Pair, span: u64, app: (mut Pair, Side, quic.Event) -> Option<T> fails E) -> Option<T>
+needs { quic.Native } fails E {
+    let end = p.now + span
+    loop {
+        loop {
+            if p.edge.poll() is .Some(event) {
+                if app(mut p, .Edge, event)? is .Some(answer) { return .Some(move answer) }
+                continue
+            }
+            if p.netd.poll() is .Some(event) {
+                if app(mut p, .Netd, event)? is .Some(answer) { return .Some(move answer) }
+                continue
+            }
+            if !p.exchange() { break }
+        }
+        let due = end + 1
+        for timeout in [p.edge.next_timeout() ?? due, p.netd.next_timeout() ?? due] { if timeout < due { due = timeout } }
+        if due > end { return .None }
+        if due > p.now { p.now = due }
+        p.edge.expire(p.now)
+        p.netd.expire(p.now)
+    }
+}
+
+priv fn rog() -> tunnel.Identity { tunnel.Identity { instance: "c0ffee", host: "rog (linux, Ubuntu)" } }
+
+/// How a hello went: what the edge heard and concluded, and what netd was told.
+priv struct Outcome {
+    grant: str
+    identity: Option<tunnel.Identity>
+    answered: Option<Answered>
+    greeting: Option<Greeting>
+    /// The edge refused to read it, for this.
+    broken: str
+}
+
+/// What the edge says to a hello in a test.
+priv enum Plan { Says { hello: Hello, patience: u64 }, Elsewhere { holder: str } }
+
+/// Runs both sides of a hello. `netd` is empty when the test plays that side by hand.
+priv fn hear(mut p: Pair, plan: Plan, move introducers: Vec<Introducer>) -> Outcome needs { quic.Native } fails { Broken, quic.Refusal } {
+    let netd = move introducers
+    let edge: Vec<Introduction> = []
+    let outcome = Outcome { grant: "", identity: .None, answered: .None, greeting: .None, broken: "" }
+    let heard = false
+    let _ = p.until(30 * quic.SECOND, { mut p, side, event =>
+        let nothing: Option<bool> = .None
+        let .Stream { conn, stream, change } = event else { return nothing }
+        if side is .Netd {
+            if netd.len() == 1 && outcome.greeting is .None { outcome.greeting = netd[0].advance(mut p.netd)? }
+        } else {
+            if edge.len() == 0 { edge.push(Introduction.new(conn, stream)) }
+            if !heard {
+                heard = edge[0].listen(mut p.edge) catch {
+                    Broken { why } => {
+                        outcome.broken = move why
+                        return .Some(true)
+                    }
+                    _ => ?
+                }
+                if !heard { return nothing }
+                outcome.grant = edge[0].grant.clone()
+                outcome.identity = edge[0].identity.clone()
+                match plan {
+                    .Says { hello, patience } => edge[0].answer(mut p.edge, hello, p.now, patience)?
+                    .Elsewhere { holder } => edge[0].held_elsewhere(mut p.edge, holder)?
+                }
+            }
+            if outcome.answered is .None { outcome.answered = edge[0].advance(mut p.edge, change, p.now)? }
+        }
+        if outcome.answered is .Some(_) && outcome.greeting is .Some(_) { .Some(true) } else { nothing }
+    })?
+    if edge.len() == 1 && outcome.answered is .None && edge[0].deadline() is .Some(due) {
+        p.now = if p.now > due { p.now } else { due }
+        outcome.answered = edge[0].advance(mut p.edge, quic.Change {}, p.now)?
+    }
+    move outcome
+}
+
+test "a named netd is registered only once it acknowledged the answer" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let p = connected()?
+        defer pair_free(move p)
+        let introducer = Introducer.open(mut p.netd, p.at_netd, "ig1.grant", rog())?
+        let outcome = hear(mut p, .Says { hello: .Held, patience: 5 * quic.SECOND }, [move introducer])?
+        assert outcome.grant == "ig1.grant"
+        assert outcome.identity == .Some(rog())
+        assert outcome.answered == .Some(.Registered)
+        assert outcome.greeting == .Some(Greeting { hello: .Held, holder: "" })
+    }
+}
+
+test "a hybrid grant fits the hello and one past the cap is refused" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let p = connected()?
+        defer pair_free(move p)
+        // Longer than the 4 KB the hello was once capped at, and still a grant.
+        let hybrid = "ig2.${"a".repeat(6400)}"
+        let introducer = Introducer.open(mut p.netd, p.at_netd, hybrid, rog())?
+        let outcome = hear(mut p, .Says { hello: .Held, patience: quic.SECOND }, [move introducer])?
+        assert outcome.grant == hybrid
+        assert outcome.answered == .Some(.Registered)
+
+        let oversized = "ig2.${"a".repeat(MAX_GRANT)}"
+        let introducer = Introducer.open(mut p.netd, p.at_netd, oversized, rog())?
+        let outcome = hear(mut p, .Says { hello: .Held, patience: quic.SECOND }, [move introducer])?
+        assert outcome.broken == "a hello of 16388 bytes is no grant"
+    }
+}
+
+/// What a netd writes on its first stream, by hand.
+priv fn say(mut p: Pair, words: [u8], last: bool) -> u64 needs { quic.Native } fails { quic.Refusal } {
+    let stream = p.netd.open(p.at_netd, false)?
+    assert p.netd.write(p.at_netd, stream, words)? == words.len()
+    if last { p.netd.finish(p.at_netd, stream)? }
+    stream
+}
+
+test "an older netd's hello names no one and is registered without waiting" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let p = connected()?
+        defer pair_free(move p)
+        let stream = say(mut p, b"\x00\x09ig1.older", true)?
+        let outcome = hear(mut p, .Says { hello: .Held, patience: 60 * quic.SECOND }, [])?
+        assert outcome.grant == "ig1.older"
+        assert outcome.identity is .None
+        assert outcome.answered == .Some(.Registered)
+        let answer: [u8; 8] = [0; 8]
+        let got = p.netd.read(p.at_netd, stream, mut answer)?
+        assert got == quic.Read { bytes: 1, end: .Finished }
+        assert answer[0] == Hello.Held.byte()
+    }
+}
+
+test "a netd that gave up before acknowledging is not registered" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let p = connected()?
+        defer pair_free(move p)
+        let words: Vec<u8> = []
+        push_counted(mut words, std.bytes.of_str("ig1.grant"))
+        push_counted(mut words, std.bytes.of_str("{\"instance\":\"c0ffee\",\"host\":\"rog (linux, Ubuntu)\"}"))
+        let stream = say(mut p, words, false)?
+        let started = p.now
+        let outcome = hear(mut p, .Says { hello: .Held, patience: 300 * quic.MILLISECOND }, [])?
+        assert outcome.identity == .Some(rog())
+        assert outcome.answered == .Some(.GaveUp)
+        assert p.now - started >= 300 * quic.MILLISECOND
+        let answer: [u8; 8] = [0; 8]
+        assert p.netd.read(p.at_netd, stream, mut answer)?.bytes == 1
+        assert answer[0] == Hello.Held.byte()
+    }
+}
+
+test "a refusal for another copy names where it runs" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let p = connected()?
+        defer pair_free(move p)
+        let introducer = Introducer.open(mut p.netd, p.at_netd, "ig1.grant", rog())?
+        let outcome = hear(mut p, .Elsewhere { holder: "omen (windows)" }, [move introducer])?
+        assert outcome.greeting == .Some(Greeting { hello: .HeldElsewhere, holder: "omen (windows)" })
+        assert outcome.answered == .Some(.Told)
+    }
+}
+
+test "a refusal is told before the edge closes, and says which" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        for hello in [Hello.Refused, Hello.Gone] {
+            let p = connected()?
+            defer pair_free(move p)
+            let introducer = Introducer.open(mut p.netd, p.at_netd, "", rog())?
+            let outcome = hear(mut p, .Says { hello, patience: 0 }, [move introducer])?
+            assert outcome.grant == ""
+            assert outcome.greeting == .Some(Greeting { hello, holder: "" })
+            assert outcome.answered == .Some(.Told)
+        }
+    }
+}
+
+test "a hello that is not one is refused, however it is wrong" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let wrong: [(str, [u8], bool)] = [
+            ("the hello ended before it was whole", b"", true)
+            ("the hello ended before it was whole", b"\x00", true)
+            ("the hello ended before it was whole", b"\x00\x09ig1", true)
+            ("the hello ended before it was whole", b"\x00\x01g\x00", true)
+            ("a hello of 65535 bytes is no grant", b"\xff\xff", false)
+            ("a grant that is not text is no grant", b"\x00\x02\xff\xfe\x00\x00", false)
+            ("an identity of 1025 bytes is no identity", b"\x00\x01g\x04\x01", false)
+        ]
+        for (why, words, last) in wrong {
+            let p = connected()?
+            defer pair_free(move p)
+            let _ = say(mut p, words, last)?
+            assert hear(mut p, .Says { hello: .Held, patience: 0 }, [])?.broken == why
+        }
+        let p = connected()?
+        defer pair_free(move p)
+        let _ = say(mut p, b"\x00\x01g\x00\x02[]", false)?
+        assert hear(mut p, .Says { hello: .Held, patience: 0 }, [])?.broken.starts_with("the identity is none: ")
+    }
+}
+
+test "a probe is answered before HTTP, and an exchange keeps its first byte" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let p = connected()?
+        defer pair_free(move p)
+        let probe = Probe.open(mut p.edge, p.at_edge)?
+        let opened: Vec<Opened> = []
+        let arrivals: Vec<Arrival> = []
+        let head: Vec<u8> = []
+        let answered = p.until(10 * quic.SECOND, { mut p, side, event =>
+            let nothing: Option<bool> = .None
+            let .Stream { conn, stream, change } = event else { return nothing }
+            if side is .Edge { return if probe.advance(mut p.edge)? { .Some(true) } else { nothing } }
+            if change.gone { return nothing }
+            if opened.len() == 0 { opened.push(Opened.new(conn, stream)) }
+            if arrivals.len() == 0 && opened[0].advance(mut p.netd, p.now)? is .Some(what) { arrivals.push(what) }
+            nothing
+        })?
+        assert answered == .Some(true)
+        assert arrivals == [Arrival.Probed]
+
+        let asked = p.edge.open(p.at_edge, false)?
+        let _ = p.edge.write(p.at_edge, asked, b"GET / HTTP/1.1\r\n\r\n")?
+        p.edge.finish(p.at_edge, asked)?
+        let whole = p.until(10 * quic.SECOND, { mut p, side, event =>
+            let nothing: Option<bool> = .None
+            let .Stream { conn, stream, .. } = event else { return nothing }
+            if side is .Edge || stream != asked { return nothing }
+            let one = Opened.new(conn, stream)
+            let .Some(.Exchange { first }) = one.advance(mut p.netd, p.now)? else { return nothing }
+            head.push(first)
+            let rest: [u8; 64] = [0; 64]
+            let got = p.netd.read(conn, stream, mut rest)?
+            head.append_copy(rest[..got.bytes].to_vec())
+            .Some(got.end == quic.End.Finished)
+        })?
+        assert whole == .Some(true)
+        assert std.bytes.to_str(head)? == "GET / HTTP/1.1\r\n\r\n"
+    }
+}
+
+test "a probe that never ends is answered after a second, and an empty stream is nothing" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let p = connected()?
+        defer pair_free(move p)
+        let half = p.edge.open(p.at_edge, false)?
+        let _ = p.edge.write(p.at_edge, half, b"\x00int")?
+        let empty = p.edge.open(p.at_edge, false)?
+        p.edge.finish(p.at_edge, empty)?
+        let one = Opened.new(p.at_netd, half)
+        let other = Opened.new(p.at_netd, empty)
+        let found: Option<Arrival> = .None
+        let _ = p.until(10 * quic.MILLISECOND, { mut p, side, event =>
+            let nothing: Option<bool> = .None
+            let .Stream { stream, .. } = event else { return nothing }
+            if side is .Edge { return nothing }
+            if stream == half {
+                assert one.advance(mut p.netd, p.now)? is .None
+            } else if found is .None {
+                found = other.advance(mut p.netd, p.now)?
+            }
+            nothing
+        })?
+        assert found == .Some(.Empty)
+        let due = one.deadline() ?? 0
+        assert due > p.now
+        p.now = due
+        assert one.advance(mut p.netd, p.now)? == .Some(.Probed)
+    }
+}
+
+test "a burst past the mark yields until the stream pauses" {
+    let burst = Burst.new()
+    let chunk: u64 = 65536
+    for sent in 0..YIELD_AFTER / chunk { assert burst.sent(chunk, sent * quic.MILLISECOND) is .None }
+    assert burst.sent(1, 100 * quic.MILLISECOND) == .Some(true)
+    assert burst.sent(chunk, 200 * quic.MILLISECOND) is .None
+    assert burst.sent(1, 200 * quic.MILLISECOND + PAUSE) == .Some(false)
+    assert !burst.yielded
+}
+
+test "small exchanges never yield however many there are" {
+    let burst = Burst.new()
+    for sent in 0..1000 { assert burst.sent(16384, sent * PAUSE) is .None }
+}
+
+/// What the TypeScript side reads of the wire this module defines. The rest of the manifest is held by the package's own.
+@derive(std.Json)
+priv struct Locked { close: LockedClose, quic: LockedQuic }
+
+@derive(std.Json, Copy)
+priv struct LockedClose { refused: u64, away: u64 }
+
+@derive(std.Json)
+priv struct LockedQuic { alpn: str, hello: LockedHello, probe: str, yieldAfterBytes: u64 }
+
+@derive(std.Json, Copy)
+priv struct LockedHello { held: u8, refused: u8, gone: u8, heldElsewhere: u8, acknowledged: u8 }
+
+test "the wire is the one the contract locks, over QUIC too" {
+    provide { std.sys.Host } {
+        let locked: Locked = std.json.decode<Locked>(std.sys.Fs.read_text("_shared/sandbox-contract/src/netd/generated/tunnel.json")?)?
+        assert locked.close.refused == REFUSED && locked.close.away == AWAY
+        assert locked.quic.alpn == ALPN && locked.quic.probe == PROBE && locked.quic.yieldAfterBytes == YIELD_AFTER
+        let hello = locked.quic.hello
+        assert hello.held == Hello.Held.byte() && hello.refused == Hello.Refused.byte() && hello.gone == Hello.Gone.byte()
+        assert hello.heldElsewhere == Hello.HeldElsewhere.byte() && hello.acknowledged == ACKNOWLEDGED
+    }
+}

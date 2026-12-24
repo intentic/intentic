@@ -1,0 +1,131 @@
+/// The containers that read and write a sandbox's volumes for a move, each run from the image the sandbox runs: it has
+/// GNU tar and find.
+namespace ic.sandbox.device_move
+
+/// The start of a helper's run line. `name` is what a helper that outlives its docker is removed by.
+priv fn helper_run(name: str, docker_data: bool, fed: bool) -> Vec<str> {
+    let args: Vec<str> = ["run", "--rm"]
+    if fed { args.push("-i") }
+    args.append_move(["--name", "$name", "--network", "none", "--log-driver", "none"])
+    if docker_data { args.push("--privileged") }
+    args
+}
+
+priv fn helper_args(move args: Vec<str>, mount: str, program: str, image: str, more: [str]) -> Vec<str> {
+    args.append_move(["-v", "$mount", "--entrypoint", "$program", "$image"])
+    args.append_cloned(more.to_vec())
+    args
+}
+
+/// Reads a whole volume as a tar onto its output.
+fn tar_out_args(name: str, volume: str, docker_data: bool, image: str) -> Vec<str> {
+    helper_args(helper_run(name, docker_data, false), "$volume:/from:ro", "tar", image, ic.engine.moves.TAR_OUT)
+}
+
+/// Writes the tar on its input into a volume.
+fn tar_in_args(name: str, volume: str, docker_data: bool, image: str) -> Vec<str> {
+    helper_args(helper_run(name, docker_data, true), "$volume:/to", "tar", image, ic.engine.moves.TAR_IN)
+}
+
+/// Keeps the list on its input whole before tar starts. Fed while tar already writes, docker's two streams would each
+/// wait for the other to be read.
+const LIST_FIRST: str = "cat > /tmp/l || exit 71; exec tar \"$$@\""
+
+/// Reads exactly the paths on its input, each ended by a NUL, out of a volume as one tar.
+fn look_tar_args(name: str, volume: str, docker_data: bool, image: str, live: bool) -> Vec<str> {
+    let more: Vec<str> = ["-c", LIST_FIRST, "tar"]
+    more.append_move(tar_list_flags(live))
+    helper_args(helper_run(name, docker_data, true), "$volume:/from:ro", "sh", image, more)
+}
+
+/// Every attribute that the cold move keeps ([[ic.engine.moves.TAR_OUT]]). `live` is for a sandbox that runs: a path
+/// that is gone since its look is skipped, and a file written while it is read is no failure, since the next look sends
+/// it again.
+fn tar_list_flags(live: bool) -> Vec<str> {
+    let flags: Vec<str> = [
+        "-C", "/from", "--numeric-owner", "--xattrs", "--xattrs-include=*", "--acls", "--sparse", "--null",
+        "--no-recursion", "-T", "/tmp/l",
+    ]
+    if live {
+        flags.append_move([
+            "--ignore-failed-read", "--warning=no-file-changed", "--warning=no-file-removed", "--warning=no-file-shrank",
+            "--warning=no-failed-read",
+        ])
+    }
+    flags.append_move(["-cf", "-"])
+    flags
+}
+
+/// Looks at a volume ([[delta.SCRIPT]]).
+fn look_args(name: str, volume: str, docker_data: bool, image: str) -> Vec<str> {
+    helper_args(helper_run(name, docker_data, false), "$volume:/v:ro", "sh", image, ["-c", delta.SCRIPT])
+}
+
+/// Removes the paths on its input, each ended by a NUL, from a volume.
+fn remove_args(name: str, volume: str, docker_data: bool, image: str) -> Vec<str> {
+    let args = helper_run(name, docker_data, true)
+    args.append_move(["-w", "/to"])
+    helper_args(args, "$volume:/to", "xargs", image, ["-0", "-r", "rm", "-rf", "--"])
+}
+
+/// Why a look counts for nothing. Under stop it has to have read every entry. One while the sandbox runs lists what it
+/// could, an entry gone in the middle of the walk among the rest: the next look settles it, and the last one is strict.
+fn look_failure(code: Option<i32>, strict: bool, said: str, volume: str) -> Option<ic.Fail> {
+    if code == .Some(0) || (!strict && code is .Some(other) && other != delta.SORT_FAILED) { return .None }
+    .Some(ic.Fail { said: "could not list the files of $volume: ${ic.engine.moves.last_words(said)}" })
+}
+
+/// How long one look at one volume may take before it is taken for stuck.
+const LOOK_LIMIT: std.time.Duration = std.time.seconds(60 * 60)
+/// How long the removals of one round may.
+const REMOVE_LIMIT: std.time.Duration = std.time.seconds(30 * 60)
+
+/// Looks at a volume and keeps its index at `out`.
+fn look(slug: str, volume: PlanVolume, image: str, out: str, strict: bool)
+    needs { ic.docker.Cli, std.sys.Clock } fails { ic.Fail }
+{
+    let name = free_helper(slug, "look")
+    let cmd = helper_command(look_args(name, volume.name, volume.docker_data, image))
+    let ran = try kept_output(cmd, out, LOOK_LIMIT)
+    helper_gone(name)
+    let ran = ran?
+    if look_failure(ran.code, strict, ran.said, volume.name) is .Some(stop) { fail stop.clone() }
+}
+
+/// Removes the paths of `list` from a volume.
+fn remove_paths(slug: str, volume: PlanVolume, image: str, move list: Vec<u8>) needs { ic.docker.Cli } fails { ic.Fail } {
+    let name = free_helper(slug, "remove")
+    let cmd = helper_command(remove_args(name, volume.name, volume.docker_data, image)).with_input(move list)
+    let ran = try ic.docker.bounded_run(cmd, REMOVE_LIMIT)
+    helper_gone(name)
+    let ran = ran?
+    if ran.success() { return }
+    let why = if ran.timed_out { "docker did not answer in time" } else { ic.engine.moves.last_words(ran.stderr) }
+    fail ic.Fail { said: "could not remove what ${volume.name} no longer holds: $why" }
+}
+
+/// The name of a helper of this sandbox's move, with whatever a run that was cut off left by that name gone.
+fn free_helper(slug: str, end: str) -> str needs { ic.docker.Cli } {
+    let name = ic.engine.moves.helper_name(slug, end)
+    helper_gone(name)
+    name
+}
+
+/// Removes the helpers that a run of this sandbox's move left when it died, one of which may still hold a volume.
+fn free_helpers(slug: str) needs { ic.docker.Cli } {
+    let on = ic.docker.Route.target()
+    let gone: Vec<str> = ["rm", "-f"]
+    for end in ["look", "read", "remove", "write", "space"] { gone.push(ic.engine.moves.helper_name(slug, end)) }
+    let _ = ic.engine.moves.removed_on(on, gone)
+    let _ = ic.engine.moves.removed_on(on, ["volume", "rm", "-f", "${ic.engine.moves.helper_name(slug, "space")}"])
+}
+
+/// Docker's own program ends with this run, and the container it started does not.
+fn helper_gone(name: str) needs { ic.docker.Cli } {
+    let _ = ic.engine.moves.removed_on(ic.docker.Route.target(), ["rm", "-f", "$name"])
+}
+
+/// The docker that carries bytes of a volume or an image, on the engine this run is on.
+fn helper_command(args: [str]) -> bounded.Cmd needs { ic.docker.Cli } {
+    ic.engine.moves.archive_command(ic.docker.Route.target(), args)
+}

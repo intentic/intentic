@@ -1,0 +1,246 @@
+/// What remoted tells the machine agent: one JSON object per line, the whole picture every time any of it changes (and
+/// once at the start), on stdout and on the control connection of the agent that adopted it. The agent waits on an
+/// uplink's `up` to answer the sandbox's start, shows the person at the computer who is connected, who is listening
+/// (`Listening`) and who is watching (`Watching`), and restarts remoted when it exits. Logs go to stderr, never here.
+namespace remoted.status
+
+/// Changes landing together (an uplink coming up as three viewers rejoin) are said as one line.
+pub const SETTLE: u64 = 50_000_000
+
+/// Where one uplink stands.
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum UplinkState {
+    /// Dialling, or waiting to dial again.
+    Connecting
+    Up
+    /// Dropped; dialling again after a backoff.
+    Down
+    /// The sandbox closed it for good (its switches went off there): dialled again only once the agent starts it again.
+    Withdrawn
+    /// The sandbox does not know its token (401) or its device (403); tried again on a long backoff.
+    Refused
+}
+
+@derive(jsonx.Json, Eq, Show)
+pub struct UplinkStatus {
+    pub id: str
+    pub state: UplinkState
+    /// The configuration's `generation` this state is of: the agent waits for `up` at the generation it wrote.
+    pub generation: u64
+    pub since: u64
+    @jsonx.Json(omit: true)
+    pub error: Option<str> = Option.None
+}
+
+/// What a connected person does, the most a viewer's access lets it.
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum PersonKind { Terminal, View, Control }
+
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Person {
+    pub uplink: str
+    pub kind: PersonKind
+    pub session: str
+    pub read_only: bool
+    pub since: u64
+}
+
+/// One capture of this computer's sound running: the source, in the computer's words, since when, and every stream
+/// reading it, by uplink.
+@derive(jsonx.Json, Eq, Show)
+pub struct Listening {
+    /// `output`, `mic` or `app:<pid>`.
+    pub source: str
+    pub label: str
+    pub since: u64
+    pub readers: Vec<Reader>
+}
+
+/// One camera being captured: its id, its name in the computer's words, since when, and every stream or snapshot reading
+/// it, by uplink.
+@derive(jsonx.Json, Eq, Show)
+pub struct Watching {
+    /// remoted's id for the camera (`asus-fhd-webcam-3f2a1c`).
+    pub camera: str
+    pub label: str
+    pub since: u64
+    pub readers: Vec<Reader>
+}
+
+/// One stream of a capture: which sandbox reads it, since when.
+@derive(jsonx.Json, Eq, Show)
+pub struct Reader {
+    pub uplink: str
+    pub since: u64
+}
+
+/// The line, with its keys in the order the agent has always had them. `M` is what a monitor is (`remoted.media`).
+@derive(jsonx.Json)
+priv struct Line<M> {
+    @jsonx.Json(rename: "type")
+    kind: str
+    version: str
+    pid: u32
+    uplinks: Vec<UplinkStatus>
+    people: Vec<Person>
+    terminals: u64
+    environments: Vec<str>
+    monitors: Vec<M>
+    paused: bool
+    listening: Vec<Listening>
+    watching: Vec<Watching>
+}
+
+/// The status as it stands. It belongs to one event loop: a change leaves `changed` higher than it was, and whoever
+/// writes lines keeps a `Lines` beside it.
+pub struct Status {
+    /// Which release this is (`remoted.version`).
+    pub version: str
+    pub pid: u32
+    /// In the order the line has them: uplinks, captures and cameras by their names, people as they came.
+    uplinks: std.BTreeMap<str, UplinkStatus> = std.BTreeMap.new<str, UplinkStatus>()
+    people: std.BTreeMap<u64, Person> = std.BTreeMap.new<u64, Person>()
+    listening: std.BTreeMap<str, Listening> = std.BTreeMap.new<str, Listening>()
+    watching: std.BTreeMap<str, Watching> = std.BTreeMap.new<str, Watching>()
+    terminals: u64 = 0
+    environments: Vec<str> = []
+    paused: bool = false
+    /// How many changes there were.
+    pub changed: u64 = 0
+}
+
+/// `now` is milliseconds since 1970.
+pub fn Status.set_uplink(mut s: Status, id: str, state: UplinkState, generation: u64, error: Option<str>, now: u64) {
+    let since: u64 = now
+    if s.uplinks.get_view(id) is .Some(held) {
+        if held.state == state {
+            if held.generation == generation && held.error == error { return }
+            since = held.since
+        }
+    }
+    s.uplinks.insert(id.clone(), UplinkStatus { id: id.clone(), state, generation, since, error: error.clone() })
+    s.changed += 1
+}
+
+pub fn Status.forget_uplink(mut s: Status, id: str) { if s.uplinks.remove(id) is .Some(_) { s.changed += 1 } }
+
+pub fn Status.uplink_state(s: Status, id: str) -> Option<UplinkState> { .Some(s.uplinks.get_view(id)?.state) }
+
+pub fn Status.person_joined(mut s: Status, viewer: u64, move person: Person) {
+    s.people.insert(viewer, move person)
+    s.changed += 1
+}
+
+pub fn Status.person_left(mut s: Status, viewer: u64) { if s.people.remove(viewer) is .Some(_) { s.changed += 1 } }
+
+pub fn Status.people(s: Status) -> Vec<Person> { values_of(s.people) }
+
+/// Something the line says that is not kept here has changed.
+pub fn Status.touch(mut s: Status) { s.changed += 1 }
+
+/// The open sockets a change ends.
+pub fn Status.sockets_of(s: Status, whose: remoted.access.Whose, read_write_only: bool = false) -> Vec<u64> {
+    let found: Vec<u64> = []
+    s.people.for_each { viewer, person =>
+        if whose.is(person) && !(read_write_only && person.read_only) { found.push(viewer) }
+    }
+    found
+}
+
+pub fn Status.viewers(s: Status) -> u64 { s.people.len() }
+
+/// Every uplink as it stands, by name.
+pub fn Status.uplinks(s: Status) -> Vec<UplinkStatus> { values_of(s.uplinks) }
+
+
+pub fn Status.set_terminals(mut s: Status, count: u64) {
+    if s.terminals == count { return }
+    s.terminals = count
+    s.changed += 1
+}
+
+pub fn Status.set_environments(mut s: Status, environments: [str]) {
+    if s.environments == environments { return }
+    s.environments = environments.to_vec()
+    s.changed += 1
+}
+
+pub fn Status.set_paused(mut s: Status, paused: bool) {
+    if s.paused == paused { return }
+    s.paused = paused
+    s.changed += 1
+}
+
+/// A capture as it runs now, by its key, or gone with None.
+pub fn Status.set_listening(mut s: Status, key: str, move now: Option<Listening>) {
+    if put(mut s.listening, key, move now) { s.changed += 1 }
+}
+
+/// A camera's capture as it runs now, by its id, or gone with None.
+pub fn Status.set_watching(mut s: Status, key: str, move now: Option<Watching>) {
+    if put(mut s.watching, key, move now) { s.changed += 1 }
+}
+
+priv fn put<T: Eq>(mut held: std.BTreeMap<str, T>, key: str, move now: Option<T>) -> bool {
+    let .Some(value) = move now else { return held.remove(key) is .Some(_) }
+    if held.get_view(key) is .Some(before) && before == value { return false }
+    held.insert(key.clone(), move value)
+    true
+}
+
+priv fn values_of<K, V: Clone>(held: std.BTreeMap<K, V>) -> Vec<V> {
+    let values: Vec<V> = []
+    held.for_each { _, value => values.push(value.clone()) }
+    values
+}
+
+/// Whether anything is open: a terminal, someone on a screen or a terminal, or a sandbox listening or watching.
+pub fn Status.busy(s: Status) -> bool {
+    s.terminals > 0 || s.people.len() > 0 || s.listening.len() > 0 || s.watching.len() > 0
+}
+
+/// The status as one line of JSON, without its line break. `monitors` are the screens this computer has now.
+pub fn Status.line<M: jsonx.Json + Clone>(s: Status, monitors: [M]) -> str {
+    jsonx.encode(Line<M> {
+        kind: "status",
+        version: s.version.clone(),
+        pid: s.pid,
+        uplinks: values_of(s.uplinks),
+        people: values_of(s.people),
+        terminals: s.terminals,
+        environments: s.environments.clone(),
+        monitors: monitors.to_vec(),
+        paused: s.paused,
+        listening: values_of(s.listening),
+        watching: values_of(s.watching),
+    })
+}
+
+/// When one reader of the status is due its next line: at once at the start, then one after every change once what comes
+/// with it has settled.
+@derive(Copy)
+pub struct Lines {
+    /// The status' `changed` as the last line had it.
+    said: Option<u64> = Option.None
+    /// While a change settles.
+    settles: Option<u64> = Option.None
+}
+
+/// Whether a line is to be written now, which the caller then does. It asks again after every change to the status, and
+/// when `due` has come.
+pub fn Lines.is_due(mut l: Lines, status: Status, now: u64) -> bool {
+    if l.said is .Some(said) {
+        if said == status.changed { return false }
+        let settles: u64 = l.settles ?? now + SETTLE
+        l.settles = .Some(settles)
+        if now < settles { return false }
+    }
+    l.said = .Some(status.changed)
+    l.settles = .None
+    true
+}
+
+pub fn Lines.due(l: Lines) -> Option<u64> { l.settles }

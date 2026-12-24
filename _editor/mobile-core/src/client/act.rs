@@ -1,23 +1,20 @@
-//! Acting in a conversation: sending through an outbox kept in the store, steering a running turn, stopping it,
-//! answering its card. A message carries its own id, and the daemon answers a second send of an id it already took
-//! with what became of the first, so the outbox resends blindly after an outage.
+//! Acting on agents: what a message and a card's answer are to the daemon, steering a running turn, stopping it, and what
+//! a board card's menu does. Sending is outbox.rs's.
 
 use super::Client;
-use super::conversations::row_change;
+use super::daemon::Way;
 use crate::bridge::{
-    AgentHit, AgentMode, CardAnswer, Event, OfferKind, Outcome, PermissionDecision, SendOptions,
+    AgentHit, AgentMode, CardAnswer, OfferKind, Outcome, PermissionDecision, SendOptions,
 };
-use crate::conversation::Conversation;
-use crate::net::{Auth, HttpError};
+use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::Endpoint;
 use crate::wire::act::{
     ARCHIVE, ARCHIVED, AUTO_APPROVE, AgentAutoApprove, AgentIds, AgentReact, AgentRename,
     AgentSearchResult, AgentStopFamily, AgentStopWatching, AgentsArchived, AgentsMoved,
-    AutoApproved, ChatRoute, Decision, FamilyStopped, FreshKind, FreshOf, FromBranch,
-    MessageReceipt, ModelPick, Placement, REACT, RENAME, ROUTE_CHAT, Reply, RouteChat, SEARCH,
-    SEND, STEER, STOP, STOP_FAMILY, STOP_WATCHING, SendMessage, Steer, StopAnswer, StopResult,
-    StopTurn, UNARCHIVE, search_query,
+    AutoApproved, Decision, FamilyStopped, FreshKind, FreshOf, FromBranch, MessageReceipt,
+    ModelPick, Placement, REACT, RENAME, Reply, SEARCH, STEER, STOP, STOP_FAMILY, STOP_WATCHING,
+    SendMessage, Steer, StopAnswer, StopResult, StopTurn, UNARCHIVE, search_query,
 };
 use crate::wire::agents::{AgentSummary, AgentsList};
 use crate::wire::lenient::True;
@@ -28,229 +25,75 @@ use serde::{Deserialize, Serialize};
 /// A message kept until the daemon takes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Outgoing {
-    agent: String,
-    message_id: String,
-    text: String,
-    attachments: Vec<String>,
+    pub(super) agent: String,
+    pub(super) message_id: String,
+    pub(super) text: String,
+    pub(super) attachments: Vec<String>,
     /// A fork's first send (area 4): kept with it, so a resend still says where it was cut from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    fork_of: Option<crate::wire::act::ForkOf>,
+    pub(super) fork_of: Option<crate::wire::act::ForkOf>,
     /// The composer's choices; absent in what an older app kept.
     #[serde(default)]
-    options: SendOptions,
+    pub(super) options: SendOptions,
 }
 
-/// How long a send waits for Auto's reading before going out on the picks it already had: longer than the daemon's own
-/// deadline, so a slow reading is given up by the side that can say why (the web's `SEND_WAIT_MS`).
-const ROUTE_WAIT: std::time::Duration = std::time::Duration::from_secs(7);
-
-fn outbox_key(sandbox: &str) -> String {
-    format!("outbox:{sandbox}")
+impl Outgoing {
+    /// Its row, until the daemon's copy comes.
+    pub(super) fn row(&self) -> TranscriptRow {
+        serde_json::from_value(serde_json::json!({
+            "role": "user",
+            "text": self.text,
+            "messageId": self.message_id,
+            "attachments": self.attachments,
+        }))
+        .expect("a message is a row")
+    }
 }
 
 /// A random (version 4) UUID, the id shape the web client gives conversations and messages.
-pub(crate) fn uuid() -> String {
+pub(crate) fn uuid() -> Result<String, SessionError> {
+    uuid_of(|bytes| SystemRandom::new().fill(bytes).is_ok())
+}
+
+/// The id `random` fills. With no randomness there is none: two messages under one id are one to the daemon, and the
+/// second would be lost.
+fn uuid_of(random: impl FnOnce(&mut [u8]) -> bool) -> Result<String, SessionError> {
     let mut bytes = [0u8; 16];
-    // A phone with no randomness has bigger problems; all zeros still makes a valid id.
-    let _ = SystemRandom::new().fill(&mut bytes);
+    if !random(&mut bytes) {
+        return Err(SessionError::Http(HttpError::Network(
+            "the system has no randomness to give".into(),
+        )));
+    }
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!(
+    Ok(format!(
         "{}-{}-{}-{}-{}",
         &hex[0..8],
         &hex[8..12],
         &hex[12..16],
         &hex[16..20],
         &hex[20..32]
-    )
+    ))
 }
 
 impl Client {
     pub(super) async fn open_sandbox(&self) -> Result<String, SessionError> {
-        self.state
-            .lock()
+        self.state()
             .await
             .open
             .clone()
             .ok_or(SessionError::NoAddress)
     }
 
+    /// Posts to a route of the open `sandbox`'s daemon.
     pub(super) async fn call<O: serde::de::DeserializeOwned>(
         &self,
         sandbox: &str,
         path: &str,
         body: &impl Serialize,
     ) -> Result<O, SessionError> {
-        let (base, token) = self.daemon(sandbox).await.ok_or(SessionError::NoAddress)?;
-        let answer = self
-            .http
-            .json::<O>(
-                reqwest::Method::POST,
-                &format!("{base}{path}"),
-                Auth::Bearer(&token),
-                &[],
-                Some(body),
-            )
-            .await?;
-        Ok(answer.value)
-    }
-
-    fn say_rows(&self, agent: &str, held: &Conversation, change: crate::conversation::Change) {
-        self.emit(Event::Rows {
-            agent: agent.to_owned(),
-            count: held.len() as u32,
-            change: row_change(change),
-            live: held.live(),
-            more: held.more(),
-        });
-    }
-
-    pub(super) async fn send(
-        &'static self,
-        agent: Option<String>,
-        text: String,
-        attachments: Vec<String>,
-        mut options: SendOptions,
-        fork_of: Option<crate::bridge::ForkOf>,
-    ) -> Result<Outcome, SessionError> {
-        let sandbox = self.open_sandbox().await?;
-        let starts = agent.is_none();
-        // The first message to one's own assistant opens the conversation, which the daemon allows only in a copy of its
-        // own; the ones after it say the same and it is ignored.
-        if agent.is_some() && agent == self.assistant(&sandbox) {
-            options.isolated = Some(true);
-        }
-        let outgoing = Outgoing {
-            agent: agent.unwrap_or_else(|| self.new_conversation(&sandbox)),
-            message_id: uuid(),
-            text,
-            attachments,
-            fork_of: fork_of.map(super::chrome::fork_of),
-            options,
-        };
-        // Kept before it is tried, so neither an outage nor the app being killed loses it.
-        self.stored(|store| {
-            let mut outbox: Vec<Outgoing> =
-                store.get_json(&outbox_key(&sandbox))?.unwrap_or_default();
-            outbox.push(outgoing.clone());
-            store.put_json(&outbox_key(&sandbox), &outbox)
-        });
-        // A new conversation's card stands on the board at once (redesign area 2, asks.rs).
-        if starts {
-            self.starting(&sandbox, &outgoing.agent, &outgoing.text);
-        }
-        if let Some(rows) = self.conversation(&outgoing.agent)
-            && let Ok(mut held) = rows.lock()
-        {
-            let row: TranscriptRow = serde_json::from_value(serde_json::json!({
-                "role": "user",
-                "text": outgoing.text,
-                "messageId": outgoing.message_id,
-                "attachments": outgoing.attachments,
-            }))
-            .map_err(|error| SessionError::Http(HttpError::Decode(error.to_string())))?;
-            let change = held.sent(row);
-            self.say_rows(&outgoing.agent, &held, change);
-        }
-        let agent = outgoing.agent.clone();
-        match self.deliver(&sandbox, &outgoing).await {
-            Ok(()) => Ok(Outcome::Sent {
-                agent,
-                queued: false,
-            }),
-            // The sandbox is unreachable or has no session yet: the link sends it when it is live again.
-            Err(
-                SessionError::Http(HttpError::Network(_) | HttpError::Idle)
-                | SessionError::NoAddress,
-            ) => Ok(Outcome::Sent {
-                agent,
-                queued: true,
-            }),
-            Err(error) => {
-                self.unqueue(&sandbox, &outgoing.message_id);
-                if starts {
-                    self.not_started(&sandbox, &outgoing.agent);
-                }
-                Err(error)
-            }
-        }
-    }
-
-    async fn deliver(&self, sandbox: &str, outgoing: &Outgoing) -> Result<(), SessionError> {
-        let pick = if outgoing.options.auto {
-            self.route(sandbox, outgoing).await
-        } else {
-            None
-        };
-        let message = message_for(outgoing, pick);
-        let receipt: MessageReceipt = self.call(sandbox, SEND.path, &message).await?;
-        self.unqueue(sandbox, &outgoing.message_id);
-        if let Some(run) = receipt.run {
-            self.run_started(&outgoing.agent, run);
-        }
-        Ok(())
-    }
-
-    /// Auto's reading of a new conversation's first message: the model it should run on, or none when the reading
-    /// named none, failed or took too long, and the picks the message carries stand.
-    async fn route(&self, sandbox: &str, outgoing: &Outgoing) -> Option<ModelPick> {
-        let ask = RouteChat {
-            prompt: outgoing.text.clone(),
-            paths: outgoing
-                .attachments
-                .iter()
-                .chain(&outgoing.options.mentions)
-                .cloned()
-                .collect(),
-            model: true,
-            plan_mode: (outgoing.options.mode == Some(AgentMode::Plan)).then_some(true),
-        };
-        let reading = tokio::time::timeout(
-            ROUTE_WAIT,
-            self.call::<ChatRoute>(sandbox, ROUTE_CHAT.path, &ask),
-        )
-        .await;
-        match reading {
-            Ok(Ok(route)) => route.model.and_then(|model| model.pick),
-            Ok(Err(error)) => {
-                log::info!("auto could not read the message: {error}");
-                None
-            }
-            Err(_) => None,
-        }
-    }
-
-    fn unqueue(&self, sandbox: &str, message_id: &str) {
-        self.stored(|store| {
-            let mut outbox: Vec<Outgoing> =
-                store.get_json(&outbox_key(sandbox))?.unwrap_or_default();
-            outbox.retain(|outgoing| outgoing.message_id != message_id);
-            store.put_json(&outbox_key(sandbox), &outbox)
-        });
-    }
-
-    /// Sends what the outbox kept for `sandbox`, oldest first, stopping at the first that still cannot go.
-    pub(super) async fn flush_outbox(&self, sandbox: &str) {
-        let outbox: Vec<Outgoing> = self
-            .stored(|store| store.get_json(&outbox_key(sandbox)))
-            .unwrap_or_default();
-        for outgoing in outbox {
-            match self.deliver(sandbox, &outgoing).await {
-                Ok(()) => {}
-                Err(SessionError::Http(HttpError::Status { status, .. }))
-                    if (400..500).contains(&status) =>
-                {
-                    // Refused for good (a 4xx), not lost to an outage: holding it would block the rest forever.
-                    log::warn!("the outbox dropped a message the sandbox refused ({status})");
-                    self.unqueue(sandbox, &outgoing.message_id);
-                }
-                Err(error) => {
-                    log::info!("the outbox waits: {error}");
-                    return;
-                }
-            }
-        }
+        self.post(sandbox, Way::Held, path, body).await
     }
 
     pub(super) async fn steer(
@@ -264,7 +107,7 @@ impl Client {
         let steer = Steer {
             conversation_id: agent.clone(),
             text: text.clone(),
-            message_id: Some(uuid()),
+            message_id: Some(uuid()?),
             attachments: (!attachments.is_empty()).then(|| attachments.clone()),
             mentions: (!mentions.is_empty()).then(|| mentions.clone()),
         };
@@ -310,7 +153,7 @@ impl Client {
 
 /// The daemon's message for what the outbox kept, with Auto's `pick` (when it made one) in place of the model picks.
 /// Pure. The choices read only from a conversation's first message ride every send: the daemon ignores them after it.
-fn message_for(outgoing: &Outgoing, pick: Option<ModelPick>) -> SendMessage {
+pub(super) fn message_for(outgoing: &Outgoing, pick: Option<ModelPick>) -> SendMessage {
     let options = &outgoing.options;
     let some = |list: &Vec<String>| (!list.is_empty()).then(|| list.clone());
     let starts_elsewhere = options.from_branch.is_some() || options.from_copy.is_some();
@@ -400,18 +243,7 @@ impl Client {
         sandbox: &str,
         path_and_query: &str,
     ) -> Result<O, SessionError> {
-        let (base, token) = self.daemon(sandbox).await.ok_or(SessionError::NoAddress)?;
-        let answer = self
-            .http
-            .json::<O>(
-                reqwest::Method::GET,
-                &format!("{base}{path_and_query}"),
-                Auth::Bearer(&token),
-                &[],
-                None::<&()>,
-            )
-            .await?;
-        Ok(answer.value)
+        self.get(sandbox, Way::Held, path_and_query).await
     }
 
     /// The cards a write answered with, put on the kept board in place of what they were.
@@ -751,11 +583,15 @@ mod tests {
 
     #[test]
     fn mints_version_4_uuids() {
-        let id = uuid();
+        let id = uuid().unwrap();
         assert_eq!(id.len(), 36);
         assert_eq!(&id[14..15], "4");
         assert!(matches!(&id[19..20], "8" | "9" | "a" | "b"));
-        assert_ne!(id, uuid());
+        assert_ne!(id, uuid().unwrap());
+        assert!(
+            uuid_of(|_| false).is_err(),
+            "no randomness, no id: all zeros would be every message's"
+        );
     }
 
     fn outgoing(options: SendOptions) -> Outgoing {

@@ -159,7 +159,7 @@ impl Client {
     /// The terms of payment card `request` in `sandbox`: from an open conversation's rows, else as its daemon was last
     /// read. Every way the app answers one reads it first (the conversation, its dock, the board's answer sheet).
     async fn terms(&self, sandbox: &str, request: &str) -> Option<Terms> {
-        if self.state.lock().await.open.as_deref() == Some(sandbox) {
+        if self.state().await.open.as_deref() == Some(sandbox) {
             let open: Vec<_> = self
                 .conversations
                 .lock()

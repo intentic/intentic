@@ -326,7 +326,7 @@ const assertOriginalKey = (harness: Harness, expected: string, received: RunResu
     }
 };
 
-// `ic engine daemon` changes what the engine runs and takes its sandboxes along (_hosts/ic/src/engine/carry.rs): the same
+// `ic engine daemon` changes what the engine runs and takes its sandboxes along (_hosts/ic/src/engine/moves/daemons.blood): the same
 // container, its files and its key on the other daemon, reached from Windows as before.
 const daemonBothWays = async (harness: Harness, { ic, docker }: MoveContext, fixture: MoveFixture, engined: string): Promise<void> => {
     const { container, stamp, keyCommand, keyBefore } = fixture;

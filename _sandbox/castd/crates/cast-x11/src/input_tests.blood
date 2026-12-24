@@ -1,0 +1,456 @@
+namespace cast.x11
+
+/// Another client's window with the keyboard, over the whole screen, and what it heard.
+priv struct Listener {
+    c: Connection
+    window: u32
+    map: Keymap
+    stale: bool
+    /// What was typed, as an application reads it.
+    typed: str
+    /// Every press and release: `+38`, `-38`, and the buttons as `+b1`.
+    said: str
+}
+
+priv fn app_window(display: Display) -> Listener
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns } fails { cast.x11.wire.Error } {
+    let c: Connection = connect(display)?
+    let first: u8 = c.setup.min_keycode
+    let l: Listener = Listener { c: move c, window: 0, map: new_keymap(first), stale: true, typed: "", said: "" }
+    let ready: std.Result<(), cast.x11.wire.Error> = try listen(mut l)
+    if ready is .Err(e) {
+        l.leave()
+        fail e.clone()
+    }
+    l
+}
+
+priv fn listen(mut l: Listener) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    l.window = l.c.new_id()
+    let whole: cast.x11.wire.Place = cast.x11.wire.Place { x: 0, y: 0, width: 320, height: 240 }
+    let _ = l.c.send(cast.x11.wire.create_window(l.window, l.c.root.root, whole, false, [
+        cast.x11.wire.Set { bit: cast.x11.wire.OVERRIDE_REDIRECT, value: 1 },
+        cast.x11.wire.Set {
+            bit: cast.x11.wire.EVENT_MASK,
+            value: cast.x11.wire.KEY_PRESS_MASK | cast.x11.wire.KEY_RELEASE_MASK | cast.x11.wire.BUTTON_PRESS_MASK
+                | cast.x11.wire.BUTTON_RELEASE_MASK,
+        },
+    ]))?
+    l.c.must(cast.x11.wire.map_window(l.window))?
+    l.c.must(cast.x11.wire.set_input_focus(l.window, 0))?
+}
+
+priv fn Listener.leave(move l: Listener) needs { std.sys.Net, std.sys.Poll } {
+    let Listener { c, .. } = move l
+    c.close()
+}
+
+/// The server's keymap as it is.
+priv fn server_map(mut c: Connection) -> cast.x11.wire.Keymap needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let count: u8 = c.setup.max_keycode - c.setup.min_keycode + 1
+    let r: cast.x11.wire.Request = cast.x11.wire.get_keyboard_mapping(c.setup.min_keycode, count)
+    cast.x11.wire.keymap(c.ask(r, 262_144)?, count.to_u64())?
+}
+
+/// Reads what came, once the server has done everything asked of it by anybody.
+priv fn read_all(mut l: Listener, mut i: Injector) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    i.c.sync()?
+    l.c.sync()?
+    let _ = l.c.gather()?
+    while l.c.next() is .Some(event) {
+        match event {
+            .Mapping { .. } => { l.stale = true }
+            .Input { kind, detail, state, .. } => {
+                let down: bool = kind == cast.x11.wire.KEY_PRESS || kind == cast.x11.wire.BUTTON_PRESS
+                let button: bool = kind == cast.x11.wire.BUTTON_PRESS || kind == cast.x11.wire.BUTTON_RELEASE
+                l.said.push("${if down { "+" } else { "-" }}${if button { "b" } else { "" }}$detail ")
+                if kind != cast.x11.wire.KEY_PRESS { continue }
+                if l.stale {
+                    let now: cast.x11.wire.Keymap = server_map(mut l.c)?
+                    take_keymap(mut l.map, now)
+                    l.stale = false
+                }
+                let row: [u32] = row_of(l.map.syms, l.map.per, (detail - l.map.first).to_u64())
+                let shift: bool = state & 1 != 0
+                if state & 2 != 0 && cast.x11.keys.is_letter(row[0], row[1]) { shift = !shift }
+                let keysym: u32 = if shift && row[1] != 0 { row[1] } else { row[0] }
+                if cast.x11.keys.keysym_char(keysym) is .Some(c) { l.typed.push(std.text.from_scalar(c)) }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What was said since the last time.
+priv fn heard_now(mut l: Listener, mut i: Injector) -> str
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    read_all(mut l, mut i)?
+    std.mem.replace(mut l.said, "").trim()
+}
+
+priv fn typed_now(mut l: Listener, mut i: Injector) -> str
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    read_all(mut l, mut i)?
+    l.said.clear()
+    std.mem.replace(mut l.typed, "")
+}
+
+priv fn a_key(client: u64, key: str, code: str, action: browser_wire.KeyAction) -> cast.input.Key {
+    cast.input.Key {
+        client, key: key.clone(), code: .Some(code.clone()), id: code.clone(), action, mods: cast.input.Mods.none(), altgr: false,
+    }
+}
+
+priv fn a_mouse(client: u64, action: browser_wire.PointerAction, button: Option<u8>, buttons: Option<u8>) -> cast.input.Mouse {
+    cast.input.Mouse { client, action, x: 10, y: 20, button, buttons, mods: cast.input.Mods.none() }
+}
+
+test "dom buttons map to x buttons and back" {
+    // DOM `buttons` bits: 1 left, 2 right, 4 middle, 8 back, 16 forward.
+    let expected: [u8; 5] = [1, 4, 2, 8, 16]
+    for dom in 0u8..5 {
+        let x: u8 = cast.x11.testing.some(x_button(dom))?
+        assert dom_bit(x) == expected[dom.to_u64()]
+    }
+    assert x_button(7) is .None && x_button(255) is .None
+}
+
+test "text is typed as it is, characters the layout lacks among it, and the keymap is put back" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(430, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let l: Listener = app_window(s.display)?
+        defer l.leave()
+        let before: Vec<u32> = server_map(mut l.c)?.syms
+        let dir: std.test.TempDir = std.test.TempDir.with_prefix("cast-x11-input")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let note: str = dir.join("keymap")?
+        let i: Injector = Injector.open(s.display, note)?
+        defer i.close()
+        for text in ["Hello, World! 42% zażółć gęślą", "JAŹŃ € 漢字 😀~`"] {
+            inject(mut i, .Text { text: text.clone() }, 1.0)?
+            assert typed_now(mut l, mut i)? == text
+        }
+        assert std.sys.Fs.exists(note)?
+        // Every spare keycode over and over, and one key held through it.
+        inject(mut i, .Key(a_key(1, "ß", "KeyS", .Down)), 1.0)?
+        assert typed_now(mut l, mut i)? == "ß"
+        for part in 0u32..20 {
+            let many: str = ""
+            for c in 0u32..8 { many.push(std.text.from_scalar(0x4e00 + part * 8 + c)) }
+            many.push(many.clone())
+            inject(mut i, .Text { text: many.clone() }, 1.0)?
+            assert typed_now(mut l, mut i)? == many
+        }
+        let held: u8 = i.held[0].keycode
+        let map: cast.x11.wire.Keymap = server_map(mut l.c)?
+        assert row_of(map.syms, map.per, (held - 8).to_u64())[0] == 0xdf
+        inject(mut i, .Shutdown, 1.0)?
+        assert server_map(mut l.c)?.syms == before
+        assert !std.sys.Fs.exists(note)?
+    }
+}
+
+test "each viewer lets go of its own keys, and a key two hold is let go of by the last" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(440, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let l: Listener = app_window(s.display)?
+        defer l.leave()
+        let dir: std.test.TempDir = std.test.TempDir.with_prefix("cast-x11-input")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let i: Injector = Injector.open(s.display, dir.join("keymap")?)?
+        defer i.close()
+        inject(mut i, .Key(a_key(1, "Shift", "ShiftLeft", .Down)), 1.0)?
+        inject(mut i, .Key(a_key(1, "X", "KeyX", .Down)), 1.0)?
+        inject(mut i, .Key(a_key(2, "x", "KeyX", .Down)), 1.0)?
+        assert heard_now(mut l, mut i)? == "+50 +53 -50 -53 +53 +50"
+        inject(mut i, .Key(a_key(2, "x", "KeyX", .Up)), 1.0)?
+        inject(mut i, .ReleaseAll { client: 2 }, 1.0)?
+        inject(mut i, .Key(a_key(3, "x", "KeyX", .Up)), 1.0)?
+        assert heard_now(mut l, mut i)? == ""
+        inject(mut i, .ReleaseAll { client: 1 }, 1.0)?
+        assert heard_now(mut l, mut i)? == "-50 -53"
+        assert i.held.is_empty()
+
+        // A modifier an event says is held is held for that event, and one it says is not is let go of.
+        let ctrl: cast.input.Mods = cast.input.Mods { ctrl: .Some(true), shift: .Some(false), alt: .None }
+        inject(mut i, .Key(cast.input.Key { mods: ctrl, ..a_key(1, "c", "KeyC", .Press) }), 1.0)?
+        assert heard_now(mut l, mut i)? == "+37 +54 -54 -37"
+        inject(mut i, .Key(a_key(1, "Shift", "ShiftLeft", .Down)), 1.0)?
+        inject(mut i, .Key(a_key(2, "Shift", "ShiftRight", .Down)), 1.0)?
+        inject(mut i, .Key(cast.input.Key { mods: ctrl, ..a_key(1, "c", "KeyC", .Press) }), 1.0)?
+        // The other viewer's Shift stays, and is lifted for a small letter.
+        assert heard_now(mut l, mut i)? == "+50 +62 +37 -50 -62 +54 +62 -54 -37"
+        inject(mut i, .ReleaseAll { client: 2 }, 1.0)?
+        assert heard_now(mut l, mut i)? == "-62"
+
+        // What AltGr composed is typed with the Control and Alt it came as let go of.
+        inject(mut i, .Key(a_key(1, "Control", "ControlLeft", .Down)), 1.0)?
+        inject(mut i, .Key(a_key(1, "Alt", "AltRight", .Down)), 1.0)?
+        let _ = typed_now(mut l, mut i)?
+        let both: cast.input.Mods = cast.input.Mods { ctrl: .Some(true), shift: .Some(false), alt: .Some(true) }
+        inject(mut i, .Key(cast.input.Key { mods: both, altgr: true, ..a_key(1, "@", "KeyQ", .Press) }), 1.0)?
+        assert heard_now(mut l, mut i)? == "-37 -108 +50 +11 -50 -11 +37 +108"
+        assert std.mem.replace(mut l.typed, "") == "@"
+
+        // Held with Shift, a key repeats what it typed.
+        inject(mut i, .Shutdown, 1.0)?
+        let _ = typed_now(mut l, mut i)?
+        for _ in 0..3 { inject(mut i, .Key(a_key(1, "A", "KeyA", .Down)), 1.0)? }
+        assert typed_now(mut l, mut i)? == "AAA"
+        inject(mut i, .Shutdown, 1.0)?
+        let _ = heard_now(mut l, mut i)?
+
+        // Text is typed whole though someone holds a key of it.
+        inject(mut i, .Key(a_key(1, "l", "KeyL", .Down)), 1.0)?
+        inject(mut i, .Text { text: "hello" }, 1.0)?
+        assert typed_now(mut l, mut i)? == "lhello"
+        inject(mut i, .Shutdown, 1.0)?
+        assert heard_now(mut l, mut i)? == "-46"
+
+        // However many keys a viewer says are down, none stays so.
+        for k in 0..400 { inject(mut i, .Key(cast.input.Key { id: "$k", ..a_key(9, "z", "KeyZ", .Down) }), 1.0)? }
+        assert i.held.len() == MOST_HELD
+        inject(mut i, .Key(cast.input.Key { id: "more", ..a_key(9, "y", "KeyY", .Down) }), 1.0)?
+        assert heard_now(mut l, mut i)?.words_views().len() == 1 + 399 * 2 + 2
+        inject(mut i, .ReleaseAll { client: 9 }, 1.0)?
+        assert heard_now(mut l, mut i)? == "-52"
+    }
+}
+
+test "the note of remapped keys is believed only for what castd could have done, and not through a link" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(450, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let c: Connection = connect(s.display)?
+        defer c.close()
+        let before: cast.x11.wire.Keymap = server_map(mut c)?
+        let left: Vec<u32> = Vec.filled(before.per, 0x0100_4e00u32)
+        let dir: std.test.TempDir = std.test.TempDir.with_prefix("cast-x11-input")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let note: str = dir.join("keymap")?
+        // A run before left 149 and 120 remapped, and its note names keys of the layout too (38 types 'a', 36 is Return, 77
+        // the same at each level, 92 is AltGr).
+        c.must(cast.x11.wire.change_keycode(149, left))?
+        c.must(cast.x11.wire.change_keycode(120, left))?
+        std.sys.Fs.write(dir.join("planted")?, std.bytes.of_str("149 120"))?
+        std.sys.Fs.symlink(dir.join("planted")?, note)?
+        let linked: Injector = Injector.open(s.display, note)?
+        linked.close()
+        assert server_map(mut c)?.syms != before.syms
+        std.sys.Fs.remove(note)?
+        std.sys.Fs.write(note, std.bytes.of_str("149 38 36 77 92 300 -4 120 x"))?
+        let i: Injector = Injector.open(s.display, note)?
+        defer i.close()
+        assert server_map(mut c)?.syms == before.syms
+        assert !std.sys.Fs.exists(note)?
+        assert std.sys.Fs.exists(dir.join("planted")?)?
+    }
+}
+
+test "two castds on one display give out different keys, and neither undoes the other's" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(460, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let l: Listener = app_window(s.display)?
+        defer l.leave()
+        let before: Vec<u32> = server_map(mut l.c)?.syms
+        let dir: std.test.TempDir = std.test.TempDir.with_prefix("cast-x11-input")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let a: Injector = Injector.open(s.display, dir.join("a")?)?
+        defer a.close()
+        let b: Injector = Injector.open(s.display, dir.join("b")?)?
+        defer b.close()
+        inject(mut a, .Text { text: "ąę" }, 1.0)?
+        a.c.sync()?
+        inject(mut b, .Text { text: "漢字" }, 1.0)?
+        b.c.sync()?
+        inject(mut a, .Text { text: "ęćą" }, 1.0)?
+        a.c.sync()?
+        inject(mut b, .Text { text: "字漢" }, 1.0)?
+        b.c.sync()?
+        assert typed_now(mut l, mut b)? == "ąę漢字ęćą字漢"
+        for x in a.keymap.own { assert !b.keymap.own.any({ y => y.keycode == x.keycode }) }
+        inject(mut a, .Shutdown, 1.0)?
+        inject(mut b, .Text { text: "漢" }, 1.0)?
+        assert typed_now(mut l, mut b)? == "漢"
+        inject(mut b, .Shutdown, 1.0)?
+        assert server_map(mut l.c)?.syms == before
+    }
+}
+
+test "another layout, and caps lock, change which keys are pressed and not what they type" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(470, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let l: Listener = app_window(s.display)?
+        defer l.leave()
+        let dir: std.test.TempDir = std.test.TempDir.with_prefix("cast-x11-input")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let i: Injector = Injector.open(s.display, dir.join("keymap")?)?
+        defer i.close()
+        inject(mut i, .Text { text: "ż" }, 1.0)?
+        let _ = typed_now(mut l, mut i)?
+        // Another client swaps A and B, and gives castd's own key to something else.
+        let ours: u8 = i.keymap.own[0].keycode
+        let map: cast.x11.wire.Keymap = server_map(mut l.c)?
+        let row_a: Vec<u32> = row_of(map.syms, map.per, 38 - 8).to_vec()
+        let row_b: Vec<u32> = row_of(map.syms, map.per, 56 - 8).to_vec()
+        l.c.must(cast.x11.wire.change_keycode(38, row_b))?
+        l.c.must(cast.x11.wire.change_keycode(56, row_a))?
+        let other: Vec<u32> = [0x0100_4e00, 0x0100_4e01]
+        l.c.must(cast.x11.wire.change_keycode(ours, other))?
+        hear(mut i)?
+        inject(mut i, .Text { text: "aAbB ż" }, 1.0)?
+        assert typed_now(mut l, mut i)? == "aAbB ż"
+        inject(mut i, .Key(a_key(1, "CapsLock", "CapsLock", .Press)), 1.0)?
+        inject(mut i, .Text { text: "aAbB 1! ż" }, 1.0)?
+        inject(mut i, .Key(a_key(1, "a", "KeyA", .Press)), 1.0)?
+        assert typed_now(mut l, mut i)? == "aAbB 1! ża"
+        inject(mut i, .Shutdown, 1.0)?
+        // What another client made of castd's key is left as it is.
+        assert row_of(server_map(mut l.c)?.syms, map.per, (ours - 8).to_u64())[0] == 0x0100_4e00
+    }
+}
+
+test "buttons are the viewer's that pressed them, and the wheel clicks what a scroll adds up to" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(480, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let l: Listener = app_window(s.display)?
+        defer l.leave()
+        let dir: std.test.TempDir = std.test.TempDir.with_prefix("cast-x11-input")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let i: Injector = Injector.open(s.display, dir.join("keymap")?)?
+        defer i.close()
+        inject(mut i, .Mouse(a_mouse(1, .Down, .Some(0), .Some(1))), 1.0)?
+        inject(mut i, .Mouse(a_mouse(2, .Down, .Some(0), .Some(1))), 1.0)?
+        inject(mut i, .Mouse(a_mouse(2, .Up, .Some(0), .Some(0))), 1.0)?
+        inject(mut i, .Mouse(a_mouse(2, .Move, .None, .Some(0))), 1.0)?
+        inject(mut i, .ReleaseAll { client: 2 }, 1.0)?
+        assert heard_now(mut l, mut i)? == "+b1"
+        inject(mut i, .Mouse(a_mouse(1, .Up, .Some(0), .Some(0))), 1.0)?
+        inject(mut i, .Mouse(a_mouse(1, .Up, .Some(0), .Some(0))), 1.0)?
+        assert heard_now(mut l, mut i)? == "-b1"
+        // A release that was lost shows in the next event's buttons.
+        inject(mut i, .Mouse(a_mouse(1, .Down, .Some(2), .Some(2))), 1.0)?
+        inject(mut i, .Mouse(a_mouse(1, .Move, .None, .Some(0))), 1.0)?
+        assert heard_now(mut l, mut i)? == "+b3 -b3"
+        let shift: cast.input.Mods = cast.input.Mods { ctrl: .None, shift: .Some(true), alt: .None }
+        inject(mut i, .Mouse(cast.input.Mouse { mods: shift, ..a_mouse(1, .Down, .Some(1), .Some(4)) }), 1.0)?
+        inject(mut i, .Mouse(a_mouse(1, .Down, .Some(77), .None)), 1.0)?
+        inject(mut i, .Shutdown, 1.0)?
+        assert heard_now(mut l, mut i)? == "+50 +b2 -50 -b2"
+
+        // Clicks are what a stock server takes; one with castd's patch is asked for them too.
+        i.smooth = .None
+        // A notch is 100 pixels here: half of one waits for the other.
+        inject(mut i, .Scroll { x: 5, y: 6, dx: 0.0, dy: 250.0 }, 100.0)?
+        assert heard_now(mut l, mut i)? == "+b5 -b5 +b5 -b5"
+        inject(mut i, .Scroll { x: 5, y: 6, dx: -100.0, dy: 50.0 }, 100.0)?
+        assert heard_now(mut l, mut i)? == "+b5 -b5 +b6 -b6"
+        let at: cast.x11.wire.Pointer = cast.x11.wire.pointer(l.c.ask(cast.x11.wire.query_pointer(l.c.root.root), 32)?)?
+        assert at.x == 5 && at.y == 6
+        // Numbers no page sends.
+        inject(mut i, .Scroll { x: 2_147_483_647, y: -2_147_483_648, dx: std.f64.NAN, dy: std.f64.INFINITY }, 100.0)?
+        assert heard_now(mut l, mut i)? == ""
+        inject(mut i, .Scroll { x: 0, y: 0, dx: 0.0, dy: -1.0e300 }, 100.0)?
+        assert heard_now(mut l, mut i)?.words_views().len() == 2000
+        assert px_per_notch(std.f64.NAN, 2.0) == 240.0 && px_per_notch(0.0, 0.25) == 1.0
+        assert px_per_notch(100.0, std.f64.INFINITY) == 100.0
+    }
+}
+
+test "a character is given a spare key only once, and a key held keeps its own" {
+    let k: Keymap = new_keymap(8)
+    // Two keysyms to a keycode; 38 types a and A, the rest nothing.
+    let syms: Vec<u32> = Vec.filled(248 * 2, 0u32)
+    syms[(38 - 8) * 2] = 97
+    syms[(38 - 8) * 2 + 1] = 65
+    take_keymap(mut k, cast.x11.wire.Keymap { per: 2, syms })
+    assert k.spare.len() == 57 && spares_for(k, []) == 57
+    assert find_key(mut k, [65], false, false) == .Some(Typing { keycode: 38, fix: .Add })
+    assert find_key(mut k, [65], true, true) == .Some(Typing { keycode: 38, fix: .Lift })
+    let first: u8 = cast.x11.testing.some(assign_spare(mut k, 1000, [1000], []))?
+    for n in 1u32..57 { assert assign_spare(mut k, 1000 + n, [1000 + n], []) is .Some(_) }
+    // All are taken: the oldest goes, unless it is held or about to be typed.
+    assert spares_for(k, [first]) == 56
+    let second: Option<u8> = assign_spare(mut k, 2000, [2000, 1001], [first])
+    assert second is .Some(kc) && kc != first
+    assert find_key(mut k, [1000], false, false) is .Some(_) && find_key(mut k, [1001], false, false) is .Some(_)
+    assert find_key(mut k, [1002], false, false) is .None
+    // The layout as it was first, so all of castd's are gone.
+    take_keymap(mut k, cast.x11.wire.Keymap { per: 1, syms: Vec.filled(248, 0u32) })
+    assert k.own.is_empty() && find_key(mut k, [97], false, false) is .None
+}
+
+test "the display's name and the session make the note's name" {
+    provide { std.sys.Env.Test } {
+        let d: Display = Display { name: "host/unix:1.0", authority: .None }
+        assert scratch_file(d, "s1") == "/tmp/castd-keymaphost_unix_1.0-s1"
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/run/user/1000")
+        assert scratch_file(d, "s1") == "/run/user/1000/castd-keymaphost_unix_1.0-s1"
+    }
+    assert noted("38 92 92 a 999 253") == [92, 253]
+}
+
+test "scrolling on an axis is a relative motion and how far it went, from the first axis on" {
+    let s: SmoothScroll = SmoothScroll { device: 5, vertical: 3, horizontal: 2, xtest: 132, first_event: 66 }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    smooth_motion(s, -7, 258).frame(65_535, mut out)?
+    let wanted: Vec<u8> = Vec.filled(68, 0u8)
+    let set: [(u64, u8); 15] = [
+        (0, 132), (1, 2), (2, 17), (4, 71), (5, 1), (35, 5), (36, 66), (37, 5), (42, 4),
+        // The third axis, then the fourth.
+        (52, 2), (53, 1), (56, 0xf9), (57, 0xff), (58, 0xff), (59, 0xff),
+    ]
+    for (at, v) in set { wanted[at] = v }
+    assert out.view_of() == wanted
+}
+
+/// Runs a line of shell.
+priv fn shell(line: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.spawn_io(std.sys.Command {
+        program: "sh", args: ["-c", line.clone()], cwd: "", stdout: .Null, stderr: .Null, timeout_ns: 0,
+    }, std.sys.SpawnOptions.piped())?
+}
+
+/// A key goes down and castd ends while the server is stopped, which goes on a moment later: it hears of the key, of its
+/// release and of the connection's end in one go.
+priv fn end_while_stopped(mut i: Injector, server: i32) needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError, cast.x11.wire.Error } {
+    let stopping: std.sys.IoChild = shell("kill -STOP $server")?
+    let _ = try stopping.wait_within(5_000_000_000)
+    std.sys.IoChild.abort(move stopping)
+    let going_on: std.sys.IoChild = shell("setsid -f sh -c 'sleep 0.15; kill -CONT $server'")?
+    let _ = try going_on.wait_within(5_000_000_000)
+    std.sys.IoChild.abort(move going_on)
+    inject(mut i, .Key(a_key(1, "a", "KeyA", .Down)), 1.0)?
+    i.c.flush()?
+    inject(mut i, .Shutdown, 1.0)?
+    i.c.flush()?
+}
+
+test "a display that is busy when castd ends still lets go of what was held" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(440, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        // Whether it had its say before the server missed it was chance.
+        for _ in 0..4 {
+            let i: Injector = Injector.open(s.display, "")?
+            let ended: Option<()> = try end_while_stopped(mut i, s.child.pid().to_i32())
+            i.close()
+            assert ended is .Some(_)
+            std.sys.Clock.sleep(std.time.millis(300))
+            let c: Connection = connect(s.display)?
+            // QueryKeymap: a bit for every key that is down.
+            let map: std.Result<Vec<u8>, cast.x11.wire.Error> = try c.ask(cast.x11.wire.request(44, 0, []), 64)
+            c.close()
+            let down: u64 = 0
+            let said: Vec<u8> = map?
+            for at in 8..said.len() { down += said[at].popcount().to_u64() }
+            assert down == 0
+        }
+    }
+}

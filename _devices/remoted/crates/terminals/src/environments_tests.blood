@@ -1,0 +1,41 @@
+namespace terminals.environments
+
+priv fn wide(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for unit in std.utf16.utf8_to_utf16(text) {
+        out.push((unit & 0xff).to_u8())
+        out.push((unit >> 8).to_u8())
+    }
+    out
+}
+
+test "wsl's UTF-16 list reads without Docker Desktop's own" {
+    let listed: Vec<u8> = wide("archlinux\r\nUbuntu-24.04\r\ndocker-desktop\r\ndocker-desktop-data\r\n\r\n")
+    assert parse_wsl_list(listed) == ["archlinux", "Ubuntu-24.04"]
+    // An older wsl.exe, or one whose output was redirected through a code page, wrote it plainly.
+    assert parse_wsl_list("Debian\nkali-linux\n") == ["Debian", "kali-linux"]
+    assert parse_wsl_list("\u{feff}Debian\r\n --exec\n") == ["Debian"]
+    // The Rust version takes a list with one such name for plain text, and finds nothing in it.
+    assert parse_wsl_list(wide("Dźbian\r\nkali-linux")) == ["kali-linux"]
+    let none: Vec<str> = []
+    assert parse_wsl_list("") == none
+}
+
+test "an environment reads back by its name and nothing else does" {
+    assert Environment.parse("native") == .Some(.Native)
+    assert Environment.parse("wsl:Ubuntu-24.04") == .Some(.Wsl("Ubuntu-24.04"))
+    for name in ["wsl:", "wsl:a b", "wsl:-d x", "wsl:--exec", "macos", "", "wsl:\u{e9}"] {
+        assert Environment.parse(name) == .None
+    }
+    assert Environment.parse("wsl:${std.text.repeat("a", 65)}") == .None
+    assert Environment.Wsl("Debian").name() == "wsl:Debian"
+    assert Environment.Native.name() == "native"
+}
+
+test "the list is kept for a minute" {
+    let environments: Environments = Environments.new()
+    assert environments.kept(5) == .None
+    environments.keep(["native"], 5)
+    assert environments.kept(60_000_000_004) == .Some(["native"])
+    assert environments.kept(60_000_000_005) == .None
+}

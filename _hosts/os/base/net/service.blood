@@ -52,7 +52,7 @@ pub fn network_service() needs { Kernel, std.sys.Env } {
 priv fn load_firewall() needs { Kernel } {
     let f = fork_into(-1, 0) catch { std.os.Errno { .. } => { warn("network", "no firewall"); return () } }
     if f.pid == 0 {
-        exec("/usr/bin/nft", ["nft", "-f", "/usr/lib/os/firewall.nft"], ["PATH=/usr/bin"]) catch { std.os.Errno { .. } => {} }
+        let _ = try exec("/usr/bin/nft", ["nft", "-f", "/usr/lib/os/firewall.nft"], ["PATH=/usr/bin"])
         exit(127)
     }
     let code = exit_code(wait_for(f.pid))
@@ -66,7 +66,7 @@ priv fn look_at_links(mut n: Net) needs { Kernel } {
     let now = net_links() catch { std.os.Errno { .. } => return () }
     for l in now {
         if !l.ethernet || !is_hardware(l.name) { continue }
-        if !l.up { link_up(l.index) catch { std.os.Errno { .. } => {} } }
+        if !l.up { let _ = try link_up(l.index) }
         let at: Option<u64> = .None
         for i in 0..n.links.len() { if n.links[i].index == l.index { at = .Some(i) } }
         let i = match at {
@@ -139,7 +139,7 @@ priv fn stop_asking(mut l: Link4) needs { Kernel } {
 priv fn dhcp_ask(ep: i32, mut l: Link4, say: Say) needs { Kernel } {
     if l.socket < 0 {
         l.socket = dhcp_socket(l.index) catch { std.os.Errno { code } => { warn("network", "${l.name}: ${errno_text(code)}"); -1i32 } }
-        epoll_add(ep, l.socket, TAG_LINK + l.index) catch { std.os.Errno { .. } => {} }
+        let _ = try epoll_add(ep, l.socket, TAG_LINK + l.index)
     }
     if l.asking != .Some(say) { l.id = clock_ns(1) & 0xffffffff; l.tries = 0 }
     l.asking = .Some(say)
@@ -256,8 +256,8 @@ priv fn tell(n: Net) needs { Kernel } {
     }
     for s in n.servers6 { text.push_str("nameserver $s\n") }
     text.push_str("options edns0 trust-ad\n")
-    save_file("/run/os/resolv.conf", text.view_of(), 0o644) catch { std.os.Errno { .. } => {} }
-    save_file("/run/os/network.json", std.json.encode(r), 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file("/run/os/resolv.conf", text.view_of(), 0o644)
+    let _ = try save_file("/run/os/network.json", std.json.encode(r), 0o644)
 }
 
 @derive(std.Json) struct Remembered { address: str, server: str }
@@ -266,7 +266,7 @@ priv fn lease_file(mac: [u8]) -> str { "/var/lib/os/lease-${hex(mac)}" }
 
 priv fn remember(mac: [u8], l: Lease) needs { Kernel } {
     let r = Remembered { address: hex(l.address), server: hex(l.server) }
-    save_file(lease_file(mac), std.json.encode(r), 0o600) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file(lease_file(mac), std.json.encode(r), 0o600)
 }
 
 priv fn remembered(mac: [u8]) -> Option<Lease> needs { Kernel } {
@@ -277,4 +277,4 @@ priv fn remembered(mac: [u8]) -> Option<Lease> needs { Kernel } {
     .Some(Lease { address, server: unhex(r.server) ?? [], prefix: 24, gateway: [], dns: [], seconds: 0 })
 }
 
-pub fn bring_up_loopback() needs { Kernel } { link_up(1) catch { std.os.Errno { .. } => {} } }
+pub fn bring_up_loopback() needs { Kernel } { let _ = try link_up(1) }

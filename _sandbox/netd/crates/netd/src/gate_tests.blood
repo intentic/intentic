@@ -1,0 +1,116 @@
+namespace netd.gate
+
+test "health is ready only past the gate" {
+    let head: str = "\r\nContent-Type: application/json\r\n\r\n"
+    assert health_ready("HTTP/1.1 200 OK$head{\"ok\":true,\"boot\":{\"ready\":true,\"steps\":[]}}")
+    assert !health_ready("HTTP/1.1 200 OK$head{\"ok\":true,\"boot\":{\"ready\":false}}")
+    assert health_ready("HTTP/1.1 200 OK$head{\"ok\":true}")
+    assert !health_ready("HTTP/1.1 503 Service Unavailable$head{\"ok\":true}")
+    assert !health_ready("HTTP/1.1 200 OK\r\n\r\nnot json")
+    assert !health_ready("HTTP/1.1 200 OK\r\n") && !health_ready("") && !health_ready("HTTP/1.1 200 OK\r\n\r\n")
+}
+
+priv const QUIET: u64 = 60 * netd.span.MILLISECOND
+
+/// A daemon's own socket on a loop, and the gate that asks it.
+linear struct Bench {
+    l: reactor.Loop<netd.who.Who, netd.who.Told>
+    gate: Gate
+    path: str
+    events: Vec<reactor.Event<netd.who.Who, netd.who.Told>>
+    /// The daemon's end: who connected, and what each said.
+    came: Vec<(reactor.Stream, std.bytes.Bytes)>
+}
+
+priv fn Bench.open(name: str) -> Bench needs { reactor.System, std.sys.Fs, std.sys.Process } fails { reactor.Failed } {
+    let path: str = "${netd.testing.scratch("gate-$name")}/node.sock"
+    Bench { l: reactor.Loop.open<netd.who.Who, netd.who.Told>(reactor.Config { linger: 20 * netd.span.MILLISECOND })?, gate: Gate.new(path), path, events: [], came: [] }
+}
+
+priv fn Bench.close(move b: Bench, name: str) needs { reactor.System, std.sys.Fs, std.sys.Process } {
+    let Bench { l, .. } = move b
+    l.shut()
+    netd.testing.sweep("gate-$name")
+}
+
+priv fn Bench.serve(mut b: Bench) needs { reactor.System } fails { reactor.Failed } { let _ = b.l.listen(.Local { path: b.path.clone() }, .Control, reactor.ListenOptions {})? }
+
+/// Runs the loop until nothing happens any more. Whether the gate opened on the way.
+priv fn Bench.settle(mut b: Bench) -> bool needs { reactor.System } fails { reactor.Failed } {
+    let opened: bool = false
+    let quiet: u64 = b.l.now() + QUIET
+    loop {
+        if b.gate.turn(mut b.l) { opened = true }
+        b.l.wait(mut b.events, .Some(QUIET))?
+        // A wait may come back early with nothing.
+        if b.events.is_empty() && b.l.now() >= quiet { return opened }
+        if !b.events.is_empty() { quiet = b.l.now() + QUIET }
+        for event in b.events {
+            match event {
+                .Accepted { stream, .. } => {
+                    b.l.rename(stream, .Spare)
+                    b.came.push((stream, std.bytes.Bytes.new()))
+                },
+                .Opened { who: .Gate, stream } => b.gate.opened(stream),
+                .Readable { who: .Gate | .Health, stream } | .Closed { who: .Gate | .Health, stream, .. } => if event is .Closed { .. } { b.gate.closed(mut b.l, stream) } else { b.gate.readable(mut b.l, stream) },
+                .Readable { who: .Spare, stream } => {
+                    let .Some(i) = b.came.find_index { one => one.0 == stream } else { continue }
+                    let _ = b.l.read(stream, mut b.came[i].1, 4096)
+                },
+                _ => (),
+            }
+        }
+    }
+}
+
+priv fn Bench.answer(mut b: Bench, i: u64, bytes: str) needs { reactor.System } {
+    let stream: reactor.Stream = b.came[i].0
+    let _ = b.l.write(stream, bytes)
+    b.l.finish(stream)
+}
+
+// A start is ready the moment its boot gate opens: the socket is tried again on Node's hello, the request the gate holds is answered
+// once the boot converges, and `/health` then says ready. Nothing is asked on a clock.
+test "a start is ready the moment its boot gate opens" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let b: Bench = Bench.open("opens")?
+        defer b.close("opens")
+        b.gate.begin(mut b.l)
+        assert !b.settle()? && b.gate.at == .Unheard && b.gate.due() is .None
+        // Node listens, then says hello.
+        b.serve()?
+        b.gate.said_hello(mut b.l)
+        assert !b.settle()?
+        assert b.came.len() == 1 && b.came[0].1.view_of().eq(GATED)
+        // The gate holds it for as long as it likes.
+        assert b.gate.at is .Gated { taken: true, .. } && b.gate.due() is .None
+        // The boot converges: the gate lets the request through, to whatever answers it.
+        b.answer(0, "HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\n\r\n")
+        assert !b.settle()? && b.came.len() == 2 && b.came[1].1.view_of().starts_with(b"GET /health ")
+        b.answer(1, "HTTP/1.1 200 OK\r\n\r\n{\"ok\":true,\"boot\":{\"ready\":true}}")
+        assert !b.settle()?
+        let .Grace { until } = b.gate.at else { assert false }
+        assert until > b.l.now() + GRACE - netd.span.MINUTE / 2 && b.gate.due() == .Some(until)
+        assert b.gate.end(mut b.l) && b.gate.at == .Off
+    }
+}
+
+test "a daemon that ends before its gate opens was never ready" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let b: Bench = Bench.open("ends")?
+        defer b.close("ends")
+        b.serve()?
+        b.gate.begin(mut b.l)
+        assert !b.settle()? && b.came.len() == 1
+        assert !b.gate.end(mut b.l)
+        assert !b.settle()? && b.gate.at == .Off && b.came.len() == 1
+        // A health that does not say ready is asked again after a while, and not before.
+        b.gate.begin(mut b.l)
+        assert !b.settle()? && b.came.len() == 2
+        b.answer(1, "HTTP/1.1 404 Not Found\r\n\r\n")
+        assert !b.settle()? && b.came.len() == 3
+        b.answer(2, "HTTP/1.1 200 OK\r\n\r\n{\"ok\":true,\"boot\":{\"ready\":false}}")
+        assert !b.settle()? && b.gate.at is .Pause { .. } && b.came.len() == 3
+        assert !b.gate.end(mut b.l)
+    }
+}

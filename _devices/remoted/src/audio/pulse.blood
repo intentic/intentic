@@ -1,0 +1,343 @@
+/// Linux' sound: the PulseAudio server of the person's session, or PipeWire's server that answers the same. libpulse is
+/// opened when sound is first asked for, never linked.
+///
+/// What the computer plays is the default sink's monitor, the microphone the default source; each is given up, and opened
+/// again, once the default is another one. Every sink is an output of its own (`output:<endpoint>`, recorded from its
+/// monitor) and every source that is no sink's monitor a microphone (`mic:<endpoint>`), their ids made from the sink's or
+/// source's name, which the server keeps across restarts. A program is the first of its sink inputs, and what is recorded is
+/// that one alone. No recording is ever moved to another device by the server. Leaving a program out of what the computer
+/// plays has no equivalent here: 501.
+///
+/// Each question and each recording has a connection of its own, and nothing here waits in C: a thread waits for the
+/// connection's descriptor, and for no longer than it was told.
+namespace remoted.audio.pulse
+
+@repr(C) @derive(Copy)
+priv struct Format { rate: u32, channels: u32, fragment: u32, held: u32, program: u32, follows: u32 }
+
+/// The shim (`shim/sound_linux.c`).
+pub shareable extern service Native {
+    priv fn load(name: [u8], mut why: [u8], mut why_used: u64) -> i32 = "itr_pulse_load";
+    priv fn connect(client: [u8], server: [u8]) -> Option<std.ffi.MutPtr<u8>> = "itr_pulse_connect";
+    priv fn fd(at: std.ffi.MutPtr<u8>) -> i32 = "itr_pulse_fd";
+    priv fn step(at: std.ffi.MutPtr<u8>, mut pause: u32, mut why: [u8], mut why_used: u64) -> i32 = "itr_pulse_step";
+    priv fn ask(at: std.ffi.MutPtr<u8>, what: u32) = "itr_pulse_ask";
+    priv fn answer(at: std.ffi.MutPtr<u8>, mut out: [u8]) -> u64 = "itr_pulse_answer";
+    priv fn record(at: std.ffi.MutPtr<u8>, source: [u8], expected: [u8], format: Format) = "itr_pulse_record";
+    priv fn read(at: std.ffi.MutPtr<u8>, mut pcm: [i16], mut why: [u8], mut why_used: u64) -> i32 = "itr_pulse_read";
+    priv fn close(at: std.ffi.MutPtr<u8>) = "itr_pulse_close";
+}
+
+pub bundle System = { Native, awslc.Native, std.sys.Clock, std.sys.Poll }
+
+/// The version every distribution has shipped since PulseAudio 0.9.
+const LIBRARY: str = "libpulse.so.0"
+
+/// The client name the sound server shows (pavucontrol, GNOME's microphone indicator).
+priv const CLIENT: str = "Intentic"
+
+/// How long the server may take to answer.
+priv const PATIENCE: u64 = 2_000_000_000
+
+/// Bytes in 10 ms of sound.
+priv const FRAGMENT: u32 = 1920
+
+/// Everything on a source, not one program's.
+priv const EVERYTHING: u32 = 0xffff_ffff
+
+priv const OUTPUT_LABEL: str = "This computer's sound"
+priv const MIC_LABEL: str = "Microphone"
+priv const NO_MIC: str = "this computer has no microphone"
+
+/// One output (a sink, heard through its monitor) or microphone (a source that is no sink's monitor).
+@derive(Eq, Show)
+struct Device {
+    id: remoted.audio.SourceId
+    /// The sink's or source's own name.
+    name: str
+    /// What is recorded: the sink's monitor, or the source itself.
+    record: str
+    label: str
+    is_default: bool
+}
+
+/// One program playing sound: its first sink input.
+@derive(Eq, Show)
+struct Program { pid: u32, index: u32, name: str, binary: Option<str> }
+
+/// What the server knows.
+struct Facts {
+    /// The default sink's and source's names.
+    output: str = ""
+    mic: str = ""
+    devices: Vec<Device> = []
+    programs: Vec<Program> = []
+}
+
+/// The default source is what a sink plays: there is no microphone.
+fn Facts.is_mic_monitor(f: Facts) -> bool { f.mic.ends_with(".monitor") }
+
+priv fn Facts.default(f: Facts, kind: remoted.audio.Kind) -> Option<Device> {
+    for one in f.devices { if one.is_default && one.id.kind() == kind { return .Some(one.clone()) } }
+    .None
+}
+
+fn Facts.default_label(f: Facts, kind: remoted.audio.Kind) -> str {
+    match f.default(kind) {
+        .Some(device) => device.label.clone(),
+        .None => if kind is .Mic { MIC_LABEL } else { OUTPUT_LABEL },
+    }
+}
+
+/// Reads the shim's records: `d` the defaults, `o` a sink with its description and its monitor, `i` a source with its
+/// description and whether it is a monitor, `p` a sink input with its process, that one's name and its executable's.
+fn facts_of(records: [u8]) -> Facts needs { awslc.Native } {
+    let facts: Facts = Facts {}
+    let sinks: Vec<Vec<str>> = []
+    let sources: Vec<Vec<str>> = []
+    let at: u64 = 0
+    while at + 2 <= records.len() {
+        let kind: u8 = records[at]
+        let texts: Vec<str> = []
+        let count: u64 = records[at + 1].to_u64()
+        at += 2
+        for _ in 0..count {
+            if at + 2 > records.len() { return facts }
+            let len: u64 = records[at].to_u64() | (records[at + 1].to_u64() << 8)
+            at += 2
+            if len > records.len() - at { return facts }
+            texts.push(std.text.from_utf8_lossy(records[at..at + len]))
+            at += len
+        }
+        match kind {
+            'd' if count == 2 => {
+                facts.output = texts[0].clone()
+                facts.mic = texts[1].clone()
+            },
+            'o' if count == 3 => sinks.push(texts),
+            'i' if count == 3 => sources.push(texts),
+            'p' if count == 4 => facts.add_program(texts),
+            _ => {},
+        }
+    }
+    let monitors: Vec<str> = []
+    for one in sinks {
+        if one[0].is_empty() { continue }
+        let label: str = if one[1].is_empty() { one[0].clone() } else { one[1].clone() }
+        let record: str = if one[2].is_empty() { "${one[0]}.monitor" } else { one[2].clone() }
+        monitors.push(record.clone())
+        facts.devices.push(Device {
+            id: .OutputAt { endpoint: remoted.audio.endpoint.of(label, one[0]) },
+            name: one[0].clone(), record, label, is_default: one[0] == facts.output,
+        })
+    }
+    for one in sources {
+        let name: str = one[0].clone()
+        if name.is_empty() || !one[2].is_empty() || name.ends_with(".monitor") || monitors.any({ monitor => monitor == name }) { continue }
+        let label: str = if one[1].is_empty() { name.clone() } else { one[1].clone() }
+        facts.devices.push(Device {
+            id: .MicAt { endpoint: remoted.audio.endpoint.of(label, name) },
+            name: name.clone(), record: name, label, is_default: one[0] == facts.mic,
+        })
+    }
+    facts.programs.sort_by_key({ one => one.pid })
+    facts
+}
+
+priv fn Facts.add_program(mut f: Facts, texts: [str]) {
+    let index: Option<u32> = try std.num.parse_u32(texts[0])
+    let process: Option<u32> = try std.num.parse_u32(texts[1])
+    let .Some(pid) = process else { return }
+    if index is .None || pid == 0 || f.programs.any({ one => one.pid == pid }) { return }
+    let binary: Option<str> = if texts[3].is_empty() { .None } else { .Some(texts[3].clone()) }
+    let name: str = if texts[2].is_empty() { binary.clone() ?? "process $pid" } else { texts[2].clone() }
+    f.programs.push(Program { pid, index: index ?? 0, name, binary })
+}
+
+/// A connection to the server.
+@derive(Copy)
+priv struct Line { at: std.ffi.MutPtr<u8> }
+
+priv fn text_of(why: [u8], used: u64) -> str { std.text.from_utf8_lossy(why[..std.num.min(used, why.len())]) }
+
+/// Whether libpulse opens on this computer, and if not, why. One that is installed later is found from then on.
+fn load(library: str) needs { Native } fails { remoted.audio.Refused } {
+    let why: Vec<u8> = Vec.filled(512u64, 0u8)
+    let used: u64 = 0
+    if Native.load(library, mut why, mut used) != 0 { fail .Unavailable { words: "PulseAudio is not installed (${text_of(why, used)})" } }
+}
+
+priv fn connect(server: str) -> Line needs { System } fails { remoted.audio.Refused } {
+    load(LIBRARY)?
+    let .Some(at) = Native.connect(CLIENT, server) else { fail .Unavailable { words: "the sound server cannot be asked: there is no memory for it" } }
+    let line: Line = Line { at }
+    errdefer Native.close(at)
+    line.settle()?
+    line
+}
+
+/// Goes on with what was begun until it is done.
+priv fn Line.settle(l: Line) needs { System } fails { remoted.audio.Refused } {
+    let end: u64 = std.sys.Clock.now() + PATIENCE
+    let why: Vec<u8> = Vec.filled(256u64, 0u8)
+    loop {
+        let used: u64 = 0
+        let pause: u32 = 0
+        match Native.step(l.at, mut pause, mut why, mut used) {
+            1 => return,
+            0 => {},
+            _ => fail .Unavailable { words: "the sound server does not answer: ${text_of(why, used)}" },
+        }
+        let now: u64 = std.sys.Clock.now()
+        if now >= end { fail .Unavailable { words: "the sound server does not answer" } }
+        l.wait(std.num.min(end - now, pause.to_u64() * 1_000_000))
+    }
+}
+
+/// Waits until the server has said something, for `span` nanoseconds at most.
+priv fn Line.wait(l: Line, span: u64) needs { System } { remoted.crew.wait_for(Native.fd(l.at), span) }
+
+/// `what`: 1 the defaults and the devices, 2 the programs, 3 all of it.
+priv fn Line.ask(l: Line, what: u32) -> Facts needs { System } fails { remoted.audio.Refused } {
+    Native.ask(l.at, what)
+    l.settle()?
+    let none: Vec<u8> = []
+    let records: Vec<u8> = Vec.filled(Native.answer(l.at, mut none), 0u8)
+    let _ = Native.answer(l.at, mut records)
+    facts_of(records)
+}
+
+priv fn what_of(source: remoted.audio.SourceId) -> u32 { if source is .App { .. } { 2 } else { 1 } }
+
+/// What is recorded for a source, and what the computer calls it.
+struct Found { label: str, record: str, expected: str, program: u32, follows: u32 }
+
+fn find(facts: Facts, source: remoted.audio.SourceId) -> Found fails { remoted.audio.Refused } {
+    match source {
+        .Output | .Mic => {
+            let kind: remoted.audio.Kind = source.kind()
+            if kind is .Mic && (facts.is_mic_monitor() || facts.mic.is_empty()) { fail .Unavailable { words: NO_MIC } }
+            let label: str = facts.default_label(kind)
+            match facts.default(kind) {
+                .Some(device) => Found {
+                    label, record: device.record.clone(), expected: device.name.clone(), program: EVERYTHING, follows: if kind is .Mic { 2 } else { 1 },
+                },
+                // A default that is not in the list: the server knows it.
+                .None => Found { label, record: if kind is .Mic { "@DEFAULT_SOURCE@" } else { "@DEFAULT_MONITOR@" }, expected: "", program: EVERYTHING, follows: 0 },
+            }
+        },
+        .OutputAt { endpoint } | .MicAt { endpoint } => {
+            for one in facts.devices {
+                if one.id == source {
+                    return Found { label: one.label.clone(), record: one.record.clone(), expected: "", program: EVERYTHING, follows: 0 }
+                }
+            }
+            fail .NoSuch { words: "no ${if source.kind() is .Mic { "microphone" } else { "output" }} called $endpoint is connected to this computer" }
+        },
+        .App { pid } => {
+            for one in facts.programs {
+                if one.pid == pid { return Found { label: one.name.clone(), record: "", expected: "", program: one.index, follows: 0 } }
+            }
+            fail .NoSuch { words: "no program with process id $pid is playing sound" }
+        },
+    }
+}
+
+fn listed(facts: std.Result<Facts, remoted.audio.Refused>) -> Vec<remoted.audio.Listed> {
+    match facts {
+        .Err(why) => [
+            remoted.audio.Listed { id: .Output, label: OUTPUT_LABEL, reason: .Some(why.words()) },
+            remoted.audio.Listed { id: .Mic, label: MIC_LABEL, reason: .Some(why.words()) },
+        ],
+        .Ok(known) => {
+            let has_mic: bool = !known.is_mic_monitor() && !known.mic.is_empty()
+            let list: Vec<remoted.audio.Listed> = [
+                remoted.audio.Listed { id: .Output, label: known.default_label(.Output) },
+                if has_mic { remoted.audio.Listed { id: .Mic, label: known.default_label(.Mic) } }
+                    else { remoted.audio.Listed { id: .Mic, label: MIC_LABEL, reason: .Some(NO_MIC) } },
+            ]
+            for one in known.devices { list.push(remoted.audio.Listed { id: one.id.clone(), label: one.label.clone(), is_default: one.is_default }) }
+            for one in known.programs {
+                list.push(remoted.audio.Listed { id: .App { pid: one.pid }, label: one.name.clone(), process: one.binary.clone() })
+            }
+            list
+        },
+    }
+}
+
+priv fn asked(server: str, what: u32) -> Facts needs { System } fails { remoted.audio.Refused } {
+    let line: Line = connect(server)?
+    defer Native.close(line.at)
+    line.ask(what)?
+}
+
+priv const NOT_WITHOUT: str = "leaving a program out of what this computer plays needs Windows"
+
+/// `server` is empty for the one libpulse finds.
+pub layer Pulse(server: str): remoted.audio.Sounds needs { System } {
+    /// The recordings, by number. Each is used by the one thread that opened it.
+    let open_ones: std.sync.Mutex<Vec<Option<Line>>> = std.sync.Mutex.new<Vec<Option<Line>>>([])
+    defer drop(move open_ones)
+
+    fn list() -> Vec<remoted.audio.Listed> { listed(try asked(server, 3)) }
+
+    fn name(source: remoted.audio.SourceId, exclude: Option<u32>) -> str fails { remoted.audio.Refused } {
+        if exclude is .Some(_) { fail .NotHere { words: NOT_WITHOUT } }
+        find(asked(server, what_of(source))?, source)?.label
+    }
+
+    fn open(source: remoted.audio.SourceId, exclude: Option<u32>) -> u64 fails { remoted.audio.Refused } {
+        if exclude is .Some(_) { fail .NotHere { words: NOT_WITHOUT } }
+        let line: Line = connect(server)?
+        errdefer Native.close(line.at)
+        let found: Found = find(line.ask(what_of(source))?, source)?
+        Native.record(line.at, found.record, found.expected, Format {
+            rate: cast.audio.RATE, channels: cast.audio.CHANNELS.to_u32(), fragment: FRAGMENT, held: FRAGMENT * (remoted.audio.BACKLOG_MS / 10),
+            program: found.program, follows: found.follows,
+        })
+        line.settle()?
+        open_ones.with({ mut held => place(mut held, line) })
+    }
+
+    fn read(source: u64, mut pcm: [i16], patience: u64) -> remoted.audio.Heard fails { cast.audio.SoundError } {
+        let held: Option<Line> = open_ones.with({ ones => if source < ones.len() { ones[source] } else { .None } })
+        let .Some(line) = held else { fail .Sound { why: "it is not open" } }
+        let end: u64 = std.sys.Clock.now() + patience
+        let why: Vec<u8> = Vec.filled(256u64, 0u8)
+        loop {
+            let used: u64 = 0
+            match Native.read(line.at, mut pcm, mut why, mut used) {
+                1 => return .Sound,
+                0 => {},
+                -2 => fail .Sound { why: "another device is the default now" },
+                _ => fail .Sound { why: "the sound server ended it: ${text_of(why, used)}" },
+            }
+            let now: u64 = std.sys.Clock.now()
+            if now >= end { return .Quiet }
+            line.wait(end - now)
+        }
+        .Quiet
+    }
+
+    fn close(source: u64) {
+        let held: Option<Line> = open_ones.with({ mut ones => if source < ones.len() { std.mem.replace(mut ones[source], .None) } else { .None } })
+        if held is .Some(line) { Native.close(line.at) }
+    }
+
+    fn backlog_ns(_source: u64) -> u64 { remoted.audio.BACKLOG_MS.to_u64() * 1_000_000 }
+}
+
+priv fn place(mut ones: Vec<Option<Line>>, line: Line) -> u64 {
+    for i in 0..ones.len() {
+        if ones[i] is .None {
+            ones[i] = .Some(line)
+            return i
+        }
+    }
+    ones.push(.Some(line))
+    ones.len() - 1
+}
+
+priv fn drop(move ones: std.sync.Mutex<Vec<Option<Line>>>) needs { Native } {
+    for one in std.sync.Mutex.into_inner(move ones) { if one is .Some(line) { Native.close(line.at) } }
+}

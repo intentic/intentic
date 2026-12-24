@@ -1,0 +1,206 @@
+/// The one core a process runs: its store, what it knows, its open conversations, the grammars and the connections it keeps, shared by
+/// the threads that work for it. The app starts it once, from its `Application`, so it outlives every screen; a second start finds the
+/// first and keeps it.
+///
+/// Work that waits (a call, a stream, a round of reads) runs on a thread of its own ([[Task]]), so it holds nothing up.
+namespace mobile
+
+/// A thread's hold on the core: what each field points to is shared with every other thread's. [[Core.release]] ends it.
+pub struct Core {
+    /// Where the platform and the web editor live; the key it came with stays with the store.
+    config: Shared<mobile.bridge.Config>
+    pace: Pace
+    state: Shared<Mutex<State>>
+    /// Set once the app has heard what was kept ([[boot]]).
+    said: Shared<std.sync.WaitFlag>
+    rooms: Shared<Mutex<mobile.conversation.Rooms>>
+    store: Shared<Mutex<mobile.store.Store>>
+    grammars: Shared<Mutex<mobile.syntax.Spare>>
+    pool: fetch.Pool
+}
+
+/// What closing the core takes.
+pub bundle Closing = { mobile.store.Sqlite, mobile.syntax.Onig, std.sys.Net, std.sys.Poll, awslc.tls.Native }
+
+/// The same, on a phone.
+pub layer OnPhone = { mobile.store.Sqlite, mobile.syntax.Onig, std.sys.Net.Live, std.sys.Poll.Live, awslc.tls.Native }
+
+pub enum StartError {
+    Store(mobile.store.StoreError)
+    Key(mobile.store.SealError)
+}
+
+pub fn StartError.message(e: StartError) -> str {
+    match e {
+        .Store(why) => "the store would not open: ${why.message()}"
+        .Key(why) => why.message()
+    }
+}
+
+/// The core on the store at `path`, a file made if it is absent.
+pub fn Core.open(path: str, move config: mobile.bridge.Config) -> Core needs { mobile.store.Sqlite } fails { StartError } {
+    Core.paced(path, config, Pace.usual())?
+}
+
+fn Core.paced(path: str, move config: mobile.bridge.Config, pace: Pace) -> Core needs { mobile.store.Sqlite } fails { StartError } {
+    let sealer = mobile.store.Sealer.new(config.secret_key) catch { why => fail .Key(why) }
+    config.secret_key = ""
+    let store = mobile.store.Store.open(path, move sealer) catch { why => fail .Store(why) }
+    Core {
+        config: Shared.new(config)
+        pace
+        state: Shared.new_mutex(State.new())
+        said: Shared.new(std.sync.WaitFlag.new())
+        rooms: Shared.new_mutex(mobile.conversation.Rooms.new(mobile.conversation.Settings {}))
+        store: Shared.new_mutex(move store)
+        grammars: Shared.new_mutex(mobile.syntax.Spare {})
+        pool: fetch.Pool.new(mobile.net.options())
+    }
+}
+
+/// Another hold on the same core.
+pub fn Core.share(c: Core) -> Core {
+    Core {
+        config: c.config.share()
+        pace: c.pace
+        state: c.state.share()
+        said: c.said.share()
+        rooms: c.rooms.share()
+        store: c.store.share()
+        grammars: c.grammars.share()
+        pool: c.pool.share()
+    }
+}
+
+/// The last hold to go closes the store and the connections.
+pub fn Core.release(move c: Core) needs { Closing } {
+    let Core { config, state, said, rooms, store, grammars, pool, .. } = move c
+    Shared.release(move config)
+    Shared.release_mutex_with(move state, { move held => State.release(move held) })
+    let_flag_go(move said)
+    Shared.release_mutex_with(move rooms, { move held => mobile.conversation.Rooms.release(move held) })
+    Shared.release_mutex_with(move store, { move held => mobile.store.Store.close(move held) })
+    Shared.release_mutex_with(move grammars, { move held => mobile.syntax.Spare.close(move held) })
+    pool.release()
+}
+
+/// `agent`'s rows, where its conversation is open. The caller releases them.
+pub fn Core.rows(c: Core, agent: str) -> Option<Shared<Mutex<mobile.conversation.Conversation>>> {
+    Shared.with_mutex(c.rooms) { mut rooms => rooms.find(agent) }
+}
+
+fn Core.locale(c: Core) -> mobile.words.Locale { Shared.with_mutex(c.rooms) { mut rooms => rooms.locale() } }
+
+fn Core.platform(c: Core) -> mobile.session.Platform {
+    Shared.with(c.config) { config => mobile.session.Platform { api: config.api_url.clone(), web: config.web_url.clone() } }
+}
+
+/// What the core tells the app.
+pub shareable service Events {
+    fn say(move event: mobile.bridge.Event);
+}
+
+/// Work that runs on a thread of its own. What it holds is released as it ends ([[Task.release]]), whether it ran or not.
+pub enum Task {
+    /// Reads the grammars and colours the language most of a transcript's code is in, which the first screen's rows would
+    /// otherwise wait on.
+    Warm
+    /// Says what the app sees first, then has the network confirm it.
+    Boot
+    /// Answers call `id` with an [[mobile.bridge.Event.Reply]].
+    Call { id: i32, request: mobile.bridge.Request }
+    /// Streams a fixture's turn into its open conversation.
+    Stream { agent: str, turn: Turn }
+    /// Keeps the open sandbox connected.
+    Link { errand: mobile.net.Errand, turn: u64, sandbox: str }
+    /// Keeps an open conversation up to date.
+    Follow { room: mobile.conversation.Room, sandbox: str, again: bool }
+    /// Takes its share of a round of reads.
+    Read { round: Round }
+    /// Reads the asks that board cards wait with.
+    Asks { errand: mobile.net.Errand }
+    /// Reads the bar's counts that went stale.
+    Count { errand: mobile.net.Errand, sandbox: str, turn: u64 }
+    /// Asks the other sandboxes what waits there.
+    Watch { errand: mobile.net.Errand }
+    /// Reads the account's picture.
+    Picture { errand: mobile.net.Errand, image: Option<str> }
+    /// The sandbox would not open: goes on to another where it is gone.
+    ShutOut { errand: mobile.net.Errand, sandbox: str }
+    /// Reads the sandboxes again.
+    Refresh { errand: mobile.net.Errand }
+    /// Sends what the outbox kept.
+    Flush { errand: mobile.net.Errand, sandbox: str }
+    /// Reads the unsent words the sandbox holds.
+    Drafts { errand: mobile.net.Errand, sandbox: str }
+    /// Writes one draft to the sandbox. `read`: its list was just read.
+    WriteDraft { errand: mobile.net.Errand, sandbox: str, id: str, read: bool }
+}
+
+fn Task.release(move t: Task) {
+    match move t {
+        .Link { errand, .. } | .Asks { errand } | .Count { errand, .. } | .Watch { errand } | .Picture { errand, .. } | .ShutOut { errand, .. } | .Refresh { errand } |
+            .Flush { errand, .. } | .Drafts { errand, .. } | .WriteDraft { errand, .. } => errand.release()
+        .Follow { room, .. } => mobile.conversation.Room.release(move room)
+        .Read { round } => Round.release(move round)
+        .Warm | .Boot | .Call { .. } | .Stream { .. } => {}
+    }
+}
+
+/// A fixture's turn: how long it streams, and how long after its rows are shown it starts.
+pub struct Turn {
+    pub spec: mobile.conversation.fixture.StreamSpec
+    pub stream_ms: u64
+    pub delay_ms: u64
+}
+
+/// Threads for work.
+pub shareable service Tasks {
+    /// Runs `task` on the core, on a thread of its own.
+    fn start(core: Core, move task: Task);
+}
+
+/// Starts the app's call `id`. Its answer comes as a [[mobile.bridge.Event.Reply]].
+pub fn Core.call(c: Core, id: i32, move request: mobile.bridge.Request) needs { Tasks } {
+    match request {
+        .OpenConversation { agent } | .CloseConversation { agent } => Shared.with_mutex(c.rooms) { mut rooms => rooms.called(agent, id) }
+        _ => {}
+    }
+    Tasks.start(c, .Call { id, request })
+}
+
+/// Runs one task to its end.
+pub fn Core.run(c: Core, move task: Task) needs { Means } {
+    c.work(task)
+    Task.release(move task)
+}
+
+priv fn Core.work(c: Core, task: Task) needs { Means } {
+    match task {
+        .Warm => c.warm()
+        .Boot => boot(c)
+        .Call { id, request } => {
+            let outcome = handle(c, id, request.clone())
+            Events.say(.Reply { id, outcome })
+        }
+        .Stream { agent, turn } => stream(c, agent, turn.clone())
+        .Link { errand, turn, sandbox } => link(c, sandbox, turn, errand)
+        .Follow { room, sandbox, again } => follow(c, room, sandbox, again)
+        .Read { round } => round.work(c)
+        .Asks { errand } => read_asks_due(c, errand)
+        .Count { errand, sandbox, turn } => count(c, sandbox, turn, errand)
+        .Watch { errand } => ask_others(c, errand)
+        .Picture { errand, image } => account_picture(c, image, errand)
+        .ShutOut { errand, sandbox } => shut_out(c, sandbox, errand)
+        .Refresh { errand } => if (try refresh_sandboxes(c, errand)) is .Err(why) { note("sandboxes: ${why.message()}") }
+        .Flush { errand, sandbox } => flush_outbox(c, sandbox, errand)
+        .Drafts { errand, sandbox } => { let _ = read_drafts(c, sandbox, errand) }
+        .WriteDraft { errand, sandbox, id, read } => write_draft(c, sandbox, id, read, errand)
+    }
+}
+
+priv fn Core.warm(c: Core) needs { mobile.syntax.Onig } {
+    provide { mobile.syntax.Colours.Of(c.grammars) } {
+        let _ = mobile.syntax.Colours.colour("ts", "export const a = async (b: string) => b;\n")
+    }
+}

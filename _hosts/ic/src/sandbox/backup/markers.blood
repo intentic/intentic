@@ -1,0 +1,145 @@
+/// THE LAST FULL BACKUP, per repository. `last-full-backup` says when the last full backup finished AND into which
+/// repository (`{"at","repo","snapshot"}`): a remote repository is only known to hold backups by that stamp, and a stamp
+/// left by another repository would make a newly chosen one look backed up already (its first full upload then falls on
+/// an update, and `ic sandbox backups` reads a repository that does not exist). A bare number, from an ic before
+/// repositories could move, is a stamp of this machine's own disk.
+namespace ic.sandbox.backup
+
+/// The marker's body, naming the snapshot when there is one.
+pub fn last_full_body(at: u64, repo: str, snapshot: Option<str>) -> str {
+    let fields: Vec<(str, std.json.Value)> = [("at", ic.json.num(at)), ("repo", ic.json.str(repo))]
+    if snapshot is .Some(id) { fields.push(("snapshot", ic.json.str(id))) }
+    jsonx.encode(ic.json.object(move fields))
+}
+
+/// What a marker says.
+@derive(Eq)
+struct Marker {
+    at: u64
+    /// `.None` from an ic before repositories could move.
+    repo: Option<std.json.Value> = .None
+    snapshot: Option<str> = .None
+}
+
+/// `.None` when it names no moment.
+fn marker_of(text: str) -> Option<Marker> {
+    let said = text.trim()
+    let bare: Option<u64> = try said.parse_u64()
+    if bare is .Some(at) { return .Some(Marker { at }) }
+    let value = ic.json.parse(said)?
+    .Some(Marker {
+        at: ic.json.count(value, "/at")?,
+        repo: .Some((ic.json.find(value, "/repo") ?? std.json.Value.Null).to_owned()),
+        snapshot: ic.json.text(value, "/snapshot"),
+    })
+}
+
+priv fn marker_at(path: str) -> Option<Marker> needs { std.sys.Fs } { marker_of(ic.files.text(path)?) }
+
+/// This side's last full backup of a sandbox, daily or onto a drive, whichever is newer: the listing's `lastBackup`,
+/// `{at, repo, snapshot}`. Null when this side has taken none.
+pub fn last_backup(slug: str) -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
+    let newest = marker_at(last_path(slug))
+    if marker_at(last_drive_path(slug)) is .Some(drive) {
+        if !(newest is .Some(daily) && daily.at > drive.at) { newest = .Some(drive) }
+    }
+    let .Some(marker) = newest else { return .Null }
+    ic.json.object([
+        ("at", ic.json.num(marker.at)),
+        ("repo", marker.repo ?? ic.json.str(repo_dir(slug))),
+        ("snapshot", ic.json.maybe(marker.snapshot)),
+    ])
+}
+
+/// When a full backup last finished into `location`; `.None` when the marker names another.
+fn last_full(slug: str, location: ic.sandbox.backup_repo.Location) -> Option<u64> needs { std.sys.Env, std.sys.Fs } {
+    last_full_into(marker_at(last_path(slug))?, location, repo_dir(slug))
+}
+
+fn last_full_into(marker: Marker, location: ic.sandbox.backup_repo.Location, local: str) -> Option<u64> {
+    let named = if marker.repo is .Some(repo) { repo.as_str()? } else { local.clone() }
+    let same = if marker.repo is .None { location == .Folder { path: named } } else { named == location.spelled() }
+    if same { .Some(marker.at) } else { .None }
+}
+
+/// When this side last backed this sandbox up: the stamp a full backup leaves, else the moment its repository last took
+/// a snapshot (an older ic left no stamp). `.None` when there is no repository here at all.
+pub fn last_here(slug: str) -> Option<u64> needs { std.sys.Env, std.sys.Fs } {
+    if marker_at(last_path(slug)) is .Some(marker) { return .Some(marker.at) }
+    for path in [ic.files.join(repo_dir(slug), "snapshots"), repo_dir(slug)] {
+        if ic.files.stat(path) is .Some(stat) { return .Some(ms_of(stat.modified)) }
+    }
+    .None
+}
+
+/// Milliseconds since the epoch; 0 for a moment before it.
+priv fn ms_of(at: std.time.Timestamp) -> u64 {
+    if at.ns > 0 { at.ns.to_u64() / 1_000_000 } else { 0 }
+}
+
+/// Where the last backup of a sandbox is said, on its own volume.
+const BACKUP_FILE: str = "/history/.ic/backup.json"
+
+/// What it says: which side took the backup, when (the container's clock), and which snapshot. Every backup is a full
+/// one; `scope` stays for the readers of before, to whom "state" was the one taken before an update.
+fn backup_body(side: ic.sandbox.side.Side, snapshot: str) -> std.json.Value {
+    ic.json.object([
+        ("side", ic.json.str(side.platform)),
+        ("env", ic.json.maybe(side.env)),
+        ("at", ic.json.str(ic.sandbox.inside.NOW)),
+        ("snapshot", ic.json.str(snapshot)),
+        ("scope", ic.json.str("full")),
+    ])
+}
+
+/// Which side's backup a sandbox's `backup.json` names, and when it was taken.
+fn backup_of(value: std.json.Value) -> Option<(ic.sandbox.side.Side, u64)> {
+    let platform = ic.json.text(value, "/side")?
+    if platform.len() == 0 { return .None }
+    .Some((ic.sandbox.side.Side.new(platform, ic.json.text(value, "/env")), ic.json.count(value, "/at")?))
+}
+
+/// The last backup any side said it took of this sandbox, off its volume.
+pub fn last_said(slug: str) -> Option<(ic.sandbox.side.Side, u64)> needs { ic.docker.Cli, std.sys.Fs } {
+    let holder = ic.sandbox.inside.holder(slug)?
+    if ic.sandbox.inside.read(holder, BACKUP_FILE) is .Found { value } { backup_of(value) } else { .None }
+}
+
+/// The sandboxes this side holds backups of: a folder under `backups/`, or a key without one.
+pub fn held_here() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let home = ic.logfile.intentic_home()
+    let slugs: Vec<str> = []
+    let backups = ic.files.join(home, "backups")
+    for entry in ic.files.list(backups) {
+        if ic.files.is_dir(ic.files.join(backups, entry.name)) { slugs.push(entry.name.clone()) }
+    }
+    for entry in ic.files.list(ic.files.join(home, "keys")) {
+        let .Ok(rest) = try entry.name.strip_prefix("backup-") else { continue }
+        let .Ok(slug) = try rest.strip_suffix(".key") else { continue }
+        if slug.len() > 0 { slugs.push(slug) }
+    }
+    slugs.sort()
+    slugs.dedup()
+    slugs
+}
+
+/// Whether ic's own repository of a sandbox is there.
+fn is_held(slug: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    ic.files.exists(ic.files.join(repo_dir(slug), "config"))
+}
+
+/// What ic's own repository of a sandbox takes on this machine's disk, as last measured; `.None` where there is none,
+/// or it was never measured (tidy measures it). The listing's `backupBytes`.
+pub fn held_bytes(slug: str) -> Option<u64> needs { std.sys.Env, std.sys.Fs } {
+    if !is_held(slug) { return .None }
+    let bytes: Option<u64> = try ic.files.text(held_path(slug))?.trim().parse_u64()
+    bytes
+}
+
+/// Measures ic's own repository of a sandbox and writes the size down for the listing. The bytes it holds now.
+fn measure_held(slug: str) -> u64 needs { std.sys.Env, std.sys.Fs } {
+    let bytes = ic.util.folder_bytes(repo_dir(slug)) ?? 0
+    // Read again by the next listing, and measured again by the next backup.
+    let _written = try ic.files.replace(held_path(slug), "$bytes")
+    bytes
+}

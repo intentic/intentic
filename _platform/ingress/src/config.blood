@@ -1,0 +1,136 @@
+/// What the deployment injects, read from the environment once at start; nothing is baked but the build id. The edge holds
+/// no credential that can create anything: it verifies a signature and forwards bytes.
+namespace ingress.config
+
+pub struct Config {
+    /// The platform's Ed25519 public key, SPKI PEM; the edge refuses to start without it (`INGRESS_PUBLIC_KEY`).
+    pub public_key: str
+    /// The platform's hsig/1 public key in base64url, which verifies the hybrid grant `ig2`; empty takes `ig1` alone
+    /// (`INGRESS_PUBLIC_KEY_PQ`, printed by the platform's `pq-keys`).
+    pub public_key_pq: str
+    pub host: str
+    pub port: u16
+    /// Which image this is, baked at build (`INGRESS_BUILD`); empty is an unreleased build.
+    pub build: str
+    /// This machine's name to peers and on `/health`; empty falls back to Fly's machine id, else a random one.
+    pub instance_id: str
+    /// A static peer list off Fly, `host[:port[:internalPort]]` comma-separated (`INGRESS_PEERS`).
+    pub peers: str
+    /// The address peers reach this machine at; empty routes but cannot advertise (`INGRESS_ADVERTISE_HOST`).
+    pub advertise_host: str
+    /// The holds protocol's private listener, never published (`INGRESS_INTERNAL_PORT` / `_HOST`).
+    pub internal_port: u16
+    pub internal_host: str
+    pub fly_app_name: str
+    pub fly_private_ip: str
+    pub fly_machine_id: str
+    /// Where to ask whether a sandbox still exists; empty turns revocation off (`PLATFORM_URL`).
+    pub platform_url: str
+    pub log_level: str
+    /// Human-readable lines instead of JSON (`LOG_PRETTY`).
+    pub log_pretty: bool
+    /// Where the edge terminates TLS itself (`INGRESS_TLS_PORT`); `None` leaves TLS to whatever is in front of it.
+    pub tls_port: Option<u16>
+    /// The certificate as a PEM pair an operator renews (`INGRESS_TLS_CERT_FILE` / `INGRESS_TLS_KEY_FILE`).
+    pub tls_cert_file: str
+    pub tls_key_file: str
+    /// Where the platform's certificate is kept between restarts (`INGRESS_TLS_CACHE_FILE`, default `DEFAULT_CACHE_FILE`);
+    /// `off` keeps it in memory only. Unused with a PEM pair on disk.
+    pub tls_cache_file: str
+    /// What this edge presents to the platform: to fetch the certificate it issued, and to ask whether a request may wake a
+    /// hosted sandbox that sleeps (`ingress.wakes`) (`INGRESS_PLATFORM_TOKEN`).
+    pub platform_token: str
+    /// The TLS port sits behind a TCP passthrough that opens each connection with a PROXY header
+    /// (`INGRESS_PROXY_PROTOCOL`).
+    pub proxy_protocol: bool
+    /// Where the QUIC door listens on UDP (`INGRESS_QUIC_PORT`), with the TLS listener's certificate; `None` is off.
+    pub quic_port: Option<u16>
+    /// The UDP address it binds (`INGRESS_QUIC_HOST`, else `INGRESS_HOST`); Fly carries UDP only to `fly-global-services`.
+    pub quic_host: str
+    /// What TCP answers advertise HTTP/3 with, naming the public UDP port (`INGRESS_ALT_SVC`, e.g. `h3=":443"; ma=86400`).
+    pub alt_svc: str
+}
+
+/// Where the platform's certificate is kept unless `INGRESS_TLS_CACHE_FILE` names another file (or `off`).
+pub const DEFAULT_CACHE_FILE: str = "/var/lib/intentic-ingress/certificate.json"
+
+/// A port variable that holds something else.
+@derive(Eq, Show)
+pub struct NotPort { pub name: str, pub value: str, pub why: str }
+
+pub fn NotPort.message(refused: NotPort) -> str { "${refused.name}=${refused.value} is not a port: ${refused.why}" }
+
+pub fn Config.from_env() -> Config needs { std.sys.Env } fails { NotPort } {
+    Config {
+        public_key: text("INGRESS_PUBLIC_KEY"),
+        public_key_pq: text("INGRESS_PUBLIC_KEY_PQ"),
+        host: text_or("INGRESS_HOST", "::"),
+        port: port_or("INGRESS_PORT", 8080)?,
+        build: text("INGRESS_BUILD"),
+        instance_id: text("INGRESS_INSTANCE_ID"),
+        peers: text("INGRESS_PEERS"),
+        advertise_host: text("INGRESS_ADVERTISE_HOST"),
+        internal_port: port_or("INGRESS_INTERNAL_PORT", 8081)?,
+        internal_host: text("INGRESS_INTERNAL_HOST"),
+        fly_app_name: text("FLY_APP_NAME"),
+        fly_private_ip: text("FLY_PRIVATE_IP"),
+        fly_machine_id: text("FLY_MACHINE_ID"),
+        platform_url: text("PLATFORM_URL"),
+        log_level: text_or("LOG_LEVEL", "info"),
+        log_pretty: flag("LOG_PRETTY"),
+        tls_port: maybe_port("INGRESS_TLS_PORT")?,
+        tls_cert_file: text("INGRESS_TLS_CERT_FILE"),
+        tls_key_file: text("INGRESS_TLS_KEY_FILE"),
+        tls_cache_file: text_or("INGRESS_TLS_CACHE_FILE", DEFAULT_CACHE_FILE),
+        platform_token: text("INGRESS_PLATFORM_TOKEN"),
+        proxy_protocol: flag("INGRESS_PROXY_PROTOCOL"),
+        quic_port: maybe_port("INGRESS_QUIC_PORT")?,
+        quic_host: text_or("INGRESS_QUIC_HOST", text_or("INGRESS_HOST", "::")),
+        alt_svc: text("INGRESS_ALT_SVC"),
+    }
+}
+
+/// What this edge serves beyond HTTPS over TCP, read off what it binds: the QUIC door carries a netd's tunnel, a browser's
+/// HTTP/3 and its WebTransport session alike, and the process does not start when it cannot bind it.
+pub fn Config.transports(c: Config) -> Vec<tunnel.Transport> { if c.quic_port is .Some(_) { tunnel.TRANSPORTS.to_vec() } else { [] } }
+
+priv fn text(name: str) -> str needs { std.sys.Env } { (std.sys.Env.var(name) ?? "").trim() }
+
+priv fn text_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let value: str = text(name)
+    if value == "" { fallback.clone() } else { value }
+}
+
+priv fn flag(name: str) -> bool needs { std.sys.Env } {
+    match text(name) {
+        "true" | "1" | "yes" => true,
+        _ => false,
+    }
+}
+
+priv fn maybe_port(name: str) -> Option<u16> needs { std.sys.Env } fails { NotPort } {
+    if text(name) == "" { .None } else { .Some(port_or(name, 0)?) }
+}
+
+priv fn port_or(name: str, fallback: u16) -> u16 needs { std.sys.Env } fails { NotPort } {
+    let value: str = text(name)
+    if value == "" { return fallback }
+    match port_number(value) {
+        .Ok(port) => port,
+        .Err(why) => fail NotPort { name: name.clone(), value, why },
+    }
+}
+
+/// A port in decimal, or why it is none.
+pub fn port_number(value: str) -> std.Result<u16, str> {
+    let bytes: [u8] = value
+    let from: u64 = if bytes.len() > 1 && bytes[0] == '+' { 1 } else { 0 }
+    if bytes.len() == 0 { return .Err("cannot parse integer from empty string") }
+    let port: u64 = 0
+    for byte in bytes[from..] {
+        if byte < '0' || byte > '9' { return .Err("invalid digit found in string") }
+        port = port * 10 + (byte - '0').to_u64()
+        if port > 65535 { return .Err("number too large to fit in target type") }
+    }
+    .Ok(port.to_u16())
+}

@@ -48,7 +48,7 @@ test("each enrolled runner is registered by its token's digest once netd reports
     const uplinks = runnerUplinks((message) => told.push(message), enrolledRunnersAt(root), failOnError);
     uplinks.heard(reported([]));
     await uplinks.reconcile();
-    // The digest netd checks a dial's token against (uplinks.rs `digest_of`): the token's own SHA-256.
+    // The digest netd checks a dial's token against (uplinks.blood `digest_of`): the token's own SHA-256.
     expect(told).toEqual([{ kind: "runnerUplink", runner: "r1", tokenSha256: sha256Hex(token) }]);
     // Registered: the same digest is not sent again on netd's report or a beat.
     uplinks.heard(reported([["r1", true]]));

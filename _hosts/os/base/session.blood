@@ -57,11 +57,11 @@ pub fn browse(page: str) -> Option<str> needs { Kernel } {
     if f.pid == 0 {
         setsid()
         let null = open("/dev/null", O_RDWR, 0) catch { std.os.Errno { .. } => -1 }
-        for fd in 0..3 { dup_to(null, fd.to_i32()) catch { std.os.Errno { .. } => {} } }
+        for fd in 0..3 { let _ = try dup_to(null, fd.to_i32()) }
         close_from(3)
-        prctl(38, 1, 0) catch { std.os.Errno { .. } => {} }
+        let _ = try prctl(38, 1, 0)
         become(BROWSER, BROWSER, [105]) catch { std.os.Errno { .. } => exit(1) }
-        exec("/bin/sh", ["sh", "/usr/lib/os/desktop/browser", page.clone()], ["PATH=$PROGRAMS/bin:/usr/bin", "HOME=$BROWSER_HOME", "LANG=C.UTF-8"]) catch { std.os.Errno { .. } => {} }
+        let _ = try exec("/bin/sh", ["sh", "/usr/lib/os/desktop/browser", page.clone()], ["PATH=$PROGRAMS/bin:/usr/bin", "HOME=$BROWSER_HOME", "LANG=C.UTF-8"])
         exit(127)
     }
     close(f.pidfd)

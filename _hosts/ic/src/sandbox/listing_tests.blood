@@ -1,0 +1,227 @@
+namespace ic.sandbox.listing
+
+priv fn rows() -> Vec<Row> {
+    rows_from(
+        "intentic-sandbox-work\trunning\tghcr.io/intentic/sandbox:stable\nintentic-sandbox-tunnel-work\texited\tcloudflare/cloudflared\nintentic-sandbox-tunnel-lab\tcreated\tintentic-sandbox-env-lab:abc\n",
+    )
+}
+
+/// The rows as listed, each given what `about` says of it.
+priv fn listing(rows: [Row], about: |Known| -> Known) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for one in sandboxes_of(rows) { out.push(ic.json.object(listed(about(one), rows, { _ => true }))) }
+    out
+}
+
+priv fn row(all: [std.json.Value], slug: str) -> std.json.Value {
+    for one in all { if ic.json.text(one, "/slug") == .Some("$slug") { return one.clone() } }
+    .Null
+}
+
+/// A row's `resources` with `shape`, once the reading inside said `said`.
+priv fn told(said: str, shape: str) -> std.json.Value {
+    with_bounds(ic.fake.json("{\"shape\":$shape}"), ic.sandbox.containment.parse_reading(said))
+}
+
+test "the swap bound in force is listed as read inside and a live swap is the shapes" {
+    let owned = told("root=max\nworkload=4294967296\noverride={\"swapGib\":4}\n", r#"{"swapGib":null}"#)
+    assert ic.json.has(owned, "/swapMaxBytes") && ic.json.count(owned, "/swapMaxBytes") is .None
+    assert ic.json.count(owned, "/workloadSwapMaxBytes") == .Some(4_294_967_296)
+    assert ic.json.count(owned, "/shape/swapGib") == .Some(4)
+    // An image without a workload leaf lists the root alone, and keeps the swap its env names.
+    let older = told("root=max\nworkload=\noverride=\n", r#"{"swapGib":2}"#)
+    assert !ic.json.has(older, "/workloadSwapMaxBytes")
+    assert ic.json.count(older, "/shape/swapGib") == .Some(2)
+    // Set back to the default live: listed as the default, over the number its env still names.
+    let back = told("root=max\nworkload=4294967296\noverride={\"default\":true,\"swapGib\":4}\n", r#"{"swapGib":2}"#)
+    assert ic.json.has(back, "/shape/swapGib") && ic.json.count(back, "/shape/swapGib") is .None
+    // Resized live: the caps the override names win over the env's, one it does not name stays.
+    let resized = told(
+        "root=max\nworkload=4294967296\noverride={\"swapGib\":4,\"default\":true,\"memoryGib\":16,\"cpus\":null}\n",
+        r#"{"memoryGib":12,"cpus":4,"swapGib":null}"#,
+    )
+    assert jsonx.encode(resized).contains(r#""shape":{"cpus":null,"memoryGib":16,"swapGib":null}"#)
+}
+
+test "a copy a move between engines left behind is never listed" {
+    // During a move (the sandbox's container renamed, nothing yet on the other engine) and after it.
+    for text in [
+        "intentic-sandbox-work.moved\texited\timg:1\n",
+        "intentic-sandbox-work\trunning\timg:1\nintentic-sandbox-work.moved\texited\timg:1\n",
+    ] { assert !sandboxes_of(rows_from(text)).any({ one => one.slug.ends_with(".moved") }) }
+}
+
+test "a parked container is listed as its sandbox only when it stands alone" {
+    let probation = listing(
+        rows_from("intentic-sandbox-work\trunning\timg:new\nintentic-sandbox-work.previous\texited\timg:old\n"),
+        { one => one.clone() },
+    )
+    assert probation.len() == 1
+    assert ic.json.text(probation[0], "/slug") == .Some("work")
+    assert !ic.json.has(probation[0], "/parked")
+    let interrupted = listing(rows_from("intentic-sandbox-work.previous\texited\timg:old\n"), { one => one.clone() })
+    assert ic.json.text(interrupted[0], "/slug") == .Some("work")
+    assert ic.json.flag(interrupted[0], "/parked") == .Some(true)
+    assert ic.json.flag(interrupted[0], "/running") == .Some(false)
+}
+
+test "a sandbox put to sleep is listed asleep until it runs again" {
+    let rows = rows_from("intentic-sandbox-nap\texited\timg:1\nintentic-sandbox-woke\trunning\timg:1\nintentic-sandbox-off\texited\timg:1\n")
+    let all = listing(rows, { one =>
+        // One started from Docker Desktop before any fix run cleared the record is awake.
+        let record = if one.slug == "off" { ic.record.ChannelRecord { held: true } } else { ic.record.ChannelRecord { asleep: true } }
+        Known { record: .Some(record), ..one.clone() }
+    })
+    assert ic.json.flag(row(all, "nap"), "/asleep") == .Some(true)
+    assert ic.json.flag(row(all, "woke"), "/asleep") == .Some(false)
+    // Held is not asleep.
+    assert ic.json.flag(row(all, "off"), "/asleep") == .Some(false)
+}
+
+test "a sidecar is a tunnel whose sandbox exists and a tunnel named sandbox is a sandbox" {
+    let rows = rows()
+    assert rows.len() == 3
+    assert is_sidecar("intentic-sandbox-tunnel-work", rows)
+    // A user's own subdomain may be `tunnel-lab`: no `intentic-sandbox-lab` exists, so it is a sandbox.
+    assert !is_sidecar("intentic-sandbox-tunnel-lab", rows)
+}
+
+test "the listing carries running desired and staged state in the contracts shape" {
+    let object = ic.fake.json(
+        r#"{"Name":"/intentic-sandbox-work","HostConfig":{"Memory":12884901888,"NanoCpus":4000000000,"Privileged":false,"DeviceRequests":[{"Driver":"","Capabilities":[["gpu"]]}]},"Config":{"Env":["SANDBOX_MEMORY=12g","SANDBOX_RUNTIME=--gpus=all","SANDBOX_OVERLAY_RUNTIME=--device=/dev/net/tun"]}}"#,
+    )
+    let record = ic.record.ChannelRecord {
+        staged: .Some("img:next"),
+        staged_version: .Some("1.4.2"),
+        desired: .Some(ic.shape.Shape { memory: .Some("20g"), gpus: true, swap: .Some("2g") }),
+    }
+    let all = listing(rows(), { one =>
+        if one.slug != "work" { return one.clone() }
+        Known { inspected: .Some(object.clone()), record: .Some(record.clone()), ..one.clone() }
+    })
+    assert all.len() == 2
+    assert all[0] == ic.fake.json(
+        r#"{"slug":"work","container":"intentic-sandbox-work","running":true,"asleep":false,"image":"ghcr.io/intentic/sandbox:stable","tunnelRunning":false,"resources":{"memoryBytes":12884901888,"cpus":4.0,"privileged":false,"gpu":true,"hostRuntime":["--gpus=all"],"overlayRuntime":["--device=/dev/net/tun"],"shape":{"memoryGib":12,"cpus":null,"privileged":false,"gpu":true,"swapGib":null},"desired":{"memoryGib":20,"cpus":null,"privileged":false,"gpu":true,"swapGib":2}},"staged":{"image":"img:next","version":"1.4.2"}}"#,
+    )
+    // Not inspected (it vanished, or the inspect failed): listed, with nothing said about its share.
+    assert all[1] == ic.fake.json(
+        r#"{"slug":"tunnel-lab","container":"intentic-sandbox-tunnel-lab","running":false,"asleep":false,"image":"intentic-sandbox-env-lab:abc"}"#,
+    )
+}
+
+priv fn env_of(slug: str) -> str {
+    match slug {
+        "mine" => r#"["HOST_PLATFORM=linux"]"#,
+        "theirs" => r#"["HOST_PLATFORM=windows"]"#,
+        "silent" => r#"["HOST_PLATFORM=windows","HOST_ENV=gone"]"#,
+        _ => r#"["PATH=/bin"]"#,
+    }
+}
+
+test "a sandbox the other side of this computer created is marked as kept there" {
+    let rows = rows_from("intentic-sandbox-mine\trunning\timg:1\nintentic-sandbox-theirs\trunning\timg:1\nintentic-sandbox-old\trunning\timg:1\nintentic-sandbox-silent\trunning\timg:1\n")
+    let here = ic.sandbox.side.Side.new("linux", .Some("archlinux"))
+    let all = listing(rows, { one =>
+        let object = ic.fake.json("{\"Config\":{\"Env\":${env_of(one.slug)}}}")
+        let keeper = kept_by(.Some(object), here)
+        let adoption: Option<ic.sandbox.side.Adoption> = if one.slug == "silent" {
+            .Some(ic.sandbox.side.Adoption { from: ic.sandbox.side.Side.new("windows", .Some("gone")), since: .Some(5) })
+        } else {
+            .None
+        }
+        Known { keeper, adoption, ..one.clone() }
+    })
+    assert !ic.json.has(row(all, "mine"), "/keptElsewhere")
+    assert ic.json.text(row(all, "theirs"), "/keptElsewhere") == .Some("windows")
+    // A container from before HOST_PLATFORM is everyone's.
+    assert !ic.json.has(row(all, "old"), "/keptElsewhere")
+    // A keeper gone silent: listed as this side's to run, naming whose it is.
+    assert !ic.json.has(row(all, "silent"), "/keptElsewhere")
+    assert ic.json.text(row(all, "silent"), "/adoptedFrom") == .Some("windows/gone")
+    assert ic.json.count(row(all, "silent"), "/keeperSilentSince") == .Some(5)
+}
+
+test "unbounded caps are absent and the nvidia driver is a gpu too" {
+    let object = ic.fake.json(
+        r#"{"HostConfig":{"Memory":0,"NanoCpus":0,"Privileged":true,"DeviceRequests":[{"Driver":"nvidia"}]},"Config":{"Env":[]}}"#,
+    )
+    assert resources_from(object, .None) == ic.fake.json(
+        r#"{"privileged":true,"gpu":true,"hostRuntime":[],"overlayRuntime":[],"shape":{"memoryGib":null,"cpus":null,"privileged":false,"gpu":false,"swapGib":null}}"#,
+    )
+}
+
+// The key is Docker's (`HostConfig`), not this repo's vocabulary. A sweep once renamed it in a reader and in its
+// fixtures together, and every cap read absent while the suite kept passing; a reader aimed at any other key sees an
+// unbounded, unprivileged container.
+test "the share is read under dockers own key so a renamed one cannot pass" {
+    let host = r#"{"Memory":17179869184,"NanoCpus":0,"Privileged":true,"DeviceRequests":null}"#
+    let config = r#"{"Env":["SANDBOX_RUNTIME=--privileged"]}"#
+    let emitted = resources_from(ic.fake.json("{\"HostConfig\":$host,\"Config\":$config}"), .None)
+    assert ic.json.count(emitted, "/memoryBytes") == .Some(17_179_869_184)
+    assert ic.json.flag(emitted, "/privileged") == .Some(true)
+    let renamed = resources_from(ic.fake.json("{\"DeviceConfig\":$host,\"Config\":$config}"), .None)
+    assert ic.json.flag(renamed, "/privileged") == .Some(false)
+    assert !ic.json.has(renamed, "/memoryBytes")
+}
+
+test "a line that is not one inspect object is skipped" {
+    let inspected = inspected_from("WARNING: something\n{\"Name\":\"/intentic-sandbox-a\"}\n")
+    assert inspected.len() == 1
+    assert inspected[0].container == "intentic-sandbox-a"
+}
+
+test "what runs is named by the listings own rules" {
+    let seen = seen_from(rows_from(
+        "intentic-sandbox-work\trunning\timg:new\nintentic-sandbox-work.previous\texited\timg:old\nintentic-sandbox-tunnel-work\trunning\tcloudflare/cloudflared\nintentic-sandbox-lab\texited\timg:1\nintentic-sandbox-gone.previous\trunning\timg:1\nintentic-sandbox-old.moved\texited\timg:1\n",
+    ))
+    // The sidecar, the parked container beside its live one and the moved copy are no sandbox; a parked container alone
+    // is its sandbox, down, whatever docker says of its state.
+    assert seen == [
+        Seen { slug: "work", container: "intentic-sandbox-work", running: true },
+        Seen { slug: "lab", container: "intentic-sandbox-lab", running: false },
+        Seen { slug: "gone", container: "intentic-sandbox-gone.previous", running: false },
+    ]
+}
+
+/// A Docker that answers, with one sandbox that runs.
+priv fn device() needs { bounded.Script, std.sys.Clock, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/me")
+    std.sys.Clock.sleep(std.time.seconds(600))
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    bounded.Script.on("docker ps -a", bounded.said("intentic-sandbox-work\trunning\timg:1\n"))
+    bounded.Script.on(
+        "docker inspect --format {{json .}} intentic-sandbox-work",
+        bounded.said("{\"Name\":\"/intentic-sandbox-work\",\"Config\":{\"Env\":[\"CONNECT_TOKEN=t\"]}}\n"),
+    )
+}
+
+/// Whether `path` holds more than null.
+priv fn shown(value: std.json.Value, path: str) -> bool {
+    if ic.json.find(value, path) is .Some(found) { !found.is_null() } else { false }
+}
+
+test "every row says its last backup or null on one line that reads" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        list_json()?
+        let line = std.sys.Stdio.Capture.stdout_text()?
+        assert line.ends_with("\n") && line.lines().len() == 1
+        let one = ic.fake.json(line)
+        assert ic.json.text(one, "/0/slug") == .Some("work")
+        for path in ["/0/lastBackup", "/0/backupBytes", "/0/displayName"] {
+            assert ic.json.has(one, path) && !shown(one, path)
+        }
+        // The report key its env yields is kept for a later run.
+        assert ic.record.read("work")?.report_key is .Some(_)
+    }
+}
+
+test "an engine that does not list its containers is a stop and never an empty list" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device()
+        bounded.Script.on("docker ps -a --filter", bounded.hung())
+        assert (try list_json()) is .Err(e) && e.said.contains("could not be listed")
+        assert (try seen()).is_err() && (try seen_inspected()).is_err()
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}

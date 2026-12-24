@@ -1,0 +1,51 @@
+/// An answer netd gives by itself, whole: what the refusals and the vitals are made of. One to a HEAD holds the body a GET would get,
+/// for its length alone.
+namespace netd.answer
+
+pub struct Answer {
+    pub status: u16
+    pub headers: reactor.http1.Headers
+    pub body: std.bytes.Bytes
+}
+
+pub fn Answer.new(status: u16) -> Answer {
+    Answer { status, headers: reactor.http1.Headers.new(), body: std.bytes.Bytes.new() }
+}
+
+/// A field whose name and value are netd's own words, or were a request's field already.
+pub fn Answer.put(mut a: Answer, name: str, value: [u8]) { let _ = try a.headers.set(name, value) }
+
+/// A short answer in words.
+pub fn plain(status: u16, message: str) -> Answer {
+    let answer: Answer = Answer.new(status)
+    answer.put("content-type", "text/plain; charset=utf-8")
+    answer.body.push_str(message)
+    answer
+}
+
+/// The daemon is not there to answer. It is being started again, so asking again soon is worth it.
+pub fn unavailable() -> Answer {
+    let answer: Answer = plain(503, "the sandbox daemon is restarting")
+    answer.put("retry-after", "1")
+    answer
+}
+
+pub fn bad_gateway(message: str) -> Answer { plain(502, message) }
+
+/// Answers the request that came by `near`. A client that has left misses nothing.
+pub fn Answer.send(move a: Answer, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream) {
+    let Answer { status, headers, body } = move a
+    let _ = l.reply(near, reactor.http1.Response { status, headers }, body)
+}
+
+/// The 101 to a request that opens a WebSocket: one naming the upgrade, the protocol, its version 13 and a key. None for any other.
+pub fn switching(request: reactor.http1.Request) -> Option<reactor.http1.Response> {
+    let headers: reactor.http1.Headers = request.headers
+    let version: [u8] = headers.get("sec-websocket-version") ?? b""
+    if request.minor == 0 || !headers.lists("connection", "upgrade") || !headers.lists("upgrade", "websocket") || !version.eq(b"13") { return .None }
+    let accepted: str = reactor.ws.accept_key(headers.get("sec-websocket-key")?)
+    let response: reactor.http1.Response = reactor.http1.Response.new(101)
+    response.body = .Empty
+    for (name, value) in [("connection", "Upgrade"), ("upgrade", "websocket"), ("sec-websocket-accept", accepted)] { let _ = try response.headers.set(name, value) }
+    .Some(response)
+}

@@ -1,0 +1,79 @@
+namespace pq_suite.hkem
+
+/// What an operation failed with, for the asserts below: `None` when it did not.
+priv fn opened(keys: KeyPair, sealed: Sealed, context: str, info: str) -> Option<Vec<u8>> needs { awslc.Native } {
+    try { .Some(keys.open(sealed, std.bytes.of_str(context), info)?) } catch {
+        pq_suite.Error.Crypto => .None
+        pq_suite.Error.Malformed(what) => { assert what == ""; .None }
+    }
+}
+
+priv fn derived(keys: KeyPair, enc: Encapsulation, context: str, info: str) -> Vec<u8> needs { awslc.Native } fails { pq_suite.Error } {
+    let key = keys.decapsulate(enc, std.bytes.of_str(context), info)?
+    let bytes = key.expose_bytes().to_vec()
+    std.crypto.Secret.wipe(move key)
+    bytes
+}
+
+test "both sides derive one key for one context" {
+    provide { awslc.Native } {
+        let keys = KeyPair.generate()?
+        defer KeyPair.wipe(move keys)
+        let (enc, key) = encapsulate(keys.public_key(), "ctx", "intentic-test/v1")?
+        defer std.crypto.Secret.wipe(move key)
+        assert derived(keys, enc, "ctx", "intentic-test/v1")? == key.expose_bytes().to_vec()
+        assert derived(keys, enc, "other", "intentic-test/v1")? != key.expose_bytes().to_vec()
+        assert derived(keys, enc, "ctx", "intentic-test/v2")? != key.expose_bytes().to_vec()
+    }
+}
+
+test "a sealed message opens for its receiver and context alone" {
+    provide { awslc.Native } {
+        let keys = KeyPair.generate()?
+        defer KeyPair.wipe(move keys)
+        let other = KeyPair.generate()?
+        defer KeyPair.wipe(move other)
+        let sealed = seal(keys.public_key(), "attack at dawn", "ctx", "intentic-test/v1")?
+        assert opened(keys, sealed, "ctx", "intentic-test/v1") == .Some(std.bytes.of_str("attack at dawn"))
+        assert opened(other, sealed, "ctx", "intentic-test/v1").is_none()
+        assert opened(keys, sealed, "ctx2", "intentic-test/v1").is_none()
+        assert opened(keys, sealed, "ctx", "intentic-test/v2").is_none()
+        for at in [0u64, sealed.ciphertext.len() - 1] {
+            let changed = sealed.clone()
+            changed.ciphertext[at] ^= 1
+            assert opened(keys, changed, "ctx", "intentic-test/v1").is_none()
+        }
+        let changed = sealed.clone()
+        changed.nonce[0] ^= 1
+        assert opened(keys, changed, "ctx", "intentic-test/v1").is_none()
+        let short = Sealed { ciphertext: sealed.ciphertext[0..15].to_vec(), ..sealed.clone() }
+        assert opened(keys, short, "ctx", "intentic-test/v1").is_none()
+    }
+}
+
+test "an empty message and an empty context seal and open" {
+    provide { awslc.Native } {
+        let keys = KeyPair.generate()?
+        defer KeyPair.wipe(move keys)
+        let sealed = seal(keys.public_key(), "", "", "")?
+        assert sealed.ciphertext.len() == TAG_BYTES
+        assert opened(keys, sealed, "", "") == .Some([])
+    }
+}
+
+test "a low-order point and wrong lengths are refused" {
+    provide { awslc.Native } {
+        let keys = KeyPair.generate()?
+        defer KeyPair.wipe(move keys)
+        let (enc, key) = encapsulate(keys.public_key(), "", "i")?
+        std.crypto.Secret.wipe(move key)
+        let low = Encapsulation { x25519: [0; 32], ..enc.clone() }
+        assert (try derived(keys, low, "", "i")).err() == .Some(pq_suite.Error.Crypto)
+        let short = Encapsulation { mlkem1024: enc.mlkem1024[1..].to_vec(), ..enc.clone() }
+        assert (try derived(keys, short, "", "i")).err() is .Some(.Malformed(_))
+        assert (try PublicKey.from_bytes(Vec.filled(PUBLIC_BYTES - 1, 0u8))).is_err()
+        assert (try Encapsulation.from_bytes(Vec.filled(ENC_BYTES + 1, 0u8))).is_err()
+        assert PublicKey.from_bytes(keys.public_key().to_bytes())? == keys.public_key()
+        assert Encapsulation.from_bytes(enc.to_bytes())? == enc
+    }
+}

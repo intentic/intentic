@@ -31,45 +31,74 @@ pub struct Claim {
     pub web_origin: Option<String>,
 }
 
-/* Is this address a platform on THIS machine? */
-fn is_local(platform_url: &str) -> bool {
-    let host = platform_url
-        .parse::<http::Uri>()
-        .ok()
-        .and_then(|uri| uri.host().map(str::to_ascii_lowercase));
-    // host.docker.internal is how a container spells "this machine" — the same three-host list the daemon's
-    // announcer trusts (announce.ts LOCAL_HOSTS), and the spelling a containerized dev run hands this binary.
-    matches!(
-        host.as_deref(),
-        Some("localhost" | "127.0.0.1" | "host.docker.internal")
-    )
+/// Is this address a platform on THIS machine? host.docker.internal is how a container spells "this machine": the same
+/// three-host list the daemon's announcer trusts (announce.ts LOCAL_HOSTS), and the spelling a containerized dev run
+/// hands this binary. Only the three names as they are written: an address with a user before it is verified like any
+/// other. Pure.
+pub fn is_local(url: &str) -> bool {
+    let Ok(uri) = url.parse::<http::Uri>() else {
+        return false;
+    };
+    let web = uri.scheme_str().is_some_and(|scheme| {
+        ["http", "https"]
+            .iter()
+            .any(|one| scheme.eq_ignore_ascii_case(one))
+    });
+    web && !url.contains('@')
+        && uri.host().is_some_and(|host| {
+            ["localhost", "127.0.0.1", INSIDE]
+                .iter()
+                .any(|name| host.eq_ignore_ascii_case(name))
+        })
 }
 
-/// The agent every platform call uses. LOCAL DEV ONLY: a localhost platform runs on a repo-CA cert the
-/// system doesn't trust, so localhost calls skip TLS verification — never for real domains.
+/// This machine, as a container on it names it.
+const INSIDE: &str = "host.docker.internal";
+
+/// A platform's address as a container on this machine has it, turned into the one that reaches the same platform from
+/// outside the container, where `host.docker.internal` is no name. Any other address is its own. Pure.
+pub fn seen_from_here(url: &str) -> String {
+    let Some(at) = url.find("//").filter(|_| is_local(url)) else {
+        return url.to_string();
+    };
+    let (before, name) = url.split_at(at + 2);
+    match name.get(..INSIDE.len()) {
+        Some(host) if host.eq_ignore_ascii_case(INSIDE) => {
+            format!("{before}localhost{}", &name[INSIDE.len()..])
+        }
+        _ => url.to_string(),
+    }
+}
+
+/// The agent every platform call uses.
 pub fn agent_for(platform_url: &str) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(30)))
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .disable_verification(is_local(platform_url))
-                .build(),
-        )
-        .build()
-        .new_agent()
+    agent_within(platform_url, Duration::from_secs(30))
 }
 
 /// The same agent with a shorter deadline, for calls that only narrate (the fix engine's reports) or only probe.
+///
+/// LOCAL DEV ONLY: a localhost platform runs on a repo-CA cert the system doesn't trust, so localhost calls skip TLS
+/// verification, never those to a real domain. That goes for all an agent reaches, so such a one follows no redirect.
 pub fn agent_within(platform_url: &str, limit: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    agent_with(platform_url, limit, true)
+}
+
+fn agent_with(platform_url: &str, limit: Duration, refusal_is_error: bool) -> ureq::Agent {
+    let local = is_local(platform_url);
+    let config = ureq::Agent::config_builder()
         .timeout_global(Some(limit))
+        .http_status_as_error(refusal_is_error)
         .tls_config(
             ureq::tls::TlsConfig::builder()
-                .disable_verification(is_local(platform_url))
+                .disable_verification(local)
                 .build(),
-        )
-        .build()
-        .new_agent()
+        );
+    let config = if local {
+        config.max_redirects(0)
+    } else {
+        config
+    };
+    config.build().new_agent()
 }
 
 /// The claim's form: the code, and which machine and side of it is claiming (`host`, the name a person knows this
@@ -108,16 +137,7 @@ pub fn refusal_sentence(body: &str) -> Option<String> {
 pub fn claim(platform_url: &str, code: &str) -> Result<Claim> {
     step(SetupPhase::ClaimingCode, "redeeming the setup code…");
     // Statuses are answers here: a 409's body is the platform's sentence about where the code was already used.
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(30)))
-        .http_status_as_error(false)
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .disable_verification(is_local(platform_url))
-                .build(),
-        )
-        .build()
-        .new_agent();
+    let agent = agent_with(platform_url, Duration::from_secs(30), false);
     let url = format!("{platform_url}/setup/claim");
     let form = claim_form(
         code,
@@ -184,16 +204,8 @@ pub fn farewell(
 ) -> std::result::Result<(), Refusal> {
     // The container's own PLATFORM_URL is spelled from INSIDE it; on a dev box that is host.docker.internal,
     // which resolves nowhere out here.
-    let from_host = platform_url.replace("//host.docker.internal", "//localhost");
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(5)))
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .disable_verification(is_local(&from_host))
-                .build(),
-        )
-        .build()
-        .new_agent();
+    let from_host = seen_from_here(platform_url);
+    let agent = agent_within(&from_host, Duration::from_secs(5));
     // The path and the header are api-contract's (`PLATFORM_INGRESS.farewell`, `CONNECT_TOKEN_HEADER`), spelled here
     // because Rust cannot import them; its ingress.test.ts reads both off this file and fails when they drift.
     match agent
@@ -246,18 +258,9 @@ impl Reporter {
             let (queue, reports) = std::sync::mpsc::channel::<serde_json::Value>();
             let (done, drained) = std::sync::mpsc::channel();
             let url = format!("{platform_url}/setup/report");
-            let local = is_local(platform_url);
             std::thread::spawn(move || {
                 // Not agent_for's 30s: a slow platform must not stall the setup it is only narrating.
-                let agent = ureq::Agent::config_builder()
-                    .timeout_global(Some(Duration::from_secs(5)))
-                    .tls_config(
-                        ureq::tls::TlsConfig::builder()
-                            .disable_verification(local)
-                            .build(),
-                    )
-                    .build()
-                    .new_agent();
+                let agent = agent_within(&url, Duration::from_secs(5));
                 for body in reports {
                     let _ = agent.post(&url).send_json(&body);
                 }
@@ -408,6 +411,54 @@ mod tests {
         assert!(!is_local("https://evil.example/x//127.0.0.1"));
         assert!(!is_local("https://evil.example/?next=//localhost"));
         assert!(!is_local("https://localhost.evil.example"));
+        assert!(!is_local("https://x@localhost"));
+        assert!(!is_local("https://x:y@127.0.0.1:6480/api"));
+        assert!(!is_local("https://host.docker.internal.example"));
+    }
+
+    /// Any host that begins with the name was turned into this machine, and a token went there unverified.
+    #[test]
+    fn only_a_containers_name_for_this_machine_is_turned_into_it() {
+        for (inside, here) in [
+            ("http://host.docker.internal:6480", "http://localhost:6480"),
+            (
+                "https://HOST.docker.internal/x//host.docker.internal",
+                "https://localhost/x//host.docker.internal",
+            ),
+        ] {
+            assert_eq!(seen_from_here(inside), here);
+        }
+        for its_own in [
+            "https://api.intentic.dev//host.docker.internal",
+            "https://host.docker.internal.example",
+            "https://x@host.docker.internal",
+            "http://localhost:6480",
+        ] {
+            assert_eq!(seen_from_here(its_own), its_own);
+        }
+    }
+
+    /// Its certificate checks are off, which would hold for the address it is sent on to.
+    #[test]
+    fn an_agent_for_a_local_platform_follows_no_redirect() {
+        use std::io::{Read as _, Write as _};
+        let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let to = elsewhere.local_addr().unwrap();
+        let platform = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/x", platform.local_addr().unwrap());
+        let serving = std::thread::spawn(move || {
+            let (mut stream, _) = platform.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 2048]);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nlocation: http://{to}/\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+        });
+        let answer = agent_within(&url, Duration::from_secs(5)).get(&url).call();
+        assert_eq!(answer.unwrap().status().as_u16(), 302);
+        serving.join().unwrap();
+        assert!(elsewhere.accept().is_err());
     }
 
     /// The reports leave the setup's path but not their order, and the run's end waits for the last of them.

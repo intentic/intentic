@@ -1,0 +1,34 @@
+/// Where the captured monitor is: the capture says it as it finds out, and input maps a viewer's point with it.
+namespace cast.win.place
+
+/// A monitor on the virtual desktop, in physical pixels.
+@derive(Copy, Eq, Show)
+pub struct Geometry {
+    pub left: i32
+    pub top: i32
+    pub width: u32
+    pub height: u32
+}
+
+pub fn Geometry.of(r: cast.win.displays.Rect) -> Geometry {
+    Geometry { left: r.left, top: r.top, width: r.width(), height: r.height() }
+}
+
+pub shareable service Place {
+    fn geometry() -> Geometry;
+    /// Its effective DPI over 96.
+    fn scale() -> f64;
+    fn put(geometry: Geometry, scale: f64);
+}
+
+/// One monitor's, empty and at 100% until the capture finds it.
+pub layer Place.Kept: Place {
+    let held: std.sync.Mutex<(Geometry, f64)> = nowhere()
+    fn geometry() -> Geometry { held.with({ mut h => h.0 }) }
+    fn scale() -> f64 { held.with({ mut h => h.1 }) }
+    fn put(geometry: Geometry, scale: f64) { held.with({ mut h => h = (geometry, scale) }) }
+}
+
+priv fn nowhere() -> std.sync.Mutex<(Geometry, f64)> {
+    std.sync.Mutex.new<(Geometry, f64)>((Geometry { left: 0, top: 0, width: 0, height: 0 }, 1.0))
+}

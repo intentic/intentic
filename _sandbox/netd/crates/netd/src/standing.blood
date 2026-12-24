@@ -1,0 +1,198 @@
+/// Where the ingress tunnel stands, kept in one place for the two that read it: Node, told on every change over the control
+/// socket (`ToNode.Tunnel`), and the vitals (`TunnelVitals`), which count how often a held tunnel dropped. And the pace each
+/// carrier redials at, decided from how its last dial ended.
+///
+/// 2026-10-05: a tunnel dropped once a minute for four hours. Node logged "the ingress tunnel dropped" with no reason, netd's
+/// reason went to stdout only, and nothing counted the drops. The same day showed what two copies of one sandbox would do: each
+/// took the tunnel from the other, the loser standing back a flat 60 s and taking it again, forever. Now the edge refuses the
+/// second copy while the first lives, and a refused netd backs off with jitter, then after three refusals in a row dials every
+/// 15 minutes and tells Node where the holder runs.
+namespace netd.standing
+
+/// How long a carrier stands back from a sandbox another party took or holds, drawn in this range so two parties never return
+/// together: a flat 60 s, before 2026-10-05, had two copies trading the tunnel in lockstep.
+pub const STAND_BACK: (u64, u64) = (60 * netd.span.SECOND, 120 * netd.span.SECOND)
+
+/// Refusals in a row, for another copy holding the sandbox, before netd slows to `ELSEWHERE_PACE` and tells Node.
+pub const ELSEWHERE_LIMIT: u32 = 3
+
+/// How often a netd another copy keeps refused dials once past `ELSEWHERE_LIMIT`: the copy may stop, and this one then takes over
+/// within a quarter of an hour, without knocking every minute meanwhile.
+pub const ELSEWHERE_PACE: (u64, u64) = (15 * netd.span.MINUTE, 16 * netd.span.MINUTE)
+
+/// How long a netd waits before dialling again for a sandbox the platform deleted: no dial can succeed, and the daemon hears the
+/// same at its next announce (410). Long rather than never, so a deletion recorded by mistake and undone heals.
+pub const DELETED_PACE: u64 = netd.span.HOUR
+
+/// How far back the vitals count drops.
+priv const DROP_WINDOW: u64 = netd.span.HOUR
+
+/// How one dial of a carrier ended, which decides when it dials again.
+@derive(Eq, Show)
+pub enum Outcome {
+    /// It never registered, or it was held and dropped. `proven` when it carried an answered ping or probe first.
+    Dropped { why: str, proven: bool }
+    /// A newer tunnel took the slot: an older netd of this sandbox, which the edge still lets win.
+    Displaced
+    /// Another copy of this sandbox holds it and its carrier is alive. The edge named where it runs.
+    Elsewhere { host: str }
+    /// The platform deleted this sandbox.
+    Deleted
+    /// The edge stopped trusting this QUIC connection: a probe or a request went unanswered on it.
+    Demoted
+    /// Not a dial's ending but Node's word (2026-11-11): another copy, on this host, is the one the platform holds to run the
+    /// sandbox, and this copy is on standby. Nothing is dialled until Node sends a tunnel again.
+    Superseded { host: str }
+}
+
+/// The line Node logs and netd prints.
+pub fn Outcome.reason(o: Outcome) -> str {
+    match o {
+        .Dropped { why, .. } => why.clone(),
+        .Displaced => "a newer tunnel for this sandbox took its place",
+        .Elsewhere { host } => "held by another copy of this sandbox on ${tunnel.named_host(host)}",
+        .Deleted => "the platform deleted this sandbox",
+        .Demoted => "the edge stopped trusting this QUIC connection",
+        .Superseded { host } => "this copy is on standby: ${tunnel.named_host(host)} runs this sandbox",
+    }
+}
+
+/// When a carrier dials next, and whether netd stopped redialling at its usual pace.
+@derive(Eq, Show)
+pub struct Next {
+    pub wait: u64
+    pub refused: Option<netd_wire.TunnelRefusal>
+}
+
+/// One carrier's redial pace: its ladder, and how many times in a row another copy refused it.
+pub struct Pace {
+    priv backoff: relay.Backoff
+    priv refusals: u32
+}
+
+/// Every carrier redials on this ladder: from a second to thirty, a minute held, or one answered ping or probe, counting as
+/// working.
+pub fn Pace.new() -> Pace {
+    Pace { backoff: relay.Backoff.new(netd.span.SECOND, 30 * netd.span.SECOND, 60 * netd.span.SECOND), refusals: 0 }
+}
+
+/// The wait after a dial that lasted `lived` and ended as `outcome`.
+pub fn Pace.next(mut p: Pace, outcome: Outcome, lived: u64) -> Next needs { std.sys.Random } {
+    if !(outcome is .Elsewhere { .. }) { p.refusals = 0 }
+    match outcome {
+        .Dropped { proven, .. } => Next { wait: p.backoff.after_proven(lived, proven), refused: .None },
+        // Its age says nothing: a half-dead path holds a connection a long while, and must not redial at once.
+        .Demoted => Next { wait: p.backoff.after(0), refused: .None },
+        .Displaced => Next { wait: relay.between(STAND_BACK.0, STAND_BACK.1), refused: .None },
+        .Elsewhere { host } => {
+            p.refusals = p.refusals.saturating_add(1)
+            if p.refusals >= ELSEWHERE_LIMIT {
+                Next { wait: relay.between(ELSEWHERE_PACE.0, ELSEWHERE_PACE.1), refused: .Some(.Elsewhere { host: host.clone() }) }
+            } else {
+                Next { wait: relay.between(STAND_BACK.0, STAND_BACK.1), refused: .None }
+            }
+        },
+        .Deleted => Next { wait: DELETED_PACE, refused: .Some(.Deleted) },
+        // Never a carrier's to redial: Node withdrew the tunnel, which ends every carrier. Should one end this way anyway, it
+        // waits as long as a deleted sandbox's would.
+        .Superseded { host } => Next { wait: DELETED_PACE, refused: .Some(.Superseded { host: host.clone() }) },
+    }
+}
+
+/// The tunnel's standing, which the carriers change and Node and the vitals read.
+pub struct Standing {
+    priv configured: bool = false
+    priv held: bool = false
+    priv reason: Option<str> = .None
+    priv refused: Option<netd_wire.TunnelRefusal> = .None
+    priv quic: bool = false
+    /// When each held tunnel dropped, oldest first.
+    priv drops: Vec<u64> = []
+    priv changed: bool = false
+}
+
+pub fn Standing.new() -> Standing { Standing {} }
+
+/// Whether anything changed since this was last asked, for whoever writes the vitals down.
+pub fn Standing.take_change(mut s: Standing) -> bool { std.mem.replace(mut s.changed, false) }
+
+/// A tunnel is configured, or none is. Either way nothing is held yet.
+pub fn Standing.configure(mut s: Standing, configured: bool) {
+    s.configured = configured
+    s.held = false
+    s.quic = false
+    s.reason = .None
+    s.refused = .None
+    s.changed = true
+}
+
+/// The interactive socket registered.
+pub fn Standing.hold(mut s: Standing) {
+    s.held = true
+    s.reason = .None
+    s.refused = .None
+    s.changed = true
+}
+
+/// The interactive socket is not held: it dropped after registering (`was_held`, a flap counted at `now`) or a dial failed, for
+/// `reason`. `refused` when netd stopped redialling at its usual pace.
+pub fn Standing.lose(mut s: Standing, was_held: bool, reason: str, move refused: Option<netd_wire.TunnelRefusal>, now: u64) {
+    s.held = false
+    s.reason = .Some(reason.clone())
+    s.refused = move refused
+    if was_held {
+        s.forget_before(now)
+        s.drops.push(now)
+    }
+    s.changed = true
+}
+
+/// No tunnel is configured because this copy is on standby, and `host` runs the sandbox.
+pub fn Standing.stand_by(mut s: Standing, host: str, reason: str) {
+    s.held = false
+    s.reason = .Some(reason.clone())
+    s.refused = .Some(.Superseded { host: host.clone() })
+    s.changed = true
+}
+
+/// Whether the QUIC carrier is up.
+pub fn Standing.set_quic(mut s: Standing, held: bool) {
+    if s.quic == held { return }
+    s.quic = held
+    s.changed = true
+}
+
+/// What Node is told: now, and again whenever a Node says hello.
+pub fn Standing.report(s: Standing) -> netd_wire.ToNode {
+    if s.held { return netd_wire.ToNode.tunnel_held() }
+    .Tunnel { connected: false, reason: s.reason.clone(), refused: s.refused.clone() }
+}
+
+pub fn Standing.vitals(mut s: Standing, now: u64) -> browser_wire.TunnelVitals {
+    s.forget_before(now)
+    let state: browser_wire.TunnelState = .Dialling
+    let holder: Option<str> = .None
+    if !s.configured {
+        state = .Off
+    } else if s.held {
+        state = .Held
+    } else {
+        match s.refused {
+            .Some(.Elsewhere { host }) => {
+                state = .Elsewhere
+                holder = .Some(host.clone())
+            },
+            .Some(.Deleted) => state = .Deleted,
+            // Standing down configures no tunnel. A stray report while one is configured reads as dialling.
+            .Some(.Superseded { .. }) | .None => (),
+        }
+    }
+    browser_wire.TunnelVitals { state, drops_last_hour: netd.names.to_u32_max(s.drops.len()), holder, quic: s.quic && s.configured }
+}
+
+// Oldest first, so what fell out of the window is always at the front.
+priv fn Standing.forget_before(mut s: Standing, now: u64) {
+    let gone: u64 = 0
+    while gone < s.drops.len() && now.saturating_sub(s.drops[gone]) > DROP_WINDOW { gone += 1 }
+    s.drops.drop_front(gone)
+}

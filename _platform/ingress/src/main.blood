@@ -1,0 +1,223 @@
+/// intentic-ingress: reads its configuration, refuses to start unable to verify grants, then serves until told to stop. No
+/// database and no migration: the process holds live connections only, so started and ready are the same moment.
+namespace ingress
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let config: ingress.config.Config = ingress.config.Config.from_env() catch { refused => {
+        std.sys.Stdio.eprintln("intentic-ingress: ${refused.message()}")
+        return 1
+    } }
+    provide { reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, std.tasks.PoolTasks, ingress.log.Log.Stdout(ingress.log.level_of(config.log_level), config.log_pretty) } {
+        let .Some(key) = grant_key(config) else { return 1 }
+        try { run(config, move key)?; 0 } catch {
+            ingress.edge.Unopened { why } => {
+                ingress.log.error("the edge stopped", [ingress.log.text("error", why)])
+                1
+            },
+        }
+    }
+}
+
+/// No key, no edge: an edge that cannot verify must refuse everyone or accept everyone, both worse than not starting.
+priv fn grant_key(config: ingress.config.Config) -> Option<ingress.grant.GrantKey> needs { awslc.Native, ingress.log.Log } {
+    if config.public_key == "" {
+        ingress.log.error("INGRESS_PUBLIC_KEY is unset: the edge cannot verify reachability grants and will not start", [])
+        return .None
+    }
+    let .Some(key) = ingress.grant.GrantKey.from_pem(config.public_key) else {
+        ingress.log.error("INGRESS_PUBLIC_KEY is not one Ed25519 public key in SPKI PEM; the edge will not start", [])
+        return .None
+    }
+    // The hybrid key is optional, and a malformed one is said rather than fatal: the edge then takes `ig1` alone and says so on
+    // `/health`, so the platform keeps minting `ig1` and nothing that dials it is refused.
+    if config.public_key_pq != "" && !key.add_hybrid(config.public_key_pq) {
+        ingress.log.error("INGRESS_PUBLIC_KEY_PQ is not one hsig/1 public key in base64url; the edge takes ig1 grants alone", [])
+    }
+    .Some(move key)
+}
+
+/// The services the program runs on.
+priv bundle Machine = { ingress.edge.World, std.sys.Fs, std.sys.Dns, std.sys.Process, std.tasks.Tasks }
+
+priv fn either(name: str, fallback: str) -> str { if name != "" { name.clone() } else { fallback.clone() } }
+
+priv fn run(config: ingress.config.Config, move key: ingress.grant.GrantKey) needs { Machine } fails { ingress.edge.Unopened } {
+    let named: str = either(config.instance_id, config.fly_machine_id)
+    let instance: str = if named == "" { random_name()? } else { named }
+    let this: ingress.peers.Peer = ingress.peers.Peer { host: either(config.advertise_host, config.fly_private_ip), port: config.port, internal_port: config.internal_port }
+    let advertised: str = this.host.clone()
+    let (discovery, described): (ingress.edge.Discovery, str) = discovery_of(config)?
+    if config.peers != "" && this.host == "" {
+        ingress.log.warn("INGRESS_PEERS is set but INGRESS_ADVERTISE_HOST is not: this machine will forward to its peers but cannot tell them what it holds", [])
+    }
+    if config.alt_svc != "" && !is_header_value(config.alt_svc) { fail ingress.edge.Unopened { why: "INGRESS_ALT_SVC is no header value" } }
+    let e: ingress.edge.Edge = ingress.edge.Edge.open(ingress.edge.Options {
+        key: move key,
+        instance: instance.clone(),
+        build: config.build.clone(),
+        platform_url: config.platform_url.clone(),
+        platform_token: config.platform_token.clone(),
+        this,
+        discovery,
+        transports: config.transports(),
+        alt_svc: config.alt_svc.clone(),
+    })?
+    errdefer e.shut()
+    // Fly's private network is unreachable from the internet; off Fly the operator keeps this port unpublished.
+    let internal_host: str = either(config.internal_host, either(config.fly_private_ip, "0.0.0.0"))
+    let internal: str = listen(mut e, .Internal, internal_host, config.internal_port)?
+    let public: str = listen(mut e, .Public, config.host, config.port)?
+    if config.tls_port is .Some(_) || config.quic_port is .Some(_) {
+        e.terminate(certificate_source(config)?, certificate_cache(config), config.proxy_protocol)?
+    }
+    if config.platform_url != "" && config.platform_token != "" {
+        e.serve_own_domains(ingress.own_domains.Source { url: config.platform_url.clone(), token: config.platform_token.clone() }, own_domains_cache(config))
+    }
+    let quic: str = "off (no INGRESS_QUIC_PORT)"
+    if config.quic_port is .Some(port) {
+        let addresses: Vec<std.sys.SocketAddr> = addresses_of(config.quic_host, port)?
+        if addresses.len() == 0 { fail ingress.edge.Unopened { why: "INGRESS_QUIC_HOST ${config.quic_host} names no address" } }
+        quic = e.listen_udp(addresses[0])?.text()
+    }
+    let tls: str = "off (no INGRESS_TLS_PORT)"
+    if config.tls_port is .Some(port) {
+        let behind: str = if config.proxy_protocol { " behind PROXY headers" } else { "" }
+        tls = "${listen(mut e, .Secure, config.host, port)?}$behind"
+    }
+    e.heed_signals()?
+    ingress.log.info("intentic ingress listening", [
+        ingress.log.bare("address", public),
+        ingress.log.bare("instance", instance),
+        ingress.log.text("build", if config.build == "" { "(unreleased build)" } else { config.build.clone() }),
+        ingress.log.bare("revocation", if config.platform_url == "" { "off (no PLATFORM_URL)" } else { config.platform_url.clone() }),
+        ingress.log.bare("cluster", described),
+        ingress.log.bare("internal", internal),
+        ingress.log.bare("tls", tls),
+        ingress.log.text("quic", quic),
+        ingress.log.text("advertise", if advertised == "" { "(none)" } else { advertised }),
+    ])
+    serve(mut e)
+    e.shut()
+}
+
+/// How much may wait for the thread that may block. Far above what is ever asked of it at once: a name, a file.
+priv const JOBS_WAITING: u64 = 16
+
+/// Work for the thread that may block, and the way back.
+priv linear struct Errand { job: ingress.edge.Job, answer_to: reactor.Post<ingress.Told> }
+
+priv fn Errand.drop(move errand: Errand) {
+    let Errand { answer_to, .. } = move errand
+    answer_to.release()
+}
+
+/// Runs the edge until it is told to stop, and ends the program from here: every connection is cut, since the streams an edge
+/// carries are long-lived by design and a restart cannot wait on them, and so is the thread that may block, which may be waiting
+/// for as long as a name server likes.
+priv fn serve(mut e: ingress.edge.Edge) needs { Machine } {
+    let errands: std.sync.Channel<Errand> = std.sync.Channel.new<Errand>(JOBS_WAITING)
+    // The loop's mailbox closes for good with the last way into it, and between two errands there is none but this.
+    let kept: reactor.Post<ingress.Told> = e.l.post()
+    scope {
+        let worker = fork { work(errands) }
+        let served: std.Result<(), ingress.edge.Unopened> = try turn(mut e, errands)
+        if served is .Err(failed) {
+            ingress.log.error("the edge stopped", [ingress.log.text("error", failed.why)])
+            std.sys.Process.exit(1)
+        }
+        std.sys.Process.exit(0)
+        std.sync.Channel.close(errands)
+        worker.join_ok()
+    }
+    kept.release()
+    std.sync.Channel.close_drain(move errands) { move errand => errand.drop() }
+}
+
+priv fn turn(mut e: ingress.edge.Edge, errands: std.sync.Channel<Errand>) needs { Machine } fails { ingress.edge.Unopened } {
+    while e.is_running() {
+        let jobs: Vec<ingress.edge.Job> = e.take_jobs()
+        for job in move jobs {
+            let refused: ingress.Told = job.refused()
+            if move errands.try_send(Errand { job: move job, answer_to: e.l.post() }) is .Err(back) {
+                match move back {
+                    .Full { item } | .Closed { item } => item.drop(),
+                }
+                e.on_told(refused)
+            }
+        }
+        e.step(.None)?
+    }
+}
+
+priv fn work(errands: std.sync.Channel<Errand>) needs { std.sys.Fs, std.sys.Dns } {
+    while (try errands.recv()).ok() is .Some(errand) {
+        let _ = errand.answer_to.send(errand.job.run())
+        errand.drop()
+    }
+}
+
+/// Listens at the first address `host` stands for that can be had, and says which it was.
+priv fn listen(mut e: ingress.edge.Edge, door: ingress.Door, host: str, port: u16) -> str needs { Machine } fails { ingress.edge.Unopened } {
+    let last: Option<ingress.edge.Unopened> = .None
+    for address in addresses_of(host, port)? {
+        match (try e.listen(door, address)) {
+            .Ok(got) => return address.with_port(got).text(),
+            .Err(refused) => last = .Some(refused.clone()),
+        }
+    }
+    if last is .Some(refused) { fail refused.clone() }
+    fail ingress.edge.Unopened { why: "$host names no address" }
+}
+
+priv fn addresses_of(host: str, port: u16) -> Vec<std.sys.SocketAddr> needs { std.sys.Dns } fails { ingress.edge.Unopened } {
+    if (try std.sys.IpAddr.parse(host)).ok() is .Some(ip) { return [std.sys.SocketAddr.from_ip(ip, port)] }
+    let found: Vec<str> = std.sys.Dns.resolve(host) catch { failed => fail ingress.edge.Unopened { why: "looking up $host: $failed" } }
+    let all: Vec<std.sys.SocketAddr> = []
+    for text in found { if (try std.sys.IpAddr.parse(text)).ok() is .Some(ip) { all.push(std.sys.SocketAddr.from_ip(ip, port)) } }
+    all
+}
+
+/// A static list wins when given; otherwise the Fly app's DNS when there is an app; otherwise this is one machine.
+priv fn discovery_of(config: ingress.config.Config) -> (ingress.edge.Discovery, str) fails { ingress.edge.Unopened } {
+    if config.peers == "" && config.fly_app_name != "" {
+        return (.Fly(ingress.peers.FlyPeers.new(config.fly_app_name, config.fly_private_ip, config.port, config.internal_port)), "fly app ${config.fly_app_name}")
+    }
+    let list: Vec<ingress.peers.Peer> = ingress.peers.parse_list(config.peers, config.port, config.internal_port) catch { refused => fail ingress.edge.Unopened { why: refused.message() } }
+    let described: str = if list.len() == 0 { "single machine" } else { "${list.len()} static peers" }
+    (.Static(list), described)
+}
+
+/// Visible ASCII, spaces and tabs, and bytes past them, as a field's value may be.
+priv fn is_header_value(text: str) -> bool {
+    let bytes: [u8] = text
+    bytes.all({ byte => byte == 9 || (byte >= 32 && byte != 127) })
+}
+
+priv fn random_name() -> str needs { awslc.Native } fails { ingress.edge.Unopened } {
+    let bytes: [u8; 6] = [0; 6]
+    awslc.random_into(mut bytes) catch { _ => fail ingress.edge.Unopened { why: "the system has no randomness" } }
+    std.enc.hex_str(bytes)
+}
+
+/// Whether the certificate is a PEM pair an operator keeps on disk.
+priv fn has_files(config: ingress.config.Config) -> bool { config.tls_cert_file != "" && config.tls_key_file != "" }
+
+/// A PEM pair on disk wins when named; otherwise the platform's, which takes its token and its address.
+priv fn certificate_source(config: ingress.config.Config) -> ingress.certificate.Source fails { ingress.edge.Unopened } {
+    if has_files(config) { return .Files { chain: config.tls_cert_file.clone(), key: config.tls_key_file.clone() } }
+    if config.platform_token != "" && config.platform_url != "" { return .Platform { url: config.platform_url.clone(), token: config.platform_token.clone() } }
+    fail ingress.edge.Unopened { why: "INGRESS_TLS_PORT or INGRESS_QUIC_PORT is set but no certificate is: name INGRESS_TLS_CERT_FILE and INGRESS_TLS_KEY_FILE, or INGRESS_PLATFORM_TOKEN with PLATFORM_URL" }
+}
+
+/// Only the platform's certificate is kept: a PEM pair an operator names is on disk already. `off` keeps none.
+priv fn certificate_cache(config: ingress.config.Config) -> Option<ingress.certificate.Cache> {
+    if has_files(config) || config.platform_url == "" || config.tls_cache_file == "off" { return .None }
+    .Some(ingress.certificate.Cache.new(config.tls_cache_file, config.platform_url))
+}
+
+/// The own domains are kept beside the certificate, under the same `off`.
+priv fn own_domains_cache(config: ingress.config.Config) -> Option<ingress.own_domains.Cache> {
+    if config.tls_cache_file == "off" { return .None }
+    let directory: u64 = if (try config.tls_cache_file.rfind("/")).ok() is .Some(at) { at + 1 } else { 0 }
+    .Some(ingress.own_domains.Cache.new("${config.tls_cache_file[..directory]}own-domains.json", config.platform_url))
+}

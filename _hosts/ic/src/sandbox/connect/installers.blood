@@ -1,0 +1,167 @@
+/// The two agents a setup installs on this machine: the folder sync, and the one that makes it a device.
+namespace ic.sandbox.connect
+
+/// Which served installer to run, and what to call it when it does not finish.
+struct Installer {
+    what: str
+    /// The variable that names another address for it.
+    url_var: str
+    unix_url: str
+    windows_url: str
+}
+
+const DESKTOP_SYNC: Installer = Installer {
+    what: "desktop sync",
+    url_var: "SYNC_SCRIPT_URL",
+    unix_url: "https://intentic.dev/sync",
+    windows_url: "https://intentic.dev/sync.ps1",
+}
+
+const THIS_DEVICE: Installer = Installer {
+    what: "this device",
+    url_var: "HOST_SCRIPT_URL",
+    unix_url: "https://intentic.dev/device",
+    windows_url: "https://intentic.dev/device.ps1",
+}
+
+/// How long an installer may take to arrive.
+const SCRIPT_LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// What a desktop sync that did not finish leaves undone, said in the words of whoever set it up.
+fn sync_unfinished(placed: ic.sandbox.project_dir.Placement) -> str {
+    if placed.project_dir is .Some(_) {
+        // A project folder is synced by the app that picked it: the Desktop sync card would sync /work instead.
+        "folder sync didn't finish. Your sandbox is fine; set it up again from the desktop app to sync your folder."
+    } else {
+        "desktop sync didn't finish. Your sandbox is fine; enable sync any time from the workspace's Desktop sync card."
+    }
+}
+
+/// Waits for the daemon INSIDE the container (no tunnel and no DNS in the loop), then runs the standard sync bootstrap.
+/// The sync agent connects over the public URL and retries transient tunnel errors itself, so this local gate need not
+/// wait for the tunnel.
+priv fn run_desktop_sync(
+    container: str, public_url: str, pair_token: str, sync_dir: Option<str>, placed: ic.sandbox.project_dir.Placement,
+) -> bool needs { ic.Device } {
+    ic.util.step(.DesktopSync, "waiting for your sandbox to come online to set up desktop sync…")
+    if !wait_local_health(container) { return false }
+    run_installer(DESKTOP_SYNC, installer_env(public_url, pair_token, sync_dir, placed))
+}
+
+/// The sync installer's whole environment: the sandbox and its pairing, the folder when there is one, and the
+/// placement's own variables.
+fn installer_env(
+    public_url: str, pair_token: str, sync_dir: Option<str>, placed: ic.sandbox.project_dir.Placement,
+) -> Vec<(str, str)> {
+    let vars: Vec<(str, str)> = [("SANDBOX_URL", public_url.clone()), ("PAIR_TOKEN", pair_token.clone())]
+    if sync_dir is .Some(dir) { vars.push(("SYNC_DIR", dir.clone())) }
+    vars.append_move(placed.installer_vars())
+    vars
+}
+
+/// Connects this machine as a DEVICE, so its sandboxes can be seen and managed from the browser.
+///
+/// The same bootstrap as desktop sync above, and the second half of the same promise. Sync makes the machine's FOLDERS
+/// reachable from the sandbox; this makes the machine's own fleet reachable, which is the half that used to require a
+/// terminal on this exact machine even to restart the sandbox that had wedged.
+///
+/// What the sandbox may then do here is decided in the sandbox and enforced by the agent this installs: it arrives
+/// allowed to start, stop and update this machine's sandboxes and nothing else, no shell, no files, no screen. Widening
+/// it is a switch on the device's own card.
+priv fn run_host_agent(container: str, public_url: str, pair_token: str) -> bool needs { ic.Device } {
+    ic.util.step(.ConnectingMachine, "connecting this device so you can manage its sandboxes from your browser…")
+    if !wait_local_health(container) { return false }
+    run_installer(THIS_DEVICE, [("SANDBOX_URL", public_url.clone()), ("PAIR_TOKEN", pair_token.clone())])
+}
+
+/// Both agents connect over the PUBLIC url and retry transient tunnel errors themselves, so this only has to know that
+/// the daemon is up at all. Its /health inside the container answers nobody but an asker: asked every three seconds,
+/// sixty times at most.
+priv fn wait_local_health(container: str) -> bool needs { ic.docker.Cli, std.sys.Clock } {
+    // allow(product-polling): the daemon's /health answers nobody but an asker; sixty tries at most.
+    for _ in 0..60 {
+        if ic.docker.exec_ok(container, ["curl", "-fsS", "--max-time", "5", ic.health.HEALTH_URL]) { return true }
+        std.sys.Clock.sleep(std.time.seconds(3))
+    }
+    false
+}
+
+/// Runs one of the served installers. It writes to the same terminal, so the live line steps aside for it.
+priv fn run_installer(which: Installer, vars: [(str, str)]) -> bool needs { ic.Device } {
+    let url = env_or(which.url_var, if std.os.target() is .Windows { which.windows_url } else { which.unix_url })
+    let told = nested_env(vars, ic.ui.Screen.mode() is .Rich)
+    ic.ui.Screen.suspend()
+    let finished = if std.os.target() is .Windows { run_powershell(url, told) } else { run_sh(url, which.what, told) }
+    ic.ui.Screen.resume()
+    finished
+}
+
+/// The environment an installer runs with: its own variables, plus the mode it should render in. `nested` only when THIS
+/// run draws a checklist: a piped run hands the child the same pipe, and the child's own `is stdout a terminal` test
+/// reaches the right answer without being told (docs/ops/cli-output-protocol.md, "Choosing a mode").
+fn nested_env(vars: [(str, str)], rich: bool) -> Vec<(str, str)> {
+    let told = vars.to_vec()
+    if rich { told.push(("INTENTIC_UI", "nested")) }
+    told
+}
+
+/// Fetched whole before any of it runs: a download that breaks off must fail the bootstrap, not feed sh half a script.
+///
+/// It runs as the INVOKING user when this is running under sudo: both agents are per-user state (~/.intentic, the user's
+/// own login entry, the user's Mutagen daemon), and one installed for root is one that never starts again for the person
+/// who ran setup.
+priv fn run_sh(url: str, what: str, vars: [(str, str)]) -> bool
+    needs { bounded.Programs, fetch.Http, ic.ui.Screen, std.sys.Env }
+{
+    let .Ok(answer) = try ic.web.ask(fetch.Request { url: url.clone() }, SCRIPT_LIMIT) else { return false }
+    if !answer.head.is_success() { return false }
+    let user = ic.sandbox.remove.invoking_user()
+    if user is .None && ic.docker.is_root() {
+        ic.ui.Screen.warn("skipping $what — running as root with no invoking user to install it for.")
+        return false
+    }
+    let child = try bounded.Programs.start(
+        shell_for(user, vars),
+        bounded.Streams { stdin: .Writer, stdout: .Terminal, stderr: .Terminal },
+    )
+    let .Ok(running) = move child else { return false }
+    defer bounded.Programs.finish(move running)
+    if !bounded.Programs.write(mut running, answer.body) { return false }
+    bounded.Programs.close_input(mut running)
+    ended_well(mut running)
+}
+
+/// `sh`, or `sudo`'s for the person who typed it. sudo hands on none of this run's variables unless they are named, and
+/// a pairing token on a command line would be there for every user of the machine to read.
+fn shell_for(user: Option<str>, vars: [(str, str)]) -> bounded.Cmd {
+    let cmd = bounded.cmd("sh", [])
+    if user is .Some(name) {
+        let names = std.text.join([one.0.clone() for one in vars], ",")
+        cmd = bounded.cmd("sudo", ["--preserve-env=$names", "-u", "$name", "-H", "sh"])
+    }
+    for (name, value) in vars { cmd = (move cmd).with(name, value) }
+    cmd
+}
+
+/// A script under `iex` reports through `LASTEXITCODE` and never exits (that would close a person's window), so
+/// `-Command` alone ends 0 whatever happened; the tail hands its code on, and a failed download as 1.
+priv fn run_powershell(url: str, vars: [(str, str)]) -> bool needs { bounded.Programs } {
+    let cmd = bounded.cmd("powershell", ["-NoProfile", "-Command", powershell_line(url)])
+    for (name, value) in vars { cmd = (move cmd).with(name, value) }
+    let .Ok(running) = try bounded.Programs.start(cmd, bounded.Streams.terminal()) else { return false }
+    defer bounded.Programs.finish(move running)
+    ended_well(mut running)
+}
+
+fn powershell_line(url: str) -> str {
+    let quoted = url.replace("'", "''")
+    "irm '$quoted' | iex; $$ok = $$?; if ($$LASTEXITCODE) { exit $$LASTEXITCODE }; if (-not $$ok) { exit 1 }"
+}
+
+/// Waits for an installer to its end, which a person at the terminal can ask questions before.
+priv fn ended_well(mut running: bounded.Running) -> bool needs { bounded.Programs } {
+    while true {
+        if bounded.Programs.next(mut running, std.time.seconds(3600)) is .Exited { code } { return code == .Some(0) }
+    }
+    false
+}

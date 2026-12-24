@@ -1,0 +1,382 @@
+/// What is no stream but brings some, or brings events: listeners, watched descriptors, signals and children.
+namespace reactor
+
+/// Where to listen or connect.
+pub enum Address {
+    Ip { addr: std.sys.SocketAddr }
+    /// This machine only: the path of a Unix socket, or on Windows the name of a pipe (`\\.\pipe\name`).
+    Local { path: str }
+}
+
+/// When the kernel asks a silent peer whether it is still there, and when it gives up on it.
+@derive(Copy)
+pub struct KeepAlive {
+    pub idle_s: i32 = 120
+    pub every_s: i32 = 30
+    pub count: i32 = 6
+}
+
+@derive(Copy)
+pub struct ListenOptions {
+    /// Several listeners share one address, one per loop, and the kernel deals connections out among them. Not on Windows.
+    pub share_port: bool = false
+    pub backlog: i32 = 1024
+    /// Set on the listener, from which every connection inherits it.
+    pub keepalive: Option<KeepAlive> = .None
+    /// What each direction of an accepted connection holds.
+    pub stream_bytes: u64 = STREAM_BYTES
+}
+
+/// Listens at `at`. Connections come as `Accepted`, carrying `who` until they are renamed. A Unix socket's file must not
+/// exist yet, and stays when the listener closes.
+pub fn Loop.listen<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, at: Address, who: T, options: ListenOptions,
+) -> Listener needs { System } fails { Failed } {
+    let kind: DoorKind = .Tcp
+    let word: [u8; 16] = [0; 16]
+    let fd: std.os.Fd = try {
+        word = a_word()?
+        match at {
+            .Ip { addr } => std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_port: options.share_port, backlog: options.backlog })?,
+            .Local { path } => {
+                kind = .Local
+                if std.os.target() is .Windows {
+                    come_by(Native.local_listen(path, word), word)?
+                } else {
+                    std.sys.Unix.listen(path, options.backlog)?
+                }
+            },
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail Failed { kind },
+    }
+    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(refused) {
+        std.sys.Net.close_quiet(move fd)
+        fail Failed { kind: refused.kind }
+    }
+    if options.keepalive is .Some(probes) && kind is .Tcp { set_keepalive(fd, probes) }
+    let raw: i32 = fd.borrow().raw_fd()
+    let held: Vec<std.os.Fd> = [move fd]
+    let index: u64 = l.enter_door(kind, raw, move held, who)
+    l.doors[index].room = options.stream_bytes
+    l.doors[index].word = word
+    if !l.watch_door(index, .Read) {
+        l.close_door(index)
+        fail Failed { kind: .Invalid }
+    }
+    Listener { index: index.to_u32(), gen: l.doors[index].gen }
+}
+
+priv fn set_keepalive(fd: std.os.Fd, probes: KeepAlive) needs { Native } {
+    let _ = Native.keepalive(handle_of(fd), probes.idle_s, probes.every_s, probes.count)
+}
+
+/// The port a listener has, which is news when it asked for port 0.
+pub fn Loop.port_of<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, listener: Listener) -> u16 needs { System } {
+    let .Some(d) = l.door(listener.index, listener.gen) else { return 0 }
+    (try std.sys.Net.local_port(l.doors[d].held[0])).ok() ?? 0
+}
+
+/// Stops listening. Connections already accepted go on.
+pub fn Loop.stop_listening<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, listener: Listener) needs { System } {
+    if l.door(listener.index, listener.gen) is .Some(d) { l.close_door(d) }
+}
+
+/// Watches a descriptor that stays the program's own: a UDP socket, a device. `Ready` comes with every `wait` for as long
+/// as it can be read or written, so the program takes what there is until there is no more. Unwatch it before closing it.
+pub fn Loop.watch<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, fd: std.os.Fd, who: T, wish: Wish,
+) -> Watch needs { System } fails { Failed } {
+    let none: Vec<std.os.Fd> = []
+    let index: u64 = l.enter_door(.Watched, fd.borrow().raw_fd(), move none, who)
+    if !l.watch_door(index, wish) {
+        l.close_door(index)
+        fail Failed { kind: .Invalid }
+    }
+    Watch { index: index.to_u32(), gen: l.doors[index].gen }
+}
+
+/// Changes what a watched descriptor waits for: writing only while there is something to write, or every `wait` returns
+/// at once.
+pub fn Loop.want<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, watch: Watch, wish: Wish) needs { System } {
+    if l.door(watch.index, watch.gen) is .Some(d) { let _ = l.watch_door(d, wish) }
+}
+
+pub fn Loop.unwatch<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, watch: Watch) needs { System } {
+    if l.door(watch.index, watch.gen) is .Some(d) { l.close_door(d) }
+}
+
+/// Signals of this kind come as `Signalled` from now on, and no longer end the process. One set per loop and process.
+pub fn Loop.heed<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, signals: Vec<std.sys.Signal>, who: T,
+) needs { System } fails { Failed } {
+    if std.os.target() is .Windows { return l.heed_console(signals, who)? }
+    if l.signals.len() > 0 { fail Failed { kind: .Exists } }
+    let watcher: std.sys.SignalWatcher = try { std.sys.Signals.open(signals)? } catch {
+        std.sys.IoError { kind, .. } => fail Failed { kind },
+    }
+    let raw: i32 = if std.sys.Signals.poll_fd(watcher) is .Some(fd) { fd.raw_fd() } else { -1 }
+    l.signals.push(move watcher)
+    if raw < 0 { fail Failed { kind: .Invalid } }
+    let none: Vec<std.os.Fd> = []
+    let index: u64 = l.enter_door(.Signals, raw, move none, who)
+    if !l.watch_door(index, .Read) { fail Failed { kind: .Invalid } }
+}
+
+/// Windows has no signals. Its console asks a program to end: Ctrl-C comes as `Int`, and Ctrl-Break, a closed window, a
+/// logoff and a shutdown come as `Term`, after which a few seconds are left.
+priv fn Loop.heed_console<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, signals: Vec<std.sys.Signal>, who: T,
+) needs { System } fails { Failed } {
+    let which: i32 = (if signals.contains(.Int) { 1 } else { 0 }) + (if signals.contains(.Term) { 2 } else { 0 })
+    let word: [u8; 16] = [0; 16]
+    let fd: std.os.Fd = try { word = a_word()?; come_by(Native.console(which, word), word)? } catch {
+        std.sys.IoError { kind, .. } => fail Failed { kind },
+    }
+    let raw: i32 = fd.borrow().raw_fd()
+    let held: Vec<std.os.Fd> = [move fd]
+    let index: u64 = l.enter_door(.Console, raw, move held, who)
+    if !l.watch_door(index, .Read) { fail Failed { kind: .Invalid } }
+}
+
+/// A program to start.
+pub struct Command {
+    /// The program, found in PATH unless it is a path, and what it is given.
+    pub arguments: Vec<str>
+    /// Where it starts. Empty: where this process is.
+    pub directory: str = ""
+    /// `NAME=value` each, in place of this process's environment. Empty: this process's.
+    pub environment: Vec<str> = []
+    pub stdin: bool = false
+    pub stdout: bool = false
+    pub stderr: bool = false
+}
+
+/// A running program, and a stream for each of its ends that was asked for.
+@derive(Copy)
+pub struct Started {
+    pub child: Child
+    pub pid: i32
+    pub stdin: Option<Stream>
+    pub stdout: Option<Stream>
+    pub stderr: Option<Stream>
+}
+
+/// Starts a program in a process group of its own. Its end comes as `Exited`, and its streams answer to the same name. Ends
+/// nobody asked for go nowhere. Starting takes a `fork` and an `exec`, a millisecond or so in which the loop stands still.
+pub fn Loop.spawn<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, command: Command, who: T,
+) -> Started needs { System } fails { Failed } {
+    let spec: std.bytes.Bytes = std.bytes.Bytes.new()
+    add_text(mut spec, command.directory)?
+    add_text(mut spec, "${command.arguments.len()}")?
+    for text in command.arguments { add_text(mut spec, text)? }
+    for text in command.environment { add_text(mut spec, text)? }
+    let pipes: i32 = (if command.stdin { 1 } else { 0 }) + (if command.stdout { 2 } else { 0 }) + (if command.stderr { 4 } else { 0 })
+    let ways: [u8; 16] = [0; 16]
+    let word: [u8; 16] = try { a_word()? } catch { std.sys.IoError { kind, .. } => fail Failed { kind }, }
+    let pid: i32 = Native.spawn(spec, pipes, word, mut ways)
+    if pid < 0 { fail Failed { kind: std.sys.io_of(0 - pid, "").kind } }
+    let stdin: Option<Stream> = l.adopt_end(std.bytes.load_i32_le(ways, 0), word, .PipeOut, who)
+    let stdout: Option<Stream> = l.adopt_end(std.bytes.load_i32_le(ways, 4), word, .PipeIn, who)
+    let stderr: Option<Stream> = l.adopt_end(std.bytes.load_i32_le(ways, 8), word, .PipeIn, who)
+    let end: std.os.Fd = try { come_by(std.bytes.load_i32_le(ways, 12), word)? } catch {
+        std.sys.IoError { kind, .. } => {
+            let _ = Native.kill(pid, 9, 1)
+            fail Failed { kind }
+        },
+    }
+    let raw: i32 = end.borrow().raw_fd()
+    let held: Vec<std.os.Fd> = [move end]
+    let index: u64 = l.enter_door(.Child, raw, move held, who)
+    l.doors[index].pid = pid
+    let _ = l.watch_door(index, .Read)
+    Started { child: Child { index: index.to_u32(), gen: l.doors[index].gen }, pid, stdin, stdout, stderr }
+}
+
+priv fn add_text(mut spec: std.bytes.Bytes, text: str) fails { Failed } {
+    if text.contains("\0") { fail Failed { kind: .Invalid } }
+    spec.push_str(text)
+    spec.push_byte(0)
+}
+
+priv fn Loop.adopt_end<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, way: i32, word: [u8; 16], kind: PortKind, who: T) -> Option<Stream> needs { System } {
+    if way < 0 { return .None }
+    let got: std.Result<std.os.Fd, std.sys.IoError> = try come_by(way, word)
+    match move got {
+        .Ok(fd) => .Some(l.enter_port(move fd, kind, who, l.config.stream_bytes)),
+        .Err(_) => .None,
+    }
+}
+
+/// Sends `signal` to a child, or to it and everything it started that is still in its group. A child that has ended gets
+/// none, and its number is never used once it may belong to somebody else.
+pub fn Loop.signal<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, child: Child, signal: i32, whole_group: bool) needs { System } {
+    if l.door(child.index, child.gen) is .Some(d) { let _ = Native.kill(l.doors[d].pid, signal, if whole_group { 1 } else { 0 }) }
+}
+
+/// Hands the loop a connected socket or one end of a pipe that is already open and does not block.
+pub fn Loop.adopt<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, move fd: std.os.Fd, kind: PortKind, who: T) -> Stream {
+    l.enter_port(move fd, kind, who, l.config.stream_bytes)
+}
+
+fn Loop.enter_port<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, move fd: std.os.Fd, kind: PortKind, who: T, room: u64) -> Stream {
+    let port: Port = Port { fd: move fd, kind, dialing: false, abort: false, wish: .Nothing }
+    l.enter(Pile.on_port(move port, room), who)
+}
+
+// The table of doors.
+
+fn Loop.enter_door<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, kind: DoorKind, raw: i32, move held: Vec<std.os.Fd>, who: T) -> u64 {
+    let index: u64 = if (try l.free_doors.pop()).ok() is .Some(free) {
+        free.to_u64()
+    } else {
+        let none: Vec<std.os.Fd> = []
+        l.doors.push(Door { gen: 0, who, kind: .Free, held: move none, raw: -1, pid: 0, wish: .Nothing, paused_until: 0, room: 0, word: [0; 16] })
+        l.doors.len() - 1
+    }
+    l.doors[index].kind = kind
+    l.doors[index].who = who
+    l.doors[index].raw = raw
+    for fd in move held { l.doors[index].held.push(move fd) }
+    index
+}
+
+priv fn Loop.door<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, index: u32, gen: u32) -> Option<u64> {
+    let d: u64 = index.to_u64()
+    if d < l.doors.len() && l.doors[d].gen == gen && !(l.doors[d].kind is .Free) { .Some(d) } else { .None }
+}
+
+fn Loop.watch_door<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, d: u64, wish: Wish) -> bool needs { System } {
+    let known: Wish = l.doors[d].wish
+    if wish == known { return true }
+    let told: bool = tell_poller(mut l.poller[0], l.doors[d].raw, token_of(d, l.doors[d].gen, DOOR_BIT), known, wish)
+    l.doors[d].wish = if told { wish } else { .Nothing }
+    told
+}
+
+priv fn Loop.close_door<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, d: u64) needs { System } {
+    let _ = l.watch_door(d, .Nothing)
+    let none: Vec<std.os.Fd> = []
+    let held: Vec<std.os.Fd> = std.mem.replace(mut l.doors[d].held, move none)
+    for fd in move held { std.sys.Net.close_quiet(move fd) }
+    l.doors[d].kind = .Free
+    l.doors[d].gen = l.doors[d].gen.wrapping_add(1)
+    l.doors[d].paused_until = 0
+    l.doors[d].pid = 0
+    l.free_doors.push(d.to_u32())
+}
+
+/// Something is behind a door.
+fn Loop.open_door<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, d: u64, ready: std.sys.PollEvent, mut events: Vec<Event<T, M>>) needs { System } {
+    let who: T = l.doors[d].who
+    match l.doors[d].kind {
+        .Free => (),
+        .Tcp | .Local => l.accept(d, mut events),
+        .Watched => events.push(.Ready {
+            who,
+            watch: Watch { index: d.to_u32(), gen: l.doors[d].gen },
+            readable: ready.readable || ready.hangup || ready.error,
+            writable: ready.writable,
+        }),
+        .Signals => {
+            for _ in 0..16 {
+                let .Some(signal) = (try std.sys.Signals.try_recv(l.signals[0])).ok() ?? .None else { break }
+                events.push(.Signalled { who, signal })
+            }
+        },
+        .Console => {
+            let kinds: std.bytes.Bytes = std.bytes.Bytes.new()
+            let got: std.Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(l.doors[d].held[0], mut kinds, 16)
+            if got is .Ok(0) { l.close_door(d) }
+            for kind in kinds.view_of() { events.push(.Signalled { who, signal: if kind == 0 { .Int } else { .Term } }) }
+        },
+        .Child => {
+            let status: [u8; 4] = [0; 4]
+            let how: i32 = Native.reap(l.doors[d].pid, mut status)
+            if how == 0 { return }
+            let code: i32 = std.bytes.load_i32_le(status, 0)
+            events.push(.Exited {
+                who,
+                child: Child { index: d.to_u32(), gen: l.doors[d].gen },
+                how: if how == 2 { .Signal { signal: code } } else { .Code { code } },
+            })
+            l.close_door(d)
+        },
+    }
+}
+
+/// How many connections one listener hands over before the loop looks elsewhere.
+priv const ACCEPTS: u64 = 64
+/// How long a listener rests after the system refused it a descriptor.
+priv const ACCEPT_PAUSE: u64 = 50_000_000
+
+priv fn Loop.accept<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, d: u64, mut events: Vec<Event<T, M>>) needs { System } {
+    let who: T = l.doors[d].who
+    let room: u64 = l.doors[d].room
+    let kind: PortKind = if l.doors[d].kind is .Local { .Unix } else { .Tcp }
+    for _ in 0..ACCEPTS {
+        let taken: std.Result<std.os.Fd, std.sys.IoError> = if kind is .Unix {
+            try accept_local(l.doors[d].held[0], l.doors[d].word)
+        } else {
+            try std.sys.Net.accept_nonblocking(l.doors[d].held[0])
+        }
+        match move taken {
+            .Ok(fd) => {
+                let stream: Stream = l.enter_port(move fd, kind, who, room)
+                events.push(.Accepted { who, stream })
+            },
+            .Err(refused) => match refused.kind {
+                .WouldBlock => return,
+                // The one that wanted in has gone again. The next may be there still.
+                .BrokenPipe | .TimedOut => (),
+                .Other { code } => if code != std.os.ECONNABORTED && code != std.os.ECONNRESET {
+                    l.pause_door(d)
+                    return
+                },
+                _ => {
+                    l.pause_door(d)
+                    return
+                },
+            },
+        }
+    }
+}
+
+priv fn accept_local(listener: std.os.Fd, word: [u8; 16]) -> std.os.Fd needs { std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
+    if std.os.target() is .Windows {
+        // A port for each client, in two bytes that are always sent together.
+        let port: std.bytes.Bytes = std.bytes.Bytes.new()
+        if std.sys.Net.recv_upto(listener, mut port, 2)? < 2 { fail std.sys.io(.UnexpectedEof, "") }
+        let number: [u8] = port
+        return come_by(number[0].to_i32() * 256 + number[1].to_i32(), word)?
+    }
+    let fd: std.os.Fd = std.sys.Unix.accept(listener)?
+    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(refused) {
+        std.sys.Net.close_quiet(move fd)
+        fail refused
+    }
+    fd
+}
+
+priv fn Loop.pause_door<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, d: u64) needs { System } {
+    let _ = l.watch_door(d, .Nothing)
+    l.doors[d].paused_until = l.now.saturating_add(ACCEPT_PAUSE)
+}
+
+fn Loop.door_due<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>) -> Option<u64> {
+    let due: Option<u64> = .None
+    for d in 0..l.doors.len() {
+        if l.doors[d].paused_until > 0 { due = sooner(due, .Some(l.doors[d].paused_until)) }
+    }
+    due
+}
+
+fn Loop.resume_doors<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>) needs { System } {
+    for d in 0..l.doors.len() {
+        if l.doors[d].paused_until > 0 && l.now >= l.doors[d].paused_until {
+            l.doors[d].paused_until = 0
+            let _ = l.watch_door(d, .Read)
+        }
+    }
+}

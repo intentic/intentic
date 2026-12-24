@@ -1,0 +1,310 @@
+/// Text turned into what a text view draws: one string and its styles as flat `[start, end, kind, arg]` quads, offsets
+/// in UTF-16 code units (what a Kotlin `String` and a Swift `NSString` index by). A row assembler (a transcript row, a
+/// board card) appends its own pieces to a [[Builder]] around the markdown it renders (markdown.blood).
+namespace mobile.render
+
+@derive(Eq)
+pub struct Rendered {
+    pub text: str = ""
+    pub spans: Vec<i32> = []
+    /// Where the row's `ACT_TARGET` presses go, by index: empty for a row with none.
+    pub targets: Vec<str> = []
+}
+
+/// A span not ended yet.
+@derive(Copy)
+struct Open {
+    kind: i32
+    start: i32
+    arg: i32
+}
+
+/// Text and spans being assembled; `utf16` is the text's length in UTF-16 units, where the next span starts.
+pub struct Builder {
+    /// The language the core's own words are in.
+    pub locale: mobile.words.Locale = .En
+    text: std.bytes.Bytes = std.bytes.Bytes.new()
+    utf16: i32 = 0
+    spans: Vec<i32> = []
+    open: Vec<Open> = []
+    targets: Vec<str> = []
+}
+
+/// How many UTF-16 units UTF-8 text takes: one a scalar, two for one past the basic plane.
+pub fn units(text: [u8]) -> i32 {
+    let n: u64 = 0
+    for b in text {
+        n += if b & 0xc0 != 0x80 { 1 } else { 0 }
+        n += if b >= 0xf0 { 1 } else { 0 }
+    }
+    n.to_i32()
+}
+
+pub fn Builder.new(locale: mobile.words.Locale) -> Builder { Builder { locale } }
+
+pub fn Builder.finish(move b: Builder) -> Rendered {
+    let Builder { text, spans, targets, .. } = move b
+    Rendered { text: text.into_str_lossy(), spans, targets }
+}
+
+/// Where the next piece starts, in UTF-16 units.
+pub fn Builder.at(b: Builder) -> i32 { b.utf16 }
+
+/// Whether nothing has been written yet.
+pub fn Builder.is_empty(b: Builder) -> bool { b.text.is_empty() }
+
+priv fn ends_with(b: Builder, c: u8) -> bool { b.text.len() > 0 && b.text.byte(b.text.len() - 1) == c }
+
+pub fn Builder.push(mut b: Builder, piece: str) { b.push_bytes(piece) }
+
+/// Text that is known to be UTF-8.
+fn Builder.push_bytes(mut b: Builder, piece: [u8]) {
+    b.text.push_bytes(piece)
+    b.utf16 += units(piece)
+}
+
+pub fn Builder.number(mut b: Builder, n: i64) {
+    let from: u64 = b.text.len()
+    b.text.push_i64(n)
+    b.utf16 += (b.text.len() - from).to_i32()
+}
+
+pub fn Builder.span(mut b: Builder, start: i32, end: i32, kind: i32, arg: i32) {
+    if end > start {
+        b.spans.push(start)
+        b.spans.push(end)
+        b.spans.push(kind)
+        b.spans.push(arg)
+    }
+}
+
+/// `piece` under one span.
+pub fn Builder.styled(mut b: Builder, piece: str, kind: i32, arg: i32) {
+    let start: i32 = b.utf16
+    b.push(piece)
+    b.span(start, b.utf16, kind, arg)
+}
+
+/// `piece` in a tone.
+pub fn Builder.toned(mut b: Builder, piece: str, tone: i32) { b.styled(piece, SPAN_TONE, tone) }
+
+/// Glyph `glyph` in `tone`, and a space after it.
+pub fn Builder.icon(mut b: Builder, glyph: i32, tone: i32) {
+    b.styled(GLYPH_PLACE, SPAN_ICON, glyph | (tone << 8))
+    b.push(" ")
+}
+
+/// A target an `ACT_TARGET` press goes to, by the index the press names.
+pub fn Builder.target(mut b: Builder, move target: str) -> i32 {
+    b.targets.push(move target)
+    (b.targets.len() - 1).to_i32()
+}
+
+/// `piece` (assembled apart, as a card's body is to measure it first) after what is here, its lines hung `indent` dp
+/// in, its links and presses still naming its own targets.
+pub fn Builder.append(mut b: Builder, piece: Rendered, indent: i32) {
+    let start: i32 = b.utf16
+    let targets: i32 = b.targets.len().to_i32()
+    b.push(piece.text)
+    let i: u64 = 0
+    while i + 4 <= piece.spans.len() {
+        let kind: i32 = piece.spans[i + 2]
+        let arg: i32 = piece.spans[i + 3]
+        if kind == SPAN_LINK {
+            arg += targets
+        } else if kind == SPAN_PRESS && arg >> 16 == ACT_TARGET {
+            arg = press(ACT_TARGET, (arg & 0xffff) + targets)
+        }
+        b.spans.push(piece.spans[i] + start)
+        b.spans.push(piece.spans[i + 1] + start)
+        b.spans.push(kind)
+        b.spans.push(arg)
+        i += 4
+    }
+    for target in piece.targets { b.targets.push(target.clone()) }
+    if indent > 0 { b.span(start, b.utf16, SPAN_INDENT, indent) }
+}
+
+/// Ends the line, unless the text already ends one (or is empty).
+pub fn Builder.line(mut b: Builder) { if !b.is_empty() && !ends_with(b, '\n') { b.push("\n") } }
+
+/// Takes back the space an icon put after itself where nothing follows it.
+pub fn Builder.trim_space(mut b: Builder) {
+    if !ends_with(b, ' ') { return }
+    b.text.truncate(b.text.len() - 1)
+    b.utf16 -= 1
+    end_spans(mut b, 0)
+}
+
+/// Takes back a tab the row put before a far-edge phrase it then had none for.
+pub fn Builder.trim_tab(mut b: Builder) {
+    if !ends_with(b, '\t') { return }
+    b.text.truncate(b.text.len() - 1)
+    b.utf16 -= 1
+}
+
+/// Takes back the line ends the text finishes on, ending every span at the text's new end.
+pub fn Builder.trim_newlines(mut b: Builder) { trim_from(mut b, 0) }
+
+/// [[Builder.trim_newlines]] where only the spans from `first` on can reach past the text's new end.
+priv fn trim_from(mut b: Builder, first: u64) {
+    let len: u64 = b.text.len()
+    while len > 0 && b.text.byte(len - 1) == '\n' { len -= 1 }
+    let cut: u64 = b.text.len() - len
+    if cut == 0 { return }
+    b.text.truncate(len)
+    b.utf16 -= cut.to_i32()
+    end_spans(mut b, first)
+    let kept: u64 = first
+    let i: u64 = first
+    while i + 4 <= b.spans.len() {
+        if b.spans[i + 1] > b.spans[i] {
+            if kept < i { for n in 0..4u64 { b.spans[kept + n] = b.spans[i + n] } }
+            kept += 4
+        }
+        i += 4
+    }
+    b.spans.truncate(kept)
+}
+
+/// Ends every span from `first` on at the text's end.
+priv fn end_spans(mut b: Builder, first: u64) {
+    let i: u64 = first + 1
+    while i < b.spans.len() {
+        if b.spans[i] > b.utf16 { b.spans[i] = b.utf16 }
+        i += 4
+    }
+}
+
+fn Builder.begin(mut b: Builder, kind: i32, arg: i32) { b.open.push(Open { kind, start: b.utf16, arg }) }
+
+/// Ends the last `kind` begun.
+fn Builder.end(mut b: Builder, kind: i32) {
+    let i: u64 = b.open.len()
+    while i > 0 {
+        i -= 1
+        let o: Open = b.open[i]
+        if o.kind == kind {
+            let _ = try b.open.remove(i)
+            b.span(o.start, b.utf16, kind, o.arg)
+            return
+        }
+    }
+}
+
+/// Starts a block on a line of its own, with a blank line before it unless it is `tight`: a list item, or in one.
+pub fn Builder.block(mut b: Builder, tight: bool) {
+    let len: u64 = b.text.len()
+    if len == 0 { return }
+    if !ends_with(b, '\n') { b.push("\n") }
+    if !tight && (len < 2 || b.text.byte(b.text.len() - 2) != '\n') { b.push("\n") }
+}
+
+/// The scalar at byte `at` of UTF-8 text and how many bytes it takes; the text is valid, and `at` is where one starts.
+fn scalar(text: [u8], at: u64) -> (u32, u64) {
+    let width: u64 = std.text.scalar_len(text[at])
+    if width == 1 || at + width > text.len() { return (text[at].to_u32(), 1) }
+    let c: u32 = text[at].to_u32() & (0x7fu32 >> width.to_u32())
+    for i in 1..width { c = (c << 6) | (text[at + i].to_u32() & 0x3f) }
+    (c, width)
+}
+
+/// Where the web address starting at `from` ends: at white space or what an address is quoted with, and before the
+/// punctuation that ends a sentence. `host` is where its host starts.
+priv fn address_end(text: [u8], from: u64, host: u64) -> u64 {
+    let end: u64 = from
+    while end < text.len() {
+        let (c, width) = scalar(text, end)
+        if c == '<' || c == '>' || c == '"' || c == '`' || c == ']' || (c == '[' && end != host) || white(c) { break }
+        end += width
+        // An address in brackets is a host (`http://[::1]:8080`).
+        if c == '[' {
+            let close: u64 = end
+            while close < text.len() && (text[close] == ':' || text[close] == '.' || std.text.is_ascii_hexdigit(text[close])) { close += 1 }
+            if close == text.len() || text[close] != ']' { return from }
+            end = close + 1
+        }
+    }
+    while end > from && ends_sentence(text[end - 1]) { end -= 1 }
+    end
+}
+
+priv fn ends_sentence(c: u8) -> bool {
+    c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?' || c == ')' || c == '\''
+}
+
+/// Unicode's White_Space.
+fn white(c: u32) -> bool {
+    if c < 0x80 { return c == ' ' || (c >= 9 && c <= 13) }
+    if c >= 0x2000 && c <= 0x200a { return true }
+    c == 0x85 || c == 0xa0 || c == 0x1680 || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+/// `text`, with each bare web address in it a link, as the web's markdown makes one.
+pub fn Builder.linkified(mut b: Builder, text: str) { b.linkified_bytes(text) }
+
+fn Builder.linkified_bytes(mut b: Builder, text: [u8]) {
+    let done: u64 = 0
+    let at: u64 = 0
+    loop {
+        at = std.bytes.find_byte(text, at, text.len(), 'h')
+        if at >= text.len() { break }
+        let rest: [u8] = text[at..]
+        if !rest.starts_with(b"https://") && !rest.starts_with(b"http://") {
+            at += 1
+            continue
+        }
+        let host: u64 = at + (if text[at + 4] == 's' { 8 } else { 7 })
+        let end: u64 = address_end(text, at, host)
+        if end <= host {
+            at = host
+            continue
+        }
+        b.push_bytes(text[done..at])
+        let start: i32 = b.utf16
+        b.push_bytes(text[at..end])
+        let target: i32 = b.target(std.text.from_utf8_lossy(text[at..end]))
+        b.span(start, b.utf16, SPAN_LINK, target)
+        b.span(start, b.utf16, SPAN_PRESS, press(ACT_TARGET, target))
+        done = end
+        at = done
+    }
+    b.push_bytes(text[done..])
+}
+
+/// `word` in the reader's language, for `count` where it has a plural's forms; `fill` writes each placeholder, which it
+/// is given the name of.
+pub fn Builder.fill(mut b: Builder, word: mobile.words.Word, count: Option<i64>, fill: (mut Builder, str) -> ()) {
+    let text: view str = word.said(b.locale)
+    let (from, to) = mobile.words.form_of(text, b.locale, count)
+    while from < to {
+        let open: u64 = std.text.find_byte_in(text, from, to, '{')
+        b.push(text[from..open])
+        if open == to { return }
+        let close: u64 = std.text.find_byte_in(text, open, to, '}')
+        fill(mut b, text[open + 1..close].clone())
+        from = close + 1
+    }
+}
+
+/// `word`, which takes nothing.
+pub fn Builder.say(mut b: Builder, word: mobile.words.Word) { b.fill(word, .None) { _b, _name => () } }
+
+/// `word`, which takes nothing, in a tone.
+pub fn Builder.say_toned(mut b: Builder, word: mobile.words.Word, tone: i32) {
+    let start: i32 = b.utf16
+    b.say(word)
+    b.span(start, b.utf16, SPAN_TONE, tone)
+}
+
+/// `word` for `count`, which it also takes as its `{count}`.
+pub fn Builder.count(mut b: Builder, word: mobile.words.Word, count: i64) {
+    b.fill(word, .Some(count)) { b, _name => b.number(count) }
+}
+
+/// `word` as a string of its own, for the few places that measure or cut it.
+pub fn said(locale: mobile.words.Locale, word: mobile.words.Word, count: Option<i64>, fill: (mut Builder, str) -> ()) -> str {
+    let b: Builder = Builder.new(locale)
+    b.fill(word, count, fill)
+    b.finish().text
+}

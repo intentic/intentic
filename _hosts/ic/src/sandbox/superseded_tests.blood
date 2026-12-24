@@ -1,0 +1,492 @@
+namespace ic.sandbox.superseded
+
+// A docker engine as this step sees one: its images, its containers and the files on their volumes.
+
+const NOW: u64 = 1_800_000_000_000
+const DAY: u64 = 24 * 60 * 60 * 1000
+const SEEN: str = "unused-images.json"
+const HOME: str = "/home/.intentic"
+const OURS: str = "ghcr.io/intentic/sandbox"
+const LABELLED: str = r#"{"Labels":{"org.opencontainers.image.source":"https://github.com/intentic/intentic"}}"#
+const INSPECT: str = "docker image inspect --format {{json .}}"
+
+/// The containers of one engine.
+priv struct Box {
+    name: str
+    /// The full id of its image.
+    image: str
+}
+
+priv struct Engine {
+    /// Id, tags, digests, config as JSON, layers.
+    images: Vec<(str, Vec<str>, Vec<str>, str, Vec<str>)> = []
+    boxes: Vec<Box> = []
+    /// `<container>:<path>` and its text.
+    files: Vec<(str, str)> = []
+    /// The first words of a question it does not answer.
+    silent: Option<str> = .None
+    removed: Vec<str> = []
+}
+
+/// The registry of a test: it serves the ids in `/published`, and writes a dot to `/asked` for every question. With no
+/// such file it is out of reach.
+priv layer Shelf: Registry needs { std.sys.Fs } {
+    fn serves(id: str) -> bool fails { ic.Fail } {
+        let _ = (try ic.files.append("/asked", std.bytes.of_str("."))).is_ok()
+        let .Some(known) = ic.files.text("/published") else { fail ic.Fail { said: "no route to host" } }
+        known.contains(id)
+    }
+}
+
+/// What one look stands on, beside the machine the test keeps from one look to the next.
+priv bundle Looking = {
+    bounded.Programs.Scripted,
+    docker_host.engine_pipe.Pipes.Unserved,
+    ic.docker.Route.OfRun,
+    Shelf,
+    std.sys.Clock.Test,
+}
+
+priv bundle Machine = { std.sys.Env.Test, std.sys.MemFs }
+
+priv fn asked() -> u64 needs { std.sys.Fs } { (ic.files.text("/asked") ?? "").len() }
+
+priv fn publish(ids: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    ic.files.write("/published", std.bytes.of_str(std.text.join(ids.to_vec(), "\n")))?
+}
+
+/// A full id out of one letter pair, `aa` -> `sha256:aaaa…`.
+priv fn id(pair: str) -> str { "sha256:${pair.repeat(32)}" }
+
+priv fn Engine.image(mut engine: Engine, pair: str, tags: [str], digests: [str], config: str, layers: [str]) {
+    engine.images.push((id(pair), tags.to_vec(), digests.to_vec(), config.clone(), layers.to_vec()))
+}
+
+/// A release whose tag moved on, as the classic store keeps one: under its digest.
+priv fn Engine.release(mut engine: Engine, pair: str, layers: [str]) {
+    engine.image(pair, [], ["$OURS@${id(pair)}"], LABELLED, layers)
+}
+
+/// The same in the containerd store, which keeps no digest for it.
+priv fn Engine.dangling(mut engine: Engine, pair: str, layers: [str]) { engine.image(pair, [], [], LABELLED, layers) }
+
+/// The release the tag names now.
+priv fn Engine.current(mut engine: Engine) {
+    engine.image("cc", ["$OURS:stable"], ["$OURS@${id("cc")}"], LABELLED, ["os", "new"])
+}
+
+priv fn Engine.container(mut engine: Engine, name: str, image: str) {
+    engine.boxes.push(Box { name: name.clone(), image: id(image) })
+}
+
+/// An engine that holds the current release and one the tag moved off.
+priv fn moved_on() -> Engine {
+    let engine = Engine {}
+    engine.current()
+    engine.release("aa", ["os", "old"])
+    engine
+}
+
+priv fn described(image: (str, Vec<str>, Vec<str>, str, Vec<str>)) -> str {
+    "{\"Id\":\"${image.0}\",\"RepoTags\":${quoted(image.1)},\"RepoDigests\":${quoted(image.2)},\"Config\":${image.3},\"RootFS\":{\"Layers\":${quoted(image.4)}}}\n"
+}
+
+priv fn quoted(texts: [str]) -> str { "[${std.text.join(["\"$one\"" for one in texts], ",")}]" }
+
+/// Tells the scripted docker what this engine answers.
+priv fn Engine.tell(engine: Engine) needs { bounded.Script } {
+    engine.tell_all_but_the_look()
+    for image in engine.images {
+        bounded.Script.on("$INSPECT ${image.0}", bounded.said(described(image)))
+        for tag in image.1 { bounded.Script.on("$INSPECT $tag", bounded.said(described(image))) }
+    }
+}
+
+/// [[Engine.tell]] without what it says of one image asked about by itself, which is the last look before it goes.
+priv fn Engine.tell_all_but_the_look(engine: Engine) needs { bounded.Script } {
+    let say: Vec<(str, str)> = []
+    let ids: Vec<str> = [image.0.clone() for image in engine.images]
+    say.push(("docker image ls --all --quiet --no-trunc", std.text.join(ids, "\n")))
+    let sorted = ids.clone()
+    sorted.sort()
+    let all = ""
+    for one in sorted { for image in engine.images { if image.0 == one { all.push(described(image)) } } }
+    say.push(("$INSPECT ${std.text.join(sorted, " ")}", all))
+    bounded.Script.on("docker rmi", bounded.said(""))
+    let boxes: Vec<str> = ["id-of-${one.name}" for one in engine.boxes]
+    say.push(("docker ps -aq --no-trunc", std.text.join(boxes, "\n")))
+    say.push(("docker ps -a --no-trunc", std.text.join(["id-of-${one.name}\t${one.name}" for one in engine.boxes], "\n")))
+    say.push((
+        "docker container inspect --format {{.Image}} ${std.text.join(boxes, " ")}",
+        std.text.join([one.image.clone() for one in engine.boxes], "\n"),
+    ))
+    let nothing = bounded.refused(1, "Error response from daemon: Could not find the file in container")
+    bounded.Script.on("docker cp", if engine.silent == .Some("cp") { bounded.hung() } else { move nothing })
+    for file in engine.files { say.push(("docker cp id-of-${file.0} -", file.1.clone())) }
+    for one in say {
+        if engine.silent is .Some(silent) && one.0.starts_with("docker $silent") {
+            bounded.Script.on(one.0, bounded.hung())
+        } else {
+            bounded.Script.on(one.0, bounded.said(one.1))
+        }
+    }
+}
+
+/// One look, by a docker that answers for this engine and takes what is removed from it.
+priv fn Engine.round(mut engine: Engine, now: u64, grace: u64, dry_run: bool, wanted: Wanted) -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let round = Round { target: .Inherited, limit: LIMIT, home: HOME.clone(), seen: SEEN.clone(), now, grace, dry_run }
+    if (try std.sys.Fs.make_dir_all(HOME)) is .Err(_) { fail ic.Fail { said: "no home" } }
+    let went: Vec<str> = []
+    let out = provide { Looking } {
+        engine.tell()
+        let out = try round.run(wanted)
+        for line in bounded.Script.lines() { if (try line.strip_prefix("docker rmi ")) is .Ok(name) { went.push(name) } }
+        out
+    }
+    engine.images.retain({ image => !went.contains(image.0) && !image.1.any({ tag => went.contains(tag) }) })
+    engine.removed.append_move(went)
+    out?
+}
+
+priv fn Engine.sweep(mut engine: Engine, now: u64, dry_run: bool) -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    engine.round(now, GRACE_MS, dry_run, .Superseded)?
+}
+
+/// Two daily rounds: what they leave removed.
+priv fn Engine.two_rounds(mut engine: Engine) -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let first = engine.sweep(NOW, false)?
+    if first.len() > 0 { fail ic.Fail { said: "the first round removed $first" } }
+    let _ = engine.sweep(NOW + DAY, false)?
+    engine.removed.clone()
+}
+
+test "a release the tag moved off goes at the round a day after the one that first saw it" {
+    provide { Machine } {
+        let engine = moved_on()
+        let old: Vec<str> = ["$OURS@sha256:aaaaaaaaaaaa"]
+        assert engine.sweep(NOW, false)? == []
+        // The same day: an update under way may still want it.
+        assert engine.sweep(NOW + DAY / 2, false)? == []
+        // A dry run names it and removes nothing.
+        assert engine.sweep(NOW + DAY, true)? == old
+        assert engine.removed == []
+        assert engine.sweep(NOW + DAY, false)? == old
+        assert engine.removed == [id("aa")]
+        // Docker already names it ours.
+        assert asked() == 0
+        // Nothing is left to watch.
+        assert ic.files.text("$HOME/$SEEN") == .None
+    }
+}
+
+// Months of releases, each prepared in the background and one a week applied: what stays is what is in use.
+test "releases do not pile up" {
+    provide { Machine } {
+        let engine = Engine {}
+        let most = 0u64
+        for day in 0u64..60 {
+            // The pull: the tag moves onto the new release and off the one before.
+            for at in 0..engine.images.len() { engine.images[at].1 = [] }
+            let pair = { let digits = "0123456789abcdef"; let n = 16 + day; "${digits[n / 16..n / 16 + 1]}${digits[n % 16..n % 16 + 1]}" }
+            engine.image(pair, ["$OURS:stable"], ["$OURS@${id(pair)}"], LABELLED, ["os", "$pair"])
+            if day % 7 == 0 {
+                engine.boxes = []
+                engine.container("intentic-sandbox-lab", pair)
+            }
+            let _ = engine.sweep(NOW + day * DAY, false)?
+            most = std.num.max(most, engine.images.len())
+        }
+        // The current one, the running one, and the one seen unused today.
+        assert most <= 4
+    }
+}
+
+test "an image a container runs stays, whatever the containers state and whoever owns it" {
+    for name in [
+        // Running or stopped: `docker ps -a` lists both alike.
+        "intentic-sandbox-lab",
+        "intentic-sandbox-lab.previous",
+        "intentic-sandbox-lab.moved",
+        "intentic-trash-lab",
+        // Another sandbox on this computer, and a container of the person's own.
+        "intentic-sandbox-other",
+        "my-own-container",
+    ] {
+        provide { Machine } {
+            let engine = moved_on()
+            engine.container(name, "aa")
+            assert engine.two_rounds()? == []
+        }
+    }
+}
+
+test "a rollback pin and the base of every environment build that stays are kept" {
+    // A pin is a tag: the image has one, whatever the registry's tag does.
+    provide { Machine } {
+        let engine = Engine {}
+        engine.current()
+        engine.image("aa", ["intentic-sandbox-rollback-lab:aaaaaaaaaaaa"], ["$OURS@${id("aa")}"], LABELLED, ["os", "old"])
+        assert engine.two_rounds()? == []
+    }
+    // An environment build names its base, and its base names its tools image.
+    provide { Machine } {
+        let engine = Engine {}
+        engine.current()
+        engine.release("ee", ["os"])
+        let tools = r#"{"Labels":{"org.opencontainers.image.source":"https://github.com/intentic/intentic","dev.intentic.tools":"TOOLS"}}"#
+        engine.image("aa", [], ["$OURS@${id("aa")}"], tools.replace("TOOLS", "$OURS:tools-1.2.3@${id("ee")}"), ["x", "old"])
+        let base = "{\"Labels\":{\"${ic.sandbox.identity.BASE_ID_LABEL}\":\"${id("aa")}\"}}"
+        engine.image("bb", ["intentic-sandbox-env-lab:0123456789ab"], [], base, ["y", "recipe"])
+        assert engine.two_rounds()? == []
+    }
+    // One an older ic built carries no label: its layers say what it was built on.
+    provide { Machine } {
+        let engine = moved_on()
+        engine.image("bb", ["intentic-sandbox-env-lab:0123456789ab"], [], "null", ["os", "old", "recipe"])
+        assert engine.two_rounds()? == []
+    }
+}
+
+test "an image only a record names stays" {
+    // This home's record of a prepared update, of a live update, and of the swap before it; and a pin whose tag is
+    // gone, by the twelve characters it was named with.
+    for (file, text) in [
+        ("sandbox-lab.channel", "staged_base=${id("aa")}\n"),
+        ("sandbox-lab.channel.before", "staged_base=${id("aa")}\n"),
+        ("sandbox-lab.applied", "container=c\nimage_id=${id("aa")}\n"),
+        ("sandbox-lab.channel", "previous=intentic-sandbox-rollback-lab:aaaaaaaaaaaa\n"),
+    ] {
+        provide { Machine } {
+            let engine = moved_on()
+            std.sys.Fs.make_dir_all(HOME)?
+            ic.files.write("$HOME/$file", std.bytes.of_str(text))?
+            assert engine.two_rounds()? == []
+        }
+    }
+    // The copy on a sandbox's volume: another side of this computer keeps the sandbox, and its home is not readable here.
+    for (name, path) in [
+        ("intentic-sandbox-wsl", "/history/.ic/channel"),
+        ("intentic-sandbox-wsl", "/history/.ic/channel.before"),
+        ("intentic-sandbox-wsl", "/history/.ic/applied"),
+        ("intentic-trash-wsl", "/history/.ic/applied"),
+    ] {
+        provide { Machine } {
+            let engine = moved_on()
+            engine.container(name, "cc")
+            engine.files.push(("$name:$path", "base_id=${id("aa")}\n"))
+            assert engine.two_rounds()? == []
+        }
+    }
+}
+
+test "a persons own images are never candidates" {
+    provide { Machine } {
+        let engine = Engine {}
+        publish([id("cc")])?
+        engine.current()
+        // Dangling builds of their own: one unrelated, one made FROM a release (it inherits the release's labels), and
+        // one pulled by digest from somewhere else.
+        engine.image("a1", [], [], r#"{"Labels":null}"#, ["z"])
+        engine.dangling("a2", ["os", "new", "mine"])
+        engine.image("a3", [], ["docker.io/library/postgres@${id("a3")}"], LABELLED, ["p"])
+        // A release they tagged under a name of their own.
+        engine.image("a4", ["mine:keep"], ["$OURS@${id("a4")}"], LABELLED, ["os", "old"])
+        assert engine.two_rounds()? == []
+        // Only the one with our source is asked about, and never again once it is known to be built here.
+        assert asked() == 1
+        assert engine.sweep(NOW + 2 * DAY, false)? == []
+        assert asked() == 1
+    }
+}
+
+test "a release docker keeps no digest for goes once the registry serves it" {
+    provide { Machine } {
+        let engine = Engine {}
+        publish([id("aa"), id("ab")])?
+        engine.current()
+        engine.dangling("aa", ["os", "old"])
+        engine.dangling("ab", ["os", "older"])
+        let gone = engine.two_rounds()?
+        gone.sort()
+        assert gone == [id("aa"), id("ab")]
+    }
+    // Offline it waits, and asks once a round, not once per image.
+    provide { Machine } {
+        let engine = Engine {}
+        engine.current()
+        engine.dangling("aa", ["os", "old"])
+        engine.dangling("ab", ["os", "older"])
+        assert engine.two_rounds()? == []
+        assert asked() == 1
+    }
+}
+
+test "a docker that leaves one question open loses nothing" {
+    for silent in ["image ls", "image inspect", "ps -aq", "ps -a ", "container inspect", "cp"] {
+        provide { Machine } {
+            let engine = moved_on()
+            engine.container("intentic-sandbox-lab", "cc")
+            assert engine.sweep(NOW, false)? == []
+            engine.silent = .Some("$silent")
+            assert (try engine.sweep(NOW + DAY, false)).is_err()
+            assert engine.removed == []
+        }
+    }
+}
+
+test "an image used again starts its wait over" {
+    provide { Machine } {
+        let engine = moved_on()
+        assert engine.sweep(NOW, false)? == []
+        engine.container("intentic-sandbox-lab", "aa")
+        assert engine.sweep(NOW + DAY, false)? == []
+        engine.boxes = []
+        assert engine.sweep(NOW + 2 * DAY, false)? == []
+        assert engine.sweep(NOW + 3 * DAY, false)?.len() == 1
+    }
+}
+
+test "the images containers run are read by inspecting them" {
+    provide { Machine } {
+        let round = Round { target: .Inherited, limit: LIMIT, home: HOME.clone(), seen: SEEN.clone(), now: NOW, grace: 0 }
+        // An engine with no container is asked nothing it cannot answer.
+        provide { Looking } {
+            Engine {}.tell()
+            assert round.container_images()? == []
+            assert bounded.Script.lines() == ["docker ps -aq --no-trunc"]
+        }
+        let engine = Engine {}
+        engine.container("a", "aa")
+        engine.container("b", "aa")
+        engine.container("c", "cc")
+        provide { Looking } {
+            engine.tell()
+            assert round.container_images()? == [id("aa"), id("aa"), id("cc")]
+        }
+        // A container that went between the two questions: both are asked again.
+        provide { Looking } {
+            bounded.Script.on("docker ps -aq --no-trunc", bounded.said("id-of-gone\n"))
+            bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: id-of-gone"))
+            engine.tell()
+            assert round.container_images()? == [id("aa"), id("aa"), id("cc")]
+        }
+    }
+}
+
+test "what waits another round holds what it names until then" {
+    provide { Machine } {
+        let engine = Engine {}
+        engine.current()
+        engine.release("ee", ["os-before"])
+        assert engine.sweep(NOW, false)? == []
+        // The release made on it lost its tag only today.
+        engine.release("aa", ["os-before", "old"])
+        assert engine.sweep(NOW + DAY, false)? == []
+        assert engine.sweep(NOW + 2 * DAY, false)?.len() == 2
+    }
+}
+
+/// An engine this device's sandboxes moved off, once its copies are gone: the release, two builds, a pin.
+priv fn moved_off() -> Engine {
+    let engine = moved_on()
+    for (pair, tag) in [
+        ("b1", "intentic-sandbox-env-lab:0123456789ab"),
+        ("b2", "intentic-sandbox-rollback-lab:b2b2b2b2b2b2"),
+        ("b3", "intentic-sandbox-env-wsl:0123456789ab"),
+        ("b4", "intentic-sandbox-rollback-wsl:env-b4b4b4b4b4b4"),
+    ] {
+        engine.image(pair, ["$tag"], [], "{}", ["os", "new", "$pair"])
+    }
+    // A build a rebuild left dangling, and one of the person's own made FROM a release.
+    let build = LABELLED.replace("\"Labels\":{", "\"Labels\":{\"${ic.sandbox.identity.BASE_ID_LABEL}\":\"${id("cc")}\",")
+    engine.image("b5", [], [], build, ["os", "new", "b5"])
+    engine.dangling("d3", ["else", "mine"])
+    engine.image("d1", ["alpine:3"], [], "{}", ["alpine"])
+    engine.image("d2", ["mine/dev:latest"], [], LABELLED, ["q", "mine"])
+    engine
+}
+
+priv fn cleared(mut engine: Engine, name: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let gone = engine.round(NOW, 0, false, left_behind([name.clone()]))?
+    gone.sort()
+    gone
+}
+
+test "an engine every sandbox left is cleared of ics own images alone" {
+    provide { Machine } {
+        // A container of the person's own.
+        let engine = moved_off()
+        engine.container("my-postgres", "d1")
+        assert cleared(mut engine, "my-postgres")? == [
+            "ghcr.io/intentic/sandbox:stable",
+            "$OURS@sha256:aaaaaaaaaaaa",
+            "$OURS@sha256:b5b5b5b5b5b5",
+            "intentic-sandbox-env-lab:0123456789ab",
+            "intentic-sandbox-env-wsl:0123456789ab",
+            "intentic-sandbox-rollback-lab:b2b2b2b2b2b2",
+            "intentic-sandbox-rollback-wsl:env-b4b4b4b4b4b4",
+        ]
+        let left: Vec<str> = [image.0.clone() for image in engine.images]
+        assert left == [id("d3"), id("d1"), id("d2")]
+    }
+}
+
+test "a sandbox still on an engine others left keeps its builds, its pins and the release" {
+    // One another side of this computer keeps, stopped.
+    provide { Machine } {
+        let engine = moved_off()
+        engine.container("intentic-sandbox-wsl", "b3")
+        assert cleared(mut engine, "intentic-sandbox-wsl")? == [
+            "$OURS@sha256:aaaaaaaaaaaa",
+            "$OURS@sha256:b5b5b5b5b5b5",
+            "intentic-sandbox-env-lab:0123456789ab",
+            "intentic-sandbox-rollback-lab:b2b2b2b2b2b2",
+        ]
+    }
+    // A moved copy still in its days, and a removed one still in the trash, keep what is theirs.
+    for name in ["intentic-sandbox-wsl.moved", "intentic-trash-wsl"] {
+        provide { Machine } {
+            let engine = moved_off()
+            engine.container(name, "b3")
+            let gone = cleared(mut engine, name)?
+            assert gone.contains("intentic-sandbox-env-lab:0123456789ab")
+            assert !gone.any({ image => image.contains("-wsl:") })
+            // The build it runs is on it.
+            assert !gone.contains("ghcr.io/intentic/sandbox:stable")
+        }
+    }
+}
+
+test "a tag it got between the look and the removal is somebodys use" {
+    provide { Machine } {
+        std.sys.Fs.make_dir_all(HOME)?
+        let engine = moved_on()
+        let round = Round { target: .Inherited, limit: LIMIT, home: HOME.clone(), seen: SEEN.clone(), now: NOW, grace: 0 }
+        provide { Looking } {
+            // Asked once more before it goes, the release has a tag: a rollback pinned it meanwhile.
+            let pinned = moved_on()
+            pinned.images[1].1 = ["intentic-sandbox-rollback-lab:aaaaaaaaaaaa"]
+            bounded.Script.on("$INSPECT ${id("aa")}", bounded.said(described(pinned.images[1])))
+            engine.tell_all_but_the_look()
+            assert round.run(.Superseded)? == []
+            assert !bounded.Script.lines().any({ line => line.starts_with("docker rmi") })
+        }
+    }
+}
+
+test "a record as long as the disk is read to its bound" {
+    provide { Machine, Looking } {
+        let round = Round { target: .Inherited, limit: LIMIT, home: HOME.clone(), seen: SEEN.clone(), now: NOW, grace: 0 }
+        let much: Vec<bounded.Event> = []
+        for _ in 0..40 { much.push(.Out { bytes: std.bytes.of_str("x".repeat(65536)) }) }
+        bounded.Script.on_events("docker cp", much)
+        // It never exits by itself: the bound is what ends the read.
+        let text = round.record_in("box", "/history/.ic/channel")?
+        assert text is .Some(_)
+        assert (text ?? "").len() <= RECORD_BYTES + 65536
+    }
+}

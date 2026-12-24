@@ -1,0 +1,72 @@
+/// The open sandbox's link: the wait between attempts, a sandbox asleep on its owner's own computer, and what a phone's network does to it.
+namespace mobile
+
+priv fn retries(seen: [mobile.bridge.Event], sandbox: str) -> Vec<u32> {
+    let waits: Vec<u32> = []
+    for event in seen { if event is .Link { sandbox: of, state: .Reconnecting { retry_in_ms } } && of == sandbox { waits.push(retry_in_ms) } }
+    waits
+}
+
+/// What the app hears until `sandbox`'s link says `state`.
+priv fn Stage.up_to(s: Stage, sandbox: str, state: mobile.bridge.LinkState) -> Vec<mobile.bridge.Event> needs { std.sys.Clock, Process } {
+    let seen: Vec<mobile.bridge.Event> = []
+    loop {
+        let event = s.next("$sandbox's link")
+        seen.push(event.clone())
+        if event is .Link { sandbox: of, state: now } && of == sandbox && now == state { return seen }
+    }
+}
+
+priv fn says(seen: [mobile.bridge.Event], state: mobile.bridge.LinkState) -> bool {
+    for event in seen { if event is .Link { state: now, .. } && now == state { return true } }
+    false
+}
+
+test "a link comes back quickly and wakes a sandbox asleep on a computer" {
+    provide { Props.Real } {
+        let pace = Pace.quick()
+        pace.waking_for = 20 * SECOND
+        let s = Stage.open(":memory:", pace)?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_first", "sbx_asleep"])
+            // The platform refuses to wake the first, so its link walks the ladder; it takes the second's.
+            s.fake.holding("POST", "/rpc/sandbox/wake", "sbx_first", refusal(404, r#"{"defined":false,"code":"NOT_FOUND","status":404,"message":"sandbox not found"}"#))
+            s.fake.holding("POST", "/rpc/sandbox/wake", "sbx_asleep", json(r#"{"ok":true}"#))
+            s.asleep("sbx_first")
+            s.asleep("sbx_asleep")
+            s.sign_in()
+            // Down, with no wake to wait for: the ladder.
+            let down = s.up_to("sbx_first", .Reconnecting { retry_in_ms: 20 })
+            assert !says(down, .Waking)
+            // Up: live, and once its stream ends the wait starts again from the bottom rather than climbing on.
+            s.daemon("sbx_first", [])
+            s.fake.on("GET", "/sbx_first/events", streamed([HEARTBEAT]))
+            s.link("sbx_first", .Live)
+            let again = s.until("the link's end") { event => event is .Link { state: .Reconnecting { .. }, .. } }
+            assert again == .Link { sandbox: "sbx_first", state: .Reconnecting { retry_in_ms: 10 } }
+
+            // Asleep on its owner's computer, which the platform wakes through the computer's keeper: the link says so, asks, and dials at a steady
+            // pace until the daemon answers.
+            let _ = s.begin(.OpenSandbox { sandbox: "sbx_asleep" })
+            let seen = s.up_to("sbx_asleep", .Waking)
+            assert retries(seen, "sbx_asleep").len() == 0
+            let woken: u64 = 0
+            for one in s.fake.asked("/rpc/sandbox/wake") { if one.body == r#"{"sandboxId":"sbx_asleep"}"# { woken += 1 } }
+            assert woken == 1
+            // While it sleeps the link asks only its health, and mints no session.
+            let minted = s.fake.count("/sbx_asleep/system/session")
+            let _ = s.fake.expect("/sbx_asleep/health", s.fake.count("/sbx_asleep/health") + 4)
+            assert s.fake.count("/sbx_asleep/system/session") - minted < 3
+            s.daemon("sbx_asleep", [])
+            assert retries(s.up_to("sbx_asleep", .Live), "sbx_asleep").len() == 0
+            // On the presence roster.
+            let stream = s.fake.expect("/sbx_asleep/events", 1)
+            let named: str = ""
+            for part in std.text.split(stream.query, "&") { if part.starts_with("clientId=") { named = part[9..].clone() } }
+            assert named.len() == 36
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

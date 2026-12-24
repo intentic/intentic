@@ -1,0 +1,95 @@
+namespace netd.parent
+
+priv const SECOND: u64 = netd.span.SECOND
+
+priv fn config(token: str) -> netd_wire.ParentUplinkConfig { netd_wire.ParentUplinkConfig { url: "https://p.example", token: token.clone(), runner: "r1" } }
+
+test "the door is the parent's origin as a websocket" {
+    assert door("https://sandbox-abc.sbx.example.test") == .Some("wss://sandbox-abc.sbx.example.test/system/runner-uplink")
+    assert door("http://127.0.0.1:8787/") == .Some("ws://127.0.0.1:8787/system/runner-uplink")
+    assert door("wss://p.example/some/path?x=1") == .Some("wss://p.example/system/runner-uplink")
+    assert door("HTTPS://p.example?x") == .Some("wss://p.example/system/runner-uplink")
+    for url in ["ftp://p.example", "p.example", "https://", "https:///x", ""] { assert door(url) == .None }
+}
+
+test "a refusal stands back and anything else is a drop" {
+    provide { std.sys.Host } {
+        for status in [401u16, 403, 404] { assert refusal(status) is .Elsewhere { .. } }
+        assert refusal(502) == .Dropped { why: "the parent refused the uplink: 502 Bad Gateway", proven: false }
+        assert refusal(599) == .Dropped { why: "the parent refused the uplink: 599 <unknown status code>", proven: false }
+        // Three refusals in a row slow the dial to a quarter of an hour.
+        let pace: netd.standing.Pace = netd.standing.Pace.new()
+        let first: u64 = pace.next(refusal(404), 0).wait
+        assert first >= 60 * SECOND && first <= 120 * SECOND
+        let _ = pace.next(refusal(404), 0)
+        assert pace.next(refusal(404), 0).wait >= 15 * 60 * SECOND
+    }
+}
+
+test "a close says why the uplink ended" {
+    assert closed(.Some(4001), true) == .Displaced
+    assert closed(.Some(4003), true) == .Elsewhere { host: "the parent withdrew this runner's uplink" }
+    assert closed(.Some(1012), true) == .Dropped { why: "the parent closed the uplink (1012)", proven: true }
+    assert closed(.None, false) == .Dropped { why: "the parent closed the uplink", proven: false }
+    assert unanswered() == .Dropped { why: "the parent did not answer the dial within 30s", proven: false }
+}
+
+test "node is told where the uplink stands and the same config again changes nothing" {
+    provide { std.sys.Host, std.Log.Null } {
+        let uplink: ParentUplink = ParentUplink.new()
+        assert uplink.report() == .ParentUplink { connected: false, reason: .None }
+        assert !uplink.configure(.None)
+        assert uplink.configure(.Some(config("t1"))) && !uplink.configure(.Some(config("t1")))
+        uplink.up()
+        assert uplink.report() == .ParentUplink { connected: true, reason: .None }
+        let _ = uplink.down(.Displaced, 5 * SECOND)
+        assert uplink.report() == .ParentUplink { connected: false, reason: .Some("a newer uplink of this runner took its place") }
+        let _ = uplink.down(refusal(401), 0)
+        assert uplink.report() == .ParentUplink { connected: false, reason: .Some("the parent refused this runner's uplink: 401 Unauthorized") }
+        // Another token starts afresh, without the count of refusals.
+        assert uplink.configure(.Some(config("t2")))
+        assert uplink.report() == .ParentUplink { connected: false, reason: .None }
+        for _ in 0..2 { assert uplink.down(refusal(401), 0) <= 120 * SECOND }
+        assert uplink.configure(.None) && uplink.wanted == .None
+    }
+}
+
+/// Tells the uplink what the loop says until `far` holds `count` sockets and the uplink's own word for it is in, or for ten seconds.
+priv fn run(mut u: ParentUplink, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls, mut far: netd.testing.far_end.FarEnd, done: |ParentUplink, netd.testing.far_end.FarEnd| -> bool) -> bool needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } fails { reactor.Failed } {
+    let limit: u64 = l.now() + 10 * SECOND
+    let events: Vec<reactor.Event<netd.who.Who, netd.who.Told>> = []
+    while !done(u, far) {
+        if l.now() >= limit { return false }
+        let _ = u.turn(mut l, mut tls)
+        l.wait(mut events, .Some(20 * netd.span.MILLISECOND))?
+        for event in events {
+            far.hear(mut l, event)
+            let _ = match event {
+                .Response { who: .Parent, stream, response } => u.hear(mut l, stream, .Answered { response: response.clone() }),
+                .Farewell { who: .Parent, stream, code, reason } => u.hear(mut l, stream, .Farewell { code, reason: reason.clone() }),
+                .Closed { who: .Parent, stream, cause } => u.hear(mut l, stream, .Closed { cause }),
+                _ => false,
+            }
+        }
+    }
+    true
+}
+
+test "an answered uplink is held without a time limit, dialled again when it ends, and left with a word" {
+    provide { std.sys.Host, std.Log.Null, reactor.Native, awslc.Native, awslc.tls.Native, netd.native.Native } {
+        let l: reactor.Loop<netd.who.Who, netd.who.Told> = reactor.Loop.open<netd.who.Who, netd.who.Told>(reactor.Config { linger: 20 * netd.span.MILLISECOND })?
+        defer l.shut()
+        let tls: netd.tls.Tls = netd.tls.Tls.open()?
+        defer tls.close()
+        let far: netd.testing.far_end.FarEnd = netd.testing.far_end.FarEnd.open(mut l)?
+        let u: ParentUplink = ParentUplink.new()
+        assert u.point_at(mut l, mut tls, .Some(netd_wire.ParentUplinkConfig { url: "http://127.0.0.1:${far.port}", token: "t", runner: "r1" }))
+        assert u.due() is .Some(_)
+        assert run(mut u, mut l, mut tls, mut far, { u, far => far.held.len() == 1 && u.due() is .None })?
+        l.close_with(far.held[0], 1012, "restart")
+        assert run(mut u, mut l, mut tls, mut far, { u, far => far.held.len() == 2 && u.due() is .None })?
+        assert u.point_at(mut l, mut tls, .None)
+        assert run(mut u, mut l, mut tls, mut far, { _, far => !far.farewells.is_empty() })?
+        assert far.farewells[0].0 == STOPPED.0 && far.farewells[0].1 == STOPPED.1 && u.due() is .None
+    }
+}

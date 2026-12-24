@@ -1,0 +1,367 @@
+namespace ic.sandbox.sleep
+
+const NOW: u64 = 1_791_240_330_000
+const MIN: u64 = 60_000
+/// The lead the verdicts below are asked with: the floor, as a sandbox that has never been woken has.
+const LEAD: u64 = LEAD_FLOOR_MS
+
+priv fn quiet(minutes: u64) -> ic.sandbox.fix.chain.WorkSignal {
+    ic.sandbox.fix.chain.WorkSignal { at: NOW - 20_000, quiet_since: .Some(NOW - minutes * MIN) }
+}
+
+priv fn verdict(signal: ic.sandbox.fix.chain.WorkSignal, idle_ms: u64) -> Verdict {
+    sleep_verdict(.Some(signal), NOW, idle_ms, LEAD)
+}
+
+priv fn stays(why: str) -> Verdict { .Awake { why: why.clone() } }
+
+test "the keepers sweep never sleeps a runner and considers every other sandbox" {
+    assert swept_awake("runner-omen") == .Some(RUNNER_STAYS_AWAKE)
+    assert swept_awake("runner-radarsu-omen-runner") == .Some(RUNNER_STAYS_AWAKE)
+    assert swept_awake("sandbox-a4ba63bf2aa5") is .None
+    assert swept_awake("winengine") is .None
+}
+
+test "the sleep confirmation asks the live daemon with a bounded probe inside" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        let fresh = "{\"liveTurns\":0,\"at\":$NOW,\"quietSince\":${NOW - 45 * MIN},\"nextWakeAt\":${NOW + 60 * MIN}}"
+        bounded.Script.on("docker exec sandbox-test node", bounded.said(fresh))
+        let asked = confirmation("sandbox-test")
+        assert asked is .Fresh { signal } && signal.next_wake_at == .Some(NOW + 60 * MIN)
+        assert asked is .Fresh { signal } && verdict(signal, 30 * MIN) is .Sleep
+        let ran = bounded.Script.ran()
+        assert ran.len() == 1
+        assert ran[0].cmd.args == ["exec", "sandbox-test", "node", "-e", SLEEP_PROBE, SLEEP_SOCKET]
+    }
+}
+
+test "a failed or partial confirmation never becomes a sleep without an alarm" {
+    let valid = "{\"liveTurns\":0,\"at\":$NOW,\"quietSince\":${NOW - 45 * MIN}}"
+    let answers: Vec<bounded.Captured> = [
+        bounded.Captured { code: .Some(1), stdout: valid.clone(), stderr: "", timed_out: false },
+        bounded.Captured { code: .None, stdout: valid.clone(), stderr: "", timed_out: true },
+        bounded.Captured { code: .Some(0), stdout: valid.clone(), stderr: "", timed_out: true },
+        bounded.Captured { code: .Some(NO_SOCKET), stdout: "", stderr: "", timed_out: true },
+        bounded.said("{\"error\":\"could not confirm sleep\"}"),
+        bounded.said(""),
+        bounded.said("{\"liveTurns\":0,\"at\":"),
+    ]
+    for answer in answers {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            bounded.Script.on("docker exec c node", answer.clone())
+            bounded.Script.on("docker exec c cat", bounded.said(valid))
+            let asked = confirmation("c")
+            assert asked is .Refused
+            // A daemon that has the socket and could not answer is not overruled by its older heartbeat.
+            assert sleep_verdict(keeper_signal(asked, "c"), NOW, 30 * MIN, LEAD) == stays("unreadable")
+        }
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.missing("docker exec")
+        assert confirmation("c") is .Refused
+    }
+}
+
+test "a daemon from before the socket sleeps on its heartbeat as it always did" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        let heartbeat = "{\"liveTurns\":0,\"at\":$NOW,\"quietSince\":${NOW - 45 * MIN},\"nextWakeAt\":${NOW + 60 * MIN}}"
+        bounded.Script.on("docker exec c node", bounded.refused(3, ""))
+        bounded.Script.on("docker exec c cat", bounded.said(heartbeat))
+        let asked = confirmation("c")
+        assert asked is .NoSocket
+        let signal = keeper_signal(asked, "c")
+        assert sleep_verdict(signal, NOW, 30 * MIN, LEAD) is .Sleep
+        assert signal.get()?.next_wake_at == .Some(NOW + 60 * MIN)
+    }
+}
+
+test "a persons sleep takes the heartbeats alarm when the daemon cannot answer" {
+    for asked in [Confirmation.Refused, Confirmation.NoSocket] {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            let heartbeat = "{\"liveTurns\":0,\"at\":$NOW,\"nextWakeAt\":${NOW + 60 * MIN}}"
+            bounded.Script.on("docker exec c cat", bounded.said(heartbeat))
+            assert person_signal(asked, "c").get()?.next_wake_at == .Some(NOW + 60 * MIN)
+        }
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        // The heartbeat is only read without a fresh answer.
+        let fresh = ic.sandbox.fix.chain.WorkSignal { at: NOW, next_wake_at: .Some(NOW + 5 * MIN) }
+        assert person_signal(.Fresh { signal: fresh }, "c").get()?.next_wake_at == .Some(NOW + 5 * MIN)
+        assert bounded.Script.lines().is_empty()
+    }
+}
+
+test "an editor left alone lets only the sleep for memory through" {
+    // Connected with nobody at it for an hour: no strict streak, an unattended one.
+    let left_open = ic.sandbox.fix.chain.WorkSignal {
+        quiet_since: .None, unattended_since: .Some(NOW - 70 * MIN), person_at: .Some(NOW - 20_000), ..quiet(0)
+    }
+    assert verdict(left_open, 60 * MIN) == stays(NOT_QUIET)
+    assert verdict(for_unattended(left_open), 60 * MIN) is .Sleep
+    // Somebody back at it, or work, withdraws the unattended streak too: the daemon then says neither.
+    let back = ic.sandbox.fix.chain.WorkSignal { unattended_since: .None, ..left_open }
+    assert verdict(for_unattended(back), 60 * MIN) == stays(NOT_QUIET)
+    // Everything else still holds it: the owner's keep-awake and a wake due.
+    let kept = ic.sandbox.fix.chain.WorkSignal { keep_awake: true, ..left_open }
+    assert verdict(for_unattended(kept), 60 * MIN) == stays(KEPT_AWAKE)
+    let due = ic.sandbox.fix.chain.WorkSignal { next_wake_at: .Some(NOW + 3 * MIN), ..left_open }
+    assert verdict(for_unattended(due), 60 * MIN) == stays("a wake is due")
+    // A daemon from before the unattended streak: its strict word is read as it is.
+    assert for_unattended(quiet(45)) == quiet(45)
+}
+
+test "a sandbox quiet long enough with nothing due sleeps" {
+    assert verdict(quiet(45), 30 * MIN) is .Sleep
+    // Exactly the window is long enough.
+    assert verdict(quiet(30), 30 * MIN) is .Sleep
+    // A wake further out than the lead and the shortest sleep sets an alarm rather than holding it.
+    for ahead in [31u64, 8] {
+        let promised = ic.sandbox.fix.chain.WorkSignal { next_wake_at: .Some(NOW + ahead * MIN), ..quiet(45) }
+        assert verdict(promised, 30 * MIN) is .Sleep
+    }
+}
+
+test "every reason to stay awake is named" {
+    let idle = 30 * MIN
+    assert sleep_verdict(.None, NOW, idle, LEAD) == stays("unreadable")
+    // A quiet a hung daemon left behind is believed no more than its count, and three minutes is still fresh.
+    let stale = ic.sandbox.fix.chain.WorkSignal { at: NOW - 3 * MIN - 1, ..quiet(45) }
+    assert verdict(stale, idle) == stays("signal stale")
+    assert verdict(ic.sandbox.fix.chain.WorkSignal { at: NOW - 3 * MIN, ..quiet(45) }, idle) is .Sleep
+    // Work counts even beside a quiet stamp.
+    assert verdict(ic.sandbox.fix.chain.WorkSignal { live_turns: 1, ..quiet(45) }, idle) == stays("busy")
+    let never = ic.sandbox.fix.chain.WorkSignal { quiet_since: .None, ..quiet(45) }
+    assert verdict(never, idle) == stays(NOT_QUIET)
+    // Sleep switched off is named rather than read as a daemon that never went quiet.
+    assert verdict(ic.sandbox.fix.chain.WorkSignal { keep_awake: true, ..never }, idle) == stays(KEPT_AWAKE)
+    assert verdict(quiet(29), idle) == stays("not quiet long enough")
+    // A quiet stamp from the future is no quiet yet.
+    let ahead = ic.sandbox.fix.chain.WorkSignal { quiet_since: .Some(NOW + MIN), ..quiet(0) }
+    assert verdict(ahead, idle) == stays("not quiet long enough")
+    for due in [NOW + LEAD + MIN_ASLEEP_MS, NOW + MIN, NOW - MIN] {
+        let promised = ic.sandbox.fix.chain.WorkSignal { next_wake_at: .Some(due), ..quiet(45) }
+        assert verdict(promised, idle) == stays("a wake is due")
+    }
+}
+
+test "only the checkouts exit 75 holds a dev sandbox awake and its last line says why" {
+    let said = "intentic: reading\nits image lacks mediaplex 1.0.0\n\n"
+    assert held_by_checkout(.Some(75), said) == .Some("its image lacks mediaplex 1.0.0")
+    assert held_by_checkout(.Some(75), "") == .Some("its dev checkout asked")
+    // A checkout that says sleep, fails, or never answered: it sleeps as before.
+    let others: Vec<Option<i32>> = [.Some(0), .Some(1), .Some(2), .None]
+    for code in others { assert held_by_checkout(code, "its image lacks x 1") is .None }
+}
+
+test "the dev ask quotes the checkout and the slug for the shell" {
+    assert dev_ask_script("/home/ada/it's here", "sandbox-0123456789ab")
+        == "cd '/home/ada/it'\\''s here' && exec node _sandbox/sandbox/scripts/dev-before-sleep.mjs 'sandbox-0123456789ab'"
+}
+
+priv fn swapped(phase: ic.record.Phase, minutes_ago: u64, strikes: u64) -> ic.record.ChannelRecord {
+    let at = NOW - minutes_ago * MIN
+    ic.record.ChannelRecord {
+        swap: .Some(ic.record.Swap { phase, at, verb: "update", until: .Some(at + 24 * 60 * MIN), strikes }),
+    }
+}
+
+test "an update a parked container and for the sweep a hold keep it awake" {
+    provide { std.sys.Env.Test } {
+        let plain = ic.record.ChannelRecord {}
+        assert held_back(plain, false, true, NOW) is .None
+        assert held_back(swapped(.Probation, 1, 0), true, false, NOW) is .Some(why) && why.contains("update")
+        assert held_back(plain, true, false, NOW) is .Some(why) && why.contains("set aside")
+        let held = ic.record.ChannelRecord { held: true }
+        assert held_back(held, false, true, NOW) is .Some(why) && why.contains("held")
+        // A person asking for a sleep is not refused for a hold.
+        assert held_back(held, false, false, NOW) is .None
+    }
+}
+
+// Releases less than a day apart would otherwise keep every unused sandbox on probation, so none would sleep.
+test "a probation the new version has settled into lets it sleep" {
+    provide { std.sys.Env.Test } {
+        let settled = swapped(.Probation, 6 * 60, 0)
+        // Its parked container is the way back, not an interrupted update.
+        assert held_back(settled, true, true, NOW) is .None
+        // The first minutes of a probation can still be waiting on the new version; a strike standing; a cutover is in
+        // flight however long ago it began.
+        assert held_back(swapped(.Probation, 5, 0), true, true, NOW) is .Some(_)
+        assert held_back(swapped(.Probation, 6 * 60, 1), true, true, NOW) is .Some(_)
+        assert held_back(swapped(.Cutover, 6 * 60, 0), true, true, NOW) is .Some(_)
+        let both = ic.record.ChannelRecord { held: true, ..settled }
+        assert held_back(both, true, true, NOW) is .Some(why) && why.contains("held")
+    }
+}
+
+test "the lines say what happened to each sandbox" {
+    assert line("sandbox-0123456789ab", true, "quiet for 40 minutes", .None, NOW, true)
+        == r#"{"slept":true,"slug":"sandbox-0123456789ab","why":"quiet for 40 minutes"}"#
+    assert line("sandbox-0123456789ab", true, "x", .None, NOW, false)
+        == "sandbox-0123456789ab is asleep. It starts again when somebody opens it."
+    assert line("work", false, "busy", .Some(NOW + 9 * MIN), NOW, false) == "work stays awake: busy."
+    assert line("nightly", true, "x", .Some(NOW + 47 * MIN), NOW, false)
+        == "nightly is asleep. It starts again when somebody opens it, or ahead of what it has scheduled in 47 minutes."
+    assert ic.fake.json(line("nightly", true, "quiet", .Some(NOW + MIN), NOW, true))
+        == ic.fake.json("{\"slug\":\"nightly\",\"slept\":true,\"why\":\"quiet\",\"wakeAt\":${NOW + MIN}}")
+    assert quiet_for(.Some(quiet(40)), NOW) == "quiet for 40 minutes"
+    assert quiet_for(.Some(quiet(1)), NOW) == "quiet for 1 minute"
+    // The sandbox's own record of the stop: ic's sentence alone, or the asker's why ahead of it.
+    assert idle_reason(.None, "quiet for 40 minutes", 30 * MIN)
+        == "put to sleep: no agent turn was running and it was quiet for 40 minutes, past the 30 minutes limit; the next wake starts it again."
+    assert idle_reason(.Some("this computer was short of memory"), "quiet for 75 minutes", 60 * MIN)
+        == "put to sleep because this computer was short of memory: no agent turn was running and it was quiet for 75 minutes, past the 60 minutes limit; the next wake starts it again."
+    assert asked_reason("this computer was short of memory")
+        == "put to sleep because this computer was short of memory; the next wake starts it again."
+    assert woke_line("s", .None, .Visit) == r#"{"slug":"s","woke":true}"#
+    assert woke_line("s", .Some("no such container"), .Visit) == r#"{"error":"no such container","slug":"s","woke":false}"#
+    assert woke_line("s", .None, .Alarm) == r#"{"for":"alarm","slug":"s","woke":true}"#
+    assert asleep_line(2, false) == r#"{"asleep":2}"#
+    // A held ask is said beside the count, which stays where the agent reads it.
+    assert asleep_line(1, true) == r#"{"asleep":1,"held":true}"#
+}
+
+test "the lead is twice what wakes took plus the boot within its bounds" {
+    // Never woken, and a quick start: the floor. Twice the cost and the boot. Never past the ceiling.
+    for (cost, lead) in [(0u64, LEAD_FLOOR_MS), (3_000, LEAD_FLOOR_MS), (90_000, 240_000), (3_600_000, LEAD_CEILING_MS)] {
+        assert wake_lead(ic.record.ChannelRecord { wake_cost: .Some(cost) }) == lead
+    }
+    assert wake_lead(ic.record.ChannelRecord {}) == LEAD_FLOOR_MS
+    assert wake_lead(ic.record.ChannelRecord { wake_cost: .Some(std.u64.MAX) }) == LEAD_CEILING_MS
+    // A start that recreates gets all of it.
+    let reshaping = ic.record.ChannelRecord { desired: .Some(ic.shape.Shape {}), wake_cost: .Some(3_000) }
+    assert wake_lead(reshaping) == LEAD_CEILING_MS
+}
+
+test "a slow wake lengthens the cost at once and fades over the next" {
+    assert next_wake_cost(.None, 4_000) == 4_000
+    assert next_wake_cost(.Some(4_000), 60_000) == 60_000
+    assert next_wake_cost(.Some(60_000), 4_000) == 45_000
+    assert next_wake_cost(.Some(45_000), 4_000) == 33_750
+}
+
+priv fn alarmed(at: u64) -> ic.record.ChannelRecord { ic.record.ChannelRecord { asleep: true, wake_at: .Some(at) } }
+
+priv fn sleeper(slug: str, move record: ic.record.ChannelRecord) -> Sleeper { Sleeper { slug: slug.clone(), record } }
+
+test "an alarm is due its lead ahead and stays due once passed" {
+    assert !alarm_due(alarmed(NOW + LEAD + 1), NOW)
+    assert alarm_due(alarmed(NOW + LEAD), NOW)
+    // A moment passed while it slept still wakes it.
+    assert alarm_due(alarmed(NOW - 60 * MIN), NOW)
+    // Only a sleeper, never one stopped on purpose, and no alarm is no wake.
+    assert !alarm_due(ic.record.ChannelRecord { asleep: false, ..alarmed(NOW) }, NOW)
+    assert !alarm_due(ic.record.ChannelRecord { held: true, ..alarmed(NOW) }, NOW)
+    assert !alarm_due(ic.record.ChannelRecord { asleep: true }, NOW)
+    let asleep = [
+        sleeper("later", alarmed(NOW - MIN)),
+        sleeper("none", ic.record.ChannelRecord { asleep: true }),
+        sleeper("sooner", alarmed(NOW - 5 * MIN)),
+        sleeper("far", alarmed(NOW + 60 * MIN)),
+    ]
+    assert due_alarms(asleep, NOW) == ["sooner", "later"]
+}
+
+test "a sandbox the alarm woke and nobody used since sleeps after the short grace" {
+    let woke = ic.record.ChannelRecord { alarm_woke_at: .Some(NOW - 20 * MIN) }
+    let limits: Vec<(Option<u64>, u64)> = [
+        (.Some(0), ALARM_GRACE_MS),
+        // A person before the wake is the boot before.
+        (.Some(NOW - 30 * MIN), ALARM_GRACE_MS),
+        // A person since, or a daemon that does not say: the keeper's limit.
+        (.Some(NOW - 10 * MIN), 30 * MIN),
+        (.None, 30 * MIN),
+    ]
+    for (person, limit) in limits {
+        let signal = ic.sandbox.fix.chain.WorkSignal { person_at: person, ..quiet(6) }
+        assert idle_limit(woke, .Some(signal), 30 * MIN) == limit
+    }
+    let nobody = ic.sandbox.fix.chain.WorkSignal { person_at: .Some(0), ..quiet(6) }
+    // Woken by a person.
+    assert idle_limit(ic.record.ChannelRecord {}, .Some(nobody), 30 * MIN) == 30 * MIN
+    // Never longer than the keeper asked.
+    assert idle_limit(woke, .Some(nobody), 2 * MIN) == 2 * MIN
+    // Quiet six minutes after the scheduled work: asleep again.
+    assert verdict(nobody, idle_limit(woke, .Some(nobody), 30 * MIN)) is .Sleep
+}
+
+test "a sandbox nothing ran in since it started sleeps after half the limit" {
+    let plain = ic.record.ChannelRecord {}
+    let idle = 30 * MIN
+    let worked: Vec<(Option<u64>, u64)> = [(.Some(0), 15 * MIN), (.Some(NOW - 40 * MIN), idle), (.None, idle)]
+    for (at, limit) in worked {
+        let signal = ic.sandbox.fix.chain.WorkSignal { worked_at: at, ..quiet(16) }
+        assert idle_limit(plain, .Some(signal), idle) == limit
+    }
+    // Quiet sixteen minutes with nothing run: asleep. With a session run, not yet.
+    let unworked = ic.sandbox.fix.chain.WorkSignal { worked_at: .Some(0), ..quiet(16) }
+    assert verdict(unworked, idle_limit(plain, .Some(unworked), idle)) is .Sleep
+    let used = ic.sandbox.fix.chain.WorkSignal { worked_at: .Some(NOW - 20 * MIN), ..quiet(16) }
+    assert verdict(used, idle_limit(plain, .Some(used), idle)) == stays("not quiet long enough")
+    // The alarm's grace is shorter still, and stands with it.
+    let woke = ic.record.ChannelRecord { alarm_woke_at: .Some(NOW - 20 * MIN) }
+    let unvisited = ic.sandbox.fix.chain.WorkSignal { person_at: .Some(0), worked_at: .Some(0), ..quiet(6) }
+    assert idle_limit(woke, .Some(unvisited), idle) == ALARM_GRACE_MS
+}
+
+priv fn keyed(key: Option<str>, platform: str) -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord { asleep: true, report_key: key.clone(), report_platform: .Some(platform.clone()) }
+}
+
+test "one ask per platform carries every sandbox asleep that can be asked about" {
+    provide { awslc.Native } {
+        let asleep = [
+            sleeper("sandbox-aaaaaaaaaaaa", keyed(.Some("c"), "https://q.example")),
+            sleeper("sandbox-0123456789ab", keyed(.Some("a"), "https://p.example")),
+            sleeper("sandbox-ba9876543210", keyed(.Some("b"), "https://p.example")),
+            // No key, or no tunnel id, cannot be asked about.
+            sleeper("sandbox-bbbbbbbbbbbb", keyed(.None, "https://p.example")),
+            sleeper("work", keyed(.Some("d"), "https://p.example")),
+        ]
+        let asks = asks_of(asleep, .None)
+        assert [ask.platform.clone() for ask in asks] == ["https://p.example", "https://q.example"]
+        assert [one.slug.clone() for one in asks[0].about] == ["sandbox-0123456789ab", "sandbox-ba9876543210"]
+        assert [one.target.sandbox.clone() for one in asks[0].about] == ["0123456789ab", "ba9876543210"]
+        let forced = asks_of(asleep, .Some("http://localhost:6480"))
+        assert [ask.platform.clone() for ask in forced] == ["http://localhost:6480"]
+        assert asks_of([], .None).is_empty()
+    }
+}
+
+test "a wait never holds a due alarm back" {
+    let wait = 25_000u64
+    assert hold_for(wait, [], NOW) == wait
+    assert hold_for(wait, [sleeper("a", ic.record.ChannelRecord { asleep: true })], NOW) == wait
+    // An alarm due later than the wait, and one sooner, which cuts it.
+    let far = sleeper("far", alarmed(NOW + LEAD + 10 * MIN))
+    assert hold_for(wait, [far.clone()], NOW) == wait
+    assert hold_for(wait, [far, sleeper("soon", alarmed(NOW + LEAD + 7_000))], NOW) == 7_000
+    // One due now: no hold at all.
+    assert hold_for(wait, [sleeper("due", alarmed(NOW + LEAD))], NOW) == 0
+    assert hold_for(wait, [sleeper("late", alarmed(NOW - MIN))], NOW) == 0
+    // An alarm that wakes nothing cuts nothing.
+    let held = ic.record.ChannelRecord { held: true, ..alarmed(NOW) }
+    assert hold_for(wait, [sleeper("held", held)], NOW) == wait
+    assert hold_for(0, [sleeper("a", alarmed(NOW))], NOW) == 0
+    assert alarm_in(alarmed(NOW + LEAD + 5), NOW) == .Some(5)
+    assert alarm_in(ic.record.ChannelRecord {}, NOW) is .None
+}
+
+test "a sleeper with no container here is stale but a parked or moved one is not" {
+    let asleep = [
+        sleeper(slug, ic.record.ChannelRecord { asleep: true })
+        for slug in ["sandbox-0123456789ab", "sandbox-ba9876543210", "parked", "trashed", "moved"]
+    ]
+    // Every `intentic-` container on the engine, the trash's and others' among them.
+    let names = [
+        "intentic-sandbox-sandbox-0123456789ab", "intentic-sandbox-tunnel-sandbox-ba9876543210",
+        "intentic-sandbox-parked.previous", "intentic-sandbox-moved.moved", "intentic-trash-trashed",
+        "intentic-postgres-1",
+    ]
+    // A tunnel alone and the trash are no sandbox to wake; a copy a move left behind is the other engine's to judge.
+    assert stale_sleepers(asleep, names) == ["sandbox-ba9876543210", "trashed"]
+    // An engine holding no sandbox and no trash of this account is the wrong engine, not proof that all of them went.
+    assert stale_sleepers(asleep, ["intentic-postgres-1"]).is_empty()
+    assert stale_sleepers(asleep, []).is_empty()
+    assert stale_sleepers([], names).is_empty()
+}

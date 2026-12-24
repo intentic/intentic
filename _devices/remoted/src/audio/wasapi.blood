@@ -1,0 +1,165 @@
+/// Windows' sound, through cast-win's WASAPI sources. What the computer plays is loopback of the default output, or with a
+/// program left out, process loopback of everything but its tree; the microphone is the default capture device; one
+/// program's sound is process loopback of its tree alone. Process loopback is Windows 10 version 2004 and later: before it no
+/// program is listed and leaving one out is 501. The labels are the default devices' own names, asked for again when a source
+/// is opened again, so headphones plugged in are said as `device-changed`.
+///
+/// Each active output and microphone is a source of its own, `output:<endpoint>` (loopback of that output) and
+/// `mic:<endpoint>`, opened by its Windows id whatever the default. One that is unplugged or disabled fails its read and every
+/// opening after, so its streams end `lost`.
+namespace remoted.audio.wasapi
+
+pub bundle System = {
+    cast.win.sound.Wasapi, cast.win.sounds.Devices, cast.win.words.Words, awslc.Native, std.sys.Clock, std.sys.Process, std.Log,
+}
+
+priv const NO_OUTPUT: str = "this computer has no sound output"
+priv const NO_MIC: str = "this computer has no microphone"
+priv const TOO_OLD: str = "hearing one program alone, or all but one, needs Windows 10 version 2004 or later"
+
+/// What is opened for a source, and what the computer calls it.
+@derive(Eq, Show)
+struct Found { heard: cast.win.sound.Heard, label: str }
+
+priv fn id_of(flow: cast.win.sounds.Flow, device: cast.win.sounds.Endpoint) -> remoted.audio.SourceId needs { awslc.Native } {
+    let endpoint: str = remoted.audio.endpoint.of(device.label, device.id)
+    if flow == .Render { .OutputAt { endpoint } } else { .MicAt { endpoint } }
+}
+
+priv fn needs_process_loopback() needs { cast.win.sound.Wasapi } fails { remoted.audio.Refused } {
+    if !cast.win.sound.hears_programs() { fail .NotHere { words: TOO_OLD } }
+}
+
+fn find(source: remoted.audio.SourceId, exclude: Option<u32>) -> Found needs { System } fails { remoted.audio.Refused } {
+    match source {
+        .Output => {
+            let .Some(label) = cast.win.sounds.default_label(.Render) else { fail .Unavailable { words: NO_OUTPUT } }
+            let .Some(pid) = exclude else { return Found { heard: .Output { device: .None }, label } }
+            needs_process_loopback()?
+            Found { heard: .AllBut { pid }, label }
+        },
+        .Mic => {
+            let .Some(label) = cast.win.sounds.default_label(.Capture) else { fail .Unavailable { words: NO_MIC } }
+            Found { heard: .Microphone { device: .None }, label }
+        },
+        .OutputAt { endpoint } => held(source, endpoint, .Render)?,
+        .MicAt { endpoint } => held(source, endpoint, .Capture)?,
+        .App { pid } => {
+            needs_process_loopback()?
+            for one in cast.win.sounds.playing() {
+                if one.pid == pid { return Found { heard: .Program { pid }, label: one.display_name.clone() } }
+            }
+            fail .NoSuch { words: "no program with process id $pid has sound on this computer" }
+        },
+    }
+}
+
+priv fn held(source: remoted.audio.SourceId, endpoint: str, flow: cast.win.sounds.Flow) -> Found needs { System } fails { remoted.audio.Refused } {
+    for one in cast.win.sounds.endpoints(flow) {
+        if id_of(flow, one) != source { continue }
+        let device: Option<str> = .Some(one.id.clone())
+        return Found { heard: if flow == .Render { .Output { device } } else { .Microphone { device } }, label: one.label.clone() }
+    }
+    fail .NoSuch { words: "no ${if flow == .Render { "output" } else { "microphone" }} called $endpoint is connected to this computer" }
+}
+
+priv fn default_of(flow: cast.win.sounds.Flow) -> remoted.audio.Listed needs { System } {
+    let id: remoted.audio.SourceId = if flow == .Render { .Output } else { .Mic }
+    match cast.win.sounds.default_label(flow) {
+        .Some(label) => remoted.audio.Listed { id, label },
+        .None => if flow == .Render { remoted.audio.Listed { id, label: "Speakers", reason: .Some(NO_OUTPUT) } }
+            else { remoted.audio.Listed { id, label: "Microphone", reason: .Some(NO_MIC) } },
+    }
+}
+
+/// The open ones, by number. Each is used by the one thread that opened it, which takes it out for as long as it reads.
+priv struct Sources {
+    ones: Vec<Option<cast.win.sound.Stream>> = []
+    /// Which numbers are in use, also while one is taken out.
+    used: Vec<bool> = []
+}
+
+priv fn Sources.take(mut s: Sources, source: u64) -> Option<cast.win.sound.Stream> { if source < s.ones.len() { s.ones[source].take() } else { .None } }
+
+pub layer Wasapi: remoted.audio.Sounds needs { System } {
+    let held: std.sync.Mutex<Sources> = std.sync.Mutex.new<Sources>(Sources {})
+    defer drop(move held)
+
+    fn list() -> Vec<remoted.audio.Listed> {
+        let list: Vec<remoted.audio.Listed> = [default_of(.Render), default_of(.Capture)]
+        for flow in [cast.win.sounds.Flow.Render, cast.win.sounds.Flow.Capture] {
+            for one in cast.win.sounds.endpoints(flow) {
+                list.push(remoted.audio.Listed { id: id_of(flow, one), label: one.label.clone(), is_default: one.is_default })
+            }
+        }
+        if !cast.win.sound.hears_programs() { return list }
+        let own: u32 = std.sys.Process.pid()
+        for one in cast.win.sounds.playing() {
+            if one.pid == own { continue }
+            let process: Option<str> = if one.process.is_empty() { .None } else { .Some(one.process.clone()) }
+            list.push(remoted.audio.Listed { id: .App { pid: one.pid }, label: one.display_name.clone(), process })
+        }
+        list
+    }
+
+    fn name(source: remoted.audio.SourceId, exclude: Option<u32>) -> str fails { remoted.audio.Refused } { find(source, exclude)?.label }
+
+    fn open(source: remoted.audio.SourceId, exclude: Option<u32>) -> u64 fails { remoted.audio.Refused } {
+        let found: Found = find(source, exclude)?
+        let opened: std.Result<cast.win.sound.Stream, cast.audio.SoundError> = try cast.win.sound.Stream.open(found.heard, remoted.audio.BACKLOG_MS)
+        match move opened {
+            .Ok(stream) => {
+                let number: u64 = held.with({ mut all => all.number() })
+                put(held, number, move stream)
+                number
+            },
+            .Err(broken) => fail .Unavailable { words: broken.why() },
+        }
+    }
+
+    /// A quiet source is silence here, 10 ms at a time.
+    fn read(source: u64, mut pcm: [i16], _patience: u64) -> remoted.audio.Heard fails { cast.audio.SoundError } {
+        let taken: Option<cast.win.sound.Stream> = held.with({ mut all => all.take(source) })
+        let .Some(stream) = taken else { fail .Sound { why: "it is not open" } }
+        let how: std.Result<(), cast.audio.SoundError> = try stream.read(mut pcm)
+        put(held, source, move stream)
+        how?
+        .Sound
+    }
+
+    fn close(source: u64) {
+        let taken: Option<cast.win.sound.Stream> = held.with({ mut all => all.take(source) })
+        if taken is .Some(stream) {
+            stream.close()
+            held.with({ mut all => all.used[source] = false })
+        }
+    }
+
+    fn backlog_ns(source: u64) -> u64 {
+        held.with({ all =>
+            if source < all.ones.len() && all.ones[source] is .Some(stream) { stream.buffer_ns } else { remoted.audio.BACKLOG_MS.to_u64() * 1_000_000 }
+        })
+    }
+}
+
+priv fn Sources.number(mut s: Sources) -> u64 {
+    for i in 0..s.used.len() {
+        if !s.used[i] {
+            s.used[i] = true
+            return i
+        }
+    }
+    s.used.push(true)
+    s.ones.push(.None)
+    s.used.len() - 1
+}
+
+priv fn put(held: std.sync.Mutex<Sources>, number: u64, move stream: cast.win.sound.Stream) {
+    let one: Option<cast.win.sound.Stream> = .Some(move stream)
+    held.with({ mut all => std.mem.swap(mut all.ones[number], mut one) })
+}
+
+priv fn drop(move held: std.sync.Mutex<Sources>) needs { cast.win.sound.Wasapi } {
+    let all: Sources = std.sync.Mutex.into_inner(move held)
+    for i in 0..all.ones.len() { if all.ones[i].take() is .Some(stream) { stream.close() } }
+}

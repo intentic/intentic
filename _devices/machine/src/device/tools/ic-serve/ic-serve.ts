@@ -12,7 +12,7 @@ import { icFile } from "../ic-binary.js";
 /* ONE RESIDENT `ic` FOR THE READS THIS AGENT REPEATS (2026-11-24). Every minute the agent asks ic what swaps are going
    on and how full the engine's disk is, and every few minutes what runs here; on Windows a process is dear to start (a
    CPU audit measured 182 ms of CPU for one `ic sandbox list --json`). So the resident agent keeps one `ic serve --stdio`
-   (_hosts/ic/src/serve.rs) and sends it the argv it would have spawned; each answer is what that verb prints, byte for
+   (_hosts/ic/src/serve.blood) and sends it the argv it would have spawned; each answer is what that verb prints, byte for
    byte, with its exit code. Nothing about what is asked or how it is read changes: the callers (sandboxes.ts fleet,
    ic-swaps.ts, host-reserve.ts) ask here first and spawn as before whenever this has no answer for them.
 
@@ -28,7 +28,7 @@ import { icFile } from "../ic-binary.js";
      the old one's stdin is closed, which ends it once its answer is out.
    - COMPAT(ic-serve): an ic from before `serve` refuses it as a usage error and never says hello; that file is then
      asked per call for as long as it is the one installed. Remove the fallback once every supported ic serves.
-   - On Windows it runs from a private copy of ic.exe (as ic's own engine relay does, relay.rs `private_copy`): a running
+   - On Windows it runs from a private copy of ic.exe (as ic's own engine relay does, relay.blood `private_copy`): a running
      executable cannot be replaced there, and a resident one would make every update of ic.exe fail. */
 
 // What an ic that serves says first; anything else, or nothing within the window, is an ic that does not.

@@ -1,0 +1,62 @@
+/// yamux's frames: twelve bytes, and behind a data frame its body.
+/// https://github.com/hashicorp/yamux/blob/master/spec.md
+namespace reactor.mux
+
+@derive(Copy, Eq, Show)
+priv enum Tag { Data, Window, Ping, GoAway }
+
+priv const SYN: u16 = 1
+priv const ACK: u16 = 2
+priv const FIN: u16 = 4
+priv const RST: u16 = 8
+
+priv const HEAD_BYTES: u64 = 12
+
+/// The longest body of one frame. The protocol has no such limit; the Rust implementation this one meets draws it here.
+priv const BODY_BYTES: u64 = 1048576
+
+/// Why a session ends: what its `GoAway` carries.
+pub const NORMAL: u32 = 0
+pub const PROTOCOL: u32 = 1
+pub const INTERNAL: u32 = 2
+
+/// The peer broke the protocol, or went past a limit.
+@derive(Copy)
+pub struct Violation { pub code: u32 }
+
+@derive(Copy, Eq, Show)
+priv struct Head {
+    tag: Tag
+    flags: u16
+    id: u32
+    /// A body's length, a window's increment, a ping's number or a reason to go away.
+    value: u32
+}
+
+priv fn read_head(input: [u8]) -> Option<Head> fails { Violation } {
+    if input.len() < HEAD_BYTES { return .None }
+    if input[0] != 0 { fail Violation { code: PROTOCOL } }
+    let tag: Tag = match input[1] {
+        0 => .Data,
+        1 => .Window,
+        2 => .Ping,
+        3 => .GoAway,
+        _ => fail Violation { code: PROTOCOL },
+    }
+    let value: u32 = std.bytes.load_u32_be(input, 8)
+    if tag is .Data && value.to_u64() > BODY_BYTES { fail Violation { code: PROTOCOL } }
+    .Some(Head { tag, flags: std.bytes.load_u16_be(input, 2), id: std.bytes.load_u32_be(input, 4), value })
+}
+
+priv fn write_head(mut out: reactor.Buffer, tag: Tag, flags: u16, id: u32, value: u32) {
+    let head: [u8; 12] = [0; 12]
+    head[1] = match tag { .Data => 0, .Window => 1, .Ping => 2, .GoAway => 3 }
+    head[2] = (flags >> 8).to_u8()
+    head[3] = (flags & 0xff).to_u8()
+    for i in 0..4 {
+        let shift: u32 = 24 - 8 * i.to_u32()
+        head[4 + i] = ((id >> shift) & 0xff).to_u8()
+        head[8 + i] = ((value >> shift) & 0xff).to_u8()
+    }
+    out.push(head)
+}

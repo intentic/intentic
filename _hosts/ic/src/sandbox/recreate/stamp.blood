@@ -1,0 +1,44 @@
+/// What a recreate stamps on the container it starts.
+namespace ic.sandbox.recreate
+
+@derive(Eq, Show)
+pub struct Restamp {
+    /// The platform to add when the old container named none.
+    add_platform: Option<str> = .None
+    /// The environment to carry: the contract's replay drops HOST_ENV, so ic puts it back itself.
+    env: Option<str> = .None
+    /// The side the result names.
+    side: ic.sandbox.side.Side
+}
+
+/// The old container's side kept as it was, and what it lacks filled in from this side: all of it for a container that
+/// named no side, the environment alone for one that named this side's platform without it. A container stamped with
+/// another platform is never given this side's environment, which would describe a side that does not exist.
+pub fn restamp(old: Option<ic.sandbox.side.Side>, here: ic.sandbox.side.Side) -> Restamp {
+    let .Some(before) = old else {
+        return Restamp { add_platform: .Some(here.platform.clone()), env: here.env.clone(), side: here.clone() }
+    }
+    let same = std.text.eq_ignore_ascii_case(before.platform, here.platform)
+    let env = if before.env is .None && same { here.env.clone() } else { before.env.clone() }
+    Restamp { env: env.clone(), side: ic.sandbox.side.Side { platform: before.platform.clone(), env } }
+}
+
+/// The options a recreate's run line gets beside the contract's: ic's labels for the side it names, and HOST_ENV. A
+/// runner stays labelled a runner (`ic runner up` made it one). The engine it runs on is stamped afresh rather than
+/// replayed: a move between engines is a recreate, and the sandbox then runs on the other one.
+pub fn stamp_args(slug: str, stamp: Restamp) -> Vec<str> needs { ic.docker.Route, std.sys.Env, std.sys.Fs } {
+    let kind: ic.sandbox.labels.Kind = if ic.runner.is_runner(slug) { .Runner } else { .Sandbox }
+    let extra = ic.sandbox.labels.args(slug, kind, stamp.side.wire())
+    if stamp.env is .Some(env) { extra.append_move(["-e", "HOST_ENV=$env"]) }
+    extra.append_move(ic.engine.run_stamps(slug))
+    // The owner's Windows screen, on a PC that has one to give.
+    extra.append_move(ic.engine.screen.mount_args(slug))
+    extra
+}
+
+/// The dev wrapper's binds of the checkout's compiled trees over the image's baked copies (dev-mounts.mjs), so a daemon
+/// edit restarts in seconds instead of a rebuild. Read by the launch and by the pre-flight alike: the tree mounted over
+/// `/opt/sandbox/dist` is the engine that will run, so it is the engine that has to be asked.
+pub fn dev_mounts() -> Vec<str> needs { std.sys.Env } {
+    [line.clone() for line in (std.sys.Env.var("INTENTIC_DEV_MOUNTS") ?? "").lines() if line.len() > 0]
+}

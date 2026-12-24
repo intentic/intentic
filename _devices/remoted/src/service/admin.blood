@@ -1,0 +1,210 @@
+/// Administrator runs (Windows), the parts that are not Windows' own: what the caller and the helper say over the
+/// administrator pipe, the `service admin-run` arguments and the one-line status it writes. The sandbox's grant each run
+/// must carry is `grant.blood`'s, the command line a program and its arguments become `command_line.blood`'s, and the
+/// Win32 side `windows/`'s; all of this builds and is tested everywhere.
+namespace remoted.service.admin
+
+/// Moves when either side's messages change meaning. The administrator pipe's own, so the screen helper's protocol (which
+/// a service installed on a PC speaks until someone sets it up again, through a UAC prompt) never moves for it.
+pub const PROTOCOL: u32 = 1
+
+/// What `service install` records in the installed service's features when its helper serves administrator runs.
+pub const FEATURE: str = "admin-run"
+
+/// `service admin-run`'s exit code when the command did not run (the status file says why).
+pub const NOT_RAN: u32 = 125
+
+/// Why a command did not run, as the status file's `reason` says it (`Reason.word`).
+@derive(Copy, Eq, Show)
+pub enum Reason {
+    NotWindows
+    NotInstalled
+    Outdated
+    NotRunning
+    Unreachable
+    Refused
+    /// The service pins no sandbox key: it was set up before administrator runs were signed.
+    Untrusted
+    NobodySignedIn
+    NotAdministrator
+    StartFailed
+    Lost
+    /// `service admin-run` called without a program (the caller's mistake, not the computer's).
+    Usage
+}
+
+/// The reason's word, as it is on the wire and in the log.
+pub fn Reason.word(reason: Reason) -> str {
+    match reason {
+        .NotWindows => "not-windows",
+        .NotInstalled => "not-installed",
+        .Outdated => "outdated",
+        .NotRunning => "not-running",
+        .Unreachable => "unreachable",
+        .Refused => "refused",
+        .Untrusted => "untrusted",
+        .NobodySignedIn => "nobody-signed-in",
+        .NotAdministrator => "not-administrator",
+        .StartFailed => "start-failed",
+        .Lost => "lost",
+        .Usage => "usage",
+    }
+}
+
+/// Why a command did not run: the word, and a sentence a person can act on.
+@derive(Eq, Show)
+pub struct NotRan {
+    pub reason: Reason
+    pub why: str
+}
+
+/// A program to run as administrator, as the caller asks for it.
+@derive(jsonx.Json, Eq)
+pub struct Command {
+    pub program: str
+    pub args: Vec<str>
+    /// None: the person's profile folder.
+    pub cwd: Option<str> = Option.None
+    /// The sandbox's, for exactly this command (`grant.Grants.admit`).
+    pub grant: Option<str> = Option.None
+}
+
+/// The caller to the helper: a hello, then exactly one run. Never printed: a hello carries the secret.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "t", rename_all: "camelCase")
+pub enum ToAdmin {
+    /// The protocol, and the secret the service wrote where only the installing user can read it.
+    Hello { protocol: u32, secret: str }
+    Run(Command)
+}
+
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Stream { Stdout, Stderr }
+
+/// The helper to the caller: a welcome (or a refusal), then started (or failed), the output, and the exit code.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(tag: "t", rename_all: "camelCase")
+pub enum FromAdmin {
+    Welcome { protocol: u32, version: str }
+    Refused { why: str }
+    Started { pid: u32 }
+    Failed { reason: str, why: str }
+    /// A chunk of the command's output as it came, base64 (it is bytes, in whatever code page the command wrote).
+    Out { stream: Stream, data: str }
+    Exited { code: u32 }
+}
+
+/// `service admin-run`'s arguments.
+@derive(Eq)
+pub struct RunArgs {
+    pub status: str
+    pub command: Command
+}
+
+/// A call that cannot be understood. The status file is there when it was named, so even a mistaken call answers in it.
+@derive(Eq, Show)
+pub struct WrongCall {
+    pub status: Option<str>
+    pub why: str
+}
+
+/// Reads `--status <file> [--cwd <dir>] [--grant <envelope>] -- <program> [<arg>…]` (what follows `admin-run`).
+pub fn parse_args(args: [str]) -> RunArgs fails { WrongCall } {
+    let status: Option<str> = .None
+    let command: Command = Command { program: "", args: [] }
+    let at: u64 = 0
+    while at < args.len() {
+        let arg: str = args[at].clone()
+        at += 1
+        if arg == "--" { break }
+        if arg == "--status" || arg == "--cwd" || arg == "--grant" {
+            if at == args.len() { fail WrongCall { status, why: "$arg takes a value" } }
+            let value: str = args[at].clone()
+            at += 1
+            match arg {
+                "--status" => { status = .Some(value) },
+                "--cwd" => { command.cwd = .Some(value) },
+                _ => { command.grant = .Some(value) },
+            }
+            continue
+        }
+        if arg.starts_with("--") { fail WrongCall { status, why: "unknown argument ${std.text.fmt_quoted(arg)}" } }
+        // The program without a `--` before it.
+        at -= 1
+        break
+    }
+    let .Some(file) = status else { fail WrongCall { status: .None, why: "admin-run takes --status <file>" } }
+    if at < args.len() { command.program = args[at].clone() }
+    if command.program.is_empty() { fail WrongCall { status: .Some(file), why: "admin-run takes a program after --" } }
+    for arg in args[at + 1..] { command.args.push(arg.clone()) }
+    RunArgs { status: file, command }
+}
+
+@derive(jsonx.Json, Copy)
+@jsonx.Json(rename_all: "camelCase")
+priv struct RanLine {
+    exit_code: u32
+    ran: bool = true
+}
+
+@derive(jsonx.Json)
+priv struct NotRanLine {
+    error: str
+    ran: bool = false
+    reason: str
+}
+
+/// The status line of a command that ran.
+pub fn status_ran(code: u32) -> str { jsonx.encode(RanLine { exit_code: code }) }
+
+/// The status line of a command that did not run. `reason` is `Reason.word`'s, or a newer helper's own.
+pub fn status_not_ran(reason: str, why: str) -> str { jsonx.encode(NotRanLine { error: why.clone(), reason: reason.clone() }) }
+
+/// Writes one line to `path`, in place: whoever waits for it waits for this process's end, and `Fs.write` would first wait
+/// for the disk, which takes seconds on a busy computer.
+pub fn write_line(path: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file: std.os.Fd = std.sys.Fs.open(path, .Truncate)?
+    let written = try std.sys.Fs.write_all(file, std.bytes.of_str("$line\n"))
+    std.sys.Fs.close(move file)?
+    written?
+}
+
+/// Writes the status line (one JSON line) to `path`.
+pub fn write_status(path: str, line: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try { write_line(path, line)? } catch {
+        why => std.sys.Stdio.eprintln("intentic-remoted: writing the status to $path: ${why.kind.message()}"),
+    }
+}
+
+/// What a build for another system answers to `service admin-run`: the status file says so, and the exit code is 125.
+pub fn not_windows(args: [str]) -> u32 needs { std.sys.Fs, std.sys.Stdio } {
+    let error: str = "Running a command as administrator is for Windows computers only."
+    let status: Option<str> = try { Option.Some(parse_args(args)?.status) } catch { wrong => wrong.status }
+    if status is .Some(path) { write_status(path, status_not_ran(Reason.NotWindows.word(), error)) }
+    std.sys.Stdio.eprintln("intentic-remoted: $error")
+    NOT_RAN
+}
+
+/// At most `most` characters of `text`, an ellipsis saying where it was cut.
+pub fn excerpt(text: str, most: u64) -> str {
+    let kept: str = beginning(text, most)
+    if kept.len() < text.len() { "$kept…" } else { kept }
+}
+
+/// The first `most` characters of `text`, or all of them.
+pub fn beginning(text: str, most: u64) -> str {
+    let kept: u64 = 0
+    for at in 0..text.len() {
+        // Every byte but the ones that continue a character begins one.
+        if text.byte(at) & 0xc0 == 0x80 { continue }
+        if kept == most { return text[0..at].clone() }
+        kept += 1
+    }
+    text.clone()
+}
+
+/// Whether a hello's secret is the service's. An empty one is nobody's.
+pub fn same_secret(a: str, b: str) -> bool needs { awslc.Native } {
+    !a.is_empty() && a.len() == b.len() && awslc.same(std.bytes.of_str(a), std.bytes.of_str(b))
+}

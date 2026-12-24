@@ -1,0 +1,62 @@
+/// Input for one monitor where the helper may be there: it types on whichever desktop takes input, the secure one included,
+/// and this process types whenever it is not.
+///
+/// What viewers hold is kept here too while the helper types, since keys are the computer's and not a process's: when the
+/// helper goes, everything it still held goes up from here; when it comes, what was held from here goes up first. A key is then
+/// never pressed by one and left to the other.
+namespace cast.win.helper
+
+/// Input typed by the helper for `monitor`, or by the sink outside this layer.
+pub layer Forward(monitor: str): cast.input.InputSink, cast.win.input.Owed
+    needs {
+        cast.input.InputSink, cast.win.input.Owed, Helper, cast.win.input.Keyboard, cast.win.place.Place,
+    } {
+    let shadow: std.sync.Mutex<Shadow> = no_shadow()
+    fn types_key(key: str, code: Option<str>) -> bool { cast.input.InputSink.types_key(key, code) }
+    fn pump() { cast.input.InputSink.pump() }
+    fn handle(event: cast.input.InputEvent) {
+        // The clipboard is this session's either way.
+        if event is .Clipboard(_) {
+            cast.input.InputSink.handle(event)
+            return
+        }
+        if Helper.is_there() {
+            if shadow.with({ mut s => !s.is_helped }) { cast.input.InputSink.handle(.Shutdown) }
+            if Helper.input(monitor, event) {
+                let g: cast.win.place.Geometry = cast.win.place.Place.geometry()
+                let scale: f64 = cast.win.place.Place.scale()
+                shadow.with({ mut s =>
+                    s.is_helped = true
+                    let _ = s.hands.strokes(event, g, scale)
+                })
+                return
+            }
+        }
+        shadow.with({ mut s => s.end() })
+        cast.input.InputSink.handle(event)
+    }
+    fn flush() { cast.input.InputSink.flush() }
+    fn settle() -> bool {
+        if !Helper.is_there() { shadow.with({ mut s => s.end() }) }
+        let is_settled: bool = shadow.with({ mut s => s.hands.settle() })
+        cast.win.input.Owed.settle() && is_settled
+    }
+}
+
+/// What viewers hold by the helper's hand.
+priv struct Shadow {
+    hands: cast.win.input.Hands
+    /// The helper typed last.
+    is_helped: bool = false
+}
+
+priv fn no_shadow() -> std.sync.Mutex<Shadow> {
+    std.sync.Mutex.new<Shadow>(Shadow { hands: cast.win.input.Hands.new() })
+}
+
+/// The helper is not there any more: what it held goes up from here.
+priv fn Shadow.end(mut s: Shadow) needs { cast.win.input.Keyboard } {
+    if !s.is_helped { return }
+    s.is_helped = false
+    let _ = s.hands.send(s.hands.release_all())
+}

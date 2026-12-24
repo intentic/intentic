@@ -1,0 +1,80 @@
+namespace ic.engine.host_disk
+
+const GB: u64 = 1024 * 1024 * 1024
+
+test "the hint folder of the one account with an engine is found from wsl" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/users/Public")?
+        std.sys.Fs.make_dir_all("/users/guest/.intentic/host")?
+        assert hint_dir_among("/users") == .None
+        std.sys.Fs.make_dir_all("/users/me/.intentic/host")?
+        ic.files.write("/users/me/.intentic/host/disk-intentic.json", "{}")?
+        assert hint_dir_among("/users") == .Some("/users/me/.intentic/host")
+        std.sys.Fs.make_dir_all("/users/other/.intentic/host")?
+        ic.files.write("/users/other/.intentic/host/disk-intentic.json", "{}")?
+        assert hint_dir_among("/users") == .None
+        assert hint_dir_among("/users/missing") == .None
+    }
+}
+
+priv fn disk(free_bytes: u64, backing_bytes: u64) -> HostDisk {
+    HostDisk {
+        drive: "C:\\",
+        free_bytes,
+        total_bytes: 1000 * GB,
+        backing_path: "C:\\disk.vhdx",
+        backing_bytes,
+        sparse: .None,
+    }
+}
+
+test "a dense backing disk is capped by the remaining windows drive space" {
+    let host = disk(18_500_000_000, 376_000_000_000)
+    assert effective(1_000_000_000_000, 624_000_000_000, .Some(host))
+        == Effective { total: 394_500_000_000, available: 18_500_000_000, limited_by_drive: true }
+    // No reading of the drive leaves the guest's own.
+    assert effective(10, 4, .None) == Effective { total: 10, available: 4, limited_by_drive: false }
+}
+
+test "the drive is read off plain and extended paths" {
+    assert drive_of("C:\\Users\\me\\engine\\ext4.vhdx") == .Some("C:\\")
+    assert drive_of("\\\\?\\d:\\wsl\\ext4.vhdx") == .Some("D:\\")
+    assert drive_of("\\\\server\\share\\ext4.vhdx") == .None
+}
+
+test "reusing allocated vhdx space is accounted before drive growth" {
+    assert effective(1000 * GB, 700 * GB, .Some(disk(18 * GB, 376 * GB)))
+        == Effective { total: 394 * GB, available: 94 * GB, limited_by_drive: true }
+}
+
+test "a sparse disk allocated below its use leaves only the drive free space" {
+    assert effective(1007 * GB, 754 * GB, .Some(disk(136 * GB, 240 * GB)))
+        == Effective { total: 389 * GB, available: 136 * GB, limited_by_drive: true }
+}
+
+test "a written file is allocated its length and a missing one says nothing" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.SystemFs, std.sys.SystemEnv, ic.win.Files } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ic.files.join(dir.path(), "dense.bin")
+        ic.files.write(path, std.text.repeat("x", 1024 * 1024))?
+        assert ic.win.allocated_bytes(path) == .Some(1024 * 1024)
+        assert ic.win.is_sparse(path) == .Some(false)
+        assert ic.win.allocated_bytes(ic.files.join(dir.path(), "absent.bin")) == .None
+        assert ic.win.drive_room(dir.path()).get()?.available > 0
+    }
+}
+
+test "a hint is written as the sandbox reads it" {
+    assert jsonx.encode(Hint {
+        at: 7,
+        backing_bytes: 5,
+        backing_path: "C:\\disk.vhdx",
+        drive: "C:\\",
+        drive_free_bytes: 3,
+        drive_total_bytes: 9,
+        engine: "intentic",
+        v: 1,
+    }) == r#"{"at":7,"backingBytes":5,"backingPath":"C:\\disk.vhdx","drive":"C:\\","driveFreeBytes":3,"driveTotalBytes":9,"engine":"intentic","v":1}"#
+}

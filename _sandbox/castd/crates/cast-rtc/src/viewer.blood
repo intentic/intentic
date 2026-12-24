@@ -1,0 +1,176 @@
+/// The viewer's side of a media peer: what the editor's `mediaRtc.ts` does, for the tests and the bench. It offers the
+/// channels with browser-wire's reliability (and, asked to, a receive-only video section for the pictures' track), runs
+/// full ICE as the controlling agent from a UDP socket of its own, joins castd's chunked video, and chunks its own long
+/// JSON the way castd expects. Like the host it touches no socket.
+namespace cast.rtc.viewer
+
+priv const HEADER: u64 = browser_wire.MEDIA_HEADER_LEN
+
+/// What arrived on the peer.
+pub enum Arrived {
+    /// A JSON message on `media`.
+    Text { text: str }
+    /// A video message on `media`, whole again, or an audio message on `audio`, with when its last part arrived.
+    Media { message: Vec<u8>, at: u64 }
+    /// A picture on the video track (Annex B), and its RTP time in 90 kHz ticks.
+    Picture { unit: std.bytes.Bytes, ticks: u64 }
+    /// A message on the unordered `pointer` channel.
+    Pointer { text: str }
+}
+
+/// A chunked video message being joined: its header and the payload so far, the next index and the count.
+priv struct Joining { whole: std.bytes.Bytes, next: u8, count: u8 }
+
+pub linear struct Viewer {
+    priv connection: rtc.Connection
+    priv local: std.sys.SocketAddr
+    /// The channels that are open.
+    priv open: Vec<(u16, str)>
+    priv inbox: std.VecDeque<Arrived>
+    priv joining: Option<Joining>
+    pub link: rtc.ice.State
+    /// ICE checks the other side sent this viewer: none from an ICE-lite castd, some from a full agent.
+    pub checks_heard: u64
+    /// Why the connection ended, once it did.
+    pub closed: Option<str>
+}
+
+/// A viewer on a UDP socket bound to `local`. `unix` is what to add to a time given here to get the time since 1970.
+pub fn Viewer.new(local: std.sys.SocketAddr, unix: u64) -> Viewer needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    let connection = rtc.Connection.new(rtc.Settings { is_lite: false, takes: 256 * 1024, room: 4 * 1024 * 1024, unix })
+    let _ = connection.add_local(.Host, local, local)
+    Viewer {
+        connection: move connection, local, open: [], inbox: std.VecDeque.new(), joining: .None, link: .New, checks_heard: 0
+        closed: .None
+    }
+}
+
+pub fn Viewer.free(move v: Viewer) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let Viewer { connection, .. } = move v
+    rtc.Connection.free(move connection)
+}
+
+/// The SDP offer to send castd, with a receive-only video section for the pictures when `has_track`.
+pub fn Viewer.offer(mut v: Viewer, has_track: bool) -> str needs { awslc.dtls.Native } {
+    let kinds: Vec<rtc.channel.Kind> = []
+    for c in browser_wire.RTC_CHANNELS {
+        let retries: Option<u32> = if c.max_retransmits is .Some(n) { .Some(n.to_u32()) } else { .None }
+        kinds.push(rtc.channel.Kind { label: c.label.clone(), is_ordered: c.ordered, retries })
+    }
+    let video: Vec<rtc.sdp.H264> = []
+    if has_track {
+        video.push(rtc.sdp.H264 {
+            pt: 102, rtx: .Some(103), profile_level: 0x42_e0_1f, packetization_mode: 1, nack: true, pli: true, transport_cc: true
+        })
+    }
+    v.connection.offer(kinds, video)
+}
+
+/// Takes castd's answer, once.
+pub fn Viewer.answer(mut v: Viewer, sdp: str, now: u64) needs { awslc.dtls.Native, awslc.srtp.Native }
+fails { rtc.Refused, rtc.sdp.Unreadable } {
+    v.connection.accept(rtc.sdp.parse(sdp)?, now)?
+}
+
+/// Whether the channel named `label` is open.
+pub fn Viewer.is_open(v: Viewer, label: str) -> bool { v.open.any({ channel => channel.1 == label }) }
+
+/// Sends a JSON message on `input`, as binary chunks when it is longer than one message may be. False when the channel is
+/// not open or its buffer is full.
+pub fn Viewer.send(mut v: Viewer, text: str) -> bool {
+    let id: Option<u16> = .None
+    for channel in v.open { if channel.1 == "input" { id = .Some(channel.0) } }
+    let .Some(id) = id else { return false }
+    if text.len() <= browser_wire.RTC_MESSAGE_MAX { return v.connection.send(id, true, text) }
+    let bytes = std.bytes.of_str(text)
+    let part = browser_wire.RTC_MESSAGE_MAX - 2
+    let count = (bytes.len() - 1) / part + 1
+    if count > 255 { return false }
+    for i in 0..count {
+        let chunk = std.bytes.Bytes.with_capacity(part + 2)
+        chunk.push_byte(i.to_u8())
+        chunk.push_byte(count.to_u8())
+        chunk.push_bytes(bytes[i * part..std.num.min((i + 1) * part, bytes.len())])
+        if !v.connection.send(id, false, chunk) { return false }
+    }
+    true
+}
+
+/// The next thing that arrived.
+pub fn Viewer.poll(mut v: Viewer) -> Option<Arrived> { v.inbox.pop_front() }
+
+/// Takes a datagram from the viewer's socket.
+pub fn Viewer.receive(mut v: Viewer, datagram: [u8], source: std.sys.SocketAddr, now: u64)
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    if rtc.stun.is_stun(datagram) {
+        let is_check = if rtc.stun.parse(datagram) is .Some(message) { message.class == .Request } else { false }
+        if is_check { v.checks_heard += 1 }
+    }
+    let _ = v.connection.receive(datagram, source, v.local, now)
+    v.follow(now)
+}
+
+pub fn Viewer.transmit(mut v: Viewer, now: u64) -> Option<rtc.ice.Outgoing> needs { awslc.dtls.Native, awslc.srtp.Native } {
+    v.connection.transmit(now)
+}
+
+pub fn Viewer.expire(mut v: Viewer, now: u64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    v.connection.expire(now)
+    v.follow(now)
+}
+
+pub fn Viewer.next_timeout(v: Viewer, now: u64) -> Option<u64> { v.connection.next_timeout(now) }
+
+priv fn Viewer.follow(mut v: Viewer, now: u64) {
+    while v.connection.poll() is .Some(event) {
+        match move event {
+            .Link { state } => { v.link = state },
+            .Opened { channel, label } => v.open.push((channel, label)),
+            .Shut { channel } => v.open.retain({ open => open.0 != channel }),
+            .Message { channel, is_text, bytes } => v.take(channel, is_text, bytes, now),
+            .Picture { picture } => v.inbox.push_back(Arrived.Picture { unit: picture.unit, ticks: picture.ticks }),
+            .Closed { why } => { v.closed = .Some(why) },
+            .Room { .. } | .Key | .Estimate { .. } => {},
+        }
+    }
+}
+
+priv fn Viewer.take(mut v: Viewer, channel: u16, is_text: bool, move bytes: Vec<u8>, now: u64) {
+    let label = ""
+    for open in v.open { if open.0 == channel { label = open.1.clone() } }
+    let text: Option<str> = if is_text { (try std.text.from_utf8(bytes)).ok() } else { .None }
+    if label == "media" && !is_text { return v.join(move bytes, now) }
+    if label == "audio" && !is_text { return v.inbox.push_back(Arrived.Media { message: move bytes, at: now }) }
+    let .Some(text) = text else { return }
+    if label == "media" { v.inbox.push_back(Arrived.Text { text }) } else if label == "pointer" { v.inbox.push_back(Arrived.Pointer { text }) }
+}
+
+/// One video message, or one chunk of it: whole messages go straight out, chunks once the last is in.
+priv fn Viewer.join(mut v: Viewer, move bytes: Vec<u8>, now: u64) {
+    if bytes.len() < HEADER { return }
+    let index = bytes[14]
+    let count = bytes[15]
+    if count <= 1 { return v.inbox.push_back(Arrived.Media { message: move bytes, at: now }) }
+    let before = std.mem.replace(mut v.joining, .None)
+    let whole = std.bytes.Bytes.new()
+    let goes_on = if before is .Some(j) {
+        index == j.next && count == j.count && std.bytes.load_u32_be(j.whole, 2) == std.bytes.load_u32_be(bytes, 2)
+    } else {
+        false
+    }
+    if goes_on {
+        if before is .Some(j) { whole = j.whole }
+    } else if index == 0 {
+        // A first chunk starts afresh. Anything else out of turn is dropped with what was gathered.
+        whole.push_bytes(bytes[..14])
+        whole.push_u16_be(0)
+    } else {
+        return
+    }
+    whole.push_bytes(bytes[HEADER..])
+    if index.to_u64() + 1 >= count.to_u64() {
+        v.inbox.push_back(Arrived.Media { message: std.bytes.Bytes.into_vec(move whole), at: now })
+    } else {
+        v.joining = .Some(Joining { whole: move whole, next: index + 1, count })
+    }
+}

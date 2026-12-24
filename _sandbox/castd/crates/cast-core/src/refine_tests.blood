@@ -1,0 +1,73 @@
+namespace cast.refine
+
+const START: u64 = 10_000 * MS
+
+test "a block is copied once still, or at once when little changed and seldom" {
+    let r: Refiner = Refiner.new(8, 4, 0)
+    let letter: Vec<u8> = [0, 0, 1, 0, 0, 0, 0, 0]
+    r.mark(letter, START)
+    // Blocks 0 and 1 have been still for ten seconds; 2 just changed.
+    let due: Vec<u8> = [1, 1, 1, 0, 0, 0, 0, 0]
+    let left: Option<u64> = r.still(mut due, START + 10 * MS, { fresh => fresh == 0 })
+    assert left == .Some(cast.packed.STILL - 10 * MS)
+    assert due == [1, 1, 0, 0, 0, 0, 0, 0]
+    due = [1, 1, 1, 0, 0, 0, 0, 0]
+    assert r.still(mut due, START, { fresh => fresh == 1 }) is .None
+    assert due == [1, 1, 1, 0, 0, 0, 0, 0]
+    // One that keeps changing waits however small it is.
+    for _ in 0..cast.packed.HOT.to_u64() + 1 { r.mark(letter, START) }
+    assert r.still(mut due, START, { _n => true }) is .Some(_)
+    assert due == [1, 1, 0, 0, 0, 0, 0, 0]
+    // A keyframe redraws everything, which no copy of a letter's size covers.
+    r.mark_all(START)
+    assert r.still(mut due, START, { _n => true }) is .Some(_)
+    assert due == [0, 0, 0, 0, 0, 0, 0, 0]
+}
+
+test "blocks are sharpened once still, beside others that move, and only once" {
+    let r: Refiner = Refiner.new(8, 4, 0)
+    r.mark([0, 0, 0, 0, 0, 1, 1, 0], START)
+    r.mark([0, 0, 0, 0, 0, 0, 1, 0], START + 200 * MS)
+    assert r.due(START + 299 * MS) is .None
+    let first: Option<Sharpen> = r.due(START + 300 * MS)
+    assert first is .Some(s) && s.map == [0, 0, 0, 0, 0, 1, 0, 0] && s.band == cast.geometry.Band { y0: 16, y1: 32 }
+    // What is left of it: the other one, which the whole picture's paint-over takes at once.
+    assert r.pending_map() is .Some(s) && s.map == [0, 0, 0, 0, 0, 0, 1, 0]
+    // Never two within a quarter second.
+    assert r.due(START + 520 * MS) is .None
+    assert r.due(START + 550 * MS) is .Some(s) && s.map == [0, 0, 0, 0, 0, 0, 1, 0]
+    assert r.pending_map() is .None
+    r.mark_due([1, 0, 0, 0, 0, 0, 0, 1], START + 600 * MS)
+    assert r.pending_map() is .Some(s) && s.map == [1, 0, 0, 0, 0, 0, 0, 1] && s.band == cast.geometry.Band { y0: 0, y1: 32 }
+    r.clear_all()
+    assert r.pending_map() is .None
+}
+
+test "a top-off covers everything still pictures sharpened since the last" {
+    let next: Option<TopOff> = .None
+    note_still(mut next, [1, 0, 0], 5)
+    note_still(mut next, [0, 0, 1], 9)
+    assert next is .Some(t) && t.blocks == [1, 0, 1] && t.at == 9
+}
+
+test "a page that loads after a lull gets the budget for its first paints" {
+    let fresh: FreshContent = FreshContent.new()
+    // Hovering a link: small changes never count.
+    assert !fresh.motion(40, 3600, 0)
+    // The new page's first paint, its images 20 ms later, its web fonts 60 ms after that.
+    assert fresh.motion(3500, 3600, 100 * MS)
+    assert fresh.motion(1800, 3600, 120 * MS)
+    assert fresh.motion(2000, 3600, 180 * MS)
+    // A fourth large paint inside the window is past the frames it allows.
+    assert !fresh.motion(2000, 3600, 200 * MS)
+    // The next page, after a lull.
+    assert fresh.motion(3600, 3600, 900 * MS)
+}
+
+test "large changes that keep coming get it only at their start" {
+    let fresh: FreshContent = FreshContent.new()
+    // A full-screen video at 60 fps: its first frames are an onset, the rest steady motion.
+    let boosted: u32 = 0
+    for i in 0..600u64 { if fresh.motion(3600, 3600, i * 16_667_000) { boosted += 1 } }
+    assert boosted == FRESH_FRAMES
+}

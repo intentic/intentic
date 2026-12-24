@@ -1,0 +1,50 @@
+namespace mobile.wallet
+
+fn wallet(unasked: str, allow: [str], deny: [str]) -> mobile.wire.WalletStatus {
+    mobile.wire.WalletStatus {
+        network: "eip155:8453"
+        address: "0xabc"
+        per_payment_max_usd: "5.00"
+        daily_cap_usd: "20.00"
+        unasked_max_usd: unasked.clone()
+        allow_hosts: allow.to_vec()
+        deny_hosts: deny.to_vec()
+        require_passkey: true
+        spent_today_usd: "0"
+        approvers: []
+    }
+}
+
+test "usd amounts read in millionths" {
+    assert micros("1.50") == .Some(1_500_000)
+    assert micros("1.5") == micros("1.500000")
+    assert micros("0.000001") == .Some(1)
+    assert micros("12") == .Some(12_000_000)
+    assert micros("18446744073709.551615") == .Some(std.u64.MAX)
+    for unread in ["", ".5", "1.", "1.2345678", "-1", "1e3", "one", "1.2.3", "18446744073709.551616", "99999999999999999999999"] { assert micros(unread) is .None }
+}
+
+test "a passkey wallet pays unasked only under its ceiling to a host it takes" {
+    let any_host = wallet("1.00", [], ["ads.example.net"])
+    assert unasked(any_host, "1", "api.example.com")
+    assert !unasked(any_host, "1.000001", "api.example.com")
+    assert !unasked(any_host, "0.10", "Ads.Example.net.")
+    let listed = wallet("1.00", ["api.example.com"], [])
+    assert unasked(listed, "0.10", "API.example.com")
+    assert !unasked(listed, "0.10", "other.example.com")
+    // A ceiling or a price that does not read is never under it.
+    assert !unasked(wallet("lots", [], []), "0.10", "api.example.com")
+    assert !unasked(any_host, "free", "api.example.com")
+}
+
+test "a card's terms and its v1 network read" {
+    let row = jsonx.decode<mobile.wire.TranscriptRow>(r#"{"role": "assistant", "text": "",
+        "paymentOffer": {"requestId": "pay_1", "status": "pending", "offer": {
+            "url": "https://api.example.com/report", "payTo": "0xAbC", "network": "base", "asset": "0x83",
+            "assetName": "USDC", "amountUsd": "0.25", "spentTodayUsd": "0", "dailyCapUsd": "5", "host": "api.example.com"}}}"#)?
+    let .Some((request, terms)) = waiting_terms(row) else { fail jsonx.Bad { at: 0, why: .Expected { what: "terms" } } }
+    assert request == "pay_1"
+    assert terms.host == .Some("api.example.com")
+    assert caip2(terms.network) == "eip155:8453"
+    assert caip2("eip155:84532") == "eip155:84532"
+}

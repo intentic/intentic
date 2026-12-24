@@ -2,7 +2,7 @@ import type { NetdHeader } from "@intentic/sandbox-contract/netd-wire";
 
 /* WHICH WAY A REQUEST CAME IN. netd marks a request that arrived on the machine-published loopback port with its
 listener header, valued `loopback`, and strips that header from everything arriving any other way (the tunnel, the
-daemon's own port: netd proxy.rs `forwarded`). So the header is the one fact about a request's channel the daemon can
+daemon's own port: netd proxy.blood `forwarded`). So the header is the one fact about a request's channel the daemon can
 believe, and what a proof that only stands on one channel is checked against (proof-methods.ts). */
 
 export const LISTENER_HEADER: NetdHeader = "x-intentic-listener";
@@ -22,7 +22,7 @@ export type Listener = string | undefined;
 /* A DOOR FROM THE LOCAL NETWORK (2026-12-18). `ic sandbox code --lan` opens a temporary door on the machine's LAN address
 that forwards to the loopback port, so another device on that network reaches the sandbox with the platform and the edge
 down. Those requests arrive on the loopback port but come from elsewhere, so the door marks every one with this header
-and they are taken as any other way in: netd stamps no listener on them (proxy.rs `stamp_listener`), and this reads none
+and they are taken as any other way in: netd stamps no listener on them (proxy.blood `stamp_listener`), and this reads none
 even if one were stamped. A request can only lose trust by carrying it, so nobody gains anything by forging it. */
 export const LAN_DOOR_HEADER = "x-intentic-lan-door";
 

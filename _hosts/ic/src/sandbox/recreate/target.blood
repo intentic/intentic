@@ -1,0 +1,473 @@
+/// THE TARGET OF A RECREATE: which image, on which base, with which environment. Everything here happens before the
+/// container is touched, so a download or a build that fails leaves the sandbox running as it was.
+namespace ic.sandbox.recreate
+
+struct Target {
+    /// What the new container runs.
+    image: str
+    /// What it composes its environment against.
+    base_image: str
+    /// The hash of the environment it carries.
+    env_hash: Option<str>
+    /// The recipe it was built from, whose runtime directives the run line gets; empty for none.
+    overlay: str
+    /// It rides an image `ic sandbox prepare` already built.
+    prepared: bool
+    /// A pin whose image is gone, which leaves the rollback list with the rollback onto the release it was.
+    gone_pin: Option<str>
+}
+
+/// What a mode chose, before anything is built.
+struct Chosen {
+    overlay: str
+    env_hash: Option<str> = .None
+    /// The image an update or a rollback moves onto.
+    registry_image: str
+    prepared: bool = false
+    gone_pin: Option<str> = .None
+    /// The environment build kept beside a rollback's pin, which runs as it is.
+    kept_env: Option<str> = .None
+}
+
+/// Chooses and builds what the sandbox moves onto; `.None` when there is nothing to move onto (said here).
+fn target_of(
+    run: Run, mut subject: Subject, news: std.sync.Channel<ic.sandbox.preparing.News>, log: ic.logfile.Log,
+) -> Option<Target> needs { ic.Device } fails { ic.Fail } {
+    let chosen = match run.mode {
+        .Rebuild { hash } => chosen_rebuild(subject, hash)?,
+        .Update { .. } => {
+            let .Some(update) = chosen_update(run, mut subject, log)? else { return .None }
+            update
+        },
+        .Rollback { to } => chosen_rollback(subject, to, log)?,
+        .Reshape { .. } => chosen_reshape(subject)?,
+        .Dev => chosen_dev(subject, log)?,
+    }
+    let base_image = checked_base(run.mode, subject, chosen)?
+    let target = built(run, subject, chosen, base_image, news, log)?
+    if !ic.docker.image_exists(target.image) {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "${target.image} is not available, and the sandbox is untouched.",
+                .Some("the download or the environment build failed."),
+                .Some("read the log: ${log.path}"),
+            ),
+        }
+    }
+    .Some(target)
+}
+
+/// The recipe the owner approved, checked by its hash and built on the base it names.
+priv fn chosen_rebuild(subject: Subject, hash: str) -> Chosen needs { ic.Device } fails { ic.Fail } {
+    let done: Option<Result<str, ic.Fail>> = ic.files.with_scratch { dir =>
+        try { .Ok(approved_overlay(subject.container, ic.files.join(dir, "overlay.Dockerfile"), hash)?) } catch { e => .Err(e) }
+    }
+    let overlay = match move done {
+        .Some(.Ok(text)) => text,
+        .Some(.Err(e)) => fail e,
+        .None => fail ic.Fail { said: "could not stage the overlay: no temporary folder could be made" },
+    }
+    Chosen { overlay, env_hash: .Some(hash.clone()), registry_image: subject.registry_image.clone() }
+}
+
+/// The question to `composer` about what this sandbox's environment is on `base`.
+priv fn question(subject: Subject, composer: str, base: str) -> ic.sandbox.composition.Question needs { std.sys.Env } {
+    ic.sandbox.composition.Question {
+        container: subject.container.clone(),
+        slug: subject.slug.clone(),
+        composer: composer.clone(),
+        base: base.clone(),
+        extra: dev_mounts(),
+    }
+}
+
+/// The recipe the sandbox's volume holds now, which nobody reviewed for this run: with the privileges the sandbox has
+/// already and no others ([[ic.sandbox.granted]]). Empty for a stock sandbox.
+priv fn standing_recipe(subject: Subject) -> ic.sandbox.granted.Kept needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    subject.granted.keep(approved_recipe(subject.container)?)
+}
+
+/// What the question's image composes for this sandbox, held to the same privileges.
+priv fn composed(
+    subject: Subject, asked: ic.sandbox.composition.Question, approved: str, log: ic.logfile.Log,
+) -> (ic.sandbox.composition.Overlay, ic.sandbox.granted.Kept)
+    needs { awslc.Native, ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    let answer = ic.sandbox.composition.for_target(asked, approved, log)
+    let kept = subject.granted.keep(answer.content)
+    (ic.sandbox.composition.Overlay { content: kept.recipe.clone(), ..answer }, kept)
+}
+
+/// The newest image of the sandbox's channel, or what `ic sandbox prepare` left ready.
+priv fn chosen_update(run: Run, mut subject: Subject, log: ic.logfile.Log) -> Option<Chosen>
+    needs { ic.Device } fails { ic.Fail }
+{
+    let registry_image = subject.registry_image.clone()
+    // The running daemon's recipe comes out FIRST: it is what an image that cannot compose for itself builds, and the
+    // base it names is the one the update moves along.
+    let approved = standing_recipe(subject)?.recipe
+    let base_ref = update_base(overlay_base(approved), subject.leaving_checkout, registry_image)
+    if run.applies() {
+        if still_prepared(mut subject, approved, base_ref, log) is .Some(overlay) {
+            end_probation(mut subject)?
+            ic.ui.Screen.stage(.Download, "using the update prepared earlier — nothing to download.")
+            return .Some(Chosen { overlay, registry_image, prepared: true })
+        }
+    }
+    // Pulled up front: a moved tag is exactly what makes an update available, and `docker run` reuses a cached tag
+    // without pulling again. A pull that brings nothing is said, not recreated into the same image and claimed as
+    // success.
+    ic.ui.Screen.stage(.Download, "pulling $registry_image…")
+    let pull = try ic.docker.pull(registry_image, log)
+    let .Some(pulled) = ic.docker.image_id(registry_image) else {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "$registry_image is not available, and the sandbox is untouched.",
+                .Some("the download failed."),
+                .Some("read the log: ${log.path}"),
+            ),
+        }
+    }
+    if already_current(subject, pulled) {
+        // A PULL THAT NEVER REACHED THE REGISTRY SAYS NOTHING ABOUT WHAT IS NEWER: the copy here is the one the sandbox
+        // already runs, so "already current" would be a guess, and a wrong one every time a release did ship.
+        let unasked: Option<ic.docker.PullStop> = match pull { .Ok(got) => got.unasked(), .Err(stop) => .Some(stop.clone()) }
+        if unasked is .Some(stop) {
+            could_not_ask(run.auto, registry_image, stop, log)?
+        } else {
+            nothing_newer(mut subject)
+        }
+        return .None
+    }
+    end_probation(mut subject)?
+    // THE NEW BASE COMPOSES THE RECIPE IT RUNS, from the base just pulled.
+    if base_ref != registry_image { let _ = (try ic.docker.pull(base_ref, log)).is_ok() }
+    let (overlay, kept) = composed(subject, question(subject, base_ref, base_ref), approved, log)
+    ic.sandbox.composition.say(overlay, base_ref, approved, base_ref)
+    kept.say(subject.slug)
+    .Some(Chosen { overlay: overlay.content.clone(), registry_image })
+}
+
+/// "Already current" means THIS CONTAINER runs the image the tag now names, not that the pull moved nothing.
+priv fn already_current(subject: Subject, pulled: str) -> bool needs { ic.docker.Cli } {
+    if subject.old_base_id is .Some(old) { return old == pulled }
+    let running = ic.docker.inspect(subject.container, "{{.Image}}")
+    let on: Option<bool> = if running is .Some(id) { ic.sandbox.identity.built_on(id, pulled) } else { .None }
+    unnamed_base_is_current(running, pulled, on)
+}
+
+/// Whether a newer image exists could not be asked. The background tick tries again on its own, and must not drop a
+/// staged update or claim that the sandbox is current; a person's run fails.
+priv fn could_not_ask(auto: bool, registry_image: str, stop: ic.docker.PullStop, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let headline = "could not ask the registry whether a newer $registry_image exists, so the sandbox is untouched."
+    if auto {
+        ic.ui.Screen.note("$headline ${stop.problem()}")
+        return
+    }
+    let read = if stop.remedy.len() == 0 { "read the log: ${log.path}" } else { "${stop.remedy} The log: ${log.path}" }
+    fail ic.Fail { said: ic.ui.explain(headline, .Some(stop.problem()), .Some(read)) }
+}
+
+priv fn nothing_newer(mut subject: Subject) needs { ic.Device } {
+    // Nothing is waiting for this sandbox, whatever the record last said.
+    clear_staged(mut subject)
+    // The plain sentence ends the run for the desktop app (deviceUpdateStages.ts FINISHED): its opening is frozen.
+    ic.ui.Screen.done(
+        "no newer sandbox image is available yet — your sandbox is already on the latest :${subject.channel} it can pull.",
+    )
+    ic.ui.Screen.plain(
+        "          If the app still shows an update, the new release's image may still be publishing — try again in a few minutes.",
+    )
+    if ic.ui.Screen.mode() is .Rich {
+        ic.ui.Screen.note(
+            "If the app still shows an update, the new release's image may still be publishing. Try again in a few minutes.",
+        )
+    }
+}
+
+/// Whether `image` is one a prepare for this sandbox leaves: a published image, or this sandbox's environment on one.
+/// The record naming it is also kept on the sandbox's own volume, and what an update runs is asked for its run line.
+fn is_prepared_build(slug: str, image: str) -> bool {
+    is_official(image) || image.starts_with("intentic-sandbox-env-$slug:")
+}
+
+/// The recipe of what `ic sandbox prepare` left, when it is still the right thing to swap onto: the base it was built on
+/// still composes what it was built from ([[staged_still_fits]]), and that base is still what the channel names. An
+/// entry that no longer fits is dropped here, from the record and from the sandbox.
+priv fn still_prepared(mut subject: Subject, approved: str, base_ref: str, log: ic.logfile.Log) -> Option<str>
+    needs { ic.Device }
+{
+    let saved = subject.saved.clone()
+    let overlay: Option<str> = .None
+    // SANDBOX_IMAGE names an exact image to run: someone who passed it asked for THAT image, not for whatever was
+    // staged for the channel.
+    if !subject.overridden && saved.staged is .Some(staged) && is_prepared_build(subject.slug, staged) && ic.docker.image_exists(staged) {
+        let composer = base_ref.clone()
+        if saved.staged_base is .Some(id) && ic.docker.image_exists(id) { composer = id.clone() }
+        let (now, _) = composed(subject, question(subject, composer, base_ref), approved, log)
+        if staged_still_fits(saved, subject.channel, now.hash(), subject.old_base_id) { overlay = .Some(now.content.clone()) }
+    }
+    if overlay is .None {
+        if saved.staged is .Some(_) {
+            ic.ui.Screen.stage(
+                .Download,
+                "the prepared update no longer fits this sandbox — updating the ordinary way.",
+            )
+        }
+        clear_staged(mut subject)
+        return .None
+    }
+    // A DOWNLOAD IS ONLY AS CURRENT AS ITS CHANNEL: a release pulled back after this was prepared must not be applied
+    // from the cache. One manifest round trip; offline, the download stands.
+    let asked = try ic.docker.pull(subject.registry_image, log)
+    let now = ic.docker.image_id(subject.registry_image)
+    if asked is .Ok(.Fresh) && now is .Some(id) && saved.staged_base is .Some(staged) && staged != id {
+        ic.ui.Screen.stage(
+            .Download,
+            "${subject.registry_image} has moved since the update was downloaded — updating the ordinary way.",
+        )
+        clear_staged(mut subject)
+        return .None
+    }
+    overlay
+}
+
+/// Forgets a staged update, on both sides at once: the host record and the sandbox's own copy of the fact. Best-effort
+/// on the record: this runs where something better has already been decided, and a record that cannot be rewritten must
+/// not turn a working update into a failed command.
+fn clear_staged(mut subject: Subject) needs { ic.Device } {
+    if subject.saved.staged is .None { return }
+    subject.saved = subject.saved.without_staged()
+    let standing = if subject.standing is .Some(_) { subject.standing.clone() } else { subject.saved.swap.clone() }
+    let _ = (try ic.record.write(subject.slug, ic.sandbox.probation.with_swap(subject.saved, standing))).is_ok()
+    ic.sandbox.staged.withdraw(subject.container)
+}
+
+/// An update that has something to install ends the probation of the one before it: its parked container is the one the
+/// cutover removes. Not before: an update that finds nothing newer leaves that version watched.
+priv fn end_probation(mut subject: Subject) needs { ic.Device } fails { ic.Fail } {
+    let .Some(swap) = std.mem.replace(mut subject.standing, .None) else { return }
+    let watched = ic.sandbox.probation.with_swap(subject.saved, .Some(swap))
+    subject.saved = ic.sandbox.probation.settle(subject.slug, watched, false)?
+}
+
+/// The version kept to go back to, or the one `to` names.
+priv fn chosen_rollback(subject: Subject, to: Option<str>, log: ic.logfile.Log) -> Chosen needs { ic.Device } fails { ic.Fail } {
+    // A pin is a local tag no registry has: one pruned outside ic is reached again through its version, and one that
+    // names none is no way back at all.
+    let ways = ic.sandbox.versions.ways_back(subject.saved, { image => ic.docker.image_exists(image) })
+    let way = if to is .Some(named) {
+        ic.sandbox.versions.resolve_to(ways, named)?
+    } else if ways.len() > 0 {
+        ways[0].clone()
+    } else {
+        fail ic.Fail { said: no_way_back(subject) }
+    }
+    let target = way.image.clone()
+    let gone_pin: Option<str> = .None
+    if target != way.pin.image {
+        ic.ui.Screen.stage(
+            .Check,
+            worded(
+                "${way.pin.image} is gone from this machine — going back to the release it was, $target.",
+                "${way.pin.image} is gone from this device, so the release it was, $target, is downloaded instead.",
+            ),
+        )
+        gone_pin = .Some(way.pin.image.clone())
+    }
+    // No pull of an image that is here, and no "is there anything newer": the point of a rollback is to reach an image
+    // already on this machine, one the registry moved the tag away from. (A registry reference here is an older record's
+    // or a release asked for by its version; for those the pull is the only chance.)
+    if !ic.docker.image_exists(target) {
+        ic.ui.Screen.stage(
+            .Check,
+            worded(
+                "$target is not on this machine any more — pulling it…",
+                "$target is not on this device any more, so it is downloaded…",
+            ),
+        )
+        let _ = (try ic.docker.pull(target, log)).is_ok()
+    }
+    ic.ui.Screen.stage(.Check, "rolling back to $target…")
+    let recipe = standing_recipe(subject)?
+    let approved = recipe.recipe.clone()
+    // THE ENVIRONMENT BUILD THE SANDBOX RAN ON THAT BASE, kept beside its pin, runs as it is: nothing is rebuilt, so a
+    // recipe that no longer builds cannot block the way back. The recipe, moved onto the target, still gives the run its
+    // runtime directives.
+    let kept = ic.sandbox.versions.pinned_environment(
+        way.pin,
+        target,
+        approved.len() > 0,
+        { image => ic.docker.image_exists(image) },
+    )
+    if kept is .Some((image, hash)) {
+        ic.ui.Screen.stage(
+            .Download,
+            "using $image, the environment build this sandbox ran on that version — nothing to rebuild.",
+        )
+        recipe.say(subject.slug)
+        return Chosen {
+            overlay: rewrite_from(approved, target),
+            env_hash: .Some(hash.clone()),
+            registry_image: target,
+            gone_pin,
+            kept_env: .Some(image.clone()),
+        }
+    }
+    // The recipe must ride the TARGET, not its own FROM: that names the channel's tag, which now points at the very
+    // build being rolled back from.
+    let (overlay, kept) = composed(subject, question(subject, target, target), approved, log)
+    ic.sandbox.composition.say(overlay, target, approved, target)
+    kept.say(subject.slug)
+    Chosen { overlay: overlay.content.clone(), env_hash: overlay.hash(), registry_image: target, gone_pin }
+}
+
+/// Why a rollback has nothing to go back to.
+priv fn no_way_back(subject: Subject) -> str needs { std.sys.Env } {
+    let targets = subject.saved.targets()
+    for pin in targets {
+        if !is_way_back(pin.image) {
+            return ic.ui.explain(
+                "Nothing changed: the version kept to go back to is not one ic runs.",
+                .Some("the record names ${pin.image}, which is neither a build ic kept here nor a published release."),
+                .Some("ic sandbox rollback ${subject.slug} --to <version>"),
+            )
+        }
+    }
+    if targets.is_empty() {
+        "nothing to roll back to — this sandbox has not been updated since the rollback record existed.\n       The record is written on every update from now on; ${ic.record.record_path(subject.slug)}"
+    } else {
+        "every version kept to go back to was removed from this machine outside ic, and none names a release to download instead — there is nothing to roll back to. The sandbox is untouched."
+    }
+}
+
+/// The image the container already runs: nothing to fetch and nothing to build.
+priv fn chosen_reshape(subject: Subject) -> Chosen needs { ic.Device } fails { ic.Fail } {
+    let recipe = standing_recipe(subject)?
+    recipe.say(subject.slug)
+    Chosen { overlay: recipe.recipe.clone(), env_hash: running_hash(subject), registry_image: subject.registry_image.clone() }
+}
+
+/// The hash of the environment the container runs.
+fn running_hash(subject: Subject) -> Option<str> needs { ic.docker.Cli } {
+    if subject.applied is .Some(put_in) && put_in.hash is .Some(hash) { return .Some(hash.clone()) }
+    ic.docker.container_env_value(subject.container, "SANDBOX_ENVIRONMENT_HASH")
+}
+
+/// The image the checkout built. The recipe's tooling must ride it too, or the dev loop and the rebuild loop exclude
+/// each other: this flow would hand over a fresh daemon missing a capability's packages, while a rebuild would hand over
+/// the packages on the LAST RELEASE's daemon.
+priv fn chosen_dev(subject: Subject, log: ic.logfile.Log) -> Chosen needs { ic.Device } fails { ic.Fail } {
+    if !ic.docker.image_exists(DEV_TAG) { fail ic.Fail { said: "image $DEV_TAG not found — run 'pnpm build:sandbox' first." } }
+    let approved = standing_recipe(subject)?.recipe
+    // The checkout's daemon composes the recipe it will run, its compiled trees mounted into the question as they are
+    // into the container: a rebuild that changed its own pack steps leaves no further rebuild pending behind it.
+    let (overlay, kept) = composed(subject, question(subject, DEV_TAG, DEV_TAG), approved, log)
+    ic.sandbox.composition.say(overlay, DEV_TAG, approved, DEV_TAG)
+    kept.say(subject.slug)
+    let env_hash = overlay.hash()
+    // The one shape where a dev swap rightly hands back a bare image is a sandbox that has nothing approved, and it
+    // should look different on screen from one that kept its environment.
+    if approved.len() == 0 && env_hash is .None {
+        ic.ui.Screen.stage(
+            .Download,
+            "no approved environment recipe on this sandbox — recreating it from $DEV_TAG alone.",
+        )
+    }
+    Chosen { overlay: overlay.content.clone(), env_hash, registry_image: subject.registry_image.clone() }
+}
+
+/// The base the recipe extends, which must be one a sandbox may ([[base_is_allowed]]); empty for no recipe.
+priv fn checked_base(mode: Mode, subject: Subject, chosen: Chosen) -> str fails { ic.Fail } {
+    if chosen.overlay.len() == 0 { return "" }
+    let base = overlay_base(chosen.overlay) ?? ""
+    if base.len() == 0 { fail ic.Fail { said: "the approved overlay has no FROM instruction." } }
+    let rollback_target: Option<str> = if mode is .Rollback { .. } { .Some(chosen.registry_image.clone()) } else { .None }
+    if !base_is_allowed(base, subject.current_base, rollback_target) {
+        fail ic.Fail { said: base_refusal("approved", base, subject.current_base) }
+    }
+    base
+}
+
+/// The tag of an environment build: the sandbox it is for, and the recipe it was built from.
+priv fn env_tag(family: str, slug: str, hash: str) -> str { "$family-$slug:${hash[..std.num.min(hash.len(), 12)]}" }
+
+/// Builds the recipe, when there is one and nothing built it already.
+priv fn built(
+    run: Run,
+    subject: Subject,
+    chosen: Chosen,
+    base_image: str,
+    news: std.sync.Channel<ic.sandbox.preparing.News>,
+    log: ic.logfile.Log,
+) -> Target needs { ic.Device } fails { ic.Fail } {
+    let slug = subject.slug.clone()
+    let target = Target {
+        image: chosen.registry_image.clone(),
+        base_image: base_image.clone(),
+        env_hash: chosen.env_hash.clone(),
+        overlay: chosen.overlay.clone(),
+        prepared: chosen.prepared,
+        gone_pin: chosen.gone_pin.clone(),
+    }
+    let has_recipe = chosen.overlay.len() > 0
+    match run.mode {
+        .Rebuild { hash } => {
+            target.image = env_tag("intentic-sandbox-env", slug, hash)
+            ic.ui.Screen.stage(.Download, "building ${target.image} from the approved overlay…")
+            build_recipe(target.image, slug, chosen.overlay, false, base_image, log, .Decide)?
+        },
+        // One arm, because a rollback IS an update pointed at the pinned image: the same rebuild, the same base, the
+        // same health gate.
+        .Update { .. } | .Rollback { .. } => {
+            let fresh = run.mode is .Update { .. }
+            if !has_recipe { target.base_image = chosen.registry_image.clone() }
+            if has_recipe {
+                let hash = ic.util.sha256_hex(chosen.overlay)
+                target.image = env_tag("intentic-sandbox-env", slug, hash)
+                if target.env_hash is .None { target.env_hash = .Some(hash) }
+            }
+            if chosen.prepared {
+                if subject.saved.staged is .Some(staged) { target.image = staged.clone() }
+            } else if chosen.kept_env is .Some(image) {
+                target.image = image.clone()
+            } else if has_recipe {
+                ic.ui.Screen.stage(
+                    .Download,
+                    "rebuilding your environment overlay on the ${if fresh { "new" } else { "rollback" }} base…",
+                )
+                let _ = news.send(.Entered { phase: .Build })
+                build_recipe(target.image, slug, chosen.overlay, fresh, target.base_image, log, .Decide)?
+            }
+        },
+        .Dev => {
+            target.image = DEV_TAG.clone()
+            target.base_image = DEV_TAG.clone()
+            if has_recipe {
+                target.image = env_tag("intentic-sandbox-dev-env", slug, chosen.env_hash ?? "")
+                ic.ui.Screen.stage(
+                    .Download,
+                    "building ${target.image} — the overlay's tooling on top of $DEV_TAG…",
+                )
+                build_recipe(target.image, slug, chosen.overlay, false, DEV_TAG, log, .Decide)?
+            }
+        },
+        .Reshape { .. } => {
+            let .Some(running) = subject.sandbox_image else {
+                fail ic.Fail {
+                    said: "this sandbox predates the run contract (no SANDBOX_IMAGE on its container) — run `ic sandbox update $slug` once, then reshape it.",
+                }
+            }
+            target.image = running.clone()
+            if base_image.len() == 0 { target.base_image = (subject.current_base ?? running).clone() }
+            if !ic.docker.image_exists(running) {
+                fail ic.Fail {
+                    said: "the image this sandbox runs ($running) is no longer on this machine, so it cannot be recreated as it is — run `ic sandbox update $slug` first. The sandbox is untouched.",
+                }
+            }
+        },
+    }
+    target
+}

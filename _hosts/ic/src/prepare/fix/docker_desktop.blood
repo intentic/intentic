@@ -1,0 +1,326 @@
+/// Docker Desktop, for the PC whose owner chose it over our engine: downloaded, installed, started, and switched to
+/// Linux containers.
+///
+/// One route to it, Docker's own installer, because only that route can be watched. `winget install` was one silent
+/// call that fetched 600 MB and ran an installer inside it, and a setup sat on it for minutes with no way to tell a
+/// download from a prompt nobody could see from a hang. Here every second can be told: megabytes, rate and time left,
+/// then Docker's installer, phase by phase from its own log. What winget's manifest vouched for, Docker's signature
+/// vouches for, checked before the file is run.
+namespace ic.prepare.fix.docker_desktop
+
+/// Docker's download for the current release, the one docs.docker.com links to.
+const INSTALLER_URL: str = "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe"
+
+/// The requirement the download and the install are for.
+pub const ROW: str = "docker-desktop"
+
+/// Where the installer is kept: a folder of its own in this account's temporary one, from one run to the next, so that
+/// a download that a restart or a closed window cut goes on where it was.
+pub fn installer_path() -> str needs { std.sys.Env, std.sys.Fs } {
+    ic.files.join(ic.files.join(std.sys.temp_dir(), "intentic-docker"), "Docker Desktop Installer.exe")
+}
+
+/// What the download takes: it is a task's, so no more than that.
+pub bundle Downloading = { ic.engine.fetch.Fetching, ic.prepare.rows.Telling }
+
+/// Downloads the installer, telling its row each second how it goes. It runs beside turning WSL2 on, so the row is
+/// named here rather than taken from what the flow works on. Fails with why, in a sentence.
+pub fn download(cancel: fetch.Cancel) needs { Downloading } fails { ic.Fail } {
+    ic.prepare.rows.live_for(ROW, "Connecting to docker.com...", ic.prepare.rows.Live {})
+    let into = installer_path()
+    let _made = try std.sys.Fs.make_dir_all(ic.files.parent(into) ?? "")
+    let started = std.sys.Clock.now()
+    let resumed_from: Option<u64> = .None
+    let told: Option<u64> = .None
+    let logged_tenth: u64 = 0
+    let last: (u64, u64) = (0, 0)
+    let what = fetch.Download { url: INSTALLER_URL.clone(), into }
+    let went = try fetch.download(what, fetch.Stamina {}, cancel, { have, total =>
+        last = (have, total)
+        let from = resumed_from ?? have
+        resumed_from = .Some(from)
+        let now = std.sys.Clock.now()
+        if told is .None || now.saturating_sub(told ?? 0) >= 1_000_000_000 {
+            told = .Some(now)
+            let reading = ic.prepare.watch.download(have, total, elapsed(started), from)
+            let live = ic.prepare.rows.Live { percent: ic.prepare.watch.percent(have, total) }
+            ic.prepare.rows.live_for(ROW, reading, live)
+            // The log hears of it every tenth of the way: a trail, and not a stream.
+            let tenth = if total == 0 { 0 } else { have.saturating_mul(10) / total }
+            if tenth > logged_tenth {
+                logged_tenth = tenth
+                ic.ui.Screen.note(reading)
+            }
+        }
+    })
+    if went is .Err(why) {
+        fail ic.Fail {
+            said: "Docker Desktop could not be downloaded (${why.message()}). Check this device's internet connection, then try again: the download continues from where it stopped.",
+        }
+    }
+    let (have, total) = last
+    ic.ui.Screen.note(ic.prepare.watch.download(have, total, elapsed(started), resumed_from ?? 0))
+}
+
+priv fn elapsed(since: u64) -> std.time.Duration needs { std.sys.Clock } {
+    std.time.nanos(std.sys.Clock.now().saturating_sub(since))
+}
+
+/// The signature, then the installer, as this user. `install` is its unattended entry point. `--user` installs for this
+/// account alone, which takes no administrator, installs no privileged service and puts nobody in `docker-users`:
+/// installed for all users it took a prompt here, another for the group, and the sign-out that the group then needs.
+/// `--accept-license` answers its first screen, and `--backend=wsl-2` is the only one a per-user install has. Its
+/// output is piped so that PowerShell waits for it: it is a windowed program.
+const RUN_INSTALLER: str = r#"$installer = %PATH%
+$sig = Get-AuthenticodeSignature -LiteralPath $installer
+$signer = ''
+if ($sig.SignerCertificate) { $signer = $sig.SignerCertificate.Subject }
+Write-Output ("signature: " + $sig.Status + " " + $signer)
+if (($sig.Status -ne 'Valid') -or ($signer -notmatch '(^|, )O=Docker Inc(,|$)')) { exit %UNSIGNED% }
+& $installer install --user --quiet --accept-license --backend=wsl-2 2>&1 | ForEach-Object { [string]$_ }
+exit $LASTEXITCODE
+"#
+
+/// [[RUN_INSTALLER]]'s exit code for a file that is not Docker's. Far from anything an installer answers.
+const UNSIGNED: i32 = 7861
+
+fn installer_script(installer: str) -> str {
+    RUN_INSTALLER.replace("%UNSIGNED%", "$UNSIGNED").replace("%PATH%", ic.prepare.shell.quoted(installer))
+}
+
+/// Installs Docker Desktop from the installer [[download]] left, with nothing for Windows to ask.
+pub fn install() -> ic.prepare.fix.Done needs { ic.Device } fails { ic.prepare.fix.Trouble } {
+    ic.prepare.rows.progress("downloaded; installing it for this account (no permission prompt)")
+    let installer = installer_path()
+    let output = watched(installer_script(installer))
+    if output.code == UNSIGNED {
+        let _gone = try std.sys.Fs.remove(installer)
+        fail .Failed {
+            why: "The downloaded Docker Desktop installer is not signed by Docker, so it was not run. Try again; if this keeps happening, something on this network is changing downloads.",
+        }
+    }
+    if !output.ok() {
+        let lines: Vec<str> = []
+        for text in [output.stdout, output.stderr] {
+            for line in text.lines() { if line.trim().len() > 0 { lines.push(line.trim()) } }
+        }
+        ic.prepare.fix.reported(lines)
+        fail ic.prepare.fix.not_finished("installing Docker Desktop", output.code.to_i64())
+    }
+    let _gone = try std.sys.Fs.remove(installer)
+    // Its folder is on the PATH of what Windows starts from now on. This run was started before: without this, the
+    // start that comes next would wait its five minutes for an engine it had no `docker` to ask.
+    if !ic.docker.cli_present() && ic.docker.program_folder("") is .Some(dir) { ic.docker.Route.also_look_in(dir) }
+    .Now
+}
+
+/// Runs the installer, saying each second which phase it is in and for how long it has run.
+priv fn watched(script: str) -> ic.prepare.shell.Output needs { ic.Device } {
+    let started = std.sys.Clock.now()
+    let since = std.sys.Clock.wall()
+    let last_stage: Option<str> = .None
+    let output = ic.prepare.shell.Output {}
+    let ended = std.sync.WaitFlag.new()
+    scope {
+        let running = fork {
+            let output = ic.prepare.shell.run(script, ic.prepare.fix.TO_ITS_END)
+            ended.notify_all()
+            output
+        }
+        while true {
+            let stage = install_stage(since)
+            if stage is .Some(said) && stage != last_stage { ic.ui.Screen.note("Installing Docker Desktop: $said") }
+            last_stage = stage.clone()
+            let text = ic.prepare.watch.working("Installing Docker Desktop", stage, elapsed(started))
+            ic.prepare.rows.live(text, ic.prepare.rows.Live {})
+            if ended.wait_timeout(1_000_000_000) { break }
+        }
+        output = std.tasks.Task.join_ok(move running)
+    }
+    std.sync.WaitFlag.close(move ended)
+    output
+}
+
+/// Where Docker's installer says it is, from the newest of its logs written since `since`: an older one is the last
+/// install's, and its "Installation succeeded" would be said of this one.
+priv fn install_stage(since: std.time.Timestamp) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let newest: Option<(std.time.Timestamp, str)> = .None
+    for path in ic.prepare.watch.docker_install_logs(std.sys.Env.var("LOCALAPPDATA"), std.sys.Env.var("ProgramData")) {
+        let .Some(stat) = ic.files.stat(path) else { continue }
+        if stat.modified < since { continue }
+        if newest is .Some((best, _)) && stat.modified < best { continue }
+        newest = .Some((stat.modified, path.clone()))
+    }
+    let .Some((_, path)) = newest else { return .None }
+    let .Ok(bytes) = try std.sys.Fs.read(path) else { return .None }
+    ic.prepare.watch.docker_stage(std.text.from_utf8_lossy(bytes))
+}
+
+/// Has this run find Docker's own program folder; a later one finds it by itself.
+pub fn put_on_path(facts: ic.prepare.plan.Facts) -> ic.prepare.fix.Done
+    needs { ic.Device } fails { ic.prepare.fix.Trouble }
+{
+    let dir = ic.docker.program_folder(facts.docker_desktop_path) ?? fail .Failed {
+        why: "Docker Desktop is installed, but its docker program is not where it usually lives. Sign out of Windows and back in, then try again.",
+    }
+    ic.docker.Route.also_look_in(dir)
+    if !ic.docker.cli_present() {
+        fail .Failed {
+            why: "Docker's program folder ($dir) was found, but its docker program still would not run. Repairing Docker Desktop from Windows' Apps settings usually fixes this.",
+        }
+    }
+    .Now
+}
+
+/// Starts Docker Desktop from wherever it is, and from the Start menu when that is nowhere we can see: a shortcut whose
+/// target could not be read is still what a click there launches.
+const START: str = r#"$known = %PATH%
+%LOCATE_DOCKER_DESKTOP%
+if (($known -ne '') -and (Test-Path -LiteralPath $known)) { $dd = $known }
+if ($dd -ne '') { Start-Process -FilePath $dd; exit 0 }
+foreach ($lnk in @(
+  (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Docker Desktop.lnk'),
+  (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Docker Desktop.lnk'),
+  (Join-Path $env:PUBLIC 'Desktop\Docker Desktop.lnk'))) {
+  if (Test-Path $lnk) { Start-Process -FilePath $lnk; exit 0 }
+}
+exit 2
+"#
+
+/// [[START]]'s exit code when nothing on its list exists.
+const NOT_FOUND: i32 = 2
+
+/// [[START]] with the path the examination found, empty for none, and the shared discovery for when it found none or
+/// the app has moved since.
+fn start_script(known: str) -> str {
+    START.replace("%LOCATE_DOCKER_DESKTOP%", docker_host.desktop_app.LOCATE)
+        .replace("%PATH%", ic.prepare.shell.quoted(known))
+}
+
+/// Starts Docker Desktop, as this user: it is a desktop app, and started as administrator its engine would be another
+/// account's.
+pub fn start(facts: ic.prepare.plan.Facts) needs { ic.Device } fails { ic.prepare.fix.Trouble } {
+    keep_first_start_in_tray()
+    // Its first start registers a WSL distro, which would open WSL's welcome window.
+    ic.engine.wsl.skip_welcome()
+    let output = ic.prepare.shell.run(start_script(facts.docker_desktop_path), ic.prepare.fix.TO_ITS_END)
+    if output.ok() { return }
+    if output.code == NOT_FOUND {
+        fail .Failed {
+            why: "Docker Desktop seems to be installed, but not anywhere this setup can find. Open Docker Desktop yourself from the Start menu, wait until it says the engine is running, then choose Check again.",
+        }
+    }
+    fail .Failed {
+        why: "Docker Desktop would not start (${output.stderr.trim()}). Open it yourself from the Start menu, wait until it says the engine is running, then choose Check again.",
+    }
+}
+
+/// Docker Desktop's `settings-store.json` with the answers to its first start: the onboarding shown, and the dashboard
+/// kept closed at a start unless somebody chose. A first start otherwise opens a survey and an offer to sign in in
+/// front of everything, neither of which a sandbox needs, and the installer has no flag for it. `existing` is the
+/// file's text, `.None` for no file yet. `.None` when there is nothing to write: the onboarding has run, so its owner's
+/// settings stand, or the text is no JSON object, which is Docker's to read and not ours to rewrite.
+fn quiet_first_start(existing: Option<str>) -> Option<str> {
+    let text = (existing ?? "{}").clone()
+    if text.starts_with("\u{feff}") { text = text["\u{feff}".len()..].clone() }
+    let settings = ic.json.parse(text)?
+    if !(settings is .Object { .. }) || ic.json.flag(settings, "/DisplayedOnboarding") == .Some(true) { return .None }
+    let fields: Vec<(str, std.json.Value)> = [("DisplayedOnboarding", ic.json.bool(true))]
+    if !ic.json.has(settings, "/OpenUIOnStartupDisabled") { fields.push(("OpenUIOnStartupDisabled", ic.json.bool(true))) }
+    for (name, value) in ic.json.members(settings, "") {
+        if name != "DisplayedOnboarding" { fields.push((name.clone(), value.clone())) }
+    }
+    // Without a byte order mark: Docker takes a file with one for broken, replaces it and shows the first start anyway.
+    .Some(jsonx.pretty(ic.json.object(move fields)).trim_end())
+}
+
+/// [[quiet_first_start]] on this account's settings. A start that would have shown the onboarding still starts, so a
+/// failure is a note in the log.
+priv fn keep_first_start_in_tray() needs { ic.Device } {
+    let .Some(roaming) = std.sys.Env.var("APPDATA") else { return }
+    let dir = ic.files.join(roaming, "Docker")
+    let store = ic.files.join(dir, "settings-store.json")
+    let existing: Option<str> = match ic.files.read(store) {
+        .Text { text } => .Some(text),
+        // Docker Desktop 4.34 and older keep `settings.json`, and a newer one takes it over at its first start; a new
+        // file beside it would be read in its place, and lose everything the old one holds.
+        .Absent => if ic.files.exists(ic.files.join(dir, "settings.json")) { return } else { .None },
+        .Unreadable { .. } => return,
+    }
+    let .Some(text) = quiet_first_start(existing) else { return }
+    let written = try {
+        std.sys.Fs.make_dir_all(dir)?
+        ic.files.replace(store, text)?
+    }
+    match written {
+        .Ok(_) => ic.ui.Screen.note("Docker Desktop will start in the system tray, without its welcome screens."),
+        .Err(e) => ic.ui.Screen.note("Docker Desktop's first-start settings were not written (${bounded.words(e.kind)}); it may open its welcome screen."),
+    }
+}
+
+/// How long Docker Desktop has to bring its engine up. A first start makes the WSL distro, unpacks the engine and boots
+/// a VM: three minutes is normal on a laptop.
+const DAEMON_TIMEOUT: std.time.Duration = std.time.seconds(300)
+
+/// When the wait mentions what usually is the matter. Sooner it would cry wolf at every install; at the end it would
+/// tell somebody what to do after they gave up.
+const HINT_AFTER: std.time.Duration = std.time.seconds(75)
+
+/// Waits for the engine, saying so as it goes: the one place where patience is the fix.
+pub fn wait_for_engine() -> ic.prepare.fix.Done needs { ic.Device } fails { ic.prepare.fix.Trouble } {
+    let started = std.sys.Clock.now()
+    let deadline = started + DAEMON_TIMEOUT.ns.to_u64()
+    let said = started
+    let hinted = false
+    // allow(product-polling): Docker Desktop's engine tells nobody when it comes up; asked until a deadline.
+    while std.sys.Clock.now() < deadline {
+        let .Some(refusal) = ic.docker.daemon_refusal() else { return .Now }
+        // The engine is up and turned this account away. Waiting changes nothing, and neither would another start: what
+        // is left is the sign-in that hands out the group.
+        if ic.prepare.plan.engine_denied(refusal) { return .AfterSignOut }
+        let now = std.sys.Clock.now()
+        if !hinted && now - started >= HINT_AFTER.ns.to_u64() {
+            hinted = true
+            // Docker Desktop's first run asks for its licence, and sometimes for a sign-in, in a window of its own.
+            ic.prepare.rows.progress(
+                "Docker Desktop may be asking you something: open it from its whale icon in the system tray and look for a sign-in or update screen. A first start also just takes a couple of minutes",
+            )
+        }
+        if now - said >= std.time.seconds(20).ns.to_u64() {
+            said = now
+            let left = ic.util.seconds(std.time.nanos(deadline.saturating_sub(now)))
+            ic.prepare.rows.progress("still waiting for Docker's engine (${left}s before giving up)")
+        }
+        std.sys.Clock.sleep(std.time.seconds(3))
+    }
+    fail .Failed {
+        why: "Docker Desktop was started, but its engine has not come up after five minutes. Open it from its whale icon in the system tray: it may be waiting for you to accept its terms or skip a sign-in. Once it says the engine is running, choose Check again.",
+    }
+}
+
+/// Takes Docker Desktop off Windows containers with its own switcher, which its tray menu calls too.
+pub fn switch_to_linux_containers(facts: ic.prepare.plan.Facts) -> ic.prepare.fix.Done
+    needs { ic.Device } fails { ic.prepare.fix.Trouble }
+{
+    let apps: Vec<str> = if facts.docker_desktop_path.len() > 0 { [facts.docker_desktop_path.clone()] } else { [] }
+    apps.append_move(docker_host.desktop_app.default_installs_here())
+    let switcher: Option<str> = .None
+    for app in apps {
+        let .Some(folder) = docker_host.desktop_app.app_folder(app) else { continue }
+        let there = "$folder\\DockerCli.exe"
+        if switcher is .None && ic.files.exists(there) { switcher = .Some(there) }
+    }
+    let .Some(program) = switcher else {
+        fail .Failed {
+            why: "Docker Desktop's own switcher could not be found. Right-click Docker's icon in the system tray, choose \"Switch to Linux containers\", then choose Check again.",
+        }
+    }
+    let script = "$$ErrorActionPreference = 'Continue'\n& ${ic.prepare.shell.quoted(program)} -SwitchLinuxEngine\nexit $$LASTEXITCODE\n"
+    if !ic.prepare.shell.run(script, ic.prepare.fix.TO_ITS_END).ok() {
+        fail .Failed {
+            why: "Docker would not switch to Linux containers on its own. Right-click Docker's icon in the system tray, choose \"Switch to Linux containers\", then choose Check again.",
+        }
+    }
+    // The switch restarts the engine, so it goes away and comes back.
+    wait_for_engine()?
+}

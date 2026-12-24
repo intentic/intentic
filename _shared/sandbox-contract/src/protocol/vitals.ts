@@ -1,7 +1,7 @@
 // The sandbox's proof of life, which intentic-netd answers itself on the daemon's own address and never forwards to
 // Node: whether Node is up, how long its event loop takes to answer netd's ping, how often netd restarted it,
 // how long the container has run, and its pressure stall. The daemon's heartbeat on /events rides Node's event loop,
-// so a busy sandbox and a dead one look alike from there; this route tells them apart. The Rust crate `browser-wire`
+// so a busy sandbox and a dead one look alike from there; this route tells them apart. The Blood package `browser-wire`
 // is the definition (SandboxVitals), and wire-manifests.test.ts holds the path here to the manifest it writes.
 
 import { z } from "zod";
@@ -18,7 +18,7 @@ export const VITALS_PATH = "/system/vitals";
 // this file is then the only count of its restarts. browser-wire's VITALS_FILE.
 export const VITALS_FILE = "/run/intentic/vitals.json";
 
-// Every state, so a new one in the Rust enum fails this file's typecheck until it is read here too.
+// Every state, so a new one in netd's enum fails this file's typecheck until it is read here too.
 const NODE_LINKS = { starting: "starting", up: "up", restarting: "restarting" } as const satisfies { readonly [K in NodeLink]: K };
 
 const PressureSchema = z.object({ cpu: z.number(), memory: z.number(), io: z.number() });

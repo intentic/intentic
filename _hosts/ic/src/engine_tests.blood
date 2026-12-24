@@ -1,0 +1,32 @@
+namespace ic.engine
+
+test "an engine reads back from the word it is called by" {
+    for kind in [Kind.DockerDesktop, .Intentic, .Native] { assert Kind.parse(kind.id()) == .Some(kind) }
+    // How a command line writes it.
+    assert Kind.parse("docker-desktop") == .Some(.DockerDesktop)
+    assert Kind.parse("podman") is .None
+}
+
+test "another engines distro is only named by a plain word" {
+    for (asked, distro) in [
+        ("", ic_client.engine.DISTRO),
+        ("intentic-engine-ci", "intentic-engine-ci"),
+        (" test_1.0 ", "test_1.0"),
+        ("a b", ic_client.engine.DISTRO),
+        ("x;rm", ic_client.engine.DISTRO),
+    ] {
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("IC_ENGINE_DISTRO", asked)
+            assert install_distro() == distro
+        }
+    }
+}
+
+test "a container is told its engine and its own name on every run" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        let args = run_stamps("work")
+        assert args[..4].to_vec() == ["-e", "HOST_ENGINE=${stamp()}", "-e", "HOST_SANDBOX_SLUG=work"]
+        ic.docker.Route.adopt(.Intentic { env: ic.docker.EngineEnv { host: "tcp://127.0.0.1:2378", cert_path: "/c", bin: "/b" } })
+        assert stamp() == "intentic"
+    }
+}

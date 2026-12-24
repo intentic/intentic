@@ -1,0 +1,260 @@
+/// Putting a build's new layers into the running container.
+namespace ic.sandbox.live_apply
+
+/// Why putting a build in place stopped, by how much of the container it changed.
+@derive(Eq, Show)
+enum Failed {
+    /// Something a running container cannot take (a mount below a file, a missing tool): nothing was touched.
+    Refused { why: str },
+    /// Reading or unpacking a layer failed before the switch-over: nothing the sandbox uses was touched.
+    Untouched { why: str },
+    /// The switch-over stopped: `reached` is its last mark, `said` what the container printed.
+    Partway { reached: str, said: str },
+}
+
+/// What putting a build in place did.
+@derive(Eq, Show)
+struct Placed {
+    placed: u64 = 0
+    skipped: u64 = 0
+    skipped_examples: Vec<str> = []
+}
+
+/// Puts the layers of `new` (the image `target` names) from position `from` on into the running `container`, then writes
+/// `marker` where the daemon reads it: the mounts read, the layers read out of Docker, unpacked beside the sandbox, and
+/// switched in. Every check that needs no change comes first.
+fn put_in_place(
+    container: str,
+    target: str,
+    new: ic.sandbox.live_apply.decide.Image,
+    from: u64,
+    marker: str,
+    log: ic.logfile.Log,
+) -> Placed needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { Failed } {
+    let .Some(protected) = mounted_paths(container) else {
+        fail .Refused { why: "the sandbox's mounts could not be read" }
+    }
+    log.section("paths left alone (mounted)")
+    log.line(std.text.join(protected.paths, " "))
+    if lacking_tools(container) is .Some(why) { fail .Refused { why } }
+
+    let home = ic.logfile.intentic_home()
+    let spool = try {
+        std.sys.Fs.make_dir_all(home)?
+        ic.sandbox.live_apply.spool.Spool.make(home)?
+    } catch { e => fail .Untouched { why: bounded.words(e.kind) } }
+    let stage = "${ic.sandbox.live_apply.commit.STAGE_PREFIX}${ic.util.now_ms()}"
+    let staged = try staged_layers(container, target, new, from, spool.dir, stage, protected, log)
+    // The layers are inside the container now, or are not going there.
+    spool.close()
+    let (done, deletions) = match move staged { .Ok(both) => both, .Err(e) => fail e }
+
+    // ——— The switch-over: deletions, then each layer's files linked into place, then the daemon's marker. ———
+    let script = ic.sandbox.live_apply.commit.commit_script(stage, deletions, protected, marker)
+    log.section("switch-over script")
+    log.line(script)
+    ic.ui.Screen.note("putting the new files in place…")
+    let mark = ic.sandbox.live_apply.commit.MARK
+    let (said, complaint) = try { run_script(container, script, mark, log)? } catch {
+        e => {
+            unstage(container, stage)
+            fail .Untouched { why: e.said }
+        },
+    }
+    if complaint is .Some(why) {
+        let reached = ic.sandbox.live_apply.commit.last_mark(said, mark) ?? "before the first step"
+        fail .Partway { reached, said: why }
+    }
+    done
+}
+
+/// Reads the new layers out of docker and unpacks each beside the running sandbox: nothing it uses changes until every
+/// one is there. Answers what was placed and each layer's deletions.
+priv fn staged_layers(
+    container: str,
+    target: str,
+    new: ic.sandbox.live_apply.decide.Image,
+    from: u64,
+    dir: str,
+    stage: str,
+    protected: ic.sandbox.live_apply.whiteout.Protected,
+    log: ic.logfile.Log,
+) -> (Placed, Vec<Vec<ic.sandbox.live_apply.whiteout.Delete>>)
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { Failed }
+{
+    let count = new.layers.len().saturating_sub(from)
+    let blobs: Vec<str> = []
+    if count > 0 {
+        ic.ui.Screen.note("reading the $count new layer${if count == 1 { "" } else { "s" }} out of $target…")
+        blobs = try { ic.sandbox.live_apply.export.new_layers(target, new.layers, from, dir, log)? } catch {
+            e => fail .Untouched { why: e.said },
+        }
+    }
+    clear_stages(container, ic.sandbox.live_apply.commit.STAGE_PREFIX)
+    let done = Placed {}
+    let deletions: Vec<Vec<ic.sandbox.live_apply.whiteout.Delete>> = []
+    for i in 0..blobs.len() {
+        let staged = "$stage/${i + 1}"
+        ic.ui.Screen.note("unpacking layer ${i + 1} of ${blobs.len()} beside the running sandbox…")
+        let layer = "layer ${i + 1} of ${blobs.len()}"
+        let translated = try { stage_layer(container, blobs[i], staged, protected, log)? } catch {
+            e => {
+                unstage(container, stage)
+                fail match e {
+                    .Refused { why } => Failed.Refused { why: "$layer: $why" },
+                    .Broken { why } => Failed.Untouched { why: "$layer: $why" },
+                }
+            },
+        }
+        done.placed += translated.placed
+        done.skipped += translated.skipped
+        done.skipped_examples.append_cloned(translated.skipped_examples)
+        deletions.push(translated.deletes.clone())
+    }
+    (done, deletions)
+}
+
+/// How much of a layer is read at a time: small, since a decompressor's answer to one part is held until it is passed
+/// on.
+const PART: u64 = 16 * 1024
+
+/// Unpacks one layer blob into `staged` inside the container: decompressed there (gzip or zstd, by its first bytes), its
+/// whiteouts and mounted paths taken out here, the rest unpacked by GNU tar as root, owners and extended attributes
+/// kept.
+fn stage_layer(
+    container: str,
+    blob: str,
+    staged: str,
+    protected: ic.sandbox.live_apply.whiteout.Protected,
+    log: ic.logfile.Log,
+) -> ic.sandbox.live_apply.whiteout.Translated
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.sandbox.live_apply.whiteout.Unfit }
+{
+    if !ic.docker.ok(exec_args(container, false, ["mkdir", "-p", "$staged"])) {
+        fail .Broken { why: "could not make $staged inside the sandbox" }
+    }
+    let file = try { std.sys.Fs.open(blob, .Read)? } catch { e => fail .Broken { why: bounded.words(e.kind) } }
+    defer std.sys.Fs.close_quiet(move file)
+    // Too short to be packed is as good as not packed.
+    let first = (try std.sys.Fs.read_exact_at(file, 0, 4)).ok() ?? []
+    let tool = ic.sandbox.live_apply.export.compression(first)
+
+    let tar = try { unpacking(container, staged)? } catch { e => fail .Broken { why: e.said } }
+    defer bounded.Programs.finish(move tar)
+    let filter = ic.sandbox.live_apply.whiteout.Filter { protected: protected.clone() }
+    let problems: Vec<str> = []
+    // The layer's own fault, which stops the feeding at once and is what the caller hears first.
+    let unfit: Option<ic.sandbox.live_apply.whiteout.Unfit> = .None
+    if tool is .Some(name) {
+        let cmd = ic.docker.command(exec_args(container, true, ["$name", "-dc"]))
+        let child = try { started(cmd, .Reader, "docker exec")? } catch { e => fail .Broken { why: e.said } }
+        defer bounded.Programs.finish(move child)
+        unfit = undone(file, mut child, mut filter, mut tar, name, mut problems)
+    } else {
+        unfit = (try passed(file, mut filter, mut tar)).err()
+    }
+    let tar_end = end_of(mut tar, [])
+    if tar_end.said.trim().len() > 0 { log.line(tar_end.said) }
+    if unfit is .Some(e) {
+        fail match e {
+            .Refused { why } => ic.sandbox.live_apply.whiteout.Unfit.Refused { why: why.clone() },
+            .Broken { why } => {
+                let all: Vec<str> = [why.clone()]
+                all.append_cloned(problems)
+                ic.sandbox.live_apply.whiteout.Unfit.Broken { why: std.text.join(all, "; ") }
+            },
+        }
+    }
+    if !tar_end.ok { problems.push("tar inside the sandbox failed: ${tar_end.said.trim()}") }
+    if problems.len() > 0 { fail .Broken { why: std.text.join(problems, "; ") } }
+    filter.done.clone()
+}
+
+/// Passes a plain layer through the filter into tar.
+priv fn passed(file: std.os.Fd, mut filter: ic.sandbox.live_apply.whiteout.Filter, mut tar: bounded.Running)
+    needs { ic.docker.Cli, std.sys.Fs } fails { ic.sandbox.live_apply.whiteout.Unfit }
+{
+    let at = 0u64
+    while true {
+        let part = read_part(file, at)?
+        if part.is_empty() { break }
+        at += part.len()
+        // One that stopped reading says why itself, when it is waited out.
+        if !pass_on(mut filter, part, mut tar)? { return }
+    }
+    let last: Vec<u8> = []
+    filter.finish(mut last)?
+    let _ = bounded.Programs.write(mut tar, last)
+}
+
+/// Hands a layer to the decompressor `name` running as `child` and passes what comes back through the filter into tar.
+/// Answers what was wrong with the layer; what went wrong with the decompressor is put on `problems`.
+priv fn undone(
+    file: std.os.Fd,
+    mut child: bounded.Running,
+    mut filter: ic.sandbox.live_apply.whiteout.Filter,
+    mut tar: bounded.Running,
+    name: str,
+    mut problems: Vec<str>,
+) -> Option<ic.sandbox.live_apply.whiteout.Unfit> needs { ic.docker.Cli, std.sys.Fs } {
+    let unfit: Option<ic.sandbox.live_apply.whiteout.Unfit> = .None
+    let said: Vec<u8> = []
+    let at = 0u64
+    let feeding = true
+    let tar_reads = true
+    let code: Option<i32> = .None
+    while true {
+        if feeding {
+            match (try read_part(file, at)) {
+                .Ok(part) => {
+                    at += part.len()
+                    if part.is_empty() || !bounded.Programs.write(mut child, part) {
+                        bounded.Programs.close_input(mut child)
+                        feeding = false
+                    }
+                },
+                .Err(e) => { unfit = .Some(e); break },
+            }
+        }
+        let wait = if feeding { std.time.nanos(0) } else { TO_ITS_END }
+        match bounded.Programs.next(mut child, wait) {
+            .Out { bytes } => if tar_reads {
+                match (try pass_on(mut filter, bytes, mut tar)) {
+                    .Ok(still) => tar_reads = still,
+                    .Err(e) => { unfit = .Some(e); break },
+                }
+            },
+            .Err { bytes } => keep(mut said, bytes),
+            .Quiet => (),
+            .Exited { code: ended } => {
+                code = ended
+                if code != .Some(0) {
+                    problems.push("$name -dc inside the sandbox failed: ${std.text.from_utf8_lossy(said).trim()}")
+                }
+                break
+            },
+        }
+    }
+    if unfit is .Some(_) { let _ = end_of(mut child, []); return unfit }
+    // Whether or not the decompressor got to its end: a layer cut short is told by what it left unfinished.
+    if !tar_reads { return .None }
+    let last: Vec<u8> = []
+    if (try filter.finish(mut last)) is .Err(e) { return .Some(e) }
+    let _ = bounded.Programs.write(mut tar, last)
+    .None
+}
+
+/// Puts part of a layer through the filter and writes what is left of it to tar. False once tar has stopped reading.
+priv fn pass_on(mut filter: ic.sandbox.live_apply.whiteout.Filter, part: [u8], mut tar: bounded.Running) -> bool
+    needs { ic.docker.Cli } fails { ic.sandbox.live_apply.whiteout.Unfit }
+{
+    let out: Vec<u8> = []
+    filter.feed(part, mut out)?
+    out.is_empty() || bounded.Programs.write(mut tar, out)
+}
+
+priv fn read_part(file: std.os.Fd, at: u64) -> Vec<u8> needs { std.sys.Fs } fails { ic.sandbox.live_apply.whiteout.Unfit } {
+    let part = std.bytes.Bytes.new()
+    try { std.sys.Fs.read_at(file, at, PART, mut part)? } catch { e => fail .Broken { why: bounded.words(e.kind) } }
+    part.into_vec()
+}

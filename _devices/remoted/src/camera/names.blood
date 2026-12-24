@@ -1,0 +1,121 @@
+/// Windows' words for a camera turned into the contract's: its controls (`IAMVideoProcAmp` and `IAMCameraControl`
+/// properties, by their KS numbers), its native subtypes (by the FOURCC that is a Media Foundation video subtype GUID's
+/// first field), whether it is an infrared camera, the device path its id hashes, and what the camera privacy setting says.
+namespace remoted.camera
+
+/// Which of the media source's two control interfaces a control is on.
+@derive(Copy, Eq, Show)
+pub enum Interface { ProcAmp, CameraControl }
+
+/// One control a Windows camera may have: its interface and property, and the contract's id, label and unit.
+@derive(Eq, Show)
+pub struct WindowsControl {
+    pub interface: Interface
+    pub property: i32
+    pub id: str
+    pub label: str
+    pub unit: Option<str>
+}
+
+/// Every control a Windows camera may answer, in the order listed: `VideoProcAmp_*` (0 to 9, and KS's power-line frequency
+/// at 13, which the interface passes on), then `CameraControl_*` (0 to 6), with the units the SDK documents.
+pub fn windows_controls() -> Vec<WindowsControl> {
+    let all: Vec<WindowsControl> = []
+    for (interface, property, id, label, unit) in [
+        (Interface.ProcAmp, 0i32, "brightness", "Brightness", ""),
+        (.ProcAmp, 1, "contrast", "Contrast", ""),
+        (.ProcAmp, 2, "hue", "Hue", "degrees"),
+        (.ProcAmp, 3, "saturation", "Saturation", ""),
+        (.ProcAmp, 4, "sharpness", "Sharpness", ""),
+        (.ProcAmp, 5, "gamma", "Gamma", ""),
+        (.ProcAmp, 6, "color-enable", "Color enable", ""),
+        (.ProcAmp, 7, "white-balance", "White balance", "K"),
+        (.ProcAmp, 8, "backlight-compensation", "Backlight compensation", ""),
+        (.ProcAmp, 9, "gain", "Gain", ""),
+        (.ProcAmp, 13, POWER_LINE, "Power line frequency", ""),
+        (.CameraControl, 0, "pan", "Pan", "degrees"),
+        (.CameraControl, 1, "tilt", "Tilt", "degrees"),
+        (.CameraControl, 2, "roll", "Roll", "degrees"),
+        (.CameraControl, 3, "zoom", "Zoom", "mm"),
+        (.CameraControl, 4, "exposure", "Exposure", "log2 s"),
+        (.CameraControl, 5, "iris", "Iris", "f-stop × 10"),
+        (.CameraControl, 6, "focus", "Focus", "mm"),
+    ] {
+        all.push(WindowsControl { interface, property, id: id.clone(), label: label.clone(), unit: if unit.is_empty() { .None } else { .Some(unit.clone()) } })
+    }
+    all
+}
+
+priv const POWER_LINE: str = "power-line-frequency"
+
+/// How a Windows control is set: power-line frequency from a menu, a 0-to-1 switch as a boolean, the rest a range.
+pub fn windows_control_type(id: str, min: i64, max: i64) -> ControlType {
+    if id == POWER_LINE { .Menu } else if min == 0 && max == 1 { .Boolean } else { .Range }
+}
+
+/// The power-line menu's choices within the camera's range: 0 disabled, 1 50 Hz, 2 60 Hz, 3 auto.
+pub fn power_line_options(min: i64, max: i64) -> Vec<Choice> {
+    let all: Vec<Choice> = []
+    for (value, label) in [(0i64, "Disabled"), (1, "50 Hz"), (2, "60 Hz"), (3, "Auto")] {
+        if value >= min && value <= max { all.push(Choice { value, label: label.clone() }) }
+    }
+    all
+}
+
+/// A native subtype remoted takes, by its FOURCC, best first within each encoding (the camera's JPEG; YUY2's one plane over
+/// NV12's two; an infrared camera's grey), with its place in that order.
+@derive(Copy, Eq, Show)
+pub struct Subtype { pub encoding: Encoding, pub layout: Layout, pub place: u8 }
+
+pub fn subtype(fourcc: u32) -> Option<Subtype> {
+    match fourcc {
+        // MJPG, YUY2, NV12.
+        0x4750_4a4d => .Some(Subtype { encoding: .Mjpeg, layout: .Jpeg, place: 0 }),
+        0x3259_5559 => .Some(Subtype { encoding: .Raw, layout: .Yuy2, place: 0 }),
+        0x3231_564e => .Some(Subtype { encoding: .Raw, layout: .Nv12, place: 1 }),
+        // D3DFMT_L8, MFVideoFormat_L8's first field.
+        0x32 => .Some(Subtype { encoding: .Raw, layout: .Gray, place: 2 }),
+        _ => .None,
+    }
+}
+
+/// An infrared camera, from where Windows lists it: Windows Hello's are sensor cameras (`KSCATEGORY_SENSOR_CAMERA`), named
+/// for it ("ASUS IR camera", "Integrated IR Camera", a depth one).
+pub fn windows_kind(name: str, is_sensor: bool) -> Kind {
+    let is_infrared: bool = false
+    let is_colour: bool = false
+    let word: str = ""
+    for c in std.text.chars("${lowered(name)} ") {
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+            word.push_char(c)
+            continue
+        }
+        if word == "ir" || word == "infrared" || word == "depth" { is_infrared = true }
+        if word == "rgb" || word == "color" || word == "colour" { is_colour = true }
+        word = ""
+    }
+    if is_infrared || (is_sensor && !is_colour) { .Infrared } else { .Color }
+}
+
+/// The device a symbolic link is an interface of: the link without its interface class (`#{guid}\global`), so a camera
+/// Windows lists under two categories (a video camera and a sensor camera) is one camera with one id.
+pub fn windows_device_path(link: str) -> str {
+    let lower: str = lowered(link)
+    let at: u64 = lower.len()
+    while at >= 2 {
+        at -= 1
+        if lower.byte(at - 1) == '#' && lower.byte(at) == '{' { return lower[..at - 1].clone() }
+    }
+    lower
+}
+
+/// What Windows' camera privacy settings (CapabilityAccessManager's ConsentStore `webcam` values) leave remoted, as a reason
+/// it may not open a camera; None where every one allows it (or says nothing).
+pub fn consent_reason(device: Option<str>, user: Option<str>, desktop_apps: Option<str>) -> Option<str> {
+    if is_denied(device) { return .Some("camera access is off for this computer (Settings > Privacy & security > Camera > Camera access)") }
+    if is_denied(user) { return .Some("camera access is off for this user (Settings > Privacy & security > Camera > Camera access)") }
+    if is_denied(desktop_apps) { return .Some("\"Let desktop apps access your camera\" is off (Settings > Privacy & security > Camera)") }
+    .None
+}
+
+priv fn is_denied(value: Option<str>) -> bool { std.text.eq_ignore_ascii_case(value ?? "", "deny") }

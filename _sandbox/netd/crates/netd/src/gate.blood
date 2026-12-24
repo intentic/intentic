@@ -1,0 +1,171 @@
+/// Whether the daemon now starting is past its boot, asked on Node's own socket: a request its boot gate holds is answered the moment
+/// the daemon became ready, and `/health` then says so. Nothing is asked on a clock: a socket nobody listens on yet is tried again when
+/// Node says hello, which it does once it listens. `netd.fallback` is who wants to know.
+namespace netd.gate
+
+/// A request the daemon's boot gate holds (app.ts): no route serves this path, so nothing marks it as one that may be answered before the
+/// boot, and it waits at the gate until the boot converges, then is answered (refused or not found, whichever).
+priv const GATED: str = "GET /system/netd/boot-gate HTTP/1.0\r\nHost: localhost\r\n\r\n"
+priv const HEALTH: str = "GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n"
+
+priv const ASK_TIMEOUT: u64 = 5 * netd.span.SECOND
+
+/// How long a start whose gate answered while `/health` did not yet say ready waits before it is asked again: only a daemon whose gate
+/// holds nothing.
+priv const ASK_AGAIN: u64 = 5 * netd.span.SECOND
+
+/// How long a ready daemon keeps running before its build is kept.
+priv const GRACE: u64 = 60 * netd.span.SECOND
+
+/// More than a health report is.
+priv const ANSWER_MOST: u64 = 1024 * 1024
+priv const DEPTH_MOST: u64 = 64
+
+@derive(Copy, Eq, Show)
+priv enum At {
+    /// No daemon is watched.
+    Off
+    /// The gate holds the request, for as long as the boot takes.
+    Gated { stream: reactor.Stream, taken: bool }
+    /// Nobody listens. A hello says that somebody does.
+    Unheard
+    Health { stream: reactor.Stream, until: u64 }
+    Pause { until: u64 }
+    /// It is ready, and its build is kept if it still runs then.
+    Grace { until: u64 }
+    /// Nothing is left to wait for.
+    Through
+}
+
+pub struct Gate {
+    priv socket: str
+    priv at: At = .Off
+    priv answer: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// A hello came while the gate was being asked.
+    priv greeted: bool = false
+}
+
+pub fn Gate.new(socket: str) -> Gate { Gate { socket: socket.clone() } }
+
+/// A daemon was started, and is watched from here on.
+pub fn Gate.begin(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System } {
+    g.end(mut l)
+    g.ask(mut l)
+}
+
+/// The daemon is gone. Answers whether it had been ready.
+pub fn Gate.end(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) -> bool {
+    let was_ready: bool = g.at is .Grace { .. } | .Through
+    g.let_go(mut l)
+    g.at = .Off
+    was_ready
+}
+
+/// Node said hello.
+pub fn Gate.said_hello(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System } {
+    g.greeted = true
+    if g.at is .Unheard { g.ask(mut l) }
+}
+
+priv fn Gate.let_go(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) {
+    match g.at {
+        .Gated { stream, .. } | .Health { stream, .. } => l.reset(stream),
+        _ => (),
+    }
+    g.answer.clear()
+}
+
+priv fn Gate.ask(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System } {
+    g.greeted = false
+    g.at = .Gated { stream: g.send(mut l, .Gate, GATED), taken: false }
+}
+
+priv fn Gate.send(g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, who: netd.who.Who, request: str) -> reactor.Stream needs { reactor.System } {
+    let stream: reactor.Stream = l.connect(.Local { path: g.socket.clone() }, who, ASK_TIMEOUT)
+    // Sent once the connection stands.
+    let _ = l.write(stream, request)
+    stream
+}
+
+priv fn Gate.is_on(g: Gate, stream: reactor.Stream) -> bool {
+    match g.at {
+        .Gated { stream: one, .. } | .Health { stream: one, .. } => one == stream,
+        _ => false,
+    }
+}
+
+/// Somebody took the request.
+pub fn Gate.opened(mut g: Gate, stream: reactor.Stream) {
+    if g.at is .Gated { stream: one, .. } && one == stream { g.at = .Gated { stream, taken: true } }
+}
+
+/// More of an answer came, or its end.
+pub fn Gate.readable(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream) needs { reactor.System } {
+    // Of one that never stood there is nothing to read: `closed` follows.
+    if !g.is_on(stream) || g.at is .Gated { taken: false, .. } { return }
+    let _ = l.read(stream, mut g.answer, ANSWER_MOST - g.answer.len())
+    if l.is_ended(stream) || g.answer.len() >= ANSWER_MOST { g.answered(mut l) }
+}
+
+/// The connection is gone.
+pub fn Gate.closed(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream) needs { reactor.System } {
+    if !g.is_on(stream) { return }
+    if g.at is .Gated { taken: false, .. } {
+        g.at = .Unheard
+        if g.greeted { g.ask(mut l) }
+        return
+    }
+    g.answered(mut l)
+}
+
+priv fn Gate.answered(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System } {
+    let was_health: bool = g.at is .Health { .. }
+    let is_ready: bool = was_health && health_ready(g.answer)
+    g.let_go(mut l)
+    g.at = if is_ready {
+        .Grace { until: l.now().saturating_add(GRACE) }
+    } else if was_health {
+        .Pause { until: l.now().saturating_add(ASK_AGAIN) }
+    } else {
+        // The gate let the request through: the daemon answered it, or ended it.
+        .Health { stream: g.send(mut l, .Health, HEALTH), until: l.now().saturating_add(ASK_TIMEOUT) }
+    }
+}
+
+pub fn Gate.due(g: Gate) -> Option<u64> {
+    match g.at {
+        .Health { until, .. } | .Pause { until } | .Grace { until } => .Some(until),
+        _ => .None,
+    }
+}
+
+/// Does what is due. True once for a daemon that has been ready for long enough.
+pub fn Gate.turn(mut g: Gate, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) -> bool needs { reactor.System } {
+    if !(g.due() is .Some(at)) || l.now() < at { return false }
+    match g.at {
+        .Health { .. } => {
+            g.let_go(mut l)
+            g.at = .Pause { until: l.now().saturating_add(ASK_AGAIN) }
+        },
+        .Pause { .. } => g.ask(mut l),
+        .Grace { .. } => {
+            g.at = .Through
+            return true
+        },
+        _ => (),
+    }
+    false
+}
+
+/// Whether a `/health` answer says ready. A daemon too old to report a boot is ready once it answers.
+priv fn health_ready(answer: [u8]) -> bool {
+    let split: u64 = std.bytes.find(answer, 0, answer.len(), "\r\n\r\n")
+    if split == answer.len() || !answer.starts_with("HTTP/1.1 200") && !answer.starts_with("HTTP/1.0 200") { return false }
+    let .Some(body) = (try std.json.decode_value_bytes(answer[split + 4..], DEPTH_MOST)).ok() else { return false }
+    let boot: Option<std.json.Value> = (try body.get("boot")).ok()
+    let ready: Option<std.json.Value> = if boot is .Some(said) { (try said.get("ready")).ok() } else { .None }
+    match ready {
+        .Some(said) => said is .Bool(true),
+        .None => (try body.get("ok")).ok() is .Some(.Bool(true)),
+    }
+}

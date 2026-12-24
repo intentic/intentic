@@ -1,0 +1,82 @@
+/// JSON that has no type of its own: what docker, netd and the platform answer, read by the path of the one field a
+/// flow wants, and the few objects ic writes field by field ([[object]] of the values made here). A document ic owns
+/// has a struct with `@derive(jsonx.Json)` instead.
+///
+/// A path is a JSON pointer, `/State/Health/Status` or `/0/Mounts/2/Source`; a `/` inside a key is written `~1`.
+namespace ic.json
+
+/// The value of a text. `.None` when it is no JSON.
+pub fn parse(text: str) -> Option<std.json.Value> { (try jsonx.decode<std.json.Value>(text)).ok() }
+
+/// What is at `path`. `.None` when nothing is.
+pub fn find(v: view std.json.Value, path: str) -> Option<view std.json.Value> from { v } {
+    let at: view std.json.Value = v
+    let from = 1
+    while from <= path.len() {
+        let end = path.find_from("/", from) ?? path.len()
+        let key = path[from..end].clone()
+        if key.contains("~") { key = key.replace("~1", "/").replace("~0", "~") }
+        at = if at.is_array() { at.at_view(key.parse_u64() ?? std.u64.MAX)? } else { at.get_view(key)? }
+        from = end + 1
+    }
+    .Some(at)
+}
+
+pub fn has(v: std.json.Value, path: str) -> bool { find(v, path) is .Some(_) }
+
+/// The string at `path`. `.None` when something else is there, as when nothing is.
+pub fn text(v: std.json.Value, path: str) -> Option<str> { find(v, path)?.as_str() }
+
+pub fn flag(v: std.json.Value, path: str) -> Option<bool> { find(v, path)?.as_bool() }
+
+/// The whole number at `path`, when it is one and not negative.
+pub fn count(v: std.json.Value, path: str) -> Option<u64> { find(v, path)?.as_u64() }
+
+/// The whole number at `path`, of either sign.
+pub fn integer(v: std.json.Value, path: str) -> Option<i64> { find(v, path)?.as_i64() }
+
+/// The number at `path`.
+pub fn number(v: std.json.Value, path: str) -> Option<f64> { find(v, path)?.as_f64() }
+
+/// The members of the list at `path`: none when there is no list.
+pub fn list(v: std.json.Value, path: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if find(v, path) is .Some(.List { items: all }) { for i in 0..all.len() { out.push(all.get(i).clone()) } }
+    out
+}
+
+/// The members of the object at `path`, in the order of the alphabet: none when there is no object.
+pub fn members(v: std.json.Value, path: str) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    if find(v, path) is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() { out.push((keys.get(i).clone(), values.get(i).clone())) }
+    }
+    out
+}
+
+pub fn str(text: str) -> std.json.Value { .Str { value: text.clone() } }
+
+pub fn num(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+
+pub fn bool(yes: bool) -> std.json.Value { .Bool { value: yes } }
+
+pub fn strings(all: [str]) -> std.json.Value {
+    let out: Vec<std.json.Value> = [str(s) for s in all]
+    items(out)
+}
+
+pub fn items(all: [std.json.Value]) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    for one in all { out.push(one.clone()) }
+    .List { items: move out }
+}
+
+/// An object of these fields. Its keys stand in the order of the alphabet, as those of a parsed one do, so two objects
+/// that say the same are equal.
+pub fn object(move fields: Vec<(str, std.json.Value)>) -> std.json.Value {
+    fields.sort_by({ a, b => a.0.cmp(b.0) })
+    jsonx.object(fields)
+}
+
+/// `text`, or `null` for none.
+pub fn maybe(text: Option<str>) -> std.json.Value { match text { .Some(t) => str(t), .None => .Null } }

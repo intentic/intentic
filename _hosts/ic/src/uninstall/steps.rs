@@ -2,7 +2,8 @@
 stopping the run: a step that could not finish leaves its thing behind with the command that finishes it, and the steps
 after it still run, because an uninstall that stops halfway leaves more behind than one that carries on and names what
 is left. Only what is Intentic's is touched: Docker objects by our own name families (never the `intentic-app-*`
-deployments a server runs for its owner), files under ic's own home, the app's own folders. */
+deployments a server runs for its owner), files under ic's own home, the app's own folders. Of the person's own data
+only what they were told of goes: a sandbox that turns up after the question stays, with what it needs to run. */
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -10,13 +11,28 @@ use std::time::Duration;
 
 use super::host;
 use super::inventory::{self, Inventory};
-use super::plan::Choice;
+use super::plan::{self, Choice, Facts, Step};
 use super::record;
 use crate::docker;
 use crate::engine::leave as engine;
 use crate::sandbox::remove::{as_invoking_user, as_invoking_user_with, machine_agent, machine_dir};
-use crate::sandbox::trash;
 use crate::ui;
+use crate::util::plural;
+
+/// One uninstall: what it is to do, and what its steps have left so far.
+pub struct Run<'a> {
+    pub inventory: &'a Inventory,
+    pub choice: Choice,
+    pub without_app: bool,
+    /// The record's line saying what started this, which every machine agent uninstall is given.
+    pub by: &'a str,
+    /// The steps that left something.
+    pub failed: Vec<Step>,
+    /// The sandboxes that stay after all, in the Docker this run's commands reach.
+    pub kept: Vec<String>,
+    /// A sandbox stayed, so what belongs to it in ic's home does too.
+    pub spared: bool,
+}
 
 /// How one step ended.
 pub enum End {
@@ -108,40 +124,44 @@ fn last_line(text: &str) -> Option<&str> {
 /// Every sandbox and runner deleted, each through the same removal `ic sandbox remove --now` makes (the platform hears
 /// it leave, its sync pairings are retired), then what no sandbox names any more: orphan volumes and networks, the
 /// shared logins volume, and our images.
-pub fn sandboxes(inventory: &Inventory) -> End {
-    if !inventory.facts.docker && !wake_engine(inventory) {
-        // The engine about to be removed takes every sandbox in it along; anywhere else the data is out of reach.
-        if inventory.facts.engine && !inventory.facts.engine_holds_others {
-            return End::Done(Some(
-                "Docker did not answer; the sandboxes go with the intentic engine.".to_string(),
-            ));
-        }
-        if inventory.facts.sandboxes == 0 {
-            return End::Skipped(
-                "Docker is not running here, so there is nothing of Intentic's in it to delete."
-                    .to_string(),
-            );
-        }
-        return left(
-            "Docker did not answer, so the sandboxes on this device could not be deleted.",
-            "start Docker, then run ic uninstall again",
-        );
-    }
-    let mut slugs = crate::sandbox::list_slugs();
-    slugs.extend(trash::list().into_iter().map(|entry| entry.slug));
-    let slugs = crate::sandbox::each_once(slugs);
+pub fn sandboxes(run: &mut Run) -> End {
+    let facts = &run.inventory.facts;
+    let answers = facts.docker || wake_engine(run.inventory);
+    let Some(there) = answers.then(inventory::in_docker).flatten() else {
+        let end = out_of_reach(facts);
+        // The records say which sandboxes there are for as long as there is a Docker here that may answer again.
+        run.spared = matches!(end, End::Left { .. }) && docker::cli_present();
+        return end;
+    };
     let mut failed = Vec::new();
-    for slug in &slugs {
-        match crate::sandbox::remove::delete_within_a_step(slug) {
-            Ok(()) => ui::note(&format!("Deleted {slug}.")),
-            Err(why) => failed.push(why),
+    let mut strangers = Vec::new();
+    for slug in there {
+        if !run.inventory.rows.iter().any(|row| row.slug == slug) {
+            strangers.push(slug);
+            continue;
+        }
+        match crate::sandbox::remove::delete_within_a_step(&slug) {
+            Ok(()) => {
+                ui::note(&format!("Deleted {slug}."));
+                forget(&slug);
+            }
+            Err(why) => {
+                failed.push(why);
+                run.kept.push(slug);
+            }
         }
     }
+    run.kept.extend(strangers.iter().cloned());
     crate::sandbox::remove::sweep_orphans(true);
-    let auth_gone = crate::sandbox::remove::delete_agent_auth_within_a_step();
-    let swept = sweep_ours(&|args| docker::try_capture(args), &|args| {
-        docker::quiet(args)
-    });
+    let auth_gone =
+        !run.kept.is_empty() || crate::sandbox::remove::delete_agent_auth_within_a_step();
+    let mut stays = Vec::new();
+    let swept = sweep_ours(
+        &run.kept,
+        &|args| docker::try_capture(args),
+        &|args| docker::ok(args),
+        &mut stays,
+    );
     #[cfg(windows)]
     let swept = swept + sweep_docker_desktop();
     if swept > 0 {
@@ -155,10 +175,26 @@ pub fn sandboxes(inventory: &Inventory) -> End {
             }
         ));
     }
+    run.spared = !run.kept.is_empty();
     if !failed.is_empty() {
         return left(
             format!("{}.", failed.join("; ")),
             "ic uninstall, once Docker answers",
+        );
+    }
+    if !strangers.is_empty() {
+        let one = strangers.len() == 1;
+        return left(
+            format!(
+                "{} that this uninstall did not name {} kept: {}.",
+                plural(strangers.len(), "sandbox"),
+                if one { "was" } else { "were" },
+                plan::and_list(&strangers)
+            ),
+            format!(
+                "ic uninstall, which names {} before anything is deleted",
+                if one { "it" } else { "them" }
+            ),
         );
     }
     if !auth_gone {
@@ -167,7 +203,49 @@ pub fn sandboxes(inventory: &Inventory) -> End {
             format!("docker volume rm {}", crate::sandbox::remove::auth_volume()),
         );
     }
+    if !stays.is_empty() {
+        let one = stays.len() == 1 && !stays[0].contains(' ');
+        return left(
+            format!("Docker did not delete {}.", plan::and_list(&stays)),
+            format!(
+                "ic uninstall, once nothing uses {}",
+                if one { "it" } else { "them" }
+            ),
+        );
+    }
     End::Done(None)
+}
+
+/// The records of a sandbox that is deleted, at once: an uninstall that is ended here is done again where Docker may be
+/// gone too, and would count the sandbox among those it cannot reach.
+fn forget(slug: &str) {
+    let home = intentic_root();
+    let mine = format!("sandbox-{slug}.");
+    for name in names_in(&home) {
+        if name.starts_with(&mine) && known_name(&name) {
+            let _ = std::fs::remove_file(home.join(name));
+        }
+    }
+}
+
+/// Docker does not answer. The engine about to be removed takes every sandbox in it along; anywhere else the data is
+/// out of reach.
+fn out_of_reach(facts: &Facts) -> End {
+    if facts.engine && !facts.engine_holds_others {
+        return End::Done(Some(
+            "Docker did not answer; the sandboxes go with the intentic engine.".to_string(),
+        ));
+    }
+    if facts.sandboxes == 0 {
+        return End::Skipped(
+            "Docker is not running here, so there is nothing of Intentic's in it to delete."
+                .to_string(),
+        );
+    }
+    left(
+        "Docker did not answer, so the sandboxes on this device could not be deleted.",
+        "start Docker, then run ic uninstall again",
+    )
 }
 
 /// A PC whose sandboxes run on our engine while it is down: started, so each sandbox's platform record hears it leave
@@ -179,6 +257,9 @@ fn wake_engine(inventory: &Inventory) -> bool {
     ui::note("Starting the intentic engine, so each sandbox can be deleted properly.");
     crate::engine::start().is_ok() && docker::daemon_reachable()
 }
+
+/// The volume of the logins that this device's sandboxes share.
+const LOGINS: &str = "intentic-dev-agent-auth";
 
 /// The kinds of Docker object the sweep lists, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,7 +294,7 @@ pub fn ours(kind: Kind, name: &str) -> bool {
             crate::sandbox::nix_store::PREFIX,
             "intentic-trashed-",
             "intentic-move-",
-            "intentic-dev-agent-auth",
+            LOGINS,
         ]
         .iter()
         .any(|prefix| name.starts_with(prefix)),
@@ -229,29 +310,52 @@ pub fn ours(kind: Kind, name: &str) -> bool {
     }
 }
 
-/// Delete every object of ours on one Docker, containers first (they hold the rest). `list` and `remove` are the
-/// docker calls, so a test drives it without one. Answers how many went.
-pub fn sweep_ours(list: &dyn Fn(&[&str]) -> Option<String>, remove: &dyn Fn(&[&str])) -> usize {
+/// Whether `name` belongs to the sandbox `slug`: the slug stands in it whole, as it does in every name made of one. Pure.
+fn names(name: &str, slug: &str) -> bool {
+    let bare = |byte: Option<&u8>| byte.is_none_or(|byte| !byte.is_ascii_alphanumeric());
+    let bytes = name.as_bytes();
+    !slug.is_empty()
+        && (0..name.len()).any(|at| {
+            bytes[at..].starts_with(slug.as_bytes())
+                && bare(at.checked_sub(1).and_then(|before| bytes.get(before)))
+                && bare(bytes.get(at + slug.len()))
+        })
+}
+
+/// Deletes every object of ours on one Docker but those of the sandboxes in `kept`, containers first (they hold the
+/// rest). While a sandbox is kept, what several share is too: the images, and the logins. `list` and `remove` are the
+/// docker calls, so a test drives it without one. Answers how many went; the names of those that docker would not delete
+/// go into `stays`, and so does a kind it would not list.
+pub fn sweep_ours(
+    kept: &[String],
+    list: &dyn Fn(&[&str]) -> Option<String>,
+    remove: &dyn Fn(&[&str]) -> bool,
+    stays: &mut Vec<String>,
+) -> usize {
     let mut swept = 0;
-    let passes: [(Kind, &[&str], &[&str]); 4] = [
+    let passes: [(Kind, &str, &[&str], &[&str]); 4] = [
         (
             Kind::Container,
+            "containers",
             &["ps", "-a", "--format", "{{.Names}}"],
             &["rm", "-f"],
         ),
         (
             Kind::Volume,
+            "volumes",
             &["volume", "ls", "--format", "{{.Name}}"],
             &["volume", "rm", "-f"],
         ),
         (
             Kind::Network,
+            "networks",
             &["network", "ls", "--format", "{{.Name}}"],
             &["network", "rm"],
         ),
         // By id: an image a rebuild untagged is listed `<repository>:<none>`, which is no name docker takes back.
         (
             Kind::Image,
+            "images",
             &[
                 "image",
                 "ls",
@@ -261,32 +365,61 @@ pub fn sweep_ours(list: &dyn Fn(&[&str]) -> Option<String>, remove: &dyn Fn(&[&s
             &["image", "rm", "-f"],
         ),
     ];
-    for (kind, listing, removal) in passes {
-        let Some(names) = list(listing) else {
+    for (kind, kinds, listing, removal) in passes {
+        if kind == Kind::Image && !kept.is_empty() {
+            continue;
+        }
+        let Some(printed) = list(listing) else {
+            stays.push(format!("{kinds} it would not list"));
             continue;
         };
-        let mut seen = HashSet::new();
-        let mut handles = Vec::new();
-        for line in names.lines().map(str::trim) {
-            let (name, handle) = match line.split_once(' ') {
-                Some((name, id)) if kind == Kind::Image => (name, id.trim()),
-                _ => (line, line),
-            };
-            if !ours(kind, name) || handle.is_empty() || !seen.insert(handle) {
-                continue;
-            }
-            handles.push(handle);
-        }
+        let found = to_sweep(kind, &printed, kept);
+        let mut all_went = true;
         // Each Docker verb accepts several objects. Bound the batches for Windows' command-line limit, while
         // avoiding a CLI startup for every leftover volume or image. Finish each kind before listing the next.
-        for batch in handles.chunks(64) {
+        for batch in found.chunks(64) {
             let mut args: Vec<&str> = removal.to_vec();
-            args.extend_from_slice(batch);
-            remove(&args);
-            swept += batch.len();
+            args.extend(batch.iter().map(|(_, handle)| handle.as_str()));
+            all_went &= remove(&args);
         }
+        // A command for several says no when one of them is in use, or was gone already.
+        let still = if all_went {
+            Vec::new()
+        } else {
+            match list(listing) {
+                Some(now) => to_sweep(kind, &now, kept),
+                None => found.clone(),
+            }
+        };
+        swept += found.len().saturating_sub(still.len());
+        stays.extend(still.into_iter().map(|(name, _)| name));
     }
     swept
+}
+
+/// What a listing of `kind` names that is ours and no sandbox's in `kept`: its name and what docker takes for it, each
+/// once. Pure.
+fn to_sweep(kind: Kind, listing: &str, kept: &[String]) -> Vec<(String, String)> {
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for line in listing.lines().map(str::trim) {
+        let (name, handle) = match line.split_once(' ') {
+            Some((name, id)) if kind == Kind::Image => (name, id.trim()),
+            _ => (line, line),
+        };
+        if !ours(kind, name) || handle.is_empty() {
+            continue;
+        }
+        if !kept.is_empty()
+            && (name.starts_with(LOGINS) || kept.iter().any(|slug| names(name, slug)))
+        {
+            continue;
+        }
+        if seen.insert(handle) {
+            found.push((name.to_string(), handle.to_string()));
+        }
+    }
+    found
 }
 
 /// Docker Desktop's copies of ours, on a PC whose sandboxes moved to our engine: what a move leaves for a week, and the
@@ -307,6 +440,7 @@ fn sweep_docker_desktop() -> usize {
         return 0;
     }
     sweep_ours(
+        &[],
         &|args| {
             docker::capture_on(&target, args, Duration::from_secs(30))
                 .ok()
@@ -314,8 +448,10 @@ fn sweep_docker_desktop() -> usize {
                 .map(|ran| ran.stdout)
         },
         &|args| {
-            let _ = docker::capture_on(&target, args, Duration::from_secs(120));
+            docker::capture_on(&target, args, Duration::from_secs(120))
+                .is_ok_and(|ran| ran.code == Some(0))
         },
+        &mut Vec::new(),
     )
 }
 
@@ -326,7 +462,7 @@ fn sweep_docker_desktop() -> usize {
 pub fn agent(inventory: &Inventory, by: &str) -> End {
     let Some(agent) = machine_agent() else {
         if inventory.facts.passwords {
-            let keyring = intentic_root().join("keyring");
+            let keyring = inventory::keyring_dir();
             return if host::remove_path(&keyring, 3) {
                 End::Done(None)
             } else {
@@ -463,68 +599,25 @@ fn home_is_dedicated() -> bool {
 }
 
 /// EVERYTHING: ic's home emptied but for ic's own folder (the last step's), the image cache wherever it was moved, the
-/// installer downloads in the temp folder, and the app's per-user folders unless the app removes itself.
-/// KEEP SANDBOXES: only the caches and the app's logs; the records, keys and logs the kept sandboxes need stay.
-pub fn files(choice: Choice, without_app: bool, keep_agent: bool) -> End {
-    let root = intentic_root();
-    let mut stuck: Vec<String> = Vec::new();
-    let mut remove = |path: &Path| {
-        if !host::remove_path(path, 3) {
-            stuck.push(path.display().to_string());
-        }
+/// installer downloads in the temp folder, and the per-user folders of an app that is gone. Where the sandboxes stay, or
+/// one of them could not be deleted, only the caches and the app's logs: the records, keys and logs a kept sandbox needs
+/// stay.
+pub fn files(run: &Run) -> End {
+    let paths = if run.choice == Choice::Everything && !run.spared {
+        all_files(run.failed.contains(&Step::Agent))
+    } else {
+        spare_files()
     };
-    match choice {
-        Choice::Everything => {
-            if let Ok(entries) = std::fs::read_dir(&root) {
-                let dedicated = home_is_dedicated();
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    // ic is the last step's; the agent's folder stays when its own removal failed, since that is
-                    // what the next `ic uninstall` finishes it with.
-                    if name == "ic"
-                        || (keep_agent && name == "machine")
-                        || (!dedicated && !known_name(&name))
-                    {
-                        continue;
-                    }
-                    remove(&entry.path());
-                }
-            }
-            for path in inventory::cache_paths() {
-                remove(&path);
-            }
-            for log in temp_logs() {
-                remove(&log);
-            }
-        }
-        Choice::KeepSandboxes => {
-            for path in inventory::cache_paths()
-                .into_iter()
-                .filter(|path| !path.ends_with("logs"))
-            {
-                remove(&path);
-            }
-            if let Ok(entries) = std::fs::read_dir(root.join("logs")) {
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if ["desktop-", "prefetch-", "explorer-menu"]
-                        .iter()
-                        .any(|prefix| name.starts_with(prefix))
-                    {
-                        remove(&entry.path());
-                    }
-                }
-            }
-            for name in [
-                "repair-session.json",
-                "onboarding-pc-parked.json",
-                "onboarding-pc-running.json",
-            ] {
-                remove(&root.join(name));
-            }
-        }
+    let mut stuck: Vec<String> = paths
+        .iter()
+        .filter(|path| !host::remove_path(path, 3))
+        .map(|path| path.display().to_string())
+        .collect();
+    if let Some(root) = inventory::moved_image_cache() {
+        host::remove_if_empty(&root);
     }
-    if !without_app {
+    // An app that is here takes its own along, after its program: an AppImage is found by an entry that is among them.
+    if !run.without_app && run.inventory.app.is_none() {
         stuck.extend(host::remove_app_files());
     }
     if stuck.is_empty() {
@@ -541,22 +634,75 @@ pub fn files(choice: Choice, without_app: bool, keep_agent: bool) -> End {
     }
 }
 
-/// The logs an elevated step of `ic docker prepare` wrote in the temp folder (prepare/shell.rs).
-fn temp_logs() -> Vec<PathBuf> {
-    std::fs::read_dir(std::env::temp_dir())
+fn all_files(keep_agent: bool) -> Vec<PathBuf> {
+    let root = intentic_root();
+    let dedicated = home_is_dedicated();
+    // ic is the last step's; the agent's folder stays when its own removal failed, since that is what the next
+    // `ic uninstall` finishes it with.
+    let mut paths: Vec<PathBuf> = names_in(&root)
+        .into_iter()
+        .filter(|name| name != "ic" && !(keep_agent && name == "machine"))
+        .filter(|name| dedicated || known_name(name))
+        .map(|name| root.join(name))
+        .collect();
+    for cache in inventory::cache_paths() {
+        if !paths.contains(&cache) {
+            paths.push(cache);
+        }
+    }
+    paths.extend(temp_logs());
+    paths
+}
+
+/// The caches, the app's logs and what a setup left to go on with.
+fn spare_files() -> Vec<PathBuf> {
+    let root = intentic_root();
+    let logs = root.join("logs");
+    let mut paths: Vec<PathBuf> = inventory::cache_paths()
+        .into_iter()
+        .filter(|path| *path != logs)
+        .collect();
+    paths.extend(
+        names_in(&logs)
+            .into_iter()
+            .filter(|name| {
+                ["desktop-", "prefetch-", "explorer-menu"]
+                    .iter()
+                    .any(|prefix| name.starts_with(prefix))
+            })
+            .map(|name| logs.join(name)),
+    );
+    paths.extend(
+        [
+            "repair-session.json",
+            "onboarding-pc-parked.json",
+            "onboarding-pc-running.json",
+        ]
+        .map(|name| root.join(name)),
+    );
+    paths
+}
+
+/// The names in a folder; none when it cannot be read.
+fn names_in(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
         .map(|entries| {
             entries
                 .flatten()
-                .filter(|entry| {
-                    entry
-                        .file_name()
-                        .to_string_lossy()
-                        .starts_with("intentic-elevated-")
-                })
-                .map(|entry| entry.path())
+                .map(|entry| entry.file_name().to_string_lossy().to_string())
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The logs an elevated step of `ic docker prepare` wrote in the temp folder (prepare/shell.rs).
+fn temp_logs() -> Vec<PathBuf> {
+    let temp = inventory::temp_dir();
+    names_in(&temp)
+        .into_iter()
+        .filter(|name| name.starts_with("intentic-elevated-"))
+        .map(|name| temp.join(name))
+        .collect()
 }
 
 /// The desktop app, through whatever installed it.
@@ -608,14 +754,7 @@ pub fn ic() -> End {
     }
     host::remove_if_empty(&root);
     if root.exists() {
-        let left_over: Vec<String> = std::fs::read_dir(&root)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .map(|entry| entry.file_name().to_string_lossy().to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let left_over = names_in(&root);
         if !left_over.is_empty() && home_is_dedicated() {
             problems.push(format!(
                 "{} still holds {}",
@@ -646,6 +785,25 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    /// One that could not be deleted would be named once for each time it is listed.
+    #[test]
+    fn a_cache_in_ics_own_home_is_listed_once() {
+        let world = crate::world::World::new();
+        std::fs::create_dir_all(world.home().join("engine-cache")).unwrap();
+        let paths = all_files(false);
+        let cache = world.home().join("engine-cache");
+        assert_eq!(paths.iter().filter(|path| **path == cache).count(), 1);
+    }
+
+    #[test]
+    fn the_agents_folder_stays_for_as_long_as_the_agent_would_not_go() {
+        let world = crate::world::World::new();
+        let machine = world.home().join("machine");
+        std::fs::create_dir_all(&machine).unwrap();
+        assert!(all_files(false).contains(&machine));
+        assert!(!all_files(true).contains(&machine));
+    }
+
     #[test]
     fn only_intentics_own_docker_objects_are_swept() {
         assert!(ours(Kind::Container, "intentic-sandbox-ab12"));
@@ -665,32 +823,88 @@ mod tests {
     }
 
     #[test]
-    fn the_sweep_removes_containers_before_what_they_hold() {
+    fn a_name_is_a_sandboxs_when_its_slug_stands_in_it_whole() {
+        assert!(names("intentic-sandbox-ab12", "ab12"));
+        assert!(names("intentic-sandbox-ab12.moved", "ab12"));
+        assert!(names("intentic-trashed-1790000000-runner-x", "runner-x"));
+        assert!(names("intentic-ab123-ab12", "ab12"));
+        assert!(!names("intentic-workspace-ab123", "ab12"));
+        assert!(!names("intentic-workspace-xab12", "ab12"));
+    }
+
+    fn listed(args: &[&str]) -> Option<String> {
+        let said = match args[0] {
+            "ps" => "intentic-sandbox-a\nweb\nintentic-trash-b\n",
+            "volume" => "intentic-workspace-a\nmine\nintentic-history-b\nintentic-dev-agent-auth\n",
+            "network" => "bridge\nintentic-workspace-a\nintentic-workspace-b\n",
+            _ => "ghcr.io/intentic/sandbox:stable 1a\nghcr.io/intentic/sandbox:1.2 1a\nintentic-sandbox-env-a:<none> 2b\nnode:22 3c\n",
+        };
+        Some(said.to_string())
+    }
+
+    /// How many went, the commands, and what stays.
+    fn sweep(
+        kept: &[&str],
+        list: impl Fn(&[&str]) -> Option<String>,
+        lets: impl Fn(&[&str]) -> bool,
+    ) -> (usize, Vec<String>, Vec<String>) {
         let removed = RefCell::new(Vec::new());
-        let swept = sweep_ours(
-            &|args| {
-                Some(
-                    match args[0] {
-                        "ps" => "intentic-sandbox-a\nweb\nintentic-trash-b\n",
-                        "volume" => "intentic-workspace-a\nmine\nintentic-history-b\n",
-                        "network" => "bridge\nintentic-workspace-a\nintentic-workspace-b\n",
-                        _ => "ghcr.io/intentic/sandbox:stable 1a\nghcr.io/intentic/sandbox:1.2 1a\nintentic-sandbox-env-a:<none> 2b\nnode:22 3c\n",
-                    }
-                    .to_string(),
-                )
-            },
-            &|args| removed.borrow_mut().push(args.join(" ")),
-        );
-        assert_eq!(swept, 8);
+        let mut stays = Vec::new();
+        let kept: Vec<String> = kept.iter().map(|slug| slug.to_string()).collect();
+        let remove = |args: &[&str]| {
+            removed.borrow_mut().push(args.join(" "));
+            lets(args)
+        };
+        let swept = sweep_ours(&kept, &list, &remove, &mut stays);
+        (swept, removed.into_inner(), stays)
+    }
+
+    #[test]
+    fn the_sweep_removes_containers_before_what_they_hold() {
+        let (swept, removed, stays) = sweep(&[], listed, |_| true);
+        assert_eq!(swept, 9);
+        assert!(stays.is_empty());
         assert_eq!(
-            removed.into_inner(),
-            vec![
+            removed,
+            [
                 "rm -f intentic-sandbox-a intentic-trash-b",
-                "volume rm -f intentic-workspace-a intentic-history-b",
+                "volume rm -f intentic-workspace-a intentic-history-b intentic-dev-agent-auth",
                 "network rm intentic-workspace-a intentic-workspace-b",
                 "image rm -f 1a 2b",
             ]
         );
+    }
+
+    #[test]
+    fn a_sandbox_that_stays_keeps_all_that_is_its_own_the_images_and_the_shared_logins() {
+        let (swept, removed, stays) = sweep(&["a"], listed, |_| true);
+        assert_eq!(swept, 3);
+        assert!(stays.is_empty());
+        assert_eq!(
+            removed,
+            [
+                "rm -f intentic-trash-b",
+                "volume rm -f intentic-history-b",
+                "network rm intentic-workspace-b",
+            ]
+        );
+    }
+
+    #[test]
+    fn what_docker_would_not_delete_is_named_and_not_what_was_gone_already() {
+        let looks = std::cell::Cell::new(0);
+        let list = |args: &[&str]| {
+            if args[0] == "image" {
+                looks.set(looks.get() + 1);
+                if looks.get() == 2 {
+                    return Some("ghcr.io/intentic/sandbox:stable 1a\n".to_string());
+                }
+            }
+            listed(args)
+        };
+        let (swept, _, stays) = sweep(&[], list, |args| args[0] != "image");
+        assert_eq!(swept, 8);
+        assert_eq!(stays, ["ghcr.io/intentic/sandbox:stable"]);
     }
 
     #[test]
@@ -699,18 +913,23 @@ mod tests {
             .map(|number| format!("intentic-workspace-{number}"))
             .collect();
         let listing = handles.join("\n");
-        let removed = RefCell::new(Vec::new());
-        let swept = sweep_ours(
-            &|args| (args[0] == "volume").then(|| format!("{listing}\n{listing}\n")),
-            &|args| {
-                assert_eq!(&args[..3], &["volume", "rm", "-f"]);
-                removed.borrow_mut().push(args[3..].join("\n"));
-            },
-        );
-        let commands = removed.into_inner();
+        let list = |args: &[&str]| (args[0] == "volume").then(|| format!("{listing}\n{listing}\n"));
+        let (swept, removed, stays) = sweep(&[], list, |_| true);
         assert_eq!(swept, handles.len());
-        assert_eq!(commands.len(), 3);
-        assert_eq!(commands.join("\n"), listing);
+        assert_eq!(removed.len(), 3);
+        let went: Vec<&str> = removed
+            .iter()
+            .flat_map(|command| command.strip_prefix("volume rm -f ").unwrap().split(' '))
+            .collect();
+        assert_eq!(went, handles);
+        assert_eq!(
+            stays,
+            [
+                "containers it would not list",
+                "networks it would not list",
+                "images it would not list",
+            ]
+        );
     }
 
     #[test]

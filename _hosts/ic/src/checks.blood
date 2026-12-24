@@ -1,0 +1,276 @@
+/// THE PREFLIGHT/DOCTOR CHECK ENGINE: every prerequisite verified, every failure reported at once.
+namespace ic.checks
+
+@derive(Eq, Show)
+pub enum Outcome {
+    Pass,
+    /// Degraded but workable: named so the user is not surprised later, never fails the run.
+    Warn { problem: str },
+    /// A prerequisite is broken. `remedy` names what to do about it, in the user's terms.
+    Fail { problem: str, remedy: str },
+    /// The probe cannot run here (platform limits, a value not known yet). Never fails the run.
+    Skip { why: str },
+}
+
+@derive(Eq, Show)
+pub struct Finding {
+    name: str
+    outcome: Outcome
+}
+
+pub fn Finding.failed(finding: Finding) -> bool { finding.outcome is .Fail { .. } }
+
+/// Runs one check and prints its verdict as it lands, so the user watches the diagnosis happen rather than staring at a
+/// silent pause. A run of them is a list of these calls under one [[ic.util.step]]; none stops the ones after it.
+pub fn examine(name: str, probe: () -> Outcome) -> Finding needs { ic.ui.Screen } {
+    let finding = Finding { name: name.clone(), outcome: probe() }
+    print_row(finding)
+    finding
+}
+
+/// One finding as a report row, shared by the preflight and the doctor's chain so every diagnosis in this binary reads
+/// the same. A failing row deliberately carries no detail: the composed summary that ends the run names every failure
+/// WITH its fix, and saying it twice buries the copy that is actionable.
+pub fn print_row(finding: Finding) needs { ic.ui.Screen } {
+    match finding.outcome {
+        .Pass => ic.ui.Screen.row(.Ok, finding.name, ""),
+        .Warn { problem } => ic.ui.Screen.row(.Warn, finding.name, problem),
+        .Fail { .. } => ic.ui.Screen.row(.Fail, finding.name, ""),
+        .Skip { why } => ic.ui.Screen.row(.Skip, finding.name, why),
+    }
+}
+
+/// The composed all-failures report: what the flow ends with, so the terminal shows every problem and its fix in one
+/// block. `.None` when nothing failed.
+pub fn failure_summary(findings: [Finding]) -> Option<str> {
+    let list = ""
+    let count = 0u64
+    for finding in findings {
+        if finding.outcome is .Fail { problem, remedy } {
+            count += 1
+            list.push("\n  $count. ${finding.name}\n     problem: $problem\n     fix:     $remedy\n")
+        }
+    }
+    if count == 0 { return .None }
+    .Some("found ${ic.util.plural(count, "problem")} — fix them and re-run the same command:\n$list")
+}
+
+/// A failure in the shape the platform's /setup/report stores: what the setup wizard renders when the terminal is no
+/// longer in front of the user.
+@derive(jsonx.Json, Eq, Show)
+pub struct WireFailure {
+    check: str
+    problem: str
+    remedy: str
+}
+
+pub fn wire_failures(findings: [Finding]) -> Vec<WireFailure> {
+    let failures: Vec<WireFailure> = []
+    for finding in findings {
+        if finding.outcome is .Fail { problem, remedy } {
+            failures.push(WireFailure { check: finding.name.clone(), problem: problem.clone(), remedy: remedy.clone() })
+        }
+    }
+    failures
+}
+
+/// What the docker check found. This owns the diagnoses' prose for every flow: [[ic.docker.require_daemon]] is the
+/// failing reading of the same classification.
+@derive(Eq, Show)
+struct DockerFacts {
+    engine: ic.docker.Engine
+    /// Unix: the socket exists but this user cannot talk to it, the docker-group case.
+    socket_needs_group: bool = false
+    user: str = ""
+}
+
+fn docker_outcome(facts: DockerFacts) -> Outcome {
+    match facts.engine {
+        .NoCli => .Fail {
+            problem: "docker is not installed.",
+            // Not "the connect one-liner": the device one-liner installs only the machine agent, and a person who read
+            // this on a device ran that one and still had no Docker.
+            remedy: "run `ic docker prepare`, which installs what Docker needs once you agree (the app's Prepare this PC runs it too), or install Docker yourself (https://docs.docker.com/get-docker/).",
+        },
+        .Up { os } => match ic.docker.wrong_container_platform(.Some(os.clone())) {
+            .Some((problem, remedy)) => .Fail { problem, remedy },
+            .None => .Pass,
+        },
+        .Silent => .Fail {
+            problem: "Docker's engine did not answer within ${ic.util.seconds(ic.docker.ENGINE_PROBE)} seconds — it is running but stuck.",
+            remedy: "run ic sandbox fix, which restarts it with your consent, then re-run.",
+        },
+        // Docker installs the socket root-owned with a `docker` group, so naming the group is the actual fix in that
+        // state; "start Docker" would send the user to restart a daemon already up.
+        _ => if facts.socket_needs_group {
+            Outcome.Fail {
+                problem: "the docker daemon is running, but this user can't talk to it.",
+                remedy: "add yourself to the docker group (then log out and back in): sudo usermod -aG docker ${facts.user} && newgrp docker — or re-run with sudo.",
+            }
+        } else {
+            Outcome.Fail {
+                problem: "the docker daemon is not running or not reachable.",
+                remedy: "start Docker, then re-run.",
+            }
+        },
+    }
+}
+
+/// Docker, the one prerequisite every flow shares. One bounded round trip answers all three questions: whether it
+/// answers, what it runs, and whether it is stuck.
+pub fn check_docker() -> Outcome needs { ic.docker.Cli, std.sys.Fs } {
+    let engine = ic.docker.engine(ic.docker.ENGINE_PROBE)
+    docker_outcome(DockerFacts {
+        // Docker's own word that it turned this account away: the socket's file outlives a stopped engine under systemd's
+        // socket activation, and whoever is not root was told to join a group they may already be in (2026-12-24).
+        socket_needs_group: !(std.os.target() is .Windows) && engine is .Denied(_),
+        user: std.sys.Env.var("USER") ?? r"$USER",
+        engine,
+    })
+}
+
+/// The image is multi-GB, and docker's "no space left" arrives minutes into the pull. The thresholds bracket the
+/// sandbox image (a few GB) plus working volumes: under FAIL the pull itself will die; under WARN it will fit and then
+/// crowd the workspace.
+const DISK_FAIL_GIB: u64 = 5
+const DISK_WARN_GIB: u64 = 15
+
+pub fn disk_outcome(avail_kib: Option<u64>, mount: str) -> Outcome {
+    let .Some(avail) = avail_kib else { return .Skip { why: "could not read free space on $mount" } }
+    let gib = avail / (1024 * 1024)
+    if gib < DISK_FAIL_GIB {
+        return .Fail {
+            problem: "only $gib GiB free on $mount — the sandbox image alone needs more.",
+            remedy: "free at least 5 GiB (docker system prune reclaims old images), then re-run.",
+        }
+    }
+    if gib < DISK_WARN_GIB {
+        return .Warn { problem: "$gib GiB free on $mount — enough to install, tight for a workspace." }
+    }
+    .Pass
+}
+
+/// The Avail column of `df -Pk <path>` (POSIX -P: exactly two lines, KiB blocks, field 4).
+pub fn parse_df_avail(df_output: str) -> Option<u64> {
+    let row = 0u64
+    for line in df_output.lines() {
+        row += 1
+        if row < 2 { continue }
+        let field = 0u64
+        for word in line.split_whitespace() {
+            field += 1
+            if field == 4 { return ic.util.number(word) }
+        }
+        return .None
+    }
+    .None
+}
+
+pub fn check_disk() -> Outcome needs { ic.docker.Cli, ic.win.Files, std.sys.Fs } {
+    if std.os.target() is .Windows { windows_disk() } else { unix_disk() }
+}
+
+/// Native Linux stores images under DockerRootDir; Docker Desktop's root lives inside its VM, whose backing file grows
+/// on the host disk, so when the reported root is not a local path, `/` is measured. Inside WSL that host disk is the
+/// Windows drive, and `/` is the distro's own sparse virtual disk, which reports space the drive under it does not have
+/// (680 GB on a host with 2), so the drive is what is measured there.
+priv fn unix_disk() -> Outcome needs { ic.docker.Cli, std.sys.Fs } {
+    let said = ic.docker.ask(["info", "-f", "{{.DockerRootDir}}"], ic.docker.READ_LIMIT).said() ?? ""
+    let root = said.trim()
+    if root.len() == 0 || !ic.files.exists(root) {
+        root = if ic.sandbox.connect.inside_wsl() && ic.files.exists("/mnt/c") { "/mnt/c" } else { "/" }
+    }
+    disk_outcome(free_kib(root), root)
+}
+
+/// Available KiB under `path`, off `df -Pk`, bounded: a stuck network mount must not stall a diagnosis.
+pub fn free_kib(path: str) -> Option<u64> needs { ic.docker.Cli } {
+    let ran = try ic.docker.run_bounded("df", ["-Pk", "$path"], std.time.seconds(10))
+    if ran is .Ok(df) && df.success() { parse_df_avail(df.stdout) } else { .None }
+}
+
+/// Sandboxes on the intentic engine write to its own disk, not to C:, and that one was full on a PC whose C: had 316 GB
+/// free: so the engine's disk is asked first, whenever it is the engine in use and it answers. Docker Desktop keeps its
+/// data on the drive %LOCALAPPDATA% is on. Windows itself is asked, no `powershell.exe` launch, so the guards that read
+/// this (a prepare's "not now", how many rollback builds a swap keeps, a backup's "the disk is short") engage here as
+/// they do everywhere else. A drive that will not say is a skip.
+priv fn windows_disk() -> Outcome needs { ic.docker.Cli, ic.win.Files, std.sys.Fs } {
+    if ic.engine.disk.available_bytes() is .Some(bytes) {
+        return disk_outcome(.Some(bytes / 1024), "the intentic engine's disk")
+    }
+    let drive = data_drive()
+    let room = ic.win.drive_room(drive)
+    disk_outcome(if room is .Some(r) { .Some(r.available / 1024) } else { .None }, drive)
+}
+
+/// The root of the drive %LOCALAPPDATA% is on (`C:\`), which is C: by default.
+pub fn data_drive() -> str needs { std.sys.Env } {
+    let dir = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    let end: Option<u64> = try dir.find("\\")
+    if end is .Some(at) && at > 0 { "${dir[..at]}\\" } else { "C:\\" }
+}
+
+/// Set by the shim that ran `ic docker prepare` and saw it pass a moment before this run (connect.ps1).
+pub const PREPARED: str = "INTENTIC_PREPARED"
+
+/// Whether the shim already examined this PC: `ic docker prepare` reads exactly the facts [[check_windows]] reads, so
+/// the reading it passed on seconds ago answers for this one.
+fn just_prepared(marker: Option<str>) -> bool { marker == .Some("1") }
+
+/// The prerequisites Docker itself has, which on no other platform are a tree. `ic docker prepare` runs before this and
+/// fixes what it can, so on the ordinary path this check passes and costs a second. A second probe for facts the shim's
+/// own prepare passed on seconds ago is a second or two of nothing on every setup; a run without that shim (`ic sandbox
+/// connect` typed by hand) still probes.
+pub fn check_windows() -> Outcome needs { ic.Device } {
+    if just_prepared(std.sys.Env.var(PREPARED)) { return .Pass }
+    // A machine that would not describe itself has not failed anything: the docker check still has to pass on its own,
+    // and refusing here would turn a WMI fault into "your PC is broken".
+    let unmet = try { ic.prepare.unmet()? } catch { e => return .Skip { why: e.said } }
+    if unmet.len() == 0 { return .Pass }
+    let problems: Vec<str> = [one.problem.clone() for one in unmet]
+    let remedies: Vec<str> = [one.remedy.clone() for one in unmet]
+    .Fail {
+        problem: std.text.join(problems, " "),
+        remedy: "${std.text.join(remedies, " ")} Run ic docker prepare (or the setup one-liner) and it will do what it can.",
+    }
+}
+
+/// What asking an origin for its /health came to.
+@derive(Eq, Show)
+enum Reached {
+    Status { code: u16 },
+    Unreachable { why: str },
+}
+
+/// Any HTTP status proves the origin is reachable; only 200 proves it is the platform's API (app.* serves static files
+/// and answers 404 here, the same wrong-origin mistake the claim's 405 message catches, caught before anything runs).
+fn platform_outcome(result: Reached, platform_url: str) -> Outcome {
+    match result {
+        .Status { code: 200 } => .Pass,
+        .Status { code } => .Fail {
+            problem: "$platform_url/health answered HTTP $code — that origin is not the platform API.",
+            remedy: "PLATFORM_URL must be the platform's API origin (e.g. https://api.intentic.dev), not the web app.",
+        },
+        .Unreachable { why } => .Fail {
+            problem: "could not reach the platform at $platform_url — $why",
+            remedy: "check this device's internet connection (DNS, proxy, firewall), then re-run.",
+        },
+    }
+}
+
+/// The claim, the announce, and the wizard all need this origin.
+pub fn check_platform(platform_url: str) -> Outcome needs { fetch.Http } {
+    let result = match (try ic.web.ask(fetch.Request { url: "$platform_url/health" }, ic.web.LIMIT)) {
+        .Ok(answer) => Reached.Status { code: answer.head.status },
+        .Err(e) => Reached.Unreachable { why: e.message() },
+    }
+    platform_outcome(result, platform_url)
+}
+
+/// The Cloudflare token, on the own-tunnel path only: the reachability fabric's credential.
+pub fn check_cloudflare(token: str) -> Outcome needs { fetch.Http } {
+    match (try ic.cloudflare.validate_token(token)) {
+        .Ok(_) => .Pass,
+        .Err(e) => .Fail { problem: "the Cloudflare API token was rejected.", remedy: e.said },
+    }
+}

@@ -1,0 +1,74 @@
+/// What arrived here on a warm move, kept for a move back.
+///
+/// The look that a target checked each volume by is the volume as it arrived, ctime for ctime, and the computer it came
+/// from keeps exactly that as its `.moved` copy for [[ic.engine.moves.KEEP_DAYS]]. So the looks are kept here, a folder
+/// for each sandbox, beside the move that brought them: a move back to that computer within its days sends only what
+/// changed since. A later arrival of the same sandbox takes the folder's place; moving it away from here, or the days of
+/// the copy over there running out, removes it.
+namespace ic.sandbox.device_move
+
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+struct Arrival {
+    /// The move that brought it: the copy kept over there names the same one.
+    move_id: str
+    /// The computer it came from, as that ic calls itself.
+    from: str
+    at: u64
+    /// The volumes whose looks are kept.
+    volumes: Vec<str>
+}
+
+const ARRIVAL: str = "arrival.json"
+
+priv fn arrivals_dir() -> str needs { std.sys.Env } { ic.files.join(moves_dir(), "arrived") }
+
+fn arrival_dir(slug: str) -> str needs { std.sys.Env } { ic.files.join(arrivals_dir(), slug) }
+
+/// Where a move that is receiving keeps its looks until the sandbox is up.
+fn staging_dir(move_id: str) -> str needs { std.sys.Env } { ic.files.join(moves_dir(), "arriving-$move_id") }
+
+/// A volume's look in the folder of an arrival. Docker names volumes with letters, digits and `_.-`.
+fn look_in(dir: str, volume: str) -> str { ic.files.join(dir, "$volume.idx") }
+
+/// `.None` when nothing is kept, or its record does not read.
+fn arrival_of(slug: str) -> Option<Arrival> needs { std.sys.Env, std.sys.Fs } { arrival_in(arrival_dir(slug)) }
+
+priv fn arrival_in(dir: str) -> Option<Arrival> needs { std.sys.Fs } {
+    let text = ic.files.text(ic.files.join(dir, ARRIVAL))?
+    (try jsonx.decode<Arrival>(text)).ok()
+}
+
+/// The volumes that a move may send as changes onto the copy the target kept: those it offered, of the move that
+/// brought the sandbox here, that are among `at_hand`, the ones this move sends and has a look of.
+fn usable(offer: Offer, arrived: Option<Arrival>, at_hand: [str]) -> Vec<str> {
+    let .Some(arrived) = arrived else { return [] }
+    if offer.base_move != .Some(arrived.move_id.clone()) { return [] }
+    [volume.clone() for volume in offer.base if arrived.volumes.contains(volume) && at_hand.any({ one => one == volume })]
+}
+
+/// Makes the looks of a move that came up here this sandbox's arrival, in place of any earlier one.
+fn keep_arrival(slug: str, arrival: Arrival) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let staged = staging_dir(arrival.move_id)
+    ic.files.write(ic.files.join(staged, ARRIVAL), std.bytes.of_str(jsonx.encode(arrival)))?
+    std.sys.Fs.make_dir_all(arrivals_dir())?
+    ic.files.remove_tree(arrival_dir(slug))?
+    std.sys.Fs.rename(staged, arrival_dir(slug))?
+}
+
+/// The sandbox left this computer: what arrived of it is no base for anything any more.
+fn forget_arrival(slug: str) needs { std.sys.Env, std.sys.Fs } { let _ = try ic.files.remove_tree(arrival_dir(slug)) }
+
+/// Whether an arrival has outlived every copy it could match, with a day to spare.
+fn is_over(arrival: Arrival, now: u64) -> bool {
+    arrival.at + (ic.engine.moves.KEEP_DAYS + 1) * ic.engine.moves.DAY_MS <= now
+}
+
+/// Removes the arrivals that no kept copy can match any more, and those whose record does not read.
+fn prune_arrivals(now: u64) needs { std.sys.Env, std.sys.Fs } {
+    for entry in ic.files.list(arrivals_dir()) {
+        let dir = ic.files.join(arrivals_dir(), entry.name)
+        let kept = arrival_in(dir) is .Some(arrival) && !is_over(arrival, now)
+        if !kept { let _ = try ic.files.remove_tree(dir) }
+    }
+}

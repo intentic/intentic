@@ -1,0 +1,113 @@
+namespace ic.sandbox.recreate
+
+const STABLE: str = "ghcr.io/intentic/sandbox:stable"
+
+/// A recipe the sandbox wrote a privilege into after its owner had read it.
+const PLANTED: str = "FROM ghcr.io/intentic/sandbox:stable\n# intentic:runtime --gpus=all --privileged\nRUN true\n"
+
+/// The same, as it may be used for a sandbox that has the GPUs and no more.
+const HELD: str = "FROM ghcr.io/intentic/sandbox:stable\n# intentic:runtime --gpus=all\nRUN true\n"
+
+priv fn lab(granted: ic.sandbox.granted.Granted) -> Subject {
+    Subject {
+        slug: "lab",
+        container: "intentic-sandbox-lab",
+        parked: "intentic-sandbox-lab.previous",
+        saved: ic.record.ChannelRecord {
+            previous: .Some("intentic-sandbox-rollback-lab:base-1"),
+            previous_env: .Some("intentic-sandbox-rollback-lab:env-1"),
+            previous_env_hash: .Some("feedface"),
+        },
+        standing: .None,
+        channel: "stable",
+        overridden: false,
+        registry_image: STABLE,
+        current_base: .Some("$STABLE"),
+        applied: .None,
+        sandbox_image: .Some("intentic-sandbox-env-lab:0123456789ab"),
+        old_base_id: .Some("sha256:old"),
+        leaving_checkout: false,
+        granted: granted.clone(),
+    }
+}
+
+/// A docker whose sandbox holds [[PLANTED]], and whose images compose that same recipe on whatever base they are asked
+/// about.
+priv fn planted() needs { bounded.Script } {
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker inspect", bounded.said("vol\n"))
+    bounded.Script.on("docker image inspect", bounded.said("sha256:new\n"))
+    bounded.Script.on_copy("docker cp intentic-sandbox-lab:$APPROVED_FILE", PLANTED)
+    bounded.Script.on("docker run --rm --name intentic-compose-lab", bounded.said(composing(STABLE)))
+}
+
+priv fn composing(base: str) -> str {
+    let recipe = rewrite_from(PLANTED, base).replace("\n", "\\n")
+    "{\"compose\":1,\"overlay\":\"$recipe\"}\n"
+}
+
+const GPUS: ic.sandbox.granted.Granted = ic.sandbox.granted.Granted { gpus: true }
+
+priv fn heard() -> str needs { std.sys.Stdio.CaptureControl } {
+    (try std.sys.Stdio.Capture.stderr_text()).ok() ?? ""
+}
+
+const SAID: str = "the environment of lab asks for --privileged, which this sandbox was never given on this computer"
+
+test "an update brings no privilege the owner did not review" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        planted()
+        let log = ic.fake.log()?
+        defer log.close()
+        let run = Run { mode: .Update { channel: .None, force: false, recreate: false }, reach: .Checked }
+        let chosen = chosen_update(run, mut lab(GPUS), log)?.get()?
+        assert chosen.overlay == HELD
+        assert runtime_lines(chosen.overlay) == "# intentic:runtime --gpus=all"
+        assert heard().contains(SAID)
+    }
+}
+
+test "nor does the recipe a release composes from what is on the volume" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        planted()
+        let log = ic.fake.log()?
+        defer log.close()
+        // The volume's own recipe asks for nothing: what the composer reads beside it does.
+        bounded.Script.on_copy("docker cp intentic-sandbox-lab:$APPROVED_FILE", "FROM $STABLE\nRUN true\n")
+        let (overlay, kept) = composed(lab(GPUS), question(lab(GPUS), STABLE, STABLE), "", log)
+        assert overlay.content == HELD && kept.withheld == ["--privileged"]
+        // Stamped as what it is, which is not what the sandbox's own daemon composes: that is offered for approval.
+        assert overlay.hash() == .Some(ic.util.sha256_hex(HELD))
+    }
+}
+
+test "a rollback a dev rebuild and a restart bring none either" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        planted()
+        let log = ic.fake.log()?
+        defer log.close()
+        let back = chosen_rollback(lab(GPUS), .None, log)?
+        assert back.kept_env == .Some("intentic-sandbox-rollback-lab:env-1") && back.env_hash == .Some("feedface")
+        assert runtime_lines(back.overlay) == "# intentic:runtime --gpus=all"
+        assert heard().contains(SAID)
+        let again = chosen_reshape(lab(GPUS))?
+        assert again.overlay == HELD
+        bounded.Script.on("docker run --rm --name intentic-compose-lab", bounded.said(composing(DEV_TAG)))
+        assert runtime_lines(chosen_dev(lab(GPUS), log)?.overlay) == "# intentic:runtime --gpus=all"
+    }
+}
+
+test "what the owner did review is built as it stands" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        planted()
+        let hash = ic.util.sha256_hex(PLANTED)
+        let chosen = chosen_rebuild(lab(GPUS), hash)?
+        assert chosen.overlay == PLANTED && chosen.env_hash == .Some(hash)
+        // And once the sandbox runs with it, an update keeps it.
+        let privileged = ic.sandbox.granted.Granted { gpus: true, privileged: true }
+        let log = ic.fake.log()?
+        defer log.close()
+        assert chosen_reshape(lab(privileged))?.overlay == PLANTED
+        assert !heard().contains("never given")
+    }
+}

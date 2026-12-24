@@ -1,0 +1,355 @@
+/// The target's reading of the stream that [[sending]] writes, cold or warm: every record in its order, and what each
+/// does to this computer.
+///
+/// A cold stream is the manifest, the keys, the image when it was asked for, and for each volume one `volume` section
+/// into a new volume, checked by the files it lists. A warm one, whose first manifest says so, is the image, for each
+/// volume a `volume` section, or `remove` and `delta` sections onto the copy kept here, then as many more rounds of
+/// those and `Note`s as the source waits for, the manifest under stop, the keys, and for each volume its last `remove`
+/// and `delta`, checked by a look at the whole volume here. Every volume has to be checked after that last manifest.
+namespace ic.sandbox.device_move
+
+/// What arrived beside the volumes.
+struct Carried {
+    manifest: Manifest
+    at_rest_key: Option<Vec<u8>> = .None
+    backup_key: Option<Vec<u8>> = .None
+    /// The volumes checked by a look here, whose looks are this sandbox's arrival.
+    looked: Vec<str> = []
+}
+
+/// The stream as far as it was read.
+struct Receiving {
+    move_id: str
+    plan: Plan
+    /// The Nix store is made here, and does not arrive ([[leaves_nix_behind]]).
+    fresh_nix: bool = false
+    /// The copy this computer keeps, until the first manifest says what becomes of it.
+    kept: Option<Kept> = .None
+    manifest: Option<Manifest> = .None
+    warm: bool = false
+    /// The manifest of the sandbox under stop has come.
+    last: bool = false
+    /// The source asks again when the connection breaks after its last byte.
+    again: bool = false
+    /// Everything has come.
+    whole: bool = false
+    /// The source said that it gave up.
+    gave_up: bool = false
+    at_rest_key: Option<Vec<u8>> = .None
+    backup_key: Option<Vec<u8>> = .None
+    /// The volumes that are here: made by this move, or the kept copy's.
+    here: Vec<str> = []
+    checked: Vec<str> = []
+    looked: Vec<str> = []
+}
+
+/// The most that a list of removals may hold: a deleted tree of a million paths, with room.
+const MOST_REMOVALS: u64 = 256 * 1024 * 1024
+
+/// Reads the stream to its end. Fails on anything out of order, and on a volume that is not what it was there.
+fn Receiving.take(mut r: Receiving, mut line: Line) -> Carried needs { ic.Device } fails { ic.Fail } {
+    let tally = Tally.begin(r.plan.slug, "receiving", r.plan.bytes)
+    while true {
+        let record = line.next()?
+        match record.kind {
+            .Manifest => r.take_manifest(record.payload)?,
+            .Key => r.take_key(record.payload)?,
+            .Begin => r.take_part(mut line, record.payload, mut tally)?,
+            .Note => r.take_note(record.payload)?,
+            .End => break,
+            _ => fail out_of_order(record.kind, false),
+        }
+    }
+    r.carried()?
+}
+
+priv fn Receiving.take_manifest(mut r: Receiving, payload: [u8]) needs { ic.Device } fails { ic.Fail } {
+    let arrived = try { jsonx.decode<Manifest>(std.text.from_utf8_lossy(payload))? } catch {
+        e => fail ic.Fail { said: "the manifest is not readable: ${e.reason()}" },
+    }
+    if arrived.move_id != r.move_id { fail ic.Fail { said: "the stream belongs to another move." } }
+    if differs(r.plan, arrived.plan) is .Some(why) { fail ic.Fail { said: why.clone() } }
+    refuse_unplanned(r.plan, arrived.inspect)?
+    let last = arrived.warm is .Some(warm) && warm.last
+    if r.manifest is .None {
+        r.warm = arrived.warm is .Some(_)
+        r.again = arrived.again
+        if arrived.warm is .Some(warm) { r.begin_warm(warm.base)? } else { let _ = r.take_kept([])? }
+    } else if !r.warm || r.last {
+        fail out_of_order(.Manifest, false)
+    }
+    if last {
+        r.last = true
+        // Only what is checked against the sandbox under stop counts.
+        r.checked = []
+        r.looked = []
+    }
+    r.manifest = .Some(arrived)
+}
+
+/// The containers are made from the inspect, which may mount no volume beside those that were asked for.
+fn refuse_unplanned(plan: Plan, inspected: std.json.Value) fails { ic.Fail } {
+    for (name, at) in ic.engine.moves.named_volumes(inspected) {
+        let planned = plan.volume(name)
+        if !(planned is .Some(volume) && volume.destination == at) {
+            fail ic.Fail { said: "${plan.slug}'s volumes changed since the move was planned." }
+        }
+    }
+}
+
+/// A warm move begins: `base` are the volumes it sends the changes of, onto the copy kept here.
+priv fn Receiving.begin_warm(mut r: Receiving, base: [str]) needs { ic.Device } fails { ic.Fail } {
+    let staging = staging_dir(r.move_id)
+    update(r.move_id, { mut attempt => attempt.files.push(staging.clone()) })?
+    try { std.sys.Fs.make_dir_all(staging)? } catch { e => fail ic.Fail { said: "could not make $staging: ${bounded.words(e.kind)}" } }
+    // A Nix store that does not arrive is this computer's own in the copy kept here: the first start rebuilds the
+    // profile from it.
+    let wanted = base.to_vec()
+    for volume in r.plan.volumes { if r.is_left_there(volume.name) { wanted.push(volume.name.clone()) } }
+    r.here = r.take_kept(wanted)?
+    for volume in base {
+        if !r.here.contains(volume) {
+            fail ic.Fail { said: "the other computer sends changes onto $volume, which this computer does not keep." }
+        }
+    }
+    if r.here.len() > 0 { say(r.plan.slug, "base", [("taken", ic.json.num(r.here.len()))]) }
+}
+
+/// The sandbox's Nix store, when it does not arrive.
+priv fn Receiving.is_left_there(r: Receiving, volume: str) -> bool { r.fresh_nix && is_nix_store(r.plan.slug, volume) }
+
+/// The kept copy is this move's from here on: its containers go, and so do its volumes that are not `wanted`. Answers
+/// the others. This move answers for all of it before the journal of the kept copies forgets it, so none is ever
+/// nobody's.
+priv fn Receiving.take_kept(mut r: Receiving, wanted: [str]) -> Vec<str> needs { ic.Device } fails { ic.Fail } {
+    let .Some(kept) = r.kept.clone() else { return [] }
+    r.kept = .None
+    let taken = [volume.clone() for volume in kept.volumes if wanted.any({ one => one == volume })]
+    let containers = kept.moved.containers.clone()
+    update(r.move_id, { mut attempt =>
+        attempt.containers.append_cloned(containers)
+        attempt.volumes.append_cloned(taken)
+    })?
+    let on = ic.docker.Route.target()
+    for container in containers {
+        if ic.engine.moves.removed_on(on, ["rm", "-f", "$container"]) is .Some(why) {
+            fail ic.Fail { said: "could not remove $container, the copy kept here: $why" }
+        }
+    }
+    for volume in kept.volumes {
+        if !taken.contains(volume) { ic.engine.moves.run_on(on, ["volume", "rm", "$volume"], ic.docker.READ_LIMIT)? }
+    }
+    ic.engine.moves.update_journal({ mut journal => close_kept(mut journal, kept.moved) })?
+    // A cleanup may have been at it since it was offered.
+    [volume.clone() for volume in taken if is_there(volume)?]
+}
+
+priv fn close_kept(mut journal: ic.engine.moves.Journal, moved: ic.engine.moves.Moved) {
+    for entry in mut journal.moved {
+        if entry.slug == moved.slug && entry.at == moved.at && entry.from == moved.from { entry.removed = true }
+    }
+}
+
+/// Whether this computer has a volume of that name.
+fn is_there(volume: str) -> bool needs { ic.docker.Cli } fails { ic.Fail } {
+    match ic.engine.moves.presence_on(ic.docker.Route.target(), ["volume", "inspect", "$volume"]) {
+        .Exists => true,
+        .Absent => false,
+        .Unknown { why } => fail ic.Fail { said: "docker does not say whether it has a volume named $volume: $why" },
+    }
+}
+
+priv fn Receiving.take_key(mut r: Receiving, payload: [u8]) fails { ic.Fail } {
+    if r.manifest is .None { fail out_of_order(.Key, false) }
+    let kind = if payload.len() > 0 { payload[0] } else { 0 }
+    if kind == AT_REST_KEY {
+        r.at_rest_key = .Some(payload[1..].to_vec())
+    } else if kind == BACKUP_KEY {
+        r.backup_key = .Some(payload[1..].to_vec())
+    } else {
+        fail ic.Fail { said: "the other computer sent a key of an unknown kind." }
+    }
+}
+
+/// What the source says between two sections: it is there, it waits for the sandbox to be idle, or it gave up.
+priv fn Receiving.take_note(mut r: Receiving, payload: [u8]) needs { ic.ui.Screen } fails { ic.Fail } {
+    let note = ic.json.parse(std.text.from_utf8_lossy(payload)) ?? .Null
+    if ic.json.text(note, "/abort") is .Some(why) {
+        r.gave_up = true
+        fail ic.Fail { said: "the other computer gave up: $why" }
+    }
+    if ic.json.text(note, "/waiting") == .Some("idle") {
+        say(r.plan.slug, "waiting-idle", [
+            ("liveTurns", ic.json.num(ic.json.count(note, "/liveTurns") ?? 0)),
+            ("waitedMs", ic.json.num(ic.json.count(note, "/waitedMs") ?? 0)),
+        ])
+    }
+}
+
+/// One section, from its first record to its last.
+priv fn Receiving.take_part(mut r: Receiving, mut line: Line, payload: [u8], mut tally: Tally)
+    needs { ic.Device } fails { ic.Fail }
+{
+    if r.manifest is .None { fail out_of_order(.Begin, false) }
+    let begin = ic.json.parse(std.text.from_utf8_lossy(payload)) ?? .Null
+    let name = ic.json.text(begin, "/name") ?? ""
+    let kind = ic.json.text(begin, "/kind") ?? ""
+    if kind == "image" && name == r.plan.image { r.take_image(mut line, mut tally)?; return }
+    let changes = kind == "remove" || kind == "delta"
+    if kind != "volume" && !(changes && r.warm) {
+        let named = ic.util.clip(ic.util.visible(std.text.from_utf8_lossy(payload)), 200)
+        fail ic.Fail { said: "the stream carries something this ic does not know ($named)." }
+    }
+    let .Some(volume) = r.plan.volume(name) else {
+        fail ic.Fail { said: "the stream carries a volume (${ic.util.clip(ic.util.visible(name), 200)}) the plan never named." }
+    }
+    if changes && !r.here.contains(name) {
+        fail ic.Fail { said: "the stream sends changes to $name before the volume." }
+    }
+    match kind {
+        "volume" => r.take_volume(mut line, volume, mut tally)?,
+        "delta" => r.take_changes(mut line, volume, mut tally)?,
+        _ => take_removals(mut line, r.plan, volume)?,
+    }
+}
+
+priv fn Receiving.take_image(r: Receiving, mut line: Line, mut tally: Tally) needs { ic.Device } fails { ic.Fail } {
+    let image = r.plan.image.clone()
+    let _ = named(image, try take_section(mut line, helper_command(["load", "-q"]), mut tally))?
+    if !ic.docker.image_exists(image) { fail ic.Fail { said: "$image did not arrive whole." } }
+}
+
+/// A failure of the section that carries `what`.
+priv fn named(what: str, done: Result<std.json.Value, ic.Fail>) -> std.json.Value fails { ic.Fail } {
+    match done {
+        .Ok(finish) => finish.clone(),
+        .Err(e) => fail ic.Fail { said: "$what: ${e.said}" },
+    }
+}
+
+/// A whole volume, into a new one.
+priv fn Receiving.take_volume(mut r: Receiving, mut line: Line, volume: PlanVolume, mut tally: Tally)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let name = volume.name.clone()
+    if r.here.contains(name) { fail ic.Fail { said: "the stream copies $name whole a second time." } }
+    create_volume(r.move_id, volume)?
+    r.here.push(name.clone())
+    say(r.plan.slug, "volume", [("volume", ic.json.str(name)), ("total", ic.json.num(volume.bytes))])
+    let finish = write_volume(mut line, r.plan, volume, mut tally)?
+    // On a warm move the look after the last changes checks it.
+    if r.warm { return }
+    let ours = ic.engine.moves.manifest(ic.docker.Route.target(), name, helper_image(r.plan)?, volume.docker_data)?
+    r.hold_against(name, finish, ours.files, ours.hash)?
+}
+
+/// What changed in a volume that is here. Those of the last round come with what the whole volume has to be.
+priv fn Receiving.take_changes(mut r: Receiving, mut line: Line, volume: PlanVolume, mut tally: Tally)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let name = volume.name.clone()
+    let finish = write_volume(mut line, r.plan, volume, mut tally)?
+    if !r.last { return }
+    if ic.json.count(finish, "/files") is .None || ic.json.text(finish, "/hash") is .None {
+        fail ic.Fail { said: "the last changes to $name came without what to check them by." }
+    }
+    let index = look_in(staging_dir(r.move_id), name)
+    look(r.plan.slug, volume, helper_image(r.plan)?, index, true)?
+    let ours = facts_of(index)?
+    r.hold_against(name, finish, ours.files, ours.hash)?
+    r.looked.push(name)
+}
+
+/// Holds what is here now against what the source said that it is there.
+priv fn Receiving.hold_against(mut r: Receiving, name: str, finish: std.json.Value, files: u64, hash: str)
+    needs { ic.ui.Screen } fails { ic.Fail }
+{
+    let there = ic.json.count(finish, "/files")
+    if there != .Some(files) || ic.json.text(finish, "/hash") != .Some(hash.clone()) {
+        fail ic.Fail { said: "the copy of $name does not match the original (${there ?? 0} files there, $files here)." }
+    }
+    r.checked.push(name.clone())
+    say(r.plan.slug, "volume", [
+        ("volume", ic.json.str(name)), ("files", ic.json.num(files)), ("checked", ic.json.bool(true)),
+    ])
+}
+
+/// A section's tar, written into the volume. Answers what closed the section.
+priv fn write_volume(mut line: Line, plan: Plan, volume: PlanVolume, mut tally: Tally) -> std.json.Value
+    needs { ic.Device } fails { ic.Fail }
+{
+    let writer = free_helper(plan.slug, "write")
+    let cmd = helper_command(tar_in_args(writer, volume.name, volume.docker_data, helper_image(plan)?))
+    let done = try take_section(mut line, cmd, mut tally)
+    helper_gone(writer)
+    named(volume.name, done)?
+}
+
+/// The paths that a volume no longer has, gathered whole before any of them goes.
+priv fn take_removals(mut line: Line, plan: Plan, volume: PlanVolume) needs { ic.Device } fails { ic.Fail } {
+    let list: Vec<u8> = []
+    while true {
+        let record = line.next()?
+        match record.kind {
+            .Data => {
+                if list.len() + record.payload.len() > MOST_REMOVALS {
+                    fail ic.Fail { said: "the other computer's list of removals is over the limit." }
+                }
+                list.append_copy(record.payload)
+            },
+            .Finish => break,
+            _ => fail out_of_order(record.kind, true),
+        }
+    }
+    if delta.removals(list)? > 0 { remove_paths(plan.slug, volume, helper_image(plan)?, move list)? }
+}
+
+/// The volume, with the labels it had there and this side named where the source's was. It is this move's to remove
+/// from before it is there, so nobody else's may have the name.
+fn create_volume(move_id: str, volume: PlanVolume) needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let name = volume.name.clone()
+    if is_there(name)? { fail ic.Fail { said: "a volume named $name was made on this computer while the sandbox was on its way." } }
+    let args: Vec<str> = ["volume", "create"]
+    for (key, value) in volume.labels.entries_cloned() {
+        let given = if key == ic.sandbox.labels.SIDE { ic.sandbox.side.here().wire() } else { value }
+        args.append_move(["--label", "$key=$given"])
+    }
+    args.push(name.clone())
+    update(move_id, { mut attempt => attempt.volumes.push(name.clone()) })?
+    ic.engine.moves.run_on(ic.docker.Route.target(), args, ic.docker.READ_LIMIT)?
+}
+
+/// The image whose tar and find work on the volumes: the sandbox's own, or the base it was built on.
+fn helper_image(plan: Plan) -> str needs { ic.docker.Cli } fails { ic.Fail } {
+    for image in [plan.image.clone(), plan.base_image.clone()] { if ic.docker.image_exists(image) { return image.clone() } }
+    fail ic.Fail { said: "neither ${plan.image} nor ${plan.base_image} is on this computer to copy with." }
+}
+
+/// The end of the stream: whether everything came.
+priv fn Receiving.carried(mut r: Receiving) -> Carried needs { ic.Device } fails { ic.Fail } {
+    let .Some(manifest) = r.manifest.clone() else {
+        fail ic.Fail { said: "the stream ended without saying what it carried." }
+    }
+    if r.warm && !r.last { fail ic.Fail { said: "the stream ended before the sandbox was stopped there." } }
+    for volume in r.plan.volumes.clone() {
+        if !r.is_left_there(volume.name) { continue }
+        // A source that does not know the word sent it, and the kept copy holds this computer's own.
+        if !r.here.contains(volume.name) {
+            create_volume(r.move_id, volume)?
+            r.here.push(volume.name.clone())
+        }
+        r.checked.push(volume.name.clone())
+    }
+    for volume in r.plan.volumes {
+        if !r.here.contains(volume.name) { fail ic.Fail { said: "the stream ended without ${volume.name}." } }
+        if !r.checked.contains(volume.name) {
+            fail ic.Fail { said: "the stream ended without the last changes to ${volume.name}." }
+        }
+    }
+    Carried {
+        manifest,
+        at_rest_key: r.at_rest_key.clone(),
+        backup_key: r.backup_key.clone(),
+        looked: r.looked.clone(),
+    }
+}

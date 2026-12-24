@@ -1,0 +1,88 @@
+namespace ic.sandbox.backup
+
+const LOCAL_REPO: str = "/home/me/.intentic/backups/abc/repo"
+
+priv fn into(text: str, location: ic.sandbox.backup_repo.Location) -> Option<u64> {
+    last_full_into(marker_of(text)?, location, LOCAL_REPO)
+}
+
+test "the last full backup counts only for the repository it went into" {
+    let here: ic.sandbox.backup_repo.Location = .Folder { path: "$LOCAL_REPO" }
+    let old: ic.sandbox.backup_repo.Location = .Remote { url: "s3:host/old" }
+    let new: ic.sandbox.backup_repo.Location = .Remote { url: "s3:host/new" }
+    let body = last_full_body(42, "s3:host/old", .None)
+    assert into(body, old) == .Some(42)
+    // A new repository has no backups yet.
+    assert into(body, new) is .None && into(body, here) is .None
+    // An older ic's bare stamp is this machine's disk.
+    assert into("41\n", here) == .Some(41)
+    assert into("41", old) is .None
+    for other in ["garbage", "", "{}", r#"{"at":"42"}"#, r#"{"at":-1}"#] { assert marker_of(other) is .None }
+}
+
+test "the marker is what every ic writes" {
+    assert last_full_body(42, "s3:host/old", .None) == r#"{"at":42,"repo":"s3:host/old"}"#
+    assert last_full_body(42, "/r", .Some("1234abcd")) == r#"{"at":42,"repo":"/r","snapshot":"1234abcd"}"#
+}
+
+test "the listing says the newer of the daily and the drive backup" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        assert last_backup("abc") == std.json.Value.Null
+        std.sys.Fs.make_dir_all(backups_dir("abc"))?
+        ic.files.replace(last_path("abc"), "40\n")?
+        assert last_backup("abc") == ic.fake.json(r#"{"at":40,"repo":"/h/backups/abc/repo","snapshot":null}"#)
+        ic.files.replace(last_drive_path("abc"), last_full_body(41, "/usb/x", .Some("12")))?
+        assert last_backup("abc") == ic.fake.json(r#"{"at":41,"repo":"/usb/x","snapshot":"12"}"#)
+        ic.files.replace(last_path("abc"), last_full_body(42, "/r", .Some("34")))?
+        assert last_backup("abc") == ic.fake.json(r#"{"at":42,"repo":"/r","snapshot":"34"}"#)
+        // Nor does either count for the other's question.
+        assert last_here("abc") == .Some(42)
+        assert last_full("abc", .Folder { path: "/usb/x" }) is .None
+    }
+}
+
+test "the last backup is said on the volume with its side" {
+    let arch = ic.sandbox.side.Side.new("linux", .Some("arch"))
+    let body = backup_body(arch, "1234abcd")
+    let written = ic.fake.json(ic.sandbox.inside.stamp(jsonx.encode(body), 9))
+    assert ic.json.text(written, "/snapshot") == .Some("1234abcd")
+    assert ic.json.text(written, "/scope") == .Some("full")
+    assert backup_of(written) == .Some((arch, 9))
+    assert backup_of(ic.fake.json(r#"{"at":9}"#)) is .None
+}
+
+test "what this side holds is a folder or a key without one" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        assert held_here() == []
+        for dir in ["/h/backups/b/repo", "/h/keys"] { std.sys.Fs.make_dir_all(dir)? }
+        for file in ["/h/backups/note", "/h/keys/backup-a.key", "/h/keys/backup-b.key", "/h/keys/backup-.key", "/h/keys/at-rest-c.key"] {
+            ic.files.replace(file, "x")?
+        }
+        assert held_here() == ["a", "b"]
+    }
+}
+
+test "a key is sixty four hex characters made once and never the same twice" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        let first = ensure_key("a")?
+        let key = ic.files.text(first) ?? ""
+        assert key.len() == 64 && std.bytes.of_str(key).all({ b => std.text.is_ascii_hexdigit(b) })
+        assert (ic.files.text(ensure_key("b")?) ?? "") != key
+        assert ensure_key("a")? == first && ic.files.text(first) == .Some(key)
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Keep it with the backups")
+    }
+}
+
+/// A run cut off between making the file and writing it: restic takes no empty password, so every backup after it would
+/// fail, and the file is never made again.
+test "an empty backup key is made again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        std.sys.Fs.make_dir_all("/h/keys")?
+        ic.files.replace("/h/keys/backup-a.key", "")?
+        assert (ic.files.text(ensure_key("a")?) ?? "").len() == 64
+    }
+}

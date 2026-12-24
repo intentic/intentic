@@ -19,6 +19,10 @@ const CAP: u64 = 8 << 20;
 const TAIL: usize = 256 << 10;
 
 pub fn log_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return home.join("logs");
+    }
     if let Ok(dir) = std::env::var("INTENTIC_LOG_DIR") {
         if !dir.is_empty() {
             return PathBuf::from(dir);
@@ -30,6 +34,10 @@ pub fn log_dir() -> PathBuf {
 /// ~/.intentic — the per-user state dir (channel records, logs). INTENTIC_HOME to move it, as recreate.sh
 /// honored for its channel record.
 pub fn intentic_home() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return home;
+    }
     if let Ok(dir) = std::env::var("INTENTIC_HOME") {
         if !dir.is_empty() {
             return PathBuf::from(dir);

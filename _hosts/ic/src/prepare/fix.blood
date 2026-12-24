@@ -1,0 +1,191 @@
+/// Doing something about a requirement: a function each, honest about what it achieved.
+namespace ic.prepare.fix
+
+/// What a fix accomplished.
+@derive(Copy, Eq, Show)
+pub enum Done {
+    /// It is in effect; carry on.
+    Now,
+    /// Windows has to restart first.
+    AfterRestart,
+    /// Only the next sign-in picks it up.
+    AfterSignOut,
+}
+
+/// Why a fix did not happen.
+@derive(Eq, Show)
+pub enum Trouble {
+    /// The administrator prompt was answered with no: an answer, and no failure.
+    Cancelled,
+    /// The administrator prompt closed itself, twice, with nobody answering it.
+    Unanswered,
+    Failed { why: str },
+}
+
+/// How long a program runs that has no time of its own to keep.
+pub const TO_ITS_END: std.time.Duration = std.time.seconds(365 * 24 * 3600)
+
+/// Installs our engine, which starts it. Where this PC's sandboxes still run on Docker Desktop (`beside`) it goes in
+/// beside that one, not in use, and the move that follows switches.
+pub fn install_intentic_engine(beside: bool) -> Done needs { ic.Device } fails { Trouble } {
+    or_trouble(try ic.engine.installing.install(!beside, { sentence, _ => ic.prepare.rows.progress(sentence) }))?
+}
+
+/// Carries this side's sandboxes off Docker Desktop onto our engine, and switches the PC at the end. Asking for the
+/// setup was the yes.
+pub fn move_to_intentic_engine() -> Done needs { ic.Device } fails { Trouble } {
+    or_trouble(try ic.engine.moves.run("intentic", true))?
+}
+
+pub fn start_intentic_engine() -> Done needs { ic.Device } fails { Trouble } {
+    or_trouble(try ic.engine.running.start(false))?
+}
+
+priv fn or_trouble(went: Result<(), ic.Fail>) -> Done fails { Trouble } {
+    if went is .Err(e) { fail .Failed { why: e.said.clone() } }
+    .Now
+}
+
+/// The job that fixes a requirement as administrator; `.None` for one that is fixed without. Fails when nobody can say
+/// whose account it is about.
+priv fn job_for(id: str, facts: ic.prepare.plan.Facts) -> Option<ic.prepare.administrator.Job> fails { Trouble } {
+    match id {
+        "wsl-features" => .Some(.Features),
+        "wsl-kernel" => .Some(.Kernel),
+        "docker-users" => .Some(.Group { account: account(facts)? }),
+        _ => .None,
+    }
+}
+
+/// The account the setup is for, `PC\name` when Windows said so.
+fn account(facts: ic.prepare.plan.Facts) -> str fails { Trouble } {
+    let who = if facts.user_qualified.len() > 0 { facts.user_qualified } else { facts.user }
+    if who.len() == 0 { fail .Failed { why: "could not work out which account to add to docker-users." } }
+    who.clone()
+}
+
+/// Every one of `requirements` that takes an administrator, behind one prompt: what came of each, by its id.
+pub fn elevated(requirements: [ic.prepare.plan.Requirement], facts: ic.prepare.plan.Facts)
+    -> Vec<(str, Result<Done, Trouble>)> needs { ic.Device } fails { Trouble }
+{
+    let jobs: Vec<ic.prepare.administrator.Job> = []
+    for requirement in requirements { if job_for(requirement.id, facts)? is .Some(job) { jobs.push(job) } }
+    if jobs.len() == 0 { return [] }
+    let went = ic.prepare.administrator.run(jobs, "Setting up this device", true)?
+    let all: Vec<(str, Result<Done, Trouble>)> = []
+    for i in 0..jobs.len() {
+        let id = jobs[i].id()
+        // What the app was told of a job while a script ran it: its two ends.
+        if went[i].started { ic.prepare.rows.state(id, "start") }
+        let code = went[i].exit(jobs[i])
+        if code is .Some(code) { ic.prepare.rows.state(id, "exit:$code") }
+        let outcome: Result<Done, Trouble> = match code {
+            .None => .Err(.Failed { why: "$id did not finish" }),
+            .Some(code) => match (try took_effect(jobs[i], went[i], code)) {
+                .Ok(done) => .Ok(done),
+                .Err(.Failed { why }) if why.len() > 0 => .Err(.Failed { why }),
+                .Err(_) => .Err(.Failed { why: "$id did not finish (Windows reported code $code)" }),
+            },
+        }
+        if outcome is .Err(_) { reported(went[i].complaint()) }
+        all.push((id, outcome))
+    }
+    all
+}
+
+/// One requirement fixed as administrator by itself: what a repair offers one at a time. `what` is the work in a
+/// reader's words and `named` the same for the sentence that says it failed.
+priv fn alone(job: ic.prepare.administrator.Job, what: str, named: str) -> Done needs { ic.Device } fails { Trouble } {
+    let went = ic.prepare.administrator.run([job.clone()], what, false)?
+    let code = went[0].exit(job) ?? -1
+    match (try took_effect(job, went[0], code)) {
+        .Ok(done) => done,
+        .Err(e) => {
+            reported(went[0].complaint())
+            if e is .Failed { why } && why.len() > 0 { fail e }
+            fail not_finished(named, code)
+        },
+    }
+}
+
+/// That Windows refused something, with its code.
+fn not_finished(named: str, code: i64) -> Trouble {
+    .Failed { why: "$named did not finish (Windows reported code $code). The log below has what Windows said; trying again often works." }
+}
+
+/// Windows' own last words, for the log: the row on the screen has a sentence of ours. All of it can be pages of dism's
+/// progress.
+fn reported(lines: [str]) needs { ic.ui.Screen } {
+    let kept = lines[lines.len().saturating_sub(4)..].to_vec()
+    if kept.len() > 0 { ic.ui.Screen.note("Windows reported:\n         ${std.text.join(kept, "\n         ")}") }
+}
+
+/// What a job whose programs ended with `code` achieved. Fails when they did not do it, with a reason where there is a
+/// better one than the code.
+priv fn took_effect(job: ic.prepare.administrator.Job, went: ic.prepare.administrator.Went, code: i64) -> Done
+    needs { ic.Device } fails { Trouble }
+{
+    match job {
+        .Features => {
+            if code != 0 { fail .Failed { why: "" } }
+            // Turning a Windows feature on takes a restart. A PC whose features were on already only got WSL itself,
+            // and asking that one to restart was a restart for nothing, so the PC is asked.
+            match (try ic.prepare.facts.read(ic.prepare.facts.LIMIT)) {
+                .Ok(facts) if ic.prepare.plan.restart_unneeded(facts) => {
+                    ic.ui.Screen.note("WSL2 is working already; no restart is needed for it.")
+                    .Now
+                },
+                // Another restart would change nothing, and lead back to here.
+                .Ok(facts) if went.lacks_wsl() && !facts.servicing_reboot_pending => fail .Failed {
+                    why: "Windows Subsystem for Linux could not be installed (Windows reported code ${went.codes[0]}). It is downloaded from the internet: check the connection, or try again in an hour",
+                },
+                _ => .AfterRestart,
+            }
+        },
+        .Kernel => if code == 0 { .Now } else { fail .Failed { why: "" } },
+        .Group { account } => if code == 0 || in_docker_users(account) { .AfterSignOut } else { fail .Failed { why: "" } },
+    }
+}
+
+/// Whether the group has the account. `net.exe` answers an add with the same code for "already a member" and for a
+/// refusal, so what counts is the roster. A local member is listed bare, a domain or Entra one as `DOMAIN\user`.
+const IN_DOCKER_USERS: str = r#"$name = %NAME%
+$short = $name.Split('\')[-1]
+$roster = @()
+foreach ($line in (net.exe localgroup docker-users 2>&1)) { $roster += ([string]$line).Trim() }
+if (($roster -contains $name) -or ($roster -contains $short)) { exit 0 }
+exit 1
+"#
+
+fn in_docker_users(account: str) -> bool needs { bounded.Programs } {
+    let script = IN_DOCKER_USERS.replace("%NAME%", ic.prepare.shell.quoted(account))
+    ic.prepare.shell.run(script, std.time.seconds(60)).ok()
+}
+
+/// Turns on WSL2.
+pub fn enable_wsl_features() -> Done needs { ic.Device } fails { Trouble } {
+    alone(.Features, "Turning on WSL2", "turning on WSL2")?
+}
+
+/// Updates WSL's kernel, on a PC whose features are on.
+pub fn update_wsl_kernel() -> Done needs { ic.Device } fails { Trouble } {
+    alone(.Kernel, "Updating WSL2", "updating WSL2")?
+}
+
+/// Lets the account that asked use Docker Desktop's engine.
+pub fn add_to_docker_users(facts: ic.prepare.plan.Facts) -> Done needs { ic.Device } fails { Trouble } {
+    let job: ic.prepare.administrator.Job = .Group { account: account(facts)? }
+    alone(job, "Giving this account permission to use Docker", "adding this account to docker-users")?
+}
+
+/// Restarts Windows, once the reader said so. With `/t 0` and nothing longer: any delay makes Windows add `/f`, which
+/// closes programs with unsaved work.
+pub fn restart_windows() needs { bounded.Programs } fails { ic.Fail } {
+    let script = "$$ErrorActionPreference = 'Continue'\nshutdown.exe /r /t 0 /c \"intentic: finishing Docker setup\"\nexit $$LASTEXITCODE\n"
+    let ran = ic.prepare.shell.run(script, TO_ITS_END)
+    if !ran.ok() {
+        fail ic.Fail {
+            said: "Windows refused to restart (${ran.stderr.trim()}). Restart this device yourself; the setup continues once you are back.",
+        }
+    }
+}

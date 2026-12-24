@@ -1,0 +1,154 @@
+/// Asking a console program to stop, as its close button would (2026-11-02).
+///
+/// `taskkill` without /F only posts WM_CLOSE to a program's top-level windows. A console program has none, so taskkill
+/// answers "This process can only be terminated forcefully" and the program never hears anything: every stop of a
+/// console game server on the owner's PC was forced, its save cut off. What a console program does hear is a console
+/// control event, and only a process attached to the same console can send one. This process has no console of its own
+/// (it is built for the WINDOWS subsystem), so it attaches to the target's, ignores the event itself, and sends
+/// CTRL_BREAK_EVENT to every process on that console: the program and what it started there. Node cannot do this: the
+/// sender must be attached to the target's console, and the agent's console is its own.
+///
+/// `--ctrl-break <pid> [--except <pid>]` exits with one of the codes below; what each means is said on stderr too.
+namespace launcher
+
+/// The event was sent.
+priv const EXIT_SENT: u32 = 0
+/// Anything the other codes do not say.
+priv const EXIT_FAILED: u32 = 1
+/// There was no console to send it on: `pid` is a windowed program, one started with no console at all (Node's
+/// `detached`), or already gone.
+priv const EXIT_NO_CONSOLE: u32 = 2
+/// `pid` owns a top-level window, so WM_CLOSE (taskkill without /F) is how it is asked, and a Ctrl-Break on top of that
+/// would end mid-save a program that handles WM_CLOSE but not the break.
+priv const EXIT_HAS_WINDOW: u32 = 3
+/// The `--except` process is on the same console, so nothing was sent: the event goes to every process on a console,
+/// and the agent asking must never be one of them.
+priv const EXIT_SHARED: u32 = 4
+
+priv const BREAK_USAGE: str = "usage: intentic-launch --ctrl-break <pid> [--except <pid>]"
+
+priv const CTRL_BREAK_EVENT: u32 = 1
+
+/// Who to ask, and who must not hear it.
+@derive(Copy, Eq, Show)
+pub struct BreakAsk {
+    pid: u32
+    except: Option<u32>
+}
+
+/// Whether this command line asks for a Ctrl-Break rather than a launch.
+priv fn asks_for_break(argv: Vec<std.bytes.Bytes>) -> bool {
+    argv.len() > 0 && is_word(argv[0], "--ctrl-break")
+}
+
+/// Reads the command line, without the launcher's own name, when `asks_for_break` is true.
+pub fn BreakAsk.parse(argv: Vec<std.bytes.Bytes>) -> BreakAsk fails { Refused } {
+    if argv.len() == 2 { return BreakAsk { pid: pid_of(argv[1])?, except: .None } }
+    if argv.len() == 4 && is_word(argv[2], "--except") {
+        return BreakAsk { pid: pid_of(argv[1])?, except: .Some(pid_of(argv[3])?) }
+    }
+    fail Refused { why: BREAK_USAGE }
+}
+
+priv fn pid_of(word: std.bytes.Bytes) -> u32 fails { Refused } {
+    let pid = std.num.parse_u32(shown(word).trim()) ?? 0
+    if pid == 0 { fail Refused { why: "a process id is a whole number above zero. $BREAK_USAGE" } }
+    pid
+}
+
+/// Whether a window of this class is one the program made. Input Method windows are Windows' own: it makes one for any
+/// thread that touches a window, and they never close the program they belong to.
+priv fn counts_as_its_window(class: str) -> bool {
+    class != "IME" && class != "MSCTFIME UI"
+}
+
+/// Answers the ask, and the code this process exits with.
+pub fn BreakAsk.run(argv: Vec<std.bytes.Bytes>) -> u32 needs { Callbacks, Kernel, User, std.sys.Stdio } {
+    try { BreakAsk.parse(argv)?.send()? } catch {
+        Refused { why } => {
+            std.sys.Stdio.eprintln(why)
+            EXIT_FAILED
+        }
+    }
+}
+
+priv fn BreakAsk.send(ask: BreakAsk) -> u32 needs { Callbacks, Kernel, User, std.sys.Stdio } fails { Refused } {
+    let pid = ask.pid
+    if owns_window(pid) {
+        std.sys.Stdio.eprintln("pid $pid has a window: WM_CLOSE asks it, so no Ctrl-Break was sent")
+        return EXIT_HAS_WINDOW
+    }
+    let _ = Kernel.free_console()
+    if Kernel.attach_console(pid) == 0 {
+        let error = Kernel.last_error()
+        std.sys.Stdio.eprintln("pid $pid has no console to send a Ctrl-Break on (error $error): a windowed program, one started without a console, or gone")
+        return EXIT_NO_CONSOLE
+    }
+    if ask.except is .Some(except) {
+        if console_processes()?.any({ each => each == except }) {
+            let _ = Kernel.free_console()
+            std.sys.Stdio.eprintln("pid $pid shares its console with pid $except, which a Ctrl-Break there would end too, so none was sent")
+            return EXIT_SHARED
+        }
+    }
+    let _ = Kernel.set_ctrl_handler(.Some(Callbacks.ignore_break()), 1)
+    // Group 0: every process attached to this console, which is the program and what it started there.
+    let sent = Kernel.send_ctrl_event(CTRL_BREAK_EVENT, 0)
+    let error = Kernel.last_error()
+    // The event is delivered on a thread of each process; leaving the console at once has been seen to lose it.
+    Kernel.sleep(100)
+    let _ = Kernel.free_console()
+    if sent == 0 { fail Refused { why: "could not send Ctrl-Break on pid $pid's console (error $error)" } }
+    EXIT_SENT
+}
+
+/// The processes attached to the console this process is attached to now. Not knowing them is a failure, not an empty
+/// list: the caller asked for one of them to be spared.
+priv fn console_processes() -> Vec<u32> needs { Kernel } fails { Refused } {
+    let room: u64 = 256
+    loop {
+        let pids: Vec<u32> = Vec.filled(room, 0)
+        let count = Kernel.console_processes(mut pids, room.to_u32()).to_u64()
+        if count == 0 {
+            fail Refused { why: "could not list the processes on the console (error ${Kernel.last_error()})" }
+        }
+        if count <= room {
+            pids.truncate(count)
+            return pids
+        }
+        // Too many for the list, which is then left empty and `count` is how many there are.
+        room = count + 16
+    }
+}
+
+/// Whether `pid` owns a top-level window, visible or hidden, that taskkill's WM_CLOSE reaches.
+priv fn owns_window(pid: u32) -> bool needs { Callbacks, User } {
+    let search = WindowSearch { pid }
+    let _ = User.each_window(Callbacks.each_window(), mut search)
+    search.found != 0
+}
+
+/// Called by EnumWindows for each top-level window, until it answers 0.
+@target(os: "windows")
+@c_fn("intentic_launch_each_window")
+priv fn each_window(window: u64, mut search: WindowSearch) -> i32 {
+    provide { User } {
+        let owner: u32 = 0
+        let _ = User.window_owner(window, mut owner)
+        if owner != search.pid { return 1 }
+        let class: [u16; 64] = [0; 64]
+        let length = User.window_class(window, mut class, 64)
+        if !counts_as_its_window(std.utf16.utf16_to_utf8_lossy(class[..length.to_u64()])) { return 1 }
+        search.found = 1
+        0
+    }
+}
+
+/// Keeps this process alive through the event it sends to its own (borrowed) console. Windows calls it on a thread of
+/// its own making.
+@target(os: "windows")
+@c_fn("intentic_launch_ignore_break", signal_safe: true)
+priv fn ignore_break(event: u32) -> i32 {
+    let _ = event
+    1
+}

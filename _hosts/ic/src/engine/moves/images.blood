@@ -1,0 +1,73 @@
+/// Images put on the other engine as they are on this one.
+namespace ic.engine.moves
+
+/// How long one image's pull onto the other engine may take: a sandbox image is gigabytes on a home connection.
+const PULL_LIMIT: std.time.Duration = std.time.seconds(90 * 60)
+
+/// `images` on the target as they are on the source. One that came from a registry is pulled there by the digest it was
+/// pulled as; the rest go through `docker save | docker load`. Docker Desktop's containerd store keeps the compressed
+/// blob only of a layer it downloaded, not of one another image had already unpacked, and its `docker save` then exits
+/// 0 with the manifests and none of the layers, so a save is the last resort. The caller checks that each image arrived
+/// whole either way.
+fn carry_images(ends: Ends, images: [str], slug: str, log: ic.logfile.Log) needs { Copying } fails { ic.Fail } {
+    let rest: Vec<str> = []
+    let total = 0u64
+    for image in images {
+        let digest = repo_digest(ends.source, image)
+        let pulled = digest is .Some(at) && pull_as(ends.target, at, image, slug, log)
+            && same_image(ends.source, ends.target, image)
+        if !pulled {
+            rest.push(image.clone())
+            total += image_bytes(ends.source, image) ?? 0
+        }
+    }
+    if rest.len() > 0 { stream_images(ends, rest, total, slug, log)? }
+}
+
+/// `images`, some `total` bytes of them, from one engine's `docker save` into the other's `docker load`.
+fn stream_images(ends: Ends, move images: Vec<str>, total: u64, slug: str, log: ic.logfile.Log)
+    needs { Copying } fails { ic.Fail }
+{
+    let save: Vec<str> = ["save"]
+    save.append_move(images)
+    let load = Load { slug: slug.clone(), step: "image", total, record: TAR_BLOCK }
+    pipe(archive_command(ends.source, save), archive_command(ends.target, ["load", "-q"]), load, log)?
+}
+
+/// Pulls `digest` on an engine and gives it the name `image`. False when the registry could not be reached or refused
+/// it: the save is what is left.
+pub fn pull_as(on: ic.docker.Target, digest: str, image: str, slug: str, log: ic.logfile.Log) -> bool
+    needs { Copying }
+{
+    say(slug, "image", [("pulling", ic.json.str(image))])
+    let command = ic.docker.command_on(on, ["pull", "-q", "$digest"])
+    let .Ok(ran) = beating(BEAT_EVERY, { => try bounded.Programs.capture(command, PULL_LIMIT) }) else { return false }
+    log.line("pull $digest: ${if ran.success() { "done" } else { last_words(ran.stderr) }}")
+    ran.success() && (try run_on(on, ["tag", "$digest", "$image"], ic.docker.READ_LIMIT)).is_ok()
+}
+
+/// Runs `work` with the move's heartbeat kept fresh, for the steps that say nothing for longer than
+/// [[ic_client.engine.STALE_HEARTBEAT_MS]]: a volume's files listed and hashed, a pull, the sandbox coming up. No beat
+/// lands after it.
+@inline
+pub fn beating<T>(every: std.time.Duration, work: () -> T) -> T
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks }
+{
+    let vars = std.sys.Env.snapshot()
+    let stop = std.sync.WaitFlag.new()
+    let done = scope {
+        let heart = fork { keep_beating(vars, every, stop) }
+        let done = work()
+        stop.notify_all()
+        std.tasks.Task.join_ok(move heart)
+        done
+    }
+    std.sync.WaitFlag.close(move stop)
+    done
+}
+
+priv fn keep_beating(vars: std.sys.EnvMap, every: std.time.Duration, stop: std.sync.WaitFlag)
+    needs { std.sys.Clock, std.sys.Fs }
+{
+    provide { std.sys.Env.Fixed(vars.clone()) } { while ic.util.next_beat(stop, every) { heartbeat() } }
+}

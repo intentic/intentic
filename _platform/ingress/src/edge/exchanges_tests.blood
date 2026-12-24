@@ -1,0 +1,25 @@
+namespace ingress.edge
+
+test "only a request with nothing left to stream is sent again" {
+    let get: reactor.http1.Request = reactor.http1.Request.new("GET", "/files")
+    get.headers.add("x-kept", "1")?
+    let .Some(copy) = replayable(get) else { assert false }
+    assert copy.method == "GET" && copy.target == "/files" && copy.headers.text("x-kept") == .Some("1")
+    let upload: reactor.http1.Request = reactor.http1.Request.new("POST", "/upload")
+    upload.body = .Sized { bytes: 20 }
+    assert replayable(upload) is .None
+    get.headers.add("connection", "upgrade")?
+    get.headers.add("upgrade", "websocket")?
+    assert get.is_upgrade() && replayable(get) is .None
+}
+
+test "a request goes down a tunnel in origin form, with its host and no hop of the browser's" {
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", "https://sandbox-abcdef012345.sbx.test/files?x=1")
+    request.minor = 0
+    request.headers.add("te", "trailers")?
+    request.headers.add("x-kept", "1")?
+    for_far(mut request, "sandbox-abcdef012345.sbx.test")
+    assert request.target == "/files?x=1" && request.minor == 1
+    assert request.headers.text("host") == .Some("sandbox-abcdef012345.sbx.test")
+    assert !request.headers.has("te") && request.headers.text("x-kept") == .Some("1")
+}

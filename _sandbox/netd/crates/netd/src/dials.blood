@@ -1,0 +1,178 @@
+/// The WebSockets netd dials for a tunnel, to the edge and to a parent: from the address to the session on which the far end opens its
+/// streams. When to dial, and what an ending means, is the caller's.
+namespace netd.dials
+
+/// What cannot be dialled at all.
+@derive(Eq, Show)
+pub enum Unusable {
+    Url { why: str }
+    /// The header of this name cannot carry what it was given.
+    Header { name: str }
+}
+
+/// What became of a dial.
+pub enum News {
+    /// The far end agreed: from here on it opens streams.
+    Up { headers: reactor.http1.Headers }
+    /// It answered without agreeing to anything.
+    Refused { answer: reactor.http1.Response }
+    /// Nothing came of it.
+    Failed { why: str }
+    /// It had no answer in time.
+    Unanswered
+    /// The session is over. `proven` when the far end had answered a ping.
+    Ended { how: tunnel.Ended, proven: bool }
+}
+
+pub struct Dial {
+    priv stream: reactor.Stream
+    priv request: reactor.http1.Request
+    /// When there has to be an answer.
+    priv until: Option<u64>
+    priv up: bool = false
+    /// Why TLS did not come about.
+    priv insecure: Option<str> = .None
+}
+
+/// Where a URL leads.
+@derive(Eq, Show)
+pub struct Place { pub host: str, pub port: u16, pub secure: bool, pub authority: str, pub target: str }
+
+/// Asks `url`, a `ws` or `wss` one, for a WebSocket. All that comes of it bears the name `who`, and has `patience` to become an answer.
+pub fn begin(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls, url: str, headers: Vec<(str, str)>, who: netd.who.Who, patience: u64) -> Dial needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } fails { Unusable } {
+    let place: Place = place_of(url)?
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", place.target)
+    let _ = try request.headers.set("host", place.authority)
+    for (name, value) in headers {
+        if !is_visible(value) || (try request.headers.set(name, value)) is .Err(_) { fail .Header { name: name.clone() } }
+    }
+    let stream: reactor.Stream = l.dial(place.host, place.port, who, patience)
+    let insecure: Option<str> = .None
+    if place.secure {
+        let ready: Result<(), awslc.tls.Misconfigured> = try tls.speak_edge(mut l, stream, place.host, patience)
+        if ready is .Err(why) {
+            insecure = .Some(why.message.clone())
+            l.reset(stream)
+        }
+    }
+    // Written before the connection stands, and sent once it does.
+    l.speak_http(stream, reactor.http1.Limits {})
+    let _ = l.ask_websocket(stream, mut request)
+    Dial { stream, request, until: .Some(l.now().saturating_add(patience)), insecure }
+}
+
+priv fn is_visible(text: [u8]) -> bool {
+    for byte in text { if (byte < ' ' && byte != '\t') || byte > '~' { return false } }
+    true
+}
+
+/// The place a WebSocket's URL names: 80 and 443 where it names no port, and an IPv6 address without its brackets.
+pub fn place_of(url: str) -> Place fails { Unusable } {
+    let parts: Option<std.text.Pair> = (try url.split_once("://")).ok()
+    let .Some(split) = parts else { fail .Url { why: "it has no scheme" } }
+    let secure: bool = match std.text.ascii_lower_str(split.before) {
+        "ws" => false,
+        "wss" => true,
+        _ => fail .Url { why: "its scheme is neither ws nor wss" },
+    }
+    let rest: str = split.after.clone()
+    let end: u64 = std.bytes.find_byte3(rest, 0, rest.len(), '/', '?', '#')
+    let authority: str = rest[..end].clone()
+    if std.bytes.rfind_byte(authority, '@') is .Some(at) { authority = authority[at + 1..].clone() }
+    let host: str = authority.clone()
+    let port: u16 = if secure { 443 } else { 80 }
+    // The colon of a port comes after an IPv6 address's bracket.
+    if std.bytes.rfind_byte(authority, ':') is .Some(at) && !authority[at..].contains("]") {
+        host = authority[..at].clone()
+        let digits: str = authority[at + 1..].clone()
+        if !digits.is_empty() {
+            let .Some(named) = netd.files.whole(digits) else { fail .Url { why: "its port is no number" } }
+            if named > 65535 { fail .Url { why: "its port is no number" } }
+            port = named.to_u16()
+        }
+    }
+    if host.starts_with("[") && host.ends_with("]") { host = host[1..host.len() - 1].clone() }
+    if host.is_empty() { fail .Url { why: "it names no host" } }
+    let bytes: [u8] = rest
+    let target: str = rest[end..std.bytes.find_byte3(bytes, end, rest.len(), '#', '#', '#')].clone()
+    if !target.starts_with("/") { target = "/$target" }
+    if !is_visible(target) || !is_visible(authority) || target.contains(" ") { fail .Url { why: "it holds what no URL may" } }
+    Place { host, port, secure, authority, target }
+}
+
+/// What the loop says of a dial's stream.
+pub enum Said {
+    Answered { response: reactor.http1.Response }
+    /// TLS came to nothing. `Closed` follows.
+    Insecure { error: awslc.tls.Error }
+    Farewell { code: u16, reason: str }
+    Closed { cause: Option<reactor.Cause> }
+}
+
+pub fn Dial.stream(d: Dial) -> reactor.Stream { d.stream }
+
+/// What that means for the dial. Nothing yet, or nothing at all when `stream` is another's: one before it had the same name.
+pub fn Dial.hear(mut d: Dial, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream, said: Said) -> Option<News> needs { reactor.System, netd.native.Native } {
+    if stream != d.stream { return .None }
+    match said {
+        .Answered { response } => .Some(d.answered(mut l, response)),
+        .Insecure { error } => {
+            d.insecure = .Some("$error")
+            .None
+        },
+        .Farewell { code, reason } => {
+            // Its end is told once.
+            l.rename(d.stream, .Leaving)
+            .Some(.Ended { how: tunnel.Ended.of_farewell(code, reason), proven: l.answered_at(d.stream) > 0 })
+        },
+        .Closed { cause } => .Some(d.closed(l, cause)),
+    }
+}
+
+priv fn Dial.answered(mut d: Dial, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, response: reactor.http1.Response) -> News needs { reactor.System } {
+    d.until = .None
+    if response.status != 101 {
+        d.drop(mut l)
+        return .Refused { answer: response.clone() }
+    }
+    if !reactor.ws.agrees(d.request, response) || !tunnel.carry(mut l, d.stream, .Netd) {
+        d.drop(mut l)
+        return .Failed { why: "it agreed to another WebSocket than was asked for" }
+    }
+    d.up = true
+    .Up { headers: response.headers.clone() }
+}
+
+priv fn Dial.closed(d: Dial, l: reactor.Loop<netd.who.Who, netd.who.Told>, cause: Option<reactor.Cause>) -> News needs { netd.native.Native } {
+    if d.up { return .Ended { how: tunnel.Ended.of_cause(cause), proven: l.answered_at(d.stream) > 0 } }
+    if d.insecure is .Some(why) { return .Failed { why: "TLS error: $why" } }
+    if d.until is .Some(at) && l.now() >= at { return .Unanswered }
+    .Failed { why: "IO error: ${netd.connect.worded(cause)}" }
+}
+
+/// When there has to be an answer.
+pub fn Dial.due(d: Dial) -> Option<u64> { d.until }
+
+/// There was none by then.
+pub fn Dial.late(mut d: Dial, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) -> News {
+    d.until = .None
+    d.drop(mut l)
+    .Unanswered
+}
+
+/// Ends it from this side, with a word when there is anybody to hear it. Nothing more comes under its name.
+pub fn Dial.close(d: Dial, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, code: u16, reason: str) {
+    l.rename(d.stream, .Leaving)
+    if d.up { l.close_with(d.stream, code, reason) } else { l.reset(d.stream) }
+}
+
+priv fn Dial.drop(d: Dial, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) {
+    l.rename(d.stream, .Leaving)
+    l.reset(d.stream)
+}
+
+/// A status as a reason says it: `502 Bad Gateway`.
+pub fn worded_status(status: u16) -> str {
+    let reason: str = reactor.http1.reason(status)
+    "$status ${if reason.is_empty() { "<unknown status code>" } else { reason }}"
+}

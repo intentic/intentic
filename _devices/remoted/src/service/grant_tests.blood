@@ -1,0 +1,254 @@
+namespace remoted.service.grant
+
+/// The sandbox's grant: the test vector the TypeScript signer was checked against.
+priv const KEY: str = "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+priv const SCRIPT: str = "Get-Service Spooler | Format-List *"
+priv const PAYLOAD: str = r#"{"kind":"admin-run","commandSha256":"f18ad9dcb02fccf0166beea59abd9e32541e82cb2567cd03959bda808b14d7be","nonce":"AAECAwQFBgcICQoLDA0ODw","issuedAt":1795400000000,"expiresAt":1795400300000}"#
+priv const SIG: str = "iAcYj9YGvrU8kmaA5a3oStMqlGb31HSVKboBDqD2aXLnl2SFhucx8K4mI_1N3JTZjmntUy3kmDWSNorKoz82CQ"
+priv const NOW: u64 = 1_795_400_100_000
+priv const PWSH: str = "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+
+priv fn packed(bytes: [u8]) -> str { std.enc.base64_str(bytes, .UrlNoPad) }
+
+/// The vector's envelope with another payload in it and its signature as it was.
+priv fn with_payload(payload: [u8]) -> str { jsonx.encode(Envelope { payload: packed(payload), sig: SIG }) }
+
+priv fn envelope() -> str { r#"{"payload":"eyJraW5kIjoiYWRtaW4tcnVuIiwiY29tbWFuZFNoYTI1NiI6ImYxOGFkOWRjYjAyZmNjZjAxNjZiZWVhNTlhYmQ5ZTMyNTQxZTgyY2IyNTY3Y2QwMzk1OWJkYTgwOGIxNGQ3YmUiLCJub25jZSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJpc3N1ZWRBdCI6MTc5NTQwMDAwMDAwMCwiZXhwaXJlc0F0IjoxNzk1NDAwMzAwMDAwfQ","sig":"iAcYj9YGvrU8kmaA5a3oStMqlGb31HSVKboBDqD2aXLnl2SFhucx8K4mI_1N3JTZjmntUy3kmDWSNorKoz82CQ"}"# }
+
+priv fn invocation(script: str) -> Vec<str> {
+    let args: Vec<str> = []
+    for flag in POWERSHELL_FLAGS { args.push(flag.clone()) }
+    args.push(script.clone())
+    args
+}
+
+priv fn grants() -> Grants { Grants { keys: [KEY], pq_keys: [] } }
+
+/// Why the run is refused, or `admitted`.
+priv fn asked(mut g: Grants, envelope: str, program: str, move args: Vec<str>, now: u64) -> str needs { awslc.Native } {
+    let command = remoted.service.admin.Command { program: program.clone(), args, grant: .Some(envelope.clone()) }
+    let told = try g.admit(command, now)
+    match told {
+        .Ok(_) => "admitted",
+        .Err(not_ran) => if not_ran.reason is .Refused { not_ran.why } else { "${not_ran.reason.word()}: ${not_ran.why}" },
+    }
+}
+
+priv fn asks(envelope: str, script: str, now: u64) -> str needs { awslc.Native } {
+    let g: Grants = grants()
+    asked(mut g, envelope, PWSH, invocation(script), now)
+}
+
+test "the test vector verifies" {
+    provide { awslc.Native } {
+        assert sha256_hex(SCRIPT) == "f18ad9dcb02fccf0166beea59abd9e32541e82cb2567cd03959bda808b14d7be"
+        let payload: Payload = verify(envelope(), [KEY], [])?
+        assert payload == jsonx.decode<Payload>(std.bytes.of_str(PAYLOAD))? && payload.nonce == "AAECAwQFBgcICQoLDA0ODw"
+        assert asks(envelope(), SCRIPT, NOW) == "admitted"
+        // The flags compare ignoring case, the program by its file name.
+        let shouted: Vec<str> = []
+        for flag in POWERSHELL_FLAGS { shouted.push(std.text.ascii_upper_str(flag)) }
+        shouted.push(SCRIPT.clone())
+        let g: Grants = grants()
+        assert asked(mut g, envelope(), "POWERSHELL.EXE", shouted, NOW) == "admitted"
+    }
+}
+
+test "a changed payload byte does not verify" {
+    provide { awslc.Native } {
+        // The last digit of expiresAt: a payload that still parses, no longer the one signed.
+        let payload: Vec<u8> = std.bytes.of_str(PAYLOAD)
+        payload[payload.len() - 2] = '1'
+        assert asks(with_payload(payload), SCRIPT, NOW) == "the grant is not signed by a sandbox this service trusts (1 pinned): set the service up again from the sandbox that asks"
+        // The signed payload put back the same way verifies: only that byte made the difference.
+        assert asks(with_payload(std.bytes.of_str(PAYLOAD)), SCRIPT, NOW) == "admitted"
+    }
+}
+
+test "another key does not verify but one of several pinned does" {
+    provide { awslc.Native } {
+        let other: str = flipped(KEY, 0)
+        assert valid_key(other)
+        let alone: Grants = Grants { keys: [other.clone()], pq_keys: [] }
+        assert asked(mut alone, envelope(), PWSH, invocation(SCRIPT), NOW).contains("not signed")
+        let both: Grants = Grants { keys: [other, KEY], pq_keys: [] }
+        assert asked(mut both, envelope(), PWSH, invocation(SCRIPT), NOW) == "admitted"
+        // One that is no key at all is passed over.
+        let broken: Grants = Grants { keys: ["", "AAAA", "!", KEY], pq_keys: [] }
+        assert asked(mut broken, envelope(), PWSH, invocation(SCRIPT), NOW) == "admitted"
+    }
+}
+
+priv fn holds(kind: str, issued_at: u64, expires_at: u64, nonce: str) -> bool {
+    let payload: Payload = Payload { kind: kind.clone(), command_sha256: "", nonce: nonce.clone(), issued_at, expires_at }
+    (try check_payload(payload, NOW)).is_ok()
+}
+
+test "a grant holds only within its times" {
+    provide { awslc.Native } {
+        assert asks(envelope(), SCRIPT, 1_795_400_300_000) == "admitted"
+        assert asks(envelope(), SCRIPT, 1_795_400_300_001) == "the grant expired"
+        // Issued up to 30 s ahead of this clock is a clocks' difference; more is refused.
+        assert asks(envelope(), SCRIPT, 1_795_400_000_000 - 30_000) == "admitted"
+        assert asks(envelope(), SCRIPT, 1_795_400_000_000 - 30_001).contains("future")
+        assert holds("admin-run", NOW, NOW + 300_000, "n") && !holds("admin-run", NOW, NOW + 300_001, "n")
+        assert !holds("admin-run", NOW, NOW, "n") && !holds("admin-run", NOW + 1, NOW, "n") && !holds("password", NOW, NOW + 1, "n")
+        assert !holds("admin-run", NOW, NOW + 1, "") && !holds("admin-run", NOW, NOW + 1, std.text.repeat("n", 129))
+        // No time a sandbox could write is one this cannot count with.
+        let end: u64 = 0xffff_ffff_ffff_ffff
+        assert !holds("admin-run", end - 1, end, "n") && !holds("admin-run", 0, end, "n") && !holds("admin-run", 0, 1, "n")
+    }
+}
+
+/// What a helper that pins KEY says to the vector's grant for another command.
+priv fn refuses(program: str, move args: Vec<str>) -> str needs { awslc.Native } {
+    let g: Grants = grants()
+    asked(mut g, envelope(), program, move args, NOW)
+}
+
+test "only the approved command runs" {
+    provide { awslc.Native } {
+        assert asks(envelope(), "$SCRIPT; Remove-Item x", NOW) == "the script is not the one approved"
+        assert refuses("C:\\Windows\\System32\\cmd.exe", invocation(SCRIPT)) == "a grant covers PowerShell (pwsh.exe or powershell.exe) only, not cmd.exe"
+        assert refuses("pwsh", invocation(SCRIPT)).contains("PowerShell")
+        let wrong: str = "the arguments are not the approved PowerShell invocation"
+        let extra: Vec<str> = invocation(SCRIPT)
+        extra.push("-x")
+        assert refuses(PWSH, extra) == wrong
+        let swapped: Vec<str> = invocation(SCRIPT)
+        swapped.swap(0, 1)
+        assert refuses(PWSH, swapped) == wrong
+        let file: Vec<str> = invocation(SCRIPT)
+        file[4] = "-File"
+        assert refuses(PWSH, file) == wrong && refuses(PWSH, [SCRIPT]) == wrong && refuses(PWSH, []) == wrong
+    }
+}
+
+test "a grant runs once and a refused run leaves it unused" {
+    provide { awslc.Native } {
+        let g: Grants = grants()
+        assert asked(mut g, envelope(), PWSH, invocation("other"), NOW) == "the script is not the one approved"
+        assert asked(mut g, envelope(), PWSH, invocation(SCRIPT), NOW) == "admitted"
+        assert asked(mut g, envelope(), PWSH, invocation(SCRIPT), NOW + 1) == "the grant was used already"
+        assert asked(mut g, envelope(), PWSH, invocation(SCRIPT), 1_795_400_300_000) == "the grant was used already"
+        g.forget(1_795_400_300_000)
+        assert g.used.len() == 1
+        g.forget(1_795_400_300_001)
+        assert g.used.is_empty()
+    }
+}
+
+test "no grant is refused and no pinned key is untrusted" {
+    provide { awslc.Native } {
+        let g: Grants = grants()
+        let bare = remoted.service.admin.Command { program: PWSH, args: invocation(SCRIPT) }
+        assert (try g.admit(bare, NOW)).err() == .Some(remoted.service.admin.NotRan { reason: .Refused, why: "a run as administrator needs the sandbox's grant" })
+        let unpinned: Grants = Grants { keys: [], pq_keys: [] }
+        assert asked(mut unpinned, envelope(), PWSH, invocation(SCRIPT), NOW).starts_with("untrusted: this service was set up before")
+        assert asks("", SCRIPT, NOW) == "the grant is not a grant's envelope" && asks("{}", SCRIPT, NOW) == "the grant is not a grant's envelope"
+        assert asks("not json", SCRIPT, NOW) == "the grant is not a grant's envelope"
+        assert asks("{\"payload\":\"!\",\"sig\":\"AA\"}", SCRIPT, NOW) == "the grant's payload is not base64url"
+        assert asks("{\"payload\":\"AA\",\"sig\":\"AA\"}", SCRIPT, NOW) == "the grant's signature is not 64 bytes of base64url"
+    }
+}
+
+test "a pinned key is 43 characters of base64url of 32 bytes" {
+    assert valid_key(KEY) && !valid_key(KEY[..42]) && !valid_key("$KEY=") && !valid_key(KEY.replace("-", "+"))
+    let short: [u8; 31] = [0; 31]
+    assert !valid_key(packed(short)) && !valid_key("")
+}
+
+/// The same grant signed both ways, the hsig/1 `sigPq` beside `sig`: golden/admin-grant.json, which the contract's signer
+/// writes and its test holds itself to. Its key and payload are KEY's and PAYLOAD's above.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Hybrid {
+    public_key: str
+    public_key_pq: str
+    signed: Envelope
+}
+
+priv fn hybrid() -> Hybrid needs { std.sys.Fs } {
+    let read = try std.sys.Fs.read("_shared/sandbox-contract/golden/admin-grant.json")
+    let assert .Ok(text) = read
+    let assert .Ok(h) = try jsonx.decode<Hybrid>(text)
+    h
+}
+
+priv fn signed_with(h: Hybrid, sig_pq: Option<str>) -> str {
+    jsonx.encode(Envelope { payload: h.signed.payload.clone(), sig: h.signed.sig.clone(), sig_pq: sig_pq.clone() })
+}
+
+/// `key` (base64url) with one byte flipped.
+priv fn flipped(key: str, at: u64) -> str {
+    let bytes: Vec<u8> = unpacked(key) ?? []
+    bytes[at] = bytes[at] ^ 1
+    packed(bytes)
+}
+
+test "a hybrid grant runs with its post-quantum key pinned or without" {
+    provide { std.sys.Host, awslc.Native } {
+        let h: Hybrid = hybrid()
+        assert h.public_key == KEY && valid_pq_key(h.public_key_pq) && classical_half(h.public_key_pq) == .Some(KEY)
+        let full: str = signed_with(h, h.signed.sig_pq)
+        let pinned: Grants = Grants { keys: [KEY], pq_keys: [h.public_key_pq.clone()] }
+        assert asked(mut pinned, full, PWSH, invocation(SCRIPT), NOW) == "admitted"
+        // An install from before pinned no post-quantum key: `sigPq` is not read, and the grant runs as it always did.
+        assert asks(full, SCRIPT, NOW) == "admitted"
+        // The signature is bound to its domain: the same bytes do not verify as a keyring grant's.
+        let payload: Vec<u8> = unpacked(h.signed.payload) ?? []
+        let sig: Vec<u8> = unpacked(h.signed.sig_pq.clone() ?? "") ?? []
+        let public: Vec<u8> = unpacked(h.public_key_pq) ?? []
+        assert pq_suite.hsig.verify(PQ_DOMAIN, payload, sig, public) && !pq_suite.hsig.verify("keyring-grant", payload, sig, public)
+    }
+}
+
+/// What a helper that pins both of the sandbox's keys says to a grant for the command it is for.
+priv fn bound(h: Hybrid, envelope: str) -> str needs { awslc.Native } {
+    let pinned: Grants = Grants { keys: [KEY], pq_keys: [h.public_key_pq.clone()] }
+    asked(mut pinned, envelope, PWSH, invocation(SCRIPT), NOW)
+}
+
+test "once its post-quantum key is pinned a sandbox signs with it or runs nothing" {
+    provide { std.sys.Host, awslc.Native } {
+        let h: Hybrid = hybrid()
+        // The classical envelope of the same grant: its Ed25519 signature verifies, and is no longer enough.
+        assert bound(h, signed_with(h, .None)).contains("no post-quantum signature")
+        assert bound(h, envelope()).contains("no post-quantum signature")
+        // A changed byte in either half of `sigPq`, or one of another length.
+        let sig: str = h.signed.sig_pq.clone() ?? ""
+        for at in [0u64, awslc.ED25519_SIG_BYTES, pq_suite.hsig.SIG_BYTES - 1] {
+            assert bound(h, signed_with(h, .Some(flipped(sig, at)))) == "the grant's post-quantum signature is not the sandbox's"
+        }
+        assert bound(h, signed_with(h, .Some("AAAA"))) == "the grant's post-quantum signature is not 4691 bytes of base64url"
+        // A changed payload byte fails the Ed25519 signature first, as it always did.
+        assert bound(h, with_payload(std.bytes.of_str("{}"))).contains("not signed")
+    }
+}
+
+test "a post-quantum key binds only the key it extends" {
+    provide { std.sys.Host, awslc.Native } {
+        let h: Hybrid = hybrid()
+        let full: str = signed_with(h, h.signed.sig_pq)
+        // Another sandbox's post-quantum key (another Ed25519 half) asks nothing of grants KEY signs.
+        let others: str = flipped(h.public_key_pq, 0)
+        assert classical_half(others) != .Some(KEY)
+        let unrelated: Grants = Grants { keys: [KEY], pq_keys: [others] }
+        assert asked(mut unrelated, signed_with(h, .None), PWSH, invocation(SCRIPT), NOW) == "admitted"
+        // Another ML-DSA key pinned for KEY binds it: a grant must verify under one pinned for it.
+        let wrong: str = flipped(h.public_key_pq, awslc.ED25519_PUBLIC_BYTES + 7)
+        assert classical_half(wrong) == .Some(KEY)
+        let one: Grants = Grants { keys: [KEY], pq_keys: [wrong.clone()] }
+        assert asked(mut one, full, PWSH, invocation(SCRIPT), NOW) == "the grant's post-quantum signature is not the sandbox's"
+        let both: Grants = Grants { keys: [KEY], pq_keys: [wrong, h.public_key_pq.clone()] }
+        assert asked(mut both, full, PWSH, invocation(SCRIPT), NOW) == "admitted"
+    }
+}
+
+test "a pinned post-quantum key is 3499 characters of base64url of 2624 bytes" {
+    provide { std.sys.Host } {
+        let key: str = hybrid().public_key_pq
+        assert key.len() == 3499 && valid_pq_key(key) && !valid_pq_key(key[..3498]) && !valid_pq_key("$key=")
+        assert !valid_pq_key(KEY) && !valid_pq_key("") && classical_half(KEY) is .None
+    }
+}

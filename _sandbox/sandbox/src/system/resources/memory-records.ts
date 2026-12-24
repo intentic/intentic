@@ -5,7 +5,7 @@ import { z } from "zod";
    thrashed for 1 h 48 m, the daemon's event loop froze, netd killed it and then every daemon it restarted, and five turns
    came back interrupted with nothing on file saying why. This module is the one vocabulary every side of the fix shares:
    - the bounds the `workload` cgroup leaf is held to (the entrypoint and daemon-cgroup.ts write them, ic reports them);
-   - the three JSON-lines files under /history/logs that netd (Rust, _sandbox/netd memguard.rs and vitals.rs) writes and
+   - the three JSON-lines files under /history/logs that netd (_sandbox/netd memguard/ and vitals.blood) writes and
      the daemon reads, so a kill made while Node's event loop was frozen is still told to the conversation it hurt and
      named by the next boot. netd mirrors these shapes by hand: a field renamed here is renamed there.
    - the post-mortem the boot draws from them (system/boot/restarts) and the resume pass reads. */
@@ -80,14 +80,14 @@ export const NetdKillSchema = z.object({
     silentMs: z.number().optional().describe("How long the daemon had not answered (stuck) or not said hello (no-hello)."),
     heldMs: z.number().optional().describe("restart-held: how long the restart waited."),
     psi: PsiSchema.optional(),
-    // rolled-back / rollback-failed (netd's fallback.rs): the build that failed STRIKES times before it was ready, the
+    // rolled-back / rollback-failed (netd's fallback.blood): the build that failed STRIKES times before it was ready, the
     // last build that booted netd started in its place, and the boot error the failed build left.
     from: z.object({ hash: z.string(), builtAt: z.number() }).optional(),
     to: z.object({ hash: z.string(), builtAt: z.number() }).optional(),
     failures: z.number().optional(),
     error: z.string().optional(),
     step: z.string().optional(),
-    // stuck / no-hello: what netd kept of the daemon before killing it (netd's evidence.rs). `capture` names a file in
+    // stuck / no-hello: what netd kept of the daemon before killing it (netd's evidence.blood). `capture` names a file in
     // the logs directory holding every thread's state, wait channel, syscall and kernel stack; `state`, `wchan` and
     // `syscall` are the main thread's from it; `signal` the one sent for a Node diagnostic report, and `report` its
     // path when one was written in time (a loop truly stuck writes none: Node answers the signal on the loop).

@@ -1,0 +1,86 @@
+namespace ic.sandbox.lan_addresses
+
+priv fn ip(text: str) -> std.sys.Ipv4Addr { std.sys.Ipv4Addr.parse(text) ?? std.sys.Ipv4Addr.UNSPECIFIED }
+
+test "only addresses another device can reach are kept" {
+    for (interface, address) in [
+        ("enp1s0", "192.168.1.20"), ("tailscale0", "100.101.102.103"), ("Wi-Fi", "10.0.0.7"), ("", "223.255.255.254"),
+    ] {
+        assert reachable(interface, ip(address))
+    }
+    for (interface, address) in [
+        ("lo", "127.0.0.1"),
+        ("enp1s0", "169.254.10.2"),
+        ("docker0", "172.17.0.1"),
+        ("br-3f2a1c", "172.18.0.1"),
+        ("vEthernet (WSL)", "172.28.0.1"),
+        ("VMware Network Adapter VMnet8", "192.168.50.1"),
+        ("", "0.0.0.0"),
+        ("", "224.0.0.251"),
+        ("", "255.255.255.255"),
+    ] {
+        assert !reachable(interface, ip(address))
+    }
+}
+
+test "the routes address comes first and every address once" {
+    let listed = [
+        Listed { interface: "lo", ip: ip("127.0.0.1") },
+        Listed { interface: "wlp2s0", ip: ip("10.0.0.7") },
+        Listed { interface: "docker0", ip: ip("172.17.0.1") },
+        Listed { interface: "enp1s0", ip: ip("192.168.1.20") },
+        Listed { interface: "enp1s0", ip: ip("192.168.1.20") },
+    ]
+    assert arranged(listed, .Some(ip("192.168.1.20"))) == [ip("192.168.1.20"), ip("10.0.0.7")]
+    assert arranged(listed, .None) == [ip("10.0.0.7"), ip("192.168.1.20")]
+    // A route through an address no interface listing named is not added to a list that has others.
+    assert arranged(listed, .Some(ip("10.9.9.9"))) == [ip("10.0.0.7"), ip("192.168.1.20")]
+}
+
+test "with no list the route stands alone and with neither there is nothing" {
+    assert arranged([], .Some(ip("192.168.1.20"))) == [ip("192.168.1.20")]
+    assert arranged([], .Some(ip("169.254.1.1"))) == []
+    assert arranged([], .None) == []
+}
+
+test "powershells lines are read whatever else it printed" {
+    let text = "WARNING: something\r\nEthernet|192.168.1.20\r\nvEthernet (WSL)|172.28.0.1\r\nEthernet|not an address\r\n\r\n"
+    assert adapters(text) == [
+        Listed { interface: "Ethernet", ip: ip("192.168.1.20") },
+        Listed { interface: "vEthernet (WSL)", ip: ip("172.28.0.1") },
+    ]
+}
+
+/// /proc/net/route, its tabs written as spaces.
+priv fn routes() -> str {
+    """
+    Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
+    eth0 00000000 41F0A8C0 0003 0 0 0 00000000 0 0 0
+    docker0 000011AC 00000000 0001 0 0 0 0000FFFF 0 0 0
+    br-daf6cb75891c 000012AC 00000000 0001 0 0 0 0000FFFF 0 0 0
+    eth0 40F0A8C0 00000000 0001 0 0 0 C0FFFFFF 0 0 0
+    wide 0000A8C0 00000000 0001 0 0 0 0000FFFF 0 0 0
+    """.replace(" ", "\t")
+}
+
+test "the routing table says which interface an address is on" {
+    assert interface_of(ip("172.17.0.1"), routes()) == "docker0"
+    assert interface_of(ip("172.18.255.254"), routes()) == "br-daf6cb75891c"
+    // The narrower of two networks that hold it.
+    assert interface_of(ip("192.168.240.66"), routes()) == "eth0"
+    assert interface_of(ip("192.168.1.1"), routes()) == "wide"
+    // The default route holds everything and says nothing about an address.
+    assert interface_of(ip("100.101.102.103"), routes()) == ""
+    for broken in ["", "\t\t\t\t\t\t\t", "eth0\t0000\t0\t0\t0\t0\t0\tXXXXXXXX", "eth0\t000011AC\t00000000\t1\t0\t0\t0\t+000FFFF"] {
+        assert interface_of(ip("172.17.0.1"), broken) == ""
+    }
+}
+
+test "this computers own list never holds loopback" {
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let list = lan_ipv4s()
+        for address in list { assert reachable("", address) }
+        // The route's own address is one of them, and first.
+        if route_address() is .Some(first) { assert list.len() > 0 && list[0] == first }
+    }
+}

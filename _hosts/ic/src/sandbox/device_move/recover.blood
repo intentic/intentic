@@ -1,0 +1,183 @@
+/// The moves whose runs died, settled: what `ic sandbox tidy` and every move's start do first.
+namespace ic.sandbox.device_move
+
+/// What to do about an attempt.
+@derive(Copy, Eq, Show)
+enum Leftover {
+    /// Its run lives.
+    Alive,
+    /// A source that stopped its sandbox and had not sent everything: it is started again.
+    Restart,
+    /// A source that sent everything and never heard back: it stays stopped, and that is said.
+    Ambiguous,
+    /// A source that heard that the sandbox is up there: the copy here is set aside, as it was about to be.
+    Park,
+    /// A target's part of a sandbox: what it made is removed.
+    Remove,
+    /// It changed nothing.
+    Forget,
+}
+
+/// `alive` says whether its process lives: `.None` for an entry of an older ic, which names none and is judged by its
+/// heartbeat alone. A process that is gone proves that the run ended. One that lives needs a fresh heartbeat too, since
+/// process ids are given out again.
+fn leftover(attempt: Attempt, now: u64, alive: Option<bool>) -> Leftover {
+    let beats = now.saturating_sub(attempt.heartbeat) < STALE_MS
+    if alive != .Some(false) && beats { return .Alive }
+    if attempt.role == "source" {
+        if attempt.to is .Some(_) { return .Park }
+        if attempt.awaiting_verdict { return .Ambiguous }
+        return if attempt.stopped && attempt.was_running { .Restart } else { .Forget }
+    }
+    let made = !attempt.volumes.is_empty() || !attempt.containers.is_empty() || !attempt.files.is_empty()
+    if attempt.role == "target" && made { .Remove } else { .Forget }
+}
+
+/// Settles the moves of this computer whose runs died. What cannot be settled yet, with a docker that does not answer,
+/// stays for the next time.
+pub fn recover() needs { ic.Device } {
+    let now = ic.util.now_ms()
+    prune_arrivals(now)
+    for attempt in load().attempts {
+        let left = leftover(attempt, now, alive(attempt))
+        if left is .Alive || (left_by_the_living(attempt) && beats_again(attempt)) { continue }
+        // Another ic may be settling the same move, or be at work on the sandbox: this one is not needed then.
+        let held = match move (try ic.sandbox.lock.hold(attempt.slug, .Skip)) {
+            .Ok(.Some(held)) => held,
+            .Ok(.None) => continue,
+            .Err(_) => { let _ = try finish(attempt.move_id); continue },
+        }
+        if attempt_of(attempt.move_id) == .Some(attempt.clone()) {
+            if (try settle(attempt, left)) is .Err(e) { ic.ui.Screen.warn(e.said) }
+        }
+        held.release()
+    }
+}
+
+priv fn alive(attempt: Attempt) -> Option<bool> needs { bounded.Programs, ic.win.Files, std.sys.Fs } {
+    if attempt.pid is .Some(pid) { .Some(ic.engine.moves.process_alive(pid)) } else { .None }
+}
+
+/// A process with the attempt's id lives, though the attempt has said nothing for long: a computer that slept, or an
+/// id that the system gave to another program.
+priv fn left_by_the_living(attempt: Attempt) -> bool needs { bounded.Programs, ic.win.Files, std.sys.Fs } {
+    alive(attempt) == .Some(true)
+}
+
+/// Whether the attempt says that it is alive within a beat. A computer that has just woken runs its moves on.
+priv fn beats_again(attempt: Attempt) -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let until = std.sys.Clock.now() + BEAT.ns.to_u64() + 5_000_000_000
+    // allow(product-polling): the attempt's beat is a file another process writes; looked at for one beat.
+    while std.sys.Clock.now() < until {
+        match attempt_of(attempt.move_id) {
+            .None => return true,
+            .Some(seen) => if seen.heartbeat != attempt.heartbeat { return true },
+        }
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
+    false
+}
+
+priv fn settle(attempt: Attempt, left: Leftover) needs { ic.Device } fails { ic.Fail } {
+    let slug = attempt.slug.clone()
+    if !(left is .Alive) { free_helpers(slug) }
+    match left {
+        .Alive => return,
+        .Restart => {
+            ic.ui.Screen.note("a move of $slug to another computer stopped halfway; starting it here again.")
+            try { ic.sandbox.power.run(.Start, .Some(slug.clone()))? } catch {
+                e => fail ic.Fail { said: "could not start $slug again: ${e.said}" },
+            }
+        },
+        .Ambiguous => {
+            take_back(slug)
+            ic.ui.Screen.warn(
+                "a move of $slug sent everything to the other computer and never heard whether it came up there. $slug stays stopped here so two copies never run: look on the other computer, and if it is not there, `ic sandbox start $slug` brings it back here.",
+            )
+        },
+        .Park => {
+            let host = attempt.to ?? ""
+            ic.ui.Screen.note("$slug moved to $host; setting the copy here aside.")
+            park(slug, host, attempt.move_id, attempt.held ?? 0)?
+        },
+        .Remove => {
+            if attempt.arrived && came_up(attempt) {
+                ic.ui.Screen.note("a move of $slug to this computer was cut off after it came up; it runs here.")
+            } else {
+                removed(attempt)?
+            }
+        },
+        .Forget => (),
+    }
+    finish(attempt.move_id)?
+}
+
+/// Whether the sandbox a move made here is the one the owner uses: its daemon handed in the takeover the move left it,
+/// which only an accepted announce deletes, and was not told that another copy is the active one.
+priv fn came_up(attempt: Attempt) -> bool needs { ic.docker.Cli, std.sys.Fs } {
+    let container = ic.sandbox.container_of(attempt.slug)
+    ic.sandbox.inside.running(container)
+        && ic.sandbox.inside.read(container, ic.sandbox.takeover.MARKER_PATH) is .Missing
+        && ic.sandbox.inside.read(container, ic.sandbox.takeover.STANDBY_PATH) is .Missing
+}
+
+/// Removes what this run made for a sandbox that did not come to be, and closes its entry. Answers what could not be
+/// removed, which the entry keeps for the next time.
+fn taken_away(move_id: str) -> Option<str> needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    if attempt_of(move_id) is .Some(attempt) {
+        if (try removed(attempt)) is .Err(e) { return .Some(e.said) }
+        let _ = try finish(move_id)
+    }
+    .None
+}
+
+/// Removes what a target's attempt made here, and fails with what is left, which its entry then names alone.
+fn removed(attempt: Attempt) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    if made_since(attempt) {
+        // Somebody set the sandbox up here after this move ended. It took what the move had made for its own.
+        return
+    }
+    let (containers, volumes, files): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
+    let why = ""
+    // The last made first, since a container holds the volumes.
+    for i in 0..attempt.containers.len() {
+        let name = attempt.containers[attempt.containers.len() - 1 - i].clone()
+        if stays(["rm", "-f", "$name"], mut why) { containers.push(name) }
+    }
+    for name in attempt.volumes { if stays(["volume", "rm", "-f", "$name"], mut why) { volumes.push(name.clone()) } }
+    for path in attempt.files {
+        if ic.files.exists(path) && (try ic.files.remove_tree(path)).is_err() { files.push(path.clone()) }
+    }
+    let names = containers.clone()
+    names.append_cloned(volumes)
+    names.append_cloned(files)
+    if names.is_empty() { return }
+    update(attempt.move_id, { mut kept =>
+        kept.containers = containers.clone()
+        kept.volumes = volumes.clone()
+        kept.files = files.clone()
+    })?
+    let reason = if why.is_empty() { "" } else { " ($why)" }
+    fail ic.Fail {
+        said: "what a move of ${attempt.slug} made on this computer is not all gone$reason: ${std.text.join(names, ", ")}. `ic sandbox tidy` tries again.",
+    }
+}
+
+priv fn stays(args: [str], mut why: str) -> bool needs { ic.docker.Cli } {
+    let refused = ic.engine.moves.removed_on(ic.docker.Route.target(), args)
+    if refused is .Some(said) { why = said.clone() }
+    refused is .Some(_)
+}
+
+/// How far the engine's clock may be from this computer's.
+const CLOCKS_APART_MS: u64 = 2 * 60 * 1000
+
+/// Whether a container of the sandbox's name was made after the attempt last said that it was alive.
+priv fn made_since(attempt: Attempt) -> bool needs { ic.docker.Cli } {
+    for name in attempt.containers {
+        let .Some(said) = ic.docker.inspect(name, "{{.Created}}") else { continue }
+        let .Ok(at) = try std.time.parse_rfc3339(said.trim()) else { continue }
+        if at.ns > 0 && at.ns.to_u64() / 1_000_000 > attempt.heartbeat + CLOCKS_APART_MS { return true }
+    }
+    false
+}

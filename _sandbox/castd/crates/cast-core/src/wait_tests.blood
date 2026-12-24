@@ -1,0 +1,83 @@
+namespace cast.wait
+
+const T0: u64 = 1_000_000_000_000
+
+/// Reads a request whose query is `name` `=` `value`.
+priv fn ask(a: Activity, now: u64, name: str, value: str) -> Ask fails { BadAsk } {
+    Ask.read(a, now, { asked => if asked == name { .Some(value.clone()) } else { .None } })?
+}
+
+priv fn area(x0: u32, y0: u32, x1: u32, y1: u32) -> cast.geometry.Area { cast.geometry.Area { x0, y0, x1, y1 } }
+
+priv fn screen() -> Activity {
+    let a: Activity = Activity.new(T0)
+    a.reset(cast.geometry.Size { w: 640, h: 480 }, T0)
+    a
+}
+
+test "a wait for quiet ends once nothing changed for as long as it asks" {
+    let a: Activity = screen()
+    defer a.release()
+    let q: Ask = ask(a, T0 + 500 * MS, "quiet_ms", "200")?
+    // The quiet time counts from the request, however long the screen was still before.
+    assert q.look(a, T0 + 500 * MS) == .Until { at: T0 + 700 * MS }
+    assert a.note([area(0, 0, 10, 10)], T0 + 600 * MS)
+    assert q.look(a, T0 + 700 * MS) == .Until { at: T0 + 800 * MS }
+    let want: Answer = Answer { changed: true, seq: 2, timed_out: false, waited_ms: 300 }
+    assert q.look(a, T0 + 800 * MS) == .Done { answer: want }
+    assert jsonx.encode(want) == r#"{"changed":true,"seq":2,"timed_out":false,"waited_ms":300}"#
+}
+
+test "a wait for a change ends at the first and gives up at its deadline" {
+    let a: Activity = screen()
+    defer a.release()
+    let q: Ask = ask(a, T0, "change", "")?
+    assert q.look(a, T0) == .Until { at: T0 + 10_000 * MS }
+    assert q.look(a, T0 + 10_000 * MS)
+        == .Done { answer: Answer { changed: false, seq: 1, timed_out: true, waited_ms: 10_000 } }
+    let _ = a.note([area(600, 400, 700, 500)], T0 + 5 * MS)
+    assert q.look(a, T0 + 5 * MS) == .Done { answer: Answer { changed: true, seq: 2, timed_out: false, waited_ms: 5 } }
+    // `change=0` is no wait for a change.
+    assert ask(a, T0 + 5 * MS, "change", "0")?.look(a, T0 + 5 * MS) == .Until { at: T0 + 305 * MS }
+    // A change before the request is not missed by one that says what it saw last.
+    let since: Ask = Ask.read(a, T0 + 50 * MS, { n =>
+        if n == "change" { .Some("1") } else if n == "since" { .Some("1") } else { .None }
+    })?
+    assert since.look(a, T0 + 50 * MS) == .Done { answer: Answer { changed: true, seq: 2, timed_out: false, waited_ms: 0 } }
+}
+
+test "a region only counts what changes in it" {
+    let a: Activity = screen()
+    defer a.release()
+    let q: Ask = Ask.read(a, T0, { n =>
+        if n == "change" { .Some("1") } else if n == "region" { .Some("100, 100, 20, 20") } else { .None }
+    })?
+    assert a.note([area(0, 0, 90, 90)], T0 + MS)
+    assert q.look(a, T0 + MS) is .Until { at: _ }
+    // To the 16-pixel block.
+    assert a.note([area(97, 97, 98, 98)], T0 + 2 * MS)
+    assert q.look(a, T0 + 2 * MS) == .Done { answer: Answer { changed: true, seq: 3, timed_out: false, waited_ms: 2 } }
+    // Off the screen, nothing changed.
+    assert !a.note([area(640, 0, 700, 10), area(5, 5, 5, 9)], T0 + 3 * MS)
+    assert a.seq() == 3
+}
+
+priv fn refusal(a: Activity, name: str, value: str) -> str {
+    match (try ask(a, T0, name, value)).err() {
+        .Some(e) => e.json(),
+        .None => "",
+    }
+}
+
+test "a request that cannot be read says what is wrong" {
+    let a: Activity = screen()
+    defer a.release()
+    assert refusal(a, "idle", "soon") == r#"{"error":"quiet_ms must be a whole number of milliseconds"}"#
+    assert refusal(a, "timeout_ms", "-1") == r#"{"error":"timeout_ms must be a whole number of milliseconds"}"#
+    assert refusal(a, "region", "1,2,3") == r#"{"error":"region must be x,y,w,h"}"#
+    assert refusal(a, "region", "640,0,5,5") == r#"{"error":"region is off screen"}"#
+    assert refusal(a, "since", "x") == r#"{"error":"since must be a seq from an earlier /wait or screenshot"}"#
+    // Ten minutes at the most.
+    let q: Ask = Ask.read(a, T0, { n => if n == "change" { .Some("1") } else if n == "timeout" { .Some("99999999") } else { .None } })?
+    assert q.look(a, T0) == .Until { at: T0 + 600_000 * MS }
+}

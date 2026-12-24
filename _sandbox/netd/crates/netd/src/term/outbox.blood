@@ -1,0 +1,145 @@
+/// What one socket has yet to send: filled by its session's hub or by a log, emptied by the socket, and bounded.
+namespace netd.term.outbox
+
+/// Past this much queued for one viewer, its output is dropped until it drains and takes a fresh snapshot.
+pub const HIGH: u64 = 1024 * 1024
+
+@derive(Copy, Eq, Show)
+pub struct Grid { pub cols: u16, pub rows: u16 }
+
+/// How a session or a log ended, as its viewers are told it.
+@derive(Eq, Show)
+pub struct End { pub code: i32, pub reason: str }
+
+@derive(Copy, Eq, Show)
+priv enum Delivery {
+    /// Owed the snapshot of this batch or a later one. Live output before it is in that snapshot.
+    Waiting(u64)
+    Live
+    /// Fell behind: everything is dropped until the socket has drained.
+    Stalled
+    /// Drained, and the socket has asked the hub for a snapshot.
+    Resyncing
+}
+
+/// What a socket takes from its outbox next.
+@derive(Eq, Show)
+pub enum Taken {
+    Grid(Grid)
+    Bytes(Vec<u8>)
+    /// Drained after a stall: the socket asks for a snapshot.
+    Resync
+    Ended(End)
+    Nothing
+}
+
+pub struct Outbox {
+    priv bytes: Vec<u8> = []
+    /// How much of `bytes` the socket has taken already.
+    priv from: u64 = 0
+    /// How much may be queued before the viewer counts as behind. A snapshot may be longer than `HIGH`, and one just handed
+    /// over is no sign of falling behind, so the mark stands on top of it until it has been taken. (A mark that counted the
+    /// snapshot dropped it at the next output, and the viewer asked for another just as long, without end.)
+    priv most: u64 = HIGH
+    priv delivery: Delivery = .Live
+    priv ended: Option<End> = .None
+    priv grid: Option<Grid> = .None
+    priv woken: bool = false
+}
+
+/// An outbox a log fills from the start. Its producer waits for room instead of dropping.
+pub fn Outbox.live() -> Outbox { Outbox {} }
+
+/// A viewer's, which takes nothing before its first snapshot.
+pub fn Outbox.waiting() -> Outbox { Outbox { delivery: .Waiting(std.u64.MAX) } }
+
+pub fn Outbox.queued(o: Outbox) -> u64 { o.bytes.len() - o.from }
+
+/// Whether something was put in since this was last asked: the socket has a look to take.
+pub fn Outbox.woke(mut o: Outbox) -> bool {
+    let woken: bool = o.woken
+    o.woken = false
+    woken
+}
+
+pub fn Outbox.output(mut o: Outbox, bytes: [u8]) {
+    if o.delivery != .Live { return }
+    o.woken = true
+    o.bytes.push_bytes(bytes)
+    if o.queued() > o.most {
+        // Whole, not trimmed: a partial stream would draw a torn screen.
+        o.empty()
+        o.delivery = .Stalled
+    }
+}
+
+/// A pane that changed under a live viewer redraws it too. A stalled one resyncs once it drains.
+pub fn Outbox.cut(mut o: Outbox, batch: u64, snapshot: Option<[u8]>, moved: bool) {
+    let owed: bool = match o.delivery {
+        .Waiting(from) => from <= batch,
+        .Live => moved,
+        .Stalled | .Resyncing => false,
+    }
+    if !owed { return }
+    o.woken = true
+    o.delivery = .Live
+    if snapshot is .Some(bytes) {
+        // A snapshot starts from an empty terminal, so what a viewer that is behind has not taken yet need not be drawn first.
+        if o.queued() > HIGH { o.empty() }
+        o.bytes.push_bytes(bytes)
+        o.most = o.queued() + HIGH
+    }
+}
+
+pub fn Outbox.wait_for(mut o: Outbox, batch: u64) { o.delivery = .Waiting(batch) }
+
+/// The first end is the one that counts.
+pub fn Outbox.end(mut o: Outbox, end: End) {
+    o.woken = true
+    if o.ended is .None { o.ended = .Some(end.clone()) }
+}
+
+pub fn Outbox.resized(mut o: Outbox, grid: Grid) {
+    o.woken = true
+    o.grid = .Some(grid)
+}
+
+/// Whether a log may put more in. Its bytes exist nowhere else in order, so it waits for room rather than drop any.
+pub fn Outbox.has_room(o: Outbox) -> bool { o.queued() < HIGH }
+
+pub fn Outbox.push(mut o: Outbox, bytes: [u8]) {
+    o.woken = true
+    o.bytes.push_bytes(bytes)
+}
+
+/// At most `most` bytes, then the end once everything before it is taken. The grid comes first, so that resized output never
+/// overtakes its announcement.
+pub fn Outbox.take(mut o: Outbox, most: u64) -> Taken {
+    if o.grid.take() is .Some(grid) { return .Grid(grid) }
+    let queued: u64 = o.queued()
+    if queued > 0 {
+        let end: u64 = o.from + (if queued < most { queued } else { most })
+        let taken: Vec<u8> = o.bytes.view_of()[o.from..end].to_vec()
+        o.from = end
+        if o.from == o.bytes.len() { o.empty() } else if o.from > o.bytes.len() / 2 {
+            o.bytes.drop_front(o.from)
+            o.from = 0
+        }
+        let left: u64 = o.queued() + HIGH
+        if left < o.most { o.most = left }
+        return .Bytes(taken)
+    }
+    if o.ended is .Some(end) { return .Ended(end.clone()) }
+    if o.delivery == .Stalled {
+        o.delivery = .Resyncing
+        return .Resync
+    }
+    .Nothing
+}
+
+priv fn Outbox.empty(mut o: Outbox) {
+    // A buffer that once held a long snapshot is given back.
+    if o.bytes.len() > HIGH { o.bytes = [] } else { o.bytes.clear() }
+    o.from = 0
+    o.most = HIGH
+}

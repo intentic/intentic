@@ -1,0 +1,188 @@
+/// Our engine as the Docker of a WSL distro of the person's own (`ic engine wsl`): its socket and the distro's `/home`
+/// shared through `/mnt/wsl`, and the pinned docker, compose and buildx in the distro.
+///
+/// The integration runs at the distro's start and after the engine's, so either may come up first, and the tools the
+/// distro's own packages installed are kept. A `/run/docker.sock` another daemon serves is never taken over: the
+/// `intentic-engine` docker context is made and used instead, and `default` still reaches the other daemon. A program
+/// that opens `/var/run/docker.sock` itself goes past the context.
+namespace ic.engine.wsl_integration
+
+priv fn record() -> ic_client.engine.EngineRecord needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let record = ic_client.engine.EngineRecord.load()
+    if record is .Some(ours) && ours.is_ours() { return ours.clone() }
+    fail ic.Fail { said: "the intentic engine is not installed on this device — run ic engine install to install it." }
+}
+
+priv fn as_root(distro: str, script: str, limit: std.time.Duration) -> str
+needs { bounded.Programs, std.sys.Clock } fails { ic.Fail } {
+    let ran = ic.engine.wsl.run_wsl(["-d", "$distro", "-u", "root", "--exec", "sh", "-c", "$script"], limit)?
+    if ran.code != .Some(0) {
+        fail ic.Fail { said: "in $distro: ${ic.engine.distro.words_of(ran)}" }
+    }
+    ran.stdout.clone()
+}
+
+/// The distro's default user, whom `wsl -d <distro>` runs as, when it is not root.
+priv fn default_user(distro: str) -> Option<str> needs { bounded.Programs, std.sys.Clock } {
+    let asked = try ic.engine.wsl.run_wsl(["-d", "$distro", "--exec", "id", "-un"], std.time.seconds(30))
+    let .Ok(ran) = asked else { return .None }
+    let user = ran.stdout.trim()
+    if user.len() == 0 || user == "root" { .None } else { .Some(user) }
+}
+
+priv fn as_user(distro: str, user: str, script: str) needs { bounded.Programs, std.sys.Clock } fails { ic.Fail } {
+    let words: Vec<str> = ["-d", "$distro", "-u", "$user", "--exec", "sh", "-c", "$script"]
+    let ran = ic.engine.wsl.run_wsl(words, std.time.seconds(60))?
+    if ran.code != .Some(0) { fail ic.Fail { said: "in $distro, as $user: ${ran.stderr.trim()}" } }
+}
+
+/// Whether two distro names are one: Windows does not tell capitals apart.
+priv fn same(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a, b) }
+
+priv fn among(names: [str], distro: str) -> bool { names.any({ name => same(name, distro) }) }
+
+/// `ic engine wsl enable`. Every step can be taken again, so a run that stopped half way is finished by the next.
+pub fn enable(distro: str) needs { ic.Device } fails { ic.Fail } {
+    let engine = record()?.distro.clone()
+    if same(distro, engine) { fail ic.Fail { said: "$distro is the engine's own distro." } }
+    if !ic.engine.wsl.distro_installed(distro) {
+        fail ic.Fail { said: "there is no WSL distro named $distro (wsl -l lists them)." }
+    }
+    ic.ui.Screen.act("Enabling WSL integration for $distro")
+    ic.ui.Screen.detail("fetching the docker CLI, compose and buildx for $distro")
+    let (tgz, compose, buildx) = tools()?
+    ic.ui.Screen.detail("installing docker tools in $distro")
+    let version = as_root(distro, tools_script(tgz, compose, buildx), std.time.seconds(300))?
+    let _ = as_root(distro, "mkdir -p /usr/local/lib/intentic", std.time.seconds(30))?
+    ic.engine.distro.write(distro, INTEGRATE_PATH, ic.engine.rootfs.integrate())?
+    let first = (try as_root(distro, "cat /proc/1/comm", std.time.seconds(30))).ok()
+    let systemd = (first ?? "").trim() == "systemd"
+    if systemd { start_with_the_distro(engine, distro)? }
+    let user = default_user(distro)
+    let applied = apply(engine, distro)?
+    if user is .Some(user) {
+        // The distro's default user into its docker group, as Docker Desktop's integration expects of it too.
+        let word = ic.engine.distro.quoted(user)
+        let join = "usermod -aG docker $word 2>/dev/null || addgroup $word docker 2>/dev/null || true"
+        let _ = try as_root(distro, join, std.time.seconds(30))
+        try { as_user(distro, user, user_plugins_script())? } catch {
+            e => fail ic.Fail { said: "could not link compose and buildx for $user: ${e.said}" },
+        }
+    }
+    let foreign = applied.lines().any(|line| line.starts_with("foreign "))
+    if foreign { reach_by_context(engine, distro, user)? }
+    remember(distro)?
+    ic.ui.Screen.done("$distro uses the intentic engine as its Docker now: ${version.trim()}")
+    if !systemd {
+        ic.ui.Screen.note("$distro does not run systemd, so after it restarts its Docker comes back with the next ic engine start.")
+    }
+    let .Some(user) = user else { return }
+    if foreign {
+        ic.ui.Screen.note("another engine (Docker Desktop's WSL integration, or $distro's own dockerd) serves its /run/docker.sock and keeps it: $user reaches the intentic engine through the docker context $CONTEXT, now current, and the other engine with docker --context default.")
+    }
+    ic.ui.Screen.note("$user is in $distro's docker group; a shell opened before this needs reopening to have it.")
+}
+
+/// The pinned docker, compose and buildx for Linux, in the cache.
+priv fn tools() -> (str, str, str) needs { ic.Device } fails { ic.Fail } {
+    let tgz = ic.engine.fetch.ensure_pinned(
+        ic.engine.pins.DOCKER_LINUX_URL, ic.engine.pins.linux_tgz_name(), ic.engine.pins.DOCKER_LINUX_SHA256,
+    )?
+    let compose = ic.engine.fetch.ensure_pinned(
+        ic.engine.pins.DOCKER_COMPOSE_URL,
+        ic.engine.pins.cached_name(ic.engine.pins.DOCKER_COMPOSE_URL),
+        ic.engine.pins.DOCKER_COMPOSE_SHA256,
+    )?
+    let buildx = ic.engine.fetch.ensure_pinned(
+        ic.engine.pins.DOCKER_BUILDX_URL,
+        ic.engine.pins.cached_name(ic.engine.pins.DOCKER_BUILDX_URL),
+        ic.engine.pins.DOCKER_BUILDX_SHA256,
+    )?
+    (tgz, compose, buildx)
+}
+
+priv fn start_with_the_distro(engine: str, distro: str) needs { bounded.Programs, std.sys.Clock } fails { ic.Fail } {
+    ic.engine.distro.write(distro, UNIT_PATH, unit(engine, distro))?
+    let switch_on = "chmod 644 $UNIT_PATH; systemctl daemon-reload; systemctl enable intentic-engine-integration.service"
+    let _ = as_root(distro, switch_on, std.time.seconds(60))?
+}
+
+/// The docker context a distro reaches our engine by when another one keeps its socket.
+priv fn reach_by_context(engine: str, distro: str, user: Option<str>) needs { bounded.Programs, ic.ui.Screen, std.sys.Clock } fails { ic.Fail } {
+    let .Some(user) = user else {
+        ic.ui.Screen.note("another engine serves $distro's /run/docker.sock and its default user is root: docker context create $CONTEXT --docker host=unix:///mnt/wsl/$engine/docker.sock reaches ours.")
+        return
+    }
+    try { as_user(distro, user, context_script(engine))? } catch {
+        e => fail ic.Fail { said: "could not make the $CONTEXT docker context: ${e.said}" },
+    }
+}
+
+/// `distro` among the ones the engine serves. The record is read again: a download may have passed since the last look,
+/// and a start in between writes to it too.
+priv fn remember(distro: str) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let record = record()?
+    if among(record.wsl, distro) { return }
+    record.wsl.push(distro.clone())
+    save(record)?
+}
+
+priv fn save(record: ic_client.engine.EngineRecord) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    try { record.save()? } catch { e => fail ic.Fail { said: e.why.clone() } }
+}
+
+/// The distro's part, now: its `/home` shared, its socket linked (or a `foreign <socket>` line for one another engine
+/// serves), the socket's group set. Answers what it printed.
+fn apply(engine: str, distro: str) -> str needs { bounded.Programs, std.sys.Clock } fails { ic.Fail } {
+    let words = "$INTEGRATE_PATH ${ic.engine.distro.quoted(engine)} ${ic.engine.distro.quoted(distro)}"
+    as_root(distro, words, std.time.seconds(60))?
+}
+
+/// Every distro the engine serves that is running now does its part, which `ic engine start` asks once the engine
+/// answers: the engine may come up after the distro did. A stopped one does its part when it starts.
+pub fn apply_all(record: ic_client.engine.EngineRecord, quiet: bool) needs { ic.Device } {
+    if record.wsl.len() == 0 { return }
+    let running = ic.engine.wsl.running_distros()
+    for distro in record.wsl {
+        if !among(running, distro) { continue }
+        try { let _ = apply(record.distro, distro)? } catch {
+            e => if !quiet { ic.ui.Screen.note("$distro's Docker was not set up again (${e.said}).") },
+        }
+    }
+}
+
+/// `ic engine wsl disable`.
+pub fn disable(distro: str) needs { ic.Device } fails { ic.Fail } {
+    let engine = record()?.distro.clone()
+    ic.ui.Screen.act("Disabling WSL integration for $distro")
+    if ic.engine.wsl.distro_installed(distro) {
+        if default_user(distro) is .Some(user) {
+            let _ = try as_user(distro, user, uncontext_script())
+            let _ = try as_user(distro, user, user_unplugins_script())
+        }
+        let _ = as_root(distro, leave_script(engine, distro), std.time.seconds(60))?
+    }
+    let record = record()?
+    let kept: Vec<str> = []
+    for known in record.wsl { if !same(known, distro) { kept.push(known.clone()) } }
+    record.wsl = kept
+    save(record)?
+    ic.ui.Screen.done("$distro no longer uses the intentic engine as its Docker.")
+}
+
+/// `ic engine wsl`: the distros the engine serves.
+pub fn list() needs { ic.Device } fails { ic.Fail } {
+    let record = record()?
+    if record.wsl.len() == 0 {
+        ic.ui.Screen.quiet("no WSL distro uses the intentic engine as its Docker.")
+        ic.ui.Screen.later([("enable a distro", "ic engine wsl enable <distro>")])
+        return
+    }
+    ic.ui.Screen.report("WSL distros using the intentic engine", .None)
+    let running = ic.engine.wsl.running_distros()
+    let items: Vec<ic.ui.Item> = []
+    for distro in record.wsl {
+        items.push(if among(running, distro) { ic.ui.item(.Ok, distro, "running") } else { ic.ui.item(.Skip, distro, "stopped") })
+    }
+    ic.ui.Screen.items(items)
+}

@@ -1,0 +1,349 @@
+/// THE DEVICES THE OWNER HANDS A SANDBOX. Two powers beside leave to draw ([[ic.os.screen]]), each the owner's own switch,
+/// kept in devices-allowed.json (`{"controllers": [slug…], "kvm": [slug…]}`) and read by the run policy
+/// ([[ic.os.policy.handed]]) when a sandbox's container is created, so either reaches a running sandbox at its next
+/// recreate, as the render nodes do:
+///
+/// - GAME CONTROLLERS: the gamepads and joysticks plugged in, and nothing else on the input bus. A keyboard's or a mouse's
+///   device file read from a sandbox is a keylogger on the owner's session, and a sandbox that could create a virtual
+///   input device (/dev/uinput) could type into it, so neither is ever given. The run line lets the container open input
+///   devices (`--device-cgroup-rule=c 13:* rw`), takes away its power to make device files itself (`--cap-drop=MKNOD`),
+///   and mounts a folder of its own at /dev/input read-only. The controller service (`ic os devices serve`, root,
+///   intentic-input.service; [[ic.os.devices.mirror]]) puts into that folder a copy of each controller's device file, made
+///   with mknod, and nothing else; plugged out, it is gone. The folder is on a tmpfs of its own (run-intentic-input.mount),
+///   since /run is mounted nodev and a device file there opens nothing, and the tmpfs labels everything in it
+///   container_file_t:s0, the label a container may open.
+///
+///   The cgroup rule opens every input device to the container, so what keeps a keyboard out is that no file for it can
+///   reach the sandbox. Every sandbox holds CAP_SYS_ADMIN for its own mounts, and Docker's seccomp lets it mount with it:
+///   without SELinux it could mount the kernel's devtmpfs and open the keyboard's file there. On Intentic OS SELinux keeps
+///   a container from that mount and from opening a host device file (event_device_t), so the grant takes effect only
+///   while SELinux enforces, Docker labels its containers, and container-selinux's `container_use_devices` boolean is off
+///   ([[controllers_blocker]]); elsewhere the run line gets none of it and says why.
+///
+///   The same grant hands the sandbox /dev/ntsync (`--device=/dev/ntsync`), the kernel's NT synchronization objects that
+///   Wine 11 uses whenever it can open them: without them every wait on a Windows event, mutex or semaphore is a round
+///   trip to wineserver, since plain Wine has no esync or fsync. It rides with controllers because it is the other thing a
+///   Windows game run in a sandbox wants, and it needs none of the controllers' confinement: an open of it makes sync
+///   objects of its own and reaches nothing else, which is why the kernel makes it 0666. So a sandbox granted controllers
+///   gets it even where SELinux keeps the controllers back, and none where the machine has no /dev/ntsync (the image loads
+///   the module at boot, os-image/rootfs/usr/lib/modules-load.d/50-intentic-ntsync.conf).
+///
+/// - HARDWARE VIRTUALIZATION: /dev/kvm (`--device=/dev/kvm`), for whole virtual machines at full speed without the Docker
+///   capability. Not /dev/net/tun: QEMU's user-mode network (slirp or passt) gives a guest the sandbox's own network
+///   without it, and a tap device would also need CAP_NET_ADMIN, which an image asks for with its own runtime directive
+///   where it wants one. What it costs is the kernel's KVM code, which a sandbox's programs then reach directly.
+///
+/// A privileged sandbox (the Docker capability) already sees every host device under runc, so neither grant adds anything
+/// there, and one in a Kata microVM reaches neither; the run line says so rather than pretending. Only the owner grants: no
+/// device tool asks for either, the machine agent refuses the verb, and a command marked as an agent's is refused here
+/// ([[set]]). Withdrawing controllers empties the folder at once and revokes what the sandbox still holds open;
+/// withdrawing KVM, and /dev/ntsync with controllers, waits for the next recreate, since the container keeps its device
+/// node until then.
+namespace ic.os.devices
+
+/// The cgroup rule the run line gives a sandbox granted controllers, as `docker inspect` reports it back.
+pub const CGROUP_RULE: str = "c 13:* rw"
+
+/// The folder of the owner's word on devices, and of the screen's.
+pub fn grants_folder(paths: ic.os.Paths) -> str { paths.at("/var/lib/intentic-os") }
+
+fn grants_file(paths: ic.os.Paths) -> str { ic.files.join(grants_folder(paths), "devices-allowed.json") }
+
+/// The tmpfs the controller service fills, one folder per sandbox (run-intentic-input.mount).
+pub fn input_root(paths: ic.os.Paths) -> str { paths.at("/run/intentic/input") }
+
+/// The folder a sandbox's /dev/input is. A slug can never name one outside the tmpfs.
+pub fn input_directory(paths: ic.os.Paths, slug: str) -> str fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) {
+        fail ic.Fail { said: "${std.text.fmt_quoted(slug)} is not a sandbox slug; no controller folder is named for it." }
+    }
+    ic.files.join(input_root(paths), slug)
+}
+
+/// The controller service's lock, held while it runs.
+pub fn serve_lock(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/devices-serve.lock") }
+
+/// The owner's word on devices, as devices-allowed.json keeps it.
+@derive(Eq, Show)
+pub struct Grants {
+    /// The sandboxes that may read game controllers.
+    controllers: std.BTreeSet<str> = std.BTreeSet.new<str>()
+    /// The sandboxes that may use the processor's hardware virtualization.
+    kvm: std.BTreeSet<str> = std.BTreeSet.new<str>()
+}
+
+/// `.None` until the owner says so; a file that cannot be read grants nothing, and neither does a slug that is not one.
+fn grants_in(text: Option<std.json.Value>) -> Grants {
+    let held = text.clone() ?? .Null
+    Grants { controllers: ic.os.screen.slugs_at(held, "/controllers"), kvm: ic.os.screen.slugs_at(held, "/kvm") }
+}
+
+/// What devices-allowed.json holds for `grants`.
+fn grants_text(grants: Grants) -> str {
+    let body = ic.json.object([
+        ("controllers", ic.json.strings(grants.controllers.to_vec_cloned())),
+        ("kvm", ic.json.strings(grants.kvm.to_vec_cloned())),
+    ])
+    "${jsonx.encode(body)}\n"
+}
+
+pub fn grants(paths: ic.os.Paths) -> Grants needs { std.sys.Fs } { grants_in(ic.os.read_json(grants_file(paths))) }
+
+/// One of the two powers.
+@derive(Copy, Eq, Show)
+pub enum Power { Controllers, Kvm }
+
+/// The grants after turning `powers` on or off for `slug`.
+fn granted(before: Grants, slug: str, powers: [Power], on: bool) -> Grants {
+    let after = before.clone()
+    for power in powers {
+        match (power, on) {
+            (.Controllers, true) => { let _ = after.controllers.insert(slug.clone()) },
+            (.Controllers, false) => { let _ = after.controllers.remove(slug) },
+            (.Kvm, true) => { let _ = after.kvm.insert(slug.clone()) },
+            (.Kvm, false) => { let _ = after.kvm.remove(slug) },
+        }
+    }
+    after
+}
+
+// Whether this machine can give each power now.
+
+/// The machine has no /dev/kvm (the contract's golden says it too).
+pub const NO_KVM: str = "This computer offers no hardware virtualization (there is no /dev/kvm): it is switched off in the firmware settings, or the processor has none."
+/// The controller service holds no lock (the contract's golden says it too).
+pub const NOT_SERVING: str = "The game controller service is not running."
+/// The machine has no /dev/ntsync (the contract's golden says it too).
+pub const NO_NTSYNC: str = "This computer has no /dev/ntsync (its kernel's ntsync module is not loaded), so Windows programs in Wine synchronize through wineserver, more slowly."
+
+/// /dev/kvm's group, when the machine has it as a character device.
+pub fn kvm_group(paths: ic.os.Paths) -> Option<u32> needs { ic.os.kernel.Kernel } {
+    ic.os.kernel.Kernel.device_group(paths.at("/dev/kvm"))
+}
+
+/// /dev/ntsync's group, when the machine has it as a character device (root's: the kernel makes it 0666).
+pub fn ntsync_group(paths: ic.os.Paths) -> Option<u32> needs { ic.os.kernel.Kernel } {
+    ic.os.kernel.Kernel.device_group(paths.at("/dev/ntsync"))
+}
+
+/// Whether the mount at `point`, as /proc/self/mountinfo lists the mounts (the last one there is the one on top), is a
+/// tmpfs that lets a device file open: not mounted `nodev`.
+fn opens_devices(mountinfo: str, point: str) -> bool {
+    let opens = false
+    for line in mountinfo.lines() {
+        let .Ok(halves) = try line.split_once(" - ") else { continue }
+        let fields = halves.before.split(" ")
+        if fields.len() < 6 || fields[4] != point { continue }
+        opens = halves.after.split(" ")[0] == "tmpfs" && !fields[5].split(",").contains("nodev")
+    }
+    opens
+}
+
+/// Whether the controllers' tmpfs is mounted where it lets device files open.
+pub fn input_mounted(paths: ic.os.Paths) -> bool needs { std.sys.Fs } {
+    opens_devices(ic.files.text("/proc/self/mountinfo") ?? "", input_root(paths))
+}
+
+/// Whether `docker info --format '{{json .SecurityOptions}}'` says dockerd labels its containers for SELinux.
+fn labels_containers(security_options: str) -> bool {
+    let .Some(options) = ic.json.parse(security_options) else { return false }
+    ic.json.list(options, "").any({ option => (option.as_str() ?? "").split(",")[0] == "name=selinux" })
+}
+
+/// What the machine says that decides whether a sandbox may be handed game controllers.
+@derive(Eq, Show)
+pub struct Confinement {
+    /// /sys/fs/selinux/enforce, when there is one.
+    enforce: Option<str> = .None
+    /// /sys/fs/selinux/booleans/container_use_devices, when there is one ("0 0": current, then pending).
+    use_devices: Option<str> = .None
+    /// Whether dockerd labels its containers.
+    labels: bool = false
+    /// Whether the controllers' tmpfs is mounted where it lets device files open.
+    mounted: bool = false
+}
+
+/// Why no sandbox may be handed game controllers on this machine, or `.None` when one may. The order is the order to fix
+/// them in.
+fn controllers_blocker(machine: Confinement) -> Option<str> {
+    if (machine.enforce ?? "").trim() != "1" {
+        return .Some(
+            "SELinux is not enforcing on this computer, and it is what keeps a sandbox from opening the keyboard instead",
+        )
+    }
+    if !machine.labels {
+        return .Some(
+            "Docker does not label its containers for SELinux here (it runs without --selinux-enabled), so SELinux cannot keep a sandbox from the keyboard",
+        )
+    }
+    if (machine.use_devices ?? "").trim_start().starts_with("1") {
+        return .Some(
+            "SELinux's container_use_devices switch is on, which lets every container open every device on this computer",
+        )
+    }
+    if !machine.mounted {
+        return .Some(
+            "the controllers' folder (/run/intentic/input) is not the tmpfs run-intentic-input.mount puts there",
+        )
+    }
+    .None
+}
+
+/// How long dockerd may take to describe itself.
+const DOCKER_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// Whether dockerd labels its containers; false on any failure, and asked once per run.
+fn docker_labels_containers() -> bool needs { ic.docker.Cli, ic.os.Once } {
+    if ic.os.Once.answered("labels") is .Some(known) { return known }
+    let ran = try ic.docker.capture_bounded(["info", "--format", "{{json .SecurityOptions}}"], DOCKER_LIMIT)
+    let labels = ran is .Ok(said) && said.success() && labels_containers(said.stdout)
+    ic.os.Once.keep_answer("labels", labels)
+    labels
+}
+
+/// Why this machine may hand no sandbox its game controllers now; `.None` when it may.
+pub fn controllers_blocker_here(paths: ic.os.Paths) -> Option<str>
+    needs { ic.docker.Cli, ic.os.Once, std.sys.Fs }
+{
+    controllers_blocker(Confinement {
+        enforce: ic.files.text(paths.at("/sys/fs/selinux/enforce")),
+        use_devices: ic.files.text(paths.at("/sys/fs/selinux/booleans/container_use_devices")),
+        labels: docker_labels_containers(),
+        mounted: input_mounted(paths),
+    })
+}
+
+/// The lock is the service's liveness, as the screen service's is: a file left behind says nothing.
+pub fn serving(paths: ic.os.Paths) -> bool needs { std.sys.Fs } { ic.os.held(serve_lock(paths)) }
+
+// The verbs.
+
+/// `{"available", "reason"}` for one power.
+fn power(reason: Option<str>) -> std.json.Value {
+    ic.json.object([("available", ic.json.bool(reason is .None)), ("reason", ic.json.maybe(reason))])
+}
+
+/// One row per sandbox on the machine: what the owner grants it.
+fn rows(seen: [ic.sandbox.listing.Seen], grants: Grants) -> Vec<std.json.Value> {
+    [
+        ic.json.object([
+            ("slug", ic.json.str(one.slug)),
+            ("controllers", ic.json.bool(grants.controllers.contains(one.slug))),
+            ("kvm", ic.json.bool(grants.kvm.contains(one.slug))),
+        ]) for one in seen
+    ]
+}
+
+/// The whole answer of `ic os devices status --json`; `ntsync` is what a sandbox granted controllers gets beside them.
+fn body(controllers: Option<str>, kvm: Option<str>, ntsync: Option<str>, rows: [std.json.Value]) -> std.json.Value {
+    ic.json.object([
+        ("controllers", power(controllers)),
+        ("kvm", power(kvm)),
+        ("ntsync", power(ntsync)),
+        ("sandboxes", ic.json.items(rows)),
+    ])
+}
+
+/// Why this machine cannot hand out controllers now: the confinement first, then the service.
+fn controllers_reason(paths: ic.os.Paths) -> Option<str> needs { ic.docker.Cli, ic.os.Once, std.sys.Fs } {
+    if controllers_blocker_here(paths) is .Some(why) { return .Some(sentence(why)) }
+    if serving(paths) { .None } else { .Some(NOT_SERVING.clone()) }
+}
+
+/// A reason as a sentence of its own.
+fn sentence(why: str) -> str {
+    let first = std.text.ascii_upper_str("${why[..1]}")
+    "$first${why[1..]}."
+}
+
+/// `ic os devices status [--json]`: `{"controllers": {"available", "reason"}, "kvm": {…}, "ntsync": {…}, "sandboxes":
+/// [{"slug", "controllers", "kvm"}]}` (the contract's IntenticOsDevicesStatusSchema), every sandbox on this machine.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let paths = ic.os.Paths.here()
+    let seen = ic.sandbox.listing.seen()?
+    let grants = grants(paths)
+    let controllers = controllers_reason(paths)
+    let kvm: Option<str> = if kvm_group(paths) is .None { .Some(NO_KVM.clone()) } else { .None }
+    let ntsync: Option<str> = if ntsync_group(paths) is .None { .Some(NO_NTSYNC.clone()) } else { .None }
+    if json {
+        ic.os.emit_json(body(controllers, kvm, ntsync, rows(seen, grants)))
+        return
+    }
+    ic.ui.Screen.note("Sandboxes that may read game controllers: ${named(grants.controllers)}.")
+    if controllers is .Some(why) { ic.ui.Screen.note("Game controllers reach none of them now: $why") }
+    ic.ui.Screen.note(
+        ntsync
+            ?? "A sandbox granted them also gets /dev/ntsync, Wine's fast synchronization for Windows programs.",
+    )
+    ic.ui.Screen.note("Sandboxes that may run virtual machines: ${named(grants.kvm)}.")
+    if kvm is .Some(why) { ic.ui.Screen.note(why) }
+}
+
+fn named(slugs: std.BTreeSet<str>) -> str {
+    if slugs.is_empty() { "none" } else { std.text.join(slugs.to_vec_cloned(), ", ") }
+}
+
+const OWNER_ONLY: str = "Only the owner can let a sandbox read game controllers or run virtual machines: in System settings, Windows, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves."
+
+/// What this machine cannot give now, as [[told]] says it: `.None` for what it can.
+@derive(Eq, Show)
+struct Unready {
+    controllers: Option<str> = .None
+    kvm: Option<str> = .None
+    /// What comes with controllers, said apart: a sandbox can have either without the other.
+    ntsync: Option<str> = .None
+}
+
+/// What the owner is told after turning `powers` on or off for `slug`, given what held before.
+fn told(slug: str, before: Grants, powers: [Power], on: bool, unready: Unready) -> Vec<str> {
+    let said: Vec<str> = []
+    for power in powers {
+        let had = if power is .Controllers { before.controllers.contains(slug) } else { before.kvm.contains(slug) }
+        let name = if power is .Controllers {
+            "read the game controllers plugged into this computer (gamepads and joysticks, never a keyboard or mouse) and use Wine's fast synchronization (/dev/ntsync)"
+        } else {
+            "run virtual machines with this computer's hardware virtualization"
+        }
+        said.push(match (on, had, power) {
+            (true, true, _) => "$slug already may $name.",
+            (true, false, _) => "$slug may $name. It gets that the next time it is created (ic sandbox update $slug).",
+            (false, false, _) => "$slug may not $name.",
+            (false, true, .Controllers) => "$slug may no longer read game controllers; those it has are taken away within seconds. Any /dev/ntsync it has stays until it is next created (ic sandbox update $slug).",
+            (false, true, .Kvm) => "$slug may no longer run virtual machines. It keeps hardware virtualization, and any virtual machine it runs, until it is next created (ic sandbox update $slug).",
+        })
+        if !on { continue }
+        let missing = if power is .Controllers { unready.controllers.clone() } else { unready.kvm.clone() }
+        if missing is .Some(why) { said.push("Not on this computer yet: $why") }
+        if power is .Controllers && unready.ntsync is .Some(why) { said.push(why.clone()) }
+    }
+    said
+}
+
+/// `ic os devices allow|deny <slug> [--controllers] [--kvm]`: the owner's word on what a sandbox may reach. Read by the run
+/// line at the sandbox's next recreate; the controller service takes a change of controllers up within seconds.
+pub fn set(slug: str, powers: [Power], on: bool) needs { ic.Device } fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: "${std.text.fmt_quoted(slug)} is not a sandbox slug." } }
+    if on && ic.os.screen.from_an_agent() { fail ic.Fail { said: OWNER_ONLY } }
+    let paths = ic.os.Paths.here()
+    // Taking a grant away needs no sandbox there: one removed since leaves its grant behind.
+    if on && !ic.sandbox.listing.seen()?.any({ one => one.slug == slug }) {
+        fail ic.Fail { said: "There is no sandbox called $slug on this computer." }
+    }
+    let before = Grants {}
+    ic.os.changing(grants_file(paths), { =>
+        before = grants(paths)
+        let after = granted(before, slug, powers, on)
+        if after == before { .None } else { .Some(grants_text(after)) }
+    })?
+    let unready = Unready {}
+    if on && powers.any({ one => one is .Controllers }) {
+        unready.controllers = controllers_reason(paths)
+        if ntsync_group(paths) is .None { unready.ntsync = .Some(NO_NTSYNC.clone()) }
+    }
+    if on && powers.any({ one => one is .Kvm }) && kvm_group(paths) is .None { unready.kvm = .Some(NO_KVM.clone()) }
+    ic.os.screen.say(told(slug, before, powers, on, unready))
+}
+
+/// `ic os devices serve`: [[ic.os.devices.mirror.serve]].
+pub fn serve() needs { ic.Device } fails { ic.Fail } { ic.os.devices.mirror.serve()? }

@@ -1,0 +1,112 @@
+/// One conversation's session, as its header, its sheet and the strips over the composer draw it.
+namespace mobile.bridge
+
+/// One agent's session as the header, the session sheet and the strips over the composer draw it.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SessionFacts {
+    pub title: Option<str> = .None
+    /// The daemon's own status word (running, ready, landed, error…).
+    pub status: str
+    /// Its turn is writing now (running, resuming, landing): a land then asks first, and Discard waits.
+    pub writing: bool
+    /// Its branch, the session's pasteable name; absent for one working in the shared tree.
+    pub branch: Option<str> = .None
+    pub archived: bool
+    pub reactions: Vec<CardReaction>
+    /// Its own answer to landing by itself; absent follows the sandbox (`SessionDefaults`).
+    pub auto_land: Option<bool> = .None
+    /// Its own answer to going ahead without asking; absent follows the sandbox.
+    pub proceed: Option<bool> = .None
+    pub auto_approve: Option<AutoApproveMark> = .None
+    /// How much of it reaches this reader now, their own answer or the default; absent when the reader is not known.
+    pub notify: Option<NotifyLevel> = .None
+    /// What clearing their answer goes back to: `All` for a conversation they took part in.
+    pub notify_default: NotifyLevel
+    /// Everything it has written, measured from where it started.
+    pub diff_files: Option<u32> = .None
+    pub diff_insertions: Option<u32> = .None
+    pub diff_deletions: Option<u32> = .None
+    /// Commands it left running past their own call.
+    pub jobs: Vec<SessionJob>
+    /// What Continue does now, when it does anything.
+    pub press: Option<SessionPress> = .None
+    /// A failure the same turn keeps hitting, where Continue would only fail again.
+    pub way_out: Option<WayOut> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum NotifyLevel {
+    /// Every finished turn and every card it waits on.
+    All
+    /// Only the cards that wait on this person.
+    Asks
+    Nothing
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SessionJob {
+    pub id: str
+    pub label: str
+    /// Epoch milliseconds.
+    pub started_at: f64
+    /// Waiting for input nobody in the sandbox will give, since then (epoch milliseconds).
+    pub waiting_since: Option<f64> = .None
+    pub program: Option<str> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum EndingKind {
+    /// A Stop, or the daemon died under it.
+    Stopped
+    /// A spent usage allowance.
+    Limit
+    /// The provider refused it.
+    Outage
+    /// The provider's safety classifier stopped it partway.
+    Flagged
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SessionPress {
+    pub reason: EndingKind
+    /// The sandbox holds the refused turn whole, and whether it ran at all before it was refused.
+    pub held: bool
+    pub ran: bool
+    /// When a spent allowance reopens, epoch milliseconds.
+    pub resets_at: Option<f64> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct WayOut {
+    /// The conversation's own copy of the workspace will not come up: another model would fail the same way.
+    pub workspace: bool
+    pub repeats: u32
+}
+
+/// What a long press on a row offers: the cut it acts at (above a person's message, or below the turn pressed) and what
+/// the message there allows.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct MessageActions {
+    /// The person's message below the cut, which Edit and Rewind name; absent at the end of the conversation.
+    pub message_id: Option<str> = .None
+    /// Its words, for Edit and for a fork's composer.
+    pub message_text: Option<str> = .None
+    /// The message has a saved state to go back to.
+    pub anchored: bool
+    /// The message is a person's own words (not one the sandbox composed): Edit is offered.
+    pub editable: bool
+    /// The cut is below everything: only "Fork the whole conversation".
+    pub whole: bool
+    /// The cut is above the first message: a fork there would keep nothing.
+    pub head: bool
+    /// How many recorded messages a fork at the cut copies in.
+    pub keep: u32
+    /// How many messages a rewind to the cut drops.
+    pub drops: u32
+    /// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
+    pub speech: Option<str> = .None
+}

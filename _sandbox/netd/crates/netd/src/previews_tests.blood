@@ -1,0 +1,55 @@
+namespace netd.previews
+
+priv fn a_key() -> std.crypto.SipKey needs { std.sys.Random } { (try std.crypto.SipKey.random()).ok() ?? std.crypto.SipKey.from_bytes([7; 16]) }
+
+priv fn upstream(port: u16) -> netd_wire.PreviewRoute {
+    .Upstream { upstream: netd_wire.Upstream { host: "127.0.0.1", port, scheme: .Http, localhost: false, frameable: false } }
+}
+
+test "a route is used as it is while fresh, then while one asks for the next, then not at all" {
+    provide { std.sys.Host } {
+        let previews: Previews = Previews.new(a_key())
+        assert previews.look("a", 0) is .None
+        previews.learn("a", upstream(1), 0)
+        assert previews.look("a", FRESH - 1) == .Some((upstream(1), false))
+        // One asks, and only one.
+        assert previews.look("a", FRESH) == .Some((upstream(1), true))
+        assert previews.look("a", FRESH) == .Some((upstream(1), false))
+        // It got no answer: the route stands, and the next one asks.
+        previews.unanswered("a")
+        assert previews.look("a", FRESH + 1) == .Some((upstream(1), true))
+        previews.learn("a", upstream(2), FRESH + 2)
+        assert previews.look("a", FRESH + 3) == .Some((upstream(2), false))
+        assert previews.look("a", FRESH + 2 + STALE) is .None
+        previews.forget("a")
+        assert previews.look("a", FRESH + 3) is .None
+        previews.unanswered("a")
+    }
+}
+
+test "a page is of its moment, and ends what was known" {
+    provide { std.sys.Host } {
+        let previews: Previews = Previews.new(a_key())
+        previews.learn("a", upstream(1), 0)
+        previews.learn("a", .Page { page: netd_wire.Page { status: 200, headers: std.BTreeMap.new(), body: "" } }, 1)
+        assert previews.look("a", 1) is .None
+        previews.learn("a", upstream(1), 2)
+        previews.learn("a", .Outbox, 3)
+        assert previews.look("a", 3) is .None
+    }
+}
+
+test "what is known stays bounded" {
+    provide { std.sys.Host } {
+        let previews: Previews = Previews.new(a_key())
+        for i in 0u64..ROOM * 2 { previews.learn("old-$i", upstream(1), 0) }
+        // Past its room it sheds what is stale.
+        previews.learn("new", upstream(1), STALE)
+        assert previews.held.len() == 1
+        for i in 0u64..HELD_MOST + 100 { previews.learn("fresh-$i", upstream(1), STALE) }
+        assert previews.held.len() == HELD_MOST
+        // One that is known is still renewed.
+        previews.learn("new", upstream(2), STALE + 1)
+        assert previews.look("new", STALE + 1) == .Some((upstream(2), false))
+    }
+}

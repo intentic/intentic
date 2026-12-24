@@ -1,0 +1,166 @@
+/// The daemon's first reads against its contract: signing in, the `/events` stream, the board's roster and acting on it.
+namespace mobile.wire
+
+test "session" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("session.json")?
+        let sessions: Vec<(str, DaemonSession)> = samples.checked<DaemonSession>("DaemonSessionSchema")?
+        assert sessions[0].1.email == "ada@example.com"
+        assert samples.checked<PasskeyRequired>("PasskeyRequiredSchema")?.len() == 2
+        let unknown: bool = false
+        let off: bool = false
+        for r in samples.decoded<Refusal>("Refusal")? {
+            if r.1.reason == .Some(.PlatformKeyUnknown) { unknown = true }
+            if r.1.reason == .Some(.EmailSignInOff) { off = true }
+        }
+        assert unknown && off
+        samples.finish()?
+        samples.contract.daemon_routes([SESSION])?
+    }
+}
+
+test "events" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("events.json")?
+        for s in samples.checked<SystemEvent>("SystemEventSchema")? {
+            // A frame of a kind this build reads must land in its own variant: `Other` would mean a shape it cannot read.
+            if (s.1 is .Other(_)) != s.0.contains("ignores") { fail Wrong { why: s.0.clone() } }
+            if s.1 is .Hello(hello) { assert !hello.view().workspace_id.is_empty() }
+        }
+        for s in samples.decoded<SystemEvent>("SystemEvent")? { assert s.1 is .Other(_) }
+        samples.finish()?
+        samples.contract.daemon_routes([EVENTS])?
+        assert events_query(.Some("c_8b1e")) == "?clientId=c_8b1e"
+    }
+}
+
+test "board" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("agents.json")?
+        let cards: Vec<(str, AgentSummary)> = samples.checked<AgentSummary>("AgentSummarySchema")?
+        assert named(cards, "running").lane() == .Active
+        assert named(cards, "waiting on a permission").lane() == .Attention
+        assert named(cards, "a spent allowance booked").lane() == .Active
+        assert named(cards, "a child that stopped").lane() == .Active
+        assert named(cards, "watching a CI run").lane() == .Attention
+        assert named(cards, "landed").lane() == .Finished
+        assert named(cards, "a land your own edits block").lane() == .Attention
+        let left: view AgentSummary = named(cards, "work its last turn left undone")
+        assert left.lane() == .Attention
+        assert left.board is .Some(place) && place.rides is .Some(rides) && rides.under == "cnv_rename" && rides.asks == .Attention
+        let running: view AgentSummary = named(cards, "running")
+        assert !running.unread() && running.status == .Running
+        assert !named(cards, "a spent allowance").unread() && named(cards, "a child that stopped").unread()
+        let marked: view AgentSummary = named(cards, "a marked child")
+        assert marked.auto_approve == .Some(.Inherited)
+        assert marked.checklist is .Some(list) && list.doing == .Some(1.0)
+        assert marked.unfinished is .Some(left) && left.at is .Some(_)
+        assert marked.failure_own == .Some(true)
+        assert samples.checked<AgentsList>("AgentsListSchema")?[0].1.held.len() == 1
+        samples.finish()?
+        samples.contract.daemon_routes([AGENTS, AGENT, SEEN, SEEN_ALL])?
+    }
+}
+
+test "the check bites" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        // The check that keeps the types honest refuses a renamed field and a missing required one.
+        let c: Contract = Contract.load()?
+        assert c.is_valid("DaemonSessionSchema", "{\"token\":\"t\",\"expiresAt\":1,\"email\":\"ada@example.com\"}")?
+        assert !c.is_valid("DaemonSessionSchema", "{\"token\":\"t\",\"expires_at\":1,\"email\":\"ada@example.com\"}")?
+        assert !c.is_valid("DaemonSessionSchema", "{\"token\":\"t\",\"expiresAt\":1}")?
+    }
+}
+
+test "the check reaches nested rows" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        // The same for a field deep inside a recursive schema (a tool card in the attach head, reached through `$$ref`).
+        let c: Contract = Contract.load()?
+        let head: str = "{\"kind\":\"attached\",\"run\":\"r\",\"startedAt\":1,\"seq\":1,\"rows\":[{\"role\":\"assistant\",\"text\":\"\",\"tools\":[{\"id\":\"t\",\"name\":\"Read\",\"category\":\"read\",\"status\":\"completed\""
+        assert c.is_valid("AttachFrameSchema", "$head}]}]}")?
+        assert !c.is_valid("AttachFrameSchema", "$head,\"exit_code\":1}]}]}")?
+    }
+}
+
+test "the check knows each rule a schema here is written with" {
+    provide { mobile.syntax.Onig } {
+        // Each rule with a value it takes and one it refuses.
+        for rule in [
+            ("{\"type\":\"integer\",\"minimum\":1,\"maximum\":3}", "3", "3.5"),
+            ("{\"type\":[\"string\",\"null\"]}", "null", "1"),
+            ("{\"type\":\"number\",\"exclusiveMinimum\":0,\"exclusiveMaximum\":2}", "1", "2"),
+            ("{\"minLength\":2,\"maxLength\":3}", "\"żół\"", "\"ż\""),
+            ("{\"pattern\":\"^(?!x)[a-z]{2,3}$$\"}", "\"abc\"", "\"xbc\""),
+            ("{\"enum\":[\"a\",2]}", "2.0", "\"b\""),
+            ("{\"const\":{\"a\":[1]}}", "{\"a\":[1]}", "{\"a\":[2]}"),
+            ("{\"anyOf\":[{\"type\":\"null\"},{\"const\":1}]}", "1", "2"),
+            ("{\"oneOf\":[{\"type\":\"number\"},{\"const\":1}]}", "2", "1"),
+            ("{\"allOf\":[{\"type\":\"number\"},{\"minimum\":1}]}", "1", "0"),
+            ("{\"items\":{\"type\":\"null\"},\"minItems\":1,\"maxItems\":2}", "[null]", "[]"),
+            ("{\"prefixItems\":[{\"const\":1}],\"items\":{\"const\":2}}", "[1,2,2]", "[1,1]"),
+            ("{\"properties\":{\"a\":{}},\"required\":[\"a\"],\"additionalProperties\":false}", "{\"a\":1}", "{\"a\":1,\"b\":2}"),
+            ("{\"additionalProperties\":{\"type\":\"null\"},\"propertyNames\":{\"maxLength\":1}}", "{\"a\":null}", "{\"ab\":null}"),
+            ("{\"$$ref\":\"#/$$defs/n\",\"$$defs\":{\"n\":{\"type\":\"object\",\"additionalProperties\":{\"$$ref\":\"#/$$defs/n\"}}}}", "{\"a\":{\"b\":{}}}", "{\"a\":{\"b\":1}}"),
+            ("{\"not\":true,\"type\":\"boolean\"}", "true", "\"true\""),
+        ] {
+            let schema: std.json.Value = jsonx.decode<std.json.Value>(rule.0)?
+            fits(schema, jsonx.decode<std.json.Value>(rule.1)?, rule.0)?
+            if (try fits(schema, jsonx.decode<std.json.Value>(rule.2)?, "")).is_ok() { fail Wrong { why: "${rule.0} takes ${rule.2}" } }
+        }
+    }
+}
+
+test "acting on agents" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        // Acting on agents by id, as a card's menu and a conversation's both do.
+        let samples: Samples = Samples.load("board-acts.json")?
+        let _ = samples.checked<AgentIds>("AgentIdsSchema")?
+        let partly: bool = false
+        for a in samples.checked<AgentsArchived>("AgentsArchivedSchema")? { if a.1.moved.is_empty() && !a.1.failed.is_empty() { partly = true } }
+        assert partly
+        assert samples.checked<AgentsMoved>("AgentsMovedSchema")?[0].1.moved.len() == 1
+        let _ = samples.checked<AgentRename>("AgentRenameSchema")?
+        let _ = samples.checked<AgentLand>("AgentLandSchema")?
+        for land in samples.checked<LandResult>("LandResultSchema")? {
+            if !land.1.landed { assert land.1.conflicts is .Some(conflicts) && conflicts[0].paths[0].path == "src/app.ts" }
+        }
+        let _ = samples.checked<AgentReact>("AgentReactSchema")?
+        let _ = samples.checked<AgentAutoApprove>("AgentAutoApproveSchema")?
+        assert samples.decoded<AutoApproved>("AutoApproved")?[0].1.agents[0].auto_approve == .Some(.Own)
+        let _ = samples.checked<AgentStopFamily>("AgentStopFamilySchema")?
+        let _ = samples.checked<FamilyStopped>("AgentFamilyStoppedSchema")?
+        let _ = samples.checked<AgentStopWatching>("AgentStopWatchingSchema")?
+        let refused: bool = false
+        for stop in samples.checked<StopAnswer>("AgentStopAnswerSchema")? { if !stop.1.stopped && stop.1.stop_reason is .Some(_) { refused = true } }
+        assert refused
+        let found: Vec<(str, AgentSearchResult)> = samples.checked<AgentSearchResult>("AgentSearchResultSchema")?
+        assert found[0].1.matches[0].snippet is .Some(snippet) && snippet.speaker == "user"
+        samples.finish()?
+        samples.contract.daemon_routes([
+            ARCHIVE,
+            UNARCHIVE,
+            RENAME,
+            LAND,
+            REACT,
+            AUTO_APPROVE,
+            STOP_FAMILY,
+            STOP_WATCHING,
+            SEARCH,
+            ARCHIVED,
+        ])?
+        assert search_query("ui ", true) == "?query=ui%20&caseSensitive=true"
+    }
+}
+
+test "own access and the assistant's conversation" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("members.json")?
+        let only: Vec<bool> = [m.1.assistant_only() for m in samples.checked<MemberSelf>("MemberSelfSchema")?]
+        // The writer, the assistant's own guest, and the guest who chats, by the samples' names.
+        assert only == [false, false, true]
+        let opened: Vec<bool> = [h.1.agent is .Some(_) for h in samples.checked<HomeConversation>("HomeConversationSchema")?]
+        assert opened == [false, true]
+        samples.finish()?
+        samples.contract.daemon_routes([SELF, HOME])?
+    }
+}

@@ -1,0 +1,71 @@
+namespace ic.engine.wsl
+
+test "the names of a listing" {
+    assert names_in("\u{feff}Ubuntu\r\n\r\n  Zażółć \r\n") == ["Ubuntu", "Zażółć"]
+    assert names_in("").is_empty()
+}
+
+test "the distros are asked of wsl and a wsl that fails has none" {
+    provide { bounded.Programs.Scripted, std.sys.MemFs } {
+        bounded.Script.on("wsl.exe -l -q", bounded.said("Intentic-Engine\r\n"))
+        assert listed_distros()? == ["Intentic-Engine"]
+        assert distro_installed("intentic-engine") && !distro_installed("intentic")
+        bounded.Script.on("wsl.exe -l --running -q", bounded.refused(1, "There are no running distributions."))
+        assert running_distros().is_empty()
+    }
+    provide { bounded.Programs.Scripted, std.sys.MemFs } {
+        bounded.Script.on("wsl.exe -l -q", bounded.refused(50, "WSL is not installed\n"))
+        assert (try listed_distros()).err() == .Some(ic.Fail { said: "WSL is not installed" })
+        assert !distro_installed("intentic-engine")
+        // What wsl.exe says of itself is on standard output.
+        bounded.Script.on("wsl.exe -l -q", bounded.Captured { code: .Some(1), stdout: "Odmowa dostępu.\r\n" })
+        assert (try listed_distros()).err() == .Some(ic.Fail { said: "Odmowa dostępu." })
+    }
+}
+
+test "a pc without wsl is asked for no distro" {
+    provide { bounded.Programs.Scripted, std.sys.MemFs } {
+        ic.engine.fake.no_wsl()
+        assert is_absent()
+        assert (try listed_distros()).err() == .Some(ic.Fail { said: "WSL is not installed on this PC." })
+        assert !distro_installed("intentic-engine") && running_distros().is_empty()
+        assert ic.engine.fake.ran().is_empty()
+    }
+    // Any other answer, and none, leaves it to the command that comes after.
+    provide { bounded.Programs.Scripted, std.sys.MemFs } {
+        assert !is_absent()
+        bounded.Script.on("wsl.exe --status", bounded.refused(1, "busy"))
+        assert !is_absent()
+        bounded.Script.on("wsl.exe --status", bounded.said("Default Version: 2"))
+        assert !is_absent()
+    }
+}
+
+test "a service that timed out is asked once more" {
+    assert service_timed_out("", "A connection attempt failed\nError code: Wsl/Service/WSAETIMEDOUT")
+    assert !service_timed_out("", "cat: /x: No such file or directory")
+    provide { bounded.Programs.Scripted, std.sys.Clock.Test, std.sys.MemFs } {
+        bounded.Script.on("wsl.exe -d a --exec true", bounded.refused(-1, "Error code: Wsl/Service/WSAETIMEDOUT"))
+        let ran = run_wsl(["-d", "a", "--exec", "true"], std.time.seconds(5))?
+        assert ran.code == .Some(-1)
+        assert bounded.Script.lines().len() == 2
+        assert std.sys.Clock.now() >= AGAIN_AFTER.ns.to_u64()
+        // Any other failure is the answer.
+        bounded.Script.on("wsl.exe -d b --exec true", bounded.refused(1, "Err"))
+        assert run_wsl(["-d", "b", "--exec", "true"], std.time.seconds(5))?.stderr == "Err"
+        assert bounded.Script.lines().len() == 3
+    }
+}
+
+test "the keepers argv names the distro and its entry" {
+    assert keeper_argv(ic_client.engine.DISTRO, 2378)
+        == ["wsl.exe", "-d", ic_client.engine.DISTRO, "-u", "root", "--exec", "/usr/local/bin/intentic-engine", "2378"]
+}
+
+test "a wsl that says nothing in time says so" {
+    provide { bounded.Programs.Scripted, std.sys.Clock.Test, std.sys.MemFs } {
+        bounded.Script.on("wsl.exe -d a --exec true", bounded.Captured { code: .None, timed_out: true })
+        let ran = run_wsl(["-d", "a", "--exec", "true"], std.time.seconds(5))?
+        assert ran.stderr == "WSL did not answer within 5 seconds. Try again when this PC is less busy."
+    }
+}

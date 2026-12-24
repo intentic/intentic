@@ -1,0 +1,207 @@
+/// The processes a terminal started, as the kernel tells them (Linux, from `/proc`): what runs in front of the shell, what
+/// a force quit ends, and what a closed terminal ends. A terminal's shell is a session leader (its child calls `setsid`
+/// before it runs the shell), so its session id is its pid, and every process it started that did not leave with a
+/// `setsid` of its own carries that id: background jobs, a dev server whose launcher exited, turbo's workers. The kernel
+/// hangs up only the foreground group when the shell goes, so those would outlive the terminal without this.
+///
+/// On Windows closing the pseudo-console ends its console's processes, and what runs in front is read from what the shell
+/// started (`terminals.consoles`).
+namespace terminals.procs
+
+/// How long a closed terminal's processes have between SIGTERM and SIGKILL.
+pub const TERM_PATIENCE: u64 = 3_000_000_000
+
+/// How often a closing session is looked at for what is left of it. A session's processes are not this one's children, so
+/// their exit is no event here, and they may fork while ending.
+priv const LOOK_EVERY: u64 = 100_000_000
+
+/// How long after its first SIGKILL a session is still looked at for what was forked in between.
+priv const KILL_PATIENCE: u64 = 1_000_000_000
+
+priv const SIGKILL: i32 = 9
+priv const SIGTERM: i32 = 15
+priv const SIGCONT: i32 = 18
+
+/// One process, as `/proc/<pid>/stat` says it.
+@derive(Eq, Show)
+pub struct Process {
+    pub pid: i32
+    pub name: str
+    pub state: u8
+    pub parent: i32
+    pub group: i32
+    pub session: i32
+}
+
+/// A zombie is dead already, waiting for its parent to read its status: nothing to signal, nothing to wait for.
+fn Process.is_alive(p: Process) -> bool { p.state != 'Z' && p.state != 'X' && p.state != 'x' }
+
+/// `/proc/<pid>/stat`: `pid (name) state ppid pgrp session …`. The name may hold spaces and parentheses of its own, so it
+/// runs to the last `)`. The kernel cuts it at 15 bytes, in the middle of a character too.
+pub fn parse_stat(line: [u8]) -> Option<Process> {
+    let open: u64 = std.bytes.find_byte(line, 0, line.len(), '(')
+    let close: u64 = last_of(line, ')')?
+    if close < open { return .None }
+    let fields: Vec<str> = fields_of(line[close + 1..])
+    if fields.len() < 4 || fields[0].is_empty() { return .None }
+    .Some(Process {
+        pid: number(std.text.from_utf8_lossy(line[0..open]).trim())?,
+        name: std.text.from_utf8_lossy(line[open + 1..close]),
+        state: fields[0].byte(0),
+        parent: number(fields[1])?,
+        group: number(fields[2])?,
+        session: number(fields[3])?,
+    })
+}
+
+priv fn last_of(line: [u8], wanted: u8) -> Option<u64> {
+    let at: u64 = line.len()
+    while at > 0 {
+        at -= 1
+        if line[at] == wanted { return .Some(at) }
+    }
+    .None
+}
+
+priv fn fields_of(rest: [u8]) -> Vec<str> {
+    let fields: Vec<str> = []
+    for field in std.text.from_utf8_lossy(rest).trim().split(" ") { if !field.is_empty() { fields.push(field.clone()) } }
+    fields
+}
+
+priv fn number(text: str) -> Option<i32> { (try std.num.parse_i32(text)).ok() }
+
+/// A shell's own line in /proc: its terminal belongs to a group other than its own (`tpgid` beside `pgrp`).
+fn something_in_front(line: [u8]) -> bool {
+    let .Some(close) = last_of(line, ')') else { return false }
+    let fields: Vec<str> = fields_of(line[close + 1..])
+    if fields.len() < 6 { return false }
+    let .Some(front) = number(fields[5]) else { return false }
+    front > 1 && number(fields[2]) != .Some(front)
+}
+
+/// Whether the shell runs something now, asked of the system rather than of what a viewer was last told: a terminal
+/// nobody watches is looked at by nobody.
+pub fn busy(shell: u32) -> bool needs { terminals.Native, std.sys.Fs } {
+    if std.os.target() is .Windows { return terminals.consoles.front(shell) is .Some(_) }
+    match move (try std.sys.Fs.read("/proc/${shell}/stat")).ok() {
+        .Some(line) => something_in_front(line),
+        .None => false,
+    }
+}
+
+/// Every process this one can see. One that is gone between the listing and its read is left out.
+fn table() -> Vec<Process> needs { std.sys.Fs } {
+    let found: Vec<Process> = []
+    let entries: Vec<std.sys.DirEntry> = (try std.sys.Fs.list("/proc")).ok() ?? []
+    for entry in entries {
+        if number(entry.name) is .None { continue }
+        let .Some(line) = (try std.sys.Fs.read("/proc/${entry.name}/stat")).ok() else { continue }
+        if parse_stat(line) is .Some(process) { found.push(process) }
+    }
+    found
+}
+
+/// What a foreground group is called: its leader's name, or a member's once the leader has gone (the first of a pipeline
+/// that finished before the rest). Empty when nobody says.
+fn group_name(group: i32) -> str needs { std.sys.Fs } {
+    if (try std.sys.Fs.read("/proc/${group}/comm")).ok() is .Some(name) {
+        let end: u64 = if name.len() > 0 && name[name.len() - 1] == '\n' { name.len() - 1 } else { name.len() }
+        return std.text.from_utf8_lossy(name[0..end])
+    }
+    for process in table() { if process.group == group && process.is_alive() { return process.name.clone() } }
+    ""
+}
+
+/// The live processes of session `sid`.
+fn session_members(all: [Process], sid: i32) -> Vec<i32> {
+    let members: Vec<i32> = []
+    for process in all { if process.session == sid && process.is_alive() { members.push(process.pid) } }
+    members
+}
+
+/// What a force quit of `group` in session `sid` ends: the group's live members, and every live process of the session
+/// that descends from one of them. A process that left the session with a `setsid` of its own (a daemon) is spared, and
+/// so are its children, which are in its session.
+fn force_quit_targets(all: [Process], sid: i32, group: i32) -> Vec<i32> {
+    let chosen: Vec<i32> = []
+    for process in all { if process.group == group && process.session == sid { chosen.push(process.pid) } }
+    let at: u64 = 0
+    while at < chosen.len() {
+        for child in all {
+            if child.parent == chosen[at] && child.session == sid && !chosen.contains(child.pid) { chosen.push(child.pid) }
+        }
+        at += 1
+    }
+    let alive: Vec<i32> = []
+    for process in all { if process.is_alive() && chosen.contains(process.pid) { alive.push(process.pid) } }
+    alive
+}
+
+/// Force quit: SIGKILL to the foreground `group` and to every process of the shell's session that descends from one of
+/// its members (a worker that made a group of its own), the shell never. Read before anything is signalled, since a
+/// killed parent's children are handed to init and descend from it no longer. Answers how many processes it found to end.
+fn force_quit(shell: i32, group: i32) -> u64 needs { terminals.Native, std.sys.Fs } {
+    if group <= 1 || group == shell { return 0 }
+    let targets: Vec<i32> = force_quit_targets(table(), shell, group)
+    // The group at once, so nothing it forks in between is missed. Then what left it.
+    signal(-group, SIGKILL)
+    let count: u64 = 0
+    for pid in targets {
+        if pid == shell { continue }
+        signal(pid, SIGKILL)
+        count += 1
+    }
+    count
+}
+
+/// A signal to `pid` (a group when negative), never to everyone (-1), our own group (0) or init. A process already gone
+/// is what was wanted.
+priv fn signal(pid: i32, number: i32) needs { terminals.Native } {
+    if pid >= -1 && pid <= 1 { return }
+    terminals.Native.signal(pid, number)
+}
+
+/// A closed terminal whose processes are being ended: SIGTERM to every one of its session (a stopped one continued, so
+/// it hears it), and SIGKILL to what is left after [[TERM_PATIENCE]].
+@derive(Copy)
+struct Ending {
+    sid: i32
+    since: u64
+    next: u64
+    /// How many were still running after the patience, and were killed.
+    killed: u64 = 0
+}
+
+/// Tells all of a session to go. Nothing is left to end when it has no processes.
+fn Ending.begin(sid: i32, now: u64) -> Option<Ending> needs { terminals.Native, std.sys.Fs } {
+    if sid <= 1 { return .None }
+    let is_any: bool = false
+    for process in table() {
+        if process.session != sid || !process.is_alive() { continue }
+        is_any = true
+        signal(process.pid, SIGTERM)
+        if process.state == 'T' { signal(process.pid, SIGCONT) }
+    }
+    if is_any { .Some(Ending { sid, since: now, next: now + LOOK_EVERY }) } else { .None }
+}
+
+/// Looks at what is left, if it is time to. Answers whether the session is over.
+fn Ending.turn(mut e: Ending, now: u64) -> bool needs { terminals.Native, std.sys.Fs } {
+    if now < e.next { return false }
+    e.next = now + LOOK_EVERY
+    let left: Vec<i32> = session_members(table(), e.sid)
+    if left.is_empty() { return true }
+    let passed: u64 = now.saturating_sub(e.since)
+    if passed < TERM_PATIENCE { return false }
+    for pid in left { signal(pid, SIGKILL) }
+    if e.killed == 0 { e.killed = left.len() }
+    // One that even this does not end waits for a device, and nothing here can help it.
+    passed >= TERM_PATIENCE + KILL_PATIENCE
+}
+
+/// Kills what is left at once: this process is about to exit, which would cut the patience short anyway.
+fn end_now(sid: i32) needs { terminals.Native, std.sys.Fs } {
+    if sid <= 1 { return }
+    for pid in session_members(table(), sid) { signal(pid, SIGKILL) }
+}

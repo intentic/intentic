@@ -1,0 +1,22 @@
+/// Waiting on the kernel's descriptors from a thread that may wait: never on the event loop.
+namespace netd.wait
+
+/// Which of `fds` can be read, or was hung up, within `within`. None in time is an empty list. When the kernel refuses to open a queue a
+/// second of it is waited out all the same, so that a caller that asks again does not spin.
+pub fn readable(fds: Vec<i32>, within: u64) -> Vec<i32> needs { std.sys.Poll, std.sys.Clock } {
+    let ready: Vec<i32> = []
+    try {
+        let poller: std.sys.Poller = std.sys.Poll.open()?
+        defer { let _ = try std.sys.Poll.close(mut poller) }
+        for fd in fds { std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: fd.to_u64() }, std.sys.Interest.of(.Readable))? }
+        let events: Vec<std.sys.PollEvent> = []
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(within))?
+        for event in events { ready.push(event.token.raw.to_i32()) }
+    } catch {
+        std.sys.IoError { .. } => std.sys.Clock.sleep(std.time.nanos(if within < netd.span.SECOND { within } else { netd.span.SECOND })),
+    }
+    ready
+}
+
+/// Until `until`, or nothing when that has passed.
+pub fn left(until: u64) -> u64 needs { std.sys.Clock } { until.saturating_sub(std.sys.Clock.now()) }

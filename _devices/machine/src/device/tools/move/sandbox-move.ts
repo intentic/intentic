@@ -26,8 +26,8 @@ export const icMoveArgs = (op: "move-prepare" | "move-out" | "move-in", slug: st
                       slug,
                       "--move",
                       move.id,
-                      "--peer",
-                      move.peer ?? "",
+                      // One word: a key may begin with "-", which ic would read as another flag (2026-12-23).
+                      `--peer=${move.peer ?? ""}`,
                       ...(move.connect ?? []).flatMap((address) => ["--connect", address]),
                       ...(move.listen === true ? ["--listen"] : []),
                       // Sent only to an agent advertising `sandbox-move-warm`, whose ic has the flag (device-move.ts).
@@ -36,7 +36,7 @@ export const icMoveArgs = (op: "move-prepare" | "move-out" | "move-in", slug: st
         case "move-prepare":
             return ["sandbox", "move-in", slug, "--move", move.id, "--plan", "-", ...(move.manager === undefined ? [] : ["--manager", move.manager])];
         case "move-in":
-            return ["sandbox", "move-in", slug, "--move", move.id, "--peer", move.peer ?? ""];
+            return ["sandbox", "move-in", slug, "--move", move.id, `--peer=${move.peer ?? ""}`];
     }
 };
 

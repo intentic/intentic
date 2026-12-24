@@ -1,0 +1,80 @@
+/// Which sandboxes this side of the computer knows, and what a look at one changes about its record.
+namespace ic.sandbox.fix
+
+/// The sandboxes this side holds a channel record of its own for (archived ones are in another folder), by name.
+/// Records the other side wrote, which an older ic copied here, are not this side's to start Docker for.
+pub fn own_records() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let here = ic.sandbox.side.here()
+    let slugs: Vec<str> = []
+    for slug in recorded_here() {
+        if (try ic.record.read(slug)) is .Ok(record) && record_is_ours(record, here) { slugs.push(slug.clone()) }
+    }
+    slugs
+}
+
+/// Every sandbox this home holds a channel record for, whichever side wrote it, by name.
+pub fn recorded_here() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let slugs: Vec<str> = []
+    for entry in ic.files.list(ic.logfile.intentic_home()) {
+        if recorded(entry.name) is .Some(slug) { slugs.push(slug) }
+    }
+    slugs.sort()
+    slugs
+}
+
+/// The sandbox a record's file name names.
+priv fn recorded(name: str) -> Option<str> {
+    let rest = (try name.strip_prefix("sandbox-")).ok()?
+    (try rest.strip_suffix(".channel")).ok()
+}
+
+/// Whether a channel record is this side's own: one written by this side, or one from an ic before records named their
+/// side, which cannot be told apart and stays what it always was.
+fn record_is_ours(record: ic.record.ChannelRecord, here: ic.sandbox.side.Side) -> bool {
+    if ic.sandbox.side.Side.parse(record.side ?? "") is .Some(keeper) { keeper.same(here) } else { true }
+}
+
+/// Every sandbox on this machine: its containers when the engine answers, else the channel records this side keeps for
+/// its own, which is what lets a machine whose Docker is down still say which sandboxes it is down for.
+fn discover(engine_up: bool) -> Vec<str> needs { ic.docker.Cli, std.sys.Fs } {
+    if !engine_up { return own_records() }
+    let filter = "name=^${ic.sandbox.CONTAINER_PREFIX}"
+    let asked = ic.docker.ask(["ps", "-a", "--filter", filter, "--format", "{{.Names}}"], ic.docker.READ_LIMIT)
+    if asked.said() is .Some(names) { ic.sandbox.slugs_of(names.lines()) } else { own_records() }
+}
+
+/// Whether the trash holds a sandbox this side removed, or one nobody's stamp names. Asked only of an engine that
+/// answers.
+fn own_trash(here: ic.sandbox.side.Side) -> bool needs { ic.docker.Cli } {
+    for entry in ic.sandbox.trash.list() {
+        let .Ok(env) = try ic.docker.container_env_nul("${ic.sandbox.trash.TRASH_PREFIX}${entry.slug}") else { return true }
+        match ic.sandbox.side.stamp_in(env) { .Of { side } => if side.same(here) { return true }, _ => return true }
+    }
+    false
+}
+
+/// What a look changes about the record's rest, when it changes anything: a stop a person made outside ic becomes held,
+/// but never one the keeper made to put the sandbox to sleep, and a sandbox found running is awake again, held or asleep
+/// (someone started it from Docker Desktop).
+fn rest_after(record: ic.record.ChannelRecord, stopped_outside: bool, running: bool) -> Option<ic.sandbox.power.Rest> {
+    if running && (record.held || record.asleep) { return .Some(.Awake) }
+    if stopped_outside && !record.held && !record.asleep { .Some(.Held) } else { .None }
+}
+
+/// A sandbox's 12-hex id names the `sandbox-<id>` it runs as, the way the platform's pages name it.
+fn named(given: str) -> str needs { ic.docker.Cli, std.sys.Fs } {
+    if given.starts_with("sandbox-") || report.tunnel_id(given) is .None { return given.clone() }
+    let prefixed = "sandbox-$given"
+    let known = ic.files.exists(ic.record.record_path(prefixed)) || docker_knows(ic.sandbox.container_of(prefixed))
+    if known && !docker_knows(ic.sandbox.container_of(given)) { prefixed } else { given.clone() }
+}
+
+priv fn docker_knows(container: str) -> bool needs { ic.docker.Cli } {
+    ic.docker.ask(["inspect", "--format", "{{.Id}}", "$container"], ic.docker.READ_LIMIT) is .Said { .. }
+}
+
+/// The machine agent's upkeep file, summed for a report; `.None` when there is no agent here, or no recent pass.
+fn read_upkeep() -> Option<std.json.Value> needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let path = ic.files.join(ic.files.join(ic.logfile.intentic_home(), "machine"), "upkeep.json")
+    model.upkeep_summary(ic.json.parse(ic.files.text(path)?)?, ic.util.now_ms())
+}

@@ -1,0 +1,57 @@
+namespace fetch
+
+test "a URL says where to connect, what to ask for, and who asks" {
+    let plain = address_of("http://Example.TEST")?
+    assert plain == Address { secure: false, host: "example.test", port: 80, login: "", target: "/" }
+    let whole = address_of("https://user:p%40ss@host.test:8443/a/b?c=d&e=%20#part")?
+    assert whole == Address { secure: true, host: "host.test", port: 8443, login: "user:p%40ss", target: "/a/b?c=d&e=%20" }
+    assert whole.authority() == "host.test:8443"
+    assert address_of("https://host.test:443/")?.authority() == "host.test"
+    assert address_of("http://host.test:443/")?.authority() == "host.test:443"
+    assert address_of("http://Bücher.test/")?.host == "xn--bcher-kva.test"
+    let six = address_of("http://[::1]:81/x")?
+    assert six.name() == "::1"
+    assert six.authority() == "[::1]:81"
+    assert address_of("http://host.test?q=1")?.target == "/?q=1"
+    assert address_of("http://host.test/zażółć/%20?q=é")?.target == "/za%C5%BC%C3%B3%C5%82%C4%87/%20?q=%C3%A9"
+}
+
+test "what is not a web address is refused" {
+    for url in ["", "/path", "http://é..test/", "host.test/x", "ftp://host.test/", "http://", "http:///x", "https://host.test:0/", "http://a b/", "http://host.test/a b", "http://host.test/\r\nx: y", "http://host.test:99999/"] {
+        assert (try address_of(url)).err() is .Some(.BadUrl(_))
+    }
+}
+
+test "a redirect is read against the URL it came from" {
+    let base = "https://user:pw@a.test:8443/one/two/three?q=1"
+    let cases: Vec<(str, str)> = [
+        ("https://b.test/x", "https://b.test/x"),
+        ("//b.test/x", "https://b.test/x"),
+        ("/x/y?z", "https://user:pw@a.test:8443/x/y?z"),
+        ("four", "https://user:pw@a.test:8443/one/two/four"),
+        ("./four/", "https://user:pw@a.test:8443/one/two/four/"),
+        ("../four?a=../b", "https://user:pw@a.test:8443/one/four?a=../b"),
+        ("../../../../four", "https://user:pw@a.test:8443/four"),
+        ("..", "https://user:pw@a.test:8443/one/"),
+        ("?q=2", "https://user:pw@a.test:8443/one/two/three?q=2"),
+        ("", "https://user:pw@a.test:8443/one/two/three?q=1"),
+        ("/x#part", "https://user:pw@a.test:8443/x"),
+        ("four:five", "four:five"),
+        ("/x/../y/./z", "https://user:pw@a.test:8443/y/z"),
+        ("+x:y", "https://user:pw@a.test:8443/one/two/+x:y"),
+        ("x/four:five", "https://user:pw@a.test:8443/one/two/x/four:five"),
+    ]
+    for (location, whole) in cases {
+        assert redirected(base, location)? == whole
+    }
+    assert redirected("http://a.test", "x")? == "http://a.test/x"
+    assert redirected("http://a.test?q", "?r")? == "http://a.test?r"
+    for location in ["/a b", "/a\r\nb: c", "/ż"] {
+        assert (try redirected(base, location)).err() is .Some(.Protocol(_))
+    }
+}
+
+test "a form's fields are encoded so that none of them ends another" {
+    assert form_encoded([("code", "a b&c=d"), ("host", "Łódź+%")]) == "code=a+b%26c%3Dd&host=%C5%81%C3%B3d%C5%BA%2B%25"
+    assert form_encoded([]) == ""
+}

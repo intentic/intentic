@@ -1,0 +1,51 @@
+/// Windows starts the launcher from HKCU and forwards its arguments to the child.
+///
+/// It has three jobs, told apart by the first word: a launch (launch.blood), the screen read by GDI calls for the agent
+/// that drives this desktop (capture.blood), and a console program asked to stop as its close button would
+/// (ctrl_break.blood).
+namespace launcher
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let argv = std.os.args_bytes()
+    if std.os.target() is .Windows {
+        provide { Callbacks, Gdi, Kernel, StartUp, User } {
+            // The one a child inherits: win/start.c says why it has to be put back.
+            let _ = Kernel.set_error_mode(StartUp.given_error_mode())
+            // Not returned from `main`, whose exit status is one byte: a child's code has 32 bits.
+            Kernel.exit_process(answer(argv))
+        }
+    }
+    std.sys.Stdio.eprintln(refusal(argv))
+    1
+}
+
+/// Does what the command line asks, and answers the code this process exits with.
+priv fn answer(argv: Vec<std.bytes.Bytes>) -> u32 needs { Callbacks, Gdi, Kernel, User, std.sys.Env, std.sys.Stdio } {
+    if asks_for_screen(argv) { return ScreenAsk.run(argv) }
+    if asks_for_break(argv) { return BreakAsk.run(argv) }
+    let launch = try { Launch.parse(argv)? } catch {
+        // No log path was parsed, so stderr is the only place left. It exists when a person typed the malformed command
+        // line, which is the only way one gets malformed.
+        Refused { why } => {
+            std.sys.Stdio.eprintln(why)
+            return 1
+        }
+    }
+    launch.run()
+}
+
+/// What this program says anywhere but on Windows, where it has nothing to do: it says so rather than not existing.
+priv fn refusal(argv: Vec<std.bytes.Bytes>) -> str {
+    if asks_for_screen(argv) {
+        return "intentic-launch reads the screen through Windows' own GDI calls, which this system has not got."
+    }
+    if asks_for_break(argv) {
+        return "intentic-launch sends a Ctrl-Break through a Windows console, which this system has not got."
+    }
+    try {
+        let launch = Launch.parse(argv)?
+        "intentic-launch starts a program without a console window, which is a Windows problem and has no meaning here. Run ${shown(launch.program)} yourself; its log would have been ${shown(launch.log)}."
+    } catch {
+        Refused { why } => why
+    }
+}

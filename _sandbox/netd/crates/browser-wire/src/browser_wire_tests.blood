@@ -1,0 +1,66 @@
+namespace browser_wire
+
+test "a verdict is its serialized spelling" {
+    for verdict in EDGE_VERDICTS { assert jsonx.encode(verdict) == "\"${verdict.name()}\"" }
+}
+
+test "vitals are the camel case json the editor parses, with null for what is unknown" {
+    let vitals: SandboxVitals = SandboxVitals {
+        node: .Restarting,
+        lag_ms: .None,
+        restarts: 2,
+        uptime_s: 3600,
+        pressure: .Some(Pressure { cpu: 12.34, memory: 0.0, io: 1.5 }),
+        tunnel: .None,
+    }
+    assert jsonx.encode(vitals) == r#"{"node":"restarting","lagMs":null,"restarts":2,"uptimeS":3600,"pressure":{"cpu":12.34,"memory":0.0,"io":1.5}}"#
+    vitals.tunnel = .Some(TunnelVitals { state: .Elsewhere, drops_last_hour: 171, holder: .Some("rog (linux)"), quic: false })
+    assert jsonx.encode(vitals).ends_with(
+        r#""tunnel":{"state":"elsewhere","dropsLastHour":171,"holder":"rog (linux)","quic":false}}"#,
+    )
+    assert jsonx.decode<SandboxVitals>(jsonx.encode(vitals))? == vitals
+    let states: str = ""
+    for state in TUNNEL_STATES { states.push(jsonx.encode(state)) }
+    assert states == r#""off""dialling""held""elsewhere""deleted""#
+    let links: str = ""
+    for link in NODE_LINKS { links.push(jsonx.encode(link)) }
+    assert links == r#""starting""up""restarting""#
+}
+
+test "a terminal speaks the json the editor sends and reads" {
+    let sent: [(str, TerminalClientMessage); 7] = [
+        (r#"{"type":"resize","cols":120,"rows":40}"#, .Resize { cols: 120, rows: 40 }),
+        (r#"{"type":"input","data":"ls\r"}"#, .Input { data: "ls\r" }),
+        (r#"{"type":"ping"}"#, .Ping),
+        (r#"{"type":"away"}"#, .Away),
+        (r#"{"type":"kill"}"#, .Kill),
+        (r#"{"type":"token","token":"e30.c2ln"}"#, .Token { token: "e30.c2ln" }),
+        (r#"{"rows":40,"new":[{}],"cols":120,"type":"resize"}"#, .Resize { cols: 120, rows: 40 }),
+    ]
+    for (text, message) in sent { assert jsonx.decode<TerminalClientMessage>(text)? == message }
+    let told: [(TerminalServerMessage, str); 7] = [
+        (.Grid { cols: 80, rows: 24 }, r#"{"type":"grid","cols":80,"rows":24}"#),
+        (.Exit { code: 0, reason: .None }, r#"{"type":"exit","code":0}"#),
+        (.Exit { code: -1, reason: .Some("gone") }, r#"{"type":"exit","code":-1,"reason":"gone"}"#),
+        (.Pong, r#"{"type":"pong"}"#),
+        (.Deflate, r#"{"type":"deflate"}"#),
+        (.Answers { queries: ["da1", "osc:10"] }, r#"{"type":"answers","queries":["da1","osc:10"]}"#),
+        (.Foreground { command: .None }, r#"{"type":"foreground"}"#),
+    ]
+    for (message, text) in told { assert jsonx.encode(message) == text }
+}
+
+test "a terminal message that is not one is refused, whatever it says" {
+    let refused: [str; 9] = [
+        "",
+        "null",
+        "{}",
+        r#"{"type":"grow"}"#,
+        r#"{"type":"resize","cols":120}"#,
+        r#"{"type":"resize","cols":65536,"rows":1}"#,
+        r#"{"type":"resize","cols":-1,"rows":1}"#,
+        r#"{"type":"input","data":null}"#,
+        r#"{"type":"ping"} x"#,
+    ]
+    for text in refused { assert (try jsonx.decode<TerminalClientMessage>(text)).is_err() }
+}

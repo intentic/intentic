@@ -1,0 +1,38 @@
+namespace remoted.media.virtual
+
+test "each distribution names its own packages" {
+    let debian: str = "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\n"
+    assert Distro.of_os_release(debian) == .Debian
+    assert Distro.of_os_release("ID=ubuntu\nID_LIKE=debian\n").xvfb() == "xvfb"
+    assert Distro.of_os_release("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n") == .Debian
+    assert Distro.of_os_release("ID=fedora\n").xvfb() == "xorg-x11-server-Xvfb"
+    assert Distro.of_os_release("ID=arch\n").xvfb() == "xorg-server-xvfb"
+    assert Distro.of_os_release("ID=\"openSUSE-leap\"\nID_LIKE=\"suse opensuse\"\n").desktop() == "patterns-xfce-xfce"
+    assert Distro.of_os_release("ID=gentoo\n") == .Other
+    assert Distro.of_os_release("") == .Other
+}
+
+test "what is missing is named, with this distribution's packages" {
+    assert missing(true, true, .Debian) == Missing {
+        packages: ["xvfb", "xfce4"],
+        words: "this computer has no display, and a virtual desktop needs an X server to draw the desktop on (Xvfb) and a desktop session or window manager (Xfce, for one): install xvfb and xfce4",
+    }
+    assert missing(false, true, .Other).packages == ["Xfce"]
+}
+
+test "a session's file gives its name and its command" {
+    assert session_in("[Desktop Entry]\nName=My Desktop\nExec=my-session --x  1 \n") == .Some(("My Desktop", ["my-session", "--x", "1"]))
+    assert session_in("Exec=/opt/s\n") == .Some(("/opt/s", ["/opt/s"]))
+    assert session_in("Exec=\nName=a\n") is .None
+    assert session_in("Name=a\nTryExec=b\n") is .None
+}
+
+test "a program is looked for on the path, then where the system keeps its own" {
+    provide { std.sys.Host } {
+        assert which("sh", Places {}) is .Some(file) && file.ends_with("/sh")
+        assert which("no-such-program", Places { path: "/tmp::/" }) is .None
+        // A folder of that name is no program.
+        assert which("share", Places { path: "/usr" }) is .None
+        assert which("/bin/sh", Places {}) == .Some("/bin/sh")
+    }
+}

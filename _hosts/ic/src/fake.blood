@@ -1,0 +1,124 @@
+/// What the tests of this package stand on: the services a flow reaches, faked, in bundles to provide in one word.
+namespace ic.fake
+
+/// Output that is kept, and a clock that only moves when it is slept on. A screen stands on these:
+/// `provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) }` is a log's, and `Look { mode: .Rich }` a person's.
+pub bundle Quiet = { std.sys.Stdio.Capture, std.sys.Clock.Test }
+
+/// A `docker` that says what the test says it says ([[bounded.Script]]), on a machine whose environment and files are
+/// the test's own, beside [[Quiet]].
+pub bundle Docker = {
+    bounded.Programs.Scripted,
+    docker_host.engine_pipe.Pipes.Unserved,
+    ic.docker.PullWatch.Nobody,
+    ic.docker.Route.OfRun,
+    ic.win.CtrlC,
+    ic.win.Files,
+    std.sys.Env.Test,
+    std.sys.MemFs,
+    std.tasks.Tasks.Deterministic,
+}
+
+/// Everything a verb stands on ([[ic.Device]]) but the screen, which a test says the look of as it does beside
+/// [[Quiet]]: nobody at the terminal, a network that answers what the test says ([[fetch.StubControl]]), signals the
+/// test sends ([[std.sys.Signals.Test]]), and [[Quiet]] and [[Docker]] below it. Sockets are this machine's own, for a
+/// test that listens on its loopback address and asks nothing else of them.
+pub bundle Device = {
+    Quiet,
+    Docker,
+    awslc.Native,
+    fetch.Http.Stub,
+    ic.engine.relay.Server.Idle,
+    ic.engine.rootfs.Files,
+    ic.fake.Hosts,
+    ic.os.Once.OfRun,
+    ic.os.base.System.Scripted,
+    ic.os.events.Events.Scripted,
+    ic.os.kernel.Kernel.Scripted,
+    ic.os.pair.desk.Desk.Nowhere,
+    ic.os.screen.pipes.Pipes.Nowhere,
+    ic.os.screen.wayland.Display.Scripted,
+    ic.prepare.rows.Working.OfRun,
+    ic.sandbox.Asked.Plainly,
+    ic.sandbox.intent.Because.OfRun,
+    ic.sandbox.lan_door.Door.Shut,
+    ic.sandbox.lock.Locks.OfRun,
+    ic.tty.Person.Nobody,
+    ic.uninstall.System.Scripted,
+    ic.win.Administrator.Nobody,
+    std.os.Libc,
+    std.sys.Net.Live,
+    std.sys.Poll.Live,
+    std.sys.Signals.Test,
+    sway_ipc.Compositor.Scripted,
+}
+
+/// The names on the network: what the test's own `/etc/hosts` says, `<address> <name>` a line.
+pub layer Hosts: fetch.Names needs { std.sys.Fs } {
+    fn addresses(host: str, port: u16, patience: fetch.Patience, cancel: fetch.Cancel) -> Vec<std.sys.SocketAddr>
+        fails { fetch.Error }
+    {
+        let found: Vec<std.sys.SocketAddr> = []
+        for line in (ic.files.text("/etc/hosts") ?? "").lines() {
+            let words = std.text.split_whitespace(line)
+            if words.len() != 2 || words[1] != host { continue }
+            if (try std.sys.IpAddr.parse(words[0])) is .Ok(ip) { found.push(std.sys.SocketAddr.from_ip(ip, port)) }
+        }
+        if found.len() == 0 { fail fetch.Error.NoSuchHost("no address for it") }
+        found
+    }
+}
+
+/// Programs that answer so, but for the words that `over` answers in their place: a scripted answer is used up before
+/// the next one for the same words.
+pub fn script(answers: [(str, bounded.Captured)], over: [(str, bounded.Captured)]) needs { bounded.Script } {
+    for (words, answer) in answers {
+        if !over.any({ other => other.0 == words }) { bounded.Script.on(words, answer.clone()) }
+    }
+    for (words, answer) in over { bounded.Script.on(words, answer.clone()) }
+}
+
+/// `part` when `said` holds it, else all that was said, for an assertion to show.
+pub fn part_of(said: str, part: str) -> str { if said.contains(part) { part.clone() } else { said.clone() } }
+
+/// The person's home folder, by the name each system has for it.
+pub fn home(at: str) needs { std.sys.Env.TestControl } {
+    for name in ["HOME", "USERPROFILE"] { std.sys.Env.Test.set(name, at) }
+}
+
+/// JSON as a test writes it down. What is no JSON reads as `null`, which no test expects.
+pub fn json(text: str) -> std.json.Value { ic.json.parse(text) ?? .Null }
+
+/// The part of `value` at `path` for a test to compare, `null` where there is none.
+pub fn part(value: std.json.Value, path: str) -> std.json.Value {
+    if ic.json.find(value, path) is .Some(there) { return there.to_owned() }
+    .Null
+}
+
+/// A log of this run's, `/ic.log` on the test's own files.
+pub fn log() -> ic.logfile.Log needs { std.sys.Fs } fails { ic.Fail } {
+    try { ic.files.write("/ic.log", [])? } catch { e => fail ic.Fail.io(e) }
+    ic.logfile.Log.append("/ic.log")?
+}
+
+/// A file this repository keeps, by its path from the workspace root: the records several languages are held to.
+pub fn shared(path: str) -> std.json.Value needs { std.sys.Fs } { json(ic.files.text(path) ?? "") }
+
+/// Puts `text` at `path` on the test's own files, in folders made for it.
+pub fn file(path: str, text: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.make_dir_all(ic.files.parent(path) ?? "/")
+    let _ = try ic.files.write(path, std.bytes.of_str(text))
+}
+
+/// A docker that says every container was given the pairs `given`, on an image whose own `ENV` is `own`: what
+/// [[ic.docker.given_env_nul]] asks.
+pub fn environment(given: Vec<str>, own: Vec<str>) needs { bounded.Script } {
+    let (mine, its) = ("${std.text.join(given, "\0")}\0", "${std.text.join(own, "\0")}\0")
+    bounded.Script.on("docker inspect --format {{range", bounded.said("$mine$its\n"))
+    bounded.Script.on("docker inspect --format {{.Image}}", bounded.said("sha256:build\n"))
+    bounded.Script.on("docker image inspect --format {{range", bounded.said("$its\n"))
+}
+
+/// What goes inside [[Device]] for a flow whose tasks wait for one another, as a run does for the task that posts its
+/// reports: threads of their own, and this computer's clock.
+pub bundle Threads = { std.sys.Clock.Live, std.tasks.PoolTasks }

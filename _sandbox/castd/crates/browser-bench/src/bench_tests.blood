@@ -1,0 +1,150 @@
+namespace browserbench
+
+const SMALL: cast.geometry.Size = cast.geometry.Size { w: 896, h: 224 }
+
+/// The bits of the stamp a picture carries, as the page reads them: the middle of each block.
+fn stamped(px: [u8], w: u64) -> [u8; 7] {
+    let bytes: [u8; 7] = [0u8; 7]
+    for bit in 0..STAMP_BITS {
+        let at: u64 = (8 * w + bit * BLOCK + 8) * 4
+        if px[at] < 128 { bytes[bit / 8] = bytes[bit / 8] | (1u8 << (7 - bit % 8).to_u8()) }
+    }
+    bytes
+}
+
+test "every picture of the scene carries when it was painted, a counter and their checksum" {
+    let texture: Vec<u8> = page_texture(896, 224 * 4)
+    let px: Vec<u8> = Vec.filled(bytes_of(SMALL), 0u8)
+    // The turning points of the scroll and of the box are among them, and a counter past 16 bits.
+    for frame in [1u64, 223, 224, 225, 447, 448, 449, 65_536 + 7] {
+        paint(mut px, SMALL, texture, frame, 0x0102_a3f4)
+        let s: [u8; 7] = stamped(px, 896)
+        assert s[0] == 0x01 && s[1] == 0x02 && s[2] == 0xa3 && s[3] == 0xf4
+        assert s[4].to_u64() * 256 + s[5].to_u64() == frame % 65_536
+        assert s[6] == s[0] ^ s[1] ^ s[2] ^ s[3] ^ s[4] ^ s[5]
+    }
+}
+
+test "the scene moves with each picture" {
+    let texture: Vec<u8> = page_texture(896, 224 * 4)
+    let one: Vec<u8> = Vec.filled(bytes_of(SMALL), 0u8)
+    let two: Vec<u8> = Vec.filled(bytes_of(SMALL), 0u8)
+    paint(mut one, SMALL, texture, 10, 5)
+    paint(mut two, SMALL, texture, 11, 5)
+    let row: u64 = 896 * 4
+    // Below the stamp and above the box, the second picture is the first moved up by the scroll.
+    assert one[(20 + SCROLL) * row..100 * row] == two[20 * row..(100 - SCROLL) * row]
+}
+
+test "a letter at the picture's edge is moved inside it" {
+    let px: Vec<u8> = Vec.filled(bytes_of(SMALL), 7u8)
+    let area: cast.geometry.Area = draw_letter(mut px, SMALL, 4000, 4000)
+    assert area == cast.geometry.Area { x0: 887, y0: 209, x1: 896, y1: 224 }
+    let first: u64 = (209 * 896 + 887) * 4
+    // A stroke first, the paper beside it, and the fourth byte left alone.
+    assert px[first] == 40 && px[first + 1] == 30 && px[first + 2] == 220 && px[first + 3] == 7
+    assert px[first + 8] == 250
+    assert px[first - 4] == 7
+}
+
+test "a link's steps are read, and refused with what is wrong" {
+    let caps: Vec<Cap> = caps_of("0:8000,20.5:2000,")?
+    assert caps == [Cap { at: 0.0, kbps: 8000 }, Cap { at: 20.5, kbps: 2000 }]
+    assert caps_of("")?.is_empty()
+    for bad in ["20", "x:1", "1:x", "1:-5"] {
+        let read: std.Result<Vec<Cap>, Unable> = try caps_of(bad)
+        assert read.err() is .Some(e) && e.why.contains(bad)
+    }
+    let command: str = std.text.join(cap_command("wbs1", 10_000, 100), " ")
+    assert command == "tc qdisc change dev wbs1 parent 1:1 handle 10: tbf rate 10000kbit burst 6250 limit 125000"
+    // A slow link still takes a packet or two.
+    assert std.text.join(cap_command("wbs1", 100, 100), " ").ends_with("rate 100kbit burst 3000 limit 15000")
+}
+
+test "options: what is no number, no size or no address" {
+    let args: Vec<str> = ["wan", "--size", "640x360", "--fps", "abc", "--listen", "127.0.0.1:9", "--rtc", "nowhere"]
+    assert size_of(args, .None)? == cast.geometry.Size { w: 640, h: 360 }
+    assert number(args, "--fps", 60.0) == 60.0
+    assert at_port(address(args, "--listen")?, 10).text() == "127.0.0.1:10"
+    assert (try address(args, "--rtc")).is_err()
+    assert (try size_of(["wan"], .None)).is_err()
+    for bad in ["640", "641x360", "0x0", "99999x2"] { assert (try size_of(["wan", "--size", bad.clone()], .None)).is_err() }
+}
+
+// The link, with the server and the viewer on this test's own loop.
+
+/// What the viewer has of a server's 60 kB, and when the first and the last byte came, by a link of 20 ms each way and
+/// 8000 kbit/s: a millisecond a kilobyte.
+fn carried(link: Link, server: u16) -> (u64, u64, u64) needs { reactor.System } fails { reactor.Failed } {
+    let l: reactor.Loop<u8, ()> = reactor.Loop.open<u8, ()>(reactor.Config { linger: 0 })?
+    defer l.shut()
+    let _ = l.listen(.Ip { addr: std.sys.SocketAddr.localhost(server) }, 1, reactor.ListenOptions {})?
+    let began: u64 = 0
+    let (got, first, last): (u64, u64, u64) = (0, 0, 0)
+    let events: Vec<reactor.Event<u8, ()>> = []
+    let viewer: reactor.Stream = l.connect(.Ip { addr: link.far }, 2, 5000 * MS)
+    let until: u64 = std.sys.Clock.now() + 10_000 * MS
+    while std.sys.Clock.now() < until {
+        l.wait(mut events, .Some(1000 * MS))?
+        for event in std.mem.take(mut events) {
+            match event {
+                .Accepted { stream, .. } => l.rename(stream, 3),
+                // The link's own loop may not listen yet.
+                .Closed { who: 2, .. } => { viewer = l.connect(.Ip { addr: link.far }, 2, 5000 * MS) },
+                .Opened { who: 2, .. } => {
+                    began = std.sys.Clock.now()
+                    let _ = l.write(viewer, b"go")
+                },
+                // The server: a word asks for all of it.
+                .Readable { who: 3, stream } => {
+                    l.skip(stream, l.input(stream).len())
+                    let _ = l.write(stream, Vec.filled(60_000u64, 1u8))
+                    l.finish(stream)
+                },
+                .Readable { who: 2, .. } => {
+                    let there: u64 = l.input(viewer).len()
+                    if there > 0 && got == 0 { first = std.sys.Clock.now() - began }
+                    got += there
+                    l.skip(viewer, there)
+                    last = std.sys.Clock.now() - began
+                    // A connection that was refused has an end too, and is `Closed` next.
+                    if l.is_ended(viewer) && got > 0 { return (got, first, last) }
+                },
+                _ => (),
+            }
+        }
+    }
+    (got, first, last)
+}
+
+/// A port nobody has now.
+fn a_port() -> u16 needs { reactor.System } fails { reactor.Failed } {
+    let l: reactor.Loop<u8, ()> = reactor.Loop.open<u8, ()>(reactor.Config { linger: 0 })?
+    defer l.shut()
+    let door: reactor.Listener = l.listen(.Ip { addr: std.sys.SocketAddr.localhost(0) }, 1, reactor.ListenOptions {})?
+    l.port_of(door)
+}
+
+test "the link delays each way and lets no more through than it carries" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.tasks.PoolTasks } {
+        let (far, near): (u16, u16) = (a_port()?, a_port()?)
+        let link: Link = Link { far: std.sys.SocketAddr.localhost(far), near: std.sys.SocketAddr.localhost(near), way: 20 * MS, kbps: 8000.0 }
+        let poller: std.sys.Poller = std.sys.Poll.open()?
+        let hub: cast.hub.Hub = cast.hub.Hub.new(mut poller, Vec.new_linear<std.sys.Waker>(), cast.hub.Setup { scale: 1.0, audio: .None, rtc: false })?
+        let saw: std.Result<(u64, u64, u64), reactor.Failed> = .Ok((0, 0, 0))
+        let why: Option<str> = .None
+        scope {
+            let between = fork { link.run(hub) }
+            saw = try carried(link, near)
+            hub.stop()
+            why = between.join_ok()
+        }
+        hub.release()
+        close_poller(move poller)
+        assert why is .None
+        let (got, first, last): (u64, u64, u64) = saw?
+        assert got == 60_000
+        assert first >= 40 * MS
+        assert last >= 100 * MS
+    }
+}

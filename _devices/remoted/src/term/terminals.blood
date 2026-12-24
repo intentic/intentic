@@ -1,0 +1,307 @@
+/// People's terminals on this computer: created by the sandbox's daemon (`POST /terminals`, Node through netd), attached
+/// by a viewer's socket (`/terminal/<session>?token=…`), listed and ended by name. A terminal outlives every viewer
+/// leaving and the uplink dropping, for as long as remoted runs; it ends when its program exits, when it is deleted, when
+/// its uplink's terminal switch goes off or its uplink is removed, and with remoted. Each uplink's terminals are its own:
+/// one sandbox cannot list, open or end another's.
+namespace remoted.term
+
+/// Terminals one uplink may hold at once; a create past it is refused (429).
+pub const MAX_PER_UPLINK: u64 = 16
+
+/// Terminals remoted holds at once, across every uplink.
+pub const MAX_TERMINALS: u64 = 64
+
+/// The size a terminal starts at when the create names none: the editor's own default.
+pub const DEFAULT_COLS: u16 = 80
+pub const DEFAULT_ROWS: u16 = 24
+
+/// `POST /terminals`'s body.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase", deny_unknown_fields: true)
+pub struct Create {
+    pub session: str
+    pub environment: Option<str> = .None
+    pub shell: Option<str> = .None
+    pub container: Option<str> = .None
+    pub cwd: Option<str> = .None
+    pub cols: Option<u16> = .None
+    pub rows: Option<u16> = .None
+}
+
+/// One terminal as the daemon lists it.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Listed {
+    pub session: str
+    pub title: str
+    pub environment: str
+    /// In milliseconds since 1970.
+    pub created_at: u64
+    pub viewers: u64
+}
+
+/// Why a terminal was not created.
+@derive(Eq, Show)
+pub enum Refused {
+    /// 400: what was asked for cannot be.
+    Asked { words: str }
+    /// 409.
+    Exists
+    /// 429.
+    TooMany
+    /// 500: the program could not be started.
+    Failed { words: str }
+}
+
+/// What the daemon knows of a terminal, whose session is at the same place of `Daemon.sessions`.
+pub struct Terminal {
+    pub number: u64
+    pub uplink: str
+    pub session: str
+    watch: Option<reactor.Watch>
+    timer: reactor.Timer
+    /// Its program still runs, as far as anybody was told: it is listed, counted, and its name is taken.
+    pub is_open: bool = true
+}
+
+/// A terminal that is being started, and the stream its answer goes to.
+pub struct Opening {
+    number: u64
+    uplink: str
+    session: str
+    stream: reactor.Stream
+}
+
+priv const HERE: str = "remoted::term"
+
+/// A session's name: what netd puts in a path and Node in a token.
+pub fn valid_session(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    for byte in std.bytes.of_str(name) {
+        let is_letter: bool = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z')
+        if !is_letter && !(byte >= '0' && byte <= '9') && byte != '-' && byte != '_' { return false }
+    }
+    true
+}
+
+/// Starts a terminal. What comes of it is told to `stream`, unless it is refused here already.
+pub fn create(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: str, asked: Create) -> Option<Refused> needs { remoted.daemon.System } {
+    if !valid_session(asked.session) { return .Some(.Asked { words: "a session is 1-64 of A-Z, a-z, 0-9, - and _" }) }
+    let name: str = asked.environment.clone() ?? terminals.environments.NATIVE
+    let .Some(environment) = terminals.environments.Environment.parse(name) else {
+        return .Some(.Asked { words: "${std.text.fmt_quoted(name)} is not an environment" })
+    }
+    let number: u64 = d.number()
+    let otherwise: Option<Refused> = room_for(d, uplink, asked.session)
+    let is_wanted: bool = otherwise is .None
+    let task: remoted.work.Task = .Open(remoted.work.Asked {
+        number,
+        environment,
+        ask: terminals.shell.Ask { shell: asked.shell.clone(), folder: asked.cwd.clone(), container: asked.container.clone() },
+        session: asked.session.clone(),
+        cols: sized(asked.cols, DEFAULT_COLS),
+        rows: sized(asked.rows, DEFAULT_ROWS),
+        known: d.environments.kept(d.l.now()),
+        otherwise,
+    })
+    if !d.work.give(d.l.post(), move task) { return .Some(.Failed { words: "too much is being started already" }) }
+    // One that is refused in any case takes no name and no place from others.
+    d.openings.push(Opening { number, uplink: uplink.clone(), session: if is_wanted { asked.session.clone() } else { "" }, stream })
+    .None
+}
+
+priv fn sized(asked: Option<u16>, otherwise: u16) -> u16 {
+    if asked is .Some(cells) && cells > 0 { cells } else { otherwise }
+}
+
+/// Whether there is no room for one more: the name is taken, or the uplink or remoted holds all it may. A terminal that
+/// is being started counts as one.
+fn room_for(d: remoted.daemon.Daemon, uplink: str, session: str) -> Option<Refused> {
+    let all: u64 = 0
+    let of_uplink: u64 = 0
+    let is_taken: bool = false
+    for terminal in d.terminals {
+        if !terminal.is_open { continue }
+        all += 1
+        if terminal.uplink != uplink { continue }
+        of_uplink += 1
+        if terminal.session == session { is_taken = true }
+    }
+    for opening in d.openings {
+        if opening.session.is_empty() { continue }
+        all += 1
+        if opening.uplink != uplink { continue }
+        of_uplink += 1
+        if opening.session == session { is_taken = true }
+    }
+    if is_taken { return .Some(.Exists) }
+    if all >= MAX_TERMINALS || of_uplink >= MAX_PER_UPLINK { return .Some(.TooMany) }
+    .None
+}
+
+/// Takes in the terminals that have started, or have not.
+pub fn on_opened(mut d: remoted.daemon.Daemon) needs { remoted.daemon.System } {
+    while d.work.next() is .Some(opened) {
+        let (number, session, refused): (u64, Vec<terminals.session.Session>, Option<Refused>) = opened.parts()
+        let opening: Option<Opening> = take_opening(mut d, number)
+        let is_kept: bool = false
+        if opening is .Some(asked) {
+            if refused is .Some(why) {
+                remoted.http.refuse_terminal(mut d, asked.stream, asked.uplink, why)
+            } else {
+                is_kept = is_welcome(mut d, asked)
+            }
+            if is_kept {
+                for started in move session { seat(mut d, asked, number, move started) }
+                continue
+            }
+        }
+        for started in move session { started.free() }
+    }
+}
+
+priv fn take_opening(mut d: remoted.daemon.Daemon, number: u64) -> Option<Opening> {
+    for i in 0..d.openings.len() { if d.openings[i].number == number { return d.openings.try_remove(i) } }
+    .None
+}
+
+/// Whether a terminal that has just started may stay: what allowed it when it was asked for may have changed meanwhile,
+/// and whoever asked may have left without learning that there is one.
+priv fn is_welcome(mut d: remoted.daemon.Daemon, asked: Opening) -> bool needs { remoted.daemon.System } {
+    if d.is_leaving || d.access.uplink(asked.uplink) is .None {
+        remoted.http.refuse(mut d, asked.stream, 503, remoted.http.CLOSING)
+        return false
+    }
+    if !d.access.allow(asked.uplink).terminal {
+        remoted.http.refuse(mut d, asked.stream, 403, remoted.http.SWITCHED_OFF)
+        return false
+    }
+    if d.l.is_open(asked.stream) { return true }
+    remoted.log.info(HERE, "terminal ${asked.session} of uplink ${asked.uplink} started, and whoever asked for it had left: ended")
+    false
+}
+
+priv fn seat(mut d: remoted.daemon.Daemon, asked: Opening, number: u64, move session: terminals.session.Session) needs { remoted.daemon.System } {
+    let who: remoted.daemon.Who = .Terminal { number }
+    let watch: Option<reactor.Watch> = (try d.l.watch(session.event(), who, .Read)).ok()
+    if watch is .None {
+        session.free()
+        remoted.http.refuse_terminal(mut d, asked.stream, asked.uplink, .Failed { words: "the system watches no more of them" })
+        return
+    }
+    let listed: Listed = listed(session)
+    d.sessions.push(move session)
+    d.terminals.push(Terminal { number, uplink: asked.uplink.clone(), session: asked.session.clone(), watch, timer: d.l.timer(who) })
+    remoted.log.info(HERE, "terminal ${listed.session} opened in ${listed.environment} for uplink ${asked.uplink}")
+    count(mut d)
+    let _ = remoted.http.answer(mut d, asked.stream, 201, jsonx.to_value(listed))
+    settle(mut d, number)
+}
+
+priv fn listed(session: terminals.session.Session) -> Listed {
+    Listed {
+        session: session.id.clone(),
+        title: session.title.clone(),
+        environment: session.environment.clone(),
+        created_at: session.created_at,
+        viewers: session.viewer_count(),
+    }
+}
+
+/// How many run.
+pub fn open_count(d: remoted.daemon.Daemon) -> u64 {
+    let open: u64 = 0
+    for terminal in d.terminals { if terminal.is_open { open += 1 } }
+    open
+}
+
+priv fn count(mut d: remoted.daemon.Daemon) { d.status.set_terminals(open_count(d)) }
+
+/// The terminals of an uplink, the oldest first.
+pub fn list(d: remoted.daemon.Daemon, uplink: str) -> Vec<Listed> {
+    let found: Vec<Listed> = []
+    for i in 0..d.terminals.len() {
+        if d.terminals[i].is_open && d.terminals[i].uplink == uplink { found.push(listed(d.sessions[i])) }
+    }
+    found.sort_by_key(|one| one.created_at)
+    found
+}
+
+/// The number of an uplink's terminal of this name.
+pub fn find(d: remoted.daemon.Daemon, uplink: str, session: str) -> Option<u64> {
+    for terminal in d.terminals { if terminal.is_open && terminal.uplink == uplink && terminal.session == session { return .Some(terminal.number) } }
+    .None
+}
+
+fn place(d: remoted.daemon.Daemon, number: u64) -> Option<u64> {
+    for i in 0..d.terminals.len() { if d.terminals[i].number == number { return .Some(i) } }
+    .None
+}
+
+/// Ends one terminal; false when the uplink has none of that name.
+pub fn end(mut d: remoted.daemon.Daemon, uplink: str, session: str, reason: str) -> bool needs { remoted.daemon.System } {
+    let .Some(number) = find(d, uplink, session) else { return false }
+    end_one(mut d, number, reason)
+    true
+}
+
+/// Ends every terminal of one uplink, or of every uplink.
+pub fn end_all(mut d: remoted.daemon.Daemon, uplink: Option<str>, reason: str) needs { remoted.daemon.System } {
+    let ending: Vec<u64> = []
+    for terminal in d.terminals {
+        if terminal.is_open && (uplink is .None || uplink == .Some(terminal.uplink.clone())) { ending.push(terminal.number) }
+    }
+    for number in ending { end_one(mut d, number, reason) }
+}
+
+priv fn end_one(mut d: remoted.daemon.Daemon, number: u64, reason: str) needs { remoted.daemon.System } {
+    let now: u64 = d.l.now()
+    if place(d, number) is .Some(i) { d.sessions[i].end(reason, now) }
+    settle(mut d, number)
+}
+
+/// A terminal's program did something, or its time has come.
+pub fn on_terminal(mut d: remoted.daemon.Daemon, number: u64) needs { remoted.daemon.System } {
+    let now: u64 = d.l.now()
+    if place(d, number) is .Some(i) { d.sessions[i].turn(now) }
+    settle(mut d, number)
+}
+
+/// Passes on what a terminal's session has come to: to its viewers, to the list, and to the loop, which has to know when
+/// to come back to it. It is called after everything that touches a session.
+fn settle(mut d: remoted.daemon.Daemon, number: u64) needs { remoted.daemon.System } {
+    let .Some(first) = place(d, number) else { return }
+    if d.terminals[first].is_open && d.sessions[first].ended() is .Some(ended) {
+        let reason: str = if ended.reason is .Some(why) { ", $why" } else { "" }
+        let code: i32 = ended.code
+        d.terminals[first].is_open = false
+        // Nothing more comes from it. A watch on it would only keep the loop awake.
+        if d.terminals[first].watch is .Some(watch) { d.l.unwatch(watch) }
+        d.terminals[first].watch = .None
+        remoted.log.info(HERE, "terminal ${d.terminals[first].session} of uplink ${d.terminals[first].uplink} ended (code $code$reason)")
+        count(mut d)
+    }
+    type_on(mut d, number)
+    // A viewer that is told the end leaves, and takes nothing of the others' with it.
+    let .Some(second) = place(d, number) else { return }
+    let waiting: Vec<u64> = d.sessions[second].waiting()
+    for viewer in waiting { send_on(mut d, viewer) }
+    let .Some(i) = place(d, number) else { return }
+    if d.sessions[i].is_over() && d.sessions[i].viewer_count() == 0 { return let_go(mut d, i) }
+    let timer: reactor.Timer = d.terminals[i].timer
+    if d.sessions[i].due() is .Some(at) { d.l.arm(timer, at.saturating_sub(d.l.now())) } else { d.l.disarm(timer) }
+}
+
+priv fn let_go(mut d: remoted.daemon.Daemon, i: u64) needs { remoted.daemon.System } {
+    if d.terminals.try_remove(i) is .Some(terminal) {
+        if terminal.watch is .Some(watch) { d.l.unwatch(watch) }
+        d.l.forget(terminal.timer)
+    }
+    if d.sessions.try_remove(i) is .Some(session) { session.free() }
+}
+
+/// Whether every terminal has ended, and everything it started.
+pub fn is_over(d: remoted.daemon.Daemon) -> bool {
+    for i in 0..d.sessions.len() { if !d.sessions[i].is_over() { return false } }
+    d.openings.is_empty()
+}

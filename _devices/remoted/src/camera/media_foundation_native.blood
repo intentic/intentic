@@ -1,0 +1,72 @@
+/// The calls of `shim/camera_windows.c`, which says what each does. A service, so that the tests can answer in its place.
+namespace remoted.camera.media_foundation
+
+/// What a camera is asked for, by the shim's numbers.
+priv const LIST: u32 = 1
+priv const OPEN: u32 = 2
+priv const FORMATS: u32 = 3
+priv const CONTROLS: u32 = 4
+priv const SET: u32 = 5
+priv const START: u32 = 6
+priv const STOP: u32 = 7
+
+/// How a job went: its HRESULT, whether the camera did not even open for it, and how many bytes it answered.
+@derive(Copy, Eq, Show)
+struct Done { code: u32, is_opening: bool, length: u64 }
+
+/// What came from a started camera.
+@repr(C) @derive(Copy, Eq, Show)
+struct Frame { time: i64, code: u32, flags: u32, length: u32, width: u32, height: u32, subtype: u32 }
+
+@derive(Copy, Eq, Show)
+enum Copied { Whole, Short, Failed { code: u32 } }
+
+shareable service Foundation {
+    fn new() -> u64;
+    /// Starts a job, which rings `port` when it is over: 0, or why it did not start.
+    fn begin(camera: u64, job: u32, given: [u8], port: u16) -> u32;
+    fn done(camera: u64) -> Option<Done>;
+    fn answer(camera: u64, mut out: [u8]);
+    fn take(camera: u64, port: u16) -> Option<Frame>;
+    fn copy(camera: u64, mut out: [u8], row: u32, rows: u32) -> Copied;
+    fn free(camera: u64);
+    /// Windows' privacy setting for the computer (0), the user (1) and desktop programs (2).
+    fn consent(which: u32) -> Option<str>;
+}
+
+pub shareable extern service Native {
+    priv fn open_new() -> u64 = "itr_camera_new";
+    priv fn begin(camera: u64, job: u32, given: [u8], port: u16) -> u32 = "itr_camera_begin";
+    priv fn done(camera: u64, mut code: u32, mut is_opening: u32, mut length: u64) -> u32 = "itr_camera_done";
+    priv fn answer(camera: u64, mut out: [u8]) = "itr_camera_answer";
+    priv fn take(camera: u64, port: u16, mut out: Frame) -> u32 = "itr_camera_take";
+    priv fn copy(camera: u64, mut out: [u8], row: u32, rows: u32, mut code: u32) -> u32 = "itr_camera_copy";
+    priv fn free(camera: u64) = "itr_camera_free";
+    priv fn consent(which: u32, mut out: [u16]) -> u32 = "itr_camera_consent";
+}
+
+pub layer Shim: Foundation needs { Native } {
+    fn new() -> u64 { Native.open_new() }
+    fn begin(camera: u64, job: u32, given: [u8], port: u16) -> u32 { Native.begin(camera, job, given, port) }
+    fn done(camera: u64) -> Option<Done> {
+        let (code, is_opening, length): (u32, u32, u64) = (0, 0, 0)
+        if Native.done(camera, mut code, mut is_opening, mut length) == 0 { return .None }
+        .Some(Done { code, is_opening: is_opening != 0, length })
+    }
+    fn answer(camera: u64, mut out: [u8]) { Native.answer(camera, mut out) }
+    fn take(camera: u64, port: u16) -> Option<Frame> {
+        let frame: Frame = Frame { time: 0, code: 0, flags: 0, length: 0, width: 0, height: 0, subtype: 0 }
+        if Native.take(camera, port, mut frame) == 0 { .None } else { .Some(frame) }
+    }
+    fn copy(camera: u64, mut out: [u8], row: u32, rows: u32) -> Copied {
+        let code: u32 = 0
+        let is_whole: bool = Native.copy(camera, mut out, row, rows, mut code) != 0
+        if code != 0 { .Failed { code } } else if is_whole { .Whole } else { .Short }
+    }
+    fn free(camera: u64) { Native.free(camera) }
+    fn consent(which: u32) -> Option<str> {
+        let out: Vec<u16> = Vec.filled(64u64, 0u16)
+        let used: u64 = Native.consent(which, mut out).to_u64()
+        if used == 0 { .None } else { .Some(std.utf16.utf16_to_utf8_lossy(out[..std.num.min(used, 64)])) }
+    }
+}

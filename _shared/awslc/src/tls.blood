@@ -1,0 +1,347 @@
+/// TLS 1.2 and 1.3 over AWS-LC's libssl, touching no socket: a caller moves the ciphertext (awslc.tls.Session).
+///
+/// The key exchange offers the hybrid post-quantum X25519MLKEM768 first, and X25519, P-256 and P-384 after it for a peer
+/// without ML-KEM. A handshake recorded today then stays sealed against a quantum computer that could later break the
+/// elliptic-curve half alone.
+namespace awslc.tls
+
+/// The TLS shim, shim/tls.h. A program's root provides it beside `awslc.Native`.
+pub shareable extern service Native {
+    priv fn slot_new() -> u64 = "itc_tls_slot_new";
+    priv fn slot_share(slot: u64) = "itc_tls_slot_share";
+    priv fn slot_release(slot: u64) = "itc_tls_slot_release";
+    priv fn slot_replace(slot: u64, chain: [u8], key: [u8]) -> i32 = "itc_tls_slot_replace";
+    priv fn slot_clear(slot: u64) = "itc_tls_slot_clear";
+    priv fn slot_present(slot: u64) -> i32 = "itc_tls_slot_present";
+
+    priv fn names_new() -> u64 = "itc_tls_names_new";
+    priv fn names_share(names: u64) = "itc_tls_names_share";
+    priv fn names_release(names: u64) = "itc_tls_names_release";
+    priv fn names_present(names: u64, name: [u8], slot: u64) -> i32 = "itc_tls_names_present";
+    priv fn names_present_no_more(names: u64, name: [u8]) = "itc_tls_names_present_no_more";
+
+    priv fn config_new(server: i32, names: u64) -> u64 = "itc_tls_config_new";
+    priv fn config_share(config: u64) = "itc_tls_config_share";
+    priv fn config_release(config: u64) = "itc_tls_config_release";
+    priv fn config_alpn(config: u64, wire: [u8]) -> i32 = "itc_tls_config_alpn";
+    priv fn config_groups(config: u64, groups: [u16]) -> i32 = "itc_tls_config_groups";
+    priv fn config_versions(config: u64, least: u16, most: u16) -> i32 = "itc_tls_config_versions";
+    priv fn config_roots_bundled(config: u64) -> i32 = "itc_tls_config_roots_bundled";
+    priv fn config_roots_pem(config: u64, pem: [u8]) -> i32 = "itc_tls_config_roots_pem";
+    priv fn config_root_der(config: u64, der: [u8], ca_only: i32) -> i32 = "itc_tls_config_root_der";
+    priv fn config_deny_der(config: u64, der: [u8]) -> i32 = "itc_tls_config_deny_der";
+    priv fn config_trust_anyone(config: u64) = "itc_tls_config_trust_anyone";
+    priv fn config_clock(config: u64, now: i64) = "itc_tls_config_clock";
+
+    priv fn session_new(config: u64, name: [u8]) -> u64 = "itc_tls_session_new";
+    priv fn session_free(session: u64) = "itc_tls_session_free";
+    priv fn session_room(session: u64) -> u64 = "itc_tls_session_room";
+    priv fn session_feed(session: u64, cipher: [u8]) -> u64 = "itc_tls_session_feed";
+    priv fn session_end(session: u64) = "itc_tls_session_end";
+    priv fn session_step(session: u64) -> i32 = "itc_tls_session_step";
+    priv fn session_read(session: u64, mut out: [u8], mut got: u64) -> i32 = "itc_tls_session_read";
+    priv fn session_write(session: u64, plain: [u8], mut took: u64) -> i32 = "itc_tls_session_write";
+    priv fn session_pending(session: u64) -> u64 = "itc_tls_session_pending";
+    priv fn session_drain(session: u64, mut out: [u8]) -> u64 = "itc_tls_session_drain";
+    priv fn session_close_notify(session: u64) -> i32 = "itc_tls_session_close_notify";
+    priv fn session_is_established(session: u64) -> i32 = "itc_tls_session_is_established";
+    priv fn session_peer_closed(session: u64) -> i32 = "itc_tls_session_peer_closed";
+    priv fn session_group(session: u64) -> u16 = "itc_tls_session_group";
+    priv fn session_version(session: u64) -> u16 = "itc_tls_session_version";
+    priv fn session_cipher(session: u64) -> u16 = "itc_tls_session_cipher";
+    priv fn session_alpn(session: u64, mut out: [u8]) -> u64 = "itc_tls_session_alpn";
+    priv fn session_server_name(session: u64, mut out: [u8]) -> u64 = "itc_tls_session_server_name";
+    priv fn session_peer_certificate(session: u64, index: u64, mut out: [u8]) -> u64 = "itc_tls_session_peer_certificate";
+    priv fn session_fault(session: u64, mut kind: i32, mut code: i32, mut out: [u8]) -> u64 = "itc_tls_session_fault";
+}
+
+/// A key exchange group, by its TLS number.
+@derive(Copy, Eq, Show)
+pub enum Group {
+    X25519MlKem768
+    X25519
+    P256
+    P384
+    Other(u16)
+}
+
+pub fn Group.id(group: Group) -> u16 {
+    match group {
+        .X25519MlKem768 => 0x11ec,
+        .X25519 => 0x001d,
+        .P256 => 0x0017,
+        .P384 => 0x0018,
+        .Other(id) => id,
+    }
+}
+
+priv fn group_of(id: u16) -> Group {
+    match id {
+        0x11ec => .X25519MlKem768,
+        0x001d => .X25519,
+        0x0017 => .P256,
+        0x0018 => .P384,
+        _ => .Other(id),
+    }
+}
+
+/// What both ends offer unless told otherwise, most wanted first.
+pub fn default_groups() -> Vec<Group> { [.X25519MlKem768, .X25519, .P256, .P384] }
+
+@derive(Copy, Eq, Show)
+pub enum Version { Tls12, Tls13 }
+
+priv fn version_id(version: Version) -> u16 {
+    match version {
+        .Tls12 => 0x0303,
+        .Tls13 => 0x0304,
+    }
+}
+
+// ---- Certificate slots -----------------------------------------------------------------------------------------------
+
+/// Why a certificate and its key were not taken.
+@derive(Copy, Eq, Show)
+pub enum PairRefused {
+    ChainUnreadable
+    ChainEmpty
+    KeyUnreadable
+    KeyUnsupported
+    KeyOfAnother
+    OutOfMemory
+}
+
+pub fn PairRefused.message(refused: PairRefused) -> str {
+    match refused {
+        .ChainUnreadable => "reading the certificate chain",
+        .ChainEmpty => "the certificate PEM holds no certificate",
+        .KeyUnreadable => "reading the private key",
+        .KeyUnsupported => "loading the private key",
+        .KeyOfAnother => "the private key is not the certificate's",
+        .OutOfMemory => "out of memory",
+    }
+}
+
+/// One certificate, swapped in place when a fresh one arrives, so a renewal never restarts a listener or drops a
+/// connection. Every holder of a slot sees the same certificate: `share` makes another holder, `release` ends one, and
+/// a configuration made with the slot is a holder of its own. Any thread may call any of these.
+pub linear struct CertificateSlot { priv handle: u64 }
+
+pub fn CertificateSlot.new() -> CertificateSlot needs { Native } {
+    let handle = Native.slot_new()
+    assert handle != 0
+    CertificateSlot { handle }
+}
+
+pub fn CertificateSlot.share(slot: CertificateSlot) -> CertificateSlot needs { Native } {
+    Native.slot_share(slot.handle)
+    CertificateSlot { handle: slot.handle }
+}
+
+pub fn CertificateSlot.release(move slot: CertificateSlot) needs { Native } {
+    let CertificateSlot { handle } = move slot
+    Native.slot_release(handle)
+}
+
+/// Takes a PEM chain and its key; a pair that does not load, including a key that is not the certificate's, leaves the
+/// slot as it was. Accepting a mismatched pair would fail every handshake instead of keeping the old one.
+pub fn CertificateSlot.replace(slot: CertificateSlot, chain_pem: str, key_pem: str) needs { Native } fails { PairRefused } {
+    match Native.slot_replace(slot.handle, chain_pem, key_pem) {
+        0 => {},
+        1 => fail .ChainUnreadable,
+        2 => fail .ChainEmpty,
+        3 => fail .KeyUnreadable,
+        4 => fail .KeyUnsupported,
+        5 => fail .KeyOfAnother,
+        _ => fail .OutOfMemory,
+    }
+}
+
+/// Empties the slot: a server's handshakes fail until a certificate arrives again.
+pub fn CertificateSlot.clear(slot: CertificateSlot) needs { Native } {
+    Native.slot_clear(slot.handle)
+}
+
+pub fn CertificateSlot.present(slot: CertificateSlot) -> bool needs { Native } {
+    Native.slot_present(slot.handle) == 1
+}
+
+// ---- Certificates by name --------------------------------------------------------------------------------------------
+
+/// Which certificate a server presents to a client that asks for which name. Every configuration made with it goes by it, so
+/// two listeners present the same, and what changes here changes for both while they run. `share` makes another holder and
+/// `release` ends one. It holds its slots itself. Any thread may call any of these.
+pub linear struct Certificates { priv handle: u64 }
+
+pub fn Certificates.new() -> Certificates needs { Native } {
+    let handle = Native.names_new()
+    assert handle != 0
+    Certificates { handle }
+}
+
+pub fn Certificates.share(all: Certificates) -> Certificates needs { Native } {
+    Native.names_share(all.handle)
+    Certificates { handle: all.handle }
+}
+
+pub fn Certificates.release(move all: Certificates) needs { Native } {
+    let Certificates { handle } = move all
+    Native.names_release(handle)
+}
+
+/// Presents what `slot` holds for every name that has none of its own.
+pub fn Certificates.present(all: Certificates, slot: CertificateSlot) needs { Native } {
+    // The one entry that takes no memory.
+    let taken = Native.names_present(all.handle, "", slot.handle)
+    assert taken == 1
+}
+
+/// Presents what `slot` holds for `name`; `*.` first stands for one label of any name, and a name without it goes before one
+/// with it. A name given before gets the new slot.
+pub fn Certificates.present_for(all: Certificates, name: str, slot: CertificateSlot) needs { Native } fails { Misconfigured } {
+    if name.len() == 0 { fail Misconfigured { message: "a certificate for no name" } }
+    if Native.names_present(all.handle, name, slot.handle) != 1 {
+        fail Misconfigured { message: "a certificate cannot be for the name '${name}'" }
+    }
+}
+
+/// Takes back what `present_for` gave for `name`, spelled as it was there. It is presented what a name never given is.
+pub fn Certificates.present_no_more(all: Certificates, name: str) needs { Native } {
+    Native.names_present_no_more(all.handle, name)
+}
+
+// ---- Configurations --------------------------------------------------------------------------------------------------
+
+/// Why a configuration or a session could not be made: the caller's own input, never the peer's.
+@derive(Eq, Show)
+pub struct Misconfigured { pub message: str }
+
+/// Whether a client checks who a server is.
+@derive(Copy, Eq, Show)
+pub enum Verify {
+    /// The chain to a root, the dates and the name.
+    Full
+    /// Takes any certificate. The handshake still proves the server holds its key. Only for a server on this machine.
+    Anyone
+}
+
+pub struct ClientOptions {
+    /// The protocols offered, most wanted first.
+    pub alpn: Vec<str> = []
+    /// Trusts Mozilla's roots, compiled in (shim/roots.c).
+    pub bundled_roots: bool = true
+    /// Trusts this computer's own store too: what `std.sys.TlsRoots.system_roots` read.
+    pub machine_roots: Option<std.sys.RootSource> = .None
+    /// More roots, each a PEM text of any number of certificates. One that does not parse is passed over.
+    pub extra_roots: Vec<Vec<u8>> = []
+    pub verify: Verify = .Full
+    pub groups: Vec<Group> = default_groups()
+    pub least: Version = .Tls12
+    pub most: Version = .Tls13
+    /// The time certificates are checked against, in seconds since 1970, instead of the clock's.
+    pub now: Option<i64> = .None
+}
+
+pub struct ServerOptions {
+    /// The protocols spoken, most wanted first. A client that offers only others is refused.
+    pub alpn: Vec<str> = []
+    pub groups: Vec<Group> = default_groups()
+    pub least: Version = .Tls12
+    pub most: Version = .Tls13
+}
+
+/// What every session of one kind shares. `share` makes another holder and `release` ends one; a session keeps its own,
+/// so a configuration may be released while its sessions run. Any thread may make sessions from it.
+pub linear struct Config { priv handle: u64 }
+
+pub fn Config.share(config: Config) -> Config needs { Native } {
+    Native.config_share(config.handle)
+    Config { handle: config.handle }
+}
+
+pub fn Config.release(move config: Config) needs { Native } {
+    let Config { handle } = move config
+    Native.config_release(handle)
+}
+
+/// The configuration as shim/tls.h takes it, for another C library's shim (`itc_tls_quic_new`). Good while `config` is.
+pub fn Config.handle(config: Config) -> u64 { config.handle }
+
+pub fn Config.client(options: ClientOptions) -> Config needs { Native } fails { Misconfigured } { client_holding(options, 0)? }
+
+priv fn client_holding(options: ClientOptions, certificates: u64) -> Config needs { Native } fails { Misconfigured } {
+    let config = config_new(0, certificates)
+    errdefer Config.release(move config)
+    set_common(config, options.alpn, options.groups, options.least, options.most)?
+    if options.now is .Some(now) { Native.config_clock(config.handle, now) }
+    if options.verify is .Anyone {
+        Native.config_trust_anyone(config.handle)
+        return config
+    }
+    if options.bundled_roots && Native.config_roots_bundled(config.handle) < 0 {
+        fail Misconfigured { message: "the bundled roots do not load" }
+    }
+    if options.machine_roots is .Some(roots) { trust_machine(config, roots) }
+    for pem in options.extra_roots {
+        // The answer is how many were taken, and a text with none is the caller's to notice.
+        let _ = Native.config_roots_pem(config.handle, pem)
+    }
+    config
+}
+
+/// A client that also shows `certificate` to a server that asks for one.
+pub fn Config.client_as(options: ClientOptions, certificate: CertificateSlot) -> Config needs { Native } fails { Misconfigured } {
+    let only = Certificates.new()
+    defer Certificates.release(move only)
+    only.present(certificate)
+    client_holding(options, only.handle)?
+}
+
+/// A server that presents what `certificate` holds at the moment a client asks.
+pub fn Config.server(certificate: CertificateSlot, options: ServerOptions) -> Config needs { Native } fails { Misconfigured } {
+    let only = Certificates.new()
+    defer Certificates.release(move only)
+    only.present(certificate)
+    Config.server_with(only, options)?
+}
+
+/// A server that presents the one of `certificates` that is for the name a client asks for, at that moment.
+pub fn Config.server_with(certificates: Certificates, options: ServerOptions) -> Config needs { Native } fails { Misconfigured } {
+    let config = config_new(1, certificates.handle)
+    errdefer Config.release(move config)
+    set_common(config, options.alpn, options.groups, options.least, options.most)?
+    config
+}
+
+priv fn config_new(server: i32, certificates: u64) -> Config needs { Native } {
+    let handle = Native.config_new(server, certificates)
+    // Only without memory: nothing of the caller's is in it yet.
+    assert handle != 0
+    Config { handle }
+}
+
+priv fn set_common(config: Config, alpn: Vec<str>, groups: Vec<Group>, least: Version, most: Version) needs { Native } fails { Misconfigured } {
+    let wire: Vec<u8> = []
+    for name in alpn {
+        if name.len() == 0 || name.len() > 255 { fail Misconfigured { message: "a protocol's name is 1 to 255 bytes" } }
+        wire.push_byte(name.len().to_u8())
+        wire.push_str(name)
+    }
+    if Native.config_alpn(config.handle, wire) != 1 { fail Misconfigured { message: "the protocols do not fit" } }
+    let ids: Vec<u16> = groups.map(|group| group.id())
+    if Native.config_groups(config.handle, ids) != 1 { fail Misconfigured { message: "a key exchange group is not known" } }
+    if Native.config_versions(config.handle, version_id(least), version_id(most)) != 1 {
+        fail Misconfigured { message: "the least version is above the most" }
+    }
+}
+
+priv fn trust_machine(config: Config, roots: std.sys.RootSource) needs { Native } {
+    match roots {
+        .Pem { bytes } => { let _ = Native.config_roots_pem(config.handle, bytes) },
+        .Der { certs, ca_only, denied } => {
+            let only: i32 = if ca_only { 1 } else { 0 }
+            for der in certs { let _ = Native.config_root_der(config.handle, der, only) }
+            for der in denied { let _ = Native.config_deny_der(config.handle, der) }
+        },
+    }
+}

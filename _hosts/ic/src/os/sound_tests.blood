@@ -1,0 +1,201 @@
+namespace ic.os.sound
+
+/// `wpctl status` as WirePlumber 0.5.18 on PipeWire 1.6.9 prints it (recorded in Fedora 44's desktop image, with two
+/// sinks named as a laptop's speakers and an HDMI screen): the speakers chosen, the HDMI screen muted, a microphone, and
+/// a camera whose Video sources must not be read as sinks. The tree's spacer lines end in two spaces, as wpctl's do.
+fn recorded() -> str {
+    let lines = [
+        "PipeWire 'pipewire-0' [1.6.9, intentic@box, cookie:3476764161]",
+        " └─ Clients:",
+        "        31. WirePlumber                         [1.6.9, intentic@box, pid:18]",
+        "        40. WirePlumber [client]                [1.6.9, intentic@box, pid:18]",
+        "        41. wpctl                               [1.6.9, intentic@box, pid:32]",
+        "",
+        "Audio",
+        " ├─ Devices:",
+        " │      42. Built-in Audio                      [alsa]",
+        " │  ",
+        " ├─ Sinks:",
+        " │  *   49. Built-in Audio Analog Stereo        [vol: 0.40]",
+        " │      58. HDMI / DisplayPort 1 Output         [vol: 1.00 MUTED]",
+        " │  ",
+        " ├─ Sources:",
+        " │  *   50. Built-in Audio Analog Stereo        [vol: 1.00]",
+        " │  ",
+        " ├─ Filters:",
+        " │  ",
+        " └─ Streams:",
+        "",
+        "Video",
+        " ├─ Devices:",
+        " │      44. Integrated Camera                   [v4l2]",
+        " │  ",
+        " ├─ Sinks:",
+        " │  ",
+        " ├─ Sources:",
+        " │  *   52. Integrated Camera (V4L2)",
+        " │  ",
+        " ├─ Filters:",
+        " │  ",
+        " └─ Streams:",
+        "",
+        "Settings",
+        " └─ Default Configured Devices:",
+        "         0. Audio/Sink    alsa_output.pci-0000_00_1f.3.analog-stereo",
+        "         1. Audio/Source  alsa_input.pci-0000_00_1f.3.analog-stereo",
+    ]
+    std.text.join(lines.to_vec(), "\n")
+}
+
+/// The same machine with the HDMI screen chosen as where sound plays.
+fn on_hdmi() -> str { recorded().replace("│  *   49.", "│      49.").replace("│      58.", "│  *   58.") }
+
+/// A machine with no sound card, exactly as recorded.
+fn silent() -> str {
+    let lines = [
+        "PipeWire 'pipewire-0' [1.6.9, tester@d5160bbabf23, cookie:3476764161]",
+        " └─ Clients:",
+        "        31. WirePlumber                         [1.6.9, tester@d5160bbabf23, pid:18]",
+        "        40. WirePlumber [client]                [1.6.9, tester@d5160bbabf23, pid:18]",
+        "        41. wpctl                               [1.6.9, tester@d5160bbabf23, pid:32]",
+        "",
+        "Audio",
+        " ├─ Devices:",
+        " │  ",
+        " ├─ Sinks:",
+        " │  ",
+        " ├─ Sources:",
+        " │  ",
+        " ├─ Filters:",
+        " │  ",
+        " └─ Streams:",
+        "",
+        "Video",
+        " ├─ Devices:",
+        " │  ",
+        " ├─ Sinks:",
+        " │  ",
+        " ├─ Sources:",
+        " │  ",
+        " ├─ Filters:",
+        " │  ",
+        " └─ Streams:",
+        "",
+        "Settings",
+        " └─ Default Configured Devices:",
+    ]
+    std.text.join(lines.to_vec(), "\n")
+}
+
+fn node(id: u32, name: str, default: bool) -> Node { Node { id, name: name.clone(), default } }
+
+test "the audio sinks are read and nothing else" {
+    assert sinks(recorded()) == [node(49, "Built-in Audio Analog Stereo", true), node(58, "HDMI / DisplayPort 1 Output", false)]
+    assert sinks(silent()) == []
+    assert sinks("") == []
+    // Lines of no shape wpctl prints, in the group they would count in.
+    assert sinks("Audio\n ├─ Sinks:\n │  *\n │  12\n │  x. Y\n │  7. \n │  99999999999. Z\n │  *. A\n │  8. B [vol: 1]\n")
+        == [node(8, "B", false)]
+}
+
+test "the microphones are the audio sources and never a camera" {
+    assert sources(recorded()) == [node(50, "Built-in Audio Analog Stereo", true)]
+    assert sources(silent()) == []
+    // A level answered with no microphone chosen is nobody's.
+    assert jsonx.encode(inputs_value([], .Some(Loud { percent: 80, muted: true }))) == r#"{"inputs":[],"muted":false,"volume":0}"#
+}
+
+test "a volume reads as the percent a person sees" {
+    for (said, percent, muted) in [
+        ("Volume: 0.40", 40u64, false), ("Volume: 0.40 [MUTED]\n", 40u64, true), ("Volume: 1.53", 100u64, false),
+        ("Volume: 0.005", 1u64, false), ("Volume: -3", 0u64, false), ("Volume: 1e300", 100u64, false),
+        ("Volume: 0.994", 99u64, false), ("Volume: 0.29", 29u64, false),
+    ] {
+        assert volume_of(said) == .Some(Loud { percent, muted })
+    }
+    assert volume_of("nothing") is .None
+    assert volume_of("Volume:") is .None
+    // What wpctl 0.5.18 prints, exiting 0, when there is no sink to ask.
+    assert volume_of("Translate ID error: '-1' is not a valid ID (returned by default-nodes-api)\n") is .None
+    assert [level(40), level(100), level(0), level(7), level(200)] == ["0.40", "1.00", "0.00", "0.07", "1.00"]
+}
+
+test "every sound status and output list the contract shows is what the mapping makes" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
+        let statuses = ic.json.list(golden, "/soundStatus")
+        assert status_value(sinks(recorded()), volume_of("Volume: 0.40")) == statuses[0]
+        assert status_value(sinks(on_hdmi()), volume_of("Volume: 1.00 [MUTED]")) == statuses[1]
+        assert status_value(sinks(silent()), .None) == statuses[2]
+        let outputs = ic.json.list(golden, "/soundOutputs")
+        assert outputs_value(sinks(recorded())) == outputs[0]
+        assert outputs_value(sinks(silent())) == outputs[1]
+        let inputs = ic.json.list(golden, "/soundInputs")
+        assert inputs_value(sources(recorded()), volume_of("Volume: 1.00")) == inputs[0]
+        assert inputs_value(sources(silent()), .None) == inputs[1]
+    }
+}
+
+test "a change goes to what plays now and never past its own maximum" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/run/user/1990")
+        bounded.Script.on("wpctl status", bounded.said(recorded()))
+        bounded.Script.on("wpctl get-volume", bounded.said("Volume: 0.30 [MUTED]\n"))
+        bounded.Script.on("wpctl set-volume", bounded.said(""))
+        bounded.Script.on("wpctl set-mute", bounded.said(""))
+        set(Change { volume: .Some(30), muted: .Some(true), json: false })?
+        assert bounded.Script.lines() == [
+            "wpctl status", "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 0.30", "wpctl set-mute @DEFAULT_AUDIO_SINK@ 1",
+            "wpctl status", "wpctl get-volume @DEFAULT_AUDIO_SINK@",
+        ]
+        set_input(Change { volume: .None, muted: .Some(false), json: true })?
+        assert bounded.Script.lines().contains("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0")
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("30% on Built-in Audio Analog Stereo, muted.\n")
+        assert out.ends_with("\"muted\":true,\"volume\":30}\n")
+        for (change, why) in [
+            (Change { volume: .None, muted: .None, json: false }, "Say what to change: --volume 0-100, --mute or --unmute."),
+            (Change { volume: .Some(101), muted: .None, json: false }, "A volume is 0 to 100."),
+        ] {
+            assert (try set(change)).err().get()?.said == why
+        }
+    }
+}
+
+test "only a speaker is chosen to play and only a microphone to hear" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("wpctl status", bounded.said(recorded()))
+        bounded.Script.on("wpctl set-default", bounded.said(""))
+        output(58)?
+        input(50)?
+        // The microphone, the camera and the card itself.
+        for id in [50u32, 52, 42] { assert (try output(id)).err().get()?.said.starts_with("$id is not a speaker or headphones on this machine.") }
+        for id in [49u32, 52] { assert (try input(id)).err().get()?.said.starts_with("$id is not a microphone on this machine.") }
+        let chosen = [line.clone() for line in bounded.Script.lines() if line.starts_with("wpctl set-default")]
+        assert chosen == ["wpctl set-default 58", "wpctl set-default 50"]
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("Sound plays on HDMI / DisplayPort 1 Output now.\n")
+        assert out.contains("Built-in Audio Analog Stereo is the microphone now.\n")
+    }
+}
+
+test "a headsets name reaches the terminal without what a terminal acts on" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("wpctl status", bounded.said("Audio\n ├─ Sinks:\n │  *   61. Pods\u{1b}[2J\u{9b}5m [vol: 0.10]\n"))
+        bounded.Script.on("wpctl get-volume", bounded.said("Volume: 0.10"))
+        status(false)?
+        outputs(false)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("10% on Pods[2J5m.")
+        assert out.contains("Pods[2J5m (in use)")
+        assert !out.contains("\u{1b}[2J")
+    }
+}
+
+test "a sound service that does not answer is said" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("wpctl", bounded.refused(1, "Could not connect to PipeWire\n"))
+        assert (try status(false)).err().get()?.said.starts_with("The sound service did not answer for this user. (")
+        assert (try set(Change { volume: .Some(1), muted: .None, json: false })) is .Err(_)
+    }
+}

@@ -1,0 +1,283 @@
+/// `ic runner` starts sandbox-image containers for a parent sandbox.
+namespace ic.runner
+
+/// Every runner slug wears this prefix inside the ordinary sandbox namespace, so every existing flow (list, update,
+/// remove, cleanup.sh) already recognises a runner as a sandbox container, which it is.
+const SLUG_PREFIX: str = "runner-"
+
+/// Whether a slug names a runner rather than a person's sandbox.
+pub fn is_runner(slug: str) -> bool { slug.starts_with(SLUG_PREFIX) }
+
+/// A generated name when the caller supplies none: short, unique enough for one machine, and obviously machine-minted
+/// so nobody mistakes it for something they chose.
+fn generated_name(wall_ns: u64) -> str {
+    let name = ""
+    let left = wall_ns
+    for _ in 0..6 {
+        std.text.push_byte(mut name, std.enc.hex_digit_lower(left % 16) & 127)
+        left = left / 16
+    }
+    name
+}
+
+fn slug_of(name: str) -> str fails { ic.Fail } {
+    let plain = std.bytes.of_str(name)
+        .all({ b => std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) || b == '-' })
+    if name.len() == 0 || !plain {
+        fail ic.Fail { said: "runner names are lowercase letters, digits and dashes — '$name' is not." }
+    }
+    "$SLUG_PREFIX$name"
+}
+
+/// Everything `runner up` takes.
+pub struct Up {
+    parent_url: str
+    pair_token: str
+    name: Option<str>
+    /// A settings-only sandbox.toml the daemon seeds itself from on first boot (SANDBOX_DEFINITION_SEED).
+    definition_file: Option<str>
+    /// The parent's approved overlay, built here before boot, only beside the hash that pins it.
+    overlay_file: Option<str>
+    environment_hash: Option<str>
+}
+
+/// A parent-shipped overlay, checked and named.
+@derive(Eq, Show)
+struct VerifiedOverlay {
+    base: str
+    target: str
+    runtime_lines: str
+}
+
+/// The byte-exact hash check `ic sandbox rebuild` runs (only content that still hashes to what the parent's owner
+/// approved is ever built), the same base rule, and the same target-tag derivation.
+fn verified_overlay(content: str, hash: str, image: str, slug: str) -> VerifiedOverlay
+    needs { awslc.Native } fails { ic.Fail }
+{
+    let have = ic.util.sha256_hex(content)
+    if have != hash {
+        fail ic.Fail { said: "the shipped overlay does not hash to what the parent's owner approved (expected $hash, found $have).\n       Re-create the runner from the parent sandbox, which ships the pair together." }
+    }
+    let .Some(base) = ic.sandbox.recreate.overlay_base(content) else {
+        fail ic.Fail { said: "the shipped overlay has no FROM instruction." }
+    }
+    // The recreate flow's belt-and-braces, held here too: official images, the dev tag, or the exact image this
+    // invocation was explicitly pointed at (SANDBOX_IMAGE), never a base of the overlay's own choosing.
+    if !ic.sandbox.recreate.base_is_allowed(base, .Some(image.clone()), .None) {
+        fail ic.Fail { said: "the shipped overlay must start with FROM ${ic.sandbox.recreate.DEFAULT_REGISTRY}:<tag> (or FROM this runner's own image, $image); found $base." }
+    }
+    VerifiedOverlay {
+        base,
+        target: "intentic-sandbox-env-$slug:${hash[..12]}",
+        runtime_lines: ic.sandbox.recreate.runtime_lines(content),
+    }
+}
+
+/// The run contract's extra mounts for a fresh runner: the at-rest key when there is one, and the runner's own Nix
+/// store at /nix, which connect and every recreate already mount. A runner made without it had no /nix until its first
+/// update, so it could not build the parent's Nix profile and a child needing a Nix-only toolchain failed there with
+/// "command not found".
+fn run_mounts(key: Option<str>, slug: str) -> str {
+    let nix = ic.sandbox.nix_store.mount(slug)
+    if key is .Some(spec) { "$spec\n$nix" } else { nix }
+}
+
+/// What a runner starts from: the image, the base it was built on, and what the parent's overlay asks of this machine.
+struct Built {
+    image: str
+    base: str
+    hash: Option<str> = .None
+    runtime_lines: str = ""
+}
+
+/// `ic runner up`.
+pub fn up(args: Up) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let url = args.parent_url.clone()
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        fail ic.Fail { said: "the parent URL must be the sandbox's web address (https://…) — got '$url'." }
+    }
+    if args.pair_token.trim().len() == 0 {
+        fail ic.Fail { said: "the pairing token is empty — mint one in the parent sandbox (POST /system/runners/pair) and pass it with --pair." }
+    }
+    if (args.overlay_file is .Some(_)) != (args.environment_hash is .Some(_)) {
+        fail ic.Fail { said: "--overlay-file and --environment-hash travel together — the hash is what pins the overlay to the bytes the parent's owner approved." }
+    }
+    let name = args.name.clone() ?? generated_name(std.num.max(std.sys.Clock.wall().ns, 0).to_u64())
+    let slug = slug_of(name)?
+    let container = ic.sandbox.container_of(slug)
+    if ic.docker.container_exists(container) {
+        fail ic.Fail { said: ic.ui.explain(
+            "A runner named $name already exists on this device.",
+            .None,
+            .Some("ic runner remove $name"),
+        ) }
+    }
+    // A runner's stores are encrypted at rest like any sandbox's: the operator's key, else ic's own.
+    let given = ic.sandbox.at_rest.host_file(ic.sandbox.at_rest.HOST_FILE_ENV)?
+    let key = ic.sandbox.at_rest.decide(slug, .None, .None, given)?
+    let image = ic.sandbox.connect.env_or("SANDBOX_IMAGE", "ghcr.io/intentic/sandbox:stable")
+    let log = ic.logfile.Log.create("runner-up")?
+    defer log.close()
+
+    ic.ui.Screen.act("Starting runner $name")
+    // Its phases go out as `intentic: [<phase>]` markers, in the setup's own vocabulary: the web draws a runner being
+    // added from them, step by step, as it draws a sandbox being set up (the web's runnerStages.ts).
+
+    // Both shape files up front, so a missing path is a sentence naming it rather than a stop in the middle.
+    let overlay = shape_file(args.overlay_file, "overlay")?
+    let definition = shape_file(args.definition_file, "definition")?
+    let built = build(overlay, args.environment_hash, image, slug, log)?
+
+    // Which of the overlay's optional asks THIS machine cannot honour, probed exactly as a recreate probes, so a runner
+    // built from a GPU overlay starts (without the GPU, said out loud) instead of failing its launch. A runner is a
+    // fresh container with no owner asks of its own: only the overlay's directives to probe.
+    let probes: Vec<ic.contract.Probe> = if built.runtime_lines.len() == 0 { [] } else {
+        ic.contract.host_probes(built.image, built.runtime_lines, "", log)
+    }
+    // No port on this machine, ever: the loopback shortcut exists for a browser here, and nobody browses to a runner.
+    // Claiming a port could only collide with the sandbox someone uses.
+    let without = ic.contract.Without {
+        no_local_publish: true,
+        unsupported: ic.contract.unsupported_on_this_host(probes, built.image),
+    }
+
+    // The whole difference from a person's sandbox is these two values, and the absences around them: no setup code, no
+    // tunnel grant, no Google client, so the daemon boots loopback and only ever dials OUT.
+    let pairs: Vec<(str, str)> = [("RUNNER_PARENT_URL", url.clone()), ("RUNNER_PAIR_TOKEN", args.pair_token.clone())]
+    if key.is_on() { pairs.push((ic.sandbox.at_rest.KEY_ENV, ic.sandbox.at_rest.KEY_MOUNT)) }
+    ic.sandbox.at_rest.prepare(key, slug, .None, true)?
+    let request = ic.contract.RunRequest {
+        image: built.image.clone(),
+        slug: slug.clone(),
+        base_image: built.base.clone(),
+        environment_hash: built.hash.clone(),
+        runtime: if built.runtime_lines.len() > 0 { .Some(built.runtime_lines.clone()) } else { .None },
+        mounts: .Some(run_mounts(key.mount()?, slug)),
+        definition_b64: if definition is .Some(text) { .Some(ic.util.base64(text)) } else { .None },
+    }
+    // ic's labels on the runner too: what made it, for which parent, from which side of this computer. And the engine
+    // it runs on, its own slug and the Windows drive under that engine's disk, as a sandbox's own run carries them: a
+    // runner's free disk is read through them, since inside Docker Desktop's growing disk a statfs reads hundreds of
+    // gigabytes free while the drive under it is at 0.
+    let stamped = ic.sandbox.labels.here(slug, .Runner)
+    stamped.append_move(ic.sandbox.at_rest.stamp(key))
+    stamped.append_move(ic.engine.run_stamps(slug))
+    ic.engine.host_disk.refresh_hints()
+    let asked = ic.contract.run_command(request, ic.util.nul_frame(pairs), without, [], log)?
+    let argv = ic.os.policy.sandbox_run(ic.sandbox.labels.into_run(asked, stamped))?
+    // Nothing else creates it on this machine: a runner's slug never goes through the connect flow.
+    ic.sandbox.ensure_network(slug)?
+    launch(slug, argv, built.image, log)?
+
+    ic.util.step(.WaitingHealth, "waiting for the runner daemon to come up…")
+    let _version = ic.health.wait_answering(container, log, "")?
+    ic.ui.Screen.done("Runner $name is up and enrolling with $url.")
+    ic.ui.Screen.later([
+        ("watch", "$url/system/runners"),
+        ("logs", "docker logs $container"),
+        ("remove", "ic runner remove $name"),
+    ])
+}
+
+fn shape_file(path: Option<str>, what: str) -> Option<str> needs { std.sys.Fs } fails { ic.Fail } {
+    let .Some(file) = path else { return .None }
+    match ic.files.read(file) {
+        .Text { text } => .Some(text),
+        .Absent => fail ic.Fail { said: "could not read the $what file $file: ${bounded.words(.NotFound)}" },
+        .Unreadable { why } => fail ic.Fail { said: "could not read the $what file $file: $why" },
+    }
+}
+
+/// The parent's overlay, built BEFORE anything boots, so a failed build leaves this machine with nothing to clean up;
+/// the image as it is when the parent shipped none.
+fn build(overlay: Option<str>, hash: Option<str>, image: str, slug: str, log: ic.logfile.Log) -> Built
+    needs { ic.Device } fails { ic.Fail }
+{
+    if overlay is .Some(content) && hash is .Some(pin) {
+        let verified = verified_overlay(content, pin, image, slug)?
+        ic.sandbox.connect.ensure_image(verified.base, log)?
+        let refused: Option<Option<str>> = ic.files.with_scratch { dir =>
+            let recipe = ic.files.join(dir, "overlay.Dockerfile")
+            if (try ic.files.write(recipe, content)) is .Err(e) { return .Some(bounded.words(e.kind)) }
+            let target = verified.target.clone()
+            ic.util.step(.BuildingEnvironment, "building $target from the parent's approved overlay…")
+            let built = try ic.sandbox.recreate.build_overlay(target, slug, recipe, false, verified.base, log)
+            if built is .Err(e) {
+                log.line(e.said)
+                return .Some("the overlay build failed — nothing was started. Log: ${log.path}")
+            }
+            .None
+        }
+        if (refused ?? .Some("no temporary folder to build in")) is .Some(why) { fail ic.Fail { said: why.clone() } }
+        return Built { image: verified.target, base: verified.base, hash: .Some(pin.clone()), runtime_lines: verified.runtime_lines }
+    }
+    ic.sandbox.connect.ensure_image(image, log)?
+    Built { image: image.clone(), base: image.clone() }
+}
+
+/// Starts the container on volumes labelled like a sandbox's; a launch that never starts leaves none of the ones it
+/// made.
+fn launch(slug: str, argv: [str], image: str, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let made = ic.sandbox.connect.make_volumes(slug)
+    if ic.sandbox.nix_store.make(slug) is .Some(volume) { made.push(volume) }
+    ic.util.step(.StartingSandbox, "starting runner ${slug[SLUG_PREFIX.len()..]}…")
+    log.section("docker run $image")
+    let said = try { ic.docker.run_argv(argv, log)? } catch {
+        e => {
+            ic.docker.quiet(["rm", "-f", ic.sandbox.container_of(slug)])
+            let left = ic.sandbox.connect.remove_made(made)
+            fail ic.Fail { said: "starting the runner failed — the full docker output is saved to ${log.path}.\n${e.said}$left" }
+        },
+    }
+    // A runner is a sandbox container too, with the same bound the engine may have dropped.
+    ic.sandbox.containment.after_launch(slug, argv, said)
+}
+
+/// `ic runner list`.
+pub fn list() needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let names = [slug[SLUG_PREFIX.len()..].clone() for slug in ic.sandbox.list_slugs() if is_runner(slug)]
+    ic.ui.Screen.report("intentic · runners on this device", .None)
+    if names.len() == 0 {
+        ic.ui.Screen.quiet("No runners on this device.")
+        return
+    }
+    let items: Vec<ic.ui.Item> = []
+    for name in names {
+        let status = ic.sandbox.container_status("$SLUG_PREFIX$name")
+        items.push(ic.ui.item(if status == "running" { .Ok } else { .Skip }, name, status))
+    }
+    ic.ui.Screen.items(items)
+}
+
+/// Removal IS sandbox removal: a runner is a sandbox container, and the flow that removes those already handles
+/// containers, named volumes and networks, with the confirmation this one inherits. Its work lives in the parent's git,
+/// so nothing user-owned dies with it, which is also why it skips the week of recovery a sandbox gets: there is nothing
+/// here to recover, only disk to hold.
+///
+/// A runner this device no longer has at all (no container, no volumes, nothing in the trash) is already removed, and
+/// says so with exit 0 rather than "Nothing was removed": the parent forgets a runner only once its removal succeeds,
+/// so refusing here left a runner deleted by hand listed on its parent forever, offline, with a Remove that always
+/// failed.
+pub fn remove(name: str, yes: bool) needs { ic.Device } fails { ic.Fail } {
+    let slug = slug_of(name)?
+    if already_gone(slug, ic.sandbox.live_slugs(), { => leftovers(slug) }) {
+        ic.ui.Screen.note("Runner $name is already gone from this device: there is nothing left of it to remove.")
+        return
+    }
+    ic.sandbox.remove.run(ic.sandbox.remove.Args { slugs: [slug], yes, now: true })?
+}
+
+fn leftovers(slug: str) -> bool needs { ic.docker.Cli } {
+    ic.sandbox.trash.list().any({ entry => entry.slug == slug })
+        || ic.docker.ok(["volume", "inspect", "intentic-workspace-$slug"])
+}
+
+/// Whether a runner's slug names nothing on this device. `live` is `.None` when docker could not list its containers,
+/// which is never read as "gone": the ordinary removal then says what is wrong with docker. `leftovers` (the trash, a
+/// named volume) is asked only when no container answers.
+fn already_gone(slug: str, live: Option<Vec<str>>, leftovers: () -> bool) -> bool {
+    let .Some(slugs) = live else { return false }
+    !slugs.contains(slug) && !leftovers()
+}

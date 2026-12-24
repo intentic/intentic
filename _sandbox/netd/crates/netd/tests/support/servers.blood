@@ -1,0 +1,88 @@
+/// The servers a netd leads to, and what each of them answers.
+namespace netd_it
+
+/// How the stand-in for the edge takes a dial.
+pub struct Edge {
+    /// The answer to every upgrade, when it is not to agree.
+    pub refusal: Option<reactor.http1.Response> = .None
+    /// What it closes a tunnel with as soon as it stands.
+    pub closes: Option<(u16, str)> = .None
+    /// What else it says it serves.
+    pub declares: Option<str> = .None
+    /// The tunnels that stand, and the lane of each.
+    pub carriers: Vec<(str, reactor.Stream)> = []
+}
+
+fn World.answer(mut w: World, role: Role, stream: reactor.Stream, request: reactor.http1.Request) needs { reactor.System } {
+    match role {
+        .Node { .. } => w.node(stream, request),
+        .Upstream => {
+            let answer: reactor.http1.Response = reactor.http1.Response.new(200)
+            answer.headers.append("x-frame-options", "DENY")
+            answer.headers.append("content-security-policy", "default-src 'self'; frame-ancestors 'none'")
+            let _ = w.l.reply(stream, answer, "upstream saw host=${field(request, "host")} origin=${field(request, "origin")} forwarded=${field(request, "x-forwarded-host")} proto=${field(request, "x-forwarded-proto")}")
+        },
+        .Cookies => {
+            let answer: reactor.http1.Response = reactor.http1.Response.new(200)
+            answer.headers.append("set-cookie", "__Host-intentic-preview-pass=forged; Path=/; Secure")
+            answer.headers.append("set-cookie", "app=1")
+            let _ = w.l.reply(stream, answer, "upstream saw ${request.method} ${request.path()} cookie=${field(request, "cookie")} authorization=${field(request, "authorization")}")
+        },
+        .Dev => {
+            let answer: reactor.http1.Response = reactor.http1.Response.new(200)
+            answer.headers.append("x-frame-options", "DENY")
+            let _ = w.l.reply(stream, answer, "dev saw host=${field(request, "host")} path=${request.target} listener=${field(request, "x-intentic-listener")} port=${field(request, "x-intentic-runner-port")} forwarded=${field(request, "x-forwarded-host")}")
+        },
+        .Agreeing => if w.agree(stream, []) { w.l.pipe(stream, stream, .Shared) },
+        .Older => { let _ = w.l.reply(stream, reactor.http1.Response.new(404), "") },
+        .Remoted { name } => {
+            if request.path() == "/health" {
+                let _ = w.l.reply(stream, reactor.http1.Response.new(200), "remoted ${w.names[name]}")
+            } else if w.agree(stream, []) {
+                w.l.rename(stream, .Echo { name })
+            }
+        },
+        .Edge => w.take_tunnel(stream, request),
+    }
+}
+
+/// A field of a request, or `-`.
+priv fn field(request: reactor.http1.Request, name: str) -> str { (request.headers.text(name) ?? "-").clone() }
+
+/// Answers an upgrade with 101. What it was to is whatever was asked for.
+priv fn World.agree(mut w: World, stream: reactor.Stream, more: [(str, str)]) -> bool {
+    let answer: reactor.http1.Response = reactor.http1.Response.new(101)
+    answer.headers.append("connection", "upgrade")
+    answer.headers.append("upgrade", "websocket")
+    for (name, value) in more { answer.headers.append(name, value) }
+    w.l.respond(stream, answer)
+}
+
+// Names what it saw, answers `/bench/bytes/<n>` with that many bytes, and sends back whatever comes over `upgrade: echo`.
+priv fn World.node(mut w: World, stream: reactor.Stream, request: reactor.http1.Request) {
+    if request.headers.text("upgrade") == .Some("echo") {
+        let names: Vec<str> = []
+        for i in 0..request.headers.len() { names.push(std.text.from_utf8_lossy(request.headers.name_at(i))) }
+        let (saw, listener, host, heard): (str, str, str, str) = (request.target.clone(), request.headers.text("x-intentic-listener") ?? "-", request.headers.text("host") ?? "-", std.text.join(names, ","))
+        if w.agree(stream, [("x-node-saw", saw), ("x-node-listener", listener), ("x-node-headers", heard), ("x-node-host", host)]) { w.l.pipe(stream, stream, .Shared) }
+        return
+    }
+    let _ = w.l.reply(stream, reactor.http1.Response.new(200), "node saw ${request.headers.text("host") ?? ""} ${request.target} mark=${request.headers.text("x-intentic-preview") ?? "-"}")
+}
+
+priv fn World.take_tunnel(mut w: World, stream: reactor.Stream, request: reactor.http1.Request) needs { reactor.System } {
+    if w.edge.refusal is .Some(refusal) {
+        let _ = w.l.reply(stream, refusal.clone(), "")
+        return
+    }
+    let answer: reactor.http1.Response = reactor.http1.Response.new(101)
+    let key: [u8] = request.headers.get("sec-websocket-key") ?? b""
+    for (name, value) in [("connection", "Upgrade"), ("upgrade", "websocket"), ("sec-websocket-accept", reactor.ws.accept_key(key))] { answer.headers.append(name, value) }
+    if w.edge.declares is .Some(transports) { answer.headers.append(tunnel.TRANSPORTS_HEADER, transports) }
+    if !w.l.respond(stream, answer) || !tunnel.carry(mut w.l, stream, .Edge) { return }
+    if w.edge.closes is .Some(word) {
+        w.l.close_with(stream, word.0, word.1)
+        return
+    }
+    w.edge.carriers.push(((request.headers.text(tunnel.LANE_HEADER) ?? "").clone(), stream))
+}

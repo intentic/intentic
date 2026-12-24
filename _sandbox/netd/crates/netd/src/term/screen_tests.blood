@@ -1,0 +1,82 @@
+namespace netd.term.screen
+
+// A fresh zsh in a 100x30 pane, as tmux printed its state.
+priv const FRESH_SHELL: str = "4 1 0 4294967295 4294967295 1 0 1 1 0 0 0 0 0 1 0 0 29 30 100 zsh"
+
+fn fresh() -> PaneState {
+    PaneState {
+        cursor_x: 4,
+        cursor_y: 1,
+        alternate: false,
+        saved: .None,
+        cursor_visible: true,
+        insert: false,
+        cursor_keys_application: true,
+        keypad_application: true,
+        mouse_standard: false,
+        mouse_button: false,
+        mouse_all: false,
+        mouse_sgr: false,
+        mouse_utf8: false,
+        wrap: true,
+        origin: false,
+        scroll_top: 0,
+        scroll_bottom: 29,
+        height: 30,
+        width: 100,
+        command: "zsh",
+    }
+}
+
+fn rows(texts: Vec<str>) -> Vec<Vec<u8>> {
+    let found: Vec<Vec<u8>> = []
+    for text in texts { found.push(std.bytes.of_str(text)) }
+    found
+}
+
+fn drawn(normal: Vec<str>, alternate: Vec<str>, state: PaneState) -> str { std.text.from_utf8_lossy(synthesize(rows(normal), rows(alternate), state).view_of()) }
+
+test "the state line reads back by position in the format's own order" {
+    assert PANE_STATE_FORMAT.split(" ").len() == STATE_FIELDS
+    assert pane_state(FRESH_SHELL) == .Some(fresh())
+    assert pane_state("too short") is .None
+    assert pane_state("$FRESH_SHELL extra words") == .Some(PaneState { command: "zsh extra words", ..fresh() })
+}
+
+test "a location reads back the session it is in" {
+    assert location("$$3 %7 @2") == .Some(PaneLocation { session: "$$3", pane: "%7", window: "@2", tty: .None })
+    assert location("$$3 %7 @2 /dev/pts/4") is .Some(at) && at.tty == .Some("/dev/pts/4")
+    assert location("$$3 %7 @2 not/a/tty") is .Some(at) && at.tty is .None
+    assert location("") is .None && location("can't find window: @9") is .None
+    // The sigils are checked, so that a field in the wrong place never reads as a location.
+    assert location("%7 @2 $$3") is .None && location("$$ %7 @2") is .None
+}
+
+test "a normal screen is reset, then its rows, then the cursor, then the modes" {
+    let bytes: str = drawn(["$$ ls", "a  b", "$$ "], [], PaneState { cursor_x: 2, cursor_y: 2, ..fresh() })
+    // A full-height scroll region is the default and left unsaid.
+    assert bytes == "\x1bc$$ ls\r\na  b\r\n$$ \x1b[3;3H\x1b[?1h\x1b=\x1b[?2004h"
+}
+
+test "the alternate screen goes over the saved normal one" {
+    let state: PaneState = PaneState { alternate: true, saved: .Some((2, 1)), cursor_x: 0, cursor_y: 0, mouse_all: true, mouse_sgr: true, command: "vim", ..fresh() }
+    assert drawn(["$$ vim", "$$ "], ["~", "~", "-- INSERT --"], state)
+        == "\x1bc$$ vim\r\n$$ \x1b[2;3H\x1b[?1049h~\r\n~\r\n-- INSERT --\x1b[1;1H\x1b[?1h\x1b=\x1b[?1003h\x1b[?1006h"
+}
+
+test "a scroll region precedes the cursor and origin mode makes it relative to the region" {
+    let state: PaneState = PaneState { scroll_top: 2, scroll_bottom: 20, cursor_y: 5, cursor_x: 0, origin: true, ..fresh() }
+    assert drawn(["x"], [], state).contains("\x1b[3;21r\x1b[?6h\x1b[4;1H")
+}
+
+test "a hidden cursor, insert mode and no wrap are said again" {
+    // `less` is no shell: no bracketed paste is guessed for it.
+    let state: PaneState = PaneState { cursor_visible: false, insert: true, wrap: false, command: "less", ..fresh() }
+    assert drawn([], [], state) == "\x1bc\x1b[2;5H\x1b[?25l\x1b[4h\x1b[?1h\x1b=\x1b[?7l"
+}
+
+test "numbers past any screen are no trouble" {
+    let most: str = "18446744073709551615"
+    let .Some(state) = pane_state("$most $most 1 $most $most 1 0 1 1 0 0 0 0 0 1 1 $most $most $most 1 sh") else { return assert false }
+    assert drawn([], [], state).contains("\x1b[1;${most}H")
+}

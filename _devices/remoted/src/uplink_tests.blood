@@ -1,0 +1,76 @@
+namespace remoted.uplink
+
+priv const URL: str = "https://a29b.intentic.app/"
+
+test "the uplink offers X25519MLKEM768 first" { assert options(.None).groups[0] == .X25519MlKem768 }
+
+test "the uplink's address is the daemon base as a WebSocket" {
+    assert uplink_url(URL) == .Some("wss://a29b.intentic.app/system/device-uplink")
+    assert uplink_url("http://127.0.0.1:7071") == .Some("ws://127.0.0.1:7071/system/device-uplink")
+    assert uplink_url("ftp://x") is .None
+}
+
+test "an address is taken apart as it is dialled" {
+    let edge: Target = target(URL)?
+    assert edge.secure && edge.host == "a29b.intentic.app" && edge.port == 443
+    assert edge.authority == "a29b.intentic.app" && edge.path == "/system/device-uplink"
+    let local: Target = target("http://127.0.0.1:7071/base/")?
+    assert !local.secure && local.host == "127.0.0.1" && local.port == 7071
+    assert local.authority == "127.0.0.1:7071" && local.path == "/base/system/device-uplink"
+    let six: Target = target("http://[::1]:7071")?
+    assert six.host == "::1" && six.port == 7071 && six.authority == "[::1]:7071"
+    assert target("http://[::1]")?.port == 80
+    // Whose name stands before the host is no part of where it goes.
+    assert target("https://user:word@host.example")?.authority == "host.example"
+    for bad in ["ftp://x", "https://", "http://host:port", "http://host:70000"] { assert (try target(bad)).is_err() }
+}
+
+test "an uplink asks with its token and the name of this computer, and with nothing that would break the request" {
+    let to: Target = target(URL)?
+    let asked: reactor.http1.Request = request(to, configured("tok", "rog"), "1.2.3")?
+    assert asked.method == "GET" && asked.target == "/system/device-uplink"
+    assert asked.headers.text("host") == .Some("a29b.intentic.app") && asked.headers.text("authorization") == .Some("Bearer tok")
+    assert asked.headers.text("x-intentic-device") == .Some("rog") && asked.headers.text("user-agent") == .Some("intentic-remoted/1.2.3")
+    assert (try request(to, configured("tok\r\nx: y", "rog"), "1")).is_err()
+    assert (try request(to, configured("tok", "r\u{f3}g"), "1")).is_err()
+}
+
+priv fn configured(token: str, device: str) -> remoted.config.UplinkConfig {
+    remoted.config.UplinkConfig { id: "a", url: URL, device: device.clone(), uplink_token: token.clone(), media_key: "" }
+}
+
+test "the backoff doubles to its ceiling within its jitter and starts over" {
+    for draw in [0u64, 200, 399] {
+        let backoff: Backoff = Backoff {}
+        let waits: Vec<u64> = []
+        for _ in 0..8 { waits.push(backoff.take(BACKOFF_MOST, draw)) }
+        assert waits[0] >= 800_000_000 && waits[0] <= 1_200_000_000
+        assert waits[1] >= 1_600_000_000 && waits[1] <= 2_400_000_000
+        assert waits[7] >= BACKOFF_MOST / 10 * 8 && waits[7] <= BACKOFF_MOST / 10 * 12
+        let anew: Backoff = Backoff {}
+        assert anew.take(BACKOFF_MOST, draw) <= 1_200_000_000
+    }
+}
+
+test "a computer that slept is told by the wall's clock running ahead, and a clock set back or a little is not" {
+    let before: Clocks = Clocks { now: 100 * SECOND, wall: 5_000 * SECOND }
+    assert !has_slept(before, Clocks { now: 105 * SECOND, wall: 5_005 * SECOND })
+    assert !has_slept(before, Clocks { now: 105 * SECOND, wall: 5_014 * SECOND })
+    assert has_slept(before, Clocks { now: 105 * SECOND, wall: 33_800 * SECOND })
+    // A loop that was held up for an hour ran on: nothing slept.
+    assert !has_slept(before, Clocks { now: 3_700 * SECOND, wall: 8_600 * SECOND })
+    assert !has_slept(before, Clocks { now: 105 * SECOND, wall: 1_000 * SECOND })
+}
+
+/// The clocks after `now` seconds of work and `slept` of sleep.
+priv fn at(now: u64, slept: u64) -> Clocks { Clocks { now: now * SECOND, wall: (5_000 + now + slept) * SECOND } }
+
+test "a sleep is asked about however soon it follows another, and only silence after the question ends the uplink" {
+    assert sight(at(100, 0), at(105, 0), .None, 50 * SECOND) is .Fine
+    assert sight(at(100, 0), at(105, 600), .None, 104 * SECOND) is .Slept
+    // Asked at 105, and the computer sleeps again before the next look.
+    assert sight(at(105, 600), at(110, 1_200), .Some(105 * SECOND), 106 * SECOND) is .Slept
+    assert sight(at(105, 600), at(110, 600), .Some(105 * SECOND), 106 * SECOND) is .Fine
+    assert sight(at(105, 600), at(110, 600), .Some(105 * SECOND), 104 * SECOND) is .Silent
+    assert sight(at(110, 600), at(115, 600), .Some(105 * SECOND), 104 * SECOND) is .Lost
+}

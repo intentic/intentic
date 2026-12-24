@@ -1,0 +1,17 @@
+namespace netd.feed.desk
+
+test "a question the feed never comes back to is answered with nothing known, once" {
+    let desk: Desk = Desk.new()
+    assert desk.due() is .None && desk.late(std.u64.MAX).is_empty()
+    desk.ask(7, 2, 1000)
+    desk.ask(8, 0, 500)
+    desk.ask(9, 1, 2000)
+    let patience: u64 = netd.feed.SYNC_PATIENCE + GRACE
+    assert desk.due() == .Some(500 + patience)
+    assert desk.answered(netd.feed.Answer { id: 9, generations: [.Some(4)] }) && !desk.answered(netd.feed.Answer { id: 9, generations: [.Some(4)] })
+    assert desk.late(499 + patience).is_empty()
+    assert desk.late(500 + patience) == [netd.feed.Answer { id: 8, generations: [] }]
+    assert desk.late(5000 + patience) == [netd.feed.Answer { id: 7, generations: [.None, .None] }] && desk.due() is .None
+    // The feed's own answer comes after all: Node has been told already.
+    assert !desk.answered(netd.feed.Answer { id: 7, generations: [.Some(1), .Some(2)] })
+}

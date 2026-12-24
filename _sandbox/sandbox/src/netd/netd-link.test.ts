@@ -1,6 +1,6 @@
 import { frameOf, takeFrames } from "./netd-link.js";
 
-// The frame netd's own test pins (netd-wire, `a_frame_is_its_length_then_its_json`): what Rust writes, Node reads.
+// The frame netd's own test pins (netd-wire, `a_frame_is_its_length_then_its_json`): what netd writes, Node reads.
 const RUST_GOLDEN_JSON = `{"kind":"tunnel","connected":true}`;
 
 const framed = (json: string): Buffer => {

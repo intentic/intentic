@@ -1,0 +1,115 @@
+/// The commands of ic: what each accepts, what the help says of it, and what a line that was understood comes to.
+///
+/// A command is three things in one file here: its entry in a `…_spec`, its case in an enum, and the arm of `read` that
+/// fills the case from the line. [[ic.main]] matches on the enum, so the compiler asks for every command to be
+/// answered.
+namespace ic.commands
+
+/// A command the specification accepts and no arm of `read` knows, which commands_tests.blood keeps from happening.
+@derive(Eq, Show)
+pub struct Unread { word: str }
+
+@derive(Eq, Show)
+pub enum Command {
+    Sandbox(Sandbox),
+    Runner(Runner),
+    Docker(Docker),
+    Image(Image),
+    Engine(Option<Engine>),
+    Features { json: bool },
+    Serve { stdio: bool },
+    Os(Os),
+    Uninstall {
+        keep_sandboxes: bool,
+        delete_data: bool,
+        confirm: Option<str>,
+        yes: bool,
+        dry_run: bool,
+        ini: Option<str>,
+        without_app: bool,
+        nested: bool,
+    },
+}
+
+/// Whether the command ends when Ctrl+C or a termination comes, by itself and with success, instead of dying of it: the
+/// door a phone knocks on stands open until then ([[ic.sandbox.interrupt]]).
+pub fn Command.waits_for_a_signal(command: Command) -> bool { command is .Sandbox(.Code { lan: true, .. }) }
+
+pub fn Command.read(m: ic.cli.Matches, at: u64) -> Command fails { Unread } {
+    match m.word(at) {
+        "sandbox" => .Sandbox(Sandbox.read(m, at + 1)?),
+        "runner" => .Runner(Runner.read(m, at + 1)?),
+        "docker" => .Docker(Docker.read(m, at + 1)?),
+        "image" => .Image(Image.read(m, at + 1)?),
+        "engine" => .Engine(if m.path.len() > at + 1 { .Some(Engine.read(m, at + 1)?) } else { .None }),
+        "features" => .Features { json: m.on("json") },
+        "serve" => .Serve { stdio: m.on("stdio") },
+        "os" => .Os(Os.read(m, at + 1)?),
+        "uninstall" => .Uninstall {
+            keep_sandboxes: m.on("keep_sandboxes"),
+            delete_data: m.on("delete_data"),
+            confirm: m.text("confirm"),
+            yes: m.on("yes"),
+            dry_run: m.on("dry_run"),
+            ini: m.text("ini"),
+            without_app: m.on("without_app"),
+            nested: m.on("nested"),
+        },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+/// `ic` itself, with everything under it.
+pub fn root(version: str) -> ic.cli.Spec {
+    ic.cli.family("ic", "intentic on this device", [
+        sandbox_spec(),
+        runner_spec(),
+        docker_spec(),
+        image_spec(),
+        engine_spec(),
+        ic.cli.command("features", """
+            The optional operations this ic implements, in the sandbox contract's words (what the machine agent
+            advertises)
+            """, [
+            ic.cli.flag("json", "One line of JSON, `{\"features\": [...]}` (the machine agent reads this)"),
+        ]),
+        ic.cli.command("serve", """
+            Answer the machine agent's periodic reads from one long-lived process instead of one process each:
+            requests and answers as lines of JSON on stdin and stdout, each answer what the per-call verb prints
+            """, [
+            ic.cli.flag("stdio", "Speak over stdin and stdout (the only transport there is)"),
+        ]),
+        os_spec(),
+        ic.cli.command("uninstall", """
+            Uninstall Intentic from this device: shows what is here, asks what happens to your sandboxes, then removes
+            the rest (the app, the engine, the agent, folder sync, caches and ic itself)
+            """, [
+            ic.cli.flag("keep_sandboxes", """
+                Keep your sandboxes and what keeps them running (the engine, the agent, ic); remove only the app,
+                folder sync and caches
+                """).not_with(["delete_data"]),
+            ic.cli.flag("delete_data", """
+                Also delete your sandboxes and saved passwords. With sandboxes, --confirm <count> answers it without a
+                terminal
+                """),
+            ic.cli.option("confirm", """
+                Answer the typed confirmation of --delete-data without a terminal: the number of sandboxes --dry-run
+                lists
+                """).called("COUNT"),
+            ic.cli.flag("yes", """
+                Go ahead without asking. It keeps your sandboxes and saved passwords unless --delete-data says
+                otherwise
+                """).short("y"),
+            ic.cli.flag("dry_run", "Show what is here and what each outcome would remove, and change nothing"),
+            ic.cli.option("ini", """
+                With --dry-run: the inventory as an INI file (what the Windows uninstaller's page reads)
+                """).called("PATH").of(.Path).only_with("dry_run").unlisted(),
+            ic.cli.flag("without_app", """
+                Run by the desktop app's own uninstaller, which removes the app itself: leave the app alone
+                """).unlisted(),
+            ic.cli.flag("nested", """
+                Run by an outer `ic uninstall` that has already asked (inside a WSL distro)
+                """).unlisted(),
+        ]),
+    ]).versioned(version)
+}

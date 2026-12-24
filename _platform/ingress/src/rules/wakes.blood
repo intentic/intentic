@@ -1,0 +1,187 @@
+/// Waking a hosted sandbox that sleeps, for a request at one of its wake doors (2026-11-27). A hosted machine idle-stops and
+/// holds no tunnel while it sleeps, so a webhook or a Slack or Telegram event sent to it then met `no-tunnel` and was lost
+/// unless its sender retried until somebody woke the machine. Before it sleeps, its daemon names the public paths a request
+/// may wake it at and the SHA-256 of a secret such a request carries (a webhook's fire token, an extension route's wake
+/// secret); the platform keeps only those digests.
+///
+/// A plain request (not an upgrade, not a CORS preflight) to a sandbox holding no tunnel anywhere asks the platform
+/// (`POST /api/ingress/wake` under the platform token) with its path and the digests of every value it carries that could be
+/// such a secret: each query value, and a bearer token. The secret itself never leaves the edge. The platform answers at
+/// once whether a start is under way, never holding the ask for the boot, and the edge holds the request for nothing: a
+/// start answers the sender 503 with `Retry-After`, anything else the `no-tunnel` verdict exactly as before. So a sender
+/// that retries (Slack, Telegram, most webhook senders) is answered by the woken machine, and one that never retries still
+/// loses what it sent while the machine slept.
+///
+/// The platform is on no hot path: the ask has two seconds, a sandbox the platform says has no doors is not asked about
+/// again for a minute, and a platform from before the route (404) is not asked again for ten, with nothing said above debug.
+/// Off when the edge has no platform address or no platform token.
+///
+/// Nothing here asks: `ask` gives the body to post, and what came of it goes to `heard`. Times are the loop's.
+namespace ingress.wakes
+
+/// What a sender is told to wait when the platform names nothing: about a stopped machine's boot to a held tunnel.
+priv const DEFAULT_RETRY_AFTER: u64 = 60
+
+/// The ask must never hold a miss up for long: past this the request is answered as it always was.
+pub const PATIENCE: u64 = 2_000_000_000
+
+/// A sandbox the platform says has no doors is not asked about again for this long.
+priv const QUIET_FOR: u64 = 60_000_000_000
+
+/// A platform from before the route answers 404; it is not asked again for this long.
+priv const UNSERVED_FOR: u64 = 600_000_000_000
+
+/// The contract's bounds: at most this many digests, of values no longer than this, for a path no longer than this.
+priv const DIGESTS_MOST: u64 = 16
+priv const VALUE_MOST: u64 = 512
+priv const PATH_MOST: u64 = 2048
+
+/// The platform's answer is a few dozen bytes.
+pub const ANSWER_BYTES: u64 = 4096
+
+/// Past this many quiet sandboxes the expired go, and a new one is not kept: a miss is asked for any id a stranger names.
+priv const ROOM: u64 = 10_000
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Asked { sandbox_id: str, path: str, digests: Vec<str> }
+
+@derive(Copy, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Answer { waking: bool, listening: bool, retry_after: Option<u64> = .None }
+
+pub struct Wakes {
+    priv base: str
+    priv token: str
+    /// Until when each sandbox is not asked about.
+    priv quiet: std.SecureMap<str, u64>
+    priv unserved_until: u64 = 0
+}
+
+/// Either empty turns asking off: every miss answers `no-tunnel` as it did before wake doors.
+pub fn Wakes.new(platform_url: str, token: str, key: std.crypto.SipKey) -> Wakes {
+    Wakes { base: ingress.calls.base_of(platform_url), token: token.clone(), quiet: std.SecureMap.with_key(key) }
+}
+
+pub fn Wakes.is_enabled(w: Wakes) -> bool { w.base != "" && w.token != "" }
+
+/// The route the edge asks, as api-contract's `PLATFORM_INGRESS.requestWake` declares it.
+pub fn Wakes.url(w: Wakes) -> str { "${w.base}/api/ingress/wake" }
+
+/// What goes in the ask's `authorization`.
+pub fn Wakes.authorization(w: Wakes) -> str { "Bearer ${w.token}" }
+
+/// The body to ask the platform with about this request to `id`, or `None` when it is not worth asking.
+pub fn Wakes.ask(w: Wakes, id: str, request: reactor.http1.Request, now: u64) -> Option<str> needs { awslc.Native } {
+    if !w.is_enabled() || w.unserved_until > now { return .None }
+    if (w.quiet.get_cloned_str(id) ?? 0) > now { return .None }
+    let path: str = path_of(request)
+    if path.len() > PATH_MOST { return .None }
+    .Some(jsonx.encode(Asked { sandbox_id: id.clone(), path, digests: digests(request) }))
+}
+
+/// The request's path as it arrived, without its query.
+pub fn path_of(request: reactor.http1.Request) -> str {
+    let whole: str = request.path()
+    match (try whole.split_once("?")) {
+        .Ok(halves) => halves.before,
+        .Err(_) => whole.clone(),
+    }
+}
+
+/// The seconds a sender should wait when the platform started this sandbox for the request, or is still booting it for an
+/// earlier one; `None` when the request wakes nothing, or the platform could not say.
+pub fn Wakes.heard(mut w: Wakes, id: str, path: str, outcome: ingress.calls.Outcome, now: u64) -> Option<u64> needs { ingress.log.Log } {
+    let sandbox: ingress.log.Field = ingress.log.text("sandbox", id)
+    let (status, body): (u16, Option<[u8]>) = match outcome {
+        .Failed(why) => {
+            ingress.log.debug("the request wake ask failed; answering as before", [ingress.log.bare("error", why), sandbox])
+            return .None
+        },
+        .TimedOut => {
+            ingress.log.debug("the request wake ask timed out; answering as before", [sandbox])
+            return .None
+        },
+        .Answered { status, body, .. } => (status, .Some(body)),
+        .Headed { status, .. } => (status, .None),
+    }
+    if status == 404 {
+        // A platform from before request wakes: nothing to say, and nothing to ask it for a while.
+        w.unserved_until = now + UNSERVED_FOR
+        return .None
+    }
+    if !ingress.calls.is_success(status) {
+        ingress.log.debug("the platform refused the request wake ask", [ingress.log.bare("status", ingress.calls.status_line(status))])
+        return .None
+    }
+    let answer: Answer = (try jsonx.decode<Answer>(body ?? b"")).ok()?
+    if !answer.listening { w.keep_quiet(id, now) }
+    if !answer.waking { return .None }
+    ingress.log.info("a request at a wake door is waking a sleeping sandbox", [sandbox, ingress.log.bare("path", path)])
+    .Some(std.num.clamp(answer.retry_after ?? DEFAULT_RETRY_AFTER, 1, 3600))
+}
+
+fn Wakes.keep_quiet(mut w: Wakes, id: str, now: u64) {
+    if w.quiet.len() >= ROOM && !w.quiet.contains_str(id) {
+        w.quiet.retain { _, until => until > now }
+        if w.quiet.len() >= ROOM { return }
+    }
+    w.quiet.insert(id.clone(), now + QUIET_FOR)
+}
+
+/// The SHA-256 (lowercase hex) of every value `request` carries that could be a wake door's secret, each once and at most
+/// sixteen: a bearer token, then each query value as it arrived and, when it differs, as it decodes. Values past 512 bytes
+/// are no door's secret and are skipped.
+pub fn digests(request: reactor.http1.Request) -> Vec<str> needs { awslc.Native } {
+    let values: Vec<str> = []
+    // The bearer goes first, so a query long enough to fill the list cannot crowd it out.
+    if request.headers.text("authorization") is .Some(authorization) && authorization.starts_with("Bearer ") {
+        let bearer: str = authorization["Bearer ".len()..].trim()
+        if bearer != "" && bearer.len() <= VALUE_MOST { values.push(bearer) }
+    }
+    let whole: str = request.path()
+    if (try whole.split_once("?")).ok() is .Some(halves) {
+        for pair in halves.after.split("&") {
+            if values.len() >= DIGESTS_MOST { break }
+            let .Ok(field) = (try pair.split_once("=")) else { continue }
+            let raw: str = field.after
+            if raw == "" || raw.len() > VALUE_MOST { continue }
+            if !values.contains(raw) { values.push(raw.clone()) }
+            if decoded(raw) is .Some(value) && !values.contains(value) { values.push(value.clone()) }
+        }
+    }
+    values.truncate(DIGESTS_MOST)
+    [std.enc.hex_str(awslc.sha256(value)) for value in values]
+}
+
+/// A query value as a form reads it: `+` is a space and `%2F` its byte. `None` when that is no text.
+priv fn decoded(raw: str) -> Option<str> {
+    let bytes: [u8] = raw
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(bytes.len())
+    let i: u64 = 0
+    while i < bytes.len() {
+        let byte: u8 = bytes[i]
+        i += 1
+        if byte == '+' {
+            out.push_byte(' ')
+        } else if byte == '%' && i + 1 < bytes.len() && digit(bytes[i]) is .Some(high) && digit(bytes[i + 1]) is .Some(low) {
+            out.push_byte(high * 16 + low)
+            i += 2
+        } else {
+            out.push_byte(byte)
+        }
+    }
+    match (try std.bytes.to_str(out)) {
+        .Ok(text) => .Some(text.clone()),
+        .Err(_) => .None,
+    }
+}
+
+priv fn digit(byte: u8) -> Option<u8> {
+    match byte {
+        _ if byte >= '0' && byte <= '9' => .Some(byte - '0'),
+        _ if byte >= 'a' && byte <= 'f' => .Some(byte - 'a' + 10),
+        _ if byte >= 'A' && byte <= 'F' => .Some(byte - 'A' + 10),
+        _ => .None,
+    }
+}

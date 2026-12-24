@@ -1,0 +1,430 @@
+/// The service's work: keeping one helper running as SYSTEM in the session on the computer's screen.
+///
+/// The helper is started with the service's own token (SYSTEM) moved into the console session (the signed-in user's token
+/// would be theirs, and there is none at the sign-in screen), on `winsta0\default`, in a job that ends it with the service.
+/// It reads its configuration (the secret, the clients allowed, the user) from its stdin and ends when stdin does; its
+/// stdout carries what it asks of the service (Ctrl+Alt+Del, which only a service may send) and which desktop takes input;
+/// its stderr is its log. The console moving to another session (a user switch, a sign-out) moves the helper with it.
+namespace remoted.service.windows
+
+/// What the helper reads from its stdin, one JSON line.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+pub struct HelperConfig {
+    pub secret: str
+    pub clients: Vec<str>
+    pub user_sid: str
+    pub version: str
+    /// The sandbox keys whose grant an administrator run must carry (`Installed.admin_keys`).
+    @jsonx.Json(default: true)
+    pub admin_keys: Vec<str> = []
+    /// Their hsig/1 keys (`Installed.admin_keys_pq`).
+    @jsonx.Json(default: true)
+    pub admin_keys_pq: Vec<str> = []
+}
+
+/// One line the helper writes to the service: `{"sas":true}`, `{"desktop":"Winlogon"}`, or `{"uninstall":true}`.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum HelperSays {
+    Uninstall(bool)
+    /// Ctrl+Alt+Del is to be sent.
+    Sas(bool)
+    /// The desktop that takes input, `null` where that is not told.
+    Desktop(Option<str>)
+}
+
+/// This boot's configuration for the helper, its secret written where only the user may read it.
+priv fn prepare(home: str) -> HelperConfig needs { Machine } fails { Refused } {
+    let installed: Installed = read_installed(home)? ?? { fail Refused { why: "service.json is missing: install the service again" } }
+    let secret: str = try { random_hex(32)? } catch { why => fail Refused { why: "the secret: ${why.said()}" } }
+    let path: str = "$home\\secret"
+    let _ = (try std.sys.Fs.remove(path)).is_ok()
+    // SYSTEM, administrators, and the user to read, from the moment there is a file: one opened before its access list was
+    // set could still be read after it.
+    let code: u32 = Native.write_new(wide(path), wide("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;${installed.user_sid})"), std.bytes.of_str(secret))
+    if code != 0 { fail Refused { why: "$path: ${Failed { code }.said()}" } }
+    HelperConfig {
+        secret,
+        clients: installed.clients.clone(),
+        user_sid: installed.user_sid.clone(),
+        version: remoted.VERSION,
+        admin_keys: installed.admin_keys.clone(),
+        admin_keys_pq: installed.admin_keys_pq.clone(),
+    }
+}
+
+/// When a helper that ended is started again: after 2 s, and up to 16 s while it keeps failing.
+@derive(Copy)
+pub struct Backoff {
+    failures: u64 = 0
+    pub next: u64 = 0
+}
+
+/// A helper ended that had run so long. A failure counts less for every second it ran.
+pub fn Backoff.ended(mut b: Backoff, now: u64, ran: u64) {
+    let seconds_run: u64 = ran / 1_000_000_000
+    b.failures = (if seconds_run >= b.failures { 0 } else { b.failures - seconds_run }) + 1
+    let steps: u64 = if b.failures > 4 { 4 } else { b.failures }
+    b.next = now + seconds(if steps == 4 { 16 } else { 1 << steps })
+}
+
+/// One did not start.
+pub fn Backoff.refused(mut b: Backoff, now: u64) {
+    b.failures += 1
+    b.next = now + seconds(5)
+}
+
+/// A helper process and what the service holds of it.
+priv linear struct Helper {
+    /// Its keys on the port begin here.
+    key: u64
+    process: u64
+    job: u64
+    follower: u64
+    stdin: Pipe
+    stdout: Pipe
+    stderr: Pipe
+    said: Lines
+    logged: Lines
+    session: u32
+    pid: u32
+    started: u64
+    ended: Option<u64> = Option.None
+}
+
+priv const PROCESS: u64 = 0
+priv const STDIN: u64 = 1
+priv const STDOUT: u64 = 2
+priv const STDERR: u64 = 3
+/// How many keys a helper has.
+priv const KEYS: u64 = 4
+
+/// The key of the service manager's words, which are these.
+priv const MANAGER: u64 = 0
+priv const STOP: u32 = WORD
+priv const SESSION: u32 = WORD + 1
+
+/// How long what an ended helper last wrote is waited for.
+priv const LAST_WORDS: u64 = 1_000_000_000
+
+priv linear struct Supervisor {
+    port: Port
+    home: str
+    config: HelperConfig
+    /// One, or none.
+    helper: Vec<Helper> = []
+    next_key: u64 = KEYS
+    backoff: Backoff = Backoff {}
+    is_stopping: bool = false
+    /// The person's remoted asked, through the helper, for the service to be removed.
+    is_unwanted: bool = false
+}
+
+/// While no session is on the console it is looked for again after this long, and then twice as long each time, to 30 s. A
+/// session that comes is also told.
+priv const NO_CONSOLE_FIRST: u64 = 1_000_000_000
+
+/// Runs until the service is stopped: one helper in the console session, started again when it ends or when the console
+/// moves. It sleeps until something happens: the service manager's stop or session change, the helper's process ending, the
+/// person's remoted asking for an uninstall; a timer only to start a helper again after its backoff, or while no session is
+/// on the console.
+priv fn Supervisor.run(mut s: Supervisor) needs { Machine } {
+    let no_console: u64 = NO_CONSOLE_FIRST
+    while !s.is_stopping && !s.is_unwanted {
+        let now: u64 = std.sys.Clock.now()
+        let console: Option<u32> = console_session()
+        s.look_at_helper(console, now)
+        if s.helper.is_empty() && console is .Some(session) && now >= s.backoff.next { s.start_helper(session, now) }
+        let until: Option<u64> = if !s.helper.is_empty() {
+            if s.helper[0].ended is .Some(at) { .Some(at + LAST_WORDS) } else { .None }
+        } else if console is .None {
+            .Some(now + no_console)
+        } else {
+            .Some(s.backoff.next)
+        }
+        no_console = if console is .None { if no_console * 2 > seconds(30) { seconds(30) } else { no_console * 2 } } else { NO_CONSOLE_FIRST }
+        if s.port.wait(until) is .Some(told) { s.hear(told) }
+    }
+    s.end_helper()
+    let _ = (try std.sys.Fs.remove("${s.home}\\secret")).is_ok()
+    if s.is_unwanted { remove_self() }
+    remoted.log.info(LAUNCH, "service stopped")
+}
+
+priv const LAUNCH: str = "remoted::service::windows::launch"
+
+fn console_session() -> Option<u32> needs { Native } {
+    let session: u32 = Native.console_session()
+    if session == 0xffff_ffff { .None } else { .Some(session) }
+}
+
+/// Lets go of a helper that ended, or whose session is no longer the console's.
+priv fn Supervisor.look_at_helper(mut s: Supervisor, console: Option<u32>, now: u64) needs { Machine } {
+    if s.helper.is_empty() { return }
+    let is_quiet: bool = s.helper[0].stdout.over is .Some(_) && s.helper[0].stderr.over is .Some(_)
+    let is_over: bool = s.helper[0].ended is .Some(at) && (is_quiet || now >= at + LAST_WORDS)
+    let has_moved: bool = console is .Some(session) && session != s.helper[0].session
+    if !is_over && !has_moved { return }
+    if s.helper[0].ended is .Some(at) { s.backoff.ended(now, at - s.helper[0].started) }
+    s.end_helper()
+}
+
+priv fn Supervisor.start_helper(mut s: Supervisor, session: u32, now: u64) needs { Machine } {
+    let key: u64 = s.next_key
+    s.next_key += KEYS
+    try {
+        let helper: Helper = launch(s.port, key, session, s.config, binary_in(s.home), now)?
+        remoted.log.info(LAUNCH, "helper ${helper.pid} started in session $session")
+        write_state(s.home, .Some(HelperState { session, pid: helper.pid }))
+        s.helper.push_linear(move helper)
+    } catch {
+        Refused { why } => {
+            s.backoff.refused(now)
+            remoted.log.warn(LAUNCH, "the helper did not start in session $session: $why")
+        },
+    }
+}
+
+/// Ends the helper, if there is one: by the end of its stdin, and by force after 2 s.
+priv fn Supervisor.end_helper(mut s: Supervisor) needs { Machine } {
+    for helper in move std.mem.take(mut s.helper) {
+        let Helper { process, job, follower, stdin, stdout, stderr, pid, session, logged, .. } = move helper
+        stdin.close()
+        if Native.has_ended(process, 2000) == 0 { let _ = Native.end(process) }
+        let code: u32 = 0
+        let _ = Native.exit_code(process, mut code)
+        let last: str = logged.rest()
+        if !last.is_empty() { remoted.log.info(LAUNCH, "helper $pid: $last") }
+        remoted.log.info(LAUNCH, "helper $pid in session $session ended (${hex(code)})")
+        stdout.close()
+        stderr.close()
+        Native.unfollow(follower)
+        Native.close(process)
+        Native.close(job)
+        write_state(s.home, .None)
+    }
+}
+
+/// `0xc0000005`, as Windows' own numbers are looked for.
+fn hex(number: u32) -> str {
+    let out: str = ""
+    let is_begun: bool = false
+    for shift in [28u32, 24, 20, 16, 12, 8, 4, 0] {
+        let digit: u32 = number >> shift & 0xf
+        is_begun = is_begun || digit != 0 || shift == 0
+        if is_begun { out.push("0123456789abcdef"[digit.to_u64()..digit.to_u64() + 1]) }
+    }
+    "0x$out"
+}
+
+priv fn Supervisor.hear(mut s: Supervisor, told: Word) needs { Machine } {
+    if told.key == MANAGER {
+        if told.what == STOP { s.is_stopping = true }
+        return
+    }
+    // One of a helper that is no more.
+    if s.helper.is_empty() || told.key < s.helper[0].key || told.key >= s.helper[0].key + KEYS { return }
+    match told.key - s.helper[0].key {
+        PROCESS => { s.helper[0].ended = .Some(std.sys.Clock.now()) },
+        STDIN => s.helper[0].stdin.hear(told),
+        STDOUT => {
+            for line in s.helper[0].stdout.lines(mut s.helper[0].said, told) { s.asked(line) }
+        },
+        _ => {
+            for line in s.helper[0].stderr.lines(mut s.helper[0].logged, told) { remoted.log.info(LAUNCH, "helper ${s.helper[0].pid}: $line") }
+        },
+    }
+}
+
+/// The lines that became whole with what the port told of a pipe, whose next read is begun.
+fn Pipe.lines(mut p: Pipe, mut lines: Lines, told: Word) -> Vec<str> needs { Native, terminals.Native } {
+    p.hear(told)
+    let whole: Vec<str> = lines.take(p.inbox)
+    p.inbox.clear()
+    p.read_on()
+    whole
+}
+
+priv fn Supervisor.asked(mut s: Supervisor, line: str) needs { Machine } {
+    let said = try jsonx.decode<HelperSays>(std.bytes.of_str(line))
+    let pid: u32 = s.helper[0].pid
+    match said.ok() {
+        .Some(.Uninstall(true)) => {
+            remoted.log.info(LAUNCH, "helper $pid: the person's remoted asked for the service to be removed")
+            s.is_unwanted = true
+        },
+        .Some(.Sas(true)) => {
+            remoted.log.info(LAUNCH, "helper $pid: Ctrl+Alt+Del")
+            let code: u32 = Native.send_sas()
+            if code != 0 { remoted.log.warn(LAUNCH, "Ctrl+Alt+Del was not sent: ${Failed { code }.said()}") }
+        },
+        .Some(.Desktop(desktop)) => write_state(s.home, .Some(HelperState { session: s.helper[0].session, pid, desktop: desktop.clone() })),
+        // Something else on its stdout asks for nothing.
+        _ => {},
+    }
+}
+
+/// Starts the helper as SYSTEM in `session`.
+priv fn launch(port: Port, key: u64, session: u32, config: HelperConfig, binary: str, now: u64) -> Helper needs { Machine } fails { Refused } {
+    let token: u64 = own_token_in(session)?
+    defer Native.close(token)
+    let stdin: ToChild = child_pipe(port, key + STDIN, true)?
+    let stdout: ToChild = try { child_pipe(port, key + STDOUT, false)? } catch { why => { close_unused(move stdin); fail why } }
+    let stderr: ToChild = try { child_pipe(port, key + STDERR, false)? } catch {
+        why => {
+            close_unused(move stdin)
+            close_unused(move stdout)
+            fail why
+        },
+    }
+    let started = try start_helper(token, binary, config.user_sid, [stdin.child, stdout.child, stderr.child])
+    let made: Started = match started {
+        .Ok(made) => made,
+        .Err(why) => {
+            close_unused(move stdin)
+            close_unused(move stdout)
+            close_unused(move stderr)
+            fail why
+        },
+    }
+    // The helper holds its own ends now.
+    let ToChild { pipe: to_helper, child: read_end } = move stdin
+    let ToChild { pipe: says, child: say_end } = move stdout
+    let ToChild { pipe: logs, child: log_end } = move stderr
+    Native.close(read_end)
+    Native.close(say_end)
+    Native.close(log_end)
+    let follower: u64 = 0
+    let helper: Helper = Helper {
+        key, process: made.process, job: made.job, follower: 0, stdin: move to_helper, stdout: move says, stderr: move logs,
+        said: Lines {}, logged: Lines {}, session, pid: made.pid, started: now,
+    }
+    let code: u32 = Native.follow(port.raw, made.process, key + PROCESS, mut follower)
+    helper.follower = follower
+    helper.stdin.put(std.bytes.of_str("${jsonx.encode(config)}\n"))
+    helper.stdout.read_on()
+    helper.stderr.read_on()
+    if code == 0 { code = Native.resume(made.thread) }
+    Native.close(made.thread)
+    if code != 0 {
+        let why: str = Failed { code }.said()
+        let Helper { process, job, follower, stdin, stdout, stderr, .. } = move helper
+        let _ = Native.end(process)
+        stdin.close()
+        stdout.close()
+        stderr.close()
+        Native.unfollow(follower)
+        Native.close(process)
+        Native.close(job)
+        fail Refused { why: "letting it run: $why" }
+    }
+    helper
+}
+
+/// This process's token as one to start a program with, moved to the session (LocalSystem holds the privilege that takes).
+priv fn own_token_in(session: u32) -> u64 needs { Native, terminals.Native } fails { Refused } {
+    let own: u64 = 0
+    let code: u32 = Native.token_own(0, mut own)
+    if code != 0 { fail Refused { why: "the service's token: ${Failed { code }.said()}" } }
+    let token: u64 = 0
+    code = Native.token_primary(own, mut token)
+    Native.close(own)
+    if code != 0 { fail Refused { why: "DuplicateTokenEx: ${Failed { code }.said()}" } }
+    code = Native.token_move(token, session)
+    if code != 0 {
+        Native.close(token)
+        fail Refused { why: "moving the token to session $session: ${Failed { code }.said()}" }
+    }
+    token
+}
+
+priv fn child_pipe(port: Port, key: u64, child_reads: bool) -> ToChild needs { Native, terminals.Native, awslc.Native, std.sys.Process } fails { Refused } {
+    try { Pipe.to_child(port, key, child_reads)? } catch { why => fail Refused { why: "a pipe to it: ${why.said()}" } }
+}
+
+fn close_unused(move one: ToChild) needs { Native } {
+    let ToChild { pipe, child } = move one
+    pipe.close()
+    Native.close(child)
+}
+
+/// A process that was made and does not run yet, in its job.
+@derive(Copy)
+struct Started { process: u64, thread: u64, job: u64, pid: u32 }
+
+/// Makes the helper's process in a job that ends it when the service's handle on it closes (the service ending, however it
+/// ends). An administrator run the helper starts asks to break away from it: that is the person's own process, which
+/// outlives a helper started again in another session, as a program they started themselves would.
+priv fn start_helper(token: u64, binary: str, user_sid: str, ends: [u64; 3]) -> Started needs { Native, terminals.Native } fails { Refused } {
+    let job: u64 = 0
+    let code: u32 = Native.job(1, mut job)
+    if code != 0 { fail Refused { why: "its job object: ${Failed { code }.said()}" } }
+    let made: [u64; 3] = [0; 3]
+    // The helper's process may be asked its image path by the user (remoted checks it), and nothing more.
+    let may: str = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x1000;;;$user_sid)"
+    let given: [u64; 4] = [token, ends[0], ends[1], ends[2]]
+    code = Native.start_as(given, wide(binary), wide("\"$binary\" desktop-helper"), [], [], wide(may), 0, mut made)
+    if code != 0 {
+        Native.close(job)
+        fail Refused { why: "CreateProcessAsUser: ${Failed { code }.said()}" }
+    }
+    code = Native.job_take(job, made[0])
+    if code != 0 {
+        // One outside its job would outlive the service.
+        let _ = Native.end(made[0])
+        Native.close(made[0])
+        Native.close(made[1])
+        Native.close(job)
+        fail Refused { why: "its job object: ${Failed { code }.said()}" }
+    }
+    Started { process: made[0], thread: made[1], job, pid: made[2].to_u32() }
+}
+
+/// `service run`: hands this process to the service manager, and does the service's work.
+pub fn run_service() -> u32 needs { Machine, std.sys.Stdio } {
+    let port: Port = try { Port.open()? } catch {
+        why => {
+            std.sys.Stdio.eprintln("intentic-remoted: a completion port: ${why.said()}")
+            return 1
+        },
+    }
+    let code: u32 = Native.service_begin(port.raw, MANAGER, STOP, SESSION, wide(SERVICE))
+    if code != 0 {
+        std.sys.Stdio.eprintln("intentic-remoted: `service run` is for the service manager to start (${Failed { code }.said()})")
+        port.close()
+        return 1
+    }
+    let home: str = service_home()
+    provide { remoted.log.ToFile(remoted.log.Filter.of_environment(), "$home\\service.log") } { Native.service_over(serve(move port, home)) }
+    0
+}
+
+/// The service's exit code.
+priv fn serve(move port: Port, home: str) -> u32 needs { Machine } {
+    remoted.log.info(LAUNCH, "intentic-remoted ${remoted.VERSION} service starting")
+    let config: HelperConfig = try { prepare(home)? } catch {
+        Refused { why } => {
+            remoted.log.error("remoted::service::windows::scm", "the service could not start: $why")
+            port.close()
+            return 1
+        },
+    }
+    Native.service_runs()
+    let s: Supervisor = Supervisor { port: move port, home: home.clone(), config: move config }
+    s.run()
+    let Supervisor { port: done, helper, .. } = move s
+    for left in move helper { drop_helper(move left) }
+    done.close()
+    0
+}
+
+priv fn drop_helper(move helper: Helper) needs { Native } {
+    let Helper { process, job, follower, stdin, stdout, stderr, .. } = move helper
+    Native.unfollow(follower)
+    stdin.close()
+    stdout.close()
+    stderr.close()
+    Native.close(process)
+    Native.close(job)
+}

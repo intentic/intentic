@@ -1,0 +1,104 @@
+/// What the sandboxes of a device share or left behind: the logins volume, and volumes and networks nothing names.
+namespace ic.sandbox.remove
+
+/// The volume that holds the logins the sandboxes of this device share.
+pub fn auth_volume() -> str needs { std.sys.Env } {
+    ic.sandbox.connect.env_or("INTENTIC_AGENT_AUTH_VOLUME", "intentic-dev-agent-auth")
+}
+
+/// The volume, when it is one docker has: a path of this machine is the operator's own folder, never deleted here.
+priv fn auth_volume_here() -> Option<str> needs { ic.docker.Cli } {
+    let volume = auth_volume()
+    if volume.starts_with("/") || !ic.docker.ok(["volume", "inspect", "$volume"]) { .None } else { .Some(volume) }
+}
+
+/// The shared logins volume holds the AI logins of every dev sandbox on this device. It survives a removal on purpose
+/// and goes only on an explicit `--agent-auth` or an interactive yes, never by `--yes`, which callers rely on to keep
+/// their logins across resets.
+priv fn maybe_remove_agent_auth(args: Args) needs { ic.Device } fails { ic.Fail } {
+    let .Some(volume) = auth_volume_here() else { return }
+    if args.agent_auth {
+        remove_agent_auth(volume)
+        return
+    }
+    if args.yes || !ic.tty.Person.present() {
+        ic.ui.Screen.quiet("Kept the shared dev agent-auth volume $volume (AI logins). --agent-auth removes it.")
+        return
+    }
+    let agreed = ic.ui.confirm(
+        "Also remove the shared dev agent-auth volume $volume?",
+        "It holds the AI logins of every dev sandbox on this device, so they are all signed out.",
+        false,
+    )?
+    if agreed { remove_agent_auth(volume) }
+}
+
+priv fn remove_agent_auth(volume: str) needs { awslc.Native, ic.docker.Cli, ic.ui.Screen, std.sys.Fs } {
+    ic.ui.Screen.act("Removing the shared dev agent-auth volume $volume")
+    if !ic.docker.ok(["volume", "rm", "$volume"]) {
+        ic.ui.Screen.warn("$volume could not be removed: a container still uses it.")
+        return
+    }
+    // The key its stores were encrypted with goes with them.
+    ic.sandbox.at_rest.forget(ic.sandbox.at_rest.shared_key(volume))
+    ic.ui.Screen.done("The AI logins of every dev sandbox are removed.")
+}
+
+/// The shared logins volume deleted inside `ic uninstall`'s step: said as narration, since the step is the live line.
+/// True when it is gone, or was never there.
+pub fn delete_agent_auth_within_a_step() -> bool needs { ic.Device } {
+    let .Some(volume) = auth_volume_here() else { return true }
+    if !ic.docker.ok(["volume", "rm", "$volume"]) { return false }
+    ic.sandbox.at_rest.forget(ic.sandbox.at_rest.shared_key(volume))
+    ic.ui.Screen.note("Deleted the AI logins of every dev sandbox ($volume).")
+    true
+}
+
+/// Volumes and networks no per-slug pass would reach, because no container names them any more: grouped by the sandbox
+/// they belong to, as `ic sandbox tidy` groups them. A set this side made goes to the trash like any removed sandbox, or
+/// for `now` is deleted; a network alone holds nothing and goes; a set another side of this computer made is that side's
+/// to decide. The prefixes never overlap the platform's intentic-app-* resources.
+pub fn sweep_orphans(now: bool) needs { ic.Device } {
+    let .Some(live) = ic.sandbox.live_slugs() else { return }
+    let known = live.clone()
+    for entry in ic.sandbox.trash.list() { known.push(entry.slug.clone()) }
+    let format = "{{.Name}}\t{{.Label \"${ic.sandbox.labels.SIDE}\"}}"
+    let .Some(volumes) = ic.docker.try_capture(["volume", "ls", "--format", format]) else { return }
+    let .Some(networks) = ic.docker.try_capture(["network", "ls", "--format", "{{.Name}}"]) else { return }
+    let rows: Vec<(str, str)> = []
+    for line in volumes.lines() {
+        if line.trim().len() == 0 { continue }
+        if (try line.split_once("\t")) is .Ok(halves) {
+            rows.push((halves.before.trim().clone(), halves.after.trim().clone()))
+        } else {
+            rows.push((line.trim().clone(), ""))
+        }
+    }
+    let nets: Vec<str> = [line.trim().clone() for line in networks.lines() if line.trim().len() > 0]
+    let here = ic.sandbox.side.here()
+    for orphan in ic.sandbox.tidy.orphans(rows, nets, { slug => known.contains(slug) }) {
+        let recorded = ic.files.exists(ic.record.record_path(orphan.slug))
+        let gone = match ic.sandbox.tidy.orphan_fate(orphan, recorded, here) {
+            .OtherSide { .. } => false,
+            .NetworkOnly => true,
+            .Trash | .Recorded => cleared(orphan, now),
+        }
+        if gone && orphan.network is .Some(network) { ic.docker.quiet(["network", "rm", "$network"]) }
+    }
+}
+
+/// An orphan set put in the trash, or for `now` deleted. False when it was left as it is.
+priv fn cleared(orphan: ic.sandbox.tidy.Orphan, now: bool) -> bool needs { ic.Device } {
+    let .Ok(taken) = try ic.sandbox.lock.hold(orphan.slug, .Skip) else { return false }
+    let .Some(held) = move taken else { return false }
+    defer held.release()
+    // Looked at once more: a setup that made its volumes a moment ago has a container by now. Only docker's own "no such
+    // container" lets the volumes go; an engine that did not answer leaves them for the next sweep.
+    if !ic.docker.container_absent(ic.sandbox.container_of(orphan.slug)) { return false }
+    if now {
+        for volume in orphan.volumes { ic.docker.quiet(["volume", "rm", "$volume"]) }
+    } else if ic.sandbox.trash.adopt_orphan(orphan.slug) {
+        ic.ui.Screen.note("${orphan.slug}'s leftover volumes are kept for ${ic.sandbox.trash.GRACE_DAYS} days, like a removed sandbox.")
+    }
+    true
+}

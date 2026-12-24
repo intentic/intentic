@@ -11,7 +11,7 @@ pub fn updates_service() needs { Kernel } {
         let f = fork_into(-1, 0) catch { std.os.Errno { .. } => return () }
         if f.pid == 0 {
             as_owner() catch { std.os.Errno { .. } => exit(1) }
-            exec("/usr/bin/ic", ["ic", "os", "update", "--scheduled"], owner_environment()) catch { std.os.Errno { .. } => {} }
+            let _ = try exec("/usr/bin/ic", ["ic", "os", "update", "--scheduled"], owner_environment())
             exit(127)
         }
         let code = exit_code(wait_for(f.pid))

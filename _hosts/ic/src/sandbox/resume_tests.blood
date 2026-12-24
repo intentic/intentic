@@ -1,0 +1,21 @@
+namespace ic.sandbox.resume
+
+test "the ask is the daemons own shape and declining withdraws it" {
+    assert ic.sandbox.inside.stamp(jsonx.encode(body(true)), 1_791_240_330_000) == "{\"askedAt\":1791240330000}"
+    assert jsonx.encode(body(false)) == "{}"
+}
+
+test "a declined restart withdraws the ask and says that it left none" {
+    for (resume, left, said) in [
+        (ic.sandbox.Resume.Ask, true, "{\"askedAt\":\"__IC_NOW__\"}"),
+        (ic.sandbox.Resume.Decline, false, "{}"),
+    ] {
+        provide { ic.fake.Quiet, ic.fake.Docker, ic.sandbox.Asked.For(ic.sandbox.Manner { resume }) } {
+            bounded.Script.on("docker inspect", bounded.said("true"))
+            bounded.Script.on("docker exec", bounded.said("1000"))
+            assert ask("box") == left
+            let ran = bounded.Script.ran()
+            assert ran[ran.len() - 1].cmd.args.contains(said)
+        }
+    }
+}

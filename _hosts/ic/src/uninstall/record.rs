@@ -384,15 +384,23 @@ fn file_places() -> Vec<PathBuf> {
     dirs.into_iter().map(|dir| dir.join(FILE_NAME)).collect()
 }
 
-/// The entry appended to `path`, a blank line after it. True when it is there.
+/// The entry appended to `path`, a blank line after it. True when it is there. Everybody on the machine may put
+/// something under this name in a shared temp folder, and this may be root: a link is not followed, a pipe is not waited
+/// on, and only a plain file is written to.
 fn append(path: &Path, text: &str) -> bool {
     use std::io::Write;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .and_then(|mut file| file.write_all(format!("{text}\n\n").as_bytes()))
-        .is_ok()
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let Ok(mut file) = options.open(path) else {
+        return false;
+    };
+    file.metadata().is_ok_and(|found| found.is_file())
+        && file.write_all(format!("{text}\n\n").as_bytes()).is_ok()
 }
 
 /// The entry as one line, for a log that keeps one line per message. Pure.
@@ -898,6 +906,26 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "first\nline\n\nsecond\n\n"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_is_not_written_through_what_somebody_else_put_in_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = dir.path().join("kept");
+        std::fs::write(&kept, "theirs").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&kept, &link).unwrap();
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let pipe = dir.path().join("pipe");
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: the name is NUL-terminated and outlives the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        for planted in [link, folder, pipe] {
+            assert!(!append(&planted, "x"), "{}", planted.display());
+        }
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "theirs");
     }
 
     #[test]

@@ -1,0 +1,60 @@
+namespace ic.sandbox.fix.away
+
+priv fn standby(host: str) -> Option<std.json.Value> {
+    ic.json.parse(
+        "{\"v\":1,\"since\":1,\"activeHost\":{\"host\":\"$host\",\"manager\":\"compose\",\"since\":\"x\"},\"activeEpoch\":2}",
+    )
+}
+
+test "a copy on standby is left whoever runs the fix" {
+    let seen = Seen { standby: standby("z440"), running: true }
+    let expected = Away.Standby { host: .Some("z440"), running: true }
+    assert away(seen, true) == .Some(expected.clone())
+    assert away(seen, false) == .Some(expected)
+}
+
+// `ic sandbox claim` wrote a takeover the daemon has not sent yet: the copy is the one asked to run, not a standby.
+test "a waiting takeover overrides standby" {
+    assert away(Seen { standby: standby("z440"), takeover_pending: true }, true) == .None
+}
+
+test "a stopped compose sandbox is never started unattended" {
+    let seen = Seen { compose_owned: true, working_dir: .Some("/etc/komodo/stacks/translations") }
+    assert away(seen, true) == .Some(.Compose { working_dir: .Some("/etc/komodo/stacks/translations") })
+    // A person asked for it to run; a running one is checked as any other.
+    assert away(seen, false) == .None
+    assert away(Seen { compose_owned: true, running: true }, true) == .None
+    assert away(Seen {}, true) == .None
+}
+
+test "the report is settled and names where it runs" {
+    let line = report(.Compose { working_dir: .Some("/srv/stack") }, "sandbox-850b3ad46a90")
+    assert line
+        == ic.fake.json(
+            "{\"stage\":\"done\",\"outcome\":\"elsewhere\",\"doing\":\"managed by Docker Compose (its file is in /srv/stack): it is started with `docker compose up -d` there, never by the machine agent.\",\"checks\":[],\"compose\":{\"workingDir\":\"/srv/stack\"}}",
+        )
+    let line = report(.Standby { host: .None, running: false }, "sandbox-850b3ad46a90")
+    assert line
+        == ic.fake.json(
+            "{\"stage\":\"done\",\"outcome\":\"elsewhere\",\"doing\":\"on standby: another machine runs this sandbox, so this copy stays stopped. To run it here instead: ic sandbox claim sandbox-850b3ad46a90\",\"checks\":[],\"standby\":{\"activeHost\":null}}",
+        )
+}
+
+// What the container says, asked as `ic` asks it.
+test "what decides it is read off the container" {
+    let box = "intentic-sandbox-850b3ad46a90"
+    provide { ic.fake.Device } {
+        bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: $box"))
+        assert look("sandbox-850b3ad46a90") is .None
+    }
+    provide { ic.fake.Device } {
+        bounded.Script.on("docker container inspect", bounded.said("/$box"))
+        bounded.Script.on("docker cp", bounded.refused(1, "Error: Could not find the file /history/.ic/standby.json"))
+        bounded.Script.on(
+            "docker inspect",
+            bounded.said("{\"com.docker.compose.project\":\"x\",\"com.docker.compose.project.working_dir\":\"/srv/x\"}"),
+        )
+        assert look("sandbox-850b3ad46a90").get()? == Seen { compose_owned: true, working_dir: .Some("/srv/x") }
+        assert away(look("sandbox-850b3ad46a90").get()?, true) == .Some(.Compose { working_dir: .Some("/srv/x") })
+    }
+}

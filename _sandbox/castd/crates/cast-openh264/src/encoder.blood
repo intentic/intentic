@@ -1,0 +1,317 @@
+/// Cisco's openh264 (BSD-2-Clause) as an encoder of the pipeline: the software encoder a build without x264 falls back to,
+/// so a Windows binary carries no GPL. Constrained Baseline, which every browser decodes; screen-content mode; one
+/// reference frame, no B-frames, no lookahead, so a picture's access unit comes back from the call that encoded it.
+///
+/// Rate control is openh264's bitrate mode aiming at the controller's cap, with frame skipping off (castd's contract: a
+/// picture always comes back). Scene-change IDRs are asked off too, but screen-content mode turns the detection back on
+/// (openh264 says so and does it), and with no long-term references a scene change, a window switch, is an IDR. A rate
+/// change is `ENCODER_OPTION_BITRATE`, which openh264 applies without resetting the encoder, so the stream carries on as
+/// P-frames. openh264 ignores a new QP range after it opens (`WelsEncoderParamAdjust` copies no `iMinQp`), so `crf` sets
+/// nothing for motion.
+///
+/// Paint-over goes around the rate control (`Rate.Still`). Rate control moves a frame's QP at most 2 or 3 steps from the
+/// last frame's (`LAST_FRAME_QP_RANGE_*` in openh264's rc.h), and screen-content mode skips a still macroblock unless its QP
+/// falls far enough (still.blood), so the three passes after a keyframe at QP 36 sharpened it a few dB and stopped (measured
+/// 2026-12-05, 1600x900 desktops at 3 Mbit/s: 38.2 to 40.9 dB luma on a page of text, 45.4 to 47.6 on a dark wallpaper). A
+/// still pass is encoded with rate control off (`ENCODER_OPTION_RC_MODE`, no IDR) at the QP that fits its budget,
+/// [[still_qp]]: one pass took the same pictures to 47.9 and 52.4 dB at QP 20.
+namespace cast.openh264
+
+/// openh264's encoders, for `cast.encoder.Kind.Openh264`.
+pub layer Encoder: cast.encoder.Encoders needs { cast.encoder.Encoders, Native, std.Log } {
+    let coders: std.sync.Mutex<Vec<Option<Coder>>> = std.sync.Mutex.new<Vec<Option<Coder>>>([])
+    defer close_all(move coders)
+
+    fn open(kind: cast.encoder.Kind, config: cast.encoder.Config) -> cast.encoder.Opened
+        fails { cast.encoder.EncoderError } {
+        if kind != .Openh264 { return cast.encoder.Encoders.open(kind, config)? }
+        let headers: Vec<u8> = []
+        let held: Option<Coder> = .Some(open(config, mut headers)?)
+        let slot: u64 = coders.with({ mut all =>
+            let free: u64 = all.find_index({ one => one is .None }) ?? all.len()
+            if free == all.len() { all.push(.None) }
+            all[free] = held.take()
+            free
+        })
+        cast.encoder.Opened { id: kind.id(slot), formats: [.I420], threaded: false, headers }
+    }
+
+    fn rate(id: u64, rate: cast.encoder.Rate) {
+        if !cast.encoder.Kind.Openh264.owns(id) { return cast.encoder.Encoders.rate(id, rate) }
+        let held: Option<Coder> = take(coders, cast.encoder.slot_of(id))
+        let .Some(c) = held.take() else { return }
+        set_rate(mut c, rate)
+        put(coders, cast.encoder.slot_of(id), move c)
+    }
+
+    fn encode(id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        if !cast.encoder.Kind.Openh264.owns(id) {
+            return cast.encoder.Encoders.encode(id, frame, picture, still, mut out)?
+        }
+        let held: Option<Coder> = take(coders, cast.encoder.slot_of(id))
+        let .Some(c) = held.take() else { fail .Refused { why: "no such encoder" } }
+        let done: Result<cast.encoder.Encoded, cast.encoder.EncoderError> = try c.encode(frame, picture, still, mut out)
+        put(coders, cast.encoder.slot_of(id), move c)
+        match move done {
+            .Ok(encoded) => encoded,
+            .Err(e) => fail e,
+        }
+    }
+
+    fn sharper(id: u64) -> bool {
+        if !cast.encoder.Kind.Openh264.owns(id) { return cast.encoder.Encoders.sharper(id) }
+        coders.with({ mut all =>
+            let slot: u64 = cast.encoder.slot_of(id)
+            if slot < all.len() && all[slot] is .Some(c) { c.sharper } else { false }
+        })
+    }
+
+    fn close(id: u64) {
+        if !cast.encoder.Kind.Openh264.owns(id) { return cast.encoder.Encoders.close(id) }
+        if take(coders, cast.encoder.slot_of(id)) is .Some(c) { Native.destroy(c.native) }
+    }
+}
+
+/// Takes an encoder out of the table, so that others are used meanwhile. None for one that is out already, or closed.
+priv fn take(coders: view std.sync.Mutex<Vec<Option<Coder>>>, slot: u64) -> Option<Coder> {
+    let held: Option<Coder> = .None
+    coders.with({ mut all => if slot < all.len() { held = all[slot].take() } })
+    held
+}
+
+priv fn put(coders: view std.sync.Mutex<Vec<Option<Coder>>>, slot: u64, move c: Coder) {
+    let held: Option<Coder> = .Some(move c)
+    coders.with({ mut all => all[slot] = held.take() })
+}
+
+priv fn close_all(move coders: std.sync.Mutex<Vec<Option<Coder>>>) needs { Native } {
+    for held in std.sync.Mutex.into_inner(move coders) {
+        if held is .Some(c) { Native.destroy(c.native) }
+    }
+}
+
+priv struct Coder {
+    native: std.ffi.MutPtr<u8>
+    width: u32
+    height: u32
+    bitrate: u32
+    /// The still run under way; None while openh264's own rate control encodes at the cap.
+    run: Option<Run>
+    /// The QP rate control is off at, None while it is on.
+    fixed_qp: Option<i32>
+    reference: Reference
+    /// Whether another still run would sharpen what the last pass left (`Encoders.sharper`).
+    sharper: bool
+    /// What a still run that found its budget short of any refining QP left unspent, for the next run to add to its own (at
+    /// most as much again): a slow link's budget alone may never reach one ([[CARRY_RUNS]]).
+    carry_bits: f64
+}
+
+/// A run of still pictures, each with rate control off at the QP [[still_qp]] picks for what is left of the budget.
+@derive(Copy, Eq, Show)
+priv struct Run {
+    /// The least QP a pass goes to.
+    floor: i32
+    left_bits: f64
+    /// The budget the run was given.
+    bits: f64
+    /// Whether a picture of the run refined.
+    refined: bool
+}
+
+priv fn check(status: i32, what: str) fails { cast.encoder.EncoderError } {
+    if status != 0 { fail .Refused { why: "openh264 $what failed ($status)" } }
+}
+
+/// The most openh264 takes, kbit/s: what H.264's highest level it knows (5.2) allows. Past it, it refuses to open and to
+/// change rate, and a keyframe on a local link asks for several times the link's cap.
+priv const MOST_KBPS: u32 = 288_000
+
+/// A cap in openh264's bits per second.
+priv fn bits_of(kbps: u32) -> u32 { std.num.clamp(kbps, 100, MOST_KBPS) * 1000 }
+
+priv fn open(config: cast.encoder.Config, mut headers: Vec<u8>) -> Coder needs { Native }
+    fails { cast.encoder.EncoderError } {
+    let status: i32 = 0
+    let made: Option<std.ffi.MutPtr<u8>> = Native.create(mut status)
+    check(status, "WelsCreateSVCEncoder")?
+    let .Some(native) = made else { fail .Refused { why: "openh264 made no encoder" } }
+    errdefer Native.destroy(native)
+    let bitrate: u32 = bits_of(config.max_kbps)
+    // Errors only: openh264's warnings (no frame skipping, no scene-change IDRs) are what castd asks for.
+    check(Native.quiet(native), "SetOption(TRACE_LEVEL)")?
+    check(Native.defaults(native), "GetDefaultParams")?
+    check(Native.initialize(native, RawConfig {
+        width: config.width,
+        height: config.height,
+        fps: std.num.max(config.fps, 1),
+        threads: std.num.clamp(config.threads, 1, 8),
+        bitrate,
+        least_qp: MIN_QP.to_u32(),
+        most_qp: MAX_QP.to_u32(),
+        reserved: 0,
+    }), "InitializeExt")?
+    check(Native.takes_i420(native), "SetOption(DATAFORMAT)")?
+    let len: u64 = 0
+    check(Native.parameter_sets(native, mut len), "EncodeParameterSets")?
+    headers = Vec.filled(len, 0u8)
+    let _ = Native.take(native, mut headers)
+    Coder {
+        native,
+        width: config.width,
+        height: config.height,
+        bitrate,
+        run: .None,
+        fixed_qp: .None,
+        reference: FIRST_REFERENCE,
+        sharper: false,
+        carry_bits: 0.0,
+    }
+}
+
+priv fn set_rate(mut c: Coder, rate: cast.encoder.Rate) needs { Native, std.Log } {
+    let max_kbps: u32 = match rate {
+        .Steady { max_kbps, .. } => max_kbps,
+        // No VBV to widen: openh264's bitrate mode already lets one frame overshoot and pays it back after.
+        .Full { max_kbps, .. } => max_kbps,
+        // openh264 has no VBV, and its IDR's size is not its target's: it clamps an IDR's QP to a range it picks from bits
+        // per pixel (QP 24 to 36 at 2.6 Mbit/s for 720p at 60 Hz), and dense text at QP 36 is some 130 kB. A bitrate whose
+        // second is the most a keyframe may be gives the lowest bits per pixel, the range topping out at QP 40, and the
+        // smallest IDR openh264 makes; the next picture's rate brings the bitrate back.
+        .Key { max_kbps, most_kbit, .. } => std.num.min(max_kbps, most_kbit),
+        // The cap goes to rate control as well, so the motion after the still pictures starts from it.
+        .Still { max_kbps, .. } => max_kbps,
+    }
+    c.run = .None
+    if (try set_bitrate(mut c, bits_of(max_kbps))).err() is .Some(e) { std.Log.warn(e.why()) }
+    // The run's budget is the pipeline's: the VBV buffers x264's passes get at the same cap. openh264 spends most of it on
+    // the first pass, since a block it refined is skipped by the next pass unless that pass is 6 QP lower again.
+    if rate is .Still { crf, budget_kbit, .. } {
+        let bits: f64 = std.num.max(budget_kbit, 1).to_f64() * 1000.0
+        let carry: f64 = c.carry_bits.min(bits * (CARRY_RUNS - 1.0))
+        c.carry_bits = 0.0
+        let floor: i32 = std.num.clamp(crf.round().to_i32(), MIN_QP, MAX_QP)
+        c.run = .Some(Run { floor, left_bits: bits + carry, bits, refined: false })
+    }
+}
+
+priv fn set_bitrate(mut c: Coder, bps: u32) needs { Native } fails { cast.encoder.EncoderError } {
+    if bps == c.bitrate { return }
+    let bits: i32 = bps.to_i32()
+    let what: str = "SetOption(BITRATE)"
+    // The layer's own maximum is what the target is checked against (the all-layers maximum is not), and the target may
+    // never pass it: raise the maximum first, lower it last.
+    if bps < c.bitrate { check(Native.target(c.native, bits), what)? }
+    check(Native.most(c.native, 0, bits), what)?
+    check(Native.most(c.native, 1, bits), what)?
+    if bps > c.bitrate { check(Native.target(c.native, bits), what)? }
+    c.bitrate = bps
+}
+
+/// Rate control off with every picture at `qp`, or back on (None). Neither starts an IDR: the QP is the layer's
+/// `iDLayerQp`, which `WelsEncoderParamAdjust` takes without a reset, and the mode only swaps the rate control's functions.
+priv fn Coder.set_fixed_qp(mut c: Coder, qp: Option<i32>) needs { Native } fails { cast.encoder.EncoderError } {
+    if qp == c.fixed_qp { return }
+    if qp is .Some(fixed) {
+        check(Native.read_settings(c.native), "GetOption(SVC_ENCODE_PARAM_EXT)")?
+        check(Native.write_qp(c.native, fixed), "SetOption(SVC_ENCODE_PARAM_EXT)")?
+    }
+    if qp is .None || c.fixed_qp is .None {
+        check(Native.rate_control(c.native, if qp is .None { 1 } else { 0 }), "SetOption(RC_MODE)")?
+    }
+    c.fixed_qp = qp
+}
+
+priv fn Coder.encode(mut c: Coder, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8],
+    mut out: std.bytes.Bytes) -> cast.encoder.Encoded needs { Native } fails { cast.encoder.EncoderError } {
+    match frame {
+        .I420(p) => c.encode_planes(p, picture, still, mut out)?,
+        .Bgra(_) => fail .Refused { why: "this encoder takes I420, not BGRA" },
+        .Native(_) => fail .Refused { why: "this encoder takes I420, not a native frame" },
+    }
+}
+
+priv fn Coder.encode_planes(mut c: Coder, p: cast.frame.I420, picture: cast.encoder.Picture, still: [u8],
+    mut out: std.bytes.Bytes) -> cast.encoder.Encoded needs { Native } fails { cast.encoder.EncoderError } {
+    // openh264 analyses every block itself; the map only says how many this picture codes.
+    let mbs: u64 = std.num.max(((c.width.to_u64() + 15) / 16) * ((c.height.to_u64() + 15) / 16), 1)
+    let coded: u64 = if still.is_empty() { mbs } else { zeros(still) }
+    // A keyframe is rate control's, in a still run too.
+    let run: Option<Run> = if picture.idr { .None } else { c.run }
+    let refining: Option<i32> = match run {
+        .Some(r) => still_qp(c.reference, coded, r.left_bits, r.floor),
+        .None => .None,
+    }
+    // A pass that would refine nothing goes at the reference's QP, whose blocks it skips.
+    let fixed: Option<i32> = if run is .None { .None } else { .Some(refining ?? c.reference.qp.round().to_i32()) }
+    c.set_fixed_qp(fixed)?
+    if picture.idr { check(Native.force_idr(c.native), "ForceIntraFrame")? }
+
+    let encoded: RawEncoded = RawEncoded { len: 0, keyframe: 0, reserved: 0 }
+    let status: i32 = Native.encode(c.native, p.data, planes(p, picture.y.to_u64()), std.num.max(picture.ts_ms, 0), mut encoded)
+    if status == BAD_ARGUMENT { fail .Refused { why: "openh264: the picture is smaller than the encoder" } }
+    check(status, "EncodeFrame")?
+    let start: u64 = out.len()
+    out.resize(start + encoded.len, 0)
+    let _ = Native.take(c.native, mut out.slice_mut(start, start + encoded.len))
+    let keyframe: bool = encoded.keyframe != 0
+    c.learn(run, refining, fixed, (encoded.len * 8).to_f64(), if keyframe { mbs } else { coded }, keyframe)?
+    // openh264's rate control is its own: `cast.quality.MotionQuality` (a model of x264's) stays out of it.
+    cast.encoder.Encoded { keyframe, qp: .None, crf_avg: 0.0 }
+}
+
+/// Takes what a picture spent: `bits` over `coded` macroblocks, encoded in `run` at `refining` (None when nothing would
+/// refine) or by rate control. The next still pass sizes itself on this picture: a keyframe, motion that coded enough
+/// blocks to say what they cost, or a still pass that refined (one that skipped everything says nothing).
+priv fn Coder.learn(mut c: Coder, run: Option<Run>, refining: Option<i32>, fixed: Option<i32>, bits: f64, coded: u64,
+    keyframe: bool) needs { Native } fails { cast.encoder.EncoderError } {
+    let refined: bool = refining is .Some(_) && bits >= REFINED_MIN_BITS_PER_MB * std.num.max(coded, 1).to_f64()
+    if (if run is .None { keyframe || coded >= REFERENCE_MIN_MBS } else { refined }) {
+        // The picture moved on from what the carry was saved for.
+        if run is .None { c.carry_bits = 0.0 }
+        let qp: f64 = match fixed {
+            .Some(q) => q.to_f64(),
+            .None => c.average_qp()?,
+        }
+        c.reference = Reference { qp, bits_per_mb: bits_per_mb(bits, coded) }
+    }
+    let .Some(r) = run else { return }
+    r.left_bits -= bits
+    r.refined = r.refined || refined
+    c.run = .Some(r)
+    // More to do while a pass could still code the picture again, and either the run refined, or found its budget short and
+    // what it leaves unspent makes the next one's long enough. A run whose passes coded at a refining QP and refined
+    // nothing had its blocks all skipped, which the next one's would be too.
+    let room: bool = refining_qp(c.reference, r.floor) is .Some(_)
+    let short: bool = room && refining is .None && !r.refined
+    c.carry_bits = if short { r.left_bits.max(0.0) } else { 0.0 }
+    let next: f64 = r.bits + c.carry_bits.min(r.bits * (CARRY_RUNS - 1.0))
+    c.sharper = room && (r.refined || (short && still_qp(c.reference, coded, next, r.floor) is .Some(_)))
+}
+
+/// The average QP of the picture encoded last, as rate control set it.
+priv fn Coder.average_qp(c: Coder) -> f64 needs { Native } fails { cast.encoder.EncoderError } {
+    let qp: u32 = 0
+    check(Native.average_qp(c.native, mut qp), "GetOption(GET_STATISTICS)")?
+    qp.to_f64()
+}
+
+priv fn zeros(map: [u8]) -> u64 {
+    let n: u64 = 0
+    for one in map { if one == 0 { n += 1 } }
+    n
+}
+
+/// Where the picture's planes lie from its row `y` on, an even one.
+priv fn planes(p: cast.frame.I420, y: u64) -> RawPlanes {
+    let stride: u64 = p.stride()
+    let from: u64 = y * stride
+    RawPlanes {
+        y: from,
+        u: from + p.width.to_u64(),
+        v: from + stride + p.width.to_u64(),
+        luma_stride: stride,
+        chroma_stride: stride * 2,
+    }
+}

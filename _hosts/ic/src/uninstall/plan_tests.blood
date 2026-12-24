@@ -1,0 +1,193 @@
+namespace ic.uninstall.plan
+
+priv fn device() -> Facts {
+    Facts {
+        windows: true,
+        sandboxes: 3,
+        data_bytes: .Some(22_000_000_000),
+        passwords: true,
+        docker: true,
+        engine: true,
+        engine_bytes: .Some(18_000_000_000),
+        agent: true,
+        folders: 2,
+        app: true,
+        cache_bytes: 1_400_000_000,
+        stays: ["Docker Desktop", "WSL"],
+    }
+}
+
+/// Somebody at a terminal who gave no flag.
+priv fn asked() -> Asked { Asked { interactive: true } }
+
+/// Why nothing is touched; empty when it is.
+priv fn stopped(facts: Facts, asked: Asked) -> str {
+    if decide(facts, asked) is .Stop { said } { said.clone() } else { "" }
+}
+
+priv fn ids(facts: Facts, choice: Choice, without_app: bool) -> Vec<str> {
+    [p.step.id() for p in steps(facts, choice, without_app)]
+}
+
+test "a person with data is asked which outcome" { assert decide(device(), asked()) == .Pick }
+
+test "yes alone never deletes data" {
+    assert decide(device(), Asked { yes: true, ..asked() }) == .Go { choice: .KeepSandboxes }
+    assert decide(device(), Asked { yes: true }) == .Go { choice: .KeepSandboxes }
+}
+
+test "deleting sandboxes needs the count" {
+    let flags = Asked { delete_data: true, yes: true }
+    assert stopped(device(), flags).contains("--confirm 3")
+    assert stopped(device(), Asked { confirm: .Some("2"), ..flags.clone() }).contains("--confirm names 2")
+    assert decide(device(), Asked { confirm: .Some("3"), ..flags.clone() }) == .Go { choice: .Everything }
+}
+
+test "a terminal asked to delete types the count" {
+    assert decide(device(), Asked { delete_data: true, ..asked() }) == .Typed
+}
+
+test "passwords alone are deleted by naming the deletion" {
+    let only_passwords = Facts { sandboxes: 0, data_bytes: .None, ..device() }
+    assert decide(only_passwords, Asked { delete_data: true, yes: true }) == .Go { choice: .Everything }
+}
+
+test "nothing of the person s own is a plain yes or no" {
+    let empty = Facts { sandboxes: 0, data_bytes: .None, passwords: false, ..device() }
+    assert decide(empty, asked()) == .Confirm { choice: .Everything }
+    assert decide(empty, Asked { yes: true }) == .Go { choice: .Everything }
+}
+
+test "nobody at the terminal stops and names both flags" {
+    let said = stopped(device(), Asked {})
+    assert said.contains("--yes keeps them") && said.contains("--delete-data --confirm 3")
+}
+
+test "a nested run does what its parent asked" {
+    assert decide(device(), Asked { delete_data: true, nested: true }) == .Go { choice: .Everything }
+}
+
+/// Every combination of flags, and what has to be true of the answer whatever they are.
+test "data goes only when its deletion was named" {
+    for bits in 0u64..64 {
+        let asked = Asked {
+            keep_sandboxes: bits & 1 != 0,
+            delete_data: bits & 2 != 0,
+            yes: bits & 4 != 0,
+            interactive: bits & 8 != 0,
+            nested: bits & 16 != 0,
+            confirm: if bits & 32 != 0 { .Some("3") } else { .None },
+        }
+        let answer = decide(device(), asked)
+        if (answer == .Go { choice: .Everything }) {
+            assert asked.delete_data && !asked.keep_sandboxes && (asked.nested || asked.confirm == .Some("3"))
+        }
+        assert answer != .Confirm { choice: .Everything }
+        // Nobody is asked where nobody is.
+        if !asked.interactive { assert answer is .Go { .. } | .Stop { .. } }
+    }
+}
+
+test "everything runs in dependency order" {
+    assert ids(device(), .Everything, false) == ["stop", "sandboxes", "agent", "engine", "files", "app", "ic"]
+}
+
+test "an engine that runs other containers stays" {
+    let shared = Facts { engine_holds_others: true, ..device() }
+    assert !ids(shared, .Everything, false).contains("engine")
+    assert confirm_question(shared, .Everything).1.contains("The intentic engine stays")
+}
+
+// It may hold what nobody could list, and it goes with it.
+test "an engine that does not answer is said to take whatever it holds" {
+    let silent = Facts { engine_silent: true, ..device() }
+    assert ids(silent, .Everything, false).contains("engine")
+    assert confirm_question(silent, .Everything).1.contains("does not answer, so what is in it could not be read")
+}
+
+test "keeping sandboxes touches only the app sync and caches, and the engine learns to do without the app" {
+    assert ids(device(), .KeepSandboxes, false) == ["stop", "sync", "engine", "files", "app"]
+    assert ids(device(), .KeepSandboxes, true) == ["sync", "engine", "files"]
+    // Nothing on it to keep running, and a PC whose sandboxes are in another Docker.
+    assert ids(Facts { sandboxes: 0, ..device() }, .KeepSandboxes, true) == ["sync", "files"]
+    assert ids(Facts { engine: false, ..device() }, .KeepSandboxes, true) == ["sync", "files"]
+    // It would not say what is in it, or somebody else's containers are.
+    for facts in [
+        Facts { sandboxes: 0, engine_silent: true, ..device() },
+        Facts { sandboxes: 0, engine_holds_others: true, ..device() },
+    ] {
+        assert ids(facts, .KeepSandboxes, true) == ["sync", "engine", "files"]
+    }
+}
+
+test "wsl distros are their own step on windows" {
+    let labels = [p.label.clone() for p in steps(Facts { distros: ["Ubuntu"], ..device() }, .Everything, false)]
+    assert labels.contains("Remove Intentic from WSL (Ubuntu)")
+}
+
+test "labels spell out what goes" {
+    let all = steps(device(), .Everything, false)
+    assert all[1].label == "Delete 3 sandboxes"
+    assert all[2].label == "Remove the machine agent, folder sync and your saved passwords"
+}
+
+test "sizes read like a disk tool" {
+    for (bytes, said) in [
+        (512u64, "512 bytes"),
+        (4_100_000_000, "4.1 GB"),
+        (820_000_000, "820 MB"),
+        (22_000_000_000, "22 GB"),
+        (999_600_000, "1.0 GB"),
+    ] { assert size(bytes) == said }
+}
+
+test "the pick offers everything first and enter deletes nothing by itself" {
+    let (question, rows) = pick_question(device())
+    assert question == "What should happen to your 3 sandboxes (22 GB) and your saved passwords?"
+    assert rows[0].0 == "Remove everything" && rows[1].0 == "Keep my sandboxes"
+    // The number of sandboxes is typed after this row; nothing is after the one for passwords alone.
+    assert pick_default(device()) == 0
+    let only_passwords = Facts { sandboxes: 0, ..device() }
+    assert pick_question(only_passwords).1[pick_default(only_passwords)].0 == "Keep my passwords"
+}
+
+test "the ini carries the count and one line values" {
+    let text = ini(device(), "sandbox-a (4.1 GB), sandbox-b\nrunner-c")
+    assert text.starts_with("[inventory]\r\n")
+    for line in [
+        "deleteCount=3",
+        "sandboxList=sandbox-a (4.1 GB), sandbox-b runner-c",
+        "passwords=1",
+        "engineSize=18 GB",
+        "stays=Docker Desktop, WSL and the files in your synced folders stay.",
+    ] { assert text.contains("$line\r\n") }
+}
+
+test "one thing that stays is one" {
+    let wsl_alone = Facts { folders: 0, stays: ["WSL"], ..device() }
+    assert staying(wsl_alone) == "WSL stays"
+    assert ini(wsl_alone, "").contains("stays=WSL stays.\r\n")
+    assert staying(Facts { stays: [], ..device() }) == "The files in your synced folders stay"
+    assert staying(Facts { folders: 0, stays: [], ..device() }) == ""
+}
+
+test "the ini is written as windows reads unicode" {
+    assert utf16_with_bom("é") == [0xff, 0xfe, 0xe9, 0x00]
+    assert utf16_with_bom("a\r\n") == [0xff, 0xfe, 'a', 0, '\r', 0, '\n', 0]
+}
+
+test "the consequence names what is deleted and what stays" {
+    let (question, consequence) = confirm_question(device(), .Everything)
+    assert question == "Uninstall Intentic from this device?"
+    assert consequence.contains("Your 3 sandboxes (22 GB) and your saved passwords are deleted for good.")
+    assert consequence.ends_with("Docker Desktop, WSL and the files in your synced folders stay.")
+}
+
+test "verdicts" {
+    assert verdict(device(), .Everything, 0) == "Intentic is uninstalled. Nothing of it is left on this device."
+    assert verdict(device(), .KeepSandboxes, 0)
+        == "The Intentic app is uninstalled. Your 3 sandboxes keep running on this device."
+    // Something that is listed below is not uninstalled, and may be what keeps them running.
+    assert verdict(device(), .KeepSandboxes, 1)
+        == "The Intentic app is uninstalled, except for what is listed below. Your 3 sandboxes stay on this device."
+}

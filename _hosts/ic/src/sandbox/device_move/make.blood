@@ -1,0 +1,175 @@
+/// The sandbox made on the target, as this computer's own: its keys and its record beside those of every other sandbox
+/// here, and its container by the flow that every recreate goes through, or by Docker Compose.
+namespace ic.sandbox.device_move
+
+/// Who keeps the sandbox on this computer.
+@derive(Copy, Eq, Show)
+enum Manager { Ic, Compose }
+
+fn Manager.named(word: str) -> Option<Manager> {
+    match word {
+        "ic" => .Some(.Ic),
+        "compose" => .Some(.Compose),
+        _ => .None,
+    }
+}
+
+/// The stamps of the computer it was made on, which this one's stand in place of.
+const THEIR_STAMPS: [str; 5] = ["HOST_PLATFORM", "HOST_ENV", "HOST_ENGINE", "HOST_SANDBOX_SLUG", "HOST_LABEL"]
+
+/// The source's inspect as this computer's. Its side is left out of its env and its labels, so that the recreate stamps
+/// this one, as it does for a container that names none.
+fn restamped(inspected: std.json.Value, label: str) -> std.json.Value {
+    let env = [
+        pair.clone() for pair in ic.docker.env_pairs(inspected)
+        if !THEIR_STAMPS.any({ name => pair.starts_with("$name=") })
+    ]
+    if label.len() > 0 { env.push("HOST_LABEL=$label") }
+    let labels: Vec<(str, std.json.Value)> = [
+        (name.clone(), value.clone()) for (name, value) in ic.json.members(inspected, "/Config/Labels")
+        if name != ic.sandbox.labels.SIDE
+    ]
+    with_config(with_env(inspected, env), "Labels", ic.json.object(labels))
+}
+
+/// The record that a moved sandbox starts with: what it is and what it was asked to be, and nothing of the swaps and
+/// versions kept on the computer it left.
+fn carried_record(text: str) -> ic.record.ChannelRecord {
+    let was = ic.record.parse(text)
+    ic.record.ChannelRecord {
+        channel: was.channel.clone(),
+        current: was.current.clone(),
+        current_version: was.current_version.clone(),
+        desired: was.desired.clone(),
+        egress: was.egress.clone(),
+        report_key: was.report_key.clone(),
+        report_platform: was.report_platform.clone(),
+    }
+}
+
+/// Writes a key that came. One that is here already has to be the same: a key is never written over another.
+priv fn place_key(move_id: str, path: str, key: [u8], what: str) needs { awslc.Native, ic.Device } fails { ic.Fail } {
+    if ic.sandbox.at_rest.place(path, key)? {
+        update(move_id, { mut attempt => attempt.files.push(path.clone()) })?
+        return
+    }
+    let here = try { std.sys.Fs.read(path)? } catch { e => fail ic.Fail { said: "could not read $path: ${bounded.words(e.kind)}" } }
+    let id = ic.sandbox.at_rest.key_id_of(here)
+    if awslc.same(here, key) || (id is .Some(_) && id == ic.sandbox.at_rest.key_id_of(key)) { return }
+    fail ic.Fail { said: "this computer already holds a different $what for this sandbox ($path); it is never overwritten." }
+}
+
+/// Makes the sandbox of the volumes that are here, and answers this computer's label. What it makes is written down
+/// before it is made, but for the keys: they are whole or not there, and one that is left does no harm.
+fn make(move_id: str, plan: Plan, carried: Carried, manager: Manager, log: ic.logfile.Log) -> str
+    needs { ic.Device } fails { ic.Fail }
+{
+    let slug = plan.slug.clone()
+    let label = ic.sandbox.connect.machine_label()
+    say(slug, "creating", [("manager", ic.json.str(if manager is .Ic { "ic" } else { "compose" }))])
+    let key = place_keys(move_id, plan, carried)?
+    let record = ic.record.record_path(slug)
+    if carried.manifest.record is .Some(text) && !ic.files.exists(record) {
+        update(move_id, { mut attempt => attempt.files.push(record.clone()) })?
+        ic.record.write(slug, carried_record(text))?
+    }
+    let inspected = restamped(carried.manifest.inspect, label)
+    place_container(move_id, plan, inspected, if manager is .Compose { key.clone() } else { .None })?
+    match manager {
+        .Ic => run_by_ic(plan, key)?,
+        .Compose => run_by_compose(move_id, plan, label, log)?,
+    }
+    if plan.running && plan.reachable { wait_tunnel(slug, TUNNEL_WAIT)? }
+    label
+}
+
+/// Answers where the at-rest key is.
+priv fn place_keys(move_id: str, plan: Plan, carried: Carried) -> Option<str> needs { ic.Device } fails { ic.Fail } {
+    let at: Option<str> = .None
+    if carried.at_rest_key is .Some(key) {
+        if ic.sandbox.at_rest.key_id_of(key) != plan.key_id {
+            fail ic.Fail { said: "the at-rest key that arrived is not the one the plan named." }
+        }
+        let path = ic.sandbox.at_rest.sandbox_key(plan.slug)
+        place_key(move_id, path, key, "at-rest key")?
+        at = .Some(path)
+    }
+    if carried.backup_key is .Some(key) {
+        if (try place_key(move_id, ic.sandbox.backup.key_path(plan.slug), key, "backup key")) is .Err(e) {
+            ic.ui.Screen.warn("${e.said} Backups made on ${plan.from} stay readable with its key there.")
+        }
+    }
+    at
+}
+
+/// The stopped container that the sandbox is made from. `key` is what Compose copies off it.
+priv fn place_container(move_id: str, plan: Plan, inspected: std.json.Value, key: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let on = ic.docker.Route.target()
+    let container = ic.sandbox.container_of(plan.slug)
+    ic.engine.moves.ensure_network_on(on, plan.slug)?
+    // A source that sent what its container was given and what its image says together: the image is the sandbox's word.
+    let given = ic.engine.moves.given_beside(on, inspected, plan.image)?
+    let args = ic.engine.moves.placeholder_args(inspected, given, container, plan.image)
+    if key is .Some(path) {
+        let spec = ic.docker.bind_spec(path, "${ic.sandbox.at_rest.KEY_MOUNT}:ro")?
+        let _ = try args.pop()
+        args.append_move(["-v", spec, "${plan.image}"])
+    }
+    match ic.docker.container_presence(container) {
+        .Absent => (),
+        .Exists => fail ic.Fail { said: "$container was made on this computer while the sandbox was on its way." },
+        .Unknown { why } => fail ic.Fail { said: "could not look for $container: $why" },
+    }
+    let parked = ic.sandbox.parked_of(plan.slug)
+    let store = ic.engine.moves.store_to_make(on, plan.slug)
+    update(move_id, { mut attempt =>
+        attempt.containers.append_cloned([container.clone(), parked.clone()])
+        if store is .Some(name) { attempt.volumes.push(name.clone()) }
+    })?
+    ic.engine.moves.run_on(on, args, std.time.seconds(120))?
+    ic.sandbox.takeover.mark(container, .Some(inspected.clone()), .Move)?
+}
+
+priv fn run_by_ic(plan: Plan, key: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let slug = plan.slug.clone()
+    say(slug, "starting", [])
+    if (try ic.engine.moves.come_up(ic.docker.Route.target(), slug, key)) is .Err(e) { fail ic.Fail { said: "the sandbox did not come up here: ${e.said}" } }
+    if !plan.running { ic.sandbox.power.run(.Stop, .Some(slug.clone()))? }
+}
+
+priv fn run_by_compose(move_id: str, plan: Plan, label: str, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let slug = plan.slug.clone()
+    let dir = ic.sandbox.compose_out.default_dir(ic.logfile.intentic_home(), slug)
+    if !ic.files.exists(dir) { update(move_id, { mut attempt => attempt.files.push(dir.clone()) })? }
+    let here = ic.sandbox.side.here()
+    let _ = ic.sandbox.compose_out.write_folder_as(slug, dir, .Some(ic.sandbox.compose_out.HostStamps {
+        platform: .Some(here.platform.clone()),
+        label: if label.len() > 0 { .Some(label.clone()) } else { .None },
+        env: here.env.clone(),
+    }))?
+    ic.engine.moves.run_on(ic.docker.Route.target(), ["rm", "-f", "${ic.sandbox.container_of(slug)}"], ic.docker.READ_LIMIT)?
+    if !plan.running { return }
+    say(slug, "starting", [("compose", ic.json.str(dir))])
+    let cmd = ic.docker.command(["compose", "up", "-d"])
+    cmd.cwd = dir.clone()
+    let ran = ic.docker.bounded_run(cmd, std.time.seconds(60 * 60))?
+    log.line("compose up: ${ran.stdout} ${ran.stderr}")
+    if !ran.success() { fail ic.Fail { said: "docker compose up failed in $dir: ${ic.engine.moves.last_words(ran.stderr)}" } }
+}
+
+/// How long a started sandbox has to say that its tunnel is up.
+const TUNNEL_WAIT: std.time.Duration = std.time.seconds(10 * 60)
+
+/// Waits for the sandbox's own reach probe to say that its tunnel is up, as it said on the source. The probe writes its
+/// state inside the container and tells nobody.
+fn wait_tunnel(slug: str, wait: std.time.Duration) needs { ic.Device } fails { ic.Fail } {
+    say(slug, "waiting-tunnel", [])
+    let until = std.sys.Clock.now() + ns(wait)
+    // allow(product-polling): the probe inside the container tells nobody; asked until a deadline.
+    while ic.health.reach_state(ic.sandbox.container_of(slug)) != .Some("reachable") {
+        if std.sys.Clock.now() > until {
+            fail ic.Fail { said: "it started here, but its tunnel did not come up within ${ic.util.seconds(wait) / 60} minutes." }
+        }
+        std.sys.Clock.sleep(std.time.seconds(5))
+    }
+}

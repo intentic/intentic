@@ -1,0 +1,583 @@
+namespace fetch
+
+/// The longest head of an answer.
+const LONGEST_HEAD: u64 = 65_536
+/// The most heads with a status of 1xx before the real one.
+const MOST_INTERIM: u64 = 16
+
+/// A request over the network, and where it is.
+struct Live {
+    request: Request
+    /// Where it goes now, which a redirect changes.
+    url: str
+    at: Address
+    redirects: u32
+    cancel: Cancel
+    /// What wakes `line` for `cancel`.
+    watching: u64
+    line: Line
+    key: str
+    total: Option<u64>
+    /// Whether the connection served another request before and has said nothing to this one, so its death may be old.
+    used: bool
+    sending: Sending
+    /// Why sending ended early, unless the server has a better word for it.
+    unsent: Option<Error>
+    head: Option<Head>
+    framing: Framing
+    chunks: Chunks
+    /// Whether the connection can serve another request after this one.
+    keeps: bool
+    /// What unpacks the body, if it came packed.
+    unpack: Vec<std.compress.gzip.Decoder>
+    /// Packed bytes that came.
+    packed: u64
+    failed: Option<Error>
+}
+
+/// How much of a streamed body is to come.
+@derive(Copy, Eq, Show)
+enum Sending {
+    Whole
+    Length(u64)
+    Chunked
+    /// The server has answered and wants no more of it.
+    Refused
+}
+
+/// What `Http.Live` needs beside `std.sys.Host`.
+pub layer System = { awslc.Native, awslc.tls.Native, Resolver, Names.System }
+
+/// Answers over the network.
+pub layer Http.Live(move options: Options): Http needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } {
+    let pool: Pool = Pool.new(options)
+    defer Pool.release(move pool)
+
+    fn start(request: Request, cancel: Cancel) -> Exchange fails { Error } { pool.start(request, cancel)? }
+    fn send(mut exchange: Exchange, bytes: [u8]) fails { Error } { pool.send(exchange.id, bytes)? }
+    fn answer(mut exchange: Exchange) -> Head fails { Error } { pool.answer(exchange.id)? }
+    fn read(mut exchange: Exchange, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { Error } { pool.read(exchange.id, mut into, limit)? }
+    fn close(move exchange: Exchange) { pool.close(exchange.into_id()) }
+    fn forget() { pool.forget() }
+}
+
+/// Answers over the network, with what `pool` holds. A layer belongs to the thread's root that provides it, so threads with
+/// roots of their own share their connections through a pool.
+pub layer Http.Over(pool: Pool): Http needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } {
+    fn start(request: Request, cancel: Cancel) -> Exchange fails { Error } { pool.start(request, cancel)? }
+    fn send(mut exchange: Exchange, bytes: [u8]) fails { Error } { pool.send(exchange.id, bytes)? }
+    fn answer(mut exchange: Exchange) -> Head fails { Error } { pool.answer(exchange.id)? }
+    fn read(mut exchange: Exchange, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { Error } { pool.read(exchange.id, mut into, limit)? }
+    fn close(move exchange: Exchange) { pool.close(exchange.into_id()) }
+    fn forget() { pool.forget() }
+}
+
+priv fn Pool.start(pool: Pool, request: Request, cancel: Cancel) -> Exchange needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } fails { Error } {
+    let live = started(pool.held, pool.options, request, cancel)?
+    Exchange.of(add_busy(pool.held, move live))
+}
+
+priv fn Pool.send(pool: Pool, id: u64, bytes: [u8]) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let live = take_busy(pool.held, id)?
+    let result = try live.send(bytes)
+    give_back(pool.held, id, move live)
+    result?
+}
+
+priv fn Pool.answer(pool: Pool, id: u64) -> Head needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } fails { Error } {
+    let live = take_busy(pool.held, id)?
+    let result = try live.answer(pool.held, pool.options)
+    give_back(pool.held, id, move live)
+    result?
+}
+
+priv fn Pool.read(pool: Pool, id: u64, mut into: std.bytes.Bytes, limit: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let live = take_busy(pool.held, id)?
+    let result = try live.read(mut into, limit)
+    give_back(pool.held, id, move live)
+    result?
+}
+
+priv fn Pool.close(pool: Pool, id: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } {
+    match (try take_busy(pool.held, id)) {
+        .Ok(live) => live.close(pool.held, pool.options),
+        .Err(_) => {},
+    }
+}
+
+/// A connection for a request, and what it is known by.
+struct Way {
+    line: Line
+    watching: u64
+    key: str
+    used: bool
+}
+
+priv fn started(held: Shared<Mutex<Held>>, options: Options, request: Request, cancel: Cancel) -> Live needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } fails { Error } {
+    let at = address_of(request.url)?
+    let total: Option<u64> = if request.limits.total is .Some(total) { .Some(std.sys.Clock.now().saturating_add(total)) } else { .None }
+    // Refused before a connection is made for it.
+    let _ = head_of(request, at, options.agent)?
+    let Way { line, watching, key, used } = reach(held, options, request, at, total, cancel, true)?
+    let live = Live {
+        request: request.clone(),
+        url: request.url.clone(),
+        at,
+        redirects: 0,
+        cancel: cancel.share(),
+        watching,
+        line,
+        key,
+        total,
+        used,
+        sending: .Whole,
+        unsent: .None,
+        head: .None,
+        framing: .None,
+        chunks: Chunks {},
+        keeps: false,
+        unpack: [],
+        packed: 0,
+        failed: .None,
+    }
+    if (try live.put(options)).err() is .Some(why) {
+        live.close(held, options)
+        fail why
+    }
+    live
+}
+
+/// Opens a way to the server, or takes one that is still there.
+priv fn reach(held: Shared<Mutex<Held>>, options: Options, request: Request, at: Address, total: Option<u64>, cancel: Cancel, reuse: bool) -> Way needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } fails { Error } {
+    if cancel.is_cancelled() { fail Error.Cancelled }
+    let through = way_through(options, request, at)
+    let key = key_of(at, through, request.verify)
+    if reuse {
+        if take_kept(held, key) is .Some(line) {
+            let watching = cancel.watch(line.waits.waker)
+            return Way { line, watching, key, used: true }
+        }
+    }
+    let connect: Option<u64> = if request.limits.connect is .Some(connect) { .Some(std.sys.Clock.now().saturating_add(connect)) } else { .None }
+    let watch = Watch { patience: Patience { until: total, limit: .Total }.or(connect, .Connect) }
+    let waits = Waits.open()?
+    let watching = cancel.watch(waits.waker)
+    match (try socket_to(mut waits, at, through, watch, cancel)) {
+        .Err(why) => {
+            cancel.unwatch(watching)
+            waits.close()
+            fail why.clone()
+        },
+        .Ok(fd) => {
+            let line = Line.over(move fd, move waits)
+            if (try line.prepare(held, options, at, through, request.verify, watch, cancel)).err() is .Some(why) {
+                cancel.unwatch(watching)
+                line.close()
+                fail why
+            }
+            Way { line, watching, key, used: false }
+        },
+    }
+}
+
+priv fn way_through(options: Options, request: Request, at: Address) -> Option<Proxy> { if request.direct { .None } else { options.proxies.to(at.name()) } }
+
+/// What two requests must have in common to share a connection.
+priv fn key_of(at: Address, through: Option<Proxy>, verify: awslc.tls.Verify) -> str {
+    let way = match through {
+        .Some(proxy) => "${proxy.secure} ${proxy.login}@${proxy.host}:${proxy.port}",
+        .None => "",
+    }
+    "${at.secure} ${verify is .Full} ${at.host}:${at.port} $way"
+}
+
+priv fn socket_to(mut waits: Waits, at: Address, through: Option<Proxy>, watch: Watch, cancel: Cancel) -> std.os.Fd needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names } fails { Error } {
+    let (host, port) = match through {
+        .Some(proxy) => (bare(proxy.host), proxy.port),
+        .None => (at.name(), at.port),
+    }
+    let addresses = Names.addresses(host, port, watch.patience, cancel)?
+    dial(mut waits, addresses, watch.patience, cancel)?
+}
+
+/// Makes a new connection ready for a request: the proxy's part, then TLS with the server.
+priv fn Line.prepare(mut line: Line, held: Shared<Mutex<Held>>, options: Options, at: Address, through: Option<Proxy>, verify: awslc.tls.Verify, watch: Watch, cancel: Cancel) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    if through is .Some(proxy) {
+        if proxy.secure {
+            let config = config_for(held, options, .Full)?
+            defer config.release()
+            line.secure(config, bare(proxy.host), watch, cancel)?
+        }
+        line.tunnel(connect_head(proxy, at.host, at.port, options.agent), watch, cancel)?
+    }
+    if at.secure {
+        let config = config_for(held, options, verify)?
+        defer config.release()
+        line.secure(config, at.name(), watch, cancel)?
+    }
+}
+
+/// Asks the proxy at the other end for a way through.
+priv fn Line.tunnel(mut line: Line, ask: str, watch: Watch, cancel: Cancel) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    line.say(std.bytes.of_str(ask))?
+    let _ = line.flush(false, watch, cancel, |_| false)?
+    let looked: u64 = 0
+    let end = loop {
+        if head_end(line.unused(), looked) is .Some(end) { break end }
+        looked = line.unused().len
+        if looked > LONGEST_HEAD { fail Error.HeadTooLarge(LONGEST_HEAD) }
+        if !line.fill(watch, cancel)? { fail Error.Proxy("proxy server did not respond") }
+    }
+    let status = read_head(line.unused()[..end])?
+    line.use(end)
+    if status.code != 200 { fail Error.Proxy("proxy server responded ${status.code}/${status.code}") }
+    if line.unused().len > 0 { fail Error.Proxy("proxy server said more than its answer") }
+}
+
+fn Live.watch(live: Live) -> Watch { Watch { patience: Patience { until: live.total, limit: .Total }, idle: live.request.limits.idle } }
+
+/// Sends the head and the body that is at hand.
+priv fn Live.put(mut live: Live, options: Options) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    live.unsent = .None
+    live.sending = match live.request.body {
+        .Empty | .Bytes(_) => .Whole,
+        .Length(length) => .Length(length),
+        .Chunked => .Chunked,
+    }
+    let head = head_of(live.request, live.at, options.agent)?
+    if live.request.body is .Bytes(body) {
+        // A short body travels with the head.
+        let first = std.num.min(body.len(), PULL_STEP)
+        for byte in body[..first] { head.push(byte) }
+        live.push(head)?
+        let rest = body[first..].to_vec()
+        live.push(rest)?
+    } else {
+        live.push(head)?
+    }
+}
+
+/// Sends `bytes` unless the server has settled the matter. An error of the connection is kept for `answer`, which may
+/// still find the server's reason for it.
+priv fn Live.push(mut live: Live, bytes: [u8]) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let watch = live.watch()
+    let at: u64 = 0
+    while at < bytes.len && !(live.sending is .Refused) {
+        let end = std.num.min(at + PULL_STEP, bytes.len)
+        live.line.say(bytes[at..end])?
+        match (try live.line.flush(true, watch, live.cancel, is_settled)) {
+            .Ok(true) => {},
+            .Ok(false) => { live.sending = .Refused },
+            .Err(why) => {
+                if why is .Io(_) || why is .Tls(_) || why is .Truncated {
+                    live.unsent = .Some(why.clone())
+                    live.sending = .Refused
+                } else {
+                    fail why.clone()
+                }
+            },
+        }
+        at = end
+    }
+}
+
+/// Whether `bytes` hold an answer that makes the rest of the request pointless: a refusal or a redirect.
+priv fn is_settled(bytes: [u8]) -> bool {
+    let rest = bytes
+    while head_end(rest, 0) is .Some(end) {
+        let code = match (try read_head(rest[..end])) {
+            .Ok(status) => status.code,
+            .Err(_) => return true,
+        }
+        if code >= 200 || code == 101 { return code >= 300 }
+        rest = rest[end..]
+    }
+    false
+}
+
+fn Live.send(mut live: Live, bytes: [u8]) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    if live.failed is .Some(why) { fail why.clone() }
+    if bytes.len == 0 { return }
+    match live.sending {
+        .Refused => {},
+        .Whole => fail Error.Protocol("the request has its whole body"),
+        .Length(left) => {
+            if bytes.len > left { fail Error.Protocol("the request's body is longer than it was said to be") }
+            live.sending = .Length(left - bytes.len)
+            live.push(bytes)?
+        },
+        .Chunked => {
+            live.push(std.bytes.of_str("${std.text.fmt_hex_u64(bytes.len, 1)}\r\n"))?
+            live.push(bytes)?
+            live.push(std.bytes.of_str("\r\n"))?
+        },
+    }
+}
+
+fn Live.answer(mut live: Live, held: Shared<Mutex<Held>>, options: Options) -> Head needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } fails { Error } {
+    if live.failed is .Some(why) { fail why.clone() }
+    if live.head is .Some(head) { return head.clone() }
+    match (try live.await_answer(held, options)) {
+        .Ok(head) => {
+            live.head = .Some(head.clone())
+            head.clone()
+        },
+        .Err(why) => {
+            live.failed = .Some(why.clone())
+            fail why.clone()
+        },
+    }
+}
+
+priv fn Live.await_answer(mut live: Live, held: Shared<Mutex<Held>>, options: Options) -> Head needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } fails { Error } {
+    match live.sending {
+        .Length(left) => { if left > 0 { fail Error.Protocol("the request's body is $left bytes shorter than it was said to be") } },
+        .Chunked => live.push(std.bytes.of_str("0\r\n\r\n"))?,
+        .Whole | .Refused => {},
+    }
+    loop {
+        let status = match (try live.read_status()) {
+            .Ok(status) => status.clone(),
+            .Err(why) => {
+                if !live.may_ask_again(why) { fail live.unsent.clone() ?? why.clone() }
+                live.move_to(held, options, false)?
+                continue
+            },
+        }
+        let next = live.redirect_of(status)?
+        if next is .None { return live.begin_body(status)? }
+        if next is .Some(url) {
+            live.discard(status)?
+            live.follow(url, status.code)?
+            live.move_to(held, options, true)?
+        }
+    }
+}
+
+/// Whether the request may have died with a connection that was kept too long: nothing came back on it, asking twice does
+/// no harm, and the body is still at hand.
+priv fn Live.may_ask_again(live: Live, why: Error) -> bool {
+    let is_dead = why is .Io(_) || why is .Truncated
+    let has_body = live.request.body is .Empty | .Bytes(_)
+    live.used && is_dead && has_body && live.request.method.may_repeat()
+}
+
+/// Sends the request anew, over another connection unless this one leads there and is good for it.
+priv fn Live.move_to(mut live: Live, held: Shared<Mutex<Held>>, options: Options, reuse: bool) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, Names, awslc.tls.Native } fails { Error } {
+    let through = way_through(options, live.request, live.at)
+    if live.keeps && key_of(live.at, through, live.request.verify) == live.key {
+        // A redirect to the same server.
+        live.keeps = false
+        live.used = true
+        return live.put(options)?
+    }
+    let Way { line, watching, key, used } = reach(held, options, live.request, live.at, live.total, live.cancel, reuse)?
+    live.cancel.unwatch(live.watching)
+    let old = std.mem.replace(mut live.line, move line)
+    let old_key = std.mem.replace(mut live.key, key)
+    if live.keeps { put_by(held, options, old_key, move old) } else { old.close() }
+    live.keeps = false
+    live.watching = watching
+    live.used = used
+    live.put(options)?
+}
+
+/// Waits for the head of the answer, past those that only say to wait.
+priv fn Live.read_status(mut live: Live) -> Status needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let interim: u64 = 0
+    let looked: u64 = 0
+    let watch = live.watch()
+    loop {
+        if head_end(live.line.unused(), looked) is .Some(end) {
+            if end > LONGEST_HEAD { fail Error.HeadTooLarge(LONGEST_HEAD) }
+            let status = read_head(live.line.unused()[..end])?
+            live.line.use(end)
+            if status.code >= 200 || status.code == 101 { return status }
+            interim += 1
+            if interim > MOST_INTERIM { fail Error.Protocol("the server only says to wait") }
+            looked = 0
+            continue
+        }
+        looked = live.line.unused().len
+        if looked > LONGEST_HEAD { fail Error.HeadTooLarge(LONGEST_HEAD) }
+        if !live.line.fill(watch, live.cancel)? { fail Error.Truncated }
+        live.used = false
+    }
+}
+
+/// Where an answer sends the request next, if it does.
+priv fn Live.redirect_of(live: Live, status: Status) -> Option<str> fails { Error } {
+    let is_redirect = status.code == 301 || status.code == 302 || status.code == 303 || status.code == 307 || status.code == 308
+    if !is_redirect || live.request.redirects == 0 { return .None }
+    let location = status.headers.get("location") ?? return .None
+    if live.redirects >= live.request.redirects { fail Error.TooManyRedirects }
+    .Some(redirected(live.url, location)?)
+}
+
+/// Turns the request to `url`. What identifies the caller stays behind when that is another server.
+priv fn Live.follow(mut live: Live, url: str, code: u16) fails { Error } {
+    let next = address_of(url)?
+    if code == 307 || code == 308 {
+        // A streamed body is gone.
+        if !(live.request.body is .Empty | .Bytes(_)) { fail Error.RedirectFailed }
+    } else {
+        if !(live.request.method is .Head) { live.request.method = .Get }
+        live.request.body = .Empty
+        live.request.drop_headers(["content-type", "content-encoding", "content-language", "content-location"])
+    }
+    if !live.at.same_origin(next) { live.request.drop_headers(["authorization", "cookie", "host", "proxy-authorization"]) }
+    // Any certificate was good enough from the host that was asked, not from one it names.
+    if live.at.host != next.host { live.request.verify = .Full }
+    live.redirects += 1
+    live.url = url.clone()
+    live.at = next
+}
+
+priv fn Request.drop_headers(mut request: Request, names: [str]) {
+    let kept: Vec<(str, str)> = []
+    for (name, value) in request.headers {
+        let dropped = false
+        for one in names { dropped = dropped || std.text.eq_ignore_ascii_case(one, name) }
+        if !dropped { kept.push((name.clone(), value.clone())) }
+    }
+    request.headers = kept
+}
+
+/// Makes ready to read the body behind `status`.
+priv fn Live.begin_body(mut live: Live, status: Status) -> Head fails { Error } {
+    live.framing = framing_of(live.request.method, status)?
+    live.chunks = Chunks {}
+    let headers = status.headers.clone()
+    let packed = headers.lists("content-encoding", "gzip") || headers.lists("content-encoding", "x-gzip")
+    if packed && live.request.gzip && live.request.header("accept-encoding") is .None && !(live.framing is .None) {
+        live.unpack = [std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: u64.MAX })]
+        // They speak of the packed body, which nobody sees.
+        headers = headers.without(["content-encoding", "content-length"])
+    }
+    let stays = !status.old && !status.headers.lists("connection", "close") && status.code != 101
+    let asked = !std.text.eq_ignore_ascii_case(live.request.header("connection") ?? "", "close")
+    // One that says its length twice over may have put more behind its body than was read.
+    let is_plain = !(live.framing is .Chunked) || status.headers.get("content-length") is .None
+    live.keeps = stays && asked && is_plain && !(live.sending is .Refused) && !(live.framing is .Close)
+    Head { status: status.code, headers, url: live.url.clone() }
+}
+
+/// Lets go of a redirect's own body when all of it is here, so that its connection can be used again.
+priv fn Live.discard(mut live: Live, status: Status) fails { Error } {
+    let _ = live.begin_body(status)?
+    let gone = std.bytes.Bytes.new()
+    let took: u64 = match live.framing {
+        .None => 0,
+        .Close => live.line.unused().len,
+        .Length(length) => std.num.min(length, live.line.unused().len),
+        .Chunked => live.chunks.take(live.line.unused(), mut gone, u64.MAX)?,
+    }
+    live.line.use(took)
+    let is_whole = match live.framing {
+        .None => true,
+        .Close => false,
+        .Length(length) => took == length,
+        .Chunked => live.chunks.phase is .Done,
+    }
+    live.keeps = live.keeps && is_whole && live.line.ended is .No && live.line.unused().len == 0
+    live.unpack = []
+}
+
+fn Live.read(mut live: Live, mut into: std.bytes.Bytes, limit: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    if live.failed is .Some(why) { fail why.clone() }
+    if live.head is .None { fail Error.Protocol("a body is read after its answer") }
+    if limit == 0 { return 0 }
+    let result = if live.unpack.len() == 0 { try live.raw(mut into, limit) } else { try live.unpacked(mut into, limit) }
+    if result is .Err(why) { live.failed = .Some(why.clone()) }
+    result?
+}
+
+/// Up to `limit` bytes of the body as it was sent.
+priv fn Live.raw(mut live: Live, mut into: std.bytes.Bytes, limit: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let before = into.len()
+    let watch = live.watch()
+    loop {
+        if live.framing is .None { return 0 }
+        let here = live.line.unused().len
+        let took: u64 = 0
+        match live.framing {
+            .None => {},
+            .Length(left) => {
+                took = std.num.min(std.num.min(left, here), limit)
+                into.push_bytes(live.line.unused()[..took])
+                live.framing = if took == left { .None } else { .Length(left - took) }
+            },
+            .Close => {
+                took = std.num.min(here, limit)
+                into.push_bytes(live.line.unused()[..took])
+            },
+            .Chunked => {
+                took = live.chunks.take(live.line.unused(), mut into, limit)?
+                if live.chunks.phase is .Done { live.framing = .None }
+            },
+        }
+        live.line.use(took)
+        if into.len() > before { return into.len() - before }
+        if live.framing is .None { return 0 }
+        if took > 0 { continue }
+        if !live.line.fill(watch, live.cancel)? {
+            if !(live.framing is .Close) || !(live.line.ended is .Whole) { fail Error.Truncated }
+            live.framing = .None
+        }
+    }
+}
+
+/// How much of a packed body is unpacked at once.
+const PACKED_STEP: u64 = 16_384
+
+/// Up to `limit` bytes of a body that came packed.
+priv fn Live.unpacked(mut live: Live, mut into: std.bytes.Bytes, limit: u64) -> u64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let out: Vec<u8> = []
+    let piece = std.bytes.Bytes.new()
+    loop {
+        let (_, made) = live.unpack[0].push_bounded(piece.view_of(), limit, mut out) catch { why => fail garbled(why) }
+        if made > 0 {
+            into.push_bytes(out)
+            return made
+        }
+        piece.clear()
+        if live.raw(mut piece, PACKED_STEP)? == 0 { break }
+        live.packed += piece.len()
+    }
+    // An answer without a body is not packed, whatever its headers say.
+    if live.packed == 0 || live.unpack[0].is_finished() { return 0 }
+    let made = live.unpack[0].finish_bounded(limit, mut out) catch { why => fail garbled(why) }
+    into.push_bytes(out)
+    made
+}
+
+priv fn garbled(why: std.compress.gzip.Error) -> Error {
+    match why {
+        .BadMagic => Error.Garbled("invalid gzip header"),
+        .Corrupt => Error.Garbled("corrupt deflate stream"),
+        .Truncated => Error.Truncated,
+        .ChecksumMismatch => Error.Garbled("corrupt gzip stream does not have a matching checksum"),
+        .OutputTooLarge => Error.Garbled("it unpacks to too much"),
+    }
+}
+
+/// Ends it, and its connection with it.
+fn Live.drop(move live: Live) needs { std.sys.Net, std.sys.Poll, awslc.tls.Native } {
+    let Live { cancel, watching, line, .. } = move live
+    cancel.unwatch(watching)
+    cancel.release()
+    line.close()
+}
+
+/// Ends it, and keeps its connection when that is good for another request.
+fn Live.close(move live: Live, held: Shared<Mutex<Held>>, options: Options) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } {
+    let is_whole = live.keeps && live.framing is .None && live.failed is .None && live.line.ended is .No && live.line.unused().len == 0
+    if !is_whole {
+        live.drop()
+        return
+    }
+    let Live { cancel, watching, line, key, .. } = move live
+    cancel.unwatch(watching)
+    cancel.release()
+    put_by(held, options, key, move line)
+}

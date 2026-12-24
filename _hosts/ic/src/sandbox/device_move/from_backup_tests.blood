@@ -1,0 +1,36 @@
+namespace ic.sandbox.device_move.from_backup
+
+priv fn plan() -> ic.sandbox.device_move.Plan fails { jsonx.Bad } {
+    jsonx.decode<ic.sandbox.device_move.Plan>(r#"{
+        "v": 1, "slug": "sandbox-abc", "image": "img", "baseImage": "img", "baseDigest": null, "imageDigest": null, "recipe": null,
+        "carryImage": false,
+        "volumes": [
+            { "name": "w", "destination": "/work", "dockerData": false, "bytes": 5 },
+            { "name": "h", "destination": "/history", "dockerData": false, "bytes": 5 },
+            { "name": "d", "destination": "/var/lib/docker", "dockerData": true, "bytes": 5 }
+        ],
+        "bytes": 15, "running": false, "keyId": null, "backupKey": true, "reachable": false, "icVersion": "1", "from": "rog", "arch": null
+    }"#)?
+}
+
+test "a restored sandbox is started and sized by its snapshot" {
+    let restored = restore_plan(plan()?, .Some(1_000))
+    // Its tunnel is waited for after it is made, never inside.
+    assert restored.running && !restored.reachable
+    assert restored.bytes == 1_000
+    assert restored.volumes.all({ volume => volume.bytes == 0 })
+    assert restore_plan(plan()?, .None).bytes == 15
+}
+
+test "only the workspace and history are filled from the backup" {
+    assert filled_volumes(plan()?) == [("w", "/work"), ("h", "/history")]
+}
+
+test "a definition round trips and an unknown version is refused" {
+    let definition = Definition { v: DEFINITION_VERSION, plan: plan()?, inspect: ic.fake.json(r#"{"Id":"x"}"#) }
+    let text = jsonx.encode(definition)
+    assert parse(std.bytes.of_str(text))?.plan.slug == "sandbox-abc"
+    let newer = jsonx.encode(Definition { v: 2, ..definition })
+    assert (try parse(std.bytes.of_str(newer))).err().get()?.said.contains("of a version this ic does not read")
+    assert (try parse("{")).err().get()?.said.contains("does not read")
+}

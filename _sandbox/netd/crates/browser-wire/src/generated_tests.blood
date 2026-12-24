@@ -1,0 +1,22 @@
+/// The checked-in files are what this package writes. When one differs after a change here, the change is on the wire:
+/// read what `wire-manifests.test.ts` and the contract's lock say about it.
+namespace browser_wire.generated
+
+priv const GENERATED: str = "_shared/sandbox-contract/src/netd/generated/"
+
+/// Fails when the file checked in is not what this package writes, and writes it: run again, the test passes.
+priv fn held(name: str, now: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // A test runs in the workspace's root, where its paths start.
+    let path: str = "$GENERATED$name"
+    if (std.sys.Fs.read_text(path) ?? "") == now { return }
+    std.sys.Fs.write(path, std.bytes.of_str(now))?
+    assert "$path was out of date" == "it is written again: read what changed"
+}
+
+test "the typescript is the file the contract reads" {
+    provide { std.sys.Host } { held("browser-wire.ts", typescript())? }
+}
+
+test "the manifest is the file the contract's lock pins" {
+    provide { std.sys.Host } { held("browser-wire.json", manifest())? }
+}

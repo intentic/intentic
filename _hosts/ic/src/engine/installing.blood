@@ -1,0 +1,279 @@
+/// The engine put on this PC: its distro, the TLS pair it and its clients know each other by, Windows' own docker CLI
+/// with buildx, and the record that says how it is reached.
+///
+/// A run that was cut short is started again: each step is done only where [[InstallFacts]] says it is missing, and
+/// what a step makes is whole or not there.
+namespace ic.engine.installing
+
+priv fn homeless() -> ic.Fail { ic.Fail { said: "could not find this account's home folder." } }
+
+/// `activate`: whether this account's sandboxes run on the engine once it is in. A fresh PC's setup activates it; a
+/// Docker Desktop PC installs it inactive, and `ic engine move` activates it once the sandboxes are across.
+/// `progress` hears each step, and how far through all of it that is.
+pub fn install(activate: bool, progress: |str, Option<u64>| -> ()) needs { ic.Device } fails { ic.Fail } {
+    progress("Fetching the engine…", .Some(0))
+    ic.engine.fetch.everything({ done, total =>
+        progress("Fetching the engine…", .Some(if total == 0 { 0 } else { done.saturating_mul(100) / total }))
+    })?
+    let found = ic_client.engine.EngineRecord.load()
+    let existing: Option<ic_client.engine.EngineRecord> = if found is .Some(r) && r.is_ours() { found.clone() } else { .None }
+    let distro = if existing is .Some(r) { r.distro.clone() } else { ic.engine.install_distro() }
+    ic.engine.distro.recover(distro)?
+    let steps = ic.engine.install_plan.install_steps(facts(distro))
+    let port: Option<u16> = if existing is .Some(r) { .Some(ic.engine.keeper.port_of(r.host)) } else { .None }
+    // An engine already active stays active: installing again repairs, it never takes a PC's sandboxes away from it.
+    let active = activate || existing is .Some(r) && r.active
+    for step in steps {
+        match step {
+            .ImportDistro => {
+                progress("Importing the WSL distro…", .Some(15))
+                ic.engine.distro.import(distro)?
+            },
+            .GenerateTls => {
+                progress("Generating TLS…", .Some(40))
+                if port is .None { port = .Some(free_port()?) }
+                generate_tls(distro)?
+            },
+            .InstallCli => {
+                progress("Installing the docker CLI…", .Some(70))
+                install_cli()?
+            },
+            .InstallBuildx => {
+                progress("Installing docker buildx…", .Some(75))
+                ensure_buildx()?
+            },
+            .WriteRecord => {
+                let at = if port is .Some(kept) { kept } else { free_port()? }
+                ic.engine.running.adopt(write_record(at, active, distro)?)
+            },
+            .RegisterAutostart => ic.engine.sign_in.register(distro)?,
+            .StartEngine => {
+                progress("Starting the engine…", .Some(90))
+                ic.engine.running.start(false)?
+                progress("Engine is running.", .Some(100))
+            },
+        }
+    }
+}
+
+fn facts(distro: str) -> ic.engine.install_plan.InstallFacts needs { ic.Device } {
+    ic.engine.install_plan.InstallFacts {
+        distro_registered: ic.engine.wsl.distro_installed(distro),
+        windows_client_tls_complete: client_tls_complete(),
+        distro_server_tls_paired: server_tls_paired(distro),
+        cli_current: cli_current(),
+        buildx_present: buildx_found() is .Some(_),
+    }
+}
+
+priv fn server_tls_paired(distro: str) -> bool needs { ic.Device } {
+    let asked = try ic.engine.distro.shell(distro, PAIRED, std.time.seconds(30))
+    asked is .Ok(ran) && ran.success()
+}
+
+/// The client's files on this side, and what each is called in the distro.
+const CLIENT_FILES: [(str, str); 3] = [("ca.pem", "ca.pem"), ("cert.pem", "client-cert.pem"), ("key.pem", "key.pem")]
+
+/// Whether each of the client's three files is there with something in it.
+priv fn client_tls_complete() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = ic.engine.paths.tls_dir() else { return false }
+    CLIENT_FILES.all({ file => (ic.files.text(ic.files.join(dir, file.0)) ?? "").contains("-----BEGIN ") })
+}
+
+const TLS_DIR: str = "/etc/intentic-engine/tls"
+
+/// Whether the distro holds a server certificate of this authority's with the key it was made for. A PC that lost its
+/// power while they were made has every file, some of them empty. The hour does not count: a distro's clock may run behind.
+const PAIRED: str = r#"cd /etc/intentic-engine/tls || exit 1
+openssl verify -no_check_time -CAfile ca.pem server-cert.pem >/dev/null 2>&1 || exit 1
+made_for=$(openssl x509 -in server-cert.pem -noout -pubkey 2>/dev/null) || exit 1
+[ "$made_for" = "$(openssl pkey -in server-key.pem -pubout 2>/dev/null)" ]
+"#
+
+/// Makes the engine's own certificate authority, its server certificate for 127.0.0.1, and its one client's, in a folder
+/// of their own that takes the place of the last one once it is on the disk.
+const GENERATE: str = r#"set -eu
+at=/etc/intentic-engine/tls
+rm -rf "$at.new"
+mkdir -p "$at.new"
+chmod 700 "$at.new"
+cd "$at.new"
+openssl genrsa -out ca-key.pem 4096
+openssl req -new -x509 -days 3650 -key ca-key.pem -sha256 -subj "/CN=intentic-engine-ca" -out ca.pem
+openssl genrsa -out server-key.pem 4096
+openssl req -new -key server-key.pem -subj "/CN=intentic-engine" -out server.csr
+echo "subjectAltName=IP:127.0.0.1" > extfile.cnf
+openssl x509 -req -days 3650 -sha256 -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -out server-cert.pem -extfile extfile.cnf
+openssl genrsa -out key.pem 4096
+openssl req -new -key key.pem -subj "/CN=intentic-client" -out client.csr
+echo "extendedKeyUsage=clientAuth" > client.cnf
+openssl x509 -req -days 3650 -sha256 -in client.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -out client-cert.pem -extfile client.cnf
+sync
+rm -rf "$at"
+mv "$at.new" "$at"
+sync
+"#
+
+fn generate_tls(distro: str) needs { ic.Device } fails { ic.Fail } {
+    let dir = ic.engine.paths.tls_dir() ?? fail homeless()
+    ic.engine.fetch.ensure_dir(dir)?
+    // An earlier pair goes before a new one is made: a run that ends between two of the copies below would otherwise
+    // leave three files that do not belong together, which the next install takes for a complete pair.
+    for (name, _) in CLIENT_FILES { let _ = try std.sys.Fs.remove(ic.files.join(dir, name)) }
+    let ran = ic.engine.distro.shell(distro, GENERATE, std.time.seconds(180))?
+    if !ran.success() { fail ic.Fail { said: "TLS generation failed: ${ic.engine.distro.words_of(ran)}" } }
+    for (name, remote) in CLIENT_FILES {
+        ic.engine.distro.copy_out(distro, "$TLS_DIR/$remote", ic.files.join(dir, name))?
+    }
+}
+
+/// The first of the engine's ports nobody listens on here.
+fn free_port() -> u16 needs { std.sys.Net } fails { ic.Fail } {
+    for port in [2378u16, 2379, 2380, 2381, 2382] {
+        let options = std.sys.ListenOptions { reuse_addr: !(std.os.target() is .Windows) }
+        let .Ok(listener) = try std.sys.Net.listen(std.sys.SocketAddr.localhost(port), options) else { continue }
+        std.sys.Net.close_quiet(move listener)
+        return port
+    }
+    fail ic.Fail { said: "could not find a free TCP port on 127.0.0.1 for the engine." }
+}
+
+/// A port of this PC's loopback address that nothing has now.
+pub fn any_free_port() -> u16 needs { std.sys.Net } fails { ic.Fail } {
+    try {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        std.sys.Net.local_port(listener)?
+    } catch { e => fail ic.Fail { said: "no free port on 127.0.0.1: ${bounded.words(e.kind)}" } }
+}
+
+/// Whether the pinned docker CLI is in the engine's `bin`, by what it says of itself.
+pub fn cli_current() -> bool needs { ic.docker.Cli, std.sys.Fs } {
+    let .Some(bin) = ic.engine.paths.bin_dir() else { return false }
+    let docker = ic.files.join(bin, "docker.exe")
+    if !ic.files.is_file(docker) { return false }
+    let asked = try ic.docker.run_bounded(docker, ["--version"], std.time.seconds(10))
+    asked is .Ok(ran) && ran.success() && ran.stdout.contains(ic.engine.pins.DOCKER_CLI_VERSION)
+}
+
+/// The docker CLI out of the cached zip into the engine's `bin`.
+pub fn install_cli() needs { ic.Device } fails { ic.Fail } {
+    let bin = ic.engine.paths.bin_dir() ?? fail homeless()
+    ic.engine.fetch.ensure_dir(bin)?
+    let cache = ic.engine.paths.cache_dir() ?? fail homeless()
+    let zip = ic.files.join(cache, ic.engine.pins.cli_zip_name())
+    if !ic.files.exists(zip) { fail ic.Fail { said: "docker CLI zip missing from the engine cache." } }
+    let extract = ic.files.join(cache, ic.engine.pins.CLI_EXTRACT)
+    let _ = try ic.files.remove_tree(extract)
+    ic.engine.fetch.ensure_dir(extract)?
+    defer { let _ = try ic.files.remove_tree(extract) }
+    // Archive's script module may not load under the caller's PowerShell policy or module path. The framework's ZIP
+    // reader needs only its assembly, and the fresh extraction directory needs no overwrite mode.
+    let script = "$$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory(${ic.prepare.shell.quoted(zip)}, ${ic.prepare.shell.quoted(extract)})"
+    let args: Vec<str> = ["-NoProfile", "-NonInteractive", "-Command", script]
+    let ran = ic.docker.bounded_run(bounded.cmd("powershell", args), std.time.seconds(120))?
+    if !ran.success() { fail ic.Fail { said: ic.engine.distro.words_of(ran) } }
+    let staged = ic.files.join(bin, "docker.exe.intentic-part")
+    try {
+        ic.files.copy(ic.files.join(ic.files.join(extract, "docker"), "docker.exe"), staged)?
+        place_program(staged, ic.files.join(bin, "docker.exe"))?
+    } catch { e => fail ic.Fail { said: "could not install docker.exe: ${bounded.words(e.kind)}" } }
+}
+
+/// `staged` as `target`. Windows does not let a program somebody runs be replaced, and an update leaves `docker logs -f`
+/// and the like running, but it can be renamed: the old one steps aside, to go at the next install, and back when the
+/// new one would not take its place.
+fn place_program(staged: str, target: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let aside = "$target.old"
+    let _ = try std.sys.Fs.remove(aside)
+    if (try std.sys.Fs.rename(staged, target)).is_ok() { return }
+    std.sys.Fs.rename(target, aside)?
+    if (try std.sys.Fs.rename(staged, target)) is .Err(e) {
+        let _ = try std.sys.Fs.rename(aside, target)
+        fail e
+    }
+}
+
+const BUILDX: str = "docker-buildx.exe"
+
+/// The buildx plugin the Windows CLI would load: the user's own plugin directory first, then the system ones (Docker
+/// Desktop's), the order the CLI searches them. A copy of ic's that is damaged is none: the CLI would load it all the
+/// same, and build nothing.
+fn buildx_found() -> Option<str> needs { awslc.Native, std.sys.Env, std.sys.Fs } {
+    let dirs: Vec<str> = []
+    if ic.engine.paths.user_cli_plugins_dir() is .Some(own) { dirs.push(own) }
+    dirs.append_move(ic.engine.paths.system_cli_plugins_dirs())
+    for dir in dirs {
+        let plugin = ic.files.join(dir, BUILDX)
+        if !ic.files.is_file(plugin) { continue }
+        return if is_whole(plugin, ic.engine.pins.DOCKER_BUILDX_WINDOWS_SHIPPED) ?? true { .Some(plugin) } else { .None }
+    }
+    .None
+}
+
+/// Whether `plugin` is a buildx of ic's as it was shipped, or one that was damaged since (a power cut leaves a file of
+/// the right length with parts of it empty), which its length still tells. `.None` for one that is none of ic's.
+fn is_whole(plugin: str, shipped: [(u64, str)]) -> Option<bool> needs { awslc.Native, std.sys.Fs } {
+    let size = ic.files.stat(plugin)?.len
+    for (bytes, sha256) in shipped {
+        if bytes == size { return .Some((try ic.engine.fetch.digest_of(plugin)) == .Ok(sha256.clone())) }
+    }
+    .None
+}
+
+/// The pinned buildx where the Windows CLI finds it, unless it finds one already (Docker Desktop's, the user's own, ours
+/// from an earlier run): every image build needs it.
+pub fn ensure_buildx() needs { ic.Device } fails { ic.Fail } {
+    if buildx_found() is .Some(_) { return }
+    let dir = ic.engine.paths.user_cli_plugins_dir() ?? fail homeless()
+    let cached = ic.engine.fetch.ensure_buildx_windows()?
+    ic.engine.fetch.ensure_dir(dir)?
+    try { ic.files.copy(cached, ic.files.join(dir, BUILDX))? } catch {
+        e => fail ic.Fail { said: "could not install docker buildx: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// Takes ic's own buildx out of the person's Docker folder, and that folder where nothing else is in it. A plugin that is
+/// none ic ever shipped is the person's. Answers the path of one that would not go.
+pub fn forget_buildx() -> Option<str> needs { ic.win.Files, awslc.Native, std.sys.Env, std.sys.Fs } {
+    forget_shipped(ic.engine.pins.DOCKER_BUILDX_WINDOWS_SHIPPED)
+}
+
+fn forget_shipped(shipped: [(u64, str)]) -> Option<str> needs { ic.win.Files, awslc.Native, std.sys.Env, std.sys.Fs } {
+    let dir = ic.engine.paths.user_cli_plugins_dir()?
+    let plugin = ic.files.join(dir, BUILDX)
+    if is_whole(plugin, shipped) is .None { return .None }
+    if (try std.sys.Fs.remove(plugin)).is_err() { return .Some(plugin) }
+    ic.engine.leave.remove_empty(dir)
+    if ic.files.parent(dir) is .Some(config) { ic.engine.leave.remove_empty(config) }
+    .None
+}
+
+/// Before an image build on our engine: an engine installed by an ic that did not install buildx yet gets it now,
+/// rather than at its next `ic engine update`. Nothing for an account whose sandboxes run on another engine.
+pub fn ensure_build_tools() needs { ic.Device } fails { ic.Fail } {
+    let record = ic_client.engine.EngineRecord.load()
+    if !(record is .Some(r) && r.is_active()) || buildx_found() is .Some(_) { return }
+    ic.ui.Screen.note("installing docker buildx for the intentic engine (every environment build needs it)…")
+    ensure_buildx()?
+}
+
+/// The WSL distros a record about to be rewritten serves are kept.
+fn write_record(port: u16, active: bool, distro: str) -> ic_client.engine.EngineRecord
+    needs { std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let before = ic_client.engine.EngineRecord.load()
+    let record = ic_client.engine.EngineRecord {
+        engine: ic.engine.Kind.Intentic.id(),
+        host: "tcp://127.0.0.1:$port",
+        cert_path: ic.engine.paths.tls_dir() ?? fail homeless(),
+        bin: ic.engine.paths.bin_dir() ?? fail homeless(),
+        version: ic.engine.pins.ENGINE_VERSION.clone(),
+        active,
+        distro: distro.clone(),
+        wsl: if before is .Some(r) { r.wsl.clone() } else { [] },
+        engined: if before is .Some(r) { r.engined.clone() } else { .None },
+    }
+    try { record.save()? } catch { e => fail ic.Fail { said: e.why.clone() } }
+    record
+}

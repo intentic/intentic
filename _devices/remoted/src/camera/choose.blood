@@ -1,0 +1,144 @@
+/// The choices the contract makes for every system alike: a camera's id, the native format a stream asks for, and whether a
+/// set of controls can be taken whole.
+namespace remoted.camera
+
+/// A camera's id: its name made a slug, then six hex digits of a hash of the system's own path for it (the Windows symbolic
+/// link, the Linux `/dev/v4l/by-path` link), stable across restarts and replugs into the same port. The contract's
+/// `^[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{6}$`, as the sound's endpoints have them (`remoted.audio.endpoint.is_one`).
+pub fn camera_id(name: str, os_path: str) -> str needs { awslc.Native } {
+    // Lowercased first: Windows' symbolic links are case-insensitive, and a system may hand back either case.
+    "${remoted.audio.endpoint.slug(unaccented(name), "camera")}-${remoted.audio.endpoint.hash(lowered(os_path))}"
+}
+
+/// A name in lowercase with a Latin letter's accents dropped: "Urządzenie użytkownika" is `urzadzenie uzytkownika`.
+pub fn unaccented(name: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for c in std.text.chars(lowered(name)) {
+        if plain(c) is .Some(ascii) { out.push_str(ascii) } else { let _ = out.push_scalar(c) }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// `text` in lowercase, the Turkish I with its dot beside it as Unicode has it, which is what the ids were made from before.
+priv fn lowered(text: str) -> str { std.text.lower(std.text.replace(text, "İ", "i\u{307}")) }
+
+/// A lowercase Latin letter with accents as plain ASCII, where it is one.
+priv fn plain(c: u32) -> Option<str> {
+    for (letters, ascii) in [
+        ("àáâãäåāăą", "a"), ("çćĉċč", "c"), ("ďđð", "d"), ("èéêëēĕėęě", "e"), ("ĝğġģ", "g"), ("ĥħ", "h"), ("ìíîïĩīĭįı", "i"),
+        ("ĵ", "j"), ("ķ", "k"), ("ĺļľŀł", "l"), ("ñńņň", "n"), ("òóôõöøōŏő", "o"), ("ŕŗř", "r"), ("śŝşšș", "s"), ("ţťŧț", "t"),
+        ("ùúûüũūŭůűų", "u"), ("ŵ", "w"), ("ýÿŷ", "y"), ("źżž", "z"), ("ß", "ss"), ("æ", "ae"), ("œ", "oe"), ("þ", "th"),
+    ] {
+        for letter in std.text.chars(letters) { if letter == c { return .Some(ascii.clone()) } }
+    }
+    .None
+}
+
+/// What a stream or a snapshot asked for; each left out is the camera's own default.
+@derive(Copy, Eq, Show, Default)
+pub struct Asked {
+    pub width: Option<u32> = Option.None
+    pub height: Option<u32> = Option.None
+    pub fps: Option<f64> = Option.None
+}
+
+pub fn Asked.is_nothing(a: Asked) -> bool { a.width is .None && a.height is .None && a.fps is .None }
+
+/// The frame rate a stream gets when it asks none and the default is of another size: smooth, and no more.
+priv const FPS_PLAIN: f64 = 30.0
+priv const FPS_SLACK: f64 = 0.01
+
+/// The native format for `asked`: the smallest size at or above it (the largest when none is), so a frame is never upscaled;
+/// at that size the slowest rate at or above the one asked (the fastest when none is), and the camera's own JPEG over raw
+/// frames remoted would encode. Nothing asked is the camera's default format.
+pub fn choose(formats: Formats, asked: Asked) -> Option<Format> {
+    if formats.list.is_empty() { return .None }
+    let default: Option<Format> = .None
+    if formats.default is .Some(said) && formats.list.any({ f => f.is_same_picture(said) }) { default = .Some(said) }
+    let size: Format = if asked.width is .None && asked.height is .None && default is .Some(said) {
+        said
+    } else {
+        sized(formats.list, asked)
+    }
+    let there: Vec<Format> = formats.list.filter({ f => f.width == size.width && f.height == size.height })
+    let is_of_default: bool = default is .Some(said) && said.width == size.width && said.height == size.height
+    let fps: f64 = if asked.fps is .Some(want) {
+        slowest(there, want) ?? fastest(there, std.f64.MAX) ?? 0.0
+    } else if is_of_default && default is .Some(said) {
+        said.fps.fps
+    } else {
+        fastest(there, FPS_PLAIN + FPS_SLACK) ?? slowest(there, 0.0) ?? 0.0
+    }
+    let found: Option<Format> = .None
+    for f in there {
+        if (f.fps.fps - fps).abs() >= FPS_SLACK { continue }
+        if f.encoding is .Mjpeg { return .Some(f) }
+        if found is .None { found = .Some(f) }
+    }
+    found
+}
+
+/// The first of the smallest formats at or above the size asked, or the last of the largest there are.
+priv fn sized(list: [Format], asked: Asked) -> Format {
+    let least: Option<Format> = .None
+    let most: Format = list[0]
+    for f in list {
+        let is_less: bool = if least is .Some(held) { (f.area(), f.width) < (held.area(), held.width) } else { true }
+        if is_less && f.width >= (asked.width ?? 0) && f.height >= (asked.height ?? 0) { least = .Some(f) }
+        if (f.area(), f.width) >= (most.area(), most.width) { most = f }
+    }
+    if asked.width is .None && asked.height is .None { return most }
+    least ?? most
+}
+
+/// The slowest rate there at `least` or above it.
+priv fn slowest(list: [Format], least: f64) -> Option<f64> {
+    let found: Option<f64> = .None
+    for f in list { if f.fps.fps + FPS_SLACK >= least && f.fps.fps < (found ?? std.f64.INFINITY) { found = .Some(f.fps.fps) } }
+    found
+}
+
+/// The fastest rate there at `most` or below it.
+priv fn fastest(list: [Format], most: f64) -> Option<f64> {
+    let found: Option<f64> = .None
+    for f in list { if f.fps.fps <= most && f.fps.fps > (found ?? -std.f64.INFINITY) { found = .Some(f.fps.fps) } }
+    found
+}
+
+/// A control the camera cannot take, and why: the route's 400 `{error, control}`.
+@derive(jsonx.Json, Eq, Show)
+pub struct Rejected { pub control: str, pub error: str }
+
+/// Whether every change can be taken as the controls stand, before any is applied: one that cannot refuses them all.
+pub fn check(controls: [Control], changes: [Change]) -> Option<Rejected> {
+    for change in changes {
+        let .Some(at) = controls.find_index({ c => c.id == change.id }) else {
+            return .Some(Rejected { control: change.id.clone(), error: "this camera has no control ${std.text.fmt_quoted(change.id)}" })
+        }
+        if why_not(controls[at], change.to) is .Some(error) { return .Some(Rejected { control: change.id.clone(), error }) }
+    }
+    .None
+}
+
+priv fn why_not(control: Control, to: Setting) -> Option<str> {
+    let label: str = control.label.clone()
+    let value: i64 = match to {
+        .Auto => return if control.auto_capable { .None } else { .Some("$label cannot be left to the camera: set a value") },
+        .Value(value) => value,
+    }
+    match control.kind {
+        .Boolean if value != 0 && value != 1 => return .Some("$label is 0 or 1, not $value"),
+        .Menu => {
+            let options: Vec<Choice> = control.options.clone() ?? []
+            if options.any({ option => option.value == value }) { return .None }
+            let words: Vec<str> = ["${option.value} (${option.label})" for option in options]
+            return .Some("$label is one of ${std.text.join(words, ", ")}, not $value")
+        },
+        .Range | .Boolean => {},
+    }
+    let step: i64 = std.num.max(control.step, 1)
+    // Each side by itself: a driver's limits may be further apart than a number can say.
+    let is_on_step: bool = (value % step - control.min % step) % step == 0
+    if value >= control.min && value <= control.max && is_on_step { return .None }
+    .Some("$label is ${control.min} to ${control.max} in steps of $step, not $value")
+}

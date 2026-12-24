@@ -1,0 +1,38 @@
+namespace remoted.media.wayland
+
+fn session() -> remoted.media.wayland.portal.Session {
+    remoted.media.wayland.portal.Session { handle: "/session/1", streams: [], input: true, cursor_metadata: true }
+}
+
+test "one viewer has the person asked, and the others hear how it stands" {
+    let s: State = State {}
+    let now: u64 = 1000 * SECOND
+    assert s.said(now) == ("none", Option.Some("the person at this computer will be asked to allow sharing its screen when a viewer opens it"))
+    s.has_token = true
+    assert s.said(now) == ("remembered", Option.None)
+    assert s.next(now) == .Ask
+    // Whoever comes while the dialog is up has no other one shown.
+    assert s.next(now + SECOND) == .Hear { why: ASKING }
+    assert s.said(now + 3 * SECOND) == ("pending", Option.Some("$ASKING (asked 3 s ago)"))
+    s.consent = .Granted { number: 7, session: session() }
+    assert s.said(now) == ("granted", Option.None)
+    assert s.next(now) == .Have(7, session())
+}
+
+test "a refusal stands for a minute, and a failure is tried again at once" {
+    let s: State = State {}
+    let now: u64 = 1000 * SECOND
+    s.consent = .Refused { at: now, why: "they said no" }
+    assert s.said(now) == ("refused", Option.Some("they said no"))
+    assert s.next(now) == .Hear { why: "they said no; they will be asked again in 60 s" }
+    assert s.next(now + 59 * SECOND + SECOND / 2) == .Hear { why: "they said no; they will be asked again in 1 s" }
+    assert s.next(now + 60 * SECOND) == .Ask
+    s.consent = .Failed { why: "no portal" }
+    assert s.said(now) == ("failed", Option.Some("no portal"))
+    assert s.next(now) == .Ask
+}
+
+test "nobody is asked once remoted is ending" {
+    let s: State = State { consent: .Granted { number: 1, session: session() }, is_leaving: true }
+    assert s.next(1) == .Hear { why: "remoted stopped" }
+}

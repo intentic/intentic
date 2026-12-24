@@ -1,0 +1,89 @@
+/// `--when-idle`: a warm move holds its stop until nobody's turn is cut by it.
+///
+/// The sandbox's daemon writes how many turns run into its heartbeat at least every minute ([[ic.sandbox.fix.chain]],
+/// what a sleep reads too), so after the warm pass the source reads it every few seconds and stops the moment it says
+/// none. While it waits it says so, to the daemon and through the stream to the target, which keeps the connection from
+/// going quiet; and every ten minutes it sends what changed, so the last pass stays small however long the wait. A
+/// sandbox whose heartbeat says nothing (an older daemon, a stale file) is not waited for: there is nothing to protect
+/// that could be read. Past the cap the move gives up, the sandbox still running and the target told why.
+namespace ic.sandbox.device_move
+
+/// What the heartbeat says.
+@derive(Copy, Eq, Show)
+enum Reading {
+    Idle,
+    Busy { turns: u32 },
+    /// No heartbeat, or one too old to believe.
+    Unknown,
+}
+
+fn reading(signal: Option<ic.sandbox.fix.chain.WorkSignal>, now: u64) -> Reading {
+    let .Some(signal) = signal else { return .Unknown }
+    match signal.turns(now) {
+        .Some(0) => .Idle,
+        .Some(turns) => .Busy { turns },
+        .None => .Unknown,
+    }
+}
+
+/// The limits of a wait, in milliseconds.
+@derive(Copy, Eq, Show)
+struct Patience {
+    /// How long it waits before it gives up.
+    cap: u64 = 21_600_000
+    /// How often it says that it waits.
+    tell: u64 = 30_000
+    /// How old the last warm pass gets before what changed since is sent.
+    refresh: u64 = 600_000
+    /// How often the heartbeat is read while it says that a turn runs.
+    read: u64 = 5_000
+}
+
+/// A wait as it goes: when it began, when the last pass ended, and when it was last said. Times are of one clock that
+/// only goes forward, in milliseconds.
+struct Waiting {
+    patience: Patience
+    began: u64
+    passed: u64
+    told: Option<u64> = .None
+    refreshes: u32 = 0
+}
+
+fn Waiting.begin(patience: Patience, now: u64) -> Waiting { Waiting { patience, began: now, passed: now } }
+
+fn Waiting.waited(w: Waiting, now: u64) -> u64 { now.saturating_sub(w.began) }
+
+/// What a reading asks for.
+@derive(Eq, Show)
+enum Due {
+    /// The wait is over; `known` says whether because the sandbox is idle.
+    Over { known: bool },
+    GiveUp { why: str },
+    /// It goes on, after what is due now: saying so, and a pass.
+    On { tell: bool, refresh: bool },
+}
+
+fn Waiting.due(mut w: Waiting, read: Reading, now: u64) -> Due {
+    let turns = match read {
+        .Idle => return .Over { known: true },
+        .Unknown => return .Over { known: false },
+        .Busy { turns } => turns,
+    }
+    if w.waited(now) >= w.patience.cap {
+        return .GiveUp {
+            why: "it was still busy ($turns turn${if turns == 1 { "" } else { "s" }} running) after waiting ${hours(w.patience.cap)} for it to be idle, so it was left running here.",
+        }
+    }
+    let tell = if w.told is .Some(at) { now.saturating_sub(at) >= w.patience.tell } else { true }
+    if tell { w.told = .Some(now) }
+    let refresh = now.saturating_sub(w.passed) >= w.patience.refresh
+    if refresh { w.refreshes += 1 }
+    .On { tell, refresh }
+}
+
+fn hours(span: u64) -> str {
+    let minutes = span / 60_000
+    if minutes < 60 || minutes % 60 != 0 { return "$minutes minutes" }
+    let hours = minutes / 60
+    "$hours hour${if hours == 1 { "" } else { "s" }}"
+}

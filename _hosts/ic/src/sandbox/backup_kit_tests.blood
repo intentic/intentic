@@ -1,0 +1,152 @@
+namespace ic.sandbox.backup_kit
+
+const PASSPHRASE: str = "correct horse battery"
+
+priv fn key(file: str, content: str) -> KitKey {
+    let (kind, slug) = kind_of(file) ?? ("", .None)
+    KitKey { file: file.clone(), kind: kind.clone(), slug: slug.clone(), content: std.bytes.of_str(content) }
+}
+
+priv fn why<T>(tried: Result<T, ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+/// `kit` with one of its key's parameters edited.
+priv fn edited(kit: std.json.Value, name: str, value: u64) -> std.json.Value {
+    let kdf = ic.json.members(kit, "/kdf")
+    kdf.retain({ field => field.0 != name })
+    kdf.push((name.clone(), ic.json.num(value)))
+    let whole = ic.json.members(kit, "")
+    whole.retain({ field => field.0 != "kdf" })
+    whole.push(("kdf", ic.json.object(move kdf)))
+    ic.json.object(move whole)
+}
+
+test "key files are told apart by name" {
+    assert kind_of("backup-sandbox-a.key") == .Some(("backup", .Some("sandbox-a")))
+    assert kind_of("at-rest-sandbox-a.key") == .Some(("at-rest", .Some("sandbox-a")))
+    assert kind_of("at-rest-shared/k1") == .Some(("at-rest-shared", .None))
+    for other in ["notes.txt", "at-rest-shared/a/b", "at-rest-shared/", "backup-a", ""] {
+        assert kind_of(other) is .None
+    }
+}
+
+test "a kit opens with its passphrase only" {
+    provide { awslc.Native } {
+        let kit = seal(PASSPHRASE, "{\"v\":1}")?
+        assert ic.json.text(kit, "/format") == .Some(FORMAT)
+        assert open(PASSPHRASE, kit)? == std.bytes.of_str("{\"v\":1}")
+        assert why(try open("correct horse batterz", kit)).contains("does not open")
+        // The salt and the nonce are fresh for each.
+        assert ic.json.text(seal(PASSPHRASE, "")?, "/nonce") != ic.json.text(kit, "/nonce")
+    }
+}
+
+/// Made by an earlier ic, in Rust, whose kits are on people's drives.
+const RUST_KIT: str = r#"{"format":"ickit/1","kdf":{"alg":"argon2id","m":65536,"p":1,"salt":"XNu2pKxEK4vSDimE8gQoSg==","t":3},"nonce":"jnjIGv1NYDzaVwb1","sealed":"tWB2jDoBQXQGnbrjRJ1HDg3K05B/M3UfH/tmNLugRnaIQRHJHzKOAxWChEUaCQZlgRpJvb/VTcaWk0zVAKpbcOY36iNq6+0F6kJjJqchY92ztQwdTqPhMfP4qXJOkfzJ5ht8jS1R+4xgzxni29ayPJT6YL3BJ4w/ZgSOGrBgrTz0AQZ/NPfUWvjYa2I1ZkpAgD9B/nb1tN8ac25ZKS4g6F7qVmn2Z8qV7HA259DBE1Pf968vz2uFaV4XrAWhcKrPQ4GvWh6mr9LDdS0ubA32qVJ6GBV5jcUOVi1y0aXilMjFmYLxC6p+lZ7p4ug+0dGXtNJnQCq+mA=="}"#
+
+test "a kit the ic of before made opens" {
+    provide { awslc.Native } {
+        let plain = ic.fake.json(std.text.from_utf8_lossy(open(PASSPHRASE, ic.fake.json(RUST_KIT))?))
+        assert keys_of(plain)? == [key("backup-work.key", "0123456789abcdef")]
+    }
+}
+
+test "a short passphrase is refused" {
+    provide { awslc.Native } {
+        assert why(try seal("short", "x")).contains("at least 12 characters")
+        // Counted in characters, however many bytes each takes.
+        assert why(try seal("ąąąąąąąąąąą", "x")).contains("at least 12 characters")
+    }
+}
+
+test "an edited header does not open" {
+    provide { awslc.Native } {
+        let kit = seal(PASSPHRASE, "x")?
+        assert why(try open(PASSPHRASE, edited(kit, "t", 4))).contains("does not open")
+        for (name, value) in [("m", 4_194_304u64), ("t", 13u64), ("p", 5u64)] {
+            assert why(try open(PASSPHRASE, edited(kit, name, value))).contains("more work")
+        }
+        assert why(try open(PASSPHRASE, edited(kit, "m", 1))).contains("not usable")
+        assert why(try open(PASSPHRASE, edited(kit, "m", std.u64.MAX))).contains("not whole")
+        assert why(try open(PASSPHRASE, ic.fake.json("{\"format\":\"ickit/1\",\"kdf\":{\"alg\":\"argon2id\"}}"))).contains("not whole")
+        for other in ["{}", "[]", "{\"format\":\"ickit/2\"}"] {
+            assert why(try open(PASSPHRASE, ic.fake.json(other))).contains("not an Intentic recovery kit")
+        }
+    }
+}
+
+test "opening writes new keys keeps same ones and never overwrites a different one" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/k")?
+        ic.files.replace("/k/backup-same.key", "s")?
+        ic.files.replace("/k/backup-clash.key", "mine")?
+        let opened = write_keys("/k", [
+            key("backup-new.key", "n"),
+            key("at-rest-shared/k1", "shared"),
+            key("backup-same.key", "s"),
+            key("backup-clash.key", "theirs"),
+            key("at-rest-clash.key", "r"),
+        ])?
+        assert opened == Opened { imported: ["new", "shared:k1"], same: ["same"], conflicts: ["clash"] }
+        assert ic.files.text("/k/backup-clash.key") == .Some("mine")
+        assert ic.files.text("/k/at-rest-clash.key") == .Some("r")
+        assert ic.files.text("/k/at-rest-shared/k1") == .Some("shared")
+    }
+}
+
+test "a kit naming a file outside the keys folder is refused" {
+    for file in ["at-rest-../../x.key", "backup-/etc/x.key", "at-rest-shared/..", "at-rest-shared/a\\b", "x", ""] {
+        let row = ic.json.object([("file", ic.json.str(file)), ("content", ic.json.str("eA=="))])
+        let plain = ic.json.object([("keys", ic.json.items([row]))])
+        assert why(try keys_of(plain)).contains("nothing was written")
+    }
+    let short = ic.fake.json(r#"{"keys":[{"file":"backup-a.key"}]}"#)
+    assert why(try keys_of(short)).contains("does not read")
+    assert keys_of(ic.fake.json(r#"{"keys":[{"file":"backup-a.key","content":"eA=="}]}"#))? == [key("backup-a.key", "x")]
+}
+
+test "a kit is made of every key and opens on another computer" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        std.sys.Env.Test.set("HOST_LABEL", "desk")
+        for dir in ["/h/keys/at-rest-shared", "/out"] { std.sys.Fs.make_dir_all(dir)? }
+        for (file, text) in [
+            ("backup-work.key", "b"),
+            ("at-rest-work.key", "a"),
+            ("at-rest-shared/k1", "s"),
+            ("notes.txt", "n"),
+        ] {
+            ic.files.replace("/h/keys/$file", text)?
+        }
+        bounded.Script.on("docker", bounded.refused(1, "Error: No such object"))
+        std.sys.Stdio.Capture.feed_text("$PASSPHRASE\r\n")
+        make("/out/kit", true)?
+        let written = ic.files.absolute("/out/kit")?.replace("\\", "\\\\")
+        assert std.sys.Stdio.Capture.stdout_text()? == "{\"keys\":3,\"sandboxes\":[\"work\"],\"written\":\"$written\"}\n"
+        let kit = ic.files.text("/out/kit") ?? ""
+        assert kit.ends_with("\n") && !kit.contains("work")
+
+        std.sys.Env.Test.set("INTENTIC_HOME", "/new")
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.feed_text("$PASSPHRASE\n$kit")
+        open_into_keys("-", true)?
+        let said = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+        assert ic.json.list(said, "/imported") == [ic.json.str("shared:k1"), ic.json.str("work")]
+        assert ic.json.text(said, "/sandboxes/0/repo") == .Some("/h/backups/work/repo")
+        for (file, text) in [("backup-work.key", "b"), ("at-rest-work.key", "a"), ("at-rest-shared/k1", "s")] {
+            assert (ic.files.text("/new/keys/$file") ?? "") == text
+        }
+    }
+}
+
+/// A kit that lacks a key says so only on the new computer, when the old one is gone.
+test "a key that cannot be read stops the kit" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let ran = ic.files.with_scratch({ dir =>
+            // A file of a user's own that no read of ends well.
+            let _made = try std.sys.Fs.symlink("/proc/self/mem", ic.files.join(dir, "backup-a.key"))
+            why(try collect(dir))
+        })
+        assert (ran ?? "").contains("No kit was made")
+    }
+}

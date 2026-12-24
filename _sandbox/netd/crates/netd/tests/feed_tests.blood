@@ -1,0 +1,62 @@
+/// The change feed through the program: Node names a checkout on the control socket, and each sync answers where its count stands, moved
+/// by any write that finished before it.
+namespace netd_it.feed
+
+priv fn git(dir: str, arguments: Vec<str>) needs { std.sys.Process } fails { netd_it.Wrong } {
+    let line: Vec<str> = ["-C", dir.clone(), "-c", "user.name=t", "-c", "user.email=t@t"]
+    line.append_cloned(arguments)
+    let output: Option<std.sys.Output> = (try std.sys.Process.run_status(std.sys.Command { program: "git", args: line, cwd: "", stdout: .Null, stderr: .Null, timeout_ns: 10 * netd.span.SECOND })).ok()
+    if output is .Some(done) && done.status is .Code { code: 0 } { return }
+    fail netd_it.Wrong { what: "git ${std.text.join(arguments, " ")}" }
+}
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { netd_it.Wrong } {
+    if (try std.sys.Fs.write(path, std.bytes.of_str(text))) is .Err(_) { fail netd_it.Wrong { what: "$path cannot be written" } }
+}
+
+/// Asks where the checkout's count stands, as Node does, and waits for that answer.
+priv fn sync(mut w: netd_it.World, of: u64, id: u32, dir: str) -> Option<u64> needs { reactor.System } fails { netd_it.Wrong } {
+    w.tell(of, .Ask { id, question: .Sync { dirs: [dir.clone()] } })?
+    w.until("the answer to sync $id", { w => answered(w, of, id) is .Some(_) })?
+    (answered(w, of, id) ?? [])[0]
+}
+
+priv fn answered(w: netd_it.World, of: u64, id: u32) -> Option<Vec<Option<u64>>> {
+    for one in w.netds[of].told {
+        if one is .Answer { id: answers, answer: .Sync { generations } } && answers == id { return .Some(generations.clone()) }
+    }
+    .None
+}
+
+test "a watched checkout counts its writes until it is unwatched" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.start("feed")?
+        w.hello(of)?
+        let repo: str = "${w.netds[of].dir}/repo"
+        std.sys.Fs.make_dir_all(repo)?
+        git(repo, ["init", "-q"])?
+        put("$repo/a.txt", "a\n")?
+        git(repo, ["add", "-A"])?
+        git(repo, ["commit", "-q", "-m", "one"])?
+
+        assert sync(mut w, of, 1, repo)? is .None
+        w.tell(of, .Watch { checkout: netd_wire.WatchedCheckout { dir: repo.clone(), git_dir: "$repo/.git", common_dir: "$repo/.git" } })?
+        // The first count may still be on its way.
+        let first: Option<u64> = .None
+        for id in 2..100 {
+            first = sync(mut w, of, id.to_u32(), repo)?
+            if first is .Some(_) { break }
+            w.pass(20 * netd.span.MILLISECOND)?
+        }
+        assert first is .Some(_)
+        assert sync(mut w, of, 100, repo)? == first
+        put("$repo/a.txt", "b\n")?
+        let after: Option<u64> = sync(mut w, of, 101, repo)?
+        assert (after ?? 0) > (first ?? std.u64.MAX)
+
+        w.tell(of, .Unwatch { dir: repo.clone() })?
+        assert sync(mut w, of, 102, repo)? is .None
+    }
+}

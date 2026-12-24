@@ -44,7 +44,7 @@ priv fn copy_pieces(from: str, to: str, bytes: u64, worker: u64, progress: str) 
         }
         done = 0
         while done < size { done += Kernel.w6(18, dst.to_u64(), memory + done, size - done, at + done, 0, 0)?.to_u64() }
-        if progress != "" { save_file(progress, "${(at + size) * 100 / bytes}", 0o644) catch { std.os.Errno { .. } => {} } }
+        if progress != "" { let _ = try save_file(progress, "${(at + size) * 100 / bytes}", 0o644) }
         at += PIECE * WORKERS
     }
 }

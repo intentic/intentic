@@ -1,0 +1,198 @@
+/// AWS-LC's primitives over byte slices. Every function that can be refused says `fails { Refused }`; a wrong length is
+/// refused by the shim, so no caller can reach memory it did not pass.
+namespace awslc
+
+pub const X25519_BYTES: u64 = 32
+pub const MLKEM1024_PUBLIC_BYTES: u64 = 1568
+pub const MLKEM1024_SECRET_BYTES: u64 = 3168
+pub const MLKEM1024_CIPHERTEXT_BYTES: u64 = 1568
+pub const MLKEM_SHARED_BYTES: u64 = 32
+pub const ED25519_PUBLIC_BYTES: u64 = 32
+pub const ED25519_SIG_BYTES: u64 = 64
+pub const MLDSA87_PUBLIC_BYTES: u64 = 2592
+pub const MLDSA87_SIG_BYTES: u64 = 4627
+pub const GCM_KEY_BYTES: u64 = 32
+pub const GCM_NONCE_BYTES: u64 = 12
+pub const GCM_TAG_BYTES: u64 = 16
+
+/// The library said no: a wrong length, a low-order point, a tag that does not match, no randomness. AWS-LC gives no
+/// more than that on purpose, and neither does this.
+@derive(Copy, Eq, Show)
+pub struct Refused {}
+
+/// The shim. A program's root provides it: `provide { awslc.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn random(mut out: [u8]) -> i32 = "itc_random";
+    priv fn sha256(input: [u8], mut out: [u8]) -> i32 = "itc_sha256";
+    priv fn sha512(input: [u8], mut out: [u8]) -> i32 = "itc_sha512";
+    priv fn sha256_start(mut state: [u8]) -> i32 = "itc_sha256_start";
+    priv fn sha256_more(mut state: [u8], input: [u8]) -> i32 = "itc_sha256_more";
+    priv fn sha256_finish(state: [u8], mut out: [u8]) -> i32 = "itc_sha256_finish";
+    priv fn hmac_sha256(key: [u8], input: [u8], mut out: [u8]) -> i32 = "itc_hmac_sha256";
+    priv fn pbkdf2_sha256(password: [u8], salt: [u8], iterations: u32, mut out: [u8]) -> i32 = "itc_pbkdf2_sha256";
+    priv fn hkdf_sha256(ikm: [u8], salt: [u8], info: [u8], mut out: [u8]) -> i32 = "itc_hkdf_sha256";
+    priv fn same(a: [u8], b: [u8]) -> i32 = "itc_same";
+    priv fn x25519_keypair(mut public_key: [u8], mut secret: [u8]) -> i32 = "itc_x25519_keypair";
+    priv fn x25519_public(secret: [u8], mut public_key: [u8]) -> i32 = "itc_x25519_public";
+    priv fn x25519_agree(secret: [u8], peer: [u8], mut out: [u8]) -> i32 = "itc_x25519_agree";
+    priv fn mlkem1024_keypair(mut public_key: [u8], mut secret: [u8]) -> i32 = "itc_mlkem1024_keypair";
+    priv fn mlkem1024_encapsulate(public_key: [u8], mut ciphertext: [u8], mut shared: [u8]) -> i32 = "itc_mlkem1024_encapsulate";
+    priv fn mlkem1024_decapsulate(secret: [u8], ciphertext: [u8], mut shared: [u8]) -> i32 = "itc_mlkem1024_decapsulate";
+    priv fn aes256gcm_seal(key: [u8], nonce: [u8], aad: [u8], plain: [u8], mut out: [u8]) -> i32 = "itc_aes256gcm_seal";
+    priv fn aes256gcm_open(key: [u8], nonce: [u8], aad: [u8], sealed: [u8], mut out: [u8]) -> i32 = "itc_aes256gcm_open";
+    priv fn ed25519_public(secret: [u8], mut public_key: [u8]) -> i32 = "itc_ed25519_public";
+    priv fn ed25519_sign(secret: [u8], message: [u8], mut signature: [u8]) -> i32 = "itc_ed25519_sign";
+    priv fn ed25519_verify(public_key: [u8], message: [u8], signature: [u8]) -> i32 = "itc_ed25519_verify";
+    priv fn mldsa87_verify(public_key: [u8], message: [u8], signature: [u8]) -> i32 = "itc_mldsa87_verify";
+    priv fn pem_first(pem: [u8], label: [u8], mut out: [u8], mut wrote: u64) -> i32 = "itc_pem_first";
+    priv fn certificate_dates(der: [u8], mut from: i64, mut until: i64) -> i32 = "itc_certificate_dates";
+    priv fn certificate_issue(
+        names: [u8],
+        from: i64,
+        until: i64,
+        kind: i32,
+        authority: i32,
+        flaw: i32,
+        issuer: [u8],
+        issuer_key: [u8],
+        mut certificate: [u8],
+        mut certificate_wrote: u64,
+        mut key: [u8],
+        mut key_wrote: u64,
+    ) -> i32 = "itc_certificate_issue";
+}
+
+priv fn checked(answer: i32) fails { Refused } {
+    if answer != 1 { fail Refused {} }
+}
+
+/// Fills `out` from the operating system's randomness.
+pub fn random_into(mut out: [u8]) needs { Native } fails { Refused } {
+    checked(Native.random(mut out))?
+}
+
+pub fn sha256(input: [u8]) -> [u8; 32] needs { Native } {
+    let out: [u8; 32] = [0; 32]
+    // Refused only for an output of another length, and this one is fixed.
+    assert Native.sha256(input, mut out) == 1
+    out
+}
+
+pub fn sha512(input: [u8]) -> [u8; 64] needs { Native } {
+    let out: [u8; 64] = [0; 64]
+    assert Native.sha512(input, mut out) == 1
+    out
+}
+
+/// A SHA-256 taken in pieces. `finish` leaves it as it was, so it can be asked for the digest of what came so far.
+pub struct Sha256 { priv state: [u8; 112] }
+
+pub fn Sha256.new() -> Sha256 needs { Native } {
+    let state: [u8; 112] = [0; 112]
+    assert Native.sha256_start(mut state) == 1
+    Sha256 { state }
+}
+
+pub fn Sha256.update(mut hash: Sha256, input: [u8]) needs { Native } {
+    assert Native.sha256_more(mut hash.state, input) == 1
+}
+
+pub fn Sha256.finish(hash: Sha256) -> [u8; 32] needs { Native } {
+    let out: [u8; 32] = [0; 32]
+    assert Native.sha256_finish(hash.state, mut out) == 1
+    out
+}
+
+/// HMAC-SHA256 (RFC 2104). A key of any length.
+pub fn hmac_sha256(key: [u8], input: [u8]) -> [u8; 32] needs { Native } {
+    let out: [u8; 32] = [0; 32]
+    // Refused only without memory for the key's schedule.
+    assert Native.hmac_sha256(key, input, mut out) == 1
+    out
+}
+
+/// Whether `tag` is the HMAC-SHA256 of `input`, in a time that says nothing about where it differs.
+pub fn hmac_sha256_verify(key: [u8], input: [u8], tag: [u8]) -> bool needs { Native } {
+    same(hmac_sha256(key, input), tag)
+}
+
+/// PBKDF2-HMAC-SHA256 (RFC 8018), filling `out`. Refused for no iterations.
+pub fn pbkdf2_sha256_into(password: [u8], salt: [u8], iterations: u32, mut out: [u8]) needs { Native } fails { Refused } {
+    checked(Native.pbkdf2_sha256(password, salt, iterations, mut out))?
+}
+
+/// HKDF-SHA256, extract and expand, filling `out` (at most 8160 bytes).
+pub fn hkdf_sha256_into(ikm: [u8], salt: [u8], info: [u8], mut out: [u8]) needs { Native } fails { Refused } {
+    checked(Native.hkdf_sha256(ikm, salt, info, mut out))?
+}
+
+/// Whether two byte strings are equal, in a time that depends on their lengths alone.
+pub fn same(a: [u8], b: [u8]) -> bool needs { Native } {
+    Native.same(a, b) == 1
+}
+
+pub fn x25519_keypair_into(mut public_key: [u8], mut secret: [u8]) needs { Native } fails { Refused } {
+    checked(Native.x25519_keypair(mut public_key, mut secret))?
+}
+
+pub fn x25519_public(secret: [u8]) -> [u8; 32] needs { Native } fails { Refused } {
+    let out: [u8; 32] = [0; 32]
+    checked(Native.x25519_public(secret, mut out))?
+    out
+}
+
+/// The shared secret, refused for a low-order point.
+pub fn x25519_agree_into(secret: [u8], peer: [u8], mut out: [u8]) needs { Native } fails { Refused } {
+    checked(Native.x25519_agree(secret, peer, mut out))?
+}
+
+pub fn mlkem1024_keypair_into(mut public_key: [u8], mut secret: [u8]) needs { Native } fails { Refused } {
+    checked(Native.mlkem1024_keypair(mut public_key, mut secret))?
+}
+
+pub fn mlkem1024_encapsulate_into(public_key: [u8], mut ciphertext: [u8], mut shared: [u8]) needs { Native } fails { Refused } {
+    checked(Native.mlkem1024_encapsulate(public_key, mut ciphertext, mut shared))?
+}
+
+/// The shared secret. A ciphertext for another key gives a wrong secret rather than a refusal (FIPS 203's implicit
+/// rejection); the AEAD keyed from it refuses.
+pub fn mlkem1024_decapsulate_into(secret: [u8], ciphertext: [u8], mut shared: [u8]) needs { Native } fails { Refused } {
+    checked(Native.mlkem1024_decapsulate(secret, ciphertext, mut shared))?
+}
+
+/// The ciphertext with its tag at the end.
+pub fn aes256gcm_seal(key: [u8], nonce: [u8], aad: [u8], plain: [u8]) -> Vec<u8> needs { Native } fails { Refused } {
+    let out: Vec<u8> = Vec.filled(plain.len() + GCM_TAG_BYTES, 0)
+    checked(Native.aes256gcm_seal(key, nonce, aad, plain, mut out))?
+    out
+}
+
+/// The plaintext, or `Refused` when the key, nonce, associated data or any byte is another.
+pub fn aes256gcm_open(key: [u8], nonce: [u8], aad: [u8], sealed: [u8]) -> Vec<u8> needs { Native } fails { Refused } {
+    if sealed.len() < GCM_TAG_BYTES { fail Refused {} }
+    let out: Vec<u8> = Vec.filled(sealed.len() - GCM_TAG_BYTES, 0)
+    checked(Native.aes256gcm_open(key, nonce, aad, sealed, mut out))?
+    out
+}
+
+/// The public half of an Ed25519 key, whose secret is RFC 8032's 32-byte seed.
+pub fn ed25519_public(secret: [u8]) -> [u8; 32] needs { Native } fails { Refused } {
+    let out: [u8; 32] = [0; 32]
+    checked(Native.ed25519_public(secret, mut out))?
+    out
+}
+
+pub fn ed25519_sign(secret: [u8], message: [u8]) -> [u8; 64] needs { Native } fails { Refused } {
+    let out: [u8; 64] = [0; 64]
+    checked(Native.ed25519_sign(secret, message, mut out))?
+    out
+}
+
+pub fn ed25519_verify(public_key: [u8], message: [u8], signature: [u8]) -> bool needs { Native } {
+    Native.ed25519_verify(public_key, message, signature) == 1
+}
+
+/// FIPS 204's pure signature with an empty context.
+pub fn mldsa87_verify(public_key: [u8], message: [u8], signature: [u8]) -> bool needs { Native } {
+    Native.mldsa87_verify(public_key, message, signature) == 1
+}

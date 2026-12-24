@@ -14,7 +14,7 @@ export const EDGE_VERDICT_HEADER = "x-intentic-edge";
 // - dropped: a tunnel was held and the forward failed mid-flight.
 export type { EdgeVerdict };
 
-// Every verdict, so a new one in the Rust enum fails this file's typecheck until it is read here too.
+// Every verdict, so a new one in the edge's enum fails this file's typecheck until it is read here too.
 const VERDICTS: ReadonlySet<string> = new Set(
     Object.keys({ "no-tunnel": true, "unknown-sandbox": true, dropped: true } satisfies Record<EdgeVerdict, true>),
 );

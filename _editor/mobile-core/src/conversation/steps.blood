@@ -1,0 +1,515 @@
+/// What an agent's row thought and did before its words, as the web's phone transcript draws it
+/// (`transcript/asides/ChatTurnAsides.vue`, `tools/*`): folded under one line ("Show thinking and 3 steps") that opens in
+/// place, or, with "Always show steps" on, one row per call with the thought folded to its latest line. A call's row is its
+/// glyph, its name and what it acted on, with its result's phrase at the far edge ("3 matches", "+12 −3", "exit 2"); pressed,
+/// it opens to its output, its diff, or the subagent's own calls (output.blood). Consecutive calls of one tool on one target
+/// fold into one row ("Read ×3").
+namespace mobile.conversation
+
+/// How far each level of a delegation's calls hangs under it, in dp.
+priv const NEST: i32 = 16
+/// How deep a delegation's nested calls are drawn before they are counted instead.
+priv const TOOL_DEPTH: i32 = 2
+/// A run of this many calls of one tool on one target folds into one row (toolGrouping.ts).
+priv const GROUP: u64 = 3
+const TARGET_CHARS: u64 = 56
+priv const COMMAND_CHARS: u64 = 64
+
+fn steps(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
+    let whole: str = row.thinking ?? ""
+    let thinking: view str = trimmed(whole)
+    let tools: view Vec<mobile.wire.Tool> = row.tools ?? []
+    if thinking.len() == 0 && tools.len() == 0 { return }
+    if c.settings.steps {
+        // Every call a row of its own; the thought still a line that opens.
+        if thinking.len() > 0 {
+            b.block(false)
+            thought(mut b, thinking, c)
+        }
+        if tools.len() > 0 {
+            b.block(false)
+            let index: u32 = 0
+            calls(mut b, tools[..], c, 0, mut index)
+            b.line()
+            show_steps(mut b, false)
+        }
+        return
+    }
+    let open: bool = c.pressed.is_open(PART_STEPS)
+    b.block(false)
+    band(mut b, thinking, tools[..], c, open)
+    if !open { return }
+    if thinking.len() > 0 { thinking_whole(mut b, thinking, HANG) }
+    if tools.len() > 0 {
+        b.line()
+        let index: u32 = 0
+        calls(mut b, tools[..], c, 0, mut index)
+    }
+    b.line()
+    show_steps(mut b, true)
+}
+
+/// The line the thought and the calls fold under.
+priv fn band(mut b: mobile.render.Builder, thinking: str, tools: [mobile.wire.Tool], c: Context, open: bool) {
+    let failed: i64 = 0
+    let working: Option<u64> = .None
+    for i in 0..tools.len() {
+        if tools[i].status is .Failed { failed += 1 }
+        if running(tools[i]) { working = .Some(i) }
+    }
+    let count: i64 = tools.len().to_i64()
+    let start: i32 = b.at()
+    opener(mut b, open)
+    let label: i32 = b.at()
+    if count == 0 {
+        b.say(mobile.words.CHAT_CHAT_TURN_ASIDES_THINKING)
+    } else if open {
+        b.count(mobile.words.CHAT_CHAT_TURN_ASIDES_STEPS, count)
+    } else if thinking.len() > 0 {
+        b.count(mobile.words.CHAT_CHAT_TURN_ASIDES_SHOW_THINKING_AND_STEPS, count)
+    } else {
+        b.count(mobile.words.CHAT_CHAT_TURN_ASIDES_SHOW_STEPS, count)
+    }
+    let tone: i32 = if c.live && working is .Some(_) { mobile.render.TONE_ACCENT } else { mobile.render.TONE_SUBTLE }
+    b.span(label, b.at(), mobile.render.SPAN_TONE, tone)
+    if failed > 0 {
+        b.toned(" · ", mobile.render.TONE_SUBTLE)
+        let at: i32 = b.at()
+        b.fill(mobile.words.CHAT_CHAT_JOB_ROW_FAILURES, .None) { b, _name => b.number(failed) }
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_DANGER)
+    }
+    // While the run streams, what it is doing now, as the shut band's breathing says on the web.
+    if c.live && !open {
+        if working is .Some(i) {
+            b.toned(" · ", mobile.render.TONE_SUBTLE)
+            let at: i32 = b.at()
+            b.push(tools[i].name)
+            if tools[i].target is .Some(target) && target.len() > 0 {
+                b.push(" ")
+                mono(mut b, cut(target, TARGET_CHARS))
+            }
+            b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
+        } else if thinking.len() > 0 {
+            b.push("\n")
+            thinking_line(mut b, thinking)
+        }
+    }
+    folds(mut b, start, PART_STEPS)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+}
+
+/// The one press that keeps every run's steps shown in every chat, or folds them all again.
+priv fn show_steps(mut b: mobile.render.Builder, show: bool) {
+    let start: i32 = b.at()
+    if show {
+        b.say(mobile.words.CHAT_CHAT_TURN_ASIDES_ALWAYS_SHOW_STEPS)
+    } else {
+        b.icon(glyph.CHEVRON_UP, mobile.render.TONE_SUBTLE)
+        b.say(mobile.words.CHAT_CHAT_TURN_ASIDES_FOLD_STEPS)
+    }
+    b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.span(start, b.at(), mobile.render.SPAN_PRESS, mobile.render.press(mobile.render.ACT_STEPS, if show { 1 } else { 0 }))
+}
+
+/// The thought as a line that opens to the whole of it.
+priv fn thought(mut b: mobile.render.Builder, thinking: str, c: Context) {
+    let open: bool = c.pressed.is_open(PART_THINKING)
+    let start: i32 = b.at()
+    opener(mut b, open)
+    if open {
+        b.say_toned(mobile.words.CHAT_CHAT_TURN_ASIDES_THINKING, mobile.render.TONE_SUBTLE)
+    } else {
+        thinking_line(mut b, thinking)
+    }
+    folds(mut b, start, PART_THINKING)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    if open { thinking_whole(mut b, thinking, HANG) }
+}
+
+fn running(tool: mobile.wire.Tool) -> bool { tool.status is .Pending | .InProgress }
+
+/// Where the run of calls from `at` on ends, which are of one tool on one target, and whether it folds into one row.
+priv fn run_from(tools: [mobile.wire.Tool], at: u64) -> (u64, bool) {
+    let end: u64 = at + 1
+    while end < tools.len() && alike(tools[at], tools[end]) { end += 1 }
+    (end, end - at >= GROUP)
+}
+
+/// Whether two calls are of one tool on one target.
+priv fn alike(a: mobile.wire.Tool, b: mobile.wire.Tool) -> bool {
+    let kin: bool = delegates(a)
+    kin == delegates(b) && (kin || a.name == b.name) && (a.target ?? "") == (b.target ?? "")
+}
+
+/// One run of calls, consecutive calls of one tool on one target grouped. `index` counts every call, drawn or not.
+fn calls(mut b: mobile.render.Builder, tools: [mobile.wire.Tool], c: Context, depth: i32, mut index: u32) {
+    let at: u64 = 0
+    while at < tools.len() {
+        let (end, grouped) = run_from(tools, at)
+        if grouped {
+            group(mut b, tools[at..end], c, depth, mut index)
+        } else {
+            for i in at..end { call(mut b, tools[i], c, depth, mut index) }
+        }
+        at = end
+    }
+}
+
+/// The key a press on a call (or a group of them) turns it over by, kept across the row's changes: its id, hashed.
+@overflow(wrap)
+fn key_of(id: str, group: bool) -> u64 {
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    for i in 0..id.len() { hash = (hash ^ id.byte(i).to_u64()).wrapping_mul(0x0100_0000_01b3) }
+    if group { ~hash } else { hash }
+}
+
+/// The key of the call (or group) a row's press `n` named: the same walk [[calls]] numbers them by, every call counted
+/// whether or not it is drawn, so a number names one call whatever is open.
+fn key_at(tools: [mobile.wire.Tool], n: u32) -> Option<u64> {
+    let index: u32 = 0
+    walk(tools, n, mut index)
+}
+
+priv fn walk(tools: [mobile.wire.Tool], n: u32, mut index: u32) -> Option<u64> {
+    let at: u64 = 0
+    while at < tools.len() {
+        let (end, grouped) = run_from(tools, at)
+        if grouped {
+            if index == n { return .Some(key_of(tools[at].id, true)) }
+            index += 1
+        }
+        for i in at..end {
+            if index == n { return .Some(key_of(tools[i].id, false)) }
+            index += 1
+            if walk(tools[i].children ?? [], n, mut index) is .Some(found) { return .Some(found) }
+        }
+        at = end
+    }
+    .None
+}
+
+/// Counts calls that are not drawn.
+fn counted(tools: [mobile.wire.Tool], mut index: u32) { let _ = walk(tools, std.u32.MAX, mut index) }
+
+priv fn group(mut b: mobile.render.Builder, tools: [mobile.wire.Tool], c: Context, depth: i32, mut index: u32) {
+    let first: view mobile.wire.Tool = tools[0]
+    let part: u32 = PART_TOOLS + index
+    index += 1
+    let open: bool = c.pressed.toggled(key_of(first.id, true))
+    let failed: bool = false
+    for tool in tools { if tool.status is .Failed { failed = true } }
+    b.line()
+    let start: i32 = b.at()
+    opener(mut b, open)
+    b.icon(icon_of(first), if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
+    b.toned(name_of(first, c.settings.locale), if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_MUTED })
+    if first.target is .Some(target) && target.len() > 0 {
+        b.push("  ")
+        let at: i32 = b.at()
+        mono(mut b, cut(target, TARGET_CHARS))
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
+    }
+    b.push("\t")
+    let end: i32 = b.at()
+    if diff_summary(tools) is .Some(diff) {
+        b.push(diff)
+        b.push(" ")
+    }
+    b.push("×")
+    b.number(tools.len().to_i64())
+    far_edge(mut b, end, mobile.render.TONE_SUBTLE)
+    close_line(mut b, start, depth, .Some(part))
+    for tool in tools {
+        if open {
+            call(mut b, tool, c, depth + 1, mut index)
+        } else {
+            index += 1
+            counted(tool.children ?? [], mut index)
+        }
+    }
+}
+
+/// Ends a call's line: the meta tier, its indent, and the press that opens it.
+priv fn close_line(mut b: mobile.render.Builder, start: i32, depth: i32, part: Option<u32>) {
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.span(start, b.at(), mobile.render.SPAN_INDENT, NEST * depth)
+    if part is .Some(p) { folds(mut b, start, p) }
+    b.push("\n")
+}
+
+/// Whether a call started a subagent, whichever door it came through (toolPresentation.ts `delegates`).
+fn delegates(tool: mobile.wire.Tool) -> bool {
+    if tool.subagent is .Some(_) { return true }
+    if tool.name == "mcp__subagents__spawn" || tool.name == "mcp__custom-user-tools__spawn" { return true }
+    std.text.eq_ignore_ascii_case(tool.name, "agent") || std.text.eq_ignore_ascii_case(tool.name, "task")
+}
+
+/// The glyph a call wears: its presenter's, else its kind's (toolPresentation.ts `iconOf`).
+priv fn icon_of(tool: mobile.wire.Tool) -> i32 {
+    if delegates(tool) { return glyph.USERS }
+    let lower: str = std.text.ascii_lower_str(tool.name)
+    if lower.starts_with("browser ") { return glyph.GLOBE }
+    match lower {
+        "show page" | "ask on a page" | "webfetch" => glyph.GLOBE,
+        "websearch" => glyph.SEARCH,
+        "askuserquestion" => glyph.QUESTION_CIRCLE,
+        _ => match tool.category {
+            .Read => glyph.FILE,
+            .Edit => glyph.FILE_EDIT,
+            .Delete => glyph.TRASH,
+            .Move => glyph.FORWARD,
+            .Search => glyph.SEARCH,
+            .Execute => glyph.CODE,
+            .Think => glyph.SPARKLES,
+            .Fetch => glyph.GLOBE,
+            .Generic | .Unknown(_) => glyph.COG,
+        },
+    }
+}
+
+/// A call's name as a developer reads it: an MCP wire id as words (`Subagents · wait`), a subagent as one.
+priv fn name_of(tool: mobile.wire.Tool, locale: mobile.words.Locale) -> str {
+    if delegates(tool) { return mobile.render.said(locale, mobile.words.SHARED_SUBAGENT, .None) { _b, _name => () } }
+    if tool.name.starts_with("mcp__") && (try tool.name.find_from("__", 5)) is .Ok(at) && at > 5 && at + 2 < tool.name.len() {
+        return "${capital(spoken(tool.name[5..at]))} · ${spoken(tool.name[at + 2..])}"
+    }
+    tool.name.clone()
+}
+
+/// A wire id's part as words.
+priv fn spoken(part: str) -> str { trimmed(part.replace("_", " ").replace("-", " ")).to_owned() }
+
+/// A call's text output, joined.
+priv fn text_of(tool: mobile.wire.Tool) -> str {
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    for content in tool.content ?? [] { if content is .Text { text: piece } { text.push_str(piece) } }
+    text.into_str_lossy()
+}
+
+/// The phrase a call's row ends on (toolPresentation.ts `summaryOf`); whether it has one.
+priv fn summary(mut b: mobile.render.Builder, tool: mobile.wire.Tool, text: str, live: bool) -> bool {
+    let works: bool = running(tool)
+    if works && !live {
+        b.say(mobile.words.CHAT_CHAT_TOOL_CARD_INTERRUPTED)
+        return true
+    }
+    if tool.status is .Failed {
+        if tool.exit_code is .Some(code) {
+            b.fill(mobile.words.CHAT_TOOL_PRESENTATION_EXIT, .None) { b, _name => b.number(code) }
+        } else {
+            b.say(mobile.words.CHAT_TOOL_PRESENTATION_FAILED)
+        }
+        return true
+    }
+    let lower: str = std.text.ascii_lower_str(tool.name)
+    let finds: bool = lower == "grep" || lower == "glob"
+    if finds && !works {
+        if !has_words(text) {
+            b.say(mobile.words.CHAT_TOOL_PRESENTATION_NO_MATCHES)
+        } else if lower == "grep" {
+            b.count(mobile.words.CHAT_TOOL_PRESENTATION_MATCHES, lines_with_words(text))
+        } else {
+            b.count(mobile.words.CHAT_TOOL_PRESENTATION_FILES, lines_with_words(text))
+        }
+        return true
+    }
+    if (lower == "read" || lower == "browser snapshot") && text.len() > 0 {
+        b.count(mobile.words.CHAT_TOOL_PRESENTATION_LINES, lines_with_words(text))
+        return true
+    }
+    let changed: Changed = Changed {}
+    changed.add(tool)
+    let .Some(diff) = changed.said() else { return false }
+    b.push(diff)
+    true
+}
+
+/// `+12 −3` across the calls' diffs; none when they carry none.
+priv fn diff_summary(tools: [mobile.wire.Tool]) -> Option<str> {
+    let sum: Changed = Changed {}
+    for tool in tools { sum.add(tool) }
+    sum.said()
+}
+
+/// How many lines diffs added and took away.
+struct Changed {
+    added: u64 = 0
+    removed: u64 = 0
+    any: bool = false
+}
+
+priv fn Changed.add(mut sum: Changed, tool: mobile.wire.Tool) {
+    for content in tool.content ?? [] {
+        let .Diff { old_text, new_text, .. } = content else { continue }
+        sum.any = true
+        for line in diff_lines(old_text ?? "", new_text) {
+            match line.side {
+                .New => sum.added += 1,
+                .Old => sum.removed += 1,
+                .Both => (),
+            }
+        }
+    }
+}
+
+priv fn Changed.said(sum: Changed) -> Option<str> { if sum.any { .Some("+${sum.added} −${sum.removed}") } else { .None } }
+
+/// One call's row, and under it, when open, what it produced.
+priv fn call(mut b: mobile.render.Builder, tool: mobile.wire.Tool, c: Context, depth: i32, mut index: u32) {
+    let part: u32 = PART_TOOLS + index
+    index += 1
+    let text: str = text_of(tool)
+    let failed: bool = tool.status is .Failed
+    let children: view Vec<mobile.wire.Tool> = tool.children ?? []
+    // A command's row is its command line, the name said nothing more (ChatToolCard's `commandLine`).
+    let command: str = if tool.category is .Execute && !delegates(tool) { tool.target.clone() ?? "" } else { "" }
+    let opens: bool = has_more(tool, text) || command.len() > 0
+    // Open while it runs or once it failed; a press turns that over and keeps it.
+    let open: bool = opens && (running(tool) || failed) != c.pressed.toggled(key_of(tool.id, false))
+    b.line()
+    let start: i32 = b.at()
+    if opens { opener(mut b, open) }
+    if running(tool) && c.live {
+        b.icon(glyph.SPINNER, mobile.render.TONE_ACCENT)
+    } else if running(tool) {
+        b.icon(glyph.CLOCK, mobile.render.TONE_SUBTLE)
+    } else {
+        b.icon(icon_of(tool), if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
+    }
+    let ink: i32 = if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_MUTED }
+    if command.len() > 0 {
+        let at: i32 = b.at()
+        mono(mut b, cut(first_line(command), COMMAND_CHARS))
+        b.span(at, b.at(), mobile.render.SPAN_TONE, ink)
+    } else {
+        b.toned(name_of(tool, c.settings.locale), ink)
+        acted_on(mut b, tool)
+    }
+    // A subagent still working says what it does now and what it spent.
+    let at_work: bool = c.live && tool.subagent is .Some(s) && (s.status == "running" || s.status == "pending" || s.status == "blocked")
+    if at_work && tool.subagent is .Some(s) {
+        if s.background == .Some(true) {
+            b.push("  ")
+            b.say_toned(mobile.words.CHAT_CHAT_TOOL_CARD_BACKGROUND, mobile.render.TONE_SUBTLE)
+        }
+        if s.status == "blocked" {
+            b.push("  ")
+            b.say_toned(mobile.words.CHAT_CHAT_TOOL_CARD_NEEDS_INPUT, mobile.render.TONE_WARNING)
+        }
+    }
+    b.push("\t")
+    let end: i32 = b.at()
+    let said: bool = if at_work { spent(mut b, tool) } else { summary(mut b, tool, text, c.live) }
+    if tool.started_at is .Some(from) && tool.ended_at is .Some(to) {
+        let took: i64 = to.at.saturating_sub(from.at)
+        if took >= 1000 {
+            if said { b.push(" · ") }
+            elapsed(mut b, took.to_f64() / 1000.0)
+            said = true
+        }
+    }
+    if said {
+        far_edge(mut b, end, if failed { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
+    } else {
+        // No phrase: the tab would push nothing.
+        b.trim_tab()
+    }
+    // The subagent's own conversation, for one the sandbox spawned: a press opens it.
+    if tool.subagent is .Some(s) && s.kind == "spawned" && s.id is .Some(id) {
+        b.push("  ")
+        let at: i32 = b.at()
+        b.icon(glyph.ARROW_UP_RIGHT, mobile.render.TONE_SUBTLE)
+        b.say(mobile.words.CHAT_CHAT_TOOL_CARD_OPEN_ITS_CONVERSATION)
+        goes_to(mut b, at, "agent:$id")
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    }
+    close_line(mut b, start, depth, if opens { .Some(part) } else { .None })
+    if !open {
+        counted(children[..], mut index)
+        return
+    }
+    let hang: i32 = HANG + NEST * depth
+    if tool.subagent is .Some(s) && s.summary is .Some(words) && has_words(words) {
+        let at: i32 = b.at()
+        b.toned(trimmed(words), if s.error is .Some(_) { mobile.render.TONE_DANGER } else { mobile.render.TONE_MUTED })
+        b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        b.span(at, b.at(), mobile.render.SPAN_INDENT, hang)
+        b.push("\n")
+    }
+    if tool.thinking is .Some(thinking) && has_words(thinking) {
+        thinking_whole(mut b, thinking, hang)
+        b.push("\n")
+    }
+    if children.len() > 0 && depth + 1 < TOOL_DEPTH {
+        calls(mut b, children[..], c, depth + 1, mut index)
+    } else {
+        counted(children[..], mut index)
+        let below: u64 = children.len().saturating_add(tool.nested ?? 0)
+        if below > 0 { hidden(mut b, below, hang) }
+    }
+    output(mut b, tool, text, command, hang)
+}
+
+/// Whether a call has anything to open to beside its command.
+priv fn has_more(tool: mobile.wire.Tool, text: str) -> bool {
+    if has_words(text) || tool.input is .Some(_) || (tool.nested ?? 0) > 0 { return true }
+    if tool.children is .Some(children) && children.len() > 0 { return true }
+    if tool.thinking is .Some(thinking) && thinking.len() > 0 { return true }
+    if tool.subagent is .Some(s) && s.summary is .Some(_) { return true }
+    for content in tool.content ?? [] { if content is .Diff { .. } | .Image { .. } { return true } }
+    false
+}
+
+/// What a call acted on, after its name: a subagent's task, or its target, which opens the file it names.
+priv fn acted_on(mut b: mobile.render.Builder, tool: mobile.wire.Tool) {
+    if tool.subagent is .Some(s) {
+        let about: Vec<str> = []
+        for part in [s.kind.clone(), s.description.clone() ?? ""] {
+            if part.len() > 0 && part != "subagent" && part != "spawned" { about.push(part.clone()) }
+        }
+        if about.len() > 0 {
+            b.push("  ")
+            b.toned(cut(std.text.join(about, " · "), TARGET_CHARS), mobile.render.TONE_MUTED)
+        }
+        return
+    }
+    let .Some(target) = tool.target else { return }
+    if target.len() == 0 { return }
+    b.push("  ")
+    let at: i32 = b.at()
+    mono(mut b, cut(target, TARGET_CHARS))
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
+    // Where the call acted, when it names a file: a press opens it.
+    if tool.locations is .Some(places) && places.len() > 0 {
+        let line: str = if places[0].line is .Some(n) { ":${n.to_i64()}" } else { "" }
+        goes_to(mut b, at, "file:${places[0].path}$line")
+    }
+}
+
+/// What a subagent at work has spent; whether anything was said.
+priv fn spent(mut b: mobile.render.Builder, tool: mobile.wire.Tool) -> bool {
+    let .Some(s) = tool.subagent else { return false }
+    let said: bool = false
+    if s.tool_uses is .Some(uses) && uses > 0.0 {
+        b.count(mobile.words.CHAT_CHAT_TOOL_CARD_TOOL_USES, uses.to_i64())
+        said = true
+    }
+    if s.tokens is .Some(tokens) && tokens > 0.0 {
+        if said { b.push(" · ") }
+        b.fill(mobile.words.CHAT_CHAT_TOOL_CARD_KILO_TOKENS, .None) { b, _name => b.number((tokens / 1000.0).round().to_i64()) }
+        said = true
+    }
+    said
+}
+
+/// A delegation's calls past the depth drawn, counted.
+fn hidden(mut b: mobile.render.Builder, count: u64, hang: i32) {
+    b.line()
+    let at: i32 = b.at()
+    more(mut b, std.num.min(count, 0x7fff_ffff_ffff_ffff).to_i64())
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.span(at, b.at(), mobile.render.SPAN_INDENT, hang)
+    b.push("\n")
+}

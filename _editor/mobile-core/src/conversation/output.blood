@@ -1,0 +1,197 @@
+/// What a tool call opens to: its diffs, its pictures, its command and output, or what it was given.
+namespace mobile.conversation
+
+/// Output past this many bytes is cut, as the web caps a card's text (toolPresentation.ts `TEXT_CAP`).
+priv const TEXT_CAP: u64 = 4000
+priv const OUTPUT_LINES: u64 = 40
+priv const FILE_ROWS: u64 = 50
+/// How many lines around a change are shown with it.
+priv const AROUND: u64 = 2
+
+fn output(mut b: mobile.render.Builder, tool: mobile.wire.Tool, text: str, command: str, hang: i32) {
+    let diffs: u64 = 0
+    for content in tool.content ?? [] { if content is .Diff { .. } { diffs += 1 } }
+    let target: str = tool.target.clone() ?? ""
+    for content in tool.content ?? [] {
+        let .Diff { path, old_text, new_text, truncated } = content else { continue }
+        b.line()
+        // The row already names a lone diff's file.
+        if diffs > 1 || !(path.ends_with(target) || target.ends_with(path)) {
+            let at: i32 = b.at()
+            mono(mut b, path)
+            b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+            hung(mut b, at, hang)
+        }
+        let start: i32 = b.at()
+        changes(mut b, diff_lines(old_text ?? "", new_text))
+        if truncated == .Some(true) {
+            b.line()
+            b.toned("…", mobile.render.TONE_SUBTLE)
+        }
+        block(mut b, start, hang)
+    }
+    for content in tool.content ?? [] {
+        let .Image { path } = content else { continue }
+        b.line()
+        let at: i32 = b.at()
+        b.icon(glyph.IMAGE, mobile.render.TONE_SUBTLE)
+        mono(mut b, file_name(path))
+        goes_to(mut b, at, "file:$path")
+        hung(mut b, at, hang)
+    }
+    let finds: bool = std.text.eq_ignore_ascii_case(tool.name, "grep") || std.text.eq_ignore_ascii_case(tool.name, "glob")
+    if command.len() == 0 && finds && files(mut b, text, hang) { return }
+    let given: str = tool.input.clone() ?? ""
+    if command.len() == 0 && !has_words(text) && !has_words(given) { return }
+    b.line()
+    let start: i32 = b.at()
+    if command.len() > 0 {
+        b.toned("$$ ", mobile.render.TONE_SUBTLE)
+        b.push(command)
+        if has_words(text) {
+            b.push("\n\n")
+            capped(mut b, text)
+        }
+    } else if !has_words(text) {
+        capped(mut b, given)
+    } else if std.text.eq_ignore_ascii_case(tool.name, "read") {
+        capped(mut b, unnumbered(text))
+    } else {
+        capped(mut b, text)
+    }
+    block(mut b, start, hang)
+}
+
+/// Ends a line hung under its call.
+priv fn hung(mut b: mobile.render.Builder, start: i32, hang: i32) {
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.span(start, b.at(), mobile.render.SPAN_INDENT, hang)
+    b.push("\n")
+}
+
+/// The changed lines of a diff with a few around each, the rest left out.
+priv fn changes(mut b: mobile.render.Builder, lines: Vec<DiffLine>) {
+    let shown: u64 = 0
+    // Up to where the lines are near the last change seen, and where the next one is.
+    let near: u64 = 0
+    let next: u64 = 0
+    for at in 0..lines.len() {
+        while next < lines.len() && (next < at || lines[next].side == .Both) { next += 1 }
+        if next == at { near = at + AROUND + 1 }
+        if at >= near && (next == lines.len() || next - at > AROUND) { continue }
+        if shown == OUTPUT_LINES * 2 { break }
+        b.line()
+        let from: i32 = b.at()
+        match lines[at].side {
+            .New => {
+                b.push("+ ")
+                b.push(lines[at].text)
+                b.span(from, b.at(), mobile.render.SPAN_DIFF, 1)
+            },
+            .Old => {
+                b.push("- ")
+                b.push(lines[at].text)
+                b.span(from, b.at(), mobile.render.SPAN_DIFF, 2)
+            },
+            .Both => {
+                b.push("  ")
+                b.push(lines[at].text)
+                b.span(from, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
+            },
+        }
+        shown += 1
+    }
+}
+
+/// Lines of output, cut past the web's cap and past a screenful.
+priv fn capped(mut b: mobile.render.Builder, text: str) {
+    let lines: Vec<view str> = std.text.lines_views(trimmed_end(text).to_owned())
+    let written: u64 = 0
+    for at in 0..lines.len() {
+        if at == OUTPUT_LINES || written > TEXT_CAP {
+            b.push("\n")
+            let from: i32 = b.at()
+            more(mut b, (lines.len() - at).to_i64())
+            b.span(from, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+            return
+        }
+        if at > 0 { b.push("\n") }
+        b.push(lines[at])
+        written += lines[at].len()
+    }
+}
+
+/// A read's lines without the `cat -n` numbers its tool printed them with.
+priv fn unnumbered(text: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let first: bool = true
+    for line in std.text.lines_views(text) {
+        if !first { out.push_str("\n") }
+        first = false
+        out.push_str(line[number_end(line)..])
+    }
+    out.into_str_lossy()
+}
+
+/// Where a line's text starts, after the number and the arrow or tab before it.
+priv fn number_end(line: str) -> u64 {
+    let at: u64 = 0
+    while at < line.len() {
+        let (c, width) = mobile.render.scalar(line, at)
+        if !mobile.render.white(c) { break }
+        at += width
+    }
+    let digits: u64 = at
+    while at < line.len() && std.text.is_ascii_digit(line.byte(at)) { at += 1 }
+    if at == digits { return 0 }
+    if at < line.len() && line.byte(at) == '\t' { return at + 1 }
+    if line.matches_at(at, "→") { at + "→".len() } else { 0 }
+}
+
+/// A line of a search's output that reads as `path[:line[:text]]`: where the path and the number end, the same place
+/// where there is no number.
+priv fn hit(line: str) -> Option<(u64, u64)> {
+    let path: u64 = line.find(":") ?? line.len()
+    if line.starts_with("-") || line[..path].contains(" ") { return .None }
+    if !line[..path].contains("/") && !line[..path].contains(".") { return .None }
+    let end: u64 = path + 1
+    while end < line.len() && std.text.is_ascii_digit(line.byte(end)) { end += 1 }
+    if end <= path + 1 || (end < line.len() && line.byte(end) != ':') { end = path }
+    .Some((path, end))
+}
+
+/// A search's hits as paths a press opens, when most of its lines read as one; whether they did.
+priv fn files(mut b: mobile.render.Builder, text: str, hang: i32) -> bool {
+    let (lines, hits) = (0u64, 0u64)
+    for line in std.text.lines_views(text) {
+        if !has_words(line) { continue }
+        lines += 1
+        if hit(trimmed(line)) is .Some(_) { hits += 1 }
+    }
+    if lines == 0 || hits * 2 < lines { return false }
+    let shown: u64 = 0
+    for whole in std.text.lines_views(text) {
+        let line: view str = trimmed(whole)
+        if line.len() == 0 { continue }
+        let .Some((path, end)) = hit(line) else { continue }
+        b.line()
+        let at: i32 = b.at()
+        mono(mut b, line[..path])
+        if end > path { b.toned(line[path..end], mobile.render.TONE_SUBTLE) }
+        goes_to(mut b, at, "file:${line[..end]}")
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
+        hung(mut b, at, hang)
+        shown += 1
+        if shown == FILE_ROWS { break }
+    }
+    if hits > FILE_ROWS { hidden(mut b, hits - FILE_ROWS, hang) }
+    true
+}
+
+/// Closes an output block from `start`: the inset, scrolled sideways rather than wrapped, hung under its call.
+priv fn block(mut b: mobile.render.Builder, start: i32, hang: i32) {
+    b.trim_newlines()
+    b.span(start, b.at(), mobile.render.SPAN_OUTPUT, 0)
+    b.span(start, b.at(), mobile.render.SPAN_INDENT, hang)
+    b.push("\n")
+}

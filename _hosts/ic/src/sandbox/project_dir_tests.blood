@@ -1,0 +1,56 @@
+namespace ic.sandbox.project_dir
+
+test "the shared name cases validate as the contract validates them" {
+    provide { std.sys.SystemFs } {
+        let cases = ic.json.list(ic.fake.shared("_shared/sandbox-contract/src/ids/project-dir.fixture.json"), "/names")
+        assert cases.len() > 10
+        for one in cases {
+            assert is_project_dir_name(ic.json.text(one, "/name") ?? "") == ic.json.flag(one, "/valid").get()?
+        }
+    }
+}
+
+test "a project dir is exactly one valid name under the workspace root" {
+    assert project_dir_name_of("/work/my-app") == .Some("my-app")
+    for other in [
+        "/work", "/work/", "/work/my-app/", "/work/my-app/src", "/work/../etc", "/workshop/my-app", "/work/public",
+    ] {
+        assert project_dir_name_of(other) is .None
+    }
+}
+
+test "a project is placed in its folder and the container is told which" {
+    let project = placement(.Some("/work/my-app"), true, true)?
+    assert project == Placement { remote_dir: .Some("/work/my-app"), project_dir: .Some("/work/my-app") }
+    assert project.installer_vars() == [("SYNC_REMOTE_DIR", "/work/my-app"), ("SYNC_PROJECT", "1")]
+}
+
+test "an ordinary setup is placed on the workspace and names no project" {
+    assert placement(.None, false, true)? == Placement {}
+    assert placement(.None, false, true)?.installer_vars() == []
+    let workspace = placement(.Some("/work"), false, false)?
+    assert workspace == Placement { remote_dir: .Some("/work") }
+    assert workspace.installer_vars() == [("SYNC_REMOTE_DIR", "/work")]
+}
+
+priv fn why(tried: Result<Placement, ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+test "every other shape is refused before anything starts" {
+    // A project with nowhere of its own to go would sync the owner's folder with the whole workspace.
+    assert why(try placement(.None, true, true)).contains("SYNC_PROJECT needs SYNC_REMOTE_DIR=/work/<name>")
+    assert why(try placement(.Some("/work"), true, true)).contains("never into /work itself")
+    // Outside /work, deeper than one level, or a name the daemon serves or seeds.
+    for remote in ["/etc", "/work/a/b", "/work/public", "/work/.intentic", "relative", ""] {
+        assert why(try placement(.Some(remote.clone()), true, true)).contains("is neither /work nor /work/<name>")
+    }
+    // Both halves of the ask, and the local folder it is for.
+    assert why(try placement(.Some("/work/my-app"), false, true)).contains("set SYNC_PROJECT=1 as well")
+    assert why(try placement(.Some("/work/my-app"), true, false)).contains("needs SYNC_DIR")
+}
+
+test "an old apps projects host is refused with what to do instead" {
+    let refusal = retired_projects_host()
+    assert refusal.starts_with("SYNC_PROJECTS_HOST is no longer supported")
+    assert refusal.contains("SYNC_REMOTE_DIR=/work/<name> and SYNC_PROJECT=1")
+    assert refusal.contains("Update the Intentic app")
+}

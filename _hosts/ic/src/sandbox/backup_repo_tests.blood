@@ -1,0 +1,117 @@
+namespace ic.sandbox.backup_repo
+
+const REMOTE: str = "s3:host/bucket/abc"
+
+/// An absolute folder of the system the tests run on.
+priv fn a_folder() -> str { if std.os.target() is .Windows { r"D:\backups\x" } else { "/mnt/nas/backups/x" } }
+
+test "a repository is a restic url or an absolute folder" {
+    for url in [
+        "sftp:me@nas:/backups/x",
+        "s3:s3.amazonaws.com/bucket/x",
+        "rest:https://backup.example/x",
+        "b2:bucket:x",
+        "S3:host/bucket",
+    ] {
+        assert parse(url)? == .Remote { url: url.clone() }
+    }
+    assert parse(" ${a_folder()}\u{a0}")? == .Folder { path: a_folder() }
+    assert parse("sftp:me@nas:/x")?.is_sftp()
+    assert !parse("s3:h/b")?.is_sftp()
+    for refused in ["", "  ", "rclone:remote:x"] { assert (try parse(refused)).is_err() }
+    // A relative folder would reach docker as a volume name.
+    let .Err(relative) = try parse("backups/x") else { fail std.NotFound {} }
+    assert relative.said
+        == "--repo \"backups/x\" is neither a restic URL (sftp: s3: rest: b2: azure: gs: swift:) nor an absolute folder"
+}
+
+test "a url with a password in it is refused" {
+    let secret = "hunter2"
+    let .Err(refused) = try parse("rest:https://ada:$secret@backup.example/x") else { fail std.NotFound {} }
+    assert refused.said.contains("has a password in it")
+    assert parse("rest:https://ada@backup.example/x")?.is_remote()
+    assert parse("rest:https://backup.example/x?a=b:c@d")?.is_remote()
+}
+
+test "a repository named in a sentence cannot end its quotes or drive a terminal" {
+    assert quoted("a\"b\\c") == r#""a\"b\\c""#
+    assert quoted("a\n\t\r\u{1b}[2J") == r#""a\n\t\r\u{1b}[2J""#
+    assert quoted("kopia zapasowa ż") == "\"kopia zapasowa ż\""
+}
+
+test "the repository is kept per sandbox and forgotten on request" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert saved_in("/h", "abc") is .None
+        let remote = Location.Remote { url: REMOTE }
+        save_in("/h", "abc", .Some(remote.clone()), [])?
+        assert saved_in("/h", "abc") == .Some(remote)
+        assert saved_in("/h", "def") is .None
+        assert std.sys.Fs.read_text("/h/backups/abc/repo.json")? == "{\"needs\":[],\"repo\":\"s3:host/bucket/abc\"}\n"
+        save_in("/h", "abc", .None, [])?
+        assert saved_in("/h", "abc") is .None
+        save_in("/h", "abc", .None, [])?
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "a repository file that names none is said and not used" {
+    for torn in ["", "{\"repo\":", "{\"repo\":7}", "[]", "{\"repo\":\"rclone:x\"}"] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            std.sys.Fs.make_dir_all("/h/backups/abc")?
+            std.sys.write_text("/h/backups/abc/repo.json", torn)?
+            assert saved_in("/h", "abc") is .None
+            assert std.sys.Stdio.Capture.stderr_text()?.contains(
+                "/h/backups/abc/repo.json does not name a repository ic can use; backing up to this machine instead.",
+            )
+        }
+    }
+}
+
+test "a remote repository keeps the names of the credentials it needs and never their values" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let needed: Vec<str> = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]
+        save_in("/h", "abc", .Some(.Remote { url: REMOTE }), needed)?
+        assert needs_in("/h", "abc") == needed
+        // A folder needs none, whatever was set when it was saved.
+        save_in("/h", "def", .Some(.Folder { path: "/x" }), needed)?
+        assert needs_in("/h", "def").len() == 0
+        // A repo.json from before names were kept needs none.
+        std.sys.write_text("/h/backups/abc/repo.json", r#"{"repo":"s3:host/bucket/abc"}"#)?
+        assert needs_in("/h", "abc").len() == 0
+        assert needs_in("/h", "nothing").len() == 0
+    }
+}
+
+test "what a run lacks is the needed names its environment does not set" {
+    let needed: Vec<str> = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]
+    assert missing(needed, ["AWS_ACCESS_KEY_ID", "HOME"]) == ["AWS_SECRET_ACCESS_KEY"]
+    assert missing(needed, needed).len() == 0
+    assert missing([], []).len() == 0
+}
+
+test "only credential names reach the restic container and never their values" {
+    provide { std.sys.Env.Test } {
+        for name in [
+            "B2_ACCOUNT_KEY",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_ACCESS_KEY_ID",
+            "RESTIC_REST_PASSWORD",
+            "RESTIC_PASSWORD",
+            "RESTIC_REPOSITORY",
+            "HOME",
+        ] {
+            std.sys.Env.Test.set(name, "a value")
+        }
+        assert passed_env() == [
+            "-e",
+            "AWS_ACCESS_KEY_ID",
+            "-e",
+            "AWS_SECRET_ACCESS_KEY",
+            "-e",
+            "B2_ACCOUNT_KEY",
+            "-e",
+            "RESTIC_REST_PASSWORD",
+        ]
+    }
+    assert credential_names(["AWS_X", "AWS_X"]) == ["AWS_X"]
+}

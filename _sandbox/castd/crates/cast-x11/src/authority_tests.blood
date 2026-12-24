@@ -1,0 +1,81 @@
+namespace cast.x11
+
+test "a local display is read with its screen" {
+    assert local_display(":0") == .Some(Address { host: .None, number: 0, screen: 0 })
+    assert local_display(":12.1") == .Some(Address { host: .None, number: 12, screen: 1 })
+    assert local_display("unix:3") == .Some(Address { host: .None, number: 3, screen: 0 })
+    assert local_display("host:0") is .None
+    assert local_display(":x") is .None
+}
+
+test "a display across the network names its host" {
+    assert address("desk.lan:2.1") == .Some(Address { host: .Some("desk.lan"), number: 2, screen: 1 })
+    assert address("[::1]:7") == .Some(Address { host: .Some("::1"), number: 7, screen: 0 })
+    for bad in ["", "0", ":", ":.", ":1.", ":-1", ":65536", ":99999999999999999999", ":1.x"] { assert address(bad) is .None }
+}
+
+priv fn entry(family: u16, fields: [str; 4]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_u16_be(family)
+    for f in fields {
+        out.push_u16_be(f.len().to_u16())
+        out.push_str(f)
+    }
+    out
+}
+
+priv fn cookie_of(data: str) -> Option<Cookie> { .Some(Cookie { name: b"MIT-MAGIC-COOKIE-1", data: std.bytes.of_str(data) }) }
+
+priv fn authority_file() -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = entry(256, ["otherhost", "0", "MIT-MAGIC-COOKIE-1", "wrong-host"])
+    out.push_bytes(entry(256, ["h", "1", "MIT-MAGIC-COOKIE-1", "display-one"]).view_of())
+    out.push_bytes(entry(256, ["h", "0", "XDM-AUTHORIZATION-1", "other-scheme"]).view_of())
+    out
+}
+
+test "the cookie for a display number is found in an xauthority file" {
+    provide { std.sys.Host } {
+        let dir: std.test.TempDir = std.test.TempDir.with_prefix("cast-x11-xauth")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let file: str = dir.join("Xauthority")?
+        let bytes: std.bytes.Bytes = authority_file()
+        std.sys.Fs.write_atomic(file, bytes.view_of())?
+        assert cookie(file, 1) == cookie_of("display-one")
+        // No entry of this host for :0: the other host's is the fallback, the other scheme never.
+        assert cookie(file, 0) == cookie_of("wrong-host")
+        assert cookie(file, 2) is .None
+        // A truncated file yields what it holds whole.
+        std.sys.Fs.write_atomic(file, bytes.view_range(0, bytes.len() - 3))?
+        assert cookie(file, 1) == cookie_of("display-one")
+        assert cookie("$file-none", 1) is .None
+    }
+}
+
+test "this host's own entry comes before a wildcard and before another host's" {
+    let out: std.bytes.Bytes = entry(65_535, ["", "", "MIT-MAGIC-COOKIE-1", "any"])
+    out.push_bytes(entry(256, ["h", "4", "MIT-MAGIC-COOKIE-1", "own"]).view_of())
+    assert cookie_in(out.view_of(), "h", 4) == cookie_of("own")
+    assert cookie_in(out.view_of(), "h", 5) == cookie_of("any")
+    assert cookie_in(out.view_of(), "elsewhere", 4) == cookie_of("any")
+}
+
+test "no xauthority file ends a program" {
+    let d: cast.x11.testing.Dice = cast.x11.testing.Dice { state: 7 }
+    let good: std.bytes.Bytes = authority_file()
+    for _ in 0..20_000 {
+        let bytes: Vec<u8> = good.view_of().to_vec()
+        for _ in 0..1 + cast.x11.testing.roll(mut d, 4) { bytes[cast.x11.testing.roll(mut d, bytes.len())] = cast.x11.testing.roll(mut d, 256).to_u8() }
+        let _ = cookie_in(bytes[0..cast.x11.testing.roll(mut d, bytes.len() + 1)], "h", 1)
+    }
+    assert cookie_in(good.view_of(), "h", 1) == cookie_of("display-one")
+}
+
+test "the environment names the display and its authority" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("DISPLAY", ":9")
+        std.sys.Env.Test.set("HOME", "/home/someone")
+        assert Display.of_environment(.None) == Display { name: ":9", authority: .Some("/home/someone/.Xauthority") }
+        std.sys.Env.Test.set("XAUTHORITY", "/run/x")
+        assert Display.of_environment(.Some(":3")) == Display { name: ":3", authority: .Some("/run/x") }
+    }
+}

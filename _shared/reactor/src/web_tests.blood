@@ -1,0 +1,278 @@
+namespace reactor
+
+@derive(Copy, Eq, Show)
+priv enum Part { Door, Origin, Client, Front, Upstream }
+
+/// A client that speaks HTTP by hand to a server in the same loop.
+linear struct Bench { l: Loop<Part, u64>, client: Stream, got: std.bytes.Bytes, events: Vec<Event<Part, u64>> }
+
+fn Bench.open() -> Bench needs { System } fails { Failed } {
+    let l: Loop<Part, u64> = Loop.open<Part, u64>(Config { linger: 20_000_000 })?
+    let port: u16 = try {
+        let door: Listener = l.listen(local(0), .Door, ListenOptions {})?
+        l.port_of(door)
+    } catch {
+        Failed { kind } => {
+            l.shut()
+            fail Failed { kind }
+        },
+    }
+    let client: Stream = l.connect(local(port), .Client, 5_000_000_000)
+    Bench { l: move l, client, got: std.bytes.Bytes.new(), events: [] }
+}
+
+fn Bench.shut(move b: Bench) needs { System } {
+    let Bench { l, .. } = move b
+    l.shut()
+}
+
+fn Bench.say(mut b: Bench, text: str) needs { std.test.Asserts } { assert b.l.write(b.client, text) == text.len() }
+
+/// One `wait`, in which the client's side is taken care of: what it receives is added to `got`. False when nothing happened.
+fn Bench.turn(mut b: Bench) -> bool needs { System } fails { Failed } {
+    b.l.wait(mut b.events, PATIENCE)?
+    for event in b.events {
+        match event {
+            .Accepted { stream, .. } => {
+                b.l.rename(stream, .Front)
+                b.l.serve_http(stream, http1.ServerOptions {})
+            },
+            .Readable { who: .Client, stream } => { let _ = b.l.read(stream, mut b.got) },
+            _ => (),
+        }
+    }
+    b.events.len() > 0
+}
+
+test "requests are answered one after another on one connection, each body in full" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        b.say("POST /a?x=1 HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\nhelloGET /b HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n")
+        let asked: Vec<str> = []
+        let exchanged: Vec<bool> = []
+        let closed: bool = false
+        while !closed {
+            assert b.turn()?
+            for event in std.mem.take(mut b.events) {
+                match move event {
+                    .Request { stream, request, .. } => {
+                        asked.push(request.target.clone())
+                        let answer: http1.Response = http1.Response.new(200)
+                        answer.headers.add("x-path", request.path())?
+                        assert b.l.reply(stream, move answer, b"body of it")
+                    },
+                    .Exchanged { reusable, .. } => exchanged.push(reusable),
+                    .Closed { who: .Client, cause, .. } => {
+                        assert cause == .None
+                        closed = true
+                    },
+                    .Readable { who: .Client, stream } => if b.l.is_ended(stream) { b.l.finish(stream) },
+                    _ => (),
+                }
+            }
+        }
+        assert asked == ["/a?x=1", "/b"]
+        assert exchanged == [true, false]
+        let text: str = b.got.to_str()?
+        assert text.starts_with("HTTP/1.1 200 OK\r\nx-path: /a?x=1\r\ncontent-length: 10\r\ndate: ")
+        assert text.contains(" GMT\r\n\r\nbody of itHTTP/1.1 200 OK\r\nx-path: /b\r\ncontent-length: 10\r\nconnection: close\r\ndate: ")
+        assert text.ends_with(" GMT\r\n\r\nbody of it")
+    }
+}
+
+test "a client that waits to be told is told once the program has seen its request" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        b.say("PUT / HTTP/1.1\r\nHost: h\r\nContent-Length: 3\r\nExpect: 100-continue\r\n\r\n")
+        while b.got.len() == 0 { assert b.turn()? }
+        assert b.got.view_of() == b"HTTP/1.1 100 Continue\r\n\r\n"
+    }
+}
+
+/// An origin, a proxy before it and a client, all in one loop: bodies both ways through pipes, over one kept connection.
+test "a proxy passes bodies through in both directions and uses its connection again" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Part, u64> = Loop.open<Part, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let origin: Listener = l.listen(local(0), .Origin, ListenOptions {})?
+        let front: Listener = l.listen(local(0), .Door, ListenOptions {})?
+        let upstream: Stream = l.connect(local(l.port_of(origin)), .Upstream, 5_000_000_000)
+        l.speak_http(upstream, http1.Limits {})
+        let client: Stream = l.connect(local(l.port_of(front)), .Client, 5_000_000_000)
+        l.speak_http(client, http1.Limits {})
+        let body: Vec<u8> = Vec.filled(1_000_000, 3u8)
+        let request: http1.Request = http1.Request.new("POST", "/echo")
+        request.headers.add("host", "h")?
+        request.body = .Streamed
+        assert l.ask(client, request)
+
+        let written: u64 = 0
+        let received: u64 = 0
+        let rounds: u64 = 0
+        let served: Option<Stream> = .None
+        let events: Vec<Event<Part, u64>> = []
+        while rounds < 3 {
+            if l.is_open(client) && written < body.len() {
+                written += l.write(client, body[written..])
+                if written == body.len() { l.finish(client) }
+            }
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in std.mem.take(mut events) {
+                match move event {
+                    .Accepted { who, stream } => {
+                        l.rename(stream, if who == .Origin { .Origin } else { .Front })
+                        l.serve_http(stream, http1.ServerOptions {})
+                    },
+                    .Request { who: .Origin, stream, .. } => {
+                        let answer: http1.Response = http1.Response.new(200)
+                        answer.body = .Streamed
+                        assert l.respond(stream, answer)
+                        l.pipe(stream, stream, .Shared)
+                    },
+                    .Request { stream, request, .. } => {
+                        served = .Some(stream)
+                        assert l.ask(upstream, request)
+                        l.pipe(stream, upstream, .Own)
+                    },
+                    .Response { who: .Upstream, stream, response } => {
+                        let .Some(front) = served else { assert false }
+                        assert l.respond(front, response)
+                        l.pipe(stream, front, .Shared)
+                    },
+                    .Response { response, .. } => { assert response.status == 200 },
+                    .Readable { who: .Client, stream } => {
+                        let there: u64 = l.input(stream).len()
+                        received += there
+                        l.skip(stream, there)
+                    },
+                    .Exchanged { who: .Client, stream, reusable } => {
+                        assert reusable
+                        assert received == body.len()
+                        rounds += 1
+                        written = 0
+                        received = 0
+                        if rounds < 3 { assert l.ask(stream, request) } else { l.close(stream) }
+                    },
+                    .Exchanged { reusable, .. } => { assert reusable },
+                    .Closed { .. } => { assert false },
+                    _ => (),
+                }
+            }
+        }
+    }
+}
+
+test "an answer that breaks off reaches the client as one, and a client that leaves breaks the request behind it" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        b.say("GET / HTTP/1.1\r\nHost: h\r\n\r\n")
+        let behind: Stream = b.l.outside(.Upstream)
+        let answered: bool = false
+        while !answered {
+            assert b.turn()?
+            for event in std.mem.take(mut b.events) {
+                if move event is .Request { stream, .. } {
+                    let answer: http1.Response = http1.Response.new(200)
+                    answer.headers.add("content-length", "100")?
+                    assert b.l.respond(stream, answer)
+                    b.l.pipe(behind, stream, .Shared)
+                    answered = true
+                }
+            }
+        }
+        let _ = b.l.carry_in(behind, b"some")
+        while !std.bytes.eq(b.got.view_range(b.got.len() - least(4, b.got.len()), b.got.len()), b"some") { assert b.turn()? }
+        b.l.reset(b.client)
+        let broken: bool = false
+        while !broken {
+            assert b.turn()?
+            for event in b.events {
+                if event is .Closed { who: .Upstream, cause, .. } {
+                    assert cause is .Some(_)
+                    broken = true
+                }
+            }
+        }
+    }
+}
+
+test "after 101 both ends are plain streams, spliced through a proxy, with what was sent ahead" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        b.say("GET /ws HTTP/1.1\r\nHost: h\r\nConnection: Upgrade\r\nUpgrade: test\r\n\r\nahead")
+        let front: Option<Stream> = .None
+        while front is .None {
+            assert b.turn()?
+            for event in std.mem.take(mut b.events) {
+                if move event is .Request { stream, request, .. } {
+                    assert request.is_upgrade()
+                    let answer: http1.Response = http1.Response.new(101)
+                    answer.headers.add("upgrade", "test")?
+                    answer.headers.add("connection", "upgrade")?
+                    assert b.l.respond(stream, answer)
+                    b.l.pipe(stream, stream, .Shared)
+                    front = .Some(stream)
+                }
+            }
+        }
+        b.say(" and after")
+        while !b.got.view_of().ends_with(b"ahead and after") { assert b.turn()? }
+        let text: str = b.got.to_str()?
+        assert text.starts_with("HTTP/1.1 101 Switching Protocols\r\nupgrade: test\r\nconnection: upgrade\r\ndate: ")
+        assert text.ends_with(" GMT\r\n\r\nahead and after")
+    }
+}
+
+/// Sends a head without an end from `from`, for as long as somebody takes it.
+priv fn endless(mut l: Loop<Who, u64>, from: Stream) needs { System } {
+    let line: str = "x-filler: ${std.text.repeat("y", 1000)}\r\n"
+    while l.write(from, line) == line.len() {}
+}
+
+// More than the stream has room for never arrives, so a limit above that was never reached, and the head was waited for.
+test "a head that fills what the stream may hold is refused, whatever its limit" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let limits: http1.Limits = http1.Limits { head_bytes: 1 << 20 }
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        l.serve_http(server, http1.ServerOptions { limits })
+        let _ = l.write(client, "GET / HTTP/1.1\r\n")
+        let got: std.bytes.Bytes = std.bytes.Bytes.new()
+        let events: Vec<Event<Who, u64>> = []
+        let refused: Option<Cause> = .None
+        while refused is .None || got.len() == 0 {
+            endless(mut l, client)
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                if event is .Closed { stream, cause, .. } && stream == server { refused = cause }
+            }
+            let _ = l.read(client, mut got)
+        }
+        assert refused == .Some(.TooLarge)
+        assert got.to_str()?.starts_with("HTTP/1.1 431 Request Header Fields Too Large\r\n")
+
+        let (origin, asking): (Stream, Stream) = connected(mut l)?
+        l.speak_http(asking, limits)
+        let request: http1.Request = http1.Request.new("GET", "/")
+        request.headers.append("host", "a")
+        assert l.ask(asking, request)
+        let _ = l.write(origin, "HTTP/1.1 200 OK\r\n")
+        let given_up: Option<Cause> = .None
+        while given_up is .None {
+            endless(mut l, origin)
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                if event is .Closed { stream, cause, .. } && stream == asking { given_up = cause }
+            }
+        }
+        assert given_up == .Some(.TooLarge)
+    }
+}

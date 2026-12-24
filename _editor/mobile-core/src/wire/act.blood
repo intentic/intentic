@@ -1,0 +1,455 @@
+/// Acting in a conversation: sending a message, steering a running turn, answering a card, stopping a turn.
+///
+/// A message carries the sender's own `message_id`. Sending again under an id the daemon already took is answered
+/// with what became of it the first time (`duplicate`), never a second delivery, which is what lets an offline outbox
+/// resend blindly.
+namespace mobile.wire
+
+/// Starts a turn, or queues the message behind the running one: `SendMessage` in, `MessageReceipt` out.
+pub const SEND: Endpoint = Endpoint { method: .Post, path: "/agent" }
+/// Says something into the running turn between its tool calls: `Steer` in, `MessageReceipt` out. Answers 404
+/// when nothing is running to steer; send it as a message then.
+pub const STEER: Endpoint = Endpoint { method: .Post, path: "/agent/steer" }
+/// Answers the card a turn is parked on: `Reply` in, `Accepted` out.
+pub const REPLY: Endpoint = Endpoint { method: .Post, path: "/agent/reply" }
+/// Cancels a running turn on the daemon: `StopTurn` in, `StopResult` out.
+pub const STOP: Endpoint = Endpoint { method: .Post, path: "/agent/stop" }
+/// Reads a new conversation's first message and picks its model (Auto): `RouteChat` in, `ChatRoute` out.
+pub const ROUTE_CHAT: Endpoint = Endpoint { method: .Post, path: "/agent/route-chat" }
+
+/// The composer's message (`AgentRunSchema`, of which this is the part a phone sends). Every choice left out keeps
+/// what the conversation already runs with.
+@derive(jsonx.Json, Eq, Default)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SendMessage {
+    /// The words; may be empty when only attaching files.
+    pub prompt: str
+    /// Which conversation. The sender chooses it: naming one that does not exist opens it.
+    @jsonx.Json(omit: true) pub conversation_id: Option<str> = .None
+    /// The sender's id for this message, 1 to 128 characters.
+    @jsonx.Json(omit: true) pub message_id: Option<str> = .None
+    /// Uploaded files, as workspace paths (at most 20).
+    @jsonx.Json(omit: true) pub attachments: Option<Vec<str>> = .None
+    /// Paths the prompt `@`-mentions; one that names no file is ignored rather than refused.
+    @jsonx.Json(omit: true) pub mentions: Option<Vec<str>> = .None
+    /// The model provider (`claude` when left out). The contract calls it `agent`.
+    @jsonx.Json(rename: "agent", omit: true) pub provider: Option<str> = .None
+    @jsonx.Json(omit: true) pub model: Option<str> = .None
+    @jsonx.Json(omit: true) pub effort: Option<str> = .None
+    @jsonx.Json(omit: true) pub thinking: Option<bool> = .None
+    @jsonx.Json(omit: true) pub fast: Option<bool> = .None
+    @jsonx.Json(omit: true) pub harness: Option<AgentHarness> = .None
+    /// Which connected account pays.
+    @jsonx.Json(omit: true) pub account: Option<str> = .None
+    /// Which role the turn speaks as.
+    @jsonx.Json(omit: true) pub acts_as: Option<str> = .None
+    /// `default` (ask before each tool), `plan` (propose a plan first) or `bypassPermissions`.
+    @jsonx.Json(omit: true) pub permission_mode: Option<str> = .None
+    /// Work in the conversation's own copy of the repos rather than the shared tree.
+    @jsonx.Json(omit: true) pub isolated: Option<bool> = .None
+    /// Where this conversation was cut from, on its first turn only.
+    @jsonx.Json(omit: true) pub fork_of: Option<ForkOf> = .None
+    /// Carry on from where the last turn stopped instead of saying anything; `prompt` is ignored.
+    @jsonx.Json(omit: true) pub continues: Option<True> = .None
+    // The composer's choices beyond the model (area 3).
+    /// `account` was picked by hand: the turn runs there even where the sandbox's records call it spent.
+    @jsonx.Json(omit: true) pub account_picked: Option<bool> = .None
+    /// This turn's model came from Auto's reading of the message, not a hand.
+    @jsonx.Json(omit: true) pub auto_picked: Option<bool> = .None
+    /// First message: this sandbox (left out) or one of its runners.
+    @jsonx.Json(omit: true) pub placement: Option<Placement> = .None
+    /// First message: start it private (true) or shared (false).
+    @jsonx.Json(omit: true) pub private: Option<bool> = .None
+    /// First message: whether its finished work lands by itself from now on.
+    @jsonx.Json(omit: true) pub conversation_auto_land: Option<bool> = .None
+    /// First message: start from a branch of one repository rather than the main line.
+    @jsonx.Json(omit: true) pub from_branch: Option<FromBranch> = .None
+    /// First message: start on another conversation's work as it stands.
+    @jsonx.Json(omit: true) pub fresh_of: Option<FreshOf> = .None
+    /// Hold the message until then, epoch milliseconds, instead of starting a turn now.
+    @jsonx.Json(omit: true) pub send_at: Option<u64> = .None
+    /// Hold the message until that conversation has finished and its work has landed.
+    @jsonx.Json(omit: true) pub send_after: Option<str> = .None
+    /// With `send_after`: wait only for that conversation's turn to end.
+    @jsonx.Json(omit: true) pub send_after_turn: Option<True> = .None
+}
+
+/// Where a new conversation runs.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", rename_all: "lowercase")
+pub enum Placement {
+    Local
+    Runner { id: str }
+}
+
+@derive(jsonx.Json, Eq)
+pub struct FromBranch {
+    /// `root` for the workspace itself.
+    pub repo: str
+    pub branch: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct FreshOf {
+    pub conversation_id: str
+    pub kind: FreshKind
+}
+
+/// What a conversation opened on another's work is for: a review, a test pass, or the person's own ask.
+@derive(jsonx.Json, Eq, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum FreshKind {
+    Review
+    Test
+    Ask
+}
+
+/// What Auto asks of the sandbox about a new conversation's first message (`ChatRouteAskSchema`): only the model.
+@derive(jsonx.Json, Eq, Default)
+@jsonx.Json(rename_all: "camelCase")
+pub struct RouteChat {
+    pub prompt: str
+    /// Workspace paths the message names: its attachments and mentions.
+    pub paths: Vec<str>
+    pub model: bool
+    @jsonx.Json(omit: true) pub plan_mode: Option<bool> = .None
+}
+
+/// The sandbox's reading (`ChatRouteSchema`), of which the app reads the model half.
+@derive(jsonx.Json, Eq, Default)
+pub struct ChatRoute {
+    @jsonx.Json(omit: true) pub model: Option<RoutedModel> = .None
+}
+
+@derive(jsonx.Json, Eq, Default)
+pub struct RoutedModel {
+    /// Absent when nothing could be chosen and the usual pick stands.
+    @jsonx.Json(omit: true) pub pick: Option<ModelPick> = .None
+    pub reason: str
+}
+
+@derive(jsonx.Json, Eq, Default)
+pub struct ModelPick {
+    pub provider: str
+    pub model: str
+    @jsonx.Json(omit: true) pub effort: Option<str> = .None
+    @jsonx.Json(omit: true) pub account: Option<str> = .None
+}
+
+/// `ForkOfSchema`: the conversation cut from, how many of its messages to copy in, and which files to open on.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct ForkOf {
+    pub conversation_id: str
+    pub keep: u64
+    pub files: ForkFiles
+}
+
+/// `now` is the workspace as it stands; `then` the files as they were at the cut, in a private copy.
+@derive(jsonx.Json, Eq, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum ForkFiles {
+    Then
+    Now
+}
+
+@derive(jsonx.Json, Eq, Default)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Steer {
+    pub conversation_id: str
+    /// What to say, up to 20,000 characters; may be empty when attaching files.
+    pub text: str
+    @jsonx.Json(omit: true) pub message_id: Option<str> = .None
+    @jsonx.Json(omit: true) pub attachments: Option<Vec<str>> = .None
+    @jsonx.Json(omit: true) pub mentions: Option<Vec<str>> = .None
+}
+
+/// What became of a message.
+@derive(jsonx.Json, Eq)
+pub struct MessageReceipt {
+    pub delivered: Delivered
+    /// The run it started or was said into: hand it to `attach.AttachTurn`. Absent while it waits in the queue.
+    @jsonx.Json(omit: true) pub run: Option<str> = .None
+    /// The daemon had this id already: this is what became of it then, and nothing new happened.
+    @jsonx.Json(omit: true) pub duplicate: Option<True> = .None
+}
+
+@derive(jsonx.Json, Eq, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Delivered {
+    Started
+    Steered
+    Queued
+}
+
+/// An answer to a card, by its `request_id` (`AgentReplySchema`): no conversation id, since request ids are unique.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", rename_all: "snake_case")
+pub enum Reply {
+    /// Approving lets the plan run without a prompt per tool. `feedback` goes back to the model as the reason.
+    @jsonx.Json(rename_all: "camelCase") Plan {
+        request_id: str
+        approve: bool
+        @jsonx.Json(omit: true) feedback: Option<str> = .None
+    }
+    /// The chosen labels or the person's own words, keyed by each question's text; `cancelled` dismisses it so the
+    /// agent carries on with sensible defaults.
+    @jsonx.Json(rename_all: "camelCase") Question {
+        request_id: str
+        @jsonx.Json(omit: true) answers: Option<std.BTreeMap<str, Vec<str>>> = .None
+        @jsonx.Json(omit: true) attachments: Option<std.BTreeMap<str, Vec<str>>> = .None
+        @jsonx.Json(omit: true) cancelled: Option<bool> = .None
+    }
+    @jsonx.Json(rename_all: "camelCase") Permission {
+        request_id: str
+        decision: Decision
+        @jsonx.Json(omit: true) feedback: Option<str> = .None
+        /// With `always`: the card's keep-label answer rather than its always-label one.
+        @jsonx.Json(omit: true) keep: Option<True> = .None
+        /// For a request to start a subagent: the whole run to start it on instead.
+        @jsonx.Json(omit: true) child: Option<std.json.Value> = .None
+    }
+    @jsonx.Json(rename_all: "camelCase") BrowserHelp {
+        request_id: str
+        helped: bool
+        @jsonx.Json(omit: true) note: Option<str> = .None
+    }
+    @jsonx.Json(rename_all: "camelCase") TerminalHelp {
+        request_id: str
+        helped: bool
+        @jsonx.Json(omit: true) note: Option<str> = .None
+    }
+    /// Yes keeps the agent waiting while the person sets it up; the reply itself connects nothing.
+    @jsonx.Json(rename_all: "camelCase") CapabilityOffer { request_id: str, connect: bool }
+    /// Yes releases exactly one payment. `approval_id` is the owner's yes on exactly this payment, made on the platform
+    /// (`platform.WALLET_APPROVE`), which the wallet's signer asks for above its "pay without asking" ceiling or for a
+    /// host off its allow list. A yes without one still releases a payment the signer makes unasked.
+    @jsonx.Json(rename_all: "camelCase") PaymentOffer {
+        request_id: str
+        approve: bool
+        @jsonx.Json(omit: true) approval_id: Option<str> = .None
+    }
+    /// What the page sent back, as JSON text.
+    @jsonx.Json(rename_all: "camelCase") PageAsk {
+        request_id: str
+        @jsonx.Json(omit: true) value: Option<str> = .None
+        @jsonx.Json(omit: true) cancelled: Option<bool> = .None
+    }
+    /// Only the people the card names may answer, yes or no.
+    @jsonx.Json(rename_all: "camelCase") CredentialOffer { request_id: str, approve: bool }
+}
+
+/// `once` allows this call; `always` what the card's always-label names, for the conversation; `everything` this call
+/// and every later one an allow-once could settle; `deny` blocks it.
+@derive(jsonx.Json, Eq, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Decision {
+    Once
+    Always
+    Everything
+    Deny
+}
+
+/// The daemon's acknowledgement, `{ ok: true }`.
+@derive(jsonx.Json, Eq, Copy, Default)
+pub struct Accepted {
+    pub ok: True
+}
+
+/// Which turn a stop means, so one arriving after that turn settled cannot cancel the next.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(untagged: true)
+pub enum StopTurn {
+    /// The run, as sending or attaching named it.
+    @jsonx.Json(rename_all: "camelCase") Run {
+        conversation_id: str
+        run: str
+    }
+    /// A send not answered yet has only its message id: cancels the turn that message is in.
+    @jsonx.Json(rename_all: "camelCase") Message {
+        conversation_id: str
+        message_id: str
+    }
+    /// Whatever runs now: only for a turn nobody can name (a scheduled automation's).
+    @jsonx.Json(rename_all: "camelCase") Live { conversation_id: str, live: True }
+}
+
+@derive(jsonx.Json, Eq)
+pub struct StopResult {
+    pub stopped: bool
+    /// The run live instead of the one named, left running.
+    @jsonx.Json(omit: true) pub running: Option<str> = .None
+}
+
+// Area 1 (board & navigation): acting on agents by id, from a card's menu and a conversation's alike.
+
+/// Puts conversations away: `AgentIds` in, `AgentsArchived` out.
+pub const ARCHIVE: Endpoint = Endpoint { method: .Post, path: "/agents/archive" }
+/// Brings them back: `AgentIds` in, `AgentsMoved` out.
+pub const UNARCHIVE: Endpoint = Endpoint { method: .Post, path: "/agents/unarchive" }
+/// `AgentRename` in, the card out.
+pub const RENAME: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/rename" }
+/// Merges a conversation's work into the workspace: `AgentLand` in, `LandResult` out.
+pub const LAND: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/land" }
+/// `AgentReact` in, the card out.
+pub const REACT: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/react" }
+/// `AgentAutoApprove` in, `AutoApproved` out. A maintainer's, never a program's.
+pub const AUTO_APPROVE: Endpoint = Endpoint { method: .Post, path: "/agents/auto-approve" }
+/// Its turn, its workflow runs and every agent below it: `AgentStopFamily` in, `FamilyStopped` out.
+pub const STOP_FAMILY: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/stop-family" }
+/// Disarms its watches: `AgentStopWatching` in, the card (with `stopped`) out.
+pub const STOP_WATCHING: Endpoint = Endpoint { method: .Post, path: "/agents/{id}/stop-watching" }
+/// What was said, in the live fleet and the archive: `AgentSearchQuery` as the query string, `AgentSearchResult`
+/// out.
+pub const SEARCH: Endpoint = Endpoint { method: .Get, path: "/agents/search" }
+/// The archive, in the live fleet's shape: `agents.AgentsList`.
+pub const ARCHIVED: Endpoint = Endpoint { method: .Get, path: "/agents/archived" }
+
+@derive(jsonx.Json, Eq)
+pub struct AgentIds {
+    /// 1 to 500 of them.
+    pub ids: Vec<str>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentsArchived {
+    /// What actually moved, whole.
+    pub moved: Vec<AgentSummary>
+    /// What stayed on the board, each with the daemon's reason.
+    pub failed: Vec<ArchiveRefusal>
+    pub rev: Seq
+}
+
+@derive(jsonx.Json, Eq)
+pub struct ArchiveRefusal {
+    pub id: str
+    pub reason: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentsMoved {
+    pub moved: Vec<AgentSummary>
+    pub rev: Seq
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentRename {
+    pub id: str
+    /// 1 to 80 characters.
+    pub title: str
+}
+
+/// Every repository or none, everything not merged yet: the press a card's Land makes.
+@derive(jsonx.Json, Eq)
+pub struct AgentLand {
+    pub id: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct LandResult {
+    /// The whole composed change was applied.
+    pub landed: bool
+    /// Anything actually moved.
+    pub changed: bool
+    /// What stopped it, per repository.
+    @jsonx.Json(omit: true) pub conflicts: Option<Vec<LandConflict>> = .None
+    /// Nothing applied and nothing failed: work waits on the branch for a deliberate merge.
+    @jsonx.Json(omit: true) pub held: Option<bool> = .None
+    @jsonx.Json(omit: true) pub resolving: Option<std.json.Value> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct LandConflict {
+    pub repo: str
+    pub paths: Vec<ConflictPath>
+    pub clean: f64
+    @jsonx.Json(omit: true) pub main_branch: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct ConflictPath {
+    pub path: str
+    /// workspace (the reader's own edits), diverged, binary.
+    pub reason: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentReact {
+    pub id: str
+    /// One emoji character.
+    pub emoji: str
+    pub on: bool
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentAutoApprove {
+    pub ids: Vec<str>
+    pub on: bool
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AutoApproved {
+    /// Each conversation named, as its card reads with the mark on or off.
+    pub agents: Vec<AgentSummary>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentStopFamily {
+    pub id: str
+    /// One of its workflow runs; absent stops everything.
+    @jsonx.Json(omit: true) pub run: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq, Copy)
+pub struct FamilyStopped {
+    pub turn: bool
+    pub runs: u32
+    pub agents: u32
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AgentStopWatching {
+    pub id: str
+    /// One watch; absent disarms them all, which is what a card's press means.
+    @jsonx.Json(omit: true) pub watch_id: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AgentSearchResult {
+    pub matches: Vec<SearchMatch>
+    /// How many conversations were read.
+    pub scanned: f64
+    /// Still reading in the background: the answer can grow.
+    pub indexing: bool
+}
+
+@derive(jsonx.Json, Eq)
+pub struct SearchMatch {
+    pub id: str
+    /// Absent when the title was the match.
+    @jsonx.Json(omit: true) pub snippet: Option<SearchSnippet> = .None
+}
+
+@derive(jsonx.Json, Eq)
+pub struct SearchSnippet {
+    pub text: str
+    /// `user` or `agent`.
+    pub speaker: str
+}
+
+/// A stop's answer: the card, and whether anything was disarmed (and why not).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct StopAnswer {
+    @jsonx.Json(flatten: true) pub card: AgentSummary
+    pub stopped: bool
+    @jsonx.Json(omit: true) pub stop_reason: Option<str> = .None
+}
+
+/// The query string of `SEARCH`: the words as typed (spaces kept), and whether capitals matter.
+pub fn search_query(words: str, case_sensitive: bool) -> str {
+    query([("query", .Some(words.clone())), ("caseSensitive", if case_sensitive { .Some("true") } else { .None })])
+}

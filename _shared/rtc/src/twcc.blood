@@ -1,0 +1,232 @@
+/// Transport-wide feedback (draft-holmer-rmcat-transport-wide-cc-extensions-01): which packets arrived, and when by the
+/// peer's clock. The sender's half keeps what it sent until the peer has said; the receiver's half writes what it heard.
+namespace rtc.twcc
+
+/// Sent packets that are remembered. At 1 kB each that is a second and a half at 5 Mbit/s, and feedback comes many times
+/// a second.
+priv const KEPT: u64 = 1000
+priv const SLOTS: u64 = 1024
+/// What one step of a time stands for, in nanoseconds.
+priv const TICK: i64 = 250_000
+priv const REFERENCE_TICK: i64 = 64_000_000
+
+/// A packet that was sent, and what the peer said of it.
+@derive(Eq, Show)
+pub struct Record {
+    pub sequence: u64
+    pub sent: u64
+    pub bytes: u64
+    /// The probe it was part of.
+    pub probe: Option<u64> = .None
+    /// When the report that names it came, by our clock.
+    pub reported: Option<u64> = .None
+    /// When it arrived, by the peer's clock, whose zero means nothing. None in a reported packet is a lost one.
+    pub received: Option<i64> = .None
+}
+
+pub struct Register {
+    priv slots: Vec<Record>
+    priv next: u64
+    /// The peer's last reference time, unwrapped. It has 24 bits, which wrap every twelve days of the peer's own clock.
+    priv reference: Option<i64>
+}
+
+pub fn Register.new() -> Register {
+    Register { slots: Vec.filled(SLOTS, Record { sequence: 0, sent: 0, bytes: 0 }), next: 0, reference: .None }
+}
+
+/// The number for the packet about to be sent.
+pub fn Register.next(r: Register) -> u64 { r.next }
+
+pub fn Register.add(mut r: Register, sent: u64, bytes: u64, probe: Option<u64>) {
+    r.slots[r.next % SLOTS] = Record { sequence: r.next, sent, bytes, probe }
+    r.next += 1
+}
+
+priv fn Register.first(r: Register) -> u64 { if r.next > KEPT { r.next - KEPT } else { 0 } }
+
+/// Takes a feedback in, from its base sequence number on, and answers the packets it says something new of. None for one
+/// that does not read.
+pub fn Register.apply(mut r: Register, feedback: [u8], now: u64) -> Option<Vec<Record>> {
+    if feedback.len() < 8 { return .None }
+    let base = rtc.rtp.extend(if r.next > 0 { r.next - 1 } else { 0 }, std.bytes.load_u16_be(feedback, 0))
+    let count = std.bytes.load_u16_be(feedback, 2).to_u64()
+    let reference = r.unwrap(std.bytes.load_u24_be(feedback, 4))
+    let .Some(statuses) = read_statuses(feedback, count) else { return .None }
+    let (kinds, deltas_at) = statuses
+    // Every length is checked before anything is believed.
+    let at = deltas_at
+    for kind in kinds { at += kind.to_u64() }
+    if at > feedback.len() { return .None }
+    r.reference = .Some(reference)
+
+    let news: Vec<Record> = []
+    let time = reference * REFERENCE_TICK
+    let at = deltas_at
+    for i in 0..kinds.len() {
+        let received: Option<i64> = .None
+        if kinds[i] != 0 {
+            let ticks = if kinds[i] == 1 { feedback[at].to_i64() } else { std.bytes.load_i16_be(feedback, at).to_i64() }
+            at += kinds[i].to_u64()
+            time += ticks * TICK
+            received = .Some(time)
+        }
+        let sequence = base + i
+        if sequence < r.first() || sequence >= r.next { continue }
+        let slot = sequence % SLOTS
+        // A packet that arrived stays arrived, whatever a later report says.
+        if r.slots[slot].received is .Some(_) { continue }
+        r.slots[slot].reported = .Some(now)
+        r.slots[slot].received = received
+        news.push(r.slots[slot].clone())
+    }
+    .Some(news)
+}
+
+/// The nearest full number to the last one that ends in these 24 bits.
+priv fn Register.unwrap(r: Register, low: u32) -> i64 {
+    let .Some(last) = r.reference else { return low.to_i64() }
+    let ahead = ((low.wrapping_sub(last.to_u32())) << 8).to_i32() >> 8
+    last + ahead.to_i64()
+}
+
+/// How many bytes of time each packet has, 0 for one that did not arrive, and where the first is.
+priv fn read_statuses(feedback: [u8], count: u64) -> Option<(Vec<u8>, u64)> {
+    let kinds: Vec<u8> = Vec.with_capacity(count)
+    let at: u64 = 8
+    while kinds.len() < count {
+        if at + 2 > feedback.len() { return .None }
+        let chunk = std.bytes.load_u16_be(feedback, at)
+        at += 2
+        if chunk & 0x8000 == 0 {
+            // A run of one status.
+            let kind = size_of_status((chunk >> 13) & 3)
+            for _ in 0..std.num.min((chunk & 0x1fff).to_u64(), count - kinds.len()) { kinds.push(kind) }
+        } else if chunk & 0x4000 == 0 {
+            for i in 0u16..14 { if kinds.len() < count { kinds.push(size_of_status((chunk >> (13 - i)) & 1)) } }
+        } else {
+            for i in 0u16..7 { if kinds.len() < count { kinds.push(size_of_status((chunk >> (12 - 2 * i)) & 3)) } }
+        }
+    }
+    .Some((move kinds, at))
+}
+
+/// Not received, a small step in time, a large or a negative one. The fourth is reserved, and says nothing of a time.
+priv fn size_of_status(status: u16) -> u8 { if status == 1 { 1 } else if status == 2 { 2 } else { 0 } }
+
+/// The share of the packets sent in the last `window` and reported since that were lost.
+pub fn Register.loss(r: Register, window: u64, now: u64) -> Option<f64> {
+    let from = now - std.num.min(now, window)
+    let total: u64 = 0
+    let lost: u64 = 0
+    let sequence = r.next
+    while sequence > r.first() {
+        sequence -= 1
+        let record = r.slots[sequence % SLOTS]
+        if record.reported is .None { continue }
+        if record.sent < from { break }
+        total += 1
+        if record.received is .None { lost += 1 }
+    }
+    if total == 0 { .None } else { .Some(lost.to_f64() / total.to_f64()) }
+}
+
+/// From sending the newest packet that was reported on until its report came.
+pub fn Register.round_trip(r: Register) -> Option<u64> {
+    let sequence = r.next
+    while sequence > r.first() {
+        sequence -= 1
+        let record = r.slots[sequence % SLOTS]
+        if record.reported is .Some(at) { return .Some(at - std.num.min(at, record.sent)) }
+    }
+    .None
+}
+
+// ---- The receiver's half -----------------------------------------------------------------------------------------------------
+
+/// What arrived and was not reported yet.
+pub struct Heard {
+    /// In the order of their numbers.
+    priv waiting: Vec<(u64, u64)>
+    priv newest: Option<u64>
+    /// The first number the next report speaks of.
+    priv from: u64
+    priv reports: u8
+}
+
+pub fn Heard.new() -> Heard { Heard { waiting: [], newest: .None, from: 0, reports: 0 } }
+
+pub fn Heard.is_empty(h: Heard) -> bool { h.waiting.is_empty() }
+
+pub fn Heard.add(mut h: Heard, low: u16, now: u64) {
+    let sequence = rtc.rtp.extend(h.newest ?? 0, low)
+    if h.newest is .None { h.from = sequence }
+    h.newest = .Some(std.num.max(h.newest ?? 0, sequence))
+    let at = h.waiting.len()
+    while at > 0 && h.waiting[at - 1].0 > sequence { at -= 1 }
+    if at > 0 && h.waiting[at - 1].0 == sequence { return }
+    if h.waiting.len() >= 4096 { return }
+    h.waiting.push((sequence, now))
+    for i in 0..h.waiting.len() - 1 - at { h.waiting.swap(h.waiting.len() - 1 - i, h.waiting.len() - 2 - i) }
+}
+
+/// The next feedback, of at most about 1100 bytes, from its base sequence number on. None when nothing waits.
+pub fn Heard.report(mut h: Heard) -> Option<std.bytes.Bytes> {
+    if h.waiting.is_empty() { return .None }
+    let (first, time) = h.waiting[0]
+    // One that came after its place was reported lost gets a report of its own.
+    let base = if h.from < first && first - h.from < 512 { h.from } else { first }
+    let reference = time.to_i64() / REFERENCE_TICK
+    let last = reference * REFERENCE_TICK
+    let kinds: Vec<u8> = []
+    let deltas = std.bytes.Bytes.new()
+    let taken: u64 = 0
+    while taken < h.waiting.len() && kinds.len() < 1400 && deltas.len() < 700 {
+        let (sequence, time) = h.waiting[taken]
+        if sequence - base >= 1400 { break }
+        let ticks = (time.to_i64() - last) / TICK
+        if ticks < -32_768 || ticks > 32_767 { break }
+        while base + kinds.len() < sequence { kinds.push(0) }
+        last += ticks * TICK
+        if ticks >= 0 && ticks < 256 {
+            kinds.push(1)
+            deltas.push_byte(ticks.to_u8())
+        } else {
+            kinds.push(2)
+            deltas.push_u16_be(ticks.to_u16())
+        }
+        taken += 1
+    }
+    if taken == 0 { return .None }
+    let out = std.bytes.Bytes.with_capacity(1100)
+    out.push_u16_be(base.to_u16())
+    out.push_u16_be(kinds.len().to_u16())
+    out.push_u24_be((reference & 0xff_ffff).to_u32())
+    out.push_byte(h.reports)
+    h.reports = h.reports.wrapping_add(1)
+    write_statuses(mut out, kinds)
+    out.push_bytes(deltas)
+    h.from = std.num.max(h.from, base + kinds.len())
+    h.waiting.drop_front(taken)
+    .Some(out)
+}
+
+/// Runs where they save something, else seven to a chunk.
+priv fn write_statuses(mut out: std.bytes.Bytes, kinds: Vec<u8>) {
+    let at: u64 = 0
+    while at < kinds.len() {
+        let run: u64 = 1
+        while at + run < kinds.len() && kinds[at + run] == kinds[at] && run < 8191 { run += 1 }
+        if run >= 7 || at + run == kinds.len() {
+            out.push_u16_be((kinds[at].to_u16() << 13) | run.to_u16())
+            at += run
+            continue
+        }
+        let chunk: u16 = 0xc000
+        for i in 0u64..7 {
+            if at + i < kinds.len() { chunk = chunk | (kinds[at + i].to_u16() << (12 - 2 * i).to_u16()) }
+        }
+        out.push_u16_be(chunk)
+        at = std.num.min(at + 7, kinds.len())
+    }
+}

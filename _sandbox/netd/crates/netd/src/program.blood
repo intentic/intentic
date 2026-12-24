@@ -1,0 +1,480 @@
+/// netd as a whole: one thread that never waits but for its next event, and its helpers (`netd.helpers`). What each event means is said
+/// where the part it is for lives; here is only which part that is.
+namespace netd.program
+
+/// How long the clerk has to say which build Node starts with. Past it the live build starts, so that a disk that hangs never keeps a
+/// daemon from running.
+priv const LAUNCH_PATIENCE: u64 = 20 * netd.span.SECOND
+
+/// How often a netd that is over looks whether its last words have left.
+priv const PARTING_LOOK: u64 = 10 * netd.span.MILLISECOND
+
+/// The loop failed this often in a row: it will not come right.
+priv const FAILURES_MOST: u64 = 100
+
+/// Who ends netd's process, once there is nothing more to do.
+@derive(Copy, Eq, Show)
+pub enum Ending {
+    /// netd itself, whatever a thread of its own still hangs in.
+    Exits
+    /// The caller, who gets every thread back first.
+    Returns
+}
+
+/// Runs netd until Node has ended for good, and answers with Node's exit code. `reached` gets a way to tell it to stop, which the caller releases.
+pub fn run(invocation: netd.startup.Invocation, ending: Ending, reached: std.sync.Channel<reactor.Post<netd.who.Told>>) -> i32 needs { netd.state.All, std.tasks.Tasks } {
+    if !netd.startup.prepare(invocation.run_dir) { return 1 }
+    let places: netd.startup.Places = netd.startup.places(invocation.run_dir)
+    let identity: tunnel.Identity = netd.startup.identity()
+    std.Log.info("this netd's instance", [.Str("instance", identity.instance), .Str("host", identity.host)])
+    let opened: Result<reactor.Loop<netd.who.Who, netd.who.Told>, reactor.Failed> = try reactor.Loop.open<netd.who.Who, netd.who.Told>(reactor.Config {})
+    match move opened {
+        .Ok(l) => {
+            defer l.shut()
+            on(mut l, invocation, places, identity, ending, reached)
+        },
+        .Err(why) => {
+            let error: str = "${why.kind}"
+            std.Log.error("netd's event loop could not start", [.Str("error", error)])
+            1
+        },
+    }
+}
+
+priv fn on(
+    mut l: reactor.Loop<netd.who.Who, netd.who.Told>, invocation: netd.startup.Invocation, places: netd.startup.Places, identity: tunnel.Identity, ending: Ending, reached: std.sync.Channel<reactor.Post<netd.who.Told>>,
+) -> i32 needs { netd.state.All, std.tasks.Tasks } {
+    // Before any other thread runs: one that does not mind the signal would end the process with it.
+    if (try l.heed([.Term, .Int], .Signals)) is .Err(why) {
+        let error: str = "${why.kind}"
+        std.Log.error("netd hears no signals: it stops only when it is killed", [.Str("error", error)])
+    }
+    let own_pid: u32 = std.sys.Process.pid()
+    let opened: Result<netd.children.Children, std.os.Errno> = try netd.children.Children.open(own_pid == 1)
+    let .Ok(children) = opened else {
+        std.Log.error("netd hears of no child that ends, so it starts none")
+        return 1
+    }
+    if !watch_raw(mut l, children.fd(), .Children) {
+        std.Log.error("netd hears of no child that ends, so it starts none")
+        return 1
+    }
+    if places.own { hold_binary() }
+    let leaves: Option<netd.cgroup.Leaves> = netd.cgroup.leaves()
+    let guards: bool = places.own && leaves is .Some(_)
+    if !guards { std.Log.info("the memory guard is off: this netd is not the container's own, in its daemon cgroup leaf") }
+    // Only the container's own: a test's or a developer's netd keeps no build on the history volume.
+    let trees: Vec<str> = if places.own { netd.fallback.mounted() } else { [] }
+
+    let trusted: Result<netd.tls.Tls, awslc.tls.Misconfigured> = try netd.tls.Tls.open()
+    let tls: netd.tls.Tls = match move trusted {
+        .Ok(ready) => ready,
+        .Err(why) => {
+            std.Log.error("netd cannot speak TLS", [.Str("error", why.message)])
+            return 1
+        },
+    }
+    let notes: std.sync.Channel<netd.helpers.Note> = netd.helpers.channel<netd.helpers.Note>()
+    let errands: std.sync.Channel<netd.helpers.Errand> = netd.helpers.channel<netd.helpers.Errand>()
+    let looks: std.sync.Channel<netd.helpers.Look> = netd.helpers.channel<netd.helpers.Look>()
+    let seats: std.sync.Channel<netd.helpers.WatcherSeat> = std.sync.Channel.unbounded<netd.helpers.WatcherSeat>()
+    let posts: std.sync.Channel<reactor.Post<netd.who.Told>> = std.sync.Channel.unbounded<reactor.Post<netd.who.Told>>()
+    let node: std.sync.Atomic<u32> = std.sync.Atomic.new(0u32)
+    let is_ending: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    let n: netd.state.Netd = netd.state.Netd.open(mut l, invocation, places, identity, move children, move tls, leaves, trees.len() > 0, netd.helpers.Helpers.open(l, notes, errands, looks, seats, posts))
+    remembered(mut n, mut l, netd.remember.open(invocation.run_dir).held())
+    if move reached.try_send(l.post()) is .Err(refused) { netd.helpers.refused_item(move refused).release() }
+    let settings: Vec<(str, str)> = netd.feed.settings.environment()
+    let code: i32 = 0
+    scope {
+        let scribe = fork { netd.helpers.scribe(notes, posts, places, invocation.run_dir) }
+        let clerk = fork { netd.helpers.clerk(errands, posts, places, invocation.run_dir, trees, invocation.node) }
+        let witness = fork { netd.helpers.witness(looks, posts, places) }
+        let watcher = fork { netd.helpers.watcher(seats, posts, settings) }
+        let keeper = fork { netd.helpers.keeper(node, is_ending, places.own, leaves, own_pid) }
+        let guard = fork { if guards && leaves is .Some(found) { netd.helpers.guard(node, is_ending, found, own_pid, places.logs) } }
+        code = lead(mut n, mut l, node)
+        if ending == .Exits { std.sys.Process.exit(netd.startup.exit_code(code)) }
+        std.sync.Atomic.store(is_ending, true, .Release)
+        std.sync.Channel.close(notes)
+        std.sync.Channel.close(errands)
+        std.sync.Channel.close(looks)
+        n.close(mut l)
+        scribe.join_ok()
+        clerk.join_ok()
+        witness.join_ok()
+        watcher.join_ok()
+        keeper.join_ok()
+        guard.join_ok()
+    }
+    std.sync.Channel.release(move notes)
+    std.sync.Channel.release(move errands)
+    std.sync.Channel.release(move looks)
+    std.sync.Channel.close_drain(move seats) { move seat => seat.shut() }
+    std.sync.Channel.close_drain(move posts) { move post => post.release() }
+    code
+}
+
+/// Watches a descriptor that belongs to somebody else. False when that cannot be.
+priv fn watch_raw(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, raw: i32, who: netd.who.Who) -> bool needs { reactor.System } {
+    let fd: std.os.Fd = std.os.from_raw(raw)
+    let is_watched: bool = (try l.watch(fd, who, .Read)) is .Ok(_)
+    let _ = std.os.into_raw(move fd)
+    is_watched
+}
+
+priv fn hold_binary() needs { std.sys.Fs, std.Log, netd.native.Native } {
+    if netd.resident.hold_binary() is .Some(held) {
+        std.Log.info("netd's own pages stay in memory once used", [.Uint("locked_bytes", held.locked), .Uint("paged_bytes", held.paged)])
+    } else {
+        std.Log.warn("netd's own pages may be dropped while memory is short")
+    }
+}
+
+/// What the last Node said, applied before this one says anything (`netd.remember`): a Node that never gets that far still leaves a
+/// sandbox that answers, with its vitals and netd's own "restarting".
+priv fn remembered(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, last: netd.remember.Remembered) needs { netd.state.All } {
+    if last.listen is .None && last.certificate is .None && last.tunnel is .None { return }
+    std.Log.info("serving as the daemon last configured it, until it says otherwise")
+    if last.certificate is .Some(_) && (try n.tls.present(last.certificate)) is .Err(why) {
+        let error: str = "$why"
+        std.Log.warn("the remembered loopback certificate is unusable", [.Str("error", error)])
+    }
+    if last.listen is .Some(config) { listen(mut n, mut l, config) }
+    if last.tunnel is .Some(_) { tunnel_to(mut n, mut l, last.tunnel) }
+}
+
+priv fn listen(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, config: netd_wire.ListenConfig) needs { netd.state.All } {
+    n.config = .Some(config.clone())
+    for name in n.ports.apply(mut l, config) {
+        if l.look_up(name.host, .Name { listener: name.listener }) is .Some(stream) { n.names.push((stream, name.clone())) } else { n.ports.found(mut l, name, []) }
+    }
+}
+
+priv fn tunnel_to(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, wanted: Option<netd_wire.TunnelConfig>) needs { netd.state.All } {
+    if n.lanes.configure(mut n.vitals.tunnel, mut l, mut n.tls, wanted) { n.quic.configure(mut n.vitals.tunnel, mut l, wanted) }
+}
+
+/// Moves netd until it is over, and answers with Node's exit code. `node` is Node's pid as the helpers read it.
+priv fn lead(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, node: std.sync.Atomic<u32>) -> i32 needs { netd.state.All } {
+    let events: Vec<reactor.Event<netd.who.Who, netd.who.Told>> = []
+    let failures: u64 = 0
+    // allow(product-polling): waits on events; it pauses only after the event loop itself failed.
+    loop {
+        follow_up(mut n, mut l, node)
+        if n.over is .Some(code) && is_through(n, l) { return code }
+        let patience: Option<u64> = if due(n) is .Some(at) { .Some(at.saturating_sub(std.sys.Clock.now())) } else { .None }
+        // Nothing tells that the last words have left.
+        if n.over is .Some && (patience ?? PARTING_LOOK) >= PARTING_LOOK { patience = .Some(PARTING_LOOK) }
+        if (try l.wait(mut events, patience)) is .Err(why) {
+            failures += 1
+            let error: str = "${why.kind}"
+            std.Log.error("netd's event loop failed", [.Str("error", error), .Uint("in_a_row", failures)])
+            // The container's next netd starts afresh, and Node with it.
+            if failures == FAILURES_MOST { return 1 }
+            std.sys.Clock.sleep(std.time.nanos(10 * netd.span.MILLISECOND))
+            continue
+        }
+        failures = 0
+        let came: Vec<reactor.Event<netd.who.Who, netd.who.Told>> = std.mem.take(mut events)
+        for event in move came { take(mut n, mut l, move event) }
+    }
+}
+
+priv fn due(n: netd.state.Netd) -> Option<u64> {
+    let first: Option<u64> = .None
+    for at in [
+        n.link.due(), n.proxy.due(), n.vitals.due(), n.vitals.heart.due(), n.supervisor.due(), n.desk.due(), n.terminals.due(), n.lanes.due(), n.quic.due(), n.parent.due(),
+        n.start.until, n.start.gate.due(), n.leaving.until,
+    ] { first = netd.waits.sooner(first, at) }
+    first
+}
+
+/// Whether everybody has been told that netd ends, or had long enough.
+priv fn is_through(n: netd.state.Netd, l: reactor.Loop<netd.who.Who, netd.who.Told>) -> bool {
+    if n.leaving.until is .Some(at) && l.now() >= at { return true }
+    n.leaving.written && n.lanes.is_gone(l)
+}
+
+/// What time brought, and what follows from all that happened since the last wait.
+priv fn follow_up(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, node: std.sync.Atomic<u32>) needs { netd.state.All } {
+    let now: u64 = l.now()
+    n.link.turn(now)
+    n.proxy.turn(mut l)
+    n.terminals.turn(mut l, mut n.children)
+    n.lanes.turn(mut n.vitals.tunnel, mut l, mut n.tls)
+    n.quic.turn(mut n.vitals.tunnel, mut l, mut n.tls)
+    if n.parent.turn(mut l, mut n.tls) { n.link.tell(mut l, n.parent.report()) }
+    if n.start.until is .Some(at) && now >= at {
+        std.Log.warn("the compiled trees could not be read in time: starting the live build")
+        start(mut n, now, netd.fallback.Launch { arguments: n.command.clone() })
+    }
+    if n.start.gate.turn(mut l) && !n.start.on_kept && n.start.build is .Some(build) { n.helpers.errand(.Booted { build: build.clone() }) }
+    for answer in n.desk.late(now) { count(mut n, mut l, answer) }
+    while n.vitals.heart.turn(now) is .Some(beat) {
+        match beat {
+            .Ping { connection } => n.link.ask(mut l, .Ping, .Ping { connection }),
+            .Stuck { verdict } => n.supervisor.stuck(verdict, now),
+        }
+    }
+    n.supervisor.turn(mut n.children, now)
+    loop {
+        // One part's word may be another's news, and Node's end comes to light as it is told something.
+        let heard: Vec<netd.link.Heard> = n.link.take()
+        let is_quiet: bool = heard.is_empty()
+        for one in move heard { hear(mut n, mut l, move one) }
+        while n.supervisor.next() is .Some(step) { step_on(mut n, mut l, node, step) }
+        report(mut n, mut l)
+        if is_quiet { break }
+    }
+    n.quic.settle(mut n.vitals.tunnel, mut l)
+    if n.vitals.news(l.now()) is .Some(text) { n.helpers.note(.Vitals(text)) }
+}
+
+/// Tells Node what changed.
+priv fn report(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { netd.state.All } {
+    if n.lanes.take_news() { n.link.tell(mut l, n.vitals.tunnel.report()) }
+    if n.devices.take_news() { n.link.tell(mut l, n.devices.report()) }
+    if n.runners.take_news() { n.link.tell(mut l, n.runners.report()) }
+    for line in n.terminals.told() { n.link.tell(mut l, line) }
+}
+
+/// What the supervisor wants done.
+priv fn step_on(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, node: std.sync.Atomic<u32>, step: netd.supervise.Step) needs { netd.state.All } {
+    let now: u64 = l.now()
+    match step {
+        .Start => {
+            n.start.number += 1
+            if n.start.mounted {
+                n.start.until = .Some(now.saturating_add(LAUNCH_PATIENCE))
+                n.helpers.errand(.Launch { start: n.start.number })
+            } else {
+                start(mut n, now, netd.fallback.Launch { arguments: n.command.clone() })
+            }
+        },
+        .Node { pid } => {
+            std.sync.Atomic.store(node, pid ?? 0, .Release)
+            n.vitals.heart.node(pid, now)
+            if pid is .None { n.start.was_ready = n.start.gate.end(mut l) } else if n.start.mounted { n.start.gate.begin(mut l) }
+        },
+        .Restarting => {
+            n.vitals.restarted(now)
+            if n.start.mounted { n.helpers.errand(.Exited { was_ready: n.start.was_ready }) }
+            n.start.was_ready = false
+        },
+        .Gather { pid, at } => {
+            n.start.looked = .Some(at)
+            n.helpers.look(netd.helpers.Look { pid, at })
+        },
+        .Record { line } => n.helpers.note(.Killed(line.clone())),
+        .Over { code } => {
+            n.over = .Some(code)
+            n.leaving.until = .Some(now.saturating_add(netd.lanes.SHUT_WAIT))
+            n.lanes.shut(mut l)
+            n.quic.shut(mut n.vitals.tunnel, mut l)
+            n.helpers.finish()
+        },
+    }
+}
+
+/// Starts Node.
+priv fn start(mut n: netd.state.Netd, now: u64, launch: netd.fallback.Launch) needs { std.sys.Random, std.Log, netd.native.Native } {
+    n.start.until = .None
+    n.start.build = launch.build.clone()
+    n.start.on_kept = launch.on_kept
+    let environment: Vec<str> = n.environment.clone()
+    for variable in launch.environment { environment.push(variable.clone()) }
+    n.supervisor.start(mut n.children, launch.arguments, environment, now)
+}
+
+/// What Node said, or that it is gone.
+priv fn hear(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, move heard: netd.link.Heard) needs { netd.state.All } {
+    match move heard {
+        .Up { connection } => {
+            n.vitals.link(.Some(connection))
+            // Its questions are its own, by numbers the one before used too.
+            n.counting.clear()
+            n.link.tell(mut l, n.vitals.tunnel.report())
+            n.link.tell(mut l, n.devices.report())
+            n.link.tell(mut l, n.runners.report())
+            n.link.tell(mut l, n.parent.report())
+            let _ = n.helpers.watch(.Reset)
+            n.start.gate.said_hello(mut l)
+            netd.proxy.node_is_up(mut n, mut l)
+        },
+        .Down => n.vitals.link(.None),
+        .Replied { asked, reply } => match asked {
+            // A refusal is an answer too: an older Node refuses a question it does not know, and does so at once.
+            .Ping { connection } => if !(reply is .Lost { .. }) { n.vitals.heart.answered(connection, l.now()) },
+            _ => netd.proxy.replied(mut n, mut l, asked, move reply),
+        },
+        .Said(message) => said(mut n, mut l, message),
+    }
+}
+
+/// What Node tells netd to be, or asks it.
+priv fn said(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, message: netd_wire.FromNode) needs { netd.state.All } {
+    match message {
+        .Listen { config } => {
+            n.helpers.note(.Listen(config.clone()))
+            listen(mut n, mut l, config)
+        },
+        .Certificate { certificate } => {
+            n.helpers.note(.Certificate(certificate.clone()))
+            if (try n.tls.present(certificate)) is .Err(why) {
+                let error: str = "$why"
+                std.Log.error("the loopback certificate is unusable; keeping the one held", [.Str("error", error)])
+            }
+        },
+        .Tunnel { tunnel, superseded } => {
+            // Forgotten on a stand-down too, so a standby copy's restarted netd dials nothing before Node speaks.
+            n.helpers.note(.Tunnel(tunnel.clone()))
+            tunnel_to(mut n, mut l, tunnel)
+            if superseded is .Some(host) { n.lanes.stand_by(mut n.vitals.tunnel, host) }
+        },
+        .Ask { id, question: .Sync { dirs } } => {
+            n.counted = n.counted.wrapping_add(1)
+            n.counting.push((n.counted, id))
+            n.desk.ask(n.counted, dirs.len(), l.now())
+            // A feed that does not run knows nothing, and says so at once.
+            if !n.helpers.watch(.Ask { id: n.counted, dirs: dirs.clone() }) { counted(mut n, mut l, netd.feed.Answer { id: n.counted, generations: Vec.filled(dirs.len(), .None) }) }
+        },
+        .Revoke { member } => {
+            n.terminals.revoke(mut l, member)
+            netd.proxy.revoke_views(mut n, mut l, member)
+        },
+        .Watch { checkout } => { let _ = n.helpers.watch(.Watch(checkout.clone())) },
+        .Unwatch { dir } => { let _ = n.helpers.watch(.Unwatch(dir.clone())) },
+        .DeviceUplink { device, token_sha256 } => n.devices.register(mut l, device, token_sha256),
+        .DeviceWithdraw { device } => n.devices.withdraw(mut l, device),
+        .RunnerUplink { runner, token_sha256 } => n.runners.register(mut l, runner, token_sha256),
+        .RunnerWithdraw { runner } => n.runners.withdraw(mut l, runner),
+        .ParentUplink { uplink } => if n.parent.point_at(mut l, mut n.tls, uplink) { n.link.tell(mut l, n.parent.report()) },
+        // The link's own.
+        .Hello { .. } | .Answer { .. } | .Refused { .. } => (),
+    }
+}
+
+/// The change feed answered, unless the desk has done so for it.
+priv fn counted(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, answer: netd.feed.Answer) needs { netd.state.All } { if n.desk.answered(answer) { count(mut n, mut l, answer) } }
+
+/// Passes an answer on to the Node that asked, if that is the one of now.
+priv fn count(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, answer: netd.feed.Answer) needs { netd.state.All } {
+    let .Some(i) = n.counting.find_index { pair => pair.0 == answer.id } else { return }
+    let id: u32 = n.counting[i].1
+    let _ = n.counting.try_remove(i)
+    n.link.tell(mut l, .Answer { id, answer: .Sync { generations: answer.generations.clone() } })
+}
+
+/// Stops the daemon first, then the tunnel.
+priv fn stop(mut n: netd.state.Netd, now: u64) needs { netd.state.All } {
+    if n.leaving.asked { return }
+    n.leaving.asked = true
+    std.Log.info("stopping: the daemon first, then the tunnel")
+    n.supervisor.stop(n.children, now)
+}
+
+/// One event, to the part it is for.
+priv fn take(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, move event: reactor.Event<netd.who.Who, netd.who.Told>) needs { netd.state.All } {
+    match move event {
+        .Accepted { who, stream } => match who {
+            .Control => n.link.accepted(mut l, stream),
+            .Port { listener } => netd.listen.accepted(mut l, listener, stream),
+            .Device { id } => n.devices.connected(mut l, id, stream),
+            .Lane { .. } => netd.listen.speak(mut l, .Tunnel, stream),
+            .Parent => netd.listen.speak(mut l, .Parent, stream),
+            _ => l.reset(stream),
+        },
+        .Opened { who, stream } => match who {
+            .Far { near } => netd.proxy.opened(mut n, near, stream),
+            .Gate => n.start.gate.opened(stream),
+            _ => (),
+        },
+        .Readable { who, stream } => match who {
+            .Link { connection } => n.link.readable(mut l, connection),
+            .First => netd.listen.first_byte(mut l, n.tls, stream),
+            .Tmux { .. } | .Tail { .. } | .Probe | .Replies => n.terminals.readable(mut l, mut n.children, who, stream),
+            .Gate | .Health => n.start.gate.readable(mut l, stream),
+            .Quic => n.quic.found(mut n.vitals.tunnel, mut l, mut n.tls, stream),
+            .Name { .. } => named(mut n, mut l, stream),
+            _ => (),
+        },
+        .Writable { who, .. } => match who {
+            .Link { connection } => n.link.writable(mut l, connection),
+            .Terminal { .. } | .Tmux { .. } => n.terminals.writable(mut l, who),
+            _ => (),
+        },
+        .Secured { who, stream } => if who is .Shaking { netd.listen.speak(mut l, .Loopback { tls: true }, stream) },
+        .Refused { who, stream, error } => dialled(mut n, mut l, who, stream, .Insecure { error }),
+        .Request { who, stream, request } => if who is .Near { listener } { netd.proxy.handle(mut n, mut l, listener, stream, move request) },
+        .Response { who, stream, response } => match who {
+            .Far { near } => netd.proxy.answered(mut n, mut l, near, stream, move response),
+            _ => dialled(mut n, mut l, who, stream, .Answered { response }),
+        },
+        .Exchanged { who, stream, reusable } => if who is .Far { near } { netd.proxy.exchanged(mut n, mut l, near, stream, reusable) },
+        .Message { who, kind, bytes, .. } => if who is .Terminal { id } { n.terminals.message(mut l, id, kind, bytes) },
+        .Farewell { who, stream, code, reason } => match who {
+            .Uplink { kind, id } => uplink_ended(mut n, mut l, kind, id, tunnel.Ended.of_farewell(code, reason)),
+            _ => dialled(mut n, mut l, who, stream, .Farewell { code, reason }),
+        },
+        .Carry { stream, .. } => n.quic.carry(mut l, stream),
+        .Closed { who, stream, cause } => match who {
+            .Link { connection } => n.link.closed(mut l, connection),
+            .Near { .. } => n.proxy.forget(mut l, stream),
+            .Far { near } => netd.proxy.broke(mut n, mut l, near, stream, cause),
+            .Spare => n.pools.gone(stream),
+            .Uplink { kind, id } => uplink_ended(mut n, mut l, kind, id, tunnel.Ended.of_cause(cause)),
+            .Terminal { .. } | .Tmux { .. } | .Tail { .. } => n.terminals.closed(mut l, who),
+            .Gate | .Health => n.start.gate.closed(mut l, stream),
+            .Quic => n.quic.found(mut n.vitals.tunnel, mut l, mut n.tls, stream),
+            .Name { .. } => named(mut n, mut l, stream),
+            _ => dialled(mut n, mut l, who, stream, .Closed { cause }),
+        },
+        .Rang { who, .. } => match who {
+            .Quic => n.quic.hear(l),
+            .Rebind => n.link.bind(mut l),
+            _ => (),
+        },
+        .Ready { who, .. } => match who {
+            .Quic => n.quic.hear(l),
+            .Children => for ending in n.children.turn() { let _ = n.supervisor.ended(mut n.children, ending, l.now()) },
+            _ => (),
+        },
+        .Exited { who, child, how } => n.terminals.exited(mut l, mut n.children, who, child, how),
+        .Signalled { .. } => stop(mut n, l.now()),
+        .Posted(told) => match move told {
+            .Stop => stop(mut n, l.now()),
+            .Launched { start: number, launch } => if number == n.start.number && n.start.until is .Some(_) { start(mut n, l.now(), launch) },
+            .Gathered { at, evidence } => if n.start.looked == .Some(at) { n.supervisor.gathered(mut n.children, evidence, l.now()) },
+            .Counted { answer } => counted(mut n, mut l, answer),
+            .Written => n.leaving.written = true,
+        },
+        .Ponged { .. } | .Piped { .. } | .Woken => (),
+    }
+}
+
+/// Something about a connection netd dialled to the edge or to a parent.
+priv fn dialled(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, who: netd.who.Who, stream: reactor.Stream, move said: netd.dials.Said) needs { netd.state.All } {
+    match who {
+        .Lane { lane } => {
+            n.lanes.hear(mut n.vitals.tunnel, mut l, lane, stream, said)
+            n.quic.declare(mut n.vitals.tunnel, mut l, mut n.tls, n.lanes.declares_quic())
+        },
+        .Parent => if n.parent.hear(mut l, stream, said) { n.link.tell(mut l, n.parent.report()) },
+        _ => (),
+    }
+}
+
+priv fn uplink_ended(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, kind: netd.who.Kind, id: u64, how: tunnel.Ended) needs { netd.state.All } {
+    if kind == .Device { n.devices.ended(mut l, id, how) } else { n.runners.ended(mut l, id, how) }
+}
+
+/// The addresses of a port's host came.
+priv fn named(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream) needs { netd.state.All } {
+    let .Some(addresses) = l.looked_up(stream) else { return }
+    let .Some(i) = n.names.find_index { one => one.0 == stream } else { return }
+    let name: netd.listen.Unresolved = n.names[i].1.clone()
+    let _ = n.names.try_remove(i)
+    l.reset(stream)
+    n.ports.found(mut l, name, addresses)
+}

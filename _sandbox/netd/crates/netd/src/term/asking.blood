@@ -1,0 +1,123 @@
+/// Asks the installed tmux, once, which queries it answers itself (`netd.term.answers`), so that the first terminal opened does not
+/// wait for it.
+namespace netd.term.asking
+
+@derive(Copy, Eq)
+priv enum Phase { Asking, Ending, Clearing, Over }
+
+pub struct Asking {
+    priv probe: netd.term.answers.Probe
+    priv until: Option<u64> = .None
+    priv phase: Phase = .Asking
+    /// Every program of the probe's that has not ended, with its pid.
+    priv started: Vec<(reactor.Child, u32)> = []
+    /// Which of them is awaited, and which is the control client.
+    priv awaited: Option<reactor.Child> = .None
+    priv client: Option<reactor.Child> = .None
+    /// Its ends, let go with it.
+    priv open: Vec<reactor.Stream> = []
+}
+
+/// Begins. Its files are in the directory for temporary ones, whose name is short: a Unix socket's path is capped near 108 bytes.
+pub fn begin(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, program: str) -> Asking needs { reactor.System, std.sys.Env, std.sys.Process, std.Log, netd.native.Native } {
+    let dir: str = netd.files.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "netd-answers-${std.sys.Process.pid()}")
+    let asking: Asking = Asking { probe: netd.term.answers.Probe.new(program, dir), until: .Some(l.now() + netd.term.answers.PATIENCE) }
+    asking.follow(mut l, mut children, asking.probe.start())
+    asking
+}
+
+/// What tmux answers, once that is known: none when it could not be asked.
+pub fn Asking.known(a: Asking) -> Option<Option<Vec<str>>> { if a.phase == .Asking { .None } else { .Some(a.probe.known()) } }
+
+pub fn Asking.due(a: Asking) -> Option<u64> { a.until }
+
+/// Gives up what takes too long.
+pub fn Asking.turn(mut a: Asking, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children) needs { reactor.System, std.sys.Env, std.Log, netd.native.Native } {
+    if !(a.until is .Some(at)) || l.now() < at { return }
+    a.until = .None
+    if a.phase == .Asking { a.follow(mut l, mut children, a.probe.late()) } else { a.clear(mut l, mut children) }
+}
+
+/// More came from the control client or from the pane.
+pub fn Asking.readable(mut a: Asking, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, who: netd.who.Who, stream: reactor.Stream) needs { reactor.System, std.sys.Env, std.Log, netd.native.Native } {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    let _ = l.read(stream, mut bytes)
+    a.follow(mut l, mut children, if who is .Replies { a.probe.replies(bytes) } else { a.probe.said(bytes) })
+}
+
+/// A program of the probe's has ended.
+pub fn Asking.exited(mut a: Asking, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, child: reactor.Child, how: reactor.Exit) needs { reactor.System, std.sys.Env, std.Log, netd.native.Native } {
+    let .Some(i) = a.started.find_index { one => one.0 == child } else { return }
+    children.forget(a.started[i].1)
+    let _ = a.started.try_remove(i)
+    if a.client == .Some(child) {
+        a.client = .None
+        a.follow(mut l, mut children, a.probe.detached())
+    } else if a.awaited == .Some(child) {
+        a.awaited = .None
+        match a.phase {
+            .Asking => a.follow(mut l, mut children, a.probe.ran(how is .Code { code: 0 })),
+            .Ending => a.clear(mut l, mut children),
+            .Clearing | .Over => a.phase = .Over,
+        }
+    }
+}
+
+priv fn Asking.follow(mut a: Asking, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, next: netd.term.answers.Next) needs { reactor.System, std.sys.Env, std.Log, netd.native.Native } {
+    let step: netd.term.answers.Next = next.clone()
+    loop {
+        match step {
+            .Wait => return,
+            .Run(line) => {
+                a.awaited = a.start(mut l, mut children, line, false)
+                if a.awaited is .Some(_) { return }
+            },
+            .Attach(line) => {
+                a.client = a.start(mut l, mut children, line, true)
+                if a.client is .Some(_) { return }
+            },
+            .Open(path) => {
+                let raw: i32 = netd.native.Native.fifo(path)
+                if raw >= 0 {
+                    a.open.push(l.adopt(std.os.from_raw(raw), .PipeIn, .Replies))
+                    step = a.probe.opened()
+                    continue
+                }
+            },
+            .Over => {
+                a.probe.report()
+                a.phase = .Ending
+                a.until = .Some(l.now() + netd.term.answers.CLEANUP_PATIENCE)
+                // One that still runs when all is over belongs to nobody any more.
+                if a.awaited is .Some(child) { l.signal(child, netd.native.SIGKILL, false) }
+                a.awaited = a.start(mut l, mut children, a.probe.ending(), false)
+                if a.awaited is .None { a.clear(mut l, mut children) }
+                return
+            },
+        }
+        // It could not be started at all.
+        step = a.probe.late()
+    }
+}
+
+priv fn Asking.start(mut a: Asking, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, line: Vec<str>, attached: bool) -> Option<reactor.Child> needs { reactor.System, std.sys.Env } {
+    let command: reactor.Command = reactor.Command { arguments: netd.term.unnested(line), stdin: attached, stdout: attached }
+    let started: reactor.Started = (try l.spawn(command, .Probe)).ok()?
+    let pid: u32 = started.pid.to_u32()
+    children.leave(pid)
+    if started.stdin is .Some(stream) { a.open.push(stream) }
+    if started.stdout is .Some(stream) { a.open.push(stream) }
+    a.started.push((started.child, pid))
+    .Some(started.child)
+}
+
+/// Takes away what the probe left: its programs, its ends of pipes, its files.
+priv fn Asking.clear(mut a: Asking, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children) needs { reactor.System, std.sys.Env } {
+    a.until = .None
+    for one in a.started { l.signal(one.0, netd.native.SIGKILL, false) }
+    a.client = .None
+    for stream in a.open { l.reset(stream) }
+    a.open.clear()
+    a.phase = .Clearing
+    a.awaited = a.start(mut l, mut children, a.probe.clearing(), false)
+}

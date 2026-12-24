@@ -1,0 +1,339 @@
+namespace ic.sandbox.fix.host
+
+priv const NEVER: [ic.sandbox.fix.model.Repair; 0] = []
+
+/// Every repair there is, tried.
+priv fn always() -> Vec<ic.sandbox.fix.model.Repair> {
+    [
+        .StartDesktop, .RestartDesktop, .StartIntenticEngine, .RestartIntenticEngine, .ShutdownWsl, .StartEngine,
+        .LinuxContainers, .ReapplyIntegration, .Tidy, .PruneBuilder,
+    ]
+}
+
+/// A device with nothing wrong with it.
+priv fn base(os: Os) -> DeviceFacts {
+    DeviceFacts {
+        os,
+        windows: .NotApplicable,
+        desktop: .Running,
+        autostart: .Some(true),
+        engine: .Up { os: "linux" },
+        engine_service: .None,
+        wsl: .NotApplicable,
+        free_gib: .Some(100),
+        disk_place: "C:\\",
+        agent: .Running,
+    }
+}
+
+/// The repair a check offers, and who makes it.
+priv fn offer(check: ic.sandbox.fix.model.Check)
+    -> (Option<ic.sandbox.fix.model.Repair>, Option<ic.sandbox.fix.model.Who>)
+{
+    (check.repair(), check.who())
+}
+
+priv const A_PERSON: (Option<ic.sandbox.fix.model.Repair>, Option<ic.sandbox.fix.model.Who>) = (.None, .Some(.You))
+
+priv fn down(said: str) -> ic.docker.Engine { .Down { said: said.clone() } }
+
+test "a stopped docker desktop is started unasked and then handed to a person" {
+    let facts = DeviceFacts { desktop: .Stopped, engine: down("cannot connect"), ..base(.Windows) }
+    let first = docker_app(facts, NEVER).get()?
+    assert first.state == .Fail
+    assert offer(first) == (.Some(.StartDesktop), .Some(.Auto))
+    // The engine is not judged while the app that runs it is down: one cause, one row.
+    assert docker(facts, NEVER).state == .Skip
+    let after = docker_app(facts, always()).get()?
+    assert after.who() == .Some(.You)
+    assert (after.remedy ?? "").contains("finish what it shows")
+}
+
+test "our engine down is started unasked then wsl then a person" {
+    let stopped = down("cannot connect")
+    assert offer(intentic_engine_down(stopped, .None, NEVER)) == (.Some(.StartIntenticEngine), .Some(.Auto))
+    assert offer(intentic_engine_down(stopped, .None, [.StartIntenticEngine])) == (.Some(.ShutdownWsl), .Some(.Consent))
+    assert intentic_engine_down(stopped, .None, always()).who() == .Some(.You)
+}
+
+test "unreadable engine vhdx proposes consenting to wsl shutdown first" {
+    let engine = ic.docker.Engine.Erroring {
+        said: "Wsl/Service/CreateInstance/E_FAIL while /dev/sdd cannot be opened",
+    }
+    let check = intentic_engine_down(engine, .None, NEVER)
+    assert offer(check) == (.Some(.ShutdownWsl), .Some(.Consent))
+    assert (check.problem ?? "").contains("disk cannot be read")
+    assert (check.remedy ?? "").contains("Docker Desktop")
+}
+
+test "our engine up and silent is restarted only with a yes" {
+    assert offer(intentic_engine_down(.Silent, .None, NEVER)) == (.Some(.RestartIntenticEngine), .Some(.Consent))
+    // A hold is about a stopped engine; one that is up and stuck is still put right.
+    let held = intentic_engine_down(.Silent, .Some(.Stopped), NEVER)
+    assert held.repair() == .Some(.RestartIntenticEngine)
+}
+
+test "our engine stopped on purpose is left to the person who stopped it" {
+    let stopped = down("cannot connect")
+    let held = intentic_engine_down(stopped, .Some(.Stopped), NEVER)
+    assert held.who() == .Some(.You)
+    assert (held.remedy ?? "").contains("ic engine start")
+    // The background setting is said as a setting, with where to change it, never as a fault to repair.
+    let off = intentic_engine_down(stopped, .Some(.Off), NEVER)
+    assert off.who() == .Some(.You)
+    assert (off.problem ?? "").contains("set to Off")
+    assert (off.remedy ?? "").contains("ic engine mode always")
+    let closed = intentic_engine_down(stopped, .Some(.Closed), NEVER)
+    assert closed.who() == .Some(.You)
+    assert (closed.problem ?? "").contains("app is closed")
+}
+
+test "a wedged engine escalates from a restart to wsl to a person" {
+    let facts = DeviceFacts {
+        engine: .Erroring { said: "request returned 500 Internal Server Error" },
+        wsl: .Windows { running: .Some(["Ubuntu"]) },
+        ..base(.Windows)
+    }
+    let first = docker(facts, NEVER)
+    assert offer(first) == (.Some(.RestartDesktop), .Some(.Consent))
+    assert (first.problem ?? "").contains("docker-desktop") && (first.problem ?? "").contains("error")
+    assert docker(facts, [.RestartDesktop]).repair() == .Some(.ShutdownWsl)
+    let last = docker(facts, always())
+    assert last.who() == .Some(.You)
+    assert (last.remedy ?? "").contains("open Docker Desktop and finish what it shows")
+    // On a Mac there is no WSL to restart: a person is next.
+    let mac = DeviceFacts { engine: .Silent, ..base(.Macos) }
+    assert docker(mac, [.RestartDesktop]).who() == .Some(.You)
+}
+
+test "windows containers are switched with consent" {
+    let facts = DeviceFacts { engine: .Up { os: "windows" }, ..base(.Windows) }
+    assert docker(facts, NEVER).repair() == .Some(.LinuxContainers)
+}
+
+test "a stopped linux engine under systemd is started with consent" {
+    let facts = DeviceFacts {
+        desktop: .Absent,
+        engine: down("Cannot connect to the Docker daemon"),
+        engine_service: .Some(false),
+        ..base(.Linux)
+    }
+    let check = docker(facts, NEVER)
+    assert check.repair() == .Some(.StartEngine)
+    assert check.remedy == .Some("start it: sudo systemctl start docker")
+    assert docker_app(facts, NEVER) is .None
+}
+
+test "a unix permission refusal names the docker group" {
+    let facts = DeviceFacts {
+        desktop: .Absent,
+        engine: .Denied { said: "permission denied while trying to connect" },
+        ..base(.Linux)
+    }
+    let check = docker(facts, NEVER)
+    assert check.who() == .Some(.You)
+    assert (check.remedy ?? "").contains("usermod -aG docker")
+}
+
+test "autostart off is a warning with consent never a failure" {
+    let check = docker_app(DeviceFacts { autostart: .Some(false), ..base(.Windows) }, NEVER).get()?
+    assert check.state == .Warn
+    assert check.repair() == .Some(.AutoStart)
+    assert said_in("{\"AutoStart\": false, \"Other\": 1}") == .Off
+    assert said_in("{\"autoStart\": true}") == .On
+    assert said_in("{\"Other\": 1}") == .Silent
+    assert said_in("not json") == .Unreadable
+}
+
+test "autostart is on when any source says so and unknown when one cannot be read" {
+    // The settings say off, and the Run key starts Docker Desktop at every sign-in.
+    assert autostart_verdict(.Off, .Silent, .On) == .Some(true)
+    assert autostart_verdict(.On, .Silent, .Silent) == .Some(true)
+    // The older file is asked only when the newer one says nothing.
+    assert autostart_verdict(.Silent, .On, .Silent) == .Some(true)
+    assert autostart_verdict(.Off, .On, .Silent) == .Some(false)
+    assert autostart_verdict(.Silent, .Off, .Silent) == .Some(false)
+    // A source that could not be read is unknown, never a finding.
+    assert autostart_verdict(.Unreadable, .Silent, .Silent) == .None
+    assert autostart_verdict(.Off, .Silent, .Unreadable) == .None
+    assert autostart_verdict(.Silent, .Unreadable, .Silent) == .None
+    assert autostart_verdict(.Silent, .Silent, .Silent) == .None
+    // The Startup tab switching the Run entry off.
+    let off = "\r\nHKEY_CURRENT_USER\\...\\StartupApproved\\Run\r\n    Docker Desktop    REG_BINARY    030000000000000000000000\r\n"
+    assert run_entry_said(.Some(off)) == .Off
+    assert run_entry_said(.Some("    Docker Desktop    REG_BINARY    020000000000000000000000")) == .On
+    assert run_entry_said(.None) == .On
+}
+
+priv fn with_free(gib: u64, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    disk(DeviceFacts { free_gib: .Some(gib), ..base(.Linux) }, tried)
+}
+
+test "a low disk is tidied then pruned with consent then handed to a person" {
+    assert offer(with_free(3, NEVER)) == (.Some(.Tidy), .Some(.Auto))
+    assert offer(with_free(3, [.Tidy])) == (.Some(.PruneBuilder), .Some(.Consent))
+    assert with_free(3, always()).who() == .Some(.You)
+    // A full disk with no engine to tidy through is a person's straight away.
+    let blocked = DeviceFacts { free_gib: .Some(1), engine: .Silent, ..base(.Windows) }
+    assert disk(blocked, NEVER).who() == .Some(.You)
+    // The boundary, by value: 5 GiB is enough, 4 is not; under 15 warns.
+    assert with_free(4, NEVER).state == .Fail
+    assert with_free(5, NEVER).state == .Warn
+    assert with_free(14, NEVER).state == .Warn
+    assert with_free(15, NEVER).state == .Ok
+}
+
+test "inside wsl a missing integration is a person s and never docker engine in the distro" {
+    let facts = DeviceFacts {
+        engine: .NoCli,
+        wsl: .Inside { distro: "Ubuntu", cli: false, integration: false },
+        ..base(.Wsl)
+    }
+    let check = wsl_check(facts, NEVER).get()?
+    assert check.who() == .Some(.You)
+    let remedy = check.remedy ?? ""
+    assert remedy.contains("WSL integration") && remedy.contains("Ubuntu")
+    assert remedy.contains("Do not install Docker Engine")
+    assert docker(facts, NEVER).state == .Skip
+    // Switched on and merely absent: re-applied with consent.
+    let absent = DeviceFacts {
+        engine: down("Cannot connect"),
+        wsl: .Inside { distro: "Ubuntu", cli: true, integration: true },
+        ..base(.Wsl)
+    }
+    assert wsl_check(absent, NEVER).get()?.repair() == .Some(.ReapplyIntegration)
+}
+
+test "a wsl that never answers is restarted with consent" {
+    let facts = DeviceFacts { wsl: .Windows { running: .None }, ..base(.Windows) }
+    assert wsl_check(facts, NEVER).get()?.repair() == .Some(.ShutdownWsl)
+    assert wsl_check(base(.Linux), NEVER) is .None
+    assert distros_of("docker-desktop\r\nUbuntu\r\n\r\n") == ["docker-desktop", "Ubuntu"]
+}
+
+priv fn net() -> NetFacts {
+    NetFacts {
+        platform: "https://api.intentic.dev",
+        unresolved: .None,
+        https: .Answered { status: 200, ahead: .Some(3) },
+        ingress: .Some(Edge { url: "https://edge.intentic.dev", unreached: .None }),
+        proxy: .None,
+    }
+}
+
+/// The network with this machine's clock so far ahead of the platform's.
+priv fn ahead(secs: i64) -> ic.sandbox.fix.model.Check {
+    network(NetFacts { https: .Answered { status: 200, ahead: .Some(secs) }, ..net() })
+}
+
+test "the network names dns https clock and edge apart" {
+    assert network(net()).state == .Ok
+    let dns = network(NetFacts { unresolved: .Some("no such host"), ..net() })
+    assert (dns.problem ?? "").contains("cannot resolve api.intentic.dev")
+    let proxied = network(NetFacts {
+        https: .Unreached { why: "connection timed out" },
+        proxy: .Some("http://proxy:3128"),
+        ..net()
+    })
+    assert (proxied.remedy ?? "").contains("HTTPS_PROXY (http://proxy:3128)")
+    // The clock boundary, by value: five minutes is tolerated, a second past it is not.
+    assert ahead(300).state == .Ok
+    assert ahead(-301).state == .Fail
+    assert (ahead(-900).problem ?? "").contains("15 minutes behind")
+    let edge = network(NetFacts {
+        ingress: .Some(Edge { url: "https://edge.intentic.dev", unreached: .Some("refused") }),
+        ..net()
+    })
+    assert (edge.problem ?? "").contains("edge.intentic.dev")
+    for check in [dns, proxied, edge] { assert check.who() == .Some(.You) }
+}
+
+// The report is stored by the platform, and a proxy's address is where companies write its password.
+test "a proxy s password is never said" {
+    assert without_sign_in("http://anna:s3cret@proxy.corp:3128/") == "http://proxy.corp:3128/"
+    assert without_sign_in("anna:s3cret@proxy.corp:3128") == "proxy.corp:3128"
+    assert without_sign_in("http://anna:s3/cr@et@proxy.corp:3128") == "http://proxy.corp:3128"
+    assert without_sign_in("http://proxy.corp:3128") == "http://proxy.corp:3128"
+    let check = network(NetFacts {
+        https: .Unreached { why: "connection timed out" },
+        proxy: .Some("http://anna:s3cret@proxy.corp:3128"),
+        ..net()
+    })
+    let said = "${check.problem ?? ""} ${check.remedy ?? ""}"
+    assert said.contains("proxy.corp:3128") && !said.contains("s3cret") && !said.contains("anna")
+}
+
+priv fn with_agent(agent: Agent) -> ic.sandbox.fix.model.State {
+    agent_check(DeviceFacts { agent, ..base(.Linux) }).state
+}
+
+test "the agent is a warning only" {
+    assert with_agent(.Itself) == .Ok
+    assert with_agent(.Running) == .Ok
+    assert with_agent(.NotInstalled) == .Warn
+    assert with_agent(.Stopped) == .Warn
+}
+
+test "a windows prerequisite is offered with consent even with a restart pending" {
+    let features_off = ic.prepare.plan.Facts {
+        build: 22631,
+        arch: .Some(ic.prepare.plan.ARCH_X64),
+        hypervisor_present: .Some(true),
+        docker_cli: true,
+        docker_daemon: true,
+        docker_server_os: .Some("linux"),
+    }
+    let check = prerequisites(DeviceFacts { windows: .Read { facts: features_off.clone() }, ..base(.Windows) }, NEVER)
+    assert check.get()?.repair() == .Some(.Prerequisite { id: "wsl-features" })
+    // Windows Update's restart is not asked for first: the restart that turning the features on needs finishes it.
+    features_off.reboot_pending = true
+    let offered = prerequisites(DeviceFacts { windows: .Read { facts: features_off }, ..base(.Windows) }, NEVER)
+    assert offered.get()?.repair() == .Some(.Prerequisite { id: "wsl-features" })
+    assert prerequisites(base(.Linux), NEVER) is .None
+}
+
+test "a windows pc is read once and its docker desktop found running" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Env.Test.set("USERPROFILE", "/home/me")
+        let said = "{\"build\":22631,\"arch\":9,\"dockerDesktopPath\":\"C:\\\\Program Files\\\\Docker\\\\Docker\\\\Docker Desktop.exe\"}"
+        bounded.Script.on("powershell.exe", bounded.said(said))
+        bounded.Script.on("docker --version", bounded.said("Docker version 27.1.1"))
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        bounded.Script.on("tasklist.exe", bounded.said("Docker Desktop.exe   1234 Console   1   90,000 K\r\n"))
+        bounded.Script.on("wsl.exe", bounded.said("docker-desktop\r\n"))
+        let facts = gather(.Windows, std.time.seconds(0), false)
+        assert facts.engine == .Up { os: "linux" }
+        assert facts.desktop == .Running
+        assert facts.wsl == .Windows { running: .Some(["docker-desktop"]) }
+        assert facts.windows is .Read { .. }
+        assert facts.agent == .NotInstalled
+        assert bounded.Script.lines().count({ line => line.starts_with("powershell.exe") }) == 1
+    }
+}
+
+test "a windows pc without wsl runs no distro and is asked nothing else of it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.no_wsl()
+        assert wsl(.Windows) == .Windows { running: .Some([]) }
+        assert ic.engine.fake.ran().is_empty()
+    }
+}
+
+test "a docker desktop whose engine is starting is given its time" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        std.sys.Env.Test.set("USERPROFILE", "/home/me")
+        bounded.Script.on("powershell.exe", bounded.refused(1, "no"))
+        bounded.Script.on("docker --version", bounded.said("Docker version 27.1.1"))
+        let cannot = "Cannot connect to the Docker daemon at npipe:////./pipe/docker_engine. Is the docker daemon running?"
+        for _ in 0..3 { bounded.Script.on("docker version", bounded.refused(1, cannot)) }
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        bounded.Script.on("tasklist.exe", bounded.said("Docker Desktop.exe   1234 Console   1   90,000 K\r\n"))
+        ic.fake.file("/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe", "x")
+        let facts = gather(.Wsl, WEDGE_PATIENCE, true)
+        assert facts.desktop == .Running
+        assert facts.engine == .Up { os: "linux" }
+        assert facts.agent == .Itself
+    }
+}

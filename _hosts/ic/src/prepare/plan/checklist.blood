@@ -1,0 +1,97 @@
+/// The same reading drawn as rows: every area of the PC, fine, failed or not judged.
+namespace ic.prepare.plan
+
+/// An area as the person reads it, and the requirements that belong to it.
+priv struct Area {
+    name: str
+    ids: Vec<str>
+    /// The engine it is about. On a PC whose sandboxes go on the other one nobody looks at it, and a row would call
+    /// fine what may not be there at all.
+    of: Option<ic.engine.Kind> = .None
+}
+
+/// Every area, in the order it is examined.
+fn areas() -> Vec<Area> {
+    let desktop = Option<ic.engine.Kind>.Some(.DockerDesktop)
+    let area: [(str, str, Option<ic.engine.Kind>)] = [
+        ("This device", "arch windows-version windows-edition memory slat", .None),
+        ("Hardware virtualization", "virtualization nested-virtualization", .None),
+        ("No restart pending", "pending-restart", .None),
+        ("WSL2", "wsl-features wsl-kernel", .None),
+        ("Docker Desktop", "docker-desktop docker-path", desktop),
+        ("Permission to use Docker", "docker-users", desktop),
+        ("Docker's engine", "docker-running docker-linux-containers", desktop),
+        ("the intentic engine", "engine engine-start engine-move", .Some(.Intentic)),
+        (DISK, "disk-space", .None),
+    ]
+    [Area { name: name.clone(), ids: ids.split(" "), of } for (name, ids, of) in area]
+}
+
+/// Measured whatever else is wrong, so never left unjudged.
+const DISK: str = "Free disk space"
+
+/// The requirements the examination stops at: what is below one of them is unjudged, not fine.
+const BLOCKING: [str; 8] = [
+    "arch", "windows-version", "windows-edition", "memory", "slat", "virtualization", "nested-virtualization",
+    "pending-restart",
+]
+
+@derive(Eq, Show)
+pub enum RowState {
+    Ok,
+    Failed { problem: str },
+    /// Something above it decides whether it can be assessed at all.
+    Unjudged,
+}
+
+@derive(Eq, Show)
+pub struct Row {
+    area: str
+    state: RowState
+}
+
+pub fn checklist(facts: Facts) -> Vec<Row> {
+    let unmet = requirements(facts)
+    let stopped = false
+    let rows: Vec<Row> = []
+    for area in areas() {
+        // A restart Windows waits for stops nothing by itself, so [[advisories]] tells of it, and no row denies it.
+        if facts.reboot_pending && area.ids.contains(restart_requirement().id) { continue }
+        let failed: Option<str> = .None
+        let stops = false
+        for requirement in unmet {
+            if !area.ids.contains(requirement.id) { continue }
+            if failed is .None { failed = .Some(requirement.problem.clone()) }
+            if BLOCKING.any({ id => id == requirement.id }) { stops = true }
+        }
+        if failed is .None && area.of is .Some(engine) && engine != facts.engine { continue }
+        let state = match failed {
+            .Some(problem) => RowState.Failed { problem },
+            .None => if stopped && area.name != DISK { RowState.Unjudged } else { RowState.Ok },
+        }
+        rows.push(Row { area: area.name.clone(), state })
+        if stops { stopped = true }
+    }
+    rows
+}
+
+/// True, worth saying once, and never a reason to stop. Kept apart from [[requirements]]: a list of blockers with
+/// "you should know" in it stops being read.
+pub fn advisories(facts: Facts) -> Vec<str> {
+    let notes: Vec<str> = []
+    if facts.free_gib is .Some(free) && free >= MIN_FREE_GIB && free < TIGHT_FREE_GIB {
+        notes.push("$free GiB free - enough to install, tight once you start working in the sandbox.")
+    }
+    if virtualization_ok(facts) is .None {
+        notes.push("could not read this device's virtualization settings, so the setup will find out by trying.")
+    }
+    if facts.build == 0 { notes.push("could not read this device's Windows version.") }
+    if facts.reboot_pending {
+        notes.push(if wsl_features_off(facts) {
+            "Windows is waiting to restart for its own updates; the restart that turns WSL2 on finishes those too, so you restart once."
+        } else {
+            "Windows is waiting to restart for its own updates; Docker does not need that restart, so the setup carries on."
+        })
+    }
+    notes
+}

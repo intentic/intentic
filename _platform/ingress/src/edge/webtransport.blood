@@ -1,0 +1,70 @@
+/// WebTransport for a browser's terminals: a session is one CONNECT to `/system/transport` on a sandbox's address, and each stream
+/// the browser opens on it is served as one HTTP/1.1 connection to that address, so a terminal's upgrade reaches the sandbox as
+/// a TCP one does while a lost packet stalls only its own stream.
+namespace ingress.edge
+
+/// The address a session's stream reaches, whatever it asks for.
+priv struct Pin { session: quic.h3.Exchange, host: str }
+
+/// Somebody asks for a session.
+fn Edge.on_session(mut e: Edge, exchange: quic.h3.Exchange, request: quic.h3.Request) needs { World } {
+    let held: u64 = 0
+    for session in e.sessions.keys_view() { if session.conn == exchange.conn { held += 1 } }
+    if !e.admits(request) {
+        let _ = try e.udp[0].web_respond(exchange, 404, quic.h3.Fields.new(), true)
+    } else if held >= SESSIONS {
+        let _ = try e.udp[0].web_respond(exchange, 429, quic.h3.Fields.new(), true)
+    } else {
+        // Before it is accepted, since a stream that came early is told of at once.
+        e.sessions.insert(exchange, request.authority.clone())
+        if (try e.udp[0].web_accept(exchange)).is_err() { let _ = e.sessions.remove(exchange) }
+    }
+}
+
+/// Whether a session may be opened there: at its path, on a sandbox's address.
+fn Edge.admits(e: Edge, request: quic.h3.Request) -> bool {
+    let at: u64 = (try request.path.find("?")).ok() ?? request.path.len()
+    request.path[..at] == browser_wire.WEBTRANSPORT_PATH && e.sandbox_at(request.authority) is .Some(_)
+}
+
+/// The browser opened a stream on a session.
+fn Edge.on_session_stream(mut e: Edge, session: quic.h3.Exchange, stream: u64) needs { World } {
+    let .Some(named) = e.sessions.get_view(session) else { return }
+    let host: str = named.to_owned()
+    if !quic.is_bidirectional(stream) {
+        // Nothing is ever asked by one.
+        let _ = try e.udp[0].wire.endpoint.stop(session.conn, stream, quic.h3.wire_code(0))
+        return
+    }
+    e.udp[0].web.give_over(session, stream)
+    let near: reactor.Stream = e.udp[0].hand_over(mut e.l, session.conn, stream, .Client { door: .Quic })
+    e.l.serve_http(near, reactor.http1.ServerOptions { head_patience: ingress.front.HEAD_PATIENCE })
+    if (try e.udp[0].wire.endpoint.remote(session.conn)).ok() is .Some(remote) { e.sources.insert(near, remote) }
+    e.pins.insert(near, Pin { session, host })
+}
+
+/// A stream reaches only the address its session was opened for, whatever host or whole target it writes, since a target's
+/// authority outranks a host header wherever the host is read.
+fn pin_to(mut request: reactor.http1.Request, host: str) {
+    request.target = request.path()
+    request.headers.remove("host")
+    request.headers.append("host", host)
+}
+
+/// The session is over, and its streams with it.
+fn Edge.on_session_over(mut e: Edge, session: quic.h3.Exchange) {
+    if e.sessions.remove(session) is .None { return }
+    let left: Vec<reactor.Stream> = []
+    for stream in e.pins.keys_view() {
+        if e.pins.get_view(stream) is .Some(pin) { if pin.session == session { left.push(stream) } }
+    }
+    for stream in left {
+        e.l.reset(stream)
+        e.on_client_closed(stream)
+    }
+}
+
+fn Edge.on_sessions_gone(mut e: Edge, conn: quic.Conn) {
+    let gone: Vec<quic.h3.Exchange> = [session for session in e.sessions.keys_view() if session.conn == conn]
+    for session in gone { e.on_session_over(session) }
+}

@@ -1,0 +1,109 @@
+/// Requests to a server on this machine.
+namespace fetch
+
+fn brief() -> Limits { Limits { connect: .Some(TEST_PATIENCE), idle: .Some(TEST_PATIENCE), total: .Some(TEST_PATIENCE) } }
+
+fn get(url: str) -> Request { Request { url: url.clone(), limits: brief() } }
+
+test "a request says what it should, and its connection serves the next one" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options { agent: "test/1" }) } {
+            let script = Script { connections: [[.Hear, ok("one"), .Hear, ok("two")]] }
+            let (answers, heard) = with_server(script) { base =>
+                let first = try call(get("$base/a?b"), 100)
+                let second = try call(json("$base/c", "{}"), 100)
+                (first, second)
+            }?
+            assert answers.0?.text() == "one"
+            let second = answers.1?
+            assert second.text() == "two"
+            assert second.head.status == 200
+            assert heard.len() == 2
+            assert heard[0].starts_with("GET /t/a?b HTTP/1.1\r\naccept-encoding: gzip\r\nuser-agent: test/1\r\naccept: */*\r\nhost: localhost:")
+            assert heard[1].starts_with("POST /t/c HTTP/1.1\r\naccept-encoding: gzip\r\ncontent-length: 2\r\nuser-agent: test/1\r\naccept: */*\r\nhost: localhost:")
+            assert heard[1].ends_with("\r\ncontent-type: application/json; charset=utf-8\r\n\r\n{}")
+        }
+    }
+}
+
+/// Asks one server once.
+fn ask(move steps: Vec<Step>, request: |str| -> Request) -> (Result<Answer, Error>, Vec<str>) needs { Http, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, awslc.tls.Native } fails { std.sys.IoError } {
+    with_server(Script { connections: [steps] }) { base => try call(request(base), 1000) }?
+}
+
+test "a body ends as its answer says" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let packed = std.compress.gzip.compress(std.bytes.of_str("packed"))
+            let gzip = std.bytes.of_str("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ${packed.len()}\r\nX: y\r\n\r\n")
+            gzip.append_copy(packed)
+            let cases: Vec<(Step, str)> = [
+                (ok("known"), "known"),
+                (ok(""), ""),
+                (say("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nchu\r\n4\r\nnked\r\n0\r\nT: x\r\n\r\n"), "chunked"),
+                (.Drip(std.bytes.of_str("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nchu\r\n4\r\nnked\r\n0\r\nT: x\r\n\r\n")), "chunked"),
+                (say("HTTP/1.1 200 OK\r\n\r\nto the end"), "to the end"),
+                (say("HTTP/1.0 200 OK\r\n\r\nold"), "old"),
+                (say("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early\r\nA: b\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nafter"), "after"),
+                (say("HTTP/1.1 204 No\r\nContent-Length: 5\r\n\r\n"), ""),
+                (say("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n"), ""),
+                (.Say(gzip.clone()), "packed"),
+                (.Drip(gzip), "packed"),
+            ]
+            for (step, body) in cases {
+                let (answer, _) = ask([.Hear, step.clone()]) { base => get(base) }?
+                assert answer?.text() == body
+            }
+        }
+    }
+}
+
+test "an answer that is cut short or is no answer is an error" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let packed = std.compress.gzip.compress(std.bytes.of_str("packed"))
+            let short = std.bytes.of_str("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n")
+            short.append_copy(packed[..packed.len() - 5].to_vec())
+            for step in [
+                say("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort"), say("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab"),
+                say("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n"), say("HTTP/1.1 200 OK\r\nContent-Le"), say(""), .Say(short),
+            ] {
+                let (answer, _) = ask([.Hear, step.clone()]) { base => get(base) }?
+                assert answer.err() == .Some(.Truncated)
+            }
+            let long = say("HTTP/1.1 200 OK\r\nA: ${"x".repeat(70_000)}\r\n\r\n")
+            assert ask([.Hear, long]) { base => get(base) }?.0.err() == .Some(.HeadTooLarge(65_536))
+            let endless = say("HTTP/1.1 100 Continue\r\n\r\n".repeat(17))
+            for step in [endless, say("SSH-2.0-OpenSSH\r\n\r\n"), say("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n"), say("HTTP/1.1 200 OK\r\nContent-Length: 1, 2\r\n\r\nab")] {
+                assert ask([.Hear, step.clone()]) { base => get(base) }?.0.err() is .Some(.Protocol(_))
+            }
+            let garbled = say("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 20\r\n\r\n01234567890123456789")
+            assert ask([.Hear, garbled]) { base => get(base) }?.0.err() is .Some(.Garbled(_))
+            // One byte more than `ask` allows, and just as many.
+            assert ask([.Hear, ok("x".repeat(1001))]) { base => get(base) }?.0.err() == .Some(.BodyTooLarge(1000))
+            assert ask([.Hear, ok("x".repeat(1000))]) { base => get(base) }?.0?.body.len() == 1000
+        }
+    }
+}
+
+test "a body that comes packed is as it was asked for" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let packed = std.compress.gzip.compress(std.bytes.of_str("packed"))
+            let gzip = std.bytes.of_str("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ${packed.len()}\r\nX: y\r\n\r\n")
+            gzip.append_copy(packed)
+            let (unpacked, _) = ask([.Hear, .Say(gzip.clone())]) { base => get(base) }?
+            let headers = unpacked?.head.headers
+            assert headers.get("content-encoding") is .None
+            assert headers.get("content-length") is .None
+            assert headers.get("x") == .Some("y")
+            // One who asks for himself unpacks for himself.
+            let (raw, heard) = ask([.Hear, .Say(gzip)]) { base => Request { headers: [("Accept-Encoding", "identity")], ..get(base) } }?
+            let answer = raw?
+            assert answer.body == packed
+            assert answer.head.headers.get("content-encoding") == .Some("gzip")
+            assert heard[0].contains("\r\naccept-encoding: identity\r\n")
+            assert !heard[0].contains("gzip")
+        }
+    }
+}

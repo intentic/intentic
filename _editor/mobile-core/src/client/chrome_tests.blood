@@ -1,0 +1,131 @@
+namespace mobile.chrome
+
+/// An agent as the daemon would send it, with `extra`'s fields.
+fn summary(extra: str) -> mobile.wire.AgentSummary fails { jsonx.Bad } {
+    let base = r#""id": "c1", "provider": "claude", "harness": "native", "updatedAt": 1, "attention": {"plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false}"#
+    let status = if extra.contains("\"status\"") { "" } else { "\"status\": \"idle\", " }
+    jsonx.decode<mobile.wire.AgentSummary>("{$status$base${if extra.len() > 0 { ", " } else { "" }}$extra}")?
+}
+
+fn row(json: str) -> mobile.wire.TranscriptRow fails { jsonx.Bad } { jsonx.decode<mobile.wire.TranscriptRow>(json)? }
+
+priv fn page(messages: str, from: u64, more: bool) -> mobile.conversation.Conversation fails { jsonx.Bad } {
+    let rows = jsonx.decode<Vec<mobile.wire.TranscriptRow>>(messages)?
+    let held = mobile.conversation.Conversation.new(mobile.conversation.Settings {})
+    let _ = held.reset(mobile.wire.AgentTranscript { messages: rows, from, more })
+    held
+}
+
+test "hears everything of a conversation it took part in unless it said otherwise" {
+    let started = summary(r#""startedBy": "Ada@example.com""#)?
+    assert facts(started, .Some("ada@example.com")).notify == .Some(.All)
+    assert facts(started, .Some("bo@example.com")).notify == .Some(.Nothing)
+    let quiet = summary(r#""startedBy": "ada@example.com", "notify": [{"email": "ada@example.com", "level": "asks", "at": 2}]"#)?
+    let read = facts(quiet, .Some("ada@example.com"))
+    assert read.notify == .Some(.Asks)
+    assert read.notify_default == .All
+    assert facts(quiet, .None).notify is .None
+    // An address that is not the reader's, and a starter that is no person.
+    assert facts(summary(r#""startedBy": "agent:ada@example.com""#)?, .Some("agent:ada@example.com")).notify == .Some(.Nothing)
+}
+
+test "offers a way out only of a wall the turn keeps hitting" {
+    assert facts(summary(r#""status": "error", "failure": "boom""#)?, .None).way_out is .None
+    assert facts(summary(r#""status": "error", "failureRepeats": 3"#)?, .None).way_out == .Some(mobile.bridge.WayOut { workspace: false, repeats: 3 })
+    assert facts(summary(r#""status": "error", "failureCode": "workspace-broken""#)?, .None).way_out == .Some(mobile.bridge.WayOut { workspace: true, repeats: 1 })
+}
+
+test "says what continue does and the marks on it" {
+    let held = summary(r#""status": "stopped",
+        "press": {"kind": "continue", "ending": {"reason": "limit", "resetsAt": 1760885000, "held": {"ran": false}}},
+        "reactions": [{"emoji": "👍", "by": [{"email": "ada@example.com", "at": 1}, {"email": "bo@example.com", "at": 2}]}],
+        "autoApprove": "own",
+        "jobs": [{"id": "j1", "label": "vite", "session": "s", "startedAt": 5}, {"id": "j2", "label": "done", "session": "s", "startedAt": 5, "endedAt": 6}]"#)?
+    let read = facts(held, .Some("bo@example.com"))
+    assert read.press == .Some(mobile.bridge.SessionPress { reason: .Limit, held: true, ran: false, resets_at: .Some(1_760_885_000_000.0) })
+    assert read.reactions == [mobile.bridge.CardReaction { emoji: "👍", count: 2, mine: true }]
+    assert read.auto_approve == .Some(.Own)
+    assert read.jobs.len() == 1
+    assert facts(summary(r#""press": {"kind": "none"}"#)?, .None).press is .None
+}
+
+test "cuts above a person's message or at the end of the turn pressed" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let held = page(r#"[
+            {"role": "user", "text": "Add soft deletes", "messageId": "m1", "rewindIndex": 4},
+            {"role": "assistant", "text": "Done, **all** of it."},
+            {"role": "user", "text": "Now the tests", "messageId": "m2", "rewindIndex": 6},
+            {"role": "assistant", "text": "Running them"}]"#, 4, true)?
+        // A person's message: Edit and Rewind name it, a fork keeps what came before it.
+        assert actions_at(held, 0, .En) == .Some(mobile.bridge.MessageActions {
+            message_id: .Some("m1"), message_text: .Some("Add soft deletes"), anchored: true, editable: true, whole: false, head: false, keep: 4, drops: 4,
+        })
+        // A reply: the cut is below its turn, above the next message, and it reads aloud as plain words.
+        assert actions_at(held, 1, .En) == .Some(mobile.bridge.MessageActions {
+            message_id: .Some("m2"), message_text: .Some("Now the tests"), anchored: true, editable: true, whole: false, head: false, keep: 6, drops: 2,
+            speech: .Some("Done, all of it."),
+        })
+        // The last turn: only the whole conversation forks.
+        assert actions_at(held, 3, .En) == .Some(mobile.bridge.MessageActions {
+            anchored: false, editable: false, whole: true, head: false, keep: 8, drops: 0, speech: .Some("Running them"),
+        })
+        assert actions_at(held, 4, .En) is .None
+    } }
+}
+
+test "cuts above another sandbox's words with nothing of them to edit" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let held = page(r#"[
+            {"role": "user", "text": "Add soft deletes", "messageId": "m1", "rewindIndex": 0},
+            {"role": "assistant", "text": "Done."},
+            {"role": "user", "messageId": "m2", "rewindIndex": 2,
+             "text": "Follow-up from the contact \"lab\" (lab.example.com):\n\nNow the tests.\n\nThe same rules hold."},
+            {"role": "assistant", "text": "Running them"}]"#, 0, false)?
+        let .Some(reply) = actions_at(held, 1, .En) else { assert false; return }
+        assert reply.keep == 2 && reply.drops == 2
+        assert reply.message_id == .Some("m2")
+        assert reply.anchored && !reply.editable && !reply.whole
+        assert reply.message_text is .None
+        // Those words are part of the turn they opened.
+        assert actions_at(held, 2, .En) is .Some(own) && own.whole
+    } }
+}
+
+test "docks each pending card whole and leaves answered ones" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let asks: Vec<mobile.bridge.AskCard> = []
+        let samples = sample_asks()
+        for i in 0..samples.len() { if ask(i, samples[i], .En) is .Some(card) { asks.push(card) } }
+        assert asks.len() == 3
+        assert asks[0].label == "Add soft deletes"
+        let plan = asks[0].body.clone() ?? ""
+        assert plan.contains("deleted_at")
+        assert !plan.contains("Add soft deletes")
+        assert asks[1].label == "Run the invoice migration on the staging database"
+        assert asks[1].body == .Some("Applies 0042_soft_deletes.sql to staging.")
+        assert (asks[1].program.clone() ?? "").starts_with("psql \"$$STAGING_URL\"")
+        assert asks[2].label == "Which fix should go first?"
+        assert asks[2].index == 2
+        assert ask(0, row(r#"{"role": "assistant", "text": "", "plan": {"requestId": "p", "status": "approved", "text": "Done"}}"#)?, .En) is .None
+    } }
+}
+
+priv fn plan(payload: str) -> Option<mobile.bridge.AskCard> needs { mobile.syntax.Colours } fails { jsonx.Bad } {
+    let held = row("{\"role\": \"assistant\", \"text\": \"\", \"plan\": {\"requestId\": \"p\", \"status\": \"pending\", $payload}}")?
+    ask(0, held, .En)
+}
+
+test "a plan's body never repeats its title" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let .Some(titled) = plan(r##""title": "Ship it", "text": "# Ship it\n\nRun the release.""##)? else { assert false; return }
+        assert titled.label == "Ship it"
+        assert titled.body == .Some("Run the release.")
+        // A title of its own over words that open otherwise keeps every word.
+        let .Some(other) = plan(r#""title": "Ship it", "text": "Run the release.\nThen tag it.""#)? else { assert false; return }
+        assert (other.body ?? "").starts_with("Run the release.")
+        // A plan that is only its heading has no body at all.
+        let .Some(bare) = plan(r###""text": "## Only a title""###)? else { assert false; return }
+        assert bare.label == "Only a title"
+        assert bare.body is .None
+    } }
+}

@@ -1,0 +1,242 @@
+/// What the end-to-end tests stand on: an Xvfb, a Chromium on the test page and the castd under test, all gone with the test.
+namespace castd
+
+const SECOND: u64 = 1_000_000_000
+const STAGE_KEY: str = "integration-test-key"
+
+/// Why a step of a test did not go as it must.
+struct Unmet { why: str }
+
+fn must(held: bool, why: str) fails { Unmet } { if !held { fail Unmet { why: why.clone() } } }
+
+/// The programs an end-to-end test starts.
+struct Kit { castd: str, xvfb: str, chrome: str }
+
+/// None, with the reason said, where one is missing: the castd to test (`CASTD_TEST_BIN`), Xvfb (`CASTD_TEST_XVFB`, else
+/// `/usr/bin/Xvfb`) or Chromium (`CASTD_TEST_CHROME`).
+fn kit() -> Option<Kit> needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let k: Kit = Kit {
+        castd: std.sys.Env.var_non_empty("CASTD_TEST_BIN") ?? "",
+        xvfb: std.sys.Env.var_non_empty("CASTD_TEST_XVFB") ?? "/usr/bin/Xvfb",
+        chrome: std.sys.Env.var_non_empty("CASTD_TEST_CHROME") ?? "",
+    }
+    for file in [k.castd.clone(), k.xvfb.clone(), k.chrome.clone()] {
+        if file.is_empty() || !is_there(file) {
+            std.sys.Stdio.eprintln("the end-to-end test stands down: it needs a castd (CASTD_TEST_BIN), Xvfb (CASTD_TEST_XVFB) and Chromium (CASTD_TEST_CHROME)")
+            return .None
+        }
+    }
+    .Some(k)
+}
+
+bundle Staging = { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, cast.x11.Native }
+
+/// What runs while a test does.
+linear struct Stage {
+    display: cast.x11.Display
+    dir: str
+    /// The programs, in the order they were started.
+    children: Vec<std.sys.IoChild>
+}
+
+/// Starts `program`, which the kernel ends with this process, with what it says in the stage's `log`; its place among the
+/// stage's children.
+fn Stage.start(mut s: Stage, program: str, args: Vec<str>, log: str) -> u64 needs { Staging } fails { std.sys.IoError } {
+    let all: Vec<str> = ["DISPLAY=${s.display.name}", "RUST_LOG=info", "setpriv", "--pdeathsig", "KILL", program.clone()]
+    for a in args { all.push(a.clone()) }
+    let stderr: std.sys.Stream = .File { path: "${s.dir}/$log" }
+    let child: std.sys.IoChild = std.sys.spawn_io(std.sys.Command {
+        program: "env", args: all, cwd: "", stdout: .Null, stderr: stderr.clone(), timeout_ns: 0,
+    }, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr, own_group: false, reset_sigpipe: true })?
+    s.children.push_linear(move child)
+    s.children.len() - 1
+}
+
+/// Takes a program off the stage and waits for it to end, `within` at most; None when it did not.
+fn Stage.ended(mut s: Stage, child: u64, within: u64) -> Option<std.sys.Exit> needs { Staging } {
+    let taken: std.Result<std.sys.IoChild, std.NotFound> = try s.children.remove(child)
+    let .Ok(c) = move taken else { return .None }
+    let how: Option<std.sys.Exit> = (try c.wait_within(within)).ok() ?? .None
+    std.sys.IoChild.abort(move c)
+    how
+}
+
+fn Stage.close(move s: Stage) needs { Staging } {
+    let Stage { children, dir, display } = move s
+    for child in move children { std.sys.IoChild.abort(move child) }
+    cast.x11.testing.forget(display)
+    let _ = try std.sys.Fs.remove_tree(dir)
+}
+
+fn args_of(line: str) -> Vec<str> { [word.clone() for word in line.split(" ")] }
+
+/// An Xvfb of the given size on a display number nobody uses, away from those the sandbox's own browsers take, and Chromium in
+/// kiosk mode on the test page.
+fn Stage.open(k: Kit, w: u32, h: u32) -> Stage needs { Staging } fails { Unmet, std.sys.IoError } {
+    let memory: bool = (try std.sys.Fs.exists("/dev/shm")).ok() ?? false
+    let dir: str = "${if memory { "/dev/shm" } else { "/tmp" }}/castd-itest-${std.sys.Process.pid()}"
+    std.sys.Fs.make_dir_all(dir)?
+    let s: Stage = Stage {
+        display: cast.x11.Display { name: "", authority: .None }, dir, children: Vec.new_linear<std.sys.IoChild>(),
+    }
+    let done: std.Result<(), Unmet> = try s.furnish(k, w, h)
+    match move done {
+        .Ok(_) => move s,
+        .Err(e) => {
+            s.close()
+            fail e
+        },
+    }
+}
+
+/// The test page, from the workspace's root or from this package.
+priv fn page() -> Vec<u8> needs { std.sys.Fs } fails { Unmet } {
+    for root in ["_sandbox/castd/", ""] {
+        if (try std.sys.Fs.read("${root}tests/fixtures/page.html")).ok() is .Some(bytes) { return bytes }
+    }
+    fail Unmet { why: "the test page is not here: run this from the workspace" }
+}
+
+priv fn Stage.furnish(mut s: Stage, k: Kit, w: u32, h: u32) needs { Staging } fails { Unmet } {
+    for file in [("key", std.bytes.of_str(STAGE_KEY)), ("page.html", page()?)] {
+        let written: std.Result<(), std.sys.IoError> = try std.sys.Fs.write("${s.dir}/${file.0}", file.1)
+        must(written.is_ok(), "${file.0} was not written")?
+    }
+    let number: u64 = 170
+    while number < 260 && cast.x11.testing.is_taken(number) { number += 1 }
+    s.display = cast.x11.Display { name: ":$number", authority: .None }
+    // A socket file left here would be taken for the new server's.
+    cast.x11.testing.forget(s.display)
+    let server: std.Result<u64, std.sys.IoError> = try s.start(k.xvfb, args_of(":$number -screen 0 ${w}x${h}x24 -shmem -nolisten tcp"), "xvfb.log")
+    must(server.is_ok(), "Xvfb did not start")?
+    let shown: str = "/tmp/.X11-unix/X$number"
+    must(appears(shown, 10 * SECOND), "Xvfb did not start on ${s.display.name}")?
+    let args: Vec<str> = args_of("--no-sandbox --disable-dev-shm-usage --no-first-run --no-default-browser-check --disable-gpu --password-store=basic --kiosk --window-position=0,0")
+    args.push("--disable-features=Translate,MediaRouter")
+    args.push("--user-data-dir=${s.dir}/profile")
+    args.push("--window-size=$w,$h")
+    args.push("file://${s.dir}/page.html")
+    let browser: std.Result<u64, std.sys.IoError> = try s.start(k.chrome, args, "chrome.log")
+    must(browser.is_ok(), "Chromium did not start")?
+    must(window_up(s.display, 30 * SECOND), "Chromium showed no window on ${s.display.name} (see ${s.dir}/chrome.log)")?
+    // Chromium's window is up, so the server is: its framebuffer goes with it from here.
+    must(cast.x11.free_with_server(s.children[0].pid()) == 1, "Xvfb's framebuffer is not one segment")?
+}
+
+/// Starts a castd for `session` on the stage's display with `flags`, and waits for its socket, `<session>.sock`.
+fn Stage.serve(mut s: Stage, k: Kit, session: str, flags: str) -> u64 needs { Staging } fails { Unmet } {
+    let args: Vec<str> = args_of("--session $session --display ${s.display.name} --key-file ${s.dir}/key --socket ${s.socket(session)} $flags")
+    let started: std.Result<u64, std.sys.IoError> = try s.start(k.castd, args, "$session.log")
+    let .Ok(child) = started else { fail Unmet { why: "castd did not start" } }
+    must(appears(s.socket(session), 10 * SECOND), "castd made no socket (see ${s.dir}/$session.log)")?
+    child
+}
+
+fn Stage.socket(s: Stage, session: str) -> str { "${s.dir}/$session.sock" }
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exists(path)).ok() ?? false }
+
+/// Waits for a file to be there.
+fn appears(path: str, within: u64) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let until: u64 = std.sys.Clock.now() + within
+    loop {
+        if is_there(path) { return true }
+        if std.sys.Clock.now() > until { return false }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+}
+
+// The display, as an X client of its own sees it.
+
+/// A window straight under the root.
+@derive(Copy)
+struct Top { w: u16, h: u16, is_shown: bool }
+
+fn tops(display: cast.x11.Display) -> Vec<Top> needs { Staging } fails { cast.x11.wire.Error } {
+    let c: cast.x11.Connection = cast.x11.connect(display)?
+    defer cast.x11.Connection.close(move c)
+    let out: Vec<Top> = []
+    for window in c.children(c.root.root)? {
+        // One gone since the list was read is no window.
+        let g: std.Result<cast.x11.wire.Geometry, cast.x11.wire.Error> = try c.geometry(window)
+        let a: std.Result<cast.x11.wire.Attributes, cast.x11.wire.Error> = try c.attributes(window)
+        if g is .Ok(at) && a is .Ok(is) { out.push(Top { w: at.width, h: at.height, is_shown: is.viewable }) }
+    }
+    out
+}
+
+/// Waits for a mapped window of at least 200x200: Chromium's.
+priv fn window_up(display: cast.x11.Display, within: u64) -> bool needs { Staging } {
+    let until: u64 = std.sys.Clock.now() + within
+    while std.sys.Clock.now() < until {
+        for t in (try tops(display)).ok() ?? [] { if t.is_shown && t.w >= 200 && t.h >= 200 { return true } }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    false
+}
+
+/// CPU time a program has used, in seconds.
+fn cpu_seconds(pid: u32) -> f64 needs { std.sys.Fs } fails { Unmet } {
+    let stat: str = (try std.sys.Fs.read_text("/proc/$pid/stat")).ok() ?? ""
+    // Its name, the second field, has no space in it.
+    let fields: Vec<str> = args_of(stat)
+    must(fields.len() > 14, "no such process")?
+    let user: f64 = (try std.num.parse_f64(fields[13])).ok() ?? 0.0
+    let system: f64 = (try std.num.parse_f64(fields[14])).ok() ?? 0.0
+    (user + system) / 100.0
+}
+
+// castd's control endpoints.
+
+struct Answer { status: u16, body: Vec<u8> }
+
+/// One request on a connection of its own.
+fn ask(socket: str, method: str, target: str) -> Answer needs { reactor.System } fails { Unmet } {
+    let opened: std.Result<reactor.Loop<u8, u8>, reactor.Failed> = try reactor.Loop.open<u8, u8>(reactor.Config { linger: 0, stream_bytes: 1 << 25 })
+    let .Ok(l) = move opened else { fail Unmet { why: "no event loop" } }
+    defer reactor.Loop.shut(move l)
+    let stream: reactor.Stream = l.connect(.Local { path: socket.clone() }, 0, 5 * SECOND)
+    let _ = l.write(stream, "$method $target HTTP/1.1\r\nhost: castd\r\nconnection: close\r\ncontent-length: 0\r\n\r\n")
+    let said: std.bytes.Bytes = std.bytes.Bytes.new()
+    let events: Vec<reactor.Event<u8, u8>> = []
+    let until: u64 = std.sys.Clock.now() + 25 * SECOND
+    let is_over: bool = false
+    while !is_over {
+        must(std.sys.Clock.now() < until, "$method $target: no answer")?
+        let waited: std.Result<(), reactor.Failed> = try l.wait(mut events, .Some(SECOND))
+        must(waited.is_ok(), "waiting for an answer")?
+        for event in std.mem.take(mut events) {
+            if event is .Readable { .. } || event is .Closed { .. } {
+                let _ = l.read(stream, mut said)
+                is_over = is_over || event is .Closed { .. } || l.is_ended(stream)
+            }
+        }
+    }
+    let all: [u8] = said.view_of()
+    let head: u64 = std.bytes.find(all, 0, all.len, b"\r\n\r\n")
+    must(head < all.len, "$method $target: no HTTP answer")?
+    let status: str = std.text.from_utf8_lossy(all[9..12])
+    Answer { status: (try std.num.parse_u16(status)).ok() ?? 0, body: all[head + 4..].to_vec() }
+}
+
+/// The JSON a request that must do is answered with.
+fn told(socket: str, method: str, target: str) -> std.json.Value needs { reactor.System } fails { Unmet } {
+    let a: Answer = ask(socket, method, target)?
+    let body: str = std.text.from_utf8_lossy(a.body)
+    must(a.status == 200, "$method $target: ${a.status} $body")?
+    let read: std.Result<std.json.Value, std.json.Bad> = try std.json.Value.parse(body)
+    let .Ok(v) = move read else { fail Unmet { why: "$method $target: no JSON: $body" } }
+    v
+}
+
+/// What `v` has at `path`, keys with dots between them.
+fn number(v: std.json.Value, path: str) -> f64 {
+    let at: std.json.Value = v.clone()
+    for key in path.split(".") {
+        let next: std.json.Value = if at.get_view(key) is .Some(inner) { inner.to_owned() } else { return -1.0 }
+        at = move next
+    }
+    at.as_f64() ?? -1.0
+}
+
+fn holds(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(inner) { inner.as_bool() ?? false } else { false } }

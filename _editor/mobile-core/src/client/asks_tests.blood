@@ -1,0 +1,98 @@
+namespace mobile.asks
+
+priv fn agent(extra: str) -> mobile.wire.AgentSummary fails { jsonx.Bad } {
+    jsonx.decode<mobile.wire.AgentSummary>("{\"id\": \"a1\", \"status\": \"awaiting\", \"provider\": \"claude\", \"harness\": \"native\", \"updatedAt\": 1, $extra}")?
+}
+
+priv fn attention(plan: bool, question: bool, permission: bool) -> str {
+    "\"attention\": {\"plan\": $plan, \"question\": $question, \"permission\": $permission, \"capability\": false, \"credential\": false, \"conflict\": false}"
+}
+
+priv fn row(card: str) -> mobile.wire.TranscriptRow fails { jsonx.Bad } { jsonx.decode<mobile.wire.TranscriptRow>("{\"role\": \"assistant\", \"text\": \"\", $card}")? }
+
+priv fn kept(rows: [mobile.wire.TranscriptRow]) -> Option<Kept> needs { mobile.syntax.Colours } { .Some(Kept { mark: "", asks: all_waiting(rows, .En) }) }
+
+priv fn answered(request: str) -> std.BTreeMap<str, Answered> {
+    let map: std.BTreeMap<str, Answered> = std.BTreeMap.new()
+    if request.len() > 0 { map.insert(request.clone(), Answered { sandbox: "s", agent: "a1" }) }
+    map
+}
+
+test "a short single choice question is answered on the card" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let asked = row(r#""question": {"requestId": "q1", "status": "pending", "questions": [{
+            "question": "Which checkout should annual plans use?", "header": "Checkout", "multiSelect": false, "options": [
+                {"label": "Hosted page (Recommended)", "description": "Stripe hosts the form."},
+                {"label": "Embedded form", "description": "We own the form."}]}]}"#)?
+        let agent = agent(attention(false, true, false))?
+        let .Some(ask) = leading(agent, kept([asked.clone()]), answered("")) else { assert false; return }
+        assert ask.kind == .Question
+        assert ask.title == "Which checkout should annual plans use?"
+        assert ask.inline
+        assert ask.options[0] == mobile.bridge.CardOption {
+            label: "Hosted page (Recommended)", description: .Some("Stripe hosts the form."), shown: .Some("Hosted page"), recommended: .Some(true),
+        }
+        assert ask.options[1].recommended == .Some(false)
+        // Answered here: gone from the card before the roster says so.
+        assert leading(agent, kept([asked]), answered("q1")) is .None
+    } }
+}
+
+priv fn question(id: str, multi: bool, labels: [str]) -> mobile.wire.TranscriptRow fails { jsonx.Bad } {
+    let options = [ "{\"label\": \"$label\"}" for label in labels ]
+    row("\"question\": {\"requestId\": \"$id\", \"status\": \"pending\", \"questions\": [{\"question\": \"Which?\", \"multiSelect\": $multi, \"options\": [${std.text.join(options, ",")}]}]}")?
+}
+
+test "a long or many choice question opens the sheet" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let many = waiting(0, question("q2", false, ["A", "B", "C", "D"])?, .En)
+        assert many is .Some(Waiting { board: .Some(ask), .. }) && ask.options.len() == 3 && !ask.inline
+        let long = waiting(0, question("q3", false, ["Rewrite the whole checkout flow on the server", "Leave it"])?, .En)
+        assert long is .Some(Waiting { board: .Some(ask), .. }) && !ask.inline
+        let several = waiting(0, question("q4", true, ["A", "B"])?, .En)
+        assert several is .Some(Waiting { board: .Some(ask), .. }) && !ask.inline && ask.options.len() == 0
+    } }
+}
+
+test "a step keeps its code runs in backticks" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert plan_steps("- Run `pnpm test` then **ship** `v2`\n- Name it `📦box``x`", .En) == ["Run `pnpm test` then ship `v2`", "Name it `📦box``x`"]
+        assert plan_steps("1. No code here", .En) == ["No code here"]
+        assert plan_steps("# Head\nFirst this.\n\n12) and that\n- ", .En) == ["and that"]
+        assert plan_steps("# Head\nFirst this.\n\nThen that.", .En) == ["First this.", "Then that."]
+    } }
+}
+
+test "a plan shows its first steps and a permission the roster's ask" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let plan = row(r###""plan": {"requestId": "p1", "status": "pending",
+            "text": "## Soft deletes for users\n\n1. Add `deletedAt` to the users table\n2. Filter deleted users out of every query\n3. Restore button on the admin page\n4. Tests"}"###)?
+        let asked = agent("${attention(true, false, true)}, ${r#""permissionAsk": {"requestId": "r1", "ask": "Run pnpm add stripe", "program": {"text": "pnpm add stripe@17.4.0", "language": "bash", "truncated": false, "spans": []}}"#}")?
+        let .Some(ask) = leading(asked, kept([plan.clone()]), answered("")) else { assert false; return }
+        assert ask.title == "Soft deletes for users"
+        assert ask.steps == ["Add `deletedAt` to the users table", "Filter deleted users out of every query", "Restore button on the admin page"]
+        // The plan answered here: the permission the roster names is next, its always-label borrowed from a read.
+        let permission = row(r#""permission": {"requestId": "r1", "status": "pending", "toolName": "Bash", "title": "Run pnpm add stripe", "alwaysLabel": "Allow pnpm add"}"#)?
+        let .Some(ask) = leading(asked, kept([plan, permission]), answered("p1")) else { assert false; return }
+        assert ask.kind == .Permission
+        assert ask.title == "Run pnpm add stripe"
+        assert ask.program == .Some("pnpm add stripe@17.4.0")
+        assert ask.always_label == .Some("Allow pnpm add")
+        // Nothing read yet: a plan waits for its read, a permission does not.
+        let .Some(ask) = leading(asked, .None, answered("")) else { assert false; return }
+        assert ask.kind == .Permission
+        assert ask.always_label is .None
+    } }
+}
+
+test "reads again only when the plan or question flags or the run move" {
+    assert mark(agent(attention(false, false, false))?) is .None
+    let asking = agent("\"run\": \"r1\", ${attention(false, true, false)}")?
+    let first = mark(asking)
+    assert first == .Some("01:r1")
+    asking.updated_at = mobile.wire.Millis { at: 99 }
+    asking.attention.permission = true
+    assert mark(asking) == first
+    asking.run = .Some("r2")
+    assert mark(asking) != first
+}

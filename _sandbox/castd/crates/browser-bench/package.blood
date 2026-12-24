@@ -1,0 +1,21 @@
+/// browser-bench: castd's engine serving a picture of the bench's own to a real browser, which measures what it was shown.
+/// `browser-bench` alone says how to call it.
+Package {
+    name: "browser_bench"
+    src: "src"
+    entry: "browserbench.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    deps: [
+        Dep { name: "awslc", source: .Path { path: "../../../../_shared/awslc" }, allow_ffi: true }
+        Dep { name: "browser_wire", source: .Path { path: "../../../netd/crates/browser-wire" } }
+        Dep { name: "cast_core", source: .Path { path: "../cast-core" }, allow_ffi: true }
+        Dep { name: "cast_openh264", source: .Path { path: "../cast-openh264" }, allow_ffi: true }
+        Dep { name: "cast_rtc", source: .Path { path: "../cast-rtc" }, caps: [.Net, .Clock], allow_ffi: true }
+        Dep { name: "cast_server", source: .Path { path: "../cast-server" }, caps: [.Net, .Clock, .Random, .Fs, .Scheduler], allow_ffi: true }
+        Dep { name: "cast_x264", source: .Path { path: "../cast-x264" }, caps: [.Env], allow_ffi: true }
+        Dep { name: "cast_yuv", source: .Path { path: "../cast-yuv" }, allow_ffi: true }
+        Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" } }
+        Dep { name: "reactor", source: .Path { path: "../../../../_shared/reactor" }, caps: [.Net, .Clock, .Random, .Process], allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: [] }
+}

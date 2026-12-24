@@ -1,0 +1,317 @@
+namespace ic.os.devices.mirror
+
+const ID: str = "4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
+const MOUNTED: str = "40 30 0:50 / /os/run/intentic/input rw,nosuid,noexec shared:9 - tmpfs tmpfs rw,mode=755\n"
+const JOYSTICK: str = "E:ID_INPUT=1\nE:ID_INPUT_JOYSTICK=1\n"
+const KEYBOARD: str = "E:ID_INPUT=1\nE:ID_INPUT_KEYBOARD=1\n"
+
+fn here() -> ic.os.Paths { ic.os.Paths { root: "/os" } }
+
+fn a_node(name: str, minor: u32, device: str, controller: bool) -> Node {
+    Node { name: name.clone(), minor, device: device.clone(), controller }
+}
+
+fn seconds(n: i64) -> Option<std.time.Duration> { .Some(std.time.seconds(n)) }
+
+/// Plugs an input device's file in, as sysfs and /dev show it.
+fn plug(name: str, minor: u32, device: str) needs { ic.os.kernel.Script, std.sys.Fs } {
+    let entry = "/os/sys/class/input/$name"
+    ic.fake.file("$entry/dev", "13:$minor\n")
+    let _ = try std.sys.Fs.remove("$entry/device")
+    let _ = try std.sys.Fs.symlink("../../$device", "$entry/device")
+    ic.os.kernel.Script.input("/os/dev/input/$name", minor)
+}
+
+/// What udev writes of an input device.
+fn marked(device: str, record: str) needs { std.sys.Fs } { ic.fake.file("/os/run/udev/data/+input:$device", record) }
+
+fn let_read(slugs: str) needs { std.sys.Fs } {
+    ic.fake.file("/os/var/lib/intentic-os/devices-allowed.json", "{\"controllers\": [$slugs], \"kvm\": []}")
+}
+
+/// The names in a sandbox's folder.
+fn files_of(slug: str) -> Vec<str> needs { std.sys.Fs } {
+    [one.name.clone() for one in ic.files.list("/os/run/intentic/input/$slug")]
+}
+
+test "the service waits for news unless a granted sandbox is due a sweep or one saw too little" {
+    assert sweep_due(true, 0) == .None
+    assert sweep_due(false, 0) == .Some(SWEEP_EVERY)
+    assert sweep_due(false, 5) == .Some(SWEEP_EVERY)
+    // Nobody is granted any more, and what they held may not all be taken back yet.
+    assert sweep_due(true, 1) == seconds(10)
+    assert sweep_due(true, 2) == seconds(20)
+}
+
+test "only event and joystick files are handed never mice or input devices" {
+    for name in ["event17", "event0", "js0", "js12"] { assert is_handed_name(name) }
+    for name in ["mouse0", "mice", "input42", "event", "js", "event1a", "by-id", ""] { assert !is_handed_name(name) }
+    assert input_minor("13:81\n") == .Some(81)
+    assert input_minor("13:300") == .Some(300)
+    // uinput is never an input file.
+    assert input_minor("10:223") == .None
+    assert input_minor("226:128") == .None
+    assert input_minor("garbage") == .None
+    assert input_minor("13:99999999999") == .None
+}
+
+test "a controller is what udev marks a joystick and nothing that types or points" {
+    assert is_controller("I:1234\nE:ID_INPUT=1\nE:ID_INPUT_JOYSTICK=1\nE:ID_INPUT_KEY=1\nG:seat\n")
+    for not_one in [
+        "E:ID_INPUT=1\nE:ID_INPUT_KEYBOARD=1\nE:ID_INPUT_KEY=1\n",
+        "E:ID_INPUT=1\nE:ID_INPUT_MOUSE=1\n",
+        // A device that claims both could carry the owner's keystrokes.
+        "E:ID_INPUT=1\nE:ID_INPUT_JOYSTICK=1\nE:ID_INPUT_KEYBOARD=1\n",
+        "E:ID_INPUT=1\nE:ID_INPUT_JOYSTICK=1\nE:ID_INPUT_MOUSE=1\n",
+        "E:ID_INPUT=1\nE:ID_INPUT_JOYSTICK=1\nE:ID_INPUT_TOUCHPAD=1\n",
+        "E:ID_INPUT=1\nE:ID_INPUT_ACCELEROMETER=1\n",
+        "E:ID_INPUT_JOYSTICK=0\n",
+        "E:NOT_ID_INPUT_JOYSTICK=1\n",
+        "",
+    ] {
+        assert !is_controller(not_one)
+    }
+}
+
+test "what is plugged in comes from sysfs and udevs record of the device not the minor" {
+    provide { ic.fake.Device } {
+        plug("event17", 81, "input42")
+        plug("js0", 0, "input42")
+        plug("event3", 67, "input5")
+        plug("mouse0", 32, "input5")
+        plug("event9", 73, "input9")
+        ic.fake.file("/os/sys/class/input/input42/name", "pad\n")
+        marked("input42", JOYSTICK)
+        marked("input5", KEYBOARD)
+        // A stale record under the minor says joystick; the device behind event3 now is the keyboard.
+        ic.fake.file("/os/run/udev/data/c13:67", JOYSTICK)
+        let expected = [
+            a_node("event17", 81, "input42", true),
+            a_node("event3", 67, "input5", false),
+            // udev has not written input9's record yet.
+            a_node("event9", 73, "input9", false),
+            a_node("js0", 0, "input42", true),
+        ].to_vec()
+        assert plugged_in(here()) == expected
+        // Its file is gone from /dev/input before sysfs and udev have heard: it is unplugged.
+        std.sys.Fs.remove("/os/dev/input/event17")?
+        assert plugged_in(here()) == expected[1..].to_vec()
+    }
+}
+
+test "every granted folder gets each controller and nothing else" {
+    let nodes = [
+        a_node("event17", 81, "input42", true),
+        a_node("event3", 67, "input5", false),
+        a_node("js0", 0, "input42", true),
+    ].to_vec()
+    let folders = [
+        Folder { slug: "games" },
+        // Not granted: emptied, and never given a controller.
+        Folder { slug: "work", holds: [("event17", .Some(81))] },
+    ]
+    let plan = plan(nodes, ["games", "lab"], folders, [])
+    assert plan.remove == [("work", "event17")]
+    let made: Vec<str> = ["${one.slug} ${one.node.name}" for one in plan.make]
+    assert made == ["games event17", "games js0", "lab event17", "lab js0"]
+}
+
+/// A sandbox's folder with one file in it.
+fn folder(minor: Option<u32>) -> Vec<Folder> { [Folder { slug: "games", holds: [("event17", minor)] }] }
+
+test "a file stays only for the very device it was made for" {
+    let pad = a_node("event17", 81, "input42", true)
+    let made = [Handed { slug: "games", node: pad.clone() }].to_vec()
+    let granted = ["games"].to_vec()
+    assert plan([pad.clone()], granted, folder(.Some(81)), made) == Plan {}
+    // Unplugged: the file goes.
+    assert plan([], granted, folder(.Some(81)), made) == Plan { remove: [("games", "event17")] }
+    // The minor taken by a keyboard: goes, and nothing is made for it.
+    let keyboard = [a_node("event17", 81, "input43", false)].to_vec()
+    assert plan(keyboard, granted, folder(.Some(81)), made) == Plan { remove: [("games", "event17")] }
+    // The device itself is marked a keyboard since.
+    let marked = [a_node("event17", 81, "input42", false)].to_vec()
+    assert plan(marked, granted, folder(.Some(81)), made) == Plan { remove: [("games", "event17")] }
+    // Taken by another controller: made again for that one.
+    let other = a_node("event17", 81, "input44", true)
+    let again = plan([other.clone()], granted, folder(.Some(81)), made)
+    assert again == Plan { remove: [("games", "event17")], make: [Handed { slug: "games", node: other.clone() }] }
+    // The grant is withdrawn.
+    assert plan([pad.clone()], [], folder(.Some(81)), made) == Plan { remove: [("games", "event17")] }
+    // A file whose number is not the device's, or that is no device file, or that the service does not remember making
+    // (its first look after a start), is made again.
+    for (minor, remembered) in [(Option.Some(80u32), true), (.None, true), (.Some(81), false)] {
+        let known: Vec<Handed> = if remembered { made.clone() } else { [] }
+        let again = plan([pad.clone()], granted, folder(minor), known)
+        assert again.remove.len() == 1 && again.make.len() == 1
+    }
+}
+
+/// A container's `docker inspect` with these cgroup rules.
+fn inspected(rules: str, privileged: bool, pid: u64) -> std.json.Value {
+    ic.fake.json(
+        "{\"Id\": \"$ID\", \"HostConfig\": {\"DeviceCgroupRules\": $rules, \"Privileged\": $privileged}, \"State\": {\"Pid\": $pid}}",
+    )
+}
+
+const RULED: str = "[\"c 13:* rw\"]"
+
+test "only a running unprivileged container given the rule is swept" {
+    assert "--device-cgroup-rule=${ic.os.devices.CGROUP_RULE}" == "--device-cgroup-rule=c 13:* rw"
+    assert handed_pid(inspected(RULED, false, 4242)) == .Some(4242)
+    assert handed_pid(inspected(RULED, true, 4242)) == .None
+    assert handed_pid(inspected("[\"c 189:* rwm\"]", false, 4242)) == .None
+    assert handed_pid(inspected("null", false, 4242)) == .None
+    assert handed_pid(inspected(RULED, false, 0)) == .None
+    assert handed_pid(inspected(RULED, false, 4294967296)) == .None
+}
+
+test "a held file is kept only by a granted sandbox on a device that is a controller now" {
+    let nodes = [a_node("event17", 81, "input42", true), a_node("event3", 67, "input5", false)]
+    assert kept_by("games", ["games"], nodes) == [81]
+    // Withdrawn.
+    assert kept_by("games", ["lab"], nodes).is_empty()
+    // Unplugged: nothing holds that minor now.
+    assert kept_by("games", ["games"], nodes[1..]).is_empty()
+}
+
+test "folders list each slug folder and what is in it" {
+    provide { ic.fake.Device } {
+        ic.fake.file("/input/games/stray", "")
+        ic.os.kernel.Script.input("/input/games/event17", 81)
+        ic.fake.file("/input/not a slug/stray", "")
+        ic.fake.file("/input/loose-file", "")
+        assert folders("/input") == [Folder { slug: "games", holds: [("event17", .Some(81)), ("stray", .None)] }]
+    }
+}
+
+test "every process of a sandboxs whole cgroup gives back what it may not keep" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let scope = "/system.slice/docker-$ID.scope"
+        plug("event17", 81, "input42")
+        marked("input42", JOYSTICK)
+        let_read("\"games\"")
+        // Its first process is in a group of its own, and another beside that.
+        ic.fake.file("/proc/42/cgroup", "0::$scope/init\n")
+        ic.fake.file("/os/sys/fs/cgroup$scope/cgroup.procs", "")
+        ic.fake.file("/os/sys/fs/cgroup$scope/init/cgroup.procs", "42\n")
+        ic.fake.file("/os/sys/fs/cgroup$scope/work/cgroup.procs", "57\n")
+        ic.os.kernel.Script.holds(42, 81, .None)
+        ic.os.kernel.Script.holds(57, 81, .None)
+        ic.os.kernel.Script.holds(57, 67, .None)
+        let seen = ic.sandbox.listing.Seen { slug: "games", container: "intentic-sandbox-games", running: true }
+        let sandboxes: Vec<(ic.sandbox.listing.Seen, Option<std.json.Value>)> =
+            [(seen.clone(), .Some(inspected(RULED, false, 42)))]
+        let told = ic.os.passes.Told.new()
+        assert take_back(here(), sandboxes, mut told)
+        let looked = ic.os.kernel.Script.looked()
+        looked.sort()
+        assert looked == ["42 in $scope, but 81", "57 in $scope, but 81"]
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "intentic: Took back the input device 13:67 that games held open: it is not one of its game controllers now.\n"
+        // The grant withdrawn, the controller goes too; one that will not be taken back is said once and tried again.
+        std.sys.Stdio.Capture.clear_stderr()
+        let_read("")
+        ic.os.kernel.Script.holds(57, 90, .Some("Operation not permitted (os error 1)"))
+        for _ in 0..2 {
+            assert !take_back(here(), sandboxes, mut told)
+            told.turn()
+        }
+        let took = "intentic: Took back the input device 13:81 that games held open: it is not one of its game controllers now.\n"
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "${took}intentic: games holds the input device 13:90 open and it could not be taken back: Operation not permitted (os error 1).\n$took"
+        // Docker named it and gave no more of it: it is looked at again.
+        let unknown: Vec<(ic.sandbox.listing.Seen, Option<std.json.Value>)> = [(seen, .None)]
+        assert !take_back(here(), unknown, mut told)
+    }
+}
+
+/// What the service does while `news` happens, one after another with a look in between.
+fn served(move news: Vec<ic.os.events.News>) needs { ic.Device, ic.os.events.Happenings } fails { ic.Fail } {
+    for one in news {
+        ic.os.events.Happenings.happens(one.clone())
+        ic.os.events.Happenings.happens(.Late)
+    }
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let sweeps = std.sync.Channel.unbounded<()>()
+    let shares = std.sync.Channel.unbounded<()>()
+    defer { sweeps.release(); shares.release() }
+    mirrored(mut hub, here(), true, sweeps, shares)
+    ic.ui.Screen.note("${sweeps.len()} sweeps, ${shares.len()} shares")
+}
+
+test "a controller plugged in reaches each granted sandbox and is gone when it goes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/proc/self/mountinfo", MOUNTED)
+        ic.fake.file("/os/run/intentic/input/work/left-behind", "")
+        plug("event17", 81, "input42")
+        plug("event3", 67, "input5")
+        marked("input42", JOYSTICK)
+        marked("input5", KEYBOARD)
+        let_read("\"games\"")
+        served([])?
+        assert files_of("games") == ["event17"]
+        assert ic.os.kernel.Kernel.input_minor("/os/run/intentic/input/games", "event17") == .Some(81)
+        // What the service did not make goes, and the folder it is in stays: a container has it mounted.
+        assert ic.files.is_dir("/os/run/intentic/input/work") && files_of("work").is_empty()
+        assert ic.os.events.Happenings.asked() == [
+            "folder /os/dev/input",
+            "folder /os/run/udev/data",
+            "folder /os/var/lib/intentic-os",
+            "follow docker events --filter type=container --filter event=start --format {{.ID}}",
+        ]
+        assert std.sys.Stdio.Capture.stdout_text()?.ends_with("1 sweeps, 0 shares\n")
+        // The next run knows nothing of what this one made, and makes it again; docker's starts ask for the shares.
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Fs.remove("/os/dev/input/event17")?
+        served([.Started { tag: STARTS }, .Line { tag: STARTS, text: "abc" }, .Changed { tag: FOLDERS }])?
+        assert files_of("games").is_empty()
+        assert std.sys.Stdio.Capture.stdout_text()?.ends_with("1 sweeps, 2 shares\n")
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "without its tmpfs no sandbox is handed a controller and the person is told once" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        plug("event17", 81, "input42")
+        marked("input42", JOYSTICK)
+        let_read("\"games\"")
+        let m = Mirror { paths: here(), root: ic.os.devices.input_root(here()), watching: true }
+        for _ in 0..3 { assert !m.look() }
+        assert m.wait() == .Some(POLL)
+        assert !ic.files.exists("/os/run/intentic/input/games")
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "intentic: /os/run/intentic/input is not the tmpfs run-intentic-input.mount puts there, so no sandbox is handed a controller.\n"
+        // Mounted, everything is handed out and the service waits for news alone.
+        ic.fake.file("/proc/self/mountinfo", MOUNTED)
+        assert m.look()
+        assert files_of("games") == ["event17"]
+        assert m.wait() == .None
+        // Nothing new: nothing to do, and no sweep.
+        assert !m.look()
+        // Taken away under it: made again.
+        std.sys.Fs.remove("/os/run/intentic/input/games/event17")?
+        assert !m.look()
+        assert files_of("games") == ["event17"]
+        // Withdrawn: gone, and what is held open is to be looked at.
+        let_read("")
+        assert m.look()
+        assert files_of("games").is_empty()
+    }
+}
+
+test "a file that cannot be made is said and tried again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/proc/self/mountinfo", MOUNTED)
+        plug("event17", 81, "input42")
+        marked("input42", JOYSTICK)
+        let_read("\"games\"")
+        ic.os.kernel.Script.refuse_write("/os/run/intentic/input/games/event17", "Operation not permitted (os error 1)")
+        let m = Mirror { paths: here(), root: ic.os.devices.input_root(here()), watching: true }
+        let _asks = m.look()
+        assert m.wait() == .Some(AGAIN)
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "intentic: Could not hand games the controller event17: Operation not permitted (os error 1).\n"
+    }
+}

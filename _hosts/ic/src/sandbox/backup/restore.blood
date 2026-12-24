@@ -1,0 +1,350 @@
+/// The way back out of a backup: its files into a folder to look through, into a sandbox's own volumes, or into a
+/// sandbox made again from what the backup says it was.
+namespace ic.sandbox.backup
+
+pub struct Restore {
+    /// Whose backup: matched as it is given, never by a sandbox's name.
+    slug: str
+    snapshot: str
+    to: Option<str>
+    into: Option<str>
+    yes: bool
+    repo: Option<str>
+    key_file: Option<str>
+    create: bool
+    json: bool
+}
+
+/// `ic sandbox backup-restore <slug> --snapshot <id> (--to <folder> | --into <slug> | --create) [--repo <where>
+/// --key-file <file>]`: the backup's files into a folder on this machine to look through, or back into a sandbox's own
+/// volumes (stopped for it, and started again), which is how a sandbox whose volumes were lost is brought back into a
+/// new one. The repository is the one saved for `<slug>` on this machine unless `--repo` names another, and `--key-file`
+/// its password file when this machine holds none for `<slug>`: a repository copied from another machine, a NAS, a
+/// bucket.
+pub fn restore(args: Restore) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let from = backup_source(args.slug, held_here(), args.into)
+    let location =
+        if args.repo is .Some(named) { ic.sandbox.backup_repo.parse(named)? } else { run_location(from, .Person)?.location }
+    let key = if args.key_file is .Some(file) { ic.files.absolute(file)? } else { key_path(from) }
+    if !ic.files.is_file(key) {
+        fail nothing_restored(
+            "this device holds no key for $from's backups ($key is not there).",
+            "add --key-file <the backup key file>",
+        )
+    }
+    if location is .Folder { path } && !ic.files.exists(ic.files.join(path, "config")) {
+        fail nothing_restored(
+            "there are no backups of $from at $path.",
+            if args.repo is .Some(_) {
+                "check --repo: it names the folder holding the repository's `config`"
+            } else {
+                "ic sandbox backups, or --repo <where the repository is>"
+            },
+        )
+    }
+    let repo = Repo { location, key }
+    let log = ic.logfile.Log.create_named("backup", "restore-$from")?
+    defer log.close()
+    if args.to is .Some(folder) && args.into is .None {
+        restore_to(from, repo, args.snapshot, folder, log)?
+    } else if args.into is .Some(into) && args.to is .None {
+        restore_into(from, repo, args.snapshot, into, args.yes, log)?
+    } else if args.to is .None && args.create {
+        restore_as_itself(from, repo, args.snapshot, args.json, log)?
+    } else {
+        fail nothing_restored("the command does not say where the files go.", "add --to <folder>, or --into <sandbox>.")
+    }
+}
+
+priv fn nothing_restored(problem: str, fix: str) -> ic.Fail {
+    ic.Fail { said: ic.ui.explain("Nothing was restored.", .Some(problem.clone()), .Some(fix.clone())) }
+}
+
+/// Which sandbox's backups a restore reads: the slug as given, matched exactly and never by a sandbox's name (it names a
+/// backup, perhaps another machine's, and a local sandbox that shares a name is not it), or `sandbox-<id>` for a bare
+/// sandbox id when that is what this machine keeps backups of, or the sandbox restored into.
+fn backup_source(given: str, held: [str], into: Option<str>) -> str {
+    if given.starts_with("sandbox-") || held.any({ slug => slug == given }) { return given.clone() }
+    let prefixed = "sandbox-$given"
+    let known = held.any({ slug => slug == prefixed }) || into == .Some(prefixed.clone())
+    if known { prefixed } else { given.clone() }
+}
+
+priv fn restore_to(from: str, repo: Repo, snapshot: str, folder: str, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    if (try std.sys.Fs.make_dir_all(folder)) is .Err(e) { fail ic.Fail.io(e) }
+    // A relative one would reach docker as a volume's name, and the files would land somewhere nobody looks.
+    let target = ic.files.absolute(folder)?
+    let script = "restic restore ${quoted(snapshot)} --exclude ${quoted(ic.sandbox.backup_seal.SEALED_DIR)} --target /out"
+    let ran = restic(from, repo, [ic.docker.bind_spec(target, "/out")?], script, .Yes, log)?
+    if !finished(ran) {
+        fail ic.Fail { said: ic.ui.explain(
+            "The restore did not finish.",
+            .Some("restic stopped. Its log is ${log.path}."),
+            .None,
+        ) }
+    }
+    ic.ui.Screen.done("$from's files from snapshot $snapshot are in $target (src/work and src/history).")
+}
+
+/// `backup-restore --create`, with its answer.
+priv fn restore_as_itself(from: str, repo: Repo, snapshot: str, json: bool, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let made = try restore_create(from, repo, snapshot, json, log)
+    if json {
+        // The answer's last line, read by the machine agent.
+        let line: Vec<(str, std.json.Value)> = [("slug", ic.json.str(from))]
+        if made is .Err(e) {
+            line.append_move([("result", ic.json.str("failed")), ("reason", ic.json.str(e.said))])
+        } else {
+            line.push(("result", ic.json.str("done")))
+        }
+        ic.ui.Screen.line(jsonx.encode(ic.json.object(move line)))
+    }
+    let label = made?
+    if !json {
+        ic.ui.Screen.done("$from is back on $label from snapshot $snapshot, as itself: the platform makes this computer its host.")
+    }
+}
+
+/// The sandbox made on this computer from the definition its snapshot carries, its files restored into the volumes made
+/// for it, its at-rest and backup keys placed. Answers this computer's label.
+priv fn restore_create(from: str, repo: Repo, snapshot: str, json: bool, log: ic.logfile.Log) -> str
+    needs { ic.Device } fails { ic.Fail }
+{
+    entered(from, json, "opening")
+    let script = carried_script(snapshot, ic.sandbox.backup_seal.DEFINITION_FILE, NO_DEFINITION)
+    let ran = restic(from, repo, [], script, .Yes, log)?
+    if !finished(ran) {
+        fail ic.Fail { said: "snapshot $snapshot of $from could not be read. restic's log is ${log.path}." }
+    }
+    let said = ran.stdout.trim()
+    if said == NO_DEFINITION {
+        fail ic.Fail {
+            said: "snapshot $snapshot of $from carries no definition of the sandbox (it predates them, or the sandbox had no live container then), so it cannot be made from it: set up a sandbox and restore into it with --into <sandbox>.",
+        }
+    }
+    let .Some(sealed) = ic.json.parse(said) else {
+        fail ic.Fail { said: "the definition in snapshot $snapshot of $from does not read." }
+    }
+    let password = password_file(repo)?
+    let opened = ic.sandbox.backup_seal.unseal_definition(ic.sandbox.backup_seal.password_of(password), sealed)?
+    let definition = ic.sandbox.device_move.from_backup.parse(opened)?
+    if definition.plan.slug != from {
+        fail ic.Fail { said: "snapshot $snapshot holds ${definition.plan.slug}, not $from; nothing was made." }
+    }
+    let carried = carried_key(repo, from, snapshot, log)?
+    if carried is .None && definition.plan.key_id is .Some(_) {
+        ic.ui.Screen.warn("snapshot $snapshot carries no at-rest key, so $from's stored credentials will not open: connect them again after.")
+    }
+    let stats = restic(from, repo, [], "restic stats --json --mode restore-size ${quoted(snapshot)}", .Yes, log)?
+    let extras = ic.sandbox.device_move.from_backup.Extras {
+        bytes: ic.json.count(ic.json.parse(stats.stdout.trim()) ?? .Null, "/total_size"),
+        at_rest_key: carried.map({ move key => key.content }),
+        backup_key: .Some(password),
+    }
+    let vars = std.sys.Env.snapshot()
+    ic.sandbox.device_move.from_backup.create(
+        definition,
+        extras,
+        { word => entered(from, json, word) },
+        { volumes => filled(vars, from, repo, snapshot, volumes, log) },
+        log,
+    )?
+}
+
+/// A step of a restore that makes the sandbox: a line the machine agent passes on, or the live line.
+priv fn entered(from: str, json: bool, word: str) needs { ic.ui.Screen } {
+    if json {
+        ic.ui.Screen.line(jsonx.encode(ic.json.object([("slug", ic.json.str(from)), ("phase", ic.json.str(word))])))
+    } else {
+        ic.ui.Screen.act("$from: $word")
+    }
+}
+
+/// Writes the snapshot into volumes just made; why it could not, when it could not.
+priv fn filled(
+    vars: std.sys.EnvMap,
+    from: str,
+    repo: Repo,
+    snapshot: str,
+    volumes: [(str, str)],
+    log: ic.logfile.Log,
+) -> Option<str> needs { ic.docker.Reach, std.sys.Clock, std.sys.Fs } {
+    let mounts: Vec<str> = ["${volume.0}:/src${volume.1}" for volume in volumes]
+    let ran = provide { std.sys.Env.Fixed(vars.clone()) } {
+        try restic(from, repo, mounts, restore_script(snapshot, true), .Yes, log)
+    }
+    match ran {
+        .Ok(ran) => if finished(ran) { .None } else { .Some("the files did not restore. restic's log is ${log.path}.") },
+        .Err(e) => .Some(e.said),
+    }
+}
+
+priv fn password_file(repo: Repo) -> Vec<u8> needs { std.sys.Fs } fails { ic.Fail } {
+    try { std.sys.Fs.read(repo.key)? } catch {
+        e => fail ic.Fail { said: "could not read ${repo.key}: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// The at-rest key a snapshot carries, unsealed with the repository's password. `.None` for a snapshot from before keys
+/// travelled or of a sandbox with encryption at rest off, and, said, for one that does not open. Fails when the snapshot
+/// could not be read at all (a remote repository that did not answer): the restore must not go on as if it carried none,
+/// which would leave the source's credentials behind without a word.
+priv fn carried_key(repo: Repo, from: str, snapshot: str, log: ic.logfile.Log)
+    -> Option<ic.sandbox.backup_seal.Carried> needs { ic.Device } fails { ic.Fail }
+{
+    let script = carried_script(snapshot, ic.sandbox.backup_seal.SEALED_FILE, NO_SEALED_KEY)
+    let ran = restic(from, repo, [], script, .Yes, log)?
+    if !finished(ran) {
+        fail nothing_restored(
+            "snapshot $snapshot of $from could not be read to see whether it carries its at-rest key. restic's log is ${log.path}.",
+            "check that the repository answers (`ic sandbox backups`), then run this again.",
+        )
+    }
+    let unused = "the at-rest key in $from's snapshot $snapshot is not used"
+    match sealed_of(ran.stdout) {
+        .Absent => .None,
+        .Garbled => {
+            ic.ui.Screen.warn("$unused: the file holding it does not read.")
+            .None
+        },
+        .Present { file } => {
+            let password = ic.sandbox.backup_seal.password_of(password_file(repo)?)
+            match move (try ic.sandbox.backup_seal.unseal(password, file)) {
+                .Ok(carried) => .Some(carried),
+                .Err(e) => {
+                    ic.ui.Screen.warn("$unused: ${e.said}.")
+                    .None
+                },
+            }
+        },
+    }
+}
+
+/// What the sandbox's container mounts as its at-rest key, as the plan reads it.
+priv fn target_key(container: str) -> ic.sandbox.backup_seal.TargetKey
+    needs { awslc.Native, ic.docker.Cli, std.sys.Fs }
+{
+    if ic.docker.mount_source(container, ic.sandbox.at_rest.KEY_MOUNT) is .None { return .Nothing }
+    if ic.sandbox.at_rest.mounted_key_id(container) is .Some(key_id) { .Known { key_id } } else { .Unknown }
+}
+
+/// What a person is told about the credential stores before and after a restore into a sandbox; empty when there is
+/// nothing to tell.
+fn credentials_sentence(plan: ic.sandbox.backup_seal.KeyPlan, from: str, into: str) -> str {
+    match plan {
+        .AsIs => "",
+        .Exclude => " $from's stored credentials are left out: they are encrypted with $from's own key, which this backup does not carry, and $into keeps its own.",
+        .Previous => " $from's stored credentials come too: the at-rest key this backup carries is given to $into as its previous key, and $into re-encrypts them under its own as it starts.",
+        .Mount => " $into's at-rest key comes back out of the backup, and $into is restarted once first to mount it.",
+    }
+}
+
+priv fn restore_into(from: str, repo: Repo, snapshot: str, into: str, yes: bool, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let held = ic.sandbox.lock.hold_for_person(into)?
+    defer held.release()
+    let container = ic.sandbox.container_of(into)
+    if !ic.docker.container_exists(container) {
+        fail ic.Fail { said: ic.ui.explain(
+            "Nothing was restored: there is no sandbox named $into on this device.",
+            .Some("a backup is restored into a sandbox's volumes, so the sandbox has to exist first."),
+            .Some("set one up (it may be a new one, under any name), then run this again with --into <its name>."),
+        ) }
+    }
+    let work = ic.docker.mount_source(container, "/work")
+    let history = ic.docker.mount_source(container, "/history")
+    if work is .None || history is .None {
+        fail ic.Fail { said: ic.ui.explain(
+            "Nothing was restored.",
+            .Some("$into has no workspace or history volume to restore into."),
+            .None,
+        ) }
+    }
+    // THE CREDENTIAL STORES. A snapshot holds them encrypted with the at-rest key of the sandbox it was taken of, and
+    // the daemon refuses to boot over stores it cannot authenticate. A snapshot that carries that key brings it back: as
+    // the same sandbox's own key, or as the target's PREVIOUS key, so its daemon re-encrypts them under its own at boot.
+    // One that carries none restores into another sandbox without them.
+    let same = from == into
+    let carried = carried_key(repo, from, snapshot, log)?
+    let own: Option<str> =
+        if same { ic.sandbox.at_rest.key_id_of(std.sys.Fs.read(ic.sandbox.at_rest.sandbox_key(into)) ?? []) } else { .None }
+    let key_id: Option<str> = if carried is .Some(key) { .Some(key.key_id.clone()) } else { .None }
+    let plan = ic.sandbox.backup_seal.plan(same, key_id, target_key(container), own)
+    let credentials = credentials_sentence(plan, from, into)
+    if !ic.ui.confirm(
+        "Restore $from's snapshot $snapshot into $into?",
+        "$into is stopped, the files the backup holds are written over its own, and it starts again.$credentials",
+        yes,
+    )? {
+        ic.ui.Screen.cancelled()
+        return
+    }
+    if carried is .Some(key) { give_key(key, plan, same, into)? }
+    ic.ui.Screen.act("Restoring $from's snapshot $snapshot into $into")
+    halted(container, into)?
+    let mounts: Vec<str> = ["${work ?? ""}:/src/work", "${history ?? ""}:/src/history"]
+    let ran = try restic(from, repo, mounts, restore_script(snapshot, !(plan is .Exclude)), .Yes, log)
+    // Started again whatever became of the files, and only then judged.
+    let up = ic.docker.ok(["start", "$container"])
+    let down = "$into did not start again: start it with ic sandbox start $into."
+    if !finished(ran?) {
+        let how = if up { "$into was started again as it was left." } else { down.clone() }
+        fail ic.Fail { said: ic.ui.explain(
+            "The restore into $into did not finish.",
+            .Some("$how restic's log is ${log.path}."),
+            .None,
+        ) }
+    }
+    if !up {
+        fail ic.Fail { said: ic.ui.explain(
+            "$from's snapshot $snapshot is restored into $into, but it did not start again.",
+            .Some("docker would not start its container."),
+            .Some("ic sandbox start $into"),
+        ) }
+    }
+    ic.ui.Screen.done("$from's snapshot $snapshot is restored into $into, which is starting again.$credentials")
+}
+
+/// The keys first, before any file is written: a recreate that fails leaves the sandbox as it was.
+priv fn give_key(
+    key: ic.sandbox.backup_seal.Carried,
+    plan: ic.sandbox.backup_seal.KeyPlan,
+    same: bool,
+    into: str,
+) needs { ic.Device } fails { ic.Fail } {
+    let own = ic.sandbox.at_rest.sandbox_key(into)
+    if same && ic.sandbox.at_rest.place(own, key.content)? {
+        ic.ui.Screen.note("$into's at-rest key is back from the backup: $own. Keep that file: without it its credentials cannot be read.")
+    }
+    match plan {
+        .Previous => {
+            let previous = ic.sandbox.at_rest.place_previous(into, key.content)?
+            ic.ui.Screen.act("Restarting $into with the backup's at-rest key as its previous key")
+            ic.sandbox.recreate.run_with_previous_key(into, .Some(previous))?
+        },
+        .Mount => {
+            ic.ui.Screen.act("Restarting $into with its at-rest key")
+            ic.sandbox.recreate.run_with_previous_key(into, .None)?
+        },
+        .AsIs | .Exclude => (),
+    }
+}
+
+/// Stops the sandbox, and fails when it still runs: files written under a running daemon, its database among them, would
+/// leave neither what it had nor what the backup holds.
+priv fn halted(container: str, into: str) needs { ic.docker.Cli } fails { ic.Fail } {
+    if ic.docker.ok(["stop", "$container"]) || ic.docker.inspect(container, "{{.State.Running}}") == .Some("false") {
+        return
+    }
+    fail ic.Fail { said: ic.ui.explain(
+        "Nothing was restored: $into could not be stopped.",
+        .Some("its files cannot be replaced while it is writing them."),
+        .Some("stop it with ic sandbox stop $into, then run this again."),
+    ) }
+}

@@ -132,6 +132,9 @@ pub fn room_of(path: &Path) -> Option<Room> {
 /// The room under `folder` and the floor a backup keeps there, with whether it is this computer's own disk. None when
 /// the disk does not say: then nothing is refused or watched, as before.
 pub fn floor_of(folder: &Path) -> Option<(Room, u64, bool)> {
+    // How full the disk is that a test's computer lies on says nothing about it.
+    #[cfg(test)]
+    crate::world::home().map_or(Some(()), |_| None)?;
     let room = room_of(folder)?;
     let own = room_of(&intentic_home()).is_some_and(|home| home.place == room.place);
     let floor = floor_for(room.total, own);

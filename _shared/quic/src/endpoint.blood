@@ -1,0 +1,744 @@
+/// The connections of one UDP socket, without the socket: packets and times go in, packets and events come out.
+///
+/// After every `receive`, `expire` and stream operation the caller empties `poll` and `transmit`, then sleeps until a packet
+/// or `next_timeout`. Nothing here blocks, and nothing a peer sends stops the process: a connection that breaks a rule or
+/// its limits ends, and only that one.
+namespace quic
+
+/// A connection id, as a key. A client picks one of these, so the map over them is keyed.
+@derive(Copy, Eq)
+priv struct Id { bytes: [u8; 20], len: u64 }
+
+impl std.SipHash for Id {
+    @inline fn sip_hash(x: Self, key: std.crypto.SipKey) -> u64 { key.hash13(x.bytes) }
+}
+
+@derive(Copy, Eq)
+priv enum Phase { Free, Handshaking, Open, Lingering }
+
+priv struct Slot {
+    generation: u32
+    phase: Phase
+    conn: Option<std.ffi.MutPtr<u8>>
+    server: bool
+    /// The address the connection was made from. A client's packets count as come to it whatever interface they came by,
+    /// because only the client's address may move.
+    local: std.sys.SocketAddr
+    remote: std.sys.SocketAddr
+    held: u64
+    ids: Vec<Id>
+    /// In the queue of those to ask for packets, and of those with events.
+    dirty: bool
+    noisy: bool
+    /// The packet that said goodbye, said again to a peer that did not hear it.
+    farewell: Vec<u8>
+    farewell_from: std.sys.SocketAddr
+    knocks: u64
+}
+
+/// A packet that belongs to no connection any more, or never did.
+priv struct Letter { to: std.sys.SocketAddr, from: std.sys.SocketAddr, bytes: Vec<u8> }
+
+priv struct Served { tls: u64, config: RawConfig }
+
+/// What the endpoint did beside its connections, for logs and tests.
+@derive(Copy, Eq, Show)
+pub struct Counters {
+    pub accepted: u64 = 0
+    /// Turned away: too many connections, no certificate, or a token gone bad.
+    pub refused: u64 = 0
+    pub retries: u64 = 0
+    pub resets: u64 = 0
+    /// Datagrams that were nobody's or no use.
+    pub ignored: u64 = 0
+    /// Datagrams dropped because memory was full.
+    pub shed: u64 = 0
+}
+
+pub linear struct Endpoint {
+    priv limits: Limits
+    /// What Retry tokens and stateless resets are made with.
+    priv key: [u8; 32]
+    priv served: Option<Served>
+    priv serves: bool
+    priv slots: Vec<Slot>
+    priv free: Vec<u64>
+    priv routes: std.SecureMap<Id, u64>
+    priv clients: Vec<u64>
+    priv timers: Timers
+    priv dirty: std.VecDeque<u64>
+    priv noisy: std.VecDeque<u64>
+    priv endings: std.VecDeque<(Conn, Ending)>
+    priv letters: std.VecDeque<Letter>
+    priv live: u64
+    priv lingering: u64
+    priv handshakes: u64
+    priv held: u64
+    priv resets_left: u64
+    priv resets_at: u64
+    priv counters: Counters
+}
+
+/// Letters waiting to leave, past which one more is not written: each answers a packet that will be sent again.
+priv const LETTERS: u64 = 256
+/// Closed connections that still answer, past which one more is forgotten at once.
+priv const LINGERING: u64 = 1024
+/// Stateless resets at once, and one more every millisecond.
+priv const RESETS: u64 = 256
+
+priv const CONNECTION_REFUSED: u64 = 0x2
+priv const INVALID_TOKEN: u64 = 0xb
+
+/// An endpoint with a key of its own. Peers of an endpoint that starts again learn it from silence, unless it starts with
+/// the key it had: see `with_key`.
+pub fn Endpoint.new(limits: Limits) -> Endpoint needs { Native } fails { Refusal } {
+    let key: [u8; 32] = [0; 32]
+    if Native.random(mut key) != 1 { fail Refusal.Memory }
+    Endpoint.with_key(limits, key)?
+}
+
+/// With the key a former one had, this one tells the peers it does not know any more so, at their next packet. The key is
+/// a secret: whoever has it can end the endpoint's connections.
+pub fn Endpoint.with_key(limits: Limits, key: [u8; 32]) -> Endpoint needs { Native } fails { Refusal } {
+    let map_key = random_key()?
+    Endpoint {
+        limits
+        key
+        served: .None
+        serves: false
+        slots: []
+        free: []
+        routes: std.SecureMap.with_key(map_key)
+        clients: []
+        timers: timers_new()
+        dirty: std.VecDeque.new()
+        noisy: std.VecDeque.new()
+        endings: std.VecDeque.new()
+        letters: std.VecDeque.new()
+        live: 0
+        lingering: 0
+        handshakes: 0
+        held: 0
+        resets_left: RESETS
+        resets_at: 0
+        counters: Counters {}
+    }
+}
+
+/// A key for a map whose keys a peer picks.
+pub fn random_key() -> std.crypto.SipKey needs { Native } fails { Refusal } {
+    let bytes: [u8; 16] = [0; 16]
+    if Native.random(mut bytes) != 1 { fail Refusal.Memory }
+    std.crypto.SipKey.from_bytes(bytes)
+}
+
+/// Lets go of every connection without a word. `close_all` says goodbye first.
+pub fn Endpoint.free(move e: Endpoint) needs { Native } {
+    let Endpoint { slots, served, .. } = move e
+    for s in slots {
+        if s.conn is .Some(conn) { Native.free(conn) }
+    }
+    if served is .Some(now) { Native.tls_release(now.tls) }
+}
+
+/// Takes connections as a server with `tls` from now on, which names the protocols it speaks and holds the certificates it
+/// shows. Those are replaced in their slots; connections that are there keep what they were made with either way.
+pub fn Endpoint.serve(mut e: Endpoint, tls: awslc.tls.Config, config: Config) needs { Native } fails { Refusal } {
+    let handle = tls.handle()
+    if !config_valid(config) || Native.tls_serves(handle) == 0 { fail Refusal.Invalid }
+    Native.tls_share(handle)
+    e.withdraw()
+    e.served = .Some(Served { tls: handle, config: raw_config(config) })
+    e.serves = true
+}
+
+/// Refuses new connections until the next `serve`.
+pub fn Endpoint.withdraw(mut e: Endpoint) needs { Native } {
+    if e.served is .Some(before) { Native.tls_release(before.tls) }
+    e.served = .None
+}
+
+priv fn config_valid(c: Config) -> bool { c.largest_packet >= 1200 && c.largest_packet <= 1472 }
+
+/// Opens a connection to the server `name` at `remote`: its certificate has to be for `name`, a host or an address, and
+/// one that `tls` trusts. The first of the protocols `tls` offers that the server speaks is spoken; there has to be one.
+/// `local` is what the socket is bound to. Whether it came to be is told by `Event.Connected` or `Event.Closed`.
+pub fn Endpoint.connect(
+    mut e: Endpoint,
+    tls: awslc.tls.Config,
+    config: Config,
+    name: str,
+    local: std.sys.SocketAddr,
+    remote: std.sys.SocketAddr,
+    now: u64,
+) -> Conn needs { Native } fails { Refusal } {
+    if !config_valid(config) { fail Refusal.Invalid }
+    let made = Native.client(tls.handle(), std.bytes.of_str(name), raw_addr(local, 0), raw_addr(remote, 0), raw_config(config), now)
+    let .Some(conn) = made else { fail Refusal.Invalid }
+    let slot = e.take_slot(conn, false, local, remote)
+    e.clients.push(slot)
+    e.name_of(slot)
+}
+
+priv fn Endpoint.name_of(e: Endpoint, slot: u64) -> Conn {
+    Conn { slot: slot.to_u32(), generation: e.slots[slot].generation }
+}
+
+priv fn Endpoint.take_slot(
+    mut e: Endpoint,
+    conn: std.ffi.MutPtr<u8>,
+    server: bool,
+    local: std.sys.SocketAddr,
+    remote: std.sys.SocketAddr,
+) -> u64 needs { Native } {
+    let slot = (try e.free.pop()).ok() ?? e.slots.len()
+    let generation = if slot < e.slots.len() { e.slots[slot].generation.wrapping_add(1) } else { 0 }
+    let fresh = Slot {
+        generation
+        phase: .Handshaking
+        conn: .Some(conn)
+        server
+        local
+        remote
+        held: 0
+        ids: []
+        dirty: false
+        noisy: false
+        farewell: []
+        farewell_from: local
+        knocks: 0
+    }
+    if slot < e.slots.len() { e.slots[slot] = move fresh } else { e.slots.push(move fresh) }
+    e.live += 1
+    if server { e.handshakes += 1 }
+    e.learn_ids(slot, conn)
+    e.mark_dirty(slot)
+    slot
+}
+
+/// Gives a slot back: nothing leads to it from here on, and its old name is nobody's.
+priv fn Endpoint.release(mut e: Endpoint, slot: u64) {
+    if e.slots[slot].phase == .Lingering { e.lingering -= 1 }
+    for i in 0..e.slots[slot].ids.len() { let _ = e.routes.remove(e.slots[slot].ids[i]) }
+    e.slots[slot].ids = []
+    e.slots[slot].farewell = []
+    e.slots[slot].phase = .Free
+    timers_set(mut e.timers, slot, NEVER)
+    // A slot still in a queue is skipped there when it comes out, unless somebody else has it by then, who loses nothing.
+    e.free.push(slot)
+}
+
+priv fn Endpoint.learn_ids(mut e: Endpoint, slot: u64, conn: std.ffi.MutPtr<u8>) needs { Native } {
+    let raw = RawId { kind: 0, len: 0, id: [0; 20] }
+    while Native.next_id(conn, mut raw) != 0 {
+        let id = Id { bytes: raw.id, len: raw.len.to_u64() }
+        if raw.kind == ID_NEW {
+            // A client that picks an id in use is not given another's packets.
+            if !e.routes.contains(id) {
+                e.routes.insert(id, slot)
+                e.slots[slot].ids.push(id)
+            }
+        } else if e.slots[slot].ids.contains(id) {
+            e.slots[slot].ids = [have for have in e.slots[slot].ids if have != id]
+            let _ = e.routes.remove(id)
+        }
+    }
+}
+
+priv fn Endpoint.mark_dirty(mut e: Endpoint, slot: u64) {
+    if e.slots[slot].dirty { return }
+    e.slots[slot].dirty = true
+    e.dirty.push_back(slot)
+}
+
+/// Books what a call to the shim changed.
+priv fn Endpoint.after(mut e: Endpoint, slot: u64, conn: std.ffi.MutPtr<u8>, state: RawState) needs { Native } {
+    e.set_held(slot, state.held)
+    timers_set(mut e.timers, slot, state.expiry)
+    if state.ids != 0 { e.learn_ids(slot, conn) }
+    if state.events != 0 && !e.slots[slot].noisy {
+        e.slots[slot].noisy = true
+        e.noisy.push_back(slot)
+    }
+}
+
+priv fn Endpoint.set_held(mut e: Endpoint, slot: u64, held: u64) {
+    e.held = e.held - e.slots[slot].held + held
+    e.slots[slot].held = held
+}
+
+/// Whether memory is short, and writers are to hold less.
+priv fn Endpoint.pressed(e: Endpoint) -> bool { e.held >= e.limits.memory / 4 * 3 }
+
+/// Takes what one read of the socket gave: a datagram from `from`, or several of `segment` bytes end to end as the kernel
+/// joins them. `to` is the address it came to, as far as the socket tells, and `ecn` its congestion mark.
+pub fn Endpoint.receive(
+    mut e: Endpoint,
+    data: [u8],
+    segment: u64,
+    from: std.sys.SocketAddr,
+    to: std.sys.SocketAddr,
+    ecn: u8,
+    now: u64,
+) needs { Native } {
+    if segment == 0 { return }
+    let at: u64 = 0
+    while at < data.len() {
+        let rest = data[at..]
+        let one = if rest.len() < segment { rest } else { rest[..segment] }
+        at += e.receive_from(rest, one, segment, from, to, ecn, now)
+    }
+}
+
+/// Hands `one`, and as much after it as is for the same connection, to whoever it is for. Answers the bytes taken.
+priv fn Endpoint.receive_from(
+    mut e: Endpoint,
+    rest: [u8],
+    one: [u8],
+    segment: u64,
+    from: std.sys.SocketAddr,
+    to: std.sys.SocketAddr,
+    ecn: u8,
+    now: u64,
+) -> u64 needs { Native } {
+    if one[0] & 0x80 == 0 {
+        // A short header: its id is one of ours, right after the first byte.
+        if one.len() <= ID_BYTES { return e.ignore(one) }
+        let id = short_id(one)
+        if e.routes.get_cloned(id) is .Some(slot) { return e.feed(slot, rest, segment, from, to, ecn, now) }
+        // A client may be told so by a server that forgot it, in a packet that names nobody.
+        for i in 0..e.clients.len() {
+            let slot = e.clients[i]
+            if e.slots[slot].remote == from { return e.feed(slot, one, one.len(), from, to, ecn, now) }
+        }
+        e.answer_unknown(one, from, to, now)
+        return one.len()
+    }
+    let route = RawRoute { kind: 0, dcid_len: 0, scid_len: 0, dcid: [0; 20], scid: [0; 20] }
+    let _ = Native.route(one, mut route)
+    let dcid = Id { bytes: route.dcid, len: route.dcid_len.to_u64() }
+    if route.kind == ROUTE_LONG {
+        if e.routes.get_cloned(dcid) is .Some(slot) { return e.feed(slot, one, one.len(), from, to, ecn, now) }
+        e.accept(one, from, to, ecn, now)
+    } else if route.kind == ROUTE_VERSION && e.serves {
+        let out: [u8; 128] = [0; 128]
+        let len = Native.write_versions(route.dcid[..dcid.len], route.scid[..route.scid_len.to_u64()], mut out)
+        e.write_letter(from, to, out, len)
+    } else {
+        e.counters.ignored += 1
+    }
+    one.len()
+}
+
+priv fn Endpoint.ignore(mut e: Endpoint, one: [u8]) -> u64 {
+    e.counters.ignored += 1
+    one.len()
+}
+
+priv fn short_id(packet: [u8]) -> Id {
+    let bytes: [u8; 20] = [0; 20]
+    for i in 0..ID_BYTES { bytes[i] = packet[1 + i] }
+    Id { bytes, len: ID_BYTES }
+}
+
+/// Gives a connection its packets.
+priv fn Endpoint.feed(
+    mut e: Endpoint,
+    slot: u64,
+    data: [u8],
+    segment: u64,
+    from: std.sys.SocketAddr,
+    to: std.sys.SocketAddr,
+    ecn: u8,
+    now: u64,
+) -> u64 needs { Native } {
+    let one = if data.len() < segment { data.len() } else { segment }
+    let .Some(conn) = e.slots[slot].conn else {
+        e.knock(slot, from)
+        return one
+    }
+    // Full: whoever holds more than a fair share is not heard until it is read. The packets come again.
+    if e.held >= e.limits.memory && e.slots[slot].held > e.limits.memory / e.live {
+        e.counters.shed += 1
+        return one
+    }
+    let local = if e.slots[slot].server { to } else { e.slots[slot].local }
+    let state = NO_STATE
+    let took = Native.receive(conn, data, std.ffi.CSize.from_u64(segment), raw_addr(local, 0), raw_addr(from, ecn), now, mut state)
+    if took <= 0 {
+        if took == ERR_RETRY { e.retry(data[..one], from, to, now) }
+        e.broke(slot, conn, took, now)
+        return one
+    }
+    e.after(slot, conn, state)
+    e.mark_dirty(slot)
+    took.to_u64()
+}
+
+/// A packet for a connection that is over: the peer may not have heard, so it is told again, ever more rarely.
+priv fn Endpoint.knock(mut e: Endpoint, slot: u64, from: std.sys.SocketAddr) {
+    e.slots[slot].knocks += 1
+    let knocks = e.slots[slot].knocks
+    if e.slots[slot].farewell.len() == 0 || knocks & (knocks - 1) != 0 || from != e.slots[slot].remote { return }
+    let bytes = e.slots[slot].farewell.clone()
+    e.post(Letter { to: from, from: e.slots[slot].farewell_from, bytes: move bytes })
+}
+
+priv fn Endpoint.post(mut e: Endpoint, move letter: Letter) {
+    if e.letters.len() < LETTERS { e.letters.push_back(move letter) }
+}
+
+/// Posts the first `len` bytes of `out`, unless writing them failed.
+priv fn Endpoint.write_letter(mut e: Endpoint, to: std.sys.SocketAddr, from: std.sys.SocketAddr, out: [u8], len: i64) {
+    if len > 0 { e.post(Letter { to, from, bytes: out[..len.to_u64()].to_vec() }) }
+}
+
+priv fn Endpoint.retry(mut e: Endpoint, one: [u8], from: std.sys.SocketAddr, to: std.sys.SocketAddr, now: u64) needs { Native } {
+    let out: [u8; 512] = [0; 512]
+    let len = Native.write_retry(one, e.key, raw_addr(from, 0), now, mut out)
+    e.write_letter(from, to, out, len)
+    e.counters.retries += 1
+}
+
+/// A client's first packet, perhaps.
+priv fn Endpoint.accept(
+    mut e: Endpoint,
+    one: [u8],
+    from: std.sys.SocketAddr,
+    to: std.sys.SocketAddr,
+    ecn: u8,
+    now: u64,
+) needs { Native } {
+    if !e.serves {
+        e.counters.ignored += 1
+        return
+    }
+    let admitted = Native.admit(one, e.key, raw_addr(from, 0), now)
+    if admitted == 0 {
+        e.counters.ignored += 1
+        return
+    }
+    let full = e.live >= e.limits.connections
+    let .Some(served) = e.served else { return e.refuse(one, from, to, CONNECTION_REFUSED) }
+    if full { return e.refuse(one, from, to, CONNECTION_REFUSED) }
+    if admitted == 3 { return e.refuse(one, from, to, INVALID_TOKEN) }
+    if admitted == 1 && (e.handshakes >= e.limits.handshakes || e.pressed()) { return e.retry(one, from, to, now) }
+    let made = Native.server(served.tls, one, e.key, raw_addr(to, 0), raw_addr(from, 0), served.config, now)
+    let .Some(conn) = made else {
+        e.counters.ignored += 1
+        return
+    }
+    e.counters.accepted += 1
+    let slot = e.take_slot(conn, true, to, from)
+    let _ = e.feed(slot, one, one.len(), from, to, ecn, now)
+}
+
+priv fn Endpoint.refuse(mut e: Endpoint, one: [u8], from: std.sys.SocketAddr, to: std.sys.SocketAddr, code: u64) needs { Native } {
+    let out: [u8; 256] = [0; 256]
+    let len = Native.write_refusal(one, code, mut out)
+    e.write_letter(from, to, out, len)
+    e.counters.refused += 1
+}
+
+/// A packet for a connection this endpoint does not have: tells the peer so, with proof, if it is one of ours that a
+/// former endpoint with this key made. The answer is shorter than the packet, so that two endpoints do not go on for ever.
+priv fn Endpoint.answer_unknown(
+    mut e: Endpoint,
+    one: [u8],
+    from: std.sys.SocketAddr,
+    to: std.sys.SocketAddr,
+    now: u64,
+) needs { Native } {
+    if now > e.resets_at {
+        let more = (now - e.resets_at) / MILLISECOND
+        if more > 0 {
+            e.resets_left = if more >= RESETS - e.resets_left { RESETS } else { e.resets_left + more }
+            e.resets_at = now
+        }
+    }
+    if !e.serves || one.len() < 22 || e.resets_left == 0 {
+        e.counters.ignored += 1
+        return
+    }
+    e.resets_left -= 1
+    e.counters.resets += 1
+    let out: [u8; 43] = [0; 43]
+    let room = if one.len() - 1 < 43 { one.len() - 1 } else { 43 }
+    let len = Native.write_reset(e.key, one[1..1 + ID_BYTES], mut out[..room])
+    e.write_letter(from, to, out, len)
+}
+
+/// When `expire` is next due. A caller that slept past it has only been late.
+pub fn Endpoint.next_timeout(e: Endpoint) -> Option<u64> { timers_next(e.timers) }
+
+/// Does what is due at `now`: sends again what was lost, keeps connections alive, ends silent ones.
+pub fn Endpoint.expire(mut e: Endpoint, now: u64) needs { Native } {
+    while timers_pop(mut e.timers, now) is .Some(slot) {
+        let .Some(conn) = e.slots[slot].conn else {
+            if e.slots[slot].phase == .Lingering { e.release(slot) }
+            continue
+        }
+        let state = NO_STATE
+        let answer = Native.expire(conn, now, mut state).to_i64()
+        if answer < 0 {
+            e.broke(slot, conn, answer, now)
+            continue
+        }
+        // The shim answers with a later time, unless it waits for `transmit`, which is next.
+        e.after(slot, conn, state)
+        e.mark_dirty(slot)
+        if state.expiry <= now { timers_set(mut e.timers, slot, now + MILLISECOND) }
+    }
+}
+
+/// The next packets to send, written into `out`, which holds at least `PACKET_BYTES`: up to 64 to one address, as much as
+/// the path takes at once. Called until it answers `.None`.
+pub fn Endpoint.transmit(mut e: Endpoint, mut out: [u8], now: u64) -> Option<Sent> needs { Native } {
+    if out.len() < PACKET_BYTES { return .None }
+    loop {
+        if e.letters.pop_front() is .Some(letter) {
+            let bytes = letter.bytes.len()
+            let _ = std.slice.copy_bytes(mut out, letter.bytes)
+            return .Some(Sent { bytes, segment: bytes, to: letter.to, from: letter.from, ecn: 0 })
+        }
+        let .Some(slot) = e.dirty.pop_front() else { return .None }
+        e.slots[slot].dirty = false
+        let .Some(conn) = e.slots[slot].conn else { continue }
+        let sent = NO_SENT
+        let state = NO_STATE
+        let bytes = Native.transmit(conn, mut out, now, mut sent, mut state)
+        if bytes < 0 {
+            e.broke(slot, conn, bytes, now)
+            continue
+        }
+        e.after(slot, conn, state)
+        if bytes == 0 { continue }
+        e.mark_dirty(slot)
+        return .Some(Sent {
+            bytes: bytes.to_u64()
+            segment: sent.segment.to_u64()
+            to: addr_of(sent.to)
+            from: addr_of(sent.from)
+            ecn: sent.ecn.to_u8()
+        })
+    }
+}
+
+/// The next thing that happened. Called until it answers `.None`.
+pub fn Endpoint.poll(mut e: Endpoint) -> Option<Event> needs { Native } {
+    loop {
+        if e.endings.pop_front() is .Some(over) {
+            let (conn, ending) = move over
+            return .Some(.Closed { conn, ending: move ending })
+        }
+        let .Some(slot) = e.noisy.pop_front() else { return .None }
+        let .Some(handle) = e.slots[slot].conn else {
+            e.slots[slot].noisy = false
+            continue
+        }
+        let raw = RawEvent { kind: 0, flags: 0, stream: 0, reset_code: 0, stop_code: 0 }
+        if Native.next_event(handle, mut raw) == 0 {
+            e.slots[slot].noisy = false
+            continue
+        }
+        e.noisy.push_front(slot)
+        let conn = e.name_of(slot)
+        if raw.kind == EVENT_CONNECTED {
+            e.shook_hands(slot)
+            return .Some(.Connected { conn })
+        }
+        if raw.kind == EVENT_STREAM {
+            // The peer gets its stream back, which takes a packet.
+            if raw.flags & 64 != 0 { e.mark_dirty(slot) }
+            return .Some(.Stream { conn, stream: raw.stream.to_u64(), change: change_of(raw) })
+        }
+        if raw.kind == EVENT_DATAGRAM { return .Some(.Datagram { conn }) }
+        if raw.kind == EVENT_STREAMS { return .Some(.Streams { conn, unidirectional: raw.flags != 0 }) }
+        if raw.kind == EVENT_MOVED {
+            let peer = NO_ADDR
+            let _ = Native.peer(handle, mut peer)
+            e.slots[slot].remote = addr_of(peer)
+            return .Some(.Moved { conn })
+        }
+    }
+}
+
+priv fn change_of(raw: RawEvent) -> Change {
+    Change {
+        opened: raw.flags & 1 != 0
+        readable: raw.flags & (2 | 8) != 0
+        writable: raw.flags & 4 != 0
+        delivered: raw.flags & 32 != 0
+        gone: raw.flags & 64 != 0
+        reset: if raw.flags & 8 != 0 { .Some(raw.reset_code) } else { .None }
+        stopped: if raw.flags & 16 != 0 { .Some(raw.stop_code) } else { .None }
+    }
+}
+
+priv fn Endpoint.shook_hands(mut e: Endpoint, slot: u64) {
+    if e.slots[slot].phase != .Handshaking { return }
+    e.slots[slot].phase = .Open
+    if e.slots[slot].server { e.handshakes -= 1 }
+}
+
+/// Ends a connection the shim gave up with `code`.
+priv fn Endpoint.broke(mut e: Endpoint, slot: u64, conn: std.ffi.MutPtr<u8>, code: i64, now: u64) needs { Native } {
+    // A client's attempt is told of whatever becomes of it. A server's caller never heard of one that did not come to be.
+    let known = e.slots[slot].phase == .Open || !e.slots[slot].server
+    let name = e.name_of(slot)
+    let raw = RawEnding { code: 0, kind: 0, reason_len: 0 }
+    let reason: [u8; 256] = [0; 256]
+    Native.ending_of(conn, mut raw, mut reason)
+    let text = peer_text(reason[..raw.reason_len.to_u64()])
+    let ending: Ending = if code == ERR_TIMED_OUT {
+        .TimedOut
+    } else if code == ERR_HANDSHAKE_TIMED_OUT {
+        .HandshakeTimedOut
+    } else if code == ERR_NO_VERSION {
+        .NoVersion
+    } else if raw.kind == 3 {
+        .Reset
+    } else if raw.kind == 1 {
+        .Application { code: raw.code, reason: move text }
+    } else if raw.kind == 2 {
+        .Transport { code: raw.code, reason: move text }
+    } else {
+        .Failed { code: raw.code, reason: move text }
+    }
+    if known { e.endings.push_back((name, move ending)) }
+    if code == ERR_FAILED {
+        e.say_goodbye(slot, conn, CLOSE_FAILED, 0, [], now)
+    } else {
+        // Closed by the peer, whose last packets are still under way. Anything else leaves nothing to wait for.
+        e.let_go(slot, conn, if code == ERR_DRAINING && raw.kind != 3 { now } else { NEVER })
+    }
+}
+
+/// Sends the packet that closes a connection and keeps it to say again.
+priv fn Endpoint.say_goodbye(
+    mut e: Endpoint,
+    slot: u64,
+    conn: std.ffi.MutPtr<u8>,
+    kind: u32,
+    code: u64,
+    reason: [u8],
+    now: u64,
+) needs { Native } {
+    let out: [u8; 1500] = [0; 1500]
+    let sent = NO_SENT
+    let len = Native.close(conn, kind, code, reason, mut out, now, mut sent)
+    if len > 0 {
+        let to = addr_of(sent.to)
+        e.slots[slot].remote = to
+        e.slots[slot].farewell_from = addr_of(sent.from)
+        e.slots[slot].farewell = out[..len.to_u64()].to_vec()
+        e.write_letter(to, e.slots[slot].farewell_from, out, len)
+    }
+    e.let_go(slot, conn, now)
+}
+
+/// Frees a connection. Its ids stay taken for three probe times after `now`, so that late packets find it closed rather
+/// than unknown; `NEVER` lets them go at once.
+priv fn Endpoint.let_go(mut e: Endpoint, slot: u64, conn: std.ffi.MutPtr<u8>, now: u64) needs { Native } {
+    let wait = 3 * Native.probe_timeout(conn)
+    if e.slots[slot].phase == .Handshaking && e.slots[slot].server { e.handshakes -= 1 }
+    e.live -= 1
+    e.set_held(slot, 0)
+    if !e.slots[slot].server { e.clients.retain({ at => at != slot }) }
+    Native.free(conn)
+    e.slots[slot].conn = .None
+    if now == NEVER || e.lingering >= LINGERING { return e.release(slot) }
+    e.slots[slot].phase = .Lingering
+    e.lingering += 1
+    timers_set(mut e.timers, slot, now + wait)
+}
+
+/// The shim's handle, for a name that still means something.
+priv fn endpoint_handle(e: Endpoint, conn: Conn) -> std.ffi.MutPtr<u8> fails { Refusal } {
+    let slot = conn.slot.to_u64()
+    if slot >= e.slots.len() || e.slots[slot].generation != conn.generation { fail Refusal.Closed }
+    let .Some(handle) = e.slots[slot].conn else { fail Refusal.Closed }
+    handle
+}
+
+priv fn endpoint_touch(mut e: Endpoint, conn: Conn) { e.mark_dirty(conn.slot.to_u64()) }
+
+priv fn endpoint_pressed(e: Endpoint) -> u32 { if e.pressed() { 1 } else { 0 } }
+
+priv fn endpoint_set_held(mut e: Endpoint, conn: Conn, held: u64) { e.set_held(conn.slot.to_u64(), held) }
+
+/// Has `poll` look at a connection that a call may have given something to tell.
+priv fn endpoint_note(mut e: Endpoint, conn: Conn) {
+    let slot = conn.slot.to_u64()
+    if e.slots[slot].noisy { return }
+    e.slots[slot].noisy = true
+    e.noisy.push_back(slot)
+}
+
+/// Closes a connection with a code and words of the program's own. What was written and not delivered is lost, streams and
+/// all; no event tells of it. A connection already over is left as it is.
+pub fn Endpoint.close(mut e: Endpoint, conn: Conn, code: u64, reason: [u8], now: u64) needs { Native } {
+    let .Ok(handle) = try endpoint_handle(e, conn) else { return }
+    let words = if reason.len() > 256 { reason[..256] } else { reason }
+    e.say_goodbye(conn.slot.to_u64(), handle, CLOSE_APPLICATION, code, words, now)
+}
+
+/// Closes every connection. The packets that say so are the next `transmit` gives.
+pub fn Endpoint.close_all(mut e: Endpoint, code: u64, reason: [u8], now: u64) needs { Native } {
+    for slot in 0..e.slots.len() {
+        if e.slots[slot].conn is .Some(_) { e.close(e.name_of(slot), code, reason, now) }
+    }
+}
+
+/// Whether the connection is still there. It may not have shaken hands yet.
+pub fn Endpoint.is_open(e: Endpoint, conn: Conn) -> bool { (try endpoint_handle(e, conn)).is_ok() }
+
+/// Connections there are, whatever they are at.
+pub fn Endpoint.connections(e: Endpoint) -> u64 { e.live }
+
+/// Bytes held for them.
+pub fn Endpoint.memory(e: Endpoint) -> u64 { e.held }
+
+pub fn Endpoint.counters(e: Endpoint) -> Counters { e.counters }
+
+/// Where the peer is now.
+pub fn Endpoint.remote(e: Endpoint, conn: Conn) -> std.sys.SocketAddr needs { Native } fails { Refusal } {
+    let peer = NO_ADDR
+    let _ = Native.peer(endpoint_handle(e, conn)?, mut peer)
+    addr_of(peer)
+}
+
+/// The protocol both sides agreed on.
+pub fn Endpoint.protocol(e: Endpoint, conn: Conn) -> str needs { Native } fails { Refusal } {
+    let out: [u8; 255] = [0; 255]
+    let len = Native.alpn(endpoint_handle(e, conn)?, mut out)
+    peer_text(out[..len.to_u64()])
+}
+
+/// The key exchange they used, by its number in TLS: 4588 is X25519MLKEM768.
+pub fn Endpoint.key_exchange(e: Endpoint, conn: Conn) -> u32 needs { Native } fails { Refusal } {
+    Native.group(endpoint_handle(e, conn)?).to_u32()
+}
+
+pub fn Endpoint.stats(e: Endpoint, conn: Conn) -> Stats needs { Native } fails { Refusal } {
+    let out = Stats {
+        rtt: 0
+        min_rtt: 0
+        congestion_window: 0
+        in_flight: 0
+        sent_packets: 0
+        sent_bytes: 0
+        received_packets: 0
+        received_bytes: 0
+        lost_packets: 0
+        discarded_packets: 0
+    }
+    Native.stats_of(endpoint_handle(e, conn)?, mut out)
+    out
+}
+
+/// Changes the keys the packets are under, as happens by itself long before they wear out.
+pub fn Endpoint.update_keys(mut e: Endpoint, conn: Conn, now: u64) needs { Native } fails { Refusal } {
+    if Native.update_keys(endpoint_handle(e, conn)?, now) != 0 { fail Refusal.Blocked }
+    endpoint_touch(mut e, conn)
+}

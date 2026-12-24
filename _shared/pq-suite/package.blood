@@ -1,0 +1,10 @@
+/// The crypto suites' Blood port: `hkem` encrypts to a public key with X25519 and
+/// ML-KEM-1024 combined, `hsig` verifies an Ed25519 + ML-DSA-87 signature, `hsig_root` an Ed25519 + SLH-DSA-SHA2-256s
+/// one. Byte for byte what `@intentic/sandbox-contract/crypto` makes, held to golden/crypto-suites.json.
+Package {
+    name: "pq_suite"
+    src: "src"
+    caps: []
+    test_caps: [.Fs]
+    deps: [Dep { name: "awslc", source: .Path { path: "../awslc" }, allow_ffi: true }]
+}

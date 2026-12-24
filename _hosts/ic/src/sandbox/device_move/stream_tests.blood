@@ -1,0 +1,263 @@
+namespace ic.sandbox.device_move
+
+/// Real programs, sockets and files, on this machine's clock.
+bundle Real = {
+    awslc.Native,
+    bounded.Programs.Live,
+    bounded.System,
+    docker_host.engine_pipe.Pipes.Unserved,
+    ic.docker.Route.OfRun,
+    std.sys.Clock.Live,
+    std.sys.Env.Test,
+    std.sys.Net.Live,
+    std.sys.Poll.Live,
+    std.sys.ProcSys,
+    std.sys.Stdio.Capture,
+    std.sys.SystemFs,
+    std.sys.SystemProcess,
+    std.tasks.PoolTasks,
+}
+
+fn on_windows() -> bool { std.os.target() is .Windows }
+
+fn shell(script: str) -> bounded.Cmd { bounded.cmd("sh", ["-c", "$script"]) }
+
+fn tally() -> Tally needs { std.sys.Clock } { Tally.begin("s", "sending", 100) }
+
+fn named_section(command: bounded.Cmd) -> Section {
+    Section { begin: ic.fake.json(r#"{"kind":"volume","name":"v"}"#), command: command.clone(), finish: ic.fake.json(r#"{"files":3}"#) }
+}
+
+/// What a source puts on a line in memory, and how that went.
+fn sent_by(work: (mut Line) -> Result<(), ic.Fail>) -> (Vec<u8>, Result<(), ic.Fail>, wire.Session)
+    needs { awslc.Native, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let (source, target) = wire.agreed_pair("m1")?.parts()
+    let line = Line.of(wire.Connection.in_memory([]), move source)
+    let done = work(mut line)
+    let bytes = line.connection.written()
+    line.close()
+    (bytes, done, target)
+}
+
+/// The same for what has to go well.
+fn sent_whole(work: (mut Line) -> Result<(), ic.Fail>) -> (Vec<u8>, wire.Session)
+    needs { awslc.Native, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let (bytes, done, target) = sent_by(work)?
+    if done is .Err(e) { target.wipe(); fail e.clone() }
+    (bytes, target)
+}
+
+/// What a target makes of bytes that came whole, or were cut.
+fn read_by<T>(came: [u8], move session: wire.Session, work: (mut Line) -> T) -> T needs { std.sys.Net, std.sys.Poll } {
+    let line = Line.of(wire.Connection.in_memory(came), move session)
+    let done = work(mut line)
+    line.close()
+    done
+}
+
+test "a program's output becomes another's input" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let (bytes, target) = sent_whole({ mut line =>
+            let t = tally()
+            (try send_section(mut line, named_section(shell("yes abcdefgh | head -c 3000000")), mut t)).map({ move _ => () })
+        })?
+        let got = read_by(bytes, move target, { mut line =>
+            let begun = try line.next()
+            let t = tally()
+            let finish = try take_section(mut line, shell("test $$(cksum | cut -d' ' -f2) = 3000000"), mut t)
+            assert begun is .Ok(record) && record.kind is .Begin
+            finish
+        })
+        assert ic.json.count(got?, "/files") == .Some(3)
+    }
+}
+
+test "a section cut at any place is no section" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let whole = 0u64
+        for at in [0u64, 3, 40, 200, 500_000, 1_500_000, 1_500_100] {
+            let (bytes, target) = sent_whole({ mut line =>
+                let t = tally()
+                (try send_section(mut line, named_section(shell("yes | head -c 1500000")), mut t)).map({ move _ => () })
+            })?
+            whole = bytes.len()
+            let failed = read_by(bytes[..std.num.min(at, whole - 1)], move target, { mut line =>
+                let t = tally()
+                (try line.next()).is_err() || (try take_section(mut line, shell("cat > /dev/null"), mut t)).is_err()
+            })
+            assert failed
+        }
+    }
+}
+
+/// Whether a writer whose section ended early came to its own end.
+fn writer_ends(dir: str) -> bool needs { Crossing, awslc.Native } fails { ic.Fail } {
+    let (bytes, target) = sent_whole({ mut line =>
+        let t = tally()
+        (try send_section(mut line, named_section(shell("yes | head -c 1500000")), mut t)).map({ move _ => () })
+    })?
+    let ended = ic.files.join(dir, "ended")
+    let cut = read_by(bytes[..500_000], move target, { mut line =>
+        let _ = try line.next()
+        let t = tally()
+        (try take_section(mut line, shell("cat > /dev/null; sleep 0.3; echo > '$ended'"), mut t)).is_err()
+    })
+    cut && ic.files.exists(ended)
+}
+
+test "a writer whose section is cut ends by itself" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } { assert in_scratch({ dir => try writer_ends(dir) })? }
+}
+
+test "a reader that fails says why and a changing file is a failure only under stop" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let cases: Vec<(str, bool, Option<str>)> = [
+            ("echo boom >&2; exit 3", false, .Some("reading it failed: boom")),
+            ("echo x; echo 'tar: file changed as we read it' >&2; exit 1", false, .Some("reading it failed: tar: file changed as we read it")),
+            ("echo x; exit 1", true, .None),
+            ("exit 2", true, .Some("reading it failed: docker said nothing")),
+        ]
+        for (script, live, why) in cases {
+            let (_, done, target) = sent_by({ mut line =>
+                let t = tally()
+                (try send_section(mut line, Section { live, ..named_section(shell(script)) }, mut t)).map({ move _ => () })
+            })?
+            target.wipe()
+            let said: Option<str> = if done is .Err(e) { .Some(e.said) } else { .None }
+            assert said == why
+        }
+    }
+}
+
+test "a reader that stops moving is ended" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let began = std.sys.Clock.now()
+        let (_, done, target) = sent_by({ mut line =>
+            let t = tally()
+            (try send_section_within(mut line, named_section(shell("echo x; sleep 60")), mut t, std.time.seconds(1))).map({ move _ => () })
+        })?
+        target.wipe()
+        assert done.err().get()?.said.starts_with("reading it stopped moving")
+        assert std.sys.Clock.now() - began < 20_000_000_000
+    }
+}
+
+test "the list reaches the program whole before it writes" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let lists = in_scratch({ dir => try list_through(dir) })?
+        assert lists.0 == 900_000
+        // One that never takes it is ended, and one that is gone says why itself.
+        assert lists.1.starts_with("reading it stopped moving")
+        assert lists.2 == "reading it failed: no"
+    }
+}
+
+priv fn list_through(dir: str) -> (u64, str, str) needs { Crossing } fails { ic.Fail } {
+    let list = ic.files.join(dir, "list")
+    try { ic.files.write(list, Vec.filled(900_000, 0x61u8))? } catch { e => fail ic.Fail.io(e) }
+    let count = 0u64
+    let said: Vec<str> = []
+    for script in ["cat > \"${list}.in\"; cat \"${list}.in\"", "sleep 60", "echo no >&2; exit 1"] {
+        let (_, done, target) = sent_by({ mut line =>
+            let t = tally()
+            let section = Section { list: .Some(list.clone()), ..named_section(shell(script)) }
+            let sent = try send_section_within(mut line, section, mut t, std.time.seconds(1))
+            count = std.num.max(count, t.done)
+            sent.map({ move _ => () })
+        })?
+        target.wipe()
+        said.push(if done is .Err(e) { "${e.said}" } else { "" })
+    }
+    (count, said[1].clone(), said[2].clone())
+}
+
+test "a writer that fails or stops taking bytes ends the section with its reason" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        for (script, why) in [
+            ("echo 'tar: ./x: Cannot open: No space left on device' >&2; exit 2", "writing it failed: tar: ./x: Cannot open: No space left on device"),
+            ("cat > /dev/null; echo late >&2; exit 1", "writing it failed: late"),
+            ("sleep 60", "writing it stopped moving for 0 minutes."),
+        ] {
+            let (bytes, target) = sent_whole({ mut line =>
+                let t = tally()
+                (try send_section(mut line, named_section(shell("yes | head -c 3000000")), mut t)).map({ move _ => () })
+            })?
+            let got = read_by(bytes, move target, { mut line =>
+                let _ = try line.next()
+                let t = tally()
+                try take_section_within(mut line, shell(script), mut t, std.time.seconds(1))
+            })
+            assert got.err().get()?.said == why
+        }
+    }
+}
+
+test "a record that is not a section's ends it" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        for (kind, why) in [
+            (wire.Kind.End, "the stream ended inside a section."), (.Begin, "the stream is out of order."),
+            (.Note, "the source answered out of turn."), (.Key, "the stream is out of order."),
+        ] {
+            let (bytes, target) = sent_whole({ mut line =>
+                if kind is .End { try line.end() } else { try line.send(kind, "{}") }
+            })?
+            let got = read_by(bytes, move target, { mut line =>
+                let t = tally()
+                try take_section(mut line, shell("cat > /dev/null"), mut t)
+            })
+            assert got.err().get()?.said == why
+        }
+    }
+}
+
+/// Two lines over this machine's loopback, agreed.
+linear struct Lines {
+    source: Line
+    target: Line
+}
+
+fn lines() -> Lines needs { awslc.Native, std.sys.Net, std.sys.Poll } fails { ic.Fail, std.sys.IoError, wire.Broken } {
+    let (near, far) = wire.wire(std.time.seconds(20))?.parts()
+    match move (try wire.agreed_pair("m1")) {
+        .Ok(pair) => {
+            let (source, target) = pair.parts()
+            Lines { source: Line.of(move near, move source), target: Line.of(move far, move target) }
+        },
+        .Err(e) => { near.close(); far.close(); fail e },
+    }
+}
+
+test "a target that failed says why while it is being sent to" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let Lines { source, target } = lines()?
+        defer source.close()
+        defer target.close()
+        source.is_heard()?
+        target.say(.Verdict, Verdict.said(.Failed { why: "the disk is full" }))?
+        let t = tally()
+        // It is looked for every two seconds, and whenever a write fails.
+        let done = try send_section(mut source, named_section(shell("while :; do echo x; sleep 0.1; done")), mut t)
+        assert done.err().get()?.said == "the disk is full"
+        assert source.reason() is .None
+    }
+}
+
+test "a verdict reads up or why not" {
+    assert Verdict.read(r#"{"ok":true,"host":"z440"}"#) == .Up { host: "z440" }
+    assert Verdict.read(r#"{"ok":false,"reason":"disk full"}"#) == .Failed { why: "disk full" }
+    assert Verdict.read("garbage") is .Failed { .. }
+    for verdict in [Verdict.Up { host: "z440" }, .Failed { why: "disk full" }] {
+        assert Verdict.read(std.bytes.of_str(jsonx.encode(verdict.said()))) == verdict
+    }
+}

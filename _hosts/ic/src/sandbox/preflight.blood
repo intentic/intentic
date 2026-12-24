@@ -1,0 +1,248 @@
+/// BEFORE A SWAP TOUCHES THE CONTAINER, THE TARGET IMAGE SAYS WHAT ITS STATE CONVERSIONS WOULD DO TO THIS SANDBOX'S
+/// DATA.
+namespace ic.sandbox.preflight
+
+/// The image's own planner: the daemon's conversion engine, run against the data without writing to it. An image built
+/// before the engine has no such file.
+const SCRIPT: str = "/opt/sandbox/dist/state-plan.js"
+
+/// The planner as a refusal names it, where a conversion names its document.
+const PLANNER_NAME: str = "state-plan.js"
+
+/// The one plan format this binary reads. Any other is "no plan" rather than a guess at what its fields mean.
+const FORMAT: u64 = 1
+
+/// A plan reads a few JSON documents, so two minutes is a hang rather than a big workspace.
+const LIMIT_SECONDS: u64 = 120
+
+/// The probe container's name, `<prefix><slug>`, never under [[ic.sandbox.CONTAINER_PREFIX]]: every listing of the
+/// sandboxes on this machine is keyed on that prefix, and a probe must not read as a sandbox called `preflight-<slug>`.
+const NAME_PREFIX: str = "intentic-preflight-"
+
+/// One document the plan names, and what it says about it: a step's change, a failure's detail.
+@derive(Eq, Show)
+struct Entry {
+    document: str
+    text: str
+}
+
+fn Entry.line(entry: Entry) -> str {
+    let document = if entry.document.len() == 0 { "(unnamed document)" } else { entry.document.clone() }
+    if entry.text.len() == 0 { document } else { "$document: ${entry.text}" }
+}
+
+/// What the target image answered.
+@derive(Eq, Show)
+enum Plan {
+    /// Every conversion goes through. `steps` is what its first boot changes, and `downgrade` says a newer version
+    /// already converted this data: the image opens those files read-only, which is not a failure.
+    Clear { steps: Vec<Entry>, downgrade: bool },
+    /// The conversions that would throw on this sandbox's data.
+    Refused { failures: Vec<Entry> },
+    /// The image could not run its own check, and why: its planner ran and failed, answered nothing, or answered
+    /// something that is not a plan. The planner is the daemon's own code over the daemon's own modules, so an image
+    /// that cannot load them here cannot boot either. The hosted gate refuses the same
+    /// (_platform/api/src/sandbox/hosted/gate/state-gate.ts).
+    Broken { why: str },
+    /// No plan to be had, and why, where that is not the image's doing: an image from before the engine, a probe docker
+    /// would not run, a planner that hung or was killed, a plan in a format only a newer ic reads.
+    Unknown { why: str },
+}
+
+/// What a [[Plan.Broken]] does to the swap. A move onto a build is stopped by it. A way back is not: it is how an
+/// owner, or the probation watch ([[ic.sandbox.probation]]), leaves a version that is failing, and holding it to a check
+/// the older image cannot run would keep the sandbox on the failing one. A reshape moves onto the build that runs now,
+/// so it is not held to it either.
+@derive(Copy, Eq, Show)
+pub enum IfBroken { Stop, Warn }
+
+/// Asks `image` what its state conversions would do to the data `container` runs on, and acts on the answer: carries on
+/// (saying what the first boot changes), or refuses before anything is touched. `extra` is the -v specs the new
+/// container gets beyond its data (the dev loop's compiled trees, which replace the image's own copy of the engine);
+/// `verb` names the re-run.
+///
+/// An explicit `ok:false` stops the flow, and so does a planner that could not run where `if_broken` says so. What is
+/// not the image's doing is one warning and then the swap exactly as it runs without a pre-flight: a question an image
+/// cannot answer must not cost an update that would have worked.
+pub fn check(
+    container: str,
+    slug: str,
+    image: str,
+    extra: [str],
+    verb: str,
+    if_broken: IfBroken,
+    log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.stage(.Check, "pre-flighting the state conversions of $image on this sandbox's data (read-only)…")
+    let (plan, _) = probe(container, slug, image, extra, log)
+    log.line("state pre-flight: $plan")
+    report(plan, image, verb, if_broken)?
+}
+
+/// The plan for the staged marker (`/history/update-staged.json`), which the update card shows before the owner
+/// accepts: what the staged build's first boot converts, or which conversions would refuse the update. `.None` when no
+/// plan could be had, which leaves the card as it is without one. Same probe, same bounds, as [[check]].
+pub fn staged_plan(container: str, slug: str, image: str, extra: [str], log: ic.logfile.Log) -> Option<str>
+    needs { ic.Device }
+{
+    let (plan, line) = probe(container, slug, image, extra, log)
+    log.line("state pre-flight for the staged build: $plan")
+    marker_json(plan, line)
+}
+
+/// The plan for the marker: the planner's own line, verbatim (the contract's StatePlanSchema, which the daemon reads
+/// the marker with), so nothing it says is lost on the way, a step's `detail` included. A broken image gets a refusal in
+/// the planner's place, which holds the update back from the daemon's auto-update (it never takes `ok: false`) and says
+/// why on the update card.
+fn marker_json(plan: Plan, line: Option<str>) -> Option<str> {
+    match plan {
+        .Unknown { .. } => .None,
+        .Broken { why } => {
+            let failure = ic.json.object([
+                ("document", ic.json.str(PLANNER_NAME)),
+                ("detail", ic.json.str("the new version could not run its own state check: $why")),
+            ])
+            .Some(jsonx.encode(ic.json.object([
+                ("plan", ic.json.num(FORMAT)),
+                ("ok", ic.json.bool(false)),
+                ("failures", ic.json.items([failure])),
+                ("steps", ic.json.items([])),
+            ])))
+        },
+        .Clear { .. } | .Refused { .. } => line.clone(),
+    }
+}
+
+/// Runs the planner once, against read-only mounts of the running container's data. Answers the plan, and the planner's
+/// line itself when it gave one.
+priv fn probe(container: str, slug: str, image: str, extra: [str], log: ic.logfile.Log) -> (Plan, Option<str>)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    let mounts = try { ic.sandbox.target_probe.data_mounts(container)? } catch {
+        e => return (.Unknown { why: e.said }, .None),
+    }
+    log.section("state pre-flight")
+    let asked = probe_of("$NAME_PREFIX$slug", image, mounts, extra)
+    let limit = std.time.seconds(LIMIT_SECONDS.to_i64())
+    let ran = try { ic.sandbox.target_probe.run(asked, limit, log)? } catch {
+        e => return (.Unknown { why: e.said }, .None),
+    }
+    (verdict(ran, image), ic.sandbox.target_probe.last_line(ran.stdout))
+}
+
+/// The planner's probe: the image's own state-plan.js over the data, told where each data mount is by its flag, and
+/// nothing else in its environment.
+fn probe_of(name: str, image: str, mounts: [ic.sandbox.target_probe.Mount], extra: [str])
+    -> ic.sandbox.target_probe.Probe
+{
+    let args: Vec<str> = []
+    for mount in mounts { args.append_move([mount.flag.clone(), mount.destination.clone()]) }
+    ic.sandbox.target_probe.Probe {
+        name: name.clone(),
+        image: image.clone(),
+        script: SCRIPT,
+        mounts: mounts.to_vec(),
+        extra: extra.to_vec(),
+        args,
+    }
+}
+
+/// What a finished probe means.
+fn verdict(ran: bounded.Captured, image: str) -> Plan {
+    if ran.timed_out { return .Unknown { why: "the planner did not answer within ${LIMIT_SECONDS}s" } }
+    if ran.code == .Some(0) { return read_plan(ran.stdout) }
+    if ic.sandbox.target_probe.predates(ran.stderr, SCRIPT) {
+        return .Unknown { why: "$image predates the state-conversion engine" }
+    }
+    let .Some(code) = ran.code else { return .Unknown { why: "the planner was stopped before it answered" } }
+    let exited = "the planner exited with status $code"
+    if ic.sandbox.target_probe.error_line(ran.stderr) is .Some(line) { exited.push(": $line") }
+    if ic.sandbox.target_probe.docker_could_not_run(code) { return .Unknown { why: exited } }
+    // 128 + a signal: killed from outside (the memory limit, a stop), not a verdict on the code.
+    if code > 128 { return .Unknown { why: "the planner was killed (status $code) before it answered" } }
+    .Broken { why: exited }
+}
+
+/// The planner's one JSON line as a plan. A document that says `"ok": false` in so many words is a refusal for what it
+/// says; a planner that exited cleanly with no plan, or with what is not one, is broken; only a plan in a format this
+/// binary does not read is unknown, since a newer image may well know what it is doing.
+fn read_plan(stdout: str) -> Plan {
+    let .Some(line) = ic.sandbox.target_probe.last_line(stdout) else {
+        return .Broken { why: "the planner answered nothing" }
+    }
+    let .Some(plan) = ic.json.parse(line) else {
+        return .Broken { why: "the planner's answer is not a plan: ${ic.util.clip(line, 120)}" }
+    }
+    let .Some(format) = ic.json.count(plan, "/plan") else {
+        return .Broken { why: "the planner's answer names no plan format" }
+    }
+    if format != FORMAT {
+        return .Unknown { why: "the planner answered plan format $format, which only a newer ic reads" }
+    }
+    match ic.json.flag(plan, "/ok") {
+        .Some(false) => .Refused { failures: entries(plan, "/failures", "/detail") },
+        .Some(true) => .Clear {
+            steps: entries(plan, "/steps", "/change"),
+            downgrade: ic.json.flag(plan, "/downgrade") == .Some(true),
+        },
+        .None => .Broken { why: "the planner's plan does not say whether it would succeed" },
+    }
+}
+
+/// The plan's list at `path`, every entry with whatever of its document and `said` it carries. An entry with neither
+/// says nothing a person could act on and is dropped; one with either is kept, because a refusal that lost a failure to
+/// a missing field would stop an update for a reason it cannot show.
+priv fn entries(plan: std.json.Value, path: str, said: str) -> Vec<Entry> {
+    let found: Vec<Entry> = []
+    for item in ic.json.list(plan, path) {
+        let document = (ic.json.text(item, "/document") ?? "").trim().clone()
+        let text = (ic.json.text(item, said) ?? "").trim().clone()
+        if document.len() > 0 || text.len() > 0 { found.push(Entry { document, text }) }
+    }
+    found
+}
+
+/// What the flow prints for a plan, and the outcomes that stop it.
+fn report(plan: Plan, image: str, verb: str, if_broken: IfBroken) needs { ic.ui.Screen } fails { ic.Fail } {
+    match plan {
+        .Refused { failures } => fail ic.Fail { said: refusal(failures, image, verb) },
+        .Broken { why } => {
+            if if_broken is .Stop { fail ic.Fail { said: broken(why, image, verb) } }
+            ic.ui.Screen.warn("$image could not run its own state check ($why); going back to it anyway.")
+        },
+        .Clear { steps, downgrade } => {
+            if steps.len() > 0 { ic.ui.Screen.note(summary(steps)) }
+            // A settled line for each under the summary: a detail decorates a running step's live line, and a recreate
+            // never starts one.
+            for step in steps { ic.ui.Screen.note("  ${step.line()}") }
+            if downgrade {
+                ic.ui.Screen.warn("a newer version already converted some of this sandbox's state files, so $image opens them read-only until the sandbox is updated again.")
+            }
+        },
+        .Unknown { why } => ic.ui.Screen.warn("could not pre-flight state conversions: $why"),
+    }
+}
+
+/// Documents, not steps: two changes to one file are one file a person has to think about.
+fn summary(steps: [Entry]) -> str {
+    let documents: Vec<str> = [step.document.clone() for step in steps]
+    documents.sort()
+    documents.dedup()
+    "this swap converts ${ic.util.plural(documents.len(), "state file")} when the sandbox starts:"
+}
+
+/// The refusal: what failed, that nothing changed, and the one way past it. The image is named rather than called "the
+/// new version", because a rollback's target is the older one.
+fn refusal(failures: [Entry], image: str, verb: str) -> str {
+    let message = "$image cannot convert this sandbox's state, so the swap was stopped before it began — the sandbox is untouched."
+    if failures.len() == 0 { message.push("\n       (the planner reported a failure without naming a document)") }
+    for failure in failures { message.push("\n       ${failure.line()}") }
+    message.push("\n       To swap anyway, re-run `ic sandbox $verb` with --skip-preflight: the image then meets the same failures as it boots.")
+    message
+}
+
+/// The refusal for an image that could not run its own check: what failed, that nothing changed, why that is reason
+/// enough, and the one way past it.
+fn broken(why: str, image: str, verb: str) -> str {
+    "$image could not run its own state check ($why), so the swap was stopped before it began — the sandbox is untouched.\n       The check is the image's own code: a daemon that cannot run it is unlikely to start either.\n       To swap anyway, re-run `ic sandbox $verb` with --skip-preflight."
+}

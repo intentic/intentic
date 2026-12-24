@@ -1,0 +1,29 @@
+namespace ic.json
+
+test "a path finds a field and a wrong turn finds nothing" {
+    let v = parse(r#"{"State":{"Health":{"Status":"healthy"},"Pid":12,"Neg":-3,"Half":0.5},"Mounts":[{"Source":"/a"},{"Source":"/b"}],"a/b":true}"#).get()?
+    assert text(v, "/State/Health/Status") == .Some("healthy")
+    assert text(v, "/Mounts/1/Source") == .Some("/b")
+    assert text(v, "/Mounts/2/Source") == .None
+    assert text(v, "/State/Pid") == .None
+    assert text(v, "/State/Health/Status/more") == .None
+    assert count(v, "/State/Pid") == .Some(12)
+    assert count(v, "/State/Neg") == .None
+    assert integer(v, "/State/Neg") == .Some(-3)
+    assert number(v, "/State/Half") == .Some(0.5)
+    assert flag(v, "/a~1b") == .Some(true)
+    assert list(v, "/Mounts").len() == 2
+    assert members(v, "/Mounts/0") == [("Source", str("/a"))]
+    assert has(v, "")
+    assert parse("{") == .None
+}
+
+test "an object is written in the order of the alphabet" {
+    let v = ic.json.object([("name", str("x")), ("age", num(3)), ("known", bool(true)), ("gone", maybe(.None))])
+    assert jsonx.encode(v) == r#"{"age":3,"gone":null,"known":true,"name":"x"}"#
+}
+
+test "a key said twice counts as it was said last" {
+    let v = parse(r#"{"a":1,"a":2}"#).get()?
+    assert count(v, "/a") == .Some(2)
+}

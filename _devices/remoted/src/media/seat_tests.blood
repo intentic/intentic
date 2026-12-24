@@ -1,0 +1,57 @@
+namespace remoted.media.seat
+
+test "only the session's keys of an environment are read" {
+    let env: Found = parse(b"HOME=/home/a\0DISPLAY=:0\0XAUTHORITY=/run/user/1000/gdm/Xauthority\0EMPTY=\0WAYLAND_DISPLAY=\0junk\0")
+    // An empty value says nothing.
+    assert env == Found { display: .Some(":0"), authority: .Some("/run/user/1000/gdm/Xauthority") }
+    // The last one need not end in a NUL, and what is not text is left out.
+    assert parse(b"DISPLAY=\xff\xfe\0XDG_CURRENT_DESKTOP=GNOME=1") == Found { desktop: .Some("GNOME=1") }
+    assert parse(b"") == Found {}
+    assert parse(b"\0\0=\0=x\0DISPLAY\0") == Found {}
+}
+
+test "a session is Wayland by its socket or its own word" {
+    let found: Found = Found { display: .Some(":0"), kind: .Some("x11"), uid: 1000, votes: 1 }
+    assert !found.is_wayland()
+    found.wayland = .Some("wayland-0")
+    assert found.is_wayland()
+    found.wayland = .None
+    found.kind = .Some("wayland")
+    assert found.is_wayland()
+}
+
+test "the busiest session wins, a seat's display a tie, and one whose display is gone is left out" {
+    let tally: Vec<Found> = []
+    let nested: Found = Found { display: .Some(":5") }
+    let seat: Found = Found { display: .Some(":0") }
+    count(mut tally, nested, 1000, [":90"])
+    count(mut tally, Found { desktop: .Some("XFCE"), ..seat.clone() }, 1000, [":90"])
+    count(mut tally, Found { display: .Some(":90") }, 1000, [":90"])
+    count(mut tally, Found {}, 1000, [":90"])
+    assert tally.len() == 2
+    assert busiest(tally, { _ => true }) is .Some(first) && first.display == .Some(":0") && first.desktop == .Some("XFCE")
+    count(mut tally, Found { authority: .Some("/c"), ..nested.clone() }, 1000, [":90"])
+    assert busiest(tally, { _ => true }) is .Some(second) && second.votes == 2 && second.authority == .Some("/c")
+    assert busiest(tally, { display => display == ":0" }) is .Some(third) && third.display == .Some(":0")
+    assert busiest(tally, { _ => false }) is .None
+    // The same display of another user is another session, and a Wayland session needs no X display.
+    count(mut tally, Found { display: .Some(":5"), wayland: .Some("wayland-0") }, 1001, [])
+    assert tally.len() == 3
+    assert busiest(tally, { _ => false }) is .Some(fourth) && fourth.uid == 1001
+}
+
+test "a home is read from the password database" {
+    let text: str = "root:x:0:0:root:/root:/bin/sh\nbroken\na:x:1000:1000:A,,,:/home/a:/bin/bash\n"
+    assert home_in(text, 1000) == .Some("/home/a")
+    assert home_in(text, 0) == .Some("/root")
+    assert home_in(text, 5) is .None
+}
+
+test "this computer's own sessions are looked for without harm" {
+    provide { std.sys.Host, remoted.media.desk.Native } {
+        let all: Option<Found> = find([])
+        // One it answers has a display that is there or a Wayland socket's name.
+        if all is .Some(found) { assert found.votes > 0 && (found.wayland is .Some(_) || found.display is .Some(_)) }
+        assert !display_exists(":64999") && !display_exists("elsewhere:0")
+    }
+}

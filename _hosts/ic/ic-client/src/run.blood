@@ -1,0 +1,56 @@
+/// One bounded run of `ic`, and what came of it.
+namespace ic_client
+
+/// How a short `ic` call ended.
+@derive(Eq, Show)
+pub struct Ran {
+    /// `.None` when the limit or a signal ended it.
+    code: Option<i32>
+    timed_out: bool
+    /// What it answered on stdout, without the events it told on the way.
+    answer: str
+    /// Every word it said, stderr's first, as a person reads them.
+    said: str
+    priv reason: Option<str>
+}
+
+pub fn Ran.success(r: Ran) -> bool { r.code == .Some(0) }
+
+/// Why it failed: its stop, else the last thing it said beside its answer, else that `what` failed.
+pub fn Ran.why(r: Ran, what: str) -> str {
+    match r.reason {
+        .Some(reason) => reason.clone(),
+        .None => "$what failed",
+    }
+}
+
+pub fn Ran.read(ran: bounded.Captured) -> Ran {
+    let reader = StopReader.new()
+    let answer = ""
+    let said = ""
+    for raw in ran.stderr.lines() {
+        let line = Line.read(raw)
+        reader.hear(line, true)
+        said.push(line.text)
+        said.push("\n")
+    }
+    for raw in ran.stdout.lines() {
+        let line = Line.read(raw)
+        said.push(line.text)
+        said.push("\n")
+        // The answer is never why it failed: it can be a credential, and a reason is shown and logged.
+        if line.event is .None && line.text == raw {
+            answer.push(raw)
+            answer.push("\n")
+        } else {
+            reader.hear(line, false)
+        }
+    }
+    Ran { code: ran.code, timed_out: ran.timed_out, answer, said, reason: reader.last_words() }
+}
+
+/// Runs `ic`, already given its arguments, and answers how it ended, or kills it and everything it started at `limit`.
+/// A secret goes in with [[bounded.Cmd.with_input]] and never on the command line. Fails only when it would not start.
+pub fn ask(move ic: bounded.Cmd, limit: std.time.Duration) -> Ran needs { bounded.Programs } fails { bounded.NotStarted } {
+    Ran.read(bounded.Programs.capture(ic.with(EVENTS_ENV, "1").reaching(.Tree), limit)?)
+}

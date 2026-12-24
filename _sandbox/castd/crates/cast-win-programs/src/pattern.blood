@@ -1,0 +1,132 @@
+/// `pattern`: something to capture, in a window of its own on one monitor for a few seconds, then gone. It never takes the
+/// focus and leaves nothing behind.
+///
+/// - `still`: a page of text, drawn again each second.
+/// - `scroll`: the page scrolling 8 px a frame, as castd's scroll fixture does.
+/// - `video`: a picture panning and a box bouncing across it, smooth motion as a film has.
+/// - `noise`: every pixel new every frame: the worst case any encoder sees.
+///
+/// `--size` gives the window that size in the monitor's middle instead of the whole monitor, for a computer someone is using.
+namespace cast.win.programs
+
+@derive(Eq, Show, jsonx.Json)
+struct Played { mode: str, frames: u64, seconds: f64 }
+
+fn pattern(args: [str]) -> u8 needs { Outside, Computer } {
+    let .Some(d) = monitor_option(args) else { return 2 }
+    let whole: cast.geometry.Size = cast.geometry.Size { w: d.width(), h: d.height() }
+    let asked: cast.geometry.Size = size_option(args, "--size") ?? whole
+    let size: cast.geometry.Size =
+        cast.geometry.Size { w: std.num.min(asked.w, whole.w), h: std.num.min(asked.h, whole.h) }
+    let mode: str = option(args, "--mode") ?? "scroll"
+    let left: i32 = d.rect.left + ((whole.w - size.w) / 2).cast_signed()
+    let top: i32 = d.rect.top + ((whole.h - size.h) / 2).cast_signed()
+    let win: u64 = Stage.window_open(left, top, size.w, size.h, 0)
+    if win == 0 {
+        std.sys.Stdio.eprintln("no window opens here")
+        return 1
+    }
+    let interval: u64 = 1_000_000_000 / std.num.max(number(args, "--fps", 60), 1u64)
+    let ends: u64 = number(args, "--seconds", 20) * 1_000 * MS
+    let scene: Scene = Scene.new(mode, size)
+    let began: u64 = std.sys.Clock.now()
+    let next: u64 = began
+    let n: u64 = 0
+    while std.sys.Clock.now() - began < ends {
+        if mode != "still" || n % 60 == 0 {
+            scene.draw(n)
+            let _ = Stage.window_show(win, scene.frame)
+        }
+        n += 1
+        next += interval
+        let now: u64 = std.sys.Clock.now()
+        if next > now { std.time.sleep(std.time.nanos(next - now)) } else { next = now }
+    }
+    Stage.window_close(win)
+    say(jsonx.encode(Played { mode, frames: n, seconds: ms(std.sys.Clock.now() - began) / 1_000.0 }))
+    0
+}
+
+/// What is drawn: a source twice the window's size each way, and the picture made of it.
+struct Scene {
+    mode: str
+    w: u64
+    h: u64
+    source: Vec<u8>
+    /// BGRA, `w * 4` bytes a row.
+    frame: Vec<u8>
+    seed: u32 = 0x1234_5678
+}
+
+fn Scene.new(mode: str, size: cast.geometry.Size) -> Scene needs { Stage } {
+    let (w, h): (u64, u64) = (size.w.to_u64(), size.h.to_u64())
+    let source: Vec<u8> = Vec.filled(w * h * 16, 255u8)
+    if mode == "video" {
+        for y in 0..h * 2 {
+            for x in 0..w * 2 {
+                let fx: f64 = x.to_f64() / (w * 2).to_f64()
+                let fy: f64 = y.to_f64() / (h * 2).to_f64()
+                let at: u64 = (y * w * 2 + x) * 4
+                source[at] = shade(((fx + fy) * 13.0).sin())
+                source[at + 1] = shade((fy * 7.0 - fx * 2.0).cos())
+                source[at + 2] = shade((fx * 9.0 + fy * 3.0).sin())
+            }
+        }
+    } else if mode != "noise" {
+        let line: u32 = std.num.max(size.h / 60, 14u32) + 6
+        let _ = Stage.page(mut source, size.w * 2, size.h * 2, line)
+    }
+    Scene { mode: mode.clone(), w, h, source, frame: Vec.filled(w * h * 4, 255u8) }
+}
+
+/// -1..1 as a byte.
+fn shade(v: f64) -> u8 { (128.0 + 127.0 * v).to_u8() }
+
+/// -1..1 of `v` as a place in 0..`room`.
+fn along(v: f64, room: u64) -> u64 { ((v * 0.5 + 0.5) * room.to_f64()).to_u64() }
+
+/// Makes picture `n`.
+fn Scene.draw(mut s: Scene, n: u64) {
+    let t: f64 = n.to_f64() / 60.0
+    match s.mode {
+        "scroll" => s.show(0, (n * 8) % s.h),
+        "video" => {
+            s.show(along((t * 0.7).sin(), s.w), along((t * 0.5).cos(), s.h))
+            let (w, h): (u64, u64) = (s.w / 5, s.h / 5)
+            s.fill(along((t * 1.3).sin(), s.w - w), along((t * 1.7).cos(), s.h - h), w, h)
+        },
+        "noise" => {
+            for at in 0..s.w * s.h {
+                s.seed = s.seed ^ (s.seed << 13)
+                s.seed = s.seed ^ (s.seed >> 17)
+                s.seed = s.seed ^ (s.seed << 5)
+                s.frame[at * 4] = (s.seed & 0xff).to_u8()
+                s.frame[at * 4 + 1] = ((s.seed >> 8) & 0xff).to_u8()
+                s.frame[at * 4 + 2] = ((s.seed >> 16) & 0xff).to_u8()
+            }
+        },
+        _ => s.show(0, 0),
+    }
+}
+
+/// The source from (`x`, `y`) on.
+fn Scene.show(mut s: Scene, x: u64, y: u64) {
+    let row: u64 = s.w * 4
+    for r in 0..s.h {
+        let from: u64 = ((y + r) * s.w * 2 + x) * 4
+        let to: [u8] = s.frame.slice_mut(r * row, (r + 1) * row)
+        let _ = to.copy_bytes(s.source[from..from + row])
+    }
+}
+
+/// A yellow box.
+fn Scene.fill(mut s: Scene, x: u64, y: u64, w: u64, h: u64) {
+    for r in y..y + h {
+        for at in x..x + w {
+            let i: u64 = (r * s.w + at) * 4
+            s.frame[i] = 0x20
+            s.frame[i + 1] = 0xd0
+            s.frame[i + 2] = 0xff
+        }
+    }
+}

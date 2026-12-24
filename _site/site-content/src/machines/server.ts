@@ -4,8 +4,8 @@ import type { FaqItem } from "../faq";
 // /server/, YOUR SERVER'S PAGE. The reader has a machine that stays on and is about to paste a stranger's script into it,
 // so the page is an inventory: what the command prints, what it leaves on the server, how to take it off again. It took
 // that inventory over from /where-it-runs/ (2026-12-22), which now only compares the four machines.
-// Sources: _hosts/ic/src/sandbox/connect.rs (the steps' own labels, the ending), _site/site/public/scripts/connect.sh,
-// _hosts/ic/ic-client/src/plan.rs (order and weights), /docs/docker/ and /docs/uninstall/ (names, what stays).
+// Sources: _hosts/ic/src/sandbox/connect.blood (the steps' own labels, the ending), _site/site/public/scripts/connect.sh,
+// _hosts/ic/ic-client/src/plan.blood (order and weights), /docs/docker/ and /docs/uninstall/ (names, what stays).
 
 /** The setup command as the app hands it out, with a made-up code in it. */
 export const SETUP_COMMAND = "curl -fsSL https://intentic.dev/setup/7Qm2xK9tRb4 | sh";
@@ -41,7 +41,7 @@ export const consequences: readonly { id: string; title: string; line: string; l
     { id: "remove", title: "One command removes it", line: "Docker and your own containers stay.", lights: [], removes: true },
 ];
 
-/** What a server has to be. Figures from /docs/docker/ "Requirements" and _hosts/ic/src/prepare/plan.rs. */
+/** What a server has to be. Figures from /docs/docker/ "Requirements" and _hosts/ic/src/prepare/plan.blood. */
 export const systems = [
     { id: "linux", name: "Linux", needs: "x86-64 or ARM64", engine: "Docker Engine" },
     { id: "macos", name: "macOS", needs: "Intel or Apple silicon", engine: "Docker Desktop" },

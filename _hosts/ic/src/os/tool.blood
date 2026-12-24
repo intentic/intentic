@@ -1,0 +1,98 @@
+/// THE MACHINE'S OWN TOOLS AS THE SETTINGS VERBS RUN THEM: nmcli, wpctl, swaymsg, udisksctl and lsblk, as the user ic
+/// runs as (the `intentic` user, whom the image's polkit rules let change exactly what these verbs change), never
+/// through sudo. Every call has a deadline: a NetworkManager or a sound server that stops answering must not park the
+/// machine agent's tool call, or the desktop app's card, for good. A tool that fails is answered in its own words, which
+/// are the only diagnosis there is.
+///
+/// A verb that tells outcomes apart by the exit code (the contract names each: a Wi-Fi network that needs its password,
+/// a screen verb on an edition with none, a drive too big) stops with `fail ic.Fail { said, code }`.
+namespace ic.os.tool
+
+/// `program args…` with a deadline: what it printed on stdout, or what it said on its way out.
+pub fn capture(program: str, args: [str], limit: std.time.Duration) -> str
+    needs { bounded.Programs } fails { ic.Fail }
+{
+    finished(bounded.cmd(program, args.to_vec()), limit)?
+}
+
+/// [[capture]] for a tool that talks to the session's own services (wpctl to the sound server): `XDG_RUNTIME_DIR` names
+/// the session's folder, which the machine agent's user service and the screen's session both set, and which a shell
+/// without a login (or root at the console) may not.
+pub fn capture_in_session(program: str, args: [str], limit: std.time.Duration) -> str
+    needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    finished(in_session(program, args), limit)?
+}
+
+/// `program args…` set to reach the session's own services, as [[capture_in_session]] runs it: also how `ic os watch`
+/// starts `pactl subscribe` on the sound server.
+pub fn in_session(program: str, args: [str]) -> bounded.Cmd needs { std.os.Libc, std.sys.Env, std.sys.Fs } {
+    let inherited = std.sys.Env.var("XDG_RUNTIME_DIR")
+    let owner: Option<u32> = if inherited is .Some(dir) { folder_owner(dir) } else { .None }
+    bounded.cmd(program, args.to_vec()).with("XDG_RUNTIME_DIR", sound_runtime_dir(inherited, owner, uid()))
+}
+
+/// The session's folder: the one this run inherited when it is this user's own. A shell started by su can inherit the
+/// previous user's.
+fn sound_runtime_dir(inherited: Option<str>, owner: Option<u32>, uid: Option<u32>) -> str needs { std.sys.Env, std.sys.Fs } {
+    if inherited is .Some(dir) && uid is .Some(own) && own != 0 && owner == uid { return dir.clone() }
+    session_runtime_dir(uid)
+}
+
+/// Whose folder this is; `.None` for anything but a folder, and where nobody owns files by number.
+pub fn folder_owner(path: str) -> Option<u32> needs { std.os.Libc } {
+    if std.os.target() is .Windows { return .None }
+    let stat = (try std.os.stat_bytes(std.bytes.of_str(path))).ok()?
+    if std.sys.stat_meta(stat).kind is .Dir { .Some(std.sys.stat_uid(stat)) } else { .None }
+}
+
+/// The run itself, and what its ending means.
+pub fn finished(cmd: bounded.Cmd, limit: std.time.Duration) -> str needs { bounded.Programs } fails { ic.Fail } {
+    let ran = ic.docker.bounded_run(cmd, limit)?
+    if ran.timed_out {
+        let first = if cmd.args.len() > 0 { cmd.args[0].clone() } else { "" }
+        fail ic.Fail { said: "${cmd.program} $first did not answer within ${ic.util.seconds(limit)}s." }
+    }
+    if !ran.success() { fail ic.Fail { said: last_words(ran.stdout, ran.stderr, cmd.program) } }
+    ran.stdout.clone()
+}
+
+/// What a tool said on its way out: its last line on stderr, else on stdout, else that it failed. `Error: ` and
+/// `error: ` prefixes go, since the sentence is quoted inside one of ic's own.
+pub fn last_words(stdout: str, stderr: str, program: str) -> str {
+    let line = last_line(stderr) ?? (last_line(stdout) ?? "")
+    if line.len() == 0 { return "$program failed and said nothing." }
+    let bare = line.strip_prefix("Error: ") ?? (line.strip_prefix("error: ") ?? line.clone())
+    "$program: $bare"
+}
+
+priv fn last_line(text: str) -> Option<str> {
+    let last: Option<str> = .None
+    for line in text.lines() {
+        let said = line.trim()
+        if said.len() > 0 { last = .Some(said) }
+    }
+    last
+}
+
+/// The uid ic runs as. The settings verbs reach the `intentic` user's own session services (its sound server, its
+/// screen), whose sockets live under `/run/user/<uid>`. Asked of the kernel, not of a spawned `id -u` before every
+/// wpctl call.
+pub fn uid() -> Option<u32> { std.os.current_euid() }
+
+/// The uid of the `intentic` user, fixed by the image (sysusers.d/intentic.conf): whose session root reaches into.
+const INTENTIC_UID: u32 = 1990
+/// The same user on Intentic OS's own system (`_hosts/os`).
+const BASE_UID: u32 = 1000
+
+/// Whose session that is on this machine.
+pub fn intentic_uid() -> u32 needs { std.sys.Env, std.sys.Fs } {
+    if ic.os.base.here() { BASE_UID } else { INTENTIC_UID }
+}
+
+/// The runtime folder of the session the settings verbs act on: the caller's own, or, for root (a person at the console
+/// with sudo), the `intentic` user's, whose screen and sound these are.
+pub fn session_runtime_dir(uid: Option<u32>) -> str needs { std.sys.Env, std.sys.Fs } {
+    let own = uid ?? 0
+    "/run/user/${if own == 0 { intentic_uid() } else { own }}"
+}

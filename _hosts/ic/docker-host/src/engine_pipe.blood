@@ -1,0 +1,92 @@
+/// Intentic's engine on a named pipe, as ic, the desktop app and the machine agent all reach it.
+///
+/// The engine's own API is TLS over TCP on `127.0.0.1` (`engine.json` `host`). The docker CLI on Windows reads TCP
+/// slowly whatever is behind it: `docker cp` out of a container came at 36–40 MB/s from our engine and from Docker
+/// Desktop alike once Docker Desktop was put behind a loopback TCP proxy, while curl and .NET pulled the same archive
+/// at 290–313 MB/s, and the same docker.exe over a named pipe at 284–286 MB/s. So ic runs a relay (`ic engine relay`)
+/// that serves the engine on a pipe of its own and carries each connection to the TLS endpoint, and `engine.json` names
+/// it (`pipe`).
+///
+/// The pipe is the fast way, never the only one: every client uses it only while a relay listens on it, and the TCP
+/// endpoint otherwise, so a relay that is not running costs speed and nothing else.
+namespace docker_host.engine_pipe
+
+/// The pipe's last path segment for `distro` and the Windows account `user`: a test engine's distro has a pipe of its
+/// own, and so does every account on a shared PC (pipe names are machine-wide). Anything but a letter, digit, dot,
+/// dash or underscore becomes `_`.
+pub fn leaf(distro: str, user: str) -> str { "${clean(distro)}.${clean(user)}" }
+
+priv fn clean(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let kept = c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || c == '.' || c == '-' || c == '_')
+        out.push_scalar(if kept { c } else { '_' })
+    }
+    out
+}
+
+/// `DOCKER_HOST` for the pipe named `leaf`.
+pub fn host_for(leaf: str) -> str { "npipe:////./pipe/$leaf" }
+
+/// The Windows path of the pipe a `DOCKER_HOST` names (`npipe:////./pipe/x` is `\\.\pipe\x`), when it names one.
+pub fn path_of(host: str) -> Option<str> {
+    let .Ok(leaf) = try host.strip_prefix("npipe:////./pipe/") else { return .None }
+    if leaf.len() == 0 || leaf.contains("/") || leaf.contains("\\") { return .None }
+    .Some("\\\\.\\pipe\\$leaf")
+}
+
+/// Which way a client reaches the engine.
+@derive(Eq, Show)
+pub enum Endpoint {
+    /// The relay's pipe: plain HTTP over it, no TLS variables (the relay holds the client certificate).
+    Pipe { host: str },
+    /// The TLS endpoint, with `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`.
+    Tcp { host: str },
+}
+
+/// The pipe when the record names one and a relay serves it, the TCP endpoint otherwise.
+pub fn choose(tcp: str, pipe: Option<str>) -> Endpoint needs { Pipes } {
+    if pipe is .Some(host) && path_of(host) is .Some(path) && Pipes.present(path) {
+        return .Pipe(host.clone())
+    }
+    .Tcp(tcp.clone())
+}
+
+/// Whether a named pipe is being served on this machine.
+pub shareable service Pipes default Pipes.Live {
+    /// Whether a relay serves the pipe at `path` now, without connecting to it.
+    fn present(path: str) -> bool;
+}
+
+/// The one Win32 call this package makes. It is linked on Windows alone: every call sits behind a branch on the system.
+pub shareable extern service Kernel32 {
+    priv fn wait_named_pipe(@ptr name: [u16], timeout_ms: u32) -> i32 = "WaitNamedPipeW";
+}
+
+/// How long a pipe whose instances are all taken is waited on. A relay makes its next instance the moment a client
+/// takes one, so a live relay's pipe is short of a free one for well under this.
+const FREE_WAIT_MS: u32 = 200
+
+/// Asks Windows. One of the pipe's instances is free for a client, or is within [[FREE_WAIT_MS]]: `WaitNamedPipeW`
+/// answers at once when there is no such pipe, and when an instance is free. A pipe whose instances are all taken for
+/// longer has nobody listening: a replaced relay's connections draining, which keep the name for up to ten minutes.
+/// There are no named pipes off Windows, so everywhere else the answer is no.
+pub layer Pipes.Live: Pipes needs { Kernel32 } {
+    fn present(path: str) -> bool {
+        if std.os.target() is .Windows {
+            let wide = std.utf16.utf8_to_utf16(path)
+            wide.push(0)
+            Kernel32.wait_named_pipe(wide, FREE_WAIT_MS) != 0
+        } else {
+            false
+        }
+    }
+}
+
+/// Every pipe answers `served`.
+pub layer Pipes.Fixed(served: bool): Pipes {
+    fn present(path: str) -> bool { served }
+}
+
+/// No pipe is served, as anywhere but on Windows: [[Pipes.Fixed]] for a bundle, which takes no arguments.
+pub layer Pipes.Unserved: Pipes { fn present(path: str) -> bool { false } }

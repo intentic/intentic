@@ -150,7 +150,7 @@ const compare = (argv: string[]): number => {
     return failed && values.strict ? 1 : 0;
 };
 
-// What netd remembers of Node's word, the tunnel among it (netd's remember.rs).
+// What netd remembers of Node's word, the tunnel among it (netd's remember.blood).
 const NETD_CONFIG = "/run/intentic/last-config.json";
 
 const edge = async (argv: string[]): Promise<number> => {

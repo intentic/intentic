@@ -1,0 +1,46 @@
+namespace ic.os.policy.line
+
+fn argv(words: str) -> Vec<str> { ic.os.policy.argv(words) }
+
+test "options end at the image and values are never read as flags" {
+    // `--name --privileged` names a container; it does not ask for privilege. And anything after the image is the
+    // container's own command line.
+    assert read(argv("run -d --name --privileged img --privileged --network host")) == Asks {}
+    assert read(argv("run -it -e --privileged=yes -w /x --label --pid=host img")) == Asks {}
+    // A run line with no leading `run` is read from its first word.
+    assert read(argv("--privileged img")).privileged
+}
+
+test "screen identity comes only from a valid host label before the image" {
+    assert slug(argv("run --label dev.intentic.sandbox=work img")) == .Some("work")
+    assert slug(argv("run --label=dev.intentic.sandbox=runner-lab img")) == .Some("runner-lab")
+    for line in [
+        "run --label dev.intentic.sandbox=../bad img",
+        "run -e dev.intentic.sandbox=work img",
+        "run img --label dev.intentic.sandbox=work",
+        "create --label dev.intentic.sandbox=work img",
+    ] {
+        assert slug(argv(line)) is .None
+    }
+}
+
+test "a cluster that ends in a value takes the next word and what follows is still read" {
+    // `docker run -itv /x:/y --privileged img` binds /x and is privileged; read as the image, `/x:/y` would hide both.
+    for line in ["run -itv /run/docker.sock:/s --privileged img", "run -itv/run/docker.sock:/s --privileged img"] {
+        let asks = read(argv(line))
+        assert asks.privileged
+        assert asks.blockers == ["it binds the Docker socket (/run/docker.sock)"]
+    }
+    let given = options(argv("run -dp 80:80 -itm=2g -it --name x img"))
+    assert [one.name.clone() for one in given] == ["publish", "memory", "name"]
+    assert value_of(given, "memory") == .Some("2g")
+}
+
+test "every option docker takes a value for is known" {
+    for name in ["add-host", "cidfile", "io-maxbandwidth", "io-maxiops", "workdir", "health-start-interval", "ip6"] {
+        assert takes_a_value(name)
+    }
+    for name in ["privileged", "init", "rm", "", "add-host annotation"] { assert !takes_a_value(name) }
+    // The last word of a line may want a value that is not there.
+    assert options(["run", "--name"]) == [Given { at: 1, name: "name", value: .None }]
+}

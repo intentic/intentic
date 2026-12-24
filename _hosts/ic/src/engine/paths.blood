@@ -1,0 +1,64 @@
+/// Where the engine keeps things on this PC.
+namespace ic.engine.paths
+
+/// Something in the engine's own folder, `~/.intentic/engine`.
+priv fn own(name: str) -> Option<str> needs { std.sys.Env } { .Some(ic.files.join(ic_client.engine.dir()?, name)) }
+
+/// Something in this user's `~/.intentic`.
+priv fn intentic(name: str) -> Option<str> needs { std.sys.Env } {
+    .Some(ic.files.join(ic.files.join(ic_client.engine.home()?, ".intentic"), name))
+}
+
+/// The engine the person chose in the app (`ic engine prefer`).
+pub fn preference_path() -> Option<str> needs { std.sys.Env } { own("preference.json") }
+
+/// The last measurement of what takes the engine's disk, kept because Docker takes minutes to make one.
+pub fn disk_consumers_path() -> Option<str> needs { std.sys.Env } { own("disk-consumers.json") }
+
+/// Resumable downloads ahead of an install.
+pub fn cache_dir() -> Option<str> needs { std.sys.Env } { intentic("engine-cache") }
+
+/// Client TLS material copied out of the distro.
+pub fn tls_dir() -> Option<str> needs { std.sys.Env } { own("tls") }
+
+/// Windows' own static `docker.exe`.
+pub fn bin_dir() -> Option<str> needs { std.sys.Env } { own("bin") }
+
+/// The docker CLI's own plugin directory, the first it searches: `%DOCKER_CONFIG%\cli-plugins`, else
+/// `%USERPROFILE%\.docker\cli-plugins`. The CLI reads no variable for a plugin directory of ours, and a system one
+/// (`%ProgramFiles%\Docker\cli-plugins`) needs an elevated write, so the engine's buildx goes here, as the WSL
+/// integration's links do.
+pub fn user_cli_plugins_dir() -> Option<str> needs { std.sys.Env } {
+    let named = std.sys.Env.var_non_empty("DOCKER_CONFIG")
+    let config = if named is .Some(dir) { dir } else { ic.files.join(ic_client.engine.home()?, ".docker") }
+    .Some(ic.files.join(config, "cli-plugins"))
+}
+
+/// The CLI's system plugin directories on Windows, in the order it searches them after the user's own: where Docker
+/// Desktop puts its buildx.
+pub fn system_cli_plugins_dirs() -> Vec<str> needs { std.sys.Env } {
+    let dirs: Vec<str> = []
+    for name in ["ProgramData", "ProgramFiles"] {
+        if std.sys.Env.var_non_empty(name) is .Some(dir) {
+            dirs.push(ic.files.join(ic.files.join(dir, "Docker"), "cli-plugins"))
+        }
+    }
+    dirs
+}
+
+/// The stable ic the desktop shims copy to.
+pub fn ic_exe() -> Option<str> needs { std.sys.Env } {
+    .Some(ic.files.join(ic.files.join(intentic("ic")?, "bin"), "ic.exe"))
+}
+
+/// `%LOCALAPPDATA%\Intentic\engine\`, where `wsl --import` keeps the distro's VHDX.
+pub fn wsl_store() -> Option<str> needs { std.sys.Env } {
+    .Some(ic.files.join(ic.files.join(std.sys.Env.var_non_empty("LOCALAPPDATA")?, "Intentic"), "engine"))
+}
+
+/// The VHDX folder for `distro`: the default distro's is [[wsl_store]] itself, any other one a folder of its own beside
+/// it, so a test engine never imports over the real one's disk.
+pub fn wsl_store_for(distro: str) -> Option<str> needs { std.sys.Env } {
+    let store = wsl_store()?
+    .Some(if distro == ic_client.engine.DISTRO { store } else { "$store-$distro" })
+}

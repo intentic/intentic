@@ -1,0 +1,145 @@
+namespace remoted.media.wayland.bus
+
+test "an address names sockets by path or in the abstract, with escapes and alternatives" {
+    assert places("unix:path=/run/user/7/bus") == [Place { path: "/run/user/7/bus", is_abstract: false }]
+    assert places("unix:abstract=/tmp/dbus-X,guid=0a") == [Place { path: "/tmp/dbus-X", is_abstract: true }]
+    assert places("tcp:host=a,port=1;unix:path=/a%20b;unix:path=/c") == [Place { path: "/a b", is_abstract: false }, Place { path: "/c", is_abstract: false }]
+    assert places("unix:path=/a%2").is_empty()
+    assert places("unix:path=/a%zz").is_empty()
+    assert places("unix:path=").is_empty()
+    assert places("").is_empty()
+}
+
+/// A bus that says these words to the one who connects, a moment later, and hangs up.
+priv fn stand_in(door: std.os.Fd, words: [u8]) needs { std.sys.Net, std.sys.Unix, std.sys.Clock } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Unix.accept(door)?
+    std.sys.Clock.sleep(std.time.millis(50))
+    let said: std.Result<(), std.sys.IoError> = try std.sys.Net.send(fd, words)
+    std.sys.Clock.sleep(std.time.millis(100))
+    std.sys.Net.close_quiet(move fd)
+    said?
+}
+
+/// What greeting such a bus comes to, while somebody rings for it.
+priv fn greeted(words: [u8]) -> str needs { std.sys.Net, std.sys.Unix, std.sys.Fs, std.sys.Process, std.tasks.Tasks, System } fails { std.sys.IoError } {
+    let path: str = "/tmp/remoted-bus-${std.sys.Process.pid()}"
+    let _ = try std.sys.Fs.remove(path)
+    let door: std.os.Fd = std.sys.Unix.listen(path, 1)?
+    let said: str = "it was let in"
+    scope {
+        let bus = fork { try stand_in(door, words) }
+        match move Bus.open("unix:path=$path", "org.example.Service") {
+            .Err(e) => { said = e.words() },
+            .Ok(b) => {
+                let bell: std.sys.Waker = b.waker()
+                bell.wake()
+                bell.release()
+                if (try b.enter(1000, || false)) is .Err(e) { said = e.words() }
+                b.close()
+            },
+        }
+        let _ = bus.join_ok()
+    }
+    std.sys.Net.close_quiet(move door)
+    let _ = try std.sys.Fs.remove(path)
+    said
+}
+
+test "a bus is untrusted from its first word, and somebody who rings meanwhile ends nothing" {
+    provide { std.sys.Host, terminals.Native, Native, std.tasks.PoolTasks } {
+        assert greeted(b"REJECTED EXTERNAL\r\n")? == "it does not let this user in"
+        assert greeted(Vec.filled(4096, 0x78u8))? == "it does not speak D-Bus"
+        assert greeted(b"OK 1\r\nERROR\r\n")? == "it passes no file descriptors"
+        // A message of two gigabytes, and one of a byte order there is not.
+        assert greeted(b"OK 1\r\nAGREE_UNIX_FD\r\nl\x02\x01\x01\xff\xff\xff\x7f\x01\x00\x00\x00\x00\x00\x00\x00")? == "it sent what is no message"
+        assert greeted(b"OK 1\r\nAGREE_UNIX_FD\r\nz\x02\x01\x01\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00")? == "it sent what is no message"
+        // It hangs up in the middle of the greeting, and after it.
+        for words in ["", "OK 1", "OK 1\r\nAGREE_UNIX_FD\r\n"] {
+            let said: str = greeted(std.bytes.of_str(words))?
+            assert !said.contains("no answer") && said != "it was let in"
+        }
+    }
+}
+
+/// What the service on a stand-in bus was told, in order, and how often something came while it had yet to answer.
+struct Heard { members: Vec<str> = [], overtaken: u64 = 0 }
+
+/// A bus with one service on it, until who came is gone. The service takes its time to answer each `Notify`, or is stuck and
+/// never does.
+priv fn speak(fd: std.os.Fd, is_stuck: bool, heard: std.sync.Mutex<Heard>) needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Net.send(fd, b"OK 1\r\nAGREE_UNIX_FD\r\n")?
+    let input: std.bytes.Bytes = std.bytes.Bytes.new()
+    let begin: Option<u64> = .None
+    let is_begun: bool = false
+    let serial: u32 = 0
+    while std.sys.Net.recv(fd, mut input)? > 0 {
+        if begin is .None { begin = (try std.text.find(std.text.from_utf8_lossy(input.view_of()), "BEGIN\r\n")).ok() }
+        // The lines of the greeting are plain letters, so a place in the text is one in the bytes.
+        let .Some(greeting) = begin else { continue }
+        let at: u64 = if is_begun { 0 } else { greeting + 7 }
+        is_begun = true
+        while (try remoted.media.wayland.dbus.length_of(input.view_of()[at..])).ok() is .Some(size) {
+            if input.len() - at < size { break }
+            let .Some(m) = (try remoted.media.wayland.dbus.parse(input.view_of()[at..at + size])).ok() else { return }
+            at += size
+            serial += 1
+            let is_event: bool = m.member == "Notify"
+            if is_event {
+                heard.with({ mut h => h.members.push(m.body[0].text() ?? "") })
+                if is_stuck { continue }
+                std.sys.Clock.sleep(std.time.millis(20))
+                if at < input.len() || std.sys.Net.readable(fd)? > 0 { heard.with({ mut h => h.overtaken += 1 }) }
+            }
+            let from: str = if is_event { ":1.7" } else { BUS.clone() }
+            let body: Vec<remoted.media.wayland.dbus.Value> = if m.member == "GetNameOwner" { [.Str(":1.7")] } else { [] }
+            std.sys.Net.send(fd, remoted.media.wayland.dbus.Message { kind: 2, serial, reply_to: m.serial, from, body }.bytes().view_of())?
+        }
+        let rest: Vec<u8> = std.slice.to_vec(input.view_of()[at..])
+        input.clear()
+        input.push_bytes(rest)
+    }
+}
+
+/// Tells a service five things. What it heard, and how long that took.
+priv fn told(is_stuck: bool) -> (Heard, u64) needs { std.sys.Net, std.sys.Unix, std.sys.Fs, std.sys.Process, std.tasks.Tasks, System } fails { std.sys.IoError } {
+    let path: str = "/tmp/remoted-order-${std.sys.Process.pid()}"
+    let _ = try std.sys.Fs.remove(path)
+    let door: std.os.Fd = std.sys.Unix.listen(path, 1)?
+    let heard: std.sync.Mutex<Heard> = std.sync.Mutex.new<Heard>(Heard {})
+    let took: u64 = 0
+    scope {
+        let bus = fork { hear(door, is_stuck, heard) }
+        if move Bus.open("unix:path=$path", "org.example.Service") is .Ok(b) {
+            if (try b.enter(1000, || false)).is_ok() {
+                let since: u64 = std.sys.Clock.now()
+                for word in ["down", "move", "up", "down again", "up again"] {
+                    let _ = try b.tell_in_order("/", "org.example", "Notify", [.Str(word.clone())], || false)
+                }
+                took = std.sys.Clock.now() - since
+            }
+            b.close()
+        }
+        bus.join_ok()
+    }
+    std.sys.Net.close_quiet(move door)
+    let _ = try std.sys.Fs.remove(path)
+    (std.sync.Mutex.into_inner(move heard), took)
+}
+
+priv fn hear(door: std.os.Fd, is_stuck: bool, heard: std.sync.Mutex<Heard>) needs { std.sys.Net, std.sys.Unix, std.sys.Clock } {
+    let came: std.Result<std.os.Fd, std.sys.IoError> = try std.sys.Unix.accept(door)
+    if move came is .Ok(fd) {
+        let _ = try speak(fd, is_stuck, heard)
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+test "what a viewer does reaches the portal in order, and one that is stuck is not waited for each time" {
+    provide { std.sys.Host, terminals.Native, Native, std.tasks.PoolTasks } {
+        let all: Vec<str> = ["down", "move", "up", "down again", "up again"]
+        let (heard, _): (Heard, u64) = told(false)?
+        assert heard.members == all && heard.overtaken == 0
+        let (late, took): (Heard, u64) = told(true)?
+        assert late.members == all && took >= ORDER_PATIENCE && took < ORDER_PATIENCE + SECOND
+    }
+}

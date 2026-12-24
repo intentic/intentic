@@ -1,0 +1,231 @@
+/// A sandbox's own environment: its approved recipe read out of it, and the image built from one.
+namespace ic.sandbox.recreate
+
+/// The approved recipe, where the sandbox's own tools keep it.
+pub const APPROVED_FILE: str = "/work/.intentic/local/environment.approved.Dockerfile"
+
+/// The approved recipe, copied out of the sandbox to `dest` once, and only when it still hashes to what the owner
+/// approved: the copy that was checked is the one built from. It is on the workspace volume, which the sandbox writes,
+/// so only what still hashes to what the owner reviewed is ever built.
+pub fn approved_overlay(container: str, dest: str, hash: str) -> str
+    needs { awslc.Native, ic.docker.Cli, std.sys.Fs } fails { ic.Fail }
+{
+    if ic.docker.cp_out(container, APPROVED_FILE, dest) is .Some(reason) {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed: no approved environment could be read from the sandbox.",
+                .Some("Docker said: $reason"),
+                .Some("approve the proposal on the Environment card first, or fix what Docker reported."),
+            ),
+        }
+    }
+    let read = try { ic.sandbox.copied.bytes(dest)? } catch {
+        e => fail unread(e.said),
+    }
+    let have = ic.util.sha256_hex(read)
+    if have != hash {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed: the approved environment changed since it was reviewed.",
+                .Some("expected $hash, found $have."),
+                .Some("review and approve it again on the Environment card, then run the new command it shows."),
+            ),
+        }
+    }
+    try { ic.sandbox.copied.as_text(read)? } catch { e => fail unread(e.said) }
+}
+
+/// The refusal of a recipe that came out of the sandbox as nothing a recipe is.
+priv fn unread(why: str) -> ic.Fail {
+    ic.Fail {
+        said: ic.ui.explain(
+            "Nothing changed: no approved environment could be read from the sandbox.",
+            .Some("$why."),
+            .Some("approve the proposal on the Environment card again."),
+        ),
+    }
+}
+
+/// What a copy of the approved recipe came back with.
+@derive(Copy, Eq, Show)
+enum Copied {
+    Copied,
+    /// The sandbox has no recipe at all: no capability enabled, nothing approved. There is nothing to apply again.
+    Stock,
+    /// The same empty answer from a sandbox that HAS one, which is not a shape but a fault. Read as the one above, it
+    /// is how a dev rebuild once stripped a sandbox in silence.
+    Lost,
+}
+
+fn overlay_outcome(copied: bool, has_one: bool) -> Copied {
+    if copied { .Copied } else if has_one { .Lost } else { .Stock }
+}
+
+/// Whether the sandbox has an approved recipe ANYWAY, asked two ways because the copy's own answer is the one in doubt.
+priv fn overlay_exists(container: str) -> bool needs { ic.docker.Cli } {
+    ic.docker.exec_ok(container, ["test", "-f", APPROVED_FILE])
+        || ic.docker.container_env_value(container, "SANDBOX_ENVIRONMENT_HASH") is .Some(_)
+}
+
+/// The sandbox's approved recipe; empty for a stock sandbox, which every caller reads as nothing to apply again.
+fn approved_recipe(container: str) -> str needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let done: Option<Result<str, ic.Fail>> = ic.files.with_scratch { dir =>
+        let dest = ic.files.join(dir, "overlay.Dockerfile")
+        try { .Ok(if stage_overlay(container, dest)? { read_recipe(container, dest)? } else { "" }) } catch { e => .Err(e) }
+    }
+    match move done {
+        .Some(.Ok(recipe)) => recipe,
+        .Some(.Err(e)) => fail e,
+        .None => fail ic.Fail { said: "could not stage the overlay: no temporary folder could be made" },
+    }
+}
+
+priv fn read_recipe(container: str, dest: str) -> str needs { std.sys.Fs } fails { ic.Fail } {
+    try { ic.sandbox.copied.as_text(ic.sandbox.copied.bytes(dest)?)? } catch { e => fail lost(container, e.said) }
+}
+
+/// Stages the sandbox's approved recipe at `dest` for a flow to build from. False for a stock sandbox, whose empty file
+/// every caller reads as nothing to apply again.
+pub fn stage_overlay(container: str, dest: str) -> bool needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let refused = ic.docker.cp_out(container, APPROVED_FILE, dest)
+    match overlay_outcome(refused is .None, refused is .Some(_) && overlay_exists(container)) {
+        .Copied => true,
+        .Stock => {
+            try { ic.files.replace(dest, [])? } catch {
+                e => fail ic.Fail { said: "could not stage the overlay: ${bounded.words(e.kind)}" },
+            }
+            false
+        },
+        .Lost => fail lost(container, refused ?? ""),
+    }
+}
+
+priv fn lost(container: str, why: str) -> ic.Fail {
+    ic.Fail {
+        said: "this sandbox has an approved environment, but its recipe could not be read out of $container:\n       $why\n       Recreating now would drop everything the recipe installs, so the sandbox is untouched.",
+    }
+}
+
+/// The refusal of a recipe whose base is none of those a sandbox may extend.
+pub fn base_refusal(whose: str, base: str, current: Option<str>) -> str {
+    "the $whose overlay must start with FROM $DEFAULT_REGISTRY:<tag>\n       (or FROM this sandbox's own base, ${current ?? "<none>"}); found $base."
+}
+
+/// Builds the recipe at the path `overlay` on `base` as `tag`, labelled with the sandbox it is for. A `pull` fetches
+/// the base first and builds from exactly what was fetched. `ic runner up` builds a parent's recipe through here too.
+pub fn build_overlay(tag: str, slug: str, overlay: str, pull: bool, base: str, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    build_overlay_laid_out(tag, slug, overlay, pull, base, log, .Decide)?
+}
+
+/// [[build_overlay]] with the layout decided by the caller: a live apply builds the way the build the sandbox runs was
+/// built, so the new one only adds layers on top of it ([[ic.sandbox.layered.running_layout]]).
+pub fn build_overlay_laid_out(
+    tag: str, slug: str, overlay: str, pull: bool, base: str, log: ic.logfile.Log, layout: ic.sandbox.layered.Layout,
+) needs { ic.Device } fails { ic.Fail } {
+    let .Some(recipe) = ic.files.text(overlay) else {
+        fail ic.Fail { said: "the environment recipe at $overlay could not be read, so nothing was built." }
+    }
+    build_recipe(tag, slug, recipe, pull, base, log, layout)?
+}
+
+/// `docker build -t <tag> -` over the recipe's text (a recipe is FROM and RUN/ENV only, with no build context), its
+/// progress live on the terminal and in the log. The image is labelled with the id of the base it was built on, so a
+/// later update can tell which base it is whatever the base's tag names by then, and with ic's own labels naming the
+/// sandbox it is for. The base is pulled here rather than by the build, so that label cannot name a different image
+/// than the one under it.
+///
+/// A failed build is an error of its own, never read off whether the tag exists: the tag is keyed on the recipe, so an
+/// unchanged recipe's tag still names the RUNNING build.
+fn build_recipe(
+    tag: str, slug: str, recipe: str, pull: bool, base: str, log: ic.logfile.Log, layout: ic.sandbox.layered.Layout,
+) needs { ic.Device } fails { ic.Fail } {
+    if pull { let _ = try { ic.docker.pull(base, log)? } catch { stop => fail stop.fail() } }
+    if (try ic.engine.ensure_build_tools()) is .Err(problem) {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Building the environment $tag needs docker buildx, which could not be installed, so the sandbox is untouched.",
+                .Some(problem.said),
+                .Some("read the log: ${log.path}"),
+            ),
+        }
+    }
+    keep_running_build(tag, slug, log)?
+    log.section("docker build $tag")
+    // In layers where the base says how ([[ic.sandbox.layered]]): the recipe on the base's tools stage, the per-commit
+    // stage replayed on top, so a new daemon leaves the recipe's layers cached.
+    let planned: Option<ic.sandbox.layered.Layered> = match layout {
+        .Decide => {
+            let previous = ic.docker.inspect(ic.sandbox.container_of(slug), "{{.Image}}")
+            ic.sandbox.layered.plan(recipe, base, previous, pull, log)
+        },
+        .Whole => .None,
+        .Layers { below } => ic.sandbox.layered.plan_below(recipe, base, below, log),
+    }
+    let args: Vec<str> = ["build"]
+    let dockerfile = recipe.clone()
+    if planned is .Some(built) {
+        ic.ui.Screen.note(
+            "building in layers: ${built.below} of the recipe's steps on $base's tools stage, ${built.above} after its daemon.",
+        )
+        log.line(built.dockerfile)
+        dockerfile = built.dockerfile.clone()
+        // FROM its tools stage, the build inherits none of the base's own labels.
+        for (key, value) in built.labels {
+            if key != ic.sandbox.identity.BASE_ID_LABEL { args.append_move(["--label", "$key=$value"]) }
+        }
+    }
+    if ic.docker.image_id(base) is .Some(id) {
+        args.append_move(["--label", "${ic.sandbox.identity.BASE_ID_LABEL}=$id"])
+    }
+    args.append_move(ic.sandbox.labels.here(slug, .Environment))
+    // zstd for its new layers where the build compresses them.
+    if ic.docker.containerd_image_store() {
+        args.append_move(["--output", ic.docker.local_image_output(tag), "-"])
+    } else {
+        args.append_move(["-t", tag.clone(), "-"])
+    }
+    let runs = 0u64
+    // A download the network broke is run again from the step that broke.
+    let built = ic.sandbox.build_retry.retrying<ic.Fail>({ =>
+        if runs > 0 { log.section("docker build $tag, again after a network failure") }
+        runs += 1
+        ic.docker.stream(ic.docker.command(args), std.bytes.of_str(dockerfile), .Bytes, log, { _ => () })?
+    })?
+    if !built.ok {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Building the environment $tag failed, so the sandbox is untouched.",
+                .None,
+                .Some("read the log: ${log.path}"),
+            ),
+        }
+    }
+}
+
+/// A BUILD MUST NOT TAKE THE RUNNING BUILD WITH IT. The overlay's tag is keyed on the recipe alone, so a `prepare` onto
+/// a new base with an unchanged recipe builds onto the very tag the sandbox runs. With Docker's graph drivers the build
+/// being replaced was left dangling and still answered to its id; on the containerd image store (Docker 29's default,
+/// Docker Desktop's) BuildKit replaces the image record outright: the container runs on, and its image no longer exists
+/// to `docker image inspect`. Its base label and layers go with it, so [[ic.sandbox.identity.running_base]] can no
+/// longer name the base it runs, and its rollback pin fails with it. So the build a container of this sandbox runs is
+/// pinned first, under the protected tag an update's rollback pin gives it anyway ([[rollback_env_tag]]): tidy keeps it
+/// while a container runs it or the record names it, and removes it once neither does.
+priv fn keep_running_build(tag: str, slug: str, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let .Some(named) = ic.docker.image_id(tag) else { return }
+    let running: Vec<Option<str>> = [
+        ic.docker.inspect(ic.sandbox.container_of(slug), "{{.Image}}"),
+        ic.docker.inspect(ic.sandbox.parked_of(slug), "{{.Image}}"),
+    ]
+    // A build a live apply put into one of them is run by it too.
+    for applied in ic.sandbox.live_apply.applied.kept(slug)? { running.push(.Some(applied.image_id.clone())) }
+    if !runs_build(named, running) { return }
+    let pin = rollback_env_tag(slug, named)
+    log.section("docker tag $named $pin")
+    ic.docker.quiet(["tag", "$named", "$pin"])
+}
+
+/// Whether one of a sandbox's containers (`running`, each its image id, or `.None` when it does not exist) runs the
+/// build `named`.
+fn runs_build(named: str, running: [Option<str>]) -> bool { running.any({ image => image == .Some(named.clone()) }) }

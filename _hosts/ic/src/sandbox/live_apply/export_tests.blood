@@ -1,0 +1,95 @@
+namespace ic.sandbox.live_apply.export
+
+priv fn small(manifest: str, config: str) -> Vec<(str, Vec<u8>)> {
+    [("manifest.json", std.bytes.of_str(manifest)), ("blobs/sha256/cfg", std.bytes.of_str(config))]
+}
+
+test "the new layers are found by their place in the manifest" {
+    let files = small(
+        r#"[{"Config":"blobs/sha256/cfg","Layers":["blobs/sha256/l1","blobs/sha256/l2","blobs/sha256/l3"]}]"#,
+        r#"{"rootfs":{"type":"layers","diff_ids":["sha256:a","sha256:b","sha256:c"]}}"#,
+    )
+    let ids: Vec<str> = ["sha256:a", "sha256:b", "sha256:c"]
+    assert layer_paths(files, ids, 1)? == ["blobs/sha256/l2", "blobs/sha256/l3"]
+    assert layer_paths(files, ids, 3)?.is_empty()
+    // One past the end is no layer, and no trap.
+    let past = try layer_paths(files, ids, 4)
+    if past is .Ok(paths) { assert paths.is_empty() }
+}
+
+test "an archive of another image is refused" {
+    let files = small(
+        r#"[{"Config":"blobs/sha256/cfg","Layers":["blobs/sha256/l1"]}]"#, r#"{"rootfs":{"diff_ids":["sha256:z"]}}"#,
+    )
+    assert (try layer_paths(files, ["sha256:a"], 0)).is_err()
+}
+
+test "compression is told by the first bytes" {
+    assert compression([0x1f, 0x8b, 8, 0]) == .Some("gzip")
+    assert compression([0x28, 0xb5, 0x2f, 0xfd]) == .Some("zstd")
+    assert compression(std.bytes.of_str("usr/")) is .None
+    assert compression([]) is .None
+}
+
+priv const MANIFEST: str = r#"[{"Config":"blobs/sha256/cfg","Layers":["blobs/sha256/l1","blobs/sha256/l2"]}]"#
+priv const CFG: str = r#"{"rootfs":{"diff_ids":["sha256:a","sha256:l2"]}}"#
+
+/// What `docker save` prints of an image of two layers.
+priv fn saved() -> Vec<u8> {
+    let a = ic.sandbox.live_apply.tarstream.Archive {}
+    a.file("blobs/sha256/l1", "first layer")
+    a.file("blobs/sha256/l2", "second layer")
+    a.file("blobs/sha256/cfg", CFG)
+    a.file("manifest.json", MANIFEST)
+    a.done()
+}
+
+/// The files the image's layers from `from` on were read into; why not, in a list of one.
+priv fn layers_of(from: u64, log: ic.logfile.Log) -> Vec<str> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    try { new_layers("img", ["sha256:a", "sha256:l2"], from, "/spool", log)? } catch { e => [e.said] }
+}
+
+test "a layer whose blob is named by its content is read in one pass" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker save img", bounded.said(std.text.from_utf8_lossy(saved())))
+        std.sys.Fs.make_dir_all("/spool")?
+        let log = ic.fake.log()?
+        defer log.close()
+        let files = layers_of(1, log)
+        assert "${std.text.join(files, " ")}" == "/spool/blob-0"
+        assert ic.files.text(files[0]) == .Some("second layer")
+        assert bounded.Script.lines() == ["docker save img"]
+    }
+}
+
+test "a layer kept under another name is read in a second pass and the config decides which" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker save img", bounded.said(std.text.from_utf8_lossy(saved())))
+        std.sys.Fs.make_dir_all("/spool")?
+        let log = ic.fake.log()?
+        defer log.close()
+        let files = layers_of(0, log)
+        assert "${std.text.join(files, " ")}" == "/spool/again/blob-0 /spool/blob-0"
+        assert ic.files.text(files[0]) == .Some("first layer")
+        assert ic.files.text(files[1]) == .Some("second layer")
+        assert bounded.Script.lines().len() == 2
+    }
+}
+
+test "docker save failing or cut short is said and no layer is named" {
+    let whole = std.text.from_utf8_lossy(saved())
+    for (answer, words) in [
+        (bounded.refused(1, "no space left on device\n"), "docker save img failed: no space left on device"),
+        (bounded.said(whole[..700].clone()), "the archive docker save made of img could not be read"),
+        (bounded.said(""), "img"),
+    ] {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            bounded.Script.on("docker save img", answer.clone())
+            std.sys.Fs.make_dir_all("/spool")?
+            let log = ic.fake.log()?
+            defer log.close()
+            let failed = (try new_layers("img", ["sha256:a", "sha256:l2"], 1, "/spool", log)).err().get()?
+            assert "${failed.said}".contains(words)
+        }
+    }
+}

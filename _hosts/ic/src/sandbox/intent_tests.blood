@@ -1,0 +1,57 @@
+namespace ic.sandbox.intent
+
+test "the intent names who where what and why with the moment as a date" {
+    let why = Why {
+        reason: " Restarting the sandbox, because Daemon health: /health did not answer in 10 s ",
+        checks: ["daemon"],
+    }
+    let written = jsonx.encode(body(.Restart, why, BY_KEEPER, "desk", "wsl"))
+    assert ic.sandbox.inside.stamp(written, 1_791_240_330_000)
+        == r#"{"action":"restart","at":"2026-10-05T22:45:30.000Z","by":"keeper","checks":["daemon"],"host":"desk","reason":"Restarting the sandbox, because Daemon health: /health did not answer in 10 s","side":"wsl"}"#
+}
+
+test "no checks leaves the field out and a long reason is cut" {
+    let written = body(.Swap, Why { reason: "é".repeat(REASON_MAX + 50) }, BY_IC, "pc", "windows")
+    assert !ic.json.has(written, "/checks")
+    assert ic.json.text(written, "/action") == .Some("swap")
+    let reason = ic.json.text(written, "/reason").get()?
+    assert reason.char_count() == REASON_MAX && reason.ends_with("é…")
+    let whole = "x".repeat(REASON_MAX)
+    assert ic.json.text(body(.Swap, Why { reason: whole.clone() }, BY_IC, "pc", "linux"), "/reason") == .Some(whole)
+}
+
+test "each side of a machine has its word" {
+    assert side_word("windows", .Some("windows")) == "windows"
+    assert side_word("linux", .Some("archlinux")) == "wsl"
+    assert side_word("linux", .None) == "wsl"
+    assert side_word("linux", .Some("linux")) == "linux"
+    assert side_word("linux", .Some("macos")) == "mac"
+    assert side_word("macos", .None) == "linux"
+}
+
+test "a held reason gives way to an inner one and is forgotten when released" {
+    provide { Because.OfRun } {
+        let outer = hold("because the check failed", ["container"])
+        let inner = hold("the watch went back", [])
+        assert Because.held() == .Some(Why { reason: "the watch went back" })
+        inner.release()
+        assert Because.held() == .Some(Why { reason: "because the check failed", checks: ["container"] })
+        outer.release()
+        assert Because.held() is .None
+    }
+}
+
+test "a held reason is the one left and a verbs own is used without one" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.sandbox.Asked.For(ic.sandbox.Manner { by_keeper: true }), Because.OfRun } {
+        bounded.Script.on("docker inspect", bounded.said("true"))
+        bounded.Script.on("docker exec", bounded.said("1791240330000\n"))
+        assert leave("c", .Restart, "ic sandbox restart")
+        let reason = hold("the health check failed", ["daemon"])
+        assert leave("c", .Stop, "ic sandbox stop")
+        reason.release()
+        let lines = [line.clone() for line in bounded.Script.lines() if line.contains("docker exec")]
+        assert lines[0].contains(FILE) && lines[0].contains("\"reason\":\"ic sandbox restart\"")
+        assert lines[0].contains("\"by\":\"keeper\"")
+        assert lines[1].contains("\"reason\":\"the health check failed\"") && lines[1].contains("\"action\":\"stop\"")
+    }
+}

@@ -1,0 +1,341 @@
+namespace ic.engine.relay
+
+test "a relay steps down for a stop at once, and for a newer one once it serves" {
+    assert !replaced("ic-a.exe", .Some("ic-a.exe"), .Some("ic-a.exe"))
+    assert replaced("ic-a.exe", .Some(""), .Some("ic-a.exe"))
+    // Unreadable for a moment (replaced by a delete and a rename): nobody said stop.
+    assert !replaced("ic-a.exe", .None, .Some("ic-a.exe"))
+    // A newer start named another; that one has not said it holds the pipe yet, or never will.
+    assert !replaced("ic-a.exe", .Some("ic-b.exe"), .Some("ic-a.exe"))
+    assert !replaced("ic-a.exe", .Some("ic-b.exe"), .None)
+    assert replaced("ic-a.exe", .Some("ic-b.exe"), .Some("ic-b.exe"))
+}
+
+/// Says how [[Played]] goes.
+service Pretend {
+    /// The pipe is somebody else's until it was asked for this often.
+    fn busy(times: u64);
+    /// Clients are told of at this port.
+    fn clients_at(port: u16);
+}
+
+priv struct Told {
+    busy: u64 = 0
+    port: u16 = 0
+}
+
+/// A pipe the test plays.
+layer Played: ic.win.PipeServer, Pretend {
+    let told: std.sync.Shared<std.sync.Mutex<Told>> = std.sync.Shared.new_mutex<Told>(Told {})
+
+    fn busy(times: u64) { told.with_mutex { mut t => t.busy = times } }
+    fn clients_at(port: u16) { told.with_mutex { mut t => t.port = port } }
+    fn open(pipe: str, folder: str) -> u64 fails { ic.win.PipeRefused } { 7 }
+    fn claim(listener: u64) fails { ic.win.PipeRefused } {
+        let left = told.with_mutex { mut t =>
+            let left = t.busy
+            t.busy = left.saturating_sub(1)
+            left
+        }
+        if left > 0 { fail .OfAnother { account: "S-1-5-21-9" } }
+    }
+    fn listen(listener: u64, word: [u8; 16]) -> u16 fails { ic.win.PipeRefused } { told.with_mutex { t => t.port } }
+    fn drop(listener: u64) {}
+    fn rest(limit: std.time.Duration) -> bool { true }
+}
+
+priv fn named_as(name: str) needs { std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.account()
+    try { std.sys.Fs.make_dir_all(home() ?? "")? } catch { e => fail ic.Fail.io(e) }
+    write_name("current", name)?
+}
+
+test "a pipe another relay holds is tried for again, until a stop or the time is up" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Test, Played } {
+        named_as("ic-a.exe")?
+        Pretend.busy(3)
+        claim(7, "ic-a.exe")?
+        assert std.sys.Clock.now() == 750_000_000
+    }
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Test, Played } {
+        named_as("ic-a.exe")?
+        Pretend.busy(1000)
+        assert (try claim(7, "ic-a.exe")).err() == .Some(.OfAnother { account: "S-1-5-21-9" })
+        assert std.sys.Clock.now() == HANDOVER.ns.to_u64()
+        write_name("current", "ic-b.exe")?
+        let before = std.sys.Clock.now()
+        assert (try claim(7, "ic-a.exe")).is_err()
+        assert std.sys.Clock.now() == before
+    }
+}
+
+// The relay over real connections. The test plays the pipe's threads, the clients they carry, and the engine.
+
+/// The other ends of a relay's connections.
+@derive(Copy, Eq, Show)
+priv enum End { Listener, Place, News, Client, Endpoint, Engine }
+
+/// Everything a relay talks to, beside it on this thread.
+priv linear struct Scene {
+    relay: Relay
+    w: reactor.Loop<End, u8>
+    server: awslc.tls.Config
+    news: reactor.Stream = reactor.Stream.none()
+    /// Where the relay comes for its clients.
+    place: u16
+    clients: Vec<reactor.Stream> = []
+    engines: Vec<reactor.Stream> = []
+    /// What came so far to each, in the order they came.
+    to_clients: Vec<Vec<u8>> = []
+    to_engines: Vec<Vec<u8>> = []
+    news_over: bool = false
+    broken: u64 = 0
+}
+
+priv bundle Real = {
+    Pretend,
+    awslc.Native,
+    ic.win.PipeServer,
+    reactor.System,
+    std.sys.Env,
+    std.sys.Fs,
+}
+
+/// The three files of an engine's client in `/tls`, and what that engine is served with.
+priv fn pair() -> awslc.tls.Config
+    needs { awslc.Native, awslc.tls.Native, std.sys.Fs }
+    fails { awslc.Refused, awslc.tls.PairRefused, awslc.tls.Misconfigured, std.sys.IoError }
+{
+    let issued = awslc.self_signed(["127.0.0.1"], awslc.IssueOptions {})?
+    std.sys.Fs.make_dir_all("/tls")?
+    std.sys.Fs.write("/tls/ca.pem", std.bytes.of_str(issued.certificate_pem))?
+    std.sys.Fs.write("/tls/cert.pem", std.bytes.of_str(issued.certificate_pem))?
+    std.sys.Fs.write("/tls/key.pem", std.bytes.of_str(issued.key_pem))?
+    let slot = awslc.tls.CertificateSlot.new()
+    defer slot.release()
+    slot.replace(issued.certificate_pem, issued.key_pem)?
+    awslc.tls.Config.server(slot, awslc.tls.ServerOptions {})?
+}
+
+priv fn Scene.shut(move s: Scene) needs { reactor.System } {
+    let Scene { relay, w, server, .. } = move s
+    relay.shut()
+    w.shut()
+    server.release()
+}
+
+/// Tells the relay something as `shim/pipe.c` does.
+priv fn Scene.tell(mut s: Scene, kind: u8, port: u16) needs { Real } fails { ic.Fail, reactor.Failed } {
+    let _ = s.until({ s => s.news != reactor.Stream.none() })?
+    let _ = s.w.write(s.news, [kind, 0, (port >> 8).to_u8(), (port & 255).to_u8(), 0, 0, 0, 5])
+}
+
+/// Both loops a little further.
+priv fn Scene.turn(mut s: Scene) needs { Real } fails { ic.Fail, reactor.Failed } {
+    if !s.relay.is_over() { s.relay.turn(.Some(1_000_000))? }
+    let events: Vec<reactor.Event<End, u8>> = []
+    s.w.wait(mut events, .Some(1_000_000))?
+    for event in events {
+        match event {
+            .Accepted { who: .Listener, stream } => {
+                s.w.rename(stream, .News)
+                s.news = stream
+            },
+            .Accepted { who: .Place, stream } => {
+                s.w.rename(stream, .Client)
+                s.clients.push(stream)
+                s.to_clients.push([])
+            },
+            .Accepted { who: .Endpoint, stream } => {
+                s.w.serve_tls(stream, s.server)
+                s.w.rename(stream, .Engine)
+                s.engines.push(stream)
+                s.to_engines.push([])
+            },
+            .Readable { who: .News, stream } => {
+                s.w.skip(stream, s.w.input(stream).len())
+                if s.w.is_ended(stream) { s.news_over = true }
+            },
+            .Readable { who: .Client, stream } => {
+                let at = s.clients.index_of(stream) ?? 0
+                s.to_clients[at].push_bytes(s.w.input(stream))
+                s.w.skip(stream, s.w.input(stream).len())
+            },
+            .Readable { who: .Engine, stream } => {
+                let at = s.engines.index_of(stream) ?? 0
+                s.to_engines[at].push_bytes(s.w.input(stream))
+                s.w.skip(stream, s.w.input(stream).len())
+            },
+            .Closed { who: .News, .. } => s.news_over = true,
+            .Closed { cause, .. } => if cause is .Some { s.broken += 1 },
+            _ => (),
+        }
+    }
+}
+
+/// Goes on until `there` holds, for ten seconds at most. Whether it came to hold.
+priv fn Scene.until(mut s: Scene, there: |Scene| -> bool) -> bool needs { Real } fails { ic.Fail, reactor.Failed } {
+    let deadline = std.sys.Clock.now() + 10_000_000_000
+    while !there(s) {
+        if std.sys.Clock.now() > deadline { return false }
+        s.turn()?
+    }
+    true
+}
+
+/// What client `at` got from the engine: what follows the word the relay met it with.
+priv fn Scene.answer(s: Scene, at: u64) -> str {
+    let got = s.to_clients[at].clone()
+    if got.len() < 16 { return "" }
+    std.text.from_utf8_lossy(got[16..])
+}
+
+priv fn Scene.asked(s: Scene, at: u64) -> str {
+    if at < s.to_engines.len() { std.text.from_utf8_lossy(s.to_engines[at]) } else { "" }
+}
+
+/// A relay called `ic-a.exe` that listens, over an engine that answers at its port, or where nothing does.
+priv fn Scene.open(engine_runs: bool) -> Scene
+    needs { Real, std.sys.Env.TestControl }
+    fails { awslc.Refused, awslc.tls.PairRefused, awslc.tls.Misconfigured, ic.Fail, reactor.Failed, std.sys.IoError }
+{
+    named_as("ic-a.exe")?
+    write_name("serving", "ic-a.exe")?
+    let server = pair()?
+    errdefer awslc.tls.Config.release(move server)
+    let w: reactor.Loop<End, u8> = reactor.Loop.open<End, u8>(reactor.Config { linger: 20_000_000 })?
+    errdefer reactor.Loop.shut<End, u8>(move w)
+    let here = local(0)
+    let news = w.listen(here, .Listener, reactor.ListenOptions {})?
+    let place = w.listen(here, .Place, reactor.ListenOptions {})?
+    let endpoint = w.listen(here, .Endpoint, reactor.ListenOptions {})?
+    let engine = w.port_of(endpoint)
+    if !engine_runs { w.stop_listening(endpoint) }
+    Pretend.clients_at(w.port_of(news))
+    let relay = Relay.open(7, engine, "ic-a.exe", trust("/tls")?)?
+    let there = w.port_of(place)
+    Scene { relay: move relay, place: there, w: move w, server: move server }
+}
+
+test "a client is carried both ways, and the end of its input is not the end of its answer" {
+    provide { std.sys.Host, reactor.Native, awslc.Native, awslc.tls.Native, Played } {
+        provide { std.sys.Env.Test, std.sys.MemFs } {
+            let s = Scene.open(true)?
+            defer s.shut()
+            s.tell(1, s.place)?
+            assert s.until({ s => s.clients.len() == 1 })?
+            let _ = s.w.write(s.clients[0], b"POST /attach\r\n\r\n")
+            assert s.until({ s => s.asked(0) == "POST /attach\r\n\r\n" })?
+            // The word is what the threads of the pipe know the relay by.
+            assert s.to_clients[0] == s.relay.word.to_vec()
+            let _ = s.w.write(s.engines[0], b"101 ")
+            assert s.until({ s => s.answer(0) == "101 " })?
+            // `docker run -i` at the end of its input: the engine hears that, and goes on.
+            let _ = s.w.write(s.clients[0], b"last")
+            s.w.finish(s.clients[0])
+            assert s.until({ s => s.asked(0).ends_with("last") && s.w.is_ended(s.engines[0]) })?
+            let _ = s.w.write(s.engines[0], b"out")
+            assert s.until({ s => s.answer(0) == "101 out" })?
+            assert s.relay.clients == 1
+            s.w.finish(s.engines[0])
+            assert s.until({ s => s.relay.clients == 0 })?
+            assert s.broken == 0
+        }
+    }
+}
+
+test "a client that says nothing opens nothing, and one that breaks off breaks the engine's connection" {
+    provide { std.sys.Host, reactor.Native, awslc.Native, awslc.tls.Native, Played } {
+        provide { std.sys.Env.Test, std.sys.MemFs } {
+            let s = Scene.open(true)?
+            defer s.shut()
+            // Somebody looks whether the pipe is there.
+            s.tell(1, s.place)?
+            assert s.until({ s => s.clients.len() == 1 })?
+            s.w.finish(s.clients[0])
+            assert s.until({ s => s.relay.clients == 0 })?
+            assert s.engines.len() == 0
+            s.tell(1, s.place)?
+            assert s.until({ s => s.clients.len() == 2 })?
+            let _ = s.w.write(s.clients[1], b"GET /events")
+            assert s.until({ s => s.asked(0) == "GET /events" })?
+            let broken = s.broken
+            s.w.reset(s.clients[1])
+            assert s.until({ s => s.relay.clients == 0 && s.broken > broken })?
+        }
+    }
+}
+
+test "an engine that does not answer ends the client, and is written down" {
+    provide { std.sys.Host, reactor.Native, awslc.Native, awslc.tls.Native, Played } {
+        provide { std.sys.Env.Test, std.sys.MemFs } {
+            let s = Scene.open(false)?
+            defer s.shut()
+            s.tell(1, s.place)?
+            assert s.until({ s => s.clients.len() == 1 })?
+            let _ = s.w.write(s.clients[0], b"GET /_ping")
+            assert s.until({ s => s.relay.clients == 0 })?
+            assert (ic.files.text(log_path()) ?? "").contains("could not reach the engine at 127.0.0.1:${s.relay.engine}: ")
+        }
+    }
+}
+
+test "a relay that is replaced listens no more, and ends with its last connection" {
+    provide { std.sys.Host, reactor.Native, awslc.Native, awslc.tls.Native, Played } {
+        provide { std.sys.Env.Test, std.sys.MemFs } {
+            let s = Scene.open(true)?
+            defer s.shut()
+            s.tell(1, s.place)?
+            assert s.until({ s => s.clients.len() == 1 })?
+            let _ = s.w.write(s.clients[0], b"GET /events")
+            assert s.until({ s => s.asked(0) == "GET /events" })?
+            // A newer one was started and does not hold the pipe yet.
+            write_name("current", "ic-b.exe")?
+            s.tell(2, 0)?
+            s.tell(3, 0)?
+            assert s.until({ s => (ic.files.text(log_path()) ?? "").contains("waiting for a client failed") })?
+            assert s.relay.until is .None
+            write_name("serving", "ic-b.exe")?
+            s.tell(2, 0)?
+            assert s.until({ s => s.news_over })?
+            // One that came in just before it stepped down is served like any other.
+            s.tell(1, s.place)?
+            s.w.finish(s.news)
+            assert s.until({ s => s.clients.len() == 2 })?
+            let _ = s.w.write(s.clients[1], b"GET /info")
+            assert s.until({ s => s.asked(1) == "GET /info" })?
+            assert !s.relay.is_over()
+            for engine in s.engines.clone() { s.w.finish(engine) }
+            // The pipe's threads close a client once the engine's end has reached it.
+            for client in s.clients.clone() { s.w.finish(client) }
+            assert s.until({ s => s.relay.is_over() })?
+            assert !s.relay.drained
+        }
+    }
+}
+
+test "what is carried arrives whole, whatever its size" {
+    provide { std.sys.Host, reactor.Native, awslc.Native, awslc.tls.Native, Played } {
+        provide { std.sys.Env.Test, std.sys.MemFs } {
+            let s = Scene.open(true)?
+            defer s.shut()
+            s.tell(1, s.place)?
+            assert s.until({ s => s.clients.len() == 1 })?
+            let much: Vec<u8> = []
+            for i in 0..3_000_000u64 { much.push((i * 31 % 251).to_u8()) }
+            let up = s.w.write(s.clients[0], much)
+            let down: u64 = 0
+            let deadline = std.sys.Clock.now() + 60_000_000_000
+            let whole = false
+            while !whole && std.sys.Clock.now() < deadline {
+                s.turn()?
+                up += s.w.write(s.clients[0], much[up..])
+                if s.engines.len() == 1 { down += s.w.write(s.engines[0], much[down..]) }
+                whole = s.engines.len() == 1 && s.to_engines[0].len() == much.len() && s.to_clients[0].len() == much.len() + 16
+            }
+            assert whole
+            assert s.to_engines[0] == much
+            assert s.to_clients[0][16..] == much
+        }
+    }
+}

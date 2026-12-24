@@ -9,16 +9,19 @@ use serde_json::{json, Value};
 use crate::docker::{self, Target};
 use crate::engine::moves;
 use crate::logfile::intentic_home;
-use crate::sandbox::now_ms;
-use crate::util::{bail, Fail, Result};
+use crate::sandbox::{container_of, inside, is_slug, lock, now_ms, takeover};
+use crate::util::{bail, visible, Fail, Result};
 
 pub mod arrival;
 #[cfg(all(test, unix))]
 mod channel_tests;
+#[cfg(all(test, unix))]
+mod cut_off_tests;
 pub mod delta;
 pub mod from_backup;
 pub mod idle;
 mod into;
+mod meet;
 mod out;
 mod receive;
 pub mod stream;
@@ -53,8 +56,11 @@ removed by the same cleanup an engine move's copies are.
 Failure anywhere before the target's verdict undoes both halves, each on its own: the target removes what it made, the
 source starts its sandbox again. Each run is detached from the agent that started it and journals itself here with a
 heartbeat; a run that died (a reboot mid-copy) is undone by the next `ic sandbox move-*` or `ic sandbox tidy` once its
-heartbeat is stale. The one state that is never undone blindly is a source that sent everything and never heard back:
-the target may be up, so it stays stopped and says so (`ic sandbox start` brings it back). */
+process is gone. Every step that changes this computer is written down before it is taken, so that an ic that finds the
+run gone knows what it may have left. The one state that is never undone blindly is a source that sent everything and
+never heard back: the target may be up, so it stays stopped and says so (`ic sandbox start` brings it back). Only one of
+the two computers may run it in the end, so the target settles that at home first: the sandbox is up and this move's
+entry closed before the source hears that it is, and what was made is gone before the source hears that it failed. */
 
 /* THE WARM MOVE (2026-12-09, `sandbox-move-warm`). Stopped for the whole copy, a sandbox of 40 GB was offline for most of
 an hour, and the owner wants to drag one between computers without a second thought. So when both ics speak it (the
@@ -188,10 +194,21 @@ pub fn same_sandbox(planned: &Plan, arrived: &Plan) -> Option<String> {
             planned.slug, planned.image, arrived.image
         ));
     }
+    // The plan reached this computer through the sandbox that asked for the move; the stream comes from the computer
+    // itself. What was pulled from the plan's word has to be what the source runs.
+    if planned.base_image != arrived.base_image
+        || planned.base_digest != arrived.base_digest
+        || planned.image_digest != arrived.image_digest
+    {
+        return Some(format!(
+            "{}'s image was built or pulled again since the move was planned.",
+            planned.slug
+        ));
+    }
     let names = |plan: &Plan| {
         plan.volumes
             .iter()
-            .map(|v| v.name.clone())
+            .map(|v| (v.name.clone(), v.destination.clone()))
             .collect::<Vec<_>>()
     };
     if names(planned) != names(arrived) {
@@ -207,6 +224,95 @@ pub fn same_sandbox(planned: &Plan, arrived: &Plan) -> Option<String> {
         ));
     }
     None
+}
+
+/// A text of the other computer's for a message: nothing a terminal acts on, and no more than `most` of it.
+pub(super) fn quoted(text: &str, most: usize) -> String {
+    crate::sandbox::fix::model::clip(&visible(text), most)
+}
+
+/// Why a plan that came from somewhere else is not acted on: every name in it goes on a docker command line, where one
+/// that begins with a dash is an option and one with a slash is a folder of this computer. Pure.
+pub fn unusable(plan: &Plan) -> Option<String> {
+    if !is_slug(&plan.slug) {
+        return Some(format!(
+            "'{}' is not a sandbox name.",
+            quoted(&plan.slug, 80)
+        ));
+    }
+    for image in [&plan.image, &plan.base_image] {
+        if !is_reference(image) {
+            return Some(format!(
+                "the plan names an image that is none ('{}').",
+                quoted(image, 80)
+            ));
+        }
+    }
+    for digest in [&plan.base_digest, &plan.image_digest]
+        .into_iter()
+        .flatten()
+    {
+        if !is_reference(digest) || !digest.contains("@sha256:") {
+            return Some(format!(
+                "the plan names a digest that is none ('{}').",
+                quoted(digest, 80)
+            ));
+        }
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for volume in &plan.volumes {
+        if !is_volume_name(&volume.name) || seen.contains(&volume.name.as_str()) {
+            return Some(format!(
+                "the plan names a volume that is none ('{}').",
+                quoted(&volume.name, 80)
+            ));
+        }
+        if !volume.destination.starts_with('/') || volume.destination.contains(':') {
+            return Some(format!(
+                "the plan mounts {} in no place a container has.",
+                volume.name
+            ));
+        }
+        seen.push(&volume.name);
+    }
+    None
+}
+
+/// An image as docker takes one: no option, no space, nothing a shell or a flag would read.
+fn is_reference(image: &str) -> bool {
+    starts_plainly(image) && image.len() <= 512 && all(image, "._-/:@")
+}
+
+/// What docker allows a volume to be called.
+fn is_volume_name(name: &str) -> bool {
+    starts_plainly(name) && name.len() <= 255 && all(name, "_.-")
+}
+
+fn starts_plainly(text: &str) -> bool {
+    text.starts_with(|first: char| first.is_ascii_alphanumeric())
+}
+
+/// Whether `text` is letters, digits and `more` alone.
+fn all(text: &str, more: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_ascii_alphanumeric() || more.contains(c))
+}
+
+/// The container is made from the inspect, which may mount no volume beside those that were asked for.
+pub(super) fn refuse_unplanned(plan: &Plan, inspect: &Value) -> Result<()> {
+    for (name, destination) in moves::named_volumes(inspect) {
+        let planned = plan
+            .volumes
+            .iter()
+            .any(|volume| volume.name == name && volume.destination == destination);
+        if !planned {
+            bail!(
+                "{}'s volumes changed since the move was planned.",
+                plan.slug
+            );
+        }
+    }
+    Ok(())
 }
 
 /* THE NIX STORE ACROSS PROCESSORS. The sandbox's Nix store (nix_store.rs) is a volume like the others, and a move carries
@@ -273,7 +379,11 @@ pub fn here_target() -> Target {
             return Target::Intentic(env);
         }
     }
-    Target::DockerDesktop
+    if cfg!(windows) {
+        return Target::DockerDesktop;
+    }
+    // The docker every other command of this run reaches: a Mac's shell may name colima's or OrbStack's by a variable.
+    Target::Inherited
 }
 
 /* ——— The journal of moves in flight on this machine. ——— */
@@ -287,21 +397,35 @@ pub struct Attempt {
     pub role: String,
     pub started: u64,
     pub heartbeat: u64,
-    /// Source: the sandbox ran when the move began, and this move stopped it.
+    /// Source: the sandbox ran when the move began.
     #[serde(default)]
     pub was_running: bool,
+    /// Source: this move stopped it, or was about to.
     #[serde(default)]
     pub stopped: bool,
-    /// Source: everything was sent and the verdict never came; never undone blindly.
+    /// Source: everything was sent, and what became of it has not been heard. Never undone blindly.
     #[serde(default)]
     pub awaiting_verdict: bool,
-    /// Target: what this move made, removed by its undo (a kept copy it took as its base among them).
+    /// Target: what this move made, or was about to, which its undo removes; a kept copy it took as its base is among
+    /// them.
     #[serde(default)]
     pub volumes: Vec<String>,
     #[serde(default)]
     pub containers: Vec<String>,
     #[serde(default)]
     pub files: Vec<String>,
+    /// The process doing it. An older ic writes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// Source: the computer that said that the sandbox is up there. All that is left is to set the copy here aside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Source: what its volumes held, in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<u64>,
+    /// Target: everything came, and the sandbox was being made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub arrived: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -323,46 +447,59 @@ pub fn load() -> Journal {
         .unwrap_or_default()
 }
 
-fn save(journal: &Journal) -> Result<()> {
-    let path = journal_path();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let staged = path.with_extension("json.new");
-    std::fs::write(&staged, serde_json::to_string_pretty(journal)?)?;
-    std::fs::rename(&staged, &path)?;
-    Ok(())
+/// The entry of this move, when there is one.
+pub(super) fn attempt_of(move_id: &str) -> Option<Attempt> {
+    load()
+        .attempts
+        .into_iter()
+        .find(|attempt| attempt.move_id == move_id)
 }
 
-/// Change this move's entry (made when missing) under the in-process lock.
+fn change_journal(change: impl FnOnce(&mut Journal)) -> Result<()> {
+    let _guard = JOURNAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    moves::change_file(&journal_path(), |kept| {
+        let mut journal: Journal = serde_json::from_str(kept).unwrap_or_default();
+        change(&mut journal);
+        Ok(serde_json::to_string_pretty(&journal)?)
+    })
+}
+
+/// Begins this move's entry, in place of any there is.
+pub(super) fn begin(move_id: &str, slug: &str, role: &str) -> Result<()> {
+    let now = now_ms();
+    change_journal(|journal| {
+        journal.attempts.retain(|known| known.move_id != move_id);
+        journal.attempts.push(Attempt {
+            move_id: move_id.to_string(),
+            slug: slug.to_string(),
+            role: role.to_string(),
+            started: now,
+            heartbeat: now,
+            pid: Some(std::process::id()),
+            ..Attempt::default()
+        });
+    })
+}
+
+/// Changes this move's entry, which counts as a sign of life. One that is closed stays closed: a late beat makes none.
 pub fn update(move_id: &str, change: impl FnOnce(&mut Attempt)) -> Result<()> {
-    let _guard = JOURNAL
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut journal = load();
-    let at = match journal.attempts.iter().position(|a| a.move_id == move_id) {
-        Some(at) => at,
-        None => {
-            journal.attempts.push(Attempt {
-                move_id: move_id.to_string(),
-                started: now_ms(),
-                heartbeat: now_ms(),
-                ..Attempt::default()
-            });
-            journal.attempts.len() - 1
+    change_journal(|journal| {
+        if let Some(attempt) = journal
+            .attempts
+            .iter_mut()
+            .find(|known| known.move_id == move_id)
+        {
+            attempt.heartbeat = now_ms();
+            change(attempt);
         }
-    };
-    change(&mut journal.attempts[at]);
-    save(&journal)
+    })
 }
 
-pub fn finish(move_id: &str) {
-    let _guard = JOURNAL
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut journal = load();
-    journal.attempts.retain(|a| a.move_id != move_id);
-    let _ = save(&journal);
+/// The move is over: nothing is left of it to undo.
+pub fn finish(move_id: &str) -> Result<()> {
+    change_journal(|journal| journal.attempts.retain(|known| known.move_id != move_id))
 }
 
 /// Beat this move's heartbeat every half minute until the returned guard is dropped.
@@ -374,96 +511,273 @@ pub fn beat(move_id: &str) -> Beating {
     let id = move_id.to_string();
     Beating {
         _pulse: crate::util::Pulse::start(BEAT, move || {
-            let _ = update(&id, |attempt| attempt.heartbeat = now_ms());
+            let _ = update(&id, |_| {});
             true
         }),
     }
 }
 
-/// What to do about an attempt whose run is gone. Pure.
-#[derive(Debug, PartialEq, Eq)]
+/// What to do about an attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leftover {
-    /// Still beating: somebody's run is alive.
+    /// Its run lives.
     Alive,
-    /// A source that stopped its sandbox and never finished sending: start it again.
+    /// A source that stopped its sandbox and had not sent everything: it is started again.
     Restart,
-    /// A source that sent everything and never heard back: leave it stopped, and say so.
+    /// A source that sent everything and never heard back: it stays stopped, and that is said.
     Ambiguous,
-    /// A target's partial copy: remove what it made.
+    /// A source that heard that the sandbox is up there: the copy here is set aside, as it was about to be.
+    Park,
+    /// A target's part of a sandbox: what it made is removed.
     Remove,
-    /// Nothing was changed by it.
+    /// It changed nothing.
     Forget,
 }
 
-pub fn leftover(attempt: &Attempt, now: u64) -> Leftover {
-    if now.saturating_sub(attempt.heartbeat) < STALE_MS {
+/// `alive` says whether its process lives: None for an entry of an older ic, which names none and is judged by its
+/// heartbeat alone. A process that is gone proves that the run ended. One that lives needs a fresh heartbeat too, since
+/// process ids are given out again. Pure.
+pub fn leftover(attempt: &Attempt, now: u64, alive: Option<bool>) -> Leftover {
+    let beats = now.saturating_sub(attempt.heartbeat) < STALE_MS;
+    if alive != Some(false) && beats {
         return Leftover::Alive;
     }
+    let made =
+        !attempt.volumes.is_empty() || !attempt.containers.is_empty() || !attempt.files.is_empty();
     match attempt.role.as_str() {
+        "source" if attempt.to.is_some() => Leftover::Park,
         "source" if attempt.awaiting_verdict => Leftover::Ambiguous,
         "source" if attempt.stopped && attempt.was_running => Leftover::Restart,
-        "target"
-            if !attempt.volumes.is_empty()
-                || !attempt.containers.is_empty()
-                || !attempt.files.is_empty() =>
-        {
-            Leftover::Remove
-        }
+        "target" if made => Leftover::Remove,
         _ => Leftover::Forget,
     }
 }
 
-/// Undo what a target attempt made on this machine. Best effort, each step on its own.
-pub fn remove_made(attempt: &Attempt, on: &Target) {
-    for container in attempt.containers.iter().rev() {
-        let _ = docker::capture_on(on, &["rm", "-f", container], docker::READ_LIMIT);
-    }
-    for volume in &attempt.volumes {
-        let _ = docker::capture_on(on, &["volume", "rm", "-f", volume], docker::READ_LIMIT);
-    }
-    for file in &attempt.files {
-        let path = PathBuf::from(file);
-        if path.is_dir() {
-            let _ = std::fs::remove_dir_all(&path);
-        } else {
-            let _ = std::fs::remove_file(&path);
-        }
-    }
-}
-
-/// Settle the moves on this machine whose runs died: what `ic sandbox tidy` and every `move-*` start run.
+/// Settles the moves of this computer whose runs died: what `ic sandbox tidy` and every `move-*` start run. What cannot
+/// be settled yet, with a docker that does not answer, stays for the next time.
 pub fn recover() {
     let now = now_ms();
     arrival::prune(now);
     for attempt in load().attempts {
-        match leftover(&attempt, now) {
-            Leftover::Alive => continue,
-            Leftover::Restart => {
-                crate::ui::note(&format!(
-                    "a move of {} to another computer stopped halfway; starting it here again.",
-                    attempt.slug
-                ));
-                if let Err(Fail(reason)) = crate::sandbox::power::run(
-                    crate::sandbox::power::Power::Start,
-                    Some(attempt.slug.clone()),
-                ) {
-                    crate::ui::warn(&format!("could not start {} again: {reason}", attempt.slug));
-                    continue;
-                }
-            }
-            Leftover::Ambiguous => {
-                crate::ui::warn(&format!(
-                    "a move of {slug} sent everything to the other computer and never heard whether it came up there. \
-                     {slug} stays stopped here so two copies never run: look on the other computer, and if it is not there, \
-                     `ic sandbox start {slug}` brings it back here.",
-                    slug = attempt.slug
-                ));
-            }
-            Leftover::Remove => remove_made(&attempt, &here_target()),
-            Leftover::Forget => {}
+        let alive = attempt.pid.map(moves::process_alive);
+        let left = leftover(&attempt, now, alive);
+        if left == Leftover::Alive || (alive == Some(true) && beats_again(&attempt)) {
+            continue;
         }
-        finish(&attempt.move_id);
+        if !is_slug(&attempt.slug) {
+            let _ = finish(&attempt.move_id);
+            continue;
+        }
+        // Another ic may be settling the same move, or be at work on the sandbox: this one is not needed then.
+        let Ok(Some(_held)) = lock::hold(&attempt.slug, lock::Wait::Skip) else {
+            continue;
+        };
+        if attempt_of(&attempt.move_id).as_ref() != Some(&attempt) {
+            continue;
+        }
+        if let Err(Fail(why)) = settle(&attempt, left) {
+            crate::ui::warn(&why);
+        }
     }
+}
+
+/// Whether an attempt that has said nothing for long, though a process with its id lives, says within a beat that it is
+/// alive. A computer that has just woken runs its moves on; the system may also have given the id to another program.
+fn beats_again(attempt: &Attempt) -> bool {
+    let until = std::time::Instant::now() + BEAT + Duration::from_secs(5);
+    // allow(product-polling): the attempt's beat is a file another process writes; looked at for one beat.
+    while std::time::Instant::now() < until {
+        match attempt_of(&attempt.move_id) {
+            Some(seen) if seen.heartbeat == attempt.heartbeat => {}
+            _ => return true,
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    false
+}
+
+fn settle(attempt: &Attempt, left: Leftover) -> Result<()> {
+    let slug = attempt.slug.as_str();
+    if left != Leftover::Alive {
+        free_helpers(slug);
+    }
+    match left {
+        Leftover::Alive => return Ok(()),
+        Leftover::Restart => {
+            crate::ui::note(&format!(
+                "a move of {slug} to another computer stopped halfway; starting it here again."
+            ));
+            crate::sandbox::power::run(crate::sandbox::power::Power::Start, Some(slug.to_string()))
+                .map_err(|Fail(reason)| Fail(format!("could not start {slug} again: {reason}")))?;
+        }
+        Leftover::Ambiguous => {
+            take_back(slug);
+            crate::ui::warn(&format!(
+                "a move of {slug} sent everything to the other computer and never heard whether it came up there. \
+                 {slug} stays stopped here so two copies never run: look on the other computer, and if it is not there, \
+                 `ic sandbox start {slug}` brings it back here."
+            ));
+        }
+        Leftover::Park => {
+            let host = attempt.to.as_deref().unwrap_or_default();
+            crate::ui::note(&format!(
+                "{slug} moved to {host}; setting the copy here aside."
+            ));
+            out::park(slug, host, &attempt.move_id, attempt.held.unwrap_or(0))?;
+        }
+        Leftover::Remove if attempt.arrived && came_up(slug) => crate::ui::note(&format!(
+            "a move of {slug} to this computer was cut off after it came up; it runs here."
+        )),
+        // Somebody set the sandbox up here after this move ended. It took what the move had made for its own.
+        Leftover::Remove if made_since(attempt) => {}
+        Leftover::Remove => removed(attempt)?,
+        Leftover::Forget => {}
+    }
+    finish(&attempt.move_id)
+}
+
+/// Leaves word in the stopped copy here that its next start takes the sandbox over (takeover.rs). Once everything was
+/// sent, the other computer may have had it up for a moment, and been named the one that runs it: without the word, the
+/// copy started here again would go on standby, and the sandbox would answer nowhere. One that was on standby before the
+/// move stays so.
+pub(super) fn take_back(slug: &str) {
+    let container = container_of(slug);
+    if inside::read(&container, takeover::STANDBY_PATH) == inside::Read::Missing
+        && takeover::mark(&container, None, takeover::By::Move).is_err()
+    {
+        crate::ui::warn(&format!(
+            "if {slug} says that it runs on another computer, `ic sandbox claim {slug}` makes it run here."
+        ));
+    }
+}
+
+/// Whether the sandbox a move made here is the one the owner uses: its daemon handed in the takeover the move left it,
+/// which only an accepted announce deletes, and was not told that another copy is the active one.
+fn came_up(slug: &str) -> bool {
+    let container = container_of(slug);
+    inside::running(&container)
+        && inside::read(&container, takeover::MARKER_PATH) == inside::Read::Missing
+        && inside::read(&container, takeover::STANDBY_PATH) == inside::Read::Missing
+}
+
+/// Removes what this run made for a sandbox that did not come to be, and closes its entry. Answers what could not be
+/// removed, which the entry keeps for the next time.
+pub(super) fn taken_away(move_id: &str) -> Option<String> {
+    let attempt = attempt_of(move_id)?;
+    if let Err(Fail(left)) = removed(&attempt) {
+        return Some(left);
+    }
+    let _ = finish(move_id);
+    None
+}
+
+/// Removes what a target's attempt made here, and fails with what is left, which its entry then names alone.
+fn removed(attempt: &Attempt) -> Result<()> {
+    let on = here_target();
+    let mut why = String::new();
+    let mut stays = |args: &[&str]| match moves::removed_on(&on, args) {
+        Some(said) => {
+            why = said;
+            true
+        }
+        None => false,
+    };
+    // The last made first, since a container holds the volumes.
+    let containers: Vec<String> = attempt
+        .containers
+        .iter()
+        .rev()
+        .filter(|name| stays(&["rm", "-f", name]))
+        .cloned()
+        .collect();
+    let volumes: Vec<String> = attempt
+        .volumes
+        .iter()
+        .filter(|name| stays(&["volume", "rm", "-f", name]))
+        .cloned()
+        .collect();
+    let files: Vec<String> = attempt
+        .files
+        .iter()
+        .filter(|file| !file_gone(std::path::Path::new(file)))
+        .cloned()
+        .collect();
+    let names = [containers.as_slice(), volumes.as_slice(), files.as_slice()]
+        .concat()
+        .join(", ");
+    if names.is_empty() {
+        return Ok(());
+    }
+    update(&attempt.move_id, |kept| {
+        kept.containers = containers;
+        kept.volumes = volumes;
+        kept.files = files;
+    })?;
+    let reason = if why.is_empty() {
+        String::new()
+    } else {
+        format!(" ({why})")
+    };
+    bail!(
+        "what a move of {} made on this computer is not all gone{reason}: {names}. `ic sandbox tidy` tries again.",
+        attempt.slug
+    )
+}
+
+/// Removes a file, or a folder with all it holds. Whether nothing is there any more.
+fn file_gone(path: &std::path::Path) -> bool {
+    let removed = match std::fs::symlink_metadata(path) {
+        Ok(found) if found.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(err) => Err(err),
+    };
+    match removed {
+        Ok(()) => true,
+        Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+/// How far the engine's clock may be from this computer's.
+const CLOCKS_APART_MS: u64 = 2 * 60 * 1000;
+
+/// Whether a container of the sandbox's name was made after the attempt last said that it was alive. Asked of a run that
+/// died alone: one that lives made its container itself, whatever the engine's clock says.
+fn made_since(attempt: &Attempt) -> bool {
+    attempt.containers.iter().any(|name| {
+        docker::inspect(name, "{{.Created}}")
+            .and_then(|said| crate::sandbox::fix::clock::rfc3339_ms(&said))
+            .is_some_and(|at| at > attempt.heartbeat + CLOCKS_APART_MS)
+    })
+}
+
+/* ——— The containers that read and write a sandbox's volumes for a move. Each has a name, by which one that outlives
+its docker is removed: a killed `docker run` leaves its container to the engine. ——— */
+
+/// The name of a helper of this sandbox's move, with whatever a run that was cut off left by that name gone.
+pub(super) fn free_helper(on: &Target, slug: &str, end: &str) -> String {
+    let name = moves::helper_name(slug, end);
+    helper_gone(on, &name);
+    name
+}
+
+pub(super) fn helper_gone(on: &Target, name: &str) {
+    let _ = moves::removed_on(on, &["rm", "-f", name]);
+}
+
+/// Removes the helpers that a run of this sandbox's move left when it died, one of which may still hold a volume.
+fn free_helpers(slug: &str) {
+    let on = here_target();
+    let names: Vec<String> = ["look", "read", "remove", "write", "space"]
+        .iter()
+        .map(|end| moves::helper_name(slug, end))
+        .collect();
+    let mut args = vec!["rm", "-f"];
+    args.extend(names.iter().map(String::as_str));
+    let _ = moves::removed_on(&on, &args);
+    let _ = moves::removed_on(
+        &on,
+        &["volume", "rm", "-f", &moves::helper_name(slug, "space")],
+    );
 }
 
 /* ——— What this computer keeps of sandboxes that moved away (`ic sandbox moved --json`). ——— */
@@ -611,7 +925,7 @@ pub fn hand_peer(slug: &str, move_id: &str, peer: &str) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn plan() -> Plan {
+    pub(super) fn plan() -> Plan {
         Plan {
             v: VERSION,
             slug: "sandbox-1".into(),
@@ -687,6 +1001,53 @@ mod tests {
         let mut other = plan();
         other.volumes[0].bytes = 99;
         assert_eq!(same_sandbox(&plan(), &other), None);
+        // What was pulled on the plan's word is what the source runs, and it is mounted where the plan says.
+        let mut other = plan();
+        other.base_digest = Some("img@sha256:ab".into());
+        assert!(same_sandbox(&plan(), &other)
+            .unwrap()
+            .contains("built or pulled again"));
+        let mut other = plan();
+        other.volumes[0].destination = "/history".into();
+        assert!(same_sandbox(&plan(), &other).unwrap().contains("volumes"));
+    }
+
+    #[test]
+    fn a_plan_whose_names_are_none_is_not_acted_on() {
+        assert_eq!(unusable(&plan()), None);
+        let mut whole = plan();
+        whole.image = "ghcr.io/intentic/sandbox:1.2@sha256:ab".into();
+        whole.base_digest = Some("ghcr.io/intentic/sandbox@sha256:ab".into());
+        assert_eq!(unusable(&whole), None);
+        let bad: [fn(&mut Plan); 11] = [
+            |plan| plan.slug = "../x".into(),
+            |plan| plan.image = "-v".into(),
+            |plan| plan.image = "a b".into(),
+            |plan| plan.base_image = String::new(),
+            |plan| plan.base_digest = Some("img:latest".into()),
+            |plan| plan.image_digest = Some("--platform@sha256:ab".into()),
+            |plan| plan.volumes[0].name = "/etc".into(),
+            |plan| plan.volumes[0].name = "-rm".into(),
+            |plan| plan.volumes.push(plan.volumes[0].clone()),
+            |plan| plan.volumes[0].destination = "work".into(),
+            |plan| plan.volumes[0].destination = "/work:ro".into(),
+        ];
+        for (at, change) in bad.iter().enumerate() {
+            let mut changed = plan();
+            change(&mut changed);
+            assert!(unusable(&changed).is_some(), "{at}");
+        }
+        let mut sly = plan();
+        sly.image = "\u{1b}[2Jimg".into();
+        assert!(!unusable(&sly).unwrap().contains('\u{1b}'));
+    }
+
+    #[test]
+    fn a_container_mounts_no_volume_the_plan_never_named() {
+        let mounting = |name: &str, at: &str| json!({ "Mounts": [{ "Type": "volume", "Name": name, "Destination": at }] });
+        assert!(refuse_unplanned(&plan(), &mounting("intentic-work-sandbox-1", "/work")).is_ok());
+        assert!(refuse_unplanned(&plan(), &mounting("intentic-work-other", "/work")).is_err());
+        assert!(refuse_unplanned(&plan(), &mounting("intentic-work-sandbox-1", "/mnt")).is_err());
     }
 
     #[test]
@@ -787,7 +1148,7 @@ mod tests {
             was_running: true,
             ..Attempt::default()
         };
-        assert_eq!(leftover(&fresh, now), Leftover::Alive);
+        assert_eq!(leftover(&fresh, now, None), Leftover::Alive);
         let source = |stopped, was_running, awaiting_verdict| Attempt {
             role: "source".into(),
             stopped,
@@ -795,23 +1156,45 @@ mod tests {
             awaiting_verdict,
             ..stale.clone()
         };
-        assert_eq!(leftover(&source(true, true, false), now), Leftover::Restart);
-        assert_eq!(leftover(&source(true, false, false), now), Leftover::Forget);
-        assert_eq!(leftover(&source(false, true, false), now), Leftover::Forget);
         assert_eq!(
-            leftover(&source(true, true, true), now),
+            leftover(&source(true, true, false), now, None),
+            Leftover::Restart
+        );
+        assert_eq!(
+            leftover(&source(true, false, false), now, None),
+            Leftover::Forget
+        );
+        assert_eq!(
+            leftover(&source(false, true, false), now, None),
+            Leftover::Forget
+        );
+        assert_eq!(
+            leftover(&source(true, true, true), now, None),
             Leftover::Ambiguous
         );
+        // Its process is gone, however fresh its last word. Or a process with its id lives, and it said nothing for long.
+        assert_eq!(leftover(&fresh, now, Some(false)), Leftover::Restart);
+        assert_eq!(leftover(&fresh, now, Some(true)), Leftover::Alive);
+        assert_eq!(
+            leftover(&source(true, true, false), now, Some(true)),
+            Leftover::Restart
+        );
+        // The verdict was heard: only the copy here is left to set aside.
+        let heard = Attempt {
+            to: Some("z440".into()),
+            ..source(true, true, true)
+        };
+        assert_eq!(leftover(&heard, now, None), Leftover::Park);
         let target = Attempt {
             role: "target".into(),
             volumes: vec!["v".into()],
             ..stale.clone()
         };
-        assert_eq!(leftover(&target, now), Leftover::Remove);
+        assert_eq!(leftover(&target, now, None), Leftover::Remove);
         let empty_target = Attempt {
             role: "target".into(),
             ..stale
         };
-        assert_eq!(leftover(&empty_target, now), Leftover::Forget);
+        assert_eq!(leftover(&empty_target, now, None), Leftover::Forget);
     }
 }

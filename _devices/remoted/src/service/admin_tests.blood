@@ -1,0 +1,80 @@
+namespace remoted.service.admin
+
+priv fn parsed(args: Vec<str>) -> Option<RunArgs> { (try parse_args(args)).ok() }
+
+priv fn wrong(args: Vec<str>) -> Option<WrongCall> { (try parse_args(args)).err() }
+
+test "the arguments need a status file and a program" {
+    assert parsed(["--status", "s.json", "--cwd", "C:\\w", "--", "pwsh", "-c", "--status"]) ==
+        .Some(RunArgs { status: "s.json", command: Command { program: "pwsh", args: ["-c", "--status"], cwd: .Some("C:\\w") } })
+    assert parsed(["--grant", "{}", "--status", "s", "--", "x"]) ==
+        .Some(RunArgs { status: "s", command: Command { program: "x", args: [], grant: .Some("{}") } })
+    assert parsed(["--status", "s", "cmd", "/c"]) == .Some(RunArgs { status: "s", command: Command { program: "cmd", args: ["/c"] } })
+    // What follows the program is its own, whatever it looks like.
+    assert parsed(["--status", "s", "x", "--", "--bogus"]) ==
+        .Some(RunArgs { status: "s", command: Command { program: "x", args: ["--", "--bogus"] } })
+    assert wrong(["--", "x"]) == .Some(WrongCall { status: .None, why: "admin-run takes --status <file>" })
+    assert wrong([]) == .Some(WrongCall { status: .None, why: "admin-run takes --status <file>" })
+    let empties: Vec<Vec<str>> = [["--status", "s", "--"], ["--status", "s"], ["--status", "s", "--", ""]]
+    for empty in move empties {
+        assert wrong(empty) == .Some(WrongCall { status: .Some("s"), why: "admin-run takes a program after --" })
+    }
+    assert wrong(["--status", "s", "--grant"]) == .Some(WrongCall { status: .Some("s"), why: "--grant takes a value" })
+    assert wrong(["--status", "s", "--bogus", "--", "x"]) == .Some(WrongCall { status: .Some("s"), why: "unknown argument \"--bogus\"" })
+    assert wrong(["--status"]) == .Some(WrongCall { status: .None, why: "--status takes a value" })
+}
+
+test "the status is one JSON line" {
+    assert status_ran(3) == r#"{"exitCode":3,"ran":true}"# && status_ran(0xc000_0005) == r#"{"exitCode":3221225477,"ran":true}"#
+    assert status_not_ran(Reason.NotInstalled.word(), "Set it\nup.") == r#"{"error":"Set it\nup.","ran":false,"reason":"not-installed"}"#
+}
+
+test "a reason's words are what the machine agent knows them by" {
+    assert Reason.NobodySignedIn.word() == "nobody-signed-in" && Reason.NotAdministrator.word() == "not-administrator"
+    assert Reason.Untrusted.word() == "untrusted" && Reason.StartFailed.word() == "start-failed" && Reason.Lost.word() == "lost"
+}
+
+test "a build for another system answers that it is not Windows" {
+    provide { std.sys.Host } {
+        let root: str = std.sys.Env.var(if std.os.target() is .Windows { "TEMP" } else { "TMPDIR" }) ?? "/tmp"
+        let status: str = "$root/remoted-admin-${std.sys.Process.pid()}.json"
+        assert not_windows(["--status", status.clone(), "--", "x"]) == NOT_RAN
+        assert std.sys.Fs.read(status)? == std.bytes.of_str("{\"error\":\"Running a command as administrator is for Windows computers only.\",\"ran\":false,\"reason\":\"not-windows\"}\n")
+        // A mistaken call answers in the file too, when it named one.
+        std.sys.Fs.remove(status)?
+        assert not_windows(["--status", status.clone()]) == NOT_RAN
+        assert std.sys.Fs.read(status)?.len() > 0
+        std.sys.Fs.remove(status)?
+        assert not_windows([]) == NOT_RAN
+    }
+}
+
+priv fn heard(text: str) -> Option<ToAdmin> { (try jsonx.decode<ToAdmin>(std.bytes.of_str(text))).ok() }
+
+test "the wire is tagged camelCase JSON" {
+    assert jsonx.encode(ToAdmin.Hello { protocol: PROTOCOL, secret: "s" }) == r#"{"t":"hello","protocol":1,"secret":"s"}"#
+    assert heard(r#"{"t":"run","program":"pwsh","args":["-c","1"],"cwd":null,"grant":"g"}"#) ==
+        .Some(.Run(Command { program: "pwsh", args: ["-c", "1"], grant: .Some("g") }))
+    // A run without a grant parses (and the helper refuses it, saying why).
+    assert heard(r#"{"t":"run","program":"p","args":[]}"#) == .Some(.Run(Command { program: "p", args: [] }))
+    assert jsonx.encode(ToAdmin.Run(Command { program: "p", args: ["a"], cwd: .Some("c") })) ==
+        r#"{"t":"run","program":"p","args":["a"],"cwd":"c","grant":null}"#
+    for (message, text) in [
+        (FromAdmin.Welcome { protocol: 1, version: "1.2.3" }, r#"{"t":"welcome","protocol":1,"version":"1.2.3"}"#),
+        (.Refused { why: "w" }, r#"{"t":"refused","why":"w"}"#),
+        (.Out { stream: .Stderr, data: "aGk=" }, r#"{"t":"out","stream":"stderr","data":"aGk="}"#),
+        (.Failed { reason: "not-administrator", why: "w" }, r#"{"t":"failed","reason":"not-administrator","why":"w"}"#),
+        (.Exited { code: 0xc000_0005 }, r#"{"t":"exited","code":3221225477}"#),
+        (.Started { pid: 7 }, r#"{"t":"started","pid":7}"#),
+    ] {
+        assert jsonx.encode(message) == text && jsonx.decode<FromAdmin>(std.bytes.of_str(text))? == message
+    }
+}
+
+test "excerpts and secrets" {
+    assert excerpt("abc", 5) == "abc" && excerpt("abc", 3) == "abc" && excerpt("abcdef", 3) == "abc…"
+    assert excerpt("ąęść", 2) == "ąę…" && excerpt("", 0) == "" && excerpt("ą", 0) == "…"
+    provide { awslc.Native } {
+        assert same_secret("abc", "abc") && !same_secret("abc", "abd") && !same_secret("abc", "ab") && !same_secret("", "")
+    }
+}

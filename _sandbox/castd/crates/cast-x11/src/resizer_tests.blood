@@ -1,0 +1,58 @@
+namespace cast.x11
+
+/// A mapped window of the root at `at`.
+priv fn window(mut c: Connection, at: cast.x11.wire.Place, override_redirect: bool) -> u32
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let id: u32 = c.new_id()
+    let _ = c.send(cast.x11.wire.create_window(id, c.root.root, at, false,
+        [cast.x11.wire.Set { bit: cast.x11.wire.OVERRIDE_REDIRECT, value: if override_redirect { 1 } else { 0 } }]))?
+    c.must(cast.x11.wire.map_window(id))?
+    id
+}
+
+priv fn at(x: i16, y: i16, width: u16, height: u16) -> cast.x11.wire.Place { cast.x11.wire.Place { x, y, width, height } }
+
+test "windows that covered the screen cover the new one, and no other moves" {
+    provide { std.sys.Host, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(410, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let c: Connection = connect(s.display)?
+        defer c.close()
+        // Chromium's kiosk window is a pixel short of the screen.
+        let kiosk: u32 = window(mut c, at(0, 0, 319, 239), false)?
+        let menu: u32 = window(mut c, at(0, 0, 320, 240), true)?
+        let small: u32 = window(mut c, at(0, 0, 200, 240), false)?
+        let away: u32 = window(mut c, at(5, 0, 320, 240), false)?
+        let r: Resizer = Resizer.open(s.display, .Some(cast.geometry.Size { w: 300, h: 1000 }))?
+        defer r.close()
+        assert r.limits().max == cast.geometry.Size { w: 300, h: 240 }
+        // Rounded down to even sides.
+        r.resize(cast.geometry.Size { w: 161, h: 121 })?
+        assert c.geometry(c.root.root)? == cast.x11.wire.Geometry { x: 0, y: 0, width: 160, height: 120 }
+        assert c.geometry(kiosk)? == cast.x11.wire.Geometry { x: 0, y: 0, width: 160, height: 120 }
+        assert c.geometry(menu)?.width == 320
+        assert c.geometry(small)?.width == 200
+        assert c.geometry(away)?.width == 320
+        // Never past the limits, however large the box.
+        r.resize(cast.geometry.Size { w: 60_000, h: 4_000_000_000 })?
+        assert c.geometry(kiosk)? == cast.x11.wire.Geometry { x: 0, y: 0, width: 300, height: 240 }
+    }
+}
+
+test "a resize that fails leaves the screen and the size's name as they were" {
+    provide { std.sys.Host, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(420, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let r: Resizer = Resizer.open(s.display, .None)?
+        defer r.close()
+        let crtc: u32 = r.crtc
+        // The mode is made, and then cannot be shown.
+        r.crtc = 0x1234
+        assert (try r.resize(cast.geometry.Size { w: 200, h: 100 })).is_err()
+        assert size_now(mut r)? == cast.geometry.Size { w: 320, h: 240 }
+        r.crtc = crtc
+        // The mode's name is free again.
+        r.resize(cast.geometry.Size { w: 200, h: 100 })?
+        assert size_now(mut r)? == cast.geometry.Size { w: 200, h: 100 }
+    }
+}

@@ -1,0 +1,124 @@
+namespace netd.standing
+
+priv const SECOND: u64 = netd.span.SECOND
+
+/// Draws the longest wait there is, to within a nanosecond or two.
+priv layer Longest: std.sys.Random {
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } { Vec.filled(n, 0xffu8) }
+}
+
+priv fn is_about(wait: u64, wanted: u64) -> bool { wait <= wanted && wait + 500 > wanted }
+
+priv fn dropped(proven: bool) -> Outcome { .Dropped { why: "idle", proven } }
+
+test "three refusals in a row slow the netd and name the holder" {
+    provide { Longest } {
+        let pace: Pace = Pace.new()
+        let refused: Outcome = .Elsewhere { host: "omen (windows)" }
+        for _ in 1..ELSEWHERE_LIMIT {
+            let next: Next = pace.next(refused, 0)
+            assert is_about(next.wait, STAND_BACK.1) && next.refused == .None
+        }
+        for _ in 0..3 {
+            let next: Next = pace.next(refused, 0)
+            assert is_about(next.wait, ELSEWHERE_PACE.1)
+            assert next.refused == .Some(.Elsewhere { host: "omen (windows)" })
+        }
+        // Held again: the count starts over, and the next refusal stands back the short way.
+        let _ = pace.next(dropped(true), SECOND)
+        assert pace.next(refused, 0).refused == .None
+    }
+}
+
+// A standby copy (2026-11-11): Node withdrew the tunnel and named the host that runs the sandbox. Node hears why on every hello
+// until it sends a tunnel again, which clears it. The vitals read off, as for any unconfigured tunnel.
+test "a stand-down is told to node until a tunnel is configured again" {
+    provide { Longest } {
+        let standing: Standing = Standing.new()
+        standing.configure(false)
+        let outcome: Outcome = .Superseded { host: "z440 (linux)" }
+        let reason: str = outcome.reason()
+        assert reason.contains("standby")
+        standing.stand_by("z440 (linux)", reason)
+        assert standing.report() == .Tunnel { connected: false, reason: .Some(reason.clone()), refused: .Some(.Superseded { host: "z440 (linux)" }) }
+        assert standing.vitals(0).state is .Off
+        standing.configure(true)
+        assert standing.report() == .Tunnel { connected: false, reason: .None, refused: .None }
+        // A carrier that somehow ends this way never redials at its usual pace.
+        let pace: Pace = Pace.new()
+        assert pace.next(outcome, 0).wait == DELETED_PACE
+    }
+}
+
+test "a displacement stands back a drawn while and a deletion an hour" {
+    provide { std.sys.Host } {
+        let pace: Pace = Pace.new()
+        for _ in 0..50 {
+            let next: Next = pace.next(.Displaced, 0)
+            assert next.wait >= STAND_BACK.0 && next.wait <= STAND_BACK.1
+            assert next.refused == .None
+        }
+        assert pace.next(.Deleted, 0) == Next { wait: DELETED_PACE, refused: .Some(.Deleted) }
+    }
+}
+
+// The 2026-10-05 shape: a carrier cut at 45 s by an idle timeout never reached the minute that counted it working.
+test "a carrier that answered a ping redials from the floor and a demoted one climbs" {
+    provide { Longest } {
+        let pace: Pace = Pace.new()
+        for _ in 0..6 { let _ = pace.next(dropped(false), 45 * SECOND) }
+        assert is_about(pace.next(dropped(true), 45 * SECOND).wait, 2 * SECOND)
+        // A demotion climbs to the cap even when the carrier lived long enough to count as stable.
+        let demoted: Pace = Pace.new()
+        for seconds in [2u64, 4, 8, 16, 30, 30] { assert is_about(demoted.next(.Demoted, 600 * SECOND).wait, seconds * SECOND) }
+    }
+}
+
+test "the report and the vitals follow the interactive socket" {
+    let standing: Standing = Standing.new()
+    let start: u64 = 5_000 * SECOND
+    assert standing.vitals(start).state is .Off
+    standing.configure(true)
+    assert standing.vitals(start).state is .Dialling
+    standing.hold()
+    standing.set_quic(true)
+    assert standing.report() == netd_wire.ToNode.tunnel_held()
+    let held: browser_wire.TunnelVitals = standing.vitals(start)
+    assert held.state is .Held && held.quic
+
+    standing.lose(true, "no frame from the far end in 46s", .None, start)
+    assert standing.report() == .Tunnel { connected: false, reason: .Some("no frame from the far end in 46s"), refused: .None }
+    standing.hold()
+    standing.lose(true, "again", .None, start + 60 * SECOND)
+    // A dial that never registered is no flap.
+    standing.lose(false, "could not dial", .None, start + 61 * SECOND)
+    assert standing.vitals(start + 61 * SECOND).drops_last_hour == 2
+    // The first fell out of the hour.
+    assert standing.vitals(start + 3_630 * SECOND).drops_last_hour == 1
+
+    standing.lose(false, "held by another copy", .Some(.Elsewhere { host: "rog (linux)" }), start)
+    let elsewhere: browser_wire.TunnelVitals = standing.vitals(start)
+    assert elsewhere.state is .Elsewhere && elsewhere.holder == .Some("rog (linux)")
+    standing.lose(false, "deleted", .Some(.Deleted), start)
+    assert standing.vitals(start).state is .Deleted
+    standing.configure(false)
+    assert standing.vitals(start).state is .Off
+}
+
+test "only what the vitals show counts as a change" {
+    let standing: Standing = Standing.new()
+    assert !standing.take_change()
+    standing.configure(true)
+    assert standing.take_change() && !standing.take_change()
+    standing.set_quic(false)
+    assert !standing.take_change()
+    standing.set_quic(true)
+    assert standing.take_change()
+}
+
+test "a refusal says where the holder runs" {
+    let named: Outcome = .Elsewhere { host: "rog (linux)" }
+    let unnamed: Outcome = .Superseded { host: "" }
+    assert named.reason() == "held by another copy of this sandbox on rog (linux)"
+    assert unnamed.reason() == "this copy is on standby: an unnamed machine runs this sandbox"
+}

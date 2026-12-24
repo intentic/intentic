@@ -19,7 +19,7 @@ use crate::contract::{self, RunRequest, Seed};
 use crate::docker;
 use crate::health;
 use crate::logfile::Log;
-use crate::sandbox::now_ms;
+use crate::sandbox::{copied, now_ms};
 use crate::ui;
 
 /* AN UPDATE PUT INTO THE RUNNING SANDBOX, WITHOUT RECREATING ITS CONTAINER (2026-12-09).
@@ -214,6 +214,7 @@ pub(crate) fn prepare(ask: &Ask) -> std::result::Result<Ready, String> {
             "{path} lies under a link to elsewhere in this sandbox, so the image's copy is not what it runs"
         ));
     }
+    let previous_applied = applied::build_in(ask.slug, container)?;
     let previous_marker = exec_text(container, &format!("cat {MARKER_PATH} 2>/dev/null; true"))
         .filter(|text| !text.trim().is_empty());
     let stage = format!("{STAGE_PREFIX}{}", now_ms());
@@ -235,7 +236,7 @@ pub(crate) fn prepare(ask: &Ask) -> std::result::Result<Ready, String> {
         running,
         created_id,
         previous_marker,
-        previous_applied: applied::of_container(ask.slug, container),
+        previous_applied,
     })
 }
 
@@ -665,7 +666,8 @@ pub(crate) fn with_moved_env(container: &str, env: &[u8]) -> Vec<u8> {
         .filter(|entry| !entry.is_empty())
         .map(str::to_string)
         .collect();
-    let moved = believed_moves(read_marker(container).as_deref(), &entries);
+    let marker = read_marker(container).ok().flatten();
+    let moved = believed_moves(marker.as_deref(), &entries);
     if moved.is_empty() {
         return env.to_vec();
     }
@@ -683,14 +685,10 @@ pub(crate) fn with_moved_env(container: &str, env: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// The marker in `container` read off its filesystem (`docker cp`, so a stopped container answers too).
-pub(crate) fn read_marker(container: &str) -> Option<String> {
-    let dir = tempfile::tempdir().ok()?;
-    let dest = dir.path().join("live-update.json");
-    docker::cp_out(container, MARKER_PATH, &dest)
-        .is_none()
-        .then(|| std::fs::read_to_string(&dest).ok())
-        .flatten()
+/// The marker in `container` read off its filesystem (`docker cp`, so a stopped container answers too). Fails when it
+/// could not be told whether there is one.
+pub(crate) fn read_marker(container: &str) -> crate::util::Result<Option<String>> {
+    copied::text(container, MARKER_PATH)
 }
 
 /// An update whose switch-over finished and whose ic run was cut off before it restarted onto it (probation.rs): the
@@ -707,6 +705,8 @@ pub(crate) fn finish_cut_off(slug: &str, container: &str, marker: &Value) {
             .map(str::to_string)
     };
     if applied::of_container(slug, container)
+        .ok()
+        .flatten()
         .is_none_or(|was| Some(was.image_id) != named("imageId"))
     {
         if let (Some(image), Some(image_id)) = (named("image"), named("imageId")) {

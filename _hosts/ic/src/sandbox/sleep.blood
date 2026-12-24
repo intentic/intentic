@@ -1,0 +1,295 @@
+/// A sandbox nobody uses put to sleep, and woken when it is asked for.
+///
+/// A sleep stops a quiet sandbox through Docker and records it asleep, with an alarm when its daemon promised something
+/// for later. `ic sandbox wakes` ([[wakes]]) starts it again when somebody opens its page or its alarm is due. The fix
+/// engine's keeper leaves a sleeper alone; a person's fix or start wakes it.
+///
+/// `sleep/verdict.blood` holds the rules, `sleep/wakes.blood` the wakes, `sleep/tell.blood` what the page is told.
+namespace ic.sandbox.sleep
+
+/// Where a daemon that can be put to sleep answers whether it may be, inside its container. Its heartbeat may be older
+/// than a send that was just booked, so a sleep rests on the daemon's own answer, asked here just before the stop.
+/// Asking starts node inside the container, where reading the heartbeat is a `cat`, so the heartbeat screens first and
+/// only a sandbox it already says may sleep is asked.
+pub const SLEEP_SOCKET: str = "/run/intentic/sleep.sock"
+
+/// Exits 3 when there is no socket at all: a daemon older than it, whose heartbeat is all it can say.
+const SLEEP_PROBE: str = r#"const c=require('node:net').connect(process.argv[1]);c.setTimeout(10000,()=>{c.destroy();process.exitCode=1});c.on('data',b=>process.stdout.write(b));c.on('error',e=>{process.exitCode=e.code==='ENOENT'?3:1});"#
+const NO_SOCKET: i32 = 3
+const PROBE_LIMIT: std.time.Duration = std.time.seconds(12)
+
+/// What `ic sandbox sleep` was asked.
+pub struct Args {
+    slug: Option<str>
+    /// Sleep only what has been quiet this many minutes (the keeper's form); `.None` puts the sandbox to sleep now.
+    idle: Option<u64>
+    json: bool
+    source: ic.commands.FixSource
+    /// Why, from whoever asked (the machine agent's keeper names the computer's memory), for the sandbox's own record
+    /// of the stop; `.None` leaves ic's own sentence.
+    reason: Option<str>
+    /// With `idle`: an editor nobody has been at for half an hour counts as nobody (the keeper's sleep for memory).
+    unattended: bool
+}
+
+/// What the daemon said when asked just before a sleep.
+@derive(Eq, Show)
+enum Confirmation {
+    /// Its reading, taken after the question.
+    Fresh { signal: ic.sandbox.fix.chain.WorkSignal },
+    /// No socket to ask: a daemon from before it.
+    NoSocket,
+    /// A socket that did not answer with a reading: a clock it could not read, a daemon in the middle of a restart, a
+    /// timeout.
+    Refused,
+}
+
+fn confirmation(container: str) -> Confirmation needs { ic.docker.Cli } {
+    let args = ["exec", "$container", "node", "-e", SLEEP_PROBE, SLEEP_SOCKET]
+    let .Ok(ran) = try ic.docker.capture_bounded(args, PROBE_LIMIT) else { return .Refused }
+    if ran.timed_out { return .Refused }
+    if ran.code == .Some(NO_SOCKET) { return .NoSocket }
+    if ran.code != .Some(0) { return .Refused }
+    if ic.sandbox.fix.chain.WorkSignal.parse(ran.stdout) is .Some(signal) { .Fresh { signal } } else { .Refused }
+}
+
+/// The signal an unattended sleep rests on: the daemon's fresh answer, an older daemon's heartbeat, and nothing from a
+/// daemon that has the socket and could not answer. Refusing the older ones too would leave every sandbox on an image
+/// from before the socket awake for good.
+fn keeper_signal(asked: Confirmation, container: str) -> Option<ic.sandbox.fix.chain.WorkSignal>
+    needs { ic.docker.Cli }
+{
+    match asked {
+        .Fresh { signal } => .Some(signal),
+        .NoSocket => ic.sandbox.fix.chain.read_work_signal(container),
+        .Refused => .None,
+    }
+}
+
+/// The signal a person's sleep sets its alarm from: the fresh answer where there is one, else the heartbeat. A person
+/// asked for this sleep, and a daemon that cannot answer is no reason to refuse it.
+fn person_signal(asked: Confirmation, container: str) -> Option<ic.sandbox.fix.chain.WorkSignal>
+    needs { ic.docker.Cli }
+{
+    match asked { .Fresh { signal } => .Some(signal), _ => ic.sandbox.fix.chain.read_work_signal(container) }
+}
+
+// A DEV SANDBOX ASKS ITS CHECKOUT BEFORE IT SLEEPS. One that dev-sandbox.sh launched runs its checkout's compiled code
+// over an image that installed the dependencies of whenever it was built, so a dependency the checkout added since
+// crashes its next start, and after a sleep every wake is one. The checkout's own script says whether the image still
+// holds what the daemon needs and, when it does not, starts the rebuild while nobody is using the sandbox: exit 75 and
+// one line hold it awake for that. Anything else lets it sleep as before: a checkout this side cannot see, one without
+// the script, a node the login shell cannot find, or a script that took longer than a minute to answer.
+//
+// The script runs here, outside the sandbox, as the person who runs ic, and the sandbox may well write to its own
+// checkout: whoever launches a dev sandbox trusts it with that. The variable is part of how the container was made, so
+// nothing inside an ordinary sandbox can set it.
+const DEV_ROOT_ENV: str = "SANDBOX_DEV_ROOT"
+const DEV_BEFORE_SLEEP: str = "_sandbox/sandbox/scripts/dev-before-sleep.mjs"
+const DEV_KEEP_AWAKE: i32 = 75
+const DEV_ASK_LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// The line that asks, run by a login shell so node and pnpm are where the owner's own terminal finds them.
+fn dev_ask_script(root: str, slug: str) -> str {
+    "cd ${quoted(root)} && exec node $DEV_BEFORE_SLEEP ${quoted(slug)}"
+}
+
+priv fn quoted(value: str) -> str { "'${value.replace("'", "'\\''")}'" }
+
+/// The checkout's answer: the reason to stay awake, or `.None` to sleep.
+fn held_by_checkout(code: Option<i32>, stdout: str) -> Option<str> {
+    if code != .Some(DEV_KEEP_AWAKE) { return .None }
+    let last = ""
+    for line in stdout.lines() { if line.trim().len() > 0 { last = line.trim() } }
+    .Some(if last.len() > 0 { ic.util.visible(last) } else { "its dev checkout asked" })
+}
+
+priv fn dev_checkout_holds_awake(slug: str, container: str) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } {
+    let root = ic.docker.container_env_value(container, DEV_ROOT_ENV)?
+    if !ic.files.is_file(ic.files.join(root, DEV_BEFORE_SLEEP)) { return .None }
+    let ran = (try bounded.Programs.capture(bounded.cmd("sh", ["-lc", dev_ask_script(root, slug)]), DEV_ASK_LIMIT)).ok()?
+    held_by_checkout(ran.code, ran.stdout)
+}
+
+priv fn say(slug: str, slept: bool, why: str, alarm: Option<u64>, json: bool) needs { ic.Device } {
+    let said = line(slug, slept, why, alarm, ic.util.now_ms(), json)
+    if json {
+        ic.sandbox.fix.report.emit(said)
+    } else if slept {
+        ic.ui.Screen.done(said)
+    } else {
+        ic.ui.Screen.quiet(said)
+    }
+}
+
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
+    if args.json { ic.ui.Screen.human_to_stderr() }
+    ic.docker.require_daemon()?
+    let why = (args.reason ?? "").trim()
+    let reason: Option<str> = if why.len() > 0 { .Some(why) } else { .None }
+    let source = ic.sandbox.fix.model.Source.of(args.source)
+    if args.idle is .Some(minutes) {
+        sleep_idle(args.slug, minutes, args.json, Ask { source, reason, unattended: args.unattended })?
+        return
+    }
+    let slug = ic.sandbox.resolve_slug(args.slug, "ic sandbox sleep")?
+    if reason is .Some(asker) {
+        let because = ic.sandbox.intent.hold(asked_reason(asker), [])
+        defer because.release()
+        sleep_now(slug, args.json, source)?
+    } else {
+        sleep_now(slug, args.json, source)?
+    }
+}
+
+/// The explicit form: this sandbox, now, as `ic sandbox stop` would take it down. Fails when it cannot.
+priv fn sleep_now(slug: str, json: bool, source: ic.sandbox.fix.model.Source) needs { ic.Device } fails { ic.Fail } {
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    let alarm = try { taken_down(slug, source)? } catch {
+        e => {
+            if json { say(slug, false, e.said, .None, true) }
+            fail e
+        },
+    }
+    say(slug, true, "asked to sleep now", alarm, json)
+}
+
+/// Puts it to sleep, and answers the alarm that wakes it; fails with why it was not put to sleep.
+priv fn taken_down(slug: str, source: ic.sandbox.fix.model.Source) -> Option<u64> needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    if !ic.docker.container_exists(container) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    let parked = ic.docker.container_exists(ic.sandbox.parked_of(slug))
+    if held_back(ic.sandbox.mirror.reconcile(slug), parked, false, ic.util.now_ms()) is .Some(why) {
+        fail ic.Fail { said: "$slug was not put to sleep: $why." }
+    }
+    if !ic.sandbox.inside.running(container) {
+        fail ic.Fail { said: "$slug is not running, so there is nothing to put to sleep." }
+    }
+    // A person's sleep keeps the schedule's alarm as the keeper's does, so what it promised still comes on time; one
+    // already overdue is left for the next visit rather than starting it straight back up under their hand.
+    let now = ic.util.now_ms()
+    let alarm: Option<u64> = .None
+    if person_signal(confirmation(container), container) is .Some(signal) && signal.next_wake_at is .Some(at) && at > now {
+        alarm = .Some(at)
+    }
+    put_to_sleep(slug, source, alarm)?
+    alarm
+}
+
+/// Who asked for an idle sleep and how: for the page's report, the why for the sandbox's record, and whether an editor
+/// left alone counts as nobody.
+struct Ask {
+    source: ic.sandbox.fix.model.Source
+    reason: Option<str>
+    unattended: bool
+}
+
+/// The keeper's form: every sandbox this side keeps (or the one named), each slept only if it has been quiet long
+/// enough. A sandbox that stays awake is an answer, not a failure.
+priv fn sleep_idle(slug: Option<str>, minutes: u64, json: bool, ask: Ask) needs { ic.Device } fails { ic.Fail } {
+    let idle_ms = minutes.saturating_mul(60_000)
+    let slugs: Vec<str> = if slug is .Some(_) {
+        [ic.sandbox.resolve_slug(slug, "ic sandbox sleep")?]
+    } else {
+        let .Some(all) = ic.sandbox.live_slugs() else {
+            fail ic.Fail {
+                said: ic.ui.explain(
+                    "No sandbox was put to sleep.",
+                    .Some("Docker could not list the sandboxes on this device."),
+                    .Some("ic docker prepare --dry-run"),
+                ),
+            }
+        }
+        all
+    }
+    for one in slugs {
+        let end = consider(one, idle_ms, ask)
+        say(one, end.slept, end.why, end.alarm, json)
+    }
+}
+
+/// How one sandbox came out of the keeper's sweep: whether it slept, why, and the alarm its sleep set.
+@derive(Eq, Show)
+struct Considered {
+    slept: bool = false
+    why: str
+    alarm: Option<u64> = .None
+}
+
+priv fn awake(why: str) -> Considered { Considered { why: why.clone() } }
+
+/// A RUNNER IS NEVER SWEPT TO SLEEP. It is a container its parent sandbox dispatches turns to over the socket the runner
+/// dials out, and nobody opens it: between turns it reads as unused, and a sleep has nothing to undo it, since a wake is
+/// somebody opening a sandbox's page (a runner has none) or its own alarm (it has none). A runner's daemon now says it is
+/// kept awake, and this holds the same for a runner on an image from before that.
+const RUNNER_STAYS_AWAKE: str = "a runner: the sandbox it works for dispatches to it, and nothing would wake it"
+
+/// Why the keeper's sweep leaves a sandbox awake before anything is read of it: a runner.
+fn swept_awake(slug: str) -> Option<str> { if ic.runner.is_runner(slug) { .Some(RUNNER_STAYS_AWAKE) } else { .None } }
+
+/// One sandbox through every reason to leave it awake, put to sleep when none holds.
+priv fn consider(slug: str, idle_ms: u64, ask: Ask) -> Considered needs { ic.Device } {
+    if swept_awake(slug) is .Some(why) { return awake(why) }
+    // Only this side's own: another side's keeper runs its own sweep, and only the side that slept a sandbox asks for
+    // its wakes (its record is the one that says asleep). One adopted from a silent keeper is left awake for the same
+    // reason.
+    match ic.sandbox.side.unattended(slug) {
+        .Ours => (),
+        .Theirs { side } => return awake("kept by ${side.name()}"),
+        .Adopted { adoption } => return awake("kept by ${adoption.from.name()}"),
+    }
+    // Never under another ic run: an update, a backup, a person's restart.
+    let taken = try { ic.sandbox.lock.hold(slug, .Skip)? } catch { e => return awake(e.said) }
+    let .Some(held) = taken else { return awake("another ic run is working on it") }
+    defer held.release()
+    under_lock(slug, idle_ms, ask)
+}
+
+/// The signal as this sweep reads it.
+priv fn Ask.read(ask: Ask, move signal: Option<ic.sandbox.fix.chain.WorkSignal>) -> Option<ic.sandbox.fix.chain.WorkSignal> {
+    if ask.unattended && signal is .Some(said) { .Some(for_unattended(said)) } else { signal }
+}
+
+priv fn under_lock(slug: str, limit_ms: u64, ask: Ask) -> Considered needs { ic.Device } {
+    let container = ic.sandbox.container_of(slug)
+    if !ic.sandbox.inside.running(container) {
+        let record = (try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}
+        return awake(if record.asleep { "asleep" } else { "not running" })
+    }
+    let record = ic.sandbox.mirror.reconcile(slug)
+    let parked = ic.docker.container_exists(ic.sandbox.parked_of(slug))
+    if held_back(record, parked, true, ic.util.now_ms()) is .Some(why) { return awake(why) }
+    // The heartbeat screens: most rounds most sandboxes are in use, and saying so needs no node inside them.
+    let lead = wake_lead(record)
+    let heartbeat = ask.read(ic.sandbox.fix.chain.read_work_signal(container))
+    let screened = idle_limit(record, heartbeat, limit_ms)
+    if sleep_verdict(heartbeat, ic.util.now_ms(), screened, lead) is .Awake { why } { return awake(why) }
+    if dev_checkout_holds_awake(slug, container) is .Some(why) { return awake(why) }
+    // Asked after the checkout's own script, which can take a minute, so a booking made in the meantime is in the alarm
+    // and work that began in it keeps the container up.
+    let signal = ask.read(keeper_signal(confirmation(container), container))
+    let now = ic.util.now_ms()
+    let idle_ms = idle_limit(record, signal, limit_ms)
+    if sleep_verdict(signal, now, idle_ms, lead) is .Awake { why } { return awake(why) }
+    let quiet = quiet_for(signal, now)
+    let because = ic.sandbox.intent.hold(idle_reason(ask.reason, quiet, idle_ms), [])
+    defer because.release()
+    let alarm: Option<u64> = if signal is .Some(said) { said.next_wake_at } else { .None }
+    if (try put_to_sleep(slug, ask.source, alarm)) is .Err(e) { return awake("could not stop it: ${e.said}") }
+    Considered { slept: true, why: quiet, alarm }
+}
+
+/// Stops it as a stop does, records it asleep with the alarm its daemon's promises set, and tells its page. The caller
+/// holds its lock.
+priv fn put_to_sleep(slug: str, source: ic.sandbox.fix.model.Source, alarm: Option<u64>)
+    needs { ic.Device } fails { ic.Fail }
+{
+    // Read while it still runs; a stopped container's env reads the same, so nothing hangs on the order.
+    let reporter = Reporter.of(slug)
+    let _ = ic.sandbox.power.sleep(slug, alarm)?
+    if reporter is .Some(told) {
+        let body = told.body(source, .Asleep, .Done, .None, .Some(.Healthy), [])
+        let _ = ic.sandbox.fix.report.post_until_taken(told.target, body)
+    }
+}

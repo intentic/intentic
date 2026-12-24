@@ -1,0 +1,255 @@
+/// The sandboxes on this device: how they are named, listed and found by what a person calls them.
+namespace ic.sandbox
+
+/// The name shapes shared with the run contract (@intentic/sandbox-run sandboxNames) and cleanup.sh.
+pub const CONTAINER_PREFIX: str = "intentic-sandbox-"
+pub const TUNNEL_PREFIX: str = "intentic-sandbox-tunnel-"
+pub const DIND_PREFIX: str = "intentic-dind-host-"
+/// What a swap renames the container it is replacing to, until the new one has proved itself.
+pub const PARKED_SUFFIX: str = ".previous"
+/// What `ic engine move` renames a container it carried to the other engine to: the copy left behind, stopped, until
+/// its days are up. Never a sandbox of its own.
+pub const MOVED_SUFFIX: str = ".moved"
+
+/// What it takes to look at the sandboxes on this device: docker, this machine's files and clock, and the tasks that
+/// ask about several at once.
+pub bundle Look = { ic.docker.Cli, std.sys.Fs, std.tasks.Tasks }
+
+/// The container a sandbox runs as, and the one a swap parks it as.
+pub fn container_of(slug: str) -> str { "$CONTAINER_PREFIX$slug" }
+
+pub fn parked_of(slug: str) -> str { "$CONTAINER_PREFIX$slug$PARKED_SUFFIX" }
+
+/// Every sandbox slug on this machine: the primary containers only (`-tunnel-` shares the prefix). `ps -a`, not `ps`: a
+/// daemon that broke badly enough left its container EXITED, and requiring it to run made the one flow that could fix
+/// it the one flow you could not reach.
+pub fn list_slugs() -> Vec<str> needs { ic.docker.Cli } { live_slugs() ?? [] }
+
+/// The same slugs, or `.None` when docker could not list its containers: a flow that deletes must not read an
+/// unanswered question as "no sandbox is running".
+pub fn live_slugs() -> Option<Vec<str>> needs { ic.docker.Cli } {
+    .Some(slugs_of(ic.docker.ps_names(true, "^$CONTAINER_PREFIX")?))
+}
+
+/// The sandboxes a container listing names. A PARKED container is the sandbox it was parked from, never a sandbox of
+/// its own: beside the live container it is the previous version on probation and adds nothing, and alone it is a
+/// sandbox an interrupted swap left down, which every verb must still be able to find by its own name (a bare `ic
+/// sandbox update` that took `<slug>.previous` for the slug would boot it on new, empty volumes).
+pub fn slugs_of(names: [str]) -> Vec<str> {
+    let slugs: Vec<str> = []
+    for name in names {
+        if name.starts_with(TUNNEL_PREFIX) || name.ends_with(MOVED_SUFFIX) || !name.starts_with(CONTAINER_PREFIX) {
+            continue
+        }
+        let slug = unparked(name[CONTAINER_PREFIX.len()..].clone())
+        if !slugs.contains(slug) { slugs.push(slug) }
+    }
+    slugs
+}
+
+priv fn unparked(name: str) -> str {
+    if name.ends_with(PARKED_SUFFIX) { name[..name.len() - PARKED_SUFFIX.len()].clone() } else { name.clone() }
+}
+
+/// Whether a name can be a sandbox's slug: the shapes ic makes (`sandbox-<12 hex>`, a token's 12 hex, a hostname's
+/// first label, `runner-<name>`) and anything else docker takes after a container name's prefix, which is letters,
+/// digits, `-`, `_` and `.`, starting with a letter or a digit. Never a path: a slug becomes a file name under
+/// ~/.intentic (the sandbox's lock, its record).
+pub fn is_slug(slug: str) -> bool {
+    let bytes = std.bytes.of_str(slug)
+    bytes.len() > 0 && bytes.len() <= 128 && std.text.is_ascii_alnum(bytes[0])
+        && bytes.all({ b => std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.' })
+        && !slug.contains("..")
+}
+
+/// The names a command gave, each once, in the order given: `ic sandbox remove a a` is one removal (its second pass
+/// would find the first one's work in the trash, and clear it), and one purge, typed by the name rather than "2".
+pub fn each_once(slugs: [str]) -> Vec<str> {
+    let once: Vec<str> = []
+    for slug in slugs { if !once.contains(slug) { once.push(slug.clone()) } }
+    once
+}
+
+/// The stop for a sandbox this device does not have: which sandboxes it does have, by slug and by the owner's name, and
+/// the one command that lists them. Asks docker, so only on the way out.
+pub fn missing(slug: str) -> str needs { Look } {
+    ic.ui.explain(
+        "There is no sandbox named $slug on this device.",
+        .Some(known_line(loopback.display_names(list_slugs()))),
+        .Some("ic sandbox list"),
+    )
+}
+
+/// What a miss says this device has: each slug, with the owner's name for it in quotes when there is one.
+fn known_line(named: [(str, Option<str>)]) -> str {
+    if named.len() == 0 { return "it runs no sandbox." }
+    let each: Vec<str> = []
+    for (slug, name) in named { each.push(if name is .Some(shown) { "$slug (\"$shown\")" } else { slug.clone() }) }
+    "it has ${std.text.join(each, ", ")}."
+}
+
+/// An explicit slug names the sandbox; only its absence falls back to detecting the single one. Which sandbox to touch
+/// is never guessed when the device runs several (`verb` names the re-run, e.g. "ic sandbox update"). A name the owner
+/// gave is already a slug here: `main` turns it into one once, before the verb runs ([[slug_for]] asks docker about
+/// every sandbox for a name that is not a slug, so it is not asked twice).
+pub fn resolve_slug(given: Option<str>, verb: str) -> str needs { Look } fails { ic.Fail } {
+    if given is .Some(slug) {
+        // A name no sandbox can have is one this device does not have, said before anything is made in its name.
+        if !is_slug(slug) { fail ic.Fail { said: missing(slug) } }
+        return slug.clone()
+    }
+    let slugs = list_slugs()
+    if slugs.len() == 1 { return slugs[0].clone() }
+    if slugs.len() == 0 {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "There is no sandbox on this device.",
+                .None,
+                .Some("run the setup command from your browser first."),
+            ),
+        }
+    }
+    fail ic.Fail {
+        said: ic.ui.explain(
+            "This device has ${ic.util.plural(slugs.len(), "sandbox")}, so the command has to name one.",
+            .Some("they are ${std.text.join(slugs, ", ")}."),
+            .Some("$verb ${slugs[0]}"),
+        ),
+    }
+}
+
+/// The slug a name given on the command line stands for, whichever column of a listing it was copied from: a sandbox's
+/// slug as it is or in another case, else its 12-hex sandbox id (the sandbox's own messages and the platform's pages
+/// name it so, while one set up from the platform runs as `sandbox-<id>`), else its container name (docker's listings
+/// and the machine agent's show it), else the owner's name for it as `ic sandbox list` shows it, matched whatever its
+/// case. A name two sandboxes share names neither, and says which slugs to pick from; a name nothing answers to comes
+/// back as it was given, for the verb to say there is no such sandbox in its own words ([[missing]] lists what there
+/// is).
+pub fn slug_for(given: str) -> str needs { Look } fails { ic.Fail } {
+    if is_slug(given)
+        && (ic.docker.container_exists(container_of(given)) || ic.docker.container_exists(parked_of(given)))
+    {
+        return given.clone()
+    }
+    let slugs = list_slugs()
+    if slug_among(given, slugs) is .Some(slug) { return slug }
+    let several = slugs_named(given, loopback.display_names(slugs))
+    if several.len() == 0 { return given.clone() }
+    if several.len() == 1 { return several[0].clone() }
+    fail ic.Fail {
+        said: ic.ui.explain(
+            "${several.len()} sandboxes on this device are named $given.",
+            .Some("they are ${std.text.join(several, ", ")}."),
+            .Some("name it by its slug, as `ic sandbox list` shows it."),
+        ),
+    }
+}
+
+/// The slug among `slugs` that `given` spells without asking anyone its name: the slug in any case, the sandbox id of a
+/// `sandbox-<id>` slug, or the container name (a parked one's too).
+fn slug_among(given: str, slugs: [str]) -> Option<str> {
+    let wanted = ic.util.trimmed(given).lower()
+    let candidates: Vec<str> = ["$wanted", "sandbox-$wanted"]
+    if wanted.starts_with(CONTAINER_PREFIX) {
+        candidates.push(unparked(wanted[CONTAINER_PREFIX.len()..].clone()))
+    }
+    for candidate in candidates {
+        for slug in slugs { if slug.lower() == candidate { return .Some(slug.clone()) } }
+    }
+    .None
+}
+
+/// The slugs whose owner's name is `given`, ignoring case and the spaces around it.
+fn slugs_named(given: str, named: [(str, Option<str>)]) -> Vec<str> {
+    let wanted = ic.util.trimmed(given).lower()
+    if wanted.len() == 0 { return [] }
+    let found: Vec<str> = []
+    for (slug, name) in named {
+        if name is .Some(shown) && ic.util.trimmed(shown).lower() == wanted { found.push(slug.clone()) }
+    }
+    found
+}
+
+/// The sandbox's own network, before any container joins it: docker mints a missing named volume at run time but never
+/// a missing network, so `--network` naming one that is absent refuses the whole launch. A network made here carries
+/// ic's labels; one that exists is used as it is.
+pub fn ensure_network(slug: str) needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let network = trash.network(slug)
+    if ic.docker.ok(["network", "inspect", "$network"]) { return }
+    let args: Vec<str> = ["network", "create"]
+    args.append_move(labels.here(slug, .Network))
+    args.push(network)
+    let _ = ic.docker.capture(args)?
+}
+
+pub fn container_status(slug: str) -> str needs { ic.docker.Cli } {
+    ic.docker.inspect(container_of(slug), "{{.State.Status}}") ?? "?"
+}
+
+/// `ic sandbox list`: what the pickers show, as a verb of its own. The machine-readable answer the desktop app and the
+/// machine agent read is `--json`'s ([[ic.sandbox.listing]]).
+pub fn list() needs { Look, ic.ui.Screen, std.sys.Clock } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slugs = list_slugs()
+    ic.ui.Screen.report("intentic · sandboxes on this device", .None)
+    if slugs.len() == 0 { ic.ui.Screen.quiet("There is no sandbox on this device.") }
+    let rows: Vec<ic.ui.Item> = []
+    for (slug, name) in loopback.display_names(slugs) {
+        let asleep = (try ic.record.read(slug)) is .Ok(record) && record.asleep
+        let status = shown_status(container_status(slug), asleep)
+        // The log's row starts `<status> <slug>`, the shape anything reading a listing already knows; the owner's name,
+        // when the daemon kept one, follows it.
+        ic.ui.Screen.plain(listed_row(status, slug, name))
+        let meta = if name is .Some(_) { "$status · $slug" } else { status.clone() }
+        rows.push(ic.ui.item(status_tone(status), name ?? slug.clone(), meta))
+    }
+    if ic.ui.Screen.mode() is .Rich { ic.ui.Screen.items(rows) }
+    print_recoverable()
+}
+
+/// One sandbox's line in the plain listing: its state, its slug, and the owner's name for it when there is one.
+fn listed_row(status: str, slug: str, name: Option<str>) -> str {
+    let row = "${ic.util.padded(status, 9)} $slug"
+    if name is .Some(shown) { "$row  $shown" } else { row }
+}
+
+/// The glyph a listing row carries: running is well, stopped or asleep is neutral, anything else wants a look.
+fn status_tone(status: str) -> ic.ui.Tone {
+    match status {
+        "running" => .Ok,
+        "exited" => .Skip,
+        "created" => .Skip,
+        "asleep" => .Skip,
+        _ => .Warn,
+    }
+}
+
+/// The state a listing row shows: docker's word, or `asleep` for a sandbox the keeper put to sleep that is still down,
+/// which "exited" would make read as broken.
+fn shown_status(status: str, asleep: bool) -> str {
+    if asleep && status != "running" && status != "restarting" { "asleep" } else { status.clone() }
+}
+
+/// The trash, under the live listing rather than in it: these are not sandboxes you can open, only ones you can still
+/// get back. Silent when empty, so the ordinary listing is unchanged.
+pub fn print_recoverable() needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock } {
+    let recoverable = trash.list()
+    if recoverable.len() == 0 { return }
+    let now = trash.now_secs()
+    if ic.ui.Screen.mode() is .Rich {
+        ic.ui.Screen.section("removed, recoverable")
+        let rows: Vec<ic.ui.Item> = []
+        for entry in recoverable { rows.push(ic.ui.item(.Skip, entry.slug, days_left(entry.days_left(now)))) }
+        ic.ui.Screen.items(rows)
+        ic.ui.Screen.later([("bring one back", "ic sandbox restore ${recoverable[0].slug}")])
+        return
+    }
+    ic.ui.Screen.plain("\nremoved, still recoverable ('ic sandbox restore <slug>'):")
+    // The machine agent reads these rows by name (_devices/machine/src/sync/gone.ts `trashedSlugs`).
+    for entry in recoverable {
+        ic.ui.Screen.plain("${ic.util.padded("removed", 9)} ${entry.slug} (${entry.days_left(now)} day(s) left)")
+    }
+}
+
+/// How long a removed sandbox stays recoverable, spelled out.
+pub fn days_left(days: u64) -> str { "${ic.util.plural(days, "day")} left" }

@@ -1,0 +1,182 @@
+/// The layer against a sound server of the test's own, with outputs that lead nowhere. On a computer without PulseAudio's
+/// programs there is nothing to test it with, and these pass.
+namespace remoted.audio.pulse
+
+priv const TOOLS: [str; 4] = ["pulseaudio", "pactl", "pacat", "sh"]
+
+priv bundle Live = { System, std.sys.Process, std.sys.Env, std.sys.Fs }
+
+priv fn is_testable() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let path: str = std.sys.Env.var("PATH") ?? ""
+    for tool in TOOLS { if !is_on(path, tool) { return false } }
+    true
+}
+
+priv fn is_on(path: str, tool: str) -> bool needs { std.sys.Fs } {
+    for folder in path.split(":") { if (try std.sys.Fs.exists("$folder/$tool")).ok() == .Some(true) { return true } }
+    false
+}
+
+priv fn command(folder: str, line: str) -> std.sys.Command {
+    let asked: std.sys.Command = std.sys.command("sh")
+    asked.args = ["-c", line.clone()]
+    asked.env = .Some(["PATH=/usr/local/bin:/usr/bin:/bin", "HOME=$folder", "XDG_RUNTIME_DIR=$folder", "PULSE_SERVER=unix:$folder/native", "LC_ALL=C"])
+    asked.cwd = folder.clone()
+    asked.timeout_ns = 20_000_000_000
+    asked
+}
+
+/// What `line` prints, nothing when it fails.
+priv fn sh(folder: str, line: str) -> str needs { std.sys.Process } {
+    let said: Option<std.sys.Output> = try std.sys.Process.run(command(folder, line))
+    if said is .Some(output) { std.text.trim(output.stdout) } else { "" }
+}
+
+/// Something that runs until it is aborted.
+priv fn start(folder: str, line: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.spawn_io(command(folder, "exec $line"), std.sys.SpawnOptions.piped())?
+}
+
+/// Two outputs that lead nowhere, one's default, and a microphone that hears a tone.
+priv fn server(folder: str) -> std.sys.IoChild needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let options: str = "-n --daemonize=no --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes --log-target=stderr --log-level=error"
+    let door: str = "-L 'module-native-protocol-unix auth-anonymous=1 socket=$folder/native'"
+    let one: str = "-L 'module-null-sink sink_name=one rate=48000 sink_properties=device.description=One'"
+    let two: str = "-L 'module-null-sink sink_name=two rate=48000 sink_properties=device.description=Two'"
+    let tone: str = "-L 'module-sine-source source_name=tone frequency=440'"
+    let child: std.sys.IoChild = start(folder, "pulseaudio $options $door $one $two $tone")?
+    for _ in 0..100 {
+        if sh(folder, "pactl set-default-sink one && pactl set-default-source tone && echo so") == "so" { break }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    child
+}
+
+/// What the next 200 ms are.
+priv fn listened(source: u64) -> str needs { remoted.audio.Sounds } {
+    match counted(source, 20) {
+        .Ok(found) => if found >= 10 { "loud" } else if found == 0 { "silent" } else { "$found of 20 loud" },
+        .Err(why) => why,
+    }
+}
+
+/// Whether there is sound again within 4 s of it.
+priv fn again(source: u64) -> str needs { remoted.audio.Sounds } {
+    let heard: str = ""
+    for _ in 0..20 {
+        heard = listened(source)
+        if heard == "loud" { break }
+    }
+    heard
+}
+
+/// How many of the next `count` reads were sound and not silent, or why there were none.
+priv fn counted(source: u64, count: u64) -> std.Result<u64, str> needs { remoted.audio.Sounds } {
+    let pcm: Vec<i16> = Vec.filled(remoted.audio.READ, 0i16)
+    let found: u64 = 0
+    for _ in 0..count {
+        match (try remoted.audio.Sounds.read(source, mut pcm, 1_000_000_000)) {
+            .Ok(.Sound) => if pcm.any({ sample => sample != 0 }) { found += 1 },
+            .Ok(.Quiet) => {},
+            .Err(broken) => return .Err(broken.why()),
+        }
+    }
+    .Ok(found)
+}
+
+/// Reads until it breaks, and answers with why.
+priv fn broken(source: u64) -> str needs { remoted.audio.Sounds } {
+    for _ in 0..100 { if counted(source, 10) is .Err(why) { return why } }
+    "it went on"
+}
+
+priv fn descriptors() -> u64 needs { std.sys.Fs } { ((try std.sys.Fs.list("/proc/self/fd")).ok() ?? []).len() }
+
+test "outputs microphones and programs are heard on a sound server and given up when they go" {
+    provide { std.sys.Host, awslc.Native, Native } {
+        if !is_testable() { return }
+        let dir = std.test.TempDir.with_prefix("hear")?
+        let folder: str = dir.path().clone()
+        let started: std.Result<std.sys.IoChild, std.sys.IoError> = try server(folder)
+        let noisy: std.Result<std.sys.IoChild, std.sys.IoError> = try start(folder, NOISY)
+        let silent: std.Result<std.sys.IoChild, std.sys.IoError> = try start(folder, SILENT)
+        let heard: Vec<str> = []
+        provide { Pulse("unix:$folder/native") } {
+            let done: std.Result<Vec<str>, remoted.audio.Refused> = try listen(folder)
+            heard = match done { .Ok(lines) => lines, .Err(why) => [why.words()] }
+        }
+        if move noisy is .Ok(child) { child.abort() }
+        if move silent is .Ok(child) { child.abort() }
+        if move started is .Ok(child) { child.abort() }
+        provide { Pulse("unix:$folder/native") } {
+            // The server is gone.
+            let list: Vec<remoted.audio.Listed> = remoted.audio.Sounds.list()
+            dir.close_quiet()
+            assert std.text.join(heard, "; ") == std.text.join([
+                "listed: Noisy|One|One*|Silent|Sine source at 440 Hz|Sine source at 440 Hz*|Two",
+                "output loud", "microphone loud", "noisy loud", "silent silent", "held loud",
+                "output: another device is the default now", "held loud", "output is Two",
+                "microphone: another device is the default now", "this computer has no microphone",
+                "held: the sound server ended it: Entity killed", "no output called one is connected to this computer",
+                "noisy: the sound server ended it: Entity killed", "every descriptor closed",
+            ], "; ")
+            assert list.len() == 2 && list.all({ one => one.reason == .Some("the sound server does not answer: Connection refused") })
+        }
+    }
+}
+
+/// A program that makes noise on the first output (or, of `/dev/zero`, none), named by its process.
+priv const NOISY: str = "sh -c 'echo $$$$ > noisy; exec pacat --client-name=Noisy --raw --format=s16le --rate=48000 --channels=2 --latency-msec=50 --device=one /dev/urandom'"
+priv const SILENT: str = "sh -c 'echo $$$$ > silent; exec pacat --client-name=Silent --raw --format=s16le --rate=48000 --channels=2 --latency-msec=50 --device=one /dev/zero'"
+
+priv fn process(folder: str, name: str) -> remoted.audio.SourceId needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text("$folder/$name")
+    let pid: Option<u32> = try std.num.parse_u32(std.text.trim(text ?? ""))
+    .App { pid: pid ?? 0 }
+}
+
+/// What was heard, a line for each thing done.
+priv fn listen(folder: str) -> Vec<str> needs { Live, remoted.audio.Sounds } fails { remoted.audio.Refused } {
+    let before: u64 = descriptors()
+    let list: Vec<remoted.audio.Listed> = []
+    for _ in 0..100 {
+        list = remoted.audio.Sounds.list()
+        if list.len() == 7 { break }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    let names: Vec<str> = ["${one.label}${if one.is_default { "*" } else { "" }}" for one in list]
+    names.sort()
+    let lines: Vec<str> = ["listed: ${std.text.join(names, "|")}"]
+    let output: u64 = remoted.audio.Sounds.open(.Output, .None)?
+    lines.push("output ${listened(output)}")
+    let microphone: u64 = remoted.audio.Sounds.open(.Mic, .None)?
+    lines.push("microphone ${listened(microphone)}")
+    let noisy: u64 = remoted.audio.Sounds.open(process(folder, "noisy"), .None)?
+    lines.push("noisy ${listened(noisy)}")
+    let silent: u64 = remoted.audio.Sounds.open(process(folder, "silent"), .None)?
+    lines.push("silent ${listened(silent)}")
+    let one: remoted.audio.SourceId = .OutputAt { endpoint: remoted.audio.endpoint.of("One", "one") }
+    let held: u64 = remoted.audio.Sounds.open(one, .None)?
+    lines.push("held ${listened(held)}")
+    // Another default: what follows it is given up, what is held is not.
+    let _ = sh(folder, "pactl set-default-sink two")
+    lines.push("output: ${broken(output)}")
+    // The server took the programs along with the default.
+    let _ = sh(folder, "for i in $$(pactl list short sink-inputs | cut -f1); do pactl move-sink-input $$i one; done")
+    lines.push("held ${again(held)}")
+    lines.push("output is ${remoted.audio.Sounds.name(.Output, .None)?}")
+    let _ = sh(folder, "pactl set-default-source one.monitor")
+    lines.push("microphone: ${broken(microphone)}")
+    lines.push(refusal(try remoted.audio.Sounds.name(.Mic, .None)))
+    // The held output goes, and then the program.
+    let _ = sh(folder, "pactl unload-module $$(pactl list short modules | grep sink_name=one | cut -f1)")
+    lines.push("held: ${broken(held)}")
+    lines.push(std.text.replace(refusal(try remoted.audio.Sounds.name(one, .None)), one.text()[7..], "one"))
+    let _ = sh(folder, "kill $$(cat noisy silent)")
+    lines.push("noisy: ${broken(noisy)}")
+    for source in [output, microphone, noisy, silent, held] { remoted.audio.Sounds.close(source) }
+    lines.push(if descriptors() == before { "every descriptor closed" } else { "descriptors: $before before, ${descriptors()} after" })
+    lines
+}
+
+priv fn refusal(named: std.Result<str, remoted.audio.Refused>) -> str { match named { .Ok(label) => label.clone(), .Err(why) => why.words() } }

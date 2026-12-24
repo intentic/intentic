@@ -1,0 +1,109 @@
+namespace ic.image_cache
+
+test "a registry challenge is read for its realm service and scope" {
+    let all = bearer_challenge(
+        r#"Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:intentic/sandbox:pull""#
+    )
+    assert all == .Some([
+            ("realm", "https://ghcr.io/token"),
+            ("service", "ghcr.io"),
+            ("scope", "repository:intentic/sandbox:pull"),
+        ])
+    assert bearer_challenge("Basic realm=\"x\"") is .None
+    let bare = bearer_challenge("Bearer realm=https://r/t, service=s")
+    assert bare == .Some([("realm", "https://r/t"), ("service", "s")])
+    // Nothing that is said wrong is read as something else.
+    for bad in ["Bearer realm", "Bearer realm=\"x", "Bearer ,"] { assert bearer_challenge(bad) is .None }
+}
+
+test "only this computer's own registry is asked without tls" {
+    for (name, start) in [
+        ("localhost", "http://localhost/v2/a/b/x"),
+        ("localhost:5000", "http://localhost:5000/v2/a/b/x"),
+        ("localhost.example.com", "https://localhost.example.com/v2/a/b/x"),
+        ("ghcr.io", "https://ghcr.io/v2/a/b/x"),
+    ] {
+        let registry = Registry.new(Reference { registry: name.clone(), repository: "a", tag: "t" })
+        assert registry.url("b", "x") == start
+        registry.release()
+    }
+}
+
+/// The manifest these tests read, with its two layers of 5 and 700 bytes and its config of 3.
+fn sample_manifest() -> str {
+    let config = "\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"digest\":\"sha256:${"c".repeat(64)}\",\"size\":3}"
+    let layer = "\"mediaType\":\"application/vnd.oci.image.layer.v1.tar+gzip\""
+    let layers = "{$layer,\"digest\":\"sha256:${"a".repeat(64)}\",\"size\":5},{$layer,\"digest\":\"sha256:${"b".repeat(64)}\",\"size\":700}"
+    "{\"schemaVersion\":2,\"mediaType\":\"$OCI_MANIFEST\",$config,\"layers\":[$layers]}"
+}
+
+fn sample() -> Plan needs { awslc.Native } fails { ic.Fail } {
+    let manifest = sample_manifest()
+    plan_from(manifest, OCI_MANIFEST, "sha256:${ic.util.sha256_hex(manifest)}")?
+}
+
+test "a manifest is believed only when it matches its digest" {
+    provide { awslc.Native } {
+        let plan = sample()?
+        assert plan.layers.len() == 2
+        assert plan.total() == 708
+        assert (try plan_from(plan.manifest_bytes, "", "sha256:0000")).is_err()
+    }
+}
+
+test "a manifest that names a file by anything but a digest is refused" {
+    provide { awslc.Native } {
+        for bad in ["sha256:../../../../.bashrc", "sha256:${"A".repeat(64)}", "sha512:${"a".repeat(64)}", "sha256:", ""] {
+            let manifest = sample_manifest().replace("sha256:${"b".repeat(64)}", bad)
+            let went = try plan_from(manifest, "", "sha256:${ic.util.sha256_hex(manifest)}")
+            let .Err(why) = went else { assert false; return }
+            assert why.said == "the manifest lists a layer by $bad, which is no sha256 digest"
+        }
+    }
+}
+
+test "layers that say they are huge do not add up to little" {
+    provide { awslc.Native } {
+        let most = "18446744073709551615"
+        let manifest = sample_manifest().replace("\"size\":700", "\"size\":$most")
+        let plan = plan_from(manifest, "", "sha256:${ic.util.sha256_hex(manifest)}")?
+        assert plan.total() == 18_446_744_073_709_551_615
+    }
+}
+
+/// A pull ahead of the first setup counts its bytes off docker's own lines, against the sizes the registry lists.
+test "a pull ahead counts each layer by its state and its size" {
+    provide { awslc.Native } {
+        let pulling = Pulling.of(.Some(sample()?))
+        assert pulling.total == 708
+        assert pulling.bytes() == 0
+        pulling.observe("aaaaaaaaaaaa: Pull complete")
+        pulling.observe("bbbbbbbbbbbb: Downloading [==>    ] 70MB/700MB")
+        assert pulling.bytes() == 5 + 105
+        // Never backwards: a later line about an earlier state of the same layer counts nothing.
+        pulling.observe("aaaaaaaaaaaa: Waiting")
+        assert pulling.bytes() == 110
+        // A layer the plan does not list, and lines that are not a layer's, count nothing.
+        pulling.observe("cccccccccccc: Pull complete")
+        pulling.observe("stable: Pulling from intentic/sandbox")
+        pulling.observe("Digest: sha256:1234")
+        assert pulling.bytes() == 110
+        pulling.observe("bbbbbbbbbbbb: Pull complete")
+        assert pulling.bytes() == 705
+        // No plan (a registry that would not say): the pull runs and counts nothing.
+        let blind = Pulling.of(.None)
+        blind.observe("aaaaaaaaaaaa: Pull complete")
+        assert (blind.bytes(), blind.total) == (0, 0)
+    }
+}
+
+/// A copy Docker held is refreshed, and says it fetched nothing only when Docker still holds that same copy.
+test "a refresh fetched something only when the copy changed" {
+    // Current already, or the registry out of reach and the copy kept: nothing to show.
+    assert refreshed_nothing(.Some("sha256:old"), .Some("sha256:old"))
+    // The tag had moved: the new release came down.
+    assert !refreshed_nothing(.Some("sha256:old"), .Some("sha256:new"))
+    // Nothing was held: the pull fetched the whole image.
+    assert !refreshed_nothing(.None, .Some("sha256:new"))
+    assert !refreshed_nothing(.None, .None)
+}

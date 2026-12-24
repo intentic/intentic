@@ -1,0 +1,511 @@
+/// A Wayland session's screen (GNOME, KDE, and wlroots desktops for watching): the desktop portal's screen cast
+/// (`remoted.media.wayland.portal`), its pictures over PipeWire (`remoted.media.wayland.pipewire`), and input through the
+/// portal's RemoteDesktop (`remoted.media.wayland.input`).
+///
+/// The person at the computer is asked once, by the portal's own dialog on their screen; the restore token the portal hands
+/// back is kept per user, so later sessions open without asking. While the dialog waits, a viewer is told at once that the
+/// person is being asked (and `/info` says `consent: "pending"`); a viewer that opens the screen after they answered gets it. A
+/// refusal is not asked again for a minute. The portal's session ends with the screen (its last viewer gone a while), which
+/// takes the compositor's "sharing" indicator off their screen.
+///
+/// One task owns the session bus ([[Desktop.keep]]) and does there what the others ask of it: the dialog may outlast the viewer
+/// who had it shown.
+namespace remoted.media.wayland
+
+const HERE: str = "remoted::media::linux::wayland"
+
+/// The one screen a Wayland session shares: the monitor the person picks in the portal's dialog.
+pub const SCREEN_ID: str = "wayland"
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// How long a refusal stands before a viewer has the person asked again.
+priv const ASK_AGAIN_AFTER: u64 = 60 * SECOND
+
+/// How long a viewer waits for the portal before it is told that the person is being asked. A restore token answers well
+/// within it.
+priv const QUICK_ANSWER: u64 = 4 * SECOND
+
+/// What is asked of the bus's task and not done yet. Who asks for more waits.
+priv const ORDERS_MOST: u64 = 256
+
+/// A longer text is typed in parts of as many bytes.
+priv const TEXT_PART: u64 = 256
+
+priv const ASKING: str =
+    "the person at this computer is being asked to allow sharing its screen (the desktop portal's dialog on its screen); open it again once they have answered"
+
+/// What the task that owns the bus is asked for.
+linear enum Order {
+    /// The screen. Who asks hears when there is an answer, which is in [[State]] by then.
+    Start { address: str, answered: std.sync.Sink<()> }
+    /// Where the pictures of the session `number` come from.
+    Pictures { number: u64, to: std.sync.Sink<Pictures> }
+    Tell { number: u64, notices: Vec<remoted.media.wayland.input.Notice> }
+    /// The screen has ended, and the session with it.
+    Close { number: u64 }
+    Leave
+}
+
+linear enum Pictures { From(remoted.media.wayland.bus.Handed), No { why: str } }
+
+fn Pictures.drop(move p: Pictures) needs { remoted.media.wayland.bus.Native } {
+    match move p {
+        .From(fd) => fd.close(),
+        .No { why: _ } => {},
+    }
+}
+
+/// Says no to what an order asks for.
+fn Order.refuse(move o: Order) needs { remoted.media.wayland.bus.Native } {
+    match move o {
+        .Start { address: _, answered } => tell_answered(move answered),
+        .Pictures { number: _, to } => give(move to, .No { why: "the desktop portal's session is over" }),
+        .Tell { number: _, notices: _ } | .Close { number: _ } | .Leave => {},
+    }
+}
+
+priv fn tell_answered(move to: std.sync.Sink<()>) {
+    let _ = to.try_send(())
+    to.release()
+}
+
+priv fn give(move to: std.sync.Sink<Pictures>, move what: Pictures) needs { remoted.media.wayland.bus.Native } {
+    let sent: std.Result<(), std.sync.SendError<Pictures>> = to.try_send(move what)
+    if move sent is .Err(refused) {
+        match move refused {
+            .Full { item } => item.drop(),
+            .Closed { item } => item.drop(),
+        }
+    }
+    to.release()
+}
+
+/// Where the portal's session stands.
+enum Consent {
+    /// There is none, and none was asked for.
+    None
+    /// The portal is asking, or restoring; since when.
+    Asking { since: u64 }
+    Granted { number: u64, session: remoted.media.wayland.portal.Session }
+    Refused { at: u64, why: str }
+    /// The portal is missing or failed: the next viewer has it tried again.
+    Failed { why: str }
+}
+
+struct State {
+    consent: Consent = .None
+    /// How many sessions there have been.
+    count: u64 = 0
+    /// A restore token is kept: a session started now opens without asking the person.
+    has_token: bool = false
+    is_leaving: bool = false
+}
+
+/// What a Wayland session's screen takes of the computer.
+pub bundle System = {
+    remoted.media.wayland.bus.Native, remoted.media.wayland.pipewire.Native, remoted.media.desk.Native, terminals.Native, std.sys.Fs, std.sys.Poll,
+    std.sys.Clock, std.sys.Process, std.Log,
+}
+
+/// The screen of this computer's Wayland session.
+pub shareable service Desktop {
+    /// PipeWire's version, or why it cannot be used. A look at the computer calls it.
+    fn look() -> std.Result<str, str>;
+    /// `/info`'s `consent`, and the words that go with it.
+    fn consent() -> (str, Option<str>);
+    /// The picture's size: the last one there was, else a guess the first picture corrects.
+    fn size() -> cast.geometry.Size;
+    /// Owns the session bus, until [[Desktop.leave]].
+    fn keep();
+    /// Shows the screen on the stage, asking for it on the session bus at `address`.
+    fn show(stage: remoted.media.Stage, address: str) fails { remoted.media.Unshown };
+    fn leave();
+}
+
+/// `token_file` is where the portal's restore token is kept, if anywhere.
+pub layer Portal(token_file: Option<str>): Desktop needs { System, remoted.media.Pipeline } {
+    let state: std.sync.Mutex<State> = std.sync.Mutex.new<State>(State {})
+    let size_seen: std.sync.Mutex<Option<cast.geometry.Size>> = std.sync.Mutex.new<Option<cast.geometry.Size>>(.None)
+    let orders: std.sync.Channel<Order> = std.sync.Channel.new<Order>(ORDERS_MOST)
+    // Rings the bus's task while it has a bus. None or one.
+    let bells: std.sync.Mutex<Vec<std.sys.Waker>> = no_bells()
+    // The last session that ended under its screen and why, and what wakes the screen to see it.
+    let ended: std.sync.Mutex<Option<(u64, str)>> = std.sync.Mutex.new<Option<(u64, str)>>(.None)
+    let watching: std.sync.Mutex<Vec<std.sys.Waker>> = no_bells()
+    defer end(move orders, move bells, move watching)
+
+    fn look() -> std.Result<str, str> {
+        look_for_token(state, token_file)
+        remoted.media.wayland.pipewire.available()
+    }
+
+    fn consent() -> (str, Option<str>) {
+        let now: u64 = std.sys.Clock.now()
+        state.with({ mut s => s.said(now) })
+    }
+
+    fn size() -> cast.geometry.Size {
+        let seen: Option<cast.geometry.Size> = size_seen.with({ mut s => s })
+        seen ?? cast.geometry.Size { w: 1920, h: 1080 }
+    }
+
+    fn keep() {
+        while (try orders.recv()).ok() is .Some(order) {
+            match move order {
+                .Start { address, answered } => {
+                    if run_session(state, orders, bells, token_file, address, move answered) is .Some((number, why)) {
+                        ended.with({ mut e => e = .Some((number, why.clone())) })
+                        ring(watching)
+                    }
+                },
+                .Leave => break,
+                other => other.refuse(),
+            }
+        }
+        orders.close()
+        refuse_all(orders)
+    }
+
+    fn show(stage: remoted.media.Stage, address: str) fails { remoted.media.Unshown } {
+        let asked: std.Result<(u64, remoted.media.wayland.portal.Session), str> = ask(state, orders, bells, address)
+        let (number, session): (u64, remoted.media.wayland.portal.Session) = match asked {
+            .Ok(granted) => granted.clone(),
+            .Err(why) => fail .Because { why: why.clone() },
+        }
+        let ended: std.Result<(), remoted.media.Unshown> = play(stage, orders, bells, size_seen, number, session, ended, watching)
+        release_all(watching)
+        // The portal's session ends with the screen, its indicator with it; a restore token reopens it unasked.
+        state.with({ mut s => if s.consent is .Granted { number: now, .. } && now == number { s.consent = .None } })
+        send(orders, bells, .Close { number })
+        ended?
+    }
+
+    fn leave() {
+        state.with({ mut s => s.is_leaving = true })
+        let left: std.Result<(), std.sync.SendError<Order>> = orders.try_send(.Leave)
+        if move left is .Err(refused) { drop_unsent(move refused) }
+        ring(bells)
+    }
+}
+
+priv fn no_bells() -> std.sync.Mutex<Vec<std.sys.Waker>> { std.sync.Mutex.new<Vec<std.sys.Waker>>(Vec.new_linear<std.sys.Waker>()) }
+
+priv fn end(
+    move orders: std.sync.Channel<Order>, move bells: std.sync.Mutex<Vec<std.sys.Waker>>, move watching: std.sync.Mutex<Vec<std.sys.Waker>>,
+) needs { remoted.media.wayland.bus.Native } {
+    orders.close_drain({ move order => order.refuse() })
+    Vec.drain_with(std.sync.Mutex.into_inner(move bells)) { move bell => bell.release() }
+    Vec.drain_with(std.sync.Mutex.into_inner(move watching)) { move bell => bell.release() }
+}
+
+priv fn release_all(bells: std.sync.Mutex<Vec<std.sys.Waker>>) {
+    let none: Vec<std.sys.Waker> = bells.with({ mut all => std.mem.replace(mut all, Vec.new_linear<std.sys.Waker>()) })
+    Vec.drain_with(move none) { move bell => bell.release() }
+}
+
+priv fn refuse_all(orders: std.sync.Channel<Order>) needs { remoted.media.wayland.bus.Native } {
+    while orders.try_recv().ok() is .Some(order) { order.refuse() }
+}
+
+priv fn drop_unsent(move e: std.sync.SendError<Order>) needs { remoted.media.wayland.bus.Native } {
+    match move e {
+        .Full { item } => item.refuse(),
+        .Closed { item } => item.refuse(),
+    }
+}
+
+/// Wakes the bus's task, if it waits for the bus.
+priv fn ring(bells: std.sync.Mutex<Vec<std.sys.Waker>>) {
+    let one: Vec<std.sys.Waker> = bells.with({ mut all =>
+        let held: Vec<std.sys.Waker> = Vec.new_linear<std.sys.Waker>()
+        for i in 0..all.len_linear() { held.push_linear(all[i].share()) }
+        move held
+    })
+    Vec.drain_with(move one) { move bell =>
+        bell.wake()
+        bell.release()
+    }
+}
+
+/// Hands an order to the bus's task, waiting for room.
+priv fn send(orders: std.sync.Channel<Order>, bells: std.sync.Mutex<Vec<std.sys.Waker>>, move order: Order) needs { remoted.media.wayland.bus.Native } {
+    // It takes orders once it was woken, so that is seen to before there is a wait.
+    if orders.len() >= ORDERS_MOST { ring(bells) }
+    let sent: std.Result<(), std.sync.SendError<Order>> = orders.send(move order)
+    if move sent is .Err(refused) { drop_unsent(move refused) }
+    ring(bells)
+}
+
+priv fn look_for_token(state: std.sync.Mutex<State>, file: Option<str>) needs { std.sys.Fs } {
+    let has_token: bool = if file is .Some(f) { remoted.media.wayland.portal.read_token(f) is .Some(_) } else { false }
+    state.with({ mut s => s.has_token = has_token })
+}
+
+fn State.said(s: State, now: u64) -> (str, Option<str>) {
+    match s.consent {
+        .None => if s.has_token {
+            ("remembered", .None)
+        } else {
+            ("none", .Some("the person at this computer will be asked to allow sharing its screen when a viewer opens it"))
+        },
+        .Asking { since } => ("pending", .Some("$ASKING (asked ${(now - since) / SECOND} s ago)")),
+        .Granted { .. } => ("granted", .None),
+        .Refused { why, .. } => ("refused", .Some(why.clone())),
+        .Failed { why } => ("failed", .Some(why.clone())),
+    }
+}
+
+/// What somebody who wants the screen is to do.
+@derive(Eq, Show)
+enum Next { Have(u64, remoted.media.wayland.portal.Session), Hear { why: str }, Ask }
+
+fn State.next(mut s: State, now: u64) -> Next {
+    if s.is_leaving { return .Hear { why: "remoted stopped" } }
+    match s.consent {
+        .Granted { number, session } => return .Have(number, session.clone()),
+        .Asking { .. } => return .Hear { why: ASKING },
+        .Refused { at, why } => if now - at < ASK_AGAIN_AFTER {
+            return .Hear { why: "$why; they will be asked again in ${std.num.max((ASK_AGAIN_AFTER - (now - at)) / SECOND, 1)} s" }
+        },
+        _ => {},
+    }
+    s.consent = .Asking { since: now }
+    .Ask
+}
+
+/// The session, started (or restored) when there is none: waits a few seconds for a restore token to answer, else says that the
+/// person is being asked and lets the dialog run on.
+priv fn ask(
+    state: std.sync.Mutex<State>, orders: std.sync.Channel<Order>, bells: std.sync.Mutex<Vec<std.sys.Waker>>, address: str,
+) -> std.Result<(u64, remoted.media.wayland.portal.Session), str> needs { remoted.media.wayland.bus.Native, std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    match state.with({ mut s => s.next(now) }) {
+        .Have(number, session) => return .Ok((number, session)),
+        .Hear { why } => return .Err(why),
+        .Ask => {},
+    }
+    let answered: std.sync.Channel<()> = std.sync.Channel.unbounded<()>()
+    send(orders, bells, .Start { address: address.clone(), answered: answered.sink() })
+    let _ = answered.recv_timeout(QUICK_ANSWER)
+    answered.release()
+    state.with({ mut s =>
+        match s.consent {
+            .Granted { number, session } => .Ok((number, session.clone())),
+            .Refused { why, .. } | .Failed { why } => .Err(why.clone()),
+            _ => .Err(ASKING),
+        }
+    })
+}
+
+// The bus's task.
+
+/// One session on the bus, from the question to its end. Its number and why, when it ended before it was done with.
+priv fn run_session(
+    state: std.sync.Mutex<State>, orders: std.sync.Channel<Order>, bells: std.sync.Mutex<Vec<std.sys.Waker>>, token_file: Option<str>,
+    address: str, move answered: std.sync.Sink<()>,
+) -> Option<(u64, str)> needs { System } {
+    let opened: std.Result<remoted.media.wayland.bus.Bus, remoted.media.wayland.bus.Unanswered> =
+        remoted.media.wayland.bus.Bus.open(address, remoted.media.wayland.portal.SERVICE)
+    let b: remoted.media.wayland.bus.Bus = match move opened {
+        .Ok(b) => move b,
+        .Err(e) => {
+            on_bus_missing(state, address, e)
+            tell_answered(move answered)
+            return .None
+        },
+    }
+    let ended: Option<(u64, str)> = .None
+    // From here on remoted's end is heard.
+    bells.with({ mut all => all.push_linear(b.waker()) })
+    let entered: std.Result<(), remoted.media.wayland.bus.Unanswered> = try b.enter(remoted.media.desk.own_uid(), || is_leaving(state))
+    match entered {
+        .Err(e) => {
+            on_bus_missing(state, address, e)
+            tell_answered(move answered)
+        },
+        .Ok(_) => {
+            let asking: remoted.media.wayland.portal.Asking =
+                remoted.media.wayland.portal.Asking { token_file: token_file.clone(), pid: std.sys.Process.pid() }
+            let started: std.Result<remoted.media.wayland.portal.Session, remoted.media.wayland.portal.Refusal> =
+                remoted.media.wayland.portal.start(mut b, asking, || is_leaving(state))
+            // The portal has given one, or refused the one there was.
+            look_for_token(state, token_file)
+            let now: u64 = std.sys.Clock.now()
+            let granted: Option<(u64, remoted.media.wayland.portal.Session)> = settle(state, started, now)
+            tell_answered(move answered)
+            if granted is .Some((number, session)) {
+                if serve(mut b, state, orders, number, session) is .Some(why) { ended = .Some((number, why)) }
+            }
+        },
+    }
+    release_all(bells)
+    b.close()
+    ended
+}
+
+priv fn is_leaving(state: std.sync.Mutex<State>) -> bool { state.with({ mut s => s.is_leaving }) }
+
+priv fn on_bus_missing(state: std.sync.Mutex<State>, address: str, e: remoted.media.wayland.bus.Unanswered) needs { std.Log } {
+    let why: str = "cannot reach the session bus at $address: ${e.words()}"
+    remoted.log.warn(HERE, "portal: $why")
+    state.with({ mut s => s.consent = .Failed { why: why.clone() } })
+}
+
+/// Notes what the portal answered. The session, when there is one.
+priv fn settle(
+    state: std.sync.Mutex<State>, started: std.Result<remoted.media.wayland.portal.Session, remoted.media.wayland.portal.Refusal>, now: u64,
+) -> Option<(u64, remoted.media.wayland.portal.Session)> needs { std.Log } {
+    match started {
+        .Ok(session) => {
+            let input: str = if session.input { "on" } else { "off" }
+            let cursor: str = if session.cursor_metadata { "as metadata" } else { "in the picture" }
+            remoted.log.info(HERE, "portal: screen cast granted (${session.streams.len()} stream(s), input $input, cursor $cursor)")
+            let number: u64 = state.with({ mut s =>
+                s.count += 1
+                s.consent = .Granted { number: s.count, session: session.clone() }
+                s.count
+            })
+            .Some((number, session.clone()))
+        },
+        .Err(.Refused) => {
+            remoted.log.info(HERE, "portal: the person at the computer did not allow sharing")
+            state.with({ mut s => s.consent = .Refused { at: now, why: remoted.media.wayland.portal.Refusal.Refused.words() } })
+            .None
+        },
+        .Err(e) => {
+            remoted.log.warn(HERE, "portal: ${e.words()}")
+            state.with({ mut s => s.consent = .Failed { why: e.words() } })
+            .None
+        },
+    }
+}
+
+/// Does what is asked of the session until it ends. Why it did, when nobody here ended it: its pictures may go on without
+/// it, but nothing a viewer does would arrive any more.
+priv fn serve(
+    mut b: remoted.media.wayland.bus.Bus, state: std.sync.Mutex<State>, orders: std.sync.Channel<Order>, number: u64,
+    session: remoted.media.wayland.portal.Session,
+) -> Option<str> needs { System } {
+    loop {
+        while orders.try_recv().ok() is .Some(order) {
+            if carry_out(mut b, state, number, session, move order) {
+                session.close(mut b)
+                return .None
+            }
+        }
+        let heard: std.Result<Option<remoted.media.wayland.dbus.Message>, remoted.media.wayland.bus.Unanswered> = try b.listen(|| is_leaving(state))
+        // What the log says of it, and what viewers are told.
+        let over: Option<(str, str)> = match heard {
+            .Ok(.Some(m)) => if session.is_closed_by(m) {
+                .Some(("the session was closed (sharing stopped at the computer)", "the screen cast ended"))
+            } else {
+                .None
+            },
+            .Ok(.None) => .None,
+            .Err(.Leaving) => {
+                session.close(mut b)
+                return .None
+            },
+            .Err(e) => .Some(("the session bus: ${e.words()}", "the session bus: ${e.words()}")),
+        }
+        if over is .Some((words, why)) {
+            remoted.log.info(HERE, "portal: $words")
+            state.with({ mut s => if s.consent is .Granted { .. } { s.consent = .None } })
+            return .Some(why.clone())
+        }
+    }
+}
+
+/// Whether the session is to end.
+priv fn carry_out(
+    mut b: remoted.media.wayland.bus.Bus, state: std.sync.Mutex<State>, number: u64, session: remoted.media.wayland.portal.Session, move order: Order,
+) -> bool needs { System } {
+    match move order {
+        .Tell { number: of, notices } => if of == number {
+            for n in notices { session.notify(mut b, n.method, n.rest, || is_leaving(state)) }
+        },
+        .Pictures { number: of, to } => {
+            if of != number {
+                give(move to, .No { why: "the desktop portal's session is over" })
+            } else {
+                give(move to, match move session.pipewire(mut b, || is_leaving(state)) {
+                    .Ok(fd) => .From(move fd),
+                    .Err(why) => .No { why },
+                })
+            }
+        },
+        // The last screen has ended and this one is already asked for: it is not the session's end.
+        .Close { number: of } => return of == number,
+        .Start { address: _, answered } => tell_answered(move answered),
+        .Leave => {},
+    }
+    false
+}
+
+// The screen's own task.
+
+/// Shows a session's pictures and hands it what viewers do.
+priv fn play(
+    stage: remoted.media.Stage, orders: std.sync.Channel<Order>, bells: std.sync.Mutex<Vec<std.sys.Waker>>,
+    size: std.sync.Mutex<Option<cast.geometry.Size>>, number: u64, session: remoted.media.wayland.portal.Session,
+    ended: std.sync.Mutex<Option<(u64, str)>>, watching: std.sync.Mutex<Vec<std.sys.Waker>>,
+) -> std.Result<(), remoted.media.Unshown> needs { System, remoted.media.Pipeline } {
+    let asked: std.sync.Channel<Pictures> = std.sync.Channel.unbounded<Pictures>()
+    send(orders, bells, .Pictures { number, to: asked.sink() })
+    let got: std.Result<Pictures, std.sync.ChannelClosed> = try asked.recv()
+    asked.close_drain({ move p => p.drop() })
+    let fd: remoted.media.wayland.bus.Handed = match move got {
+        .Ok(.From(fd)) => move fd,
+        .Ok(.No { why }) => return .Err(.Because { why }),
+        .Err(_) => return .Err(.Because { why: "remoted stopped" }),
+    }
+    let on: remoted.media.wayland.portal.Stream = session.streams[0]
+    let opened: std.Result<remoted.media.wayland.pipewire.Stream, str> = remoted.media.wayland.pipewire.Stream.open(move fd, on.node)
+    let stream: remoted.media.wayland.pipewire.Stream = match move opened {
+        .Ok(s) => move s,
+        .Err(why) => return .Err(.Because { why }),
+    }
+    provide { cast.convert.Convert.Portable } {
+        provide { remoted.media.wayland.pipewire.Screen(move stream, stage.scene.hub, size, number, ended, watching) } {
+            provide { Hands(orders, bells, size, number, session) } { try stage.play() }
+        }
+    }
+}
+
+/// What viewers do, on its way to the portal. A session without input (a screen cast alone) is only watched.
+layer Hands(
+    orders: std.sync.Channel<Order>, bells: std.sync.Mutex<Vec<std.sys.Waker>>, size: std.sync.Mutex<Option<cast.geometry.Size>>, number: u64,
+    session: remoted.media.wayland.portal.Session,
+): cast.input.InputSink needs { remoted.media.wayland.bus.Native } {
+    let hands: std.sync.Mutex<remoted.media.wayland.input.Hands> =
+        std.sync.Mutex.new<remoted.media.wayland.input.Hands>(remoted.media.wayland.input.Hands.new())
+
+    fn types_key(key: str, code: Option<str>) -> bool { session.input && remoted.media.wayland.input.types_key(key, code) }
+
+    fn handle(event: cast.input.InputEvent) {
+        if !session.input { return }
+        let picture: Option<cast.geometry.Size> = size.with({ mut s => s })
+        let on: remoted.media.wayland.input.Target = remoted.media.wayland.input.Target {
+            node: session.streams[0].node, logical: session.streams[0].size, picture: picture ?? cast.geometry.Size { w: 0, h: 0 },
+        }
+        if event is .Text { text } {
+            let at: u64 = 0
+            while at < text.len() {
+                let to: u64 = std.num.min(at + TEXT_PART, text.len())
+                while to < text.len() && (text.byte(to) & 0xc0) == 0x80 { to += 1 }
+                let part: str = text[at..to].clone()
+                pass_on(orders, bells, number, hands.with({ mut h => h.told_of(.Text { text: part.clone() }, on) }))
+                at = to
+            }
+            return
+        }
+        pass_on(orders, bells, number, hands.with({ mut h => h.told_of(event, on) }))
+    }
+}
+
+priv fn pass_on(
+    orders: std.sync.Channel<Order>, bells: std.sync.Mutex<Vec<std.sys.Waker>>, number: u64, notices: Vec<remoted.media.wayland.input.Notice>,
+) needs { remoted.media.wayland.bus.Native } {
+    if !notices.is_empty() { send(orders, bells, .Tell { number, notices: notices.clone() }) }
+}

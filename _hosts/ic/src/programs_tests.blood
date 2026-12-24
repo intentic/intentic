@@ -1,0 +1,18 @@
+namespace ic.programs
+
+test "a child is not asked for events unless its command says so" {
+    provide { bounded.Programs.Scripted, std.sys.MemFs } {
+        bounded.Script.on("docker", bounded.said(""))
+        provide { WithoutEvents } {
+            let _plain = bounded.Programs.capture(bounded.cmd("docker", ["ps"]), std.time.seconds(1))?
+            let _asked = bounded.Programs.capture(
+                bounded.cmd("docker", ["ps"]).with(ic_client.EVENTS_ENV, "1"),
+                std.time.seconds(1),
+            )?
+        }
+        let said = [ran.cmd.env.any({ change => change.name == ic_client.EVENTS_ENV && change.value is .Some(_) })
+            for ran in bounded.Script.ran()]
+        assert said == [false, true]
+        assert bounded.Script.ran()[0].cmd.env.any({ change => change.name == ic_client.EVENTS_ENV && change.value is .None })
+    }
+}

@@ -1,0 +1,9 @@
+/// The control socket between intentic-netd and the Node daemon: length-prefixed JSON frames over one Unix socket, netd
+/// owning every socket and byte and Node every decision about them.
+Package {
+    name: "netd_wire"
+    src: "src"
+    caps: []
+    test_caps: [.Fs]
+    deps: [Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" } }]
+}

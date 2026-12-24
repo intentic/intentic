@@ -1,0 +1,140 @@
+/// Every port netd binds, each accepting while Node starts, stops or crashes. Node names the ports; a port it names again unchanged
+/// keeps its listener and its connections.
+///
+/// A connection that sends no request has `HEAD_PATIENCE` for one, first or next, and one on the loopback port has `FIRST_BYTE_PATIENCE`
+/// to say whether it speaks TLS and as long again for the handshake: a client that connects and says nothing holds nothing for good.
+namespace netd.listen
+
+priv const TLS_HANDSHAKE_BYTE: u8 = 0x16
+pub const FIRST_BYTE_PATIENCE: u64 = 10 * netd.span.SECOND
+pub const HEAD_PATIENCE: u64 = 30 * netd.span.SECOND
+
+priv struct Port {
+    listener: netd.route.Listener
+    endpoint: netd_wire.Endpoint
+    /// None while the host's name is being looked up.
+    door: Option<reactor.Listener>
+}
+
+pub struct Ports { priv ports: Vec<Port> = [] }
+
+/// A port whose host is a name, for the caller to look up and answer with `Ports.found`.
+@derive(Eq, Show)
+pub struct Unresolved { pub listener: netd.route.Listener, pub host: str }
+
+pub fn Ports.new() -> Ports { Ports {} }
+
+/// Binds what the config names and is not bound yet, and gives up what it no longer names. A port that cannot be bound is left for the
+/// next config.
+pub fn Ports.apply(mut p: Ports, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, config: netd_wire.ListenConfig) -> Vec<Unresolved> needs { reactor.System, std.Log } {
+    let unresolved: Vec<Unresolved> = []
+    let wanted: [(netd.route.Listener, Option<netd_wire.Endpoint>); 3] = [(.Daemon, .Some(config.daemon.clone())), (.Preview, config.preview.clone()), (.Loopback { tls: false }, config.loopback.clone())]
+    // All that goes, goes first: a port may move from one of the three to another.
+    for (listener, endpoint) in wanted {
+        let .Some(i) = p.place(listener) else { continue }
+        if endpoint == .Some(p.ports[i].endpoint.clone()) { continue }
+        note(.Info, "unbinding", listener, p.ports[i].endpoint, .None)
+        if p.ports[i].door is .Some(door) { l.stop_listening(door) }
+        let _ = p.ports.try_remove(i)
+    }
+    for (listener, endpoint) in wanted {
+        let .Some(at) = endpoint else { continue }
+        if p.place(listener) is .Some(_) { continue }
+        if (try std.sys.IpAddr.parse(bare(at.host))).ok() is .Some(ip) {
+            p.bind(mut l, listener, at, [ip])
+        } else {
+            p.ports.push(Port { listener, endpoint: at.clone(), door: .None })
+            unresolved.push(Unresolved { listener, host: at.host.clone() })
+        }
+    }
+    unresolved
+}
+
+/// The addresses a host's name stands for, none when nobody knows it.
+pub fn Ports.found(mut p: Ports, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, name: Unresolved, addresses: Vec<std.sys.IpAddr>) needs { reactor.System, std.Log } {
+    let .Some(i) = p.place(name.listener) else { return }
+    // Another config came in the meantime.
+    if p.ports[i].door is .Some(_) || p.ports[i].endpoint.host != name.host { return }
+    let endpoint: netd_wire.Endpoint = p.ports[i].endpoint.clone()
+    let _ = p.ports.try_remove(i)
+    p.bind(mut l, name.listener, endpoint, addresses)
+}
+
+/// The port a listener is bound to.
+pub fn Ports.port_of(p: Ports, l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener) -> Option<u16> needs { reactor.System } {
+    let i: u64 = p.place(listener)?
+    let door: reactor.Listener = p.ports[i].door?
+    .Some(l.port_of(door))
+}
+
+priv fn Ports.place(p: Ports, listener: netd.route.Listener) -> Option<u64> { p.ports.find_index { port => port.listener == listener } }
+
+// The first address that lets itself be bound.
+priv fn Ports.bind(mut p: Ports, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, endpoint: netd_wire.Endpoint, addresses: Vec<std.sys.IpAddr>) needs { reactor.System, std.Log } {
+    let error: str = "no address for the host"
+    for ip in addresses {
+        try {
+            // A client that vanished is noticed by the kernel's own probes.
+            let door: reactor.Listener = l.listen(.Ip { addr: std.sys.SocketAddr.from_ip(ip, endpoint.port) }, .Port { listener }, reactor.ListenOptions { keepalive: .Some(relay.WATCHED) })?
+            p.ports.push(Port { listener, endpoint: endpoint.clone(), door: .Some(door) })
+            note(.Info, "listening", listener, endpoint, .None)
+            return
+        } catch {
+            reactor.Failed { kind } => { error = "$kind" },
+        }
+    }
+    note(.Error, "could not bind", listener, endpoint, .Some(error))
+}
+
+priv fn note(level: std.log.Level, what: str, listener: netd.route.Listener, endpoint: netd_wire.Endpoint, why: Option<str>) needs { std.Log } {
+    let name: str = match listener {
+        .Daemon => "Daemon",
+        .Preview => "Preview",
+        _ => "Loopback",
+    }
+    let error: str = (why ?? "").clone()
+    let fields: [std.log.Field; 4] = [.Str("listener", name), .Str("host", endpoint.host), .Uint("port", endpoint.port.to_u64()), .Str("error", error)]
+    std.Log.log(level, "", what, if why is .Some(_) { fields[..] } else { fields[..3] })
+}
+
+// An IPv6 address may come in brackets.
+priv fn bare(host: str) -> str { if host.starts_with("[") && host.ends_with("]") { host[1..host.len() - 1].clone() } else { host.clone() } }
+
+/// Somebody connected to a port.
+pub fn accepted(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, stream: reactor.Stream) {
+    if listener is .Loopback { .. } {
+        l.rename(stream, .First)
+        l.idle_after(stream, FIRST_BYTE_PATIENCE)
+    } else {
+        speak(mut l, listener, stream)
+    }
+}
+
+/// The first byte of a connection to the loopback port is there, which the certified name and the bare `http://127.0.0.1` share: it
+/// says which of the two this is.
+pub fn first_byte(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, tls: netd.tls.Tls, stream: reactor.Stream) needs { reactor.System } {
+    let input: [u8] = l.input(stream)
+    if input.is_empty() {
+        if l.is_ended(stream) { l.close(stream) }
+        return
+    }
+    let is_hello: bool = input[0] == TLS_HANDSHAKE_BYTE
+    l.idle_after(stream, 0)
+    if !is_hello {
+        speak(mut l, .Loopback { tls: false }, stream)
+    } else if tls.has_certificate() {
+        l.rename(stream, .Shaking)
+        tls.serve(mut l, stream, FIRST_BYTE_PATIENCE)
+    } else {
+        // Closing lets the browser fall to its next candidate.
+        l.reset(stream)
+    }
+}
+
+/// Serves HTTP on a stream, whatever brought it: a port, the edge's tunnel or a parent's uplink. The one place where the protocol a
+/// connection speaks is chosen: a port's client begins with whichever version it likes, and a carrier's stream is HTTP/1.1.
+pub fn speak(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, stream: reactor.Stream) {
+    l.rename(stream, .Near { listener })
+    let one: reactor.http1.ServerOptions = reactor.http1.ServerOptions { head_patience: HEAD_PATIENCE }
+    if listener is .Tunnel | .Parent { l.serve_http(stream, one) } else { l.serve_any_http(stream, one, reactor.http2.ServerOptions { head_patience: HEAD_PATIENCE }) }
+}

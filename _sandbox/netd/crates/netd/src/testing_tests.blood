@@ -1,0 +1,79 @@
+/// What the tests of this package share.
+namespace netd.testing
+
+/// An empty directory of this test's own, until `sweep`. In memory where there is such a place: on a disk that others keep busy, a flush
+/// alone can take longer than a test may.
+pub fn scratch(name: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let dir: str = place(name)
+    let _ = try std.sys.Fs.remove_tree(dir)
+    let _ = try std.sys.Fs.make_dir_all(dir)
+    dir
+}
+
+/// Removes what `scratch` made for `name`, with everything in it.
+pub fn sweep(name: str) needs { std.sys.Fs, std.sys.Process } { let _ = try std.sys.Fs.remove_tree(place(name)) }
+
+priv fn place(name: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let memory: bool = (try std.sys.Fs.exists("/dev/shm")).ok() ?? false
+    "${if memory { "/dev/shm" } else { "/tmp" }}/netd-blood-$name-${std.sys.Process.pid()}"
+}
+
+/// Whether running `program` went well.
+pub fn run(program: str, arguments: Vec<str>) -> bool needs { std.sys.Process } {
+    let output: Option<std.sys.Output> = (try std.sys.Process.run_status(std.sys.Command {
+        program: program.clone(),
+        args: arguments.clone(),
+        cwd: "",
+        stdout: .Null,
+        stderr: .Null,
+        timeout_ns: 10 * netd.span.SECOND,
+    })).ok()
+    if output is .Some(ended) { ended.status is .Code { code: 0 } } else { false }
+}
+
+/// A command line of plain text.
+pub fn line(arguments: Vec<str>) -> Vec<std.bytes.Bytes> {
+    let found: Vec<std.bytes.Bytes> = []
+    for argument in arguments {
+        let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+        bytes.push_str(argument)
+        found.push(bytes)
+    }
+    found
+}
+
+/// The other way round.
+pub fn texts(line: Vec<std.bytes.Bytes>) -> Vec<str> {
+    let found: Vec<str> = []
+    for argument in line { found.push(std.text.from_utf8_lossy(argument.view_of())) }
+    found
+}
+
+/// A look every ten milliseconds until `done` or `within` has passed: whether it came.
+pub fn settles(within: u64, done: || -> bool) -> bool needs { std.sys.Clock } {
+    let until: u64 = std.sys.Clock.now() + within
+    loop {
+        if done() { return true }
+        if std.sys.Clock.now() >= until { return false }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+/// Alive, as opposed to gone or a zombie nobody has reaped yet.
+pub fn runs(pid: u32) -> bool needs { std.sys.Fs } {
+    if netd.files.text("/proc/$pid/stat") is .Some(stat) { netd.cgroup.stat_field(stat, 3) != .Some("Z") } else { false }
+}
+
+/// Whether `pid` ignores SIGTERM or handles it by now. A shell that was just started has not come to its `trap` yet, and under load that
+/// takes a while.
+pub fn minds_sigterm(pid: u32) -> bool needs { std.sys.Fs } {
+    for line in (netd.files.text("/proc/$pid/status") ?? "").lines() {
+        for name in ["SigIgn:", "SigCgt:"] {
+            let .Some(mask) = netd.names.after(line, name) else { continue }
+            // Signal 15 is the third bit of the fourth digit from the end.
+            let digits: str = mask.trim()
+            if digits.len() >= 4 && (netd.files.hex_digit(digits.byte(digits.len() - 4)) ?? 0) & 4 != 0 { return true }
+        }
+    }
+    false
+}

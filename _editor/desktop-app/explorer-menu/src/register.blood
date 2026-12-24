@@ -1,0 +1,163 @@
+/// Registering and removing the identity package (README.md, "Signing, and the one UAC prompt").
+///
+/// The package a release signed is registered first, when the release shipped one. Otherwise one is made and signed here,
+/// whose certificate's public half the PC comes to trust through one UAC prompt, and whose key is then deleted.
+///
+/// Removing the package needs no administrator and leaves the certificate, which without its key vouches for nothing new:
+/// taking it out would cost another UAC prompt.
+namespace explorer_menu
+
+/// The package's name, whoever signed it.
+priv const PACKAGE: str = "Intentic.ExplorerMenu"
+/// The package a release signed with Intentic's certificate, beside this DLL when the release had one.
+priv const SIGNED_PACKAGE: str = "intentic-explorer-menu.msix"
+
+/// The first Windows 11 build. Windows 10's context menu is the classic one, where the installer's registry entry is
+/// already a first-class citizen, so there is nothing to register there.
+priv const FIRST_WINDOWS_11_BUILD: u64 = 22_000
+
+/// `quiet`: never show a prompt (an update, a passive or silent install, anything nobody is watching).
+priv fn register(quiet: bool) -> str needs { Machine, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Refused } {
+    let known: Option<u64> = try std.num.parse_u64(Machine.build().trim())
+    let .Some(build) = known else {
+        fail Refused { why: "could not read the Windows build number" }
+    }
+    if build < FIRST_WINDOWS_11_BUILD {
+        fail Refused { why: "Windows build $build has the classic menu only; its registry entry stays" }
+    }
+    let dll = Machine.dll()
+    if dll.len() == 0 { fail Refused { why: "could not tell which folder this DLL is in" } }
+    let folder = folder_of(dll)
+    let app = inside(folder, APP)
+    if !is_file(app) { fail Refused { why: "$app is not there" } }
+
+    let signed = inside(folder, SIGNED_PACKAGE)
+    if is_file(signed) {
+        match (try replace_package(signed, folder)) {
+            .Ok(_) => return "the release's signed package registered for $folder",
+            // A signed package that will not register (a certificate Windows stopped trusting, say) is no reason to go
+            // without the menu: carry on as a build without one would.
+            .Err(refused) => log("register: the release's signed package failed, signing one here: ${refused.why}"),
+        }
+    }
+
+    let template = Machine.manifest()
+    let version = version_of(template)
+    let ours = Machine.packages(PACKAGE)?
+    for package in ours {
+        if package.publisher == PUBLISHER && package.version == version && same_folder(package.location, folder) {
+            return "already registered (version $version); nothing to do"
+        }
+    }
+    if quiet {
+        if ours.len() > 0 {
+            return "kept the existing registration; this install is quiet, and replacing it needs one admin prompt"
+        }
+        fail Refused { why: "signing here needs one admin prompt, and this install is quiet; the next interactive install asks" }
+    }
+    sign_and_register(filled(template), folder)?
+    "signed on this PC and registered for $folder (version $version)"
+}
+
+/// The package made of `manifest`, signed with a certificate made for it alone and registered for `folder`. Its key is
+/// gone afterwards, however that went.
+priv fn sign_and_register(manifest: str, folder: str) needs { Machine, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Refused } {
+    defer end_certificate()
+    let process = Machine.process_id()
+    let certificate = Machine.new_certificate(PUBLISHER, "Intentic-ExplorerMenu-$process-${std.sys.Clock.wall().ns}")?
+    let package = "${Machine.temporary()}intentic-explorer-menu-$process.msix"
+    defer remove_file(package)
+    Machine.write_package(package, manifest)?
+    Machine.sign(package)?
+    trust_elevated(certificate)?
+    replace_package(package, folder)?
+}
+
+/// Deletes the signing key. One that stays could sign another package this PC would trust, so that is worth a line.
+priv fn end_certificate() needs { Machine, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    if !Machine.end_certificate() { log("could not delete the signing key") }
+}
+
+priv fn unregister() -> str needs { Machine } fails { Refused } {
+    let ours = Machine.packages(PACKAGE)?
+    for package in ours { Machine.remove_package(package.full_name)? }
+    "${ours.len()} package(s) removed"
+}
+
+/// The package file at `path` registered for `folder`, and then every other copy of ours removed: a release's and this
+/// PC's have different publishers, and so different family names, and both registered would put the entry in the menu
+/// twice. In that order, so that a package that will not register leaves the one already working in place (and the menu
+/// with it) rather than nothing.
+priv fn replace_package(path: str, folder: str) needs { Machine } fails { Refused } {
+    let full_name = Machine.full_name(path)?
+    let package = file_uri(path)
+    let location = file_uri(inside(folder, ""))
+    if (try Machine.add_package(package, location)) is .Err(refused) {
+        // The same identity already registered with other contents or for another folder is refused as a conflict: that
+        // copy goes first, and the add is tried once more.
+        if !Machine.packages(PACKAGE)?.any({ old => old.full_name == full_name }) { fail refused }
+        Machine.remove_package(full_name)?
+        Machine.add_package(package, location)?
+    }
+    for old in Machine.packages(PACKAGE)? {
+        if old.full_name != full_name { Machine.remove_package(old.full_name)? }
+    }
+}
+
+/// `file:///C:/Users/...`, percent-encoded, which is the spelling of a path Windows.Foundation.Uri takes.
+priv fn file_uri(path: str) -> str {
+    let uri = "file:///"
+    for i in 0..path.len() {
+        let byte = path.byte(i)
+        if byte == '\\' {
+            uri.push("/")
+        } else if is_plain(byte) {
+            uri.push(path[i..i + 1])
+        } else {
+            uri.push("%")
+            uri.push(hex(byte.to_u32(), "0123456789ABCDEF")[6..])
+        }
+    }
+    uri
+}
+
+/// What stands for itself in a URI's path besides letters and digits.
+priv const PLAIN: [u8; 6] = b"-._~/:"
+
+priv fn is_plain(byte: u8) -> bool {
+    let letter = (byte | 0x20) >= 'a' && (byte | 0x20) <= 'z'
+    letter || (byte >= '0' && byte <= '9') || PLAIN.any({ plain => plain == byte })
+}
+
+/// The folder `path` is in, without its closing backslash unless it is a drive's root.
+priv fn folder_of(path: str) -> str {
+    let end = path.len()
+    while end > 0 && !is_separator(path.byte(end - 1).to_u16()) { end -= 1 }
+    if end > 0 && !(end > 1 && path.byte(end - 2) == ':') { end -= 1 }
+    path[..end]
+}
+
+/// The path of `name` in `folder`.
+priv fn inside(folder: str, name: str) -> str {
+    if folder.ends_with("\\") { "$folder$name" } else { "$folder\\$name" }
+}
+
+/// Whether two paths name one folder. Windows does not tell the case of letters apart, and the installer's own spelling of
+/// the folder need not be the one the package was registered with.
+priv fn same_folder(one: str, other: str) -> bool {
+    std.text.eq_ignore_ascii_case(inside(one.replace("/", "\\"), ""), inside(other.replace("/", "\\"), ""))
+}
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    match (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))) {
+        .Ok(stat) => stat.kind is .File,
+        .Err(_) => false,
+    }
+}
+
+/// Removes a temporary file. One that will not go is left for Windows to clear.
+priv fn remove_file(path: str) needs { std.sys.Fs } {
+    match (try std.sys.Fs.remove(path)) {
+        .Ok(_) | .Err(_) => (),
+    }
+}

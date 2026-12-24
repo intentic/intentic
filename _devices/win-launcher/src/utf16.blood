@@ -1,0 +1,46 @@
+/// UTF-16 text, the form every Win32 call takes. None of it carries its NUL until `ended` adds one for the call.
+namespace launcher
+
+/// `text` with the NUL a Win32 call reads up to.
+priv fn ended(text: [u16]) -> Vec<u16> {
+    let out = Vec.with_capacity<u16>(text.len() + 1)
+    for unit in text { out.push(unit) }
+    out.push(0)
+    out
+}
+
+/// Whether `text` is `ascii`, whatever the case of its letters.
+priv fn same_ignoring_case(text: [u16], ascii: str) -> bool {
+    if text.len() != ascii.len() { return false }
+    for i in 0..text.len() {
+        let unit = text[i]
+        let lower = if unit >= 'A' && unit <= 'Z' { unit + 32 } else { unit }
+        if lower != ascii.byte(i).to_u16() { return false }
+    }
+    true
+}
+
+priv fn contains(text: [u16], unit: u16) -> bool {
+    text.any({ each => each == unit })
+}
+
+priv fn ends_with(text: [u16], unit: u16) -> bool {
+    text.len() > 0 && text[text.len() - 1] == unit
+}
+
+priv fn push_all(mut to: Vec<u16>, from: [u16]) {
+    for unit in from { to.push(unit) }
+}
+
+priv fn push_repeated(mut to: Vec<u16>, unit: u16, times: u64) {
+    for _ in 0..times { to.push(unit) }
+}
+
+/// Whether `text` starts with `prefix`, letter for letter.
+priv fn starts_with(text: [u16], prefix: str) -> bool {
+    if text.len() < prefix.len() { return false }
+    for i in 0..prefix.len() {
+        if text[i] != prefix.byte(i) { return false }
+    }
+    true
+}

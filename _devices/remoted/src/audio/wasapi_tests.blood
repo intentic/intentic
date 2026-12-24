@@ -1,0 +1,123 @@
+namespace remoted.audio.wasapi
+
+/// A computer with two outputs and a microphone unless it has none, and two programs with sound, one of them this one.
+priv layer Staged(build: u32, has_devices: bool): cast.win.sounds.Devices, cast.win.sound.Wasapi, cast.win.words.Words needs { std.sys.Process, std.sys.Clock } {
+    /// Whether a packet was just taken: there is one at a time.
+    let taken: std.sync.Mutex<bool> = std.sync.Mutex.new<bool>(false)
+    defer done(move taken)
+
+    fn endpoints(flow: cast.win.sounds.Flow) -> Vec<cast.win.sounds.Endpoint> {
+        if !has_devices { return [] }
+        match flow {
+            .Render => [
+                cast.win.sounds.Endpoint { id: "{0.0.0.00000000}.{a}", label: "Speakers (Realtek(R) Audio)", is_default: true },
+                cast.win.sounds.Endpoint { id: "{0.0.0.00000000}.{b}", label: "", is_default: false },
+            ],
+            .Capture => [cast.win.sounds.Endpoint { id: "{0.0.1.00000000}.{c}", label: "Microphone Array", is_default: true }],
+        }
+    }
+    fn default_name(flow: cast.win.sounds.Flow) -> Option<str> {
+        if !has_devices { .None } else if flow == .Render { .Some("Speakers (Realtek(R) Audio)") } else { .Some("Microphone Array") }
+    }
+    fn sessions() -> Vec<cast.win.sounds.Session> {
+        [
+            cast.win.sounds.Session { pid: 42, name: "Teams", is_active: true },
+            cast.win.sounds.Session { pid: 43, name: "", is_active: true },
+            cast.win.sounds.Session { pid: std.sys.Process.pid(), name: "remoted", is_active: true },
+        ]
+    }
+    fn program(pid: u32) -> cast.win.sounds.Program { if pid == 42 { .Is { path: "C:\\Teams.exe", description: "" } } else { .Unknown } }
+
+    /// Its number says what is heard: 1 the default output, 2 a microphone, 3 a program, 4 all but one, 5 one output.
+    fn open(heard: cast.win.sound.Heard, backlog_ms: u32) -> u64 fails { cast.win.sound.Stopped } {
+        assert backlog_ms == 2000
+        match heard {
+            .Output { device: .None } => 1,
+            .Output { device: .Some(_) } => 5,
+            .Microphone { .. } => 2,
+            .Program { pid } => if pid == 43 { fail cast.win.sound.Stopped { step: .NoProcess, code: 0 } } else { 3 },
+            .AllBut { .. } => 4,
+        }
+    }
+    fn start(_id: u64, _ms: u32) -> Option<cast.win.sound.Started> fails { cast.win.sound.Stopped } {
+        .Some(cast.win.sound.Started { channels: 2, buffer_frames: 96_000, unwatched: 0 })
+    }
+    /// The default output is another one.
+    fn is_moved(id: u64) -> bool { id == 1 }
+    fn has_exited(_id: u64) -> bool { false }
+    fn packet(id: u64, mut pcm: [i16]) -> cast.win.sound.Took fails { cast.win.sound.Stopped } {
+        let is_taken: bool = taken.with({ mut held => std.mem.replace(mut held, !held) })
+        if is_taken { return .Nothing }
+        for i in 0..pcm.len() { pcm[i] = id.to_i16() * 100 }
+        .Packet { frames: (pcm.len() / 2).to_u32(), is_discontinuity: false, start: 0 }
+    }
+    fn wait(_id: u64, _ms: u32) {}
+    fn close(_id: u64) {}
+    fn build() -> u32 { build }
+    fn message(_code: u32) -> str { "" }
+}
+
+priv fn done(move taken: std.sync.Mutex<bool>) { let _ = std.sync.Mutex.into_inner(move taken) }
+
+priv fn heard(source: remoted.audio.SourceId, exclude: Option<u32>) -> i16 needs { remoted.audio.Sounds } fails { remoted.audio.Refused, cast.audio.SoundError } {
+    let pcm: Vec<i16> = Vec.filled(remoted.audio.READ, 0i16)
+    let number: u64 = remoted.audio.Sounds.open(source, exclude)?
+    let how: std.Result<remoted.audio.Heard, cast.audio.SoundError> = try remoted.audio.Sounds.read(number, mut pcm, 50_000_000)
+    assert remoted.audio.Sounds.backlog_ns(number) == 2_000_000_000
+    remoted.audio.Sounds.close(number)
+    let _ = how?
+    // It is closed.
+    assert (try remoted.audio.Sounds.read(number, mut pcm, 0)).is_err()
+    pcm[0]
+}
+
+test "what windows plays and hears is listed by its own names and opened by its own ids" {
+    provide { std.sys.Host, awslc.Native, remoted.log.Stderr(remoted.log.Filter.silent()) } {
+        provide { Staged(19041, true) } {
+            provide { Wasapi } {
+                let list: Vec<remoted.audio.Listed> = remoted.audio.Sounds.list()
+                let seen: Vec<str> = ["${one.label}|${one.process ?? ""}|${one.is_default}|${one.reason ?? ""}" for one in list]
+                assert seen == [
+                    "Speakers (Realtek(R) Audio)||false|", "Microphone Array||false|", "Speakers (Realtek(R) Audio)||true|", "Speakers||false|",
+                    "Microphone Array||true|", "Teams|Teams.exe|false|", "process 43||false|",
+                ]
+                assert list[2].id.text().starts_with("output:speakers-realtek-r-audio-") && list[4].id.text().starts_with("mic:microphone-array-")
+                assert list[5].id == .App { pid: 42 }
+                let output: Option<i16> = try heard(list[3].id, .None)
+                let microphone: Option<i16> = try heard(.Mic, .None)
+                let program: Option<i16> = try heard(.App { pid: 42 }, .None)
+                let rest: Option<i16> = try heard(.Output, .Some(42))
+                assert (output, microphone, program, rest) == (.Some(500i16), .Some(200i16), .Some(300i16), .Some(400i16))
+                // The default output is another one now, says the read.
+                let moved: Option<i16> = try heard(.Output, .None)
+                assert moved is .None
+                assert (try remoted.audio.Sounds.name(.OutputAt { endpoint: "gone-000000" }, .None)).err()
+                    == .Some(.NoSuch { words: "no output called gone-000000 is connected to this computer" })
+                assert (try remoted.audio.Sounds.open(.App { pid: 7 }, .None)).err()
+                    == .Some(.NoSuch { words: "no program with process id 7 has sound on this computer" })
+                assert (try remoted.audio.Sounds.open(.App { pid: 43 }, .None)).err() == .Some(.Unavailable { words: "process loopback: no process 43" })
+            }
+        }
+    }
+}
+
+test "before windows 10 version 2004 no program is heard alone and without devices nothing is" {
+    provide { std.sys.Host, awslc.Native, remoted.log.Stderr(remoted.log.Filter.silent()) } {
+        provide { Staged(18363, true) } {
+            provide { Wasapi } {
+                assert remoted.audio.Sounds.list().len() == 5
+                let old: remoted.audio.Refused = .NotHere { words: "hearing one program alone, or all but one, needs Windows 10 version 2004 or later" }
+                assert (try remoted.audio.Sounds.name(.App { pid: 42 }, .None)).err() == .Some(old.clone())
+                assert (try remoted.audio.Sounds.name(.Output, .Some(42))).err() == .Some(old)
+            }
+        }
+        provide { Staged(22631, false) } {
+            provide { Wasapi } {
+                let list: Vec<remoted.audio.Listed> = remoted.audio.Sounds.list()
+                assert list[0] == remoted.audio.Listed { id: .Output, label: "Speakers", reason: .Some("this computer has no sound output") }
+                assert list[1] == remoted.audio.Listed { id: .Mic, label: "Microphone", reason: .Some("this computer has no microphone") }
+                assert (try remoted.audio.Sounds.name(.Mic, .None)).err() == .Some(.Unavailable { words: "this computer has no microphone" })
+            }
+        }
+    }
+}

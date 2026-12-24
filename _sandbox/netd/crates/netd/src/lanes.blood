@@ -1,0 +1,238 @@
+/// Reachability as outbound dials: two WebSockets at `/tunnel/v2`, `interactive` and `bulk`, each presenting the grant, this netd's
+/// identity and the daemon's transfer routes, then serving every stream the edge opens on its yamux session as one HTTP/1.1
+/// connection, routed like any listener's request. Two, since streams on one TCP connection still share its congestion window and its
+/// losses: the edge sends an announced transfer down the bulk socket, and a keystroke never queues behind it. Neither ever gives up for
+/// long, since the tunnel is this sandbox's reachability. The edge's answer declares what else it serves, and only a declared QUIC door
+/// is dialled (`netd.quic_lane`), beside the sockets.
+///
+/// Each carrier redials at the pace its last dial set (`netd.standing`): a drop on the ladder, a displacement or another copy's refusal
+/// standing back a drawn minute or two, three refusals in a row every 15 minutes, a deletion an hour.
+namespace netd.lanes
+
+/// A dial the edge has not answered by now (TCP, TLS and the upgrade together) is a path that carries nothing. Without a bound, one
+/// stalled dial held its carrier unreachable for good. Past the edge's slowest answer, which waits up to 5 s on the platform's existence
+/// check.
+priv const DIAL_PATIENCE: u64 = 30 * netd.span.SECOND
+
+/// Unsent bytes the kernel holds for the interactive socket: past this its session stops writing, so a keystroke is never queued behind a
+/// deep send buffer the way a transfer's bytes may be.
+priv const INTERACTIVE_UNSENT: i32 = 16 * 1024
+
+/// What the carriers send the edge when the sandbox stops, so it forgets them at once instead of after the dead window.
+pub const SHUTTING_DOWN: (u16, str) = (1001, "sandbox shutting down")
+
+/// How long a stopping sandbox waits for every carrier's close to leave, all of them together. Node's grace (`netd.supervise`'s
+/// `STOP_GRACE`) plus this stays inside the 30 s Docker gives a container to stop.
+pub const SHUT_WAIT: u64 = 2 * netd.span.SECOND
+
+/// One socket's dialling. The interactive one's standing is what Node is told, since every request can ride it, and what the vitals show.
+priv struct Carrier {
+    lane: tunnel.Lane
+    pace: netd.standing.Pace
+    dial: Option<netd.dials.Dial> = .None
+    began: u64 = 0
+    registered: bool = false
+    /// When to dial again.
+    again: Option<u64> = .None
+}
+
+pub struct Lanes {
+    priv identity: tunnel.Identity
+    priv wanted: Option<netd_wire.TunnelConfig> = .None
+    priv carriers: Vec<Carrier> = []
+    /// The edge's last answer declared its QUIC door. Nothing does until a socket has been answered.
+    priv quic: bool = false
+    /// The sockets on their way out.
+    priv leaving: Vec<reactor.Stream> = []
+    priv news: bool = false
+}
+
+pub fn Lanes.new(identity: tunnel.Identity) -> Lanes { Lanes { identity: identity.clone() } }
+
+/// Whether Node is to be told where the tunnel stands since the last time this was asked.
+pub fn Lanes.take_news(mut s: Lanes) -> bool { std.mem.replace(mut s.news, false) }
+
+/// Whether the edge serves the tunnel over QUIC too.
+pub fn Lanes.declares_quic(s: Lanes) -> bool { s.quic }
+
+/// Dials the new door on both sockets, or stops dialling. False when it is the same config again, which changes nothing.
+pub fn Lanes.configure(mut s: Lanes, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls, wanted: Option<netd_wire.TunnelConfig>) -> bool needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } {
+    if s.wanted == wanted { return false }
+    s.shut(mut l)
+    s.wanted = wanted.clone()
+    s.quic = false
+    s.news = true
+    standing.configure(wanted is .Some(_))
+    if wanted is .None { return true }
+    for lane in tunnel.LANES { s.carriers.push(Carrier { lane, pace: netd.standing.Pace.new() }) }
+    for i in 0..s.carriers.len() { s.dial(mut standing, mut l, mut tls, i) }
+    true
+}
+
+/// This copy is on standby and `host` runs the sandbox: nothing is dialled (Node sent no tunnel), and Node is told why, until it sends a
+/// tunnel again.
+pub fn Lanes.stand_by(mut s: Lanes, mut standing: netd.standing.Standing, host: str) needs { std.Log } {
+    if s.wanted is .Some(_) { return }
+    let outcome: netd.standing.Outcome = .Superseded { host: host.clone() }
+    std.Log.info("this copy of the sandbox is on standby; not dialling the ingress", [.Str("reason", outcome.reason())])
+    standing.stand_by(host, outcome.reason())
+    s.news = true
+}
+
+/// Closes both sockets with a word, so that the edge forgets them at once.
+pub fn Lanes.shut(mut s: Lanes, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) {
+    s.leaving.retain { stream => !l.is_gone(stream) }
+    for carrier in s.carriers {
+        if carrier.dial is .Some(dial) {
+            dial.close(mut l, SHUTTING_DOWN.0, SHUTTING_DOWN.1)
+            s.leaving.push(dial.stream())
+        }
+    }
+    s.carriers.clear()
+}
+
+/// Whether every socket that was closed has said so to the edge.
+pub fn Lanes.is_gone(s: Lanes, l: reactor.Loop<netd.who.Who, netd.who.Told>) -> bool {
+    for stream in s.leaving { if !l.is_gone(stream) { return false } }
+    true
+}
+
+priv fn Lanes.dial(mut s: Lanes, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls, i: u64) needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } {
+    let .Some(config) = s.wanted.clone() else { return }
+    let lane: tunnel.Lane = s.carriers[i].lane
+    s.carriers[i].began = l.now()
+    s.carriers[i].again = .None
+    let headers: Vec<(str, str)> = [
+        (tunnel.GRANT_HEADER, config.grant.clone()),
+        (tunnel.LANE_HEADER, lane.name()),
+        (tunnel.BULK_HEADER, tunnel.announce(config.bulk)),
+        (tunnel.INSTANCE_HEADER, s.identity.instance.clone()),
+        (tunnel.HOST_HEADER, s.identity.host.clone()),
+    ]
+    let begun: Result<netd.dials.Dial, netd.dials.Unusable> = try netd.dials.begin(mut l, mut tls, door(config.url), headers, .Lane { lane }, DIAL_PATIENCE)
+    match move begun {
+        .Ok(dial) => s.carriers[i].dial = .Some(dial),
+        .Err(why) => s.over(mut standing, l.now(), i, unproven(match why {
+            .Url { why } => "the tunnel URL is unusable: $why",
+            .Header { name } => "$name is not a header value: failed to parse header value",
+        })),
+    }
+}
+
+/// What the loop says of a lane's stream.
+pub fn Lanes.hear(mut s: Lanes, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, lane: tunnel.Lane, stream: reactor.Stream, said: netd.dials.Said) needs { reactor.System, std.Log, netd.native.Native } {
+    let .Some(i) = s.carriers.find_index { one => one.lane == lane } else { return }
+    // Taken out and put back: what a pattern names is a copy, and what the dial learns has to last.
+    let .Some(dial) = std.mem.take(mut s.carriers[i].dial) else { return }
+    let news: Option<netd.dials.News> = dial.hear(mut l, stream, said)
+    s.carriers[i].dial = .Some(move dial)
+    if news is .Some(what) { s.take(mut standing, mut l, i, what) }
+}
+
+priv fn Lanes.take(mut s: Lanes, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, i: u64, news: netd.dials.News) needs { reactor.System, std.Log } {
+    let outcome: netd.standing.Outcome = match news {
+        .Up { headers } => {
+            s.up(mut standing, mut l, i, headers)
+            return
+        },
+        .Refused { answer } => refusal(answer),
+        .Failed { why } => unproven("could not dial the edge: $why"),
+        .Unanswered => unproven("the edge did not answer the dial within ${netd.span.show(DIAL_PATIENCE)}"),
+        .Ended { how, proven } => ended(how, proven),
+    }
+    s.over(mut standing, l.now(), i, outcome)
+}
+
+priv fn Lanes.up(mut s: Lanes, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, i: u64, headers: reactor.http1.Headers) needs { reactor.System, std.Log } {
+    s.quic = tunnel.declared(headers.text(tunnel.TRANSPORTS_HEADER)).contains(.Quic)
+    s.carriers[i].registered = true
+    let lane: tunnel.Lane = s.carriers[i].lane
+    if lane == .Interactive {
+        if s.carriers[i].dial is .Some(dial) { l.unsent_limit(dial.stream(), INTERACTIVE_UNSENT) }
+        standing.hold()
+        s.news = true
+    }
+    std.Log.info("reachable: the ingress tunnel is registered", [.Str("lane", lane.name())])
+}
+
+// A dial has ended as `outcome`: says so, and sets the time of the next.
+priv fn Lanes.over(mut s: Lanes, mut standing: netd.standing.Standing, now: u64, i: u64, outcome: netd.standing.Outcome) needs { std.sys.Random, std.Log } {
+    let lane: str = s.carriers[i].lane.name()
+    let was_registered: bool = s.carriers[i].registered
+    let next: netd.standing.Next = s.carriers[i].pace.next(outcome, now.saturating_sub(s.carriers[i].began))
+    let reason: str = outcome.reason()
+    let wait: str = netd.span.show(next.wait)
+    let fields: [std.log.Field; 3] = [.Str("lane", lane), .Str("reason", reason), .Str("wait", wait)]
+    match outcome {
+        .Elsewhere { .. } if next.refused is .Some(_) => std.Log.warn("another copy of this sandbox keeps the tunnel; dialling every 15 minutes until it stops", fields),
+        .Elsewhere { .. } | .Displaced => std.Log.warn("standing back from the tunnel", fields),
+        .Deleted => std.Log.warn("the platform deleted this sandbox; no longer dialling the ingress", [.Str("lane", lane), .Str("wait", wait)]),
+        .Superseded { .. } => std.Log.info("this copy is on standby; not dialling the ingress", fields[..2]),
+        .Dropped { .. } | .Demoted => std.Log.warn("the ingress tunnel dropped", fields),
+    }
+    if s.carriers[i].lane == .Interactive {
+        standing.lose(was_registered, reason, next.refused, now)
+        s.news = true
+    }
+    s.carriers[i].dial = .None
+    s.carriers[i].registered = false
+    s.carriers[i].again = .Some(now.saturating_add(next.wait))
+}
+
+pub fn Lanes.due(s: Lanes) -> Option<u64> {
+    let first: Option<u64> = .None
+    for carrier in s.carriers {
+        let at: Option<u64> = if carrier.dial is .Some(dial) { dial.due() } else { carrier.again }
+        first = netd.waits.sooner(first, at)
+    }
+    first
+}
+
+/// Dials again where it is time, and gives up on answers that take too long.
+pub fn Lanes.turn(mut s: Lanes, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls) needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } {
+    let now: u64 = l.now()
+    for i in 0..s.carriers.len() {
+        let due: Option<u64> = if s.carriers[i].dial is .Some(dial) { dial.due() } else { s.carriers[i].again }
+        if !(due is .Some(at)) || now < at { continue }
+        match std.mem.take(mut s.carriers[i].dial) {
+            .Some(dial) => {
+                let news: netd.dials.News = dial.late(mut l)
+                s.take(mut standing, mut l, i, news)
+            },
+            .None => s.dial(mut standing, mut l, mut tls, i),
+        }
+    }
+}
+
+priv fn unproven(why: str) -> netd.standing.Outcome { .Dropped { why: why.clone(), proven: false } }
+
+/// How the edge's end of a registered tunnel is taken.
+priv fn ended(how: tunnel.Ended, proven: bool) -> netd.standing.Outcome {
+    match how {
+        .Closed { code: .Some(tunnel.DISPLACED), .. } => .Displaced,
+        .Closed { code: .Some(tunnel.HELD_ELSEWHERE), reason } => .Elsewhere { host: reason.clone() },
+        .Closed { code: .Some(tunnel.DELETED), .. } => .Deleted,
+        .Closed { code: .Some(code), .. } => .Dropped { why: "the edge closed the tunnel ($code)", proven },
+        .Closed { .. } => .Dropped { why: "the edge closed the tunnel", proven },
+        .Dropped { why } => .Dropped { why: why.clone(), proven },
+    }
+}
+
+/// What an upgrade the edge answered with something other than 101 says: another copy holds the sandbox (409, naming where), the sandbox
+/// is deleted (403 with the edge's `unknown-sandbox` verdict), the edge predates this door (404), or anything else, which is a drop like
+/// any other.
+priv fn refusal(answer: reactor.http1.Response) -> netd.standing.Outcome {
+    match answer.status {
+        409 => .Elsewhere { host: (answer.headers.text(tunnel.HOLDER_HEADER) ?? "").clone() },
+        403 if answer.headers.text(browser_wire.VERDICT_HEADER) == .Some(browser_wire.EdgeVerdict.UnknownSandbox.name()) => .Deleted,
+        404 => unproven("the edge does not serve ${tunnel.PATH}: it predates this netd, and serves it once redeployed"),
+        status => unproven("the edge refused the tunnel: ${netd.dials.worded_status(status)}"),
+    }
+}
+
+/// Node names the edge's door. Whatever path it names, this netd dials the one it speaks.
+priv fn door(url: str) -> str {
+    let parts: Option<std.text.Pair> = (try url.split_once("://")).ok()
+    let .Some(split) = parts else { return "$url${tunnel.PATH}" }
+    "${split.before}://${split.after.split("/")[0]}${tunnel.PATH}"
+}

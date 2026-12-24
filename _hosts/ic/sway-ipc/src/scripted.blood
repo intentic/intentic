@@ -1,0 +1,66 @@
+/// A compositor that answers what a test says it answers. There is no session.
+namespace sway_ipc
+
+/// How a test says what the session answers, and reads back what it was asked.
+pub shareable service Session {
+    /// Answers requests of this kind from now on. Until then they fail, as when no session runs.
+    fn on(kind: u32, reply: str);
+    /// One more event for whoever subscribed.
+    fn happens(kind: u32, event: str);
+    /// Nothing more comes for now: whoever listens is told so once, before what happens next.
+    fn rests();
+    /// Every request so far, oldest first: its kind and its payload.
+    fn asked() -> Vec<(u32, str)>;
+}
+
+priv struct Desk {
+    replies: Vec<(u32, str)> = []
+    /// `.None` is a rest.
+    events: Vec<Option<(u32, str)>> = []
+    asked: Vec<(u32, str)> = []
+    heard: u64 = 0
+}
+
+/// A session that answers from the test's own [[Session]]. A subscription ends after its last event.
+pub layer Compositor.Scripted: Compositor, Session needs {} {
+    let desk: std.sync.Shared<std.sync.Mutex<Desk>> = std.sync.Shared.new_mutex<Desk>(Desk {})
+
+    fn on(kind: u32, reply: str) {
+        desk.with_mutex { mut d =>
+            d.replies.retain { r => r.0 != kind }
+            d.replies.push((kind, reply.clone()))
+        }
+    }
+    fn happens(kind: u32, event: str) { desk.with_mutex { mut d => d.events.push(.Some((kind, event.clone()))) } }
+    fn rests() { desk.with_mutex { mut d => d.events.push(.None) } }
+    fn asked() -> Vec<(u32, str)> { desk.with_mutex { d => d.asked.clone() } }
+
+    fn request(socket: str, kind: u32, payload: str) -> std.json.Value fails { Failed } {
+        let reply = desk.with_mutex { mut d =>
+            d.asked.push((kind, payload.clone()))
+            [r.1.clone() for r in d.replies if r.0 == kind]
+        }
+        let .Some(text) = reply.get_view(0) else { fail Failed { why: "No such file or directory" } }
+        parsed(text)?
+    }
+    fn subscribe(socket: str, events: Vec<str>) -> Subscription fails { Failed } {
+        Subscription { arrived: std.bytes.Bytes.new() }
+    }
+    fn next(mut s: Subscription, within: std.time.Duration) -> Option<Frame> fails { Failed } {
+        let first = desk.with_mutex { mut d =>
+            d.heard += 1
+            d.events.get_cloned(d.heard - 1)
+        }
+        let .Some(heard) = first else { fail Failed { why: "The compositor closed the connection" } }
+        let .Some(event) = heard else { return .None }
+        .Some(Frame { kind: event.0, value: parsed(event.1)? })
+    }
+    fn close(move s: Subscription) {
+        let Subscription { fds, .. } = move s
+        for fd in move fds { let _ = std.os.into_raw(move fd) }
+    }
+}
+
+priv fn parsed(text: str) -> std.json.Value fails { Failed } {
+    try { std.json.Value.parse(text)? } catch { bad => fail Failed { why: bad.format() } }
+}

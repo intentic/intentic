@@ -1,0 +1,12 @@
+/// castd's streaming engine: what turns a screen that changes into H.264 for every viewer of it, and what each viewer
+/// is sent. A platform brings the screen, the input and the encoders (`capture.blood` says how); the encoders and the
+/// sound are packages of their own beside this one, so a program links only the libraries it uses.
+Package {
+    name: "cast_core"
+    src: "src"
+    deps: [
+        Dep { name: "awslc", source: .Path { path: "../../../../_shared/awslc" }, caps: [], allow_ffi: true }
+        Dep { name: "browser_wire", source: .Path { path: "../../../netd/crates/browser-wire" }, caps: [] }
+        Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" }, caps: [] }
+    ]
+}

@@ -147,6 +147,8 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
       CARGO_HOME: /ci-cache/cargo
+      # The Blood compiler and the C libraries under what it builds, kept by the versions they are pinned to.
+      BLOOD_HOME: /ci-cache/blood
       # linux-build's directory, where these builds ran until they moved here, so its cache is warm for them. Never
       # held by both at once: linux-build starts only after this job has finished.
       CARGO_TARGET_DIR: /ci-cache/desktop-target
@@ -214,6 +216,8 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
       CARGO_HOME: /ci-cache/cargo
+      # The Blood compiler and the C libraries under what it builds, kept by the versions they are pinned to.
+      BLOOD_HOME: /ci-cache/blood
       CARGO_TARGET_DIR: /ci-cache/ic-more-target
       # For the Windows targets (cargo-xwin), as in ic-build.
       XWIN_CACHE_DIR: /ci-cache/xwin
@@ -385,6 +389,8 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
       CARGO_HOME: /ci-cache/cargo
+      # The Blood compiler and the C libraries under what it builds, kept by the versions they are pinned to.
+      BLOOD_HOME: /ci-cache/blood
       CARGO_TARGET_DIR: /ci-cache/desktop-release-windows-target
       XWIN_CACHE_DIR: /ci-cache/xwin
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

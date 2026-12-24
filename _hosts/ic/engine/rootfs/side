@@ -1,6 +1,6 @@
 #!/bin/sh
 # `side <dockerd|engined> <data root> <port>`: the daemon the engine does not run, up beside the one it does, so that `ic engine
-# daemon` can carry sandboxes from one to the other and clear away what it left behind (src/engine/carry.rs, which hands
+# daemon` can carry sandboxes from one to the other and clear away what it left behind (src/engine/moves/daemons.blood, over src/engine/beside.blood, which hands
 # this to the distro's shell). In the foreground, and for as long as its stdin is open: an ic that ends takes it along.
 #
 # - It has the data root it would have as the engine's own, and a network of its own. The two cut their networks from the

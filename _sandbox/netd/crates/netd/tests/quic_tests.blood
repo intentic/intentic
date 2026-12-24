@@ -1,0 +1,216 @@
+/// The tunnel over QUIC against a stand-in edge: netd dials it only once the edge's answer to its socket declares it, presents its grant
+/// in the hello, and serves every stream the edge opens as one HTTP/1.1 exchange, an upgrade included.
+namespace netd_it.quic_tests
+
+priv const GRANT: str = "ig1.quic-test-grant"
+
+@derive(Copy, Eq, Show)
+priv enum End {
+    /// The edge's socket for QUIC, and its door for WebSockets on the same port over TLS.
+    Udp
+    Tls
+    Socket
+    /// An exchange the edge has with netd.
+    Asker
+}
+
+/// An edge on 127.0.0.1 with a certificate netd is told to trust, on a loop of its own.
+priv linear struct Edge {
+    l: reactor.Loop<End, u64>
+    wire: tunnel.Wire
+    slot: awslc.tls.CertificateSlot
+    shown: awslc.tls.Config
+    events: Vec<reactor.Event<End, u64>>
+    /// What it says it serves, in its answer to each WebSocket.
+    declares: str
+    /// Whether anybody ever dialled over UDP, the connection while its hello is on its way, and once it is held.
+    dialled: bool
+    hello: Option<tunnel.quic.Introduction>
+    held: Option<quic.Conn>
+    /// The one exchange it has: its answer and what came after that.
+    response: Option<reactor.http1.Response>
+    bytes: std.bytes.Bytes
+    done: bool
+}
+
+priv fn wrong(what: str) -> netd_it.Wrong { netd_it.Wrong { what: what.clone() } }
+
+priv fn Edge.open(port: u16, issued: awslc.Issued, declares: str) -> Edge needs { reactor.System, quic.Native } fails { reactor.Failed, quic.Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let l: reactor.Loop<End, u64> = reactor.Loop.open<End, u64>(reactor.Config {})?
+    errdefer l.shut()
+    let slot: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+    errdefer awslc.tls.CertificateSlot.release(move slot)
+    slot.replace(issued.certificate_pem, issued.key_pem)?
+    let shown: awslc.tls.Config = awslc.tls.Config.server(slot, awslc.tls.ServerOptions { alpn: ["http/1.1"] })?
+    errdefer shown.release()
+    // One port number for both, as the edge's door for TLS and its door for QUIC share one.
+    let at: std.sys.SocketAddr = std.sys.SocketAddr.localhost(port)
+    let _ = l.listen(.Ip { addr: at }, .Tls, reactor.ListenOptions {})?
+    let wire: tunnel.Wire = tunnel.Wire.open(mut l, at, quic.Limits {}, .Udp)?
+    errdefer wire.close(mut l)
+    let speaks: awslc.tls.Config = awslc.tls.Config.server(slot, awslc.tls.ServerOptions { alpn: [tunnel.quic.ALPN] })?
+    defer speaks.release()
+    wire.endpoint.serve(speaks, tunnel.quic.transport())?
+    Edge {
+        l: move l,
+        wire: move wire,
+        slot: move slot,
+        shown: move shown,
+        events: [],
+        declares: declares.clone(),
+        dialled: false,
+        hello: .None,
+        held: .None,
+        response: .None,
+        bytes: std.bytes.Bytes.new(),
+        done: false,
+    }
+}
+
+priv fn Edge.close(move e: Edge) needs { reactor.System, quic.Native } {
+    let Edge { l, wire, slot, shown, .. } = move e
+    wire.close(mut l)
+    l.shut()
+    shown.release()
+    slot.release()
+}
+
+/// Does what there is to do, or waits a moment.
+priv fn Edge.turn(mut e: Edge) needs { reactor.System, quic.Native } fails { netd_it.Wrong } {
+    while e.wire.poll(mut e.l) is .Some(event) { e.take(event)? }
+    e.wire.flush(mut e.l)
+    if (try e.l.wait(mut e.events, .Some(netd.span.MILLISECOND))) is .Err(_) { fail wrong("the edge's loop") }
+    let came: Vec<reactor.Event<End, u64>> = std.mem.take(mut e.events)
+    for event in came {
+        match event {
+            .Ready { who: .Udp, .. } | .Rang { who: .Udp, .. } => e.wire.hear(e.l),
+            .Carry { stream, .. } => { let _ = e.wire.carry(mut e.l, stream) },
+            .Accepted { stream, .. } => {
+                e.l.rename(stream, .Socket)
+                e.l.serve_tls(stream, e.shown)
+            },
+            .Secured { stream, .. } => e.l.serve_http(stream, reactor.http1.ServerOptions {}),
+            // Held and never used: the socket only has to stand for its answer to be read.
+            .Request { who: .Socket, stream, request } => {
+                let answer: reactor.http1.Response = reactor.http1.Response.new(101)
+                answer.headers.append("connection", "Upgrade")
+                answer.headers.append("upgrade", "websocket")
+                answer.headers.append("sec-websocket-accept", reactor.ws.accept_key(request.headers.get("sec-websocket-key") ?? b""))
+                if !e.declares.is_empty() { answer.headers.append(tunnel.TRANSPORTS_HEADER, e.declares) }
+                if e.l.respond(stream, answer) { let _ = tunnel.carry(mut e.l, stream, .Edge) }
+            },
+            .Response { who: .Asker, response, .. } => e.response = .Some(response.clone()),
+            .Readable { who: .Asker, stream } => { let _ = e.l.read(stream, mut e.bytes) },
+            .Exchanged { who: .Asker, .. } | .Closed { who: .Asker, .. } => e.done = true,
+            _ => (),
+        }
+    }
+}
+
+priv fn Edge.take(mut e: Edge, event: quic.Event) needs { reactor.System, quic.Native } fails { netd_it.Wrong } {
+    try {
+        match event {
+            .Connected { .. } => e.dialled = true,
+            .Closed { .. } => e.held = .None,
+            .Stream { conn, stream, change } => {
+                if e.held is .Some(_) { return }
+                // The first stream a netd opens is its hello.
+                let hello: tunnel.quic.Introduction = std.mem.take(mut e.hello) ?? tunnel.quic.Introduction.new(conn, stream)
+                if hello.grant.is_empty() && hello.listen(mut e.wire.endpoint)? {
+                    if hello.grant != GRANT { fail wrong("the grant ${hello.grant}") }
+                    hello.answer(mut e.wire.endpoint, .Held, e.l.now(), 5 * netd.span.SECOND)?
+                }
+                if !hello.grant.is_empty() && hello.advance(mut e.wire.endpoint, change, e.l.now())? is .Some(answered) {
+                    if answered != .Registered { fail wrong("the hello ended as $answered") }
+                    e.held = .Some(conn)
+                }
+                e.hello = .Some(move hello)
+            },
+            _ => (),
+        }
+    } catch {
+        netd_it.Wrong { what } => fail netd_it.Wrong { what },
+        _ => fail wrong("the hello is broken"),
+    }
+}
+
+/// Asks over a stream of its own, and answers with that stream.
+priv fn Edge.ask(mut e: Edge, target: str, headers: Vec<(str, str)>) -> reactor.Stream needs { reactor.System, quic.Native } fails { netd_it.Wrong } {
+    e.response = .None
+    e.bytes.clear()
+    e.done = false
+    let .Some(conn) = e.held else { fail wrong("no connection is held") }
+    let .Ok(stream) = try e.wire.endpoint.open(conn, false) else { fail wrong("no stream opens") }
+    let at: reactor.Stream = e.wire.hand_over(mut e.l, conn, stream, .Asker, b"")
+    e.l.speak_http(at, reactor.http1.Limits {})
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", target)
+    request.headers.append("host", netd_it.own_host())
+    for (name, value) in headers { request.headers.append(name, value) }
+    if !e.l.ask(at, request) { fail wrong("$target cannot be asked for") }
+    at
+}
+
+/// Lets the edge and everybody else go on until `done` holds of the edge. False when it does not within `within`.
+priv fn until(mut w: netd_it.World, mut e: Edge, within: u64, done: |Edge| -> bool) -> bool needs { reactor.System, quic.Native } fails { netd_it.Wrong } {
+    let limit: u64 = std.sys.Clock.now() + within
+    while !done(e) {
+        if std.sys.Clock.now() >= limit { return false }
+        e.turn()?
+        w.pass(netd.span.MILLISECOND)?
+    }
+    true
+}
+
+/// A netd that trusts such an edge: its place, a port for the edge, and the edge's certificate.
+priv fn started(mut w: netd_it.World, name: str) -> (u64, u16, awslc.Issued) needs { netd_it.kernel.Kernel, netd.state.All, std.sys.Clock, std.tasks.Tasks, awslc.Native } fails { netd_it.Wrong } {
+    let issued: awslc.Issued = try { awslc.self_signed(["127.0.0.1"], awslc.IssueOptions {})? } catch { _ => fail wrong("no certificate") }
+    let ca: str = "${w.dir("$name-ca")}/ca.pem"
+    if (try std.sys.Fs.write(ca, std.bytes.of_str(issued.certificate_pem))) is .Err(_) { fail wrong("$ca cannot be written") }
+    let port: u16 = w.free_port()
+    let of: u64 = w.serving(name, [("INTENTIC_TUNNEL_CA", ca)])?
+    (of, port, issued)
+}
+
+test "an edge that declares no QUIC is never dialled over UDP" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, port, issued): (u64, u16, awslc.Issued) = started(mut w, "quic-undeclared")?
+        let e: Edge = Edge.open(port, issued, "")?
+        defer e.close()
+        w.dial_edge(of, "wss://127.0.0.1:$port/tunnel/v1", GRANT, [])?
+        let limit: u64 = std.sys.Clock.now() + netd_it.PATIENCE
+        while w.netds[of].tunnel() != .Some(true) {
+            assert std.sys.Clock.now() < limit
+            e.turn()?
+            w.pass(netd.span.MILLISECOND)?
+        }
+        // netd would dial QUIC once a socket was answered, so now if ever.
+        assert !until(mut w, mut e, 2 * netd.span.SECOND, { e => e.dialled })?
+    }
+}
+
+test "the netd holds a declared QUIC tunnel and serves each stream as HTTP/1.1" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, port, issued): (u64, u16, awslc.Issued) = started(mut w, "quic")?
+        let e: Edge = Edge.open(port, issued, tunnel.declare([.Quic, .WebTransport]))?
+        defer e.close()
+        w.dial_edge(of, "wss://127.0.0.1:$port/tunnel/v1", GRANT, [])?
+        assert until(mut w, mut e, netd_it.PATIENCE, { e => e.held is .Some(_) })?
+
+        let own: str = netd_it.own_host()
+        let _ = e.ask("/health?x=1", [])?
+        assert until(mut w, mut e, netd_it.PATIENCE, { e => e.done })?
+        assert std.text.from_utf8_lossy(e.bytes.view_of()) == "node saw $own /health?x=1 mark=-"
+
+        // An upgrade is itself on a stream: the head as the browser sent it, then bytes both ways.
+        let stream: reactor.Stream = e.ask("/ws", [("connection", "Upgrade"), ("upgrade", "echo")])?
+        assert until(mut w, mut e, netd_it.PATIENCE, { e => e.response is .Some(_) })?
+        assert e.response is .Some(response) && response.status == 101
+        assert e.l.write(stream, b"ping") == 4
+        assert until(mut w, mut e, netd_it.PATIENCE, { e => e.bytes.len() >= 4 })?
+        assert std.text.from_utf8_lossy(e.bytes.view_of()) == "ping"
+    }
+}

@@ -1,0 +1,126 @@
+namespace ic.sandbox.desired
+
+test "an old files lines are an ask and what no contract takes is named not kept" {
+    let (ask, dropped) = legacy_ask("memory=20g\ncpus=\nprivileged=maybe\ngpus=on\nfuture=1\n")
+    assert ask == ic.shape.Ask { memory: .Some("20g"), cpus: .Some(""), gpus: .Some(true) }
+    assert dropped == ["privileged=maybe"]
+    let (none, lots) = legacy_ask("memory=lots\ncpus=0\n")
+    assert none.is_empty()
+    assert lots == ["memory=lots", "cpus=0"]
+}
+
+test "a missing file adopts nothing and asks nothing of the container" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        adopt_legacy("abc", "intentic-sandbox-abc")?
+        assert bounded.Script.lines().is_empty()
+    }
+}
+
+/// Where an older ic kept the share of the sandbox `abc`.
+const LEGACY: str = "/home/ada/.intentic/sandbox-abc.shape"
+
+test "an unreadable file is an error rather than a share silently dropped" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
+        std.sys.Fs.make_dir_all(LEGACY)?
+        let stop = (try adopt_legacy("abc", "intentic-sandbox-abc")).err().get()?
+        assert stop.said.contains("$LEGACY could not be read: ")
+    }
+}
+
+/// A sandbox `abc` that runs with 12 GiB and four cores, with `live` left by a live reshape.
+priv fn sandbox(live: Option<str>) needs { bounded.Script, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/home/ada/.intentic")
+    bounded.Script.on("docker container inspect", bounded.said("/c\n"))
+    ic.fake.environment(["A=1", "SANDBOX_MEMORY=12g", "SANDBOX_CPUS=4"], ["PATH=/bin"])
+    bounded.Script.on("docker inspect --format {{.State.Running}}", bounded.said("true\n"))
+    bounded.Script.on("docker inspect --format {{.HostConfig.Memory}}", bounded.said("12884901888\n"))
+    bounded.Script.on("docker cp", bounded.refused(1, "Error: Could not find the file in container"))
+    bounded.Script.on("docker inspect", bounded.said("\n"))
+    bounded.Script.on("docker exec", bounded.said(live ?? ""))
+}
+
+test "an older ics share is the shape saved for the next restart and its file is gone" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(.None)
+        std.sys.Fs.make_dir_all("/home/ada/.intentic")?
+        ic.files.write(LEGACY, "memory=20g\ngpus=perhaps\n")?
+        adopt_legacy("abc", "intentic-sandbox-abc")?
+        assert ic.record.read("abc")?.desired == .Some(ic.shape.Shape { memory: .Some("20g"), cpus: .Some("4") })
+        assert !ic.files.exists(LEGACY)
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("Dropped 'gpus=perhaps' from the share saved for abc's")
+        // A shape saved since wins over a file left behind.
+        ic.files.write(LEGACY, "memory=30g\n")?
+        adopt_legacy("abc", "intentic-sandbox-abc")?
+        assert ic.record.read("abc")?.desired.get()?.memory == .Some("20g")
+        assert !ic.files.exists(LEGACY)
+    }
+}
+
+test "a command that names no change changes nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert (try set("abc", ic.shape.Ask {}, .Now, .Skip)).err().get()?.said.starts_with("Nothing changed.")
+        assert (try save_later("abc", ic.shape.Ask {})).err().get()?.said.starts_with("Nothing was saved.")
+        assert bounded.Script.lines().is_empty()
+    }
+}
+
+test "a swap alone is changed in the running sandbox and what was saved is dropped" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(.Some("override=ok\nleaf=ok\nroot=max\nworkload=2147483648\n"))
+        bounded.Script.on("docker update", bounded.said(""))
+        let saved = ic.shape.Shape { memory: .Some("12g"), cpus: .Some("4"), swap: .Some("4g") }
+        ic.record.write("abc", ic.record.ChannelRecord { channel: .Some("beta"), desired: .Some(saved) })?
+        set("abc", ic.shape.Ask { swap: .Some("2g") }, .Now, .Skip)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(
+            "abc's work may now use 2 GiB of swap, at once and with no restart. Every later restart and update keeps it. In force now: workload 2 GiB, container none.",
+        )
+        let kept = ic.record.read("abc")?
+        assert kept.desired is .None && kept.channel == .Some("beta")
+        let updates = [line.clone() for line in bounded.Script.lines() if line.starts_with("docker update")]
+        assert updates == ["docker update --memory 12884901888 --memory-swap 15032385536 intentic-sandbox-abc"]
+    }
+}
+
+test "a shape that already runs saves nothing and drops what was saved" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(.None)
+        let saved = ic.shape.Shape { memory: .Some("16g") }
+        ic.record.write("abc", ic.record.ChannelRecord { desired: .Some(saved) })?
+        save_later("abc", ic.shape.Ask { memory: .Some("12g") })?
+        assert ic.record.read("abc")?.desired is .None
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("abc already runs with memory 12g, cpus 4, ")
+    }
+}
+
+test "a shape its image will not start with is not saved" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(.None)
+        let stop = (try set("abc", ic.shape.Ask { memory: .Some("16g") }, .NextRestart, .Skip)).err().get()?
+        assert stop.said.ends_with("\n   Nothing was saved, and the sandbox is untouched.")
+        assert ic.record.read("abc")?.desired is .None
+        // What no contract takes is refused before the image is asked.
+        assert (try save_later("abc", ic.shape.Ask { memory: .Some("lots") })).err().get()?.said.starts_with(
+            "memory must be",
+        )
+    }
+}
+
+test "forgetting drops what is saved and a second time says the same" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox(.None)
+        ic.record.write("abc", ic.record.ChannelRecord { desired: .Some(ic.shape.Shape {}) })?
+        forget("abc")?
+        forget("abc")?
+        assert ic.record.read("abc")?.desired is .None
+    }
+}
+
+test "what a live reshape left in the container wins over the env it was made with" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("\n"))
+        ic.fake.environment(["SANDBOX_MEMORY=12g", "SANDBOX_CPUS=4", "SANDBOX_SWAP=2g"], ["PATH=/bin"])
+        bounded.Script.on("docker cp", bounded.refused(1, "Error: No such file"))
+        assert running("c") == ic.shape.Shape { memory: .Some("12g"), cpus: .Some("4"), swap: .Some("2g") }
+    }
+}

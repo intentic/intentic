@@ -1,0 +1,150 @@
+/// What a move's bytes cross, held at one end.
+namespace ic.sandbox.device_move.wire
+
+/// A TCP connection with a limit on every wait. [[Connection.in_memory]] is one that is nobody's: what it reads is given
+/// to it, and what is written to it is kept.
+pub linear struct Connection {
+    /// The socket and what it is waited on with: one at most.
+    priv sockets: Vec<Socket> = []
+    /// What is read before the socket is, and all a connection in memory reads; and how far that has got.
+    priv arrived: Vec<u8> = []
+    priv at: u64 = 0
+    /// What was written to a connection in memory.
+    priv sent: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How long a read may stand still before the connection counts as broken.
+    read_wait: std.time.Duration = std.time.seconds(20)
+    /// How long a write may.
+    write_wait: std.time.Duration = std.time.seconds(20)
+    /// When a read is given up on however steadily it comes, on the monotonic clock.
+    priv until: Option<u64> = .None
+}
+
+priv linear struct Socket {
+    fd: std.os.Fd
+    poller: std.sys.Poller
+}
+
+/// Why nothing more crosses, for a sentence that says what was being done.
+@derive(Eq, Show)
+pub struct Broken { why: str }
+
+priv fn broken(e: std.sys.IoError) -> Broken { Broken { why: bounded.words(e.kind) } }
+
+const TOKEN: std.sys.Token = std.sys.Token { raw: 1 }
+
+/// The connection over a connected socket, which it closes in the end.
+pub fn Connection.over(move fd: std.os.Fd, read_wait: std.time.Duration, write_wait: std.time.Duration) -> Connection
+    needs { std.sys.Net, std.sys.Poll } fails { Broken }
+{
+    let poller = try { std.sys.Poll.open()? } catch {
+        e => { std.sys.Net.close_quiet(move fd); fail broken(e) },
+    }
+    let ready = try {
+        std.sys.Net.set_nonblocking(fd, true)?
+        std.sys.Poll.register_fd(mut poller, fd.borrow(), TOKEN, std.sys.Interest.of(.Readable))?
+    }
+    let socket = Socket { fd, poller }
+    if ready is .Err(e) { closed(move socket); fail broken(e) }
+    let sockets: Vec<Socket> = []
+    sockets.push(move socket)
+    Connection { sockets, read_wait, write_wait }
+}
+
+/// Reads `came` first: what somebody read off the socket before the connection was made over it.
+pub fn Connection.first_reads(mut c: Connection, came: [u8]) { c.arrived.append_copy(came.to_vec()) }
+
+/// A connection that reads `arrived` and then its end.
+pub fn Connection.in_memory(arrived: [u8]) -> Connection { Connection { arrived: arrived.to_vec() } }
+
+/// Closes the socket: everything read or written from then on fails.
+pub fn Connection.hang_up(mut c: Connection) needs { std.sys.Net, std.sys.Poll } {
+    while (try c.sockets.pop_linear()) is .Ok(socket) { closed(move socket) }
+    c.arrived = []
+    c.at = 0
+}
+
+pub fn Connection.close(move c: Connection) needs { std.sys.Net, std.sys.Poll } {
+    let Connection { sockets, .. } = move c
+    sockets.drain_with(|move socket| closed(move socket))
+}
+
+priv fn closed(move socket: Socket) needs { std.sys.Net, std.sys.Poll } {
+    let Socket { fd, poller } = move socket
+    let _ = try std.sys.Poll.close(mut poller)
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Whatever is read from here on has to come within [[Connection.read_wait]] as a whole: a byte now and then does not
+/// hold this side.
+fn Connection.hurried(mut c: Connection) needs { std.sys.Clock } {
+    c.until = .Some(std.sys.Clock.now() + c.read_wait.ns.to_u64())
+}
+
+/// Exactly `count` bytes. `count` is a bound the caller knows: that much room is taken before any has come.
+pub fn Connection.take(mut c: Connection, count: u64) -> Vec<u8>
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Broken }
+{
+    let into = std.bytes.Bytes.with_capacity(count)
+    let ready = std.num.min(count, c.arrived.len() - c.at)
+    if ready > 0 {
+        into.push_bytes(c.arrived[c.at..c.at + ready])
+        c.at += ready
+    }
+    if into.len() < count && c.sockets.len() == 0 { fail Broken { why: "it ended" } }
+    while into.len() < count {
+        let got = try { std.sys.Net.recv_upto(c.sockets[0].fd, mut into, count - into.len())? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => { c.ready(.Readable)?; continue },
+            e => fail broken(e),
+        }
+        if got == 0 { fail Broken { why: "it ended" } }
+    }
+    std.bytes.Bytes.into_vec(move into)
+}
+
+/// Whether something has come that nobody has read, or the other end is gone.
+pub fn Connection.is_waiting(mut c: Connection) -> bool needs { std.sys.Poll } {
+    if c.at < c.arrived.len() { return true }
+    if c.sockets.len() == 0 { return false }
+    let events: Vec<std.sys.PollEvent> = []
+    let seen: Option<u64> = try {
+        std.sys.Poll.modify_fd(mut c.sockets[0].poller, c.sockets[0].fd.borrow(), TOKEN, std.sys.Interest.of(.Readable))?
+        std.sys.Poll.wait(mut c.sockets[0].poller, mut events, .Some(0))?
+    }
+    (seen ?? 0) > 0
+}
+
+/// Writes all of it.
+pub fn Connection.put(mut c: Connection, bytes: [u8])
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Broken }
+{
+    if c.sockets.len() == 0 { c.sent.push_bytes(bytes); return }
+    let whole = std.bytes.Bytes.from_vec(bytes.to_vec())
+    let from = 0u64
+    while from < whole.len() {
+        from += try { std.sys.Net.send_from(c.sockets[0].fd, whole, from)? } catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => { c.ready(.Writable)?; continue },
+            e => fail broken(e),
+        }
+    }
+}
+
+/// Waits until the socket can be read from or written to; what it became ready for may still not be there.
+priv fn Connection.ready(mut c: Connection, what: std.sys.InterestFlag)
+    needs { std.sys.Clock, std.sys.Poll } fails { Broken }
+{
+    let most = if what is .Writable { c.write_wait } else { c.read_wait }
+    let wait = most.ns.to_u64()
+    if what is .Readable && c.until is .Some(end) {
+        wait = std.num.min(wait, end.saturating_sub(std.sys.Clock.now()))
+    }
+    let late = Broken { why: "nothing moved for ${ic.util.seconds(most)}s" }
+    if wait == 0 { fail late }
+    let began = std.sys.Clock.now()
+    let events: Vec<std.sys.PollEvent> = []
+    let seen = try {
+        std.sys.Poll.modify_fd(mut c.sockets[0].poller, c.sockets[0].fd.borrow(), TOKEN, std.sys.Interest.of(what))?
+        std.sys.Poll.wait(mut c.sockets[0].poller, mut events, .Some(wait))?
+    } catch { e => fail broken(e) }
+    // A wait can end for nothing before its time, and then the caller asks the socket again.
+    if seen == 0 && std.sys.Clock.now() - began >= wait { fail late }
+}

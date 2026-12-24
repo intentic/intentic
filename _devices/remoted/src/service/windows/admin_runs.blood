@@ -1,0 +1,319 @@
+/// The helper's side of administrator runs: `\\.\pipe\intentic-remoted-admin-<session>`, with the desktop pipe's access
+/// list, client check and secret. A connection is a hello, one run, its output, its exit code. A run starts only with a grant
+/// one of the sandbox keys pinned at install signed for exactly its PowerShell command (`remoted.service.grant`), and only
+/// from PowerShell's own folders, which only an administrator can change.
+///
+/// A pipe and a protocol of their own: the desktop pipe's protocol is what every service installed on a PC speaks until
+/// someone sets it up again through a UAC prompt, so administrator runs never move it.
+namespace remoted.service.windows
+
+/// How long the outputs may stay open after the command ended: something it started in the background may hold them.
+priv const DRAIN: u64 = 2_000_000_000
+/// How much of the command's output one message carries at most.
+priv const CHUNK: u64 = 16_384
+/// How much a caller may leave unread before the command waits for it, as it would for any reader of its output.
+priv const UNSENT_MOST: u64 = 262_144
+/// How long the last answer waits for the caller to read it and hang up: closing a server's end throws away what the caller
+/// has not read yet, so a refusal sent just before reached the caller as a broken pipe ("lost") rather than as the refusal it
+/// was.
+priv const LINGER: u64 = 5_000_000_000
+
+/// A caller's parts beside its pipe: its command's end and outputs (`Run.start`'s three keys).
+priv const RUN: u64 = 1
+priv const RUN_STDOUT: u64 = 2
+priv const RUN_STDERR: u64 = 3
+
+@derive(Copy, Eq)
+priv enum Stage {
+    /// It is to say hello.
+    New
+    /// It is to say what to run.
+    Known
+    /// Its command runs, or its output is still read.
+    Running
+    /// It was told everything and is to hang up: `LINGER` after it last read some of it, or once it did.
+    Leaving
+}
+
+priv linear struct Caller {
+    number: u64
+    peer: u32
+    pipe: Pipe
+    stage: Stage = .New
+    /// When what it is waited for is over, where that has a time.
+    due: Option<u64>
+    /// One while the stage is `Running`, else none.
+    run: Vec<Run> = []
+    /// It hung up while its command ran, which was ended for it.
+    is_alone: bool = false
+}
+
+/// What every caller is served with.
+priv struct Serving {
+    session: u32
+    secret: str
+    version: str
+    /// The pinned sandbox keys and the grants' nonces used.
+    grants: remoted.service.grant.Grants
+}
+
+pub linear struct AdminRuns {
+    listener: Listener
+    callers: Vec<Caller> = []
+    serving: Serving
+    /// The pipe's name was not someone else's.
+    is_served: bool = true
+}
+
+/// Administrator runs for a session, as the service configured its helper.
+pub fn AdminRuns.of(config: HelperConfig, session: u32) -> AdminRuns needs { Native, terminals.Native, std.Log } {
+    enable_privileges()
+    let name: str = admin_pipe_name(session)
+    remoted.log.info(ADMIN, "administrator runs served on $name (${config.admin_keys.len()} sandbox keys pinned)")
+    AdminRuns {
+        listener: Listener.of(name, config.user_sid, session, config.clients, "administrator runs: ", ADMIN),
+        serving: Serving {
+            session,
+            secret: config.secret.clone(),
+            version: config.version.clone(),
+            grants: remoted.service.grant.Grants.of(config.admin_keys, config.admin_keys_pq),
+        },
+    }
+}
+
+/// Takes what the port told, when it is about administrator runs. `turn` follows.
+pub fn AdminRuns.told(mut a: AdminRuns, told: Word, now: u64) needs { Machine } {
+    if a.listener.is_for(told) {
+        for joined in move a.listener.joined(told, now) {
+            let Joined { caller, peer, pipe } = move joined
+            let one: Caller = Caller { number: caller, peer, pipe: move pipe, due: .Some(now + HELLO_PATIENCE) }
+            one.pipe.read_on()
+            a.callers.push_linear(move one)
+        }
+        return
+    }
+    for i in 0..a.callers.len() {
+        if a.callers[i].number == caller_of(told.key) { a.callers[i].hear(told, now) }
+    }
+}
+
+/// Does what is to be done now. `next`: the number the next caller gets.
+pub fn AdminRuns.turn(mut a: AdminRuns, port: Port, mut next: u64, now: u64) needs { Machine } {
+    for caller in move std.mem.take(mut a.callers) {
+        caller.turn(mut a.serving, port, now)
+        if caller.has_left(now) { caller.close() } else { a.callers.push_linear(move caller) }
+    }
+    if a.is_served && a.callers.len() < MOST_CALLERS {
+        try { a.listener.open(port, mut next, now)? } catch {
+            Taken {} => {
+                remoted.log.error(ADMIN, "administrator runs are not served here")
+                a.is_served = false
+            },
+        }
+    }
+}
+
+/// When `turn` is to be called though nothing was told.
+pub fn AdminRuns.due(a: AdminRuns) -> Option<u64> {
+    let first: Option<u64> = a.listener.due()
+    for caller in a.callers { first = sooner(first, caller.due) }
+    first
+}
+
+pub fn AdminRuns.close(move a: AdminRuns) needs { Native } {
+    let AdminRuns { listener, callers, .. } = move a
+    listener.close()
+    for caller in move callers { caller.close() }
+}
+
+priv fn Caller.close(move c: Caller) needs { Native } {
+    let Caller { pipe, run, .. } = move c
+    pipe.close()
+    for one in move run { one.close() }
+}
+
+priv fn Caller.has_left(c: Caller, now: u64) -> bool {
+    c.stage is .Leaving && (c.pipe.over is .Some(_) || c.due is .Some(at) && now >= at)
+}
+
+priv fn Caller.hear(mut c: Caller, told: Word, now: u64) needs { Native, terminals.Native } {
+    match part_of(told.key) {
+        PIPE => {
+            c.pipe.hear(told)
+            // It still reads.
+            if c.stage is .Leaving && told.what == WROTE { c.due = .Some(now + LINGER) }
+        },
+        part => {
+            if c.run.is_empty_linear() { return }
+            match part {
+                RUN => { c.run[0].ended = .Some(now) },
+                RUN_STDOUT => c.run[0].stdout.hear(told),
+                _ => c.run[0].stderr.hear(told),
+            }
+        },
+    }
+}
+
+priv fn Caller.turn(mut c: Caller, mut serving: Serving, port: Port, now: u64) needs { Machine } {
+    while c.stage is .New || c.stage is .Known {
+        let .Some(message) = c.pipe.next() else {
+            if c.pipe.over is .Some(why) { c.refuse(why, now) }
+            if c.due is .Some(at) && now >= at { c.refuse("it said nothing for 10 s", now) }
+            break
+        }
+        let taken = try c.listen(message, mut serving, port, now)
+        if taken.err() is .Some(no) { c.refuse(no.why, now) }
+    }
+    if c.stage is .Running { c.relay(now) }
+    if c.stage is .Leaving || c.stage is .Running {
+        // Nothing more is said after the run: it is read for its end, which is the caller gone.
+        c.pipe.inbox.clear()
+        c.pipe.read_on()
+    }
+}
+
+/// Nothing more is done for it, and the log says why. It has a while to read what it was told.
+priv fn Caller.refuse(mut c: Caller, why: str, now: u64) needs { std.Log } {
+    remoted.log.warn(ADMIN, "administrator run for process ${c.peer}: $why")
+    c.leave(now)
+}
+
+priv fn Caller.leave(mut c: Caller, now: u64) {
+    c.stage = .Leaving
+    c.due = .Some(now + LINGER)
+}
+
+priv fn Caller.tell(mut c: Caller, message: remoted.service.admin.FromAdmin) needs { Native, terminals.Native } { c.pipe.send(jsonx.encode(message)) }
+
+/// Its hello, then what it wants run.
+priv fn Caller.listen(mut c: Caller, message: [u8], mut serving: Serving, port: Port, now: u64) needs { Machine } fails { Refused } {
+    let said: remoted.service.admin.ToAdmin = try { jsonx.decode<remoted.service.admin.ToAdmin>(message)? } catch {
+        jsonx.Bad { .. } => fail Refused { why: "it said something that is no message of this protocol" },
+    }
+    match said {
+        .Hello { protocol, secret } => {
+            if c.stage is .Known { fail Refused { why: "it said hello twice" } }
+            if !remoted.service.admin.same_secret(secret, serving.secret) {
+                c.tell(.Refused { why: "a wrong secret" })
+                fail Refused { why: "it said hello with a wrong secret" }
+            }
+            c.tell(.Welcome { protocol: remoted.service.admin.PROTOCOL, version: serving.version.clone() })
+            if protocol != remoted.service.admin.PROTOCOL {
+                fail Refused { why: "it speaks protocol $protocol, this helper ${remoted.service.admin.PROTOCOL}" }
+            }
+            c.stage = .Known
+            c.pipe.most = MESSAGE_MOST
+            c.due = .Some(now + HELLO_PATIENCE)
+        },
+        .Run(command) => {
+            if c.stage is .New { fail Refused { why: "it began with a run rather than a hello" } }
+            c.start(command, mut serving, port, now)
+        },
+    }
+}
+
+priv fn Caller.start(mut c: Caller, command: remoted.service.admin.Command, mut serving: Serving, port: Port, now: u64) needs { Machine } {
+    remoted.log.info(
+        ADMIN,
+        "administrator run for process ${c.peer}: ${command.program} ${remoted.service.admin.excerpt(std.text.join(command.args, " "), 200)}",
+    )
+    // The grant before anything else: nothing is started, nor any token asked for, without it.
+    let admitted = try serving.grants.admit(command, wall_ms())
+    if admitted.err() is .Some(no) {
+        remoted.log.warn(ADMIN, "administrator run for process ${c.peer} refused (${no.reason.word()}): ${no.why}")
+        c.not_ran(no, now)
+        return
+    }
+    try {
+        let run: Run = Run.start(port, key_of(c.number, RUN), serving.session, command)?
+        c.begin(move run, now)
+    } catch {
+        no => {
+            remoted.log.warn(ADMIN, "administrator run for process ${c.peer} did not start (${no.reason.word()}): ${no.why}")
+            c.not_ran(no, now)
+        },
+    }
+}
+
+priv fn Caller.not_ran(mut c: Caller, no: remoted.service.admin.NotRan, now: u64) needs { Native, terminals.Native } {
+    c.tell(.Failed { reason: no.reason.word(), why: no.why.clone() })
+    c.leave(now)
+}
+
+/// Milliseconds since 1970, as a grant's times are.
+fn wall_ms() -> u64 needs { std.sys.Clock } {
+    let ns: i64 = std.sys.Clock.wall().ns
+    if ns < 0 { 0 } else { (ns / 1_000_000).to_u64() }
+}
+
+priv fn Caller.begin(mut c: Caller, move run: Run, now: u64) needs { Machine } {
+    let pid: u32 = run.pid
+    c.tell(.Started { pid })
+    if c.pipe.over is .Some(_) {
+        remoted.log.warn(ADMIN, "administrator run $pid: the caller hung up before it began; ended")
+        run.end()
+        run.close()
+        c.leave(now)
+        return
+    }
+    remoted.log.info(ADMIN, "administrator run $pid started for process ${c.peer}")
+    let runs = try run.resume()
+    if runs.err() is .Some(why) {
+        remoted.log.warn(ADMIN, "administrator run $pid: it could not be resumed (${why.said()}); ended")
+        run.end()
+    }
+    c.run.push_linear(move run)
+    c.stage = .Running
+    c.due = .None
+}
+
+/// The command's output as it comes, then its exit code. The caller hanging up (its deadline ended it) ends the job, the
+/// command and everything it started with it.
+priv fn Caller.relay(mut c: Caller, now: u64) needs { Machine } {
+    let pid: u32 = c.run[0].pid
+    if c.pipe.over is .Some(_) && !c.is_alone {
+        c.is_alone = true
+        remoted.log.info(ADMIN, "administrator run $pid: the caller hung up; ending it and everything it started")
+        c.run[0].end()
+    }
+    let ended: Option<u64> = c.run[0].ended
+    // What the outputs still hold when the command has ended is less than this much more: it is not held back, or a slow
+    // reader would lose the end of it.
+    let most: u64 = if ended is .Some(_) { 2 * UNSENT_MOST } else { UNSENT_MOST }
+    pass_on(mut c.run[0].stdout, .Stdout, mut c.pipe, most)
+    pass_on(mut c.run[0].stderr, .Stderr, mut c.pipe, most)
+    let .Some(at) = ended else { return }
+    if !(c.run[0].stdout.has_told_all() && c.run[0].stderr.has_told_all()) {
+        c.due = .Some(at + DRAIN)
+        if now < at + DRAIN { return }
+        remoted.log.info(ADMIN, "administrator run $pid: its output is still held open by something it started; not waiting")
+    }
+    let code: u32 = 0
+    let asked: u32 = Native.exit_code(c.run[0].process, mut code)
+    if asked != 0 {
+        remoted.log.warn(ADMIN, "administrator run $pid: its exit code: ${Failed { code: asked }.said()}")
+        code = 1
+    }
+    c.tell(.Exited { code })
+    let gone: str = if c.pipe.over is .Some(_) { " (its caller was gone)" } else { "" }
+    remoted.log.info(ADMIN, "administrator run $pid for process ${c.peer} exited with $code$gone")
+    for run in move std.mem.take(mut c.run) { run.close() }
+    c.leave(now)
+}
+
+priv fn Pipe.has_told_all(p: Pipe) -> bool { p.over is .Some(_) && p.inbox.is_empty() }
+
+/// Passes on what an output wrote, unless the caller has that much unread. A caller gone stops the sending, never the
+/// reading: the command must not wait on a full pipe before its job is ended.
+priv fn pass_on(mut from: Pipe, stream: remoted.service.admin.Stream, mut to: Pipe, most: u64) needs { Native, terminals.Native } {
+    if !from.inbox.is_empty() && to.over is .None && to.unsent() >= most { return }
+    let at: u64 = 0
+    while at < from.inbox.len() && to.over is .None {
+        let end: u64 = if from.inbox.len() - at > CHUNK { at + CHUNK } else { from.inbox.len() }
+        let data: str = std.enc.base64_str(from.inbox[at..end], .Standard)
+        to.send(jsonx.encode(remoted.service.admin.FromAdmin.Out { stream, data }))
+        at = end
+    }
+    from.inbox.clear()
+    from.read_on()
+}

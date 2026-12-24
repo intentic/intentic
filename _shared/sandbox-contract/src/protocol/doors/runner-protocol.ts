@@ -131,7 +131,7 @@ export const runnerGitUrl = (parentUrl: string, repo: string): string =>
 // parent advances that branch by hard-resetting its mirror worktree to this ref.
 export const runnerIncomingRef = (conversationId: string): string => `refs/runner-incoming/${conversationId}`;
 
-// Container name for a runner on its host machine; the `ic`-prefix (runner.rs SLUG_PREFIX) must match exactly, or
+// Container name for a runner on its host machine; the `ic`-prefix (runner.blood SLUG_PREFIX) must match exactly, or
 // updates target a container that doesn't exist.
 export const runnerSlug = (name: string): string => `runner-${name}`;
 

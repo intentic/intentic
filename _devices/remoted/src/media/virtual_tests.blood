@@ -1,0 +1,110 @@
+namespace remoted.media.virtual
+
+test "a cookie file holds one local entry for the display, for this user alone" {
+    provide { std.sys.Host, awslc.Native } {
+        let folder: str = "/tmp/remoted-xauth-${std.sys.Process.pid()}"
+        let _ = try std.sys.Fs.remove_tree(folder)
+        std.sys.Fs.create_dir_mode(folder, 0o700)?
+        defer { let _ = try std.sys.Fs.remove_tree(folder) }
+        let file: str = "$folder/Xauthority-93"
+        // Whatever stood there before is not written into: it keeps its owner and mode.
+        std.sys.Fs.write(file, b"somebody's")?
+        assert write_authority(file, 93) is .None
+        let found: Option<cast.x11.Cookie> = cast.x11.cookie(file, 93)
+        assert found is .Some(one) && one.name == b"MIT-MAGIC-COOKIE-1".to_vec() && one.data.len() == 16
+        assert cast.x11.cookie(file, 94) is .None
+        assert std.sys.Fs.stat(file)?.mode & 0o777 == 0o600
+        assert write_authority("$folder/none/Xauthority-93", 93) is .Some(_)
+    }
+}
+
+test "what a remoted before left is known by its name" {
+    assert number_of("Xauthority-93") == .Some(93) && number_of("93.log") == .Some(93) && number_of("session-120.log") == .Some(120)
+    assert number_of("xorg-dummy-90.conf") == .Some(90) && number_of("Xorg-90.log") == .Some(90)
+    for other in ["", "Xauthority-", ".log", "Xauthority-093", "Xauthority-9x", "notes.log", "session-1.conf", "1", "-1.log"] {
+        assert number_of(other) is .None
+    }
+}
+
+test "an X server's own reason is told, and whether another has its number" {
+    let taken: Vec<str> = [
+        "(EE)", "Fatal server error:", "(EE) Server is already active for display 95",
+        "\tIf this server is no longer running, remove /tmp/.X95-lock", "\tand start again.", "(EE) ", "shmdt: Invalid argument",
+        "shmdt failed, Invalid argument",
+    ]
+    assert last_words(taken) == (
+        "Server is already active for display 95 / If this server is no longer running, remove /tmp/.X95-lock / and start again.", true,
+    )
+    let other: Vec<str> = ["(EE)", "Fatal server error:", "(EE) no screens found(EE)", "(EE)", "Please consult the support"]
+    assert last_words(other) == ("no screens found(EE)", false)
+    assert last_words(["one", "two", "three", "four"]) == ("two / three / four", false)
+    assert last_words([]) == ("", false)
+}
+
+/// A computer where only `command` can be run as a session, on the X server `server`.
+priv fn only(move server: Server, move command: Vec<str>) -> Plan { Plan { server, session: "Bare", command, bus: .None } }
+
+priv fn why_not(plan: Plan, folder: str) -> str needs { System } {
+    match move start(plan, Places { runtime: .Some(folder.clone()) }, || false) {
+        .Err(why) => why,
+        .Ok(desktop) => {
+            desktop.end()
+            "it started"
+        },
+    }
+}
+
+test "a desktop whose server or session ends at once says why, and leaves nothing" {
+    provide {
+        std.sys.Host, awslc.Native, terminals.Native, cast.x11.Native, remoted.media.desk.Native, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        let folder: str = "/tmp/remoted-virtual-${std.sys.Process.pid()}"
+        std.sys.Fs.create_dir_mode(folder, 0o700)?
+        defer { let _ = try std.sys.Fs.remove_tree(folder) }
+        // A shell takes the display's number for a script that is not there.
+        let refused: str = why_not(only(.Xvfb("/bin/sh"), ["/bin/true"]), folder)
+        assert refused.starts_with("the X server exited (exit status: ") && refused.contains(": ")
+        if which("Xvfb", Places {}) is .Some(xvfb) {
+            let left: str = why_not(only(.Xvfb(xvfb.clone()), ["/bin/sh", "-c", "echo not kept; echo no theme >&2; echo no bus >&2; exit 3"]), folder)
+            assert left == "the desktop session (Bare) exited at once (exit status: 3): no theme / no bus"
+            assert why_not(only(.Xvfb(xvfb), ["/bin/sleep", "60"]), folder) == "it started"
+        }
+        assert std.sys.Fs.list(folder)?.is_empty()
+    }
+}
+
+test "two that start a desktop at once each have one" {
+    provide {
+        std.sys.Host, awslc.Native, terminals.Native, cast.x11.Native, remoted.media.desk.Native, std.tasks.PoolTasks,
+        remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        let .Some(xvfb) = which("Xvfb", Places {}) else { return }
+        let plan: Plan = only(.Xvfb(xvfb), ["/bin/sleep", "60"])
+        let folder: str = "/tmp/remoted-two-${std.sys.Process.pid()}"
+        std.sys.Fs.create_dir_mode(folder, 0o700)?
+        defer { let _ = try std.sys.Fs.remove_tree(folder) }
+        let (one, other): (str, str) = scope {
+            let beside = fork { why_not(plan, "$folder/other") }
+            let here: str = why_not(plan, "$folder/one")
+            (here, beside.join_ok())
+        }
+        assert (one, other) == ("it started", "it started")
+    }
+}
+
+test "a number is free again once its X server was killed" {
+    provide { std.sys.Host, remoted.media.desk.Native } {
+        // Far above what anybody takes. A lock file has the server's pid in ten places.
+        let n: u64 = 40_000 + std.sys.Process.pid().to_u64() % 10_000
+        let lock: str = "/tmp/.X$n-lock"
+        assert is_free(n)
+        std.sys.Fs.write(lock, b"4194304999\n")?
+        let killed: bool = is_free(n)
+        std.sys.Fs.write(lock, std.bytes.of_str("${std.sys.Process.pid()}\n"))?
+        let running: bool = is_free(n)
+        std.sys.Fs.write(lock, b"no number\n")?
+        let odd: bool = is_free(n)
+        std.sys.Fs.remove(lock)?
+        assert (killed, running, odd) == (true, false, false)
+    }
+}

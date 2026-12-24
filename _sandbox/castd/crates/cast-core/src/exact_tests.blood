@@ -1,0 +1,189 @@
+namespace cast.exact
+
+/// A 320x176 picture (20 blocks by 11), and maps of it with some blocks marked.
+priv const COLS: u64 = 20
+
+priv const WHOLE: cast.geometry.Rect = cast.geometry.Rect { x: 0, y: 0, w: 320, h: 176 }
+
+priv fn r(x: u32, y: u32, w: u32, h: u32) -> cast.geometry.Rect { cast.geometry.Rect { x, y, w, h } }
+
+priv fn picture() -> Exact {
+    let e: Exact = Exact.new()
+    e.start(320, 176)
+    e
+}
+
+priv fn marks(blocks: Vec<(u64, u64)>) -> Vec<u8> {
+    let map: Vec<u8> = Vec.filled(COLS * 11, 0u8)
+    for (col, row) in blocks { map[row * COLS + col] = 1 }
+    map
+}
+
+priv fn change(map: Vec<u8>) -> FrameBlocks { FrameBlocks { changed: .Some(map.clone()), coded: .Some(map.clone()) } }
+
+/// A frame that changed nothing and could draw everything anew.
+priv fn sharpened_all() -> FrameBlocks { FrameBlocks { changed: .None, coded: .None } }
+
+test "a starting keyframe is drawn whole and leaves all of it lossy" {
+    let st: Exact = Exact.new()
+    // Nothing was drawn yet.
+    assert !st.wants_copy()
+    assert !st.is_exact()
+    st.start(320, 176)
+    assert st.frame(1, sharpened_all(), 8) == [WHOLE]
+    assert st.lossy() == .Some(WHOLE)
+    assert st.last_id == 1
+}
+
+test "a frame draws what it changed and what it sharpened that is not exact" {
+    let st: Exact = picture()
+    st.copied(WHOLE)
+    assert st.is_exact()
+    // Exact everywhere: only the typed glyph is drawn, then only the next one.
+    assert st.frame(7, change(marks([(2, 3)])), 8) == [r(32, 48, 16, 16)]
+    assert st.frame(8, change(marks([(3, 3)])), 8) == [r(48, 48, 16, 16)]
+    assert st.lossy() == .Some(r(32, 48, 32, 16))
+    // A pass over them and over an exact block beside them draws the two glyphs.
+    let pass: FrameBlocks = FrameBlocks { changed: .None, coded: .Some(marks([(2, 3), (3, 3), (4, 3)])) }
+    assert st.frame(9, pass, 8) == [r(32, 48, 32, 16)]
+    assert st.last_id == 9
+}
+
+test "a frame on a track uncovers the exact tiles it changes and no more" {
+    let st: Exact = picture()
+    st.copied(r(0, 0, 320, 80))
+    // One tile it changes, and what no tile lies over.
+    let map: Option<Vec<u8>> = .Some(marks([(2, 3), (4, 9)]))
+    assert st.uncovered(5, map, 8) == [r(32, 48, 16, 16)]
+    assert st.last_id == 5
+    assert st.wants(r(32, 48, 16, 16))
+    assert !st.wants(r(48, 48, 272, 16))
+    // Again before a copy came, or with nothing changed: nothing more goes.
+    assert st.uncovered(6, map, 8).is_empty()
+    assert st.uncovered(7, .None, 8).is_empty()
+    // Of more places than it may name, what lies between two goes with them, and is due again.
+    st.copied(r(32, 48, 16, 16))
+    let far: Option<Vec<u8>> = .Some(marks([(0, 0), (2, 0), (19, 4)]))
+    assert st.uncovered(8, far, 2) == [r(0, 0, 48, 16), r(304, 64, 16, 16)]
+    assert st.wants(r(16, 0, 16, 16))
+}
+
+test "a frame that changes nothing on an exact picture draws nothing" {
+    let st: Exact = picture()
+    st.copied(WHOLE)
+    assert st.frame(3, sharpened_all(), 8).is_empty()
+    assert st.is_exact()
+}
+
+test "a blinking caret leaves what is exact exact and what waits waiting" {
+    let st: Exact = picture()
+    // The top half was copied; the foot still waits.
+    st.copied(r(0, 0, 320, 80))
+    assert st.frame(4, change(marks([(5, 1)])), 8) == [r(80, 16, 16, 16)]
+    let due: Vec<u8> = Vec.filled(COLS * 11, 0u8)
+    st.add_due(mut due)
+    let expected: Vec<u8> = Vec.from_fn(COLS * 11, { i => if i >= 5 * COLS || i == COLS + 5 { 1u8 } else { 0u8 } })
+    assert due == expected
+    // Where a viewer draws one rectangle a frame, two changes far apart lose what lies between them.
+    st.copied(WHOLE)
+    assert st.frame(5, change(marks([(5, 1), (9, 3)])), 1) == [r(80, 16, 80, 48)]
+    assert st.lossy() == .Some(r(80, 16, 80, 48))
+}
+
+test "a copy makes exact the blocks it covers whole" {
+    // 40x24: the last column and row of blocks are 8 pixels.
+    let st: Exact = Exact.new()
+    st.start(40, 24)
+    assert st.wants(r(0, 0, 1, 1))
+    st.copied(r(0, 0, 40, 20))
+    assert st.lossy() == .Some(r(0, 16, 40, 8))
+    assert !st.wants(r(0, 0, 40, 16))
+    assert st.exact_in([1, 1, 1, 0, 0, 0])
+    assert !st.exact_in([0, 0, 1, 0, 0, 1])
+    st.copied(r(0, 16, 40, 8))
+    assert st.is_exact()
+}
+
+test "a photograph keeps its video and its sharpening until it changes" {
+    let st: Exact = picture()
+    st.copied(WHOLE)
+    let _ = st.frame(2, change(marks([(0, 0), (1, 0)])), 8)
+    st.left(r(0, 0, 32, 16))
+    assert !st.wants_copy()
+    assert !st.is_exact()
+    // Sharpened where it stands, and still no copy due.
+    assert st.frame(3, sharpened_all(), 8) == [r(0, 0, 32, 16)]
+    assert !st.wants_copy()
+    let _ = st.frame(4, change(marks([(1, 0)])), 8)
+    assert st.lossy() == .Some(r(16, 0, 16, 16))
+}
+
+test "marked blocks are covered by few rectangles that hold little else" {
+    assert cover(marks([]), COLS, 320, 176, 4).is_empty()
+    // A block of text, a caret below it, and a clock in the corner that ends at the picture's edge.
+    let map: Vec<u8> = marks([(0, 0), (1, 0), (0, 1), (1, 1), (4, 6), (19, 10)])
+    assert cover(map, COLS, 320, 176, 4) == [r(0, 0, 32, 32), r(64, 96, 16, 16), r(304, 160, 16, 16)]
+    // One fewer: the two whose union wastes least.
+    assert cover(map, COLS, 320, 176, 2) == [r(0, 0, 80, 112), r(304, 160, 16, 16)]
+    assert cover(map, COLS, 320, 170, 1) == [r(0, 0, 320, 170)]
+    // Scattered damage: never more than asked for, and every marked block inside one.
+    let scattered: Vec<u8> = Vec.from_fn(COLS * 11, { i => if i * 7 % 5 == 0 { 1u8 } else { 0u8 } })
+    let rects: Vec<cast.geometry.Rect> = cover(scattered, COLS, 320, 176, 6)
+    assert rects.len() <= 6
+    for i in 0..scattered.len() {
+        if scattered[i] == 0 { continue }
+        let block: cast.geometry.Rect = r((i % COLS).to_u32() * 16, (i / COLS).to_u32() * 16, 16, 16)
+        assert rects.find_index({ c => contains(c, block) }) is .Some(_)
+    }
+}
+
+test "the damage map bounds its marked blocks inside the picture" {
+    // 3 columns by 2 rows of blocks over a 40x20 picture: the last column and row are partial.
+    let map: Vec<u8> = Vec.filled(6, 0u8)
+    assert bounding_box(map, 3, 40, 20) is .None
+    map[1] = 1
+    assert bounding_box(map, 3, 40, 20) == .Some(r(16, 0, 16, 16))
+    map[5] = 1
+    assert bounding_box(map, 3, 40, 20) == .Some(r(16, 0, 24, 20))
+    assert bounding_box(map, 0, 40, 20) is .None
+}
+
+test "copies the screen draws over at once wait longer until one holds" {
+    let ms: u64 = 1_000_000
+    let pace: CopyPace = CopyPace.new(100 * ms)
+    assert pace.wait == 100 * ms
+    // A copy, then a frame 20 ms later: wasted, so the next waits twice as long.
+    pace.sent()
+    pace.moved(20 * ms)
+    assert pace.wait == 200 * ms
+    for _ in 0u64..10 {
+        pace.sent()
+        pace.moved(30 * ms)
+    }
+    assert pace.wait == MAX_COPY_WAIT
+    // Motion with no copy out says nothing about copies.
+    pace.moved(5 * ms)
+    assert pace.wait == MAX_COPY_WAIT
+    // A copy that held for its whole wait brings it back to the base, and until it has a still screen's capture loop has
+    // that moment to wake for.
+    assert !pace.unproven
+    pace.sent()
+    assert pace.unproven
+    pace.still(1999 * ms)
+    assert pace.wait == MAX_COPY_WAIT
+    pace.still(MAX_COPY_WAIT)
+    assert pace.wait == 100 * ms
+    assert !pace.unproven
+    // Motion long after a copy that held changes nothing (a caret's blink after a keystroke's copy).
+    pace.sent()
+    pace.moved(430 * ms)
+    assert pace.wait == 100 * ms
+}
+
+test "rectangles hold and meet by their pixels" {
+    assert r(0, 0, 10, 10).union(r(20, 5, 5, 20)) == r(0, 0, 25, 25)
+    assert contains(r(0, 0, 10, 10), r(2, 2, 8, 8))
+    assert !contains(r(0, 0, 10, 10), r(2, 2, 9, 8))
+    assert overlaps(r(0, 0, 10, 10), r(9, 9, 5, 5))
+    assert !overlaps(r(0, 0, 10, 10), r(10, 0, 5, 5))
+}

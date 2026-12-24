@@ -1,14 +1,14 @@
 // THE POLICY AN UPDATE IS HELD TO AFTER IT TOOK, one policy on two substrates.
 //
 // A new version of a sandbox that came up is not yet a version that works. On a machine `ic` runs, the old container stays
-// parked and ready while a watch looks at the new one (_hosts/ic/src/sandbox/probation.rs), and puts the old one back
+// parked and ready while a watch looks at the new one (_hosts/ic/src/sandbox/probation/watch.blood), and puts the old one back
 // by itself if it keeps failing. On Fly the platform's api does the same job over the image the machine's row keeps as
 // its way back (_platform/api/src/sandbox/hosted/gate/hosted-probation.ts). The two cannot share code (one looks through
 // Docker, the other through Fly's exec), so they share what decides: the numbers below, and `judgeProbation` /
 // `probationStep`, the rule that turns one look at the new version into a verdict and a verdict into a step.
 //
 // `ic` owns the rule; this is its TS twin, and golden/update-probation.json holds each number and each case, hand-written
-// from the Rust: ic's test (probation.rs) and this package's test (update-probation.test.ts) both build every one, so
+// from ic's: its test (probation_tests.blood) and this package's test (update-probation.test.ts) both build every one, so
 // neither can drift without the other failing. A number changes here, in the golden and in ic's constant together.
 
 // Restarts that make a crash loop, whoever counts them: netd restarting a crashed daemon inside a container that stays up,

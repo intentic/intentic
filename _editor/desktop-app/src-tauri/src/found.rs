@@ -331,16 +331,12 @@ fn scan(homes: &[Home], distros: &[(String, PathBuf)], projects: &[Project]) -> 
 /// PC's distros are found (agents.rs).
 #[cfg(windows)]
 pub(crate) fn running_distros() -> Vec<(String, PathBuf)> {
-    let mut command = std::process::Command::new("wsl.exe");
-    command.args(["--list", "--running", "--quiet"]);
-    // UTF-8 instead of the UTF-16 wsl.exe prints to anything that is not a console.
-    command.env("WSL_UTF8", "1");
-    intentic_bounded::no_window(&mut command);
-    let Ok(ran) = intentic_bounded::capture(
-        command,
-        Duration::from_secs(5),
-        intentic_bounded::Reach::Child,
-    ) else {
+    // Where Windows' features for WSL are on and WSL itself is not there, every wsl.exe command but `--status` opens a
+    // window that offers to install it and holds the keyboard for a minute.
+    if matches!(ask_wsl(&["--status"]), Ok(ran) if ran.code == Some(WSL_NOT_INSTALLED)) {
+        return Vec::new();
+    }
+    let Ok(ran) = ask_wsl(&["--list", "--running", "--quiet"]) else {
         return Vec::new();
     };
     if !ran.success() {
@@ -353,6 +349,24 @@ pub(crate) fn running_distros() -> Vec<(String, PathBuf)> {
             (name, root)
         })
         .collect()
+}
+
+/// What `wsl.exe --status` exits with where there is no WSL.
+#[cfg(windows)]
+const WSL_NOT_INSTALLED: i32 = 50;
+
+#[cfg(windows)]
+fn ask_wsl(args: &[&str]) -> std::io::Result<intentic_bounded::Captured> {
+    let mut command = std::process::Command::new("wsl.exe");
+    command.args(args);
+    // UTF-8 instead of the UTF-16 wsl.exe prints to anything that is not a console.
+    command.env("WSL_UTF8", "1");
+    intentic_bounded::no_window(&mut command);
+    intentic_bounded::capture(
+        command,
+        Duration::from_secs(5),
+        intentic_bounded::Reach::Child,
+    )
 }
 
 #[cfg(not(windows))]

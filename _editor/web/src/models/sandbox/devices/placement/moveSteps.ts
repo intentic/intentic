@@ -9,7 +9,7 @@ import { t } from "@intentic/ui/i18n";
 type PlanOk = Extract<SandboxMovePlanAnswer, { ok: true }>;
 type ProgressLine = Extract<SandboxMoveLine, { kind: `progress` }>;
 
-/** How many days the old computer keeps its stopped copy (ic's engine/moves.rs KEEP_DAYS), which "move it back" leans on. */
+/** How many days the old computer keeps its stopped copy (ic's engine/moves.blood KEEP_DAYS), which "move it back" leans on. */
 const KEEP_DAYS = 7;
 
 /** What the strip says before the press: what happens to the sandbox, then the way back. */

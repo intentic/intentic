@@ -1,0 +1,133 @@
+/// The cards a turn waits on a person with: what each offers to answer with, and the answers.
+namespace mobile.bridge
+
+/// An answer to a card, by the card's request id.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", content: "content")
+pub enum CardAnswer {
+    @jsonx.Json(rename_all: "camelCase") Plan {
+        request_id: str
+        approve: bool
+        feedback: Option<str> = .None
+    }
+    /// The chosen labels or the person's own words, by each question's text; `cancelled` waves it away.
+    @jsonx.Json(rename_all: "camelCase") Question {
+        request_id: str
+        answers: std.BTreeMap<str, Vec<str>>
+        cancelled: bool
+    }
+    @jsonx.Json(rename_all: "camelCase") Permission {
+        request_id: str
+        decision: PermissionDecision
+        /// Words for the agent with a refusal: a Skip's "keep going without this call".
+        feedback: Option<str> = .None
+        /// With `Always`: the card's keep-label answer rather than its always-label one.
+        keep: bool = false
+    }
+    /// A hand-over in the browser (`terminal` false) or the terminal, done or declined.
+    @jsonx.Json(rename_all: "camelCase") Help {
+        request_id: str
+        terminal: bool
+        helped: bool
+    }
+    @jsonx.Json(rename_all: "camelCase") Offer {
+        request_id: str
+        offer: OfferKind
+        accept: bool
+    }
+    /// What a page sent back, as JSON text.
+    @jsonx.Json(rename_all: "camelCase") Page {
+        request_id: str
+        value: Option<str> = .None
+        cancelled: bool
+    }
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum PermissionDecision {
+    /// This call.
+    Once
+    /// What the card's always-label names, for the conversation.
+    Always
+    /// This call and every later one an allow-once could settle.
+    Everything
+    Deny
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum OfferKind {
+    Capability
+    Payment
+    Credential
+}
+
+/// What a card row offers to answer with, read by `Core.card(agent, index)` for a row of kind card: the text is in
+/// `Core.row`, this is what its buttons need.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct CardRow {
+    pub kind: CardRowKind
+    pub request_id: str
+    /// Still holding its turn open on a person; an answered card draws no buttons.
+    pub pending: bool
+    /// A question card's questions.
+    pub questions: Vec<CardQuestion>
+    /// What a permission's "always" allows, in the card's own words.
+    pub always_label: Option<str> = .None
+    /// A page-ask card's page, which the app opens at the web's `/agents/<id>/pages/<page_id>` to be answered there.
+    pub page_id: Option<str> = .None
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum CardRowKind {
+    Plan
+    Question
+    Permission
+    BrowserHelp
+    TerminalHelp
+    CapabilityOffer
+    PaymentOffer
+    CredentialOffer
+    PageAsk
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct CardQuestion {
+    pub question: str
+    pub header: Option<str> = .None
+    pub multi_select: bool
+    pub options: Vec<CardOption>
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct CardOption {
+    /// As the card offered it: what an answer names.
+    pub label: str
+    pub description: Option<str> = .None
+    // The web writes its pick into the label as "(Recommended)"; these take it out. Optional only so a card row an older
+    // core wrote still reads.
+    /// The label to draw: `label` without its "(Recommended)" mark.
+    pub shown: Option<str> = .None
+    /// The card recommends this one.
+    pub recommended: Option<bool> = .None
+}
+
+/// A card waiting on a person, as the dock over the composer draws it whole.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AskCard {
+    /// The row it was asked in, which "Show in chat" scrolls to.
+    pub index: u32
+    pub card: CardRow
+    /// What it asks, in a line: a question's text, a plan's or a permission's title.
+    pub label: str
+    /// Its words under the title, as plain text: a plan's steps, why a permission is asked, an offer's reason.
+    pub body: Option<str> = .None
+    /// A permission's command, whole.
+    pub program: Option<str> = .None
+    /// A permission's lasting yes past this conversation (a host kept on a secret's guard).
+    pub keep_label: Option<str> = .None
+    /// A permission no standing yes answers (a hard rule): no "allow everything".
+    pub always_asks: bool
+}

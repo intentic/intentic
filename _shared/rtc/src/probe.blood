@@ -1,0 +1,343 @@
+/// Probes: short bursts at more than the estimate, to find out whether more fits. When to send one, after libWebRTC's
+/// `ProbeController`; what one found, after its `ProbeBitrateEstimator`.
+namespace rtc.bwe
+
+priv const PROBE_FOR: u64 = 15 * MS
+priv const PROBE_PACKETS: u64 = 5
+/// Between two bursts of a probe.
+priv const PROBE_GAP: u64 = 2 * MS
+priv const PADDING_MAX: i64 = 240
+
+@derive(Copy, Eq, Show)
+pub enum Why {
+    Initial
+    Exponential
+    /// More is wanted than before.
+    Wanted { idle: bool }
+    /// From time to time while the application sends less than fits.
+    Idle
+    /// After a sudden drop.
+    Drop
+    /// The estimate has not moved for long, and more is wanted.
+    Stagnant
+}
+
+@derive(Copy, Eq, Show)
+pub struct Probe {
+    pub id: u64
+    pub rate: f64
+    pub why: Why
+}
+
+pub fn Probe.is_idle(p: Probe) -> bool { p.why == .Idle || p.why == Why.Wanted { idle: true } }
+
+pub fn Probe.bytes(p: Probe) -> i64 { rtc.rate.bytes_in(p.rate, PROBE_FOR) }
+
+// ---- One that is being sent -----------------------------------------------------------------------------------------------------
+
+pub struct Sending {
+    pub probe: Probe
+    priv bytes: i64 = 0
+    priv packets: u64 = 0
+    priv started: Option<u64> = .None
+    priv padded: Option<u64> = .None
+}
+
+pub fn Sending.new(probe: Probe) -> Sending { Sending { probe } }
+
+/// When the next packet of it is due. 0 for at once.
+pub fn Sending.due(s: Sending) -> u64 {
+    let .Some(started) = s.started else { return 0 }
+    let by_rate = started + rtc.rate.time_of(s.bytes, s.probe.rate)
+    if s.padded is .Some(at) { std.num.max(by_rate, at + PROBE_GAP) } else { by_rate }
+}
+
+pub fn Sending.is_done(s: Sending) -> bool {
+    s.started is .Some(_) && s.bytes >= s.probe.bytes() && s.packets >= PROBE_PACKETS
+}
+
+/// How much to send beside the media now, if any.
+pub fn Sending.padding(mut s: Sending, now: u64) -> Option<i64> {
+    s.started = .Some(s.started ?? now)
+    if now < s.due() { return .None }
+    s.padded = .Some(now)
+    let left = std.num.max(s.probe.bytes() - s.bytes, 0)
+    // At a low rate one packet may be enough by its size, but not by the count.
+    if left == 0 { return if s.packets < PROBE_PACKETS { .Some(PADDING_MAX) } else { .None } }
+    .Some(std.num.min(left, std.num.max(rtc.rate.bytes_in(s.probe.rate, PROBE_GAP), PADDING_MAX)))
+}
+
+pub fn Sending.sent(mut s: Sending, bytes: i64, now: u64) {
+    s.started = .Some(s.started ?? now)
+    s.bytes += bytes
+    s.packets += 1
+}
+
+// ---- What probes found -------------------------------------------------------------------------------------------------------------
+
+priv const PROBES_MAX: u64 = 20
+
+priv struct Found {
+    probe: Probe
+    began: u64
+    /// Until when reports may still say something of it.
+    until: Option<u64> = .None
+    packets: u64 = 0
+    bytes: i64 = 0
+    first_sent: u64 = 0
+    last_sent: u64 = 0
+    last_sent_bytes: i64 = 0
+    first_received: i64 = 0
+    last_received: i64 = 0
+    first_received_bytes: i64 = 0
+}
+
+pub struct Findings { priv probes: Vec<Found> }
+
+pub fn Findings.new() -> Findings { Findings { probes: [] } }
+
+/// Begins to listen for a probe. False when there are too many already.
+pub fn Findings.begin(mut f: Findings, probe: Probe, now: u64) -> bool {
+    if f.probes.len() >= PROBES_MAX { f.probes.retain({ p => now - std.num.min(p.began, now) < 5 * SECOND }) }
+    if f.probes.len() >= PROBES_MAX { return false }
+    f.probes.push(Found { probe, began: now })
+    true
+}
+
+/// All of it was sent.
+pub fn Findings.end(mut f: Findings, id: u64, now: u64) {
+    for i in 0..f.probes.len() { if f.probes[i].probe.id == id { f.probes[i].until = .Some(now + SECOND) } }
+}
+
+pub fn Findings.next_timeout(f: Findings) -> Option<u64> {
+    let next: Option<u64> = .None
+    for p in f.probes { if p.until is .Some(at) { next = .Some(std.num.min(next ?? at, at)) } }
+    next
+}
+
+pub fn Findings.expire(mut f: Findings, now: u64) { f.probes.retain({ p => now < (p.until ?? now + 1) }) }
+
+pub fn Findings.clear(mut f: Findings) { f.probes.clear() }
+
+/// Takes a report in. Answers each probe it says something of and what it found, the one it spoke of last at the end.
+pub fn Findings.update(mut f: Findings, packets: [rtc.twcc.Record]) -> Vec<(Probe, f64)> {
+    let changed: Vec<u64> = []
+    for packet in packets {
+        let .Some(id) = packet.probe else { continue }
+        let .Some(received) = packet.received else { continue }
+        for i in 0..f.probes.len() {
+            if f.probes[i].probe.id != id { continue }
+            f.probes[i] = f.probes[i].with(packet, received)
+            changed.retain({ other => other != i })
+            changed.push(i)
+        }
+    }
+    let results: Vec<(Probe, f64)> = []
+    for i in changed { if f.probes[i].rate() is .Some(rate) { results.push((f.probes[i].probe, rate)) } }
+    results
+}
+
+priv fn Found.with(f: Found, packet: rtc.twcc.Record, received: i64) -> Found {
+    let bytes = packet.bytes.to_i64()
+    let is_first = f.packets == 0
+    let is_last_sent = is_first || packet.sent >= f.last_sent
+    let is_first_received = is_first || received <= f.first_received
+    Found {
+        probe: f.probe
+        began: f.began
+        until: f.until
+        packets: f.packets + 1
+        bytes: f.bytes + bytes
+        first_sent: if is_first { packet.sent } else { std.num.min(f.first_sent, packet.sent) }
+        last_sent: if is_last_sent { packet.sent } else { f.last_sent }
+        last_sent_bytes: if is_last_sent { bytes } else { f.last_sent_bytes }
+        first_received: if is_first_received { received } else { f.first_received }
+        first_received_bytes: if is_first_received { bytes } else { f.first_received_bytes }
+        last_received: if is_first { received } else { std.num.max(f.last_received, received) }
+    }
+}
+
+/// The lower of the rates it was sent and received at. None until enough of it arrived.
+priv fn Found.rate(f: Found) -> Option<f64> {
+    if f.packets < PROBE_PACKETS * 4 / 5 || f.bytes < f.probe.bytes() * 4 / 5 { return .None }
+    let sending = f.last_sent - f.first_sent
+    let receiving = f.last_received - f.first_received
+    if sending == 0 || sending > SECOND || receiving <= 0 || receiving > SECOND.to_i64() { return .None }
+    // Between the first and the last packet: the last one's own time on the wire is not in that, nor the first one's.
+    let sent_bytes = f.bytes - f.last_sent_bytes
+    let received_bytes = f.bytes - f.first_received_bytes
+    if sent_bytes <= 0 || received_bytes <= 0 { return .None }
+    let sent = rtc.rate.rate_of(sent_bytes, sending)
+    let received = rtc.rate.rate_of(received_bytes, receiving.to_u64())
+    // Faster than it was sent: the report cannot be believed.
+    if received / sent > 2.0 { return .None }
+    // Clearly slower: this is what fits, and a little less leaves room.
+    .Some(if received < sent * 0.9 { received * 0.95 } else { sent.min(received) })
+}
+
+// ---- When to send one ------------------------------------------------------------------------------------------------------------------
+
+priv const RESULT_WITHIN: u64 = SECOND
+priv const IDLE_EVERY: u64 = 5 * SECOND
+priv const STAGNANT_AFTER: u64 = 15 * SECOND
+priv const DROP_FOR: u64 = 5 * SECOND
+priv const IDLE_ENDED: u64 = 3 * SECOND
+
+/// What keeps the estimate where it is.
+@derive(Copy, Eq, Show)
+pub enum Cause { Delay, DelayGrows, LossIncreasing, LossDecreasing }
+
+@derive(Copy)
+priv struct Last { at: u64, why: Why, further: f64, estimate: f64 }
+
+pub struct Prober {
+    priv enabled: bool = false
+    priv wanted: Option<f64> = .None
+    priv wanted_before: Option<f64> = .None
+    priv estimate: Option<f64> = .None
+    priv estimate_before: Option<f64> = .None
+    priv estimate_changed: Option<u64> = .None
+    priv cause: Cause = .Delay
+    priv idle_since: Option<u64> = .None
+    priv idle_ended: Option<u64> = .None
+    priv last: Option<Last> = .None
+    /// When the estimate fell, and from what.
+    priv drop: Option<(u64, f64)> = .None
+    priv stagnant: Option<u64> = .None
+    priv next_id: u64 = 0
+    priv queue: Vec<Probe> = []
+}
+
+pub fn Prober.new() -> Prober { Prober {} }
+
+pub fn Prober.enable(mut p: Prober, enabled: bool) {
+    if p.enabled && !enabled {
+        p = Prober { idle_since: p.idle_since, idle_ended: p.idle_ended, next_id: p.next_id, drop: p.drop, cause: p.cause }
+    }
+    p.enabled = enabled
+}
+
+pub fn Prober.set_wanted(mut p: Prober, rate: f64) { if p.wanted is .Some(_) || rate > 0.0 { p.wanted = .Some(rate) } }
+
+/// A move of less than a twentieth is none.
+pub fn Prober.set_estimate(mut p: Prober, rate: f64, cause: Cause) {
+    let last = p.estimate ?? std.f64.INFINITY
+    if rate <= last * 1.05 && rate >= last * 0.95 && p.cause == cause { return }
+    p.estimate = .Some(rate)
+    p.cause = cause
+}
+
+/// Whether the application sends less than fits, and since when.
+pub fn Prober.set_idle(mut p: Prober, since: Option<u64>, now: u64) {
+    if since is .Some(_) {
+        if p.idle_since is .None {
+            p.idle_since = since
+            p.idle_ended = .None
+        }
+    } else if p.idle_since is .Some(_) {
+        p.idle_since = .None
+        p.idle_ended = .Some(now)
+    }
+}
+
+/// The probes to begin now, one after the other. To be asked many times a second.
+pub fn Prober.expire(mut p: Prober, now: u64) -> Vec<Probe> {
+    if !p.enabled { return [] }
+    let .Some(wanted) = p.wanted else { return [] }
+    let .Some(estimate) = p.estimate else { return [] }
+    // A change is seen once, even when nothing may be probed: what was blocked is not made up for later.
+    let before = p.wanted_before
+    p.wanted_before = .Some(wanted)
+    if p.cause != .Delay && p.cause != .LossIncreasing { return [] }
+
+    let _ = p.initial(wanted, estimate, now)
+        || p.exponential(wanted, estimate, now)
+        || p.more_wanted(wanted, before, estimate, now)
+        || p.dropped(wanted, estimate, now)
+        || p.idle(wanted, now)
+        || p.stagnates(wanted, estimate, now)
+
+    if p.estimate_changed is .None || (p.estimate_before ?? estimate) != estimate { p.estimate_changed = .Some(now) }
+    p.estimate_before = .Some(estimate)
+    std.mem.replace(mut p.queue, [])
+}
+
+priv fn Prober.queue(mut p: Prober, rate: f64, why: Why, wanted: f64, now: u64) {
+    let capped = rate.min(wanted * 2.0)
+    if capped < 5000.0 { return }
+    p.queue.push(Probe { id: p.next_id, rate: capped, why })
+    p.next_id += 1
+    p.last = .Some(Last { at: now, why, further: capped * 0.7, estimate: p.estimate ?? 0.0 })
+}
+
+priv fn Prober.since_last(p: Prober, now: u64) -> u64 {
+    if p.last is .Some(last) { now - std.num.min(last.at, now) } else { std.u64.MAX }
+}
+
+/// Whether the first probes and those that follow from them are still at work.
+priv fn Prober.is_starting(p: Prober, now: u64) -> bool {
+    let .Some(last) = p.last else { return false }
+    (last.why == .Initial || last.why == .Exponential) && p.since_last(now) <= RESULT_WITHIN
+}
+
+priv fn Prober.initial(mut p: Prober, wanted: f64, estimate: f64, now: u64) -> bool {
+    if p.last is .Some(_) { return false }
+    p.queue(estimate * 3.0, .Initial, wanted, now)
+    p.queue(estimate * 6.0, .Initial, wanted, now)
+    true
+}
+
+/// The last one found enough for another at more.
+priv fn Prober.exponential(mut p: Prober, wanted: f64, estimate: f64, now: u64) -> bool {
+    let .Some(last) = p.last else { return false }
+    if estimate < last.further { return false }
+    if estimate == last.estimate && p.since_last(now) < RESULT_WITHIN { return false }
+    let rate = estimate * (if p.cause == .LossIncreasing { 1.5 * 1.05 } else { 2.0 })
+    let most = wanted * 2.0
+    if rate >= most && last.further >= most * 0.7 { return false }
+    p.queue(rate, .Exponential, wanted, now)
+    true
+}
+
+priv fn Prober.more_wanted(mut p: Prober, wanted: f64, before: Option<f64>, estimate: f64, now: u64) -> bool {
+    if p.is_starting(now) || wanted <= (before ?? wanted) || wanted <= estimate { return false }
+    let why = Why.Wanted { idle: p.idle_since is .Some(_) }
+    let first = wanted.min(estimate * 2.0)
+    let second = (wanted * 2.0).min(estimate * 2.0)
+    p.queue(first, why, wanted, now)
+    if second > first { p.queue(second, why, wanted, now) }
+    true
+}
+
+priv fn Prober.dropped(mut p: Prober, wanted: f64, estimate: f64, now: u64) -> bool {
+    if p.is_starting(now) { return false }
+    if p.drop is .None && p.estimate_before is .Some(before) && estimate < before * 0.66 { p.drop = .Some((now, before)) }
+    let .Some(drop) = p.drop else { return false }
+    if now - std.num.min(drop.0, now) > DROP_FOR {
+        p.drop = .None
+        return false
+    }
+    let ended = if p.idle_ended is .Some(at) { now - std.num.min(at, now) < IDLE_ENDED } else { false }
+    if p.idle_since is .None && !ended || p.since_last(now) < IDLE_EVERY { return false }
+    p.queue(drop.1 * 0.85, .Drop, wanted, now)
+    p.drop = .None
+    true
+}
+
+priv fn Prober.idle(mut p: Prober, wanted: f64, now: u64) -> bool {
+    if p.is_starting(now) || p.idle_since is .None || p.since_last(now) < IDLE_EVERY { return false }
+    p.queue(wanted * 2.0, .Idle, wanted, now)
+    true
+}
+
+/// libWebRTC has none of this. An application that sends a little less than the estimate is not idle, and the estimate
+/// cannot rise far beyond what is sent, so after a drop it could stay low for good.
+priv fn Prober.stagnates(mut p: Prober, wanted: f64, estimate: f64, now: u64) -> bool {
+    if p.is_starting(now) || p.idle_since is .Some(_) || wanted <= estimate { return false }
+    let .Some(changed) = p.estimate_changed else { return false }
+    let latest = std.num.max(changed, p.stagnant ?? changed)
+    if now - std.num.min(latest, now) < STAGNANT_AFTER { return false }
+    p.queue(estimate * 2.0, .Stagnant, wanted, now)
+    p.stagnant = .Some(now)
+    true
+}

@@ -11,10 +11,10 @@ use crate::docker;
 use crate::logfile::{intentic_home, Log};
 use crate::sandbox::layered;
 use crate::sandbox::lock::{self, Wait};
-use crate::sandbox::recreate::{self, APPROVED_FILE};
+use crate::sandbox::recreate;
 use crate::sandbox::{container_of, now_ms};
 use crate::ui;
-use crate::util::{bail, sha256_hex, Fail, Result};
+use crate::util::{bail, Fail, Result};
 
 pub mod applied;
 pub mod commit;
@@ -455,41 +455,15 @@ pub fn run(slug: String, hash: String) -> Result<()> {
     }
 
     let log = Log::create_named("recreate", "recreate-apply")?;
-    let workdir = tempfile::tempdir()?;
-    let overlay_path = workdir.path().join("overlay.Dockerfile");
-    // Copied out ONCE and the same copy hashed and built, exactly as `rebuild` does: only content that still hashes to
-    // what the owner approved is ever built.
-    if let Some(reason) = docker::cp_out(&container, APPROVED_FILE, &overlay_path) {
-        bail!(
-            "{}",
-            ui::explain(
-                "Nothing changed: no approved environment could be read from the sandbox.",
-                Some(&format!("Docker said: {reason}")),
-                Some("approve the proposal on the Environment card first, or fix what Docker reported."),
-            )
-        );
-    }
-    let have = sha256_hex(&std::fs::read(&overlay_path)?);
-    if have != hash {
-        bail!(
-            "{}",
-            ui::explain(
-                "Nothing changed: the approved environment changed since it was reviewed.",
-                Some(&format!("expected {hash}, found {have}.")),
-                Some("review and approve it again on the Environment card, then run the new command it shows."),
-            )
-        );
-    }
-    let overlay = std::fs::read_to_string(&overlay_path)?;
+    let overlay = recreate::approved_overlay(&container, &hash)?;
     let Some(base) = recreate::overlay_base(&overlay).filter(|base| !base.is_empty()) else {
         bail!("the approved overlay has no FROM instruction.");
     };
     let current_base = docker::container_env_value(&container, "SANDBOX_BASE_IMAGE");
     if !recreate::base_is_allowed(&base, current_base.as_deref(), None) {
         bail!(
-            "the approved overlay must start with FROM {}:<tag>\n       (or FROM this sandbox's own base, {}); found {base}.",
-            recreate::DEFAULT_REGISTRY,
-            current_base.as_deref().unwrap_or("<none>")
+            "{}",
+            recreate::base_refusal("approved", &base, current_base.as_deref())
         );
     }
     if current_base
@@ -514,7 +488,7 @@ pub fn run(slug: String, hash: String) -> Result<()> {
             .collect();
     let new_runtime = decide::runtime_tokens(&recreate::runtime_lines(&overlay));
 
-    let before = applied::of_container(&slug, &container);
+    let before = applied::of_container(&slug, &container)?;
     let Some(created_id) =
         docker::inspect(&container, "{{.Image}}").map(|id| id.trim().to_string())
     else {
@@ -533,7 +507,7 @@ pub fn run(slug: String, hash: String) -> Result<()> {
         UpdateStage::Download,
         &format!("building {target} from the approved overlay…"),
     );
-    recreate::build_overlay_laid_out(&target, &slug, &overlay_path, false, &base, &log, layout)?;
+    recreate::build_recipe(&target, &slug, &overlay, false, &base, &log, layout)?;
 
     let Some(running) = inspect_image(&running_id) else {
         return Err(refuse(

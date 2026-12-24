@@ -1,0 +1,19 @@
+/// libopus as castd's sound encoder: Opus at 48 kHz, mono or stereo, BSD-3-Clause.
+///
+/// build.sh makes the native library, which `_tools/blood/cc.sh` adds to each build.
+Package {
+    name: "cast_opus"
+    src: "src"
+    caps: []
+    deps: [Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [] }]
+    ffi: Ffi {
+        symbols: ["cast_opus_*"]
+        common: Link {
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        // build.sh makes it for these two. A program that never encodes there links without it on the others.
+        linux: Link { c_sources: ["shim/shim.c"], libs: ["cast_opus", "m"] }
+        windows: Link { c_sources: ["shim/shim.c"], libs: ["cast_opus"] }
+    }
+}

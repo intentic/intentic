@@ -1,0 +1,47 @@
+namespace remoted.camera.v4l
+
+test "a UVC camera's controls are named as the contract has them, with auto folded in" {
+    // What a C920 says, in QUERYCTRL's order.
+    let controls: Vec<(u32, str)> = [
+        (0x0098_0900, "Brightness"),
+        (0x0098_0901, "Contrast"),
+        (0x0098_0902, "Saturation"),
+        (WHITE_BALANCE_AUTO, "White Balance, Automatic"),
+        (0x0098_0913, "Gain"),
+        (0x0098_0918, "Power Line Frequency"),
+        (0x0098_091a, "White Balance Temperature"),
+        (0x0098_091b, "Sharpness"),
+        (0x0098_091c, "Backlight Compensation"),
+        (EXPOSURE_MODE, "Auto Exposure"),
+        (EXPOSURE_ABSOLUTE, "Exposure Time, Absolute"),
+        (0x009a_0903, "Exposure, Dynamic Framerate"),
+        (0x009a_0908, "Pan, Absolute"),
+        (0x009a_0909, "Tilt, Absolute"),
+        (0x009a_090a, "Focus, Absolute"),
+        (FOCUS_AUTO, "Focus, Automatic Continuous"),
+        (0x009a_090d, "Zoom, Absolute"),
+        (0x0a04_6d01, "LED1 Mode"),
+    ]
+    let all: Vec<Mapped> = mapped(controls)
+    assert std.text.join([one.id.clone() for one in all], " ")
+        == "brightness contrast saturation gain power-line-frequency white-balance sharpness backlight-compensation exposure exposure-dynamic-framerate pan tilt focus zoom led1-mode"
+    assert all[8].auto == Option.Some(Partner { cid: EXPOSURE_MODE, how: .ExposureMenu })
+    assert all[12].auto == Option.Some(Partner { cid: FOCUS_AUTO, how: .Switch })
+    assert all[5].auto == Option.Some(Partner { cid: WHITE_BALANCE_AUTO, how: .Switch })
+    // No autogain on this camera.
+    assert all[3].auto == Option.None
+    assert all[10].unit == Option.Some("arc seconds")
+}
+
+test "a switch whose control is not there is listed of its own, and the absolute exposure goes before the other" {
+    let lone: Vec<Mapped> = mapped([(WHITE_BALANCE_AUTO, "White Balance, Automatic"), (EXPOSURE, "Exposure"), (EXPOSURE_ABSOLUTE, "Exposure Time, Absolute")])
+    assert std.text.join(["${one.id} ${one.cid}" for one in lone], ", ") == "white-balance-automatic $WHITE_BALANCE_AUTO, exposure $EXPOSURE_ABSOLUTE"
+    assert Auto.ExposureMenu.is_on(3) && !Auto.ExposureMenu.is_on(1)
+    assert slug_of("3D Noise Reduction") == "c-3d-noise-reduction"
+    assert slug_of("") == "c"
+}
+
+test "controls of one name are listed once" {
+    let twice: Vec<Mapped> = mapped([(0x0a04_6d01, "Mode"), (0x0a04_6d02, "Mode"), (0x0a04_6d03, "Zoom"), (0x009a_090d, "Zoom, Absolute")])
+    assert std.text.join(["${one.id} ${one.cid}" for one in twice], ", ") == "mode 168062209, zoom 168062211"
+}

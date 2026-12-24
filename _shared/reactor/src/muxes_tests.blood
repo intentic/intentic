@@ -1,0 +1,108 @@
+namespace reactor
+
+@derive(Copy, Eq, Show)
+priv enum Which { Front, Back, Far, Inside }
+
+/// A session over a connection, both ends in one loop, and a stream inside it.
+priv linear struct Pair { l: Loop<Which, u64>, near: Stream, far: Stream }
+
+priv fn Pair.open() -> Pair needs { System } fails { Failed } {
+    let l: Loop<Which, u64> = Loop.open<Which, u64>(Config { linger: 20_000_000 })?
+    errdefer l.shut()
+    let door: Listener = l.listen(.Ip { addr: std.sys.SocketAddr.localhost(0) }, .Front, ListenOptions {})?
+    let port: u16 = l.port_of(door)
+    let back: Stream = l.connect(.Ip { addr: std.sys.SocketAddr.localhost(port) }, .Back, 5_000_000_000)
+    if !l.open_mux(back, .Client, mux.Options {}) { fail Failed { kind: .Invalid } }
+    let .Some(near) = l.open_stream(back, .Inside) else { fail Failed { kind: .Invalid } }
+    let _ = l.write(near, "?")
+    let far: Stream = Stream.none()
+    let events: Vec<Event<Which, u64>> = []
+    while !l.is_open(far) || l.input(far).len() == 0 {
+        l.wait(mut events, .Some(5_000_000_000))?
+        if events.len() == 0 { fail Failed { kind: .TimedOut } }
+        for event in events {
+            if event is .Accepted { who, stream } {
+                l.rename(stream, .Far)
+                if who == .Front { let _ = l.open_mux(stream, .Server, mux.Options {}) } else { far = stream }
+            }
+        }
+    }
+    l.skip(far, 1)
+    Pair { l: move l, near, far }
+}
+
+priv fn Pair.shut(move p: Pair) needs { System } {
+    let Pair { l, .. } = move p
+    l.shut()
+}
+
+/// Lets everything get as far as it can.
+priv fn Pair.pass(mut p: Pair) needs { System } fails { Failed } {
+    let events: Vec<Event<Which, u64>> = []
+    for _ in 0..20 { p.l.wait(mut events, .Some(1_000_000))? }
+}
+
+// The layers on such a stream took what it may have received, which has no limit, for what they may have waiting.
+test "a WebSocket inside a session refuses a message once its peer has stopped reading" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let p: Pair = Pair.open()?
+        defer p.shut()
+        assert p.l.open_websocket(p.near, .Client, ws.Options { pings: .Never })
+        assert p.l.open_websocket(p.far, .Server, ws.Options { pings: .Never })
+        p.l.hold(p.far, true)
+        let message: Vec<u8> = Vec.filled(16 * 1024, 7u8)
+        let sent: u64 = 0
+        for _ in 0..200 {
+            p.pass()?
+            while sent < 16 << 20 && p.l.send(p.near, .Binary, message) { sent += message.len() }
+        }
+        // Its window, and what each end holds.
+        assert sent < 1 << 20
+    }
+}
+
+test "a request's body inside a session waits for the program that takes it" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let p: Pair = Pair.open()?
+        defer p.shut()
+        p.l.serve_http(p.far, http1.ServerOptions {})
+        p.l.speak_http(p.near, http1.Limits {})
+        let request: http1.Request = http1.Request.new("POST", "/")
+        request.headers.append("host", "a")
+        request.body = .Streamed
+        assert p.l.ask(p.near, request)
+        let part: Vec<u8> = Vec.filled(16 * 1024, 7u8)
+        let sent: u64 = 0
+        for _ in 0..200 {
+            p.pass()?
+            while sent < 16 << 20 && p.l.write(p.near, part) == part.len() { sent += part.len() }
+        }
+        assert sent < 1 << 20
+    }
+}
+
+// The peer gets no more room before half its window was taken, so what is left of the window is all that comes of a head.
+test "a head that fills what is left of a window is refused, whatever its limit" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let p: Pair = Pair.open()?
+        defer p.shut()
+        let line: str = "x-filler: ${std.text.repeat("y", 1012)}\r\n"
+        let before: u64 = 100 * line.len()
+        let sent: u64 = 0
+        while before > 0 {
+            if sent < 100 && p.l.write(p.near, line) == line.len() { sent += 1 }
+            p.l.wait(mut [], .Some(1_000_000))?
+            let came: u64 = p.l.input(p.far).len()
+            p.l.skip(p.far, came)
+            before -= came
+        }
+        p.l.serve_http(p.far, http1.ServerOptions { limits: http1.Limits { head_bytes: 1 << 20 } })
+        let _ = p.l.write(p.near, "GET / HTTP/1.1\r\n")
+        for _ in 0..400 {
+            while p.l.write(p.near, line) == line.len() {}
+            p.pass()?
+            if p.l.input(p.near).len() > 0 { break }
+        }
+        assert std.text.from_utf8_lossy(p.l.input(p.near)).starts_with("HTTP/1.1 431 ")
+    }
+}

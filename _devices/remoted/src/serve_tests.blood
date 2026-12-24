@@ -1,0 +1,554 @@
+namespace remoted.serve
+
+priv const KEY: str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+
+/// What the other loop's streams are: a sandbox's door and what came through it, the uplinks it took, and whoever speaks
+/// down one or over the control endpoint, each by a number of its own.
+@derive(Copy, Eq, Show)
+priv enum Far { Front, Back, Uplink, Caller { n: u64 }, Person { n: u64 }, Agent { n: u64 } }
+
+/// What one of them has been told.
+priv struct Heard {
+    n: u64
+    stream: reactor.Stream
+    /// The status its request was answered with.
+    status: u16 = 0
+    lines: Vec<str> = []
+    body: std.bytes.Bytes
+    code: Option<u16> = .None
+    is_over: bool = false
+}
+
+/// A remoted and a sandbox with its people and agents, each on a loop of its own, in turns on one thread.
+priv linear struct Bench {
+    d: remoted.daemon.Daemon
+    source: Source
+    jobs: std.sync.Channel<remoted.work.Job>
+    far: reactor.Loop<Far, u64>
+    port: u16
+    dir: str
+    uplinks: Vec<reactor.Stream>
+    heard: Vec<Heard>
+    /// What the next uplink is answered with instead of being taken.
+    refusal: u16
+    /// Terminals asked for do not start while this holds.
+    is_slow: bool
+    why: Option<str>
+}
+
+priv bundle Machine = { System, std.sys.Env, std.sys.Clock }
+
+priv fn uplink(port: u16, id: str, allow: remoted.config.Allow) -> remoted.config.UplinkConfig {
+    remoted.config.UplinkConfig {
+        id: id.clone(), url: "http://127.0.0.1:$port", device: "dev", uplink_token: "t", media_key: KEY, allow, generation: 1,
+    }
+}
+
+priv fn everything() -> remoted.config.Allow { remoted.config.Allow { view: true, control: true, terminal: true } }
+
+priv fn Bench.open(tag: str, kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>) -> Bench needs { Machine } fails { reactor.Failed, std.sys.IoError } {
+    let root: str = std.sys.Env.var(if std.os.target() is .Windows { "TEMP" } else { "TMPDIR" }) ?? "/tmp"
+    let dir: str = "$root/remoted-$tag-${std.sys.Process.pid()}"
+    let _ = (try std.sys.Fs.remove_tree(dir)).is_ok()
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    let far: reactor.Loop<Far, u64> = reactor.Loop.open<Far, u64>(reactor.Config { linger: 20_000_000 })?
+    errdefer far.shut()
+    let door: reactor.Listener = far.listen(.Ip { addr: std.sys.SocketAddr.localhost(0) }, .Front, reactor.ListenOptions {})?
+    let port: u16 = far.port_of(door)
+    let near: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told> = reactor.Loop.open<remoted.daemon.Who, remoted.daemon.Told>(reactor.Config {})?
+    let jobs: std.sync.Channel<remoted.work.Job> = remoted.work.jobs()
+    let d: remoted.daemon.Daemon = remoted.daemon.Daemon.new(
+        move near, remoted.work.Work.new(jobs), std.sync.Shared.share(kept), "1.2.3", 7, 600_000,
+    )
+    // The test's own output is not the place for status lines.
+    d.is_writing = true
+    let args: remoted.command.Args = remoted.command.Args { config: "$dir/remoted.json" }
+    let source: Source = Source.open(args, remoted.config.Config {}, mut d)
+    Bench {
+        d: move d, source: move source, jobs: move jobs, far: move far, port, dir, uplinks: [], heard: [], refusal: 0, is_slow: false, why: .None,
+    }
+}
+
+priv fn Bench.shut(move b: Bench) needs { Machine } {
+    let Bench { d, source, jobs, far, dir, .. } = move b
+    Source.close(move source)
+    d.shut()
+    far.shut()
+    std.sync.Channel.close_drain(move jobs) { move job => job.drop() }
+    let _ = (try std.sys.Fs.remove_tree(dir)).is_ok()
+}
+
+/// Both sides go on once.
+priv fn Bench.turn(mut b: Bench) needs { Machine } {
+    if !b.is_slow { b.work() }
+    assert turn_once(mut b.d, mut b.source, .Some(1_000_000), mut b.why)
+    let events: Vec<reactor.Event<Far, u64>> = []
+    assert (try b.far.wait(mut events, .Some(1_000_000))).is_ok()
+    for event in events { b.take_in(event) }
+}
+
+/// What the threads would do.
+priv fn Bench.work(mut b: Bench) needs { Machine } {
+    loop {
+        match move b.jobs.try_recv() {
+            .Ok(job) => job.run(),
+            .Err(_) => return,
+        }
+    }
+}
+
+priv fn Bench.take_in(mut b: Bench, event: reactor.Event<Far, u64>) needs { Machine } {
+    match event {
+        .Accepted { who: .Front, stream } => {
+            b.far.rename(stream, .Back)
+            b.far.serve_http(stream, reactor.http1.ServerOptions {})
+        },
+        .Request { who: .Back, stream, request } => {
+            if b.refusal != 0 { return assert b.far.reply(stream, reactor.http1.Response.new(b.refusal), "no") }
+            if request.path() != "/system/device-uplink" { return b.far.reset(stream) }
+            assert request.headers.text("x-intentic-device") == .Some("dev") && request.headers.text("authorization") == .Some("Bearer t")
+            let answered: std.Result<reactor.http1.Response, reactor.http1.Response> = reactor.ws.answer(request)
+            let .Ok(agreed) = answered else { assert false }
+            b.far.rename(stream, .Uplink)
+            assert b.far.respond(stream, agreed) && tunnel.carry(mut b.far, stream, .Edge)
+            b.uplinks.push(stream)
+        },
+        .Response { who: .Caller { n }, response, .. } => { b.heard[n].status = response.status },
+        .Response { who: .Person { n }, stream, response } => {
+            b.heard[n].status = response.status
+            if response.status == 101 { assert b.far.open_websocket(stream, .Client, reactor.ws.Options { pings: .Never }) }
+        },
+        .Readable { who: .Caller { n }, stream } => { let _ = b.far.read(stream, mut b.heard[n].body) },
+        .Readable { who: .Agent { n }, stream } => {
+            b.read_lines(n, stream)
+            if b.far.is_ended(stream) {
+                b.heard[n].is_over = true
+                b.far.close(stream)
+            }
+        },
+        .Message { who: .Person { n }, kind, bytes, .. } => if kind is .Text {
+            b.heard[n].lines.push(std.text.from_utf8_lossy(bytes))
+        } else {
+            b.heard[n].body.push_bytes(bytes)
+        },
+        .Farewell { who: .Person { n }, code, .. } => { b.heard[n].code = .Some(code) },
+        .Exchanged { who: .Caller { n }, .. } => { b.heard[n].is_over = true },
+        .Closed { who: .Caller { n }, .. } | .Closed { who: .Person { n }, .. } => { b.heard[n].is_over = true },
+        .Closed { who: .Agent { n }, stream, .. } => {
+            b.read_lines(n, stream)
+            b.heard[n].is_over = true
+        },
+        _ => {},
+    }
+}
+
+priv fn Bench.read_lines(mut b: Bench, n: u64, stream: reactor.Stream) {
+    let _ = b.far.read(stream, mut b.heard[n].body)
+    let said: str = std.text.from_utf8_lossy(b.heard[n].body)
+    let lines: Vec<str> = []
+    for line in said.split("\n") { if !line.is_empty() { lines.push(line.clone()) } }
+    b.heard[n].lines = lines
+}
+
+priv fn Bench.enter(mut b: Bench, stream: reactor.Stream) -> u64 {
+    b.heard.push(Heard { n: b.heard.len(), stream, body: std.bytes.Bytes.new() })
+    b.heard.len() - 1
+}
+
+/// Goes on until `is_so`, for ten seconds at most.
+priv fn Bench.until(mut b: Bench, is_so: |Bench| -> bool) needs { Machine } {
+    let end: u64 = std.sys.Clock.now() + 10_000_000_000
+    while !is_so(b) {
+        assert std.sys.Clock.now() < end
+        b.turn()
+    }
+}
+
+/// Goes on for a moment, for what should not happen.
+priv fn Bench.pass(mut b: Bench) needs { Machine } { for _ in 0..15 { b.turn() } }
+
+/// Serves this configuration, and waits for its uplinks to be up.
+priv fn Bench.serve(mut b: Bench, move uplinks: Vec<remoted.config.UplinkConfig>) needs { Machine } {
+    let count: u64 = b.uplinks.len() + uplinks.len()
+    b.d.configure(remoted.config.Config { uplinks: move uplinks })
+    b.until(|b| b.uplinks.len() == count)
+    b.pass()
+}
+
+/// Asks remoted for something down the newest uplink, without waiting for the answer.
+priv fn Bench.ask(mut b: Bench, method: str, path: str, body: str) -> u64 needs { Machine } {
+    let at: u64 = b.uplinks.len() - 1
+    let n: u64 = b.enter(reactor.Stream.none())
+    let .Some(stream) = b.far.open_stream(b.uplinks[at], .Caller { n }) else { assert false }
+    b.heard[n].stream = stream
+    b.far.speak_http(stream, reactor.http1.Limits {})
+    let request: reactor.http1.Request = reactor.http1.Request.new(method, path)
+    request.headers.append("host", "remoted")
+    if !body.is_empty() { request.body = .Sized { bytes: body.len() } }
+    assert b.far.ask(stream, request)
+    if !body.is_empty() { assert b.far.write(stream, std.bytes.of_str(body)) == body.len() }
+    b.far.finish(stream)
+    n
+}
+
+/// The same, and what it was answered.
+priv fn Bench.call(mut b: Bench, method: str, path: str, body: str) -> (u16, str) needs { Machine } {
+    let n: u64 = b.ask(method, path, body)
+    b.answer_to(n)
+}
+
+priv fn Bench.answer_to(mut b: Bench, n: u64) -> (u16, str) needs { Machine } {
+    b.until(|b| b.heard[n].is_over)
+    (b.heard[n].status, std.text.from_utf8_lossy(b.heard[n].body))
+}
+
+priv fn token(session: str, is_read_only: bool, iat: u64, life: u64) -> str needs { awslc.Native, std.sys.Clock } {
+    let key: Vec<u8> = Vec.filled(32, 7u8)
+    remoted.token.sign(key, remoted.token.Claims { s: "terminal/$session", exp: remoted.token.now_ms() + life, ro: is_read_only, iat })
+}
+
+/// A person opens a terminal's socket.
+priv fn Bench.attend(mut b: Bench, session: str, is_read_only: bool) -> u64 needs { Machine } { b.attend_for(session, is_read_only, 60_000) }
+
+/// The same with a token good for `life` milliseconds.
+priv fn Bench.attend_for(mut b: Bench, session: str, is_read_only: bool, life: u64) -> u64 needs { Machine } {
+    let at: u64 = b.uplinks.len() - 1
+    let n: u64 = b.enter(reactor.Stream.none())
+    let .Some(stream) = b.far.open_stream(b.uplinks[at], .Person { n }) else { assert false }
+    b.heard[n].stream = stream
+    b.far.speak_http(stream, reactor.http1.Limits {})
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/terminal/$session?token=${token(session, is_read_only, remoted.token.now_ms(), life)}")
+    request.headers.append("host", "remoted")
+    assert b.far.ask_websocket(stream, mut request)
+    b.until(|b| b.heard[n].status != 0)
+    n
+}
+
+priv fn Bench.agent(mut b: Bench) -> u64 needs { Machine } {
+    let n: u64 = b.enter(reactor.Stream.none())
+    b.heard[n].stream = b.far.connect(.Local { path: b.endpoint() }, .Agent { n }, 5_000_000_000)
+    b.until(|b| b.heard[n].lines.len() > 0)
+    n
+}
+
+/// Unix sockets have no room for a long path, and pipes a place of their own.
+priv fn Bench.endpoint(b: Bench) -> str needs { std.sys.Process } {
+    if std.os.target() is .Windows { r"\\.\pipe\remoted-serve-${std.sys.Process.pid()}" } else { "${b.dir}/c" }
+}
+
+priv fn Bench.says(mut b: Bench, n: u64, line: str) { assert b.far.write(b.heard[n].stream, std.bytes.of_str("$line\n")) == line.len() + 1 }
+
+priv fn Bench.last_of(b: Bench, n: u64) -> str { if b.heard[n].lines.is_empty() { "" } else { b.heard[n].lines[b.heard[n].lines.len() - 1].clone() } }
+
+/// Whether it was told a line of this kind.
+priv fn Bench.was_told(b: Bench, n: u64, kind: str) -> bool {
+    for line in b.heard[n].lines { if line.contains("\"type\":\"$kind\"") { return true } }
+    false
+}
+
+priv fn Bench.has_exited(b: Bench, n: u64, words: str) -> bool {
+    for line in b.heard[n].lines { if line.contains("\"type\":\"exit\"") && line.contains(words) { return true } }
+    false
+}
+
+/// Asks for a terminal. On Windows with `cmd`: wine, where these tests run too, has no PowerShell.
+priv fn create(session: str) -> str {
+    let shell: str = if std.os.target() is .Windows { ",\"shell\":\"cmd\"" } else { "" }
+    "{\"session\":\"$session\"$shell}"
+}
+
+priv fn no_log() -> std.sync.Shared<std.sync.Mutex<Vec<str>>> { std.sync.Shared.new_mutex<Vec<str>>([]) }
+
+test "a drop closes who types and spares the watchers, and refuses the tokens from before it" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("drop", kept)?
+        defer b.shut()
+        b.serve([uplink(b.port, "a", everything())])
+        assert b.call("POST", "/terminals", create("t-1")).0 == 201
+        let before: u64 = remoted.token.now_ms()
+        let writer: u64 = b.attend("t-1", false)
+        let watcher: u64 = b.attend("t-1", true)
+        assert b.d.status.viewers() == 2
+        assert b.call("POST", "/viewers/drop?read_write=1", "") == (200, "{\"dropped\":1}")
+        b.until(|b| b.heard[writer].is_over)
+        assert b.heard[writer].code == .Some(remoted.daemon.DROPPED) && !b.heard[watcher].is_over && b.d.status.viewers() == 1
+        let .Some(held) = b.d.access.uplink("a") else { assert false }
+        assert (try b.d.access.check(held, "terminal/t-1", token("t-1", false, before, 60_000), before)).err() == .Some(.Dropped)
+        assert (try b.d.access.check(held, "terminal/t-1", token("t-1", true, before, 60_000), before)).is_ok()
+        // The terminal lives on.
+        assert b.call("GET", "/terminals", "").1.contains("\"viewers\":1")
+    }
+}
+
+test "a terminal outlives its uplink, and its switch ends it" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("outlive", kept)?
+        defer b.shut()
+        b.serve([uplink(b.port, "a", everything())])
+        assert b.call("POST", "/terminals", create("t-1")).0 == 201
+        let person: u64 = b.attend("t-1", false)
+        b.far.reset(b.uplinks[0])
+        b.until(|b| b.d.status.viewers() == 0)
+        assert b.d.status.uplink_state("a") == .Some(.Down)
+        b.until(|b| b.uplinks.len() == 2)
+        b.pass()
+        assert b.call("GET", "/terminals", "").1.contains("\"session\":\"t-1\"") && b.heard[person].is_over
+        let again: u64 = b.attend("t-1", false)
+        b.d.configure(remoted.config.Config { uplinks: [uplink(b.port, "a", remoted.config.Allow { view: true })] })
+        b.until(|b| b.heard[again].is_over)
+        assert b.has_exited(again, "terminals were switched off on this computer") && b.heard[again].code == .Some(1005)
+        // Its viewers are told first. It leaves the list once all it started is gone.
+        b.until(|b| b.d.terminals.len() == 0)
+        assert b.call("POST", "/terminals", create("t-2")).0 == 403 && b.d.terminals.len() == 0
+    }
+}
+
+// The Rust version checked the switch before it started one and never after, so what was switched off meanwhile stayed.
+test "a terminal that was starting when its switch went off is not kept" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("starting", kept)?
+        defer b.shut()
+        b.serve([uplink(b.port, "a", everything())])
+        b.is_slow = true
+        let asked: u64 = b.ask("POST", "/terminals", create("t-1"))
+        b.until(|b| b.d.openings.len() == 1)
+        b.d.configure(remoted.config.Config { uplinks: [uplink(b.port, "a", remoted.config.Allow { view: true })] })
+        b.is_slow = false
+        assert b.answer_to(asked).0 == 403 && b.d.terminals.len() == 0 && b.d.openings.len() == 0
+        // One whose asker has left is nobody's.
+        b.d.configure(remoted.config.Config { uplinks: [uplink(b.port, "a", everything())] })
+        b.is_slow = true
+        let left: u64 = b.ask("POST", "/terminals", create("t-2"))
+        b.until(|b| b.d.openings.len() == 1)
+        b.far.reset(b.heard[left].stream)
+        b.pass()
+        b.is_slow = false
+        b.until(|b| b.d.openings.len() == 0)
+        assert b.d.terminals.len() == 0
+    }
+}
+
+// The Rust version counted only those that ran, so as many as were asked for at once started.
+test "terminals that are starting count, and hold their names" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("limits", kept)?
+        defer b.shut()
+        b.serve([uplink(b.port, "a", everything())])
+        b.is_slow = true
+        let asked: Vec<u64> = []
+        for i in 0..remoted.term.MAX_PER_UPLINK + 3 { asked.push(b.ask("POST", "/terminals", create("t-$i"))) }
+        let twice: u64 = b.ask("POST", "/terminals", create("t-0"))
+        b.until(|b| b.d.openings.len() == 20)
+        b.is_slow = false
+        let started: u64 = 0
+        let refused: u64 = 0
+        for n in asked {
+            let status: u16 = b.answer_to(n).0
+            if status == 201 { started += 1 }
+            if status == 429 { refused += 1 }
+        }
+        assert started == remoted.term.MAX_PER_UPLINK && refused == 3
+        assert b.answer_to(twice) == (409, "{\"error\":\"a terminal of this name already runs\"}")
+        assert b.call("DELETE", "/terminals/t-3", "") == (200, "{\"ok\":true}")
+        // The name is its own until its program has ended.
+        b.until(|b| b.d.terminals.len() == remoted.term.MAX_PER_UPLINK - 1)
+        assert b.call("POST", "/terminals", create("t-3")).0 == 201
+    }
+}
+
+// The Rust version looked at neither silence nor the token while a send was held up.
+test "a viewer that does not read holds nobody up, and its token still ends it" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("slow", kept)?
+        defer b.shut()
+        b.serve([uplink(b.port, "a", everything())])
+        assert b.call("POST", "/terminals", create("t-1")).0 == 201
+        b.d.grace = 0
+        let slow: u64 = b.attend_for("t-1", false, 4_000)
+        b.pass()
+        b.far.hold(b.heard[slow].stream, true)
+        let typed: str = if std.os.target() is .Windows {
+            "for /L %i in (1,1,3000) do @echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\recho done%OS:~0,0%2\\r"
+        } else {
+            "i=0; while [ $$i -lt 30000 ]; do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; i=$$((i+1)); done; echo done$$((1+1))\\r"
+        }
+        assert b.far.send(b.heard[slow].stream, .Text, std.bytes.of_str("{\"type\":\"input\",\"data\":\"$typed\"}"))
+        let watcher: u64 = b.attend("t-1", true)
+        b.until(|b| std.text.from_utf8_lossy(b.heard[watcher].body).contains("done2"))
+        b.until(|b| b.d.viewers.len() == 1)
+        b.far.hold(b.heard[slow].stream, false)
+        b.until(|b| b.heard[slow].is_over)
+        assert b.heard[slow].code == .Some(remoted.daemon.EXPIRED)
+    }
+}
+
+test "a refused uplink waits long, and one the sandbox withdrew waits for a new start" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("refused", kept)?
+        defer b.shut()
+        b.refusal = 401
+        b.d.configure(remoted.config.Config { uplinks: [uplink(b.port, "a", everything())] })
+        b.until(|b| b.d.status.uplink_state("a") == .Some(.Refused))
+        b.refusal = 0
+        let moved: remoted.config.UplinkConfig = uplink(b.port, "a", everything())
+        moved.generation = 2
+        b.serve([moved.clone()])
+        assert b.d.status.uplink_state("a") == .Some(.Up)
+        b.far.close_with(b.uplinks[0], browser_wire.DEVICE_UPLINK_WITHDRAWN, "withdrawn")
+        b.until(|b| b.d.status.uplink_state("a") == .Some(.Withdrawn))
+        moved.generation = 3
+        b.serve([moved.clone()])
+        assert b.d.status.uplink_state("a") == .Some(.Up) && b.uplinks.len() == 2
+    }
+}
+
+// Its end, told in the turn that moved the uplink, was taken for the new connection's: that one was dialled a second time
+// and the first stayed open for good.
+test "what is still said of a connection an uplink let go of is not the new one's" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("stale", kept)?
+        defer b.shut()
+        b.serve([uplink(b.port, "a", everything())])
+        b.far.reset(b.uplinks[0])
+        let events: Vec<reactor.Event<remoted.daemon.Who, remoted.daemon.Told>> = []
+        let is_told: bool = false
+        for _ in 0..1_000 {
+            let quiet: Vec<reactor.Event<Far, u64>> = []
+            assert (try b.far.wait(mut quiet, .Some(1_000_000))).is_ok() && (try b.d.l.wait(mut events, .Some(1_000_000))).is_ok()
+            for event in events { if event is .Closed { who: .Uplink { .. }, .. } { is_told = true } }
+            if is_told { break }
+        }
+        assert is_told
+        let moved: remoted.config.UplinkConfig = uplink(b.port, "a", everything())
+        moved.url = "http://localhost:${b.port}"
+        b.d.configure(remoted.config.Config { uplinks: [move moved] })
+        for event in move events { let _ = on_event(mut b.d, mut b.source, move event) }
+        assert b.d.status.uplink_state("a") != .Some(.Down)
+        b.until(|b| b.uplinks.len() == 2)
+        b.pass()
+        assert b.d.status.uplink_state("a") == .Some(.Up) && b.uplinks.len() == 2 && b.far.is_open(b.uplinks[1])
+    }
+}
+
+test "every agent is greeted with the protocol and the build, and one that speaks another is refused" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("greet", kept)?
+        defer b.shut()
+        remoted.adoption.open(mut b.d, b.endpoint())?
+        let agent: u64 = b.agent()
+        assert b.heard[agent].lines[0].starts_with(r#"{"type":"hello","protocol":1,"accepts":[1],"build":"1.2.3","pid":7,"startedAt":"#)
+        assert b.d.adoption.adopter is .None
+        b.says(agent, r#"{"type":"whatever"}"#)
+        b.says(agent, "nonsense")
+        b.says(agent, r#"{"type":"adopt","protocol":1}"#)
+        b.until(|b| b.was_told(agent, "status"))
+        assert b.last_of(agent).contains("\"terminals\":0") && b.d.adoption.adopter is .Some(_)
+        b.d.status.set_terminals(2)
+        b.until(|b| b.last_of(agent).contains("\"terminals\":2"))
+        let other: u64 = b.agent()
+        b.says(other, r#"{"type":"adopt","protocol":999}"#)
+        b.until(|b| b.heard[other].is_over)
+        assert b.was_told(other, "refused") && b.d.adoption.adopter is .Some(_) && !b.heard[agent].is_over
+    }
+}
+
+test "a newer adopter replaces the older, closing lets go, and stop ends it" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("adopt", kept)?
+        defer b.shut()
+        remoted.adoption.open(mut b.d, b.endpoint())?
+        let old: u64 = b.agent()
+        b.says(old, r#"{"type":"adopt","protocol":1}"#)
+        b.until(|b| b.was_told(old, "status"))
+        let new: u64 = b.agent()
+        b.says(new, r#"{"type":"adopt","protocol":1}"#)
+        b.until(|b| b.was_told(new, "status") && b.heard[old].is_over)
+        assert b.was_told(old, "replaced") && b.d.adoption.adopter is .Some(_)
+        b.far.close(b.heard[new].stream)
+        b.until(|b| b.d.adoption.adopter is .None)
+        let last: u64 = b.agent()
+        b.says(last, r#"{"type":"stop"}"#)
+        b.until(|b| b.why is .Some(_))
+        b.until(|b| b.was_told(last, "stopping"))
+        assert b.why == .Some("the machine agent asked it to stop")
+    }
+}
+
+test "agents past the most there may be, and one whose line does not end, are let go" {
+    let kept = no_log()
+    defer std.sync.Shared.release_mutex(move kept)
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, terminals.Native,
+        remoted.Build, remoted.file_watch.Native, std.tasks.PoolTasks, remoted.log.Both(remoted.log.Filter.silent(), kept, true),
+        remoted.media.Unsupported("linux"), remoted.bench.Keyless,
+    } {
+        let b: Bench = Bench.open("agents", kept)?
+        defer b.shut()
+        remoted.adoption.open(mut b.d, b.endpoint())?
+        let first: u64 = b.agent()
+        for _ in 0..15 { let _ = b.agent() }
+        let more: u64 = b.enter(reactor.Stream.none())
+        b.heard[more].stream = b.far.connect(.Local { path: b.endpoint() }, .Agent { n: more }, 5_000_000_000)
+        b.until(|b| b.heard[more].is_over)
+        assert b.heard[more].lines.is_empty() && !b.heard[first].is_over
+        let endless: Vec<u8> = Vec.filled(64 * 1024, 'x')
+        assert b.far.write(b.heard[first].stream, endless) == endless.len()
+        b.until(|b| b.heard[first].is_over)
+        let again: u64 = b.agent()
+        assert !b.heard[again].is_over
+    }
+}

@@ -1,0 +1,44 @@
+/// CTRL+C HEARD INSTEAD OF DIED OF, for `ic sandbox code --lan`'s door, which looks for it between two connections.
+///
+/// Ctrl+C (and a termination, on unix) then end the command with success rather than with the signal's own status.
+/// Windows has no signals: there the console tells it ([[ic.win.catch_ctrl_c]]).
+namespace ic.sandbox.interrupt
+
+/// Ctrl+C, a termination and the console's other end-of-session events, caught from [[arm]] until [[Armed.release]].
+/// One that comes while nobody looks is kept for the next look.
+pub linear struct Armed {
+    /// None when the system had none to give: the signals then keep their own way of ending the process.
+    priv watcher: Option<std.sys.SignalWatcher>
+    /// The console tells it instead.
+    priv console: bool = false
+}
+
+/// Catches them from here on.
+///
+/// On Linux a signal is caught by the threads that are started AFTER this one, and by this one: a thread started before
+/// it still dies of the signal, and the process with it. [[ic.run]] therefore arms before the spinner's thread starts,
+/// for the commands that wait ([[ic.commands.Command.waits_for_a_signal]]); arming again here is free.
+pub fn arm() -> Armed needs { ic.win.CtrlC, std.sys.Signals } {
+    match move (try std.sys.Signals.open([.Int, .Term])) {
+        .Ok(watcher) => Armed { watcher: .Some(move watcher) },
+        .Err(_) => Armed { watcher: .None, console: ic.win.catch_ctrl_c() },
+    }
+}
+
+/// Whether it came already, without waiting. Asking spends it.
+pub fn Armed.came(armed: Armed) -> bool needs { ic.win.CtrlC, std.sys.Signals } {
+    if armed.console { return ic.win.ctrl_c_within(0) }
+    let .Some(watcher) = armed.watcher else { return false }
+    let heard: Option<Option<std.sys.Signal>> = try std.sys.Signals.try_recv(watcher)
+    heard is .Some(.Some(_))
+}
+
+/// The signals end the process again, as they did before [[arm]].
+pub fn Armed.release(move armed: Armed) needs { ic.win.CtrlC, std.sys.Signals } {
+    let Armed { watcher, console } = move armed
+    if console { ic.win.leave_ctrl_c() }
+    match move watcher {
+        .Some(open) => { let _ = try std.sys.Signals.close(move open) },
+        .None => {},
+    }
+}

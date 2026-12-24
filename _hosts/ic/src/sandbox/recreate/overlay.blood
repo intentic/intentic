@@ -1,0 +1,53 @@
+/// The recipe a sandbox's own environment is built from: a Dockerfile whose first `FROM` names the image it extends.
+namespace ic.sandbox.recreate
+
+/// Where the published sandbox images are, without a tag.
+pub const DEFAULT_REGISTRY: str = "ghcr.io/intentic/sandbox"
+
+/// The image a checkout builds for itself.
+pub const DEV_TAG: str = "intentic-sandbox:dev"
+
+/// Rewrites the FIRST `FROM` line to `base`. Only the first: a multi-stage overlay's later stages keep their own bases.
+pub fn rewrite_from(overlay: str, base: str) -> str {
+    let lines: Vec<str> = []
+    let replaced = false
+    for line in overlay.lines() {
+        let first = !replaced && line.trim_start().starts_with("FROM ")
+        if first { replaced = true }
+        lines.push(if first { "FROM $base" } else { line.clone() })
+    }
+    let joined = std.text.join(lines, "\n")
+    if overlay.ends_with("\n") { "$joined\n" } else { joined }
+}
+
+/// The image an overlay's FIRST `FROM` names. Comments and blank lines are skipped, so a Dockerfile that opens with a
+/// comment block still reads correctly. `.None` when there is no FROM at all.
+pub fn overlay_base(overlay: str) -> Option<str> {
+    for whole in overlay.lines() {
+        let line = whole.trim()
+        if !line.starts_with("FROM ") { continue }
+        let rest = line["FROM ".len()..].trim()
+        for end in 0..rest.len() { if std.text.is_ascii_space(rest.byte(end)) { return .Some(rest[..end].clone()) } }
+        return .Some(rest.clone())
+    }
+    .None
+}
+
+/// May an overlay extend this base? The daemon already enforced it at approval, but this is the last check before a
+/// build, and the overlay lives on a volume the AGENT can write. Allowed: any OFFICIAL sandbox image, the local dev
+/// tag, the exact base this container was created from (SANDBOX_BASE_IMAGE, stamped at `docker run` by whichever runner
+/// made it, not a value the agent can reach), or the rollback target the host-side channel record names (the rollback
+/// rewrites the FROM to it, and the record is not agent-writable either). Anything else would let an approved-looking
+/// overlay swap the base for an image of its choosing.
+pub fn base_is_allowed(base: str, current: Option<str>, rollback_target: Option<str>) -> bool {
+    let official = "$DEFAULT_REGISTRY:"
+    (base.starts_with(official) && base.len() > official.len())
+        || base == DEV_TAG
+        || current == .Some(base.clone())
+        || rollback_target == .Some(base.clone())
+}
+
+/// The overlay's `# intentic:runtime` directive lines as they are: what its capabilities ask of the run line.
+pub fn runtime_lines(overlay: str) -> str {
+    std.text.join([line.clone() for line in overlay.lines() if line.starts_with("# intentic:runtime ")], "\n")
+}

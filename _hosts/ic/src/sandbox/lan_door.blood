@@ -1,0 +1,441 @@
+/// THE LAN DOOR of `ic sandbox code --lan`: a temporary way in for a device on this computer's network when the
+/// internet's way in is down.
+///
+/// The sandbox's netd marks everything that arrives on its published loopback port as the machine's own
+/// (`x-intentic-listener: loopback`), and the daemon trusts that mark with powers a stranger must never have. A door that
+/// forwarded a LAN device's bytes to that port as they are would hand it those powers. So the daemon takes
+/// `x-intentic-lan-door` as "not local" whatever else the request says, and the door puts that header on every request it
+/// forwards. The guarantee rests on what is allowed to reach the sandbox at all, which is only:
+///
+///   1. a request's head as [[ic.sandbox.lan_door.request.rewrite]] wrote it;
+///   2. that request's own body, cut to what its head declared, so that no second request rides on the first one's head;
+///   3. after the sandbox answered `101` to a WebSocket handshake, the upgraded stream. The client's bytes wait for that
+///      answer: a sandbox that declines the upgrade and keeps the connection would take them as a new request.
+///
+/// One thread serves everybody (`_shared/reactor`), so a stranger costs a connection and its buffers and never a thread.
+namespace ic.sandbox.lan_door
+
+/// The door as [[ic.sandbox.code]] opens it.
+pub service Door {
+    /// Listens on every address of this computer, on the first of `ports` that is free, and passes what connects on to the
+    /// port `upstream` of this computer until `over` says so, which is asked every [[LOOK]] and ends every connection too.
+    /// `opened` gets the port it listens on before anyone is let in.
+    fn serve(ports: [u16], upstream: u16, opened: (u16) -> (), over: () -> bool) fails { Trouble };
+}
+
+/// Why there is no door any more, or never was one.
+@derive(Eq, Show)
+pub struct Trouble {
+    pub was_open: bool
+    pub why: str
+}
+
+/// No door can be opened.
+pub layer Door.Shut: Door {
+    fn serve(ports: [u16], upstream: u16, opened: (u16) -> (), over: () -> bool) fails { Trouble } {
+        fail Trouble { was_open: false, why: "no port to listen on" }
+    }
+}
+
+pub layer Door.OnLoop: Door needs { reactor.System } {
+    fn serve(ports: [u16], upstream: u16, opened: (u16) -> (), over: () -> bool) fails { Trouble } {
+        let house = House.open(ports, upstream, Limits {}) catch { e => fail Trouble { was_open: false, why: bounded.words(e.kind) } }
+        defer house.shut()
+        opened(house.port())
+        while !over() { house.turn(LOOK) catch { e => fail Trouble { was_open: true, why: bounded.words(e.kind) } } }
+    }
+}
+
+/// The ports the door tries, in order: ten thousand above the sandbox's own loopback port when that is a port (docker
+/// holds `127.0.0.1:<port>`, and the same one on every address is refused on Linux), then whichever one the system
+/// picks.
+pub fn candidates(local_port: u16) -> Vec<u16> {
+    if local_port > 0xffff - 10_000 { [0] } else { [local_port + 10_000, 0] }
+}
+
+/// How often the door looks whether it is to stop and who has had its time.
+const LOOK: std.time.Duration = std.time.millis(200)
+/// All of a head, not each read of it: a client that sends a byte a second must not hold a place for ever.
+const HEAD_TIME: std.time.Duration = std.time.seconds(30)
+/// How long the sandbox's port may take to answer at all.
+const REACH: std.time.Duration = std.time.seconds(5)
+/// How long a client that has its whole answer may take to close.
+const LINGER: std.time.Duration = std.time.seconds(30)
+
+/// What each connection holds each way: a rewritten head is written whole.
+const ROOM: u64 = request.HEAD_LIMIT + request.ADDED
+
+/// How many connections the door serves, and how patiently.
+@derive(Copy)
+struct Limits {
+    /// At once. The next is refused, so that strangers cannot use up what this computer has open.
+    places: u64 = 256
+    /// For one address: a browser takes six at a time and one for each WebSocket.
+    each: u64 = 64
+    /// The refused ones that are told why, in each second. The rest are cut off without a word.
+    refusals: u64 = 64
+    /// How long a client may say nothing of a body it owes, or take nothing of an answer that waits for it.
+    idle: std.time.Duration = std.time.seconds(120)
+}
+
+/// What the loop's streams are. A place is an index in [[House.visits]], and is somebody else's once its visit ended:
+/// events are taken for the stream they are about as well.
+@derive(Copy, Eq, Show)
+enum Who { Door, Client { place: u64 }, Sandbox { place: u64 }, Nobody }
+
+/// What a visit waits for.
+@derive(Copy, Eq, Show)
+enum Stage {
+    /// The client's head.
+    Head,
+    /// The sandbox's port.
+    Reaching,
+    /// The sandbox's first words, the client's body on its way meanwhile.
+    Asked,
+    /// The answer to a handshake, of which the head decides.
+    Shaking,
+    /// The answer goes to the client.
+    Answering,
+    /// Both ways, until either ends.
+    Piped,
+    /// The client to have what was written to it, and to close.
+    Leaving,
+    /// Nobody: the place is free.
+    Empty,
+}
+
+/// One connection and the one to the sandbox it is answered from.
+struct Visit {
+    stage: Stage = Stage.Empty
+    client: reactor.Stream = reactor.Stream.none()
+    sandbox: reactor.Stream = reactor.Stream.none()
+    from: std.sys.IpAddr = .V4(std.sys.Ipv4Addr.LOCALHOST)
+    /// A head on its way, the client's or a handshake's answer, and how much of it was looked at.
+    head: Vec<u8> = []
+    searched: u64 = 0
+    upgrade: bool = false
+    course: request.Course = request.Course.of(.None)
+    /// When the stage has lasted long enough, where it has a limit.
+    by: Option<u64> = .None
+    /// When some of the client's body last came.
+    sent_at: u64 = 0
+    /// When the client last took some of its answer, and the room there was for more of it.
+    taken_at: u64 = 0
+    room: u64 = 0
+}
+
+linear struct House {
+    l: reactor.Loop<Who, u8>
+    listener: reactor.Listener
+    upstream: u16
+    limits: Limits
+    visits: Vec<Visit>
+    looked_at: u64
+    /// Refusals said since the second that began then.
+    said: u64
+    second: u64
+}
+
+fn House.open(ports: [u16], upstream: u16, limits: Limits, at: std.sys.Ipv4Addr = std.sys.Ipv4Addr.UNSPECIFIED) -> House
+    needs { reactor.System } fails { reactor.Failed }
+{
+    let config = reactor.Config { stream_bytes: ROOM, flush_patience: 10_000_000_000 }
+    let l: reactor.Loop<Who, u8> = reactor.Loop.open<Who, u8>(config)?
+    errdefer reactor.Loop.shut<Who, u8>(move l)
+    let refused = reactor.Failed { kind: .Invalid }
+    for port in ports {
+        let address = std.sys.SocketAddr.from_ip(.V4(at), port)
+        // A device that left the network without a word says so by not answering the kernel.
+        let options = reactor.ListenOptions { backlog: 128, stream_bytes: ROOM, keepalive: .Some(reactor.KeepAlive { idle_s: 60, every_s: 15, count: 4 }) }
+        match (try l.listen(.Ip { addr: address }, .Door, options)) {
+            .Ok(listener) => {
+                let now = std.sys.Clock.now()
+                return House { l: move l, listener, upstream, limits, visits: [], looked_at: now, said: 0, second: now }
+            },
+            .Err(e) => refused = e,
+        }
+    }
+    fail refused
+}
+
+fn House.port(h: House) -> u16 needs { reactor.System } { h.l.port_of(h.listener) }
+
+fn House.shut(move h: House) needs { reactor.System } {
+    let House { l, .. } = move h
+    l.shut()
+}
+
+/// Waits for what happens next, at most `patience`, and does what follows from it.
+fn House.turn(mut h: House, patience: std.time.Duration) needs { reactor.System } fails { reactor.Failed } {
+    let events: Vec<reactor.Event<Who, u8>> = []
+    h.l.wait(mut events, .Some(patience.ns.to_u64()))?
+    for event in events {
+        match event {
+            .Accepted { stream, .. } => h.enter(stream),
+            .Readable { who, stream } | .Writable { who, stream } | .Opened { who, stream } => {
+                if h.place_of(who, stream) is .Some(k) { h.go_on(k, event is .Opened { .. }) }
+            },
+            .Closed { who, stream, .. } => if h.place_of(who, stream) is .Some(k) { h.lost(k, who is .Client { .. }) },
+            _ => (),
+        }
+    }
+    if h.l.now().saturating_sub(h.looked_at) >= LOOK.ns.to_u64() {
+        h.looked_at = h.l.now()
+        for k in 0..h.visits.len() { h.look(k) }
+    }
+}
+
+/// The visit an event is about, when it is still the one the stream was opened for.
+priv fn House.place_of(h: House, who: Who, stream: reactor.Stream) -> Option<u64> {
+    match who {
+        .Client { place } => if h.visits[place].client == stream { .Some(place) } else { .None },
+        .Sandbox { place } => if h.visits[place].sandbox == stream { .Some(place) } else { .None },
+        _ => .None,
+    }
+}
+
+/// Somebody connected: a place for them, or a word that there is none.
+priv fn House.enter(mut h: House, stream: reactor.Stream) needs { reactor.System } {
+    let .Some(peer) = h.l.peer(stream) else { h.l.reset(stream); return }
+    let from = peer.ip()
+    let free: Option<u64> = .None
+    let taken = 0u64
+    let theirs = 0u64
+    for k in 0..h.visits.len() {
+        if h.visits[k].stage is .Empty { free = .Some(k); continue }
+        taken += 1
+        if h.visits[k].from == from { theirs += 1 }
+    }
+    if taken >= h.limits.places || theirs >= h.limits.each { return h.turn_away(stream) }
+    let place = free ?? h.visits.len()
+    if free is .None { h.visits.push(Visit {}) }
+    h.l.rename(stream, .Client { place })
+    h.visits[place] = Visit { stage: .Head, client: stream, from, by: .Some(h.l.now() + HEAD_TIME.ns.to_u64()) }
+}
+
+/// The answer to a connection past the limit. The loop sends it and closes by itself.
+priv fn House.turn_away(mut h: House, stream: reactor.Stream) needs { reactor.System } {
+    h.l.rename(stream, .Nobody)
+    if h.l.now().saturating_sub(h.second) >= std.time.seconds(1).ns.to_u64() { h.second = h.l.now(); h.said = 0 }
+    if h.said >= h.limits.refusals { h.l.reset(stream); return }
+    h.said += 1
+    let full = request.Refusal { status: 503, reason: "this door is serving as many connections as it will" }
+    let _ = h.l.write(stream, request.answer(full))
+    h.l.close(stream)
+}
+
+/// The visit is over, and nothing of it stays.
+priv fn House.leave(mut h: House, k: u64) needs { reactor.System } {
+    h.l.reset(h.visits[k].client)
+    h.l.reset(h.visits[k].sandbox)
+    h.visits[k] = Visit {}
+}
+
+/// The client is told all it will be: once it has that and closes, the visit is over.
+priv fn House.say_goodbye(mut h: House, k: u64) needs { reactor.System } {
+    h.l.reset(h.visits[k].sandbox)
+    h.visits[k].sandbox = reactor.Stream.none()
+    h.l.finish(h.visits[k].client)
+    h.visits[k].stage = .Leaving
+    h.visits[k].by = .Some(h.l.now() + LINGER.ns.to_u64())
+    h.drop_input(k)
+}
+
+priv fn House.refuse(mut h: House, k: u64, refusal: request.Refusal) needs { reactor.System } {
+    let _ = h.l.write(h.visits[k].client, request.answer(refusal))
+    h.say_goodbye(k)
+}
+
+priv fn House.no_answer(mut h: House, k: u64) needs { reactor.System } {
+    h.refuse(k, request.Refusal { status: 502, reason: "the sandbox did not answer" })
+}
+
+/// Reads and drops what the client sends: nothing of it goes on, and a connection closed over unread bytes is cut off
+/// under an answer on its way.
+priv fn House.drop_input(mut h: House, k: u64) {
+    let client = h.visits[k].client
+    h.l.skip(client, h.l.input(client).len())
+}
+
+/// Something came for the visit, or there is room for more.
+priv fn House.go_on(mut h: House, k: u64, opened: bool) needs { reactor.System } {
+    match h.visits[k].stage {
+        .Head => h.hear_head(k),
+        .Reaching => if opened {
+            h.visits[k].stage = if h.visits[k].upgrade { .Shaking } else { .Asked }
+            h.visits[k].by = if h.visits[k].upgrade { .Some(h.l.now() + HEAD_TIME.ns.to_u64()) } else { .None }
+            h.go_on(k, false)
+        },
+        .Asked => {
+            if h.pass_body(k) { h.hear_answer(k) }
+        },
+        .Shaking => h.hear_handshake(k),
+        .Answering => {
+            if h.pass_body(k) { h.pass_answer(k) }
+        },
+        .Piped => {
+            let _ = h.pass(h.visits[k].client, h.visits[k].sandbox)
+            if h.l.is_ended(h.visits[k].client) { h.l.finish(h.visits[k].sandbox) }
+            h.pass_answer(k)
+        },
+        .Leaving => h.drop_input(k),
+        .Empty => (),
+    }
+}
+
+/// Moves what the client sent into `head` until its end is there; the rest stays where it is.
+priv fn House.gather(mut h: House, k: u64, from: reactor.Stream) -> bool {
+    let came = h.l.input(from).len()
+    h.visits[k].head.push_bytes(h.l.input(from))
+    let end = request.end_of_head(h.visits[k].head, h.visits[k].searched)
+    if end is .Some(at) {
+        h.l.skip(from, came - (h.visits[k].head.len() - at))
+        h.visits[k].head.truncate(at)
+    } else {
+        h.l.skip(from, came)
+        h.visits[k].searched = h.visits[k].head.len()
+    }
+    end is .Some
+}
+
+priv fn House.hear_head(mut h: House, k: u64) needs { reactor.System } {
+    let client = h.visits[k].client
+    if !h.gather(k, client) {
+        if h.visits[k].head.len() >= request.HEAD_LIMIT {
+            h.refuse(k, request.bad("the request head is too large"))
+        } else if h.l.is_ended(client) {
+            if h.visits[k].head.len() == 0 { h.leave(k) } else { h.refuse(k, request.bad("the request ended before its head did")) }
+        }
+        return
+    }
+    let head = std.mem.take(mut h.visits[k].head)
+    h.visits[k].searched = 0
+    let asked = request.rewrite(head) catch { refusal => { h.refuse(k, refusal); return } }
+    let address = std.sys.SocketAddr.localhost(h.upstream)
+    let sandbox = h.l.connect(.Ip { addr: address }, .Sandbox { place: k }, REACH.ns.to_u64())
+    let _ = h.l.write(sandbox, asked.head)
+    h.visits[k].sandbox = sandbox
+    h.visits[k].upgrade = asked.upgrade
+    h.visits[k].course = request.Course.of(asked.body)
+    h.visits[k].stage = .Reaching
+    h.visits[k].by = .None
+    h.visits[k].sent_at = h.l.now()
+}
+
+/// Forwards what is there of the request's body, and drops what comes behind it. False when the visit ended over it.
+priv fn House.pass_body(mut h: House, k: u64) -> bool needs { reactor.System } {
+    let (client, sandbox) = (h.visits[k].client, h.visits[k].sandbox)
+    while !h.visits[k].course.is_over() {
+        let got = try h.visits[k].course.next(h.l.input(client), h.l.room(sandbox))
+        let .Ok(next) = got else { h.leave(k); return false }
+        let .Some(piece) = next else { break }
+        let bytes = h.l.input(client)[..piece.pass].to_vec()
+        let _ = h.l.write(sandbox, bytes)
+        h.l.skip(client, piece.used)
+        h.visits[k].sent_at = h.l.now()
+    }
+    if h.visits[k].course.is_over() {
+        h.drop_input(k)
+    } else if h.l.is_ended(client) {
+        h.leave(k)
+        return false
+    } else if h.l.input(client).len() > 0 {
+        h.ask_for_room(sandbox)
+    }
+    true
+}
+
+/// Has the loop say when there is room in `to` again, by a write that finds none.
+priv fn House.ask_for_room(mut h: House, to: reactor.Stream) { if h.l.room(to) == 0 { let _ = h.l.write(to, b"\0") } }
+
+/// Moves what `from` brought to `to`, as far as there is room. Whether anything moved.
+priv fn House.pass(mut h: House, from: reactor.Stream, to: reactor.Stream) -> bool {
+    let count = std.num.min(h.l.input(from).len(), h.l.room(to))
+    if count > 0 {
+        let bytes = h.l.input(from)[..count].to_vec()
+        let _ = h.l.write(to, bytes)
+        h.l.skip(from, count)
+    }
+    if h.l.input(from).len() > 0 { h.ask_for_room(to) }
+    count > 0
+}
+
+/// The sandbox's first words, or that it left without any.
+priv fn House.hear_answer(mut h: House, k: u64) needs { reactor.System } {
+    let sandbox = h.visits[k].sandbox
+    if h.l.input(sandbox).len() > 0 {
+        h.visits[k].stage = .Answering
+        h.visits[k].taken_at = h.l.now()
+        h.pass_answer(k)
+    } else if h.l.is_ended(sandbox) {
+        h.no_answer(k)
+    }
+}
+
+/// The answer on its way to the client. Its end ends the visit: on an upgraded connection as well, since a sandbox that
+/// stopped talking hears nobody.
+priv fn House.pass_answer(mut h: House, k: u64) needs { reactor.System } {
+    let (client, sandbox) = (h.visits[k].client, h.visits[k].sandbox)
+    if h.pass(sandbox, client) { h.visits[k].taken_at = h.l.now() }
+    if h.l.is_ended(sandbox) { h.say_goodbye(k) }
+}
+
+/// The sandbox's answer to a handshake: a `101` makes the connection a pipe both ways. Any other is passed on, and nothing
+/// more of the client's is.
+priv fn House.hear_handshake(mut h: House, k: u64) needs { reactor.System } {
+    let sandbox = h.visits[k].sandbox
+    let whole = h.gather(k, sandbox)
+    if h.visits[k].head.len() > request.HEAD_LIMIT || !whole && h.l.is_ended(sandbox) { return h.no_answer(k) }
+    if !whole { return }
+    let head = std.mem.take(mut h.visits[k].head)
+    let _ = h.l.write(h.visits[k].client, head)
+    h.visits[k].stage = if request.status_of(head) == .Some(101) { .Piped } else { .Answering }
+    h.visits[k].by = .None
+    h.visits[k].taken_at = h.l.now()
+    h.go_on(k, false)
+}
+
+/// One of the two connections is over, and what it brought can be read a last time.
+priv fn House.lost(mut h: House, k: u64, client: bool) needs { reactor.System } {
+    if client { return h.leave(k) }
+    if h.visits[k].stage is .Reaching { return h.no_answer(k) }
+    let sandbox = h.visits[k].sandbox
+    // Room for all that is left, which nothing can hold back where it is any more.
+    h.l.resize(h.visits[k].client, 2 * ROOM)
+    h.go_on(k, false)
+    if h.visits[k].sandbox == sandbox { h.say_goodbye(k) }
+}
+
+/// Ends what took too long.
+priv fn House.look(mut h: House, k: u64) needs { reactor.System } {
+    let now = h.l.now()
+    let stage = h.visits[k].stage
+    if h.visits[k].by is .Some(by) && now >= by {
+        match stage {
+            .Head => if h.visits[k].head.len() == 0 { h.leave(k) } else {
+                h.refuse(k, request.Refusal { status: 408, reason: "the request head took too long" })
+            },
+            .Leaving => {
+                // The loop goes on sending for a moment.
+                h.l.close(h.visits[k].client)
+                h.visits[k] = Visit {}
+            },
+            _ => h.no_answer(k),
+        }
+        return
+    }
+    let idle = h.limits.idle.ns.to_u64()
+    if stage is .Asked || stage is .Answering {
+        let owes = !h.visits[k].course.is_over() && h.l.room(h.visits[k].sandbox) > 0
+        if owes && now.saturating_sub(h.visits[k].sent_at) > idle { return h.leave(k) }
+    }
+    if stage is .Answering || stage is .Piped {
+        let room = h.l.room(h.visits[k].client)
+        if room >= ROOM || room != h.visits[k].room {
+            h.visits[k].room = room
+            h.visits[k].taken_at = now
+        } else if now.saturating_sub(h.visits[k].taken_at) > idle {
+            h.leave(k)
+        }
+    }
+}

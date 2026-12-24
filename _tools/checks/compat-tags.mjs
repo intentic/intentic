@@ -9,7 +9,7 @@ import { peerFloors } from "./lib/peer-floors.mjs";
 import { perTree } from "./lib/tree.mjs";
 
 // Source a fallback can live in. This check's own files, compat-untagged's and the floor planner's spell example tags, which a raised floor would read as dead.
-const SOURCE = /\.(?:ts|mts|cts|js|mjs|cjs|vue|rs|kt|swift|sh)$/u;
+const SOURCE = /\.(?:ts|mts|cts|js|mjs|cjs|vue|rs|blood|kt|swift|sh)$/u;
 const OWN = new Set([
     "_tools/checks/compat-tags.mjs",
     "_tools/checks/compat-tags.test.mjs",

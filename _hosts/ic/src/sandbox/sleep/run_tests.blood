@@ -1,0 +1,220 @@
+/// Whole runs of `ic sandbox sleep` and `ic sandbox wakes` on a scripted device.
+namespace ic.sandbox.sleep
+
+const SLUG: str = "sandbox-0123456789ab"
+const BOX: str = "intentic-sandbox-sandbox-0123456789ab"
+const SIDECAR: str = "intentic-sandbox-tunnel-sandbox-0123456789ab"
+const NONE_SUCH: str = "Error response from daemon: No such container"
+const REPORTS: str = "https://p.example/host-report"
+const ASKED: str = "https://p.example/host-report/wakes"
+
+/// A device whose docker answers.
+priv fn device() needs { bounded.Script, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/me")
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    bounded.Script.on("docker container inspect", bounded.refused(1, NONE_SUCH))
+    for verb in ["start", "stop", "cp", "exec"] { bounded.Script.on("docker $verb", bounded.said("")) }
+}
+
+/// A sandbox whose container names its key and its platform.
+priv fn stands(running: bool) needs { bounded.Script } {
+    let env = r#"["CONNECT_TOKEN=t","HOST_LABEL=rog","PLATFORM_URL=https://p.example"]"#
+    let object = "[{\"Name\":\"/$BOX\",\"State\":{\"Running\":$running},\"Config\":{\"Env\":$env}}]"
+    bounded.Script.on(
+        "docker inspect --type container $BOX $SIDECAR",
+        bounded.Captured { code: .Some(1), stdout: object, stderr: "$NONE_SUCH: $SIDECAR" },
+    )
+    bounded.Script.on("docker container inspect --format {{.Name}} $BOX", bounded.said("/$BOX\n"))
+    bounded.Script.on("docker inspect --format {{.State.Running}} $BOX", bounded.said("$running\n"))
+    bounded.Script.on(
+        "docker inspect --format {{range",
+        bounded.said("CONNECT_TOKEN=t\0HOST_LABEL=rog\0PLATFORM_URL=https://p.example\0"),
+    )
+}
+
+/// What its daemon says of itself: quiet for `minutes`, with an alarm when `alarm`.
+priv fn reading(minutes: u64, alarm: Option<u64>) -> str needs { std.sys.Clock } {
+    let now = ic.util.now_ms()
+    let wake = if alarm is .Some(at) { ",\"nextWakeAt\":$at" } else { "" }
+    "{\"liveTurns\":0,\"at\":$now,\"quietSince\":${now - minutes * 60_000}$wake}"
+}
+
+/// The heartbeat, and the answer the daemon gives when it is asked.
+priv fn says(heartbeat: str, confirmed: str) needs { bounded.Script } {
+    bounded.Script.on("docker exec $BOX cat", bounded.said(heartbeat))
+    bounded.Script.on("docker exec $BOX node", bounded.said(confirmed))
+}
+
+priv fn powered() -> Vec<str> needs { bounded.Script } {
+    [ran.clone() for ran in bounded.Script.lines() if ran.starts_with("docker stop ") || ran.starts_with("docker start ")]
+}
+
+/// Each report the platform was sent, as stage, outcome and what it says of sleeping.
+priv fn told() -> Vec<str> needs { fetch.StubControl } {
+    let said: Vec<str> = []
+    for seen in fetch.Http.Stub.seen() {
+        let body = ic.fake.json(std.text.from_utf8_lossy(seen.body))
+        if ic.json.has(body, "/report") {
+            let state = if ic.json.flag(body, "/report/asleep") == .Some(true) { " asleep" } else {
+                if ic.json.flag(body, "/report/waking") == .Some(true) { " waking" } else { "" }
+            }
+            said.push("${ic.json.text(body, "/report/stage") ?? ""} ${ic.json.text(body, "/report/outcome") ?? "-"}$state")
+        }
+    }
+    said
+}
+
+priv fn asked(slug: Option<str>, idle: Option<u64>) -> Args {
+    Args { slug: slug.clone(), idle, json: true, source: .Agent, reason: .None, unattended: false }
+}
+
+test "a person puts a sandbox to sleep with the alarm it promised" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Clock.sleep(std.time.seconds(3 * 3600))
+        device()
+        stands(true)
+        fetch.Http.Stub.on(.Post, REPORTS, fetch.Canned { status: 204 })
+        let alarm = ic.util.now_ms() + 3_600_000
+        // Busy a moment ago: a person's own sleep does not ask how long it was quiet.
+        says(reading(0, .Some(alarm)), reading(0, .Some(alarm)))
+        run(asked(.Some(SLUG), .None))?
+        assert powered() == ["docker stop $BOX"]
+        let record = ic.record.read(SLUG)?
+        assert record.asleep && !record.held && record.wake_at == .Some(alarm)
+        assert told() == ["done healthy asleep"]
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"slept\":true")
+    }
+}
+
+test "a sandbox that will not stop is not recorded asleep" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Clock.sleep(std.time.seconds(3 * 3600))
+        device()
+        stands(true)
+        says(reading(90, .None), reading(90, .None))
+        bounded.Script.on("docker stop $BOX", bounded.refused(1, "the engine is busy"))
+        assert (try run(asked(.Some(SLUG), .None))) is .Err(e) && e.said.contains("the engine is busy")
+        assert !ic.record.read(SLUG)?.asleep
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"slept\":false")
+        // The keeper's form says it and is no failure.
+        run(asked(.Some(SLUG), .Some(30)))?
+        assert !ic.record.read(SLUG)?.asleep
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("could not stop it")
+        assert told().is_empty()
+    }
+}
+
+test "the sweep sleeps what is quiet and leaves what is not" {
+    for (minutes, late, slept) in [(45u64, 45u64, true), (10, 10, false), (45, 0, false)] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            std.sys.Clock.sleep(std.time.seconds(3 * 3600))
+        device()
+            stands(true)
+            fetch.Http.Stub.on(.Post, REPORTS, fetch.Canned { status: 204 })
+            // The heartbeat screens; the daemon's own answer, later, is what decides.
+            says(reading(minutes, .None), reading(late, .None))
+            run(asked(.Some(SLUG), .Some(30)))?
+            assert powered().len() == (if slept { 1 } else { 0 })
+            assert ic.record.read(SLUG)?.asleep == slept
+            let asks = bounded.Script.lines().any({ ran => ran.starts_with("docker exec $BOX node") })
+            assert asks == (minutes == 45)
+        }
+    }
+}
+
+test "the sweep leaves a sandbox another side keeps and one another run holds" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Clock.sleep(std.time.seconds(3 * 3600))
+        device()
+        stands(true)
+        says(reading(90, .None), reading(90, .None))
+        bounded.Script.on("docker ps", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        assert (try run(asked(.None, .Some(30)))) is .Err(e) && e.said.contains("Docker could not list the sandboxes")
+        assert powered().is_empty()
+    }
+}
+
+/// Its record as a sleep left it.
+priv fn asleep(wake_at: Option<u64>) needs { std.sys.Env, std.sys.Fs } {
+    let alarm = if wake_at is .Some(at) { "wake_at=$at\n" } else { "" }
+    ic.fake.file(ic.record.record_path(SLUG), "asleep=1\n${alarm}report_key=k\nreport_platform=https://p.example\n")
+}
+
+test "nothing asleep asks neither docker nor a platform" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device()
+            ic.fake.file(ic.record.record_path(SLUG), "held=1\n")
+            wakes(true, .Agent, std.time.seconds(25))?
+            assert bounded.Script.lines() == []
+            assert fetch.Http.Stub.seen().is_empty()
+            assert std.sys.Stdio.Capture.stdout_text()? == "{\"asleep\":0}\n"
+        }
+    }
+}
+
+test "a page opened wakes its sandbox and the page is told how that went" {
+    for starts in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            provide { ic.fake.Threads } {
+                device()
+                stands(false)
+                asleep(.None)
+                bounded.Script.on("docker ps", bounded.said("$BOX\n"))
+                if !starts { bounded.Script.on("docker start $BOX", bounded.refused(1, "no space left on device")) }
+                fetch.Http.Stub.on(.Post, REPORTS, fetch.Canned { status: 204 })
+                fetch.Http.Stub.on(.Post, ASKED, fetch.Canned { body: std.bytes.of_str(r#"{"wake":["0123456789ab"]}"#) })
+                wakes(true, .Agent, std.time.seconds(0))?
+                assert powered() == ["docker start $BOX"]
+                let record = ic.record.read(SLUG)?
+                let said = std.sys.Stdio.Capture.stdout_text()?
+                let reports = told()
+                assert reports[0] == "fixing - waking"
+                if starts {
+                    assert !record.asleep && record.alarm_woke_at is .None && record.wake_cost is .Some(_)
+                    assert said == "{\"slug\":\"$SLUG\",\"woke\":true}\n{\"asleep\":0}\n"
+                    assert reports[1] == "done healthy waking"
+                } else {
+                    assert said.contains("\"woke\":false") && said.contains("no space left on device")
+                    assert said.ends_with("{\"asleep\":${if record.asleep { "1" } else { "0" }}}\n")
+                    assert reports[1] == "done failed waking"
+                }
+            }
+        }
+    }
+}
+
+test "an alarm wakes its sandbox with no platform asked" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device()
+            stands(false)
+            asleep(.Some(ic.util.now_ms() + 1_000))
+            fetch.Http.Stub.on(.Post, REPORTS, fetch.Canned { status: 204 })
+            let before = ic.util.now_ms()
+            wakes(true, .Agent, std.time.seconds(25))?
+            assert powered() == ["docker start $BOX"]
+            assert ic.record.read(SLUG)?.alarm_woke_at is .Some(at) && at >= before
+            assert std.sys.Stdio.Capture.stdout_text()?.starts_with("{\"for\":\"alarm\",\"slug\":\"$SLUG\",\"woke\":true}\n")
+            for seen in fetch.Http.Stub.seen() { assert !std.text.from_utf8_lossy(seen.body).contains("asks") }
+        }
+    }
+}
+
+test "a record that outlived its sandbox no longer says it is asleep" {
+    // What docker lists, and whether the record is set awake by it.
+    for (listed, healed) in [("intentic-sandbox-other\n", true), ("intentic-postgres-1\n", false), ("", false)] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            provide { ic.fake.Threads } {
+                device()
+                asleep(.None)
+                bounded.Script.on("docker ps", bounded.said(listed))
+                fetch.Http.Stub.on(.Post, ASKED, fetch.Canned { body: std.bytes.of_str(r#"{"wake":[]}"#) })
+                wakes(true, .Agent, std.time.seconds(0))?
+                assert ic.record.read(SLUG)?.asleep == !healed
+                assert std.sys.Stdio.Capture.stdout_text()? == "{\"asleep\":${if healed { "0" } else { "1" }}}\n"
+                assert powered().is_empty()
+            }
+        }
+    }
+}

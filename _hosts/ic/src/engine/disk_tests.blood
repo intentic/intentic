@@ -1,0 +1,376 @@
+namespace ic.engine.disk
+
+const GIB: u64 = 1024 * MIB
+const TB: u64 = 1_000_000_000_000
+
+priv fn reading(total: u64, available: u64) -> Reading {
+    Reading {
+        total_bytes: total,
+        available_bytes: available,
+        free_bytes: available,
+        ballast_bytes: 0,
+        disk_total_bytes: total,
+        disk_available_bytes: available,
+        limited_by_drive: false,
+        engine: ic.engine.Kind.Intentic,
+        drive: .None,
+    }
+}
+
+test "the reading is df in kib and the ballast in bytes" {
+    // One PC's engine, as the distro printed it.
+    let said = "/dev/sde             1055762868 956303376  45756020  95% /\n10737418240\n"
+    assert parse_reading(said) == .Some(Reading {
+            total_bytes: 1_055_762_868 * 1024,
+            available_bytes: 45_756_020 * 1024,
+            free_bytes: (1_055_762_868 - 956_303_376) * 1024,
+            ballast_bytes: 10_737_418_240,
+            disk_total_bytes: 1_055_762_868 * 1024,
+            disk_available_bytes: 45_756_020 * 1024,
+            limited_by_drive: false,
+            engine: ic.engine.Kind.Intentic,
+            drive: .None,
+    })
+    // No ballast: stat failed and the script said 0.
+    assert parse_reading("/dev/sde 100 40 50 45% /\n0").get()?.ballast_bytes == 0
+    assert parse_reading("df: /var/lib/docker: No such file or directory\n0") is .None
+    assert parse_reading("") is .None
+}
+
+test "the level is read off what a process that is not root may write" {
+    let total = TB
+    assert level(reading(total, total / 100 * 10)) == Level.Ok
+    assert level(reading(total, total / 100 * 10 - 1)) == Level.Low
+    assert level(reading(total, total / 100 * 5 - 1)) == Level.Critical
+    // On a 1 TB disk the ballast is its 10 GiB ceiling, and full begins under it.
+    assert level(reading(total, 10 * GIB)) == Level.Critical
+    assert level(reading(total, 10 * GIB - 1)) == Level.Full
+    // The same engine after a clean-up by hand: 46.8 GB left of 1.08 TB is under the critical line.
+    let engine = parse_reading("/dev/sde 1055762868 956303376 45756020 95% /\n0").get()?
+    assert level(engine) == Level.Critical
+}
+
+test "the ballast is two percent within two and ten gib and full never passes critical" {
+    assert ballast_bytes(TB) == 10 * GIB
+    assert ballast_bytes(200_000_000_000) == 4_000_000_000
+    assert ballast_bytes(50_000_000_000) == 2 * GIB
+    // A 30 GB disk: its 2 GiB ballast is more than its critical 1.5 GB, so full begins at critical.
+    let small = lines_of(30_000_000_000)
+    assert small.critical == 1_500_000_000
+    assert small.full == 1_500_000_000
+    // The keeper makes it only where holding it back still leaves the disk ok.
+    let big = lines_of(TB)
+    assert big.ballast_room == big.low + 10 * GIB
+    assert level(reading(TB, big.ballast_room - 10 * GIB)) == Level.Ok
+}
+
+test "relief clears more at each level and gives the ballast back first and only when full" {
+    assert relief_for(Level.Ok, 10 * GIB) == []
+    assert relief_for(Level.Low, 10 * GIB) == [Relief.BuildCache { all: false }, Relief.DanglingImages]
+    assert relief_for(Level.Critical, 10 * GIB) == [Relief.BuildCache { all: true }, Relief.DanglingImages]
+    assert relief_for(Level.Full, 10 * GIB) == [
+            Relief.Ballast,
+            Relief.BuildCache { all: true },
+            Relief.DanglingImages
+        ]
+    assert relief_for(Level.Full, 0) == [Relief.BuildCache { all: true }, Relief.DanglingImages]
+    // Nothing relief runs names a volume, a container or an image anybody can use.
+    for relief in relief_for(Level.Full, 1) {
+        let args = std.text.join(relief.docker_args() ?? [], " ")
+        assert !args.contains("volume") && !args.contains("system") && !args.contains("container")
+        assert args != "image prune -a -f"
+    }
+}
+
+test "the json answer names the level and the lines it was read against" {
+    let answer = ic.json.object(reading_json(
+        Reading {
+            total_bytes: TB,
+            available_bytes: 40_000_000_000,
+            free_bytes: 90_000_000_000,
+            ballast_bytes: 0,
+            disk_total_bytes: TB,
+            disk_available_bytes: 40_000_000_000,
+            limited_by_drive: false,
+            engine: ic.engine.Kind.Intentic,
+            drive: .None,
+        },
+        7,
+        .None,
+    ))
+    assert ic.json.text(answer, "/state") == .Some("measured")
+    assert ic.json.text(answer, "/level") == .Some("critical")
+    assert ic.json.text(answer, "/diskLevel") == .Some("critical")
+    assert ic.json.count(answer, "/availableBytes") == .Some(40_000_000_000)
+    assert ic.json.count(answer, "/diskTotalBytes") == .Some(TB)
+    assert ic.json.count(answer, "/diskAvailableBytes") == .Some(40_000_000_000)
+    assert ic.json.text(answer, "/limitedBy") == .Some("disk")
+    assert !ic.json.has(answer, "/host")
+    assert ic.json.count(answer, "/lines/low") == .Some(100_000_000_000)
+    assert ic.json.count(answer, "/lines/full") == .Some(10 * GIB)
+    assert ic.json.count(answer, "/measuredAt") == .Some(7)
+    assert ic.json.text(unmeasured_json(.NotOurs { kind: ic.engine.Kind.DockerDesktop }), "/state") == .Some("notOurs")
+    assert ic.json.text(unmeasured_json(.Stopped { kind: ic.engine.Kind.Intentic }), "/state") == .Some("stopped")
+    assert ic.json.text(unmeasured_json(.Unreadable { kind: ic.engine.Kind.Intentic, why: "x" }), "/reason") == .Some("x")
+    let before = reading(TB, 9 * GIB)
+    let done = [
+        Done.Cleared { relief: .Ballast, bytes: 10 * GIB },
+        Done.Failed { relief: .DanglingImages, why: "busy" },
+    ]
+    assert jsonx.encode(ic.json.object(relief_json(done, before, Level.Full)))
+        == r#"{"before":{"availableBytes":9663676416,"level":"full"},"failed":[{"reason":"busy","what":"dangling images"}],"reliefLevel":"full","relieved":[{"bytes":10737418240,"what":"ballast"}]}"#
+}
+
+test "relief clears at the level asked for or the disks own where that is worse" {
+    // A disk with room: nothing is cleared, unless the drive under it is under the host's reserve.
+    let roomy = reading(TB, 500_000_000_000)
+    assert relief_level(roomy, .None) == Level.Ok
+    assert relief_level(roomy, .Some(Level.Critical)) == Level.Critical
+    assert relief_for(relief_level(roomy, .Some(Level.Critical)), 10 * GIB) == [Relief.BuildCache { all: true }, Relief.DanglingImages]
+    // Never less than the disk's own: a full disk is relieved as full, ballast first, whatever was asked.
+    let full = Reading {
+        ballast_bytes: 10 * GIB,
+        ..reading(TB, 9 * GIB)
+    }
+    assert relief_level(full, .Some(Level.Low)) == Level.Full
+    assert relief_for(
+            relief_level(full, .Some(Level.Critical)),
+            full.ballast_bytes
+        )[0] == Relief.Ballast
+}
+
+test "a trim answers fstrims own line or why not" {
+    let limit = std.time.seconds(300)
+    for (ran, came) in [
+        (bounded.said("/: 12.3 GiB (13207024640 bytes) trimmed\n"), Trimmed.Said { line: "/: 12.3 GiB (13207024640 bytes) trimmed" }),
+        // busybox's, in the helper that trims Docker Desktop's disk, after a pull's chatter on stderr.
+        (
+            bounded.Captured {
+                stdout: "/t: 52613349376 bytes trimmed",
+                stderr: "Unable to find image 'alpine:3' locally",
+            },
+            .Said { line: "/t: 52613349376 bytes trimmed" },
+        ),
+        (bounded.said(""), .Said { line: "trimmed" }),
+        (
+            bounded.refused(1, "fstrim: /: the discard operation is not supported\n"),
+            .Not { why: "fstrim: /: the discard operation is not supported" },
+        ),
+        (bounded.hung(), .Not { why: "fstrim did not finish within 5 minutes" }),
+        (bounded.refused(-1, ""), .Not { why: "fstrim did not finish within 5 minutes" }),
+        (bounded.refused(2, ""), .Not { why: "fstrim ended with 2 and said nothing" }),
+    ] { assert trim_said(ran, limit) == came }
+    assert jsonx.encode(trim_json(.Said { line: "/: 1 GiB trimmed" })) == r#"{"ok":true,"said":"/: 1 GiB trimmed"}"#
+    assert jsonx.encode(trim_json(.Not { why: "busy" })) == r#"{"ok":false,"reason":"busy"}"#
+    // Docker Desktop's disk: its data root in a privileged helper with no network, as wsl-maintenance.ps1 trims it.
+    assert std.text.join(DOCKER_TRIM.to_vec(), " ")
+        == "run --rm --privileged --network none -v /var/lib/docker:/t alpine:3 fstrim -v /t"
+}
+
+test "sizes read as docker prints them" {
+    assert human(462_000_000_000) == "462.0 GB"
+    assert human(1_081_101_000_000) == "1.1 TB"
+    assert human(999) == "999 B"
+    assert sentence(reading(TB, 46_000_000_000)) == "46.0 GB of 1.0 TB left to write (4%)"
+}
+
+/// The keeper holds the ballast by the same numbers (rootfs/intentic-engine, THE DISK'S BALLAST): read off its text,
+/// so the two cannot drift apart unseen.
+test "the keeper holds the ballast by these numbers" {
+    provide { std.sys.SystemFs } {
+        let keeper = ic.files.text("_hosts/ic/engine/rootfs/intentic-engine").get()?
+        for (name, value) in [
+            ("BALLAST", BALLAST_PATH),
+            ("DATA_ROOT", DATA_ROOT),
+            ("BALLAST_PERCENT", "$BALLAST_PERCENT"),
+            ("BALLAST_MIN_KIB", "${BALLAST_MIN_MIB * 1024}"),
+            ("BALLAST_MAX_KIB", "${BALLAST_MAX_MIB * 1024}"),
+            ("LOW_BELOW_PERCENT", "$LOW_BELOW_PERCENT"),
+            ("CRITICAL_BELOW_PERCENT", "$CRITICAL_BELOW_PERCENT"),
+        ] {
+            let set = [line.trim().replace("\"", "") for line in keeper.lines() if line.trim().starts_with("$name=")]
+            assert set.len() > 0 && set[0] == "$name=$value"
+        }
+    }
+    assert disk_script()
+        == "df -Pk /var/lib/docker | tail -n 1; stat -c %s /var/lib/intentic-engine/ballast 2>/dev/null || echo 0"
+}
+
+/// The keeper's own function, run on disks made of files: 8 MiB comes down to its limit, a smaller setting is somebody's own and
+/// stays, and what is no disk of WSL's is not touched.
+test "the keeper shortens a long read ahead and no other" {
+    // The keeper runs inside the distro, which is a Linux.
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let keeper = ic.files.text("_hosts/ic/engine/rootfs/intentic-engine").get()?
+        let from = keeper.find("READ_AHEAD_KIB=")?
+        let to = from + keeper[from..].find("\n}\n")? + 3
+        let made = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move made)
+        let dir = made.path().clone()
+        for (disk, kib) in [("sda", "8192"), ("sdb", "128"), ("loop0", "2560")] {
+            std.sys.Fs.make_dir_all(ic.files.join(dir, "$disk/queue"))?
+            ic.files.write(ic.files.join(dir, "$disk/queue/read_ahead_kb"), "$kib\n")?
+        }
+        let script = "set -eu\n${keeper[from..to]}\nBLOCK_DEVICES='$dir'\nshort_read_ahead || true\n"
+        let ran = bounded.Programs.capture(bounded.cmd("sh", ["-c", script]), std.time.seconds(20))?
+        assert ran.success()
+        let after = [(ic.files.text(ic.files.join(dir, "$disk/queue/read_ahead_kb")) ?? "").trim() for disk in ["sda", "sdb", "loop0"]]
+        assert after == ["512", "128", "2560"]
+    }
+}
+
+priv fn drive_with(free: u64) -> ic.engine.host_disk.HostDisk {
+    ic.engine.host_disk.HostDisk {
+        drive: "C:\\",
+        free_bytes: free,
+        total_bytes: 952_700_000_000,
+        backing_path: r"C:\Users\me\AppData\Local\Docker\wsl\disk\docker_data.vhdx",
+        backing_bytes: 320_130_000_000,
+        sparse: .Some(true),
+    }
+}
+
+test "docker desktops disk is read in its own distro without a ballast" {
+    assert docker_desktop_disk_script() == "d=/mnt/docker-desktop-disk; [ -d \"$$d\" ] || d=/var/lib/docker; df -Pk \"$$d\" | tail -n 1; echo 0"
+    // busybox's `df -Pk` in the docker-desktop distro, then the script's 0.
+    let said = "/dev/sdd 1055762868 308281344 693771368  31% /mnt/docker-desktop-disk\n0\n"
+    let reading = parse_reading(said).get()?
+    assert reading.ballast_bytes == 0
+    assert reading.disk_available_bytes == 693_771_368 * 1024
+    // No ballast, so relief at full is only the prunes.
+    assert relief_for(Level.Full, reading.ballast_bytes) == [Relief.BuildCache { all: true }, Relief.DanglingImages]
+}
+
+test "the drive under the disk has a level of its own and the worse one counts" {
+    // One PC: C: 30.2 GB free of 952.7 GB, Docker Desktop's disk 294 GB used inside, its VHDX
+    // 320 GB on the drive. The engine-relative view sees 56 GB of 350 GB (16%): ok. The drive is at 3%: critical.
+    let guest = Reading {
+        engine: ic.engine.Kind.DockerDesktop,
+        ..reading(1_055_762_868 * 1024, 1_055_762_868 * 1024 - 294_000_000_000)
+    }
+    let drive = drive_with(30_200_000_000)
+    let read = capped(guest, .Some(drive.clone()))
+    assert read.available_bytes == 30_200_000_000 + (320_130_000_000 - 294_000_000_000)
+    assert level_of(read.total_bytes, read.available_bytes) == Level.Ok
+    assert read.drive == .Some((30_200_000_000, 952_700_000_000))
+    assert level(read) == Level.Critical
+    assert read.limited_by_drive
+    let answer = ic.json.object(reading_json(read, 1, .Some(drive.clone())))
+    assert ic.json.text(answer, "/engine") == .Some("dockerDesktop")
+    assert ic.json.text(answer, "/level") == .Some("critical")
+    assert ic.json.text(answer, "/limitedBy") == .Some("drive")
+    // The engine's own disk, off the guest's df alone: 762 GB of 1.08 TB left is ok, whatever the drive says.
+    assert disk_level(read) == Level.Ok
+    assert ic.json.text(answer, "/diskLevel") == .Some("ok")
+    assert ic.json.flag(answer, "/host/sparse") == .Some(true)
+    let unknown = ic.engine.host_disk.HostDisk {
+        sparse: .None,
+        ..drive.clone()
+    }
+    assert !ic.json.has(ic.json.object(reading_json(read, 1, .Some(unknown))), "/host/sparse")
+    // The drive's own lines: low under 10% (95 GB), full under 10 GiB, the ballast's cap.
+    assert level(capped(guest, .Some(drive_with(90_000_000_000)))) == Level.Low
+    assert level(capped(guest, .Some(drive_with(5_000_000_000)))) == Level.Full
+    assert level(capped(guest, .Some(drive_with(200_000_000_000)))) == Level.Ok
+    // Not on Windows, or no VHDX found: the disk's own level alone.
+    assert capped(guest, .None).drive is .None
+    assert level(capped(guest, .None)) == Level.Ok
+}
+
+test "a stopped or unreadable disk says whose it is" {
+    let stopped = unmeasured_json(.Stopped { kind: ic.engine.Kind.DockerDesktop })
+    assert ic.json.text(stopped, "/engine") == .Some("dockerDesktop")
+    assert ic.json.text(stopped, "/reason") == .Some("Docker Desktop is not running, so nothing is writing to its disk.")
+    let unreadable = unmeasured_json(.Unreadable { kind: ic.engine.Kind.DockerDesktop, why: "EIO" })
+    assert ic.json.text(unreadable, "/engine") == .Some("dockerDesktop")
+    assert ic.json.text(unreadable, "/state") == .Some("unreadable")
+}
+
+const RUNNING: str = "intentic-engine\r\n"
+const DF: str = "/dev/sde 1055762868 956303376 45756020 95% /\n10737418240\n"
+
+/// This account's sandboxes on an engine in the distro `intentic-engine`, which runs.
+priv fn with_engine() needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic_client.engine.Failed } {
+    std.sys.Env.Test.set(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }, "/home/me")
+    ic_client.engine.EngineRecord {
+        engine: "intentic",
+        host: "tcp://127.0.0.1:2378",
+        cert_path: "/tls",
+        bin: "/bin",
+        version: "29.0.0",
+    }.save()?
+    bounded.Script.on("wsl.exe -l --running -q", bounded.said(RUNNING))
+}
+
+test "the engines disk is read in its running distro and nowhere else" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        with_engine()?
+        bounded.Script.on("wsl.exe -d intentic-engine", bounded.said(DF))
+        assert look_into(.Intentic) is .Measured { reading } && reading.available_bytes == 45_756_020 * 1024
+        assert ic.engine.fake.ran()[1]
+            == "wsl.exe -d intentic-engine -u root --exec sh -c ${disk_script()}"
+        // Its distro is not the one running.
+        assert look_into(.DockerDesktop) == .Stopped { kind: .DockerDesktop }
+        assert look_into(.Native) == .NotOurs { kind: .Native }
+        bounded.Script.on("wsl.exe -d intentic-engine", bounded.refused(1, "sh: df: I/O error\n"))
+        assert look_into(.Intentic)
+            == .Unreadable { kind: .Intentic, why: "df in intentic-engine ended with 1: sh: df: I/O error" }
+        bounded.Script.on("wsl.exe -d intentic-engine", bounded.hung())
+        assert look_into(.Intentic) == .Unreadable { kind: .Intentic, why: "df in intentic-engine: WSL did not answer within 20 seconds. Try again when this PC is less busy." }
+        bounded.Script.on("wsl.exe -d intentic-engine", bounded.said("nothing\n"))
+        assert look_into(.Intentic) == .Unreadable { kind: .Intentic, why: "df in intentic-engine said: nothing" }
+    }
+}
+
+test "relief goes on past a step that fails and says what each came to" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        with_engine()?
+        bounded.Script.on("wsl.exe -d intentic-engine -u root --exec rm", bounded.refused(1, "rm: Read-only file system"))
+        bounded.Script.on("docker builder prune -a -f", bounded.said("abc true 1.2GB\nTotal:\t11.19GB"))
+        bounded.Script.on("docker image prune -f", bounded.refused(1, "a\na prune operation is already running"))
+        let full = Reading { ballast_bytes: 10 * GIB, ..reading(TB, 9 * GIB) }
+        measured(Args { relieve: true, json: true }, full)
+        let answer = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+        assert ic.json.count(answer, "/relieved/0/bytes") == .Some(11_190_000_000)
+        assert ic.json.text(answer, "/failed/0/reason") == .Some("rm ended with 1: rm: Read-only file system")
+        assert ic.json.text(answer, "/failed/1/reason") == .Some("a prune operation is already running")
+        assert ic.json.text(answer, "/reliefLevel") == .Some("full")
+        assert bounded.Script.lines().contains("wsl.exe -d intentic-engine -u root --exec rm -f $BALLAST_PATH")
+        bounded.Script.on("docker image prune -f", bounded.hung())
+        assert apply(.DanglingImages, 0)
+            == .Failed { relief: .DanglingImages, why: "docker image prune -f did not finish within 10 minutes" }
+        assert trim(.Native) == .Not { why: "this system's Docker's disk is not ic's to trim" }
+    }
+}
+
+test "a person reads the disk with what was done to it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        with_engine()?
+        bounded.Script.on("docker", bounded.said("Total: 1GB"))
+        bounded.Script.on("wsl.exe -d intentic-engine", bounded.said("/: 1 GiB trimmed"))
+        measured(Args { relieve: true, relieve_level: .Some(.Critical), trim: true }, reading(TB, 500_000_000_000))
+        assert std.sys.Stdio.Capture.stdout_text()?
+            == r#"intentic: clearing what is nobody's data on the intentic engine's disk, as much as at critical…
+intentic: trimming the disk's free blocks (fstrim)…
+intentic: Cleared what is nobody's data. Volumes are never touched.
+Disk: 500.0 GB of 1.0 TB left to write (50%)
+Level: ok (low under 100.0 GB, critical under 50.0 GB)
+Root's reserve: 0 B
+Ballast: none held now; the keeper holds 10.7 GB back once 110.7 GB is left
+"#
+    }
+}
+
+test "a machine whose disk ic does not read says so" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert available_bytes() is .None
+        run(Args { json: true })?
+        run(Args {})?
+        assert std.sys.Stdio.Capture.stdout_text()? == r#"{"engine":"native","reason":"this PC's sandboxes run on this system's Docker, whose disk ic does not watch.","state":"notOurs"}
+intentic: this PC's sandboxes run on this system's Docker, whose disk ic does not watch.
+"#
+        assert bounded.Script.ran().len() == 0
+    }
+}

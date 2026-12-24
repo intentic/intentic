@@ -1,0 +1,140 @@
+namespace ic.sandbox.recreate
+
+/// What `previous` becomes after a swap whose bases resolved to these identities.
+priv fn previous_after(saved: ic.record.ChannelRecord, old: Option<str>, new: Option<str>, target: str) -> Option<str>
+    needs { awslc.Native }
+{
+    let left = left_pin(old, new, "abc", .None, .None)
+    let pin = ic.sandbox.versions.next_targets(saved, left, target, ic.record.MAX_KEPT).previous?
+    .Some(pin.image.clone())
+}
+
+priv fn naming(current: Option<str>, previous: Option<str>) -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord { channel: .Some("stable"), current: current.clone(), previous: previous.clone() }
+}
+
+test "a stock stable update pins the replaced image even though the names match" {
+    provide { awslc.Native } {
+        // :stable to :stable is the same name on every stock update; only the ids know the image moved.
+        assert previous_after(
+            naming(.None, .None),
+            .Some("sha256:0123456789abcdef"),
+            .Some("sha256:fedcba9876543210"),
+            "ghcr.io/intentic/sandbox:stable",
+        ) == .Some("intentic-sandbox-rollback-abc:0123456789ab")
+    }
+}
+
+test "a rollback pins the build being left so pressing it twice returns forward" {
+    provide { awslc.Native } {
+        assert previous_after(
+            naming(.Some("ghcr.io/intentic/sandbox:stable"), .Some("intentic-sandbox-rollback-abc:0123456789ab")),
+            .Some("sha256:fedcba9876543210"),
+            .Some("sha256:0123456789abcdef"),
+            "intentic-sandbox-rollback-abc:0123456789ab",
+        ) == .Some("intentic-sandbox-rollback-abc:fedcba987654")
+    }
+}
+
+test "a swap that does not move the base leaves the rollback target alone" {
+    provide { awslc.Native } {
+        // A rebuild (same base, new recipe) must not overwrite `previous` with the image already run.
+        assert previous_after(
+            naming(.Some("img:2"), .Some("intentic-sandbox-rollback-abc:0123456789ab")),
+            .Some("sha256:aaaa"),
+            .Some("sha256:aaaa"),
+            "img:2",
+        ) == .Some("intentic-sandbox-rollback-abc:0123456789ab")
+    }
+}
+
+test "an unknowable identity keeps the target rather than inventing one" {
+    provide { awslc.Native } {
+        // First-ever swap, nothing known: no target is recorded, and the daemon offers no rollback.
+        assert previous_after(naming(.None, .None), .None, .Some("sha256:bbbb"), "img:new") is .None
+        // A target already on record survives a swap whose identities cannot be resolved.
+        assert previous_after(naming(.Some("img:2"), .Some("pin:1")), .None, .None, "img:new") == .Some("pin:1")
+    }
+}
+
+test "the pin is per slug and named by the images own id" {
+    assert rollback_tag("abc", "sha256:0123456789abcdef0123") == "intentic-sandbox-rollback-abc:0123456789ab"
+    // Docker prints ids both prefixed and bare: both pin to the same tag.
+    assert rollback_tag("abc", "0123456789abcdef0123") == "intentic-sandbox-rollback-abc:0123456789ab"
+    // A short id is not sliced past its end.
+    assert rollback_tag("a", "sha256:abc") == "intentic-sandbox-rollback-a:abc"
+}
+
+const RECIPE: str = "# Composed\n\nFROM ghcr.io/intentic/sandbox:stable\n\nRUN apt-get install -y jq\n"
+
+test "the environment build being left is pinned beside its base by its own id" {
+    provide { awslc.Native } {
+        let applied = ic.util.sha256_hex(RECIPE)
+        let pin = left_pin(
+            .Some("sha256:0123456789abcdef"),
+            .Some("sha256:fedcba9876543210"),
+            "abc",
+            .Some("1.2.0"),
+            .Some(LeftEnv { running: "sha256:aaaabbbbccccdddd", hash: applied.clone(), recipe: .Some(RECIPE) }),
+        ).get()?
+        assert pin.image == "intentic-sandbox-rollback-abc:0123456789ab"
+        assert pin.env_image == .Some("intentic-sandbox-rollback-abc:env-aaaabbbbcccc")
+        // Stamped as the approved recipe moved onto the pin, which is what the daemon composes once it runs there.
+        let rebased = ic.util.sha256_hex(rewrite_from(RECIPE, "intentic-sandbox-rollback-abc:0123456789ab"))
+        assert pin.env_hash == .Some("$rebased")
+        assert rebased != applied
+    }
+}
+
+test "a recipe changed since the build keeps the hash it ran with and a stock sandbox pins no environment" {
+    provide { awslc.Native } {
+        assert pinned_env_hash("ran-with", .Some("FROM x\nRUN newer\n"), "pin:1") == "ran-with"
+        assert pinned_env_hash("ran-with", .None, "pin:1") == "ran-with"
+        let old: Option<str> = .Some("sha256:0123456789abcdef")
+        let new: Option<str> = .Some("sha256:fedcba9876543210")
+        // A stock container runs its base itself: nothing beside it to pin.
+        let stock = left_pin(old, new, "abc", .None, .Some(LeftEnv { running: "sha256:0123456789abcdef", hash: "h" })).get()?
+        assert stock.env_image is .None && stock.env_hash is .None
+        let bare = left_pin(old, new, "abc", .None, .None).get()?
+        assert bare.env_image is .None
+    }
+}
+
+test "a rollback onto a pinned environment build leaves one too so pressing it twice goes forward" {
+    provide { awslc.Native } {
+        // On c's environment build (base f…), going back to b's pinned pair: c's pair becomes `previous`, its environment
+        // build named by its own id, so the next rollback runs it again rather than rebuilding.
+        let left = left_pin(
+            .Some("sha256:fedcba9876543210"),
+            .Some("sha256:0123456789abcdef"),
+            "abc",
+            .Some("1.3.0"),
+            .Some(LeftEnv { running: "sha256:cccc00000000ffff", hash: "hash-c" }),
+        )
+        let b = ic.record.Pin {
+            image: "intentic-sandbox-rollback-abc:0123456789ab",
+            version: .Some("1.2.0"),
+            env_image: .Some("intentic-sandbox-rollback-abc:env-bbbb00000000"),
+            env_hash: .Some("hash-b"),
+        }
+        let saved = naming(.Some("ghcr.io/intentic/sandbox:stable"), .None).with_previous(.Some(b.clone()))
+        let previous = ic.sandbox.versions.next_targets(saved, left, b.image, ic.record.MAX_KEPT).previous.get()?
+        assert previous.image == "intentic-sandbox-rollback-abc:fedcba987654"
+        assert previous.env_image == .Some("intentic-sandbox-rollback-abc:env-cccc00000000")
+        assert previous.env_hash == .Some("hash-c")
+    }
+}
+
+test "a rebase pins the hash of the recipe as the new base leaves it" {
+    // Every mode that moves a recipe onto another image stamps the hash the daemon will work out again from the base it
+    // is left on, not that of the bytes it was handed.
+    provide { awslc.Native } {
+        for base in [DEV_TAG, "intentic-sandbox-prev-demo:0e2a1f"] {
+            let rebased = rewrite_from(RECIPE, base)
+            assert overlay_base(rebased) == .Some(base.clone())
+            assert ic.util.sha256_hex(rebased) != ic.util.sha256_hex(RECIPE)
+            // Moving it again onto the same base changes nothing.
+            assert rewrite_from(rebased, base) == rebased
+        }
+    }
+}

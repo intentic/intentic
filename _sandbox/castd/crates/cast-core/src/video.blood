@@ -1,0 +1,287 @@
+/// The pipeline: a screen that changes, one encoder, and every viewer of it. [[run]] opens the screen and the encoders, and
+/// again at each new size, and between two openings runs the capture loop (watch.blood) beside the encode task (encode.blood).
+///
+/// It ends when the hub is asked to stop, or fails for good with the reason: a program with one screen exits on that, one with
+/// several ends that screen alone.
+namespace cast.video
+
+/// The poller's token for the screen's own descriptor.
+const SCREEN: std.sys.Token = std.sys.Token { raw: 1 }
+
+/// How often, and how long apart, a screen that changes size as it is opened is tried again.
+const OPEN_TRIES: u32 = 50
+const OPEN_AGAIN: u64 = 20_000_000
+
+pub struct VideoConfig {
+    /// Capture only this region of the screen (a desktop app's window).
+    pub crop: Option<cast.geometry.Rect>
+    pub fps: u32
+    pub preset: str
+    pub threads: u32
+    pub convert_threads: u64
+    pub crf: f32
+    pub max_kbps: u32
+    pub paintover_crf: f32
+    pub paintover_burst: u32
+    /// Nanoseconds, as every time here.
+    pub paintover_delay: u64
+    pub min_kbps: u32
+    /// While a viewer on this computer's loopback drives: motion's quality, the bitrate's ceiling (where the rate starts too)
+    /// and the frame rate at most.
+    pub local_crf: f32
+    pub local_max_kbps: u32
+    pub local_fps: u32
+    /// Exact copies (exact.blood) for the viewers that ask: a local one's once the screen has been still for
+    /// `lossless_delay`, one's across a network packed (packed.blood).
+    pub lossless: bool
+    pub lossless_delay: u64
+    /// How long a burst of changes is given to land before it is captured.
+    pub coalesce: u64
+    pub stripes: u32
+    pub adaptive_threads: bool
+    /// The encoders to open for a picture, the first that can: the one `--encoder` selected (`cast.encoder.select`), then
+    /// whatever takes over a picture it cannot open at.
+    pub encoders: Vec<cast.encoder.Kind>
+}
+
+/// Why the pipeline ended for good.
+pub enum VideoError { Failed { why: str } }
+
+pub fn VideoError.why(e: VideoError) -> str {
+    match e {
+        .Failed { why } => why.clone(),
+    }
+}
+
+fn cast.capture.ScreenError.words(e: cast.capture.ScreenError) -> str {
+    match e {
+        .Raced { why } | .Broken { why } => why.clone(),
+    }
+}
+
+/// A screen that opened, and what codes its picture.
+struct Picture {
+    area: cast.geometry.Rect
+    ready: Option<i32>
+    /// The frames the screen fills and the encoders read.
+    format: cast.frame.Format
+    stripes: Vec<cast.stripe.Stripe>
+}
+
+/// Runs the pipeline for one screen on the caller's task until `hub` is stopped. `poller` is the one `Hub.new` was given. A
+/// viewer's size request ends the capture loop: the encoder drains, the screen is resized and all of it opens at the new
+/// size, and viewers get the new geometry and a keyframe. Viewers stay connected when it ends, and hear nothing more.
+pub fn run(cfg: VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller)
+    needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.Log } fails { VideoError } {
+    let news: std.sys.Waker = hub.news()
+    defer news.release()
+    let limits: Option<cast.geometry.ResizeLimits> = if cfg.crop is .Some(_) { .None } else { cast.capture.Screen.limits() }
+    hub.state.with({ mut s => s.limits = limits })
+    let first: bool = true
+    while !hub.is_stopped() {
+        let opened: std.Result<Picture, VideoError> = try open(cfg, hub, news)
+        let p: Picture = match move opened {
+            .Ok(p) => move p,
+            .Err(e) => fail .Failed { why: if first { e.why() } else { "video restart failed: ${e.why()}" } },
+        }
+        first = false
+        // New geometry (and a keyframe) for viewers already connected; nobody at startup.
+        hub.state.with({ mut s => s.restart_clients() })
+        hub.tell()
+        let ended: std.Result<(), cast.capture.ScreenError> = try show(cfg, hub, mut poller, move p)
+        cast.capture.Screen.close()
+        match ended {
+            .Ok(_) => {},
+            .Err(_) if hub.is_stopped() => {},
+            .Err(.Raced { why }) => std.Log.info("capture geometry changed: $why"),
+            .Err(.Broken { why }) => fail .Failed { why: "capture loop ended: $why" },
+        }
+        if !hub.is_stopped() { reshape(hub) }
+    }
+    std.Log.info("capture stopped")
+}
+
+/// Applies what was asked of the closed screen: another region, another size.
+priv fn reshape(hub: cast.hub.Hub) needs { cast.capture.Screen, std.Log } {
+    let to: Option<cast.geometry.Size> = hub.state.with({ mut s =>
+        if s.crop_ask is .Some(crop) { s.crop = .Some(crop) }
+        s.crop_ask = .None
+        let .Some(ask) = s.resize_ask else { return .None }
+        s.resize_ask = .None
+        s.scale = ask.scale
+        if s.limits is .None { return .None }
+        .Some(ask.size)
+    })
+    let .Some(size) = to else { return }
+    let done: std.Result<(), cast.capture.ScreenError> = try cast.capture.Screen.resize(size)
+    if done.err() is .Some(e) { std.Log.warn("resize to ${size.w}x${size.h} failed: ${e.words()}") }
+}
+
+/// Opens the screen and an encoder for each stripe of it, and tells the hub what the picture is now.
+priv fn open(cfg: VideoConfig, hub: cast.hub.Hub, news: std.sys.Waker) -> Picture
+    needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.Log } fails { VideoError } {
+    let crop: Option<cast.geometry.Rect> = hub.state.with({ mut s => s.crop })
+    if crop is .None { crop = cfg.crop }
+    let o: cast.capture.Opened = open_screen(crop, news)?
+    let (w, h): (u32, u32) = (o.area.w, o.area.h)
+    std.Log.info("capturing ${w}x${h} @ ${cfg.fps} fps, preset ${cfg.preset} threads ${cfg.threads}")
+    let made: std.Result<Coders, VideoError> = try open_encoders(cfg, w, h, o.formats)
+    let c: Coders = match move made {
+        .Ok(c) => c,
+        .Err(e) => {
+            cast.capture.Screen.close()
+            fail e
+        },
+    }
+    hub.activity.reset(cast.geometry.Size { w, h }, std.sys.Clock.now())
+    hub.state.with({ mut s =>
+        s.crop = if o.cropped { .Some(o.area) } else { .None }
+        s.size = cast.geometry.Size { w, h }
+        s.screen = o.screen
+        s.encoder = c.name.clone()
+        if c.codec is .Some(codec) { s.codec = codec.clone() }
+        s.stripes = c.stripes.len()
+    })
+    let Coders { stripes, format, .. } = move c
+    Picture { area: o.area, ready: o.ready, format, stripes }
+}
+
+/// Opens the screen, again when it changes size meanwhile.
+priv fn open_screen(crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> cast.capture.Opened
+    needs { cast.capture.Screen, std.sys.Clock } fails { VideoError } {
+    let tries: u32 = 0
+    // allow(product-polling): the pause between a few tries of a screen that changed its size while it was opened.
+    loop {
+        let opened: std.Result<cast.capture.Opened, cast.capture.ScreenError> = try cast.capture.Screen.open(crop, news)
+        let e: cast.capture.ScreenError = match move opened {
+            .Ok(o) => return move o,
+            .Err(e) => move e,
+        }
+        tries += 1
+        if e is .Broken { .. } || tries == OPEN_TRIES { fail .Failed { why: e.words() } }
+        std.time.sleep(std.time.nanos(OPEN_AGAIN))
+    }
+}
+
+/// The picture's encoders.
+priv struct Coders {
+    stripes: Vec<cast.stripe.Stripe>
+    format: cast.frame.Format
+    /// The first one's name and codec string.
+    name: str
+    codec: Option<str>
+}
+
+priv fn open_encoders(cfg: VideoConfig, w: u32, h: u32, fills: Vec<cast.frame.Format>) -> Coders
+    needs { cast.encoder.Encoders, std.Log } fails { VideoError } {
+    // A hardware encoder is one engine: stripes would only spend its sessions (a GeForce allows a few at once).
+    let hardware: bool = cfg.encoders.len() > 0 && cfg.encoders[0].hardware()
+    let layout: Vec<cast.stripe.Rows> = cast.stripe.layout(h, if hardware { 1 } else { cfg.stripes })
+    let each: u32 = std.num.max(cfg.threads / layout.len().to_u32(), 1u32)
+    // Every stripe reads the one frame, so the first one's encoder and format are everybody's.
+    let kinds: Vec<cast.encoder.Kind> = cfg.encoders.clone()
+    let reads: Vec<cast.frame.Format> = fills.clone()
+    let all: Coders = Coders { stripes: [], format: .I420, name: "", codec: .None }
+    for rows in layout {
+        let config: cast.encoder.Config = cast.encoder.Config {
+            width: w,
+            height: rows.h,
+            fps: cfg.fps,
+            preset: cfg.preset.clone(),
+            threads: if cfg.adaptive_threads { 1 } else { each },
+            crf: cfg.crf,
+            max_kbps: cfg.max_kbps,
+        }
+        let chosen: std.Result<Chosen, VideoError> = try choose(kinds, config, reads)
+        let c: Chosen = match move chosen {
+            .Ok(c) => c,
+            .Err(e) => {
+                for s in all.stripes { s.close() }
+                fail e
+            },
+        }
+        if all.stripes.is_empty() {
+            kinds = [c.kind]
+            reads = [c.format]
+            all.format = c.format
+            all.name = c.kind.name()
+            all.codec = cast.encoder.codec_string(c.opened.headers)
+        }
+        // Sliced threads are x264's; a hardware encoder never fans out.
+        let most: u32 = if cfg.adaptive_threads && c.opened.threaded { each } else { 1 }
+        all.stripes.push(cast.stripe.Stripe.new(rows, c.kind, c.opened.id, move config, most))
+    }
+    all
+}
+
+priv struct Chosen {
+    kind: cast.encoder.Kind
+    opened: cast.encoder.Opened
+    format: cast.frame.Format
+}
+
+/// Opens the first of `kinds` that takes this picture and reads a frame the screen fills.
+priv fn choose(kinds: Vec<cast.encoder.Kind>, config: cast.encoder.Config, fills: Vec<cast.frame.Format>) -> Chosen
+    needs { cast.encoder.Encoders, std.Log } fails { VideoError } {
+    for i in 0..kinds.len() {
+        let kind: cast.encoder.Kind = kinds[i]
+        let opened: std.Result<cast.encoder.Opened, cast.encoder.EncoderError> = try cast.encoder.Encoders.open(kind, config)
+        let last: bool = i + 1 == kinds.len()
+        let why: str = match move opened {
+            .Ok(o) => {
+                let format: Option<cast.frame.Format> = o.formats.find({ f => fills.contains(f) })
+                if format is .Some(f) { return Chosen { kind, opened: move o, format: f } }
+                cast.encoder.Encoders.close(o.id)
+                "${kind.name()} reads no frame this capture fills"
+            },
+            .Err(e) => if last {
+                e.why()
+            } else {
+                "${kind.name()} cannot encode ${config.width}x${config.height} (${e.why()})"
+            },
+        }
+        if last { fail .Failed { why } }
+        std.Log.warn("$why; ${kinds[i + 1].name()} takes this picture")
+    }
+    fail .Failed { why: "no encoder to open" }
+}
+
+/// Captures into `p`'s encoders until something ends this opening of the screen, and waits for what is still being encoded.
+priv fn show(cfg: VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller, move p: Picture)
+    needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.Log }
+    fails { cast.capture.ScreenError } {
+    let Picture { area, ready, format, stripes } = move p
+    // Room for the two frames and the copies that go between them, so that a copy does not hold the capture up.
+    let work: std.sync.Channel<cast.encode.Work> = std.sync.Channel.new<cast.encode.Work>(4)
+    defer work.release()
+    let back: std.sync.Channel<cast.encode.Done> = std.sync.Channel.unbounded<cast.encode.Done>()
+    defer back.release()
+    let told: cast.encode.Told = cast.encode.Told.new()
+    let quality: cast.encode.Quality =
+        cast.encode.Quality { crf: cfg.crf, paintover_crf: cfg.paintover_crf, local_crf: cfg.local_crf }
+    let _ = work.send(.Begin { stripes })
+    let ended: std.Result<(), cast.capture.ScreenError> = scope {
+        let coding = fork { cast.encode.run(hub, work, back, told, quality) }
+        let ended: std.Result<(), cast.capture.ScreenError> =
+            try watched(cfg, hub, mut poller, ready, cast.geometry.Size { w: area.w, h: area.h }, format, work, back, told)
+        work.close()
+        coding.join_ok()
+        ended
+    }
+    if ended.err() is .Some(e) { fail e }
+}
+
+/// Runs the capture loop with the screen's own descriptor, when it has one, among what it waits on.
+priv fn watched(cfg: VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller, ready: Option<i32>, size: cast.geometry.Size,
+    format: cast.frame.Format, work: std.sync.Channel<cast.encode.Work>, back: std.sync.Channel<cast.encode.Done>,
+    told: cast.encode.Told)
+    needs { cast.capture.Screen, std.sys.Clock, std.sys.Poll, std.Log } fails { cast.capture.ScreenError } {
+    if ready is .Some(fd) {
+        let on: std.Result<(), std.sys.IoError> =
+            try std.sys.Poll.register(mut poller, fd, SCREEN, std.sys.Interest.of(.Readable))
+        if on.err() is .Some(e) { fail .Broken { why: "waiting on the screen: ${e.kind}" } }
+    }
+    let ended: std.Result<(), cast.capture.ScreenError> = try cast.watch.run(cfg, hub, mut poller, size, format, work, back, told)
+    if ready is .Some(fd) { let _ = try std.sys.Poll.deregister(mut poller, fd) }
+    if ended.err() is .Some(e) { fail e }
+}

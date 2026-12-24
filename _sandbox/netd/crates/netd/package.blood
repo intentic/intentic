@@ -1,0 +1,26 @@
+/// The sandbox container's main process. See README.md.
+Package {
+    name: "netd"
+    src: "src"
+    caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler]
+    entry: "netd.main"
+    deps: [
+        Dep { name: "reactor", source: .Path { path: "../../../../_shared/reactor" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "relay", source: .Path { path: "../../../../_shared/relay" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "tunnel", source: .Path { path: "../tunnel" }, allow_ffi: true, caps: [.Net, .Clock] },
+        Dep { name: "quic", source: .Path { path: "../../../../_shared/quic" }, caps: [.Net, .Clock], allow_ffi: true },
+        Dep { name: "browser_wire", source: .Path { path: "../browser-wire" } },
+        Dep { name: "netd_wire", source: .Path { path: "../netd-wire" } },
+        Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" } },
+        Dep { name: "awslc", source: .Path { path: "../../../../_shared/awslc" }, allow_ffi: true },
+    ]
+    test_caps: [.Fs, .Clock, .Env, .Process, .Random]
+    ffi: Ffi {
+        symbols: ["itn_*"]
+        common: Link {
+            c_sources: ["shim/posix.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+    }
+}

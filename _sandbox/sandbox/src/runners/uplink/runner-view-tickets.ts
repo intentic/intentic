@@ -8,7 +8,7 @@ import { conversationReader, registryProvenance } from "../../auth/scope/convers
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 
 /* A PERSON'S VIEW OF A RUNNER, admitted on the parent (2026-11-23). A runner runs without auth, so the parent's netd is
-   its only gate: it carries a view down the runner's uplink (netd proxy.rs `runner_view`) only for a path on its allowlist
+   its only gate: it carries a view down the runner's uplink (netd proxy.blood `runner_view`) only for a path on its allowlist
    and, for a terminal, a browser view or a desktop view, only once this daemon redeemed a ticket it minted here. A ticket
    is one-shot, lives seconds, is bound to one runner, one kind of view and one session, and is minted only for a
    maintainer (a terminal is a shell over the whole runner, as a local one is over the sandbox, terminal-plan.ts) who may
@@ -28,7 +28,7 @@ const KINDS: readonly RunnerViewKind[] = ["terminal", "browser-view", "desktop-v
 // Long enough for a slow tunnel hop, short enough that a leaked ticket is already spent (ws-tickets.ts).
 const TICKET_TTL_MS = 30_000;
 
-// netd's name rule for a runner (uplinks.rs `is_name`), and a session as a query can carry it unescaped.
+// netd's name rule for a runner (uplinks.blood `is_name`), and a session as a query can carry it unescaped.
 const RUNNER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SESSION = /^[A-Za-z0-9_.:-]{1,128}$/;
 

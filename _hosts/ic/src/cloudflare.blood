@@ -1,0 +1,33 @@
+/// The connect preflight checks the owner's Cloudflare token (CF_TOKEN) here, directly against Cloudflare.
+namespace ic.cloudflare
+
+const VERIFY_URL: str = "https://api.cloudflare.com/client/v4/user/tokens/verify"
+
+@derive(jsonx.Json)
+struct VerifyEnvelope {
+    success: bool
+    result: Option<VerifyResult> = .None
+}
+
+@derive(jsonx.Json)
+struct VerifyResult { status: str = "" }
+
+/// Token verify, the same Bearer/api.cloudflare.com auth intentic itself uses. A network failure is reported as such,
+/// never conflated with a bad token; an auth status IS the bad-token answer.
+pub fn validate_token(token: str) needs { fetch.Http } fails { ic.Fail } {
+    let invalid = ic.Fail {
+        said: "the Cloudflare API token is invalid or inactive (token verify failed). Re-check the token and its scopes (Zone:Read, DNS:Edit, Cloudflare Tunnel:Edit) at https://dash.cloudflare.com/profile/api-tokens.",
+    }
+    let request = fetch.Request { url: VERIFY_URL, headers: [("Authorization", "Bearer $token")] }
+    let answer = try {
+        let answer = ic.web.ask(request, ic.web.LIMIT)?
+        if answer.head.status != 401 && answer.head.status != 403 { answer.head.checked()? }
+        answer
+    } catch {
+        e => fail ic.Fail { said: "could not reach the Cloudflare API to validate the token: ${e.message()}" },
+    }
+    if !answer.head.is_success() { fail invalid }
+    let .Ok(envelope) = try jsonx.decode<VerifyEnvelope>(answer.body) else { fail invalid }
+    if !envelope.success { fail invalid }
+    if !(envelope.result is .Some(VerifyResult { status: "active" })) { fail invalid }
+}

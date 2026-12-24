@@ -1,0 +1,134 @@
+/// The programs of a virtual desktop, as this computer's system runs them (shim/desk_linux.c): each ends with remoted, however
+/// remoted ends.
+namespace remoted.media.desk
+
+/// The shim. A program's `main` provides it.
+pub shareable extern service Native {
+    priv fn uid() -> u32 = "itr_desk_uid";
+    priv fn give_back() = "itr_desk_give_back";
+    priv fn owner(path: [u8]) -> i64 = "itr_desk_owner";
+    priv fn folder(path: [u8]) -> i32 = "itr_desk_folder";
+    priv fn start(args: [u8], env: [u8], folder: [u8], log: [u8], own_group: i32) -> i64 = "itr_desk_start";
+    priv fn wait(pid: i32, ms: u32) -> i64 = "itr_desk_wait";
+    priv fn forget(pid: i32) = "itr_desk_forget";
+    priv fn signal(pid: i32, signal: i32, group: i32) = "itr_desk_signal";
+}
+
+pub const TERM: i32 = 15
+pub const KILL: i32 = 9
+
+/// The user remoted runs as.
+pub fn own_uid() -> u32 needs { Native } { Native.uid() }
+
+/// Gives the system back the memory that malloc keeps of what was freed: after a screen, which had tens of megabytes of
+/// pictures, on a daemon that then does nothing for days.
+pub fn give_back() needs { Native } { Native.give_back() }
+
+/// Whose the file at `path` is.
+pub fn owner_of(path: str) -> Option<u32> needs { Native } {
+    let uid: i64 = Native.owner(path)
+    if uid < 0 { .None } else { .Some(uid.to_u32()) }
+}
+
+/// Makes `path` a folder of this user's alone. Why not, when it cannot be: anybody may have put something in its place in
+/// /tmp.
+pub fn make_own_folder(path: str) -> Option<str> needs { Native, terminals.Native } {
+    let done: i32 = Native.folder(path)
+    if done == 0 { return .None }
+    .Some(if done == 1 { "$path belongs to someone else" } else { "$path: ${terminals.system_text(0 - done)}" })
+}
+
+/// How to start a program.
+pub struct Launch {
+    /// The program's file first.
+    pub args: Vec<str>
+    /// `NAME=value` sets a variable, `NAME` alone takes it away. The others are remoted's own.
+    pub env: Vec<str> = []
+    /// Where it runs: here when empty.
+    pub folder: str = ""
+    /// A new file for its stderr.
+    pub log: str
+    /// It leads a process group of its own, which `Child.signal_all` reaches.
+    pub leads: bool = false
+}
+
+/// A program remoted started.
+pub linear struct Child { pub pid: i32 }
+
+priv fn listed(all: [str]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for one in all {
+        out.push_str(one)
+        out.push_byte(0)
+    }
+    out
+}
+
+/// Starts it. The system sends it SIGTERM when the thread that called this ends, so that has to be one that lasts.
+pub fn start(launch: Launch) -> std.Result<Child, str> needs { Native, terminals.Native } {
+    // A NUL would cut an argument in two.
+    for one in launch.args { if one.contains("\0") { return .Err(terminals.system_text(EINVAL)) } }
+    let pid: i64 = Native.start(listed(launch.args), listed(launch.env), launch.folder, launch.log, if launch.leads { 1 } else { 0 })
+    if pid < 0 { return .Err(terminals.system_text((0 - pid).to_i32())) }
+    .Ok(Child { pid: pid.to_i32() })
+}
+
+priv const EINVAL: i32 = 22
+
+/// Waits up to `ms` for it to end. How it ended is said again to every later question.
+pub fn Child.wait(c: Child, ms: u32) -> Option<Ended> needs { Native } {
+    let said: i64 = Native.wait(c.pid, ms)
+    if said < 0 { return .None }
+    .Some(ended(said))
+}
+
+pub fn Child.is_running(c: Child) -> bool needs { Native } { c.wait(0) is .None }
+
+pub fn Child.signal(c: Child, signal: i32) needs { Native } { Native.signal(c.pid, signal, 0) }
+
+/// Signals it and everything it started that did not leave its group.
+pub fn Child.signal_all(c: Child, signal: i32) needs { Native } { Native.signal(c.pid, signal, 1) }
+
+/// Kills it when it still runs.
+pub fn Child.free(move c: Child) needs { Native } {
+    let Child { pid } = move c
+    Native.signal(pid, KILL, 0)
+    Native.forget(pid)
+}
+
+/// Asks it to end, so that it cleans up after itself, and kills it when it does not within 2 s.
+pub fn Child.end(move c: Child) needs { Native } {
+    c.signal(TERM)
+    let _ = c.wait(2000)
+    c.free()
+}
+
+/// How a program ended.
+@derive(Copy, Eq, Show)
+pub enum Ended {
+    Exited { code: i32 }
+    Killed { signal: i32, core: bool }
+    Unknown
+}
+
+fn ended(said: i64) -> Ended {
+    if said < 256 { return .Exited { code: said.to_i32() } }
+    if said < 1024 { return .Killed { signal: (said & 0xff).to_i32(), core: said >= 512 } }
+    .Unknown
+}
+
+pub fn Ended.words(e: Ended) -> str {
+    match e {
+        .Exited { code } => "exit status: $code",
+        .Killed { signal, core } => {
+            let name: str = if signal >= 1 && signal <= 31 { " (SIG${SIGNALS[signal.to_u64() - 1]})" } else { "" }
+            "signal: $signal$name${if core { " (core dumped)" } else { "" }}"
+        },
+        .Unknown => "nobody knows how",
+    }
+}
+
+priv const SIGNALS: [str; 31] = [
+    "HUP", "INT", "QUIT", "ILL", "TRAP", "ABRT", "BUS", "FPE", "KILL", "USR1", "SEGV", "USR2", "PIPE", "ALRM", "TERM", "STKFLT",
+    "CHLD", "CONT", "STOP", "TSTP", "TTIN", "TTOU", "URG", "XCPU", "XFSZ", "VTALRM", "PROF", "WINCH", "IO", "PWR", "SYS",
+]

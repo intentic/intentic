@@ -307,15 +307,17 @@ const runSettings = {
 
 const TS_SOURCE = /\.(?:[cm]?[jt]sx?|vue)$/u;
 const RUST_SOURCE = /\.rs$/u;
+const BLOOD_SOURCE = /\.blood$/u;
 const KOTLIN_SOURCE = /\.kts?$/u;
-// The suites themselves (the wire contract's protocol/crypto, pq-suite, the phone's hkem/1 port), the writer of the
-// golden vectors that holds the three to one set of bytes, and this table, which spells the shapes.
+// The suites themselves (the wire contract's protocol/crypto, pq-suite, the phone's hkem/1 port), Blood's bindings to the
+// library they are made of (awslc), the writer of the golden vectors that holds the three to one set of bytes, and this
+// table, which spells the shapes.
 const CRYPTO_HOMES =
-    /^(?:_shared\/sandbox-contract\/src\/protocol\/crypto\/|_shared\/pq-suite\/|_devices\/android\/device\/src\/main\/kotlin\/dev\/intentic\/device\/passwords\/Hkem\.kt$|_shared\/sandbox-contract\/scripts\/write-crypto-golden\.mjs$|_tools\/checks\/doors\.rules\.mjs$)/u;
+    /^(?:_shared\/sandbox-contract\/src\/protocol\/crypto\/|_shared\/(?:pq-suite|awslc)\/|_devices\/android\/device\/src\/main\/kotlin\/dev\/intentic\/device\/passwords\/Hkem\.kt$|_shared\/sandbox-contract\/scripts\/write-crypto-golden\.mjs$|_tools\/checks\/doors\.rules\.mjs$)/u;
 // A suite and its fixtures stand a peer's classical key up on purpose: test files, testing modules, Rust's tests/ and
 // tests.rs, Gradle's test source sets. A declaration file holds no code.
 const CRYPTO_EXEMPT =
-    /(?:\.(?:test|spec|testing)\.[cm]?[jt]sx?$|(?:^|\/)testing\.[cm]?[jt]s$|\/(?:testing|fixtures?)\/|(?:^|\/)(?:tests?|androidTest)\/|(?:^|\/)tests?\.rs$|_tests?\.rs$|\.d\.[cm]?ts$)/u;
+    /(?:\.(?:test|spec|testing)\.[cm]?[jt]sx?$|(?:^|\/)testing\.[cm]?[jt]s$|\/(?:testing|fixtures?)\/|(?:^|\/)(?:tests?|androidTest)\/|(?:^|\/)tests?\.rs$|_tests?\.(?:rs|blood)$|\.d\.[cm]?ts$)/u;
 // A module whose whole job is public-key cryptography, named in a string after `from`, `import` or `require(`.
 const PK_MODULE = String.raw`["'\x60](@noble\/(?:curves|post-quantum|ed25519|ed448|secp256k1)|tweetnacl(?:-[\w-]+)?|libsodium(?:-[\w-]+)?|sodium-(?:native|plus)|elliptic|node-forge|web-push)(?:\/[^"'\x60]*)?["'\x60]`;
 const SUITES = `hkem/1 encrypts to a key and hsig/1 signs, each with a post-quantum half`;
@@ -351,13 +353,14 @@ const nodeCryptoSignatures = (code) => {
 //      public-key library (@noble/curves, @noble/post-quantum, tweetnacl, libsodium, elliptic, node-forge, web-push).
 //   2. Rust: ring's and aws-lc-rs's agreement, signature, kem and rsa modules, and the dalek, RustCrypto curve and
 //      post-quantum crates by path.
-//   3. Kotlin: BouncyCastle's agreements, signers and post-quantum classes, and JCA's KeyAgreement, KeyPairGenerator,
+//   3. Blood: awslc's Ed25519, X25519, ML-KEM and ML-DSA functions (`awslc.ed25519_verify(`).
+//   4. Kotlin: BouncyCastle's agreements, signers and post-quantum classes, and JCA's KeyAgreement, KeyPairGenerator,
 //      Signature and RSA Cipher.
 // What the world fixes (WebAuthn, ACME and WebPKI, Web Push, Google's and Apple's JWTs, SSH keys, Windows Hello,
 // minisign, a version-1 form still read or written for an older peer) says so at the site with
 // `// allow(crypto-primitives): <why>` (rule 7).
 const cryptoPrimitives = {
-    subjects: (path) => (TS_SOURCE.test(path) || RUST_SOURCE.test(path) || KOTLIN_SOURCE.test(path)) && !CRYPTO_HOMES.test(path) && !CRYPTO_EXEMPT.test(path),
+    subjects: (path) => (TS_SOURCE.test(path) || RUST_SOURCE.test(path) || BLOOD_SOURCE.test(path) || KOTLIN_SOURCE.test(path)) && !CRYPTO_HOMES.test(path) && !CRYPTO_EXEMPT.test(path),
     comments: `code`,
     find: (text, path, { code }) => (TS_SOURCE.test(path) ? nodeCryptoSignatures(code) : []),
     sort: true,
@@ -399,6 +402,11 @@ const cryptoPrimitives = {
             why: ([, crate]) => `the ${crate} crate is one half of a suite at most: pq-suite's hkem, hsig and hsig_root take both`,
         },
         {
+            reach: /\bawslc\.((?:ed25519|x25519|mlkem1024|mldsa87)_(?!\w*BYTES)[a-z]\w*)\s*\(/gu,
+            within: (path) => BLOOD_SOURCE.test(path),
+            why: ([, call]) => `awslc.${call} is one half of a suite at most: pq_suite's hkem, hsig and hsig_root take both`,
+        },
+        {
             // A class, not a constant: `MLKEMGenerator`, never `MLKEM_SEED_BYTES`.
             reach: /\b(X25519Agreement|X448Agreement|ECDHC?BasicAgreement|Ed25519(?:ctx|ph)?Signer|Ed448(?:ph)?Signer|ECDSASigner|RSAEngine|(?:Hash)?(?:MLKEM|MLDSA|SLHDSA)[A-Z][a-z]\w*)\b/gu,
             within: (path) => KOTLIN_SOURCE.test(path),
@@ -410,7 +418,7 @@ const cryptoPrimitives = {
             why: (match) => `JCA's ${match[1] ?? `RSA Cipher`} is a classical primitive alone: the phone's hkem/1 is passwords/Hkem.kt`,
         },
     ],
-    heading: `a public-key primitive outside the named suites: take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Rust or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
+    heading: `a public-key primitive outside the named suites: take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Blood and Rust or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
 };
 
 /** The door checks, by the manifest's ids (lib/file-rules.mjs). */

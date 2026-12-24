@@ -1,0 +1,183 @@
+/// A sandbox's `docker run` line, read as far as the host policy turns on it.
+namespace ic.os.policy.line
+
+/// One option of a run line: where it stands, its long name (a short one's too), and its value when it has one.
+@derive(Eq, Show)
+pub struct Given {
+    at: u64
+    name: str
+    value: Option<str>
+}
+
+pub fn Given.is(given: Given, name: str, value: str) -> bool { given.name == name && (given.value ?? "") == value }
+
+/// `docker run`'s options that take a value as the next word. Everything up to the image is an option, and a word that
+/// follows one of these is its value, not the image: without the list a `--name x` would end the options at `x`. A long
+/// option missing here is read as a switch, which is what every unknown one in the run contract's lines is.
+const VALUE_OPTIONS: str = "
+    add-host annotation attach blkio-weight blkio-weight-device cap-add cap-drop cgroup-parent cgroupns cidfile
+    cpu-count cpu-percent cpu-period cpu-quota cpu-rt-period cpu-rt-runtime cpu-shares cpus cpuset-cpus cpuset-mems
+    detach-keys device device-cgroup-rule device-read-bps device-read-iops device-write-bps device-write-iops dns
+    dns-option dns-opt dns-search domainname entrypoint env env-file expose gpus group-add health-cmd health-interval
+    health-retries health-start-interval health-start-period health-timeout hostname io-maxbandwidth io-maxiops ip ip6
+    ipc isolation kernel-memory label label-file link link-local-ip log-driver log-opt mac-address memory
+    memory-reservation memory-swap memory-swappiness mount name net net-alias network network-alias oom-score-adj pid
+    pids-limit platform publish pull restart runtime security-opt shm-size stop-signal stop-timeout storage-opt sysctl
+    tmpfs ulimit user userns uts volume volume-driver volumes-from workdir "
+
+fn takes_a_value(name: str) -> bool { VALUE_OPTIONS.split_whitespace().any({ one => one == name }) }
+
+/// The long name of a one-letter option that takes a value (`-e`, `-v`, `-p`, …). `.None` for a switch (`-d`, `-i`).
+fn long_of(letter: u8) -> Option<str> {
+    match letter {
+        'a' => .Some("attach"),
+        'c' => .Some("cpu-shares"),
+        'e' => .Some("env"),
+        'h' => .Some("hostname"),
+        'l' => .Some("label"),
+        'm' => .Some("memory"),
+        'p' => .Some("publish"),
+        'u' => .Some("user"),
+        'v' => .Some("volume"),
+        'w' => .Some("workdir"),
+        _ => .None,
+    }
+}
+
+/// Each option of a run line, up to the image.
+pub fn options(argv: [str]) -> Vec<Given> {
+    let found: Vec<Given> = []
+    let at = if argv.len() > 0 && argv[0] == "run" { 1 } else { 0 }
+    while at < argv.len() {
+        let word = argv[at].clone()
+        if word == "--" || !word.starts_with("-") || word == "-" { break }
+        let next: Option<str> = if at + 1 < argv.len() { .Some(argv[at + 1].clone()) } else { .None }
+        let given = if word.starts_with("--") { long(at, "${word[2..]}", next) } else { short(at, word, next) }
+        at += 1
+        if given is .Some((one, took_next)) {
+            found.push(one.clone())
+            if took_next { at += 1 }
+        }
+    }
+    found
+}
+
+/// One long option, and whether its value was the next word.
+fn long(at: u64, word: str, next: Option<str>) -> Option<(Given, bool)> {
+    if (try word.split_once("=")) is .Ok(parts) {
+        return .Some((Given { at, name: parts.before.clone(), value: .Some(parts.after.clone()) }, false))
+    }
+    let takes = takes_a_value(word)
+    .Some((Given { at, name: word.clone(), value: if takes { next.clone() } else { .None } }, takes))
+}
+
+/// `-v x`, `-vx`, `-v=x`, and the same behind a run of switches: `-itv x` is `-i -t -v x`. `.None` for switches alone.
+fn short(at: u64, word: str, next: Option<str>) -> Option<(Given, bool)> {
+    let i = 1
+    while i < word.len() {
+        if word.byte(i) == '=' { return .None }
+        if long_of(word.byte(i)) is .Some(name) {
+            let rest = word[i + 1..]
+            let bare = rest.len() == 0
+            let from = 0
+            while from < rest.len() && rest.byte(from) == '=' { from += 1 }
+            let value: Option<str> = if bare { next.clone() } else { .Some(rest[from..].clone()) }
+            return .Some((Given { at, name, value }, bare))
+        }
+        i += 1
+    }
+    .None
+}
+
+/// The first value given for `name`.
+pub fn value_of(given: [Given], name: str) -> Option<str> {
+    for one in given { if one.name == name { return one.value.clone() } }
+    .None
+}
+
+/// What a run line asks for that the choice of a runtime turns on.
+@derive(Eq, Show)
+pub struct Asks {
+    privileged: bool = false
+    requires_vm: bool = false
+    /// Why a microVM cannot honour this line, one sentence per flag, in the order they appear.
+    blockers: Vec<str> = []
+}
+
+pub fn read(argv: [str]) -> Asks {
+    let asks = Asks {}
+    for one in options(argv) {
+        let value = one.value ?? ""
+        match one.name {
+            "privileged" => if !says_no(value) { asks.privileged = true },
+            "cap-add" => if value.eq_ignore_ascii_case("ALL") { asks.requires_vm = true },
+            "network" | "net" | "pid" | "ipc" | "uts" => if value == "host" || value.starts_with("container:") {
+                asks.requires_vm = true
+                asks.blockers.push("it shares a namespace a microVM cannot (--${one.name} $value)")
+            },
+            "volume" | "mount" => {
+                let source = if one.name == "volume" { bind_source(value) } else { mount_source(value) }
+                if source.ends_with("docker.sock") {
+                    asks.requires_vm = true
+                    asks.blockers.push("it binds the Docker socket ($source)")
+                }
+            },
+            "use-api-socket" => {
+                asks.requires_vm = true
+                asks.blockers.push("it is given the Docker API socket (--use-api-socket)")
+            },
+            "gpus" => asks.blockers.push("it passes a GPU through (--gpus=$value)"),
+            "runtime" => asks.blockers.push("its run line already names the $value runtime"),
+            _ => (),
+        }
+    }
+    asks
+}
+
+/// Whether docker reads a switch's value as off.
+fn says_no(value: str) -> bool {
+    match value {
+        "0" | "f" | "F" | "false" | "False" | "FALSE" => true,
+        _ => false,
+    }
+}
+
+/// The host side of a `-v` spec.
+fn bind_source(spec: str) -> str { spec[..spec.find(":") ?? spec.len()].clone() }
+
+/// The source of a `--mount` spec (`type=bind,source=/x,target=/y`); empty when it names none.
+fn mount_source(spec: str) -> str {
+    for pair in spec.split(",") {
+        if (try pair.split_once("=")) is .Ok(parts) {
+            if parts.before == "source" || parts.before == "src" { return parts.after.clone() }
+        }
+    }
+    ""
+}
+
+/// The line without the capability to trace other processes. Only the option itself goes: option values and the image's
+/// own command keep every word.
+pub fn without_ptrace(argv: [str]) -> Vec<str> {
+    let dropped: Vec<u64> = []
+    for one in options(argv) {
+        let capability = one.value ?? ""
+        let traces = capability.eq_ignore_ascii_case("SYS_PTRACE") || capability.eq_ignore_ascii_case("CAP_SYS_PTRACE")
+        if one.name != "cap-add" || !traces { continue }
+        dropped.push(one.at)
+        if argv[one.at] == "--cap-add" { dropped.push(one.at + 1) }
+    }
+    [argv[i].clone() for i in 0..argv.len() if !dropped.contains(i)]
+}
+
+/// The sandbox a line is for: its host-stamped label, runners' too. Values inside environment flags and the image's own
+/// arguments are not options.
+pub fn slug(argv: [str]) -> Option<str> {
+    if argv.len() == 0 || argv[0] != "run" { return .None }
+    for one in options(argv) {
+        if one.name != "label" { continue }
+        if (try (one.value ?? "").strip_prefix("dev.intentic.sandbox=")) is .Ok(named) {
+            if ic.sandbox.is_slug(named) { return .Some(named.clone()) }
+        }
+    }
+    .None
+}

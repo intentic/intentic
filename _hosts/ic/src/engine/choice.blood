@@ -1,0 +1,114 @@
+/// WHICH ENGINE A PC'S SANDBOXES GO ON: the rules.
+///
+/// On a Windows PC it is the intentic engine, always: Docker Desktop installed or not, sandboxes already on it or not,
+/// the person's "Not now" on the move or not. Sandboxes still on Docker Desktop are not a reason to stay there: the
+/// setup carries them across itself (`ic engine move --to intentic`) before the PC switches, so none is left where no
+/// `docker` looks.
+///
+/// `IC_ENGINE=docker-desktop` is the one way onto Docker Desktop, for a test or CI run that must exercise it.
+///
+/// Until a PC's sandboxes are moved, the Docker Desktop they run on is the person's own engine (bring your own Docker):
+/// Intentic checks that it answers and runs Linux containers, says so when it does not, and leaves installing, starting
+/// and repairing it to its owner. The same holds for Rancher Desktop.
+namespace ic.engine.choice
+
+/// What the choice is made from.
+@derive(Eq, Show)
+pub struct Facts {
+    /// `IC_ENGINE`, read: `docker-desktop` or `intentic`.
+    forced: Option<ic.engine.Kind> = .None
+    /// What the person said in the app (`ic engine prefer`). It only decides whether the move is put in front of them
+    /// ([[offer_move]]); it never keeps a setup on Docker Desktop.
+    preferred: Option<ic.engine.Kind> = .None
+    docker_desktop: bool = false
+    /// Another engine of the person's own on Windows (Rancher Desktop).
+    own_engine: bool = false
+    /// This side of the PC already has sandboxes (its ic keeps records of them), on whatever engine is in use.
+    sandboxes_here: bool = false
+    /// One of them was handed the PC's GPU.
+    gpu: bool = false
+}
+
+/// The engine a setup on this device puts its sandboxes on: ours, unless `IC_ENGINE` says otherwise.
+pub fn for_new_setup(facts: Facts) -> ic.engine.Kind { facts.forced ?? .Intentic }
+
+/// Whether a setup that chose `chosen` has sandboxes to carry across first: this side keeps sandboxes, and they run on
+/// another engine (Docker Desktop, or the person's own). Installing our engine and switching alone would leave them
+/// where no `docker` looks, so the switch is the move's, at its end.
+pub fn move_first(facts: Facts, chosen: ic.engine.Kind, in_use: ic.engine.Kind) -> bool {
+    chosen is .Intentic && in_use is .DockerDesktop && facts.sandboxes_here
+}
+
+/// Whether the Docker this device's sandboxes run on is the person's own to keep running: Docker Desktop (or another
+/// engine of theirs) for as long as they are still on it. Intentic installs, starts and repairs only its own engine.
+pub fn bring_your_own(in_use: ic.engine.Kind) -> bool { in_use is .DockerDesktop }
+
+/// Whether the desktop app should put the move in front of the person rather than only keep it in reach: the sandboxes
+/// are still on Docker Desktop, and nothing says they should stay there for now.
+pub fn offer_move(facts: Facts, in_use: ic.engine.Kind) -> bool {
+    can_move(facts, in_use) && in_use is .DockerDesktop && facts.preferred != .Some(.DockerDesktop)
+}
+
+/// Whether a move is possible at all from where this device is: onto our engine from Docker Desktop (not with a GPU
+/// sandbox), or back onto Docker Desktop while it is installed.
+pub fn can_move(facts: Facts, in_use: ic.engine.Kind) -> bool {
+    match in_use {
+        .DockerDesktop => facts.docker_desktop && !facts.gpu,
+        .Intentic => facts.docker_desktop,
+        .Native => false,
+    }
+}
+
+/// What the choice is made from, read off this device: `IC_ENGINE`, the saved preference, the engines installed, and
+/// whether this side of it already keeps sandboxes. Whether one of them has the GPU is not looked at.
+pub fn facts(docker_desktop: bool) -> Facts needs { std.sys.Env, std.sys.Fs } {
+    Facts {
+        forced: match std.sys.Env.var("IC_ENGINE") ?? "" {
+            "docker-desktop" => .Some(.DockerDesktop),
+            "intentic" => .Some(.Intentic),
+            _ => .None,
+        },
+        preferred: preferred(),
+        docker_desktop,
+        own_engine: ic.engine.own_engine_installed(),
+        sandboxes_here: sandboxes_recorded(),
+    }
+}
+
+/// The preference the desktop app saved (`ic engine prefer`): `~/.intentic/engine/preference.json`.
+pub fn preferred() -> Option<ic.engine.Kind> needs { std.sys.Env, std.sys.Fs } {
+    let saved = ic.json.parse(ic.files.text(ic.engine.paths.preference_path()?)?)?
+    ic.engine.Kind.parse(ic.json.text(saved, "/engine")?)
+}
+
+pub fn set_preferred(kind: ic.engine.Kind) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let path = ic.engine.paths.preference_path() ?? fail ic.Fail { said: "could not find this account's home folder." }
+    if ic.files.parent(path) is .Some(folder) { ic.engine.fetch.ensure_dir(folder)? }
+    let text = jsonx.encode(ic.json.object([
+        ("engine", ic.json.str(kind.id())),
+        ("at", ic.json.num(ic.util.now_ms())),
+    ]))
+    try { ic.files.write(path, text)? } catch { e => fail ic.Fail { said: "$path: ${bounded.words(e.kind)}" } }
+}
+
+/// Whether this side of the PC keeps sandboxes: ic's record of one is there, `~/.intentic/sandbox-<slug>.channel`.
+priv fn sandboxes_recorded() -> bool needs { std.sys.Env, std.sys.Fs } {
+    ic.files.list(ic.logfile.intentic_home())
+        .any({ entry => entry.name.starts_with("sandbox-") && entry.name.ends_with(".channel") })
+}
+
+/// One of the sandboxes on the engine in use was handed this device's GPU, which keeps the PC on Docker Desktop.
+pub fn gpu_in_use() -> bool needs { ic.docker.Cli } {
+    let ask = ["ps", "-a", "--format", "{{.Names}}", "--filter", "name=^${ic.sandbox.CONTAINER_PREFIX}"]
+    let .Ok(listed) = try ic.docker.capture_bounded(ask, ic.docker.READ_LIMIT) else { return false }
+    for line in listed.stdout.lines() {
+        let name = line.trim()
+        if name.len() == 0 || name.ends_with(ic.sandbox.MOVED_SUFFIX) { continue }
+        let said = ic.docker.inspect(
+            name,
+            "{{json .HostConfig.DeviceRequests}} {{range .Config.Env}}{{.}} {{end}}",
+        ) ?? ""
+        if said.contains("\"gpu\"") || said.contains("--gpus") { return true }
+    }
+    false
+}

@@ -1,0 +1,82 @@
+namespace cast.audio
+
+/// How often the fake source was opened and closed.
+priv shareable service Seen {
+    fn opened() -> u32;
+    fn closed() -> u32;
+}
+
+/// A source whose first open fails, and which plays silence, then a tone, one packet a millisecond.
+priv layer Played: Sound, Seen {
+    let opens: std.sync.Atomic<u32> = std.sync.Atomic.new(0u32)
+    let closes: std.sync.Atomic<u32> = std.sync.Atomic.new(0u32)
+    let reads: std.sync.Atomic<u32> = std.sync.Atomic.new(0u32)
+    fn open() fails { SoundError } {
+        if opens.fetch_add(1, .AcqRel) == 0 { fail .Sound { why: "no sound yet" } }
+    }
+    fn read(mut pcm: [i16]) fails { SoundError } {
+        let _ = std.sync.WaitFlag.new().wait_timeout(1_000_000)
+        let n: u32 = reads.fetch_add(1, .AcqRel)
+        for i in 0..pcm.len() { pcm[i] = if n < 5 { 0 } else { 7 } }
+    }
+    fn close() { let _ = closes.fetch_add(1, .AcqRel) }
+    fn opened() -> u32 { opens.load(.Acquire) }
+    fn closed() -> u32 { closes.load(.Acquire) }
+}
+
+/// An encoder whose packet is the first sample it was given.
+priv layer First: Opus {
+    fn open(_channels: u8, _application: Application, _bitrate: i32) -> u64 fails { SoundError } { 1 }
+    fn encode(_coder: u64, pcm: [i16], _frame: u64, mut out: [u8]) -> Option<u64> {
+        out[0] = pcm[0].to_u8()
+        .Some(1)
+    }
+    fn close(_coder: u64) {}
+}
+
+/// Waits up to 5 s for `ready`.
+priv fn until(ready: || -> bool) -> bool needs { std.sys.Clock } {
+    let bell: cast.wake.Bell = cast.wake.Bell.new()
+    let from: u64 = std.sys.Clock.now()
+    let met: bool = false
+    while !met && std.sys.Clock.now() - from < 5_000_000_000 {
+        met = ready()
+        if !met { let _ = bell.wait_until(.Some(2_000_000), { => false }) }
+    }
+    bell.release()
+    met
+}
+
+test "sound is captured while somebody listens, and silence is not sent" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, std.Log.Null, Played, First } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let h: cast.hub.Hub = cast.hub.Hub.new(mut p, Vec.new_linear<std.sys.Waker>(), cast.hub.Setup { scale: 1.0, audio: .Some(format()), rtc: false })?
+        defer h.release()
+        let q: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+        defer q.close_drain({ move m => m.drop() })
+        let id: u64 = h.join(.plain(), q)
+        h.watch(id, 0)
+        scope {
+            let task = fork { run(h, 64_000) }
+            h.listen(id, true)
+            // The first open fails and is tried again in 2 s.
+            assert until({ => Seen.opened() == 2 })
+            let hello: Option<cast.message.Out> = q.try_recv().ok()
+            if move hello is .Some(m) { m.drop() }
+            let first: std.Result<cast.message.Out, std.sync.RecvTimeoutError> = q.recv_timeout(5_000_000_000)
+            if move first is .Ok(m) {
+                let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+                assert m.push(0, mut bytes) && bytes.view_of()[0] == browser_wire.MEDIA_AUDIO
+                assert bytes.len() == 17 && bytes.view_of()[16] == 7
+                m.drop()
+            }
+            h.listen(id, false)
+            assert until({ => Seen.closed() == 1 })
+            h.listen(id, true)
+            assert until({ => Seen.opened() == 3 })
+            h.stop()
+            task.join_ok()
+        }
+        assert Seen.closed() == 2
+    }
+}

@@ -1,0 +1,214 @@
+/// The fields of a message, and what makes a request of them.
+namespace quic.h3
+
+/// A name or a value no message may carry.
+@derive(Copy, Eq, Show)
+pub struct BadField {}
+
+@derive(Copy)
+priv struct Mark { name: u32, value: u32, end: u32 }
+
+/// Fields in the order they came. All their text is in one piece, so a head costs two allocations however many it has.
+pub struct Fields { priv text: Vec<u8>, priv marks: Vec<Mark> }
+
+pub fn Fields.new() -> Fields { Fields { text: [], marks: [] } }
+
+pub fn Fields.len(f: Fields) -> u64 { f.marks.len() }
+
+/// The name of the field at `i`, in lower case.
+pub fn Fields.name_at(f: Fields, i: u64) -> [u8] from { f } { f.text[f.marks[i].name.to_u64()..f.marks[i].value.to_u64()] }
+
+pub fn Fields.value_at(f: Fields, i: u64) -> [u8] from { f } { f.text[f.marks[i].value.to_u64()..f.marks[i].end.to_u64()] }
+
+/// The first value of `name`, which is given in lower case.
+pub fn Fields.get(f: Fields, name: str) -> Option<[u8]> from { f } {
+    for i in 0..f.len() { if std.bytes.eq(f.name_at(i), name) { return .Some(f.value_at(i)) } }
+    .None
+}
+
+/// Adds a field, its name in lower case whatever it was given in.
+pub fn Fields.add(mut f: Fields, name: str, value: [u8]) fails { BadField } {
+    let small = std.bytes.of_str(name)
+    for i in 0..small.len() { if small[i] >= 'A' && small[i] <= 'Z' { small[i] += 32 } }
+    if !is_name(small) || !is_value(value) || f.text.len() + small.len() + value.len() > 16_777_216 { fail BadField {} }
+    push_field(mut f, small, value)
+}
+
+/// Adds a field as it is.
+priv fn push_field(mut f: Fields, name: [u8], value: [u8]) {
+    let start = f.text.len()
+    f.text.append_copy(name.to_vec())
+    f.text.append_copy(value.to_vec())
+    f.marks.push(Mark { name: start.to_u32(), value: (start + name.len()).to_u32(), end: f.text.len().to_u32() })
+}
+
+/// A token of RFC 9110 without capitals.
+priv fn is_name(name: [u8]) -> bool {
+    for byte in name {
+        let fine = byte >= 'a' && byte <= 'z' || byte >= '0' && byte <= '9' || byte == '-' || byte == '_' || is_mark(byte)
+        if !fine { return false }
+    }
+    name.len() > 0
+}
+
+priv fn is_mark(byte: u8) -> bool {
+    match byte {
+        '!' | '#' | '$' | '%' | '&' | '\'' | '*' | '+' | '.' | '^' | '`' | '|' | '~' => true
+        _ => false
+    }
+}
+
+/// No line break and no other control byte, so that nothing a peer sent becomes a line of its own in HTTP/1.1.
+priv fn is_value(value: [u8]) -> bool {
+    for byte in value { if byte < 32 && byte != 9 || byte == 127 { return false } }
+    true
+}
+
+/// Fields that mean something to one connection of HTTP/1.1 and nothing here (RFC 9114, 4.2).
+priv fn is_of_connection(name: [u8]) -> bool {
+    for one in ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"] {
+        if std.bytes.eq(name, one) { return true }
+    }
+    false
+}
+
+/// A request's head. What it came without is empty.
+pub struct Request {
+    pub method: str
+    pub scheme: str
+    /// The host it is for, `host` or `:authority`, which are the same when there are both.
+    pub authority: str
+    /// The path with its query.
+    pub path: str
+    /// What an extended CONNECT asks to speak.
+    pub protocol: str
+    /// Without `host`. Cookies are in one field, as HTTP/1.1 wants them.
+    pub fields: Fields
+    /// `content-length`, when it was given.
+    pub length: Option<u64>
+    /// Nothing follows the head.
+    pub ended: bool
+}
+
+/// Whether it asks for a WebTransport session.
+pub fn Request.asks_for_session(r: Request) -> bool { r.method == "CONNECT" && r.protocol == "webtransport" }
+
+/// Makes a request of decoded fields, or none of ones that are no request.
+priv fn request_of(all: Fields) -> Option<Request> {
+    let r = Request { method: "", scheme: "", authority: "", path: "", protocol: "", fields: Fields.new(), length: .None, ended: false }
+    let seen: u64 = 0
+    let host: Option<str> = .None
+    let cookies: Vec<u8> = []
+    for i in 0..all.len() {
+        let name = all.name_at(i)
+        let value = all.value_at(i)
+        if name.len() > 0 && name[0] == ':' {
+            // Before every other field, once each, and only text.
+            let kind = pseudo_of(name)
+            if kind == 0 || seen & kind != 0 || r.fields.len() > 0 || host is .Some(_) || cookies.len() > 0 { return .None }
+            seen = seen | kind
+            if value.len() == 0 || !is_visible(value) { return .None }
+            let text = std.text.from_utf8_lossy(value)
+            if kind == METHOD { r.method = move text }
+            else if kind == SCHEME { r.scheme = move text }
+            else if kind == AUTHORITY { r.authority = move text }
+            else if kind == PATH { r.path = move text }
+            else { r.protocol = move text }
+            continue
+        }
+        if !is_name(name) || !is_value(value) || is_of_connection(name) { return .None }
+        if std.bytes.eq(name, "te") && !std.bytes.eq(value, "trailers") { return .None }
+        if std.bytes.eq(name, "host") {
+            if host is .Some(_) || !is_visible(value) { return .None }
+            host = .Some(std.text.from_utf8_lossy(value))
+            continue
+        }
+        if std.bytes.eq(name, "cookie") {
+            if cookies.len() > 0 { cookies.append_copy([';', ' ']) }
+            cookies.append_copy(value.to_vec())
+            continue
+        }
+        if std.bytes.eq(name, "content-length") {
+            let .Some(length) = number_of(value) else { return .None }
+            if r.length is .Some(before) { if before != length { return .None } else { continue } }
+            r.length = .Some(length)
+        }
+        push_field(mut r.fields, name, value)
+    }
+    if cookies.len() > 0 { push_field(mut r.fields, b"cookie", cookies) }
+    if host is .Some(named) {
+        if seen & AUTHORITY != 0 && named != r.authority { return .None }
+        r.authority = named
+    }
+    if is_whole(r, seen) { .Some(move r) } else { .None }
+}
+
+priv const METHOD: u64 = 1
+priv const SCHEME: u64 = 2
+priv const AUTHORITY: u64 = 4
+priv const PATH: u64 = 8
+priv const PROTOCOL: u64 = 16
+
+priv fn pseudo_of(name: [u8]) -> u64 {
+    if std.bytes.eq(name, ":method") { return METHOD }
+    if std.bytes.eq(name, ":scheme") { return SCHEME }
+    if std.bytes.eq(name, ":authority") { return AUTHORITY }
+    if std.bytes.eq(name, ":path") { return PATH }
+    if std.bytes.eq(name, ":protocol") { return PROTOCOL }
+    0
+}
+
+/// Whether the parts are the ones this method needs (RFC 9114, 4.3.1 and 4.4; RFC 9220).
+priv fn is_whole(r: Request, seen: u64) -> bool {
+    if !is_token(r.method) || r.authority.len() == 0 || !is_authority(r.authority) { return false }
+    if r.method == "CONNECT" && seen & PROTOCOL == 0 { return seen & (SCHEME | PATH) == 0 }
+    if seen & PROTOCOL != 0 && r.method != "CONNECT" { return false }
+    if seen & SCHEME == 0 || seen & PATH == 0 || !is_token(r.scheme) { return false }
+    let path: [u8] = r.path
+    path[0] == '/' && !r.path.contains("#") || r.path == "*" && r.method == "OPTIONS"
+}
+
+priv fn is_token(text: str) -> bool {
+    let bytes: [u8] = text
+    for byte in bytes {
+        let letter = byte | 32
+        if !(letter >= 'a' && letter <= 'z' || byte >= '0' && byte <= '9' || byte == '-' || byte == '_' || is_mark(byte)) { return false }
+    }
+    text.len() > 0
+}
+
+/// A host and a port, without a user before them or a path behind.
+priv fn is_authority(text: str) -> bool {
+    let bytes: [u8] = text
+    for byte in bytes {
+        match byte {
+            '/' | '?' | '#' | '@' | '\\' | '"' | '<' | '>' | '{' | '}' | '|' | '^' | '`' | ',' => return false
+            _ => {}
+        }
+    }
+    true
+}
+
+priv fn is_visible(value: [u8]) -> bool {
+    for byte in value { if byte <= 32 || byte >= 127 { return false } }
+    true
+}
+
+priv fn number_of(digits: [u8]) -> Option<u64> {
+    if digits.len() == 0 || digits.len() > 18 { return .None }
+    let number: u64 = 0
+    for byte in digits {
+        if byte < '0' || byte > '9' { return .None }
+        number = number * 10 + (byte - '0').to_u64()
+    }
+    .Some(number)
+}
+
+/// Whether fields may stand after a body: none that says what the message is.
+priv fn are_trailers(all: Fields) -> bool {
+    for i in 0..all.len() {
+        let name = all.name_at(i)
+        if !is_name(name) || !is_value(all.value_at(i)) || is_of_connection(name) { return false }
+    }
+    true
+}

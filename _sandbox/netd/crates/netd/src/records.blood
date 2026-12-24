@@ -1,0 +1,173 @@
+/// What netd leaves on the record about memory, as JSON lines in the history volume's `logs/`: each process its memory guard
+/// killed (`memory-kills.jsonl`), what it did to the daemon (`netd-kills.jsonl`), and its samples while memory is short
+/// (`pressure.jsonl`). netd writes them because netd stays responsive when the daemon does not: on 2026-11-05 a runaway froze
+/// the daemon's event loop for 1 h 48 m, the daemon's own sampler went silent with it, and every kill netd made went to stderr
+/// alone, so the boot after could only say "killed without warning". The daemon reads them back (its post-mortem, and the notice
+/// a hurt conversation gets), and the shapes are its own, in `_sandbox/sandbox/src/system/resources/memory-records.ts`: mirrored
+/// here by hand, so a field renamed there is renamed here. Every line is written whole, in one write to a file opened for
+/// appending, and flushed to the disk at once: the moment worth recording is the one most likely to end in a kill or a power cut.
+///
+/// A flush to a volume a thrash is paging through can take seconds, so nothing here is called on the event loop.
+namespace netd.records
+
+pub const MEMORY_KILLS_FILE: str = "memory-kills.jsonl"
+pub const NETD_KILLS_FILE: str = "netd-kills.jsonl"
+pub const PRESSURE_FILE: str = "pressure.jsonl"
+
+/// The history volume. Its root and its default are the daemon's own (`historyRoot` in its env.config.ts, `HISTORY_ROOT` in the
+/// container's environment, which `docker-entrypoint.sh` defaults the same way).
+pub fn history_root() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("HISTORY_ROOT") is .Some(root) && !root.is_empty() { return root.clone() }
+    "/history"
+}
+
+/// Its `logs/`, where the daemon writes its own logs and reads these records back.
+pub fn history_logs() -> str needs { std.sys.Env } { netd.files.join(history_root(), "logs") }
+
+/// Now, as the records' `at`: epoch milliseconds.
+pub fn now_ms() -> u64 needs { std.sys.Clock } {
+    let now: i64 = std.sys.Clock.wall().ns
+    if now < 0 { 0 } else { now.to_u64() / netd.span.MILLISECOND }
+}
+
+/// The memory pressure over the whole sandbox: the share of the last ten seconds in which some task, or every task, stalled
+/// waiting for memory, in percent (`PsiSchema`).
+@derive(jsonx.Json, Eq, Show, Copy)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Psi {
+    pub some_avg10: f64
+    pub full_avg10: f64
+}
+
+/// One process killed for memory (`MemoryKillSchema`). netd only ever writes its own guard's kills. The kernel's are the
+/// daemon's to find.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct MemoryKill {
+    pub at: u64
+    pub killer: Killer
+    pub pid: u32
+    pub comm: str
+    @jsonx.Json(omit: true) pub argv: Option<str>
+    @jsonx.Json(omit: true) pub rss_bytes: Option<u64>
+    @jsonx.Json(omit: true) pub swap_bytes: Option<u64>
+    @jsonx.Json(omit: true) pub oom_score: Option<u32>
+    @jsonx.Json(omit: true) pub pgid: Option<u32>
+    @jsonx.Json(omit: true) pub owner: Option<str>
+    @jsonx.Json(omit: true) pub cgroup: Option<str>
+    @jsonx.Json(omit: true) pub psi: Option<Psi>
+    @jsonx.Json(omit: true) pub reason: Option<str>
+}
+
+/// Who killed it, as the schema names the killers. netd is only ever its own guard.
+@derive(jsonx.Json, Eq, Show, Copy)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum Killer { NetdGuard }
+
+/// What netd did to the daemon (`NetdKillSchema`'s `kind`).
+@derive(jsonx.Json, Eq, Show, Copy)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum NetdKillKind {
+    /// A ping unanswered for vitals' `STUCK_AFTER`: the event loop was not turning.
+    Stuck
+    /// No hello within vitals' `HELLO_DEADLINE` of its start: hung before it served.
+    NoHello
+    /// A restart held back while the sandbox was short of memory (`netd.supervise`).
+    RestartHeld
+}
+
+/// One thing netd did to the daemon (`NetdKillSchema`).
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct NetdKill {
+    pub at: u64
+    pub kind: NetdKillKind
+    @jsonx.Json(omit: true) pub pid: Option<u32>
+    @jsonx.Json(omit: true) pub silent_ms: Option<u64>
+    @jsonx.Json(omit: true) pub held_ms: Option<u64>
+    @jsonx.Json(omit: true) pub psi: Option<Psi>
+    /// `stuck` / `no-hello`: what netd kept of the daemon before the kill (`netd.evidence`).
+    @jsonx.Json(omit: true) pub evidence: Option<netd.evidence.Evidence>
+}
+
+/// One of the processes a pressure sample names (`PressureTopSchema`).
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PressureTop {
+    pub pid: u32
+    pub comm: str
+    pub rss_bytes: u64
+    pub swap_bytes: u64
+    @jsonx.Json(omit: true) pub oom_score: Option<u32>
+    @jsonx.Json(omit: true) pub owner: Option<str>
+}
+
+/// netd's sample while memory is short (`PressureSampleSchema`): the workload leaf's use and bounds, the pressure, and the
+/// processes the guard would reach for first.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PressureSample {
+    pub at: u64
+    @jsonx.Json(omit: true) pub memory_current: Option<u64>
+    @jsonx.Json(omit: true) pub memory_max: Option<u64>
+    @jsonx.Json(omit: true) pub swap_current: Option<u64>
+    @jsonx.Json(omit: true) pub swap_max: Option<u64>
+    pub psi: Psi
+    pub top: Vec<PressureTop>
+}
+
+/// Where records go, and which failures to write them have been said already. A record that cannot be written is lost, and
+/// nothing else: a full or read-only volume never stops the guard or the supervisor that asked, and is said once per file and
+/// step rather than once a second. Each thread that writes has its own.
+pub struct Records {
+    priv dir: Option<str>
+    priv warned: Vec<str> = []
+}
+
+pub fn Records.in_dir(dir: str) -> Records { Records { dir: .Some(dir.clone()) } }
+
+/// Records that go nowhere: a test's supervisor has no history volume to write to.
+pub fn Records.nowhere() -> Records { Records { dir: .None } }
+
+/// The directory the records go to. None for records that go nowhere.
+pub fn Records.dir(r: Records) -> Option<str> { r.dir.clone() }
+
+/// Appends `line` to `file` and flushes it to the disk. With a `limit`, a file already past that many bytes is first moved to
+/// `<file>.1`, over the one before.
+pub fn Records.append<T: jsonx.Json>(mut r: Records, file: str, line: T, limit: Option<u64>) needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let dir: str = r.dir.clone() ?? return
+    try {
+        append_line(dir, file, "${jsonx.encode<T>(line)}\n", limit)?
+    } catch {
+        Refused { step, why } => {
+            let first: str = "$file $step"
+            if r.warned.contains(first) { return }
+            r.warned.push(first)
+            std.Log.warn("could not write a memory record; said once", [.Str("error", why), .Str("file", file), .Str("step", step), .Str("dir", dir)])
+        },
+    }
+}
+
+priv struct Refused { step: str, why: str }
+
+priv fn append_line(dir: str, file: str, line: str, limit: Option<u64>) needs { std.sys.Fs, netd.native.Native } fails { Refused } {
+    let path: str = netd.files.join(dir, file)
+    let step: str = "create the directory"
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        let held: u64 = if (try std.sys.Fs.stat(path)).ok() is .Some(found) { found.len } else { 0 }
+        if held > (limit ?? held) {
+            step = "rotate"
+            std.sys.Fs.rename(path, "$path.1")?
+        }
+        step = "open"
+        let out: std.os.Fd = std.sys.Fs.open(path, .Append)?
+        defer { let _ = try std.sys.Fs.close(move out) }
+        step = "write"
+        std.sys.Fs.write_all(out, line)?
+        step = "flush"
+        std.sys.Fs.sync(out, .Ordered)?
+    } catch {
+        std.sys.IoError { kind, path: at } => fail Refused { step: step.clone(), why: netd.native.worded_io(std.sys.io(kind, at)) },
+    }
+}

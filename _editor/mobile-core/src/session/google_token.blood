@@ -1,0 +1,34 @@
+namespace mobile.session
+
+/// How long before its `exp` a Google token stops being spent.
+priv const GOOGLE_MARGIN: i64 = 60 * 1000
+
+/// A Google ID token kept to mint daemon sessions with, for as long as Google says it lives (an hour).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct GoogleToken {
+    pub token: str
+    pub expires_at: mobile.wire.Millis
+    /// Whose it is, lowercased: a token for another of the phone's accounts is never kept for this one.
+    pub email: str
+}
+
+/// What of a token's claims is read.
+@derive(jsonx.Json)
+priv struct Claims {
+    exp: i64
+    email: str
+}
+
+/// Reads the token's own `exp` and `email`. `None` for anything that is not a JWT carrying both: a token whose life cannot be told is
+/// not kept, since spending a dead one costs a refused call per sandbox.
+pub fn GoogleToken.of(token: str) -> Option<GoogleToken> {
+    let parts = token.split(".")
+    let payload = parts.get_cloned(1)?
+    let bytes = (try std.enc.base64_decode_vec(payload.trim_matches("="), .UrlNoPad)).ok()?
+    let claims = (try jsonx.decode<Claims>(bytes)).ok()?
+    .Some(GoogleToken { token: token.clone(), expires_at: mobile.wire.Millis { at: claims.exp.saturating_mul(1000) }, email: claims.email.lower() })
+}
+
+/// Still good to spend at `now`, with a minute to spare for the call it rides on.
+pub fn GoogleToken.usable(t: GoogleToken, now: mobile.wire.Millis) -> bool { t.expires_at.at.saturating_sub(now.at) > GOOGLE_MARGIN }

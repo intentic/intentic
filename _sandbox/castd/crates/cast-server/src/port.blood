@@ -1,0 +1,132 @@
+/// The UDP port every viewer's peer connection shares (`cast.rtc.Host`), on the program's event loop.
+namespace cast.server
+
+const MS: u64 = 1_000_000
+
+/// What serving needs of the program.
+pub bundle Serving = {
+    reactor.System, awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, cast.input.InputSink, std.Log
+}
+
+/// The largest datagram there is.
+priv const DATAGRAM_BYTES: u64 = 65536
+/// How many datagrams are taken from the socket, or given to it, before the other direction has its turn.
+priv const BATCH: u64 = 64
+
+pub linear struct Port {
+    host: cast.rtc.Host
+    priv socket: std.os.Fd
+    priv watch: reactor.Watch
+    /// What the system had no room for.
+    priv held: Option<cast.rtc.Datagram>
+    priv is_writing: bool
+    priv scratch: std.bytes.Bytes
+}
+
+/// Where viewers may send, and what the port was asked to be.
+pub struct PortConfig {
+    /// The address to bind.
+    pub bind: std.sys.SocketAddr
+    /// Host candidates: where viewers reach the port (a port 0 is the one bound).
+    pub candidates: Vec<std.sys.SocketAddr>
+    pub ice: cast.rtc.Ice = .Lite
+    /// STUN servers to learn the port's outside address from (full ICE only).
+    pub stun: Vec<std.sys.SocketAddr> = []
+    /// What `CAST_TRACK_COPIES` says (`cast.rtc.forced_copies`).
+    pub copies: Option<bool> = .None
+}
+
+/// Binds the port. Its events carry `who`: the program passes them to `Viewers.on`.
+pub fn Port.open<T: Copy + std.Storable, M: std.Portable>(mut l: reactor.Loop<T, M>, who: T, config: PortConfig) -> Port
+    needs { reactor.System, awslc.Native, cast.rtc.Native } fails { reactor.Failed } {
+    let socket: std.os.Fd = std.sys.bind_udp(config.bind) catch { why => fail reactor.Failed { kind: why.kind } }
+    let made: std.Result<(u16, reactor.Watch), reactor.Failed> = try set_up(mut l, socket, who)
+    let (port, watch): (u16, reactor.Watch) = match made {
+        .Ok(both) => both,
+        .Err(why) => {
+            std.sys.Net.close_quiet(move socket)
+            fail why
+        },
+    }
+    let unix: u64 = std.num.max(std.sys.Clock.wall().ns, 0i64).to_u64().saturating_sub(l.now())
+    let host: cast.rtc.Host = cast.rtc.Host.new(config.bind.with_port(port), cast.rtc.Config {
+        candidates: config.candidates.clone(), ice: config.ice, stun: config.stun.clone(), copies: config.copies, unix,
+    }, l.now())
+    Port { host: move host, socket: move socket, watch, held: .None, is_writing: false, scratch: std.bytes.Bytes.new() }
+}
+
+priv fn set_up<T: Copy + std.Storable, M: std.Portable>(mut l: reactor.Loop<T, M>, socket: std.os.Fd, who: T) -> (u16, reactor.Watch)
+    needs { reactor.System, awslc.Native, cast.rtc.Native } fails { reactor.Failed } {
+    let port: u16 = try {
+        std.sys.Net.set_nonblocking(socket, true)?
+        std.sys.Net.local_port(socket)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail reactor.Failed { kind },
+    }
+    (port, l.watch(socket, who, .Read)?)
+}
+
+/// Closes it, and every peer connection with it.
+pub fn Port.close<T: Copy + std.Storable, M: std.Portable>(move p: Port, mut l: reactor.Loop<T, M>) needs { Serving } {
+    let Port { host, socket, watch, .. } = move p
+    l.unwatch(watch)
+    host.free()
+    std.sys.Net.close_quiet(move socket)
+}
+
+/// Takes what has arrived, up to a batch: the loop says again that there is more.
+fn Port.read(mut p: Port, now: u64) needs { Serving } {
+    for _ in 0..BATCH {
+        p.scratch.clear()
+        let got: std.Result<std.sys.DatagramInfo, std.sys.IoError> = try std.sys.Net.recv_from(p.socket, mut p.scratch, DATAGRAM_BYTES)
+        match got {
+            .Ok(info) => p.host.receive(p.scratch, info.addr, now),
+            .Err(e) if e.kind is .WouldBlock => return,
+            // What an earlier datagram brought back; the port itself is still good.
+            .Err(_) => (),
+        }
+    }
+}
+
+/// Sends what the peers have to say until they have no more or the system has no room.
+fn Port.flush<T: Copy + std.Storable, M: std.Portable>(mut p: Port, mut l: reactor.Loop<T, M>, now: u64) needs { Serving } {
+    let sent: u64 = 0
+    loop {
+        let next: Option<cast.rtc.Datagram> = if p.held.take() is .Some(held) { .Some(move held) } else { p.host.transmit(now) }
+        let .Some(datagram) = move next else { break }
+        let refused: Option<std.sys.IoError> = (try std.sys.Net.send_to(p.socket, datagram.destination, datagram.bytes)).err()
+        let is_full: bool = if refused is .Some(e) { e.kind is .WouldBlock } else { false }
+        if is_full {
+            p.held = .Some(move datagram)
+            if !p.is_writing {
+                p.is_writing = true
+                l.want(p.watch, .Both)
+            }
+            return
+        }
+        // Any other refusal loses this datagram, as the network may, and the protocols above make up for it.
+        sent += 1
+        if sent % BATCH == 0 { p.read(now) }
+    }
+    if p.is_writing {
+        p.is_writing = false
+        l.want(p.watch, .Read)
+    }
+}
+
+/// Writes the port's lines to the log.
+fn Port.log(mut p: Port) needs { std.Log } {
+    while p.host.poll_line() is .Some((level, text)) {
+        match level {
+            .Debug => std.Log.debug(text),
+            .Info => std.Log.info(text),
+            .Warning => std.Log.warn(text),
+        }
+    }
+}
+
+/// Whether viewers are offered peer connections: `hello` says so.
+pub fn Port.is_offered(p: Port) -> bool { p.host.is_offered() }
+
+/// Where viewers are told to send.
+pub fn Port.gathered(p: Port) -> cast.rtc.Gathered { p.host.gathered() }

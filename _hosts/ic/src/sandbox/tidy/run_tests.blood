@@ -1,0 +1,368 @@
+/// Whole runs, against a docker and a home made for each: what goes, what stays, and what is said of either.
+namespace ic.sandbox.tidy
+
+const OURS: str = "intentic-sandbox-work"
+const GONE_IMAGES: str = "intentic-sandbox-env-gone:cccccccccccc cccccccccccc\n"
+const NO_SUCH: str = "Error response from daemon: No such container"
+
+/// The side these tests run on: a distro of WSL, or Windows itself.
+priv fn mine() -> str needs { std.sys.Env, std.sys.Fs } { ic.sandbox.side.here().wire() }
+
+/// Where a person's files are, on either system.
+priv fn at_home() needs { std.sys.Env.TestControl } {
+    for name in ["HOME", "USERPROFILE"] { std.sys.Env.Test.set(name, "/home/me") }
+}
+
+/// A computer with a docker that answers, where `live` are the sandboxes and `markers` the trash.
+priv fn device(live: str, markers: str, images: str, volumes: str, networks: str)
+    needs { bounded.Script, std.sys.Clock, std.sys.Env.TestControl }
+{
+    at_home()
+    std.sys.Env.Test.set("WSL_DISTRO_NAME", "archlinux")
+    std.sys.Clock.sleep(std.time.seconds(200 * 24 * 3600))
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    bounded.Script.on("docker ps", bounded.said(live))
+    bounded.Script.on("docker volume ls -q --filter name=intentic-trashed-", bounded.said(markers))
+    bounded.Script.on("docker images --format", bounded.said(images))
+    bounded.Script.on("docker images -q --no-trunc --filter dangling=true", bounded.said(""))
+    bounded.Script.on("docker volume ls --format", bounded.said(volumes))
+    bounded.Script.on("docker network ls", bounded.said(networks))
+    bounded.Script.on("docker container inspect", bounded.refused(1, NO_SUCH))
+    bounded.Script.on("docker inspect", bounded.refused(1, NO_SUCH))
+    bounded.Script.on("docker cp", bounded.refused(1, "Error response from daemon: Could not find the file"))
+    bounded.Script.on("docker builder prune", bounded.said("Total:\t0B\n"))
+    bounded.Script.on("docker buildx du", bounded.said("Total:\t0B\n"))
+    bounded.Script.on("docker rmi", bounded.said(""))
+    bounded.Script.on("docker volume create", bounded.said(""))
+}
+
+/// A container that stands, and what it runs.
+priv fn stands(container: str, image: str, side: str) needs { bounded.Script, std.sys.Env, std.sys.Fs } {
+    bounded.Script.on("docker container inspect --format {{.Name}} $container", bounded.said("/$container\n"))
+    bounded.Script.on("docker container inspect --format {{.Image}} $container", bounded.said("sha256:$image\n"))
+    bounded.Script.on("docker container inspect --format {{.Id}} $container", bounded.said("id-$container\n"))
+    let made = ic.sandbox.side.Side.parse(side) ?? ic.sandbox.side.here()
+    bounded.Script.on(
+        "docker inspect --format {{range .Config.Env}}{{.}}{{printf \"\\x00\"}}{{end}} $container",
+        bounded.said("HOST_PLATFORM=${made.platform}\0HOST_ENV=${made.env ?? made.platform}\0"),
+    )
+}
+
+/// Docker's answer to which image a tag names now.
+priv fn names(reference: str, id: str) needs { bounded.Script } {
+    bounded.Script.on("docker image inspect --format {{.Id}} $reference", bounded.said("sha256:$id\n"))
+}
+
+/// What docker was asked to change.
+priv fn changes() -> Vec<str> needs { bounded.Script } {
+    let asked: Vec<str> = []
+    for line in bounded.Script.lines() {
+        for verb in ["rmi", "volume create", "volume rm", "network rm", "rm", "stop", "image prune", "rename"] {
+            if line.starts_with("docker $verb ") { asked.push(line[7..].clone()) }
+        }
+    }
+    asked
+}
+
+/// A path in ic's own folder, by its parts.
+priv fn home(name: str) -> str needs { std.sys.Env } {
+    let path = ic.logfile.intentic_home()
+    for part in name.split("/") { path = ic.files.join(path, part) }
+    path
+}
+
+/// The one JSON line of a run.
+priv fn told(dry_run: bool) -> std.json.Value needs { ic.Device, std.sys.Stdio.CaptureControl } fails { ic.Fail, std.Malformed } {
+    run(dry_run, true, true)?
+    let last = ""
+    for line in std.sys.Stdio.Capture.stdout_text()?.lines() { if line.starts_with("{") { last = line.clone() } }
+    ic.fake.json(last)
+}
+
+/// `work` runs one build, names one pin, and has an older build and a pin nothing names; `gone` has nothing but an
+/// image; one image is a person's own.
+const IMAGES: str = "intentic-sandbox-env-work:aaaaaaaaaaaa aaaaaaaaaaaa\nintentic-sandbox-env-work:bbbbbbbbbbbb bbbbbbbbbbbb\nintentic-sandbox-rollback-work:111111111111 111111111111\nintentic-sandbox-rollback-work:222222222222 222222222222\nintentic-sandbox-env-gone:cccccccccccc cccccccccccc\nintentic-sandbox-env-work:mine dddddddddddd\npostgres:18 eeeeeeeeeeee\n"
+
+priv fn work_stands() needs { ic.Device, bounded.Script } fails { ic.Fail } {
+    stands(OURS, "aaaaaaaaaaaa", mine())
+    for (tag, id) in [
+        ("env-work:aaaaaaaaaaaa", "aaaaaaaaaaaa"), ("env-work:bbbbbbbbbbbb", "bbbbbbbbbbbb"),
+        ("rollback-work:111111111111", "111111111111"), ("rollback-work:222222222222", "222222222222"),
+    ] { names("intentic-sandbox-$tag", id) }
+    ic.record.write_file(ic.record.record_path("work"), ic.record.ChannelRecord {
+        current: .Some("ghcr.io/intentic/sandbox:stable"),
+        previous: .Some("intentic-sandbox-rollback-work:111111111111"),
+        side: .Some(mine()),
+    })?
+}
+
+test "what no sandbox can use goes and what one can use stays" {
+    for dry_run in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            device("$OURS\n", "", IMAGES, "", "")
+            work_stands()?
+            let said = told(dry_run)?
+            // A dry run names the very images a real one removes, and removes none.
+            assert ic.json.find(said, "/images") == .Some(ic.fake.json(
+                r#"["intentic-sandbox-env-gone:cccccccccccc","intentic-sandbox-env-work:bbbbbbbbbbbb","intentic-sandbox-rollback-work:222222222222"]"#,
+            ))
+            assert changes() == if dry_run { Vec.new() } else {
+                [
+                    "rmi intentic-sandbox-env-gone:cccccccccccc", "rmi intentic-sandbox-env-work:bbbbbbbbbbbb",
+                    "rmi intentic-sandbox-rollback-work:222222222222",
+                ]
+            }
+        }
+    }
+}
+
+test "a pin whose record or container cannot be read is kept and the sandbox is named" {
+    for which in ["record", "container", "volume"] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let mute = "docker container inspect --format {{.Image}} $OURS"
+            if which == "container" { bounded.Script.on(mute, bounded.hung()) }
+            if which == "volume" { bounded.Script.on("docker cp $OURS:/history/.ic/channel", bounded.hung()) }
+            device("$OURS\n", "", IMAGES, "", "")
+            work_stands()?
+            if which == "record" {
+                std.sys.Fs.remove(ic.record.record_path("work"))?
+                std.sys.Fs.make_dir_all(ic.record.record_path("work"))?
+            }
+            let said = told(false)?
+            // The gone sandbox's image went, and nothing of this one.
+            assert changes() == ["rmi intentic-sandbox-env-gone:cccccccccccc"]
+            assert ic.json.text(said, "/skippedUnknown/0/slug") == .Some("work")
+            if which == "record" { assert ic.files.is_dir(ic.record.record_path("work")) }
+        }
+    }
+}
+
+test "an image docker will not say the id of is kept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker image inspect --format {{.Id}} intentic-sandbox-env-work:bbbbbbbbbbbb", bounded.hung())
+        device("$OURS\n", "", IMAGES, "", "")
+        work_stands()?
+        assert ic.json.find(told(false)?, "/images") == .Some(ic.fake.json(
+            r#"["intentic-sandbox-env-gone:cccccccccccc","intentic-sandbox-rollback-work:222222222222"]"#,
+        ))
+    }
+}
+
+test "another sides sandbox is left alone running or in the trash" {
+    for trashed in [false, true] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let images = "intentic-sandbox-rollback-theirs:111111111111 111111111111\n"
+            if trashed {
+                device("", "intentic-trashed-17279990-theirs\n", images, "intentic-workspace-theirs\t\n", "")
+                stands("intentic-trash-theirs", "aaaaaaaaaaaa", "linux/ubuntu")
+            } else {
+                device("intentic-sandbox-theirs\n", "", images, "intentic-workspace-theirs\t\n", "")
+                stands("intentic-sandbox-theirs", "aaaaaaaaaaaa", "linux/ubuntu")
+                // Its keeper said so a minute ago.
+                let beat = r#"{"side":"linux","env":"ubuntu","at":AT}"#.replace("AT", "${ic.util.now_ms() - 60_000}")
+                bounded.Script.on_copy("docker cp intentic-sandbox-theirs:/history/.ic/keeper.json", beat)
+            }
+            names("intentic-sandbox-rollback-theirs:111111111111", "111111111111")
+            let said = told(false)?
+            assert changes().is_empty()
+            assert ic.json.list(said, "/images").is_empty()
+            assert ic.json.list(said, "/orphanVolumes").is_empty()
+        }
+    }
+}
+
+test "a dry run names the sandboxes whose recovery window is over and what goes with them" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let images = "intentic-sandbox-env-old:aaaaaaaaaaaa aaaaaaaaaaaa\nintentic-sandbox-env-young:bbbbbbbbbbbb bbbbbbbbbbbb\n"
+        device("", "intentic-trashed-1000-old\nintentic-trashed-17279990-young\n", images, "", "")
+        stands("intentic-trash-old", "aaaaaaaaaaaa", mine())
+        stands("intentic-trash-young", "bbbbbbbbbbbb", mine())
+        names("intentic-sandbox-env-old:aaaaaaaaaaaa", "aaaaaaaaaaaa")
+        names("intentic-sandbox-env-young:bbbbbbbbbbbb", "bbbbbbbbbbbb")
+        let said = told(true)?
+        assert ic.json.find(said, "/purgedFromTrash") == .Some(ic.fake.json(r#"["old"]"#))
+        assert ic.json.find(said, "/images") == .Some(ic.fake.json(r#"["intentic-sandbox-env-old:aaaaaaaaaaaa"]"#))
+        assert changes().is_empty()
+        run(true, false, true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("would delete 1 sandbox whose recovery window ran out: old")
+    }
+}
+
+test "a sandbox set up or restored while tidy runs is not gone any more" {
+    for back in ["$OURS\nintentic-sandbox-gone\n", "$OURS\nintentic-sandbox-gone.previous\n"] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            device("$OURS\n", "", GONE_IMAGES, "intentic-workspace-gone\t${mine()}\n", "")
+            stands(OURS, "aaaaaaaaaaaa", mine())
+            ic.fake.file(home("sandbox-gone.channel"), "current=img\nside=${mine()}\n")
+            bounded.Script.on("docker ps", bounded.said(back))
+            let said = told(false)?
+            assert changes().is_empty()
+            assert ic.files.exists(home("sandbox-gone.channel"))
+            assert ic.json.list(said, "/records").is_empty()
+        }
+    }
+}
+
+test "a listing docker would not give stops the run before anything is removed" {
+    for words in [
+        "docker ps", "docker volume ls -q --filter name=intentic-trashed-", "docker images --format",
+        "docker volume ls --format", "docker network ls",
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            bounded.Script.on(words, bounded.refused(1, "Error response from daemon: snapshotter failed"))
+            device("$OURS\n", "", IMAGES, "", "")
+            assert (try run(false, false, true)) is .Err(e) && e.said.starts_with("Nothing was removed.")
+            assert changes().is_empty()
+        }
+    }
+}
+
+test "records of sandboxes that are gone are archived under todays date" {
+    for dry_run in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            device("$OURS\n", "", "", "", "")
+            stands(OURS, "aaaaaaaaaaaa", mine())
+            for name in ["sandbox-gone.channel", "sandbox-gone.channel.before", "sandbox-work.channel"] {
+                ic.fake.file(home(name), "current=img\nside=${mine()}\n")
+                std.sys.Fs.set_times(home(name), .Omit, .At(std.time.Timestamp { ns: 0 }))?
+            }
+            let said = told(dry_run)?
+            assert ic.json.find(said, "/records") == .Some(ic.json.strings(["gone"]))
+            assert ic.files.exists(home("sandbox-work.channel"))
+            assert ic.files.exists(home("sandbox-gone.channel")) == dry_run
+            if !dry_run {
+                for name in ["sandbox-gone.channel", "sandbox-gone.channel.before"] {
+                    assert modified_ms(home("records-archive/$name")) == .Some(ic.util.now_ms())
+                }
+                // The archive's days are counted from there, so the same run took none of them.
+                assert ic.json.count(said, "/recordsPruned") == .Some(0)
+            }
+        }
+    }
+}
+
+test "a record that does not read is left and one that names no side is given one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device("$OURS\nintentic-sandbox-odd\nintentic-sandbox-theirs\n", "", "", "", "")
+        stands(OURS, "aaaaaaaaaaaa", mine())
+        stands("intentic-sandbox-odd", "aaaaaaaaaaaa", mine())
+        stands("intentic-sandbox-theirs", "aaaaaaaaaaaa", "linux/ubuntu")
+        ic.fake.file(home("sandbox-work.channel"), "current=img\n")
+        std.sys.Fs.make_dir_all(home("sandbox-odd.channel"))?
+        ic.fake.file(home("sandbox-theirs.channel"), "report_key=k\n")
+        let said = told(false)?
+        assert ic.record.read("work")?.side == .Some(mine())
+        assert ic.record.read("work")?.current == .Some("img")
+        assert ic.files.is_dir(home("sandbox-odd.channel"))
+        assert ic.json.text(said, "/skippedUnknown/0/slug") == .Some("odd")
+        // Another side's sandbox, of which this home held only a report key.
+        assert ic.json.find(said, "/records") == .Some(ic.json.strings(["theirs"]))
+        assert ic.files.exists(home("records-archive/sandbox-theirs.channel"))
+    }
+}
+
+test "an archived record goes after ninety days" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device("", "", "", "", "")
+        let now = std.sys.Clock.wall().ns
+        let kept: Vec<(str, i64)> = [("sandbox-old.channel", 91), ("sandbox-new.channel", 89)]
+        for (name, days) in kept {
+            ic.fake.file(home("records-archive/$name"), "current=img\n")
+            let at = std.time.Timestamp { ns: now - days * 24 * 3600 * 1_000_000_000 }
+            std.sys.Fs.set_times(home("records-archive/$name"), .Omit, .At(at))?
+        }
+        assert ic.json.count(told(false)?, "/recordsPruned") == .Some(1)
+        assert !ic.files.exists(home("records-archive/sandbox-old.channel"))
+        assert ic.files.exists(home("records-archive/sandbox-new.channel"))
+    }
+}
+
+/// Volumes as docker lists them: of this side, of another one, known here by a record, and what is no sandbox's.
+priv fn left() -> str needs { std.sys.Env, std.sys.Fs } {
+    "intentic-workspace-mine\t${mine()}\nintentic-history-mine\t\nintentic-workspace-theirs\tlinux/ubuntu\nintentic-workspace-noted\t\npostgres-data\t\nintentic-workspace-runner-ci\t\n"
+}
+
+test "volumes nothing claims go into the trash only unattended and only this sides" {
+    for dry_run in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            device("", "", "", left(), "intentic-workspace-mine\nbridge\nintentic-workspace-alone\n")
+            // Known here by its record, which goes first; its volumes follow in the same run.
+            ic.fake.file(home("sandbox-noted.channel"), "current=img\n")
+            run(dry_run, false, true)?
+            let said = std.sys.Stdio.Capture.stdout_text()?
+            let made = changes()
+            // A dry run says the same sets as a real one.
+            assert said.contains("${if dry_run { "would move" } else { "moved" }} those of mine, noted into the trash for 7 days")
+            if dry_run {
+                assert made.is_empty()
+            } else {
+                assert made.len() == 2
+                assert made[0].ends_with("-mine") && made[1].ends_with("-noted")
+            }
+            assert said.contains("intentic-workspace-theirs")
+            assert said.contains("made by ic on WSL (ubuntu), whose own tidy decides")
+            assert said.contains("intentic-workspace-alone")
+            assert !said.contains("postgres-data") && !said.contains("runner-ci")
+            assert !said.contains("docker volume rm <name>")
+        }
+    }
+}
+
+test "a person is told the volumes stay and how to remove one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look { mode: .Rich, width: 120 }) } {
+        at_home()
+        let tally = Tally {}
+        // No terminal and no `--auto` is what a person's run is not, so the sets are only named.
+        unclaimed(mut tally, left(), "", Known { live: [], trashed: [] }, false, false)
+        assert tally.trashed_sets.is_empty() && changes().is_empty()
+        say(tally, false, [], false)
+        // A line on a terminal is broken where it is full.
+        let said = std.text.join([word.clone() for word in std.sys.Stdio.Capture.stdout_text()?.split_whitespace()], " ")
+        assert said.contains("intentic-workspace-mine") && said.contains("docker volume rm <name>")
+        assert said.contains("the machine agent's daily tidy moves unclaimed ones into the trash")
+    }
+}
+
+test "a sandbox another ic run holds is left for the next tidy" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device("$OURS\n", "", IMAGES, "intentic-workspace-gone\t\n", "")
+        work_stands()?
+        ic.fake.file(home("sandbox-gone.channel"), "current=img\n")
+        for slug in ["work", "gone"] { ic.fake.file(home("locks/sandbox-$slug.lock"), "") }
+        let work = std.sys.Fs.open(home("locks/sandbox-work.lock"), .ReadWrite)?
+        errdefer std.sys.Fs.close_quiet(move work)
+        let gone = std.sys.Fs.open(home("locks/sandbox-gone.lock"), .ReadWrite)?
+        errdefer std.sys.Fs.close_quiet(move gone)
+        std.sys.Fs.lock(work, .ExclusiveNonBlocking)?
+        std.sys.Fs.lock(gone, .ExclusiveNonBlocking)?
+        let said = told(false)?
+        std.sys.Fs.close_quiet(move work)
+        std.sys.Fs.close_quiet(move gone)
+        assert changes().is_empty()
+        assert ic.files.exists(home("sandbox-gone.channel"))
+        assert ic.json.find(said, "/skippedBusy") == .Some(ic.json.strings(["gone", "work"]))
+    }
+}
+
+test "the backups of a sandbox long gone go with its key and a fresher ones stay" {
+    for dry_run in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            device("$OURS\n", "", "", "", "")
+            stands(OURS, "aaaaaaaaaaaa", mine())
+            let now = std.sys.Clock.wall().ns
+            let held: Vec<(str, i64)> = [("long", 31), ("fresh", 29), ("work", 100)]
+            for (slug, days) in held {
+                ic.fake.file(home("backups/$slug/repo/config"), "c")
+                ic.fake.file(home("keys/backup-$slug.key"), "k")
+                let at = std.time.Timestamp { ns: now - days * 24 * 3600 * 1_000_000_000 }
+                std.sys.Fs.set_times(home("backups/$slug/repo"), .Omit, .At(at))?
+            }
+            let said = told(dry_run)?
+            assert ic.json.text(said, "/backups/0/slug") == .Some("long")
+            assert ic.json.list(said, "/backups").len() == 1
+            for slug in ["fresh", "work"] { assert ic.files.exists(home("backups/$slug/repo/config")) }
+            assert ic.files.exists(home("backups/long")) == dry_run
+            assert ic.files.exists(home("keys/backup-long.key")) == dry_run
+        }
+    }
+}

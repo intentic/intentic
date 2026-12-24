@@ -1,0 +1,260 @@
+/// sway's IPC (i3's framing) over its Unix socket: run a command list, read the tree or the workspaces, and subscribe
+/// to events. The few messages Intentic OS's desktop needs, shared by ic and the desktop app (README.md says why).
+///
+/// [[Compositor]] is the session a program talks to; a test provides [[Compositor.Scripted]] and says what it answers.
+/// A frame is made and read here without one, as bytes.
+namespace sway_ipc
+
+const MAGIC: str = "i3-ipc"
+const HEADER_BYTES: u64 = 14
+const MAX_PAYLOAD: u64 = 16 * 1024 * 1024
+
+/// A request answers from sway's memory; past this the session is gone or wedged.
+const REPLY_LIMIT: std.time.Duration = std.time.seconds(3)
+
+// The message types sent. i3's numbering, which sway keeps.
+pub const RUN_COMMAND: u32 = 0
+pub const GET_WORKSPACES: u32 = 1
+pub const SUBSCRIBE: u32 = 2
+pub const GET_TREE: u32 = 4
+pub const GET_VERSION: u32 = 7
+
+// The event types received on a subscription: the high bit set over the event's number.
+pub const EVENT_WORKSPACE: u32 = 0x8000_0000
+pub const EVENT_WINDOW: u32 = 0x8000_0003
+pub const EVENT_BINDING: u32 = 0x8000_0005
+
+/// The session did not do what it was asked, in words for a log.
+@derive(Eq, Show)
+pub struct Failed { why: str }
+
+/// One frame: its type and its JSON.
+@derive(Eq)
+pub struct Frame {
+    kind: u32
+    value: std.json.Value
+}
+
+/// The bytes of a frame. Its payload is a command list or an event list, not always JSON.
+pub fn framed(kind: u32, payload: [u8]) -> Vec<u8> fails { Failed } {
+    if payload.len() > MAX_PAYLOAD { fail Failed { why: "IPC frame too large" } }
+    let out = std.bytes.Bytes.with_capacity(HEADER_BYTES + payload.len())
+    out.push_str(MAGIC)
+    out.push_u32_le(payload.len().to_u32())
+    out.push_u32_le(kind)
+    out.push_bytes(payload)
+    out.into_vec()
+}
+
+/// How long the frame at the beginning of `bytes` is, once its header is in. The length is checked before anything is
+/// kept for the payload.
+fn frame_length(bytes: [u8]) -> Option<u64> fails { Failed } {
+    if bytes.len() < HEADER_BYTES { return .None }
+    let length = le_u32(bytes[6..10]).to_u64()
+    if !std.bytes.eq(bytes[..6], MAGIC) || length > MAX_PAYLOAD {
+        fail Failed { why: "Invalid compositor IPC frame" }
+    }
+    .Some(HEADER_BYTES + length)
+}
+
+priv fn le_u32(four: [u8]) -> u32 {
+    four[0].to_u32() | four[1].to_u32() << 8 | four[2].to_u32() << 16 | four[3].to_u32() << 24
+}
+
+/// Takes the first whole frame out of what has arrived, leaving the rest. `.None` until one is in.
+fn take_frame(mut arrived: std.bytes.Bytes) -> Option<Frame> fails { Failed } {
+    let .Some(length) = frame_length(arrived.view_of())? else { return .None }
+    if arrived.len() < length { return .None }
+    let frame = arrived.view_range(0, length)
+    let kind = le_u32(frame[10..14])
+    let value = try { std.json.decode_bytes<std.json.Value>(frame[HEADER_BYTES..])? } catch {
+        bad => fail Failed { why: "Invalid compositor IPC frame: ${bad.format()}" },
+    }
+    arrived.consume(length)
+    .Some(Frame { kind, value })
+}
+
+/// The compositor of a session, named by its socket.
+pub service Compositor default Compositor.Live {
+    /// One request and its reply, on a connection of its own.
+    fn request(socket: str, kind: u32, payload: str) -> std.json.Value fails { Failed };
+    /// A connection receiving `events` (`window`, `workspace`, `binding`, …) until it closes.
+    fn subscribe(socket: str, events: Vec<str>) -> Subscription fails { Failed };
+    /// The next event, waiting at most `within`: an event stream is quiet for as long as nothing happens on the screen.
+    /// `.None` when nothing came. Fails once the session is gone.
+    fn next(mut s: Subscription, within: std.time.Duration) -> Option<Frame> fails { Failed };
+    fn close(move s: Subscription);
+}
+
+/// A connection that receives events. It has to reach [[Compositor.close]].
+pub linear struct Subscription {
+    /// The socket, unless a test says what happens.
+    priv fds: Vec<std.os.Fd> = []
+    priv arrived: std.bytes.Bytes
+}
+
+/// The descriptor a subscription's events come through, for a program that waits on several things at once: it is
+/// readable while [[Compositor.next]] has something to take. `.None` for one only a test speaks through.
+pub fn Subscription.raw(s: Subscription) -> Option<i32> {
+    if s.fds.is_empty() { .None } else { .Some(s.fds[0].borrow().raw_fd()) }
+}
+
+pub layer Compositor.Live: Compositor needs { std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Unix } {
+    fn request(socket: str, kind: u32, payload: str) -> std.json.Value fails { Failed } {
+        let s = opened(socket)?
+        defer hang_up(move s)
+        ask(mut s, kind, payload)?
+    }
+
+    fn subscribe(socket: str, events: Vec<str>) -> Subscription fails { Failed } {
+        let s = opened(socket)?
+        errdefer hang_up(move s)
+        let answer = ask(mut s, SUBSCRIBE, std.json.encode(events))?
+        if !says_success(answer) { fail Failed { why: "The compositor refused events" } }
+        s
+    }
+
+    fn next(mut s: Subscription, within: std.time.Duration) -> Option<Frame> fails { Failed } {
+        receive(mut s, within)?
+    }
+
+    fn close(move s: Subscription) { hang_up(move s) }
+}
+
+priv fn opened(socket: str) -> Subscription needs { std.sys.Unix } fails { Failed } {
+    let fd = try { std.sys.Unix.connect(socket)? } catch { e => fail Failed { why: "$e" } }
+    Subscription { fds: [move fd], arrived: std.bytes.Bytes.new() }
+}
+
+priv fn hang_up(move s: Subscription) needs { std.sys.Net } {
+    let Subscription { fds, .. } = move s
+    for fd in move fds { std.sys.Net.close_quiet(move fd) }
+}
+
+priv fn ask(mut s: Subscription, kind: u32, payload: str) -> std.json.Value
+    needs { std.os.Libc, std.sys.Clock, std.sys.Net } fails { Failed }
+{
+    let bytes = framed(kind, payload)?
+    try { std.sys.Net.send(s.fds[0], bytes)? } catch { e => fail Failed { why: "$e" } }
+    let .Some(reply) = receive(mut s, REPLY_LIMIT)? else { fail Failed { why: "The compositor did not answer" } }
+    if reply.kind != kind { fail Failed { why: "Unexpected compositor reply" } }
+    reply.value
+}
+
+/// The next frame, however many reads it takes, within `wait`.
+priv fn receive(mut s: Subscription, wait: std.time.Duration) -> Option<Frame>
+    needs { std.os.Libc, std.sys.Clock } fails { Failed }
+{
+    let end = std.sys.Clock.now() + wait.ns.to_u64()
+    while true {
+        if take_frame(mut s.arrived)? is .Some(frame) { return .Some(frame) }
+        let now = std.sys.Clock.now()
+        let left = if end > now { end - now } else { 0 }
+        let got = try {
+            std.sys.read_fd_within(s.fds[0].borrow().raw_fd(), "sway", mut s.arrived, left, false)?
+        } catch {
+            std.sys.IoError { kind: .TimedOut, .. } => return .None,
+            e => fail Failed { why: "$e" },
+        }
+        if got == 0 { fail Failed { why: "The compositor closed the connection" } }
+    }
+    .None
+}
+
+/// Whether every command of a run succeeded, from sway's reply to it.
+pub fn succeeded(reply: std.json.Value) -> bool {
+    if !reply.is_array() { return false }
+    for i in 0..reply.len() {
+        let .Some(row) = reply.at_view(i) else { return false }
+        if !says_success(row) { return false }
+    }
+    true
+}
+
+priv fn says_success(row: std.json.Value) -> bool { row.get_view("success") is .Some(.Bool { value: true }) }
+
+/// Runs a command list (`;`-separated). Fails unless sway ran every one.
+pub fn command(socket: str, commands: str) -> () needs { Compositor } fails { Failed } {
+    if !succeeded(Compositor.request(socket, RUN_COMMAND, commands)?) {
+        fail Failed { why: "The compositor refused the command" }
+    }
+}
+
+/// Whether a `GET_VERSION` answer is at least `major.minor`. An answer without the numbers is not.
+pub fn at_least(version: std.json.Value, major: u64, minor: u64) -> bool {
+    let .Some(have_major) = number(version, "major") else { return false }
+    let .Some(have_minor) = number(version, "minor") else { return false }
+    have_major > major || have_major == major && have_minor >= minor
+}
+
+priv fn number(object: std.json.Value, key: str) -> Option<u64> {
+    let .Some(found) = object.get_view(key) else { return .None }
+    found.as_u64()
+}
+
+const CHILDREN: [str; 2] = ["nodes", "floating_nodes"]
+
+/// How deep a tree is followed: sway's own is a handful of levels, and JSON's reader stops at 128.
+const DEEPEST: u64 = 128
+
+/// Every window in a tree from `GET_TREE`, tiled and floating, at any depth, in the tree's order. A window is a
+/// container with a client behind it (a `pid`); the splits that hold windows have none.
+pub fn windows(tree: std.json.Value) -> Vec<std.json.Value> {
+    let found: Vec<std.json.Value> = []
+    collect(tree, 0, mut found)
+    found
+}
+
+priv fn collect(node: std.json.Value, depth: u64, mut found: Vec<std.json.Value>) {
+    if depth > DEEPEST { return }
+    let container = node.get_view("type") is .Some(.Str { value }) && (value == "con" || value == "floating_con")
+    if container && node.get_view("pid") is .Some(.Number { .. }) { found.push(node.clone()) }
+    for key in CHILDREN {
+        let .Some(children) = node.get_view(key) else { continue }
+        for i in 0..children.len() {
+            if children.at_view(i) is .Some(child) { collect(child, depth + 1, mut found) }
+        }
+    }
+}
+
+/// The security-context engine `ic os screen serve` registers an ordinary sandbox's listener with, which sway attests
+/// on every window drawn through it (`sandbox_engine`): amber frame and title, no keyboard as it opens, never
+/// fullscreen.
+pub const SANDBOX_ENGINE: str = "dev.intentic.sandbox"
+/// The engine for a sandbox the owner trusts with their own apps (`trusted` in screen-allowed.json): its windows open
+/// focused, may go fullscreen and wear a hairline frame. A name of its own rather than a suffix of [[SANDBOX_ENGINE]],
+/// so a pattern for the ordinary engine that forgets its `$` can never cover a trusted window, nor the other way round.
+pub const TRUSTED_SANDBOX_ENGINE: str = "dev.intentic.trusted-sandbox"
+
+/// How far the owner trusts the sandbox that drew a window.
+@derive(Copy, Eq, Show)
+pub enum Tier {
+    Ordinary,
+    Trusted,
+}
+
+/// The tier sway attests a window was drawn under, from the security context its client connected through; `.None` for
+/// a window that is not a sandbox's (the system's own), whatever its title or app id claim. Its sandbox is
+/// `sandbox_app_id`, set by the same context.
+pub fn sandbox_tier(window: std.json.Value) -> Option<Tier> {
+    let .Some(.Str { value }) = window.get_view("sandbox_engine") else { return .None }
+    if value == SANDBOX_ENGINE { return .Some(.Ordinary) }
+    if value == TRUSTED_SANDBOX_ENGINE { return .Some(.Trusted) }
+    .None
+}
+
+/// The node in a tree from `GET_TREE` that has the keyboard (`focused`): a window, or a workspace with none.
+pub fn focused(tree: std.json.Value) -> Option<std.json.Value> { focused_under(tree, 0) }
+
+priv fn focused_under(node: std.json.Value, depth: u64) -> Option<std.json.Value> {
+    if node.get_view("focused") is .Some(.Bool { value: true }) { return .Some(node.clone()) }
+    if depth > DEEPEST { return .None }
+    for key in CHILDREN {
+        let .Some(children) = node.get_view(key) else { continue }
+        for i in 0..children.len() {
+            let .Some(child) = children.at_view(i) else { continue }
+            if focused_under(child, depth + 1) is .Some(found) { return .Some(found) }
+        }
+    }
+    .None
+}

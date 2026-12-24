@@ -1,0 +1,214 @@
+/// A LAYER'S DELETIONS, TAKEN OUT OF ITS TAR BEFORE THE TAR GOES ANYWHERE.
+///
+/// An image layer says that a file went away with an empty marker beside where it was (the OCI whiteout): `.wh.<name>`
+/// deletes `<name>`, and `.wh..wh..opq` in a directory says the directory's earlier contents are gone, keeping only what
+/// this layer puts there. Docker reads those markers as it unpacks; `tar -x` inside a running container would create
+/// them as files. So they are read here, on the host, into a list of deletions the container carries out first, and the
+/// tar that goes on to `tar -x` is the rest of the layer, untouched.
+///
+/// Nothing is placed on, or removed from, a path the container has something mounted over: its volumes (`/work`,
+/// `/history`), the files Docker binds in (`/etc/hosts`, `/etc/resolv.conf`), `/proc`, `/sys`, `/dev` and whatever else
+/// its mount table names. What the image holds there is hidden by the mount in any container made from it, so leaving it
+/// alone is what a recreate would show too.
+namespace ic.sandbox.live_apply.whiteout
+
+/// Paths, relative to `/`, that the container has something mounted on, or that are never written whatever its mount
+/// table says.
+@derive(Eq, Show)
+pub struct Protected { paths: Vec<str> = [] }
+
+/// What a live apply never writes even when the container's mount table does not name it.
+const ALWAYS: [str; 5] = ["proc", "sys", "dev", "work", "history"]
+
+/// A layer path as a plain relative one, each folder on its way by its own name (no `./`, no doubled or closing `/`);
+/// the root reads as "". A `..` is kept, for the reader to refuse.
+pub fn normalize(path: str) -> str {
+    std.text.join([part.clone() for part in path.split("/") if part.len() > 0 && part != "."], "/")
+}
+
+/// Whether `path` lies strictly under `dir`.
+priv fn lies_under(path: str, dir: str) -> bool {
+    path.len() > dir.len() && path.starts_with(dir) && path.byte(dir.len()) == '/'
+}
+
+/// The paths given (absolute or relative), with [[ALWAYS]]; the root itself is never one.
+pub fn Protected.new(mounts: [str]) -> Protected {
+    let paths: Vec<str> = [always.clone() for always in ALWAYS]
+    for mount in mounts {
+        let path = normalize(mount)
+        if path.len() > 0 { paths.push(path) }
+    }
+    paths.sort()
+    paths.dedup()
+    Protected { paths }
+}
+
+/// Whether `path` is a protected path or lies under one.
+pub fn Protected.covers(all: Protected, path: str) -> bool {
+    all.paths.any({ one => path == one || lies_under(path, one) })
+}
+
+/// The protected paths strictly under `dir` ("" is the root, under which every one is).
+pub fn Protected.under(all: Protected, dir: str) -> Vec<str> {
+    [one.clone() for one in all.paths if dir.len() == 0 || lies_under(one, dir)]
+}
+
+/// The mount points in a `/proc/self/mountinfo`, the container's own root left out. Its fifth field, with the kernel's
+/// octal escapes (`\040` for a space) read back.
+pub fn mount_points(mountinfo: str) -> Vec<str> {
+    let points: Vec<str> = []
+    for line in mountinfo.lines() {
+        let fields = line.split(" ")
+        if fields.get_view(4) is .Some(field) {
+            let point = unescaped(field)
+            if point != "/" { points.push(point) }
+        }
+    }
+    points
+}
+
+priv fn unescaped(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<u8> = []
+    let at = 0u64
+    while at < bytes.len() {
+        if octal_at(bytes, at) is .Some(byte) { out.push(byte); at += 4 } else { out.push(bytes[at]); at += 1 }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The byte an escape at `at` stands for. The kernel writes three digits of one, so nothing past 255.
+priv fn octal_at(bytes: [u8], at: u64) -> Option<u8> {
+    if bytes[at] != '\\' || bytes.len() - at < 4 { return .None }
+    let value = 0u32
+    for i in 1..4 {
+        let digit = bytes[at + i]
+        if digit < '0' || digit > '7' { return .None }
+        value = value * 8 + (digit - '0').to_u32()
+    }
+    if value > 255 { .None } else { .Some(value.to_u8()) }
+}
+
+/// One deletion a layer asks for, relative to `/`.
+@derive(Eq, Show)
+pub enum Delete {
+    /// `.wh.<name>`: the path is gone, whatever it was.
+    Remove { path: str },
+    /// `.wh..wh..opq`: the directory's earlier contents are gone; the directory stays.
+    Clear { dir: str },
+}
+
+/// What a layer came to once its deletions were taken out.
+@derive(Eq, Show)
+pub struct Translated {
+    deletes: Vec<Delete> = []
+    /// Entries passed on to `tar -x`.
+    placed: u64 = 0
+    /// Entries and deletions left out because a mount covers them, the first few by path, for the report.
+    skipped: u64 = 0
+    skipped_examples: Vec<str> = []
+}
+
+const EXAMPLES: u64 = 5
+
+priv fn Translated.skip(mut t: Translated, path: str) {
+    t.skipped += 1
+    if t.skipped_examples.len() < EXAMPLES { t.skipped_examples.push("/$path") }
+}
+
+/// Why a layer cannot be put into a running container.
+@derive(Eq, Show)
+pub enum Unfit {
+    /// It asks for what only a new container can take.
+    Refused { why: str },
+    /// It could not be read.
+    Broken { why: str },
+}
+
+/// One layer on its way through: its tar goes in as it comes ([[Filter.feed]]), and what `tar -x` should unpack comes
+/// out, byte for byte, without the whiteout markers, the root's own entry and what is protected. The deletions are kept
+/// in the order the layer listed them; all of a layer's deletions are carried out before any of its files is placed (an
+/// OCI whiteout only ever hides what lower layers put there).
+///
+/// Refused rather than approximated: a layer that clears the whole root, and one that would put a file (not a directory)
+/// where a mount sits below it, both of which no running container can take without losing a mount.
+pub struct Filter {
+    protected: Protected
+    done: Translated = Translated {}
+    reader: ic.sandbox.live_apply.tarstream.Reader = ic.sandbox.live_apply.tarstream.Reader {}
+    /// Whether the entry being read goes on.
+    passing: bool = false
+}
+
+/// Reads the next bytes of the layer and adds what goes on to `out`.
+pub fn Filter.feed(mut f: Filter, bytes: [u8], mut out: Vec<u8>) fails { Unfit } {
+    f.reader.feed(bytes)
+    while true {
+        match try { f.reader.next()? } catch { e => fail Unfit.Broken { why: e.why } } {
+            .More | .End => return,
+            .Entry { entry } => {
+                f.passing = f.goes_on(entry)?
+                if f.passing { out.push_bytes(entry.headers) }
+            },
+            .Data { bytes: part } | .Padding { bytes: part } => if f.passing { out.push_bytes(part) },
+        }
+    }
+}
+
+/// The layer is over: checks that it ended whole, and adds the two empty blocks that end an archive.
+pub fn Filter.finish(mut f: Filter, mut out: Vec<u8>) fails { Unfit } {
+    try { f.reader.ended()? } catch { e => fail Unfit.Broken { why: e.why } }
+    ic.sandbox.live_apply.tarstream.finish(mut out)
+}
+
+/// Whether an entry goes on to `tar -x`, noting what it asks for otherwise.
+priv fn Filter.goes_on(mut f: Filter, entry: ic.sandbox.live_apply.tarstream.Entry) -> bool fails { Unfit } {
+    // A global PAX header describes the entries after it, whichever of them stay.
+    if entry.kind == 'g' { return true }
+    let path = normalize(entry.path)
+    // Read here as a name and there as a way up, it would reach what is protected.
+    if path.split("/").contains("..") { fail .Refused { why: "a layer names a path outside itself (${entry.path})" } }
+    let (parent, name) = if (try path.rsplit_once("/")) is .Ok(pair) { (pair.before.clone(), pair.after.clone()) } else { ("", path.clone()) }
+    if name == ".wh..wh..opq" {
+        if parent.len() == 0 {
+            fail .Refused { why: "a layer that clears the whole filesystem (an opaque root) cannot be applied to a running sandbox" }
+        }
+        if f.protected.covers(parent) { f.done.skip(parent) } else { f.done.deletes.push(.Clear { dir: parent }) }
+        return false
+    }
+    // aufs bookkeeping (`.wh..wh.plnk`, `.wh..wh.aufs`), never a file of the image.
+    if name.starts_with(".wh..wh.") { return false }
+    if (try name.strip_prefix(".wh.")) is .Ok(gone) {
+        // A removal of nothing by name, or of the folder it lies in, or of the one above.
+        if gone.len() == 0 || gone == "." || gone == ".." {
+            fail .Refused { why: "a layer removes a path that is none (${entry.path})" }
+        }
+        let target = if parent.len() == 0 { gone } else { "$parent/$gone" }
+        if f.protected.covers(target) { f.done.skip(target) } else { f.done.deletes.push(.Remove { path: target }) }
+        return false
+    }
+    // The root's own entry: its mode and times are the container's, not a layer's to change.
+    if path.len() == 0 { return false }
+    if f.protected.covers(path) {
+        f.done.skip(path)
+        return false
+    }
+    if !entry.is_dir() {
+        let below = f.protected.under(path)
+        if below.len() > 0 {
+            let all = std.text.join([ "/$one" for one in below ], ", ")
+            fail .Refused {
+                why: "a layer puts a file at /$path, where something is mounted below it ($all): only a recreate can take that",
+            }
+        }
+    }
+    if entry.kind == '1' {
+        if entry.link.split("/").contains("..") {
+            fail .Refused { why: "a layer links to a path outside itself (${entry.link})" }
+        }
+        // The file it names was left out above, or is hidden by a mount.
+        if f.protected.covers(normalize(entry.link)) { f.done.skip(path); return false }
+    }
+    f.done.placed += 1
+    true
+}

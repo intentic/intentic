@@ -402,7 +402,7 @@ export const LocalDnsConfirmedSchema = z.object({ confirmed: z.boolean() });
 // Whether a sandbox may hold a tunnel, for the edge (GET /api/reachability/{sandboxId}). The platform answers 404 for a
 // deletion record alone, with `ReachabilityDeletedSchema`'s body; `known: false` (a 200) is an id the registry has no
 // record of. `lane` stays for an edge build from before replay went, which replays a sandbox not named `tunnel`.
-// (2026-11-09) The edge refuses a tunnel only on that body, said twice some 30 s apart (ingress revocation.rs), never on
+// (2026-11-09) The edge refuses a tunnel only on that body, said twice some 30 s apart (ingress revocation.blood), never on
 // a bare 404: something in front of the api answers 404 too (a misrouted hostname, a placeholder page), and one such
 // answer used to close every tunnel it was asked about.
 export const ReachabilitySchema = z.object({ ok: z.literal(true), lane: z.enum(["tunnel", "hosted"]), known: z.literal(false).optional() });

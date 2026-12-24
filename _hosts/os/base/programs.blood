@@ -15,7 +15,7 @@ const TAG_FOLDER: u64 = 1
 pub fn programs_service() needs { Kernel } {
     let folder = "$OWNER_HOME/.config/autostart"
     for d in ["$OWNER_HOME/.config", folder.clone()] {
-        if !exists(d) { mkdir(d, 0o700) catch { std.os.Errno { .. } => {} }; chown(d, OWNER, OWNER) catch { std.os.Errno { .. } => {} } }
+        if !exists(d) { let _ = try mkdir(d, 0o700); let _ = try chown(d, OWNER, OWNER) }
     }
     let made = Kernel.w6(294, 0x800, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
     let watch = made.to_i32()
@@ -101,7 +101,7 @@ priv fn run_program(ep: i32, mut p: Program) needs { Kernel } {
     p.pid = f.pid
     p.pidfd = f.pidfd
     p.started = now_ms()
-    epoll_add(ep, f.pidfd, 2) catch { std.os.Errno { .. } => {} }
+    let _ = try epoll_add(ep, f.pidfd, 2)
 }
 
 /// Gives up being root for good and goes home.

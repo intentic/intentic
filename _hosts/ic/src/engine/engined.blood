@@ -1,0 +1,65 @@
+/// `engined` as this ic goes with it: fetched off ic's own release, put into the engine's distro, and kept at this ic's
+/// build from then on.
+namespace ic.engine.engined
+
+/// This ic's build in the cache, for an engine that has `installed`: `.None` when it cannot be had, and the one the
+/// engine has is what it runs.
+pub fn get(installed: Option<str>) -> Option<str> needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.act("Getting engined for the intentic engine")
+    let shown: u64 = 0
+    let wanted = ic.engine.pins.ENGINED_VERSION
+    try {
+        .Some(ic.engine.fetch.ensure_engined({ done, total =>
+            let percent = done.saturating_mul(100) / std.num.max<u64>(total, 1)
+            if percent != shown {
+                shown = percent
+                ic.ui.Screen.step("fetch", "downloading engined: $percent%")
+            }
+        })?)
+    } catch {
+        problem => {
+            let .Some(version) = installed else {
+                fail ic.Fail { said: "engined $wanted could not be fetched: ${problem.said}" }
+            }
+            ic.ui.Screen.note("engined $wanted could not be fetched (${problem.said}); using the $version this engine has.")
+            .None
+        },
+    }
+}
+
+/// Puts a build into the engine's distro ([[ic.engine.daemon.INSTALL]]). What runs keeps running what it runs.
+pub fn install(distro: str, build: str) needs { bounded.Programs, ic.ui.Screen, std.sys.Fs } fails { ic.Fail } {
+    ic.ui.Screen.detail("putting engined into the engine's distro")
+    let tarball = try { std.sys.Fs.read(build)? } catch {
+        e => fail ic.Fail { said: "$build: ${bounded.words(e.kind)}" },
+    }
+    try { ic.engine.distro.feed(distro, ic.engine.daemon.INSTALL, tarball, std.time.seconds(120))? } catch {
+        problem => fail ic.Fail { said: "$build is not a build of engined this engine can run: ${problem.said}" },
+    }
+}
+
+/// Whether the engine's engined follows this ic's own: `ic engine update`, and a start after ic is updated, then put the
+/// build in that this ic goes with. One handed in with `--from` stays until another is asked for. What is written down
+/// is the build that is there, so one that could not be fetched this time is on the next start.
+pub fn follow(on: bool) needs { ic.Device } fails { ic.Fail } {
+    let record = ic.engine.running.installed_record()?
+    record.engined = if on { ic.engine.updating.daemon()?.engined } else { .None }
+    saved(record)?
+}
+
+/// Whether the engine follows ic's engined and this ic goes with another build of it.
+pub fn is_behind(record: ic_client.engine.EngineRecord) -> bool needs { std.sys.Env } {
+    let .Some(has) = record.engined else { return false }
+    ic.engine.fetch.release() is .Some(_) && has != ic.engine.pins.ENGINED_VERSION
+}
+
+/// Puts this ic's build into the engine's distro.
+pub fn renew(mut record: ic_client.engine.EngineRecord) needs { ic.Device } fails { ic.Fail } {
+    install(record.distro, ic.engine.fetch.ensure_engined({ _, _ => () })?)?
+    record.engined = .Some(ic.engine.pins.ENGINED_VERSION.clone())
+    saved(record)?
+}
+
+priv fn saved(record: ic_client.engine.EngineRecord) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    try { record.save()? } catch { e => fail ic.Fail { said: e.why.clone() } }
+}

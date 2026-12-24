@@ -1,0 +1,49 @@
+namespace ic
+
+/// What one run of `ic` finds on its machine: the programs and the network, its files, clock, environment and terminal.
+/// `main` provides the real ones, `ic serve` the same with [[ic.answer.Kept]] in place of the streams for each request.
+pub bundle Machine = {
+    awslc.Native,
+    bounded.Programs,
+    docker_host.engine_pipe.Pipes,
+    fetch.Http,
+    ic.engine.relay.Server,
+    ic.engine.rootfs.Files,
+    fetch.Names,
+    ic.os.base.System,
+    ic.os.events.Events,
+    ic.os.kernel.Kernel,
+    ic.os.pair.desk.Desk,
+    ic.os.screen.pipes.Pipes,
+    ic.os.screen.wayland.Display,
+    ic.sandbox.lan_door.Door,
+    ic.tty.Person,
+    ic.uninstall.System,
+    ic.win.Administrator,
+    ic.win.CtrlC,
+    ic.win.Files,
+    std.os.Libc,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Signals,
+    std.sys.Stdio,
+    std.tasks.Tasks,
+    sway_ipc.Compositor,
+}
+
+/// What a verb stands on: [[Machine]], and what belongs to this one run, which [[run]] provides afresh for each. A verb
+/// takes the whole of it; what a verb calls names only the parts it uses, so that its tests fake no more than those.
+pub bundle Device = {
+    Machine,
+    ic.docker.PullWatch,
+    ic.docker.Route,
+    ic.os.Once,
+    ic.prepare.rows.Working,
+    ic.sandbox.Asked,
+    ic.sandbox.intent.Because,
+    ic.sandbox.lock.Locks,
+    ic.ui.Screen,
+}

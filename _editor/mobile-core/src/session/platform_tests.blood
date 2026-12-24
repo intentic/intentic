@@ -1,0 +1,74 @@
+/// What the platform says of a session, and what something in front of it says that is no word about it.
+namespace mobile
+
+priv const HIS_401: str = r#"{"defined":false,"code":"UNAUTHORIZED","status":401,"message":"Unauthorized"}"#
+priv const WALL: str = "<html><body>Sign in to continue</body></html>"
+
+/// The stage's core is not played here: only its platform is asked.
+priv fn Stage.asks_me(s: Stage, status: u16, body: str) -> Result<Option<mobile.wire.User>, mobile.session.SessionError> needs { fetch.Http } {
+    s.fake.on("GET", mobile.wire.ME.path, .Whole { status, kind: if body.starts_with("<") { "text/html" } else { "application/json" }, body: body.clone(), headers: [] })
+    let errand = mobile.net.Errand.new()
+    let me = try s.core.platform().me("session=abc", errand)
+    errand.release()
+    me
+}
+
+test "only the platform's own word ends a session, and only its own names its database" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            provide { fetch.Http.Over(s.core.pool) } {
+                for one in [(200u16, "null"), (401u16, HIS_401)] { assert s.asks_me(one.0, one.1) is .Ok(.None) }
+                assert s.asks_me(200, r#"{"id":"usr_1","email":"ada@example.com","name":"Ada","image":null}"#) is .Ok(.Some(user)) && user.email == "ada@example.com"
+                for one in [
+                    (200u16, ""), (200u16, "<!DOCTYPE html><html><body>We'll be right back</body></html>"), (200u16, "{}"), (200u16, r#""null""#), (401u16, WALL), (401u16, ""),
+                    (401u16, r#"{"message":"Unauthorized"}"#), (500u16, r#"{"code":"INTERNAL_SERVER_ERROR","message":"Failed to get session"}"#), (502u16, "<html>Bad Gateway</html>"), (503u16, ""),
+                ] {
+                    let me = s.asks_me(one.0, one.1)
+                    assert me is .Err(_) && !(me is .Err(.SignedOut))
+                }
+                // Nothing listening at all.
+                let errand = mobile.net.Errand.new()
+                let nowhere = mobile.session.Platform { api: "http://127.0.0.1:1", web: "https://app.test" }
+                assert (try nowhere.me("session=abc", errand)) is .Err(.Http(.Network(_)))
+
+                // The list signs out only on the platform's own 401.
+                for one in [(401u16, HIS_401, true), (401u16, WALL, false), (200u16, WALL, false), (200u16, "", false), (500u16, HIS_401, false)] {
+                    s.fake.on("GET", mobile.wire.SANDBOX_LIST.path, refusal(one.0, one.1))
+                    let told = mobile.net.ask(s.core.platform().ask_sandboxes("session=abc"), errand) catch { why => mobile.net.Told { text: "", cookies: ["${why.message()}"] } }
+                    let answer: Result<mobile.net.Told, mobile.session.SessionError> = if told.cookies.is_empty() { .Ok(told) } else { .Err(.Http(.Status { status: one.0, body: one.1.clone() })) }
+                    let listed = try mobile.session.sandboxes_in(answer)
+                    assert (listed is .Err(.SignedOut)) == one.2
+                    assert listed is .Err(_)
+                }
+
+                let named: Vec<(u16, str, Option<str>)> = [
+                    (200, r#"{"identity":"db-1","since":"2026-10-02T08:00:00.000Z"}"#, .Some("db-1")), (200, "<html>placeholder</html>", .None), (200, r#"{"identity":""}"#, .None),
+                    (200, r#"{"identity":"","since":"2026-10-02T08:00:00.000Z"}"#, .None), (404, r#"{"error":"Not Found"}"#, .None), (503, "", .None),
+                ]
+                for one in named {
+                    let answer: Result<mobile.net.Told, mobile.session.SessionError> = if one.0 == 200 { .Ok(mobile.net.Told { text: one.1.clone(), cookies: [] }) } else { .Err(.Http(.Status { status: one.0, body: one.1.clone() })) }
+                    assert mobile.session.identity_in(answer) == one.2
+                }
+
+                // A picture is its bytes and nothing else is.
+                let base = s.fake.base.clone()
+                s.fake.on("GET", "/photo", .Whole { status: 200, kind: "image/jpeg", body: "JPG", headers: [] })
+                s.fake.on("GET", "/page", page(200))
+                s.fake.on("GET", "/large", .Whole { status: 200, kind: "image/png", body: "0123456789012345678901234567890123456789", headers: [] })
+                assert (try mobile.net.picture("$base/photo", 32, errand)) is .Ok(bytes) && bytes == std.bytes.of_str("JPG")
+                for path in ["/page", "/large", "/gone"] { assert (try mobile.net.picture("$base$path", 32, errand)) is .Err(_) }
+                errand.release()
+            }
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "keeps the session cookie whole and only it" {
+    let whole = "${mobile.wire.SESSION_COOKIE}=tok.sig%3D"
+    assert mobile.session.session_cookie(["__Secure-better-auth.session_data=abc", whole.clone()]) == .Some(whole)
+    assert mobile.session.session_cookie(["__Secure-better-auth.session_data=abc"]) is .None
+}

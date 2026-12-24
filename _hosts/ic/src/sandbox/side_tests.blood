@@ -1,0 +1,158 @@
+namespace ic.sandbox.side
+
+/// A side as it is written; one that is written as nothing fails the test that reads it.
+priv fn at(wire: str) -> Side { Side.parse(wire) ?? Side { platform: "" } }
+
+priv fn of(wire: str) -> Stamp { .Of { side: at(wire) } }
+
+test "a deleting verb reads a docker that did not answer as unknown never as ours" {
+    let windows = at("windows")
+    assert keeper_from([of("windows"), .Absent], windows) == .Here
+    assert keeper_from([of("linux"), .Unreadable], windows) == .Elsewhere { side: at("linux") }
+    assert keeper_from([.Unreadable, .Absent], windows) == .Unknown
+    assert keeper_from([.Absent, .Unreadable], at("linux")) == .Unknown
+    assert keeper_from([.Unstamped, .Absent], windows) == .Here
+    assert keeper_from([.Absent, .Absent], windows) == .Here
+    assert keeper_from([of("linux/ubuntu")], at("linux/archlinux")) == .Elsewhere { side: at("linux/ubuntu") }
+}
+
+test "the stamp is read off a nul separated env" {
+    assert stamp_in(b"PATH=/bin\0HOST_PLATFORM=linux\0") == of("linux")
+    assert stamp_in(b"HOST_ENV=archlinux\0PATH=/bin\0HOST_PLATFORM=linux\0") == of("linux/archlinux")
+    assert stamp_in(b"PATH=/bin\0HOST_PLATFORM=\0") == .Unstamped
+    assert stamp_in(b"HOST_ENV=archlinux\0") == .Unstamped
+    assert stamp_in(b"") == .Unstamped
+    assert no_such_container("Error: No such container: intentic-sandbox-x")
+    assert no_such_container("Error response from daemon: No such object: x")
+    assert !no_such_container("Cannot connect to the Docker daemon at unix:///var/run/docker.sock")
+}
+
+test "a sandbox is left to the side that created it" {
+    let windows = at("windows")
+    let linux = at("linux")
+    assert elsewhere(.Some(linux.clone()), windows) == .Some(linux.clone())
+    assert elsewhere(.Some(windows.clone()), linux) == .Some(windows.clone())
+    assert elsewhere(.Some(linux.clone()), linux) is .None
+    assert elsewhere(.Some(at("Windows")), windows) is .None
+    assert elsewhere(.None, windows) is .None
+    // Two distros on one PC: their environments tell them apart.
+    let arch = at("linux/archlinux")
+    let ubuntu = at("linux/Ubuntu")
+    assert elsewhere(.Some(ubuntu.clone()), arch) == .Some(ubuntu.clone())
+    assert elsewhere(.Some(at("linux/ubuntu")), ubuntu) is .None
+    // A container from before HOST_ENV is compared on its platform alone, so its keeper keeps it.
+    assert elsewhere(.Some(linux.clone()), arch) is .None
+    assert elsewhere(.Some(arch.clone()), linux) is .None
+    assert elsewhere(.Some(arch.clone()), windows) == .Some(arch.clone())
+}
+
+test "the side is read off an inspected container" {
+    let stamped = r#"{ "Config": { "Env": ["PATH=/bin", "HOST_PLATFORM=linux", "HOST_LABEL=desk", "HOST_ENV=archlinux"] } }"#
+    assert created_on_inspected(ic.fake.json(stamped)) == .Some(at("linux/archlinux"))
+    let platform_only = ic.fake.json(r#"{ "Config": { "Env": ["HOST_PLATFORM=windows"] } }"#)
+    assert created_on_inspected(platform_only) == .Some(at("windows"))
+    assert created_on_inspected(ic.fake.json(r#"{ "Config": { "Env": ["PATH=/bin"] } }"#)) is .None
+    assert created_on_inspected(ic.fake.json("{}")) is .None
+}
+
+test "a side is written for programs and named for people" {
+    assert at("linux/archlinux").wire() == "linux/archlinux"
+    assert Side.new("windows", .Some("windows")).wire() == "windows"
+    assert Side.new("linux", .None).wire() == "linux"
+    assert Side.parse("") is .None
+    assert at("linux/archlinux").name() == "WSL (archlinux)"
+    assert at("windows").name() == "Windows"
+    assert Side.new("linux", .Some("linux")).name() == "Linux"
+    assert Side.new("linux", .Some("macos")).name() == "macOS"
+    assert at("linux").name() == "WSL or Linux"
+}
+
+test "what is said names the side as a person knows it" {
+    assert sentence(at("linux")) == "left alone: ic on WSL or Linux created it, and the machine agent there keeps it."
+    assert sentence(at("windows")).contains("ic on Windows")
+    assert sentence(at("linux/archlinux")).contains("ic on WSL (archlinux)")
+}
+
+const MIN: u64 = 60_000
+
+/// A heartbeat as it is read off the volume.
+priv fn beating(side: str, env: Option<str>, at: u64) -> ic.sandbox.inside.Read {
+    .Found {
+        value: ic.json.object([
+            ("side", ic.json.str(side)),
+            ("env", ic.json.maybe(env)),
+            ("machineId", ic.json.str("m")),
+            ("at", ic.json.num(at)),
+        ]),
+    }
+}
+
+test "a keeper that falls silent is adopted and one that cannot be heard is not" {
+    let now = 1_791_240_330_000u64
+    let keeper = at("linux/archlinux")
+    let arch: Option<str> = .Some("archlinux")
+    assert heard(beating("linux", arch, now - 5 * MIN), keeper, now) == .Fresh
+    assert heard(beating("linux", arch, now - 31 * MIN), keeper, now) == .Silent { since: .Some(now - 31 * MIN) }
+    assert heard(beating("linux", arch, now - 30 * MIN), keeper, now) == .Fresh
+    assert heard(.Missing, keeper, now) == .Silent { since: .None }
+    assert heard(beating("linux", .Some("ubuntu"), now), keeper, now) == .Silent { since: .None }
+    assert heard(beating("linux", .None, now - MIN), keeper, now) == .Fresh
+    assert heard(.Unreadable { why: "docker did not answer" }, keeper, now) == .Unknown
+    assert heard(.Found { value: ic.fake.json(r#"{ "at": "soon" }"#) }, keeper, now) == .Unknown
+    // A clock that runs behind the writer's is not silence.
+    assert heard(beating("linux", arch, now + 10 * MIN), keeper, now) == .Fresh
+}
+
+test "the heartbeat round trips and an adoption says whose and since when" {
+    let body = beat_body(at("linux/archlinux"), .Some("abc"))
+    assert ic.json.text(body, "/side") == .Some("linux")
+    assert ic.json.text(body, "/env") == .Some("archlinux")
+    assert ic.json.text(body, "/machineId") == .Some("abc")
+    let written = ic.fake.json(ic.sandbox.inside.stamp(jsonx.encode(body), 7))
+    assert beat_of(written) == .Some(Beat { side: at("linux/archlinux"), at: 7 })
+    let adopted = Adoption { from: at("linux/archlinux"), since: .Some(1_791_240_330_000) }
+    assert adopted.sentence()
+        == "adopted: the side that keeps it (WSL (archlinux)) has been silent since 2026-10-05 22:45 UTC."
+    assert ic.json.text(adopted.json(), "/from") == .Some("linux/archlinux")
+    let never = Adoption { from: at("windows"), since: .None }
+    assert never.sentence().contains("(Windows) has never said it does")
+    assert ic.json.find(never.json(), "/silentSince") is .Some(.Null)
+}
+
+test "another side that freshly says it keeps the sandbox is named as a rival" {
+    let now = 10 * SILENT_AFTER_MS
+    let windows = at("windows")
+    let arch: Option<str> = .Some("archlinux")
+    assert rival(beating("linux", arch, now - MIN), windows, now)
+        == .Some(Beat { side: at("linux/archlinux"), at: now - MIN })
+    assert rival(beating("windows", .None, now - MIN), windows, now) is .None
+    assert rival(beating("linux", arch, now - SILENT_AFTER_MS - 1), windows, now) is .None
+    assert rival(.Missing, windows, now) is .None
+}
+
+test "an unattended verb asks whose sandbox it is and whether they still look after it" {
+    // Three containers: ours, another side's that beats, and another side's that never has.
+    let here = here_in_a_test()
+    let cases: Vec<(str, Option<str>, Unattended)> = [
+        (here.wire(), .None, .Ours),
+        ("other/far", .Some("{\"side\":\"other\",\"env\":\"far\",\"at\":1000}"), .Theirs { side: at("other/far") }),
+        ("other/far", .None, .Adopted { adoption: Adoption { from: at("other/far"), since: .None } }),
+    ]
+    for (wire, beat, said) in cases {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            let side = at(wire)
+            let env = "HOST_PLATFORM=${side.platform}\0HOST_ENV=${side.env ?? ""}\0"
+            bounded.Script.on("docker inspect --format", bounded.said(env))
+            bounded.Script.on("docker container inspect", bounded.said("/intentic-sandbox-abc"))
+            if beat is .Some(text) { bounded.Script.on_copy("docker cp", text) } else {
+                bounded.Script.on("docker cp", bounded.refused(1, "Could not find the file /history/.ic/keeper.json"))
+            }
+            bounded.Script.on("docker exec", bounded.said("1000"))
+            assert unattended("abc") == said
+        }
+    }
+}
+
+priv fn here_in_a_test() -> Side {
+    if std.os.target() is .Windows { at("windows") } else { Side { platform: ic.sandbox.connect.host_platform() } }
+}

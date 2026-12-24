@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant};
 
 use crate::checks::{self, Finding, Outcome};
-use crate::docker;
+use crate::docker::{self, Asked};
 use crate::health;
+use crate::sandbox::side::no_such_container;
 use crate::sandbox::CONTAINER_PREFIX;
-use crate::util::kv_lines;
+use crate::util::visible;
 
 /* THE REACHABILITY CHAIN, WAITED ON — machine → container → daemon → platform, and edge → browser. What connect's
 postflight runs with patience after a launch. `ic sandbox doctor` itself is the fix engine run read-only
@@ -211,33 +212,46 @@ fn skip_both(settled: &mut [Option<Outcome>; 5], why: &str) {
 
 // the links
 
+/// The container under its own name. Only docker's own word that there is none is an absence: a docker that does not
+/// answer says nothing about the sandbox, and nobody must be told to set it up again for that.
 fn probe_container(container: &str) -> Verdict {
-    let status = docker::ask(
-        &[
-            "inspect",
-            "--format",
-            "{{.State.Status}} {{.RestartCount}}",
-            container,
-        ],
-        docker::READ_LIMIT,
-    )
-    .said();
+    let ask =
+        |format, name| docker::ask(&["inspect", "--format", format, name], docker::READ_LIMIT);
+    match ask("{{.State.Status}} {{.RestartCount}}", container) {
+        Asked::Said(state) => return classify_container(&state, container),
+        Asked::Refused(why) if no_such_container(&why) => {}
+        Asked::Refused(why) => return unanswered(&why),
+        Asked::Silent => return unanswered(""),
+    }
     // An interrupted swap leaves the sandbox set aside under its parked name: that is not a sandbox to set up again.
-    let parked = format!("{container}{}", super::PARKED_SUFFIX);
-    if status.is_none()
-        && docker::ask(
-            &["inspect", "--format", "{{.Id}}", &parked],
-            docker::READ_LIMIT,
-        )
-        .said()
-        .is_some()
-    {
-        return Verdict::Settled(Outcome::Fail {
+    match ask("{{.Id}}", &format!("{container}{}", super::PARKED_SUFFIX)) {
+        Asked::Said(_) => Verdict::Settled(Outcome::Fail {
             problem: "an interrupted update left this sandbox set aside, with nothing started in its place.".to_string(),
             remedy: format!("put it back: ic sandbox start {}", slug_of(container)),
-        });
+        }),
+        Asked::Refused(why) if no_such_container(&why) => Verdict::Settled(Outcome::Fail {
+            problem: format!("no container named {container} on this machine."),
+            remedy:
+                "open this sandbox at https://app.intentic.dev and set it up again on this machine."
+                    .to_string(),
+        }),
+        Asked::Refused(why) => unanswered(&why),
+        Asked::Silent => unanswered(""),
     }
-    classify_container(status.as_deref(), container)
+}
+
+/// Docker did not say anything about the container: asked again until patience runs out.
+fn unanswered(why: &str) -> Verdict {
+    let said = visible(why.trim());
+    let problem = "Docker did not answer about this container";
+    Verdict::Pending(Outcome::Fail {
+        problem: if said.is_empty() {
+            format!("{problem}.")
+        } else {
+            format!("{problem}: {said}")
+        },
+        remedy: "check Docker itself: ic docker prepare --dry-run".to_string(),
+    })
 }
 
 /// The slug a container name carries, for the `ic sandbox …` remedies: ic is the one host authority, and a raw docker
@@ -248,15 +262,7 @@ fn slug_of(container: &str) -> &str {
         .unwrap_or(container)
 }
 
-fn classify_container(inspect: Option<&str>, container: &str) -> Verdict {
-    let Some(inspect) = inspect else {
-        return Verdict::Settled(Outcome::Fail {
-            problem: format!("no container named {container} on this machine."),
-            remedy:
-                "open this sandbox at https://app.intentic.dev and set it up again on this machine."
-                    .to_string(),
-        });
-    };
+fn classify_container(inspect: &str, container: &str) -> Verdict {
     let mut parts = inspect.split_whitespace();
     let status = parts.next().unwrap_or("?");
     let restarts: u32 = parts
@@ -292,7 +298,7 @@ fn classify_daemon(
         if let Some(looping) = crashing {
             let slug = slug_of(container);
             return Verdict::Settled(Outcome::Fail {
-                problem: format!("the daemon keeps crashing: {looping}."),
+                problem: format!("the daemon keeps crashing: {}.", visible(looping)),
                 remedy: format!(
                     "read its log (ic sandbox logs {slug} --tail 100); if this began with an update, go back to the version before it: ic sandbox rollback {slug}"
                 ),
@@ -322,7 +328,8 @@ fn classify_daemon(
         .or_else(|| health.get("ready"))
         .and_then(serde_json::Value::as_bool);
     if ready == Some(false) {
-        let step = health::running_step(health).unwrap_or_else(|| "converging".to_string());
+        let step = health::running_step(health)
+            .map_or_else(|| "converging".to_string(), |step| visible(&step));
         return Verdict::Pending(Outcome::Warn {
             problem: format!("the daemon answers but is still warming up ({step}) — it keeps going in the background."),
         });
@@ -352,8 +359,7 @@ fn classify_announce(health: Option<&serde_json::Value>, container: &str) -> Ver
     let detail = announce
         .get("detail")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("no detail")
-        .to_string();
+        .map_or_else(|| "no detail".to_string(), visible);
     let retrying = announce
         .get("retrying")
         .and_then(serde_json::Value::as_bool);
@@ -396,7 +402,7 @@ fn classify_announce(health: Option<&serde_json::Value>, container: &str) -> Ver
             })
         }
         other => Verdict::Settled(Outcome::Skip {
-            why: format!("unrecognized registration state '{other}'"),
+            why: format!("unrecognized registration state '{}'", visible(other)),
         }),
     }
 }
@@ -430,13 +436,24 @@ fn probe_dns(host: &str) -> Verdict {
 /// docker run that made it carried. Unreadable (no such container, no daemon) reads as nothing missing: a
 /// cause is never invented, and the container link above already names that case.
 fn missing_reach_env(container: &str) -> Vec<&'static str> {
-    let Some(text) = container_env_text(container) else {
+    let format = "{{range .Config.Env}}{{.}}{{printf \"\\x00\"}}{{end}}";
+    let asked = docker::ask(
+        &["inspect", "--format", format, container],
+        docker::READ_LIMIT,
+    );
+    let Some(env) = asked.said() else {
         return Vec::new();
     };
-    let lookup = kv_lines(&text);
+    // Apart at the NULs, since a value may hold a line that looks like another variable.
+    let given = |key: &str| {
+        env.split('\0').any(|pair| {
+            pair.split_once('=')
+                .is_some_and(|(name, value)| name == key && !value.trim().is_empty())
+        })
+    };
     ["SANDBOX_GRANT", "INGRESS_URL"]
         .into_iter()
-        .filter(|key| lookup(key).unwrap_or_default().is_empty())
+        .filter(|key| !given(key))
         .collect()
 }
 
@@ -486,61 +503,71 @@ fn classify_public(
     }
 }
 
-/// The container's own environment as KEY=value lines — the run that created this container is the only
-/// record of what it was given, and it answers for a stopped one too.
-fn container_env_text(container: &str) -> Option<String> {
-    let env = docker::ask(
-        &[
-            "inspect",
-            "--format",
-            "{{range .Config.Env}}{{.}}{{printf \"\\x00\"}}{{end}}",
-            container,
-        ],
-        docker::READ_LIMIT,
-    )
-    .said()?;
-    Some(env.replace('\0', "\n"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::World;
 
-    fn outcome(verdict: Verdict) -> Outcome {
-        match verdict {
-            Verdict::Settled(outcome) | Verdict::Pending(outcome) => outcome,
-        }
+    #[test]
+    fn only_dockers_word_that_there_is_no_container_is_an_absence() {
+        let world = World::new();
+        let said = || match probe_container("intentic-sandbox-x") {
+            Verdict::Settled(Outcome::Fail { problem, remedy }) => (true, problem, remedy),
+            Verdict::Pending(Outcome::Fail { problem, remedy }) => (false, problem, remedy),
+            _ => panic!("nothing runs here"),
+        };
+        world.docker.refused(
+            "inspect",
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.",
+        );
+        let (settled, problem, remedy) = said();
+        assert!(!settled, "asked again");
+        assert!(
+            problem.contains("Cannot connect to the Docker daemon"),
+            "{problem}"
+        );
+        assert!(!remedy.contains("set it up again on this machine"), "{remedy}");
+
+        world.docker.refused("inspect", "Error: No such object: x");
+        let (settled, _, remedy) = said();
+        assert!(settled && remedy.contains("set it up again on this machine"), "{remedy}");
+
+        world.docker.said("inspect --format {{.Id}}", "abc");
+        assert_eq!(said().2, "put it back: ic sandbox start x");
     }
 
     #[test]
-    fn a_missing_container_names_where_to_set_it_up_again() {
-        match outcome(classify_container(None, "intentic-sandbox-x")) {
-            Outcome::Fail { remedy, .. } => {
-                assert!(remedy.contains("set it up again on this machine"))
-            }
-            _ => panic!("missing container must fail"),
-        }
+    fn a_value_that_spells_another_variable_does_not_stand_for_it() {
+        let world = World::new();
+        world.environment(
+            &[
+                "NOTE=a\nSANDBOX_GRANT=b",
+                "INGRESS_URL=https://edge.example",
+            ],
+            &[],
+        );
+        assert_eq!(missing_reach_env("box"), ["SANDBOX_GRANT"]);
     }
 
     #[test]
     fn a_running_container_passes_and_a_crash_loop_is_named() {
         assert!(matches!(
-            classify_container(Some("running 0"), "c"),
+            classify_container("running 0", "c"),
             Verdict::Settled(Outcome::Pass)
         ));
-        match classify_container(Some("running 7"), "c") {
+        match classify_container("running 7", "c") {
             Verdict::Pending(Outcome::Fail { problem, .. }) => {
                 assert!(problem.contains("7 restarts"))
             }
             _ => panic!("a restart-heavy container is a crash loop"),
         }
-        match classify_container(Some("exited 0"), "intentic-sandbox-work") {
+        match classify_container("exited 0", "intentic-sandbox-work") {
             Verdict::Settled(Outcome::Fail { remedy, .. }) => {
                 assert_eq!(remedy, "start it: ic sandbox start work")
             }
             _ => panic!("an exited container must fail with ic's own start command"),
         }
-        match classify_container(Some("running 7"), "intentic-sandbox-work") {
+        match classify_container("running 7", "intentic-sandbox-work") {
             Verdict::Pending(Outcome::Fail { remedy, .. }) => {
                 assert_eq!(remedy, "read its log: ic sandbox logs work --tail 100")
             }

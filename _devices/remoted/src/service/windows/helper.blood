@@ -1,0 +1,317 @@
+/// `intentic-remoted desktop-helper`: the process the service starts as SYSTEM in the console session. It reads its
+/// configuration from stdin (and ends when stdin does), listens on `\\.\pipe\intentic-remoted-desktop-<session>` for the
+/// person's remoted, and has what `Screens` is serve each connection; on `\\.\pipe\intentic-remoted-admin-<session>` it
+/// serves administrator runs (`AdminRuns`), with the same checks. One loop does all of it.
+namespace remoted.service.windows
+
+/// Moves when either side's messages on the desktop pipe change meaning; a hello with another one is refused.
+pub const DESKTOP_PROTOCOL: u32 = 1
+
+/// What remoted says on the desktop pipe that is not about a screen. Never printed: a hello carries the secret.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "t", rename_all: "camelCase")
+pub enum ToHelper {
+    /// The first message: the protocol, and the secret the service wrote where only this user can read it.
+    Hello { protocol: u32, secret: str }
+    /// Remove the service: the installing user may take away what an administrator gave without another yes.
+    Uninstall
+}
+
+/// What the helper answers there that is not about a screen.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(tag: "t", rename_all: "camelCase")
+pub enum FromHelper {
+    Welcome { protocol: u32, version: str }
+    Refused { why: str }
+    /// The service is removing itself.
+    Uninstalling
+}
+
+/// What a caller is served with once it said hello: the computer's screens, and its input typed.
+pub shareable service Screens {
+    /// What the helper waits on, said before anybody joins; 0 once it waits no more.
+    fn waits_on(_port: u64) {}
+    /// A caller was let in; `peer` is its process.
+    fn joined(caller: u64, peer: u32) fails { Refused };
+    /// One message of the caller's that is not `ToHelper`'s. A failure ends its connection.
+    fn said(caller: u64, message: [u8]) fails { Refused };
+    fn left(caller: u64);
+    /// What there is to tell since this was last asked. A thread that has something to tell wakes the helper for it by
+    /// telling that port `TELLING` with the key `OWN`.
+    fn answers() -> Vec<Answer>;
+}
+
+pub enum Answer {
+    /// A message for a caller, as its JSON. One that leaves too much of it unread is let go of.
+    Tell { caller: u64, message: str }
+    /// Ctrl+Alt+Del, which only the service may send.
+    SecureAttention
+}
+
+/// The key of words that are the helper's own.
+pub const OWN: u64 = 0
+/// The desktop that takes input was switched.
+priv const SWITCHED: u32 = WORD
+/// `Screens` has something to tell.
+pub const TELLING: u32 = WORD + 1
+
+/// How long after a switch the desktop's name is read once more, in case the word came before the switch was done.
+priv const AGAIN_AFTER: u64 = 300_000_000
+/// How often it is read where Windows tells of no switch.
+priv const LOOK_EVERY: u64 = 500_000_000
+
+/// More than a few of the largest messages.
+const UNREAD_MOST: u64 = 16 << 20
+
+/// The service's one line to its helper is no longer than this.
+priv const CONFIG_MOST: u64 = 1 << 20
+
+priv const HELPER: str = "remoted::service::windows::helper"
+
+/// The person's remoted at the other end of the desktop pipe.
+priv linear struct Guest {
+    number: u64
+    peer: u32
+    pipe: Pipe
+    stage: Stage = .New
+    due: Option<u64>
+}
+
+priv linear struct Desktop {
+    port: Port
+    listener: Listener
+    guests: Vec<Guest> = []
+    secret: str
+    version: str
+    admin: AdminRuns
+    /// The number the next caller gets.
+    next: u64 = 1
+    /// The desktop's name as it was told last.
+    last: Option<Option<str>> = Option.None
+    look: Option<u64> = .Some(0)
+    /// How many looks are to come where Windows tells of a switch.
+    looks: u64 = 1
+    /// Windows tells of each switch.
+    is_told: bool
+}
+
+/// The helper's exit code; it ends with 0 when its stdin does.
+pub fn helper_main() -> u32 needs { Machine, Screens, std.sys.Stdio } {
+    let line: Vec<u8> = read_line(CONFIG_MOST) ?? { return 2 }
+    let config: HelperConfig = try { jsonx.decode<HelperConfig>(line)? } catch {
+        bad => {
+            // Where it is wrong and never what it says: the secret is in it.
+            remoted.log.error(HELPER, "the service's configuration does not parse: ${bad.describe([])}")
+            return 2
+        },
+    }
+    // The service holds stdin: when it goes, so does the helper.
+    let code: u32 = Native.leave_with_stdin()
+    if code != 0 {
+        remoted.log.error(HELPER, "nothing waits for the service's end: ${Failed { code }.said()}")
+        return 1
+    }
+    let port: Port = try { Port.open()? } catch {
+        why => {
+            remoted.log.error(HELPER, "a completion port: ${why.said()}")
+            return 1
+        },
+    }
+    let session: u32 = own_session()
+    code = Native.follow_desktop(port.raw, OWN, SWITCHED)
+    if code != 0 {
+        remoted.log.warn(HELPER, "the input desktop is not told by Windows here (${Failed { code }.said()}); looked at every half second")
+    }
+    let name: str = pipe_name(session)
+    let desktop: Desktop = Desktop {
+        port: move port,
+        listener: Listener.of(name, config.user_sid, session, config.clients, "", HELPER),
+        secret: config.secret.clone(),
+        version: config.version.clone(),
+        admin: AdminRuns.of(config, session),
+        is_told: code == 0,
+    }
+    remoted.log.info(HELPER, "helper in session $session listening on $name")
+    Screens.waits_on(desktop.port.raw)
+    let ended = try desktop.run()
+    Screens.waits_on(0)
+    desktop.close()
+    // Someone else holds the name.
+    if ended.is_err() { 1 } else { 0 }
+}
+
+/// One line of stdin. None when it ended before the line did, or the line is longer.
+priv fn read_line(most: u64) -> Option<Vec<u8>> needs { std.sys.Stdio } {
+    let into: std.bytes.Bytes = std.bytes.Bytes.new()
+    loop {
+        let from: u64 = into.len()
+        let some: u64 = (try std.sys.Stdio.read_in_max(mut into, most - from)).ok() ?? 0
+        if some == 0 { return if into.is_empty() || from == most { .None } else { .Some(into.view_of().to_vec()) } }
+        let end: u64 = std.bytes.find_byte(into.view_of(), from, into.len(), '\n')
+        if end < into.len() { return .Some(into.view_of()[0..end].to_vec()) }
+    }
+}
+
+/// One line to the service.
+priv fn say(what: HelperSays) needs { std.sys.Stdio } {
+    // Nobody reads it any more: this process is about to end with its stdin.
+    let _ = (try std.sys.Stdio.write_out(std.bytes.of_str("${jsonx.encode(what)}\n"))).is_ok()
+}
+
+/// Serves for as long as the service runs. Fails when the desktop pipe's name was someone else's.
+priv fn Desktop.run(mut d: Desktop) needs { Machine, Screens, std.sys.Stdio } fails { Taken } {
+    while true {
+        let now: u64 = std.sys.Clock.now()
+        d.look_at_desktop(now)
+        for guest in move std.mem.take(mut d.guests) {
+            guest.turn(d.secret, d.version, now)
+            if guest.has_left(now) { guest.close() } else { d.guests.push_linear(move guest) }
+        }
+        d.pass_on_answers(now)
+        d.admin.turn(d.port, mut d.next, now)
+        if d.guests.len() < MOST_CALLERS { d.listener.open(d.port, mut d.next, now)? }
+        let until: Option<u64> = sooner(sooner(d.look, d.listener.due()), d.admin.due())
+        for guest in d.guests { until = sooner(until, guest.due) }
+        if d.port.wait(until) is .Some(told) { d.hear(told, std.sys.Clock.now()) }
+    }
+}
+
+priv fn Desktop.hear(mut d: Desktop, told: Word, now: u64) needs { Machine } {
+    if told.key == OWN {
+        if told.what == SWITCHED {
+            d.look = .Some(now)
+            d.looks = 2
+        }
+        return
+    }
+    if d.listener.is_for(told) {
+        for joined in move d.listener.joined(told, now) {
+            let Joined { caller, peer, pipe } = move joined
+            remoted.log.info(HELPER, "process $peer connected")
+            let guest: Guest = Guest { number: caller, peer, pipe: move pipe, due: .Some(now + HELLO_PATIENCE) }
+            guest.pipe.read_on()
+            d.guests.push_linear(move guest)
+        }
+        return
+    }
+    for i in 0..d.guests.len() {
+        if d.guests[i].number == caller_of(told.key) {
+            d.guests[i].pipe.hear(told)
+            if d.guests[i].stage is .Leaving && told.what == WROTE { d.guests[i].due = .Some(now + LINGER) }
+            return
+        }
+    }
+    d.admin.told(told, now)
+}
+
+/// Tells the service which desktop takes input, for its state (and so `service status` and remoted's `/info`), when it
+/// changed.
+priv fn Desktop.look_at_desktop(mut d: Desktop, now: u64) needs { Native, std.sys.Stdio } {
+    let .Some(at) = d.look else { return }
+    if now < at { return }
+    let name: Option<str> = (try text_from(|mut out: [u16], mut used: u32| -> u32 { Native.desktop_name(mut out, mut used) })).ok()
+    if d.last != .Some(name.clone()) {
+        say(.Desktop(name.clone()))
+        d.last = .Some(name)
+    }
+    d.looks = if d.looks > 0 { d.looks - 1 } else { 0 }
+    d.look = if !d.is_told { .Some(now + LOOK_EVERY) } else if d.looks == 0 { .None } else { .Some(now + AGAIN_AFTER) }
+}
+
+priv fn Desktop.pass_on_answers(mut d: Desktop, now: u64) needs { Machine, Screens, std.sys.Stdio } {
+    for answer in move Screens.answers() {
+        match answer {
+            .SecureAttention => say(.Sas(true)),
+            .Tell { caller, message } => {
+                for i in 0..d.guests.len() {
+                    if d.guests[i].number != caller || !(d.guests[i].stage is .Known) { continue }
+                    d.guests[i].pipe.send(message)
+                    if d.guests[i].pipe.unsent() > UNREAD_MOST { d.guests[i].refuse("it does not read what it is told", now) }
+                }
+            },
+        }
+    }
+}
+
+priv fn Desktop.close(move d: Desktop) needs { Native } {
+    let Desktop { port, listener, guests, admin, .. } = move d
+    for guest in move guests { guest.close() }
+    listener.close()
+    admin.close()
+    port.close()
+}
+
+priv fn Guest.close(move g: Guest) needs { Native } {
+    let Guest { pipe, .. } = move g
+    pipe.close()
+}
+
+priv fn Guest.has_left(g: Guest, now: u64) -> bool {
+    g.stage is .Leaving && (g.pipe.over is .Some(_) || g.due is .Some(at) && now >= at)
+}
+
+priv fn Guest.turn(mut g: Guest, secret: str, version: str, now: u64) needs { Machine, Screens, std.sys.Stdio } {
+    while !(g.stage is .Leaving) {
+        let .Some(message) = g.pipe.next() else {
+            if g.pipe.over is .Some(why) {
+                remoted.log.info(HELPER, "process ${g.peer} hung up ($why)")
+                g.leave(now)
+            } else if g.due is .Some(at) && now >= at {
+                g.refuse("it did not say hello within 10 s", now)
+            }
+            break
+        }
+        let taken = try g.listen(message, secret, version)
+        if taken.err() is .Some(no) { g.refuse(no.why, now) }
+    }
+    if g.stage is .Leaving {
+        g.pipe.inbox.clear()
+        g.pipe.read_on()
+    }
+}
+
+/// Nothing more is done for it, and the log says why. It has a while to read what it was told.
+priv fn Guest.refuse(mut g: Guest, why: str, now: u64) needs { std.Log, Screens } {
+    remoted.log.warn(HELPER, "process ${g.peer}: $why")
+    g.leave(now)
+}
+
+priv fn Guest.leave(mut g: Guest, now: u64) needs { Screens } {
+    if g.stage is .Known { Screens.left(g.number) }
+    g.stage = .Leaving
+    g.due = .Some(now + LINGER)
+}
+
+priv fn Guest.tell(mut g: Guest, message: FromHelper) needs { Native, terminals.Native } { g.pipe.send(jsonx.encode(message)) }
+
+priv fn Guest.listen(mut g: Guest, message: [u8], secret: str, version: str) needs { Machine, Screens, std.sys.Stdio } fails { Refused } {
+    let read = try jsonx.decode<ToHelper>(message)
+    let said: Option<ToHelper> = read.ok()
+    if g.stage is .New {
+        if said is .Some(.Hello { protocol, secret: theirs }) {
+            if !remoted.service.admin.same_secret(theirs, secret) {
+                g.tell(.Refused { why: "a wrong secret" })
+                fail Refused { why: "it said hello with a wrong secret" }
+            }
+            g.tell(.Welcome { protocol: DESKTOP_PROTOCOL, version: version.clone() })
+            if protocol != DESKTOP_PROTOCOL {
+                fail Refused { why: "it speaks protocol $protocol, this helper $DESKTOP_PROTOCOL" }
+            }
+            Screens.joined(g.number, g.peer)?
+            g.stage = .Known
+            g.pipe.most = MESSAGE_MOST
+            g.due = .None
+            return
+        }
+        fail Refused { why: "it began with something else than a hello" }
+    }
+    match said {
+        .Some(.Hello { .. }) => {},
+        .Some(.Uninstall) => {
+            remoted.log.info(HELPER, "process ${g.peer} asked for the service to be removed")
+            g.tell(.Uninstalling)
+            say(.Uninstall(true))
+        },
+        .None => Screens.said(g.number, message)?,
+    }
+}

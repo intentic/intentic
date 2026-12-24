@@ -1,0 +1,262 @@
+/// The smaller things around the agent's words, as the web's phone transcript draws them: an answered need, a message the
+/// sandbox or the app composed, a review's findings, a background job, something asked of a person, and the documents a turn
+/// made.
+namespace mobile.conversation
+
+/// How much of the sandbox's own words a line says before its words are opened.
+priv const OPENING_CHARS: u64 = 120
+
+/// An answered need: its title, and how it ended in its card's colour.
+fn need_wake(mut b: mobile.render.Builder, need: mobile.wire.NeedWake) {
+    let met: bool = need.outcome == "met"
+    let tone: i32 = if met { mobile.render.TONE_SUCCESS } else { mobile.render.TONE_DANGER }
+    let start: i32 = b.at()
+    b.icon(if met { glyph.CHECK_CIRCLE } else { glyph.TIMES }, tone)
+    b.toned(need.title, mobile.render.TONE_CONTENT)
+    b.push("  ")
+    b.say_toned(if met { mobile.words.CHAT_NOTICE_PARTS_GIVEN } else { mobile.words.CHAT_NOTICE_PARTS_DECLINED }, tone)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+}
+
+/// Whether this sandbox itself spoke a row.
+fn is_sandbox(row: mobile.wire.TranscriptRow) -> bool { row.speaker is .Some(.Sandbox { .. }) }
+
+/// What a prompt nobody typed is for, and who sent it.
+struct Errand {
+    icon: i32
+    label: mobile.words.Word
+    from: mobile.words.Word
+}
+
+priv fn errand_of(name: str) -> Option<Errand> {
+    match name {
+        "land-conflict" => .Some(Errand {
+            icon: glyph.REFRESH,
+            label: mobile.words.CHAT_ERRANDS_RESOLVING_LAND_CONFLICT,
+            from: mobile.words.CHAT_ERRANDS_SENT_BY_APP_LANDING,
+        }),
+        "verify-nudge" => .Some(Errand {
+            icon: glyph.CHECK_CIRCLE,
+            label: mobile.words.CHAT_ERRANDS_CHECKING_WORK_JUST_DID,
+            from: mobile.words.CHAT_ERRANDS_SENT_BY_SANDBOX_TURN,
+        }),
+        "land-breakage" => .Some(Errand {
+            icon: glyph.WRENCH,
+            label: mobile.words.CHAT_ERRANDS_FIXING_WHAT_LAND_BROKE,
+            from: mobile.words.CHAT_ERRANDS_SENT_BY_SANDBOX_LAND,
+        }),
+        "land-fix" | "land-fix-nudge" => .Some(Errand {
+            icon: glyph.WRENCH,
+            label: mobile.words.CHAT_ERRANDS_FIXING_FAILING_MAIN_LINE,
+            from: mobile.words.CHAT_ERRANDS_STARTED_BY_SANDBOX_FAILING_MAIN,
+        }),
+        "land-held" => .Some(Errand {
+            icon: glyph.WRENCH,
+            label: mobile.words.CHAT_ERRANDS_MAIN_FAILED_ON_ITS_WORK,
+            from: mobile.words.CHAT_ERRANDS_SENT_BY_SANDBOX_HELD,
+        }),
+        "push-fix" | "push-fix-nudge" => .Some(Errand {
+            icon: glyph.WRENCH,
+            label: mobile.words.CHAT_ERRANDS_FIXING_PUSH_FINDINGS,
+            from: mobile.words.CHAT_ERRANDS_SENT_BY_SANDBOX_PUSH,
+        }),
+        "ci-fix" | "ci-fix-nudge" => .Some(Errand {
+            icon: glyph.WRENCH,
+            label: mobile.words.CHAT_ERRANDS_FIXING_FAILED_CI,
+            from: mobile.words.CHAT_ERRANDS_SENT_BY_SANDBOX_CI,
+        }),
+        _ => .None,
+    }
+}
+
+/// A prompt the sandbox or the app composed (errands.ts): one quiet line naming what it is for and who sent it, the prompt
+/// itself a press away. Any other words the sandbox spoke say its opening sentence instead (errands.ts `sandboxWords`),
+/// never the owner's bubble. `false` for an errand this build does not know, drawn as the prompt it is.
+fn errand(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) -> bool {
+    let known: Option<Errand> = errand_of(row.errand ?? "")
+    // Said by its opening sentence where no errand names it, code marks dropped.
+    let first: str = "${first_sentence(first_line(trimmed(row.text)))}"
+    let opening: str = first.replace("`", "")
+    if known is .None && (!is_sandbox(row) || opening.len() == 0) { return false }
+    let start: i32 = b.at()
+    b.icon(if known is .Some(e) { e.icon } else { glyph.SERVER }, mobile.render.TONE_SUBTLE)
+    let at: i32 = b.at()
+    b.push("↳ ")
+    if known is .Some(e) {
+        b.say(e.label)
+        b.push(" · ")
+        b.say(e.from)
+    } else {
+        b.say(mobile.words.CHAT_ERRANDS_FROM_SANDBOX)
+        b.push(" · ")
+        b.push(cut(opening, OPENING_CHARS))
+    }
+    b.push(" ")
+    chevron(mut b, c.pressed.is_open(PART_PROMPT))
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    folds(mut b, start, PART_PROMPT)
+    if c.pressed.is_open(PART_PROMPT) {
+        b.push("\n")
+        let at: i32 = b.at()
+        b.toned(trimmed(row.text), mobile.render.TONE_MUTED)
+        b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
+    }
+    true
+}
+
+/// A code review's findings, inline where the agent reported them (ChatReviewCard.vue): its title and count, a line per
+/// finding with the file it is in, a press away.
+fn review(mut b: mobile.render.Builder, found: std.json.Value) {
+    let findings: Option<view std.json.Value> = items_in(found, "findings")
+    let count: u64 = count_of(findings)
+    let start: i32 = b.at()
+    b.icon(glyph.SEARCH, mobile.render.TONE_LINK)
+    let at: i32 = b.at()
+    b.say(mobile.words.CHAT_CHAT_REVIEW_TITLE)
+    b.span(at, b.at(), mobile.render.SPAN_BOLD, 0)
+    b.push("\t")
+    let end: i32 = b.at()
+    if count == 0 {
+        b.say(mobile.words.CHAT_CHAT_REVIEW_CLEAN)
+    } else {
+        b.count(mobile.words.CHAT_CHAT_REVIEW_FINDINGS, count.to_i64())
+    }
+    far_edge(mut b, end, mobile.render.TONE_SUBTLE)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, HEAD)
+    if mobile.wire.flag_in(found, "superseded") { return }
+    for i in 0..count {
+        let .Some(finding) = item_of(findings, i) else { break }
+        b.push("\n")
+        let start: i32 = b.at()
+        let priority: Option<i64> = whole_in(finding, "priority")
+        let worst: i64 = priority ?? -1
+        b.icon(glyph.CIRCLE_FILL, if worst == 0 || worst == 1 {
+            mobile.render.TONE_DANGER
+        } else if worst == 2 {
+            mobile.render.TONE_WARNING
+        } else {
+            mobile.render.TONE_SUBTLE
+        })
+        if priority is .Some(n) {
+            let at: i32 = b.at()
+            b.push("P")
+            b.number(n)
+            b.push(" ")
+            b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        }
+        b.toned(
+            mobile.wire.text_in(finding, "title") ?? (mobile.wire.text_in(finding, "summary") ?? ""),
+            mobile.render.TONE_CONTENT,
+        )
+        if mobile.wire.text_in(finding, "file") is .Some(file) {
+            b.push("\n")
+            let at: i32 = b.at()
+            let line: str = if whole_in(finding, "line") is .Some(n) { ":$n" } else { "" }
+            mono(mut b, file_name(file))
+            b.push(line)
+            b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+            goes_to(mut b, at, "file:$file$line")
+            b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
+        }
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    }
+}
+
+/// A whole number field of a payload.
+priv fn whole_in(value: std.json.Value, name: str) -> Option<i64> { value.get_view(name)?.as_i64() }
+
+/// A background job the agent started (ChatJobRow.vue): its label, and when it started; a press shows its command. Its live
+/// state (running, finished, its ports) is the daemon's job record, which this build does not read.
+fn job(mut b: mobile.render.Builder, started: mobile.wire.BackgroundJob, c: Context) {
+    let open: bool = c.pressed.is_open(PART_DETAILS)
+    let start: i32 = b.at()
+    b.icon(glyph.TERMINAL, mobile.render.TONE_SUBTLE)
+    b.toned(started.label, mobile.render.TONE_CONTENT)
+    b.push("\n")
+    let at: i32 = b.at()
+    b.fill(mobile.words.CHAT_CHAT_JOB_ROW_UNTRACKED, .None) { b, _name =>
+        clock(mut b, started.started_at.at, c.settings.clock_offset)
+    }
+    b.push(" ")
+    chevron(mut b, open)
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    folds(mut b, start, PART_DETAILS)
+    if open {
+        b.push("\n")
+        let at: i32 = b.at()
+        b.toned("$$ ", mobile.render.TONE_SUBTLE)
+        b.push(trimmed(started.command))
+        b.span(at, b.at(), mobile.render.SPAN_OUTPUT, 0)
+        b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
+    }
+}
+
+/// Something the agent asked a person for, as it was raised: its glyph and its title. Its live state and its answer are the
+/// needs panel's.
+fn need(mut b: mobile.render.Builder, asked: std.json.Value) {
+    let subject: view std.json.Value = asked.get_view("subject") ?? asked
+    let title: Option<view str> = mobile.wire.text_in(asked, "title")
+    if title is .None { title = mobile.wire.text_in(subject, "name") }
+    if title is .None { title = mobile.wire.text_in(subject, "entry") }
+    let .Some(words) = title else { return }
+    let start: i32 = b.at()
+    b.icon(match mobile.wire.text_in(subject, "kind") ?? "" {
+        "secret" => glyph.KEY,
+        "capability" => glyph.BOLT,
+        "grant" => glyph.SHIELD,
+        _ => glyph.QUESTION_CIRCLE,
+    }, mobile.render.TONE_WARNING)
+    b.toned(words, mobile.render.TONE_CONTENT)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+}
+
+/// The documents a turn made (ChatTurnDeliverables.vue): each a chip a press opens, named by its kind.
+fn documents(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
+    let paths: Vec<str> = []
+    for tool in row.tools ?? [] {
+        if !(tool.status is .Completed) || !(tool.category is .Edit | .Execute) { continue }
+        for place in tool.locations ?? [] { add_document(mut paths, place.path) }
+        if !(tool.category is .Edit) { continue }
+        for content in tool.content ?? [] { if content is .Diff { path, .. } { add_document(mut paths, path) } }
+    }
+    if paths.len() == 0 { return }
+    b.block(false)
+    for i in 0..paths.len() {
+        let path: view str = paths[i]
+        let .Some(kind) = document_kind(path) else { continue }
+        if i > 0 { b.push("\n") }
+        let start: i32 = b.at()
+        b.icon(if std.text.ascii_lower_str("$path").ends_with(".pdf") { glyph.FILE_PDF } else { glyph.FILE }, mobile.render.TONE_LINK)
+        b.styled(file_name(path), mobile.render.SPAN_BOLD, 0)
+        b.push("  ")
+        b.say_toned(kind, mobile.render.TONE_SUBTLE)
+        goes_to(mut b, start, "file:$path")
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    }
+}
+
+priv fn add_document(mut paths: Vec<str>, path: str) {
+    if document_kind(path) is .Some(_) && !paths.contains(path) { paths.push(path.clone()) }
+}
+
+/// The kind a document's extension names, for the extensions a turn's deliverables are (deliverables.ts).
+priv fn document_kind(path: str) -> Option<mobile.words.Word> {
+    let .Ok(dot) = try path.rfind(".") else { return .None }
+    let extension: str = std.text.ascii_lower_str("${path[dot + 1..]}")
+    match extension {
+        "docx" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_WORD),
+        "pptx" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_SLIDES),
+        "xlsx" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_SHEET),
+        "pdf" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_PDF),
+        "html" | "htm" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_PAGE),
+        "odt" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODT),
+        "ods" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODS),
+        "odp" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_ODP),
+        "rtf" => .Some(mobile.words.CHAT_CHAT_TURN_DELIVERABLES_RTF),
+        _ => .None,
+    }
+}

@@ -13,7 +13,9 @@ then the new block, so a missing chain is no error), and keeps its sets, so the 
 WHY PER SANDBOX RATHER THAN THE TABLE WHOLE. On a Windows PC, ic on Windows and ic in a WSL distro drive the same engine,
 and each holds the policies of the sandboxes it keeps (side.rs) in its own home. A whole-table replace by one side would
 drop the other side's fences until that side's next round. Replacing only one's own sandboxes' objects, in one
-transaction that either all lands or none of it does, keeps both. The table goes once no sandbox has a chain in it.
+transaction that either all lands or none of it does, keeps both. For the same reason the table stays when the last
+chain is out of it: nft has no "delete it if it is empty", and one that another ic filled in the meantime would go with
+that sandbox's fence in it. Empty, it does nothing.
 
 REJECT, NEVER DROP: a fenced connection fails at once, not after a timeout an agent would sit through. TCP gets a reset
 (ECONNREFUSED, immediately, and never rate-limited by the kernel); everything else gets ICMP administratively-prohibited
@@ -108,18 +110,29 @@ fn by_daddr(out: &mut Vec<String>, nets: &[Net], rest: &str) {
 }
 
 /// The first rules of both base chains: anything not from this sandbox goes back to the hook untouched, and so does
-/// anything from a sibling sharing its network. Pure.
+/// anything from a sibling sharing its network. What came in from ic's own network for it is its own whatever its
+/// source says, so none of these lets that go. Pure.
 fn dispatch(out: &mut Vec<String>, fence: &Fence) {
+    let elsewhere = match &fence.bridge {
+        Some(name) => format!("iifname != \"{name}\" "),
+        None => String::new(),
+    };
     for (v6, word, proto) in [(false, "ip", "ipv4"), (true, "ip6", "ipv6")] {
         let nets = family(&fence.sources, v6);
         if nets.is_empty() {
-            out.push(format!("meta nfproto {proto} return"));
+            out.push(format!("{elsewhere}meta nfproto {proto} return"));
             continue;
         }
-        out.push(format!("{word} saddr != {} return", set_of(&nets)));
+        out.push(format!(
+            "{elsewhere}{word} saddr != {} return",
+            set_of(&nets)
+        ));
         let siblings = family(&fence.excluded, v6);
         if !siblings.is_empty() {
-            out.push(format!("{word} saddr {} return", set_of(&siblings)));
+            out.push(format!(
+                "{elsewhere}{word} saddr {} return",
+                set_of(&siblings)
+            ));
         }
     }
 }
@@ -130,6 +143,17 @@ const SETTLED: [&str; 2] = [
     "ct state established,related accept",
     "icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, nd-redirect } accept",
 ];
+
+/// Every IPv6 host says which groups it is in, from a link-local address: no attempt at anything.
+const GROUPS: &str =
+    "icmpv6 type { mld-listener-report, mld-listener-done, mld2-listener-report } accept";
+
+fn settled(out: &mut Vec<String>, fence: &Fence) {
+    out.extend(SETTLED.iter().map(|rule| rule.to_string()));
+    if fence.bridge.is_some() {
+        out.push(GROUPS.to_string());
+    }
+}
 
 fn refuse(id: &str) -> String {
     format!("goto sbx_{id}_refuse")
@@ -210,7 +234,7 @@ fn block(sandbox: &Sandbox) -> String {
     // Forward: to the LAN and the internet.
     let mut forward: Vec<String> = Vec::new();
     dispatch(&mut forward, &sandbox.fence);
-    forward.extend(SETTLED.iter().map(|rule| rule.to_string()));
+    settled(&mut forward, &sandbox.fence);
     if !sandbox.fence.peers.is_empty() {
         forward.push("# peers on its own networks".to_string());
         by_daddr(&mut forward, &sandbox.fence.peers, " accept");
@@ -242,7 +266,7 @@ fn block(sandbox: &Sandbox) -> String {
     // sandbox's subnet (the gateway): never the sandbox's.
     let mut input: Vec<String> = vec!["iifname \"lo\" return".to_string()];
     dispatch(&mut input, &sandbox.fence);
-    input.extend(SETTLED.iter().map(|rule| rule.to_string()));
+    settled(&mut input, &sandbox.fence);
     before_ways(&mut input, sandbox, &id);
     ways_to_addresses(&mut input, &sandbox.ways);
     for way in sandbox.ways.iter().filter(|way| way.host) {
@@ -287,15 +311,15 @@ fn take_out_chains(text: &mut String, id: &str) {
     }
 }
 
-/// One transaction for `changes`: every change lands, or none does. `drop_table` takes the whole table out instead
-/// of leaving it empty (the caller read that no other sandbox has chains in it). Pure.
-pub fn transaction(changes: &[Change], drop_table: bool) -> String {
+/// The transaction that takes the whole table out, and every sandbox's fence with it. Pure.
+pub fn without_table() -> String {
+    format!("{}delete table {TABLE}\n", transaction(&[]))
+}
+
+/// One transaction for `changes`: every change lands, or none does. Pure.
+pub fn transaction(changes: &[Change]) -> String {
     let mut text =
         format!("# ic sandbox egress: one transaction, all or nothing\nadd table {TABLE}\n");
-    if drop_table {
-        text.push_str(&format!("delete table {TABLE}\n"));
-        return text;
-    }
     for change in changes {
         let id = match change {
             Change::Fence(sandbox) => id(&sandbox.slug),
@@ -342,6 +366,7 @@ mod tests {
                 excluded: vec![],
                 peers: nets(&["172.20.0.0/16", "fd00:20::/64"]),
                 networks: vec![],
+                bridge: None,
             },
             never: nets(&["192.168.1.1"]),
             never_host: false,
@@ -388,6 +413,7 @@ mod tests {
                 excluded: nets(&["172.30.0.3", "172.30.0.4"]),
                 peers: nets(&["172.30.0.0/16"]),
                 networks: vec!["work_default".into()],
+                bridge: None,
             },
             never: vec![],
             never_host: true,
@@ -423,7 +449,7 @@ mod tests {
     fn a_network_mode_sandbox_renders_as_its_golden() {
         golden(
             "network.nft",
-            &transaction(&[Change::Fence(network_mode())], false),
+            &transaction(&[Change::Fence(network_mode())]),
         );
     }
 
@@ -431,25 +457,22 @@ mod tests {
     fn an_address_mode_sandbox_renders_as_its_golden() {
         golden(
             "address.nft",
-            &transaction(&[Change::Fence(address_mode())], false),
+            &transaction(&[Change::Fence(address_mode())]),
         );
     }
 
     #[test]
     fn taking_a_sandbox_out_and_dropping_the_table_render_as_their_goldens() {
-        golden(
-            "remove.nft",
-            &transaction(&[Change::Remove(id("work"))], false),
-        );
+        golden("remove.nft", &transaction(&[Change::Remove(id("work"))]));
         assert_eq!(
-            transaction(&[], true),
+            without_table(),
             "# ic sandbox egress: one transaction, all or nothing\nadd table inet intentic_egress\ndelete table inet intentic_egress\n"
         );
     }
 
     #[test]
     fn the_order_is_settled_peers_never_allow_ways_then_the_private_ranges() {
-        let text = transaction(&[Change::Fence(network_mode())], false);
+        let text = transaction(&[Change::Fence(network_mode())]);
         let forward = text
             .split("\tchain sbx_")
             .skip(1)
@@ -473,6 +496,27 @@ mod tests {
         // No word nftables reserves is a chain's whole name.
         for reserved in ["chain fwd ", "chain input ", "chain forward "] {
             assert!(!text.contains(reserved), "{reserved}");
+        }
+    }
+
+    #[test]
+    fn what_comes_in_from_its_own_networks_interface_is_fenced_whatever_address_it_says_it_has() {
+        let mut sandbox = network_mode();
+        sandbox.fence.bridge = Some("br-0123456789ab".into());
+        sandbox.fence.excluded = nets(&["172.30.0.3"]);
+        sandbox.fence.sources = nets(&["172.20.0.0/16"]);
+        let text = transaction(&[Change::Fence(sandbox)]);
+        // Both chains let go only of what came in elsewhere: an IPv6 link-local source is in no subnet of a network
+        // that has none of that family.
+        for rule in [
+            "iifname != \"br-0123456789ab\" ip saddr != { 172.20.0.0/16 } return",
+            "iifname != \"br-0123456789ab\" ip saddr { 172.30.0.3 } return",
+            "iifname != \"br-0123456789ab\" meta nfproto ipv6 return",
+        ] {
+            assert_eq!(text.matches(&format!("\t\t{rule}\n")).count(), 2, "{rule}");
+        }
+        for line in text.lines().filter(|line| line.ends_with(" return")) {
+            assert!(line.contains("iifname"), "{line}");
         }
     }
 

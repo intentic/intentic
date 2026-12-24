@@ -1,0 +1,145 @@
+namespace netd.fallback
+
+priv const APART: u64 = 5 * netd.span.SECOND
+
+priv fn build(hash: str) -> netd.builds.Build { netd.builds.Build { hash: hash.clone(), built_at: 1 } }
+
+// Boots that never reach ready, the way netd's backoff spaces them.
+priv fn strike(mut judge: Judge, live: str, kept: Option<str>, mut at: u64) -> Choice {
+    let choice: Choice = judge.choose(.Some(build(live)), if kept is .Some(hash) { .Some(build(hash)) } else { .None }, at)
+    let _ = judge.exited(false, at)
+    at += APART
+    choice
+}
+
+priv fn strikes(mut judge: Judge, live: str, kept: Option<str>, mut at: u64, times: u64) -> bool {
+    for _ in 0..times { if strike(mut judge, live, kept, mut at) != .Live { return false } }
+    true
+}
+
+test "three failed boots start the kept build once and stay on it" {
+    let judge: Judge = Judge.new()
+    let at: u64 = netd.span.SECOND
+    assert strikes(mut judge, "bad", .Some("good"), mut at, STRIKES)
+    assert judge.choose(.Some(build("bad")), .Some(build("good")), at) == .Kept { from: build("bad"), to: build("good"), first: true }
+    assert judge.exited(true, at) is .None
+    // A crash after ready, on the kept build, restarts the kept build without a second record.
+    assert judge.choose(.Some(build("bad")), .Some(build("good")), at) == .Kept { from: build("bad"), to: build("good"), first: false }
+}
+
+test "a kept build that fails too is given up for the live one, never back and forth" {
+    let judge: Judge = Judge.new()
+    let at: u64 = netd.span.SECOND
+    assert strikes(mut judge, "bad", .Some("good"), mut at, STRIKES)
+    for n in 1..=STRIKES {
+        assert judge.choose(.Some(build("bad")), .Some(build("good")), at) is .Kept { .. }
+        let given: Option<GaveUp> = judge.exited(false, at)
+        assert (given == .Some(GaveUp { from: build("bad"), to: build("good") })) == (n == STRIKES)
+        at += APART
+    }
+    assert strikes(mut judge, "bad", .Some("good"), mut at, STRIKES * 3)
+}
+
+test "a new build is tried first with strikes of its own" {
+    let judge: Judge = Judge.new()
+    let at: u64 = netd.span.SECOND
+    assert strikes(mut judge, "bad", .Some("good"), mut at, STRIKES)
+    assert judge.choose(.Some(build("bad")), .Some(build("good")), at) is .Kept { .. }
+    assert judge.choose(.Some(build("fixed")), .Some(build("good")), at) == .Live
+    // Two strikes against the new build are not three.
+    assert strikes(mut judge, "fixed", .Some("good"), mut at, 2)
+    assert judge.choose(.Some(build("fixed")), .Some(build("good")), at) == .Live
+}
+
+test "nothing rolls back without a different kept build, or on failures far apart" {
+    let judge: Judge = Judge.new()
+    let at: u64 = netd.span.SECOND
+    for _ in 0..STRIKES * 2 {
+        assert strikes(mut judge, "bad", .None, mut at, 1)
+        assert strikes(mut judge, "bad", .Some("bad"), mut at, 1)
+    }
+    judge = Judge.new()
+    for _ in 0..STRIKES * 2 {
+        assert strikes(mut judge, "flaky", .Some("good"), mut at, 1)
+        at += STRIKE_WINDOW
+    }
+    // A boot that reached ready in between clears the count.
+    judge = Judge.new()
+    for round in 0..STRIKES * 2 {
+        let _ = judge.choose(.Some(build("flaky")), .Some(build("good")), at)
+        let _ = judge.exited(round % 2 == 0, at)
+    }
+    assert judge.choose(.Some(build("flaky")), .Some(build("good")), at) == .Live
+    // Trees nobody can read are run as they are.
+    assert judge.choose(.None, .Some(build("good")), at) == .Live
+}
+
+test "the loader is the one beside this file" {
+    provide { std.sys.Host } {
+        // From the repository's root, or from the package.
+        let beside: Option<str> = netd.files.text("_sandbox/netd/crates/netd/src/fallback-hook.mjs")
+        if beside is .None { beside = netd.files.text("src/fallback-hook.mjs") }
+        assert beside == .Some(netd.fallback.hook.SOURCE)
+    }
+}
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Recorded { kind: str, to: netd.builds.Build, step: Option<str> }
+
+/// What a Node started as `launch` has it said, and whether it ended well.
+priv fn ran(launch: Launch) -> Option<(bool, str)> needs { std.sys.Process, std.sys.Env } {
+    let words: Vec<str> = netd.testing.texts(launch.arguments)
+    let environment: Vec<str> = launch.environment.clone()
+    environment.push("PATH=${std.sys.Env.var("PATH") ?? ""}")
+    let output: std.sys.Output = (try std.sys.Process.run_status(std.sys.Command {
+        program: words[0].clone(),
+        args: words.slice(1, words.len()),
+        cwd: "",
+        env: .Some(environment),
+        stdout: .Capture,
+        stderr: .Inherit,
+        timeout_ns: 60 * netd.span.SECOND,
+    })).ok()?
+    .Some((output.status is .Code { code: 0 }, output.stdout.clone()))
+}
+
+// The whole way back on a real Node: a build that throws at load fails three starts, the fourth runs the kept build through netd's own
+// loader and is told it was rolled back, and a module the broken build deleted is still found.
+test "the fourth start runs the kept build through the loader" {
+    provide { std.sys.Host, netd.native.Native, std.Log.Null } {
+        let root: str = netd.testing.scratch("launch")
+        defer netd.testing.sweep("launch")
+        let tree: str = "$root/live/dist"
+        std.sys.Fs.make_dir_all(tree)?
+        netd.files.put("$root/live/package.json", "{\"type\":\"module\"}")?
+        netd.files.put("$tree/main.js", "import { v } from \"./b.js\"; console.log(v, process.env.INTENTIC_ROLLED_BACK !== undefined);")?
+        netd.files.put("$tree/b.js", "export const v = \"good\";")?
+        let history: str = "$root/history"
+        let trees: Vec<str> = [tree.clone()]
+        let .Some(good) = netd.builds.fingerprint(trees) else { assert false }
+        assert netd.builds.keep("$history/daemon-builds", trees, good)?
+        std.sys.Fs.remove("$tree/b.js")?
+        netd.files.put("$tree/main.js", "throw new TypeError(\"broken build\");")?
+        netd.files.put("$history/$BOOT_FAILURE_FILE", "{\"at\":1,\"version\":\"0.0.0\",\"error\":\"TypeError: broken build\",\"step\":\"Opening the netd door\"}")?
+
+        let fallback: Fallback = Fallback.new(trees, history, root, netd.records.Records.in_dir("$root/logs"))
+        // The program's own name is the first word of what is started.
+        let arguments: Vec<std.bytes.Bytes> = netd.testing.line(["node", "$tree/main.js"])
+        for _ in 0..STRIKES {
+            let launch: Launch = fallback.launch(arguments)
+            assert !launch.on_kept && netd.testing.texts(launch.arguments) == netd.testing.texts(arguments) && launch.build is .Some(_)
+            fallback.exited(false)
+        }
+        let launch: Launch = fallback.launch(arguments)
+        assert launch.on_kept
+        assert launch.arguments.len() == 3 && launch.arguments[0].view_of().eq(b"node") && launch.arguments[1].view_of().starts_with(b"--import=")
+        let line: str = std.text.join(launch.environment, "\n")
+        assert line.contains("INTENTIC_FALLBACK_ROOT=$history/daemon-builds/last-good") && line.contains("INTENTIC_ROLLED_BACK={")
+        assert ran(launch) == .Some((true, "good true\n"))
+        let written: str = netd.files.text("$root/logs/${netd.records.NETD_KILLS_FILE}") ?? ""
+        let recorded: Recorded = jsonx.decode<Recorded>(written.trim())?
+        assert recorded.kind == "rolled-back" && recorded.to.hash == good.hash
+        assert recorded.step == .Some("Opening the netd door")
+    }
+}

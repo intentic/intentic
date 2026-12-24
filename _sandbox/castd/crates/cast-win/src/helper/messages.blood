@@ -1,0 +1,114 @@
+/// What remoted (the viewers' side, in the person's session) and the helper (SYSTEM, in the same session) say to each other
+/// about screens. JSON, one message per frame of the pipe; the picture itself never crosses it, only where it changed: the
+/// helper's mirror texture is shared with remoted's device by an NT handle the helper duplicates into remoted's process.
+///
+/// The hello, the welcome and the service's removal are the pipe's own (remoted's `service.windows`).
+namespace cast.win.helper
+
+@derive(Eq, Show, jsonx.Json)
+@jsonx.Json(tag: "t", rename_all: "camelCase")
+pub enum ToHelper {
+    /// Duplicate this monitor for me; `id` names this duplication in every answer (a monitor captured again after a mode
+    /// change overlaps its previous capture for a moment).
+    Open { id: u64, monitor: str }
+    /// Stop that duplication.
+    Close { id: u64 }
+    /// A viewer's input for this monitor (its clipboard stays in remoted, which owns the person's clipboard).
+    Input { monitor: str, event: Input }
+}
+
+@derive(Eq, Show, jsonx.Json)
+@jsonx.Json(tag: "t", rename_all: "camelCase")
+pub enum FromHelper {
+    /// The duplication's mirror: an NT handle valid in remoted's process, the texture's size.
+    Opened { id: u64, handle: u64, width: u32, height: u32 }
+    OpenFailed { id: u64, why: str }
+    /// Areas of the mirror that changed: left, top, right, bottom.
+    Rects { id: u64, rects: Vec<Vec<u32>> }
+    /// The monitor changed size, moved to another GPU, or the GPU was reset.
+    Rebuild { id: u64 }
+    /// The monitor is gone.
+    Gone { id: u64, why: str }
+    /// Duplication is not offered, or refused with the person's own desktop showing: GDI stands in.
+    Fallback { id: u64, why: str }
+    Cursor { id: u64, cursor: browser_wire.MediaCursor }
+    Status { id: u64, status: cast.win.session.CaptureStatus }
+}
+
+/// The modifier flags of an event, on the wire.
+@derive(Copy, Eq, Show, jsonx.Json)
+pub struct Mods {
+    @jsonx.Json(omit: true) pub ctrl: Option<bool>
+    @jsonx.Json(omit: true) pub shift: Option<bool>
+    @jsonx.Json(omit: true) pub alt: Option<bool>
+}
+
+/// An input event on the wire, all but the clipboard (remoted keeps it).
+@derive(Eq, Show, jsonx.Json)
+@jsonx.Json(tag: "k", rename_all: "camelCase")
+pub enum Input {
+    Mouse {
+        client: u64
+        action: browser_wire.PointerAction
+        x: i32
+        y: i32
+        button: Option<u8>
+        buttons: Option<u8>
+        mods: Mods
+    }
+    Scroll { x: i32, y: i32, dx: f64, dy: f64 }
+    Key {
+        client: u64
+        key: str
+        code: Option<str>
+        id: str
+        action: browser_wire.KeyAction
+        mods: Mods
+        altgr: bool
+    }
+    Text { text: str }
+    ReleaseAll { client: u64 }
+    Shutdown
+}
+
+priv fn to_wire(m: cast.input.Mods) -> Mods { Mods { ctrl: m.ctrl, shift: m.shift, alt: m.alt } }
+
+priv fn Mods.back(m: Mods) -> cast.input.Mods { cast.input.Mods { ctrl: m.ctrl, shift: m.shift, alt: m.alt } }
+
+/// The wire form of an event; None for the clipboard.
+pub fn Input.of(event: cast.input.InputEvent) -> Option<Input> {
+    match event {
+        .Mouse(m) => .Some(.Mouse {
+            client: m.client, action: m.action, x: m.x, y: m.y, button: m.button, buttons: m.buttons, mods: to_wire(m.mods),
+        }),
+        .Scroll { x, y, dx, dy } => .Some(.Scroll { x, y, dx, dy }),
+        .Key(k) => .Some(.Key {
+            client: k.client,
+            key: k.key.clone(),
+            code: k.code.clone(),
+            id: k.id.clone(),
+            action: k.action,
+            mods: to_wire(k.mods),
+            altgr: k.altgr,
+        }),
+        .Text { text } => .Some(.Text { text: text.clone() }),
+        .ReleaseAll { client } => .Some(.ReleaseAll { client }),
+        .Shutdown => .Some(.Shutdown),
+        .Clipboard(_) => .None,
+    }
+}
+
+/// The event as the engine has it.
+pub fn Input.event(i: Input) -> cast.input.InputEvent {
+    match i {
+        .Mouse { client, action, x, y, button, buttons, mods } =>
+            .Mouse(cast.input.Mouse { client, action, x, y, button, buttons, mods: mods.back() }),
+        .Scroll { x, y, dx, dy } => .Scroll { x, y, dx, dy },
+        .Key { client, key, code, id, action, mods, altgr } => .Key(cast.input.Key {
+            client, key: key.clone(), code: code.clone(), id: id.clone(), action, mods: mods.back(), altgr,
+        }),
+        .Text { text } => .Text { text: text.clone() },
+        .ReleaseAll { client } => .ReleaseAll { client },
+        .Shutdown => .Shutdown,
+    }
+}

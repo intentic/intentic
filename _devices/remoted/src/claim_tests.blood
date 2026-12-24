@@ -1,0 +1,56 @@
+namespace remoted.claim
+
+priv fn scratch(tag: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let root: str = std.sys.Env.var(if std.os.target() is .Windows { "TEMP" } else { "TMPDIR" }) ?? "/tmp"
+    let dir: str = "$root/remoted-claim-$tag-${std.sys.Process.pid()}"
+    let _ = (try std.sys.Fs.remove_tree(dir)).is_ok()
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    dir
+}
+
+test "one remoted holds an environment" {
+    provide { std.sys.Host } {
+        let dir: str = scratch("one")?
+        let held: Claim = claim(dir, "/tmp/x.sock", "1.2.3", 0)?
+        defer held.release()
+        let text: str = std.sys.Fs.read_text("$dir/remoted.pid")?
+        let record: PidRecord = jsonx.decode<PidRecord>(text)?
+        assert record.pid == std.sys.Process.pid() && record.control == "/tmp/x.sock" && record.build == "1.2.3"
+        assert text.starts_with("{\"pid\":") && record.accepts == [1] && record.started_at > 1_700_000_000_000
+        assert !(try std.sys.Fs.stat("$dir/remoted.pid.part")).is_ok()
+        match move (try claim(dir, "/tmp/x.sock", "1.2.3", 200_000_000)) {
+            .Ok(second) => {
+                second.release()
+                assert false
+            },
+            .Err(why) => assert why.said.starts_with("another intentic-remoted holds "),
+        }
+    }
+}
+
+test "the pid file goes with the claim, and the next one has it" {
+    provide { std.sys.Host } {
+        let dir: str = scratch("next")?
+        for _ in 0..2 {
+            let held: Claim = claim(dir, "/tmp/x.sock", "1.2.3", 0)?
+            held.release()
+            assert !(try std.sys.Fs.stat("$dir/remoted.pid")).is_ok()
+        }
+        std.sys.Fs.remove_tree(dir)?
+        match move (try claim(dir, "/tmp/x.sock", "1.2.3", 0)) {
+            .Ok(held) => {
+                held.release()
+                assert false
+            },
+            .Err(why) => assert why.said.starts_with("$dir"),
+        }
+    }
+}
+
+test "the lock lies in the configuration's folder" {
+    assert folder_of("/etc/x/remoted.json") == "/etc/x" && folder_of("/remoted.json") == "/" && folder_of("remoted.json") == "."
+    assert folder_of("a/b") == "a"
+    if std.os.target() is .Windows {
+        assert folder_of(r"C:\Users\x\remoted.json") == r"C:\Users\x" && folder_of(r"C:\remoted.json") == r"C:\"
+    }
+}

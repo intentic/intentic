@@ -1,6 +1,6 @@
 # Validate Android/iOS builds without publishing or secrets; hosted runners provide macOS and disposable Android debug signing.
 # Nightly also runs this path to catch drift in generated native projects, CSS/catalog resources and pinned external templates.
-# Android verifies Rust/generators/resources/tests plus a shrunk release APK; iOS verifies Capacitor generation and push wiring.
+# Android verifies the core (Blood on phones, Rust in an emulator on a PC)/generators/resources/tests plus a shrunk release APK; iOS verifies Capacitor generation and push wiring.
 name: Mobile
 
 on:
@@ -10,6 +10,11 @@ on:
       - "_editor/ios-app/**"
       - "_editor/android-app/**"
       - "_editor/mobile-core/**"
+      # What the core is built from beside its own folder.
+      - "_shared/awslc/**"
+      - "_shared/fetch/**"
+      - "_shared/jsonx/**"
+      - "_tools/blood/**"
       # The phone's side of a sandbox, which the Android app carries as its :device module, and :control in `direct`.
       - "_devices/android/device/**"
       - "_devices/android/control/**"
@@ -27,6 +32,11 @@ on:
       - "_editor/ios-app/**"
       - "_editor/android-app/**"
       - "_editor/mobile-core/**"
+      # What the core is built from beside its own folder.
+      - "_shared/awslc/**"
+      - "_shared/fetch/**"
+      - "_shared/jsonx/**"
+      - "_tools/blood/**"
       # The phone's side of a sandbox, which the Android app carries as its :device module, and :control in `direct`.
       - "_devices/android/device/**"
       - "_devices/android/control/**"
@@ -57,7 +67,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # The NDK app/build.gradle.kts names as ndkVersion: cargo-ndk links the core with it, AGP strips it with it.
+      # The NDK app/build.gradle.kts names as ndkVersion: the core is linked with it, AGP strips it with it.
       NDK_VERSION: "29.0.14206865"
       CORE: _editor/mobile-core/Cargo.toml
     steps:
@@ -82,9 +92,9 @@ jobs:
           java-version: "17"
       # The licences are fed from a process substitution, not `yes |`: under pipefail that pipe dies 141 the moment
       # sdkmanager stops reading (_tools/scripts/ci/mobile-android-sdk.sh learned it first).
-      - name: Rust, the Android targets and the NDK
+      - name: Rust for the emulator's core, and the NDK
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target aarch64-linux-android,x86_64-linux-android
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target x86_64-linux-android
           rustup default stable
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" < <(yes) > /dev/null
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -109,14 +119,22 @@ jobs:
             _editor/mobile-core/target
           key: mobile-core-${{ runner.os }}-${{ hashFiles('_editor/mobile-core/Cargo.lock') }}
           restore-keys: mobile-core-${{ runner.os }}-
+      # The Blood compiler and the C libraries the core links (_tools/blood/pins.env names every version).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: mobile-blood-${{ runner.os }}-${{ hashFiles('_tools/blood/*', '_shared/awslc/build.sh', '_editor/mobile-core/native.sh') }}
+          restore-keys: mobile-blood-${{ runner.os }}-
+      - name: The phone's core, in Blood
+        run: _tools/blood/blood.sh test _editor/mobile-core
       # Reported, not failed, as ci.yml's desktop-check comment says: rustfmt's diff and clippy's warn-by-default lints
       # become annotations, and clippy still fails on a compile error or a lint it denies by default. The hosted image's
       # own node runs the wrapper; it needs nothing installed.
-      - name: Core formatting
+      - name: The Rust core's formatting
         run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (mobile core)" -- cargo fmt --manifest-path "$CORE" --all --check
-      - name: Core lints
+      - name: The Rust core's lints
         run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (mobile core)" --keep-status -- cargo clippy --manifest-path "$CORE" --all-targets
-      - name: Core tests
+      - name: The Rust core's tests
         run: cargo test --manifest-path "$CORE"
       - name: Messages.kt matches the core's messages
         run: bash _editor/mobile-core/scripts/messages.sh --check

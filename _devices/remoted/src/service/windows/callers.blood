@@ -1,0 +1,132 @@
+/// The helper's end of its two pipes: who may connect, and one that waits for the next caller while others are served.
+///
+/// Each caller has a number of its own, and its handles' keys on the port are that number eight times over and a part
+/// (`key_of`), so a word that comes late for one that left names nobody.
+namespace remoted.service.windows
+
+/// How many keys a caller has.
+priv const PARTS: u64 = 8
+
+pub fn key_of(caller: u64, part: u64) -> u64 { caller * PARTS + part }
+pub fn caller_of(key: u64) -> u64 { key / PARTS }
+pub fn part_of(key: u64) -> u64 { key % PARTS }
+
+/// The part a caller's pipe is.
+pub const PIPE: u64 = 0
+
+/// How long a caller has for its hello, and then for what it wants.
+pub const HELLO_PATIENCE: u64 = 10_000_000_000
+
+/// How many callers a pipe serves at once. The next one waits for a place, as for a helper that is not there yet.
+pub const MOST_CALLERS: u64 = 64
+
+/// A client is the person's remoted: in this session, running from a path the service was installed for.
+pub fn check_client(peer: u32, session: u32, clients: [str]) needs { Native, terminals.Native } fails { Refused } {
+    let .Some(theirs) = session_of(peer) else { fail Refused { why: "its session is unknown" } }
+    if theirs != session { fail Refused { why: "it is in session $theirs, not $session" } }
+    let .Some(image) = image_of(peer) else { fail Refused { why: "its image is unknown" } }
+    if !clients.any(|client| remoted.service.command_line.same_path(image, client)) {
+        fail Refused { why: "it runs $image, which the service was not installed for" }
+    }
+}
+
+/// One who connected and passed `check_client`.
+pub linear struct Joined {
+    pub caller: u64
+    pub peer: u32
+    pub pipe: Pipe
+}
+
+/// The pipe's next free instance, which waits for a caller.
+pub linear struct Listener {
+    name: str
+    sddl: str
+    session: u32
+    clients: Vec<str>
+    /// What its lines in the log begin with, and whose they are.
+    said_of: str
+    log: str
+    /// One, or none.
+    pipe: Vec<Pipe> = []
+    /// The number of the caller that connects to it.
+    caller: u64 = 0
+    is_first: bool = true
+    /// When it is made again after it could not be.
+    again: Option<u64> = Option.None
+}
+
+/// The name belongs to another process.
+@derive(Copy, Eq, Show)
+pub struct Taken {}
+
+/// A pipe the person's remoted may open: SYSTEM, and the user the service was installed for; nobody else may even open it.
+pub fn Listener.of(name: str, user_sid: str, session: u32, clients: Vec<str>, said_of: str, log: str) -> Listener {
+    Listener {
+        name: name.clone(), sddl: "D:P(A;;GA;;;SY)(A;;GRGW;;;$user_sid)", session, clients: clients.clone(), said_of: said_of.clone(),
+        log: log.clone(),
+    }
+}
+
+/// Has the next caller, `caller`, waited for, unless one is already. Fails when the name was someone else's before the first:
+/// nothing is ever served under it.
+pub fn Listener.open(mut l: Listener, port: Port, mut caller: u64, now: u64) needs { Native, terminals.Native, std.Log } fails { Taken } {
+    if !l.pipe.is_empty_linear() { return }
+    l.again = .None
+    try {
+        l.caller = caller
+        let pipe: Pipe = Pipe.serve(port, key_of(caller, PIPE), l.name, l.sddl, l.is_first)?
+        caller += 1
+        l.is_first = false
+        let waits = try pipe.accept()
+        l.pipe.push_linear(move pipe)
+        if waits.err() is .Some(why) { l.fall("${l.name}: ${why.said()}", now) }
+    } catch {
+        why => {
+            remoted.log.error(l.log, "${l.name}: ${why.said()}")
+            if l.is_first { fail Taken {} }
+            l.again = .Some(now + seconds(1))
+        },
+    }
+}
+
+priv fn Listener.fall(mut l: Listener, why: str, now: u64) needs { Native, std.Log } {
+    remoted.log.warn(l.log, why)
+    l.shut()
+    l.again = .Some(now + seconds(1))
+}
+
+priv fn Listener.shut(mut l: Listener) needs { Native } {
+    for pipe in move std.mem.take(mut l.pipe) { pipe.close() }
+}
+
+/// Whether a word on the port is this one's.
+pub fn Listener.is_for(l: Listener, told: Word) -> bool { !l.pipe.is_empty_linear() && told.key == key_of(l.caller, PIPE) }
+
+/// Takes that a caller connected, and checks it: one, or none that may be served. `open` then waits for the next.
+pub fn Listener.joined(mut l: Listener, told: Word, now: u64) -> Vec<Joined> needs { Native, terminals.Native, std.Log } {
+    let out: Vec<Joined> = []
+    if told.code != 0 {
+        l.fall("${l.name}: ${Failed { code: told.code }.said()}", now)
+        return out
+    }
+    for pipe in move std.mem.take(mut l.pipe) {
+        // One that is gone again has no number to be asked about.
+        let peer: Option<u32> = pipe.peer()
+        let refused: Option<Refused> = match peer { .Some(pid) => (try check_client(pid, l.session, l.clients)).err(), .None => .None }
+        if peer is .Some(pid) && refused is .None {
+            out.push_linear(Joined { caller: l.caller, peer: pid, pipe: move pipe })
+            continue
+        }
+        if peer is .Some(pid) && refused is .Some(no) { remoted.log.warn(l.log, "${l.said_of}refused process $pid: ${no.why}") }
+        pipe.close()
+    }
+    out
+}
+
+/// When `open` is to be called again though nothing was told.
+pub fn Listener.due(l: Listener) -> Option<u64> { l.again }
+
+pub fn Listener.close(move l: Listener) needs { Native } {
+    let Listener { pipe, .. } = move l
+    for one in move pipe { one.close() }
+}

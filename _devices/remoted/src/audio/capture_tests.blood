@@ -1,0 +1,42 @@
+namespace remoted.audio.capture
+
+test "a mono stream hears both channels averaged" {
+    let mono: Vec<i16> = [9]
+    downmix([100, 300, 32767, 32767, -32768, -32768, -32768, 32767], mut mono)
+    assert mono == [200i16, 32767, -32768, 0]
+}
+
+test "20 ms are encoded once for each number of channels asked for" {
+    provide { std.sys.Host, cast.opus.Native } {
+        provide { cast.opus.Encoder, remoted.audio.Unsupported, remoted.log.Stderr(remoted.log.Filter.silent()) } {
+            let c: Capture = Capture.new(remoted.audio.Key { source: .Output, exclude: .None })
+            for i in 0..PACKET {
+                let value: i16 = ((i.to_f64() * 0.05).sin() * 6000.0).to_i16()
+                c.pcm.push(value)
+                c.pcm.push(value)
+            }
+            let wish: remoted.line.Wish = remoted.line.Wish {}
+            wish.add(1)
+            wish.add(2)
+            let both: Vec<Packet> = c.encode(wish, 77)?
+            assert both.len() == 2 && both[0].channels == 1 && both[1].channels == 2
+            assert both[0].at == 77 && both[1].at == 77
+            // The first byte's stereo bit (RFC 6716, 3.1).
+            assert both[0].data[0] & 4 == 0 && both[1].data[0] & 4 == 4
+            assert c.coders[0] is .Some(_) && c.coders[1] is .Some(_)
+            // The encoder goes with its last reader.
+            let mono: remoted.line.Wish = remoted.line.Wish {}
+            mono.add(1)
+            assert c.encode(mono, 97)?.len() == 1
+            assert c.coders[0] is .Some(_) && c.coders[1] is .None
+            for i in 0..2u64 { c.close_coder(i) }
+        }
+    }
+}
+
+test "nothing from a program is silence soon and from a device only when sound would have been thrown away" {
+    let program: Capture = Capture.new(remoted.audio.Key { source: .App { pid: 7 } })
+    assert [program.fell_silent(50_000_000) for _ in 0..5] == [false, false, false, true, false]
+    let device: Capture = Capture.new(remoted.audio.Key { source: .Output })
+    assert [device.fell_silent(500_000_000) for _ in 0..5] == [false, false, false, true, false]
+}

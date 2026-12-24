@@ -1,0 +1,178 @@
+/// `browser-bench exact`: how long a screen that changed takes to be exact in a real browser across a network, and what the
+/// exact copies cost the frames beside them; and how long a key takes from the page's sending it to its letter on the
+/// canvas. The engine serves screenshots as a screen, and a letter where the pointer is for each key. The editor's own decode
+/// worker (bundled) draws the stream, and the page reads its canvas back and compares it, pixel by pixel, with what the
+/// server says is on the screen. The page's side is the editor's own model of a picture (`mediaPicture`), so `?track=1`
+/// measures a connected computer's screen as the editor shows one: the browser's `<video>`, and the exact tiles over it. The
+/// media socket goes through a [[Link]] of the program's own; a track goes past it, over this computer's loopback.
+///
+/// A page is raw BGRX rows, `--size` of them. The report is the page's `document.title` ("done") and `window.report`, and is
+/// printed here. `?packed=0` opens it as a viewer that does not ask for exact copies.
+///
+/// The two scripts, from `_editor/web/src/models/browsers/media`: `esbuild worker/decodeWorker.ts --bundle --format=esm
+/// --outfile=decodeWorker.js` and `esbuild mediaPicture.ts --bundle --format=esm --conditions=@intentic/src
+/// '--define:import.meta.env={"BASE_URL":"/"}' --outfile=mediaPicture.js`.
+namespace browserbench
+
+const EXACT: str = "exact"
+
+/// A letter's box.
+const LETTER_W: u32 = 9
+const LETTER_H: u32 = 15
+
+@derive(jsonx.Json)
+struct ExactConfig { width: u32, height: u32, rtt: f64, kbps: f64, base: str, token: str, path: str }
+
+@derive(jsonx.Json, Copy)
+@jsonx.Json(rename_all: "camelCase")
+struct ExactCounts {
+    video_bytes: u64
+    packed: u64
+    packed_bytes: u64
+    pack_us: u64
+    photo_tiles: u64
+    paintovers: u64
+    /// Every viewer has an exact copy of every block, and answered each.
+    copied: bool
+}
+
+@derive(jsonx.Json, Copy)
+struct Acted {
+    /// When the page was painted, in ms since 1970.
+    at: f64
+}
+
+/// The files the page is made of.
+struct Scripts { page: Vec<u8>, worker: Vec<u8>, picture: Vec<u8> }
+
+/// The bench's pages: its own, and what the page asks the screen for.
+layer ExactPages(sheet: Sheet, pages: Vec<Vec<u8>>, scripts: Scripts, config: ExactConfig): Bench needs { std.sys.Clock, std.sys.Stdio } {
+    fn has(path: str) -> bool {
+        path == "/" || path == "/config" || path == "/worker.js" || path == "/picture.js" || path == "/truth" || path == "/act"
+            || path == "/counts" || path == "/result"
+    }
+
+    fn answer(asked: Asked, hub: cast.hub.Hub) -> Page {
+        match asked.path {
+            "/" => Page { kind: "text/html; charset=utf-8", body: scripts.page.clone() },
+            "/config" => json(jsonx.encode(config)),
+            "/worker.js" => Page { kind: "text/javascript", body: scripts.worker.clone() },
+            "/picture.js" => Page { kind: "text/javascript", body: scripts.picture.clone() },
+            "/truth" => Page { kind: "application/octet-stream", body: sheet.rgba() },
+            "/act" => {
+                let page: u64 = (asked.query.number("page") ?? 0).to_u64() % pages.len()
+                sheet.page(pages[page])
+                json(jsonx.encode(Acted { at: std.sys.Clock.wall().ns.to_f64() / 1.0e6 }))
+            },
+            "/counts" => json(jsonx.encode(counts(hub))),
+            _ => {
+                let line: std.bytes.Bytes = std.bytes.Bytes.new()
+                line.push_bytes(asked.body)
+                line.push_byte('\n')
+                let _ = try std.sys.Stdio.write_out(line)
+                Page { kind: "text/plain", body: [] }
+            },
+        }
+    }
+}
+
+fn counts(hub: cast.hub.Hub) -> ExactCounts {
+    let c: cast.hub.Counts = hub.counts.with({ mut c => c.clone() })
+    let copied: bool = hub.state.with({ mut s =>
+        let all: bool = true
+        for i in 0..s.clients.len() { all = all && !s.clients[i].exact.wants_copy() && !s.clients[i].copies.busy() }
+        all
+    })
+    ExactCounts {
+        video_bytes: c.bytes, packed: c.packed, packed_bytes: c.packed_bytes, pack_us: c.pack_us, photo_tiles: c.photo_tiles,
+        paintovers: c.paintovers, copied,
+    }
+}
+
+@derive(Copy)
+struct Place { x: u32, y: u32 }
+
+fn at_corner() -> std.sync.Mutex<Place> { std.sync.Mutex.new<Place>(Place { x: 0, y: 0 }) }
+
+/// The program on the screen: a key pressed draws a letter's worth of red at the pointer, `takes` after it came.
+layer Editor(sheet: Sheet, takes: u64): cast.input.InputSink needs { std.sys.Clock } {
+    let pointer: std.sync.Mutex<Place> = at_corner()
+    fn types_key(_key: str, _code: Option<str>) -> bool { true }
+    fn handle(event: cast.input.InputEvent) {
+        match event {
+            .Mouse(m) => pointer.with({ mut p =>
+                p.x = std.num.max(m.x, 0i32).to_u32()
+                p.y = std.num.max(m.y, 0i32).to_u32()
+            }),
+            .Key(_) => {
+                std.time.sleep(std.time.nanos(takes))
+                let at: Place = pointer.with({ mut p => Place { ..p } })
+                sheet.letter(at.x, at.y)
+            },
+            _ => {},
+        }
+    }
+}
+
+/// A stroke, a counter and the paper around them; the page draws the same to compare with.
+fn draw_letter(mut px: Vec<u8>, size: cast.geometry.Size, x: u32, y: u32) -> cast.geometry.Area {
+    let (left, top): (u32, u32) = (std.num.min(x, size.w - LETTER_W), std.num.min(y, size.h - LETTER_H))
+    for dy in 0..LETTER_H {
+        for dx in 0..LETTER_W {
+            let at: u64 = ((top + dy).to_u64() * size.w.to_u64() + (left + dx).to_u64()) * 4
+            let is_ink: bool = (dx / 2) % 2 == 0 && dy % 7 != 3
+            px[at] = if is_ink { 40 } else { 250 }
+            px[at + 1] = if is_ink { 30 } else { 250 }
+            px[at + 2] = if is_ink { 220 } else { 250 }
+        }
+    }
+    cast.geometry.Area { x0: left, y0: top, x1: left + LETTER_W, y1: top + LETTER_H }
+}
+
+fn read_file(args: [str], name: str) -> Vec<u8> needs { std.sys.Fs } fails { Unable } {
+    let .Some(path) = option(args, name) else { fail Unable { why: "$name FILE" } }
+    std.sys.Fs.read(path) catch { e => fail Unable { why: "$path: ${e.kind}" } }
+}
+
+/// The screenshots, each as long as the size asks for.
+fn read_pages(args: [str], size: cast.geometry.Size) -> Vec<Vec<u8>> needs { std.sys.Fs } fails { Unable } {
+    let .Some(names) = option(args, "--pages") else { fail Unable { why: "--pages A,B" } }
+    let out: Vec<Vec<u8>> = []
+    for name in names.split(",") {
+        let page: Vec<u8> = std.sys.Fs.read(name) catch { e => fail Unable { why: "$name: ${e.kind}" } }
+        if page.len() != bytes_of(size) { fail Unable { why: "$name: ${page.len()} bytes are not ${size.w}x${size.h}" } }
+        out.push(page)
+    }
+    out
+}
+
+fn exact(args: [str], cores: u64) -> u8 needs { Machine, cast.encoder.Encoders, cast.convert.Convert } fails { Unable } {
+    let listen: std.sys.SocketAddr = address(args, "--listen")?
+    let size: cast.geometry.Size = size_of(args, .None)?
+    let pages: Vec<Vec<u8>> = read_pages(args, size)?
+    let scripts: Scripts = Scripts {
+        page: read_file(args, "--page")?, worker: read_file(args, "--worker")?, picture: read_file(args, "--picture")?,
+    }
+    let (rtt, kbps): (f64, f64) = (number(args, "--rtt", 50.0), number(args, "--kbps", 20_000.0))
+    let far: std.sys.SocketAddr = at_port(listen, port_of(listen) + 1)
+    let config: ExactConfig = ExactConfig {
+        width: size.w, height: size.h, rtt, kbps, base: "http://${far.text()}", token: token(EXACT),
+        path: "${browser_wire.BROWSER_MEDIA_PATH}/$EXACT",
+    }
+    let link: Link = Link { far, near: listen, way: (rtt * 5.0e5).to_u64(), kbps }
+    let sheet: Sheet = Sheet.new(size, pages[0].clone())
+    let video: cast.video.VideoConfig = cast.video.VideoConfig {
+        min_kbps: 500, max_kbps: number(args, "--max-kbps", 30_000.0).to_u32(), lossless: true, ..video_of(cores, 60, [.Openh264])
+    }
+    let room: Room = Room { name: EXACT, listen, rtc: at_port(listen, 0), video, takes_input: true }
+    let takes: u64 = (number(args, "--app-ms", 8.0) * 1.0e6).to_u64()
+    let ended: std.Result<u8, Unable> = try show_exact(room, sheet, pages, scripts, config, move link, takes)
+    sheet.release()
+    ended?
+}
+
+priv fn show_exact(room: Room, sheet: Sheet, pages: Vec<Vec<u8>>, scripts: Scripts, config: ExactConfig, move link: Link, takes: u64) -> u8
+    needs { Machine, cast.encoder.Encoders, cast.convert.Convert } fails { Unable } {
+    provide { Shown(sheet), Editor(sheet, takes), ExactPages(sheet, pages, scripts, config) } { return room.run(sheet, .Carry { link })? }
+    1
+}

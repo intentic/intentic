@@ -1,5 +1,5 @@
 {
-  "about": "The policy an update is held to after it took, and the cases of its rule, hand-written from ic's Rust (probation.rs judge, step and constants). ic's Rust test and the contract's TS test (state/update-probation.test.ts) build every one; the platform's hosted probation watch (api gate/hosted-probation.ts) applies the same rule through the contract. A look is `base` with the case's `look` laid over it; times are epoch milliseconds.",
+  "about": "The policy an update is held to after it took, and the cases of its rule, hand-written from ic (probation.blood judge, step and constants). ic's test and the contract's TS test (state/update-probation.test.ts) build every one; the platform's hosted probation watch (api gate/hosted-probation.ts) applies the same rule through the contract. A look is `base` with the case's `look` laid over it; times are epoch milliseconds.",
   "policy": {
     "watchMs": 86400000,
     "graceMs": 600000,

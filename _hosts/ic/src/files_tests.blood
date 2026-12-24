@@ -1,0 +1,93 @@
+namespace ic.files
+
+test "a file is placed once and never over another" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = join(dir.path(), "key")
+        assert place(path, b"first", 0o600)?
+        assert !place(path, b"second", 0o600)?
+        assert text(path) == .Some("first")
+        // Nothing half made is left beside it.
+        assert list(dir.path()).len() == 1
+        if !(std.os.target() is .Windows) { assert stat(path).get()?.mode & 0o777 == 0o600 }
+    }
+}
+
+test "a path is joined and taken apart by its own kind of separator" {
+    assert join("/home/ada", "x") == "/home/ada/x"
+    if std.os.target() is .Windows { assert join("C:\\Users\\ada", "x") == "C:\\Users\\ada\\x" }
+    assert name_of("/home/ada/x.json") == .Some("x.json")
+    assert parent("/home/ada/x.json") == .Some("/home/ada")
+}
+
+test "a file that is not there is told from one that cannot be read" {
+    provide { std.sys.MemFs } {
+        assert read("/none") == .Absent
+        write("/some", "text")?
+        assert read("/some") == .Text { text: "text" }
+        std.sys.Fs.make_dir_all("/dir")?
+        assert read("/dir") is .Unreadable { .. }
+    }
+}
+
+test "a path is made absolute without following a link" {
+    if std.os.target() is .Windows {
+        provide { std.sys.SystemFs } {
+            assert absolute(r"C:\a\.\b\..\c")? == r"C:\a\c"
+            let here = std.sys.Fs.resolve(".")?
+            assert absolute("/a/b")? == "${here[0..2]}${r"\a\b"}"
+            assert std.path.is_abs_in(std.path.host_flavor(), absolute("a")?) && absolute("a")?.ends_with(r"\a")
+        }
+        return
+    }
+    provide { std.sys.SystemFs } {
+        assert absolute("/a//b/./c/")? == "/a/b/c"
+        assert absolute("/a/../b")? == "/a/../b"
+        assert absolute("/")? == "/"
+        assert absolute("./a")? == "${std.sys.Fs.resolve(".")?}/a"
+        assert absolute(".")? == std.sys.Fs.resolve(".")?
+        assert (try absolute("")).is_err()
+    }
+}
+
+test "a Windows path without its drive is on the one this runs on" {
+    assert on_windows(r"C:\Users\ada", r"\out\kit") == r"C:\out\kit"
+    assert on_windows(r"C:\Users\ada", "/out/kit") == r"C:\out\kit"
+    assert on_windows(r"C:\Users\ada", r"out\..\kit") == r"C:\Users\ada\kit"
+    assert on_windows(r"C:\Users\ada", "c:kit") == r"C:\Users\ada\kit"
+    assert on_windows(r"C:\Users\ada", "D:kit") == r"D:\kit"
+}
+
+test "a folder goes with the folders in it, and what a link in it leads to stays" {
+    provide { std.sys.Host, ic.win.Files } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let kept = join(dir.path(), "kept")
+        let gone = join(dir.path(), "gone")
+        std.sys.Fs.make_dir_all(kept)?
+        write(join(kept, "file"), "x")?
+        std.sys.Fs.make_dir_all(join(join(gone, "a"), "b"))?
+        for at in [join(gone, "c"), join(join(gone, "a"), "d"), join(join(join(gone, "a"), "b"), "e")] { write(at, "x")? }
+        // Windows lets not every account make one.
+        let _made = link(kept, join(join(gone, "a"), "link"))
+        remove_tree(gone)?
+        assert !exists(gone)
+        assert text(join(kept, "file")) == .Some("x")
+        remove_tree(gone)?
+    }
+}
+
+test "a copy is the whole file, over what was there, or nothing" {
+    provide { std.sys.MemFs } {
+        // More than is copied at once.
+        let bytes: Vec<u8> = [(at % 251).to_u8() for at in 0..(COPY_STEP + 5)]
+        write("/from", bytes)?
+        write("/to", "old")?
+        copy("/from", "/to")?
+        assert std.sys.Fs.read("/to")? == bytes
+        assert (try copy("/none", "/to")).is_err()
+        assert std.sys.Fs.read("/to")? == bytes
+        assert list("/").len() == 2
+    }
+}

@@ -1,0 +1,90 @@
+namespace cast.win.gpu
+
+/// A GPU that writes down what is asked of it, and lets others write there too.
+pub shareable service Notes {
+    fn note(what: str);
+    /// What was noted since this was last asked.
+    fn told() -> str;
+    /// The next look at whether the device still works finds this.
+    fn reset(code: u32);
+}
+
+struct Props { told: Vec<str> = [], removed: u32 = 0, opened: u64 = 0, textures: u64 = 70 }
+
+fn props() -> std.sync.Mutex<Props> { std.sync.Mutex.new<Props>(Props {}) }
+
+pub layer Gpus.Staged: Gpus, Notes {
+    let p: std.sync.Mutex<Props> = props()
+    fn open(luid: i64) -> u64 fails { Failed } {
+        if luid == 0 { fail Failed { step: 2, code: 0x887a_0002 } }
+        p.with({ mut p =>
+            p.opened += 1
+            p.told.push("gpu ${p.opened} on $luid")
+            p.opened
+        })
+    }
+    fn close(gpu: u64) { p.with({ mut p => p.told.push("gpu $gpu off") }) }
+    fn removed(gpu: u64) -> u32 {
+        p.with({ mut p =>
+            let why: u32 = p.removed
+            p.removed = 0
+            why
+        })
+    }
+    fn device(gpu: u64) -> u64 { 900 + gpu }
+    fn texture(gpu: u64, width: u32, height: u32) -> u64 fails { Failed } {
+        p.with({ mut p =>
+            p.textures += 1
+            p.told.push("texture ${p.textures} ${width}x$height")
+            p.textures
+        })
+    }
+    fn free(texture: u64) { p.with({ mut p => p.told.push("free $texture") }) }
+    fn upload(gpu: u64, texture: u64, pixels: [u8], stride: u32, rows: Rows) -> bool {
+        p.with({ mut p => p.told.push("upload $texture ${rows.y0}..${rows.y1}") })
+        pixels.len() >= stride.to_u64() * (rows.y1 - rows.y0 - 1).to_u64() + rows.width.to_u64() * 4
+    }
+    fn mirror(gpu: u64, handle: u64) -> u64 fails { Failed } {
+        p.with({ mut p => p.told.push("mirror $handle on gpu $gpu") })
+        8
+    }
+    fn unmirror(mirror: u64) { p.with({ mut p => p.told.push("unmirror") }) }
+    fn close_handle(handle: u64) { p.with({ mut p => p.told.push("handle $handle closed") }) }
+    fn copy(mirror: u64, texture: u64, rows: Rows) fails { Failed } {
+        p.with({ mut p => p.told.push("copy to $texture ${rows.width}x${rows.y0}..${rows.y1}") })
+    }
+    fn read(mirror: u64, mut out: [u8], stride: u32, rows: Rows) fails { Failed } {
+        for i in 0..out.len() { out[i] = 200 }
+        p.with({ mut p => p.told.push("read ${rows.width}x${rows.y0}..${rows.y1}") })
+    }
+    fn note(what: str) { p.with({ mut p => p.told.push(what.clone()) }) }
+    fn told() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p.told, mut all) })
+        std.text.join(all, ", ")
+    }
+    fn reset(code: u32) { p.with({ mut p => p.removed = code }) }
+}
+
+pub layer Words.Plain: cast.win.words.Words { fn message(code: u32) -> str { "Why." } }
+
+test "a device is opened once, and again after a reset" {
+    provide { Gpus.Staged, std.Log.Null, Words.Plain } {
+        provide { Bench.On(.Some(7)) } {
+            assert Bench.target() == .None && Notes.told() == ""
+            assert Bench.renew()? == .Some(Target { gpu: 1, luid: 7 })
+            assert Bench.renew()? == Bench.target() && Notes.told() == "gpu 1 on 7"
+            Notes.reset(0x887a_0007)
+            assert Bench.renew()? == .Some(Target { gpu: 2, luid: 7 })
+            assert Notes.told() == "gpu 1 off, gpu 2 on 7"
+        }
+        assert Notes.told() == "gpu 2 off"
+        // An encoder that reads pictures in memory needs none.
+        provide { Bench.On(.None) } { assert Bench.renew()? == .None && Bench.target() == .None }
+        assert Notes.told() == ""
+        provide { Bench.On(.Some(0)) } {
+            let e: Failed = (try Bench.renew()).err() ?? Failed { step: 0, code: 0 }
+            assert e.why() == "the adapter: Why. (0x887A0002)" && Bench.target() == .None
+        }
+    }
+}

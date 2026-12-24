@@ -1,0 +1,577 @@
+/// Every shape that crosses the bridge as JSON: what the app asks ([[Request]]), what the core tells it ([[Event]]) and how
+/// a call ended ([[Outcome]]); what they carry is in the files beside this one.
+///
+/// [[kotlin]] writes the app's types from these, with their comments, so a field is added here and nowhere else. The
+/// comments name types as the app's file has them. Numbers are 32 bits wide at most, or a double: a JSON number does not
+/// carry a 64-bit integer exactly in every language that reads one.
+namespace mobile.bridge
+
+/// What the core needs to start: where the platform and the web editor live.
+@derive(jsonx.Json, jsonx.Schema, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Config {
+    /// The platform API, `https://api.intentic.dev`.
+    pub api_url: str
+    /// The web editor, `https://app.intentic.dev`: what the shared WebView loads.
+    pub web_url: str
+    /// This app's WebAuthn origin, `android:apk-key-hash:<base64url(sha256(signing certificate))>`, which a daemon
+    /// admits for the editor's passkeys once the editor's asset links list the certificate. Absent, passkeys are off.
+    pub passkey_origin: Option<str> = .None
+    /// 32 random bytes, base64, that seal the sessions the store keeps. The app keeps them wrapped by a key in the
+    /// Android Keystore and unwraps them for each start, so the store on disk is useless without this device's
+    /// Keystore.
+    pub secret_key: str
+}
+
+/// What the app asks the core to do. Each call is numbered; its answer comes back as [`Event::Reply`].
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", content: "content")
+pub enum Request {
+    /// Answered with the same text: proves the round trip, and is what the bridge benchmark times.
+    Ping {
+        echo: str
+    }
+    /// Mails a six-digit sign-in code to `email`.
+    SendEmailCode {
+        email: str
+    }
+    SignInWithEmailCode {
+        email: str
+        code: str
+    }
+    /// A Google ID token from Credential Manager, minted for the web client id.
+    @jsonx.Json(rename_all: "camelCase") SignInWithGoogle {
+        id_token: str
+    }
+    /// The answer to [`Event::GoogleTokenWanted`]: a fresh Google ID token for the signed-in account, got without
+    /// showing anything, or absent when Google would not give one silently. Sandboxes waiting on it connect with it.
+    @jsonx.Json(rename_all: "camelCase") GoogleToken {
+        id_token: Option<str> = .None
+    }
+    /// Finishes a sign-in made in the browser: the handoff the `intentic://` link carried and the PKCE verifier the
+    /// app kept when it opened the browser.
+    RedeemHandoff {
+        handoff: str
+        verifier: str
+    }
+    SignOut
+    /// Reads the sandboxes again from the platform.
+    RefreshSandboxes
+    /// Makes `sandbox` (the platform's id for it) the one the board shows, and connects to it.
+    OpenSandbox {
+        sandbox: str
+    }
+    /// Shows `agent`'s conversation: its kept rows at once, then its newest page, then its live run as it streams.
+    /// Rows are read with `Core.rowCount` and `Core.row` as [`Event::Rows`] says they changed.
+    OpenConversation {
+        agent: str
+    }
+    /// Stops following `agent`'s conversation and lets its rows go.
+    CloseConversation {
+        agent: str
+    }
+    /// Reads the page of rows above the first one shown.
+    OlderRows {
+        agent: str
+    }
+    /// Sends a message: into `agent`'s conversation, or a new one when `agent` is absent (the answer names it). It
+    /// shows in the conversation at once and is kept until the daemon takes it, so a send made offline goes out when
+    /// the sandbox is back.
+    Send {
+        agent: Option<str> = .None
+        text: str
+        /// Files already uploaded, as workspace paths ([`Request::Upload`]).
+        attachments: Vec<str>
+        /// A fork's first send: the conversation it was cut from (area 4, conversation chrome).
+        @jsonx.Json(rename: "forkOf") fork_of: Option<ForkOf> = .None
+        /// Every choice the composer made for this message: model, mode, where it runs, when it goes.
+        @jsonx.Json(default: true) options: SendOptions
+    }
+    /// Says something into `agent`'s running turn between its tool calls; sent as a message when none runs.
+    Steer {
+        agent: str
+        text: str
+        /// Files already uploaded, as workspace paths.
+        @jsonx.Json(default: true) attachments: Vec<str> = []
+        /// Workspace paths the words `@`-mention.
+        @jsonx.Json(default: true) mentions: Vec<str> = []
+    }
+    /// Stops `agent`'s running turn.
+    Stop {
+        agent: str
+    }
+    /// Answers the card a turn is parked on. `sandbox` absent means the open one; named, it answers in that sandbox
+    /// with no conversation open, from a core a notification started too (redesign area 2). The card's ask on the
+    /// board clears at once, and comes back if the daemon refuses the answer.
+    Answer {
+        answer: CardAnswer
+        sandbox: Option<str> = .None
+    }
+
+    // Acting on agents by id, from the board and the conversation alike. Each answers Done or Failed; the board itself
+    // follows from the roster the daemon publishes, and from the write's own answer at once.
+    /// Puts conversations away: their work is committed to their branches and kept. Failed with code
+    /// `ARCHIVE_REFUSED` (the daemon's reason as the message) when none moved, `NOTHING_TO_ARCHIVE` when none could.
+    Archive {
+        agents: Vec<str>
+    }
+    /// Brings archived conversations back to the board: the archive's Restore, and an archive's Undo.
+    Restore {
+        agents: Vec<str>
+    }
+    /// Retitles a conversation (1 to 80 characters).
+    Rename {
+        agent: str
+        title: str
+    }
+    /// Merges a conversation's work into the workspace. Failed with code `LAND_REFUSED` when the daemon applied
+    /// nothing; the message then names the files that would not merge. `sandbox` absent means the open one; named, it
+    /// lands there with nothing open (redesign area 2: a notification's Land).
+    Land {
+        agent: str
+        sandbox: Option<str> = .None
+    }
+    /// Puts the signed-in person's emoji on a conversation, or takes it back.
+    React {
+        agent: str
+        emoji: str
+        on: bool
+    }
+    /// Marks conversations so their permission cards (and their subagents') are approved without asking, or takes
+    /// the mark off.
+    AutoApprove {
+        agents: Vec<str>
+        on: bool
+    }
+    /// Stops a conversation's turn, its workflow runs and every agent below it: [`Outcome::FamilyStopped`].
+    StopFamily {
+        agent: str
+    }
+    /// Disarms every outside condition a conversation watches.
+    StopWatching {
+        agent: str
+    }
+    /// What was said, searched in the live fleet and the archive together (two characters at least):
+    /// [`Outcome::AgentHits`].
+    @jsonx.Json(rename_all: "camelCase") SearchAgents {
+        query: str
+        match_case: bool
+    }
+    /// The open sandbox's archive, newest first: [`Outcome::Cards`].
+    ArchivedAgents
+    /// This phone's FCM token, new or rotated: registered on the platform's relay and subscribed on each sandbox.
+    RegisterPush {
+        token: str
+    }
+    /// What a notification said: `sandbox` and `tag` are what the relay's FCM message carried. Answered with
+    /// [`Outcome::Notification`], whose words are absent when the daemon no longer has them.
+    Notification {
+        sandbox: str
+        tag: str
+    }
+    /// What the shared WebView needs to be signed in as this app is: the platform's session cookie, and the open (or
+    /// named) sandbox's daemon session for the page's `intenticEmbed.adoptSession`. Answered with
+    /// [`Outcome::WebSession`]. These are credentials: the app hands them to its own WebView and nowhere else.
+    WebSession {
+        sandbox: Option<str> = .None
+    }
+    /// What Credential Manager needs to sign in to `sandbox` with a passkey, or to add one when `register`: answered
+    /// with [`Outcome::PasskeyOptions`].
+    PasskeyOptions {
+        sandbox: str
+        register: bool
+    }
+    /// Credential Manager's answer (`authenticationResponseJson`, or `registrationResponseJson` when `register`),
+    /// which the daemon turns into a session; the link then connects.
+    PasskeyResponse {
+        sandbox: str
+        register: bool
+        json: str
+    }
+    /// The app came into sight (`true`) or left it. Out of sight the core closes the sandbox's live stream, which
+    /// would otherwise count the person present and hold back their notifications.
+    Visible {
+        visible: bool
+    }
+
+    // The session sheet, the strips and the dock over the composer, message actions.
+    /// What the header, the session sheet and the strips over the composer say about `agent`, read from the open
+    /// sandbox's roster as it last came: answered with [`Outcome::SessionFacts`], `facts` absent for an agent the roster
+    /// does not hold (a draft).
+    SessionFacts {
+        agent: str
+    }
+    /// The open sandbox's own answers the session sheet's toggles fall back to: answered with
+    /// [`Outcome::SessionDefaults`]. Either reads false when the sandbox would not say (a reader below maintainer).
+    SessionDefaults
+    /// Whether `agent`'s finished work lands by itself; absent clears its own answer, so it follows the sandbox's.
+    @jsonx.Json(rename_all: "camelCase") SetAutoLand {
+        agent: str
+        auto_land: Option<bool> = .None
+    }
+    /// Whether `agent`'s turns go ahead with their own recommendation; absent follows its starter or the guardrails.
+    SetProceed {
+        agent: str
+        proceed: Option<bool> = .None
+    }
+    /// How much of `agent` reaches this person; absent goes back to the default.
+    Notify {
+        agent: str
+        level: Option<NotifyLevel> = .None
+    }
+    /// Throws `agent`'s work away: its working copies, its branches and its entry.
+    Discard {
+        agent: str
+    }
+    /// Ends `job`, a command `agent` left running past its own call.
+    StopJob {
+        agent: str
+        job: str
+    }
+    /// Carries `agent` on from where its last turn stopped: a turn the sandbox holds runs again as it was, else the
+    /// agent is told to continue. Nothing of the person's is added.
+    Continue {
+        agent: str
+    }
+    /// What waits on a person in `agent`'s open conversation, oldest first: answered with [`Outcome::Asks`].
+    Asks {
+        agent: str
+    }
+    /// What a long press on row `index` of `agent`'s open conversation offers: answered with
+    /// [`Outcome::MessageActions`], absent for a row that is not there.
+    MessageActions {
+        agent: str
+        index: u32
+    }
+    /// Goes back to `message_id` (a person's message): the files as they stood then, every later message dropped, and
+    /// the rows read again. Refused while a turn runs.
+    @jsonx.Json(rename_all: "camelCase") Rewind {
+        agent: str
+        message_id: str
+    }
+    /// Reports a message to the people who run intentic: `text` is its words as the reader saw them
+    /// ([`MessageActions::speech`]), cut to what the platform takes.
+    ReportMessage {
+        reason: ReportReason
+        text: str
+    }
+    /// Debug builds and the bench only: adds a pending card of each kind to `agent`'s open conversation (the fixture's),
+    /// so the dock over the composer can be looked at without a sandbox.
+    FixtureAsks {
+        agent: str
+    }
+
+    // The composer: what its pickers list, a file to attach, and the draft kept per conversation.
+    /// The models a message can go to here, by provider, with the accounts that pay for each and how full their plans
+    /// are. Answered with [`Outcome::Models`].
+    Models
+    /// This sandbox's runners, the other computers a new conversation can run on. Answered with [`Outcome::Runners`].
+    Runners
+    /// The roles a turn can act as. Answered with [`Outcome::Roles`].
+    Roles
+    /// Every repository's branches, newest first, for a new conversation's "Start from". Answered with
+    /// [`Outcome::Branches`].
+    Branches
+    /// Workspace files whose names match `query` (two characters or more), for `@`. Answered with [`Outcome::Files`].
+    FindFiles {
+        query: str
+    }
+    /// The `/` commands `provider`'s agent publishes (Claude when absent). Answered with [`Outcome::Commands`].
+    Commands {
+        provider: Option<str> = .None
+    }
+    /// Copies `file` (a path in the app's own storage, which the core reads and leaves where it is) into the open
+    /// sandbox's workspace as `name`, for the next message. Answered with [`Outcome::Uploaded`].
+    Upload {
+        file: str
+        name: str
+    }
+    /// Keeps what the composer holds for `agent`'s conversation (a new one when absent), here and in the sandbox, so
+    /// every device of the person's shows it. `was`: what the box held when it was last kept or read, which says what
+    /// was changed when the words moved elsewhere meanwhile. Words that end up other than `words` come back as
+    /// [`Event::Draft`].
+    KeepDraft {
+        agent: Option<str> = .None
+        was: DraftWords
+        words: DraftWords
+    }
+    /// The unsent words held for `agent`, or for a new conversation. Answered with [`Outcome::Draft`].
+    Draft {
+        agent: Option<str> = .None
+    }
+    /// Whether a new conversation here can be private, and whether it starts so. Answered with [`Outcome::Seal`].
+    Seal
+    /// Debug builds and the bench only: holds `agent`'s conversation as the spike's fixture (`json`, the contents of
+    /// `_editor/mobile-core/fixtures/soft-deletes.json`) inflated to `rows` rows, with no sandbox. When `stream_ms`
+    /// is above 0, the fixture's turn then streams in for that long, starting `stream_delay_ms` later, as live rows.
+    @jsonx.Json(rename_all: "camelCase") OpenFixture {
+        agent: str
+        json: str
+        rows: u32
+        stream_ms: u32
+        stream_delay_ms: u32
+    }
+
+    // Transcript rows: a press on a row's fold, the settings every row reads, and the specimen the bench draws.
+    /// Opens or folds part `part` of row `index` of `agent`'s conversation: a press on a `SPAN_PRESS` whose action is
+    /// `ACT_FOLD`, its value the part. Said back as the [`Event::Rows`] that redraws the row.
+    Fold {
+        agent: str
+        index: u32
+        part: u32
+    }
+    /// What every row reads: the language it is worded in (a BCP 47 tag; English for one the web has no catalog for),
+    /// whether every run shows its steps rather than folding them ("Always show steps"), and the phone's offset from
+    /// UTC in minutes, for a row's clock. Every open conversation is drawn again when one of them changed.
+    @jsonx.Json(rename_all: "camelCase") RowSettings {
+        locale: str
+        show_steps: bool
+        utc_offset_minutes: i32
+    }
+    /// Debug builds and the bench only: holds `agent`'s conversation as `json`, a JSON list of transcript rows (the
+    /// core's `fixtures/specimen.json`), finished and with no sandbox.
+    OpenSpecimen {
+        agent: str
+        json: str
+    }
+
+    // What the bottom bar, the board's answers, the answer sheet, the notifications and the sandbox sheet read and write.
+    /// Everything `agent` waits on a person for, oldest first, without opening its conversation: answered with
+    /// [`Outcome::Asks`]. `sandbox` absent means the open one; named, it reads that sandbox with its kept session (or
+    /// one minted for it), from a core a notification started too. Read from the conversation's open rows when it is
+    /// open, else from the daemon (its live run, else its newest turn); an [`AskCard`]'s `index` then counts from that
+    /// run's first row.
+    PendingAsks {
+        agent: str
+        sandbox: Option<str> = .None
+    }
+    /// The board or the sandbox sheet came on screen (`true`) or left it. While it is on screen and the app is in
+    /// sight, every other sandbox is asked what waits there once, then every 45 s ([`Event::Waiting`]).
+    WatchSandboxes {
+        on: bool
+    }
+    /// How many sandboxes this account deleted can still come back (`GET /rpc/sandbox/trash`, those whose recovery
+    /// window is open): answered with [`Outcome::Deleted`]. The account sheet's "Recently deleted" row shows it.
+    DeletedSandboxes
+
+    // What a notification reads and says in a sandbox with nothing open, from a core a notification started too.
+    /// `agent`'s card in `sandbox`, read fresh from its daemon (`GET /agents/{id}`), for a notification to offer what
+    /// the card would (Land on work ready to land): answered with [`Outcome::Cards`], holding that one card, or none
+    /// when the daemon lists no such live agent.
+    NotifyCard {
+        sandbox: str
+        agent: str
+    }
+    /// A notification's Reply that answers no card: `text` goes to `agent` in `sandbox` as a message. Answered with
+    /// [`Outcome::Sent`]; nothing is kept to go later, so a failure says so at once.
+    NotifyMessage {
+        sandbox: str
+        agent: str
+        text: str
+    }
+    /// Says the owner is leaving the open sandbox (`leaving`), or is still there after all, as the web board's moon does
+    /// (`BoardAway.vue`): `whenAway` read fresh and written back with `leftAt` set to now or taken out. Answered with
+    /// [`Outcome::Done`]; [`BarCounts::when_away`] says it again at once.
+    Leave {
+        leaving: bool
+    }
+}
+
+/// What the core tells the app, on a core thread: the app moves it to the main thread itself. Each state event
+/// carries the whole of its state, not a change to it, so the app never has to merge.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", content: "content")
+pub enum Event {
+    /// The answer to call `id`.
+    Reply { id: i32, outcome: Outcome }
+    /// Who is signed in: sent as the core starts, from what it kept, and on every change.
+    Session { state: SessionState }
+    /// The sandboxes this account can open, and which one is open.
+    Sandboxes {
+        sandboxes: Vec<SandboxRow>
+        open: Option<str> = .None
+    }
+    /// The open sandbox's agents, newest activity first. Sent from the store before the network answers.
+    Board {
+        sandbox: str
+        cards: Vec<BoardCard>
+    }
+    /// How the connection to the open sandbox stands.
+    Link { sandbox: str, state: LinkState }
+    /// A sandbox needs a fresh Google ID token to sign this account in, and the one held has run out (they live an
+    /// hour). The app asks Credential Manager for one without showing anything and answers with
+    /// [`Request::GoogleToken`], absent when it could not. Said once however many sandboxes wait on it.
+    GoogleTokenWanted
+    /// `agent`'s rows changed: there are `count` now, and `change` says which, in a list adapter's terms.
+    Rows {
+        agent: str
+        count: u32
+        change: RowChange
+        /// A run is streaming in.
+        live: bool
+        /// Older rows can be read with [`Request::OlderRows`].
+        more: bool
+    }
+    /// What the bottom bar's tiles count for the open sandbox: said once its board is shown, and again whenever one
+    /// of the counts changes.
+    Counts { sandbox: str, counts: BarCounts }
+    /// `agent`'s unsent words in `sandbox` (a new conversation's when absent) are now these: another device changed,
+    /// sent or cleared them, or they were kept beside what this one typed.
+    Draft {
+        sandbox: str
+        agent: Option<str> = .None
+        words: DraftWords
+    }
+    /// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
+    /// sight: every sandbox read so far, said again after each round of reads that changed one.
+    Waiting { sandboxes: Vec<SandboxWaiting> }
+}
+
+/// What a composer holds unsent: the words, and the files staged with them, as workspace paths.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, std.Default)
+pub struct DraftWords {
+    pub text: str
+    pub attachments: Vec<str>
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+@jsonx.Json(tag: "type", content: "content")
+pub enum RowChange {
+    Reset
+    Inserted { at: u32, count: u32 }
+    Changed { at: u32, count: u32 }
+    Removed { at: u32, count: u32 }
+}
+
+/// How a call ended.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", content: "content")
+pub enum Outcome {
+    Done
+    /// The JSON for `GetPublicKeyCredentialOption`, or `CreatePublicKeyCredentialRequest` when it registers.
+    PasskeyOptions {
+        json: str
+    }
+    /// For `CookieManager.setCookie(api_url, "<cookie>; Secure; HttpOnly; SameSite=Lax; Path=/")` and the page's
+    /// `adoptSession(sandbox, daemon)`.
+    @jsonx.Json(rename_all: "camelCase") WebSession {
+        api_url: str
+        /// `name=value`, as the platform set it.
+        cookie: str
+        daemon: Option<WebDaemonSession> = .None
+    }
+    /// A notification's words, fetched from its sandbox over the person's own session. `title` absent: the daemon
+    /// no longer has them (or never sent them to this person), and the app says something generic.
+    @jsonx.Json(rename_all: "camelCase") Notification {
+        title: Option<str> = .None
+        body: Option<str> = .None
+        /// The in-app path it opens: `/s/<sandbox>?conversation=<id>`, `/s/<sandbox>/workspace`, `/s/<sandbox>/ext/automations`.
+        url: Option<str> = .None
+        require_interaction: bool
+        silent: bool
+    }
+    /// A message went out, or is kept to go out (`queued` false means the daemon took it).
+    Sent {
+        agent: str
+        queued: bool
+    }
+    Pong {
+        echo: str
+    }
+    SessionFacts {
+        facts: Option<SessionFacts> = .None
+    }
+    @jsonx.Json(rename_all: "camelCase") SessionDefaults {
+        lands_by_default: bool
+        proceeds_by_default: bool
+    }
+    Asks {
+        asks: Vec<AskCard>
+    }
+    MessageActions {
+        actions: Option<MessageActions> = .None
+    }
+    Models {
+        providers: Vec<ModelProvider>
+    }
+    Runners {
+        runners: Vec<RunnerChoice>
+    }
+    Roles {
+        roles: Vec<RoleChoice>
+    }
+    @jsonx.Json(rename_all: "camelCase") Branches {
+        branches: Vec<BranchChoice>
+        /// The workspace's own main line by name ("main"), what a new conversation starts from by default.
+        main_line: Option<str> = .None
+    }
+    Files {
+        paths: Vec<str>
+    }
+    Commands {
+        commands: Vec<CommandChoice>
+    }
+    /// A file is in the workspace at `path`, ready to attach.
+    Uploaded {
+        path: str
+    }
+    Draft {
+        words: DraftWords
+    }
+    /// `offered`: the house rule lets a new conversation be private, so the composer offers Shared or Private before
+    /// its first message; `starts_private`: which one it starts on.
+    @jsonx.Json(rename_all: "camelCase") Seal {
+        offered: bool
+        starts_private: bool
+    }
+    /// What a Stop all stopped: its own turn, and how many agents below it and workflow runs.
+    FamilyStopped {
+        turn: bool
+        agents: u32
+        runs: u32
+    }
+    /// What a search found; `indexing` while the daemon is still reading, so the list may grow.
+    AgentHits {
+        hits: Vec<AgentHit>
+        indexing: bool
+    }
+    /// Cards outside the board's own roster (the archive), drawn as the board draws its own.
+    Cards {
+        cards: Vec<BoardCard>
+    }
+    /// How many deleted sandboxes can still come back.
+    Deleted {
+        count: u32
+    }
+    /// `code` is the server's own name for what went wrong when it gave one (Better Auth's `INVALID_OTP`,
+    /// `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`; oRPC's `NOT_FOUND`, `FORBIDDEN`), for the app to say in its own words.
+    Failed {
+        message: str
+        code: Option<str> = .None
+    }
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", content: "content")
+pub enum LinkState {
+    Connecting
+    Live
+    /// Lost; trying again in `retry_in_ms`.
+    @jsonx.Json(rename_all: "camelCase") Reconnecting {
+        retry_in_ms: u32
+    }
+    /// Asleep, and the platform took the ask to wake it: due back within moments, and dialled every second until it is.
+    Waking
+    /// The sandbox would not open for this account: `reason` says why, in a sentence.
+    Refused {
+        reason: str
+    }
+    /// The platform session ended: sign in again.
+    SignInRequired
+    /// The sandbox asks for a passkey: `enrolled` says whether this person has one to sign in with, or must add one.
+    /// The app asks for [`Request::PasskeyOptions`], runs Credential Manager, and answers with
+    /// [`Request::PasskeyResponse`].
+    PasskeyRequired {
+        enrolled: bool
+    }
+}

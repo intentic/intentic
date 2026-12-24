@@ -114,7 +114,7 @@ export const readDaemonSamples = (logsDir: string): number[] =>
 
 /* BOOTS THAT NEVER FINISHED STARTING. */
 
-// netd's HELLO_DEADLINE (_sandbox/netd/crates/netd/src/vitals.rs): how long a started daemon has to say hello before netd
+// netd's HELLO_DEADLINE (_sandbox/netd/crates/netd/src/vitals.blood): how long a started daemon has to say hello before netd
 // kills it. A `no-hello` kill without its own `silentMs` is taken to have waited this long.
 export const NO_HELLO_DEADLINE_MS = 3 * 60_000;
 // A boot is recorded a moment after netd spawned it (the process loads, then prepareDaemonProcess records it): this much

@@ -1,0 +1,130 @@
+namespace netd.term
+
+const GONE: str = "gone@example.com"
+
+fn size(query: str) -> str {
+    let at: netd.term.outbox.Grid = size_of(query)
+    "${at.cols}x${at.rows}"
+}
+
+fn lines(text: str) -> str { std.text.from_utf8_lossy(drawn(text).view_of()) }
+
+fn said(message: browser_wire.TerminalClientMessage) -> str { jsonx.encode(message) }
+
+test "a member's revocation closes only theirs, and none closes the owner's" {
+    let terminals: Terminals = Terminals.new()
+    let gone: Option<u64> = terminals.sit(.Some(GONE))
+    let kept: Option<u64> = terminals.sit(.Some("kept@example.com"))
+    let owner: Option<u64> = terminals.sit(.None)
+    assert gone == .Some(1) && kept == .Some(2) && owner == .Some(3)
+    assert terminals.revoke(.Some(GONE)) == [1u64]
+    // Once each: a socket that is closing already is not closed again.
+    assert terminals.revoke(.None) == [2u64] && terminals.revoke(.None).is_empty()
+}
+
+test "nothing a browser says after its revocation is heard, and what it said before is" {
+    let terminals: Terminals = Terminals.new()
+    let id: u64 = terminals.sit(.Some(GONE)) ?? 0
+    assert terminals.heard(id, said(.Input { data: "before" })) == .Input(std.bytes.of_str("before"))
+    assert terminals.heard(id, said(.Away)) == .Away
+    let _ = terminals.revoke(.Some(GONE))
+    assert terminals.heard(id, said(.Input { data: "after" })) == .Nothing && terminals.heard(id, said(.Resize { cols: 100, rows: 30 })) == .Nothing
+    terminals.leave(id)
+    assert terminals.heard(id, said(.Ping)) == .Nothing
+}
+
+test "what a browser says is understood or left alone" {
+    let terminals: Terminals = Terminals.new()
+    let id: u64 = terminals.sit(.None) ?? 0
+    assert terminals.heard(id, said(.Resize { cols: 100, rows: 30 })) == .Resize(netd.term.outbox.Grid { cols: 100, rows: 30 })
+    assert terminals.heard(id, said(.Ping)) == .Reply("{\"type\":\"pong\"}")
+    for message in ["", "{}", "[1]", "{\"type\":\"resize\",\"cols\":0,\"rows\":4}", "{\"type\":\"resize\",\"cols\":70000,\"rows\":4}", "{\"type\":\"kill\"}", "{\"type\":\"token\",\"token\":\"t\"}", "{\"type\":\"later\"}"] {
+        assert terminals.heard(id, message) == .Nothing
+    }
+}
+
+test "the seats are counted and given back" {
+    let terminals: Terminals = Terminals.new()
+    for i in 0..TERMINALS_MOST { assert terminals.sit(.None) is .Some(_) }
+    assert terminals.sit(.None) is .None && full().code == 1013
+    terminals.leave(7)
+    terminals.leave(7)
+    assert terminals.sit(.None) == .Some(TERMINALS_MOST + 1) && terminals.sit(.None) is .None
+}
+
+test "the routes the netd serves are the ones the contract marks netd" {
+    provide { std.sys.Host } {
+        let table: str = netd.files.text("_shared/sandbox-contract/src/protocol/raw/raw-routes.ts") ?? ""
+        let marked: Vec<str> = []
+        for line in table.split("\n") {
+            if line.contains("netd: true") && line.trim().starts_with("\"") { marked.push(line.split("\"")[1].clone()) }
+        }
+        // The terminal's routes and the vitals route, in the order the contract lists them.
+        let served: Vec<str> = routes()
+        served.push("GET ${browser_wire.VITALS_PATH}")
+        assert marked == served
+    }
+}
+
+test "a route is served only at its exact path and method" {
+    assert serves("GET", "/system/terminal")
+    assert !serves("GET", "/system/terminal/") && !serves("POST", "/system/terminal") && !serves("GET", "/system/terminals")
+}
+
+test "a session is created where Node says and otherwise only attached" {
+    assert tmux_arguments("main", .Some("/workspace/app")) == ["new-session", "-A", "-s", "main", "-c", "/workspace/app"]
+    assert tmux_arguments("agent-7", .None) == ["attach-session", "-t", "=agent-7"]
+}
+
+test "a control client is started free of any tmux around netd" {
+    let line: Vec<str> = ["tmux", "-C", "attach-session", "-t", "=s"]
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("TMUX", "/tmp/tmux-0/default,1,0")])?) } {
+        assert control(line[2..].to_vec())[..4].to_vec() == ["env", "-u", "TMUX", "tmux"]
+    }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([])?) } { assert control(line[2..].to_vec()) == line }
+}
+
+test "a plan opens onto a session or a log, or ends at once" {
+    assert feed_of(.Session { name: "s", create_in: .None }) == .Session { session: "s", arguments: ["attach-session", "-t", "=s"] }
+    assert feed_of(.Tail { path: "/tmp/-x.log" }) == .Log { command: ["tail", "-n", "+1", "-F", "--", "/tmp/-x.log"] }
+    assert feed_of(.Refused { code: 4401, reason: "who are you" }) == .Over { text: .None, close: Close { code: 4401, reason: "who are you" } }
+    assert feed_of(.Exit { code: 0, reason: "" }) == .Over { text: .Some("{\"type\":\"exit\",\"code\":0}"), close: Close { code: 1000, reason: "" } }
+    assert exit(netd.term.outbox.End { code: 1, reason: "gone" }) == "{\"type\":\"exit\",\"code\":1,\"reason\":\"gone\"}"
+}
+
+test "what a socket says first is said in its order" {
+    assert opening(false, .None).is_empty()
+    assert opening(true, .Some(["da1"])) == ["{\"type\":\"deflate\"}", "{\"type\":\"answers\",\"queries\":[\"da1\"]}"]
+    assert grid(netd.term.outbox.Grid { cols: 120, rows: 40 }) == "{\"type\":\"grid\",\"cols\":120,\"rows\":40}"
+}
+
+test "the grid is read from the query and defaults where unreadable" {
+    assert size("ticket=t&cols=120&rows=40") == "120x40" && size("cols=0&rows=x") == "80x24" && size("") == "80x24"
+    assert size("cols=65536&rows=65535") == "80x65535" && size("cols=1&cols=2&cols=&rows=+3") == "2x3" && size("xcols=5&rows=-1") == "80x24"
+    assert away("ticket=t&away=1&cols=120") && !away("ticket=t&cols=120&rows=40") && !away("away=0")
+}
+
+test "only a WebSocket upgrade opens a terminal" {
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/system/terminal")
+    let _ = try request.headers.set("upgrade", b"websocket")
+    let _ = try request.headers.set("connection", b"keep-alive, Upgrade")
+    let _ = try request.headers.set("sec-websocket-version", b"13")
+    assert reactor.ws.answer(request) is .Err(_)
+    // RFC 6455's own example key and answer.
+    let _ = try request.headers.set("sec-websocket-key", b"dGhlIHNhbXBsZSBub25jZQ==")
+    let .Ok(switching) = reactor.ws.answer(request) else { return assert false }
+    assert switching.status == 101 && (switching.headers.get("sec-websocket-accept") ?? b"") == b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    // The framing an earlier editor spoke on a WebTransport stream is no terminal any more: it is refused, and that editor's own
+    // fallback takes the WebSocket.
+    for upgrade in ["intentic-terminal", "h2c"] {
+        let _ = try request.headers.set("upgrade", upgrade)
+        assert reactor.ws.answer(request) is .Err(_)
+    }
+    let _ = try request.headers.set("upgrade", b"websocket")
+    let _ = try request.headers.set("connection", b"keep-alive")
+    assert reactor.ws.answer(request) is .Err(_)
+}
+
+test "a log's lines end as a terminal wants them" {
+    assert lines("a\n\nb") == "a\r\n\r\nb" && lines("\n") == "\r\n" && lines("a\r\n") == "a\r\r\n" && lines("") == ""
+}

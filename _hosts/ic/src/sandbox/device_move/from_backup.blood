@@ -1,0 +1,160 @@
+/// A sandbox made again from its backup, as itself: every full backup carries what a move's manifest carries for the
+/// target to make it, sealed under the backup password. It is made as an arriving one is: its image pulled or built, its
+/// volumes made with their labels and filled from the snapshot, its keys placed, and the takeover left for its daemon, so
+/// that the platform makes this computer its host. A failure takes away everything that was made, by the same journal.
+namespace ic.sandbox.device_move.from_backup
+
+@derive(jsonx.Json, Eq)
+pub struct Definition {
+    v: u32
+    plan: ic.sandbox.device_move.Plan
+    /// The container's inspect, with its env and connect credentials.
+    inspect: std.json.Value
+    record: Option<str> = .None
+}
+
+const DEFINITION_VERSION: u32 = 1
+
+/// The sandbox's definition as JSON, read off its live container. `.None`, said in the log, when it cannot be: no live
+/// container, a sandbox from before the run contract, a key rotation halfway.
+pub fn definition_of(slug: str, log: ic.logfile.Log) -> Option<Vec<u8>> needs { ic.Device } {
+    match (try ic.sandbox.device_move.find_sandbox(slug, .Recipe, log)) {
+        .Ok(found) => {
+            let definition = Definition {
+                v: DEFINITION_VERSION,
+                plan: found.plan.clone(),
+                inspect: found.inspect.clone(),
+                record: ic.files.text(ic.record.record_path(slug)),
+            }
+            .Some(std.bytes.of_str(jsonx.encode(definition)))
+        },
+        .Err(e) => {
+            log.line("this backup carries no definition of $slug, so it restores with --into only: ${e.said}")
+            .None
+        },
+    }
+}
+
+/// A definition as a backup holds it. Fails for one that does not read, or is of a version this ic does not know.
+pub fn parse(bytes: [u8]) -> Definition fails { ic.Fail } {
+    let definition = try { jsonx.decode<Definition>(std.text.from_utf8_lossy(bytes))? } catch {
+        e => fail ic.Fail { said: "the sandbox's definition in this backup does not read (${e.reason()})" },
+    }
+    if definition.v != DEFINITION_VERSION {
+        fail ic.Fail { said: "the sandbox's definition in this backup is of a version this ic does not read; update ic" }
+    }
+    definition
+}
+
+/// The plan that a restore runs: started whatever the sandbox was doing when it was backed up, and sized by the
+/// snapshot, since the plan of a backup measures nothing. Its tunnel is waited for once it is made: a slow one must not
+/// take away a sandbox that is restored whole.
+fn restore_plan(plan: ic.sandbox.device_move.Plan, bytes: Option<u64>) -> ic.sandbox.device_move.Plan {
+    let restored = plan.clone()
+    restored.running = true
+    restored.reachable = false
+    if bytes is .Some(held) {
+        restored.bytes = held
+        for volume in mut restored.volumes { volume.bytes = 0 }
+    }
+    restored
+}
+
+/// The volumes that a backup fills, with where the sandbox mounts them: its workspace and its history.
+fn filled_volumes(plan: ic.sandbox.device_move.Plan) -> Vec<(str, str)> {
+    [
+        (volume.name.clone(), volume.destination.clone()) for volume in plan.volumes
+        if volume.destination == "/work" || volume.destination == "/history"
+    ]
+}
+
+/// What a definition is made with beside itself.
+pub struct Extras {
+    /// How much the snapshot holds, when the repository said.
+    bytes: Option<u64> = .None
+    at_rest_key: Option<Vec<u8>> = .None
+    backup_key: Option<Vec<u8>> = .None
+}
+
+/// Makes the sandbox on this computer. `phase` is told each step's word; `fill` writes the snapshot into the volumes it
+/// is given, each as its name and where it is mounted, and answers why it could not. Answers this computer's label.
+pub fn create(
+    definition: Definition,
+    extras: Extras,
+    phase: (str) -> (),
+    fill: ([(str, str)]) -> Option<str>,
+    log: ic.logfile.Log,
+) -> str needs { ic.Device } fails { ic.Fail } {
+    let plan = restore_plan(definition.plan, extras.bytes)
+    let slug = plan.slug.clone()
+    if ic.sandbox.device_move.unusable(plan) is .Some(why) { fail ic.Fail { said: why.clone() } }
+    for name in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        if ic.docker.container_presence(name) is .Exists {
+            fail ic.Fail {
+                said: "a sandbox $slug is already on this computer ($name): restore into it with --into $slug, or remove it first.",
+            }
+        }
+    }
+    let move_id = "restore-$slug-${ic.util.now_ms()}"
+    ic.sandbox.device_move.begin(move_id, slug, "target")?
+    let made = ic.sandbox.device_move.beating(move_id, { =>
+        try made_of(move_id, definition, plan, extras, phase, fill, log)
+    })
+    let label = try { made? } catch {
+        e => {
+            let left = ic.sandbox.device_move.taken_away(move_id)
+            fail ic.Fail { said: if left is .Some(more) { "${e.said} $more" } else { e.said }, code: e.code }
+        },
+    }
+    // Made and started: a tunnel that is slow to come up is said, and is no reason to take the sandbox away.
+    if (try ic.sandbox.device_move.wait_tunnel(slug, ic.sandbox.device_move.TUNNEL_WAIT)) is .Err(e) {
+        log.line(e.said)
+        ic.ui.Screen.warn("$slug is restored and running, but ${e.said} Look at `ic sandbox logs $slug`.")
+    }
+    label
+}
+
+priv fn made_of(
+    move_id: str,
+    definition: Definition,
+    plan: ic.sandbox.device_move.Plan,
+    extras: Extras,
+    phase: (str) -> (),
+    fill: ([(str, str)]) -> Option<str>,
+    log: ic.logfile.Log,
+) -> str needs { ic.Device } fails { ic.Fail } {
+    let slug = plan.slug.clone()
+    phase("image")
+    ic.sandbox.device_move.refuse_unplanned(plan, definition.inspect)?
+    let ready = ic.sandbox.device_move.prepare(plan, false, log)?
+    if ready.kept is .Some(_) {
+        fail ic.Fail {
+            said: "this computer keeps a copy of $slug from an earlier move; `ic sandbox moved` lists it. Remove that copy, then restore again.",
+        }
+    }
+    if ready.needs_image {
+        fail ic.Fail {
+            said: "its image ${plan.image} is in no registry this computer reaches and its backup carries no recipe that makes it. Build or pull it here, then restore again.",
+        }
+    }
+    phase("volumes")
+    for volume in plan.volumes { ic.sandbox.device_move.create_volume(move_id, volume)? }
+    phase("files")
+    if fill(filled_volumes(plan)) is .Some(why) { fail ic.Fail { said: why.clone() } }
+    let carried = ic.sandbox.device_move.Carried {
+        manifest: ic.sandbox.device_move.Manifest {
+            v: ic.sandbox.device_move.VERSION,
+            move_id: move_id.clone(),
+            plan: plan.clone(),
+            inspect: definition.inspect.clone(),
+            record: definition.record.clone(),
+        },
+        at_rest_key: extras.at_rest_key.clone(),
+        backup_key: extras.backup_key.clone(),
+    }
+    phase("creating")
+    let label = ic.sandbox.device_move.make(move_id, plan, carried, .Ic, log)?
+    ic.sandbox.device_move.finish(move_id)?
+    phase("tunnel")
+    label
+}

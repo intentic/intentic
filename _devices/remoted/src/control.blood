@@ -1,0 +1,15 @@
+/// The endpoint a machine agent adopts a running remoted through.
+namespace remoted.control
+
+/// The control protocol this remoted speaks.
+pub const PROTOCOL: u32 = 1
+
+/// Every protocol an adopter may ask for, the current one last. An agent of the release before this one must adopt it (and
+/// this release's agent the remoted before it), so a protocol replaced is kept here.
+pub const ACCEPTS: [u32; 1] = [PROTOCOL]
+
+@derive(jsonx.Json)
+priv struct Spoken { accepts: Vec<u32>, protocol: u32 }
+
+/// `intentic-remoted control-protocol`'s one line.
+pub fn spoken() -> str { jsonx.encode(Spoken { accepts: ACCEPTS.to_vec(), protocol: PROTOCOL }) }

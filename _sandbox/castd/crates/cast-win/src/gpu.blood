@@ -1,0 +1,98 @@
+/// One GPU's Direct3D 11 device and the textures on it: where a picture is copied from the mirror into a frame, and where an
+/// encoder of the same GPU reads it, without the picture ever being in memory.
+namespace cast.win.gpu
+
+/// Which call failed, as the shim numbers them (CWIN_STEP_*), and its HRESULT.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Fault { pub step: i32, pub code: u32 }
+
+pub fn Fault.none() -> Fault { Fault { step: 0, code: 0 } }
+
+/// A call failed.
+@derive(Copy, Eq, Show)
+pub struct Failed { pub step: i32, pub code: u32 }
+
+/// In words: `the shared texture: The parameter is incorrect. (0x80070057)`.
+pub fn Failed.why(f: Failed) -> str needs { cast.win.words.Words } {
+    let what: str = match f.step {
+        1 => "no DXGI factory",
+        2 => "the adapter",
+        3 => "no Direct3D 11 device on it",
+        4 => "no texture on the GPU",
+        5 => "the texture cannot be shared",
+        6 => "the shared texture",
+        7 => "no staging texture",
+        8 => "waiting for the shared texture",
+        9 => "reading the texture",
+        10 => "no thread for it",
+        _ => "Direct3D",
+    }
+    "$what: ${cast.win.words.of_result(f.code)}"
+}
+
+/// Rows of a picture, and how many of its columns.
+@derive(Copy, Eq, Show)
+pub struct Rows { pub width: u32, pub y0: u32, pub y1: u32 }
+
+pub shareable service Gpus {
+    /// A device on the adapter `luid`, whose calls may come from any thread.
+    fn open(luid: i64) -> u64 fails { Failed };
+    /// What was made on it stays for as long as it is held.
+    fn close(gpu: u64);
+    /// Why it stopped working (a driver update, a GPU reset), 0 while it works.
+    fn removed(gpu: u64) -> u32;
+    /// The `ID3D11Device`, for an encoder that works on it.
+    fn device(gpu: u64) -> u64;
+    /// A BGRA texture in video memory: an `ID3D11Texture2D`.
+    fn texture(gpu: u64, width: u32, height: u32) -> u64 fails { Failed };
+    fn free(texture: u64);
+    /// Writes `rows` of a picture in memory, `stride` bytes a row, into the same rows of a texture. False when `pixels` is too
+    /// short for them.
+    fn upload(gpu: u64, texture: u64, pixels: [u8], stride: u32, rows: Rows) -> bool;
+    /// Opens the texture behind an NT handle, which stays the caller's.
+    fn mirror(gpu: u64, handle: u64) -> u64 fails { Failed };
+    fn unmirror(mirror: u64);
+    fn close_handle(handle: u64);
+    /// Copies `rows` of a mirror into a texture of its device.
+    fn copy(mirror: u64, texture: u64, rows: Rows) fails { Failed };
+    /// Reads them into memory, `stride` bytes a row, the first at the start of `out`.
+    fn read(mirror: u64, mut out: [u8], stride: u32, rows: Rows) fails { Failed };
+}
+
+/// The GPU the frames of a pipeline are on, which is its encoder's.
+@derive(Copy, Eq, Show)
+pub struct Target { pub gpu: u64, pub luid: i64 }
+
+/// What a pipeline's screen and its encoder agree on.
+pub shareable service Bench {
+    /// The device there is, None before the first [[Bench.renew]] or when the encoder reads pictures in memory.
+    fn target() -> Option<Target>;
+    /// Opens the device, or another one in place of one that stopped working. Whoever uses the old one keeps it until they are
+    /// done with it.
+    fn renew() -> Option<Target> fails { Failed };
+}
+
+/// The device of the adapter `luid`, or none at all: frames in memory.
+pub layer Bench.On(luid: Option<i64>): Bench needs { Gpus, std.Log } {
+    let held: std.sync.Mutex<Option<Target>> = std.sync.Mutex.new<Option<Target>>(.None)
+    defer let_go(move held)
+    fn target() -> Option<Target> { held.with({ mut h => h }) }
+    fn renew() -> Option<Target> fails { Failed } {
+        let .Some(id) = luid else { return .None }
+        let now: Option<Target> = held.with({ mut h => h })
+        if now is .Some(t) {
+            let why: u32 = Gpus.removed(t.gpu)
+            if why == 0 { return now }
+            std.Log.warn("the GPU was reset (0x${cast.win.words.hex(why)}); its device is opened again")
+            held.with({ mut h => h = .None })
+            Gpus.close(t.gpu)
+        }
+        let made: Target = Target { gpu: Gpus.open(id)?, luid: id }
+        held.with({ mut h => h = .Some(made) })
+        .Some(made)
+    }
+}
+
+priv fn let_go(move held: std.sync.Mutex<Option<Target>>) needs { Gpus } {
+    if std.sync.Mutex.into_inner(move held) is .Some(t) { Gpus.close(t.gpu) }
+}

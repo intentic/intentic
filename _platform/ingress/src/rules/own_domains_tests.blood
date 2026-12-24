@@ -1,0 +1,121 @@
+namespace ingress.own_domains
+
+priv const API: str = "https://api.example.test"
+priv const A: str = "aaaaaaaaaaaa"
+priv const B: str = "bbbbbbbbbbbb"
+
+priv fn listed(domain: str, id: str) -> Listed needs { awslc.Native } fails { awslc.Refused } {
+    let issued: awslc.Issued = awslc.self_signed([domain.clone(), "*.$domain"], awslc.IssueOptions {})?
+    Listed { domain: domain.clone(), sandbox_id: id.clone(), certificate: issued.certificate_pem, private_key: issued.key_pem }
+}
+
+priv fn none() -> OwnDomains { OwnDomains.new(std.crypto.SipKey.from_bytes([5; 16])) }
+
+priv fn answer(status: u16, body: str, etag: str) -> ingress.calls.Outcome { .Answered { status, body: std.bytes.of_str(body), etag: etag.clone() } }
+
+priv fn listing(move domains: Vec<Listed>, etag: str) -> ingress.calls.Outcome { answer(200, jsonx.encode(Listing { domains }), etag) }
+
+priv fn source() -> Source { Source { url: "$API/", token: "edge-token" } }
+
+test "a domain and the names under it are its sandbox's, and the exact domain wins" {
+    provide { awslc.Native, awslc.tls.Native, ingress.log.Log.Quiet } {
+        let shown: awslc.tls.Certificates = awslc.tls.Certificates.new()
+        defer shown.release()
+        let o: OwnDomains = none()
+        assert o.canonical("acme.test") == .None
+        o.replace([listed("acme.test", A)?, listed("dev.acme.test", B)?], shown)
+        let named: Vec<(str, Option<str>)> = [
+            ("acme.test", .Some("sandbox-$A.acme.test")),
+            ("shop.acme.test:443", .Some("preview-shop-$A.acme.test")),
+            ("Dev.Acme.test", .Some("sandbox-$B.dev.acme.test")),
+            ("web.dev.acme.test", .Some("preview-web-$B.dev.acme.test")),
+            ("a.web.dev.acme.test", .None),
+            ("sandbox-$A.sbx.example.test", .None),
+            ("test", .None),
+            ("", .None),
+        ]
+        for (host, name) in named { assert o.canonical(host) == name }
+    }
+}
+
+test "a new list replaces the old, and a certificate that does not load costs only its own domain" {
+    provide { awslc.Native, awslc.tls.Native, ingress.log.Log.Quiet } {
+        let shown: awslc.tls.Certificates = awslc.tls.Certificates.new()
+        defer shown.release()
+        let o: OwnDomains = none()
+        o.replace([listed("acme.test", A)?], shown)
+        let broken: Listed = Listed { private_key: listed("else.test", A)?.private_key, ..listed("broken.test", A)? }
+        // Longer than any name TLS asks for.
+        let endless: Listed = Listed { domain: "${"a".repeat(250)}.test", ..listed("endless.test", A)? }
+        o.replace([broken, endless, listed("other.test", B)?], shown)
+        assert o.len() == 1
+        assert o.canonical("acme.test") is .None && o.canonical("broken.test") is .None
+        assert o.canonical("web.other.test") == .Some("preview-web-$B.other.test")
+        // A renewal that does not load leaves the domain with what it had, and whose it is now is taken from the list.
+        o.replace([Listed { certificate: "none", ..listed("other.test", A)? }], shown)
+        assert o.canonical("other.test") == .Some("sandbox-$A.other.test")
+    }
+}
+
+test "the platform is asked by the version of the list held, and rarely when it knows no such question" {
+    provide { awslc.Native, awslc.tls.Native, ingress.log.Log.Quiet, std.sys.Host } {
+        let shown: awslc.tls.Certificates = awslc.tls.Certificates.new()
+        defer shown.release()
+        let o: OwnDomains = none()
+        assert o.question() is .None
+        o.begin(source(), .None, shown)
+        let .Some(first) = o.question() else { assert false }
+        assert first.url == "$API/api/ingress/domains" && first.authorization == "Bearer edge-token" && first.held == "" && first.method == "GET"
+        assert o.heard(listing([listed("acme.test", A)?], "\"one\""), shown) is .None
+        assert o.len() == 1 && o.again_in() == REFRESH
+        let .Some(second) = o.question() else { assert false }
+        assert second.held == "\"one\""
+        // Whatever goes wrong leaves the list and its version.
+        let failures: Vec<ingress.calls.Outcome> = [
+            answer(304, "", "\"one\""), answer(500, "{\"domains\":[]}", ""), answer(200, "<html>", "\"two\""), answer(200, "{}", "\"two\""),
+            .Headed { status: 200, why: "cut" }, .Failed("refused"), .TimedOut,
+        ]
+        for failure in failures {
+            assert o.heard(failure, shown) is .None
+            assert o.len() == 1 && o.version == "\"one\"" && o.again_in() == REFRESH
+        }
+        assert o.heard(answer(404, "", ""), shown) is .None && o.len() == 1 && o.again_in() == UNSERVED_FOR
+        assert o.heard(listing([], ""), shown) is .None && o.len() == 0 && o.version == "" && o.again_in() == REFRESH
+    }
+}
+
+test "a kept list is served after a restart, and only for its own platform" {
+    provide { std.sys.Host, awslc.Native, awslc.tls.Native, ingress.log.Log.Quiet } {
+        let place: str = "/tmp/ingress-domains-${std.enc.hex_str(std.sys.Random.bytes(8)?)}"
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let shown: awslc.tls.Certificates = awslc.tls.Certificates.new()
+        defer shown.release()
+        let cache: Cache = Cache.new("$place/state/own-domains.json", API)
+        let o: OwnDomains = none()
+        o.begin(source(), .Some(cache.clone()), shown)
+        assert o.len() == 0
+        let .Some(keeping) = o.heard(listing([listed("acme.test", A)?], "\"one\""), shown) else { assert false }
+        keeping.store()?
+        // It holds private keys.
+        assert std.sys.Fs.stat(cache.path)?.mode & 0o777 == 0o600
+
+        let restarted: OwnDomains = none()
+        restarted.begin(source(), .Some(cache.clone()), shown)
+        assert restarted.canonical("web.acme.test") == .Some("preview-web-$A.acme.test")
+        // The platform is asked for the whole list again.
+        let .Some(question) = restarted.question() else { assert false }
+        assert question.held == ""
+
+        let refused: Vec<(str, str)> = [
+            ("https://other.example.test", std.sys.Fs.read_text(cache.path)?),
+            (API, std.sys.Fs.read_text(cache.path)?.replace("\"version\":1", "\"version\":2")),
+            (API, "{"),
+        ]
+        for (url, text) in refused {
+            std.sys.Fs.write(cache.path, std.bytes.of_str(text))?
+            let other: OwnDomains = none()
+            other.begin(Source { url: url.clone(), token: "edge-token" }, .Some(Cache.new(cache.path, url)), shown)
+            assert other.len() == 0
+        }
+    }
+}

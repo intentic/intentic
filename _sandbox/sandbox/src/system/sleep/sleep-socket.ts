@@ -7,7 +7,7 @@ import { workSignalBody } from "../../workload/work-signal.js";
 
 // Host-only, never routed by netd. The keeper asks this just before stopping the container: work.json is a heartbeat,
 // not a certificate that no booking changed since it was written. An answer that fails forbids sleep; no socket at all
-// reads as a daemon from before it, which the keeper sleeps on its heartbeat (ic sleep.rs).
+// reads as a daemon from before it, which the keeper sleeps on its heartbeat (ic sleep.blood).
 export const SLEEP_SOCKET_PATH = "/run/intentic/sleep.sock";
 
 const createSleepServer = (quiet: Pick<QuietWatch, "check" | "read">, working: () => number, logger: Pick<Logger, "warn">) =>

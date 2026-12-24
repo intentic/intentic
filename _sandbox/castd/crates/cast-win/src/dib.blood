@@ -1,0 +1,110 @@
+/// An image as Windows' clipboard keeps one (a DIB: a header, then rows of pixels) and as the engine carries one (a PNG).
+/// The conversions are voxl's (MIT).
+namespace cast.win.dib
+
+/// The largest image turned from one into the other, in pixels: an 8K screen. A small PNG can say it is far larger than that.
+pub const MOST_PIXELS: u64 = 1 << 25
+
+/// BITMAPINFOHEADER's size.
+priv const HEADER: u64 = 40
+
+/// A PNG as a bottom-up 32-bit DIB (BITMAPINFOHEADER and BGRA rows). None for one that is damaged or too large.
+pub fn of_png(png: [u8]) -> Option<Vec<u8>> {
+    let read: std.Result<image.Image, image.Error> = try image.png_decode(png, image.Caps { max_pixels: MOST_PIXELS }, .Libpng)
+    let .Ok(picture) = move read else { return .None }
+    let w: u64 = picture.w.to_u64()
+    let h: u64 = picture.h.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(HEADER + w * h * 4)
+    push_u32(mut out, HEADER.to_u32())
+    push_u32(mut out, picture.w)
+    push_u32(mut out, picture.h)
+    // One plane, 32 bits a pixel; uncompressed.
+    push_u32(mut out, 1 | (32 << 16))
+    push_u32(mut out, 0)
+    push_u32(mut out, (w * h * 4).to_u32())
+    for _i in 0..4u32 { push_u32(mut out, 0) }
+    for back in 1..h + 1 {
+        let row: [u8] = picture.pixels[(h - back) * w * 4..(h - back + 1) * w * 4]
+        for x in 0..w {
+            out.push(row[x * 4 + 2])
+            out.push(row[x * 4 + 1])
+            out.push(row[x * 4])
+            out.push(row[x * 4 + 3])
+        }
+    }
+    .Some(out)
+}
+
+priv fn push_u32(mut out: Vec<u8>, v: u32) { for i in 0..4u32 { out.push((v >> (8 * i)).to_u8()) } }
+
+/// The little-endian number at `at`; None past the end.
+priv fn u32_at(b: [u8], at: u64) -> Option<u32> {
+    if b.len() < 4 || at > b.len() - 4 { return .None }
+    .Some(b[at].to_u32() | b[at + 1].to_u32() << 8 | b[at + 2].to_u32() << 16 | b[at + 3].to_u32() << 24)
+}
+
+/// Where each of a pixel's three colours lies in its bytes.
+@derive(Copy)
+priv struct Order { r: u64, g: u64, b: u64, a: u64 }
+
+/// The byte a mask of eight whole bits picks; None for any other mask.
+priv fn byte_of(mask: u32) -> Option<u64> {
+    match mask {
+        0xff => .Some(0),
+        0xff00 => .Some(1),
+        0xff_0000 => .Some(2),
+        0xff00_0000 => .Some(3),
+        _ => .None,
+    }
+}
+
+/// A clipboard DIB (24 or 32 bits a pixel, uncompressed or with a byte of each colour picked by masks; a V5 header too) as a
+/// PNG. None for any other, one that is damaged, and one that is too large.
+pub fn to_png(dib: [u8]) -> Option<Vec<u8>> {
+    let size: u64 = u32_at(dib, 0)?.to_u64()
+    let width: i32 = u32_at(dib, 4)?.to_i32()
+    let height: i32 = u32_at(dib, 8)?.to_i32()
+    let bits: u32 = u32_at(dib, 12)? >> 16
+    let compression: u32 = u32_at(dib, 16)?
+    let colors: u64 = u32_at(dib, 32)?.to_u64()
+    if size < HEADER || width <= 0 || height == 0 || (bits != 24 && bits != 32) || (compression != 0 && compression != 3) {
+        return .None
+    }
+    let w: u64 = width.to_u64()
+    let is_top_down: bool = height < 0
+    let h: u64 = std.num.max(height.to_i64(), - height.to_i64()).to_u64()
+    if w > MOST_PIXELS || h > MOST_PIXELS || w * h > MOST_PIXELS { return .None }
+    // Masks follow a plain header, and are part of a longer one; palettes are unused at 24 and 32 bits.
+    let from: u64 = size + colors * 4
+    let order: Order = Order { r: 2, g: 1, b: 0, a: 3 }
+    if compression == 3 {
+        if bits != 32 { return .None }
+        order = Order { r: byte_of(u32_at(dib, 40)?)?, g: byte_of(u32_at(dib, 44)?)?, b: byte_of(u32_at(dib, 48)?)?, a: 0 }
+        if order.r == order.g || order.g == order.b || order.r == order.b { return .None }
+        // The one that is left.
+        order.a = 6 - order.r - order.g - order.b
+        if size == HEADER { from += 12 }
+    }
+    let step: u64 = bits.to_u64() / 8
+    let stride: u64 = (w * step + 3) / 4 * 4
+    if from > dib.len() || dib.len() - from < stride * h { return .None }
+    let pixels: [u8] = dib[from..from + stride * h]
+    // Most 32-bit DIBs leave alpha at zero: they are opaque.
+    let has_alpha: bool = false
+    if step == 4 {
+        for y in 0..h {
+            for x in 0..w { if pixels[y * stride + x * 4 + order.a] != 0 { has_alpha = true } }
+            if has_alpha { break }
+        }
+    }
+    .Some(cast.png.encode(width.to_u32(), h.to_u32(), .Rgba, .Fast, { y, mut out: [u8] =>
+        let line: u64 = if is_top_down { y.to_u64() } else { h - 1 - y.to_u64() }
+        let row: [u8] = pixels[line * stride..(line + 1) * stride]
+        for x in 0..w {
+            out[x * 4] = row[x * step + order.r]
+            out[x * 4 + 1] = row[x * step + order.g]
+            out[x * 4 + 2] = row[x * step + order.b]
+            out[x * 4 + 3] = if has_alpha { row[x * step + order.a] } else { 255 }
+        }
+    }))
+}

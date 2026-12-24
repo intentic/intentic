@@ -1,0 +1,279 @@
+/// Exact copies for a viewer across a network (browser-wire's `packed`): the pixels of what has gone still, as PNG tiles
+/// sent at the pace the viewer's link has room for. A video pass alone leaves coloured text blurred for good, since H.264
+/// here carries one colour sample for every four pixels, however low its quantizer goes; the raw pixels a viewer on this
+/// computer is sent (`lossless`) are 16 MB a 2560x1600 screen, where the same screen of an application is 1 to 2 MB packed
+/// (2026-12-22, cast-core's README).
+///
+/// Three rules keep a copy from costing the picture anything:
+///
+/// - It goes behind the video. A copy waits until its blocks have been still ([[STILL]]) and the paint-over has run; only a
+///   change small enough to cross the link in a moment ([[SMALL_MS]]: a typed letter, a caret) is copied at once, and not
+///   where the same blocks keep changing ([[HOT]]).
+/// - It never fills the link. What is sent and not yet answered stays inside a window ([[CopyLink]]) that closes as the
+///   answers come later than the round trip, as LEDBAT's does (RFC 6817), so a keystroke's frame finds at most
+///   [[QUEUE_MS]] of copies ahead of it; and from a press until the screen has answered it, no copy is sent at all
+///   ([[CLEAR]]).
+/// - It is worth its bytes. A tile that packs to more than [[WORTH_BPP]] bits a pixel is a photograph or a film's still,
+///   where the paint-over's picture cannot be told from the screen's: it keeps that.
+///
+/// Times are the clock's nanoseconds.
+namespace cast.packed
+
+/// How long a block must have been still before it is copied: past the paint-over's delay and its burst.
+pub const STILL: u64 = 250_000_000
+
+/// A change whose copy takes the link less than this is copied at once.
+pub const SMALL_MS: f64 = 3.0
+
+/// How many times in a row a block may change, each within [[STILL]] of the last, and still be copied at once: typing
+/// changes a block of two letters twice or three times, an animation goes on.
+pub const HOT: u8 = 3
+
+/// How long after a press no copy larger than a letter's goes out: what is on its way has crossed by the time the screen
+/// answers, and the frame with the answer finds the link empty. A program draws a key's letter within a display frame or
+/// two.
+pub const CLEAR: u64 = 50_000_000
+
+/// The most bits a pixel a tile may pack to. Of 2560x1600 screens of an application, 86 to 100% of the tiles pack below it,
+/// at 2.5 to 5 bits a pixel; those of a photograph mostly above.
+pub const WORTH_BPP: f64 = 8.0
+
+/// Tiles smaller than this are sent whatever they pack to: a PNG's own 60 bytes are most of a letter's.
+priv const JUDGED_PX: u64 = 4096
+
+/// The largest tile, in blocks: sixteen by four. A change inside one leaves the rest of the picture's tiles alone, and PNG
+/// packs it as well as a whole row of them.
+pub const TILE_ACROSS: u64 = 16
+pub const TILE_DOWN: u64 = 4
+
+/// A box of blocks in a cell: columns [x0, x1) of rows [y0, y1).
+@derive(Copy)
+priv struct Box {
+    x0: u64
+    x1: u64
+    y0: u64
+    y1: u64
+}
+
+/// The tiles to copy next, for about `px` pixels in all but one at least: the boxes around the blocks marked in `due`
+/// (`cols` to a row) in each cell of [[TILE_ACROSS]] x [[TILE_DOWN]] blocks of the topmost row of cells that has any, left
+/// to right. Of a cell that alone is more than twice `px`, only its top rows of blocks.
+pub fn tiles(due: Vec<u8>, cols: u64, width: u32, height: u32, px: u64) -> Vec<cast.geometry.Rect> {
+    let out: Vec<cast.geometry.Rect> = []
+    if cols == 0 { return out }
+    let taken: u64 = 0
+    let rows: u64 = due.len() / cols
+    let top: u64 = 0
+    while top < rows && out.is_empty() {
+        let left: u64 = 0
+        while left < cols {
+            let right: u64 = std.num.min(left + TILE_ACROSS, cols)
+            if box_in(due, cols, left, right, top, std.num.min(top + TILE_DOWN, rows), px) is .Some(b) {
+                let x: u32 = b.x0.to_u32() * cast.exact.BLOCK
+                let y: u32 = b.y0.to_u32() * cast.exact.BLOCK
+                let tile: cast.geometry.Rect = cast.geometry.Rect {
+                    x,
+                    y,
+                    w: std.num.min(b.x1.to_u32() * cast.exact.BLOCK, width) - x,
+                    h: std.num.min(b.y1.to_u32() * cast.exact.BLOCK, height) - y,
+                }
+                taken += tile.area()
+                out.push(tile)
+                if taken >= px { return out }
+            }
+            left = right
+        }
+        top += TILE_DOWN
+    }
+    out
+}
+
+/// The box around the blocks marked in one cell, or in its top rows when all of them are too much.
+priv fn box_in(due: Vec<u8>, cols: u64, left: u64, right: u64, top: u64, bottom: u64, px: u64) -> Option<Box> {
+    let found: Option<Box> = .None
+    for row in top..bottom {
+        let x0: u64 = left
+        while x0 < right && due[row * cols + x0] == 0 { x0 += 1 }
+        if x0 == right { continue }
+        let x1: u64 = right
+        while due[row * cols + x1 - 1] == 0 { x1 -= 1 }
+        found = match found {
+            .None => .Some(Box { x0, x1, y0: row, y1: row + 1 }),
+            .Some(b) => {
+                let grown: Box = Box { x0: std.num.min(b.x0, x0), x1: std.num.max(b.x1, x1), y0: b.y0, y1: row + 1 }
+                let blocks: u64 = (grown.x1 - grown.x0) * (grown.y1 - grown.y0)
+                let side: u64 = cast.exact.BLOCK.to_u64()
+                if blocks * side * side > px.saturating_mul(2) { break }
+                .Some(grown)
+            },
+        }
+    }
+    found
+}
+
+/// Whether a tile of `r` that packed to `bytes` is worth them.
+pub fn worth(r: cast.geometry.Rect, bytes: u64) -> bool {
+    r.area() < JUDGED_PX || bytes.to_f64() * 8.0 <= r.area().to_f64() * WORTH_BPP
+}
+
+/// `tile` of the BGRX pixels of `within`, as the PNG a `packed` message carries: 8-bit RGB, no colour profile. None for
+/// fewer pixels than `within` holds.
+pub fn png(pixels: [u8], within: cast.geometry.Rect, tile: cast.geometry.Rect) -> Option<Vec<u8>> {
+    let stride: u64 = within.w.to_u64() * 4
+    let x: u64 = (tile.x - within.x).to_u64() * 4
+    let y: u64 = (tile.y - within.y).to_u64()
+    let last: u64 = (y + tile.h.to_u64()).saturating_sub(1)
+    if pixels.len() < last * stride + x + tile.w.to_u64() * 4 { return .None }
+    .Some(cast.png.encode(tile.w, tile.h, .Rgb, .Fast, { row, mut line =>
+        let at: u64 = (y + row.to_u64()) * stride + x
+        rgb(pixels[at..at + tile.w.to_u64() * 4], mut line)
+    }))
+}
+
+/// BGRX to RGB.
+@overflow(wrap)
+pub fn rgb(from: [u8], mut to: [u8]) {
+    let n: u64 = std.num.min(from.len() / 4, to.len() / 3)
+    for i in 0..n {
+        to[i * 3] = from[i * 4 + 2]
+        to[i * 3 + 1] = from[i * 4 + 1]
+        to[i * 3 + 2] = from[i * 4]
+    }
+}
+
+/// The most copies may hold a link up: how much later than its round trip an answer may come before the window closes.
+pub const QUEUE_MS: f64 = 25.0
+
+/// The window's bounds, and what it first opens at: [[QUEUE_MS]] of the stream's bitrate, inside these. The bitrate of a
+/// screen that has been still is what the link was last seen to carry, or a guess never tried: the most it opens at is about
+/// what TCP starts a connection with (RFC 6928).
+priv const WINDOW_MIN: f64 = 6_000.0
+priv const WINDOW_START_MAX: f64 = 16_000.0
+priv const WINDOW_MAX: f64 = 2_000_000.0
+
+/// With no copy sent for this long, what the last ones said of the link is old: it opens at half of it (RFC 7661 keeps all
+/// of TCP's through a pause, where nothing waits behind it).
+priv const IDLE: u64 = 1_000_000_000
+
+/// A copy unanswered this long is taken for lost (the viewer froze, or let its picture go).
+pub const LOST: u64 = 4_000_000_000
+
+/// How much of the way to the size an answer asks for the window goes, by the time a whole window of them came.
+priv const STEP: f64 = 0.5
+
+/// A copy is this part of the window, and at least [[COPY_MIN]]: of one that fills it, all of it is answered at once, and
+/// between the answer and the next copy the link has nothing to carry.
+priv const PART: f64 = 8.0
+priv const COPY_MIN: f64 = 4_000.0
+
+/// One copy on its way.
+@derive(Copy)
+priv struct OnItsWay {
+    /// The video frame it follows.
+    id: u32
+    at: u64
+    bytes: u64
+    /// The window it went out in.
+    window: f64
+}
+
+/// When an answer came, and how late (ms).
+@derive(Copy)
+priv struct Late {
+    at: u64
+    ms: f64
+}
+
+/// How much of one viewer's link copies may use: a window of bytes sent and not yet answered (`copied`). It doubles each
+/// round trip until answers come half of [[QUEUE_MS]] later than the round trip explains. From there each answer tells it
+/// the size whose answers would come exactly [[QUEUE_MS]] late, and it moves toward that, as FAST TCP's does: at once far
+/// from it and in small steps near it, where a step of one size is too small for one and too large for the other. The
+/// video's own queueing makes answers late too, so copies give way to motion.
+pub struct CopyLink {
+    priv window: f64
+    /// It has seen the link full, and doubles no more.
+    priv found: bool
+    /// The copies out, oldest first.
+    priv out: std.VecDeque<OnItsWay>
+    priv late: std.VecDeque<Late>
+    /// When a copy last went out, and when the window last held one back.
+    priv last: Option<u64>
+    priv full: Option<u64>
+}
+
+pub fn CopyLink.new() -> CopyLink {
+    CopyLink { window: 0.0, found: false, out: std.VecDeque.new(), late: std.VecDeque.new(), last: .None, full: .None }
+}
+
+/// How many bytes the next copy may be: 0 while the link has all it should. The stream aims to fill the link with
+/// `target_kbps`.
+pub fn CopyLink.room(mut l: CopyLink, target_kbps: f64, now: u64) -> u64 {
+    if l.out.front() is .Some(oldest) && now.saturating_sub(oldest.at) > LOST {
+        l.out.clear()
+        l.window = WINDOW_MIN
+        l.found = true
+        l.last = .None
+    }
+    // kbit/s times ms is bits.
+    let start: f64 = (target_kbps * QUEUE_MS / 8.0).clamp(WINDOW_MIN, WINDOW_START_MAX)
+    let idle: bool = l.last is .Some(at) && now.saturating_sub(at) > IDLE
+    if l.window == 0.0 {
+        l.window = start
+    } else if idle && l.out.is_empty() {
+        l.window = (l.window / 2.0).max(start)
+        l.late.clear()
+        // Once for each pause.
+        l.last = .None
+    }
+    let copy: u64 = (l.window / PART).max(COPY_MIN).to_u64()
+    let waiting: u64 = 0
+    for i in 0..l.out.len() { if l.out.get(i) is .Some(c) { waiting += c.bytes } }
+    if l.window.to_u64().saturating_sub(waiting) < copy {
+        l.full = .Some(now)
+        return 0
+    }
+    copy
+}
+
+/// A copy of `bytes` goes out now, after video frame `id`.
+pub fn CopyLink.sent(mut l: CopyLink, id: u32, bytes: u64, now: u64) {
+    l.out.push_back(OnItsWay { id, at: now, bytes, window: l.window })
+    l.last = .Some(now)
+}
+
+/// The viewer answered the oldest copy that followed frame `id`, `held_ms` after it got it, on a link whose round trip is
+/// `rtt_ms`.
+pub fn CopyLink.copied(mut l: CopyLink, id: u32, held_ms: f64, rtt_ms: f64, now: u64) {
+    // Answers come in order: one that is not the oldest's is of a stream that has since started over.
+    if !(l.out.front() is .Some(oldest) && oldest.id == id) { return }
+    let .Some(copy) = l.out.pop_front() else { return }
+    let ms: f64 = now.saturating_sub(copy.at).to_f64() / 1.0e6
+    // A viewer may say anything: a number that is none counts as no time held.
+    let held: f64 = if held_ms > 0.0 { held_ms } else { 0.0 }
+    l.late.push_back(Late { at: now, ms: (ms - held - rtt_ms).max(0.0) })
+    // The least of the last round trip's, as Copa's standing delay: what stays queued, where one answer held up on its way
+    // back does not, nor do copies that went out in a burst and waited for each other.
+    let round: u64 = (rtt_ms * 1.0e6).to_u64()
+    while l.late.len() > 3 && l.late.front() is .Some(a) && now.saturating_sub(a.at) > round { let _ = l.late.pop_front() }
+    let late: f64 = std.f64.INFINITY
+    for i in 0..l.late.len() { if l.late.get(i) is .Some(a) { late = late.min(a.ms) } }
+    let bytes: f64 = copy.bytes.to_f64()
+    // What went out into a window that held nothing back says nothing of what a wider one would do.
+    let filled: bool = l.full is .Some(at) && at >= copy.at
+    // One late answer is not yet a full link: the first copy after a pause waited behind the paint-over it follows.
+    if !l.found && !(late >= QUEUE_MS / 2.0 && l.late.len() > 1) {
+        if filled { l.window += bytes }
+    } else {
+        l.found = true
+        // A window took the round trip and `late` to be answered, so this much would take `QUEUE_MS` past it.
+        let wants: f64 = copy.window * ((rtt_ms + QUEUE_MS) / (rtt_ms + late)).min(2.0)
+        if wants < l.window || filled { l.window += (wants - l.window) * STEP * (bytes / copy.window).min(1.0) }
+    }
+    l.window = l.window.clamp(WINDOW_MIN, WINDOW_MAX)
+}
+
+/// The stream started over: nothing sent before counts.
+pub fn CopyLink.reset(mut l: CopyLink) { l = CopyLink.new() }
+
+/// Whether any copy is out, unanswered.
+pub fn CopyLink.busy(l: CopyLink) -> bool { !l.out.is_empty() }

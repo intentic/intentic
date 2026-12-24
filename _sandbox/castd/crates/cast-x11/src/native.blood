@@ -1,0 +1,95 @@
+/// What `shim/shim.c` does for this package, and shared memory of another process as bytes read in place.
+namespace cast.x11
+
+/// The shim. A program's root provides it: `provide { cast.x11.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn connect(path: [u8], is_abstract: i32) -> i32 = "cast_x11_connect";
+    priv fn blank(len: u64) -> i32 = "cast_x11_blank";
+    priv fn segment_new(len: u64) -> i32 = "cast_x11_segment_new";
+    priv fn segment_size(id: i32) -> i64 = "cast_x11_segment_size";
+    priv fn segment_over(map: [u8], id: i32) -> i32 = "cast_x11_segment_over";
+    priv fn segment_remove(id: i32) -> i32 = "cast_x11_segment_remove";
+    priv fn own_file(path: [u8], mut out: [u8]) -> i64 = "cast_x11_own_file";
+}
+
+/// What a negated errno says.
+priv fn errno_words(status: i64) -> str { (std.os.Errno { code: (0 - status).to_i32() }).message() }
+
+/// Connects to the Unix socket at `path`, or to that abstract name: its descriptor, which does not block.
+priv fn unix_socket(path: str, is_abstract: bool) -> std.Result<std.os.Fd, str> needs { Native } {
+    let fd: i32 = Native.connect(path, if is_abstract { 1 } else { 0 })
+    if fd < 0 { return .Err(errno_words(fd.to_i64())) }
+    .Ok(std.os.from_raw(fd))
+}
+
+/// The file at `path` when it is a regular one of this user's own, not a link, and at most `most` bytes.
+priv fn own_file(path: str, most: u64) -> Option<Vec<u8>> needs { Native } {
+    let out: Vec<u8> = Vec.filled(most, 0u8)
+    let n: i64 = Native.own_file(path, mut out)
+    if n < 0 { return .None }
+    out.truncate(n.to_u64())
+    .Some(out)
+}
+
+/// A SysV segment attached to this process, read only. The process on its other side writes while it is read, so every
+/// `view` is taken again, and nothing read twice is taken to be the same twice.
+///
+/// It is a mapping with the segment attached over it: closing the mapping detaches the segment.
+pub struct Segment {
+    pub id: i32
+    priv map: std.ReadMap
+}
+
+/// Attaches the segment `id` of another process.
+priv fn attach_segment(id: i32) -> std.Result<Segment, str> needs { Native, std.sys.Fs } {
+    let size: i64 = Native.segment_size(id)
+    if size < 0 { return .Err(errno_words(size)) }
+    lay_over(id, size.to_u64())
+}
+
+/// A new segment of `len` bytes that only this user can attach; the kernel frees it once `segment_ends` was asked for and
+/// nobody holds it.
+priv fn new_segment(len: u64) -> std.Result<Segment, str> needs { Native, std.sys.Fs } {
+    let id: i32 = Native.segment_new(len)
+    if id < 0 { return .Err("shmget: ${errno_words(id.to_i64())}") }
+    let laid: std.Result<Segment, str> = lay_over(id, len)
+    if laid is .Err(_) { let _ = segment_ends(id) }
+    laid
+}
+
+priv fn lay_over(id: i32, len: u64) -> std.Result<Segment, str> needs { Native, std.sys.Fs } {
+    let raw: i32 = Native.blank(len)
+    if raw < 0 { return .Err("memfd: ${errno_words(raw.to_i64())}") }
+    let blank: std.os.Fd = std.os.from_raw(raw)
+    let mapped: std.Result<std.ReadMap, std.sys.IoError> = try std.sys.Fs.mmap_ro_fd(blank)
+    std.sys.Fs.close_quiet(move blank)
+    match move mapped {
+        .Err(e) => .Err("mmap: ${e.kind}"),
+        .Ok(map) => {
+            let status: i32 = Native.segment_over(map.view_of(), id)
+            if status < 0 {
+                let _ = (try std.ReadMap.close(move map)).ok()
+                return .Err("shmat: ${errno_words(status.to_i64())}")
+            }
+            .Ok(Segment { id, map: move map })
+        }
+    }
+}
+
+/// Has the kernel free the segment with the last process attached to it.
+priv fn segment_ends(id: i32) -> bool needs { Native } { Native.segment_remove(id) == 0 }
+
+/// The segment's bytes as they are now. Never inlined, so that a read of them is not carried back over the request that
+/// had the other side write them.
+@inline(never)
+priv fn segment_bytes(s: Segment) -> [u8] { s.map.view_of() }
+
+/// `len` of them from `at`.
+@inline(never)
+priv fn segment_part(s: view Segment, at: u64, len: u64) -> [u8] from { s } { s.map.view_of()[at..at + len] }
+
+/// Detaches the segment.
+priv fn close_segment(move s: Segment) {
+    let Segment { map, .. } = move s
+    let _ = (try std.ReadMap.close(move map)).ok()
+}

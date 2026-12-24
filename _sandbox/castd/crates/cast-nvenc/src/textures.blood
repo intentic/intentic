@@ -1,0 +1,86 @@
+/// NVENC on a Direct3D 11 device: it reads the textures the screen was copied into, on the same GPU, so the picture never
+/// reaches memory. The input is the desktop's own BGRA, which the encoder converts to 4:2:0 itself. Everything else is as
+/// [[Encoder]] has it: the rate control, a rate change without an IDR, an IDR only when asked.
+namespace cast.nvenc
+
+/// The device whose textures are the frames.
+pub shareable service Textures {
+    /// The `ID3D11Device` as it is now: another one after a GPU was reset.
+    fn device() -> Option<u64>;
+}
+
+/// NVENC for [[cast.encoder.Kind.Nvenc]] on the device of [[Textures]]; every other kind goes to the encoders outside it.
+pub layer TextureEncoder(settings: Settings): cast.encoder.Encoders
+needs { cast.encoder.Encoders, Driver, Textures, std.Log } {
+    let driver: std.sync.Mutex<Option<Loaded>> = std.sync.Mutex.new<Option<Loaded>>(.None)
+    let coders: std.sync.Mutex<Vec<Option<Coder>>> = std.sync.Mutex.new<Vec<Option<Coder>>>([])
+    defer close_all(move coders)
+
+    fn open(kind: cast.encoder.Kind, config: cast.encoder.Config) -> cast.encoder.Opened
+        fails { cast.encoder.EncoderError } {
+        if kind != .Nvenc { return cast.encoder.Encoders.open(kind, config)? }
+        let gpu: Gpu = match driver.with({ mut held => loaded(mut held, settings.device) }) {
+            .Ready(gpu) => gpu,
+            .Refused { why } => fail .Refused { why },
+        }
+        let .Some(device) = Textures.device() else { fail .Refused { why: "nvenc: there is no GPU the frames are on" } }
+        let setup: Setup = Setup {
+            width: config.width,
+            height: config.height,
+            fps: std.num.max(config.fps, 1u32),
+            preset: settings.preset,
+        }
+        let applied: RateControl = rate_of(settings.mode, setup.fps, .Steady { crf: config.crf, max_kbps: config.max_kbps })
+        let session: u64 = Driver.open_on(gpu, device, setup, applied)?
+        let headers: Vec<u8> = headers_of(session)
+        let held: Option<Coder> = .Some(coder_of(session, setup, applied))
+        let slot: u64 = coders.with({ mut table => put_in(mut table, mut held) })
+        cast.encoder.Opened { id: cast.encoder.Kind.id(.Nvenc, slot), formats: [.Native], threaded: false, headers }
+    }
+
+    fn rate(id: u64, rate: cast.encoder.Rate) {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        let .Some(coder) = held else {
+            cast.encoder.Encoders.rate(id, rate)
+            return
+        }
+        reconfigure(mut coder, rate_of(settings.mode, coder.fps, rate))
+        held = .Some(coder)
+        coders.with({ mut table => put_back(mut table, id, mut held) })
+    }
+
+    fn encode(id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        let .Some(coder) = held else {
+            return cast.encoder.Encoders.encode(id, frame, picture, still, mut out)?
+        }
+        let encoded: Result<cast.encoder.Encoded, cast.encoder.EncoderError> =
+            try encode_texture(mut coder, frame, picture, mut out)
+        held = .Some(coder)
+        coders.with({ mut table => put_back(mut table, id, mut held) })
+        encoded?
+    }
+
+    fn sharper(id: u64) -> bool {
+        if cast.encoder.Kind.owns(.Nvenc, id) { false } else { cast.encoder.Encoders.sharper(id) }
+    }
+
+    fn close(id: u64) {
+        let held: Option<Coder> = coders.with({ mut table => take_out(mut table, id) })
+        match held {
+            .Some(coder) => Driver.close(coder.session),
+            .None => cast.encoder.Encoders.close(id),
+        }
+    }
+}
+
+priv fn encode_texture(mut coder: Coder, frame: cast.frame.Frame, picture: cast.encoder.Picture, mut out: std.bytes.Bytes)
+    -> cast.encoder.Encoded needs { Driver } fails { cast.encoder.EncoderError } {
+    let .Native(native) = frame else { fail .Refused { why: "nvenc reads textures on its GPU, not frames in memory" } }
+    if native.width != coder.width || native.height != coder.height || picture.y != 0 {
+        fail .Refused { why: "nvenc: the frame is not of the encoder's size" }
+    }
+    Driver.show(coder.session, native.handle)?
+    encode_shot(mut coder, picture, mut out)?
+}

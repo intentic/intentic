@@ -1,0 +1,170 @@
+namespace ic.os.display
+
+/// `swaymsg -r -t get_outputs` as sway 1.10 answers it (the fields this reads, in sway's own spelling; the tree and
+/// rect fields recorded from a headless sway 1.10.1 are left out): a laptop's panel at 150%, a 4K screen at 200% that
+/// lists 1080p60 twice (one per picture aspect ratio), and a TV switched off.
+const OUTPUTS: str = r#"[
+    {
+        "id": 3, "type": "output", "name": "eDP-1", "active": true, "dpms": true, "power": true,
+        "primary": false, "make": "BOE", "model": "0x095F", "serial": "Unknown", "non_desktop": false,
+        "modes": [
+            { "width": 2256, "height": 1504, "refresh": 59999, "picture_aspect_ratio": "none" },
+            { "width": 2256, "height": 1504, "refresh": 48000, "picture_aspect_ratio": "none" }
+        ],
+        "current_mode": { "width": 2256, "height": 1504, "refresh": 59999, "picture_aspect_ratio": "none" },
+        "scale": 1.5, "scale_filter": "smart", "transform": "normal", "adaptive_sync_status": "disabled",
+        "current_workspace": "1", "focused": true
+    },
+    {
+        "id": 4, "type": "output", "name": "DP-2", "active": true, "dpms": true, "power": true,
+        "primary": false, "make": "Dell Inc.", "model": "DELL U2720Q", "serial": "8XKQ123", "non_desktop": false,
+        "modes": [
+            { "width": 3840, "height": 2160, "refresh": 60000, "picture_aspect_ratio": "none" },
+            { "width": 3840, "height": 2160, "refresh": 29981, "picture_aspect_ratio": "none" },
+            { "width": 2560, "height": 1440, "refresh": 59951, "picture_aspect_ratio": "none" },
+            { "width": 1920, "height": 1080, "refresh": 60000, "picture_aspect_ratio": "16:9" },
+            { "width": 1920, "height": 1080, "refresh": 60000, "picture_aspect_ratio": "none" },
+            { "width": 1920, "height": 1080, "refresh": 59940, "picture_aspect_ratio": "none" }
+        ],
+        "current_mode": { "width": 3840, "height": 2160, "refresh": 60000, "picture_aspect_ratio": "none" },
+        "scale": 2.0, "scale_filter": "smart", "transform": "normal", "adaptive_sync_status": "disabled",
+        "current_workspace": "2", "focused": false
+    },
+    {
+        "type": "output", "name": "HDMI-A-1", "active": false, "dpms": false, "power": false,
+        "primary": false, "make": "Unknown", "model": "Unknown", "serial": "Unknown", "non_desktop": false,
+        "modes": [ { "width": 1920, "height": 1080, "refresh": 60000, "picture_aspect_ratio": "none" } ],
+        "current_workspace": null
+    }
+]"#
+
+fn at(width: u32, height: u32, millihertz: u32) -> Mode { Mode { width, height, millihertz } }
+
+test "every screen list the contract shows is what the mapping makes" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
+        assert list_value(ic.fake.json(OUTPUTS)) == ic.json.list(golden, "/displayList")[0]
+        assert jsonx.encode(list_value(ic.fake.json("[]"))) == "{\"outputs\":[]}"
+        assert jsonx.encode(list_value(.Null)) == "{\"outputs\":[]}"
+    }
+}
+
+test "a mode is typed as people say it" {
+    assert asked_in("1920x1080@60") == .Some(Asked { width: 1920, height: 1080, millihertz: .Some(60_000) })
+    assert asked_in(" 1920x1080@59.94Hz ") == .Some(Asked { width: 1920, height: 1080, millihertz: .Some(59_940) })
+    assert asked_in("1920x1080") == .Some(Asked { width: 1920, height: 1080 })
+    // Pasted, with a no-break space on either side.
+    assert asked_in("\u{a0}1920x1080\u{2003}") == .Some(Asked { width: 1920, height: 1080 })
+    for bad in [
+        "", "1920", "x1080@60", "1920x1080@", "1920x1080@0", "1920x1080@1001", "1920x1080@nan", "1920x1080@inf", "axb",
+        "1920x1080x60", "4294967296x1080", "1920x-1080", "1920X1080",
+    ] { assert asked_in(bad) is .None }
+}
+
+test "what was asked is matched to what the screen offers" {
+    let modes = modes_of(ic.json.list(ic.fake.json(OUTPUTS), "")[1])
+    // The duplicate 1080p60 is listed once.
+    assert modes.len() == 5
+    // 60 picks 60.000 over 59.940, and 59.94 the other way round.
+    assert pick_mode(modes, Asked { width: 1920, height: 1080, millihertz: .Some(60_000) }) == .Some(at(1920, 1080, 60_000))
+    assert pick_mode(modes, Asked { width: 1920, height: 1080, millihertz: .Some(59_940) }) == .Some(at(1920, 1080, 59_940))
+    // 30 is 29.981 (within half a hertz); with no rate it is the fastest.
+    assert pick_mode(modes, Asked { width: 3840, height: 2160, millihertz: .Some(30_000) }) == .Some(at(3840, 2160, 29_981))
+    assert pick_mode(modes, Asked { width: 3840, height: 2160 }) == .Some(at(3840, 2160, 60_000))
+    assert pick_mode(modes, Asked { width: 1280, height: 720 }) is .None
+    assert pick_mode(modes, Asked { width: 2560, height: 1440, millihertz: .Some(144_000) }) is .None
+    assert at(1920, 1080, 59_940).sway() == "1920x1080@59.940Hz"
+    assert at(2256, 1504, 48_000).sway() == "2256x1504@48.000Hz"
+    assert at(1920, 1080, 60_005).sway() == "1920x1080@60.005Hz"
+}
+
+test "the settings file keeps one line per screen and what was not changed" {
+    let first = config_with("", "DP-2", .Some(at(3840, 2160, 60_000)), .None)
+    assert first == "# Written by `ic os display set` (System settings, Displays): each screen's resolution and size.\n# Changed from there; a line edited by hand is replaced the next time its screen is set.\noutput DP-2 mode 3840x2160@60.000Hz\n"
+    // The scale alone: the mode it had stays.
+    let scaled = config_with(first, "DP-2", .None, .Some(1.5))
+    assert scaled.ends_with("size.\n# Changed from there; a line edited by hand is replaced the next time its screen is set.\noutput DP-2 mode 3840x2160@60.000Hz scale 1.5\n")
+    // Another screen gets its own line; the first is untouched.
+    let both = config_with(scaled, "eDP-1", .None, .Some(2.0))
+    assert both.ends_with("set.\noutput DP-2 mode 3840x2160@60.000Hz scale 1.5\noutput eDP-1 scale 2\n")
+    assert both.split("# Written by").len() == 2
+    // Setting again is the same file: nothing accumulates.
+    assert config_with(both, "eDP-1", .None, .Some(2.0)) == both
+    // A line of the owner's own stays, and a comment goes.
+    let own = config_with("  # mine\noutput * bg #000 solid_color  \noutput DP-20 scale 2\n", "DP-2", .None, .Some(1.0))
+    assert own.ends_with("set.\noutput * bg #000 solid_color\noutput DP-2 scale 1\noutput DP-20 scale 2\n")
+}
+
+test "a scale and a screen name are what sway would take" {
+    for good in [1.0f64, 0.5, 4.0, 1.25] { assert is_scale(good) }
+    for bad in [0.25f64, 5.0, std.f64.NAN, std.f64.INFINITY] { assert !is_scale(bad) }
+    for good in ["HDMI-A-1", "eDP-1", "DP-2", "Virtual-1"] { assert is_output_name(good) }
+    for bad in ["", "-x", "*", "DP 2", "a;b", "DP-2,", "\"DP-2\"", "é", "DP-2\n"] { assert !is_output_name(bad) }
+}
+
+/// The desktop edition with its screen's session running, whose screens are [[OUTPUTS]].
+fn desk() needs { bounded.Script, std.sys.Env.TestControl, std.sys.Fs } {
+    std.sys.Env.Test.set("SWAYSOCK", "/run/sway.sock")
+    std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+    ic.fake.file("/run/sway.sock", "")
+    ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition": "desktop"}"#)
+    bounded.Script.on("swaymsg -s /run/sway.sock -r -t get_outputs", bounded.said(OUTPUTS))
+    bounded.Script.on("swaymsg -s /run/sway.sock -r output", bounded.said(r#"[{"success": true}]"#))
+}
+
+const FILE: str = "/os/etc/intentic/sway.d/50-display.conf"
+
+test "a screen is set in the file and on the screen" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        set("DP-2", .Some("1920x1080@60"), .Some(1.25))?
+        assert ic.files.text(FILE).get()?.ends_with("\noutput DP-2 mode 1920x1080@60.000Hz scale 1.25\n")
+        let asked = bounded.Script.ran()
+        assert asked.len() == 2
+        assert asked[1].cmd.args == ["-s", "/run/sway.sock", "-r", "output DP-2 mode 1920x1080@60.000Hz scale 1.25"]
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("DP-2 is set, now and at every start.")
+    }
+}
+
+test "what a screen does not offer is refused before anything is kept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        let fix = "\n   fix:     ic os display list"
+        let sixty: Option<str> = .Some("1920x1080@60")
+        let cases: Vec<(str, Option<str>, Option<f64>, str)> = [
+            ("DP;2", sixty.clone(), .None, "\"DP;2\" is not a screen's name (ic os display list)."),
+            ("DP-2", .None, .None, "Say what to change: --mode WxH@Hz, --scale, or both."),
+            ("DP-2", .None, .Some(5.0), "A scale is between 0.5 and 4 (1 is actual size, 2 twice as big), not 5."),
+            ("DP-2", .None, .Some(0.25), "A scale is between 0.5 and 4 (1 is actual size, 2 twice as big), not 0.25."),
+            ("DP-9", sixty.clone(), .None, "There is no screen called DP-9 on this machine.$fix"),
+            ("DP-2", .Some("wide"), .None, "\"wide\" is not a mode: write it like 1920x1080@60."),
+            ("eDP-1", sixty, .None, "eDP-1 does not offer 1920x1080@60.$fix (each screen's modes are under `modes`)"),
+        ]
+        for (name, mode, scale, said) in cases { assert (try set(name, mode, scale)) is .Err(e) && e.said == said }
+        assert !ic.files.exists(FILE)
+        for ran in bounded.Script.ran() { assert ran.cmd.args.contains("get_outputs") }
+    }
+}
+
+test "the screens are listed for a person and for a program" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        list(false)?
+        let shown = std.sys.Stdio.Capture.stdout_text()?
+        assert shown.contains("BOE 0x095F: 2256x1504 at 59.999 Hz, scale 1.5")
+        assert shown.contains("Dell Inc. DELL U2720Q: 3840x2160 at 60 Hz, scale 2")
+        assert shown.contains("HDMI-A-1")
+        std.sys.Stdio.Capture.clear_stdout()
+        list(true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "${jsonx.encode(list_value(ic.fake.json(OUTPUTS)))}\n"
+    }
+}
+
+test "a machine with no screen says so with its own exit code" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition": "server"}"#)
+        assert (try list(true)) is .Err(e) && e.code == ic.os.sway.NO_SCREEN
+        assert (try set("DP-2", .None, .Some(1.0))) is .Err(e) && e.code == ic.os.sway.NO_SCREEN
+    }
+}

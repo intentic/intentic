@@ -1,0 +1,202 @@
+namespace quic.h3
+
+priv fn decoded(block: [u8], limit: u64) -> Result<Vec<(str, str)>, BadSection> {
+    match (try decode_fields(block, limit)) {
+        .Ok(fields) => .Ok([(std.text.from_utf8_lossy(fields.name_at(i)), std.text.from_utf8_lossy(fields.value_at(i))) for i in 0..fields.len()])
+        .Err(why) => .Err(why)
+    }
+}
+
+test "a field section reads as the RFC says" {
+    // RFC 9204, B.1.
+    let block = b"\x00\x00\x51\x0b\x2f\x69\x6e\x64\x65\x78\x2e\x68\x74\x6d\x6c"
+    assert decoded(block, 1000) == .Ok([(":path", "/index.html")])
+    // The same with the name spelled out, and a value that is never to be kept.
+    assert decoded(b"\x00\x00\x35:path\x01/", 1000) == .Ok([(":path", "/")])
+    // An entry whole, and one past what six bits hold.
+    assert decoded(b"\x00\x00\xd1\xff\x23", 1000) == .Ok([(":method", "GET"), ("x-frame-options", "sameorigin")])
+    assert decoded(b"\x00\x00", 0) == .Ok([])
+}
+
+test "a field section that is none is refused, and one that is too much" {
+    let none: Vec<Vec<u8>> = [
+        []
+        [0]
+        // It needs an entry of the dynamic table, or counts from one.
+        [1, 0]
+        [0, 0x80]
+        // Entries of the dynamic table, by each way there is to name one.
+        [0, 0, 0x80]
+        [0, 0, 0x40, 0]
+        [0, 0, 0x10]
+        [0, 0, 0x00, 0]
+        // Entry 99, by itself and by its name.
+        [0, 0, 0xff, 36]
+        [0, 0, 0x5f, 84, 0]
+        // Numbers and texts that go on past the end.
+        [0, 0, 0xff]
+        [0, 0, 0x51]
+        [0, 0, 0x51, 5, 1, 2]
+        [0, 0, 0xff, 0x80, 0x80, 0x80, 0x80, 0x80, 1]
+        [0, 0, 0x51, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1]
+        // A Huffman code that is none.
+        [0, 0, 0x51, 0x84, 0xff, 0xff, 0xff, 0xff]
+    ]
+    for block in none { assert decoded(block, 1000) == .Err(BadSection.Malformed) }
+    // `:path` and `/index.html` and 32 are 48.
+    let block = b"\x00\x00\x51\x0b\x2f\x69\x6e\x64\x65\x78\x2e\x68\x74\x6d\x6c"
+    assert decoded(block, 48).is_ok()
+    for limit in [0u64, 31, 36, 47] { assert decoded(block, limit) == .Err(BadSection.TooLarge) }
+    // By a code of 5 bits for each letter: 5 bytes are 8 letters.
+    let packed: Vec<u8> = [0, 0, 0x51, 0x85, 0, 0, 0, 0, 0]
+    assert decoded(packed, 45).is_ok()
+    assert decoded(packed, 44) == .Err(BadSection.TooLarge)
+}
+
+test "what is written reads back" {
+    let fields = Fields.new()
+    fields.add("Content-Type", "text/html; charset=utf-8")?
+    fields.add("content-type", "text/other")?
+    fields.add("x-long", "v".repeat(5000))?
+    fields.add("x-odd", b"\xff\xfe\x09~")?
+    fields.add("n".repeat(200), "")?
+    fields.add("keep-alive", "timeout=5")?
+    assert (try fields.add("x y", "")).is_err()
+    assert (try fields.add("", "")).is_err()
+    assert (try fields.add("x", "a\r\nb: c")).is_err()
+    let block: Vec<u8> = []
+    encode_fields(.Some(418), fields, mut block)
+    let back = decode_fields(block, 10_000)?
+    assert back.len() == 6
+    assert std.bytes.eq(back.name_at(0), ":status") && std.bytes.eq(back.value_at(0), "418")
+    for i in 1..6 { assert back.name_at(i) == fields.name_at(i - 1) && back.value_at(i) == fields.value_at(i - 1) }
+    assert back.get("x-odd") is .Some(_)
+    assert back.get("keep-alive") is .None
+}
+
+test "whatever comes as a field section, it is read or refused" {
+    let block: Vec<u8> = []
+    let (read, largest) = (0u64, 0u64)
+    let start = ask("GET", "/some/path")[2..].to_vec()
+    for seed in 0..4000u64 {
+        let noise = quic.pattern(2 + seed % 60, seed)
+        block = if seed % 2 == 0 { noise.clone() } else { start.clone() }
+        if seed % 2 == 0 {
+            block[0] = 0
+            block[1] = 0
+        } else {
+            let at = noise[0].to_u64() % block.len()
+            block[at] = noise[1]
+        }
+        if (try decode_fields(block, 500)).ok() is .Some(fields) {
+            let size: u64 = 0
+            for i in 0..fields.len() { size += 32 + fields.name_at(i).len() + fields.value_at(i).len() }
+            read += 1
+            if size > largest { largest = size }
+            let _ = request_of(fields)
+        }
+    }
+    assert read > 0 && read < 4000 && largest <= 500
+}
+
+priv fn asked(fields: Vec<(str, str)>) -> Option<Request> {
+    let all = Fields.new()
+    for (name, value) in fields { push_field(mut all, name, value) }
+    request_of(all)
+}
+
+priv fn get_with(more: Vec<(str, str)>) -> Option<Request> {
+    let fields: Vec<(str, str)> = [(":method", "GET"), (":scheme", "https"), (":authority", "a.test"), (":path", "/x?y")]
+    fields.append_move(more.clone())
+    asked(fields)
+}
+
+test "a request is what its fields say, once each and in their places" {
+    let .Some(plain) = get_with([("host", "a.test"), ("cookie", "a=1"), ("accept", "*/*"), ("cookie", "b=2"), ("te", "trailers")]) else { return assert false }
+    assert shown("ask", plain) == "ask GET https://a.test/x?y accept=*/* te=trailers cookie=a=1; b=2"
+    assert plain.fields.len() == 3
+    assert plain.fields.get("cookie") == .Some(b"a=1; b=2")
+    assert plain.fields.get("host") is .None
+    // The host may stand for the authority.
+    let .Some(old) = asked([(":method", "GET"), (":scheme", "https"), (":path", "/"), ("host", "b.test:8443")]) else { return assert false }
+    assert old.authority == "b.test:8443"
+    let .Some(tunnel) = asked([(":method", "CONNECT"), (":authority", "b.test:443")]) else { return assert false }
+    assert tunnel.path == "" && !tunnel.asks_for_session()
+    assert asked([(":method", "OPTIONS"), (":scheme", "https"), (":authority", "a"), (":path", "*")]) is .Some(_)
+    let .Some(length) = get_with([("content-length", "12"), ("content-length", "12")]) else { return assert false }
+    assert length.length == .Some(12) && length.fields.len() == 1
+}
+
+test "fields that make no request are none" {
+    for (name, value) in [
+        // After the others, twice, unknown, and an answer's.
+        (":path", "/other")
+        (":status", "200")
+        (":other", "x")
+        (":protocol", "webtransport")
+        ("", "x")
+        ("Accept", "x")
+        ("a b", "x")
+        ("a", "x\r\nb: c")
+        ("a", "x\u{0}")
+        ("connection", "close")
+        ("transfer-encoding", "chunked")
+        ("upgrade", "websocket")
+        ("te", "gzip")
+        ("host", "b.test")
+        ("content-length", "")
+        ("content-length", "+1")
+        ("content-length", "1, 1")
+        ("content-length", "99999999999999999999")
+    ] {
+        let more: Vec<(str, str)> = [(name.clone(), value.clone())]
+        if get_with(more) is .Some(_) { assert "$name $value" == "" }
+    }
+    assert get_with([("content-length", "1"), ("content-length", "2")]) is .None
+    assert get_with([("host", "a.test"), ("host", "a.test")]) is .None
+    let whole: Vec<(str, str)> = [(":method", "GET"), (":scheme", "https"), (":authority", "a.test"), (":path", "/")]
+    for missing in 0..4 { assert asked([whole[i].clone() for i in 0..4 if i != missing]) is .None }
+    // Each with something no such part may be.
+    for (at, value) in [
+        (0u64, "")
+        (0, "GE T")
+        (1, "ht tp")
+        (2, "")
+        (2, "user@a.test")
+        (2, "a.test/x")
+        (3, "")
+        (3, "x")
+        (3, "*")
+        (3, "/a b")
+        (3, "/a#b")
+        (3, "http://b.test/")
+        (3, "/é")
+    ] {
+        let bad = whole.clone()
+        bad[at] = (whole[at].0.clone(), value.clone())
+        if asked(bad) is .Some(_) { assert "$at $value" == "" }
+    }
+    assert asked([(":method", "CONNECT"), (":authority", "a:1"), (":path", "/")]) is .None
+    assert asked([(":method", "CONNECT"), (":protocol", "webtransport"), (":authority", "a:1")]) is .None
+}
+
+test "numbers are the RFC's" {
+    // RFC 9000, A.1.
+    let known: Vec<(Vec<u8>, u64)> = [
+        (b"\xc2\x19\x7c\x5e\xff\x14\xe8\x8c".to_vec(), 151_288_809_941_952_652)
+        (b"\x9d\x7f\x3e\x7d".to_vec(), 494_878_333)
+        (b"\x7b\xbd".to_vec(), 15_293)
+        (b"\x25".to_vec(), 37)
+    ]
+    for (bytes, number) in known {
+        let made: Vec<u8> = []
+        push_varint(mut made, number)
+        assert made == bytes
+        assert numbers_len(bytes, 1) == bytes.len()
+        for short in 0..bytes.len() { assert numbers_len(bytes[..short], 1) > short }
+        let at: u64 = 0
+        assert number_at(bytes, mut at) == number && at == bytes.len()
+    }
+    let at: u64 = 0
+    assert number_at(b"\x40\x25", mut at) == 37
+}

@@ -1,0 +1,592 @@
+/// Linux' cameras through V4L2's own calls, no library between: every `/dev/video*` that captures video and streams it (a UVC
+/// camera's metadata node does neither), its formats (MJPG and JPEG passed on as they come, YUYV, NV12 and GREY encoded
+/// here), the controls of its user and camera classes, and its frames out of buffers mapped from the driver. A camera's id
+/// hashes its `/dev/v4l/by-path` link, which stays the same across replugs into the same port.
+///
+/// A call's struct is bytes here, its fields at the places `shim/camera_linux.c` checks against the kernel's own header.
+/// Whatever a driver answers (lengths, counts, sizes, times, its own names) is held against a limit before it is used.
+///
+/// No camera was on any computer this was written or tested on: the tests' drivers are scripts.
+namespace remoted.camera.v4l
+
+const QUERY_CAPABILITIES: u32 = 0x8068_5600
+const LIST_FORMATS: u32 = 0xc040_5602
+const GET_FORMAT: u32 = 0xc0d0_5604
+const SET_FORMAT: u32 = 0xc0d0_5605
+const REQUEST_BUFFERS: u32 = 0xc014_5608
+const QUERY_BUFFER: u32 = 0xc058_5609
+const QUEUE_BUFFER: u32 = 0xc058_560f
+const TAKE_BUFFER: u32 = 0xc058_5611
+const STREAM_ON: u32 = 0x4004_5612
+const STREAM_OFF: u32 = 0x4004_5613
+const GET_RATE: u32 = 0xc0cc_5615
+const SET_RATE: u32 = 0xc0cc_5616
+const GET_CONTROL: u32 = 0xc008_561b
+const SET_CONTROL: u32 = 0xc008_561c
+const QUERY_CONTROL: u32 = 0xc044_5624
+const QUERY_MENU: u32 = 0xc02c_5625
+const LIST_SIZES: u32 = 0xc02c_564a
+const LIST_RATES: u32 = 0xc034_564b
+
+const MJPG: u32 = 0x4750_4a4d
+const JPEG: u32 = 0x4745_504a
+const YUYV: u32 = 0x5659_5559
+const NV12: u32 = 0x3231_564e
+const GREY: u32 = 0x5945_5247
+priv const Y16: u32 = 0x2036_3159
+priv const Y10: u32 = 0x2030_3159
+
+/// The pixel formats taken, best first within each encoding: the camera's own JPEG, then what is encoded here.
+priv const TAKEN: [u32; 5] = [MJPG, JPEG, YUYV, NV12, GREY]
+
+priv fn encoding_of(pixels: u32) -> remoted.camera.Encoding { if pixels == MJPG || pixels == JPEG { .Mjpeg } else { .Raw } }
+
+priv const VIDEO_CAPTURE: u32 = 1
+priv const MAPPED: u32 = 1
+priv const DISCRETE: u32 = 1
+
+// The most of anything a driver may list.
+priv const FORMATS: u32 = 64
+priv const SIZES: u32 = 256
+priv const RATES: u32 = 64
+priv const NATIVES: u64 = 2048
+const CONTROLS: u64 = 256
+priv const CHOICES: i32 = 63
+
+/// Buffers asked for, the most taken, and the longest one: larger than any frame JPEG has room for at 8K.
+priv const BUFFERS: u32 = 4
+priv const BUFFERS_MAX: u32 = 32
+priv const BUFFER_MAX: u64 = 256 * 1024 * 1024
+
+/// JPEG's largest width or height.
+priv const SIDE_MAX: u32 = 65535
+
+/// A frame's own time is believed when it is no older than this.
+priv const AGE_MAX: u64 = 10_000_000_000
+
+priv const NOT_PERMITTED: i32 = 1
+priv const NO_FILE: i32 = 2
+priv const NO_SUCH_DEVICE_OR_ADDRESS: i32 = 6
+priv const TRY_AGAIN: i32 = 11
+priv const NO_ACCESS: i32 = 13
+priv const IS_BUSY: i32 = 16
+priv const NO_SUCH_DEVICE: i32 = 19
+
+/// A call's struct, all zero.
+priv fn blank(request: u32) -> Vec<u8> { Vec.filled(((request >> 16) & 0x3fff).to_u64(), 0u8) }
+
+fn put(mut arg: Vec<u8>, at: u64, value: u32) { for i in 0..4u64 { arg[at + i] = ((value >> (8 * i.to_u32())) & 0xff).to_u8() } }
+fn at(arg: [u8], place: u64) -> u32 { std.bytes.load_u32_le(arg, place) }
+fn signed(arg: [u8], place: u64) -> i32 { at(arg, place).cast_signed() }
+
+/// A name out of a struct: up to its NUL byte.
+priv fn text(arg: [u8], from: u64, len: u64) -> str {
+    let end: u64 = from
+    while end < from + len && arg[end] != 0 { end += 1 }
+    std.text.trim(std.text.from_utf8_lossy(arg[from..end]))
+}
+
+priv fn refusal(path: str, code: i32, doing: str) -> remoted.camera.Refused needs { Video } {
+    let why: str = Video.words(code)
+    match code {
+        IS_BUSY => .Busy { words: "$path is in use by another program ($doing: $why)" },
+        NO_ACCESS | NOT_PERMITTED => .Unavailable { words: "remoted may not open $path ($why): is this user in the `video` group?" },
+        NO_FILE | NO_SUCH_DEVICE | NO_SUCH_DEVICE_OR_ADDRESS => .NoSuch { words: "$path is gone (unplugged?)" },
+        _ => .Unavailable { words: "$doing $path: $why" },
+    }
+}
+
+/// Whether a node captures video by streaming.
+priv fn is_camera(capabilities: [u8]) -> bool {
+    let all: u32 = at(capabilities, 84)
+    let own: u32 = if all & 0x8000_0000 != 0 { at(capabilities, 88) } else { all }
+    own & 1 != 0 && own & 0x0400_0000 != 0
+}
+
+priv fn pixel_formats(fd: i32) -> Vec<u32> needs { Video } {
+    let out: Vec<u32> = []
+    for index in 0..FORMATS {
+        let arg: Vec<u8> = blank(LIST_FORMATS)
+        put(mut arg, 0, index)
+        put(mut arg, 4, VIDEO_CAPTURE)
+        if (try Video.call(fd, LIST_FORMATS, mut arg)).is_err() { break }
+        out.push(at(arg, 44))
+    }
+    out
+}
+
+/// An infrared camera (Windows Hello's is a second node here) sends grey alone.
+fn kind_of(pixels: [u32]) -> remoted.camera.Kind {
+    if !pixels.is_empty() && pixels.all({ one => one == GREY || one == Y16 || one == Y10 }) { .Infrared } else { .Color }
+}
+
+/// A camera, and the node it is opened by. None when it may not be opened.
+priv struct Found { camera: remoted.camera.Listed, path: Option<str> }
+
+priv fn found() -> Vec<Found> needs { Video, awslc.Native } {
+    let out: Vec<Found> = []
+    for node in Video.nodes() {
+        match (try Video.open(node.path)) {
+            .Ok(fd) => {
+                if looked_at(fd, node) is .Some(camera) && !out.any({ one => one.camera.id == camera.id }) {
+                    out.push(Found { camera: camera.clone(), path: .Some(node.path.clone()) })
+                }
+                Video.close(fd)
+            },
+            // One it may not open is a camera the person should hear of nevertheless, by its path.
+            .Err(broke) => if broke.code() == NO_ACCESS || broke.code() == NOT_PERMITTED {
+                let id: str = remoted.camera.camera_id(node.path, node.link.clone() ?? node.path.clone())
+                let reason: str = refusal(node.path, broke.code(), "opening").words()
+                out.push(Found {
+                    camera: remoted.camera.Listed { id, label: node.path.clone(), kind: .Color, facing: .Unknown, available: false, reason: .Some(reason) },
+                    path: .None,
+                })
+            },
+        }
+    }
+    out
+}
+
+priv fn looked_at(fd: i32, node: Node) -> Option<remoted.camera.Listed> needs { Video, awslc.Native } {
+    let arg: Vec<u8> = blank(QUERY_CAPABILITIES)
+    if (try Video.call(fd, QUERY_CAPABILITIES, mut arg)).is_err() || !is_camera(arg) { return .None }
+    let label: str = text(arg, 16, 32)
+    let id: str = remoted.camera.camera_id(label, node.link.clone() ?? "${text(arg, 48, 32)}/$label")
+    .Some(remoted.camera.Listed { id, label, kind: kind_of(pixel_formats(fd)), facing: .Unknown })
+}
+
+/// A frame interval as frames a second, as the formats list says it: 30000/1001 is 29.97.
+fn fps_of(numerator: u32, denominator: u32) -> Option<f64> {
+    if numerator == 0 || denominator == 0 { return .None }
+    .Some((denominator.to_f64() / numerator.to_f64() * 100.0).round() / 100.0)
+}
+
+/// One of the camera's own formats, and how it is asked for.
+@derive(Copy)
+priv struct Offer { format: remoted.camera.Format, pixels: u32, numerator: u32, denominator: u32 }
+
+priv struct Buffer { at: u64, length: u64 }
+
+/// What it captures in now.
+@derive(Copy)
+priv struct Capturing { pixels: u32, width: u32, height: u32, stride: u32 }
+
+struct Device {
+    fd: i32
+    path: str
+    buffers: Vec<Buffer> = []
+    is_streaming: bool = false
+    capturing: Option<Capturing> = Option.None
+}
+
+fn Device.new(fd: i32, path: str) -> Device { Device { fd, path: path.clone() } }
+
+priv fn Device.refuse(d: Device, broke: Broke, doing: str) -> remoted.camera.Refused needs { Video } { refusal(d.path, broke.code(), doing) }
+
+/// Every format, size and rate it has of those taken.
+priv fn Device.natives(d: Device) -> Vec<Offer> needs { Video } {
+    let offered: Vec<u32> = pixel_formats(d.fd)
+    let out: Vec<Offer> = []
+    for pixels in TAKEN {
+        if !offered.any({ one => one == pixels }) { continue }
+        for index in 0..SIZES {
+            let arg: Vec<u8> = blank(LIST_SIZES)
+            put(mut arg, 0, index)
+            put(mut arg, 4, pixels)
+            if (try Video.call(d.fd, LIST_SIZES, mut arg)).is_err() { break }
+            let is_one: bool = at(arg, 8) == DISCRETE
+            // A range of sizes is offered at its largest.
+            let (width, height): (u32, u32) = if is_one { (at(arg, 12), at(arg, 16)) } else { (at(arg, 16), at(arg, 28)) }
+            if width > 0 && width <= SIDE_MAX && height > 0 && height <= SIDE_MAX {
+                for (numerator, denominator) in d.rates(pixels, width, height) {
+                    if fps_of(numerator, denominator) is .Some(fps) && out.len() < NATIVES {
+                        out.push(Offer { format: remoted.camera.Format.of(width, height, fps, encoding_of(pixels)), pixels, numerator, denominator })
+                    }
+                }
+            }
+            if !is_one { break }
+        }
+    }
+    out
+}
+
+priv fn Device.rates(d: Device, pixels: u32, width: u32, height: u32) -> Vec<(u32, u32)> needs { Video } {
+    let out: Vec<(u32, u32)> = []
+    for index in 0..RATES {
+        let arg: Vec<u8> = blank(LIST_RATES)
+        for (place, value) in [(0u64, index), (4, pixels), (8, width), (12, height)] { put(mut arg, place, value) }
+        if (try Video.call(d.fd, LIST_RATES, mut arg)).is_err() { break }
+        out.push((at(arg, 20), at(arg, 24)))
+        // Of a range, its fastest.
+        if at(arg, 16) != DISCRETE { break }
+    }
+    // A driver that lists none runs at whatever it does, said as 30.
+    if out.is_empty() { [(1u32, 30u32)] } else { out }
+}
+
+priv fn Device.format_now(d: Device) -> Option<remoted.camera.Format> needs { Video } {
+    let arg: Vec<u8> = blank(GET_FORMAT)
+    put(mut arg, 0, VIDEO_CAPTURE)
+    if (try Video.call(d.fd, GET_FORMAT, mut arg)).is_err() { return .None }
+    let pixels: u32 = at(arg, 16)
+    let .Some(fps) = d.rate_now() else { return .None }
+    if !TAKEN.any({ one => one == pixels }) { return .None }
+    .Some(remoted.camera.Format.of(at(arg, 8), at(arg, 12), fps, encoding_of(pixels)))
+}
+
+priv fn Device.rate_now(d: Device) -> Option<f64> needs { Video } {
+    let arg: Vec<u8> = blank(GET_RATE)
+    put(mut arg, 0, VIDEO_CAPTURE)
+    if (try Video.call(d.fd, GET_RATE, mut arg)).is_err() { return .None }
+    fps_of(at(arg, 12), at(arg, 16))
+}
+
+fn Device.formats(d: Device) -> remoted.camera.Formats needs { Video } {
+    let list: Vec<remoted.camera.Format> = []
+    for one in d.natives() { if !list.any({ held => held == one.format }) { list.push(one.format) } }
+    remoted.camera.Formats { list, default: d.format_now() }
+}
+
+// Controls.
+
+/// A control as the driver describes it.
+@derive(Eq, Show)
+priv struct Queried { cid: u32, kind: u32, name: str, min: i32, max: i32, step: i32, default: i32 }
+
+priv const BOOLEAN: u32 = 2
+priv const MENU: u32 = 3
+priv const INTEGER_MENU: u32 = 9
+
+/// Every control that is on and can be set, in the driver's order.
+priv fn Device.queried(d: Device) -> Vec<Queried> needs { Video } {
+    let out: Vec<Queried> = []
+    let last: u32 = 0
+    while out.len() < CONTROLS {
+        let arg: Vec<u8> = blank(QUERY_CONTROL)
+        // The next one after `last`.
+        put(mut arg, 0, last | 0x8000_0000)
+        if (try Video.call(d.fd, QUERY_CONTROL, mut arg)).is_err() { break }
+        let cid: u32 = at(arg, 0)
+        if cid <= last || cid >= 0x8000_0000 { break }
+        last = cid
+        let kind: u32 = at(arg, 4)
+        // Off, read-only or write-only.
+        let is_settable: bool = at(arg, 56) & 0x45 == 0
+        if is_settable && (kind == 1 || kind == BOOLEAN || kind == MENU || kind == INTEGER_MENU) {
+            out.push(Queried { cid, kind, name: text(arg, 8, 32), min: signed(arg, 40), max: signed(arg, 44), step: signed(arg, 48), default: signed(arg, 52) })
+        }
+    }
+    out
+}
+
+priv fn names_of(queried: [Queried]) -> Vec<(u32, str)> { [(one.cid, one.name.clone()) for one in queried] }
+
+priv fn Device.value(d: Device, cid: u32) -> Option<i64> needs { Video } {
+    let arg: Vec<u8> = blank(GET_CONTROL)
+    put(mut arg, 0, cid)
+    if (try Video.call(d.fd, GET_CONTROL, mut arg)).is_err() { return .None }
+    .Some(signed(arg, 4).to_i64())
+}
+
+priv fn Device.put(d: Device, cid: u32, value: i64) -> () needs { Video } fails { remoted.camera.Refused } {
+    if value < -0x8000_0000 || value > 0x7fff_ffff { fail .Unavailable { words: "$value is out of range" } }
+    let arg: Vec<u8> = blank(SET_CONTROL)
+    put(mut arg, 0, cid)
+    put(mut arg, 4, value.to_i32().cast_unsigned())
+    let set: std.Result<(), Broke> = try Video.call(d.fd, SET_CONTROL, mut arg)
+    if set is .Err(broke) { fail .Unavailable { words: Video.words(broke.code()) } }
+}
+
+priv fn Device.menu(d: Device, one: Queried) -> Vec<remoted.camera.Choice> needs { Video } {
+    let options: Vec<remoted.camera.Choice> = []
+    if one.min > CHOICES || one.max < 0 { return options }
+    for index in std.num.max(one.min, 0)..std.num.min(one.max, CHOICES) + 1 {
+        let arg: Vec<u8> = blank(QUERY_MENU)
+        put(mut arg, 0, one.cid)
+        put(mut arg, 4, index.to_u32())
+        if (try Video.call(d.fd, QUERY_MENU, mut arg)).is_err() { continue }
+        let label: str = if one.kind == INTEGER_MENU { "${std.bytes.load_u64_le(arg, 8).cast_signed()}" } else { text(arg, 8, 32) }
+        options.push(remoted.camera.Choice { value: index.to_i64(), label })
+    }
+    options
+}
+
+fn Device.controls(d: Device) -> Vec<remoted.camera.Control> needs { Video } {
+    let queried: Vec<Queried> = d.queried()
+    let out: Vec<remoted.camera.Control> = []
+    for one in mapped(names_of(queried)) {
+        let .Some(i) = queried.find_index({ held => held.cid == one.cid }) else { continue }
+        let .Some(value) = d.value(one.cid) else { continue }
+        let kind: remoted.camera.ControlType = match queried[i].kind { BOOLEAN => .Boolean, MENU | INTEGER_MENU => .Menu, _ => .Range }
+        let auto: bool = if one.auto is .Some(partner) && d.value(partner.cid) is .Some(mode) { partner.how.is_on(mode) } else { false }
+        out.push(remoted.camera.Control {
+            id: one.id.clone(), label: queried[i].name.clone(), kind, min: queried[i].min.to_i64(), max: queried[i].max.to_i64(),
+            step: std.num.max(queried[i].step, 1).to_i64(), default: queried[i].default.to_i64(), value,
+            auto_capable: one.auto is .Some(_), auto, options: if kind is .Menu { .Some(d.menu(queried[i])) } else { .None }, unit: one.unit.clone(),
+        })
+    }
+    out
+}
+
+fn Device.set(d: Device, id: str, to: remoted.camera.Setting) -> () needs { Video } fails { remoted.camera.Refused } {
+    let queried: Vec<Queried> = d.queried()
+    let all: Vec<Mapped> = mapped(names_of(queried))
+    let .Some(i) = all.find_index({ one => one.id == id }) else { fail .Unavailable { words: "this camera has no control ${std.text.fmt_quoted(id)}" } }
+    let cid: u32 = all[i].cid
+    match to {
+        .Auto => {
+            let .Some(partner) = all[i].auto else { fail .Unavailable { words: "$id has no automatic mode" } }
+            d.put(partner.cid, if partner.how is .Switch { 1 } else { d.automatic_exposure(queried, partner.cid) })?
+        },
+        .Value(value) => {
+            if all[i].auto is .Some(partner) && d.value(partner.cid) is .Some(mode) && partner.how.is_on(mode) {
+                d.put(partner.cid, if partner.how is .Switch { 0 } else { EXPOSURE_MANUAL })?
+            }
+            d.put(cid, value)?
+        },
+    }
+}
+
+/// Aperture priority is what UVC cameras have for automatic; full automatic where it is not.
+priv fn Device.automatic_exposure(d: Device, queried: [Queried], cid: u32) -> i64 needs { Video } {
+    let .Some(i) = queried.find_index({ one => one.cid == cid }) else { return EXPOSURE_AUTO }
+    if d.menu(queried[i]).any({ one => one.value == EXPOSURE_APERTURE_PRIORITY }) { EXPOSURE_APERTURE_PRIORITY } else { EXPOSURE_AUTO }
+}
+
+// Capture.
+
+fn Device.start(mut d: Device, format: remoted.camera.Format) -> remoted.camera.Format needs { Video } fails { remoted.camera.Refused } {
+    d.stop()
+    let started: std.Result<remoted.camera.Format, remoted.camera.Refused> = try d.begin(format)
+    match started {
+        .Ok(now) => now,
+        .Err(why) => {
+            d.stop()
+            fail why.clone()
+        },
+    }
+}
+
+priv fn Device.begin(mut d: Device, format: remoted.camera.Format) -> remoted.camera.Format needs { Video } fails { remoted.camera.Refused } {
+    let chosen: Option<Offer> = .None
+    // They come best first.
+    for one in d.natives() { if chosen is .None && one.format.encoding == format.encoding && one.format.is_same_picture(format) { chosen = .Some(one) } }
+    let .Some(native) = chosen else {
+        fail .Unavailable { words: "${d.path} no longer offers ${format.width}x${format.height} at ${jsonx.encode(format.fps)} fps" }
+    }
+    let arg: Vec<u8> = blank(SET_FORMAT)
+    // Whole frames, not fields: 1.
+    for (place, value) in [(0u64, VIDEO_CAPTURE), (8, format.width), (12, format.height), (16, native.pixels), (20, 1)] { put(mut arg, place, value) }
+    d.call(SET_FORMAT, mut arg, "setting the format of")?
+    let now: Capturing = Capturing { width: at(arg, 8), height: at(arg, 12), pixels: at(arg, 16), stride: at(arg, 24) }
+    if !TAKEN.any({ one => one == now.pixels }) || now.width == 0 || now.width > SIDE_MAX || now.height == 0 || now.height > SIDE_MAX {
+        fail .Unavailable { words: "${d.path} captures in another format than it offers" }
+    }
+    let rate: Vec<u8> = blank(SET_RATE)
+    for (place, value) in [(0u64, VIDEO_CAPTURE), (12, native.numerator), (16, native.denominator)] { put(mut rate, place, value) }
+    // A driver that keeps its own rate is no error: it is asked for below.
+    let _ = (try Video.call(d.fd, SET_RATE, mut rate)).is_ok()
+    d.map_buffers()?
+    let kind: Vec<u8> = blank(STREAM_ON)
+    put(mut kind, 0, VIDEO_CAPTURE)
+    d.call(STREAM_ON, mut kind, "starting")?
+    d.is_streaming = true
+    d.capturing = .Some(now)
+    remoted.camera.Format.of(now.width, now.height, d.rate_now() ?? format.fps.fps, encoding_of(now.pixels))
+}
+
+priv fn Device.call(d: Device, request: u32, mut arg: Vec<u8>, doing: str) -> () needs { Video } fails { remoted.camera.Refused } {
+    let done: std.Result<(), Broke> = try Video.call(d.fd, request, mut arg)
+    if done is .Err(broke) { fail d.refuse(broke, doing) }
+}
+
+priv fn about(request: u32, index: u32) -> Vec<u8> {
+    let arg: Vec<u8> = blank(request)
+    for (place, value) in [(0u64, index), (4, VIDEO_CAPTURE), (60, MAPPED)] { put(mut arg, place, value) }
+    arg
+}
+
+priv fn Device.map_buffers(mut d: Device) -> () needs { Video } fails { remoted.camera.Refused } {
+    let arg: Vec<u8> = blank(REQUEST_BUFFERS)
+    for (place, value) in [(0u64, BUFFERS), (4, VIDEO_CAPTURE), (8, MAPPED)] { put(mut arg, place, value) }
+    d.call(REQUEST_BUFFERS, mut arg, "asking buffers of")?
+    let count: u32 = std.num.min(at(arg, 0), BUFFERS_MAX)
+    if count == 0 { fail .Unavailable { words: "${d.path} has no buffers to capture into" } }
+    for index in 0..count {
+        let one: Vec<u8> = about(QUERY_BUFFER, index)
+        d.call(QUERY_BUFFER, mut one, "mapping buffers of")?
+        let length: u64 = at(one, 72).to_u64()
+        if length == 0 || length > BUFFER_MAX { fail .Unavailable { words: "${d.path} has buffers of $length bytes" } }
+        let mapped: std.Result<u64, Broke> = try Video.map(d.fd, std.bytes.load_u64_le(one, 64), length)
+        match mapped {
+            .Ok(place) => d.buffers.push(Buffer { at: place, length }),
+            .Err(broke) => fail d.refuse(broke, "mapping buffers of"),
+        }
+        let again: Vec<u8> = about(QUEUE_BUFFER, index)
+        d.call(QUEUE_BUFFER, mut again, "mapping buffers of")?
+    }
+}
+
+/// The next frame, waited for `patience` nanoseconds at most.
+fn Device.read(d: Device, patience: u64) -> Option<remoted.camera.Shot> needs { Video, std.sys.Clock } fails { remoted.camera.Refused } {
+    let .Some(now) = d.capturing else { fail .Unavailable { words: "the camera is not started" } }
+    let end: u64 = std.sys.Clock.now() + patience
+    loop {
+        match Video.ready(d.fd) {
+            .Gone => fail .NoSuch { words: "${d.path} went away (unplugged?)" },
+            .Frame => {
+                let shot: Option<remoted.camera.Shot> = d.take(now)?
+                if shot is .Some(_) { return shot }
+            },
+            .Nothing => {},
+        }
+        let at: u64 = std.sys.Clock.now()
+        if at >= end { return .None }
+        Video.wait(d.fd, end - at)
+    }
+    .None
+}
+
+/// Takes the frame that is there, and gives its buffer back. None when there is none after all, or it is damaged.
+priv fn Device.take(d: Device, now: Capturing) -> Option<remoted.camera.Shot> needs { Video, std.sys.Clock } fails { remoted.camera.Refused } {
+    let arg: Vec<u8> = about(TAKE_BUFFER, 0)
+    let taken: std.Result<(), Broke> = try Video.call(d.fd, TAKE_BUFFER, mut arg)
+    if taken is .Err(broke) {
+        if broke.code() == TRY_AGAIN { return .None }
+        fail d.refuse(broke, "reading")
+    }
+    let index: u32 = at(arg, 0)
+    let shot: Option<remoted.camera.Shot> = .None
+    // Its error flag: the driver says that the data is no good.
+    if index.to_u64() < d.buffers.len() && at(arg, 12) & 0x40 == 0 {
+        let held: u64 = d.buffers[index.to_u64()].length
+        let data: Vec<u8> = Vec.filled(std.num.min(at(arg, 8).to_u64(), held), 0u8)
+        Video.copy(d.buffers[index.to_u64()].at, mut data)
+        shot = .Some(remoted.camera.Shot { mono_ns: captured_at(arg, std.sys.Clock.now()), image: now.image(move data) })
+    }
+    let again: Vec<u8> = about(QUEUE_BUFFER, index)
+    d.call(QUEUE_BUFFER, mut again, "requeueing a buffer of")?
+    shot
+}
+
+/// When the frame was captured: the driver's word if it is on this clock and a moment ago, else `now`.
+fn captured_at(buffer: [u8], now: u64) -> u64 {
+    if at(buffer, 12) & 0xe000 != 0x2000 { return now }
+    let (seconds, micros): (u64, u64) = (std.bytes.load_u64_le(buffer, 24), std.bytes.load_u64_le(buffer, 32))
+    if seconds > now / 1_000_000_000 || micros >= 1_000_000 { return now }
+    let said: u64 = seconds * 1_000_000_000 + micros * 1000
+    if said > now || now - said > AGE_MAX { now } else { said }
+}
+
+priv fn Capturing.image(c: Capturing, move data: Vec<u8>) -> remoted.camera.Image {
+    let layout: remoted.camera.Layout = match c.pixels { MJPG | JPEG => .Jpeg, YUYV => .Yuy2, NV12 => .Nv12, _ => .Gray }
+    let row: u32 = if layout is .Yuy2 { c.width * 2 } else { c.width }
+    remoted.camera.Image { layout, width: c.width, height: c.height, stride: std.num.max(c.stride, row), data }
+}
+
+fn Device.stop(mut d: Device) needs { Video } {
+    if d.is_streaming {
+        let kind: Vec<u8> = blank(STREAM_OFF)
+        put(mut kind, 0, VIDEO_CAPTURE)
+        let _ = (try Video.call(d.fd, STREAM_OFF, mut kind)).is_ok()
+        d.is_streaming = false
+    }
+    d.capturing = .None
+    if d.buffers.is_empty() { return }
+    for one in d.buffers { Video.unmap(one.at, one.length) }
+    d.buffers.clear()
+    let arg: Vec<u8> = blank(REQUEST_BUFFERS)
+    put(mut arg, 4, VIDEO_CAPTURE)
+    put(mut arg, 8, MAPPED)
+    let _ = (try Video.call(d.fd, REQUEST_BUFFERS, mut arg)).is_ok()
+}
+
+fn Device.close(mut d: Device) needs { Video } {
+    d.stop()
+    Video.close(d.fd)
+}
+
+pub layer V4l: remoted.camera.Cameras needs { Video, awslc.Native, std.sys.Clock } {
+    let held: std.sync.Mutex<remoted.held.Slots<Device>> = std.sync.Mutex.new<remoted.held.Slots<Device>>(remoted.held.Slots.new<Device>())
+    defer drop(move held)
+
+    fn list() -> Vec<remoted.camera.Listed> { [one.camera.clone() for one in found()] }
+
+    fn open(id: str) -> u64 fails { remoted.camera.Refused } {
+        for one in found() {
+            if one.camera.id != id { continue }
+            let .Some(path) = one.path else { fail .Unavailable { words: one.camera.reason.clone() ?? "" } }
+            let opened: std.Result<i32, Broke> = try Video.open(path)
+            match opened {
+                .Ok(fd) => {
+                    let number: u64 = held.with({ mut all => all.number() })
+                    let device: Option<Device> = .Some(Device.new(fd, path))
+                    held.with({ mut all => all.swap(number, mut device) })
+                    return number
+                },
+                .Err(broke) => fail refusal(path, broke.code(), "opening"),
+            }
+        }
+        fail .NoSuch { words: "this computer has no camera $id now" }
+    }
+    fn formats(camera: u64) -> remoted.camera.Formats fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let formats: remoted.camera.Formats = device.formats()
+        give(held, camera, move device)
+        formats
+    }
+    fn controls(camera: u64) -> Vec<remoted.camera.Control> fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let controls: Vec<remoted.camera.Control> = device.controls()
+        give(held, camera, move device)
+        controls
+    }
+    fn set(camera: u64, id: str, to: remoted.camera.Setting) -> () fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let set: std.Result<(), remoted.camera.Refused> = try device.set(id, to)
+        give(held, camera, move device)
+        if set is .Err(why) { fail why.clone() }
+    }
+    fn start(camera: u64, format: remoted.camera.Format) -> remoted.camera.Format fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let started: std.Result<remoted.camera.Format, remoted.camera.Refused> = try device.start(format)
+        give(held, camera, move device)
+        match started { .Ok(now) => now, .Err(why) => fail why.clone() }
+    }
+    fn read(camera: u64, patience: u64) -> Option<remoted.camera.Shot> fails { remoted.camera.Refused } {
+        let device: Device = take(held, camera)?
+        let read: std.Result<Option<remoted.camera.Shot>, remoted.camera.Refused> = try device.read(patience)
+        give(held, camera, move device)
+        match move read { .Ok(shot) => shot, .Err(why) => fail why }
+    }
+    fn stop(camera: u64) {
+        let device: Option<Device> = try take(held, camera)
+        if move device is .Some(one) {
+            one.stop()
+            give(held, camera, move one)
+        }
+    }
+    fn close(camera: u64) {
+        let device: Option<Device> = try take(held, camera)
+        if move device is .Some(one) {
+            one.close()
+            held.with({ mut all => all.free(camera) })
+        }
+    }
+}
+
+priv fn take(held: std.sync.Mutex<remoted.held.Slots<Device>>, camera: u64) -> Device fails { remoted.camera.Refused } {
+    let device: Option<Device> = .None
+    held.with({ mut all => all.swap(camera, mut device) })
+    device ?? fail .Unavailable { words: "the camera is not open" }
+}
+
+priv fn give(held: std.sync.Mutex<remoted.held.Slots<Device>>, camera: u64, move device: Device) {
+    let one: Option<Device> = .Some(move device)
+    held.with({ mut all => all.swap(camera, mut one) })
+}
+
+priv fn drop(move held: std.sync.Mutex<remoted.held.Slots<Device>>) needs { Video } {
+    let ones: Vec<Option<Device>> = std.sync.Mutex.into_inner(move held).take_all()
+    for one in move ones { if move one is .Some(device) { device.close() } }
+}

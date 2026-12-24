@@ -1,0 +1,91 @@
+namespace remoted.media.wayland.pipewire
+
+test "rows of any order of colours become BGRX and say whether they changed" {
+    provide { Native } {
+        let from: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+        let to: Vec<u8> = Vec.filled(8, 0u8)
+        assert Native.row(from, order_of(7) ?? 0, mut to) == 1
+        assert to == [3, 2, 1, 0xff, 7, 6, 5, 0xff]
+        assert Native.row(from, order_of(7) ?? 0, mut to) == 0
+        assert Native.row(from, order_of(9) ?? 0, mut to) == 1
+        assert to == [4, 3, 2, 0xff, 8, 7, 6, 0xff]
+        assert Native.row(from, order_of(10) ?? 0, mut to) == 1
+        assert to == [2, 3, 4, 0xff, 6, 7, 8, 0xff]
+        // One that needs no change keeps its fourth byte, which nothing reads.
+        assert Native.row(from, order_of(8) ?? 0, mut to) == 1
+        assert to == from
+    }
+}
+
+test "a picture is of a size and a format that were asked for" {
+    assert layout_of(8, 1920, 1080) == .Ok(Layout { width: 1920, height: 1080, order: 0x020100 })
+    assert layout_of(8, 0, 0) == .Err("the screen cast is 0x0")
+    assert layout_of(8, 1920, 15).is_err()
+    assert layout_of(8, 0xffff_fff0, 1080).is_err()
+    assert layout_of(8, 16_384, 16_384).is_ok()
+    assert layout_of(2, 1920, 1080).is_err()
+    // The largest there is still has a size that can be written.
+    assert buffers(Layout { width: 16_384, height: 16_384, order: 0 }).len() == 4
+}
+
+test "what is asked of the buffers reads back" {
+    let all: Vec<std.bytes.Bytes> = buffers(Layout { width: 1280, height: 800, order: 0x020100 })
+    let sizes: Vec<remoted.media.wayland.pod.Read> = remoted.media.wayland.pod.properties(all[0])
+    assert [r.number() ?? 0 for r in sizes] == [4, 1, 1280 * 800 * 4, 1280 * 4, 6]
+    let kinds: Vec<u32> = [(remoted.media.wayland.pod.properties(all[i])[0].number() ?? 0) for i in 1..4]
+    assert kinds == [1, 3, 5]
+    assert remoted.media.wayland.pod.properties(all[3])[1].number() == .Some(48 + 64 * 64 * 4)
+    assert formats().len() % 8 == 0
+}
+
+test "damage is cut to the picture" {
+    let of: Layout = Layout { width: 100, height: 50, order: 0 }
+    assert areas_in([10, 5, 20, 10], of) == [cast.geometry.Area { x0: 10, y0: 5, x1: 30, y1: 15 }]
+    assert areas_in([-10, -5, 20, 10], of) == [cast.geometry.Area { x0: 0, y0: 0, x1: 10, y1: 5 }]
+    assert areas_in([90, 40, -1, -1], of) == [cast.geometry.Area { x0: 90, y0: 40, x1: 100, y1: 50 }]
+    assert areas_in([100, 0, 5, 5, -2147483648, 0, 5, 5, 2147483647, 2147483647, -1, -1], of).is_empty()
+}
+
+/// A cursor's metadata: 2x2 pixels in the format `format`, `stride` bytes a row.
+fn cursor(id: u32, format: u32, stride: u32) -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for n in [id, 0, 30, 40, 1, 2, 28] { out.push_u32_le(n) }
+    for n in [format, 2, 2, stride, 20] { out.push_u32_le(n) }
+    for i in 0..stride * 2 { out.push_byte(i.to_u8()) }
+    out.into_vec()
+}
+
+fn shape(p: Pointer) -> Vec<u8> { if p is .Shaped { shape, .. } { shape.rgba.clone() } else { [] } }
+
+test "a cursor has a place, and a shape when that changed" {
+    assert pointer_of(cursor(0, 11, 8)) is .Hidden
+    let .Shaped { x, y, shape: is_shaped } = pointer_of(cursor(1, 11, 8)) else { fail std.NotFound {} }
+    assert x == 30 && y == 40 && is_shaped.width == 2 && is_shaped.height == 2 && is_shaped.hot_x == 1 && is_shaped.hot_y == 2
+    assert is_shaped.rgba == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    assert shape(pointer_of(cursor(1, 12, 12))) == [2, 1, 0, 3, 6, 5, 4, 7, 14, 13, 12, 15, 18, 17, 16, 19]
+    assert shape(pointer_of(cursor(1, 13, 8)))[..4] == [1, 2, 3, 0]
+    assert shape(pointer_of(cursor(1, 14, 8)))[..4] == [3, 2, 1, 0]
+    let still: Vec<u8> = cursor(1, 11, 8)
+    still[24] = 0
+    assert pointer_of(still) is .At { .. }
+    // An application that hides the cursor gives it an empty shape.
+    let empty: Vec<u8> = cursor(1, 11, 8)
+    empty[32] = 0
+    assert pointer_of(empty) is .Shaped { shape: is_empty, .. } && is_empty.width == 0
+}
+
+test "whatever a compositor sends for a cursor is read without a fault" {
+    let good: Vec<u8> = cursor(1, 11, 8)
+    for at in 0..good.len() {
+        for by in [0u8, 1, 0x7f, 0x80, 0xff] {
+            let bad: Vec<u8> = good.clone()
+            if by == 0 { bad.truncate(at) } else { bad[at] = by }
+            let _ = pointer_of(bad)
+        }
+    }
+    for from in [24u64, 32, 36, 40, 44] {
+        let wild: Vec<u8> = good.clone()
+        for i in 0..4 { wild[from + i] = 0xff }
+        assert shape(pointer_of(wild)).len() <= 16
+    }
+}

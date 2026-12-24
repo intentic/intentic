@@ -1,0 +1,207 @@
+/// Data channels (RFC 8831) and how they are opened (RFC 8832), on one SCTP association.
+namespace rtc.channel
+
+/// What a payload is, by the numbers of RFC 8831, 8.
+priv const CONTROL: u32 = 50
+priv const TEXT: u32 = 51
+priv const BINARY: u32 = 53
+priv const TEXT_EMPTY: u32 = 56
+priv const BINARY_EMPTY: u32 = 57
+/// The messages of RFC 8832, 8.2.1.
+priv const OPEN: u8 = 3
+priv const ACK: u8 = 2
+priv const UNORDERED: u8 = 0x80
+
+/// A channel to open.
+@derive(Eq, Show)
+pub struct Kind {
+    pub label: str
+    pub is_ordered: bool = true
+    /// How often a lost piece may be sent again. None for as often as it takes.
+    pub retries: Option<u32> = .None
+}
+
+@derive(Eq, Show)
+pub enum Event {
+    /// Either side opened it, and both know.
+    Open { id: u16, label: str }
+    Message { id: u16, is_text: bool, bytes: Vec<u8> }
+    /// `send` refused a message on it, and has room again.
+    Room { id: u16 }
+    /// The peer closed it.
+    Closed { id: u16 }
+    /// The whole association is over.
+    Ended { why: str }
+}
+
+@derive(Copy, Eq)
+priv enum Phase { Asked, Open }
+
+priv struct Channel { kind: Kind, phase: Phase }
+
+pub struct Channels {
+    priv link: rtc.sctp.Association
+    /// By the number of its stream.
+    priv open: Vec<Option<Channel>>
+    /// To be opened as soon as there is a link.
+    priv wanted: Vec<Kind>
+    /// The side that began DTLS uses the even streams (RFC 8832, 6).
+    priv is_even: bool
+    priv is_up: bool = false
+    priv room: u64
+    /// The longest message the peer takes, 0 for any.
+    priv longest: u64
+    priv events: std.VecDeque<Event>
+}
+
+/// `takes` is the longest message taken from the peer, `longest` the longest it takes from us, and `room` how many bytes
+/// may be on their way or wait.
+pub fn Channels.new(random: [u8; 40], is_even: bool, takes: u64, longest: u64, room: u64) -> Channels {
+    let open: Vec<Option<Channel>> = Vec.from_fn(rtc.sctp.STREAMS, { _ => .None })
+    Channels {
+        link: rtc.sctp.Association.new(random, takes), open, wanted: [], is_even, room, longest, events: std.VecDeque.new()
+    }
+}
+
+/// Opens a channel, now or once there is a link.
+pub fn Channels.add(mut c: Channels, move kind: Kind) {
+    if c.is_up { c.ask(kind) } else { c.wanted.push(kind) }
+}
+
+/// Begins the association, which both sides may do at once.
+pub fn Channels.start(mut c: Channels, now: u64) { c.link.open(now) }
+
+priv fn Channels.ask(mut c: Channels, move kind: Kind) {
+    let id: u64 = if c.is_even { 0 } else { 1 }
+    while id < c.open.len() && c.open[id] is .Some(_) { id += 2 }
+    // With every stream in use there is none to have.
+    if id >= c.open.len() { return }
+    let out: Vec<u8> = []
+    let type_of: u8 = if kind.retries is .Some(_) { 1 } else { 0 }
+    out.push(OPEN)
+    out.push(if kind.is_ordered { type_of } else { type_of | UNORDERED })
+    out.push_u16_be(0)
+    out.push_u32_be(kind.retries ?? 0)
+    let len = std.num.min(kind.label.len(), 0xffff)
+    out.push_u16_be(len.to_u16())
+    out.push_u16_be(0)
+    out.push_str_range(kind.label, 0, len)
+    c.link.send(id.to_u16(), CONTROL, move out, true, .None)
+    c.open[id] = .Some(Channel { kind: move kind, phase: .Asked })
+}
+
+/// Queues a message. False for one the peer does not take, for a channel that is not open, and when too much waits
+/// already: then `Room` follows once half of it is gone.
+pub fn Channels.send(mut c: Channels, id: u16, is_text: bool, bytes: [u8]) -> bool {
+    if id.to_u64() >= c.open.len() { return false }
+    let is_ordered = true
+    let retries: Option<u32> = .None
+    match c.open[id.to_u64()] {
+        .Some(channel) if channel.phase == .Open => {
+            is_ordered = channel.kind.is_ordered
+            retries = channel.kind.retries
+        },
+        _ => return false,
+    }
+    if c.longest != 0 && bytes.len() > c.longest { return false }
+    if c.link.buffered() + bytes.len() > c.room {
+        c.link.set_mark(id, c.room / 2)
+        return false
+    }
+    // SCTP has no empty messages.
+    let ppid = match (is_text, bytes.is_empty()) {
+        (true, false) => TEXT,
+        (true, true) => TEXT_EMPTY,
+        (false, false) => BINARY,
+        (false, true) => BINARY_EMPTY,
+    }
+    let body: Vec<u8> = if bytes.is_empty() { [0] } else { bytes.to_vec() }
+    c.link.send(id, ppid, move body, is_ordered, retries)
+    true
+}
+
+/// Bytes that wait or are on their way, over all channels.
+pub fn Channels.buffered(c: Channels) -> u64 { c.link.buffered() }
+
+pub fn Channels.receive(mut c: Channels, packet: [u8], now: u64) {
+    c.link.receive(packet, now)
+    c.settle()
+}
+
+pub fn Channels.transmit(mut c: Channels, now: u64) -> Option<std.bytes.Bytes> { c.link.transmit(now) }
+
+pub fn Channels.next_timeout(c: Channels) -> Option<u64> { c.link.next_timeout() }
+
+pub fn Channels.expire(mut c: Channels, now: u64) {
+    c.link.expire(now)
+    c.settle()
+}
+
+pub fn Channels.poll(mut c: Channels) -> Option<Event> { c.events.pop_front() }
+
+priv fn Channels.settle(mut c: Channels) {
+    while c.link.poll() is .Some(event) {
+        match move event {
+            .Open => {
+                c.is_up = true
+                let wanted: Vec<Kind> = std.mem.replace(mut c.wanted, [])
+                for kind in wanted { c.ask(kind.clone()) }
+            },
+            .Message { message } => c.take(message),
+            .Reset { streams } => {
+                if streams.is_empty() { for id in 0..c.open.len() { c.close(id.to_u16()) } }
+                for id in streams { c.close(id) }
+            },
+            .Low { stream } => c.events.push_back(Event.Room { id: stream }),
+            .Closed { why } => c.events.push_back(Event.Ended { why }),
+        }
+    }
+}
+
+/// The peer closed its side, which closes ours (RFC 8831, 6.7).
+priv fn Channels.close(mut c: Channels, id: u16) {
+    if id.to_u64() >= c.open.len() || c.open[id.to_u64()] is .None { return }
+    c.open[id.to_u64()] = .None
+    c.link.reset(id)
+    c.events.push_back(Event.Closed { id })
+}
+
+priv fn Channels.take(mut c: Channels, move message: rtc.sctp.Message) {
+    let id = message.stream
+    if id.to_u64() >= c.open.len() { return }
+    if message.ppid == CONTROL { return c.control(id, message.bytes) }
+    let is_text = message.ppid == TEXT || message.ppid == TEXT_EMPTY
+    if !is_text && message.ppid != BINARY && message.ppid != BINARY_EMPTY { return }
+    let is_known = false
+    if c.open[id.to_u64()] is .Some(channel) {
+        is_known = true
+        // The peer uses it, so it has heard that we opened it.
+        if channel.phase == .Asked { c.opened(id) }
+    }
+    // Nothing is said on a stream before it was opened, but it can overtake that where order does not count.
+    if !is_known { return }
+    let is_empty = message.ppid == TEXT_EMPTY || message.ppid == BINARY_EMPTY
+    c.events.push_back(Event.Message { id, is_text, bytes: if is_empty { [] } else { message.bytes } })
+}
+
+priv fn Channels.opened(mut c: Channels, id: u16) {
+    let .Some(channel) = c.open[id.to_u64()].clone() else { return }
+    if channel.phase == .Open { return }
+    c.open[id.to_u64()] = .Some(Channel { phase: .Open, ..channel.clone() })
+    c.events.push_back(Event.Open { id, label: channel.kind.label.clone() })
+}
+
+priv fn Channels.control(mut c: Channels, id: u16, bytes: [u8]) {
+    if bytes.len() == 1 && bytes[0] == ACK { return c.opened(id) }
+    if bytes.len() < 12 || bytes[0] != OPEN || c.open[id.to_u64()] is .Some(_) { return }
+    let length = std.bytes.load_u16_be(bytes, 8).to_u64()
+    if bytes.len() < 12 + length + std.bytes.load_u16_be(bytes, 10).to_u64() { return }
+    let label = std.text.from_utf8_lossy(bytes[12..12 + length])
+    // A channel whose messages may only be so old is kept as one that loses none: nobody here opens one.
+    let retries: Option<u32> = if bytes[1] & 0x7f == 1 { .Some(std.bytes.load_u32_be(bytes, 4)) } else { .None }
+    c.open[id.to_u64()] = .Some(Channel {
+        kind: Kind { label: label.clone(), is_ordered: bytes[1] & UNORDERED == 0, retries }, phase: .Open
+    })
+    c.link.send(id, CONTROL, [ACK], true, .None)
+    c.events.push_back(Event.Open { id, label })
+}

@@ -1,0 +1,144 @@
+/// What the platform is asked, and who waits for its word.
+namespace ingress.edge
+
+/// Who waits for the platform's word on a sandbox.
+priv enum Waiting {
+    /// A netd at a tunnel door.
+    Knock { stream: reactor.Stream, request: reactor.http1.Request, knock: Knock }
+    /// A netd that said hello over QUIC.
+    Hello { conn: quic.Conn }
+    /// A request nobody here or on a peer has a tunnel for.
+    Miss { stream: reactor.Stream, host: str, request: reactor.http1.Request }
+    /// The pass over the sandboxes held here.
+    Recheck
+}
+
+/// What one of the edge's own questions was for.
+priv enum Purpose {
+    Standing { id: str }
+    /// Whether a request at a sleeping sandbox wakes it.
+    Wake { stream: reactor.Stream, id: str, host: str, path: str }
+    Certificate
+    /// Which domains sandboxes have of their own.
+    Domains
+    /// A message to a peer.
+    Holds { peer: ingress.peers.Peer, op: ingress.cluster.Op }
+    /// What a peer that has just been met holds.
+    Greeting { peer: ingress.peers.Peer }
+}
+
+fn Edge.ask(mut e: Edge, purpose: Purpose, move question: ingress.calls.Question) needs { World } {
+    let call: u64 = e.calls.ask(mut e.l, move question)
+    e.asked_for.insert(call, purpose.clone())
+}
+
+/// Goes on with `waiting` once the platform's word on `id` is known, which may be now. Whoever asks while it is asked waits for
+/// the same answer.
+fn Edge.with_standing(mut e: Edge, id: str, move waiting: Waiting) needs { World } {
+    if e.revocation.known(id, e.l.now()) is .Some(standing) {
+        e.conclude(id, move waiting, standing)
+        return
+    }
+    if e.waiting.index_of_str_opt(id) is .Some(i) {
+        e.waiting.push_at(i, move waiting)
+        return
+    }
+    e.waiting.insert(id.clone(), [move waiting])
+    e.ask(.Standing { id: id.clone() }, ingress.calls.Question {
+        url: e.revocation.url(id), most: ingress.revocation.RECORD_BYTES, patience: ingress.revocation.PATIENCE,
+    })
+}
+
+priv fn Edge.conclude(mut e: Edge, id: str, move waiting: Waiting, standing: ingress.revocation.Standing) needs { World } {
+    match move waiting {
+        .Knock { stream, request, knock } => e.on_known(stream, id, request, knock, standing),
+        .Hello { conn } => e.on_hello_known(conn, id, standing),
+        .Miss { stream, host, request } => e.on_miss(stream, id, host, request, standing),
+        .Recheck => e.on_rechecked(id, standing),
+    }
+}
+
+/// One of the edge's own questions has its answer, or never gets one.
+fn Edge.on_outcome(mut e: Edge, purpose: Purpose, outcome: ingress.calls.Outcome) needs { World } {
+    let now: u64 = e.l.now()
+    match purpose {
+        .Standing { id } => {
+            let standing: ingress.revocation.Standing = e.revocation.heard(id, outcome, now)
+            let waiting: Vec<Waiting> = e.waiting.remove(id) ?? []
+            for each in move waiting { e.conclude(id, move each, standing) }
+        },
+        .Wake { stream, id, host, path } => {
+            let after: Option<u64> = e.wakes.heard(id, path, outcome, now)
+            e.answer(stream, if after is .Some(seconds) { ingress.answers.waking(host, seconds) } else { ingress.answers.unreachable(host, .NoTunnel) })
+        },
+        .Certificate => if e.terminating.len() > 0 {
+            let next: Option<ingress.certificate.Errand> = e.terminating[0].answered(outcome)
+            e.renewed(next)
+        },
+        .Domains => {
+            if e.own.heard(outcome, e.certificates) is .Some(keeping) { e.jobs.push(.KeepDomains { keeping }) }
+            // allow(product-polling): the platform holds no connection to an edge to say it on; an unchanged list answers 304.
+            e.l.arm(e.relisting, e.own.again_in())
+        },
+        .Holds { peer, op } => e.on_holds_sent(peer, op, outcome),
+        .Greeting { peer } => e.on_greeted(peer, outcome),
+    }
+}
+
+/// How many held sandboxes' existence is asked of the platform at once when their cached answers expire: thousands of tunnels
+/// must not become thousands of requests at once.
+pub const RECHECK_AT_ONCE: u64 = 8
+
+/// The pass over the sandboxes held here. A sandbox whose deletion the platform recorded only once so far is asked about again
+/// once `confirm_after` has passed, and closed only when the record comes back: one deletion record never closes anything
+/// (2026-11-09).
+priv struct Recheck {
+    left: Vec<str> = []
+    under_way: u64 = 0
+    doubted: Vec<str> = []
+    /// The doubts of this pass are being asked about for the second time.
+    is_confirming: bool = false
+}
+
+fn Edge.begin_recheck(mut e: Edge) needs { World } {
+    e.recheck = Recheck { left: e.registry.held_ids() }
+    e.go_on_rechecking()
+}
+
+fn Edge.confirm_doubts(mut e: Edge) needs { World } {
+    let doubted: Vec<str> = std.mem.take(mut e.recheck.doubted)
+    e.recheck = Recheck { left: doubted, is_confirming: true }
+    e.go_on_rechecking()
+}
+
+priv fn Edge.go_on_rechecking(mut e: Edge) needs { World } {
+    while e.recheck.under_way < RECHECK_AT_ONCE {
+        let .Ok(id) = (try e.recheck.left.pop()) else { break }
+        if e.revocation.known(id, e.l.now()) is .Some(standing) {
+            e.take_rechecked(id, standing)
+        } else {
+            e.recheck.under_way += 1
+            e.with_standing(id, .Recheck)
+        }
+    }
+    if e.recheck.under_way > 0 || e.recheck.left.len() > 0 { return }
+    if e.recheck.doubted.len() > 0 && !e.recheck.is_confirming {
+        e.l.arm(e.confirming, e.revocation.confirm_after)
+    } else {
+        e.l.arm(e.rechecking, e.times.keep_for)
+    }
+}
+
+priv fn Edge.on_rechecked(mut e: Edge, id: str, standing: ingress.revocation.Standing) needs { World } {
+    e.recheck.under_way -= 1
+    e.take_rechecked(id, standing)
+    e.go_on_rechecking()
+}
+
+priv fn Edge.take_rechecked(mut e: Edge, id: str, standing: ingress.revocation.Standing) needs { World } {
+    match standing {
+        .Exists => (),
+        .Doubted => e.recheck.doubted.push(id.clone()),
+        .Deleted => e.close_deleted(id),
+    }
+}

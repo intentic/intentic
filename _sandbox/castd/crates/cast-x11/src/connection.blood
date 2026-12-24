@@ -1,0 +1,528 @@
+/// One client's connection to an X display.
+///
+/// A connection is one task's. It never blocks on a write alone: a server that is itself stuck writing to a client reads
+/// nothing from it, so while a request cannot go out, what the server says is taken in. Replies, events and errors come on
+/// one stream in the order of the requests; events met while a reply is awaited wait for `next`.
+namespace cast.x11
+
+/// Bytes read at a time.
+priv const CHUNK: u64 = 65_536
+
+/// Queued requests go out once they are this many bytes, or at the next `flush`, `ask` or `gather`.
+priv const BATCH: u64 = 65_536
+
+/// The largest event taken; a plain one has 32 bytes, and none castd selects has much more.
+priv const MOST_EVENT: u64 = 65_536
+
+/// Requests in a row without a word from the server, past which one that has a reply is put between: messages carry only
+/// the low 16 bits of their request's number.
+priv const UNHEARD: u64 = 0xf000
+
+/// How often `gather` reads the socket before it gives the caller what came. More stays readable.
+priv const READS: u64 = 16
+
+/// The socket among what the connection's own poller waits on.
+priv const SOCKET: std.sys.Token = std.sys.Token { raw: 1 }
+
+pub struct Connection {
+    pub setup: cast.x11.wire.Setup
+    /// The screen the display's name says.
+    pub root: cast.x11.wire.Root
+    priv fd: std.os.Fd
+    priv raw: i32
+    priv poller: std.sys.Poller
+    priv woken: Vec<std.sys.PollEvent>
+    /// The waker was rung while a reply was awaited: the next `wait` is over at once.
+    priv rung: bool
+    /// Whether the poller also waits for room to write.
+    priv blocked: bool
+    /// Requests on their way, and how much of them has gone.
+    priv out: std.bytes.Bytes
+    priv gone: u64
+    /// What came, and how much of it has been read.
+    priv inbox: std.bytes.Bytes
+    priv at: u64
+    /// Bytes still to come of a reply nobody takes.
+    priv skip: u64
+    priv events: std.VecDeque<cast.x11.wire.Event>
+    /// The number of the last request made, of the last one heard about, and of the last one that has a reply.
+    priv sent: u64
+    priv heard: u64
+    priv replied: u64
+    /// The request whose reply or refusal is awaited, and the largest reply taken for it.
+    priv awaited: u64
+    priv most: u64
+    /// The longest request the server takes, in words.
+    priv longest: u64
+    priv ids: u32
+    /// Why it ended, once it did.
+    priv lost: Option<str>
+}
+
+/// What a message was to whoever awaits one.
+priv enum Heard {
+    /// Nothing whole is in the inbox.
+    Nothing
+    /// Something that was not awaited.
+    Other
+    Reply(std.bytes.Bytes)
+    Failed(cast.x11.wire.Error)
+}
+
+priv fn lost(move why: str) -> cast.x11.wire.Error { .Lost { why } }
+
+/// Connects to `display`.
+pub fn connect(display: Display) -> Connection
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns } fails { cast.x11.wire.Error } {
+    let .Some(to) = address(display.name) else {
+        fail lost(if display.name.is_empty() { "no display was named" } else { "${display.name} is not a display" })
+    }
+    let cookie: Option<Cookie> = match display.authority {
+        .Some(file) => cookie(file, to.number),
+        .None => .None,
+    }
+    let fd: std.os.Fd = match to.host {
+        .None => local_socket(to.number)?,
+        .Some(host) => tcp_socket(host, to.number)?,
+    }
+    let opened: std.Result<std.sys.Poller, std.sys.IoError> = try std.sys.Poll.open()
+    match move opened {
+        .Err(e) => {
+            std.sys.Net.close_quiet(move fd)
+            fail lost("poll: ${e.kind}")
+        }
+        .Ok(poller) => {
+            let c: Connection = Connection {
+                setup: cast.x11.wire.Setup {
+                    id_base: 0, id_mask: 0, most_words: 0, lsb_first: true, min_keycode: 0, max_keycode: 0, formats: [], roots: [],
+                },
+                root: cast.x11.wire.Root {
+                    root: 0, width: 0, height: 0, width_mm: 0, height_mm: 0, visual: 0, depth: 0,
+                },
+                raw: fd.borrow().raw_fd(),
+                fd: move fd,
+                poller: move poller,
+                woken: [],
+                rung: false,
+                blocked: false,
+                out: std.bytes.Bytes.new(),
+                gone: 0,
+                inbox: std.bytes.Bytes.new(),
+                at: 0,
+                skip: 0,
+                events: std.VecDeque.new<cast.x11.wire.Event>(),
+                sent: 0,
+                heard: 0,
+                replied: 0,
+                awaited: 0,
+                most: 0,
+                longest: 0,
+                ids: 0,
+                lost: .None,
+            }
+            let ready: std.Result<(), cast.x11.wire.Error> = try greet(mut c, cookie, to.screen)
+            if ready is .Err(e) {
+                c.close()
+                fail e.clone()
+            }
+            c
+        }
+    }
+}
+
+priv fn local_socket(number: u16) -> std.os.Fd needs { Native } fails { cast.x11.wire.Error } {
+    let path: str = "/tmp/.X11-unix/X$number"
+    // The abstract name second: any user may take it while the display's server listens on the path alone.
+    match unix_socket(path, false) {
+        .Ok(fd) => fd,
+        .Err(why) => match unix_socket(path, true) {
+            .Ok(fd) => fd,
+            .Err(_) => fail lost("$path: $why"),
+        },
+    }
+}
+
+priv fn tcp_socket(host: str, number: u16) -> std.os.Fd needs { std.sys.Net, std.sys.Dns } fails { cast.x11.wire.Error } {
+    let port: u32 = 6000 + number.to_u32()
+    if port > 65_535 { fail lost("display $number of $host has no port") }
+    let hosts: Vec<str> = (try std.sys.Dns.resolve(host)).ok() ?? []
+    let last: str = "no address"
+    for ip in hosts {
+        let .Some(to) = (try std.sys.SocketAddr.parse_ip(ip, port.to_u16())).ok() else { continue }
+        let dialed: std.Result<std.os.Fd, std.sys.IoError> =
+            try std.sys.Net.connect(to, .Some(std.os.Timespec { sec: 10, nsec: 0 }))
+        match move dialed {
+            .Ok(fd) => {
+                if (try std.sys.Net.set_nonblocking(fd, true)).is_ok() { return fd }
+                std.sys.Net.close_quiet(move fd)
+            }
+            .Err(e) => { last = "${e.kind}" }
+        }
+    }
+    fail lost("$host:$number: $last")
+}
+
+/// The exchange before the first request.
+priv fn greet(mut c: Connection, cookie: Option<Cookie>, screen: u64)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let watched: std.Result<(), std.sys.IoError> =
+        try std.sys.Poll.register(mut c.poller, c.raw, SOCKET, std.sys.Interest.of(.Readable))
+    if watched is .Err(e) { fail lost("poll: ${e.kind}") }
+    let none: Vec<u8> = []
+    c.out = match cookie {
+        .Some(k) => cast.x11.wire.hello(k.name, k.data)?,
+        .None => cast.x11.wire.hello(none, none)?,
+    }
+    c.flush()?
+    let len: u64 = 8
+    while c.inbox.len() < len {
+        if !read(mut c)? { pause(mut c, .None)? }
+        if len == 8 && c.inbox.len() >= 8 {
+            len = cast.x11.wire.setup_len(c.inbox.view_of())?
+            if len > cast.x11.wire.MOST_SETUP { fail lost("the X server's setup has $len bytes") }
+        }
+    }
+    c.setup = cast.x11.wire.setup(c.inbox.view_range(0, len))?
+    c.at = len
+    let .Some(root) = c.setup.roots.get_view(screen) else {
+        fail lost("the display has no screen $screen, only ${c.setup.roots.len()}")
+    }
+    c.root = root.to_owned()
+    c.longest = c.setup.most_words
+    if c.extension("BIG-REQUESTS")? is .Some(big) {
+        let b: Vec<u8> = c.ask(cast.x11.wire.big_requests_enable(big.major), 32)?
+        // No more than castd ever sends: 16 MiB of request, whatever the server says it would take.
+        c.longest = std.num.clamp(cast.x11.wire.u32_at(b, 8)?.to_u64(), c.longest, 4 * 1024 * 1024)
+    }
+}
+
+/// Ends the connection. The server frees what it made.
+pub fn Connection.close(move c: Connection) needs { std.sys.Net, std.sys.Poll } {
+    let Connection { fd, poller, .. } = move c
+    let _ = try std.sys.Poll.close(mut poller)
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// The socket, readable when `gather` has something to take.
+pub fn Connection.descriptor(c: Connection) -> i32 { c.raw }
+
+/// What ends a `wait` from any task. It outlives the connection, and wakes nothing then.
+pub fn Connection.waker(mut c: Connection) -> std.sys.Waker fails { cast.x11.wire.Error } {
+    let made: std.Result<std.sys.Waker, std.sys.IoError> = try c.poller.waker(std.sys.WAKE_TOKEN)
+    match move made {
+        .Ok(w) => w,
+        .Err(e) => fail lost("poll: ${e.kind}"),
+    }
+}
+
+/// A new id for something this client makes. They are used again after a million or more, the first ones never.
+pub fn Connection.new_id(mut c: Connection) -> u32 {
+    let step: u32 = c.setup.id_mask & (0 - c.setup.id_mask.to_i32()).to_u32()
+    let last: u32 = c.setup.id_mask / step
+    c.ids = if c.ids >= last { 1024 } else { c.ids + 1 }
+    c.setup.id_base | (c.ids * step)
+}
+
+/// The most bytes one property can be set to with one request, room left for the request's own.
+pub fn Connection.most_data(c: Connection) -> u64 { (c.longest - 16) * 4 }
+
+/// Queues a request that has no reply; its number, for `check`. It goes out with the next `flush`, `ask` or `gather`.
+pub fn Connection.send(mut c: Connection, r: cast.x11.wire.Request) -> u64
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if c.lost is .Some(why) { fail lost(why.clone()) }
+    r.frame(c.longest, mut c.out)?
+    c.sent += 1
+    if c.sent - c.replied >= UNHEARD { sync_later(mut c)? }
+    let number: u64 = c.sent
+    if c.out.len() >= BATCH { c.flush()? }
+    number
+}
+
+/// Puts a request that has a reply among the others.
+priv fn sync_later(mut c: Connection) fails { cast.x11.wire.Error } {
+    cast.x11.wire.get_input_focus().frame(c.longest, mut c.out)?
+    c.sent += 1
+    c.replied = c.sent
+}
+
+/// Sends a request and waits for its reply, of at most `most` bytes: the whole message, 32 bytes at the least.
+pub fn Connection.ask(mut c: Connection, r: cast.x11.wire.Request, most: u64) -> Vec<u8>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if c.lost is .Some(why) { fail lost(why.clone()) }
+    r.frame(c.longest, mut c.out)?
+    c.sent += 1
+    c.replied = c.sent
+    reply_to(mut c, c.sent, most)?
+}
+
+/// Waits until the server has done everything asked of it, and says why it refused request `number`, if it did.
+pub fn Connection.check(mut c: Connection, number: u64) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if c.lost is .Some(why) { fail lost(why.clone()) }
+    sync_later(mut c)?
+    let synced: u64 = c.sent
+    c.awaited = number
+    c.most = 0
+    c.flush()?
+    let refused: Option<cast.x11.wire.Error> = .None
+    loop {
+        match heard(mut c, synced)? {
+            .Failed(e) => { refused = .Some(e) }
+            .Reply(_) => break,
+            .Other => {}
+            .Nothing => { if !read(mut c)? { pause(mut c, .None)? } }
+        }
+    }
+    if refused is .Some(e) { fail e }
+}
+
+/// Sends a request that has no reply and waits until the server has done it.
+pub fn Connection.must(mut c: Connection, r: cast.x11.wire.Request)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let number: u64 = c.send(r)?
+    c.check(number)?
+}
+
+/// Waits until the server has done everything asked of it.
+pub fn Connection.sync(mut c: Connection) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } { c.check(0)? }
+
+/// The same for `within` ns at most: whether the server has done it all. What a client asked for just before it closed may be
+/// dropped, as a server that cannot write to it is through with it, so this comes first.
+pub fn Connection.settle(mut c: Connection, within: u64) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error } {
+    if c.lost is .Some(why) { fail lost(why.clone()) }
+    let end: u64 = std.sys.Clock.now().saturating_add(within)
+    sync_later(mut c)?
+    let synced: u64 = c.sent
+    c.awaited = 0
+    c.flush()?
+    loop {
+        match heard(mut c, synced)? {
+            .Reply(_) => return true,
+            .Failed(_) | .Other => {}
+            .Nothing => if !read(mut c)? {
+                let now: u64 = std.sys.Clock.now()
+                if now >= end { return false }
+                pause(mut c, .Some(end - now))?
+            },
+        }
+    }
+}
+
+priv fn reply_to(mut c: Connection, number: u64, most: u64) -> Vec<u8>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    c.awaited = number
+    c.most = most
+    c.flush()?
+    loop {
+        match move heard(mut c, number)? {
+            .Reply(b) => return b.into_vec(),
+            .Failed(e) => fail e,
+            .Other => {}
+            .Nothing => { if !read(mut c)? { pause(mut c, .None)? } }
+        }
+    }
+}
+
+/// Takes one message from the inbox. A reply to `number`, or a refusal of the request awaited, is handed over; events are
+/// queued; whatever else nobody waits for.
+priv fn heard(mut c: Connection, number: u64) -> Heard needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let have: u64 = c.inbox.len() - c.at
+    if c.skip > 0 {
+        let now: u64 = std.num.min(have, c.skip)
+        c.at += now
+        c.skip -= now
+        return if c.skip == 0 { .Other } else { .Nothing }
+    }
+    if have < 32 { return .Nothing }
+    let head: [u8] = c.inbox.view_range(c.at, c.at + 32)
+    let kind: u8 = head[0] & 0x7f
+    let longer: u64 = if head[0] == 1 || kind == 35 { cast.x11.wire.u32_at(head, 4)?.to_u64() * 4 } else { 0 }
+    let len: u64 = 32 + longer
+    // A KeymapNotify carries no number.
+    if kind != 11 {
+        let to: u64 = cast.x11.wire.widen(cast.x11.wire.u16_at(head, 2)?, c.heard)
+        if to > c.sent { return ended(mut c, "the X server answered a request it was not sent")? }
+        c.heard = to
+    }
+    if head[0] == 0 {
+        let refused: cast.x11.wire.Error = cast.x11.wire.refusal(head)?
+        c.at += 32
+        return if c.heard == c.awaited { .Failed(refused) } else { .Other }
+    }
+    if head[0] == 1 {
+        if c.heard != number {
+            c.skip = len
+            return .Other
+        }
+        if number == c.awaited && len > c.most {
+            c.skip = len
+            return .Failed(.TooLong { bytes: len })
+        }
+        return .Reply(whole(mut c, len)?)
+    }
+    if len > MOST_EVENT {
+        c.skip = len
+        return .Other
+    }
+    if have < len { return .Nothing }
+    let event: cast.x11.wire.Event = cast.x11.wire.event(head)?
+    c.at += len
+    c.events.push_back(event)
+    .Other
+}
+
+/// The message of `len` bytes at the front, read straight to where it stays: a picture is tens of MB.
+priv fn whole(mut c: Connection, len: u64) -> std.bytes.Bytes
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(len)
+    let now: u64 = std.num.min(len, c.inbox.len() - c.at)
+    out.push_bytes(c.inbox.view_range(c.at, c.at + now))
+    c.at += now
+    while out.len() < len {
+        let got: Option<u64> = took(c.fd, mut out, len - out.len())
+        match got {
+            .Some(0) => return ended(mut c, "the X server closed the connection")?,
+            .Some(_) => {}
+            .None => pause(mut c, .None)?,
+        }
+    }
+    out
+}
+
+/// Notes that the connection is over, and fails with why.
+priv fn ended<T>(mut c: Connection, why: str) -> T fails { cast.x11.wire.Error } {
+    c.lost = .Some(why.clone())
+    fail lost(why.clone())
+}
+
+/// Reads up to `most` bytes that are there: none of them when nothing is, 0 when nothing will come any more.
+priv fn took(fd: std.os.Fd, mut into: std.bytes.Bytes, most: u64) -> Option<u64> needs { std.sys.Net } {
+    let got: std.Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(fd, mut into, most)
+    match got {
+        .Ok(n) => .Some(n),
+        .Err(e) => if e.kind is .WouldBlock || e.is_interrupted() { .None } else { .Some(0) },
+    }
+}
+
+/// Reads what is there into the inbox; whether anything was.
+priv fn read(mut c: Connection) -> bool needs { std.sys.Net } fails { cast.x11.wire.Error } {
+    if c.lost is .Some(why) { fail lost(why.clone()) }
+    if c.at == c.inbox.len() {
+        c.inbox.clear()
+        c.at = 0
+    } else if c.at >= CHUNK {
+        c.inbox.consume(c.at)
+        c.at = 0
+    }
+    match took(c.fd, mut c.inbox, CHUNK) {
+        .None => false,
+        .Some(0) => ended(mut c, "the X server closed the connection")?,
+        .Some(_) => true,
+    }
+}
+
+/// Sends everything queued, taking in what the server says while it takes nothing.
+pub fn Connection.flush(mut c: Connection) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    while c.gone < c.out.len() {
+        let went: std.Result<u64, std.sys.IoError> = try std.sys.Net.send_from(c.fd, c.out, c.gone)
+        match went {
+            .Ok(n) => { c.gone += n }
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) && !e.is_interrupted() {
+                    // Closed, but what the server said before that is still to be read: the read that finds no more says so.
+                    c.gone = c.out.len()
+                    break
+                }
+                if !read(mut c)? {
+                    for_room(mut c, true)?
+                    pause(mut c, .None)?
+                }
+            }
+        }
+    }
+    c.out.clear()
+    c.gone = 0
+    if c.blocked { for_room(mut c, false)? }
+}
+
+/// Has the poller wait for room to write too, or no longer.
+priv fn for_room(mut c: Connection, on: bool) needs { std.sys.Poll } fails { cast.x11.wire.Error } {
+    if c.blocked == on { return }
+    let read_only: std.sys.Interest = std.sys.Interest.of(.Readable)
+    let set: std.Result<(), std.sys.IoError> =
+        try std.sys.Poll.modify(mut c.poller, c.raw, SOCKET, if on { read_only.with(.Writable) } else { read_only })
+    if set is .Err(e) { fail lost("poll: ${e.kind}") }
+    c.blocked = on
+}
+
+/// Blocks until the socket or the waker has something, or `timeout` ns passed.
+priv fn pause(mut c: Connection, timeout: Option<u64>) needs { std.sys.Poll } fails { cast.x11.wire.Error } {
+    c.woken.clear()
+    let waited: std.Result<u64, std.sys.IoError> = try std.sys.Poll.wait(mut c.poller, mut c.woken, timeout)
+    if waited is .Err(e) && !e.is_interrupted() { fail lost("poll: ${e.kind}") }
+    if c.woken.any({ w => w.token == std.sys.WAKE_TOKEN }) { c.rung = true }
+}
+
+/// Reads what the server said, without waiting for more: how many events there are for `next`. Queued requests go out first.
+/// A server that never stops talking is left after a while; the rest stays readable.
+pub fn Connection.gather(mut c: Connection) -> u64 needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    c.flush()?
+    // Nothing is awaited: a refusal of a request nobody checks is dropped.
+    c.awaited = 0
+    for _ in 0..READS {
+        while !(heard(mut c, 0)? is .Nothing) {}
+        if !read(mut c)? { break }
+    }
+    while !(heard(mut c, 0)? is .Nothing) {}
+    c.events.len()
+}
+
+/// The next event of those read.
+pub fn Connection.next(mut c: Connection) -> Option<cast.x11.wire.Event> { c.events.pop_front() }
+
+/// Whether an event waits in memory, where no poller sees it: one that came with a reply.
+pub fn Connection.has_events(c: Connection) -> bool { !c.events.is_empty() || c.at < c.inbox.len() }
+
+/// Sends what is queued, then blocks until the server says something, the connection's waker is rung, or `timeout` ns
+/// passed. At once when an event waits already.
+pub fn Connection.wait(mut c: Connection, timeout: Option<u64>)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    c.flush()?
+    if c.events.is_empty() && !c.rung { pause(mut c, timeout)? }
+    c.rung = false
+}
+
+/// An extension's codes; none when the server does not have it.
+pub fn Connection.extension(mut c: Connection, name: str) -> Option<cast.x11.wire.Extension>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    cast.x11.wire.extension(c.ask(cast.x11.wire.query_extension(name), 32)?)?
+}
+
+pub fn Connection.atom(mut c: Connection, name: str) -> u32 needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    cast.x11.wire.answer(c.ask(cast.x11.wire.intern_atom(name), 32)?)?
+}
+
+pub fn Connection.geometry(mut c: Connection, drawable: u32) -> cast.x11.wire.Geometry
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    cast.x11.wire.geometry(c.ask(cast.x11.wire.get_geometry(drawable), 32)?)?
+}
+
+/// The windows inside `window`, the lowest first.
+pub fn Connection.children(mut c: Connection, window: u32) -> Vec<u32>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    // As many as the reply can say there are.
+    cast.x11.wire.children(c.ask(cast.x11.wire.query_tree(window), 32 + 65_536 * 4)?)?
+}
+
+pub fn Connection.attributes(mut c: Connection, window: u32) -> cast.x11.wire.Attributes
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    cast.x11.wire.attributes(c.ask(cast.x11.wire.get_window_attributes(window), 64)?)?
+}
+
+/// Up to `most` bytes of a property, deleted when that was all of it and `delete` says so.
+pub fn Connection.property(mut c: Connection, window: u32, name: u32, most: u64, delete: bool) -> cast.x11.wire.Property
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let words: u32 = std.num.min(most / 4, 0x3fff_ffff).to_u32()
+    let r: cast.x11.wire.Request = cast.x11.wire.get_property(window, name, words, delete)
+    cast.x11.wire.property(c.ask(r, 64 + words.to_u64() * 4)?)?
+}

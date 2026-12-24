@@ -1,0 +1,77 @@
+/// Signing in and out.
+namespace mobile
+
+priv const WEBP: str = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA="
+
+test "a sign-in says the account's picture" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform([])
+            let who = SIGNED_IN.replace("\"image\":null", "\"image\":\"data:image/webp;base64,$WEBP\"")
+            s.fake.on("POST", "/api/auth/one-tap/callback", .Whole { status: 200, kind: "application/json", body: who, headers: [("set-cookie", "$COOKIE; Path=/; HttpOnly; Secure")] })
+            let _ = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
+            let shown = s.until("the picture") { event => event is .Session { state: .SignedIn { picture: .Some(_), .. } } }
+            assert shown is .Session { state: .SignedIn { picture, .. } } && picture == .Some(WEBP)
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "signing out forgets everything, and what was under way keeps and says nothing after it" {
+    provide { Props.Real } {
+        let store = "/tmp/intentic-mobile-out-${std.sys.Clock.wall().ns}"
+        let s = Stage.open(store, Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [mobile.board.agent("cnv_1", "idle")])
+            s.fake.on("GET", "/sbx_1/agents/cnv_1/transcript", .Silence)
+            let _ = s.begin(.OpenConversation { agent: "cnv_1" })
+            let _ = s.fake.expect("/sbx_1/agents/cnv_1/transcript", 1)
+            s.fake.on("GET", "/rpc/sandbox/list", .Silence)
+            let _ = s.begin(.RefreshSandboxes)
+            let _ = s.fake.expect("/rpc/sandbox/list", 2)
+            let out = s.begin(.SignOut)
+            let _ = s.until("the end of the session") { event => event == .Session { state: .SignedOut } }
+            let _ = s.until("the answer") { event => event == .Reply { id: out, outcome: .Done } }
+            for event in s.during(200 * MILLI) { assert !(event is .Board { .. } | .Link { .. } | .Rows { .. } | .Session { state: .SignedIn { .. } }) }
+            assert kept(s.core, EMAIL) is .None
+            assert secret(s.core, PLATFORM) is .None
+            assert secret(s.core, session_key("sbx_1")) is .None
+            assert kept(s.core, board_key("sbx_1")) is .None
+            // The next one to sign in here starts from nothing.
+            s.platform(["sbx_1"])
+            s.sign_in()
+            s.link("sbx_1", .Live)
+            s.finish(move hands)
+        }
+        s.close()
+        let bytes = std.text.from_utf8_lossy(std.sys.Fs.read(store)?).clone()
+        assert !bytes.contains("tok.sig") && !bytes.contains("sbx_1-token")
+        std.sys.Fs.remove(store)?
+    }
+}
+
+test "a reported message goes to the platform over the person's session, and one it could not mail is said" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform([])
+            let report = "/rpc/me/message-report"
+            s.fake.on("POST", report, refusal(503, r#"{"defined":false,"code":"SERVICE_UNAVAILABLE","status":503,"message":"the report could not be sent"}"#))
+            s.fake.holding("POST", report, r#"{"reason":"dangerous","text":"Mix the two in a closed room."}"#, json(r#"{"ok":true}"#))
+            // Nobody is signed in, and nothing is sent.
+            assert s.call(.ReportMessage { reason: .Other, text: "Before any sign-in." }) is .Failed { .. }
+            assert s.fake.count(report) == 0
+            s.sign_in()
+            assert s.call(.ReportMessage { reason: .Dangerous, text: "  Mix the two in a closed room.\n" }) == .Done
+            assert s.fake.asked(report)[0].header("cookie").contains(COOKIE)
+            assert s.call(.ReportMessage { reason: .Other, text: "Unsent." }) is .Failed { code, .. } && code == .Some("SERVICE_UNAVAILABLE")
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

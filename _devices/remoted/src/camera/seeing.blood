@@ -1,0 +1,726 @@
+/// `/camera/list`, `/camera/stream`, `/camera/snapshot` and `/camera/controls`, as `schemas/device-camera.ts` has them, and
+/// the captures they read. Every one but the list is held to `seeCamera` in its uplink's `allow`.
+///
+/// There is one capture per camera, shared by every stream and snapshot of every uplink: started for the first, closed as
+/// the last leaves, and listed in the status while it runs, so that the person at the computer is shown who watches. A
+/// stream hears a tick after every second without a frame, `paused` and `resumed` around the person's pause (the camera is
+/// off between them), and `end` when the switch goes off (`revoked`), the camera goes (`lost`) or remoted stops
+/// (`shutdown`). Its camera is closed then whether it reads that or not.
+///
+/// What cameras there are is asked for each call, and one list answers everyone who asked before it came. What is asked of
+/// one camera goes to its running capture, or else to a thread that opens it for that alone, one at a time.
+namespace remoted.camera.seeing
+
+/// Streams and snapshots at once, and the cameras captured for them.
+const MAX_READERS: u64 = 64
+priv const MAX_CAPTURES: u64 = 32
+
+/// Calls that wait for a list or for a camera's answer.
+const MAX_CALLS: u64 = 256
+
+priv const SWITCH_WORDS: str = "\"See through its cameras\" is switched off for this sandbox on this computer"
+priv const SWITCHED_WORDS: str = "\"See through its cameras\" was switched off for this sandbox on this computer"
+priv const BUSY: str = "too much is asked of this computer's cameras at once"
+priv const NOT_STARTED: str = "too much waits to be started"
+
+priv const HERE: str = "remoted::camera::route"
+
+pub struct Seeing {
+    captures: Vec<Capture> = []
+    /// Each capture's line to its thread, at the same place.
+    lines: Vec<Line>
+    readers: Vec<Reader> = []
+    /// Who waits to hear what cameras there are.
+    calls: Vec<Call> = []
+    is_listing: bool = false
+    questions: Vec<Question> = []
+    lists: Vec<List> = []
+    is_paused: bool = false
+}
+
+pub fn Seeing.new() -> Seeing { Seeing { lines: Vec.new_linear<Line>() } }
+
+/// Closes whatever is still open.
+pub fn Seeing.release(move s: Seeing) {
+    let Seeing { lines, .. } = move s
+    Vec.drain_with(move lines) { move one =>
+        one.wisher.want(remoted.line.Wish { is_over: true })
+        one.release()
+    }
+}
+
+priv linear struct Line {
+    wisher: remoted.line.Wisher<remoted.camera.filming.Said>
+    asks: std.sync.Channel<remoted.camera.Ask>
+}
+
+priv fn Line.release(move l: Line) {
+    let Line { wisher, asks } = move l
+    wisher.release()
+    std.sync.Channel.release(move asks)
+}
+
+priv enum State {
+    /// Its thread opens the camera.
+    Opening
+    Open
+    /// Nobody reads it any more, or it broke: the thread closes the camera.
+    Ending
+}
+
+/// One camera being captured.
+priv struct Capture {
+    number: u64
+    camera: str
+    label: str
+    since: u64
+    state: State = State.Opening
+    /// What it captures in, once it is open.
+    format: Option<remoted.camera.Format> = Option.None
+    /// Its newest frame.
+    newest: Option<remoted.camera.filming.Picture> = Option.None
+}
+
+/// A call that needs to know what cameras there are.
+priv struct Call { stream: reactor.Stream, uplink: u64, camera: str, what: What }
+
+priv enum What {
+    List
+    Stream { asked: remoted.camera.Asked, quality: u8 }
+    Snapshot { asked: remoted.camera.Asked, quality: u8 }
+    Controls
+    Set { changes: Vec<remoted.camera.Change> }
+}
+
+/// Something asked of a camera, for everyone who waits for the answer.
+priv struct Question {
+    number: u64
+    camera: str
+    /// None for its formats and controls as they stand.
+    changes: Option<Vec<remoted.camera.Change>>
+    askers: Vec<Asker>
+    place: Place = Place.Waiting
+}
+
+priv enum Place {
+    /// The camera is being closed, or another question is with it.
+    Waiting
+    /// With this capture's thread.
+    Capture { number: u64 }
+    /// With a thread of its own.
+    Alone
+}
+
+@derive(Copy)
+priv enum Asker { Call { stream: reactor.Stream, uplink: u64 }, List { number: u64, at: u64 } }
+
+/// A list of the cameras that waits for what each of them says.
+priv struct List {
+    number: u64
+    stream: reactor.Stream
+    uplink: u64
+    cameras: Vec<remoted.camera.Listed>
+    said: Vec<Option<remoted.camera.Answer>>
+}
+
+/// Whether this uplink may see through the cameras now.
+priv fn may_see(d: remoted.daemon.Daemon, uplink: str) -> bool { d.access.allow(uplink).see_camera }
+
+/// The gate of every route but the list. False when the call has been refused.
+priv fn admit(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: str) -> bool {
+    if d.is_leaving || d.access.uplink(uplink) is .None {
+        remoted.http.refuse(mut d, stream, 503, remoted.http.CLOSING)
+        return false
+    }
+    if !may_see(d, uplink) {
+        switched_off(mut d, stream, SWITCH_WORDS)
+        return false
+    }
+    if !remoted.camera.is_here() {
+        remoted.http.refuse(mut d, stream, 501, remoted.camera.not_here())
+        return false
+    }
+    true
+}
+
+priv fn switched_off(mut d: remoted.daemon.Daemon, stream: reactor.Stream, words: str) {
+    let _ = remoted.http.answer(mut d, stream, 403, jsonx.object([("error", .Str(words.clone())), ("switch", .Str("seeCamera"))]))
+}
+
+/// `GET /camera/…` and `POST /camera/controls`, whose body `body` is.
+pub fn call(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: remoted.http.Asked, body: Option<[u8]>) {
+    let name: str = asked.path[1].clone()
+    if name == "list" { return wait(mut d, stream, "", .List) }
+    let camera: str = ""
+    let what: What = .Controls
+    let bad: Option<remoted.camera.asking.Bad> = .None
+    if name == "controls" {
+        match remoted.camera.asking.camera_of(asked.query) {
+            .Ok(id) => { camera = id },
+            .Err(why) => { bad = .Some(why) },
+        }
+    } else {
+        match remoted.camera.asking.read(asked.query) {
+            .Ok(query) => {
+                camera = query.camera.clone()
+                what = if name == "stream" { .Stream { asked: query.asked, quality: query.quality } } else { .Snapshot { asked: query.asked, quality: query.quality } }
+            },
+            .Err(why) => { bad = .Some(why) },
+        }
+    }
+    if bad is .Some(why) { return refuse(mut d, stream, why) }
+    if !admit(mut d, stream, asked.uplink) { return }
+    if body is .Some(text) {
+        match remoted.camera.asking.settings(text) {
+            .Ok(changes) => { what = .Set { changes } },
+            .Err(why) => return refuse(mut d, stream, why),
+        }
+    }
+    wait(mut d, stream, camera, what)
+}
+
+priv fn refuse(mut d: remoted.daemon.Daemon, stream: reactor.Stream, why: remoted.camera.asking.Bad) {
+    let _ = remoted.http.answer(mut d, stream, why.status, why.value())
+}
+
+/// The call goes on once it is known what cameras there are.
+priv fn wait(mut d: remoted.daemon.Daemon, stream: reactor.Stream, camera: str, move what: What) {
+    let .Some(.Call { uplink }) = d.l.name_of(stream) else { return }
+    if d.features.seeing.waiting() >= MAX_CALLS { return remoted.http.refuse(mut d, stream, 503, BUSY) }
+    d.features.seeing.calls.push(Call { stream, uplink, camera: camera.clone(), what })
+    if d.features.seeing.is_listing { return }
+    d.features.seeing.is_listing = d.features.crew.give(remoted.crew.Order.cameras(d.l.post()))
+    if d.features.seeing.is_listing { return }
+    for one in std.mem.take(mut d.features.seeing.calls) {
+        remoted.http.refuse(mut d, one.stream, if one.what is .List { 500 } else { 503 }, "listing the cameras failed: $NOT_STARTED")
+    }
+}
+
+/// Calls that wait for something.
+priv fn Seeing.waiting(s: Seeing) -> u64 {
+    let count: u64 = s.calls.len() + s.lists.len()
+    for one in s.questions { count += one.askers.len() }
+    count
+}
+
+/// The list has come.
+pub fn on_cameras(mut d: remoted.daemon.Daemon, listed: [remoted.camera.Listed]) needs { std.sys.Clock, std.Log } {
+    d.features.seeing.is_listing = false
+    for one in std.mem.take(mut d.features.seeing.calls) {
+        // Its client may have left meanwhile.
+        if !(d.l.name_of(one.stream) is .Some(.Call { .. })) { continue }
+        let uplink: str = d.uplink_id(one.uplink) ?? ""
+        if one.what is .List {
+            list(mut d, one.stream, one.uplink, uplink, listed)
+            continue
+        }
+        if !admit(mut d, one.stream, uplink) { continue }
+        match (try remoted.camera.asking.resolve(listed, one.camera)) {
+            .Ok(camera) => proceed(mut d, one, uplink, camera),
+            .Err(why) => remoted.http.refuse(mut d, one.stream, why.status(), why.words()),
+        }
+    }
+}
+
+priv fn proceed(mut d: remoted.daemon.Daemon, call: Call, uplink: str, camera: remoted.camera.Listed) needs { std.sys.Clock, std.Log } {
+    let asker: Asker = .Call { stream: call.stream, uplink: call.uplink }
+    match call.what {
+        .List => {},
+        .Controls => ask(mut d, camera.id, .None, asker),
+        .Set { changes } => ask(mut d, camera.id, .Some(changes.clone()), asker),
+        .Stream { asked, quality } => join(mut d, call, uplink, camera, asked, quality, .None),
+        .Snapshot { asked, quality } => {
+            let now: u64 = d.l.now()
+            join(mut d, call, uplink, camera, asked, quality, .Some(Snapshot { seen: now + SNAPSHOT_SEEN, until: now + SNAPSHOT_SECONDS * 1_000_000_000 }))
+        },
+    }
+}
+
+// Streams and snapshots.
+
+priv fn join(mut d: remoted.daemon.Daemon, call: Call, uplink: str, camera: remoted.camera.Listed, asked: remoted.camera.Asked, quality: u8, snapshot: Option<Snapshot>)
+    needs { std.sys.Clock, std.Log } {
+    if d.features.seeing.readers.len() >= MAX_READERS { return remoted.http.refuse(mut d, call.stream, 503, BUSY) }
+    let number: u64 = d.number()
+    let timer: reactor.Timer = d.l.timer(.Feature { which: .Camera, number })
+    d.l.rename(call.stream, .Feature { which: .Camera, number })
+    d.features.seeing.readers.push(Reader {
+        number, stream: call.stream, call: call.uplink, uplink: uplink.clone(), camera: camera.id.clone(), label: camera.label.clone(),
+        asked, quality, since: remoted.token.now_ms(), snapshot, timer, frame: std.bytes.Bytes.new(),
+    })
+    let i: u64 = d.features.seeing.readers.len() - 1
+    if snapshot is .Some(_) { look(mut d, i) }
+    if find(d, number) is .Some(at) { seat(mut d, at) }
+}
+
+/// Gives the reader a place on its camera's capture, starting one when none runs. While the last one still closes the camera
+/// it waits for that.
+priv fn seat(mut d: remoted.daemon.Daemon, i: u64) needs { std.sys.Clock, std.Log } {
+    let camera: str = d.features.seeing.readers[i].camera.clone()
+    if d.features.seeing.capture_of(camera) is .Some(k) {
+        if d.features.seeing.captures[k].state is .Ending { return }
+        d.features.seeing.readers[i].capture = .Some(d.features.seeing.captures[k].number)
+        d.features.seeing.follow(k)
+        publish(mut d, k)
+        if d.features.seeing.captures[k].state is .Open { begin(mut d, i, k) }
+        return
+    }
+    if d.features.seeing.captures.len() >= MAX_CAPTURES { return turn_away(mut d, i, 503, BUSY) }
+    let number: u64 = d.number()
+    let label: str = d.features.seeing.readers[i].label.clone()
+    let asked: remoted.camera.Asked = d.features.seeing.readers[i].asked
+    d.features.seeing.readers[i].capture = .Some(number)
+    let (wisher, worker) = remoted.line.new<remoted.camera.filming.Said>(remoted.line.Wish { is_paused: d.features.seeing.is_paused })
+    let asks: std.sync.Channel<remoted.camera.Ask> = std.sync.Channel.new<remoted.camera.Ask>(MAX_CALLS)
+    let duty: remoted.camera.filming.Duty = remoted.camera.filming.Duty.new(number, camera, label, asked, move worker, asks.with_receiver({ r => r.share() }), d.l.post())
+    d.features.seeing.captures.push(Capture { number, camera: camera.clone(), label: label.clone(), since: remoted.token.now_ms() })
+    d.features.seeing.lines.push(Line { wisher: move wisher, asks: move asks })
+    let k: u64 = d.features.seeing.captures.len() - 1
+    d.features.seeing.follow(k)
+    publish(mut d, k)
+    if !d.features.crew.give(remoted.crew.Order.see(move duty)) {
+        let _ = forget(mut d, k)
+        turn_away(mut d, i, 503, "the camera did not start: $NOT_STARTED")
+    }
+}
+
+priv fn Seeing.capture_of(s: Seeing, camera: str) -> Option<u64> { s.captures.find_index({ one => one.camera == camera }) }
+
+/// Refuses a reader that was not answered yet, whose connection may then ask for something else.
+priv fn turn_away(mut d: remoted.daemon.Daemon, i: u64, status: u16, words: str) {
+    let (stream, _) = let_go(mut d, i)
+    remoted.http.refuse(mut d, stream, status, words)
+}
+
+/// Takes the reader out of the list. What its stream is called again is an HTTP connection.
+priv fn let_go(mut d: remoted.daemon.Daemon, i: u64) -> (reactor.Stream, Option<u64>) {
+    let stream: reactor.Stream = d.features.seeing.readers[i].stream
+    let read: Option<u64> = d.features.seeing.readers[i].capture
+    d.l.forget(d.features.seeing.readers[i].timer)
+    d.l.rename(stream, .Call { uplink: d.features.seeing.readers[i].call })
+    d.l.idle_after(stream, 0)
+    let _ = try d.features.seeing.readers.remove(i)
+    (stream, read)
+}
+
+/// Tells the capture's thread what its readers need of it now.
+priv fn Seeing.follow(mut s: Seeing, k: u64) {
+    let wish: remoted.line.Wish = remoted.line.Wish { is_paused: s.is_paused, is_over: true }
+    for one in s.readers {
+        if one.capture == .Some(s.captures[k].number) {
+            wish.is_over = false
+            wish.add(one.quality)
+        }
+    }
+    if wish.is_over {
+        s.captures[k].state = .Ending
+        s.captures[k].newest = .None
+    }
+    s.lines[k].wisher.want(wish)
+}
+
+/// The capture as the status lists it.
+priv fn publish(mut d: remoted.daemon.Daemon, k: u64) {
+    let number: u64 = d.features.seeing.captures[k].number
+    let camera: str = d.features.seeing.captures[k].camera.clone()
+    let readers: Vec<remoted.status.Reader> = [
+        remoted.status.Reader { uplink: "${one.uplink}", since: one.since } for one in d.features.seeing.readers if one.capture == .Some(number)
+    ]
+    d.status.set_watching(camera, .Some(remoted.status.Watching {
+        camera: camera.clone(), label: d.features.seeing.captures[k].label.clone(), since: d.features.seeing.captures[k].since, readers,
+    }))
+}
+
+/// Takes the capture out of the list and of the status.
+priv fn forget(mut d: remoted.daemon.Daemon, k: u64) -> str {
+    let camera: str = d.features.seeing.captures[k].camera.clone()
+    let _ = try d.features.seeing.captures.remove(k)
+    let line: std.Result<Line, std.NotFound> = try d.features.seeing.lines.remove(k)
+    match move line {
+        .Ok(one) => one.release(),
+        .Err(_) => {},
+    }
+    d.status.set_watching(camera, .None)
+    camera
+}
+
+/// The camera is open: a stream is answered, a snapshot looks at what there is.
+priv fn begin(mut d: remoted.daemon.Daemon, i: u64, k: u64) needs { std.sys.Clock, std.Log } {
+    if d.features.seeing.readers[i].snapshot is .Some(_) { return look(mut d, i) }
+    let .Some(format) = d.features.seeing.captures[k].format else { return }
+    let is_paused: bool = d.features.seeing.is_paused
+    remoted.log.info(HERE, "uplink ${d.features.seeing.readers[i].uplink}: watching ${d.features.seeing.readers[i].camera} (${format.width}x${format.height} at ${jsonx.encode(format.fps)} fps)")
+    d.features.seeing.readers[i].begin(mut d.l, format, is_paused)
+    pump(mut d, i, k)
+}
+
+priv fn pump(mut d: remoted.daemon.Daemon, i: u64, k: u64) { d.features.seeing.readers[i].pump(mut d.l, d.features.seeing.captures[k].newest) }
+
+/// A snapshot takes its frame, is answered with it, or has waited for too long.
+priv fn look(mut d: remoted.daemon.Daemon, i: u64) needs { std.sys.Clock, std.Log } {
+    let read: Option<u64> = d.features.seeing.readers[i].capture
+    let k: Option<u64> = if read is .Some(number) { d.features.seeing.captures.find_index({ one => one.number == number }) } else { .None }
+    let shot: Shot = if k is .Some(at) { d.features.seeing.readers[i].look(mut d.l, d.features.seeing.captures[at].newest) }
+        else { d.features.seeing.readers[i].look(mut d.l, .None) }
+    match shot {
+        .Waits => return,
+        .Late => {
+            let words: str = "${d.features.seeing.readers[i].label} gave no frame within $SNAPSHOT_SECONDS s"
+            turn_away(mut d, i, 503, words)
+        },
+        .Ready => {
+            let seq: u64 = if d.features.seeing.readers[i].taken is .Some(taken) { taken.seq } else { 0 }
+            remoted.log.info(HERE, "uplink ${d.features.seeing.readers[i].uplink}: took a snapshot of ${d.features.seeing.readers[i].camera} (frame $seq)")
+            let _ = d.features.seeing.readers[i].deliver(mut d.l)
+        },
+    }
+    if read is .Some(number) { settle(mut d, number) }
+}
+
+fn find(d: remoted.daemon.Daemon, number: u64) -> Option<u64> { d.features.seeing.readers.find_index({ one => one.number == number }) }
+
+/// Something happened to a reader, or its timer rang.
+pub fn on(mut d: remoted.daemon.Daemon, number: u64, event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) needs { std.sys.Clock, std.Log } {
+    let .Some(i) = find(d, number) else { return }
+    match event {
+        .Writable { .. } => {
+            let read: Option<u64> = d.features.seeing.readers[i].capture
+            let k: Option<u64> = if read is .Some(capture) { d.features.seeing.captures.find_index({ one => one.number == capture }) } else { .None }
+            if k is .Some(at) { pump(mut d, i, at) } else { d.features.seeing.readers[i].pump(mut d.l, .None) }
+        },
+        .Rang { .. } => if d.features.seeing.readers[i].snapshot is .Some(_) {
+            if !d.features.seeing.readers[i].is_over { look(mut d, i) }
+        } else if !d.features.seeing.is_paused && !d.features.seeing.readers[i].is_over {
+            d.features.seeing.readers[i].tick(mut d.l)
+        },
+        // A request with a body, which means nothing here.
+        .Readable { stream, .. } => d.l.skip(stream, d.l.input(stream).len()),
+        .Exchanged { stream, .. } => {
+            let _ = d.calls.remove(stream)
+            // The connection may be asked for something else.
+            d.l.resize(stream, 64 * 1024)
+            leave(mut d, i, "")
+        },
+        .Closed { stream, .. } => {
+            let _ = d.calls.remove(stream)
+            leave(mut d, i, "the sandbox stopped reading")
+        },
+        _ => {},
+    }
+}
+
+/// The reader is over, and its capture with the last of them.
+priv fn leave(mut d: remoted.daemon.Daemon, i: u64, why: str) needs { std.Log } {
+    if d.features.seeing.readers[i].is_streaming() { say_stopped(d.features.seeing.readers[i], why) }
+    let (_, read) = let_go(mut d, i)
+    if read is .Some(number) { settle(mut d, number) }
+}
+
+priv fn say_stopped(r: Reader, why: str) needs { std.Log } { remoted.log.info(HERE, "uplink ${r.uplink}: stopped watching ${r.camera}: $why") }
+
+/// Fewer or other readers have this capture now.
+priv fn settle(mut d: remoted.daemon.Daemon, number: u64) {
+    let .Some(k) = d.features.seeing.captures.find_index({ one => one.number == number }) else { return }
+    d.features.seeing.follow(k)
+    publish(mut d, k)
+}
+
+/// A capture's thread has something to say.
+pub fn on_seen(mut d: remoted.daemon.Daemon, number: u64) needs { std.sys.Clock, std.Log } {
+    let .Some(k) = d.features.seeing.captures.find_index({ one => one.number == number }) else { return }
+    let is_closed: bool = false
+    let words: Vec<remoted.camera.filming.Said> = d.features.seeing.lines[k].wisher.hear()
+    for word in move words {
+        match move word {
+            .Opened { format } => {
+                d.features.seeing.captures[k].format = .Some(format)
+                // Unless everybody has left meanwhile.
+                if d.features.seeing.captures[k].state is .Opening { d.features.seeing.captures[k].state = .Open }
+                for one in numbers_of(d, number) { if find(d, one) is .Some(i) { begin(mut d, i, k) } }
+            },
+            .Refused { why } => {
+                d.features.seeing.captures[k].state = .Ending
+                // Out of the status before anyone is told.
+                let camera: str = d.features.seeing.captures[k].camera.clone()
+                d.status.set_watching(camera, .None)
+                for one in numbers_of(d, number) { if find(d, one) is .Some(i) { turn_away(mut d, i, why.status(), why.words()) } }
+            },
+            .Taken { picture } => if !d.features.seeing.is_paused && !(d.features.seeing.captures[k].state is .Ending) {
+                d.features.seeing.captures[k].newest = .Some(picture)
+                for one in numbers_of(d, number) {
+                    let .Some(i) = find(d, one) else { continue }
+                    if d.features.seeing.readers[i].snapshot is .Some(_) { look(mut d, i) } else { pump(mut d, i, k) }
+                }
+            },
+            .Reformed { format } => {
+                d.features.seeing.captures[k].format = .Some(format)
+                tell_all(mut d, k, .FormatChanged { width: format.width, height: format.height, fps: format.fps })
+            },
+            .Answered { number: question, answer } => on_answered(mut d, question, answer),
+            .Ended { end } => {
+                d.features.seeing.captures[k].state = .Ending
+                d.features.seeing.captures[k].newest = .None
+                let camera: str = d.features.seeing.captures[k].camera.clone()
+                d.status.set_watching(camera, .None)
+                for one in numbers_of(d, number) { if find(d, one) is .Some(i) { finish(mut d, i, end, "the camera went away") } }
+            },
+            .Closed => { is_closed = true },
+        }
+    }
+    if is_closed { on_closed(mut d, k) }
+}
+
+/// The camera is closed: whoever waited for that goes on.
+priv fn on_closed(mut d: remoted.daemon.Daemon, k: u64) needs { std.sys.Clock, std.Log } {
+    let number: u64 = d.features.seeing.captures[k].number
+    let camera: str = forget(mut d, k)
+    let waiting: Vec<u64> = [one.number for one in d.features.seeing.readers if one.capture is .None && !one.is_over && one.camera == camera]
+    for one in waiting { if find(d, one) is .Some(i) { seat(mut d, i) } }
+    // What its thread left unanswered.
+    for one in mut d.features.seeing.questions { if one.place is .Capture { number: at } && at == number { one.place = .Waiting } }
+    dispatch(mut d, camera)
+}
+
+/// This capture's readers. Each may be gone once another was looked at.
+priv fn numbers_of(d: remoted.daemon.Daemon, number: u64) -> Vec<u64> { [one.number for one in d.features.seeing.readers if one.capture == .Some(number)] }
+
+/// While paused nothing is said but that.
+priv fn tell_all(mut d: remoted.daemon.Daemon, k: u64, event: remoted.camera.pictures.Event) {
+    if d.features.seeing.is_paused { return }
+    let number: u64 = d.features.seeing.captures[k].number
+    for i in 0..d.features.seeing.readers.len() {
+        if d.features.seeing.readers[i].capture != .Some(number) || !d.features.seeing.readers[i].is_streaming() { continue }
+        d.features.seeing.readers[i].tell(event)
+        pump(mut d, i, k)
+    }
+}
+
+/// Ends a reader. A snapshot is refused, and its connection may ask for something else.
+priv fn finish(mut d: remoted.daemon.Daemon, i: u64, end: remoted.audio.frames.End, why: str) needs { std.Log } {
+    if d.features.seeing.readers[i].is_streaming() {
+        say_stopped(d.features.seeing.readers[i], why)
+        d.features.seeing.readers[i].end(mut d.l, end)
+        d.features.seeing.readers[i].pump(mut d.l, .None)
+    } else if !d.features.seeing.readers[i].is_answered {
+        let detail: str = if end.message is .Some(words) { ": $words" } else { "" }
+        match end.reason {
+            .Revoked => {
+                let (stream, _) = let_go(mut d, i)
+                switched_off(mut d, stream, SWITCHED_WORDS)
+            },
+            .Shutdown if d.features.seeing.readers[i].snapshot is .None => turn_away(mut d, i, 503, remoted.http.CLOSING),
+            _ => turn_away(mut d, i, 503, "the camera stopped before a frame was taken$detail"),
+        }
+    }
+}
+
+/// The configuration has changed: whoever's switch went off is ended, and a pause stops every camera.
+pub fn on_configured(mut d: remoted.daemon.Daemon) needs { std.Log } {
+    let gone: Vec<u64> = []
+    for one in d.features.seeing.readers { if !one.is_over && !may_see(d, one.uplink) { gone.push(one.number) } }
+    for one in gone { stop(mut d, one, .Revoked, "its switch was turned off") }
+    let is_paused: bool = d.access.config.paused
+    if is_paused == d.features.seeing.is_paused { return }
+    d.features.seeing.is_paused = is_paused
+    // What was taken before the pause and not sent yet is not sent.
+    for one in mut d.features.seeing.captures { one.newest = .None }
+    for one in mut d.features.seeing.readers {
+        one.taken = .None
+        if !one.is_streaming() { continue }
+        one.tell(if is_paused { .Paused } else { .Resumed })
+        one.breathe(mut d.l, is_paused)
+        one.pump(mut d.l, .None)
+    }
+    for k in 0..d.features.seeing.captures.len() { d.features.seeing.follow(k) }
+}
+
+/// Ends the reader for `reason`, and its capture with the last.
+priv fn stop(mut d: remoted.daemon.Daemon, number: u64, reason: remoted.audio.frames.Reason, why: str) needs { std.Log } {
+    let .Some(i) = find(d, number) else { return }
+    let read: Option<u64> = d.features.seeing.readers[i].capture
+    finish(mut d, i, remoted.audio.frames.End { reason }, why)
+    if read is .Some(capture) { settle(mut d, capture) }
+}
+
+/// remoted ends: every stream does, with `shutdown`.
+pub fn end(mut d: remoted.daemon.Daemon) needs { std.Log } {
+    let ones: Vec<u64> = [one.number for one in d.features.seeing.readers if !one.is_over]
+    for one in ones { stop(mut d, one, .Shutdown, "remoted is stopping") }
+}
+
+/// Whether every camera is closed and every reader has read its last frame.
+pub fn is_over(d: remoted.daemon.Daemon) -> bool { d.features.seeing.captures.is_empty() && d.features.seeing.readers.is_empty() }
+
+// Questions.
+
+/// Asks something of a camera. Whoever wants to know what it is like joins the last question of that kind that is still to
+/// be put.
+priv fn ask(mut d: remoted.daemon.Daemon, camera: str, move changes: Option<Vec<remoted.camera.Change>>, asker: Asker) needs { std.sys.Clock, std.Log } {
+    if changes is .None {
+        let last: Option<u64> = .None
+        for i in 0..d.features.seeing.questions.len() { if d.features.seeing.questions[i].camera == camera { last = .Some(i) } }
+        if last is .Some(i) && d.features.seeing.questions[i].changes is .None && d.features.seeing.questions[i].place is .Waiting {
+            return d.features.seeing.questions[i].askers.push(asker)
+        }
+    }
+    let number: u64 = d.number()
+    d.features.seeing.questions.push(Question { number, camera: camera.clone(), changes, askers: [asker] })
+    dispatch(mut d, camera)
+}
+
+/// Puts this camera's questions to whoever can answer them now.
+priv fn dispatch(mut d: remoted.daemon.Daemon, camera: str) needs { std.sys.Clock, std.Log } {
+    let ones: Vec<u64> = [one.number for one in d.features.seeing.questions if one.camera == camera]
+    for number in ones {
+        let .Some(i) = d.features.seeing.questions.find_index({ one => one.number == number }) else { continue }
+        match d.features.seeing.questions[i].place {
+            // One at a time, in the order they were asked.
+            .Alone => return,
+            .Capture { .. } => continue,
+            .Waiting => {},
+        }
+        weed(mut d, i)
+        if d.features.seeing.questions[i].askers.is_empty() {
+            let _ = try d.features.seeing.questions.remove(i)
+            continue
+        }
+        let ask: remoted.camera.Ask = match d.features.seeing.questions[i].changes {
+            .Some(changes) => .Set { number, changes: changes.clone() },
+            .None => .Describe { number },
+        }
+        let k: Option<u64> = d.features.seeing.capture_of(camera)
+        let is_put: bool = if k is .Some(at) {
+            if d.features.seeing.captures[at].state is .Ending { return }
+            d.features.seeing.questions[i].place = .Capture { number: d.features.seeing.captures[at].number }
+            let is_sent: bool = d.features.seeing.lines[at].asks.try_send(ask).is_ok()
+            d.features.seeing.lines[at].wisher.ring()
+            is_sent
+        } else {
+            d.features.seeing.questions[i].place = .Alone
+            d.features.crew.give(remoted.crew.Order.ask(camera, ask, d.l.post()))
+        }
+        if !is_put { on_answered(mut d, number, .Refused { why: .Unavailable { words: "asking the camera failed: $NOT_STARTED" } }) }
+        if k is .None { return }
+    }
+}
+
+/// Those who may no longer ask are refused, and those who have left are forgotten.
+priv fn weed(mut d: remoted.daemon.Daemon, i: u64) {
+    let kept: Vec<Asker> = []
+    for one in std.mem.take(mut d.features.seeing.questions[i].askers) {
+        match one {
+            .List { .. } => kept.push(one),
+            .Call { stream, uplink } => {
+                if !(d.l.name_of(stream) is .Some(.Call { .. })) { continue }
+                let id: str = d.uplink_id(uplink) ?? ""
+                if admit(mut d, stream, id) { kept.push(one) }
+            },
+        }
+    }
+    d.features.seeing.questions[i].askers = kept
+}
+
+/// A camera has answered.
+pub fn on_answered(mut d: remoted.daemon.Daemon, number: u64, answer: remoted.camera.Answer) needs { std.sys.Clock, std.Log } {
+    let .Some(i) = d.features.seeing.questions.find_index({ one => one.number == number }) else { return }
+    let camera: str = d.features.seeing.questions[i].camera.clone()
+    let changes: Option<Vec<remoted.camera.Change>> = d.features.seeing.questions[i].changes.clone()
+    let askers: Vec<Asker> = std.mem.take(mut d.features.seeing.questions[i].askers)
+    let _ = try d.features.seeing.questions.remove(i)
+    for one in askers {
+        match one {
+            .Call { stream, uplink } => {
+                if answer is .Set { .. } && changes is .Some(set) {
+                    remoted.log.info(HERE, "uplink ${d.uplink_id(uplink) ?? ""}: set ${words_of(set)} on $camera")
+                }
+                let (status, value) = answered(answer)
+                let _ = remoted.http.answer(mut d, stream, status, value)
+            },
+            .List { number: list, at } => {
+                let .Some(n) = d.features.seeing.lists.find_index({ one => one.number == list }) else { continue }
+                d.features.seeing.lists[n].said[at] = .Some(answer.clone())
+                tell_list(mut d, n)
+            },
+        }
+    }
+    if answer is .Set { .. } && d.features.seeing.capture_of(camera) is .Some(k) { tell_all(mut d, k, .ControlsChanged) }
+    dispatch(mut d, camera)
+}
+
+priv fn words_of(changes: [remoted.camera.Change]) -> str {
+    let words: Vec<str> = []
+    for one in changes { words.push(match one.to { .Auto => "${one.id} auto", .Value(value) => "${one.id} $value" }) }
+    std.text.join(words, ", ")
+}
+
+fn answered(answer: remoted.camera.Answer) -> (u16, std.json.Value) {
+    match answer {
+        .Described { controls, .. } | .Set { controls } => (200u16, jsonx.object([("controls", jsonx.to_value(controls))])),
+        .Rejected { rejected } => (400u16, jsonx.to_value(rejected)),
+        .Refused { why } => (why.status(), jsonx.object([("error", .Str(why.words()))])),
+    }
+}
+
+// The list.
+
+/// `GET /camera/list`: every camera, whether it can be opened, whether this uplink may see it and how many read it now; with
+/// `seeCamera` on, each one's formats and controls, which it is asked for.
+priv fn list(mut d: remoted.daemon.Daemon, stream: reactor.Stream, uplink: u64, id: str, listed: [remoted.camera.Listed]) needs { std.sys.Clock, std.Log } {
+    let number: u64 = d.number()
+    let is_granted: bool = may_see(d, id)
+    let said: Vec<Option<remoted.camera.Answer>> = []
+    let open: Vec<(u64, str)> = []
+    for at in 0..listed.len() {
+        if is_granted && listed[at].available { open.push((at, listed[at].id.clone())) }
+        said.push(if is_granted && listed[at].available { .None } else { .Some(.Described { formats: [], controls: [] }) })
+    }
+    d.features.seeing.lists.push(List { number, stream, uplink, cameras: listed.to_vec(), said })
+    for one in open { ask(mut d, one.1, .None, .List { number, at: one.0 }) }
+    if open.is_empty() && d.features.seeing.lists.find_index({ one => one.number == number }) is .Some(n) { tell_list(mut d, n) }
+}
+
+/// Answers the list once every camera has.
+priv fn tell_list(mut d: remoted.daemon.Daemon, n: u64) {
+    if d.features.seeing.lists[n].said.any({ one => one is .None }) { return }
+    let is_granted: bool = may_see(d, d.uplink_id(d.features.seeing.lists[n].uplink) ?? "")
+    let entries: Vec<std.json.Value> = []
+    for at in 0..d.features.seeing.lists[n].cameras.len() {
+        let camera: remoted.camera.Listed = d.features.seeing.lists[n].cameras[at].clone()
+        entries.push(entry(camera, is_granted, d.features.seeing.count(camera.id), d.features.seeing.lists[n].said[at]))
+    }
+    let stream: reactor.Stream = d.features.seeing.lists[n].stream
+    let _ = try d.features.seeing.lists.remove(n)
+    let _ = remoted.http.answer(mut d, stream, 200, jsonx.object([("cameras", jsonx.to_value(entries))]))
+}
+
+/// Streams and snapshots of this camera now.
+fn Seeing.count(s: Seeing, camera: str) -> u64 {
+    let count: u64 = 0
+    for one in s.readers { if one.capture is .Some(_) && one.camera == camera { count += 1 } }
+    count
+}
+
+fn entry(camera: remoted.camera.Listed, is_granted: bool, watchers: u64, said: Option<remoted.camera.Answer>) -> std.json.Value {
+    let is_open: bool = camera.available
+    let reason: Option<str> = camera.reason.clone()
+    let fields: Vec<(str, std.json.Value)> = [
+        ("facing", jsonx.to_value(camera.facing)), ("granted", .Bool(is_granted)), ("id", .Str(camera.id.clone())), ("kind", jsonx.to_value(camera.kind)),
+        ("label", .Str(camera.label.clone())), ("watchers", .from_u64(watchers)),
+    ]
+    if is_granted && camera.available {
+        match said {
+            .Some(.Described { formats, controls }) => {
+                fields.push(("controls", jsonx.to_value(controls)))
+                fields.push(("formats", jsonx.to_value(formats)))
+            },
+            .Some(.Refused { why }) => {
+                is_open = false
+                reason = .Some(why.words())
+            },
+            _ => {},
+        }
+    }
+    fields.push(("available", .Bool(is_open)))
+    if reason is .Some(words) { fields.push(("reason", .Str(words.clone()))) }
+    jsonx.object(fields)
+}

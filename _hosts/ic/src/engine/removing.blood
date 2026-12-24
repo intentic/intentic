@@ -1,0 +1,50 @@
+/// `ic engine remove`: the engine off this PC, with every sandbox on it.
+namespace ic.engine.removing
+
+const TEARDOWN_PATH: str = "/usr/local/bin/intentic-engine-teardown"
+
+pub fn remove(yes: bool) needs { ic.Device } fails { ic.Fail } {
+    if !yes { agreed()? }
+    let distro = ic.engine.distro.name()
+    only_ours(distro)?
+    // ic's own egress table goes while the engine still answers: the next engine reuses its subnets.
+    ic.sandbox.egress.drop_table()
+    // What dockerd put into WSL's shared network goes before the distro does: nothing else would take it out.
+    if (try ic.engine.distro.write(distro, TEARDOWN_PATH, ic.engine.rootfs.teardown())).is_ok() {
+        let _ = try ic.engine.distro.run(distro, [TEARDOWN_PATH], std.time.seconds(60))
+    }
+    let _ = try ic.engine.distro.terminate()
+    ic.engine.distro.unregister(distro)?
+    // The engine is gone from here on, so what is left of it goes whichever of it would not.
+    let forgotten = try ic_client.engine.EngineRecord.remove_file()
+    let _ = ic_client.engine.release()
+    ic.engine.relay.remove_files()
+    // The client half of the TLS pair and the CLI go with the engine they reach; the download cache stays, so a
+    // reinstall does not fetch the same 90 MB again.
+    for dir in [ic.engine.paths.tls_dir(), ic.engine.paths.bin_dir()] {
+        if dir is .Some(path) { let _ = try ic.files.remove_tree(path) }
+    }
+    ic.docker.Route.adopt(.Inherited)
+    ic.engine.sign_in.unregister(distro)
+    if forgotten is .Err(e) { fail ic.Fail { said: e.why.clone() } }
+}
+
+priv fn agreed() needs { ic.Device } fails { ic.Fail } {
+    if !std.sys.Stdio.is_tty(1) {
+        fail ic.Fail {
+            said: "refusing to remove the intentic engine without --yes (there is no terminal to ask on).",
+        }
+    }
+    let question = "Remove the intentic engine? Every sandbox's Docker data in this distro is deleted."
+    if !ic.tty.confirm(question, false) { fail ic.Fail { said: "cancelled." } }
+}
+
+/// The distro's name comes from a file, and unregistering a distro deletes its disk. One that is neither the engine's
+/// usual one nor has its disk where an install puts it is somebody else's.
+priv fn only_ours(distro: str) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if distro == ic_client.engine.DISTRO || distro == ic.engine.install_distro() { return }
+    if ic.engine.paths.wsl_store_for(distro) is .Some(store) && ic.files.exists(store) { return }
+    fail ic.Fail {
+        said: "the engine's record names the WSL distro $distro, which ic did not import, so nothing was removed.",
+    }
+}

@@ -1,0 +1,545 @@
+/// Input through XTEST: the engine's input sink on an X display, run on its input task so that it stays in order with the
+/// clipboard (a paste is the clipboard, then Ctrl+V). DOM keys become keysyms (`keys.blood`) looked up in the server's
+/// keymap, or put on spare keycodes when the layout lacks them (`keymap.blood`). What each viewer holds down is kept per
+/// viewer, so one viewer's `ReleaseAll` (or its socket closing) lets go of its own keys and buttons only, and a key two
+/// viewers hold is let go of by the last.
+namespace cast.x11
+
+/// A key a viewer holds: which one it is to that viewer, the keycode pressed, and the keysym it typed.
+@derive(Eq, Show)
+priv struct Held {
+    client: u64
+    id: str
+    keycode: u8
+    keysym: u32
+}
+
+/// A mouse button that is down, and the viewer holding it.
+@derive(Copy, Eq, Show)
+priv struct Button {
+    button: u8
+    client: u64
+}
+
+/// The most keys noted as held, whoever holds them. One more is typed and let go of at once.
+priv const MOST_HELD: u64 = 256
+
+/// Clients must read the new keymap before they see a key on a remapped keycode.
+priv const SETTLE_NS: u64 = 8_000_000
+
+/// How long the connection's end waits for the display to let go of the keys.
+priv const LET_GO: u64 = 500_000_000
+
+/// XTEST on one display.
+pub struct Injector {
+    priv c: Connection
+    priv xtest: u8
+    priv keymap: Keymap
+    priv held: Vec<Held>
+    priv buttons: Vec<Button>
+    priv smooth: Option<SmoothScroll>
+    priv scroll: cast.input.ScrollAcc
+    priv scratch: str
+    /// When a key was last typed.
+    priv typed: u64
+    /// The connection's end was said.
+    priv told: bool
+}
+
+/// castd's input on an X display. `injector` is opened in `main`, so that a display without XTEST is said at the start; with
+/// none, what viewers do goes nowhere but to the clipboard.
+/// `css_px_per_notch` is how many CSS pixels of scrolling one wheel notch is.
+pub layer Input(move injector: Option<Injector>, hub: cast.hub.Hub, clipboard: Clipboard, css_px_per_notch: f64): cast.input.InputSink
+    needs { std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log } {
+    let held: std.sync.Mutex<Option<Injector>> = injector_in_place(move injector)
+    defer injector_ends(move held)
+
+    fn types_key(key: str, code: Option<str>) -> bool { !cast.x11.keys.key_keysyms(key, code).is_empty() }
+
+    fn pump() {
+        let .Some(i) = injector_out(held) else { return }
+        let done: std.Result<(), cast.x11.wire.Error> = try hear(mut i)
+        put_injector(held, move i, done)
+    }
+
+    fn handle(event: cast.input.InputEvent) {
+        if event is .Clipboard(content) {
+            clipboard.set_blocking(content.clone())
+            return
+        }
+        let px: f64 = if event is .Scroll { .. } { px_per_notch(css_px_per_notch, hub.picture().scale) } else { 1.0 }
+        let .Some(i) = injector_out(held) else { return }
+        let done: std.Result<(), cast.x11.wire.Error> = try inject(mut i, event, px)
+        put_injector(held, move i, done)
+    }
+
+    fn flush() {
+        let .Some(i) = injector_out(held) else { return }
+        let done: std.Result<(), cast.x11.wire.Error> = try i.c.flush()
+        put_injector(held, move i, done)
+    }
+}
+
+/// How many of the picture's pixels one wheel notch is at `scale` pixels to a CSS pixel.
+priv fn px_per_notch(css: f64, scale: f64) -> f64 {
+    let notch: f64 = if css.is_finite() { std.num.max(css, 1.0) } else { cast.input.NOTCH }
+    let px: f64 = notch * scale
+    if px.is_finite() { std.num.max(px, 1.0) } else { notch }
+}
+
+priv fn inject(mut i: Injector, event: cast.input.InputEvent, px: f64)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { cast.x11.wire.Error } {
+    match event {
+        .Mouse(m) => mouse(mut i, m)?,
+        .Scroll { x, y, dx, dy } => scroll(mut i, x, y, dx, dy, px)?,
+        .Key(k) => key(mut i, k)?,
+        .Text { text } => type_text(mut i, text)?,
+        .Clipboard(_) => {}
+        .ReleaseAll { client } => release_all(mut i, .Some(client))?,
+        .Shutdown => {
+            release_all(mut i, .None)?
+            restore_keymap(mut i)?
+            let _ = i.c.settle(LET_GO)?
+        }
+    }
+}
+
+/// The injector out of its place while a call uses it: only the input's task calls, one call at a time.
+priv fn injector_out(held: std.sync.Mutex<Option<Injector>>) -> Option<Injector> { held.with({ mut h => h.take() }) }
+
+/// Puts it back, and says once that its display is gone.
+priv fn put_injector(held: std.sync.Mutex<Option<Injector>>, move i: Injector, done: std.Result<(), cast.x11.wire.Error>)
+    needs { std.sys.Net, std.sys.Poll, std.Log } {
+    if done is .Err(e) && !i.told {
+        i.told = e is .Lost { .. }
+        std.Log.error("input X connection: ${e.words()}")
+    }
+    let back: Option<Injector> = .Some(move i)
+    held.with({ mut h => std.mem.swap(mut h, mut back) })
+    if move back is .Some(old) { old.close() }
+}
+
+priv fn injector_in_place(move i: Option<Injector>) -> std.sync.Mutex<Option<Injector>> {
+    std.sync.Mutex.new<Option<Injector>>(move i)
+}
+
+priv fn injector_ends(move held: std.sync.Mutex<Option<Injector>>) needs { std.sys.Net, std.sys.Poll } {
+    if std.sync.Mutex.into_inner(move held) is .Some(i) { i.close() }
+}
+
+/// The X button for a DOM button number.
+pub fn x_button(dom: u8) -> Option<u8> {
+    match dom {
+        0 => .Some(1),
+        1 => .Some(2),
+        2 => .Some(3),
+        3 => .Some(8),
+        4 => .Some(9),
+        _ => .None,
+    }
+}
+
+/// The DOM `buttons` bit for an X button.
+priv fn dom_bit(x: u8) -> u8 {
+    match x {
+        1 => 1,
+        3 => 2,
+        2 => 4,
+        8 => 8,
+        9 => 16,
+        _ => 0,
+    }
+}
+
+/// Opens the display for input. `scratch` is where the keycodes it remaps are noted (`scratch_file`); those a run before
+/// left behind are put back first.
+pub fn Injector.open(display: Display, scratch: str) -> Injector
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns, std.Log } fails { cast.x11.wire.Error } {
+    let c: Connection = connect(display)?
+    let first: u8 = c.setup.min_keycode
+    let i: Injector = Injector {
+        c: move c,
+        xtest: 0,
+        keymap: new_keymap(first),
+        held: [],
+        buttons: [],
+        smooth: .None,
+        scroll: cast.input.ScrollAcc.new(),
+        scratch: scratch.clone(),
+        typed: 0,
+        told: false,
+    }
+    let ready: std.Result<(), cast.x11.wire.Error> = try start_input(mut i)
+    if ready is .Err(e) {
+        i.close()
+        fail e.clone()
+    }
+    i
+}
+
+priv fn start_input(mut i: Injector)
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.Log } fails { cast.x11.wire.Error } {
+    let .Some(xtest) = i.c.extension("XTEST")? else { fail .Lost { why: "the X server has no XTEST" } }
+    i.xtest = xtest.major
+    if own_file(i.scratch, 4096) is .Some(file) {
+        undo(mut i, noted(file))?
+        let _ = try std.sys.Fs.remove(i.scratch)
+    }
+    read_keymap(mut i)?
+    std.Log.info("keymap: ${i.keymap.lookup.len()} keysyms, ${i.keymap.spare.len()} spare keycodes")
+    i.smooth = smooth_scroll(mut i.c)?
+    match i.smooth {
+        .Some(s) => std.Log.info("smooth scrolling via XTEST device ${s.device} (axes ${s.vertical}/${s.horizontal})"),
+        .None => std.Log.info("XTEST pointer has no scroll axes; scrolling with wheel clicks"),
+    }
+}
+
+/// Ends the connection. Keys still held stay down on the display: `Shutdown` lets go of them.
+pub fn Injector.close(move i: Injector) needs { std.sys.Net, std.sys.Poll } {
+    let Injector { c, .. } = move i
+    c.close()
+}
+
+priv fn read_keymap(mut i: Injector) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let count: u8 = i.c.setup.max_keycode - i.c.setup.min_keycode + 1
+    let r: cast.x11.wire.Request = cast.x11.wire.get_keyboard_mapping(i.c.setup.min_keycode, count)
+    // As much as 248 keycodes of 255 keysyms are.
+    take_keymap(mut i.keymap, cast.x11.wire.keymap(i.c.ask(r, 262_144)?, count.to_u64())?)
+}
+
+/// Clears those of `keycodes` that are remapped to one keysym.
+priv fn undo(mut i: Injector, keycodes: [u8]) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let _ = i.c.send(cast.x11.wire.grab_server())?
+    read_keymap(mut i)?
+    let blank: Vec<u32> = Vec.filled(i.keymap.per, 0u32)
+    for keycode in keycodes {
+        if keycode < i.keymap.first { continue }
+        let row: [u32] = row_of(i.keymap.syms, i.keymap.per, (keycode - i.keymap.first).to_u64())
+        if row.is_empty() || !is_one(row, row[0]) { continue }
+        let _ = i.c.send(cast.x11.wire.change_keycode(keycode, blank))?
+    }
+    let _ = i.c.send(cast.x11.wire.ungrab_server())?
+    i.c.sync()?
+}
+
+priv fn fake(mut i: Injector, kind: u8, detail: u8, x: i16, y: i16)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let _ = i.c.send(cast.x11.wire.fake_input(i.xtest, kind, detail, i.c.root.root, x, y))?
+}
+
+priv fn press(mut i: Injector, keycode: u8) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    fake(mut i, cast.x11.wire.KEY_PRESS, keycode, 0, 0)?
+}
+
+priv fn release(mut i: Injector, keycode: u8) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    fake(mut i, cast.x11.wire.KEY_RELEASE, keycode, 0, 0)?
+}
+
+priv fn is_shift(keysym: u32) -> bool { keysym == cast.x11.keys.SHIFT_L || keysym == cast.x11.keys.SHIFT_R }
+
+/// The keycodes held that `wanted` says, each once.
+priv fn held_keycodes(held: [Held], wanted: Held -> bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for h in held { if wanted(h) && !out.contains(h.keycode) { out.push(h.keycode) } }
+    out
+}
+
+/// Lets go of every key held that `wanted` says, each of them for good. A keycode another entry still holds stays down.
+priv fn let_go_of(mut i: Injector, wanted: Held -> bool)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let gone: Vec<u8> = held_keycodes(i.held, { h => wanted(h) })
+    let kept: Vec<Held> = [h.clone() for h in i.held if !wanted(h)]
+    i.held = move kept
+    for keycode in gone {
+        if !i.held.any({ h => h.keycode == keycode }) { release(mut i, keycode)? }
+    }
+}
+
+/// How to type one of `keysyms`, giving a spare keycode the first when the layout has none.
+priv fn typing(mut i: Injector, keysyms: [u32]) -> Option<Typing>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { cast.x11.wire.Error } {
+    if on_keymap(mut i, keysyms)? is .Some(t) { return .Some(t) }
+    if keysyms.is_empty() { return .None }
+    map_spare(mut i, [keysyms[0]])?
+    on_keymap(mut i, keysyms)?
+}
+
+/// How to type one of `keysyms` with the keymap as it is.
+priv fn on_keymap(mut i: Injector, keysyms: [u32]) -> Option<Typing>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let shift: bool = i.held.any({ h => is_shift(h.keysym) })
+    let caps: bool = capitals(mut i, keysyms)?
+    find_key(mut i.keymap, keysyms, shift, caps)
+}
+
+/// Whether Caps Lock is on, asked only for a keysym it may matter to.
+priv fn capitals(mut i: Injector, keysyms: [u32]) -> bool needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if keysyms.is_empty() || keysyms[0] >= 0xfd00 && keysyms[0] < 0x0100_0000 { return false }
+    let root: u32 = i.c.root.root
+    cast.x11.wire.pointer(i.c.ask(cast.x11.wire.query_pointer(root), 32)?)?.state & 2 != 0
+}
+
+/// Gives spare keycodes `keysyms`, none of which the layout or a spare keycode of ours types, as many as there is room for,
+/// and waits once for clients to read the new keymap.
+///
+/// The server is grabbed from the look at the keymap to its change: another castd choosing meanwhile would take the same
+/// keycodes.
+priv fn map_spare(mut i: Injector, keysyms: [u32])
+    needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { cast.x11.wire.Error } {
+    if keysyms.is_empty() { return }
+    if i.keymap.spare.len() < keysyms.len() {
+        // A key that typed something else goes to a new keysym: clients must have looked up what it typed.
+        i.c.sync()?
+        let since: u64 = std.sys.Clock.now().saturating_sub(i.typed)
+        if since < SETTLE_NS { std.sys.Clock.sleep(std.time.nanos(SETTLE_NS - since)) }
+    }
+    let _ = i.c.send(cast.x11.wire.grab_server())?
+    read_keymap(mut i)?
+    let down: Vec<u8> = [h.keycode for h in i.held]
+    let given: Vec<(u8, u32)> = []
+    for keysym in keysyms {
+        let .Some(keycode) = assign_spare(mut i.keymap, keysym, keysyms, down) else { break }
+        given.push((keycode, keysym))
+    }
+    // Before the change: should castd end right after it, the next run still finds what to put back.
+    note_spare(i)
+    for (keycode, keysym) in given {
+        let _ = i.c.send(cast.x11.wire.change_keycode(keycode, Vec.filled(i.keymap.per, keysym)))?
+    }
+    let _ = i.c.send(cast.x11.wire.ungrab_server())?
+    i.c.sync()?
+    std.sys.Clock.sleep(std.time.nanos(SETTLE_NS))
+}
+
+/// Notes the keycodes of ours for the next run.
+priv fn note_spare(i: Injector) needs { std.sys.Fs } {
+    let used: str = ""
+    for s in i.keymap.own { used.push("${s.keycode} ") }
+    let _ = try std.sys.Fs.write_atomic(i.scratch, used.trim())
+}
+
+/// Presses a key with Shift as it has to be, and Shift back as it was. A key that is down already, whoever holds it, is let
+/// go of first: the server ignores a press of one.
+priv fn press_as(mut i: Injector, t: Typing) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let shift: u8 = i.keymap.shift
+    let lifted: Vec<u8> = if t.fix == .Lift { held_keycodes(i.held, { h => is_shift(h.keysym) }) } else { [] }
+    if t.fix == .Add { press(mut i, shift)? }
+    for s in lifted { release(mut i, s)? }
+    if i.held.any({ h => h.keycode == t.keycode }) { release(mut i, t.keycode)? }
+    press(mut i, t.keycode)?
+    for s in lifted { press(mut i, s)? }
+    if t.fix == .Add { release(mut i, shift)? }
+}
+
+/// Brings this viewer's modifiers in line with `mods` for one event: presses those asked for and not held (answered, to
+/// release after the event), and lets go of those it holds but says are not held (stranded by a lost key-up). `skip` is the
+/// modifier the event is itself about, whose own flag describes it.
+priv fn apply_mods(mut i: Injector, client: u64, mods: cast.input.Mods, skip: u32) -> Vec<u8>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let added: Vec<u8> = []
+    let families: [(Option<bool>, u32, u32); 3] = [
+        (mods.ctrl, cast.x11.keys.CONTROL_L, cast.x11.keys.CONTROL_R),
+        (mods.shift, cast.x11.keys.SHIFT_L, cast.x11.keys.SHIFT_R),
+        (mods.alt, cast.x11.keys.ALT_L, cast.x11.keys.ALT_R),
+    ]
+    for (flag, left, right) in families {
+        if skip == left || skip == right { continue }
+        match flag {
+            .Some(true) => {
+                if i.held.any({ h => h.keysym == left || h.keysym == right }) { continue }
+                if find_key(mut i.keymap, [left], false, false) is .Some(t) {
+                    press(mut i, t.keycode)?
+                    added.push(t.keycode)
+                }
+            }
+            .Some(false) => let_go_of(mut i, { h => h.client == client && (h.keysym == left || h.keysym == right) })?,
+            .None => {}
+        }
+    }
+    added
+}
+
+/// A character AltGr composed is typed with this viewer's Control, Alt and AltGr let go of; those pressed again after.
+priv fn is_chord(keysym: u32) -> bool {
+    (keysym >= cast.x11.keys.CONTROL_L && keysym <= cast.x11.keys.CONTROL_R)
+        || (keysym >= cast.x11.keys.ALT_L && keysym <= cast.x11.keys.ALT_R) || keysym == cast.x11.keys.ISO_LEVEL3_SHIFT
+}
+
+priv fn key(mut i: Injector, k: cast.input.Key)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { cast.x11.wire.Error } {
+    let keysyms: Vec<u32> = cast.x11.keys.key_keysyms(k.key, k.code)
+    if keysyms.is_empty() { return }
+    let keysym: u32 = keysyms[0]
+    let client: u64 = k.client
+    let lifted: Vec<u8> = []
+    let mods: cast.input.Mods = k.mods
+    if k.altgr {
+        mods = cast.input.Mods { ctrl: .None, alt: .None, ..mods }
+        lifted = held_keycodes(i.held, { h => h.client == client && is_chord(h.keysym) })
+        for keycode in lifted { release(mut i, keycode)? }
+    }
+    let added: Vec<u8> = apply_mods(mut i, client, mods, if cast.x11.keys.is_modifier(keysym) { keysym } else { 0 })?
+    if k.action == .Down || k.action == .Press { key_down(mut i, k, keysyms)? }
+    if k.action == .Up || k.action == .Press { let_go_of(mut i, { h => h.client == client && h.id == k.id })? }
+    while (try added.pop()).ok() is .Some(keycode) { release(mut i, keycode)? }
+    for keycode in lifted { press(mut i, keycode)? }
+}
+
+priv fn key_down(mut i: Injector, k: cast.input.Key, keysyms: [u32])
+    needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { cast.x11.wire.Error } {
+    let again: Option<u8> = .None
+    for h in i.held { if h.client == k.client && h.id == k.id { again = .Some(h.keycode) } }
+    if again is .Some(keycode) {
+        // The viewer's own repeat. The server repeats a key that is down by itself, but knows nothing of a Shift that went
+        // back since: such a key is pressed anew.
+        if on_keymap(mut i, keysyms)? is .Some(t) && t.keycode == keycode && t.fix != .Same { press_as(mut i, t)? }
+        return
+    }
+    let .Some(t) = typing(mut i, keysyms)? else { return }
+    // A modifier someone holds stays as it is.
+    let down: bool = i.held.any({ h => h.keycode == t.keycode })
+    if !down || !cast.x11.keys.is_modifier(keysyms[0]) { press_as(mut i, t)? }
+    i.typed = std.sys.Clock.now()
+    if i.held.len() >= MOST_HELD {
+        if !i.held.any({ h => h.keycode == t.keycode }) { release(mut i, t.keycode)? }
+        return
+    }
+    i.held.push(Held { client: k.client, id: k.id.clone(), keycode: t.keycode, keysym: keysyms[0] })
+}
+
+/// Types `text` character by character with no pause between them: every character the layout lacks is put on a spare
+/// keycode up front, in batches as large as the spare keycodes allow, with one wait a batch.
+priv fn type_text(mut i: Injector, text: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } fails { cast.x11.wire.Error } {
+    let at: u64 = 0
+    while at < text.len() {
+        let shift: bool = i.held.any({ h => is_shift(h.keysym) })
+        let caps: bool = capitals(mut i, [97])?
+        let down: Vec<u8> = [h.keycode for h in i.held]
+        let room: u64 = spares_for(i.keymap, down)
+        // The longest run whose missing keysyms fit the spare keycodes at once.
+        let missing: Vec<u32> = []
+        let end: u64 = at
+        while end < text.len() {
+            let c: std.text.Decoded = std.text.decode_char_bounded(text, end, text.len())
+            let keysyms: Vec<u32> = cast.x11.keys.char_keysyms(c.c)
+            if !keysyms.is_empty() && !missing.contains(keysyms[0]) && find_key(mut i.keymap, keysyms, shift, caps) is .None {
+                if missing.len() >= room && end > at { break }
+                missing.push(keysyms[0])
+            }
+            end += c.len
+        }
+        map_spare(mut i, missing)?
+        while at < end {
+            let c: std.text.Decoded = std.text.decode_char_bounded(text, at, end)
+            let keysyms: Vec<u32> = cast.x11.keys.char_keysyms(c.c)
+            if find_key(mut i.keymap, keysyms, shift, caps) is .Some(t) {
+                press_as(mut i, t)?
+                if !i.held.any({ h => h.keycode == t.keycode }) { release(mut i, t.keycode)? }
+            }
+            at += c.len
+        }
+        i.c.flush()?
+        i.typed = std.sys.Clock.now()
+    }
+}
+
+priv fn to_i16(v: i32) -> i16 { std.num.clamp(v, -32_768, 32_767).to_i16() }
+
+priv fn button_up(mut i: Injector, wanted: Button -> bool)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let up: Vec<Button> = [b for b in i.buttons if wanted(b)]
+    i.buttons = [b for b in i.buttons if !wanted(b)]
+    for b in up { fake(mut i, cast.x11.wire.BUTTON_RELEASE, b.button, 0, 0)? }
+}
+
+priv fn mouse(mut i: Injector, m: cast.input.Mouse)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let button: u8 = match m.button {
+        .Some(dom) => x_button(dom) ?? 0,
+        .None => 0,
+    }
+    // A button this viewer holds that `buttons` says is up lost its release: let go of it now.
+    if m.buttons is .Some(mask) {
+        button_up(mut i, { b => b.client == m.client && b.button != button && mask & dom_bit(b.button) == 0 })?
+    }
+    fake(mut i, cast.x11.wire.MOTION, 0, to_i16(m.x), to_i16(m.y))?
+    if button == 0 || !(m.action == .Down || m.action == .Up) { return }
+    // A button is one viewer's from its press on: another's press of it does nothing, and nor does another's release.
+    let holder: Option<u64> = .None
+    for b in i.buttons { if b.button == button { holder = .Some(b.client) } }
+    if m.action == .Down && holder is .Some(_) || m.action == .Up && holder != .Some(m.client) { return }
+    let added: Vec<u8> = apply_mods(mut i, m.client, m.mods, 0)?
+    if m.action == .Down {
+        i.buttons.push(Button { button, client: m.client })
+        fake(mut i, cast.x11.wire.BUTTON_PRESS, button, 0, 0)?
+    } else {
+        button_up(mut i, { b => b.button == button })?
+    }
+    while (try added.pop()).ok() is .Some(keycode) { release(mut i, keycode)? }
+}
+
+/// Scrolls at a point by picture pixels, `px_per_notch` of which are one wheel notch.
+priv fn scroll(mut i: Injector, x: i32, y: i32, dx: f64, dy: f64, px_per_notch: f64)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    fake(mut i, cast.x11.wire.MOTION, 0, to_i16(x), to_i16(y))?
+    let across: f64 = units(dx, px_per_notch)
+    let down: f64 = units(dy, px_per_notch)
+    if i.smooth is .Some(s) {
+        let steps: cast.input.Steps = i.scroll.take(across, down, 1.0)
+        if steps.x != 0 || steps.y != 0 {
+            let _ = i.c.send(smooth_motion(s, steps.y.to_i32(), steps.x.to_i32()))?
+        }
+        return
+    }
+    let steps: cast.input.Steps = i.scroll.take(across, down, cast.input.NOTCH)
+    // X buttons: 4 and 5 scroll up and down, 6 and 7 left and right.
+    click(mut i, if steps.y > 0 { 5 } else { 4 }, steps.y.abs())?
+    click(mut i, if steps.x > 0 { 7 } else { 6 }, steps.x.abs())?
+}
+
+/// Scroll units for picture pixels; none for what is no number.
+priv fn units(px: f64, px_per_notch: f64) -> f64 {
+    if px.is_nan() || px.abs() == std.f64.INFINITY { return 0.0 }
+    std.num.clamp(px, -cast.input.MAX_SCROLL_PX, cast.input.MAX_SCROLL_PX) * cast.input.NOTCH / px_per_notch
+}
+
+priv fn click(mut i: Injector, button: u8, times: i64)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    for _ in 0..times {
+        fake(mut i, cast.x11.wire.BUTTON_PRESS, button, 0, 0)?
+        fake(mut i, cast.x11.wire.BUTTON_RELEASE, button, 0, 0)?
+    }
+}
+
+/// Lets go of everything a viewer holds, or with none named, of everything.
+priv fn release_all(mut i: Injector, client: Option<u64>)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let one: u64 = client ?? 0
+    let every: bool = client is .None
+    let_go_of(mut i, { h => every || h.client == one })?
+    button_up(mut i, { b => every || b.client == one })?
+}
+
+/// Gives the spare keycodes of ours back.
+priv fn restore_keymap(mut i: Injector) needs { std.sys.Net, std.sys.Poll, std.sys.Fs } fails { cast.x11.wire.Error } {
+    if i.keymap.own.is_empty() { return }
+    // Those another client gave another meaning since (a new layout) are no longer ours to clear.
+    let _ = i.c.send(cast.x11.wire.grab_server())?
+    read_keymap(mut i)?
+    let blank: Vec<u32> = Vec.filled(i.keymap.per, 0u32)
+    for s in i.keymap.own.clone() { let _ = i.c.send(cast.x11.wire.change_keycode(s.keycode, blank))? }
+    i.keymap.own = []
+    let _ = i.c.send(cast.x11.wire.ungrab_server())?
+    i.c.sync()?
+    let _ = try std.sys.Fs.remove(i.scratch)
+}
+
+/// Reads what the server said: a keymap another client changed (another castd on the same desktop, a new layout) is read
+/// anew.
+priv fn hear(mut i: Injector) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let _ = i.c.gather()?
+    let changed: bool = false
+    while i.c.next() is .Some(event) { if event is .Mapping { request: 1, .. } { changed = true } }
+    if changed { read_keymap(mut i)? }
+}

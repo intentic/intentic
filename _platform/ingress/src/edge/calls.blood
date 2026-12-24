@@ -1,0 +1,303 @@
+/// What the edge itself asks other machines over HTTP: the platform (over TLS across the internet, or plainly on a private
+/// network) and the other edges. A call is asked on the loop and answered later by its number, in time or not at all.
+namespace ingress.calls
+
+/// What came of a call.
+@derive(Eq, Show)
+pub enum Outcome {
+    /// `etag` is the version the server gave its answer, empty for none.
+    Answered { status: u16, body: Vec<u8>, etag: str }
+    /// The status came and the body did not, or not all of it: longer than it may be, cut off, or late.
+    Headed { status: u16, why: str }
+    /// Nobody answered.
+    Failed(str)
+    TimedOut
+}
+
+pub fn is_success(status: u16) -> bool { status >= 200 && status < 300 }
+
+/// `404 Not Found`, as the log writes a status.
+pub fn status_line(status: u16) -> str {
+    let reason: str = reactor.http1.reason(status)
+    if reason == "" { "$status <unknown status code>" } else { "$status $reason" }
+}
+
+/// An address of the platform's as paths are put behind it.
+pub fn base_of(url: str) -> str {
+    let end: u64 = url.len()
+    let bytes: [u8] = url
+    while end > 0 && bytes[end - 1] == '/' { end -= 1 }
+    url[..end].clone()
+}
+
+/// The server a URL names.
+@derive(Eq, Show)
+pub struct Origin { pub is_secure: bool, pub host: str, pub port: u16 }
+
+/// The origin of an `http` or `https` URL and the path asked of it, or `None` for anything else.
+pub fn read_url(url: str) -> Option<(Origin, str)> {
+    let is_secure: bool = url.starts_with("https://")
+    if !is_secure && !url.starts_with("http://") { return .None }
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", url)
+    let authority: str = request.authority()?
+    let bytes: [u8] = authority
+    // The port follows the last colon, unless that is inside an address's brackets.
+    let end: u64 = bytes.len()
+    let port: u16 = if is_secure { 443 } else { 80 }
+    if (try authority.rfind(":")).ok() is .Some(at) && !authority[at..].contains("]") {
+        let .Ok(named) = ingress.config.port_number(authority[at + 1..].clone()) else { return .None }
+        port = named
+        end = at
+    }
+    let host: str = authority[..end].clone()
+    if host.starts_with("[") && host.ends_with("]") { host = host[1..host.len() - 1].clone() }
+    if host == "" { return .None }
+    .Some((Origin { is_secure, host, port }, request.path()))
+}
+
+/// The origin as a `host` field names it.
+fn Origin.authority(o: Origin) -> str {
+    let host: str = if o.host.contains(":") { "[${o.host}]" } else { o.host.clone() }
+    if o.port == (if o.is_secure { 443 } else { 80 }) { host } else { "$host:${o.port}" }
+}
+
+/// A question for another machine.
+pub struct Question {
+    pub method: str = "GET"
+    pub url: str
+    pub authorization: str = ""
+    /// JSON, or nothing.
+    pub body: str = ""
+    /// The version of the answer held already, which the server answers with a 304 instead of sending it again.
+    pub held: str = ""
+    /// The longest answer read.
+    pub most: u64
+    /// From when it is asked until the whole answer is here.
+    pub patience: u64
+}
+
+/// Questions to one server under way at once. The others wait their turn, on their own patience: a stranger who names ids
+/// nobody holds makes the edge ask the platform about each.
+priv const AT_ONCE: u64 = 64
+
+/// How many may wait for one server.
+priv const WAITING_MOST: u64 = 4096
+
+/// How long a connection waits for the next question. Servers drop an idle one after some seconds or minutes, and one that is
+/// dropped as it is used costs another dial.
+priv const SPARE_FOR: u64 = 20_000_000_000
+priv const SPARES_MOST: u64 = 8
+
+priv struct Call {
+    question: Question
+    origin: Origin
+    path: str
+    /// When not a part of this process's own doing, `Stream.none()`.
+    stream: reactor.Stream = reactor.Stream.none()
+    timer: reactor.Timer
+    /// The connection carried another question before this one.
+    is_reused: bool = false
+    status: u16 = 0
+    etag: str = ""
+    body: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// What TLS said when it refused the server.
+    refusal: str = ""
+}
+
+/// One server, and what is asked of it.
+priv struct Server { origin: Origin, under_way: u64 = 0, waiting: Vec<u64> = [], spare: Vec<reactor.Stream> = [] }
+
+pub linear struct Calls {
+    priv under_way: std.Map<u64, Call>
+    priv servers: Vec<Server>
+    priv next: u64
+    priv tls: awslc.tls.Config
+    /// Questions nobody could be asked, told by the next `heard`.
+    priv late: Vec<(u64, Outcome)>
+}
+
+pub fn Calls.new() -> Calls needs { awslc.tls.Native } fails { awslc.tls.Misconfigured } {
+    let tls: awslc.tls.Config = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: ["http/1.1"] })?
+    Calls { under_way: std.Map.new(), servers: [], next: 0, tls: move tls, late: [] }
+}
+
+pub fn Calls.drop(move c: Calls) needs { awslc.tls.Native } {
+    let Calls { tls, .. } = move c
+    tls.release()
+}
+
+/// How many questions have no answer yet.
+pub fn Calls.len(c: Calls) -> u64 { c.under_way.len() }
+
+/// Asks, and answers the call's number. What comes of it is told by `next_outcome`, never before this returns.
+pub fn Calls.ask(mut c: Calls, mut l: reactor.Loop<ingress.Who, ingress.Told>, move question: Question) -> u64 needs { reactor.System } {
+    c.next += 1
+    let call: u64 = c.next
+    let .Some((origin, path)) = read_url(question.url) else {
+        c.late.push((call, .Failed("${question.url} is no address of a server")))
+        return call
+    }
+    let timer: reactor.Timer = l.timer(.Call { call })
+    l.arm(timer, question.patience)
+    let at: u64 = c.server_of(origin)
+    c.under_way.insert(call, Call { question, origin, path, timer })
+    if c.servers[at].under_way < AT_ONCE {
+        c.begin(mut l, at, call, true)
+    } else if c.servers[at].waiting.len() < WAITING_MOST {
+        c.servers[at].waiting.push(call)
+    } else {
+        c.finish(mut l, call, .Failed("too many questions are waiting for ${c.servers[at].origin.host}"))
+    }
+    call
+}
+
+/// The next call that is over, once every event of a turn has been told.
+pub fn Calls.next_outcome(mut c: Calls) -> Option<(u64, Outcome)> { (try c.late.remove(0)).ok() }
+
+priv fn Calls.server_of(mut c: Calls, origin: Origin) -> u64 {
+    for i in 0..c.servers.len() {
+        if c.servers[i].origin == origin { return i }
+    }
+    c.servers.push(Server { origin: origin.clone() })
+    c.servers.len() - 1
+}
+
+/// Puts the question on a connection: one that is free, or a new one.
+priv fn Calls.begin(mut c: Calls, mut l: reactor.Loop<ingress.Who, ingress.Told>, at: u64, call: u64, reuse: bool) needs { reactor.System } {
+    let .Some(asked) = c.under_way.remove(call) else { return }
+    c.servers[at].under_way += 1
+    let who: ingress.Who = .Call { call }
+    let request: reactor.http1.Request = asked.request()
+    asked.is_reused = false
+    if reuse {
+        while (try c.servers[at].spare.pop()).ok() is .Some(kept) {
+            l.rename(kept, who)
+            l.idle_after(kept, 0)
+            if l.ask(kept, request) {
+                asked.is_reused = true
+                asked.stream = kept
+                break
+            }
+            l.close(kept)
+        }
+    }
+    if !asked.is_reused {
+        let made: reactor.Stream = l.dial(asked.origin.host, asked.origin.port, who, asked.question.patience)
+        if asked.origin.is_secure {
+            if (try l.speak_tls(made, c.tls, asked.origin.host, asked.question.patience)).err() is .Some(refused) {
+                asked.refusal = refused.message.clone()
+                l.reset(made)
+            }
+        }
+        l.speak_http(made, reactor.http1.Limits {})
+        let _ = l.ask(made, request)
+        asked.stream = made
+    }
+    let stream: reactor.Stream = asked.stream
+    let body: str = asked.question.body.clone()
+    let refusal: str = asked.refusal.clone()
+    c.under_way.insert(call, asked)
+    if refusal != "" {
+        c.finish(mut l, call, .Failed(refusal))
+        return
+    }
+    if body != "" {
+        // Every body is far smaller than a stream's buffer, except a whole list of what is held here.
+        l.resize(stream, if body.len() + 65536 > reactor.STREAM_BYTES { body.len() + 65536 } else { reactor.STREAM_BYTES })
+        let _ = l.write(stream, body)
+        l.finish(stream)
+    }
+}
+
+priv fn Call.request(c: Call) -> reactor.http1.Request {
+    let request: reactor.http1.Request = reactor.http1.Request.new(c.question.method, c.path)
+    request.headers.append("host", c.origin.authority())
+    if c.question.authorization != "" { let _ = try request.headers.add("authorization", c.question.authorization) }
+    if c.question.held != "" { let _ = try request.headers.add("if-none-match", c.question.held) }
+    if c.question.body != "" {
+        request.headers.append("content-type", "application/json")
+        request.body = .Sized { bytes: c.question.body.len() }
+    }
+    request
+}
+
+/// Takes an event about `call`'s connection or its timer.
+pub fn Calls.hear(mut c: Calls, mut l: reactor.Loop<ingress.Who, ingress.Told>, call: u64, event: reactor.Event<ingress.Who, ingress.Told>) needs { reactor.System } {
+    let .Some(i) = c.under_way.index_of_opt(call) else { return }
+    match event {
+        .Rang { .. } => {
+            let status: u16 = c.under_way.values_view()[i].status
+            c.finish(mut l, call, if status == 0 { .TimedOut } else { .Headed { status, why: "the answer did not end in time" } })
+        },
+        .Response { response, .. } => c.under_way.with_value_mut(i) { asked =>
+            asked.status = response.status
+            asked.etag = response.headers.text("etag") ?? ""
+        },
+        .Readable { stream, .. } => {
+            let whole: Vec<u16> = []
+            c.under_way.with_value_mut(i) { asked =>
+                let most: u64 = asked.question.most
+                let _ = l.read(stream, mut asked.body, most + 1 - asked.body.len())
+                if asked.body.len() > most { whole.push(asked.status) }
+            }
+            if whole.len() > 0 { c.finish(mut l, call, .Headed { status: whole[0], why: "the answer is too long" }) }
+        },
+        .Refused { error, .. } => c.under_way.with_value_mut(i) { asked => asked.refusal = "$error" },
+        .Exchanged { stream, reusable, .. } => {
+            let outcome: Vec<Outcome> = []
+            c.under_way.with_value_mut(i) { asked =>
+                outcome.push(.Answered { status: asked.status, body: asked.body.view_of().to_vec(), etag: asked.etag.clone() })
+                asked.stream = reactor.Stream.none()
+            }
+            let at: u64 = c.server_of(c.under_way.values_view()[i].origin)
+            if reusable && c.servers[at].spare.len() < SPARES_MOST {
+                l.rename(stream, .CallSpare)
+                l.idle_after(stream, SPARE_FOR)
+                c.servers[at].spare.push(stream)
+            } else {
+                l.close(stream)
+            }
+            c.finish(mut l, call, outcome[0].clone())
+        },
+        .Closed { cause, .. } => {
+            let asked: Call = c.under_way.values_view()[i].clone()
+            let why: str = if asked.refusal != "" { asked.refusal } else if cause is .Some(known) { "$known" } else { "the connection ended" }
+            if asked.status != 0 {
+                c.finish(mut l, call, .Headed { status: asked.status, why })
+            } else if asked.is_reused {
+                // The server had let go of a connection nobody used, and may not have seen the question.
+                let at: u64 = c.server_of(asked.origin)
+                c.servers[at].under_way -= 1
+                c.begin(mut l, at, call, false)
+            } else {
+                c.finish(mut l, call, .Failed(why))
+            }
+        },
+        _ => (),
+    }
+}
+
+/// A connection that waited for its next question is gone.
+pub fn Calls.lost(mut c: Calls, stream: reactor.Stream) {
+    for server in mut c.servers { let _ = take_out(mut server.spare, stream) }
+}
+
+priv fn take_out<T: Eq>(mut from: Vec<T>, item: T) -> bool {
+    for i in 0..from.len() {
+        if from[i] == item { return (try from.remove(i)).is_ok() }
+    }
+    false
+}
+
+priv fn Calls.finish(mut c: Calls, mut l: reactor.Loop<ingress.Who, ingress.Told>, call: u64, outcome: Outcome) needs { reactor.System } {
+    let .Some(asked) = c.under_way.remove(call) else { return }
+    l.forget(asked.timer)
+    l.close(asked.stream)
+    c.late.push((call, outcome.clone()))
+    let at: u64 = c.server_of(asked.origin)
+    if take_out(mut c.servers[at].waiting, call) { return }
+    if c.servers[at].under_way > 0 { c.servers[at].under_way -= 1 }
+    if c.servers[at].under_way < AT_ONCE {
+        if (try c.servers[at].waiting.remove(0)).ok() is .Some(after) { c.begin(mut l, at, after, true) }
+    }
+}

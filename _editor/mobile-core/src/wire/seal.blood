@@ -1,0 +1,30 @@
+/// Who reads whose conversations in a sandbox (its house rule), of which the composer reads whether a new
+/// conversation can start private and whether it does.
+namespace mobile.wire
+
+/// The house rule as it applies to the caller: `SealHouse` out.
+pub const HOUSE: Endpoint = Endpoint { method: .Get, path: "/seal" }
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SealHouse {
+    pub mode: SealMode
+    /// Whether a conversation the caller starts now begins private.
+    pub starts_private: bool
+    // Required by the schema, so written back; the app does not read them.
+    pub locked: bool
+    pub two_person: bool
+    pub hosted: bool
+    pub sealed: u64
+}
+
+/// Everyone reads every conversation; each person chooses; or every conversation is private.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum SealMode {
+    Everyone
+    Chooses
+    Private
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}

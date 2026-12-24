@@ -1,0 +1,120 @@
+namespace fetch
+
+/// Everything is on this machine, and at another address before that.
+layer Names.Second(first: std.sys.SocketAddr): Names {
+    fn addresses(host: str, port: u16, patience: Patience, cancel: Cancel) -> Vec<std.sys.SocketAddr> fails { Error } { [first, std.sys.SocketAddr.localhost(port)] }
+}
+
+/// An address that refuses: a port nobody listens at any more.
+fn refusing() -> std.sys.SocketAddr needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.SocketAddr.localhost(std.sys.Net.local_port(listener)?)
+}
+
+/// An address that never answers: a listener whose queue is full.
+struct Silent {
+    /// The listener, and those who wait in its queue.
+    sockets: Vec<std.os.Fd>
+    at: std.sys.SocketAddr
+}
+
+fn silent() -> Silent needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 0 })?
+    let port = (try std.sys.Net.local_port(listener)).ok() ?? 1
+    let at = std.sys.SocketAddr.localhost(port)
+    let sockets: Vec<std.os.Fd> = [move listener]
+    for _ in 0..4 {
+        match move (try std.sys.Net.connect_start(at)) {
+            .Ok(.Connected { fd }) => sockets.push(move fd),
+            .Ok(.InProgress { fd }) => sockets.push(move fd),
+            .Err(_) => {},
+        }
+    }
+    std.sys.Clock.sleep(std.time.millis(20))
+    Silent { sockets, at }
+}
+
+fn Silent.close(move silent: Silent) needs { std.sys.Net } {
+    let Silent { sockets, at: _ } = move silent
+    sockets.drain_with(|move fd| std.sys.Net.close_quiet(move fd))
+}
+
+/// Dials `places`, and says how many milliseconds that took.
+fn dialled(places: [std.sys.SocketAddr], within: u64, cancel: Cancel) -> (Option<Error>, u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Error } {
+    let waits = Waits.open()?
+    defer waits.close()
+    let start = std.sys.Clock.now()
+    let failed: Option<Error> = match (try dial(mut waits, places, Patience { until: .Some(start + within), limit: .Connect }, cancel)) {
+        .Ok(fd) => {
+            std.sys.Net.close_quiet(move fd)
+            .None
+        },
+        .Err(why) => .Some(why.clone()),
+    }
+    (failed, (std.sys.Clock.now() - start) / 1_000_000)
+}
+
+test "the families take turns" {
+    let one = std.sys.SocketAddr.parse("192.0.2.1:443")?
+    let two = std.sys.SocketAddr.parse("192.0.2.2:443")?
+    let three = std.sys.SocketAddr.parse("192.0.2.3:443")?
+    let six = std.sys.SocketAddr.parse("[2001:db8::1]:443")?
+    assert by_turns([]) == []
+    assert by_turns([one, two]) == [one, two]
+    assert by_turns([six, one, two]) == [six, one, two]
+    assert by_turns([one, two, six, three]) == [one, six, two, three]
+}
+
+test "an address that refuses costs nothing, one that is silent a quarter second" {
+    provide { std.sys.Host } {
+        let nobody = Cancel.new()
+        defer nobody.release()
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let good = std.sys.SocketAddr.localhost(std.sys.Net.local_port(listener)?)
+        let bad = refusing()?
+        let quiet = silent()?
+        defer quiet.close()
+        let (failed, took) = dialled([bad, bad, good], TEST_PATIENCE, nobody)?
+        assert failed is .None
+        assert took < 250
+        let (failed, took) = dialled([quiet.at, good], TEST_PATIENCE, nobody)?
+        assert failed is .None
+        assert took >= 250
+        // The silent one is still waited for when the others have refused.
+        assert dialled([quiet.at, bad], milliseconds(400), nobody)?.0 == .Some(.Timeout(.Connect))
+        assert dialled([quiet.at], milliseconds(40), nobody)?.0 == .Some(.Timeout(.Connect))
+        assert dialled([bad, bad], TEST_PATIENCE, nobody)?.0 is .Some(.Io(_))
+        assert dialled([], TEST_PATIENCE, nobody)?.0 is .Some(.NoSuchHost(_))
+    }
+}
+
+test "a connection that is being made can be called off" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let quiet = silent()?
+        defer quiet.close()
+        let cancel = Cancel.new()
+        defer cancel.release()
+        scope {
+            let other = fork {
+                std.sys.Clock.sleep(std.time.millis(30))
+                cancel.cancel()
+            }
+            let called_off = try dialled([quiet.at], TEST_PATIENCE, cancel)
+            let _ = other.join()
+            assert called_off?.0 == .Some(.Cancelled)
+        }
+    }
+}
+
+test "a request goes to the address that answers" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        let bad = refusing()?
+        provide { Names.Second(bad), Http.Live(Options {}) } {
+            let (answer, heard) = ask([.Hear, ok("found")]) { base => get(base.replace("localhost", "far.test")) }?
+            assert answer?.text() == "found"
+            assert heard[0].contains("host: far.test:")
+        }
+    }
+}

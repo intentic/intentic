@@ -1,0 +1,52 @@
+namespace ic.commands
+
+/// The least `ic engine disk --relieve` clears at.
+@derive(Copy, Eq, Show)
+pub enum ReliefLevel {
+    Low,
+    Critical,
+    Full,
+}
+
+pub fn ReliefLevel.read(word: str) -> ReliefLevel {
+    match word {
+        "critical" => .Critical,
+        "full" => .Full,
+        _ => .Low,
+    }
+}
+
+/// Who runs `ic sandbox fix`: the report's `source`.
+@derive(Copy, Eq, Show)
+pub enum FixSource {
+    Agent,
+    Command,
+    App,
+}
+
+pub fn FixSource.read(word: str) -> FixSource {
+    match word {
+        "agent" => .Agent,
+        "app" => .App,
+        _ => .Command,
+    }
+}
+
+/// When `ic sandbox shape` takes effect. `nextRestart` is the sandbox contract's own word for the second, so a program
+/// passes the contract's value as it is.
+@derive(Copy, Eq, Show)
+pub enum When {
+    Now,
+    NextRestart,
+}
+
+pub fn When.read(word: str) -> When { if word == "now" { .Now } else { .NextRestart } }
+
+/// The pointing devices of `ic os pointer`.
+@derive(Copy, Eq, Show)
+pub enum PointerDevice {
+    Touchpad,
+    Mouse,
+}
+
+pub fn PointerDevice.read(word: str) -> PointerDevice { if word == "touchpad" { .Touchpad } else { .Mouse } }

@@ -1,0 +1,88 @@
+/// SANDBOXES ANOTHER HAND RUNS: two kinds are not this machine's to start, whoever runs the fix.
+///
+/// On standby. The platform names one active host per sandbox, and a copy told it is not that host writes
+/// `/history/.ic/standby.json` and stands down. Such a copy is settled as `elsewhere`, stopped as `ic sandbox stop`
+/// stops it, and left so until a person runs `ic sandbox claim` here, whose takeover marker overrides it. Started
+/// again, it fights the real one for its address.
+///
+/// Compose's. A container Docker Compose made is started and stopped by Compose, whose own `stop` ends in a SIGKILL
+/// after ten seconds, an exit that reads as a crash. An unattended run never starts one, and names the folder Compose's
+/// file is in. A running one is checked as any other.
+namespace ic.sandbox.fix.away
+
+/// Why a sandbox is left to another hand.
+@derive(Eq, Show)
+pub enum Away {
+    /// This copy is on standby: `host`, as the platform named it, runs the sandbox.
+    Standby { host: Option<str>, running: bool },
+    /// Docker Compose runs it from `working_dir`, and it does not run now.
+    Compose { working_dir: Option<str> },
+}
+
+/// What was read off one container.
+@derive(Eq)
+pub struct Seen {
+    /// What the standby file says, when there is one.
+    standby: Option<std.json.Value> = .None
+    takeover_pending: bool = false
+    compose_owned: bool = false
+    working_dir: Option<str> = .None
+    running: bool = false
+}
+
+/// Whether, and why, a sandbox is left to another hand: on standby with no takeover waiting, whoever runs the fix;
+/// Compose's and not running, for an unattended run. A person who runs the fix on a Compose sandbox is asking for it to
+/// run.
+pub fn away(seen: Seen, auto: bool) -> Option<Away> {
+    if seen.standby is .Some(standby) && !seen.takeover_pending {
+        let host = ic.util.trimmed(ic.json.text(standby, "/activeHost/host") ?? "")
+        return .Some(.Standby { host: if host.len() > 0 { .Some(host) } else { .None }, running: seen.running })
+    }
+    if auto && seen.compose_owned && !seen.running { return .Some(.Compose { working_dir: seen.working_dir.clone() }) }
+    .None
+}
+
+/// The sentence a person and the report read.
+pub fn sentence(away: Away, slug: str) -> str {
+    match away {
+        .Standby { host, .. } => "on standby: ${host ?? "another machine"} runs this sandbox, so this copy stays stopped. To run it here instead: ic sandbox claim $slug",
+        .Compose { working_dir } => {
+            let place = if working_dir is .Some(dir) { " (its file is in $dir)" } else { "" }
+            "managed by Docker Compose$place: it is started with `docker compose up -d` there, never by the machine agent."
+        },
+    }
+}
+
+/// The `--json` answer for a sandbox left to another hand: settled (`elsewhere`, which the machine agent's keeper reads
+/// as nothing to do), with nothing checked.
+pub fn report(away: Away, slug: str) -> std.json.Value {
+    let (key, who) = match away {
+        .Standby { host, .. } => ("standby", ic.json.object([("activeHost", ic.json.maybe(host))])),
+        .Compose { working_dir } => ("compose", ic.json.object([("workingDir", ic.json.maybe(working_dir))])),
+    }
+    ic.json.object([
+        ("stage", ic.json.str("done")),
+        ("outcome", ic.json.str("elsewhere")),
+        ("doing", ic.json.str(sentence(away, slug))),
+        ("checks", ic.json.items([])),
+        (key, who),
+    ])
+}
+
+/// What decides it, read off the sandbox's container. `.None` when there is no container to read.
+pub fn look(slug: str) -> Option<Seen> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let container = ic.sandbox.container_of(slug)
+    if !ic.docker.container_exists(container) { return .None }
+    let standby: Option<std.json.Value> = .None
+    if ic.sandbox.inside.read(container, ic.sandbox.takeover.STANDBY_PATH) is .Found { value } {
+        standby = .Some(value)
+    }
+    let labels = ic.sandbox.compose.labels_of(container)
+    .Some(Seen {
+        takeover_pending: standby is .Some(_) && ic.sandbox.takeover.pending(container),
+        compose_owned: labels.owned(),
+        working_dir: labels.working_dir(),
+        running: ic.sandbox.inside.running(container),
+        standby,
+    })
+}

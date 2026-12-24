@@ -1,0 +1,121 @@
+/// The screen's sound: a [[Sound]] source to Opus, 10 ms packets, to every viewer that turned sound on. It captures only
+/// while one has; silence is not sent. castd's source is a PulseAudio monitor (cast-pulse); a Windows one is WASAPI
+/// loopback, resampled to what [[Sound.read]] promises.
+///
+/// [[Opus]] is the encoder on its own, for a daemon that sends sound some other way (intentic-remoted's `/audio/stream`):
+/// mono or stereo, any of Opus's applications and frame sizes, at 48 kHz.
+namespace cast.audio
+
+pub const RATE: u32 = 48000
+pub const CHANNELS: u8 = 2
+/// Samples per channel in one packet: 10 ms.
+pub const FRAME: u64 = 480
+
+/// The sound's format for `hello`: Opus, 48 kHz stereo.
+pub fn format() -> browser_wire.MediaAudio {
+    browser_wire.MediaAudio { codec: "opus", sample_rate: RATE, channels: CHANNELS }
+}
+
+/// Why sound could not be captured or coded, in words.
+pub enum SoundError { Sound { why: str } }
+
+pub fn SoundError.why(e: SoundError) -> str {
+    match e {
+        .Sound { why } => why.clone(),
+    }
+}
+
+/// Where the sound comes from. Called from the sound task alone: `open` when the first viewer turns sound on, `read` until
+/// nobody listens, then `close`.
+pub shareable service Sound {
+    /// Starts capturing; an error is logged and the open tried again two seconds later.
+    fn open() fails { SoundError };
+    /// Blocks until the next 10 ms are in `pcm`: 48 kHz, stereo, signed 16-bit, interleaved (`FRAME * CHANNELS` samples). An
+    /// error closes the source, which is opened again while viewers listen.
+    fn read(mut pcm: [i16]) fails { SoundError };
+    /// Stops capturing.
+    fn close();
+    /// How much sound the system holds for this source while nobody reads it, in nanoseconds: a reader that stalls for less
+    /// loses nothing and reads the held sound in a burst after, one that stalls for longer loses the oldest. A timeline built
+    /// from arrival times needs it to tell the two apart. The default is a cautious 60 ms, for a source that does not say.
+    fn backlog_ns() -> u64 { 60_000_000 }
+}
+
+/// What an Opus encoder is tuned for: libopus's applications (`OPUS_APPLICATION_*`).
+@derive(Copy, Eq, Show)
+pub enum Application {
+    /// Speech (a call): leans towards SILK.
+    Voip
+    /// Music and anything else that should sound like its input.
+    Audio
+    /// The lowest delay, CELT alone and no look-ahead: a screen's sound, played as it is watched.
+    RestrictedLowDelay
+}
+
+/// Opus encoders at 48 kHz (cast-opus). One task at a time uses each.
+pub shareable service Opus {
+    /// An encoder of `channels` (1 or 2) for `application`, at `bitrate` bits per second.
+    fn open(channels: u8, application: Application, bitrate: i32) -> u64 fails { SoundError };
+    /// One frame of `frame` samples per channel (120, 240, 480, 960, 1920 or 2880: 2.5 to 60 ms) from `pcm`, interleaved,
+    /// into `out`; the packet's length, or None when `pcm` is short, the size is not one Opus codes, or the encoder failed.
+    fn encode(coder: u64, pcm: [i16], frame: u64, mut out: [u8]) -> Option<u64>;
+    fn close(coder: u64);
+}
+
+/// How long after the source failed to open it is tried again.
+const RETRY: u64 = 2_000_000_000
+
+/// Every how many packets it looks whether anybody still listens: half a second of sound.
+const LOOK_EVERY: u32 = 50
+
+/// The largest packet asked of the encoder.
+const PACKET_MAX: u64 = 4000
+
+/// The sound task: Opus at `bitrate` bits per second, a packet each 10 ms to every viewer that turned sound on, until the
+/// pipeline stops. It captures only while one has, sleeping on the hub's bell otherwise, and sends no silence.
+pub fn run(hub: cast.hub.Hub, bitrate: i32) needs { Sound, Opus, std.sys.Clock, std.Log } {
+    let opened: std.Result<u64, SoundError> = try Opus.open(CHANNELS, .RestrictedLowDelay, bitrate)
+    let coder: u64 = match opened {
+        .Ok(id) => id,
+        .Err(e) => {
+            std.Log.error(e.why())
+            return
+        },
+    }
+    defer Opus.close(coder)
+    loop {
+        let _ = hub.listeners.wait_until(.None, { => hub.is_stopped() || hub.heard() })
+        if hub.is_stopped() { return }
+        if (try Sound.open()).err() is .Some(e) {
+            std.Log.warn("${e.why()}; retrying")
+            // Cut short when the last listener leaves or the pipeline stops.
+            let _ = hub.listeners.wait_until(.Some(RETRY), { => hub.is_stopped() || !hub.heard() })
+            continue
+        }
+        std.Log.info("audio capture started")
+        capture(hub, coder)
+        Sound.close()
+        std.Log.info("audio capture stopped")
+    }
+}
+
+/// Sends what the open source plays until nobody listens, it fails, or the pipeline stops.
+priv fn capture(hub: cast.hub.Hub, coder: u64) needs { Sound, Opus, std.sys.Clock, std.Log } {
+    let pcm: Vec<i16> = Vec.filled(FRAME * CHANNELS.to_u64(), 0i16)
+    let out: Vec<u8> = Vec.filled(PACKET_MAX, 0u8)
+    let read: u32 = 0
+    while !hub.is_stopped() {
+        if (try Sound.read(mut pcm)).err() is .Some(e) {
+            std.Log.warn(e.why())
+            return
+        }
+        let captured: u64 = std.sys.Clock.now()
+        read += 1
+        if read % LOOK_EVERY == 0 && !hub.heard() { return }
+        if pcm.all({ s => s == 0 }) { continue }
+        let .Some(len) = Opus.encode(coder, pcm, FRAME, mut out) else { continue }
+        let header: browser_wire.MediaHeader =
+            browser_wire.MediaHeader { kind: browser_wire.MEDIA_AUDIO, ..std.Default.default<browser_wire.MediaHeader>() }
+        hub.sound(cast.message.Media { header, captured, payload: out.view_of()[0..std.num.min(len, out.len())].to_vec() })
+    }
+}

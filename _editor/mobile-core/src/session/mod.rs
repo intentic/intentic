@@ -37,8 +37,23 @@ pub enum SessionError {
     SignedOut,
     #[error("this sandbox has no address yet")]
     NoAddress,
-    #[error("the sandbox refused: {0:?}")]
+    #[error("the sandbox refused: {}", reason(.0))]
     Refused(SessionRefusal),
+}
+
+fn reason(refusal: &SessionRefusal) -> String {
+    match refusal {
+        SessionRefusal::StepUp(_) => "it requires a passkey".into(),
+        SessionRefusal::PlatformKeyUnknown => "it does not know the platform's key yet".into(),
+        SessionRefusal::EmailSignInOff => "it does not allow email sign-in for you".into(),
+        SessionRefusal::Unauthorized(said) => said
+            .as_ref()
+            .map_or_else(|| "unauthorized".into(), |said| said.error.clone()),
+        SessionRefusal::Forbidden(said) => said
+            .as_ref()
+            .map_or_else(|| "forbidden".into(), |said| said.error.clone()),
+        SessionRefusal::Failed { status } => format!("status {status}"),
+    }
 }
 
 /// A platform sign-in: the cookie that is the session, and whose it is.
@@ -564,5 +579,25 @@ mod tests {
             Some(format!("{SESSION_COOKIE}=tok.sig%3D"))
         );
         assert_eq!(session_cookie(&cookies[..1]), None);
+    }
+
+    // A person reads it under a button that did not work.
+    #[test]
+    fn a_refusal_is_said_in_words() {
+        for (status, body, words) in [
+            (401, "", "unauthorized"),
+            (401, r#"{"error":"session expired"}"#, "session expired"),
+            (403, "<html>", "forbidden"),
+            (502, "", "status 502"),
+        ] {
+            assert_eq!(
+                SessionError::Refused(SessionRefusal::of(status, body)).to_string(),
+                format!("the sandbox refused: {words}")
+            );
+        }
+        assert_eq!(
+            SessionError::Refused(SessionRefusal::EmailSignInOff).to_string(),
+            "the sandbox refused: it does not allow email sign-in for you"
+        );
     }
 }

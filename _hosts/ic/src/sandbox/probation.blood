@@ -1,0 +1,83 @@
+/// THE WAY BACK DOES NOT NEED THE SANDBOX.
+///
+/// After a swap the old container stays parked, stopped and ready, for a probation period. `ic sandbox watch` looks at
+/// the new version and, when it keeps crashing, never becomes ready, cannot convert the stored files or loses the tunnel
+/// the old one had, puts the old container back by itself: a rename and a start, no download, no build, nothing asked of
+/// the broken daemon. The machine agent runs it every minute while a swap is on probation; without an agent, every ic
+/// run that touches the sandbox finishes what an interrupted one left. The same look finishes a swap that died halfway
+/// (Ctrl-C, a closed SSH session, an agent restart, a reboot): the record says a cutover was in flight, and what is on
+/// docker says how far it got.
+namespace ic.sandbox.probation
+
+/// How long the parked container is kept after a swap. IC_PROBATION_SECONDS shortens it for the nightly drill.
+const PROBATION_SECS: u64 = 24 * 60 * 60
+
+/// How long a new version may take before it answers as ready.
+const GRACE_SECS: u64 = 10 * 60
+/// How long it may take to open its own journal, which an older version's journal being converted can use up.
+const JOURNAL_SECS: u64 = 15 * 60
+/// What a tunnel is given on top of the grace: it connects only once the version behind it is up.
+const TUNNEL_EXTRA_SECS: u64 = 5 * 60
+
+/// How often the ic doing a cutover says it is still at it.
+pub const HEARTBEAT: std.time.Duration = std.time.seconds(15)
+
+/// Longer without a heartbeat, a cutover's ic is gone.
+pub const STALE_MS: u64 = 90_000
+
+/// How far ahead of this computer's clock a heartbeat may be and still count.
+const AHEAD_MS: u64 = 24 * 60 * 60 * 1000
+
+/// Whether a cutover the record names is being done right now by a live ic run (its own heartbeat is fresh), which
+/// nothing else may finish or undo under it. A record with no heartbeat is judged by when the cutover began. Other
+/// processes on this computer ask `ic sandbox swaps --json` for this verdict instead of judging the record themselves.
+///
+/// A beat from later today reads as just now, since a clock can be set back. One from further ahead is none: the record's
+/// copy on the sandbox's volume is the sandbox's to write, and a beat dated next year would refuse every swap until then.
+pub fn cutover_in_progress(swap: ic.record.Swap, now: u64) -> bool {
+    let beat = swap.alive ?? swap.at
+    swap.phase is .Cutover && now.saturating_sub(beat) < STALE_MS && beat.saturating_sub(now) < AHEAD_MS
+}
+
+/// "3 h 20 min", "12 min": how long is left of a probation at `now`, for a person.
+pub fn remaining(until: u64, now: u64) -> str {
+    let minutes = until.saturating_sub(now) / 60_000
+    if minutes == 0 { return "less than a minute" }
+    if minutes < 60 { "$minutes min" } else { "${minutes / 60} h ${minutes % 60} min" }
+}
+
+/// Whether a swap is a probation whose new version is past every look that could still be pending on it, with no strike
+/// standing: one that may sleep. A probation lasts a day, and with releases less than a day apart an unused sandbox goes
+/// from one into the next, so a sandbox that slept only between them would never sleep. The watch reads a sandbox asleep
+/// as one stopped on purpose, a probation that runs out meanwhile keeps the version, and a wake is a start through ic,
+/// which is never counted as a crash.
+pub fn settled(swap: ic.record.Swap, now: u64) -> bool needs { std.sys.Env } {
+    settled_with(swap, now, grace_ms())
+}
+
+/// `settled` at a grace of `grace_ms`.
+fn settled_with(swap: ic.record.Swap, now: u64, grace_ms: u64) -> bool {
+    let settling = std.num.max(std.u64.saturating_add(grace_ms, TUNNEL_EXTRA_SECS * 1000), JOURNAL_SECS * 1000)
+    swap.phase is .Probation && swap.strikes == 0 && now.saturating_sub(swap.at) >= settling
+}
+
+/// The probation length in milliseconds; 0 turns it off (the parked container is removed once the swap passes).
+pub fn probation_ms() -> u64 needs { std.sys.Env } {
+    std.u64.saturating_mul(seconds_env("IC_PROBATION_SECONDS", PROBATION_SECS), 1000)
+}
+
+/// When a probation that starts now ends; `.None` when there is none.
+pub fn until_now() -> Option<u64> needs { std.sys.Clock, std.sys.Env } {
+    let length = probation_ms()
+    if length == 0 { .None } else { .Some(std.u64.saturating_add(ic.util.now_ms(), length)) }
+}
+
+fn grace_ms() -> u64 needs { std.sys.Env } {
+    std.u64.saturating_mul(seconds_env("IC_WATCH_GRACE_SECONDS", GRACE_SECS), 1000)
+}
+
+/// A whole number of seconds from the environment, or what holds without one.
+fn seconds_env(name: str, default: u64) -> u64 needs { std.sys.Env } {
+    let .Some(said) = std.sys.Env.var(name) else { return default }
+    (try std.num.parse_u64(said.trim())).ok() ?? default
+}

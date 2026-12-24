@@ -1,0 +1,190 @@
+/// THE JUDGEMENT OF A NEW VERSION, over one look at it, the swap and the clock.
+///
+/// The policy numbers and the rule are the contract's too. Hosted sandboxes have no ic beside them: the platform's api
+/// watches a new image there by the same rule (`judgeProbation`, `probationStep` and `UPDATE_PROBATION` in the sandbox
+/// contract's update-probation.ts). ic owns it; golden/update-probation.json holds each number and each case, and the
+/// tests build every one. A number changes here, there and in the golden together.
+namespace ic.sandbox.probation
+
+/// Consecutive failed looks that end a probation in a rollback: the agent looks every minute, so about three minutes of
+/// a version that is plainly down, never one bad answer.
+const STRIKES: u64 = 3
+
+/// Container restarts that are a crash loop on their own, whatever the daemon says.
+const RESTARTS: u64 = ic.health.CRASH_LOOP_RESTARTS
+
+/// Daemon restarts inside a running container (netd restarts a crashed daemon without the container stopping) that are
+/// a crash loop on their own.
+const DAEMON_RESTARTS: u64 = ic.health.CRASH_LOOP_RESTARTS
+
+/// What one look at the new version found.
+@derive(Eq, Show)
+struct Look {
+    running: bool = false
+    restarting: bool = false
+    restarts: u64 = 0
+    /// `/health` answered with a document.
+    answered: bool = false
+    /// `boot.ready` (or an older daemon's top-level `ready`); `.None` from a daemon that reports neither.
+    ready: Option<bool> = .None
+    /// `state.journal`: open, none, failed.
+    journal: Option<str> = .None
+    /// `reach.state`: off, checking, reachable, unreachable.
+    reach: Option<str> = .None
+    /// What the daemon wrote as its boot failure, when it wrote it after the swap began.
+    boot_failure: Option<str> = .None
+    /// When the daemon last started, off its boot marker.
+    daemon_started: Option<u64> = .None
+    /// The first process's start ticks from the same marker: they change when docker restarts the container.
+    container_start_ticks: Option<u64> = .None
+    /// How many times the probation has seen that daemon start again ([[restarts_seen]]).
+    daemon_restarts: u64 = 0
+    /// netd's own word that the daemon keeps crashing: three restarts in ten minutes, and down now. It sees a daemon
+    /// that dies before it writes its boot marker (a module it cannot load), which `daemon_restarts` never can.
+    crash_loop: Option<str> = .None
+    /// It was stopped on purpose, or put to sleep by the keeper ([[stopped_on_purpose]]).
+    held: bool = false
+}
+
+@derive(Eq, Show)
+enum Verdict {
+    /// The strikes start over.
+    Healthy,
+    /// Too early to hold anything against it.
+    Pending,
+    /// One failed look.
+    Strike { why: str },
+    /// Nothing to wait for: go back now.
+    Fail { why: str },
+}
+
+/// Whether a look finds the sandbox stopped on purpose, by its owner's stop or the keeper's sleep: nothing to judge.
+pub fn stopped_on_purpose(record: ic.record.ChannelRecord) -> bool { record.held || record.asleep }
+
+fn judge(look: Look, swap: ic.record.Swap, now: u64, grace_ms: u64) -> Verdict {
+    let since = now.saturating_sub(swap.at)
+    let late = since >= grace_ms
+    // Going back would start a sandbox nobody asked to start. Judged again once it runs; a probation that ends
+    // meanwhile keeps the version.
+    if look.held && !look.running && !look.restarting { return .Pending }
+    if look.boot_failure is .Some(error) { return .Fail { why: "the new version could not start: $error" } }
+    if look.journal == .Some("failed") {
+        return .Fail { why: "the new version could not convert this sandbox's stored files; it put them back as they were" }
+    }
+    if look.daemon_restarts >= DAEMON_RESTARTS {
+        return .Fail { why: "the new version's daemon kept crashing (${look.daemon_restarts} restarts)" }
+    }
+    if look.crash_loop is .Some(looping) { return .Fail { why: "the new version's daemon kept crashing: $looping" } }
+    if !look.running || look.restarting {
+        if look.restarts >= RESTARTS { return .Fail { why: "the new version kept crashing (${look.restarts} restarts)" } }
+        return .Strike { why: "the new version's container is not running" }
+    }
+    if !look.answered {
+        return if late { .Strike { why: "the new version's daemon is not answering" } } else { .Pending }
+    }
+    if look.journal == .Some("open") {
+        if since < JOURNAL_SECS * 1000 { return .Pending }
+        return .Strike { why: "the new version is still converting stored files after 15 minutes" }
+    }
+    if look.ready == .Some(false) {
+        return if late { .Strike { why: "the new version never finished starting up" } } else { .Pending }
+    }
+    // Held only to a tunnel the old version had: a sandbox reached on loopback alone has none to lose.
+    if swap.reach == .Some("reachable") {
+        if look.reach == .Some("unreachable") {
+            return if late { .Strike { why: "the new version cannot be reached through its tunnel" } } else { .Pending }
+        }
+        if look.reach == .Some("checking") {
+            if since < std.u64.saturating_add(grace_ms, TUNNEL_EXTRA_SECS * 1000) { return .Pending }
+            return .Strike { why: "the new version's tunnel never came up" }
+        }
+    }
+    .Healthy
+}
+
+/// What the watch does with a verdict.
+@derive(Eq, Show)
+enum Step {
+    /// Go back to the version the swap left.
+    RollBack { why: str },
+    /// Keep watching, with the strikes as they now stand, and why this look was one when it was.
+    Watch { strikes: u64, why: Option<str> },
+    /// The probation is over and the new version stays.
+    Keep,
+}
+
+/// The decision over a verdict, the strikes so far and whether the probation has run out.
+fn step(verdict: Verdict, strikes: u64, over: bool) -> Step {
+    match verdict {
+        .Fail { why } => .RollBack { why: why.clone() },
+        .Strike { why } => {
+            let now = std.u64.saturating_add(strikes, 1)
+            if now >= STRIKES { .RollBack { why: why.clone() } } else { .Watch { strikes: now, why: .Some(why.clone()) } }
+        },
+        .Healthy => if over { .Keep } else { .Watch { strikes: 0, why: .None } },
+        .Pending => if over { .Keep } else { .Watch { strikes, why: .None } },
+    }
+}
+
+/// The swap with what this look saw of the daemon's starts folded into it. A start the watch has not seen before, after
+/// one it had, is a restart, unless the container's identity changed or ic started the sandbox since the start it had
+/// seen (`by_ic`, the ledger's latest, at a moment [[ic.sandbox.power]] takes BEFORE it acts, so it falls between the
+/// two starts it explains and never explains a later one). A restart of the host or the container, a person's or the
+/// keeper's is not a daemon crash.
+///
+/// A restart is in the ledger before it is made. A start from a stop is written there only after docker was asked for
+/// it, so a look can come before the entry: that start gave the container a new first process, and the changed start
+/// ticks explain it without the ledger.
+fn restarts_seen(swap: ic.record.Swap, started: Option<u64>, ticks: Option<u64>, by_ic: Option<u64>) -> ic.record.Swap {
+    let next = swap.clone()
+    if ticks is .Some(_) { next.container_start_ticks = ticks }
+    let .Some(now) = started else { return next }
+    let .Some(before) = swap.daemon_start else {
+        next.daemon_start = .Some(now)
+        return next
+    }
+    if now == before || now < swap.at { return next }
+    // A record an older ic wrote has no container identity yet: the current one is learned without counting its first
+    // observed change as a crash.
+    let other_container = ticks is .Some(_) && ticks != swap.container_start_ticks
+    let explained = other_container || (if by_ic is .Some(at) { at > before } else { false })
+    next.daemon_start = .Some(now)
+    if !explained { next.daemon_restarts = std.u64.saturating_add(swap.daemon_restarts, 1) }
+    next
+}
+
+/// The latest start or restart made through ic, by a person or the keeper, off the sandbox's own ledger, in the
+/// container's clock. `.None` when ic has made none.
+fn ic_started_at(ledger: ic.sandbox.ledger.Ledger) -> Option<u64> {
+    let latest = std.num.max(ledger.of(ic.sandbox.ledger.RESTART).last, ledger.of(ic.sandbox.ledger.START).last)
+    if latest > 0 { .Some(latest) } else { .None }
+}
+
+/// One look at `container`, through docker alone: its state, its `/health`, and the boot failure its daemon left. Fails
+/// with why when the engine did not answer: that is nothing known about the new version, and is never held against it (a
+/// stuck engine reads exactly like a dead container otherwise).
+fn look(container: str, swap_at: u64) -> Look needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let found = Look {}
+    let state = ic.docker.container_read(container, "{{.State.Running}} {{.State.Restarting}} {{.RestartCount}}")?
+    let fields = (state ?? "").split_whitespace()
+    found.running = fields.len() > 0 && fields[0] == "true"
+    found.restarting = fields.len() > 1 && fields[1] == "true"
+    found.restarts = if fields.len() > 2 { ic.util.number(fields[2]) ?? 0 } else { 0 }
+    if found.running {
+        found.crash_loop = ic.health.crashing(container)
+        let answer = ic.docker.exec_read(container, ["curl", "-sf", "-m", "10", ic.health.HEALTH_URL])?
+        if ic.json.parse(answer ?? "") is .Some(health) {
+            found.answered = true
+            let ready = if ic.json.has(health, "/boot/ready") { "/boot/ready" } else { "/ready" }
+            found.ready = ic.json.flag(health, ready)
+            found.journal = ic.json.text(health, "/state/journal")
+            found.reach = ic.json.text(health, "/reach/state")
+        }
+    }
+    found.boot_failure = boot_failure_since(container, swap_at)
+    if ic.sandbox.inside.read(container, DAEMON_EXIT_FILE) is .Found { value } {
+        found.daemon_started = daemon_started_of(value)
+        found.container_start_ticks = container_start_ticks_of(value)
+    }
+    found
+}

@@ -1,0 +1,112 @@
+namespace ic.sandbox.fix.report
+
+test "the report key is the hmac of the contracts label under the token" {
+    provide { std.sys.Host, awslc.Native } {
+        let contract = ic.files.text("_shared/api-contract/src/ingress/ingress-schemas.ts") ?? ""
+        assert contract.contains("HOST_REPORT_KEY_LABEL = \"$KEY_LABEL\"")
+        // Made by openssl: printf 'intentic/host-report/v1' | openssl dgst -sha256 -hmac token
+        assert report_key("token") == "2eb17fda0863707f3fa03e64ec6a90241bba5d8a31c75921ad2fdde634860ed9"
+        assert report_key("token") != report_key("other")
+    }
+}
+
+test "only a slug that carries a tunnel id can be reported" {
+    assert tunnel_id("sandbox-0123456789ab") == .Some("0123456789ab")
+    assert tunnel_id("0123456789ab") == .Some("0123456789ab")
+    // The platform's ids are lowercase.
+    for other in ["sandbox-0123456789AB", "work", "sandbox-0123456789abc", "", "sandbox-", "0123456789é"] {
+        assert tunnel_id(other) is .None
+    }
+}
+
+priv fn record_with(key: Option<str>, platform: Option<str>) -> ic.record.ChannelRecord {
+    ic.record.ChannelRecord { report_key: key.clone(), report_platform: platform.clone() }
+}
+
+test "a report goes where the fix engine would send it" {
+    provide { awslc.Native } {
+        let slug = "sandbox-0123456789ab"
+        let kept = record_with(.Some("kept"), .Some("https://kept.example"))
+        assert target_of(slug, .Some("token"), .Some("http://host.docker.internal:6480/"), kept, .None)
+            == .Some(Target {
+                platform: "http://localhost:6480", key: report_key("token"), sandbox: "0123456789ab",
+            })
+        let from_record = target_of(slug, .None, .Some(""), kept, .Some("")).get()?
+        assert from_record.platform == "https://kept.example" && from_record.key == "kept"
+        let forced = target_of(slug, .Some(""), .Some("https://c.example"), kept, .Some("https://f.example/")).get()?
+        assert forced.platform == "https://f.example" && forced.key == "kept"
+        assert target_of(slug, .None, .None, record_with(.Some("k"), .None), .None).get()?.platform
+            == DEFAULT_PLATFORM
+        // No key, no report; no tunnel id, no report.
+        assert target_of(slug, .None, .None, record_with(.None, .Some("https://p")), .None) is .None
+        assert target_of("work", .Some("token"), .None, kept, .None) is .None
+    }
+}
+
+test "a containers own spelling of the platform is turned into this machines" {
+    assert from_host("http://host.docker.internal:6480/") == "http://localhost:6480"
+    assert from_host("https://api.intentic.dev") == "https://api.intentic.dev"
+    assert from_host("https://api.intentic.dev//") == "https://api.intentic.dev"
+    // Another machine's name that begins with the container's word for this one is still another machine's.
+    assert from_host("https://host.docker.internal.example/") == "https://host.docker.internal.example"
+    assert from_host("//") == ""
+}
+
+test "what a container says of its platform is kept for a run that cannot read it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/ada")
+        std.sys.Env.Test.set("USERPROFILE", "/home/ada")
+        let slug = "sandbox-0123456789ab"
+        remember_from_env(slug, "A=1\0CONNECT_TOKEN=\0PLATFORM_URL=https://p.example")
+        assert ic.record.read(slug)?.report_key is .None
+        remember_from_env(slug, "PLATFORM_URL=http://host.docker.internal:1/\0CONNECT_TOKEN=token\0CONNECT_TOKEN=b")
+        let kept = ic.record.read(slug)?
+        assert kept.report_key == .Some(report_key("token"))
+        assert kept.report_platform == .Some("http://localhost:1")
+        // A sandbox another side keeps gets no record here, and one that has a record is kept current.
+        let elsewhere: Option<ic.sandbox.side.Side> = .Some(
+            ic.sandbox.side.Side.new("linux", .Some("a-distro-this-is-not")),
+        )
+        remember_unless_elsewhere("sandbox-ba9876543210", .Some("token"), .None, elsewhere)
+        assert !ic.files.exists(ic.record.record_path("sandbox-ba9876543210"))
+        remember_unless_elsewhere(slug, .Some("other"), .None, elsewhere)
+        assert ic.record.read(slug)?.report_key == .Some(report_key("other"))
+    }
+}
+
+test "progress lines carry their own marker and results are bare json" {
+    let line = progress_line(.Some("sandbox-abc"), .Fixing, .Some("Starting Docker Desktop"))
+    assert line == r#"intentic-fix: {"doing":"Starting Docker Desktop","slug":"sandbox-abc","stage":"fixing"}"#
+    assert progress_line(.None, .Checking, .None) == r#"intentic-fix: {"doing":null,"slug":null,"stage":"checking"}"#
+    assert result_line("sandbox-abc", ic.fake.json(r#"{"stage":"done"}"#))
+        == r#"{"report":{"stage":"done"},"slug":"sandbox-abc"}"#
+    provide { std.sys.Stdio.Capture } {
+        emit("x")
+        assert std.sys.Stdio.Capture.stdout_text()? == "x\n"
+    }
+}
+
+const CLAIMS: str = "https://api.example/host-report/claim"
+
+test "a fix code buys the sandbox it was minted for or nothing" {
+    provide { fetch.Http.Stub } {
+        for (status, body) in [
+            (200u16, r#"{"sandbox":"0123456789ab","key":"k"}"#), (404, ""), (410, ""), (500, ""), (200, "nope"),
+            (200, r#"{"sandbox":"work","key":"the-secret-key"}"#), (200, r#"{"sandbox":"0123456789ab"}"#),
+        ] {
+            fetch.Http.Stub.on(.Post, CLAIMS, fetch.Canned { status, body: std.bytes.of_str(body).clone() })
+        }
+        assert claim("https://api.example", "c")? == .Some(Claimed { sandbox: "0123456789ab", key: "k" })
+        assert claim("https://api.example", "c")? is .None
+        assert claim("https://api.example", "c")? is .None
+        let said: Vec<str> = []
+        for _ in 0..4 { said.push((try claim("https://api.example", "c")).err().get()?.said.clone()) }
+        assert said[0] == "the platform answered HTTP 500 to the fix code."
+        assert said[1].starts_with("the platform's answer to the fix code could not be read: ")
+        // The key is never in what is printed.
+        assert said[2] == "the platform answered the fix code with something ic cannot use (it names no sandbox)."
+        assert said[3] == "the platform answered the fix code with something ic cannot use (it names no key)."
+        assert (try claim("https://nowhere.example", "c")).err().get()?.said
+            .starts_with("could not reach the platform at https://nowhere.example with the fix code: ")
+    }
+}

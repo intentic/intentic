@@ -1,0 +1,375 @@
+/// The tunnel over QUIC, dialled only once the edge has declared it serves one (its answer to a socket's upgrade names `quic`), and held
+/// beside the WebSocket rather than instead of it: the edge sends every request down it while it lasts, and the socket already standing
+/// carries everything the moment it goes. Each stream the edge opens is one HTTP/1.1 connection, served as the sockets' streams are,
+/// except the edge's probe, answered here. A network that carries no UDP to a declaring edge is retried on the sockets' own ladder, never
+/// probed for.
+///
+/// 2026-10-05: the hello waits `tunnel.HELLO_PATIENCE`, past the edge's slowest answer (it was 5 s, the same as the edge's platform
+/// lookup, so the edge could register a connection this netd had abandoned), carries this netd's identity, and is acknowledged before the
+/// edge registers it.
+namespace netd.quic_lane
+
+/// A connection held this long counts as working: the next failure is news again.
+priv const STABLE_AFTER: u64 = 60 * netd.span.SECOND
+
+/// A TLS handshake not answered by now is UDP that does not reach the edge. The edge answers it without asking anyone.
+priv const HANDSHAKE_PATIENCE: u64 = 5 * netd.span.SECOND
+
+/// The system gives up on a name long before.
+priv const LOOKUP_PATIENCE: u64 = 60 * netd.span.SECOND
+
+/// How long the socket of a connection that is over stays, to say goodbye once more to an edge that did not hear it.
+priv const GOODBYE: u64 = netd.span.SECOND
+
+priv enum At {
+    /// Nothing is dialled.
+    Rest
+    /// The edge's name is looked up.
+    Asking { stream: reactor.Stream, until: u64 }
+    Shaking { conn: quic.Conn, until: u64 }
+    Greeting { hello: tunnel.quic.Introducer, until: u64 }
+    Held { conn: quic.Conn }
+}
+
+pub linear struct QuicLane {
+    priv identity: tunnel.Identity
+    priv wanted: Option<netd_wire.TunnelConfig> = .None
+    /// The edge serves QUIC, as its last answer to a socket said.
+    priv declared: bool = false
+    priv pace: netd.standing.Pace
+    priv at: At = .Rest
+    priv began: u64 = 0
+    /// When to dial again. None at rest is that nothing holds a dial back but the edge's word.
+    priv again: Option<u64> = .None
+    /// Said once per run of failures, so that a network without UDP is one line, not one every backoff.
+    priv told: bool = false
+    /// The edge had a probe answered: a carrier that served one worked, whatever ends it later.
+    priv proven: bool = false
+    /// The socket of the dial, one or none, and that of the one before while it says goodbye.
+    priv wire: Vec<tunnel.Wire>
+    priv old: Vec<tunnel.Wire>
+    priv goodbye: Option<u64> = .None
+    /// Streams that are not yet known to be a probe or an exchange. The edge may open `tunnel.MAX_STREAMS`.
+    priv arrivals: Vec<tunnel.quic.Opened> = []
+}
+
+/// What there is to be of the loop, the network and the disk for a carrier.
+pub bundle Carrying = { reactor.System, quic.Native, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native }
+
+pub fn QuicLane.new(identity: tunnel.Identity) -> QuicLane {
+    QuicLane { identity: identity.clone(), pace: netd.standing.Pace.new(), wire: Vec.new_linear<tunnel.Wire>(), old: Vec.new_linear<tunnel.Wire>() }
+}
+
+/// Gives everything up without another word: `shut` says goodbye before.
+pub fn QuicLane.close(move q: QuicLane, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System, quic.Native } {
+    let QuicLane { wire, old, .. } = move q
+    for one in move wire { one.close(mut l) }
+    for one in move old { one.close(mut l) }
+}
+
+/// Dials this tunnel's edge once it declares QUIC, or none, and says goodbye to the one before. QUIC is TLS or nothing, and shares the
+/// TLS door's host and port, so a plaintext edge is left to the sockets.
+pub fn QuicLane.configure(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, wanted: Option<netd_wire.TunnelConfig>) needs { Carrying } {
+    q.shut(mut standing, mut l)
+    if wanted is .Some(config) && config.url.starts_with("wss://") { q.wanted = wanted.clone() }
+}
+
+/// Closes the connection with a word, so that the edge forgets it at once, and dials no other.
+pub fn QuicLane.shut(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { Carrying } {
+    q.let_go(mut l, tunnel.quic.AWAY, netd.lanes.SHUTTING_DOWN.1)
+    standing.set_quic(false)
+    q.wanted = .None
+    q.declared = false
+    q.again = .None
+    q.told = false
+    q.pace = netd.standing.Pace.new()
+}
+
+/// What the edge's last answer to a socket said of QUIC.
+pub fn QuicLane.declare(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls, declared: bool) needs { Carrying } {
+    q.declared = declared
+    if q.at is .Rest && q.again is .None { q.dial(mut standing, mut l, mut tls) }
+}
+
+/// The edge's name and port, as the tunnel's URL spells them. `wss` defaults to 443, which UDP shares.
+priv fn edge_address(url: str) -> Option<(str, u16)> {
+    let place: netd.dials.Place = (try netd.dials.place_of(url)).ok()?
+    .Some((place.host.clone(), place.port))
+}
+
+priv fn QuicLane.dial(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls) needs { Carrying } {
+    let .Some(config) = q.wanted.clone() else { return }
+    if !q.declared { return }
+    q.began = l.now()
+    q.proven = false
+    let .Some((host, port)) = edge_address(config.url) else {
+        q.over(mut standing, mut l, unproven("${config.url} names no host"))
+        return
+    }
+    if (try std.sys.IpAddr.parse(host)).ok() is .Some(ip) {
+        q.reach(mut standing, mut l, mut tls, host, std.sys.SocketAddr.from_ip(ip, port))
+        return
+    }
+    match l.look_up(host, .Quic) {
+        .Some(stream) => q.at = .Asking { stream, until: l.now().saturating_add(LOOKUP_PATIENCE) },
+        .None => q.over(mut standing, mut l, unproven("$host did not resolve: nothing can be asked")),
+    }
+}
+
+/// The edge's name was looked up, or more of the answer came.
+pub fn QuicLane.found(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls, stream: reactor.Stream) needs { Carrying } {
+    if !(q.at is .Asking { stream: asked, .. } && asked == stream) { return }
+    let .Some(addresses) = l.looked_up(stream) else { return }
+    l.reset(stream)
+    let config: netd_wire.TunnelConfig = q.wanted.clone() ?? return
+    let (host, port): (str, u16) = edge_address(config.url) ?? return
+    if addresses.is_empty() {
+        q.over(mut standing, mut l, unproven("$host resolves to nothing"))
+        return
+    }
+    // IPv4 first: an edge on Fly takes UDP on its dedicated IPv4 only, and a resolver ranks an AAAA answer ahead of it.
+    let chosen: std.sys.IpAddr = addresses[(addresses.find_index { ip => ip is .V4(_) }) ?? 0]
+    q.reach(mut standing, mut l, mut tls, host, std.sys.SocketAddr.from_ip(chosen, port))
+}
+
+priv fn QuicLane.reach(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls, host: str, at: std.sys.SocketAddr) needs { Carrying } {
+    let any: std.sys.IpAddr = if at.is_v4() { .V4(std.sys.Ipv4Addr.from_octets([0, 0, 0, 0])) } else { .V6(std.sys.Ipv6Addr.from_octets([0; 16])) }
+    let opened: Result<tunnel.Wire, str> = open(mut l, std.sys.SocketAddr.from_ip(any, 0))
+    match move opened {
+        .Ok(wire) => q.wire.push_linear(move wire),
+        .Err(why) => {
+            q.over(mut standing, mut l, unproven("no UDP socket: $why"))
+            return
+        },
+    }
+    let trusted: Result<awslc.tls.Config, awslc.tls.Misconfigured> = try tls.for_quic()
+    match move trusted {
+        .Ok(config) => {
+            let dialled: Result<quic.Conn, quic.Refusal> = try q.wire[0].endpoint.connect(config, tunnel.quic.transport(), host, q.wire[0].address(), at, l.now())
+            awslc.tls.Config.release(move config)
+            match dialled {
+                .Ok(conn) => q.at = .Shaking { conn, until: l.now().saturating_add(HANDSHAKE_PATIENCE) },
+                .Err(why) => q.over(mut standing, mut l, unproven("could not dial: $why")),
+            }
+        },
+        .Err(why) => q.over(mut standing, mut l, unproven("could not dial: ${why.message}")),
+    }
+}
+
+priv fn open(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, at: std.sys.SocketAddr) -> Result<tunnel.Wire, str> needs { reactor.System, quic.Native } {
+    try { .Ok(tunnel.Wire.open(mut l, at, quic.Limits { connections: 1 }, .Quic)?) } catch {
+        reactor.Failed { kind } => .Err("$kind"),
+        other => .Err("$other"),
+    }
+}
+
+/// The socket has something, or its time has come.
+pub fn QuicLane.hear(mut q: QuicLane, l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { quic.Native } {
+    for i in 0..q.wire.len() { q.wire[i].hear(l) }
+    for i in 0..q.old.len() { q.old[i].hear(l) }
+}
+
+/// The loop has something for a stream it was handed.
+pub fn QuicLane.carry(mut q: QuicLane, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream) needs { quic.Native } {
+    for i in 0..q.wire.len() { if q.wire[i].carry(mut l, stream) { return } }
+    for i in 0..q.old.len() { if q.old[i].carry(mut l, stream) { return } }
+}
+
+/// Takes in what all that came to and sends what there is to send: once before every wait.
+pub fn QuicLane.settle(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { Carrying } {
+    while q.wire.len() > 0 && q.wire[0].poll(mut l) is .Some(event) { q.take(mut standing, mut l, event) }
+    for i in 0..q.wire.len() { q.wire[i].flush(mut l) }
+    for i in 0..q.old.len() {
+        while q.old[i].poll(mut l) is .Some(_) {}
+        q.old[i].flush(mut l)
+    }
+}
+
+priv fn QuicLane.take(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, event: quic.Event) needs { Carrying } {
+    match event {
+        .Connected { .. } => q.greet(mut standing, mut l),
+        .Stream { conn, stream, change } => {
+            if q.at is .Greeting { hello, .. } && hello.stream == stream {
+                q.greeted(mut standing, mut l)
+                return
+            }
+            if change.opened { q.arrivals.push(tunnel.quic.Opened.new(conn, stream)) }
+            if (q.arrivals.find_index { one => one.stream == stream }) is .Some(i) { q.arrive(mut l, i) }
+        },
+        .Closed { ending, .. } => {
+            let outcome: netd.standing.Outcome = match q.at {
+                .Held { .. } => ended(ending, q.proven),
+                .Greeting { .. } => unproven("the hello failed: ${worded(ending)}"),
+                _ => unproven("the handshake failed: ${worded(ending)}"),
+            }
+            q.over(mut standing, mut l, outcome)
+        },
+        _ => (),
+    }
+}
+
+// The edge's certificate is good: says who this is.
+priv fn QuicLane.greet(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { Carrying } {
+    let .Shaking { conn, .. } = q.at else { return }
+    let config: netd_wire.TunnelConfig = q.wanted.clone() ?? return
+    let begun: Result<tunnel.quic.Introducer, str> = try { .Ok(tunnel.quic.Introducer.open(mut q.wire[0].endpoint, conn, config.grant, q.identity)?) } catch {
+        tunnel.quic.Broken { why } => .Err(why.clone()),
+        other => .Err("$other"),
+    }
+    match move begun {
+        .Ok(hello) => q.at = .Greeting { hello, until: l.now().saturating_add(tunnel.HELLO_PATIENCE) },
+        .Err(why) => q.over(mut standing, mut l, unproven("the hello failed: $why")),
+    }
+}
+
+priv fn QuicLane.greeted(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { Carrying } {
+    let .Greeting { hello, until } = std.mem.replace(mut q.at, .Rest) else { return }
+    let introducer: tunnel.quic.Introducer = move hello
+    let heard: Result<Option<tunnel.quic.Greeting>, str> = try { .Ok(introducer.advance(mut q.wire[0].endpoint)?) } catch {
+        tunnel.quic.Broken { why } => .Err(why.clone()),
+        other => .Err("$other"),
+    }
+    let conn: quic.Conn = introducer.conn
+    let greeting: tunnel.quic.Greeting = match heard {
+        .Err(why) => {
+            q.over(mut standing, mut l, unproven("the hello failed: $why"))
+            return
+        },
+        .Ok(.None) => {
+            q.at = .Greeting { hello: move introducer, until }
+            return
+        },
+        .Ok(.Some(answer)) => answer.clone(),
+    }
+    match greeting.hello {
+        .Held => {
+            q.at = .Held { conn }
+            std.Log.info("reachable over QUIC: the edge carries requests on it")
+            standing.set_quic(true)
+        },
+        .Gone => q.over(mut standing, mut l, .Deleted),
+        .HeldElsewhere => q.over(mut standing, mut l, .Elsewhere { host: greeting.holder.clone() }),
+        .Refused => q.over(mut standing, mut l, unproven("the edge refused the hello: no valid grant")),
+    }
+}
+
+// More is known of a stream the edge opened.
+priv fn QuicLane.arrive(mut q: QuicLane, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, i: u64) needs { Carrying } {
+    let (conn, stream): (quic.Conn, u64) = (q.arrivals[i].conn, q.arrivals[i].stream)
+    let told: Result<Option<tunnel.quic.Arrival>, quic.Refusal> = try q.arrivals[i].advance(mut q.wire[0].endpoint, l.now())
+    match told {
+        .Ok(.None) => return,
+        .Ok(.Some(.Probed)) => q.proven = true,
+        .Ok(.Some(.Exchange { first })) => {
+            let at: reactor.Stream = q.wire[0].hand_over(mut l, conn, stream, .Near { listener: .Tunnel }, [first])
+            netd.listen.speak(mut l, .Tunnel, at)
+        },
+        .Ok(.Some(.Empty)) | .Err(_) => (),
+    }
+    let _ = q.arrivals.try_remove(i)
+}
+
+/// When something is due besides what the socket's own timer says.
+pub fn QuicLane.due(q: QuicLane) -> Option<u64> {
+    let first: Option<u64> = match q.at {
+        .Rest => q.again,
+        .Asking { until, .. } | .Shaking { until, .. } | .Greeting { until, .. } => .Some(until),
+        .Held { .. } => .None,
+    }
+    for arrival in q.arrivals { first = netd.waits.sooner(first, arrival.deadline()) }
+    netd.waits.sooner(first, q.goodbye)
+}
+
+/// Does what is due.
+pub fn QuicLane.turn(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls) needs { Carrying } {
+    let now: u64 = l.now()
+    if q.goodbye is .Some(at) && now >= at { q.forget_old(mut l) }
+    let i: u64 = 0
+    while i < q.arrivals.len() {
+        let before: u64 = q.arrivals.len()
+        if q.arrivals[i].deadline() is .Some(at) && now >= at { q.arrive(mut l, i) }
+        if q.arrivals.len() == before { i += 1 }
+    }
+    match q.at {
+        .Rest => if q.again is .Some(at) && now >= at {
+            q.again = .None
+            q.dial(mut standing, mut l, mut tls)
+        },
+        .Asking { until, .. } => if now >= until { q.over(mut standing, mut l, unproven("the edge's name was not looked up in time")) },
+        .Shaking { until, .. } => if now >= until { q.over(mut standing, mut l, unproven("no handshake answer")) },
+        .Greeting { until, .. } => if now >= until {
+            // Said, so the edge drops it at once rather than after its idle timeout.
+            q.let_go(mut l, 0, "the hello went unanswered")
+            q.over(mut standing, mut l, unproven("the hello went unanswered"))
+        },
+        .Held { .. } => (),
+    }
+}
+
+// The dial has ended as `outcome`: says so, and sets the time of the next.
+priv fn QuicLane.over(mut q: QuicLane, mut standing: netd.standing.Standing, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, outcome: netd.standing.Outcome) needs { Carrying } {
+    q.let_go(mut l, 0, "")
+    standing.set_quic(false)
+    let lived: u64 = l.now().saturating_sub(q.began)
+    if lived >= STABLE_AFTER || outcome is .Dropped { proven: true, .. } { q.told = false }
+    let next: netd.standing.Next = q.pace.next(outcome, lived)
+    let reason: str = outcome.reason()
+    let wait: str = netd.span.show(next.wait)
+    let fields: [std.log.Field; 2] = [.Str("reason", reason), .Str("wait", wait)]
+    match outcome {
+        .Displaced | .Elsewhere { .. } => std.Log.warn("standing back from the QUIC tunnel", fields),
+        .Deleted => std.Log.warn("the platform deleted this sandbox; no longer dialling QUIC", fields[1..]),
+        .Superseded { .. } => std.Log.info("this copy is on standby; not dialling QUIC", fields[..1]),
+        .Demoted => std.Log.warn("the edge demoted the QUIC tunnel; the WebSocket carries it meanwhile", fields[1..]),
+        .Dropped { .. } => if q.told {
+            std.Log.debug("the QUIC tunnel is still not held", fields[..1])
+        } else {
+            std.Log.info("the edge declares QUIC and it is not held; the WebSocket carries the tunnel meanwhile", fields[..1])
+            q.told = true
+        },
+    }
+    q.again = .Some(l.now().saturating_add(next.wait))
+}
+
+// Ends whatever the dial is at. What it carried ends with it.
+priv fn QuicLane.let_go(mut q: QuicLane, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, code: u64, reason: str) needs { reactor.System, quic.Native } {
+    if q.at is .Asking { stream, .. } { l.reset(stream) }
+    q.at = .Rest
+    q.arrivals.clear()
+    if q.wire.len() == 0 { return }
+    q.wire[0].endpoint.close_all(code, reason, l.now())
+    q.wire[0].flush(mut l)
+    q.forget_old(mut l)
+    std.mem.swap(mut q.old, mut q.wire)
+    q.goodbye = .Some(l.now().saturating_add(GOODBYE))
+}
+
+priv fn QuicLane.forget_old(mut q: QuicLane, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System, quic.Native } {
+    q.goodbye = .None
+    for wire in move std.mem.replace(mut q.old, Vec.new_linear<tunnel.Wire>()) { wire.close(mut l) }
+}
+
+priv fn unproven(why: str) -> netd.standing.Outcome { .Dropped { why: why.clone(), proven: false } }
+
+/// What the edge's close of a held connection says.
+priv fn ended(ending: quic.Ending, proven: bool) -> netd.standing.Outcome {
+    if ending is .Application { code, reason } {
+        if code == tunnel.DISPLACED.to_u64() { return .Displaced }
+        if code == tunnel.HELD_ELSEWHERE.to_u64() { return .Elsewhere { host: reason.clone() } }
+        if code == tunnel.DELETED.to_u64() { return .Deleted }
+        if code == tunnel.DEMOTED.to_u64() { return .Demoted }
+        if code == tunnel.quic.REFUSED { return unproven("the edge refused the tunnel") }
+    }
+    .Dropped { why: worded(ending), proven }
+}
+
+priv fn worded(ending: quic.Ending) -> str {
+    match ending {
+        .Application { code, reason } => if reason.is_empty() { "closed by peer: $code" } else { "closed by peer: $reason (code $code)" },
+        .Transport { code, reason } => if reason.is_empty() { "aborted by peer: $code" } else { "aborted by peer: $reason (code $code)" },
+        .Reset => "reset by peer",
+        .TimedOut | .HandshakeTimedOut => "timed out",
+        .NoVersion => "the peer speaks no version of QUIC that netd does",
+        .Failed { reason, .. } => reason.clone(),
+    }
+}

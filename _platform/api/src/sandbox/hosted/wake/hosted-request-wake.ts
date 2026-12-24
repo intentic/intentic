@@ -16,7 +16,7 @@ import { type HostedWakeContext, type HostedWakeSandbox, wakeHostedSandbox } fro
  * person happened to wake it. Before it sleeps, the daemon names its wake doors (a public path prefix and the SHA-256 of
  * a secret the request carries) with the alarm it saves (hosted-wake-alarm.ts). The edge, missing a tunnel for a plain
  * request, asks here with the request's path and the digests of what it carries, and answers the sender 503 with
- * Retry-After when this says a start is under way (ingress wakes.rs). A matched request starts the machine through the
+ * Retry-After when this says a start is under way (ingress wakes.blood). A matched request starts the machine through the
  * alarm's own path (`wakeHostedSandbox`, cause "request": standing, spent hours, the state gate and metering, and never
  * counted as a person, so `personSeenAt` stays where it was), unawaited, so the edge is answered at once.
  *

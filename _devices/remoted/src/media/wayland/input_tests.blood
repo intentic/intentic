@@ -1,0 +1,127 @@
+namespace remoted.media.wayland.input
+
+const ON: Target = Target { node: 7, logical: (640, 400), picture: cast.geometry.Size { w: 1280, h: 800 } }
+
+fn key(client: u64, key: str, code: str, action: browser_wire.KeyAction, mods: cast.input.Mods) -> cast.input.InputEvent {
+    .Key(cast.input.Key { client, key: key.clone(), code: .Some(code.clone()), id: code.clone(), action, mods, altgr: false })
+}
+
+fn mouse(client: u64, action: browser_wire.PointerAction, button: Option<u8>, buttons: Option<u8>) -> cast.input.InputEvent {
+    .Mouse(cast.input.Mouse { client, action, x: 100, y: 50, button, buttons, mods: cast.input.Mods.none() })
+}
+
+/// What the portal is told of an event, a word for each: `k30+` a key code going down, `s…` a keysym, `b272-` a button, `@` a
+/// motion.
+fn told(mut h: Hands, event: cast.input.InputEvent) -> str {
+    h.handle(event, ON)
+    let words: Vec<str> = []
+    for n in h.take() {
+        let letter: str = match n.method {
+            "NotifyKeyboardKeycode" => "k",
+            "NotifyKeyboardKeysym" => "s",
+            "NotifyPointerButton" => "b",
+            "NotifyPointerAxisDiscrete" => "w",
+            _ => "@",
+        }
+        words.push(match (n.rest[0], n.rest[1]) {
+            (.I32(what), .U32(is)) => "$letter$what${if is == 1 { "+" } else { "-" }}",
+            (.U32(axis), .I32(count)) => "$letter$axis:$count",
+            _ => letter,
+        })
+    }
+    std.text.join(words, " ")
+}
+
+/// Hands whose first key was spent.
+fn hands() -> Hands {
+    let h: Hands = Hands {}
+    h.handle(.Text { text: "" }, ON)
+    let _ = h.take()
+    h
+}
+
+test "dom buttons are evdev's and their bits match" {
+    let bits: [u8; 5] = [1, 4, 2, 8, 16]
+    for b in 0..5 { assert dom_bit(dom_button(b.to_u8()) ?? 0) == bits[b] }
+    assert dom_button(5) is .None
+}
+
+test "the first input is led by a key that types nothing, once" {
+    let h: Hands = Hands {}
+    assert told(mut h, mouse(1, .Move, .None, .None)) == "k240+ k240- @"
+    assert told(mut h, mouse(1, .Move, .None, .None)) == "@"
+}
+
+test "a point of the picture is told in the stream's logical size" {
+    let h: Hands = hands()
+    h.handle(mouse(1, .Move, .None, .None), ON)
+    assert h.take() == [Notice { method: "NotifyPointerMotionAbsolute", rest: [.U32(7), .F64(50.0), .F64(25.0)] }]
+}
+
+test "a key goes by its physical code, with the modifiers its event says" {
+    let h: Hands = hands()
+    let shift: cast.input.Mods = cast.input.Mods { ctrl: .None, shift: .Some(true), alt: .None }
+    let none: cast.input.Mods = cast.input.Mods.none()
+    assert told(mut h, key(1, "a", "KeyA", .Down, none)) == "k30+"
+    assert told(mut h, key(1, "a", "KeyA", .Up, none)) == "k30-"
+    assert told(mut h, key(1, "A", "KeyA", .Press, shift)) == "k42+ k30+ k30- k42-"
+    // One that is held is left as it is, and let go of when an event says that it is up.
+    assert told(mut h, key(1, "Shift", "ShiftLeft", .Down, shift)) == "k42+"
+    assert told(mut h, key(1, "A", "KeyA", .Press, shift)) == "k30+ k30-"
+    let up: cast.input.Mods = cast.input.Mods { ctrl: .None, shift: .Some(false), alt: .None }
+    assert told(mut h, key(1, "a", "KeyA", .Press, up)) == "k42- k30+ k30-"
+}
+
+test "a character that AltGr made is typed by itself with Control and Alt lifted" {
+    let h: Hands = hands()
+    let none: cast.input.Mods = cast.input.Mods.none()
+    assert told(mut h, key(1, "Control", "ControlLeft", .Down, none)) == "k29+"
+    let made: cast.input.Key = cast.input.Key { client: 1, key: "@", code: .Some("KeyQ"), id: "KeyQ", action: .Press, mods: none, altgr: true }
+    assert told(mut h, .Key(made)) == "k29- s64+ s64- k29+"
+}
+
+test "text is typed by its keysyms" {
+    let h: Hands = hands()
+    assert told(mut h, .Text { text: "aą" }) == "s97+ s97- s433+ s433-"
+}
+
+test "one viewer's leaving lets go of what it alone holds" {
+    let h: Hands = hands()
+    let none: cast.input.Mods = cast.input.Mods.none()
+    assert told(mut h, key(1, "a", "KeyA", .Down, none)) == "k30+"
+    assert told(mut h, key(2, "a", "KeyA", .Down, none)) == "k30+"
+    assert told(mut h, key(1, "b", "KeyB", .Down, none)) == "k48+"
+    assert told(mut h, mouse(1, .Down, .Some(0), .None)) == "@ b272+"
+    assert told(mut h, .ReleaseAll { client: 1 }) == "k48- b272-"
+    assert told(mut h, .Shutdown) == "k30-"
+    assert h.held.is_empty() && h.buttons.is_empty()
+}
+
+test "a button is the viewer's who pressed it" {
+    let h: Hands = hands()
+    assert told(mut h, mouse(1, .Down, .Some(0), .Some(1))) == "@ b272+"
+    assert told(mut h, mouse(2, .Down, .Some(0), .None)) == "@"
+    assert told(mut h, mouse(2, .Up, .Some(0), .None)) == "@"
+    assert told(mut h, mouse(2, .Move, .None, .Some(0))) == "@"
+    // Its own `buttons` say that it is up: the release was lost.
+    assert told(mut h, mouse(1, .Move, .None, .Some(0))) == "b272- @"
+}
+
+test "a wheel turns in whole notches and keeps the rest" {
+    let h: Hands = hands()
+    assert told(mut h, .Scroll { x: 1, y: 1, dx: 0.0, dy: 100.0 }) == "@"
+    assert told(mut h, .Scroll { x: 1, y: 1, dx: 0.0, dy: 20.0 }) == "@ w0:1"
+    assert told(mut h, .Scroll { x: 1, y: 1, dx: -240.0, dy: 0.0 }) == "@ w1:-2"
+    assert told(mut h, .Scroll { x: 1, y: 1, dx: std.f64.NAN, dy: std.f64.INFINITY }) == "@"
+}
+
+test "the keys that can be held together have a limit" {
+    let h: Hands = hands()
+    for i in 0..MOST_HELD + 20 {
+        let k: cast.input.Key = cast.input.Key { client: 1, key: "a", code: .None, id: "made up $i", action: .Down, mods: cast.input.Mods.none(), altgr: false }
+        h.handle(.Key(k), ON)
+        let _ = h.take()
+    }
+    assert h.held.len() == MOST_HELD
+    assert told(mut h, .ReleaseAll { client: 1 }) == "s97-"
+}

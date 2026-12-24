@@ -1,0 +1,249 @@
+namespace ic.engine.moves
+
+/// What moved between the engines of this device, what it left behind, and a move in progress: `moves.json`.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Journal {
+    moving: Option<Moving> = .None
+    @jsonx.Json(default: true)
+    moved: Vec<Moved> = []
+    /// What moves made on the engine they carry to and have not yet finished or undone.
+    @jsonx.Json(omit: true, default: true)
+    made: Vec<Made> = []
+}
+
+/// WHAT A MOVE MAKES ON THE OTHER ENGINE, WRITTEN DOWN BEFORE IT IS MADE: one volume or container on the engine `on`
+/// for `slug`, a copy and never the only one. The record goes once the move finishes (they are the live ones then) or
+/// its undo has removed them, so a record still here names a copy of what the source still has, which the next move may
+/// replace.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Made {
+    slug: str
+    /// Where it was made, by its id ([[Place]]).
+    on: str
+    name: str
+    /// A container rather than a volume.
+    container: bool = false
+}
+
+/// A move under way.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Moving {
+    pid: u32
+    to: str
+    started: u64
+    heartbeat: u64
+    /// Where it carries from, by its id ([[Place]]). An entry of ic 1.429.0 or older names only `to`.
+    @jsonx.Json(omit: true)
+    from: Option<str> = .None
+    /// The move's own log, where its rollback adds its line.
+    @jsonx.Json(omit: true)
+    log: Option<str> = .None
+    /// What each sandbox's move has done so far, written before each step that changes the source. `.None` in an entry
+    /// an older ic wrote, which recorded nothing: that one is recovered by ic's own names alone.
+    @jsonx.Json(omit: true)
+    progress: Option<Vec<Carried>> = .None
+}
+
+/// What one sandbox's move has done, for an ic that finds the move interrupted.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Carried {
+    slug: str
+    /// Containers renamed aside on the source: its own name, then the `.moved` one.
+    @jsonx.Json(default: true)
+    renamed: Vec<(str, str)> = []
+    /// Which of them were running, to start again.
+    @jsonx.Json(default: true)
+    running: Vec<str> = []
+    /// Images committed from companions on the source, to carry them.
+    @jsonx.Json(default: true)
+    committed: Vec<str> = []
+    /// Volumes this move created on the target.
+    @jsonx.Json(default: true)
+    created_volumes: Vec<str> = []
+    /// Containers this move created on the target, the sandbox's included.
+    @jsonx.Json(default: true)
+    created_containers: Vec<str> = []
+    /// Every volume carried, by name: what the source keeps for the days.
+    @jsonx.Json(default: true)
+    volumes: Vec<str> = []
+    /// Its channel record as it was, which coming up on the other engine rewrites.
+    @jsonx.Json(omit: true)
+    record: Option<str> = .None
+}
+
+/// One sandbox carried across, and the copies it left on the engine it left.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Moved {
+    slug: str
+    from: str
+    to: str
+    at: u64
+    /// The stopped containers left behind, by their `.moved` names.
+    containers: Vec<str>
+    volumes: Vec<str>
+    /// The images committed from containers beside the sandbox to carry them, left on the engine they came from.
+    @jsonx.Json(default: true)
+    images: Vec<str> = []
+    remove_after: u64
+    removed: bool = false
+    /// A device move's own: the move that left this copy, which a move back matches against the arrival the other
+    /// computer kept of it; the owner's name for the sandbox; and what its volumes held, for `ic sandbox moved`. Absent
+    /// on an engine move's entry.
+    @jsonx.Json(omit: true)
+    move_id: Option<str> = .None
+    @jsonx.Json(omit: true)
+    name: Option<str> = .None
+    @jsonx.Json(omit: true)
+    bytes: Option<u64> = .None
+    /// The engine it was left on, by its id, on a computer that has two.
+    @jsonx.Json(omit: true)
+    engine: Option<str> = .None
+}
+
+/// How long the copies a move leaves behind are kept before [[cleanup]] removes them.
+pub const KEEP_DAYS: u64 = 7
+pub const DAY_MS: u64 = 24 * 60 * 60 * 1000
+
+/// The [[Moved.from]] of a copy that a move to another computer left on this one: no engine of this device, just the
+/// docker this ic runs against.
+pub const DEVICE_FROM: str = "device"
+
+/// How long one change waits for another ic to finish its own. Each takes as long as a small file takes to write.
+const JOURNAL_WAIT: std.time.Duration = std.time.seconds(20)
+
+/// The journal of this device; an empty one when there is none or it does not read.
+pub fn load_journal() -> Journal needs { std.sys.Env, std.sys.Fs } {
+    let path = ic.files.join(ic_client.engine.dir() ?? "", ic_client.engine.MOVES)
+    (try jsonx.decode<Journal>(ic.files.text(path) ?? "")).ok() ?? Journal {}
+}
+
+/// Changes the journal. The next ic must find what this one wrote whatever happens in between, a power cut included.
+pub fn update_journal(change: (mut Journal) -> ())
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let .Some(dir) = ic_client.engine.dir() else { fail ic.Fail { said: "no home folder" } }
+    change_file(ic.files.join(dir, ic_client.engine.MOVES), { kept =>
+        let journal = (try jsonx.decode<Journal>(kept)).ok() ?? Journal {}
+        change(mut journal)
+        jsonx.encode(journal)
+    })?
+}
+
+/// Rewrites a small file that several ic share, as `next` makes it of the text that is there (empty for none). One
+/// change at a time: a heartbeat and a step of the same move, or two ic at once, would each lose what the other wrote.
+/// A file that is there and cannot be read is left alone, since what it says would be lost. Only this account may read
+/// it.
+pub fn change_file(path: str, next: (str) -> str) needs { std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let dir = ic.files.parent(path) ?? ""
+    try { std.sys.Fs.make_dir_all(dir)? } catch {
+        e => fail ic.Fail { said: "could not create $dir: ${bounded.words(e.kind)}" },
+    }
+    let lock = "$path.lock"
+    let turn = try { std.sys.Fs.open(lock, .ReadWriteCreate)? } catch {
+        e => fail ic.Fail { said: "could not open $lock: ${bounded.words(e.kind)}" },
+    }
+    defer std.sys.Fs.close_quiet(move turn)
+    // Past the wait, or on a file system that cannot lock, the change is made all the same.
+    let _ = try ic.util.lock_waiting(turn, JOURNAL_WAIT, { => false })
+    let kept = match ic.files.read(path) {
+        .Text { text } => text,
+        .Absent => "",
+        .Unreadable { why } => fail ic.Fail { said: "could not read $path: $why" },
+    }
+    try { ic.files.replace(path, std.bytes.of_str(next(kept)), 0o600)? } catch {
+        e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// The `.moved` containers a recorded move still keeps for its days, whatever sandbox they are of.
+pub fn kept_copies() -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let now = ic.util.now_ms()
+    let kept: Vec<str> = []
+    for moved in load_journal().moved {
+        if !moved.removed && moved.remove_after > now { for name in moved.containers { kept.push(name.clone()) } }
+    }
+    kept
+}
+
+/// Whether a move left `name` on `on` for `slug` without finishing or undoing it.
+fn made_by_a_move(journal: Journal, slug: str, on: str, name: str) -> bool {
+    journal.made.any({ made => made.slug == slug && made.on == on && made.name == name })
+}
+
+/// Writes `name` down as made on `on` for `slug`, once.
+fn note_made(slug: str, on: Place, name: str, container: bool)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    update_journal({ mut journal =>
+        if !made_by_a_move(journal, slug, on.id(), name) {
+            journal.made.push(Made { slug: slug.clone(), on: on.id(), name: name.clone(), container })
+        }
+    })?
+}
+
+/// Drops the records of what was made on `on` for `slug`: those of `names`, or every one for `.None`.
+fn forget_made(mut journal: Journal, slug: str, on: str, names: Option<Vec<str>>) {
+    journal.made.retain({ made =>
+        made.slug != slug || made.on != on || (names is .Some(some) && !some.contains(made.name))
+    })
+}
+
+/// A move that carried every sandbox, written down as finished: what it made is the sandboxes now, and the source's
+/// copies are kept for [[KEEP_DAYS]].
+fn record_finished(mut journal: Journal, carried: [Carried], from: Place, to: Place, now: u64) {
+    journal.moving = .None
+    for carry in carried {
+        forget_made(mut journal, carry.slug, to.id(), .None)
+        // A move back makes the copies the earlier move left on this engine the live ones again, and the record of
+        // them is over.
+        for earlier in mut journal.moved {
+            if earlier.slug == carry.slug && earlier.from == to.id() { earlier.removed = true }
+        }
+        journal.moved.push(Moved {
+            slug: carry.slug.clone(),
+            from: from.id(),
+            to: to.id(),
+            at: now,
+            containers: [aside.1.clone() for aside in carry.renamed],
+            volumes: carry.volumes.clone(),
+            images: carry.committed.clone(),
+            remove_after: now + KEEP_DAYS * DAY_MS,
+        })
+    }
+}
+
+/// Writes a sandbox's progress into the move's entry, with a heartbeat: before each step that changes the source, so an
+/// ic killed at any point leaves what its successor needs to undo it ([[recover]]).
+fn keep_progress(carry: Carried) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let now = ic.util.now_ms()
+    update_journal({ mut journal => say_alive(mut journal, now, .Some(carry.clone())) })?
+}
+
+/// The move says that it is alive. Nothing depends on one beat, so one that cannot be written is left out.
+fn heartbeat() needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    if load_journal().moving is .None { return }
+    let now = ic.util.now_ms()
+    let _ = try update_journal({ mut journal => say_alive(mut journal, now, .None) })
+}
+
+priv fn say_alive(mut journal: Journal, now: u64, done: Option<Carried>) {
+    let .Some(moving) = journal.moving.take() else { return }
+    moving.heartbeat = now
+    if done is .Some(carry) { record_progress(mut moving, carry) }
+    journal.moving = .Some(moving)
+}
+
+/// `carry` as the entry's record of its sandbox, in place of the one before.
+fn record_progress(mut moving: Moving, carry: Carried) {
+    let progress = moving.progress.take() ?? []
+    match progress.find_index({ known => known.slug == carry.slug }) {
+        .Some(at) => progress[at] = carry.clone(),
+        .None => progress.push(carry.clone()),
+    }
+    moving.progress = .Some(progress)
+}

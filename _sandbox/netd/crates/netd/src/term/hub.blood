@@ -1,0 +1,359 @@
+/// One tmux control client's session, shared by every socket viewing it: the pane's output is decoded once and handed to an
+/// outbox per viewer, and a viewer that joins, or falls behind and drains, is given a snapshot cut exactly where its live output
+/// resumes.
+///
+/// A hub holds what was asked of tmux and not yet answered, where the session stands and who watches. It is told what the client
+/// wrote (`event`) and what its viewers want, and leaves what tmux is to be written in `pending`.
+namespace netd.term.hub
+
+/// tmux keeps 100k lines a pane. All of it on every attach would be tens of MB.
+const HISTORY_LINES: u32 = 5000
+
+/// One hex byte per `send-keys -H` argument. A paste is sliced this wide so that no command line grows unbounded.
+const INPUT_CHUNK: u64 = 1024
+
+/// Inputs held while no pane is known yet, since eating the first keystroke reads as broken. Past either they are dropped.
+priv const QUEUED_INPUTS_MOST: u64 = 256
+priv const QUEUED_BYTES_MOST: u64 = 16 * 1024 * 1024
+
+/// What may wait for a tmux that has stopped reading. Keystrokes past it are dropped, as they would mean nothing by the time it
+/// reads again.
+const PENDING_MOST: u64 = 64 * 1024 * 1024
+
+@derive(Copy, Eq, Show)
+priv enum Part { Location, State, Saved, Normal, Screen }
+
+/// What the next reply answers.
+@derive(Copy, Eq, Show)
+priv enum Expect {
+    Ignore
+    Part { batch: u64, part: Part }
+}
+
+/// The replies of one snapshot, as they come in. None where tmux answered with an error.
+priv struct Parts {
+    location: Option<Vec<Vec<u8>>> = .None
+    state: Option<Vec<Vec<u8>>> = .None
+    saved: Option<Vec<Vec<u8>>> = .None
+    normal: Option<Vec<Vec<u8>>> = .None
+}
+
+/// How much of the pane fits one viewer, and whether it shows the pane right now.
+@derive(Copy, Eq, Show)
+priv struct Viewport { grid: netd.term.outbox.Grid, shown: bool }
+
+priv struct Viewer {
+    id: u64
+    outbox: netd.term.outbox.Outbox
+    viewport: Option<Viewport>
+}
+
+pub struct Hub {
+    priv viewers: Vec<Viewer> = []
+    priv grid: Option<netd.term.outbox.Grid> = .None
+    /// The replies still to come, from `answered` on, oldest first.
+    priv expected: Vec<Expect> = []
+    priv answered: u64 = 0
+    priv batch: u64 = 0
+    priv parts: Parts
+    priv location: Option<netd.term.screen.PaneLocation> = .None
+    priv queued: Vec<Vec<u8>> = []
+    priv queued_bytes: u64 = 0
+    /// Why the attach failed, in tmux's own words.
+    priv attach_error: Option<str> = .None
+    priv out: Vec<u8> = []
+    priv wrote: u64 = 0
+    /// The watch for a password typed at a hidden prompt, in a session of the editor's.
+    priv hidden: Option<netd.term.hidden.Tap> = .None
+    priv entered: Vec<netd.term.hidden.Entered> = []
+}
+
+/// `watched`: a line typed with echo off is noticed (`entered`).
+pub fn Hub.new(watched: bool) -> Hub {
+    Hub {
+        parts: Parts {},
+        hidden: if watched { .Some(netd.term.hidden.Tap.new()) } else { .None },
+    }
+}
+
+/// Whether lines typed with echo off are noticed.
+pub fn Hub.watches(h: Hub) -> bool { h.hidden is .Some(_) }
+
+pub fn Hub.is_empty(h: Hub) -> bool { h.viewers.is_empty() }
+
+pub fn Hub.tty(h: Hub) -> Option<str> { if h.location is .Some(at) { at.tty.clone() } else { .None } }
+
+pub fn Hub.attach_error(h: Hub) -> Option<str> { h.attach_error.clone() }
+
+/// The lines typed with echo off since this was last asked.
+pub fn Hub.entered(mut h: Hub) -> Vec<netd.term.hidden.Entered> { std.mem.take(mut h.entered) }
+
+/// What tmux's stdin has yet to be written.
+pub fn Hub.pending(h: Hub) -> [u8] { h.out.view_of()[h.wrote..] }
+
+/// `count` bytes of `pending` are on their way.
+pub fn Hub.wrote(mut h: Hub, count: u64) {
+    h.wrote += count
+    if h.wrote >= h.out.len() {
+        h.out = []
+        h.wrote = 0
+    } else if h.wrote > h.out.len() / 2 {
+        h.out.drop_front(h.wrote)
+        h.wrote = 0
+    }
+}
+
+priv fn Hub.place(h: Hub, viewer: u64) -> Option<u64> {
+    for i in 0..h.viewers.len() { if h.viewers[i].id == viewer { return .Some(i) } }
+    .None
+}
+
+priv fn Hub.ask(mut h: Hub, command: str, expect: Expect) {
+    h.out.push_bytes(command)
+    h.out.push('\n')
+    h.expected.push(expect)
+}
+
+/// Where the client stands and what its pane shows, asked in one write so that tmux answers them all at one moment: the last reply
+/// is the cut, output before it is in the captures and output after it is new.
+priv fn Hub.snapshot(mut h: Hub) -> u64 {
+    h.batch += 1
+    let batch: u64 = h.batch
+    h.ask("display-message -p -F '${netd.term.screen.LOCATION_FORMAT}'", .Part { batch, part: .Location })
+    h.ask("display-message -p -F '${netd.term.screen.PANE_STATE_FORMAT}'", .Part { batch, part: .State })
+    // `-a` is the screen saved under an alternate one, and an error without one. It has the history.
+    h.ask("capture-pane -p -e -J -a -S -$HISTORY_LINES", .Part { batch, part: .Saved })
+    h.ask("capture-pane -p -e -J -S -$HISTORY_LINES", .Part { batch, part: .Normal })
+    h.ask("capture-pane -p -e -J", .Part { batch, part: .Screen })
+    batch
+}
+
+priv fn Hub.send_keys(mut h: Hub, pane: str, bytes: [u8]) {
+    if h.out.len() - h.wrote > PENDING_MOST { return }
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end: u64 = if bytes.len() - at > INPUT_CHUNK { at + INPUT_CHUNK } else { bytes.len() }
+        h.out.push_bytes("send-keys -t $pane -H")
+        for byte in bytes[at..end] {
+            h.out.push(' ')
+            h.out.push(HEX.byte((byte >> 4).to_u64()))
+            h.out.push(HEX.byte((byte & 15).to_u64()))
+        }
+        h.out.push('\n')
+        h.expected.push(.Ignore)
+        at = end
+    }
+}
+
+priv const HEX: str = "0123456789abcdef"
+
+/// The smallest of each axis over the viewers that count, so that what is drawn fits every one of them at the editor's own font
+/// size, without scaling or clipping.
+priv fn Hub.smallest(h: Hub, shown_only: bool) -> Option<netd.term.outbox.Grid> {
+    let least: Option<netd.term.outbox.Grid> = .None
+    for viewer in h.viewers {
+        if viewer.viewport is .Some(at) && (at.shown || !shown_only) {
+            least = if least is .Some(so_far) {
+                .Some(netd.term.outbox.Grid { cols: if at.grid.cols < so_far.cols { at.grid.cols } else { so_far.cols }, rows: if at.grid.rows < so_far.rows { at.grid.rows } else { so_far.rows } })
+            } else {
+                .Some(at.grid)
+            }
+        }
+    }
+    least
+}
+
+/// A viewer out of sight bounds nothing: a panel left docked at a few rows in a window behind this one held the pane at those rows
+/// here. With none in sight the grid stays where it is, and only a pane with no grid yet takes the smallest viewer out of sight, so
+/// that a session opened in a hidden tab is still born at that tab's size.
+priv fn Hub.reconcile_grid(mut h: Hub) {
+    let shown: Option<netd.term.outbox.Grid> = h.smallest(true)
+    let .Some(grid) = (if shown is .None && h.grid is .None { h.smallest(false) } else { shown }) else { return }
+    if h.grid == .Some(grid) { return }
+    h.grid = .Some(grid)
+    h.ask("refresh-client -C ${grid.cols}x${grid.rows}", .Ignore)
+    for viewer in mut h.viewers { viewer.outbox.resized(grid) }
+}
+
+/// Seats a viewer. `shown` is false for a socket opened out of sight (`away=1`): its size bounds nothing until its first resize.
+pub fn Hub.join(mut h: Hub, viewer: u64, grid: netd.term.outbox.Grid, shown: bool) {
+    let viewport: Option<Viewport> = if grid.cols > 0 && grid.rows > 0 { .Some(Viewport { grid, shown }) } else { .None }
+    h.viewers.push(Viewer { id: viewer, outbox: netd.term.outbox.Outbox.waiting(), viewport })
+    h.reconcile_grid()
+    let last: u64 = h.viewers.len() - 1
+    if h.grid is .Some(shared) { h.viewers[last].outbox.resized(shared) }
+    let batch: u64 = h.snapshot()
+    h.viewers[last].outbox.wait_for(batch)
+}
+
+pub fn Hub.leave(mut h: Hub, viewer: u64) {
+    let .Some(i) = h.place(viewer) else { return }
+    let _ = try h.viewers.swap_remove(i)
+    h.reconcile_grid()
+}
+
+/// Keystrokes from any viewer, into the one pane they share.
+pub fn Hub.input(mut h: Hub, bytes: [u8]) needs { netd.native.Native } {
+    if bytes.len() == 0 { return }
+    let .Some(at) = h.location.clone() else {
+        if h.queued.len() < QUEUED_INPUTS_MOST && bytes.len() <= QUEUED_BYTES_MOST - h.queued_bytes {
+            h.queued.push(bytes.to_vec())
+            h.queued_bytes += bytes.len()
+        }
+        return
+    }
+    h.watch_input(at.tty, bytes)
+    h.send_keys(at.pane, bytes)
+}
+
+/// Input on its way to the pane, shown to the session's watch first: a line it saw typed with echo off is told.
+priv fn Hub.watch_input(mut h: Hub, tty: Option<str>, bytes: [u8]) needs { netd.native.Native } {
+    let taken: Option<netd.term.hidden.Tap> = h.hidden.take()
+    let .Some(tap) = move taken else { return }
+    let hidden: bool = tap.wonders() && tty is .Some(path) && netd.term.hidden.echo_off(path)
+    if tap.input(bytes, hidden) is .Some(entered) { h.entered.push(entered) }
+    h.hidden = .Some(tap)
+}
+
+pub fn Hub.resize(mut h: Hub, viewer: u64, grid: netd.term.outbox.Grid) {
+    if grid.cols == 0 || grid.rows == 0 { return }
+    let .Some(i) = h.place(viewer) else { return }
+    h.viewers[i].viewport = .Some(Viewport { grid, shown: true })
+    h.reconcile_grid()
+}
+
+/// The viewer no longer shows the pane.
+pub fn Hub.away(mut h: Hub, viewer: u64) {
+    let .Some(i) = h.place(viewer) else { return }
+    if h.viewers[i].viewport is .Some(at) {
+        h.viewers[i].viewport = .Some(Viewport { grid: at.grid, shown: false })
+        h.reconcile_grid()
+    }
+}
+
+/// A viewer that has drained after a stall takes the pane as it stands.
+pub fn Hub.resync(mut h: Hub, viewer: u64) {
+    let .Some(i) = h.place(viewer) else { return }
+    let batch: u64 = h.snapshot()
+    h.viewers[i].outbox.wait_for(batch)
+}
+
+/// What a viewer's socket sends next, `most` bytes of the pane at most.
+pub fn Hub.take(mut h: Hub, viewer: u64, most: u64) -> netd.term.outbox.Taken {
+    let .Some(i) = h.place(viewer) else { return .Nothing }
+    h.viewers[i].outbox.take(most)
+}
+
+/// The viewers with something new to take since this was last asked.
+pub fn Hub.woken(mut h: Hub) -> Vec<u64> {
+    let woken: Vec<u64> = []
+    for viewer in mut h.viewers { if viewer.outbox.woke() { woken.push(viewer.id) } }
+    woken
+}
+
+pub fn Hub.end(mut h: Hub, end: netd.term.outbox.End) { for viewer in mut h.viewers { viewer.outbox.end(end) } }
+
+/// What the client's stdout said. Its exit, when this is it.
+pub fn Hub.event(mut h: Hub, move event: netd.term.control.Event) -> Option<netd.term.outbox.End> {
+    match move event {
+        .Output { pane, bytes } => {
+            // Another pane's output is never this one's, not even that of the pane it is about to follow.
+            if h.location is .Some(at) && at.pane == pane { h.output(bytes.view_of()) }
+        },
+        .Reply { ok, initial, lines } => h.reply(ok, initial, lines),
+        .Notice { name, args } => h.notice(name, args),
+        .Exit { reason } => return .Some(netd.term.outbox.End { code: 0, reason }),
+    }
+    .None
+}
+
+priv fn Hub.output(mut h: Hub, bytes: [u8]) {
+    let taken: Option<netd.term.hidden.Tap> = h.hidden.take()
+    if move taken is .Some(tap) {
+        let watching: netd.term.hidden.Tap = tap
+        watching.output(bytes)
+        h.hidden = .Some(watching)
+    }
+    for viewer in mut h.viewers { viewer.outbox.output(bytes) }
+}
+
+priv fn Hub.next_expected(mut h: Hub) -> Expect {
+    if h.answered == h.expected.len() { return .Ignore }
+    let next: Expect = h.expected[h.answered]
+    h.answered += 1
+    if h.answered == h.expected.len() || h.answered > 1024 {
+        h.expected.drop_front(h.answered)
+        h.answered = 0
+    }
+    next
+}
+
+fn Hub.reply(mut h: Hub, ok: bool, initial: bool, move lines: Vec<Vec<u8>>) {
+    // The attach's own answer. A failure is followed by a bare `%exit`, so its words are kept for that.
+    if initial {
+        if !ok {
+            let words: Vec<str> = []
+            for line in lines { words.push(std.text.from_utf8_lossy(line.view_of())) }
+            h.attach_error = .Some(std.text.join(words, " ").trim().clone())
+        }
+        return
+    }
+    let .Part { batch, part } = h.next_expected() else { return }
+    let said: Option<Vec<Vec<u8>>> = if ok { .Some(lines) } else { .None }
+    match part {
+        .Location => h.parts.location = said,
+        .State => h.parts.state = said,
+        .Saved => h.parts.saved = said,
+        .Normal => h.parts.normal = said,
+        .Screen => h.cut(batch, said),
+    }
+}
+
+priv fn first_line(lines: Option<Vec<Vec<u8>>>) -> str {
+    if lines is .Some(rows) && rows.len() > 0 { std.text.from_utf8_lossy(rows[0].view_of()) } else { "" }
+}
+
+priv fn Hub.cut(mut h: Hub, batch: u64, move screen: Option<Vec<Vec<u8>>>) {
+    let parts: Parts = std.mem.replace(mut h.parts, Parts {})
+    let found: Option<netd.term.screen.PaneLocation> = netd.term.screen.location(first_line(parts.location))
+    let snapshot: Option<std.bytes.Bytes> = if netd.term.screen.pane_state(first_line(parts.state)) is .Some(state) {
+        .Some(if state.alternate {
+            netd.term.screen.synthesize(parts.saved ?? [], screen ?? [], state)
+        } else {
+            netd.term.screen.synthesize(parts.normal ?? [], [], state)
+        })
+    } else {
+        .None
+    }
+    let moved: bool = false
+    if found is .Some(at) {
+        moved = if h.location is .Some(before) { before.pane != at.pane } else { true }
+        h.location = .Some(at.clone())
+        let queued: Vec<Vec<u8>> = std.mem.take(mut h.queued)
+        h.queued_bytes = 0
+        for bytes in queued { h.send_keys(at.pane, bytes.view_of()) }
+    }
+    for i in 0..h.viewers.len() {
+        if snapshot is .Some(bytes) {
+            h.viewers[i].outbox.cut(batch, .Some(bytes.view_of()), moved)
+        } else {
+            h.viewers[i].outbox.cut(batch, .None, moved)
+        }
+    }
+}
+
+/// Notices are broadcast to every control client on the server. The session or window each names is how one is told apart as this
+/// client's own.
+priv fn Hub.notice(mut h: Hub, name: str, args: str) {
+    let .Some(at) = h.location.clone() else { return }
+    let space: u64 = std.bytes.find_byte(args, 0, args.len(), ' ')
+    let first: str = args[..space].clone()
+    let second: str = if space < args.len() { args[space + 1..].clone() } else { "" }
+    let follow: bool = match name {
+        "session-window-changed" => first == at.session && second != at.window,
+        "window-pane-changed" => first == at.window && second != at.pane,
+        "session-changed" => true,
+        _ => false,
+    }
+    if follow { let _ = h.snapshot() }
+}

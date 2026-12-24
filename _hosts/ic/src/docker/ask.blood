@@ -1,0 +1,480 @@
+/// Questions to docker.
+///
+/// EVERY QUESTION TO THE ENGINE HAS A DEADLINE. A wedged engine (Docker Desktop after `wsl --shutdown`, a host disk
+/// that filled) does not fail `docker version`: it never answers it, and an unbounded call parks the flow for good.
+namespace ic.docker
+
+/// How long the engine may take to say who it is before it counts as not answering.
+pub const ENGINE_PROBE: std.time.Duration = std.time.seconds(20)
+
+/// How long a read (`inspect`, `ps`, an exec of curl) may take before it counts as unanswered.
+pub const READ_LIMIT: std.time.Duration = std.time.seconds(20)
+
+/// For what takes as long as it takes: a container started, removed or stopped.
+const TO_ITS_END: std.time.Duration = std.time.seconds(365 * 24 * 3600)
+
+/// What the engine said when asked who it is.
+@derive(Eq, Show)
+pub enum Engine {
+    /// It answered, with the kind of container it runs: `linux`, or `windows` on a Docker Desktop switched to Windows
+    /// containers.
+    Up { os: str },
+    /// There is no docker CLI to ask with.
+    NoCli,
+    /// Nothing is listening: the engine is not running (or, inside WSL, Docker Desktop's integration is absent).
+    Down { said: str },
+    /// The engine is up and turned this account away: Windows' "Access is denied" on its pipe, or a Unix socket this
+    /// user may not open.
+    Denied { said: str },
+    /// Something answered, with an error: the 500 a Docker Desktop answers forever once its VM went away.
+    Erroring { said: str },
+    /// Asked, and no answer came before the deadline: an engine that is blocked rather than down.
+    Silent,
+}
+
+pub fn Engine.up(e: Engine) -> bool { e is .Up { .. } }
+
+/// `docker version` with a server format, bounded: one fast round trip that names both whether the engine answers and
+/// what it runs. `docker info` aggregates CLI-plugin data and can hang (docker-scout, buildx), so it is not it.
+pub fn engine(limit: std.time.Duration) -> Engine needs { Cli } { engine_on(Route.target(), limit) }
+
+/// [[engine]] of an engine that this run is not on, or not yet.
+pub fn engine_on(target: Target, limit: std.time.Duration) -> Engine needs { Cli } {
+    let .Ok(ran) = try bounded_run(command_on(target, ["version", "--format", "{{.Server.Os}}"]), limit) else {
+        return .NoCli
+    }
+    if ran.timed_out { return .Silent }
+    if !ran.success() { return refusal_kind(ran.stderr) }
+    let os = ran.stdout.trim().lower()
+    .Up { os: if os.len() == 0 { "linux" } else { os } }
+}
+
+/// Which of the three refusals docker's own words describe, by the classifier the desktop app reads them with too. An
+/// answer with an error in it outranks the rest: a pipe that answered 500 is an engine that exists and is broken, which
+/// no start fixes. Anything unrecognised is read as down, the reading whose fix (start it) is the safe one to try.
+pub fn refusal_kind(stderr: str) -> Engine {
+    let said = stderr.trim()
+    match docker_host.refusal.classify(said) {
+        .Erroring => .Erroring { said },
+        .Denied => .Denied { said },
+        .Down => .Down { said },
+    }
+}
+
+pub fn daemon_reachable() -> bool needs { Cli } { engine(ENGINE_PROBE).up() }
+
+/// Why the daemon could not be reached, in the CLI's own words, `.None` when it answered. The words matter on Windows:
+/// "Access is denied" is an engine that is up and refusing this account, which is a different requirement from one that
+/// is not running, and nothing but this text tells the two apart.
+pub fn daemon_refusal() -> Option<str> needs { Cli } {
+    match engine(ENGINE_PROBE) {
+        .Up { .. } => .None,
+        .NoCli => .Some("could not run docker: it is not installed"),
+        .Silent => .Some("docker's engine did not answer within ${ic.util.seconds(ENGINE_PROBE)}s"),
+        .Down { said } => .Some(said),
+        .Denied { said } => .Some(said),
+        .Erroring { said } => .Some(said),
+    }
+}
+
+/// Which kind of container this daemon runs, lowercased.
+pub fn server_os() -> Option<str> needs { Cli } { if engine(ENGINE_PROBE) is .Up { os } { .Some(os) } else { .None } }
+
+/// What is wrong, and what to do about it, with a daemon that runs another kind of container than ours. A sandbox is a
+/// Linux container. A daemon too old to say what it runs has done nothing wrong.
+pub fn wrong_container_platform(server_os: Option<str>) -> Option<(str, str)> {
+    let os = server_os ?? "linux"
+    if os == "linux" { return .None }
+    .Some((
+        "the docker daemon is running, but it runs $os containers — a sandbox is a Linux container.",
+        "on Windows: switch Docker Desktop to Linux containers (right-click the tray icon → \"Switch to Linux containers\"), then re-run.",
+    ))
+}
+
+/// The docker gate every flow shares: present AND reachable AND able to run our containers. The diagnoses, and their
+/// prose, live in [[ic.checks.check_docker]], so the all-at-once preflight and this hard gate can never drift apart;
+/// this joins problem and fix back into the one terminal sentence a stopping flow prints.
+pub fn require_daemon() needs { Cli, std.sys.Fs } fails { ic.Fail } {
+    if ic.checks.check_docker() is .Fail { problem, remedy } { fail ic.Fail { said: "$problem\n       $remedy" } }
+}
+
+/// The deadline itself, for any command. The child stays in ic's own process group so a Ctrl-C at the terminal still
+/// reaches it. Output is trimmed at the end, which is how every reader takes it.
+pub fn bounded_run(cmd: bounded.Cmd, limit: std.time.Duration) -> bounded.Captured
+    needs { bounded.Programs } fails { ic.Fail }
+{
+    let ran = try { bounded.Programs.capture(cmd, limit)? } catch {
+        e => fail ic.Fail { said: "could not run ${e.program}: ${e.reason()}" },
+    }
+    ran.stdout = ran.stdout.trim_end()
+    ran.stderr = ran.stderr.trim_end()
+    ran
+}
+
+/// Any command with a deadline: the host's own tools (`systemctl`, `tasklist.exe`, `df`) that a diagnosis asks. One
+/// that is docker goes to the engine this run is on.
+pub fn run_bounded(program: str, args: [str], limit: std.time.Duration) -> bounded.Captured
+    needs { Cli } fails { ic.Fail }
+{
+    let name = (ic.files.name_of(program) ?? "").ascii_lower_str()
+    if name == "docker" || name == "docker.exe" {
+        bounded_run(bounded.Cmd { program: program.clone(), ..command(args) }, limit)?
+    } else {
+        bounded_run(bounded.cmd(program, args.to_vec()), limit)?
+    }
+}
+
+/// A docker command that must not be able to hang the flow. Killing the CLI at the deadline is all this can do, though.
+/// A container that a `docker run` started keeps running inside the daemon without it, so a caller that starts one
+/// names it and removes it by that name when `timed_out` comes back.
+pub fn capture_bounded(args: [str], limit: std.time.Duration) -> bounded.Captured needs { Cli } fails { ic.Fail } {
+    bounded_run(command(args), limit)?
+}
+
+/// [[capture_bounded]] against an explicit engine.
+pub fn capture_on(target: Target, args: [str], limit: std.time.Duration) -> bounded.Captured
+    needs { Cli } fails { ic.Fail }
+{
+    bounded_run(command_on(target, args), limit)?
+}
+
+/// What a bounded read came back with: an answer, docker's refusal (a container that does not exist, a daemon that is
+/// down), or nothing before the deadline. The last two lead to different verdicts, so they are kept apart.
+@derive(Eq, Show)
+pub enum Asked {
+    Said { text: str },
+    Refused { why: str },
+    Silent,
+}
+
+pub fn Asked.said(asked: Asked) -> Option<str> { if asked is .Said { text } { .Some(text.clone()) } else { .None } }
+
+/// Asks docker something with a deadline.
+pub fn ask(args: [str], limit: std.time.Duration) -> Asked needs { Cli } {
+    let ran = try { capture_bounded(args, limit)? } catch { e => return .Refused { why: e.said } }
+    if ran.timed_out { return .Silent }
+    if ran.success() { .Said { text: ran.stdout } } else { .Refused { why: ran.stderr } }
+}
+
+/// Whether it exited with zero, its output unseen.
+pub fn ok(args: [str]) -> bool needs { Cli } { try_capture(args) is .Some(_) }
+
+/// Best-effort side effect (`docker rm -f … || true`).
+pub fn quiet(args: [str]) needs { Cli } { let _ = ok(args) }
+
+/// What it printed. A failure carries docker's own words, trimmed to their useful core.
+pub fn capture(args: [str]) -> str needs { Cli } fails { ic.Fail } {
+    let ran = capture_bounded(args, TO_ITS_END)?
+    if !ran.success() { fail ic.Fail { said: "docker ${if args.len() > 0 { args[0] } else { "" }} failed: ${ran.stderr.trim()}" } }
+    ran.stdout
+}
+
+/// What it printed, `.None` on any failure.
+pub fn try_capture(args: [str]) -> Option<str> needs { Cli } {
+    let .Ok(ran) = try capture_bounded(args, TO_ITS_END) else { return .None }
+    if ran.success() { .Some(ran.stdout) } else { .None }
+}
+
+/// Runs with `input` on standard input, its output captured and what it says beside it in the log: the shape every
+/// run-contract invocation uses (`docker run -i --rm --entrypoint intentic … <env pairs on stdin>`).
+pub fn capture_with_stdin(args: [str], input: [u8], log: ic.logfile.Log) -> str
+    needs { Cli, std.sys.Fs } fails { ic.Fail }
+{
+    let ran = try { bounded.Programs.capture(command(args).with_input(input.to_vec()), TO_ITS_END)? } catch {
+        e => fail ic.Fail { said: "could not run docker: ${e.reason()}" },
+    }
+    log.write(ran.stderr)
+    if !ran.success() { fail ic.Fail { said: "docker run failed (see the log)" } }
+    ran.stdout.trim_end()
+}
+
+pub fn cli_present() -> bool needs { Cli } {
+    // `docker --version` is client-only: no daemon round-trip, fails only when the binary is absent.
+    ok(["--version"])
+}
+
+/// Whether this process may do what root may: the question the docker group is about.
+pub fn is_root() -> bool needs { bounded.Programs } {
+    let .Ok(ran) = try bounded.Programs.capture(bounded.cmd("id", ["-u"]), READ_LIMIT) else { return false }
+    ran.stdout.trim() == "0"
+}
+
+pub fn image_exists(image: str) -> bool needs { Cli } { ok(["image", "inspect", "$image"]) }
+
+pub fn image_id(image: str) -> Option<str> needs { Cli } {
+    try_capture(["image", "inspect", "--format", "{{.Id}}", "$image"])
+}
+
+/// Whether the engine keeps images in the containerd image store (Docker 29's default, Docker Desktop's, ic's engine):
+/// there a build compresses each new layer into the content store before it unpacks it, which the classic graph-driver
+/// store never does. Read off `docker info`'s storage driver status; false when docker cannot say.
+pub fn containerd_image_store() -> bool needs { Cli } {
+    (try_capture(["info", "--format", "{{json .DriverStatus}}"]) ?? "").contains("io.containerd.snapshotter")
+}
+
+/// The `--output` a local build exports its image with on the containerd store: new layers as zstd at level 1, not
+/// gzip. A build there writes every new layer compressed before it unpacks it, and gzip is the slow part: 2.2 GB of new
+/// layers exported in 49 to 62 s as gzip and 8 to 27 s as zstd level 1, the same size on disk (measured 2026-11-19). No
+/// force-compression, so the base's layers keep the blobs they have. Docker unpacks zstd from Engine 23, which ic
+/// already requires to pull the published image.
+pub fn local_image_output(tag: str) -> str {
+    "type=image,name=$tag,oci-mediatypes=true,compression=zstd,compression-level=1"
+}
+
+pub fn inspect(target: str, format: str) -> Option<str> needs { Cli } {
+    try_capture(["inspect", "--format", "$format", "$target"])
+}
+
+/// What a container has mounted at `destination`, spelled the way `-v` takes it back; `.None` when nothing is. Read off
+/// the container rather than derived from its slug: that is the data its daemon actually runs on, whichever runner
+/// created it. Works on a stopped container, like every inspect.
+pub fn mount_source(container: str, destination: str) -> Option<str> needs { Cli } {
+    let source = inspect(container, mount_source_format(destination)) ?? ""
+    if source.len() > 0 { .Some(source) } else { .None }
+}
+
+/// A named volume answers with its NAME (the path under docker's own data root is not a bind source anyone may hand
+/// back), anything else with its host path.
+fn mount_source_format(destination: str) -> str {
+    "{{range .Mounts}}{{if eq .Destination \"$destination\"}}{{if eq .Type \"volume\"}}{{.Name}}{{else}}{{.Source}}{{end}}{{end}}{{end}}"
+}
+
+/// Every host path bound into a container, as `source:destination` the way `-v` takes it back. Works on a stopped
+/// container, like every inspect; empty when docker does not answer.
+pub fn bind_mounts(container: str) -> Vec<str> needs { Cli } {
+    let format = "{{range .Mounts}}{{if eq .Type \"bind\"}}{{.Source}}:{{.Destination}}{{if not .RW}}:ro{{end}}\n{{end}}{{end}}"
+    filled_lines(inspect(container, format) ?? "")
+}
+
+/// The lines of `text` that say something, trimmed.
+priv fn filled_lines(text: str) -> Vec<str> { [line.trim() for line in text.lines() if line.trim().len() > 0] }
+
+/// What docker says about one container. Absence is only what docker itself says ("No such container", "No such
+/// object"); a timeout, a refused connection or any other error is Unknown, and nothing destructive is decided on
+/// Unknown: it waits for the next look. Reading an engine that answered nothing as a container that is gone once rolled
+/// a healthy version back and killed every turn in flight (2026-10-31). A destructive decision on absence also confirms
+/// it ([[container_gone]]).
+@derive(Eq, Show)
+pub enum Presence {
+    Exists,
+    Absent,
+    Unknown { why: str },
+}
+
+/// How one container read ended, three ways: exited 0, docker's own "no such container", anything else.
+fn presence_of(ran: bounded.Captured) -> Presence {
+    if ran.timed_out {
+        return .Unknown { why: "docker did not answer within ${ic.util.seconds(READ_LIMIT)} seconds" }
+    }
+    if ran.success() { return .Exists }
+    let said = ran.stderr.ascii_lower_str()
+    if said.contains("no such container") || said.contains("no such object") { return .Absent }
+    if refusal_of(ran.stderr) is .Some(why) { return .Unknown { why } }
+    if ran.code is .Some(code) { return .Unknown { why: "docker exited with $code and said nothing" } }
+    .Unknown { why: "docker ended without an exit code" }
+}
+
+/// One `docker container inspect --format` read under [[READ_LIMIT]]: what it printed, `.None` when docker says there
+/// is no such container, and a failure saying why when docker did not say.
+pub fn container_read(name: str, format: str) -> Option<str> needs { Cli } fails { ic.Fail } {
+    let ran = capture_bounded(["container", "inspect", "--format", "$format", "$name"], READ_LIMIT)?
+    match presence_of(ran) {
+        .Exists => .Some(ran.stdout),
+        .Absent => .None,
+        .Unknown { why } => fail ic.Fail { said: why },
+    }
+}
+
+pub fn container_presence(name: str) -> Presence needs { Cli } {
+    let found = try { container_read(name, "{{.Name}}")? } catch { e => return .Unknown { why: e.said } }
+    if found is .Some(_) { .Exists } else { .Absent }
+}
+
+/// True only when docker answered that the container is there. Unknown reads as false, so this is for reads and for
+/// acting on presence; a decision that destroys something when a container is NOT there asks [[container_absent]] (or
+/// [[container_gone]]) instead.
+pub fn container_exists(name: str) -> bool needs { Cli } { container_presence(name) is .Exists }
+
+/// True only when docker answered that there is no such container: an engine that did not answer is not an absence.
+pub fn container_absent(name: str) -> bool needs { Cli } { container_presence(name) is .Absent }
+
+/// How far apart the two reads that confirm a container gone are taken.
+pub const GONE_RECHECK: std.time.Duration = std.time.seconds(10)
+
+/// Absence confirmed for a decision that undoes something on it (the probation watch going back): docker says no such
+/// container twice, [[GONE_RECHECK]] apart, and `docker ps -a` does not list the name either. Anything else is what the
+/// first read that disagreed said, and a `ps -a` that lists it or does not answer is Unknown.
+pub fn container_gone(name: str) -> Presence needs { Cli, std.sys.Clock } {
+    let first = container_presence(name)
+    if !(first is .Absent) { return first }
+    std.sys.Clock.sleep(GONE_RECHECK)
+    let second = container_presence(name)
+    if !(second is .Absent) { return second }
+    match ask(["ps", "-a", "--filter", "name=$name", "--format", "{{.Names}}"], READ_LIMIT) {
+        // The name filter matches a part of a name, so only an exact name disagrees.
+        .Said { text } if filled_lines(text).contains(name) => {
+            .Unknown { why: "docker inspect says there is no $name, but docker ps -a lists it" }
+        },
+        .Said { .. } => .Absent,
+        _ => .Unknown { why: "docker ps -a did not answer" },
+    }
+}
+
+/// `docker ps [-a]` names matching a name filter.
+pub fn ps_names(all: bool, name_filter: str) -> Option<Vec<str>> needs { Cli } {
+    let args: Vec<str> = if all { ["ps", "-a"] } else { ["ps"] }
+    args.append_move(["--filter", "name=$name_filter", "--format", "{{.Names}}"])
+    .Some([name.clone() for name in try_capture(args)?.lines() if name.len() > 0])
+}
+
+/// A container's env, NUL-framed: `.Config.Env` is the values `docker run` was given plus the image's own ENV, which is
+/// precisely what the run contract replays. Template framing because HOST_SSH_KEY is multi-line. Works on a STOPPED
+/// container: a daemon that broke badly enough left its container exited, and requiring it to run made the one flow
+/// that could fix it unreachable. The bytes are the container's own: a value need not be text. Docker ends what a
+/// template printed with a newline, which is left out: a pair put behind these would begin with it, and the contract
+/// knows no `\nHOST_PLATFORM`.
+pub fn container_env_nul(container: str) -> Vec<u8> needs { Cli } fails { ic.Fail } { env_nul(["inspect"], container)? }
+
+priv fn env_nul(how: [str], target: str) -> Vec<u8> needs { Cli } fails { ic.Fail } {
+    let args = how.to_vec()
+    args.append_move(["--format", "{{range .Config.Env}}{{.}}{{printf \"\\x00\"}}{{end}}", target.clone()])
+    let (code, out, said) = read_bytes(command(args))?
+    if code != .Some(0) { fail ic.Fail { said: "could not read the env of $target: ${said.trim()}" } }
+    if out.len() > 0 && out[out.len() - 1] == '\n' { out.truncate(out.len() - 1) }
+    out
+}
+
+/// The values `docker run` was given for a container: its env ([[container_env_nul]]) without the pairs it has from its
+/// image. An environment image is built from a recipe the sandbox can write, and an `ENV` there would otherwise read as
+/// something the owner once asked for, a privilege or a bigger share of this computer, and be replayed as that. A pair
+/// that is in both counts as the image's: the image a recreate moves onto brings its own.
+pub fn given_env_nul(container: str) -> Vec<u8> needs { Cli } fails { ic.Fail } {
+    let whole = container_env_nul(container)?
+    let .Some(image) = inspect(container, "{{.Image}}") else {
+        fail ic.Fail { said: "docker did not say which image $container runs, so what it was given cannot be told from what its image says." }
+    }
+    let own = pairs_of(env_nul(["image", "inspect"], image)?)
+    let given: Vec<u8> = []
+    for pair in pairs_of(whole) {
+        if own.contains(pair) { continue }
+        given.append_cloned(pair)
+        given.push(0)
+    }
+    given
+}
+
+/// The pairs of a NUL-framed env, each without its NUL.
+priv fn pairs_of(env: [u8]) -> Vec<Vec<u8>> {
+    let pairs: Vec<Vec<u8>> = []
+    let pair: Vec<u8> = []
+    for byte in env {
+        if byte == 0 { pairs.push(std.mem.replace(mut pair, [])) } else { pair.push(byte) }
+    }
+    if pair.len() > 0 { pairs.push(pair) }
+    pairs
+}
+
+/// How a command ended, its standard output as the bytes it wrote, and what it said beside them: for output that is no
+/// UTF-8 text.
+pub fn read_bytes(cmd: bounded.Cmd) -> (Option<i32>, Vec<u8>, str) needs { bounded.Programs } fails { ic.Fail } {
+    let child = try { bounded.Programs.start(cmd, bounded.Streams {})? } catch {
+        e => fail ic.Fail { said: "could not run ${e.program}: ${e.reason()}" },
+    }
+    defer bounded.Programs.finish(move child)
+    let out: Vec<u8> = []
+    let err: Vec<u8> = []
+    while true {
+        match bounded.Programs.next(mut child, TO_ITS_END) {
+            .Out { bytes } => out.append_move(bytes),
+            .Err { bytes } => err.append_move(bytes),
+            .Quiet => (),
+            .Exited { code } => return (code, out, std.text.from_utf8_lossy(err)),
+        }
+    }
+    (.None, out, "")
+}
+
+/// One value out of a container's env, empty read as absent. Works on a stopped container, and on a doomed one, which
+/// is what lets a removal speak for the sandbox before deleting it.
+pub fn container_env_value(container: str, name: str) -> Option<str> needs { Cli } {
+    let .Ok(env) = try container_env_nul(container) else { return .None }
+    for pair in std.text.from_utf8_lossy(env).split("\0") {
+        if pair.starts_with("$name=") && pair.len() > name.len() + 1 { return .Some(pair[name.len() + 1..].clone()) }
+    }
+    .None
+}
+
+priv fn exec(container: str, cmd: [str]) -> Vec<str> {
+    let args: Vec<str> = ["exec", "$container"]
+    args.append_cloned(cmd.to_vec())
+    args
+}
+
+/// Runs a command IN the container, true when it exited 0. A container that is not running, where exec is refused,
+/// answers false, which is what every caller wants: they ask this to confirm something is there, and a stopped sandbox
+/// has nothing to confirm.
+pub fn exec_ok(container: str, cmd: [str]) -> bool needs { Cli } { ok(exec(container, cmd)) }
+
+/// Runs a command in the container with `input` on its stdin and every output discarded; true when it exited 0. For the
+/// small files ic leaves inside a sandbox, where a wedged container must not turn a finished flow into a failed one.
+pub fn exec_stdin_ok(container: str, cmd: [str], input: [u8]) -> bool needs { Cli } {
+    let args: Vec<str> = ["exec", "-i", "$container"]
+    args.append_cloned(cmd.to_vec())
+    let ran = try bounded.Programs.capture(command(args).with_input(input.to_vec()), TO_ITS_END)
+    ran is .Ok(done) && done.success()
+}
+
+pub fn exec_capture(container: str, cmd: [str]) -> Option<str> needs { Cli } { try_capture(exec(container, cmd)) }
+
+/// Whether docker's CLI said the ENGINE failed the request (it could not be reached, or stopped answering), rather than
+/// the request failing on its own merits.
+fn engine_trouble(stderr: str) -> bool {
+    let said = stderr.ascii_lower_str()
+    [
+        "error during connect",
+        "cannot connect to the docker daemon",
+        "is the docker daemon running",
+        "context deadline exceeded",
+        "i/o timeout",
+        "connection refused",
+        "the system cannot find the file specified",
+        "unexpected eof",
+    ].any({ words => said.contains(words) })
+}
+
+/// [[exec_capture]] under [[READ_LIMIT]], told apart for a judgement: what the command printed, `.None` when it ran and
+/// failed (or the container refused the exec), and a failure saying why when the engine did not answer it.
+pub fn exec_read(container: str, cmd: [str]) -> Option<str> needs { Cli } fails { ic.Fail } {
+    let ran = capture_bounded(exec(container, cmd), READ_LIMIT)?
+    if ran.timed_out {
+        fail ic.Fail { said: "docker exec did not answer within ${ic.util.seconds(READ_LIMIT)} seconds" }
+    }
+    if ran.success() { return .Some(ran.stdout) }
+    if engine_trouble(ran.stderr) { fail ic.Fail { said: refusal_of(ran.stderr) ?? "" } }
+    .None
+}
+
+/// `docker cp` a file out of the container to `dest`, byte for byte (command substitution would strip trailing newlines
+/// and change the overlay's hash), and it too works on a stopped container. `.None` when the file landed; otherwise
+/// what docker SAID it could not do. The message is the answer, not a nicety: "this sandbox has no such file" and "the
+/// copy broke" leave the same exit code behind, and only one of them may be treated as "there is nothing to re-apply".
+pub fn cp_out(container: str, path: str, dest: str) -> Option<str> needs { Cli } {
+    match (try capture_bounded(["cp", "$container:$path", "$dest"], TO_ITS_END)) {
+        .Ok(ran) => if ran.success() { .None } else { .Some(ran.stderr.trim()) },
+        .Err(e) => .Some(e.said),
+    }
+}
+
+/// What the container wrote to stderr within `since` (docker's own spelling, `10m`): where netd and the daemon it runs
+/// both write, in the order they wrote it. `.None` when docker could not answer.
+pub fn stderr_since(container: str, since: str) -> Option<str> needs { Cli } {
+    let ran = try bounded.Programs.capture(command(["logs", "--since", "$since", "$container"]), TO_ITS_END)
+    if ran is .Ok(done) && done.success() { .Some(done.stderr.clone()) } else { .None }
+}
+
+/// The `NAME=value` pairs of a container's `docker inspect` object.
+pub fn env_pairs(inspected: std.json.Value) -> Vec<str> {
+    let pairs: Vec<str> = []
+    for pair in ic.json.list(inspected, "/Config/Env") { if pair.as_str() is .Some(text) { pairs.push(text) } }
+    pairs
+}

@@ -1,0 +1,154 @@
+/// The entry against an Explorer that hands over whatever each test says, a file name that is no text included.
+namespace explorer_menu
+
+/// What a picked item answers: a path, nothing, or a failure.
+@derive(Eq)
+priv enum Item {
+    At { path: Vec<u16> },
+    Nowhere,
+    Broken { code: u32 },
+}
+
+priv struct Desktop {
+    dll: Vec<u16>
+    items: Vec<Item>
+    started: Vec<str> = []
+    refuses: u32 = 0
+}
+
+priv fn desktop(dll: str, paths: Vec<str>) -> Desktop {
+    Desktop { dll: wide(dll), items: paths.map({ path => Item.At { path: wide(path) } }) }
+}
+
+priv layer FakeExplorer(world: view std.sync.Mutex<Desktop>): Explorer {
+    fn dll() -> Vec<u16> { world.with { mut w => w.dll.clone() } }
+    fn picked() -> u32 fails { ComFailure } { world.with { mut w => w.items.len().to_u32() } }
+    fn path(at: u32) -> Option<Vec<u16>> fails { ComFailure } {
+        match world.with({ mut w => w.items[at.to_u64()].clone() }) {
+            .At { path } => .Some(path),
+            .Nowhere => .None,
+            .Broken { code } => fail ComFailure { code },
+        }
+    }
+    fn start(program: [u16], line: [u16]) fails { ComFailure } {
+        let code = world.with { mut w =>
+            w.started.push("${shown(program)}|${shown(line)}")
+            w.refuses
+        }
+        if code != 0 { fail ComFailure { code } }
+    }
+}
+
+/// What a click on `given` started, and what it failed with, 0 when it did not.
+priv fn click(move given: Desktop) -> (Vec<str>, u32) {
+    let world = std.sync.Mutex.new(move given)
+    let code: u32 = 0
+    provide { FakeExplorer(world) } {
+        if (try open_picked()) is .Err(failure) { code = failure.code }
+    }
+    let after = std.sync.Mutex.into_inner(move world)
+    (after.started.clone(), code)
+}
+
+priv fn icon_for(dll: str) -> str {
+    let world = std.sync.Mutex.new(desktop(dll, []))
+    let text = ""
+    provide { FakeExplorer(world) } { text = shown(icon()) }
+    let _ = std.sync.Mutex.into_inner(move world)
+    text
+}
+
+priv const DLL: str = "C:\\Program Files\\Intentic\\intentic_explorer_menu.dll"
+
+test "the icon is the app's own" {
+    assert icon_for(DLL) == "C:\\Program Files\\Intentic\\intentic-desktop.exe,0"
+    assert icon_for("D:\\intentic_explorer_menu.dll") == "D:\\intentic-desktop.exe,0"
+    assert icon_for("") == ""
+}
+
+test "every picked path goes to one launch" {
+    let (started, code) = click(desktop(DLL, ["C:\\a.txt", "C:\\Moje dokumenty\\zażółć.md", "E:\\"]))
+    assert code == 0
+    assert started == ["C:\\Program Files\\Intentic\\intentic-desktop.exe|\"C:\\Program Files\\Intentic\\intentic-desktop.exe\" C:\\a.txt \"C:\\Moje dokumenty\\zażółć.md\" E:\\"]
+}
+
+test "an item with no path is skipped, and a click on nothing else starts nothing" {
+    let given = desktop(DLL, ["C:\\a.txt"])
+    given.items.push(.Nowhere)
+    given.items.push(.At { path: [] })
+    let (started, code) = click(move given)
+    assert code == 0
+    assert started.len() == 1
+    assert started[0].ends_with("\" C:\\a.txt")
+
+    let none = desktop(DLL, [])
+    none.items.push(.Nowhere)
+    let (nothing, fine) = click(move none)
+    assert fine == 0
+    assert nothing.len() == 0
+}
+
+test "a failure is answered as it is" {
+    let broken = desktop(DLL, ["C:\\a.txt"])
+    broken.items.push(.Broken { code: 0x8007_000E })
+    let (started, code) = click(move broken)
+    assert code == 0x8007_000E
+    assert started.len() == 0
+
+    let refused = desktop(DLL, ["C:\\a.txt"])
+    refused.refuses = 0x8007_0002
+    let (tried, missing) = click(move refused)
+    assert missing == 0x8007_0002
+    assert tried.len() == 1
+
+    let (_, lost) = click(desktop("", ["C:\\a.txt"]))
+    assert lost == E_NOTIMPL
+}
+
+test "half of a surrogate pair in a name reaches the app" {
+    let lines = command_lines(wide("a.exe"), [[0xD83D, 'x']], COMMAND_LINE_UNITS)
+    let want = wide("\"a.exe\" ")
+    want.push(0xD83D)
+    want.push('x')
+    assert lines == [want]
+}
+
+test "a selection too long for one command line takes several" {
+    let paths: Vec<Vec<u16>> = [wide("C:\\one"), wide("C:\\two"), wide("C:\\three"), wide("C:\\four")]
+    let whole = command_lines(wide("a.exe"), paths, COMMAND_LINE_UNITS)
+    assert whole.map({ line => shown(line) }) == ["\"a.exe\" C:\\one C:\\two C:\\three C:\\four"]
+
+    // The first line is 21 units, and its NUL makes 22.
+    let split = command_lines(wide("a.exe"), paths, 22)
+    assert split.map({ line => shown(line) }) == ["\"a.exe\" C:\\one C:\\two", "\"a.exe\" C:\\three", "\"a.exe\" C:\\four"]
+    assert command_lines(wide("a.exe"), paths, 21).len() == 4
+
+    // A path no line has room for is still asked for, alone.
+    let hopeless = command_lines(wide("a.exe"), paths, 10)
+    assert hopeless.len() == 4
+}
+
+test "no line of a real selection is longer than Windows takes, and none loses a path" (seed: u64) {
+    let paths: Vec<Vec<u16>> = []
+    for i in 0..2000u64 { paths.push(wide("C:\\folder ${seed}\\${(i * 7919 + seed) % 100_003} file.txt")) }
+    let given: u64 = 0
+    for line in command_lines(wide(DLL), paths, COMMAND_LINE_UNITS) {
+        assert line.len() < COMMAND_LINE_UNITS
+        given += shown(line).split(".txt\"").len() - 1
+    }
+    assert given == 2000
+}
+
+test "a word is quoted the way the app's runtime reads it back" {
+    let cases = [
+        ("C:\\a b\\", "\"C:\\a b\\\\\""),
+        ("C:\\ab\\", "C:\\ab\\"),
+        ("a\tb", "\"a\tb\""),
+        ("a\"b", "a\\\"b"),
+        ("a\\\"b", "a\\\\\\\"b"),
+    ]
+    for (word, want) in cases {
+        let lines = command_lines(wide("p"), [wide(word)], COMMAND_LINE_UNITS)
+        assert shown(lines[0]) == "\"p\" $want"
+    }
+}

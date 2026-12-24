@@ -1,0 +1,63 @@
+namespace cast.win.displays
+
+test "an id is stable, short and case blind" {
+    let a: str = id_of("e509:0CE4:-2147483648:0:8388688")
+    assert a.len() == 10
+    assert a == id_of("e509:0ce4:-2147483648:0:8388688")
+    assert a != id_of("\\\\.\\DISPLAY1")
+}
+
+priv fn gpu(name: str, vendor: u32, luid: i64) -> Adapter { Adapter { name: name.clone(), vendor, luid, software: false } }
+
+priv fn output(gdi: str, left: i32, top: i32, adapter: Adapter) -> Output {
+    Output {
+        gdi: gdi.clone(),
+        rect: Rect { left, top, right: left + 1920, bottom: top + 1080 },
+        dpi: 144,
+        monitor: 7,
+        adapter: adapter.clone(),
+    }
+}
+
+priv fn named(gdi: str, friendly: str, technology: i32) -> Named {
+    Named {
+        gdi: gdi.clone(),
+        friendly: friendly.clone(),
+        path: "",
+        edid_manufacturer: 0xe509,
+        edid_product: 0x0ce4,
+        technology,
+        connector: 0,
+        target: 8_388_688,
+    }
+}
+
+test "monitors are named by their EDID and connector, the primary first" {
+    let intel: Adapter = gpu("Intel(R) UHD Graphics", INTEL, 1)
+    let nvidia: Adapter = gpu("NVIDIA GeForce RTX 4070", NVIDIA, 2)
+    let left: str = "\\\\.\\DISPLAY2"
+    let above: str = "\\\\.\\DISPLAY3"
+    let own: str = "\\\\.\\DISPLAY1"
+    let found: Vec<Display> = joined(
+        [
+            output(left, -1920, 0, intel), output(own, 0, 0, intel), output(above, 0, -1080, nvidia),
+            // The same output under a hybrid laptop's other adapter.
+            output(own, 0, 0, nvidia),
+        ],
+        [named(own, "", INTERNAL), named(left, "DELL U2720Q", 10)],
+    )
+    assert found.len() == 3
+    assert found[0].gdi == own && found[0].primary && found[0].name == "Built-in display" && found[0].adapter == intel
+    assert found[0].id == id_of("e509:0ce4:-2147483648:0:8388688")
+    assert found[1].gdi == above && found[1].name == above && found[1].id == id_of(above)
+    assert found[2].name == "DELL U2720Q" && found[2].id == id_of("e509:0ce4:10:0:8388688")
+    assert found[2].scale == 1.5 && found[2].width() == 1920 && found[2].height() == 1080
+}
+
+test "an output with nothing said about it still has a scale and a size" {
+    let bare: Output = output("X", 5, 5, gpu("a", AMD, 3))
+    bare.dpi = 0
+    bare.rect = Rect { left: 10, top: 10, right: 5, bottom: 5 }
+    let found: Vec<Display> = joined([bare], [])
+    assert found[0].scale == 1.0 && found[0].width() == 0 && found[0].height() == 0 && !found[0].primary
+}

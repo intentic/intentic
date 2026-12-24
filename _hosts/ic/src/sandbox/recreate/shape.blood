@@ -1,0 +1,25 @@
+/// What a sandbox's share of this machine would be after a restart, and what it is now.
+namespace ic.sandbox.recreate
+
+/// Asks the image this sandbox runs whether it would start with `shape`, exactly as the restart that applies it will
+/// ask: the same env, the same overlay directives, the same probes of this host. Nothing is touched. What a shape saved
+/// for later is validated with, so a bad value is refused when it is saved rather than breaking whichever unrelated
+/// update happens to restart the sandbox next.
+pub fn check_shape(slug: str, shape: ic.shape.Shape) needs { ic.Device } fails { ic.Fail } {
+    let _ = planned_run(slug, shape)?
+}
+
+/// The container's share of this machine as docker now enforces it, for the reshape's closing line: the cgroup caps (0
+/// is unbounded) and whether it runs privileged. Read, not echoed.
+pub fn describe_shape(container: str) -> str needs { ic.docker.Cli } {
+    let bytes = held(container, "{{.HostConfig.Memory}}")
+    let nanos = held(container, "{{.HostConfig.NanoCpus}}")
+    let privileged = ic.docker.inspect(container, "{{.HostConfig.Privileged}}") == .Some("true")
+    let memory = if bytes == 0 { "memory unbounded" } else { "memory ${bytes / (1024 * 1024 * 1024)}g" }
+    let cpus = if nanos == 0 { "every CPU" } else { "${nanos / 1_000_000_000} CPUs" }
+    "$memory, $cpus, ${if privileged { "privileged" } else { "unprivileged" }}"
+}
+
+priv fn held(container: str, format: str) -> u64 needs { ic.docker.Cli } {
+    ic.util.number((ic.docker.inspect(container, format) ?? "").trim()) ?? 0
+}

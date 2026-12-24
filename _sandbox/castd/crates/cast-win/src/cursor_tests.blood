@@ -1,0 +1,84 @@
+namespace cast.win.cursor
+
+priv fn form(kind: u32, width: u32, height: u32, pitch: u32) -> Form {
+    Form { kind, width, height, pitch, hot_x: 1, hot_y: 0 }
+}
+
+test "colour is reordered to RGBA" {
+    let .Some(s) = shape(form(COLOR, 1, 1, 4), [10, 20, 30, 40]) else {
+        assert false
+        return
+    }
+    assert s.rgba == [30u8, 20, 10, 40]
+    // The hotspot is held inside the shape.
+    assert s.hot_x == 0 && s.hot_y == 0
+}
+
+test "monochrome masks paint black, white, clear and a rimmed inversion" {
+    // 4x1: the AND row, then the XOR row, one byte each. Pixels: black, white, clear, invert.
+    let .Some(s) = shape(form(MONOCHROME, 4, 2, 1), [0b0011_0000, 0b0101_0000]) else {
+        assert false
+        return
+    }
+    assert s.width == 4 && s.height == 1
+    assert s.rgba[0..4] == b"\x00\x00\x00\xff"
+    assert s.rgba[4..8] == b"\xff\xff\xff\xff"
+    // The clear pixel touches the inverting one: it becomes the white rim.
+    assert s.rgba[8..12] == b"\xff\xff\xff\xff"
+    assert s.rgba[12..16] == b"\x00\x00\x00\xff"
+}
+
+test "masked colour's XOR of black is clear" {
+    let pixels: Vec<u8> = [
+        0, 0, 255, 0, // paints red
+        0, 0, 0, 0xff, // XORs black: nothing
+        0, 0, 0, 0xff, // the same, beside an inversion: the rim
+        255, 255, 255, 0xff, // XORs white: an inversion
+    ]
+    let .Some(s) = shape(form(MASKED_COLOR, 4, 1, 16), pixels) else {
+        assert false
+        return
+    }
+    assert s.rgba == [255u8, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 255]
+}
+
+test "an icon is painted from its colour, its mask, or its two masks" {
+    let color: Bitmap = Bitmap { width: 2, height: 1, pixels: [1, 2, 3, 0, 4, 5, 6, 0] }
+    let mask: Bitmap = Bitmap { width: 2, height: 1, pixels: [0, 0, 0, 0, 255, 255, 255, 0] }
+    // No alpha anywhere: the mask says what is clear.
+    let .Some(s) = of_icon(.Some(color.clone()), .Some(mask), 9, 9) else {
+        assert false
+        return
+    }
+    assert s.rgba == [3u8, 2, 1, 255, 6, 5, 4, 0] && s.hot_x == 1 && s.hot_y == 0
+    color.pixels[3] = 128
+    let .Some(own) = of_icon(.Some(color), .None, 0, 0) else {
+        assert false
+        return
+    }
+    assert own.rgba == [3u8, 2, 1, 128, 6, 5, 4, 0]
+    // AND 1 with XOR 1 inverts, and a clear pixel beside it is the rim, as with duplication's masks.
+    let masks: Bitmap = Bitmap { width: 2, height: 2, pixels: [255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 0, 0, 0, 0] }
+    let .Some(mono) = of_icon(.None, .Some(masks), 0, 0) else {
+        assert false
+        return
+    }
+    assert mono.width == 2 && mono.height == 1 && mono.rgba == [0u8, 0, 0, 255, 255, 255, 255, 255]
+    assert of_icon(.None, .None, 0, 0) is .None
+}
+
+test "a shape shorter than it says, or larger than any pointer, is none" {
+    for kind in [MONOCHROME, COLOR, MASKED_COLOR] {
+        assert shape(form(kind, 8, 8, 32), Vec.filled(20u64, 0u8)) is .None
+        assert shape(form(kind, 0, 8, 32), Vec.filled(256u64, 0u8)) is .None
+        assert shape(form(kind, 0xffff_ffff, 0xffff_ffff, 0xffff_ffff), Vec.filled(256u64, 0u8)) is .None
+        assert shape(form(kind, 8, 8, 0), Vec.filled(256u64, 0u8)) is .None
+    }
+    assert shape(form(3, 1, 1, 4), [0, 0, 0, 0]) is .None
+    assert of_icon(.Some(Bitmap { width: 3, height: 3, pixels: [1, 2, 3, 4] }), .None, 0, 0) is .None
+}
+
+test "a system cursor has its CSS keyword" {
+    assert css(1) is .Some("default") && css(13) is .Some("nesw-resize")
+    assert css(0) is .None && css(14) is .None && css(0xffff_ffff) is .None
+}

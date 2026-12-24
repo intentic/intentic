@@ -1,0 +1,253 @@
+/// The fields of an HTTP message, and the request and response lines above them.
+///
+/// Names are kept in lower case, which is how HTTP/2 and HTTP/3 spell them and how netd and the edge have always written them.
+/// All text of one message sits in one buffer with a mark per field, so a head costs two allocations however many fields
+/// it has, and dropping a field moves nothing.
+namespace reactor.http1
+
+/// A name or a value no message may carry: a name that is not a token, or a value holding a line break or another
+/// control byte. It is refused where it is set, so nothing a peer sent can start a line of its own in what goes out.
+@derive(Copy, Eq, Show)
+pub struct BadField {}
+
+@derive(Copy)
+priv struct Field {
+    name: std.bytes.Span
+    value: std.bytes.Span
+    guarded: bool
+}
+
+pub struct Headers {
+    priv text: std.bytes.Bytes
+    priv fields: Vec<Field>
+}
+
+pub fn Headers.new() -> Headers { Headers { text: std.bytes.Bytes.new(), fields: [] } }
+
+pub fn Headers.len(h: Headers) -> u64 { h.fields.len() }
+
+/// The first value of `name`. Names compare without regard to case.
+pub fn Headers.get(h: Headers, name: str) -> Option<[u8]> from { h } {
+    for i in 0..h.fields.len() {
+        if h.is_named(i, name) { return .Some(h.value_at(i)) }
+    }
+    .None
+}
+
+/// The first value of `name` as text, or nothing when it is not UTF-8.
+pub fn Headers.text(h: Headers, name: str) -> Option<str> {
+    if h.get(name) is .Some(value) { (try value.to_str()).ok() } else { .None }
+}
+
+pub fn Headers.has(h: Headers, name: str) -> bool {
+    for i in 0..h.fields.len() {
+        if h.is_named(i, name) { return true }
+    }
+    false
+}
+
+/// How many fields are named `name`. Two `host` fields are a request nobody should route.
+pub fn Headers.count(h: Headers, name: str) -> u64 {
+    let count: u64 = 0
+    for i in 0..h.fields.len() {
+        if h.is_named(i, name) { count += 1 }
+    }
+    count
+}
+
+/// The field at `i`, in the order they came.
+pub fn Headers.name_at(h: Headers, i: u64) -> [u8] from { h } { h.text.view_span(h.fields[i].name) }
+
+pub fn Headers.value_at(h: Headers, i: u64) -> [u8] from { h } { h.text.view_span(h.fields[i].value) }
+
+/// One more field, beside any of the same name.
+pub fn Headers.add(mut h: Headers, name: str, value: [u8]) fails { BadField } {
+    if !is_token(name) || !is_field_value(value) { fail BadField {} }
+    h.append(name, value.trim_ascii())
+}
+
+/// The only field of this name.
+pub fn Headers.set(mut h: Headers, name: str, value: [u8]) fails { BadField } {
+    if !is_token(name) || !is_field_value(value) { fail BadField {} }
+    h.remove(name)
+    h.append(name, value.trim_ascii())
+}
+
+pub fn Headers.remove(mut h: Headers, name: str) {
+    let kept: u64 = 0
+    for i in 0..h.fields.len() {
+        if !h.is_named(i, name) {
+            let field: Field = h.fields[i]
+            h.fields[kept] = field
+            kept += 1
+        }
+    }
+    h.fields.truncate(kept)
+}
+
+/// Whether one of the comma-separated members of any field `name` is `token`, without regard to case.
+pub fn Headers.lists(h: Headers, name: str, token: str) -> bool {
+    for i in 0..h.fields.len() {
+        if h.is_named(i, name) && has_member(h.value_at(i), token) { return true }
+    }
+    false
+}
+
+/// Whether `text`, a comma-separated list, has `token` in it.
+pub fn has_member(text: [u8], token: str) -> bool {
+    let at: u64 = 0
+    while at <= text.len() {
+        let end: u64 = std.bytes.find_byte(text, at, text.len(), ',')
+        let member: [u8] = text[at..end].trim_ascii()
+        if same_name(member, token) { return true }
+        at = end + 1
+    }
+    false
+}
+
+/// The fields as they go on the wire, one line each.
+pub fn Headers.encode(h: Headers, mut out: reactor.Buffer) {
+    for i in 0..h.fields.len() {
+        out.push(h.name_at(i))
+        out.push(b": ")
+        out.push(h.value_at(i))
+        out.push(b"\r\n")
+    }
+}
+
+@inline
+priv fn Headers.is_named(h: Headers, i: u64, name: str) -> bool {
+    same_name(h.text.view_span(h.fields[i].name), name)
+}
+
+/// Whether whoever sent the field asked that no HTTP/2 connection on its way keeps it in a table.
+pub fn Headers.is_guarded(h: Headers, i: u64) -> bool { h.fields[i].guarded }
+
+/// Adds a field that is already known to be sound.
+pub fn Headers.append(mut h: Headers, name: [u8], value: [u8], guarded: bool = false) {
+    let name_at: u64 = h.text.len()
+    for byte in name { h.text.push_byte(lower(byte)) }
+    let value_at: u64 = h.text.len()
+    h.text.push_bytes(value)
+    h.fields.push(Field {
+        name: std.bytes.Span { off: name_at.to_u32(), len: (value_at - name_at).to_u32() },
+        value: std.bytes.Span { off: value_at.to_u32(), len: (h.text.len() - value_at).to_u32() },
+        guarded,
+    })
+}
+
+/// How the body of a message is measured.
+@derive(Copy, Eq, Show)
+pub enum Body {
+    /// There is none.
+    Empty
+    /// Exactly this many bytes.
+    Sized { bytes: u64 }
+    /// As many as there turn out to be.
+    Streamed
+}
+
+pub struct Request {
+    pub method: str
+    /// As it stood in the request line: a path with its query, a whole URL, or `*`.
+    pub target: str
+    /// The version is HTTP/1.`minor`.
+    pub minor: u8 = 1
+    pub headers: Headers
+    /// What the head said of the body that follows.
+    pub body: Body = .Empty
+}
+
+pub fn Request.new(method: str, target: str) -> Request {
+    Request { method: method.clone(), target: target.clone(), headers: Headers.new() }
+}
+
+/// The path and query, whichever form the target has.
+pub fn Request.path(r: Request) -> str {
+    let at: u64 = path_start(r.target)
+    let path: view str = r.target[at..]
+    if path.len() == 0 || path.starts_with("#") {
+        "/"
+    } else if path.starts_with("?") {
+        "/$path"
+    } else {
+        path.to_owned()
+    }
+}
+
+/// The host and port inside a whole-URL target, or that a CONNECT asks for. A plain path has none.
+pub fn Request.authority(r: Request) -> Option<str> {
+    if r.method == "CONNECT" { return .Some(r.target.clone()) }
+    let start: u64 = authority_start(r.target)
+    if start == 0 { return .None }
+    let whole: view str = r.target[start..path_start(r.target)]
+    // `user:password@` is not part of where the request goes.
+    let host: u64 = if (try whole.rfind("@")).ok() is .Some(at) { at + 1 } else { 0 }
+    let place: view str = whole[host..]
+    .Some(place.to_owned())
+}
+
+/// Whether the sender asks to leave HTTP on this connection: HTTP/1.1, an `upgrade` field, and `connection` naming it.
+/// The first two alone are advice nobody has to follow.
+pub fn Request.is_upgrade(r: Request) -> bool {
+    r.minor == 1 && r.headers.has("upgrade") && r.headers.lists("connection", "upgrade")
+}
+
+pub struct Response {
+    pub status: u16
+    pub minor: u8 = 1
+    pub headers: Headers
+    pub body: Body = .Streamed
+}
+
+pub fn Response.new(status: u16) -> Response { Response { status, headers: Headers.new() } }
+
+/// Where the authority of a whole-URL target begins, or 0 when it is not one.
+priv fn authority_start(target: str) -> u64 {
+    if target.starts_with("/") { return 0 }
+    if (try target.find("://")).ok() is .Some(at) { at + 3 } else { 0 }
+}
+
+priv fn path_start(target: str) -> u64 {
+    let from: u64 = authority_start(target)
+    if from == 0 { return 0 }
+    let bytes: [u8] = target
+    std.bytes.find_byte3(bytes, from, bytes.len(), '/', '?', '#')
+}
+
+@inline
+pub fn lower(byte: u8) -> u8 { if byte >= 'A' && byte <= 'Z' { byte + 32 } else { byte } }
+
+/// Whether two names are one, without regard to case.
+pub fn same_name(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if lower(a[i]) != lower(b[i]) { return false }
+    }
+    true
+}
+
+/// RFC 9110's token: what a method or a field name is made of.
+pub fn is_token(text: [u8]) -> bool {
+    if text.len() == 0 { return false }
+    for byte in text {
+        if !is_token_byte(byte) { return false }
+    }
+    true
+}
+
+@inline
+pub fn is_token_byte(byte: u8) -> bool {
+    match byte {
+        '!' | '#' | '$' | '%' | '&' | '\'' | '*' | '+' | '-' | '.' | '^' | '_' | '`' | '|' | '~' => true,
+        _ => (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z'),
+    }
+}
+
+/// Whether every byte may stand in a field value: tabs, spaces, what is visible, and what is not ASCII.
+pub fn is_field_value(text: [u8]) -> bool {
+    for byte in text {
+        if (byte < ' ' && byte != '\t') || byte == 127 { return false }
+    }
+    true
+}

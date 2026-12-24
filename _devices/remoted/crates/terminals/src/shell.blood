@@ -1,0 +1,304 @@
+/// Which program a person's terminal runs, and where. Windows: PowerShell 7 (`pwsh`) where it is installed, else Windows
+/// PowerShell; `cmd` when asked for; `wsl.exe -d <distro>` for a `wsl:<distro>` environment. Linux: the user's login
+/// shell, or another one `/etc/shells` lists when asked for by name. A container runs Docker directly in that environment.
+namespace terminals.shell
+
+/// Why a terminal cannot be opened as asked, in words for the person who asked.
+@derive(Eq, Show)
+pub struct Refusal { pub said: str }
+
+/// A terminal's program, where it starts and its name in the list.
+pub struct Launch {
+    /// Its file.
+    pub program: str
+    /// What it is given, beginning with its own name for itself.
+    pub args: Vec<str>
+    pub variables: terminals.Variables
+    /// Empty where no folder that could be is one.
+    pub folder: str
+    pub title: str
+}
+
+/// What a terminal is asked to open with: `shell` is the daemon's ask (`pwsh`, `powershell`, `cmd` on Windows; a shell's
+/// name or path from `/etc/shells` on Linux), `folder` where it starts (the home folder when absent or not a folder).
+pub struct Ask {
+    pub shell: Option<str> = Option.None
+    pub folder: Option<str> = Option.None
+    pub container: Option<str> = Option.None
+}
+
+/// What opening a terminal asks of the computer.
+pub bundle System = { terminals.Native, std.sys.Env, std.sys.Fs, std.sys.Process }
+
+/// How long a distro may take to say whether it has Docker, within the daemon's own five seconds.
+priv const DOCKER_PATIENCE: u64 = 4_000_000_000
+
+priv const DOCKER: str = if std.os.target() is .Windows { "docker.exe" } else { "docker" }
+
+/// What a distro's shell is told it is called: the variable `terminals.consoles.busy_in` finds it by, since no list of
+/// Windows' processes has what runs in a distro.
+pub const NAMED: str = "INTENTIC_TERMINAL"
+
+/// The program a terminal opens with. Only a container in a distro makes it wait, for as long as the distro takes to say
+/// that it has Docker: a program with an event loop asks for that one on another thread.
+pub fn launch(environment: terminals.environments.Environment, ask: Ask) -> Launch needs { System } fails { Refusal } {
+    let variables: terminals.Variables = terminals.Variables.inherited()
+    // A person's shell, not an agent's: the keyring's hint must not ride along from the agent that started remoted.
+    variables.unset("INTENTIC_AGENT_COMMAND")
+    if ask.container is .Some(name) {
+        if ask.shell is .Some(_) { fail Refusal { said: "A container terminal chooses its own shell." } }
+        let docker: Option<str> = if environment is .Native { on_path(DOCKER) } else { .None }
+        let found: Launch = docker_shell(environment, name, docker, move variables)?
+        if environment is .Wsl(distro) { require_wsl_docker(distro)? }
+        found.folder = start_in(.None)
+        return found
+    }
+    let on_windows: bool = std.os.target() is .Windows
+    match environment {
+        .Native => if on_windows { windows(ask, move variables)? } else { unix(ask, move variables)? },
+        .Wsl(distro) => if on_windows { wsl(distro, ask, move variables)? } else { fail Refusal { said: NOT_HERE } },
+    }
+}
+
+priv const NOT_HERE: str = "WSL terminals open only on Windows"
+
+/// Names the terminal to the distro's shell it opens. A shell of this system's own is found by its process, so it is told
+/// nothing.
+fn Launch.name_it(mut l: Launch, terminal: str) {
+    if l.args[0] != "wsl.exe" { return }
+    // Only what WSLENV lists crosses into a distro. `/u` is this way and not back.
+    let crossing: str = l.variables.get("WSLENV") ?? ""
+    let all: str = if crossing.is_empty() { "${NAMED}/u" } else { "${crossing}:${NAMED}/u" }
+    l.variables.set("WSLENV", all)
+    l.variables.set(NAMED, terminal)
+}
+
+/// Only the fixed script runs through a shell, inside the container. The container's name is a single argument to Docker,
+/// checked here too so an option can never stand in for it. `docker` is where this system's own Docker is.
+fn docker_shell(
+    environment: terminals.environments.Environment, name: str, docker: Option<str>, move variables: terminals.Variables,
+) -> Launch fails { Refusal } {
+    if !is_container(name) { fail Refusal { said: "Enter a valid Docker container name." } }
+    let args: Vec<str> = []
+    let program: str = "wsl.exe"
+    match environment {
+        .Native => {
+            let .Some(found) = docker else { fail Refusal { said: "Docker was not found on this computer." } }
+            args.push(found.clone())
+            program = found.clone()
+        },
+        .Wsl(distro) => for arg in ["wsl.exe", "-d", distro.clone(), "--", "docker"] { args.push(arg.clone()) },
+    }
+    for arg in [
+        "exec", "-it", "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor", name.clone(), "sh", "-c",
+        "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi",
+    ] { args.push(arg.clone()) }
+    Launch { program, args, variables: move variables, folder: "", title: name.clone() }
+}
+
+priv fn is_container(name: str) -> bool {
+    if name.is_empty() || name.len() > 255 || !terminals.environments.is_letter_or_digit(name.byte(0)) { return false }
+    for i in 0..name.len() {
+        let byte: u8 = name.byte(i)
+        if !terminals.environments.is_letter_or_digit(byte) && byte != '_' && byte != '.' && byte != '-' { return false }
+    }
+    true
+}
+
+/// Windows' PATH says nothing about a distro's Docker, so the distro is asked.
+priv fn require_wsl_docker(distro: str) needs { std.sys.Process } fails { Refusal } {
+    if !(std.os.target() is .Windows) { fail Refusal { said: NOT_HERE } }
+    match terminals.wsl.answer(["-d", distro.clone(), "--", "docker", "--version"], DOCKER_PATIENCE) {
+        .Said(_) => (),
+        .Late => fail Refusal { said: "Docker did not answer in wsl:${distro} in time." },
+        .Failed { .. } => fail Refusal { said: "Docker was not found in wsl:${distro}." },
+    }
+}
+
+// Files and folders.
+
+/// What is at `path`, behind any links.
+priv fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    let at: std.sys.Stat = (try std.sys.Fs.stat(path)).ok()?
+    if at.kind != .Symlink { return .Some(at.kind) }
+    let behind: str = (try std.sys.Fs.resolve(path)).ok()?
+    .Some((try std.sys.Fs.stat(behind)).ok()?.kind)
+}
+
+fn is_folder(path: str) -> bool needs { std.sys.Fs } { !path.is_empty() && kind_of(path) == .Some(.Dir) }
+
+fn is_file(path: str) -> bool needs { std.sys.Fs } { !path.is_empty() && kind_of(path) == .Some(.File) }
+
+/// The folder asked for when it is one, else home, else what the password database says is home.
+priv fn start_in(asked: Option<str>) -> str needs { terminals.Native, std.sys.Env, std.sys.Fs } {
+    if asked is .Some(folder) { if is_folder(folder) { return folder.clone() } }
+    let on_windows: bool = std.os.target() is .Windows
+    if (std.sys.Env.var(if on_windows { "USERPROFILE" } else { "HOME" })) is .Some(home) { if is_folder(home) { return home } }
+    if on_windows { return "" }
+    let (_, home): (str, str) = person()
+    if is_folder(home) { home } else { "/" }
+}
+
+/// The login shell and the home folder of the person this runs as, empty where nobody knows.
+priv fn person() -> (str, str) needs { terminals.Native } {
+    let out: Vec<u8> = Vec.filled(8192, 0u8)
+    let len: u64 = terminals.Native.person(mut out)
+    let end: u64 = std.bytes.find_byte(out, 0, len, 0)
+    if end >= len { return ("", "") }
+    let shell: str = std.text.from_utf8_lossy(out[0..end])
+    (shell, std.text.from_utf8_lossy(out[end + 1..std.bytes.find_byte(out, end + 1, len, 0)]))
+}
+
+priv fn may_run(path: str) -> bool needs { terminals.Native } {
+    let bytes: Vec<u8> = std.bytes.of_str(path)
+    bytes.push(0)
+    !path.is_empty() && !path.contains("\0") && terminals.Native.may_run(bytes) != 0
+}
+
+/// The folders of a PATH. On Windows one with a `;` in its name stands in quotes. One that is not said from the root on is
+/// left out: what it means changes with the folder a program is started in.
+fn folders_of(path: str, on_windows: bool) -> Vec<str> {
+    let folders: Vec<str> = []
+    let folder: std.bytes.Bytes = std.bytes.Bytes.new()
+    let is_quoted: bool = false
+    for i in 0..path.len() + 1 {
+        let byte: u8 = if i < path.len() { path.byte(i) } else if on_windows { ';' } else { ':' }
+        if on_windows && byte == '"' && i < path.len() {
+            is_quoted = !is_quoted
+        } else if (byte == (if on_windows { ';' } else { ':' }) && !is_quoted) || i == path.len() {
+            let whole: str = std.text.from_utf8_lossy(folder)
+            if is_from_root(whole, on_windows) { folders.push(whole) }
+            folder.clear()
+        } else {
+            folder.push_byte(byte)
+        }
+    }
+    folders
+}
+
+priv fn is_from_root(path: str, on_windows: bool) -> bool {
+    if !on_windows { return path.starts_with("/") }
+    path.starts_with("\\\\") || (path.len() >= 3 && path.byte(1) == ':' && (path.byte(2) == '\\' || path.byte(2) == '/'))
+}
+
+priv fn under(folder: str, name: str) -> str {
+    let mark: str = if std.os.target() is .Windows { "\\" } else { "/" }
+    if folder.ends_with(mark) { "${folder}${name}" } else { "${folder}${mark}${name}" }
+}
+
+/// The first `name` on this process's PATH.
+pub fn on_path(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    for folder in folders_of(std.sys.Env.var("PATH")?, std.os.target() is .Windows) {
+        let candidate: str = under(folder, name)
+        if is_file(candidate) { return .Some(candidate) }
+    }
+    .None
+}
+
+// Windows.
+
+priv fn windows(ask: Ask, move variables: terminals.Variables) -> Launch needs { System } fails { Refusal } {
+    let asked: str = if ask.shell is .Some(shell) { shell.clone() } else { "" }
+    let (program, args, title): (str, Vec<str>, str) = match asked {
+        "" => if pwsh() is .Some(path) { (path, ["-NoLogo"], "pwsh") } else { ("powershell.exe", ["-NoLogo"], "powershell") },
+        "pwsh" => {
+            let .Some(path) = pwsh() else {
+                fail Refusal { said: "PowerShell 7 (pwsh) is not installed on this computer" }
+            }
+            (path, ["-NoLogo"], "pwsh")
+        },
+        "powershell" => ("powershell.exe", ["-NoLogo"], "powershell"),
+        "cmd" => ("cmd.exe", [], "cmd"),
+        _ => fail Refusal { said: "${quoted(asked)} is not a shell here: ask for pwsh, powershell or cmd" },
+    }
+    let all: Vec<str> = [program.clone()]
+    for arg in args { all.push(arg.clone()) }
+    Launch {
+        program: found_in(variables, program)?, args: all, variables: move variables, folder: start_in(ask.folder), title,
+    }
+}
+
+priv fn pwsh() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if on_path("pwsh.exe") is .Some(path) { return .Some(path) }
+    let programs: str = std.sys.Env.var("ProgramFiles")?
+    let path: str = "${programs}\\PowerShell\\7\\pwsh.exe"
+    if is_file(path) { .Some(path) } else { .None }
+}
+
+priv fn wsl(distro: str, ask: Ask, move variables: terminals.Variables) -> Launch needs { System } fails { Refusal } {
+    if ask.shell is .Some(shell) {
+        fail Refusal { said: "a WSL terminal opens the distro's own login shell; ${quoted(shell)} cannot be chosen" }
+    }
+    // A Linux path is the distro's. Anything else starts in the distro user's home.
+    let folder: str = "~"
+    if ask.folder is .Some(asked) { if asked.starts_with("/") { folder = asked.clone() } }
+    Launch {
+        program: found_in(variables, "wsl.exe")?,
+        args: ["wsl.exe", "-d", distro.clone(), "--cd", folder],
+        variables: move variables,
+        folder: start_in(.None),
+        title: distro.clone(),
+    }
+}
+
+/// A program by its name on the PATH the terminal gets. Windows is given the file and not the name: a name alone it would
+/// look for in this process's own folder.
+priv fn found_in(variables: terminals.Variables, program: str) -> str needs { std.sys.Fs } fails { Refusal } {
+    if is_from_root(program, true) { return program.clone() }
+    for folder in folders_of(variables.get("PATH") ?? "", true) {
+        if is_file(under(folder, program)) { return under(folder, program) }
+    }
+    fail Refusal { said: "${program} was not found on this computer" }
+}
+
+/// As a message shows what somebody asked for.
+priv fn quoted(asked: str) -> str { std.text.fmt_quoted(asked) }
+
+// Linux.
+
+priv fn unix(ask: Ask, move variables: terminals.Variables) -> Launch needs { System } fails { Refusal } {
+    let (login, _): (str, str) = person()
+    let own: str = login_shell(variables.get("SHELL") ?? "", login)
+    if variables.get("SHELL") is .None { variables.set("SHELL", own) }
+    variables.set("TERM", "xterm-256color")
+    variables.set("COLORTERM", "truecolor")
+    // The user's login shell is run as one, which its own name for itself (`-bash`) says.
+    let program: str = own.clone()
+    let args: Vec<str> = ["-${file_name(own)}"]
+    let title: str = file_name(own)
+    if ask.shell is .Some(asked) {
+        let shells: str = (try std.sys.Fs.read_text("/etc/shells")).ok() ?? ""
+        let .Some(path) = listed_shell(asked, shells) else {
+            fail Refusal { said: "${quoted(asked)} is not a shell /etc/shells lists on this computer" }
+        }
+        program = path
+        args = [program.clone(), "-l"]
+        title = file_name(asked)
+    }
+    Launch { program: move program, args: move args, variables: move variables, folder: start_in(ask.folder), title: move title }
+}
+
+/// The first that this process may run: what $SHELL says, what the password database says, and the one every system has.
+priv fn login_shell(said: str, login: str) -> str needs { terminals.Native } {
+    if may_run(said) { return said.clone() }
+    if may_run(login) { login.clone() } else { "/bin/sh" }
+}
+
+/// The `/etc/shells` entry `asked` names: the path itself, or an entry's file name.
+pub fn listed_shell(asked: str, etc_shells: str) -> Option<str> needs { std.sys.Fs } {
+    for line in etc_shells.split("\n") {
+        let path: str = line.trim()
+        if !path.starts_with("/") || (path != asked && file_name(path) != asked) { continue }
+        return if is_file(path) { .Some(path.clone()) } else { .None }
+    }
+    .None
+}
+
+priv fn file_name(path: str) -> str {
+    let parts: Vec<str> = []
+    for part in path.split("/") { if !part.is_empty() { parts.push(part.clone()) } }
+    match (try parts.pop()).ok() {
+        .Some(last) => last,
+        .None => path.clone(),
+    }
+}

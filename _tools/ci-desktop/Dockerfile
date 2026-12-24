@@ -24,13 +24,10 @@ RUN apt-get update \
         osslsigncode jq \
     && rm -rf /var/lib/apt/lists/*
 
-# NVENC's API headers (ffnvcodec) and the libclang bindgen loads, for intentic-remoted's default `nvenc` feature
-# (cast-core's build.rs binds nvEncodeAPI.h; nothing NVIDIA's is linked, the driver is opened at runtime). Without them
-# ic-check's clippy and tests, netd-check's build and the release's build-remoted.sh all stop in cast-core's build
-# script. A layer of its own so adding it rebuilds nothing above. NASM with them, for openh264's assembly: its build
-# falls back to plain C without it, several times slower, and only build-remoted.sh says so.
+# What the C and C++ libraries under the Blood programs are built with (_tools/blood/libs.sh: AWS-LC, ngtcp2 and castd's
+# codecs, whose assembly is NASM's). Blood itself and what it compiled stay in /ci-cache/blood, not in this image.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libffmpeg-nvenc-dev libclang-dev nasm \
+    && apt-get install -y --no-install-recommends cmake ninja-build nasm \
     && rm -rf /var/lib/apt/lists/*
 
 # JSIGN, the signer the release uses (WINDOWS_SIGN_TOOL=jsign): Authenticode against Azure Artifact Signing,
@@ -68,8 +65,7 @@ RUN apt-get update \
 #   --profile minimal + rustfmt/clippy = exactly what desktop-check invokes, nothing else.
 #   the msvc target + cargo-xwin = the Windows cross-build the release job runs; cargo-xwin from source is a
 #   ~200-crate compile, which belongs in a rebuilt-on-change image and not in a release.
-#   the musl + apple targets + cargo-zigbuild = the same trade for the other four `ic` binaries the release
-#   attaches (build-ic.sh), and the same reason: a from-source compile does not belong in a release.
+#   the apple target + cargo-zigbuild = the same trade for the one `ic` that is still Rust, for Intel Macs (build-ic.sh).
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH
@@ -87,20 +83,16 @@ RUN case "$(dpkg --print-architecture)" in \
     && chmod +x /tmp/rustup-init \
     && /tmp/rustup-init -y --no-modify-path --default-toolchain stable --profile minimal --component rustfmt,clippy \
     && rm /tmp/rustup-init \
-    && rustup target add x86_64-pc-windows-msvc \
-        x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin \
+    && rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin \
     && cargo install --locked cargo-xwin cargo-zigbuild \
     && rm -rf "$CARGO_HOME/registry" "$CARGO_HOME/git"
 
-# zig — the C compiler and linker cargo-zigbuild drives for those four targets: static musl for linux, because
-# the connect one-liner runs on whatever distro the user has, and Mach-O for darwin. No Apple SDK is involved
-# and none is needed — zig links ic against its own libSystem stub, and the Mach-O comes out with the macOS
-# platform load command and the ad-hoc signature that dyld is the thing actually checking for.
+# zig — the linker of every Blood program for Linux and macOS (_tools/blood/cc.sh), and what cargo-zigbuild drives for the
+# Intel ic: static musl or an old glibc for Linux, because the programs run on whatever distro the user has, and Mach-O
+# for macOS. No Apple SDK is involved and none is needed — zig links against its own libSystem stub, and the Mach-O comes
+# out with the macOS platform load command and the ad-hoc signature that dyld is the thing actually checking for.
 #
-# Baked because the release job proved the runtime fallback cannot work here: build-ic.sh installs zig with
-# `pip3 install ziglang`, and this image carries python3 (node-gyp's) but no pip. prepareCmd died on "zig is
-# required for the linux/darwin cross-builds" two and a half minutes in, with every desktop bundle already
-# built and the version already computed — every release since the ic CLI landed failed there.
+# Baked, because the fallback (setup.sh installs the pinned wheel) needs a pip this image does not carry.
 # Version and checksum pinned, like every other tool in these two images.
 # ponytail: both shasums come from https://ziglang.org/download/index.json — bump them together.
 RUN case "$(dpkg --print-architecture)" in \
@@ -118,8 +110,7 @@ RUN case "$(dpkg --print-architecture)" in \
 # Fail the image build, not some pipeline three days later, if any of the baked tooling is missing.
 RUN cargo --version && rustc --version && cargo fmt --version && cargo clippy --version \
     && cargo xwin --version && cargo-zigbuild --version && zig version \
-    && for t in x86_64-pc-windows-msvc x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
-                x86_64-apple-darwin aarch64-apple-darwin; do \
+    && for t in x86_64-pc-windows-msvc x86_64-apple-darwin; do \
         rustup target list --installed | grep -qx "$t" || { echo "missing rust target $t" >&2; exit 1; }; \
     done \
     && pkg-config --exists webkit2gtk-4.1 && command -v makensis && command -v xdg-mime \

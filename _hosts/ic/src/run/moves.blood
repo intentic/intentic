@@ -1,0 +1,114 @@
+namespace ic.run
+
+/// The exit code of a command that waits for a move between engines.
+const MOVING: u8 = 3
+
+/// A move between engines stops sandboxes and copies their volumes: nothing else may change them meanwhile, and a
+/// background round (the machine agent's watch, keeper, tidy) is told so rather than restarting one mid-copy.
+///
+/// A move whose ic is gone left sandboxes renamed aside. The verbs a person presses roll it back first: the sandbox
+/// verbs here, before they act on a sandbox that may not be there by its name, refused if that does not work; the move
+/// and the PC's setup in their own flow. Background rounds wait for one of those.
+fn wait_for_the_move(command: ic.commands.Command) needs { ic.Device } fails { ic.Fail } {
+    match ic.engine.moves.state() {
+        .None => (),
+        .Running => {
+            if allowed_during_a_move(command) { return }
+            fail ic.Fail { code: MOVING, said: ic.ui.explain(
+                "Nothing was changed: sandboxes are being moved between engines on this device.",
+                .None,
+                .Some("wait for the move to finish, then run the same command again."),
+            ) }
+        },
+        .Interrupted => {
+            if allowed_during_a_move(command) { return }
+            let reason: Option<str> = .None
+            if recovers_an_interrupted_move(command) {
+                if !(command is .Sandbox(_)) { return }
+                let undone = try ic.engine.moves.recover(false)
+                let .Err(why) = undone else { return }
+                reason = .Some(why.said.clone())
+            }
+            fail ic.Fail { code: MOVING, said: ic.ui.explain(
+                "Nothing was changed: a move between engines on this device was interrupted part-way, and is not undone yet.",
+                reason,
+                .Some("run `ic engine move --abort` (or the desktop app's Prepare this PC) to put every sandbox back, then run the same command again."),
+            ) }
+        },
+    }
+}
+
+/// The verbs that roll an interrupted move back before anything else ([[ic.engine.moves.recover]]): the move itself,
+/// its `--abort`, a change of the engine's daemon, the PC's setup (the desktop app's Prepare this PC), and the sandbox verbs a person presses, which the
+/// desktop app's buttons run through recreate.ps1 and the machine agent's tools run when asked. The machine agent's own
+/// rounds never do (`fix --auto`, `prepare --auto`, `backup`, `tidy`, `watch`, `sleep`, `wakes`), nor reads: undoing a
+/// move starts engines and containers.
+pub fn recovers_an_interrupted_move(command: ic.commands.Command) -> bool {
+    match command {
+        .Engine(.Some(verb)) => match verb {
+            .Move { .. } => true,
+            .Daemon { daemon, .. } => daemon is .Some(_),
+            _ => false,
+        },
+        .Docker(verb) => match verb { .Prepare { dry_run, .. } => !dry_run },
+        .Sandbox(verb) => match verb {
+            .Prepare { auto, .. } => !auto,
+            .Fix { auto, .. } => !auto,
+            .Connect { .. } => true,
+            .Update { .. } => true,
+            .Rebuild { .. } => true,
+            .Rollback { .. } => true,
+            .Reshape { .. } => true,
+            .Shape { .. } => true,
+            .Start { .. } => true,
+            .Stop { .. } => true,
+            .Restart { .. } => true,
+            .Remove { .. } => true,
+            .Restore { .. } => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// What may run while a move between engines is in progress: reading, never changing a sandbox or an engine.
+pub fn allowed_during_a_move(command: ic.commands.Command) -> bool {
+    match command {
+        .Sandbox(verb) => match verb {
+            .Versions { .. } => true,
+            .Backups { .. } => true,
+            .BackupsIn { .. } => true,
+            .Logs { .. } => true,
+            .Inspect { .. } => true,
+            .Doctor { .. } => true,
+            .List { .. } => true,
+            .Moved { .. } => true,
+            .Attention { .. } => true,
+            .MeasureUsage => true,
+            _ => false,
+        },
+        .Engine(.None) => true,
+        .Engine(.Some(verb)) => match verb {
+            .Status { .. } => true,
+            .Mode { mode, .. } => mode is .None,
+            .Daemon { daemon, .. } => daemon is .None,
+            .Fetch => true,
+            .Disk { relieve, trim, .. } => !relieve && !trim,
+            _ => false,
+        },
+        .Image(_) => true,
+        .Features { .. } => true,
+        // Reading what is here changes nothing; an uninstall waits for the move like every other change.
+        .Uninstall { dry_run, .. } => dry_run,
+        .Docker(verb) => match verb { .Prepare { dry_run, .. } => dry_run },
+        .Os(verb) => match verb {
+            // The lock screen's check reads nothing of an engine, and refusing it would keep the owner out of their
+            // screen.
+            .Lock(lock) => lock is .Check || lock is .Status { .. },
+            .Recovery(recovery) => recovery is .Show { .. },
+            .Nvidia { .. } => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}

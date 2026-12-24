@@ -6,7 +6,7 @@ import { isProductPath, languageOf, pollingIn } from "./product-polling.mjs";
 
 const rules = (path, text) => pollingIn(path, text).map(({ rule, line }) => `${rule}@${line}`);
 const js = (...lines) => rules("_sandbox/sandbox/src/a.ts", lines.join("\n"));
-const rust = (...lines) => rules("_devices/remoted/src/a.rs", lines.join("\n"));
+const rust = (...lines) => rules("_editor/desktop-app/src-tauri/src/a.rs", lines.join("\n"));
 const shell = (...lines) => rules("_hosts/scripts-kit/a.sh", lines.join("\n"));
 
 test("a repeating timer counts, a single deadline does not", () => {
@@ -112,6 +112,17 @@ test("a Rust loop that sleeps counts; a sleep in a select!, a spawned task, an e
     assert.deepEqual(rust('const SCRIPT: &str = r#"', "while true; do sleep 1; done", '"#;', "let c = '{';", "fn f<'a>(x: &'a str) {}"), []);
 });
 
+test("a Blood loop that sleeps counts; a collection's, an event loop's, a closure's and a lone sleep do not", () => {
+    const at = (source) => pollingIn("_hosts/ic/src/a.blood", source).map(({ rule, line }) => `${rule}:${line}`);
+    assert.deepEqual(at("fn wait() {\n    while !up() {\n        std.sys.Clock.sleep(std.time.seconds(3))\n    }\n}\n"), ["sleep-loop:2"]);
+    assert.deepEqual(at("let end = loop {\n    if done() is .Some(over) { break over }\n    std.time.sleep(AGAIN)\n}\n"), ["sleep-loop:1"]);
+    assert.deepEqual(at("for attempt in 0..TRIES { std.time.sleep(AGAIN) }\n"), ["sleep-loop:1"]);
+    assert.deepEqual(at("for one in found {\n    std.time.sleep(AGAIN)\n}\n"), []);
+    assert.deepEqual(at("while (try told.recv()) is .Ok(one) {\n    std.time.sleep(SETTLE)\n}\n"), []);
+    assert.deepEqual(at("loop {\n    s.spawn({ mut job =>\n        std.time.sleep(LATER)\n    })\n}\n"), []);
+    assert.deepEqual(at("std.time.sleep(ONCE)\n// loop { std.time.sleep(ONCE) }\n"), []);
+});
+
 test("a shell loop that sleeps counts, at the loop's line, one-liner or not", () => {
     assert.deepEqual(shell("until curl -fs http://127.0.0.1:8080/health; do", "    sleep 1", "done"), ["sleep-loop@1"]);
     assert.deepEqual(shell("while true; do check || sleep 5; done"), ["sleep-loop@1"]);
@@ -140,7 +151,7 @@ test("product scope leaves out tests, harnesses, build scripts and output; shell
         "_editor/web/dist/a.js",
         "_tools/checks/a.mjs",
         "_site/site/src/a.ts",
-        "_devices/remoted/src/camera/tests.rs",
+        "_devices/remoted/src/camera/choose_tests.blood",
         "_editor/web/vite.shared.ts",
         "_editor/desktop-app/local/devDesktop.ts",
         "_hosts/os-image/view.sh",

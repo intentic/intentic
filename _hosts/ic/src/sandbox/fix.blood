@@ -1,0 +1,323 @@
+/// `ic sandbox fix` AND `ic sandbox doctor`: ONE ENGINE. Every layer between this machine and a sandbox is checked in
+/// order ([[model.ORDER]]), each with a deadline. Then, unless this is doctor: the automatic fixes (safe, and applied
+/// unasked, the machine agent's `--auto` included), a look again, and the fixes that need a yes, one question at a
+/// time, each followed by a look again. The run ends on one sentence and an exit code. While it runs, a sandbox with a
+/// report key has its progress on the page that asked ([[report]]). There is no command channel from the platform to
+/// this machine: the page only ever reads what this reports.
+///
+/// `fix/look.blood` makes the looks, `fix/choose.blood` picks the next repair, `fix/repair.blood` makes it,
+/// `fix/known.blood` knows which sandboxes there are, and `fix/end.blood` ends the run.
+namespace ic.sandbox.fix
+
+/// What a run may do about what it finds.
+@derive(Eq, Show)
+pub enum Mode {
+    /// Read-only: check, name, never change anything or report.
+    Doctor,
+    Fix {
+        /// Unattended: automatic fixes only, nothing asked.
+        auto: bool,
+        /// Every consent given in advance.
+        yes: bool,
+        /// Consent given in advance for these checks.
+        accept: Vec<str>,
+    },
+}
+
+pub struct Args {
+    slug: Option<str>
+    code: Option<str>
+    mode: Mode
+    json: bool
+    source: ic.commands.FixSource
+}
+
+/// How many repairs one run applies before it stops and reports: a loop that keeps finding something new to do is a
+/// machine that changes under it faster than it can be fixed.
+const MAX_REPAIRS: u64 = 12
+
+/// The network's check for one platform and edge, asked once per run.
+struct Reached {
+    platform: str
+    ingress: Option<str>
+    check: model.Check
+}
+
+/// A row as it was last printed.
+@derive(Eq)
+struct Shown {
+    scope: Option<str>
+    id: model.Id
+    state: model.State
+    problem: Option<str>
+}
+
+/// What one run was asked and what it has seen and done.
+struct Job {
+    os: host.Os
+    doctor: bool
+    auto: bool = false
+    yes: bool = false
+    accept: Vec<str> = []
+    json: bool
+    source: model.Source
+    /// The one sandbox asked for, when one was.
+    explicit: Option<str> = .None
+    slugs: Vec<str> = []
+    tried: Vec<Step> = []
+    declined: Vec<Step> = []
+    /// A consent was needed and nobody could be asked (exit 3).
+    unasked: bool = false
+    /// Where each repair that took applied: `.None` for the machine.
+    fixed: Vec<Option<str>> = []
+    attempted: bool = false
+    /// A Windows restart or sign-out stands in the way (exit 4).
+    session: bool = false
+    oom_seen: Vec<str> = []
+    networks: Vec<Reached> = []
+    shown: Vec<Shown> = []
+    targets: Vec<(str, report.Target)> = []
+    /// PLATFORM_URL, or the platform ic always talks to.
+    default_platform: str
+    /// PLATFORM_URL was set: it wins over what a container says.
+    platform_forced: bool = false
+    machine: str
+    /// Per sandbox, whether an unattended run leaves it to another side of this computer, which side that is, and
+    /// whether that side has fallen silent so this run adopts it: read once per run.
+    sides: Vec<(str, ic.sandbox.side.Unattended)> = []
+    /// Per sandbox, why it is left to another hand: a copy on standby, or Compose's while it stands stopped. Read once
+    /// per run; such a sandbox is reported settled and never started.
+    away: Vec<(str, away.Away)> = []
+    /// This side's environment, which every report names.
+    env: Option<str> = .None
+    /// The machine agent's last upkeep pass, summed for the finished reports: read once per run.
+    upkeep: Option<std.json.Value> = .None
+    /// Whether this side keeps any sandbox at all (a container, a record or a trash entry of its own): an unattended run
+    /// on a side that keeps none applies no repair to the machine, or the keeper of a device-only machine would start
+    /// the Docker Desktop its owner had quit, every round. Settled by the first look.
+    keeps_any: bool = true
+}
+
+/// The repairs already made where `scope` says.
+fn Job.tried_in(job: Job, scope: Option<str>) -> Vec<model.Repair> {
+    [step.repair.clone() for step in job.tried if step.scope == scope]
+}
+
+/// How many repairs took that this sandbox had something of: its own, and the machine's.
+fn Job.fixed_for(job: Job, slug: Option<str>) -> u64 {
+    let count = 0u64
+    for scope in job.fixed { if scope is .None || scope == slug { count += 1 } }
+    count
+}
+
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
+    if args.json { ic.ui.Screen.human_to_stderr() }
+    let forced = report.forced_platform()
+    let platform = forced.clone() ?? report.DEFAULT_PLATFORM
+    while platform.ends_with("/") { platform = platform[..platform.len() - 1].clone() }
+    let job = Job {
+        os: host.detect(),
+        doctor: args.mode is .Doctor,
+        json: args.json,
+        source: model.Source.of(args.source),
+        default_platform: platform,
+        platform_forced: forced is .Some(_),
+        machine: ic.sandbox.connect.machine_label(),
+        env: ic.sandbox.side.here().env,
+        upkeep: read_upkeep(),
+    }
+    if args.slug is .Some(given) { job.explicit = .Some(named(given)) }
+    if args.mode is .Fix { auto, yes, accept } {
+        job.auto = auto
+        job.yes = yes
+        job.accept = accept.clone()
+        let code = args.code ?? ""
+        if code.len() > 0 && claimed(job.default_platform, code) is .Some(slug) { job.explicit = .Some(slug) }
+    }
+    if job.explicit is .Some(slug) { job.slugs = [slug.clone()] }
+    let queue = std.sync.Channel.unbounded<report.Pending>()
+    let drained = std.sync.WaitFlag.new()
+    let cancel = fetch.Cancel.new()
+    defer {
+        queue.release()
+        drained.close()
+        cancel.release()
+    }
+    let ended: Option<Ended> = .None
+    scope {
+        let poster = fork { report.post_as_due(queue, drained, cancel) }
+        defer {
+            report.finish(queue, drained, cancel)
+            std.tasks.Task.join_ok(move poster)
+        }
+        let snapshot = settle(mut job, queue)?
+        ended = .Some(wrap_up(job, move snapshot, queue))
+    }
+    if ended is .Some(end) { say_ending(job, end)? }
+}
+
+/// Trades the code the recovery page handed out for the sandbox it is about, and keeps that sandbox's report key. A
+/// code that cannot be traded is said, and the run goes on without reporting to the browser.
+priv fn claimed(platform: str, code: str) -> Option<str> needs { ic.Device } {
+    let answer = try { report.claim(platform, code)? } catch {
+        e => {
+            ic.ui.Screen.warn("${e.said}\nFixing anyway, without reporting to your browser.")
+            return .None
+        },
+    }
+    let .Some(bought) = answer else {
+        ic.ui.Screen.warn("that fix code is unknown or older than 30 minutes, so your browser will not see this run — copy the command again from your browser to watch it there. Fixing anyway.")
+        return .None
+    }
+    let slug = "sandbox-${bought.sandbox}"
+    ic.record.remember_report(slug, bought.key, .Some(platform.clone()))
+    .Some(slug)
+}
+
+/// Looks, repairs and looks again until nothing is left that this run may repair.
+priv fn settle(mut job: Job, queue: std.sync.Channel<report.Pending>) -> Snapshot needs { ic.Device } fails { ic.Fail } {
+    let verb = if job.doctor { "doctor" } else { "fix" }
+    let whose = if job.explicit is .Some(slug) { "sandbox $slug" } else { "its sandboxes" }
+    ic.ui.Screen.note("$verb — checking this device and $whose…")
+    let snapshot = examine(mut job, true)?
+    if job.auto && snapshot.host.engine.up() { say_kept(job, snapshot) }
+    post(job, snapshot, .Checking, .None, .None, queue)
+    let repairs = 0u64
+    while !job.doctor && !job.session && repairs < MAX_REPAIRS {
+        let .Some(step) = next(snapshot, job.tried, job.declined) else { break }
+        if step.repair.who() is .Consent && !permitted(mut job, snapshot, step, queue) {
+            job.declined.push(step)
+            continue
+        }
+        repairs += 1
+        let took = make(mut job, snapshot, step, queue)
+        snapshot = examine(mut job, false)?
+        let open = snapshot.check(step) is .Some(check)
+            && (check.failed() || check.repair() == .Some(step.repair.clone()))
+        if took && !open { job.fixed.push(step.scope.clone()) }
+    }
+    snapshot
+}
+
+/// The keeper's heartbeat, for every sandbox it keeps: only the machine agent's own run is the keeper.
+priv fn say_kept(job: Job, snapshot: Snapshot) needs { ic.Device } {
+    for sandbox in snapshot.sandboxes {
+        let slug = sandbox.slug
+        if !job.sides.any({ one => one.0 == slug && one.1 is .Ours }) { continue }
+        if ic.sandbox.side.rival_keeper(slug) is .Some(rival) {
+            let other = rival.side.name()
+            let here = ic.sandbox.side.here().name()
+            ic.ui.Screen.warn("$slug: ic on $other also keeps this sandbox (its keeper last said so at ${ic.util.utc_minute(rival.at)}), and so does this side, ic on $here: both may repair and restart it. Recreating it from the side that should keep it settles which one does.")
+        }
+        let _ = ic.sandbox.side.beat(slug)
+    }
+}
+
+/// Whether this consent is given: in advance (`--yes`, `--accept <check>`), or by a person at the terminal.
+priv fn permitted(mut job: Job, snapshot: Snapshot, step: Step, queue: std.sync.Channel<report.Pending>) -> bool
+    needs { ic.Device }
+{
+    if job.auto {
+        job.unasked = true
+        return false
+    }
+    if job.yes || job.accept.any({ id => id == step.id.wire() }) { return true }
+    if !ic.tty.Person.present() {
+        job.unasked = true
+        return false
+    }
+    let question = step.repair.question(step.scope)
+    let about: Option<Step> = if step.scope is .Some(_) { .Some(step.clone()) } else { .None }
+    post(job, snapshot, .Asking, .Some(question.clone()), about, queue)
+    (try ic.ui.confirm(question, doing_because(step.repair, snapshot.check(step)), false)).ok() ?? false
+}
+
+/// Makes one repair and says how it went. True when it ran without an error.
+priv fn make(mut job: Job, snapshot: Snapshot, step: Step, queue: std.sync.Channel<report.Pending>) -> bool
+    needs { ic.Device }
+{
+    job.attempted = true
+    let doing = doing_because(step.repair, snapshot.check(step))
+    let by = actor(ic.sandbox.side.here(), job.auto)
+    let whose = if step.scope is .Some(slug) { "$slug; " } else { "" }
+    ic.ui.Screen.note("$doing ($whose$by)…")
+    post(job, snapshot, .Fixing, .Some(doing.clone()), .Some(step.clone()), queue)
+    // Every sandbox this takes down is told why before it goes: the one repaired, or, for a repair that restarts the
+    // engine, every one this run sees on it.
+    let said = "$doing ($by)."
+    let because = ic.sandbox.intent.hold(said, [step.id.wire()])
+    defer because.release()
+    if step.repair.restarts_engine() && snapshot.host.engine.up() {
+        for sandbox in snapshot.sandboxes {
+            let _ = ic.sandbox.intent.leave(ic.sandbox.container_of(sandbox.slug), .Restart, said)
+        }
+    }
+    let end = try repair.apply(step.repair, step.scope, snapshot.host, !job.auto)
+    job.tried.push(step.clone())
+    match end {
+        .Ok(.Now) => true,
+        .Ok(_) => {
+            job.session = true
+            ic.ui.Screen.note("done — Windows applies it once this device restarts, or you sign out and back in.")
+            false
+        },
+        .Err(e) => {
+            ic.ui.Screen.warn("$doing did not work: ${e.said}")
+            false
+        },
+    }
+}
+
+/// Reports the stage to every sandbox with a key, and to `--json`'s reader. `about` is the check being worked on (a
+/// machine's check is on every sandbox's report).
+priv fn post(
+    job: Job,
+    snapshot: Snapshot,
+    stage: model.Stage,
+    doing: Option<str>,
+    about: Option<Step>,
+    queue: std.sync.Channel<report.Pending>,
+) needs { ic.Device } {
+    if job.doctor { return }
+    let scope: Option<str> = if about is .Some(step) { step.scope.clone() } else { .None }
+    if job.json { report.emit(report.progress_line(scope, stage, doing)) }
+    for sandbox in snapshot.sandboxes {
+        let checks = snapshot.checks_of(sandbox)
+        if stage is .Fixing && about is .Some(step) && (scope is .None || scope == .Some(sandbox.slug.clone())) {
+            for i in 0..checks.len() { if checks[i].id == step.id { checks[i].state = .Fixing } }
+        }
+        send(job, sandbox, stage, report_of(job, sandbox, stage, doing, .None, checks), queue)
+    }
+}
+
+/// One sandbox's report as the platform reads it.
+fn report_of(
+    job: Job,
+    sandbox: Sandbox,
+    stage: model.Stage,
+    doing: Option<str>,
+    outcome: Option<model.Outcome>,
+    checks: [model.Check],
+) -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
+    model.wire(model.Report {
+        source: job.source,
+        machine: sandbox.facts.env.host_label.clone() ?? job.machine,
+        os: job.os.wire(),
+        env: job.env.clone(),
+        stage,
+        doing: doing.clone(),
+        outcome,
+        checks: checks.to_vec(),
+        asleep: chain.asleep(sandbox.facts),
+    })
+}
+
+fn send(
+    job: Job, sandbox: Sandbox, stage: model.Stage, body: std.json.Value, queue: std.sync.Channel<report.Pending>,
+) {
+    for (slug, target) in job.targets {
+        if slug == sandbox.slug {
+            let _ = queue.send(report.Pending { target: target.clone(), stage, report: jsonx.encode(body) })
+        }
+    }
+}

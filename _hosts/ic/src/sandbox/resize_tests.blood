@@ -1,0 +1,159 @@
+namespace ic.sandbox.resize
+
+priv fn line(flags: [str]) -> Vec<str> {
+    let argv: Vec<str> = ["run", "-d", "--name", "intentic-sandbox-work"]
+    for flag in flags { argv.push(flag.clone()) }
+    argv.push("ghcr.io/intentic/sandbox:stable")
+    argv
+}
+
+priv fn shape(move memory: Option<str>, move cpus: Option<str>, move swap: Option<str>) -> ic.shape.Shape {
+    ic.shape.Shape { memory, cpus, swap }
+}
+
+priv fn args(flags: [str]) -> Flags { .Args { args: flags.to_vec() } }
+
+test "the run line is read in both spellings and docker sizes in bytes" {
+    let planned = line(["--memory", "16g", "--memory-swap=20g", "--cpus", "4"])
+    assert flag_value(planned, "--memory") == .Some("16g")
+    assert flag_value(planned, "--memory-swap") == .Some("20g")
+    assert flag_value(planned, "--cpus") == .Some("4")
+    assert flag_value(planned, "--gpus") is .None
+    assert planned_cap(planned) == .Some(16 * GIB)
+    assert bytes_of("512m") == .Some(512 * 1024 * 1024)
+    assert bytes_of("1073741824") == .Some(GIB)
+    assert bytes_of("2GB") == .Some(2 * GIB)
+    for bad in ["", "g", "1.5g", "-1g", "12x", "99999999999999999999", "18446744073709551615g"] { assert bytes_of(bad) is .None }
+}
+
+// Docker's --memory-swap is the cap PLUS the swap, as the contract and every recreate size it.
+test "a memory change takes the contracts cap and its cap plus swap together" {
+    let running = shape(.Some("12g"), .None, .None)
+    // The contract's own pair, as it answered for 16 GiB with the default swap (a quarter, at most 4: 16 + 4).
+    let sixteen = line(["--memory", "16g", "--memory-swap", "20g"])
+    assert update_args(sixteen, running, shape(.Some("16g"), .None, .None), 4, .None)
+        == args(["--memory", "16g", "--memory-swap", "20g"])
+    // The swap moving alone with the CPUs says the cap again beside the new sum, which is how docker takes the sum.
+    let both = line(["--memory", "12g", "--memory-swap", "14g", "--cpus", "4"])
+    assert update_args(both, running, shape(.Some("12g"), .Some("4"), .Some("2g")), 2, .None)
+        == args(["--memory", "12g", "--memory-swap", "14g", "--cpus", "4"])
+    // An image whose contract sets no --memory-swap: ic's own sum, the cap plus the swap the leaf is held to.
+    assert update_args(line(["--memory", "8g"]), running, shape(.Some("8g"), .None, .None), 2, .None)
+        == args(["--memory", "8g", "--memory-swap", "${10 * GIB}"])
+    // A run line with no cap at all cannot be updated to: restart.
+    assert update_args(line([]), running, shape(.Some("8g"), .None, .None), 2, .None) == .No { why: .NoCap }
+}
+
+test "a cpus change touches no memory and every core is the engines count" {
+    let running = shape(.Some("12g"), .Some("4"), .None)
+    let eight = line(["--memory", "12g", "--memory-swap", "15g", "--cpus", "8"])
+    assert update_args(eight, running, shape(.Some("12g"), .Some("8"), .None), 3, .None) == args(["--cpus", "8"])
+    // Back to every core: the contract sets no --cpus, and docker has no "none" for an update.
+    let every = line(["--memory", "12g", "--memory-swap", "15g"])
+    let target = shape(.Some("12g"), .None, .None)
+    assert update_args(every, running, target, 3, .Some(16)) == args(["--cpus", "16"])
+    assert update_args(every, running, target, 3, .None) == .No { why: .CoresUnknown }
+}
+
+priv fn used(root: u64, workload: u64) -> Option<ic.sandbox.containment.InUse> {
+    .Some(ic.sandbox.containment.InUse { root: .Some(root), workload: .Some(workload) })
+}
+
+// A cap lowered below what runs, plus room to spare, is a restart.
+test "a lower cap goes live only with room above what the sandbox uses" {
+    // A raise never needs a reading.
+    assert too_tight(12 * GIB, 16 * GIB, .None) is .None
+    assert too_tight(12 * GIB, 12 * GIB, .None) is .None
+    // 18 to 12 GiB with 6 GiB in use (4 of it the work's): 1.5 GiB of headroom under 12, and the work's 9 GiB wall.
+    assert too_tight(18 * GIB, 12 * GIB, used(6 * GIB, 4 * GIB)) is .None
+    // 11 GiB in use: past 12 less its headroom of 1.5.
+    let whole = Fallback.Tight { used: 11 * GIB, limit: 12 * GIB, leaf: false }
+    assert too_tight(18 * GIB, 12 * GIB, used(11 * GIB, 8 * GIB)) == .Some(whole.clone())
+    // The whole box fits, but the work would meet its new wall (12 GiB less the daemon's 3 GiB: 9) at once.
+    let work = Fallback.Tight { used: 8 * GIB + GIB / 2, limit: 9 * GIB, leaf: true }
+    assert too_tight(18 * GIB, 12 * GIB, used(9 * GIB, 8 * GIB + GIB / 2)) == .Some(work.clone())
+    // An image without a workload leaf is judged on the whole box alone.
+    let bare = ic.sandbox.containment.InUse { root: .Some(6 * GIB) }
+    assert too_tight(18 * GIB, 12 * GIB, .Some(bare)) is .None
+    // Unread, a lower cap is not risked.
+    assert too_tight(18 * GIB, 12 * GIB, .None) == .Some(.UsageUnknown)
+    assert too_tight(18 * GIB, 12 * GIB, .Some(ic.sandbox.containment.InUse {})) == .Some(.UsageUnknown)
+    assert headroom(4 * GIB) == GIB
+    assert headroom(32 * GIB) == 4 * GIB
+    assert whole.words() == "it uses 11 GiB now, too close to the 12 GiB it would have"
+    assert work.words() == "its work uses 8.5 GiB now, too close to the 9 GiB its work would have"
+}
+
+/// The run line an image answers for this cap, its sum and four CPUs.
+priv fn answered(memory: str, sum: str) -> Vec<str> {
+    line(["--memory", "$memory", "--memory-swap", "$sum", "--cpus", "4"])
+}
+
+const TAKEN: str = "override=ok\nleaf=ok\n"
+
+/// A sandbox `work` that runs with 12 GiB, and what docker and the sandbox itself say to a change.
+priv fn sandbox(update: bounded.Captured, inside: bounded.Captured) needs { bounded.Script } {
+    bounded.Script.on("docker inspect --format {{.HostConfig.Runtime}}", bounded.said("runc\n"))
+    bounded.Script.on("docker inspect --format {{.HostConfig.Memory}}", bounded.said("12884901888\n"))
+    bounded.Script.on("docker update", update.clone())
+    bounded.Script.on("docker exec", inside.clone())
+}
+
+/// What ran that changes something.
+priv fn changing() -> Vec<str> needs { bounded.Script } {
+    [ran.clone() for ran in bounded.Script.lines() if ran.starts_with("docker update") || ran.contains("bounds")]
+}
+
+const TWELVE: ic.shape.Shape = ic.shape.Shape { memory: .Some("12g"), cpus: .Some("4") }
+const SIXTEEN: ic.shape.Shape = ic.shape.Shape { memory: .Some("16g"), cpus: .Some("4") }
+
+test "a microvm is restarted onto its new shape and nothing is asked of its image" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker inspect --format {{.HostConfig.Runtime}}", bounded.said("io.containerd.kata.v2\n"))
+        let end = apply("work", "work", TWELVE, SIXTEEN)?
+        assert end == .Restart { why: "it runs in a microVM, whose memory is fixed when it starts" }
+        assert bounded.Script.lines().len() == 1
+    }
+}
+
+test "a raised cap is given to docker first and kept inside after" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        sandbox(bounded.said("work\n"), bounded.said(TAKEN))
+        let end = onto("work", answered("16g", "20g"), TWELVE, SIXTEEN)
+        assert end is .Applied { swap_gib: 4, .. }
+        let ran = changing()
+        assert ran.len() == 2
+        assert ran[0] == "docker update --memory 16g --memory-swap 20g work"
+    }
+}
+
+test "a docker that refuses or never answers the update is a restart that says so" {
+    for (said, why) in [
+        (bounded.refused(1, "conflicting options"), "Docker would not change it: conflicting options"),
+        (bounded.hung(), "Docker would not change it: it did not answer within 30 seconds"),
+    ] {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            sandbox(said, bounded.said(TAKEN))
+            assert onto("work", answered("16g", "20g"), TWELVE, SIXTEEN) == .Restart { why: why.clone() }
+            // Nothing inside was touched.
+            assert changing().len() == 1
+        }
+    }
+}
+
+test "a lower cap with no reading of what is used changes nothing" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        sandbox(bounded.said("work\n"), bounded.refused(1, "the container stopped"))
+        let end = onto("work", answered("8g", "10g"), TWELVE, ic.shape.Shape { memory: .Some("8g"), cpus: .Some("4") })
+        assert end is .Restart { why } && why.contains("could not be read")
+        assert changing().len() == 0
+    }
+}
+
+test "a sandbox that will not keep its new caps is restarted onto them" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        sandbox(bounded.said("work\n"), bounded.refused(1, "the container stopped"))
+        let end = onto("work", answered("16g", "20g"), TWELVE, SIXTEEN)
+        assert end == .Restart { why: "it did not take the record that keeps the new values" }
+    }
+}

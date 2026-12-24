@@ -1,0 +1,16 @@
+namespace netd.dials
+
+test "a WebSocket's address names its host, its port and what is asked for" {
+    assert place_of("wss://ingress.example.test/tunnel/v2")? == Place { host: "ingress.example.test", port: 443, secure: true, authority: "ingress.example.test", target: "/tunnel/v2" }
+    assert place_of("ws://127.0.0.1:8080")? == Place { host: "127.0.0.1", port: 8080, secure: false, authority: "127.0.0.1:8080", target: "/" }
+    assert place_of("WS://[::1]:9000/a?b=c#d")? == Place { host: "::1", port: 9000, secure: false, authority: "[::1]:9000", target: "/a?b=c" }
+    assert place_of("ws://[::1]/")? == Place { host: "::1", port: 80, secure: false, authority: "[::1]", target: "/" }
+    // Nobody's name and word go to the far end.
+    assert place_of("wss://who:word@edge.example?x")? == Place { host: "edge.example", port: 443, secure: true, authority: "edge.example", target: "/?x" }
+}
+
+test "an address that leads nowhere is refused before anything is dialled" {
+    for url in ["", "edge.example", "http://edge.example", "ws://", "ws:///path", "ws://edge.example:99999/", "ws://edge.example:x/", "ws://edge.example/a b", "ws://edge.example/\u{1}", "ws://ed\nge.example/"] {
+        assert (try place_of(url)) is .Err(_)
+    }
+}

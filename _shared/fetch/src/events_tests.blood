@@ -1,0 +1,53 @@
+namespace fetch
+
+fn events_of(pieces: [Vec<u8>]) -> Vec<Event> fails { Error } {
+    let reader = EventReader.new()
+    let out: Vec<Event> = []
+    for piece in pieces { reader.feed(piece, mut out)? }
+    reader.end(mut out)
+    out
+}
+
+fn one(text: str) -> Event fails { Error } { events_of([std.bytes.of_str(text)])?[0].clone() }
+
+test "events read the same wherever they are cut" {
+    let whole = std.bytes.of_str("event: message\r\ndata: {\"a\":\"\u{e9}\"}\r\n\r\n: keep-alive\n\ndata: x\rdata: y\r\r")
+    let expected = events_of([whole.clone()])?
+    assert expected.len() == 3
+    assert expected[0] == Event { event: .Some("message"), data: .Some("{\"a\":\"\u{e9}\"}") }
+    assert expected[1].data is .None
+    assert expected[2].data == .Some("x\ny")
+    // Every cut, also inside the character of two bytes and between a carriage return and its line feed.
+    for cut in 0..whole.len() + 1 { assert events_of([whole[..cut].to_vec(), [], whole[cut..].to_vec()])? == expected }
+    let bytes: Vec<Vec<u8>> = []
+    for i in 0..whole.len() { bytes.push(whole[i..i + 1].to_vec()) }
+    assert events_of(bytes)? == expected
+}
+
+test "an event's fields are read as the standard says" {
+    assert one("\u{feff}data: a\n\n")? == Event { data: .Some("a") }
+    assert one("data:a\ndata\ndata:  b\n\n")? == Event { data: .Some("a\n\n b") }
+    assert one("retry: 5\nother: x\ndata: a:b\n\n")? == Event { data: .Some("a:b") }
+    assert one("event\nid:\ndata: a\n\n")? == Event { event: .Some(""), data: .Some("a"), id: .Some("") }
+    let events = events_of([std.bytes.of_str("id: 7\ndata: a\n\ndata: b\n\nid: 8\0\ndata: c\n\nid: ${"9".repeat(2000)}\ndata: d")])?
+    assert events.len() == 4
+    for event in events { assert event.id == .Some("7") }
+    // Not text: what cannot be read is marked, and the rest stands.
+    let broken = std.bytes.of_str("data: a")
+    broken.push_byte(0xff)
+    assert events_of([broken])? == [Event { data: .Some("a\u{fffd}") }]
+}
+
+test "an event without an end is given up" {
+    let reader = EventReader { limit: 1000 }
+    let out: Vec<Event> = []
+    reader.feed(std.bytes.of_str("data: ${"x".repeat(900)}\n"), mut out)?
+    assert (try reader.feed(std.bytes.of_str("data: ${"x".repeat(200)}"), mut out)).err() == .Some(.BodyTooLarge(1000))
+    let long = EventReader { limit: 1000 }
+    let refused = false
+    for _ in 0..300 {
+        if (try long.feed(std.bytes.of_str("data"), mut out)).is_err() { refused = true }
+    }
+    assert refused
+    assert out.len() == 0
+}

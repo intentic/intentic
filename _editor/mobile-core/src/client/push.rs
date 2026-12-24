@@ -2,9 +2,10 @@
 //! relay channel on each daemon, and keeping the `/events` stream shut while the app is out of sight, since a
 //! connected stream counts as present and a present member is not notified.
 
-use super::{Client, session_key};
+use super::Client;
+use super::daemon::Way;
 use crate::bridge::Outcome;
-use crate::net::Auth;
+use crate::net::{Auth, HttpError};
 use crate::session::SessionError;
 use crate::wire::act::Accepted;
 use crate::wire::platform::{
@@ -15,8 +16,11 @@ use crate::wire::push::{
     NOTIFICATION, PushChannel, PushChannelId, SUBSCRIBE, SentNotification, UNSUBSCRIBE,
     notification_query,
 };
-use crate::wire::session::DaemonSession;
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, SystemTime};
+
+/// Out of sight this long, the phone may have slept or changed networks, and its connections are taken for dead.
+const AWAY: Duration = Duration::from_secs(10);
 
 /// What one sandbox's relay registration is, kept so a rotated token can retire the old one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,7 +37,7 @@ impl Client {
     /// Registers `token` for every sandbox this account can open; a sandbox already registered under it is left be.
     pub(super) async fn register_push(&'static self, token: String) -> Result<(), SessionError> {
         let (cookie, sandboxes) = {
-            let state = self.state.lock().await;
+            let state = self.state().await;
             let cookie = state
                 .platform
                 .clone()
@@ -81,18 +85,14 @@ impl Client {
             .await?
             .value;
         let device_id = grant.device_id.clone();
-        let (base, session) = self.daemon_for(cookie, sandbox).await?;
         let _: Accepted = self
-            .http
-            .json(
-                reqwest::Method::POST,
-                &format!("{base}{}", SUBSCRIBE.path),
-                Auth::Bearer(&session.token),
-                &[],
-                Some(&PushChannel::from(grant)),
+            .post(
+                &sandbox.id,
+                Way::Any,
+                SUBSCRIBE.path,
+                &PushChannel::from(grant),
             )
-            .await?
-            .value;
+            .await?;
         self.stored(|store| {
             store.put_json(
                 &push_key(&sandbox.id),
@@ -104,17 +104,11 @@ impl Client {
         });
         // The old token's channel would only ever fail: retire it on both ends, best effort.
         if let Some(old) = held.filter(|old| old.device_id != device_id) {
+            let channel = PushChannelId {
+                id: old.device_id.clone(),
+            };
             let _ = self
-                .http
-                .json::<serde_json::Value>(
-                    reqwest::Method::POST,
-                    &format!("{base}{}", UNSUBSCRIBE.path),
-                    Auth::Bearer(&session.token),
-                    &[],
-                    Some(&PushChannelId {
-                        id: old.device_id.clone(),
-                    }),
-                )
+                .post::<serde_json::Value>(&sandbox.id, Way::Any, UNSUBSCRIBE.path, &channel)
                 .await;
             let _ = self
                 .http
@@ -132,27 +126,6 @@ impl Client {
         Ok(())
     }
 
-    /// A daemon session for any sandbox, not only the open one: the held one, or one minted and kept.
-    pub(super) async fn daemon_for(
-        &self,
-        cookie: &str,
-        sandbox: &SandboxSummary,
-    ) -> Result<(String, DaemonSession), SessionError> {
-        let key = session_key(&sandbox.id);
-        let held: Option<DaemonSession> = self.stored(|store| {
-            Ok(store
-                .secret(&key)?
-                .and_then(|json| serde_json::from_str(&json).ok()))
-        });
-        let session = self.session_for(cookie, sandbox, held.as_ref()).await?;
-        if held.as_ref() != Some(&session) {
-            let json = serde_json::to_string(&session).unwrap_or_default();
-            self.stored(|store| store.put_secret(&key, &json));
-        }
-        let base = sandbox.daemon_url.clone().ok_or(SessionError::NoAddress)?;
-        Ok((base, session))
-    }
-
     /// What the notification `tag` from `sandbox` said. The app may have been started by the notification itself, so
     /// the sandbox is looked for among the kept ones too.
     pub(super) async fn notification(
@@ -160,35 +133,26 @@ impl Client {
         sandbox: &str,
         tag: &str,
     ) -> Result<Outcome, SessionError> {
-        let (cookie, summary) = self.kept_sandbox(sandbox).await?;
-        let (base, session) = self.daemon_for(&cookie, &summary).await?;
-        let url = format!("{base}{}{}", NOTIFICATION.path, notification_query(tag));
-        let sent = self
-            .http
-            .json::<SentNotification>(
-                reqwest::Method::GET,
-                &url,
-                Auth::Bearer(&session.token),
-                &[],
-                None::<&()>,
-            )
-            .await;
+        let path = format!("{}{}", NOTIFICATION.path, notification_query(tag));
+        let sent = self.get::<SentNotification>(sandbox, Way::Any, &path).await;
         Ok(match sent {
             Ok(answer) => Outcome::Notification {
-                title: Some(answer.value.title),
-                body: Some(answer.value.body),
-                url: answer.value.url,
-                require_interaction: answer.value.require_interaction.unwrap_or(false),
-                silent: answer.value.silent.unwrap_or(false),
+                title: Some(answer.title),
+                body: Some(answer.body),
+                url: answer.url,
+                require_interaction: answer.require_interaction.unwrap_or(false),
+                silent: answer.silent.unwrap_or(false),
             },
-            Err(crate::net::HttpError::Status { status: 404, .. }) => Outcome::Notification {
-                title: None,
-                body: None,
-                url: None,
-                require_interaction: false,
-                silent: false,
-            },
-            Err(error) => return Err(error.into()),
+            Err(SessionError::Http(HttpError::Status { status: 404, .. })) => {
+                Outcome::Notification {
+                    title: None,
+                    body: None,
+                    url: None,
+                    require_interaction: false,
+                    silent: false,
+                }
+            }
+            Err(error) => return Err(error),
         })
     }
 
@@ -199,7 +163,7 @@ impl Client {
         sandbox: Option<String>,
     ) -> Result<Outcome, SessionError> {
         let (cookie, sandboxes, open) = {
-            let state = self.state.lock().await;
+            let state = self.state().await;
             let cookie = state
                 .platform
                 .clone()
@@ -212,7 +176,7 @@ impl Client {
             .and_then(|id| sandboxes.into_iter().find(|summary| summary.id == id))
         {
             Some(summary) => {
-                let (_, session) = self.daemon_for(&cookie, &summary).await?;
+                let session = self.session(&cookie, &summary).await?;
                 Some(crate::bridge::WebDaemonSession {
                     sandbox: summary.id,
                     token: session.token,
@@ -231,26 +195,40 @@ impl Client {
 
     /// The app came into sight or left it: the open sandbox's link runs only while it is in sight.
     pub(super) async fn visible(&'static self, visible: bool) {
-        self.state.lock().await.visible = visible;
+        let away = {
+            let mut state = self.state().await;
+            state.visible = Some(visible);
+            if visible {
+                // By the clock on the wall: the other one stands still while the phone sleeps. Set back meanwhile, it says
+                // nothing, and the connections are taken for dead.
+                state
+                    .left
+                    .take()
+                    .is_some_and(|left| left.elapsed().map_or(true, |away| away >= AWAY))
+            } else {
+                if let Some(link) = state.link.take() {
+                    link.abort();
+                }
+                state.left.get_or_insert_with(SystemTime::now);
+                false
+            }
+        };
+        if away {
+            self.http.forget();
+            self.follow_afresh();
+        }
         // Redesign area 2: other sandboxes are asked only in sight, and the counts asked for out of it go now.
         self.follow_watch().await;
-        if visible {
-            self.counts_in_sight();
-            let open = self.state.lock().await.open.clone();
-            let running = self
-                .state
-                .lock()
-                .await
-                .link
-                .as_ref()
-                .is_some_and(|link| !link.is_finished());
-            if let Some(open) = open
-                && !running
-            {
-                self.open(open).await;
-            }
-        } else if let Some(link) = self.state.lock().await.link.take() {
-            link.abort();
+        if !visible {
+            return;
+        }
+        self.counts_in_sight();
+        let next = {
+            let state = self.state().await;
+            state.open.clone().filter(|_| !state.linked())
+        };
+        if let Some(next) = next {
+            self.open(next).await;
         }
     }
 }

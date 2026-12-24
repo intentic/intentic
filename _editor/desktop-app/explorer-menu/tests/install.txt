@@ -1,0 +1,346 @@
+Windows 10
+  answer: 80004005
+  log: register failed: Windows build 19045 has the classic menu only; its registry entry stays
+a Windows that does not say what it is
+  answer: 80004005
+  log: register failed: could not read the Windows build number
+no app beside the DLL
+  answer: 80004005
+  log: register failed: C:\Program Files\Intentic test\intentic-desktop.exe is not there
+the first install, a quiet one
+  packages of user ""
+  answer: 80004005
+  log: register (quiet) failed: signing here needs one admin prompt, and this install is quiet; the next interactive install asks
+an interactive one
+  packages of user ""
+  key provider Microsoft Software Key Storage Provider, 0
+  key RSA named Intentic-ExplorerMenu-PID-TIME in 1000, 0, 80
+  2000.Length = 2048 (4 bytes), 0
+  2000 finalized, 40
+  certificate for CN=Intentic Explorer Menu by 2000, 0, 1.2.840.113549.1.1.11, from day -1 to day 7300
+    its key: Intentic-ExplorerMenu-PID-TIME in Microsoft Software Key Storage Provider, 0, 0, 0, 0
+    extension 2.5.29.37, critical 0: 300a06082b06010505070303
+    extension 2.5.29.19, critical 0: 3000
+    extension 2.5.29.15, critical 0: 03020780
+  package writer: zip32 1, hash http://www.w3.org/2001/04/xmlenc#sha256
+  payload StoreLogo.png: image/png, compression 0, 2654 bytes, ddbcb08c
+  payload Square150x150Logo.png: image/png, compression 0, 8836 bytes, de54fb23
+  payload Square44x44Logo.png: image/png, compression 0, 2243 bytes, 04cb3614
+  manifest: 6948 bytes, b2cd199f, Intentic.ExplorerMenu 1.53816.18064.0 CN=Intentic Explorer Menu
+  sign TEMP\intentic-explorer-menu-PID.msix with Intentic Explorer Menu's, 0, hash 800c
+    sizes 32 24 24 32 40, index 0, choices 1 2 0, policy 2
+    the package's own data says the same: yes, nothing else is given: yes
+    context 3000 freed
+  runas C:\windows\System32\rundll32.exe "C:\Program Files\Intentic test\intentic_explorer_menu.dll",TrustSigner TEMP\intentic-explorer-menu-PID.cer
+    size 112, mask 140, show 0, nothing else is given: yes
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/users/root/AppData/Local/Temp/intentic-explorer-menu-PID.msix: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b, signed
+  packages of user ""
+  2000 deleted, 40
+  answer: 00000000
+  registered: Contoso.Other_1.0.0.0_neutral__581d4c12 at C:\Contoso
+  registered: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b at C:\Program Files\Intentic test\
+  trusted: CN=Contoso ()
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: trust (elevated): certificate trusted; 1 earlier one(s) removed
+  log: register: signed on this PC and registered for C:\Program Files\Intentic test (version 1.53816.18064.0)
+the same again
+  packages of user ""
+  answer: 00000000
+  registered: Contoso.Other_1.0.0.0_neutral__581d4c12 at C:\Contoso
+  registered: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b at C:\Program Files\Intentic test\
+  trusted: CN=Contoso ()
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: register: already registered (version 1.53816.18064.0); nothing to do
+and an update, a quiet one
+  packages of user ""
+  answer: 00000000
+  registered: Contoso.Other_1.0.0.0_neutral__581d4c12 at C:\Contoso
+  registered: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b at C:\Program Files\Intentic test\
+  trusted: CN=Contoso ()
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: register (quiet): already registered (version 1.53816.18064.0); nothing to do
+a quiet update that changed the manifest
+  packages of user ""
+  answer: 00000000
+  registered: Intentic.ExplorerMenu_1.1.1.0_neutral__6b535f7b at C:\Program Files\Intentic test
+  log: register (quiet): kept the existing registration; this install is quiet, and replacing it needs one admin prompt
+an interactive one
+  packages of user ""
+  key provider Microsoft Software Key Storage Provider, 0
+  key RSA named Intentic-ExplorerMenu-PID-TIME in 1000, 0, 80
+  2000.Length = 2048 (4 bytes), 0
+  2000 finalized, 40
+  certificate for CN=Intentic Explorer Menu by 2000, 0, 1.2.840.113549.1.1.11, from day -1 to day 7300
+    its key: Intentic-ExplorerMenu-PID-TIME in Microsoft Software Key Storage Provider, 0, 0, 0, 0
+    extension 2.5.29.37, critical 0: 300a06082b06010505070303
+    extension 2.5.29.19, critical 0: 3000
+    extension 2.5.29.15, critical 0: 03020780
+  package writer: zip32 1, hash http://www.w3.org/2001/04/xmlenc#sha256
+  payload StoreLogo.png: image/png, compression 0, 2654 bytes, ddbcb08c
+  payload Square150x150Logo.png: image/png, compression 0, 8836 bytes, de54fb23
+  payload Square44x44Logo.png: image/png, compression 0, 2243 bytes, 04cb3614
+  manifest: 6948 bytes, b2cd199f, Intentic.ExplorerMenu 1.53816.18064.0 CN=Intentic Explorer Menu
+  sign TEMP\intentic-explorer-menu-PID.msix with Intentic Explorer Menu's, 0, hash 800c
+    sizes 32 24 24 32 40, index 0, choices 1 2 0, policy 2
+    the package's own data says the same: yes, nothing else is given: yes
+    context 3000 freed
+  runas C:\windows\System32\rundll32.exe "C:\Program Files\Intentic test\intentic_explorer_menu.dll",TrustSigner TEMP\intentic-explorer-menu-PID.cer
+    size 112, mask 140, show 0, nothing else is given: yes
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/users/root/AppData/Local/Temp/intentic-explorer-menu-PID.msix: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b, signed
+  packages of user ""
+  remove Intentic.ExplorerMenu_1.1.1.0_neutral__6b535f7b
+  2000 deleted, 40
+  answer: 00000000
+  registered: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b at C:\Program Files\Intentic test\
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: trust (elevated): certificate trusted; 0 earlier one(s) removed
+  log: register: signed on this PC and registered for C:\Program Files\Intentic test (version 1.53816.18064.0)
+an uninstall
+  packages of user ""
+  remove Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b
+  answer: 00000000
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: unregister: 1 package(s) removed
+another
+  packages of user ""
+  answer: 00000000
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: unregister: 0 package(s) removed
+the prompt declined
+  packages of user ""
+  key provider Microsoft Software Key Storage Provider, 0
+  key RSA named Intentic-ExplorerMenu-PID-TIME in 1000, 0, 80
+  2000.Length = 2048 (4 bytes), 0
+  2000 finalized, 40
+  certificate for CN=Intentic Explorer Menu by 2000, 0, 1.2.840.113549.1.1.11, from day -1 to day 7300
+    its key: Intentic-ExplorerMenu-PID-TIME in Microsoft Software Key Storage Provider, 0, 0, 0, 0
+    extension 2.5.29.37, critical 0: 300a06082b06010505070303
+    extension 2.5.29.19, critical 0: 3000
+    extension 2.5.29.15, critical 0: 03020780
+  package writer: zip32 1, hash http://www.w3.org/2001/04/xmlenc#sha256
+  payload StoreLogo.png: image/png, compression 0, 2654 bytes, ddbcb08c
+  payload Square150x150Logo.png: image/png, compression 0, 8836 bytes, de54fb23
+  payload Square44x44Logo.png: image/png, compression 0, 2243 bytes, 04cb3614
+  manifest: 6948 bytes, b2cd199f, Intentic.ExplorerMenu 1.53816.18064.0 CN=Intentic Explorer Menu
+  sign TEMP\intentic-explorer-menu-PID.msix with Intentic Explorer Menu's, 0, hash 800c
+    sizes 32 24 24 32 40, index 0, choices 1 2 0, policy 2
+    the package's own data says the same: yes, nothing else is given: yes
+    context 3000 freed
+  runas C:\windows\System32\rundll32.exe "C:\Program Files\Intentic test\intentic_explorer_menu.dll",TrustSigner TEMP\intentic-explorer-menu-PID.cer
+    size 112, mask 140, show 0, nothing else is given: yes
+  2000 deleted, 40
+  answer: 80004005
+  log: register failed: the admin prompt was declined; the classic entry stays
+a key that will not go
+  packages of user ""
+  key provider Microsoft Software Key Storage Provider, 0
+  key RSA named Intentic-ExplorerMenu-PID-TIME in 1000, 0, 80
+  2000.Length = 2048 (4 bytes), 0
+  2000 finalized, 40
+  certificate for CN=Intentic Explorer Menu by 2000, 0, 1.2.840.113549.1.1.11, from day -1 to day 7300
+    its key: Intentic-ExplorerMenu-PID-TIME in Microsoft Software Key Storage Provider, 0, 0, 0, 0
+    extension 2.5.29.37, critical 0: 300a06082b06010505070303
+    extension 2.5.29.19, critical 0: 3000
+    extension 2.5.29.15, critical 0: 03020780
+  package writer: zip32 1, hash http://www.w3.org/2001/04/xmlenc#sha256
+  payload StoreLogo.png: image/png, compression 0, 2654 bytes, ddbcb08c
+  payload Square150x150Logo.png: image/png, compression 0, 8836 bytes, de54fb23
+  payload Square44x44Logo.png: image/png, compression 0, 2243 bytes, 04cb3614
+  manifest: 6948 bytes, b2cd199f, Intentic.ExplorerMenu 1.53816.18064.0 CN=Intentic Explorer Menu
+  sign TEMP\intentic-explorer-menu-PID.msix with Intentic Explorer Menu's, 0, hash 800c
+    sizes 32 24 24 32 40, index 0, choices 1 2 0, policy 2
+    the package's own data says the same: yes, nothing else is given: yes
+    context 3000 freed
+  runas C:\windows\System32\rundll32.exe "C:\Program Files\Intentic test\intentic_explorer_menu.dll",TrustSigner TEMP\intentic-explorer-menu-PID.cer
+    size 112, mask 140, show 0, nothing else is given: yes
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/users/root/AppData/Local/Temp/intentic-explorer-menu-PID.msix: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b, signed
+  packages of user ""
+  2000 deleted, 40: refused
+  answer: 00000000
+  registered: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b at C:\Program Files\Intentic test\
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: trust (elevated): certificate trusted; 0 earlier one(s) removed
+  log: could not delete the signing key
+  log: register: signed on this PC and registered for C:\Program Files\Intentic test (version 1.53816.18064.0)
+a release's own package, a quiet install
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/Program%20Files/Intentic%20test/intentic-explorer-menu.msix: Intentic.ExplorerMenu_1.2.3.0_neutral__77090de3, signed
+  packages of user ""
+  remove Intentic.ExplorerMenu_1.1.1.0_neutral__6b535f7b
+  answer: 00000000
+  registered: Intentic.ExplorerMenu_1.2.3.0_neutral__77090de3 at C:\Program Files\Intentic test\
+  log: register (quiet): the release's signed package registered for C:\Program Files\Intentic test
+the same package registered with other contents
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/Program%20Files/Intentic%20test/intentic-explorer-menu.msix: Intentic.ExplorerMenu_1.2.3.0_neutral__77090de3, signed
+  packages of user ""
+  remove Intentic.ExplorerMenu_1.2.3.0_neutral__77090de3
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/Program%20Files/Intentic%20test/intentic-explorer-menu.msix: Intentic.ExplorerMenu_1.2.3.0_neutral__77090de3, signed
+  packages of user ""
+  answer: 00000000
+  registered: Intentic.ExplorerMenu_1.2.3.0_neutral__77090de3 at C:\Program Files\Intentic test\
+  log: register (quiet): the release's signed package registered for C:\Program Files\Intentic test
+a release's package that Windows does not trust
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/Program%20Files/Intentic%20test/intentic-explorer-menu.msix: Intentic.ExplorerMenu_1.2.3.0_neutral__77090de3, signed
+  packages of user ""
+  packages of user ""
+  key provider Microsoft Software Key Storage Provider, 0
+  key RSA named Intentic-ExplorerMenu-PID-TIME in 1000, 0, 80
+  2000.Length = 2048 (4 bytes), 0
+  2000 finalized, 40
+  certificate for CN=Intentic Explorer Menu by 2000, 0, 1.2.840.113549.1.1.11, from day -1 to day 7300
+    its key: Intentic-ExplorerMenu-PID-TIME in Microsoft Software Key Storage Provider, 0, 0, 0, 0
+    extension 2.5.29.37, critical 0: 300a06082b06010505070303
+    extension 2.5.29.19, critical 0: 3000
+    extension 2.5.29.15, critical 0: 03020780
+  package writer: zip32 1, hash http://www.w3.org/2001/04/xmlenc#sha256
+  payload StoreLogo.png: image/png, compression 0, 2654 bytes, ddbcb08c
+  payload Square150x150Logo.png: image/png, compression 0, 8836 bytes, de54fb23
+  payload Square44x44Logo.png: image/png, compression 0, 2243 bytes, 04cb3614
+  manifest: 6948 bytes, b2cd199f, Intentic.ExplorerMenu 1.53816.18064.0 CN=Intentic Explorer Menu
+  sign TEMP\intentic-explorer-menu-PID.msix with Intentic Explorer Menu's, 0, hash 800c
+    sizes 32 24 24 32 40, index 0, choices 1 2 0, policy 2
+    the package's own data says the same: yes, nothing else is given: yes
+    context 3000 freed
+  runas C:\windows\System32\rundll32.exe "C:\Program Files\Intentic test\intentic_explorer_menu.dll",TrustSigner TEMP\intentic-explorer-menu-PID.cer
+    size 112, mask 140, show 0, nothing else is given: yes
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/users/root/AppData/Local/Temp/intentic-explorer-menu-PID.msix: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b, signed
+  packages of user ""
+  2000 deleted, 40
+  answer: 00000000
+  registered: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b at C:\Program Files\Intentic test\
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: register: the release's signed package failed, signing one here: add package: 0x800b0109 error: Windows says why, at length.
+  log: trust (elevated): certificate trusted; 0 earlier one(s) removed
+  log: register: signed on this PC and registered for C:\Program Files\Intentic test (version 1.53816.18064.0)
+a package that will not register
+  packages of user ""
+  key provider Microsoft Software Key Storage Provider, 0
+  key RSA named Intentic-ExplorerMenu-PID-TIME in 1000, 0, 80
+  2000.Length = 2048 (4 bytes), 0
+  2000 finalized, 40
+  certificate for CN=Intentic Explorer Menu by 2000, 0, 1.2.840.113549.1.1.11, from day -1 to day 7300
+    its key: Intentic-ExplorerMenu-PID-TIME in Microsoft Software Key Storage Provider, 0, 0, 0, 0
+    extension 2.5.29.37, critical 0: 300a06082b06010505070303
+    extension 2.5.29.19, critical 0: 3000
+    extension 2.5.29.15, critical 0: 03020780
+  package writer: zip32 1, hash http://www.w3.org/2001/04/xmlenc#sha256
+  payload StoreLogo.png: image/png, compression 0, 2654 bytes, ddbcb08c
+  payload Square150x150Logo.png: image/png, compression 0, 8836 bytes, de54fb23
+  payload Square44x44Logo.png: image/png, compression 0, 2243 bytes, 04cb3614
+  manifest: 6948 bytes, b2cd199f, Intentic.ExplorerMenu 1.53816.18064.0 CN=Intentic Explorer Menu
+  sign TEMP\intentic-explorer-menu-PID.msix with Intentic Explorer Menu's, 0, hash 800c
+    sizes 32 24 24 32 40, index 0, choices 1 2 0, policy 2
+    the package's own data says the same: yes, nothing else is given: yes
+    context 3000 freed
+  runas C:\windows\System32\rundll32.exe "C:\Program Files\Intentic test\intentic_explorer_menu.dll",TrustSigner TEMP\intentic-explorer-menu-PID.cer
+    size 112, mask 140, show 0, nothing else is given: yes
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/users/root/AppData/Local/Temp/intentic-explorer-menu-PID.msix: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b, signed
+  packages of user ""
+  2000 deleted, 40
+  answer: 80004005
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: trust (elevated): certificate trusted; 0 earlier one(s) removed
+  log: register failed: add package: 0x80073cf0 error: Windows says why, at length.
+a package that cannot be written
+  packages of user ""
+  key provider Microsoft Software Key Storage Provider, 0
+  key RSA named Intentic-ExplorerMenu-PID-TIME in 1000, 0, 80
+  2000.Length = 2048 (4 bytes), 0
+  2000 finalized, 40
+  certificate for CN=Intentic Explorer Menu by 2000, 0, 1.2.840.113549.1.1.11, from day -1 to day 7300
+    its key: Intentic-ExplorerMenu-PID-TIME in Microsoft Software Key Storage Provider, 0, 0, 0, 0
+    extension 2.5.29.37, critical 0: 300a06082b06010505070303
+    extension 2.5.29.19, critical 0: 3000
+    extension 2.5.29.15, critical 0: 03020780
+  package writer: zip32 1, hash http://www.w3.org/2001/04/xmlenc#sha256
+  2000 deleted, 40
+  answer: 80004005
+  log: register failed: package writer: The stream is somebody else's. (0x80070005) (0x80070005)
+by hand, and away again by hand
+  packages of user ""
+  key provider Microsoft Software Key Storage Provider, 0
+  key RSA named Intentic-ExplorerMenu-PID-TIME in 1000, 0, 80
+  2000.Length = 2048 (4 bytes), 0
+  2000 finalized, 40
+  certificate for CN=Intentic Explorer Menu by 2000, 0, 1.2.840.113549.1.1.11, from day -1 to day 7300
+    its key: Intentic-ExplorerMenu-PID-TIME in Microsoft Software Key Storage Provider, 0, 0, 0, 0
+    extension 2.5.29.37, critical 0: 300a06082b06010505070303
+    extension 2.5.29.19, critical 0: 3000
+    extension 2.5.29.15, critical 0: 03020780
+  package writer: zip32 1, hash http://www.w3.org/2001/04/xmlenc#sha256
+  payload StoreLogo.png: image/png, compression 0, 2654 bytes, ddbcb08c
+  payload Square150x150Logo.png: image/png, compression 0, 8836 bytes, de54fb23
+  payload Square44x44Logo.png: image/png, compression 0, 2243 bytes, 04cb3614
+  manifest: 6948 bytes, b2cd199f, Intentic.ExplorerMenu 1.53816.18064.0 CN=Intentic Explorer Menu
+  sign TEMP\intentic-explorer-menu-PID.msix with Intentic Explorer Menu's, 0, hash 800c
+    sizes 32 24 24 32 40, index 0, choices 1 2 0, policy 2
+    the package's own data says the same: yes, nothing else is given: yes
+    context 3000 freed
+  runas C:\windows\System32\rundll32.exe "C:\Program Files\Intentic test\intentic_explorer_menu.dll",TrustSigner TEMP\intentic-explorer-menu-PID.cer
+    size 112, mask 140, show 0, nothing else is given: yes
+  option: external location file:///C:/Program%20Files/Intentic%20test/
+  option: force shutdown 1
+  option: update from any version 1
+  add file:///C:/users/root/AppData/Local/Temp/intentic-explorer-menu-PID.msix: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b, signed
+  packages of user ""
+  2000 deleted, 40
+  answer: 00000000
+  registered: Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b at C:\Program Files\Intentic test\
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: trust (elevated): certificate trusted; 0 earlier one(s) removed
+  log: register: signed on this PC and registered for C:\Program Files\Intentic test (version 1.53816.18064.0)
+  packages of user ""
+  remove Intentic.ExplorerMenu_1.53816.18064.0_neutral__6b535f7b
+  answer: 00000000
+  trusted: CN=Intentic Explorer Menu (Intentic: Open with Intentic in the Explorer menu (this PC only, key destroyed))
+  log: unregister: 1 package(s) removed
+the elevated step, for a certificate of somebody else's that is trusted already
+  exit code: 1
+  trusted: CN=Contoso ()
+  trusted: CN=Intentic Explorer Menu ()
+  log: trust (elevated) failed: not a certificate this DLL made; refused
+for ours, trusted already
+  exit code: 0
+  trusted: CN=Contoso ()
+  trusted: CN=Intentic Explorer Menu ()
+  log: trust (elevated): certificate trusted; 0 earlier one(s) removed
+for what is no certificate
+  exit code: 1
+  trusted: CN=Contoso ()
+  trusted: CN=Intentic Explorer Menu ()
+  log: trust (elevated) failed: trust certificate: 0x8009310B (0x8009310b)
+for a file that is not there
+  exit code: 1
+  trusted: CN=Contoso ()
+  trusted: CN=Intentic Explorer Menu ()
+  log: trust (elevated) failed: read TEMP\a certificate.cer: No such file or directory
+the installer's own command, on Windows 10
+  exit code: 5
+  log: register failed: Windows build 19045 has the classic menu only; its registry entry stays
+exit 0

@@ -1,0 +1,123 @@
+namespace fetch
+
+@derive(Copy, Eq, Show)
+pub enum Method { Get, Head, Post, Put, Patch, Delete, Options }
+
+pub fn Method.name(method: Method) -> str {
+    match method {
+        .Get => "GET",
+        .Head => "HEAD",
+        .Post => "POST",
+        .Put => "PUT",
+        .Patch => "PATCH",
+        .Delete => "DELETE",
+        .Options => "OPTIONS",
+    }
+}
+
+/// Whether a server has to be told that there is no body.
+fn Method.has_body(method: Method) -> bool { method is .Post | .Put | .Patch }
+
+/// Whether asking twice does what asking once does, so a request may be sent again when its connection was found dead.
+fn Method.may_repeat(method: Method) -> bool { !(method is .Post | .Patch) }
+
+pub enum Body {
+    Empty
+    Bytes(Vec<u8>)
+    /// So many bytes, given to `Http.send` after `Http.start`.
+    Length(u64)
+    /// Any number of bytes, given to `Http.send`, until `Http.answer` ends it.
+    Chunked
+}
+
+/// How long a request may take, in nanoseconds each. None is for ever.
+@derive(Copy, Eq, Show)
+pub struct Limits {
+    /// To reach a server: its name, the connection and TLS. Every redirect to another server starts it anew.
+    pub connect: Option<u64> = .None
+    /// Without a byte from the server, or without it taking one.
+    pub idle: Option<u64> = .None
+    /// In all, from the call to the last byte of the body.
+    pub total: Option<u64> = .None
+}
+
+pub struct Request {
+    pub url: str
+    pub method: Method = .Get
+    pub headers: Vec<(str, str)> = []
+    pub body: Body = .Empty
+    pub limits: Limits = Limits {}
+    /// Goes straight to the server, past any proxy.
+    pub direct: bool = false
+    /// `.Anyone` holds for the host of `url`: a redirect to another one is verified.
+    pub verify: awslc.tls.Verify = .Full
+    /// How many redirects are followed. The one after them is an error, and with 0 a redirect is an answer.
+    pub redirects: u32 = 10
+    /// Ask for a body packed with gzip, and unpack one that comes so. A request with an `Accept-Encoding` of its own asks
+    /// for what that says.
+    pub gzip: bool = true
+}
+
+/// `text` as JSON, posted.
+pub fn json(url: str, text: str) -> Request {
+    Request {
+        url: url.clone(),
+        method: .Post,
+        headers: [("content-type", "application/json; charset=utf-8")],
+        body: .Bytes(std.bytes.of_str(text)),
+    }
+}
+
+/// An HTML form, posted.
+pub fn form(url: str, fields: [(str, str)]) -> Request {
+    Request {
+        url: url.clone(),
+        method: .Post,
+        headers: [("content-type", "application/x-www-form-urlencoded")],
+        body: .Bytes(std.bytes.of_str(form_encoded(fields))),
+    }
+}
+
+fn Request.header(request: Request, name: str) -> Option<str> {
+    for (given, value) in request.headers {
+        if std.text.eq_ignore_ascii_case(given, name) { return .Some(value.clone()) }
+    }
+    .None
+}
+
+/// The request's head as it goes on the wire, byte for byte as ureq writes it.
+fn head_of(request: Request, at: Address, user_agent: str) -> Vec<u8> fails { Error } {
+    let head = "${request.method.name()} ${at.target} HTTP/1.1\r\n"
+    if request.gzip && request.header("accept-encoding") is .None { push_header(mut head, "accept-encoding", "gzip") }
+    match request.body {
+        .Empty => { if request.method.has_body() { push_header(mut head, "content-length", "0") } },
+        .Bytes(bytes) => push_header(mut head, "content-length", "${bytes.len()}"),
+        .Length(length) => push_header(mut head, "content-length", "$length"),
+        .Chunked => push_header(mut head, "transfer-encoding", "chunked"),
+    }
+    if user_agent.len() > 0 && request.header("user-agent") is .None { push_header(mut head, "user-agent", user_agent) }
+    if request.header("accept") is .None { push_header(mut head, "accept", "*/*") }
+    if request.header("host") is .None { push_header(mut head, "host", at.authority()) }
+    if at.login.len() > 0 && request.header("authorization") is .None { push_header(mut head, "authorization", basic(at.login)) }
+    for (name, value) in request.headers {
+        check_header(name, value)?
+        // How the body is cut is said above, by the body there is.
+        if std.text.eq_ignore_ascii_case(name, "content-length") || std.text.eq_ignore_ascii_case(name, "transfer-encoding") { continue }
+        push_header(mut head, std.text.ascii_lower_str(name), value)
+    }
+    head.push("\r\n")
+    std.bytes.of_str(head)
+}
+
+fn push_header(mut head: str, name: str, value: str) {
+    head.push(name)
+    head.push(": ")
+    head.push(value)
+    head.push("\r\n")
+}
+
+/// `user:password` as Basic authentication sends it. A user alone has an empty password.
+fn basic(login: str) -> str {
+    let pair = if login.contains(":") { login.clone() } else { "$login:" }
+    "Basic ${std.enc.base64_str(pair, .Standard)}"
+}

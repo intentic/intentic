@@ -1,0 +1,281 @@
+/// What a header list says once it is read: a request, an answer, or the fields after a body (RFC 9113, 8).
+///
+/// This is the border to the rest of the reactor, where a message looks the same whichever version it came by. The parts
+/// HTTP/2 names with a colon become the request's method and target, `:authority` its `host`, and the crumbs of a cookie
+/// one field again. What HTTP/1.1 could take for something else is refused here: a capital in a name, a line break in a
+/// value, a field that belongs to a connection, two hosts that differ.
+namespace reactor.http2
+
+@derive(Copy, Eq, Show)
+pub enum Reading { Request, Response, Trailers }
+
+/// A header list on its way to be a message.
+///
+/// One that is wrong is still read to its end, because the table behind it goes on, so what is wrong is noted and not
+/// failed with.
+pub struct Head {
+    reading: Reading
+    limits: reactor.http1.Limits
+    method: str
+    path: str
+    status: u16
+    headers: reactor.http1.Headers
+    cookie: std.bytes.Bytes
+    length: Option<u64>
+    /// Which parts with a colon there were.
+    parts: u8
+    /// A field without a colon came, and none with one may follow.
+    fielded: bool
+    hosted: bool
+    /// What it counts for by the RFC's measure.
+    bytes: u64
+    malformed: bool
+    too_large: bool
+}
+
+priv const METHOD: u8 = 1
+priv const SCHEME: u8 = 2
+priv const AUTHORITY: u8 = 4
+priv const PATH: u8 = 8
+priv const STATUS: u8 = 16
+
+fn Head.new(reading: Reading, limits: reactor.http1.Limits) -> Head {
+    Head {
+        reading,
+        limits,
+        method: "",
+        path: "",
+        status: 0,
+        headers: reactor.http1.Headers.new(),
+        cookie: std.bytes.Bytes.new(),
+        length: .None,
+        parts: 0,
+        fielded: false,
+        hosted: false,
+        bytes: 0,
+        malformed: false,
+        too_large: false,
+    }
+}
+
+/// Whether anything more of it is of use.
+fn Head.is_wanted(h: Head) -> bool { !h.malformed && !h.too_large }
+
+/// Takes the next field in.
+fn Head.field(mut h: Head, name: [u8], value: [u8], guarded: bool) {
+    h.bytes += name.len() + value.len() + FIELD_BYTES
+    if h.bytes > h.limits.head_bytes { h.too_large = true }
+    if !h.is_wanted() { return }
+    if name.len() > 0 && name[0] == ':' {
+        h.part(name, value)
+        return
+    }
+    h.fielded = true
+    if !is_low_token(name) || !is_plain(value) {
+        h.malformed = true
+        return
+    }
+    match name.len() {
+        2 if name.eq(b"te") => if !reactor.http1.same_name(value, b"trailers") { h.malformed = true },
+        4 if name.eq(b"host") => {
+            h.host(value)
+            return
+        },
+        6 if name.eq(b"cookie") && h.reading is .Request => {
+            // A browser cuts its cookies up so that each can be in the table by itself. An empty piece is none.
+            if value.len() == 0 { return }
+            if h.cookie.len() > 0 { h.cookie.push_bytes(b"; ") }
+            h.cookie.push_bytes(value)
+            return
+        },
+        7 if name.eq(b"upgrade") => h.malformed = true,
+        10 if name.eq(b"connection") || name.eq(b"keep-alive") => h.malformed = true,
+        14 if name.eq(b"content-length") => if !h.measure(value) { return },
+        16 if name.eq(b"proxy-connection") => h.malformed = true,
+        17 if name.eq(b"transfer-encoding") => h.malformed = true,
+        _ => (),
+    }
+    if h.reading is .Trailers { return }
+    if h.headers.len() >= h.limits.fields {
+        h.too_large = true
+        return
+    }
+    if h.is_wanted() { h.headers.append(name, value, guarded) }
+}
+
+/// One of the parts with a colon: before every field, once each, and only the ones this kind of message has.
+priv fn Head.part(mut h: Head, name: [u8], value: [u8]) {
+    let part: u8 = match h.reading {
+        .Request => match name.len() {
+            5 if name.eq(b":path") => PATH,
+            7 if name.eq(b":method") => METHOD,
+            7 if name.eq(b":scheme") => SCHEME,
+            10 if name.eq(b":authority") => AUTHORITY,
+            _ => 0,
+        },
+        .Response => if name.eq(b":status") { STATUS } else { 0 },
+        .Trailers => 0,
+    }
+    if part == 0 || h.fielded || (h.parts & part) != 0 {
+        h.malformed = true
+        return
+    }
+    h.parts = h.parts | part
+    let fine: bool = if part == PATH {
+        h.path = text_of(value)
+        is_path(value) && h.path.len() > 0
+    } else if part == METHOD {
+        h.method = text_of(value)
+        value.len() <= 32 && reactor.http1.is_token(value)
+    } else if part == SCHEME {
+        reactor.http1.is_token(value)
+    } else if part == AUTHORITY {
+        h.headers.append(b"host", value, false)
+        is_authority(value)
+    } else {
+        h.status = status_of(value)
+        h.status != 0
+    }
+    if !fine { h.malformed = true }
+}
+
+/// `host` may repeat what `:authority` said, and may not say anything else.
+priv fn Head.host(mut h: Head, value: [u8]) {
+    if h.hosted || !is_plain(value) {
+        h.malformed = true
+    } else if (h.parts & AUTHORITY) == 0 {
+        if h.reading is .Trailers { return }
+        h.headers.append(b"host", value, false)
+    } else if !reactor.http1.same_name(value, h.headers.value_at(0)) {
+        h.malformed = true
+    }
+    h.hosted = true
+}
+
+/// Notes the length. False when it was said before, and is not to be said twice, or is no length.
+priv fn Head.measure(mut h: Head, value: [u8]) -> bool {
+    let length: u64 = 0
+    if value.len() == 0 || value.len() > 18 { h.malformed = true }
+    for byte in value {
+        if byte < '0' || byte > '9' { h.malformed = true }
+        if h.malformed { return false }
+        length = length * 10 + (byte - '0').to_u64()
+    }
+    if h.length is .Some(earlier) {
+        if earlier != length { h.malformed = true }
+        return false
+    }
+    h.length = .Some(length)
+    !h.malformed
+}
+
+/// The request, unless something about it is wrong. `ends` when nothing follows the list.
+fn Head.request(move h: Head, ends: bool) -> Option<reactor.http1.Request> {
+    if h.malformed { return .None }
+    let connect: bool = h.method == "CONNECT"
+    if connect {
+        // It has nowhere to go but to a host.
+        if h.parts != METHOD | AUTHORITY { return .None }
+        h.path = text_of(h.headers.value_at(0))
+        h.headers.remove("content-length")
+        h.length = .None
+    } else if (h.parts & (METHOD | SCHEME | PATH)) != METHOD | SCHEME | PATH || (h.path == "*" && h.method != "OPTIONS") {
+        return .None
+    }
+    let body: reactor.http1.Body = match h.length {
+        .Some(0) => .Empty,
+        .Some(bytes) => .Sized { bytes },
+        .None => if ends { .Empty } else { .Streamed },
+    }
+    if ends && !(body is .Empty) { return .None }
+    if h.cookie.len() > 0 { h.headers.append(b"cookie", h.cookie, false) }
+    let Head { method, path, headers, .. } = move h
+    .Some(reactor.http1.Request { method, target: path, headers, body })
+}
+
+/// The answer to a request of `method`, unless something about it is wrong.
+fn Head.response(move h: Head, method: Method, ends: bool) -> Option<reactor.http1.Response> {
+    // 101 is how HTTP/1.1 changes the protocol, which nothing here does.
+    if h.malformed || h.parts != STATUS || h.status == 101 { return .None }
+    let interim: bool = h.status < 200
+    let bare: bool = interim || method is .Head || h.status == 204 || h.status == 304
+    let body: reactor.http1.Body = if bare || ends {
+        .Empty
+    } else {
+        match h.length {
+            .Some(0) => .Empty,
+            .Some(bytes) => .Sized { bytes },
+            .None => .Streamed,
+        }
+    }
+    if ends && (interim || (!bare && (h.length ?? 0) > 0)) { return .None }
+    if method is .Connect && h.status < 300 && !interim {
+        h.headers.remove("content-length")
+        body = .Streamed
+    }
+    let Head { status, headers, .. } = move h
+    .Some(reactor.http1.Response { status, headers, body })
+}
+
+/// What the answer to a request depends on.
+@derive(Copy, Eq, Show)
+pub enum Method { Head, Connect, Other }
+
+fn method_of(method: str) -> Method {
+    match method {
+        "HEAD" => .Head,
+        "CONNECT" => .Connect,
+        _ => .Other,
+    }
+}
+
+/// Text, or nothing when it is not UTF-8.
+priv fn text_of(value: [u8]) -> str {
+    if value.eq(b"GET") { return "GET" }
+    if value.eq(b"/") { return "/" }
+    (try value.to_str()).ok() ?? ""
+}
+
+/// Three digits, from 100 on. 0 for anything else.
+priv fn status_of(value: [u8]) -> u16 {
+    if value.len() != 3 || value[0] == '0' { return 0 }
+    let status: u16 = 0
+    for byte in value {
+        if byte < '0' || byte > '9' { return 0 }
+        status = status * 10 + (byte - '0').to_u16()
+    }
+    status
+}
+
+/// A field's name as HTTP/2 has it: a token without capitals.
+priv fn is_low_token(name: [u8]) -> bool {
+    for byte in name {
+        if !(byte >= 'a' && byte <= 'z') && byte != '-' && (!reactor.http1.is_token_byte(byte) || (byte >= 'A' && byte <= 'Z')) { return false }
+    }
+    name.len() > 0
+}
+
+/// A field's value: no control bytes, and nothing around it that HTTP/1.1 would take off.
+priv fn is_plain(value: [u8]) -> bool {
+    if value.len() > 0 && (value[0] == ' ' || value[0] == '\t' || value[value.len() - 1] == ' ' || value[value.len() - 1] == '\t') { return false }
+    reactor.http1.is_field_value(value)
+}
+
+/// A path with its query, or the `*` of OPTIONS.
+priv fn is_path(value: [u8]) -> bool {
+    if value.len() == 0 || (value[0] != '/' && !value.eq(b"*")) { return false }
+    for byte in value { if byte <= ' ' || byte == 127 || byte == '#' { return false } }
+    true
+}
+
+/// A host and perhaps a port: no user before it and no path behind it.
+priv fn is_authority(value: [u8]) -> bool {
+    for byte in value {
+        if byte <= ' ' || byte >= 127 { return false }
+        match byte {
+            '/' | '?' | '#' | '@' | '\\' | '"' | '<' | '>' | '{' | '}' | '|' | '^' | '`' | ',' => return false,
+            _ => (),
+        }
+    }
+    value.len() > 0
+}

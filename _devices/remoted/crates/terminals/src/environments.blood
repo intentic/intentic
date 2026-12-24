@@ -1,0 +1,103 @@
+/// Where on this computer a terminal can open: `native` (this environment's own shell) and, on Windows, `wsl:<distro>`
+/// for each WSL distro a person can enter through `wsl.exe -d <distro>` from here. A distro whose own machine agent runs
+/// a remoted of its own (a Linux one) is served by that one, as its `native`: the sandbox leaves such a distro out of
+/// this list and refuses it here (`_sandbox/sandbox/src/hosts/remote/remote-environments.ts`), so `wsl.exe -d` serves
+/// only a distro with no agent.
+namespace terminals.environments
+
+/// This environment's own shell.
+pub const NATIVE: str = "native"
+
+/// The prefix a WSL distro's environment is named with.
+pub const WSL_PREFIX: str = "wsl:"
+
+/// Listing distros starts wsl.exe, and a person opening terminals does not need a fresh answer every time.
+priv const KEEP_FOR: u64 = 60_000_000_000
+
+/// wsl.exe answers within a second when WSL is installed. Past this something is wedged and the list is empty for now.
+priv const ASK_PATIENCE: u64 = 10_000_000_000
+
+/// An environment by its name.
+@derive(Eq, Show)
+pub enum Environment { Native, Wsl(str) }
+
+pub fn Environment.parse(name: str) -> Option<Environment> {
+    if name == NATIVE { return .Some(.Native) }
+    if !name.starts_with(WSL_PREFIX) { return .None }
+    let distro: str = name[WSL_PREFIX.len()..]
+    if is_distro(distro) { .Some(.Wsl(distro.clone())) } else { .None }
+}
+
+pub fn Environment.name(e: Environment) -> str {
+    match e {
+        .Native => NATIVE,
+        .Wsl(distro) => "${WSL_PREFIX}${distro}",
+    }
+}
+
+/// What WSL accepts as a distro name, and nothing a command line could read as more than one argument.
+priv fn is_distro(name: str) -> bool {
+    if name.len() == 0 || name.len() > 64 || !is_letter_or_digit(name.byte(0)) { return false }
+    for i in 0..name.len() {
+        let byte: u8 = name.byte(i)
+        if !is_letter_or_digit(byte) && byte != '-' && byte != '_' && byte != '.' { return false }
+    }
+    true
+}
+
+fn is_letter_or_digit(byte: u8) -> bool {
+    (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z')
+}
+
+/// Docker Desktop's own distros hold no shell a person would open.
+priv fn is_listed(name: str) -> bool { is_distro(name) && !name.starts_with("docker-desktop") }
+
+/// wsl.exe's `--list --quiet`, one distro a line: in UTF-16LE whatever the console says, or plainly from an older one. No
+/// plain list has a NUL in it, and every UTF-16 one has.
+pub fn parse_wsl_list(bytes: [u8]) -> Vec<str> {
+    let text: str = if bytes.len() % 2 == 0 && std.bytes.find_byte(bytes, 0, bytes.len(), 0) < bytes.len() {
+        let units: Vec<u16> = []
+        for i in 0..bytes.len() / 2 { units.push(bytes[i * 2].to_u16() | (bytes[i * 2 + 1].to_u16() << 8)) }
+        std.utf16.utf16_to_utf8_lossy(units)
+    } else {
+        std.text.from_utf8_lossy(bytes)
+    }
+    let found: Vec<str> = []
+    for line in text.split("\n") {
+        let name: str = line.trim()
+        if name.starts_with("\u{feff}") { name = name[3..].trim() }
+        if is_listed(name) { found.push(name) }
+    }
+    found
+}
+
+/// The environments, asked for again once they are a minute old.
+pub struct Environments {
+    priv names: Vec<str> = []
+    priv until: u64 = 0
+}
+
+pub fn Environments.new() -> Environments { Environments {} }
+
+/// Every environment a terminal can open in here, `native` first, if that was asked less than a minute ago.
+pub fn Environments.kept(e: Environments, now: u64) -> Option<Vec<str>> {
+    if e.names.len() > 0 && now < e.until { .Some(e.names.clone()) } else { .None }
+}
+
+pub fn Environments.keep(mut e: Environments, names: Vec<str>, now: u64) {
+    e.names = names.clone()
+    e.until = now.saturating_add(KEEP_FOR)
+}
+
+/// Every environment a terminal can open in here, `native` first. On Windows it waits for wsl.exe, up to ten seconds: a
+/// program with an event loop calls it on another thread, and keeps the answer.
+pub fn list() -> Vec<str> needs { std.sys.Process } {
+    let names: Vec<str> = [NATIVE]
+    if std.os.target() is .Windows && !terminals.wsl.is_absent(ASK_PATIENCE) {
+        // No WSL, or none installed: no distros, said by the empty list.
+        if terminals.wsl.answer(["--list", "--quiet"], ASK_PATIENCE) is .Said(out) {
+            for distro in parse_wsl_list(out) { names.push("${WSL_PREFIX}${distro}") }
+        }
+    }
+    names
+}

@@ -1,0 +1,54 @@
+namespace ic.sandbox.compose_out
+
+const FILE: str = "services:\n    intentic-sandbox:\n        image: \"x\"\n        container_name: intentic-sandbox-translations\n"
+
+test "a folder is refused only when it holds another sandboxs file" {
+    assert refusal(FILE, "intentic-sandbox-translations", "/tmp/c") == .None
+    assert (refusal(FILE, "intentic-sandbox-other", "/tmp/c") ?? "").contains("intentic-sandbox-translations")
+    assert refusal("services: {}\n", "intentic-sandbox-x", "/tmp/c") is .Some(_)
+}
+
+test "the file names its container as compose.ts writes it" {
+    assert container_named(FILE) == .Some("intentic-sandbox-translations")
+    assert container_named("container_name: \"a\"\n") == .Some("a")
+    assert container_named("image: x\n") == .None
+}
+
+test "the folder is under ics home" {
+    assert default_dir("/home/a/.intentic", "translations") == "/home/a/.intentic/compose/translations"
+}
+
+test "a dropped gpu stays dropped" {
+    assert unsupported_of(std.bytes.of_str("A=1\0SANDBOX_GPU=unsupported\0")) == ["--gpus=all"]
+    assert unsupported_of(std.bytes.of_str("SANDBOX_GPU=all\0")) == []
+    assert unsupported_of([]) == []
+}
+
+test "the stamps are the containers, and this sides where it names none" {
+    let here = ic.sandbox.side.Side.new("linux", .Some("native"))
+    let env = std.bytes.of_str("HOST_PLATFORM=windows\0HOST_LABEL=studio\0HOST_ENV=archlinux\0")
+    assert HostStamps.of_env(env, here, "attic")
+        == HostStamps { platform: .Some("windows"), label: .Some("studio"), env: .Some("archlinux") }
+    assert HostStamps.of_env([], here, "attic")
+        == HostStamps { platform: .Some("linux"), label: .Some("attic"), env: .Some("native") }
+}
+
+test "the flags are attached and name the key beside the file" {
+    let host = HostStamps { platform: .Some("linux"), label: .Some("attic") }
+    assert compose_flags(.Some("FROM x\n"), true, host) == [
+        "--recipe-b64=${ic.util.base64("FROM x\n")}",
+        "--at-rest-key=./at-rest.key",
+        "--host-platform=linux",
+        "--host-label=attic",
+    ]
+    assert compose_flags(.None, false, HostStamps {}) == []
+}
+
+// ic's names for the key's place and variable are the run contract's.
+test "the key mount is the run contracts" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared("_shared/sandbox-run/golden/at-rest.json")
+        assert ic.json.text(golden, "/keyMount") == .Some(ic.sandbox.at_rest.KEY_MOUNT)
+        assert ic.json.text(golden, "/keyEnv") == .Some(ic.sandbox.at_rest.KEY_ENV)
+    }
+}

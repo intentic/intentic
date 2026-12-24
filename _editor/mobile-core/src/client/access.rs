@@ -57,7 +57,9 @@ impl Client {
             };
             if person.tier != tier {
                 // The platform's list is from before the change: what else the app shows by role follows it too.
-                tokio::spawn(async { self.refresh_sandboxes().await });
+                self.spawn(async {
+                    let _ = self.refresh_sandboxes().await;
+                });
             }
             if !person.assistant_only() {
                 return Ok(SandboxAccess::Full);
@@ -79,7 +81,7 @@ impl Client {
         };
         if kept.as_ref() != Some(&said) {
             self.keep_access(&sandbox.id, &said);
-            self.say_sandboxes(&*self.state.lock().await);
+            self.say_sandboxes(&*self.state().await);
         }
         Ok(())
     }
@@ -101,19 +103,19 @@ impl Client {
                     opened: true,
                 },
             );
-            tokio::spawn(async { self.say_sandboxes(&*self.state.lock().await) });
+            self.spawn(async { self.say_sandboxes(&*self.state().await) });
         }
     }
 
     /// `sandbox` does not open for this person any more: the list is read again, and when it is gone from there too
     /// the app goes on to the next one they have. On a task of its own, since that ends the link this is called from.
     pub(super) fn shut_out(&'static self, sandbox: String) {
-        tokio::spawn(async move {
+        self.spawn(async move {
             if self.refresh_sandboxes().await.is_err() {
                 return;
             }
             let next = {
-                let mut state = self.state.lock().await;
+                let mut state = self.state().await;
                 let listed = state.sandboxes.iter().any(|summary| summary.id == sandbox);
                 if listed || state.open.as_ref() != Some(&sandbox) {
                     return;

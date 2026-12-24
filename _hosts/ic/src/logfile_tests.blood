@@ -1,0 +1,133 @@
+namespace ic.logfile
+
+test "command logs redact credential env values but keep key file paths" {
+    let logged = command_for_log(
+        "docker",
+        [
+            "run",
+            "-e",
+            "CONNECT_TOKEN=abc",
+            "--env=SYNC_PAIR_TOKEN=xyz",
+            "-eHOST_PAIR_TOKEN=def",
+            "-e",
+            "SANDBOX_GRANT=grant",
+            "-e",
+            "OWNER_EMAIL=person@example.test",
+            "-e",
+            "API_SECRET=s",
+            "-e",
+            "DB_PASSWORD=p",
+            "-e",
+            "SIGNING_KEY=k",
+            "-e",
+            "TLS_KEY_FILE=/run/secrets/key",
+            "-e",
+            "PLAIN_NAME=shown",
+        ],
+    )
+    for name in [
+        "CONNECT_TOKEN",
+        "SYNC_PAIR_TOKEN",
+        "HOST_PAIR_TOKEN",
+        "SANDBOX_GRANT",
+        "OWNER_EMAIL",
+        "API_SECRET",
+        "DB_PASSWORD",
+        "SIGNING_KEY",
+    ] { assert logged.contains("$name=…redacted…") }
+    assert logged.contains("TLS_KEY_FILE=/run/secrets/key")
+    assert logged.contains("PLAIN_NAME=shown")
+    assert !logged.contains("person@example.test")
+}
+
+/// A log's file, opened and not yet written to.
+priv fn sink(path: str) -> Sink needs { std.sys.Fs } fails { std.sys.IoError } {
+    ic.files.write(path, "")?
+    Sink { file: std.sys.Fs.open(path, .Append)? }
+}
+
+priv fn shut(move s: Sink) needs { std.sys.Fs } {
+    let Sink { file, .. } = move s
+    std.sys.Fs.close_quiet(move file)
+}
+
+test "ic s own lines carry their moment and streamed output does not" {
+    provide { std.sys.MemFs() } {
+        let s = sink("/run.log")?
+        s.line("== run command ==", 1_791_240_330_007)
+        s.stream("#1 [internal] load build definition\n")
+        shut(move s)
+        assert ic.files.text("/run.log")
+            == .Some("2026-10-05T22:45:30.007Z == run command ==\n#1 [internal] load build definition\n")
+    }
+}
+
+test "output past the cap keeps its end and says how much was left out" {
+    provide { std.sys.MemFs() } {
+        let s = sink("/run.log")?
+        let chunk = std.text.repeat("x", 1024 * 1024)
+        for _ in 0..CAP / 1024 / 1024 { s.stream(chunk) }
+        s.stream("${std.text.repeat("y", 3 * TAIL)}\nERROR")
+        s.line("intentic: the rebuild failed, so the sandbox is untouched.", 0)
+        shut(move s)
+        let text = ic.files.text("/run.log").get()?
+        assert text.len() < CAP + TAIL + 1024
+        // The gap is said, and the end of the output is kept.
+        assert text.contains("bytes of output left out here")
+        assert text.contains("\nERROR\n")
+        assert text.ends_with(
+            "1970-01-01T00:00:00.000Z intentic: the rebuild failed, so the sandbox is untouched.\n",
+        )
+    }
+}
+
+/// The path of a log that two writers wrote to, and that ended on output it held back.
+priv fn a_long_log() -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let log = Log.create_named("engine", "move")?
+    defer log.close()
+    log.section("copy")
+    log.write(std.text.repeat("x", CAP))
+    log.write("the end")
+    let beside = Log.append(log.path)?
+    defer beside.close()
+    beside.line("beside it")
+    log.path.clone()
+}
+
+test "a log is written to until it is closed" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Env.Test } {
+        std.sys.Env.Test.set("INTENTIC_LOG_DIR", "/logs")
+        let path = a_long_log()?
+        assert path == "/logs/move-19700101-000000.log"
+        let text = ic.files.text(path).get()?
+        assert text.starts_with("1970-01-01T00:00:00.000Z == copy ==\n1970-01-01T00:00:00.000Z beside it\n[ic: ")
+        // What is still held back when a log closes reaches it then.
+        assert text.ends_with("x\n") || text.ends_with("xthe end\n")
+        let missing = try { Log.append("/logs/gone.log")?.close(); "" } catch { e => e.said }
+        assert missing == "could not open /logs/gone.log: ${bounded.words(.NotFound)}"
+    }
+}
+
+test "a long lived log rotates past its size and keeps two files" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        append_rotating("/logs/pipe-relay.log", "serving", 10)
+        append_rotating("/logs/pipe-relay.log", "a client connected", 10)
+        assert ic.files.text("/logs/pipe-relay.log.1").get()?.ends_with("Z serving\n")
+        assert ic.files.text("/logs/pipe-relay.log").get()?.ends_with("Z a client connected\n")
+    }
+}
+
+test "prunes to the newest ten including the one about to be created" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/logs")?
+        for i in 0u64..15 { ic.files.write("/logs/connect-2026010${i % 10}-0000${ic.util.zeros(i, 2)}.log", "x")? }
+        ic.files.write("/logs/recreate-20260101-000000.log", "x")?
+        prune("/logs", "connect")
+        let left = [entry.name.clone() for entry in ic.files.list("/logs")]
+        // 9 kept + the one Log.create then writes = 10.
+        assert left.len() == 10
+        assert left[0].starts_with("connect-") && left[8].starts_with("connect-")
+        // Other prefixes untouched.
+        assert left[9] == "recreate-20260101-000000.log"
+    }
+}

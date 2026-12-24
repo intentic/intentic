@@ -24,7 +24,7 @@ afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
 });
 
-// What netd writes, framed the way its link.rs frames it.
+// What netd writes, framed the way its link.blood frames it.
 const toNode = (message: ToNode): Buffer => {
     const json = Buffer.from(JSON.stringify(message));
     const head = Buffer.alloc(4);

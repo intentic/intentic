@@ -1,0 +1,46 @@
+/// The picture a viewer sees while the desktop cannot be captured (the secure desktop of a lock screen, a UAC prompt or
+/// Ctrl+Alt+Del, until a service running as SYSTEM captures it): a dark screen saying so, drawn with GDI, rather than the
+/// last picture frozen as if it were live.
+namespace cast.win.placeholder
+
+/// Where the words go.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Layout {
+    /// The font's height.
+    pub size: i32
+    pub box: cast.win.displays.Rect
+    /// 1 for one line in the middle of the box, 0 for lines wrapped from its top.
+    pub is_line: u32
+}
+
+pub shareable service Painter {
+    /// Draws `text` (UTF-16) into a `w` x `h` BGRA picture, light grey in Segoe UI. Left as it is where GDI refuses.
+    fn draw(mut picture: [u8], w: u32, h: u32, text: [u16], layout: Layout);
+}
+
+/// A `w` x `h` BGRA picture: a dark grey screen with `text` in its middle.
+pub fn picture(w: u32, h: u32, text: str) -> Vec<u8> needs { Painter } {
+    let out: Vec<u8> = Vec.with_capacity(w.to_u64() * h.to_u64() * 4)
+    for _i in 0..w.to_u64() * h.to_u64() { out.push_bytes(b"\x26\x22\x20\xff") }
+    if w == 0 || h == 0 { return out }
+    Painter.draw(mut out, w, h, std.utf16.utf8_to_utf16(text), layout(w, h, text))
+    // GDI leaves alpha at zero where it drew; the picture is opaque.
+    let i: u64 = 3
+    while i < out.len() {
+        out[i] = 0xff
+        i += 4
+    }
+    out
+}
+
+/// One line in the middle; a narrow screen wraps it (GDI centres single lines only, so wrapped text sits at the top third,
+/// which reads as well).
+priv fn layout(w: u32, h: u32, text: str) -> Layout {
+    let size: u32 = std.num.clamp(h / 28, 14u32, 64)
+    let box: cast.win.displays.Rect = cast.win.displays.Rect {
+        left: (w / 10).to_i32(), top: 0, right: (w - w / 10).to_i32(), bottom: h.to_i32(),
+    }
+    let is_line: bool = text.len() * size.to_u64() / 2 < box.width()
+    if !is_line { box.top = (h / 3).to_i32() }
+    Layout { size: size.to_i32(), box, is_line: if is_line { 1 } else { 0 } }
+}

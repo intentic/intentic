@@ -1,0 +1,62 @@
+namespace ic.sandbox.trash
+
+test "the grace is the one the platform declares" {
+    provide { std.sys.SystemFs } {
+        let declared = std.sys.Fs.read_text("_shared/api-contract/src/schemas.ts")?
+        assert declared.contains("export const SANDBOX_RECOVERY_DAYS = $GRACE_DAYS;")
+    }
+    assert GRACE_SECS == GRACE_DAYS * DAY_SECS
+}
+
+test "marker round trips a slug with hyphens" {
+    let parsed = parse_marker(marker_name("workspace-2", 1_700_000_000)).get()?
+    assert parsed.slug == "workspace-2"
+    assert parsed.removed_at == 1_700_000_000
+}
+
+test "a volume that is not a marker parses to nothing" {
+    assert parse_marker("intentic-workspace-abc").is_none()
+    assert parse_marker("intentic-trashed-").is_none()
+    // A stamp with no slug after it names no sandbox to restore.
+    assert parse_marker("intentic-trashed-1700000000").is_none()
+}
+
+test "an unreadable stamp is swept rather than kept forever" {
+    let parsed = parse_marker("intentic-trashed-nonsense-abc").get()?
+    assert parsed.removed_at == 0
+    assert parsed.expired(GRACE_SECS)
+}
+
+test "the grace period is a full week" {
+    let entry = Trashed { slug: "abc", marker: "m", removed_at: 10 * DAY_SECS }
+    assert entry.days_left(10 * DAY_SECS) == 7
+    assert !entry.expired(10 * DAY_SECS)
+    // A day short of the week still leaves a day on the clock, and is not yet due.
+    assert entry.days_left(16 * DAY_SECS) == 1
+    assert !entry.expired(17 * DAY_SECS - 1)
+    assert entry.days_left(17 * DAY_SECS) == 0
+    assert entry.expired(17 * DAY_SECS)
+}
+
+test "part days round up so the count never promises less than it has" {
+    let entry = Trashed { slug: "abc", marker: "m", removed_at: 0 }
+    assert entry.days_left(1) == 7
+    assert entry.days_left(DAY_SECS + 1) == 6
+}
+
+test "a slug that came back to life is no longer the trashs to delete" {
+    let listing = ["intentic-trashed-100-bbb", "intentic-trashed-100-ccc"]
+    // A restore between a purge's listing and its lock: the slug is live, so nothing of it is the trash's.
+    assert entry_of("bbb", listing, ["aaa", "bbb"]).is_none()
+    assert entry_of("bbb", listing, ["aaa"]).get()?.marker == "intentic-trashed-100-bbb"
+    // Its marker gone meanwhile (a restore, or another purge that got there first): nothing to delete.
+    assert entry_of("bbb", ["intentic-trashed-100-ccc"], []).is_none()
+}
+
+test "the newest marker decides whether a slug is due" {
+    let listing = ["intentic-trashed-${10 * DAY_SECS}-bbb", "intentic-trashed-${99 * DAY_SECS}-bbb"]
+    let entry = entry_of("bbb", listing, []).get()?
+    assert entry.removed_at == 99 * DAY_SECS
+    // A removal a day old is not due.
+    assert !entry.expired(100 * DAY_SECS)
+}

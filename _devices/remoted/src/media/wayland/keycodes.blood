@@ -1,0 +1,63 @@
+/// DOM `KeyboardEvent.code` (the physical key, by its US-layout position) to Linux evdev key codes, which the portal's
+/// `NotifyKeyboardKeycode` takes: the compositor then applies the person's own layout, as it would to their keyboard. The
+/// table is the USB HID usages both sides name, as input-event-codes.h numbers them.
+namespace remoted.media.wayland.keycodes
+
+/// The letters A to Z: evdev numbers keys by where they are.
+priv const LETTERS: [u32; 26] = [
+    30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44,
+]
+
+/// The keypad's 0 to 9.
+priv const KEYPAD: [u32; 10] = [82, 79, 80, 81, 75, 76, 77, 71, 72, 73]
+
+priv const NAMED: [(str, u32); 88] = [
+    ("Escape", 1), ("Minus", 12), ("Equal", 13), ("Backspace", 14), ("Tab", 15), ("BracketLeft", 26), ("BracketRight", 27),
+    ("Enter", 28), ("ControlLeft", 29), ("Semicolon", 39), ("Quote", 40), ("Backquote", 41), ("ShiftLeft", 42),
+    ("Backslash", 43), ("Comma", 51), ("Period", 52), ("Slash", 53), ("ShiftRight", 54), ("NumpadMultiply", 55),
+    ("AltLeft", 56), ("Space", 57), ("CapsLock", 58), ("NumLock", 69), ("ScrollLock", 70), ("NumpadSubtract", 74),
+    ("NumpadAdd", 78), ("NumpadDecimal", 83), ("IntlBackslash", 86), ("IntlRo", 89), ("Convert", 92), ("KanaMode", 93),
+    ("NonConvert", 94), ("NumpadEnter", 96), ("ControlRight", 97), ("NumpadDivide", 98), ("PrintScreen", 99),
+    ("AltRight", 100), ("Home", 102), ("ArrowUp", 103), ("PageUp", 104), ("ArrowLeft", 105), ("ArrowRight", 106),
+    ("End", 107), ("ArrowDown", 108), ("PageDown", 109), ("Insert", 110), ("Delete", 111), ("AudioVolumeMute", 113),
+    ("AudioVolumeDown", 114), ("AudioVolumeUp", 115), ("Power", 116), ("NumpadEqual", 117), ("Pause", 119),
+    ("NumpadComma", 121), ("Lang1", 122), ("Lang2", 123), ("IntlYen", 124), ("MetaLeft", 125), ("OSLeft", 125),
+    ("MetaRight", 126), ("OSRight", 126), ("ContextMenu", 127), ("BrowserStop", 128), ("Again", 129), ("Undo", 131),
+    ("Copy", 133), ("Open", 134), ("Paste", 135), ("Find", 136), ("Cut", 137), ("Help", 138), ("LaunchApp2", 140),
+    ("Sleep", 142), ("WakeUp", 143), ("LaunchApp1", 144), ("LaunchMail", 155), ("BrowserFavorites", 156),
+    ("BrowserBack", 158), ("BrowserForward", 159), ("Eject", 161), ("MediaTrackNext", 163), ("MediaPlayPause", 164),
+    ("MediaTrackPrevious", 165), ("MediaStop", 166), ("BrowserRefresh", 173), ("BrowserHome", 172), ("BrowserSearch", 217),
+    ("MediaSelect", 226),
+]
+
+/// The evdev code of a DOM `code`. None for a code with no key.
+pub fn evdev(code: str) -> Option<u32> {
+    if code.len() == 4 && code.starts_with("Key") {
+        let letter: u8 = code.byte(3)
+        return if letter >= 'A' && letter <= 'Z' { .Some(LETTERS[(letter - 'A').to_u64()]) } else { .None }
+    }
+    if number_after(code, "Digit", 1) is .Some(d) { return .Some(if d == 0 { 11 } else { d + 1 }) }
+    if number_after(code, "Numpad", 1) is .Some(d) { return .Some(KEYPAD[d.to_u64()]) }
+    if number_after(code, "F", 2) is .Some(n) {
+        if n >= 1 && n <= 10 { return .Some(58 + n) }
+        if n == 11 || n == 12 { return .Some(76 + n) }
+        return if n >= 13 && n <= 24 { .Some(170 + n) } else { .None }
+    }
+    for (name, key) in NAMED { if name == code { return .Some(key) } }
+    .None
+}
+
+/// The number `code` ends with after `before`, of `most` digits at most.
+priv fn number_after(code: str, before: str, most: u64) -> Option<u32> {
+    if !code.starts_with(before) || code.len() == before.len() || code.len() > before.len() + most { return .None }
+    let n: u32 = 0
+    for i in before.len()..code.len() {
+        let c: u8 = code.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u32()
+    }
+    .Some(n)
+}
+
+/// Whether an evdev code is a modifier: held across other keys, let go with the viewer's own.
+pub fn is_modifier(key: u32) -> bool { key is 29 | 42 | 54 | 56 | 97 | 100 | 125 | 126 }

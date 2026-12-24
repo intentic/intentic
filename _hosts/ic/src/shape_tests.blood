@@ -1,0 +1,192 @@
+namespace ic.shape
+
+/// The swap ask a NUL-framed env carries, read back the way the run contract would: `.None` when it carries none, or an
+/// empty one.
+priv fn swap_in(env_nul: [u8]) -> Option<str> {
+    let pairs = std.text.from_utf8_lossy(env_nul).split("\0")
+    cap(value_in(pairs, SWAP_ENV))
+}
+
+priv fn shape(memory: str, cpus: str, privileged: bool, gpus: bool) -> Shape {
+    Shape { memory: cap(.Some(memory.clone())), cpus: cap(.Some(cpus.clone())), privileged, gpus }
+}
+
+test "a containers shape is the owners ask it carries and nothing else" {
+    let env = [
+        "PATH=/usr/bin",
+        "SANDBOX_MEMORY=12g",
+        "SANDBOX_RUNTIME=--gpus=all --cap-add=NET_ADMIN",
+        // The approved environment's demand is not the owner's ask.
+        "SANDBOX_OVERLAY_RUNTIME=--privileged",
+    ]
+    assert Shape.from_env(env) == shape("12g", "", false, true)
+    // The swap ask rides its own variable; what a live reshape wrote into the running container wins over it.
+    let swapped = Shape.from_env(["SANDBOX_MEMORY=12g", "SANDBOX_SWAP=2g"])
+    assert swapped.swap == .Some("2g")
+    assert swapped.with_live(.Untouched, .Untouched, .Own { n: 4 }).swap == .Some("4g")
+    // Set back to the default live: the default it is, not the number the default came to.
+    assert swapped.with_live(.Untouched, .Untouched, .Default).swap == .None
+    assert swapped.with_live(.Untouched, .Untouched, .Untouched) == swapped
+    // Nothing asked at all is the contract's defaults, not a guess at what docker enforces.
+    assert Shape.from_env(["SANDBOX_CPUS="]) == Shape {}
+}
+
+test "an ask wins field by field and empty is back to the default" {
+    let base = shape("20g", "4", true, false)
+    assert base.with(Ask { memory: .Some(""), gpus: .Some(true) }) == shape("", "4", true, true)
+    assert base.with(Ask {}) == base
+    // The whole shape as an ask names every field, so laying it over anything gives the shape back.
+    assert Shape {}.with(base.as_ask()) == base
+}
+
+test "a spelling the contract could never take is refused before it is saved" {
+    assert (try shape("12g", "4", false, false).check_spelling()).is_ok()
+    assert (try Shape {}.check_spelling()).is_ok()
+    for bad in ["12", "12G", "0g", "1.5g", "-2g", "g", "12gb"] {
+        assert (try shape(bad, "", false, false).check_spelling()).is_err()
+    }
+    for bad in ["0", "2.5", "four", "4c"] { assert (try shape("", bad, false, false).check_spelling()).is_err() }
+    for bad in ["4", "0g", "1.5g", "4G"] { assert (try Shape { swap: .Some(bad.clone()) }.check_spelling()).is_err() }
+}
+
+test "the record spelling round trips and a partial or unreadable one is no shape" {
+    let saved = Shape { memory: .Some("20g"), gpus: true, swap: .Some("2g") }
+    let recorded = saved.to_record()
+    assert recorded == Recorded {
+        memory: .Some("20g"),
+        cpus: .Some("default"),
+        privileged: .Some("off"),
+        gpus: .Some("on"),
+        swap: .Some("2g"),
+    }
+    assert Shape.from_record(recorded) == .Some(saved)
+    // A record an older ic wrote has four keys: its shape is whole, with the swap left to the default.
+    assert Shape.from_record(Recorded { swap: .None, ..recorded.clone() }) == .Some(shape("20g", "", false, true))
+    assert Shape.from_record(Recorded { cpus: .None, ..recorded.clone() }) == .None
+    assert Shape.from_record(Recorded { privileged: .Some("maybe"), ..recorded.clone() }) == .None
+    assert Shape.from_record(Recorded { memory: .Some("lots"), ..recorded.clone() }) == .None
+    assert Shape.from_record(Recorded { swap: .Some("0g"), ..recorded.clone() }) == .None
+}
+
+test "the json is the contracts vocabulary" {
+    assert jsonx.encode(shape("20g", "4", true, false).to_json())
+        == r#"{"cpus":4,"gpu":false,"memoryGib":20,"privileged":true,"swapGib":null}"#
+    assert jsonx.encode(Shape { swap: .Some("3g") }.to_json())
+        == r#"{"cpus":null,"gpu":false,"memoryGib":null,"privileged":false,"swapGib":3}"#
+}
+
+test "a shape is described in the order the form shows it" {
+    assert shape("20g", "", false, true).describe()
+        == "memory 20g, cpus default, privileged off, gpus on, swap default"
+    assert Shape { swap: .Some("4g") }.describe().ends_with(", swap 4g")
+}
+
+// `--set` is the contract's own shape, read strictly.
+
+test "set pairs are the contracts shape in its own names" {
+    assert Ask.from_fields(["memoryGib=20", "cpus=null", "privileged=false", "gpu=true", "swapGib=4"])? == Ask {
+        memory: .Some("20g"),
+        cpus: .Some(""),
+        privileged: .Some(false),
+        gpus: .Some(true),
+        swap: .Some("4g"),
+    }
+    // `swapGib=null` is the contract's "back to the default", as on the two caps.
+    assert Ask.from_fields(["swapGib=null"])? == Ask { swap: .Some("") }
+    assert !Ask.from_fields(["swapGib=2", "cpus=4", "memoryGib=null"])?.names_a_switch()
+    assert Ask.from_fields(["swapGib=2", "gpu=false"])?.names_a_switch()
+    assert Ask.from_fields(["cpus=4"])? == Ask { cpus: .Some("4") }
+}
+
+test "set refuses what it does not know rather than dropping it" {
+    for (refused, said) in [
+        ("diskGib=4", "this ic does not know the shape field `diskGib`"),
+        ("swapGib=0", "swapGib is a whole number above zero, or null for the default; got 0."),
+        ("swapGib=1.5", "got 1.5."),
+        ("memoryGib=0", "got 0."),
+        ("memoryGib=1.5", "got 1.5."),
+        ("memoryGib=1e1", "got 10.0."),
+        ("memoryGib=\"12g\"", "got \"12g\"."),
+        ("gpu=on", "--set gpu= takes a JSON value (12, null, true, false); got `on`."),
+        ("gpu=1", "gpu is true or false; got 1."),
+        ("gpu", "--set takes FIELD=JSON, e.g. memoryGib=12; got `gpu`."),
+    ] {
+        let failed = (try Ask.from_fields([refused.clone()])).err().get()?
+        assert failed.said.contains(said)
+    }
+    assert (try Ask.from_fields(["cpus=2", "cpus=4"])).err() == .Some(ic.Fail { said: "--set names cpus twice." })
+}
+
+// THE SWAP: its default, and how it rides a run line whatever the image's run contract knows.
+
+test "the default swap is a quarter of the cap between one and four gib" {
+    // The same table as @intentic/sandbox-run's defaultSandboxSwapGib test.
+    for (cap_gib, swap_gib) in [(1u64, 1u64), (4, 1), (5, 2), (7, 2), (8, 2), (12, 3), (13, 4), (18, 4), (64, 4)] {
+        assert default_swap_gib(cap_gib * GIB) == swap_gib
+    }
+    // An unmeasured or tiny cap still gets a GiB: a cgroup with no swap livelocks rather than meeting its OOM.
+    assert default_swap_gib(0) == 1
+    assert default_swap_gib(512 * 1024 * 1024) == 1
+}
+
+test "a recreate hands the contract the swap it applies and only that" {
+    let env = b"SANDBOX_MEMORY=12g\0SANDBOX_SWAP=2g\0HOST_SSH_KEY=a\nb\0"
+    assert swap_in(env) == .Some("2g")
+    let changed = with_swap_env(env, .Some("4g"))
+    assert swap_in(changed) == .Some("4g")
+    assert std.text.from_utf8(changed)? == "SANDBOX_MEMORY=12g\0HOST_SSH_KEY=a\nb\0SANDBOX_SWAP=4g\0"
+    // Back to the default is no variable at all, never an empty one.
+    assert std.text.from_utf8(with_swap_env(env, .None))? == "SANDBOX_MEMORY=12g\0HOST_SSH_KEY=a\nb\0"
+    assert swap_in(b"SANDBOX_SWAP=\0") == .None
+}
+
+test "ic stamps the swap only on a run line the contract left it off" {
+    // An image whose contract predates SANDBOX_SWAP dropped it: ic puts it back.
+    assert swap_stamp(["run", "-d", "-e", "SANDBOX_MEMORY=12g", "img:1"], .Some("4g")) == ["-e", "SANDBOX_SWAP=4g"]
+    // One that replays it carried it already: a second copy would be a variable named twice.
+    assert swap_stamp(["run", "-d", "-e", "SANDBOX_SWAP=4g", "img:1"], .Some("4g")).len() == 0
+    // Nothing asked, nothing stamped: the sandbox derives the default from its cap.
+    assert swap_stamp(["run", "-d", "img:1"], .None).len() == 0
+    assert swap_stamp(["run", "-d", "img:1"], .Some(" ")).len() == 0
+}
+
+// WHICH CHANGES A RUNNING SANDBOX TAKES WITHOUT A RESTART.
+
+test "memory and cpus go live with or without the swap and only the switches restart" {
+    let running = shape("12g", "", false, false)
+    for (target, change) in [
+        // The swap alone.
+        (Shape { memory: .Some("12g"), swap: .Some("4g") }, Change.Swap),
+        // The memory alone, the CPUs alone, both with the swap, and a cap set back to the default: docker update.
+        (shape("16g", "", false, false), Change.Caps),
+        (shape("8g", "", false, false), Change.Caps),
+        (shape("12g", "4", false, false), Change.Caps),
+        (Shape {}, Change.Caps),
+        (Shape { memory: .Some("16g"), cpus: .Some("4"), swap: .Some("2g") }, Change.Caps),
+        // A switch is docker's to set when it creates a container, so an ask that moves one restarts, caps and all.
+        (shape("12g", "", true, false), Change.Restart),
+        (shape("12g", "", false, true), Change.Restart),
+        (shape("16g", "", false, true), Change.Restart),
+        (Shape { memory: .Some("12g"), cpus: .Some("4"), swap: .Some("2g"), privileged: true }, Change.Restart),
+        // Nothing moved: `--when now` restarts onto it, as it always has.
+        (running.clone(), Change.Restart),
+    ] { assert running.change_to(target) == change }
+}
+
+test "the caps a live reshape left win over the env the container was made with" {
+    let made = Shape.from_env(["SANDBOX_MEMORY=12g", "SANDBOX_CPUS=4", "SANDBOX_SWAP=2g"])
+    // Changed live: the owner's numbers, and the default as the default rather than a number.
+    assert made.with_live(.Own { n: 16 }, .Default, .Untouched) == Shape { memory: .Some("16g"), swap: .Some("2g") }
+    assert made.with_live(.Untouched, .Own { n: 8 }, .Untouched).cpus == .Some("8")
+    // A zero is no ask anyone could have made; the env stands.
+    assert made.with_live(.Own { n: 0 }, .Untouched, .Untouched) == made
+}
+
+test "a recreate after a live resize hands the contract the caps in force" {
+    let env = b"SANDBOX_MEMORY=12g\0SANDBOX_CPUS=4\0SANDBOX_SWAP=2g\0HOST_SSH_KEY=a\nb\0"
+    let resized = Shape { memory: .Some("16g"), swap: .Some("2g") }
+    assert std.text.from_utf8(with_caps_env(env, resized))?
+        == "SANDBOX_SWAP=2g\0HOST_SSH_KEY=a\nb\0SANDBOX_MEMORY=16g\0"
+    // A default cap is no variable at all, which the contract derives from the machine.
+    assert std.text.from_utf8(with_caps_env(env, Shape {}))? == "SANDBOX_SWAP=2g\0HOST_SSH_KEY=a\nb\0"
+}

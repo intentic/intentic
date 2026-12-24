@@ -1,0 +1,37 @@
+namespace ic.os
+
+test "every path hangs off one root" {
+    let paths = Paths { root: "/tmp/os-tree" }
+    assert paths.release() == "/tmp/os-tree/usr/lib/intentic-os/release.json"
+    assert paths.policy_owner() == "/tmp/os-tree/etc/intentic/os.json"
+    assert paths.expected_running() == "/tmp/os-tree/var/lib/intentic-os/expected-running.json"
+    assert paths.health() == "/tmp/os-tree/run/intentic-os/health.json"
+    assert Paths { root: "/" }.paired() == "/var/lib/intentic-os/paired"
+}
+
+test "a file is written whole and readable by everyone" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ic.files.join(ic.files.join(dir.path(), "deep"), "health.json")
+        write_atomic(path, "{\"verdict\":\"green\"}")?
+        write_atomic(path, "{\"verdict\":\"red\"}")?
+        assert ic.json.text(read_json(path).get()?, "/verdict") == .Some("red")
+        if !(std.os.target() is .Windows) { assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o644 }
+        assert read_json(ic.files.join(dir.path(), "missing.json")) is .None
+    }
+}
+
+test "a machine without the release record is told it is not intentic os" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set(ROOT_VAR, "/tree")
+        let paths = Paths.here()
+        assert !on_intentic_os()
+        assert (refusal() ?? "").contains(if std.os.target() is .Windows { "which is a Linux" } else { "is not Intentic OS" })
+        std.sys.Fs.make_dir_all("/tree/usr/lib/intentic-os")?
+        ic.files.write(paths.release(), "{\"edition\":\"desktop\"}")?
+        assert has_screen(paths)
+        assert on_intentic_os() == (std.os.target() is .Linux)
+        assert (refusal() is .None) == (std.os.target() is .Linux)
+    }
+}

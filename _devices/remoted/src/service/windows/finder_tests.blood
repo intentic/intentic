@@ -1,0 +1,50 @@
+/// The screens' side of the helper's connection, on Windows alone: a port and a pipe are the system's own.
+namespace remoted.service.windows
+
+/// Waits for the task that keeps the connection to be asked for one.
+priv fn is_asked_soon(port: Port) -> bool needs { Native, Switchboard, std.sys.Clock } {
+    let until: u64 = std.sys.Clock.now() + seconds(20)
+    while !Switchboard.is_asked() {
+        if port.wait(.Some(until)) is .None { return false }
+    }
+    true
+}
+
+test "on Windows a screen waits for the helper it asks for, and what it says is sent only while there is one" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native, terminals.Native, std.tasks.PoolTasks } {
+        let port: Port = Port.open()?
+        defer Port.close(move port)
+        let name: str = "\\\\.\\pipe\\intentic-remoted-test-finder-${std.sys.Process.pid()}"
+        provide { HelperWire } {
+            // Nobody connects yet, and then to a pipe nobody serves: neither is waited for.
+            cast.win.helper.Wire.reach()
+            Switchboard.waits_on(port.raw, name)
+            cast.win.helper.Wire.reach()
+            assert !Switchboard.is_asked() && !cast.win.helper.Wire.send("a")
+            let server: Pipe = Pipe.serve(port, 9, name, owner_only()?, true)?
+            defer Pipe.close(move server)
+            // One look at a time: the next is 2 s after it.
+            cast.win.helper.Wire.reach()
+            assert !Switchboard.is_asked()
+            std.time.sleep(std.time.nanos(2_050_000_000))
+            scope {
+                let first = fork { cast.win.helper.Wire.reach(); Switchboard.version() }
+                assert is_asked_soon(port)
+                Switchboard.opened("1.2.3")
+                Switchboard.settled()
+                assert first.join()? == .Some("1.2.3")
+            }
+            assert !Switchboard.is_asked() && cast.win.helper.Wire.send("b") && cast.win.helper.Wire.send("c")
+            assert Switchboard.taken() == ["b", "c"] && Switchboard.taken().is_empty()
+            assert cast.win.helper.Wire.send("d")
+            // What was said to one that went is not said to the next.
+            Switchboard.closed()
+            assert !cast.win.helper.Wire.send("e") && Switchboard.taken().is_empty() && Switchboard.version() is .None
+            assert !Switchboard.is_over()
+            Switchboard.end()
+            assert Switchboard.is_over()
+            Switchboard.waits_on(0, "")
+        }
+    }
+}

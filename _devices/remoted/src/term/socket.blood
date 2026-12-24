@@ -1,0 +1,338 @@
+/// One viewer's terminal socket, after its upgrade: browser-wire's terminal protocol exactly as netd speaks it (JSON
+/// `TerminalClientMessage` in, `TerminalServerMessage` and the pane's bytes as binary messages out, `deflate=1` and
+/// `away=1` in the query), so the editor's terminal client opens one unchanged but for its URL. What a viewer may do is its
+/// token's: a read-only one watches and what it types is dropped, and nobody's typing reaches the program while the person
+/// at the computer has paused people's input or the uplink's terminal switch is off. A force quit (`kill`) is typing's
+/// power, gated the same way; what runs in front (`foreground`) is sent to every viewer, watchers included.
+///
+/// An open socket outlives its token by castd's grace (`MEDIA_TOKEN_GRACE_SECONDS`): each fresh token the editor holds is
+/// sent on the socket as browser-wire's `{"type":"token","token":"…"}`, and one whose newest token expired longer ago than
+/// that is closed with 4002. A drop (`POST /viewers/drop`, or the person at the computer ending every session) closes it
+/// with 4001.
+///
+/// Neither end can make remoted keep more than a fixed amount for it. One message waits for the socket at a time and the
+/// rest stays in the terminal's outbox, which gives up on a viewer a mebibyte behind and draws it afresh later. What a
+/// viewer types waits here while the program does not read, and past a paste's length no more is taken from the socket.
+namespace remoted.term
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// The client's liveness: the editor pings every 30 s and calls the socket stale after 90 s without a frame; remoted
+/// answers, pings a client silent this long...
+const QUIET: u64 = 45 * SECOND
+
+/// ...and drops one silent this long.
+const SILENT: u64 = 90 * SECOND
+
+/// How often a client that stays quiet past QUIET is pinged again, until SILENT.
+const PING_AGAIN: u64 = 15 * SECOND
+
+/// One frame never holds the socket long.
+priv const FRAME_MAX: u64 = 256 * 1024
+
+/// A paste arrives as one message; past this it is not a paste.
+pub const MESSAGE_MAX: u64 = 16 * 1024 * 1024
+
+/// Pings answered later than they came, at most. A client that sends more without reading gets no more answers.
+priv const PONGS_MOST: u64 = 64
+
+pub struct Viewer {
+    pub number: u64
+    pub uplink: str
+    session: str
+    terminal: u64
+    stream: reactor.Stream
+    timer: reactor.Timer
+    read_only: bool
+    /// The newest token's expiry, in milliseconds since 1970.
+    expires: u64
+    pinged: Option<u64> = .None
+    /// None sends the pane's bytes as they are.
+    deflater: Option<reactor.deflate.Deflater>
+    /// The message the socket had no room for.
+    unsent: Option<(reactor.ws.Kind, std.bytes.Bytes)> = .None
+    /// It has been told that the terminal is over, or is about to be.
+    is_told_end: bool = false
+    pongs: u64 = 0
+    /// Typed, and not yet taken by the program.
+    typed: std.bytes.Bytes
+    is_held: bool = false
+}
+
+/// The browser's grid from `?cols=&rows=`, 80x24 where either is missing or unreadable.
+pub fn size_of(query: str) -> (u16, u16) {
+    let size: (u16, u16) = (DEFAULT_COLS, DEFAULT_ROWS)
+    for pair in query.split("&") {
+        let .Some(sides) = (try pair.split_once("=")).ok() else { continue }
+        let .Some(cells) = (try std.num.parse_u16(sides.after)).ok() else { continue }
+        if cells == 0 { continue }
+        if sides.before == "cols" { size.0 = cells }
+        if sides.before == "rows" { size.1 = cells }
+    }
+    size
+}
+
+/// Whether the browser opened the socket out of sight.
+pub fn is_away(query: str) -> bool {
+    for pair in query.split("&") { if pair == "away=1" { return true } }
+    false
+}
+
+fn text(message: browser_wire.TerminalServerMessage) -> (reactor.ws.Kind, std.bytes.Bytes) {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    jsonx.encode_into(message, mut bytes)
+    (.Text, move bytes)
+}
+
+fn exit(code: i32, reason: Option<str>) -> (reactor.ws.Kind, std.bytes.Bytes) {
+    text(.Exit { code, reason: if reason is .Some(why) && !why.is_empty() { .Some(why.clone()) } else { .None } })
+}
+
+/// When the socket's liveness has to be looked at next: the moment the client has been silent `SILENT` (dropped), its token
+/// is past the grace (closed 4002), or it has been quiet `QUIET` (pinged, then again every `PING_AGAIN`). `heard`, `pinged`
+/// and `now` are on the loop's clock, `expires`, `grace` and `now_ms` milliseconds on the wall's.
+fn next_look(heard: u64, pinged: Option<u64>, expires: u64, grace: u64, now_ms: u64, now: u64) -> u64 {
+    let ping_at: u64 = heard + QUIET
+    if pinged is .Some(at) && at >= heard { ping_at = at + PING_AGAIN }
+    let left: u64 = expires.saturating_add(grace).saturating_sub(now_ms)
+    std.num.min(std.num.min(heard + SILENT, ping_at), now.saturating_add(left.saturating_mul(1_000_000)))
+}
+
+/// How long a socket outlives its newest token's expiry, in milliseconds: castd's grace. A build from source takes another
+/// from `INTENTIC_REMOTED_TOKEN_GRACE_MS`, so an end-to-end test can watch a socket closed for its token (4002) and a fresh
+/// token keep one open without waiting ten minutes; a release reads nothing.
+pub fn grace_ms(version: str) -> u64 needs { std.sys.Env } {
+    let castds: u64 = browser_wire.MEDIA_TOKEN_GRACE_SECONDS * 1000
+    if version != "0.0.0" { return castds }
+    let .Some(asked) = std.sys.Env.var("INTENTIC_REMOTED_TOKEN_GRACE_MS") else { return castds }
+    (try std.num.parse_u64(asked)).ok() ?? castds
+}
+
+/// What a socket is asked to be by the token and the query it came with.
+pub struct Asked {
+    pub uplink: str
+    pub session: str
+    pub query: str
+    pub read_only: bool
+    pub expires: u64
+}
+
+/// Seats the viewer behind `stream`, a WebSocket by now. The uplink has no such terminal when it has ended since the
+/// browser heard of it, and the browser is told so.
+pub fn attend(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: Asked) needs { remoted.daemon.System } {
+    let .Some(terminal) = find(d, asked.uplink, asked.session) else {
+        let (kind, bytes): (reactor.ws.Kind, std.bytes.Bytes) = exit(-1, .Some("this terminal has ended"))
+        let _ = d.l.send(stream, kind, bytes)
+        d.l.close_with(stream, NO_CODE, "")
+        return
+    }
+    let number: u64 = d.number()
+    let who: remoted.daemon.Who = .Viewer { number }
+    d.l.rename(stream, who)
+    let deflates: bool = reactor.deflate.asked(asked.query)
+    d.viewers.push(Viewer {
+        number,
+        uplink: asked.uplink.clone(),
+        session: asked.session.clone(),
+        terminal,
+        stream,
+        timer: d.l.timer(who),
+        read_only: asked.read_only,
+        expires: asked.expires,
+        deflater: if deflates { .Some(reactor.deflate.Deflater.new()) } else { .None },
+        unsent: if deflates { .Some(text(.Deflate)) } else { .None },
+        typed: std.bytes.Bytes.new(),
+    })
+    d.status.person_joined(number, remoted.status.Person {
+        uplink: asked.uplink.clone(), kind: .Terminal, session: asked.session.clone(), read_only: asked.read_only, since: remoted.token.now_ms(),
+    })
+    let doing: str = if asked.read_only { "watches" } else { "opened" }
+    remoted.log.info("remoted::http", "uplink ${asked.uplink}: a person $doing terminal ${asked.session}")
+    let (cols, rows): (u16, u16) = size_of(asked.query)
+    let window: Option<terminals.session.Window> = if asked.read_only { .None } else {
+        .Some(terminals.session.Window { cols, rows, shown: !is_away(asked.query) })
+    }
+    let now: u64 = d.l.now()
+    if place(d, terminal) is .Some(i) { d.sessions[i].join(number, window, now) }
+    look_later(mut d, number)
+    settle(mut d, terminal)
+}
+
+/// A close frame without a code, as a socket that is simply over ends.
+priv const NO_CODE: u16 = 1005
+
+fn viewer_place(d: remoted.daemon.Daemon, number: u64) -> Option<u64> {
+    for i in 0..d.viewers.len() { if d.viewers[i].number == number { return .Some(i) } }
+    .None
+}
+
+/// Closes a viewer's socket for `reason`. False when no terminal has a viewer of this number.
+pub fn revoke(mut d: remoted.daemon.Daemon, number: u64, code: u16, reason: str) -> bool needs { remoted.daemon.System } {
+    let .Some(i) = viewer_place(d, number) else { return false }
+    d.l.close_with(d.viewers[i].stream, code, reason)
+    gone(mut d, number)
+    true
+}
+
+/// A viewer's socket is over: it takes its seat, its place in the status and what it had yet to be sent with it.
+priv fn gone(mut d: remoted.daemon.Daemon, number: u64) needs { remoted.daemon.System } {
+    let .Some(at) = viewer_place(d, number) else { return }
+    let .Some(viewer) = d.viewers.try_remove(at) else { return }
+    d.l.forget(viewer.timer)
+    d.status.person_left(number)
+    remoted.log.info("remoted::http", "uplink ${viewer.uplink}: a person left terminal ${viewer.session}")
+    if place(d, viewer.terminal) is .Some(i) { d.sessions[i].leave(number) }
+    settle(mut d, viewer.terminal)
+}
+
+/// What happens on a viewer's socket, or to its timer.
+pub fn on_viewer(mut d: remoted.daemon.Daemon, number: u64, move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) needs { remoted.daemon.System } {
+    match move event {
+        .Message { kind, bytes, .. } => if kind is .Text { hear(mut d, number, bytes) },
+        .Writable { .. } => send_on(mut d, number),
+        .Rang { .. } => look(mut d, number),
+        // `Closed` follows a farewell, and nothing said to either matters any more.
+        .Farewell { .. } | .Closed { .. } => {
+            if viewer_place(d, number) is .Some(i) { d.l.close(d.viewers[i].stream) }
+            gone(mut d, number)
+        },
+        _ => {},
+    }
+}
+
+priv fn hear(mut d: remoted.daemon.Daemon, number: u64, payload: [u8]) needs { remoted.daemon.System } {
+    let .Some(i) = viewer_place(d, number) else { return }
+    // A message a newer editor sends that this remoted does not know is ignored, as netd does.
+    let .Some(message) = (try jsonx.decode<browser_wire.TerminalClientMessage>(payload)).ok() else { return }
+    let terminal: u64 = d.viewers[i].terminal
+    let now: u64 = d.l.now()
+    let may_type: bool = !d.viewers[i].read_only && d.access.takes_typing(d.viewers[i].uplink)
+    match message {
+        // A fresher token (the editor's `remoteToken.ts` sends each one it is handed): the socket's expiry moves on when it
+        // opens this terminal with the socket's own access, never more or less.
+        .Token { token } => return refresh(mut d, i, token),
+        .Input { data } => if may_type { d.viewers[i].typed.push_str(data) },
+        // Force quit is typing's power: a watcher's is dropped, and so is anyone's while typing is held.
+        .Kill => if may_type && place(d, terminal) is .Some(at) { d.sessions[at].force_quit(now) },
+        .Resize { cols, rows } => if cols > 0 && rows > 0 && place(d, terminal) is .Some(at) { d.sessions[at].resize(number, cols, rows) },
+        .Away => if place(d, terminal) is .Some(at) { d.sessions[at].away(number) },
+        .Ping => {
+            if d.viewers[i].pongs < PONGS_MOST { d.viewers[i].pongs += 1 }
+            return send_on(mut d, number)
+        },
+    }
+    settle(mut d, terminal)
+}
+
+priv fn refresh(mut d: remoted.daemon.Daemon, i: u64, token: str) needs { remoted.daemon.System } {
+    let .Some(uplink) = d.access.uplink(d.viewers[i].uplink) else { return }
+    let subject: str = "${remoted.token.TERMINAL_SUBJECT}${d.viewers[i].session}"
+    let .Some(claims) = (try d.access.check(uplink, subject, token, remoted.token.now_ms())).ok() else { return }
+    if claims.ro != d.viewers[i].read_only || claims.exp <= d.viewers[i].expires { return }
+    d.viewers[i].expires = claims.exp
+    look_later(mut d, d.viewers[i].number)
+}
+
+/// Hands the program what its viewers typed, as far as it takes it, and stops reading from a viewer that is far ahead.
+fn type_on(mut d: remoted.daemon.Daemon, terminal: u64) needs { remoted.daemon.System } {
+    for i in 0..d.viewers.len() {
+        if d.viewers[i].terminal != terminal { continue }
+        let left: u64 = d.viewers[i].typed.len()
+        if left > 0 {
+            let .Some(at) = place(d, terminal) else { return }
+            if d.sessions[at].takes_input() {
+                let typed: std.bytes.Bytes = std.mem.replace(mut d.viewers[i].typed, std.bytes.Bytes.new())
+                let _ = d.sessions[at].input(typed)
+                left = 0
+            }
+        }
+        let is_far: bool = left > MESSAGE_MAX
+        if is_far != d.viewers[i].is_held {
+            d.viewers[i].is_held = is_far
+            d.l.hold(d.viewers[i].stream, is_far)
+            // Whatever it said meanwhile was not heard, so its silence counts from now.
+            look_later(mut d, d.viewers[i].number)
+        }
+    }
+}
+
+/// Sends a viewer what there is for it, as far as its socket takes it.
+fn send_on(mut d: remoted.daemon.Daemon, number: u64) needs { remoted.daemon.System } {
+    loop {
+        let .Some(i) = viewer_place(d, number) else { return }
+        if std.mem.take(mut d.viewers[i].unsent) is .Some((kind, bytes)) {
+            if !d.l.send(d.viewers[i].stream, kind, bytes) {
+                d.viewers[i].unsent = .Some((kind, bytes))
+                return
+            }
+            continue
+        }
+        if d.viewers[i].is_told_end {
+            d.l.close_with(d.viewers[i].stream, NO_CODE, "")
+            return gone(mut d, number)
+        }
+        if d.viewers[i].pongs > 0 {
+            d.viewers[i].pongs -= 1
+            d.viewers[i].unsent = .Some(text(.Pong))
+            continue
+        }
+        let .Some(at) = place(d, d.viewers[i].terminal) else { return }
+        match d.sessions[at].take(number, FRAME_MAX) {
+            .Grid { cols, rows } => { d.viewers[i].unsent = .Some(text(.Grid { cols, rows })) },
+            .Foreground(command) => { d.viewers[i].unsent = .Some(text(.Foreground { command: command.clone() })) },
+            .Bytes(bytes) => { d.viewers[i].unsent = .Some((.Binary, framed(mut d.viewers[i].deflater, bytes))) },
+            .Ended(ended) => {
+                d.viewers[i].unsent = .Some(exit(ended.code, ended.reason))
+                d.viewers[i].is_told_end = true
+            },
+            .Resync => d.sessions[at].resync(number),
+            .Nothing => return,
+        }
+    }
+}
+
+priv fn framed(mut deflater: Option<reactor.deflate.Deflater>, bytes: Vec<u8>) -> std.bytes.Bytes {
+    if std.mem.take(mut deflater) is .Some(d) {
+        let out: std.bytes.Bytes = d.framed(bytes)
+        deflater = .Some(d)
+        return out
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(bytes)
+    out
+}
+
+/// Whether the client is still there and its token still good.
+priv fn look(mut d: remoted.daemon.Daemon, number: u64) needs { remoted.daemon.System } {
+    let .Some(i) = viewer_place(d, number) else { return }
+    let stream: reactor.Stream = d.viewers[i].stream
+    if remoted.token.now_ms() >= d.viewers[i].expires.saturating_add(d.grace) {
+        let _ = revoke(mut d, number, remoted.daemon.EXPIRED, "token expired")
+        return
+    }
+    let now: u64 = d.l.now()
+    let heard: u64 = heard(d, i)
+    if now >= heard + SILENT {
+        d.l.close_with(stream, NO_CODE, "")
+        return gone(mut d, number)
+    }
+    let since: u64 = heard + QUIET
+    if d.viewers[i].pinged is .Some(at) && at >= heard { since = at + PING_AGAIN }
+    if now >= since {
+        d.l.ping(stream, b"")
+        d.viewers[i].pinged = .Some(now)
+    }
+    look_later(mut d, number)
+}
+
+/// When a viewer was last heard from. One that is not listened to is not silent.
+priv fn heard(d: remoted.daemon.Daemon, i: u64) -> u64 {
+    if d.viewers[i].is_held { d.l.now() } else { d.l.heard_at(d.viewers[i].stream) ?? 0 }
+}
+
+priv fn look_later(mut d: remoted.daemon.Daemon, number: u64) needs { std.sys.Clock } {
+    let .Some(i) = viewer_place(d, number) else { return }
+    let now: u64 = d.l.now()
+    let at: u64 = next_look(heard(d, i), d.viewers[i].pinged, d.viewers[i].expires, d.grace, remoted.token.now_ms(), now)
+    d.l.arm(d.viewers[i].timer, at.saturating_sub(now))
+}

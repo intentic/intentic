@@ -77,7 +77,7 @@ pub fn reap() -> Option<(i32, u32)> needs { Kernel } {
 pub fn wait_for(pid: i32) -> u32 needs { Kernel } {
     let st: [u8; 4] = [0; 4]
     loop {
-        let r = Kernel.m2(61, pid.to_u64(), mut st, 0, 0, 0, 0) catch {
+        let _ = Kernel.m2(61, pid.to_u64(), mut st, 0, 0, 0, 0) catch {
             std.os.Errno { code } => { if code == EINTR { continue() }; return 0xff00 }
         }
         break

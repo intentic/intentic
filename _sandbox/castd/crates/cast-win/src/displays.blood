@@ -1,0 +1,179 @@
+/// The monitors attached to the desktop, as DXGI enumerates them (the adapter each one is on, its output) joined with what
+/// the display configuration says about it (the monitor's own name, its EDID and its connector). A monitor's id is a hash of
+/// its EDID's manufacturer and product, its connector's kind and instance and its target id: it stays the same across
+/// reboots, a change of resolution or arrangement, and another monitor being plugged in, where `\\.\DISPLAYn` numbers do not.
+namespace cast.win.displays
+
+// PCI vendor ids of the adapters whose encoders cast-win drives.
+pub const NVIDIA: u32 = 0x10de
+pub const INTEL: u32 = 0x8086
+pub const AMD: u32 = 0x1002
+
+/// A rectangle of the virtual desktop, in physical pixels (the process is per-monitor DPI aware).
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Rect {
+    pub left: i32
+    pub top: i32
+    pub right: i32
+    pub bottom: i32
+}
+
+pub fn Rect.width(r: Rect) -> u32 { std.num.max(r.right.to_i64() - r.left.to_i64(), 0i64).to_u32() }
+
+pub fn Rect.height(r: Rect) -> u32 { std.num.max(r.bottom.to_i64() - r.top.to_i64(), 0i64).to_u32() }
+
+/// A display adapter (GPU), as DXGI names it.
+@derive(Eq, Show)
+pub struct Adapter {
+    pub name: str
+    pub vendor: u32
+    /// The adapter's LUID, which tells two adapter objects for the same GPU apart from two GPUs.
+    pub luid: i64
+    /// Microsoft's Basic Render Driver (WARP): no encoder behind it.
+    pub software: bool
+}
+
+pub fn Adapter.is_nvidia(a: Adapter) -> bool { a.vendor == NVIDIA }
+
+/// One output DXGI lists as attached to the desktop.
+@derive(Eq, Show)
+pub struct Output {
+    /// `\\.\DISPLAY1`: what GDI and the display configuration call its source.
+    pub gdi: str
+    pub rect: Rect
+    /// Effective DPI; 0 when Windows would not say.
+    pub dpi: u32
+    /// Its HMONITOR.
+    pub monitor: u64
+    pub adapter: Adapter
+}
+
+/// What the display configuration says about one active source.
+@derive(Eq, Show)
+pub struct Named {
+    pub gdi: str
+    /// The monitor's own name, empty where it has none.
+    pub friendly: str
+    /// The device path. Windows sometimes leaves it empty (seen on 2026-11-20: present on one run, empty on the next), so an
+    /// id is never made of it.
+    pub path: str
+    pub edid_manufacturer: u16
+    pub edid_product: u16
+    /// A DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY.
+    pub technology: i32
+    pub connector: u32
+    /// The target's id on its adapter.
+    pub target: u32
+}
+
+/// DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL: a laptop's own panel.
+priv const INTERNAL: i32 = -2_147_483_648
+
+/// What names the monitor and the connector it is on.
+pub fn Named.key(n: Named) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_hex(mut out, n.edid_manufacturer.to_u64(), 4)
+    out.push_str(":")
+    push_hex(mut out, n.edid_product.to_u64(), 4)
+    out.push_str(":${n.technology}:${n.connector}:${n.target}")
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// One monitor attached to the desktop.
+@derive(Eq, Show)
+pub struct Display {
+    /// Stable: a hash of the monitor's EDID and connector (else of its GDI name), 10 hex digits.
+    pub id: str
+    /// The monitor's own name (`DELL U2720Q`), else its GDI name.
+    pub name: str
+    pub gdi: str
+    pub rect: Rect
+    /// Effective DPI over 96: 1.5 at 150%.
+    pub scale: f64
+    pub primary: bool
+    pub monitor: u64
+    pub adapter: Adapter
+}
+
+pub fn Display.width(d: Display) -> u32 { d.rect.width() }
+
+pub fn Display.height(d: Display) -> u32 { d.rect.height() }
+
+/// What Windows lists.
+pub shareable service Displays {
+    /// Every output attached to the desktop, in DXGI's order: the adapter the desktop renders on first.
+    fn outputs() -> Vec<Output>;
+    fn named() -> Vec<Named>;
+    /// Every adapter, in DXGI's order (the one the desktop prefers first).
+    fn adapters() -> Vec<Adapter>;
+    /// Where the monitor with this handle is now; None once it is gone.
+    fn rect_of(_monitor: u64) -> Option<Rect> { .None }
+}
+
+/// Every hardware adapter.
+pub fn adapters() -> Vec<Adapter> needs { Displays } { [a.clone() for a in Displays.adapters() if !a.software] }
+
+/// Every monitor attached to the desktop, the primary first, then top to bottom and left to right.
+pub fn all() -> Vec<Display> needs { Displays } { joined(Displays.outputs(), Displays.named()) }
+
+/// The monitor with this id, if it is still attached.
+pub fn find(id: str) -> Option<Display> needs { Displays } {
+    for d in all() { if d.id == id { return .Some(d.clone()) } }
+    .None
+}
+
+/// The outputs with their monitors' names.
+pub fn joined(outputs: [Output], named: [Named]) -> Vec<Display> {
+    let all: Vec<Display> = []
+    for o in outputs {
+        // The same output can be listed under two adapters on a hybrid laptop; the first (the one the desktop renders on, in
+        // DXGI's order) keeps it.
+        if all.any({ d => d.gdi == o.gdi }) { continue }
+        all.push(Display {
+            id: id_of(o.gdi),
+            name: o.gdi.clone(),
+            gdi: o.gdi.clone(),
+            rect: o.rect,
+            scale: if o.dpi > 0 { o.dpi.to_f64() / 96.0 } else { 1.0 },
+            primary: o.rect.left == 0 && o.rect.top == 0,
+            monitor: o.monitor,
+            adapter: o.adapter.clone(),
+        })
+        for n in named {
+            if n.gdi != o.gdi { continue }
+            let last: u64 = all.len() - 1
+            all[last].id = id_of(n.key())
+            if !n.friendly.is_empty() {
+                all[last].name = n.friendly.clone()
+            } else if n.technology == INTERNAL {
+                all[last].name = "Built-in display"
+            }
+            break
+        }
+    }
+    all.sort_by_key({ d => (!d.primary, d.rect.top, d.rect.left) })
+    all
+}
+
+/// 10 hex digits of FNV-1a over the key, its ASCII letters small: short enough for a session name, stable for the same
+/// monitor and port.
+@overflow(wrap)
+pub fn id_of(key: str) -> str {
+    let bytes: [u8] = key
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    for b in bytes {
+        h ^= (if b >= 'A' && b <= 'Z' { b + 32 } else { b }).to_u64()
+        h = h * 0x0100_0000_01b3
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_hex(mut out, h & 0xff_ffff_ffff, 10)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The lowest `digits` hex digits of `value`, small letters.
+priv fn push_hex(mut out: std.bytes.Bytes, value: u64, digits: u64) {
+    for i in 0..digits {
+        let digit: u8 = (value >> (4 * (digits - 1 - i)) & 0xf).to_u8()
+        out.push_byte(if digit < 10 { '0' + digit } else { 'a' + digit - 10 })
+    }
+}

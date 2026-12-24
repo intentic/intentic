@@ -1,0 +1,25 @@
+namespace mobile.net
+
+test "an errand waits for a ring, for a while, or until it is ended" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let errand = Errand.new()
+        defer errand.release()
+        assert errand.wait(1_000_000) is .Late
+        // Rung twice before it looks is rung once.
+        errand.ring()
+        errand.ring()
+        assert errand.wait(60_000_000_000) is .Rung
+        assert errand.wait(1_000_000) is .Late
+        let woken: bool = scope {
+            let waits = fork { errand.wait(60_000_000_000) is .Ended }
+            std.sys.Clock.sleep(std.time.millis(20))
+            errand.end()
+            waits.join().ok() ?? false
+        }
+        assert woken
+        assert errand.is_over()
+        assert errand.wait(60_000_000_000) is .Ended
+        errand.ring()
+        assert errand.wait(60_000_000_000) is .Ended
+    }
+}

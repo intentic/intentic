@@ -1,0 +1,322 @@
+/// The capture against a real X server, with nothing but the test drawing on it: XDamage reports what was filled, and the
+/// pixels come back the same whichever way they are read.
+namespace cast.x11
+
+priv fn rect(x: u32, y: u32, w: u32, h: u32) -> cast.geometry.Rect { cast.geometry.Rect { x, y, w, h } }
+
+priv fn place(r: cast.geometry.Rect) -> cast.x11.wire.Place {
+    cast.x11.wire.Place { x: r.x.to_i16(), y: r.y.to_i16(), width: r.w.to_u16(), height: r.h.to_u16() }
+}
+
+priv fn why(e: Option<cast.capture.ScreenError>) -> str {
+    match e {
+        .Some(.Raced { why }) => "raced: $why",
+        .Some(.Broken { why }) => "broken: $why",
+        .None => "",
+    }
+}
+
+test "a server's segments are the held ones it created" {
+    let table: str = """
+               key      shmid perms                  size  cpid  lpid nattch   uid   gid  cuid  cgid
+                 0          5   777              33181696  4100  4177      1  1000  1000  1000  1000
+                 0          6  1600                409600  4177  4100      2  1000  1000  1000  1000
+                 0          7   777              33181696  4100  4100      0  1000  1000  1000  1000
+                 0          8   777              33181696     0  4100      1  1000  1000  1000  1000
+        """
+    assert segments_created_by(table, 4100) == [5]
+    assert segments_created_by(table, 4242) == []
+    assert segments_created_by("", 4100) == []
+    assert segments_created_by("header\nshort 1 2\n0 x 777 1 4100 1 1\n", 4100) == []
+}
+
+test "an xwd header is taken only when its numbers fit the segment" {
+    let size: cast.geometry.Size = cast.geometry.Size { w: 40, h: 30 }
+    let b: std.bytes.Bytes = std.bytes.Bytes.zeroed(100 + 12 * 4 + 200 * 50)
+    let put: [(u64, u32); 7] = [(0, 100), (1, 7), (4, 50), (5, 50), (11, 32), (12, 200), (19, 4)]
+    for (i, v) in put { b.put_u32_be(i * 4, v) }
+    assert read_xwd(b.view_of(), size) == .Some((148, 200))
+    assert read_xwd(b.view_range(0, b.len() - 1), size) is .None
+    assert read_xwd(b.view_range(0, 99), size) is .None
+    assert read_xwd(b.view_of(), cast.geometry.Size { w: 51, h: 30 }) is .None
+    // Any other program may keep any bytes in a segment: none of them ends castd, and none is read past its end.
+    let d: cast.x11.testing.Dice = cast.x11.testing.Dice { state: 3 }
+    let most: [u32; 6] = [0, 1, 0x7fff_ffff, 0xffff_ffff, 200, 50]
+    for _ in 0..50_000 {
+        let odd: std.bytes.Bytes = b.clone()
+        for (i, _) in put {
+            if i == 1 || i == 11 || cast.x11.testing.roll(mut d, 2) == 0 { continue }
+            odd.put_u32_be(i * 4, most[cast.x11.testing.roll(mut d, 6)])
+        }
+        if read_xwd(odd.view_of(), size) is .Some((offset, stride)) {
+            assert stride >= 160 && offset + stride * 30 <= odd.len()
+        }
+    }
+}
+
+/// Waits until the damage covers `r`, then brings the damaged rows.
+priv fn expect_damage(mut k: Capture, mut damage: cast.capture.Damage, r: cast.geometry.Rect) -> cast.geometry.Band
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error, cast.capture.ScreenError } {
+    let until: u64 = std.sys.Clock.now() + 5_000_000_000
+    loop {
+        pump_capture(mut k, mut damage)?
+        let covered: bool = damage.changes.any({ a =>
+            a.x0 <= r.x && a.y0 <= r.y && a.x1 >= r.x + r.w && a.y1 >= r.y + r.h
+        })
+        if covered { break }
+        assert std.sys.Clock.now() < until
+        k.c.wait(.Some(50_000_000))?
+    }
+    let band: cast.geometry.Band = damage.take_band() ?? cast.geometry.Band { y0: 0, y1: 0 }
+    grab_band(mut k, band)?
+    band
+}
+
+priv fn pixel(k: Capture, x: u64, y: u64) -> [u8] {
+    let at: u64 = y * k.stride + x * 4
+    pixels(k)[at..at + 3]
+}
+
+/// Opens the display with `options`, which has to read it as `way`, draws, captures and compares.
+priv fn expect_way(display: Display, options: Options, way: Way, news: std.sys.Waker)
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.Log }
+    fails { cast.x11.wire.Error, cast.capture.ScreenError } {
+    let painter: Connection = connect(display)?
+    defer painter.close()
+    let k: Capture = open_capture(display, options, .None, news)?
+    defer end_capture(move k)
+    expect_picture(mut k, mut painter, way)?
+}
+
+priv fn expect_picture(mut k: Capture, mut painter: Connection, way: Way)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error, cast.capture.ScreenError } {
+    assert k.way == way
+    assert k.area == rect(0, 0, 320, 240) && k.screen == cast.geometry.Size { w: 320, h: 240 }
+    let damage: cast.capture.Damage = cast.capture.Damage.new(k.screen)
+    let r: cast.geometry.Rect = rect(40, 50, 64, 32)
+    cast.x11.testing.paint(mut painter, place(r), 0x00c0_2010)?
+    let band: cast.geometry.Band = expect_damage(mut k, mut damage, r)?
+    assert band.y0 <= r.y && band.y1 >= r.y + r.h
+    // BGRX: blue, green, red.
+    assert pixel(k, 41, 51) == [0x10u8, 0x20, 0xc0]
+    assert pixel(k, 39, 51) != [0x10u8, 0x20, 0xc0]
+    // The exact copy a local viewer gets, and the screenshot, show the same.
+    let copy: Vec<u8> = copy_rect(mut k, r)?
+    assert copy.len() == 64 * 32 * 4
+    for i in 0..64u64 * 32 { assert copy[i * 4..i * 4 + 3] == [0x10u8, 0x20, 0xc0] }
+    let shot: Vec<u8> = snapshot_whole(mut k, mut damage)?
+    let at: u64 = (60 * 320 + 50) * 4
+    assert shot.len() == 320 * 240 * 4 && shot[at..at + 3] == [0x10u8, 0x20, 0xc0]
+}
+
+test "a real x server is captured in place, with mit-shm and with plain getimage" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let news: std.sys.Waker = p.waker(std.sys.WAKE_TOKEN)?
+        defer news.release()
+        let .Some(fb) = cast.x11.testing.xvfb(340, true) else { return }
+        defer cast.x11.testing.stop(move fb)
+        assert free_with_server(fb.child.pid()) == 1
+        expect_way(fb.display, Options {}, .InPlace, news)?
+        expect_way(fb.display, Options { direct: false }, .Shared, news)?
+        let .Some(plain) = cast.x11.testing.xvfb(350, false) else { return }
+        defer cast.x11.testing.stop(move plain)
+        expect_way(plain.display, Options {}, .Shared, news)?
+        expect_way(plain.display, Options { shm: false }, .Socket, news)?
+    }
+}
+
+/// How many segments the process `pid` made are still there.
+priv fn segments_of(pid: u32) -> u64 needs { std.sys.Fs } {
+    let table: str = (try std.sys.Fs.read_text("/proc/sysvipc/shm")).ok() ?? ""
+    let n: u64 = 0
+    for row in segment_rows(table) { if row.creator == pid { n += 1 } }
+    n
+}
+
+test "a framebuffer marked for removal ends with its server and the last capture" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let news: std.sys.Waker = p.waker(std.sys.WAKE_TOKEN)?
+        defer news.release()
+        let .Some(s) = cast.x11.testing.xvfb(360, true) else { return }
+        let pid: u32 = s.child.pid()
+        let freed: u64 = free_with_server(pid)
+        let opened: std.Result<Capture, cast.capture.ScreenError> = try open_capture(s.display, Options {}, .None, news)
+        let held: u64 = segments_of(pid)
+        // Killed outright: nothing of the server's own runs to clean up.
+        cast.x11.testing.stop(move s)
+        let still: u64 = segments_of(pid)
+        let .Ok(k) = move opened else { fail std.NotFound {} }
+        let way: Way = k.way
+        // Read after its server is gone, it is the last picture.
+        let last: u8 = pixels(k)[0]
+        end_capture(move k)
+        assert freed == 1 && way == .InPlace && last == 0
+        assert (held, still, segments_of(pid)) == (1, 1, 0)
+    }
+}
+
+test "a capture of castd's own segment leaves none behind" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let news: std.sys.Waker = p.waker(std.sys.WAKE_TOKEN)?
+        defer news.release()
+        let .Some(s) = cast.x11.testing.xvfb(370, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let k: Capture = open_capture(s.display, Options {}, .None, news)?
+        let id: i32 = match k.segment {
+            .Some(own) => own.id,
+            .None => -1,
+        }
+        assert id >= 0
+        end_capture(move k)
+        let there: bool = false
+        for _ in 0..200 {
+            // The server lets go of it a moment after the connection closed.
+            there = false
+            for row in segment_rows(std.sys.Fs.read_text("/proc/sysvipc/shm")?) { if row.id == id { there = true } }
+            if !there { break }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+        assert !there
+    }
+}
+
+/// Waits until the capture says it must be opened again.
+priv fn expect_reopen(mut damage: cast.capture.Damage) needs { cast.capture.Screen, std.sys.Clock } fails { cast.capture.ScreenError } {
+    let until: u64 = std.sys.Clock.now() + 5_000_000_000
+    while cast.capture.Screen.pump(mut damage)? == .Same {
+        assert std.sys.Clock.now() < until
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+test "randr resizes the screen, and the capture sees it" {
+    provide { std.sys.Host, std.Log.Null, std.tasks.PoolTasks, cast.convert.Convert.Portable, Native } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let news: std.sys.Waker = p.waker(std.sys.WAKE_TOKEN)?
+        defer news.release()
+        let .Some(s) = cast.x11.testing.xvfb(380, true) else { return }
+        defer cast.x11.testing.stop(move s)
+        let _ = free_with_server(s.child.pid())
+        let randr: Option<Resizer> = .Some(Resizer.open(s.display, .None)?)
+        provide { Screen(s.display, Options {}, move randr) } {
+            let limits: cast.geometry.ResizeLimits = cast.x11.testing.some(cast.capture.Screen.limits())?
+            assert limits.max == cast.geometry.Size { w: 320, h: 240 } && limits.min == cast.geometry.MIN
+            let first: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
+            assert first.ready is .Some(_) && !first.cropped
+            let damage: cast.capture.Damage = cast.capture.Damage.new(first.screen)
+            assert cast.capture.Screen.pump(mut damage)? == .Same
+            cast.capture.Screen.resize(cast.geometry.Size { w: 200, h: 160 })?
+            expect_reopen(mut damage)?
+            // Said by every pump until it is opened again.
+            assert cast.capture.Screen.pump(mut damage)? == .Reopen
+            cast.capture.Screen.close()
+            let smaller: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
+            assert smaller.area == rect(0, 0, 200, 160)
+            // A crop of the new screen is a capture of its own, moved to even sides.
+            let crop: cast.capture.Opened = cast.capture.Screen.open(.Some(rect(10, 20, 101, 64)), news)?
+            assert crop.area == rect(10, 20, 100, 64) && crop.cropped
+            let off: std.Result<cast.capture.Opened, cast.capture.ScreenError> =
+                try cast.capture.Screen.open(.Some(rect(300, 20, 100, 64)), news)
+            assert why(off.err()) == "broken: --crop 300,20,100,64 is not on the 200x160 screen"
+            assert why((try cast.capture.Screen.pump(mut damage)).err()) == "broken: the screen is not open"
+            // The size it began with, and one twice.
+            for size in [cast.geometry.Size { w: 320, h: 240 }, cast.geometry.Size { w: 200, h: 160 }] {
+                cast.capture.Screen.resize(size)?
+                assert cast.capture.Screen.open(.None, news)?.screen == size
+                cast.capture.Screen.close()
+            }
+        }
+    }
+}
+
+test "a frame is filled with what the screen shows, however it is read" {
+    provide { std.sys.Host, std.Log.Null, std.tasks.PoolTasks, cast.convert.Convert.Portable, Native } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let news: std.sys.Waker = p.waker(std.sys.WAKE_TOKEN)?
+        defer news.release()
+        let .Some(s) = cast.x11.testing.xvfb(390, true) else { return }
+        defer cast.x11.testing.stop(move s)
+        let _ = free_with_server(s.child.pid())
+        let painter: Connection = connect(s.display)?
+        defer painter.close()
+        let d: cast.x11.testing.Dice = cast.x11.testing.Dice { state: 11 }
+        for _ in 0..150 {
+            let at: cast.x11.wire.Place = cast.x11.wire.Place {
+                x: cast.x11.testing.roll(mut d, 320).to_i16(),
+                y: cast.x11.testing.roll(mut d, 240).to_i16(),
+                width: 1 + cast.x11.testing.roll(mut d, 90).to_u16(),
+                height: 1 + cast.x11.testing.roll(mut d, 90).to_u16(),
+            }
+            cast.x11.testing.paint(mut painter, at, cast.x11.testing.roll(mut d, 0x100_0000).to_u32())?
+        }
+        let seen: Vec<Vec<u8>> = []
+        for options in [Options {}, Options { direct: false }, Options { shm: false }] {
+            let fixed: Option<Resizer> = .None
+            provide { Screen(s.display, options, move fixed) } {
+                assert cast.capture.Screen.limits() is .None
+                assert (try cast.capture.Screen.resize(cast.geometry.Size { w: 100, h: 100 })).is_err()
+                let opened: cast.capture.Opened = cast.capture.Screen.open(.Some(rect(31, 17, 200, 151)), news)?
+                assert opened.area == rect(31, 17, 200, 150)
+                let frame: cast.frame.Frame = cast.capture.Screen.new_frame(.Bgra)?
+                // Two bands, as damage comes.
+                for (y0, y1) in [(0u32, 64u32), (64, 150)] {
+                    let band: cast.geometry.Band = cast.geometry.Band { y0, y1 }
+                    cast.capture.Screen.grab(band)?
+                    cast.capture.Screen.fill(mut frame, band, 2)?
+                }
+                let damage: cast.capture.Damage = cast.capture.Damage.new(cast.geometry.Size { w: 200, h: 150 })
+                let shot: Vec<u8> = cast.capture.Screen.snapshot(mut damage)?
+                assert frame is .Bgra(b) && b.data == shot
+                // Clamped to the picture.
+                assert cast.capture.Screen.copy(rect(190, 140, 50, 50))?.len() == 10 * 10 * 4
+                assert cast.capture.Screen.copy(rect(500, 0, 5, 5))?.is_empty()
+                assert (try cast.capture.Screen.new_frame(.Native)).is_err()
+                seen.push(shot)
+                cast.capture.Screen.close()
+            }
+        }
+        assert seen.len() == 3 && seen[0] == seen[1] && seen[1] == seen[2]
+    }
+}
+
+test "a framebuffer read in place never carries the pointer" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let p: std.sys.Poller = std.sys.Poll.open()?
+        let news: std.sys.Waker = p.waker(std.sys.WAKE_TOKEN)?
+        defer news.release()
+        let .Some(s) = cast.x11.testing.xvfb(400, true) else { return }
+        defer cast.x11.testing.stop(move s)
+        let _ = free_with_server(s.child.pid())
+        let c: Connection = connect(s.display)?
+        defer c.close()
+        let root: u32 = c.root.root
+        cast.x11.testing.paint(mut c, place(rect(0, 0, 320, 240)), 0x0033_6699)?
+        // Xvfb paints its pointer into the framebuffer read in place, once something shows one: the root window wears an arrow
+        // here (the cursor font's left_ptr), as a desktop's window would, and XTEST moves it, as a viewer's input does.
+        let font: u32 = c.new_id()
+        c.must(cast.x11.wire.open_font(font, "cursor"))?
+        let arrow: u32 = c.new_id()
+        c.must(cast.x11.wire.create_glyph_cursor(arrow, font, 68, 69))?
+        c.must(cast.x11.wire.change_window(root, [cast.x11.wire.Set { bit: cast.x11.wire.CURSOR, value: arrow }]))?
+        let xtest: cast.x11.wire.Extension = cast.x11.testing.some(c.extension("XTEST")?)?
+        c.must(cast.x11.wire.fake_input(xtest.major, cast.x11.wire.MOTION, 0, root, 100, 100))?
+        let k: Capture = open_capture(s.display, Options {}, .None, news)?
+        defer end_capture(move k)
+        assert k.way == .InPlace
+        // A round trip on another connection: the server has done what the capture asked of it by then.
+        c.sync()?
+        let painted: u64 = 0
+        for y in 84..132u64 {
+            for x in 84..132u64 { if pixel(k, x, y) != [0x99u8, 0x66, 0x33] { painted += 1 } }
+        }
+        assert painted == 0
+        // The viewers still learn its look: the shape stays the server's to say while it is hidden.
+        let fixes: cast.x11.wire.Extension = cast.x11.testing.some(c.extension("XFIXES")?)?
+        let _ = c.ask(cast.x11.wire.query_version(fixes.major, 5, 0), 32)?
+        let image: cast.x11.wire.CursorImage = cast.x11.wire.cursor_image(c.ask(cast.x11.wire.fixes_get_cursor(fixes.major), 1_000_000)?)?
+        assert image.width > 0 && image.height > 0
+    }
+}

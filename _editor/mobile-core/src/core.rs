@@ -5,8 +5,8 @@ use crate::bridge::{Config, Event, Request};
 use crate::client::Client;
 use crate::store::{SealError, Sealer, Store, StoreError};
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 pub struct Core {
     runtime: tokio::runtime::Runtime,
@@ -33,6 +33,9 @@ impl Core {
         config: Config,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<&'static Core, StartError> {
+        // One start at a time: two would open the store twice, and the second of them fail on the first's migration.
+        static STARTING: Mutex<()> = Mutex::new(());
+        let _turn = STARTING.lock();
         if let Some(core) = CORE.get() {
             return Ok(core);
         }
@@ -52,15 +55,9 @@ impl Core {
             client: Client::new(config, store, Box::new(events)),
             calls: AtomicI32::new(0),
         };
-        // Two threads racing to start: the loser's core is dropped and the winner's returned.
-        let mut won = false;
-        let core = CORE.get_or_init(|| {
-            won = true;
-            core
-        });
-        if won {
-            core.runtime.spawn(core.client.boot());
-        }
+        let core = CORE.get_or_init(|| core);
+        let _entered = core.runtime.enter();
+        core.client.boot();
         Ok(core)
     }
 
@@ -79,8 +76,9 @@ impl Core {
     /// Runs `request` on the core's runtime and returns its number; the answer arrives as an [`Event::Reply`].
     pub fn call(&'static self, request: Request) -> i32 {
         let id = self.calls.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let answer = self.client.handle(request);
         self.runtime.spawn(async move {
-            let outcome = self.client.handle(request).await;
+            let outcome = answer.await;
             self.client.emit(Event::Reply { id, outcome });
         });
         id
@@ -91,7 +89,6 @@ impl Core {
 mod tests {
     use super::*;
     use crate::bridge::{Outcome, SessionState};
-    use std::sync::Mutex;
     use std::sync::mpsc;
     use std::time::Duration;
 

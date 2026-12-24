@@ -1,0 +1,55 @@
+namespace netd.log
+
+priv fn passes(filter: str, level: std.log.Level) -> bool {
+    match Filter.parse(filter) { .Some(f) => f.allows(level), .None => false }
+}
+
+test "a level lets through itself and everything graver" {
+    assert passes("info", .Info) && passes("info", .Error) && !passes("info", .Debug)
+    assert passes("INFO", .Warn) && passes("3", .Info) && !passes("3", .Debug)
+    assert !passes("off", .Error) && !passes("0", .Error)
+    assert passes("trace", .Trace) && passes("5", .Trace)
+}
+
+test "the longest target that begins netd's decides" {
+    assert passes("warn,intentic_netd=debug", .Debug) && passes("intentic_netd=debug,warn", .Debug)
+    assert !passes("info,intentic_netd=off", .Error)
+    assert passes("intentic=info", .Info) && passes("intentic_netd", .Trace)
+    // Somebody else's.
+    assert !passes("hyper=trace", .Error) && !passes("nonsense", .Error) && !passes("", .Error) && !passes(",", .Error)
+    // A module of netd's counts for all of it.
+    assert passes("warn,intentic_netd::feed=debug", .Debug)
+    assert !passes("intentic_netd[x]=info", .Error)
+}
+
+test "text that is no filter leaves the default" {
+    assert Filter.parse("x=y") is .None
+    assert Filter.parse("bad=[") is .None
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("NETD_LOG", "x=y")])?) } {
+        let f: Filter = Filter.of_environment()
+        assert f.allows(.Info) && !f.allows(.Debug)
+    }
+    provide { std.sys.Env.Empty } { assert Filter.of_environment().allows(.Info) }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("NETD_LOG", "off")])?) } { assert !Filter.of_environment().allows(.Error) }
+}
+
+priv const AT: std.time.Timestamp = std.time.Timestamp { ns: 1_798_000_256_756_185_999 }
+
+test "a line is the one `tracing` wrote" {
+    let fields: Vec<std.log.Field> = [.Str("error", "No such file or directory (os error 2)"), .Str("dir", "/proc/nope")]
+    assert line(AT, .Error, "could not prepare the run directory", fields, false)
+        == "${stamp(AT)} ERROR could not prepare the run directory error=No such file or directory (os error 2) dir=/proc/nope\n"
+    assert line(AT, .Error, "could not prepare the run directory", fields, true)
+        == "\x1b[2m${stamp(AT)}\x1b[0m \x1b[31mERROR\x1b[0m could not prepare the run directory \x1b[3merror\x1b[0m\x1b[2m=\x1b[0mNo such file or directory (os error 2) \x1b[3mdir\x1b[0m\x1b[2m=\x1b[0m/proc/nope\n"
+    assert line(AT, .Info, "m", [.Uint("a", 1), .Int("b", 0 - 2), .Bool("c", true), .Float("d", 1.5)], false) == "${stamp(AT)}  INFO m a=1 b=-2 c=true d=1.5\n"
+}
+
+test "a stamp counts microseconds" {
+    assert stamp(std.time.Timestamp { ns: 1_700_000_000_000_001_999 }) == "2023-11-14T22:13:20.000001Z"
+    assert stamp(std.time.Timestamp { ns: 0 }) == "1970-01-01T00:00:00.000000Z"
+}
+
+test "what a name holds cannot start a line or move a cursor" {
+    let fields: Vec<std.log.Field> = [.Str("dir", "a\nb\x1b[2J\u{9b}\u{e9}\ttab\x7f")]
+    assert line(std.time.Timestamp { ns: 0 }, .Warn, "x\ry", fields, false) == "1970-01-01T00:00:00.000000Z  WARN x\\ry dir=a\\nb\\x1b[2J\\u{9b}\u{e9}\ttab\\x7f\n"
+}

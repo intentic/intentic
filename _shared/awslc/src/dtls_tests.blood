@@ -1,0 +1,162 @@
+/// Two sessions with a network between them that the test decides.
+namespace awslc.dtls
+
+priv const MS: u64 = 1_000_000
+
+/// Moves every waiting datagram across but the ones `drop` picks, by their number. Answers how many there were.
+priv fn cross(mut from: Session, mut to: Session, now: u64, mut count: u64, drop: u64 -> bool) -> u64 needs { Native } {
+    let moved: u64 = 0
+    loop {
+        let datagram = std.bytes.Bytes.new()
+        if !from.next(mut datagram) { return moved }
+        assert datagram.len() <= 1200
+        moved += 1
+        count += 1
+        if drop(count) { continue }
+        to.feed(datagram, now)
+        // A peer that asks for the last flight again is heard by `read`: here the handshake is over.
+        let heard = std.bytes.Bytes.new()
+        if (try to.step()) == Result.Ok(true) { let _ = try to.read(mut heard) }
+    }
+}
+
+/// Runs a handshake over that network and answers how long it took.
+priv fn shake(mut client: Session, mut server: Session, drop: u64 -> bool) -> u64 needs { Native } fails { Failed } {
+    client.start(.Client, server.fingerprint(), 0)
+    server.start(.Server, client.fingerprint(), 0)
+    let now: u64 = 0
+    let count: u64 = 0
+    let _ = client.step()?
+    for _ in 0u64..200 {
+        while cross(mut client, mut server, now, mut count, drop) + cross(mut server, mut client, now, mut count, drop) > 0 {}
+        if client.step()? && server.step()? { return now }
+        let wait = std.num.min(client.wait(now) ?? 1000 * MS, server.wait(now) ?? 1000 * MS)
+        now += std.num.max(wait, MS)
+        client.expire(now)?
+        server.expire(now)?
+    }
+    fail Failed { why: "no end" }
+}
+
+test "a handshake ends in the same SRTP keys and profile on both sides, and records cross" {
+    provide { Native } {
+        let client = Session.new(1200)
+        defer Session.free(move client)
+        let server = Session.new(1200)
+        defer Session.free(move server)
+        assert client.fingerprint() != server.fingerprint()
+        assert client.srtp_profile() is .None
+        let early: [u8; 60] = [0; 60]
+        assert !client.srtp_keys(mut early) && !client.write("early", 0)
+        assert shake(mut client, mut server, { _ => false })? == 0
+        assert client.srtp_profile() == .Some(.Aes256Gcm) && server.srtp_profile() == .Some(.Aes256Gcm)
+        let a: [u8; 88] = [0; 88]
+        let b: [u8; 88] = [0; 88]
+        assert client.srtp_keys(mut a) && server.srtp_keys(mut b)
+        assert a == b && a != [0; 88]
+
+        assert client.write("one", MS) && client.write("two", MS)
+        let count: u64 = 0
+        let heard = std.bytes.Bytes.new()
+        loop {
+            let datagram = std.bytes.Bytes.new()
+            if !client.next(mut datagram) { break }
+            count += 1
+            server.feed(datagram, MS)
+            assert server.read(mut heard)? is .Record
+            assert server.read(mut heard)? is .Empty
+            // The same record a second time is a replay.
+            server.feed(datagram, MS)
+            assert server.read(mut heard)? is .Empty
+        }
+        assert count == 2 && heard.to_str()? == "onetwo"
+
+        client.goodbye(MS)
+        let datagram = std.bytes.Bytes.new()
+        assert client.next(mut datagram)
+        server.feed(datagram, MS)
+        assert server.read(mut heard)? is .Goodbye
+    }
+}
+
+test "a flight that is lost is sent again, whichever datagrams of it were" {
+    provide { Native } {
+        for lost in 1u64..14 {
+            let client = Session.new(1200)
+            defer Session.free(move client)
+            let server = Session.new(1200)
+            defer Session.free(move server)
+            let took = shake(mut client, mut server, { n => n == lost })?
+            assert took <= 1000 * MS
+        }
+        // A third of everything.
+        let client = Session.new(1200)
+        defer Session.free(move client)
+        let server = Session.new(1200)
+        defer Session.free(move server)
+        let _ = shake(mut client, mut server, { n => n % 3 == 0 })?
+    }
+}
+
+test "a peer with another certificate than its description names is refused, by either side" {
+    provide { Native } {
+        for refuses in 0u64..2 {
+            let client = Session.new(1200)
+            defer Session.free(move client)
+            let server = Session.new(1200)
+            defer Session.free(move server)
+            let wrong: [u8; 32] = [7; 32]
+            let to_client = if refuses == 0 { wrong } else { server.fingerprint() }
+            let to_server = if refuses == 1 { wrong } else { client.fingerprint() }
+            client.start(.Client, to_client, 0)
+            server.start(.Server, to_server, 0)
+            let count: u64 = 0
+            let _ = client.step()?
+            for _ in 0u64..10 {
+                let _ = cross(mut client, mut server, 0, mut count, { _ => false })
+                let _ = cross(mut server, mut client, 0, mut count, { _ => false })
+            }
+            let refused = if refuses == 0 { try client.step() } else { try server.step() }
+            assert refused == Result.Err(Failed { why: "the peer's certificate is not the one its description names" })
+            let other = if refuses == 0 { try server.step() } else { try client.step() }
+            assert other.is_err()
+            let key: [u8; 60] = [0; 60]
+            assert !client.srtp_keys(mut key) || !server.srtp_keys(mut key)
+        }
+    }
+}
+
+test "bytes that are no DTLS change nothing, before the handshake, in it and after it" (seed: u64) {
+    provide { Native } {
+        let random = std.tape.fresh(seed)
+        let client = Session.new(1200)
+        defer Session.free(move client)
+        let server = Session.new(1200)
+        defer Session.free(move server)
+        client.start(.Client, server.fingerprint(), 0)
+        server.start(.Server, client.fingerprint(), 0)
+        let heard = std.bytes.Bytes.new()
+        let _ = client.step()?
+        let count: u64 = 0
+        for _ in 0u64..12 {
+            for _ in 0u64..8 {
+                let junk: Vec<u8> = []
+                for _ in 0..random.pick(200) { junk.push(random.pick(256).to_u8()) }
+                // Most of them look like a record of an epoch nobody is in.
+                if junk.len() > 13 && random.pick(4) > 0 {
+                    junk[0] = (20 + random.pick(6)).to_u8()
+                    junk[1] = 0xfe
+                    junk[2] = 0xfd
+                    junk[3] = 3
+                }
+                server.feed(junk, 0)
+                let _ = server.step()?
+                let _ = server.read(mut heard)?
+            }
+            let _ = cross(mut client, mut server, 0, mut count, { _ => false })
+            let _ = cross(mut server, mut client, 0, mut count, { _ => false })
+        }
+        assert client.step()? && server.step()?
+        assert heard.is_empty()
+    }
+}

@@ -1,0 +1,72 @@
+/// The kernel as netd uses it beyond Blood's own services: a small shim (shim/shim.h), and how its errors are worded.
+namespace netd.native
+
+/// The shim. A program's root provides it with the rest: `provide { netd.native.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn error_text(code: i32, mut out: [u8]) -> i32 = "itn_error_text";
+    fn child_alarm() -> i32 = "itn_child_alarm";
+    fn child_alarm_clear(fd: i32) -> i32 = "itn_child_alarm_clear";
+    fn spawn(spec: [u8]) -> i32 = "itn_spawn";
+    fn peek(pid: i32, mut out: [u8]) -> i32 = "itn_peek";
+    fn reap(pid: i32) -> i32 = "itn_reap";
+    fn kill(pid: i32, signal: i32) -> i32 = "itn_kill";
+    fn kill_group(group: i32, signal: i32) -> i32 = "itn_kill_group";
+    fn pin(pid: i32) -> i32 = "itn_pin";
+    fn kill_pinned(pin: i32, signal: i32) -> i32 = "itn_kill_pinned";
+    fn set_nice(thread: i32, nice: i32) -> i32 = "itn_set_nice";
+    fn read_apart(paths: [u8], limit: i32) -> i32 = "itn_read_apart";
+    fn inotify() -> i32 = "itn_inotify";
+    fn inotify_add(fd: i32, path: [u8], mask: u32) -> i32 = "itn_inotify_add";
+    fn inotify_remove(fd: i32, wd: i32) -> i32 = "itn_inotify_remove";
+    fn pending(fd: i32) -> i32 = "itn_pending";
+    fn folders(path: [u8], mut out: [u8]) -> i64 = "itn_folders";
+    fn notices() -> i32 = "itn_notices";
+    fn notices_add(notices: i32, fd: i32) -> i32 = "itn_notices_add";
+    fn notices_next(notices: i32, mut out: [u8]) -> i32 = "itn_notices_next";
+    fn chmod(path: [u8], mode: u32) -> i32 = "itn_chmod";
+    fn fifo(path: [u8]) -> i32 = "itn_fifo";
+    fn echo_off(path: [u8]) -> i32 = "itn_echo_off";
+    fn hold(start: u64, length: u64) -> i32 = "itn_hold";
+}
+
+/// Signals by the numbers Linux gives them on every machine netd runs on.
+pub const SIGHUP: i32 = 1
+pub const SIGQUIT: i32 = 3
+pub const SIGKILL: i32 = 9
+pub const SIGUSR1: i32 = 10
+pub const SIGUSR2: i32 = 12
+pub const SIGTERM: i32 = 15
+
+/// An error of the kernel's as a log line names it: `No such process (os error 3)`.
+pub fn worded(code: i32) -> str needs { Native } {
+    let room: Vec<u8> = Vec.zeroed_u8(256)
+    let len: i32 = Native.error_text(code, mut room[..])
+    "${std.text.from_utf8_lossy(room[..len.to_u64()])} (os error $code)"
+}
+
+/// The same for an error of a Blood service. It does not tell a refusal for want of permission (13) from one for want of
+/// privilege (1), and both are worded as the first.
+pub fn worded_io(error: std.sys.IoError) -> str needs { Native } { worded(code_of(error)) }
+
+pub fn code_of(error: std.sys.IoError) -> i32 {
+    match error.kind {
+        .NotFound => std.os.ENOENT,
+        .Denied => std.os.EACCES,
+        .Exists => std.os.EEXIST,
+        .NotDir => std.os.ENOTDIR,
+        .IsDir => std.os.EISDIR,
+        .Invalid => std.os.EINVAL,
+        .NotEmpty => std.os.ENOTEMPTY,
+        .TimedOut => std.os.ETIMEDOUT,
+        .BrokenPipe => std.os.EPIPE,
+        .UnexpectedEof => std.os.EIO,
+        .WouldBlock => std.os.EAGAIN,
+        .Other { code } => code,
+    }
+}
+
+/// A process's or a thread's number as the kernel takes it. One it could not have given is nobody's: 0, which the shim refuses.
+pub fn as_pid(pid: u32) -> i32 { if pid > 0x7fff_ffff { 0 } else { pid.to_i32() } }
+
+/// A number of the shim's own answers, which come as native 32 bit numbers.
+pub fn number(bytes: [u8], index: u64) -> i32 requires index < 0x1000_0000 && bytes.len >= index * 4 + 4 { std.bytes.load_i32_le(bytes, index * 4) }

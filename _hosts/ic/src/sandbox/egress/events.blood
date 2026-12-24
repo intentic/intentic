@@ -1,0 +1,176 @@
+/// FOLLOWING DOCKER: `ic sandbox egress --follow` fences every sandbox start ic did not perform itself (Compose's `up`,
+/// Docker's own restart policy, a person's `docker start`), and keeps every fenced sandbox's sibling exclusions current
+/// as other containers come and go, with one `nft -f` through a kept helper per burst of events.
+namespace ic.sandbox.egress.events
+
+/// What one docker event asks of the fence.
+@derive(Eq, Show)
+pub enum Event {
+    /// A sandbox started or joined or left a network: its own rules again.
+    Sandbox { slug: str },
+    /// Some other container started, joined or left a network: the exclusions of every fenced sandbox sharing one may
+    /// have changed.
+    Other,
+}
+
+/// The event a `docker events --format '{{json .}}'` line is, if the fence cares; `name_of` answers a container id,
+/// `.None` for one already gone.
+pub fn event_of(line: str, name_of: (str) -> Option<str>) -> Option<Event> {
+    let event = ic.json.parse(line)?
+    let kind = ic.json.text(event, "/Type")?
+    let action = ic.json.text(event, "/Action")?
+    let name: Option<str> = .None
+    if kind == "container" && action == "start" {
+        name = ic.json.text(event, "/Actor/Attributes/name")
+    } else if kind == "network" && (action == "connect" || action == "disconnect") {
+        name = name_of(ic.json.text(event, "/Actor/Attributes/container")?)
+    } else {
+        return .None
+    }
+    // A container gone already (a disconnect at its removal): only what it shared matters.
+    let .Some(called) = name else { return .Some(.Other) }
+    while called.starts_with("/") { called = called[1..].clone() }
+    if !called.starts_with(ic.sandbox.CONTAINER_PREFIX) || called.starts_with(ic.sandbox.TUNNEL_PREFIX) { return .Some(.Other) }
+    let slug = called[ic.sandbox.CONTAINER_PREFIX.len()..].clone()
+    if slug.ends_with(ic.sandbox.PARKED_SUFFIX) { slug = slug[..slug.len() - ic.sandbox.PARKED_SUFFIX.len()].clone() }
+    if ic.sandbox.is_slug(slug) { .Some(.Sandbox { slug }) } else { .Some(.Other) }
+}
+
+/// The sandboxes one burst of events asks to settle: each named sandbox, and on any other container's event every sandbox
+/// ic has rules in for (its exclusions may name that container). In first-seen order, each once.
+pub fn to_settle(events: [Event], fenced: [str]) -> Vec<str> {
+    let slugs: Vec<str> = []
+    for event in events {
+        match event {
+            .Sandbox { slug } => slugs.push(slug.clone()),
+            .Other => slugs.append_cloned(fenced.to_vec()),
+        }
+    }
+    ic.sandbox.each_once(slugs)
+}
+
+/// How long a burst of events is gathered after its first (Compose's `up` sends several at once), and at most.
+const BURST_QUIET: std.time.Duration = std.time.millis(100)
+const BURST_MAX_NS: u64 = 500_000_000
+/// How often the follower reads the host's resolvers again.
+const RESOLVERS_EVERY_NS: u64 = 600_000_000_000
+/// How long one wait for an event is; it is asked again for as long as it takes.
+const EVENT_WAIT: std.time.Duration = std.time.seconds(3600)
+/// The longest event line kept. Docker's own are a few hundred bytes: one that never ends is not read as any.
+const LINE_LIMIT: u64 = 1024 * 1024
+
+/// The lines of docker's event stream as its bytes come, and whether it has ended.
+struct Feed {
+    pending: Vec<u8> = []
+    lines: Vec<str> = []
+    ended: bool = false
+}
+
+/// Takes what docker wrote next, for at most `within`. False when that was nothing.
+priv fn Feed.take(mut feed: Feed, mut child: bounded.Running, within: std.time.Duration) -> bool needs { bounded.Programs } {
+    match bounded.Programs.next(mut child, within) {
+        .Out { bytes } => feed.add(bytes),
+        .Err { .. } => (),
+        .Quiet => return false,
+        .Exited { .. } => {
+            feed.ended = true
+            // A last line without its end was still said.
+            if feed.pending.len() > 0 { feed.add([10]) }
+        },
+    }
+    !feed.ended
+}
+
+fn Feed.add(mut feed: Feed, bytes: [u8]) {
+    for byte in bytes {
+        if byte != '\n' {
+            if feed.pending.len() < LINE_LIMIT { feed.pending.push(byte) }
+            continue
+        }
+        feed.lines.push(std.text.from_utf8_lossy(feed.pending))
+        feed.pending.clear()
+    }
+}
+
+/// Follows docker until it ends the stream, which is a failure: whoever keeps this running starts it again.
+///
+/// An engine with no sandbox on it (a server that runs only Compose stacks) has no image to keep the helper in, and
+/// nothing to fence: the helper starts with the first sandbox.
+pub fn follow() needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let args = [
+        "events", "--filter", "type=container", "--filter", "event=start", "--filter", "type=network", "--filter",
+        "event=connect", "--filter", "event=disconnect", "--format", "{{json .}}",
+    ]
+    // Listened to before anything is settled: a sandbox that starts meanwhile waits in the pipe rather than unfenced.
+    let child = try {
+        bounded.Programs.start(ic.docker.command(args), bounded.Streams { stderr: .Nothing })?
+    } catch { e => fail ic.Fail { said: "could not run docker events: ${e.reason()}" } }
+    defer bounded.Programs.finish(move child)
+    // Everything as it stands first (the full round: read, sweep, apply), then every change docker reports.
+    let _ = ic.sandbox.egress.settle.settle(.None)
+    let follower = follower_if_any()?
+    let failed = try listen(mut child, mut follower)
+    if follower is .Some(kept) { kept.end() }
+    failed?
+    fail ic.Fail {
+        said: "docker's event stream ended (the engine stopped?): run `ic sandbox egress --follow` again once it is back.",
+    }
+}
+
+/// The kept helper, started; an engine that cannot run one ends `--follow`. `.None` where there is no sandbox to take
+/// its image from.
+priv fn follower_if_any() -> Option<ic.sandbox.egress.follower.Follower> needs { ic.Device } fails { ic.Fail } {
+    let images = ic.sandbox.egress.helper.images([])
+    if images.all.len() == 0 {
+        if images.silent { fail ic.Fail { said: "--follow could not start its helper: docker did not say which sandboxes it has" } }
+        return .None
+    }
+    try { .Some(ic.sandbox.egress.follower.start(images)?) } catch {
+        e => fail ic.Fail { said: "--follow could not start its helper: ${e.said}" },
+    }
+}
+
+/// Settles what each burst of events asks for, until the stream ends.
+priv fn listen(mut child: bounded.Running, mut follower: Option<ic.sandbox.egress.follower.Follower>)
+    needs { ic.Device } fails { ic.Fail }
+{
+    ic.ui.Screen.note(if follower is .Some(_) {
+        "following docker's events: every sandbox start is fenced as it happens."
+    } else {
+        "following docker's events: no sandbox on this engine yet, so nothing to fence until one starts."
+    })
+    let resolvers_at = std.sys.Clock.now()
+    let feed = Feed {}
+    while !feed.ended {
+        let _ = feed.take(mut child, EVENT_WAIT)
+        if feed.lines.len() == 0 { continue }
+        let began = std.sys.Clock.now()
+        while std.sys.Clock.now() - began < BURST_MAX_NS { if !feed.take(mut child, BURST_QUIET) { break } }
+        let events = events_in(feed.lines)
+        feed.lines.clear()
+        if events.len() == 0 { continue }
+        if follower is .None && events.any({ event => event is .Sandbox { .. } }) {
+            follower = follower_if_any()?
+            if follower is .Some(_) {
+                ic.ui.Screen.note("a sandbox started: every sandbox start is fenced as it happens from now on.")
+            }
+        }
+        if follower is .None { continue }
+        if std.sys.Clock.now() - resolvers_at > RESOLVERS_EVERY_NS {
+            if follower is .Some(kept) { follower = .Some(kept.refreshed()) }
+            resolvers_at = std.sys.Clock.now()
+        }
+        let wanted = to_settle(events, ic.sandbox.egress.status.remembered())
+        ic.sandbox.egress.settle.settle_free(wanted, follower)
+    }
+}
+
+priv fn events_in(lines: [str]) -> Vec<Event> needs { ic.docker.Cli } {
+    let events: Vec<Event> = []
+    for line in lines {
+        let found = event_of(line, { id => ic.docker.ask(["inspect", "--format", "{{.Name}}", "$id"], ic.docker.READ_LIMIT).said() })
+        if found is .Some(event) { events.push(event) }
+    }
+    events
+}

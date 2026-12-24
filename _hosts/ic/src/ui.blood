@@ -1,0 +1,394 @@
+/// Every byte this program shows a person, in one place, and the reason it can be pretty at all.
+///
+/// A flow says what happens in the words of [[Screen]] (`step`, `note`, `row`, `done`) and never prints. The screen
+/// draws it for a person at a terminal, writes it as plain lines for a log, or as one JSON object a line for a program
+/// that asked with `INTENTIC_EVENTS=1`. The shapes are layout.blood's, the questions questions.blood's.
+namespace ic.ui
+
+@derive(Copy, Eq, Show)
+pub enum Mode {
+    /// A person is watching: hierarchy, colour, a repainting status line.
+    Rich,
+    /// Something is parsing: the historical marker stream, unchanged.
+    Plain,
+}
+
+/// One step of the flow as the reader meets it: the phase id the wire carries, the words a person reads, and roughly
+/// how long it takes. Weights are seconds and they are guesses: they exist so the estimate is about time left rather
+/// than steps left, since "8 of 9" on the near side of a four-minute pull is a lie a step counter tells. They are only
+/// ever compared, never shown.
+@derive(Eq, Show)
+pub struct PlanStep {
+    phase: str
+    label: str
+    weight: u32
+}
+
+/// The sentence a declined question settles on, everywhere.
+pub const CANCELLED: str = "Cancelled. Nothing changed."
+
+/// What the person or the program reading this run sees.
+pub shareable service Screen {
+    fn mode() -> Mode;
+
+    /// The banner, and the shape of what is about to happen. The plan is drawn as a promise about scope and time, one
+    /// dim line, rather than a list: a list here would be read once and then repeated line by line as the run ticks it
+    /// off. `scope` replaces the plan's own size-and-time sentence when the flow has something more specific to
+    /// promise.
+    fn begin(title: str, plan: Vec<PlanStep>, scope: Option<str>);
+    /// The plan of a flow whose header is already on screen (a report the person answered a question under): the steps
+    /// and their weights, without a second header.
+    fn continue_with(plan: Vec<PlanStep>);
+    /// The plan, corrected by what the run has found out since [[Screen.begin]]: `phase` takes about `weight` here.
+    fn reweigh(phase: str, weight: u32);
+    /// A phase of the flow, announced once: prose for the terminal, and a name for anything watching. The phase id is
+    /// the vocabulary the desktop app's plan and the platform's setup report both use, so it goes out on the wire
+    /// exactly as it always has, and it is the one thing a person reading a terminal should never see: there it selects
+    /// the step's own words from the plan, and the sentence is used when the plan does not carry the phase.
+    fn step(phase: str, message: str);
+    /// Settles the running step with a verdict other than done, a step that finished with something left (`Warn`) or
+    /// that could not do its work (`Fail`), without stopping the flow: the uninstall carries on past a step that left
+    /// something, and names it at the end. Nothing in a log, where the caller's own markers say it.
+    fn settle_step(tone: Tone);
+    /// Replaces the running step's sub-detail: the pull's layer count, a boot step's name. A screen only: in a log this
+    /// is narration nobody asked for, and the marker stream is a contract.
+    fn detail(text: str);
+    /// A settled verdict about one thing: the preflight's checks, the doctor's links, a Windows requirement. `note` is
+    /// the half-sentence that follows a warning, a skip or a failure; empty for a pass.
+    fn row(tone: Tone, name: str, note: str);
+    /// Narration under the running step. A log gets it with the prefix `intentic: `, which callers leave out.
+    fn note(text: str);
+    /// [[Screen.note]] the first time this run says it, and nothing after.
+    fn note_once(text: str);
+    /// [[Screen.note]] for the sentence that says an update has come to `stage`.
+    fn stage(stage: ic_client.UpdateStage, text: str);
+    /// Narration that is a caution rather than progress: degraded, not broken. Goes to standard error in a log.
+    fn warn(text: str);
+    /// [[Screen.warn]] about a `part` the run goes on to succeed without.
+    fn unfinished(part: str, text: str);
+    /// A changing measurement under the running step: megabytes downloaded, seconds left before a wait gives up. A pipe
+    /// gets one line per reading, because an install log is a trail and the timings in it are the only record of where
+    /// a slow install went. A screen gets the newest reading in place.
+    fn progress(text: str);
+    /// [[Screen.progress]] of a download that is counted: `done` of `total` bytes are in.
+    fn bytes(done: u64, total: u64, text: str);
+    /// A reading that is only worth seeing while it is current: a clock, a percentage ticking once a second. A screen
+    /// gets it in place; a pipe gets nothing, since a line a second is a log nobody can read.
+    fn live(text: str);
+    /// Feeds one line of docker's pull output into the live progress. Answers whether the line was absorbed: a caller
+    /// prints only what this refuses, which is how the pull's forty lines of layer chatter become one readout without
+    /// also hiding the "unauthorized" that is the whole diagnosis of a failed pull.
+    fn pull_line(text: str) -> bool;
+    /// Hands the terminal to a child that writes its own output (docker build, get.docker.com, the piped agent
+    /// installers). The live line is erased first, and the spinner stops repainting over what follows.
+    fn suspend();
+    fn resume();
+    /// The end of a successful flow, on a screen only: callers keep their historical prose for a log, because that
+    /// ending is specific sentences that something downstream may be reading. A verdict, the one address that matters,
+    /// the one instruction the reader has to act on, and only then the commands they will want in a week.
+    fn finished(verdict: str, address: Option<str>, instruction: str, footnotes: Vec<(str, str)>);
+    /// A stopped run. The running step settles as failed, so the reader sees where it stopped, and then the stop block
+    /// goes to standard error. Compose `message` with [[explain]].
+    fn error(message: str);
+
+    /// Starts an action's live line, in the present tense ("Stopping sandbox-x"). A log gets it as narration.
+    fn act(label: str);
+    /// Settles the action as a past-tense sentence ("Stopped sandbox-x."), with how long it took.
+    fn done(verdict: str);
+    /// The commands a reader will want later, after an action or a report. A log has no use for them.
+    fn later(footnotes: Vec<(str, str)>);
+
+    /// A report's header: the title, the version stamp, and an optional dim scope line. Nothing in a log.
+    fn report(title: str, scope: Option<str>);
+    fn items(items: Vec<Item>);
+    fn section(title: str);
+    /// Facts as key and value; `Key: value` lines in a log.
+    fn fields(fields: Vec<(str, str)>);
+    /// A neutral one-line outcome: an empty report, nothing to do.
+    fn quiet(sentence: str);
+    /// The person said no. One line, everywhere the same.
+    fn cancelled();
+
+    /// A line only a log reader gets: a plain sentence something downstream reads by name (`deviceUpdateStages.ts`, the
+    /// machine agent's `removed …` parser). Nothing on a screen, where the shapes above say the same thing.
+    fn plain(text: str);
+    /// One line as it is, in a log and on a screen: what a verb answers.
+    fn line(text: str);
+    /// One line as it is, on standard error.
+    fn err_line(text: str);
+    /// What a child printed, byte for byte, where the human lines go.
+    fn raw(bytes: [u8]);
+    /// A line of this output that means something to a program, as itself or as its event.
+    fn tell(event: ic_client.Event);
+    /// Whether a program asked for events in place of lines.
+    fn events() -> bool;
+    /// Sends every human line of this run to standard error, drawn plain: a `--json` run (`ic sandbox fix --json`,
+    /// which the machine agent parses line by line) keeps standard output for its JSON. Before anything prints.
+    fn human_to_stderr();
+
+    /// How a caller draws lines of its own.
+    fn pen() -> Pen;
+    /// Takes the live line away for a question and draws `lines` in its place. Nothing in a log.
+    fn step_aside(lines: Vec<str>) -> Aside;
+    fn step_back(aside: Aside);
+    /// One turn of the spinner.
+    fn tick();
+}
+
+/// What a question found on the screen, to put back once it is answered.
+@derive(Copy)
+pub struct Aside {
+    rich: bool
+    was_suspended: bool
+}
+
+/// How this run draws, read once from its surroundings.
+pub struct Look {
+    mode: Mode = Mode.Plain
+    color: bool = false
+    glyphs: Glyphs = Glyphs.Unicode
+    width: u64 = 80
+    /// A program asked for events in place of lines.
+    events: bool = false
+    /// What a header carries on its right.
+    stamp: str = ""
+}
+
+/// The narrowest line laid out: below it a budget would reach zero. The same floor and ceiling as ui.ts's widthFrom.
+const MIN_WIDTH: u64 = 20
+/// Past this a line is too long to read in one sweep, whatever the terminal could hold.
+const MAX_WIDTH: u64 = 120
+
+/// How this run draws for what it finds: the protocol's own variables first (docs/ops/cli-output-protocol.md), then
+/// whether standard output is a terminal. `version` is what a header carries, unless it is a checkout build's, whose
+/// version means nothing.
+pub fn Look.read(version: str) -> Look
+    needs { ic.tty.Console, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty }
+{
+    let events = std.sys.Env.var(ic_client.EVENTS_ENV) == .Some("1")
+    // `nested` is a child's mode, one this program sets on the agents it starts, so it is not a value this reads.
+    let asked = std.sys.Env.var("INTENTIC_UI") ?? ""
+    let rich = if events || asked == "plain" {
+        false
+    } else if asked == "rich" {
+        true
+    } else {
+        std.sys.Env.var("INTENTIC_PLAIN") != .Some("1") && std.sys.Stdio.is_tty(1)
+    }
+    // A Windows console needs virtual-terminal processing switched on before any escape means anything, and one old
+    // enough to refuse is also one not to send box-drawing to.
+    let vt = std.sys.enable_vt_out()
+    let named = std.sys.Env.var_bytes("FORCE_COLOR") is .Some(_) || std.sys.Env.var_bytes("NO_COLOR") is .None
+    Look {
+        mode: if rich { .Rich } else { .Plain },
+        color: rich && vt && named,
+        glyphs: if vt && unicode_safe() { .Unicode } else { .Ascii },
+        width: width_from(ic.tty.columns(), std.sys.Env.var("COLUMNS")),
+        events,
+        stamp: if version == "0.0.0" { "" } else { "ic $version" },
+    }
+}
+
+/// A reported width wins, then `COLUMNS`, then 80, held between [[MIN_WIDTH]] and [[MAX_WIDTH]], and never inflated, so
+/// a real 30-column terminal is drawn 30 wide. ui.ts's widthFrom. The terminal is asked first because an interactive
+/// shell keeps `COLUMNS` to itself rather than exporting it, and being wrong high wraps the one line that is repainted.
+fn width_from(reported: Option<u64>, columns: Option<str>) -> u64 {
+    let asked = (columns ?? "").trim().parse_u64() ?? 0
+    let width = reported ?? 0
+    if width == 0 { width = asked }
+    if width == 0 { width = 80 }
+    std.num.clamp<u64>(width, MIN_WIDTH, MAX_WIDTH)
+}
+
+/// Whether the glyphs will render. Unix terminals have been UTF-8 by default for two decades, and a locale is
+/// frequently unset under `sudo` and inside `curl … | sh`, so an unset one is not evidence of anything; only an
+/// explicitly non-UTF-8 locale is. The first of LC_ALL, LC_CTYPE and LANG that is set and not empty names the encoding,
+/// as POSIX reads them: an empty LC_ALL defers to LANG. A Windows console that took virtual-terminal processing is
+/// modern enough for them.
+fn unicode_safe() -> bool needs { std.sys.Env } {
+    if std.os.target() is .Windows { return true }
+    for name in ["LC_ALL", "LC_CTYPE", "LANG"] {
+        if std.sys.Env.var_non_empty(name) is .Some(locale) {
+            let named = locale.ascii_lower_str()
+            return named.contains("utf-8") || named.contains("utf8")
+        }
+    }
+    true
+}
+
+/// One layer of a pull and how far through it docker has reported.
+@derive(Eq)
+pub struct Layer { id: str, share: f32 }
+
+/// Everything a run's screen remembers.
+struct State {
+    look: Look
+    /// Human lines go to standard error for this run.
+    on_stderr: bool = false
+    plan: Vec<PlanStep> = []
+    /// Where in `plan` the running step is, when the plan carries it.
+    index: Option<u64> = .None
+    /// The running step's number: every step counts, planned or not.
+    ordinal: u64 = 0
+    /// Whether the live line is a flow's numbered step or an action's single line.
+    numbered: bool = true
+    /// The running step's words; empty when nothing runs.
+    label: str = ""
+    detail: str = ""
+    /// On the monotonic clock.
+    started: u64
+    step_started: u64
+    frame: u64 = 0
+    /// A live line is on screen and owes an erase before anything else prints.
+    live: bool = false
+    suspended: bool = false
+    /// Weight of every step already finished, in the plan's own units.
+    behind: u32 = 0
+    layers: Vec<Layer> = []
+    /// The pull's readout, never allowed to fall.
+    percent: u32 = 0
+    spinning: bool = false
+    /// What [[Screen.note_once]] has said.
+    said_once: Vec<str> = []
+}
+
+/// The screen of this run. Its output is standard output and standard error; a write nobody reads any more is let go,
+/// so a watcher that went away does not stop a swap half way.
+pub layer Screen.On(move look: Look): Screen needs { std.sys.Clock, std.sys.Stdio } {
+    let state: std.sync.Shared<std.sync.Mutex<State>> = opened(move look)
+
+    fn mode() -> Mode { state.with_mutex { s => s.look.mode } }
+    fn begin(title: str, plan: Vec<PlanStep>, scope: Option<str>) {
+        state.with_mutex { mut s => s.begin(title, plan, scope) }
+    }
+    fn continue_with(plan: Vec<PlanStep>) { state.with_mutex { mut s => s.go_on(plan) } }
+    fn reweigh(phase: str, weight: u32) {
+        state.with_mutex { mut s => for p in mut s.plan { if p.phase == phase { p.weight = weight } } }
+    }
+    fn step(phase: str, message: str) { state.with_mutex { mut s => s.step(phase, message) } }
+    fn settle_step(tone: Tone) { state.with_mutex { mut s => if s.rich() { s.settle(tone, .None) } } }
+    fn detail(text: str) { state.with_mutex { mut s => if s.rich() && s.detail != text { s.now_says(text) } } }
+    fn row(tone: Tone, name: str, note: str) {
+        state.with_mutex { mut s =>
+            if s.rich() { s.above(row_lines(s.pen(), tone, name, note)) } else { s.print(plain_row_line(tone, name, note)) }
+        }
+    }
+    fn note(text: str) { state.with_mutex { mut s => s.narrate(text, .Note { said: text.clone(), caution: false }) } }
+    fn note_once(text: str) {
+        state.with_mutex { mut s =>
+            if !s.said_once.contains(text) {
+                s.said_once.push(text.clone())
+                s.narrate(text, .Note { said: text.clone(), caution: false })
+            }
+        }
+    }
+    fn stage(stage: ic_client.UpdateStage, text: str) {
+        state.with_mutex { mut s => s.narrate(text, .Stage { stage, said: text.clone() }) }
+    }
+    fn warn(text: str) { state.with_mutex { mut s => s.caution(text, .Note { said: text.trim_end(), caution: true }) } }
+    fn unfinished(part: str, text: str) {
+        state.with_mutex { mut s => s.caution(text, .Unfinished { part: part.clone(), said: text.clone() }) }
+    }
+    fn progress(text: str) {
+        state.with_mutex { mut s => if s.rich() { s.now_says(text) } else { s.print("      $text") } }
+    }
+    fn bytes(done: u64, total: u64, text: str) {
+        state.with_mutex { mut s => if s.rich() { s.now_says(text) } else { s.tell(.Bytes { done, total, said: text.clone() }) } }
+    }
+    fn live(text: str) { state.with_mutex { mut s => if s.rich() { s.now_says(text) } } }
+    fn pull_line(text: str) -> bool { state.with_mutex { mut s => s.pull_line(text) } }
+    fn suspend() { state.with_mutex { mut s => if s.rich() { s.erase(); s.suspended = true } } }
+    fn resume() { state.with_mutex { mut s => if s.rich() { s.suspended = false; s.repaint() } } }
+    fn finished(verdict: str, address: Option<str>, instruction: str, footnotes: Vec<(str, str)>) {
+        state.with_mutex { mut s => if s.rich() { s.finished(verdict, address, instruction, footnotes) } }
+    }
+    fn error(message: str) { state.with_mutex { mut s => s.stop(message) } }
+    fn act(label: str) { state.with_mutex { mut s => s.act(label) } }
+    fn done(verdict: str) { state.with_mutex { mut s => s.done(verdict) } }
+    fn later(footnotes: Vec<(str, str)>) {
+        state.with_mutex { mut s =>
+            if s.rich() && footnotes.len() > 0 {
+                s.settle(.Ok, .None)
+                s.emit(footnote_lines(s.pen(), footnotes))
+            }
+        }
+    }
+    fn report(title: str, scope: Option<str>) {
+        state.with_mutex { mut s =>
+            if s.rich() {
+                s.settle(.Ok, .None)
+                s.emit(heading_lines(s.pen(), title, s.look.stamp, scope ?? ""))
+            }
+        }
+    }
+    fn items(items: Vec<Item>) {
+        state.with_mutex { mut s =>
+            if s.rich() { s.above(item_lines(s.pen(), items)) } else { s.emit(plain_item_lines(items)) }
+        }
+    }
+    fn section(title: str) {
+        state.with_mutex { mut s =>
+            if s.rich() { s.above(section_lines(s.pen(), title)) } else { s.emit(plain_section_lines(title)) }
+        }
+    }
+    fn fields(fields: Vec<(str, str)>) {
+        state.with_mutex { mut s =>
+            if s.rich() { s.above(field_lines(s.pen(), fields)) } else { s.emit(plain_field_lines(fields)) }
+        }
+    }
+    fn quiet(sentence: str) {
+        state.with_mutex { mut s =>
+            if s.rich() {
+                s.above([quiet_line(s.pen(), sentence)])
+            } else {
+                s.tell(.Note { said: sentence.clone(), caution: false })
+            }
+        }
+    }
+    fn cancelled() {
+        state.with_mutex { mut s =>
+            if s.rich() {
+                s.settle(.Skip, .None)
+                s.spinning = false
+                s.print(quiet_line(s.pen(), CANCELLED))
+            } else {
+                s.tell(.Note { said: CANCELLED.clone(), caution: false })
+            }
+        }
+    }
+    fn plain(text: str) { state.with_mutex { mut s => if !s.rich() { s.print(text) } } }
+    fn line(text: str) { state.with_mutex { mut s => s.print(text) } }
+    fn err_line(text: str) { std.sys.Stdio.eprintln(text) }
+    fn raw(bytes: [u8]) { state.with_mutex { mut s => s.pass_on(bytes) } }
+    fn tell(event: ic_client.Event) { state.with_mutex { mut s => s.tell(event.clone()) } }
+    fn events() -> bool { state.with_mutex { s => s.look.events } }
+    fn human_to_stderr() { state.with_mutex { mut s => s.on_stderr = true; s.look.mode = .Plain } }
+    fn pen() -> Pen { state.with_mutex { s => s.pen() } }
+    fn step_aside(lines: Vec<str>) -> Aside {
+        state.with_mutex { mut s =>
+            let aside = Aside { rich: s.rich(), was_suspended: s.suspended }
+            if aside.rich {
+                s.erase()
+                s.suspended = true
+                s.emit(lines)
+            }
+            aside
+        }
+    }
+    // A caller that had handed the screen over (a restart request, a consent list) keeps it handed over.
+    fn step_back(aside: Aside) {
+        state.with_mutex { mut s => if aside.rich && !aside.was_suspended { s.suspended = false; s.repaint() } }
+    }
+    fn tick() { state.with_mutex { mut s => if s.spinning { s.frame += 1; s.repaint() } } }
+}
+
+priv fn opened(move look: Look) -> std.sync.Shared<std.sync.Mutex<State>> needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    std.sync.Shared.new_mutex<State>(State { look, started: now, step_started: now })
+}
+
+/// Repaints on a timer until `stop`, so a wait is never mistaken for a hang. Every wait in this program blocks (on a
+/// child, a lock or a deadline), so the tick cannot come from the flow itself.
+pub fn spin(stop: std.sync.WaitFlag) needs { Screen } {
+    while ic.util.next_beat(stop, std.time.millis(110)) { Screen.tick() }
+}

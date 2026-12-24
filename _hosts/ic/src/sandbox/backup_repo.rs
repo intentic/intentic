@@ -116,18 +116,23 @@ fn file_in(home: &Path, slug: &str) -> PathBuf {
 /// this machine's disk, where they always could.
 pub fn saved_in(home: &Path, slug: &str) -> Option<Location> {
     let path = file_in(home, slug);
-    let text = std::fs::read_to_string(&path).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    match value["repo"].as_str().map(parse) {
-        Some(Ok(location)) => Some(location),
-        _ => {
-            crate::ui::warn(&format!(
-                "{} does not name a repository ic can use; backing up to this machine instead.",
-                path.display()
-            ));
-            None
-        }
+    let text = match std::fs::read_to_string(&path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        text => text.ok(),
+    };
+    let named = text.as_deref().and_then(named_in);
+    if named.is_none() {
+        crate::ui::warn(&format!(
+            "{} does not name a repository ic can use; backing up to this machine instead.",
+            path.display()
+        ));
     }
+    named
+}
+
+fn named_in(text: &str) -> Option<Location> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    parse(value["repo"].as_str()?).ok()
 }
 
 pub fn saved(slug: &str) -> Option<Location> {

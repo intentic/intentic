@@ -1,0 +1,64 @@
+/// What this sandbox's own daemon sent, when `fixtures/record-live.mjs` has recorded it into `fixtures/live/` (ignored by
+/// git: it holds the owner's conversations). Skipped where nothing was recorded, as on CI. The samples prove the types match
+/// the contract; this proves they match a daemon that is actually running, which can be newer.
+namespace mobile.wire
+
+fn recorded<T: jsonx.Json>(name: str) -> Option<T> needs { std.sys.Fs } fails { Wrong } {
+    let path: str = "_editor/mobile-core/fixtures/live/$name"
+    if !(std.sys.Fs.exists(path) ?? false) { return .None }
+    let bytes: Vec<u8> = std.sys.Fs.read(path) catch { e => fail Wrong { why: "$path: $e" } }
+    .Some(jsonx.decode<T>(bytes) catch { e => fail Wrong { why: "$path: ${e.describe(bytes)}" } })
+}
+
+/// Written back, a typed value must still be what the contract allows.
+fn still_valid<T: jsonx.Json>(c: Contract, key: str, what: str, value: T) needs { mobile.syntax.Onig } fails { Wrong } {
+    fits(c.schema(key)?, jsonx.to_value<T>(value), "$what, written back")?
+}
+
+test "live events" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let .Some(frames) = recorded<Vec<std.json.Value>>("events.json")? else { return }
+        let c: Contract = Contract.load()?
+        for frame in frames {
+            let kind: str = (text_in(frame, "kind") ?? "").to_owned()
+            let event: SystemEvent = jsonx.from_value<SystemEvent>(frame)?
+            let read: bool = kind == "hello" || kind == "heartbeat" || kind == "boot" || kind == "presence" || kind == "agents"
+            if read && event is .Other(_) { fail Wrong { why: "$kind landed in the wrong variant" } }
+            still_valid<SystemEvent>(c, "SystemEventSchema", kind, event)?
+        }
+    }
+}
+
+test "live board" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let .Some(fleet) = recorded<AgentsList>("agents.json")? else { return }
+        for a in fleet.agents { let _ = (a.lane(), a.unread()) }
+        still_valid<AgentsList>(Contract.load()?, "AgentsListSchema", "the fleet", fleet)?
+    }
+}
+
+test "live conversations" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let c: Contract = Contract.load()?
+        if recorded<std.BTreeMap<str, AgentTranscript>>("transcripts.json")? is .Some(pages) {
+            for id in pages.keys_cloned() { if pages.get_view(id) is .Some(page) { still_valid<AgentTranscript>(c, "AgentTranscriptSchema", id, page)? } }
+        }
+        let .Some(runs) = recorded<std.BTreeMap<str, Vec<std.json.Value>>>("attach.json")? else { return }
+        for id in runs.keys_cloned() {
+            for raw in runs.get_cloned(id) ?? [] {
+                let frame: AttachFrame = jsonx.from_value<AttachFrame>(raw)?
+                match frame {
+                    .Other(_) => fail Wrong { why: "$id: a frame this build cannot read: ${jsonx.encode<std.json.Value>(raw)}" },
+                    .Patch { patch: .Other(_), .. } => fail Wrong { why: "$id: a patch this build cannot read: ${jsonx.encode<std.json.Value>(raw)}" },
+                    // Facts this build does not show land in Other by design; the ones it shows must not.
+                    .Fact { fact, .. } => if fact.view() is .Other(other) {
+                        let shown: Vec<str> = ["session", "worktree", "usage", "context_usage", "agent_status", "provider_retry", "mode", "error"]
+                        if shown.contains((text_in(other, "kind") ?? "").to_owned()) { fail Wrong { why: "$id: a fact this build cannot read: ${jsonx.encode<std.json.Value>(raw)}" } }
+                    },
+                    _ => (),
+                }
+                still_valid<AttachFrame>(c, "AttachFrameSchema", id, frame)?
+            }
+        }
+    }
+}

@@ -1,0 +1,9 @@
+namespace ic.engine.rootfs
+
+test "this program holds the rootfs' files as they are" {
+    provide { Files, std.sys.Host } {
+        for (held, name) in [(keeper(), "intentic-engine"), (teardown(), "teardown"), (integrate(), "integrate")] {
+            assert held.len() > 0 && held == (ic.files.text("_hosts/ic/engine/rootfs/$name") ?? "")
+        }
+    }
+}

@@ -1,0 +1,205 @@
+namespace cast.vaapi
+
+/// Reads bits back, for checking what was written.
+priv struct Reader {
+    data: Vec<u8>
+    pos: u64
+}
+
+priv fn Reader.u(mut r: Reader, n: u64) -> u32 {
+    let v: u32 = 0
+    for _ in 0..n {
+        v = (v << 1) | ((r.data[r.pos / 8] >> (7 - r.pos % 8).to_u8()) & 1).to_u32()
+        r.pos += 1
+    }
+    v
+}
+
+priv fn Reader.ue(mut r: Reader) -> u32 {
+    let zeros: u64 = 0
+    while r.u(1) == 0 { zeros += 1 }
+    ((1u64 << zeros) - 1 + r.u(zeros).to_u64()).to_u32()
+}
+
+priv fn Reader.se(mut r: Reader) -> i32 {
+    let k: i64 = r.ue().to_i64()
+    (if k % 2 == 1 { (k + 1) / 2 } else { -k / 2 }).to_i32()
+}
+
+/// The next `n` ue(v)s.
+priv fn Reader.ues(mut r: Reader, n: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for _ in 0..n { out.push(r.ue()) }
+    out
+}
+
+/// The next bits, `widths` at a time.
+priv fn Reader.us(mut r: Reader, widths: Vec<u64>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for n in widths { out.push(r.u(n)) }
+    out
+}
+
+/// The RBSP of an Annex B NAL with its emulation prevention bytes taken out.
+priv fn rbsp(nal: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let zeros: u64 = 0
+    for b in nal[5..nal.len()] {
+        if zeros >= 2 && b == 3 {
+            zeros = 0
+            continue
+        }
+        out.push(b)
+        zeros = if b == 0 { zeros + 1 } else { 0 }
+    }
+    out
+}
+
+test "exp golomb reads back" {
+    let unsigned: Vec<u32> = [0, 1, 2, 3, 7, 8, 255, 65535]
+    let signed: Vec<i32> = [0, 1, -1, 2, -2, -26, 25]
+    let b: cast.sps.Bits = cast.sps.Bits.new()
+    for v in unsigned { b.ue(v) }
+    for v in signed { b.se(v) }
+    let r: Reader = Reader { data: b.trailing(), pos: 0 }
+    for v in unsigned { assert r.ue() == v }
+    for v in signed { assert r.se() == v }
+}
+
+test "three zeros never appear in a nal" {
+    let body: Vec<u8> = [0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0]
+    let n: Vec<u8> = cast.sps.nal(3, 7, body)
+    assert n[0..5] == b"\x00\x00\x00\x01\x67"
+    for i in 4..n.len() - 2 { assert !(n[i] == 0 && n[i + 1] == 0 && n[i + 2] < 3) }
+    assert rbsp(n) == body
+}
+
+test "an sps says the size, the crop and no reordering" {
+    let s: Stream = Stream {
+        profile_idc: 100,
+        level_idc: level_for(1918, 1080, 60),
+        width: 1918,
+        height: 1080,
+        log2_max_frame_num: 16,
+        cabac: true,
+        transform_8x8: true,
+        pic_init_qp: 26,
+    }
+    let unit: Vec<u8> = sps(s)
+    assert unit[0..8] == b"\x00\x00\x00\x01\x67\x64\x00\x2a"
+    let r: Reader = Reader { data: rbsp(unit), pos: 24 }
+    assert r.ue() == 0 // sps id
+    assert r.ues(3) == [1, 0, 0] && r.us([1, 1]) == [0, 0]
+    assert r.ue() == 12 // log2_max_frame_num_minus4
+    assert r.ue() == 2 // poc type
+    assert r.ue() == 1 // refs
+    assert r.u(1) == 0
+    assert r.ues(2) == [119, 67]
+    assert r.us([1, 1]) == [1, 1]
+    assert r.u(1) == 1 // cropped
+    assert r.ues(4) == [0, 1, 0, 4]
+    assert r.u(1) == 1 // vui
+    assert r.us([1, 1, 1]) == [0, 0, 1]
+    assert r.us([3, 1, 1]) == [5, 0, 1]
+    assert r.us([8, 8, 8]) == [1, 13, 6]
+    assert r.us([1, 1, 1, 1, 1]) == [0, 0, 0, 0, 0]
+    assert r.us([1, 1]) == [1, 1] // bitstream restriction
+    assert r.ues(4) == [0, 0, 15, 15]
+    assert r.ues(2) == [0, 1] // nothing reordered
+    assert r.u(1) == 1 // stop bit
+    assert cast.encoder.codec_string(unit) == .Some("avc1.64002a")
+}
+
+test "a pps says the entropy coder and the qp" {
+    let s: Stream = Stream {
+        profile_idc: 100,
+        level_idc: 41,
+        width: 64,
+        height: 64,
+        log2_max_frame_num: 16,
+        cabac: true,
+        transform_8x8: true,
+        pic_init_qp: 30,
+    }
+    let r: Reader = Reader { data: rbsp(pps(s)), pos: 0 }
+    assert r.ues(2) == [0, 0] && r.us([1, 1]) == [1, 0] && r.ue() == 0
+    assert r.ues(2) == [0, 0] && r.us([1, 2]) == [0, 0]
+    assert r.se() == 4 && r.se() == 0 && r.se() == 0
+    assert r.us([1, 1, 1]) == [1, 0, 0]
+    assert r.us([1, 1]) == [1, 0] && r.se() == 0
+}
+
+test "the level follows size and rate" {
+    assert level_for(1280, 720, 30) == 41
+    assert level_for(1920, 1080, 60) == 42
+    assert level_for(2560, 1600, 60) == 51
+    assert level_for(3840, 2160, 60) == 52
+    assert level_for(7680, 4320, 60) == 61
+    assert level_for(65535, 65535, 0xffff_ffff) == 62 && level_for(16, 16, 0) == 41
+}
+
+test "the parameter sets are cut out of an access unit" {
+    let au: Vec<u8> = b"\x00\x00\x00\x01\x09\x10\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee\x00\x00\x01\x65\x88".to_vec()
+    assert parameter_sets(au) == b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee"
+    assert parameter_sets([]) == [] && parameter_sets(b"\x00\x00\x00\x01\x65\x88") == []
+}
+
+/// FNV-1a over `bytes`, carried on from `hash`.
+priv fn fnv(hash: u64, bytes: [u8]) -> u64 {
+    let h: u64 = hash
+    for b in bytes { h = (h ^ b.to_u64()).wrapping_mul(0x100_0000_01b3) }
+    h
+}
+
+priv const FNV_START: u64 = 0xcbf2_9ce4_8422_2325
+
+/// The digest is castd's Rust encoder's, over the same pictures.
+test "the level of 15480 sizes and rates is what it was" {
+    let h: u64 = FNV_START
+    let rates: Vec<u32> = [0, 1, 24, 30, 60, 75, 120, 144, 240, 1000]
+    let width: u32 = 16
+    while width < 8200 {
+        let height: u32 = 16
+        while height < 4400 {
+            for fps in rates { h = fnv(h, [level_for(width, height, fps), 0, 0, 0, 0, 0, 0, 0]) }
+            height += 122
+        }
+        width += 194
+    }
+    assert h == 0xe35d_2466_b0df_50f6
+}
+
+/// The digest is castd's Rust encoder's, over the same streams.
+test "the headers of 12480 streams are what they were" {
+    let h: u64 = FNV_START
+    let bytes: u64 = 0
+    let profiles: Vec<u8> = [100, 77, 66]
+    let quantisers: Vec<u8> = [0, 20, 26, 51]
+    for profile_idc in profiles {
+        let width: u32 = 16
+        while width < 4200 {
+            let height: u32 = 16
+            while height < 2400 {
+                for pic_init_qp in quantisers {
+                    let s: Stream = Stream {
+                        profile_idc,
+                        level_idc: level_for(width, height, 60),
+                        width,
+                        height,
+                        log2_max_frame_num: 4 + (width + height) % 13,
+                        cabac: profile_idc != 66,
+                        transform_8x8: profile_idc == 100 && pic_init_qp != 20,
+                        pic_init_qp,
+                    }
+                    let first: Vec<u8> = sps(s)
+                    let second: Vec<u8> = pps(s)
+                    bytes += first.len() + second.len()
+                    h = fnv(fnv(h, first), second)
+                }
+                height += 94
+            }
+            width += 106
+        }
+    }
+    assert h == 0xd1c2_c64f_10b5_ab31 && bytes == 397312
+}

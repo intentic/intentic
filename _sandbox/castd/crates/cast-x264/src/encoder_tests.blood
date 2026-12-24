@@ -1,0 +1,229 @@
+/// x264 itself: castd's contract, its rates, the map of unchanged macroblocks, and what it refuses.
+namespace cast.x264
+
+priv fn config(width: u32, height: u32, threads: u32, max_kbps: u32) -> cast.encoder.Config {
+    cast.encoder.Config { width, height, fps: 60, preset: "ultrafast", threads, crf: 24.0, max_kbps }
+}
+
+priv fn picture(height: u32, n: u32, idr: bool) -> cast.encoder.Picture {
+    cast.encoder.Picture { y: 0, height, ts_ms: n.to_i64() * 16, idr }
+}
+
+/// A picture of noise: a different one for each seed.
+priv fn noise(width: u32, height: u32, seed: u32) -> cast.frame.I420 {
+    let p: cast.frame.I420 = cast.frame.I420.new(width, height)
+    let x: u32 = seed * 2 + 1
+    for i in 0..p.data.len() {
+        x ^= x << 13
+        x ^= x >> 17
+        x ^= x << 5
+        p.data[i] = (16 + (x >> 8) % 220).to_u8()
+    }
+    p
+}
+
+priv fn refusal(e: Option<cast.encoder.EncoderError>) -> str { (e ?? .Refused { why: "it was taken" }).why() }
+
+/// Encodes `frame` as picture `n`: what x264 says of it, and its bytes.
+priv fn encoded(id: u64, frame: cast.frame.I420, n: u32, still: [u8]) -> (cast.encoder.Encoded, Vec<u8>)
+    needs { cast.encoder.Encoders } fails { cast.encoder.EncoderError } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let e: cast.encoder.Encoded =
+        cast.encoder.Encoders.encode(id, .I420(frame.clone()), picture(frame.height, n, n == 0), still, mut out)?
+    (e, out.into_vec())
+}
+
+test "x264 passes the self test" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } { cast.encoder.self_test(.X264)? }
+    }
+}
+
+test "x264 opens without a cap and says what it reads" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(64, 64, 1, 0))?
+            defer cast.encoder.Encoders.close(made.id)
+            assert made.threaded && made.formats == [.I420] && cast.encoder.Kind.X264.owns(made.id)
+            // The parameter sets are there before the first picture.
+            assert (cast.encoder.codec_string(made.headers) ?? "none").starts_with("avc1.42")
+            // It has no pass of its own to add to a paint-over.
+            assert !cast.encoder.Encoders.sharper(made.id)
+        }
+    }
+}
+
+test "threads cut a picture into slices and none of them holds a picture back" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            for threads in [0u32, 1, 3] {
+                let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(320, 240, threads, 4000))?
+                defer cast.encoder.Encoders.close(made.id)
+                for n in 0..3u32 {
+                    let (e, au) = encoded(made.id, noise(320, 240, n), n, [])?
+                    let slices: u64 = cast.encoder.nal_types(au).count({ t => t == 1 || t == 5 })
+                    assert slices == std.num.max(threads, 1).to_u64()
+                    assert e.keyframe == (n == 0) && e.qp is .Some(_) && e.crf_avg > 0.0
+                }
+            }
+        }
+    }
+}
+
+test "a full buffer gives a picture more room than a steady one" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            // The third picture is new all over, after two that left the steady buffer near empty.
+            let sizes: Vec<u64> = []
+            for rate in [cast.encoder.Rate.Steady { crf: 20.0, max_kbps: 4000 },
+                .Still { crf: 20.0, max_kbps: 4000, budget_kbit: 1000 },
+                .Full { crf: 20.0, max_kbps: 4000, buf_kbit: 1000 },
+                .Key { crf: 20.0, max_kbps: 4000, most_kbit: 1000 }] {
+                let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(320, 240, 1, 4000))?
+                defer cast.encoder.Encoders.close(made.id)
+                for n in 0..2u32 { let _ = encoded(made.id, noise(320, 240, n), n, [])? }
+                cast.encoder.Encoders.rate(made.id, rate)
+                let (_, au) = encoded(made.id, noise(320, 240, 2), 2, [])?
+                sizes.push(au.len())
+            }
+            assert sizes[0] == sizes[1] && sizes[2] == sizes[3]
+            assert sizes[2] > sizes[0] * 2
+        }
+    }
+}
+
+test "macroblocks said to be unchanged are skipped" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(320, 240, 1, 0))?
+            defer cast.encoder.Encoders.close(made.id)
+            let _ = encoded(made.id, noise(320, 240, 1), 0, [])?
+            // Another picture altogether, which the map says is the same.
+            let still: Vec<u8> = Vec.filled(20u64 * 15, 1u8)
+            let (_, au) = encoded(made.id, noise(320, 240, 2), 1, still)?
+            assert au.len() < 100
+        }
+        // And looked at when the environment says to leave the map out.
+        provide { Encoder(Options { maps: false }) } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(320, 240, 1, 0))?
+            defer cast.encoder.Encoders.close(made.id)
+            let _ = encoded(made.id, noise(320, 240, 1), 0, [])?
+            let still: Vec<u8> = Vec.filled(20u64 * 15, 1u8)
+            let (_, au) = encoded(made.id, noise(320, 240, 2), 1, still)?
+            assert au.len() > 10_000
+        }
+    }
+}
+
+test "a clock that stalls or goes back moves on" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(320, 240, 1, 4000))?
+            defer cast.encoder.Encoders.close(made.id)
+            for ts_ms in [5000i64, 5000, 10, -7, 9_223_372_036_854_775_807] {
+                let out: std.bytes.Bytes = std.bytes.Bytes.new()
+                let at: cast.encoder.Picture = cast.encoder.Picture { y: 0, height: 240, ts_ms, idr: false }
+                let _ = cast.encoder.Encoders.encode(made.id, .I420(noise(320, 240, 3)), at, [], mut out)?
+                assert out.len() > 0
+            }
+        }
+    }
+}
+
+/// Rows [y, y + height) of `p` as a picture of their own.
+priv fn cut(p: cast.frame.I420, y: u32, height: u32) -> cast.frame.I420 {
+    let part: cast.frame.I420 = cast.frame.I420.new(p.width, height)
+    let from: u64 = y.to_u64() * p.stride()
+    part.data = p.data[from..from + part.data.len()].to_vec()
+    part
+}
+
+test "stripes encoded at the same time come out as their rows alone do" {
+    provide { std.tasks.PoolTasks, Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            let frame: cast.frame.Frame = .I420(noise(320, 256, 9))
+            let alone: Vec<Vec<u8>> = []
+            for i in 0..4u32 {
+                let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(320, 64, 1, 8000))?
+                defer cast.encoder.Encoders.close(made.id)
+                let out: std.bytes.Bytes = std.bytes.Bytes.new()
+                let part: cast.frame.Frame = .I420(cut(noise(320, 256, 9), i * 64, 64))
+                for n in 0..3u32 { let _ = cast.encoder.Encoders.encode(made.id, part, stripe(0, n), [], mut out)? }
+                alone.push(out.into_vec())
+            }
+            let ids: Vec<u64> = []
+            for _ in 0..4u32 { ids.push(cast.encoder.Encoders.open(.X264, config(320, 64, 1, 8000))?.id) }
+            let outs: Vec<std.bytes.Bytes> = []
+            for _ in 0..4u32 { outs.push(std.bytes.Bytes.new()) }
+            std.tasks.par_for_chunks_mut(mut outs, 1, { i, mut one =>
+                for n in 0..3u32 {
+                    let _ = try cast.encoder.Encoders.encode(ids[i], frame, stripe(i.to_u32() * 64, n), [], mut one[0])
+                }
+            })
+            for i in 0..4u64 {
+                assert outs[i].view_of() == alone[i]
+                cast.encoder.Encoders.close(ids[i])
+            }
+        }
+    }
+}
+
+priv fn stripe(y: u32, n: u32) -> cast.encoder.Picture {
+    cast.encoder.Picture { y, height: 64, ts_ms: n.to_i64() * 16, idr: n == 0 }
+}
+
+test "what x264 cannot take is refused in words" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            for preset in ["warp", "", "a preset of a name far longer than any", "ultra\0fast"] {
+                let asked: cast.encoder.Config = config(320, 240, 1, 4000)
+                asked.preset = preset.clone()
+                assert refusal((try cast.encoder.Encoders.open(.X264, asked)).err()) == "bad x264 preset $preset"
+            }
+            for asked in [config(0, 240, 1, 0), config(320, 4_294_967_295, 1, 0), config(321, 240, 1, 0), config(320, 240, 1000, 0)] {
+                assert refusal((try cast.encoder.Encoders.open(.X264, asked)).err()) == "x264_encoder_open failed"
+            }
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(320, 240, 1, 4000))?
+            let out: std.bytes.Bytes = std.bytes.Bytes.new()
+            let at: cast.encoder.Picture = picture(240, 0, true)
+            let wrong: str = "x264: the picture or its map is not the encoder's size"
+            for small in [cast.frame.I420.new(320, 238), cast.frame.I420.new(160, 2000), cast.frame.I420.new(0, 0)] {
+                assert refusal((try cast.encoder.Encoders.encode(made.id, .I420(small.clone()), at, [], mut out)).err()) == wrong
+            }
+            let below: cast.encoder.Picture = cast.encoder.Picture { y: 2, height: 240, ts_ms: 0, idr: true }
+            assert refusal((try cast.encoder.Encoders.encode(made.id, .I420(noise(320, 240, 1)), below, [], mut out)).err()) == wrong
+            for len in [1u64, 299, 301] {
+                let map: Vec<u8> = Vec.filled(len, 1u8)
+                assert refusal((try cast.encoder.Encoders.encode(made.id, .I420(noise(320, 240, 1)), at, map, mut out)).err()) == wrong
+            }
+            assert refusal((try cast.encoder.Encoders.encode(made.id, .Bgra(cast.frame.Bgra.new(320, 240)), at, [], mut out)).err())
+                == "this encoder takes I420, not BGRA"
+            assert out.len() == 0
+            // It works on after what it refused.
+            let _ = cast.encoder.Encoders.encode(made.id, .I420(noise(320, 240, 1)), at, [], mut out)?
+            assert out.len() > 0
+            cast.encoder.Encoders.close(made.id)
+            cast.encoder.Encoders.close(made.id)
+            cast.encoder.Encoders.rate(made.id, .Steady { crf: 24.0, max_kbps: 100 })
+            assert refusal((try cast.encoder.Encoders.encode(made.id, .I420(noise(320, 240, 1)), at, [], mut out)).err())
+                == "no such encoder"
+            // Another kind is for the encoders outside this one.
+            assert refusal((try cast.encoder.Encoders.open(.Openh264, config(320, 240, 1, 4000))).err())
+                == "built without the `openh264` feature"
+        }
+    }
+}
+
+test "the environment asks for more of its log" {
+    let asked: Vec<(str, Detail)> = [("debug", .EveryFrame), ("1", .Summary), ("", .Summary)]
+    for (level, detail) in asked {
+        provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("CASTD_X264_INFO", level.clone())])?) } {
+            let o: Options = Options.of_environment()
+            assert o.log == detail && o.maps && !o.every_picture
+        }
+    }
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("CASTD_NO_MBINFO", "1"), ("CASTD_DEBUG_ENCODER", "1")])?) } {
+        let o: Options = Options.of_environment()
+        assert o.log == .Warnings && !o.maps && o.every_picture
+    }
+}

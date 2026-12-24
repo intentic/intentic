@@ -1,0 +1,191 @@
+/// One stripe of the picture and the encoder that codes it. x264 pays ~9 ms of CPU for a 2560x1600 frame even when nothing
+/// changed, and sliced threading triples that; so a picture may be cut into independent single-threaded stripes, each an
+/// H.264 stream of its own, encoded at the same time (low latency) and only when they changed (low CPU).
+namespace cast.stripe
+
+/// Past this, one picture's encode is logged by name, so a stall says where it is.
+const SLOW: u64 = 1_000_000_000
+
+/// Rows of the picture: `h` of them from `y`.
+@derive(Copy, Eq, Show)
+pub struct Rows { pub y: u32, pub h: u32 }
+
+/// The picture's rows cut into `n` stripes (1 to 16) on whole macroblocks.
+pub fn layout(height: u32, n: u32) -> Vec<Rows> {
+    let count: u32 = std.num.clamp(n, 1u32, 16u32)
+    let each: u32 = ((height + count - 1) / count + 15) & ~15u32
+    let all: Vec<Rows> = []
+    let y: u32 = 0
+    while y < height {
+        let h: u32 = std.num.min(each, height - y)
+        all.push(Rows { y, h })
+        y += h
+    }
+    all
+}
+
+/// What the pipeline asks of a stripe's encoder for one picture.
+@derive(Copy)
+pub struct Ask {
+    pub ts_ms: i64
+    pub idr: bool
+    /// A paint-over or refinement pass (`crf` is the paint-over's).
+    pub paintover: bool
+    /// On the first picture of a run of still ones, how many passes its budget holds, a VBV buffer at the cap each; 0 on
+    /// every other.
+    pub still_passes: u32
+    /// New content after a lull (`cast.refine.FreshContent`): a keyframe's budget at motion quality.
+    pub fresh: bool
+    /// A keyframe's (and a fresh frame's) most, kbit, when a viewer's pictures ride a track.
+    pub key_kbit: Option<u32>
+    pub crf: f32
+    /// kbit/s.
+    pub cap: u32
+}
+
+pub struct Stripe {
+    pub rows: Rows
+    kind: cast.encoder.Kind
+    /// Its encoder, and what opened that and opens it again with other threads.
+    id: u64
+    config: cast.encoder.Config
+    /// Sliced threads to fan out to under sustained heavy motion (1 = never).
+    max_threads: u32
+    /// The rate last set, when the encoder still has it: a keyframe's is for that picture alone.
+    applied: Option<cast.encoder.Rate>
+    governor: cast.quality.ThreadGovernor
+    motion: cast.quality.MotionQuality
+    /// It changed since it was last painted over.
+    pub touched: bool
+    /// Whether it is part of the picture at hand.
+    pub wanted: bool
+    /// What came of that: its access unit (empty when nothing did), whether that is a keyframe, whether the encoder could
+    /// sharpen it further, and whether it failed.
+    pub unit: std.bytes.Bytes
+    pub keyframe: bool
+    pub sharper: bool
+    pub failed: bool
+    /// One byte a macroblock, 1 where nothing changed.
+    still: Vec<u8>
+}
+
+pub fn Stripe.new(rows: Rows, kind: cast.encoder.Kind, id: u64, move config: cast.encoder.Config, max_threads: u32) -> Stripe {
+    let fps: u32 = config.fps
+    Stripe {
+        rows,
+        kind,
+        id,
+        config,
+        max_threads,
+        applied: .None,
+        governor: cast.quality.ThreadGovernor.new(fps),
+        motion: cast.quality.MotionQuality.new(),
+        touched: false,
+        wanted: false,
+        unit: std.bytes.Bytes.new(),
+        keyframe: false,
+        sharper: false,
+        failed: false,
+        still: [],
+    }
+}
+
+pub fn Stripe.close(s: Stripe) needs { cast.encoder.Encoders } { cast.encoder.Encoders.close(s.id) }
+
+/// The rate this picture is encoded at, when the encoder has another.
+fn Stripe.rate_for(mut s: Stripe, ask: Ask, crf: f32) -> Option<cast.encoder.Rate> {
+    if ask.idr || ask.fresh {
+        s.applied = .None
+        // On a track the keyframe is what the link carries in a fifth of a second: no ack holds the next pictures back while
+        // a larger one crosses, and the bottleneck's buffer would overflow. The paint-over sharpens it once the screen is
+        // still. A track carries one stripe, so the stripe's buffer is the picture's.
+        if ask.key_kbit is .Some(most) { return .Some(.Key { crf, max_kbps: ask.cap, most_kbit: most }) }
+        // A keyframe is what a new viewer sees first, and a fresh frame the new page; don't starve either to the steady-state
+        // frame budget. Eight frames of buffer at 4x the cap, full, of which x264 lets one frame take half: up to 16 frames'
+        // worth of the cap, though CRF keeps most far under it. The next frame sets the cap back.
+        let boost: u32 = std.num.max(ask.cap.saturating_mul(4), 16_000u32)
+        return .Some(.Full { crf, max_kbps: boost, buf_kbit: (boost / std.num.max(s.config.fps, 1u32)).saturating_mul(8) })
+    }
+    let next: cast.encoder.Rate = if ask.paintover {
+        // A paint-over or a refinement sharpens what stopped moving, in runs whose budget the first pass brings (openh264
+        // spends it its own way; the rest take the cap and the CRF).
+        if ask.still_passes == 0 && s.applied is .Some(.Still { .. }) { return .None }
+        let pass: u32 = cast.encoder.vbv_buffer_kbit(ask.cap, s.config.fps)
+        .Still { crf, max_kbps: ask.cap, budget_kbit: pass.saturating_mul(std.num.max(ask.still_passes, 1u32)) }
+    } else {
+        if s.applied is .Some(.Steady { crf: had, max_kbps }) && had == crf && near(ask.cap, max_kbps) { return .None }
+        .Steady { crf, max_kbps: ask.cap }
+    }
+    s.applied = .Some(next)
+    .Some(next)
+}
+
+/// Whether two caps are within 4% of the second.
+priv fn near(cap: u32, had: u32) -> bool { (cap.to_f64() - had.to_f64()).abs() <= had.to_f64() * 0.04 }
+
+/// Encodes the stripe's rows of `frame` into `unit`. `coded` marks the picture's macroblocks to encode, `columns` to a row
+/// (None: all of them).
+pub fn Stripe.encode(mut s: Stripe, frame: cast.frame.Frame, ask: Ask, coded: Option<Vec<u8>>, columns: u64)
+    needs { cast.encoder.Encoders, std.sys.Clock, std.Log } {
+    s.unit.clear()
+    s.keyframe = false
+    s.sharper = false
+    s.failed = false
+    let is_motion: bool = !ask.idr && !ask.paintover
+    let crf: f32 = if is_motion { s.motion.crf(ask.crf) } else { ask.crf }
+    if s.rate_for(ask, crf) is .Some(rate) { cast.encoder.Encoders.rate(s.id, rate) }
+    let mbs: u64 = cast.capture.blocks_in(s.rows.h) * columns
+    let changed: u64 = mbs
+    s.still.clear()
+    if coded is .Some(map) {
+        let from: u64 = s.rows.y.to_u64() / 16 * columns
+        for i in from..from + mbs { s.still.push(if map[i] == 0 { 1 } else { 0 }) }
+        changed = s.still.count({ m => m == 0 })
+    }
+    let picture: cast.encoder.Picture =
+        cast.encoder.Picture { y: s.rows.y, height: s.rows.h, ts_ms: ask.ts_ms, idr: ask.idr }
+    let from: u64 = std.sys.Clock.now()
+    let made: std.Result<cast.encoder.Encoded, cast.encoder.EncoderError> =
+        try cast.encoder.Encoders.encode(s.id, frame, picture, s.still, mut s.unit)
+    let took: u64 = std.sys.Clock.now().saturating_sub(from)
+    if took > SLOW { std.Log.warn("stripe y${s.rows.y}: one picture took ${took / 1_000_000} ms to encode") }
+    match made {
+        .Ok(e) => {
+            if e.keyframe { cast.sps.unreordered(mut s.unit, 0) }
+            s.keyframe = e.keyframe
+            let size: Option<cast.quality.MotionSize> = if is_motion {
+                .Some(cast.quality.MotionSize { bits: s.unit.len() * 8, changed, mbs, crf: ask.crf })
+            } else {
+                .None
+            }
+            s.motion.note(e, crf, size)
+        },
+        .Err(e) => {
+            std.Log.error(e.why())
+            s.unit.clear()
+            s.failed = true
+        },
+    }
+    if s.max_threads > 1 { s.govern(took.to_f64() / 1.0e6, changed.to_f64()) }
+    s.sharper = ask.paintover && cast.encoder.Encoders.sharper(s.id)
+}
+
+/// Opens the encoder again with other threads when the last picture says so. A fresh encoder opens with an IDR on its next
+/// frame, and its rate control starts over.
+priv fn Stripe.govern(mut s: Stripe, took_ms: f64, changed: f64) needs { cast.encoder.Encoders, std.sys.Clock, std.Log } {
+    let .Some(threads) = s.governor.want(took_ms, changed, s.max_threads, std.sys.Clock.now()) else { return }
+    let config: cast.encoder.Config = s.config.clone()
+    config.threads = threads
+    let opened: std.Result<cast.encoder.Opened, cast.encoder.EncoderError> = try cast.encoder.Encoders.open(s.kind, config)
+    match opened {
+        .Ok(next) => {
+            std.Log.info("stripe y${s.rows.y}: encoder now $threads thread(s) (encode ${s.governor.ewma_ms} ms)")
+            cast.encoder.Encoders.close(s.id)
+            s.id = next.id
+            s.motion = cast.quality.MotionQuality.new()
+            s.applied = .None
+            s.governor.opened(threads)
+        },
+        .Err(e) => std.Log.error("encoder reopen failed: ${e.why()}"),
+    }
+}

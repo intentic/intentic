@@ -1,0 +1,43 @@
+namespace ic.engine.moves
+
+fn no_copy() -> CopyArgs {
+    CopyArgs { to: "intentic", volumes: [], images: [], helper: .None, containers: [], from_host: .None, to_host: .None }
+}
+
+fn between_hosts() -> CopyArgs { CopyArgs { from_host: .Some("unix:///a.sock"), to_host: .Some("unix:///b.sock"), ..no_copy() } }
+
+priv fn refusal(args: CopyArgs, pc: bool) -> str needs { ic.Device } { if (try copy_on(args, pc)) is .Err(e) { "${e.said}" } else { "" } }
+
+test "a copy says what it needs before it asks an engine anything" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        assert refusal(CopyArgs { from_host: .Some("unix:///a.sock"), ..no_copy() }, true)
+            == "name both engines by their sockets (--from-host and --to-host), or neither."
+        assert refusal(no_copy(), false).starts_with("ic engine copy runs on Windows, where both engines are reachable, ")
+        assert refusal(CopyArgs { to: "podman", ..no_copy() }, true) == "copy to `intentic` or `docker-desktop`, not 'podman'."
+        assert refusal(between_hosts(), false).starts_with("name what to copy: ")
+        assert bounded.Script.lines() == []
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        assert refusal(CopyArgs { volumes: ["v"], ..between_hosts() }, false) == "no engine answers at unix:///a.sock."
+    }
+}
+
+test "only what stays put is copied, and only where nobody has the name" {
+    let copied = CopyArgs { volumes: ["v"], images: ["tools:1"], ..between_hosts() }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        bounded.Script.on("docker volume inspect v", bounded.refused(1, "Error: No such volume: v"))
+        assert refusal(copied, false) == "there is no volume named v on unix:///a.sock."
+        bounded.Script.on("docker volume inspect v", bounded.said("[]"))
+        bounded.Script.on("docker ps --format {{.Names}} --filter volume=v", bounded.said("db\nweb\n"))
+        assert refusal(copied, false) == "v is in use by db, web on unix:///a.sock: stop it first, so the copy is of files that stay put."
+        bounded.Script.on("docker ps --format {{.Names}} --filter volume=v", bounded.said(""))
+        assert refusal(copied, false) == "a volume named v is on unix:///b.sock already: remove it there first if it is to be replaced."
+        assert refusal(CopyArgs { images: [], ..copied.clone() }, false).starts_with("name the image that copies the volumes ")
+        bounded.Script.on("docker inspect db", bounded.said(r#"[{"State":{"Running":true}}]"#))
+        assert refusal(CopyArgs { containers: ["db"], ..between_hosts() }, false)
+            == "db is running on unix:///a.sock: stop it first, so its volumes are copied as they stay."
+        assert !bounded.Script.lines().any({ line => line.contains(" create ") || line.contains(" rm ") })
+    }
+}

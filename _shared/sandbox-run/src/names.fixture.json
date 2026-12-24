@@ -24,7 +24,7 @@
         ]
     },
     "hostnameSlugs": {
-        "about": "The slug a hostname names a sandbox by: its first label, lowercased as DNS reads it, and none for an empty label. sandbox-run's slugOfHostname (TS) and ic's slug_of_hostname (util.rs, which connect.rs names a container by) are each held to these.",
+        "about": "The slug a hostname names a sandbox by: its first label, lowercased as DNS reads it, and none for an empty label. sandbox-run's slugOfHostname (TS) and ic's slug_of_hostname (util.blood, which connect.blood names a container by) are each held to these.",
         "vectors": [
             { "hostname": "sandbox-3c469e9d6c58.sbx.intentic.dev", "slug": "sandbox-3c469e9d6c58" },
             { "hostname": "My-Box.example.com", "slug": "my-box" },

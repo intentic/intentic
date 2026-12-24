@@ -1,0 +1,262 @@
+/// Reading the bottom bar's counts for the open sandbox. A `/events` frame says which reads went stale; they go in one round once the
+/// frames after it have come, and only while the app is in sight.
+namespace mobile
+
+fn counts_key(sandbox: str) -> str { "counts:$sandbox" }
+
+/// `sandbox` is opening: its kept counts are said at once, and read again once its link says hello.
+fn counts_for(core: Core, mut s: State, sandbox: str) needs { Events, Process, mobile.store.Sqlite } {
+    let tier: Option<mobile.wire.MemberTier> = if s.summary(sandbox) is .Some(summary) { .Some(summary.tier_here()) } else { .None }
+    if s.tally.is_of(sandbox) {
+        s.tally.tier = tier
+    } else {
+        s.tally = std.Default.default<mobile.counts.Tally>()
+        s.tally.sandbox = .Some(sandbox.clone())
+        s.tally.tier = tier
+        s.tally.kept = kept_json<mobile.counts.Kept>(core, counts_key(sandbox)) ?? std.Default.default<mobile.counts.Kept>()
+        s.tally_turn += 1
+    }
+    say_counts(mut s)
+}
+
+/// Says the counts when the bar's numbers moved.
+priv fn say_counts(mut s: State) needs { Events } {
+    let .Some(sandbox) = s.tally.sandbox.clone() else { return }
+    let counts = s.tally.counts()
+    let next: Option<mobile.bridge.BarCounts> = .Some(counts.clone())
+    if s.tally.said == next { return }
+    s.tally.said = next
+    Events.say(.Counts { sandbox, counts })
+}
+
+/// The tally's counts were `before`: they are kept where they changed, and said.
+priv fn recounted(core: Core, mut s: State, before: mobile.counts.Kept) needs { Events, Process, mobile.store.Sqlite } {
+    if s.tally.kept != before && s.tally.sandbox is .Some(sandbox) { keep_json(core, counts_key(sandbox), s.tally.kept) }
+    say_counts(mut s)
+}
+
+/// The board was said: its Attention cards are the Agents tile's count.
+fn count_board(core: Core, mut s: State, sandbox: str, cards: [mobile.bridge.BoardCard]) needs { Events, Process, mobile.store.Sqlite } {
+    if !s.tally.is_of(sandbox) { return }
+    let before = s.tally.kept.clone()
+    s.tally.kept.attention = mobile.counts.attention(cards)
+    recounted(core, mut s, before)
+}
+
+/// The roster read whole came with the automation wakes held for a yes.
+fn held_wakes(core: Core, mut s: State, sandbox: str, held: u32) needs { Events, Process, mobile.store.Sqlite } {
+    if !s.tally.is_of(sandbox) { return }
+    let before = s.tally.kept.clone()
+    s.tally.kept.held = held
+    recounted(core, mut s, before)
+}
+
+/// The link said hello: what the daemon serves, and every count read again.
+fn counts_hello(core: Core, mut s: State, sandbox: str, hello: mobile.wire.Hello) needs { Tasks } {
+    if !s.tally.is_of(sandbox) { return }
+    s.tally.threads = .Some(serves(hello, "GET /s2s/threads"))
+    s.tally.tasks = serves(hello, "GET /s2s/tasks")
+    s.tally.judges = serves(hello, "GET /system/needs-you")
+    counts_stale(core, mut s, sandbox, mobile.counts.ALL)
+}
+
+/// A daemon from before it listed its routes is taken to serve them.
+priv fn serves(hello: mobile.wire.Hello, route: str) -> bool { if hello.raw_routes is .Some(routes) { routes.contains(route) } else { true } }
+
+/// The reads in `stale` stand on something that moved: they go in the next round.
+fn counts_stale(core: Core, mut s: State, sandbox: str, stale: u32) needs { Tasks } {
+    if stale == 0 || !s.tally.is_of(sandbox) { return }
+    s.tally.pending |= stale
+    if s.tally.reading { return }
+    s.tally.reading = true
+    Tasks.start(core, .Count { errand: s.visit.share(), sandbox: sandbox.clone(), turn: s.tally_turn })
+}
+
+/// The Apps tile's computers are due to be asked again: only while the tile shows, for a reader who may run things. No daemon pushes a
+/// computer's runs; the web's Apps tile asks as often.
+fn devices_due(core: Core, mut s: State, sandbox: str) needs { Tasks } {
+    if s.tally.kept.run_shown && s.tally.at_least(.Maintainer) { counts_stale(core, mut s, sandbox, mobile.counts.DEVICES) }
+}
+
+/// The app came back into sight: the reads asked for while it was away go now.
+fn counts_in_sight(core: Core, mut s: State) needs { Tasks } {
+    if s.tally.sandbox.clone() is .Some(sandbox) { counts_stale(core, mut s, sandbox, s.tally.pending) }
+}
+
+/// Rounds of reads for `sandbox` until none is asked for. What the tally is made for may change meanwhile: `turn` says it did.
+fn count(core: Core, sandbox: str, turn: u64, errand: mobile.net.Errand) needs { Means } {
+    loop {
+        // The frames after the one that asked come first.
+        if errand.wait(core.pace.settle) is .Ended { return }
+        let ready = daemon(core, sandbox) is .Some(_)
+        let round: Option<Counted> = Shared.with_mutex(core.state) { mut s => if errand.is_over() { .None } else { next_round(mut s, turn, ready) } }
+        let .Some(round) = round else { return }
+        let found = round.read(core, sandbox, errand)
+        Shared.with_mutex(core.state) { mut s =>
+            if !errand.is_over() && s.tally_turn == turn {
+                let before = s.tally.kept.clone()
+                for one in found { put(mut s.tally.kept, one) }
+                recounted(core, mut s, before)
+            }
+        }
+    }
+}
+
+/// What the next round reads; with nothing to read now, the reads asked for wait for the app's return or the link's next hello.
+priv fn next_round(mut s: State, turn: u64, ready: bool) -> Option<Counted> {
+    if s.tally_turn != turn { return .None }
+    if !ready || s.visible != .Some(true) || s.tally.pending == 0 {
+        s.tally.reading = false
+        return .None
+    }
+    let round = Counted {
+        wanted: s.tally.pending, tier: s.tally.tier.clone(), threads: s.tally.serves_threads(), tasks: s.tally.tasks
+        judges: s.tally.judges
+    }
+    s.tally.pending = 0
+    .Some(round)
+}
+
+/// A round of reads: what is wanted, what this reader's tier is shown of it, and what the daemon's hello said it serves.
+priv struct Counted {
+    wanted: u32
+    tier: Option<mobile.wire.MemberTier>
+    threads: bool
+    tasks: bool
+    judges: bool
+}
+
+/// What one read found; a read that failed finds nothing, and the count stays as it was.
+enum Found {
+    Workspace(u32)
+    Messages(u32)
+    Panels { shown: bool, running: bool }
+    Devices(bool)
+    Needs(Vec<mobile.bridge.NeedsRow>)
+    Settings(Option<mobile.bridge.WhenAway>)
+    Hosts(u32)
+    Held(u32)
+}
+
+priv fn Counted.asks(c: Counted) -> Vec<(u32, str)> {
+    let rank: u8 = if c.tier is .Some(tier) { tier.rank() } else { 0 }
+    let guest = c.tier is .Some(.Guest)
+    // Run is a maintainer's: it starts programs on the owner's computers.
+    let maintains = rank >= mobile.wire.MemberTier.rank(.Maintainer)
+    let all: [(u32, bool, str); 8] = [
+        (mobile.counts.CHANGES, true, mobile.wire.CHANGES.path),
+        (mobile.counts.MESSAGES, !guest && c.threads, mobile.wire.THREADS.path),
+        (mobile.counts.PANELS, maintains, mobile.wire.PANELS.path),
+        (mobile.counts.DEVICES, maintains, mobile.wire.RUN_TARGETS.path),
+        (mobile.counts.NEEDS, !guest && c.judges, mobile.wire.NEEDS_YOU.path),
+        (mobile.counts.SETTINGS, !guest, mobile.wire.SETTINGS.path),
+        (mobile.counts.HOSTS, !guest, mobile.wire.HOSTS.path),
+        (mobile.counts.HELD, true, mobile.wire.AGENTS.path),
+    ]
+    let wanted: Vec<(u32, str)> = []
+    for i in 0..all.len() {
+        let (read, shown, path) = all[i]
+        if c.wanted & read != 0 && shown { wanted.push((read, path.clone())) }
+    }
+    wanted
+}
+
+/// One round: each wanted read this reader's tier is shown, at once, then the reads that stand on those.
+priv fn Counted.read(c: Counted, core: Core, sandbox: str, errand: mobile.net.Errand) -> Vec<Found> needs { Means } {
+    let asks = c.asks()
+    let wants: Vec<Want> = []
+    for (_, path) in asks { wants.push(from(sandbox, path)) }
+    let found: Vec<Found> = []
+    if c.wanted & mobile.counts.NEEDS != 0 && !c.judges { found.push(.Needs(mobile.counts.for_older_daemon())) }
+    let threads: Option<mobile.wire.S2sThreads> = .None
+    let after: Vec<Want> = []
+    let answers = read_all(core, wants, errand)
+    for i in 0..asks.len() {
+        let read: u32 = asks[i].0
+        if answers[i] is .Err(why) { note("count ${asks[i].1}: ${why.message()}") }
+        if read == mobile.counts.MESSAGES {
+            threads = (try read_of<mobile.wire.S2sThreads>(answers[i])).ok()
+            continue
+        }
+        if read == mobile.counts.DEVICES {
+            if (try read_of<mobile.wire.RunTargets>(answers[i])) is .Ok(targets) {
+                for device in targets.devices_to_ask() { after.push(from(sandbox, "${mobile.wire.RUNS_ACTIVE.path}${mobile.wire.runs_query(device)}")) }
+                if after.is_empty() { found.push(.Devices(false)) }
+            }
+            continue
+        }
+        if (try found_in(read, answers[i])).ok() is .Some(one) { found.push(one.clone()) }
+    }
+    let devices = after.len()
+    let held = threads is .Some(_) && c.tasks
+    if held { after.push(from(sandbox, mobile.wire.TASKS.path)) }
+    let more = read_all(core, after, errand)
+    if devices > 0 {
+        let up = false
+        for i in 0..devices { if (try read_of<mobile.wire.DeviceRuns>(more[i])) is .Ok(runs) && runs.up() { up = true } }
+        found.push(.Devices(up))
+    }
+    if threads is .Some(list) {
+        let tasks: Option<mobile.wire.S2sTasks> = if held { (try read_of<mobile.wire.S2sTasks>(more[devices])).ok() } else { .None }
+        found.push(.Messages(list.waiting(tasks)))
+    }
+    found
+}
+
+priv fn from(sandbox: str, path: str) -> Want { .From { sandbox: sandbox.clone(), way: .Held, route: get(path) } }
+
+priv fn found_in(read: u32, answer: Result<mobile.net.Told, mobile.session.SessionError>) -> Found fails { mobile.session.SessionError } {
+    match read {
+        // A reader the changes are not shown has none.
+        r if r == mobile.counts.CHANGES => {
+            if answer is .Err(why) && is_status(why, 403) { return .Workspace(0) }
+            .Workspace(read_of<mobile.wire.GitChanges>(answer)?.recordable())
+        }
+        r if r == mobile.counts.PANELS => {
+            let panels = read_of<mobile.wire.Panels>(answer)?
+            .Panels { shown: !panels.is_empty(), running: panels.running() }
+        }
+        r if r == mobile.counts.NEEDS => .Needs(mobile.counts.needs_rows(read_of<mobile.wire.NeedsYou>(answer)?.rows))
+        r if r == mobile.counts.SETTINGS => .Settings(mobile.counts.away_of(read_of<mobile.wire.SettingsRead>(answer)?))
+        r if r == mobile.counts.HOSTS => .Hosts(read_of<mobile.wire.Hosts>(answer)?.live())
+        _ => .Held(read_of<mobile.wire.AgentsList>(answer)?.held.len().to_u32())
+    }
+}
+
+priv fn put(mut kept: mobile.counts.Kept, found: Found) {
+    match found {
+        .Workspace(files) => kept.workspace = .Some(files)
+        .Messages(waiting) => kept.messages = .Some(waiting)
+        .Panels { shown, running } => {
+            kept.run_shown = shown
+            kept.panels_running = running
+        }
+        .Devices(up) => kept.devices_running = up
+        .Needs(rows) => kept.rows = rows.clone()
+        .Settings(when_away) => kept.when_away = when_away.clone()
+        .Hosts(live) => kept.live = .Some(live)
+        .Held(held) => kept.held = held
+    }
+}
+
+/// Says the owner is leaving the open sandbox, or is still there after all: the setting read fresh and written back with only `leftAt`
+/// moved, as the web's moon writes it. The moon says it at once; the write's own `workspaceChanged` frame reads it again.
+fn leave(core: Core, leaving: bool, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    let settings = asked<std.json.Value>(core, sandbox, .Held, get(mobile.wire.SETTINGS.path), errand)?
+    let away = settings.get_view("whenAway") ?? fail .Http(.Decode("the settings carry no whenAway"))
+    if !away.is_object() { fail .Http(.Decode("the settings carry no whenAway")) }
+    // Moved in the JSON as it was served, so a field this app does not know goes back as it came.
+    let left: Option<std.json.Value> = if leaving { .Some(std.json.Value.from_i64(now().at)) } else { .None }
+    let change = "{\"whenAway\":${jsonx.encode(with_member(away, "leftAt", left))}}"
+    let when_away: Option<mobile.bridge.WhenAway> = if (try jsonx.decode<mobile.wire.SettingsRead>(change)) is .Ok(read) { mobile.counts.away_of(read) } else { .None }
+    let _ = asked<std.json.Value>(core, sandbox, .Held, post(mobile.wire.SETTINGS_PATCH.path, change), errand)?
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() && s.tally.is_of(sandbox) {
+            let before = s.tally.kept.clone()
+            s.tally.kept.when_away = when_away
+            recounted(core, mut s, before)
+        }
+    }
+    .Done
+}

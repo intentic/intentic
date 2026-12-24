@@ -1,0 +1,28 @@
+namespace ic.sandbox
+
+/// What becomes of the turns a restart of this run cuts.
+@derive(Copy, Eq, Show)
+pub enum Resume {
+    /// The daemon is asked to run them again on the far side of it.
+    Ask,
+    /// `--no-resume`: they wait for a person.
+    Decline,
+    /// `ic sandbox stop --resume`: a stop is a planned pause, and they go on at the next start.
+    Pause,
+}
+
+/// How this run goes about the sandboxes it touches, read off its command line before anything runs.
+@derive(Copy, Eq, Show)
+pub struct Manner {
+    resume: Resume = Resume.Ask
+    /// The machine agent's unattended round runs it (its keeper, sleep or watch): every restart intent it leaves on a
+    /// sandbox names the keeper rather than a person's ic.
+    by_keeper: bool = false
+}
+
+pub shareable service Asked { fn manner() -> Manner; }
+
+pub layer Asked.For(asked: Manner): Asked needs {} { fn manner() -> Manner { asked } }
+
+/// A run its command line asks nothing special of.
+pub layer Asked.Plainly: Asked needs {} { fn manner() -> Manner { Manner {} } }

@@ -1,0 +1,135 @@
+/// WHAT ic HAS DONE TO A SANDBOX, REMEMBERED WHERE EVERY SIDE CAN READ IT. The keeper's memory of a repair used to last
+/// one ic run, and a restart made through ic does not raise Docker's own restart count, so a sandbox that came up, died
+/// and was restarted every five minutes looked to every sweep like a sandbox restarted once. `/history/.ic/repairs.json`
+/// keeps, per kind of repair, how many were made through ic, when the last one was, and the moments of the automatic
+/// ones within the last two hours. After three automatic restarts in that window the keeper stops restarting by itself
+/// and asks a person instead: a fourth restart of something three did not fix is a loop, and its cause is an update to
+/// roll back or a log to read. A person's own restart is counted, and never held against them.
+///
+/// The file is on a volume the sandbox itself writes, so every number in it may be anything.
+namespace ic.sandbox.ledger
+
+pub const FILE: str = "/history/.ic/repairs.json"
+
+/// The window the automatic restarts are counted in, and how many of them it takes to stop.
+pub const WINDOW_MS: u64 = 2 * 60 * 60_000
+pub const AUTO_RESTARTS_MAX: u64 = 3
+
+/// The kinds a ledger counts.
+pub const RESTART: str = "restart"
+pub const START: str = "start"
+
+/// `ic sandbox sleep`: counted like any other, and never against the keeper's restart limit, which counts restarts
+/// alone. The wake after it is a person's start.
+pub const SLEEP: str = "sleep"
+
+/// One kind of repair: how many were made through ic, the last one's moment, and the automatic ones still inside the
+/// window.
+@derive(Eq, Show)
+pub struct Entry {
+    count: u64 = 0
+    last: u64 = 0
+    auto: Vec<u64> = []
+}
+
+/// What was done, by kind, in the order of the alphabet.
+@derive(Eq, Show)
+pub struct Ledger { entries: Vec<(str, Entry)> = [] }
+
+/// The automatic restarts that stopped the keeper's own: how many, and the first of them.
+@derive(Copy, Eq, Show)
+pub struct Exhausted {
+    count: u64
+    since: u64
+}
+
+/// The file's JSON read; anything this build does not understand is left out rather than refused.
+pub fn Ledger.parse(value: std.json.Value) -> Ledger {
+    let entries: Vec<(str, Entry)> = []
+    for (kind, entry) in ic.json.members(value, "") {
+        let auto: Vec<u64> = []
+        for moment in ic.json.list(entry, "/auto") { if moment.as_u64() is .Some(at) { auto.push(at) } }
+        let count = ic.json.count(entry, "/count") ?? 0
+        entries.push((kind.clone(), Entry { count, last: ic.json.count(entry, "/last") ?? 0, auto }))
+    }
+    Ledger { entries }
+}
+
+/// The file's JSON, and what `--json` reports.
+pub fn Ledger.json(ledger: Ledger) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = []
+    for (kind, entry) in ledger.entries {
+        let auto: Vec<std.json.Value> = [ic.json.num(at) for at in entry.auto]
+        fields.push((kind.clone(), ic.json.object([
+            ("count", ic.json.num(entry.count)),
+            ("last", ic.json.num(entry.last)),
+            ("auto", ic.json.items(auto)),
+        ])))
+    }
+    ic.json.object(fields)
+}
+
+/// What is known of one kind: nothing done, for one never noted.
+pub fn Ledger.of(ledger: Ledger, kind: str) -> Entry {
+    for (name, entry) in ledger.entries { if name == kind { return entry.clone() } }
+    Entry {}
+}
+
+/// The ledger with one more repair of `kind` at `at`; an automatic one is also remembered in the window, and the
+/// moments that left it are dropped.
+pub fn Ledger.noted(ledger: Ledger, kind: str, at: u64, auto: bool) -> Ledger {
+    let before = ledger.of(kind)
+    let moments = before.auto.clone()
+    if auto { moments.push(at) }
+    let entry = Entry {
+        count: before.count.saturating_add(1),
+        last: if at > before.last { at } else { before.last },
+        auto: within(moments, at),
+    }
+    let entries: Vec<(str, Entry)> = [one.clone() for one in ledger.entries if one.0 != kind]
+    entries.push((kind.clone(), entry))
+    entries.sort_by({ a, b => a.0.cmp(b.0) })
+    Ledger { entries }
+}
+
+/// Whether the keeper has restarted this sandbox by itself often enough, recently enough, to stop.
+pub fn Ledger.restarts_exhausted(ledger: Ledger, now: u64) -> Option<Exhausted> {
+    let recent = within(ledger.of(RESTART).auto, now)
+    if recent.len() < AUTO_RESTARTS_MAX { return .None }
+    let since = recent[0]
+    for moment in recent { if moment < since { since = moment } }
+    .Some(Exhausted { count: recent.len(), since })
+}
+
+/// The moments that lie in the window ending at `now`. One in the future counts as now.
+priv fn within(moments: [u64], now: u64) -> Vec<u64> {
+    [moment for moment in moments if now.saturating_sub(moment) < WINDOW_MS]
+}
+
+/// The ledger on this container's volume; an absent or unreadable one is an empty ledger, which only ever errs toward
+/// the keeper doing what it did before the ledger existed.
+pub fn read(container: str) -> Ledger needs { ic.docker.Cli, std.sys.Fs } {
+    if ic.sandbox.inside.read(container, FILE) is .Found { value } { Ledger.parse(value) } else { Ledger {} }
+}
+
+/// Counts one repair of `kind` made to `slug` through ic, at the container's own moment. Best-effort: the repair is
+/// what matters, and its count is only a guard on the next one. The caller holds the sandbox's lock, which orders the
+/// read and the write on this side.
+pub fn note(slug: str, kind: str, auto: bool) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    if ic.sandbox.inside.holder(slug) is .Some(holder) { note_on(holder, kind, auto) }
+}
+
+/// [[note]], on the container a caller has just inspected (before a restart, or a start of one that runs), which holds
+/// the volume.
+pub fn note_on(holder: str, kind: str, auto: bool) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    note_at(holder, ic.sandbox.inside.now_for(holder), kind, auto)
+}
+
+/// [[note_on]] for a repair made at `at`, a moment the caller took before making it: a start from a stop is counted once
+/// docker has been asked for it ([[ic.sandbox.power]]), so nothing the count costs stands in front of it, and the moment
+/// still falls before the daemon start it explains. The write asks whether the container runs by then, since it goes
+/// into a running one through a rename.
+pub fn note_at(holder: str, at: u64, kind: str, auto: bool) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let next = read(holder).noted(kind, at, auto)
+    let _ = ic.sandbox.inside.write_stamped(holder, FILE, next.json())
+}

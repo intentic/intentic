@@ -1,0 +1,202 @@
+/// `ic sandbox egress`: WHAT A SANDBOX MAY REACH AROUND THE MACHINE IT RUNS ON.
+///
+/// A sandbox reaches the internet and, through Docker's NAT, whatever its host reaches: the owner's LAN, the host itself,
+/// networks behind a VPN, link-local metadata. Its agent is root in the container and may hold NET_ADMIN or run
+/// privileged, so the fence lives in the host's network namespace, as nftables rules ic owns (egress/render.blood says
+/// which and why, egress/helper.blood how they get there, egress/settle.blood what happens when they do not). The policy
+/// is the sandbox's channel record's (`egress_policy`, record.blood), so every restart path keeps it; the machine's own
+/// word over it is `/etc/intentic/os.json`'s `egress` on Intentic OS, else `~/.intentic/egress.json`.
+///
+/// ic checks no signature and no tightening: its local caller is the machine's owner. The machine agent is the gate for a
+/// change that comes from anywhere else.
+namespace ic.sandbox.egress
+
+/// The machine's baseline, with a sentence for anything in it that did not read.
+pub fn baseline() -> (policy.Baseline, Vec<str>) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if ic.os.policy.egress(ic.os.Paths.here())? is .Some(on_os) { return on_os }
+    let path = ic.files.join(ic.logfile.intentic_home(), "egress.json")
+    let said: Vec<str> = []
+    let tightest = policy.Baseline { minimum: .InternetOnly }
+    match ic.files.read(path) {
+        .Absent => (policy.Baseline {}, said),
+        .Unreadable { why } => {
+            said.push("$path could not be read ($why); every sandbox is held at internet-only until it reads.")
+            (tightest, said)
+        },
+        .Text { text } => if ic.json.parse(text) is .Some(value) {
+            let held = policy.baseline_over(policy.Baseline {}, path, value, mut said)
+            (held, said)
+        } else {
+            said.push("$path is not JSON; every sandbox is held at internet-only until it reads.")
+            (tightest, said)
+        },
+    }
+}
+
+/// [[baseline]], and the tightest one when it cannot be had.
+fn machines_word() -> (policy.Baseline, Vec<str>) needs { std.sys.Env, std.sys.Fs } {
+    try { baseline()? } catch {
+        e => (policy.Baseline { minimum: .InternetOnly }, ["${e.said} Every sandbox is held at internet-only until it reads."]),
+    }
+}
+
+/// After a start, restart, recreate or setup ic performed: the sandbox's rules, synchronously, when it has a policy
+/// that fences it or ic put rules in for it before. Nothing at all for a sandbox that never had any.
+pub fn after_start(slug: str) needs { ic.Device } { let _ = settle.settle(.Some(["$slug"])) }
+
+/// [[after_start]] for a verb that may have named no sandbox: it then acted on the only one here.
+pub fn after_start_of(slug: Option<str>) needs { ic.Device } {
+    if slug is .Some(named) { after_start(named); return }
+    let here = ic.sandbox.list_slugs()
+    if here.len() == 1 { after_start(here[0]) }
+}
+
+/// The whole table out of its host's namespace, while the engine about to be removed still answers: a removed engine
+/// would otherwise leave it behind for the next one to inherit.
+pub fn drop_table() needs { ic.Device } {
+    let images = helper.images([])
+    let .Ok(engine) = try helper.read_engine(images) else { return }
+    if engine.table is .Absent { return }
+    let _ = helper.put(images, render.without_table())
+}
+
+/// A sandbox removed: its chains and sets go, and what ic remembered of them. What an engine that does not answer may
+/// still hold is remembered, and the watch's round takes it out.
+pub fn forget(slug: str) needs { ic.Device } {
+    if status.read_applied(slug) is .None { return }
+    let images = helper.images([])
+    let .Ok(engine) = try helper.read_engine(images) else { return }
+    let id = render.id(slug)
+    let there = match engine.table {
+        .Absent => false,
+        .Unknown => true,
+        .Held { json } => status.ids_in(json).contains(id),
+    }
+    if there && !(helper.put(images, render.transaction([.Remove { id }])) is .Ran { .. }) { return }
+    status.forget_applied(slug)
+}
+
+/// The watch's round (the machine agent runs `ic sandbox watch` every minute): every rule reasserted, the counters read,
+/// each sandbox's status written into it. What fails is failed closed and said. With none named it is every sandbox
+/// here and every one ic put rules in for that is gone since, so its rules go with it.
+pub fn round(slug: Option<str>) needs { ic.Device } {
+    let slugs: Vec<str> = if slug is .Some(named) { [named.clone()] } else {
+        let all = ic.sandbox.list_slugs()
+        all.append_move(status.remembered())
+        ic.sandbox.each_once(all)
+    }
+    settle.settle_free(slugs, .None)
+}
+
+/// A listing row's status: what the record holds, the baseline and what ic last did, with the container's own privilege
+/// for `advisory`. Asks the engine nothing.
+pub fn listed(slug: str, held: Option<policy.Policy>, base: policy.Baseline, inspected: std.json.Value) -> std.json.Value
+    needs { awslc.Native, std.sys.Env, std.sys.Fs }
+{
+    status.assemble(held, base, status.read_applied(slug), .Some(facts.advisory(facts.container(inspected))))
+}
+
+/// `ic sandbox egress <slug> --policy <JSON>`: the whole policy, saved only once its rules are in, or the sandbox is not
+/// running, when they go in at its next start.
+pub fn set(slug: str, policy: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    let asked = ic.sandbox.egress.policy.canonical(ic.sandbox.egress.policy.parse(policy)?)
+    ic.docker.require_daemon()?
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    defer held.release()
+    let before: Vec<str> = if status.read_applied(slug) is .Some(last) { last.fenced_networks.clone() } else { [] }
+    let found = plan.see(slug, before)
+    if found.unsure is .Some(why) {
+        fail ic.Fail {
+            said: ic.ui.explain("$slug's egress policy was left as it is.", .Some(why.clone()), .Some("set the policy again once docker answers.")),
+        }
+    }
+    if found.inspected is .None && !ic.docker.container_exists(ic.sandbox.parked_of(slug)) {
+        fail ic.Fail { said: ic.sandbox.missing(slug) }
+    }
+    if plan.kept_elsewhere(found) is .Some(keeper) {
+        let why = "${ic.sandbox.side.sentence(keeper)} It holds this sandbox's policy, and only ic there changes it."
+        let next = "run the same command on that side (${keeper.name()})."
+        fail ic.Fail { said: ic.ui.explain("$slug's egress policy was left as it is.", .Some(why), .Some(next)) }
+    }
+    let saved = ic.record.read(slug)?
+    let previous = saved.egress.clone()
+    // The record holds it while the rules go in, so the round that puts them in reads it; put back if they do not.
+    ic.record.write(slug, ic.record.ChannelRecord { egress: .Some(asked.clone()), ..saved })?
+    let shown: Option<std.json.Value> = .None
+    for (_, status) in settle.settle_closing(.Some(["$slug"]), false, .None) { shown = .Some(status.clone()) }
+    let state = if shown is .Some(status) { ic.json.text(status, "/state") ?? "pending" } else { "pending" }
+    if found.running() && (state == "failed" || state == "unsupported") {
+        let reason: Option<str> = if shown is .Some(status) { ic.json.text(status, "/reason") } else { .None }
+        let now = ic.record.read(slug)?
+        ic.record.write(slug, ic.record.ChannelRecord { egress: previous, ..now })?
+        // The rules the policy before it fenced with go back in (a sandbox stopped by the attempt stays stopped).
+        let _ = settle.settle(.Some(["$slug"]))
+        let why = "its rules could not be put in: ${reason ?? "the rules could not be put in"}"
+        fail ic.Fail {
+            said: ic.ui.explain("$slug's egress policy was not saved.", .Some(why), .Some("fix what that names, then set the policy again.")),
+        }
+    }
+    ic.sandbox.mirror.push(slug)
+    let answer = if shown is .Some(status) { status.clone() } else {
+        let (base, _) = machines_word()
+        status.assemble(.Some(asked), base, status.read_applied(slug), .None)
+    }
+    if json { ic.sandbox.fix.report.emit(jsonx.encode(answer)) } else {
+        ic.ui.Screen.done("$slug's egress policy is saved: ${sentence(answer)}")
+    }
+}
+
+/// The status in words.
+fn sentence(shown: std.json.Value) -> str {
+    let profile = ic.json.text(shown, "/effectiveProfile") ?? "open"
+    match ic.json.text(shown, "/state") ?? "off" {
+        "off" => "open, nothing fenced.",
+        "enforced" => if ic.json.flag(shown, "/advisory") == .Some(true) {
+            "$profile, enforced (advisory: it runs privileged, as the host's root)."
+        } else { "$profile, enforced." },
+        "pending" => "$profile, put in when it next starts.",
+        state => "$profile, $state: ${ic.json.text(shown, "/reason") ?? ""}",
+    }
+}
+
+/// `ic sandbox egress <slug> [--json]`: the sandbox's EgressStatus, its counters read fresh when it is fenced.
+pub fn show(slug: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    let held = ic.record.read(slug)?.egress
+    let (base, _) = machines_word()
+    let applied = status.read_applied(slug)
+    let running = ic.docker.inspect(ic.sandbox.container_of(slug), "{{.State.Running}}") == .Some("true")
+    if running && applied is .Some(before) && before.state == "enforced" {
+        let read = try helper.read_engine(helper.images([]))
+        if read is .Ok(engine) && engine.table is .Held { json: table } {
+            // Read again: a round may have written it while the engine was asked.
+            applied = status.read_applied(slug)
+            if applied is .Some(last) {
+                let fresh = status.Applied { blocked: status.blocked(table, slug, ic.util.now_ms()), ..last.clone() }
+                status.write_applied(slug, fresh)
+                applied = .Some(fresh)
+            }
+        }
+    }
+    let advisory: Option<bool> = .None
+    if (try plan.inspect_container(ic.sandbox.container_of(slug))) is .Ok(.Some(inspected)) {
+        advisory = .Some(facts.advisory(facts.container(inspected)))
+    }
+    let shown = status.assemble(held, base, applied, advisory)
+    if json { return ic.sandbox.fix.report.emit(jsonx.encode(shown)) }
+    ic.ui.Screen.report("intentic · $slug's egress", .None)
+    ic.ui.Screen.plain(sentence(shown))
+    for entry in ic.json.list(shown, "/policy/allow") { ic.ui.Screen.plain("  allow ${jsonx.encode(entry)}") }
+    let refused = ic.json.list(shown, "/blocked")
+    for i in 0..std.num.min(refused.len(), 10) {
+        let one = refused[i].clone()
+        let port = if ic.json.count(one, "/port") is .Some(number) { ":$number" } else { "" }
+        let packets = if ic.json.find(one, "/packets") is .Some(count) { jsonx.encode(count) } else { "null" }
+        ic.ui.Screen.plain(
+            "  refused ${ic.json.text(one, "/to") ?? "?"}$port ${ic.json.text(one, "/protocol") ?? "?"} ×$packets",
+        )
+    }
+}
+
+pub fn follow() needs { ic.Device } fails { ic.Fail } { events.follow()? }

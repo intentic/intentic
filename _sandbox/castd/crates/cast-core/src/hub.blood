@@ -1,0 +1,634 @@
+/// What the capture, encode, sound and server tasks share: who is connected, what each viewer has acknowledged, who drives
+/// the window, and the picture's geometry.
+///
+/// Everything is behind one lock, [[Hub.state]], held for microseconds and never while waiting. A call reads the clock
+/// before it takes the lock. Nobody is woken under it either: a method that changed what somebody waits for wakes them once
+/// it has let go, and a task that changes the state itself calls [[Hub.wake]] or [[Hub.tell]] after.
+///
+/// Who waits, and on what:
+///
+/// - **The capture loop** on its poller, which [[Hub.wake]] wakes (a join, an ack, a keyframe asked for, a resize, a stop).
+/// - **A server's loop** on its own poller, by the wakers `Hub.new` was given. [[Hub.tell]] wakes it whenever a viewer was
+///   sent something, a picture opened at a new size, a screenshot is ready, or, while anybody asked for it
+///   ([[Hub.watch_changes]]), the screen changed. A wake says only to look again: at each viewer's queue, and at whatever
+///   request is waiting.
+/// - **The sound task** on the bell [[Hub.listeners]] while nobody listens.
+/// - **A platform's own task** on the waker it gave [[Hub.on_stop]].
+namespace cast.hub
+
+const MS: u64 = 1_000_000
+
+pub struct Hub {
+    pub state: std.sync.Mutex<State>
+    pub counts: std.sync.Mutex<Counts>
+    /// When each part of the picture last changed (`/wait`).
+    pub activity: cast.wait.Activity
+    /// Rung whenever a viewer turns sound on or off or leaves, and when the pipeline stops.
+    pub listeners: cast.wake.Bell
+    /// Set once the pipeline was asked to stop: the capture, encode and sound tasks end, and nothing exits the process.
+    priv stopped: std.sync.Atomic<bool>
+    /// How many requests wait for the screen to change.
+    priv watching: std.sync.Atomic<u32>
+    /// The capture loop's, and the servers'.
+    priv news: std.sys.Waker
+    priv servers: Vec<std.sys.Waker>
+    priv stopping: std.sync.Mutex<Vec<std.sys.Waker>>
+    /// When the hub was made, by the clock.
+    pub started_at: u64
+}
+
+/// How much was done, for `/stats` and the bitrate.
+@derive(Eq, Show, Default)
+pub struct Counts {
+    pub captured: u64
+    pub encoded: u64
+    pub bytes: u64
+    pub encode_us: u64
+    pub grab_us: u64
+    pub convert_us: u64
+    /// Captures the steering viewer's link held back.
+    pub flow_blocked: u64
+    pub paintovers: u64
+    pub keyframes: u64
+    /// The last keyframe's size, in bytes.
+    pub key_bytes: u64
+    pub refines: u64
+    pub skipped: u64
+    /// Exact copies sent (one per viewer each went to), and their pixels' bytes.
+    pub lossless: u64
+    pub lossless_bytes: u64
+    /// The same of packed ones, a message each, how long packing took, and the tiles not worth their bytes.
+    pub packed: u64
+    pub packed_bytes: u64
+    pub pack_us: u64
+    pub photo_tiles: u64
+    /// From the first damage to the capture of it.
+    pub damage_wait_us: u64
+    /// From the damage to its frame in every viewer's queue.
+    pub send_lat_us: u64
+}
+
+/// What a resize asks of the screen: its size in display pixels, and how many of them make a CSS pixel.
+@derive(Copy, Eq, Show)
+pub struct Resize {
+    pub size: cast.geometry.Size
+    pub scale: f64
+}
+
+/// Where the pointer was last said to be, in picture pixels, and the message that said it.
+struct Pointer { x: i32, y: i32, json: str }
+
+pub struct State {
+    pub clients: Vec<cast.viewer.Client>
+    next_id: u64
+    /// The picture's size in display pixels (the crop's when there is one), and the whole screen's.
+    pub size: cast.geometry.Size
+    pub screen: cast.geometry.Size
+    /// The region of the screen the picture is. None when it is the whole screen.
+    pub crop: Option<cast.geometry.Rect>
+    /// A new region the program asked for, and a size the driving viewer did: the capture loop opens the screen again for
+    /// either.
+    pub crop_ask: Option<cast.geometry.Rect>
+    pub resize_ask: Option<Resize>
+    /// The smallest and largest screen a resize may set. None when the screen keeps its size (a crop, somebody's own
+    /// monitor).
+    pub limits: Option<cast.geometry.ResizeLimits>
+    /// A size the program pinned the screen to (an emulated phone): viewers' boxes are remembered meanwhile, not applied.
+    pub pinned: Option<cast.viewer.WantSize>
+    /// Display pixels per CSS pixel, as the driving viewer last asked.
+    pub scale: f64
+    /// The H.264 codec string of the current stream (`avc1.64001f`), the encoder it comes from, and how many stripes the
+    /// picture is cut into.
+    pub codec: str
+    pub encoder: str
+    pub stripes: u64
+    /// The sound's format, when there is sound.
+    audio: Option<browser_wire.MediaAudio>
+    /// Whether a viewer may offer a peer connection.
+    pub rtc: bool
+    /// What the encoder aims at now, kbit/s, and the most it may reach across a network, which a track's congestion control
+    /// probes toward.
+    pub target_kbps: u32
+    pub ceiling_kbps: u32
+    /// The viewer the bitrate follows now (0: none), and whether it is on this computer's loopback, where motion is encoded
+    /// at the local quality.
+    pub steering: u64
+    pub local_steering: bool
+    /// Frames per second the capture aims at now; 0 before the first capture.
+    pub fps: u32
+    /// The latest cursor message, for a viewer that joins.
+    cursor: Option<str>
+    pointer: Option<Pointer>
+    /// When a viewer last did what the screen is about to answer ([[Hub.note_press]]).
+    pressed_at: Option<u64>
+    /// Who asked for a screenshot: the capture loop answers each with the current picture.
+    pub snapshots: Vec<std.sync.Sink<std.sync.Shared<cast.record.Snapshot>>>
+    /// When the last keyframe was captured, and whether it is still on its way through the encoder: then it serves whoever
+    /// asks for one meanwhile.
+    pub last_keyframe: Option<u64>
+    pub key_coming: bool
+    /// Tokens minted before this (`iat`, ms since 1970) open nothing: every viewer was dropped then, so whatever was handed
+    /// out before it is dead. The second is for read-write tokens alone.
+    not_before: u64
+    not_before_rw: u64
+    /// How long past its newest token's expiry a viewer's socket stays open, in ms.
+    pub token_grace_ms: u64
+}
+
+/// What a hub is made with.
+pub struct Setup {
+    pub scale: f64
+    /// The sound's format, when the program captures any.
+    pub audio: Option<browser_wire.MediaAudio>
+    /// Whether `hello` offers a peer connection.
+    pub rtc: bool
+}
+
+/// A hub for one screen. `poller` is what its capture loop will wait on (`cast.video.run` takes it), and `servers` the
+/// loops to wake when a viewer was sent something, none for viewers that wait on their queue alone.
+pub fn Hub.new(mut poller: std.sys.Poller, move servers: Vec<std.sys.Waker>, move setup: Setup) -> Hub
+    needs { std.sys.Clock } fails { std.sys.IoError } {
+    let now: u64 = std.sys.Clock.now()
+    let Setup { scale, audio, rtc } = move setup
+    let none: cast.geometry.Size = cast.geometry.Size { w: 0, h: 0 }
+    let made: std.Result<std.sys.Waker, std.sys.IoError> = try poller.waker(std.sys.WAKE_TOKEN)
+    let news: std.sys.Waker = match move made {
+        .Ok(w) => w,
+        .Err(e) => {
+            Vec.drain_with(move servers) { move w => w.release() }
+            fail e
+        },
+    }
+    Hub {
+        state: std.sync.Mutex.new<State>(State {
+            clients: Vec.new_linear<cast.viewer.Client>(),
+            next_id: 1,
+            size: none,
+            screen: none,
+            crop: .None,
+            crop_ask: .None,
+            resize_ask: .None,
+            limits: .None,
+            pinned: .None,
+            scale,
+            codec: "avc1.640028",
+            encoder: "x264",
+            stripes: 0,
+            audio,
+            rtc,
+            target_kbps: 0,
+            ceiling_kbps: 0,
+            steering: 0,
+            local_steering: false,
+            fps: 0,
+            cursor: .None,
+            pointer: .None,
+            pressed_at: .None,
+            snapshots: Vec.new_linear<std.sync.Sink<std.sync.Shared<cast.record.Snapshot>>>(),
+            last_keyframe: .None,
+            key_coming: false,
+            not_before: 0,
+            not_before_rw: 0,
+            token_grace_ms: browser_wire.MEDIA_TOKEN_GRACE_SECONDS * 1000,
+        }),
+        counts: std.sync.Mutex.new<Counts>(std.Default.default<Counts>()),
+        activity: cast.wait.Activity.new(now),
+        listeners: cast.wake.Bell.new(),
+        stopped: std.sync.Atomic.new(false),
+        watching: std.sync.Atomic.new(0u32),
+        news,
+        servers,
+        stopping: std.sync.Mutex.new<Vec<std.sys.Waker>>(Vec.new_linear<std.sys.Waker>()),
+        started_at: now,
+    }
+}
+
+/// Lets go of everything, once no task uses it.
+pub fn Hub.release(move h: Hub) {
+    let Hub { state, counts, activity, listeners, news, servers, stopping, .. } = move h
+    let State { clients, snapshots, .. } = std.sync.Mutex.into_inner(move state)
+    Vec.drain_with(move clients) { move c => c.drop() }
+    Vec.drain_with(move snapshots) { move s => std.sync.Sink.release(move s) }
+    let _ = std.sync.Mutex.into_inner(move counts)
+    activity.release()
+    listeners.release()
+    news.release()
+    Vec.drain_with(move servers) { move w => w.release() }
+    Vec.drain_with(std.sync.Mutex.into_inner(move stopping)) { move w => w.release() }
+}
+
+/// Has the capture loop look again.
+pub fn Hub.wake(h: Hub) { h.news.wake() }
+
+/// The capture loop's waker, for the screen.
+fn Hub.news(h: Hub) -> std.sys.Waker { h.news.share() }
+
+/// Has the servers look again.
+pub fn Hub.tell(h: Hub) { for w in h.servers { w.wake() } }
+
+/// Adds to the counts.
+pub fn Hub.count(h: Hub, add: |mut Counts| -> ()) { h.counts.with({ mut c => add(mut c) }) }
+
+/// Asks the pipeline to stop: the capture, encode and sound tasks, and whoever gave [[Hub.on_stop]] a waker, each hear it at
+/// once and end.
+pub fn Hub.stop(h: Hub) {
+    h.stopped.store(true, .Release)
+    let told: Vec<std.sys.Waker> = h.stopping.with({ mut all => std.mem.replace(mut all, Vec.new_linear<std.sys.Waker>()) })
+    Vec.drain_with(move told) { move w =>
+        w.wake()
+        w.release()
+    }
+    h.wake()
+    h.listeners.ring()
+    h.tell()
+}
+
+/// Whether the pipeline was asked to stop.
+pub fn Hub.is_stopped(h: Hub) -> bool { h.stopped.load(.Acquire) }
+
+/// Wakes `waker` once the pipeline is asked to stop, for a task that waits on descriptors of its own (a platform's
+/// connection for the cursor and the clipboard).
+pub fn Hub.on_stop(h: Hub, move waker: std.sys.Waker) {
+    let told: std.sys.Waker = waker.share()
+    h.stopping.with({ mut all => all.push_linear(move waker) })
+    if h.is_stopped() { told.wake() }
+    told.release()
+}
+
+/// Says that one more request waits for the screen to change (`/wait`), or one fewer: only then are the servers woken for
+/// changes.
+pub fn Hub.watch_changes(h: Hub, more: bool) {
+    let _ = if more { h.watching.fetch_add(1, .AcqRel) } else { h.watching.fetch_sub(1, .AcqRel) }
+}
+
+/// Notes what the capture says changed, whether or not anyone is watching.
+pub fn Hub.note_changes(h: Hub, mut changes: Vec<cast.geometry.Area>, now: u64) {
+    if changes.is_empty() { return }
+    let _ = h.activity.note(changes, now)
+    changes.clear()
+    if h.watching.load(.Acquire) > 0 { h.tell() }
+}
+
+/// Adds a viewer whose messages wait in `queue`, and answers its id. It is sent nothing until [[Hub.watch]].
+pub fn Hub.join(h: Hub, who: cast.viewer.Joining, queue: std.sync.Channel<cast.message.Out>) -> u64 needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    h.state.with({ mut s =>
+        let id: u64 = s.next_id
+        s.next_id += 1
+        s.clients.push_linear(cast.viewer.Client.new(id, who, queue, now))
+        id
+    })
+}
+
+/// Starts a viewer's stream: its `hello`, what it needs to draw the pointer, and a keyframe as soon as one is made.
+/// `token_exp` is its token's expiry (ms since 1970).
+pub fn Hub.watch(h: Hub, id: u64, token_exp: u64) {
+    h.state.with({ mut s =>
+        let .Some(i) = s.find(id) else { return }
+        s.clients[i].token_exp = token_exp
+        s.clients[i].watching = true
+        s.greet(i)
+        if s.cursor is .Some(json) { s.clients[i].send(.Text { json: json.clone() }) }
+        if s.pointer is .Some(p) { s.clients[i].send(.Pointer { json: p.json.clone() }) }
+    })
+    h.wake()
+    h.tell()
+}
+
+/// Takes a viewer out.
+pub fn Hub.leave(h: Hub, id: u64) {
+    let gone: Option<cast.viewer.Client> = h.state.with({ mut s => s.take(id) })
+    match move gone {
+        .Some(c) => c.drop(),
+        .None => {},
+    }
+    h.wake()
+    h.listeners.ring()
+}
+
+fn State.find(s: State, id: u64) -> Option<u64> { s.clients.find_index({ c => c.id == id }) }
+
+priv fn State.take(mut s: State, id: u64) -> Option<cast.viewer.Client> {
+    match s.find(id) {
+        .Some(i) => s.clients.try_remove(i),
+        .None => .None,
+    }
+}
+
+/// The `hello` for a viewer.
+fn State.hello(s: State, c: cast.viewer.Client) -> str {
+    jsonx.encode(browser_wire.BrowserMediaServerMessage.Hello {
+        width: s.size.w,
+        height: s.size.h,
+        scale: s.scale,
+        codec: s.codec.clone(),
+        audio: s.audio.clone(),
+        read_only: c.who.read_only,
+        rtc: yes(s.rtc),
+        local: yes(c.who.local),
+        track: yes(c.on_track()),
+    })
+}
+
+/// A flag the wire leaves out when it is false.
+priv fn yes(on: bool) -> Option<bool> { if on { .Some(true) } else { .None } }
+
+priv fn State.greet(mut s: State, i: u64) {
+    let json: str = s.hello(s.clients[i])
+    s.clients[i].send(.Hello { json })
+}
+
+/// After the stream restarts (a new size or scale): every viewer needs the new geometry and a keyframe, and acks for the old
+/// stream's frames no longer apply.
+fn State.restart_clients(mut s: State) {
+    s.key_coming = false
+    for i in 0..s.clients.len() {
+        s.clients[i].restart_video()
+        s.greet(i)
+    }
+}
+
+/// Sends a viewer a message of the server's own: JSON it answers with (`pong`, `rtcAnswer`).
+pub fn Hub.send(h: Hub, id: u64, move m: cast.message.Out) {
+    let held: Option<cast.message.Out> = .Some(move m)
+    h.state.with({ mut s =>
+        if s.find(id) is .Some(i) && held.take() is .Some(it) { s.clients[i].send(move it) }
+    })
+    if move held is .Some(it) { it.drop() }
+    h.tell()
+}
+
+/// A viewer's socket took one of the media messages from its queue (`cast.message.Out.is_media`).
+pub fn Hub.taken(h: Hub, id: u64) {
+    if h.state.with({ mut s => s.find(id) is .Some(i) && s.clients[i].taken() }) { h.wake() }
+}
+
+/// The viewer driving the window: the latest to send input. None while nobody has.
+fn State.driver(s: State) -> Option<u64> {
+    let best: Option<u64> = .None
+    let latest: u64 = 0
+    for i in 0..s.clients.len() {
+        let c: view cast.viewer.Client = s.clients[i]
+        if c.who.read_only || c.who.internal || c.last_input == 0 || c.last_input < latest { continue }
+        best = .Some(i)
+        latest = c.last_input
+    }
+    best
+}
+
+/// Notes input from a viewer. One that takes over driving brings the size its box last asked for with it.
+pub fn Hub.note_input(h: Hub, id: u64) needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    let _ = h.change({ mut s =>
+        let .Some(i) = s.find(id) else { return .Nothing }
+        let before: Option<u64> = s.driver()
+        s.clients[i].last_input = now
+        if before == .Some(i) || s.pinned is .Some(_) { return .Nothing }
+        match s.clients[i].want_size {
+            .Some(want) => s.request_resize(want),
+            .None => .Nothing,
+        }
+    })
+}
+
+/// Notes a key, a button, a drag or a wheel's turn: input whose answer on the screen somebody waits for, where a pointer
+/// that only moves mostly changes nothing.
+pub fn Hub.note_press(h: Hub) needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    h.state.with({ mut s => s.pressed_at = .Some(now) })
+}
+
+/// How long exact copies still leave the link to the frame that answers the last press ([[cast.packed.CLEAR]]).
+fn State.answering(s: State, now: u64) -> Option<u64> {
+    let .Some(pressed) = s.pressed_at else { return .None }
+    let ago: u64 = now.saturating_sub(pressed)
+    if ago < cast.packed.CLEAR { .Some(cast.packed.CLEAR - ago) } else { .None }
+}
+
+/// What came of a wish for another size.
+@derive(Copy, Eq, Show)
+enum Asked {
+    Nothing
+    /// The screen keeps its size and the picture has another scale: viewers were told.
+    Scaled
+    /// The capture loop is to size the screen so.
+    Resized { size: cast.geometry.Size }
+}
+
+/// Runs `f` on the state and wakes whoever what came of it concerns; the size the screen was asked for, if any.
+priv fn Hub.change(h: Hub, f: |mut State| -> Asked) -> Option<cast.geometry.Size> {
+    match h.state.with({ mut s => f(mut s) }) {
+        .Nothing => .None,
+        .Scaled => {
+            h.wake()
+            h.tell()
+            .None
+        },
+        .Resized { size } => {
+            h.wake()
+            .Some(size)
+        },
+    }
+}
+
+/// Asks the capture loop for the screen `want` makes.
+priv fn State.request_resize(mut s: State, want: cast.viewer.WantSize) -> Asked {
+    let same_scale: bool = (s.scale - want.scale).abs() < 1.0e-6
+    let .Some(limits) = s.limits else {
+        // The screen keeps its size; the scale is still the viewer's.
+        if same_scale { return .Nothing }
+        s.scale = want.scale
+        s.restart_clients()
+        return .Scaled
+    }
+    let size: cast.geometry.Size = limits.fit(pixels(want.width, want.scale), pixels(want.height, want.scale))
+    if size == s.size && same_scale { return .Nothing }
+    s.resize_ask = .Some(Resize { size, scale: want.scale })
+    .Resized { size }
+}
+
+priv fn pixels(css: u32, scale: f64) -> u32 { (css.to_f64() * scale).round().to_u32() }
+
+/// A viewer's box asks for `want`. Applied when it drives the window, or nobody does yet; ignored when it is no size
+/// ([[cast.viewer.WantSize.sane]]).
+pub fn Hub.resize(h: Hub, id: u64, want: cast.viewer.WantSize) {
+    if !want.sane() { return }
+    let _ = h.change({ mut s =>
+        let .Some(i) = s.find(id) else { return .Nothing }
+        s.clients[i].want_size = .Some(want)
+        if s.pinned is .Some(_) { return .Nothing }
+        let driver: Option<u64> = s.driver()
+        if driver is .None || driver == .Some(i) { s.request_resize(want) } else { .Nothing }
+    })
+}
+
+/// Pins the screen to `want` (the program emulating a phone), or with None hands it back to the driving viewer's box, else
+/// to the box a viewer asked for last. Answers the screen size it asked for, if a resize is under way.
+pub fn Hub.pin(h: Hub, want: Option<cast.viewer.WantSize>) -> Option<cast.geometry.Size> {
+    h.change({ mut s =>
+        s.pinned = want
+        let next: Option<cast.viewer.WantSize> = if want is .None { s.handed_back() } else { want }
+        match next {
+            .Some(size) => s.request_resize(size),
+            .None => .Nothing,
+        }
+    })
+}
+
+/// The box the screen follows when nothing pins it.
+priv fn State.handed_back(s: State) -> Option<cast.viewer.WantSize> {
+    if s.driver() is .Some(i) && s.clients[i].want_size is .Some(want) { return .Some(want) }
+    for back in 1..s.clients.len() + 1 {
+        let c: view cast.viewer.Client = s.clients[s.clients.len() - back]
+        if c.who.read_only || c.who.internal { continue }
+        if c.want_size is .Some(want) { return .Some(want) }
+    }
+    .None
+}
+
+/// Asks for another region of the screen to be the picture.
+pub fn Hub.ask_crop(h: Hub, crop: cast.geometry.Rect) {
+    h.state.with({ mut s => s.crop_ask = .Some(crop) })
+    h.wake()
+}
+
+/// Whether the picture is of `size` and nothing else was asked for since: a request that waits for its resize looks at each
+/// wake.
+pub fn Hub.settled_at(h: Hub, size: cast.geometry.Size) -> bool {
+    h.state.with({ mut s => s.size == size && s.resize_ask is .None && s.crop_ask is .None })
+}
+
+/// The picture as it is now, for the servers.
+pub struct Picture {
+    pub size: cast.geometry.Size
+    pub screen: cast.geometry.Size
+    pub crop: Option<cast.geometry.Rect>
+    pub limits: Option<cast.geometry.ResizeLimits>
+    pub pinned: Option<cast.viewer.WantSize>
+    pub scale: f64
+    pub codec: str
+    pub encoder: str
+    pub stripes: u64
+    pub target_kbps: u32
+    pub ceiling_kbps: u32
+    pub fps: u32
+    pub steering: u64
+    pub local_steering: bool
+}
+
+pub fn Hub.picture(h: Hub) -> Picture {
+    h.state.with({ mut s =>
+        Picture {
+            size: s.size,
+            screen: s.screen,
+            crop: s.crop,
+            limits: s.limits,
+            pinned: s.pinned,
+            scale: s.scale,
+            codec: s.codec.clone(),
+            encoder: s.encoder.clone(),
+            stripes: s.stripes,
+            target_kbps: s.target_kbps,
+            ceiling_kbps: s.ceiling_kbps,
+            fps: s.fps,
+            steering: s.steering,
+            local_steering: s.local_steering,
+        }
+    })
+}
+
+/// Every viewer, for `/stats`.
+pub fn Hub.figures(h: Hub) -> Vec<cast.viewer.Figures> needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    h.state.with({ mut s =>
+        let all: Vec<cast.viewer.Figures> = []
+        for i in 0..s.clients.len() { all.push(s.clients[i].figures(now)) }
+        all
+    })
+}
+
+/// How many viewers there are, the program's own left out.
+pub fn Hub.viewers(h: Hub) -> u64 { h.state.with({ mut s => s.clients.count({ c => !c.who.internal }) }) }
+
+/// A point in picture pixels as a point on the screen: clamped to the picture, moved by the crop's origin. None for a
+/// coordinate that is not a number.
+pub fn Hub.to_screen(h: Hub, x: f64, y: f64) -> Option<(i32, i32)> {
+    if !x.is_finite() || !y.is_finite() { return .None }
+    h.state.with({ mut s =>
+        let origin: cast.geometry.Rect = s.crop ?? cast.geometry.Rect { x: 0, y: 0, w: 0, h: 0 }
+        .Some((at_most(x, s.size.w) + origin.x.to_i32(), at_most(y, s.size.h) + origin.y.to_i32()))
+    })
+}
+
+priv fn at_most(v: f64, len: u32) -> i32 { v.round().clamp(0.0, std.num.max(len, 1u32).to_f64() - 1.0).to_i32() }
+
+/// Sends a JSON message to every viewer that is not the program's own; to those that may drive the window alone, when
+/// `drivers`.
+priv fn State.broadcast(mut s: State, json: str, drivers: bool) {
+    for i in 0..s.clients.len() {
+        if s.clients[i].who.internal || (drivers && s.clients[i].who.read_only) { continue }
+        s.clients[i].send(.Text { json: json.clone() })
+    }
+}
+
+/// A copy made on the screen (by anybody but the platform itself): sent to every viewer that may drive it, since a
+/// read-only viewer's own clipboard is not someone else's to write. The platform leaves out what it set itself.
+pub fn Hub.clipboard_changed(h: Hub, content: cast.clipboard.Content) {
+    let json: str = jsonx.encode(browser_wire.BrowserMediaServerMessage.Clipboard { content: content.to_wire() })
+    h.state.with({ mut s => s.broadcast(json, true) })
+    h.tell()
+}
+
+/// The pointer is at (`x`, `y`) on the screen (screen pixels): every viewer hears where that is on the picture when it
+/// moved, and a viewer that joins later hears it first. A platform calls it as the pointer moves, as often as it likes: only
+/// a move is sent.
+pub fn Hub.pointer_at(h: Hub, x: i32, y: i32) {
+    let moved: bool = h.state.with({ mut s =>
+        let origin: cast.geometry.Rect = s.crop ?? cast.geometry.Rect { x: 0, y: 0, w: 0, h: 0 }
+        let px: i32 = x.saturating_sub(origin.x.to_i32())
+        let py: i32 = y.saturating_sub(origin.y.to_i32())
+        if s.pointer is .Some(p) && p.x == px && p.y == py { return false }
+        let json: str = jsonx.encode(browser_wire.BrowserMediaServerMessage.Pointer { x: px, y: py })
+        for i in 0..s.clients.len() {
+            if !s.clients[i].who.internal { s.clients[i].send(.Pointer { json: json.clone() }) }
+        }
+        s.pointer = .Some(Pointer { x: px, y: py, json })
+        true
+    })
+    if moved { h.tell() }
+}
+
+/// The pointer's shape changed: every viewer draws the new one, and a viewer that joins later gets it first.
+pub fn Hub.set_cursor(h: Hub, cursor: browser_wire.MediaCursor) {
+    let json: str = jsonx.encode(browser_wire.BrowserMediaServerMessage.Cursor { cursor: cursor.clone() })
+    h.state.with({ mut s =>
+        s.broadcast(json, false)
+        s.cursor = .Some(json.clone())
+    })
+    h.tell()
+}
+
+/// Gives everybody who asked for a screenshot `shot`.
+fn Hub.answer_snapshots(h: Hub, shot: std.sync.Shared<cast.record.Snapshot>) {
+    let asked: Vec<std.sync.Sink<std.sync.Shared<cast.record.Snapshot>>> = h.state.with({ mut s =>
+        std.mem.replace(mut s.snapshots, Vec.new_linear<std.sync.Sink<std.sync.Shared<cast.record.Snapshot>>>())
+    })
+    Vec.drain_with(move asked) { move into =>
+        match into.send(shot.share()) {
+            .Ok(_) => {},
+            .Err(e) => match move e {
+                .Full { item } => std.sync.Shared.release(move item),
+                .Closed { item } => std.sync.Shared.release(move item),
+            },
+        }
+        std.sync.Sink.release(move into)
+    }
+    h.tell()
+}
+
+/// Asks for the picture as it is now, whether or not anyone is watching: it comes in the channel `into` is of, and the
+/// servers are woken for it.
+pub fn Hub.screenshot(h: Hub, into: std.sync.Channel<std.sync.Shared<cast.record.Snapshot>>) {
+    h.state.with({ mut s => s.snapshots.push_linear(into.sink()) })
+    h.wake()
+}

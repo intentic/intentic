@@ -1,0 +1,125 @@
+/// The task that starts and ends what screens are shown on, and gives each screen that is shown a task of its own. It lasts
+/// as long as remoted: the programs of a virtual desktop end with the thread that started them.
+namespace remoted.media
+
+/// A screen on its way to its task.
+pub linear struct Showing { stage: std.sync.Shared<Stage>, post: reactor.Post<remoted.daemon.Told> }
+
+pub linear enum Order {
+    Show(Showing)
+    /// The screen `number` has said that it is over: its task ends.
+    Over { number: u64 }
+    /// What ended by itself is cleared away.
+    Tidy
+    /// Everything ends. Every screen was told to stop before.
+    End { post: reactor.Post<remoted.daemon.Told> }
+}
+
+fn Order.drop(move o: Order) needs { std.sys.Poll } {
+    match move o {
+        .Show(showing) => showing.drop(),
+        .Over { number: _ } | .Tidy => {},
+        .End { post } => post.release(),
+    }
+}
+
+fn Showing.drop(move s: Showing) needs { std.sys.Poll } {
+    let Showing { stage, post } = move s
+    std.sync.Shared.release_with(move stage) { move one => one.release() }
+    post.release()
+}
+
+/// What showing screens takes.
+pub bundle Showings = { Platform, std.tasks.Tasks, std.sys.Poll, std.Log }
+
+priv linear struct Shown { number: u64, task: std.tasks.Task<(), std.tasks.NoError> }
+
+/// Takes orders until the last one, or until nobody can give any. Meanwhile the encoders are tried, and the post in `posts` says
+/// which there are.
+pub fn direct(orders: std.sync.Channel<Order>, posts: std.sync.Channel<reactor.Post<remoted.daemon.Told>>) needs { Showings } {
+    let ready: std.sync.Channel<Showing> = std.sync.Channel.unbounded<Showing>()
+    scope {
+        let beside = fork { mind(posts) }
+        let shown: Vec<Shown> = Vec.new_linear<Shown>()
+        while (try orders.recv()).ok() is .Some(order) {
+            match move order {
+                .Show(showing) => {
+                    let (number, monitor): (u64, str) = std.sync.Shared.with(showing.stage, { s => (s.number, s.monitor.clone()) })
+                    match (try Platform.ready(monitor)).err() {
+                        .Some(e) => showing.over(.Some(e.why())),
+                        .None => {
+                            let sent: std.Result<(), std.sync.SendError<Showing>> = ready.send(move showing)
+                            if move sent is .Err(refused) {
+                                match move refused {
+                                    .Full { item } => item.drop(),
+                                    .Closed { item } => item.drop(),
+                                }
+                            }
+                            shown.push_linear(Shown { number, task: fork { show_next(ready) } })
+                        },
+                    }
+                },
+                .Over { number } => if place(shown, number) is .Some(i) {
+                    if move shown.try_remove(i) is .Some(one) { one.join() }
+                },
+                .Tidy => Platform.tidy(),
+                .End { post } => {
+                    Vec.drain_with(move shown) { move one => one.join() }
+                    shown = Vec.new_linear<Shown>()
+                    Platform.end()
+                    let _ = post.send(.Screen(.Ended))
+                    post.release()
+                    break
+                },
+            }
+        }
+        Vec.drain_with(move shown) { move one => one.join() }
+        // Also when nobody said that it is the end.
+        Platform.leave()
+        beside.join_ok()
+    }
+    ready.close_drain({ move showing => showing.drop() })
+}
+
+priv fn place(shown: Vec<Shown>, number: u64) -> Option<u64> {
+    for i in 0..shown.len_linear() { if shown[i].number == number { return .Some(i) } }
+    .None
+}
+
+priv fn Shown.join(move s: Shown) needs { std.tasks.Tasks } {
+    let Shown { task, .. } = move s
+    task.join_ok()
+}
+
+/// Shows the screen that waits, until it is stopped or fails, and says that it is over.
+priv fn show_next(ready: std.sync.Channel<Showing>) needs { Showings } {
+    if ready.try_recv().ok() is .Some(showing) {
+        let why: Option<str> = std.sync.Shared.with(showing.stage, { s =>
+            match (try Platform.show(s)).err() {
+                .Some(e) => .Some(e.why()),
+                .None => .None,
+            }
+        })
+        showing.over(why)
+    }
+}
+
+/// Says that the screen is over, and why when it was not asked to end.
+priv fn Showing.over(move s: Showing, why: Option<str>) needs { std.sys.Poll } {
+    let number: u64 = std.sync.Shared.with(s.stage, { stage => stage.number })
+    let _ = s.post.send(.Screen(.Over { number, why: why.clone() }))
+    s.drop()
+}
+
+/// What goes on beside the screens: the encoders are tried and the loop is told which there are, and what the platform has to
+/// listen to is minded meanwhile.
+priv fn mind(posts: std.sync.Channel<reactor.Post<remoted.daemon.Told>>) needs { Platform, std.tasks.Tasks } {
+    scope {
+        let keeping = fork { Platform.keep() }
+        if posts.try_recv().ok() is .Some(post) {
+            let _ = post.send(.Screen(.Encoders(Platform.encoders())))
+            post.release()
+        }
+        keeping.join_ok()
+    }
+}

@@ -1,0 +1,417 @@
+/// Every open terminal on the event loop: the browser's socket, and the tmux client or the `tail` it shows. A session's client is
+/// shared by all who look at it (`netd.term.hubs`). What a socket has yet to send is its outbox, which is bounded, and nothing here
+/// waits: a browser that does not read stops only its own.
+namespace netd.term.sockets
+
+/// How long a browser may take to hear that it was revoked. What it did not read by then of what was sent before, it never does.
+priv const REVOKED_PATIENCE: u64 = 2 * netd.span.SECOND
+/// Past this much that tmux has yet to read, the browsers typing it are not listened to. A paste is three times as long written as keys.
+priv const TYPED_MOST: u64 = 4 * 1024 * 1024
+
+priv const LOG_PIECE: u64 = 64 * 1024
+
+/// A browser that asks without reading its answers gets no more than this many.
+priv const UNSENT_MOST: u64 = 64
+
+/// The tmux client of a hub, and what is left of it.
+priv struct Client {
+    hub: u64
+    child: reactor.Child
+    stdin: Option<reactor.Stream>
+    stdout: Option<reactor.Stream>
+    stderr: Option<reactor.Stream>
+    ended: bool = false
+}
+
+/// The `tail` of a log.
+priv struct Tail {
+    child: reactor.Child
+    stdout: Option<reactor.Stream>
+    code: Option<i32> = .None
+}
+
+priv struct Socket {
+    id: u64
+    stream: reactor.Stream
+    /// The session's, or none for a log, which has an outbox of its own here.
+    hub: Option<u64>
+    outbox: netd.term.outbox.Outbox
+    tail: Option<Tail> = .None
+    /// One for a browser that asked for it.
+    deflater: Vec<reactor.deflate.Deflater>
+    /// Nothing of the pane is said before tmux's answers are known, which are said first.
+    opened: bool = false
+    /// What is to be sent and found no room yet.
+    unsent: Vec<Unsent> = []
+    /// Everything has been said, and the socket closes once it is sent.
+    over: bool = false
+    /// It typed more than its tmux reads.
+    held: bool = false
+}
+
+priv struct Unsent { kind: reactor.ws.Kind, bytes: Vec<u8> }
+
+pub struct Sockets {
+    priv terminals: netd.term.Terminals = netd.term.Terminals.new()
+    priv hubs: netd.term.hubs.Hubs = netd.term.hubs.Hubs.new(true)
+    priv open: Vec<Socket> = []
+    priv clients: Vec<Client> = []
+    /// Every program that was started and has not ended.
+    priv running: Vec<(reactor.Child, u32)> = []
+    priv asking: netd.term.asking.Asking
+    priv told: Vec<netd_wire.ToNode> = []
+}
+
+/// No terminal yet. tmux is asked now what it answers itself. Nothing here touches a disk (`std.sys.Fs`), which the loop would wait for.
+pub fn begin(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children) -> Sockets needs { reactor.System, std.sys.Env, std.sys.Process, std.Log, netd.native.Native } {
+    Sockets { asking: netd.term.asking.begin(mut l, mut children, "tmux") }
+}
+
+/// Lines typed at a hidden prompt since this was last asked, for Node, which may hand them to the person's own store of passwords.
+pub fn Sockets.told(mut s: Sockets) -> Vec<netd_wire.ToNode> { std.mem.take(mut s.told) }
+
+/// How many terminals are open, and how many programs serve them.
+pub fn Sockets.counts(s: Sockets) -> (u64, u64) { (s.open.len(), s.running.len()) }
+
+priv fn Sockets.place(s: Sockets, id: u64) -> Option<u64> { s.open.find_index { socket => socket.id == id } }
+priv fn Sockets.client(s: Sockets, hub: u64) -> Option<u64> { s.clients.find_index { client => client.hub == hub } }
+
+/// Makes a terminal of the stream, whose handshake was just answered, as Node's plan for it says.
+pub fn Sockets.open(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, stream: reactor.Stream, plan: netd_wire.TerminalPlan, member: Option<str>, query: str) needs { reactor.System, std.sys.Env, netd.native.Native } {
+    if !l.open_websocket(stream, .Server, netd.term.options()) {
+        l.reset(stream)
+        return
+    }
+    l.rename(stream, .Leaving)
+    let feed: netd.term.Feed = netd.term.feed_of(plan)
+    if feed is .Over { text, close } {
+        if text is .Some(words) { let _ = l.send(stream, .Text, words) }
+        l.close_with(stream, close.code, close.reason)
+        return
+    }
+    let .Some(id) = s.terminals.sit(member) else {
+        let full: netd.term.Close = netd.term.full()
+        l.close_with(stream, full.code, full.reason)
+        return
+    }
+    l.rename(stream, .Terminal { id })
+    let deflater: Vec<reactor.deflate.Deflater> = []
+    if reactor.deflate.asked(query) { deflater.push(reactor.deflate.Deflater.new()) }
+    let socket: Socket = Socket { id, stream, hub: .None, outbox: netd.term.outbox.Outbox.live(), deflater }
+    match feed {
+        .Session { session, arguments } => {
+            let joined: netd.term.hubs.Joined = s.hubs.join(session, id, netd.term.size_of(query), !netd.term.away(query))
+            socket.hub = .Some(joined.hub)
+            s.open.push(socket)
+            if joined.starts { s.attach(mut l, mut children, joined.hub, arguments) }
+            s.pass_on(mut l, joined.hub)
+        },
+        .Log { command } => {
+            let started: Result<reactor.Started, str> = s.start(mut l, mut children, reactor.Command { arguments: command.clone(), stdout: true }, .Tail { id, end: .Process })
+            match started {
+                .Ok(tail) => {
+                    if tail.stdout is .Some(output) { l.rename(output, .Tail { id, end: .Stdout }) }
+                    socket.tail = .Some(Tail { child: tail.child, stdout: tail.stdout })
+                },
+                .Err(error) => socket.outbox.end(netd.term.outbox.End { code: 1, reason: "could not follow the log: $error" }),
+            }
+            s.open.push(socket)
+        },
+        .Over { .. } => (),
+    }
+    s.serve(mut l, id)
+}
+
+// Starts a session's tmux client.
+priv fn Sockets.attach(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, hub: u64, arguments: Vec<str>) needs { reactor.System, std.sys.Env, netd.native.Native } {
+    let command: reactor.Command = reactor.Command { arguments: netd.term.control(arguments), stdin: true, stdout: true, stderr: true }
+    let started: Result<reactor.Started, str> = s.start(mut l, mut children, command, .Tmux { hub, end: .Process })
+    match started {
+        .Ok(client) => {
+            if client.stdin is .Some(stream) { l.rename(stream, .Tmux { hub, end: .Stdin }) }
+            if client.stdout is .Some(stream) { l.rename(stream, .Tmux { hub, end: .Stdout }) }
+            if client.stderr is .Some(stream) { l.rename(stream, .Tmux { hub, end: .Stderr }) }
+            s.clients.push(Client { hub, child: client.child, stdin: client.stdin, stdout: client.stdout, stderr: client.stderr })
+        },
+        .Err(error) => s.hubs.failed(hub, error),
+    }
+}
+
+priv fn Sockets.start(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, command: reactor.Command, who: netd.who.Who) -> Result<reactor.Started, str> needs { reactor.System, netd.native.Native } {
+    try {
+        let started: reactor.Started = l.spawn(command, who)?
+        // The loop waits for it, and nobody else may.
+        children.leave(started.pid.to_u32())
+        s.running.push((started.child, started.pid.to_u32()))
+        .Ok(started)
+    } catch {
+        reactor.Failed { kind } => .Err(netd.native.worded_io(std.sys.io(kind, ""))),
+    }
+}
+
+/// When `turn` has to be called at the latest.
+pub fn Sockets.due(s: Sockets) -> Option<u64> { s.asking.due() }
+
+pub fn Sockets.turn(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children) needs { reactor.System, std.sys.Env, std.Log, netd.native.Native } {
+    s.asking.turn(mut l, mut children)
+    s.answered(mut l)
+}
+
+// Once tmux's answers are known, the sockets that waited for them open.
+priv fn Sockets.answered(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System } {
+    if s.asking.known() is .None { return }
+    let waiting: Vec<u64> = []
+    for socket in s.open { if !socket.opened { waiting.push(socket.id) } }
+    for id in waiting { s.serve(mut l, id) }
+}
+
+/// More came from a program of a terminal's.
+pub fn Sockets.readable(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, who: netd.who.Who, stream: reactor.Stream) needs { reactor.System, std.sys.Env, std.Log, netd.native.Native } {
+    match who {
+        .Tmux { hub, end } => {
+            let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+            let _ = l.read(stream, mut bytes)
+            if end == .Stderr {
+                s.hubs.stderr(hub, bytes)
+            } else if s.hubs.output(hub, bytes) && s.client(hub) is .Some(c) {
+                l.signal(s.clients[c].child, netd.native.SIGKILL, false)
+            }
+            if l.is_ended(stream) {
+                l.close(stream)
+                s.read_out(mut l, hub, end)
+            }
+            s.pass_on(mut l, hub)
+        },
+        .Tail { id, .. } => s.serve(mut l, id),
+        _ => {
+            s.asking.readable(mut l, mut children, who, stream)
+            s.answered(mut l)
+        },
+    }
+}
+
+/// There is room again, in a browser's socket or for what is typed.
+pub fn Sockets.writable(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, who: netd.who.Who) needs { reactor.System } {
+    match who {
+        .Terminal { id } => s.serve(mut l, id),
+        .Tmux { hub, .. } => s.pass_on(mut l, hub),
+        _ => (),
+    }
+}
+
+/// A socket is gone, or an end of a program's broke.
+pub fn Sockets.closed(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, who: netd.who.Who) needs { reactor.System } {
+    match who {
+        .Terminal { id } => s.leave(mut l, id),
+        .Tmux { hub, end } => {
+            s.read_out(mut l, hub, end)
+            s.pass_on(mut l, hub)
+        },
+        .Tail { id, .. } => {
+            if s.place(id) is .Some(i) && s.open[i].tail is .Some(tail) {
+                s.refill(mut l, i)
+                s.open[i].tail = .Some(Tail { stdout: .None, ..tail.clone() })
+            }
+            s.serve(mut l, id)
+        },
+        _ => (),
+    }
+}
+
+// Nothing more comes from this end of a session's client, or goes into it.
+priv fn Sockets.read_out(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, hub: u64, end: netd.who.End) {
+    let .Some(c) = s.client(hub) else { return }
+    match end {
+        .Stdout => {
+            s.clients[c].stdout = .None
+            s.hubs.ended(hub, .Stdout)
+        },
+        .Stderr => {
+            s.clients[c].stderr = .None
+            s.hubs.ended(hub, .Stderr)
+        },
+        .Stdin | .Process => s.clients[c].stdin = .None,
+    }
+    s.let_go(mut l, c)
+}
+
+/// A program of a terminal's has ended.
+pub fn Sockets.exited(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut children: netd.children.Children, who: netd.who.Who, child: reactor.Child, how: reactor.Exit) needs { reactor.System, std.sys.Env, std.Log, netd.native.Native } {
+    if (s.running.find_index { one => one.0 == child }) is .Some(i) {
+        children.forget(s.running[i].1)
+        let _ = s.running.try_remove(i)
+    }
+    let code: Option<i32> = if how is .Code { code } { .Some(code) } else { .None }
+    match who {
+        .Tmux { hub, .. } => {
+            let .Some(c) = s.client(hub) else { return }
+            s.clients[c].ended = true
+            s.hubs.ended(hub, .Client { code })
+            s.let_go(mut l, c)
+            s.pass_on(mut l, hub)
+        },
+        .Tail { id, .. } => {
+            if s.place(id) is .Some(i) && s.open[i].tail is .Some(tail) { s.open[i].tail = .Some(Tail { code: .Some(code ?? 1), ..tail.clone() }) }
+            s.serve(mut l, id)
+        },
+        _ => {
+            s.asking.exited(mut l, mut children, child, how)
+            s.answered(mut l)
+        },
+    }
+}
+
+// Forgets a client that has ended once all it said was heard, or once its end is told anyway: what is left in its pipes is nobody's.
+priv fn Sockets.let_go(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, c: u64) {
+    if !s.clients[c].ended { return }
+    if !s.hubs.is_over(s.clients[c].hub) && !(s.clients[c].stdout is .None && s.clients[c].stderr is .None) { return }
+    s.drop_client(mut l, c)
+}
+
+priv fn Sockets.drop_client(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, c: u64) {
+    for end in [s.clients[c].stdin, s.clients[c].stdout, s.clients[c].stderr] { if end is .Some(stream) { l.reset(stream) } }
+    let _ = s.clients.try_remove(c)
+}
+
+/// What a browser said.
+pub fn Sockets.message(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, id: u64, kind: reactor.ws.Kind, bytes: [u8]) needs { reactor.System, netd.native.Native } {
+    let .Some(i) = s.place(id) else { return }
+    if kind != .Text { return }
+    let heard: netd.term.Heard = s.terminals.heard(id, bytes)
+    if heard is .Reply(words) {
+        if s.open[i].unsent.len() < UNSENT_MOST { s.open[i].unsent.push(Unsent { kind: .Text, bytes: std.bytes.of_str(words) }) }
+        s.serve(mut l, id)
+        return
+    }
+    let .Some(hub) = s.open[i].hub else { return }
+    match heard {
+        .Input(typed) => s.hubs.input(hub, typed),
+        .Resize(grid) => s.hubs.resize(hub, id, grid),
+        .Away => s.hubs.away(hub, id),
+        .Reply(_) | .Nothing => return,
+    }
+    s.pass_on(mut l, hub)
+}
+
+/// Ends the member's terminals, or every member's when none is named, whatever is still to be sent to them.
+pub fn Sockets.revoke(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, member: Option<str>) needs { reactor.System } {
+    let revoked: netd.term.Close = netd.term.revoked()
+    for id in s.terminals.revoke(member) {
+        if s.place(id) is .Some(i) {
+            l.close_with(s.open[i].stream, revoked.code, revoked.reason)
+            l.hurry(s.open[i].stream, REVOKED_PATIENCE)
+        }
+        s.leave(mut l, id)
+    }
+}
+
+// The socket is gone, and what only it looked at ends.
+priv fn Sockets.leave(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, id: u64) needs { reactor.System } {
+    let .Some(i) = s.place(id) else { return }
+    s.terminals.leave(id)
+    if s.open[i].tail is .Some(tail) {
+        l.signal(tail.child, netd.native.SIGKILL, false)
+        if tail.stdout is .Some(stream) { l.reset(stream) }
+    }
+    let hub: Option<u64> = s.open[i].hub
+    let _ = s.open.try_remove(i)
+    let .Some(shared) = hub else { return }
+    if s.hubs.leave(shared, id) && s.client(shared) is .Some(c) {
+        l.signal(s.clients[c].child, netd.native.SIGKILL, false)
+        s.drop_client(mut l, c)
+    }
+    s.pass_on(mut l, shared)
+}
+
+// Everything a change in a hub brings about: what tmux is written, what its viewers are shown, and what Node is told.
+priv fn Sockets.pass_on(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, hub: u64) needs { reactor.System } {
+    s.type_on(mut l, hub)
+    for viewer in s.hubs.woken(hub) { s.serve(mut l, viewer) }
+    s.type_on(mut l, hub)
+    s.told.append_move(s.hubs.told(hub))
+}
+
+priv fn Sockets.type_on(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, hub: u64) {
+    if s.client(hub) is .Some(c) && s.clients[c].stdin is .Some(stdin) {
+        while !s.hubs.pending(hub).is_empty() {
+            let took: u64 = l.write(stdin, s.hubs.pending(hub))
+            if took == 0 { break }
+            s.hubs.wrote(hub, took)
+        }
+    }
+    let much: bool = s.hubs.pending(hub).len() > TYPED_MOST
+    for socket in mut s.open {
+        if socket.hub == .Some(hub) && socket.held != much {
+            socket.held = much
+            l.hold(socket.stream, much)
+        }
+    }
+}
+
+// Sends a browser what there is for it, as far as there is room.
+priv fn Sockets.serve(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, id: u64) needs { reactor.System } {
+    let .Some(i) = s.place(id) else { return }
+    if !s.open[i].opened {
+        let answers: Option<Option<Vec<str>>> = if s.open[i].hub is .Some(_) { s.asking.known() } else { .Some(.None) }
+        let .Some(queries) = answers else { return }
+        s.open[i].opened = true
+        let first: Vec<Unsent> = []
+        for words in netd.term.opening(!s.open[i].deflater.is_empty(), queries) { first.push(Unsent { kind: .Text, bytes: std.bytes.of_str(words) }) }
+        first.append_move(std.mem.take(mut s.open[i].unsent))
+        s.open[i].unsent = first
+    }
+    let stream: reactor.Stream = s.open[i].stream
+    loop {
+        while !s.open[i].unsent.is_empty() {
+            // `writable` says when it goes on.
+            if !l.send(stream, s.open[i].unsent[0].kind, s.open[i].unsent[0].bytes) { return }
+            let _ = s.open[i].unsent.try_remove(0)
+        }
+        if s.open[i].over {
+            let last: netd.term.Close = netd.term.over()
+            l.close_with(stream, last.code, last.reason)
+            s.leave(mut l, id)
+            return
+        }
+        let next: netd.term.outbox.Taken = if s.open[i].hub is .Some(hub) {
+            s.hubs.take(hub, id, netd.term.FRAME_MOST)
+        } else {
+            s.refill(mut l, i)
+            s.open[i].outbox.take(netd.term.FRAME_MOST)
+        }
+        match next {
+            .Grid(grid) => s.open[i].unsent.push(Unsent { kind: .Text, bytes: std.bytes.of_str(netd.term.grid(grid)) }),
+            .Bytes(bytes) => {
+                let framed: Vec<u8> = if s.open[i].deflater.is_empty() { bytes.clone() } else { s.open[i].deflater[0].framed(bytes).into_vec() }
+                s.open[i].unsent.push(Unsent { kind: .Binary, bytes: framed })
+            },
+            .Resync => if s.open[i].hub is .Some(hub) {
+                s.hubs.resync(hub, id)
+                s.type_on(mut l, hub)
+            },
+            .Ended(end) => {
+                s.open[i].unsent.push(Unsent { kind: .Text, bytes: std.bytes.of_str(netd.term.exit(end)) })
+                s.open[i].over = true
+            },
+            .Nothing => return,
+        }
+    }
+}
+
+// Reads on in a log, as far as its outbox has room, and notices its end.
+priv fn Sockets.refill(mut s: Sockets, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, i: u64) {
+    let .Some(tail) = s.open[i].tail.clone() else { return }
+    if tail.stdout is .Some(stream) {
+        let piece: std.bytes.Bytes = std.bytes.Bytes.new()
+        while s.open[i].outbox.has_room() && l.read(stream, mut piece, LOG_PIECE) > 0 {
+            s.open[i].outbox.push(netd.term.drawn(piece))
+            piece.clear()
+        }
+        if l.is_ended(stream) && l.input(stream).is_empty() {
+            l.close(stream)
+            tail.stdout = .None
+            s.open[i].tail = .Some(tail.clone())
+        }
+    }
+    if tail.stdout is .None && tail.code is .Some(code) { s.open[i].outbox.end(netd.term.outbox.End { code, reason: "" }) }
+}

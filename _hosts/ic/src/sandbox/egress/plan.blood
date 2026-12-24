@@ -1,0 +1,218 @@
+/// WHAT TO DO ABOUT ONE SANDBOX: what docker says it runs as and on which networks, and the rules its policy draws there.
+namespace ic.sandbox.egress.plan
+
+/// What one sandbox's fence is read from.
+pub struct Seen {
+    slug: str
+    /// Docker's own object, `.None` when it has no such container.
+    inspected: Option<std.json.Value> = .None
+    container: Option<ic.sandbox.egress.facts.Container> = .None
+    networks: Vec<ic.sandbox.egress.facts.Network> = []
+    /// Docker did not say, and why: none of the above is then an answer. A sandbox read as gone because an engine was
+    /// busy would have its rules taken out while it runs.
+    unsure: Option<str> = .None
+}
+
+pub fn Seen.running(seen: Seen) -> bool { if seen.container is .Some(box) { box.running } else { false } }
+
+/// One container's inspect object, `.None` when docker says it has no such container.
+pub fn inspect_container(name: str) -> Option<std.json.Value> needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_bounded(["inspect", "--type", "container", "$name"], ic.docker.READ_LIMIT)?
+    match ic.docker.presence_of(ran) {
+        .Absent => return .None,
+        .Unknown { why } => fail ic.Fail { said: why },
+        .Exists => (),
+    }
+    let all = ic.json.list(ic.json.parse(ran.stdout) ?? .Null, "")
+    if all.len() == 0 { fail ic.Fail { said: "docker's answer about it did not read" } }
+    .Some(all[0].clone())
+}
+
+/// The networks named, each docker knows; one it says it has not is left out.
+priv fn inspect_networks(names: [str]) -> Vec<ic.sandbox.egress.facts.Network> needs { ic.docker.Cli } fails { ic.Fail } {
+    let args: Vec<str> = ["network", "inspect"]
+    args.append_cloned(names.to_vec())
+    let ran = ic.docker.capture_bounded(args, ic.docker.READ_LIMIT)?
+    let found = [ic.sandbox.egress.facts.network(one) for one in ic.json.list(ic.json.parse(ran.stdout) ?? .Null, "")]
+    for name in names {
+        if found.any({ network => network.name == name }) || no_such_network(ran.stderr, name) { continue }
+        let why = if ran.timed_out { "docker did not answer within ${ic.util.seconds(ic.docker.READ_LIMIT)} seconds" } else {
+            ic.sandbox.egress.helper.first_line(ran.stderr)
+        }
+        fail ic.Fail { said: "docker did not describe the network $name${if why.len() > 0 { ": $why" } else { "" }}" }
+    }
+    found
+}
+
+/// Whether docker's own words are that it has no network of this name: `network <name> not found`, or an older one's
+/// `No such network: <name>`.
+priv fn no_such_network(stderr: str, name: str) -> bool {
+    for line in stderr.lines() {
+        let said = line.trim()
+        if said.ends_with("network $name not found") || said.ends_with("No such network: $name") { return true }
+    }
+    false
+}
+
+/// What docker says of `slug`. `before` is the shared networks ic fenced it on: with no container (removed, or between
+/// Compose's remove and create) they stay fenced. One that is gone is left out by docker, and its fence with it.
+pub fn see(slug: str, before: [str]) -> Seen needs { ic.docker.Cli } {
+    let inspected = try { inspect_container(ic.sandbox.container_of(slug))? } catch {
+        e => return Seen { slug: slug.clone(), unsure: .Some("docker did not say what it runs as: ${e.said}") },
+    }
+    let container: Option<ic.sandbox.egress.facts.Container> = .None
+    let names: Vec<str> = []
+    if inspected is .Some(held) {
+        let box = ic.sandbox.egress.facts.container(held)
+        for attachment in box.attachments { names.push(attachment.network.clone()) }
+        container = .Some(box)
+    }
+    let own = ic.sandbox.trash.network(slug)
+    if !names.contains(own) { names.push(own) }
+    if container is .None { for name in before { if !names.contains(name) { names.push(name.clone()) } } }
+    let unsure: Option<str> = .None
+    let networks = try { inspect_networks(names)? } catch { e => { unsure = .Some(e.said); [] } }
+    Seen { slug: slug.clone(), inspected, container, networks, unsure }
+}
+
+/// Whether another side of this computer keeps the sandbox (side.blood): its policy is that side's, and so are its rules.
+pub fn kept_elsewhere(seen: Seen) -> Option<ic.sandbox.side.Side> needs { std.sys.Env, std.sys.Fs } {
+    let created = ic.sandbox.side.created_on_inspected(seen.inspected?)
+    ic.sandbox.side.elsewhere(created, ic.sandbox.side.here())
+}
+
+/// What to do for one sandbox, before the engine is touched.
+@derive(Eq, Show)
+pub enum Plan {
+    /// Nothing to fence: open, or a network of its own with no traffic.
+    Off,
+    Fence {
+        sandbox: ic.sandbox.egress.render.Sandbox,
+        /// Each hostname entry as the host resolved it: what the status lists as `resolved`.
+        resolved: Vec<ic.sandbox.egress.status.Resolved>,
+        /// The neverAllow's hostnames, to keep for a time they do not resolve.
+        never_resolved: Vec<ic.sandbox.egress.status.Resolved>,
+    },
+    /// Rules cannot be drawn yet (no container, no address): kept, not failed.
+    Pending { why: str },
+    /// Rules can never be drawn for it as it runs.
+    Cannot { why: str },
+    /// Docker did not say what there is to fence.
+    Unsure { why: str },
+}
+
+/// How long a hostname may take: a resolver that hangs costs a few seconds.
+const RESOLVE_LIMIT_NS: u64 = 3_000_000_000
+
+/// A hostname's addresses as the host resolves it, none when it does not.
+priv fn resolve(name: str) -> Vec<ic.sandbox.egress.facts.Net> needs { fetch.Names, std.sys.Clock } {
+    let nobody = fetch.Cancel.new()
+    defer nobody.release()
+    let patience = fetch.Patience { until: .Some(std.sys.Clock.now() + RESOLVE_LIMIT_NS) }
+    let found: Vec<ic.sandbox.egress.facts.Net> = []
+    let answered = try fetch.Names.addresses(name, 0, patience, nobody)
+    for address in answered.ok() ?? [] {
+        if ic.sandbox.egress.facts.Net.parse(address.ip().text()) is .Some(net) { found.push(net) }
+    }
+    ic.sandbox.egress.facts.in_order(found)
+}
+
+priv fn texts(nets: [ic.sandbox.egress.facts.Net]) -> Vec<str> { [net.text.clone() for net in nets] }
+
+/// The machine's neverAllow in addresses: a hostname that does not resolve refuses what it last resolved to.
+priv struct Never {
+    nets: Vec<ic.sandbox.egress.facts.Net> = []
+    host: bool = false
+    resolved: Vec<ic.sandbox.egress.status.Resolved> = []
+}
+
+priv fn never(entries: [str], before: [ic.sandbox.egress.status.Resolved]) -> Never
+    needs { fetch.Names, ic.ui.Screen, std.sys.Clock }
+{
+    let all = Never {}
+    for to in entries {
+        match ic.sandbox.egress.policy.destination_kind(to) {
+            .Some(.Host) => all.host = true,
+            .Some(.V4) | .Some(.V6) => if ic.sandbox.egress.facts.Net.parse(to) is .Some(net) { all.nets.push(net) },
+            .Some(.Name) => {
+                let found = resolve(to)
+                if found.len() == 0 {
+                    for last in before {
+                        if last.to != to { continue }
+                        for address in last.addresses {
+                            if ic.sandbox.egress.facts.Net.parse(address) is .Some(net) { found.push(net) }
+                        }
+                    }
+                    let said = if found.len() > 0 { "what it last resolved to stays refused" } else { "it refuses nothing until it does" }
+                    ic.ui.Screen.warn("the machine's neverAllow names $to, which did not resolve on the host: $said.")
+                }
+                if found.len() > 0 { all.resolved.push(ic.sandbox.egress.status.Resolved { to: to.clone(), addresses: texts(found) }) }
+                for net in found { all.nets.push(net.clone()) }
+            },
+            .None => (),
+        }
+    }
+    all
+}
+
+/// Whether a held policy fences under this baseline.
+pub fn needs_rules(held: Option<ic.sandbox.egress.policy.Policy>, baseline: ic.sandbox.egress.policy.Baseline) -> bool {
+    let policy = held ?? ic.sandbox.egress.policy.Policy {}
+    !(ic.sandbox.egress.policy.effective_profile(policy, baseline) is .Open)
+}
+
+/// One sandbox's plan, from its held policy, the baseline, what docker said, and the resolvers its engine's host names.
+/// `before` is what the neverAllow's hostnames last resolved to.
+pub fn plan(
+    seen: Seen,
+    held: Option<ic.sandbox.egress.policy.Policy>,
+    baseline: ic.sandbox.egress.policy.Baseline,
+    engine_resolvers: [ic.sandbox.egress.facts.Net],
+    before: [ic.sandbox.egress.status.Resolved],
+) -> Plan needs { fetch.Names, ic.ui.Screen, std.sys.Clock } {
+    if !needs_rules(held, baseline) { return .Off }
+    if seen.unsure is .Some(why) { return .Unsure { why: why.clone() } }
+    if seen.container is .Some(box) {
+        if box.network_mode == "none" && box.attachments.all({ on => on.addresses.len() == 0 }) { return .Off }
+    }
+    let fence = try { ic.sandbox.egress.facts.fence(seen.slug, seen.container, seen.networks)? } catch {
+        none => return match none {
+            .Never { why } => Plan.Cannot { why },
+            .NotYet { why } => if seen.running() { Plan.Cannot { why } } else { Plan.Pending { why } },
+        },
+    }
+    let refused = never(baseline.never_allow, before)
+    let resolved: Vec<ic.sandbox.egress.status.Resolved> = []
+    let ways: Vec<ic.sandbox.egress.render.Way> = []
+    for entry in ic.sandbox.egress.policy.canonical(held ?? ic.sandbox.egress.policy.Policy {}).allow {
+        let way = ic.sandbox.egress.render.Way { to: entry.to.clone(), ports: entry.ports.clone(), protocol: entry.protocol }
+        match ic.sandbox.egress.policy.destination_kind(entry.to) {
+            .Some(.Host) => way.host = true,
+            .Some(.V4) | .Some(.V6) => if ic.sandbox.egress.facts.Net.parse(entry.to) is .Some(net) { way.nets.push(net) },
+            .Some(.Name) => {
+                way.nets = resolve(entry.to)
+                if !resolved.any({ one => one.to == entry.to }) {
+                    resolved.push(ic.sandbox.egress.status.Resolved { to: entry.to.clone(), addresses: texts(way.nets) })
+                }
+            },
+            .None => (),
+        }
+        ways.push(way)
+    }
+    let resolvers: Vec<ic.sandbox.egress.facts.Net> = []
+    let dns: Vec<ic.sandbox.egress.facts.Net> = if seen.container is .Some(box) { box.dns.clone() } else { [] }
+    dns.append_cloned(engine_resolvers.to_vec())
+    for server in dns { if ic.sandbox.egress.facts.is_private(server) { resolvers.push(server.clone()) } }
+    .Fence {
+        sandbox: ic.sandbox.egress.render.Sandbox {
+            slug: seen.slug.clone(),
+            fence,
+            never: refused.nets,
+            never_host: refused.host,
+            resolvers: ic.sandbox.egress.facts.in_order(resolvers),
+            ways,
+        },
+        resolved,
+        never_resolved: refused.resolved,
+    }
+}

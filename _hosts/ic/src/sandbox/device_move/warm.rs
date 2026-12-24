@@ -184,11 +184,20 @@ pub fn tar_list_flags(root: &str, live: bool) -> Vec<String> {
 }
 
 /// The helper that looks at a volume (delta.rs SCRIPT). Pure.
-pub fn look_args(volume: &str, docker_data: bool, helper: &str) -> Vec<String> {
-    let mut args: Vec<String> = ["run", "--rm", "--network", "none", "--log-driver", "none"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+pub fn look_args(name: &str, volume: &str, docker_data: bool, helper: &str) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "--network",
+        "none",
+        "--log-driver",
+        "none",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     if docker_data {
         args.push("--privileged".into());
     }
@@ -205,11 +214,13 @@ pub fn look_args(volume: &str, docker_data: bool, helper: &str) -> Vec<String> {
 }
 
 /// The helper that removes the paths on its stdin (NUL-terminated, `./`-relative) from a volume. Pure.
-pub fn remove_args(volume: &str, docker_data: bool, helper: &str) -> Vec<String> {
+pub fn remove_args(name: &str, volume: &str, docker_data: bool, helper: &str) -> Vec<String> {
     let mut args: Vec<String> = [
         "run",
         "--rm",
         "-i",
+        "--name",
+        name,
         "--network",
         "none",
         "--log-driver",
@@ -471,14 +482,14 @@ impl<H: SourceHands, W: Write> idle::Waiter for Sender<'_, H, W> {
     }
 }
 
-/// The source's whole warm stream, from its first manifest to its end. `stopped` runs once the sandbox is down, so
-/// the journal says so before anything more is sent.
+/// The source's warm stream, from its first manifest to the last byte before its end. `stopping` runs just before the
+/// sandbox is stopped, so the journal says so whatever happens then.
 pub fn send<H: SourceHands, W: Write>(
     sealer: &mut Sealer,
     to: &mut W,
     going: Going,
     hands: &mut H,
-    stopped: &mut dyn FnMut() -> Result<()>,
+    stopping: &mut dyn FnMut() -> Result<()>,
     policy: idle::Policy,
     clock: &mut dyn idle::Clock,
     log: &Log,
@@ -585,8 +596,8 @@ pub fn send<H: SourceHands, W: Write>(
     }
     if going.running {
         say(&slug, "stopping", json!({}));
+        stopping()?;
         sender.hands.stop()?;
-        stopped()?;
     }
     let (plan, inspect, record) = sender.hands.stopped()?;
     if plan
@@ -607,7 +618,6 @@ pub fn send<H: SourceHands, W: Write>(
         sender.sealer.send(sender.to, Kind::Key, &key)?;
     }
     let bytes = sender.pass(true)?;
-    sender.sealer.end(sender.to)?;
     Ok(Went { bytes })
 }
 
@@ -737,10 +747,14 @@ mod tests {
                 && live.contains(&"--privileged".to_string())
         );
         assert_eq!(&live[live.len() - 2..], ["-cf", "-"]);
-        let look = look_args("vol", false, "img");
+        let look = look_args("h", "vol", false, "img");
         assert!(look.contains(&"vol:/v:ro".to_string()));
         assert_eq!(look.last().unwrap(), delta::SCRIPT);
-        let rm = remove_args("vol", true, "img");
+        let rm = remove_args("h", "vol", true, "img");
+        // By its name a helper that outlives its docker is removed.
+        assert!([&strict, &look, &rm]
+            .iter()
+            .all(|args| args.join(" ").contains("--name h ")));
         assert!(rm.contains(&"vol:/to".to_string()) && rm.contains(&"--privileged".to_string()));
         assert_eq!(
             &rm[rm.len() - 7..],

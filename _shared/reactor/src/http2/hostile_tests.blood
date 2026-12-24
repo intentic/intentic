@@ -1,0 +1,533 @@
+/// Peers that mean harm, and what it costs them: every mistake a frame can be, floods of what is cheap to send, and bytes
+/// that mean nothing at all.
+namespace reactor.http2
+
+/// A session on which stream 1 has a body under way, 3 was asked in full, 5 was reset by its client and 7 is over.
+priv fn busy() -> Wire fails { Violation } {
+    let w: Wire = served(ServerOptions {})?
+    w.say(1, 4, 1, post("/open"))
+    w.say(1, WHOLE, 3, get("/asked"))
+    w.say(1, WHOLE, 5, get("/reset"))
+    w.say(3, 0, 5, word(8))
+    w.say(1, WHOLE, 7, get("/over"))
+    let _ = w.turn()?
+    let e: Exchange = Exchange.asked(reactor.http1.Request.new("GET", "/"))
+    let nothing: reactor.http1.Response = reactor.http1.Response.new(204)
+    let _ = w.s.answer(w.s.flow_of(7) ?? 0, mut e, nothing, "", mut w.out)
+    let d: reactor.Duplex = reactor.Duplex.new()
+    d.finish()
+    let _ = w.s.send(w.s.flow_of(7) ?? 0, mut e, mut d, 65536, mut w.out)
+    w.s.settle(w.s.flow_of(7) ?? 0)
+    w.out.clear()
+    w
+}
+
+priv struct Mistake { what: str, bytes: Vec<u8>, code: u32 }
+
+priv fn mistake(what: str, move bytes: Vec<u8>, code: u32) -> Mistake { Mistake { what: what.clone(), bytes, code } }
+
+/// Each ends the connection with what RFC 9113 calls it.
+test "a frame that cannot be ends the connection" {
+    let zeros: Vec<u8> = Vec.filled(9, 0u8)
+    let cases: Vec<Mistake> = [
+        mistake("longer than it may be", [0, 0x40, 1, 0, 0, 0, 0, 0, 1], FRAME_SIZE_ERROR),
+        mistake("as long as can be", [255, 255, 255, 0, 0, 0, 0, 0, 1], FRAME_SIZE_ERROR),
+        mistake("data for the connection", frame(0, 0, 0, b"x"), PROTOCOL_ERROR),
+        mistake("data for a stream not opened", frame(0, 0, 9, b"x"), PROTOCOL_ERROR),
+        mistake("data for a stream of ours", frame(0, 0, 2, b"x"), PROTOCOL_ERROR),
+        mistake("data after the end", frame(0, 0, 3, b"x"), STREAM_CLOSED),
+        mistake("data for a stream that is over", frame(0, 0, 7, b"x"), STREAM_CLOSED),
+        mistake("data for a stream its client reset", frame(0, 0, 5, b"x"), STREAM_CLOSED),
+        mistake("padding without its length", frame(0, 8, 1, b""), FRAME_SIZE_ERROR),
+        mistake("as much padding as frame", frame(0, 8, 1, [1]), PROTOCOL_ERROR),
+        mistake("more padding than frame", frame(0, 8, 1, [255, 0]), PROTOCOL_ERROR),
+        mistake("a head for the connection", frame(1, WHOLE, 0, get("/")), PROTOCOL_ERROR),
+        mistake("a head on a stream of ours", frame(1, WHOLE, 2, get("/")), PROTOCOL_ERROR),
+        mistake("a head after the end", frame(1, WHOLE, 3, get("/")), STREAM_CLOSED),
+        mistake("a head on a stream that is over", frame(1, WHOLE, 7, get("/")), STREAM_CLOSED),
+        mistake("a head on a stream its client reset", frame(1, WHOLE, 5, get("/")), STREAM_CLOSED),
+        mistake("a head's padding without its length", frame(1, WHOLE | 8, 9, b""), FRAME_SIZE_ERROR),
+        mistake("more padding than head", frame(1, WHOLE | 8, 9, [9, 0x82]), PROTOCOL_ERROR),
+        mistake("half a priority in a head", frame(1, WHOLE | 32, 9, [0, 0, 0, 0]), FRAME_SIZE_ERROR),
+        mistake("half a priority and padding", frame(1, WHOLE | 40, 9, [0, 0, 0, 0, 0]), FRAME_SIZE_ERROR),
+        mistake("padding over the priority", frame(1, WHOLE | 40, 9, [1, 0, 0, 0, 0, 0]), PROTOCOL_ERROR),
+        mistake("a head that depends on itself", frame(1, WHOLE | 32, 9, [0, 0, 0, 9, 0, 0x82]), PROTOCOL_ERROR),
+        mistake("a priority for the connection", frame(2, 0, 0, [0, 0, 0, 1, 0]), PROTOCOL_ERROR),
+        mistake("a short priority", frame(2, 0, 9, [0, 0, 0, 1]), FRAME_SIZE_ERROR),
+        mistake("a priority that depends on itself", frame(2, 0, 9, [128, 0, 0, 9, 0]), PROTOCOL_ERROR),
+        mistake("a reset for the connection", frame(3, 0, 0, word(0)), PROTOCOL_ERROR),
+        mistake("a reset for nobody yet", frame(3, 0, 9, word(0)), PROTOCOL_ERROR),
+        mistake("a short reset", frame(3, 0, 1, [0, 0, 0]), FRAME_SIZE_ERROR),
+        mistake("a long reset", frame(3, 0, 1, [0, 0, 0, 0, 0]), FRAME_SIZE_ERROR),
+        mistake("settings for a stream", frame(4, 0, 1, b""), PROTOCOL_ERROR),
+        mistake("settings cut short", frame(4, 0, 0, [0, 1, 0, 0, 0]), FRAME_SIZE_ERROR),
+        mistake("an answer to settings that says more", frame(4, 1, 0, [0, 1, 0, 0, 0, 0]), FRAME_SIZE_ERROR),
+        mistake("pushing that is neither on nor off", frame(4, 0, 0, [0, 2, 0, 0, 0, 2]), PROTOCOL_ERROR),
+        mistake("a first window past the most", frame(4, 0, 0, [0, 4, 128, 0, 0, 0]), FLOW_CONTROL_ERROR),
+        mistake("frames shorter than the least", frame(4, 0, 0, [0, 5, 0, 0, 63, 255]), PROTOCOL_ERROR),
+        mistake("frames longer than the most", frame(4, 0, 0, [0, 5, 1, 0, 0, 0]), PROTOCOL_ERROR),
+        mistake("a promise from a client", frame(5, 4, 1, [0, 0, 0, 2]), PROTOCOL_ERROR),
+        mistake("a short ping", frame(6, 0, 0, b"1234567"), FRAME_SIZE_ERROR),
+        mistake("a long ping", frame(6, 0, 0, b"123456789"), FRAME_SIZE_ERROR),
+        mistake("a ping for a stream", frame(6, 0, 1, b"12345678"), PROTOCOL_ERROR),
+        mistake("a goodbye for a stream", frame(7, 0, 1, zeros[..8]), PROTOCOL_ERROR),
+        mistake("a short goodbye", frame(7, 0, 0, zeros[..7]), FRAME_SIZE_ERROR),
+        mistake("a window that does not grow", frame(8, 0, 1, word(0)), PROTOCOL_ERROR),
+        mistake("the connection's window does not grow", frame(8, 0, 0, word(0x8000_0000)), PROTOCOL_ERROR),
+        mistake("the connection's window past the most", frame(8, 0, 0, word(0x7fff_ffff)), FLOW_CONTROL_ERROR),
+        mistake("a window for nobody yet", frame(8, 0, 9, word(1)), PROTOCOL_ERROR),
+        mistake("a short window", frame(8, 0, 1, [0, 0, 1]), FRAME_SIZE_ERROR),
+        mistake("the rest of nothing", frame(9, 4, 1, get("/")), PROTOCOL_ERROR),
+        mistake("a list that breaks off", frame(1, WHOLE, 9, [0x40, 5, 'a']), COMPRESSION_ERROR),
+        mistake("a field that is in no table", frame(1, WHOLE, 9, [0xff, 0xff, 0xff, 0xff, 0x0f]), COMPRESSION_ERROR),
+        mistake("a table larger than allowed", frame(1, WHOLE, 9, [0x3f, 0xe2, 0x1f, 0x82]), COMPRESSION_ERROR),
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let w: Wire = busy()?
+        assert w.fails_with() == .None
+        w.input.push(case.bytes)
+        let code: Option<u32> = w.fails_with()
+        if code != .Some(case.code) { wrong.push("${case.what}: $code") }
+    }
+    for line in wrong { dbg(line.clone()) }
+    assert wrong.len() == 0
+}
+
+/// Anything between the parts of a list, whatever stream it is for.
+test "nothing comes between the parts of a list" {
+    let between: Vec<Vec<u8>> = [
+        frame(0, 0, 1, b"x"), frame(1, WHOLE, 11, get("/")), frame(2, 0, 9, [0, 0, 0, 1, 0]), frame(3, 0, 1, word(0)), frame(4, 0, 0, b""),
+        frame(6, 0, 0, b"12345678"), frame(8, 0, 0, word(1)), frame(9, 4, 1, b""), frame(77, 0, 0, b""),
+    ]
+    for one in between {
+        let w: Wire = busy()?
+        w.say(1, 1, 9, get("/a"))
+        assert w.turn()?.len() == 0
+        w.input.push(one)
+        assert w.fails_with() == .Some(PROTOCOL_ERROR)
+    }
+    let w: Wire = busy()?
+    let whole: Vec<u8> = get("/a")
+    w.say(1, 1, 9, whole[..3])
+    for byte in whole[3..] { w.say(9, 0, 9, [byte]) }
+    w.say(9, 4, 9, b"")
+    assert w.turn()?.len() == 1
+}
+
+test "a first word that is not one" {
+    let starts: Vec<Vec<u8>> = [
+        std.bytes.of_str("GET / HTTP/1.1\r\n"),
+        std.bytes.of_str("PRI * HTTP/2.0\r\n\r\nSM\r\n\rX"),
+        [22, 3, 1, 0, 0],
+    ]
+    for start in starts {
+        let w: Wire = Wire { s: Session.serve(ServerOptions {}, 65536, 0), input: reactor.Buffer.new(), out: reactor.Buffer.new(), now: 1, body: [] }
+        w.input.push(start)
+        assert w.fails_with() == .Some(PROTOCOL_ERROR)
+    }
+    // Settings are the first frame, and not somebody's answer to them.
+    for first in [frame(6, 0, 0, b"12345678"), frame(1, WHOLE, 1, get("/")), frame(4, 1, 0, b"")] {
+        let w: Wire = Wire { s: Session.serve(ServerOptions {}, 65536, 0), input: reactor.Buffer.new(), out: reactor.Buffer.new(), now: 1, body: [] }
+        w.input.push_str(PREFACE)
+        w.input.push(first)
+        assert w.fails_with() == .Some(PROTOCOL_ERROR)
+    }
+}
+
+/// What still may come for a stream that ended a moment ago, because it crossed with the end.
+test "frames that crossed with the end of a stream are for nobody" {
+    let w: Wire = busy()?
+    for id in [3u32, 5, 7] {
+        w.say(8, 0, id, word(5))
+        w.say(2, 0, id, [0, 0, 0, 1, 0])
+        if id != 3 { w.say(3, 0, id, word(8)) }
+    }
+    assert w.turn()? == ["${w.s.flow_of(3) ?? 9} wider"]
+    // After a reset of ours there may be a good deal, and what it takes of the connection's window comes back.
+    w.s.reset(0, CANCEL, mut w.out)
+    w.out.clear()
+    let before: u64 = w.s.window
+    w.say(0, 8, 1, [2, 'a', 'b', 'c', 0, 0])
+    w.say(0, 0, 1, Vec.filled(16384, 0u8))
+    w.say(1, WHOLE, 1, list([("x-sum", "1")]))
+    w.say(3, 0, 1, word(8))
+    assert w.turn()?.len() == 0
+    assert w.s.window == before - 6 - 16384 && w.s.unread == 0
+    assert w.said().len() == 0
+}
+
+/// The frames of one round, by what they do to a server. `id` is a number nobody has used.
+priv fn round(what: str, id: u32) -> Vec<u8> {
+    let asked: Vec<u8> = frame(1, WHOLE, id, get("/"))
+    let begun: Vec<u8> = frame(1, 4, id, post("/"))
+    match what {
+        // CVE-2023-44487: a request and its reset, over and over.
+        "reset" => asked.push_bytes(frame(3, 0, id, word(8))),
+        // CVE-2025-8671: the server is made to do the resetting, each time with something else.
+        "a window past the most" => asked.push_bytes(frame(8, 0, id, word(0x7fff_ffff))),
+        "a body longer than said" => {
+            let head: Vec<u8> = list([(":method", "POST"), (":scheme", "https"), (":path", "/"), (":authority", "h"), ("content-length", "1")])
+            asked = frame(1, 4, id, head)
+            asked.push_bytes(frame(0, 0, id, b"ab"))
+        },
+        "fields after the body that do not end it" => {
+            begun.push_bytes(frame(1, 4, id, list([("a", "b")])))
+            return begun
+        },
+        "a head that is none" => return frame(1, WHOLE, id, list([("a", "b")])),
+        "a head that is too large" => {
+            let head: std.bytes.Bytes = std.bytes.Bytes.new()
+            head.push_bytes([0x40, 1, 'x'])
+            push_number(mut head, 7, 0, 3000)
+            for _ in 0..3000 { head.push_byte('v') }
+            for _ in 0..30 { head.push_byte(0xbe) }
+            return frame(1, WHOLE, id, head)
+        },
+        "settings" => return frame(4, 0, 0, b""),
+        "answers to settings" => return frame(4, 1, 0, b""),
+        "pings" => return frame(6, 0, 0, b"12345678"),
+        "answers to pings" => return frame(6, 1, 0, b"12345678"),
+        "priorities" => return frame(2, 0, id, [0, 0, 0, 1, 0]),
+        "empty data" => return frame(0, 0, 1, b""),
+        "nothing but padding" => return frame(0, 8, 1, [2, 0, 0]),
+        "unknown frames" => return frame(200, 255, id, b"what"),
+        "a window that crawls" => return frame(8, 0, 1, word(1)),
+        "the connection's window crawls" => return frame(8, 0, 0, word(1)),
+        "goodbyes" => return frame(7, 0, 0, [0, 0, 0, 0, 0, 0, 0, 0]),
+        _ => (),
+    }
+    asked
+}
+
+/// How many rounds of it a server puts up with within a second before it asks for calm.
+priv fn rounds(options: ServerOptions, what: str) -> u64 fails { Violation } {
+    let w: Wire = served(options)?
+    w.say(1, 4, 1, post("/kept"))
+    let _ = w.turn()?
+    let count: u64 = 0
+    while count < 12000 {
+        w.input.push(round(what, (2 * count + 3).to_u32()))
+        if w.fails_with() is .Some(code) {
+            assert code == ENHANCE_YOUR_CALM
+            return count
+        }
+        assert w.s.len() <= options.streams
+        w.out.clear()
+        count += 1
+    }
+    count
+}
+
+test "whoever has its requests reset runs out of them" {
+    let all: Vec<str> = [
+        "reset", "a window past the most", "a body longer than said", "fields after the body that do not end it", "a head that is none", "a head that is too large",
+    ]
+    for what in all {
+        let count: u64 = rounds(ServerOptions { limits: reactor.http1.Limits { head_bytes: 65536 } }, what)?
+        if count != RESETS { dbg("$what: $count") }
+        assert count == RESETS
+    }
+}
+
+test "more at once than was said are refused, and then not even that" {
+    let w: Wire = served(ServerOptions { streams: 3 })?
+    for id in [1u32, 3, 5, 7, 9] { w.say(1, WHOLE, id, get("/")) }
+    assert w.turn()?.len() == 3
+    assert w.said() == ["Reset 7 7", "Reset 9 7"]
+    assert rounds(ServerOptions { streams: 3 }, "a request")? == RESETS + 2
+}
+
+test "floods of what means nothing end the connection" {
+    let floods: Vec<(str, u64)> = [
+        ("settings", SETTINGS_COST), ("answers to settings", SETTINGS_COST), ("pings", 1), ("answers to pings", 1), ("priorities", 1), ("empty data", 1),
+        ("nothing but padding", 1), ("unknown frames", 1), ("a window that crawls", 1), ("the connection's window crawls", 1), ("goodbyes", 1),
+    ]
+    for (what, cost) in floods {
+        let count: u64 = rounds(ServerOptions {}, what)?
+        // The settings of the greeting were the first of it.
+        let most: u64 = NOISE / cost
+        if count + SETTINGS_COST < most || count > most { dbg("$what: $count") }
+        assert count + SETTINGS_COST >= most && count <= most
+    }
+}
+
+test "a list that does not end is cut off" {
+    // CVE-2024-27316 and its kind: a list that goes on, in empty parts and in full ones.
+    for size in [0u64, 1, 16384] {
+        let w: Wire = served(ServerOptions {})?
+        w.say(1, 0, 1, get("/"))
+        let sent: u64 = 0
+        let code: Option<u32> = .None
+        while code is .None && sent < 1000 {
+            w.say(9, 0, 1, Vec.filled(size, 0u8))
+            code = w.fails_with()
+            sent += 1
+        }
+        assert code == .Some(ENHANCE_YOUR_CALM)
+        assert sent <= LIST_FRAMES
+        assert sent * size <= 65536 + LIST_BYTES + 16384
+    }
+}
+
+test "heads of open requests count together" {
+    let w: Wire = served(ServerOptions { memory: 210_000 })?
+    let id: u32 = 1
+    for _ in 0..10 {
+        // Told once and named after that, so a few bytes each stand for forty thousand.
+        let head: std.bytes.Bytes = std.bytes.Bytes.new()
+        head.push_bytes(get("/"))
+        if id == 1 {
+            head.push_bytes([0x40, 1, 'x'])
+            push_number(mut head, 7, 0, 3900)
+            for _ in 0..3900 { head.push_byte('v') }
+        }
+        for _ in 0..10 { head.push_byte(0xbe) }
+        w.say(1, WHOLE, id, head)
+        id += 2
+    }
+    assert w.turn()?.len() == 5
+    assert w.said().len() == 5
+    assert w.s.heads <= 210_000
+}
+
+test "a peer that reads nothing is not read either" {
+    let w: Wire = served(ServerOptions {})?
+    let told: u64 = 0
+    // Answered at once and in full, so nothing but what waits to be sent says stop.
+    for i in 0u32..20000 {
+        w.say(1, WHOLE, 2 * i + 1, get("/"))
+        told += w.turn()?.len()
+        if w.s.is_awaited() { break }
+        let e: Exchange = Exchange.asked(reactor.http1.Request.new("GET", "/"))
+        let answer: reactor.http1.Response = reactor.http1.Response.new(404)
+        answer.body = .Empty
+        assert w.s.answer(0, mut e, answer, "", mut w.out) == .Whole
+        w.s.settle(0)
+        w.s.release(0, NO_ERROR, mut w.out)
+    }
+    assert told > 1000 && told < 20000
+    assert w.out.len() < 65536 + ANSWER_BYTES + 1000
+    // It is read again once something has gone.
+    let _ = w.said()
+    assert w.turn()?.len() == 1
+    assert !w.s.is_awaited()
+}
+
+test "a line for room is not longer than there are places" {
+    let w: Wire = served(ServerOptions {})?
+    w.s.credit = 0
+    for i in 0u32..500 {
+        w.say(1, WHOLE, 2 * i + 1, get("/"))
+        let _ = w.turn()?
+        w.s.wait_for_room(0)
+        w.say(3, 0, 2 * i + 1, word(8))
+        let _ = w.turn()?
+    }
+    assert w.s.waiting.len() == 1
+    w.s.credit = 1
+    assert w.s.next_in_line(65536).len() == 0
+}
+
+test "a peer that goes is let go once its exchanges are through" {
+    for (code, reason) in [(NO_ERROR, Option<u32>.None), (INTERNAL_ERROR, .Some(INTERNAL_ERROR))] {
+        let w: Wire = served(ServerOptions {})?
+        w.say(1, WHOLE, 1, get("/"))
+        let last: Vec<u8> = word(0)
+        last.push_bytes(word(code))
+        last.push_bytes(b"and a word about why")
+        w.say(7, 0, 0, last)
+        assert w.turn()?.len() == 1
+        assert !w.s.is_through()
+        w.s.release(0, NO_ERROR, mut w.out)
+        assert w.s.is_through() && w.s.reason() == reason
+    }
+}
+
+/// What a session counts has to add up, whatever came before.
+priv fn adds_up(s: Session) -> bool {
+    let unread: u64 = 0
+    let extra: u64 = 0
+    let heads: u64 = 0
+    let room: u64 = 0
+    let open: u64 = 0
+    let taken: u64 = 0
+    for flow in s.flows {
+        if !flow.taken { continue }
+        taken += 1
+        unread += flow.unread
+        extra += flow.most - FIRST_WINDOW
+        heads += flow.head
+        room += flow.room
+        if flow.open && flow.id > 0 { open += 1 }
+        if flow.window > flow.most || flow.credit > MOST_WINDOW.to_i64() { return false }
+    }
+    for i in 0..s.places.len() {
+        let place: Place = s.places[i]
+        if i > 0 && s.places[i - 1].id >= place.id { return false }
+        let flow: Flow = s.flows[place.flow.to_u64()]
+        if !flow.taken || !flow.open || flow.id != place.id { return false }
+    }
+    s.unread == unread && s.extra == extra && s.heads == heads && s.room == room && s.places.len() == open && s.len() == taken
+        && s.window + s.unread <= s.options.memory && s.waiting.len() <= s.flows.len()
+        && (s.role is .Client || s.len() <= s.options.streams) && s.dropped.ids.len() <= s.dropped.most
+}
+
+/// A head made of what may be in one and of what may not.
+priv fn some_head(mut t: std.Tape) -> Vec<u8> {
+    let names: Vec<str> = [
+        ":method", ":scheme", ":path", ":authority", ":status", ":protocol", "", "host", "cookie", "te", "content-length", "connection", "upgrade", "expect", "a", "A", "a:b",
+    ]
+    let values: Vec<str> = ["", "GET", "CONNECT", "https", "/", "*", "h:1", "200", "100-continue", "0", "18446744073709551616", "trailers", "a\r\nb", " x"]
+    let fields: Vec<(str, str)> = []
+    if t.pick(2) == 0 { fields = [(":method", "POST"), (":scheme", "https"), (":path", "/"), (":authority", "h")] }
+    for _ in 0..t.pick(6) { fields.push((names[t.pick(names.len())].clone(), values[t.pick(values.len())].clone())) }
+    let made: Vec<u8> = list(fields)
+    for _ in 0..t.pick(3) { made.push(t.draw<u8>()) }
+    made
+}
+
+/// A frame as a careless peer might send it: most of what is in it fits, and some of it does not.
+priv fn some_frame(mut t: std.Tape, head: [u8]) -> Vec<u8> {
+    let id: u32 = if t.pick(12) == 0 { t.draw<u32>() } else { t.pick(14).to_u32() }
+    let flags: u8 = match t.pick(4) { 0 => 0, 1 => t.draw<u8>(), 2 => WHOLE, _ => 4 }
+    match t.pick(12) {
+        0 | 1 | 2 => frame(0, flags & 0xf7, id, Vec.filled(t.pick(3000), 0u8)),
+        3 => frame(0, flags | 8, id, Vec.filled(t.pick(40), t.pick(50).to_u8())),
+        4 | 5 | 6 => frame(1, flags & 0xd7, id, head),
+        7 => {
+            let more: Vec<u8> = [t.pick(9).to_u8(), 0, 0, 0, t.pick(9).to_u8(), 1]
+            more.push_bytes(head)
+            frame(1, flags | (if t.pick(2) == 0 { 40 } else { 8 }), id, more)
+        },
+        8 => frame(3, 0, id, word(t.pick(16).to_u32())),
+        9 => {
+            let payload: Vec<u8> = []
+            for _ in 0..t.pick(4) {
+                payload.push_bytes([0, t.pick(8).to_u8()])
+                payload.push_bytes(word(t.draw<u32>() >> t.pick(32).to_u32()))
+            }
+            frame(4, 0, 0, payload)
+        },
+        10 => frame(8, 0, if t.pick(2) == 0 { 0 } else { id }, word(t.draw<u32>() >> t.pick(32).to_u32())),
+        _ => {
+            let payload: Vec<u8> = []
+            for _ in 0..t.pick(12) { payload.push(t.draw<u8>()) }
+            frame(t.pick(12).to_u8(), flags, if t.pick(2) == 0 { 0 } else { id }, payload)
+        },
+    }
+}
+
+/// An exchange as the loop has it.
+priv struct Told { flow: u32, e: Exchange, d: reactor.Duplex }
+
+priv fn told_at(told: Vec<Told>, flow: u32) -> u64 {
+    for i in 0..told.len() { if told[i].flow == flow { return i } }
+    told.len()
+}
+
+/// What the session says, done as the loop does it.
+priv fn obey(mut w: Wire, mut told: Vec<Told>) -> bool fails { Violation } {
+    while w.s.read(mut w.input, mut w.out, 65536, w.now)? is .Some(sign) {
+        match move sign {
+            .Request { flow, request } => {
+                assert told_at(told, flow) == told.len()
+                told.push(Told { flow, e: Exchange.asked(request), d: reactor.Duplex.new(w.s.room_of(flow)) })
+            },
+            .Response { flow, response } => {
+                let i: u64 = told_at(told, flow)
+                told[i].e.hear_answer(response.status)
+            },
+            .Data { flow, count } => {
+                let i: u64 = told_at(told, flow)
+                assert count > 0 && count <= w.input.len()
+                assert w.input.move_to(mut told[i].d.input, count) == count
+            },
+            .Ended { flow } => {
+                let i: u64 = told_at(told, flow)
+                told[i].d.end()
+            },
+            .Reset { flow, .. } => {
+                let i: u64 = told_at(told, flow)
+                w.s.release(flow, NO_ERROR, mut w.out)
+                let _ = try told.swap_remove(i)
+            },
+            .Satisfied { flow } => { assert told_at(told, flow) < told.len() },
+            .Widened { flow } => { assert told_at(told, flow) < told.len() },
+            .AllWidened => (),
+        }
+        assert adds_up(w.s)
+    }
+    true
+}
+
+test "no input makes a session trap or lose count" (_seed: u64, mut t: std.Tape) {
+    let client: bool = t.pick(3) == 0
+    let w: Wire = if client {
+        spoken(ClientOptions { streams: 9, memory: 70_000, window: 100_000 })?
+    } else {
+        served(ServerOptions { streams: 5, memory: 70_000 + t.pick(100_000), window: 100_000 })?
+    }
+    let told: Vec<Told> = []
+    let heads: Vec<Vec<u8>> = [
+        get("/"), post("/"), list([(":status", "200")]), list([(":status", "100")]), list([("a", "b")]), [0x82, 0x86, 0x84, 0xbe], [0x40, 1, 'a', 1, 'b', 0x3f, 0x01],
+        list([(":method", "POST"), (":scheme", "https"), (":path", "/"), (":authority", "h"), ("content-length", "900")]),
+        list([(":method", "CONNECT"), (":authority", "h:1")]), list([(":status", "200"), ("content-length", "900")]), [],
+    ]
+    for _ in 0..t.pick(120) {
+        w.now += if t.pick(9) == 0 { 40_000_000_000 } else { t.pick(1000) }
+        if told.len() > 0 && t.pick(2) == 0 {
+            let i: u64 = t.pick(told.len())
+            let flow: u32 = told[i].flow
+            match t.pick(8) {
+                0 => {
+                    w.s.release(flow, CANCEL, mut w.out)
+                    let _ = try told.swap_remove(i)
+                },
+                1 => {
+                    told[i].d.input.skip(t.pick(told[i].d.input.len() + 1))
+                    w.s.widen(flow, told[i].d.input.len(), mut w.out)
+                    w.s.widen_all(mut w.out)
+                },
+                2 => {
+                    let response: reactor.http1.Response = reactor.http1.Response.new([100u16, 200, 204, 404][t.pick(4)])
+                    response.body = match t.pick(3) { 0 => .Empty, 1 => .Sized { bytes: t.pick(5000) }, _ => .Streamed }
+                    let _ = w.s.answer(flow, mut told[i].e, response, "Sun, 06 Nov 1994 08:49:37 GMT", mut w.out)
+                },
+                3 => told[i].d.finish(),
+                4 => told[i].d.cut(.CutShort),
+                5 => w.s.proceed(flow, mut told[i].e, mut w.out),
+                _ => {
+                    let _ = told[i].d.write(Vec.filled(t.pick(9000), 5u8))
+                    if w.s.send(flow, mut told[i].e, mut told[i].d, 65536, mut w.out) is .Held { w.s.wait_for_room(flow) }
+                },
+            }
+        } else if client && t.pick(3) == 0 {
+            if w.s.may_open() {
+                let flow: u32 = w.s.reserve()
+                let e: Exchange = Exchange.asking()
+                let request: reactor.http1.Request = reactor.http1.Request.new(["GET", "POST", "CONNECT", "HEAD"][t.pick(4)], "/")
+                if t.pick(2) == 0 { request.body = .Streamed }
+                if t.pick(5) != 0 { let _ = w.s.ask(flow, mut e, request, mut w.out) }
+                told.push(Told { flow, e, d: reactor.Duplex.new(w.s.room_of(flow)) })
+            }
+        } else if t.pick(40) == 0 {
+            w.s.retire(mut w.out, w.now)
+        } else {
+            let head: Vec<u8> = if t.pick(3) == 0 { some_head(mut t) } else { heads[t.pick(heads.len())].clone() }
+            w.input.push(some_frame(mut t, head))
+        }
+        assert adds_up(w.s)
+        let going: bool = try { obey(mut w, mut told)? } catch { Violation { .. } => false }
+        if !going {
+            w.s.go_away(PROTOCOL_ERROR, mut w.out)
+            break
+        }
+        for _ in w.s.next_in_line(t.pick(40000)) {}
+        if !w.s.tick(mut w.out, w.now) { break }
+        if t.pick(4) == 0 { w.out.clear() }
+        assert adds_up(w.s)
+    }
+    for one in told { w.s.release(one.flow, CANCEL, mut w.out) }
+    assert w.s.len() == 0 && w.s.unread == 0 && w.s.extra == 0 && w.s.heads == 0 && w.s.room == 0 && w.s.places.len() == 0
+}

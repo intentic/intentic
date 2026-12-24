@@ -1,0 +1,42 @@
+namespace ic.os
+
+/// What one run of ic has already asked this machine and said about it. A run that recreates every sandbox builds a run
+/// line for each, and must not read the policy, ask dockerd or warn about either once per sandbox.
+pub shareable service Once {
+    fn policy() -> Option<policy.Policy>;
+    fn keep_policy(read: policy.Policy);
+    /// What was answered to `question`, when it was asked before.
+    fn answered(question: str) -> Option<bool>;
+    fn keep_answer(question: str, yes: bool);
+    /// Whether this is the first time `what` is about to be said.
+    fn first(what: str) -> bool;
+}
+
+priv struct Held {
+    policy: Option<policy.Policy> = .None
+    answers: Vec<(str, bool)> = []
+    said: Vec<str> = []
+}
+
+/// A run that has asked nothing yet.
+pub layer Once.OfRun: Once needs {} {
+    let held: std.sync.Shared<std.sync.Mutex<Held>> = std.sync.Shared.new_mutex<Held>(Held {})
+
+    fn policy() -> Option<policy.Policy> { held.with_mutex { h => h.policy } }
+    fn keep_policy(read: policy.Policy) { held.with_mutex { mut h => h.policy = .Some(read) } }
+    fn answered(question: str) -> Option<bool> {
+        held.with_mutex { h =>
+            let known: Option<bool> = .None
+            for one in h.answers { if one.0 == question { known = .Some(one.1) } }
+            known
+        }
+    }
+    fn keep_answer(question: str, yes: bool) { held.with_mutex { mut h => h.answers.push((question.clone(), yes)) } }
+    fn first(what: str) -> bool {
+        held.with_mutex { mut h =>
+            if h.said.contains(what) { return false }
+            h.said.push(what.clone())
+            true
+        }
+    }
+}

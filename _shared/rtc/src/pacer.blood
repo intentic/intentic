@@ -1,0 +1,128 @@
+/// Spreads packets out in time, so that a large picture does not overrun a router's queue: a leaky bucket that lets
+/// through a tenth more than the estimate, in bursts of at most 40 ms. It also asks for padding, to keep an address
+/// translation open and to fill up a probe.
+namespace rtc.pacer
+
+priv const MS: u64 = rtc.rate.MS
+priv const BURST_FOR: u64 = 40 * MS
+/// At a high rate 40 ms would overfill a socket's buffer.
+priv const BURST_BYTES: i64 = 63_000
+priv const DEBT_FOR: u64 = 500 * MS
+/// No packet waits longer than about this: a longer queue goes out faster than the estimate.
+priv const QUEUE_FOR: u64 = 2000 * MS
+priv const PADDING_FOR: u64 = 5 * MS
+priv const PADDING_RATE: f64 = 50_000.0
+priv const RATE_MAX: f64 = 10_000_000_000.0
+
+/// What waits to be sent.
+@derive(Copy)
+pub struct Queue {
+    pub packets: u64
+    pub bytes: u64
+    /// How long all of them have waited, added up.
+    pub waited: u64
+    pub can_pad: bool
+}
+
+@derive(Copy, Eq, Show)
+pub enum Turn {
+    /// Nothing to do until then.
+    Wait { until: Option<u64> }
+    /// Send one packet, as a part of this probe if it says one, and tell `sent`.
+    Send { probe: Option<u64> }
+    /// Put so much padding into the queue.
+    Pad { bytes: u64 }
+}
+
+pub struct Pacer {
+    priv rate: f64
+    priv padding: f64
+    /// What it really goes by: a probe's rate, or more when the queue is long.
+    priv current: f64
+    /// Bytes that went out ahead of what the rates allow.
+    priv debt: f64
+    priv padding_debt: f64
+    priv turned: Option<u64>
+    priv has_sent: bool
+    /// Padding that was asked for goes out with no further wait.
+    priv is_ready: bool
+    priv probes: Vec<rtc.bwe.Sending>
+}
+
+pub fn Pacer.new(rate: f64) -> Pacer {
+    Pacer {
+        rate, padding: 0.0, current: 0.0, debt: 0.0, padding_debt: 0.0, turned: .None, has_sent: false, is_ready: false
+        probes: []
+    }
+}
+
+/// Goes by a new estimate. `least` is what the application asks to be kept up.
+pub fn Pacer.set_estimate(mut p: Pacer, estimate: f64, least: f64, is_over: bool) {
+    p.padding = if is_over { 0.0 } else { PADDING_RATE.max(least).min(estimate) }
+    p.rate = (estimate * 1.1).max(p.padding)
+}
+
+pub fn Pacer.begin_probe(mut p: Pacer, probe: rtc.bwe.Probe) { p.probes.push(rtc.bwe.Sending.new(probe)) }
+
+pub fn Pacer.is_probing(p: Pacer) -> bool { !p.probes.is_empty() }
+
+pub fn Pacer.turn(mut p: Pacer, queue: Queue, now: u64) -> Turn {
+    let elapsed = now - std.num.min(p.turned ?? now, now)
+    p.turned = .Some(now)
+    p.debt = (p.debt - p.current * rtc.rate.seconds(elapsed) / 8.0).max(0.0)
+    p.padding_debt = (p.padding_debt - p.padding * rtc.rate.seconds(elapsed) / 8.0).max(0.0)
+    p.current = if p.probes.is_empty() { p.rate } else { p.probes[0].probe.rate }
+
+    if queue.packets > 0 {
+        let left = std.num.max(QUEUE_FOR - std.num.min(queue.waited / queue.packets, QUEUE_FOR), MS)
+        p.current = p.current.max(rtc.rate.rate_of(queue.bytes.to_i64(), left).min(RATE_MAX))
+        let due = p.due(now)
+        if due > now { return Turn.Wait { until: .Some(std.num.min(due, now + BURST_FOR)) } }
+        p.is_ready = false
+        return Turn.Send { probe: if p.probes.is_empty() { .None } else { .Some(p.probes[0].probe.id) } }
+    }
+
+    if !queue.can_pad {
+        p.probes.clear()
+        return Turn.Wait { until: .None }
+    }
+    if !p.probes.is_empty() {
+        if p.probes[0].padding(now) is .Some(bytes) { return p.pad(bytes.to_u64()) }
+        return Turn.Wait { until: .Some(std.num.max(p.probes[0].due(), now + MS / 1000)) }
+    }
+    if p.padding <= 0.0 { return Turn.Wait { until: .None } }
+    let wait = std.num.max(drain(p.debt, p.current), drain(p.padding_debt, p.padding))
+    if wait > 0 { return Turn.Wait { until: .Some(now + wait) } }
+    p.pad(std.num.max(rtc.rate.bytes_in(p.padding, PADDING_FOR).to_u64(), 1))
+}
+
+priv fn Pacer.pad(mut p: Pacer, bytes: u64) -> Turn {
+    p.is_ready = true
+    Turn.Pad { bytes }
+}
+
+priv fn Pacer.due(p: Pacer, now: u64) -> u64 {
+    if !p.has_sent || p.is_ready { return now }
+    if !p.probes.is_empty() { return p.probes[0].due() }
+    let wait = drain(p.debt, p.current)
+    if wait >= std.num.min(BURST_FOR, rtc.rate.time_of(BURST_BYTES, p.current)) { now + wait } else { now }
+}
+
+priv fn drain(bytes: f64, rate: f64) -> u64 {
+    if bytes <= 0.0 || rate <= 0.0 { return 0 }
+    ((bytes * 8.0 / rate).min(3600.0) * 1e9).ceil().to_u64()
+}
+
+/// A packet went out. Answers the probe it ended, if it did.
+pub fn Pacer.sent(mut p: Pacer, bytes: u64, now: u64) -> Option<u64> {
+    p.has_sent = true
+    let most = rtc.rate.seconds(DEBT_FOR) / 8.0
+    p.debt = (p.debt + bytes.to_f64()).min(p.current * most)
+    p.padding_debt = (p.padding_debt + bytes.to_f64()).min(p.padding * most)
+    if p.probes.is_empty() { return .None }
+    p.probes[0].sent(bytes.to_i64(), now)
+    if !p.probes[0].is_done() { return .None }
+    let id = p.probes[0].probe.id
+    p.probes.drop_front(1)
+    .Some(id)
+}

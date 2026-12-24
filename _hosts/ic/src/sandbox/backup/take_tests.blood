@@ -1,0 +1,250 @@
+namespace ic.sandbox.backup
+
+const HERE: str = "intentic-sandbox-sandbox-a"
+const WORKER: str = "intentic-backup-sandbox-a-"
+const CONFIG: str = r#"{"version":2,"id":"aaaa1111bbbb"}"#
+const SUMMARY: str = r#"{"message_type":"summary","snapshot_id":"abcdef0123456789","total_bytes_processed":4096}"#
+
+/// `sandbox-a`, running here on its two volumes, on a docker whose restic runs answer with `runs` in turn.
+fn sandbox_whose_restic(runs: [bounded.Captured])
+    needs { bounded.Script, std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError }
+{
+    for (name, value) in [("INTENTIC_HOME", "/h"), ("HOME", "/home/ada"), ("TMPDIR", "/tmp"), ("WSL_DISTRO_NAME", "")] {
+        std.sys.Env.Test.set(name, value)
+    }
+    for dir in ["/h/keys", "/tmp"] { std.sys.Fs.make_dir_all(dir)? }
+    let inspect = "docker inspect --format"
+    for (words, answer) in [
+        ("docker", ""),
+        ("docker version", "linux"),
+        ("docker ps", "$HERE\n"),
+        ("docker container inspect --format {{.Name}} $HERE", "/$HERE\n"),
+        ("$inspect ${ic.docker.mount_source_format("/work")} $HERE", "intentic-workspace-sandbox-a\n"),
+        ("$inspect ${ic.docker.mount_source_format("/history")} $HERE", "intentic-history-sandbox-a\n"),
+        ("$inspect {{.State.Running}} $HERE", "true\n"),
+        ("id -u", "1000\n"),
+        ("id -g", "1000\n"),
+    ] { bounded.Script.on(words, bounded.said(answer)) }
+    bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+    for answer in runs { bounded.Script.on("docker run", answer.clone()) }
+}
+
+/// What restic's worker was given to run, in order.
+fn scripts() -> Vec<str> needs { bounded.Script } {
+    let all: Vec<str> = []
+    for ran in bounded.Script.ran() {
+        let args = ran.cmd.args
+        if args.len() > 0 && args[0] == "run" { all.push(args[args.len() - 1].clone()) }
+    }
+    all
+}
+
+priv fn forgets() -> bool needs { bounded.Script } { scripts().any({ script => script.contains("restic forget") }) }
+
+fn why<T>(tried: Result<T, ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+test "a first backup makes its key and its repository and lets the older one go last" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.refused(10, "Fatal: repository does not exist"), bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n")])?
+        run(.Some("sandbox-a"), .None, false, true)?
+        let ran = scripts()
+        assert ran.len() == 4
+        assert ran[0].starts_with("restic cat config") && ran[1].starts_with("restic init >/dev/null && restic cat config")
+        assert ran[2].contains(" && restic backup --json --quiet --host 'sandbox-a' --tag intentic --tag 'manual'")
+        assert ran[3].starts_with("restic forget --host 'sandbox-a' --group-by host --keep-last 1")
+        // A repository made by root is the person's again after every run that writes.
+        if !(std.os.target() is .Windows) {
+            assert ran[2].ends_with(" ; status=$$?; chown -R 1000:1000 /repo; exit $$status")
+        }
+        assert !ran[0].contains("chown")
+        let key = ic.files.text("/h/keys/backup-sandbox-a.key").get()?
+        assert key.len() == 64
+        assert !bounded.Script.lines().any({ line => line.contains(key) })
+        let marker = marker_of(ic.files.text("/h/backups/sandbox-a/last-full-backup").get()?).get()?
+        assert marker.snapshot == .Some("abcdef01")
+        let known = ic.fake.json(ic.files.text("/h/backups/sandbox-a/target.json").get()?)
+        assert ic.json.text(known, "/repositoryId") == .Some("aaaa1111bbbb")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(
+            "{\"repo\":\"/h/backups/sandbox-a/repo\",\"result\":\"done\",\"slug\":\"sandbox-a\",\"snapshot\":\"abcdef01\"}\n",
+        )
+    }
+}
+
+test "the worker of a folder repository has no network and reads the sandbox without writing it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n")])?
+        run(.Some("sandbox-a"), .None, false, true)?
+        let lines = bounded.Script.lines()
+        let staged = 0u64
+        let backup = 0u64
+        let gone = 0u64
+        for i in 0..lines.len() {
+            if lines[i].contains("VACUUM INTO") { staged = i }
+            if lines[i].contains("restic backup") { backup = i }
+            if lines[i] == "docker exec $HERE rm -f $STAGED_DB" { gone = i }
+        }
+        // The consistent copy of the database is taken before, is in it, and is gone after.
+        assert 0 < staged && staged < backup && backup < gone
+        for part in [
+            " --network none ",
+            " -v /h/backups/sandbox-a/repo:/repo ",
+            " -v /h/keys/backup-sandbox-a.key:/key:ro ",
+            " -v intentic-workspace-sandbox-a:/src/work:ro ",
+            " -v intentic-history-sandbox-a:/src/history:ro ",
+            " --entrypoint sh $RESTIC_IMAGE -c ",
+            "--exclude '/src/history/conversations.db-wal'",
+        ] { assert lines[backup].contains(part) }
+    }
+}
+
+test "a backup that did not finish lets no older one go and is not written down as one" {
+    // Stopped by an error, and finished with files it could not read: neither is whole.
+    for code in [1i32, 3] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.Captured { code: .Some(code), stdout: "$SUMMARY\n" }])?
+            assert why(try run(.Some("sandbox-a"), .None, false, true)).starts_with("the backup of sandbox-a did not finish. Log: ")
+            assert scripts().len() == 2 && !forgets()
+            assert !ic.files.exists("/h/backups/sandbox-a/last-full-backup")
+        }
+    }
+}
+
+test "a backup its deadline ended is cleared and lets no older one go" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.hung(), bounded.said("")])?
+        assert why(try run(.Some("sandbox-a"), .None, false, true)).starts_with("the backup of sandbox-a did not finish in time.")
+        let ran = scripts()
+        assert ran.len() == 3 && ran[2].starts_with(CLEAR_STOPPED)
+        // One removal before each run, and one of the worker the deadline left.
+        let removals = 0u64
+        for line in bounded.Script.lines() { if line.starts_with("docker rm -f $WORKER") { removals += 1 } }
+        assert removals == 4
+    }
+}
+
+test "a repository that will not open or is not there any more is left alone" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.refused(12, "Fatal: wrong password")])?
+        assert why(try run(.Some("sandbox-a"), .None, false, true)).contains("restic could not open it")
+        assert scripts().len() == 1
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // A folder a full backup went into before, which is now an empty mount point.
+        sandbox_whose_restic([bounded.refused(10, "Fatal: repository does not exist")])?
+        std.sys.Fs.make_dir_all("/usb/repo")?
+        std.sys.Fs.make_dir_all("/h/backups/sandbox-a")?
+        ic.sandbox.backup_repo.save("sandbox-a", .Some(.Folder { path: "/usb/repo" }))?
+        ic.files.replace("/h/backups/sandbox-a/last-full-backup", last_full_body(5, "/usb/repo", .None))?
+        let said = why(try run(.Some("sandbox-a"), .None, false, true))
+        assert said.contains("is not there any more") && said.contains("--repo <where>")
+        assert scripts().len() == 1
+    }
+}
+
+test "a repository whose folder is gone is refused in one line and never made" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([])?
+        std.sys.Fs.make_dir_all("/usb/repo")?
+        ic.sandbox.backup_repo.save("sandbox-a", .Some(.Folder { path: "/usb/repo" }))?
+        std.sys.Fs.remove_tree("/usb")?
+        let said = why(try run(.Some("sandbox-a"), .None, false, true))
+        assert said.starts_with("Nothing was backed up: sandbox-a's backup repository /usb/repo cannot be used (/usb/repo is not there")
+        assert !said.contains("\n")
+        assert scripts().len() == 0 && !ic.files.exists("/usb")
+    }
+}
+
+test "a repository that could not be made is no backup" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.refused(10, ""), bounded.refused(1, "Fatal: create repository failed")])?
+        assert why(try run(.Some("sandbox-a"), .None, false, true)).contains("restic could not make a repository there")
+        assert scripts().len() == 2 && !ic.files.exists("/h/backups/sandbox-a/target.json")
+    }
+}
+
+test "a sandbox without its volumes here is not backed up" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([])?
+        bounded.Script.on("docker volume inspect", bounded.refused(1, "Error: no such volume"))
+        let log = ic.fake.log()?
+        defer log.close()
+        let repo = Repo { location: ours("sandbox-b"), key: "/h/keys/k" }
+        let said = why(try take_into("sandbox-b", "manual", repo, log, false, { _ => () }))
+        assert said == "sandbox-b has no workspace and history volumes on this machine to back up."
+        assert scripts().len() == 0
+    }
+}
+
+test "the at-rest key rides sealed and is in no command line" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([bounded.said("$CONFIG\n"), bounded.said("$SUMMARY\n")])?
+        let key = "0f".repeat(32)
+        ic.files.replace("/h/keys/at-rest-sandbox-a.key", key)?
+        run(.Some("sandbox-a"), .None, false, true)?
+        let after = scripts()[1].split_once("printf '%s' '")?.after.clone()
+        let sealed = ic.fake.json(after.split_once("' > ")?.before)
+        let password = ic.sandbox.backup_seal.password_of(std.sys.Fs.read("/h/keys/backup-sandbox-a.key")?)
+        assert ic.sandbox.backup_seal.unseal(password, sealed)?.content == std.bytes.of_str(key)
+        assert !bounded.Script.lines().any({ line => line.contains(key) })
+    }
+}
+
+/// A run that failed can leave a newest snapshot that lacks files, and then the one below it is the only whole backup.
+test "a repository of several is trimmed only when its newest snapshot is a whole one" {
+    // Which is the newest is read off the files, and is not known of two that say the same.
+    for (marked, first, second, trims) in [
+        ("bbbb2222", 1000i64, 2000i64, true),
+        ("aaaa1111", 1000, 2000, false),
+        ("aaaa1111", 2000, 2000, false),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            sandbox_whose_restic([bounded.said("")])?
+            let snapshots = "/h/backups/sandbox-a/repo/snapshots"
+            std.sys.Fs.make_dir_all(snapshots)?
+            ic.files.replace("/h/keys/backup-sandbox-a.key", "0123")?
+            for (id, at) in [("aaaa1111cccc", first), ("bbbb2222cccc", second)] {
+                ic.files.write("$snapshots/$id", "1")?
+                std.sys.Fs.set_times("$snapshots/$id", .Omit, .At { value: std.time.Timestamp { ns: at * 1_000_000_000 } })?
+            }
+            let body = last_full_body(ic.util.now_ms(), "/h/backups/sandbox-a/repo", .Some(marked.clone()))
+            ic.files.replace("/h/backups/sandbox-a/last-full-backup", body)?
+            let _given_back = trim_to_one("sandbox-a")
+            assert forgets() == trims
+        }
+    }
+}
+
+test "a drive backup tells how far it is and keeps that out of its log" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([])?
+        std.sys.Fs.make_dir_all("/usb/repo")?
+        ic.files.replace("/h/keys/backup-sandbox-a.key", "0123")?
+        bounded.Script.on_events("docker run", [
+            .Out { bytes: std.bytes.of_str("{\"message_type\":\"status\",\"percent_done\":0.5}\n{\"message_type\":\"sta") },
+            .Out { bytes: std.bytes.of_str("tus\",\"percent_done\":0.75}\nsaid\n$SUMMARY") },
+            .Exited { code: .Some(0) },
+        ])
+        let log = ic.fake.log()?
+        defer log.close()
+        let heard: Vec<str> = []
+        let repo = Repo { location: .Folder { path: "/usb/repo" }, key: "/h/keys/backup-sandbox-a.key" }
+        let taken = take_into("sandbox-a", "drive", repo, log, true, { status => heard.push(jsonx.encode(status)) })?
+        assert heard.len() == 2 && heard[1].contains("0.75")
+        assert taken.snapshot == "abcdef01" && taken.bytes == .Some(4096)
+        let kept = ic.files.text("/ic.log").get()?
+        assert kept.contains("said\n") && !kept.contains("percent_done")
+        assert !scripts()[0].contains("--quiet") && !forgets()
+    }
+}
+
+test "a backup of a sandbox that is gone is discarded with its key" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        sandbox_whose_restic([])?
+        ic.files.replace("/h/keys/backup-sandbox-a.key", "0123")?
+        std.sys.Fs.make_dir_all("/h/backups/sandbox-a/repo")?
+        ic.files.write("/h/backups/sandbox-a/repo/config", "12345")?
+        assert discard("sandbox-a")? == 5
+        assert !ic.files.exists("/h/backups/sandbox-a") && !ic.files.exists("/h/keys/backup-sandbox-a.key")
+        assert discard("sandbox-a")? == 0
+    }
+}

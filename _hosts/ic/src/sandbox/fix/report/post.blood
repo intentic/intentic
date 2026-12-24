@@ -1,0 +1,153 @@
+/// The posting itself: the task that sends a run's reports as they fall due, and the one report that has to land.
+namespace ic.sandbox.fix.report
+
+/// One report on its way.
+@derive(Eq)
+pub struct Pending {
+    target: Target
+    stage: ic.sandbox.fix.model.Stage
+    /// The report as JSON ([[ic.sandbox.fix.model.wire]]).
+    report: str
+}
+
+/// When a sandbox's last report went out, on the monotonic clock, and at what stage it was.
+@derive(Eq)
+struct Posted {
+    sandbox: str
+    at: u64
+    stage: ic.sandbox.fix.model.Stage
+}
+
+/// The least time between two posts of the same stage for one sandbox.
+const SAME_STAGE_GAP: std.time.Duration = std.time.seconds(2)
+
+/// How long one post may take; a failure is ignored.
+const POST_LIMIT: std.time.Duration = std.time.seconds(5)
+
+/// The task. Per sandbox, a report that changes the stage goes out at once; one within the same stage is COALESCED, the
+/// latest kept and sent once two seconds have passed since the last post (the platform skips a same-stage write under
+/// two seconds old, so sending sooner would lose it). The last report, `done`, always goes: it changes the stage.
+pub fn post_as_due(queue: std.sync.Channel<Pending>, drained: std.sync.WaitFlag, cancel: fetch.Cancel)
+    needs { fetch.Http, std.sys.Clock }
+{
+    let waiting: Vec<Pending> = []
+    let last: Vec<Posted> = []
+    let open = true
+    // allow(product-polling): the platform's limit on reports of one stage; it waits on the queue itself when none is held.
+    while (open || waiting.len() > 0) && !cancel.is_cancelled() {
+        // The platform's same-stage rate limit: this sleeps only until the next coalesced report is due, and on the
+        // queue itself when nothing waits.
+        let due = next_due(waiting, last, std.sys.Clock.now())
+        let wait = due ?? 0
+        if !open {
+            // The queue is closed, and a coalesced report is still held for the gap.
+            if wait > 0 { std.sys.Clock.sleep(std.time.nanos(wait)) }
+        } else if due is .None {
+            match (try queue.recv()) {
+                .Ok(report) => keep_latest(mut waiting, move report),
+                .Err(_) => { open = false },
+            }
+        } else if wait > 0 {
+            let heard = queue.recv_timeout(wait)
+            if heard is .Ok(report) { keep_latest(mut waiting, report.clone()) }
+            if heard is .Err(.Closed) { open = false }
+        }
+        let held: Vec<Pending> = []
+        for one in waiting {
+            let report = one.clone()
+            if due_in(last, report, std.sys.Clock.now()) > 0 { held.push(move report); continue }
+            let _ = deliver(report, cancel)
+            let sandbox = report.target.sandbox.clone()
+            last = [posted.clone() for posted in last if posted.sandbox != sandbox]
+            last.push(Posted { sandbox, at: std.sys.Clock.now(), stage: report.stage })
+        }
+        waiting = held
+    }
+    drained.notify_all()
+}
+
+/// Delivers what is waiting, bounded: the run is over, and a platform that does not answer must not hold it.
+pub fn finish(queue: std.sync.Channel<Pending>, drained: std.sync.WaitFlag, cancel: fetch.Cancel) {
+    queue.close()
+    let most = SAME_STAGE_GAP.ns + POST_LIMIT.ns + std.time.seconds(1).ns
+    if !drained.wait_timeout(most.to_u64()) { cancel.cancel() }
+}
+
+/// Of one sandbox's reports only the latest waits.
+priv fn keep_latest(mut waiting: Vec<Pending>, move report: Pending) {
+    for at in 0..waiting.len() {
+        if waiting[at].target.sandbox == report.target.sandbox { waiting[at] = move report; return }
+    }
+    waiting.push(move report)
+}
+
+/// How long until `report` may go, in nanoseconds: none for a sandbox's first report or a change of stage, and what is
+/// left of [[SAME_STAGE_GAP]] since the last post within the same stage.
+fn due_in(last: [Posted], report: Pending, now: u64) -> u64 {
+    for one in last {
+        if one.sandbox != report.target.sandbox { continue }
+        if one.stage != report.stage { return 0 }
+        return SAME_STAGE_GAP.ns.to_u64().saturating_sub(now.saturating_sub(one.at))
+    }
+    0
+}
+
+/// The soonest any waiting report may go: `.None` when nothing waits, so the task sleeps until one arrives.
+fn next_due(waiting: [Pending], last: [Posted], now: u64) -> Option<u64> {
+    let soonest: Option<u64> = .None
+    for report in waiting {
+        let wait = due_in(last, report, now)
+        if soonest is .Some(least) && least <= wait { continue }
+        soonest = .Some(wait)
+    }
+    soonest
+}
+
+/// What became of one post.
+@derive(Copy, Eq, Show)
+pub enum Delivery {
+    /// The platform took it (or skipped it as a repeat, which it answers the same).
+    Taken,
+    /// The platform answered no for good: a key that is not this sandbox's, a sandbox it hosts.
+    Refused,
+    /// No answer, or one that says try again (a 5xx, a 429).
+    Unanswered,
+}
+
+/// Which delivery an answer's status is.
+pub fn delivery_of(status: Option<u16>) -> Delivery {
+    let .Some(code) = status else { return .Unanswered }
+    if code >= 200 && code < 300 { return .Taken }
+    if code == 429 || code >= 500 { .Unanswered } else { .Refused }
+}
+
+priv fn deliver(report: Pending, cancel: fetch.Cancel) -> Delivery needs { fetch.Http } {
+    let body = ic.json.parse(report.report) ?? .Null
+    let sent = fetch.json("${report.target.platform}/host-report", jsonx.encode(ic.json.object([
+        ("sandbox", ic.json.str(report.target.sandbox)), ("report", move body),
+    ])))
+    sent.headers.push(("Authorization", "Bearer ${report.target.key}"))
+    let answer = try ic.web.ask_until(move sent, POST_LIMIT, cancel)
+    delivery_of(if answer is .Ok(told) { .Some(told.head.status) } else { .None })
+}
+
+/// The pauses before each retry of a report that has to land ([[post_until_taken]]): three tries over about four
+/// seconds, each bounded by [[POST_LIMIT]], so a platform that is down holds a sleep under twenty seconds.
+pub const RETRY_PAUSES: [std.time.Duration; 2] = [std.time.seconds(1), std.time.seconds(3)]
+
+/// One report sent now and waited for, for a verb that reports once and is done: a sandbox's sleep, said once, which is
+/// what tells the page a sleeping sandbox from a broken one. Tried again while the platform does not answer, since a
+/// lost one would leave the sleep unsaid; bounded by [[RETRY_PAUSES]], past which the platform still reads the sleep
+/// off the machine's asks for wakes (api host-report.ts `sleepOf`).
+pub fn post_until_taken(target: Target, report: std.json.Value) -> Delivery needs { fetch.Http, std.sys.Clock } {
+    let cancel = fetch.Cancel.new()
+    defer cancel.release()
+    let pending = Pending { target: target.clone(), stage: .Done, report: jsonx.encode(report) }
+    let delivery = deliver(pending, cancel)
+    for pause in RETRY_PAUSES {
+        if delivery != .Unanswered { break }
+        std.sys.Clock.sleep(pause)
+        delivery = deliver(pending, cancel)
+    }
+    delivery
+}

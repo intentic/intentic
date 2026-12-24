@@ -1,0 +1,188 @@
+/// The core with no JVM: its events kept in a list, and its threads' work run in turn by the test.
+namespace mobile
+
+priv layer Kept(events: Shared<Mutex<Vec<mobile.bridge.Event>>>): Events {
+    fn say(move event: mobile.bridge.Event) { Shared.with_mutex(events) { mut said => said.push(event) } }
+}
+
+priv layer Queued(tasks: Shared<Mutex<Vec<Task>>>): Tasks {
+    fn start(core: Core, move task: Task) { Shared.with_mutex(tasks) { mut held => held.push(task) } }
+}
+
+/// A core on a new store, what it said, and the work it asked for.
+priv linear struct Bench {
+    core: Core
+    events: Shared<Mutex<Vec<mobile.bridge.Event>>>
+    tasks: Shared<Mutex<Vec<Task>>>
+}
+
+priv const KEY: str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+priv fn config() -> mobile.bridge.Config {
+    mobile.bridge.Config { api_url: "https://api.example", web_url: "https://app.example", secret_key: KEY }
+}
+
+priv fn bench() -> Bench needs { mobile.store.Sqlite } fails { StartError } {
+    let core = Core.open(":memory:", config())?
+    // As after a boot: a call waits for one.
+    Shared.with(core.said) { said => said.notify_all() }
+    Bench { core, events: Shared.new_mutex<Vec<mobile.bridge.Event>>([]), tasks: Shared.new_mutex<Vec<Task>>([]) }
+}
+
+priv fn Bench.release(move b: Bench) needs { Closing } {
+    let Bench { core, events, tasks } = move b
+    Core.release(move core)
+    Shared.release_mutex(move events)
+    Shared.release_mutex_with(move tasks) { move held => held.drain_with { move task => Task.release(move task) } }
+}
+
+/// Runs `task`, then the work it asked for, and answers everything that was said.
+priv fn Bench.run(b: Bench, move task: Task) -> Vec<mobile.bridge.Event> needs { Process, Closing, awslc.Native, std.sys.Clock, std.sys.Fs } {
+    provide { Kept(b.events), Queued(b.tasks) } {
+        provide { fetch.Http.Stub } {
+            b.core.run(task)
+            while Shared.with_mutex(b.tasks, { mut held => held.try_pop() }) is .Some(next) { b.core.run(move next) }
+        }
+    }
+    Shared.with_mutex(b.events) { mut said => std.mem.take(mut said) }
+}
+
+priv fn Bench.ask(b: Bench, move request: mobile.bridge.Request) -> Vec<mobile.bridge.Event> needs { Process, Closing, awslc.Native, std.sys.Clock, std.sys.Fs } {
+    b.run(.Call { id: 7, request })
+}
+
+priv fn Bench.is_open(b: Bench, agent: str) -> bool {
+    match b.core.rows(agent) {
+        .Some(rows) => {
+            Shared.release_mutex(move rows)
+            true
+        }
+        .None => false
+    }
+}
+
+priv fn done() -> mobile.bridge.Event { .Reply { id: 7, outcome: .Done } }
+
+priv fn failing(why: str) -> mobile.bridge.Event { .Reply { id: 7, outcome: .Failed { message: why.clone(), code: .None } } }
+
+test "booting with nothing kept says signed out and no sandboxes before anything else" {
+    provide { Process, OnPhone, awslc.Native, std.sys.Clock.Test, std.sys.SystemFs } {
+        let b = bench()?
+        defer Bench.release(move b)
+        assert b.run(.Boot) == [.Session { state: .SignedOut }, .Sandboxes { sandboxes: [], open: .None }]
+    }
+}
+
+test "booting says who was signed in when the core last ran" {
+    provide { Process, OnPhone, awslc.Native, std.sys.Clock.Test, std.sys.SystemFs } {
+        let b = bench()?
+        defer Bench.release(move b)
+        Shared.with_mutex(b.core.store) { mut store =>
+            store.put_secret("platform", "a cookie") catch { _ => assert false }
+            store.put("email", "a@example.org") catch { _ => assert false }
+        }
+        assert b.run(.Boot)[0] == .Session { state: .SignedIn { email: "a@example.org", picture: .None } }
+    }
+}
+
+test "answers a call with its number" {
+    provide { Process, OnPhone, awslc.Native, std.sys.Clock.Test, std.sys.SystemFs } {
+        let b = bench()?
+        defer Bench.release(move b)
+        assert b.ask(.Ping { echo: "hi" }) == [.Reply { id: 7, outcome: .Pong { echo: "hi" } }]
+        assert b.run(.Warm) == []
+    }
+}
+
+test "a specimen's rows open, draw, fold and close" {
+    provide { Process, OnPhone, awslc.Native, std.sys.Clock.Test, std.sys.SystemFs } {
+        let b = bench()?
+        defer Bench.release(move b)
+        assert b.ask(.OpenSpecimen { agent: "a", json: "{}" }) == [failing("the specimen does not read")]
+        let json: str = "[{\"role\":\"user\",\"text\":\"hello\"},{\"role\":\"assistant\",\"text\":\"world\",\"thinking\":\"let me see\"}]"
+        assert b.ask(.OpenSpecimen { agent: "a", json }) == [.Rows { agent: "a", count: 2, change: .Reset, live: false, more: false }, done()]
+        assert b.ask(.Fold { agent: "a", index: 1, part: 0 }).len() == 2
+        assert b.ask(.Fold { agent: "b", index: 0, part: 0 }) == [done()]
+        assert b.ask(.Fold { agent: "a", index: 9, part: 0 }) == [done()]
+        let .Some(rows) = b.core.rows("a") else { assert false; return }
+        provide { mobile.syntax.Colours.Of(b.core.grammars) } {
+            assert mobile.conversation.read(rows, 0) is .Some(drawn) && drawn.rendered.text.contains("hello")
+            assert mobile.conversation.read(rows, 2) is .None
+        }
+        Shared.release_mutex(move rows)
+        assert b.ask(.CloseConversation { agent: "a" }) == [done()]
+        assert !b.is_open("a")
+    }
+}
+
+/// Runs the bench's waiting task at `at`, and drops what that asks for.
+priv fn Bench.run_waiting(b: Bench, at: u64) needs { Process, Closing, awslc.Native, std.sys.Clock, std.sys.Fs } {
+    let task: Option<Task> = Shared.with_mutex(b.tasks) { mut held => held.try_remove(at) }
+    let ignored = Shared.new_mutex<Vec<Task>>([])
+    if move task is .Some(task) {
+        provide { Kept(b.events), Queued(ignored) } { provide { fetch.Http.Stub } { b.core.run(move task) } }
+    }
+    Shared.release_mutex_with(move ignored) { move held => held.drain_with { move task => Task.release(move task) } }
+}
+
+/// Calls `first` then `second`, and runs `second` first.
+priv fn Bench.crossed(b: Bench, move first: mobile.bridge.Request, move second: mobile.bridge.Request) needs { Process, Closing, awslc.Native, std.sys.Clock, std.sys.Fs } {
+    provide { Queued(b.tasks) } {
+        b.core.call(1, first)
+        b.core.call(2, second)
+    }
+    b.run_waiting(1)
+    b.run_waiting(0)
+}
+
+test "a conversation ends as the app's last call about it says, whichever runs first" {
+    provide { Process, OnPhone, awslc.Native, std.sys.Clock.Test, std.sys.SystemFs } {
+        let b = bench()?
+        defer Bench.release(move b)
+        Shared.with_mutex(b.core.state) { mut s => s.open = .Some("sbx_1") }
+        b.crossed(.CloseConversation { agent: "a" }, .OpenConversation { agent: "a" })
+        assert b.is_open("a")
+        b.crossed(.OpenConversation { agent: "a" }, .CloseConversation { agent: "a" })
+        assert !b.is_open("a")
+        // Each conversation has calls of its own.
+        b.crossed(.OpenConversation { agent: "a" }, .CloseConversation { agent: "b" })
+        assert b.is_open("a")
+    }
+}
+
+test "what every row reads changes in each open conversation, and in those opened later" {
+    provide { Process, OnPhone, awslc.Native, std.sys.Clock.Test, std.sys.SystemFs } {
+        let b = bench()?
+        defer Bench.release(move b)
+        let one: str = "[{\"role\":\"user\",\"text\":\"one\"}]"
+        let _ = b.ask(.OpenSpecimen { agent: "a", json: one.clone() })
+        let _ = b.ask(.OpenSpecimen { agent: "b", json: one.clone() })
+        let polish: mobile.bridge.Request = .RowSettings { locale: "pl-PL", show_steps: true, utc_offset_minutes: 60 }
+        let said = b.ask(polish.clone())
+        assert said.len() == 3
+        assert said[0] is .Rows { agent, .. } && agent == "a"
+        assert said[1] is .Rows { agent, .. } && agent == "b"
+        // The same again changes nothing.
+        assert b.ask(polish) == [done()]
+        let _ = b.ask(.OpenSpecimen { agent: "c", json: one })
+        let .Some(rows) = b.core.rows("c") else { assert false; return }
+        assert Shared.with_mutex(rows, { mut held => held.set(mobile.conversation.Settings { steps: true, clock_offset: 60, locale: .Pl }) is .None })
+        Shared.release_mutex(move rows)
+    }
+}
+
+priv const FIXTURE: str = "_editor/mobile-core/fixtures/soft-deletes.json"
+
+test "a fixture shows its rows at once, then streams its turn to the end" {
+    let json: str = provide { std.sys.Host } { std.sys.Fs.read_text(FIXTURE)? }
+    provide { Process, OnPhone, awslc.Native, std.sys.Clock.Test, std.sys.SystemFs } {
+        let b = bench()?
+        defer Bench.release(move b)
+        let said = b.ask(.OpenFixture { agent: "a", json, rows: 50, stream_ms: 2000, stream_delay_ms: 100 })
+        assert said[0] == .Rows { agent: "a", count: 50, change: .Reset, live: false, more: false }
+        assert said[1] == done()
+        assert said[2] is .Rows { live, .. } && live
+        assert said[said.len() - 1] is .Rows { live, count, .. } && !live && count > 50
+        assert b.ask(.OpenFixture { agent: "a", json: "[]", rows: 50, stream_ms: 0, stream_delay_ms: 0 }) == [failing("the fixture does not read")]
+    }
+}

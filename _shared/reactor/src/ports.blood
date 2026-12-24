@@ -1,0 +1,257 @@
+/// Descriptors: reading, writing, connecting, and what the poller is told about them. The only part of the loop that talks
+/// to the operating system about streams.
+namespace reactor
+
+/// A token holds the entry's index in its low half, and above it the generation and what kind of entry it is.
+priv const GEN_BITS: u64 = 0x3fff_ffff
+priv const DOOR_BIT: u64 = 0x4000_0000_0000_0000
+
+/// Reads this large change hands instead of being copied.
+priv const SWAP_BYTES: u64 = 16384
+
+fn token_of(index: u64, gen: u32, bits: u64) -> std.sys.Token {
+    std.sys.Token { raw: bits | ((gen.to_u64() & GEN_BITS) << 32) | index }
+}
+
+/// Takes in what one descriptor has, once: a connection with more to give is told again by the next poll, after the others
+/// had their turn.
+fn Loop.read_port<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) needs { System } {
+    let space: u64 = l.entries[k].pile[0].layers[0].duplex.space()
+    if space == 0 || l.entries[k].pile[0].port[0].kind is .PipeOut { return }
+    let into: std.bytes.Bytes = std.mem.take(mut l.scratch)
+    if into.cap() < READ_BYTES { into = (try l.spare.pop()).ok() ?? std.bytes.Bytes.with_capacity(READ_BYTES) }
+    into.clear()
+    let got: std.Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(l.entries[k].pile[0].port[0].fd, mut into, least(space, READ_BYTES))
+    match got {
+        .Ok(count) => if count == 0 {
+            l.entries[k].pile[0].layers[0].duplex.end()
+        } else {
+            l.entries[k].moved_at = l.now
+            if count >= SWAP_BYTES {
+                l.entries[k].pile[0].layers[0].duplex.input.take(mut into)
+            } else {
+                l.entries[k].pile[0].layers[0].duplex.input.push(into)
+            }
+        },
+        .Err(failed) => if !(failed.kind is .WouldBlock) {
+            l.entries[k].pile[0].layers[0].duplex.break_off(cause_of(failed.kind))
+            l.entries[k].pile[0].layers[0].duplex.sent_end = true
+        },
+    }
+    l.scratch = move into
+}
+
+/// Sends what the bottom of the pile has to send, as far as the descriptor takes it, and then how it ends.
+fn Loop.flush<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, mut events: Vec<Event<T, M>>) needs { System } {
+    if l.entries[k].pile[0].layers[0].kind is .Outside {
+        l.call_carrier(k, mut events)
+        return
+    }
+    if l.entries[k].pile[0].layers[0].kind is .Muxed {
+        l.flush_inside(k)
+        return
+    }
+    if l.entries[k].pile[0].layers[0].kind is .Exchange {
+        l.flush_exchange(k)
+        return
+    }
+    if l.entries[k].pile[0].port.len() == 0 { return }
+    let blocked: bool = false
+    if !l.entries[k].pile[0].port[0].dialing {
+        while !l.entries[k].pile[0].layers[0].duplex.output.is_empty() {
+            try {
+                let count: u64 = l.put(k)?
+                l.entries[k].pile[0].layers[0].duplex.output.skip(count)
+                l.entries[k].moved_at = l.now
+            } catch {
+                std.sys.IoError { kind, .. } => {
+                    if kind is .WouldBlock {
+                        blocked = true
+                        break
+                    }
+                    // Nobody takes any more, but what they said before they left may still be there to read.
+                    let cause: Cause = cause_of(kind)
+                    l.entries[k].pile[0].layers[0].duplex.output.clear()
+                    l.entries[k].pile[0].layers[0].duplex.went = .Broken { cause }
+                    l.entries[k].pile[0].layers[0].duplex.sent_end = true
+                    l.read_port(k)
+                    // The layers above have had their turn, and the poller has nothing more to say about it.
+                    l.queue_up(k)
+                    break
+                },
+            }
+        }
+        if !blocked { l.end_port(k) }
+    }
+    if l.entries[k].pile[0].port.len() > 0 { l.watch_port(k, blocked) }
+}
+
+priv fn Loop.put<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, k: u64) -> u64 needs { System } fails { std.sys.IoError } {
+    let port: view Port = l.entries[k].pile[0].port[0]
+    let output: view Buffer = l.entries[k].pile[0].layers[0].duplex.output
+    if port.kind is .PipeOut && !(std.os.target() is .Windows) {
+        let put: i32 = Native.write(handle_of(port.fd), output.view())
+        if put < 0 { fail std.sys.io_of(0 - put, "") }
+        put.to_u64()
+    } else {
+        output.send(port.fd)?
+    }
+}
+
+/// Says how the output ended, once all of it has gone.
+priv fn Loop.end_port<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) needs { System } {
+    if l.entries[k].pile[0].layers[0].duplex.sent_end || l.entries[k].pile[0].layers[0].duplex.went is .Open { return }
+    l.entries[k].pile[0].layers[0].duplex.sent_end = true
+    if l.entries[k].pile[0].port[0].kind is .PipeOut {
+        l.drop_ports(k)
+    } else if !l.entries[k].pile[0].port[0].abort {
+        let _ = try std.sys.Net.shutdown_write(l.entries[k].pile[0].port[0].fd)
+    }
+}
+
+/// Tells the poller what this descriptor waits for, when that has changed.
+fn Loop.watch_port<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, blocked: bool) needs { System } {
+    let dialing: bool = l.entries[k].pile[0].port[0].dialing
+    let asking: bool = l.entries[k].dial.len() > 0 && l.entries[k].dial[0].asking
+    let reads: bool = asking || (!dialing && l.entries[k].pile[0].layers[0].duplex.space() > 0 && !(l.entries[k].pile[0].port[0].kind is .PipeOut))
+    let writes: bool = !asking && (dialing || blocked)
+    let wish: Wish = if reads && writes { .Both } else if reads { .Read } else if writes { .Write } else { .Nothing }
+    let known: Wish = l.entries[k].pile[0].port[0].wish
+    if wish == known { return }
+    let raw: i32 = l.entries[k].pile[0].port[0].fd.borrow().raw_fd()
+    let token: std.sys.Token = token_of(k, l.entries[k].gen, 0)
+    if tell_poller(mut l.poller[0], raw, token, known, wish) {
+        l.entries[k].pile[0].port[0].wish = wish
+    } else {
+        // A descriptor the system will not watch would wait for ever.
+        l.entries[k].pile[0].port[0].wish = .Nothing
+        l.entries[k].pile[0].layers[0].duplex.break_off(.System { code: 0 })
+        l.entries[k].pile[0].layers[0].duplex.sent_end = true
+        l.queue_up(k)
+    }
+}
+
+fn tell_poller(mut poller: std.sys.Poller, raw: i32, token: std.sys.Token, known: Wish, wish: Wish) -> bool needs { std.sys.Poll } {
+    if wish == .Nothing {
+        if known != .Nothing { let _ = try std.sys.Poll.deregister(mut poller, raw) }
+        return true
+    }
+    let interest: std.sys.Interest = std.sys.Interest.of(if wish == .Write { .Writable } else { .Readable })
+    if wish == .Both { interest = interest.with(.Writable) }
+    let told: std.Result<(), std.sys.IoError> = if known != .Nothing {
+        try std.sys.Poll.modify(mut poller, raw, token, interest)
+    } else {
+        try std.sys.Poll.register(mut poller, raw, token, interest)
+    }
+    told is .Ok(_)
+}
+
+fn Loop.drop_ports<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) needs { System } {
+    let held: Vec<Port> = std.mem.replace(mut l.entries[k].pile[0].port, [])
+    for port in move held {
+        // The poller forgets before the number can belong to somebody else.
+        if port.wish != .Nothing { let _ = try std.sys.Poll.deregister(mut l.poller[0], port.fd.borrow().raw_fd()) }
+        drop_port(move port)
+    }
+}
+
+// Entries.
+
+/// Puts a stream on `pile`. It runs once in this turn, so that what it waits for is known to the poller.
+fn Loop.enter<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, move pile: Pile, who: T) -> Stream {
+    let index: u64 = if (try l.free_entries.pop()).ok() is .Some(free) {
+        free.to_u64()
+    } else {
+        let none: Vec<Pile> = []
+        l.entries.push(Entry {
+            gen: 0,
+            who,
+            pile: move none,
+            leaving: .No,
+            queued: false,
+            opening: false,
+            told: 0,
+            told_end: false,
+            short: false,
+            into: .None,
+            bound: false,
+            moved: 0,
+            from: .None,
+            owner: .None,
+            servant: .None,
+            idle: 0,
+            moved_at: 0,
+            limit: .None,
+            carry_told: false,
+            starved: false,
+            carrier: .None,
+            flow: mux.NOBODY,
+            dial: [],
+        })
+        l.entries.len() - 1
+    }
+    l.entries[index].pile.push(move pile)
+    l.entries[index].who = who
+    l.entries[index].moved_at = l.now
+    l.queue_up(index)
+    l.stream_at(index)
+}
+
+/// Frees an entry and everything it holds. Its stream names nothing from here on.
+fn Loop.release<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) needs { System } {
+    if l.entries[k].pile.len() == 0 { return }
+    l.leave_session(k)
+    l.drop_ports(k)
+    let none: Vec<Pile> = []
+    let held: Vec<Pile> = std.mem.replace(mut l.entries[k].pile, move none)
+    for pile in move held { drop_pile(move pile) }
+    l.entries[k].gen = l.entries[k].gen.wrapping_add(1)
+    l.entries[k].leaving = .No
+    l.entries[k].opening = false
+    l.entries[k].told = 0
+    l.entries[k].told_end = false
+    l.entries[k].short = false
+    l.entries[k].into = .None
+    l.entries[k].bound = false
+    l.entries[k].moved = 0
+    l.entries[k].from = .None
+    l.entries[k].owner = .None
+    l.entries[k].servant = .None
+    l.entries[k].idle = 0
+    l.entries[k].limit = .None
+    l.entries[k].carry_told = false
+    l.entries[k].starved = false
+    l.entries[k].carrier = .None
+    l.entries[k].flow = mux.NOBODY
+    l.entries[k].dial = []
+    l.limits.set(k, .None)
+    l.free_entries.push(k.to_u32())
+}
+
+@inline
+fn Loop.stream_at<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, k: u64) -> Stream {
+    Stream { index: k.to_u32(), gen: l.entries[k].gen }
+}
+
+/// Where the stream is kept, for as long as the program has it: not once it has closed.
+@inline
+fn Loop.find<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<u64> {
+    let k: u64 = stream.index.to_u64()
+    if k < l.entries.len() && l.entries[k].gen == stream.gen && l.entries[k].pile.len() > 0 && l.entries[k].leaving is .No { .Some(k) } else { .None }
+}
+
+/// The same for reading, which goes on until the `wait` after `Closed`.
+@inline
+fn Loop.find_input<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<u64> {
+    let k: u64 = stream.index.to_u64()
+    if k < l.entries.len() && l.entries[k].gen == stream.gen && l.entries[k].pile.len() > 0 { .Some(k) } else { .None }
+}
+
+/// Gives back what the stream's buffers hold and do not need.
+fn Loop.rest<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    for at in 0..l.entries[k].pile[0].layers.len() {
+        l.entries[k].pile[0].layers[at].duplex.input.give_back(mut l.spare)
+        l.entries[k].pile[0].layers[at].duplex.output.give_back(mut l.spare)
+        l.entries[k].pile[0].layers[at].duplex.rest()
+    }
+}

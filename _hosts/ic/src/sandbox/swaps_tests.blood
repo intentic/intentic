@@ -1,0 +1,64 @@
+namespace ic.sandbox.swaps
+
+/// The contract's records and the rows they must give. The machine agent's fallback for an ic without this command is
+/// tested against the same file.
+fn verdicts() -> std.json.Value needs { std.sys.Fs } {
+    ic.fake.shared("_shared/sandbox-contract/golden/swap-verdicts.json")
+}
+
+test "every record in the contracts verdicts gives the row it names" {
+    provide { std.sys.Host } {
+        let golden = verdicts()
+        let slug = ic.json.text(golden, "/slug").get()?
+        let cases = ic.json.list(golden, "/cases")
+        assert cases.len() >= 10
+        for case in cases {
+            let record = ic.record.parse(ic.json.text(case, "/record").get()?)
+            let now = ic.json.count(case, "/now").get()?
+            let given: std.json.Value = if row(slug, record, now) is .Some(one) { one.json() } else { .Null }
+            let .Some(expected) = ic.json.find(case, "/swap") else { assert false; return }
+            let name = ic.json.text(case, "/name") ?? ""
+            assert "$name ${jsonx.encode(given)}" == "$name ${jsonx.encode(expected.clone())}"
+        }
+    }
+}
+
+test "the contracts constants are the ones the heartbeat and the rule use" {
+    provide { std.sys.Host } {
+        let golden = verdicts()
+        assert ic.json.count(golden, "/heartbeatSecs") == .Some(ic.util.seconds(ic.sandbox.probation.HEARTBEAT))
+        assert ic.json.count(golden, "/staleMs") == .Some(ic.sandbox.probation.STALE_MS)
+    }
+}
+
+test "a home answers with a row for each swap and names a record it cannot read" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        run(true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "[]\n"
+        run(false)?
+        assert std.sys.Stdio.Capture.stdout_text()?.ends_with("no swap is in flight or on probation on this device.\n")
+        std.sys.Clock.sleep(std.time.seconds(600))
+        std.sys.Fs.make_dir_all("/h")?
+        for (slug, record) in [
+            ("gone", "swap_phase=cutover\nswap_at=100000\n"),
+            ("done", "swap_phase=probation\nswap_at=100000\nprobation_until=900000\n"),
+            ("busy", "swap_phase=cutover\nswap_at=100000\nswap_alive=599000\n"),
+            ("calm", "channel=stable\n"),
+        ] { ic.files.write("/h/sandbox-$slug.channel", record)? }
+        // Neither of these is a record of a sandbox.
+        ic.files.write("/h/sandbox-.channel", "swap_phase=cutover\nswap_at=1\n")?
+        ic.files.write("/h/sandbox-done.channel.before", "swap_phase=cutover\nswap_at=1\n")?
+        std.sys.Fs.make_dir_all("/h/sandbox-torn.channel")?
+        run(true)?
+        let lines = std.sys.Stdio.Capture.stdout_text()?.lines()
+        assert lines[lines.len() - 1] == r#"[{"alive":599000,"at":100000,"cutoverInProgress":true,"phase":"cutover","slug":"busy"},{"at":100000,"cutoverInProgress":false,"phase":"probation","probationUntil":900000,"slug":"done"},{"at":100000,"cutoverInProgress":false,"phase":"cutover","slug":"gone"}]"#
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("torn: could not read /h/sandbox-torn.channel: ")
+        run(false)?
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        assert said.ends_with(
+            "intentic: busy: a swap is being done right now.\nintentic: done: on probation.\nintentic: gone: a swap was interrupted; the next `ic sandbox watch` settles it.\n",
+        )
+        assert bounded.Script.ran().is_empty()
+    }
+}

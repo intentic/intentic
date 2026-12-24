@@ -6,7 +6,7 @@ use crate::wire::attach::TranscriptPatch;
 use crate::wire::transcript::{Tool, ToolKind, ToolStatus, TranscriptRow};
 use serde::Deserialize;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamSpec {
     prose: String,
@@ -118,15 +118,19 @@ pub struct Stream {
 }
 
 impl Stream {
-    pub fn new(spec: StreamSpec, now_ms: u64, duration_ms: u64) -> Stream {
+    pub fn new(mut spec: StreamSpec, now_ms: u64, duration_ms: u64) -> Stream {
+        // Every turn takes some time, or a tick would never reach its end.
+        spec.chunk = spec.chunk.max(1);
+        spec.every_ms = spec.every_ms.max(1);
+        spec.tool_ms = spec.tool_ms.max(1);
         Stream {
             prose: spec.prose.chars().collect(),
-            spec,
             rows: 0,
-            deadline: now_ms + duration_ms,
+            deadline: now_ms.saturating_add(duration_ms),
             next: now_ms,
             phase: Phase::Prompt,
-            done: false,
+            done: spec.prose.is_empty() && spec.tools.is_empty(),
+            spec,
         }
     }
 
@@ -176,25 +180,25 @@ impl Stream {
                     if self.next >= self.deadline {
                         self.done = true;
                     } else if at < self.prose.len() {
-                        let end = (at + self.spec.chunk).min(self.prose.len());
+                        let end = at.saturating_add(self.spec.chunk).min(self.prose.len());
                         patches.push(TranscriptPatch::Text {
                             index: row,
                             text: self.prose[at..end].iter().collect(),
                         });
                         self.phase = Phase::Writing { row, at: end };
-                        self.next += self.spec.every_ms;
+                        self.next = self.next.saturating_add(self.spec.every_ms);
                     } else if self.spec.tools.is_empty() {
                         self.answer(&mut patches);
                     } else {
                         self.tool(row, 0, ToolStatus::InProgress, &mut patches);
                         self.phase = Phase::ToolRunning { row, tool: 0 };
-                        self.next += self.spec.tool_ms;
+                        self.next = self.next.saturating_add(self.spec.tool_ms);
                     }
                 }
                 Phase::ToolRunning { row, tool } => {
                     self.tool(row, tool, ToolStatus::Completed, &mut patches);
                     self.phase = Phase::ToolGap { row, tool };
-                    self.next += self.spec.gap_ms;
+                    self.next = self.next.saturating_add(self.spec.gap_ms);
                 }
                 Phase::ToolGap { row, tool } => {
                     if tool + 1 < self.spec.tools.len() {
@@ -203,7 +207,7 @@ impl Stream {
                             row,
                             tool: tool + 1,
                         };
-                        self.next += self.spec.tool_ms;
+                        self.next = self.next.saturating_add(self.spec.tool_ms);
                     } else if self.next >= self.deadline {
                         self.done = true;
                     } else {
@@ -245,5 +249,29 @@ mod tests {
         // Its calls fold under the band that counts them.
         let answer = conversation.rendered(1).unwrap().1.text.clone();
         assert!(answer.contains(" step"), "{answer}");
+    }
+
+    #[test]
+    fn a_turn_that_takes_no_time_still_ends() {
+        let json = r#"{"addition":"","rows":[],"stream":{"prose":"","chunk":0,"everyMs":0,"toolMs":0,"gapMs":0,"tools":[]}}"#;
+        let (_, still) = inflate(json, 0).unwrap();
+        for (prose, tools) in [
+            ("", vec![]),
+            ("words", vec![]),
+            ("", vec!["Read".to_owned()]),
+        ] {
+            let mut stream = Stream::new(
+                StreamSpec {
+                    prose: prose.to_owned(),
+                    tools,
+                    ..still.clone()
+                },
+                0,
+                100,
+            );
+            let patches = stream.tick(1000);
+            assert!(stream.done(), "{prose:?}");
+            assert!(patches.len() <= 400, "{}", patches.len());
+        }
     }
 }

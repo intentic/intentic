@@ -1,0 +1,150 @@
+/// The SPS and PPS the VA-API encoder hands its driver as a packed header, written here rather than left to the driver: a
+/// driver writes no colour description (the pictures are BT.601 limited range from sRGB, as x264's and NVENC's VUI say) and
+/// no bitstream restriction, which is what tells a decoder that nothing is reordered, so it shows each picture as it
+/// arrives. Also the level, from the picture's size and rate.
+namespace cast.vaapi
+
+/// The stream's shape, which the SPS, the PPS and the driver's parameters all say the same way. Both sides are at least 16
+/// and at most 65535 pixels.
+@derive(Copy, Eq, Show)
+priv struct Stream {
+    /// 100 (High), 77 (Main) or 66 (Constrained Baseline).
+    profile_idc: u8
+    level_idc: u8
+    width: u32
+    height: u32
+    log2_max_frame_num: u32
+    /// CABAC (Main and High) rather than CAVLC.
+    cabac: bool
+    /// The 8x8 transform (High only).
+    transform_8x8: bool
+    pic_init_qp: u8
+}
+
+/// The macroblocks that hold `pixels`.
+priv fn macroblocks(pixels: u32) -> u32 { pixels / 16 + if pixels % 16 == 0 { 0 } else { 1 } }
+
+/// What is cropped off a side of `pixels`, in 4:2:0's crop units of 2 pixels, when it is not whole macroblocks.
+priv fn crop(pixels: u32) -> u32 { (macroblocks(pixels) * 16 - pixels) / 2 }
+
+@derive(Copy)
+priv struct Limit {
+    level_idc: u8
+    macroblocks: u64
+    macroblocks_per_second: u64
+}
+
+/// H.264's table A-1.
+priv const LIMITS: [Limit; 8] = [
+    Limit { level_idc: 41, macroblocks: 8_192, macroblocks_per_second: 245_760 },
+    Limit { level_idc: 42, macroblocks: 8_704, macroblocks_per_second: 522_240 },
+    Limit { level_idc: 50, macroblocks: 22_080, macroblocks_per_second: 589_824 },
+    Limit { level_idc: 51, macroblocks: 36_864, macroblocks_per_second: 983_040 },
+    Limit { level_idc: 52, macroblocks: 36_864, macroblocks_per_second: 2_073_600 },
+    Limit { level_idc: 60, macroblocks: 139_264, macroblocks_per_second: 4_177_920 },
+    Limit { level_idc: 61, macroblocks: 139_264, macroblocks_per_second: 8_355_840 },
+    Limit { level_idc: 62, macroblocks: 139_264, macroblocks_per_second: 16_711_680 },
+]
+
+/// The lowest level whose limits hold `width` x `height` at `fps` and a bitrate of up to 50 Mbit/s (a keyframe's boost),
+/// never under 4.1.
+priv fn level_for(width: u32, height: u32, fps: u32) -> u8 {
+    let size: u64 = macroblocks(width).to_u64() * macroblocks(height).to_u64()
+    let rate: u64 = size.saturating_mul(std.num.max(fps, 1u32).to_u64())
+    for limit in LIMITS {
+        if size <= limit.macroblocks && rate <= limit.macroblocks_per_second { return limit.level_idc }
+    }
+    62
+}
+
+/// The sequence parameter set, Annex B.
+priv fn sps(s: Stream) -> Vec<u8> {
+    let b: cast.sps.Bits = cast.sps.Bits.new()
+    b.u(8, s.profile_idc.to_u32())
+    // constraint_set0..5: Constrained Baseline is Baseline that Main decoders take (0 and 1); Main says so (1).
+    b.u(8, match s.profile_idc {
+        66 => 0xc0,
+        77 => 0x40,
+        _ => 0,
+    })
+    b.u(8, s.level_idc.to_u32())
+    b.ue(0) // seq_parameter_set_id
+    if s.profile_idc == 100 {
+        b.ue(1) // chroma_format_idc: 4:2:0
+        b.ue(0) // bit_depth_luma_minus8
+        b.ue(0) // bit_depth_chroma_minus8
+        b.flag(false) // qpprime_y_zero_transform_bypass_flag
+        b.flag(false) // seq_scaling_matrix_present_flag
+    }
+    b.ue(s.log2_max_frame_num - 4)
+    b.ue(2) // pic_order_cnt_type: the order is the decoding order
+    b.ue(1) // max_num_ref_frames
+    b.flag(false) // gaps_in_frame_num_value_allowed_flag
+    b.ue(macroblocks(s.width) - 1)
+    b.ue(macroblocks(s.height) - 1)
+    b.flag(true) // frame_mbs_only_flag
+    b.flag(true) // direct_8x8_inference_flag
+    let cropped: bool = crop(s.width) > 0 || crop(s.height) > 0
+    b.flag(cropped)
+    if cropped {
+        b.ue(0)
+        b.ue(crop(s.width))
+        b.ue(0)
+        b.ue(crop(s.height))
+    }
+    b.flag(true) // vui_parameters_present_flag
+    b.flag(false) // aspect_ratio_info_present_flag
+    b.flag(false) // overscan_info_present_flag
+    b.flag(true) // video_signal_type_present_flag
+    b.u(3, 5) // video_format: unspecified
+    b.flag(false) // video_full_range_flag
+    b.flag(true) // colour_description_present_flag
+    b.u(8, 1) // colour_primaries: BT.709 (sRGB's)
+    b.u(8, 13) // transfer_characteristics: sRGB
+    b.u(8, 6) // matrix_coefficients: BT.601 (SMPTE 170M), as the conversion
+    b.flag(false) // chroma_loc_info_present_flag
+    b.flag(false) // timing_info_present_flag: pictures come when the screen changes
+    b.flag(false) // nal_hrd_parameters_present_flag
+    b.flag(false) // vcl_hrd_parameters_present_flag
+    b.flag(false) // pic_struct_present_flag
+    cast.sps.put_unreordered(mut b, 1)
+    cast.sps.nal(3, 7, b.trailing())
+}
+
+/// The picture parameter set, Annex B.
+priv fn pps(s: Stream) -> Vec<u8> {
+    let b: cast.sps.Bits = cast.sps.Bits.new()
+    b.ue(0) // pic_parameter_set_id
+    b.ue(0) // seq_parameter_set_id
+    b.flag(s.cabac)
+    b.flag(false) // bottom_field_pic_order_in_frame_present_flag
+    b.ue(0) // num_slice_groups_minus1
+    b.ue(0) // num_ref_idx_l0_default_active_minus1
+    b.ue(0) // num_ref_idx_l1_default_active_minus1
+    b.flag(false) // weighted_pred_flag
+    b.u(2, 0) // weighted_bipred_idc
+    b.se(s.pic_init_qp.to_i32() - 26)
+    b.se(0) // pic_init_qs_minus26
+    b.se(0) // chroma_qp_index_offset
+    b.flag(true) // deblocking_filter_control_present_flag
+    b.flag(false) // constrained_intra_pred_flag
+    b.flag(false) // redundant_pic_cnt_present_flag
+    if s.profile_idc == 100 {
+        b.flag(s.transform_8x8)
+        b.flag(false) // pic_scaling_matrix_present_flag
+        b.se(0) // second_chroma_qp_index_offset
+    }
+    cast.sps.nal(3, 8, b.trailing())
+}
+
+/// The SPS and PPS in an access unit, each with a 4-byte start code.
+priv fn parameter_sets(au: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in cast.mp4.nals(au) {
+        let kind: u8 = au[n.from] & 0x1f
+        if kind != 7 && kind != 8 { continue }
+        out.push_bytes(b"\x00\x00\x00\x01")
+        out.push_bytes(au[n.from..n.to])
+    }
+    out
+}

@@ -1,0 +1,119 @@
+/// PEM texts, the dates of a certificate, and certificates made on the spot for tests.
+namespace awslc
+
+/// The first block of a PEM text under `label` (`"CERTIFICATE"`, `"PUBLIC KEY"`), decoded. Text around the blocks and
+/// blocks under other labels are passed over; a text with no such block, or with one before it that does not read, is
+/// refused.
+pub fn pem_first(pem: [u8], label: str) -> Vec<u8> needs { Native } fails { Refused } {
+    // Base64 is longer than what it stands for.
+    let out: Vec<u8> = Vec.filled(pem.len(), 0u8)
+    let wrote: u64 = 0
+    checked(Native.pem_first(pem, label, mut out, mut wrote))?
+    out.truncate(wrote)
+    out
+}
+
+/// When a certificate is valid: from and until, both included, in seconds since 1970.
+@derive(Copy, Eq, Show)
+pub struct Validity {
+    pub not_before: i64
+    pub not_after: i64
+}
+
+/// What a DER certificate says of itself. Nothing here says it is to be believed.
+pub fn certificate_validity(der: [u8]) -> Validity needs { Native } fails { Refused } {
+    let not_before: i64 = 0
+    let not_after: i64 = 0
+    checked(Native.certificate_dates(der, mut not_before, mut not_after))?
+    Validity { not_before, not_after }
+}
+
+@derive(Copy, Eq, Show)
+pub enum KeyKind { P256, Ed25519, Rsa2048 }
+
+/// What is wrong with a certificate made to be refused: an RSA key of 1024 bits, a signature over SHA-1, or a use that is
+/// a client's alone.
+@derive(Copy, Eq, Show)
+pub enum Flaw { None, ShortKey, Sha1, ForClients }
+
+/// A certificate for a test. The defaults are rcgen's: P-256, valid from 1975 until 4096.
+@derive(Copy)
+pub struct IssueOptions {
+    pub not_before: i64 = 157_766_400
+    pub not_after: i64 = 67_090_377_600
+    pub key: KeyKind = .P256
+    /// Whether it may sign others.
+    pub authority: bool = false
+    pub flaw: Flaw = .None
+}
+
+pub struct Issued {
+    pub certificate_pem: str
+    pub key_pem: str
+}
+
+pub fn Issued.der(issued: Issued) -> Vec<u8> needs { Native } fails { Refused } {
+    pem_first(issued.certificate_pem, "CERTIFICATE")?
+}
+
+/// Makes a key and a certificate for `names`, host names or addresses, that signs itself.
+pub fn self_signed(names: [str], options: IssueOptions) -> Issued needs { Native } fails { Refused } {
+    issue(names, options, "", "")?
+}
+
+/// The same, signed by an authority made with `authority: true`.
+pub fn issued_by(authority: Issued, names: [str], options: IssueOptions) -> Issued needs { Native } fails { Refused } {
+    issue(names, options, authority.certificate_pem, authority.key_pem)?
+}
+
+priv fn issue(names: [str], options: IssueOptions, issuer: str, issuer_key: str) -> Issued needs { Native } fails { Refused } {
+    let kind: i32 = match options.key {
+        .P256 => 0,
+        .Ed25519 => 1,
+        .Rsa2048 => 2,
+    }
+    let flaw: i32 = match options.flaw {
+        .None => 0,
+        .ShortKey => 1,
+        .Sha1 => 2,
+        .ForClients => 3,
+    }
+    let authority: i32 = if options.authority { 1 } else { 0 }
+    let wire = length_prefixed(names)?
+    let certificate: Vec<u8> = Vec.filled(wire.len() * 2 + 4096, 0u8)
+    let key: Vec<u8> = Vec.filled(4096, 0u8)
+    let certificate_wrote: u64 = 0
+    let key_wrote: u64 = 0
+    checked(Native.certificate_issue(
+        wire,
+        options.not_before,
+        options.not_after,
+        kind,
+        authority,
+        flaw,
+        issuer,
+        issuer_key,
+        mut certificate,
+        mut certificate_wrote,
+        mut key,
+        mut key_wrote,
+    ))?
+    certificate.truncate(certificate_wrote)
+    key.truncate(key_wrote)
+    Issued { certificate_pem: ascii(move certificate)?, key_pem: ascii(move key)? }
+}
+
+priv fn ascii(move bytes: Vec<u8>) -> str fails { Refused } {
+    bytes.into_str() catch { std.Malformed => fail Refused {} }
+}
+
+/// Each name after a byte with its length, which is how ALPN writes a list too (RFC 7301).
+priv fn length_prefixed(names: [str]) -> Vec<u8> fails { Refused } {
+    let wire: Vec<u8> = []
+    for name in names {
+        if name.len() == 0 || name.len() > 255 { fail Refused {} }
+        wire.push_byte(name.len().to_u8())
+        wire.push_str(name)
+    }
+    wire
+}

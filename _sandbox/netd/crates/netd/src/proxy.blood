@@ -1,0 +1,669 @@
+/// Every request netd serves goes where `netd.route` says: to Node over its Unix socket, or to a preview's upstream. While Node is down
+/// a request for it waits `NODE_PATIENCE` and then gets a 503 that says so. The connection it came by stays: a listener never closes
+/// because the daemon restarted.
+///
+/// A request that waits, for Node or for its answer to a question, is held here with nothing of its body read. What it became is an
+/// exchange: one connection to the far side, whose answer goes back to the stream the request came by and to no other.
+namespace netd.proxy
+
+/// The longest address of a request.
+priv const TARGET_MOST: u64 = 65534
+
+/// Past the boot's worst case. The edge's own budget (30 s to response headers, ingress `edge/exchanges.blood`) usually answers first.
+pub const NODE_PATIENCE: u64 = 30 * netd.span.SECOND
+
+priv const TERMINAL_UPGRADES: str = "a terminal opens as a WebSocket"
+priv const MEDIA_UPGRADES: str = "a browser media socket opens as a WebSocket"
+priv const MEDIA_NAMES: str = "a browser media socket names its session: [A-Za-z0-9_-]{1,64}"
+priv const DEVICE_UPGRADES: str = "a device's screen or terminal opens as a WebSocket"
+priv const DEVICE_NAMES: str = "a device's screen or terminal names its device and session: [A-Za-z0-9_-]{1,64} each"
+priv const RUNNER_NAMES: str = "a runner's view names its runner: [A-Za-z0-9_-]{1,64}"
+priv const RUNNER_ALLOWED: str = "a runner's view opens only its terminal, browser view, desktop view or a media socket"
+priv const RUNNER_UPGRADES: str = "a runner's view opens as a WebSocket"
+priv const RUNNER_REFUSED: str = "this runner view was not admitted"
+priv const OWN_LISTENER: str = "a preview never reaches one of this sandbox's own listeners"
+
+/// A request that waits.
+priv struct Held {
+    listener: netd.route.Listener
+    host: str
+    request: reactor.http1.Request
+    want: Want
+    /// It is Node's to answer already. Before that, it waits for a Node to be there `until` then.
+    asked: bool = false
+    until: u64 = 0
+}
+
+/// What it waits for.
+priv enum Want {
+    /// Node itself, which gets it marked when it is a preview's handed back.
+    Node { handed: Option<str> }
+    /// Where the preview leads.
+    Route { probe: bool }
+    /// What the terminal shows.
+    Plan
+    /// Whether the view of a runner may open.
+    View { runner: str, route: netd.route.RunnerRoute }
+}
+
+/// A request that is on its way, or whose answer is.
+priv struct Exchange {
+    far: reactor.Stream
+    /// Where the far connection leads, for the next request to go there. None for one that serves no other.
+    place: Option<netd.connect.Place>
+    goal: Goal
+    shape: Option<Shape>
+    /// The far connection stands.
+    opened: bool
+    answered: bool = false
+    /// The request once more, for a new connection, when a kept one turns out to be over: only one that may be asked twice.
+    again: Option<reactor.http1.Request> = .None
+}
+
+/// Who is asked, which decides what a client is told when nobody answers.
+priv enum Goal {
+    Node
+    Upstream { host: str, port: u16 }
+    /// Node, for the page that says nothing answers on this port.
+    Unreachable { port: u16 }
+    Window { session: str }
+    /// A stream down an uplink.
+    Uplink
+}
+
+/// What an answer's head is given on its way back.
+priv struct Shape {
+    /// Who may frame it, when it may be framed.
+    ancestors: Option<Vec<str>> = .None
+    /// The cookie of the owner's guard, which an app behind it does not get to replace.
+    pass: Option<str> = .None
+}
+
+/// An open view of a runner: whose ticket opened it (none for a media socket, or a daemon without auth).
+priv struct View { member: Option<str>, media: bool, far: reactor.Stream }
+
+pub struct Proxy {
+    priv held: std.Map<reactor.Stream, Held>
+    priv late: netd.waits.Waits<reactor.Stream>
+    priv exchanges: std.Map<reactor.Stream, Exchange>
+    priv views: std.Map<reactor.Stream, View>
+}
+
+pub fn Proxy.new() -> Proxy { Proxy { held: std.Map.new(), late: netd.waits.Waits.new<reactor.Stream>(), exchanges: std.Map.new(), views: std.Map.new() } }
+
+/// How many requests wait, how many are on their way, and how many views are open.
+pub fn Proxy.counts(p: Proxy) -> (u64, u64, u64) { (p.held.len(), p.exchanges.len(), p.views.len()) }
+
+/// A request came by `near`.
+pub fn handle(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, near: reactor.Stream, move request: reactor.http1.Request) needs { netd.state.All } {
+    // The one before it on this connection is through, whatever is left of it.
+    n.proxy.forget(mut l, near)
+    // Read before every netd header is stripped, and only off a stream the parent's uplink brought: from anywhere else it is a
+    // stranger's, and goes with the rest.
+    let runner_port: Option<u16> = netd.heads.runner_port(listener, request.headers)
+    netd.heads.strip_ours(mut request.headers)
+    if request.target.len() > TARGET_MOST {
+        netd.answer.plain(414, "the address is too long").send(mut l, near)
+        return
+    }
+    let host: str = relay.host_of(request)
+    // A runner-slot preview the parent carried here: this runner's own port, Node never asked. Never one of netd's own listeners: the
+    // loopback port there would serve this runner's whole daemon, unauthenticated and marked as the machine's own, at a preview's address
+    // (2026-11-23 review).
+    if runner_port is .Some(port) {
+        // `localhost`, so that a dev server bound to `::1` alone is reached too, and Host and Origin rewritten as for any port forward.
+        let upstream: netd_wire.Upstream = netd_wire.Upstream { host: "localhost", port, scheme: .Http, localhost: true, frameable: false }
+        to_upstream(mut n, mut l, near, move request, upstream, host, "http", false)
+        return
+    }
+    let sandbox_id: Option<str> = if n.config is .Some(config) { config.sandbox_id.clone() } else { .None }
+    if netd.route.target(listener, name_of(n, host), sandbox_id) == .Node {
+        let target: netd.heads.Target = netd.heads.target_of(request)
+        let left: Option<reactor.http1.Request> = netds_own(mut n, mut l, listener, near, move request, target)
+        if left is .Some(asked) { hold(mut n, mut l, near, Held { listener, host, request: asked.clone(), want: .Node { handed: .None } }) }
+        return
+    }
+    preview(mut n, mut l, near, Held { listener, host, request, want: .Route { probe: false } }, sandbox_id)
+}
+
+// Answers what never is Node's, and gives back what may be. All of it is answered before anything waits for Node, so that a picture
+// keeps flowing while the daemon restarts, and stays off Node's event loop.
+priv fn netds_own(
+    mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, near: reactor.Stream, move request: reactor.http1.Request, target: netd.heads.Target,
+) -> Option<reactor.http1.Request> needs { netd.state.All } {
+    // It is how a caller tells a busy or restarting Node from a dead box.
+    if netd.vitals.serves(target.path) {
+        n.vitals.respond(request.method, request.headers, l.now()).send(mut l, near)
+        return .None
+    }
+    if netd.route.media(target.path) is .Some(asked) {
+        window(mut n, mut l, listener, near, move request, target, asked)
+        return .None
+    }
+    if netd.route.is_device_uplink(target.path) {
+        n.devices.answer(mut l, near, request)
+        return .None
+    }
+    if netd.route.device_view(target.path) is .Some(asked) {
+        device_view(mut n, mut l, listener, near, move request, target, asked)
+        return .None
+    }
+    // A runner dialling this parent, and a person's view of a runner carried down its uplink.
+    if netd.route.is_runner_uplink(target.path) {
+        n.runners.answer(mut l, near, request)
+        return .None
+    }
+    if netd.route.runner_view(target.path) is .Some(asked) {
+        runner_view(mut n, mut l, listener, near, move request, target, asked)
+        return .None
+    }
+    .Some(request)
+}
+
+// The owner's guard is checked before Node is asked anything, so a visitor without a pass costs Node nothing but the page a navigation
+// is shown.
+priv fn preview(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move held: Held, sandbox_id: Option<str>) needs { netd.state.All } {
+    let .Some(config) = n.config else {
+        netd.answer.unavailable().send(mut l, near)
+        return
+    }
+    let target: netd.heads.Target = netd.heads.target_of(held.request)
+    let probe: bool = target.path == config.preview_probe_path
+    if guarded(config, held.listener, held.host) is .Some(guard) {
+        match netd.guard.judge(guard, config.preview_probe_path, held.request.method, target.path, mut held.request.headers, netd.guard.now()) {
+            .Open => (),
+            .Refused => {
+                netd.guard.refused(held.request.headers).send(mut l, near)
+                return
+            },
+            .Exchange => {
+                held.want = .Node { handed: .Some(netd.heads.PASS) }
+                hold(mut n, mut l, near, move held)
+                return
+            },
+            .SignIn => {
+                held.want = .Node { handed: .Some(netd.heads.SIGN_IN) }
+                hold(mut n, mut l, near, move held)
+                return
+            },
+        }
+    }
+    held.want = .Route { probe }
+    // The probe reports the preview's state whatever it resolves to, so a cached upstream never answers it.
+    if !probe && n.previews.look(held.host, l.now()) is .Some((route, ask)) {
+        if ask { ask_route(mut n, mut l, held.host, false, .None) }
+        go(mut n, mut l, near, move held, route)
+        return
+    }
+    hold(mut n, mut l, near, move held)
+}
+
+// The owner's guard, when it covers this host as it arrived: on the preview port or the tunnel, never the machine's own loopback port,
+// whose previews only that machine reaches.
+priv fn guarded(config: netd_wire.ListenConfig, listener: netd.route.Listener, host: str) -> Option<netd_wire.PreviewGuard> {
+    if !(listener is .Preview | .Tunnel) { return .None }
+    let .Some(guard) = config.preview_guard else { return .None }
+    let name: str = minted_for(config, host)
+    if netd.route.target(listener, name, config.sandbox_id) == .Preview && netd.guard.covers(guard, name, config.sandbox_id) { .Some(guard.clone()) } else { .None }
+}
+
+// The name a host is classified and resolved by: the minted one a host under the sandbox's own domain stands for, or the host itself.
+// What is sent on, and what a route is remembered by, is always the host that arrived.
+priv fn minted_for(config: netd_wire.ListenConfig, host: str) -> str {
+    let .Some(domain) = config.own_domain else { return host.clone() }
+    let .Some(sandbox_id) = config.sandbox_id else { return host.clone() }
+    tunnel.OwnDomain { domain: domain.clone(), sandbox_id: sandbox_id.clone() }.canonical(host) ?? host.clone()
+}
+
+priv fn name_of(n: netd.state.Netd, host: str) -> str { if n.config is .Some(config) { minted_for(config, host) } else { host.clone() } }
+
+// Asks Node where a preview's host leads, for the request at `near` or to refresh what is remembered.
+priv fn ask_route(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, host: str, probe: bool, near: Option<reactor.Stream>) needs { netd.state.All } {
+    n.link.ask(mut l, .Preview { host: name_of(n, host), probe }, .Preview { host: host.clone(), probe, near })
+}
+
+// Has a request wait for Node, unless it is there.
+priv fn hold(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move held: Held) needs { netd.state.All } {
+    if n.link.up() is .Some(_) {
+        proceed(mut n, mut l, near, move held)
+        return
+    }
+    held.until = l.now() + NODE_PATIENCE
+    n.proxy.late.add(held.until, near)
+    n.proxy.held.insert(near, held)
+}
+
+/// A daemon said hello: every request that waited for one goes on.
+pub fn node_is_up(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { netd.state.All } {
+    for near in n.proxy.held.keys() {
+        if n.proxy.held.get_view(near) is .Some(waiting) && waiting.asked { continue }
+        if n.proxy.held.remove(near) is .Some(held) { proceed(mut n, mut l, near, held.clone()) }
+    }
+}
+
+/// When a request has waited for Node long enough.
+pub fn Proxy.due(p: Proxy) -> Option<u64> { p.late.due() }
+
+/// Answers those that have.
+pub fn Proxy.turn(mut p: Proxy, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) {
+    while p.late.take(l.now()) is .Some(near) {
+        if p.held.get_view(near) is .Some(held) && !held.asked && held.until <= l.now() {
+            let _ = p.held.remove(near)
+            netd.answer.unavailable().send(mut l, near)
+        }
+    }
+}
+
+// Node is there: the request goes to it, or first a question about it.
+priv fn proceed(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move held: Held) needs { netd.state.All } {
+    held.asked = true
+    match held.want {
+        .Route { probe } => {
+            let host: str = held.host.clone()
+            n.proxy.held.insert(near, held)
+            ask_route(mut n, mut l, host, probe, .Some(near))
+        },
+        .View { runner, route } => {
+            let question: netd_wire.Question = .RunnerView { runner: runner.clone(), path: route.path(), query: netd.heads.target_of(held.request).query ?? "" }
+            n.proxy.held.insert(near, held)
+            n.link.ask(mut l, question, .RunnerView { near })
+        },
+        .Plan => n.proxy.held.insert(near, held),
+        .Node { handed } => {
+            let target: netd.heads.Target = netd.heads.target_of(held.request)
+            // A route netd answers itself is the daemon's own: a preview's app may have a path of the same name.
+            if handed is .None && netd.term.serves(held.request.method, target.path) {
+                terminal(mut n, mut l, near, move held, target)
+                return
+            }
+            let mark: Option<str> = handed.clone()
+            let Held { request, listener, .. } = move held
+            netd.heads.to_node(mut request, target.line(), listener, mark)
+            send(mut n, mut l, near, move request, .Node, .Node, .Some(Shape {}))
+        },
+    }
+}
+
+/// How a question about a request ended.
+pub fn replied(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, asked: netd.who.Asked, move reply: netd.link.Reply) needs { netd.state.All } {
+    match asked {
+        .Ping { .. } => (),
+        .Preview { host, probe, near } => routed(mut n, mut l, host, probe, near, reply.answer()),
+        .Terminal { near } => planned(mut n, mut l, near, reply.answer()),
+        .RunnerView { near } => admitted(mut n, mut l, near, reply.answer()),
+    }
+}
+
+// Node decides once what becomes of a preview's request.
+priv fn routed(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, host: str, probe: bool, near: Option<reactor.Stream>, move answer: Result<netd_wire.Answer, str>) needs { netd.state.All } {
+    let route: Option<netd_wire.PreviewRoute> = named(host, near.is_some(), move answer)
+    // The probe's upstream is not remembered: it asks what stands now.
+    if route is .Some(found) && (!probe || found is .Page { .. } || found is .Outbox) { n.previews.learn(host, found, l.now()) }
+    let .Some(waiting) = near else {
+        if route.is_none() { n.previews.unanswered(host) }
+        return
+    }
+    let .Some(held) = n.proxy.held.remove(waiting) else { return }
+    if route is .Some(found) {
+        go(mut n, mut l, waiting, move held, found)
+    } else {
+        netd.answer.unavailable().send(mut l, waiting)
+    }
+}
+
+// The route Node named for `host`. Without one, a request that waits for it is worth a warning and a refresh nobody waits for is not.
+priv fn named(host: str, waited_for: bool, move answer: Result<netd_wire.Answer, str>) -> Option<netd_wire.PreviewRoute> needs { std.Log } {
+    match move answer {
+        .Ok(.Preview { route }) => .Some(route.clone()),
+        .Ok(other) => {
+            let said: str = "$other"
+            std.Log.warn("the daemon answered a preview's question with another", [.Str("host", host), .Str("answer", said)])
+            .None
+        },
+        .Err(why) => {
+            if waited_for {
+                std.Log.warn("could not resolve a preview host", [.Str("error", why), .Str("host", host)])
+            } else {
+                std.Log.debug("a background preview refresh failed; the stale route stands", [.Str("error", why), .Str("host", host)])
+            }
+            .None
+        },
+    }
+}
+
+// Sends a preview's request where it leads.
+priv fn go(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move held: Held, route: netd_wire.PreviewRoute) needs { netd.state.All } {
+    match route {
+        .Page { page } => answer_page(page).send(mut l, near),
+        .Outbox => {
+            held.want = .Node { handed: .Some(netd.heads.OUTBOX) }
+            held.asked = false
+            hold(mut n, mut l, near, move held)
+        },
+        .Upstream { upstream } => {
+            let proto: str = if held.listener == .Tunnel { "https" } else { "http" }
+            let is_guarded: bool = n.config is .Some(config) && guarded(config, held.listener, held.host) is .Some(_)
+            let Held { request, host, .. } = move held
+            to_upstream(mut n, mut l, near, move request, upstream, host, proto, is_guarded)
+        },
+        .Runner { runner, port, frameable } => runner_preview(mut n, mut l, near, move held, runner, port, frameable),
+    }
+}
+
+// Relays a request to a preview's own server.
+priv fn to_upstream(
+    mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move request: reactor.http1.Request, upstream: netd_wire.Upstream, host: str, proto: str, is_guarded: bool,
+) needs { netd.state.All } {
+    // A preview is a dev server's, never netd's own door: a loopback upstream on one of netd's listener ports would hand a preview host
+    // the daemon, its loopback port's proofs included.
+    if netd.heads.is_loopback_host(upstream.host) && own_port(n, upstream.port) {
+        std.Log.warn("refused a preview upstream that is one of netd's own listeners", [.Uint("port", upstream.port.to_u64()), .Str("host", upstream.host)])
+        netd.answer.plain(403, OWN_LISTENER).send(mut l, near)
+        return
+    }
+    let target: str = netd.heads.target_of(request).line()
+    netd.heads.to_upstream(mut request, target, upstream, host, proto)
+    let shape: Shape = shape_of(n, upstream.frameable, is_guarded)
+    send(mut n, mut l, near, move request, netd.connect.of_upstream(upstream), .Upstream { host: host.clone(), port: upstream.port }, .Some(shape))
+}
+
+// What netd's config has an answer from a preview carry.
+priv fn shape_of(n: netd.state.Netd, frameable: bool, is_guarded: bool) -> Shape {
+    let .Some(config) = n.config else { return Shape {} }
+    Shape {
+        ancestors: if frameable { .Some(config.frame_ancestors.clone()) } else { .None },
+        pass: if is_guarded && config.preview_guard is .Some(guard) { .Some(guard.cookie.clone()) } else { .None },
+    }
+}
+
+// Whether `port` is one netd's listen config binds: the daemon's, the preview port or the loopback port.
+priv fn own_port(n: netd.state.Netd, port: u16) -> bool {
+    let .Some(config) = n.config else { return false }
+    config.daemon.port == port || (config.preview is .Some(at) && at.port == port) || (config.loopback is .Some(at) && at.port == port)
+}
+
+// Sends a request, whose head is ready, to `place`: on a kept connection when it is no upgrade and there is one, else on a new one.
+priv fn send(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move request: reactor.http1.Request, move place: netd.connect.Place, move goal: Goal, move shape: Option<Shape>) needs { netd.state.All } {
+    let who: netd.who.Who = .Far { near }
+    if !request.is_upgrade() {
+        while n.pools.take(mut l, place, who) is .Some(far) {
+            if relay.ask(mut l, near, far, request) {
+                let again: Option<reactor.http1.Request> = if is_repeatable(request) { .Some(request) } else { .None }
+                n.proxy.exchanges.insert(near, Exchange { far, place: .Some(place), goal, shape, opened: true, again })
+                return
+            }
+            l.reset(far)
+        }
+    }
+    let far: reactor.Stream = n.pools.dial(mut l, n.tls, place, who)
+    let _ = relay.ask(mut l, near, far, request)
+    // An upgraded connection never comes back, and an answer to one that asked for it is the app's own, whole.
+    let kept: bool = !request.is_upgrade()
+    n.proxy.exchanges.insert(near, Exchange { far, place: if kept { .Some(place) } else { .None }, goal, shape: if kept { shape } else { .None }, opened: false })
+}
+
+// A request that asks twice what asking once does, and has nothing to follow it that is gone once sent.
+priv fn is_repeatable(request: reactor.http1.Request) -> bool {
+    (request.method == "GET" || request.method == "HEAD" || request.method == "OPTIONS") && request.body is .Empty
+}
+
+/// The far connection stands.
+pub fn opened(mut n: netd.state.Netd, near: reactor.Stream, far: reactor.Stream) {
+    if n.proxy.exchanges.index_of_opt(near) is .Some(i) {
+        n.proxy.exchanges.with_value_mut(i) { mut exchange => if exchange.far == far { exchange.opened = true } }
+    }
+}
+
+/// The far side answers.
+pub fn answered(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, far: reactor.Stream, move response: reactor.http1.Response) needs { netd.state.All } {
+    // An answer is for the request that asked for it. The stream may be serving another by now.
+    if !n.proxy.is_current(near, far) {
+        l.reset(far)
+        return
+    }
+    let .Some(exchange) = n.proxy.exchanges.remove(near) else { return }
+    netd.heads.say_length_once(mut response.headers)
+    if exchange.shape is .Some(shape) {
+        netd.heads.allow_timing(mut response.headers)
+        if shape.ancestors is .Some(ancestors) { netd.heads.allow_framing(mut response.headers, ancestors) }
+        if shape.pass is .Some(cookie) { netd.guard.keep_pass(mut response.headers, cookie) }
+    }
+    let upgraded: bool = response.status == 101
+    if upgraded { l.rename(far, .Joined) }
+    if !relay.answer(mut l, near, far, move response) {
+        let _ = n.proxy.views.remove(near)
+        return
+    }
+    if !upgraded {
+        // The rest of it goes by itself, and `exchanged` or `broke` says how that ended.
+        n.proxy.exchanges.insert(near, Exchange { answered: true, again: .None, ..exchange.clone() })
+        let _ = n.proxy.views.remove(near)
+    }
+}
+
+/// The far side's exchange is through to the end.
+pub fn exchanged(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, far: reactor.Stream, reusable: bool) {
+    let place: Option<netd.connect.Place> = .None
+    if n.proxy.is_current(near, far) && n.proxy.exchanges.remove(near) is .Some(exchange) { place = exchange.place.clone() }
+    if reusable && place is .Some(at) { n.pools.keep(mut l, at, far) } else { l.close(far) }
+}
+
+/// The far connection is over. Before its answer that is a failure, and the client hears of it.
+pub fn broke(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, far: reactor.Stream, cause: Option<reactor.Cause>) needs { netd.state.All } {
+    if !n.proxy.is_current(near, far) { return }
+    let .Some(exchange) = n.proxy.exchanges.remove(near) else { return }
+    if exchange.answered { return }
+    let _ = n.proxy.views.remove(near)
+    if exchange.again is .Some(request) && exchange.place is .Some(place) {
+        // The connection was kept from before, and the far side had closed it without a word that came in time.
+        let stream: reactor.Stream = n.pools.dial(mut l, n.tls, place, .Far { near })
+        let _ = relay.ask(mut l, near, stream, request)
+        n.proxy.exchanges.insert(near, Exchange { far: stream, opened: false, again: .None, ..exchange.clone() })
+        return
+    }
+    let error: str = netd.connect.worded(cause)
+    match exchange.goal {
+        .Upstream { host, port } if exchange.shape is .Some(_) => {
+            std.Log.debug("a preview upstream did not answer", [.Str("error", error), .Uint("port", port.to_u64())])
+            n.previews.forget(host)
+            unreachable(mut n, mut l, near, host, port)
+        },
+        .Node if exchange.shape is .Some(_) => {
+            std.Log.warn("the daemon did not answer a forwarded request", [.Str("error", error)])
+            netd.answer.bad_gateway("the daemon did not answer").send(mut l, near)
+        },
+        .Unreachable { port } => netd.answer.bad_gateway("nothing is answering on port $port").send(mut l, near),
+        .Window { session } if !exchange.opened => {
+            std.Log.debug("no media daemon answered", [.Str("error", error), .Str("session", session)])
+            netd.answer.bad_gateway("no media daemon is serving the browser session $session").send(mut l, near)
+        },
+        _ => netd.answer.bad_gateway(error).send(mut l, near),
+    }
+}
+
+// Node is asked for the page that says nothing answers there, with a request of its own: what came of the client's is gone.
+priv fn unreachable(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, host: str, port: u16) needs { netd.state.All } {
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/")
+    let _ = try request.headers.set("host", host)
+    let _ = try request.headers.set(netd_wire.NetdHeader.PreviewUnreachable.name(), "$port")
+    let who: netd.who.Who = .Far { near }
+    let far: reactor.Stream = n.pools.take(mut l, .Node, who) ?? n.pools.dial(mut l, n.tls, .Node, who)
+    let _ = l.ask(far, request)
+    l.tie(far, near)
+    n.proxy.exchanges.insert(near, Exchange { far, place: .Some(.Node), goal: .Unreachable { port }, shape: .Some(Shape {}), opened: true })
+}
+
+/// The client is gone, and with it whatever its request was.
+pub fn Proxy.forget(mut p: Proxy, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream) {
+    let _ = p.held.remove(near)
+    if p.views.remove(near) is .Some(view) { l.reset(view.far) }
+    if p.exchanges.remove(near) is .Some(exchange) { l.reset(exchange.far) }
+}
+
+priv fn Proxy.is_current(p: Proxy, near: reactor.Stream, far: reactor.Stream) -> bool { p.exchanges.get_view(near) is .Some(exchange) && exchange.far == far }
+
+// Node's page as it rendered it: its status, its headers and its body, nothing added.
+priv fn answer_page(page: netd_wire.Page) -> netd.answer.Answer {
+    let answer: netd.answer.Answer = netd.answer.Answer.new(if page.status >= 100 && page.status <= 999 { page.status } else { 502 })
+    page.headers.for_each { name, value => {
+        let _ = try answer.headers.add(name, value)
+    } }
+    answer.body.push_str(page.body)
+    answer
+}
+
+// A window's media socket, relayed to `<cast dir>/<session>.sock` as the HTTP/1.1 it arrived as (castd checks the token, netd only
+// carries it), then spliced. Only an upgrade: castd's control routes (`/health`, `/screenshot`, ...) are Node's to ask on the socket
+// itself, and a path under the media route never names one. One that arrived on the loopback port says so (browser-wire's
+// MEDIA_LISTENER_HEADER, the name netd gives Node too): the viewer runs on this computer, and castd encodes for it as for no network at
+// all.
+priv fn window(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, near: reactor.Stream, move request: reactor.http1.Request, target: netd.heads.Target, asked: netd.route.Media) needs { netd.state.All } {
+    let .Session { name } = asked else {
+        netd.answer.plain(404, MEDIA_NAMES).send(mut l, near)
+        return
+    }
+    if !request.is_upgrade() {
+        netd.answer.plain(426, MEDIA_UPGRADES).send(mut l, near)
+        return
+    }
+    netd.heads.to_node(mut request, target.line(), listener, .None)
+    send(mut n, mut l, near, move request, .Window { path: netd.files.join(n.places.cast, "$name.sock") }, .Window { session: name.clone() }, .None)
+}
+
+// A person's screen or terminal on a connected computer, opened as a stream down its uplink and relayed there as the HTTP/1.1 upgrade it
+// arrived as, with the path rewritten to remoted's (`/media/<session>`, `/terminal/<session>`) and the query, which carries the token
+// remoted checks, kept. One that arrived on the loopback port says so, as a window's media socket does: the viewer runs on the computer
+// the sandbox runs on.
+priv fn device_view(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, near: reactor.Stream, move request: reactor.http1.Request, target: netd.heads.Target, asked: netd.route.DeviceView) needs { netd.state.All } {
+    let .Session { route, device, session } = asked else {
+        netd.answer.plain(404, DEVICE_NAMES).send(mut l, near)
+        return
+    }
+    if !request.is_upgrade() {
+        netd.answer.plain(426, DEVICE_UPGRADES).send(mut l, near)
+        return
+    }
+    let .Some(carrier) = n.devices.carrier(device) else {
+        netd.answer.bad_gateway("the device $device has no uplink: its remote access is not running").send(mut l, near)
+        return
+    }
+    let there: netd.heads.Target = netd.heads.Target { path: "${route.upstream()}/$session", query: target.query.clone() }
+    netd.heads.to_node(mut request, there.line(), listener, .None)
+    if down(mut n, mut l, near, carrier, request, .None) is .None { netd.answer.bad_gateway("the device $device's uplink did not open a stream").send(mut l, near) }
+}
+
+// Sends a request down an uplink, on a stream of its own. None when the uplink opens no more.
+priv fn down(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, carrier: reactor.Stream, request: reactor.http1.Request, move shape: Option<Shape>) -> Option<reactor.Stream> {
+    let far: reactor.Stream = l.open_stream(carrier, .Far { near })?
+    netd.connect.speak(mut l, far)
+    let _ = relay.ask(mut l, near, far, request)
+    n.proxy.exchanges.insert(near, Exchange { far, place: .None, goal: .Uplink, shape, opened: true })
+    .Some(far)
+}
+
+// A runner-slot preview, carried down the runner's uplink as the request it is with the runner's port named on it, a stream per exchange.
+// The owner's guard ran before this, as for any preview; frameable and the pass are applied to the answer as for a local upstream.
+priv fn runner_preview(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move held: Held, runner: str, port: u16, frameable: bool) needs { netd.state.All } {
+    let is_guarded: bool = n.config is .Some(config) && guarded(config, held.listener, held.host) is .Some(_)
+    let shape: Shape = shape_of(n, frameable, is_guarded)
+    let target: str = netd.heads.target_of(held.request).line()
+    netd.heads.to_runner_port(mut held.request, target, port)
+    if n.runners.carrier(runner) is .Some(carrier) && down(mut n, mut l, near, carrier, held.request, .Some(shape)) is .Some(_) { return }
+    // Node may know better by now where it leads.
+    n.previews.forget(held.host)
+    netd.answer.bad_gateway("the runner $runner has no uplink: its port $port cannot be reached").send(mut l, near)
+}
+
+// A person's view of a runner, carried down its uplink (2026-11-23). Only what the allowlist names, only as an upgrade, and each view but
+// a media socket only once the daemon redeemed the ticket it minted for exactly that runner, view and session (`Question.RunnerView`).
+// What reaches the runner is the path on the runner with the query less its ticket, no credentials (`authorization`, `cookie`), no
+// `origin`, and a Host that is no preview's. The runner runs without auth, so this is its only gate. The view is ended by the member's
+// revocation.
+priv fn runner_view(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, listener: netd.route.Listener, near: reactor.Stream, move request: reactor.http1.Request, target: netd.heads.Target, asked: netd.route.RunnerView) needs { netd.state.All } {
+    match asked {
+        .BadName => netd.answer.plain(404, RUNNER_NAMES).send(mut l, near),
+        .NotAllowed => netd.answer.plain(404, RUNNER_ALLOWED).send(mut l, near),
+        .Route { runner, route } => if !request.is_upgrade() {
+            netd.answer.plain(426, RUNNER_UPGRADES).send(mut l, near)
+        } else if route.ticketed() {
+            hold(mut n, mut l, near, Held { listener, host: "", request, want: .View { runner: runner.clone(), route: route.clone() } })
+        } else {
+            show_runner(mut n, mut l, near, move request, runner, route, .None)
+        },
+    }
+}
+
+// Whether a view of a runner may open. Anything but an answer that allows it refuses it: an older daemon refuses a question it does not
+// know.
+priv fn admitted(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move answer: Result<netd_wire.Answer, str>) needs { netd.state.All } {
+    let .Some(held) = n.proxy.held.remove(near) else { return }
+    let .View { runner, route } = held.want else { return }
+    let why: str = match move answer {
+        .Ok(.RunnerView { allowed: true, member, .. }) => {
+            show_runner(mut n, mut l, near, held.request.clone(), runner, route, member)
+            return
+        },
+        .Ok(.RunnerView { reason, .. }) => reason ?? "none given",
+        .Ok(_) => "the daemon answered a runner view's question with another",
+        .Err(error) => error,
+    }
+    std.Log.info("refused a runner view", [.Str("runner", runner), .Str("path", route.path()), .Str("reason", why)])
+    netd.answer.plain(403, RUNNER_REFUSED).send(mut l, near)
+}
+
+priv fn show_runner(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move request: reactor.http1.Request, runner: str, route: netd.route.RunnerRoute, member: Option<str>) needs { netd.state.All } {
+    let .Some(carrier) = n.runners.carrier(runner) else {
+        netd.answer.bad_gateway("the runner $runner has no uplink: it is not connected to this sandbox").send(mut l, near)
+        return
+    }
+    let kept: str = netd.heads.without_ticket(netd.heads.target_of(request).query ?? "")
+    let there: netd.heads.Target = netd.heads.Target { path: route.path(), query: if kept.is_empty() { .None } else { .Some(kept) } }
+    netd.heads.to_runner_view(mut request, there.line())
+    let .Some(far) = down(mut n, mut l, near, carrier, request, .None) else {
+        netd.answer.bad_gateway("the runner $runner's uplink did not open a stream").send(mut l, near)
+        return
+    }
+    n.proxy.views.insert(near, View { member: member.clone(), media: !route.ticketed(), far })
+}
+
+/// Ends the runner views a member's ticket opened, or every member's. Any revocation ends every runner media socket too, whose viewers
+/// dial again with fresh tokens over a view socket that is still entitled.
+pub fn revoke_views(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, member: Option<str>) {
+    let ended: Vec<reactor.Stream> = []
+    n.proxy.views.for_each { near, view => if view.media || (view.member is .Some(theirs) && (member is .None || member == .Some(theirs.clone()))) { ended.push(near) } }
+    for near in ended {
+        // One the runner has not answered yet gets an answer from here.
+        let waiting: bool = n.proxy.exchanges.contains(near)
+        n.proxy.forget(mut l, near)
+        if waiting { netd.answer.bad_gateway("this runner view was revoked").send(mut l, near) } else { l.reset(near) }
+    }
+}
+
+// A terminal's plan is asked before the socket opens, so a daemon that cannot answer fails the upgrade and the browser retries.
+priv fn terminal(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move held: Held, target: netd.heads.Target) needs { netd.state.All } {
+    if netd.answer.switching(held.request) is .None {
+        netd.answer.plain(426, TERMINAL_UPGRADES).send(mut l, near)
+        return
+    }
+    held.want = .Plan
+    n.proxy.held.insert(near, held)
+    n.link.ask(mut l, .Terminal { query: (target.query ?? "").clone() }, .Terminal { near })
+}
+
+priv fn planned(mut n: netd.state.Netd, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, move answer: Result<netd_wire.Answer, str>) needs { netd.state.All } {
+    let .Some(held) = n.proxy.held.remove(near) else { return }
+    match move answer {
+        .Ok(.Terminal { plan, member }) => if netd.answer.switching(held.request) is .Some(response) && l.respond(near, response) {
+            n.terminals.open(mut l, mut n.children, near, plan, member, netd.heads.target_of(held.request).query ?? "")
+        },
+        .Ok(other) => {
+            let said: str = "$other"
+            std.Log.error("the daemon answered a terminal's question with another", [.Str("answer", said)])
+            netd.answer.bad_gateway("the daemon could not plan the terminal").send(mut l, near)
+        },
+        .Err(error) => {
+            std.Log.warn("the daemon did not plan a terminal", [.Str("error", error)])
+            netd.answer.unavailable().send(mut l, near)
+        },
+    }
+}

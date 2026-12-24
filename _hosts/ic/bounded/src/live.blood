@@ -1,0 +1,332 @@
+/// Real child processes, over std's own spawning.
+namespace bounded
+
+/// What std's process calls do not tell: a Windows exit code in full, and a signal to a whole process group. The
+/// Windows three are linked on Windows alone and `kill` everywhere else, because every call sits behind a branch on the
+/// system.
+pub shareable extern service System {
+    priv fn open_process(access: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess";
+    priv fn exit_code_of(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess";
+    priv fn close_handle(handle: u64) -> i32 = "CloseHandle";
+    priv fn kill(pid: i32, signal: i32) -> i32 = "kill";
+}
+
+/// PROCESS_QUERY_LIMITED_INFORMATION, all an exit code takes.
+const QUERY_LIMITED: u32 = 0x1000
+
+/// The longest the silent stream goes unread while the other is waited on, and an exit unheard while something else
+/// holds the pipes.
+const SLICE: std.time.Duration = std.time.millis(50)
+
+const TASKKILL_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// Children of this process.
+pub layer Programs.Live: Programs needs { System, std.sys.Clock, std.sys.Fs, std.sys.ProcSys, std.sys.Process } {
+    fn capture(cmd: Cmd, limit: std.time.Duration) -> Captured fails { NotStarted } {
+        let deadline = after(std.sys.Clock.now(), limit)
+        let feed: From = if cmd.input.len() > 0 { .Writer } else { .Nothing }
+        let child = start_child(cmd, Streams { stdin: feed }, limit)?
+        if cmd.input.len() > 0 {
+            // A child that exits without reading leaves a broken pipe: its exit says what happened, not this write.
+            let _ = write_child(mut child, cmd.input)
+            child.real[0].close_stdin()
+        }
+        let out: Vec<u8> = []
+        let err: Vec<u8> = []
+        let cut = false
+        let code: Option<i32> = .None
+        let timed_out = false
+        // What is still in the pipes when the deadline ends the child is read, a bounded number of times: a child that
+        // never stops writing is not listened to for ever.
+        let last_reads: u64 = 64
+        while true {
+            let left = until(std.sys.Clock.now(), deadline)
+            if left.ns <= 0 {
+                if last_reads == 0 { timed_out = true; break }
+                last_reads -= 1
+            }
+            match next_of(mut child, left) {
+                .Out { bytes } => { if !keep(mut out, bytes) { cut = true } },
+                .Err { bytes } => { if !keep(mut err, bytes) { cut = true } },
+                .Quiet => { if left.ns <= 0 { timed_out = true; break } },
+                .Exited { code: ended } => { code = ended; break },
+            }
+        }
+        finish_child(move child)
+        Captured {
+            code,
+            timed_out,
+            stdout: text_of(cmd.program, out),
+            stderr: text_of(cmd.program, err),
+            cut,
+        }
+    }
+
+    fn start(cmd: Cmd, streams: Streams) -> Running fails { NotStarted } {
+        start_child(cmd, streams, std.time.nanos(0))?
+    }
+
+    fn next(mut child: Running, within: std.time.Duration) -> Event { next_of(mut child, within) }
+
+    fn write(mut child: Running, bytes: [u8]) -> bool { write_child(mut child, bytes) }
+
+    fn close_input(mut child: Running) { child.real[0].close_stdin() }
+
+    fn finish(move child: Running) { finish_child(move child) }
+
+    fn let_run(move child: Running) {
+        let Running { real, process, .. } = move child
+        for io in move real {
+            if std.sys.IoChild.detach(move io) is .Err(refused) {
+                let std.sys.IoDetachError { child: kept, .. } = move refused
+                std.sys.IoChild.abort(move kept)
+            }
+        }
+        if std.os.target() is .Windows && process != 0 { let _ = System.close_handle(process) }
+    }
+
+    fn leave(cmd: Cmd, streams: Streams) -> u32 fails { NotStarted } {
+        // On Windows std's `detached` leaves the child without a console, and a console program it starts then opens
+        // one, which is a window. A child none of whose streams is ours gets a console of its own with no window there,
+        // which neither a Ctrl-C in ours nor its closing reaches.
+        let started = spawn(cmd, streams, std.time.nanos(0), !(std.os.target() is .Windows))?
+        match std.sys.IoChild.detach(move started) {
+            .Ok(pid) => pid,
+            .Err(refused) => {
+                let std.sys.IoDetachError { child, error } = move refused
+                std.sys.IoChild.abort(move child)
+                fail NotStarted { program: cmd.program.clone(), why: error.kind }
+            },
+        }
+    }
+
+    fn signal_tree(pid: u32, signal: Signal) -> bool {
+        if pid < 2 { return false }
+        if std.os.target() is .Windows {
+            taskkill(pid)
+        } else {
+            let number: i32 = match signal { .Term => 15, .Kill => 9 }
+            System.kill(-pid.to_i32(), number) == 0
+        }
+    }
+}
+
+/// Adds to a stream what still fits. False when some of it did not.
+priv fn keep(mut stream: Vec<u8>, bytes: [u8]) -> bool {
+    let room = KEPT_BYTES - stream.len()
+    if bytes.len() <= room {
+        stream.push_bytes(bytes)
+        true
+    } else {
+        stream.push_bytes(bytes[..room])
+        false
+    }
+}
+
+priv fn taskkill(pid: u32) -> bool needs { std.sys.Process } {
+    let kill = std.sys.command("taskkill.exe")
+    kill.args = ["/PID", "$pid", "/T", "/F"]
+    kill.stdout = .Null
+    kill.stderr = .Null
+    kill.timeout_ns = TASKKILL_LIMIT.ns.to_u64()
+    let ran = try std.sys.Process.run_status(kill)
+    ran is .Ok(done) && done.status == .Code(0)
+}
+
+/// Starts a child. A `limit` of zero is none; past it std gives up on a write the child does not read.
+priv fn start_child(cmd: Cmd, streams: Streams, limit: std.time.Duration) -> Running
+    needs { System, std.sys.Fs, std.sys.ProcSys, std.sys.Process } fails { NotStarted }
+{
+    let child = spawn(cmd, streams, limit, false)?
+    let pid = child.pid()
+    // Opened while std holds the process: its id cannot have become another's.
+    let process = if std.os.target() is .Windows { System.open_process(QUERY_LIMITED, 0, pid) } else { 0 }
+    Running {
+        pid,
+        real: [move child],
+        reach: cmd.reach,
+        out_open: streams.stdout is .Reader,
+        err_open: streams.stderr is .Reader,
+        process,
+    }
+}
+
+priv fn spawn(cmd: Cmd, streams: Streams, limit: std.time.Duration, detached: bool) -> std.sys.IoChild
+    needs { std.sys.Fs, std.sys.ProcSys, std.sys.Process } fails { NotStarted }
+{
+    let asked = std.sys.command(cmd.program)
+    asked.args = cmd.args.clone()
+    asked.cwd = cmd.cwd.clone()
+    asked.timeout_ns = limit.ns.to_u64()
+    if cmd.env.len() > 0 {
+        let entries = laid_over(std.sys.inherited_env(), cmd.env, std.os.target() is .Windows)
+        // std looks a name up on this process's PATH; a child given one of its own is looked up there.
+        if changes_path(cmd.env) && find_program(cmd.program, entries) is .Some(found) { asked.program = found }
+        asked.env = .Some(entries)
+    }
+    let options = std.sys.SpawnOptions {
+        stdin: match streams.stdin { .Nothing => .Null, .Terminal => .Inherit, .Writer => .Pipe },
+        stdout: std_stream(streams.stdout),
+        stderr: std_stream(streams.stderr),
+        // Windows' own group for a child kills everything it started as soon as we let go of it, a program it opened
+        // for the person included. The tree is reached through taskkill there, and only when the child is ended.
+        own_group: cmd.reach is .Tree && !(std.os.target() is .Windows),
+        reset_sigpipe: true,
+        detached,
+    }
+    try { std.sys.spawn_io(asked, options)? } catch {
+        std.sys.IoError { kind, .. } => fail NotStarted { program: cmd.program.clone(), why: kind },
+    }
+}
+
+priv fn std_stream(to: To) -> std.sys.Stream {
+    match to {
+        .Reader => .Capture,
+        .Terminal => .Inherit,
+        .Nothing => .Null,
+        .File { path, append } => .File { path: path.clone(), append },
+        .WithStdout => .MergeStdout,
+    }
+}
+
+/// `inherited`, `NAME=value` entries, with a command's own variables laid over it. `any_case` is how Windows reads the
+/// names.
+priv fn laid_over(move inherited: Vec<str>, over: [Var], any_case: bool) -> Vec<str> {
+    let entries = move inherited
+    for v in over {
+        let kept: Vec<str> = []
+        for entry in move entries { if !names(entry, v.name, any_case) { kept.push(move entry) } }
+        entries = move kept
+        if v.value is .Some(value) { entries.push("${v.name}=$value") }
+    }
+    entries
+}
+
+/// Whether a `NAME=value` entry is the variable `name`. Windows keeps entries of its own that begin with `=`.
+priv fn names(entry: str, name: str, any_case: bool) -> bool {
+    if entry.len() <= name.len() || entry.byte(name.len()) != '=' { return false }
+    let own: view str = entry[..name.len()]
+    own == name || (any_case && own.eq_ignore_ascii_case(name))
+}
+
+priv fn changes_path(over: [Var]) -> bool {
+    for v in over { if v.name.eq_ignore_ascii_case("PATH") { return true } }
+    false
+}
+
+/// The program a name means on the PATH in `entries`, by the running system's own rules. `.None` for one it does not
+/// have, which std then looks for as usual.
+priv fn find_program(program: str, entries: [str]) -> Option<str> needs { std.sys.Fs } {
+    if program.contains("/") || program.contains("\\") { return .None }
+    let lookup: Vec<(str, str)> = []
+    for entry in entries {
+        let .Ok(pair) = try entry.split_once("=") else { continue }
+        let name = pair.before.ascii_upper_str()
+        if name == "PATH" || name == "PATHEXT" { lookup.push((name, pair.after.clone())) }
+    }
+    let .Ok(vars) = try std.sys.EnvMap.from(lookup) else { return .None }
+    provide { std.sys.Env.Fixed(move vars) } { std.sys.which(program, .BinaryOnly) }
+}
+
+priv fn next_of(mut child: Running, within: std.time.Duration) -> Event needs { System, std.sys.Clock } {
+    let end = after(std.sys.Clock.now(), within)
+    while true {
+        let left = until(std.sys.Clock.now(), end)
+        let wait: std.time.Duration = if left < SLICE { left } else { SLICE }
+        if child.out_open || child.err_open {
+            let err_first = child.err_open && (child.last_was_err || !child.out_open)
+            if read_one(mut child, err_first, wait) is .Some(event) { return event }
+            if read_one(mut child, !err_first, std.time.nanos(0)) is .Some(event) { return event }
+            if heard_exit(mut child, std.time.nanos(0)) {
+                let now = std.sys.Clock.now()
+                match child.give_up {
+                    .None => child.give_up = .Some(after(now, DRAIN_GRACE)),
+                    .Some(over) => if now >= over { child.out_open = false; child.err_open = false },
+                }
+            }
+        } else if heard_exit(mut child, left) {
+            return .Exited { code: child.exited ?? .None }
+        }
+        if left.ns <= 0 && (child.out_open || child.err_open || child.exited is .None) { return .Quiet }
+    }
+    .Quiet
+}
+
+/// Reads one of the streams once, when it is open. `.None` when nothing came within `wait` or the stream ended.
+priv fn read_one(mut child: Running, err: bool, wait: std.time.Duration) -> Option<Event> {
+    if err && !child.err_open || !err && !child.out_open { return .None }
+    let into = std.bytes.Bytes.new()
+    let ns = if wait.ns > 0 { wait.ns.to_u64() } else { 0 }
+    let got: Result<u64, std.sys.IoKind> = try {
+        .Ok(if err {
+            child.real[0].read_stderr_within(mut into, ns)?
+        } else {
+            child.real[0].read_stdout_within(mut into, ns)?
+        })
+    } catch { std.sys.IoError { kind, .. } => .Err(kind) }
+    match got {
+        .Err(.TimedOut) => .None,
+        // The stream's end, or a pipe that broke, which is one.
+        .Err(_) | .Ok(0) => {
+            if err { child.err_open = false } else { child.out_open = false }
+            .None
+        },
+        .Ok(_) => {
+            child.last_was_err = err
+            let bytes = into.into_vec()
+            .Some(if err { .Err { bytes } } else { .Out { bytes } })
+        },
+    }
+}
+
+/// Whether the child has exited, waiting at most `wait` for it.
+priv fn heard_exit(mut child: Running, wait: std.time.Duration) -> bool needs { System } {
+    if child.exited is .Some(_) { return true }
+    let ns = if wait.ns > 0 { wait.ns.to_u64() } else { 0 }
+    let exit: Option<std.sys.Exit> = try {
+        if ns == 0 { child.real[0].try_wait()? } else { child.real[0].wait_within(ns)? }
+    } catch {
+        // The run's own limit passed, which the caller's clock is about to say too.
+        std.sys.IoError { kind: .TimedOut, .. } => .None,
+        std.sys.IoError { .. } => .Some(.Unknown),
+    }
+    let .Some(ended) = exit else { return false }
+    child.exited = .Some(code_of(child.process, ended))
+    true
+}
+
+/// The exit code, in all its 32 bits on Windows, where std hands back only a byte of it.
+priv fn code_of(process: u64, exit: std.sys.Exit) -> Option<i32> needs { System } {
+    if std.os.target() is .Windows {
+        let code: u32 = 0
+        if process != 0 && System.exit_code_of(process, mut code) != 0 { return .Some(code.to_i32()) }
+    }
+    match exit {
+        .Code { code } => .Some(code.to_i32()),
+        .Signal { .. } | .Unknown => .None,
+    }
+}
+
+priv fn write_child(mut child: Running, bytes: [u8]) -> bool {
+    (try child.real[0].write_all(bytes)).is_ok()
+}
+
+priv fn finish_child(move child: Running) needs { System, std.sys.Process } {
+    let Running { pid, real, reach, exited, process, .. } = move child
+    if exited is .None && reach is .Tree && std.os.target() is .Windows { let _ = taskkill(pid) }
+    for io in move real {
+        if exited is .None {
+            std.sys.IoChild.abort(move io)
+        } else {
+            // Already reaped: this lets go of the pipes, without waiting for whoever else still holds them.
+            let _ = try std.sys.IoChild.wait(move io)
+        }
+    }
+    if std.os.target() is .Windows && process != 0 { let _ = System.close_handle(process) }
+}
+
+/// A reading of the monotonic clock `wait` after `now`.
+priv fn after(now: u64, wait: std.time.Duration) -> u64 { if wait.ns > 0 { now + wait.ns.to_u64() } else { now } }
+
+/// How long it is from `now` to `end`: zero once it has passed.
+priv fn until(now: u64, end: u64) -> std.time.Duration { std.time.nanos(if end > now { end - now } else { 0 }) }

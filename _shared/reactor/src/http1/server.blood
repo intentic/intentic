@@ -1,0 +1,425 @@
+/// The server's side of one HTTP/1.1 connection: requests out of the bytes that arrive, answers into the bytes that leave,
+/// one after another for as long as both sides want.
+///
+/// It stands between two duplexes. `below` is the connection. `top` belongs to the exchange at hand: its input is the
+/// request's body and its output the answer's, so a handler that passes a request on splices `top` with another stream and
+/// never sees how either body is framed. Between two exchanges `top` starts over.
+namespace reactor.http1
+
+/// What a step found that the program has to know. Bytes are in the duplexes and are not announced here.
+pub enum Sign {
+    /// A client's request. Its body follows in the input.
+    Request(Request)
+    /// The answer to what was asked. Its body follows in the input.
+    Response(Response)
+    /// The exchange is over in both directions. `reusable` says whether the connection carries another.
+    Exchanged { reusable: bool }
+    /// Both sides left HTTP: from here on the connection is a plain stream of bytes.
+    Upgraded
+}
+
+@derive(Copy)
+pub struct ServerOptions {
+    pub limits: Limits = Limits {}
+    /// How long a client may take to send a request's head, which is also how long a connection may wait for its next one.
+    pub head_patience: u64 = 30_000_000_000
+}
+
+@derive(Copy, Eq, Show)
+priv enum ServerPhase {
+    /// For the next head.
+    Waiting
+    /// Between a request's head and the last byte of its answer.
+    Exchange
+    /// The last bytes are on their way and nothing else is read.
+    Leaving
+}
+
+pub struct Server {
+    priv options: ServerOptions
+    priv phase: ServerPhase
+    priv scan: HeadScan
+    priv reader: BodyReader
+    priv writer: BodyWriter
+    priv method: str
+    priv minor: u8
+    priv keep: bool
+    /// The client holds its body back until it hears that it is wanted.
+    priv expects: bool
+    priv answered: bool
+    priv waiting_since: u64
+}
+
+pub fn Server.new(options: ServerOptions, now: u64) -> Server {
+    Server {
+        options,
+        phase: .Waiting,
+        scan: HeadScan {},
+        reader: BodyReader.none(),
+        writer: BodyWriter.new(.None, 0),
+        method: "",
+        minor: 1,
+        keep: true,
+        expects: false,
+        answered: false,
+        waiting_since: now,
+    }
+}
+
+/// When the client has to have sent its next head.
+pub fn Server.deadline(s: Server) -> Option<u64> {
+    if s.phase is .Waiting { .Some(s.waiting_since.saturating_add(s.options.head_patience)) } else { .None }
+}
+
+/// The deadline passed: the connection ends without a word, as it does for a client that went away.
+pub fn Server.expire(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    if s.phase is .Waiting { s.depart(mut below, mut top) }
+}
+
+/// Whether an answer is being waited for.
+pub fn Server.owes_answer(s: Server) -> bool { s.phase is .Exchange && !s.answered }
+
+/// Whether what is written to the stream has an answer to belong to.
+pub fn Server.takes_body(s: Server) -> bool { s.phase is .Exchange && s.answered }
+
+/// Does what the two duplexes allow: reads heads and bodies from `below`, and moves the answer's body into it.
+pub fn Server.step(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex, now: u64, mut signs: Vec<Sign>) {
+    loop {
+        match s.phase {
+            .Waiting => {
+                if !s.read_head(mut below, mut top, mut signs) { break }
+            },
+            .Exchange => {
+                s.read_body(mut below, mut top)
+                if s.phase is .Exchange { s.write_body(mut below, mut top, now, mut signs) }
+                if s.phase is .Exchange { break }
+            },
+            .Leaving => {
+                below.input.clear()
+                break
+            },
+        }
+    }
+}
+
+/// Takes the next head, when it is there. False when there is nothing more to do for now.
+priv fn Server.read_head(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex, mut signs: Vec<Sign>) -> bool {
+    if s.scan.is_fresh() { below.input.skip(leading_blank(below.input.view())) }
+    let request: Request = try {
+        let .Some(length) = s.scan.find(below.input.view(), s.options.limits.within(below.input_limit))? else {
+            if below.came is .Open { return false }
+            // The client left. Between two requests that is how a connection ends; inside a head it is not.
+            if below.input.is_empty() {
+                s.depart(mut below, mut top)
+            } else {
+                s.give_up(mut below, mut top, .CutShort)
+            }
+            return true
+        }
+        let parsed: Request = Request.parse(below.input.range(0, length), s.options.limits)?
+        below.input.skip(length)
+        parsed
+    } catch {
+        Refused { status } => {
+            s.phase = .Exchange
+            s.answered = false
+            s.method = ""
+            s.minor = 1
+            s.refuse(mut below, mut top, status, if status == 431 { .TooLarge } else { .Malformed })
+            return true
+        },
+    }
+    s.scan = HeadScan {}
+    s.method = request.method.clone()
+    s.minor = request.minor
+    s.keep = s.keep && keeps_alive(request.headers, request.minor)
+    s.answered = false
+    s.writer = BodyWriter.new(.None, 0)
+    s.reader = match request.body {
+        .Empty => BodyReader.none(),
+        .Sized { bytes } => BodyReader.sized(bytes),
+        .Streamed => BodyReader.chunked(),
+    }
+    s.expects = request.minor == 1 && !s.reader.is_done() && request.headers.lists("expect", "100-continue")
+    s.phase = .Exchange
+    if s.reader.is_done() { top.end() }
+    signs.push(.Request(move request))
+    true
+}
+
+priv fn Server.read_body(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    if s.reader.is_done() {
+        // Nothing is due from this client but its next request, so its going away ends the answer it was waiting for. What
+        // it sent after this request does not change that: nobody would read the answers to it either.
+        if !(below.came is .Open) { s.give_up(mut below, mut top, .Reset { code: 0 }) }
+        return
+    }
+    let _ = try { s.reader.read(mut below.input, mut top.input, top.space())? } catch {
+        BadBody {} => {
+            if s.answered {
+                s.give_up(mut below, mut top, .Malformed)
+            } else {
+                top.sent_end = true
+                s.refuse(mut below, mut top, 400, .Malformed)
+            }
+            return
+        },
+    }
+    if s.reader.is_done() {
+        top.end()
+    } else if !(below.came is .Open) && below.input.is_empty() {
+        s.give_up(mut below, mut top, .CutShort)
+    }
+}
+
+priv fn Server.write_body(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex, now: u64, mut signs: Vec<Sign>) {
+    if !s.answered { return }
+    let _ = s.writer.write(mut top.output, mut below.output, below.output_limit)
+    if !top.output.is_empty() { return }
+    if top.went is .Broken { cause } && !s.writer.is_full() {
+        // What was promised will not come. The connection is cut rather than closed, so the client can tell.
+        below.cut(cause)
+        s.leave(mut top)
+        return
+    }
+    // Even a body of known length is over only when its writer says so: a late `finish` would otherwise end the next answer.
+    if top.went is .Open { return }
+    if !s.writer.finish(mut below.output) {
+        below.cut(.CutShort)
+        s.leave(mut top)
+        return
+    }
+    // An answer given before the whole request was read: what is already here is thrown away, and for the rest the
+    // connection is closed rather than read to the end.
+    if !s.reader.is_done() {
+        top.input.clear()
+        let _ = (try s.reader.read(mut below.input, mut top.input, std.u64.MAX)).ok()
+        if !s.reader.is_done() { s.keep = false }
+    }
+    signs.push(.Exchanged { reusable: s.keep })
+    if s.keep {
+        top.reopen()
+        s.phase = .Waiting
+        s.waiting_since = now
+    } else {
+        s.depart(mut below, mut top)
+    }
+}
+
+/// Ends the connection in good order once everything written has gone.
+priv fn Server.depart(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    top.input.clear()
+    top.end()
+    // The end of a connection between two requests is no news about a body.
+    top.end_seen = true
+    below.finish()
+    s.leave(mut top)
+}
+
+priv fn Server.leave(mut s: Server, mut top: reactor.Duplex) {
+    top.leave()
+    s.phase = .Leaving
+}
+
+/// Tells the client that it sent something nobody can act on, and ends the connection.
+priv fn Server.refuse(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex, status: u16, cause: reactor.Cause) {
+    s.keep = false
+    let answer: Response = Response.new(status)
+    answer.body = .Empty
+    let _ = s.respond(mut below, answer, "")
+    below.finish()
+    top.break_off(cause)
+    s.phase = .Leaving
+}
+
+/// Ends the connection because it cannot go on.
+priv fn Server.give_up(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex, cause: reactor.Cause) {
+    top.break_off(cause)
+    top.sent_end = true
+    below.cut(cause)
+    s.phase = .Leaving
+}
+
+/// Tells a client that waits for it to send its body.
+pub fn Server.proceed(mut s: Server, mut below: reactor.Duplex) {
+    if s.expects && s.owes_answer() { below.output.push(b"HTTP/1.1 100 Continue\r\n\r\n") }
+    s.expects = false
+}
+
+/// This connection takes no further request; an answer not given yet says so.
+pub fn Server.retire(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    s.keep = false
+    if s.phase is .Waiting { s.depart(mut below, mut top) }
+}
+
+/// The program closed the stream. An answer under way ends here, and a request nobody answered cuts the connection.
+pub fn Server.let_go(mut s: Server, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    s.keep = false
+    match s.phase {
+        .Waiting => s.depart(mut below, mut top),
+        .Exchange => if s.answered { top.finish() } else { s.give_up(mut below, mut top, .Cancelled) },
+        .Leaving => (),
+    }
+}
+
+/// What became of an answer's head.
+@derive(Copy, Eq, Show)
+pub enum Answered {
+    /// There was no request to answer: the client went away meanwhile, or an answer was given before.
+    Ignored
+    /// It was an interim one (103), and the real one is still due.
+    Interim
+    /// Its body follows, up to `finish`.
+    Open
+    /// It has no body, so this was all of it.
+    Whole
+    /// It takes the connection out of HTTP: 101, or a CONNECT that was accepted.
+    Upgraded
+}
+
+/// Writes the head of the answer.
+pub fn Server.respond(mut s: Server, mut below: reactor.Duplex, response: Response, date: str) -> Answered {
+    if !s.owes_answer() { return .Ignored }
+    let status: u16 = response.status
+    let interim: bool = status < 200 && status != 101
+    let leaves: bool = status == 101 || (s.method == "CONNECT" && status < 300 && !interim)
+    let bare: bool = status < 200 || status == 204 || leaves
+    let keep: bool = s.keep && !response.headers.lists("connection", "close")
+    let stated: Option<u64> = if bare { .None } else { stated_length(response.headers) }
+    // `Some` when this end has to name the length itself.
+    let named: Option<u64> = if bare || stated is .Some || status == 304 {
+        .None
+    } else {
+        match response.body {
+            // To HEAD, that there is no body says nothing of the one GET would get.
+            .Empty => if s.method == "HEAD" { .None } else { .Some(0) },
+            .Sized { bytes } => .Some(bytes),
+            .Streamed => .None,
+        }
+    }
+    let framing: Framing = if bare || s.method == "HEAD" || status == 304 {
+        .None
+    } else if stated is .Some || named is .Some {
+        .Sized
+    } else if s.minor == 1 {
+        .Chunked
+    } else {
+        .UntilEnd
+    }
+    if framing is .UntilEnd { keep = false }
+
+    write_status(mut below.output, s.minor, status)
+    for i in 0..response.headers.len() {
+        let name: [u8] = response.headers.name_at(i)
+        // How this message is framed is said once, by the one that frames it.
+        if name.eq(b"transfer-encoding") || (name.eq(b"connection") && !leaves) || (bare && name.eq(b"content-length")) { continue }
+        write_field(mut below.output, name, response.headers.value_at(i))
+    }
+    if named is .Some(bytes) { write_field(mut below.output, b"content-length", "$bytes") }
+    if framing is .Chunked { below.output.push(b"transfer-encoding: chunked\r\n") }
+    if !leaves && !interim {
+        if !keep && s.minor == 1 { below.output.push(b"connection: close\r\n") }
+        if keep && s.minor == 0 { below.output.push(b"connection: keep-alive\r\n") }
+    }
+    if date.len() > 0 && !interim && !response.headers.has("date") { write_field(mut below.output, b"date", date) }
+    below.output.push(b"\r\n")
+
+    if interim { return .Interim }
+    s.expects = false
+    s.answered = true
+    s.keep = keep
+    let length: u64 = stated ?? named ?? 0
+    s.writer = BodyWriter.new(framing, length)
+    if leaves {
+        .Upgraded
+    } else if framing is .None || (framing is .Sized && length == 0) {
+        .Whole
+    } else {
+        .Open
+    }
+}
+
+priv fn write_field(mut out: reactor.Buffer, name: [u8], value: [u8]) {
+    out.push(name)
+    out.push(b": ")
+    out.push(value)
+    out.push(b"\r\n")
+}
+
+/// The length a head gives itself, when it gives a sound one.
+priv fn stated_length(headers: Headers) -> Option<u64> { (try content_length(headers)).ok() ?? .None }
+
+priv fn write_status(mut out: reactor.Buffer, minor: u8, status: u16) {
+    out.push(if minor == 0 { b"HTTP/1.0 " } else { b"HTTP/1.1 " })
+    out.push_str("$status ")
+    out.push_str(reason(status))
+    out.push(b"\r\n")
+}
+
+/// RFC 9110's words for a status. Nobody reads them but people.
+pub fn reason(status: u16) -> str {
+    match status {
+        100 => "Continue",
+        101 => "Switching Protocols",
+        103 => "Early Hints",
+        200 => "OK",
+        201 => "Created",
+        202 => "Accepted",
+        203 => "Non Authoritative Information",
+        204 => "No Content",
+        205 => "Reset Content",
+        206 => "Partial Content",
+        207 => "Multi-Status",
+        208 => "Already Reported",
+        226 => "IM Used",
+        300 => "Multiple Choices",
+        301 => "Moved Permanently",
+        302 => "Found",
+        303 => "See Other",
+        304 => "Not Modified",
+        305 => "Use Proxy",
+        307 => "Temporary Redirect",
+        308 => "Permanent Redirect",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        402 => "Payment Required",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        406 => "Not Acceptable",
+        407 => "Proxy Authentication Required",
+        408 => "Request Timeout",
+        409 => "Conflict",
+        410 => "Gone",
+        411 => "Length Required",
+        412 => "Precondition Failed",
+        413 => "Payload Too Large",
+        414 => "URI Too Long",
+        415 => "Unsupported Media Type",
+        416 => "Range Not Satisfiable",
+        417 => "Expectation Failed",
+        418 => "I'm a teapot",
+        421 => "Misdirected Request",
+        422 => "Unprocessable Entity",
+        423 => "Locked",
+        424 => "Failed Dependency",
+        425 => "Too Early",
+        426 => "Upgrade Required",
+        428 => "Precondition Required",
+        429 => "Too Many Requests",
+        431 => "Request Header Fields Too Large",
+        451 => "Unavailable For Legal Reasons",
+        500 => "Internal Server Error",
+        501 => "Not Implemented",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        505 => "HTTP Version Not Supported",
+        506 => "Variant Also Negotiates",
+        507 => "Insufficient Storage",
+        508 => "Loop Detected",
+        510 => "Not Extended",
+        511 => "Network Authentication Required",
+        _ => "",
+    }
+}

@@ -1,0 +1,52 @@
+/// One of Windows' own programs run as administrator, after the prompt Windows shows for it.
+namespace ic.win
+
+/// Whoever may say yes to that prompt.
+pub shareable service Administrator {
+    /// Runs `program`, a path, hidden and waits for its end. Answers its exit code. `log` is the file that `parameters`
+    /// have it write to: it is there already, in a folder the person's programs can write, and nobody can put another
+    /// in its place from before the prompt until the program has ended.
+    fn run(program: str, parameters: str, log: str) -> u32 fails { NotElevated };
+}
+
+/// A program was not run as administrator.
+@derive(Copy, Eq, Show)
+pub enum NotElevated {
+    /// The person said no.
+    Declined,
+    /// It did not start, for this Windows error.
+    Refused { error: u32 },
+    /// It ran, and how it ended could not be read.
+    Unknown,
+    /// Its log could not be held in place, so nobody was asked.
+    LogTaken,
+}
+
+/// `shim/elevated.c`, which is linked on Windows alone: the call sits behind a branch on the system.
+pub shareable extern service Elevation {
+    priv fn run_elevated(@ptr program: [u16], @ptr parameters: [u16], mut exit: u32) -> u32 = "ic_run_elevated";
+}
+
+const ERROR_CANCELLED: u32 = 1223
+/// The shim's own answer for an exit code that could not be read.
+const NO_EXIT_CODE: u32 = 0xffff_ffff
+
+/// The person at this PC.
+pub layer Administrator.Prompted: Administrator needs { Elevation, Files } {
+    fn run(program: str, parameters: str, log: str) -> u32 fails { NotElevated } {
+        if !(std.os.target() is .Windows) { fail .Declined }
+        let .Some(held) = pin(log, true) else { fail .LogTaken }
+        defer Pin.release(move held)
+        let exit: u32 = 0
+        let error = Elevation.run_elevated(wide(program), wide(parameters), mut exit)
+        if error == ERROR_CANCELLED { fail .Declined }
+        if error == NO_EXIT_CODE { fail .Unknown }
+        if error != 0 { fail .Refused { error } }
+        exit
+    }
+}
+
+/// Nobody who may.
+pub layer Administrator.Nobody: Administrator {
+    fn run(program: str, parameters: str, log: str) -> u32 fails { NotElevated } { fail .Declined }
+}

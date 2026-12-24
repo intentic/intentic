@@ -11,7 +11,7 @@ use crate::bridge::{
     AccountChoice, BranchChoice, CommandChoice, ModelChoice, ModelProvider, Outcome, RoleChoice,
     RunnerChoice,
 };
-use crate::net::{Auth, Http, HttpError};
+use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::commands::{AgentCommand, AgentCommands, COMMANDS, commands_query};
 use crate::wire::git::{BRANCHES, CHANGES, GitBranches, GitChanges, GitRepos, REPOS, ROOT};
@@ -24,34 +24,10 @@ use crate::wire::roles::{ACCESS_PROFILES, AccessProfiles, FilesCeiling, ROLES, R
 use crate::wire::runners::{RUNNERS, Runner, RunnerParity, RunnersList};
 use crate::wire::search::{FileSearch, QUERY_MAX, QUERY_MIN, SEARCH, SearchResult};
 use futures_util::future::join_all;
-use serde::de::DeserializeOwned;
 use std::collections::{HashMap, HashSet};
 
 /// How many files `@` lists.
 const FILES_LISTED: u32 = 8;
-
-/// The open sandbox's daemon, for the reads below.
-struct Daemon<'a> {
-    http: &'a Http,
-    base: String,
-    token: String,
-}
-
-impl Daemon<'_> {
-    async fn get<O: DeserializeOwned>(&self, path: &str) -> Result<O, SessionError> {
-        let answer = self
-            .http
-            .json::<O>(
-                reqwest::Method::GET,
-                &format!("{}{path}", self.base),
-                Auth::Bearer(&self.token),
-                &[],
-                None::<&()>,
-            )
-            .await?;
-        Ok(answer.value)
-    }
-}
 
 /// The daemon refused this reader the route (a tier below it): the same answer every time, so read as nothing.
 fn forbidden(error: &SessionError) -> bool {
@@ -62,22 +38,6 @@ fn forbidden(error: &SessionError) -> bool {
 }
 
 impl Client {
-    async fn open_daemon(&self) -> Result<Daemon<'_>, SessionError> {
-        let sandbox = self
-            .state
-            .lock()
-            .await
-            .open
-            .clone()
-            .ok_or(SessionError::NoAddress)?;
-        let (base, token) = self.daemon(&sandbox).await.ok_or(SessionError::NoAddress)?;
-        Ok(Daemon {
-            http: &self.http,
-            base,
-            token,
-        })
-    }
-
     pub(super) async fn models(&self) -> Result<Outcome, SessionError> {
         let daemon = self.open_daemon().await?;
         let listing = match daemon.get::<RunnableProviders>(PROVIDERS.path).await {
@@ -764,6 +724,7 @@ fn command_choices(commands: &[AgentCommand]) -> Vec<CommandChoice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::de::DeserializeOwned;
     use serde_json::json;
 
     /// One sample from `src/wire/samples/`, by its schema and label.

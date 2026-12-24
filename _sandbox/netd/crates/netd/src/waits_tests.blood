@@ -1,0 +1,23 @@
+namespace netd.waits
+
+test "what was added first is due first, and what is through takes no room" {
+    let waits: Waits<u64> = Waits.new<u64>()
+    assert waits.due() == .None && waits.take(9) == .None
+    for i in 0u64..5000 { waits.add(i / 2, i) }
+    for i in 0u64..4990 {
+        assert waits.due() == .Some(i / 2)
+        assert i < 2 || waits.take(i / 2 - 1) == .None
+        assert waits.take(i / 2) == .Some(i)
+        assert waits.items.len() - waits.from == 4999 - i
+        assert waits.items.len() <= 5000 && waits.from < 2500
+    }
+    assert waits.take(1_000_000) == .Some(4990)
+    for i in 4991u64..5000 { assert waits.take(1_000_000) == .Some(i) }
+    assert waits.due() == .None && waits.items.is_empty()
+}
+
+test "the sooner of two times" {
+    assert sooner(.None, .None) == .None
+    assert sooner(.Some(3), .None) == .Some(3) && sooner(.None, .Some(3)) == .Some(3)
+    assert sooner(.Some(3), .Some(2)) == .Some(2) && sooner(.Some(2), .Some(3)) == .Some(2)
+}

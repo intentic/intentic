@@ -27,8 +27,8 @@ pub fn install(disk: str, erase: bool, passphrase: str) -> str needs { Kernel } 
     let began = now_ms()
     let (device, keys) = lay_out(t, passphrase) catch {
         std.os.Errno { code } => {
-            unlink(INSTALLING) catch { std.os.Errno { .. } => {} }
-            dm_remove("data") catch { std.os.Errno { .. } => {} }
+            let _ = try unlink(INSTALLING)
+            let _ = try dm_remove("data")
             fail No { why: "could not prepare $disk: ${errno_text(code)}" }
         }
     }
@@ -42,11 +42,11 @@ pub fn install(disk: str, erase: bool, passphrase: str) -> str needs { Kernel } 
         // The caller's connection among them: it would wait for this process too.
         close_from(3)
         let done: Result<(), std.os.Errno> = try { settle(disk, root, keys)? }
-        unlink(INSTALLING) catch { std.os.Errno { .. } => {} }
+        let _ = try unlink(INSTALLING)
         match done {
             .Ok(_) => say("install", "the system is on $disk after ${now_ms() - began} ms; the stick can come out")
             .Err(e) => {
-                save_file("/run/os/install-failed", errno_text(e.code), 0o644) catch { std.os.Errno { .. } => {} }
+                let _ = try save_file("/run/os/install-failed", errno_text(e.code), 0o644)
                 warn("install", "copying the system failed: ${errno_text(e.code)}")
             }
         }
@@ -157,7 +157,8 @@ pub fn new_uuid() -> str needs { Kernel } {
 
 // ---- a newer system
 
-@derive(std.Json) struct Offer { release: Release, rootHash: str, rootBytes: u64, kernelSha256: str }
+/// What a release says of itself, `release.json`: signed, and what `ic` reads before it fetches one.
+@derive(std.Json) pub struct Offer { pub release: Release, pub rootHash: str, pub rootBytes: u64, pub kernelSha256: str }
 
 /// Puts a downloaded release into the spare slot and has the firmware try it once. The folder holds
 /// `release.json`, its signature `release.sig`, `root.img` and `kernel.efi`.

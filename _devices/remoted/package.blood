@@ -1,0 +1,65 @@
+/// `intentic-remoted`, the daemon on one of the owner's computers that serves people's terminals and screens to the
+/// editor.
+Package {
+    name: "remoted"
+    src: "src"
+    entry: "remoted.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "awslc", source: .Path { path: "../../_shared/awslc" }, allow_ffi: true }
+        Dep { name: "browser_wire", source: .Path { path: "../../_sandbox/netd/crates/browser-wire" } }
+        Dep { name: "cast_core", source: .Path { path: "../../_sandbox/castd/crates/cast-core" }, allow_ffi: true }
+        Dep { name: "cast_nvenc", source: .Path { path: "../../_sandbox/castd/crates/cast-nvenc" }, allow_ffi: true }
+        Dep { name: "cast_openh264", source: .Path { path: "../../_sandbox/castd/crates/cast-openh264" }, allow_ffi: true }
+        Dep { name: "cast_opus", source: .Path { path: "../../_sandbox/castd/crates/cast-opus" }, allow_ffi: true }
+        Dep {
+            name: "cast_rtc", source: .Path { path: "../../_sandbox/castd/crates/cast-rtc" },
+            caps: [.Net, .Clock], allow_ffi: true,
+        }
+        Dep {
+            name: "cast_server", source: .Path { path: "../../_sandbox/castd/crates/cast-server" },
+            caps: [.Net, .Clock, .Random, .Fs, .Scheduler], allow_ffi: true,
+        }
+        Dep { name: "cast_vaapi", source: .Path { path: "../../_sandbox/castd/crates/cast-vaapi" }, allow_ffi: true }
+        Dep {
+            name: "cast_x11", source: .Path { path: "../../_sandbox/castd/crates/cast-x11" },
+            caps: [.Net, .Fs, .Env, .Clock], allow_ffi: true,
+        }
+        Dep { name: "jsonx", source: .Path { path: "../../_shared/jsonx" } }
+        Dep {
+            name: "cast_win", source: .Path { path: "../../_sandbox/castd/crates/cast-win" },
+            caps: [.Clock, .Net, .Scheduler], allow_ffi: true,
+        }
+        Dep { name: "pq_suite", source: .Path { path: "../../_shared/pq-suite" }, allow_ffi: true }
+        Dep { name: "reactor", source: .Path { path: "../../_shared/reactor" }, caps: [.Net], allow_ffi: true }
+        Dep {
+            name: "terminals", source: .Path { path: "crates/terminals" },
+            caps: [.Env, .Fs, .Net, .Process], allow_ffi: true,
+        }
+        Dep {
+            name: "tunnel", source: .Path { path: "../../_sandbox/netd/crates/tunnel" },
+            caps: [.Clock, .Net], allow_ffi: true,
+        }
+    ]
+    ffi: Ffi {
+        symbols: ["itr_*"]
+        common: Link {
+            c_sources: [
+                "shim/own_posix.c", "shim/watch_linux.c", "shim/watch_windows.c",
+                "shim/port_windows.c", "shim/rights_windows.c", "shim/run_windows.c", "shim/scm_windows.c", "shim/start_windows.c",
+            ]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        linux: Link {
+            c_sources: ["shim/bus_linux.c", "shim/cast_linux.c", "shim/desk_linux.c", "shim/sound_linux.c", "shim/camera_linux.c"]
+            // glibc before 2.34 has dlopen in a library of its own.
+            libs: ["dl"]
+        }
+        windows: Link {
+            // The last two stand in for what Linux alone calls: the linker of Windows wants it too.
+            c_sources: ["shim/camera_windows.c", "shim/linux_only.c", "shim/screens_elsewhere.c"]
+            libs: ["kernel32", "advapi32", "mfuuid", "ole32", "shell32", "user32", "userenv", "uuid", "ws2_32", "wtsapi32"]
+        }
+    }
+}

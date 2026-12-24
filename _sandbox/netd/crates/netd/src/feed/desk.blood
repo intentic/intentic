@@ -1,0 +1,54 @@
+/// The loop's side of the change feed. The feed reads disks, so it has a thread of its own, and a disk that hangs holds that thread for
+/// as long as it likes. The desk keeps what was asked of it and not yet answered, and answers itself, with nothing known, once a
+/// question has waited too long: whoever asks for a count always hears back, and then asks git.
+namespace netd.feed.desk
+
+/// The feed gives a question up by itself after `SYNC_PATIENCE`. Past this much more it is not coming back in time.
+priv const GRACE: u64 = netd.span.SECOND
+
+@derive(Copy)
+priv struct Question { id: u32, asked: u64, until: u64 }
+
+pub struct Desk { priv waiting: Vec<Question> = [] }
+
+pub fn Desk.new() -> Desk { Desk {} }
+
+/// A question for `asked` checkouts' counts was handed to the feed.
+pub fn Desk.ask(mut d: Desk, id: u32, asked: u64, now: u64) {
+    d.waiting.push(Question { id, asked, until: now.saturating_add(netd.feed.SYNC_PATIENCE + GRACE) })
+}
+
+/// The feed answered. False when the desk has done so already, and then the answer is dropped.
+pub fn Desk.answered(mut d: Desk, answer: netd.feed.Answer) -> bool {
+    for i in 0..d.waiting.len() {
+        if d.waiting[i].id == answer.id {
+            let _ = try d.waiting.swap_remove(i)
+            return true
+        }
+    }
+    false
+}
+
+/// When `late` has to be called at the latest.
+pub fn Desk.due(d: Desk) -> Option<u64> {
+    let soonest: Option<u64> = .None
+    for question in d.waiting { if soonest is .None || soonest is .Some(at) && question.until < at { soonest = .Some(question.until) } }
+    soonest
+}
+
+/// The answers to every question that has waited too long: nothing is known.
+pub fn Desk.late(mut d: Desk, now: u64) -> Vec<netd.feed.Answer> {
+    let given: Vec<netd.feed.Answer> = []
+    let i: u64 = 0
+    while i < d.waiting.len() {
+        if d.waiting[i].until > now {
+            i += 1
+            continue
+        }
+        let unknown: Vec<Option<u64>> = []
+        for k in 0..d.waiting[i].asked { unknown.push(.None) }
+        given.push(netd.feed.Answer { id: d.waiting[i].id, generations: unknown })
+        let _ = try d.waiting.swap_remove(i)
+    }
+    given
+}

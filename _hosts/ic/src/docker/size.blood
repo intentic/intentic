@@ -1,0 +1,35 @@
+/// docker's own size words.
+namespace ic.docker
+
+/// The bytes a size docker printed stands for, in decimal units: `0B`, `512kB`, `1.234GB`. `.None` for `N/A`.
+pub fn size_of(printed: str) -> Option<u64> {
+    let text = printed.trim()
+    let digits = 0u64
+    for b in std.bytes.of_str(text) {
+        if std.text.is_ascii_alpha(b) { break }
+        digits += 1
+    }
+    let .Ok(number) = try std.num.parse_f64(text[..digits].trim()) else { return .None }
+    let scale = match text[digits..].trim().ascii_upper_str() {
+        "" => 1.0,
+        "B" => 1.0,
+        "KB" => 1e3,
+        "MB" => 1e6,
+        "GB" => 1e9,
+        "TB" => 1e12,
+        _ => return .None,
+    }
+    let bytes = number * scale
+    if bytes >= 0.0 && bytes < 1.8e19 { .Some(bytes.to_u64()) } else { .None }
+}
+
+/// What a prune says it reclaimed: its last `Total` line's size (`Total: 1.2GB` from buildx, `Total reclaimed space:
+/// 1.2GB` from the engine's own).
+pub fn reclaimed(said: str) -> Option<u64> {
+    let last: Option<u64> = .None
+    for line in said.lines() {
+        if !line.contains("Total") { continue }
+        for word in line.split_whitespace() { if size_of(word) is .Some(bytes) { last = .Some(bytes) } }
+    }
+    last
+}

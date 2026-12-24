@@ -7,6 +7,7 @@ Any part may depend on `_tools/`. A package here that depends on another part lo
 | Package | What it is |
 | --- | --- |
 | [base](base) | Small runtime helpers every part shares |
+| [blood](blood) | The pinned Blood compiler, and what it builds with for each platform |
 | [checks](checks) | The repository's rules, run on each edit and push |
 | [ci-base](ci-base), [ci-desktop](ci-desktop) | The images CI jobs run in |
 | [code-read](code-read) | Line counts that skip comments |

@@ -1,0 +1,182 @@
+namespace ic.run
+
+fn sandbox(verb: ic.commands.Sandbox) needs { ic.Device } fails { ic.Fail } {
+    match verb {
+        .Connect { setup_code, yes, replace } =>
+            ic.sandbox.connect.run(ic.sandbox.connect.Args { setup_code: setup_code.clone(), yes, replace })?,
+        .Update { slug, channel, force, skip_preflight, recreate, .. } => {
+            let mode = ic.sandbox.recreate.Mode.Update { channel: channel.clone(), force, recreate }
+            ic.sandbox.recreate.run(mode, perhaps(slug)?, preflight(skip_preflight))?
+        },
+        .Prepare { slug, channel, auto } => ic.sandbox.recreate.prepare(perhaps(slug)?, channel, auto)?,
+        .Rebuild { slug, hash, skip_preflight, .. } => {
+            let mode = ic.sandbox.recreate.Mode.Rebuild { hash: hash.clone() }
+            ic.sandbox.recreate.run(mode, .Some(named(slug)?), preflight(skip_preflight))?
+        },
+        .Apply { slug, hash } => ic.sandbox.live_apply.run(named(slug)?, hash)?,
+        .Rollback { slug, to, skip_preflight, .. } => {
+            let mode = ic.sandbox.recreate.Mode.Rollback { to: to.clone() }
+            ic.sandbox.recreate.run(mode, perhaps(slug)?, preflight(skip_preflight))?
+        },
+        .Dev { slug, skip_preflight, .. } =>
+            ic.sandbox.recreate.run(.Dev, perhaps(slug)?, preflight(skip_preflight))?,
+        .Watch { slug, json } => ic.sandbox.probation.run(perhaps(slug)?, json)?,
+        .Swaps { json } => ic.sandbox.swaps.run(json)?,
+        .Versions { slug, json } => ic.sandbox.versions.run(perhaps(slug)?, json)?,
+        .Compose { slug, out } => ic.sandbox.compose_out.run(named(slug)?, out)?,
+        .Reshape { slug, memory, cpus, privileged, gpus, swap, later, forget, skip_preflight, .. } => {
+            let on = named(slug)?
+            let ask = ask_of(memory, cpus, privileged, gpus, swap)
+            if forget {
+                ic.sandbox.desired.forget(on)?
+            } else if later {
+                ic.sandbox.desired.save_later(on, ask)?
+            } else {
+                ic.sandbox.recreate.reshape(on, ask, preflight(skip_preflight))?
+            }
+        },
+        .Shape { slug, set, memory, cpus, privileged, gpus, swap, when, forget, skip_preflight, .. } => {
+            let on = named(slug)?
+            let .Some(moment) = when else { return ic.sandbox.desired.forget(on)? }
+            if forget { return ic.sandbox.desired.forget(on)? }
+            let ask = if set.len() == 0 {
+                ask_of(memory, cpus, privileged, gpus, swap)
+            } else {
+                ic.shape.Ask.from_fields(set)?
+            }
+            ic.sandbox.desired.set(on, ask, moment, preflight(skip_preflight))?
+        },
+        .Egress { slug, policy, follow, json } => {
+            let on = perhaps(slug)?
+            if json { ic.ui.Screen.human_to_stderr() }
+            if follow { return ic.sandbox.egress.follow()? }
+            let .Some(box) = on else { fail ic.Fail { said: "name the sandbox: ic sandbox egress <slug>" } }
+            if policy is .Some(asked) {
+                ic.sandbox.egress.set(box, asked, json)?
+            } else {
+                ic.sandbox.egress.show(box, json)?
+            }
+        },
+        .Start { slug, .. } => ic.sandbox.power.run(.Start, perhaps(slug)?)?,
+        .Stop { slug, .. } => ic.sandbox.power.run(.Stop, perhaps(slug)?)?,
+        .Restart { slug, .. } => ic.sandbox.power.run(.Restart, perhaps(slug)?)?,
+        .Claim { slug } => ic.sandbox.takeover.claim(perhaps(slug)?)?,
+        .Sleep { slug, idle, json, source, reason, unattended } =>
+            ic.sandbox.sleep.run(ic.sandbox.sleep.Args {
+                slug: perhaps(slug)?,
+                idle,
+                json,
+                source,
+                reason: reason.clone(),
+                unattended,
+            })?,
+        .Wakes { json, source, wait } => ic.sandbox.sleep.wakes(json, source, std.time.seconds(wait.to_i64()))?,
+        .Doctor { slug, json } =>
+            ic.sandbox.fix.run(ic.sandbox.fix.Args {
+                slug: perhaps(slug)?,
+                code: .None,
+                mode: .Doctor,
+                json,
+                source: .Command,
+            })?,
+        .Fix { slug, code, auto, yes, accept, json, source } =>
+            ic.sandbox.fix.run(ic.sandbox.fix.Args {
+                slug: perhaps(slug)?,
+                code: code.clone(),
+                mode: .Fix { auto, yes, accept: accept.clone() },
+                json,
+                source,
+            })?,
+        .Logs { slug, tail } => ic.sandbox.logs.run(perhaps(slug)?, tail)?,
+        .Inspect { slug, command, args } => ic.sandbox.inspect.run(named(slug)?, command, args)?,
+        .List { json } => if json { ic.sandbox.listing.list_json()? } else { ic.sandbox.list()? },
+        .Open { slug, print } => ic.sandbox.open.run(perhaps(slug)?, print)?,
+        .Code { slug, lan, minutes, json } => ic.sandbox.code.run(perhaps(slug)?, lan, minutes, json)?,
+        .Attention { .. } => ic.sandbox.attention.run_json()?,
+        .MeasureUsage => ic.sandbox.usage.measure()?,
+        .Session { slug, .. } => ic.sandbox.session.run_json(named(slug)?)?,
+        .ResetOwner { slug, yes } => ic.sandbox.owner.run(named(slug)?, yes)?,
+        .Remove { slugs, all, yes, agent_auth, now, confirm } => {
+            let on: Vec<str> = []
+            for slug in slugs { on.push(named(slug)?) }
+            ic.sandbox.remove.run_typed(ic.sandbox.remove.Args { slugs: on, all, yes, agent_auth, now }, confirm)?
+        },
+        .Restore { slug, yes } => ic.sandbox.restore.run(slug, yes)?,
+        // --yes still parses for the scripts that pass it, and answers nothing: a purge is typed or --confirm.
+        .Purge { slugs, all, confirm, .. } => ic.sandbox.restore.purge(slugs, all, confirm)?,
+        rest => away(rest)?,
+    }
+}
+
+/// The verbs that carry a sandbox's data off this device, and back.
+fn away(verb: ic.commands.Sandbox) needs { ic.Device } fails { ic.Fail } {
+    match verb {
+        .MoveOut { slug, move_id, plan_only, peer, connect, listen, when_idle } =>
+            ic.sandbox.device_move.move_out(ic.sandbox.device_move.OutArgs {
+                slug: named(slug)?,
+                move_id: move_id.clone(),
+                plan_only,
+                peer: peer.clone(),
+                connect: connect.clone(),
+                listen,
+                when_idle,
+            })?,
+        .MoveIn { slug, move_id, plan, peer, manager } =>
+            ic.sandbox.device_move.move_in(ic.sandbox.device_move.InArgs {
+                slug: slug.clone(),
+                move_id: move_id.clone(),
+                plan: plan.clone(),
+                peer: peer.clone(),
+                manager: manager.clone(),
+            })?,
+        .Moved { json } => ic.sandbox.device_move.list_moved_away(json)?,
+        .Backup { slug, repo, to, all, auto, json } => {
+            let on = perhaps(slug)?
+            if to is .Some(folder) {
+                ic.sandbox.backup_drive.run_to(on, all, folder, json)?
+            } else {
+                ic.sandbox.backup.run(on, repo, auto, json)?
+            }
+        },
+        .Backups { slug, json } => ic.sandbox.backup.list(perhaps(slug)?, json)?,
+        .BackupDelete { slug, json } => ic.sandbox.backup.delete_here(slug, json)?,
+        .BackupRestore { slug, snapshot, to, into, repo, key_file, create, json, yes } =>
+            ic.sandbox.backup.restore(ic.sandbox.backup.Restore {
+                slug: slug.clone(),
+                snapshot: snapshot.clone(),
+                to: to.clone(),
+                into: perhaps(into)?,
+                yes,
+                repo: repo.clone(),
+                key_file: key_file.clone(),
+                create,
+                json,
+            })?,
+        .BackupsIn { folder, json } => ic.sandbox.backup_drive.list_in(folder, json)?,
+        .BackupKit { out, json, .. } => ic.sandbox.backup_kit.make(out, json)?,
+        .BackupKitOpen { kit, json, .. } => ic.sandbox.backup_kit.open_into_keys(kit, json)?,
+        .Tidy { dry_run, json, auto } => ic.sandbox.tidy.run(dry_run, json, auto)?,
+        _ => fail ic.unported("This command"),
+    }
+}
+
+/// `--skip-preflight` as the swap flow reads it.
+fn preflight(skip: bool) -> ic.sandbox.recreate.Preflight { if skip { .Skip } else { .Run } }
+
+/// The five optional fields as the ask both shape verbs take.
+fn ask_of(
+    memory: Option<str>,
+    cpus: Option<str>,
+    privileged: Option<bool>,
+    gpus: Option<bool>,
+    swap: Option<str>,
+) -> ic.shape.Ask {
+    ic.shape.Ask { memory: seed_value(memory), cpus: seed_value(cpus), privileged, gpus, swap: seed_value(swap) }
+}
+
+/// The verb's `default` is a person's word for the contract's empty value ("clear this, back to what you derive");
+/// every other spelling is forwarded as typed, because what a valid cap is belongs to the contract.
+fn seed_value(given: Option<str>) -> Option<str> {
+    let .Some(value) = given else { return .None }
+    .Some(if value.trim() == "default" { "" } else { value.clone() })
+}

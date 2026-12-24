@@ -1,0 +1,159 @@
+/// The test's own end of things: connections to a netd, and what they hear.
+namespace netd_it
+
+/// What the bearer of these names asks for an upgrade with.
+pub const UPGRADE: str = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+
+/// This sandbox's own public host.
+pub fn own_host() -> str { "sandbox-$SANDBOX_ID.sbx.test" }
+
+pub fn World.connect(mut w: World, at: reactor.Address, who: Who = .Client) -> reactor.Stream needs { reactor.System } {
+    let stream: reactor.Stream = w.l.connect(at, who, PATIENCE)
+    w.talks.push(Talk { stream, bytes: std.bytes.Bytes.new() })
+    stream
+}
+
+pub fn World.dial(mut w: World, port: u16) -> reactor.Stream needs { reactor.System } { w.connect(.Ip { addr: std.sys.SocketAddr.localhost(port) }) }
+
+/// A connection that speaks TLS, once there is a certificate to answer it with. Until then it is closed.
+pub fn World.secured(mut w: World, port: u16, trust: awslc.tls.Config, name: str) -> reactor.Stream needs { reactor.System } fails { Wrong } {
+    let limit: u64 = std.sys.Clock.now() + PATIENCE
+    while std.sys.Clock.now() < limit {
+        let stream: reactor.Stream = w.dial(port)
+        if (try w.l.speak_tls(stream, trust, name)) is .Err(_) { fail Wrong { what: "no TLS" } }
+        w.until("a handshake or its end", { w => w.heard(stream).secured || w.heard(stream).over })?
+        if w.heard(stream).secured { return stream }
+        let _ = w.hang_up(stream)
+        w.pass(20 * netd.span.MILLISECOND)?
+    }
+    fail Wrong { what: "nobody speaks TLS on port $port" }
+}
+
+/// A stream inside `carrier`, as the edge opens one.
+pub fn World.stream_in(mut w: World, carrier: reactor.Stream, who: Who = .Client) -> reactor.Stream fails { Wrong } {
+    let .Some(stream) = w.l.open_stream(carrier, who) else { fail Wrong { what: "the session opens no stream" } }
+    w.talks.push(Talk { stream, bytes: std.bytes.Bytes.new() })
+    stream
+}
+
+/// What has come on it so far.
+pub fn World.heard(w: World, stream: reactor.Stream) -> view Talk { w.talks[w.talk_at(stream) ?? std.u64.MAX] }
+
+/// Forgets what has come on it so far.
+pub fn World.forget(mut w: World, stream: reactor.Stream) {
+    let .Some(i) = w.talk_at(stream) else { return }
+    w.talks[i].bytes.clear()
+    w.talks[i].messages.clear()
+    w.talks[i].texts.clear()
+    w.talks[i].order = ""
+    w.talks[i].response = .None
+    w.talks[i].answered = false
+}
+
+/// Ends the connection. Answers with what was heard on it.
+pub fn World.hang_up(mut w: World, stream: reactor.Stream) -> Talk {
+    w.l.close(stream)
+    let i: u64 = w.talk_at(stream) ?? 0
+    w.talks.try_remove(i) ?? Talk { stream, bytes: std.bytes.Bytes.new() }
+}
+
+pub fn World.say(mut w: World, stream: reactor.Stream, bytes: [u8]) fails { Wrong } {
+    if w.l.write(stream, bytes) != bytes.len() { fail Wrong { what: "the connection takes no more" } }
+}
+
+/// One request written as it stands and its whole answer read back, for heads no client library would write.
+pub fn World.raw(mut w: World, port: u16, request: str) -> str needs { reactor.System } fails { Wrong } {
+    let stream: reactor.Stream = w.dial(port)
+    w.say(stream, request)?
+    w.until("the end of the answer to $request", { w => w.heard(stream).over })?
+    w.hang_up(stream).text()
+}
+
+/// The head of the answer to what was said, taken off what was heard: what is left is what came after it.
+pub fn World.head(mut w: World, stream: reactor.Stream) -> str needs { reactor.System } fails { Wrong } {
+    w.until("a head", { w => w.heard(stream).text().contains("\r\n\r\n") || w.heard(stream).over })?
+    let said: str = w.heard(stream).text()
+    let end: u64 = ((try said.find("\r\n\r\n")).ok() ?? said.len() - 4) + 4
+    let rest: std.bytes.Bytes = std.bytes.Bytes.new()
+    rest.push_bytes(w.heard(stream).bytes.view_range(end, w.heard(stream).bytes.len()))
+    let .Some(i) = w.talk_at(stream) else { return said }
+    w.talks[i].bytes = move rest
+    "${said[..end]}"
+}
+
+/// The next bytes, as many as `wanted`, are exactly these.
+pub fn World.hears(mut w: World, stream: reactor.Stream, wanted: str) needs { reactor.System } fails { Wrong } {
+    w.until("the bytes $wanted", { w => w.heard(stream).bytes.len() >= wanted.len() || w.heard(stream).over })?
+    let came: str = w.heard(stream).text()
+    if came != wanted { fail Wrong { what: "heard $came, not $wanted" } }
+    w.forget(stream)
+}
+
+/// An upgrade asked for as `head` says, the lines between the request line and the empty one, and the head it is answered with.
+pub fn World.upgrade(mut w: World, port: u16, path: str, head: str) -> (reactor.Stream, str) needs { reactor.System } fails { Wrong } {
+    let stream: reactor.Stream = w.dial(port)
+    w.say(stream, "GET $path HTTP/1.1\r\n$head\r\n")?
+    let answer: str = w.head(stream)?
+    (stream, answer)
+}
+
+/// Asks one thing on a connection and waits for all of the answer.
+pub fn World.ask(mut w: World, stream: reactor.Stream, method: str, host: str, target: str, headers: Vec<(str, str)>) -> Talk needs { reactor.System } fails { Wrong } {
+    w.l.speak_http(stream, reactor.http1.Limits {})
+    w.exchange(stream, method, host, target, headers)?
+}
+
+/// The same where HTTP is spoken already.
+pub fn World.exchange(mut w: World, stream: reactor.Stream, method: str, host: str, target: str, headers: Vec<(str, str)>) -> Talk needs { reactor.System } fails { Wrong } {
+    let request: reactor.http1.Request = reactor.http1.Request.new(method, target)
+    let _ = try request.headers.add("host", host)
+    for (name, value) in headers { if (try request.headers.add(name, value)) is .Err(_) { fail Wrong { what: "$name cannot be $value" } } }
+    if !w.l.ask(stream, request) { fail Wrong { what: "$target could not be asked for" } }
+    w.until("the answer to $method $target for $host", { w => w.heard(stream).answered || w.heard(stream).status() == 101 })?
+    let status: u16 = w.heard(stream).status()
+    if status == 0 { fail Wrong { what: "$method $target for $host was not answered" } }
+    // An upgrade goes on.
+    if status == 101 { return w.heard(stream).to_owned() }
+    w.hang_up(stream)
+}
+
+pub fn World.send(mut w: World, port: u16, method: str, host: str, target: str, headers: Vec<(str, str)> = []) -> Talk needs { reactor.System } fails { Wrong } {
+    let stream: reactor.Stream = w.dial(port)
+    w.ask(stream, method, host, target, headers)?
+}
+
+pub fn World.get(mut w: World, port: u16, host: str, target: str, headers: Vec<(str, str)> = []) -> Talk needs { reactor.System } fails { Wrong } { w.send(port, "GET", host, target, headers)? }
+
+/// Whether this very text message came.
+pub fn Talk.has_said(t: Talk, message: str) -> bool { t.texts.any { text => text == message } }
+
+pub fn Talk.status(t: Talk) -> u16 { if t.response is .Some(response) { response.status } else { 0 } }
+
+/// A field of the answer, or `-`.
+pub fn Talk.field(t: Talk, name: str) -> str { if t.response is .Some(response) { (response.headers.text(name) ?? "-").clone() } else { "-" } }
+
+/// A WebSocket on a netd's port.
+pub fn World.socket(mut w: World, port: u16, target: str) -> reactor.Stream needs { reactor.System } fails { Wrong } {
+    let stream: reactor.Stream = w.connect(.Ip { addr: std.sys.SocketAddr.localhost(port) }, .Socket)
+    w.ask_socket(stream, own_host(), target, [])?
+    stream
+}
+
+/// Asks for a WebSocket on a connection, or a stream, and waits until it stands.
+pub fn World.ask_socket(mut w: World, stream: reactor.Stream, host: str, target: str, headers: Vec<(str, str)>) needs { reactor.System } fails { Wrong } {
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", target)
+    let _ = try request.headers.add("host", host)
+    for (name, value) in headers { let _ = try request.headers.add(name, value) }
+    w.l.speak_http(stream, reactor.http1.Limits {})
+    if !w.l.ask_websocket(stream, mut request) { fail Wrong { what: "$target could not be asked for" } }
+    w.until("the answer to the upgrade at $target", { w => w.heard(stream).response is .Some(_) || w.heard(stream).over })?
+}
+
+/// What was asked first of the stand-ins of this role and not taken yet.
+pub fn World.next_seen(mut w: World, role: Role) -> reactor.http1.Request needs { reactor.System } fails { Wrong } {
+    w.until("a request to $role", { w => w.seen_at(role) is .Some(_) })?
+    let .Some((_, request)) = w.seen.try_remove(w.seen_at(role) ?? 0) else { fail Wrong { what: "it is gone" } }
+    request
+}
+
+priv fn World.seen_at(w: World, role: Role) -> Option<u64> { w.seen.find_index { one => one.0 == role } }

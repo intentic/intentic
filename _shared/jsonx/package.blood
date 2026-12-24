@@ -1,0 +1,8 @@
+/// JSON as Rust's serde writes and accepts it, for the packages whose other end is still serde or was built against it:
+/// `@derive(jsonx.Json)` for the codec, `@derive(jsonx.Schema)` for the JSON Schema and the TypeScript of the same types.
+Package {
+    name: "jsonx"
+    src: "src"
+    caps: []
+    test_caps: [.Fs]
+}

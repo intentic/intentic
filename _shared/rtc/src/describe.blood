@@ -1,0 +1,196 @@
+/// Writing session descriptions: the answer to a browser's offer, and the offer of a viewer that is no browser.
+namespace rtc.sdp
+
+pub const TRANSPORT_CC: str = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+pub const PLAYOUT_DELAY: str = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
+pub const MID: str = "urn:ietf:params:rtp-hdrext:sdes:mid"
+
+/// Whether we use a header extension, and so whether our description may say so.
+priv fn is_ours(uri: str) -> bool { uri == TRANSPORT_CC || uri == PLAYOUT_DELAY || uri == MID }
+
+/// What a description says of whoever writes it.
+pub struct Own {
+    /// Names the session, for whoever compares two descriptions.
+    pub session: u64
+    pub credentials: rtc.ice.Credentials
+    pub fingerprint: [u8; 32]
+    pub ice_lite: bool
+    pub candidates: Vec<rtc.ice.Candidate>
+    /// The longest message taken.
+    pub max_message: u64
+    /// The track's packets, the ones sent again, and the name both go by.
+    pub ssrc: u32
+    pub rtx_ssrc: u32
+    pub cname: str
+}
+
+/// The profiles of H.264 the encoders here make, by profile_idc and its constraint flags (RFC 6184, 8.1): baseline,
+/// constrained baseline, main, high and constrained high.
+priv fn is_encoded(codec: H264) -> bool {
+    match codec.profile() {
+        0x42 | 0x4d | 0x64 => codec.packetization_mode < 2,
+        _ => false,
+    }
+}
+
+/// The media of an offer an answer takes: at most one with channels and one with a picture somebody wants to see. The
+/// others it turns down.
+pub fn taken(offer: Description) -> (Option<u64>, Option<u64>) {
+    let channels: Option<u64> = .None
+    let video: Option<u64> = .None
+    for i in 0..offer.medias.len() {
+        let media: view Media = offer.medias[i]
+        if media.rejected { continue }
+        match media.what {
+            .Channels => if channels is .None { channels = .Some(i) },
+            .Video => if video is .None && usable(media).len() > 0 { video = .Some(i) },
+            .Other => {},
+        }
+    }
+    (channels, video)
+}
+
+/// The payload types of an offer's video that we may send.
+pub fn usable(media: Media) -> Vec<H264> { [codec for codec in media.h264 if is_encoded(codec)] }
+
+pub fn answer(offer: Description, ours: Own, side: Setup) -> str {
+    let (channels, video) = taken(offer)
+    let mids: Vec<str> = []
+    for i in 0..offer.medias.len() {
+        if channels == .Some(i) || video == .Some(i) { mids.push(offer.medias[i].mid.clone()) }
+    }
+    let out = ""
+    head(mut out, ours, mids)
+    let first = true
+    for i in 0..offer.medias.len() {
+        let media: view Media = offer.medias[i]
+        let port: u64 = if channels == .Some(i) || video == .Some(i) { 9 } else { 0 }
+        if channels == .Some(i) {
+            line(mut out, "m=${media.kind} 9 ${media.protocol} ${media.formats}")
+        } else if video == .Some(i) {
+            line(mut out, "m=video 9 ${media.protocol} ${payload_types(usable(media))}")
+        } else {
+            // Turned down, in the words it was offered in (RFC 3264, 6).
+            line(mut out, "m=${media.kind} $port ${media.protocol} ${media.formats}")
+        }
+        line(mut out, "c=IN IP4 0.0.0.0")
+        if port == 0 {
+            line(mut out, "a=mid:${media.mid}")
+            line(mut out, "a=inactive")
+            continue
+        }
+        transport(mut out, ours, side, first)
+        first = false
+        line(mut out, "a=mid:${media.mid}")
+        if channels == .Some(i) {
+            line(mut out, "a=sctp-port:5000")
+            line(mut out, "a=max-message-size:${ours.max_message}")
+        } else {
+            let sends = media.direction is .RecvOnly || media.direction is .SendRecv
+            for extension in media.extensions { if is_ours(extension.uri) { line(mut out, "a=extmap:${extension.id} ${extension.uri}") } }
+            line(mut out, if sends { "a=sendonly" } else { "a=inactive" })
+            line(mut out, "a=rtcp-mux")
+            codecs(mut out, usable(media))
+            if sends { streams(mut out, ours, usable(media).any({ codec => codec.rtx is .Some(_) })) }
+        }
+    }
+    out
+}
+
+/// The offer of a viewer: channels, and a video to be sent to it when `video` names what it can show.
+pub fn offer(ours: Own, video: [H264]) -> str {
+    let out = ""
+    head(mut out, ours, if video.is_empty() { ["0"] } else { ["0", "1"] })
+    line(mut out, "m=application 9 UDP/DTLS/SCTP webrtc-datachannel")
+    line(mut out, "c=IN IP4 0.0.0.0")
+    transport(mut out, ours, .ActPass, true)
+    line(mut out, "a=mid:0")
+    line(mut out, "a=sctp-port:5000")
+    line(mut out, "a=max-message-size:${ours.max_message}")
+    if !video.is_empty() {
+        line(mut out, "m=video 9 UDP/TLS/RTP/SAVPF ${payload_types(video.to_vec())}")
+        line(mut out, "c=IN IP4 0.0.0.0")
+        transport(mut out, ours, .ActPass, false)
+        line(mut out, "a=mid:1")
+        line(mut out, "a=extmap:3 $TRANSPORT_CC")
+        line(mut out, "a=extmap:4 $MID")
+        line(mut out, "a=extmap:6 $PLAYOUT_DELAY")
+        line(mut out, "a=recvonly")
+        line(mut out, "a=rtcp-mux")
+        codecs(mut out, video.to_vec())
+    }
+    out
+}
+
+priv fn line(mut out: str, text: str) {
+    out.push(text)
+    out.push("\r\n")
+}
+
+priv fn head(mut out: str, ours: Own, mids: Vec<str>) {
+    line(mut out, "v=0")
+    line(mut out, "o=- ${ours.session} 2 IN IP4 0.0.0.0")
+    line(mut out, "s=-")
+    line(mut out, "t=0 0")
+    let bundle = "a=group:BUNDLE"
+    for mid in mids {
+        bundle.push(" ")
+        bundle.push(mid)
+    }
+    line(mut out, bundle)
+    line(mut out, "a=extmap-allow-mixed")
+    line(mut out, "a=msid-semantic: WMS ${ours.cname}")
+    if ours.ice_lite { line(mut out, "a=ice-lite") }
+}
+
+/// The transport every m-line shares, which each repeats but for the candidates.
+priv fn transport(mut out: str, ours: Own, side: Setup, with_candidates: bool) {
+    if with_candidates { for candidate in ours.candidates { line(mut out, "a=${candidate.text()}") } }
+    line(mut out, "a=ice-ufrag:${ours.credentials.ufrag}")
+    line(mut out, "a=ice-pwd:${ours.credentials.password}")
+    line(mut out, "a=ice-options:trickle")
+    line(mut out, "a=fingerprint:${fingerprint_text(ours.fingerprint)}")
+    let word = match side {
+        .ActPass => "actpass",
+        .Active => "active",
+        .Passive => "passive",
+    }
+    line(mut out, "a=setup:$word")
+}
+
+priv fn payload_types(codecs: Vec<H264>) -> str {
+    let out = ""
+    for codec in codecs {
+        if !out.is_empty() { out.push(" ") }
+        out.push("${codec.pt}")
+        if codec.rtx is .Some(rtx) { out.push(" $rtx") }
+    }
+    out
+}
+
+priv fn codecs(mut out: str, codecs: Vec<H264>) {
+    for codec in codecs {
+        let pt = codec.pt
+        line(mut out, "a=rtpmap:$pt H264/90000")
+        if codec.transport_cc { line(mut out, "a=rtcp-fb:$pt transport-cc") }
+        if codec.fir { line(mut out, "a=rtcp-fb:$pt ccm fir") }
+        if codec.nack { line(mut out, "a=rtcp-fb:$pt nack") }
+        if codec.pli { line(mut out, "a=rtcp-fb:$pt nack pli") }
+        let level = std.text.fmt_hex_u64(codec.profile_level.to_u64(), 6)
+        line(mut out, "a=fmtp:$pt level-asymmetry-allowed=1;packetization-mode=${codec.packetization_mode};profile-level-id=$level")
+        if codec.rtx is .Some(rtx) {
+            line(mut out, "a=rtpmap:$rtx rtx/90000")
+            line(mut out, "a=fmtp:$rtx apt=$pt")
+        }
+    }
+}
+
+priv fn streams(mut out: str, ours: Own, resends: bool) {
+    line(mut out, "a=msid:${ours.cname} ${ours.cname}")
+    if resends { line(mut out, "a=ssrc-group:FID ${ours.ssrc} ${ours.rtx_ssrc}") }
+    let ssrcs: Vec<u32> = if resends { [ours.ssrc, ours.rtx_ssrc] } else { [ours.ssrc] }
+    for ssrc in ssrcs {
+        line(mut out, "a=ssrc:$ssrc cname:${ours.cname}")
+        line(mut out, "a=ssrc:$ssrc msid:${ours.cname} ${ours.cname}")
+    }
+}

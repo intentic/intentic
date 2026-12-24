@@ -1,0 +1,187 @@
+/// `ic engine copy`: volumes and images from one engine to the other, the way a move carries a sandbox's.
+namespace ic.engine.moves
+
+/// What to carry, and onto which engine.
+pub struct CopyArgs {
+    to: str
+    volumes: Vec<str>
+    images: Vec<str>
+    /// The image whose tar and find copy the volumes; the first image otherwise.
+    helper: Option<str>
+    /// Containers to carry as a stopped placeholder each (their image, labels, env and named volumes, the volumes
+    /// copied too), which the ordinary recreate makes the container from on the other engine, as after a move.
+    containers: Vec<str>
+    /// Both engines named by their sockets instead (`unix:///run/docker.sock`): the copy then runs where both are,
+    /// inside WSL, with no Windows hop between them.
+    from_host: Option<str>
+    to_host: Option<str>
+}
+
+/// Both ends of a copy, with what a person calls them.
+priv struct Between {
+    ends: Ends
+    from_name: str
+    to_name: str
+}
+
+/// An engine named by its socket or pipe.
+priv fn by_host(host: str) -> ic.docker.Target {
+    .Intentic { env: ic.docker.EngineEnv { host: host.clone(), cert_path: "", bin: "" } }
+}
+
+/// Carries what a move leaves alone: the containers a WSL distro keeps for itself, such as a developer's dev sandbox
+/// and the database its `docker compose` runs. Nothing is switched, stopped or removed: a volume something still runs
+/// on is refused, one already on the other engine is never overwritten, and the containers are made again by whoever
+/// made them once the distro's docker reaches the other engine (`ic engine wsl enable`).
+pub fn copy(args: CopyArgs) needs { ic.Device } fails { ic.Fail } {
+    copy_on(args, std.os.target() is .Windows)?
+}
+
+fn copy_on(args: CopyArgs, pc: bool) needs { ic.Device } fails { ic.Fail } {
+    if args.from_host is .Some(_) != (args.to_host is .Some(_)) {
+        fail ic.Fail { said: "name both engines by their sockets (--from-host and --to-host), or neither." }
+    }
+    let named = args.from_host is .Some(_)
+    if !named && !pc {
+        fail ic.Fail { said: "ic engine copy runs on Windows, where both engines are reachable, or anywhere with --from-host and --to-host." }
+    }
+    let kind = ic.engine.Kind.parse(args.to)
+    if !named && kind is .None { fail ic.Fail { said: "copy to `intentic` or `docker-desktop`, not '${args.to}'." } }
+    let to: ic.engine.Kind = if kind is .Some(.DockerDesktop) { .DockerDesktop } else { .Intentic }
+    if args.volumes.is_empty() && args.images.is_empty() && args.containers.is_empty() {
+        fail ic.Fail { said: "name what to copy: --container, --volume and --image, each as often as needed." }
+    }
+    let log = ic.logfile.Log.create_named("engine", "copy")?
+    defer log.close()
+    let between = ends_of(args, to, log)?
+    ic.ui.Screen.begin("copy sandboxes between engines", [], .None)
+    let load = what_to_carry(args, between)?
+    carry_missing_images(load, between, log)?
+    for volume in load.volumes { copy_one(volume, load.helper, between, log)? }
+    for beside in load.placeholders {
+        let image = ic.json.text(beside.inspect, "/Config/Image") ?? load.helper.clone()
+        let given = sandbox_env(between.ends.source, beside.name, beside.inspect)?
+        run_on(between.ends.target, placeholder_args(beside.inspect, given, beside.name, image), ic.docker.READ_LIMIT)?
+        ic.ui.Screen.detail("${beside.name}: a stopped placeholder on ${between.to_name}, for its recreate to make it from.")
+    }
+    let kept = if load.helper.len() > 0 { ". ${between.from_name} keeps its own copies until you remove them." } else { "" }
+    ic.ui.Screen.finished("copied", .None, "${if kept.len() > 0 { "Copied" } else { "copied" }} to ${between.to_name}$kept", [])
+}
+
+priv fn ends_of(args: CopyArgs, to: ic.engine.Kind, log: ic.logfile.Log) -> Between needs { ic.Device } fails { ic.Fail } {
+    let from = other_engine(to)
+    if args.from_host is .Some(from_host) && args.to_host is .Some(to_host) {
+        for host in [from_host.clone(), to_host.clone()] {
+            if !answers(by_host(host)) { fail ic.Fail { said: "no engine answers at $host." } }
+        }
+        return Between {
+            ends: Ends { source: by_host(from_host), target: by_host(to_host), from: .of(from), to: .of(to) },
+            from_name: from_host.clone(),
+            to_name: to_host.clone(),
+        }
+    }
+    Between {
+        ends: Ends { source: ready_source(from)?, target: ready_target(to, installed(), log)?, from: .of(from), to: .of(to) },
+        from_name: from.name(),
+        to_name: to.name(),
+    }
+}
+
+/// Everything one copy carries, once its containers named their images and volumes.
+priv struct Carriage {
+    images: Vec<str>
+    volumes: Vec<str>
+    placeholders: Vec<Companion> = []
+    /// Empty when there is nothing it would copy.
+    helper: str = ""
+}
+
+priv fn what_to_carry(args: CopyArgs, between: Between) -> Carriage needs { ic.docker.Cli } fails { ic.Fail } {
+    let source = between.ends.source.clone()
+    let target = between.ends.target.clone()
+    let load = Carriage { images: args.images.clone(), volumes: args.volumes.clone() }
+    for name in args.containers {
+        let inspect = inspect_on(source, name)?
+        if ic.json.flag(inspect, "/State/Running") == .Some(true) {
+            fail ic.Fail { said: "$name is running on ${between.from_name}: stop it first, so its volumes are copied as they stay." }
+        }
+        if !missing_on(target, ["container", "inspect", "$name"], between.to_name)? {
+            fail ic.Fail { said: "a container named $name is on ${between.to_name} already." }
+        }
+        if ic.json.text(inspect, "/Config/Image") is .Some(image) && !load.images.contains(image) { load.images.push(image) }
+        for (volume, _) in named_volumes(inspect) { if !load.volumes.contains(volume) { load.volumes.push(volume.clone()) } }
+        load.placeholders.push(Companion { name: name.clone(), inspect })
+    }
+    load.helper = args.helper.clone() ?? (if load.images.len() > 0 { load.images[0].clone() } else { "" })
+    if load.helper.len() == 0 && load.volumes.len() > 0 {
+        fail ic.Fail {
+            said: "name the image that copies the volumes (--helper, or an --image): one with GNU tar and find, as the sandbox image has.",
+        }
+    }
+    for volume in load.volumes {
+        if missing_on(source, ["volume", "inspect", "$volume"], between.from_name)? {
+            fail ic.Fail { said: "there is no volume named $volume on ${between.from_name}." }
+        }
+        let used = ic.docker.capture_on(source, ["ps", "--format", "{{.Names}}", "--filter", "volume=$volume"], ic.docker.READ_LIMIT)?
+        if !used.success() { fail ic.Fail { said: "${between.from_name} does not say what uses $volume: ${last_words(unanswered(used))}" } }
+        let users = std.text.join(lines(used.stdout), ", ")
+        if users.len() > 0 {
+            fail ic.Fail { said: "$volume is in use by $users on ${between.from_name}: stop it first, so the copy is of files that stay put." }
+        }
+        if !missing_on(target, ["volume", "inspect", "$volume"], between.to_name)? {
+            fail ic.Fail { said: "a volume named $volume is on ${between.to_name} already: remove it there first if it is to be replaced." }
+        }
+    }
+    if load.volumes.len() > 0 && !load.images.contains(load.helper) && image_id_on(target, load.helper) is .None {
+        load.images.push(load.helper.clone())
+    }
+    load
+}
+
+/// Whether an engine says that it has no such thing. One that says nothing stops the copy.
+priv fn missing_on(on: ic.docker.Target, inspect: [str], name: str) -> bool needs { ic.docker.Cli } fails { ic.Fail } {
+    match presence_on(on, inspect) {
+        .Exists => false,
+        .Absent => true,
+        .Unknown { why } => fail ic.Fail { said: "$name does not answer about ${inspect[2]}: $why" },
+    }
+}
+
+priv fn carry_missing_images(load: Carriage, between: Between, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let ends = between.ends.clone()
+    let missing: Vec<str> = [image.clone() for image in load.images if !same_image(ends.source, ends.target, image)]
+    if missing.is_empty() { return }
+    let total = 0u64
+    for image in missing { total += image_bytes(ends.source, image) ?? 0 }
+    ic.ui.Screen.step("copy-images", "copying ${std.text.join(missing, ", ")} (${gigabytes(total)}) to ${between.to_name}…")
+    carry_images(ends, missing, "copy", log)?
+    for image in missing {
+        if !same_image(ends.source, ends.target, image) {
+            fail ic.Fail { said: "$image did not arrive whole on ${between.to_name}." }
+        }
+    }
+}
+
+/// One volume, made on the other engine, filled and compared; what did not come across whole is removed there again.
+priv fn copy_one(volume: str, helper: str, between: Between, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let ends = between.ends.clone()
+    let docker_data = volume.starts_with("intentic-docker-")
+    let total = volume_bytes(ends.source, volume, helper) ?? 0
+    ic.ui.Screen.step("copy-volume", "copying volume $volume (${gigabytes(total)}) to ${between.to_name}…")
+    create_like(ends.source, ends.target, volume)?
+    let cargo = Cargo { volume: volume.clone(), docker_data, helper: helper.clone(), slug: "copy", total }
+    try {
+        copy_volume(ends, cargo, log)?
+        let theirs = manifest(ends.source, volume, helper, docker_data)?
+        let ours = manifest(ends.target, volume, helper, docker_data)?
+        if theirs != ours {
+            fail ic.Fail { said: "$volume on ${between.to_name} does not list the same files as on ${between.from_name}." }
+        }
+        ic.ui.Screen.detail("$volume: ${ours.files} files, the same on both.")
+    } catch {
+        e => {
+            let _ = removed_on(ends.target, ["volume", "rm", "$volume"])
+            fail e
+        },
+    }
+}

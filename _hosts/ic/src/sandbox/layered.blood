@@ -1,0 +1,387 @@
+/// AN ENVIRONMENT BUILT IN LAYERS, so a new daemon does not rebuild the recipe.
+///
+/// An overlay is `FROM <sandbox image>` and its recipe's steps. Every commit's daemon is a new image, and BuildKit keys
+/// each step on the whole chain under it, so every update (and every `pnpm rebuild:sandbox`) ran the whole recipe
+/// again: on 2026-11-19 a dev rebuild spent 16 of its 30 minutes re-installing an Android SDK, Flutter and a JDK that
+/// had not changed, and another four exporting the 28.5 GB result.
+///
+/// An image built from this checkout says how to avoid that (_tools/scripts/image/image-top.mjs): its
+/// `dev.intentic.tools` label names the image of its `tools` stage (the OS, the CLIs, the feature packs: what a commit
+/// rarely changes), and its `dev.intentic.image-top` label carries a replay of the rest, one COPY of every path the
+/// per-commit stage writes, out of the image itself, and the few RUNs that link them in. So the build here is
+///
+///     FROM <the image> AS sandbox-image
+///     FROM <its tools image>
+///     <the stage's ENV and WORKDIR>          what the recipe saw on the whole image
+///     <the recipe's leading steps>           cached for as long as `tools` is
+///     <the replay>                           one COPY layer and a handful of RUNs, the only part a new commit rebuilds
+///     <the rest of the recipe>
+///
+/// A step goes below the replay only if it cannot tell the difference: a RUN or ENV that names no path the replay
+/// writes, no command the replay installs and no variable the replay sets. The first step that does stays above, with
+/// every step after it, so the recipe's order is kept. The replay costs a copy of the per-commit stage on every new
+/// daemon, so only a recipe heavier than that is built in layers ([[worth_layering]]). An image without the labels (one
+/// published before them, the core profile), a light recipe or one whose first step must stay above is built as before,
+/// FROM the whole image. Either way the overlay's content, and so its hash and the stamp the container carries, is the
+/// recipe as composed: only what is built from it differs.
+///
+/// A live apply (`ic sandbox apply`) cannot let that be decided afresh. It puts into the running container only the
+/// layers the new build adds on top of the build it runs, so the new build must be laid out exactly as that one was:
+/// FROM the whole image if it was, and otherwise in layers with the same steps below the replay, every newer step after
+/// it. Left to [[worth_layering]], the layout flips whenever the recipe's weight crosses the replay's (on 2026-12-13 a
+/// sandbox running a layered build was given a classic one for one added `apt-get install gdb`), and a layered plan
+/// puts a new step that may go below the replay under it, in the middle of the running build's layers. Both read as "a
+/// step this sandbox already runs was changed or removed" when nothing was. [[running_layout]] reads the layout off the
+/// running build (its layers, and its history for where the replay sits) and the apply builds that ([[Layout]]).
+namespace ic.sandbox.layered
+
+/// The image's `tools` stage image, named by the image (build-sandbox-image.sh, publish-images.sh).
+pub const TOOLS_LABEL: str = "dev.intentic.tools"
+/// The replay of the image's per-commit stage (image-top.mjs).
+pub const IMAGE_TOP_LABEL: str = "dev.intentic.image-top"
+
+/// The one replay format this binary reads.
+const FORMAT: u64 = 1
+
+/// The image-top label's content, as image-top.mjs writes it.
+@derive(jsonx.Json, Eq, Show)
+struct ImageTop {
+    format: u64
+    prelude: str
+    replay: str
+    @jsonx.Json(default: true)
+    touches: Vec<str>
+    @jsonx.Json(default: true)
+    commands: Vec<str>
+    @jsonx.Json(default: true)
+    env: Vec<str>
+}
+
+/// What a layered build builds, how many of the recipe's steps went to either side of the replay, and the base's own
+/// labels, to carry onto the build: FROM `tools` it inherits none of the ones the whole image was given at build time.
+@derive(Eq, Show)
+pub struct Layered {
+    dockerfile: str
+    below: u64
+    above: u64
+    labels: Vec<(str, str)> = []
+}
+
+/// How a build is laid out.
+@derive(Copy, Eq, Show)
+pub enum Layout {
+    /// As the base and the recipe's weight decide ([[plan]]): every rebuild, update and move.
+    Decide,
+    /// FROM the whole image, every step of the recipe after it.
+    Whole,
+    /// In layers on the base's tools stage: the recipe's first `below` steps under the replay, the rest after it.
+    Layers { below: u64 },
+}
+
+/// The base's labels; none when docker cannot say.
+fn labels_of(base: str) -> Vec<(str, str)> needs { ic.docker.Cli } {
+    let labels: Vec<(str, str)> = []
+    let read = ic.json.parse(ic.docker.inspect(base, "{{json .Config.Labels}}") ?? "") ?? .Null
+    for (name, value) in ic.json.members(read, "") {
+        let .Some(text) = value.as_str() else { return [] }
+        labels.push((name.clone(), text))
+    }
+    labels
+}
+
+priv fn value_of(labels: [(str, str)], name: str) -> Option<str> {
+    for (key, value) in labels { if key == name { return .Some(value.clone()) } }
+    .None
+}
+
+/// The tools image the base names and the replay of its per-commit stage; `.None` when it names either not, or the
+/// replay does not parse.
+fn tools_and_top(base: str, labels: [(str, str)], log: ic.logfile.Log) -> Option<(str, ImageTop)>
+    needs { std.sys.Clock, std.sys.Fs }
+{
+    let tools = value_of(labels, TOOLS_LABEL)?.trim()
+    let written = value_of(labels, IMAGE_TOP_LABEL)?
+    match (try jsonx.decode<ImageTop>(written)) {
+        .Ok(top) => .Some((tools, top)),
+        .Err(e) => {
+            log.line("$base's $IMAGE_TOP_LABEL label does not parse (${e.describe(written)}): building FROM the whole image")
+            .None
+        },
+    }
+}
+
+/// The base's labels a build FROM its tools stage carries: all but the two that describe that stage.
+fn carried(labels: [(str, str)]) -> Vec<(str, str)> {
+    let kept: Vec<(str, str)> = []
+    for (name, value) in labels {
+        if name != TOOLS_LABEL && name != IMAGE_TOP_LABEL { kept.push((name.clone(), value.clone())) }
+    }
+    kept
+}
+
+priv fn not_here(tools: str, base: str, log: ic.logfile.Log) needs { std.sys.Clock, std.sys.Fs } {
+    log.line("$tools, the tools image $base names, is not here: building FROM the whole image")
+}
+
+priv fn bytes_of(image: str) -> Option<u64> needs { ic.docker.Cli } {
+    ic.util.number(ic.docker.try_capture(["image", "inspect", "--format", "{{.Size}}", "$image"])?.trim())
+}
+
+/// The layered build for `overlay` on `base`, when `base` says how, its tools image is here (pulled when `pull`) and
+/// the recipe is worth it ([[worth_layering]], with `previous` the image the sandbox runs now); `.None` for the classic
+/// build.
+pub fn plan(overlay: str, base: str, previous: Option<str>, pull: bool, log: ic.logfile.Log) -> Option<Layered>
+    needs { ic.docker.Cli, ic.docker.PullWatch, ic.ui.Screen, ic.win.Files, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+{
+    let labels = labels_of(base)
+    let (tools, top) = tools_and_top(base, labels, log)?
+    let built = split(overlay, tools, top, .None)?
+    if !ic.docker.image_exists(tools) && !(pull && (try ic.docker.pull(tools, log)).is_ok()) {
+        not_here(tools, base, log)
+        return .None
+    }
+    let base_bytes = bytes_of(base)?
+    let top_bytes = base_bytes.saturating_sub(bytes_of(tools)?)
+    let recipe_bytes: Option<u64> = .None
+    if previous is .Some(image) && bytes_of(image) is .Some(whole) {
+        recipe_bytes = .Some(whole.saturating_sub(base_bytes))
+    }
+    if !worth_layering(recipe_bytes, top_bytes) {
+        let said = if recipe_bytes is .Some(bytes) { "$bytes" } else { "none" }
+        log.line("building FROM the whole image: the recipe's last build ($said bytes) is lighter than replaying $base's per-commit stage ($top_bytes bytes)")
+        return .None
+    }
+    .Some(Layered { labels: carried(labels), ..built })
+}
+
+/// The layered build of `overlay` on `base` with exactly its first `below` steps under the replay, whatever the recipe
+/// weighs: the layout of the build a live apply adds to ([[running_layout]]). `.None` when the base no longer says how,
+/// its tools image is not here, or the recipe has fewer steps than that; the build is then the classic one, and the
+/// apply's own check says it does not add to the running build.
+pub fn plan_below(overlay: str, base: str, below: u64, log: ic.logfile.Log) -> Option<Layered>
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    let labels = labels_of(base)
+    let (tools, top) = tools_and_top(base, labels, log)?
+    if !ic.docker.image_exists(tools) {
+        not_here(tools, base, log)
+        return .None
+    }
+    let built = split(overlay, tools, top, .Some(below))?
+    .Some(Layered { labels: carried(labels), ..built })
+}
+
+/// How the build `running` (an image id) was laid out on `base`, for a live apply of `overlay` to build the same way:
+/// FROM the whole image when its layers start with the base's, in layers with as many steps below the replay as its
+/// history shows when they start with the base's tools image's, and [[Layout.Decide]] when neither (a build on another
+/// base, which the apply refuses by its label either way). The tools image is pulled when it is not here: the running
+/// build was made on it, and the base names it by digest.
+pub fn running_layout(overlay: str, base: str, running: str, log: ic.logfile.Log) -> Layout
+    needs { ic.docker.Cli, ic.docker.PullWatch, ic.ui.Screen, ic.win.Files, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+{
+    let .Some(running_layers) = ic.sandbox.identity.layers(running) else { return .Decide }
+    if ic.sandbox.identity.layers(base) is .Some(under) && ic.sandbox.identity.is_built_on(running_layers, under) {
+        log.line("the build this sandbox runs is FROM the whole of $base: the change is built that way too")
+        return .Whole
+    }
+    let .Some((tools, top)) = tools_and_top(base, labels_of(base), log) else { return .Decide }
+    if !ic.docker.image_exists(tools) && (try ic.docker.pull(tools, log)).is_err() { return .Decide }
+    let .Some(under) = ic.sandbox.identity.layers(tools) else { return .Decide }
+    if !ic.sandbox.identity.is_built_on(running_layers, under) { return .Decide }
+    if history(running) is .Some(ran) && history(tools) is .Some(first) {
+        if below_in_history(ran, first, top, overlay) is .Some(below) {
+            log.line("the build this sandbox runs is in layers on $tools, $below of its recipe's steps below the replay: the change is built that way too")
+            return .Layers { below }
+        }
+    }
+    log.line("the build this sandbox runs is on $tools, but its history does not show where the replay of $base's per-commit stage sits")
+    .Decide
+}
+
+/// An image's build history, oldest first: one `created_by` per Dockerfile instruction, a layer or not (BuildKit writes
+/// one for every instruction of the final stage). `.None` when docker cannot say.
+fn history(image: str) -> Option<Vec<str>> needs { ic.docker.Cli } {
+    let said = ic.docker.try_capture(["image", "history", "--no-trunc", "--format", "{{json .CreatedBy}}", "$image"])?
+    let entries: Vec<str> = []
+    for line in said.lines() { entries.push(ic.json.text(ic.json.parse(line.trim())?, "")?) }
+    entries.reverse()
+    .Some(entries)
+}
+
+/// The first word of a line, in capitals: the instruction a Dockerfile's line or a history entry (`RUN /bin/sh -c …`)
+/// is. Empty when there is none.
+priv fn keyword_of(line: str) -> str { (line.split_whitespace().get_cloned(0) ?? "").ascii_upper_str() }
+
+/// The instructions of a run of Dockerfile lines (the replay, the prelude), by keyword, in order.
+priv fn keywords_in(lines: str) -> Vec<str> {
+    if recipe_of("FROM scratch\n$lines") is .Some(recipe) { recipe.keywords() } else { [] }
+}
+
+priv fn begins_with(all: [str], first: [str]) -> bool { all.len() >= first.len() && all[..first.len()] == first }
+
+/// How many of the recipe's steps a layered build put below the replay, read off its history (oldest first): the tools
+/// image's own history, then the prelude's instructions, then the steps below, then the replay's. `.None` when the
+/// history is not of that shape: not on `tools_history`, no prelude or replay where they belong, the entries below not
+/// the recipe's first steps, or none below at all (a layered build always has one).
+fn below_in_history(history: [str], tools_history: [str], top: ImageTop, overlay: str) -> Option<u64> {
+    if tools_history.len() == 0 || !begins_with(history, tools_history) { return .None }
+    let keywords = [keyword_of(entry) for entry in history[tools_history.len()..]]
+    let prelude = keywords_in(top.prelude)
+    let replay = keywords_in(top.replay)
+    if replay.len() == 0 || !begins_with(keywords, prelude) { return .None }
+    let after = keywords[prelude.len()..].to_vec()
+    let recipe = recipe_of(overlay)?.keywords()
+    for below in 1..after.len() {
+        if !begins_with(after[below..], replay) { continue }
+        return if begins_with(recipe, after[..below]) { .Some(below) } else { .None }
+    }
+    .None
+}
+
+/// Whether a layered build pays for itself. Its price is the replay: a copy of the whole per-commit stage (`top_bytes`,
+/// the base less its tools image; ~3 GB, measured at 115 s to copy and 70 s to export and unpack, 2026-11-19), made on
+/// every new daemon and kept unpacked beside the base in each environment. What it saves is re-running the recipe,
+/// which costs about as much as the layers it writes: `recipe_bytes`, what the image the sandbox runs now holds beyond
+/// its base (it carries the replay too when it was built in layers, as the base carries the top, so the difference is
+/// the recipe either way). A recipe of a few packages is cheaper to re-run than the replay, so it is built FROM the
+/// whole image, as is a first build, which has no earlier one to measure (and builds every step either way).
+fn worth_layering(recipe_bytes: Option<u64>, top_bytes: u64) -> bool {
+    recipe_bytes is .Some(recipe) && top_bytes > 0 && recipe > top_bytes
+}
+
+/// One instruction of the overlay, with the comment lines above it. A block of comments that no instruction follows is
+/// a last step with no keyword.
+struct Step {
+    text: str
+    keyword: str = ""
+    /// The instruction without its comment lines.
+    body: str = ""
+}
+
+/// An overlay: the lines before its FROM, the FROM line, and its steps.
+struct Recipe {
+    preamble: Vec<str>
+    from: str
+    steps: Vec<Step> = []
+}
+
+/// The keywords of its instructions, in order.
+priv fn Recipe.keywords(recipe: Recipe) -> Vec<str> {
+    [step.keyword.clone() for step in recipe.steps if step.keyword.len() > 0]
+}
+
+/// `.None` without a FROM.
+fn recipe_of(overlay: str) -> Option<Recipe> {
+    let lines = overlay.lines()
+    let at = lines.find_index({ line => line.trim_start().ascii_upper_str().starts_with("FROM ") })?
+    let recipe = Recipe { preamble: lines[..at].to_vec(), from: lines[at].clone() }
+    let pending: Vec<str> = []
+    let index = at + 1
+    while index < lines.len() {
+        let line = lines[index].clone()
+        index += 1
+        let trimmed = line.trim()
+        let text = std.mem.replace(mut pending, [])
+        text.push(line.clone())
+        if trimmed.len() == 0 || trimmed.starts_with("#") {
+            pending = text
+            continue
+        }
+        // A continued instruction runs on past its comment lines, which Docker drops, until a line that does not
+        // continue.
+        let body: Vec<str> = [line.clone()]
+        let goes_on = line.trim_end().ends_with("\\")
+        while goes_on && index < lines.len() {
+            let next = lines[index].clone()
+            index += 1
+            if !next.trim().starts_with("#") {
+                goes_on = next.trim_end().ends_with("\\")
+                body.push(next.clone())
+            }
+            text.push(next)
+        }
+        recipe.steps.push(Step {
+            text: std.text.join(text, "\n"),
+            keyword: keyword_of(trimmed),
+            body: std.text.join(body, "\n"),
+        })
+    }
+    let tail = std.text.join(pending, "\n")
+    if tail.trim().len() > 0 { recipe.steps.push(Step { text: tail }) }
+    .Some(recipe)
+}
+
+/// A character of a file's or a command's name.
+priv fn in_name(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.' }
+
+/// Whether `text` names `path` as a path: not as the start of a longer name (`/usr/local/bin/base` in `.../base64`).
+fn names_path(text: str, path: str) -> bool {
+    if path.len() == 0 { return true }
+    let from = 0u64
+    while (try text.find_from(path, from)) is .Ok(at) {
+        from = at + path.len()
+        if from == text.len() || !in_name(text.byte(from)) { return true }
+    }
+    false
+}
+
+/// The words of a step that could be a command's name.
+priv fn names_in(text: str) -> Vec<str> {
+    let names: Vec<str> = []
+    let start = 0u64
+    for at in 0..=text.len() {
+        if at < text.len() && in_name(text.byte(at)) { continue }
+        if at > start { names.push(text[start..at].clone()) }
+        start = at + 1
+    }
+    names
+}
+
+/// The variables an ENV step sets.
+priv fn env_names(body: str) -> Vec<str> {
+    let names: Vec<str> = []
+    let words = body.split_whitespace()
+    for i in 1..words.len() { if (try words[i].split_once("=")) is .Ok(pair) { names.push(pair.before.clone()) } }
+    names
+}
+
+/// Whether a step may run below the replay: a RUN or ENV that names nothing the replay writes, installs or sets. A
+/// trailing comment block goes wherever the steps before it went.
+fn below_safe(step: Step, top: ImageTop) -> bool {
+    if step.keyword.len() == 0 { return true }
+    if step.keyword != "RUN" && step.keyword != "ENV" { return false }
+    if top.touches.any({ path => names_path(step.body, path) }) { return false }
+    if names_in(step.body).any({ word => top.commands.contains(word) }) { return false }
+    step.keyword != "ENV" || !env_names(step.body).any({ name => top.env.contains(name) })
+}
+
+/// The layered Dockerfile for `overlay` on the image its FROM names, whose tools image is `tools` and whose replay is
+/// `top`, with every leading step that may go below the replay there, or with `below` the first that many, whichever
+/// may go there (the layout of a build a live apply adds to, [[plan_below]]). `.None` when the replay is of a format
+/// this binary does not read, when no step of the recipe can go below it (then there is nothing to keep, and the
+/// classic build is the cheaper one), and when the recipe has fewer steps than `below`.
+fn split(overlay: str, tools: str, top: ImageTop, below: Option<u64>) -> Option<Layered> {
+    if top.format != FORMAT || top.replay.trim().len() == 0 || tools.len() == 0 { return .None }
+    let recipe = recipe_of(overlay)?
+    let base = recipe.from.split_whitespace().get_cloned(1)?
+    // Only the last step can be a comment block without an instruction, so the first `cut` steps are instructions.
+    let steps = recipe.keywords().len()
+    let cut = 0u64
+    if below is .Some(asked) {
+        if asked > steps { return .None }
+        cut = asked
+    } else {
+        while cut < recipe.steps.len() && below_safe(recipe.steps[cut], top) { cut += 1 }
+    }
+    let under = std.num.min<u64>(cut, steps)
+    if under == 0 { return .None }
+    let out = recipe.preamble.clone()
+    out.push("# Built by ic in layers: the recipe's leading steps on $base's tools stage, its per-commit stage replayed after them.")
+    out.push("FROM $base AS sandbox-image")
+    out.push("FROM $tools")
+    out.push(top.prelude.clone())
+    for i in 0..cut { out.push(recipe.steps[i].text.clone()) }
+    out.push(top.replay.clone())
+    for i in cut..recipe.steps.len() { out.push(recipe.steps[i].text.clone()) }
+    .Some(Layered { dockerfile: "${std.text.join(out, "\n")}\n", below: under, above: steps - under })
+}

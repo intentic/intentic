@@ -1,0 +1,75 @@
+namespace ic.os.tool
+
+test "a tool is quoted by its last line without its own error prefix" {
+    assert last_words("", "Warning: x\nError: NetworkManager is not running.\n", "nmcli")
+        == "nmcli: NetworkManager is not running."
+    assert last_words("Volume: 0.40\n\n", "", "wpctl") == "wpctl: Volume: 0.40"
+    assert last_words("x", " error: y ", "wpctl") == "wpctl: y"
+    assert last_words("  ", "", "udisksctl") == "udisksctl failed and said nothing."
+}
+
+test "root acts on the intentic users session and anyone else on their own" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        assert session_runtime_dir(.Some(1990)) == "/run/user/1990"
+        assert session_runtime_dir(.Some(1000)) == "/run/user/1000"
+        assert session_runtime_dir(.Some(0)) == "/run/user/1990"
+        assert session_runtime_dir(.None) == "/run/user/1990"
+        // Intentic OS's own system numbers its owner 1000.
+        ic.fake.file("/run/os/status.sock", "")
+        assert session_runtime_dir(.Some(0)) == "/run/user/1000"
+        assert session_runtime_dir(.None) == "/run/user/1000"
+        assert session_runtime_dir(.Some(1234)) == "/run/user/1234"
+    }
+}
+
+test "sound ignores a runtime directory inherited from another user" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        assert sound_runtime_dir(.Some("/run/x"), .Some(1000), .Some(1990)) == "/run/user/1990"
+        assert sound_runtime_dir(.Some("/run/x"), .Some(1000), .Some(1000)) == "/run/x"
+        assert sound_runtime_dir(.Some("/run/x"), .None, .Some(1000)) == "/run/user/1000"
+        assert sound_runtime_dir(.Some("/run/x"), .None, .None) == "/run/user/1990"
+        assert sound_runtime_dir(.Some("/run/x"), .Some(0), .Some(0)) == "/run/user/1990"
+        assert sound_runtime_dir(.None, .None, .Some(1000)) == "/run/user/1000"
+    }
+}
+
+test "a folder says whose it is and nothing else does" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        assert folder_owner(dir.path()) == uid()
+        let file = ic.files.join(dir.path(), "file")
+        ic.files.write(file, "")?
+        assert folder_owner(file) is .None
+        assert folder_owner(ic.files.join(dir.path(), "none")) is .None
+        // The variable is handed on only when the folder is this user's own.
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("XDG_RUNTIME_DIR", dir.path())
+            let asked = in_session("wpctl", ["status"])
+            let expected = if uid() == .Some(0) { "/run/user/1990" } else { dir.path().clone() }
+            assert asked.env.any({ one => one.name == "XDG_RUNTIME_DIR" && one.value == .Some(expected.clone()) })
+            assert asked.args == ["status"]
+        }
+    }
+}
+
+test "input reaches the tool and a failure is its own words" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let limit = std.time.seconds(20)
+        let asked = bounded.cmd("sh", ["-c", "read -r line; echo \"[$$line]\""]).with_input(b"secret\n".to_vec())
+        assert finished(asked, limit)? == "[secret]"
+        let failed = (try capture("sh", ["-c", "echo 'Error: nope' >&2; exit 4"], limit)).err().get()?
+        assert failed.said == "sh: nope"
+    }
+}
+
+test "a tool that does not answer or is not there is named" {
+    provide { bounded.Programs.Scripted, std.sys.MemFs } {
+        bounded.Script.on("nmcli general", bounded.hung())
+        let limit = std.time.seconds(10)
+        assert (try capture("nmcli", ["general", "status"], limit)).err().get()?.said
+            == "nmcli general did not answer within 10s."
+    }
+}

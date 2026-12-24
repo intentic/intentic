@@ -1,0 +1,72 @@
+namespace ic.sandbox.build_retry
+
+/// The tail of the rebuild that stopped on 2026-12-04, trimmed to what reaches `said`.
+const APT_REFUSED: str = r#"9.433 Err:1 http://deb.debian.org/debian trixie/main amd64 htop amd64 3.4.1-5
+9.433   Could not connect to debian.map.fastlydns.net:80 (151.101.6.132). - connect (111: Connection refused) Unable to connect to deb.debian.org:http:
+9.436 E: Failed to fetch http://deb.debian.org/debian/pool/main/h/htop/htop_3.4.1-5_amd64.deb  Unable to connect to deb.debian.org:http:
+ERROR: failed to build: failed to solve: process "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends htop" did not complete successfully: exit code: 100"#
+
+const NO_SUCH_PACKAGE: str = r#"0.912 E: Unable to locate package htopp
+ERROR: failed to build: failed to solve: process "/bin/sh -c apt-get install -y htopp" did not complete successfully: exit code: 100"#
+
+const ENGINE_GONE: str =
+    "ERROR: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+
+fn failed(said: str) -> ic.docker.Streamed { ic.docker.Streamed { ok: false, said: said.clone() } }
+
+fn passed() -> ic.docker.Streamed { ic.docker.Streamed { ok: true, said: "" } }
+
+/// How a build with these answers ended, how many of them it asked for, and the seconds it waited in all.
+fn ran(answers: [ic.docker.Streamed]) -> (bool, u64, u64) needs { ic.ui.Screen, std.sys.Clock } fails { ic.Fail } {
+    let begun = std.sys.Clock.now()
+    let runs = 0u64
+    let ended = try { retrying<ic.Fail>({ =>
+        runs += 1
+        if runs > answers.len() { fail ic.Fail { said: "the loop asked for more runs than scripted" } }
+        answers[runs - 1].clone()
+    })? } catch { e => fail e }
+    (ended.ok, runs, (std.sys.Clock.now() - begun) / 1_000_000_000)
+}
+
+test "network failures read as blips" {
+    assert network_blip(APT_REFUSED)
+    assert network_blip("curl: (6) Could not resolve host: github.com")
+    assert network_blip(
+        "W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Temporary failure resolving 'deb.debian.org'",
+    )
+    assert network_blip(
+        r#"failed to fetch oauth token: Post "https://auth.docker.io/token": net/http: TLS handshake timeout"#,
+    )
+}
+
+test "recipe failures and a missing engine read as final" {
+    assert !network_blip(NO_SUCH_PACKAGE)
+    assert !network_blip("/tmp/bun.zip: FAILED\nsha256sum: WARNING: 1 computed checksum did NOT match")
+    assert !network_blip(ENGINE_GONE)
+    assert !network_blip("")
+}
+
+test "a build runs again only while the network fails it and three times at most" {
+    provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert ran([passed()])? == (true, 1, 0)
+        assert ran([failed(NO_SUCH_PACKAGE)])? == (false, 1, 0)
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        assert ran([failed(APT_REFUSED), passed()])? == (true, 2, 15)
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("Retrying in 15s, from the step that broke (attempt 2 of 3)…")
+        assert ran([failed(APT_REFUSED), failed(NO_SUCH_PACKAGE)])? == (false, 2, 15)
+        assert ran([failed(APT_REFUSED), failed(APT_REFUSED), failed(APT_REFUSED)])? == (false, 3, 60)
+    }
+}
+
+test "a build that could not be started ends the retrying" {
+    provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let runs = 0u64
+        let ended = try retrying<ic.Fail>({ =>
+            runs += 1
+            if runs == 2 { fail ic.Fail { said: "could not run docker" } }
+            failed(APT_REFUSED)
+        })
+        assert ended.err() == .Some(ic.Fail { said: "could not run docker" })
+        assert runs == 2
+    }
+}

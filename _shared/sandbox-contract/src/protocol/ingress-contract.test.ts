@@ -12,7 +12,7 @@ import {
     verifyReachabilityGrantPq,
 } from "./ingress-contract.js";
 
-// The edge's rules as both implementations must answer them; the Rust edge reads the same file. Its grants were minted
+// The edge's rules as both implementations must answer them; the edge reads the same file. Its grants were minted
 // by a throwaway pair whose private half was never kept, so a new grant case takes a new pair and every token again. Its
 // `ig2` cases (`publicKeyPq`, `grantsPq`) come from scripts/write-grant-vectors.mjs, which writes them again at will.
 const FIXTURE = JSON.parse(readFileSync(new URL("./ingress-contract.fixture.json", import.meta.url), "utf8")) as {

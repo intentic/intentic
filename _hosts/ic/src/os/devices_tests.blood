@@ -1,0 +1,152 @@
+namespace ic.os.devices
+
+fn grant(controllers: [str], kvm: [str]) -> Grants {
+    Grants { controllers: ic.os.screen.slugs(controllers), kvm: ic.os.screen.slugs(kvm) }
+}
+
+fn held(text: str) -> Grants { grants_in(ic.json.parse(text)) }
+
+test "nothing is granted until the owner says and a file that cannot be read grants nothing" {
+    assert grants_in(.None) == Grants {}
+    assert held("\"broken\"") == Grants {}
+    assert held(r#"{"controllers": "games", "kvm": 3}"#) == Grants {}
+    assert held(r#"{"controllers": ["games", "../escape", 7], "kvm": ["winvm", "a/b"]}"#) == grant(["games"], ["winvm"])
+}
+
+test "the file written reads back" {
+    let grants = grant(["games", "lab"], ["winvm"])
+    let text = grants_text(grants)
+    assert text == "{\"controllers\":[\"games\",\"lab\"],\"kvm\":[\"winvm\"]}\n"
+    assert held(text) == grants
+}
+
+test "allow and deny change only their own sandbox and power" {
+    let start = grant(["games"], ["winvm"])
+    assert granted(start, "lab", [.Controllers], true) == grant(["games", "lab"], ["winvm"])
+    assert granted(start, "games", [.Kvm], true) == grant(["games"], ["games", "winvm"])
+    assert granted(start, "winvm", [.Controllers, .Kvm], false) == grant(["games"], [])
+    assert granted(start, "games", [.Controllers], true) == start
+}
+
+test "a device folder is per sandbox and never traverses" {
+    let paths = ic.os.Paths { root: "/tmp/os" }
+    assert input_directory(paths, "games")? == "/tmp/os/run/intentic/input/games"
+    for slug in ["../games", "/games", "games/other", "", "a..b"] {
+        assert (try input_directory(paths, slug)).is_err()
+    }
+}
+
+test "only a command marked as an agents is refused and the owner is told where" {
+    assert OWNER_ONLY.contains("System settings, Windows")
+    assert OWNER_ONLY.contains("came from an agent")
+}
+
+test "the owner is told when a grant arrives and when one cannot" {
+    let none = Grants {}
+    let said = told("games", none, [.Controllers], true, Unready {})
+    assert said.len() == 1
+    assert said[0].contains("never a keyboard or mouse")
+    assert said[0].contains("next time it is created (ic sandbox update games)")
+    // Controllers come with /dev/ntsync, and a machine without it says so apart from the controllers' own state.
+    assert said[0].contains("/dev/ntsync")
+    let unready = Unready { kvm: .Some(NO_KVM.clone()) }
+    assert told("winvm", none, [.Kvm], true, unready)[1] == "Not on this computer yet: $NO_KVM"
+    let bare = Unready { ntsync: .Some(NO_NTSYNC.clone()) }
+    assert told("games", none, [.Controllers], true, bare)[1..].to_vec() == [NO_NTSYNC.clone()]
+    assert told("winvm", none, [.Kvm], true, bare).len() == 1
+    // Withdrawn: controllers go at once, KVM at the next recreate.
+    let both = grant(["games"], ["games"])
+    let gone = told("games", both, [.Controllers, .Kvm], false, unready)
+    assert gone[0].contains("taken away within seconds")
+    assert gone[0].contains("Any /dev/ntsync it has stays until it is next created (ic sandbox update games)")
+    assert gone[1].contains("until it is next created")
+    assert gone.len() == 2
+    assert told("games", both, [.Kvm], true, Unready {})
+        == ["games already may run virtual machines with this computer's hardware virtualization."]
+    assert told("lab", both, [.Kvm], false, Unready {})
+        == ["lab may not run virtual machines with this computer's hardware virtualization."]
+}
+
+test "controllers need selinux enforcing labelled containers no device switch and the tmpfs" {
+    let ready = Confinement { enforce: .Some("1"), use_devices: .Some("0 0\n"), labels: true, mounted: true }
+    assert controllers_blocker(ready) is .None
+    // A machine without container-selinux's boolean has nothing turned on.
+    let machine = ready.clone()
+    machine.use_devices = .None
+    assert controllers_blocker(machine) is .None
+    let off = ready.clone()
+    off.enforce = .Some("0")
+    let absent = ready.clone()
+    absent.enforce = .None
+    let bare = ready.clone()
+    bare.labels = false
+    let open = ready.clone()
+    open.use_devices = .Some("1 1")
+    let unmounted = ready.clone()
+    unmounted.mounted = false
+    for (machine, says) in [
+        (off, "SELinux is not enforcing"),
+        (absent, "SELinux is not enforcing"),
+        (bare, "--selinux-enabled"),
+        (open, "container_use_devices"),
+        (unmounted, "run-intentic-input.mount"),
+    ] {
+        assert (controllers_blocker(machine) ?? "").contains(says)
+    }
+}
+
+test "the controllers folder must be a tmpfs on top that is not nodev" {
+    let run = "30 25 0:27 / /run rw,nosuid,nodev shared:5 - tmpfs tmpfs rw,mode=755\n"
+    let ours = "${run}90 30 0:51 / /run/intentic/input rw,nosuid,noexec,relatime shared:40 - tmpfs intentic-input rw,context=\"system_u:object_r:container_file_t:s0\",size=1024k,mode=700\n"
+    assert opens_devices(ours, "/run/intentic/input")
+    for not in [
+        // Not mounted: the folder is /run's, which is nodev.
+        run,
+        // Mounted nodev, or something other than a tmpfs, or covered by a later nodev mount.
+        "90 30 0:51 / /run/intentic/input rw,nosuid,nodev - tmpfs x rw\n",
+        "90 30 8:1 / /run/intentic/input rw - xfs /dev/sda1 rw\n",
+        "${ours}91 90 0:52 / /run/intentic/input rw,nodev - tmpfs y rw\n",
+        "garbage\n",
+        " - \n",
+        "",
+    ] {
+        assert !opens_devices(not, "/run/intentic/input")
+    }
+}
+
+test "docker labels its containers only when it says selinux" {
+    assert labels_containers(r#"["name=seccomp,profile=builtin","name=selinux","name=cgroupns"]"#)
+    assert !labels_containers(r#"["name=seccomp,profile=builtin","name=cgroupns"]"#)
+    assert !labels_containers(r#"["name=selinuxish"]"#)
+    assert !labels_containers("not json")
+}
+
+fn seen(slug: str) -> ic.sandbox.listing.Seen {
+    ic.sandbox.listing.Seen { slug: slug.clone(), container: "intentic-sandbox-$slug", running: true }
+}
+
+test "every sandbox is listed with its grants as the contract has it" {
+    provide { std.sys.Host } {
+        let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
+        let examples = [jsonx.encode(one) for one in ic.json.list(golden, "/devicesStatus")]
+        let rows = rows([seen("games"), seen("lab"), seen("winvm")], grant(["games", "gone"], ["winvm"]))
+        assert examples.contains(jsonx.encode(body(.None, .None, .None, rows)))
+        let none: Vec<std.json.Value> = []
+        let without = body(.Some(NOT_SERVING.clone()), .Some(NO_KVM.clone()), .Some(NO_NTSYNC.clone()), none)
+        assert examples.contains(jsonx.encode(without))
+    }
+}
+
+test "kvm and ntsync are read only from a character device" {
+    provide { ic.fake.Device } {
+        let paths = ic.os.Paths { root: "/os" }
+        assert kvm_group(paths) is .None
+        assert ntsync_group(paths) is .None
+        ic.fake.file("/os/dev/kvm", "not a device")
+        assert kvm_group(paths) is .None
+        ic.os.kernel.Script.device("/os/dev/kvm", 36)
+        ic.os.kernel.Script.device("/os/dev/ntsync", 0)
+        assert kvm_group(paths) == .Some(36)
+        assert ntsync_group(paths) == .Some(0)
+    }
+}

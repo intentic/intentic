@@ -1,0 +1,230 @@
+namespace ic.sandbox.device_move.delta
+
+/// An index that is there already.
+fn Reader.of(index: [u8]) -> Reader needs { std.sys.Fs } fails { ic.Fail } {
+    let reader = Reader { held: std.bytes.Bytes.from_vec(index.to_vec()) }
+    match (try reader.begin()) {
+        .Ok(_) => reader,
+        .Err(e) => { reader.close(); fail e },
+    }
+}
+
+/// One that is kept in memory: what it holds is in [[Paths.held]].
+fn Paths.in_memory() -> Paths { Paths { held: std.bytes.Bytes.new() } }
+
+/// An index as the look prints it: the moment, then `entries`, in path order already.
+fn index(moment: str, entries: [str]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.append_copy(std.bytes.of_str("S $moment"))
+    out.push(0)
+    for entry in entries {
+        out.append_copy(std.bytes.of_str(entry))
+        out.push(0)
+    }
+    out
+}
+
+priv fn paths(list: [u8]) -> Vec<str> { [path.clone() for path in std.text.from_utf8_lossy(list).split("\0") if path.len() > 0] }
+
+struct Told {
+    send: Vec<str>
+    remove: Vec<str>
+    changes: Changes
+}
+
+fn told(old: Option<Vec<u8>>, new: [u8]) -> Told needs { std.sys.Fs } fails { ic.Fail } {
+    let now = Reader.of(new)?
+    defer now.close()
+    let (send, remove) = (Paths.in_memory(), Paths.in_memory())
+    defer send.close()
+    defer remove.close()
+    let changes = if old is .Some(bytes) {
+        let before = Reader.of(bytes)?
+        defer before.close()
+        diff(mut before, mut now, mut send, mut remove)?
+    } else {
+        everything(mut now, mut send)?
+    }
+    Told { send: paths(send.held), remove: paths(remove.held), changes }
+}
+
+fn facts_in(index: [u8]) -> Facts needs { awslc.Native, std.sys.Fs } fails { ic.Fail } {
+    let read = Reader.of(index)?
+    defer read.close()
+    facts(mut read)?
+}
+
+// A look at 1000.5: entries written long before it, and one a moment before it.
+const ROOT: str = "d 4096 900.0 900.0 2 3 755 0 0 ."
+const A: str = "f 10 900.0 900.0 11 1 644 0 0 ./a"
+const DIR: str = "d 4096 900.0 900.0 12 2 755 0 0 ./dir"
+const B: str = "f 20 900.0 900.0 13 1 644 0 0 ./dir/b file"
+
+test "an entry reads its fields and a path with spaces" {
+    let entry = parse_entry(std.bytes.of_str(B)).get()?
+    assert entry.kind == 'f'
+    assert entry.size == 20
+    assert entry.ctime == 900_000_000_000
+    assert entry.path == std.bytes.of_str("./dir/b file")
+    assert entry.attrs == std.bytes.of_str("f 20 900.0 900.0 13 1 644 0 0")
+    for bad in ["f 1 2 3", "f 1 2 3 4 5 6 7 8 /etc/passwd", "ff 1 2 3 4 5 6 7 8 ./x", "f x 2 3 4 5 6 7 8 ./x"] {
+        assert parse_entry(std.bytes.of_str(bad)) is .None
+    }
+}
+
+test "a moment reads what find and date print of it" {
+    let of = [
+        ("900", 900_000_000_000i64), ("1000.5", 1_000_500_000_000), ("1766480000.1234567890", 1_766_480_000_123_456_789),
+        ("1000.%N", 1_000_000_000_000), ("-1.5", -1_500_000_000), ("0.0", 0),
+    ]
+    for (text, at) in of { assert moment(std.bytes.of_str(text)) == .Some(at) }
+    for text in ["", "garbage", "-", ".5", "99999999999999999999.0"] { assert moment(std.bytes.of_str(text)) is .None }
+}
+
+test "with no earlier look everything is sent" {
+    provide { std.sys.MemFs } {
+        let all = told(.None, index("1000.5", [ROOT, A, DIR, B]))?
+        assert all.send == [".", "./a", "./dir", "./dir/b file"]
+        assert all.remove == []
+        assert all.changes == Changes { send: 4, bytes: 30 }
+    }
+}
+
+test "an unchanged volume sends nothing" {
+    provide { std.sys.MemFs } {
+        let both = index("1000.5", [ROOT, A, DIR, B])
+        let none = told(.Some(both.clone()), both)?
+        assert none.send == []
+        assert none.remove == []
+        assert none.changes == Changes {}
+    }
+}
+
+test "added changed and removed files are each told" {
+    provide { std.sys.MemFs } {
+        let old = index("1000.5", [ROOT, A, DIR, B, "f 5 900.0 900.0 14 1 644 0 0 ./gone"])
+        let new = index("2000.0", [
+            // The top changed: an entry came and went in it.
+            "d 4096 1500.0 1500.0 2 3 755 0 0 .",
+            // Rewritten in place at the same size: only the ctime and mtime moved.
+            "f 10 1500.0 1500.0 11 1 644 0 0 ./a",
+            DIR,
+            B,
+            "f 7 1500.0 1500.0 15 1 644 0 0 ./new",
+        ])
+        let some = told(.Some(old), new)?
+        assert some.send == [".", "./a", "./new"]
+        assert some.remove == ["./gone"]
+        assert some.changes == Changes { send: 3, bytes: 17, remove: 1 }
+    }
+}
+
+test "a change that only the ctime shows is still sent" {
+    provide { std.sys.MemFs } {
+        // npm's fixed mtime: the same size and the same mtime, and only the ctime says that it was written again.
+        let old = index("1000.5", [ROOT, "f 10 499162500.0 900.0 11 1 644 0 0 ./pkg.json"])
+        let new = index("2000.0", [ROOT, "f 10 499162500.0 1500.0 11 1 644 0 0 ./pkg.json"])
+        assert told(.Some(old.clone()), new)?.send == ["./pkg.json"]
+        // A change of owner or mode moves the ctime too, and is among the compared fields besides.
+        let new = index("2000.0", [ROOT, "f 10 499162500.0 900.0 11 1 600 0 0 ./pkg.json"])
+        assert told(.Some(old), new)?.send == ["./pkg.json"]
+    }
+}
+
+test "an entry written just before the earlier look is sent again" {
+    provide { std.sys.MemFs } {
+        let racy = "f 10 999.0 999.0 11 1 644 0 0 ./a"
+        let (old, new) = (index("1000.5", [ROOT, "$racy"]), index("2000.0", [ROOT, "$racy"]))
+        assert told(.Some(old), new)?.send == ["./a"]
+        // A look that could not say its moment trusts nothing.
+        let (old, new) = (index("garbage", [ROOT, A]), index("2000.0", [ROOT, A]))
+        assert told(.Some(old), new)?.send == [".", "./a"]
+        // A `date` that knows no nanoseconds still gives its whole seconds.
+        let read = Reader.of(index("1000.%N", []))?
+        defer read.close()
+        assert read.moment == .Some(1_000_000_000_000)
+    }
+}
+
+test "a file that became a folder is removed and then sent" {
+    provide { std.sys.MemFs } {
+        let old = index("1000.5", [ROOT, "f 3 900.0 900.0 11 1 644 0 0 ./x"])
+        let new = index("2000.0", [
+            ROOT, "d 4096 1500.0 1500.0 16 2 755 0 0 ./x", "f 1 1500.0 1500.0 17 1 644 0 0 ./x/y",
+        ])
+        let turned = told(.Some(old), new)?
+        assert turned.remove == ["./x"]
+        assert turned.send == ["./x", "./x/y"]
+    }
+}
+
+test "a removed folder lists its contents too" {
+    provide { std.sys.MemFs } {
+        let gone = told(.Some(index("1000.5", [ROOT, DIR, B])), index("2000.0", [ROOT]))?
+        assert gone.remove == ["./dir", "./dir/b file"]
+        assert gone.send == []
+    }
+}
+
+test "an index out of order or cut short is refused" {
+    provide { std.sys.MemFs } {
+        let bad = Reader.of(index("1000.5", [ROOT, DIR, A]))?
+        defer bad.close()
+        let _ = bad.next()?
+        let _ = bad.next()?
+        assert (try bad.next()).err().get()?.said.contains("out of order")
+        assert (try told(.None, "f 1 2 3 4 5 6 7 8 ./x\0")) is .Err(_)
+        let whole = index("1000.5", [ROOT, A])
+        assert (try told(.None, whole[..whole.len() - 1])).err().get()?.said.contains("ended inside an entry")
+        assert (try told(.None, [])) is .Err(_)
+    }
+}
+
+test "an index is read from its file in pieces of any size" {
+    provide { std.sys.MemFs } {
+        let entries: Vec<str> = [ROOT]
+        for i in 10_000..40_000 { entries.push("f 1 900.0 900.0 $i 1 644 0 0 ./file $i") }
+        ic.files.write("/look", index("1000.5", entries))?
+        let read = Reader.open("/look")?
+        defer read.close()
+        let send = Paths.create("/list")?
+        defer send.close()
+        assert everything(mut read, mut send)? == Changes { send: 30_001, bytes: 30_000 }
+        send.done()?
+        let list = paths(std.sys.Fs.read("/list")?)
+        assert list.len() == 30_001
+        assert list[30_000] == "./file 39999"
+        let none = match move (try Reader.open("/none")) {
+            .Ok(there) => { there.close(); false },
+            .Err(_) => true,
+        }
+        assert none
+    }
+}
+
+test "the facts count what is no folder and leave out the times" {
+    provide { awslc.Native, std.sys.MemFs } {
+        let one = facts_in(index("1.0", [ROOT, A, DIR, B]))?
+        assert (one.files, one.bytes) == (2, 30)
+        // What an ic in Rust hashes: each one's type, size and path.
+        assert one.hash == ic.util.sha256_hex("f 10 ./a\0f 20 ./dir/b file\0")
+        // The same files with other times, inodes and owners, as the target's own copy has them.
+        let other = facts_in(index("5.0", [
+            "d 4096 7.0 7.0 9 3 700 1 1 .",
+            "f 10 7.0 7.0 99 1 600 1 1 ./a",
+            "d 4096 7.0 7.0 98 2 700 1 1 ./dir",
+            "f 20 7.0 7.0 97 1 600 1 1 ./dir/b file",
+        ]))?
+        assert one == other
+        assert one != facts_in(index("1.0", [ROOT, A]))?
+        assert one.hash != facts_in(index("1.0", [ROOT, "f 11 900.0 900.0 11 1 644 0 0 ./a", DIR, B]))?.hash
+    }
+}
+
+test "removals stay inside the volume" {
+    assert removals("./a\0./dir/b file\0")? == 2
+    assert removals("")? == 0
+    for bad in ["/etc\0", "./../x\0", "./a/../../x\0", ".\0", "./\0", "a\0", "./a//b\0", "./a/..\0", "./x\0/y"] {
+        assert (try removals(std.bytes.of_str(bad))) is .Err(_)
+    }
+}

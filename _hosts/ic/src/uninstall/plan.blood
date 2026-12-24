@@ -1,0 +1,434 @@
+/// What an uninstall would do, from what is here ([[Facts]]) and what was asked for ([[Asked]]): nothing in this file
+/// reads the device or changes it.
+///
+/// There are two outcomes. Everything goes; or the sandboxes stay, with the engine, the machine agent, ic and the
+/// keyring that keep them running, and the app, folder sync and the caches go. Data goes only when somebody named its
+/// deletion: `--delete-data` with the number of sandboxes, or the same number typed at the question. `--yes`, and the
+/// answer Enter gives, never delete any.
+namespace ic.uninstall.plan
+
+@derive(Copy, Eq, Show)
+pub enum Choice {
+    Everything,
+    KeepSandboxes,
+}
+
+/// What this device holds, as the plan and the questions need it.
+@derive(Default, Eq, Show)
+pub struct Facts {
+    windows: bool = false
+    /// Sandboxes and runners, the recoverable ones too: what a deletion takes, and what `--confirm` names.
+    sandboxes: u64 = 0
+    /// Their data, where docker could say.
+    data_bytes: Option<u64> = .None
+    /// A keyring vault is on this device.
+    passwords: bool = false
+    /// Docker answered, so there may be images and volumes of ours even with no sandbox.
+    docker: bool = false
+    /// Our engine is installed here (Windows).
+    engine: bool = false
+    engine_bytes: Option<u64> = .None
+    /// It also runs containers that are not Intentic's (a WSL distro's own, `ic engine wsl`), so it is not ours to
+    /// delete.
+    engine_holds_others: bool = false
+    /// It is here and does not answer, so nobody can say what it holds.
+    engine_silent: bool = false
+    agent: bool = false
+    /// Folders the agent syncs to this device. Their files stay whatever happens.
+    folders: u64 = 0
+    /// WSL distros with an agent, or that our engine serves (Windows).
+    distros: Vec<str> = []
+    app: bool = false
+    cache_bytes: u64 = 0
+    /// What is not Intentic's and stays, as a person names it.
+    stays: Vec<str> = []
+}
+
+/// Anything of the person's own that an uninstall could delete.
+pub fn Facts.has_data(facts: Facts) -> bool { facts.sandboxes > 0 || facts.passwords }
+
+/// "it" for one thing of theirs, "them" for more.
+pub fn Facts.data_is_one(facts: Facts) -> bool { facts.sandboxes + (if facts.passwords { 1 } else { 0 }) == 1 }
+
+/// What the command line asked for.
+@derive(Default, Eq, Show)
+pub struct Asked {
+    keep_sandboxes: bool = false
+    delete_data: bool = false
+    confirm: Option<str> = .None
+    yes: bool = false
+    /// Somebody is at a terminal to ask.
+    interactive: bool = false
+    /// Run by an outer `ic uninstall`, inside a WSL distro, which has asked already.
+    nested: bool = false
+}
+
+/// What happens before anything is touched.
+@derive(Eq, Show)
+pub enum Decision {
+    Go { choice: Choice },
+    /// A yes or no: no data goes with this outcome, or its deletion was named on the command line.
+    Confirm { choice: Choice },
+    /// Which outcome: there is data, and nothing said what to do with it.
+    Pick,
+    /// The number of sandboxes, typed: everything was chosen, and that deletes them.
+    Typed,
+    /// Nothing is touched, and this is why.
+    Stop { said: str },
+}
+
+pub fn decide(facts: Facts, asked: Asked) -> Decision {
+    let count = "${facts.sandboxes}"
+    let settled = asked.yes || asked.nested
+    if asked.keep_sandboxes { return agreed(.KeepSandboxes, settled, asked, "--keep-sandboxes --yes") }
+    if asked.delete_data {
+        if facts.sandboxes == 0 || asked.nested { return agreed(.Everything, settled, asked, "--delete-data --yes") }
+        return match asked.confirm {
+            .Some(given) => if given == count {
+                Decision.Go { choice: .Everything }
+            } else {
+                Decision.Stop {
+                    said: ic.ui.explain(
+                        "Nothing was uninstalled.",
+                        .Some("--confirm names $given, and this device holds ${ic.util.plural(facts.sandboxes, "sandbox")}."),
+                        .Some("ic uninstall --dry-run, then --confirm $count"),
+                    ),
+                }
+            },
+            .None => if asked.interactive { .Typed } else { nobody("--delete-data --confirm $count") },
+        }
+    }
+    if !facts.has_data() { return agreed(.Everything, settled, asked, "--yes") }
+    // Nobody named a deletion: a run that nobody watches keeps the person's data, and so what keeps it running.
+    if settled { return .Go { choice: .KeepSandboxes } }
+    if asked.interactive { return .Pick }
+    .Stop {
+        said: ic.ui.explain(
+            "Nothing was uninstalled.",
+            .Some("nobody is at this terminal to say what happens to ${data_phrase(facts)}."),
+            .Some(if facts.sandboxes > 0 {
+                "--yes keeps them; --delete-data --confirm $count deletes them"
+            } else {
+                "--yes keeps them; --delete-data --yes deletes them"
+            }),
+        ),
+    }
+}
+
+/// An outcome that takes a yes: given already, to be asked for, or missing.
+priv fn agreed(choice: Choice, settled: bool, asked: Asked, flags: str) -> Decision {
+    if settled { .Go { choice } } else if asked.interactive { .Confirm { choice } } else { nobody(flags) }
+}
+
+priv fn nobody(flags: str) -> Decision {
+    .Stop {
+        said: ic.ui.explain(
+            "Nothing was uninstalled.",
+            .Some("nobody is at this terminal to answer."),
+            .Some("run it again with $flags"),
+        ),
+    }
+}
+
+/// One step of an uninstall.
+@derive(Copy, Eq, Show)
+pub enum Step {
+    /// Stops what would undo the uninstall while it runs: the app, the resident agent.
+    Stop,
+    /// Inside each WSL distro (Windows).
+    Distros,
+    Sandboxes,
+    Agent,
+    /// Where the sandboxes stay: folder sync alone, and the agent stays.
+    Sync,
+    Engine,
+    Files,
+    App,
+    Ic,
+}
+
+/// Its name on the wire and in the record.
+pub fn Step.id(step: Step) -> str {
+    match step {
+        .Stop => "stop",
+        .Distros => "distros",
+        .Sandboxes => "sandboxes",
+        .Agent => "agent",
+        .Sync => "sync",
+        .Engine => "engine",
+        .Files => "files",
+        .App => "app",
+        .Ic => "ic",
+    }
+}
+
+@derive(Eq, Show)
+pub struct Planned { step: Step, label: str }
+
+/// How one step ended.
+@derive(Eq, Show)
+pub enum End {
+    Done { note: Option<str> },
+    /// Nothing to do here after all, and why.
+    Skipped { why: str },
+    /// Something stays: what it is, and the command that finishes it.
+    Left { problem: str, fix: str },
+}
+
+/// The steps an outcome takes on this device, in order, each as the checklist shows it.
+///
+/// The order is what makes it work. What would undo the rest stops first: the app's engine keeper, the agent's that
+/// restarts sandboxes. The sandboxes go while the agent can still retire their sync and the engine still holds them, so
+/// the platform hears each one leave. The agent goes before the engine, which its keeper would start again. ic goes
+/// last, because it is what is running, and every step that did not finish names it.
+pub fn steps(facts: Facts, choice: Choice, without_app: bool) -> Vec<Planned> {
+    let app = facts.app && !without_app
+    let all: Vec<Planned> = []
+    match choice {
+        .Everything => {
+            if facts.agent || app { all.push(planned(.Stop, "Stop Intentic")) }
+            if facts.windows && facts.distros.len() > 0 {
+                all.push(planned(.Distros, "Remove Intentic from ${wsl_names(facts.distros)}"))
+            }
+            if facts.sandboxes > 0 {
+                all.push(planned(.Sandboxes, "Delete ${ic.util.plural(facts.sandboxes, "sandbox")}"))
+            } else if facts.docker {
+                all.push(planned(.Sandboxes, "Delete Intentic's images and volumes"))
+            }
+            if facts.agent {
+                all.push(planned(.Agent, agent_label(facts)))
+            } else if facts.passwords {
+                all.push(planned(.Agent, "Delete your saved passwords"))
+            }
+            if facts.engine && !facts.engine_holds_others { all.push(planned(.Engine, "Remove the intentic engine")) }
+            all.push(planned(.Files, "Delete Intentic's files and caches"))
+            if app { all.push(planned(.App, "Uninstall the Intentic app")) }
+            all.push(planned(.Ic, "Remove ic"))
+        },
+        .KeepSandboxes => {
+            if app { all.push(planned(.Stop, "Close the Intentic app")) }
+            if facts.agent && facts.folders > 0 {
+                all.push(planned(.Sync, "Stop syncing ${ic.util.plural(facts.folders, "folder")}"))
+            }
+            // An engine with nothing in it, where only passwords stay, has nothing to be up for.
+            if facts.engine && (facts.sandboxes > 0 || facts.engine_silent || facts.engine_holds_others) {
+                all.push(planned(.Engine, "Keep the intentic engine running without the app"))
+            }
+            all.push(planned(.Files, "Delete caches"))
+            if app { all.push(planned(.App, "Uninstall the Intentic app")) }
+        },
+    }
+    all
+}
+
+priv fn planned(step: Step, label: str) -> Planned { Planned { step, label: label.clone() } }
+
+priv fn agent_label(facts: Facts) -> str {
+    let parts: Vec<str> = ["the machine agent"]
+    if facts.folders > 0 { parts.push("folder sync") }
+    if facts.passwords { parts.push("your saved passwords") }
+    "Remove ${and_list(parts)}"
+}
+
+priv fn wsl_names(distros: Vec<str>) -> str {
+    if distros.len() == 1 { "WSL (${distros[0]})" } else { "${distros.len()} WSL distros (${std.text.join(distros, ", ")})" }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+pub fn and_list(parts: [str]) -> str {
+    if parts.len() == 0 { return "" }
+    let last = parts.len() - 1
+    if last == 0 { parts[0].clone() } else { "${std.text.join(parts[..last].to_vec(), ", ")} and ${parts[last]}" }
+}
+
+/// A count of bytes, rounded the way a disk tool rounds: `4.1 GB`, `820 MB`.
+pub fn size(bytes: u64) -> str {
+    let units = ["bytes", "KB", "MB", "GB", "TB"]
+    let value = bytes.to_f64()
+    let unit = 0
+    while value >= 1000.0 && unit < units.len() - 1 { value /= 1000.0; unit += 1 }
+    if unit == 0 { return "$bytes bytes" }
+    let said = std.text.fmt_f64_fixed_ties_even(value, if value >= 10.0 { 0 } else { 1 })
+    // What rounds to a thousand of its unit is one of the next.
+    if said == "1000" && unit < units.len() - 1 { return "1.0 ${units[unit + 1]}" }
+    "$said ${units[unit]}"
+}
+
+/// A size worth saying: a zero is one docker did not work out.
+priv fn sized(bytes: Option<u64>) -> Option<str> { if bytes is .Some(n) && n > 0 { .Some(size(n)) } else { .None } }
+
+/// "3 sandboxes (22 GB)".
+priv fn sandboxes_phrase(facts: Facts) -> str {
+    let said = ic.util.plural(facts.sandboxes, "sandbox")
+    if sized(facts.data_bytes) is .Some(bytes) { "$said ($bytes)" } else { said }
+}
+
+/// "your 3 sandboxes (22 GB) and your saved passwords".
+pub fn data_phrase(facts: Facts) -> str {
+    let parts: Vec<str> = []
+    if facts.sandboxes > 0 { parts.push("your ${sandboxes_phrase(facts)}") }
+    if facts.passwords { parts.push("your saved passwords") }
+    and_list(parts)
+}
+
+/// Everything Intentic has on this device, a phrase each.
+fn found(facts: Facts) -> Vec<str> {
+    let parts: Vec<str> = []
+    if facts.app { parts.push("the Intentic app") }
+    if facts.sandboxes > 0 { parts.push(sandboxes_phrase(facts)) }
+    if facts.passwords { parts.push("your saved passwords") }
+    if facts.engine {
+        parts.push(
+            if sized(facts.engine_bytes) is .Some(bytes) { "the intentic engine ($bytes)" } else { "the intentic engine" },
+        )
+    }
+    if facts.agent {
+        parts.push(if facts.folders > 0 {
+            "the machine agent syncing ${ic.util.plural(facts.folders, "folder")}"
+        } else {
+            "the machine agent"
+        })
+    }
+    if facts.windows && facts.distros.len() > 0 { parts.push("Intentic in ${wsl_names(facts.distros)}") }
+    if facts.cache_bytes > 0 { parts.push("${size(facts.cache_bytes)} of caches and logs") }
+    parts.push("ic")
+    parts
+}
+
+/// What a person is told stays, whatever they choose: what is not Intentic's, and the files of theirs it synced.
+pub fn stays(facts: Facts) -> Vec<str> {
+    let all = facts.stays.clone()
+    if facts.folders > 0 { all.push("the files in your synced folders") }
+    all
+}
+
+/// Whether what stays is one thing, `WSL` say; the files in the synced folders are several by themselves.
+pub fn one_stays(facts: Facts) -> bool { facts.folders == 0 && facts.stays.len() == 1 }
+
+/// The start of the sentence that says it: `Docker Desktop and WSL stay`, `WSL stays`. Empty when nothing does.
+pub fn staying(facts: Facts) -> str {
+    let left = stays(facts)
+    if left.len() == 0 { return "" }
+    "${capitalize(and_list(left))} ${if one_stays(facts) { "stays" } else { "stay" }}"
+}
+
+/// The yes or no, and what a yes does.
+pub fn confirm_question(facts: Facts, choice: Choice) -> (str, str) {
+    if choice is .KeepSandboxes {
+        return ("Uninstall the Intentic app and keep your sandboxes?", keep_consequence(facts))
+    }
+    let consequence = "This removes ${and_list(found(facts))}."
+    if facts.has_data() {
+        consequence.push(
+            " ${capitalize(data_phrase(facts))} ${if facts.data_is_one() { "is" } else { "are" }} deleted for good.",
+        )
+    }
+    if facts.engine && facts.engine_holds_others {
+        consequence.push(" The intentic engine stays: it also runs containers that are not Intentic's.")
+    } else if facts.engine && facts.engine_silent {
+        consequence.push(
+            " The intentic engine does not answer, so what is in it could not be read: all of it goes with the engine.",
+        )
+    }
+    let left = staying(facts)
+    if left.len() > 0 { consequence.push(" $left.") }
+    ("Uninstall Intentic from this device?", consequence)
+}
+
+priv fn keep_consequence(facts: Facts) -> str {
+    let what = if facts.sandboxes > 0 {
+        "Your ${ic.util.plural(facts.sandboxes, "sandbox")} keep running on this device"
+    } else {
+        "Your saved passwords stay on this device"
+    }
+    "$what, with the engine, the machine agent and ic that keep them up. The app, folder sync and caches are removed, and ic uninstall removes the rest later."
+}
+
+/// Which outcome: the question and its two rows.
+pub fn pick_question(facts: Facts) -> (str, [(str, str); 2]) {
+    let everything = "delete ${data_phrase(facts).replace("your ", "")}; nothing of Intentic stays on this device"
+    let (keep, consequence) = if facts.sandboxes > 0 {
+        ("Keep my sandboxes", "they keep running here; only the app, folder sync and caches go")
+    } else {
+        ("Keep my passwords", "they stay here; only the app, folder sync and caches go")
+    }
+    (
+        "What should happen to ${data_phrase(facts)}?",
+        [("Remove everything", everything), (keep.clone(), consequence.clone())],
+    )
+}
+
+/// The row Enter takes. Removing everything asks for the number of sandboxes after it; where there are only passwords
+/// nothing stands behind it, so Enter keeps them.
+pub fn pick_default(facts: Facts) -> u64 { if facts.sandboxes > 0 { 0 } else { 1 } }
+
+/// What is asked before sandboxes are deleted, which only their number answers.
+pub fn typed_question(facts: Facts) -> (str, str) {
+    (
+        "Delete ${data_phrase(facts)} for good?",
+        "Their files and history (/work and /history) are deleted with Intentic. This cannot be undone.",
+    )
+}
+
+/// What the Windows uninstaller's page reads (installer-hooks.nsh, ReadINIStr): one section, and every value one line,
+/// which the page shows as it is.
+pub fn ini(facts: Facts, sandbox_list: str) -> str {
+    let left = staying(facts)
+    let lines: Vec<str> = [
+        "[inventory]",
+        "sandboxes=${facts.sandboxes}",
+        "deleteCount=${facts.sandboxes}",
+        "sandboxList=${one_line(sandbox_list)}",
+        "dataSize=${sized(facts.data_bytes) ?? ""}",
+        "passwords=${flag(facts.passwords)}",
+        "engine=${flag(facts.engine && !facts.engine_holds_others)}",
+        "engineSize=${sized(facts.engine_bytes) ?? ""}",
+        "agent=${flag(facts.agent)}",
+        "app=${flag(facts.app)}",
+        "found=${one_line("${capitalize(and_list(found(facts)))}.")}",
+        "stays=${if left.len() == 0 { "" } else { one_line("$left.") }}",
+        "",
+    ]
+    std.text.join(lines, "\r\n")
+}
+
+priv fn flag(on: bool) -> str { if on { "1" } else { "0" } }
+
+priv fn one_line(text: str) -> str { text.replace("\r", " ").replace("\n", " ") }
+
+/// The INI's bytes: UTF-16 behind its byte-order mark. Windows reads a file with that mark as Unicode and any other in
+/// the PC's own code page, where a distro's name would reach the page garbled.
+pub fn utf16_with_bom(text: str) -> Vec<u8> {
+    let bytes: Vec<u8> = [0xff, 0xfe]
+    for unit in std.utf16.utf8_to_utf16(text) {
+        bytes.push((unit & 0xff).to_u8())
+        bytes.push((unit >> 8).to_u8())
+    }
+    bytes
+}
+
+pub fn capitalize(text: str) -> str {
+    for c in text.chars() {
+        let first = ""
+        first.push_scalar(c)
+        return "${first.upper()}${text[first.len()..]}"
+    }
+    ""
+}
+
+/// What a finished run settles on. `failed` is how many of its steps left something.
+pub fn verdict(facts: Facts, choice: Choice, failed: u64) -> str {
+    if choice is .Everything {
+        return if failed == 0 {
+            "Intentic is uninstalled. Nothing of it is left on this device."
+        } else {
+            "Intentic is uninstalled, except for what is listed below."
+        }
+    }
+    let app = if failed == 0 { "The Intentic app is uninstalled." } else { "The Intentic app is uninstalled, except for what is listed below." }
+    if facts.sandboxes > 0 {
+        "$app Your ${ic.util.plural(facts.sandboxes, "sandbox")} ${if failed == 0 { "keep running" } else { "stay" }} on this device."
+    } else {
+        "$app Your saved passwords stay on this device."
+    }
+}

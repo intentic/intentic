@@ -1,0 +1,52 @@
+namespace ic.sandbox.recreate
+
+test "the overlay base is the first from past any comments" {
+    assert overlay_base("# a note\n\nFROM ghcr.io/intentic/sandbox:stable\nRUN apt-get install -y jq\n")
+        == .Some("ghcr.io/intentic/sandbox:stable")
+    // `FROM x AS builder` names x, not the stage alias.
+    assert overlay_base("FROM ghcr.io/intentic/sandbox:1.2.3 AS base\n") == .Some("ghcr.io/intentic/sandbox:1.2.3")
+    // A commented-out FROM is not a FROM.
+    assert overlay_base("# FROM evil:latest\nRUN true\n") is .None
+    assert overlay_base("") is .None
+}
+
+test "an overlay may only extend an official base the dev tag or its own" {
+    // Official releases, any tag.
+    assert base_is_allowed("ghcr.io/intentic/sandbox:stable", .None, .None)
+    assert base_is_allowed("ghcr.io/intentic/sandbox:1.2.3", .None, .None)
+    // The dogfood tag, so the dev loop and the rebuild loop are not mutually exclusive.
+    assert base_is_allowed(DEV_TAG, .None, .None)
+    // This container's own stamped base: the case that lets an already-extended sandbox rebuild.
+    let own = "intentic-sandbox-env-abc:0123456789ab"
+    assert base_is_allowed(own, .Some(own.clone()), .None)
+}
+
+test "the rollback pin is an allowed base only when the host record names it" {
+    // The rollback rewrites the FROM to the record's target; the record is host-side, so the rewritten base is trusted,
+    // but only during a rollback that actually named it.
+    let pin = "intentic-sandbox-rollback-abc:0123456789ab"
+    assert base_is_allowed(pin, .None, .Some(pin.clone()))
+    assert !base_is_allowed(pin, .None, .None)
+}
+
+test "an overlay may not swap the base for an image of its choosing" {
+    // The whole point of the check: the overlay lives on a volume the AGENT can write.
+    assert !base_is_allowed("alpine:latest", .None, .None)
+    assert !base_is_allowed("evil.example.com/backdoor:latest", .Some("ghcr.io/intentic/sandbox:stable"), .None)
+    // A tagless official reference is refused rather than resolving to :latest.
+    assert !base_is_allowed("ghcr.io/intentic/sandbox", .None, .None)
+    assert !base_is_allowed("ghcr.io/intentic/sandbox:", .None, .None)
+    // Near-misses on the registry path must not pass as official.
+    assert !base_is_allowed("ghcr.io/intentic/sandbox-evil:stable", .None, .None)
+    assert !base_is_allowed("ghcr.io/notintentic/sandbox:stable", .None, .None)
+    // A different sandbox's env image is not this one's base.
+    assert !base_is_allowed("intentic-sandbox-env-other:abc", .Some("intentic-sandbox-env-mine:abc"), .None)
+}
+
+test "rewrites only the first from" {
+    let overlay = "# comment\nFROM ghcr.io/intentic/sandbox:stable\nRUN apt-get install -y jq\nFROM scratch AS second\n"
+    let rewritten = rewrite_from(overlay, "intentic-sandbox:dev")
+    assert rewritten.contains("FROM intentic-sandbox:dev\n")
+    assert rewritten.contains("FROM scratch AS second")
+    assert rewritten.ends_with("\n")
+}

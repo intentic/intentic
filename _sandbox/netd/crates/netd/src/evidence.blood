@@ -1,0 +1,301 @@
+/// What netd keeps of a daemon before it kills it stuck (`netd.supervise`). Until 2026-11-24 the kill took the process with nothing
+/// kept but how long it had been silent, so a post-mortem could not tell a JS loop spinning on the CPU from a main thread asleep
+/// in the kernel on a hung network mount. Two things are kept now, both bounded, both before the SIGKILL:
+/// - every thread's state, kernel wait channel, current syscall and (where the kernel lets netd read it) kernel stack, with the
+///   process's `status`, as one JSON document `netd-stuck.<at>.<pid>.json` beside the records. The newest `CAPTURES_KEPT` stay.
+/// - a Node diagnostic report, asked for with the signal the daemon was started to answer (`--report-on-signal`,
+///   docker-entrypoint.sh) and waited for `REPORT_WITHIN`. Node handles that signal on the event loop, so a loop that is truly
+///   stuck never writes it: the report comes for a start hung before its hello, or a loop still turning, slowly. The signal is sent
+///   only when the daemon's command line asks for reports on it and the process catches it, so a daemon started without the flag is
+///   never killed by the signal's default action.
+///
+/// What was kept is named on the kill's line in `netd-kills.jsonl` (`evidence`), where the daemon's post-mortem reads it
+/// (`_sandbox/sandbox/src/system/boot/restarts/stuck-evidence.ts`).
+///
+/// `gather` waits, so it runs on the thread that writes the records and never on the event loop.
+namespace netd.evidence
+
+/// `/proc` of a process stalled on memory can hold a reader. Past this the kill goes ahead without it.
+pub const CAPTURE_WITHIN: u64 = 5 * netd.span.SECOND
+/// How long a report gets to be written once asked for: a turning loop writes it in well under a second.
+pub const REPORT_WITHIN: u64 = 5 * netd.span.SECOND
+/// One per stuck kill: enough to compare a few, small enough to never matter on the volume.
+priv const CAPTURES_KEPT: u64 = 10
+priv const CAPTURE_PREFIX: str = "netd-stuck."
+/// A process with more threads than this is described by its first ones. Node runs some 50.
+priv const THREADS_READ: u64 = 256
+/// No file of a thread's is near this long, and a command line longer than this is not the daemon's.
+priv const FILE_MOST: i32 = 1024 * 1024
+/// Node's reports are a few hundred kilobytes.
+priv const REPORT_MOST: u64 = 64 * 1024 * 1024
+/// Node's own default when `--report-signal` is not given.
+priv const DEFAULT_REPORT_SIGNAL: str = "SIGUSR2"
+
+/// What the kill's line says was kept (`NetdKillSchema.evidence` in the daemon's memory-records.ts).
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Evidence {
+    /// The capture's file name, in the records' directory.
+    @jsonx.Json(omit: true) pub capture: Option<str> = .None
+    /// The main thread's state as `/proc` says it (`R`, `S`, `D`), its wait channel and its syscall line.
+    @jsonx.Json(omit: true) pub state: Option<str> = .None
+    @jsonx.Json(omit: true) pub wchan: Option<str> = .None
+    @jsonx.Json(omit: true) pub syscall: Option<str> = .None
+    /// The signal sent for a report, when one was.
+    @jsonx.Json(omit: true) pub signal: Option<str> = .None
+    /// The report's path, when one was written whole within `REPORT_WITHIN`.
+    @jsonx.Json(omit: true) pub report: Option<str> = .None
+}
+
+@derive(jsonx.Json)
+priv struct Capture {
+    at: u64
+    pid: u32
+    @jsonx.Json(omit: true) status: Option<str>
+    threads: Vec<Thread>
+}
+
+@derive(jsonx.Json)
+priv struct Thread {
+    tid: u32
+    @jsonx.Json(omit: true) comm: Option<str>
+    @jsonx.Json(omit: true) state: Option<str>
+    @jsonx.Json(omit: true) wchan: Option<str>
+    @jsonx.Json(omit: true) syscall: Option<str>
+    @jsonx.Json(omit: true) stack: Option<str>
+}
+
+/// Where a report would be asked for: the signal's name and number, and the directory Node writes it to.
+@derive(Eq, Show)
+struct Target { signal: str, number: i32, dir: str }
+
+/// Keeps what can be kept of `pid` before it is killed, writing the capture into `records` (none: nothing written, as for a test's
+/// supervisor), and never takes much longer than `CAPTURE_WITHIN` and `REPORT_WITHIN` together. `pid` is a child of this process
+/// that nobody releases (`netd.children`) in that time.
+pub fn gather(pid: u32, records: Option<str>, at: u64) -> Evidence needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log, netd.native.Native } {
+    let until: u64 = std.sys.Clock.now().saturating_add(CAPTURE_WITHIN)
+    let read: Option<(Evidence, Option<Target>)> = capture(pid, records, at, until)
+    let .Some((evidence, target)) = read else {
+        std.Log.warn("the stuck daemon's /proc could not be read in time; killing it without a capture", [.Uint("pid", pid.to_u64())])
+        return Evidence {}
+    }
+    if target is .Some(asked) {
+        evidence.report = ask_for_report(pid, asked)
+        evidence.signal = .Some(asked.signal.clone())
+    }
+    std.Log.warn("kept what the stuck daemon was doing before killing it", [.Str("evidence", debug(evidence))])
+    evidence
+}
+
+// Reads every thread's /proc, writes the capture, and works out whether a report can be asked for. None when that took too long.
+priv fn capture(pid: u32, records: Option<str>, at: u64, until: u64) -> Option<(Evidence, Option<Target>)> needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log, netd.native.Native } {
+    let proc: str = "/proc/$pid"
+    let tids: Vec<u32> = netd.files.numbered("$proc/task") ?? []
+    tids.sort()
+    if tids.len() > THREADS_READ { tids.truncate(THREADS_READ) }
+    let paths: Vec<str> = ["$proc/status", "$proc/cmdline"]
+    for tid in tids { for file in ["comm", "stat", "wchan", "syscall", "stack"] { paths.push("$proc/task/$tid/$file") } }
+    let files: Vec<Option<std.bytes.Bytes>> = netd.apart.read(paths, FILE_MOST, until)?
+    let threads: Vec<Thread> = []
+    let evidence: Evidence = Evidence {}
+    for i in 0..tids.len() {
+        let first: u64 = 2 + i * 5
+        let read: Thread = Thread {
+            tid: tids[i],
+            comm: trimmed(text_of(files, first)),
+            state: if text_of(files, first + 1) is .Some(stat) { state_of(stat) } else { .None },
+            // "0" is a thread on no wait channel: running, or runnable.
+            wchan: if text_of(files, first + 2) is .Some(wchan) && !wchan.is_empty() && wchan != "0" { .Some(wchan.clone()) } else { .None },
+            syscall: trimmed(text_of(files, first + 3)),
+            // Readable only with CAP_SYS_ADMIN, which a container's netd seldom has: absent then, never an error.
+            stack: if text_of(files, first + 4) is .Some(stack) && !stack.trim_view().is_empty() { .Some(stack.clone()) } else { .None },
+        }
+        if tids[i] == pid {
+            evidence.state = read.state.clone()
+            evidence.wchan = read.wchan.clone()
+            evidence.syscall = read.syscall.clone()
+        }
+        threads.push(read)
+    }
+    let status: Option<str> = text_of(files, 0)
+    let target: Option<Target> = .None
+    if files.len() > 1 && files[1] is .Some(line) && status is .Some(said) {
+        let asked: Option<Target> = report_target(line.view_of(), proc)
+        if asked is .Some(found) && catches(said, found.number) { target = asked }
+    }
+    if records is .Some(dir) {
+        let name: str = "$CAPTURE_PREFIX$at.$pid.json"
+        let document: str = jsonx.encode(Capture { at, pid, status, threads })
+        try {
+            std.sys.Fs.make_dir_all(dir)?
+            netd.files.put(netd.files.join(dir, name), std.json.format_pretty(document) ?? document)?
+            evidence.capture = .Some(name)
+            prune_captures(dir, CAPTURES_KEPT)
+        } catch {
+            std.sys.IoError { kind, path } => std.Log.warn("could not write the stuck daemon's capture", [.Str("error", netd.native.worded_io(std.sys.io(kind, path))), .Str("dir", dir)]),
+        }
+    }
+    // The volume can hold its writer as /proc can hold its reader.
+    if std.sys.Clock.now() > until { .None } else { .Some((evidence, target)) }
+}
+
+priv fn text_of(files: Vec<Option<std.bytes.Bytes>>, index: u64) -> Option<str> {
+    if index >= files.len() { return .None }
+    if files[index] is .Some(bytes) { (try bytes.to_str()).ok() } else { .None }
+}
+
+priv fn trimmed(text: Option<str>) -> Option<str> { if text is .Some(line) { .Some(line.trim()) } else { .None } }
+
+/// The state letter of a stat line: the first field after the command name, which may itself hold spaces and parentheses.
+fn state_of(stat: str) -> Option<str> { netd.cgroup.stat_field(stat, 3) }
+
+/// The daemon asks for reports with `--report-on-signal`, names the signal with `--report-signal=` and the directory with
+/// `--report-directory=`. Node's defaults are SIGUSR2 and its working directory.
+fn report_target(cmdline: [u8], proc: str) -> Option<Target> needs { std.sys.Fs } {
+    let asks: bool = false
+    let named: Option<str> = .None
+    let placed: Option<str> = .None
+    let at: u64 = 0
+    while at <= cmdline.len {
+        let end: u64 = at + (cmdline[at..].find_byte_opt(0) ?? cmdline.len - at)
+        if (try std.text.from_utf8_slice(cmdline[at..end])).ok() is .Some(argument) {
+            if argument == "--report-on-signal" { asks = true }
+            if named is .None && netd.names.after(argument, "--report-signal=") is .Some(signal) { named = .Some(signal.to_owned()) }
+            if placed is .None && netd.names.after(argument, "--report-directory=") is .Some(dir) { placed = .Some(dir.to_owned()) }
+        }
+        at = end + 1
+    }
+    if !asks { return .None }
+    let signal: str = named ?? DEFAULT_REPORT_SIGNAL
+    // Only the signals Node lets a report be asked on and that end nothing when caught.
+    let number: i32 = match signal {
+        "SIGUSR2" => netd.native.SIGUSR2,
+        "SIGUSR1" => netd.native.SIGUSR1,
+        "SIGHUP" => netd.native.SIGHUP,
+        "SIGQUIT" => netd.native.SIGQUIT,
+        _ => return .None,
+    }
+    let dir: str = match placed {
+        .Some(path) => path.clone(),
+        .None => (try std.sys.Fs.read_link("$proc/cwd")).ok()?,
+    }
+    .Some(Target { signal, number, dir })
+}
+
+/// Whether `status`'s SigCgt mask says the process handles `signal` itself.
+fn catches(status: str, signal: i32) -> bool {
+    if signal < 1 || signal > 64 { return false }
+    for line in status.lines() {
+        let .Some(mask) = netd.names.after(line, "SigCgt:") else { continue }
+        let digits: str = mask.trim()
+        if digits.is_empty() || digits.len() > 16 { return false }
+        let caught: u64 = 0
+        for i in 0..digits.len() {
+            let .Some(value) = netd.files.hex_digit(digits.byte(i)) else { return false }
+            caught = caught << 4 | value
+        }
+        return caught >> (signal - 1).to_u64() & 1 == 1
+    }
+    false
+}
+
+/// A report Node wrote for `pid`: report.<date>.<time>.<pid>.<thread>.<sequence>.json.
+fn is_report_of(name: str, pid: u32) -> bool {
+    let fields: Vec<str> = name.split(".")
+    if fields.len() != 7 || fields[0] != "report" || fields[6] != "json" { return false }
+    for field in fields[1..6] {
+        if field.is_empty() { return false }
+        for i in 0..field.len() { if !std.text.is_ascii_digit(field.byte(i)) { return false } }
+    }
+    fields[3] == "$pid"
+}
+
+priv fn reports_of(dir: str, pid: u32) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    for entry in (try std.sys.Fs.list(dir)).ok() ?? [] { if is_report_of(entry.name, pid) { found.push(entry.name.clone()) } }
+    found
+}
+
+// Sends the report signal and waits for a new report of `pid` that parses whole: its path, or none in time. The report's directory
+// is watched before the signal goes, and each file closed after writing (or moved in) is looked at as it lands. Without a watch (no
+// inotify to spare) it is looked at once, at the deadline.
+priv fn ask_for_report(pid: u32, target: Target) -> Option<str> needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.Log, netd.native.Native } {
+    let landed: Option<netd.inotify.Inotify> = watch_reports(target.dir)
+    let before: Vec<str> = reports_of(target.dir, pid)
+    let until: u64 = std.sys.Clock.now().saturating_add(REPORT_WITHIN)
+    let asked: bool = netd.native.Native.kill(netd.native.as_pid(pid), target.number) >= 0
+    let written: Option<str> = .None
+    if asked { written = wait_for_report(landed, target.dir, pid, before, until) }
+    if landed is .Some(open) {
+        let watch: netd.inotify.Inotify = open
+        watch.close()
+    }
+    if asked && written is .None {
+        std.Log.warn("no report came from the stuck daemon: its event loop never turned to write it", [.Uint("pid", pid.to_u64()), .Str("signal", std.text.fmt_quoted(target.signal))])
+    }
+    written
+}
+
+priv fn watch_reports(dir: str) -> Option<netd.inotify.Inotify> needs { std.sys.Fs, netd.native.Native } {
+    let watch: netd.inotify.Inotify = (try netd.inotify.open()).ok()?
+    let added: Option<i32> = (try watch.add(dir, netd.inotify.CLOSE_WRITE | netd.inotify.MOVED_TO)).ok()
+    if added is .Some(_) { return .Some(watch) }
+    watch.close()
+    .None
+}
+
+priv fn wait_for_report(landed: Option<netd.inotify.Inotify>, dir: str, pid: u32, before: Vec<str>, until: u64) -> Option<str> needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, netd.native.Native } {
+    if landed is .Some(open) {
+        let watch: netd.inotify.Inotify = open
+        while netd.wait.left(until) > 0 {
+            let ours: bool = false
+            try {
+                for event in watch.read()? { if event.text() is .Some(name) && is_report_of(name, pid) { ours = true } }
+            } catch {
+                // The watch failed: the look at the deadline is all that is left.
+                std.sys.IoError { .. } => break,
+            }
+            if ours && new_report(dir, pid, before) is .Some(path) { return .Some(path) }
+            let _ = netd.wait.readable([watch.fd()], netd.wait.left(until))
+        }
+    }
+    let _ = netd.wait.readable([], netd.wait.left(until))
+    // One last look: the only one without a watch, and a report closed in the moment the wait ended.
+    new_report(dir, pid, before)
+}
+
+priv fn new_report(dir: str, pid: u32, before: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    for name in reports_of(dir, pid) {
+        let path: str = netd.files.join(dir, name)
+        if !before.contains(name) && is_whole(path) { return .Some(path) }
+    }
+    .None
+}
+
+/// Written to the end: Node writes a report in pieces, and one cut short does not parse.
+priv fn is_whole(path: str) -> bool needs { std.sys.Fs } {
+    let .Some(bytes) = netd.files.bytes(path, REPORT_MOST) else { return false }
+    (try jsonx.decode<std.json.Value>(bytes.view_of())) is .Ok(_)
+}
+
+/// Keeps the newest `keep` captures in `dir`. Their names start with the epoch milliseconds of the kill, so by name.
+fn prune_captures(dir: str, keep: u64) needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for entry in (try std.sys.Fs.list(dir)).ok() ?? [] {
+        if entry.name.starts_with(CAPTURE_PREFIX) && entry.name.ends_with(".json") { names.push(entry.name.clone()) }
+    }
+    names.sort()
+    for i in 0..names.len().saturating_sub(keep) { let _ = try std.sys.Fs.remove(netd.files.join(dir, names[i])) }
+}
+
+/// `Evidence { capture: Some("netd-stuck.1.2.json"), state: Some("R"), wchan: None, .. }`, every field named.
+priv fn debug(e: Evidence) -> str {
+    let fields: Vec<str> = []
+    for (name, value) in [("capture", e.capture.clone()), ("state", e.state.clone()), ("wchan", e.wchan.clone()), ("syscall", e.syscall.clone()), ("signal", e.signal.clone()), ("report", e.report.clone())] {
+        fields.push(match value {
+            .Some(text) => "$name: Some(${std.text.fmt_quoted(text)})",
+            .None => "$name: None",
+        })
+    }
+    "Evidence { ${std.text.join(fields, ", ")} }"
+}

@@ -439,14 +439,30 @@ FunctionEnd
 ; neither a name lookup nor a Restart Manager snapshot guarantees its shutdown finished. Tauri's next check can then
 ; try shutting down an already-terminating owner and silently abort before registry, PATH and app-data cleanup.
 ; Limit the stop to executables in this install, and leave Tauri's normal failure handling intact if it fails.
+; The 64-bit PowerShell (as for regsvr32 below): the 32-bit one that this installer's $SYSDIR names reads no path of a
+; 64-bit process, so it found nothing to stop, and the "Intentic is running" prompt came up all the same (2026-12-24).
+;
+; An ic the app had started runs on without it (starting the engine, moving a sandbox) and holds intentic-ic.exe, which
+; an uninstall then left behind and an update could not write (2026-12-24). It is waited for and never ended: what it
+; does is not to be cut short. Not where ic itself started this uninstaller, and waits for it.
 !macro INTENTIC_STOP_PROCESSES
   Push $0
+  Push $1
+  StrCpy $1 "$SYSDIR"
+  ${If} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    StrCpy $1 "$WINDIR\Sysnative"
+  ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariable(t "INTENTIC_INSTALL_DIR", t "$INSTDIR")'
-  nsExec::ExecToLog /TIMEOUT=60000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$ErrorActionPreference = 'Stop'; Get-Process -Name '${MAINBINARYNAME}', 'intentic-files' -ErrorAction SilentlyContinue | Where-Object { [IO.Path]::GetDirectoryName($$_.Path) -eq $$env:INTENTIC_INSTALL_DIR } | ForEach-Object { if (-not $$_.HasExited) { $$null = $$_.Handle; $$_.Kill(); if (-not $$_.WaitForExit(15000)) { throw 'Intentic did not finish closing.' } } }"`
+  nsExec::ExecToLog /TIMEOUT=60000 `"$1\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$ErrorActionPreference = 'Stop'; Get-Process -Name '${MAINBINARYNAME}', 'intentic-files' -ErrorAction SilentlyContinue | Where-Object { [IO.Path]::GetDirectoryName($$_.Path) -eq $$env:INTENTIC_INSTALL_DIR } | ForEach-Object { if (-not $$_.HasExited) { $$null = $$_.Handle; $$_.Kill(); if (-not $$_.WaitForExit(15000)) { throw 'Intentic did not finish closing.' } } }"`
   Pop $0
   ${If} $0 != "0"
     DetailPrint "Intentic could not finish closing ($0); checking whether Windows can close it."
   ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\intentic-ic.exe"
+    nsExec::ExecToLog /TIMEOUT=60000 `"$1\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "if ($$env:INTENTIC_UNINSTALL -eq 'done') { exit }; $$end = (Get-Date).AddSeconds(45); Get-Process -Name 'intentic-ic' -ErrorAction SilentlyContinue | Where-Object { [IO.Path]::GetDirectoryName($$_.Path) -eq $$env:INTENTIC_INSTALL_DIR } | ForEach-Object { $$left = [int]($$end - (Get-Date)).TotalMilliseconds; if ($$left -gt 0) { $$null = $$_.WaitForExit($$left) } }"`
+    Pop $0
+  ${EndIf}
+  Pop $1
   Pop $0
 !macroend
 
@@ -608,7 +624,10 @@ FunctionEnd
     nsExec::ExecToLog /TIMEOUT=$2 '"$INSTDIR\intentic-ic.exe" uninstall --without-app --yes $1'
     Pop $IntenticIcResult
     ${If} $IntenticIcResult != "0"
-      DetailPrint "The rest of Intentic was not removed ($IntenticIcResult); the app is removed all the same. To finish, run in a terminal: ic uninstall"
+      DetailPrint "The rest of Intentic was not removed ($IntenticIcResult); the app is removed all the same."
+      ${If} ${FileExists} "$PROFILE\.intentic\ic\bin\ic.exe"
+        DetailPrint "To finish, run in a terminal: ic uninstall"
+      ${EndIf}
       ; Folder sync is the one thing that must not outlive the app (WHAT AN UNINSTALL LEAVES): ended through the agent
       ; directly where ic did not get that far. Every outcome ends it, so this is never more than was asked.
       ${If} ${FileExists} "$PROFILE\.intentic\machine\bin\intentic-machine.exe"
@@ -906,6 +925,8 @@ FunctionEnd
   !insertmacro INTENTIC_CLI_PATH remove
   ; Copies of the menu's DLL an earlier update stepped aside from (INTENTIC_EXPLORER_MENU_STEP_ASIDE).
   Delete "$INSTDIR\intentic_explorer_menu.dll.*.old"
+  ; Empty only now, so the template's own RMDir left it. One that holds the intentic engine's disk stays.
+  RMDir "$INSTDIR"
   ${If} $UpdateMode <> 1
   ${AndIf} $IntenticReinstall <> 1
     !insertmacro INTENTIC_REMOVE_BROWSER
@@ -925,6 +946,12 @@ FunctionEnd
     ${Else}
       StrCpy $0 "The Intentic app is uninstalled and your sandboxes stay, but stopping folder sync and deleting the caches did not finish (ic uninstall answered $IntenticIcResult)."
     ${EndIf}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "$0$\r$\n$\r$\nTo finish, run ic uninstall in a terminal: it shows what is left and removes it. Show details, in this window, lists what went wrong." /SD IDOK
+    ; The ic beside the app went with it, so only one a terminal setup installed (connect.ps1) can still finish.
+    ${If} ${FileExists} "$PROFILE\.intentic\ic\bin\ic.exe"
+      StrCpy $0 "$0$\r$\n$\r$\nTo finish, run ic uninstall in a terminal: it shows what is left and removes it. Show details, in this window, lists what went wrong."
+    ${Else}
+      StrCpy $0 "$0$\r$\n$\r$\nShow details, in this window, lists what is left and how to remove it."
+    ${EndIf}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$0" /SD IDOK
   ${EndIf}
 !macroend

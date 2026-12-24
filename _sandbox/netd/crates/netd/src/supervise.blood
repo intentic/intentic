@@ -1,0 +1,344 @@
+/// Runs the Node daemon as a child and keeps it running. A crash restarts it with backoff while netd holds every socket, once what
+/// the dead daemon left in its process group is gone. A Node found stuck has its threads and a diagnostic report kept
+/// (`netd.evidence`), is killed, the kill written down (`netd-kills.jsonl`) naming them, and is restarted the same way. A restart
+/// into a sandbox stalling on memory waits for it to ease (`netd.memguard`). A deliberate stop (exit 0) or a refused config
+/// (exit 78) ends netd too, as they ended the container.
+///
+/// The supervisor waits for nothing itself. It is told what happened (`start`, `ended`, `stuck`, `gathered`, `stop`), called when
+/// its time comes (`due`, `turn`), and says through `next` what the rest of netd has to do or know.
+namespace netd.supervise
+
+/// Node's own SIGTERM handler disposes every subsystem. Past this it is killed outright.
+const STOP_GRACE: u64 = 25 * netd.span.SECOND
+
+/// EX_CONFIG: the daemon refused its configuration, which no restart can fix.
+priv const REFUSED_CONFIG: i32 = 78
+
+/// How far back the vitals count restarts.
+pub const RESTART_WINDOW: u64 = 10 * netd.span.MINUTE
+
+/// How long a crashed daemon's leftovers get to end on SIGTERM before SIGKILL. Short, since nothing reads what they do any more.
+const LEFTOVER_GRACE: u64 = netd.span.SECOND
+
+/// How long whoever gathers evidence may take before the stuck Node is killed without it. Longer than it ever takes.
+const GATHERED_WITHIN: u64 = netd.evidence.CAPTURE_WITHIN + netd.evidence.REPORT_WITHIN + 5 * netd.span.SECOND
+
+/// When netd restarted Node, as far back as `RESTART_WINDOW`, and whether it ever did.
+pub struct Restarts {
+    /// Oldest first, so what fell out of the window is always at the front.
+    priv recent: Vec<u64> = []
+    priv ever: bool = false
+}
+
+pub fn Restarts.new() -> Restarts { Restarts {} }
+
+pub fn Restarts.record(mut r: Restarts, at: u64) {
+    r.ever = true
+    r.forget_before(at)
+    r.recent.push(at)
+}
+
+/// When the oldest restart within `RESTART_WINDOW` of `now` leaves it, and the count drops. None while it holds none.
+pub fn Restarts.next_expiry(mut r: Restarts, now: u64) -> Option<u64> {
+    r.forget_before(now)
+    // Past the window, not at its edge, which still counts.
+    .Some(r.recent.get_cloned(0)?.saturating_add(RESTART_WINDOW + netd.span.MILLISECOND))
+}
+
+/// How many restarts fall within `RESTART_WINDOW` of `now`.
+pub fn Restarts.within_window(mut r: Restarts, now: u64) -> u32 {
+    r.forget_before(now)
+    netd.names.to_u32_max(r.recent.len())
+}
+
+pub fn Restarts.ever(r: Restarts) -> bool { r.ever }
+
+priv fn Restarts.forget_before(mut r: Restarts, now: u64) {
+    let gone: u64 = 0
+    while gone < r.recent.len() && now.saturating_sub(r.recent[gone]) > RESTART_WINDOW { gone += 1 }
+    r.recent.drop_front(gone)
+}
+
+/// The sandbox's memory as the supervisor needs it: the pressure over the whole container, and whether to hold a restart for it.
+pub struct Container {
+    /// The container's cgroup. Its `memory.pressure` covers everything in the box.
+    pub cgroup: str
+    /// Whether this netd is the container's own, the one whose restarts would land in the pressure it reads.
+    pub holds_restarts: bool
+    pub hold_check: u64 = netd.memguard.HOLD_CHECK
+    pub hold_at_most: u64 = netd.memguard.HOLD_AT_MOST
+}
+
+/// What the rest of netd has to do for the supervisor, or has to know.
+@derive(Eq, Show)
+pub enum Step {
+    /// Node is to be started: answer with `Supervisor.start`, now or once it is known which build to start.
+    Start
+    /// The process that is Node's from now on, or none while none runs.
+    Node { pid: Option<u32> }
+    /// Node crashed, was killed for being stuck or could not be started. It is started again in a while.
+    Restarting
+    /// Node is stuck and will be killed. What it is doing is to be kept first: answer with `Supervisor.gathered`. `at` is the
+    /// time to file it under.
+    Gather { pid: u32, at: u64 }
+    /// A line for `netd-kills.jsonl`.
+    Record { line: netd.records.NetdKill }
+    /// netd ends, with this exit code.
+    Over { code: i32 }
+}
+
+priv enum Phase {
+    /// `Start` was asked for.
+    Starting
+    Running
+    /// Node ended by itself meanwhile when there is a `code`.
+    Gathering { verdict: netd.vitals.Verdict, at: u64, until: u64, code: Option<i32> }
+    /// SIGKILL is on its way to it.
+    Killing { verdict: netd.vitals.Verdict, at: u64, evidence: netd.evidence.Evidence }
+    /// It was asked to stop, and is killed at `kill_at`.
+    Stopping { kill_at: Option<u64> }
+    /// What it left in its group was asked to end, and is killed at `until`.
+    Reclaiming { until: u64 }
+    /// Restart backoff. `may_hold` after a crash, not after a start that failed.
+    Waiting { until: u64, may_hold: bool }
+    /// Waiting for memory, looked at again at `look`.
+    Holding { began: u64, look: u64 }
+    Over
+}
+
+pub struct Supervisor {
+    priv container: Container
+    priv phase: Phase = .Starting
+    priv backoff: relay.Backoff
+    /// Which start of Node this is, told to each in `GENERATION_ENV` and said back in its hello: the control socket lets a newer
+    /// start take the link from an older one, and never a copy of the same start.
+    priv generation: u64 = 0
+    /// The Node of now, or the one that ended last, and when it was started.
+    priv pid: u32 = 0
+    priv since: u64 = 0
+    /// How it ended, which is how netd ends when it is stopped before the next one runs.
+    priv code: i32 = 0
+    priv stopping: bool = false
+    priv steps: Vec<Step> = [.Start]
+}
+
+/// Restarts climb from a second to thirty. A run of a minute counts as working, and the next crash starts from the floor.
+pub fn Supervisor.new(move container: Container) -> Supervisor {
+    Supervisor { container, backoff: relay.Backoff.new(netd.span.SECOND, 30 * netd.span.SECOND, 60 * netd.span.SECOND) }
+}
+
+/// The next thing to do or to know, until there is none.
+pub fn Supervisor.next(mut s: Supervisor) -> Option<Step> { s.steps.try_remove(0) }
+
+/// When `turn` has to be called at the latest.
+pub fn Supervisor.due(s: Supervisor) -> Option<u64> {
+    match s.phase {
+        .Gathering { until, .. } | .Reclaiming { until } | .Waiting { until, .. } => .Some(until),
+        .Stopping { kill_at } => kill_at,
+        .Holding { look, .. } => .Some(look),
+        .Starting | .Running | .Killing { .. } | .Over => .None,
+    }
+}
+
+/// Starts Node: `arguments` is the whole command line, `environment` what it gets beside netd's own (`NAME=VALUE`).
+pub fn Supervisor.start(mut s: Supervisor, mut children: netd.children.Children, arguments: Vec<std.bytes.Bytes>, environment: Vec<str>, now: u64) needs { std.sys.Random, std.Log, netd.native.Native } {
+    if !(s.phase is .Starting) { return }
+    s.generation += 1
+    s.since = now
+    let told: Vec<str> = environment.clone()
+    told.push("${netd_wire.GENERATION_ENV}=${s.generation}")
+    try {
+        s.pid = children.start(arguments, told)?
+        s.phase = .Running
+        s.steps.push(.Node { pid: .Some(s.pid) })
+    } catch {
+        std.os.Errno { code } => {
+            std.Log.error("could not start the daemon", [.Str("error", netd.native.worded(code))])
+            s.code = 1
+            s.steps.push(.Restarting)
+            s.phase = .Waiting { until: now.saturating_add(s.backoff.after(0)), may_hold: false }
+        },
+    }
+}
+
+/// A child ended (`Children.turn`). True when it was Node.
+pub fn Supervisor.ended(mut s: Supervisor, mut children: netd.children.Children, ending: netd.children.Ending, now: u64) -> bool needs { std.sys.Fs, std.sys.Random, std.Log, netd.native.Native } {
+    if ending.pid != s.pid { return false }
+    match s.phase {
+        .Running | .Stopping { .. } => s.over(mut children, ending.code, now),
+        // What there is to keep of it is still being read, and says how it ended all the same.
+        .Gathering { verdict, at, until, .. } => s.phase = .Gathering { verdict, at, until, code: .Some(ending.code) },
+        .Killing { verdict, at, evidence } => {
+            let kept: netd.evidence.Evidence = evidence.clone()
+            s.write_down_kill(verdict, at, kept, now)
+            s.over(mut children, ending.code, now)
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// Node is stuck: it is killed once what it is doing has been kept. SIGKILL, never SIGTERM: Node's SIGTERM handler runs on the
+/// very event loop that is stuck, and were the loop to turn again the handler would stop the daemon cleanly, exit 0, and take netd
+/// and the container down with it. Nothing happens unless a Node runs.
+pub fn Supervisor.stuck(mut s: Supervisor, verdict: netd.vitals.Verdict, now: u64) needs { std.sys.Clock } {
+    if !(s.phase is .Running) { return }
+    let at: u64 = netd.records.now_ms()
+    s.phase = .Gathering { verdict, at, until: now.saturating_add(GATHERED_WITHIN), code: .None }
+    s.steps.push(.Gather { pid: s.pid, at })
+}
+
+/// What could be kept of the stuck Node.
+pub fn Supervisor.gathered(mut s: Supervisor, mut children: netd.children.Children, evidence: netd.evidence.Evidence, now: u64) needs { std.sys.Fs, std.sys.Random, std.Log, netd.native.Native } {
+    match s.phase {
+        .Gathering { verdict, at, code, .. } => {
+            std.Log.error("killing the stuck daemon; it restarts as after a crash")
+            match code {
+                .Some(ended) => {
+                    s.write_down_kill(verdict, at, evidence, now)
+                    s.over(mut children, ended, now)
+                },
+                .None => {
+                    children.signal(s.pid, netd.native.SIGKILL)
+                    s.phase = .Killing { verdict, at, evidence: evidence.clone() }
+                },
+            }
+        },
+        _ => (),
+    }
+}
+
+/// Stops Node, and with it netd: `Over` follows once Node has ended.
+pub fn Supervisor.stop(mut s: Supervisor, children: netd.children.Children, now: u64) needs { std.sys.Fs, std.sys.Clock, std.Log, netd.native.Native } {
+    if s.stopping { return }
+    s.stopping = true
+    match s.phase {
+        .Running => {
+            children.signal(s.pid, netd.native.SIGTERM)
+            s.phase = .Stopping { kill_at: .Some(now.saturating_add(STOP_GRACE)) }
+        },
+        .Holding { began, .. } => {
+            s.write_down_hold(began, now)
+            s.finish()
+        },
+        .Starting | .Waiting { .. } => s.finish(),
+        // Each comes to its own end, and ends netd then.
+        .Gathering { .. } | .Killing { .. } | .Stopping { .. } | .Reclaiming { .. } | .Over => (),
+    }
+}
+
+/// Does what is due by now.
+pub fn Supervisor.turn(mut s: Supervisor, mut children: netd.children.Children, now: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } {
+    let .Some(due) = s.due() else { return }
+    if now < due { return }
+    match s.phase {
+        .Gathering { .. } => s.gathered(mut children, netd.evidence.Evidence {}, now),
+        .Stopping { .. } => {
+            std.Log.warn("the daemon ignored SIGTERM for ${netd.span.show(STOP_GRACE)}; killing it")
+            children.signal(s.pid, netd.native.SIGKILL)
+            s.phase = .Stopping { kill_at: .None }
+        },
+        .Reclaiming { .. } => {
+            children.signal_group(s.pid, netd.native.SIGKILL)
+            s.back_off(mut children, now)
+        },
+        .Waiting { may_hold, .. } => {
+            let psi: Option<netd.records.Psi> = if may_hold && s.container.holds_restarts { netd.memguard.psi_of(s.container.cgroup) } else { .None }
+            if psi is .Some(pressure) && netd.memguard.holds_restart(psi) {
+                std.Log.warn("the sandbox is stalling on memory: the daemon's restart waits until it eases", [.Float("full_avg10", pressure.full_avg10)])
+                s.hold(now, now, psi)
+            } else {
+                s.start_again()
+            }
+        },
+        .Holding { began, .. } => s.hold(began, now, netd.memguard.psi_of(s.container.cgroup)),
+        .Starting | .Running | .Killing { .. } | .Over => (),
+    }
+}
+
+// Node is gone, with `code`. Its number is held for it still, so its group's is too.
+priv fn Supervisor.over(mut s: Supervisor, mut children: netd.children.Children, code: i32, now: u64) needs { std.sys.Fs, std.sys.Random, std.Log, netd.native.Native } {
+    s.code = code
+    s.steps.push(.Node { pid: .None })
+    if s.stopping || code == 0 || code == REFUSED_CONFIG {
+        std.Log.info("the daemon stopped", [.Int("code", code.to_i64())])
+        children.release(s.pid)
+        s.finish()
+        return
+    }
+    std.Log.error("the daemon crashed; restarting it", [.Int("code", code.to_i64()), .Str("ran", netd.span.show(now.saturating_sub(s.since)))])
+    s.steps.push(.Restarting)
+    // What a crashed daemon left in its process group is ended. Whatever it started without a group of its own (the translator,
+    // an `intentic` run) outlives it, nothing in the next daemon adopts it, and that daemon's own sweep reads only its own group,
+    // so each would run on beside its replacement. What is meant to outlive a restart starts in a group of its own (a service, an
+    // X display, a tmux pane), and this never reaches it. Agent runtimes (a pooled ACP agent, a turn's Codex or Pi) lead groups
+    // of their own too, so the daemon can stop each with everything it started, and the next daemon's boot sweep ends the ones a
+    // crash left, by their generation stamp.
+    if netd.children.group_of(s.pid).len() == 0 {
+        s.back_off(mut children, now)
+        return
+    }
+    std.Log.warn("the crashed daemon left processes behind; ending them", [.Uint("group", s.pid.to_u64())])
+    children.signal_group(s.pid, netd.native.SIGTERM)
+    s.phase = .Reclaiming { until: now.saturating_add(LEFTOVER_GRACE) }
+}
+
+priv fn Supervisor.back_off(mut s: Supervisor, mut children: netd.children.Children, now: u64) needs { std.sys.Random, netd.native.Native } {
+    children.release(s.pid)
+    let wait: u64 = s.backoff.after(now.saturating_sub(s.since))
+    s.phase = .Waiting { until: now.saturating_add(wait), may_hold: true }
+    if s.stopping { s.finish() }
+}
+
+priv fn Supervisor.start_again(mut s: Supervisor) {
+    s.phase = .Starting
+    s.steps.push(.Start)
+}
+
+priv fn Supervisor.finish(mut s: Supervisor) {
+    s.phase = .Over
+    s.steps.push(.Over { code: s.code })
+}
+
+// A restart after a crash or a kill is held while the sandbox stalls on memory (memguard's rule): a daemon started into a thrash
+// pages in its modules for minutes, misses its hello deadline and is killed again, and its restarts are the load. The pressure is
+// read every `hold_check`, until it eased or `hold_at_most` passed, and the hold is written down.
+priv fn Supervisor.hold(mut s: Supervisor, began: u64, now: u64, psi: Option<netd.records.Psi>) needs { std.sys.Fs, std.sys.Clock, std.Log } {
+    if netd.memguard.keeps_holding(psi, now.saturating_sub(began), s.container.hold_at_most) {
+        s.phase = .Holding { began, look: now.saturating_add(s.container.hold_check) }
+        return
+    }
+    s.write_down_hold(began, now)
+    s.start_again()
+}
+
+priv fn Supervisor.write_down_hold(mut s: Supervisor, began: u64, now: u64) needs { std.sys.Fs, std.sys.Clock, std.Log } {
+    let held: u64 = now.saturating_sub(began)
+    let psi: Option<netd.records.Psi> = netd.memguard.psi_of(s.container.cgroup)
+    let fields: Vec<std.log.Field> = [.Str("held", netd.span.show(held))]
+    if psi is .Some(pressure) { fields.push(.Float("full_avg10", pressure.full_avg10)) }
+    std.Log.info("the daemon's restart waited for memory", fields)
+    s.steps.push(.Record { line: netd.records.NetdKill {
+        at: netd.records.now_ms(),
+        kind: .RestartHeld,
+        pid: .None,
+        silent_ms: .None,
+        held_ms: .Some(held / netd.span.MILLISECOND),
+        psi,
+        evidence: .None,
+    } })
+}
+
+// What the kill of a stuck Node says: which verdict, the Node's pid, when netd moved on it, how long it had been silent by the
+// kill, what netd kept of it first, and the pressure of the moment.
+priv fn Supervisor.write_down_kill(mut s: Supervisor, verdict: netd.vitals.Verdict, at: u64, evidence: netd.evidence.Evidence, now: u64) needs { std.sys.Fs } {
+    s.steps.push(.Record { line: netd.records.NetdKill {
+        at,
+        kind: verdict.kind,
+        pid: .Some(s.pid),
+        silent_ms: .Some(now.saturating_sub(verdict.since) / netd.span.MILLISECOND),
+        held_ms: .None,
+        psi: netd.memguard.psi_of(s.container.cgroup),
+        evidence: .Some(evidence.clone()),
+    } })
+}

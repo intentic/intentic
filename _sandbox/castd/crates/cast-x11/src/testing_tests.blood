@@ -1,0 +1,143 @@
+/// What the tests of this package share: an Xvfb of a test's own, and a client drawing on it.
+namespace cast.x11.testing
+
+/// An Xvfb that dies with the test.
+pub struct Server {
+    pub child: std.sys.IoChild
+    pub display: cast.x11.Display
+}
+
+/// An Xvfb on the first free display from `first` on (every test has ten of its own, as they run side by side), 320x240 at
+/// depth 24, its framebuffer in shared memory when `shmem`, and gone with it. None, with the reason said, without one
+/// (`CASTD_TEST_XVFB`).
+pub fn xvfb(first: u16, shmem: bool) -> Option<Server>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.sys.Stdio, cast.x11.Native } {
+    let program: str = std.sys.Env.var_non_empty("CASTD_TEST_XVFB") ?? "/usr/bin/Xvfb"
+    if !((try std.sys.Fs.exists(program)).ok() ?? false) {
+        std.sys.Stdio.eprintln("a test stands down: it needs Xvfb (CASTD_TEST_XVFB)")
+        return .None
+    }
+    for number in first..first + 10 {
+        if is_taken(number.to_u64()) { continue }
+        // -noreset: a server that resets when its last client leaves refuses the next connection while it does. setpriv has
+        // the kernel end it with this process, however that ends.
+        let args: Vec<str> = [
+            "--pdeathsig", "KILL", program.clone(), ":$number", "-screen", "0", "320x240x24", "-nolisten", "tcp", "-noreset",
+        ]
+        if shmem { args.push("-shmem") }
+        let started: std.Result<std.sys.IoChild, std.sys.IoError> = try std.sys.spawn_io(std.sys.Command {
+            program: "setpriv",
+            args,
+            cwd: "",
+            stdout: .Null,
+            stderr: .Null,
+            timeout_ns: 0,
+        }, std.sys.SpawnOptions.piped())
+        let .Ok(child) = move started else { return .None }
+        let display: cast.x11.Display = cast.x11.Display { name: ":$number", authority: .None }
+        let until: u64 = std.sys.Clock.now() + 20_000_000_000
+        while std.sys.Clock.now() < until {
+            let tried: std.Result<cast.x11.Connection, cast.x11.wire.Error> = try cast.x11.connect(display)
+            if move tried is .Ok(c) {
+                c.close()
+                // The server that answers is this one, not another that took the display first.
+                if (try child.try_wait()).ok() is .Some(.None) { return .Some(Server { child: move child, display }) }
+                break
+            }
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        std.sys.IoChild.abort(move child)
+    }
+    std.sys.Stdio.eprintln("a test stands down: no Xvfb started on :$first to :${first + 9}")
+    .None
+}
+
+/// Whether a server has this display. A lock file whose server is gone, as one that is killed leaves it, does not count: the
+/// next server takes it over.
+pub fn is_taken(number: u64) -> bool needs { std.sys.Fs } {
+    let lock: Option<str> = try std.sys.Fs.read_text("/tmp/.X$number-lock")
+    let .Some(owner) = lock else { return false }
+    (try std.sys.Fs.exists("/proc/${owner.trim()}")).ok() ?? true
+}
+
+pub fn stop(move s: Server) needs { std.sys.Process, std.sys.Fs } {
+    let Server { child, display } = move s
+    std.sys.IoChild.abort(move child)
+    forget(display)
+}
+
+/// Removes what a server that was killed leaves of its display.
+pub fn forget(display: cast.x11.Display) needs { std.sys.Fs } {
+    if display.name.is_empty() { return }
+    let number: str = display.name[1..display.name.len()].clone()
+    for file in ["/tmp/.X$number-lock", "/tmp/.X11-unix/X$number"] { let _ = try std.sys.Fs.remove(file) }
+}
+
+/// The whole of the window drawn on, and whatever is inside it.
+pub fn paint(mut c: cast.x11.Connection, at: cast.x11.wire.Place, rgb: u32)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let gc: u32 = c.new_id()
+    let _ = c.send(cast.x11.wire.create_gc(gc, c.root.root, [
+        cast.x11.wire.Set { bit: cast.x11.wire.FOREGROUND, value: rgb },
+        cast.x11.wire.Set { bit: cast.x11.wire.SUBWINDOW_MODE, value: cast.x11.wire.INCLUDE_INFERIORS },
+    ]))?
+    c.must(cast.x11.wire.fill(c.root.root, gc, [at]))?
+}
+
+/// Numbers that look random and are the same each time.
+@derive(Copy)
+pub struct Dice { pub state: u64 }
+
+@overflow(wrap)
+pub fn roll(mut d: Dice, below: u64) -> u64 {
+    d.state ^= d.state << 13
+    d.state ^= d.state >> 7
+    d.state ^= d.state << 17
+    (d.state >> 8) % below
+}
+
+/// A server's answer to `hello` as Xvfb gives it: one screen of 320x240, one depth with one visual.
+pub fn answered() -> std.bytes.Bytes {
+    let b: std.bytes.Bytes = std.bytes.Bytes.zeroed(8 + 32 + 4 + 8 + 40 + 8 + 24)
+    b.set(0, 1)
+    b.put_u16_le(2, 11)
+    b.put_u16_le(6, ((b.len() - 8) / 4).to_u16())
+    b.put_u32_le(12, 0x20_0000)
+    b.put_u32_le(16, 0x1f_ffff)
+    b.put_u16_le(24, 3)
+    b.put_u16_le(26, 0xffff)
+    b.set(28, 1)
+    b.set(29, 1)
+    b.set(34, 8)
+    b.set(35, 255)
+    // The vendor's name and its padding, then a format.
+    b.set(44, 24)
+    b.set(45, 32)
+    b.put_u32_le(52, 0x47)
+    b.put_u16_le(72, 320)
+    b.put_u16_le(74, 240)
+    b.put_u16_le(76, 85)
+    b.put_u16_le(78, 64)
+    b.put_u32_le(84, 0x21)
+    b.set(90, 24)
+    b.set(91, 1)
+    b.put_u16_le(94, 1)
+    b
+}
+
+
+/// What a refusal says; nothing for none.
+pub fn words(e: Option<cast.x11.wire.Error>) -> str {
+    match e {
+        .Some(why) => why.words(),
+        .None => "",
+    }
+}
+
+/// What a test needs to be there.
+pub fn some<T>(move x: Option<T>) -> T fails { std.NotFound } {
+    match move x {
+        .Some(v) => v,
+        .None => fail std.NotFound {},
+    }
+}

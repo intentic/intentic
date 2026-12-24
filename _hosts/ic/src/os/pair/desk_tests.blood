@@ -1,0 +1,135 @@
+/// The desk over real sockets, and the console's bytes on their way to a line.
+namespace ic.os.pair.desk
+
+@derive(Copy, Eq, Show)
+priv enum End { Client { at: u64 } }
+
+priv struct Held {
+    stream: reactor.Stream
+    got: Vec<u8> = []
+    over: bool = false
+}
+
+/// The page on a port of its own, its visitors, and what it was asked.
+priv linear struct Scene {
+    lobby: Lobby
+    w: reactor.Loop<End, u8>
+    clients: Vec<Held> = []
+    asked: Vec<ic.os.pair.http.Request> = []
+}
+
+priv fn Scene.open() -> Scene needs { reactor.System } fails { reactor.Failed } {
+    let w: reactor.Loop<End, u8> = reactor.Loop.open<End, u8>(reactor.Config { linger: 20_000_000 })?
+    errdefer reactor.Loop.shut<End, u8>(move w)
+    let lobby = Lobby.open(0, std.sys.Ipv4Addr.LOCALHOST)?
+    Scene { lobby: move lobby, w: move w }
+}
+
+priv fn Scene.shut(move s: Scene) needs { reactor.System } {
+    let Scene { lobby, w, .. } = move s
+    lobby.shut()
+    w.shut()
+}
+
+priv fn Scene.come(mut s: Scene, wire: [u8]) -> u64 needs { reactor.System } {
+    let at = s.clients.len()
+    let stream = s.w.connect(.Ip { addr: std.sys.SocketAddr.localhost(s.lobby.port()) }, .Client { at }, 5_000_000_000)
+    let _ = s.w.write(stream, wire)
+    s.clients.push(Held { stream })
+    at
+}
+
+priv fn Scene.turn(mut s: Scene) needs { reactor.System } fails { reactor.Failed } {
+    let heard: Vec<ic.os.pair.http.Request> = []
+    s.lobby.turn(std.time.millis(1), { word =>
+        // Something else on this machine may ask every port it finds for its first page.
+        if word is .Asked { request } && request.host == .Some("box") { heard.push(request.clone()) }
+        Reply.Answer { bytes: b"HTTP/1.1 200 OK\r\n\r\nhere".to_vec() }
+    })?
+    s.asked.append_move(move heard)
+    let events: Vec<reactor.Event<End, u8>> = []
+    s.w.wait(mut events, .Some(1_000_000))?
+    for event in events {
+        match event {
+            .Readable { who: .Client { at }, stream } => {
+                s.clients[at].got.push_bytes(s.w.input(stream))
+                s.w.skip(stream, s.w.input(stream).len())
+                if s.w.is_ended(stream) { s.clients[at].over = true; s.w.close(stream) }
+            },
+            .Closed { who: .Client { at }, .. } => s.clients[at].over = true,
+            _ => (),
+        }
+    }
+}
+
+/// Goes on until every visitor from `from` on is through, ten seconds at most.
+priv fn Scene.settle(mut s: Scene, from: u64 = 0) -> bool needs { reactor.System } fails { reactor.Failed } {
+    let deadline = std.sys.Clock.now() + 10_000_000_000
+    while s.clients[from..].any({ client => !client.over }) {
+        if std.sys.Clock.now() > deadline { return false }
+        s.turn()?
+    }
+    true
+}
+
+test "a whole request is read off a socket and answered once" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open()?
+        defer s.shut()
+        let body = "code=vphf3wkQ7xK"
+        let wire = "POST /pair HTTP/1.1\r\nHost: box\r\nContent-Length: ${body.len()}\r\n\r\n$body"
+        let _ = s.come(std.bytes.of_str(wire))
+        // A second request behind the first is nobody's.
+        let _ = s.come(std.bytes.of_str("$wire$wire"))
+        assert s.settle()?
+        for client in s.clients { assert client.got == b"HTTP/1.1 200 OK\r\n\r\nhere".to_vec() }
+        assert s.asked.len() == 2 && s.asked.all({ request => request.body == body })
+    }
+}
+
+test "what is no request is told so and one address holds only its share" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open()?
+        defer s.shut()
+        let _ = s.come(b"\x16\x03\x01\x02\x00\x01\r\n\r\n")
+        let _ = s.come(b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n")
+        assert s.settle()?
+        for client in s.clients { assert std.bytes.starts_with(client.got, b"HTTP/1.1 400 Bad Request\r\n") }
+        // Silent ones hold their places, and the one past the share is cut off.
+        let from = s.clients.len()
+        for _ in 0..EACH { let _ = s.come(b"GET / HT") }
+        let deadline = std.sys.Clock.now() + 10_000_000_000
+        while s.lobby.visits.fold(0u64, { n, visit => if visit.by > 0 { n + 1 } else { n } }) < EACH && std.sys.Clock.now() < deadline { s.turn()? }
+        let late = s.come(b"GET / HTTP/1.1\r\nHost: box\r\n\r\n")
+        assert s.settle(late)?
+        assert s.clients[late].got.is_empty()
+        // Their time over, they are told, and the places are free again.
+        for place in 0..s.lobby.visits.len() { if s.lobby.visits[place].by > 0 { s.lobby.visits[place].by = 1 } }
+        assert s.settle(from)?
+        let next = s.come(b"GET / HTTP/1.1\r\nHost: box\r\n\r\n")
+        assert s.settle(next)?
+        assert std.bytes.ends_with(s.clients[next].got, b"here")
+    }
+}
+
+test "what is typed is passed on line by line and its end closes the console" {
+    provide { ic.fake.Quiet } {
+        std.sys.Stdio.Capture.feed(b"\nfirst\r\n\xffsecond\n")
+        std.sys.Stdio.Capture.feed(std.Vec.filled<u8>(3 * ic.os.pair.code.PASTE_MAX, 'x'))
+        std.sys.Stdio.Capture.feed(b"\nlast")
+        let typing = Typing {}
+        let lines: Vec<str> = []
+        let left = 0u64
+        for _ in 0..50 {
+            if !typing.open { break }
+            typing.read({ word =>
+                match word { .Typed { line } => lines.push(line.clone()), .Left => left += 1, _ => () }
+                Reply.Go
+            })
+        }
+        assert left == 1 && !typing.open
+        assert lines.len() == 5
+        assert lines[..3] == ["", "first\r", "\u{fffd}second"]
+        assert lines[3].len() == ic.os.pair.code.PASTE_MAX && lines[4] == "last"
+    }
+}

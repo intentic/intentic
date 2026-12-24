@@ -597,51 +597,23 @@ fn connect(
     // Two attempts: the loopback shortcut (127.0.0.1:<derived port>:8787, a browser on this machine skipping
     // the tunnel) is the one part whose failure doesn't mean a broken sandbox — docker refuses the WHOLE
     // launch when the port is held, so the retry drops just the shortcut.
-    let first = docker::run_argv(&argv, &log);
-    let mut took: Option<(String, Vec<String>)> =
-        first.as_ref().ok().map(|said| (said.clone(), argv.clone()));
-    if first.is_err() {
-        docker::quiet(&["rm", "-f", &container]);
+    let bare = || {
         // Everything optional comes off together on the retry, as on a recreate's: the loopback shortcut and every
         // runtime directive whose probe passed but whose run may still not.
         let all_optional: Vec<String> = probes.iter().map(|probe| probe.token.clone()).collect();
-        let retry =
-            match contract::run_command(&request, &env_pairs, true, &all_optional, &[], &log)
-                .and_then(|retry| {
-                    crate::os::policy::sandbox_run(crate::sandbox::labels::into_run(
-                        &retry,
-                        &with_swap(&retry),
-                    ))
-                }) {
-                Ok(retry) => retry,
-                Err(err) => match &replacing {
-                    Some(replacing) => bail!("{}{}", err.0, replacing.put_back(&err.0, &log)),
-                    None => return Err(err),
-                },
-            };
-        let retried = docker::run_argv(&retry, &log);
-        if let Err(refusal) = &retried {
-            let left = match &replacing {
-                Some(replacing) => {
-                    replacing.put_back(&format!("starting it again failed: {refusal}"), &log)
-                }
-                None => {
-                    docker::quiet(&["rm", "-f", &container]);
-                    remove_made(&made)
-                }
-            };
-            bail!(
-                "starting the sandbox failed — the full docker error is saved to {}.\n{refusal}{left}",
-                log.path.display()
-            );
+        let retry = contract::run_command(&request, &env_pairs, true, &all_optional, &[], &log)?;
+        crate::os::policy::sandbox_run(crate::sandbox::labels::into_run(&retry, &with_swap(&retry)))
+    };
+    let undo = |why: &str| match &replacing {
+        Some(replacing) => replacing.put_back(why, &log),
+        None => {
+            docker::quiet(&["rm", "-f", &container]);
+            remove_made(&made)
         }
-        ui::note("started without the local shortcut (its port is taken) — this browser reaches the sandbox over its tunnel.");
-        took = retried.ok().map(|said| (said, retry));
-    }
+    };
+    let (said, ran) = launched(&container, argv, &bare, &undo, &log)?;
     // The engine may have dropped the swap bound the run line asked for, and said so only in a warning (containment.rs).
-    if let Some((said, ran)) = &took {
-        crate::sandbox::containment::after_launch(&slug, ran, said);
-    }
+    crate::sandbox::containment::after_launch(&slug, &ran, &said);
     // Its egress rules at once, before it is waited on (sandbox/egress): a machine whose baseline fences every sandbox
     // fences this one from its first minute, and a replaced sandbox keeps the policy its record holds.
     crate::sandbox::egress::after_start(&slug);
@@ -882,7 +854,7 @@ impl Replacing {
         }
         crate::record::read(slug)?;
         let record = recreate::supersede_swap(slug, mirror::reconcile(slug))?;
-        let env = docker::container_env_nul(container)?;
+        let env = docker::given_env_nul(container)?;
         let value = |name: &str| {
             String::from_utf8_lossy(&env)
                 .split('\0')
@@ -890,17 +862,18 @@ impl Replacing {
                 .filter(|value| !value.is_empty())
         };
         // A build a live apply put into this container is what it runs, and what its reinstall keeps (live_apply).
-        let applied = crate::sandbox::live_apply::applied::of_container(slug, container);
+        let applied = crate::sandbox::live_apply::applied::of_container(slug, container)?;
         let environment_hash = applied
             .as_ref()
             .and_then(|applied| applied.hash.clone())
             .or_else(|| value("SANDBOX_ENVIRONMENT_HASH"));
         // The environment's runtime directives, from its recipe, as a reshape reads them for the image it keeps.
+        // Only those the container was started with: the owner reviewed no recipe for this run.
         let runtime_lines = if environment_hash.is_some() {
-            let dir = tempfile::tempdir()?;
-            let path = dir.path().join("overlay.Dockerfile");
-            recreate::stage_overlay(container, &path)?;
-            recreate::runtime_lines(&std::fs::read_to_string(&path).unwrap_or_default())
+            let recipe = recreate::approved_recipe(container)?;
+            let kept = crate::sandbox::granted::of_container(container).keep(&recipe);
+            kept.say(slug);
+            recreate::runtime_lines(&kept.recipe)
         } else {
             String::new()
         };
@@ -1027,6 +1000,34 @@ pub(crate) fn make_volumes(slug: &str) -> Vec<String> {
     .filter(|(name, kind)| create_volume(name, slug, *kind))
     .map(|(name, _)| name)
     .collect()
+}
+
+/// Starts the container with `argv`, or with `bare`, the line without what this computer may refuse. Answers what docker
+/// said and the line that started it. When neither does, `undo` takes back what this setup had done, and its words end
+/// the failure.
+fn launched(
+    container: &str,
+    argv: Vec<String>,
+    bare: &dyn Fn() -> Result<Vec<String>>,
+    undo: &dyn Fn(&str) -> String,
+    log: &Log,
+) -> Result<(String, Vec<String>)> {
+    if let Ok(said) = docker::run_argv(&argv, log) {
+        return Ok((said, argv));
+    }
+    docker::quiet(&["rm", "-f", container]);
+    let bare = bare().map_err(|err| util::Fail(format!("{}{}", err.0, undo(&err.0))))?;
+    match docker::run_argv(&bare, log) {
+        Ok(said) => {
+            ui::note("started without the local shortcut (its port is taken) — this browser reaches the sandbox over its tunnel.");
+            Ok((said, bare))
+        }
+        Err(refusal) => bail!(
+            "starting the sandbox failed — the full docker error is saved to {}.\n{refusal}{}",
+            log.path.display(),
+            undo(&format!("starting it again failed: {refusal}"))
+        ),
+    }
 }
 
 /// Remove the volumes this run made, after a launch that never started: they hold nothing yet. Says which could not
@@ -1364,28 +1365,19 @@ fn run_agent_script(url: &str, what: &str, vars: &[(&str, &str)]) -> bool {
         let Ok(script) = response.body_mut().read_to_string() else {
             return false;
         };
-        let mut cmd = match (
-            docker::is_root(),
-            std::env::var("SUDO_USER")
-                .ok()
-                .filter(|user| !user.is_empty()),
-        ) {
-            (true, Some(user)) => {
-                let mut sudo = std::process::Command::new("sudo");
-                sudo.args(["-u", &user, "-H", "sh"]);
-                sudo
-            }
+        let person = std::env::var("SUDO_USER")
+            .ok()
+            .filter(|user| !user.is_empty());
+        let mut cmd = match (docker::is_root(), person) {
             (true, None) => {
                 ui::warn(&format!(
                     "skipping {what} — running as root with no invoking user to install it for."
                 ));
                 return false;
             }
-            _ => std::process::Command::new("sh"),
+            (true, person) => shell_for(person.as_deref(), vars),
+            (false, _) => shell_for(None, vars),
         };
-        for (key, value) in vars {
-            cmd.env(key, value);
-        }
         cmd.stdin(std::process::Stdio::piped());
         let Ok(mut child) = cmd.spawn() else {
             return false;
@@ -1418,6 +1410,20 @@ fn run_agent_script(url: &str, what: &str, vars: &[(&str, &str)]) -> bool {
         }
         cmd.status().map(|status| status.success()).unwrap_or(false)
     }
+}
+
+/// `sh`, or `sudo`'s for the person who typed it. sudo hands on none of this run's variables unless they are named, and
+/// a pairing token on a command line would be there for every user of the machine to read.
+#[cfg(unix)]
+fn shell_for(user: Option<&str>, vars: &[(&str, &str)]) -> std::process::Command {
+    let mut cmd = std::process::Command::new(if user.is_some() { "sudo" } else { "sh" });
+    if let Some(user) = user {
+        let names: Vec<&str> = vars.iter().map(|(name, _)| *name).collect();
+        cmd.arg(format!("--preserve-env={}", names.join(",")))
+            .args(["-u", user, "-H", "sh"]);
+    }
+    cmd.envs(vars.iter().copied());
+    cmd
 }
 
 /// The card this machine gets in the sandbox — one of the OS slugs the bundled devices extension declares.
@@ -1501,6 +1507,74 @@ pub fn machine_label() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::World;
+
+    #[test]
+    fn a_first_setup_that_never_starts_leaves_none_of_the_volumes_it_made() {
+        let world = World::new();
+        world.docker.said("rm", "");
+        world.docker.said("volume rm", "");
+        world.docker.refused("run -d", "the port is taken");
+        let line = |words: &str| words.split(' ').map(str::to_string).collect::<Vec<_>>();
+        let made = line("intentic-workspace-new intentic-history-new");
+        let start = |bare: &dyn Fn() -> Result<Vec<String>>| {
+            world.docker.forget();
+            let ended = launched(
+                "intentic-sandbox-new",
+                line("run -d --name intentic-sandbox-new -p 1:1 img"),
+                bare,
+                &|_| remove_made(&made),
+                &crate::world::log(),
+            );
+            (ended, world.docker.ran_with("volume rm").len())
+        };
+        // Neither when the image answers no second line, nor when docker refuses that one too.
+        let (ended, gone) = start(&|| bail!("the image did not answer"));
+        assert!(ended.unwrap_err().0.starts_with("the image did not answer"));
+        assert_eq!(gone, 2);
+        let (ended, gone) = start(&|| Ok(line("run -d --name intentic-sandbox-new img")));
+        assert!(ended.unwrap_err().0.contains("the port is taken"));
+        assert_eq!(gone, 2);
+        // One that starts keeps them.
+        world.docker.on(
+            "run -d --name intentic-sandbox-new img",
+            crate::world::Reply::Warned("no swap limit".into()),
+        );
+        let (ended, gone) = start(&|| Ok(line("run -d --name intentic-sandbox-new img")));
+        assert_eq!(ended.unwrap().0, "no swap limit");
+        assert_eq!(gone, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_installer_under_sudo_is_handed_its_variables_and_none_is_on_its_command_line() {
+        let vars = [("SYNC_DIR", "/home/ada/work"), ("SYNC_PAIR_TOKEN", "t0p")];
+        for (user, line) in [
+            (None, vec!["sh"]),
+            (
+                Some("ada"),
+                vec![
+                    "sudo",
+                    "--preserve-env=SYNC_DIR,SYNC_PAIR_TOKEN",
+                    "-u",
+                    "ada",
+                    "-H",
+                    "sh",
+                ],
+            ),
+        ] {
+            let cmd = shell_for(user, &vars);
+            let said: Vec<_> = std::iter::once(cmd.get_program())
+                .chain(cmd.get_args())
+                .collect();
+            assert_eq!(said, line);
+            let given: Vec<_> = cmd
+                .get_envs()
+                .filter_map(|(name, value)| Some((name.to_str()?, value?.to_str()?)))
+                .collect();
+            assert_eq!(given, vars);
+        }
+    }
 
     /* A SANDBOX THIS MACHINE ALREADY HAS (2026-10-07). */
     #[test]
@@ -1775,5 +1849,38 @@ mod tests {
         // The trap this function exists for: a TAG colon is not a port. `intentic-sandbox:dev` has a colon
         // but no slash, so reading "contains a colon" alone would call it a registry and try to pull it.
         assert!(is_registryless("intentic-sandbox:dev"));
+    }
+
+    #[test]
+    fn a_sandbox_that_is_replaced_keeps_the_privileges_it_had_and_gains_none_from_its_recipe() {
+        let world = World::new();
+        let docker = &world.docker;
+        docker.said("", "");
+        docker.said("container inspect", "/intentic-sandbox-lab\n");
+        docker.said(
+            "inspect --format {{.HostConfig.Privileged}}",
+            "false\nnull\n[]\n[{\"Capabilities\":[[\"gpu\"]]}]\n",
+        );
+        world.environment(&["SANDBOX_ENVIRONMENT_HASH=feedface"], &["PATH=/bin"]);
+        docker.refused("cp", "Error response from daemon: Could not find the file");
+        let recipe = format!("cp intentic-sandbox-lab:{}", recreate::APPROVED_FILE);
+        docker.copies(
+            &recipe,
+            "FROM ghcr.io/intentic/sandbox:stable\n# intentic:runtime --gpus=all --privileged\nRUN true\n",
+        );
+        let take = || {
+            Replacing::take(
+                "lab",
+                "intentic-sandbox-lab",
+                "intentic-sandbox-lab.previous",
+            )
+        };
+        assert_eq!(
+            take().unwrap().runtime_lines,
+            "# intentic:runtime --gpus=all"
+        );
+        // And one whose recipe cannot be read is not replaced by one that has none.
+        docker.refused(&recipe, "the engine is busy");
+        assert!(take().is_err());
     }
 }

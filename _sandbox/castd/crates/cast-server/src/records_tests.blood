@@ -1,0 +1,93 @@
+/// Screenshots and recordings over the control socket, the test in place of the capture loop.
+namespace cast.server
+
+/// A video message: a keyframe with its SPS and PPS, or a delta.
+fn frame(id: u32, key: bool, len: u64, captured: u64) -> cast.message.Out {
+    let payload: Vec<u8> = if key {
+        b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee\x00\x00\x00\x01\x65\x01\x02".to_vec()
+    } else {
+        b"\x00\x00\x00\x01\x41\x03".to_vec()
+    }
+    while payload.len() < len { payload.push(7) }
+    let header: browser_wire.MediaHeader = browser_wire.MediaHeader {
+        kind: browser_wire.MEDIA_VIDEO, flags: if key { browser_wire.MEDIA_KEY } else { 0 }, id,
+        ..std.Default.default<browser_wire.MediaHeader>()
+    }
+    .Media { media: std.sync.Shared.new(cast.message.Media { header, captured, payload }), clip: .Whole }
+}
+
+/// Sends the newest viewer of the hub a keyframe and a delta.
+priv fn film(hub: cast.hub.Hub) needs { std.sys.Clock } {
+    let id: u64 = hub.state.with({ mut s => if s.clients.is_empty() { 0 } else { s.clients[s.clients.len() - 1].id } })
+    let now: u64 = std.sys.Clock.now()
+    hub.send(id, frame(1, true, 0, now))
+    hub.send(id, frame(2, false, 0, now + 16 * MS))
+}
+
+fn recordings(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System } {
+    let seen: Vec<str> = [body_of(ask(path, "POST", "/record/start"))]
+    film(hub)
+    seen.push(movie(ask(path, "POST", "/record/stop?id=1")))
+    // Once: it is gone then, as one is that never was.
+    seen.push(body_of(ask(path, "POST", "/record/stop?id=1")))
+    seen.push(body_of(ask(path, "POST", "/record/stop")))
+    seen.push(body_of(ask(path, "POST", "/record/start?file=..%2Fa.mp4")))
+    seen.push(body_of(ask(path, "POST", "/record/start?file=a.mp4")))
+    film(hub)
+    let kept: str = body_of(ask(path, "POST", "/record/stop?id=2"))
+    seen.push("${kept.starts_with("{\"bytes\":")} ${kept.ends_with("/a.mp4\"}")}")
+    seen.push("${body_of(ask(path, "POST", "/record/start?file=a.mp4")).contains("a.mp4")}")
+    // Nothing was shown while it ran.
+    seen.push(body_of(ask(path, "POST", "/record/start")))
+    seen.push(body_of(ask(path, "POST", "/record/stop?id=3")))
+    // A recorder for each of so many, and no more.
+    for _ in 0..RECORDINGS { let _ = ask(path, "POST", "/record/start") }
+    seen.push(body_of(ask(path, "POST", "/record/start")))
+    for i in 0..RECORDINGS { let _ = ask(path, "POST", "/record/stop?id=${4 + i}") }
+    seen.push(body_of(ask(path, "POST", "/record/start")))
+    seen
+}
+
+/// What an answer with a movie is; its bytes are not text.
+priv fn movie(answer: str) -> str {
+    if answer.contains("content-type: video/mp4") && answer.contains("filename=\"castd.mp4\"") { "a movie" } else { answer.clone() }
+}
+
+test "a recording is started, stopped once, and one too many is refused" {
+    provide { Ground } {
+        assert same(watched(.Recorded, "record", false)?, [
+            "{\"id\":1,\"max_seconds\":60}", "a movie", "{\"error\":\"no such recording\"}", "{\"error\":\"no such recording\"}",
+            "{\"error\":\"file must be a plain name ending .mp4: [A-Za-z0-9._-]{5,128}, no leading dot\"}", "{\"id\":2,\"max_seconds\":60}",
+            "true true", "true", "{\"id\":3,\"max_seconds\":60}", "{\"error\":\"no frames were recorded\"}", "{\"error\":\"too many recordings\"}",
+            "{\"id\":12,\"max_seconds\":60}", "exit 7",
+        ])
+    }
+}
+
+/// Answers whoever asks the hub for a picture, once.
+priv fn develop(hub: cast.hub.Hub) needs { std.sys.Clock } {
+    let until: u64 = std.sys.Clock.now() + 5000 * MS
+    while hub.state.with({ mut s => s.snapshots.is_empty() }) && std.sys.Clock.now() < until { std.time.sleep(std.time.millis(1)) }
+    let shot: std.sync.Shared<cast.record.Snapshot> = std.sync.Shared.new(cast.record.Snapshot {
+        size: cast.geometry.Size { w: 2, h: 2 }, bgrx: Vec.filled(16, 9u8), seq: 41,
+    })
+    hub.answer_snapshots(shot)
+    std.sync.Shared.release(move shot)
+}
+
+fn shots(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System, std.tasks.Tasks } {
+    let picture: str = scope {
+        let asker = fork { ask(path, "GET", "/screenshot") }
+        develop(hub)
+        asker.join_ok()
+    }
+    let late: str = ask(path, "GET", "/screenshot")
+    let all: bool = picture.contains("content-type: image/png") && picture.contains("x-castd-seq: 41\r\n") && picture.contains("cache-control: no-store")
+    ["picture $all", "${late[9..12].clone()} ${body_of(late)}"]
+}
+
+test "a screenshot is the capture loop's next picture, or a refusal after five seconds" {
+    provide { Ground } {
+        assert same(watched(.Shot, "shot", false)?, ["picture true", "503 {\"error\":\"no frame from capture\"}", "exit 7"])
+    }
+}

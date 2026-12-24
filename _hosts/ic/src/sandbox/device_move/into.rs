@@ -5,16 +5,20 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::out::accept_within;
+use super::meet::{self, Welcome};
+use super::out::Verdict;
 use super::receive::{self, Carried, Hands, Mode};
 use super::warm::{self, BaseOffer};
-use super::wire::{self, Keys, Kind, MoveKey, Session};
-use super::{arrival, here_target, peer_path, peer_wake_path, say, update, Plan, VERSION};
-use crate::docker::{self, Target};
+use super::wire::{self, Keys, Kind, Session};
+use super::{
+    arrival, free_helper, helper_gone, here_target, peer_path, peer_wake_path, quoted, say, update,
+    Plan, VERSION,
+};
+use crate::docker::{self, Presence, Target};
 use crate::engine::moves;
 use crate::logfile::{intentic_home, Log};
 use crate::sandbox::compose_out::{self, HostStamps};
-use crate::sandbox::{at_rest, container_of, is_slug, labels, parked_of, side, takeover};
+use crate::sandbox::{at_rest, container_of, is_slug, labels, lock, parked_of, side, takeover};
 use crate::util::{bail, Fail, Result};
 
 /* THE TARGET'S HALF (`ic sandbox move-in`). Everything that can fail without the sandbox stopping fails here first, while
@@ -24,17 +28,21 @@ the recipe the image's tag names. Only then does it listen, print its hkem/1 pub
 ready Ack offers the warm move, and the copy this computer still keeps of the sandbox from when it moved away, if any
 (mod.rs "THE WARM MOVE"); that copy is left untouched until the source's first manifest says whether it is used. */
 
-/// How long a prepared target waits for its source to connect and prove itself.
-const CONNECT_WAIT: Duration = Duration::from_secs(15 * 60);
-/// How long the source's key may take to reach this run once a greeting is in (`move-in --peer`).
-const PEER_WAIT: Duration = Duration::from_secs(3 * 60);
+/// The most a plan may hold.
+const MOST_PLAN: u64 = 16 * 1024 * 1024;
+/// How long the container of a move that failed is tried to be removed, while an engine is busy or being started again.
+const UNDO_WAIT: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 10 * 60 * 1000 });
+/// How long between two such tries.
+const UNDO_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 5000 });
+/// How long the source is waited for to say that it knows what became of the sandbox, and a source that was told that
+/// it failed to have read that.
+const ANSWER_WAIT: Duration = Duration::from_secs(60);
+const READING_WAIT: Duration = Duration::from_secs(10);
 /// How long a started sandbox has to say its tunnel is up.
 const TUNNEL_WAIT: Duration = Duration::from_secs(10 * 60);
 /// How long the stream may say nothing: the source measures and lists each volume (`du`, the file manifest) before
 /// its first byte, which takes minutes on a large one; its own reader is killed if it stalls (stream.rs).
 const QUIET: Duration = Duration::from_secs(60 * 60);
-/// Greetings from strangers tolerated before the move gives up on the port.
-const MAX_STRANGERS: u32 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Manager {
@@ -72,10 +80,24 @@ pub fn run(args: InArgs) -> Result<()> {
     let Some(manager) = Manager::parse(&args.manager) else {
         bail!("--manager is `ic` or `compose`, not '{}'.", args.manager);
     };
+    let plan = plan_of(&args)?;
+    docker::require_daemon()?;
+    super::recover();
+    let log = Log::create_named("move", &format!("move-in-{}", args.slug))?;
+    // To the end: nothing else of ic's makes a sandbox of this name meanwhile.
+    let _held = lock::hold_for_person(&args.slug)?;
+    take_in(&args.move_id, &plan, manager, &log)
+}
+
+/// The source's plan, as it was handed over.
+fn plan_of(args: &InArgs) -> Result<Plan> {
     let text = match args.plan.as_deref() {
         Some("-") => {
             let mut text = String::new();
-            std::io::stdin().read_to_string(&mut text)?;
+            std::io::stdin()
+                .take(MOST_PLAN)
+                .read_to_string(&mut text)
+                .map_err(|err| Fail(format!("could not read stdin ({err})")))?;
             text
         }
         Some(text) => text.to_string(),
@@ -87,43 +109,88 @@ pub fn run(args: InArgs) -> Result<()> {
         bail!("the other computer's ic is newer than this one: update ic here (it updates with this computer's agent), then move again.");
     }
     if plan.slug != args.slug {
-        bail!("the plan is for {}, not {}.", plan.slug, args.slug);
+        bail!(
+            "the plan is for {}, not {}.",
+            quoted(&plan.slug, 80),
+            args.slug
+        );
     }
-    docker::require_daemon()?;
-    super::recover();
-    let log = Log::create_named("move", &format!("move-in-{}", args.slug))?;
-    update(&args.move_id, |attempt| {
-        attempt.slug = args.slug.clone();
-        attempt.role = "target".into();
-    })?;
-    let beating = super::beat(&args.move_id);
-    let received = receive(&args.move_id, &plan, manager, &log);
+    if let Some(why) = super::unusable(&plan) {
+        bail!("{why}");
+    }
+    Ok(plan)
+}
+
+/// How the move ended on this computer.
+#[derive(Debug, PartialEq)]
+struct Settled {
+    verdict: Verdict,
+    /// What of a failed move could not be taken away again.
+    left: Option<String>,
+    /// The sandbox's container is among that, so whether it runs here is not known.
+    in_doubt: bool,
+}
+
+/// The whole of it, under the move's entry.
+fn take_in(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()> {
+    let slug = &plan.slug;
+    super::begin(move_id, slug, "target")?;
+    let beating = super::beat(move_id);
+    // For what fails before the source is let in there is nobody to tell.
+    let settled =
+        receive(move_id, plan, manager, log).unwrap_or_else(|Fail(why)| undone(move_id, slug, why));
     drop(beating);
-    let _ = std::fs::remove_file(peer_path(&args.move_id));
-    match received {
-        Ok(()) => {
-            super::finish(&args.move_id);
-            Ok(())
+    for file in [peer_path(move_id), peer_wake_path(move_id)] {
+        let _ = std::fs::remove_file(file);
+    }
+    if let Verdict::Failed(why) = settled.verdict {
+        say(slug, "failed", json!({ "reason": why }));
+        let left = settled
+            .left
+            .as_deref()
+            .unwrap_or("What this computer made for it is removed.");
+        bail!("{slug} was not moved here: {why} {left}");
+    }
+    Ok(())
+}
+
+/// Takes away again what this move made here.
+fn undone(move_id: &str, slug: &str, why: String) -> Settled {
+    let verdict = Verdict::Failed(why);
+    let began = Instant::now();
+    // allow(product-polling): docker still removing what this made says nothing when it is done; a bounded number of tries.
+    while let Some(left) = super::taken_away(move_id) {
+        let container = container_of(slug);
+        let stays =
+            super::attempt_of(move_id).is_some_and(|kept| kept.containers.contains(&container));
+        if !stays {
+            return Settled {
+                verdict,
+                left: Some(left),
+                in_doubt: false,
+            };
         }
-        Err(Fail(reason)) => {
-            if let Some(attempt) = super::load()
-                .attempts
-                .into_iter()
-                .find(|a| a.move_id == args.move_id)
-            {
-                super::remove_made(&attempt, &here_target());
-            }
-            super::finish(&args.move_id);
-            say(&args.slug, "failed", json!({ "reason": reason }));
-            bail!(
-                "{} was not moved here: {reason} What this computer made for it is removed.",
-                args.slug
-            )
+        if began.elapsed() > UNDO_WAIT {
+            return Settled {
+                verdict,
+                left: Some(format!(
+                    "{left} The other computer was not told that it failed, since its copy would then start while this one may run."
+                )),
+                in_doubt: true,
+            };
         }
+        std::thread::sleep(UNDO_PAUSE);
+    }
+    Settled {
+        verdict,
+        left: None,
+        in_doubt: false,
     }
 }
 
-fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()> {
+/// Gets ready, lets the source in, takes the sandbox from it and tells it what became of that. Fails for what happens
+/// before the source is there.
+fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<Settled> {
     let slug = &plan.slug;
     say(slug, "checking", json!({}));
     let fresh_nix = super::leaves_nix_behind(plan, super::engine_arch(&here_target()).as_deref());
@@ -144,78 +211,119 @@ fn receive(move_id: &str, plan: &Plan, manager: Manager, log: &Log) -> Result<()
         "ready",
         json!({ "publicKey": wire::encode_key(&keys.public), "listen": lan_addresses(port), "port": port, "warm": true, "base": offer.is_some() }),
     );
-    let (mut connection, mut session) = admit(&listener, keys, move_id)?;
-    // Past here, a failure is told to the source as the verdict it waits for, so it starts its sandbox again at once.
-    let made = (|| -> Result<String> {
-        session.send.send(
-            &mut connection,
-            Kind::Ack,
-            warm::ack(need_image, fresh_nix, offer.as_ref())
-                .to_string()
-                .as_bytes(),
-        )?;
-        let mut hands = DockerHands {
-            move_id: move_id.to_string(),
-            plan,
-            on: here_target(),
-            kept,
-            fresh_nix,
-            staging: arrival::staging(move_id),
+    let word = warm::ack(need_image, fresh_nix, offer.as_ref());
+    let (mut connection, mut session) =
+        meet::admit(&listener, &keys, move_id, &word, Welcome::default())?;
+    let mut hands = DockerHands {
+        move_id: move_id.to_string(),
+        plan,
+        on: here_target(),
+        kept,
+        fresh_nix,
+        staging: arrival::staging(move_id),
+    };
+    Ok(settle(
+        &mut connection,
+        &mut session,
+        &mut hands,
+        manager,
+        log,
+    ))
+}
+
+/// The sandbox taken from its source, which is there, and made here or taken away again. The source is told which, once
+/// it is so.
+fn settle(
+    connection: &mut TcpStream,
+    session: &mut Session,
+    hands: &mut DockerHands,
+    manager: Manager,
+    log: &Log,
+) -> Settled {
+    let plan = hands.plan;
+    let slug = &plan.slug;
+    let settled = match take_and_make(connection, session, hands, manager, log) {
+        Ok(host) => Settled {
+            verdict: Verdict::Up { host },
+            left: None,
+            in_doubt: false,
+        },
+        Err(Fail(why)) => undone(&hands.move_id, slug, why),
+    };
+    if let Verdict::Up { host } = &settled.verdict {
+        say(slug, "moved", json!({ "host": host }));
+        crate::ui::done(&format!("{slug} moved here from {} and is up.", plan.from));
+    }
+    // In doubt, the source hears nothing: it starts its copy again when it hears that this move failed, and there would
+    // be two.
+    if !settled.in_doubt
+        && !tell(connection, session, &settled.verdict)
+        && matches!(settled.verdict, Verdict::Up { .. })
+    {
+        crate::ui::warn(&format!(
+            "{slug} is up here, but the other computer could not be told: it keeps its copy stopped until somebody looks."
+        ));
+    }
+    settled
+}
+
+/// Answers this computer's label. The move's entry is closed then: the sandbox is this computer's.
+fn take_and_make(
+    connection: &mut TcpStream,
+    session: &mut Session,
+    hands: &mut DockerHands,
+    manager: Manager,
+    log: &Log,
+) -> Result<String> {
+    let (move_id, plan) = (hands.move_id.clone(), hands.plan);
+    connection.set_read_timeout(Some(QUIET))?;
+    connection.set_write_timeout(Some(moves::STALL))?;
+    let fresh_nix = hands.fresh_nix;
+    let carried = receive::take(session, connection, &move_id, plan, fresh_nix, hands)?;
+    if plan.key_id.is_some() && carried.at_rest_key.is_none() {
+        // Made without it, the sandbox could not open what it stored encrypted.
+        bail!("the at-rest key that the plan named did not arrive.");
+    }
+    update(&move_id, |attempt| attempt.arrived = true)?;
+    let host = make(&move_id, plan, &carried, manager, log)?;
+    if carried.mode == Mode::Warm && !carried.looked.is_empty() {
+        let kept = arrival::Arrival {
+            move_id: move_id.clone(),
+            from: plan.from.clone(),
+            at: crate::sandbox::now_ms(),
+            volumes: carried.looked.clone(),
         };
-        let carried = receive::take(
-            &mut session,
-            &mut connection,
-            move_id,
-            plan,
-            fresh_nix,
-            &mut hands,
-        )?;
-        let host = make(move_id, plan, &carried, manager, log)?;
-        if carried.mode == Mode::Warm && !carried.looked.is_empty() {
-            let kept = arrival::Arrival {
-                move_id: move_id.to_string(),
-                from: plan.from.clone(),
-                at: crate::sandbox::now_ms(),
-                volumes: carried.looked.clone(),
-            };
-            if let Err(Fail(reason)) = arrival::commit(slug, &kept) {
-                log.line(&format!(
-                    "could not keep what arrived for a move back: {reason}"
-                ));
-            }
-        }
-        Ok(host)
-    })();
-    match made {
-        Ok(host) => {
-            let verdict = json!({ "ok": true, "host": host });
-            let told = session.send.send(
-                &mut connection,
-                Kind::Verdict,
-                verdict.to_string().as_bytes(),
-            );
-            if told.is_ok() {
-                let _ = session.receive.next(&mut connection);
-            } else {
-                crate::ui::warn(&format!(
-                    "{slug} is up here, but the other computer could not be told: it keeps its copy stopped until somebody looks."
-                ));
-            }
-            say(slug, "moved", json!({ "host": host }));
-            crate::ui::done(&format!("{slug} moved here from {} and is up.", plan.from));
-            Ok(())
-        }
-        Err(Fail(reason)) => {
-            let verdict = json!({ "ok": false, "reason": reason });
-            let _ = session.send.send(
-                &mut connection,
-                Kind::Verdict,
-                verdict.to_string().as_bytes(),
-            );
-            let _ = session.send.end(&mut connection);
-            Err(Fail(reason))
+        if let Err(Fail(reason)) = arrival::commit(&plan.slug, &kept) {
+            log.line(&format!(
+                "could not keep what arrived for a move back: {reason}"
+            ));
         }
     }
+    super::finish(&move_id)?;
+    Ok(host)
+}
+
+/// Tells the source what became of the sandbox. False when it may not know.
+fn tell(connection: &mut TcpStream, session: &mut Session, verdict: &Verdict) -> bool {
+    let word = match verdict {
+        Verdict::Up { host } => json!({ "ok": true, "host": host }),
+        Verdict::Failed(why) => json!({ "ok": false, "reason": why }),
+    };
+    let told = session
+        .send
+        .send(connection, Kind::Verdict, word.to_string().as_bytes())
+        .and_then(|()| session.send.end(connection));
+    if told.is_err() {
+        return false;
+    }
+    if matches!(verdict, Verdict::Up { .. }) {
+        let _ = connection.set_read_timeout(Some(ANSWER_WAIT));
+        let _ = session.receive.next(connection);
+    } else {
+        // What the source still had on its way.
+        meet::drain(connection, READING_WAIT);
+    }
+    true
 }
 
 /* ——— Before anything stops on the source. ——— */
@@ -230,12 +338,16 @@ pub(super) fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, 
     let slug = &plan.slug;
     let on = here_target();
     for name in [container_of(slug), parked_of(slug)] {
-        if docker::container_exists(&name) {
-            bail!("a sandbox {slug} is already on this computer ({name}). Remove it here first if this move is to replace it.");
+        match docker::container_presence(&name) {
+            Presence::Absent => {}
+            Presence::Exists => bail!("a sandbox {slug} is already on this computer ({name}). Remove it here first if this move is to replace it."),
+            Presence::Unknown(why) => bail!("could not look for {name}: {why}"),
         }
     }
     let key_path = at_rest::sandbox_key(slug);
-    if let Ok(existing) = std::fs::read(&key_path) {
+    if key_path.exists() {
+        let existing = std::fs::read(&key_path)
+            .map_err(|err| Fail(format!("could not read {}: {err}", key_path.display())))?;
         if at_rest::key_id_of(&existing) != plan.key_id {
             bail!(
                 "this computer already holds a different at-rest key for {slug} ({}), and a key is never overwritten: it may be the only one that opens something. Move it aside if it is no longer needed, then move again.",
@@ -261,7 +373,14 @@ pub(super) fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, 
         if !moves::pull_as(&on, digest, &plan.image, slug, log) {
             need_image = true;
         }
-    } else if let (Some(recipe), true) = (&plan.recipe, base_ok) {
+    } else if let (Some(recipe), true) = (
+        // The plan came through the sandbox that asked for the move: a recipe counts only when it is the one the
+        // image's tag names.
+        plan.recipe.as_ref().filter(|recipe| {
+            super::out::recipe_for(&plan.image, std::slice::from_ref(recipe)).is_some()
+        }),
+        base_ok,
+    ) {
         say(slug, "building", json!({ "image": plan.image }));
         build(slug, &plan.image, &plan.base_image, recipe, log)?;
     } else {
@@ -279,12 +398,18 @@ pub(super) fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, 
         .find(|image| docker::image_exists(image))
         .cloned();
     let planned: Vec<String> = plan.volumes.iter().map(|v| v.name.clone()).collect();
+    let mut here: Vec<&String> = Vec::new();
+    for volume in &planned {
+        if volume_exists(&on, volume)? {
+            here.push(volume);
+        }
+    }
     let kept = warm::base_offer(
         &moves::load_journal(),
         slug,
         crate::sandbox::now_ms(),
         &planned,
-        |volume| volume_exists(&on, volume),
+        |volume| here.iter().any(|one| *one == volume),
     );
     if let Some((moved, offer)) = &kept {
         log.line(&format!(
@@ -299,18 +424,18 @@ pub(super) fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, 
             json!({ "volumes": offer.volumes.len(), "movedAt": moved.at }),
         );
     }
-    for volume in &plan.volumes {
+    for volume in here {
         // The kept copy's volumes wait for the source's first manifest: used as the base, or freed then.
         if kept
             .as_ref()
-            .is_some_and(|(_, offer)| offer.volumes.contains(&volume.name))
+            .is_some_and(|(_, offer)| offer.volumes.contains(volume))
         {
             continue;
         }
-        free_volume(&on, slug, &volume.name, helper.as_deref())?;
+        free_volume(&on, slug, volume, helper.as_deref())?;
     }
     if let Some(helper) = &helper {
-        if let Some(free) = free_bytes(&on, helper) {
+        if let Some(free) = free_bytes(&on, slug, helper) {
             // The kept copy's room is this move's either way: written onto, or freed before anything is copied.
             let kept_bytes: u64 = match &kept {
                 Some((moved, offer)) => moved.bytes.unwrap_or_else(|| {
@@ -345,9 +470,15 @@ pub(super) fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, 
     Ok((need_image, kept))
 }
 
-fn volume_exists(on: &Target, volume: &str) -> bool {
-    docker::capture_on(on, &["volume", "inspect", volume], docker::READ_LIMIT)
-        .is_ok_and(|ran| ran.code == Some(0))
+/// Whether this computer has a volume of that name.
+fn volume_exists(on: &Target, volume: &str) -> Result<bool> {
+    match moves::presence_on(on, &["volume", "inspect", volume]) {
+        Presence::Exists => Ok(true),
+        Presence::Absent => Ok(false),
+        Presence::Unknown(why) => {
+            bail!("docker does not say whether it has a volume named {volume}: {why}")
+        }
+    }
 }
 
 /// The overlay built here from the recipe the source's image was built from, under the very tag it runs.
@@ -362,27 +493,24 @@ fn build(slug: &str, image: &str, base: &str, recipe: &str, log: &Log) -> Result
     crate::sandbox::recreate::build_overlay(image, slug, &path, false, &from, log)
 }
 
-/// A volume of the sandbox's name already here: one this computer kept when the sandbox moved AWAY from it (superseded
-/// now, with the copy it belonged to), an empty one, or somebody's data, which is refused.
+/// Frees the name of a volume that is here: one this computer kept when the sandbox moved away from it, which goes with
+/// the copy it belonged to, or an empty one. Anything else is somebody's data.
 fn free_volume(on: &Target, slug: &str, volume: &str, helper: Option<&str>) -> Result<()> {
-    if !volume_exists(on, volume) {
-        return Ok(());
-    }
-    let left_here = moves::load_journal().moved.into_iter().find(|moved| {
-        !moved.removed
-            && moved.slug == slug
-            && moved.from == moves::DEVICE_FROM
-            && moved.volumes.iter().any(|v| v == volume)
-    });
-    if let Some(moved) = left_here {
-        for container in &moved.containers {
-            let _ = docker::capture_on(on, &["rm", "-f", container], docker::READ_LIMIT);
+    let mut left_here = false;
+    for moved in moves::load_journal().moved {
+        if moved.removed
+            || moved.slug != slug
+            || moved.from != moves::DEVICE_FROM
+            || !moved.volumes.iter().any(|v| v == volume)
+        {
+            continue;
         }
-        moves::run_on(on, &["volume", "rm", volume], docker::READ_LIMIT)?;
-        return Ok(());
+        left_here = true;
+        for container in &moved.containers {
+            let _ = moves::removed_on(on, &["rm", "-f", container]);
+        }
     }
-    let empty = helper.is_some_and(|helper| volume_empty(on, volume, helper));
-    if !empty {
+    if !left_here && !helper.is_some_and(|helper| volume_empty(on, volume, helper)) {
         bail!("a volume named {volume} already holds data on this computer, and no earlier move left it here. Remove or rename it, then move again.");
     }
     moves::run_on(on, &["volume", "rm", volume], docker::READ_LIMIT)
@@ -413,14 +541,16 @@ fn volume_empty(on: &Target, volume: &str, helper: &str) -> bool {
 }
 
 /// Free bytes where docker keeps its volumes, measured from inside a fresh one.
-fn free_bytes(on: &Target, helper: &str) -> Option<u64> {
-    let probe = format!("intentic-move-probe-{}", std::process::id());
+fn free_bytes(on: &Target, slug: &str, helper: &str) -> Option<u64> {
+    let probe = free_helper(on, slug, "space");
     let mount = format!("{probe}:/probe");
     let ran = docker::capture_on(
         on,
         &[
             "run",
             "--rm",
+            "--name",
+            &probe,
             "--network",
             "none",
             "--log-driver",
@@ -436,92 +566,27 @@ fn free_bytes(on: &Target, helper: &str) -> Option<u64> {
         ],
         Duration::from_secs(120),
     );
-    let _ = docker::capture_on(on, &["volume", "rm", "-f", &probe], docker::READ_LIMIT);
+    helper_gone(on, &probe);
+    let _ = moves::removed_on(on, &["volume", "rm", "-f", &probe]);
     ran.ok()
         .filter(|ran| ran.code == Some(0))
         .and_then(|ran| ran.stdout.lines().last()?.trim().parse().ok())
 }
 
-/// The addresses this computer is reached at on its network, for the source's direct dial: the one its default route
-/// leaves from (asked of the operating system with a UDP socket that sends nothing). Never loopback, which on the source
-/// would be the source itself.
+/// Where this computer is reached on its network, for the source's direct dial: the address its default route leaves from
+/// (asked of the operating system with a UDP socket that sends nothing). Never loopback, which on the source would be the
+/// source itself, and never an IPv6 one, which this side does not listen on.
 fn lan_addresses(port: u16) -> Vec<String> {
-    let mut found = Vec::new();
-    for (bind, probe) in [("0.0.0.0:0", "192.0.2.1:9"), ("[::]:0", "[2001:db8::1]:9")] {
-        let Ok(socket) = UdpSocket::bind(bind) else {
-            continue;
-        };
-        if socket.connect(probe).is_err() {
-            continue;
-        }
-        if let Ok(local) = socket.local_addr() {
-            let ip = local.ip();
-            if !ip.is_loopback() && !ip.is_unspecified() {
-                found.push(std::net::SocketAddr::new(ip, port).to_string());
-            }
-        }
-    }
-    found
-}
-
-/// Take connections until one is the source this move was set up with; a stranger's is dropped before any agreement,
-/// having been sent nothing.
-fn admit(listener: &TcpListener, keys: Keys, move_id: &str) -> Result<(TcpStream, Session)> {
-    let started = Instant::now();
-    let mut strangers = 0;
-    loop {
-        let left = CONNECT_WAIT.saturating_sub(started.elapsed());
-        let Some(mut connection) = accept_within(listener, left)? else {
-            bail!(
-                "the other computer never connected (waited {} minutes).",
-                CONNECT_WAIT.as_secs() / 60
-            );
-        };
-        connection.set_read_timeout(Some(PEER_WAIT))?;
-        connection.set_write_timeout(Some(moves::STALL))?;
-        match wire::target_handshake(&mut connection, &keys, move_id, || wait_peer(move_id)) {
-            Ok(session) => {
-                connection.set_read_timeout(Some(QUIET))?;
-                return Ok((connection, session));
-            }
-            Err(_) => {
-                strangers += 1;
-                if strangers >= MAX_STRANGERS {
-                    bail!("{MAX_STRANGERS} connections that were not the source of this move: giving up on it.");
-                }
-            }
-        }
-    }
-}
-
-/// The source's key, once the daemon has handed it over (`move-in --peer`). That run writes the key's file, then dials
-/// the loopback port this one names in the wake file, so the key is read the moment it lands. The wake file is written
-/// before the key's file is first read, and the key's before the wake file is: one of the two runs sees the other.
-fn wait_peer(move_id: &str) -> Result<MoveKey> {
-    let path = peer_path(move_id);
-    let read = || {
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| wire::decode_key(&text))
+    let route = || -> Option<std::net::IpAddr> {
+        let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+        socket.connect("192.0.2.1:9").ok()?;
+        Some(socket.local_addr().ok()?.ip())
     };
-    let wake = TcpListener::bind("127.0.0.1:0")?;
-    let wake_file = peer_wake_path(move_id);
-    if let Some(dir) = wake_file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&wake_file, wake.local_addr()?.port().to_string())?;
-    let started = Instant::now();
-    let key = loop {
-        if let Some(key) = read() {
-            break Some(key);
-        }
-        let left = PEER_WAIT.saturating_sub(started.elapsed());
-        if left.is_zero() || accept_within(&wake, left)?.is_none() {
-            break read();
-        }
-    };
-    let _ = std::fs::remove_file(&wake_file);
-    key.ok_or_else(|| Fail("the source's key never reached this computer.".to_string()))
+    route()
+        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+        .map(|ip| std::net::SocketAddr::new(ip, port).to_string())
+        .into_iter()
+        .collect()
 }
 
 /* ——— The stream (receive.rs reads it; this is what it does to this computer). ——— */
@@ -537,22 +602,30 @@ struct DockerHands<'a> {
 }
 
 impl DockerHands<'_> {
-    /// Remove the kept copy's containers and the volumes of it not wanted, and close its journal entry, so cleanup
-    /// never reaches the volumes now the sandbox's. Answers the volumes taken, which this move's undo removes.
+    /// The kept copy is this move's from here on: its containers go, and so do its volumes that are not `wanted`. Answers
+    /// the others. This move answers for all of it before the journal of the kept copies forgets it, so none is ever
+    /// nobody's.
     fn take_kept(&mut self, wanted: &[String]) -> Result<Vec<String>> {
         let Some((moved, offer)) = self.kept.take() else {
             return Ok(Vec::new());
         };
+        let taken: Vec<String> = offer
+            .volumes
+            .iter()
+            .filter(|volume| wanted.contains(volume))
+            .cloned()
+            .collect();
+        update(&self.move_id, |attempt| {
+            attempt.containers.extend(moved.containers.iter().cloned());
+            attempt.volumes.extend(taken.iter().cloned());
+        })?;
         for container in &moved.containers {
-            let _ = docker::capture_on(&self.on, &["rm", "-f", container], docker::READ_LIMIT);
-        }
-        let mut taken = Vec::new();
-        for volume in &offer.volumes {
-            if wanted.contains(volume) {
-                taken.push(volume.clone());
-            } else {
-                moves::run_on(&self.on, &["volume", "rm", volume], docker::READ_LIMIT)?;
+            if let Some(why) = moves::removed_on(&self.on, &["rm", "-f", container]) {
+                bail!("could not remove {container}, the copy kept here: {why}");
             }
+        }
+        for volume in offer.volumes.iter().filter(|one| !taken.contains(one)) {
+            moves::run_on(&self.on, &["volume", "rm", volume], docker::READ_LIMIT)?;
         }
         moves::update_journal(|journal| {
             for entry in journal.moved.iter_mut() {
@@ -561,10 +634,14 @@ impl DockerHands<'_> {
                 }
             }
         })?;
-        update(&self.move_id, |attempt| {
-            attempt.volumes.extend(taken.iter().cloned())
-        })?;
-        Ok(taken)
+        // A cleanup may have been at it since it was offered.
+        let mut here = Vec::new();
+        for volume in taken {
+            if volume_exists(&self.on, &volume)? {
+                here.push(volume);
+            }
+        }
+        Ok(here)
     }
 }
 
@@ -578,8 +655,9 @@ impl Hands for DockerHands<'_> {
         }
         let slug = &self.plan.slug;
         let staging = self.staging.to_string_lossy().to_string();
-        std::fs::create_dir_all(&self.staging)?;
-        update(&self.move_id, |attempt| attempt.files.push(staging))?;
+        update(&self.move_id, |attempt| attempt.files.push(staging.clone()))?;
+        std::fs::create_dir_all(&self.staging)
+            .map_err(|err| Fail(format!("could not make {staging}: {err}")))?;
         // What the source sends changes onto, and the Nix store it leaves behind when the copy here holds this
         // computer's own: kept as it is, for the first boot to rebuild the profile from.
         let mut wanted: Vec<String> = base.to_vec();
@@ -605,16 +683,12 @@ impl Hands for DockerHands<'_> {
         name: &str,
         labels: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
-        create_volume(&self.on, name, labels)?;
-        update(&self.move_id, |attempt| {
-            attempt.volumes.push(name.to_string())
-        })
+        create_volume(&self.on, &self.move_id, name, labels)
     }
 
     fn writer(&mut self, name: &str, docker_data: bool) -> Result<std::process::Command> {
         let helper = helper_image(self.plan)?;
-        let writing = moves::helper_name(&self.plan.slug, "write");
-        let _ = docker::capture_on(&self.on, &["rm", "-f", &writing], docker::READ_LIMIT);
+        let writing = free_helper(&self.on, &self.plan.slug, "write");
         let args = tar_in_args(&writing, name, docker_data, &helper);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         Ok(moves::archive_command(&self.on, &refs))
@@ -638,15 +712,18 @@ impl Hands for DockerHands<'_> {
             }
             std::io::Write::flush(&mut file)?;
         }
-        let args = warm::remove_args(name, docker_data, &helper_image(self.plan)?);
+        let remover = free_helper(&self.on, &self.plan.slug, "remove");
+        let args = warm::remove_args(&remover, name, docker_data, &helper_image(self.plan)?);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let sink = tempfile::NamedTempFile::new()?;
-        let (code, said) = super::stream::capture_to(
+        let removed = super::stream::capture_to(
             moves::archive_command(&self.on, &refs),
             Some(std::fs::File::open(list.path())?),
             sink.path(),
             Duration::from_secs(30 * 60),
-        )?;
+        );
+        helper_gone(&self.on, &remover);
+        let (code, said) = removed?;
         if code != Some(0) {
             bail!(
                 "could not remove what {name} no longer holds: {}",
@@ -662,24 +739,23 @@ impl Hands for DockerHands<'_> {
 
     fn look(&mut self, name: &str, docker_data: bool) -> Result<PathBuf> {
         let out = arrival::index(&self.staging, name);
-        let args = warm::look_args(name, docker_data, &helper_image(self.plan)?);
+        let looker = free_helper(&self.on, &self.plan.slug, "look");
+        let args = warm::look_args(&looker, name, docker_data, &helper_image(self.plan)?);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (code, said) = super::stream::capture_to(
+        let looked = super::stream::capture_to(
             moves::archive_command(&self.on, &refs),
             None,
             &out,
             warm::LOOK_LIMIT,
-        )?;
+        );
+        helper_gone(&self.on, &looker);
+        let (code, said) = looked?;
         warm::look_outcome(code, true, &said, name)?;
         Ok(out)
     }
 
     fn writer_gone(&mut self) {
-        let _ = docker::capture_on(
-            &self.on,
-            &["rm", "-f", &moves::helper_name(&self.plan.slug, "write")],
-            docker::READ_LIMIT,
-        );
+        helper_gone(&self.on, &moves::helper_name(&self.plan.slug, "write"));
     }
 }
 
@@ -726,12 +802,19 @@ pub fn tar_in_args(name: &str, volume: &str, docker_data: bool, helper: &str) ->
     args
 }
 
-/// The volume, with the labels it had there and this side named where the source's was.
+/// The volume, with the labels it had there and this side named where the source's was. It is this move's to remove from
+/// before it is there, so nobody else's may have the name.
 pub(super) fn create_volume(
     on: &Target,
+    move_id: &str,
     volume: &str,
     given: &std::collections::BTreeMap<String, String>,
 ) -> Result<()> {
+    if volume_exists(on, volume)? {
+        bail!(
+            "a volume named {volume} was made on this computer while the sandbox was on its way."
+        );
+    }
     let here = side::here().wire();
     let mut args: Vec<String> = vec!["volume".into(), "create".into()];
     for (key, value) in given {
@@ -743,6 +826,7 @@ pub(super) fn create_volume(
         args.extend(["--label".into(), format!("{key}={value}")]);
     }
     args.push(volume.to_string());
+    update(move_id, |attempt| attempt.volumes.push(volume.to_string()))?;
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     moves::run_on(on, &refs, docker::READ_LIMIT)
 }
@@ -849,14 +933,17 @@ pub(super) fn make(
     if let Some(text) = &carried.manifest.record {
         let path = crate::record::record_path(slug);
         if !path.exists() {
-            crate::record::write(slug, &carried_record(text))?;
             let file = path.to_string_lossy().to_string();
             update(move_id, |attempt| attempt.files.push(file))?;
+            crate::record::write(slug, &carried_record(text))?;
         }
     }
 
     moves::ensure_network_on(&on, slug)?;
-    let inspect = restamped(&carried.manifest.inspect, &label);
+    let mut inspect = restamped(&carried.manifest.inspect, &label);
+    // A source that sent what its container was given and what its image says together: the image is the sandbox's word.
+    let given = moves::given_beside(&on, &inspect, &plan.image)?;
+    inspect["Config"]["Env"] = json!(given);
     let mut create = moves::placeholder_args(&inspect, &container, &plan.image);
     if let (Manager::Compose, Some(key)) = (manager, &key_path) {
         // The Compose folder copies the key the container mounts: the placeholder mounts it for that read alone.
@@ -867,12 +954,24 @@ pub(super) fn make(
             image,
         ]);
     }
-    let refs: Vec<&str> = create.iter().map(String::as_str).collect();
-    moves::run_on(&on, &refs, Duration::from_secs(120))?;
+    match docker::container_presence(&container) {
+        Presence::Absent => {}
+        Presence::Exists => {
+            bail!("{container} was made on this computer while the sandbox was on its way.")
+        }
+        Presence::Unknown(why) => bail!("could not look for {container}: {why}"),
+    }
+    // The Nix store's volume, when the recreate will be what makes it here: a sandbox from before each had one brings
+    // none along.
+    let store = Some(crate::sandbox::nix_store::volume(slug))
+        .filter(|name| moves::presence_on(&on, &["volume", "inspect", name]).absent());
     update(move_id, |attempt| {
         attempt.containers.push(container.clone());
         attempt.containers.push(parked_of(slug));
+        attempt.volumes.extend(store);
     })?;
+    let refs: Vec<&str> = create.iter().map(String::as_str).collect();
+    moves::run_on(&on, &refs, Duration::from_secs(120))?;
     takeover::mark(&container, Some(&inspect), takeover::By::Move)?;
 
     match manager {
@@ -962,6 +1061,8 @@ pub(super) fn wait_tunnel(slug: &str, container: &str) -> Result<()> {
     }
 }
 
+#[cfg(all(test, unix))]
+mod end_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

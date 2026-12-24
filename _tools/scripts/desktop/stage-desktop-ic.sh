@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stage namespaced intentic-ic-<triple>[.exe] sidecars; a bare ic would install into /usr/bin and shadow the user's CLI.
 # --release <version> accepts only that release's dist-bin bytes; --bundle reuses fresh output or builds with the shipping toolchain.
-# Development may use cargo output or explicit placeholders; bundle/release modes must fail rather than ship missing or wrong binaries.
+# Development may use an explicit placeholder; bundle/release modes must fail rather than ship missing or wrong binaries.
 # App shims use INTENTIC_IC_PATH to copy matching bundled bytes without GitHub downloads. Stage before every app cargo/bundle command.
 set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
@@ -53,11 +53,12 @@ asset_for() {
     esac
 }
 
-# A dist-bin binary older than any file of the crate (its sources, manifest, lockfile, path dependencies) was
-# built from a different tree, and a local installer that quietly carries last month's ic is the bug.
+# A dist-bin binary older than any file it is built from (ic's folder, the packages it depends on, the
+# compiler's pins) was built from a different tree, and a local installer that quietly carries last month's ic is the bug.
 fresh() {
     [ -f "$1" ] || return 1
-    [ -z "$(find "$CRATE" \( -name target -o -name dist-bin \) -prune -o -type f -newer "$1" -print -quit)" ]
+    [ -z "$(find "$CRATE" "$ROOT/_hosts/os/base" "$ROOT"/_shared/{awslc,fetch,jsonx,pq-suite,reactor} "$ROOT/_tools/blood" \
+        \( -name target -o -name dist-bin \) -prune -o -type f -newer "$1" -print -quit)" ]
 }
 
 # Into place only when the bytes differ: tauri-build reruns the app's build script whenever this file's mtime moves
@@ -134,13 +135,12 @@ for triple in "${triples[@]}"; do
             put "$DIST/$asset" "$out"
             ;;
         check)
-            if [ "$triple" = "$HOST" ]; then
-                echo "==> ic for $triple: a cargo build of ${CRATE#"$ROOT"/}"
-                built="${CARGO_TARGET_DIR:-$CRATE/target}/debug/ic$ext"
-                if command -v cargo >/dev/null 2>&1 && cargo build --manifest-path "$CRATE/Cargo.toml" && [ -f "$built" ]; then
-                    put "$built" "$out"
+            if [ "$triple" = "$HOST" ] && [ -n "$asset" ] && ! fresh "$DIST/$asset"; then
+                echo "==> ic for $triple: building it (build-ic.sh $target)"
+                if bash "$ROOT/_tools/scripts/build/build-ic.sh" "$target"; then
+                    put "$DIST/$asset" "$out"
                 else
-                    placeholder "$out" "the crate did not build for this host"
+                    placeholder "$out" "it did not build on this host"
                 fi
             elif [ -n "$asset" ] && [ -f "$DIST/$asset" ]; then
                 echo "==> ic for $triple: ${DIST#"$ROOT"/}/$asset"

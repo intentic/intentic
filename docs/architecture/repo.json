@@ -744,6 +744,19 @@
                 "_sandbox/castd/crates/cast-core",
                 "_sandbox/castd/crates/cast-win",
                 "_sandbox/castd/crates/cast-x11",
+                "_sandbox/castd/crates/cast-server",
+                "_sandbox/castd/crates/cast-rtc",
+                "_sandbox/castd/crates/cast-x264",
+                "_sandbox/castd/crates/cast-openh264",
+                "_sandbox/castd/crates/cast-nvenc",
+                "_sandbox/castd/crates/cast-vaapi",
+                "_sandbox/castd/crates/cast-yuv",
+                "_sandbox/castd/crates/cast-opus",
+                "_sandbox/castd/crates/cast-pulse",
+                "_sandbox/castd/crates/cast-win-programs",
+                "_sandbox/castd/crates/castd-bench",
+                "_sandbox/castd/crates/browser-bench",
+                "_shared/rtc",
                 "_sandbox/speech",
                 "_sandbox/ocr"
             ],
@@ -982,6 +995,7 @@
             "packages": [
                 "_hosts/os-image",
                 "_hosts/os",
+                "_hosts/os/base",
                 "_hosts/ic/sway-ipc"
             ]
         },
@@ -1025,6 +1039,8 @@
                 "_devices/machine",
                 "_devices/remoted",
                 "_devices/remoted/crates/terminals",
+                "_devices/remoted/crates/camera-probe",
+                "_shared/vt100",
                 "_devices/desktop-automation",
                 "_devices/local-agent",
                 "_devices/win-launcher",
@@ -1070,7 +1086,10 @@
                 "_sandbox/netd/crates/tunnel",
                 "_sandbox/netd/crates/browser-wire",
                 "_sandbox/netd/crates/netd-wire",
-                "_shared/relay"
+                "_shared/relay",
+                "_shared/reactor",
+                "_shared/reactor/examples",
+                "_shared/quic"
             ],
             "areas": [
                 "_sandbox/sandbox/src/exit",
@@ -1114,7 +1133,10 @@
                 "_shared/sandbox-contract",
                 "_shared/sandbox-openapi",
                 "_shared/contract-serve",
-                "_shared/pq-suite"
+                "_shared/pq-suite",
+                "_shared/awslc",
+                "_shared/jsonx",
+                "_shared/fetch"
             ],
             "facts": [
                 "A new editor must still work with sandboxes running an older version.",
@@ -1129,6 +1151,7 @@
             "oneLiner": "Checks, test tools and shared settings for changing the code.",
             "packages": [
                 "_tools/base",
+                "_tools/blood",
                 "_tools/castbench",
                 "_tools/code-read",
                 "_tools/constants",

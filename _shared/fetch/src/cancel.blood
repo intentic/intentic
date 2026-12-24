@@ -1,0 +1,72 @@
+namespace fetch
+
+/// Calls a request off from another thread. Every holder of a share can; once called off, every request that runs with
+/// it, and every later one, ends with `Cancelled`.
+pub struct Cancel { state: Shared<Mutex<CancelState>> }
+
+struct CancelState {
+    fired: bool = false
+    next: u64 = 0
+    waiting: Vec<Waiting> = []
+}
+
+/// A request that may be waiting for its socket, and what ends the wait.
+struct Waiting {
+    id: u64
+    waker: std.sys.Waker
+}
+
+pub fn Cancel.new() -> Cancel { Cancel { state: Shared.new_mutex(CancelState {}) } }
+
+/// Another handle on the same cancellation, for another thread.
+pub fn Cancel.share(cancel: Cancel) -> Cancel { Cancel { state: cancel.state.share() } }
+
+pub fn Cancel.release(move cancel: Cancel) {
+    let Cancel { state } = move cancel
+    Shared.release_mutex_with(move state, |move state| {
+        let CancelState { fired: _, next: _, waiting } = move state
+        release_all(move waiting)
+    })
+}
+
+pub fn Cancel.cancel(cancel: Cancel) {
+    // Woken outside of the lock, which the woken thread takes next.
+    let waiting = Shared.with_mutex(cancel.state, |mut state| {
+        state.fired = true
+        std.mem.take(mut state.waiting)
+    })
+    for one in waiting { one.waker.wake() }
+    release_all(move waiting)
+}
+
+pub fn Cancel.is_cancelled(cancel: Cancel) -> bool { Shared.with_mutex(cancel.state, |mut state| state.fired) }
+
+priv fn release_all(move waiting: Vec<Waiting>) {
+    for one in move waiting {
+        let Waiting { id: _, waker } = move one
+        waker.release()
+    }
+}
+
+/// Has `waker` woken when the request is called off, until `unwatch` is given the number this answers.
+fn Cancel.watch(cancel: Cancel, waker: std.sys.Waker) -> u64 {
+    let shared = waker.share()
+    Shared.with_mutex(cancel.state, |mut state| {
+        state.next += 1
+        state.waiting.push(Waiting { id: state.next, waker: move shared })
+        state.next
+    })
+}
+
+fn Cancel.unwatch(cancel: Cancel, id: u64) {
+    let gone = Shared.with_mutex(cancel.state, |mut state| {
+        let gone: Vec<Waiting> = []
+        let at = state.waiting.len()
+        for i in 0..state.waiting.len() {
+            if state.waiting[i].id == id { at = i }
+        }
+        if (try state.waiting.swap_remove(at)).ok() is .Some(one) { gone.push(move one) }
+        gone
+    })
+    release_all(move gone)
+}

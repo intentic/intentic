@@ -1,0 +1,12 @@
+/// `ic sandbox logs`: a sandbox's own log, read through the one host authority rather than by whoever asks docker.
+namespace ic.sandbox.logs
+
+/// The last `tail` lines of the sandbox container's log, both streams. Read-only: the machine agent's Logs button and
+/// `sandbox_logs` tool run this, so what a model reads and what a person types on the machine are one command.
+pub fn run(slug: Option<str>, tail: u32) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let named = ic.sandbox.resolve_slug(slug, "ic sandbox logs")?
+    let container = ic.sandbox.container_of(named)
+    if !ic.docker.container_exists(container) { fail ic.Fail { said: ic.sandbox.missing(named) } }
+    ic.docker.logs_passthrough(container, tail)?
+}

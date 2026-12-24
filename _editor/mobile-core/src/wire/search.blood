@@ -1,0 +1,49 @@
+/// Finding workspace files by name, for `@` (`GET /workspace/search` in its `files` mode).
+namespace mobile.wire
+
+/// `FileSearch` as its query string, `SearchResult` out.
+pub const WORKSPACE_SEARCH: Endpoint = Endpoint { method: .Get, path: "/workspace/search" }
+
+/// A search over file names (`WorkspaceSearchQuerySchema`, of which this is the part a phone sends).
+@derive(jsonx.Json, Eq)
+pub struct FileSearch {
+    /// Letters of the name, or a glob.
+    pub query: str
+    /// `files`.
+    pub mode: str
+    pub limit: u32
+}
+
+/// `WorkspaceSearchResultSchema`, of which the app reads the files found.
+@derive(jsonx.Json, Eq)
+pub struct SearchResult {
+    pub mode: str
+    pub total: f64
+    pub files: f64
+    pub shown: f64
+    /// Best first.
+    pub groups: Vec<SearchGroup>
+    pub freshness: std.json.Value
+    pub truncated: bool
+}
+
+@derive(jsonx.Json, Eq)
+pub struct SearchGroup {
+    /// The file, from the workspace root.
+    pub path: str
+    pub score: f64
+    /// Matching lines, which a name search leaves empty.
+    pub hits: Vec<std.json.Value>
+}
+
+/// The fewest characters a query may have: the route refuses a shorter one.
+pub const QUERY_MIN: u64 = 2
+/// The most it may have.
+pub const QUERY_MAX: u64 = 512
+
+pub fn FileSearch.new(name: str, limit: u32) -> FileSearch { FileSearch { query: name.clone(), mode: "files", limit } }
+
+/// `?query=…&mode=files&limit=…`.
+pub fn FileSearch.as_query(s: FileSearch) -> str {
+    query([("query", .Some(s.query.clone())), ("mode", .Some(s.mode.clone())), ("limit", .Some("${s.limit}"))])
+}

@@ -1,0 +1,92 @@
+namespace rtc.channel_tests
+
+priv const MS: u64 = 1_000_000
+
+priv fn random_of(seed: u64) -> [u8; 40] {
+    let random = std.tape.fresh(seed)
+    let bytes: [u8; 40] = [0; 40]
+    for i in 0u64..40 { bytes[i] = random.pick(256).to_u8() }
+    bytes
+}
+
+priv struct Two { left: rtc.channel.Channels, right: rtc.channel.Channels, now: u64, at_left: Vec<rtc.channel.Event>, at_right: Vec<rtc.channel.Event> }
+
+priv fn two() -> Two {
+    Two {
+        left: rtc.channel.Channels.new(random_of(1), true, 100_000, 100_000, 1_000_000)
+        right: rtc.channel.Channels.new(random_of(2), false, 100_000, 100_000, 1_000_000), now: MS, at_left: [], at_right: []
+    }
+}
+
+fn Two.run(mut t: Two) {
+    for _ in 0..200 {
+        while t.left.transmit(t.now) is .Some(packet) { t.right.receive(packet, t.now) }
+        while t.right.transmit(t.now) is .Some(packet) { t.left.receive(packet, t.now) }
+        while t.left.poll() is .Some(event) { t.at_left.push(event) }
+        while t.right.poll() is .Some(event) { t.at_right.push(event) }
+        t.now += 50 * MS
+        t.left.expire(t.now)
+        t.right.expire(t.now)
+    }
+}
+
+test "each side opens channels on streams of its own, before there is a link or after" {
+    let t = two()
+    t.left.add(rtc.channel.Kind { label: "one" })
+    t.left.add(rtc.channel.Kind { label: "two", is_ordered: false, retries: .Some(3) })
+    t.right.add(rtc.channel.Kind { label: "theirs" })
+    assert !t.left.send(0, true, "early")
+    t.left.start(t.now)
+    t.run()
+    t.left.add(rtc.channel.Kind { label: "late" })
+    t.run()
+    let opened: [rtc.channel.Event; 4] = [
+        .Open { id: 0, label: "one" }, .Open { id: 2, label: "two" }, .Open { id: 1, label: "theirs" }, .Open { id: 4, label: "late" }
+    ]
+    for event in opened { assert t.at_left.any({ e => e == event }) && t.at_right.any({ e => e == event }) }
+    assert t.at_left.len() == 4 && t.at_right.len() == 4
+    assert t.left.send(2, true, "x") && t.right.send(4, false, [1, 2]) && t.right.send(0, false, [])
+    t.run()
+    assert t.at_right[4] == .Message { id: 2, is_text: true, bytes: [0x78] }
+    assert t.at_left[4] == .Message { id: 4, is_text: false, bytes: [1, 2] } || t.at_left[5] == .Message { id: 4, is_text: false, bytes: [1, 2] }
+    assert t.at_left.any({ e => e == rtc.channel.Event.Message { id: 0, is_text: false, bytes: [] } })
+}
+
+test "whatever a peer says of channels, nothing breaks" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let ours = rtc.channel.Channels.new(random_of(seed), false, 10_000, 10_000, 1_000_000)
+    let peer = rtc.sctp.Association.new(random_of(seed + 1), 10_000)
+    let now = MS
+    peer.open(now)
+    ours.add(rtc.channel.Kind { label: "ours" })
+    let last: Option<rtc.channel.Event> = .None
+    for _ in 0..300 {
+        while peer.transmit(now) is .Some(packet) { ours.receive(packet, now) }
+        while ours.transmit(now) is .Some(packet) { peer.receive(packet, now) }
+        while peer.poll() is .Some(_) {}
+        while ours.poll() is .Some(event) {
+            if event is .Open { id, .. } { let _ = ours.send(id, random.bool(), [1, 2, 3]) }
+            last = .Some(event)
+        }
+        if peer.is_open() {
+            let bytes: Vec<u8> = [random.pick(256).to_u8() for _ in 0..1 + random.pick(30)]
+            // Most of it close to what an opening is.
+            if random.pick(4) > 0 {
+                bytes[0] = (2 + random.pick(2)).to_u8()
+                if bytes.len() > 11 {
+                    bytes[8] = 0
+                    bytes[9] = random.pick(20).to_u8()
+                    bytes[10] = 0
+                    bytes[11] = random.pick(4).to_u8()
+                }
+            }
+            let ppids: [u32; 7] = [50, 50, 50, 51, 53, 56, 9]
+            let stream = random.pick(rtc.sctp.STREAMS).to_u16()
+            if random.pick(5) == 0 { peer.reset(stream) } else { peer.send(stream, ppids[random.pick(7)], move bytes, random.bool(), .None) }
+        }
+        now += 20 * MS
+        peer.expire(now)
+        ours.expire(now)
+    }
+    assert !(last is .Some(.Ended { .. }))
+}

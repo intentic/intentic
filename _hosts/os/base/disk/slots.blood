@@ -13,7 +13,7 @@ priv fn note_path(label: str) -> str { "/var/lib/os/$label.json" }
 
 pub fn note_slot(label: str, release: Release, hash: str) needs { Kernel } {
     let n = SlotNote { release: release.clone(), hash: hash.clone() }
-    save_file(note_path(label), std.json.encode(n), 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file(note_path(label), std.json.encode(n), 0o644)
 }
 
 pub fn slots(disk: str) -> Vec<Slot> needs { Kernel } {
@@ -52,7 +52,7 @@ priv fn open_boot(node: str) needs { Kernel } fails { std.os.Errno } {
         std.os.Errno { code } => { if code != EBUSY { fail std.os.Errno { code } } }
     }
 }
-priv fn close_boot() needs { Kernel } { unmount(BOOT_AT) catch { std.os.Errno { .. } => {} } }
+priv fn close_boot() needs { Kernel } { let _ = try unmount(BOOT_AT) }
 
 /// Puts a kernel on a disk's boot partition, for a slot and, if asked, as the fallback.
 pub fn put_kernel(node: str, kernel: str, label: str, fallback: bool) needs { Kernel } fails { std.os.Errno } {
@@ -131,14 +131,14 @@ pub fn start_first(entry: u64) needs { Kernel } fails { std.os.Errno } {
 /// At start: says whether this is a trial, and takes note of one that did not make it.
 pub fn look_at_trial() needs { Kernel } {
     let Option.Some(text) = read_text(TRIAL) else { return () }
-    let t = std.json.decode<Trial>(text) catch { std.json.Bad { .. } => { unlink(TRIAL) catch { std.os.Errno { .. } => {} }; return () } }
+    let t = std.json.decode<Trial>(text) catch { std.json.Bad { .. } => { let _ = try unlink(TRIAL); return () } }
     if t.hash == root_hash() {
-        save_file("/run/os/trial", "", 0o644) catch { std.os.Errno { .. } => {} }
+        let _ = try save_file("/run/os/trial", "", 0o644)
         return ()
     }
     warn("trial", "the new system did not start properly, so this is the one before it")
-    save_file(FAILED, t.hash, 0o644) catch { std.os.Errno { .. } => {} }
-    unlink(TRIAL) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file(FAILED, t.hash, 0o644)
+    let _ = try unlink(TRIAL)
 }
 
 /// The update put in place for the next start, unless it is the one that runs.
@@ -161,8 +161,8 @@ pub fn keep() -> Option<str> needs { Kernel } {
         unlink("/run/os/kernel.efi")?
     } catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
     trust_this()
-    unlink(TRIAL) catch { std.os.Errno { .. } => {} }
-    unlink("/run/os/trial") catch { std.os.Errno { .. } => {} }
+    let _ = try unlink(TRIAL)
+    let _ = try unlink("/run/os/trial")
     .None
 }
 

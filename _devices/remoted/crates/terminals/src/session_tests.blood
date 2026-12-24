@@ -1,0 +1,463 @@
+namespace terminals.session
+
+// Real shells on real terminals, driven as an event loop drives them: by the descriptor, and by `due`. Bash on
+// Linux, `cmd` on Windows.
+
+priv bundle Machine = { System, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Poll }
+
+priv fn bash() -> terminals.shell.Launch needs { Machine } {
+    let variables: terminals.Variables = terminals.Variables.inherited()
+    variables.set("TERM", "xterm-256color")
+    variables.set("PS1", "ready> ")
+    variables.set("HISTFILE", "")
+    terminals.shell.Launch {
+        program: "/bin/bash", args: ["bash", "--norc", "--noprofile", "-i"], variables, folder: "/", title: "bash",
+    }
+}
+
+priv fn started(move launch: terminals.shell.Launch) -> Session needs { Machine } fails { terminals.NotStarted } {
+    Session.start("t-1", "native", move launch, 80, 24, 5, std.sys.Clock.now())?
+}
+
+/// Whether a loop is woken within that many nanoseconds.
+priv fn wakes(s: Session, within: u64) -> bool needs { Machine } {
+    try {
+        let poller: std.sys.Poller = std.sys.Poll.open()?
+        let read: std.sys.Interest = std.sys.Interest.of(.Readable)
+        let told = try std.sys.Poll.register(mut poller, s.event().borrow().raw_fd(), std.sys.Token { raw: 7 }, read)
+        let events: Vec<std.sys.PollEvent> = []
+        let waited = try std.sys.Poll.wait(mut poller, mut events, .Some(within))
+        std.sys.Poll.close(mut poller)?
+        assert told.is_ok() && waited.is_ok()
+        events.len() > 0
+    } catch { std.sys.IoError { .. } => {
+        assert false
+        false
+    } }
+}
+
+/// One wait of an event loop, and what it leads to.
+priv fn step(mut s: Session) needs { Machine } {
+    let now: u64 = std.sys.Clock.now()
+    let most: u64 = 100_000_000
+    let wait: u64 = if s.due() is .Some(due) { if due <= now { 0 } else if due - now < most { due - now } else { most } } else { most }
+    let _ = wakes(s, wait)
+    s.turn(std.sys.Clock.now())
+}
+
+/// Steps until `holds` does, for thirty seconds at most.
+priv fn until(mut s: Session, holds: |mut Session| -> bool) -> bool needs { Machine } {
+    let end: u64 = std.sys.Clock.now() + 30_000_000_000
+    while std.sys.Clock.now() < end {
+        if holds(mut s) { return true }
+        step(mut s)
+    }
+    false
+}
+
+/// A viewer, as the terminal it draws.
+priv struct Seen {
+    terminal: vt100.Terminal
+    raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    grid: (u16, u16)
+    fronts: Vec<Option<str>> = []
+    ended: Option<terminals.outbox.Ended> = Option.None
+}
+
+priv fn seen() -> Seen { Seen { terminal: vt100.Terminal.new(24, 80, 1000), grid: (0, 0) } }
+
+priv fn a_window(cols: u16, rows: u16) -> Option<Window> { .Some(Window { cols, rows, shown: true }) }
+
+/// What runs in front, as it was last told.
+priv fn Seen.told(seen: Seen) -> Option<str> {
+    if seen.fronts.is_empty() { .None } else { seen.fronts[seen.fronts.len() - 1].clone() }
+}
+
+priv fn look(mut s: Session, viewer: u64, mut seen: Seen) {
+    loop {
+        match s.take(viewer, 700) {
+            .Grid { cols, rows } => {
+                seen.grid = (cols, rows)
+                seen.terminal.screen.resize(rows, cols)
+            },
+            .Bytes(bytes) => {
+                seen.terminal.write(bytes)
+                seen.raw.push_bytes(bytes)
+            },
+            .Foreground(front) => seen.fronts.push(front),
+            .Resync => s.resync(viewer),
+            .Ended(ended) => {
+                seen.ended = .Some(ended)
+                return
+            },
+            .Nothing => return,
+        }
+    }
+}
+
+priv fn shows(mut s: Session, viewer: u64, mut seen: Seen, text: str) -> bool needs { Machine } {
+    until(mut s, |mut s| {
+        look(mut s, viewer, mut seen)
+        seen.terminal.screen.contents().contains(text)
+    })
+}
+
+/// How many processes of the terminal's session are left.
+priv fn left(sid: i32) -> u64 needs { std.sys.Fs } { terminals.procs.session_members(terminals.procs.table(), sid).len() }
+
+priv fn is_here() -> bool { std.os.target() is .Linux }
+
+test "a viewer sees what it types run, and one who joins later sees the same screen" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(bash())?
+        let first: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert shows(mut s, 1, mut first, "ready> ")
+        assert first.grid == (80, 24) && first.fronts == [.None]
+        assert s.input("echo $$((6*7))-done; stty size\n")
+        assert shows(mut s, 1, mut first, "42-done\n24 80\nready>")
+        let second: Seen = seen()
+        s.join(2, a_window(100, 20), std.sys.Clock.now())
+        assert shows(mut s, 2, mut second, "42-done")
+        // The smallest of both, and everybody is told.
+        look(mut s, 1, mut first)
+        assert first.grid == (80, 20) && second.grid == (80, 20)
+        assert first.terminal.screen.contents() == second.terminal.screen.contents()
+        assert s.input("stty size\n")
+        assert shows(mut s, 1, mut first, "20 80\nready>")
+        s.away(2)
+        look(mut s, 1, mut first)
+        assert first.grid == (80, 24)
+        s.resize(2, 60, 70)
+        look(mut s, 1, mut first)
+        assert first.grid == (60, 24)
+        // One who only watches bounds nothing, and nobody has more than the most.
+        s.join(3, .None, std.sys.Clock.now())
+        s.leave(2)
+        s.resize(1, 65535, 65535)
+        look(mut s, 1, mut first)
+        assert first.grid == (MOST_CELLS, MOST_CELLS)
+        assert s.viewer_count() == 2
+        s.free()
+    }
+}
+
+test "what runs in front is told, and a force quit ends it and spares the shell" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(bash())?
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert shows(mut s, 1, mut viewer, "ready> ")
+        assert !s.busy() && s.front == .None
+        // A child of its own in a group of its own, which the force quit has to find.
+        assert s.input("(set -m; sleep 1000 & exec sleep 2000)\n")
+        // The shell's own child may be seen first, before it becomes the program.
+        assert until(mut s, |mut s| {
+            look(mut s, 1, mut viewer)
+            viewer.told() == .Some("sleep")
+        })
+        assert s.busy() && s.front == .Some("sleep") && viewer.fronts[0] == .None
+        let sid: i32 = s.shell.to_i32()
+        assert until(mut s, |_| left(sid) == 3)
+        s.force_quit(std.sys.Clock.now())
+        assert until(mut s, |mut s| s.front == .None)
+        assert left(sid) == 1 && !s.busy()
+        look(mut s, 1, mut viewer)
+        assert viewer.fronts.len() > 2 && viewer.told() == .None
+        // At the prompt there is nothing to end.
+        s.force_quit(std.sys.Clock.now())
+        assert s.input("echo still $$((40+2))\n") && shows(mut s, 1, mut viewer, "still 42")
+        s.free()
+    }
+}
+
+test "a shell that exits says its code after all it wrote, and what joins later is told that it ended" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(bash())?
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert s.input("seq 1 20000; exit 7\n")
+        assert until(mut s, |mut s| {
+            look(mut s, 1, mut viewer)
+            viewer.ended is .Some(_)
+        })
+        assert viewer.ended == .Some(terminals.outbox.Ended { code: 7, reason: .None })
+        assert viewer.terminal.screen.contents().contains("\n20000\n")
+        assert s.ended() == viewer.ended && s.is_over() && s.due() == .None
+        // Nothing is left to do, so nothing wakes the loop.
+        assert !wakes(s, 300_000_000)
+        let late: Seen = seen()
+        s.join(2, a_window(80, 24), std.sys.Clock.now())
+        look(mut s, 2, mut late)
+        assert late.ended == .Some(terminals.outbox.Ended { code: -1, reason: .Some("this terminal has ended") })
+        assert late.raw.is_empty()
+        s.free()
+    }
+}
+
+test "a terminal that is ended takes everything of its session with it" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(bash())?
+        let sid: i32 = s.shell.to_i32()
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        // One in the background, one whose parent has gone, one that is stopped, and one that hears no SIGTERM.
+        assert s.input("nohup sleep 1001 >/dev/null 2>&1 & (sleep 1002 &) ; sleep 1003 & kill -STOP $$!\n")
+        assert s.input("bash -c 'trap \"\" TERM HUP; echo deaf-$$((1+1)); while :; do sleep 0.1; done' &\n")
+        assert shows(mut s, 1, mut viewer, "deaf-2")
+        assert until(mut s, |_| left(sid) >= 5)
+        let from: u64 = std.sys.Clock.now()
+        s.end("deleted", from)
+        s.end("again", from)
+        assert until(mut s, |mut s| s.ended() is .Some(_))
+        look(mut s, 1, mut viewer)
+        let assert .Some(ended) = viewer.ended
+        assert ended.reason == .Some("deleted")
+        // Its viewers are told at once, and the stubborn one is killed when its time is up.
+        assert std.sys.Clock.now() - from < 2_500_000_000 && !s.is_over()
+        assert until(mut s, |mut s| s.is_over())
+        assert std.sys.Clock.now() - from >= terminals.procs.TERM_PATIENCE
+        assert left(sid) == 0
+        s.free()
+    }
+}
+
+test "a terminal let go of leaves nothing behind" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(bash())?
+        let sid: i32 = s.shell.to_i32()
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert s.input("(trap '' HUP TERM; sleep 1004) & echo go-$$((1+1))\n") && shows(mut s, 1, mut viewer, "go-2")
+        s.free()
+        let end: u64 = std.sys.Clock.now() + 5_000_000_000
+        while left(sid) > 0 && std.sys.Clock.now() < end { std.sys.Clock.sleep(std.time.millis(5)) }
+        assert left(sid) == 0
+        // The shell itself was taken away too: no zombie of ours is left.
+        while (try std.sys.Fs.stat("/proc/${sid}")).is_ok() && std.sys.Clock.now() < end { std.sys.Clock.sleep(std.time.millis(5)) }
+        assert (try std.sys.Fs.stat("/proc/${sid}")).is_err()
+    }
+}
+
+test "a viewer that does not read is drawn the screen anew, and holds nobody up" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(bash())?
+        let quick: Seen = seen()
+        let slow: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        s.join(2, a_window(80, 24), std.sys.Clock.now())
+        assert s.input("seq 1 400000; echo all-$$((1+1))\n")
+        assert shows(mut s, 1, mut quick, "all-2")
+        assert s.viewers[1].outbox.len() <= terminals.outbox.OUTBOX_HIGH
+        look(mut s, 2, mut slow)
+        assert slow.terminal.screen.contents() == quick.terminal.screen.contents()
+        assert slow.raw.len() < 200_000 && quick.raw.len() > 2_000_000
+        s.free()
+    }
+}
+
+test "more is typed than the program reads, up to a limit, and all that was taken arrives" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(bash())?
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert shows(mut s, 1, mut viewer, "ready> ")
+        assert s.input("stty raw -echo; echo rea''dy; sleep 1; head -c 1200000 | tr -dc x | wc -c; stty sane\n")
+        assert shows(mut s, 1, mut viewer, "\nready")
+        let part: Vec<u8> = Vec.filled(100_000, 'x')
+        let taken: u64 = 0
+        while taken < 1_200_000 && s.input(part) { taken += part.len() }
+        // The kernel has some, and here is the rest.
+        assert taken >= INPUT_HIGH && !s.takes_input()
+        assert until(mut s, |mut s| s.takes_input())
+        while taken < 1_200_000 {
+            assert s.input(part)
+            taken += part.len()
+        }
+        assert shows(mut s, 1, mut viewer, "1200000")
+        s.free()
+    }
+}
+
+test "a program that asks and never listens gets no endless answers" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let s: Session = started(bash())?
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert s.input("stty raw -echo; yes $$'\\e[6n' | head -c 1500000; exit 3\n")
+        assert until(mut s, |mut s| {
+            look(mut s, 1, mut viewer)
+            assert s.input.len() - s.input_at < INPUT_HIGH + 4 * READ_BYTES
+            viewer.ended is .Some(_)
+        })
+        assert viewer.ended == .Some(terminals.outbox.Ended { code: 3, reason: .None })
+        s.free()
+    }
+}
+
+/// Wine is left out: its console host has no cursor to inherit, and ends when it is asked for one.
+priv fn is_windows() -> bool needs { std.sys.Fs } { std.os.target() is .Windows && (try std.sys.Fs.stat("C:\\windows\\system32\\winecfg.exe")).is_err() }
+
+priv fn cmd() -> terminals.shell.Launch needs { Machine, std.sys.Env, terminals.Native } fails { terminals.shell.Refusal } {
+    terminals.shell.launch(.Native, terminals.shell.Ask { shell: .Some("cmd") })?
+}
+
+test "on Windows a viewer sees what it types run, in a grid of its size" {
+    provide { std.sys.Host, terminals.Native } {
+        if !is_windows() { return }
+        let s: Session = started(cmd()?)?
+        let first: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert shows(mut s, 1, mut first, ">")
+        assert s.input("echo %OS%-done\r") && shows(mut s, 1, mut first, "Windows_NT-done")
+        s.resize(1, 100, 30)
+        look(mut s, 1, mut first)
+        assert first.grid == (100, 30)
+        // On one row, as it fits now.
+        let long: str = std.text.repeat("x", 85)
+        assert s.input("echo $long%OS%\r") && shows(mut s, 1, mut first, "${long}Windows_NT")
+        let second: Seen = seen()
+        s.join(2, a_window(100, 30), std.sys.Clock.now())
+        assert shows(mut s, 2, mut second, "Windows_NT-done")
+        look(mut s, 1, mut first)
+        assert first.terminal.screen.contents() == second.terminal.screen.contents()
+        s.free()
+    }
+}
+
+test "on Windows a shell is busy while a program runs in it and not at its prompt" {
+    provide { std.sys.Host, terminals.Native } {
+        if !is_windows() { return }
+        let s: Session = started(cmd()?)?
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert shows(mut s, 1, mut viewer, ">")
+        assert until(mut s, |mut s| !s.busy())
+        assert s.input("ping -n 60 127.0.0.1\r")
+        assert until(mut s, |mut s| s.busy())
+        assert until(mut s, |mut s| {
+            look(mut s, 1, mut viewer)
+            viewer.told() is .Some(name) && std.text.eq_ignore_ascii_case(name, "ping")
+        })
+        // The program goes, the shell stays.
+        s.force_quit(std.sys.Clock.now())
+        assert until(mut s, |mut s| !s.busy() && s.front is .None)
+        assert s.input("echo still-%PROCESSOR_ARCHITECTURE%\r") && shows(mut s, 1, mut viewer, "still-AMD64")
+        s.free()
+    }
+}
+
+test "on Windows a shell that exits says its code after all it wrote" {
+    provide { std.sys.Host, terminals.Native } {
+        if !is_windows() { return }
+        let s: Session = started(cmd()?)?
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert s.input("for /l %i in (1,1,300) do @echo line-%i\rexit 70000\r")
+        assert until(mut s, |mut s| {
+            look(mut s, 1, mut viewer)
+            viewer.ended is .Some(_)
+        })
+        assert viewer.ended == .Some(terminals.outbox.Ended { code: 70000, reason: .None })
+        assert viewer.terminal.screen.contents().contains("line-300")
+        s.turn(std.sys.Clock.now())
+        assert !wakes(s, 1_000_000_000)
+        s.free()
+    }
+}
+
+test "on Windows a terminal that is ended takes what runs in it along" {
+    provide { std.sys.Host, terminals.Native } {
+        if !is_windows() { return }
+        let s: Session = started(cmd()?)?
+        let shell: u32 = s.shell
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert s.input("ping -n 60 127.0.0.1\r")
+        assert until(mut s, |mut s| s.busy())
+        let assert .Some(front) = terminals.consoles.front(shell)
+        s.end("deleted", std.sys.Clock.now())
+        assert until(mut s, |mut s| s.is_over())
+        look(mut s, 1, mut viewer)
+        let assert .Some(ended) = viewer.ended
+        assert ended.reason == .Some("deleted")
+        s.free()
+        let end: u64 = std.sys.Clock.now() + 5_000_000_000
+        while listed(front.pid) && std.sys.Clock.now() < end { std.sys.Clock.sleep(std.time.millis(20)) }
+        assert !listed(front.pid) && !listed(shell)
+    }
+}
+
+priv fn listed(pid: u32) -> bool needs { terminals.Native } {
+    for one in terminals.consoles.table() { if one.pid == pid { return true } }
+    false
+}
+
+test "a program that cannot be started says so" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        for (program, said) in [
+            ("/no/such/shell", "/no/such/shell could not be started: No such file or directory (os error 2)"),
+            ("/etc/passwd", "/etc/passwd could not be started: Permission denied (os error 13)"),
+            ("a\0b", "what a program is started with cannot hold a NUL"),
+        ] {
+            let launch: terminals.shell.Launch = bash()
+            launch.program = program.clone()
+            let why: str = try {
+                let s: Session = started(move launch)?
+                s.free()
+                ""
+            } catch { terminals.NotStarted { said } => said }
+            assert why == said
+        }
+    }
+}
+
+test "the descriptors of this process stay out of the shell" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        // One that is not marked to close by itself: whoever opened it did not think of children.
+        let open: std.os.Fd = std.sys.Fs.open("/etc/passwd", .Read)?
+        defer std.sys.Fs.close_quiet(move open)
+        let s: Session = started(bash())?
+        let viewer: Seen = seen()
+        s.join(1, a_window(80, 24), std.sys.Clock.now())
+        assert s.input("ls /proc/$$BASHPID/fd | tr '\\n' ' '; echo fds-$$((1+1))\n")
+        // The fourth is the listing's own.
+        assert shows(mut s, 1, mut viewer, "0 1 2 3 fds-2")
+        s.free()
+    }
+}
+
+test "what a distro is asked names the terminals that run something" {
+    if !is_here() { return }
+    provide { std.sys.Host, terminals.Native } {
+        let name: str = "probe-${std.sys.Process.pid()}"
+        let launch: terminals.shell.Launch = bash()
+        launch.variables.set(terminals.shell.NAMED, name)
+        let s: Session = started(move launch)?
+        assert until(mut s, |_| !is_named(name))
+        assert s.input("sleep 30\n")
+        assert until(mut s, |_| is_named(name))
+        assert s.input("\x03")
+        assert until(mut s, |_| !is_named(name))
+        s.free()
+    }
+}
+
+priv fn is_named(name: str) -> bool needs { std.sys.Process } {
+    let ask: std.sys.Command = std.sys.command("sh")
+    std.sys.arg(mut ask, "-c")
+    std.sys.arg(mut ask, terminals.consoles.BUSY_THERE)
+    try {
+        terminals.consoles.names_in(std.sys.run_bytes(ask, 0)?.stdout).contains(name)
+    } catch { std.sys.IoError { .. } => false }
+}

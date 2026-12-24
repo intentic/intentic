@@ -1,0 +1,49 @@
+/// A request's query, read as a form: `+` and `%XX` decoded, and the last of a name that comes twice.
+namespace cast.server
+
+pub struct Query { priv fields: Vec<(str, str)> }
+
+/// The most names one query has; the rest is ignored. Nothing here asks for more than a handful.
+priv const FIELDS: u64 = 64
+
+pub fn Query.of(target: str) -> Query {
+    let fields: Vec<(str, str)> = []
+    let mark: u64 = std.bytes.find_byte(target, 0, target.len(), '?')
+    if mark == target.len() { return Query { fields } }
+    let text: str = target[mark + 1..target.len()].clone()
+    for part in text.split("&") {
+        if part.is_empty() { continue }
+        if fields.len() == FIELDS { break }
+        let at: u64 = std.bytes.find_byte(part, 0, part.len(), '=')
+        let value: str = if at == part.len() { "" } else { decoded(part[at + 1..part.len()]) }
+        fields.push((decoded(part[0..at]), value))
+    }
+    Query { fields }
+}
+
+priv fn decoded(text: str) -> str {
+    let out: str = ""
+    std.enc.push_percent_decode_form_lossy(mut out, text)
+    out
+}
+
+pub fn Query.get(q: Query, name: str) -> Option<str> {
+    let i: u64 = q.fields.len()
+    while i > 0 {
+        i -= 1
+        if q.fields[i].0 == name { return .Some(q.fields[i].1.clone()) }
+    }
+    .None
+}
+
+/// Whether a switch is on: `1` or `true`.
+pub fn Query.is_on(q: Query, name: str) -> bool { q.get(name) is .Some(v) && (v == "1" || v == "true") }
+
+/// A whole number that fits.
+pub fn Query.number(q: Query, name: str) -> Option<u32> {
+    let text: str = q.get(name)?
+    (try std.num.parse_u32(text)).ok()
+}
+
+/// Milliseconds since 1970: what tokens count in.
+pub fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns, 0i64).to_u64() / MS }

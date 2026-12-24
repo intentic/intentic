@@ -1,0 +1,73 @@
+namespace ic.sandbox.device_move
+
+priv fn beat(at: u64, live_turns: u32) -> Option<ic.sandbox.fix.chain.WorkSignal> {
+    .Some(ic.sandbox.fix.chain.WorkSignal { at, live_turns })
+}
+
+test "the heartbeat reads idle busy or unknown" {
+    let now = 10_000_000u64
+    assert reading(beat(now - 1000, 0), now) == .Idle
+    assert reading(beat(now - 1000, 2), now) == .Busy { turns: 2 }
+    // One that a hung daemon left behind says nothing.
+    assert reading(beat(now - 4 * 60_000, 2), now) == .Unknown
+    assert reading(.None, now) == .Unknown
+}
+
+const HOUR: Patience = Patience { cap: 3_600_000, tell: 30_000, refresh: 600_000 }
+
+/// A wait with the heartbeat read every five seconds: `read` says what of, at each time since it began.
+struct Waited {
+    end: Due
+    at: u64
+    told: Vec<u64> = []
+    refreshed: Vec<u64> = []
+}
+
+priv fn waited_with(patience: Patience, read: (u64) -> Reading) -> Waited {
+    let waiting = Waiting.begin(patience, 1_000)
+    let w = Waited { end: .Over { known: true }, at: 0 }
+    while true {
+        match waiting.due(read(w.at), 1_000 + w.at) {
+            .On { tell, refresh } => {
+                if tell { w.told.push(w.at) }
+                if refresh { w.refreshed.push(w.at); waiting.passed = 1_000 + w.at }
+            },
+            end => { w.end = end.clone(); return w },
+        }
+        w.at += 5_000
+    }
+    w
+}
+
+test "an idle sandbox is not waited on" {
+    let w = waited_with(HOUR, { _ => .Idle })
+    assert w.end == .Over { known: true }
+    assert w.at == 0
+    assert w.told == []
+    assert w.refreshed == []
+}
+
+test "a busy sandbox is waited on said and refreshed until it goes idle" {
+    let w = waited_with(HOUR, { at => if at >= 25 * 60_000 { .Idle } else { .Busy { turns: 1 } } })
+    assert w.end == .Over { known: true }
+    assert w.refreshed == [600_000, 1_200_000]
+    // Said at once, and then every half minute.
+    assert w.told[0] == 0
+    assert w.told[1] == 30_000
+    assert w.told.len() == 50
+}
+
+test "a heartbeat that stops saying ends the wait" {
+    let w = waited_with(HOUR, { at => if at < 10_000 { .Busy { turns: 1 } } else { .Unknown } })
+    assert w.end == .Over { known: false }
+    assert w.at == 10_000
+}
+
+test "a sandbox busy past the cap fails the move with why" {
+    let w = waited_with(HOUR, { _ => .Busy { turns: 3 } })
+    assert w.at == HOUR.cap
+    let .GiveUp { why } = w.end else { assert false; return }
+    assert why == "it was still busy (3 turns running) after waiting 1 hour for it to be idle, so it was left running here."
+    assert hours(Patience {}.cap) == "6 hours"
+    assert hours(90 * 60_000) == "90 minutes"
+}

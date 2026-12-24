@@ -1,0 +1,37 @@
+/// THE SANDBOX'S OWN NIX STORE. `environment nix` in a sandbox (the sandbox image's bin/environment-nix.mjs) keeps CLIs
+/// and toolchains from nixpkgs in a store at /nix, on storage of the sandbox's own, so an image update finds every
+/// package where it was and a change applies without a rebuild. Nix refuses a symlinked store, so /nix must be a mount.
+/// This is it: a named volume per sandbox, mounted on every container ic creates or recreates for it, through the run
+/// contract's extra mounts (`--mounts`), which every image's run command already takes. An image from before it, or one
+/// that never runs `environment nix`, holds an empty volume and nothing else changes.
+///
+/// Not one volume for every sandbox on the machine: root in one sandbox could rewrite store paths another one runs.
+///
+/// What follows the other volumes and what does not:
+/// - labelled `volume-nix` and named `intentic-nix-<slug>`, made by [[make]] the way a setup makes the run contract's
+///   three;
+/// - removed with the sandbox and swept as its leftover, counted as its disk;
+/// - carried by a move to another device like every named volume the container mounts, except to a computer of another
+///   processor, which makes it empty instead;
+/// - NOT in a backup (which reads /work and /history only) and NOT held by the swap's storage check: the store is
+///   rebuilt
+///   from the workspace's own declaration (.intentic/config/nix/, pinned by its flake.lock), so losing it costs a download,
+///   never data. The sandbox does that by itself: a start that finds packages declared and no profile for them, or a store
+///   built for another processor, rebuilds it in the background (`environment nix boot`). A rollback onto an image whose
+///   run line lacks it is therefore never refused for it.
+namespace ic.sandbox.nix_store
+
+pub const MOUNT: str = "/nix"
+pub const PREFIX: str = "intentic-nix-"
+
+pub fn volume(slug: str) -> str { "$PREFIX$slug" }
+
+/// The `--mounts` entry for `slug`'s container.
+pub fn mount(slug: str) -> str { "${volume(slug)}:$MOUNT" }
+
+/// Makes the volume with ic's labels unless it exists: docker would otherwise make it unlabelled on the run. The name
+/// when THIS call made it, so a first setup that fails can take it away again.
+pub fn make(slug: str) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } {
+    let name = volume(slug)
+    if ic.sandbox.labels.create_volume(name, slug, .VolumeNix) { .Some(name) } else { .None }
+}

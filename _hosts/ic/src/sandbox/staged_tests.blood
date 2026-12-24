@@ -1,0 +1,56 @@
+namespace ic.sandbox.staged
+
+test "the marker carries the staged builds plan when there is one" {
+    let plan = r#"{"ok":true,"downgrade":false,"steps":[{"document":"settings.json","change":"renames a to b"}]}"#
+    let told = marker(.Some("1.320.0"), "stable", "img:1", 7, .Some(plan.clone()))
+    assert told == "{\"version\":\"1.320.0\",\"channel\":\"stable\",\"image\":\"img:1\",\"at\":7,\"plan\":$plan}"
+    assert ic.json.text(ic.fake.json(told), "/plan/steps/0/change") == .Some("renames a to b")
+    // No plan, no key: the daemon reads the marker exactly as before.
+    assert marker(.None, "stable", "img:1", 7, .None) == r#"{"channel":"stable","image":"img:1","at":7}"#
+}
+
+test "a plan that is not json is left out rather than breaking the marker" {
+    assert marker(.None, "stable", "img:1", 7, .Some("{not json")) == marker(.None, "stable", "img:1", 7, .None)
+}
+
+test "a version is read out of whatever shape the cli prints it in" {
+    assert version_token("1.4.2") == .Some("1.4.2")
+    assert version_token("intentic 1.4.2\n") == .Some("1.4.2")
+    assert version_token("v1.4.2") == .Some("1.4.2")
+    // A prerelease keeps its suffix: it is the version the daemon will report about itself.
+    assert version_token("1.4.2-rc.1") == .Some("1.4.2-rc.1")
+    assert version_token("1.4.2+build.7") == .Some("1.4.2+build.7")
+}
+
+test "output with no version in it answers nothing rather than a guess" {
+    // An image too old to know `--version` prints its help, or an error, or nothing at all. The card then says an
+    // update is ready without naming it, which is true; naming the wrong release would not be.
+    assert version_token("") is .None
+    assert version_token("unknown option --version") is .None
+    assert version_token("1.4") is .None
+    assert version_token("a.b.c") is .None
+    assert version_token("1..2 1.2.3.4 1.2.٣") is .None
+}
+
+test "a channel a user typed cannot break the marker open" {
+    // The one value here that is not a docker reference. A quote must be escaped, not passed through: this file is
+    // parsed by the daemon, and a channel named `a"b` would otherwise end the string early.
+    assert escape("a\"b") == "a\\\"b"
+    assert escape("a\\b") == "a\\\\b"
+    assert escape("core-stable") == "core-stable"
+    assert escape("a\nb") == "ab"
+    assert escape("\t\"é\"\u{1f}") == "\\\"é\\\""
+    assert ic.json.text(ic.fake.json(marker(.None, "a\"\\\n", "i", 1, .None)), "/channel") == .Some("a\"\\")
+}
+
+test "the offer goes through a rename and a container that will not take it stops nothing" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker exec -i c sh -c", bounded.refused(1, "container is not running"))
+        let log = ic.fake.log()?
+        defer log.close()
+        announce("c", .Some("1.2.3"), "stable", "img", .None, log)
+        let sent = bounded.Script.ran()[0].cmd
+        assert sent.args[5] == "cat > $MARKER.tmp && mv $MARKER.tmp $MARKER"
+        assert std.text.from_utf8_lossy(sent.input) == marker(.Some("1.2.3"), "stable", "img", 0, .None)
+    }
+}

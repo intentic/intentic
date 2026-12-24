@@ -1,0 +1,34 @@
+/// The names under a sandbox's own domain, as the contract's own-domain.ts reads them: `D` is the sandbox, `web.D` its panel
+/// `web`, `port-<slot>.D` and `public-<slot>.D` what those labels say, and a minted label stays itself. Held to the contract's
+/// shared fixture. The edge finds the sandbox by it and netd what answers. The Host sent on is always the one that arrived,
+/// since an app compares it with the page's Origin.
+namespace tunnel
+
+/// One domain and the sandbox (its 12-hex id) it is attached to.
+@derive(Eq, Show)
+pub struct OwnDomain { pub domain: str, pub sandbox_id: str }
+
+priv const PREVIEW: str = "preview-"
+priv const KINDS: [str; 3] = [PREVIEW, "port-", "public-"]
+
+/// The minted name a host under the domain stands for, without its port (`web.D` is `preview-web-<id>.D`). `None` for a host
+/// that is not the domain or one label below it, which is all its certificate covers.
+pub fn OwnDomain.canonical(own: OwnDomain, host: str) -> Option<str> {
+    let OwnDomain { domain, sandbox_id } = own
+    let name: str = host_name(host)
+    if name == domain { return .Some("$DAEMON_PREFIX$sandbox_id.$domain") }
+    let below: str = ".$domain"
+    if !name.ends_with(below) { return .None }
+    let label: view str = name[..name.len() - below.len()]
+    if label.is_empty() || label.contains(".") { return .None }
+    if label.ends_with("-$sandbox_id") { return .Some(name) }
+    let kind: str = if KINDS.any({ kind => label.starts_with(kind) }) { "" } else { PREVIEW }
+    .Some("$kind$label-$sandbox_id.$domain")
+}
+
+/// A Host as DNS compares it: no port, lower-case.
+pub fn host_name(host: str) -> str {
+    let bytes: [u8] = host
+    let name: str = host[..std.bytes.find_byte(bytes, 0, bytes.len(), ':')].clone()
+    std.text.ascii_lower_str(name)
+}

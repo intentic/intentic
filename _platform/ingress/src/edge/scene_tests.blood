@@ -1,0 +1,732 @@
+/// An edge on its loop and everybody around it on a second one, over real sockets on this machine: netds, browsers, other edges
+/// and the platform. One thread runs the two in turn, on a clock the test moves on, so that a wait of a minute takes none.
+namespace ingress.edge
+
+/// Moves the time of the test on.
+shareable service Skips {
+    fn skip(span: u64);
+    /// The machine's own clock, for how long the test itself has taken.
+    fn unskipped() -> u64;
+}
+
+/// The machine's clock, and what was skipped of it.
+layer Skipping: std.sys.Clock, Skips needs { std.sys.Clock } {
+    let skipped: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex<u64>(0)
+    fn now() -> u64 { std.sys.Clock.now() + skipped_by(skipped) }
+    fn unskipped() -> u64 { std.sys.Clock.now() }
+    fn wall() -> std.time.Timestamp {
+        let real: std.time.Timestamp = std.sys.Clock.wall()
+        std.time.Timestamp { ns: real.ns + skipped_by(skipped).to_i64() }
+    }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) {}
+    fn skip(span: u64) { std.sync.Shared.with_mutex<u64, ()>(skipped, |mut by: u64| { by += span }) }
+}
+
+priv fn skipped_by(by: std.sync.Shared<std.sync.Mutex<u64>>) -> u64 { std.sync.Shared.with_mutex<u64, u64>(by, |mut span: u64| -> u64 { span }) }
+
+bundle Theatre = { World, std.sys.Fs, std.sys.Dns, Skips, std.test.Asserts }
+
+const SECOND: u64 = 1_000_000_000
+const ID: str = "abcdef012345"
+const OTHER: str = "0123456789ab"
+const ZONE: str = "sbx.example.test"
+/// What the edge shows the platform.
+const TOKEN: str = "edge-platform-token"
+/// What the api answers `/api/reachability/<id>` for a sandbox it deleted, the record the edge acts on.
+const DELETION: str = r#"{"error":"deleted sandbox"}"#
+const EXISTS: str = r#"{"ok":true,"lane":"tunnel"}"#
+
+fn host_of(id: str) -> str { "sandbox-$id.$ZONE" }
+
+@derive(Copy, Eq, Show)
+enum Actor {
+    /// A netd's socket, and each stream the edge opens in it.
+    Netd { at: u64 }
+    Caller { at: u64 }
+    Platform
+    /// Another edge's own port, and the one it takes requests at.
+    Peer { at: u64 }
+    Holder { at: u64 }
+    /// A netd's UDP socket, and an exchange over it.
+    Wire { at: u64 }
+    Served { at: u64 }
+    /// The UDP socket of a browser that speaks HTTP/3.
+    Tab { at: u64 }
+}
+
+/// What a sandbox's daemon answers.
+enum Daemon {
+    /// Its name, the host and the path.
+    Names
+    /// So many bytes.
+    Big { bytes: u64 }
+    /// How long the request said that its body is.
+    Declares
+    /// The beginning of an answer without an end.
+    Endless
+    /// Nothing.
+    Silent
+    /// Nothing, and it does not read what it is sent either.
+    Deaf
+    /// To an upgrade that came by a legacy tunnel: a status, and then these bytes, and perhaps the end.
+    Raw { status: u16, bytes: str, ends: bool }
+}
+
+struct Sandbox {
+    name: str
+    daemon: Daemon
+    /// Its socket, unless it dialled over UDP.
+    stream: reactor.Stream = reactor.Stream.none()
+    /// It dialled `/tunnel/v1`.
+    is_legacy: bool = false
+    refused: Option<reactor.http1.Response> = .None
+    is_held: bool = false
+    farewell: Option<tunnel.Ended> = .None
+    ended: Option<tunnel.Ended> = .None
+    seen: Vec<reactor.http1.Headers> = []
+    /// How many of its answers were cut off.
+    cut: u64 = 0
+    /// What is still to be written of an answer in bytes.
+    owed: Vec<u8> = []
+}
+
+/// A netd's connection over QUIC.
+linear struct Line {
+    wire: tunnel.Wire
+    conn: quic.Conn
+    /// Which sandbox it is of.
+    of: u64
+    grant: str
+    identity: tunnel.Identity
+    introducer: Option<tunnel.quic.Introducer> = .None
+    greeting: Option<tunnel.quic.Greeting> = .None
+    ending: Option<quic.Ending> = .None
+    opened: Vec<tunnel.quic.Opened> = []
+    /// How many more of the edge's streams it serves.
+    serves: u64
+}
+
+fn Line.leave(mut line: Line, now: u64) needs { quic.Native } { line.wire.endpoint.close(line.conn, 0, "gone", now) }
+
+struct Caller {
+    stream: reactor.Stream
+    owed: Vec<u8>
+    status: u16 = 0
+    headers: reactor.http1.Headers
+    body: Vec<u8> = []
+    is_over: bool = false
+    cause: Option<reactor.Cause> = .None
+}
+
+struct Neighbour {
+    peer: ingress.peers.Peer
+    holds: Vec<str>
+    heard: Vec<ingress.cluster.Holds> = []
+    /// The requests it was handed.
+    seen: Vec<reactor.http1.Headers> = []
+}
+
+/// A question to the platform: its path, its authorization, its body and the version of the answer held already.
+@derive(Eq, Show)
+struct Question { path: str, authorization: str, body: str, held: str = "" }
+
+struct Platform {
+    url: str = ""
+    /// What it answers at a path. Any other is a deleted sandbox's.
+    answers: std.Map<str, (u16, str)>
+    /// The versions of those that have one, which are not sent again to whoever holds them.
+    versions: std.Map<str, str> = std.Map.new()
+    asked: Vec<Question> = []
+    /// It answers nothing at the paths that begin so.
+    silent_at: Option<str> = .None
+}
+
+linear struct Scene {
+    e: Edge
+    l: reactor.Loop<Actor, u64>
+    port: u16
+    internal: u16
+    udp: u16 = 0
+    secure: u16 = 0
+    sandboxes: Vec<Sandbox> = []
+    lines: Vec<Line> = []
+    callers: Vec<Caller> = []
+    neighbours: Vec<Neighbour> = []
+    platform: Platform
+    /// Requests whose bodies are on their way.
+    hearing: std.Map<reactor.Stream, (Actor, reactor.http1.Request, std.bytes.Bytes)>
+    /// Browsers over HTTP/3.
+    tabs: Vec<Tab> = []
+    /// The certificate of the edge's own TLS.
+    issued: Vec<awslc.Issued> = []
+}
+
+/// The platform's key pair in this suite.
+priv const SECRET: [u8; 32] = [7; 32]
+
+priv fn public_pem(secret: [u8]) -> str needs { awslc.Native, std.test.Asserts } {
+    let der: Vec<u8> = b"\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00".to_vec()
+    let .Ok(key) = (try awslc.ed25519_public(secret)) else { assert false }
+    der.push_bytes(key)
+    "-----BEGIN PUBLIC KEY-----\n${std.enc.base64_str(der, .Standard)}\n-----END PUBLIC KEY-----\n"
+}
+
+fn grant_by(secret: [u8], id: str) -> str needs { awslc.Native, std.test.Asserts } {
+    let payload: str = "{\"sub\":\"$id\",\"iat\":1700000000}"
+    let .Ok(signature) = (try awslc.ed25519_sign(secret, payload)) else { assert false }
+    "ig1.${std.enc.base64_str(payload, .UrlNoPad)}.${std.enc.base64_str(signature, .UrlNoPad)}"
+}
+
+fn grant(id: str) -> str needs { awslc.Native, std.test.Asserts } { grant_by(SECRET, id) }
+
+/// One machine with nothing around it: no platform, no cluster.
+fn alone() -> Options needs { awslc.Native, std.test.Asserts } {
+    let .Some(key) = ingress.grant.GrantKey.from_pem(public_pem(SECRET)) else { assert false }
+    Options { key, instance: "solo", this: ingress.peers.Peer { host: "", port: 1, internal_port: 1 } }
+}
+
+fn here(port: u16) -> reactor.Address { .Ip { addr: std.sys.SocketAddr.localhost(port) } }
+
+/// Whoever is around an edge before it starts.
+linear struct Around { l: reactor.Loop<Actor, u64>, neighbours: Vec<Neighbour> = [], platform: Platform }
+
+fn around() -> Around needs { Theatre } fails { reactor.Failed } {
+    Around { l: reactor.Loop.open<Actor, u64>(reactor.Config { linger: 20_000_000 })?, platform: Platform { answers: std.Map.new() } }
+}
+
+/// A platform, and other machines: the sandboxes each holds, and whether anything listens where it is to take requests.
+fn among_others(machines: Vec<(Vec<str>, bool)>) -> Around needs { Theatre } fails { reactor.Failed } {
+    let a: Around = around()?
+    errdefer a.shut()
+    let door: reactor.Listener = a.l.listen(here(0), .Platform, reactor.ListenOptions {})?
+    a.platform.url = "http://127.0.0.1:${a.l.port_of(door)}"
+    for (ids, takes) in machines {
+        let at: u64 = a.neighbours.len()
+        let own: reactor.Listener = a.l.listen(here(0), .Peer { at }, reactor.ListenOptions {})?
+        let port: u16 = 1
+        if takes {
+            let taking: reactor.Listener = a.l.listen(here(0), .Holder { at }, reactor.ListenOptions {})?
+            port = a.l.port_of(taking)
+        }
+        a.neighbours.push(Neighbour { peer: ingress.peers.Peer { host: "127.0.0.1", port, internal_port: a.l.port_of(own) }, holds: ids.clone() })
+    }
+    move a
+}
+
+fn Around.shut(move a: Around) needs { Theatre } {
+    let Around { l, .. } = move a
+    l.shut()
+}
+
+/// The other machines as an edge is told of them.
+fn Around.discovery(a: Around) -> Discovery { .Static([each.peer.clone() for each in a.neighbours]) }
+
+/// Starts the edge.
+fn Around.open(move a: Around, move options: Options) -> Scene needs { Theatre } fails { Unopened } {
+    let Around { l, neighbours, platform } = move a
+    errdefer l.shut()
+    let e: Edge = Edge.open(move options)?
+    errdefer e.shut()
+    let port: u16 = e.listen(.Public, std.sys.SocketAddr.localhost(0))?
+    let internal: u16 = e.listen(.Internal, std.sys.SocketAddr.localhost(0))?
+    Scene { e: move e, l: move l, port, internal, neighbours, platform, hearing: std.Map.new() }
+}
+
+fn scene(move options: Options) -> Scene needs { Theatre } fails { reactor.Failed, Unopened } { around()?.open(move options)? }
+
+fn Scene.shut(move s: Scene) needs { Theatre } {
+    let Scene { e, l, lines, tabs, .. } = move s
+    for tab in move tabs {
+        let Tab { wire, .. } = move tab
+        wire.close(mut l)
+    }
+    for line in move lines {
+        let Line { wire, .. } = move line
+        wire.close(mut l)
+    }
+    l.shut()
+    e.shut()
+}
+
+/// Lets both loops do what there is to do.
+fn Scene.turn(mut s: Scene) needs { Theatre } fails { reactor.Failed, Unopened } {
+    for job in s.e.take_jobs() { s.e.on_told(job.run()) }
+    s.e.step(.Some(0))?
+    for at in 0..s.lines.len() { s.hear_line(at) }
+    for at in 0..s.tabs.len() { s.tabs[at].hear(mut s.l) }
+    let events: Vec<reactor.Event<Actor, u64>> = []
+    s.l.wait(mut events, .Some(100_000))?
+    for event in move events { s.on(move event) }
+    for at in 0..s.lines.len() { s.lines[at].wire.flush(mut s.l) }
+    for at in 0..s.tabs.len() { s.tabs[at].wire.flush(mut s.l) }
+}
+
+/// Goes on until `holds`, for ten seconds of real time at most.
+fn Scene.until(mut s: Scene, what: str, holds: Scene -> bool) needs { Theatre } fails { reactor.Failed, Unopened } {
+    let end: u64 = Skips.unskipped() + 10 * SECOND
+    while !holds(s) {
+        if Skips.unskipped() > end { dbg("waited in vain for $what") }
+        assert Skips.unskipped() <= end
+        s.turn()?
+    }
+}
+
+/// Lets time go by, a quarter of a second at once so that whoever has to say something in it does.
+fn Scene.pass(mut s: Scene, span: u64) needs { Theatre } fails { reactor.Failed, Unopened } {
+    let left: u64 = span
+    while left > 0 {
+        let step: u64 = if left < SECOND / 4 { left } else { SECOND / 4 }
+        Skips.skip(step)
+        left -= step
+        for _ in 0..4 { s.turn()? }
+    }
+}
+
+/// Lets everything that is under way arrive.
+fn Scene.settle(mut s: Scene) needs { Theatre } fails { reactor.Failed, Unopened } { for _ in 0..60 { s.turn()? } }
+
+// Netds.
+
+/// Dials the tunnel door, and answers which sandbox it is. `headers` go with the upgrade.
+fn Scene.dial_with(mut s: Scene, name: str, daemon: Daemon, path: str, headers: [(str, str)]) -> u64 needs { Theatre } fails { reactor.Failed, Unopened } {
+    let at: u64 = s.sandboxes.len()
+    let stream: reactor.Stream = s.l.connect(here(s.port), .Netd { at }, 5 * SECOND)
+    s.l.speak_http(stream, reactor.http1.Limits {})
+    let ask: reactor.http1.Request = reactor.http1.Request.new("GET", path)
+    ask.headers.append("host", "ingress.$ZONE")
+    for (header, value) in headers { if value != "" { ask.headers.append(header, value) } }
+    let _ = s.l.ask_websocket(stream, mut ask)
+    s.sandboxes.push(Sandbox { name: name.clone(), daemon: daemon.clone(), stream, is_legacy: path == ingress.legacy.PATH })
+    s.until("a tunnel's answer") { s => s.sandboxes[at].is_held || s.sandboxes[at].refused is .Some(_) || s.sandboxes[at].ended is .Some(_) }?
+    at
+}
+
+fn Scene.dial(mut s: Scene, id: str, name: str) -> u64 needs { Theatre } fails { reactor.Failed, Unopened } {
+    s.dial_with(name, .Names, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(id))])?
+}
+
+/// As a netd that predates `/tunnel/v2`, on the lane it names.
+fn Scene.dial_legacy(mut s: Scene, id: str, name: str, lane: str, daemon: Daemon) -> u64 needs { Theatre } fails { reactor.Failed, Unopened } {
+    s.dial_with(name, daemon, ingress.legacy.PATH, [(tunnel.GRANT_HEADER, grant(id)), (tunnel.LANE_HEADER, lane.clone())])?
+}
+
+/// As a netd that names itself.
+fn Scene.dial_as(mut s: Scene, id: str, name: str, instance: str, host: str) -> u64 needs { Theatre } fails { reactor.Failed, Unopened } {
+    s.dial_with(name, .Names, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(id)), (tunnel.INSTANCE_HEADER, instance.clone()), (tunnel.HOST_HEADER, host.clone())])?
+}
+
+/// The status a dial was refused with, and 0 when it was not.
+fn Scene.refusal(s: Scene, at: u64) -> u16 { if s.sandboxes[at].refused is .Some(answer) { answer.status } else { 0 } }
+
+fn Scene.last_seen(s: Scene, at: u64) -> reactor.http1.Headers {
+    let count: u64 = s.sandboxes[at].seen.len()
+    if count > 0 { s.sandboxes[at].seen[count - 1].clone() } else { reactor.http1.Headers.new() }
+}
+
+linear struct Dialled { wire: tunnel.Wire, conn: quic.Conn }
+
+fn dialled(mut l: reactor.Loop<Actor, u64>, who: Actor, trusted: awslc.Issued, alpn: str, port: u16, name: str) -> Dialled needs { Theatre } fails { reactor.Failed, quic.Refusal, awslc.tls.Misconfigured } {
+    let roots: Vec<Vec<u8>> = [std.bytes.of_str(trusted.certificate_pem)]
+    let trusts: awslc.tls.Config = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: [alpn.clone()], bundled_roots: false, extra_roots: move roots })?
+    defer trusts.release()
+    let wire: tunnel.Wire = tunnel.Wire.open(mut l, std.sys.SocketAddr.localhost(0), quic.Limits {}, who)?
+    errdefer wire.close(mut l)
+    let conn: quic.Conn = wire.endpoint.connect(trusts, tunnel.quic.transport(), name, wire.address(), std.sys.SocketAddr.localhost(port), l.now())?
+    Dialled { wire: move wire, conn }
+}
+
+/// Dials over QUIC as a netd that names itself, which serves the first `serves` streams the edge opens.
+fn Scene.dial_quic(mut s: Scene, grant: str, name: str, instance: str, host: str, serves: u64) -> u64
+needs { Theatre } fails { reactor.Failed, Unopened, quic.Refusal, awslc.tls.Misconfigured } {
+    let at: u64 = s.lines.len()
+    let Dialled { wire, conn } = dialled(mut s.l, .Wire { at }, s.issued[0], tunnel.quic.ALPN, s.udp, "ingress.$ZONE")?
+    let of: u64 = s.sandboxes.len()
+    s.sandboxes.push(Sandbox { name: name.clone(), daemon: .Names })
+    s.lines.push(Line { wire: move wire, conn, of, grant: grant.clone(), identity: tunnel.Identity { instance: instance.clone(), host: host.clone() }, serves })
+    s.until("the answer to a hello") { s => s.lines[at].greeting is .Some(_) || s.lines[at].ending is .Some(_) }?
+    at
+}
+
+priv fn Scene.hear_line(mut s: Scene, at: u64) needs { Theatre } {
+    let now: u64 = s.l.now()
+    while s.lines[at].wire.poll(mut s.l) is .Some(event) { s.on_line(at, event, now) }
+    // The rest of a probe may be overdue.
+    s.look_at_opened(at, now)
+}
+
+priv fn Scene.on_line(mut s: Scene, at: u64, event: quic.Event, now: u64) needs { Theatre } {
+    match event {
+        .Connected { conn } => {
+            let (grant, identity): (str, tunnel.Identity) = (s.lines[at].grant.clone(), s.lines[at].identity.clone())
+            let made: Option<tunnel.quic.Introducer> = try tunnel.quic.Introducer.open(mut s.lines[at].wire.endpoint, conn, grant, identity)
+            s.lines[at].introducer = made
+        },
+        .Stream { conn, stream, change } => {
+            let introducing: Option<tunnel.quic.Introducer> = std.mem.replace(mut s.lines[at].introducer, .None)
+            if introducing is .Some(introducer) {
+                if introducer.stream == stream {
+                    let heard: Option<Option<tunnel.quic.Greeting>> = try introducer.advance(mut s.lines[at].wire.endpoint)
+                    if heard is .Some(.Some(greeting)) { s.lines[at].greeting = .Some(greeting.clone()) } else { s.lines[at].introducer = .Some(introducer) }
+                    return
+                }
+                s.lines[at].introducer = .Some(introducer)
+            }
+            if change.opened && s.lines[at].serves > 0 {
+                s.lines[at].serves -= 1
+                s.lines[at].opened.push(tunnel.quic.Opened.new(conn, stream))
+            }
+            s.look_at_opened(at, now)
+        },
+        .Closed { ending, .. } => s.lines[at].ending = .Some(ending.clone()),
+        _ => (),
+    }
+}
+
+priv fn Scene.look_at_opened(mut s: Scene, at: u64, now: u64) needs { Theatre } {
+    let waiting: Vec<tunnel.quic.Opened> = std.mem.take(mut s.lines[at].opened)
+    for opened in move waiting {
+        let found: Option<Option<tunnel.quic.Arrival>> = try opened.advance(mut s.lines[at].wire.endpoint, now)
+        match found {
+            .Some(.None) => s.lines[at].opened.push(move opened),
+            .Some(.Some(.Exchange { first })) => {
+                let of: u64 = s.lines[at].of
+                let stream: reactor.Stream = s.lines[at].wire.hand_over(mut s.l, opened.conn, opened.stream, .Served { at: of }, [first])
+                s.l.serve_http(stream, reactor.http1.ServerOptions {})
+            },
+            _ => (),
+        }
+    }
+}
+
+/// An upgrade came by a legacy tunnel, whose answer is written as bytes.
+priv fn Scene.serve_wrapped(mut s: Scene, at: u64, stream: reactor.Stream, connect: reactor.http1.Request) needs { Theatre } {
+    let request: reactor.http1.Request = reactor.http1.Request.new(connect.headers.text("x-ingress-method") ?? "", connect.headers.text("x-ingress-path") ?? "")
+    for i in 0..connect.headers.len() {
+        let name: str = std.text.from_utf8_lossy(connect.headers.name_at(i))
+        if name.starts_with("x-ingress-h-") { request.headers.append(name[12..], connect.headers.value_at(i)) }
+    }
+    assert request.is_upgrade() && request.method == "GET"
+    s.sandboxes[at].seen.push(request.headers.clone())
+    let is_declined: bool = (request.headers.text("host") ?? "").starts_with("nobody")
+    let (status, bytes, ends): (u16, str, bool) = match s.sandboxes[at].daemon {
+        .Silent | .Deaf => return,
+        .Raw { status, bytes, ends } => (status, bytes.clone(), ends),
+        _ if is_declined => (200, "HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\ntransfer-encoding: chunked\r\n\r\nnope", true),
+        _ => (200, "HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: echo\r\n\r\n", false),
+    }
+    assert s.l.respond(stream, reactor.http1.Response.new(status))
+    if status != 200 { return }
+    let took: u64 = s.l.write(stream, bytes)
+    s.sandboxes[at].owed = std.bytes.of_str(bytes[took..])
+    if ends { s.l.finish(stream) } else if s.sandboxes[at].daemon is .Names { s.l.pipe(stream, stream, .Shared) }
+}
+
+/// A sandbox's daemon is asked something.
+priv fn Scene.serve(mut s: Scene, at: u64, stream: reactor.Stream, request: reactor.http1.Request) needs { Theatre } {
+    if request.method == "CONNECT" {
+        s.serve_wrapped(at, stream, request)
+        return
+    }
+    s.sandboxes[at].seen.push(request.headers.clone())
+    let host: str = request.headers.text("host") ?? ""
+    if request.is_upgrade() {
+        s.take_upgrade(stream, host)
+        return
+    }
+    match s.sandboxes[at].daemon {
+        .Names => { let _ = s.l.reply(stream, reactor.http1.Response.new(200), "${s.sandboxes[at].name} $host${request.target}") },
+        .Big { bytes } => { let _ = s.l.reply(stream, reactor.http1.Response.new(200), Vec.filled(bytes, 120u8)) },
+        .Declares => { let _ = s.l.reply(stream, reactor.http1.Response.new(200), "declared ${request.headers.text("content-length") ?? "nothing"}") },
+        .Endless => {
+            let answer: reactor.http1.Response = reactor.http1.Response.new(200)
+            answer.body = .Streamed
+            let _ = s.l.respond(stream, answer)
+            let _ = s.l.write(stream, "data: open\n\n")
+        },
+        .Silent | .Deaf | .Raw { .. } => (),
+    }
+}
+
+/// Declined at a host that begins with `nobody`, else taken up and echoed.
+priv fn Scene.take_upgrade(mut s: Scene, stream: reactor.Stream, host: str) needs { Theatre } {
+    if host.starts_with("nobody") {
+        let _ = s.l.reply(stream, reactor.http1.Response.new(502), "nope")
+        return
+    }
+    let answer: reactor.http1.Response = reactor.http1.Response.new(101)
+    answer.headers.append("connection", "Upgrade")
+    answer.headers.append("upgrade", "echo")
+    if s.l.respond(stream, answer) { s.l.pipe(stream, stream, .Shared) }
+}
+
+// Browsers.
+
+struct Answer { status: u16, headers: reactor.http1.Headers, body: str }
+
+fn Answer.field(a: Answer, name: str) -> str { a.headers.text(name) ?? "" }
+
+/// Asks on a connection of its own to `port`, and answers which caller it is.
+fn Scene.call_at(mut s: Scene, port: u16, move request: reactor.http1.Request, body: [u8]) -> u64 needs { Theatre } {
+    let stream: reactor.Stream = s.l.connect(here(port), .Caller { at: s.callers.len() }, 5 * SECOND)
+    s.call_on(stream, move request, body)
+}
+
+fn Scene.call_on(mut s: Scene, stream: reactor.Stream, move request: reactor.http1.Request, body: [u8]) -> u64 needs { Theatre } {
+    let at: u64 = s.callers.len()
+    s.l.speak_http(stream, reactor.http1.Limits {})
+    request.body = if body.len() == 0 { .Empty } else { .Sized { bytes: body.len() } }
+    assert s.l.ask(stream, request)
+    let took: u64 = s.l.write(stream, body)
+    s.callers.push(Caller { stream, owed: body[took..].to_vec(), headers: reactor.http1.Headers.new() })
+    if body.len() > 0 && took == body.len() { s.l.finish(stream) }
+    at
+}
+
+fn asking(method: str, host: str, target: str, headers: [(str, str)]) -> reactor.http1.Request {
+    let request: reactor.http1.Request = reactor.http1.Request.new(method, target)
+    request.headers.append("host", host)
+    for (name, value) in headers { request.headers.append(name, value) }
+    request
+}
+
+/// The whole answer to a caller, which may take `patience` of the test's time.
+fn Scene.answer_within(mut s: Scene, at: u64, patience: u64) -> Answer needs { Theatre } fails { reactor.Failed, Unopened } {
+    let left: u64 = patience
+    while left > 0 && !s.callers[at].is_over {
+        s.settle()?
+        if s.callers[at].is_over { break }
+        s.pass(SECOND / 4)?
+        left = left.saturating_sub(SECOND / 4)
+    }
+    s.until("an answer") { s => s.callers[at].is_over }?
+    Answer { status: s.callers[at].status, headers: s.callers[at].headers.clone(), body: std.text.from_utf8_lossy(s.callers[at].body) }
+}
+
+fn Scene.send(mut s: Scene, method: str, host: str, target: str, headers: [(str, str)], body: [u8]) -> Answer needs { Theatre } fails { reactor.Failed, Unopened } {
+    let at: u64 = s.call_at(s.port, asking(method, host, target, headers), body)
+    s.answer_within(at, 0)?
+}
+
+fn Scene.get(mut s: Scene, host: str, target: str) -> Answer needs { Theatre } fails { reactor.Failed, Unopened } { s.send("GET", host, target, [], [])? }
+
+/// Asks for an upgrade, and answers the caller: `callers[at].status` is its answer.
+fn Scene.upgrade(mut s: Scene, host: str, target: str, protocol: str) -> u64 needs { Theatre } fails { reactor.Failed, Unopened } {
+    let headers: [(str, str); 4] = [("connection", "Upgrade"), ("upgrade", protocol.clone()), ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="), ("sec-websocket-version", "13")]
+    let at: u64 = s.call_at(s.port, asking("GET", host, target, headers), [])
+    s.until("an upgrade's answer") { s => s.callers[at].status != 0 || s.callers[at].is_over }?
+    at
+}
+
+/// Whether what a caller writes on its spliced connection comes back.
+fn Scene.is_echoed(mut s: Scene, at: u64) -> bool needs { Theatre } fails { reactor.Failed, Unopened } {
+    let before: u64 = s.callers[at].body.len()
+    if s.callers[at].status != 101 || s.l.write(s.callers[at].stream, "ping") != 4 { return false }
+    s.until("an echo") { s => s.callers[at].is_over || s.callers[at].body.len() >= before + 4 }?
+    s.callers[at].body[before..] == b"ping"
+}
+
+// Other machines and the platform.
+
+/// What a neighbour says of the sandboxes it holds.
+fn Scene.said(s: Scene, at: u64, op: ingress.cluster.Op, ids: [str], tunnels: [ingress.registry.Holding]) -> ingress.cluster.Holds {
+    let from: ingress.peers.Peer = s.neighbours[at].peer.clone()
+    ingress.cluster.Holds { instance: "peer-${from.internal_port}", from, op, ids: ids.to_vec(), tunnels: tunnels.to_vec() }
+}
+
+/// A neighbour tells the edge, which has to answer 200.
+fn Scene.tell(mut s: Scene, holds: ingress.cluster.Holds) needs { Theatre } fails { reactor.Failed, Unopened } {
+    let at: u64 = s.call_at(s.internal, asking("POST", "internal", ingress.cluster.HOLDS_PATH, []), jsonx.encode(holds))
+    let answer: Answer = s.answer_within(at, 0)?
+    assert answer.status == 200
+}
+
+/// Somebody around the edge has a whole request.
+priv fn Scene.on_whole(mut s: Scene, who: Actor, stream: reactor.Stream, request: reactor.http1.Request, body: str) needs { Theatre } {
+    match who {
+        .Platform => {
+            // Something else on this machine may try every port that opens.
+            if !request.path().starts_with("/api/") {
+                let _ = s.l.reply(stream, reactor.http1.Response.new(404), "")
+                return
+            }
+            let held: str = request.headers.text("if-none-match") ?? ""
+            s.platform.asked.push(Question { path: request.path(), authorization: request.headers.text("authorization") ?? "", body: body.clone(), held: held.clone() })
+            if s.platform.silent_at is .Some(beginning) { if request.path().starts_with(beginning) { return } }
+            let (status, text): (u16, str) = s.platform.answers.get_cloned(request.path()) ?? (404, DELETION)
+            let version: str = s.platform.versions.get_cloned(request.path()) ?? ""
+            let is_held: bool = version != "" && version == held
+            let answer: reactor.http1.Response = reactor.http1.Response.new(if is_held { 304 } else { status })
+            if version != "" { answer.headers.append("etag", version) }
+            let _ = s.l.reply(stream, answer, if is_held { "" } else { text })
+        },
+        .Peer { at } => {
+            if request.path() != ingress.cluster.HOLDS_PATH {
+                let _ = s.l.reply(stream, reactor.http1.Response.new(404), "")
+            } else if request.method == "POST" {
+                let .Ok(holds) = ingress.cluster.read_holds(body) else { assert false }
+                s.neighbours[at].heard.push(holds.clone())
+                let _ = s.l.reply(stream, reactor.http1.Response.new(200), "{\"ok\":true}")
+            } else {
+                let _ = s.l.reply(stream, reactor.http1.Response.new(200), jsonx.encode(s.said(at, .Set, s.neighbours[at].holds, [])))
+            }
+        },
+        .Holder { at } => {
+            s.neighbours[at].seen.push(request.headers.clone())
+            let host: str = request.headers.text("host") ?? ""
+            if request.is_upgrade() {
+                s.take_upgrade(stream, host)
+                return
+            }
+            let answer: reactor.http1.Response = reactor.http1.Response.new(200)
+            answer.headers.append("x-answered-by", "peer")
+            answer.headers.append("x-seen-from", request.headers.text("x-forwarded-for") ?? "")
+            let _ = s.l.reply(stream, answer, "served $host${request.target} body=$body")
+        },
+        _ => (),
+    }
+}
+
+priv fn Scene.on(mut s: Scene, move event: reactor.Event<Actor, u64>) needs { Theatre } {
+    match move event {
+        .Response { who: .Netd { at }, stream, response } => if response.status == 101 {
+            assert s.l.is_open(stream)
+            s.carry(at, stream)
+        } else {
+            s.sandboxes[at].refused = .Some(response)
+            s.l.close(stream)
+        },
+        .Accepted { stream, .. } => s.l.serve_http(stream, reactor.http1.ServerOptions {}),
+        .Request { who: .Netd { at }, stream, request } | .Request { who: .Served { at }, stream, request } => s.serve(at, stream, request),
+        .Request { who, stream, request } => if request.body is .Empty || request.is_upgrade() {
+            s.on_whole(who, stream, request, "")
+        } else {
+            s.hearing.insert(stream, (who, request, std.bytes.Bytes.new()))
+        },
+        .Farewell { who: .Netd { at }, code, reason, .. } => s.sandboxes[at].farewell = .Some(tunnel.Ended.of_farewell(code, reason)),
+        .Closed { who: .Netd { at }, stream, cause } => if s.sandboxes[at].stream == stream {
+            let farewell: Option<tunnel.Ended> = s.sandboxes[at].farewell.clone()
+            s.sandboxes[at].ended = .Some(farewell ?? tunnel.Ended.of_cause(cause))
+        } else if cause is .Some(_) {
+            s.sandboxes[at].cut += 1
+        },
+        .Response { who: .Caller { at }, response, .. } => {
+            s.callers[at].status = response.status
+            s.callers[at].headers = response.headers.clone()
+        },
+        .Readable { who: .Caller { at }, stream } => {
+            let got: Vec<u8> = s.l.input(stream).to_vec()
+            s.l.skip(stream, got.len())
+            s.callers[at].body.push_bytes(got)
+            if s.callers[at].status == 101 && s.l.is_ended(stream) { s.callers[at].is_over = true }
+        },
+        .Writable { who: .Caller { at }, stream } => {
+            let owed: Vec<u8> = std.mem.take(mut s.callers[at].owed)
+            if owed.len() == 0 { return }
+            let took: u64 = s.l.write(stream, owed)
+            if took == owed.len() { s.l.finish(stream) } else { s.callers[at].owed = owed[took..].to_vec() }
+        },
+        .Writable { who: .Netd { at }, stream } => {
+            let owed: Vec<u8> = std.mem.take(mut s.sandboxes[at].owed)
+            let took: u64 = s.l.write(stream, owed)
+            s.sandboxes[at].owed = owed[took..].to_vec()
+        },
+        .Exchanged { who: .Caller { at }, stream, .. } => {
+            s.callers[at].is_over = true
+            s.l.close(stream)
+        },
+        .Closed { who: .Caller { at }, cause, .. } => {
+            s.callers[at].is_over = true
+            s.callers[at].cause = cause
+        },
+        .Readable { who, stream } => if s.hearing.remove(stream) is .Some((_, request, held)) {
+            let _ = s.l.read(stream, mut held)
+            if s.l.is_ended(stream) {
+                s.on_whole(who, stream, request, std.text.from_utf8_lossy(held.view_of()))
+            } else {
+                s.hearing.insert(stream, (who, request, held))
+            }
+        } else if who is .Netd { at } && s.sandboxes[at].daemon is .Deaf {
+            // It leaves everything where it is.
+        } else if who is .Netd { .. } || who is .Served { .. } {
+            // A daemon that has answered lets the rest of a body go by.
+            let count: u64 = s.l.input(stream).len()
+            s.l.skip(stream, count)
+        },
+        .Ready { who: .Tab { at }, .. } | .Rang { who: .Tab { at }, .. } => s.tabs[at].wire.hear(s.l),
+        .Ready { who: .Wire { at }, .. } | .Rang { who: .Wire { at }, .. } => s.lines[at].wire.hear(s.l),
+        .Carry { stream, .. } => for at in 0..s.lines.len() { if s.lines[at].wire.carry(mut s.l, stream) { break } },
+        _ => (),
+    }
+}
+
+priv fn Scene.carry(mut s: Scene, at: u64, stream: reactor.Stream) needs { Theatre } {
+    let socket: reactor.ws.Options = tunnel.socket_options(.Netd)
+    if s.sandboxes[at].is_legacy { socket.pings = .Never }
+    assert s.l.open_websocket(stream, .Client, socket)
+    if s.sandboxes[at].is_legacy {
+        s.l.serve_http2(stream, reactor.http2.ServerOptions { ask_after: 0 })
+    } else {
+        assert s.l.open_mux(stream, .Server, tunnel.mux_options(.Netd))
+    }
+    s.sandboxes[at].is_held = true
+}
+
+/// Two machines that know each other, each with whoever dials it.
+linear struct Two { a: Scene, b: Scene }
+
+fn two() -> Two needs { Theatre } fails { reactor.Failed, Unopened } {
+    let a: Scene = machine("a")?
+    errdefer a.shut()
+    let b: Scene = machine("b")?
+    a.e.meet([b.e.cluster.this.clone()])
+    b.e.meet([a.e.cluster.this.clone()])
+    Two { a: move a, b: move b }
+}
+
+priv fn machine(name: str) -> Scene needs { Theatre } fails { reactor.Failed, Unopened } {
+    let options: Options = alone()
+    options.instance = name.clone()
+    let s: Scene = scene(move options)?
+    s.e.cluster.this = ingress.peers.Peer { host: "127.0.0.1", port: s.port, internal_port: s.internal }
+    move s
+}
+
+fn Two.shut(move t: Two) needs { Theatre } {
+    let Two { a, b } = move t
+    a.shut()
+    b.shut()
+}
+
+/// Goes on with both until `holds`.
+fn until_both(mut a: Scene, mut b: Scene, what: str, holds: (Scene, Scene) -> bool) needs { Theatre } fails { reactor.Failed, Unopened } {
+    let end: u64 = Skips.unskipped() + 10 * SECOND
+    while !holds(a, b) {
+        if Skips.unskipped() > end { dbg("waited in vain for $what") }
+        assert Skips.unskipped() <= end
+        a.turn()?
+        b.turn()?
+    }
+}
+
+/// Asks `b`, while `a` goes on too.
+fn send_across(mut a: Scene, mut b: Scene, method: str, host: str, target: str, body: [u8]) -> Answer needs { Theatre } fails { reactor.Failed, Unopened } {
+    let at: u64 = b.call_at(b.port, asking(method, host, target, []), body)
+    until_both(mut a, mut b, "an answer across") { _, b => b.callers[at].is_over }?
+    b.answer_within(at, 0)?
+}
+
+/// Gives the edge a certificate of this suite's and a UDP door.
+fn Scene.with_udp(mut s: Scene) needs { Theatre } fails { Unopened, awslc.Refused, reactor.Failed } {
+    s.with_certificate(false)?
+    s.udp = s.e.listen_udp(std.sys.SocketAddr.localhost(0))?.port()
+}
+
+fn Scene.with_certificate(mut s: Scene, is_proxied: bool) needs { Theatre } fails { Unopened, awslc.Refused } {
+    let issued: awslc.Issued = awslc.self_signed(["*.$ZONE", ZONE], awslc.IssueOptions {})?
+    s.e.terminate(.Files { chain: "", key: "" }, .None, is_proxied)?
+    let _ = s.e.take_jobs()
+    s.e.on_told(.Read(.Ok(ingress.certificate.Pair { chain: issued.certificate_pem.clone(), key: issued.key_pem.clone() })))
+    s.issued = [issued]
+    s.secure = s.e.listen(.Secure, std.sys.SocketAddr.localhost(0))?
+}

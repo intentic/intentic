@@ -1,0 +1,54 @@
+namespace netd.inotify
+
+fn notice(wd: i32, mask: u32, cookie: u32, name: str, room: u64) -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_u32_le(if wd < 0 { std.u32.MAX } else { wd.to_u32() })
+    out.push_u32_le(mask)
+    out.push_u32_le(cookie)
+    out.push_u32_le(room.to_u32())
+    out.push_str(name)
+    for i in name.len()..room { out.push_byte(0) }
+    out.view_of().to_vec()
+}
+
+fn event(wd: i32, mask: u32, cookie: u32, name: str) -> str { "$wd $mask $cookie $name" }
+
+fn shown(events: Vec<Event>) -> Vec<str> {
+    let lines: Vec<str> = []
+    for e in events { lines.push(event(e.wd, e.mask, e.cookie, e.text() ?? "?")) }
+    lines
+}
+
+test "notices are read one after another, their names without what fills them up" {
+    let bytes: Vec<u8> = notice(1, CREATE, 0, "a", 16)
+    bytes.append_cloned(notice(-1, OVERFLOW, 0, "", 0))
+    bytes.append_cloned(notice(2, MOVED_TO, 77, "sixteen bytes on", 16))
+    assert shown(events_in(bytes.view_of())) == [event(1, CREATE, 0, "a"), event(-1, OVERFLOW, 0, ""), event(2, MOVED_TO, 77, "sixteen bytes on")]
+}
+
+test "a notice that is cut short, or says that it is longer than it can be, ends the reading" {
+    let whole: Vec<u8> = notice(1, CREATE, 0, "a", 16)
+    for length in 0..whole.len() { assert events_in(whole.view_of()[..length]).is_empty() }
+    let long: Vec<u8> = notice(1, CREATE, 0, "", 0)
+    for i in 12..16 { long[i] = 255 }
+    assert events_in(long.view_of()).is_empty()
+}
+
+test "what happens in a watched directory is read in order, and the count of what was read moves with it" {
+    provide { std.sys.Host, netd.native.Native } {
+        let dir: str = netd.testing.scratch("inotify")
+        let inotify: Inotify = open()?
+        let wd: i32 = inotify.add(dir, CREATE | DELETE | CLOSE_WRITE | ONLYDIR)?
+        assert inotify.pending() == 0 && inotify.read()?.is_empty() && inotify.taken() == 0
+        assert netd.testing.run("sh", ["-c", "echo 1 > $dir/one; rm $dir/one"])
+        let waiting: u64 = inotify.pending()
+        assert waiting > 0
+        assert shown(inotify.read()?) == [event(wd, CREATE, 0, "one"), event(wd, CLOSE_WRITE, 0, "one"), event(wd, DELETE, 0, "one")]
+        assert inotify.taken() == waiting && inotify.pending() == 0
+        // The watch goes with its directory, and says so.
+        std.sys.Fs.remove_tree(dir)?
+        assert shown(inotify.read()?) == [event(wd, IGNORED, 0, "")]
+        inotify.close()
+        inotify.close()
+    }
+}

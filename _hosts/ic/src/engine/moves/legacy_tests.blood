@@ -1,0 +1,56 @@
+namespace ic.engine.moves
+
+test "an older move gives back only ic's own set aside names whose own name is free" {
+    let names = [
+        // Set aside by the move that was cut off: the sandbox and its dind host.
+        "intentic-dind-host-a.moved",
+        "intentic-sandbox-a.moved",
+        // b was set aside too, but something has its name again: left alone.
+        "intentic-sandbox-b.moved",
+        "intentic-sandbox-b",
+        // c's copy is one a finished move keeps for its days.
+        "intentic-sandbox-c.moved",
+        // d's tunnel.
+        "intentic-sandbox-tunnel-d.moved",
+        // Nobody's to touch: not ic's naming, a parked swap, a name no slug could have.
+        "postgres.moved",
+        "intentic-sandbox-e.previous.moved",
+        "intentic-sandbox-../x.moved",
+    ].to_vec()
+    let restores = legacy_restores(names, ["intentic-sandbox-c.moved"])
+    assert restores == [
+        Restore { slug: "a", moved: "intentic-sandbox-a.moved", name: "intentic-sandbox-a" },
+        Restore { slug: "a", moved: "intentic-dind-host-a.moved", name: "intentic-dind-host-a" },
+        Restore { slug: "d", moved: "intentic-sandbox-tunnel-d.moved", name: "intentic-sandbox-tunnel-d" },
+    ]
+}
+
+test "an older move's partial copy on our engine is found and nothing else" {
+    let sources = [
+        ("a", "intentic-history-a"),
+        ("a", "intentic-workspace-a"),
+        ("a", "intentic-docker-a"),
+        // A volume two containers of one sandbox mount is found once.
+        ("a", "intentic-history-a"),
+        ("b", "intentic-workspace-b"),
+        ("c", "intentic-workspace-c"),
+    ]
+    let on_target = [
+        "intentic-history-a", "intentic-docker-a", "intentic-workspace-b", "intentic-workspace-c",
+        // On the target but no source sandbox's: somebody else's.
+        "postgres-data",
+    ].to_vec()
+    let journal = Journal {
+        // b's volume is the copy a finished move keeps for its days.
+        moved: [Moved { from: "intentic", to: "dockerDesktop", volumes: ["intentic-workspace-b"], ..moved("b", 1, 2) }],
+        // c's is already written down as made.
+        made: [made("c", "intentic-workspace-c", false)],
+    }
+    assert legacy_leftovers(sources, on_target, journal, "intentic")
+        == [("a", "intentic-history-a"), ("a", "intentic-docker-a")]
+    // A removed record keeps nothing.
+    journal.moved[0].removed = true
+    assert legacy_leftovers(sources, on_target, journal, "intentic")
+        == [("a", "intentic-history-a"), ("a", "intentic-docker-a"), ("b", "intentic-workspace-b")]
+    assert legacy_leftovers(sources, [], journal, "intentic") == []
+}

@@ -1,0 +1,40 @@
+/// Asking wsl.exe something, with a limit to how long it may take.
+namespace terminals.wsl
+
+/// How much of an answer is kept.
+priv const ANSWER_BYTES: u64 = 1024 * 1024
+
+@derive(Eq, Show)
+pub enum Answer {
+    /// It went well, and wrote this.
+    Said(Vec<u8>)
+    /// It did not start, or it failed with this code.
+    Failed { code: Option<u8> }
+    /// It did not end in time and was stopped.
+    Late
+}
+
+/// Runs `wsl.exe` with no window: this process may have no console, and wsl.exe would get one of its own on the person's
+/// screen. It waits for as long as it takes, up to `patience` nanoseconds.
+pub fn answer(args: [str], patience: u64) -> Answer needs { std.sys.Process } {
+    let command: std.sys.Command = std.sys.command("wsl.exe")
+    for arg in args { std.sys.arg(mut command, arg) }
+    command.timeout_ns = patience
+    try {
+        let output: std.sys.BytesOutput = std.sys.run_bytes(command, ANSWER_BYTES)?
+        if output.timed_out { return .Late }
+        if output.status is .Code { code } { if code == 0 { return .Said(output.stdout) } }
+        .Failed { code: if output.status is .Code { code } { .Some(code) } else { .None } }
+    } catch {
+        std.sys.IoError { kind, .. } => if kind == .TimedOut { .Late } else { .Failed { code: .None } },
+    }
+}
+
+/// What `wsl.exe --status` exits with where there is no WSL.
+priv const NOT_INSTALLED: u8 = 50
+
+/// This computer has no WSL. Where Windows' features for it are on all the same, every wsl.exe command but `--status`
+/// opens a window that offers to install WSL and holds the keyboard for a minute: so this is asked before any other.
+pub fn is_absent(patience: u64) -> bool needs { std.sys.Process } {
+    answer(["--status"], patience) == .Failed { code: .Some(NOT_INSTALLED) }
+}

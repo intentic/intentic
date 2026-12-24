@@ -1,0 +1,259 @@
+/// The program: one process per X display (or per window region of one), serving that picture on a Unix socket. It wires the
+/// engine's pipeline (`cast.video`), the server (`cast.server`) and the X display (`cast.x11`), each on tasks of its own, and
+/// ends when a signal says so or one of them fails for good: the daemon starts another.
+namespace castd
+
+const MS: u64 = 1_000_000
+
+/// How long the end may take, once a signal asked for it. Whoever waits for castd's end has the window's next castd to start.
+priv const GRACE: u64 = 500 * MS
+
+/// What the parts use of the machine and of castd's C.
+bundle Machine = {
+    std.sys.Host, std.tasks.Tasks, std.Log, Native, reactor.Native, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native,
+    cast.rtc.Native, cast.x11.Native, cast.yuv.Native, cast.opus.Native, cast.pulse.Native,
+}
+
+/// Why castd cannot start, for its log.
+priv struct Unable { why: str }
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args: Vec<str> = std.os.args()
+    if args.contains("--help") || args.contains("-h") {
+        let _ = try std.sys.Stdio.write_out(USAGE)
+        return 0
+    }
+    let filter: Filter = Filter.of_environment()
+    let cores: u64 = provide { std.os.Libc } { std.os.cpu_count() }
+    let read: std.Result<Config, Unclear> = try Config.parse(args, Here { display: std.sys.Env.var("DISPLAY"), cores })
+    let cfg: Config = match move read {
+        .Ok(cfg) => move cfg,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("castd: ${e.why}\n\n$USAGE")
+            return 2
+        },
+    }
+    // A log nobody reads any more ends no castd.
+    std.sys.Process.ignore_sigpipe()
+    provide {
+        Stderr(move filter), std.tasks.PoolTasks, Native, reactor.Native, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native,
+        cast.rtc.Native, cast.x11.Native, cast.yuv.Native, cast.opus.Native, cast.pulse.Native, cast.x264.Native, cast.vaapi.Native,
+        cast.nvenc.Native, cast.encoder.Encoders.Nothing,
+    } {
+        if cfg.encoder != (.Only { kind: .X264 }) { cast.nvenc.reexec_with_wsl_libs() }
+        provide { cast.vaapi.Libva.Live, cast.nvenc.Driver.Live } {
+            provide { cast.x264.Encoder(cast.x264.Options.of_environment()) } {
+                provide { cast.vaapi.Encoder(cast.vaapi.Settings.of_environment()) } {
+                    provide { cast.nvenc.Encoder(cast.nvenc.Settings.of_environment()) } { return start(cfg) }
+                }
+            }
+        }
+    }
+    1
+}
+
+priv fn start(cfg: Config) -> u8 needs { Machine, cast.encoder.Encoders } {
+    let ended: std.Result<u8, Unable> = try serve(cfg)
+    match ended {
+        .Ok(code) => code,
+        .Err(e) => {
+            std.Log.error(e.why)
+            1
+        },
+    }
+}
+
+/// Opens everything on this task, serves, and closes it again.
+priv fn serve(cfg: Config) -> u8 needs { Machine, cast.encoder.Encoders } fails { Unable } {
+    let key: Vec<u8> = key_of(cfg)?
+    let video: cast.video.VideoConfig = video_of(cfg, pick(cfg.encoder)?)
+    let poller: std.sys.Poller = std.sys.Poll.open() catch { e => fail unable("a poller", e.kind) }
+    errdefer close_poller(move poller)
+    let l: reactor.Loop<cast.server.Who, ()> = open_loop()?
+    errdefer reactor.Loop.shut(move l)
+    // Before the first task: one started earlier would still end the process at a signal.
+    l.heed([.Term, .Int], .Ending) catch { e => fail unable("signals", e.kind) }
+    let hub: cast.hub.Hub = open_hub(mut l, mut poller, cfg)?
+    // Nothing fails from here on: what does not open is done without.
+    let server: cast.server.Server = cast.server.Server.new(cast.server.Setup {
+        key, session: cfg.session.clone(), record_dir: cfg.record_dir.clone(), record_max: record_max(cfg.max_record_seconds),
+    })
+    let rtc: bool = open_port(mut l, mut server.viewers, cfg)
+    hub.state.with({ mut s => s.rtc = rtc })
+    let desk: cast.server.Desk = cast.server.Desk.new(l.waker())
+    let display: cast.x11.Display = cast.x11.Display.of_environment(cfg.display)
+    let resizer: Option<cast.x11.Resizer> = open_resizer(display, cfg)
+    let clipboard: cast.x11.Clipboard = cast.x11.Clipboard.new()
+    let desktops: std.sync.Channel<cast.x11.Desktop> = std.sync.Channel.unbounded<cast.x11.Desktop>()
+    let desktop: Option<cast.x11.Desktop> = open_desktop(display, clipboard)
+    if move desktop is .Some(d) { hand_over(desktops, move d) }
+    let injector: Option<cast.x11.Injector> = open_injector(display, cfg.session)
+    let scene: cast.media.Scene = cast.media.Scene { hub: move hub, input: cast.input.Input.new(), takes_input: injector is .Some(_) }
+    let pollers: std.sync.Channel<std.sys.Poller> = std.sync.Channel.unbounded<std.sys.Poller>()
+    let _ = pollers.send(move poller)
+    let works: Works = Works { cfg: cfg.clone(), video, scene: move scene, clipboard: move clipboard, desk: move desk, desktops: move desktops, pollers: move pollers }
+    let code: u8 = works.start(display, move resizer, move injector, mut l, move server)
+    works.close()
+    l.shut()
+    code
+}
+
+/// Leaves the desktop for its task.
+priv fn hand_over(to: std.sync.Channel<cast.x11.Desktop>, move d: cast.x11.Desktop) needs { Machine } {
+    match move to.send(move d) {
+        .Ok(_) => {},
+        .Err(e) => match move e {
+            .Full { item } => item.close(),
+            .Closed { item } => item.close(),
+        },
+    }
+}
+
+priv fn unable(what: str, kind: std.sys.IoKind) -> Unable needs { Native } { Unable { why: "$what: ${worded(kind)}" } }
+
+priv fn close_poller(move p: std.sys.Poller) needs { std.sys.Poll } { let _ = try std.sys.Poll.close(mut p) }
+
+priv fn key_of(cfg: Config) -> Vec<u8> needs { std.sys.Fs, Native } fails { Unable } {
+    let key: Vec<u8> = std.sys.Fs.read(cfg.key_file) catch { e => fail unable("--key-file ${cfg.key_file}", e.kind) }
+    if key.is_empty() { fail Unable { why: "--key-file ${cfg.key_file}: empty" } }
+    key
+}
+
+/// In nanoseconds, between a second and an hour.
+priv fn record_max(seconds: f64) -> u64 { (std.num.clamp(seconds, 1.0, 3600.0) * 1.0e9).to_u64() }
+
+priv fn open_loop() -> reactor.Loop<cast.server.Who, ()> needs { Machine } fails { Unable } {
+    let opened: std.Result<reactor.Loop<cast.server.Who, ()>, reactor.Failed> =
+        try reactor.Loop.open<cast.server.Who, ()>(reactor.Config { linger: 0, flush_patience: 2000 * MS })
+    match move opened {
+        .Ok(l) => l,
+        .Err(e) => fail unable("an event loop", e.kind),
+    }
+}
+
+/// The hub, which wakes the loop for what viewers are sent.
+priv fn open_hub(mut l: reactor.Loop<cast.server.Who, ()>, mut poller: std.sys.Poller, cfg: Config) -> cast.hub.Hub
+    needs { Machine } fails { Unable } {
+    let servers: Vec<std.sys.Waker> = Vec.new_linear<std.sys.Waker>()
+    servers.push_linear(l.waker())
+    let audio: Option<browser_wire.MediaAudio> = if cfg.audio_source is .Some(_) { .Some(cast.audio.format()) } else { .None }
+    let made: std.Result<cast.hub.Hub, std.sys.IoError> =
+        try cast.hub.Hub.new(mut poller, move servers, cast.hub.Setup { scale: cfg.scale, audio, rtc: false })
+    match move made {
+        .Ok(hub) => {
+            // A drop the daemon asked of the castd before this one still stands: tokens minted before it stay dead.
+            hub.not_before(cfg.not_before)
+            hub
+        },
+        .Err(e) => fail unable("a hub", e.kind),
+    }
+}
+
+// The encoder.
+
+/// The encoder `--encoder` asks for, a hardware one proven by its self-test first, and then x264, which takes over a picture
+/// the first cannot open at.
+priv fn pick(asked: cast.encoder.Request) -> Vec<cast.encoder.Kind> needs { cast.encoder.Encoders, std.sys.Env, std.Log } fails { Unable } {
+    let vaapi: cast.encoder.Kind = cast.vaapi.kind_of_environment()
+    let request: cast.encoder.Request = if asked == (.Only { kind: .Vaapi }) { .Only { kind: vaapi } } else { asked }
+    let picked: std.Result<cast.encoder.Selected, cast.encoder.EncoderError> = try cast.encoder.select(request, [.Nvenc, vaapi])
+    match picked {
+        .Ok(s) => {
+            for p in s.passed_over { std.Log.info("encoder: ${p.kind.name()} passed over (${p.why})") }
+            std.Log.info("encoder: ${s.kind.name()}")
+            if s.kind == .X264 { [.X264] } else { [s.kind, .X264] }
+        },
+        .Err(e) => fail Unable { why: e.why() },
+    }
+}
+
+priv fn video_of(cfg: Config, move encoders: Vec<cast.encoder.Kind>) -> cast.video.VideoConfig {
+    cast.video.VideoConfig {
+        crop: cfg.crop,
+        fps: cfg.fps,
+        preset: cfg.preset.clone(),
+        threads: cfg.encoder_threads,
+        convert_threads: cfg.convert_threads,
+        crf: cfg.crf,
+        max_kbps: cfg.max_kbps,
+        paintover_crf: cfg.paintover_crf,
+        paintover_burst: cfg.paintover_burst,
+        paintover_delay: cfg.paintover_delay_ms.saturating_mul(MS),
+        min_kbps: cfg.min_kbps,
+        local_crf: cfg.local_crf,
+        local_max_kbps: cfg.local_max_kbps,
+        local_fps: cfg.local_fps,
+        lossless: cfg.lossless,
+        lossless_delay: cfg.lossless_delay_ms.saturating_mul(MS),
+        coalesce: cfg.coalesce_us.saturating_mul(1000),
+        stripes: cfg.stripes,
+        adaptive_threads: cfg.adaptive_threads,
+        encoders,
+    }
+}
+
+// What castd does without when it does not open.
+
+/// The port viewers' peer connections use; whether they are offered any. One that cannot be bound leaves the socket as every
+/// viewer's way in, which it always is anyway.
+priv fn open_port(mut l: reactor.Loop<cast.server.Who, ()>, mut viewers: cast.media.Viewers, cfg: Config) -> bool
+    needs { Machine } {
+    let .Some(bind) = cfg.rtc_udp else { return false }
+    let port: std.Result<cast.server.Port, reactor.Failed> = try cast.server.Port.open(mut l, .Peers, cast.server.PortConfig {
+        bind, candidates: cfg.rtc_candidates.clone(), copies: cast.rtc.forced_copies(std.sys.Env.var("CAST_TRACK_COPIES")),
+    })
+    match move port {
+        .Ok(p) => {
+            let offered: bool = p.is_offered()
+            if offered {
+                let at: Vec<str> = [a.text() for a in p.gathered().host]
+                std.Log.info("taking peer connections on udp ${bind.text()}, reached at [${std.text.join(at, ", ")}]")
+            } else {
+                std.Log.warn("udp ${bind.text()} is bound but no --rtc-candidates say where a viewer reaches it: no peers are offered")
+            }
+            viewers.take_peers(move p)
+            offered
+        },
+        .Err(e) => {
+            std.Log.error("--rtc-udp ${bind.text()}: ${worded(e.kind)}; viewers stay on the socket")
+            false
+        },
+    }
+}
+
+/// None for a castd that shows a region of a screen, which is not its own to resize.
+priv fn open_resizer(display: cast.x11.Display, cfg: Config) -> Option<cast.x11.Resizer> needs { Machine } {
+    if cfg.crop is .Some(_) { return .None }
+    let opened: std.Result<cast.x11.Resizer, cast.x11.wire.Error> = try cast.x11.Resizer.open(display, cfg.max_size)
+    match move opened {
+        .Ok(r) => .Some(move r),
+        .Err(e) => {
+            std.Log.warn("the screen cannot be resized: ${e.words()}")
+            .None
+        },
+    }
+}
+
+/// Viewers draw the cursor themselves, so the display does not.
+priv fn open_desktop(display: cast.x11.Display, clipboard: cast.x11.Clipboard) -> Option<cast.x11.Desktop> needs { Machine } {
+    let opened: std.Result<cast.x11.Desktop, cast.x11.wire.Error> = try cast.x11.Desktop.open(display, clipboard, true)
+    match move opened {
+        .Ok(d) => .Some(move d),
+        .Err(e) => {
+            std.Log.error("cursor and clipboard unavailable: ${e.words()}")
+            .None
+        },
+    }
+}
+
+priv fn open_injector(display: cast.x11.Display, session: str) -> Option<cast.x11.Injector> needs { Machine } {
+    let opened: std.Result<cast.x11.Injector, cast.x11.wire.Error> =
+        try cast.x11.Injector.open(display, cast.x11.scratch_file(display, session))
+    match move opened {
+        .Ok(i) => .Some(move i),
+        .Err(e) => {
+            std.Log.error("input unavailable: ${e.words()}")
+            .None
+        },
+    }
+}

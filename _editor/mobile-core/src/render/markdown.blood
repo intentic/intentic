@@ -1,0 +1,351 @@
+/// Markdown into a row: the blocks and inlines `md` reads, tables as aligned monospace text, fenced code coloured by role.
+namespace mobile.render
+
+/// Where a document's blocks are at.
+struct Flow {
+    /// The next number of each list around, `.None` for one of bullets.
+    lists: Vec<Option<u64>> = []
+    /// The text's length after the last list marker, which the item's first words follow on its line.
+    marker: i32 = -1
+}
+
+/// How deep a list's items are still set further in: a line of ten thousand markers is a list ten thousand deep.
+priv const DEEPEST: u64 = 32
+
+pub fn markdown(text: str, locale: mobile.words.Locale) -> Rendered needs { mobile.syntax.Colours } {
+    let b: Builder = Builder.new(locale)
+    b.markdown(text)
+    b.finish()
+}
+
+/// Appends `text`, parsed as markdown, starting a block of its own if anything came before it.
+pub fn Builder.markdown(mut b: Builder, text: str) needs { mobile.syntax.Colours } {
+    let flow: Flow = Flow {}
+    // A last line of nothing but spaces is one whose words are still on their way.
+    let end: u64 = text.len()
+    while end > 0 && (text.byte(end - 1) == ' ' || text.byte(end - 1) == '\t') { end -= 1 }
+    if end > 0 && text.byte(end - 1) != '\n' { end = text.len() }
+    let stream: md.EventStream = md.EventStream.new(.Gfm)
+    let bytes: [u8] = text
+    stream.feed(bytes[..end]) { batch, mut inlines =>
+        for i in 0..batch.events.len() { block(mut b, mut flow, batch, i, mut inlines) }
+    }
+    stream.finish() { batch, mut inlines =>
+        for i in 0..batch.events.len() { block(mut b, mut flow, batch, i, mut inlines) }
+    }
+}
+
+/// Starts a block, except where a list marker has just been written: an item's first words go on its line.
+priv fn start(mut b: Builder, flow: Flow, tight: bool) { if b.at() != flow.marker { b.block(tight) } }
+
+priv fn block(mut b: Builder, mut flow: Flow, batch: md.Batch, i: u64, mut inlines: md.Inlines) needs { mobile.syntax.Colours } {
+    match batch.events[i] {
+        .Quote { count } => for _ in 0..count {
+            start(mut b, flow, false)
+            b.begin(SPAN_QUOTE, 0)
+        },
+        .EndQuote { count } => for _ in 0..count { b.end(SPAN_QUOTE) },
+        .Item { kind, position, task } => {
+            if position is .First { .. } {
+                if flow.lists.len() == 0 { b.block(false) }
+                flow.lists.push(if kind is .Ordered { start } { .Some(start) } else { .None })
+            }
+            item(mut b, mut flow)
+            if task != .None { b.push(if task == .Checked { "[x] " } else { "[ ] " }) }
+            flow.marker = b.at()
+        },
+        .EndItem => (),
+        .EndList { count, .. } => for _ in 0..count { let _ = flow.lists.try_pop() },
+        .Heading { level, text } => {
+            start(mut b, flow, false)
+            b.begin(SPAN_HEADING, level.to_i32())
+            inline(mut b, mut inlines, text.slice(batch.text))
+            b.end(SPAN_HEADING)
+        },
+        .Para { text, .. } => {
+            start(mut b, flow, flow.lists.len() > 0)
+            inline(mut b, mut inlines, text.slice(batch.text))
+        },
+        .Rule => {
+            b.block(false)
+            b.push("———")
+        },
+        .Code { info, text } => {
+            b.block(flow.lists.len() > 0)
+            code(mut b, fence(mut inlines, info.slice(batch.text)), text.slice(batch.text))
+        },
+        .Raw { text } => {
+            start(mut b, flow, flow.lists.len() > 0)
+            b.push_bytes(text.slice(batch.text))
+            b.trim_newlines()
+        },
+        .Table { text, layout } => {
+            b.block(false)
+            table(mut b, rows(batch.columns, text.slice(batch.text), layout, mut inlines))
+        },
+    }
+}
+
+/// Starts a list's next item: its marker, under its parent's.
+priv fn item(mut b: Builder, mut flow: Flow) {
+    b.block(true)
+    let depth: u64 = flow.lists.len()
+    if depth == 0 { return }
+    for _ in 1..(if depth > DEEPEST { DEEPEST } else { depth }) { b.push("    ") }
+    if flow.lists[depth - 1] is .Some(n) {
+        b.number(n.to_i64())
+        b.push(". ")
+        flow.lists[depth - 1] = .Some(n + 1)
+    } else {
+        b.push("•  ")
+    }
+}
+
+/// The words of a run of text. They come in pieces, and an address may run over several, so they are kept until
+/// something else comes.
+struct Run {
+    text: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How many links these words are in.
+    links: u64 = 0
+    /// Up to where addresses were looked for in the source.
+    seen: u64 = 0
+}
+
+priv fn flush(mut b: Builder, mut run: Run) {
+    if run.text.is_empty() { return }
+    if run.links > 0 { b.push_bytes(run.text) } else { b.linkified_bytes(run.text) }
+    run.text.clear()
+}
+
+priv fn inline(mut b: Builder, mut inlines: md.Inlines, text: [u8]) {
+    let run: Run = Run {}
+    inlines.parse(text) { e =>
+        match e {
+            .Text { text: words } => run.text.push_bytes(words),
+            // An address without angle brackets is words, which [[Builder.linkified]] finds it in.
+            .Autolink { text: address, .. } => if bracketed(mut run, text, address) {
+                flush(mut b, mut run)
+                let start: i32 = b.at()
+                b.push_bytes(address)
+                let target: i32 = b.target(std.text.from_utf8_lossy(address))
+                b.span(start, b.at(), SPAN_PRESS, press(ACT_TARGET, target))
+                b.span(start, b.at(), SPAN_LINK, target)
+            } else {
+                run.text.push_bytes(address)
+            },
+            _ => {
+                flush(mut b, mut run)
+                mark(mut b, mut run, e)
+            },
+        }
+    }
+    flush(mut b, mut run)
+}
+
+/// Whether the next `address` in `source` is written `<address>`.
+priv fn bracketed(mut run: Run, source: [u8], address: [u8]) -> bool {
+    let at: u64 = std.bytes.find(source, run.seen, source.len(), address)
+    if at == source.len() { return false }
+    run.seen = at + address.len()
+    at > 0 && source[at - 1] == '<' && run.seen < source.len() && source[run.seen] == '>'
+}
+
+priv fn mark(mut b: Builder, mut run: Run, e: md.Inline) {
+    match e {
+        .Code { text } => {
+            let start: i32 = b.at()
+            b.push_bytes(text)
+            b.span(start, b.at(), SPAN_CODE, 0)
+        },
+        .Html { text } => b.push_bytes(text),
+        .Open { tag } => b.begin(style(tag), 0),
+        .Close { tag } => b.end(style(tag)),
+        .Link { dest, .. } => {
+            run.links += 1
+            let target: i32 = b.target(std.text.from_utf8_lossy(dest))
+            b.begin(SPAN_LINK, target)
+            b.begin(SPAN_PRESS, press(ACT_TARGET, target))
+        },
+        .EndLink => {
+            run.links -= 1
+            b.end(SPAN_PRESS)
+            b.end(SPAN_LINK)
+        },
+        .Break { kind } => b.push(if kind == .Hard { "\n" } else { " " }),
+        // An image is its description.
+        .Image { .. } | .EndImage | .Text { .. } | .Autolink { .. } => (),
+    }
+}
+
+priv fn style(tag: md.Tag) -> i32 {
+    match tag {
+        .Em => SPAN_ITALIC,
+        .Strong => SPAN_BOLD,
+        .Del => SPAN_STRIKE,
+    }
+}
+
+/// The language a fence names: its first word.
+priv fn fence(mut inlines: md.Inlines, info: [u8]) -> str {
+    let words: std.bytes.Bytes = std.bytes.Bytes.new()
+    if std.bytes.find_byte(info, 0, info.len(), '\\') < info.len() || std.bytes.find_byte(info, 0, info.len(), '&') < info.len() {
+        inlines.parse(info) { e => if e is .Text { text } { words.push_bytes(text) } }
+    } else {
+        words.push_bytes(info)
+    }
+    let said: str = words.into_str_lossy()
+    let from: u64 = 0
+    while from < said.len() && white(said.byte(from).to_u32()) { from += 1 }
+    let to: u64 = from
+    while to < said.len() && !white(said.byte(to).to_u32()) { to += 1 }
+    said[from..to].clone()
+}
+
+/// The grammar a fence's language is read with. The bundled ones have no TypeScript; the JavaScript one reads it.
+priv fn grammar(language: str) -> str {
+    match language {
+        "ts" | "tsx" | "typescript" => "js",
+        "" => "txt",
+        _ => language.clone(),
+    }
+}
+
+priv fn role(ink: mobile.syntax.Ink) -> i32 {
+    match ink {
+        .Keyword => SYNTAX_KEYWORD,
+        .Text => SYNTAX_STRING,
+        .Function => SYNTAX_FUNCTION,
+        .Number => SYNTAX_NUMBER,
+        .Comment => SYNTAX_COMMENT,
+        .Plain | .Word | .Operator => 0,
+    }
+}
+
+/// `text` as a fenced block of `language`, coloured by role. The line ends it finishes on are not drawn.
+fn code(mut b: Builder, language: str, text: [u8]) needs { mobile.syntax.Colours } {
+    let start: i32 = b.at()
+    let spans: u64 = b.spans.len()
+    let source: str = std.text.from_utf8_lossy(text)
+    let from: u64 = 0
+    for run in mobile.syntax.Colours.colour(grammar(language), source) {
+        b.push_bytes(text[from..run.from])
+        let at: i32 = b.at()
+        b.push_bytes(text[run.from..run.to])
+        b.span(at, b.at(), SPAN_SYNTAX, role(run.role))
+        from = run.to
+    }
+    b.push_bytes(text[from..])
+    trim_from(mut b, spans)
+    b.span(start, b.at(), SPAN_BLOCK, 0)
+}
+
+/// The most cells a table's short rows are filled up with, as the parsers of this dialect bound it.
+priv const FILLED: u64 = 262144
+
+/// Every row's cells as text, the header first, each row as wide as the header.
+priv fn rows(columns: [md.TableColumn], text: [u8], layout: md.TableLayout, mut inlines: md.Inlines) -> Vec<Vec<str>> {
+    let header: Vec<str> = []
+    for column in columns[layout.start..layout.end] { header.push(cell(mut inlines, column.cell.slice(text))) }
+    let width: u64 = header.len()
+    let all: Vec<Vec<str>> = [move header]
+    let filled: u64 = 0
+    let from: u64 = layout.body
+    while from < text.len() {
+        let to: u64 = std.bytes.find_byte(text, from, text.len(), '\n')
+        let row: Vec<str> = row(text[from..to], width, mut inlines)
+        // A last row of a bare `|` is one whose cells are still on their way.
+        if row.len() == 0 && to + 1 >= text.len() { break }
+        filled += width - row.len()
+        if filled <= FILLED { while row.len() < width { row.push("") } }
+        all.push(move row)
+        from = to + 1
+    }
+    all
+}
+
+/// The first `width` cells of a row. A `|` ends a cell wherever it stands, in code too, unless a `\` is before it.
+priv fn row(line: [u8], width: u64, mut inlines: md.Inlines) -> Vec<str> {
+    let cells: Vec<str> = []
+    let from: u64 = 0
+    while from < line.len() && blank(line[from]) { from += 1 }
+    if from < line.len() && line[from] == '|' { from += 1 }
+    while cells.len() < width {
+        while from < line.len() && blank(line[from]) { from += 1 }
+        if from >= line.len() { break }
+        let to: u64 = from
+        while to < line.len() && !(line[to] == '|' && (to == 0 || line[to - 1] != '\\')) { to += 1 }
+        cells.push(cell(mut inlines, line[from..to]))
+        from = to + 1
+    }
+    cells
+}
+
+priv fn blank(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) }
+
+/// A cell's words, without their styles.
+priv fn cell(mut inlines: md.Inlines, text: [u8]) -> str {
+    // A `|` that ends no cell is written `\|`, and is one before anything else is read.
+    let source: std.bytes.Bytes = std.bytes.Bytes.new()
+    let end: u64 = text.len()
+    while end > 0 && blank(text[end - 1]) { end -= 1 }
+    for i in 0..end { if text[i] != '\\' || i + 1 == end || text[i + 1] != '|' { source.push_byte(text[i]) } }
+    let words: std.bytes.Bytes = std.bytes.Bytes.new()
+    inlines.parse(source.view_of()) { e =>
+        match e {
+            .Text { text } | .Code { text } => words.push_bytes(text),
+            .Autolink { text, .. } => words.push_bytes(text),
+            _ => (),
+        }
+    }
+    words.into_str_lossy()
+}
+
+/// How many scalars a cell holds, which is what its column is measured in.
+priv fn wide(cell: str) -> u64 {
+    let n: u64 = 0
+    let bytes: [u8] = cell
+    for c in bytes { n += if c & 0xc0 != 0x80 { 1 } else { 0 } }
+    n
+}
+
+/// The longest a table is drawn with its columns lined up. One long cell sets the width of every row, so a table of
+/// that cell and many short rows would be many times what was written.
+priv const ALIGNED: u64 = 1048576
+
+/// A table as lines of text, its columns lined up by spaces.
+fn table(mut b: Builder, rows: Vec<Vec<str>>) {
+    let widths: Vec<u64> = []
+    for row in rows {
+        for i in 0..row.len() {
+            if i == widths.len() { widths.push(0) }
+            let w: u64 = wide(row[i])
+            if w > widths[i] { widths[i] = w }
+        }
+    }
+    let across: u64 = 0
+    for w in widths { across += w }
+    let aligned: bool = across * rows.len() <= ALIGNED
+    let start: i32 = b.at()
+    for r in 0..rows.len() {
+        let line: i32 = b.at()
+        for i in 0..widths.len() {
+            if i > 0 { b.push(" │ ") }
+            let filled: u64 = 0
+            if i < rows[r].len() {
+                b.push(rows[r][i])
+                filled = wide(rows[r][i])
+            }
+            if aligned { for _ in filled..widths[i] { b.push(" ") } }
+        }
+        if r == 0 {
+            b.span(line, b.at(), SPAN_BOLD, 0)
+            b.push("\n")
+            for i in 0..widths.len() {
+                if i > 0 { b.push("─┼─") }
+                for _ in 0..widths[i] { b.push("─") }
+            }
+        }
+        if r + 1 < rows.len() { b.push("\n") }
+    }
+    b.span(start, b.at(), SPAN_TABLE, 0)
+}

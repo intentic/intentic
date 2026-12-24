@@ -1,0 +1,511 @@
+/// The readings: what [[ChainFacts]] say of each of a sandbox's links, and the repair that closes it. `tried` is what
+/// this run already did to this sandbox.
+namespace ic.sandbox.fix.chain
+
+/// How long a container may have been up before a daemon that does not answer counts as broken rather than starting.
+const STARTING_MS: u64 = 90_000
+
+/// How long a daemon may run without its tunnel before a restart is the fix rather than patience.
+const TUNNEL_GRACE_MS: u64 = 180_000
+
+/// The restart a broken link gets: unasked while nothing runs inside, with a yes while agents are mid-turn, and with a
+/// yes once the keeper has restarted it by itself three times in two hours ([[ic.sandbox.ledger]]). Every automatic
+/// restart goes through here: one that did not once cut running turns unasked.
+priv fn restart_for(facts: ChainFacts) -> ic.sandbox.fix.model.Repair {
+    if (facts.live_turns ?? 0) > 0 { return .RestartBusy }
+    if facts.ledger.restarts_exhausted(facts.now_ms) is .Some(_) { .RestartAgain } else { .Restart }
+}
+
+priv fn has(tried: [ic.sandbox.fix.model.Repair], repair: ic.sandbox.fix.model.Repair) -> bool {
+    tried.any({ one => one == repair })
+}
+
+/// Whether this run already restarted it, any way.
+priv fn restarted(tried: [ic.sandbox.fix.model.Repair]) -> bool {
+    tried.any({ repair => repair is .Restart | .RestartBusy | .RestartAgain })
+}
+
+/// The remedy that goes with [[restart_for]]: says what a restart would cut when it would cut something, and how often
+/// the keeper has restarted it already when that is why it stopped.
+priv fn restart_remedy(facts: ChainFacts, what: str) -> str {
+    let slug = facts.slug
+    if restart_for(facts) is .RestartAgain && facts.ledger.restarts_exhausted(facts.now_ms) is .Some(exhausted) {
+        let logs = "look at its log (ic sandbox logs $slug)"
+        let back = if facts.record.previous is .Some(_) { "roll back (ic sandbox rollback $slug) or $logs" } else { logs }
+        return "restarted ${exhausted.count} times since ${ic.util.utc_minute(exhausted.since)} and it did not stay well; $back. To restart it once more anyway: ic sandbox restart $slug"
+    }
+    match facts.live_turns ?? 0 {
+        0 => "$what: ic sandbox restart $slug",
+        1 => "1 agent turn is running here, and a restart cuts it: $what once it has finished, or now: ic sandbox restart $slug",
+        n => "$n agent turns are running here, and a restart cuts them: $what once they have finished, or now: ic sandbox restart $slug",
+    }
+}
+
+/// The host an address names, without its port.
+pub fn host_of(url: str) -> Option<str> {
+    let rest = if url.starts_with("https://") {
+        url[8..].clone()
+    } else if url.starts_with("http://") {
+        url[7..].clone()
+    } else {
+        return .None
+    }
+    let to = rest.len()
+    for mark in ["/", ":"] { if (try rest.find(mark)) is .Ok(at) && at < to { to = at } }
+    if to > 0 { .Some(rest[..to].clone()) } else { .None }
+}
+
+/// A cutover whose heartbeat is this fresh is in progress somewhere.
+priv fn cutover_alive(record: ic.record.ChannelRecord, now_ms: u64) -> bool {
+    if record.swap is .Some(swap) { ic.sandbox.probation.cutover_in_progress(swap, now_ms) } else { false }
+}
+
+/// A swap is on the record: a probation, or a cutover nobody is finishing. `ic sandbox watch` owns what happens next.
+priv fn swap_on_record(record: ic.record.ChannelRecord) -> bool { record.swap is .Some(_) }
+
+priv fn up_for(facts: ChainFacts) -> Option<u64> {
+    let .Present { state } = facts.container else { return .None }
+    .Some(facts.now_ms.saturating_sub(state.started_ms?))
+}
+
+/// The version before the last update, as the fix a failure that follows one gets; or the log, when there is none.
+priv fn way_back(facts: ChainFacts, tried: [ic.sandbox.fix.model.Repair]) -> (str, ic.sandbox.fix.model.Fix) {
+    let slug = facts.slug
+    if facts.record.previous is .Some(_) && !has(tried, .Rollback) {
+        return (
+            "if this began with an update, go back to the version before it: ic sandbox rollback $slug",
+            .Do { repair: .Rollback },
+        )
+    }
+    (
+        "read what it says: ic sandbox logs $slug — and run the setup command from your browser again if it does not start.",
+        .You,
+    )
+}
+
+/// The memory to raise an OOM-killed sandbox to: half again as much (at least 2 GiB more), within what the engine has
+/// less a GiB for everything else. `.None` when there is no cap to raise (the engine itself ran out) or no room.
+pub fn raised_memory(cap_bytes: u64, engine_bytes: Option<u64>) -> Option<u64> {
+    let gib = 1024u64 * 1024 * 1024
+    if cap_bytes == 0 { return .None }
+    let cap = cap_bytes / gib + (if cap_bytes % gib > 0 { 1u64 } else { 0u64 })
+    let want = std.num.max(cap + 2, (cap * 3).saturating_add(1) / 2)
+    let room = if engine_bytes is .Some(total) { (total / gib).saturating_sub(1) } else { want }
+    let target = std.num.min(want, room)
+    if target > cap { .Some(target) } else { .None }
+}
+
+/// The GiB to raise to, when that is still a repair to offer.
+priv fn memory_fix(facts: ChainFacts, tried: [ic.sandbox.fix.model.Repair]) -> Option<u64> {
+    let .Present { state } = facts.container else { return .None }
+    let gib = raised_memory(state.memory, facts.engine_memory)?
+    if has(tried, .RaiseMemory { gib }) { .None } else { .Some(gib) }
+}
+
+/// A repair, unless this run already tried it.
+priv fn once(repair: ic.sandbox.fix.model.Repair, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Fix {
+    if has(tried, repair) { .You } else { .Do { repair: repair.clone() } }
+}
+
+const IN_PROGRESS: str = "an update of this sandbox is in progress; it finishes or undoes itself."
+
+pub fn container(facts: ChainFacts, engine_up: bool, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    let slug = facts.slug
+    if !engine_up {
+        return ic.sandbox.fix.model.Check.skip(.Container, "unknowable while Docker's engine does not answer")
+    }
+    let state = match facts.container {
+        // A container nobody could look at is no healthy one: a skipped row would end the run as well and reachable.
+        .Unknown => return ic.sandbox.fix.model.Check.fail(
+            .Container,
+            "Docker did not answer about this sandbox's container.",
+            "check Docker itself: ic docker prepare --dry-run",
+            .You,
+        ),
+        .Missing { parked: true } => return ic.sandbox.fix.model.Check.fail(
+            .Container,
+            "an interrupted update left this sandbox set aside, with nothing started in its place.",
+            "put it back: ic sandbox start $slug",
+            once(.Watch, tried),
+        ),
+        .Missing { parked: false } => return ic.sandbox.fix.model.Check.fail(
+            .Container,
+            "there is no container named ${ic.sandbox.container_of(slug)} on this device.",
+            "run the setup command from your browser again: it brings the sandbox back with its files.",
+            .You,
+        ),
+        .Present { state: present } => present.clone(),
+    }
+    if cutover_alive(facts.record, facts.now_ms) { return ic.sandbox.fix.model.Check.warn(.Container, IN_PROGRESS) }
+    let ran_out = state.oom || facts.oom_seen
+    let oom = if ran_out { " — the kernel stopped it for running out of memory" } else { "" }
+    let looping = state.status == "running" && state.restarts >= ic.health.CRASH_LOOP_RESTARTS
+    if state.restarting || looping {
+        let problem = "the container keeps crashing (${state.restarts} restarts)$oom."
+        if swap_on_record(facts.record) && !has(tried, .Watch) {
+            return ic.sandbox.fix.model.Check.fail(
+                .Container, problem, "let the probation judge it: ic sandbox watch $slug", .Do { repair: .Watch },
+            )
+        }
+        if ran_out && memory_fix(facts, tried) is .Some(gib) {
+            return ic.sandbox.fix.model.Check.fail(
+                .Container,
+                problem,
+                "give it more memory: ic sandbox reshape $slug --memory ${gib}g",
+                .Do { repair: .RaiseMemory { gib } },
+            )
+        }
+        let (remedy, fix) = way_back(facts, tried)
+        return ic.sandbox.fix.model.Check.fail(.Container, problem, remedy, fix)
+    }
+    match state.status {
+        "running" => runs(facts, tried),
+        "paused" => ic.sandbox.fix.model.Check.fail(
+            .Container, "the container is paused.", "restart it: ic sandbox restart $slug", .You,
+        ),
+        _ => stands(facts, state, oom, tried),
+    }
+}
+
+/// A container that runs, and what of an older setup or an earlier kill is still to be done about it.
+priv fn runs(facts: ChainFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    let slug = facts.slug
+    // The tunnel container an older setup ran beside the sandbox; nothing has created one since the daemon dials its
+    // own tunnel. Stopped, it is retired rather than started again: it holds nothing, and starting it unasked revived a
+    // connector nothing uses.
+    if facts.sidecar_running == .Some(false) && !has(tried, .RetireSidecar) {
+        let sidecar = "${ic.sandbox.TUNNEL_PREFIX}$slug"
+        return ic.sandbox.fix.model.Check.warn(
+            .Container,
+            "a tunnel container from an older setup ($sidecar) is stopped; the sandbox dials its own tunnel now and does not need it.",
+            .Some("remove it: docker rm $sidecar"),
+            .Do { repair: .RetireSidecar },
+        )
+    }
+    if facts.oom_seen && memory_fix(facts, tried) is .Some(gib) {
+        return ic.sandbox.fix.model.Check.warn(
+            .Container,
+            "it ran out of memory and the kernel stopped it; it runs again now, and will again run out.",
+            .Some("give it more memory: ic sandbox reshape $slug --memory ${gib}g"),
+            .Do { repair: .RaiseMemory { gib } },
+        )
+    }
+    ic.sandbox.fix.model.Check.ok(.Container)
+}
+
+/// A container that stands: asleep, stopped by its owner, or down for a start to bring back.
+priv fn stands(facts: ChainFacts, state: Inspected, oom: str, tried: [ic.sandbox.fix.model.Repair])
+    -> ic.sandbox.fix.model.Check
+{
+    let slug = facts.slug
+    if asleep(facts) {
+        return ic.sandbox.fix.model.Check { note: .Some(ASLEEP), ..ic.sandbox.fix.model.Check.ok(.Container) }
+    }
+    let exit = if state.exit_code != 0 { " (exit code ${state.exit_code})" } else { "" }
+    let slept = if sleeping(facts) {
+        " It was put to sleep for idleness, and starting it is what this run is for."
+    } else {
+        ""
+    }
+    let problem = "the container is ${state.status}, not running$oom$exit.$slept"
+    let start = "start it: ic sandbox start $slug"
+    if !facts.record.asleep && (facts.record.held || facts.stopped_outside) {
+        let how = if facts.stopped_outside {
+            "It was stopped outside intentic (Docker Desktop's Stop button, or docker stop), so it is left for you to start."
+        } else {
+            "It was stopped on purpose (ic sandbox stop)."
+        }
+        return ic.sandbox.fix.model.Check.fail(.Container, "$problem $how", start, once(.StartHeld, tried))
+    }
+    if !has(tried, .Start) {
+        return ic.sandbox.fix.model.Check.fail(.Container, problem, start, .Do { repair: .Start })
+    }
+    let (remedy, fix) = way_back(facts, tried)
+    ic.sandbox.fix.model.Check.fail(.Container, "$problem Starting it did not hold.", remedy, fix)
+}
+
+// STOPPED BY A PERSON, OUTSIDE ic. The run contract starts every sandbox `--restart unless-stopped`, so Docker itself
+// restarts one that crashed or exited, and brings back at its own start every one that was running when it went down. A
+// sandbox that stands Exited, not restarting, with a clean exit (0, or 143 for the SIGTERM `docker stop` sends), was
+// stopped through Docker's API by somebody: Docker Desktop's Stop button, `docker stop`. The keeper used to start it
+// again at its next sweep. The proof that the engine has been up past the stop, and so would have restarted the
+// container were it not a person's stop, is the engine's own event log, which holds only what happened since the engine
+// last started: a `stop` or `kill` of this container in it. A stop the log no longer holds reads as unknown and the
+// sandbox is started as before; the fix engine records a stop it did see as held, so a later restart of the engine does
+// not forget it.
+
+/// Worth asking the engine's event log about: Exited, not restarting, under a policy that would have restarted it, with
+/// the exit a stop leaves.
+pub fn stop_worth_asking(state: Inspected) -> bool {
+    state.status == "exited"
+        && !state.restarting
+        && (state.restart_policy == "unless-stopped" || state.restart_policy == "always")
+        && (state.exit_code == 0 || state.exit_code == 143)
+}
+
+/// Whether a person stopped it: worth asking, and the engine's log since its last start holds the stop.
+pub fn stopped_by_person(state: Inspected, stop_heard: bool) -> bool { stop_worth_asking(state) && stop_heard }
+
+/// Whether `docker events` lines (one action each) hold a stop or a kill.
+pub fn stop_in_events(actions: str) -> bool {
+    for line in actions.lines() {
+        let action = line.trim()
+        if action == "stop" || action == "kill" || action.starts_with("kill:") { return true }
+    }
+    false
+}
+
+priv fn running(facts: ChainFacts) -> bool {
+    if facts.container is .Present { state } { state.running() } else { false }
+}
+
+// ASLEEP. The keeper put it to sleep for idleness (`ic sandbox sleep`) and it starts again when somebody opens it (`ic
+// sandbox wakes`): to the keeper's own run a container that stands down while its record says so is a sandbox doing what
+// it was told, not one to start, ask about or remember as a person's stop, and every link that needs it running is
+// unknowable rather than broken. A person who runs the fix (the command the recovery panel hands out, the desktop app's
+// button) is asking for it to run, so an attended run starts it, unasked, like any sandbox nobody stopped. Found
+// running again, it is awake whatever the record says, and the engine clears the record.
+
+/// The row's note for a sandbox asleep, and the skipped links' why.
+pub const ASLEEP: str = "asleep: it starts again when somebody opens it"
+
+/// Its record says asleep and its container stands stopped, as a sleep leaves it, whoever asked for this run.
+pub fn sleeping(facts: ChainFacts) -> bool {
+    let .Present { state } = facts.container else { return false }
+    facts.record.asleep && !state.restarting && (state.status == "exited" || state.status == "created")
+}
+
+/// Asleep, and left so: the keeper's run and doctor read it as well and report it asleep; an attended fix starts it
+/// instead, and reports it as the stopped sandbox it is starting.
+pub fn asleep(facts: ChainFacts) -> bool { sleeping(facts) && !facts.attended }
+
+pub fn daemon(facts: ChainFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    if asleep(facts) { return ic.sandbox.fix.model.Check.skip(.Daemon, ASLEEP) }
+    if !running(facts) {
+        return ic.sandbox.fix.model.Check.skip(.Daemon, "unknowable while the container is not running")
+    }
+    match facts.health {
+        .NotAsked => ic.sandbox.fix.model.Check.skip(.Daemon, "not asked"),
+        .Silent => silent(facts, tried),
+        .Answered { document } => answers(facts, document, tried),
+    }
+}
+
+/// A daemon that gave no answer: one that could not start, one still starting, one an update is replacing, one that
+/// keeps crashing, or one for a restart.
+priv fn silent(facts: ChainFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    if facts.boot_failure is .Some(error) {
+        let (remedy, fix) = way_back(facts, tried)
+        return ic.sandbox.fix.model.Check.fail(.Daemon, "the daemon could not start: $error", remedy, fix)
+    }
+    // netd restarts a daemon that crashed without the container stopping, so one it says keeps crashing has been
+    // restarted already, each time onto the same code: no longer starting, and nothing a container restart would change.
+    let crashing = facts.crashing is .Some(_)
+    let young = if up_for(facts) is .Some(up) { up < STARTING_MS } else { false }
+    if !crashing && young {
+        return ic.sandbox.fix.model.Check.warn(
+            .Daemon, "the daemon is still starting — it keeps going in the background.",
+        )
+    }
+    if cutover_alive(facts.record, facts.now_ms) { return ic.sandbox.fix.model.Check.warn(.Daemon, IN_PROGRESS) }
+    let problem = if facts.crashing is .Some(looping) {
+        "the daemon keeps crashing: $looping."
+    } else {
+        "the daemon inside the container does not answer /health."
+    }
+    if swap_on_record(facts.record) {
+        if !has(tried, .Watch) {
+            return ic.sandbox.fix.model.Check.fail(
+                .Daemon,
+                problem,
+                "let the probation judge it: ic sandbox watch ${facts.slug}",
+                .Do { repair: .Watch },
+            )
+        }
+    } else if !crashing && !restarted(tried) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Daemon, problem, restart_remedy(facts, "restart it"), .Do { repair: restart_for(facts) },
+        )
+    }
+    let (remedy, fix) = way_back(facts, tried)
+    ic.sandbox.fix.model.Check.fail(.Daemon, problem, remedy, fix)
+}
+
+priv fn answers(facts: ChainFacts, health: std.json.Value, tried: [ic.sandbox.fix.model.Repair])
+    -> ic.sandbox.fix.model.Check
+{
+    if ic.health.journal_failed(health) {
+        let (remedy, fix) = way_back(facts, tried)
+        return ic.sandbox.fix.model.Check.fail(
+            .Daemon,
+            "the daemon could not convert this sandbox's stored files to its version, and put them back.",
+            remedy,
+            fix,
+        )
+    }
+    // A `ready` under `boot` is the one that counts, even where it is no truth value.
+    let ready = if ic.json.has(health, "/boot/ready") { "/boot/ready" } else { "/ready" }
+    if ic.json.flag(health, ready) == .Some(false) {
+        let step = ic.util.visible(ic.health.running_step(health) ?? "converging")
+        return ic.sandbox.fix.model.Check.warn(
+            .Daemon, "the daemon answers but is still warming up ($step) — it keeps going in the background.",
+        )
+    }
+    ic.sandbox.fix.model.Check.ok(.Daemon)
+}
+
+/// The `announce` block of /health: whether this daemon reached the platform to register, the one link nothing outside
+/// the container can probe.
+pub fn registration(facts: ChainFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    if asleep(facts) { return ic.sandbox.fix.model.Check.skip(.Registration, ASLEEP) }
+    let .Answered { document: health } = facts.health else {
+        return ic.sandbox.fix.model.Check.skip(.Registration, "unknowable while the daemon does not answer")
+    }
+    if !ic.json.has(health, "/announce") {
+        return ic.sandbox.fix.model.Check.skip(
+            .Registration, "this daemon predates registration reporting — update the sandbox",
+        )
+    }
+    let state = ic.util.visible(ic.json.text(health, "/announce/state") ?? "")
+    let detail = ic.util.visible(
+        ic.json.text(health, "/announce/detail") ?? "the daemon could not register with the platform",
+    )
+    let gave_up = ic.json.flag(health, "/announce/retrying") == .Some(false)
+    match state {
+        "registered" => ic.sandbox.fix.model.Check.ok(.Registration),
+        "off" => ic.sandbox.fix.model.Check.skip(
+            .Registration, "headless — this sandbox has no platform to register with",
+        ),
+        "pending" => ic.sandbox.fix.model.Check.warn(
+            .Registration, "the daemon has not registered with the platform yet — it keeps trying.",
+        ),
+        "rejected" | "unreachable" if gave_up => {
+            if restarted(tried) {
+                ic.sandbox.fix.model.Check.fail(
+                    .Registration,
+                    "$detail (it stopped retrying, and a restart did not help)",
+                    "run the setup command from your browser again: it gives the sandbox fresh credentials.",
+                    .You,
+                )
+            } else {
+                ic.sandbox.fix.model.Check.fail(
+                    .Registration,
+                    "$detail (it stopped retrying)",
+                    restart_remedy(facts, "restart it to retry"),
+                    .Do { repair: restart_for(facts) },
+                )
+            }
+        },
+        "rejected" => ic.sandbox.fix.model.Check.fail(
+            .Registration,
+            detail,
+            "the platform turned it away: run the setup command from your browser again.",
+            .You,
+        ),
+        "unreachable" => ic.sandbox.fix.model.Check.fail(
+            .Registration,
+            detail,
+            "it keeps retrying; the Network check says whether this device reaches the platform, and a firewall or proxy may be stopping the container alone.",
+            .You,
+        ),
+        _ => ic.sandbox.fix.model.Check.skip(.Registration, "unrecognized registration state '$state'"),
+    }
+}
+
+pub fn tunnel(facts: ChainFacts, tried: [ic.sandbox.fix.model.Repair]) -> ic.sandbox.fix.model.Check {
+    if asleep(facts) { return ic.sandbox.fix.model.Check.skip(.Tunnel, ASLEEP) }
+    let .Some(url) = facts.env.public_url else {
+        return if facts.container is .Present { .. } {
+            ic.sandbox.fix.model.Check.warn(
+                .Tunnel,
+                "the container carries no SANDBOX_PUBLIC_URL, so reachability from outside cannot be verified.",
+            )
+        } else {
+            ic.sandbox.fix.model.Check.skip(.Tunnel, "unknowable while the container cannot be read")
+        }
+    }
+    let host = host_of(url) ?? url.clone()
+    match facts.public {
+        .NotAsked => ic.sandbox.fix.model.Check.skip(.Tunnel, "unknowable while the daemon does not answer"),
+        .Dns { why } => ic.sandbox.fix.model.Check.fail(
+            .Tunnel,
+            "DNS for $host does not resolve from this device: $why.",
+            "a fresh name can take a minute to reach every resolver; if this persists, check this device's DNS.",
+            .You,
+        ),
+        .Unreachable { why } => ic.sandbox.fix.model.Check.fail(
+            .Tunnel,
+            "could not reach https://$host from this device: $why",
+            "check this device's outbound HTTPS; the Network check says whether the platform is reachable.",
+            .You,
+        ),
+        .Answered { status, edge } => {
+            if status == 200 { return ic.sandbox.fix.model.Check.ok(.Tunnel) }
+            if no_tunnel(status) { return untunnelled(facts, host, status, edge, tried) }
+            ic.sandbox.fix.model.Check.fail(
+                .Tunnel,
+                "https://$host answered HTTP $status instead of the daemon's health.",
+                "if this persists, run the setup command from your browser again.",
+                .You,
+            )
+        },
+    }
+}
+
+/// An edge that is up and has no tunnel to this sandbox: its own verdict says why, where it gave one.
+priv fn untunnelled(
+    facts: ChainFacts, host: str, status: u16, edge: Option<str>, tried: [ic.sandbox.fix.model.Repair],
+) -> ic.sandbox.fix.model.Check {
+    let slug = facts.slug
+    let missing: Vec<str> = []
+    if facts.env.grant is .None { missing.push("SANDBOX_GRANT") }
+    if facts.env.ingress is .None { missing.push("INGRESS_URL") }
+    if missing.len() > 0 {
+        return ic.sandbox.fix.model.Check.fail(
+            .Tunnel,
+            "the edge answers HTTP $status for $host — this container carries no ${std.text.join(missing, " and ")}, so its daemon dials no tunnel.",
+            "run the setup command from your browser again: what the container is missing rides in with it.",
+            .You,
+        )
+    }
+    if edge == .Some("unknown-sandbox") {
+        return ic.sandbox.fix.model.Check.fail(
+            .Tunnel,
+            "the edge answers HTTP $status for $host: the platform no longer knows this sandbox.",
+            "it was removed from your account; set it up again from your browser.",
+            .You,
+        )
+    }
+    if edge == .Some("dropped") {
+        return ic.sandbox.fix.model.Check.fail(
+            .Tunnel,
+            "the edge lost its connection to this sandbox mid-request (HTTP $status).",
+            "retry in a moment; if it persists: ic sandbox restart $slug",
+            .You,
+        )
+    }
+    let problem = "the edge answers HTTP $status for $host — it is up, but no tunnel is registered for this sandbox."
+    let settled = (up_for(facts) ?? 0) >= TUNNEL_GRACE_MS
+    if settled && !swap_on_record(facts.record) && !restarted(tried) {
+        return ic.sandbox.fix.model.Check.fail(
+            .Tunnel,
+            problem,
+            restart_remedy(facts, "restart it so its daemon dials the edge again"),
+            .Do { repair: restart_for(facts) },
+        )
+    }
+    ic.sandbox.fix.model.Check.fail(
+        .Tunnel, problem, "give it a minute to dial the edge; if this persists: ic sandbox restart $slug", .You,
+    )
+}
+
+/// The swap on record, as a sentence for a person (doctor prints it under the checks).
+pub fn swap_note(record: ic.record.ChannelRecord, slug: str, now: u64) -> Option<str> {
+    let .Some(swap) = record.swap else { return .None }
+    if swap.phase is .Probation && swap.until is .Some(until) {
+        let to = swap.to.clone() ?? "a new version"
+        let left = ic.sandbox.probation.remaining(until, now)
+        return .Some("$slug moved onto $to and is on probation for $left more; the version before it is parked and ready.")
+    }
+    .Some("a swap of $slug was interrupted; ic sandbox watch $slug finishes or undoes it.")
+}

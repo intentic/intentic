@@ -1,0 +1,268 @@
+namespace reactor.http2
+
+/// One of the RFC's own lists (RFC 7541, appendix C), with what the table counts for and holds after it.
+priv struct Example { fresh: bool, limit: u64, size: u64, kept: u64, block: str, fields: Vec<(str, str)> }
+
+priv fn examples() -> Vec<Example> { [
+    Example { fresh: true, limit: 4096, size: 55, kept: 1,
+        block: "400a637573746f6d2d6b65790d637573746f6d2d686561646572",
+        fields: [("custom-key", "custom-header")] },
+    Example { fresh: true, limit: 4096, size: 0, kept: 0,
+        block: "040c2f73616d706c652f70617468",
+        fields: [(":path", "/sample/path")] },
+    Example { fresh: true, limit: 4096, size: 0, kept: 0,
+        block: "100870617373776f726406736563726574",
+        fields: [("password", "secret")] },
+    Example { fresh: true, limit: 4096, size: 0, kept: 0,
+        block: "82",
+        fields: [(":method", "GET")] },
+    Example { fresh: true, limit: 4096, size: 57, kept: 1,
+        block: "828684410f7777772e6578616d706c652e636f6d",
+        fields: [(":method", "GET"), (":scheme", "http"), (":path", "/"), (":authority", "www.example.com")] },
+    Example { fresh: false, limit: 4096, size: 110, kept: 2,
+        block: "828684be58086e6f2d6361636865",
+        fields: [(":method", "GET"), (":scheme", "http"), (":path", "/"), (":authority", "www.example.com"), ("cache-control", "no-cache")] },
+    Example { fresh: false, limit: 4096, size: 164, kept: 3,
+        block: "828785bf400a637573746f6d2d6b65790c637573746f6d2d76616c7565",
+        fields: [(":method", "GET"), (":scheme", "https"), (":path", "/index.html"), (":authority", "www.example.com"), ("custom-key", "custom-value")] },
+    Example { fresh: true, limit: 4096, size: 57, kept: 1,
+        block: "828684418cf1e3c2e5f23a6ba0ab90f4ff",
+        fields: [(":method", "GET"), (":scheme", "http"), (":path", "/"), (":authority", "www.example.com")] },
+    Example { fresh: false, limit: 4096, size: 110, kept: 2,
+        block: "828684be5886a8eb10649cbf",
+        fields: [(":method", "GET"), (":scheme", "http"), (":path", "/"), (":authority", "www.example.com"), ("cache-control", "no-cache")] },
+    Example { fresh: false, limit: 4096, size: 164, kept: 3,
+        block: "828785bf408825a849e95ba97d7f8925a849e95bb8e8b4bf",
+        fields: [(":method", "GET"), (":scheme", "https"), (":path", "/index.html"), (":authority", "www.example.com"), ("custom-key", "custom-value")] },
+    Example { fresh: true, limit: 256, size: 222, kept: 4,
+        block: "4803333032580770726976617465611d4d6f6e2c203231204f637420323031332032303a31333a323120474d546e1768747470733a2f2f7777772e6578616d706c652e636f6d",
+        fields: [(":status", "302"), ("cache-control", "private"), ("date", "Mon, 21 Oct 2013 20:13:21 GMT"), ("location", "https://www.example.com")] },
+    Example { fresh: false, limit: 256, size: 222, kept: 4,
+        block: "4803333037c1c0bf",
+        fields: [(":status", "307"), ("cache-control", "private"), ("date", "Mon, 21 Oct 2013 20:13:21 GMT"), ("location", "https://www.example.com")] },
+    Example { fresh: false, limit: 256, size: 215, kept: 3,
+        block: "88c1611d4d6f6e2c203231204f637420323031332032303a31333a323220474d54c05a04677a69707738666f6f3d4153444a4b48514b425a584f5157454f50495541585157454f49553b206d61782d6167653d333630303b2076657273696f6e3d31",
+        fields: [(":status", "200"), ("cache-control", "private"), ("date", "Mon, 21 Oct 2013 20:13:22 GMT"), ("location", "https://www.example.com"), ("content-encoding", "gzip"), ("set-cookie", "foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1")] },
+    Example { fresh: true, limit: 256, size: 222, kept: 4,
+        block: "488264025885aec3771a4b6196d07abe941054d444a8200595040b8166e082a62d1bff6e919d29ad171863c78f0b97c8e9ae82ae43d3",
+        fields: [(":status", "302"), ("cache-control", "private"), ("date", "Mon, 21 Oct 2013 20:13:21 GMT"), ("location", "https://www.example.com")] },
+    Example { fresh: false, limit: 256, size: 222, kept: 4,
+        block: "4883640effc1c0bf",
+        fields: [(":status", "307"), ("cache-control", "private"), ("date", "Mon, 21 Oct 2013 20:13:21 GMT"), ("location", "https://www.example.com")] },
+    Example { fresh: false, limit: 256, size: 215, kept: 3,
+        block: "88c16196d07abe941054d444a8200595040b8166e084a62d1bffc05a839bd9ab77ad94e7821dd7f2e6c7b335dfdfcd5b3960d5af27087f3672c1ab270fb5291f9587316065c003ed4ee5b1063d5007",
+        fields: [(":status", "200"), ("cache-control", "private"), ("date", "Mon, 21 Oct 2013 20:13:22 GMT"), ("location", "https://www.example.com"), ("content-encoding", "gzip"), ("set-cookie", "foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1")] },
+] }
+
+@derive(Eq, Show)
+priv struct Line { name: Vec<u8>, value: Vec<u8>, guarded: bool }
+
+priv fn line(name: str, value: str) -> Line { Line { name: std.bytes.of_str(name), value: std.bytes.of_str(value), guarded: false } }
+
+priv fn unpacked(mut u: Unpacker, block: [u8]) -> Vec<Line> fails { BadList } {
+    let all: Vec<Line> = []
+    let at: u64 = 0
+    while u.next(block, mut at, true)? {
+        all.push(Line { name: u.name.view_of().to_vec(), value: u.value.view_of().to_vec(), guarded: u.guarded })
+    }
+    all
+}
+
+priv fn packed(mut p: Packer, lines: Vec<Line>) -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    p.begin(mut out)
+    for one in lines { p.push(one.name, one.value, one.guarded, mut out) }
+    out.view_of().to_vec()
+}
+
+test "the RFC's own lists, one after another on one table" {
+    let u: Unpacker = Unpacker.new()
+    for one in examples() {
+        if one.fresh {
+            u = Unpacker.new()
+            u.table.resize(one.limit)
+        }
+        let block: std.bytes.Bytes = std.bytes.Bytes.new()
+        let _ = block.push_hex_decoded(one.block)?
+        let got: Vec<Line> = unpacked(mut u, block)?
+        let wanted: Vec<Line> = []
+        for (name, value) in one.fields { wanted.push(Line { guarded: one.block.starts_with("10"), ..line(name, value) }) }
+        assert got == wanted
+        assert u.table.size == one.size
+        assert u.table.len() == one.kept
+    }
+}
+
+test "what is written is what the RFC writes for its requests" {
+    let p: Packer = Packer.new()
+    // C.4, the ones that use Huffman's code.
+    for at in 7u64..10 {
+        let one: Example = examples()[at].clone()
+        let lines: Vec<Line> = []
+        for (name, value) in one.fields { lines.push(line(name, value)) }
+        let block: std.bytes.Bytes = std.bytes.Bytes.new()
+        let _ = block.push_hex_decoded(one.block)?
+        assert packed(mut p, lines) == block.view_of()
+    }
+}
+
+test "numbers as the RFC writes them" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_number(mut out, 5, 0, 10)
+    push_number(mut out, 5, 0, 1337)
+    push_number(mut out, 8, 0, 42)
+    assert out.view_of() == b"\x0a\x1f\x9a\x0a\x2a"
+    for number in [0u64, 1, 14, 15, 16, 126, 127, 128, 254, 255, 256, 16383, 16384, 2_097_151, 268_435_000] {
+        for bits in [4u64, 5, 6, 7] {
+            out.clear()
+            push_number(mut out, bits, 0, number)
+            let at: u64 = 0
+            assert read_number(out, mut at, bits)? == number
+            assert at == out.len()
+        }
+    }
+}
+
+test "what is no list, and what refers to nothing, is refused" {
+    let blocks: Vec<Vec<u8>> = [
+        // Index 0, one past the known fields, and a name past them.
+        [0x80], [0xbe], [0x7e, 1, 'a'], [0x0f, 0x2f, 1, 'a'],
+        // Numbers without an end, and texts that are cut short.
+        [0xff], [0xff, 0x80, 0x80, 0x80, 0x80, 0], [0x40], [0x40, 5, 'a'], [0x40, 1, 'a'], [0x40, 1, 'a', 0x7f, 0xff, 0xff, 0xff, 0x7f],
+        // A size that is too large, one after a field, and Huffman's code gone wrong.
+        [0x3f, 0xe2, 0x1f], [0x82, 0x20], [0x40, 1, 'a', 0x81, 0x18],
+    ]
+    for block in blocks {
+        let u: Unpacker = Unpacker.new()
+        let read: std.Result<Vec<Line>, BadList> = try unpacked(mut u, block)
+        assert read is .Err(_)
+    }
+    // The largest size there may be, and a number written longer than it has to be.
+    let u: Unpacker = Unpacker.new()
+    assert unpacked(mut u, [0x3f, 0xe1, 0x1f, 0x82])?.len() == 1
+    assert unpacked(mut u, [0x0f, 0x80, 0, 0])?.len() == 1
+}
+
+test "a table that shrinks forgets, and one that is told both sizes comes back" {
+    let u: Unpacker = Unpacker.new()
+    let p: Packer = Packer.new()
+    let first: Vec<Line> = [line("a-name", "a value"), line("another", "one more")]
+    assert unpacked(mut u, packed(mut p, first))? == first
+    assert u.table.len() == 2 && p.table.len() == 2
+    p.resize(0)
+    p.resize(10_000)
+    let block: Vec<u8> = packed(mut p, first)
+    assert block[0] == 0x20
+    assert block[1] == 0x3f
+    assert unpacked(mut u, block)? == first
+    assert u.table.len() == 2 && p.table.len() == 2
+    assert u.table.most == TABLE_BYTES
+    // The same size again is no news.
+    p.resize(4096)
+    assert packed(mut p, first) == [0x80 | 63, 0x80 | 62]
+    p.resize(0)
+    assert unpacked(mut u, packed(mut p, first))? == first
+    assert u.table.len() == 0 && u.table.size == 0
+}
+
+test "a secret is in no table, and is still one where it arrives" {
+    let u: Unpacker = Unpacker.new()
+    let p: Packer = Packer.new()
+    let secrets: Vec<Line> = [line("cookie", "a=b"), line("authorization", "Bearer x"), Line { guarded: true, ..line("x-key", "k") }]
+    for _ in 0..2 {
+        let got: Vec<Line> = unpacked(mut u, packed(mut p, secrets))?
+        for i in 0..3u64 {
+            assert got[i].name == secrets[i].name && got[i].value == secrets[i].value
+            assert got[i].guarded
+        }
+        assert u.table.len() == 0 && p.table.len() == 0
+    }
+}
+
+test "a name is taken from a field that has to go for the new one" {
+    let u: Unpacker = Unpacker.new()
+    let long: Vec<u8> = Vec.filled(1900, 'x')
+    let p: Packer = Packer.new()
+    for i in 0..9u64 {
+        let one: Line = Line { name: b"x-long-name".to_vec(), value: long[i..].to_vec(), guarded: false }
+        assert unpacked(mut u, packed(mut p, [one.clone()]))? == [one]
+        assert u.table.size == p.table.size
+        assert u.table.size <= TABLE_BYTES
+    }
+    assert u.table.len() == 2
+}
+
+/// Fields as traffic has them: few names, values that come back, and now and then something odd.
+priv fn some_lines(mut t: std.Tape) -> Vec<Line> {
+    let names: Vec<str> = [":path", ":status", "accept", "cookie", "x-a", "x-b", "x-forwarded-for", "etag", "user-agent", "server"]
+    let lines: Vec<Line> = []
+    for _ in 0..t.pick(12) {
+        let name: Vec<u8> = if t.pick(8) == 0 { Vec.filled(t.pick(300), 'n') } else { std.bytes.of_str(names[t.pick(names.len())]) }
+        let value: Vec<u8> = []
+        match t.pick(6) {
+            0 => for _ in 0..t.pick(60) { value.push(t.draw<u8>()) },
+            1 => value = Vec.filled(t.pick(3000), 'v'),
+            2 => value = std.bytes.of_str("200"),
+            _ => value = [('0' + t.pick(10).to_u8())],
+        }
+        lines.push(Line { name, value, guarded: t.pick(10) == 0 })
+    }
+    lines
+}
+
+test "both ends stay in step whatever is sent" (_seed: u64, mut t: std.Tape) {
+    let u: Unpacker = Unpacker.new()
+    let p: Packer = Packer.new()
+    for _ in 0..t.pick(12) + 1 {
+        if t.pick(4) == 0 { p.resize(t.pick(6000)) }
+        if t.pick(8) == 0 { p.resize(t.pick(200)) }
+        let lines: Vec<Line> = some_lines(mut t)
+        let got: Vec<Line> = unpacked(mut u, packed(mut p, lines))?
+        assert got.len() == lines.len()
+        for i in 0..got.len() { assert got[i].name == lines[i].name && got[i].value == lines[i].value }
+        assert u.table.size == p.table.size
+        assert u.table.len() == p.table.len()
+        let size: u64 = 0
+        for i in 0..u.table.len() {
+            assert u.table.name_at(i).eq(p.table.name_at(i))
+            assert u.table.value_at(i).eq(p.table.value_at(i))
+            size += u.table.name_at(i).len() + u.table.value_at(i).len() + FIELD_BYTES
+        }
+        assert size == u.table.size && size <= u.table.most
+    }
+}
+
+test "no bytes make a reader trap or its table grow" (_seed: u64, mut t: std.Tape) {
+    let u: Unpacker = Unpacker.new()
+    for _ in 0..t.pick(20) {
+        let block: Vec<u8> = []
+        for _ in 0..t.pick(30) {
+            match t.pick(6) {
+                0 => block.push(0x80 | t.draw<u8>()),
+                1 => block.push_bytes([0x40, 1, 'k', 3, 'a', 'b', t.draw<u8>()]),
+                2 => block.push_bytes([0x20 | t.pick(32).to_u8()]),
+                3 => block.push_bytes([0x41, 0x82, t.draw<u8>(), t.draw<u8>()]),
+                _ => block.push(t.draw<u8>()),
+            }
+        }
+        let read: std.Result<Vec<Line>, BadList> = try unpacked(mut u, block)
+        assert u.table.size <= u.table.most && u.table.most <= TABLE_BYTES
+        if read is .Err(_) { return }
+    }
+}
+
+test "a list nobody wants keeps the table in step and costs no copies" {
+    let u: Unpacker = Unpacker.new()
+    let p: Packer = Packer.new()
+    let long: Line = Line { name: b"x-long".to_vec(), value: Vec.filled(1900, 'x'), guarded: false }
+    let block: Vec<u8> = packed(mut p, [long.clone(), long.clone(), line("x-b", "c"), long.clone()])
+    let at: u64 = 0
+    let count: u64 = 0
+    while u.next(block, mut at, false)? {
+        // The first two bring their text along, the others only refer to it.
+        if count == 1 || count == 3 { assert u.name.len() == 0 && u.value.len() == 0 }
+        count += 1
+    }
+    assert count == 4
+    assert unpacked(mut u, packed(mut p, [long.clone()]))? == [long]
+}

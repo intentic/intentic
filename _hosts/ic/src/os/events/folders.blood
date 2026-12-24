@@ -1,0 +1,116 @@
+/// Which folders are watched, and through which: inotify, which knows folders that are there and nothing of one that is
+/// not yet.
+namespace ic.os.events.folders
+
+// What inotify can say of a folder, from the kernel's own header.
+const ATTRIB: u32 = 0x4
+const CLOSE_WRITE: u32 = 0x8
+const MOVED_FROM: u32 = 0x40
+const MOVED_TO: u32 = 0x80
+const CREATE: u32 = 0x100
+const DELETE: u32 = 0x200
+const DELETE_SELF: u32 = 0x400
+const MOVE_SELF: u32 = 0x800
+/// The kernel had more to say than it keeps: what it let go is unknown.
+const OVERFLOW: u32 = 0x4000
+/// The watch is no more.
+const IGNORED: u32 = 0x8000
+
+/// What a watched folder reports: every change to what is in it, and its own going.
+const IN_FOLDER: u32 = CREATE | DELETE | MOVED_FROM | MOVED_TO | CLOSE_WRITE | ATTRIB | DELETE_SELF | MOVE_SELF
+/// What the folder above one that is not there yet reports: something appearing in it, and its own going.
+const ABOVE_FOLDER: u32 = CREATE | MOVED_TO | DELETE_SELF | MOVE_SELF
+
+/// A watch, and the wanted folder it stands for: that folder itself, or the nearest one above it that is there.
+@derive(Copy, Eq, Show)
+struct Watch {
+    wd: i32
+    wanted: u64
+    itself: bool
+}
+
+/// The folders asked for, with the tag of each.
+pub struct Folders {
+    wanted: Vec<(str, u32)> = []
+    watches: Vec<Watch> = []
+}
+
+/// Asks for one more. `watch` puts a watch for some news on a folder and answers its number, or `.None` when that folder
+/// is not there; `there` is whether a folder is.
+pub fn Folders.add(mut f: Folders, dir: str, tag: u32, watch: (str, u32) -> Option<i32>, there: (str) -> bool) {
+    if f.wanted.any({ one => one.0 == dir }) { return }
+    f.wanted.push((dir.clone(), tag))
+    f.resolve(f.wanted.len() - 1, { at, mask => watch(at, mask) }, { at => there(at) })
+}
+
+/// Watches the wanted folder `at`, or the nearest folder above it that is there. A folder below that appeared before that
+/// watch stood would go unheard, so after watching one above, it looks again whether the next one down is there.
+fn Folders.resolve(mut f: Folders, at: u64, watch: (str, u32) -> Option<i32>, there: (str) -> bool) {
+    f.watches = f.watches.filter({ one => one.wanted != at })
+    let path: Vec<str> = [f.wanted[at].0.clone()]
+    while ic.files.parent(path[path.len() - 1]) is .Some(above) && above.len() > 0 { path.push(above.clone()) }
+    for _ in 0..path.len() + 1 {
+        let found: Option<(u64, i32)> = .None
+        for i in 0..path.len() {
+            if watch(path[i], if i == 0 { IN_FOLDER } else { ABOVE_FOLDER }) is .Some(wd) {
+                found = .Some((i, wd))
+                break
+            }
+        }
+        let .Some((i, wd)) = found else { return }
+        if i == 0 || !there(path[i - 1]) {
+            f.watches.push(Watch { wd, wanted: at, itself: i == 0 })
+            return
+        }
+    }
+}
+
+/// The tags an event on the watch `wd` is news for: a change in a folder watched itself; one that has just appeared under
+/// the folder above it (watched now); one that went (waited for again); every one, when the kernel let some news go.
+pub fn Folders.heard(
+    mut f: Folders,
+    wd: i32,
+    mask: u32,
+    watch: (str, u32) -> Option<i32>,
+    there: (str) -> bool,
+) -> Vec<u32> {
+    let news: Vec<u32> = []
+    if mask & OVERFLOW != 0 {
+        for at in 0..f.wanted.len() {
+            f.resolve(at, { dir, mask => watch(dir, mask) }, { dir => there(dir) })
+            news.push(f.wanted[at].1)
+        }
+        return news
+    }
+    let gone = mask & (IGNORED | DELETE_SELF | MOVE_SELF) != 0
+    for hit in f.watches.filter({ one => one.wd == wd }) {
+        if hit.itself && !gone {
+            news.push(f.wanted[hit.wanted].1)
+            continue
+        }
+        f.resolve(hit.wanted, { dir, mask => watch(dir, mask) }, { dir => there(dir) })
+        if gone || f.watches.any({ one => one.wanted == hit.wanted && one.itself }) { news.push(f.wanted[hit.wanted].1) }
+    }
+    news
+}
+
+/// Four numbers of four bytes: the watch, its news, a cookie, and how long the name behind them is.
+const HEADER: u64 = 16
+
+/// The watch and the news of each event in what one read of an inotify descriptor returned.
+pub fn events(bytes: [u8]) -> Vec<(i32, u32)> {
+    let events: Vec<(i32, u32)> = []
+    let at = 0
+    while at + HEADER <= bytes.len() {
+        let wd = number(bytes, at)
+        // The number of no watch is below zero.
+        events.push((if wd <= 0x7fff_ffff { wd.to_i32() } else { -1 }, number(bytes, at + 4)))
+        at += HEADER + number(bytes, at + 12).to_u64()
+    }
+    events
+}
+
+/// The number of this machine's own byte order at `at`: every machine Intentic OS runs on puts the low byte first.
+fn number(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32() | bytes[at + 1].to_u32() << 8 | bytes[at + 2].to_u32() << 16 | bytes[at + 3].to_u32() << 24
+}

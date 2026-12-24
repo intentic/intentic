@@ -1,0 +1,153 @@
+/// The screen a bench shows: a picture in memory that the bench paints. The capture brings a paint in as it would a real
+/// screen's change: a wake, then the changed rows copied (`grab`), then converted from the copy.
+namespace browserbench
+
+struct Paint {
+    /// BGRX, `size.w * 4` bytes a row.
+    px: Vec<u8>
+    /// What changed since the capture last looked.
+    dirty: Vec<cast.geometry.Area>
+    /// The capture loop's, while it has the screen open.
+    news: Option<std.sys.Waker>
+}
+
+pub struct Sheet {
+    pub size: cast.geometry.Size
+    priv paint: std.sync.Mutex<Paint>
+}
+
+/// A sheet that shows `px`, which is as long as `size` asks for.
+pub fn Sheet.new(size: cast.geometry.Size, move px: Vec<u8>) -> Sheet {
+    Sheet { size, paint: std.sync.Mutex.new<Paint>(Paint { px, dirty: [], news: .None }) }
+}
+
+pub fn Sheet.release(move s: Sheet) {
+    let Sheet { paint, .. } = move s
+    let Paint { news, .. } = std.sync.Mutex.into_inner(move paint)
+    if move news is .Some(w) { w.release() }
+}
+
+pub fn bytes_of(size: cast.geometry.Size) -> u64 { size.w.to_u64() * size.h.to_u64() * 4 }
+
+/// Shows another picture.
+pub fn Sheet.page(s: Sheet, px: [u8]) {
+    let news: Option<std.sys.Waker> = s.paint.with({ mut p =>
+        let to: [u8] = p.px.slice_mut(0, bytes_of(s.size))
+        let _ = to.copy_bytes(px)
+        p.changed(all_of(s.size))
+    })
+    wake(move news)
+}
+
+/// Draws a letter's worth of red at a point.
+pub fn Sheet.letter(s: Sheet, x: u32, y: u32) {
+    let news: Option<std.sys.Waker> = s.paint.with({ mut p => p.changed(draw_letter(mut p.px, s.size, x, y)) })
+    wake(move news)
+}
+
+pub fn Sheet.scene(s: Sheet, scene: Scene) {
+    let news: Option<std.sys.Waker> = s.paint.with({ mut p =>
+        paint(mut p.px, s.size, scene.texture, scene.frame, scene.ms)
+        p.changed(all_of(s.size))
+    })
+    wake(move news)
+}
+
+priv fn all_of(size: cast.geometry.Size) -> cast.geometry.Area { cast.geometry.Area { x0: 0, y0: 0, x1: size.w, y1: size.h } }
+
+/// Notes what is new; what to wake for it, once the lock is let go.
+priv fn Paint.changed(mut p: Paint, area: cast.geometry.Area) -> Option<std.sys.Waker> {
+    p.dirty.push(area)
+    match p.news {
+        .Some(w) => .Some(w.share()),
+        .None => .None,
+    }
+}
+
+priv fn wake(move news: Option<std.sys.Waker>) {
+    if move news is .Some(w) {
+        w.wake()
+        w.release()
+    }
+}
+
+/// The picture as a canvas has it: RGBA.
+pub fn Sheet.rgba(s: Sheet) -> Vec<u8> {
+    let out: Vec<u8> = s.paint.with({ mut p => p.px.clone() })
+    let at: u64 = 0
+    while at + 4 <= out.len() {
+        let blue: u8 = out[at]
+        out[at] = out[at + 2]
+        out[at + 2] = blue
+        out[at + 3] = 255
+        at += 4
+    }
+    out
+}
+
+priv fn blank(s: Sheet) -> std.sync.Mutex<Vec<u8>> { std.sync.Mutex.new<Vec<u8>>(Vec.filled(bytes_of(s.size), 0u8)) }
+
+/// The sheet as castd's pipeline captures it.
+pub layer Shown(sheet: Sheet): cast.capture.Screen needs { cast.convert.Convert, std.tasks.Tasks, std.sys.Clock } {
+    /// The rows as last copied. Taken out while they are converted, so the lock is not held for it.
+    let copied: std.sync.Mutex<Vec<u8>> = blank(sheet)
+
+    fn open(crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> cast.capture.Opened fails { cast.capture.ScreenError } {
+        if crop is .Some(_) { fail .Broken { why: "the bench's screen is never cropped" } }
+        let old: Option<std.sys.Waker> = sheet.paint.with({ mut p =>
+            p.dirty = []
+            std.mem.replace(mut p.news, .Some(news.share()))
+        })
+        if move old is .Some(w) { w.release() }
+        cast.capture.Opened {
+            area: cast.geometry.Rect { x: 0, y: 0, w: sheet.size.w, h: sheet.size.h },
+            screen: sheet.size,
+            cropped: false,
+            formats: [.I420, .Bgra],
+            ready: .None,
+        }
+    }
+
+    fn pump(mut damage: cast.capture.Damage) -> cast.capture.Pumped fails { cast.capture.ScreenError } {
+        let now: u64 = std.sys.Clock.now()
+        let dirty: Vec<cast.geometry.Area> = sheet.paint.with({ mut p => std.mem.replace(mut p.dirty, []) })
+        for area in dirty { damage.add(area, now) }
+        .Same
+    }
+
+    fn grab(band: cast.geometry.Band) fails { cast.capture.ScreenError } {
+        let row: u64 = sheet.size.w.to_u64() * 4
+        let (from, to): (u64, u64) = (band.y0.to_u64() * row, band.y1.to_u64() * row)
+        let rows: Vec<u8> = []
+        copied.with({ mut c => std.mem.swap(mut c, mut rows) })
+        sheet.paint.with({ mut p =>
+            let into: [u8] = rows.slice_mut(from, to)
+            let _ = into.copy_bytes(p.px[from..to])
+        })
+        copied.with({ mut c => std.mem.swap(mut c, mut rows) })
+    }
+
+    fn new_frame(format: cast.frame.Format) -> cast.frame.Frame fails { cast.capture.ScreenError } {
+        let .Some(frame) = cast.frame.Frame.in_memory(format, sheet.size.w, sheet.size.h) else {
+            fail .Broken { why: "the bench's screen makes no native frames" }
+        }
+        frame
+    }
+
+    fn fill(mut frame: cast.frame.Frame, band: cast.geometry.Band, threads: u64) fails { cast.capture.ScreenError } {
+        let rows: Vec<u8> = []
+        copied.with({ mut c => std.mem.swap(mut c, mut rows) })
+        let done: std.Result<(), cast.capture.ScreenError> = try frame.fill_from(rows, sheet.size.w.to_u64() * 4, band, threads)
+        copied.with({ mut c => std.mem.swap(mut c, mut rows) })
+        done?
+    }
+
+    fn copy(rect: cast.geometry.Rect) -> Vec<u8> fails { cast.capture.ScreenError } {
+        sheet.paint.with({ mut p => cast.capture.copy_out(p.px, sheet.size.w.to_u64() * 4, rect) })
+    }
+
+    fn close() {
+        let news: Option<std.sys.Waker> = sheet.paint.with({ mut p => p.news.take() })
+        if move news is .Some(w) { w.release() }
+    }
+}

@@ -1,0 +1,308 @@
+/// Connections whose other end has not proved yet who it is, all of them looked after at once.
+///
+/// Anybody can connect to the port a target waits on: a scanner, a program that takes it for something else, somebody
+/// who wants the move to fail. Whoever connects is served beside the others and never before them: nobody is waited for,
+/// each has a time by which it has to have said the next thing, what it may send is bounded, and it is let go of at the
+/// first byte that is not the other end's. The source looks after its own connections the same way: every address it was
+/// given is dialled at once, and the first that answers for the target is the one.
+namespace ic.sandbox.device_move
+
+/// How far a guest is.
+@derive(Copy, Eq, Show)
+enum Stage {
+    /// Its connection is being made.
+    Dialling,
+    /// It has to greet.
+    Greeting,
+    /// It greeted, and the key to hold it against has not reached this computer yet.
+    Waiting,
+    /// It named the right key. The first record that opens proves that it holds it.
+    Proving,
+}
+
+linear struct Guest {
+    fd: std.os.Fd
+    token: u64
+    /// It came through the relay.
+    relayed: bool
+    stage: Stage
+    /// What it sent and nobody used yet.
+    came: std.bytes.Bytes
+    /// What it is being sent, and how much of it is on its way.
+    going: Vec<u8>
+    gone: u64 = 0
+    /// What was agreed with it: one at most.
+    session: Vec<wire.Session> = []
+    /// Its place among those that named the right key.
+    turn: u64 = 0
+    /// When it is let go of if it has not come further, on the monotonic clock.
+    until: u64
+}
+
+linear struct Crowd {
+    priv poller: std.sys.Poller
+    guests: Vec<Guest>
+    /// How long a guest has to greet once it is connected, in nanoseconds.
+    priv greeting: u64
+    /// The token of the next guest. The listener's is 0.
+    priv next: u64 = 1
+    priv turns: u64 = 0
+}
+
+/// How much is read off a guest at a time.
+const SIP: u64 = 64 * 1024
+
+/// A guest that is gone, and why, when it was not this side that let go of it.
+@derive(Eq, Show)
+struct Lost {
+    stage: Stage
+    relayed: bool
+    why: str
+}
+
+fn Crowd.open(greeting: std.time.Duration) -> Crowd needs { std.sys.Poll } fails { ic.Fail } {
+    let poller = try { std.sys.Poll.open()? } catch { e => fail unconnected(e) }
+    Crowd { poller, guests: Vec.new_linear<Guest>(), greeting: ns(greeting) }
+}
+
+fn unconnected(e: std.sys.IoError) -> ic.Fail {
+    ic.Fail { said: "could not take a connection from the other computer: ${bounded.words(e.kind)}" }
+}
+
+fn Crowd.close(move crowd: Crowd) needs { std.sys.Net, std.sys.Poll } {
+    let Crowd { poller, guests, .. } = move crowd
+    guests.drain_with(|move guest| let_go(move guest))
+    let _ = try std.sys.Poll.close(mut poller)
+}
+
+priv fn let_go(move guest: Guest) needs { std.sys.Net } {
+    let Guest { fd, session, .. } = move guest
+    session.drain_with(|move agreed| agreed.wipe())
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Hears of connections made to `listener` ([[Crowd.turn]]).
+fn Crowd.listen(mut crowd: Crowd, listener: std.os.Fd) needs { std.sys.Net, std.sys.Poll } fails { ic.Fail } {
+    try {
+        std.sys.Net.set_nonblocking(listener, true)?
+        std.sys.Poll.register_fd(mut crowd.poller, listener.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    } catch { e => fail unconnected(e) }
+}
+
+/// Takes a connection in. One that cannot be waited on is closed.
+fn Crowd.join(mut crowd: Crowd, move fd: std.os.Fd, stage: Stage, relayed: bool, going: [u8], until: u64)
+    needs { std.sys.Net, std.sys.Poll }
+{
+    let token = crowd.next
+    crowd.next += 1
+    let interest = std.sys.Interest.of(if stage is .Dialling { .Writable } else { .Readable })
+    if going.len() > 0 { interest = interest.with(.Writable) }
+    let ready = try {
+        std.sys.Net.set_nonblocking(fd, true)?
+        std.sys.Poll.register_fd(mut crowd.poller, fd.borrow(), std.sys.Token { raw: token }, interest)?
+    }
+    if ready is .Err(_) { std.sys.Net.close_quiet(move fd); return }
+    crowd.guests.push(Guest { fd, token, relayed, stage, came: std.bytes.Bytes.new(), going: going.to_vec(), until })
+}
+
+/// Every connection that waits at `listener`, taken in to greet.
+fn Crowd.admit_all(mut crowd: Crowd, listener: std.os.Fd, relayed: bool, going: [u8])
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll }
+{
+    // allow(product-polling): woken by the listener; it pauses only after a failed accept.
+    for _ in 0..MOST {
+        match (try std.sys.Net.accept_nonblocking(listener)) {
+            .Ok(fd) => {
+                if crowd.guests.len() >= MOST { crowd.make_room() }
+                let until = std.sys.Clock.now() + crowd.greeting
+                crowd.join(move fd, .Greeting, relayed, going, until)
+            },
+            .Err(std.sys.IoError { kind: .WouldBlock, .. }) => return,
+            // One that was gone before it was taken, or no descriptor left for it: those that are here come first.
+            .Err(_) => { std.sys.Clock.sleep(std.time.millis(20)); return },
+        }
+    }
+}
+
+/// How many guests there may be at once, and how many of them that named the right key.
+const MOST: u64 = 64
+const MOST_PROVING: u64 = 8
+
+/// Lets go of the oldest that has not greeted, or else of the oldest that waits for the key.
+priv fn Crowd.make_room(mut crowd: Crowd) needs { std.sys.Net, std.sys.Poll } {
+    for stage in [Stage.Greeting, Stage.Waiting] {
+        for i in 0..crowd.guests.len() {
+            if crowd.guests[i].stage == stage { crowd.drop(i); return }
+        }
+    }
+}
+
+/// Lets go of a guest.
+fn Crowd.drop(mut crowd: Crowd, i: u64) needs { std.sys.Net, std.sys.Poll } {
+    if crowd.leaves(i) is .Some(guest) { let_go(move guest) }
+}
+
+/// Takes a guest out, with everything of it.
+fn Crowd.leaves(mut crowd: Crowd, i: u64) -> Option<Guest> needs { std.sys.Poll } {
+    if i >= crowd.guests.len() { return .None }
+    let _ = try std.sys.Poll.deregister_fd(mut crowd.poller, crowd.guests[i].fd.borrow())
+    (try crowd.guests.remove(i)).ok()
+}
+
+/// How many are at `stage`.
+fn Crowd.count(crowd: Crowd, stage: Stage) -> u64 {
+    let n = 0u64
+    for i in 0..crowd.guests.len() { if crowd.guests[i].stage == stage { n += 1 } }
+    n
+}
+
+/// What a turn brought.
+struct Turn {
+    /// Somebody is at the listener.
+    knocked: bool = false
+    lost: Vec<Lost> = []
+}
+
+/// Waits for something to come, at most until `until`, and for no longer than the first guest has left. Reads and writes
+/// what can be, and lets go of those that are gone or out of time.
+fn Crowd.turn(mut crowd: Crowd, until: u64) -> Turn needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail } {
+    let turn = Turn {}
+    let first = until
+    for i in 0..crowd.guests.len() { first = std.num.min(first, crowd.guests[i].until) }
+    let events: Vec<std.sys.PollEvent> = []
+    let wait = first.saturating_sub(std.sys.Clock.now())
+    try { std.sys.Poll.wait(mut crowd.poller, mut events, .Some(wait))? } catch { e => fail unconnected(e) }
+    for event in events {
+        if event.token.raw == 0 { turn.knocked = true; continue }
+        let .Some(i) = crowd.at(event.token.raw) else { continue }
+        if crowd.serve(i, event) is .Some(why) {
+            turn.lost.push(Lost { stage: crowd.guests[i].stage, relayed: crowd.guests[i].relayed, why: why.clone() })
+            crowd.drop(i)
+        }
+    }
+    let now = std.sys.Clock.now()
+    let i = 0u64
+    while i < crowd.guests.len() {
+        if crowd.guests[i].until > now { i += 1; continue }
+        turn.lost.push(Lost { stage: crowd.guests[i].stage, relayed: crowd.guests[i].relayed, why: "" })
+        crowd.drop(i)
+    }
+    turn
+}
+
+priv fn Crowd.at(crowd: Crowd, token: u64) -> Option<u64> {
+    for i in 0..crowd.guests.len() { if crowd.guests[i].token == token { return .Some(i) } }
+    .None
+}
+
+/// What an event lets be read and written. Why the guest is gone, when it is.
+priv fn Crowd.serve(mut crowd: Crowd, i: u64, event: std.sys.PollEvent) -> Option<str>
+    needs { std.sys.Clock, std.sys.Net, std.sys.Poll }
+{
+    if crowd.guests[i].stage is .Dialling {
+        if (try std.sys.Net.connect_finish(crowd.guests[i].fd)) is .Err(e) { return .Some(bounded.words(e.kind)) }
+        crowd.guests[i].stage = .Greeting
+        crowd.guests[i].until = std.sys.Clock.now() + crowd.greeting
+    }
+    while crowd.guests[i].gone < crowd.guests[i].going.len() {
+        let left = std.bytes.Bytes.from_vec(crowd.guests[i].going[crowd.guests[i].gone..].to_vec())
+        match (try std.sys.Net.send_from(crowd.guests[i].fd, left, 0)) {
+            .Ok(sent) => crowd.guests[i].gone += sent,
+            .Err(std.sys.IoError { kind: .WouldBlock, .. }) => break,
+            .Err(e) => return .Some(bounded.words(e.kind)),
+        }
+    }
+    if event.readable || event.hangup || event.error {
+        let room = crowd.room(i)
+        // It said all that it may before it is answered.
+        if room == 0 && !(crowd.guests[i].stage is .Proving) { return .Some("it said too much") }
+        if room > 0 {
+            let sip = std.bytes.Bytes.with_capacity(room)
+            match (try std.sys.Net.recv_upto(crowd.guests[i].fd, mut sip, room)) {
+                .Ok(0) => return .Some("it ended"),
+                .Ok(_) => crowd.guests[i].came.push_bytes(sip),
+                .Err(std.sys.IoError { kind: .WouldBlock, .. }) => (),
+                .Err(e) => return .Some(bounded.words(e.kind)),
+            }
+        }
+    }
+    crowd.wants(i)
+}
+
+/// How much more is taken from a guest now.
+priv fn Crowd.room(crowd: Crowd, i: u64) -> u64 {
+    let most = if crowd.guests[i].stage is .Proving { wire.MAX_SEALED } else { wire.MAX_HELLO }
+    std.num.min(SIP, most.saturating_sub(crowd.guests[i].came.len()))
+}
+
+/// Asks for what the guest is waited on for now.
+priv fn Crowd.wants(mut crowd: Crowd, i: u64) -> Option<str> needs { std.sys.Poll } {
+    let interest = std.sys.Interest.of(.Readable)
+    if crowd.guests[i].gone < crowd.guests[i].going.len() {
+        // One that sends and does not read is not read on either.
+        interest = if crowd.room(i) == 0 { std.sys.Interest.of(.Writable) } else { interest.with(.Writable) }
+    }
+    let token = std.sys.Token { raw: crowd.guests[i].token }
+    let asked = try std.sys.Poll.modify_fd(mut crowd.poller, crowd.guests[i].fd.borrow(), token, interest)
+    if asked is .Err(e) { .Some(bounded.words(e.kind)) } else { .None }
+}
+
+/// The guest named the right key. What was agreed with it, and what it is told. When there are more like it than there
+/// may be, the second of them goes: they send what they heard another send, and the first to send it is the one it is of.
+fn Crowd.agree(mut crowd: Crowd, i: u64, move session: wire.Session, going: [u8], until: u64) needs { std.sys.Net, std.sys.Poll } {
+    crowd.turns += 1
+    crowd.guests[i].session.push(move session)
+    crowd.guests[i].turn = crowd.turns
+    crowd.guests[i].stage = .Proving
+    crowd.guests[i].until = until
+    crowd.guests[i].going.append_copy(going.to_vec())
+    let token = crowd.guests[i].token
+    if crowd.wants(i) is .Some(_) { crowd.drop(i); return }
+    if crowd.count(.Proving) <= MOST_PROVING { return }
+    let (first, second) = (std.u64.MAX, std.u64.MAX)
+    for at in 0..crowd.guests.len() {
+        if !(crowd.guests[at].stage is .Proving) { continue }
+        let turn = crowd.guests[at].turn
+        if turn < first { second = first; first = turn } else if turn < second { second = turn }
+    }
+    for at in 0..crowd.guests.len() {
+        if crowd.guests[at].turn == second && crowd.guests[at].token != token { crowd.drop(at); return }
+    }
+}
+
+/// The first record of a guest that named the right key: `.None` while it has not come whole.
+fn Crowd.proof(mut crowd: Crowd, i: u64) -> Option<Result<wire.Record, ic.Fail>>
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll }
+{
+    if !(crowd.guests[i].stage is .Proving) || crowd.guests[i].gone < crowd.guests[i].going.len() { return .None }
+    let size = wire.record_size(crowd.guests[i].came)?
+    if crowd.guests[i].came.len() < size { return .None }
+    let from = wire.Connection.in_memory(crowd.guests[i].came.view_range(0, size))
+    defer from.close()
+    let record = try crowd.guests[i].session[0].receive.next(mut from)
+    crowd.guests[i].came.consume(size)
+    .Some(record)
+}
+
+/// The guest is the other end: its connection as a line, `record` the first thing on it.
+fn Crowd.won(mut crowd: Crowd, i: u64, move record: wire.Record, read_wait: std.time.Duration, write_wait: std.time.Duration) -> Line
+    needs { std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let .Some(guest) = crowd.leaves(i) else { fail ic.Fail { said: "the other computer went away." } }
+    let Guest { fd, came, session, .. } = move guest
+    let .Ok(agreed) = try session.pop_linear() else {
+        session.drain_with(|move rest| rest.wipe())
+        std.sys.Net.close_quiet(move fd)
+        fail ic.Fail { said: "the other computer went away." }
+    }
+    session.drain_with(|move rest| rest.wipe())
+    let connection = try { wire.Connection.over(move fd, read_wait, write_wait)? } catch {
+        wire.Broken { why } => { agreed.wipe(); fail ic.Fail { said: "the connection to the other computer broke ($why)." } },
+    }
+    connection.first_reads(came)
+    let line = Line.of(move connection, move agreed)
+    line.first_reads(move record)
+    line
+}
+
+fn ns(span: std.time.Duration) -> u64 { span.ns.to_u64() }

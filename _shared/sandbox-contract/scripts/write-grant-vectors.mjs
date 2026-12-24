@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Writes the `ig2` cases of src/protocol/ingress-contract.fixture.json (`publicKeyPq`, `grantsPq`): grants signed with
-// hsig/1 that the edge (`_platform/ingress/src/grant.rs`) and the contract (`ingress-contract.test.ts`) must answer
+// hsig/1 that the edge (`_platform/ingress/src/rules/grant.blood`) and the contract (`ingress-contract.test.ts`) must answer
 // alike. The key comes from a label and the signatures are deterministic, so a run writes the same file again; every
 // other section of the fixture is written back as it was.
 //

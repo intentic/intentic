@@ -1,0 +1,151 @@
+/// The contract the wire types are held to. Each sample under src/wire/samples/ is checked three ways: it is valid against
+/// its schema (so the samples stay realistic), it decodes into its type, and that type written back out is valid against
+/// the same schema. The contract's objects refuse unknown fields and list their required ones, so the last check fails on a
+/// field the type renamed, dropped while required, or typed wrongly.
+///
+/// Run from the workspace's root, where the files are found.
+namespace mobile.wire
+
+/// What a sample or a route has wrong.
+@derive(Show)
+pub struct Wrong { pub why: str }
+
+priv const HERE: str = "_editor/mobile-core/"
+
+/// A file of the repository as JSON.
+pub fn read_json(path: str) -> std.json.Value needs { std.sys.Fs } fails { Wrong } {
+    let bytes: Vec<u8> = std.sys.Fs.read(path) catch { e => fail Wrong { why: "$path: ${e}" } }
+    jsonx.decode<std.json.Value>(bytes) catch { e => fail Wrong { why: "$path: ${e.describe(bytes)}" } }
+}
+
+/// `_shared/sandbox-contract/contract.lock.json`: every daemon schema by its export name, and `access:METHOD /path` for
+/// every route. `src/wire/api.schema.json`: each platform call the app makes, with its method, path and schemas.
+pub struct Contract {
+    lock: std.json.Value
+    api: std.json.Value
+}
+
+pub fn Contract.load() -> Contract needs { std.sys.Fs } fails { Wrong } {
+    Contract {
+        lock: read_json("_shared/sandbox-contract/contract.lock.json")?,
+        api: read_json("${HERE}src/wire/api.schema.json")?,
+    }
+}
+
+/// The schema a sample file's key names: a lock export (`AgentSummarySchema`) or a platform call's half
+/// (`sandbox.list:output`).
+pub fn Contract.schema(c: Contract, key: str) -> view std.json.Value fails { Wrong } {
+    if (try key.find(":")) is .Ok(at) {
+        if c.api.get_view(key[..at]) is .Some(call) { if call.get_view(key[at + 1..]) is .Some(half) { return half } }
+    } else if c.lock.get_view(key) is .Some(schema) {
+        return schema
+    }
+    fail Wrong { why: "there is no schema $key" }
+}
+
+/// Fails unless the daemon declares these routes: their `access:` rows in the lock, which every raw route and procedure has.
+pub fn Contract.daemon_routes(c: Contract, routes: [Endpoint]) fails { Wrong } {
+    for route in routes {
+        let key: str = "access:${route.method.as_str()} ${route.path}"
+        if c.lock.get_view(key) is .None { fail Wrong { why: "the daemon declares no $key" } }
+    }
+}
+
+/// Fails unless each named platform call is this method and path.
+pub fn Contract.platform_routes(c: Contract, routes: [(str, Endpoint)]) fails { Wrong } {
+    for r in routes {
+        let .Some(call) = c.api.get_view(r.0) else { fail Wrong { why: "there is no call ${r.0}" } }
+        if text_in(call, "method") != .Some(r.1.method.as_str()) || text_in(call, "path") != .Some(r.1.path) {
+            fail Wrong { why: "${r.0} is not ${r.1.method.as_str()} ${r.1.path}" }
+        }
+    }
+}
+
+/// Whether `text` is valid against the schema `key` names.
+pub fn Contract.is_valid(c: Contract, key: str, text: str) -> bool needs { mobile.syntax.Onig } fails { Wrong } {
+    let value: std.json.Value = jsonx.decode<std.json.Value>(text) catch { e => fail Wrong { why: e.describe(text) } }
+    let wrong: Vec<str> = []
+    let schema: view std.json.Value = c.schema(key)?
+    holds(schema, schema, value, "", mut wrong)
+    wrong.is_empty()
+}
+
+/// One sample file: its samples by schema key, then by name. Taken key by key, so a key no test reads fails.
+pub struct Samples {
+    contract: Contract
+    file: str
+    entries: std.BTreeMap<str, std.BTreeMap<str, std.json.Value>>
+}
+
+pub fn Samples.load(file: str) -> Samples needs { std.sys.Fs } fails { Wrong } {
+    let entries: std.BTreeMap<str, std.BTreeMap<str, std.json.Value>> =
+        jsonx.from_value<std.BTreeMap<str, std.BTreeMap<str, std.json.Value>>>(read_json("${HERE}src/wire/samples/$file")?) catch {
+            _ => fail Wrong { why: "$file is not samples by schema" }
+        }
+    Samples { contract: Contract.load()?, file: file.clone(), entries }
+}
+
+priv fn Samples.take(mut s: Samples, key: str) -> std.BTreeMap<str, std.json.Value> fails { Wrong } {
+    s.entries.remove(key) ?? fail Wrong { why: "${s.file} has no samples for $key" }
+}
+
+/// Checks every sample under `key` against its schema, decoded as `T` and written back.
+pub fn Samples.checked<T: jsonx.Json>(mut s: Samples, key: str) -> Vec<(str, T)> needs { mobile.syntax.Onig } fails { Wrong } {
+    let all: Vec<(str, T)> = []
+    let taken: std.BTreeMap<str, std.json.Value> = s.take(key)?
+    let schema: view std.json.Value = s.contract.schema(key)?
+    for label in taken.keys_cloned() {
+        let sample: std.json.Value = taken.get_cloned(label) ?? .Null
+        fits(schema, sample, "$key / $label")?
+        let typed: T = read_sample<T>(sample, "$key / $label")?
+        fits(schema, jsonx.to_value<T>(typed), "$key / $label, written back")?
+        all.push((label.clone(), move typed))
+    }
+    all
+}
+
+/// Decodes the samples of a shape no schema holds (`unschemed:Name`): bodies the daemon or Better Auth write by hand, and
+/// frames from a daemon newer than the contract.
+pub fn Samples.decoded<T: jsonx.Json>(mut s: Samples, name: str) -> Vec<(str, T)> fails { Wrong } {
+    let all: Vec<(str, T)> = []
+    let taken: std.BTreeMap<str, std.json.Value> = s.take("unschemed:$name")?
+    for label in taken.keys_cloned() {
+        let typed: T = read_sample<T>(taken.get_cloned(label) ?? .Null, "$name / $label")?
+        all.push((label.clone(), move typed))
+    }
+    all
+}
+
+pub fn Samples.finish(s: Samples) fails { Wrong } {
+    if s.entries.len() > 0 { fail Wrong { why: "${s.file} has samples no test reads: ${std.text.join(s.entries.keys_cloned(), ", ")}" } }
+}
+
+priv fn read_sample<T: jsonx.Json>(sample: std.json.Value, label: str) -> T fails { Wrong } {
+    let text: str = jsonx.encode<std.json.Value>(sample)
+    jsonx.decode<T>(text) catch { e => fail Wrong { why: "$label does not decode: ${e.describe(text)}" } }
+}
+
+pub fn fits(schema: std.json.Value, value: std.json.Value, label: str) needs { mobile.syntax.Onig } fails { Wrong } {
+    let wrong: Vec<str> = []
+    holds(schema, schema, value, "", mut wrong)
+    if !wrong.is_empty() { fail Wrong { why: "$label: ${std.text.join(wrong, "; ")}\n${jsonx.encode<std.json.Value>(value)}" } }
+}
+
+/// The sample with this name.
+pub fn named<T>(samples: [(str, T)], label: str) -> view T {
+    for i in 0..samples.len() { if samples[i].0.starts_with(label) { return samples[i].1 } }
+    // A test that names a sample its file lacks is wrong itself.
+    assert false
+    samples[0].1
+}
+
+/// The sample `label` of `schema` in `file`, for a test of what is made of it.
+pub fn sample<T: jsonx.Json>(file: str, schema: str, label: str) -> T needs { std.sys.Fs } fails { Wrong } {
+    let samples: std.json.Value = read_json("${HERE}src/wire/samples/$file")?
+    let named: std.json.Value = .Null
+    if samples.get_view(schema) is .Some(labels) && labels.get_view(label) is .Some(found) { named = found.to_owned() }
+    read_sample<T>(named, "$file / $schema / $label")?
+}
+
+/// JSON written on several lines as it goes over the wire.
+pub fn flat(text: str) -> str { std.text.join(std.text.split(text, "\n").map({ line => line.trim().clone() }), "") }

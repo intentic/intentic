@@ -1,0 +1,586 @@
+namespace reactor.http1
+
+/// A server connection with nothing under it: what a client would send goes into `below.input`.
+priv struct Wire {
+    below: reactor.Duplex
+    top: reactor.Duplex
+    server: Server
+    signs: Vec<Sign>
+}
+
+priv fn wire() -> Wire {
+    Wire { below: reactor.Duplex.new(), top: reactor.Duplex.new(), server: Server.new(ServerOptions {}, 0), signs: [] }
+}
+
+priv fn Wire.step(mut w: Wire) { w.server.step(mut w.below, mut w.top, 0, mut w.signs) }
+
+priv fn Wire.send(mut w: Wire, text: str) {
+    w.below.input.push_str(text)
+    w.step()
+}
+
+/// What went to the client, taken out.
+priv fn Wire.sent(mut w: Wire) -> str {
+    let text: str = std.text.from_utf8_lossy(w.below.output.view())
+    w.below.output.clear()
+    text
+}
+
+priv fn Wire.respond(mut w: Wire, response: Response, body: str) {
+    let _ = w.server.respond(mut w.below, response, "")
+    let _ = w.top.write(body)
+    w.top.finish()
+    w.step()
+}
+
+/// What the signs were, as words, taken out.
+priv fn Wire.heard(mut w: Wire) -> str {
+    let text: str = ""
+    for sign in w.signs {
+        match sign {
+            .Request(r) => text.push("${r.method} ${r.target}; "),
+            .Response(r) => text.push("${r.status}; "),
+            .Exchanged { reusable } => text.push(if reusable { "again; " } else { "last; " }),
+            .Upgraded => text.push("upgraded; "),
+        }
+    }
+    w.signs = []
+    text
+}
+
+priv fn parse(head: str) -> Request fails { Refused } { Request.parse(head, Limits {})? }
+
+priv fn status_of(head: str) -> u16 { try { let _ = parse(head)?; 0 } catch { Refused { status } => status } }
+
+test "a request's head is read into a method, a target and fields" {
+    let r: Request = parse("POST /a/b?c=1 HTTP/1.1\r\nHost: Example.com\r\nX-Two:  one \r\nx-two:\ttwo\r\nContent-Length: 12\r\n\r\n")?
+    assert r.method == "POST" && r.target == "/a/b?c=1" && r.minor == 1
+    assert r.headers.text("host") == .Some("Example.com")
+    assert r.headers.text("X-TWO") == .Some("one")
+    assert r.headers.count("x-two") == 2
+    assert r.headers.name_at(1).eq(b"x-two")
+    assert r.headers.value_at(2).eq(b"two")
+    assert r.body == .Sized { bytes: 12 }
+}
+
+test "a head may end its lines with a bare line feed, as RFC 9112 lets a reader accept" {
+    let r: Request = parse("GET / HTTP/1.1\nhost: a\n\n")?
+    assert r.headers.text("host") == .Some("a")
+}
+
+test "what two programs could read differently is refused" {
+    let refused: Vec<str> = [
+        "GET / HTTP/1.1\r\nhost : a\r\n\r\n",
+        "GET / HTTP/1.1\r\nhost: a\r\nHost: b\r\n\r\n",
+        "GET / HTTP/1.1\r\nhost: a\r\n folded\r\n\r\n",
+        "GET / HTTP/1.1\r\n: a\r\n\r\n",
+        "GET / HTTP/1.1\r\nno colon\r\n\r\n",
+        "GET / HTTP/1.1\r\nx: a\rb\r\n\r\n",
+        "GET / HTTP/1.1\r\nx: a\0b\r\n\r\n",
+        "GET / HTTP/1.1\r\ncontent-length: 1\r\ncontent-length: 2\r\n\r\n",
+        "GET / HTTP/1.1\r\ncontent-length: +1\r\n\r\n",
+        "GET / HTTP/1.1\r\ncontent-length: 1, 1\r\n\r\n",
+        "GET / HTTP/1.1\r\ncontent-length: 99999999999999999999\r\n\r\n",
+        "GET / HTTP/1.1\r\ncontent-length:\r\n\r\n",
+        "GET / HTTP/1.1\r\ntransfer-encoding: gzip\r\n\r\n",
+        "GET / HTTP/1.1\r\ntransfer-encoding: chunked, gzip\r\n\r\n",
+        "GET / HTTP/1.0\r\ntransfer-encoding: chunked\r\n\r\n",
+        "GET /  HTTP/1.1\r\n\r\n",
+        "GET  / HTTP/1.1\r\n\r\n",
+        "GET / HTTP/1.2\r\n\r\n",
+        "GET / HTTP/2.0\r\n\r\n",
+        "GET /\r\n\r\n",
+        "G T / HTTP/1.1\r\n\r\n",
+        "GET /\x7f HTTP/1.1\r\n\r\n",
+        " GET / HTTP/1.1\r\n\r\n",
+    ]
+    for head in refused {
+        assert status_of(head) == 400
+    }
+}
+
+test "chunks win over a length, and the length is not passed on" {
+    let r: Request = parse("POST / HTTP/1.1\r\ncontent-length: 5\r\ntransfer-encoding: chunked\r\n\r\n")?
+    assert r.body == .Streamed && !r.headers.has("content-length")
+}
+
+test "after a request with chunks and a length, nothing more on its connection is taken for a request" {
+    for framing in ["content-length: 5\r\ntransfer-encoding: chunked", "transfer-encoding: chunked\r\ncontent-length: 5"] {
+        let w: Wire = wire()
+        w.send("POST /one HTTP/1.1\r\nhost: a\r\n$framing\r\n\r\n0\r\n\r\nGET /two HTTP/1.1\r\nhost: a\r\n\r\n")
+        assert w.heard() == "POST /one; "
+        w.respond(Response.new(204), "")
+        assert w.sent() == "HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n"
+        assert w.heard() == "last; "
+        assert w.below.went is .Finished
+    }
+}
+
+test "the same length twice is one length, and is passed on once" {
+    let r: Request = parse("POST / HTTP/1.1\r\ncontent-length: 5\r\nhost: a\r\nContent-Length: 05\r\n\r\n")?
+    assert r.body == .Sized { bytes: 5 } && r.headers.count("content-length") == 1 && r.headers.text("content-length") == .Some("5")
+    let answer: Response = Response.parse(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\ncontent-length: 5\r\n\r\n", Limits {})?
+    assert response_body(mut answer, "GET")? == (.Sized { bytes: 5 }, false) && answer.headers.count("content-length") == 1
+}
+
+test "a body in anything but plain chunks is refused, since the other coding would be lost on the way" {
+    for coding in ["gzip, chunked", "chunked, gzip", "identity", "chunked, chunked", "xchunked", "chunked;q=1", "", ",", "chunked,", ", chunked"] {
+        assert status_of("POST / HTTP/1.1\r\ntransfer-encoding: $coding\r\n\r\n") == 400
+    }
+    assert status_of("POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\ntransfer-encoding: chunked\r\n\r\n") == 400
+    assert status_of("POST / HTTP/1.1\r\ntransfer-encoding: gzip\r\ntransfer-encoding: chunked\r\n\r\n") == 400
+    for coding in ["chunked", "CHUNKED", "  chunked\t"] {
+        assert parse("POST / HTTP/1.1\r\ntransfer-encoding: $coding\r\n\r\n")?.body == .Streamed
+    }
+}
+
+test "a target that is none of the four kinds is refused" {
+    for line in [
+        "GET a", "GET ?q", "GET #a", "GET *", "GET host:80", "GET ftp://a/b", "GET http://", "GET http:///a", "GET http:/a", "GET http", "CONNECT /",
+        "CONNECT /a", "CONNECT http://a/", "CONNECT a@b:1", "OPTIONS **",
+    ] {
+        assert status_of("$line HTTP/1.1\r\nhost: a\r\n\r\n") == 400
+    }
+    for (line, target) in [
+        ("GET /", "/"), ("GET //a", "//a"), ("GET /a?b", "/a?b"), ("GET HTTP://a", "HTTP://a"), ("GET https://u:p@a/b", "https://u:p@a/b"), ("OPTIONS *", "*"),
+        ("CONNECT a:443", "a:443"), ("CONNECT [::1]:443", "[::1]:443"), ("GET /a#b", "/a"), ("GET /#/a?b", "/"), ("GET http://a#b", "http://a"),
+    ] {
+        assert parse("$line HTTP/1.1\r\nhost: a\r\n\r\n")?.target == target
+    }
+}
+
+test "a head is found when it ends, however it arrives" {
+    let text: str = "GET / HTTP/1.1\r\nhost: a\r\n\r\nrest"
+    let scan: HeadScan = HeadScan {}
+    for i in 0u64..27 {
+        assert scan.find(text[..i], Limits {})? == .None
+    }
+    assert scan.find(text, Limits {})? == .Some(27)
+}
+
+test "a head without an end is refused at the limit" {
+    let w: Wire = wire()
+    w.send("GET / HTTP/1.1\r\n")
+    let line: str = "x-filler: ${std.text.repeat("y", 1000)}\r\n"
+    for _ in 0u64..70 { w.send(line) }
+    assert w.sent().starts_with("HTTP/1.1 431 Request Header Fields Too Large\r\n")
+    assert w.below.went is .Finished
+    assert w.top.broken() == .Some(.TooLarge)
+}
+
+test "too many fields are refused" {
+    let head: str = "GET / HTTP/1.1\r\n"
+    for i in 0u64..101 { head.push("x-$i: 1\r\n") }
+    head.push("\r\n")
+    assert status_of(head) == 431
+}
+
+test "an answer of known length, and the connection goes on" {
+    let w: Wire = wire()
+    w.send("GET /one HTTP/1.1\r\nhost: a\r\n\r\nGET /two HTTP/1.1\r\nhost: a\r\n\r\n")
+    assert w.heard() == "GET /one; "
+    assert w.top.is_ended()
+    let answer: Response = Response.new(200)
+    answer.body = .Sized { bytes: 5 }
+    w.respond(answer, "hello")
+    assert w.sent() == "HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello"
+    assert w.heard() == "again; GET /two; "
+    w.respond(Response.new(204), "")
+    assert w.sent() == "HTTP/1.1 204 No Content\r\n\r\n"
+    assert w.heard() == "again; "
+    w.below.end()
+    w.step()
+    assert w.top.is_done() && w.top.broken() == .None && w.below.went is .Finished
+}
+
+test "an answer of unknown length goes in chunks as it is written" {
+    let w: Wire = wire()
+    w.send("GET / HTTP/1.1\r\n\r\n")
+    let _ = w.server.respond(mut w.below, Response.new(200), "Thu, 01 Jan 1970 00:00:00 GMT")
+    w.step()
+    assert w.sent() == "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\ndate: Thu, 01 Jan 1970 00:00:00 GMT\r\n\r\n"
+    let _ = w.top.write("0123456789abcdefg")
+    w.step()
+    assert w.sent() == "11\r\n0123456789abcdefg\r\n"
+    let _ = w.top.write("x")
+    w.top.finish()
+    w.step()
+    assert w.sent() == "1\r\nx\r\n0\r\n\r\n"
+    assert w.heard() == "GET /; again; "
+}
+
+test "an HTTP/1.0 client gets a body that ends with the connection" {
+    let w: Wire = wire()
+    w.send("GET / HTTP/1.0\r\n\r\n")
+    w.respond(Response.new(200), "all")
+    assert w.sent() == "HTTP/1.0 200 OK\r\n\r\nall"
+    assert w.heard() == "GET /; last; "
+    assert w.below.went is .Finished
+}
+
+test "a HEAD answer keeps its length and has no body" {
+    let w: Wire = wire()
+    w.send("HEAD / HTTP/1.1\r\n\r\n")
+    let answer: Response = Response.new(200)
+    answer.headers.add("content-length", b"1234")?
+    w.respond(answer, "not sent")
+    assert w.sent() == "HTTP/1.1 200 OK\r\ncontent-length: 1234\r\n\r\n"
+    assert w.heard() == "HEAD /; again; "
+}
+
+test "an answer cut short ends the connection without looking whole" {
+    let w: Wire = wire()
+    w.send("GET / HTTP/1.1\r\n\r\n")
+    let _ = w.server.respond(mut w.below, Response.new(200), "")
+    let _ = w.top.write("half")
+    w.top.cut(.Reset { code: 0 })
+    w.step()
+    assert !w.sent().contains("0\r\n\r\n")
+    assert w.below.went is .Broken { .. }
+
+    let v: Wire = wire()
+    v.send("GET / HTTP/1.1\r\n\r\n")
+    let sized: Response = Response.new(200)
+    sized.body = .Sized { bytes: 10 }
+    v.respond(sized, "half")
+    assert v.below.went is .Broken { .. }
+}
+
+test "bytes past the promised length are not sent, or they would be read as an answer of their own" {
+    let w: Wire = wire()
+    w.send("GET / HTTP/1.1\r\n\r\n")
+    let answer: Response = Response.new(200)
+    answer.body = .Sized { bytes: 2 }
+    w.respond(answer, "okHTTP/1.1 200 OK\r\n\r\n")
+    assert w.sent().ends_with("\r\n\r\nok")
+}
+
+test "a chunked request body comes out plain, and stops at the room there is" {
+    let w: Wire = wire()
+    w.top.input_limit = 4
+    w.send("POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\n5;name=\"v\"\r\nhello\r\n6\r\n world\r\n0\r\nx-trailer: 1\r\n\r\nGET")
+    assert w.top.input.view() == b"hell"
+    assert !w.top.is_ended()
+    let all: str = ""
+    for _ in 0u64..6 {
+        all.push(std.text.from_utf8_lossy(w.top.input.view()))
+        w.top.input.clear()
+        w.step()
+    }
+    assert all == "hello world" && w.top.is_ended()
+    assert w.below.input.view() == b"GET"
+}
+
+test "a chunk whose framing is wrong ends the connection" {
+    let bad: Vec<str> = [
+        "x\r\n", "-1\r\n", "\r\n", "5\nhello\r\n", "5\r\nhelloX\r\n", "5\r\nhello\n", "10000000000000000\r\n", "5;a\nb\r\n",
+        "0\r\nx: 1\n\r\n", "0\r\n\n",
+    ]
+    for body in bad {
+        let w: Wire = wire()
+        w.send("POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\n$body")
+        assert w.top.broken() == .Some(.Malformed)
+        assert w.sent() == "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+        assert w.below.went is .Finished
+        // The program may still answer what it had been handed. Nobody hears it.
+        w.respond(Response.new(200), "late")
+        assert w.sent().is_empty()
+        // Once an answer is under way there is nothing to say any more.
+        let v: Wire = wire()
+        v.send("POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\n")
+        let _ = v.server.respond(mut v.below, Response.new(200), "")
+        let _ = v.sent()
+        v.send(body)
+        assert v.top.broken() == .Some(.Malformed) && v.below.went is .Broken { .. } && v.sent().is_empty()
+    }
+}
+
+test "an endless extension or trailer is refused" {
+    let w: Wire = wire()
+    w.send("POST / HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\n5;")
+    for _ in 0u64..20 { w.send(std.text.repeat("a", 1000)) }
+    assert w.top.broken() == .Some(.Malformed)
+}
+
+test "a client that holds its body back is told once that it is wanted" {
+    let w: Wire = wire()
+    w.send("POST / HTTP/1.1\r\nexpect: 100-continue\r\ncontent-length: 2\r\n\r\n")
+    w.server.proceed(mut w.below)
+    w.server.proceed(mut w.below)
+    assert w.sent() == "HTTP/1.1 100 Continue\r\n\r\n"
+}
+
+test "an answer given before the body was read closes the connection unless the body is already here" {
+    let here: Wire = wire()
+    here.send("POST / HTTP/1.1\r\ncontent-length: 4\r\n\r\nbody")
+    here.respond(Response.new(204), "")
+    assert here.heard() == "POST /; again; "
+
+    let coming: Wire = wire()
+    coming.send("POST / HTTP/1.1\r\ncontent-length: 4000\r\n\r\nbody")
+    let answer: Response = Response.new(413)
+    answer.body = .Empty
+    coming.respond(answer, "")
+    assert coming.sent() == "HTTP/1.1 413 Payload Too Large\r\ncontent-length: 0\r\n\r\n"
+    assert coming.heard() == "POST /; last; "
+    assert coming.below.went is .Finished
+}
+
+test "a client that leaves while its answer is awaited breaks the exchange" {
+    let w: Wire = wire()
+    w.send("GET / HTTP/1.1\r\n\r\n")
+    w.below.end()
+    w.step()
+    assert w.top.broken() == .Some(.Reset { code: 0 })
+    assert w.server.respond(mut w.below, Response.new(200), "") is .Ignored
+}
+
+test "a client that sent more after its request and left breaks the exchange as well" {
+    for rest in ["GET /next HT", "GET /next HTTP/1.1\r\n\r\n", "\r\n"] {
+        let w: Wire = wire()
+        w.send("GET / HTTP/1.1\r\n\r\n$rest")
+        assert w.heard() == "GET /; "
+        w.below.end()
+        w.step()
+        assert w.top.broken() == .Some(.Reset { code: 0 })
+    }
+}
+
+test "an upgrade leaves both sides with plain bytes, those already sent included" {
+    let w: Wire = wire()
+    w.send("GET /chat HTTP/1.1\r\nconnection: keep-alive, Upgrade\r\nupgrade: websocket\r\n\r\nearly")
+    let .Request(request) = w.signs[0] else { assert false; return }
+    assert request.is_upgrade()
+    let answer: Response = Response.new(101)
+    answer.headers.add("connection", b"upgrade")?
+    answer.headers.add("upgrade", b"websocket")?
+    assert w.server.respond(mut w.below, answer, "") is .Upgraded
+    assert w.sent() == "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: websocket\r\n\r\n"
+    assert w.below.input.view() == b"early"
+}
+
+test "an upgrade field alone asks for nothing" {
+    assert !parse("GET / HTTP/1.1\r\nupgrade: websocket\r\n\r\n")?.is_upgrade()
+    assert !parse("GET / HTTP/1.0\r\nconnection: upgrade\r\nupgrade: websocket\r\n\r\n")?.is_upgrade()
+}
+
+test "a target is a path, a whole URL or a star" {
+    let whole: Request = Request.new("GET", "http://user:pw@example.com:81/a?b")
+    assert whole.path() == "/a?b" && whole.authority() == .Some("example.com:81")
+    let bare: Request = Request.new("GET", "https://example.com")
+    assert bare.path() == "/" && bare.authority() == .Some("example.com")
+    let query: Request = Request.new("GET", "https://example.com?x")
+    assert query.path() == "/?x"
+    let plain: Request = Request.new("GET", "/a?u=http://b/c")
+    assert plain.path() == "/a?u=http://b/c" && plain.authority() == .None
+    assert Request.new("OPTIONS", "*").path() == "*"
+    assert Request.new("CONNECT", "example.com:443").authority() == .Some("example.com:443")
+}
+
+test "a field nobody may send is refused where it is set" {
+    let h: Headers = Headers.new()
+    assert (try h.add("x", b"a\r\nset-cookie: b")).is_err()
+    assert (try h.add("x y", b"a")).is_err()
+    assert (try h.set("", b"a")).is_err()
+    h.add("A", b" 1 ")?
+    h.add("a", b"2")?
+    h.add("b", b"3")?
+    h.set("a", b"4")?
+    assert h.len() == 2 && h.text("a") == .Some("4") && h.text("b") == .Some("3")
+}
+
+// The client's side.
+
+priv struct Dial {
+    below: reactor.Duplex
+    top: reactor.Duplex
+    client: Client
+    signs: Vec<Sign>
+}
+
+priv fn dial() -> Dial {
+    Dial { below: reactor.Duplex.new(), top: reactor.Duplex.new(), client: Client.new(Limits {}), signs: [] }
+}
+
+priv fn Dial.step(mut d: Dial) { d.client.step(mut d.below, mut d.top, mut d.signs) }
+
+priv fn Dial.ask(mut d: Dial, request: Request) -> str {
+    assert d.client.ask(mut d.below, mut d.top, request)
+    d.step()
+    let text: str = std.text.from_utf8_lossy(d.below.output.view())
+    d.below.output.clear()
+    text
+}
+
+priv fn Dial.get(mut d: Dial, text: str) -> str {
+    d.below.input.push_str(text)
+    d.step()
+    let body: str = std.text.from_utf8_lossy(d.top.input.view())
+    d.top.input.clear()
+    if d.top.is_ended() { d.top.end_seen = true }
+    d.step()
+    body
+}
+
+test "a request goes out, its answer comes back, and the connection is used again" {
+    let d: Dial = dial()
+    let first: Request = Request.new("GET", "/x")
+    first.headers.add("Host", b"a")?
+    assert d.ask(first) == "GET /x HTTP/1.1\r\nhost: a\r\n\r\n"
+    assert d.get("HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\nab") == "ab"
+    assert d.signs.len() == 1
+    assert d.get("c") == "c"
+    assert d.signs.len() == 2 && d.signs[1] is .Exchanged { reusable: true }
+    assert d.client.is_idle()
+
+    let second: Request = Request.new("POST", "/y")
+    second.body = .Streamed
+    assert d.ask(second) == "POST /y HTTP/1.1\r\ntransfer-encoding: chunked\r\n\r\n"
+    let _ = d.top.write("hi")
+    d.top.finish()
+    d.step()
+    assert d.below.output.view() == b"2\r\nhi\r\n0\r\n\r\n"
+    assert d.get("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200\r\ntransfer-encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n") == "ok"
+    assert d.client.is_idle()
+}
+
+test "a body may last as long as the connection, which is then not used again" {
+    let d: Dial = dial()
+    let _ = d.ask(Request.new("GET", "/"))
+    assert d.get("HTTP/1.1 200 OK\r\n\r\nall of") == "all of"
+    d.below.input.push(b" it")
+    d.below.end()
+    assert d.get("") == " it"
+    assert d.signs[1] is .Exchanged { reusable: false }
+    assert d.top.is_done() && d.top.broken() == .None
+}
+
+test "an answer that stops early is broken, not short" {
+    let sized: Dial = dial()
+    let _ = sized.ask(Request.new("GET", "/"))
+    let _ = sized.get("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nabc")
+    sized.below.end()
+    sized.step()
+    assert sized.top.broken() == .Some(.CutShort)
+
+    let none: Dial = dial()
+    let _ = none.ask(Request.new("GET", "/"))
+    none.below.end()
+    none.step()
+    assert none.top.broken() == .Some(.CutShort)
+}
+
+test "a server that speaks out of turn loses the connection" {
+    let d: Dial = dial()
+    d.below.input.push(b"HTTP/1.1 200 OK\r\n\r\n")
+    d.step()
+    assert !d.client.ask(mut d.below, mut d.top, Request.new("GET", "/"))
+    assert d.below.went is .Finished
+}
+
+test "a switch nobody asked for is refused" {
+    let d: Dial = dial()
+    let _ = d.ask(Request.new("GET", "/"))
+    let _ = d.get("HTTP/1.1 101 Switching Protocols\r\n\r\n")
+    assert d.top.broken() == .Some(.Malformed)
+}
+
+test "a head of a response that makes no sense is refused" {
+    let bad: Vec<str> = ["HTTP/1.1 20 OK\r\n\r\n", "HTTP/1.1 2x0 OK\r\n\r\n", "HTTP/3 200 OK\r\n\r\n", "HTTP/1.1  200 OK\r\n\r\n", "HTTP/1.1 099 No\r\n\r\n", "HTTP/1.1 2000 OK\r\n\r\n"]
+    for head in bad {
+        let d: Dial = dial()
+        let _ = d.ask(Request.new("GET", "/"))
+        let _ = d.get(head)
+        assert d.top.broken() == .Some(.Malformed)
+    }
+}
+
+// Whatever comes, no step traps, nothing grows past its limit, and a body of a client that keeps to the protocol comes
+// out as it went in however the bytes are cut up.
+
+priv const PIECES: Vec<str> = [
+    "GET / HTTP/1.1\r\n", "POST /x HTTP/1.1\r\n", "HTTP/1.1 200 OK\r\n", "HTTP/1.1 101 Switching Protocols\r\n", "\r\n", "\n", "\r",
+    "host: a\r\n", "content-length: 5\r\n", "content-length: 18446744073709551615\r\n", "transfer-encoding: chunked\r\n",
+    "connection: close\r\n", "connection: upgrade\r\nupgrade: x\r\n", "expect: 100-continue\r\n", "5\r\nhello\r\n", "0\r\n\r\n",
+    "ffffffffffffffff\r\n", "fffffffffffffff\r\n", ";ext=1", ":", " ", "\0", "é", "hello",
+]
+
+test "no input makes the server trap or grow" (seed: u64, mut t: std.Tape) {
+    let w: Wire = wire()
+    for _ in 0u64..24 {
+        if t.pick(4) == 0 { w.below.input.push([t.draw<u8>(), t.draw<u8>()]) } else { w.below.input.push_str(PIECES[t.pick(PIECES.len())]) }
+        w.step()
+        match t.pick(8) {
+            0 => {
+                let answer: Response = Response.new(200)
+                if t.pick(2) == 0 { answer.body = .Sized { bytes: t.pick(9) } }
+                let _ = w.server.respond(mut w.below, answer, "")
+            },
+            1 => { let _ = w.top.write("body") },
+            2 => w.top.finish(),
+            3 => w.top.input.clear(),
+            4 => w.server.proceed(mut w.below),
+            5 => if t.pick(8) == 0 { w.below.end() },
+            _ => (),
+        }
+        w.step()
+        assert w.top.input.len() <= w.top.input_limit
+    }
+}
+
+test "no input makes the client trap or grow" (seed: u64, mut t: std.Tape) {
+    let d: Dial = dial()
+    for _ in 0u64..24 {
+        if t.pick(4) == 0 {
+            let request: Request = Request.new(if t.pick(2) == 0 { "GET" } else { "HEAD" }, "/")
+            if t.pick(2) == 0 { request.body = .Streamed }
+            let _ = d.client.ask(mut d.below, mut d.top, request)
+        }
+        if t.pick(4) == 0 { d.below.input.push([t.draw<u8>(), t.draw<u8>()]) } else { d.below.input.push_str(PIECES[t.pick(PIECES.len())]) }
+        d.step()
+        match t.pick(6) {
+            0 => { let _ = d.top.write("body") },
+            1 => d.top.finish(),
+            2 => {
+                d.top.input.clear()
+                d.top.end_seen = d.top.is_ended()
+            },
+            3 => if t.pick(8) == 0 { d.below.end() },
+            _ => (),
+        }
+        d.step()
+        assert d.top.input.len() <= d.top.input_limit
+    }
+}
+
+test "a body survives being chunked, cut up anywhere and read back" (seed: u64, mut t: std.Tape) {
+    let body: reactor.Buffer = reactor.Buffer.new()
+    let framed: reactor.Buffer = reactor.Buffer.new()
+    let whole: Vec<u8> = []
+    let writer: BodyWriter = BodyWriter.new(.Chunked, 0)
+    for _ in 0..t.pick(6) {
+        for _ in 0..t.pick(40) {
+            let byte: u8 = t.draw<u8>()
+            whole.push(byte)
+            body.push_byte(byte)
+        }
+        let _ = writer.write(mut body, mut framed, 60 + framed.len())
+    }
+    while !body.is_empty() { let _ = writer.write(mut body, mut framed, 60 + framed.len()) }
+    assert writer.finish(mut framed)
+    let reader: BodyReader = BodyReader.chunked()
+    let came: reactor.Buffer = reactor.Buffer.new()
+    let out: reactor.Buffer = reactor.Buffer.new()
+    while !framed.is_empty() {
+        let _ = framed.move_to(mut came, 1 + t.pick(9))
+        let _ = reader.read(mut came, mut out, 1 + t.pick(20))?
+    }
+    for _ in 0u64..300 { let _ = reader.read(mut came, mut out, 5)? }
+    assert reader.is_done() && came.is_empty()
+    assert out.view().eq(whole)
+}
+
+test "a status is worded as its registry has it, also one hardly anybody sends" {
+    assert reason(200) == "OK" && reason(226) == "IM Used" && reason(431) == "Request Header Fields Too Large"
+    assert reason(299).is_empty()
+}

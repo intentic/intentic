@@ -1,0 +1,93 @@
+/// The reachability grant a tunnel presents on its upgrade: `ig1.<payload>.<signature>`, an Ed25519 signature by the
+/// platform over the JSON `{sub, iat}`, both base64url; or (2026-12-01) `ig2.<payload>.<signature>`, the same payload signed
+/// with hsig/1 (Ed25519 and ML-DSA-87, both required) under the domain `ingress-grant`, verified by `_shared/pq-suite`. The
+/// edge holds the public halves only, so it can verify a grant and never mint one. `ig2` is taken only with the hybrid key
+/// configured (`INGRESS_PUBLIC_KEY_PQ`), which `/health` then says (`grants`, `grantKeyPq`) so the platform mints one only to
+/// an edge that verifies it; `ig1` is taken for good, since a self-hosted container keeps its grant for its whole life.
+/// Mirrors the contract's ingress-contract.ts and is held to its fixture.
+namespace ingress.grant
+
+/// The domain an `ig2` is signed under (the contract's `HYBRID_TOKEN_DOMAINS.ig2`).
+priv const DOMAIN_PQ: str = "ingress-grant"
+
+/// An Ed25519 SubjectPublicKeyInfo is this fixed DER header and then the 32-byte key.
+priv const ED25519_SPKI_HEADER: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00]
+
+/// No grant is longer: an hsig/1 signature is 6.3 KB in base64url and the payload a few dozen bytes.
+priv const TOKEN_BYTES: u64 = 16384
+
+@derive(Eq, Show)
+pub struct Grant {
+    pub sandbox_id: str
+    /// Seconds since the epoch.
+    pub issued_at: f64
+}
+
+pub struct GrantKey {
+    priv classical: Vec<u8>
+    /// The platform's hsig/1 public key, Ed25519's 32 bytes then ML-DSA-87's; `None` takes no `ig2`.
+    priv hybrid: Option<Vec<u8>> = .None
+}
+
+/// The platform's public key, SPKI PEM; `None` when it is not one Ed25519 key. An env value may carry its newlines escaped.
+pub fn GrantKey.from_pem(pem: str) -> Option<GrantKey> needs { awslc.Native } {
+    let der: Vec<u8> = (try awslc.pem_first(pem.replace("\\n", "\n"), "PUBLIC KEY")).ok()?
+    if der.len() != 44 || !der.view_of().starts_with(ED25519_SPKI_HEADER) { return .None }
+    .Some(GrantKey { classical: der.view_of()[12..].to_vec() })
+}
+
+/// Takes `ig2` too with the platform's hsig/1 public key in base64url (`INGRESS_PUBLIC_KEY_PQ`). Answers false and stays as
+/// it was when that is not one hsig/1 public key.
+pub fn GrantKey.add_hybrid(mut k: GrantKey, text: str) -> bool {
+    let .Some(bytes) = base64url(text.trim()) else { return false }
+    if bytes.len() != pq_suite.hsig.PUBLIC_BYTES { return false }
+    k.hybrid = .Some(bytes)
+    true
+}
+
+/// Which grant versions this key takes, as `/health` names them.
+pub fn GrantKey.versions(k: GrantKey) -> Vec<str> { if k.hybrid is .Some(_) { ["ig1", "ig2"] } else { ["ig1"] } }
+
+/// The SHA-256 of the hybrid key's bytes in hex, which the platform compares with its own before minting an `ig2`.
+pub fn GrantKey.hybrid_fingerprint(k: GrantKey) -> Option<str> needs { awslc.Native } {
+    match k.hybrid {
+        .Some(key) => .Some(std.enc.hex_str(awslc.sha256(key))),
+        .None => .None,
+    }
+}
+
+/// The claim of a grant this key signed; `None` for anything else, however malformed.
+pub fn GrantKey.verify(k: GrantKey, token: str) -> Option<Grant> needs { awslc.Native } {
+    if token.len() > TOKEN_BYTES { return .None }
+    let parts: Vec<str> = token.split(".")
+    if parts.len() != 3 { return .None }
+    let payload: Vec<u8> = base64url(parts[1])?
+    let signature: Vec<u8> = base64url(parts[2])?
+    let signed: bool = match parts[0] {
+        // allow(crypto-primitives): the classical grant, which a self-hosted container keeps for life; ig2 is hsig/1's.
+        "ig1" => signature.len() == 64 && awslc.ed25519_verify(k.classical, payload, signature),
+        "ig2" => if k.hybrid is .Some(key) { pq_suite.hsig.verify(DOMAIN_PQ, payload, signature, key) } else { false },
+        _ => false,
+    }
+    if !signed { return .None }
+    let claim: std.json.Value = (try jsonx.decode<std.json.Value>(payload)).ok()?
+    let sandbox_id: str = match claim.get_view("sub") {
+        .Some(.Str(id)) if is_sandbox_id(id) => id.clone(),
+        _ => return .None,
+    }
+    let .Some(at) = claim.get_view("iat") else { return .None }
+    if at is .Number(_) { .Some(Grant { sandbox_id, issued_at: (try jsonx.from_value<f64>(at.clone())).ok()? }) } else { .None }
+}
+
+/// Twelve lowercase hex digits, the only shape a sandbox id takes.
+pub fn is_sandbox_id(text: str) -> bool { text.len() == 12 && std.enc.is_lower_hex(text) }
+
+/// Padded or not, as Node's decoder reads it.
+priv fn base64url(text: str) -> Option<Vec<u8>> {
+    let all: [u8] = text
+    let end: u64 = all.len()
+    while end > 0 && all[end - 1] == '=' { end -= 1 }
+    let padding: u64 = all.len() - end
+    if padding > 0 && (end % 4 < 2 || end % 4 + padding > 4) { return .None }
+    (try std.enc.base64_decode_vec(all[..end], .UrlNoPad)).ok()
+}

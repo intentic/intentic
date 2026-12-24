@@ -1,0 +1,451 @@
+/// The control socket's netd end: netd is told what Node decided and asks what it does not know. One Node is connected at a time,
+/// and a new one takes over from the old one, after which netd states everything again. Everything said here is a `netd_wire` frame.
+///
+/// Anything on the machine that finds the socket may dial it, and Node hangs up on a control link that closes unasked. So a
+/// connection takes the link only once its first frame decodes, and while a daemon that said hello holds it, only one whose own
+/// hello names a newer start does. What netd keeps for a connection is bounded whatever it sends or does not read.
+///
+/// Here is the socket itself. What the daemon says is for the program to take (`Link.take`) and apply.
+namespace netd.link
+
+/// What Node said, or stopped saying.
+@derive(Eq, Show)
+pub enum Heard {
+    /// The daemon on this connection said hello: it is up, and is to be told again whatever netd reports.
+    Up { connection: u64 }
+    /// Nobody who said hello holds the link any more.
+    Down
+    /// Anything Node tells netd to be, or asks it.
+    Said(netd_wire.FromNode)
+    /// How a question of netd's ended.
+    Replied { asked: netd.who.Asked, reply: Reply }
+}
+
+@derive(Eq, Show)
+pub enum Reply {
+    Answered(netd_wire.Answer)
+    /// Node's own refusal, and why.
+    Refused { why: str }
+    /// There was neither.
+    Lost { why: str }
+}
+
+/// Node's answer, or in words why there is none.
+pub fn Reply.answer(move r: Reply) -> Result<netd_wire.Answer, str> {
+    match move r {
+        .Answered(answer) => .Ok(answer),
+        .Refused { why } => .Err("the daemon refused: $why"),
+        .Lost { why } => .Err(why),
+    }
+}
+
+/// How long Node has for an answer.
+pub const ASK_PATIENCE: u64 = netd_wire.ASK_PATIENCE_MS * netd.span.MILLISECOND
+
+/// Frames a held-back connection may send before its hello: a starting Node sends its listen config, certificate and tunnel, and may
+/// ask a sync or two. Past this it is no Node starting.
+priv const HELD_BACK_FRAMES: u64 = 64
+
+/// Connections open at once: the holder's, and those that wait for their first frame or their hello. Nobody but root can make one.
+priv const CONNECTIONS_MOST: u64 = 64
+
+/// A question is not put behind more than this that Node has not read, and a Node with more than the second unread is hung up on: it
+/// has been told all of it for nothing.
+priv const ASK_BEHIND_MOST: u64 = 1024 * 1024
+priv const UNREAD_MOST: u64 = 16 * 1024 * 1024
+
+/// Where the connection holding the link stands: whether its Node said hello, and the start it named then (none from a Node older
+/// than generations).
+@derive(Copy, Eq, Show)
+priv enum Said {
+    Nothing
+    Hello { generation: Option<u64> }
+}
+
+/// A connection to the socket, whether the link is its or not.
+priv struct Connection {
+    stream: reactor.Stream
+    number: u64
+    pid: Option<i32>
+    /// What came of a frame that is not whole yet.
+    came: std.bytes.Bytes
+    /// What it said while the link was not its, applied when it takes it.
+    kept: Vec<netd_wire.FromNode> = []
+    kept_bytes: u64 = 0
+}
+
+pub struct Link {
+    priv path: str
+    priv again: reactor.Timer
+    priv binding: relay.Backoff
+    priv numbered: u64 = 0
+    priv connections: Vec<Connection> = []
+    /// The number of the one that holds the link, 0 when none does, and where it stands.
+    priv holder: u64 = 0
+    priv said: Said = .Nothing
+    /// What the holder's socket has not taken yet, from `wrote` on.
+    priv out: std.bytes.Bytes
+    priv wrote: u64 = 0
+    priv asked: std.Map<u32, netd.who.Asked>
+    priv late: netd.waits.Waits<u32>
+    priv next_id: u32 = 1
+    priv heard: Vec<Heard> = []
+}
+
+/// Serves the control socket at `path` for as long as netd runs. When it cannot be bound it is tried again.
+pub fn Link.open(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, path: str) -> Link needs { reactor.System, std.sys.Fs, std.Log } {
+    let link: Link = Link {
+        path: path.clone(),
+        again: l.timer(.Rebind),
+        binding: bind_retry(),
+        out: std.bytes.Bytes.new(),
+        asked: std.Map.new(),
+        late: netd.waits.Waits.new<u32>(),
+    }
+    link.bind(mut l)
+    link
+}
+
+priv fn bind_retry() -> relay.Backoff { relay.Backoff.new(netd.span.SECOND, 30 * netd.span.SECOND, 60 * netd.span.SECOND) }
+
+/// Binds the socket, or arranges to try again. A connection the system will not let in is the loop's to try again.
+pub fn Link.bind(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System, std.sys.Fs, std.Log } {
+    // What a netd before this one left, which would keep the path taken.
+    let _ = try std.sys.Fs.remove(k.path)
+    try {
+        let _ = l.listen(.Local { path: k.path.clone() }, .Control, reactor.ListenOptions {})?
+        k.binding = bind_retry()
+    } catch {
+        reactor.Failed { kind } => {
+            let wait: u64 = k.binding.after(0)
+            let (error, pause): (str, str) = ("$kind", netd.span.show(wait))
+            std.Log.error("could not bind the control socket; trying again", [.Str("error", error), .Str("path", k.path), .Str("wait", pause)])
+            l.arm(k.again, wait)
+        },
+    }
+}
+
+/// The connection of the daemon that said hello and is still there.
+pub fn Link.up(k: Link) -> Option<u64> { if k.said is .Hello { .. } { .Some(k.holder) } else { .None } }
+
+/// What was heard since the last time, in order.
+pub fn Link.take(mut k: Link) -> Vec<Heard> { std.mem.take(mut k.heard) }
+
+/// Somebody connected.
+pub fn Link.accepted(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream) needs { reactor.System, std.Log } {
+    k.numbered += 1
+    // Who dialled, for every line about this connection: a stray `curl --unix-socket` once ended the box with no word of which
+    // process it was.
+    let pid: Option<i32> = l.peer_process(stream)
+    if k.connections.len() >= CONNECTIONS_MOST {
+        tell_of(.Warn, "refused a connection to the control socket: too many are open already", k.numbered, pid, .None)
+        l.close(stream)
+        return
+    }
+    l.rename(stream, .Link { connection: k.numbered })
+    k.connections.push(Connection { stream, number: k.numbered, pid, came: std.bytes.Bytes.new() })
+}
+
+/// A line of the log about a connection, and why when there is a why.
+priv fn tell_of(level: std.log.Level, what: str, connection: u64, pid: Option<i32>, why: Option<str>) needs { std.Log } {
+    let process: str = if pid is .Some(number) { "$number" } else { "unknown" }
+    let reason: str = (why ?? "").clone()
+    let fields: [std.log.Field; 3] = [.Uint("connection", connection), .Str("peer_pid", process), .Str("why", reason)]
+    std.Log.log(level, "", what, if why is .Some(_) { fields[..] } else { fields[..2] })
+}
+
+/// More came by this connection, or its end.
+pub fn Link.readable(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, connection: u64) needs { reactor.System, std.Log } {
+    let .Some(first) = k.place(connection) else { return }
+    let stream: reactor.Stream = k.connections[first].stream
+    let _ = l.read(stream, mut k.connections[first].came)
+    // Taken out for as long as its frames are looked at, since each may change who is connected.
+    let came: std.bytes.Bytes = std.mem.take(mut k.connections[first].came)
+    let from: u64 = 0
+    while next_frame(came.view_of()[from..]) is .Whole { length } {
+        let frame: u64 = from + netd_wire.LENGTH_BYTES
+        from = frame + length
+        k.frame(mut l, connection, came.view_of()[frame..from])
+        if k.place(connection) is .None { return }
+    }
+    let .Some(i) = k.place(connection) else { return }
+    if k.holder != connection && k.connections[i].kept.is_empty() && came.len() >= netd_wire.LENGTH_BYTES && speaks_http(came.view_of()) {
+        tell_of(.Warn, STRAY, connection, k.connections[i].pid, .Some("it spoke HTTP (${std.text.from_utf8_lossy(came.view_of()[..netd_wire.LENGTH_BYTES]).trim()}…)"))
+        let _ = l.write(stream, not_http())
+        k.drop_connection(mut l, i)
+        return
+    }
+    if next_frame(came.view_of()[from..]) is .TooLong { length } {
+        let why: str = "a $length-byte frame is past the socket's limit"
+        if k.holder == connection {
+            tell_of(.Warn, "the control socket closed on an unreadable frame", connection, k.connections[i].pid, .Some(why))
+            k.lose(mut l, "an unreadable frame")
+        } else {
+            if k.connections[i].kept.is_empty() { tell_of(.Warn, STRAY, connection, k.connections[i].pid, .Some(why)) }
+            k.drop_connection(mut l, i)
+        }
+        return
+    }
+    came.consume(from)
+    k.connections[i].came = move came
+    if l.is_ended(stream) { k.closed(mut l, connection) }
+}
+
+/// This connection is over.
+pub fn Link.closed(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, connection: u64) needs { reactor.System, std.Log } {
+    let .Some(i) = k.place(connection) else { return }
+    if k.holder == connection { k.lose(mut l, "the daemon closed its end") } else { k.drop_connection(mut l, i) }
+}
+
+/// The holder's socket has room again.
+pub fn Link.writable(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, connection: u64) needs { reactor.System, std.Log } {
+    if k.holder == connection { k.flush(mut l) }
+}
+
+priv fn Link.place(k: Link, connection: u64) -> Option<u64> { k.connections.find_index { here => here.number == connection } }
+
+priv fn Link.drop_connection(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, i: u64) {
+    l.close(k.connections[i].stream)
+    let _ = k.connections.try_remove(i)
+}
+
+// One whole frame of a connection's.
+priv fn Link.frame(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, connection: u64, bytes: [u8]) needs { reactor.System, std.Log } {
+    let .Some(i) = k.place(connection) else { return }
+    let decoded: Result<netd_wire.FromNode, jsonx.Bad> = try jsonx.decode<netd_wire.FromNode>(bytes)
+    if k.holder == connection {
+        match move decoded {
+            .Ok(message) => k.receive(move message),
+            .Err(bad) => {
+                let error: str = bad.describe(bytes)
+                if unreadable_reply(bytes) is .Some(id) {
+                    std.Log.debug("the daemon's reply is unreadable; its question counts as refused", [.Str("error", error), .Uint("id", id.to_u64())])
+                    k.settle(id, .Refused { why: "an unreadable reply: $error" })
+                } else {
+                    tell_of(.Warn, "the control socket closed on a frame from the daemon that does not decode", connection, k.connections[i].pid, .Some(error))
+                    k.lose(mut l, "a frame from the daemon that does not decode")
+                }
+            },
+        }
+        return
+    }
+    let first: bool = k.connections[i].kept.is_empty()
+    match move decoded {
+        .Ok(message) => {
+            if k.connections[i].kept.len() >= HELD_BACK_FRAMES || k.connections[i].kept_bytes + bytes.len() > netd_wire.MAX_FRAME_BYTES {
+                tell_of(.Warn, "a held-back connection to the control socket sent too much before its hello; refused", connection, k.connections[i].pid, .None)
+                k.drop_connection(mut l, i)
+                return
+            }
+            k.connections[i].kept.push(move message)
+            k.connections[i].kept_bytes += bytes.len()
+            k.consider(mut l, i, first)
+        },
+        .Err(bad) => {
+            if first { tell_of(.Warn, STRAY, connection, k.connections[i].pid, .Some("its first frame is not the daemon's: ${bad.describe(bytes)}")) }
+            k.drop_connection(mut l, i)
+        },
+    }
+}
+
+priv const STRAY: str = "refused a connection to the control socket that is not the daemon's; the daemon's link stands"
+
+// Whether a connection that said something takes the link now. Free or held by a Node that has not said hello, the link is taken at
+// once. Held by one that has, this connection is held back until its own hello, which takes the link only if it names a newer start.
+// If the holder goes first, it takes the link then.
+priv fn Link.consider(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, i: u64, first: bool) needs { reactor.System, std.Log } {
+    let (connection, pid): (u64, Option<i32>) = (k.connections[i].number, k.connections[i].pid)
+    match decide(if k.holder == 0 { .None } else { .Some(k.said) }, named_by(k.connections[i].kept)) {
+        .Take => k.take_link(mut l, i),
+        .Refuse => {
+            tell_of(.Warn, "refused a second daemon on the control socket: the daemon holding it said hello, and this one names no newer start; the live link stands", connection, pid, .None)
+            k.drop_connection(mut l, i)
+        },
+        .Wait => if first {
+            tell_of(.Info, "a new connection to the control socket waits for its hello: a daemon that said hello holds the link", connection, pid, .None)
+        },
+    }
+}
+
+// The start a hello among these names, once there is a hello.
+priv fn named_by(said: Vec<netd_wire.FromNode>) -> Option<Option<u64>> {
+    for message in said {
+        if message is .Hello { generation, .. } { return .Some(generation) }
+    }
+    .None
+}
+
+// The connection takes the link: the one holding it is hung up, and every question asked on it fails. A new connection is not up until
+// it says hello, whatever the one it replaces had said.
+priv fn Link.take_link(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, i: u64) needs { reactor.System, std.Log } {
+    let (connection, pid): (u64, Option<i32>) = (k.connections[i].number, k.connections[i].pid)
+    let kept: Vec<netd_wire.FromNode> = std.mem.take(mut k.connections[i].kept)
+    k.connections[i].kept_bytes = 0
+    if k.place(k.holder) is .Some(old) {
+        // The daemon on the old connection sees its link close unasked and stops, so say who replaced it.
+        tell_of(.Info, "a new connection took the control socket's link; the previous connection is hung up", connection, pid, .Some("it replaces connection ${k.holder}"))
+        k.drop_connection(mut l, old)
+    }
+    k.free("the daemon reconnected before answering")
+    k.holder = connection
+    for message in move kept { k.receive(move message) }
+}
+
+// Nobody holds the link.
+priv fn Link.free(mut k: Link, why: str) {
+    if k.said is .Hello { .. } { k.heard.push(.Down) }
+    k.holder = 0
+    k.said = .Nothing
+    k.out.clear()
+    k.wrote = 0
+    let waiting: std.Map<u32, netd.who.Asked> = std.mem.replace(mut k.asked, std.Map.new())
+    let entries: Vec<(u32, netd.who.Asked)> = (move waiting).into_entries()
+    for (_, asked) in move entries { k.heard.push(.Replied { asked, reply: .Lost { why: why.clone() } }) }
+}
+
+// The holder is gone, and a connection held back on its account may have the link.
+priv fn Link.lose(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, why: str) needs { reactor.System, std.Log } {
+    let .Some(i) = k.place(k.holder) else { return }
+    tell_of(.Info, "the daemon's control link ended", k.holder, k.connections[i].pid, .Some(why.clone()))
+    k.drop_connection(mut l, i)
+    k.free("the daemon went away before answering")
+    let waiting: Vec<u64> = []
+    for connection in k.connections {
+        if !connection.kept.is_empty() { waiting.push(connection.number) }
+    }
+    for connection in waiting {
+        if k.place(connection) is .Some(at) { k.consider(mut l, at, false) }
+    }
+}
+
+priv fn Link.receive(mut k: Link, move message: netd_wire.FromNode) needs { std.Log } {
+    match move message {
+        .Hello { build, pid, generation } => {
+            let start: str = if generation is .Some(number) { "$number" } else { "unnamed" }
+            std.Log.info("the daemon is up", [.Str("build", build), .Uint("pid", pid.to_u64()), .Str("generation", start)])
+            k.said = .Hello { generation }
+            k.heard.push(.Up { connection: k.holder })
+        },
+        .Answer { id, answer } => k.settle(id, .Answered(answer)),
+        .Refused { id, message } => k.settle(id, .Refused { why: message }),
+        other => k.heard.push(.Said(other)),
+    }
+}
+
+priv fn Link.settle(mut k: Link, id: u32, move reply: Reply) {
+    if k.asked.remove(id) is .Some(asked) { k.heard.push(.Replied { asked: asked.clone(), reply }) }
+}
+
+/// Asks Node. How it ended is heard later, an answer within `ASK_PATIENCE` or why there is none. A ping has for as long as the
+/// connection lasts, since how long it took is what it is for.
+pub fn Link.ask(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, question: netd_wire.Question, move asked: netd.who.Asked) needs { reactor.System, std.Log } {
+    if k.holder == 0 {
+        k.heard.push(.Replied { asked, reply: .Lost { why: "the daemon is not connected" } })
+        return
+    }
+    if k.out.len() - k.wrote > ASK_BEHIND_MOST {
+        k.heard.push(.Replied { asked, reply: .Lost { why: "the daemon does not read what it is asked" } })
+        return
+    }
+    let id: u32 = k.next_id
+    k.next_id = if id == std.u32.MAX { 1 } else { id + 1 }
+    if !(asked is .Ping { .. }) { k.late.add(l.now() + ASK_PATIENCE, id) }
+    k.asked.insert(id, asked)
+    k.tell(mut l, .Ask { id, question: question.clone() })
+}
+
+/// Sends a message to the Node that holds the link, if one does.
+pub fn Link.tell(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, message: netd_wire.ToNode) needs { reactor.System, std.Log } {
+    if k.holder == 0 { return }
+    try { netd_wire.frame_into(message, mut k.out)? } catch {
+        netd_wire.FrameTooLong { len } => std.Log.error("a message to the daemon is too long to send", [.Uint("bytes", len)]),
+    }
+    k.flush(mut l)
+}
+
+priv fn Link.flush(mut k: Link, mut l: reactor.Loop<netd.who.Who, netd.who.Told>) needs { reactor.System, std.Log } {
+    let .Some(i) = k.place(k.holder) else { return }
+    k.wrote += l.write(k.connections[i].stream, k.out.view_of()[k.wrote..])
+    if k.wrote == k.out.len() {
+        k.out.clear()
+        k.wrote = 0
+    } else if k.out.len() - k.wrote > UNREAD_MOST {
+        tell_of(.Warn, "the daemon does not read the control socket", k.holder, k.connections[i].pid, .None)
+        k.lose(mut l, "the daemon did not read it")
+    } else if k.wrote > 65536 {
+        k.out.consume(k.wrote)
+        k.wrote = 0
+    }
+}
+
+/// When a question has waited long enough.
+pub fn Link.due(k: Link) -> Option<u64> { k.late.due() }
+
+/// Gives up the questions that have.
+pub fn Link.turn(mut k: Link, now: u64) {
+    while k.late.take(now) is .Some(id) {
+        k.settle(id, .Lost { why: "the daemon did not answer within ${netd.span.show(ASK_PATIENCE)}" })
+    }
+}
+
+// What becomes of a new connection, given what the one that holds the link said (`live`) and the start its own hello named, once it said
+// one (`named`).
+@derive(Copy, Eq, Show)
+priv enum Decision { Take, Wait, Refuse }
+
+priv fn decide(live: Option<Said>, named: Option<Option<u64>>) -> Decision {
+    // Free, or held by a Node still starting: a restarted Node takes it at its first frame, as it always did.
+    let .Some(.Hello { generation }) = live else { return .Take }
+    let .Some(start) = named else { return .Wait }
+    if newer(start, generation) { .Take } else { .Refuse }
+}
+
+// Whether a hello naming start `named` comes from a newer daemon than the one that said `live`: only a named start can be newer, and
+// any named start is newer than a Node that predates generations.
+priv fn newer(named: Option<u64>, live: Option<u64>) -> bool {
+    let .Some(start) = named else { return false }
+    start > (live ?? 0) || live is .None
+}
+
+@derive(Copy)
+priv enum Frame {
+    Part
+    Whole { length: u64 }
+    TooLong { length: u64 }
+}
+
+priv fn next_frame(bytes: [u8]) -> Frame {
+    let framed: Result<Option<u64>, netd_wire.FrameTooLong> = try netd_wire.frame_len(bytes)
+    match framed {
+        .Ok(.Some(length)) => if bytes.len() - netd_wire.LENGTH_BYTES >= length { .Whole { length } } else { .Part },
+        .Ok(.None) => .Part,
+        .Err(long) => .TooLong { length: long.len },
+    }
+}
+
+@derive(jsonx.Json)
+priv struct Envelope {
+    kind: str
+    @jsonx.Json(omit: true) id: Option<u32>
+}
+
+// The id of a frame that is a reply (an answer or a refusal) whatever else it holds, so a reply that does not decode settles its own
+// question: an older Node answers a question it does not know with an answer missing its body.
+priv fn unreadable_reply(bytes: [u8]) -> Option<u32> {
+    let envelope: Envelope = (try jsonx.decode<Envelope>(bytes)).ok()?
+    if envelope.kind == "answer" || envelope.kind == "refused" { envelope.id } else { .None }
+}
+
+// A request line opens with an upper-case method (`GET `, `POST`, `PRI ` for HTTP/2's preface). As a length that is past 1 GiB, so no
+// frame of Node's reads this way.
+priv fn speaks_http(bytes: [u8]) -> bool {
+    for byte in bytes[..netd_wire.LENGTH_BYTES] {
+        if !(byte >= 'A' && byte <= 'Z' || byte == ' ') { return false }
+    }
+    true
+}
+
+priv fn not_http() -> str {
+    let body: str = "This is intentic-netd's control socket, which only the sandbox daemon speaks: it is not HTTP.\nReach the daemon through the sandbox's own commands (agents, capabilities, secrets, ...) instead.\n"
+    "HTTP/1.1 400 Bad Request\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${body.len()}\r\nconnection: close\r\n\r\n$body"
+}

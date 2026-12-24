@@ -1,0 +1,284 @@
+namespace ic.contract
+
+priv fn request(image: str, slug: str) -> RunRequest {
+    RunRequest { image: image.clone(), slug: slug.clone(), base_image: image.clone() }
+}
+
+priv fn asked(request: RunRequest, without: Without, seeds: [Seed]) -> Vec<str> { ask_argv(request, without, seeds, "json", []) }
+
+/// The value that follows `flag` in an argv, so assertions read as pairs rather than indices.
+priv fn value_of(argv: [str], flag: str) -> Option<str> {
+    for i in 1..argv.len() { if argv[i - 1] == flag { return .Some(argv[i].clone()) } }
+    .None
+}
+
+priv fn seed(name: str, value: str) -> Seed { Seed { name: name.clone(), value: value.clone() } }
+
+test "the ask runs the image and names the verb" {
+    let argv = asked(request("ghcr.io/intentic/sandbox:stable", "abc123"), Without {}, [])
+    // -i, because the env pairs ride stdin; --rm, because this container only prints and exits; --entrypoint intentic,
+    // because the image's default entrypoint is the daemon.
+    assert argv[..8] == [
+        "run",
+        "-i",
+        "--rm",
+        "--entrypoint",
+        "intentic",
+        "ghcr.io/intentic/sandbox:stable",
+        "sandbox",
+        "run-command",
+    ]
+    // json, never the shell line: this caller spawns the argv directly and must not re-implement quoting.
+    assert value_of(argv, "--format") == .Some("json")
+}
+
+test "seeds ride as probe env before the image and are absent when none were given" {
+    // Empty is an instruction (clear), and it must reach the probe as exactly that.
+    let seeds: Vec<Seed> = [seed("SANDBOX_MEMORY", "10g"), seed("SANDBOX_CPUS", "4"), seed("SANDBOX_RUNTIME", "")]
+    let seeded = asked(request("img", "abc"), Without {}, seeds)
+    for pair in ["SANDBOX_MEMORY=10g", "SANDBOX_CPUS=4", "SANDBOX_RUNTIME="] {
+        let at = seeded.index_of(pair)?
+        assert seeded[at - 1] == "-e"
+        // Docker stops reading options at the image name, so an -e after it would be an argument TO the image.
+        assert at < seeded.index_of("img")?
+    }
+    // Unset stays unset: nothing invented, so an owner who never asked keeps the derived share.
+    let bare = asked(request("img", "abc"), Without {}, [])
+    assert !bare.any({ arg => arg.starts_with("SANDBOX_") })
+    assert !bare.contains("-e")
+}
+
+/// The headless spelling, `SANDBOX_MEMORY=10g ic sandbox connect`, still works, and loses to a value the verb was
+/// handed explicitly.
+test "the shell memory seed is appended only when no explicit seed names it and never when blank" {
+    assert with_env_seed([seed("SANDBOX_MEMORY", "12g")], .Some("10g")) == [seed("SANDBOX_MEMORY", "12g")]
+    assert with_env_seed([], .Some("10g")) == [seed("SANDBOX_MEMORY", "10g")]
+    assert with_env_seed([], .Some("  ")).is_empty()
+    assert with_env_seed([], .None).is_empty()
+    // Other seeds are untouched by it.
+    assert with_env_seed([seed("SANDBOX_CPUS", "")], .Some("10g")) == [seed("SANDBOX_CPUS", ""), seed("SANDBOX_MEMORY", "10g")]
+}
+
+test "the base digest rides the probes env beside the seeds and only when known" {
+    let digest = "sha256:${std.text.repeat("ab", 32)}"
+    let both = with_base_digest([seed("SANDBOX_MEMORY", "10g")], .Some(digest.clone()))
+    assert both == [seed("SANDBOX_MEMORY", "10g"), seed("SANDBOX_BASE_DIGEST", digest)]
+    let argv = asked(request("img", "abc"), Without {}, both)
+    let at = argv.index_of("SANDBOX_BASE_DIGEST=$digest")?
+    assert argv[at - 1] == "-e"
+    assert at < argv.index_of("img")?
+    assert with_base_digest([seed("SANDBOX_MEMORY", "10g")], .None) == [seed("SANDBOX_MEMORY", "10g")]
+}
+
+test "host probes ask about the owners tokens in the attached form and omit them when empty" {
+    let bare = host_probes_argv("img", "# intentic:runtime --privileged", "")
+    assert !bare.any({ arg => arg.starts_with("--host-runtime") })
+    assert bare[bare.len() - 2..] == ["--runtime", "# intentic:runtime --privileged"]
+    // Attached and trimmed: the value is itself a docker flag, and a detached `--host-runtime --gpus=all` reads as a
+    // flag the CLI has never heard of.
+    let asked = host_probes_argv("img", "", " --gpus=all ")
+    assert asked[asked.len() - 1] == "--host-runtime=--gpus=all"
+    assert !asked.contains("--host-runtime")
+}
+
+test "optional flags ride only when they carry something" {
+    // Nothing optional invented, and no empty-valued flags: an empty `--channel` would pin the sandbox to a channel
+    // named "" on the next update.
+    let bare = asked(request("img", "abc"), Without {}, [])
+    for absent in [
+        "--channel",
+        "--previous-image",
+        "--environment-hash",
+        "--runtime",
+        "--mounts",
+        "--dns",
+        "--definition-b64",
+        "--no-local-publish",
+    ] {
+        assert !bare.contains(absent)
+    }
+    let argv = asked(
+        RunRequest {
+            channel: .Some("core-stable"),
+            previous_image: .Some("img:1"),
+            environment_hash: .Some("deadbeef"),
+            runtime: .Some("# intentic:runtime --gpus=all"),
+            mounts: .Some("vol:/agent-auth"),
+            dns: .Some("1.1.1.1 1.0.0.1"),
+            definition_b64: .Some("c2NoZW1hVmVyc2lvbiA9IDEK"),
+            ..request("img", "abc")
+        },
+        Without {},
+        [],
+    )
+    assert value_of(argv, "--slug") == .Some("abc")
+    assert value_of(argv, "--base-image") == .Some("img")
+    assert value_of(argv, "--channel") == .Some("core-stable")
+    assert value_of(argv, "--previous-image") == .Some("img:1")
+    assert value_of(argv, "--environment-hash") == .Some("deadbeef")
+    assert value_of(argv, "--runtime") == .Some("# intentic:runtime --gpus=all")
+    assert value_of(argv, "--mounts") == .Some("vol:/agent-auth")
+    // Space-separated resolvers stay ONE argv element: the run contract splits them, not the shell.
+    assert value_of(argv, "--dns") == .Some("1.1.1.1 1.0.0.1")
+    assert value_of(argv, "--definition-b64") == .Some("c2NoZW1hVmVyc2lvbiA9IDEK")
+}
+
+test "unsupported uses the attached form and is omitted when empty" {
+    assert !asked(request("img", "a"), Without {}, []).any({ arg => arg.starts_with("--unsupported") })
+    // ATTACHED, not separated: the values ARE docker flags, and a CLI reading `--unsupported --gpus=all` sees a flag it
+    // has never heard of rather than a value, and refuses the whole verb.
+    let argv = asked(request("img", "a"), Without { unsupported: ["--gpus=all"] }, [])
+    assert argv.contains("--unsupported=--gpus=all")
+    assert !argv.contains("--unsupported")
+    // Several tokens stay in one attached element, space-joined; and the retry's shape: the loopback shortcut dropped,
+    // everything else identical.
+    let both = Without { no_local_publish: true, unsupported: ["--gpus=all", "--device=/dev/net/tun"] }
+    let many = asked(request("img", "a"), both, [])
+    assert many.contains("--unsupported=--gpus=all --device=/dev/net/tun")
+    assert many.contains("--no-local-publish")
+}
+
+test "probe lines parse and a malformed one is dropped not fatal" {
+    assert parse_probes("--gpus=all\truntime\tnvidia\n--device=/dev/net/tun\tdevice\t/dev/net/tun\n") == [
+        Probe { token: "--gpus=all", kind: "runtime", target: "nvidia" },
+        Probe { token: "--device=/dev/net/tun", kind: "device", target: "/dev/net/tun" },
+    ]
+    // A short line, a blank line, and an image that answered nothing at all: none is fatal, because an optional extra
+    // must never cost the user the recreate.
+    assert parse_probes("--gpus=all\truntime\n\n").len() == 0
+    assert parse_probes("").len() == 0
+    // A target containing a tab cannot happen (the vocabulary has none), but any remainder stays ON the target rather
+    // than being silently cut.
+    assert parse_probes("t\tk\ta\tb")[0].target == "a\tb"
+}
+
+test "an unknown probe kind reads as unavailable rather than as satisfied" {
+    // An image newer than this binary may know a probe kind this loop does not. Guessing "yes" would put a flag on the
+    // docker run that the host cannot honour and fail the whole launch.
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        assert unsupported_on_this_host(parse_probes("--gpus=all\tsome-future-kind\twhatever"), "unused") == ["--gpus=all"]
+    }
+}
+
+test "a device probe answers from the filesystem" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Fs.make_dir_all("/dev/net")?
+        std.sys.Fs.write("/dev/net/tun", [])?
+        assert unsupported_on_this_host(parse_probes("--device=/dev/net/tun\tdevice\t/dev/net/tun"), "unused").is_empty()
+        let absent = parse_probes("--device=/dev/nope\tdevice\t/dev/intentic-no-such-node")
+        assert unsupported_on_this_host(absent, "unused") == ["--device=/dev/nope"]
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("cannot provide --device=/dev/nope, so the sandbox starts without it")
+    }
+}
+
+test "device request must succeed and list a physical gpu" {
+    let listed = "GPU 0: NVIDIA (UUID: GPU-1234)"
+    assert gpu_probe_passed(bounded.said(listed))
+    assert !gpu_probe_passed(bounded.Captured { code: .Some(1), stdout: "$listed" })
+    assert !gpu_probe_passed(bounded.said("No devices were found"))
+    assert !gpu_probe_passed(bounded.refused(125, "failed to discover GPU vendor from CDI: no known GPU vendor found"))
+}
+
+test "the image is asked with the env on stdin and its answer is the argv to run" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("SANDBOX_MEMORY", "10g")
+        let log = ic.fake.log()?
+        defer log.close()
+        bounded.Script.on("docker run -i --rm", bounded.said(r#"["run","-d","img"]"#))
+        assert run_command(request("img", "abc"), b"A=1\0", Without {}, [], log)? == ["run", "-d", "img"]
+        assert bounded.Script.lines().any({ line => line.contains("-e SANDBOX_MEMORY=10g --entrypoint intentic img") })
+        // Asked of another image than the one the request names to run.
+        bounded.Script.on("docker run -i --rm", bounded.said("[]"))
+        let empty = try run_command_asking("sha256:old", request("img", "abc"), [], Without {}, [], log)
+        assert empty.err() == .Some(ic.Fail { said: "img answered an empty run command. Log: /ic.log" })
+        assert bounded.Script.lines().any({ line => line.contains("--entrypoint intentic sha256:old sandbox run-command") })
+        bounded.Script.on("docker run -i --rm", bounded.refused(2, "unknown flag"))
+        assert (try compose_command(request("img", "abc"), [], [], [], log)).err() == .Some(ic.Fail {
+            said: "img cannot write a Compose file: its run contract is from before `--format compose`. Update the sandbox (`ic sandbox update`) and try again. Log: /ic.log",
+        })
+    }
+}
+
+const BUILD: str = "intentic-sandbox-env-lab:0123456789ab"
+const RELEASE: str = "ghcr.io/intentic/sandbox:stable"
+
+/// An environment build on this computer whose label names the base `sha256:made-on`, and a [[RELEASE]] that `now` says
+/// the layers of. `gone` is refused, as an image that is not here.
+priv fn shelf(gone: Vec<str>) needs { bounded.Script } {
+    for (image, layers) in [
+        (BUILD, r#"["sha256:a","sha256:b","sha256:c"]"#),
+        ("sha256:made-on", r#"["sha256:a","sha256:b"]"#),
+        ("sha256:newer", r#"["sha256:z"]"#),
+    ] {
+        let answer = if gone.contains(image) { bounded.refused(1, "No such image") } else { bounded.said("$layers\n") }
+        bounded.Script.on("docker image inspect --format {{json .RootFS.Layers}} $image", answer)
+    }
+    bounded.Script.on("docker image inspect --format {{index .Config.Labels", bounded.said("sha256:made-on\n"))
+}
+
+priv fn build() -> RunRequest { RunRequest { image: BUILD, slug: "lab", base_image: RELEASE } }
+
+/// Who was asked how the sandbox is run, and by what name.
+priv fn who_was_asked() -> Vec<str> needs { bounded.Script } {
+    let asked: Vec<str> = []
+    for ran in bounded.Script.ran() {
+        if (try ran.cmd.args.index_of("run-command")) is .Ok(at) { asked.push(ran.cmd.args[at - 2].clone()) }
+    }
+    asked
+}
+
+test "an environment build is run as the release it was made on says and never as it says itself" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        shelf([])
+        bounded.Script.on("docker run -i --rm", bounded.said(r#"["run","-d","img"]"#))
+        assert run_command(build(), [], Without {}, [], log)? == ["run", "-d", "img"]
+        bounded.Script.on("docker run -i --rm", bounded.said(r#"{"compose":"c","envFile":"e"}"#))
+        assert compose_command(build(), [], [], [], log)? == ComposeAnswer { compose: "c", env_file: "e" }
+        assert who_was_asked() == ["sha256:made-on", "sha256:made-on"]
+        // The question still names the build as what is started.
+        assert bounded.Script.lines().any({ line => line.contains("--image $BUILD --base-image $RELEASE") })
+    }
+}
+
+test "a base that is gone leaves the word to the release its name is now" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        shelf(["sha256:made-on"])
+        // `docker image inspect` of the name: there, under a newer id.
+        bounded.Script.on("docker image inspect", bounded.said("sha256:newer\n"))
+        bounded.Script.on("docker run -i --rm", bounded.said(r#"["run"]"#))
+        run_command(build(), [], Without {}, [], log)?
+        assert who_was_asked() == [RELEASE]
+    }
+}
+
+test "a label is a line of a recipe so it is held to the layers" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        shelf([])
+        bounded.Script.on("docker image inspect --format {{index .Config.Labels", bounded.said("sha256:newer\n"))
+        bounded.Script.on("docker image inspect --format {{.Id}}", bounded.said("sha256:made-on\n"))
+        bounded.Script.on("docker run -i --rm", bounded.said(r#"["run"]"#))
+        run_command(build(), [], Without {}, [], log)?
+        assert who_was_asked() == ["sha256:made-on"]
+    }
+}
+
+test "with no release to ask nothing is run on the builds own word" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        shelf(["sha256:made-on", "sha256:newer"])
+        bounded.Script.on("docker image inspect --format {{.Id}}", bounded.refused(1, "No such image"))
+        bounded.Script.on("docker pull", bounded.refused(1, "manifest unknown"))
+        bounded.Script.on("docker run -i --rm", bounded.said(r#"["run","--privileged","img"]"#))
+        let stop = (try run_command(build(), [], Without {}, [], log)).err().get()?
+        assert stop.said.starts_with("Nothing changed: $RELEASE, the release this sandbox's environment is built on, is not on this computer")
+        assert who_was_asked().is_empty()
+        assert bounded.Script.lines().any({ line => line.starts_with("docker pull") && line.ends_with(RELEASE) })
+    }
+}

@@ -1,0 +1,238 @@
+/// Screens end to end, on an X server the test starts: the media socket down the uplink, frames acked as a browser acks them,
+/// input that reaches the display at the monitor's origin, a watcher's and a switched-off person's input dropped, the view switch
+/// closing the sockets, and the pipeline stopped after its linger.
+namespace remoted.outside
+
+/// Runs a test's steps, and shows what remoted said when one of them fails.
+fn seen_through(s: Site, how: std.Result<(), Unmet>) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let .Err(e) = how else { return true }
+    let said: str = s.said()
+    std.sys.Stdio.eprintln("${e.why}\nthe last remoted said:\n${std.text.from_utf8_lossy(std.bytes.of_str(said)[said.len().saturating_sub(6000)..])}")
+    false
+}
+
+/// Starts remoted and waits for its uplink; what `/info` says. None where the build has no encoder.
+fn Site.up(mut s: Site, binary: str, with: str, vars: Vec<str>) -> Option<std.json.Value> needs { Stage } fails { Unmet } {
+    s.start(binary, with, vars)?
+    must(s.until(PATIENCE, { s => !s.uplinks.is_empty() }), "remoted did not dial its sandbox")?
+    let info: std.json.Value = s.told("/info")?
+    if count_at(info, "encoders") == 0 {
+        std.sys.Stdio.eprintln("a test of the whole program stands down: this build has no H.264 encoder")
+        return .None
+    }
+    .Some(move info)
+}
+
+fn Site.pointer_is(mut s: Site, display: cast.x11.Display, x: i16, y: i16, why: str) needs { Stage } fails { Unmet } {
+    let read: std.Result<Hands, cast.x11.wire.Error> = try hands(display)
+    let .Ok(at) = read else { fail Unmet { why: "the display does not say where its pointer is" } }
+    must((at.x, at.y) == (x, y), "$why: the pointer is at ${at.x},${at.y}")?
+}
+
+fn Site.streamed(mut s: Site, binary: str, display: cast.x11.Display) needs { Stage } fails { Unmet } {
+    let vars: Vec<str> = ["INTENTIC_REMOTED_SCREEN=x11:${display.name}", "INTENTIC_REMOTED_LINGER_MS=500"]
+    let .Some(info) = s.up(binary, config(s.port, true, true, []), vars)? else { return }
+    must(text_at(inner_at(info, "screen"), "mode") == "x11", "the mode: ${info.encode()}")?
+    must(inner_at(info, "monitors").encode().contains("\"id\":\"TEST-RIGHT\""), "the monitors: ${info.encode()}")?
+    let screen: str = "screen-TEST-RIGHT"
+    // Refusals before any upgrade: a token for something else, a screen there is not.
+    let wrong: u64 = s.attend(screen, token("terminal/$screen", false))?
+    must(s.peers[wrong].status == 403, "a terminal's token: ${s.peers[wrong].status}")?
+    let missing: u64 = s.attend("screen-nope", token("media/screen-nope", false))?
+    must(s.peers[missing].status == 404, "a screen there is not: ${s.peers[missing].status}")?
+
+    // The person who drives: the monitor's picture, frames as the screen changes, the first a keyframe.
+    let driver: u64 = s.watch(screen, false)?
+    must(s.size(driver) == (640, 720), "the monitor's size: ${s.size(driver)}")?
+    must((try s.paint(display, .Block { x: 700, y: 100 }, 60, .None)).is_ok(), "nothing draws on the display")?
+    must(s.frames(driver, 10, 20 * SECOND), "only ${s.peers[driver].frames} frames of the painted monitor")?
+    must(s.peers[driver].is_key_first, "the first frame is no keyframe")?
+    // Input lands on the display at the monitor's origin.
+    let _ = s.say(driver, moved(10.0, 20.0))
+    s.pass(SECOND / 2)
+    s.pointer_is(display, 650, 20, "the driver's move")?
+
+    // A watcher on the same pipeline: its picture, and its input dropped.
+    let watcher: u64 = s.watch(screen, true)?
+    must(s.size(watcher) == (640, 720) && s.frames(watcher, 3, 10 * SECOND), "the watcher got ${s.peers[watcher].frames} frames")?
+    let _ = s.say(watcher, moved(300.0, 300.0))
+    s.pass(SECOND / 2)
+    s.pointer_is(display, 650, 20, "a watcher moved the display")?
+    let stats: std.json.Value = s.told("/stats")?
+    let one: std.json.Value = item_at(inner_at(stats, "screens"), 0)
+    must(count_at(stats, "screens") == 1 && text_at(one, "monitor") == "TEST-RIGHT" && text_at(one, "viewers") == "2", "the stats: ${stats.encode()}")?
+    // What the picture runs on is one of those `/info` lists, asked again: the encoders may have been tried since.
+    let now: std.json.Value = s.told("/info")?
+    must(inner_at(now, "encoders").encode().contains(inner_at(one, "encoder").encode()), "${stats.encode()} / ${now.encode()}")?
+
+    // Control switched off: the driver watches.
+    must((try s.rewrite(config(s.port, true, false, []))).is_ok(), "the configuration was not written")?
+    s.pass(3 * SECOND / 2)
+    let _ = s.say(driver, moved(100.0, 100.0))
+    s.pass(SECOND / 2)
+    s.pointer_is(display, 650, 20, "input reached the display with control off")?
+
+    // Viewing switched off: both sockets close, and the pipeline stops once its linger has passed.
+    must((try s.rewrite(config(s.port, false, false, []))).is_ok(), "the configuration was not written")?
+    s.stop_painting()
+    must(s.until(10 * SECOND, { s => s.peers[driver].is_over && s.peers[watcher].is_over }), "a socket stayed open")?
+    s.no_screens(10 * SECOND)?
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+}
+
+/// Whether remoted can start a desktop here: Xvfb, and a window manager it knows.
+fn has_desktops() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let path: str = std.sys.Env.var("PATH") ?? ""
+    let is_found: bool = false
+    for name in ["startxfce4", "openbox-session", "openbox", "icewm", "fluxbox", "twm", "xfwm4"] {
+        for folder in path.split(":") { is_found = is_found || is_there("$folder/$name") }
+    }
+    is_found && is_there(std.sys.Env.var_non_empty("REMOTED_TEST_XVFB") ?? "/usr/bin/Xvfb")
+}
+
+/// How many shared memory segments the process `pid` made are still there.
+fn segments_of(pid: str) -> u64 needs { std.sys.Fs } {
+    let count: u64 = 0
+    for line in ((try std.sys.Fs.read_text("/proc/sysvipc/shm")).ok() ?? "").split("\n") {
+        let words: Vec<str> = [w.clone() for w in line.split(" ") if !w.is_empty()]
+        if words.len() > 4 && words[4] == pid { count += 1 }
+    }
+    count
+}
+
+/// The desktop is opened for the first viewer, takes the viewer's box, and is still there, the same display with its windows, for
+/// one who comes back long after the pipeline stopped.
+fn Site.kept(mut s: Site, binary: str, vars: Vec<str>) needs { Stage } fails { Unmet } {
+    let .Some(info) = s.up(binary, config(s.port, true, true, []), vars)? else { return }
+    must(text_at(inner_at(info, "screen"), "mode") == "virtual", "the mode: ${info.encode()}")?
+    must(text_at(item_at(inner_at(info, "monitors"), 0), "id") == "virtual", "the monitors: ${info.encode()}")?
+    let first: u64 = s.watch("screen-virtual", false)?
+    must(s.size(first) == (1920, 1080) && s.frames(first, 1, PATIENCE), "the desktop's first picture: ${s.size(first)}")?
+    // The viewer's box, in CSS pixels at its scale, becomes the desktop's size.
+    let _ = s.say(first, .Resize { width: 640, height: 400, scale: 2.0, hz: .None })
+    must(s.until(10 * SECOND, { s => s.size(first) == (1280, 800) }), "the desktop did not take the viewer's box: ${s.size(first)}")?
+    let display: str = text_at(inner_at(s.told("/info")?, "screen"), "running")
+    must(display.starts_with(":"), "no desktop runs")?
+    let lock: str = "/tmp/.X${display[1..]}-lock"
+    let server: str = ((try std.sys.Fs.read_text(lock)).ok() ?? "").trim().clone()
+    must(segments_of(server) == 1, "the desktop's screen is not in memory: $server")?
+    s.leave(first)
+
+    // Long enough for the pipeline to stop, and for a thread that opened the desktop to be let go of.
+    s.pass(12 * SECOND)
+    must(count_at(s.told("/stats")?, "screens") == 0, "the pipeline did not stop after its linger")?
+    let running: str = text_at(inner_at(s.told("/info")?, "screen"), "running")
+    must(running == display, "the desktop ended with its viewers: $running")?
+    let again: u64 = s.watch("screen-virtual", false)?
+    must(s.size(again) == (1280, 800) && s.frames(again, 1, PATIENCE), "the desktop did not keep its size: ${s.size(again)}")?
+    s.leave(again)
+    // remoted ending takes the desktop with it, its lock file and the memory its screen was in too.
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+    let end: u64 = std.sys.Clock.now() + 5 * SECOND
+    while is_there(lock) || segments_of(server) > 0 {
+        must(std.sys.Clock.now() < end, "the desktop outlived remoted")?
+        s.pass(SECOND / 10)
+    }
+}
+
+/// The address the route out of this computer leaves from, which is remoted's host candidate.
+fn route_out() -> Option<std.sys.SocketAddr> needs { cast.rtc.Native } {
+    let far: std.sys.SocketAddr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_octets([192, 0, 2, 1]), port: 9 }
+    cast.rtc.route_from(std.sys.SocketAddr.unspecified(0), far)
+}
+
+/// The uplink's STUN servers are asked (full ICE, the outside address in the answer beside the host's own), the viewer's peer
+/// opens, and the stream moves onto it.
+fn Site.crossed(mut s: Site, binary: str, display: cast.x11.Display, home: std.sys.SocketAddr) needs { Stage } fails { Unmet } {
+    let asked: std.Result<u16, Unmet> = try s.serve_stun()
+    let .Ok(stun) = asked else { fail Unmet { why: "no STUN server" } }
+    let servers: Vec<str> = ["stun:127.0.0.1:$stun", "turn:relay.example"]
+    let vars: Vec<str> = ["INTENTIC_REMOTED_SCREEN=x11:${display.name}", "INTENTIC_REMOTED_NO_RTC="]
+    let .Some(info) = s.up(binary, config(s.port, true, true, servers), vars)? else { return }
+    let screen: str = "screen-${text_at(item_at(inner_at(info, "monitors"), 0), "id")}"
+    let viewer: u64 = s.watch(screen, false)?
+    must(s.peers[viewer].hellos[0].has_peer, "the hello offers no peer connection")?
+    let opened: std.Result<cast.client.PeerClient, cast.client.ClientError> = try cast.client.PeerClient.open(home)
+    let .Ok(peer) = move opened else { fail Unmet { why: "no socket for the peer" } }
+    defer cast.client.PeerClient.close(move peer)
+    let _ = s.say(viewer, .RtcOffer { sdp: peer.viewer.offer(false) })
+    must(s.until(PATIENCE, { s => s.peers[viewer].answer is .Some(_) || s.peers[viewer].refusal is .Some(_) }), "no answer to the offer")?
+    let answer: str = s.peers[viewer].answer ?? "refused: ${s.peers[viewer].refusal ?? ""}"
+    must(!answer.contains("a=ice-lite"), "no full agent: $answer")?
+    must(answer.contains("${home.ip().text()} ") && answer.contains("typ host"), "no host candidate: $answer")?
+    must(answer.contains("203.0.113.7 ") && answer.contains("typ srflx"), "not what the STUN server said: $answer")?
+    must((try peer.answer(answer)).is_ok(), "the answer does not fit the offer")?
+
+    // A hello on `media`, then pictures while the screen changes.
+    must((try s.paint(display, .Block { x: 10, y: 10 }, 20, .None)).is_ok(), "nothing draws on the display")?
+    let is_greeted: bool = false
+    let pictures: u64 = 0
+    let end: u64 = std.sys.Clock.now() + PATIENCE
+    while pictures < 3 {
+        must(std.sys.Clock.now() < end, "the stream did not cross the peer: hello $is_greeted, $pictures pictures")?
+        // The socket is read meanwhile, as a browser's is, for pings and what the peer does not carry.
+        s.pass(5 * MS)
+        match peer.recv(20 * MS) {
+            .Some(.Text { text }) => is_greeted = is_greeted || text.contains("\"hello\""),
+            .Some(.Media { message, .. }) => {
+                let .Some(h) = browser_wire.MediaHeader.read(message) else { continue }
+                if !is_greeted || h.kind != browser_wire.MEDIA_VIDEO { continue }
+                pictures += 1
+                let _ = peer.viewer.send(jsonx.encode(browser_wire.BrowserMediaClientMessage.Ack { id: h.id, decode_ms: .Some(1.0) }))
+            },
+            _ => (),
+        }
+    }
+    must(peer.viewer.checks_heard > 0, "remoted sent no checks of its own: no full ICE")?
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+}
+
+/// Waits until no screen runs.
+fn Site.no_screens(mut s: Site, within: u64) needs { Stage } fails { Unmet } {
+    let end: u64 = std.sys.Clock.now() + within
+    loop {
+        let stats: std.json.Value = s.told("/stats")?
+        if count_at(stats, "screens") == 0 { return }
+        must(std.sys.Clock.now() < end, "a screen still runs: ${stats.encode()}")?
+        s.pass(SECOND / 5)
+    }
+}
+
+test "a screen is streamed, typed into, shared, gated and stopped" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("streamed")?
+        defer s.shut()
+        let .Some(display) = s.display(150, 1280, 720) else { return }
+        // Two screens side by side: the right half is a monitor of its own.
+        add_monitor(display, "TEST-RIGHT", cast.x11.wire.Place { x: 640, y: 0, width: 640, height: 720 })?
+        assert seen_through(s, try s.streamed(binary, display))
+    }
+}
+
+test "a virtual desktop outlives its viewers and follows the viewer's box" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        if !has_desktops() { return std.sys.Stdio.eprintln("a test of the whole program stands down: no Xvfb or no window manager") }
+        let s: Site = Site.open("kept")?
+        defer s.shut()
+        assert seen_through(s, try s.kept(binary, ["INTENTIC_REMOTED_SCREEN=virtual", "INTENTIC_REMOTED_LINGER_MS=300", "XDG_RUNTIME_DIR=${s.dir}"]))
+    }
+}
+
+test "a screen's peer connection takes the uplink's STUN servers and carries the stream" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        let .Some(home) = route_out() else { return std.sys.Stdio.eprintln("a test of the whole program stands down: no route out of this computer") }
+        let s: Site = Site.open("crossed")?
+        defer s.shut()
+        let .Some(display) = s.display(160, 640, 480) else { return }
+        assert seen_through(s, try s.crossed(binary, display, home))
+    }
+}

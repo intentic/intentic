@@ -1,0 +1,139 @@
+/// WHICH BASE AN IMAGE WAS BUILT ON, by identity rather than by name.
+///
+/// A stock sandbox runs its base image, and the container's own image id answers the question. A sandbox with an
+/// approved environment runs an overlay build (`intentic-sandbox-env-<slug>:<hash>`) whose base the container names
+/// only as a TAG (SANDBOX_BASE_IMAGE, e.g. `ghcr.io/intentic/sandbox:stable`), and a tag moves: the machine agent's
+/// background prepare, another sandbox's update or a connect on the same machine pulls it forward, and from then on
+/// "the id that tag names" is the NEW base, not the one the container was built on. Read that way, every later update
+/// found the sandbox "already current" and never moved it, and the rollback pin pinned the new build instead of the old
+/// one.
+namespace ic.sandbox.identity
+
+/// The label every overlay build this ic makes carries: the image id of the base it was built on.
+pub const BASE_ID_LABEL: str = "dev.intentic.base-id"
+
+/// One field of an image, as docker formats it.
+priv fn of_image(image: str, format: str) -> Option<str> needs { ic.docker.Cli } {
+    .Some(ic.docker.try_capture(["image", "inspect", "--format", "$format", "$image"])?.trim())
+}
+
+priv fn strings(json: str) -> Option<Vec<str>> { (try jsonx.decode<Vec<str>>(json.trim())).ok() }
+
+/// The layer digests an image is made of, in order.
+pub fn layers(image: str) -> Option<Vec<str>> needs { ic.docker.Cli } {
+    let all = strings(of_image(image, "{{json .RootFS.Layers}}")?)?
+    if all.len() > 0 { .Some(all) } else { .None }
+}
+
+/// Whether an image made of `image_layers` was built on one made of `base_layers`: the base's layers are its first
+/// ones. An image is built on itself.
+pub fn is_built_on(image_layers: [str], base_layers: [str]) -> bool {
+    base_layers.len() > 0 && image_layers.len() >= base_layers.len()
+        && image_layers[..base_layers.len()] == base_layers
+}
+
+/// Whether `image` is built on `base` (both a reference or an id); `.None` when either cannot be inspected.
+pub fn built_on(image: str, base: str) -> Option<bool> needs { ic.docker.Cli } {
+    .Some(is_built_on(layers(image)?, layers(base)?))
+}
+
+/// The base-id label an image carries, `.None` when it carries none (a stock image, or an overlay an older ic built).
+pub fn base_label(image: str) -> Option<str> needs { ic.docker.Cli } {
+    let value = of_image(image, "{{index .Config.Labels \"$BASE_ID_LABEL\"}}")?
+    if value.starts_with("sha256:") { .Some(value) } else { .None }
+}
+
+/// The id of the very base an environment build extends, where this computer still has it: the one its label names, else
+/// the image `base` names now. Each only when the build's layers begin with it, since a label is a line of a recipe too.
+pub fn base_here(image: str, base: str) -> Option<str> needs { ic.docker.Cli } {
+    let build = layers(image)?
+    for named in [base_label(image), ic.docker.image_id(base)] {
+        if named is .Some(id) && layers(id) is .Some(under) && is_built_on(build, under) { return .Some(id.clone()) }
+    }
+    .None
+}
+
+/// The registry digest (`sha256:…`) of the base `image` was built on, under `base_image`'s repository: the image itself
+/// when it is the base (a stock sandbox), else the base its label names (an overlay this ic built). `.None` when no
+/// registry digest is known for it (a local build, the dev image) or an older overlay carries no label: the run then
+/// goes without the stamp rather than with a guess.
+pub fn base_digest(image: str, base_image: str) -> Option<str> needs { ic.docker.Cli } {
+    let base = if image == base_image { image.clone() } else { base_label(image)? }
+    digest_under(of_image(base, "{{json .RepoDigests}}")?, base_image)
+}
+
+/// Out of an image's repo digests (`["ghcr.io/intentic/sandbox@sha256:…"]`), the digest under `reference`'s repository,
+/// whatever tag or digest `reference` itself names.
+fn digest_under(repo_digests_json: str, reference: str) -> Option<str> {
+    let repository = repository_of(reference)
+    for entry in strings(repo_digests_json)? {
+        if (try entry.split_once("@")) is .Ok(named) && named.before == repository && is_digest(named.after) {
+            return .Some(named.after.clone())
+        }
+    }
+    .None
+}
+
+/// A reference's repository: without its `@digest`, then without a `:tag` in its last path segment (a registry's
+/// `host:port` keeps its colon).
+fn repository_of(reference: str) -> str {
+    let named = reference[..reference.find("@") ?? reference.len()].clone()
+    let slash: Option<u64> = try named.rfind("/")
+    let last = if slash is .Some(at) { at + 1 } else { 0 }
+    named[..named.find_from(":", last) ?? named.len()].clone()
+}
+
+priv fn is_digest(value: str) -> bool {
+    let .Ok(hex) = try value.strip_prefix("sha256:") else { return false }
+    hex.len() == 64
+        && std.bytes.of_str(hex).all({ b => std.text.is_ascii_digit(b) || (b >= 'a' && b <= 'f') })
+}
+
+/// The id of the base the image `container` runs was built on, or `.None` when that cannot be known honestly.
+///
+/// - A stock sandbox (no base stamp, or a base stamp naming the image it runs): the image it runs.
+/// - An overlay this ic built: the label it carries.
+/// - An overlay an older ic built: the base tag's image while that is still what it was built on; otherwise the local
+///   image it WAS built on, found by its layers among the images still on this machine (the previous base is usually still
+///   here, untagged); otherwise none.
+pub fn running_base(container: str, current_base: Option<str>, sandbox_image: Option<str>) -> Option<str>
+    needs { ic.docker.Cli }
+{
+    let running = ic.docker.inspect(container, "{{.Image}}")?
+    if current_base is .None || current_base == sandbox_image { return .Some(running) }
+    if base_label(running) is .Some(labelled) { return .Some(labelled) }
+    let running_layers = layers(running)?
+    if current_base is .Some(base) && ic.docker.image_id(base) is .Some(tagged) {
+        if layers(tagged) is .Some(under) && is_built_on(running_layers, under) { return .Some(tagged) }
+    }
+    base_among_local_images(running, running_layers)
+}
+
+/// The deepest image on this machine, other than `running` itself, that `running` was built on: its base. One docker
+/// call for every image's layers, so an overlay built before the label existed still gets its rollback pin.
+priv fn base_among_local_images(running: str, running_layers: [str]) -> Option<str> needs { ic.docker.Cli } {
+    let args: Vec<str> = ["image", "inspect", "--format", "{{.Id}} {{json .RootFS.Layers}}"]
+    let asked = args.len()
+    for line in ic.docker.try_capture(["images", "--all", "--quiet", "--no-trunc"])?.lines() {
+        let id = line.trim()
+        if id.len() > 0 && id != running { args.push(id) }
+    }
+    if args.len() == asked { return .None }
+    deepest_base(ic.docker.try_capture(args)?, running_layers)
+}
+
+/// Out of `<id> <layers json>` lines, the image with the most layers that `running_layers` starts with, short of all of
+/// them (an image with every one of its layers is a copy of it, not its base).
+fn deepest_base(listing: str, running_layers: [str]) -> Option<str> {
+    let deepest: Option<str> = .None
+    let depth = 0u64
+    for line in listing.lines() {
+        if (try line.split_once(" ")) is .Ok(named) && strings(named.after) is .Some(base) {
+            if base.len() >= depth && base.len() < running_layers.len() && is_built_on(running_layers, base) {
+                deepest = .Some(named.before.clone())
+                depth = base.len()
+            }
+        }
+    }
+    deepest
+}

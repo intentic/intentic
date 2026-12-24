@@ -1,0 +1,232 @@
+namespace ic.util
+
+/// The run contract's own record of these digests and slugs, which the contract's `sandboxIdFromToken`, the browser's
+/// `sandboxIdOfToken` and `slugOfHostname` are held to as well.
+const SHARED: str = "_shared/sandbox-run/src/names.fixture.json"
+
+test "slug matches the scripts derivation" {
+    provide { awslc.Native } {
+        // printf '%s' token | sha256sum | cut -c1-12
+        assert slug_from_token("token") == "3c469e9d6c58"
+        assert slug_from_token("token").len() == 12
+    }
+}
+
+test "the slug of every token in the shared record is the one the other languages derive" {
+    provide { awslc.Native, std.sys.Host } {
+        let recorded = ic.json.list(ic.json.parse(std.sys.Fs.read_text(SHARED)?).get()?, "/sandboxIds/vectors")
+        assert recorded.len() >= 4
+        for vector in recorded {
+            assert ic.json.text(vector, "/id") == .Some(slug_from_token(ic.json.text(vector, "/token").get()?))
+        }
+    }
+}
+
+test "the slug of every hostname in the shared record is the one the launcher addresses it by" {
+    provide { std.sys.Host } {
+        let recorded = ic.json.list(ic.json.parse(std.sys.Fs.read_text(SHARED)?).get()?, "/hostnameSlugs/vectors")
+        assert recorded.len() >= 5
+        for vector in recorded {
+            assert slug_of_hostname(ic.json.text(vector, "/hostname").get()?) == ic.json.text(vector, "/slug")
+        }
+    }
+}
+
+test "timestamps are sortable and shaped" {
+    provide { std.sys.Host } {
+        let stamp = timestamp()
+        assert stamp.len() == 15
+        assert stamp.byte(8) == '-'
+        for i in 0..8 { assert std.text.is_ascii_digit(stamp.byte(i)) }
+    }
+}
+
+test "a moment reads as a utc minute" {
+    assert utc_minute(0) == "1970-01-01 00:00 UTC"
+    // 2026-10-05T22:45:30Z
+    assert utc_minute(1_791_240_330_000) == "2026-10-05 22:45 UTC"
+    assert utc_minute(951_782_400_000) == "2000-02-29 00:00 UTC"
+    assert iso_utc(1_791_240_330_007) == "2026-10-05T22:45:30.007Z"
+    assert iso_utc(0) == "1970-01-01T00:00:00.000Z"
+}
+
+test "nul framing survives multiline values" {
+    let key = "-----BEGIN KEY-----\nabc\n-----END-----"
+    let framed = std.text.from_utf8(nul_frame([("HOST_SSH_KEY", key.clone()), ("ZONE", "example.com")]))?
+    assert framed == "HOST_SSH_KEY=$key\0ZONE=example.com\0"
+}
+
+test "kv lines reads first occurrence and exact keys" {
+    let text = "TUNNEL_TOKEN=abc\nSANDBOX_HOSTNAME=sandbox-1.example.com\nTUNNEL_TOKEN=second\n"
+    assert kv(text, "TUNNEL_TOKEN") == .Some("abc")
+    // A prefix of a key does not match it.
+    assert kv(text, "SANDBOX_HOST") == .None
+    assert kv(text, "MISSING") == .None
+}
+
+/// Vectors from RFC 4648 §10, plus a two-byte tail: the encoder feeds SANDBOX_DEFINITION_SEED, where a wrong padding
+/// character is a seed the daemon silently fails to decode at boot.
+test "base64 matches rfc 4648" {
+    assert base64("") == ""
+    assert base64("f") == "Zg=="
+    assert base64("fo") == "Zm8="
+    assert base64("foo") == "Zm9v"
+    assert base64("foobar") == "Zm9vYmFy"
+    assert base64("schemaVersion = 1\n") == "c2NoZW1hVmVyc2lvbiA9IDEK"
+}
+
+/// The same rule as `plural` in @intentic/base/format: one tool's count must not read differently from another's for
+/// the same number.
+test "plural agrees with the typescript helper" {
+    assert plural(1, "sandbox") == "1 sandbox"
+    assert plural(0, "sandbox") == "0 sandboxes"
+    assert plural(3, "sandbox") == "3 sandboxes"
+    assert plural(2, "other sandbox") == "2 other sandboxes"
+    assert plural(2, "network") == "2 networks"
+    assert plural(2, "patch") == "2 patches"
+}
+
+test "bytes read in the unit a person would name" {
+    assert human_bytes(0) == "0 bytes"
+    assert human_bytes(999) == "999 bytes"
+    assert human_bytes(1000) == "1.0 KB"
+    assert human_bytes(117_712_345) == "117.7 MB"
+    assert human_bytes(1_250_000_000) == "1.2 GB"
+    assert human_bytes(5_000_000_000_000_000) == "5000.0 TB"
+    // What rounds to a thousand of its unit is one of the next, and the last unit has no next.
+    assert human_bytes(999_949) == "999.9 KB"
+    assert human_bytes(999_950) == "1.0 MB"
+    assert human_bytes(999_999) == "1.0 MB"
+    assert human_bytes(999_999_999) == "1.0 GB"
+    assert human_bytes(999_949_999_999) == "999.9 GB"
+    assert human_bytes(999_999_999_999) == "1.0 TB"
+    assert human_bytes(999_999_999_999_999) == "1000.0 TB"
+}
+
+test "a lock wait ends with the release itself and not with a look" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ic.files.join(dir.path(), "x.lock")
+        let holder = held(path)?
+        let looks: Option<u64> = .None
+        scope {
+            // A look an hour away: only the release can end this wait in time.
+            let wait = fork { waited(path) }
+            std.sys.Clock.sleep(std.time.millis(200))
+            std.sys.Fs.close_quiet(move holder)
+            looks = std.tasks.Task.join_ok(move wait)
+        }
+        assert looks == .Some(0)
+    }
+}
+
+/// The file at `path`, open and locked.
+priv fn held(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadWriteCreate)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+    fd
+}
+
+/// Waits for the lock at `path` with a look an hour away, and says how often it looked. The handle holds the lock while
+/// it is open: another is refused.
+priv fn waited(path: str) -> Option<u64> needs { std.sys.Clock, std.sys.Fs } {
+    let .Ok(file) = try std.sys.Fs.open(path, .ReadWriteCreate) else { return .None }
+    defer std.sys.Fs.close_quiet(move file)
+    let looks: u64 = 0
+    let held = (lock_waiting(file, std.time.seconds(3600)) { => looks += 1; true }) ?? false
+    if !held { return .None }
+    let .Ok(other) = try std.sys.Fs.open(path, .ReadWriteCreate) else { return .None }
+    defer std.sys.Fs.close_quiet(move other)
+    if (try std.sys.Fs.lock(other, .ExclusiveNonBlocking)).is_ok() { return .None }
+    .Some(looks)
+}
+
+test "a lock wait given up by its look never keeps the lock" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = ic.files.join(dir.path(), "x.lock")
+        let holder = held(path)?
+        let taken = given_up(path)
+        std.sys.Fs.close_quiet(move holder)
+        assert taken == .Some(false)
+        let again = held(path)?
+        std.sys.Fs.close(move again)?
+    }
+}
+
+/// Waits for the lock at `path` until the first look, and says whether it came by it.
+priv fn given_up(path: str) -> Option<bool> needs { std.sys.Clock, std.sys.Fs } {
+    let .Ok(file) = try std.sys.Fs.open(path, .ReadWriteCreate) else { return .None }
+    defer std.sys.Fs.close_quiet(move file)
+    (try lock_waiting(file, std.time.millis(10), { => false })).ok()
+}
+
+/// Counts its beats, and ends by itself after `last`.
+priv fn beat(stop: std.sync.WaitFlag, beats: std.sync.Atomic<u64>, last: u64) {
+    while next_beat(stop, std.time.millis(5)) {
+        if beats.fetch_add(1, .SeqCst) + 1 == last { return }
+    }
+}
+
+test "a heartbeat beats until stopped and never after" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let stop = std.sync.WaitFlag.new()
+        let beats = std.sync.Atomic.new(0)
+        scope {
+            let heart = fork { beat(stop, beats, 1_000_000) }
+            defer { stop.notify_all(); std.tasks.Task.join_ok(move heart) }
+            while beats.load(.SeqCst) < 3 { std.sys.Clock.sleep(std.time.millis(1)) }
+        }
+        let stopped_at = beats.load(.SeqCst)
+        assert stopped_at >= 3
+        std.sys.Clock.sleep(std.time.millis(50))
+        assert beats.load(.SeqCst) == stopped_at
+        std.sync.WaitFlag.close(move stop)
+    }
+}
+
+test "a heartbeat whose beat says stop ends by itself" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let stop = std.sync.WaitFlag.new()
+        let beats = std.sync.Atomic.new(0)
+        scope {
+            let heart = fork { beat(stop, beats, 1) }
+            std.tasks.Task.join_ok(move heart)
+        }
+        assert beats.load(.SeqCst) == 1
+        std.sync.WaitFlag.close(move stop)
+    }
+}
+
+test "a reclaimed folder answers what it held and a dry run leaves it" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/cache/a/b")?
+        ic.files.write("/cache/a/one", "12345")?
+        ic.files.write("/cache/a/b/two", "123")?
+        std.sys.Fs.symlink("/cache/a/one", "/cache/a/link")?
+        assert reclaim("/cache/a", true) == 8
+        assert ic.files.exists("/cache/a")
+        assert reclaim("/cache/a", false) == 8
+        assert !ic.files.exists("/cache/a")
+        assert reclaim("/cache/a", false) == 0
+        assert folder_bytes("/cache/a") == .None
+    }
+}
+
+test "what is pasted loses every kind of white space around it and none within" {
+    let kinds = [
+        "\t", "\n", "\u{b}", "\u{c}", "\r", " ", "\u{85}", "\u{a0}", "\u{1680}", "\u{2000}", "\u{200a}", "\u{2028}",
+        "\u{2029}", "\u{202f}", "\u{205f}", "\u{3000}",
+    ]
+    for kind in kinds {
+        assert trimmed("$kind${kind}IC-4711$kind") == "IC-4711"
+        assert trimmed(kind) == ""
+        assert trimmed("a${kind}ż") == "a${kind}ż"
+    }
+    // These look like nothing and are no white space, in Rust's reading as in Unicode's.
+    for other in ["\u{200b}", "\u{feff}", "\u{2060}"] { assert trimmed("${other}x") == "${other}x" }
+    assert trimmed("") == ""
+}

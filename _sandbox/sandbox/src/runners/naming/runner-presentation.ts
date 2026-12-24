@@ -4,7 +4,7 @@ import type { HeldPresentation, PresentationStore } from "../../system/presentat
 import type { RunnerIdentity } from "../runner-identity.js";
 
 /* WHAT A RUNNER CALLS ITSELF ON ITS MACHINE, AND WHOSE IT IS (2026-11-21). The machine lists every sandbox container by the
-   name its daemon keeps in /history/presentation.json (ic's loopback.rs), and a runner kept none, so every runner on a
+   name its daemon keeps in /history/presentation.json (ic's loopback.blood), and a runner kept none, so every runner on a
    machine read "Unnamed sandbox" with nothing to say which sandbox it works for. A runner has no platform row to be
    named by: its name is the one its parent gives it (runnerContract.present, on every connect and after a rename), kept
    in that same file with its parent's address and name beside it, where `ic sandbox list` reads them. */

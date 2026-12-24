@@ -1,0 +1,265 @@
+namespace ic.os.watch
+
+const AP: str = "/org/freedesktop/NetworkManager/AccessPoint/23"
+const DEVICE: str = "/org/freedesktop/NetworkManager/Devices/3"
+const CHANGED: str = "org.freedesktop.DBus.Properties.PropertiesChanged"
+
+/// Lines as gdbus 2.86 prints them for NetworkManager 1.56's signals (the shapes of g_variant_print).
+test "networkmanagers signals are sorted by what the status shows" {
+    let point = "$NM.AccessPoint"
+    assert nm_said("$AP: $CHANGED ('$point', {'Strength': <byte 0x48>, 'LastSeen': <12034>}, @as [])")
+        == .Strength { path: AP, signal: 72 }
+    for changed in [
+        "$DEVICE: $NM.Device.StateChanged (uint32 100, uint32 70, uint32 0)",
+        "$DEVICE: $CHANGED ('$NM.Device', {'State': <uint32 30>, 'StateReason': <(uint32 30, uint32 40)>}, @as [])",
+        "$NM_PATH: $CHANGED ('$NM', {'PrimaryConnection': <objectpath '$NM_PATH/ActiveConnection/4'>, 'State': <uint32 70>}, @as [])",
+        "$NM_PATH/ActiveConnection/4: $NM.Connection.Active.StateChanged (uint32 2, uint32 0)",
+        "$NM_PATH: $NM.DeviceAdded (objectpath '$NM_PATH/Devices/9',)",
+    ] { assert nm_said(changed) == .Changed }
+    assert nm_said("$DEVICE: $CHANGED ('$NM.Device.Wireless', {'ActiveAccessPoint': <objectpath '$NM_PATH/AccessPoint/7'>}, @as [])") == .Moved
+    assert nm_said("The name $NM is owned by :1.7") == .Restarted
+    assert nm_said("The name $NM does not have an owner") == .Restarted
+}
+
+test "networkmanagers own housekeeping reads nothing" {
+    for line in [
+        // An access point in reach seen again, with no strength.
+        "$AP: $CHANGED ('$NM.AccessPoint', {'LastSeen': <12090>}, @as [])",
+        // A scan's bookkeeping, a bitrate, a lease renewed, connectivity checked: every few seconds.
+        "$DEVICE: $CHANGED ('$NM.Device.Wireless', {'LastScan': <int64 4180223>}, @as [])",
+        "$DEVICE: $CHANGED ('$NM.Device.Wireless', {'Bitrate': <uint32 866700>}, @as [])",
+        "$DEVICE: $NM.Device.Wireless.AccessPointAdded (objectpath '$AP',)",
+        "$NM_PATH/DHCP4Config/5: $CHANGED ('$NM.DHCP4Config', {'Options': <{'expiry': <'1765100000'>}>}, @as [])",
+        "$NM_PATH: $CHANGED ('$NM', {'Connectivity': <uint32 4>}, @as [])",
+        "Monitoring signals from all objects owned by $NM", "", ": ", "/", "/: ", "/x: PropertiesChanged",
+    ] { assert nm_said(line) == .Nothing }
+}
+
+test "a strength is read as gvariant prints it and never above 100" {
+    assert strength("{'Strength': <byte 0x48>}") == .Some(72)
+    assert strength("{'Strength': <byte 0xff>}") == .Some(100)
+    assert strength("{'Strength': <byte 7>}") == .Some(7)
+    for none in ["{'LastSeen': <1>}", "{'Strength': <'loud'>}", "{'Strength': <byte 0x100>}", "{'Strength': <", ""] {
+        assert strength(none) is .None
+    }
+    assert gvariant_keys("('x', {'Strength': <byte 0x48>, 'LastSeen': <12>}, @as [])") == ["Strength", "LastSeen"]
+    assert gvariant_keys("").is_empty()
+    assert gvariant_keys("': <': <").is_empty()
+}
+
+test "gdbus calls answer with an object path" {
+    assert object_path("(objectpath '$DEVICE',)\n") == .Some(DEVICE)
+    assert object_path("(<objectpath '$AP'>,)") == .Some(AP)
+    assert object_path("(<objectpath '/'>,)") == .Some("/")
+    assert object_path("(objectpath 'x',)") is .None
+    assert object_path("Error: GDBus.Error:$NM.UnknownDevice: No device found for the requested iface.") is .None
+}
+
+test "only a sink the server or a card changes the sound status" {
+    for line in [
+        "Event 'change' on sink #49", "Event 'new' on sink #61", "Event 'remove' on sink #61",
+        "Event 'change' on server #-1", "Event 'change' on card #45",
+    ] { assert sound_said(line) }
+    for line in [
+        "Event 'new' on sink-input #120", "Event 'remove' on source-output #7", "Event 'new' on client #300",
+        "Event 'change' on source #50", "Connection failure: Connection refused", "", "Event '",
+    ] { assert !sound_said(line) }
+}
+
+fn wifi() -> Reading {
+    Reading {
+        network: .Some(ic.fake.json(r#"{"connected": true, "kind": "wifi", "name": "Home Fiber", "signal": 72}"#)),
+        sound: .Some(ic.fake.json(r#"{"volume": 40, "muted": false, "output": "Speakers"}"#)),
+        power: .Some(ic.fake.json(r#"{"battery": false, "percent": null, "charging": null}"#)),
+        lock: .Some(ic.fake.json(r#"{"enabled": false, "idleMinutes": 5}"#)),
+    }
+}
+
+fn watcher() -> Watcher {
+    Watcher { paths: ic.os.Paths { root: "/os" }, reading: wifi(), hears_signals: true, access_point: .Some("/ap/7") }
+}
+
+test "the strength of the access point in use is taken without reading anything" {
+    let w = watcher()
+    assert w.heard_nm(.Strength { path: "/ap/7", signal: 60 })
+    assert ic.json.count(w.reading.value(), "/network/signal") == .Some(60)
+    // The same again is no news; another access point in reach is none of the status's business.
+    assert !w.heard_nm(.Strength { path: "/ap/7", signal: 60 })
+    assert !w.heard_nm(.Strength { path: "/ap/9", signal: 20 })
+    assert w.stale.is_empty()
+    // Moving to another access point forgets this one and reads the network again.
+    assert !w.heard_nm(.Moved)
+    assert w.access_point is .None
+    assert w.stale == [.Network]
+    assert !w.heard_nm(.Strength { path: "/ap/7", signal: 10 })
+    // On a wire there is no signal to take.
+    let wired = wifi()
+    wired.network = .Some(ic.fake.json(r#"{"connected": true, "kind": "ethernet", "name": "Wired", "signal": null}"#))
+    assert !wired.take_signal(50)
+}
+
+test "a reading is the bars shape with the lock beside it" {
+    assert wifi().value() == ic.fake.json(r#"{
+        "network": {"connected": true, "kind": "wifi", "name": "Home Fiber", "signal": 72},
+        "sound": {"volume": 40, "muted": false, "output": "Speakers"},
+        "power": {"battery": false, "percent": null, "charging": null},
+        "updateStaged": false,
+        "lock": {"enabled": false, "idleMinutes": 5}
+    }"#)
+    assert jsonx.encode(Reading {}.value())
+        == "{\"lock\":null,\"network\":null,\"power\":null,\"sound\":null,\"updateStaged\":false}"
+}
+
+test "the state reads as a line for a person" {
+    assert human(wifi().value()) == "Wi-Fi Home Fiber (72%) · sound 40%"
+    let busy = wifi()
+    busy.power = .Some(ic.fake.json(r#"{"battery": true, "percent": 9, "charging": true}"#))
+    busy.update_staged = true
+    busy.lock = .Some(ic.fake.json(r#"{"enabled": true, "idleMinutes": 5}"#))
+    assert human(busy.value())
+        == "Wi-Fi Home Fiber (72%) · sound 40% · battery 9%, charging · update ready · screen lock on"
+    assert human(Reading {}.value()) == "network unknown · sound unknown"
+    let cases = [
+        (r#"{"network": {"connected": false}, "sound": {"output": null}}"#, "offline · no speaker"),
+        (r#"{"network": {"connected": true, "kind": "ethernet"}, "sound": {"output": "x", "muted": true}}"#, "wired · muted"),
+        (r#"{"network": {"connected": true, "kind": "wifi", "name": "a"}, "power": {"battery": true}}"#, "Wi-Fi a · sound unknown · battery"),
+        (r#"{"network": {"connected": true, "kind": "wifi"}}"#, "Wi-Fi · sound unknown"),
+    ]
+    for (state, said) in cases { assert human(ic.fake.json(state)) == said }
+}
+
+test "the update and the lock are read from their files" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let w = Watcher { paths: ic.os.Paths { root: "/os" }, stale: [.Update, .Lock] }
+        w.read()
+        assert !w.reading.update_staged
+        assert w.reading.lock == .Some(ic.fake.json(r#"{"enabled": false, "idleMinutes": 5}"#))
+        ic.fake.file("/os/run/ostree/staged-deployment", "")
+        w.read()
+        // Nothing said the folder changed.
+        assert !w.reading.update_staged
+        w.mark(.Update)
+        w.read()
+        assert w.reading.update_staged
+        assert w.stale.is_empty()
+    }
+}
+
+test "a part that cannot be read is said once and again only after it could" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Test, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let w = watcher()
+        let broken: Result<std.json.Value, ic.Fail> = .Err(ic.Fail { said: "nmcli is gone" })
+        for _ in 0..3 { assert w.part(.Network, "network", broken) is .None }
+        assert std.sys.Stdio.Capture.stderr_text()?.split("the network could not be read: nmcli is gone").len() == 2
+        assert w.part(.Network, "network", .Ok(.Null)) == .Some(.Null)
+        assert w.part(.Network, "network", broken) is .None
+        assert std.sys.Stdio.Capture.stderr_text()?.split("the network could not be read: nmcli is gone").len() == 3
+    }
+}
+
+test "the access point in use is asked of networkmanager" {
+    provide { std.sys.MemFs, bounded.Programs.Scripted } {
+        bounded.Script.on("gdbus call --system --dest $NM --object-path $NM_PATH", bounded.said("(objectpath '$DEVICE',)\n"))
+        bounded.Script.on("gdbus call --system --dest $NM --object-path $DEVICE", bounded.said("(<objectpath '$AP'>,)\n"))
+        assert active_access_point("wlan0") == .Some(AP)
+        let asked = bounded.Script.lines()
+        assert asked == [
+            "gdbus call --system --dest $NM --object-path $NM_PATH --method $NM.GetDeviceByIpIface wlan0",
+            "gdbus call --system --dest $NM --object-path $DEVICE --method org.freedesktop.DBus.Properties.Get $NM.Device.Wireless ActiveAccessPoint",
+        ]
+    }
+    provide { std.sys.MemFs, bounded.Programs.Scripted } {
+        bounded.Script.on("gdbus call", bounded.refused(1, "no such device"))
+        assert active_access_point("wlan0") is .None
+        // On none, NetworkManager answers the root.
+        bounded.Script.on("gdbus call --system --dest $NM --object-path $NM_PATH", bounded.said("(objectpath '$DEVICE',)\n"))
+        bounded.Script.on("gdbus call --system --dest $NM --object-path $DEVICE", bounded.said("(<objectpath '/'>,)\n"))
+        assert active_access_point("wlan0") is .None
+    }
+}
+
+/// The lines printed so far, without the first `skip`.
+fn printed(skip: u64) -> Vec<std.json.Value> needs { std.sys.Stdio.CaptureControl } {
+    let text = (try std.sys.Stdio.Capture.stdout_text()).ok() ?? ""
+    let lines = text.lines()
+    [ic.fake.json(line) for line in lines[skip..]]
+}
+
+test "a line is printed as it starts and each time something changed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        for name in ["nmcli", "wpctl", "pactl", "gdbus"] { bounded.Script.missing(name) }
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        ic.fake.file("/os/var/lib/intentic-os/screen-lock/idle-minutes", "7\n")
+        for news in [
+            ic.os.events.News.Started { tag: GDBUS },
+            .Line { tag: PACTL, text: "Event 'new' on client #300" },
+            // A folder in which nothing of ours changed prints nothing.
+            .Changed { tag: LOCK_FOLDER },
+            .Changed { tag: DEPLOYMENTS },
+        ] { ic.os.events.Happenings.happens(news.clone()) }
+        run(true)?
+        let lines = printed(0)
+        assert lines.len() == 1
+        assert ic.json.count(lines[0], "/lock/idleMinutes") == .Some(7)
+        assert ic.json.flag(lines[0], "/updateStaged") == .Some(false)
+        let asked = ic.os.events.Happenings.asked()
+        for source in ["gdbus monitor --system --dest $NM", "pactl subscribe", "power_supply", "/os/run/ostree", "/os/var/lib/intentic-os/screen-lock"] {
+            assert asked.any({ line => line.contains(source) })
+        }
+    }
+}
+
+test "nmcli stands in where there is no gdbus" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let w = Watcher { paths: ic.os.Paths { root: "/os" } }
+        let hub = ic.os.events.Events.open()?
+        defer ic.os.events.Events.close(move hub)
+        assert !w.heard(mut hub, .Missing { tag: GDBUS })
+        assert ic.os.events.Happenings.asked().any({ line => line.contains("nmcli monitor") })
+        assert !w.heard(mut hub, .Started { tag: NMCLI })
+        assert w.stale == [.Network] && !w.hears_signals
+        w.stale.clear()
+        assert !w.heard(mut hub, .Line { tag: NMCLI, text: "NetworkManager is running" })
+        assert w.stale.is_empty()
+        assert !w.heard(mut hub, .Line { tag: NMCLI, text: "wlan0: disconnected" })
+        assert w.stale == [.Network]
+        assert !w.heard(mut hub, .Missing { tag: NMCLI })
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("neither gdbus nor nmcli is here")
+    }
+}
+
+test "on intentic oss own system the base is asked and its files are followed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        for name in ["wpctl", "pactl"] { bounded.Script.missing(name) }
+        ic.os.base.scripted([(.Status, .Status(ic.os.base.standing([], "")))])
+        let links = [ic.os.base.link("eth0", "ethernet", "10.0.0.5/24", "", 0)].to_vec()
+        for signal in [72u64, 60, 48] { links.push(ic.os.base.link("wlan0", "wifi", "10.0.0.6/24", "Home Fiber", signal)) }
+        for link in links {
+            let reply = base.NetworkReply { links: [link.clone()], online: true }
+            ic.os.base.Replies.answers("\"Network\"", base.reply_text(.Network(reply)))
+        }
+        // It starts on a cable with no battery, and drifts from the moment it is on Wi-Fi. Each is followed by quiet.
+        for news in [ic.os.events.News.Changed { tag: BASE_FILES }, .Late, .Late, .Late, .Late, .Late] {
+            ic.os.events.Happenings.happens(news.clone())
+        }
+        run(true)?
+        let signals = [ic.json.count(line, "/network/signal") for line in printed(0)]
+        assert signals == [.None, .Some(72), .Some(60), .Some(48)]
+        let asked = ic.os.events.Happenings.asked()
+        for source in ["pactl subscribe", "folder /var/lib/os", "folder /run/os"] { assert asked.any({ line => line.contains(source) }) }
+        assert !asked.any({ line => line.contains("gdbus") || line.contains("ostree") })
+        assert !bounded.Script.lines().any({ line => line.contains("nmcli") })
+    }
+}
+
+test "an update that waits is the bases own word" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.scripted([(.Status, .Status(ic.os.base.standing([], "bb"))), (.Status, .Status(ic.os.base.standing([], "")))])
+        let w = Watcher { paths: ic.os.Paths.here(), on_base: true, stale: [.Update] }
+        w.read()
+        assert w.reading.update_staged
+        w.mark(.Update)
+        w.read()
+        assert !w.reading.update_staged
+    }
+}

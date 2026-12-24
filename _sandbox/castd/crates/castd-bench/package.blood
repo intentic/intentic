@@ -1,0 +1,16 @@
+/// castd-bench: one viewer of a castd that measures what it is sent. `castd-bench` alone says how to call it.
+Package {
+    name: "castd_bench"
+    src: "src"
+    entry: "castd.bench.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    deps: [
+        Dep { name: "awslc", source: .Path { path: "../../../../_shared/awslc" }, allow_ffi: true }
+        Dep { name: "browser_wire", source: .Path { path: "../../../netd/crates/browser-wire" } }
+        Dep { name: "cast_core", source: .Path { path: "../cast-core" }, allow_ffi: true }
+        Dep { name: "cast_server", source: .Path { path: "../cast-server" }, caps: [.Net, .Clock, .Random, .Fs, .Scheduler], allow_ffi: true }
+        Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" } }
+        Dep { name: "reactor", source: .Path { path: "../../../../_shared/reactor" }, caps: [.Net], allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: [] }
+}

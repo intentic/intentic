@@ -1,0 +1,81 @@
+/// The span kinds and what they carry. The app's `Spans.kt` holds the same numbers; change both together.
+namespace mobile.render
+
+pub const SPAN_BOLD: i32 = 1
+pub const SPAN_ITALIC: i32 = 2
+/// Inline code, on the wash the app gives it in each look.
+pub const SPAN_CODE: i32 = 3
+/// A fenced code block's lines, on the well the app gives them in each look.
+pub const SPAN_BLOCK: i32 = 4
+// 5 was a literal foreground colour, which code no longer carries (`SPAN_SYNTAX`).
+pub const SPAN_LINK: i32 = 6
+/// `arg` is the heading level, 1 to 6.
+pub const SPAN_HEADING: i32 = 7
+/// A table, drawn monospace so its padded columns line up.
+pub const SPAN_TABLE: i32 = 8
+/// A tool call's line; `arg` is 0 while it runs, 1 once done.
+pub const SPAN_TOOL: i32 = 9
+pub const SPAN_STRIKE: i32 = 10
+pub const SPAN_QUOTE: i32 = 11
+/// A one-line summary of the agent's reasoning, drawn muted and italic.
+pub const SPAN_THINKING: i32 = 12
+/// A checklist item; `arg` is 0 pending, 1 in progress, 2 done.
+pub const SPAN_TODO: i32 = 13
+/// Secondary text: a notice, an answered card, a file a prompt carried.
+pub const SPAN_MUTED: i32 = 14
+/// A card's title line.
+pub const SPAN_TITLE: i32 = 15
+/// A range a tap acts on; `arg` is `press(action, value)`: an `ACT_*` and what it acts on.
+pub const SPAN_PRESS: i32 = 16
+/// One of the web's glyphs, drawn over the one placeholder character it covers; `arg` is `glyph | tone << 8`.
+pub const SPAN_ICON: i32 = 17
+/// Text in one of the theme's inks; `arg` is a `TONE_*`.
+pub const SPAN_TONE: i32 = 18
+/// Text at `arg` percent of the row's size: the web's meta tier.
+pub const SPAN_SIZE: i32 = 19
+/// The code face, with no background: a path, a command.
+pub const SPAN_MONO: i32 = 20
+/// The lines it covers start `arg` dp in: what a row's opened material hangs from.
+pub const SPAN_INDENT: i32 = 21
+/// A tool's output: monospace on the theme's inset, scrolled sideways rather than wrapped, like a code block.
+pub const SPAN_OUTPUT: i32 = 22
+/// A line of a diff; `arg` is 1 added, 2 removed.
+pub const SPAN_DIFF: i32 = 23
+/// Text pushed to the far edge of its line, after the tab the row put before it: a tool's "3 matches".
+pub const SPAN_END: i32 = 24
+/// A token of highlighted code; `arg` is its role, a `SYNTAX_*`, which the app draws in that look's colour for it.
+pub const SPAN_SYNTAX: i32 = 25
+
+// What a code token is (`SPAN_SYNTAX`'s `arg`): the approved mock's `.code` classes (keyword, string, function, number)
+// and the web's comment. Roles rather than colours, so the app paints them per look and a look change renders nothing
+// again. Anything else in a block keeps the text's own ink, as the mock leaves it.
+pub const SYNTAX_KEYWORD: i32 = 1
+pub const SYNTAX_STRING: i32 = 2
+pub const SYNTAX_FUNCTION: i32 = 3
+pub const SYNTAX_NUMBER: i32 = 4
+pub const SYNTAX_COMMENT: i32 = 5
+
+/// Opens or folds part `value` of the row (`Request::Fold`).
+pub const ACT_FOLD: i32 = 1
+/// Goes where the row's target `value` says (`Core.rowTarget`): a web address, `file:<path>`, `agent:<id>`.
+pub const ACT_TARGET: i32 = 2
+/// Shows every run's steps (`value` 1), or folds them all again (0): the app's own setting, sent as `RowSettings`.
+pub const ACT_STEPS: i32 = 3
+
+/// A press span's `arg`.
+pub fn press(action: i32, value: i32) -> i32 { (action << 16) | (value & 0xffff) }
+
+// The theme's inks (`SPAN_TONE`, and an icon's colour).
+pub const TONE_CONTENT: i32 = 0
+pub const TONE_MUTED: i32 = 1
+pub const TONE_SUBTLE: i32 = 2
+pub const TONE_ACCENT: i32 = 3
+pub const TONE_LINK: i32 = 4
+pub const TONE_DANGER: i32 = 5
+pub const TONE_SUCCESS: i32 = 6
+pub const TONE_WARNING: i32 = 7
+
+/// The web's meta tier (`text-2xs` under a `text-sm` answer): a tool line, a notice, a checklist.
+pub const META: i32 = 87
+/// What an icon stands on: U+FFFC, which a text view draws nothing for unless a span replaces it.
+pub const GLYPH_PLACE: str = "\u{FFFC}"

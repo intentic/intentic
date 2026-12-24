@@ -1,0 +1,223 @@
+/// THE ONE FLOW THAT REPLACES A SANDBOX'S CONTAINER: an update, a rebuild, a rollback, the checkout's own build, a
+/// reshape. It swaps this machine's container onto a different image (or a different shape) and keeps /work, /history,
+/// the tunnel and every setting the container carries.
+///
+/// The steps are in files of their own, in the order they run: what the sandbox is now ([[read_subject]]), what it moves
+/// onto ([[target_of]]), the run line that image answers ([[line_for]]), and the cutover ([[install]]). Everything up to
+/// the cutover leaves the running container alone.
+namespace ic.sandbox.recreate
+
+/// Which recreate this is.
+@derive(Eq, Show)
+pub enum Mode {
+    /// `force` is the owner saying they mean to leave a locally built image behind. `recreate` is the owner's
+    /// `--recreate`: swap the container even when the release could go into the running one.
+    Update { channel: Option<str>, force: bool, recreate: bool },
+    Rebuild { hash: str },
+    /// `to` names an older kept build or a release version; `.None` is the version left last.
+    Rollback { to: Option<str> },
+    Dev,
+    /// The sandbox's own image again, in the shape `ask` comes to.
+    Reshape { ask: ic.shape.Ask },
+}
+
+/// Whether the new container is tried out on a copy of the sandbox's stores before the old one stops: the target image
+/// is asked what its state conversions would do to this sandbox's data. `Skip` is the owner's `--skip-preflight`, which
+/// lifts the one refusal it makes. Every applied verb runs it, a reshape included: a reshape recreates from the tag the
+/// container was run from, and a `prepare` since then may have moved that tag onto a newer build.
+@derive(Copy, Eq, Show)
+pub enum Preflight { Run, Skip }
+
+pub fn run(mode: Mode, slug: Option<str>, preflight: Preflight) needs { ic.Device } fails { ic.Fail } {
+    let _ = recreate(Run { mode: mode.clone(), reach: .Applied, preflight }, slug)?
+    // The new container's egress rules, once the swap has settled.
+    ic.sandbox.egress.after_start_of(slug)
+}
+
+/// Recreates the sandbox where it is, on its own image and in its own shape, with `previous_key` (a host file) mounted as
+/// its previous at-rest key in place of the one it mounts now. Only a restore asks for this: another sandbox's stores
+/// come in with the key they are encrypted with. The key is a parameter, never read from the environment here: a
+/// variable left set in a shell would otherwise replace the previous key on every update, and fail every update once its
+/// file was gone.
+pub fn run_with_previous_key(slug: str, previous_key: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let again = Run { mode: .Reshape { ask: ic.shape.Ask {} }, reach: .Applied, preflight: .Skip, previous_key: previous_key.clone() }
+    let _ = recreate(again, .Some(slug.clone()))?
+    ic.sandbox.egress.after_start(slug)
+}
+
+/// `ic sandbox prepare`: the pull and the environment's rebuild, taken off the click. Runs against a live sandbox that
+/// keeps serving throughout, and leaves the container untouched whether it succeeds or fails.
+///
+/// `auto` is the machine agent's background tick, which offers a half-minute restart without anyone clicking Download
+/// first. The same flow with three edges softened, each because nobody is watching: a pinned or locally built sandbox is
+/// skipped rather than offered the channel it deliberately left, low disk is "not now" rather than a warning scrolled
+/// past, and a container parked by an interrupted recreate is left exactly where a person's command left it.
+pub fn prepare(slug: Option<str>, channel: Option<str>, auto: bool) needs { ic.Device } fails { ic.Fail } {
+    let mode: Mode = .Update { channel: channel.clone(), force: false, recreate: false }
+    let _ = recreate(Run { mode, reach: .Staged, auto }, slug)?
+}
+
+/// `ic sandbox reshape`: the same image, a different share of this machine. Always a named slug: the verb changes a
+/// container's privileges, and "the one sandbox here" is not a thing to guess at for that.
+///
+/// The ask is laid over the shape saved for the next restart when there is one, else over what runs. An empty ask is
+/// allowed only when a shape is saved: it is how that shape is applied NOW, the same as `ic sandbox restart`.
+pub fn reshape(slug: str, ask: ic.shape.Ask, preflight: Preflight) needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    if ic.docker.container_exists(container) {
+        ic.sandbox.desired.adopt_legacy(slug, container)?
+        // An ask that moves neither switch changes the swap, the memory cap and the CPUs in the running sandbox with no
+        // restart where it can. Never a loop: what that path hands back here names both switches.
+        if !ask.is_empty() && !ask.names_a_switch() {
+            ic.sandbox.desired.set(slug, ask, .Now, preflight)?
+            return
+        }
+    }
+    if ask.is_empty() && ic.record.read(slug)?.desired is .None {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed.",
+                .Some("the command names no change."),
+                .Some("give at least one of --memory, --cpus, --privileged, --gpus, --swap."),
+            ),
+        }
+    }
+    // The switches cannot be misspelled; the caps and the swap can.
+    ic.shape.Shape {}.with(ask).check_spelling()?
+    let _ = recreate(Run { mode: .Reshape { ask: ask.clone() }, reach: .Applied, preflight }, .Some(slug.clone()))?
+    ic.sandbox.egress.after_start(slug)
+}
+
+/// The run line a restart onto `shape` would use, as the image this sandbox runs answers it, with nothing touched: what
+/// a live change of the caps reads `--memory`, `--memory-swap` and `--cpus` off, so docker is updated to exactly what a
+/// restart would have given it.
+pub fn planned_run(slug: str, shape: ic.shape.Shape) -> Vec<str> needs { ic.Device } fails { ic.Fail } {
+    let check = Run { mode: .Reshape { ask: shape.as_ask() }, reach: .Checked, preflight: .Skip }
+    let .Some(argv) = recreate(check, .Some(slug.clone()))? else {
+        fail ic.Fail { said: "$slug's image answered no run line for its new shape." }
+    }
+    argv
+}
+
+/// The flow. Answers the run line for a run that only checks a shape, and `.None` for every other.
+priv fn recreate(run: Run, given: Option<str>) -> Option<Vec<str>> needs { ic.Device } fails { ic.Fail } {
+    if !ic.docker.cli_present() {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed.",
+                .Some("Docker is not installed on this device."),
+                .Some("run this on the device that runs the sandbox."),
+            ),
+        }
+    }
+    let slug = ic.sandbox.resolve_slug(given, "ic sandbox ${run.verb()}")?
+    if run.auto && !keeps(slug) { return .None }
+    // One ic at a time on a sandbox; a background run comes back on its next tick rather than queueing behind a person.
+    let .Some(held) = ic.sandbox.lock.hold(slug, if run.auto { .Skip } else { .Block })? else {
+        ic.ui.Screen.note("another ic run is working on $slug — skipping this background run.")
+        return .None
+    }
+    defer held.release()
+    stand_up(slug, run.auto)?
+    // A share saved by an ic older than the record's `desired_*` keys becomes one of them before anything reads the
+    // record.
+    ic.sandbox.desired.adopt_legacy(slug, ic.sandbox.container_of(slug))?
+    if run.reach is .Staged && !room_to_prepare(slug, run.auto)? { return .None }
+    let .Some(subject) = read_subject(run, slug)? else { return .None }
+    let log = ic.logfile.Log.create_named("recreate", "recreate-${run.verb()}")?
+    defer log.close()
+    if run.reach is .Staged {
+        stage_told(run, mut subject, log)?
+        return .None
+    }
+    let nobody = ic.sandbox.preparing.news()
+    defer nobody.release()
+    let .Some(target) = target_of(run, mut subject, nobody, log)? else { return .None }
+    if run.applies() { last_no(run, subject, target, log)? }
+    let line = line_for(run, subject, target, log)?
+    // A check ends here: the image has answered for this shape, and nothing has been pinned, recorded or stopped.
+    if run.reach is .Checked { return .Some(line.argv.clone()) }
+    install(run, subject, target, line, log)?
+    .None
+}
+
+/// Whether a background run acts on this sandbox: it updates only the sandboxes this side created. The other side's
+/// machine agent prepares and swaps its own, against its own records, unless that side has fallen silent and this run
+/// adopts it.
+priv fn keeps(slug: str) -> bool needs { ic.Device } {
+    match ic.sandbox.side.unattended(slug) {
+        .Theirs { side } => {
+            ic.ui.Screen.note("$slug: ${ic.sandbox.side.sentence(side)}")
+            false
+        },
+        .Adopted { adoption } => {
+            ic.ui.Screen.note("$slug: ${adoption.sentence()}")
+            true
+        },
+        // The keeper's own round is also its heartbeat.
+        .Ours => {
+            let _ = ic.sandbox.side.beat(slug)
+            true
+        },
+    }
+}
+
+/// THE LAST MOMENT A "NO" COSTS NOTHING: the image to run is final, and the rollback pin, the swap's record and the
+/// cutover are all still ahead. The swap gate is before the pre-flight, so a long hold is followed by a check of the
+/// data as it is when the restart is let through, not as it was when the build finished.
+priv fn last_no(run: Run, subject: Subject, target: Target, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    if run.mode is .Dev { hold_at_swap_gate() }
+    if run.preflight is .Skip {
+        ic.ui.Screen.stage(.Check, "skipping the state-conversion pre-flight (--skip-preflight).")
+        return
+    }
+    // A rollback is the way off a failing version, and a reshape stays on the running one: neither is held to a check
+    // its image could not run.
+    let if_broken: ic.sandbox.preflight.IfBroken = match run.mode {
+        .Rollback { .. } | .Reshape { .. } => .Warn,
+        _ => .Stop,
+    }
+    ic.sandbox.preflight.check(subject.container, subject.slug, target.image, dev_mounts(), run.verb(), if_broken, log)?
+}
+
+/// A swap still on the record is over the moment a person starts another. One on probation is superseded (its parked
+/// container is the one the next cutover removes). One that was interrupted is finished or undone first, the way the
+/// watch does it: whether the new version runs is docker's to say, and a record put back to the version before it while
+/// the new one runs would name the wrong way back. One still cutting over is another run's, and refused.
+pub fn supersede_swap(slug: str, saved: ic.record.ChannelRecord) -> ic.record.ChannelRecord
+    needs { ic.Device } fails { ic.Fail }
+{
+    let standing = settled_cutover(slug, saved)?
+    if standing.swap is .None { return standing }
+    ic.sandbox.probation.settle(slug, standing, false)?
+}
+
+/// The record once no cutover is left on it: as it was, or what finishing the interrupted one left.
+fn settled_cutover(slug: str, saved: ic.record.ChannelRecord) -> ic.record.ChannelRecord needs { ic.Device } fails { ic.Fail } {
+    let .Some(swap) = saved.swap else { return saved.clone() }
+    if !(swap.phase is .Cutover) { return saved.clone() }
+    if ic.sandbox.probation.cutover_in_progress(swap, ic.util.now_ms()) {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed.",
+                .Some(
+                    "another ic run is swapping $slug right now, from another terminal or the other side of this computer.",
+                ),
+                .Some("run the same command again once it has finished."),
+            ),
+        }
+    }
+    let looked = ic.sandbox.probation.watch_one(slug)?
+    ic.ui.Screen.note(looked.sentence())
+    let after = ic.record.read(slug)?
+    if after.swap is .Some(left) && left.phase is .Cutover {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed: an earlier swap of $slug was interrupted, and it could not be finished or undone.",
+                .Some("${looked.reason ?? "docker did not say where it stands"}."),
+                .Some("run the same command again once docker answers."),
+            ),
+        }
+    }
+    after
+}

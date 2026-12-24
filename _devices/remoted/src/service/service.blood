@@ -1,0 +1,32 @@
+/// The lock screen and admin prompts service (Windows): `intentic-remoted service install|uninstall|status|run` and the
+/// SYSTEM helper it keeps in the session on the computer's screen (`intentic-remoted desktop-helper`). Opt-in: the
+/// machine agent installs it only when the owner asks (`remote_service`), with one administrator's yes.
+///
+/// - **Why a service at all.** A process of the person's own cannot see or type into the secure desktop: the sign-in
+///   and lock screen's password box, a UAC prompt, Ctrl+Alt+Del. A process running as SYSTEM in that session can, and
+///   only a service can start one there (and send Ctrl+Alt+Del).
+/// - **One binary.** The service is this program, copied to `%ProgramData%\Intentic\Remoted\bin` (which only an
+///   administrator can write, so the user's own programs cannot swap the code that runs as SYSTEM). It starts the
+///   helper, also this program, as SYSTEM in the console session, following the console from session to session.
+/// - **A capture and input backend, not a second stack.** The helper duplicates monitors and types input for the
+///   person's remoted over a local pipe (cast-win's `helper`, which `windows/helper.blood` calls as `Screens`); remoted keeps the encoder, viewers, clipboard and sound,
+///   and runs its screens on the helper whenever it reaches it, on its own duplication otherwise.
+/// - **Who may connect.** The pipe's access list names SYSTEM and the user who installed it; the helper accepts only a
+///   process in its own session running from one of the paths installed (`--client`, the agent's own remoted), and only
+///   after it says the per-boot secret the service writes where only that user can read it. remoted in turn checks the
+///   pipe's server runs from the service's own path in its session. Nothing listens on a network.
+/// - **Administrator runs** (`service admin-run`: `windows/admin_run.blood` and `windows/admin_runs.blood`). The helper also
+///   starts a command for the person's remoted with the signed-in person's own elevated token in their session, which is what
+///   clicking Yes on a UAC prompt gives, and relays its output and exit code back: on a pipe and a protocol of their own, with
+///   the same checks, and only with a grant that a sandbox key pinned at install (`--trust`) signed for exactly that
+///   PowerShell command, and, where that sandbox's hsig/1 key was pinned too (`--trust-pq`), signed with it as well.
+namespace remoted.service
+
+/// `intentic-remoted service …` where there is no such service: the exit code.
+pub fn not_here(args: [str]) -> u32 needs { std.sys.Fs, std.sys.Stdio } {
+    if !args.is_empty() && args[0] == "admin-run" { return remoted.service.admin.not_windows(args[1..]) }
+    let _ = (try std.sys.Stdio.write_out(std.bytes.of_str(
+        "{\"reason\":\"the lock screen and admin prompts service is for Windows; this computer's own sign-in screen is not served\",\"supported\":false}\n",
+    ))).is_ok()
+    0
+}

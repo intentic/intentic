@@ -1,0 +1,37 @@
+namespace cast.x11
+
+/// Has the server show part of the screen on a monitor of this name, as RandR 1.5's SetMonitor does.
+priv fn add_monitor(mut c: Connection, name: str, x: u16, y: u16, w: u16, h: u16)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let .Some(randr) = c.extension("RANDR")? else { return }
+    let atom: u32 = c.atom(name)?
+    let _ = c.ask(cast.x11.wire.query_version(randr.major, 1, 5), 32)?
+    c.must(cast.x11.wire.request(randr.major, 43, [
+        c.root.root, atom, 0, x.to_u32() | (y.to_u32() << 16), w.to_u32() | (h.to_u32() << 16), 100, 100,
+    ]))?
+}
+
+test "a screen's monitors are listed with their places and names" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        let .Some(s) = cast.x11.testing.xvfb(430, false) else { return }
+        defer cast.x11.testing.stop(move s)
+        let (screen, alone): (cast.geometry.Size, Vec<Monitor>) = monitors(s.display)?
+        assert screen == cast.geometry.Size { w: 320, h: 240 }
+        assert alone.len() == 1 && (alone[0].width, alone[0].height) == (320u16, 240u16)
+        let c: Connection = connect(s.display)?
+        let added: std.Result<(), cast.x11.wire.Error> = try add_monitor(mut c, "TEST-RIGHT", 160, 0, 160, 240)
+        // The server keeps it when the client that made it is gone.
+        c.close()
+        assert added.is_ok()
+        let (_, two): (cast.geometry.Size, Vec<Monitor>) = monitors(s.display)?
+        let right: Option<Monitor> = two.find({ m => m.name == "TEST-RIGHT" })
+        assert right == .Some(Monitor { name: "TEST-RIGHT", primary: false, x: 160, y: 0, width: 160, height: 240 })
+    }
+}
+
+test "a display that is not there has no monitors to list" {
+    provide { std.sys.Host, std.Log.Null, Native } {
+        assert (try monitors(Display { name: ":429", authority: .None })).is_err()
+        assert (try monitors(Display { name: "nowhere", authority: .None })).is_err()
+    }
+}

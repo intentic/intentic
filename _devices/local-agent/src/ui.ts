@@ -133,7 +133,7 @@ const ESTIMATE_FLOOR_SECONDS = 20;
 
 /**
  * A duration as a person would say it: precise while that's interesting, rounded once it isn't. Counted in whole tenths
- * and minutes, half up, as ui.rs's human_duration counts them: floating point would round 150 ms one way here and the
+ * and minutes, half up, as ui.blood's human_duration counts them: floating point would round 150 ms one way here and the
  * other way there.
  */
 export const humanDuration = (milliseconds: number): string => {

@@ -1,0 +1,58 @@
+/// A hub that says what a test says happened.
+namespace ic.os.events
+
+/// How a test says what a program is told, and reads back what it listens to.
+pub shareable service Happenings {
+    /// One more thing happens. After the last of them the program is told it is over.
+    fn happens(move news: News);
+    /// What the program asked to hear of, oldest first: `follow <command line>`, `folder <path>`, `devices <subsystem>`,
+    /// `input`, `run <command line>`, `readable <fd>`, `forget <fd>`.
+    fn asked() -> Vec<str>;
+}
+
+priv struct Stage {
+    news: std.VecDeque<News>
+    asked: Vec<str> = []
+}
+
+/// A hub for tests. [[News.Late]] moves the clock on by what the program would have waited, and [[News.Rung]] comes once
+/// another task has rung.
+pub layer Events.Scripted: Events, Happenings needs { std.sys.Clock } {
+    let stage: std.sync.Shared<std.sync.Mutex<Stage>> =
+        std.sync.Shared.new_mutex<Stage>(Stage { news: std.VecDeque.new<News>() })
+    let rings: std.sync.Shared<std.sync.Semaphore> = std.sync.Shared.new(std.sync.Semaphore.new(0))
+
+    fn happens(move news: News) { stage.with_mutex { mut s => s.news.push_back(news.clone()) } }
+    fn asked() -> Vec<str> { stage.with_mutex { s => s.asked.clone() } }
+
+    fn open() -> Hub fails { ic.Fail } { Hub {} }
+    fn follow(mut hub: Hub, tag: u32, what: str, cmd: bounded.Cmd, loud: bool) {
+        note(stage, "follow ${cmd.line()}")
+    }
+    fn folder(mut hub: Hub, tag: u32, dir: str) -> bool {
+        note(stage, "folder $dir")
+        true
+    }
+    fn devices(mut hub: Hub, tag: u32, subsystem: str) -> bool {
+        note(stage, "devices $subsystem")
+        true
+    }
+    fn input(mut hub: Hub, tag: u32) { note(stage, "input") }
+    fn run(mut hub: Hub, tag: u32, cmd: bounded.Cmd, limit: std.time.Duration) { note(stage, "run ${cmd.line()}") }
+    fn readable(mut hub: Hub, tag: u32, fd: i32) { note(stage, "readable $fd") }
+    fn forget(mut hub: Hub, fd: i32) { note(stage, "forget $fd") }
+    fn bell(mut hub: Hub) -> Bell fails { ic.Fail } { Bell { rings: .Some(rings.share()) } }
+
+    fn next(mut hub: Hub, within: Option<std.time.Duration>) -> News {
+        let .Some(news) = stage.with_mutex({ mut s => s.news.pop_front() }) else { return .Over }
+        if news is .Late && within is .Some(d) { std.sys.Clock.sleep(d) }
+        if news is .Rung { rings.with { s => s.acquire(1) } }
+        news
+    }
+
+    fn close(move hub: Hub) { let Hub { .. } = move hub }
+}
+
+priv fn note(stage: std.sync.Shared<std.sync.Mutex<Stage>>, what: str) {
+    stage.with_mutex { mut s => s.asked.push(what.clone()) }
+}

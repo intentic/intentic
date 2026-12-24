@@ -1,0 +1,18 @@
+/// Which address a datagram leaves from, asked of the computer the test runs on.
+namespace cast.rtc.route_tests
+
+fn v4(octets: [u8; 4], port: u16) -> std.sys.SocketAddr { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets(octets), port) }
+
+test "a port bound to every address reaches a server from the one its route leaves by" {
+    provide { cast.rtc.Native } {
+        let everywhere = v4([0, 0, 0, 0], 4000)
+        assert cast.rtc.route_from(everywhere, v4([127, 0, 0, 1], 3478)) == .Some(v4([127, 0, 0, 1], 4000))
+        // One bound to an address leaves from there.
+        assert cast.rtc.route_from(v4([127, 0, 0, 5], 4000), v4([127, 0, 0, 1], 3478)) == .Some(v4([127, 0, 0, 5], 4000))
+        // A server of the other family is not reached at all.
+        let six = std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), 3478)
+        assert cast.rtc.route_from(everywhere, six) == .None
+        // Nowhere to send to is no route.
+        assert cast.rtc.route_from(everywhere, v4([255, 255, 255, 255], 3478)) == .None
+    }
+}

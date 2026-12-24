@@ -1,0 +1,557 @@
+/// One HTTP/2 connection (RFC 9113): many exchanges at once, each with a window of its own, so that a slow reader of one
+/// holds up nobody else.
+///
+/// The bytes of a body are kept by whoever uses the session. It says which exchange the next bytes of the connection
+/// belong to (receive.blood) and frames what each has to send (send.blood). What is here is who takes part, and how a
+/// connection begins and ends.
+///
+/// # Serving both versions of HTTP
+///
+/// `serve_any_http` is one door for HTTP/1.1 and HTTP/2, with or without TLS under it: the client's first bytes say which it
+/// speaks. After a handshake that agreed on `h2`, `serve_http2` leaves no choice.
+///
+///     .Accepted { stream, .. } => {
+///         l.serve_tls(stream, config)                                 // made with `alpn: ["h2", "http/1.1"]`
+///         l.serve_any_http(stream, reactor.http1.ServerOptions {}, reactor.http2.ServerOptions {})
+///     },
+///     .Request { stream, request, .. } => { let _ = l.reply(stream, reactor.http1.Response.new(200), b"hello\n") },
+///
+/// The same program answers both. On HTTP/1.1 the `Request` names the connection, and one follows the other. On HTTP/2 each
+/// request is a stream of its own, many at a time, which answers to the connection's name until `rename`. Everything a
+/// program does with an HTTP/1.1 stream works on it: `reply`, `respond`, `pipe`, `tie`, `reset`, `relay.ask` and
+/// `relay.answer`. What differs:
+///
+/// - After `Exchanged { reusable: false }` the exchange's stream closes, and the connection stays. A name that has to tell
+///   the two apart asks `connection_of(stream)`. `peer` answers for either.
+/// - `:authority` arrives as the `host` field. The pieces of a cookie arrive as one. No answer carries a field that belongs
+///   to an HTTP/1.1 connection: `connection`, `transfer-encoding` and their like are left out when the head is written.
+/// - There are no upgrades. A browser opens an HTTP/1.1 connection for a WebSocket, and `CONNECT` is the way to a stream of
+///   plain bytes: a 2xx to it makes the stream one.
+/// - A client that leaves breaks each exchange it had under way, with a cause. The connection's own `Closed` may come before
+///   theirs.
+/// - One request may be reset while the connection goes on. A request that was taken back before the program could see it is
+///   not told.
+/// - A client that never takes its answer holds the exchange for as long as it answers pings. `idle_after` on the exchange
+///   ends that.
+///
+/// A client puts `speak_http2` on a connection. `open_stream` then gives a stream for each exchange, which takes one `ask`,
+/// its body, and gives one `Response`:
+///
+///     l.speak_http2(connection, reactor.http2.ClientOptions {})
+///     if l.open_stream(connection, .Lane) is .Some(stream) { let _ = l.ask(stream, request) }
+///
+/// `open_stream` is `None` when the server takes no more at once, or none at all since it said goodbye. Nothing waits in line
+/// for a place, so a pool opens another connection or says 503. `Closed` with `Reset { code: 7 }` is a request the server has
+/// not looked at, which can be sent again.
+///
+/// **What a connection may cost.** `http2.ServerOptions` has the numbers. Bodies nobody has read yet add up to `memory` (2
+/// MiB) at most, because the client is given no more room than that. What is written and not sent adds up to the same and 2
+/// KiB for each request. The heads of open requests add up to `memory` once more. An idle connection holds 8 KiB. `streams`
+/// (256) is how many requests may be under way.
+///
+/// **What a hostile client may do.** Resets, and mistakes that would have this end reset something, come out of one
+/// allowance: 1000, and 33 a second after that. Frames that carry nothing have another: 10000, and 330 a second. A list of
+/// fields ends the connection when it goes on for more than 64 frames or 16 KiB past `head_bytes`. A client that reads
+/// nothing is not read either. Whoever goes past one of these gets `ENHANCE_YOUR_CALM`, and the connection ends.
+namespace reactor.http2
+
+@derive(Copy)
+pub struct ServerOptions {
+    /// What a request's head may hold. The names, the values and 32 bytes for each field are counted, as the RFC has it.
+    pub limits: reactor.http1.Limits = reactor.http1.Limits {}
+    /// How many requests a client may have under way at once.
+    pub streams: u64 = 256
+    /// How far the window of one request's body grows for a reader that keeps up. It starts at 65535.
+    pub window: u64 = 1048576
+    /// What all bodies of the connection may add up to here before they are read, and the same again for what is written and
+    /// not sent yet.
+    pub memory: u64 = 2097152
+    /// How long a client may take for its first words, and for a head it has begun.
+    pub head_patience: u64 = 30_000_000_000
+    /// Ask a client that has said nothing for this long whether it is still there. 0: never.
+    pub ask_after: u64 = 120_000_000_000
+    /// How long it may take to answer that.
+    pub answer_within: u64 = 30_000_000_000
+}
+
+@derive(Copy)
+pub struct ClientOptions {
+    /// What an answer's head may hold.
+    pub limits: reactor.http1.Limits = reactor.http1.Limits {}
+    /// Whether requests are for `https`, which the server is told with each.
+    pub https: bool = true
+    /// How many exchanges there may be at once. The server may allow fewer.
+    pub streams: u64 = 1024
+    pub window: u64 = 1048576
+    pub memory: u64 = 2097152
+    pub head_patience: u64 = 30_000_000_000
+    pub ask_after: u64 = 120_000_000_000
+    pub answer_within: u64 = 30_000_000_000
+}
+
+/// The window of a stream, and of the connection, before anybody widens it.
+const FIRST_WINDOW: u64 = 65535
+
+/// How many exchanges a server that has not said anything yet is taken to allow.
+priv const FIRST_STREAMS: u64 = 100
+
+/// Resets by the peer, and mistakes that make this end reset a stream: each has cost a request and its answer.
+priv const RESETS: u64 = 1000
+priv const RESETS_PER_SECOND: u64 = 33
+
+/// Frames that carry nothing: a few come with every exchange, and only somebody who wants to keep this end busy sends more.
+priv const NOISE: u64 = 10000
+priv const NOISE_PER_SECOND: u64 = 330
+
+/// How long a client that was told to go may still send requests that crossed with it, when it does not say that it heard.
+priv const LAST_CALL: u64 = 1_000_000_000
+
+/// What an exchange may always keep of what it writes, however many there are.
+priv const LEAST_ROOM: u64 = 2048
+
+@derive(Copy, Eq, Show)
+priv enum Hearing {
+    /// The answer to a request of ours.
+    Head
+    Body
+    /// It ended.
+    Nothing
+}
+
+/// An exchange's place in the session, from its first frame until the loop has let go of the stream that carries it, which
+/// can be later than its end.
+@derive(Copy)
+priv struct Flow {
+    taken: bool
+    /// Neither side has ended or reset it, or only one has.
+    open: bool
+    /// 0 as long as nothing was asked.
+    id: u32
+    name: reactor.Stream
+    method: Method
+    hears: Hearing
+    /// What is still to come of a body whose length has been said.
+    promised: Option<u64>
+    /// Answers before the real one, of which there may be a few and not a flood.
+    interim: u64
+    /// What the peer may still send, out of `most`, and how much of what it sent has not been read.
+    window: u64
+    most: u64
+    unread: u64
+    /// What the head counts for.
+    head: u64
+    /// What the stream may keep of what is written to it.
+    room: u64
+    /// What this end may still send. It can be below 0 when the peer has thought better of it.
+    credit: i64
+    said_end: bool
+    /// Its place is in line for room on the connection.
+    waits: bool
+}
+
+@derive(Copy)
+priv struct Place { id: u32, flow: u32 }
+
+/// A header list whose end has not come yet.
+priv struct Part { id: u32, ends: bool, frames: u64, since: u64, bytes: std.bytes.Bytes }
+
+@derive(Copy, Eq, Show)
+priv enum Parting {
+    No
+    /// The peer knows that it should go, and may not have heard yet.
+    Warned { until: u64 }
+    /// The last exchange has been named, and what is numbered higher is not looked at.
+    Last { id: u32 }
+}
+
+@derive(Copy)
+priv struct Options {
+    limits: reactor.http1.Limits
+    https: bool
+    streams: u64
+    window: u64
+    memory: u64
+    head_patience: u64
+    ask_after: u64
+    answer_within: u64
+    /// What a stream of the loop holds at most, each way.
+    stream_bytes: u64
+}
+
+pub struct Session {
+    priv options: Options
+    priv role: Role
+    priv flows: Vec<Flow>
+    priv free: Vec<u32>
+    /// The open flows by their number, in its order, which is the order they were opened in.
+    priv places: Vec<Place>
+    priv unpacker: Unpacker
+    priv packer: Packer
+    /// Where a list is packed before it is cut into frames.
+    priv packed: std.bytes.Bytes
+
+    // Receiving.
+    /// The bytes a client begins with have come, and the settings after them.
+    priv greeted: bool
+    priv settled: bool
+    priv part: Option<Part>
+    /// The data frame being read: whose it is, how much is to come, and the padding after it.
+    priv body_of: u32
+    priv body_left: u64
+    priv padding: u64
+    priv body_ends: bool
+    /// The highest number a peer has opened, or this end.
+    priv last_id: u32
+    /// What the peer may still send on all streams together, and how much of what it sent has not been read.
+    priv window: u64
+    priv unread: u64
+    /// How much the windows of all streams exceed what each starts with.
+    priv extra: u64
+    /// What the heads of all requests under way count for.
+    priv heads: u64
+    /// Exchanges the server will not look at any more, still to be told.
+    priv refused: Vec<u32>
+    /// Reading stopped because the peer takes nothing.
+    priv held_up: bool
+
+    // Sending.
+    priv credit: i64
+    priv first_credit: i64
+    priv allowed: u64
+    priv room: u64
+    /// Exchanges that have something to send and wait for room on the connection.
+    priv waiting: std.VecDeque<u32>
+
+    // The end.
+    priv over: bool
+    priv parting: Parting
+    /// The peer goes, with this for a reason.
+    priv leaving: Option<u32>
+    priv began_at: u64
+    priv heard_at: u64
+    priv asked_at: Option<u64>
+    priv resets: Allowance
+    priv noise: Allowance
+    /// Streams this end has reset, for which there may still be frames on their way, and the last few that ended.
+    priv dropped: Recent
+    priv ended: Recent
+}
+
+pub const NOBODY: u32 = 0xffff_ffff
+
+/// `stream_bytes` is what a stream of the loop holds each way.
+pub fn Session.serve(options: ServerOptions, stream_bytes: u64, now: u64) -> Session {
+    Session.new(.Server, Options {
+        limits: options.limits,
+        https: true,
+        streams: greatest(options.streams, 1),
+        window: least(greatest(options.window, FIRST_WINDOW), MOST_WINDOW),
+        memory: least(greatest(options.memory, FIRST_WINDOW), MOST_WINDOW),
+        head_patience: options.head_patience,
+        ask_after: options.ask_after,
+        answer_within: options.answer_within,
+        stream_bytes,
+    }, now)
+}
+
+pub fn Session.speak(options: ClientOptions, stream_bytes: u64, now: u64) -> Session {
+    Session.new(.Client, Options {
+        limits: options.limits,
+        https: options.https,
+        streams: options.streams,
+        window: least(greatest(options.window, FIRST_WINDOW), MOST_WINDOW),
+        memory: least(greatest(options.memory, FIRST_WINDOW), MOST_WINDOW),
+        head_patience: options.head_patience,
+        ask_after: options.ask_after,
+        answer_within: options.answer_within,
+        stream_bytes,
+    }, now)
+}
+
+/// The largest window there is.
+const MOST_WINDOW: u64 = 0x7fff_ffff
+
+priv fn Session.new(role: Role, options: Options, now: u64) -> Session {
+    Session {
+        options,
+        role,
+        flows: [],
+        free: [],
+        places: [],
+        unpacker: Unpacker.new(),
+        packer: Packer.new(),
+        packed: std.bytes.Bytes.new(),
+        greeted: role is .Client,
+        settled: false,
+        part: .None,
+        body_of: NOBODY,
+        body_left: 0,
+        padding: 0,
+        body_ends: false,
+        last_id: 0,
+        window: options.memory,
+        unread: 0,
+        extra: 0,
+        heads: 0,
+        refused: [],
+        held_up: false,
+        credit: FIRST_WINDOW.to_i64(),
+        first_credit: FIRST_WINDOW.to_i64(),
+        allowed: FIRST_STREAMS,
+        room: 0,
+        waiting: std.VecDeque.new(),
+        over: false,
+        parting: .No,
+        leaving: .None,
+        began_at: now,
+        heard_at: now,
+        asked_at: .None,
+        resets: Allowance.new(RESETS, RESETS_PER_SECOND, now),
+        noise: Allowance.new(NOISE, NOISE_PER_SECOND, now),
+        dropped: Recent.new(greatest(options.streams, 64)),
+        ended: Recent.new(16),
+    }
+}
+
+/// The first words: what the peer has to know before anything else.
+pub fn Session.greet(s: Session, mut out: reactor.Buffer) {
+    let client: bool = s.role is .Client
+    if client { out.push_str(PREFACE) }
+    write_frame(mut out, .Settings, 0, 0, 12)
+    if client { write_setting(mut out, ENABLE_PUSH, 0) } else { write_setting(mut out, MAX_CONCURRENT_STREAMS, s.options.streams.to_u32()) }
+    write_setting(mut out, MAX_HEADER_LIST_SIZE, least(s.options.limits.head_bytes, 0xffff_ffff).to_u32())
+    if s.options.memory > FIRST_WINDOW { write_window(mut out, 0, s.options.memory - FIRST_WINDOW) }
+}
+
+pub fn Session.is_over(s: Session) -> bool { s.over }
+pub fn Session.is_server(s: Session) -> bool { s.role is .Server }
+
+/// How many exchanges there are.
+pub fn Session.len(s: Session) -> u64 { s.flows.len() - s.free.len() }
+
+pub fn Session.name_of(s: Session, flow: u32) -> reactor.Stream { s.flows[flow.to_u64()].name }
+
+pub fn Session.rename(mut s: Session, flow: u32, name: reactor.Stream) { s.flows[flow.to_u64()].name = name }
+
+/// What every exchange is called, for whoever has to tell them all.
+pub fn Session.names(s: Session) -> Vec<reactor.Stream> {
+    let all: Vec<reactor.Stream> = []
+    for flow in s.flows { if flow.taken { all.push(flow.name) } }
+    all
+}
+
+/// Whether `flow` is still the exchange called `name`. Its place may have gone to another since.
+pub fn Session.is_named(s: Session, flow: u32, name: reactor.Stream) -> bool {
+    flow.to_u64() < s.flows.len() && s.flows[flow.to_u64()].taken && s.name_of(flow) == name
+}
+
+/// Whether both sides have not ended it yet.
+pub fn Session.is_open(s: Session, flow: u32) -> bool { s.flows[flow.to_u64()].open }
+
+/// Whether everything there was to send on it has gone, its end included.
+pub fn Session.has_said_end(s: Session, flow: u32) -> bool { s.flows[flow.to_u64()].said_end }
+
+/// Whether the peer has ended its side.
+pub fn Session.has_heard_end(s: Session, flow: u32) -> bool { s.flows[flow.to_u64()].hears is .Nothing }
+
+/// Whether a client can start another exchange now.
+pub fn Session.may_open(s: Session) -> bool {
+    s.role is .Client && s.is_welcome() && s.len() < least(s.options.streams, s.allowed)
+}
+
+fn Session.is_welcome(s: Session) -> bool { !s.over && s.parting is .No && s.leaving is .None && s.last_id < 0x7fff_fff0 }
+
+/// Holds a place for an exchange of ours. The server hears of it with the request.
+pub fn Session.reserve(mut s: Session) -> u32 {
+    let flow: u32 = s.take_place()
+    s.flows[flow.to_u64()].hears = .Head
+    flow
+}
+
+/// What the stream of an exchange may keep of what is written to it.
+pub fn Session.room_of(s: Session, flow: u32) -> u64 { s.flows[flow.to_u64()].room }
+
+fn Session.take_place(mut s: Session) -> u32 {
+    let room: u64 = s.options.stream_bytes
+    // The first few may keep a good deal, and the more there are the less is left for the next, so that all of them
+    // together stay within what the connection may cost.
+    let share: u64 = greatest(least((s.options.memory.saturating_sub(s.room)) / 8, room), least(LEAST_ROOM, room))
+    let flow: Flow = Flow {
+        taken: true,
+        open: false,
+        id: 0,
+        name: reactor.Stream.none(),
+        method: .Other,
+        hears: .Body,
+        promised: .None,
+        interim: 0,
+        window: FIRST_WINDOW,
+        most: FIRST_WINDOW,
+        unread: 0,
+        head: 0,
+        room: share,
+        credit: s.first_credit,
+        said_end: false,
+        waits: false,
+    }
+    s.room += share
+    if (try s.free.pop()).ok() is .Some(free) {
+        // The place may still be in line for the one that had it before, and is not in it twice.
+        flow.waits = s.flows[free.to_u64()].waits
+        s.flows[free.to_u64()] = flow
+        free
+    } else {
+        s.flows.push(flow)
+        (s.flows.len() - 1).to_u32()
+    }
+}
+
+/// Gives the exchange its number, which is higher than every one before it.
+fn Session.open(mut s: Session, flow: u32, id: u32) {
+    s.flows[flow.to_u64()].id = id
+    s.flows[flow.to_u64()].open = true
+    s.last_id = id
+    s.places.push(Place { id, flow })
+}
+
+/// Where an open flow is in `places`.
+priv fn Session.place_at(s: Session, id: u32) -> Option<u64> {
+    let from: u64 = 0
+    let to: u64 = s.places.len()
+    while from < to {
+        let middle: u64 = (from + to) / 2
+        if s.places[middle].id < id { from = middle + 1 } else { to = middle }
+    }
+    if from < s.places.len() && s.places[from].id == id { .Some(from) } else { .None }
+}
+
+fn Session.flow_of(s: Session, id: u32) -> Option<u32> {
+    // Most frames are for the newest or the only one.
+    if s.places.len() > 0 && s.places[s.places.len() - 1].id == id { return .Some(s.places[s.places.len() - 1].flow) }
+    if s.place_at(id) is .Some(at) { .Some(s.places[at].flow) } else { .None }
+}
+
+/// The number is used up, and frames that still carry it are for nobody.
+fn Session.close(mut s: Session, flow: u32) {
+    let at: u64 = flow.to_u64()
+    if !s.flows[at].open { return }
+    s.flows[at].open = false
+    s.flows[at].said_end = true
+    s.flows[at].hears = .Nothing
+    if s.place_at(s.flows[at].id) is .Some(place) { let _ = try s.places.remove(place) }
+    if s.body_of == flow {
+        s.body_of = NOBODY
+        s.body_ends = false
+    }
+}
+
+/// An exchange is through once both sides have said so.
+fn Session.settle(mut s: Session, flow: u32) {
+    let at: u64 = flow.to_u64()
+    if s.flows[at].open && s.flows[at].said_end && s.flows[at].hears is .Nothing {
+        s.ended.add(s.flows[at].id)
+        s.close(flow)
+    }
+}
+
+/// The loop has let go of the exchange. Its place is another's from now on. One that is still open is reset with `code`.
+pub fn Session.release(mut s: Session, flow: u32, code: u32, mut out: reactor.Buffer) {
+    let at: u64 = flow.to_u64()
+    s.reset(flow, code, mut out)
+    s.unread -= s.flows[at].unread
+    s.extra -= s.flows[at].most - FIRST_WINDOW
+    s.heads -= s.flows[at].head
+    s.room -= s.flows[at].room
+    s.flows[at].taken = false
+    s.free.push(flow)
+}
+
+/// Gives the exchange up. Frames for it that are on their way already are for nobody.
+pub fn Session.reset(mut s: Session, flow: u32, code: u32, mut out: reactor.Buffer) {
+    let at: u64 = flow.to_u64()
+    if !s.flows[at].open { return }
+    if !s.over { write_reset(mut out, s.flows[at].id, code) }
+    s.dropped.add(s.flows[at].id)
+    s.close(flow)
+}
+
+/// Takes no further exchange, and ends once the ones under way are through. A client is told twice: first that it should
+/// go, and which request was the last to be looked at only once it can have heard that, so that none is lost between.
+pub fn Session.retire(mut s: Session, mut out: reactor.Buffer, now: u64) {
+    if s.over || !(s.parting is .No) { return }
+    if s.role is .Server && s.settled {
+        write_goodbye(mut out, 0x7fff_ffff, NO_ERROR)
+        write_ping(mut out, 0, PARTING_PING)
+        s.parting = .Warned { until: now.saturating_add(LAST_CALL) }
+    } else {
+        s.name_last(mut out)
+    }
+}
+
+/// What the ping after the first goodbye carries, and the ones that ask whether anybody is there.
+const PARTING_PING: [u8; 8] = [103, 111, 111, 100, 32, 98, 121, 101]
+const ASKING_PING: [u8; 8] = [115, 116, 105, 108, 108, 32, 111, 107]
+
+fn Session.name_last(mut s: Session, mut out: reactor.Buffer) {
+    let id: u32 = if s.role is .Server { s.last_id } else { 0 }
+    s.parting = .Last { id }
+    write_goodbye(mut out, id, NO_ERROR)
+}
+
+/// Whether nothing is left to do: one side wanted to go, and every exchange is through.
+pub fn Session.is_through(s: Session) -> bool { (s.parting is .Last { .. } || s.leaving is .Some(_)) && s.len() == 0 }
+
+/// Why the peer went, when it said something else than that all was well.
+pub fn Session.reason(s: Session) -> Option<u32> { if s.leaving == .Some(NO_ERROR) { .None } else { s.leaving } }
+
+/// Says that the connection ends now, and why.
+pub fn Session.go_away(mut s: Session, code: u32, mut out: reactor.Buffer) {
+    if s.over { return }
+    s.over = true
+    // The number may be named again, and never a higher one.
+    let last: u32 = if s.parting is .Last { id } { id } else if s.role is .Server { s.last_id } else { 0 }
+    write_goodbye(mut out, last, code)
+}
+
+/// Forgets every exchange. Whoever uses the session tells them.
+pub fn Session.shut(mut s: Session) {
+    s.over = true
+    s.flows = []
+    s.free = []
+    s.places = []
+    s.waiting.clear()
+    s.refused = []
+    s.part = .None
+}
+
+/// When the session has to be looked at even if nothing comes.
+pub fn Session.deadline(s: Session) -> Option<u64> {
+    if s.over { return .None }
+    let due: u64 = std.u64.MAX
+    if !s.settled { due = s.began_at.saturating_add(s.options.head_patience) }
+    if s.part is .Some(part) { due = least(due, part.since.saturating_add(s.options.head_patience)) }
+    if s.parting is .Warned { until } { due = least(due, until) }
+    if s.asked_at is .Some(at) {
+        due = least(due, at.saturating_add(s.options.answer_within))
+    } else if s.options.ask_after > 0 {
+        due = least(due, s.heard_at.saturating_add(s.options.ask_after))
+    }
+    if due == std.u64.MAX { .None } else { .Some(due) }
+}
+
+/// Does what is due by now. False when the peer has had its time.
+pub fn Session.tick(mut s: Session, mut out: reactor.Buffer, now: u64) -> bool {
+    if s.over { return true }
+    if !s.settled && now >= s.began_at.saturating_add(s.options.head_patience) { return false }
+    if s.part is .Some(part) && now >= part.since.saturating_add(s.options.head_patience) { return false }
+    if s.parting is .Warned { until } && now >= until { s.name_last(mut out) }
+    if s.asked_at is .Some(at) { return now < at.saturating_add(s.options.answer_within) }
+    if s.options.ask_after > 0 && now >= s.heard_at.saturating_add(s.options.ask_after) {
+        s.asked_at = .Some(now)
+        write_ping(mut out, 0, ASKING_PING)
+    }
+    true
+}
+
+@inline
+priv fn greatest(a: u64, b: u64) -> u64 { if a > b { a } else { b } }

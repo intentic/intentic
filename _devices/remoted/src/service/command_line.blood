@@ -1,0 +1,146 @@
+/// How Windows is told what to run: the one command line a program and its arguments become, where the program is, and
+/// what its environment says. Text in, text out, so it is tested everywhere.
+namespace remoted.service.command_line
+
+/// Why no command line can be made, without the full stop that ends the sentence it goes in.
+@derive(Eq, Show)
+pub struct Unsayable { pub why: str }
+
+/// The command line `program args` makes, by the Microsoft C runtime's rules (what `CommandLineToArgvW`, PowerShell and
+/// every MSVC program parse back into the same list). The program (argv[0]) is quoted when it holds a space or a tab
+/// and never escaped, as the runtime reads backslashes there literally; it may hold no `"`. An argument with no space,
+/// tab or `"` that is not empty goes as it is; any other is quoted, each `"` escaped as `\"` with the backslashes
+/// before it doubled, and the backslashes at its end doubled.
+pub fn command_line(program: str, args: [str]) -> str fails { Unsayable } {
+    if program.is_empty() { fail Unsayable { why: "there is no program to run" } }
+    if program.contains("\"") { fail Unsayable { why: "a program's name cannot hold a double quote ($program)" } }
+    if program.contains("\0") || args.any(|arg| arg.contains("\0")) {
+        fail Unsayable { why: "a program's name or an argument holds a NUL character" }
+    }
+    let line: str = if program.contains(" ") || program.contains("\t") { "\"$program\"" } else { program.clone() }
+    for arg in args {
+        line.push(" ")
+        quote(arg, mut line)
+    }
+    line
+}
+
+priv fn quote(arg: str, mut out: str) {
+    if !arg.is_empty() && !arg.contains(" ") && !arg.contains("\t") && !arg.contains("\"") {
+        out.push(arg)
+        return
+    }
+    out.push("\"")
+    let backslashes: u64 = 0
+    let from: u64 = 0
+    // Everything but a run of backslashes that ends at a quote stands for itself.
+    for at in 0..arg.len() {
+        match arg.byte(at) {
+            '\\' => { backslashes += 1 },
+            '"' => {
+                out.push(arg[from..at])
+                out.push(std.text.repeat("\\", backslashes + 1))
+                from = at
+                backslashes = 0
+            },
+            _ => { backslashes = 0 },
+        }
+    }
+    out.push(arg[from..])
+    out.push(std.text.repeat("\\", backslashes))
+    out.push("\"")
+}
+
+/// Whether a Windows path is rooted: `C:…`, `\…`, `/…` or a UNC path. A relative one is the run's folder's.
+priv fn is_rooted(path: str) -> bool {
+    path.starts_with("\\") || path.starts_with("/") ||
+        (path.len() >= 2 && std.text.is_ascii_alpha(path.byte(0)) && path.byte(1) == ':')
+}
+
+priv fn join(dir: str, name: str) -> str {
+    let end: u64 = dir.len()
+    while end > 0 && (dir.byte(end - 1) == '\\' || dir.byte(end - 1) == '/') { end -= 1 }
+    "${dir[0..end]}\\$name"
+}
+
+/// What follows the last separator.
+pub fn file_name(path: str) -> str {
+    let at: u64 = path.len()
+    while at > 0 && path.byte(at - 1) != '\\' && path.byte(at - 1) != '/' { at -= 1 }
+    path[at..].clone()
+}
+
+/// Where `program` is, as a person's shell in `cwd` with `path` (theirs, from their environment) would find it: a path
+/// (`.\setup.exe`, `tools\x`, `C:\…`) against `cwd`, a bare name along `path`, `.exe` tried first where the name has no
+/// extension. None: not found here, and Windows' own search (the system folders) has the last word. The run's folder
+/// matters because Windows resolves a relative program against the starting process's folder (the helper's), not the
+/// one it starts the program in; the person's PATH because the helper's is SYSTEM's, which lacks their own entries
+/// (winget's WindowsApps among them).
+pub fn resolve_program(program: str, cwd: Option<str>, path: Option<str>, is_file: |str| -> bool) -> Option<str> {
+    if program.contains("\\") || program.contains("/") || program.contains(":") {
+        let full: str = program.replace("/", "\\")
+        if !is_rooted(full) && cwd is .Some(dir) {
+            while full.starts_with(".\\") { full = full[2..].clone() }
+            full = join(dir, full)
+        }
+        return first_file(full, is_file)
+    }
+    let .Some(dirs) = path else { return .None }
+    for entry in dirs.split(";") {
+        let dir: str = std.text.trim_matches(entry.trim(), "\"")
+        // An entry that is not a full path would be the helper's folder's.
+        if dir.is_empty() || !is_rooted(dir) { continue }
+        let found: Option<str> = first_file(join(dir, program), is_file)
+        if found is .Some(_) { return found }
+    }
+    .None
+}
+
+priv fn first_file(base: str, is_file: |str| -> bool) -> Option<str> {
+    if !file_name(base).contains(".") {
+        let exe: str = "$base.exe"
+        if is_file(exe) { return .Some(exe) }
+    }
+    if is_file(base) { .Some(base.clone()) } else { .None }
+}
+
+/// A variable of an environment block (`NAME=value\0…\0\0`, as UTF-16), its name matched as Windows does, ignoring case.
+pub fn env_block_var(block: [u16], name: str) -> Option<str> {
+    let from: u64 = 0
+    while from < block.len() && block[from] != 0 {
+        let to: u64 = from
+        while to < block.len() && block[to] != 0 { to += 1 }
+        let entry: str = std.utf16.utf16_to_utf8_lossy(block[from..to])
+        // `=C:=C:\…` entries start with their `=`: the name ends at the first one after it.
+        let at: u64 = 1
+        while at < entry.len() && entry.byte(at) != '=' { at += 1 }
+        if at < entry.len() {
+            let found: str = entry[0..at].clone()
+            if std.text.ascii_lower_str(found) == std.text.ascii_lower_str(name) { return .Some(entry[at + 1..].clone()) }
+        }
+        from = to + 1
+    }
+    .None
+}
+
+/// `path` as Windows compares it: ignoring case and `/` against `\`, without the prefix a resolved path may have.
+priv fn compared(path: str) -> str {
+    let out: str = std.text.lower(path.replace("/", "\\"))
+    if out.starts_with("\\\\?\\") { out[4..].clone() } else { out }
+}
+
+/// Whether two paths name the same file as Windows compares them.
+pub fn same_path(a: str, b: str) -> bool { compared(a) == compared(b) }
+
+/// Whether `path` (a full Windows path, the program a run starts) lies inside one of `folders`, and never through a `.` or
+/// `..` part.
+pub fn is_inside(path: str, folders: [str]) -> bool {
+    let full: str = compared(path)
+    if full.split("\\").any(|part| part == "." || part == "..") { return false }
+    for one in folders {
+        let folder: str = compared(one)
+        while folder.ends_with("\\") { folder = folder[0..folder.len() - 1].clone() }
+        if !folder.is_empty() && full.len() > folder.len() + 1 && full.starts_with("$folder\\") { return true }
+    }
+    false
+}

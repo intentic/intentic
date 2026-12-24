@@ -1,0 +1,202 @@
+/// A linked sandbox hearing this computer: what it plays, its microphone, or one program's sound, captured here and sent
+/// down that sandbox's uplink as Opus (`schemas/device-audio.ts`). `output` and `mic` follow the default devices;
+/// `output:<endpoint>` and `mic:<endpoint>` hold one output or microphone whatever the default. They are the daemon's own
+/// calls, like `GET /info`: no token, the uplink being the sandbox's alone, and each held to its switch in that uplink's
+/// `allow` (`hearOutput` for every output and `app:<pid>`, `hearMic` for every microphone).
+///
+/// - `Sounds` is what each system brings: its sources, and opening one. Linux' is `remoted.audio.pulse`, Windows'
+///   `remoted.audio.wasapi`.
+/// - `remoted.audio.capture` is one capture's thread, `remoted.audio.hearing` the streams that read captures, and
+///   `remoted.audio.frames` what is sent.
+namespace remoted.audio
+
+/// What a source is.
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Kind { Output, Mic, App }
+
+/// The switch a kind is held to: a program's sound is part of what the computer plays.
+@derive(Copy, Eq, Show)
+pub enum Switch { HearOutput, HearMic }
+
+pub fn Kind.switch(k: Kind) -> Switch { if k is .Mic { .HearMic } else { .HearOutput } }
+
+/// Its key on the card and in `allow`.
+pub fn Switch.name(s: Switch) -> str { if s is .HearMic { "hearMic" } else { "hearOutput" } }
+
+/// What the card calls it.
+pub fn Switch.title(s: Switch) -> str { if s is .HearMic { "Hear its microphone" } else { "Hear what this computer plays" } }
+
+pub fn Switch.is_on(s: Switch, allow: remoted.config.Allow) -> bool { if s is .HearMic { allow.hear_mic } else { allow.hear_output } }
+
+/// A source on this computer: the default output and microphone, one of either by its id (`remoted.audio.endpoint`), or a
+/// program by its process.
+@derive(Eq, Show)
+pub enum SourceId {
+    Output
+    Mic
+    OutputAt { endpoint: str }
+    MicAt { endpoint: str }
+    App { pid: u32 }
+}
+
+/// The contract's `DEVICE_AUDIO_SOURCE_ID`, with the process a u32.
+pub fn SourceId.parse(text: str) -> Option<SourceId> {
+    if text == "output" { return .Some(.Output) }
+    if text == "mic" { return .Some(.Mic) }
+    let at: Option<u64> = try text.find(":")
+    let .Some(colon) = at else { return .None }
+    let rest: str = text[colon + 1..].clone()
+    match text[..colon] {
+        "output" => if endpoint.is_one(rest) { .Some(.OutputAt { endpoint: rest }) } else { .None },
+        "mic" => if endpoint.is_one(rest) { .Some(.MicAt { endpoint: rest }) } else { .None },
+        "app" => {
+            if rest.is_empty() || rest.len() > 10 || rest.byte(0) == '0' { return .None }
+            for i in 0..rest.len() { if rest.byte(i) < '0' || rest.byte(i) > '9' { return .None } }
+            let pid: Option<u32> = try std.num.parse_u32(rest)
+            .Some(.App { pid: pid? })
+        },
+        _ => .None,
+    }
+}
+
+pub fn SourceId.text(s: SourceId) -> str {
+    match s {
+        .Output => "output",
+        .Mic => "mic",
+        .OutputAt { endpoint } => "output:$endpoint",
+        .MicAt { endpoint } => "mic:$endpoint",
+        .App { pid } => "app:$pid",
+    }
+}
+
+pub fn SourceId.kind(s: SourceId) -> Kind {
+    match s {
+        .Output | .OutputAt { .. } => .Output,
+        .Mic | .MicAt { .. } => .Mic,
+        .App { .. } => .App,
+    }
+}
+
+/// The one device it holds.
+pub fn SourceId.endpoint(s: SourceId) -> Option<str> {
+    match s {
+        .OutputAt { endpoint } | .MicAt { endpoint } => .Some(endpoint.clone()),
+        .Output | .Mic | .App { .. } => .None,
+    }
+}
+
+/// What one capture is of: a source, and for `output` a program left out of it.
+@derive(Eq, Show)
+pub struct Key { pub source: SourceId, pub exclude: Option<u32> = Option.None }
+
+/// Its name in the status: the source's id, and the program left out after it.
+pub fn Key.text(k: Key) -> str { if k.exclude is .Some(pid) { "${k.source.text()}-$pid" } else { k.source.text() } }
+
+/// One source as `/audio/sources` lists it, before it is said who may hear it and who does.
+@derive(Eq, Show)
+pub struct Listed {
+    pub id: SourceId
+    /// In the computer's own words: the output device, the microphone, the program.
+    pub label: str
+    /// A program's executable name, for `app` alone.
+    pub process: Option<str> = Option.None
+    /// Of one output or microphone (`output:<endpoint>`, `mic:<endpoint>`), whether it is the default now.
+    pub is_default: bool = false
+    /// Why it cannot be opened now.
+    pub reason: Option<str> = Option.None
+}
+
+/// Why a source cannot be heard, as the route answers it.
+@derive(Eq, Show)
+pub enum Refused {
+    /// 404: no such source here (a program that is not playing sound).
+    NoSuch { words: str }
+    /// 501: not on this system (leaving a program out on Linux).
+    NotHere { words: str }
+    /// 503: there is nothing to open now (no microphone, no sound server).
+    Unavailable { words: str }
+}
+
+pub fn Refused.words(r: Refused) -> str {
+    match r {
+        .NoSuch { words } | .NotHere { words } | .Unavailable { words } => words.clone(),
+    }
+}
+
+pub fn Refused.status(r: Refused) -> u16 {
+    match r {
+        .NoSuch { .. } => 404,
+        .NotHere { .. } => 501,
+        .Unavailable { .. } => 503,
+    }
+}
+
+/// What a read of an open source came to.
+@derive(Copy, Eq, Show)
+pub enum Heard {
+    /// The next 10 ms are in the buffer.
+    Sound
+    /// Nothing is playing: the source hands out nothing at all, not even silence.
+    Quiet
+}
+
+/// How much sound the system holds for a capture whose thread is not scheduled. A busy computer (load 20 on 16 cores) took
+/// the capture thread off the processor for a few hundred ms: with the 80 ms castd keeps for a live viewer, the sound
+/// server dropped the start of a phrase and nobody was told. Two seconds cost no latency (sound is handed over as it comes)
+/// and turn those stalls into a burst read late.
+pub const BACKLOG_MS: u32 = 2_000
+
+/// Samples in 10 ms of sound: 48 kHz, stereo.
+pub const READ: u64 = 960
+
+/// One system's sound. Every call may block (a sound server asked, COM), a read for as long as it is told. One thread at a
+/// time uses an open source.
+pub shareable service Sounds {
+    /// The default output and microphone, then each output and microphone connected (the default among them said), and the
+    /// programs playing sound, each with why it cannot be opened if it cannot.
+    fn list() -> Vec<Listed>;
+    /// What the computer calls the source now, without opening it. `exclude` is a program left out of `Output`.
+    fn name(source: SourceId, exclude: Option<u32>) -> str fails { Refused };
+    /// Starts capturing. What it says is why it did not.
+    fn open(source: SourceId, exclude: Option<u32>) -> u64 fails { Refused };
+    /// Waits for the next 10 ms, 48 kHz stereo (`READ` samples), for `patience` nanoseconds at most. A failure is the source
+    /// broken: it is to be closed, and may be opened again. One that follows the default device fails when that is another
+    /// one now.
+    fn read(source: u64, mut pcm: [i16], patience: u64) -> Heard fails { cast.audio.SoundError };
+    /// Stops capturing.
+    fn close(source: u64);
+    /// How much sound the system holds for this source while nobody reads it, in nanoseconds.
+    fn backlog_ns(source: u64) -> u64;
+}
+
+/// Whether remoted captures sound on this system at all: `/info`'s `audio`.
+pub fn is_here() -> bool { match std.os.target() { .Linux | .Windows => true, _ => false } }
+
+/// What `/info` and the refusals call this system.
+pub fn system() -> str { match std.os.target() { .Windows => "windows", .MacOs => "macos", _ => "linux" } }
+
+/// Why this computer, on which remoted hears nothing (macOS for now), has no source to open.
+fn not_here() -> str { "intentic-remoted hears no sound on ${system()} yet" }
+
+/// A computer remoted hears nothing on.
+pub layer Unsupported: Sounds {
+    fn list() -> Vec<Listed> {
+        [
+            Listed { id: .Output, label: "Output", reason: .Some(not_here()) },
+            Listed { id: .Mic, label: "Microphone", reason: .Some(not_here()) },
+        ]
+    }
+    fn name(_source: SourceId, _exclude: Option<u32>) -> str fails { Refused } { fail .NotHere { words: not_here() } }
+    fn open(_source: SourceId, _exclude: Option<u32>) -> u64 fails { Refused } { fail .NotHere { words: not_here() } }
+    fn read(_source: u64, mut _pcm: [i16], _patience: u64) -> Heard fails { cast.audio.SoundError } { fail .Sound { why: not_here() } }
+    fn close(_source: u64) {}
+    fn backlog_ns(_source: u64) -> u64 { 0 }
+}
+
+/// The encoder of such a computer, which has nothing to encode.
+pub layer NoCoder: cast.audio.Opus {
+    fn open(_channels: u8, _application: cast.audio.Application, _bitrate: i32) -> u64 fails { cast.audio.SoundError } { fail .Sound { why: not_here() } }
+    fn encode(_coder: u64, _pcm: [i16], _frame: u64, mut _out: [u8]) -> Option<u64> { .None }
+    fn close(_coder: u64) {}
+}

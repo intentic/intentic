@@ -1,0 +1,195 @@
+/// The bottom bar's counts for the open sandbox, as the web's rail tiles count them (`shell/rail/sectionTiles.ts`): Agents, what needs
+/// the reader (the board's Attention cards and the automation wakes held for a yes); Workspace, the files changed and not committed
+/// (`recordableTotal`); Messages, unread threads, contact requests and contacts' tasks waiting for an Allow; Run, whether something it
+/// started runs; More, what the "Needs you" list holds beside those, which the daemon judges (`GET /system/needs-you`) for the
+/// phone and the web alike.
+namespace mobile.counts
+
+// What a round of reads refreshes, one bit for each read.
+pub const CHANGES: u32 = 1 << 0
+pub const MESSAGES: u32 = 1 << 1
+pub const PANELS: u32 = 1 << 2
+pub const DEVICES: u32 = 1 << 3
+/// What the sandbox needs from the reader, as the daemon judged it.
+pub const NEEDS: u32 = 1 << 4
+/// The settings: what agents do while the owner is away.
+pub const SETTINGS: u32 = 1 << 5
+pub const HOSTS: u32 = 1 << 6
+pub const HELD: u32 = 1 << 7
+pub const ALL: u32 = (1 << 8) - 1
+
+/// The counts' parts as last read, kept for each sandbox.
+@derive(jsonx.Json, Eq, Default)
+pub struct Kept {
+    pub attention: u32
+    pub held: u32
+    pub workspace: Option<u32> = .None
+    pub messages: Option<u32> = .None
+    /// The Apps tile is shown: a reader who may run things, and a repository with apps (`GET /panels` lists one).
+    pub run_shown: bool
+    pub panels_running: bool
+    pub devices_running: bool
+    /// More's "Needs you" rows. Defaulted, and under a name of its own: counts kept by a core from before hold rules' answers under
+    /// `needs`.
+    @jsonx.Json(default: true) pub rows: Vec<mobile.bridge.NeedsRow> = []
+    /// More's Devices row and the board's moon.
+    pub live: Option<u32> = .None
+    pub when_away: Option<mobile.bridge.WhenAway> = .None
+}
+
+/// The open sandbox's counts and the reads that keep them.
+@derive(Default)
+pub struct Tally {
+    pub sandbox: Option<str> = .None
+    pub tier: Option<mobile.wire.MemberTier> = .None
+    pub kept: Kept
+    pub said: Option<mobile.bridge.BarCounts> = .None
+    /// The daemon serves threads (its hello lists `GET /s2s/threads`); absent until it said hello.
+    pub threads: Option<bool> = .None
+    pub tasks: bool
+    /// The daemon judges "Needs you" itself (its hello lists `GET /system/needs-you`).
+    pub judges: bool
+    /// Reads asked for and not made yet; a round under way takes them when it is done with its own.
+    pub pending: u32
+    pub reading: bool
+}
+
+pub fn Tally.is_of(t: Tally, sandbox: str) -> bool { t.sandbox is .Some(open) && open == sandbox }
+
+pub fn Tally.at_least(t: Tally, floor: mobile.wire.MemberTier) -> bool { t.tier is .Some(tier) && tier.rank() >= floor.rank() }
+
+pub fn Tally.is_guest(t: Tally) -> bool { t.tier is .Some(.Guest) }
+
+pub fn Tally.serves_threads(t: Tally) -> bool { t.threads != .Some(false) }
+
+pub fn Tally.counts(t: Tally) -> mobile.bridge.BarCounts {
+    let kept: view Kept = t.kept
+    let guest = t.is_guest()
+    let maintains = t.at_least(.Maintainer)
+    mobile.bridge.BarCounts {
+        // Held wakes are a maintainer's to let go (the web's `operates`).
+        agents: if maintains { kept.attention.saturating_add(kept.held) } else { kept.attention }
+        workspace: kept.workspace
+        messages: if !guest && t.serves_threads() { kept.messages } else { .None }
+        running: kept.run_shown && (kept.panels_running || kept.devices_running)
+        // A guest answers nothing here: every row resolves on a page the daemon refuses them.
+        more: if guest { 0 } else { counted_on_more(kept.rows) }
+        needs: if guest { [] } else { kept.rows.clone() }
+        // Devices and the moon are a maintainer's (the web's Devices floor, and `settings.set`).
+        live: if maintains { kept.live } else { .None }
+        when_away: if maintains { kept.when_away.clone() } else { .None }
+    }
+}
+
+/// The rows More's badge counts: those somebody owes, the messages aside, which the Messages tile counts.
+priv fn counted_on_more(rows: [mobile.bridge.NeedsRow]) -> u32 {
+    let count: u32 = 0
+    for row in rows { if row.owed && !(row.kind is .Unread | .Contacts) { count += 1 } }
+    count
+}
+
+/// The daemon's rows for the app to word, in the daemon's order.
+pub fn needs_rows(rows: [mobile.wire.NeedsYouRow]) -> Vec<mobile.bridge.NeedsRow> {
+    let worded: Vec<mobile.bridge.NeedsRow> = []
+    for row in rows { if needs_row(row) is .Some(one) { worded.push(one) } }
+    worded
+}
+
+/// One row; none where the phone has no words for it: files that exist only on the cloud machine, which only an app on a computer can
+/// mend, and a kind from a newer sandbox.
+priv fn needs_row(row: mobile.wire.NeedsYouRow) -> Option<mobile.bridge.NeedsRow> {
+    let bare = mobile.bridge.NeedsRow { kind: .Disk, owed: row.owed, count: 0 }
+    match row.what {
+        .Disk { pressure } => .Some(mobile.bridge.NeedsRow { kind: .Disk, count: pressure.free_percent(), bytes: .Some(pressure.free_bytes), ..bare })
+        .Gpu => .Some(mobile.bridge.NeedsRow { kind: .Gpu, ..bare })
+        .Away { device, since, left } => {
+            let gone = mobile.bridge.NeedsRow { kind: .Away, subject: .Some(device.clone()), since: .Some(since.at.to_f64()), ..bare }
+            if left is .Some(left) {
+                gone.kind = if left.removing is .Agent { .Uninstalled } else { .Unlinked }
+                gone.detail = .Some(left.reason.clone())
+            }
+            .Some(gone)
+        }
+        .CiDisk { device, trouble } => {
+            let kind: mobile.bridge.NeedsKind = match trouble.kind {
+                .Unkept => .CiDiskUnkept
+                .Stopped => .CiDiskStopped
+                .Failing => .CiDiskFailing
+                .Short => .CiDiskShort
+                .Held => .CiDiskHeld
+                .Other(_) => return .None
+            }
+            .Some(mobile.bridge.NeedsRow {
+                kind, subject: .Some(device.clone()), since: .Some(trouble.since.at.to_f64()), bytes: .Some(trouble.free_bytes)
+                detail: .Some(trouble.drive.clone()), ..bare
+            })
+        }
+        .Backup { repo } => .Some(mobile.bridge.NeedsRow { kind: .Backup, subject: .Some(repo.repo.clone()), ..bare })
+        .NoAccount => .Some(mobile.bridge.NeedsRow { kind: .NoAccount, ..bare })
+        .Rebuild => .Some(mobile.bridge.NeedsRow { kind: .Rebuild, ..bare })
+        .Apply => .Some(mobile.bridge.NeedsRow { kind: .Apply, ..bare })
+        .Building => .Some(mobile.bridge.NeedsRow { kind: .Building, ..bare })
+        .Proposal => .Some(mobile.bridge.NeedsRow { kind: .Proposal, ..bare })
+        .MovedExtension { reason } => .Some(mobile.bridge.NeedsRow { kind: .MovedExtension, detail: .Some(reason.clone()), ..bare })
+        .Extensions { count } => .Some(mobile.bridge.NeedsRow { kind: .Extensions, count, ..bare })
+        .Sync { devices } => .Some(mobile.bridge.NeedsRow { kind: .Sync, subject: .Some(std.text.join(devices, ", ")), ..bare })
+        .NoRemote => .Some(mobile.bridge.NeedsRow { kind: .NoRemote, ..bare })
+        .Ports { count } => .Some(mobile.bridge.NeedsRow { kind: .Ports, count, ..bare })
+        .Update { staged } => .Some(mobile.bridge.NeedsRow { kind: if staged { .UpdateReady } else { .Update }, ..bare })
+        .Access { count } => .Some(mobile.bridge.NeedsRow { kind: .Access, count, ..bare })
+        .Unread { count } => .Some(mobile.bridge.NeedsRow { kind: .Unread, count, ..bare })
+        .Contacts { count } => .Some(mobile.bridge.NeedsRow { kind: .Contacts, count, ..bare })
+        .NoCopy | .Other => .None
+    }
+}
+
+/// compat(daemon<1.470.0): the list of a daemon that does not judge it. The phone keeps no rules of its own for it, so the one thing it
+/// says is what brings the rest: that sandbox has a newer version.
+pub fn for_older_daemon() -> Vec<mobile.bridge.NeedsRow> { [mobile.bridge.NeedsRow { kind: .Update, owed: false, count: 0 }] }
+
+/// The reads a `workspaceChanged` frame's `paths` make stale: the workspace's changes for a file of its own (the sandbox's unversioned
+/// state under `.intentic/` aside), and the settings for theirs. No paths means anything may have moved.
+pub fn for_paths(paths: [str]) -> u32 {
+    if paths.is_empty() { return CHANGES | SETTINGS }
+    let stale: u32 = 0
+    for path in paths {
+        if path == ".intentic/config/settings.json" { stale |= SETTINGS }
+        if !path.starts_with(".intentic/") || path.starts_with(".intentic/config/") { stale |= CHANGES }
+    }
+    stale
+}
+
+/// The reads a `runtimeChanged` frame's domains make stale, as the web's `runtime-state.ts` maps them.
+pub fn for_domains(domains: [str]) -> u32 {
+    let stale: u32 = 0
+    for domain in domains {
+        stale |= match domain {
+            "landings" => CHANGES
+            "messages" => MESSAGES
+            "panels" => PANELS
+            "needs-you" => NEEDS
+            "hosts" => HOSTS
+            "approvals" => HELD
+            _ => 0
+        }
+    }
+    stale
+}
+
+/// The board's Attention cards, a child's call counted once with the card it lifts.
+pub fn attention(cards: [mobile.bridge.BoardCard]) -> u32 {
+    let count: u32 = 0
+    for card in cards { if card.lane == .Attention && !card.archived && card.host is .None && card.started_here is .None { count += 1 } }
+    count
+}
+
+/// What agents do while the owner is away, as the moon reads it. A daemon from before it says nothing.
+pub fn away_of(settings: mobile.wire.SettingsRead) -> Option<mobile.bridge.WhenAway> {
+    let .Some(away) = settings.when_away else { return .None }
+    .Some(mobile.bridge.WhenAway {
+        carry_on: away.carry_on
+        after_minutes: away.after_minutes
+        defer: away.questions == "defer"
+        left_at: match away.left_at { .Some(at) => .Some(at.to_f64()), .None => .None }
+    })
+}

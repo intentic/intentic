@@ -27,7 +27,7 @@ export interface CastdOptions {
     readonly session: string;
 }
 
-// A media socket's token as castd checks it (castd's src/token.rs): base64url of the JSON payload, a dot, and base64url
+// A media socket's token as castd checks it (castd's src/token.blood): base64url of the JSON payload, a dot, and base64url
 // of its HMAC-SHA256 under castd's key, both unpadded. What the daemon mints for the editor (media-token.ts).
 export const mintMediaToken = (key: Uint8Array, session: string, expiresAt: number, readOnly: boolean): string => {
     const payload = Buffer.from(JSON.stringify({ s: session, exp: expiresAt, ro: readOnly }), "utf8");

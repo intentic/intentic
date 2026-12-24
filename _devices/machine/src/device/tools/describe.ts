@@ -45,7 +45,7 @@ import { NO_DESKTOP_YET, runningBeforeSignIn } from "../session.js";
 import { keyringAdvertised } from "../../keyring/feature.js";
 import { remotedAdvertised } from "../remote/remoted-binary.js";
 import { hostSettingsFacts, ownsReachSettings } from "../../reach/host-reach.js";
-import { wslMemoryFacts } from "../../environments/wsl-memory-watch.js";
+import { wslMemoryFacts } from "../../environments/wsl-memory/wsl-memory-watch.js";
 import { describeCuaDriver } from "../../cua-driver/cua-driver-describe.js";
 import { adminReadiness, adminRunsLines } from "./admin/admin-ready.js";
 import { calling } from "../indicator.js";
@@ -284,7 +284,7 @@ const withHostReadings = (
     if (power !== undefined) {
         facts.power = power;
     }
-    // (2026-11-26) The WSL VM's memory= and, when it is too big for this PC, the size proposed (environments/wsl-memory-watch.ts):
+    // (2026-11-26) The WSL VM's memory= and, when it is too big for this PC, the size proposed (environments/wsl-memory/wsl-memory-watch.ts):
     // Windows' own side's resident agent alone, once it has read .wslconfig.
     if (wslMemory !== undefined) {
         facts.wslMemory = wslMemory;

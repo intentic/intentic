@@ -1,25 +1,26 @@
 # browser-wire
 
-Everything a browser sees of a sandbox's netd and of the edge in front of it outside the daemon's oRPC contract: the terminal socket, the browser view socket, netd's vitals, the WebTransport path and the verdict the edge refuses a request with.
+Everything a browser sees of a sandbox's netd and of the edge in front of it, outside the daemon's oRPC contract: the terminal socket, the browser view and media sockets, the vitals, the WebTransport path and the edge's verdict on a request it refuses.
 
-- The only definition of those names and shapes. Both ends build it: [netd](../netd) answers the terminal and vitals
-  paths, and the edge (`_platform/ingress`) answers the WebTransport session and sets the verdict header.
-- The browser view (`/system/browser-view`) is still answered by the Node daemon, but its messages are defined here so
-  daemon and editor read one definition. A viewer without control of the window may still inspect and capture.
-- A connected computer's screen and terminals are the media socket's and the terminal's own protocols at
-  other paths: `/system/device-media/<device>/<session>` and `/system/device-terminal/<device>/<session>`, which netd
-  carries down the uplink the computer's `intentic-remoted` dials at `/system/device-uplink`. The paths, the uplink's
-  header and close codes, and the socket directory Node reaches remoted through are here, so netd, remoted and the
-  editor read one definition. A terminal socket takes a fresher `token` as a media socket does; netd's own terminal,
-  opened with a ticket, ignores it.
-- Standalone rather than a member of netd's workspace, like [tunnel](../tunnel), because the edge builds it by path
-  from its own workspace.
-- The editor reads the same types in TypeScript. `cargo test -p browser-wire` writes them, with a manifest the
-  contract's lock pins, into `_shared/sandbox-contract/src/netd/generated/`; edit the Rust, never the generated file.
-- Nothing here crosses the control socket between netd and Node. That is [netd-wire](../netd-wire).
+This is the only definition of those names and shapes, for netd, the edge, castd, remoted, the Node daemon and the editor.
+
+## Rules
+
+- The editor reads the same types in TypeScript, in `_shared/sandbox-contract/src/netd/generated/`. Change them here and write the files again, never by hand. The contract's lock then says what was removed.
+- A connected computer's screen and terminals use the same protocols at other paths (`/system/device-media/…`, `/system/device-terminal/…`), carried down the uplink its remoted dials.
+- A media or terminal socket takes a fresher `token` while it is open. netd's own terminal is opened with a ticket and ignores it.
+- What crosses the control socket between netd and Node is [netd-wire](../netd-wire), not this.
 
 ## Key files
 
-- [src/lib.rs](src/lib.rs): every path, header, message and verdict, and the test that writes their TypeScript.
-- [Cargo.toml](Cargo.toml): why the crate stands outside netd's workspace.
-- [../netd/src/vitals.rs](../netd/src/vitals.rs): where netd answers the vitals this crate shapes.
+- [src/browser_wire.blood](src/browser_wire.blood): paths, vitals, the terminal's messages and the verdict.
+- [src/view.blood](src/view.blood): the browser view's messages.
+- [src/media.blood](src/media.blood) and [src/frame.blood](src/frame.blood): the media socket's messages and binary frames.
+- [src/uplink.blood](src/uplink.blood): a connected computer's uplink.
+- [src/generated.blood](src/generated.blood): the TypeScript and its manifest.
+
+## Commands
+
+```sh
+blood test _sandbox/netd/crates/browser-wire      # a stale TypeScript file fails the first run and is rewritten
+```

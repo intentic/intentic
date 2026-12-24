@@ -1,0 +1,176 @@
+/// The backups this side of the computer holds, and which of them nothing needs.
+namespace ic.sandbox.tidy
+
+/// How long this side keeps the backups of a sandbox that is gone.
+const BACKUP_KEEP_MS: u64 = 30 * DAY_MS
+/// How much newer the keeping side's backup must be than this side's before this side's counts as a stale duplicate:
+/// the two moments are read off two clocks.
+const BACKUP_CLOCK_MARGIN_MS: u64 = 60 * 60 * 1000
+
+/// Where a sandbox this side holds backups of stands.
+@derive(Eq, Show)
+enum Standing {
+    /// Its container is here, and this side keeps it (or adopts it while its keeper is silent).
+    Ours,
+    /// Its container is here, and another side keeps it.
+    Theirs { side: ic.sandbox.side.Side },
+    /// Docker would not say whose it is.
+    Unknown,
+    /// In the trash: it may yet come back.
+    Trashed,
+    /// No container, no trash entry, no record in this home.
+    Gone,
+}
+
+/// What becomes of this side's backups of one sandbox, and why: the reason is said for both answers, and logged.
+@derive(Eq, Show)
+enum BackupFate {
+    Keep { why: str },
+    Remove { why: str },
+}
+
+/// The rule for this side's backups. A backup of a live sandbox goes only when the side that keeps it has backed it up
+/// since, so it is never the only copy; one of a sandbox gone goes once it has been gone 30 days, counted from the
+/// later of its record's archiving and this side's last backup of it (a backup proves the sandbox was there). `ours`
+/// is this side's last backup, `keepers` what the keeping side's `backup.json` says (its side and moment).
+fn backup_fate(
+    standing: Standing, ours: Option<u64>, keepers: Option<(ic.sandbox.side.Side, u64)>, archived_at: Option<u64>, now: u64,
+) -> BackupFate {
+    match standing {
+        .Ours => .Keep { why: "this side keeps the sandbox" },
+        .Unknown => .Keep { why: "docker would not say whose the sandbox is" },
+        .Trashed => .Keep { why: "the sandbox is in the trash and may come back" },
+        .Theirs { side: keeper } => {
+            let after = (ours ?? 0).saturating_add(BACKUP_CLOCK_MARGIN_MS)
+            if keepers is .Some((side, at)) && side.same(keeper) && at > after {
+                let mine = if ours is .Some(at) { " (${ic.util.utc_minute(at)})" } else { "" }
+                return .Remove { why: "${keeper.name()} keeps the sandbox and backed it up at ${ic.util.utc_minute(at)}, after this side's last backup$mine: this copy is a stale duplicate" }
+            }
+            .Keep { why: "${keeper.name()} keeps the sandbox and has not backed it up since this side did" }
+        },
+        .Gone => {
+            let since: Option<u64> = if archived_at is .Some(at) { .Some(std.num.max(at, ours ?? 0)) } else { ours }
+            let .Some(at) = since else { return .Keep { why: "nothing says when the sandbox went, so its backups are kept" } }
+            if now.saturating_sub(at) >= BACKUP_KEEP_MS {
+                .Remove { why: "the sandbox has been gone since at least ${ic.util.utc_minute(at)} (more than 30 days)" }
+            } else {
+                .Keep { why: "the sandbox has been gone only since ${ic.util.utc_minute(at)}; its backups are kept 30 days" }
+            }
+        },
+    }
+}
+
+/// This run's log, by its path: a tidy that could not make one goes on without.
+struct Journal { path: Option<str> }
+
+priv fn Journal.new() -> Journal needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    match move (try ic.logfile.Log.create("tidy")) {
+        .Ok(log) => {
+            let path = log.path.clone()
+            log.close()
+            Journal { path: .Some(path) }
+        },
+        .Err(_) => Journal { path: .None },
+    }
+}
+
+priv fn Journal.note(journal: Journal, line: str) needs { std.sys.Clock, std.sys.Fs } {
+    let .Some(path) = journal.path else { return }
+    match move (try ic.logfile.Log.append(path)) {
+        .Ok(log) => {
+            log.line(line)
+            log.close()
+        },
+        .Err(_) => {},
+    }
+}
+
+/// Decides, and in a real run carries out, the fate of every sandbox's backups this side holds; every decision is
+/// logged. A real run decides under the sandbox's lock, so that what it saw is what it acts on.
+fn backups(mut tally: Tally, known: Known, dry_run: bool) needs { ic.Device } {
+    let held = ic.sandbox.backup.held_here()
+    if held.is_empty() { return }
+    let journal = Journal.new()
+    for slug in held {
+        if dry_run {
+            // A real run has moved what this sandbox left behind into the trash by now, from where it may come back.
+            if tally.trashed_sets.contains(slug) {
+                journal.note("backups of $slug: keep — its volumes would be in the trash")
+                continue
+            }
+            let (_, fate) = decided(slug, known)
+            match fate {
+                .Keep { why } => journal.note("backups of $slug: keep — $why"),
+                .Remove { why } => {
+                    journal.note("backups of $slug: would remove — $why")
+                    tally.backups.push((slug.clone(), why, 0))
+                },
+            }
+            continue
+        }
+        let .Some(lock) = locked(mut tally, slug) else {
+            journal.note("backups of $slug: left for the next tidy, their lock could not be taken")
+            continue
+        }
+        defer lock.release()
+        let (standing, fate) = decided(slug, known)
+        match fate {
+            .Keep { why } => {
+                journal.note("backups of $slug: keep — $why")
+                // One kept is one backup: a repository of older ones is trimmed to its newest.
+                if ic.sandbox.backup.trim_to_one(slug) is .Some(freed) {
+                    journal.note("backups of $slug: trimmed to the newest, ${gigabytes(freed)} GB given back")
+                    tally.trimmed.push((slug.clone(), freed))
+                }
+            },
+            .Remove { why } => {
+                journal.note("backups of $slug: remove — $why")
+                match (try ic.sandbox.backup.discard(slug)) {
+                    .Ok(bytes) => {
+                        // The last copy of a sandbox gone for good takes its at-rest key with it. A live one keeps it.
+                        if standing is .Gone { ic.sandbox.at_rest.forget(ic.sandbox.at_rest.sandbox_key(slug)) }
+                        tally.backups.push((slug.clone(), why, bytes))
+                    },
+                    .Err(e) => journal.note("backups of $slug: could not remove — ${e.said}"),
+                }
+            },
+        }
+    }
+}
+
+fn gigabytes(bytes: u64) -> str { std.text.fmt_f64_fixed_ties_even(bytes.to_f64() / 1e9, 1) }
+
+priv fn decided(slug: str, known: Known) -> (Standing, BackupFate) needs { ic.Device } {
+    let standing = standing_of(slug, known)
+    let keepers: Option<(ic.sandbox.side.Side, u64)> =
+        if standing is .Theirs { .. } { ic.sandbox.backup.last_said(slug) } else { .None }
+    let fate = backup_fate(standing, ic.sandbox.backup.last_here(slug), keepers, modified_ms(archived(slug)), ic.util.now_ms())
+    (standing, fate)
+}
+
+/// Where the sandbox stands now. A container docker did not answer about may be the live sandbox: whose the backup is
+/// stays unknown, and kept.
+priv fn standing_of(slug: str, known: Known) -> Standing needs { ic.Device } {
+    let seen = [
+        ic.docker.container_presence(ic.sandbox.container_of(slug)), ic.docker.container_presence(ic.sandbox.parked_of(slug)),
+    ]
+    if seen.any({ one => one is .Exists }) {
+        return match ic.sandbox.side.keeper(slug) {
+            .Here => .Ours,
+            .Unknown => .Unknown,
+            // A keeper fallen silent is adopted here, and this side's backup may be the freshest there is.
+            .Elsewhere { side } => if ic.sandbox.side.lease(slug, side) is .Some(_) { .Ours } else { .Theirs { side } },
+        }
+    }
+    if seen.any({ one => one is .Unknown { .. } }) { return .Unknown }
+    match trashed_now(known.live) {
+        .None => .Unknown,
+        .Some(trashed) => if trashed.contains(slug) {
+            .Trashed
+        } else if known.has(slug) || ic.files.exists(ic.record.record_path(slug)) {
+            .Unknown
+        } else {
+            .Gone
+        },
+    }
+}

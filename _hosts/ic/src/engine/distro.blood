@@ -1,0 +1,209 @@
+/// The WSL distro an engine runs in, or that uses it: commands run inside one as root, files written into and copied out
+/// of one, and the engine's own imported, stopped and unregistered.
+namespace ic.engine.distro
+
+/// The distro this account's engine runs in: the record's, else the one a new install would import.
+pub fn name() -> str needs { std.sys.Env, std.sys.Fs } {
+    if ic_client.engine.EngineRecord.load() is .Some(record) { record.distro.clone() } else { ic.engine.install_distro() }
+}
+
+/// `text` as one word of a shell script, whatever is in it: an account name may hold a quote (`C:\Users\O'Brien`).
+pub fn quoted(text: str) -> str { "'${text.replace("'", r"'\''")}'" }
+
+/// The preferred words of what a command said when it failed.
+pub fn nonempty(preferred: str, otherwise: str) -> str {
+    if preferred.trim().len() == 0 { otherwise.clone() } else { preferred.clone() }
+}
+
+/// What a command that failed said: a program in a distro on its standard error, and wsl.exe of itself on its standard
+/// output.
+pub fn words_of(ran: bounded.Captured) -> str { nonempty(ran.stderr, ran.stdout).trim() }
+
+/// Whether wsl.exe says that a distro does not run, or is not there at all. Its error's code is the same in every
+/// language.
+pub fn says_gone(ran: bounded.Captured) -> bool {
+    ["not running", "not registered", "not found", "WSL_E_DISTRO_NOT_FOUND"].any({ words =>
+        ran.stderr.contains(words) || ran.stdout.contains(words)
+    })
+}
+
+/// The front of a command line that runs in `distro` as root, `args` behind it.
+priv fn as_root(distro: str, args: [str]) -> Vec<str> {
+    let line: Vec<str> = ["-d", "$distro", "-u", "root", "--exec"]
+    for arg in args { line.push(arg.clone()) }
+    line
+}
+
+/// A program in the distro, as root.
+pub fn run(distro: str, args: [str], limit: std.time.Duration) -> bounded.Captured
+    needs { bounded.Programs, std.sys.Clock } fails { ic.Fail }
+{
+    ic.engine.wsl.run_wsl(as_root(distro, args), limit)?
+}
+
+/// A shell script in the distro, as root.
+pub fn shell(distro: str, script: str, limit: std.time.Duration) -> bounded.Captured
+    needs { bounded.Programs, std.sys.Clock } fails { ic.Fail }
+{
+    run(distro, ["sh", "-c", "$script"], limit)?
+}
+
+/// `script` in the distro, as root, with `input` on its standard input. Bounded, since a wedged WSL answers nothing at
+/// all.
+pub fn feed(distro: str, script: str, input: [u8], limit: std.time.Duration)
+    needs { bounded.Programs } fails { ic.Fail }
+{
+    let asked = bounded.cmd("wsl.exe", as_root(distro, ["sh", "-c", "$script"])).with_input(input.to_vec())
+    let ran = try { bounded.Programs.capture(asked, limit)? } catch {
+        e => fail ic.Fail { said: "wsl: ${e.said()}" },
+    }
+    if ran.success() { return }
+    if ran.timed_out { fail ic.Fail { said: "writing into $distro did not finish" } }
+    fail ic.Fail { said: ran.stderr.trim() }
+}
+
+/// `text` into `path` inside the distro, as root, executable: written beside it and moved over it, so a keeper that is
+/// starting never reads half a file.
+pub fn write(distro: str, path: str, text: str) needs { bounded.Programs } fails { ic.Fail } {
+    let script = "cat > '$path.new' && chmod 755 '$path.new' && mv -f '$path.new' '$path'"
+    feed(distro, script, text, std.time.seconds(30))?
+}
+
+/// How long a file takes out of the distro.
+const COPY_LIMIT: std.time.Duration = std.time.seconds(30)
+
+/// `remote` out of the distro into `local`, tried twice: the first `cat` after a fresh import's TLS step has failed
+/// with nothing on stderr, and the same install run again copied all three files.
+pub fn copy_out(distro: str, remote: str, local: str)
+    needs { bounded.Programs, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    if (try copy_once(distro, remote, local)).is_ok() { return }
+    std.sys.Clock.sleep(std.time.seconds(2))
+    copy_once(distro, remote, local)?
+}
+
+/// The local file is whole or not there: a start that finds all three of the client's files takes them for a pair that
+/// works.
+priv fn copy_once(distro: str, remote: str, local: str) needs { bounded.Programs, std.sys.Fs } fails { ic.Fail } {
+    let asked = bounded.cmd("wsl.exe", as_root(distro, ["cat", "$remote"]))
+    let ran = try { bounded.Programs.capture(asked, COPY_LIMIT)? } catch {
+        e => fail ic.Fail { said: "wsl cat $remote: ${e.reason()}" },
+    }
+    if !ran.success() {
+        let said = ran.stderr.trim()
+        fail ic.Fail {
+            said: if said.len() > 0 { said } else { "copying $remote out of $distro failed (wsl exited ${ran.code ?? -1})." },
+        }
+    }
+    try { ic.files.replace(local, std.bytes.of_str(ran.stdout), 0o600)? } catch {
+        e => fail ic.Fail { said: "$local: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// The disk of an engine's distro on this PC.
+pub fn disk_of(distro: str) -> Option<str> needs { std.sys.Env } {
+    .Some(ic.files.join(ic.engine.paths.wsl_store_for(distro)?, "ext4.vhdx"))
+}
+
+/// The disk of an engine whose distro WSL does not know any more. A PC that loses its power soon after an install or an
+/// import forgets the registration, which Windows had not written down yet, and keeps the disk with every sandbox in
+/// it. An import over it fails: the file exists.
+pub fn forgotten_disk(distro: str) -> Option<str> needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    let disk = disk_of(distro)?
+    if !ic.files.is_file(disk) || ic.engine.wsl.distro_installed(distro) { return .None }
+    .Some(disk)
+}
+
+/// Registers the engine's distro with a disk WSL had forgotten, as it is.
+pub fn take_back(distro: str, disk: str) needs { bounded.Programs, std.sys.Clock } fails { ic.Fail } {
+    ic.engine.wsl.skip_welcome()
+    let ran = ic.engine.wsl.run_wsl(["--import-in-place", "$distro", "$disk"], std.time.seconds(120))?
+    if ran.success() { return }
+    fail ic.Fail { said: "WSL does not list the engine, and did not take its disk back ($disk): ${words_of(ran)}" }
+}
+
+/// Whether a distro has got past its import. The certificates are made right after it and before any start, in a folder
+/// the image brings empty, so a distro with neither them nor anything of docker's was still being unpacked, and holds
+/// nothing of anybody's. Ends with 3 for that alone.
+const UNPACKED: str = r#"for made in /etc/intentic-engine/tls/* /etc/intentic-engine/tls.new /var/lib/docker/*; do
+  if [ -e "$made" ]; then exit 0; fi
+done
+exit 3"#
+
+/// What a person can do about a disk that is no use any more, and what that costs.
+const START_OVER: str = "If you need nothing that is in it, ic engine remove --yes deletes it, and the next setup starts over."
+
+/// Before an install: the engine's distro as WSL had it before it forgot it, or nothing in the way of an import where
+/// what is left is the start of one.
+pub fn recover(distro: str) needs { ic.Device } fails { ic.Fail } {
+    let disk = forgotten_disk(distro) ?? return
+    try { take_back(distro, disk)? } catch { e => fail ic.Fail { said: "${e.said}\n$START_OVER" } }
+    let ran = shell(distro, UNPACKED, std.time.seconds(120))?
+    if ran.success() {
+        ic.ui.Screen.note("WSL had forgotten the engine. Its disk was still here, so what was in it is back.")
+        return
+    }
+    if ran.code != .Some(3) {
+        fail ic.Fail { said: "the engine's disk is still here ($disk), but nothing in it runs: ${words_of(ran)}\n$START_OVER" }
+    }
+    unregister(distro)?
+}
+
+/// Takes the distro off WSL, which deletes its disk. The disk of one that WSL had forgotten is nobody else's to delete.
+pub fn unregister(distro: str) needs { ic.Device } fails { ic.Fail } {
+    let ran = ic.engine.wsl.run_wsl(["--unregister", "$distro"], std.time.seconds(60))?
+    if ran.success() { return }
+    if !says_gone(ran) { fail ic.Fail { said: words_of(ran) } }
+    let disk = disk_of(distro) ?? return
+    if (try std.sys.Fs.remove(disk)) is .Err(e) && !(e.kind is .NotFound) {
+        fail ic.Fail { said: "$disk: ${bounded.words(e.kind)}" }
+    }
+}
+
+/// Imports the engine's distro from the tarball in the cache, unless it is there.
+pub fn import(distro: str) needs { ic.Device } fails { ic.Fail } {
+    if ic.engine.wsl.distro_installed(distro) { return }
+    let store = ic.engine.paths.wsl_store_for(distro) ?? fail ic.Fail { said: "LOCALAPPDATA is not set." }
+    ic.engine.fetch.ensure_dir(store)?
+    let cache = ic.engine.paths.cache_dir() ?? fail ic.Fail { said: "could not find this account's home folder." }
+    let tarball = ic.files.join(cache, ic.engine.pins.TARBALL_NAME)
+    if !ic.files.exists(tarball) {
+        fail ic.Fail { said: "engine tarball missing at $tarball; run ic engine fetch first." }
+    }
+    // Registering this account's first distro would open WSL's welcome window.
+    ic.engine.wsl.skip_welcome()
+    let args: Vec<str> = ["--import", "$distro", store, tarball, "--version", "2"]
+    let ran = ic.engine.wsl.run_wsl(args, std.time.seconds(600))?
+    if !ran.success() { fail ic.Fail { said: words_of(ran) } }
+    if (try keep_disk_dense(distro)) is .Err(problem) {
+        ic.ui.Screen.note("the engine's disk stays sparse for now (${problem.said}); its next start tries again.")
+    }
+}
+
+/// The engine's disk is never sparse, whatever `.wslconfig`'s `sparseVhd` made it. A sparse VHDX hands
+/// every block the guest trims back to NTFS as a hole, and the write that later fills it takes a fragment of its own:
+/// under a sandbox's churn a 909 GB disk reached 1.08 million, NTFS refused the writes that fill a hole, and after a WSL
+/// restart the engine could neither mount its disk (`ERROR_FILE_CORRUPT`) nor replay its journal. A dynamic VHDX that is
+/// not sparse reuses what a trim frees inside itself, so it fragments only as it grows; what it gives up is handing the
+/// space back to Windows.
+pub fn keep_disk_dense(distro: str)
+    needs { bounded.Programs, ic.win.Files, std.sys.Clock, std.sys.Env } fails { ic.Fail }
+{
+    let .Some(disk) = disk_of(distro) else { return }
+    if ic.win.is_sparse(disk) ?? false { make_dense(distro)? }
+}
+
+/// Only a stopped distro's disk can be changed, so a running one waits for its next start.
+fn make_dense(distro: str) needs { bounded.Programs, std.sys.Clock } fails { ic.Fail } {
+    if ic.engine.wsl.running_distros().contains(distro) { return }
+    let ran = ic.engine.wsl.run_wsl(["--manage", "$distro", "--set-sparse", "false"], std.time.seconds(600))?
+    if !ran.success() { fail ic.Fail { said: words_of(ran) } }
+}
+
+/// The engine's distro stopped, with no hold: what a restart does before it starts the engine again. A wedged keeper ends
+/// with it.
+pub fn terminate() needs { bounded.Programs, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let ran = ic.engine.wsl.run_wsl(["--terminate", name()], std.time.seconds(30))?
+    if !ran.success() && !says_gone(ran) { fail ic.Fail { said: words_of(ran) } }
+    ic_client.engine.forget_wedged()
+}

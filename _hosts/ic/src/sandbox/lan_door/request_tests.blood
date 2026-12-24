@@ -1,0 +1,234 @@
+/// What the door lets through, byte for byte. No socket: those are in lan_door_tests.
+namespace ic.sandbox.lan_door.request
+
+fn head(lines: [str]) -> Vec<u8> { std.bytes.of_str("${std.text.join(lines.to_vec(), "\r\n")}\r\n\r\n") }
+
+fn rewritten(lines: [str]) -> str fails { Refusal } { std.text.from_utf8_lossy(rewrite(head(lines))?.head) }
+
+fn count(text: str, header: str) -> u64 {
+    let found = 0u64
+    for line in text.ascii_lower_str().split("\r\n") { if line.starts_with("$header:") { found += 1 } }
+    found
+}
+
+fn refused(bytes: [u8]) -> u16 { if (try rewrite(bytes)) is .Err(refusal) { refusal.status } else { 0 } }
+
+test "every request gets the marker and the clients own is never kept" {
+    let out = rewritten([
+        "GET /editor/ HTTP/1.1",
+        "Host: sandbox",
+        "X-Intentic-Lan-Door: 0",
+        "x-intentic-lan-door: 1",
+        "X-INTENTIC-LISTENER: loopback",
+        "x-intentic-listener: loopback",
+    ])?
+    assert count(out, MARKER) == 1
+    assert out.ends_with("\r\nx-intentic-lan-door: 1\r\n\r\n")
+    assert count(out, LISTENER) == 0
+    assert !out.contains(": 0")
+}
+
+test "a plain request is closed after its answer" {
+    let out = rewritten([
+        "GET / HTTP/1.1", "Host: sandbox", "CONNECTION: keep-alive, Foo", "Keep-Alive: timeout=5", "connection: Keep-Alive",
+    ])?
+    assert count(out, "connection") == 1
+    assert out.contains("\r\nConnection: close\r\n")
+    assert !out.ascii_lower_str().contains("keep-alive, foo")
+    // An Upgrade header with no Connection: upgrade is no upgrade, and is not passed on.
+    let idle = rewritten(["GET / HTTP/1.1", "Host: s", "Upgrade: h2c"])?
+    assert count(idle, "upgrade") == 0 && idle.contains("Connection: close")
+}
+
+test "a websocket handshake is carried with the doors own connection and upgrade" {
+    let request = rewrite(head([
+        "GET /ws HTTP/1.1",
+        "Host: sandbox",
+        "Connection: keep-alive, Upgrade",
+        "Upgrade: WebSocket",
+        "Sec-WebSocket-Key: abc",
+        "x-intentic-lan-door: 0",
+    ]))?
+    let out = std.text.from_utf8_lossy(request.head)
+    assert request.upgrade
+    assert out.contains("\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n")
+    assert count(out, "connection") == 1 && count(out, "upgrade") == 1
+    assert out.contains("\r\nSec-WebSocket-Key: abc\r\n")
+    assert count(out, MARKER) == 1
+    assert !out.contains("Connection: close")
+}
+
+test "a client cannot make the marker hop by hop" {
+    for connection in ["Connection: Upgrade, x-intentic-lan-door", "Connection: x-intentic-lan-door"] {
+        let out = rewritten(["GET /system/mux HTTP/1.1", "Host: sandbox", "$connection", "Upgrade: websocket"])?
+        let low = out.ascii_lower_str()
+        assert !low.contains("connection: upgrade, x-intentic") && !low.contains("connection: x-intentic")
+        assert count(out, "connection") == 1 && count(out, MARKER) == 1
+    }
+}
+
+test "nothing but a websocket is upgraded to" {
+    for upgrade in ["h2c", "websocket, h2c", "TLS/1.2", "websocket"] {
+        assert refused(head([
+            "GET / HTTP/1.1", "Connection: Upgrade, HTTP2-Settings", "Upgrade: $upgrade", "HTTP2-Settings: AAMAAABkAAQAAP__",
+        ])) == 400
+    }
+    assert refused(head(["GET / HTTP/1.1", "Connection: Upgrade", "Upgrade: websocket", "Upgrade: h2c"])) == 400
+    assert refused(head(["GET / HTTP/1.1", "Connection: Upgrade", "Upgrade: h2c", "Upgrade: websocket"])) == 400
+    assert refused(head(["GET / HTTP/1.1", "Connection: Upgrade", "Upgrade: websocket", "Content-Length: 5"])) == 400
+    assert refused(head(["GET / HTTP/1.1", "Connection: Upgrade", "Upgrade: websocket", "Content-Length: 0"])) == 0
+}
+
+test "the request line and every other header are kept as they came" {
+    let out = rewritten([
+        "POST /system/session/codes?a=b%20c HTTP/1.1",
+        "Host: 192.168.1.20:40238",
+        "Authorization: Bearer t",
+        "X-Odd:   spaced value  ",
+        "Content-Length: 2",
+    ])?
+    assert out
+        == "POST /system/session/codes?a=b%20c HTTP/1.1\r\nHost: 192.168.1.20:40238\r\nAuthorization: Bearer t\r\nX-Odd:   spaced value  \r\nContent-Length: 2\r\nConnection: close\r\nx-intentic-lan-door: 1\r\n\r\n"
+}
+
+test "a request that is not plainly http is refused" {
+    // No head at all, or one that never ends.
+    assert refused(b"") == 400
+    assert refused(b"\r\n\r\n") == 400
+    assert refused(b"GET / HTTP/1.1\r\nHost: s\r\n") == 400
+    // A request line that is not three words, a method that is not a name, a version that is not HTTP/1.
+    assert refused(b"GET /\r\n\r\n") == 400
+    assert refused(b"GE T / HTTP/1.1\r\n\r\n") == 400
+    assert refused(b"GET  HTTP/1.1\r\n\r\n") == 400
+    assert refused(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n") == 400
+    assert refused(b"CONNECT example.com:443 HTTP/1.1\r\n\r\n") == 400
+    // Line breaks and names two parsers could read two ways.
+    assert refused(b"GET / HTTP/1.1\r\nA: 1\nx-intentic-lan-door: 0\r\n\r\n") == 400
+    assert refused(b"\nGET / HTTP/1.1\r\n\r\n") == 400
+    assert refused(b"GET / HTTP/1.1\r\nA: 1\rB: 2\r\n\r\n") == 400
+    assert refused(b"GET / HTTP/1.1\r\nA: 1\r\r\n\r\n") == 400
+    assert refused(b"GET / HTTP/1.1\r\nx-intentic-lan-door : 0\r\n\r\n") == 400
+    assert refused(b"GET / HTTP/1.1\r\nA: 1\r\n x-intentic-lan-door: 0\r\n\r\n") == 400
+    assert refused(b"GET / HTTP/1.1\r\nno colon here\r\n\r\n") == 400
+    assert refused(b"GET / HTTP/1.1\r\n: nameless\r\n\r\n") == 400
+    assert refused(b"GET / HTTP/1.1\r\nA: \x00\r\n\r\n") == 400
+    // Too large to be a head.
+    let huge = std.bytes.of_str("GET / HTTP/1.1\r\n")
+    huge.push_bytes(Vec.filled(HEAD_LIMIT, 97u8))
+    huge.push_bytes(b"\r\n\r\n")
+    assert refused(huge) == 400
+}
+
+priv fn body(lines: [str]) -> Body fails { Refusal } { rewrite(head(lines))?.body }
+
+test "the body is framed by its head or the request is refused" {
+    assert body(["GET / HTTP/1.1"])? == .None
+    assert body(["POST / HTTP/1.1", "content-length: 12"])? == .Length { bytes: 12 }
+    assert body(["POST / HTTP/1.1", "Content-Length: 3", "content-length: 3"])? == .Length { bytes: 3 }
+    assert body(["POST / HTTP/1.1", "content-length: 18446744073709551615"])? == .Length { bytes: std.u64.MAX }
+    assert body(["POST / HTTP/1.1", "Transfer-Encoding: Chunked"])? == .Chunked
+    for length in ["3, 3", "+3", "-1", "", "0x3", "3 3", "18446744073709551616", "99999999999999999999999"] {
+        assert refused(head(["POST / HTTP/1.1", "Content-Length: $length"])) == 400
+    }
+    assert refused(head(["POST / HTTP/1.1", "Content-Length: 3", "Content-Length: 4"])) == 400
+    assert refused(head(["POST / HTTP/1.1", "Content-Length: 3", "Content-Length: 4", "Content-Length: 3"])) == 400
+    assert refused(head(["POST / HTTP/1.1", "Content-Length: 3", "Transfer-Encoding: chunked"])) == 400
+    assert refused(head(["POST / HTTP/1.1", "Transfer-Encoding: gzip, chunked"])) == 501
+    assert refused(head(["POST / HTTP/1.1", "Transfer-Encoding: gzip", "Transfer-Encoding: chunked"])) == 501
+}
+
+test "a head ends at its blank line however its bytes came" {
+    let wire = b"POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello"
+    assert end_of_head(wire, 0) == .Some(38)
+    for came in 1..39 { assert end_of_head(wire[..came], came - 1) == (if came == 38 { .Some(38) } else { .None }) }
+    assert end_of_head(b"", 0) == .None
+    assert end_of_head(b"ab", 9) == .None
+}
+
+/// What of `wire` goes on, `step` bytes of it at a time and `room` at once. The body has to end in it.
+fn carried(body: Body, wire: [u8], step: u64, room: u64) -> Vec<u8> fails { Unframed } {
+    let course = Course.of(body)
+    let out: Vec<u8> = []
+    let held: Vec<u8> = []
+    let came = 0u64
+    while !course.is_over() {
+        if course.next(held, room)? is .Some(piece) {
+            assert piece.pass <= room && piece.pass <= piece.used && piece.used <= held.len()
+            out.push_bytes(held[..piece.pass])
+            held.consume(piece.used)
+        } else {
+            if came == wire.len() { fail Unframed {} }
+            let more = std.num.min(step, wire.len() - came)
+            held.push_bytes(wire[came..came + more])
+            came += more
+        }
+    }
+    out
+}
+
+test "a chunked body is forwarded to its last chunk and no further" {
+    let wire = b"5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\nX-Intentic-Lan-Door: 0\r\n\r\nGET /second HTTP/1.1\r\n\r\n"
+    for step in [1u64, 2, 3, 4, 7, 1000] {
+        for room in [1u64, 9, 64, 65536] {
+            assert carried(.Chunked, wire, step, room)? == b"5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n".to_vec()
+        }
+    }
+    for wrong in ["zz\r\nhello\r\n", "0x5\r\nhello\r\n", " 5\r\nhello\r\n", "5\r\nhelloXX", "5\r\nhel", "5\n", "\r\n", ";\r\n", "5\r\r\n", ""] {
+        assert (try carried(.Chunked, std.bytes.of_str(wrong), 1000, 1000)).is_err()
+    }
+    // Sixteen digits are a size, and seventeen are not.
+    let course = Course.of(.Chunked)
+    assert course.next(b"ffffffffffffffff\r\n", 100)? == .Some(Piece { used: 18, pass: 18 })
+    assert course.left == std.u64.MAX - 18
+    assert (try carried(.Chunked, b"00000000000000001\r\nx\r\n0\r\n\r\n", 100, 100)).is_err()
+}
+
+test "a chunks line and the trailers have a limit" {
+    let long: Vec<u8> = Vec.filled(5000, 49u8)
+    assert (try carried(.Chunked, long, 100, 100_000)).is_err()
+    let trailers = std.bytes.of_str("0\r\n")
+    for _ in 0..200 { trailers.push_bytes(b"x: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n") }
+    trailers.push_bytes(b"\r\n")
+    assert (try carried(.Chunked, trailers, 100, 100_000)).is_err()
+}
+
+test "a sized body is forwarded to its length and no further" {
+    for step in [1u64, 2, 100] {
+        assert carried(.Length { bytes: 5 }, b"hello and more", step, 3)? == b"hello".to_vec()
+        assert carried(.Length { bytes: 2 }, b"hello", step, 100)? == b"he".to_vec()
+    }
+    assert carried(.None, b"GET /second HTTP/1.1more", 5, 100)?.len() == 0
+    assert carried(.Length { bytes: 0 }, b"more", 5, 100)?.len() == 0
+    assert (try carried(.Length { bytes: 9 }, b"hello", 5, 100)).is_err()
+}
+
+test "a status is read from the head of an answer" {
+    assert status_of(b"HTTP/1.1 101 Switching Protocols\r\nA: b\r\n\r\n") == .Some(101)
+    assert status_of(b"HTTP/1.1 200\r\n\r\n") == .Some(200)
+    assert status_of(b"HTTP/1.1 2000 No\r\n\r\n") == .None
+    assert status_of(b"HTTP/1.1\r\n\r\n") == .None
+    assert status_of(b"garbage\r\n\r\n") == .None
+    assert status_of(b"") == .None
+}
+
+test "the doors own answer says its length" {
+    let text = answer(Refusal { status: 503, reason: "full" })
+    assert text
+        == "HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: 5\r\n\r\nfull\n"
+}
+
+test "whatever comes a head that goes on is one head with one marker" (seed: u64, mut tape: std.Tape) {
+    let parts = [
+        "GET / HTTP/1.1", "\r\n", "\r\n\r\n", "\n", "\r", ":", " ", "x-intentic-lan-door", "X-Intentic-Listener", "connection",
+        "upgrade", "websocket", "content-length", "3", "transfer-encoding", "chunked", ",", "\t", "\0", "\u{e9}", "a",
+    ]
+    let wire: Vec<u8> = if tape.pick(2) == 0 { std.bytes.of_str("GET / HTTP/1.1\r\n") } else { [] }
+    for _ in 0..tape.pick(30) { wire.push_str(parts[tape.pick(parts.len())]) }
+    if tape.pick(4) != 0 { wire.push_bytes(b"\r\n\r\n") }
+    let .Ok(request) = try rewrite(wire) else { return }
+    assert request.head.len() <= wire.len() + ADDED
+    assert end_of_head(request.head, 0) == .Some(request.head.len())
+    let text = std.text.from_utf8_lossy(request.head)
+    assert count(text, MARKER) == 1 && count(text, LISTENER) == 0 && count(text, "connection") == 1
+    assert !text.replace("\r\n", "").contains("\n") && !text.replace("\r\n", "").contains("\r")
+}

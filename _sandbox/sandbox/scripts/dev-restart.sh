@@ -74,7 +74,7 @@ if ! pnpm turbo run build --filter=@intentic/sandbox...; then
     exit 1
 fi
 
-# netd compiles on the image's own Debian release (build-netd.sh) into the directory mounted over its baked copy,
+# netd compiles in docker (build-netd.sh) into the directory mounted over its baked copy,
 # so the restart below runs it. Found from the checkout's marker, like dev-sandbox.sh finds it.
 ROOT="$(cd "$SCRIPT_DIR" && pwd)"
 while [ "$ROOT" != "/" ] && [ ! -f "$ROOT/pnpm-workspace.yaml" ]; do ROOT="$(dirname "$ROOT")"; done

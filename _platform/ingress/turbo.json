@@ -2,9 +2,23 @@
     "$schema": "https://turborepo.com/schema.json",
     "extends": ["//"],
     "tasks": {
-        // The binary compiles from three trees outside this package, and the release is content-addressed by this hash.
+        // The binary compiles from these trees outside this package (the packages package.blood reaches, and the
+        // compiler's pins and flags), and the release is content-addressed by this hash.
         "docker:release": {
-            "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/_sandbox/netd/crates/tunnel/**", "$TURBO_ROOT$/_sandbox/netd/crates/browser-wire/**", "$TURBO_ROOT$/_shared/relay/**"]
+            "inputs": [
+                "$TURBO_DEFAULT$",
+                "$TURBO_ROOT$/_sandbox/netd/crates/browser-wire/**",
+                "$TURBO_ROOT$/_sandbox/netd/crates/tunnel/**",
+                "$TURBO_ROOT$/_shared/awslc/**",
+                "$TURBO_ROOT$/_shared/jsonx/**",
+                "$TURBO_ROOT$/_shared/pq-suite/**",
+                "$TURBO_ROOT$/_shared/quic/**",
+                "$TURBO_ROOT$/_shared/reactor/**",
+                "$TURBO_ROOT$/_shared/relay/**",
+                "$TURBO_ROOT$/_tools/blood/**",
+                "$TURBO_ROOT$/_tools/scripts/image/build-blood.sh",
+                "$TURBO_ROOT$/package.lock"
+            ]
         }
     }
 }

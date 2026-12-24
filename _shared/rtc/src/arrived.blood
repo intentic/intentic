@@ -1,0 +1,153 @@
+/// What the estimate is built from beside delay and loss: how much arrives, whether the application sends as much as would
+/// fit, and the smoothed value others get to see.
+namespace rtc.bwe
+
+priv const WINDOW_FIRST: u64 = 500 * MS
+priv const WINDOW_LATER: u64 = 150 * MS
+
+/// The rate at which packets arrive, by the peer's clock.
+@derive(Copy)
+pub struct Arrived {
+    priv rate: Option<f64>
+    priv variance: f64
+    priv bytes: i64
+    priv window: u64
+    priv last: Option<i64>
+}
+
+pub fn Arrived.new() -> Arrived { Arrived { rate: .None, variance: 50.0, bytes: 0, window: 0, last: .None } }
+
+pub fn Arrived.rate(a: Arrived) -> Option<f64> { a.rate }
+
+pub fn Arrived.add(mut a: Arrived, received: i64, bytes: i64) {
+    let .Some(last) = a.last else {
+        a.last = .Some(received)
+        a.bytes = bytes
+        return
+    }
+    a.last = .Some(received)
+    if received < last {
+        a.bytes = 0
+        a.window = 0
+        return
+    }
+    let length = if a.rate is .None { WINDOW_FIRST } else { WINDOW_LATER }
+    let since = (received - last).to_u64()
+    a.window += since
+    if since >= length {
+        // Nothing came for a while, and what was counted before says nothing any more.
+        a.bytes = 0
+        a.window = a.window % length
+    }
+    if a.window >= length {
+        a.window -= length
+        let sample = rtc.rate.rate_of(a.bytes, length)
+        let is_small = a.bytes < 2000
+        a.bytes = bytes
+        a.weigh(sample, is_small)
+    } else {
+        a.bytes += bytes
+    }
+}
+
+/// Moves the rate towards a sample, by less the further it lies away.
+priv fn Arrived.weigh(mut a: Arrived, sample: f64, is_small: bool) {
+    let .Some(rate) = a.rate else {
+        a.rate = .Some(sample)
+        return
+    }
+    let scale = if is_small && sample < rate { 25.0 } else { 10.0 }
+    let doubt = if rate == 0.0 { 0.0 } else { scale * (rate - sample).abs() / rate }
+    let of_sample = doubt * doubt
+    let of_rate = a.variance + 5.0
+    a.rate = .Some(((of_sample * rate + of_rate * sample) / (of_sample + of_rate)).max(40_000.0).ceil())
+    a.variance = of_sample * of_rate / (of_sample + of_rate)
+}
+
+// ---- Whether the application sends less than fits ----------------------------------------------------------------------------
+
+/// Counts what could have been sent against what was, over half a second. An encoder sends in bursts, so a shorter time
+/// would say nothing.
+@derive(Copy)
+pub struct Idle {
+    priv rate: f64
+    /// Bytes that were not used. Below 0 for more than there were.
+    priv left: i64
+    priv since: Option<u64>
+    priv last: Option<u64>
+}
+
+priv const IDLE_WINDOW: u64 = 500 * MS
+
+pub fn Idle.new(estimate: f64) -> Idle { Idle { rate: estimate * 0.65, left: 0, since: .None, last: .None } }
+
+/// Since when it has been so.
+pub fn Idle.since(i: Idle) -> Option<u64> { i.since }
+
+pub fn Idle.set_estimate(mut i: Idle, estimate: f64) {
+    i.rate = estimate * 0.65
+    let most = rtc.rate.bytes_in(i.rate, IDLE_WINDOW)
+    i.left = std.num.clamp(i.left, -most, most)
+}
+
+pub fn Idle.sent(mut i: Idle, bytes: i64, now: u64) {
+    let .Some(last) = i.last else {
+        i.last = .Some(now)
+        return
+    }
+    i.last = .Some(now)
+    let most = rtc.rate.bytes_in(i.rate, IDLE_WINDOW)
+    i.left = std.num.max(i.left - bytes, -most)
+    i.left = std.num.min(i.left + rtc.rate.bytes_in(i.rate, now - std.num.min(last, now)), most)
+    let share = if most == 0 { 0.0 } else { i.left.to_f64() / most.to_f64() }
+    if i.since is .None && share > 0.8 { i.since = .Some(now) }
+    if i.since is .Some(_) && share < 0.5 { i.since = .None }
+}
+
+/// Goes on through silence. Not while packets go out: counting nothing often would round away what is left over.
+pub fn Idle.expire(mut i: Idle, now: u64) {
+    if now - std.num.min(i.last ?? 0, now) >= IDLE_WINDOW || i.last is .None { i.sent(0, now) }
+}
+
+// ---- What others see -----------------------------------------------------------------------------------------------------------
+
+priv const SMOOTH_WINDOW: u64 = 3 * SECOND
+
+/// The mean of the last three seconds, said again only when it moved by more than a twentieth.
+pub struct Smooth {
+    priv recent: std.VecDeque<(u64, f64)>
+    priv is_due: bool
+    priv said: Option<f64>
+}
+
+pub fn Smooth.new() -> Smooth { Smooth { recent: std.VecDeque.new(), is_due: false, said: .None } }
+
+pub fn Smooth.add(mut s: Smooth, estimate: f64, now: u64) {
+    let is_new = if s.recent.back() is .Some(last) { last.1 != estimate } else { true }
+    if is_new {
+        s.recent.push_back((now, estimate))
+        s.is_due = true
+    }
+    while s.recent.len() > 1 {
+        let old = if s.recent.front() is .Some(first) { now - std.num.min(first.0, now) > SMOOTH_WINDOW } else { false }
+        if !old { break }
+        let _ = s.recent.pop_front()
+        s.is_due = true
+    }
+}
+
+pub fn Smooth.poll(mut s: Smooth) -> Option<f64> {
+    if !s.is_due || s.recent.is_empty() { return .None }
+    s.is_due = false
+    let sum: f64 = 0.0
+    for i in 0..s.recent.len() { if s.recent.get(i) is .Some(one) { sum += one.1 } }
+    let mean = sum / s.recent.len().to_f64()
+    let moved = if s.said is .Some(said) {
+        !(mean > said * 0.95 && mean < said * 1.05) || (s.recent.len() == 1 && said != mean)
+    } else {
+        true
+    }
+    if !moved { return .None }
+    s.said = .Some(mean)
+    .Some(mean)
+}

@@ -1,0 +1,100 @@
+/// A SANDBOX DOCKER COMPOSE RUNS STAYS COMPOSE'S ACROSS AN `ic` SWAP.
+///
+/// Compose (and Komodo, which drives it) finds the containers of a service by their `com.docker.compose.*` labels, not
+/// by name, and decides whether one is current from two of them: `config-hash` (the service's config) and `image` (the
+/// id of the image the service names). An `ic` swap (an update, an environment rebuild, a reshape, a connect --replace)
+/// used to start the replacement with ic's labels only. Compose then no longer saw its container. It saw only the one
+/// parked as `<name>.previous`, and its next `up` tried to recreate that one under the name the replacement held: "The
+/// container name … is already in use".
+///
+/// So the replacement inherits Compose's labels as Compose wrote them, and `SANDBOX_MANAGER=compose` (the setup page's
+/// marker that Compose owns the container, which the run contract does not replay). The `image` label is left as it was,
+/// not recomputed: what Compose stores there depends on its version (the image id up to v2, the platform manifest's
+/// digest since v5), and a guess that misses makes Compose recreate the container on its next `up`. Kept, it says what
+/// is true of the service: an environment rebuild on the same base stays running through Compose's next `up`, and a
+/// swap onto another base (or a file that names another image) is recreated from Compose's file then, with no name in
+/// the way either time. A parked container still carrying the same labels would be a second container of the service,
+/// which Compose may keep in place of the live one (checked against Compose 5.6.1), so a Compose sandbox keeps no
+/// parked container once its swap has passed ([[ic.sandbox.recreate]]).
+namespace ic.sandbox.compose
+
+/// The prefix of every label Compose reads.
+const PREFIX: str = "com.docker.compose."
+
+/// The project a container belongs to: present on every container Compose made.
+pub const PROJECT_LABEL: str = "com.docker.compose.project"
+
+/// The container a recreate of Compose's replaced: a fact about that one run, not about the service.
+const REPLACE_LABEL: str = "com.docker.compose.replace"
+
+/// SANDBOX_MANAGER's value under Compose (@intentic/sandbox-run COMPOSE_MANAGER).
+pub const MANAGER_ENV: str = "SANDBOX_MANAGER"
+pub const COMPOSE_MANAGER: str = "compose"
+
+/// The file a Compose sandbox's file reads its credentials from (@intentic/sandbox-run COMPOSE_CREDENTIALS_ENV), which
+/// the rebuild card renders the file by. Not replayed by the run contract either, so carried here with the manager.
+pub const CREDENTIALS_ENV: str = "SANDBOX_COMPOSE_CREDENTIALS"
+
+/// The labels Compose reads off one container, in the order of the alphabet: none when Compose did not make it.
+@derive(Eq, Show)
+pub struct Labels { pairs: Vec<(str, str)> = [] }
+
+/// The Compose labels a container carries; none when it does not exist.
+pub fn labels_of(container: str) -> Labels needs { ic.docker.Cli } {
+    read(ic.docker.inspect(container, "{{json .Config.Labels}}") ?? "")
+}
+
+/// Out of a container's labels as `docker inspect` prints them, the ones Compose reads. A broken answer reads as no
+/// labels, never as a guess.
+fn read(labels_json: str) -> Labels {
+    let pairs: Vec<(str, str)> = []
+    for (name, value) in ic.json.members(ic.json.parse(labels_json.trim()) ?? .Null, "") {
+        let .Some(text) = value.as_str() else { return Labels {} }
+        if name.starts_with(PREFIX) { pairs.push((name.clone(), text)) }
+    }
+    Labels { pairs }
+}
+
+/// The value of one label; `.None` when it is not there, or empty.
+fn Labels.of(labels: Labels, name: str) -> Option<str> {
+    for (label, value) in labels.pairs { if label == name && value.len() > 0 { return .Some(value.clone()) } }
+    .None
+}
+
+/// Whether Compose owns the container these labels came from.
+pub fn Labels.owned(labels: Labels) -> bool { labels.of(PROJECT_LABEL) is .Some(_) }
+
+/// Where Compose's file for a project is, for a sentence to a person: the working directory its labels name.
+pub fn Labels.working_dir(labels: Labels) -> Option<str> { labels.of("com.docker.compose.project.working_dir") }
+
+/// The run options that keep a replacement Compose's: its labels, SANDBOX_MANAGER, and where its file keeps its
+/// credentials when the replaced container (`env`, NUL-framed) said so. Nothing for a container Compose does not own.
+pub fn carry_args(labels: Labels, env: [u8]) -> Vec<str> {
+    let args: Vec<str> = []
+    if !labels.owned() { return args }
+    for (name, value) in labels.pairs {
+        if name != REPLACE_LABEL { args.append_move(["--label", "$name=$value"]) }
+    }
+    args.append_move(["-e", "$MANAGER_ENV=$COMPOSE_MANAGER"])
+    if ic.sandbox.at_rest.env_value(env, CREDENTIALS_ENV) is .Some(file) {
+        args.append_move(["-e", "$CREDENTIALS_ENV=$file"])
+    }
+    args
+}
+
+/// What a person is told when ic swaps a container Compose runs that has an at-rest key: Compose's next `up` starts it
+/// from Compose's file, so that file has to mount the key too, or the daemon cannot open the stores encrypted with it
+/// and every read of its capabilities answers 500. `.None` when there is no key.
+pub fn key_warning(slug: str, key: ic.sandbox.at_rest.Source) -> Option<str> {
+    let file = match key {
+        .Given { path } => path.clone(),
+        .Own { path } => path.clone(),
+        .Kept { source } => source.clone(),
+        .Off => return .None,
+    }
+    let mount = ic.sandbox.at_rest.KEY_MOUNT
+    let name = ic.sandbox.at_rest.KEY_ENV
+    .Some(
+        "$slug's stored credentials are encrypted with the at-rest key $file. Its Compose file must mount that file read-only at $mount and set $name=$mount, or the next `docker compose up` starts it without the key and it cannot read its secrets, connections or AI sign-ins.",
+    )
+}

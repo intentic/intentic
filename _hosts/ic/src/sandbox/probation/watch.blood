@@ -1,0 +1,292 @@
+/// `ic sandbox watch [slug] [--json]`: finishes or undoes a swap that was interrupted, and judges a probation. It
+/// changes nothing when no swap is in flight. With no slug, every sandbox on this machine.
+///
+/// NOTHING IS UNDONE ON AN ENGINE THAT DID NOT ANSWER. An engine stalled once, this watch's `docker inspect` failed, and
+/// the failure read as "the new version's container is gone": a healthy release was rolled back and every turn in flight
+/// died. Docker's answers are three-valued ([[ic.docker.Presence]]): a read the engine did not answer is no look at all
+/// (no verdict, no strike, the record untouched) and the next round asks again; and going back because a container is
+/// gone needs it gone twice, a few seconds apart, with `docker ps -a` agreeing ([[ic.docker.container_gone]]).
+namespace ic.sandbox.probation
+
+/// What a look did to one sandbox, for the agent (`--json`) and a person.
+@derive(Eq, Show)
+pub struct Report {
+    slug: str
+    action: str
+    reason: Option<str> = .None
+    /// The line saying this side acted on a sandbox whose keeping side has fallen silent.
+    adopted: Option<str> = .None
+}
+
+priv fn report(slug: str, action: str, reason: str) -> Report {
+    Report { slug: slug.clone(), action: action.clone(), reason: .Some(reason.clone()) }
+}
+
+fn Report.json(report: Report) -> str {
+    let fields: Vec<(str, std.json.Value)> = [("slug", ic.json.str(report.slug)), ("action", ic.json.str(report.action))]
+    if report.reason is .Some(reason) { fields.push(("reason", ic.json.str(reason))) }
+    if report.adopted is .Some(adopted) { fields.push(("adopted", ic.json.str(adopted))) }
+    jsonx.encode(ic.json.object(fields))
+}
+
+pub fn Report.sentence(report: Report) -> str {
+    let what = match report.action {
+        "none" => "nothing to do",
+        "watching" => "on probation, watching",
+        "kept" => "probation over, the new version stays",
+        "restored" => "an interrupted swap was undone, the previous version is back",
+        "rolled-back" => "the new version kept failing, so the previous version is back",
+        "busy" => "another ic run is working on it; looked again next time",
+        "elsewhere" => "the other side of this computer watches it",
+        _ => report.action,
+    }
+    let why = if report.reason is .Some(reason) { " ($reason)" } else { "" }
+    "${report.slug}: $what$why."
+}
+
+pub fn run(slug: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slugs: Vec<str> = if slug is .Some(named) { [named.clone()] } else { ic.sandbox.live_slugs() ?? [] }
+    for one in slugs {
+        let looked = round(one)?
+        if json {
+            ic.ui.Screen.line(looked.json())
+            continue
+        }
+        if looked.adopted is .Some(adopted) { ic.ui.Screen.note("${looked.slug}: $adopted") }
+        let sentence = looked.sentence()
+        match looked.action {
+            "rolled-back" | "restored" => ic.ui.Screen.warn(sentence),
+            "kept" => ic.ui.Screen.done(sentence),
+            _ => ic.ui.Screen.quiet(sentence),
+        }
+    }
+    // THE EGRESS ROUND: every sandbox's fence set again, its counters read and its status written into it. After the
+    // swaps are judged, so a rollback above is fenced too. Its sentences never reach the stdout a `--json` reader
+    // parses.
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.sandbox.egress.round(slug)
+}
+
+/// One sandbox's turn. Unattended (the machine agent's round has no terminal), the other side's swap is that side's to
+/// judge: two watches on one swap each hold only their own side's lock, and could both roll it back. A side that has
+/// fallen silent leaves its swap to be judged here, said as such.
+priv fn round(slug: str) -> Report needs { ic.Device } fails { ic.Fail } {
+    let whose: ic.sandbox.side.Unattended = if ic.tty.Person.present() { .Ours } else { ic.sandbox.side.unattended(slug) }
+    if whose is .Theirs { side } { return report(slug, "elsewhere", ic.sandbox.side.sentence(side)) }
+    let adopted: Option<str> = if whose is .Adopted { adoption } { .Some(adoption.sentence()) } else { .None }
+    let .Some(held) = ic.sandbox.lock.hold(slug, .Skip)? else { return Report { slug: slug.clone(), action: "busy", adopted } }
+    defer held.release()
+    Report { adopted, ..watch_one(slug)? }
+}
+
+/// One look at one sandbox, acting on what it finds. The caller holds its lock.
+pub fn watch_one(slug: str) -> Report needs { ic.Device } fails { ic.Fail } {
+    let record = ic.sandbox.mirror.reconcile(slug)
+    let live = ic.docker.container_presence(ic.sandbox.container_of(slug))
+    let parked = ic.docker.container_presence(ic.sandbox.parked_of(slug))
+    if engine_silence(live, parked) is .Some(why) { return unanswered(slug, why) }
+    let here = live is .Exists
+    let aside = parked is .Exists
+    let .Some(swap) = record.swap else { return no_swap(slug, here, aside)? }
+    match swap.phase {
+        .Cutover => recover_cutover(slug, record, swap, here, aside)?,
+        .Probation => judge_probation(slug, record, swap, here, aside)?,
+    }
+}
+
+/// A sandbox with no swap on its record. One set aside with nothing in its place is a swap that died all the same: an
+/// ic from before the record's swap keys left it, or one whose record could be put back and whose container could not.
+priv fn no_swap(slug: str, live: bool, parked: bool) -> Report needs { ic.Device } fails { ic.Fail } {
+    if live || !parked { return Report { slug: slug.clone(), action: "none" } }
+    if still_there(slug) is .Some(wait) { return wait }
+    let why = ic.sandbox.intent.hold(
+        "an update was interrupted before the new version started, so the version it left is put back.",
+        [],
+    )
+    defer why.release()
+    unpark(ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug))?
+    report(slug, "restored", "an update was interrupted before the new version started")
+}
+
+/// Why docker could not say what the watch needs to know about the two containers, when it could not.
+fn engine_silence(live: ic.docker.Presence, parked: ic.docker.Presence) -> Option<str> {
+    if live is .Unknown { why } { return .Some(why.clone()) }
+    if parked is .Unknown { why } { .Some(why.clone()) } else { .None }
+}
+
+/// The report of a round the engine did not answer: watching still, with nothing judged or changed.
+fn unanswered(slug: str, why: str) -> Report {
+    report(
+        slug,
+        "watching",
+        "docker did not answer ($why), so nothing was judged or changed; it is looked at again next round",
+    )
+}
+
+/// Asked before anything is undone because the new version's container is gone: `.None` once that is confirmed, else the
+/// report to give instead.
+priv fn still_there(slug: str) -> Option<Report> needs { ic.docker.Cli, std.sys.Clock } {
+    unless_gone(slug, ic.docker.container_gone(ic.sandbox.container_of(slug)))
+}
+
+fn unless_gone(slug: str, gone: ic.docker.Presence) -> Option<Report> {
+    match gone {
+        .Absent => .None,
+        .Exists => .Some(report(slug, "watching", "the new version's container answered again")),
+        .Unknown { why } => .Some(unanswered(slug, why)),
+    }
+}
+
+/// The report for a sandbox none of whose containers is left.
+priv fn none_left(slug: str) -> Report { report(slug, "none", "no container is left for this sandbox") }
+
+/// A cutover the record says was in flight, found in whatever state it was interrupted in. One whose ic is still alive
+/// is not interrupted, and is left to finish.
+fn recover_cutover(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap, live: bool, parked: bool) -> Report
+    needs { ic.Device } fails { ic.Fail }
+{
+    if cutover_in_progress(swap, ic.util.now_ms()) { return report(slug, "busy", "a swap is in progress") }
+    if swap.live { return recover_live_cutover(slug, record, swap, live)? }
+    let container = ic.sandbox.container_of(slug)
+    // One that got as far as a probation is on the record as a cutover because [[undo]] had begun to go back from it.
+    let going_back = swap.until is .Some(_)
+    if !live {
+        if still_there(slug) is .Some(wait) { return wait }
+        if !parked {
+            let _ = settle(slug, record, true)?
+            return none_left(slug)
+        }
+        // Parked, and no replacement was started, or it was removed already: put it back.
+        if going_back {
+            undo(slug, record, swap, .RolledBack, CUT_OFF_GOING_BACK)?
+            return report(slug, "rolled-back", CUT_OFF_GOING_BACK)
+        }
+        let why = "the update was interrupted before the new version started"
+        undo(slug, record, swap, .Restored, why)?
+        return report(slug, "restored", why)
+    }
+    if !parked {
+        // Stopped before it was set aside, or put back and not started: the old container is here under its own name.
+        if ic.docker.inspect(container, "{{.State.Running}}") != .Some("true")
+            && (try ic.docker.capture(["start", "$container"])) is .Err(refusal)
+        {
+            return report(slug, "watching", "docker did not start the version the update left (${refusal.said}); it is tried again next round")
+        }
+        let _ = settle(slug, record, true)?
+        if going_back {
+            tell_gone_back(slug, swap, .RolledBack, CUT_OFF_GOING_BACK, .None)
+            return report(slug, "rolled-back", CUT_OFF_GOING_BACK)
+        }
+        return report(slug, "restored", "the update was interrupted before the swap began")
+    }
+    // A replacement exists beside the parked one: judged like any new version on probation.
+    let state = match (try ic.docker.container_read(container, "{{.State.Running}}")) {
+        .Err(e) => return unanswered(slug, e.said),
+        .Ok(state) => state,
+    }
+    let .Some(running) = state else {
+        // Gone between the two reads: the next round finds out how, rather than this one guessing.
+        return report(slug, "watching", "the new version's container went away while it was looked at")
+    }
+    if running != "true" {
+        undo(slug, record, swap, .Restored, "the update was interrupted and the new version never started")?
+        return report(slug, "restored", "the new version never started")
+    }
+    judge_promoted(slug, record, swap, true)?
+}
+
+/// Said of a new version that failed its probation, when the round that went back from it did not get to its end.
+const CUT_OFF_GOING_BACK: str = "the new version kept failing, and going back from it was interrupted"
+
+/// An interrupted cutover whose new version runs is a new version on probation from here on.
+priv fn judge_promoted(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap, parked: bool) -> Report
+    needs { ic.Device } fails { ic.Fail }
+{
+    let until = swap.until ?? std.u64.saturating_add(swap.at, probation_ms())
+    let promoted = ic.record.Swap { phase: .Probation, until: .Some(until), ..swap.clone() }
+    write_swap(slug, record, promoted)?
+    judge_probation(slug, with_swap(record, .Some(promoted.clone())), promoted, true, parked)?
+}
+
+/// A cut-off update that went into the running container, decided by how far its switch-over got, off the marker it
+/// leaves in the container. Not begun: nothing the sandbox uses was touched, and the record goes back to what it was.
+/// Begun and not finished: the container holds part of each release, and only a container made from the build it left
+/// puts every file right, so it goes back through a rollback onto the pin. Finished: the update is finished (the daemon
+/// restarted onto it, when it had not been) and judged as any new version on probation.
+priv fn recover_live_cutover(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap, live: bool) -> Report
+    needs { ic.Device } fails { ic.Fail }
+{
+    let container = ic.sandbox.container_of(slug)
+    if !live {
+        if still_there(slug) is .Some(wait) { return wait }
+        let _ = settle(slug, record, true)?
+        return none_left(slug)
+    }
+    // A marker that could not be read says nothing: taken for none, a container holding part of each release would be
+    // recorded as the release it left.
+    let read = match (try ic.sandbox.live_apply.read_marker(container)) {
+        .Err(e) => return unanswered(slug, e.said),
+        .Ok(read) => read,
+    }
+    match ic.sandbox.live_apply.update_decide.marked(read, swap.at) {
+        .NotBegun => {
+            ic.sandbox.live_apply.clear_stages(container, ic.sandbox.live_apply.update_decide.STAGE_PREFIX)
+            let _ = settle(slug, record, true)?
+            report(slug, "restored", "the update was interrupted before its files were put in place")
+        },
+        .Switching => {
+            let why = "the update was interrupted while its files were being put in place"
+            undo(slug, record, swap, .Restored, why)?
+            report(slug, "restored", why)
+        },
+        .Done { marker } => {
+            ic.sandbox.live_apply.finish_cut_off(slug, container, marker)
+            judge_promoted(slug, record, swap, false)?
+        },
+    }
+}
+
+fn judge_probation(slug: str, record: ic.record.ChannelRecord, swap: ic.record.Swap, live: bool, parked: bool) -> Report
+    needs { ic.Device } fails { ic.Fail }
+{
+    let container = ic.sandbox.container_of(slug)
+    if !live {
+        if still_there(slug) is .Some(wait) { return wait }
+        if !parked {
+            let _ = settle(slug, record, false)?
+            return none_left(slug)
+        }
+        let why = "the new version's container is gone"
+        undo(slug, record, swap, .RolledBack, why)?
+        return report(slug, "rolled-back", why)
+    }
+    let now = ic.util.now_ms()
+    let seen = match (try look(container, swap.at)) {
+        .Err(e) => return unanswered(slug, e.said),
+        .Ok(seen) => seen,
+    }
+    seen.held = stopped_on_purpose(record)
+    let by_ic = ic_started_at(ic.sandbox.ledger.read(container))
+    let tracked = restarts_seen(swap, seen.daemon_started, seen.container_start_ticks, by_ic)
+    seen.daemon_restarts = tracked.daemon_restarts
+    let verdict = judge(seen, tracked, now, grace_ms())
+    let over = if tracked.until is .Some(until) { now >= until } else { false }
+    match step(verdict, tracked.strikes, over) {
+        .RollBack { why } => {
+            undo(slug, record, tracked, .RolledBack, why)?
+            report(slug, "rolled-back", why)
+        },
+        .Keep => {
+            keep(slug, record, tracked)?
+            Report { slug: slug.clone(), action: "kept" }
+        },
+        .Watch { strikes, why } => {
+            // Written only when something moved: a strike always does, a healthy look when strikes were standing, a
+            // pending one when the restart count it noticed changed.
+            let next = ic.record.Swap { strikes, ..tracked }
+            if next != swap { write_swap(slug, record, next)? }
+            Report { slug: slug.clone(), action: "watching", reason: why }
+        },
+    }
+}

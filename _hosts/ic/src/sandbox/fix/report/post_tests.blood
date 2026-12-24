@@ -1,0 +1,93 @@
+namespace ic.sandbox.fix.report
+
+const GAP: u64 = 2_000_000_000
+
+priv fn waiting(sandbox: str, stage: ic.sandbox.fix.model.Stage) -> Pending {
+    Pending {
+        target: Target { platform: "https://p.example", key: "key-$sandbox", sandbox: sandbox.clone() },
+        stage,
+        report: "{\"stage\":\"${stage.wire()}\"}",
+    }
+}
+
+test "a report is due at once on a new stage and after the gap within one" {
+    let now = 10 * GAP
+    let fixing = waiting("a", .Fixing)
+    assert due_in([], fixing, now) == 0
+    let last = [Posted { sandbox: "a", at: now, stage: .Fixing }]
+    assert due_in(last, waiting("a", .Done), now) == 0
+    assert due_in(last, fixing, now) == GAP
+    assert due_in(last, fixing, now + GAP) == 0
+    assert due_in(last, waiting("b", .Fixing), now) == 0
+}
+
+test "the task sleeps on its queue when nothing waits and until the soonest report otherwise" {
+    let now = 10 * GAP
+    let last = [
+        Posted { sandbox: "a", at: now, stage: .Fixing }, Posted { sandbox: "b", at: now - 1_500_000_000, stage: .Fixing },
+    ]
+    assert next_due([], last, now) is .None
+    assert next_due([waiting("a", .Fixing), waiting("b", .Fixing)], last, now) == .Some(500_000_000)
+    assert next_due([waiting("a", .Fixing), waiting("c", .Checking)], last, now) == .Some(0)
+}
+
+test "a status reads as taken refused or worth another try" {
+    for taken in [200u16, 204] { assert delivery_of(.Some(taken)) == .Taken }
+    for refused in [401u16, 404, 302] { assert delivery_of(.Some(refused)) == .Refused }
+    for unanswered in [429u16, 500, 503] { assert delivery_of(.Some(unanswered)) == .Unanswered }
+    assert delivery_of(.None) == .Unanswered
+}
+
+const REPORTS: str = "https://p.example/host-report"
+
+test "a report that has to land is tried again only while unanswered" {
+    let target = waiting("0123456789ab", .Done).target
+    let done = ic.fake.json(r#"{"stage":"done"}"#)
+    // What the platform answers in turn, what became of the report, how often it was sent and how long that took.
+    for (answers, became, tries, waited) in [
+        ([0u16, 503, 204], Delivery.Taken, 3u64, 4u64),
+        ([401, 204, 204], .Refused, 1, 0),
+        ([503, 503, 503], .Unanswered, 3, 4),
+    ] {
+        provide { fetch.Http.Stub, std.sys.Clock.Test } {
+            for status in answers {
+                fetch.Http.Stub.on(
+                    .Post,
+                    REPORTS,
+                    fetch.Canned { status, breaks: if status == 0 { .Some(.Truncated) } else { .None } },
+                )
+            }
+            assert post_until_taken(target, done) == became
+            let seen = fetch.Http.Stub.seen()
+            assert seen.len() == tries
+            assert std.sys.Clock.now() / 1_000_000_000 == waited
+            assert std.text.from_utf8_lossy(seen[0].body) == r#"{"report":{"stage":"done"},"sandbox":"0123456789ab"}"#
+            assert seen[0].headers.contains(("Authorization", "Bearer key-0123456789ab"))
+        }
+    }
+}
+
+test "a run of one stage is told by its latest report and the end is always told" {
+    provide { fetch.Http.Stub, std.sys.Clock.Live, std.tasks.PoolTasks } {
+        fetch.Http.Stub.on(.Post, REPORTS, fetch.Canned { status: 204 })
+        let queue = std.sync.Channel.unbounded<Pending>()
+        let drained = std.sync.WaitFlag.new()
+        let cancel = fetch.Cancel.new()
+        defer { queue.release(); drained.close(); cancel.release() }
+        for (sandbox, stage) in [("a", ic.sandbox.fix.model.Stage.Checking), ("b", .Checking), ("a", .Fixing), ("a", .Done)] {
+            let _ = queue.send(waiting(sandbox, stage))
+        }
+        scope {
+            let poster = fork { post_as_due(queue, drained, cancel) }
+            defer { finish(queue, drained, cancel); std.tasks.Task.join_ok(move poster) }
+        }
+        let told: Vec<str> = []
+        for seen in fetch.Http.Stub.seen() {
+            let body = ic.fake.json(std.text.from_utf8_lossy(seen.body))
+            told.push("${ic.json.text(body, "/sandbox") ?? ""} ${ic.json.text(body, "/report/stage") ?? ""}")
+        }
+        assert told.contains("b checking")
+        assert told[told.len() - 1] == "a done" || told[told.len() - 1] == "b checking"
+        assert told.contains("a done")
+    }
+}

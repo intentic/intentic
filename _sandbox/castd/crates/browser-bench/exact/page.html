@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>browser-bench exact</title>
+<style>canvas, video { position: absolute; left: 0; top: 0; }</style>
+<canvas id="screen"></canvas>
+<video id="track" muted autoplay playsinline></video>
+<canvas id="overlay"></canvas>
+<script type="module">
+// The editor's page sets this ahead of its code; nothing the bench runs talks to any of it.
+window.env = { production: false, api: { url: location.origin }, auth: { googleClientId: "" }, analytics: { posthogKey: "", posthogHost: "" }, afterSignOut: "/" };
+const { mediaPicture } = await import("/picture.js");
+const query = new URLSearchParams(location.search);
+const packed = query.get("packed") !== "0";
+const track = query.get("track") === "1";
+const config = await (await fetch("/config")).json();
+const { width, height } = config;
+const [element, video, overlay] = ["screen", "track", "overlay"].map((id) => document.getElementById(id));
+// The editor's own worker, but that `?packed=0` dials as a viewer that draws no packed tiles does.
+const startWorker = () => {
+    const worker = new Worker("/worker.js", { type: "module" });
+    return {
+        post: (message, transfer = []) => worker.postMessage(message.type === "dial" && !packed ? { ...message, url: message.url.replace("&packed=1", "") } : message, transfer),
+        listen: (handler) => worker.addEventListener("message", ({ data }) => handler(data)),
+        terminate: () => worker.terminate(),
+    };
+};
+const picture = mediaPicture({ base: () => config.base, askFresh: () => undefined, worker: startWorker, peerWanted: () => track, track: () => track });
+picture.attach(element);
+picture.attachVideo(video);
+picture.attachOverlay(overlay);
+picture.setVisible(true);
+picture.offer({ path: config.path, token: config.token, expiresAt: Date.now() + 3_600_000 });
+const send = (message) => picture.send(message);
+
+const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const wall = () => performance.timeOrigin + performance.now();
+// A canvas of the size read, on the GPU as the stream's is: one kept in memory would have the browser bring all of the
+// stream's 16 MB back for every look, and the look would be what the bench measured.
+const read = (x, y, w, h) => {
+    const probe = new OffscreenCanvas(w, h).getContext("2d", { alpha: false });
+    // On a track, what the person sees: the video, and the canvas over it.
+    for (const layer of picture.tracked.value ? [video, overlay] : [element]) {
+        probe.drawImage(layer, x, y, w, h, 0, 0, w, h);
+    }
+    return new Uint32Array(probe.getImageData(0, 0, w, h).data.buffer);
+};
+const frame = () => new Promise((resolve) => { const channel = new MessageChannel(); channel.port1.onmessage = resolve; setTimeout(() => channel.port2.postMessage(0), 4); });
+const truth = async () => new Uint32Array(await (await fetch("/truth")).arrayBuffer());
+// The letter the server's Editor draws, ABGR as a canvas's words are.
+const LETTER = Uint32Array.from({ length: 9 * 15 }, (_, i) => ((i % 9) >> 1) % 2 === 0 && Math.floor(i / 9) % 7 !== 3 ? 0xff281edc : 0xfffafafa);
+const act = async (what) => (await (await fetch(`/act?${what}`, { method: "POST" })).json()).at;
+const counts = async () => (await fetch("/counts")).json();
+const wrong = (have, want) => { let n = 0; for (let i = 0; i < want.length; i++) n += have[i] !== want[i]; return n; };
+// The picture's error against the screen, dB over the three colours.
+const psnr = (have, want) => {
+    const a = new Uint8Array(have.buffer), b = new Uint8Array(want.buffer);
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) if (i % 4 !== 3) sum += (a[i] - b[i]) ** 2;
+    return sum === 0 ? "exact" : +(10 * Math.log10((255 ** 2 * a.length * 0.75) / sum)).toFixed(1);
+};
+
+// Waits until `done` says so or `most` ms after `from`: the ms it took, undefined past them.
+const until = async (from, most, done) => { while (wall() - from < most) { if (done()) return +(wall() - from).toFixed(1); await frame(); } return undefined; };
+const whole = async (page) => {
+    const before = await counts();
+    const from = await act(`page=${page}`);
+    // Copied: no block the viewer lacks an exact copy of, and every copy answered. The canvas is read once, at the end.
+    let copiedMs;
+    await rest(300);
+    while (packed && copiedMs === undefined && wall() - from < 5000) {
+        await rest(10);
+        const now = await counts();
+        // The page's first frame was sent, or nothing yet says it changed.
+        copiedMs = now.copied && now.videoBytes > before.videoBytes ? Math.round(wall() - from) : undefined;
+    }
+    await rest(packed ? 50 : 1500);
+    const after = await counts();
+    const [have, want] = [read(0, 0, width, height), await truth()];
+    return { copiedMs, wrongPct: +(100 * wrong(have, want) / want.length).toFixed(2), psnr: psnr(have, want), videoKB: Math.round((after.videoBytes - before.videoBytes) / 1000), packedKB: Math.round((after.packedBytes - before.packedBytes) / 1000), packMs: +((after.packUs - before.packUs) / 1000).toFixed(1), photoTiles: after.photoTiles - before.photoTiles };
+};
+let column = 0;
+const letter = async (y, waitExact) => {
+    const x = 200 + 9 * (column++ % 100);
+    const before = read(x, y, 9, 15);
+    send({ type: "mouse", action: "move", x, y, buttons: 0 });
+    const from = wall();
+    send({ type: "key", key: "x" });
+    // Shown: the ink is there, as near as video draws it.
+    const seenMs = await until(from, 3000, () => { const now = read(x, y, 9, 15); let moved = 0; for (let i = 0; i < now.length; i++) moved += Math.abs((now[i] >> 8 & 255) - (before[i] >> 8 & 255)) > 24; return moved > 20 || wrong(now, LETTER) === 0; });
+    const exactMs = waitExact && await until(from, 600, () => wrong(read(x, y, 9, 15), LETTER) === 0);
+    return { seenMs, exactMs };
+};
+const mid = (list) => { const s = list.filter((v) => v !== undefined).sort((a, b) => a - b); return s.length === 0 ? undefined : { p50: s[s.length >> 1], max: s.at(-1), of: list.length, came: s.length }; };
+
+while (!picture.pictured.value || (track && !picture.tracked.value)) await rest(20);
+await rest(3000);
+const report = { packed, track: picture.tracked.value, rtt: config.rtt, kbps: config.kbps, pages: [], typed: {}, during: {} };
+for (let i = 1; i <= 4; i++) { report.pages.push(await whole(i)); await rest(300); }
+const typed = [];
+for (let i = 0; i < 25; i++) { typed.push(await letter(400, packed)); await rest(60 + (i % 5) * 15); }
+report.typed = { seen: mid(typed.map((t) => t.seenMs)), ...(packed && { exact: mid(typed.map((t) => t.exactMs)) }) };
+// A letter each while a page's copies are on their way.
+const during = [];
+for (let i = 1; i <= 12; i++) { await act(`page=${i}`); await rest(300 + (i % 4) * 60); during.push(await letter(1000, false)); await rest(1000); }
+report.during = { seen: mid(during.map((t) => t.seenMs)) };
+window.report = report;
+await fetch("/result", { method: "POST", body: JSON.stringify(report) });
+document.title = "done";
+</script>

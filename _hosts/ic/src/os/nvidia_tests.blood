@@ -1,0 +1,106 @@
+namespace ic.os.nvidia
+
+const PATHS: ic.os.Paths = ic.os.Paths { root: "/os" }
+const DRIVER: str = r#"{"version":"620.73.04","kernel":"7.3.8-200.fc44.x86_64","signer":"Intentic OS kernel modules","fingerprint":"aa:bb"}"#
+
+fn card(driver: Option<str>) -> Card { Card { address: "0000:01:00.0", driver: driver.clone() } }
+
+/// The answer of the NVIDIA image whose key state is `key`.
+fn asked(key: str, cards: [Card]) -> std.json.Value { answer(ic.json.parse(DRIVER), ic.json.parse(key), cards) }
+
+/// Every word of a reading.
+fn words(reading: Reading) -> str {
+    let out = reading.lead.clone()
+    for (name, value) in reading.fields { out.push("\n$name: $value") }
+    for note in reading.notes { out.push("\n$note") }
+    out
+}
+
+test "a pending key gives the password and the steps" {
+    let key = r#"{"key":"pending","password":"04817263","secureBoot":true,"checkedAt":"2026-12-07T10:00:00Z"}"#
+    let said = asked(key, [card(.Some("nouveau"))])
+    assert jsonx.encode(said)
+        == r#"{"cards":[{"address":"0000:01:00.0","driver":"nouveau"}],"image":true,"key":"pending","password":"04817263","secureBoot":true,"version":"620.73.04"}"#
+    let reading = words(human(said))
+    for word in ["Password: 04817263", "Enroll MOK", "open driver (nouveau)"] { assert reading.contains(word) }
+}
+
+test "the password shows only while the key is pending" {
+    let said = asked(r#"{"key":"enrolled","password":"04817263","secureBoot":true}"#, [card(.Some("nvidia"))])
+    assert ic.json.text(said, "/password") is .None
+    assert ic.json.text(said, "/key") == .Some("enrolled")
+    assert human(said).lead.contains("NVIDIA's driver, version 620.73.04")
+}
+
+test "no card and no image say so" {
+    let key = r#"{"key":"notNeeded","password":null,"secureBoot":false}"#
+    let none = asked(key, [])
+    assert ic.json.list(none, "/cards").is_empty() && ic.json.has(none, "/cards")
+    assert human(none).lead.contains("no NVIDIA graphics card")
+    let plain = answer(.None, ic.json.parse(key), [card(.Some("nouveau"))])
+    assert jsonx.encode(plain)
+        == r#"{"cards":[{"address":"0000:01:00.0","driver":"nouveau"}],"image":false,"key":null,"password":null,"secureBoot":null,"version":null}"#
+    assert human(plain).lead.contains("carries no NVIDIA driver")
+}
+
+test "nouveau with nothing to wait for is a driver that did not load" {
+    for state in ["notNeeded", "enrolled"] {
+        assert human(asked("{\"key\":\"$state\"}", [card(.Some("nouveau"))])).lead.contains("did not load")
+    }
+    let failed = human(asked(r#"{"key":"failed","secureBoot":true}"#, [card(.Some("nouveau"))]))
+    assert failed.lead.contains("only with Secure Boot off")
+}
+
+test "a state of another shape is unknown" {
+    let said = asked(r#"{"key":"maybe","password":"1"}"#, [card(.None)])
+    assert ic.json.text(said, "/key") is .None
+    assert ic.json.text(said, "/password") is .None
+    assert words(human(said)).contains("no driver")
+    assert ic.json.text(answer(ic.json.parse(DRIVER), .None, []), "/key") is .None
+    // A driver nobody here has heard of is named as the kernel names it.
+    assert words(human(asked("{}", [card(.Some("vfio-pci"))]))).contains("Card 0000:01:00.0: vfio-pci")
+}
+
+test "cards are nvidia display controllers with their bound driver" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let paths = ic.os.Paths { root: dir.path().clone() }
+        // The card, its HDMI audio, an Intel GPU, and a second card with no driver.
+        for (address, vendor, class, bound) in [
+            ("0000:02:00.0", "0x10de", "0x030200", ""), ("0000:01:00.0", "0x10de", "0x030000", "nvidia"),
+            ("0000:01:00.1", "0x10de", "0x040300", "snd_hda_intel"), ("0000:00:02.0", "0x8086", "0x030000", "i915"),
+        ] {
+            let device = ic.files.join(pci_devices(paths), address)
+            std.sys.Fs.make_dir_all(device)?
+            ic.files.write(ic.files.join(device, "vendor"), "$vendor\n")?
+            ic.files.write(ic.files.join(device, "class"), "$class\n")?
+            if bound.len() > 0 { std.sys.Fs.symlink("../../../../bus/pci/drivers/$bound", ic.files.join(device, "driver"))? }
+        }
+        assert cards(paths) == [
+            Card { address: "0000:01:00.0", driver: .Some("nvidia") }, Card { address: "0000:02:00.0", driver: .None },
+        ]
+        for (file, text) in [(driver_file(paths), DRIVER), (key_file(paths), r#"{"key":"enrolled","password":null,"secureBoot":true}"#)] {
+            std.sys.Fs.make_dir_all(ic.files.parent(file) ?? "")?
+            ic.files.write(file, text)?
+        }
+        let said = read(paths)
+        assert ic.json.flag(said, "/image") == .Some(true)
+        assert ic.json.text(said, "/cards/0/driver") == .Some("nvidia")
+        assert ic.json.text(said, "/cards/1/driver") is .None
+        assert ic.json.text(said, "/key") == .Some("enrolled")
+    }
+}
+
+test "a machine with no card says so to a person and to a program" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, PATHS.root)
+        ic.fake.file(driver_file(PATHS), DRIVER)
+        status(false)?
+        status(true)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("This computer has no NVIDIA graphics card, so NVIDIA's driver stays unloaded.")
+        assert out.ends_with("{\"cards\":[],\"image\":true,\"key\":null,\"password\":null,\"secureBoot\":null,\"version\":\"620.73.04\"}\n")
+    }
+}

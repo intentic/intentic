@@ -1,0 +1,271 @@
+/// The checks of a monitor while it is shown: the stream, keys, the pointer, the clipboard, and what happens to all of it when
+/// the monitor's mode changes.
+namespace cast.win.programs
+
+/// What a step may use. They run beside the pipeline.
+bundle Stepping = { std.sys.Clock, std.sys.Stdio, Stage, cast.win.session.Status }
+
+/// What the steps look at.
+struct Stand {
+    hub: cast.hub.Hub
+    input: cast.input.Input
+    display: cast.win.displays.Display
+    is_with_person: bool
+}
+
+fn showing(l: Ledger, args: [str], d: cast.win.displays.Display, settings: cast.win.select.Settings)
+    needs { Outside, Computer } {
+    provide { cast.win.session.Status.Kept(d.name) } {
+        let how: std.Result<(), cast.win.bell.Failed> = try shown(l, args, d, settings)
+        if how is .Err(e) { l.note("the monitor is shown", e.why) }
+    }
+}
+
+fn shown(l: Ledger, args: [str], d: cast.win.displays.Display, settings: cast.win.select.Settings)
+    needs { Outside, Computer, cast.win.session.Status } fails { cast.win.bell.Failed } {
+    let ready: cast.win.screen.Ready = cast.win.screen.prepare(d.id, video_config(args), settings)?
+    say("      encoded with ${ready.choice.label}; passed over: ${ready.choice.passed_over}")
+    let poller: std.sys.Poller = std.sys.Poll.open() catch { e => fail cast.win.bell.Failed { why: "no poller: ${e.kind}" } }
+    let hub: cast.hub.Hub = hub_for(mut poller, d.scale) catch { e => fail cast.win.bell.Failed { why: "no hub: ${e.kind}" } }
+    let s: Stand = Stand {
+        hub: move hub, input: cast.input.Input.new(), display: d.clone(), is_with_person: option(args, "--with-me") is .Some(_),
+    }
+    let how: std.Result<(), cast.video.VideoError> = .Ok(())
+    scope {
+        let stepping = fork {
+            steps(l, s)
+            s.hub.stop()
+        }
+        how = try cast.win.screen.show(ready, settings, s.hub, s.input, mut poller)
+        stepping.join_ok()
+    }
+    // Everything that was held is up again, the last thing the pipeline does.
+    let held: u32 = Stage.held()
+    l.note("nothing is held once the monitor is shown no more", unless(held == 0, "$held keys or buttons are down"))
+    let Stand { hub, input, .. } = move s
+    input.release()
+    hub.release()
+    if how is .Err(e) { fail cast.win.bell.Failed { why: e.why() } }
+}
+
+fn steps(l: Ledger, s: Stand) needs { Stepping } {
+    let win: u64 = Stage.window_open(
+        s.display.rect.left + AT.cast_signed(), s.display.rect.top + AT.cast_signed(), WIDE, HIGH, 1)
+    let a: Audience = Audience.new(s.hub)
+    let began: u64 = std.sys.Clock.now()
+    let is_there: bool = a.sees(s.hub, 10 * SECOND, is_key)
+    l.note("a viewer gets a keyframe (${ms(std.sys.Clock.now() - began)} ms)", unless(is_there, "none within 10 s"))
+    if win != 0 && is_there {
+        streams(l, s, a, win)
+        keys(l, s, win)
+        pointer(l, s, a)
+        clipboard(l, s, a)
+    }
+    modes(l, s, a)
+    if s.is_with_person { with_person(l, s, a) } else { l.skip("a lock screen, a prompt, another user", "--with-me 1 tries them") }
+    // A viewer that goes with a key and a button down leaves neither behind.
+    let id: u64 = a.id
+    press(s, id, "Shift", "ShiftLeft", .Down)
+    s.input.send(.ReleaseAll { client: id })
+    a.leave(s.hub)
+    if win != 0 { Stage.window_close(win) }
+}
+
+fn is_key(s: Sent) -> bool { s is .Picture { key: true, .. } }
+
+/// Whether what makes the picture is `via` within `within`.
+fn becomes(via: str, within: u64) -> bool needs { std.sys.Clock, cast.win.session.Status } {
+    let until: u64 = std.sys.Clock.now() + within
+    while cast.win.session.Status.now().via != via {
+        if std.sys.Clock.now() >= until { return false }
+        std.time.sleep(std.time.nanos(20 * MS))
+    }
+    true
+}
+
+// ---- the stream ----
+
+fn streams(l: Ledger, s: Stand, a: Audience, win: u64) needs { Stepping } {
+    a.catch_up(s.hub)
+    let (pictures, keys): (u32, u32) = (0, 0)
+    let began: u64 = std.sys.Clock.now()
+    let next: u64 = began
+    let n: u32 = 0
+    while std.sys.Clock.now() - began < 3 * SECOND {
+        let _ = Stage.window_show(win, blocks(n))
+        n += 1
+        next += SECOND / 60
+        loop {
+            let now: u64 = std.sys.Clock.now()
+            if now >= next { break }
+            if a.next(s.hub, next - now) is .Some(.Picture { key, .. }) {
+                pictures += 1
+                if key { keys += 1 }
+            }
+        }
+    }
+    l.note("motion is sent ($pictures pictures in 3 s)", unless(pictures >= 60, "$n were drawn"))
+    l.note("motion needs no keyframes", unless(keys == 0, "$keys came"))
+}
+
+// ---- keys, the pointer, the clipboard ----
+
+fn press(s: Stand, client: u64, key: str, code: str, action: browser_wire.KeyAction) {
+    s.input.send(.Key(cast.input.Key {
+        client, key: key.clone(), code: .Some(code.clone()), id: code.clone(), action, mods: cast.input.Mods.none(), altgr: false,
+    }))
+}
+
+fn tap(s: Stand, key: str, code: str) {
+    press(s, 1, key, code, .Down)
+    press(s, 1, key, code, .Up)
+}
+
+/// What the window was typed within a second, once it is `want` or the second is over.
+fn typed_within(win: u64, want: str) -> str needs { Stepping } {
+    let all: str = ""
+    for _i in 0..50u32 {
+        all.push(typed(win))
+        if all == want { break }
+        std.time.sleep(std.time.nanos(20 * MS))
+    }
+    all
+}
+
+fn keys(l: Ledger, s: Stand, win: u64) needs { Stepping } {
+    let _ = typed(win)
+    // Windows gives the keyboard to no window of a program started behind another one, until somebody clicks it.
+    let at: i32 = AT.cast_signed() + 40
+    move_to(s, at, at)
+    for action in [browser_wire.PointerAction.Down, .Up] { button(s, at, at, action) }
+    std.time.sleep(std.time.nanos(200 * MS))
+    tap(s, "a", "KeyA")
+    let first: str = typed_within(win, "a")
+    if first != "a" {
+        // Typing on would reach another program.
+        l.note("a key is typed", "the window got '$first'; if it does not have the focus, click it and run this again")
+        return
+    }
+    l.note("a key is typed", "")
+    press(s, 1, "Shift", "ShiftLeft", .Down)
+    tap(s, "B", "KeyB")
+    press(s, 1, "Shift", "ShiftLeft", .Up)
+    for (key, code) in [("€", "KeyE"), ("ż", "KeyZ"), ("@", "Digit2"), ("7", "Digit7"), (" ", "Space")] { tap(s, key, code) }
+    s.input.send(.Text { text: "zażółć 😀" })
+    let want: str = "B€ż@7 zażółć 😀"
+    let got: str = typed_within(win, want)
+    l.note("characters are typed whatever the layout", unless(got == want, "'$got' for '$want'"))
+    tap(s, "CapsLock", "CapsLock")
+    tap(s, "a", "KeyA")
+    tap(s, "A", "KeyA")
+    let caps: str = typed_within(win, "aA")
+    tap(s, "CapsLock", "CapsLock")
+    l.note("a character is typed as it is with Caps Lock on", unless(caps == "aA", "'$caps' for 'aA'"))
+    std.time.sleep(std.time.nanos(100 * MS))
+    let held: u32 = Stage.held()
+    l.note("no key is left held", unless(held == 0, "$held are down"))
+}
+
+fn move_to(s: Stand, x: i32, y: i32) {
+    s.input.send(.Mouse(cast.input.Mouse {
+        client: 1, action: .Move, x, y, button: .None, buttons: .Some(0), mods: cast.input.Mods.none(),
+    }))
+}
+
+fn button(s: Stand, x: i32, y: i32, action: browser_wire.PointerAction) {
+    s.input.send(.Mouse(cast.input.Mouse {
+        client: 1, action, x, y, button: .Some(0), buttons: .None, mods: cast.input.Mods.none(),
+    }))
+}
+
+/// Whether viewers are told that the pointer is at (`x`, `y`), or next to it: Windows rounds.
+fn is_at(json: str, x: i32, y: i32) -> bool {
+    let told: std.Result<browser_wire.BrowserMediaServerMessage, jsonx.Bad> =
+        try jsonx.decode<browser_wire.BrowserMediaServerMessage>(std.bytes.of_str(json))
+    match told {
+        .Ok(.Pointer { x: at_x, y: at_y }) => (at_x - x).abs() <= 1 && (at_y - y).abs() <= 1,
+        _ => false,
+    }
+}
+
+fn pointer(l: Ledger, s: Stand, a: Audience) needs { Stepping } {
+    let (w, h): (i32, i32) = (s.display.width().cast_signed(), s.display.height().cast_signed())
+    for (x, y) in [(w - 8, h - 8), (4, 4), (AT.cast_signed() + 40, AT.cast_signed() + 40)] {
+        a.catch_up(s.hub)
+        move_to(s, x, y)
+        let is_told: bool = a.sees(s.hub, 2 * SECOND, { m => m is .Words { json } && is_at(json, x, y) })
+        l.note("the pointer goes to $x, $y", unless(is_told, "viewers were not told so; a virtual display may have it in the picture instead"))
+    }
+    let has_look: bool = s.hub.state.with({ mut st => st.cursor is .Some(_) })
+    l.note("viewers know the pointer's look", unless(has_look, "they were told none"))
+}
+
+fn clipboard(l: Ledger, s: Stand, a: Audience) needs { Stepping } {
+    let (from_viewer, from_here): (str, str) = ("from a viewer: zażółć", "from this computer: €")
+    s.input.send(.Clipboard(cast.clipboard.Content { text: .Some(from_viewer.clone()), html: .None, png: .None }))
+    let got: str = ""
+    for _i in 0..50u32 {
+        got = pasted()
+        if got == from_viewer { break }
+        std.time.sleep(std.time.nanos(20 * MS))
+    }
+    l.note("a viewer's copy is on the clipboard", unless(got == from_viewer, "it holds '$got'"))
+    let is_echoed: bool = a.sees(s.hub, SECOND / 2, { m => m is .Words { json } && json.contains("from a viewer") })
+    l.note("a viewer's copy does not come back", unless(!is_echoed, "it did"))
+    let _ = Stage.copy(std.utf16.utf8_to_utf16(from_here))
+    let is_sent: bool = a.sees(s.hub, 2 * SECOND, { m => m is .Words { json } && json.contains("from this computer") })
+    l.note("a copy made here reaches viewers", unless(is_sent, "none came"))
+}
+
+// ---- the monitor's mode ----
+
+fn modes(l: Ledger, s: Stand, a: Audience) needs { Stepping } {
+    let gdi: Vec<u16> = std.utf16.utf8_to_utf16(s.display.gdi)
+    let .Some(own) = mode_of(s.display.gdi) else {
+        l.skip("another resolution", "Windows does not say this one")
+        return
+    }
+    let via: str = cast.win.session.Status.now().via.clone()
+    // The first that this monitor takes and that is not its own.
+    let other: Option<Mode> = .None
+    for (w, h) in [(1280u32, 720u32), (1024, 768), (1600, 900), (800, 600), (640, 480)] {
+        if (w, h) == (own.w, own.h) || own.turn != 0 { continue }
+        if Stage.mode(gdi, w, h, 0) == 0 {
+            other = .Some(Mode { w, h, turn: 0 })
+            break
+        }
+    }
+    let .Some(m) = other else {
+        l.skip("another resolution", "the monitor takes none of those tried")
+        return
+    }
+    comes_back(l, s, a, "another resolution, ${m.w}x${m.h}", m, via)
+    if Stage.mode(gdi, own.h, own.w, 1) == 0 {
+        comes_back(l, s, a, "a turned monitor", Mode { w: own.h, h: own.w, turn: 1 }, "gdi")
+    } else {
+        l.skip("a turned monitor", "this one does not turn")
+    }
+    let _ = Stage.mode(gdi, 0, 0, 0)
+    comes_back(l, s, a, "the monitor's own mode again", own, via)
+}
+
+/// Whether viewers get the picture at the new size, and a keyframe of it, made by `via`.
+fn comes_back(l: Ledger, s: Stand, a: Audience, name: str, m: Mode, via: str)
+    needs { Stepping } {
+    let began: u64 = std.sys.Clock.now()
+    let (w, h): (u32, u32) = (m.w & ~1u32, m.h & ~1u32)
+    let is_sized: bool = a.sees(s.hub, 10 * SECOND, { m => m is .Size { w: at_w, h: at_h } && at_w == w && at_h == h })
+    let is_shown: bool = is_sized && a.sees(s.hub, 10 * SECOND, is_key)
+    let took: f64 = ms(std.sys.Clock.now() - began)
+    let is_made: bool = becomes(via, 5 * SECOND)
+    let why: str = if !is_sized {
+        "viewers were told of no such size; the picture is ${s.hub.picture().size}"
+    } else if !is_shown {
+        "no keyframe came"
+    } else if !is_made {
+        "it is made by ${cast.win.session.Status.now().line("it")}"
+    } else {
+        ""
+    }
+    l.note("$name ($took ms)", why)
+}

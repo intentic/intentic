@@ -1,0 +1,52 @@
+namespace ingress.answers
+
+priv const HOST: str = "sandbox-abcdef012345.sbx.test:443"
+
+test "HTTP/3 is advertised unless the sandbox named its own" {
+    let value: str = "h3=\":443\"; ma=86400"
+    let answered: reactor.http1.Response = reactor.http1.Response.new(200)
+    advertise(mut answered, value)
+    assert answered.headers.text("alt-svc") == .Some(value.clone())
+    let own: reactor.http1.Response = reactor.http1.Response.new(200)
+    own.headers.append("alt-svc", b"clear")
+    advertise(mut own, value)
+    assert own.headers.text("alt-svc") == .Some("clear") && own.headers.count("alt-svc") == 1
+    let silent: reactor.http1.Response = reactor.http1.Response.new(200)
+    advertise(mut silent, "")
+    assert !silent.headers.has("alt-svc")
+}
+
+test "a miss says which sandbox is not there, to any origin" {
+    let made: Reply = unreachable(HOST, .NoTunnel)
+    assert made.response.status == 502
+    assert made.body == "sandbox-abcdef012345 is not connected right now.\n"
+    assert made.response.headers.text("x-intentic-edge") == .Some("no-tunnel")
+    assert made.response.headers.text("cache-control") == .Some("no-store")
+    assert made.response.headers.text("access-control-allow-origin") == .Some("*")
+    assert made.response.headers.text("access-control-expose-headers") == .Some("x-intentic-edge")
+    assert unreachable(HOST, .UnknownSandbox).body == "sandbox-abcdef012345 no longer exists.\n"
+    let woken: Reply = waking(HOST, 25)
+    assert woken.response.status == 503 && woken.response.headers.text("retry-after") == .Some("25")
+    assert woken.body == "sandbox-abcdef012345 is waking up; try again in 25 seconds.\n"
+}
+
+test "a holder that is no header value is named in the sentence alone" {
+    let made: Reply = held_by_another(ingress.registry.Elsewhere { instance: "b2", host: "" })
+    assert made.body == "another copy of this sandbox holds its tunnel, on an unnamed machine\n"
+    assert held_by_another(ingress.registry.Elsewhere { instance: "b2", host: "rog (linux)" }).response.headers.text("x-intentic-holder") == .Some("rog (linux)")
+    assert !held_by_another(ingress.registry.Elsewhere { instance: "b2", host: "a\r\nb" }).response.headers.has("x-intentic-holder")
+}
+
+test "only a websocket's handshake is switched" {
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", tunnel.PATH)
+    for (name, value) in [("connection", "Upgrade"), ("upgrade", "WebSocket"), ("sec-websocket-version", "13"), ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")] {
+        assert switching(request, []) is .None
+        request.headers.append(name, value)
+    }
+    let .Some(made) = switching(request, tunnel.TRANSPORTS) else { assert false }
+    assert made.status == 101
+    assert made.headers.text("sec-websocket-accept") == .Some("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    assert made.headers.text("x-intentic-transports") == .Some("quic, h3, webtransport")
+    request.method = "POST"
+    assert switching(request, []) is .None
+}

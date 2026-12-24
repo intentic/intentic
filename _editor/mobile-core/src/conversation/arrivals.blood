@@ -1,0 +1,408 @@
+/// What arrived for the agent (`transcript/notices/NoticeArrival.vue`): a report, a message, a watch that fired. Alone it is
+/// one line saying what kind of thing came in, whose it is and when, a press opening its words in place; reports that arrived
+/// back to back are one block with a line per sender.
+namespace mobile.conversation
+
+priv const GIST_CHARS: u64 = 72
+const NAME_CHARS: u64 = 48
+priv const EN_DASH: u32 = 0x2013
+priv const EM_DASH: u32 = 0x2014
+/// The size of the line that names what arrived.
+const HEAD: i32 = 92
+
+/// A report's words without the lines the sandbox wrapped them in, and what checked its work (agent-words.ts
+/// `agentWordsBody`).
+struct Body {
+    said: str
+    /// `verified`, `failing`, `unproven`, `no-code`, or empty.
+    verification: str = ""
+}
+
+priv const NO_REPORT: str = "(It ended without a closing report.)"
+/// What stands for a note of files alone (sandbox-words.ts).
+priv const NO_WORDS: str = "(no words)"
+
+/// The words between the first and the last empty line.
+priv fn body_of(words: mobile.wire.AgentWords) -> Option<Body> {
+    let lines: Vec<view str> = words.sent.split_views("\n")
+    let opened: u64 = 0
+    while opened < lines.len() && lines[opened].len() > 0 { opened += 1 }
+    let closed: u64 = lines.len() - 1
+    while closed > opened && lines[closed].len() > 0 { closed -= 1 }
+    if closed <= opened { return .None }
+    let all: std.bytes.Bytes = std.bytes.Bytes.new()
+    for i in opened + 1..closed {
+        if i > opened + 1 { all.push_str("\n") }
+        all.push_str(lines[i])
+    }
+    let body: Body = Body { said: trimmed(all.into_str_lossy()).to_owned() }
+    if body.said == NO_REPORT || (words.sandbox is .Some(_) && body.said == NO_WORDS) { body.said = "" }
+    for i in 1..opened {
+        if !lines[i].starts_with("Verification: ") { continue }
+        let state: view str = lines[i][14..]
+        let state: view str = state[..state.find(" ") ?? state.len()]
+        if state == "verified" || state == "failing" || state == "unproven" || state == "no-code" {
+            body.verification = state.to_owned()
+            break
+        }
+    }
+    .Some(body)
+}
+
+/// A report's first line, plain, as its preview (NoticeArrival.vue `gistOf`).
+priv fn gist(said: str) -> Option<str> {
+    for line in std.text.lines_views(said) { if has_words(line) { return .Some(plain_line(line)) } }
+    .None
+}
+
+/// A line of markdown without its marks: `[words](address)` reads as its words.
+priv fn plain_line(line: str) -> str {
+    let from: u64 = 0
+    while from < line.len() {
+        let (c, width) = mobile.render.scalar(line, from)
+        if !mobile.render.white(c) && c != '#' && c != '>' && c != '*' && c != '-' { break }
+        from += width
+    }
+    let plain: std.bytes.Bytes = std.bytes.Bytes.new()
+    loop {
+        let open: u64 = line.find_from("[", from) ?? line.len()
+        let close: u64 = line.find_from("](", open) ?? line.len()
+        let end: u64 = line.find_from(")", close) ?? line.len()
+        if end == line.len() { break }
+        unmarked(mut plain, line[from..open])
+        unmarked(mut plain, line[open + 1..close])
+        from = end + 1
+    }
+    unmarked(mut plain, line[from..])
+    plain.into_str_lossy()
+}
+
+priv fn unmarked(mut out: std.bytes.Bytes, text: str) {
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c != '*' && c != '_' && c != '`' { out.push_byte(c) }
+    }
+}
+
+/// What arrived, its kind in a word or two (NoticeArrival.vue `kindOf`).
+priv fn kind_of(row: mobile.wire.TranscriptRow) -> mobile.words.Word {
+    let .Some(words) = row.agent_words else { return mobile.words.CHAT_NOTICE_ARRIVAL_KIND_WATCH }
+    if words.sandbox is .Some(sandbox) {
+        return if sandbox.sent == "task" {
+            mobile.words.CHAT_NOTICE_ARRIVAL_KIND_SANDBOX_TASK
+        } else {
+            mobile.words.CHAT_NOTICE_ARRIVAL_KIND_SANDBOX_MESSAGE
+        }
+    }
+    if words.kind == "peer" { return mobile.words.CHAT_NOTICE_ARRIVAL_KIND_MESSAGE }
+    match words.review ?? "" {
+        "review" => mobile.words.CHAT_NOTICE_ARRIVAL_KIND_REVIEW,
+        "test" => mobile.words.CHAT_NOTICE_ARRIVAL_KIND_TEST,
+        _ => mobile.words.CHAT_NOTICE_ARRIVAL_KIND_REPORT,
+    }
+}
+
+/// Who it came from, and how it ended in its glyph and its tone (noticeParts.ts `arrivalParts`).
+priv fn sender(row: mobile.wire.TranscriptRow) -> (view str, i32, i32) {
+    if row.agent_words is .Some(words) {
+        let subject: view str = if words.title is .Some(title) { title } else { words.from }
+        if words.kind == "peer" { return (subject, glyph.COMMENTS, mobile.render.TONE_LINK) }
+        if words.failed == .Some(true) { return (subject, glyph.TIMES, mobile.render.TONE_DANGER) }
+        return (subject, glyph.CHECK, mobile.render.TONE_SUCCESS)
+    }
+    let .Some(watch) = row.watch_wake else { return ("", glyph.EYE, mobile.render.TONE_WARNING) }
+    // A time the agent set itself came, which is as good an ending as a watch that fired.
+    let due: bool = watch.outcome == "due"
+    let tone: i32 = if due || watch.outcome == "met" { mobile.render.TONE_LINK } else { mobile.render.TONE_WARNING }
+    (watch.note, if due { glyph.CLOCK } else { glyph.EYE }, tone)
+}
+
+/// How it ended, in words, where the glyph does not say it: a plain finish is the green tick, and a peer's "sent a message"
+/// is what its kind already says.
+priv fn outcome(row: mobile.wire.TranscriptRow) -> Option<mobile.words.Word> {
+    if row.agent_words is .Some(words) {
+        return if words.kind != "peer" && words.failed == .Some(true) { .Some(mobile.words.CHAT_NOTICE_PARTS_FAILED) } else { .None }
+    }
+    let .Some(watch) = row.watch_wake else { return .Some(mobile.words.CHAT_NOTICE_PARTS_STOPPED) }
+    .Some(match watch.outcome {
+        "met" => mobile.words.CHAT_NOTICE_PARTS_FIRED,
+        "due" => mobile.words.CHAT_NOTICE_PARTS_TIME_UP,
+        "timeout" => mobile.words.CHAT_NOTICE_PARTS_GAVE_UP,
+        _ => mobile.words.CHAT_NOTICE_PARTS_STOPPED,
+    })
+}
+
+priv fn verification(mut b: mobile.render.Builder, state: str) {
+    match state {
+        "verified" => b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_VERIFICATION_VERIFIED, mobile.render.TONE_SUCCESS),
+        "failing" => b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_VERIFICATION_FAILING, mobile.render.TONE_DANGER),
+        "unproven" => b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_VERIFICATION_UNPROVEN, mobile.render.TONE_WARNING),
+        _ => b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_VERIFICATION_NO_CODE, mobile.render.TONE_SUBTLE),
+    }
+}
+
+fn arrival(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) needs { mobile.syntax.Colours } {
+    if c.group.len() == 0 { single(mut b, row, c) } else { reports(mut b, row, c) }
+}
+
+priv fn single(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) needs { mobile.syntax.Colours } {
+    let (subject, icon, tone) = sender(row)
+    let body: Option<Body> = if row.agent_words is .Some(words) { body_of(words) } else { .None }
+    let opens: bool = body is .Some(_) || row.watch_wake is .Some(_)
+    let open: bool = opens && c.pressed.is_open(PART_ARRIVAL)
+    let start: i32 = b.at()
+    b.icon(icon, tone)
+    b.say_toned(kind_of(row), mobile.render.TONE_MUTED)
+    b.push("  ")
+    b.styled(cut(subject, NAME_CHARS), mobile.render.SPAN_BOLD, 0)
+    if outcome(row) is .Some(word) {
+        b.push("  ")
+        b.say_toned(word, tone)
+    }
+    b.push("\t")
+    let end: i32 = b.at()
+    if body is .Some(words) && words.verification == "failing" {
+        verification(mut b, "failing")
+        b.push("  ")
+    }
+    if row.opened_at is .Some(at) { clock(mut b, at.at, c.settings.clock_offset) }
+    if opens {
+        b.push(" ")
+        chevron(mut b, open)
+    } else {
+        b.trim_space()
+    }
+    if b.at() == end { b.trim_tab() } else { far_edge(mut b, end, mobile.render.TONE_SUBTLE) }
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, HEAD)
+    if !open && row.agent_words is .Some(words) && words.sandbox is .Some(sandbox) { asked(mut b, sandbox, body) }
+    if opens { folds(mut b, start, PART_ARRIVAL) }
+    if open { opened(mut b, row, body, 0) }
+}
+
+/// What another sandbox asked, on a line of its own under its name: a phone's column has no room beside it, and without it a
+/// conversation a sandbox drives reads as answers to nothing.
+priv fn asked(mut b: mobile.render.Builder, sandbox: mobile.wire.SandboxSender, body: Option<Body>) {
+    let start: i32 = b.at()
+    let first: Option<str> = if body is .Some(words) { gist(words.said) } else { .None }
+    if first is .Some(line) {
+        b.push("\n")
+        b.toned(cut(line, GIST_CHARS), mobile.render.TONE_SUBTLE)
+    } else if sandbox.files is .Some(files) {
+        b.push("\n")
+        files_left(mut b, files)
+    }
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+}
+
+priv fn files_left(mut b: mobile.render.Builder, files: u64) {
+    let at: i32 = b.at()
+    b.count(mobile.words.CHAT_NOTICE_ARRIVAL_FILES, std.num.min(files, 0x7fff_ffff_ffff_ffff).to_i64())
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+}
+
+/// Where another sandbox's words came from, whom it acted for and the files it left: what its name alone does not say.
+priv fn sender_facts(mut b: mobile.render.Builder, sandbox: mobile.wire.SandboxSender) {
+    let start: i32 = b.at()
+    if sandbox.address is .Some(address) { b.toned(address, mobile.render.TONE_SUBTLE) }
+    if sandbox.person is .Some(person) {
+        if b.at() > start { b.push("  ") }
+        let at: i32 = b.at()
+        b.fill(mobile.words.CHAT_NOTICE_ARRIVAL_ACTS_FOR, .None) { b, _name => b.push(person) }
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    }
+    if sandbox.files is .Some(files) {
+        if b.at() > start { b.push("  ") }
+        files_left(mut b, files)
+    }
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+}
+
+/// An arrival's words whole, then one quiet line of what only a reader of them needs: the verdict on its work, where it ran,
+/// and the way into the sender's chat; for another sandbox's words, where they came from.
+priv fn opened(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, body: Option<Body>, hang: i32) needs { mobile.syntax.Colours } {
+    b.push("\n")
+    let start: i32 = b.at()
+    if body is .Some(words) {
+        if words.said.len() > 0 {
+            // Assembled apart, so its first paragraph starts on the line under the one that opened it.
+            b.append(mobile.render.markdown(words.said, b.locale), hang)
+            b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        } else if !from_sandbox(row) {
+            // Files a sandbox sent alone are said by its facts below.
+            b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_NO_REPORT, mobile.render.TONE_SUBTLE)
+            b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+            hang_from(mut b, start, hang)
+        }
+    } else if row.watch_wake is .Some(watch) {
+        b.styled(trimmed(watch.sent), mobile.render.SPAN_OUTPUT, 0)
+        hang_from(mut b, start, hang)
+    }
+    let .Some(words) = row.agent_words else { return }
+    b.line()
+    if words.sandbox is .Some(sandbox) {
+        // Another sandbox's conversation is not one this phone can open.
+        sender_facts(mut b, sandbox)
+        b.trim_newlines()
+        return
+    }
+    let start: i32 = b.at()
+    let state: str = if body is .Some(read) { read.verification.clone() } else { "" }
+    if state.len() > 0 {
+        verification(mut b, state)
+        b.push("  ")
+    }
+    if words.kind != "peer" && words.machine is .Some(machine) {
+        b.toned(machine, mobile.render.TONE_SUBTLE)
+        b.push("  ")
+    }
+    let at: i32 = b.at()
+    b.say(mobile.words.CHAT_NOTICE_CARD_OPEN_CHAT)
+    b.push(" ")
+    b.icon(glyph.ARROW_UP_RIGHT, mobile.render.TONE_LINK)
+    b.trim_space()
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_LINK)
+    goes_to(mut b, at, "agent:${words.from}")
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    hang_from(mut b, start, hang)
+}
+
+priv fn hang_from(mut b: mobile.render.Builder, start: i32, hang: i32) {
+    if hang > 0 { b.span(start, b.at(), mobile.render.SPAN_INDENT, hang) }
+}
+
+/// How much of the first name every sender's name shares ("Optimizations slice: "), said once over the block (noticeCard.ts
+/// `sharedLead`): where a name's own part starts after a colon, a dash or a slash and the space after it.
+priv fn shared_lead(labels: Vec<str>) -> u64 {
+    if labels.len() < 2 { return 0 }
+    let first: view str = labels[0]
+    let lead: u64 = 0
+    let at: u64 = 0
+    while at < first.len() {
+        let (c, width) = mobile.render.scalar(first, at)
+        at += width
+        // `:\s`, `\s[—–-]\s` or `\s/\s`: where the match ends, the candidate does.
+        let end: u64 = at
+        if mobile.render.white(c) && at < first.len() {
+            let (mark, wide) = mobile.render.scalar(first, at)
+            if mark == EM_DASH || mark == EN_DASH || mark == 0x2d || mark == 0x2f { end += wide }
+        }
+        if (c != 0x3a && end == at) || end >= first.len() { continue }
+        let (space, wide) = mobile.render.scalar(first, end)
+        if !mobile.render.white(space) { continue }
+        end += wide
+        let shared: bool = true
+        for label in labels { if label.len() <= end || !label.starts_with(first[..end]) { shared = false } }
+        if shared { lead = end }
+    }
+    lead
+}
+
+/// A shared lead without the mark it ends on.
+priv fn named_by(lead: str) -> view str {
+    let end: u64 = lead.len()
+    while end > 0 {
+        let at: u64 = end - 1
+        while at > 0 && lead.byte(at) & 0xc0 == 0x80 { at -= 1 }
+        let (c, _) = mobile.render.scalar(lead, at)
+        if !mobile.render.white(c) && c != 0x3a && c != EM_DASH && c != EN_DASH && c != 0x2f && c != 0x2d { break }
+        end = at
+    }
+    lead[..end]
+}
+
+/// The row that draws a block and the rows after it that it draws too.
+priv fn member(row: mobile.wire.TranscriptRow, c: Context, k: u64) -> view mobile.wire.TranscriptRow {
+    if k == 0 { row } else { c.group[k - 1] }
+}
+
+priv fn reports(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) needs { mobile.syntax.Colours } {
+    let count: u64 = c.group.len() + 1
+    let labels: Vec<str> = []
+    let failed: i64 = 0
+    for k in 0..count {
+        let one: view mobile.wire.TranscriptRow = member(row, c, k)
+        let (subject, _, _) = sender(one)
+        labels.push(subject.to_owned())
+        if is_failed(one) { failed += 1 }
+    }
+    let lead: u64 = shared_lead(labels)
+    let named: view str = named_by(labels[0][..lead])
+    let start: i32 = b.at()
+    b.icon(glyph.USERS, if failed > 0 { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUCCESS })
+    if named.len() > 0 {
+        b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_KIND_REPORTS, mobile.render.TONE_MUTED)
+        b.push("  ")
+        b.styled(cut(named, NAME_CHARS), mobile.render.SPAN_BOLD, 0)
+    } else {
+        let at: i32 = b.at()
+        b.count(mobile.words.CHAT_NOTICE_ARRIVAL_REPORTED, count.to_i64())
+        b.span(at, b.at(), mobile.render.SPAN_BOLD, 0)
+    }
+    b.push("  ")
+    let at: i32 = b.at()
+    b.count(mobile.words.CHAT_NOTICE_ARRIVAL_FINISHED_COUNT, count.to_i64() - failed)
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUCCESS)
+    if failed > 0 {
+        b.push("  ")
+        let at: i32 = b.at()
+        b.count(mobile.words.CHAT_NOTICE_ARRIVAL_FAILED_COUNT, failed)
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_DANGER)
+    }
+    span_of_clocks(mut b, row.opened_at, member(row, c, count - 1).opened_at, c)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, HEAD)
+    for k in 0..count {
+        let part: u32 = PART_MEMBERS + k.to_u32()
+        report(mut b, member(row, c, k), labels[k][lead..], part, c)
+    }
+}
+
+priv fn is_failed(row: mobile.wire.TranscriptRow) -> bool { if row.agent_words is .Some(words) { words.failed == .Some(true) } else { false } }
+
+/// One report's line in a block: its sender's own name and the start of what it said.
+priv fn report(
+    mut b: mobile.render.Builder,
+    row: mobile.wire.TranscriptRow,
+    name: str,
+    part: u32,
+    c: Context,
+) needs { mobile.syntax.Colours } {
+    let open: bool = c.pressed.is_open(part)
+    let (_, icon, tone) = sender(row)
+    let body: Option<Body> = if row.agent_words is .Some(words) { body_of(words) } else { .None }
+    b.push("\n")
+    let start: i32 = b.at()
+    b.icon(icon, tone)
+    b.toned(cut(name, NAME_CHARS), mobile.render.TONE_CONTENT)
+    if !open && body is .Some(words) {
+        b.push("  ")
+        if gist(words.said) is .Some(line) {
+            b.toned(cut(line, GIST_CHARS), if is_failed(row) { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
+        } else {
+            b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_NO_REPORT, mobile.render.TONE_SUBTLE)
+        }
+    }
+    b.push("\t")
+    let end: i32 = b.at()
+    if row.opened_at is .Some(at) {
+        clock(mut b, at.at, c.settings.clock_offset)
+        b.push(" ")
+    }
+    chevron(mut b, open)
+    far_edge(mut b, end, mobile.render.TONE_SUBTLE)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    folds(mut b, start, part)
+    if open { opened(mut b, row, body, HANG) }
+}
+
+/// When rows arrived: one clock, or the first and the last.
+fn span_of_clocks(mut b: mobile.render.Builder, from: Option<mobile.wire.Millis>, to: Option<mobile.wire.Millis>, c: Context) {
+    let .Some(first) = from else { return }
+    b.push("\t")
+    let end: i32 = b.at()
+    clock(mut b, first.at, c.settings.clock_offset)
+    if to is .Some(last) && minute_of(last.at) != minute_of(first.at) {
+        b.push("–")
+        clock(mut b, last.at, c.settings.clock_offset)
+    }
+    far_edge(mut b, end, mobile.render.TONE_SUBTLE)
+}

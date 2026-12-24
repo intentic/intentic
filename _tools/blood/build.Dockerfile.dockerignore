@@ -1,0 +1,28 @@
+# What a Blood program in an image is made of: the packages it may depend on, the toolchain's scripts and zig's pinned
+# wheel. A package missing here stops the build by name.
+*
+!workspace.blood
+!package.lock
+!_tools/blood
+!_tools/scripts/build/ziglang-requirements.txt
+!_shared/awslc
+!_shared/fetch
+!_shared/jsonx
+!_shared/pq-suite
+!_shared/quic
+!_shared/reactor
+!_shared/relay
+!_shared/rtc
+!_shared/vt100
+!_hosts/ic
+!_platform/ingress
+!_sandbox/castd
+!_sandbox/netd
+**/node_modules
+**/target
+**/dist
+**/dist-bin
+**/*.rs
+**/*.ts
+**/*.md
+**/Cargo.*

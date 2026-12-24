@@ -1,0 +1,173 @@
+/// JSON as Rust's serde writes and accepts it.
+///
+/// `std.Json` writes the same text for most types, but it cannot say everything a serde type says (a tag beside its
+/// content, an untagged enum, a variant for the unknown, a struct as a list) and it takes some texts serde refuses and
+/// the other way round. A package whose other end is serde, or was built against it, derives [[Json]] instead.
+///
+/// # Where it still differs from serde
+///
+/// - A long double is right here. serde_json rounds the last digit of some numbers of 17 digits, and of very small ones,
+///   one step off unless its `float_roundtrip` feature is on, and it is on nowhere here.
+/// - `to_value` of an `f32` holds the shortest number that reads back, where serde_json widens it to a double first.
+/// - An `f32` past its range is infinity and is written `null`, as serde_json has it.
+///
+/// # What `std.Json` lacks (Blood 0.0.22)
+///
+/// It cannot say: `content`, `untagged`, `other`, `skip`, an alias on a variant, `SCREAMING-KEBAB-CASE`, a `tag` on a type
+/// that holds itself, a `BTreeMap`, or a flattened map, enum or `Option`.
+///
+/// Where it can say the type, it differs from serde on:
+///
+/// - a lone surrogate (`"\ud800"`), which becomes U+FFFD; serde refuses it
+/// - a struct or a tagged enum as a list, `[1,"a"]`; serde reads the fields in order
+/// - a name as `{"Low":null}`, refused, and as `{"Low":{}}`, taken; serde has them the other way round
+/// - another key beside the tag of a variant without fields, under `deny_unknown_fields`; serde takes it
+/// - an `f32` past its range, refused
+/// - `std.json.Value`, which keeps a number's digits, repeated keys and their order
+namespace jsonx
+
+/// The arguments of `@jsonx.Json(..)`, on a type, a variant or a field, named after serde's where serde has them.
+pub struct Attrs {
+    // On a type.
+    /// The key that names the variant, inside the variant's own object.
+    pub tag: str = ""
+    /// With `tag`: the key the variant's fields are under, beside the tag.
+    pub content: str = ""
+    /// On an enum: written as the variant's fields alone, read as the first variant that fits. On a variant: the one for
+    /// what no other variant takes.
+    pub untagged: bool = false
+    /// How field names (on a struct or a variant) or variant names (on an enum) are respelled: `lowercase`, `UPPERCASE`,
+    /// `camelCase`, `PascalCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, `kebab-case`, `SCREAMING-KEBAB-CASE`.
+    pub rename_all: str = ""
+    /// On an enum: how the fields of every variant are respelled.
+    pub rename_all_fields: str = ""
+    /// Refuse a key the type does not have.
+    pub deny_unknown_fields: bool = false
+    /// On a struct of one field: written as that field alone.
+    pub transparent: bool = false
+
+    // On a field or a variant.
+    /// The name on the wire.
+    pub rename: str = ""
+    /// Another name that is read, never written. More than one are separated by spaces.
+    pub alias: str = ""
+    /// On a variant without fields: read for every name no other variant has.
+    pub other: bool = false
+
+    // On a field.
+    /// Take the type's `std.Default` when the key is missing. A default the field declares needs no attribute. On a struct:
+    /// for every field.
+    pub default: bool = false
+    /// Leave the key out when the value is empty (`None`, `""`, `[]`, `false`, `0`), and take that value when it is missing.
+    pub omit: bool = false
+    /// Put the field's own keys into the object around it.
+    pub flatten: bool = false
+    /// Neither written nor read; the value is the field's default.
+    pub skip: bool = false
+
+    // For the TypeScript ([[ts]]).
+    /// The field's type, or the whole type's, where it is not the one the Blood type has.
+    pub ts: str = ""
+    /// On a type: its name, where it is not the Blood type's.
+    pub ts_name: str = ""
+}
+
+/// A value serde_json could have written. Derive it; write it by hand only for a type whose JSON is not its shape.
+@deriver(
+    derive_json,
+    attrs: Attrs,
+    uses: [
+        std.Default,
+        std.Option,
+        std.Vec,
+        Empty,
+        Reader,
+        Open,
+        Mark,
+        Adjacent,
+        Reader.open,
+        Reader.open_object,
+        Reader.end_list,
+        Reader.next,
+        Reader.is,
+        Reader.skip,
+        Reader.skip_checked,
+        Reader.flatten,
+        Reader.back,
+        Reader.mark,
+        Reader.keep,
+        Reader.release,
+        Reader.open_tagged,
+        Reader.next_tagged,
+        Reader.is_variant,
+        Reader.end_unit,
+        Reader.untag,
+        Reader.retag,
+        Reader.open_adjacent,
+        Reader.end_adjacent,
+        Reader.variant,
+        Reader.end_variant,
+        Reader.unit,
+        Reader.null,
+        jsonx.internal.field,
+        jsonx.internal.item,
+        jsonx.internal.need,
+        jsonx.internal.need_option,
+        jsonx.internal.need_default,
+        jsonx.internal.unknown_field,
+        jsonx.internal.unknown_variant,
+        jsonx.internal.no_content,
+        jsonx.internal.no_list,
+        jsonx.internal.lit,
+        jsonx.internal.sep,
+        jsonx.internal.write_spliced,
+    ],
+)
+pub trait Json {
+    /// Reads one value of `src` at the cursor.
+    fn read(mut r: Reader, src: [u8]) -> Self from {} fails { Bad }
+    /// Appends the value's JSON to `out`.
+    fn write(x: Self, mut out: std.bytes.Bytes)
+}
+
+/// What `omit: true` leaves out.
+pub trait Empty {
+    fn is_empty(x: Self) -> bool
+}
+
+/// Reads `text`, which must be one value and nothing else.
+pub fn decode<T: Json>(text: [u8]) -> T fails { Bad } {
+    let r: Reader = Reader.new()
+    let value: T = Json.read<T>(mut r, text)?
+    r.finish(text)?
+    value
+}
+
+/// Appends the JSON of `x` to `out`. A caller that clears and reuses one buffer allocates for the longest message only.
+pub fn encode_into<T: Json>(x: T, mut out: std.bytes.Bytes) {
+    Json.write<T>(x, mut out)
+}
+
+pub fn encode<T: Json>(x: T) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(128)
+    Json.write<T>(x, mut out)
+    // Every write appends whole `str`s and ASCII.
+    out.into_str() ?? ""
+}
+
+/// `x` as a value of any shape, to look into or to put into another. An `f32` is the shortest number that reads back as
+/// it, where serde_json's `to_value` widens it first.
+pub fn to_value<T: Json>(x: T) -> std.json.Value {
+    // Every text written here reads back, but for one nested deeper than a reader takes.
+    (try decode<std.json.Value>(encode<T>(x))).ok() ?? .Null
+}
+
+/// Reads a `T` out of a value.
+pub fn from_value<T: Json>(value: std.json.Value) -> T fails { Bad } { decode<T>(encode(value))? }
+
+/// An object of these fields.
+pub fn object(move fields: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out: std.json.ObjectBuilder = std.json.object()
+    for (key, value) in fields { out.push(key, value) }
+    out.finish()
+}

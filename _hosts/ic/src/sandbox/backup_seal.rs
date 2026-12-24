@@ -71,7 +71,8 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.is_ascii() {
+    // Each digit is looked at: `from_str_radix` takes a sign too.
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
     (0..text.len())
@@ -250,6 +251,14 @@ pub fn plan(same: bool, carried: Option<&str>, target: &TargetKey, own: Option<&
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_hex_digits_are_read_as_bytes() {
+        assert_eq!(unhex("0aFf"), Some(vec![0x0a, 0xff]));
+        for other in ["+f", "0a+f", "abc", "zz", "é"] {
+            assert_eq!(unhex(other), None, "{other}");
+        }
+    }
 
     const KEY: [u8; 32] = [9u8; 32];
 

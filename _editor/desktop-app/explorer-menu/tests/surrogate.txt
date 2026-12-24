@@ -1,0 +1,96 @@
+another class: 80040111
+the class as something it is not: 80004002
+nothing held: 00000000
+the class: 00000000
+the factory held: 00000001
+the factory's interfaces
+  IUnknown: 00000000
+  its own: 00000000
+  IAgileObject: 00000000
+  IMarshal: 00000000
+  IDispatch: 80004002
+  IExplorerCommandState: 80004002
+  one identity: yes
+  counts: 2, 1
+create, as part of another object: 80040110
+create, as something it is not: 80004002
+create: 00000000
+the command's interfaces
+  IUnknown: 00000000
+  its own: 00000000
+  IAgileObject: 00000000
+  IMarshal: 00000000
+  IDispatch: 80004002
+  IExplorerCommandState: 80004002
+  one identity: yes
+  counts: 2, 1
+title: 00000000 Open with Intentic
+icon: 00000000 C:\Program Files\Intentic test\intentic-desktop.exe,0
+tooltip: 80004001 
+name: 00000000 the class
+state: 00000000 0
+flags: 00000000 0
+children: 80004001 none
+invoke, several items: 00000000
+  4 word(s), no handle of the host's
+    line: "C:\Program Files\Intentic test\intentic-desktop.exe" C:\a.txt "C:\Moje dokumenty\zażółć 💩.md" E:\ "C:\with space\\"
+    word: C:\a.txt
+    word: C:\Moje dokumenty\zażółć 💩.md
+    word: E:\
+    word: C:\with space\
+invoke, one folder: 00000000
+  1 word(s), no handle of the host's
+    line: "C:\Program Files\Intentic test\intentic-desktop.exe" C:\a.txt
+    word: C:\a.txt
+invoke, no items: 00000000
+  nothing started
+invoke, items with no path: 00000000
+  nothing started
+invoke, one item that cannot be had: 8007000e
+  nothing started
+invoke, items that cannot be counted: 80004005
+  nothing started
+invoke, a name with half a surrogate pair: 00000000
+  2 word(s), no handle of the host's
+    line: "C:\Program Files\Intentic test\intentic-desktop.exe" "C:\half �.txt" C:\a.txt
+    word: C:\half �.txt
+    word: C:\a.txt
+invoke, more than one command line holds: 00000000
+  566 word(s), no handle of the host's
+    first: C:\some folder\document 0934.txt
+    last: C:\some folder\document 1499.txt
+  934 word(s), no handle of the host's
+    first: C:\some folder\document 0000.txt
+    last: C:\some folder\document 0933.txt
+invoke, the shell's own item: 00000000
+  1 word(s), no handle of the host's
+    line: "C:\Program Files\Intentic test\intentic-desktop.exe" C:\windows
+    word: C:\windows
+class object, no place for it: 80004003
+class object, no class: 80004003
+class object, no interface: 80004003
+create, no place for it: 80004003
+create, no interface: 80004003
+query, no place for it: 80004003
+title, no place for it: 80004003
+icon, no place for it: 80004003
+tooltip, no place for it: 80004003
+name, no place for it: 80004003
+state, no place for it: 80004003
+flags, no place for it: 80004003
+children, no place for them: 80004003
+invoke, nothing at all: 80004003
+wrong answers on 8 threads: 0
+marshal: 00000000
+title, asked from another apartment: 00000000 Open with Intentic
+lock: 00000000
+the command's count, let go: 0
+the factory's count, let go: 0
+the lock held: 00000001
+unlock: 00000000
+nothing held: 00000000
+the process is as it was: yes
+unload: yes
+still there: yes
+a thread that outlived it ended, and this one does now
+exit 0

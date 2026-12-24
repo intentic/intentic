@@ -1,0 +1,18 @@
+/// `cameraprobe`, a program for looking at a computer's cameras through remoted's camera layer; main.blood lists what it does.
+/// Not shipped.
+///
+/// Built with `_tools/blood/build.sh <target> remoted.cameraprobe.main <output>` from the repository's root.
+Package {
+    name: "camera_probe"
+    src: "src"
+    entry: "remoted.cameraprobe.main"
+    // remoted's: a package may hand on no more than it has.
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "awslc", source: .Path { path: "../../../../_shared/awslc" }, allow_ffi: true }
+        Dep { name: "cast_win", source: .Path { path: "../../../../_sandbox/castd/crates/cast-win" }, caps: [.Clock, .Net, .Scheduler], allow_ffi: true }
+        Dep { name: "remoted", source: .Path { path: "../.." }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+    ]
+    // It provides the layers over remoted's C, and has none of its own.
+    ffi: Ffi { symbols: [] }
+}

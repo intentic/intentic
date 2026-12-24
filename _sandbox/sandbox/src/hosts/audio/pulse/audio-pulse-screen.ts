@@ -11,7 +11,7 @@ import type { Logger } from "pino";
 
 // The FIFO the host reads this sandbox's screen sound from, in a folder it mounts read-only, and the sink that writes into
 // it. Intentic OS makes it in the screen folder, which is this sandbox's own there (ic's os/screen/sound.rs `PIPE`); on
-// Windows that folder is WSLg's, shared by every sandbox, so the FIFO has one of its own (ic's engine/screen.rs).
+// Windows that folder is WSLg's, shared by every sandbox, so the FIFO has one of its own (ic's engine/screen.blood).
 export const SCREEN_PIPE = "/run/intentic/screen/sound";
 export const WINDOWS_SCREEN_PIPE = "/run/intentic/screen-sound/sound";
 export const SCREEN_SINK = "intentic_screen";

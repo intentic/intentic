@@ -1,0 +1,175 @@
+/// The verbs on a scripted engine, and the follower from docker's first event to the end of its stream.
+namespace ic.sandbox.egress
+
+fn on_docker(words: str, move answer: bounded.Captured) needs { bounded.Script } { bounded.Script.on("docker $words", answer) }
+
+fn helper_line(entrypoint: str) -> str {
+    let name = "intentic-egress-${std.os.current_pid()}-0"
+    let script = if entrypoint == "nft" { helper.WRITE_SCRIPT } else { helper.READ_SCRIPT }
+    std.text.join(helper.run_args(name, "sh", "sha256:abc", ["-c", script]), " ")
+}
+
+/// A machine with the sandbox `work` running on it, and an engine that answers a helper's read with an empty table.
+fn machine() needs { bounded.Script, std.sys.Env, std.sys.Env.TestControl, std.sys.Fs } fails { ic.Fail } {
+    std.sys.Env.Test.set("HOME", "/home/ada")
+    ic.record.write_file(ic.record.record_path("work"), ic.record.ChannelRecord { side: .Some("linux") })?
+    on_docker("version", bounded.said("linux"))
+    on_docker("ps", bounded.said("intentic-sandbox-work\n"))
+    on_docker("inspect --format {{.Image}}", bounded.said("sha256:abc"))
+    on_docker("inspect --format {{.State.Running}} intentic-sandbox-work", bounded.said("true"))
+    on_docker("inspect --type container intentic-sandbox-work", bounded.said("""
+[{"Image":"sha256:abc","State":{"Running":true},"HostConfig":{"NetworkMode":"n"},"NetworkSettings":{"Networks":{"n":{"IPAddress":"172.20.0.2"}}}}]
+"""))
+    on_docker("network inspect n intentic-workspace-work", bounded.Captured {
+        code: .Some(1),
+        stdout: "[{\"Name\":\"n\",\"IPAM\":{\"Config\":[{\"Subnet\":\"172.20.0.0/16\"}]}}]",
+        stderr: "Error response from daemon: network intentic-workspace-work not found",
+    })
+    on_docker(helper_line("sh"), bounded.said("nameserver 1.1.1.1\n@@ic-egress@@\n{}\n"))
+}
+
+fn ran(words: str) -> bool needs { bounded.Script } { bounded.Script.lines().any({ line => line.starts_with("docker $words") }) }
+
+test "the machines word is open only when nothing says otherwise" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("HOME", "/home/ada")
+        let path = ic.files.join(ic.logfile.intentic_home(), "egress.json")
+        assert machines_word().0 == policy.Baseline {}
+        ic.fake.file(path, "{\"minimum\":\"internet-only\",\"neverAllow\":[\"Router.lan\"]}")
+        assert machines_word().0 == policy.Baseline { minimum: .InternetOnly, never_allow: ["router.lan"] }
+        ic.fake.file(path, "{ no")
+        let (torn, said) = machines_word()
+        assert torn.minimum == .InternetOnly
+        assert said == ["$path is not JSON; every sandbox is held at internet-only until it reads."]
+        // One that is there and cannot be read is no machine without one.
+        std.sys.Fs.remove(path)?
+        std.sys.Fs.make_dir_all(path)?
+        let (closed, why) = machines_word()
+        assert closed.minimum == .InternetOnly
+        assert why.len() == 1 && why[0].starts_with("$path could not be read (")
+    }
+}
+
+test "a policy is saved once its rules are in and is what the next look shows" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()?
+        on_docker(helper_line("nft"), bounded.said("applied\n"))
+        set("work", "{\"profile\":\"internet-only\",\"allow\":[{\"to\":\"192.168.1.20\",\"ports\":[445]}]}", true)?
+        let said = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+        assert ic.json.text(said, "/state") == .Some("enforced")
+        assert ic.json.text(said, "/match") == .Some("address")
+        assert ic.record.read("work")?.egress.get()?.profile == .InternetOnly
+        show("work", false)?
+        let shown = std.sys.Stdio.Capture.stdout_text()?
+        assert shown.contains("internet-only, enforced.")
+        assert shown.contains("  allow {\"to\":\"192.168.1.20\",\"ports\":[445]}") || shown.contains("  allow {\"ports\":[445],\"to\":\"192.168.1.20\"}")
+    }
+}
+
+test "a policy whose rules are refused is not saved and the one before it stands" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()?
+        on_docker(helper_line("nft"), bounded.refused(1, "Error: no"))
+        let failed = try set("work", "{\"profile\":\"internet-only\",\"allow\":[]}", false)
+        assert failed is .Err(e) && e.said.contains("work's egress policy was not saved.")
+        assert failed is .Err(e) && e.said.contains("its rules could not be put in: nft refused the rules: Error: no")
+        assert ic.record.read("work")?.egress is .None
+        assert !ran("stop")
+    }
+}
+
+test "a policy is not touched while docker does not say what the sandbox is" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()?
+        let _ = plan.see("work", [])
+        on_docker("inspect --type container intentic-sandbox-work", bounded.hung())
+        let failed = try set("work", "{\"profile\":\"open\",\"allow\":[]}", false)
+        assert failed is .Err(e) && e.said.contains("docker did not say what it runs as")
+        assert ic.record.read("work")?.egress is .None
+        assert (try set("nope/", "{}", false)).is_err()
+        assert (try set("work", "{\"profile\":\"open\"}", false)).is_err()
+    }
+}
+
+test "the status reads as a sentence" {
+    assert sentence(ic.fake.json(r#"{"effectiveProfile":"open","state":"off"}"#)) == "open, nothing fenced."
+    assert sentence(ic.fake.json(r#"{"effectiveProfile":"internet-only","state":"enforced","advisory":true}"#))
+        == "internet-only, enforced (advisory: it runs privileged, as the host's root)."
+    assert sentence(ic.fake.json(r#"{"effectiveProfile":"internet-only","state":"failed","reason":"x"}"#)) == "internet-only, failed: x"
+}
+
+test "a removed sandboxs rules go and one the engine did not answer about is remembered" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()?
+        let id = render.id("gone")
+        let last = status.Applied { state: "enforced" }
+        forget("never")
+        assert !ran("run")
+        status.write_applied("gone", last)
+        on_docker(helper_line("sh"), bounded.hung())
+        let _ = try helper.read_engine(helper.images([]))
+        forget("gone")
+        assert status.remembered() == ["gone"]
+        on_docker(helper_line("sh"), bounded.said("@@ic-egress@@\n{\"nftables\":[{\"chain\":{\"name\":\"sbx_${id}_input\"}}]}"))
+        on_docker(helper_line("nft"), bounded.refused(1, "Error: busy"))
+        forget("gone")
+        assert status.remembered() == ["gone"]
+        on_docker(helper_line("nft"), bounded.said("applied\n"))
+        forget("gone")
+        assert status.remembered() == []
+    }
+}
+
+fn started(name: str) -> bounded.Event {
+    .Out { bytes: std.bytes.of_str("{\"Type\":\"container\",\"Action\":\"start\",\"Actor\":{\"Attributes\":{\"name\":\"$name\"}}}\n") }
+}
+
+test "every sandbox start docker tells of is fenced through the kept helper until the stream ends" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()?
+        let fenced = policy.parse("{\"profile\":\"internet-only\",\"allow\":[]}")?
+        ic.record.write_file(ic.record.record_path("work"), ic.record.ChannelRecord { egress: .Some(fenced), side: .Some("linux") })?
+        on_docker(helper_line("nft"), bounded.said("applied\n"))
+        let name = follower.kept_name(ic.sandbox.side.here().wire())
+        on_docker("inspect --format {{.State.Running}} {{.Image}} $name", bounded.refused(1, "no such object"))
+        on_docker("run -d --name $name", bounded.said("id"))
+        on_docker("exec -i $name sh -c ${helper.READ_SCRIPT}", bounded.said("nameserver 192.168.1.1\n@@ic-egress@@\n{}\n"))
+        on_docker("exec -i $name sh -c ${helper.WRITE_SCRIPT}", bounded.refused(1, "Error response from daemon: No such container: $name"))
+        on_docker("exec -i $name sh -c ${helper.WRITE_SCRIPT}", bounded.said("applied\n"))
+        bounded.Script.on_events("docker events", [started("intentic-sandbox-work"), .Quiet, .Exited { code: .Some(0) }])
+        let ended = try follow()
+        assert ended is .Err(e) && e.said.starts_with("docker's event stream ended (the engine stopped?)")
+        let lines = bounded.Script.lines()
+        // Docker is listened to before anything is settled, so nothing that starts meanwhile is missed.
+        let listening = 0u64
+        let settled = 0u64
+        for i in 0..lines.len() {
+            if lines[i].starts_with("docker events") { listening = i }
+            if lines[i].starts_with("docker inspect --type container") && settled == 0 { settled = i }
+        }
+        assert listening < settled
+        // The helper that was gone was started again, and the rules went through it with its own resolvers.
+        let through: Vec<str> = []
+        for one in bounded.Script.ran() {
+            if one.cmd.line() == "docker exec -i $name sh -c ${helper.WRITE_SCRIPT}" { through.push(std.text.from_utf8_lossy(one.cmd.input)) }
+        }
+        assert through.len() == 2 && through[0] == through[1]
+        assert through[1].contains("ip daddr { 192.168.1.1 } meta l4proto { tcp, udp } th dport 53 accept")
+        assert lines[lines.len() - 1] == "docker rm -f $name"
+    }
+}
+
+test "a follower whose helper cannot be had puts its rules in with a helper of their own" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        machine()?
+        on_docker(helper_line("nft"), bounded.said("applied"))
+        on_docker("exec -i kept sh -c", bounded.refused(1, "Error response from daemon: container kept is not running"))
+        on_docker("run -d --name kept", bounded.refused(125, "is already in use by container x"))
+        let kept = follower.Follower { name: "kept", image: "sha256:abc" }
+        assert kept.nft("rules") == .Ran { out: "applied" }
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("this change goes through a one-shot helper")
+        // Refused rules are refused, not asked of another helper.
+        on_docker("exec -i kept sh -c", bounded.refused(1, "Error: syntax error"))
+        assert kept.nft("rules") == .Failed { why: "nft refused the rules: Error: syntax error" }
+    }
+}

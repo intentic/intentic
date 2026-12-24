@@ -1,0 +1,120 @@
+namespace ic.os.pair.http
+
+fn post(move body: str) -> Request {
+    Request { method: "POST", path: "/pair", host: .Some("intentic.local"), origin: .Some("http://intentic.local"), body }
+}
+
+fn told(request: Request, mut state: ic.os.pair.page.State) -> str { std.text.from_utf8_lossy(answer(request, "box", mut state)) }
+
+test "a browsers request head is read for what the routes need" {
+    let (request, length) = parsed_head(b"POST /pair?x=1 HTTP/1.1\r\nHost: 192.168.1.20\r\nOrigin: http://192.168.1.20\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 16")?
+    assert request == Request { method: "POST", path: "/pair", host: .Some("192.168.1.20"), origin: .Some("http://192.168.1.20") }
+    assert length == 16
+    for head in [
+        "GET /", "GET / SPDY/3", "", "POST / HTTP/1.1\r\nContent-Length: lots", "POST / HTTP/1.1\r\nContent-Length: +3",
+        "POST / HTTP/1.1\r\nContent-Length: 99999999999999999999999", "POST / HTTP/1.1\r\nContent-Length: ",
+        // Two parsers would take a different one of the two.
+        "GET / HTTP/1.1\r\nHost: box\r\nHost: evil.example", "GET / HTTP/1.1\r\nOrigin: http://box\r\nOrigin: http://evil.example",
+        "POST / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 1",
+    ] {
+        assert (try parsed_head(std.bytes.of_str(head))).is_err()
+    }
+}
+
+test "a form field is decoded as a browser encoded it" {
+    let body = "x=1&code=curl+-fsSL+https%3A%2F%2Fintentic.dev%2Fsetup%2Fvphf3wkQ7xK+%7C+sh&y"
+    assert form_value(body, "code") == .Some("curl -fsSL https://intentic.dev/setup/vphf3wkQ7xK | sh")
+    assert form_value("code=", "code") == .Some("")
+    assert form_value("code", "code") == .Some("")
+    assert form_value("other=1", "code") is .None
+    assert form_value("code=100%25+%zz%", "code") == .Some("100% %zz%")
+    assert form_value("c%6fde=%41", "code") == .Some("A")
+    assert form_value("code=%ff%4", "code") == .Some("\u{fffd}%4")
+}
+
+test "only the machines own names are answered" {
+    for host in ["192.168.1.20", "192.168.1.20:8080", "intentic.local", "INTENTIC.local:80", "localhost", "box", "box.local"] {
+        assert is_ours(.Some(host.clone()), "box")
+    }
+    for host in ["evil.example", "intentic.local.evil.example", "box.example", "", ":80", "192.168.1.20.evil.example", "intentic.local:80:80", "1.2.3"] {
+        assert !is_ours(.Some(host.clone()), "box")
+    }
+    assert !is_ours(.None, "box")
+    assert !is_ours(.Some("evil.example"), "")
+    assert !is_ours(.Some(""), "")
+}
+
+test "a post from another sites page is refused" {
+    let state = ic.os.pair.page.State {}
+    let forged = post("code=vphf3wkQ7xK")
+    forged.origin = .Some("https://evil.example")
+    assert told(forged, mut state).starts_with("HTTP/1.1 403")
+    forged.origin = .Some("null")
+    assert told(forged, mut state).starts_with("HTTP/1.1 403")
+    assert state == ic.os.pair.page.State {}
+    // A client with no Origin (curl on the network) is no other site's page.
+    let plain = post("code=vphf3wkQ7xK")
+    plain.origin = .None
+    assert told(plain, mut state).starts_with("HTTP/1.1 303")
+}
+
+test "a code is claimed once and the rest wait" {
+    let state = ic.os.pair.page.State {}
+    let reply = told(post("code=ic+sandbox+connect+vphf3wkQ7xK"), mut state)
+    assert reply.starts_with("HTTP/1.1 303") && reply.contains("Location: /\r\n")
+    assert state.next == .Some("vphf3wkQ7xK") && state.phase is .Pairing
+    assert told(post("code=OtherCode123"), mut state).starts_with("HTTP/1.1 409")
+    assert state.next == .Some("vphf3wkQ7xK")
+}
+
+test "a paste with no code is told so and claims nothing" {
+    let state = ic.os.pair.page.State {}
+    let reply = told(post("code=hello"), mut state)
+    assert reply.starts_with("HTTP/1.1 400") && reply.contains("No setup code was found")
+    assert state == ic.os.pair.page.State {}
+}
+
+test "the page and status answer and nothing else does" {
+    let state = ic.os.pair.page.State {}
+    let get = Request { method: "GET", path: "/", host: .Some("intentic.local") }
+    let page = told(get, mut state)
+    assert page.starts_with("HTTP/1.1 200") && page.contains("<form")
+    let status = told(Request { path: "/status", host: .Some("10.0.0.5"), ..get.clone() }, mut state)
+    assert status.contains("application/json")
+    assert status.ends_with("\r\n\r\n{\"log\":[],\"message\":\"Waiting for a setup code.\",\"phase\":\"waiting\"}")
+    assert told(Request { path: "/pair", ..get.clone() }, mut state).starts_with("HTTP/1.1 405")
+    assert told(Request { method: "PUT", ..get.clone() }, mut state).starts_with("HTTP/1.1 405")
+    assert told(Request { path: "/admin", ..get.clone() }, mut state).starts_with("HTTP/1.1 404")
+    assert told(Request { host: .Some("rebound.example"), ..get.clone() }, mut state).starts_with("HTTP/1.1 421")
+    let head = told(Request { method: "HEAD", ..get.clone() }, mut state)
+    assert head.ends_with("\r\n\r\n") && page.starts_with(head)
+}
+
+/// A request in as many pieces as it has bytes is the same request.
+test "a request is heard however it arrives" (seed: u64, mut tape: std.Tape) {
+    let wire = std.bytes.of_str("POST /pair HTTP/1.1\r\nHost: localhost\r\nContent-Length: 16\r\n\r\ncode=vphf3wkQ7xK and more")
+    let heard = Heard {}
+    let at = 0u64
+    while at < wire.len() {
+        let next = std.num.min(wire.len(), at + 1 + tape.pick(40))
+        if heard.take(wire[at..next])? is .Some(request) {
+            assert request == Request { method: "POST", path: "/pair", host: .Some("localhost"), body: "code=vphf3wkQ7xK" }
+            return
+        }
+        at = next
+    }
+    assert false
+}
+
+test "too much of a head or a body is no request" {
+    let endless = Heard {}
+    let line = b"x: 0123456789abcdef0123456789abcdef\r\n"
+    let refused = false
+    for _ in 0..1000 { if (try endless.take(line)).is_err() { refused = true; break } }
+    assert refused && endless.bytes.len() <= HEAD_MAX + BODY_MAX + 4
+    let body = Heard {}
+    assert (try body.take(b"POST /pair HTTP/1.1\r\nContent-Length: 8193\r\n\r\n")).is_err()
+    let whole = Heard {}
+    assert whole.take(b"POST /pair HTTP/1.1\r\nContent-Length: 8192\r\n\r\n")? is .None
+    assert whole.take(std.Vec.filled<u8>(9000, 'a'))?.get()?.body.len() == 8192
+}

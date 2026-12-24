@@ -1,0 +1,111 @@
+namespace fetch
+
+/// What a test has the network answer.
+@derive(Eq, Show)
+pub struct Canned {
+    /// 0 for no answer at all, only `breaks`.
+    pub status: u16 = 200
+    pub headers: Vec<(str, str)> = []
+    pub body: Vec<u8> = []
+    /// How much of the body comes at once. 0 is as much as is asked for.
+    pub piece: u64 = 0
+    /// What the answer ends with instead of its end.
+    pub breaks: Option<Error> = .None
+}
+
+/// A request as the stub got it.
+@derive(Eq, Show)
+pub struct Seen {
+    pub method: Method
+    pub url: str
+    pub headers: Vec<(str, str)>
+    pub body: Vec<u8>
+}
+
+/// What a test tells `Http.Stub` and learns from it.
+pub shareable service StubControl {
+    fn on(method: Method, url: str, canned: Canned);
+    fn seen() -> Vec<Seen>;
+}
+
+/// Answers requests from a table and keeps them, so that a caller is tested without a network. A request nobody expected
+/// fails with `NoSuchHost`.
+pub layer Http.Stub: Http, StubControl {
+    let table: Shared<Mutex<Table>> = Shared.new_mutex(Table { expected: [], seen: [], given: [] })
+
+    fn start(request: Request, cancel: Cancel) -> Exchange fails { Error } {
+        if cancel.is_cancelled() { fail Error.Cancelled }
+        Exchange.of(Shared.with_mutex(table, |mut table| table.start(request)?))
+    }
+    fn send(mut exchange: Exchange, bytes: [u8]) fails { Error } { Shared.with_mutex(table, |mut table| table.seen[exchange.id].body.append_copy(bytes.to_vec())) }
+    fn answer(mut exchange: Exchange) -> Head fails { Error } { Shared.with_mutex(table, |mut table| table.head(exchange.id)?) }
+    fn read(mut exchange: Exchange, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { Error } {
+        Shared.with_mutex(table, |mut table| table.read(exchange.id, mut into, limit)?)
+    }
+    fn close(move exchange: Exchange) { let _ = exchange.into_id() }
+    fn forget() {}
+    fn on(method: Method, url: str, canned: Canned) {
+        Shared.with_mutex(table, |mut table| table.expected.push(Expected { method, url: url.clone(), canned: canned.clone() }))
+    }
+    fn seen() -> Vec<Seen> { Shared.with_mutex(table, |mut table| table.seen.clone()) }
+}
+
+/// Has `method` at `url` answered with `canned`. Several for the same are given one after another, and the last one stays.
+pub fn Http.Stub.on(method: Method, url: str, canned: Canned) needs { StubControl } { StubControl.on(method, url, canned) }
+
+/// Every request so far.
+pub fn Http.Stub.seen() -> Vec<Seen> needs { StubControl } { StubControl.seen() }
+
+struct Table {
+    expected: Vec<Expected>
+    /// The requests, and what is given for each. An exchange is a place in both.
+    seen: Vec<Seen>
+    given: Vec<Given>
+}
+
+struct Expected {
+    method: Method
+    url: str
+    canned: Canned
+}
+
+struct Given {
+    canned: Canned
+    used: u64 = 0
+}
+
+fn Table.start(mut table: Table, request: Request) -> u64 fails { Error } {
+    let body: Vec<u8> = if request.body is .Bytes(bytes) { bytes.clone() } else { [] }
+    let first: Option<u64> = .None
+    let more = false
+    for i in 0..table.expected.len() {
+        if table.expected[i].method == request.method && table.expected[i].url == request.url {
+            if first is .None { first = .Some(i) } else { more = true }
+        }
+    }
+    let at = first ?? fail Error.NoSuchHost("no answer is stubbed for ${request.method.name()} ${request.url}")
+    table.seen.push(Seen { method: request.method, url: request.url.clone(), headers: request.headers.clone(), body })
+    table.given.push(Given { canned: table.expected[at].canned.clone() })
+    if more { let _ = table.expected.try_remove(at) }
+    table.seen.len() - 1
+}
+
+fn Table.head(table: Table, id: u64) -> Head fails { Error } {
+    let canned = table.given[id].canned
+    if canned.status == 0 { fail canned.breaks.clone() ?? Error.Truncated }
+    let headers = Headers {}
+    for (name, value) in canned.headers { headers.lines.push(Header { name: name.clone(), value: std.bytes.of_str(value) }) }
+    Head { status: canned.status, headers, url: table.seen[id].url.clone() }
+}
+
+fn Table.read(mut table: Table, id: u64, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { Error } {
+    let used = table.given[id].used
+    let canned = table.given[id].canned
+    let left = canned.body.len() - used
+    let step = if canned.piece == 0 { left } else { canned.piece }
+    let count = std.num.min(std.num.min(left, step), limit)
+    if count == 0 && limit > 0 && canned.breaks is .Some(why) { fail why.clone() }
+    into.push_bytes(canned.body[used..used + count])
+    table.given[id].used = used + count
+    count
+}

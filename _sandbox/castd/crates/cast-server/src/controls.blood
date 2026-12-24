@@ -1,0 +1,178 @@
+/// Requests about the picture that may have to wait for it: a size, a region, `/wait`, a screenshot.
+namespace cast.server
+
+/// How long a control request waits for the screen to take its new size before it answers anyway.
+priv const APPLY_WITHIN: u64 = 3000 * MS
+
+/// How long a screenshot waits for the capture loop.
+priv const SHOT_WITHIN: u64 = 5000 * MS
+
+/// What a request waits for.
+@derive(Copy)
+enum Until {
+    /// The new size in effect, and the region with it when one was asked for: the new picture is being captured and viewers
+    /// have their `hello`, so the daemon can read `/geometry` right after.
+    Applied { size: cast.geometry.Size, crop: Option<cast.geometry.Rect>, by: u64 }
+    /// `/wait`.
+    Quiet { ask: cast.wait.Ask }
+}
+
+@derive(Copy)
+struct Wait { stream: reactor.Stream, until: Until }
+
+/// A screenshot the capture loop was asked for.
+struct Shot { stream: reactor.Stream, came: std.sync.Channel<std.sync.Shared<cast.record.Snapshot>>, by: u64 }
+
+fn Shot.drop(move s: Shot) {
+    let Shot { came, .. } = move s
+    came.close_drain({ move picture => std.sync.Shared.release(move picture) })
+}
+
+/// Reads a box (`width`, `height` in CSS pixels, `scale`) from a query, checked as a viewer's `resize` is.
+priv fn box_of(query: Query) -> Option<cast.viewer.WantSize> {
+    let scale: f64 = if query.get("scale") is .Some(text) { (try std.num.parse_f64(text)).ok()? } else { 1.0 }
+    let want: cast.viewer.WantSize = cast.viewer.WantSize { width: query.number("width")?, height: query.number("height")?, scale }
+    if want.sane() { .Some(want) } else { .None }
+}
+
+fn Server.pin<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, query: Query,
+) {
+    let .Some(want) = box_of(query) else {
+        send(mut l, stream, wrong(400, "width and height must be 1 to 16384 CSS pixels, scale 0.25 to 8"))
+        return
+    }
+    s.apply(mut l, scene, stream, scene.hub.pin(.Some(want)))
+}
+
+/// Answers a pin or an unpin once the resize it started, to `size`, is in effect; at once when it started none.
+fn Server.apply<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, size: Option<cast.geometry.Size>,
+) {
+    match size {
+        .Some(wanted) => s.waits.push(Wait { stream, until: .Applied { size: wanted, crop: .None, by: l.now() + APPLY_WITHIN } }),
+        .None => applied(mut l, scene, stream, true, .None),
+    }
+}
+
+priv fn applied<T: Copy + std.Storable, M: std.Portable>(
+    mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, applied: bool, crop: Option<cast.geometry.Rect>,
+) {
+    let p: cast.hub.Picture = scene.hub.picture()
+    let body: str = match crop {
+        .Some(r) => jsonx.encode(Cropped { applied, crop: Region.of(r), ok: true }),
+        .None => jsonx.encode(Applied { applied, height: p.size.h, ok: true, width: p.size.w }),
+    }
+    send(mut l, stream, json(200, body))
+}
+
+fn Server.crop<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, query: Query,
+) {
+    let p: cast.hub.Picture = scene.hub.picture()
+    let .Some(now) = p.crop else {
+        send(mut l, stream, wrong(400, "this castd serves the whole screen (no --crop)"))
+        return
+    }
+    let .Some(rect) = region_of(query, p.screen) else {
+        send(mut l, stream, wrong(400, "x, y, w, h must be a region of at least 16x16 on the ${p.screen.w}x${p.screen.h} screen"))
+        return
+    }
+    if rect == now {
+        applied(mut l, scene, stream, true, .Some(rect))
+        return
+    }
+    scene.hub.ask_crop(rect)
+    s.waits.push(Wait {
+        stream,
+        until: .Applied { size: cast.geometry.Size { w: rect.w, h: rect.h }, crop: .Some(rect), by: l.now() + APPLY_WITHIN },
+    })
+}
+
+priv fn region_of(query: Query, screen: cast.geometry.Size) -> Option<cast.geometry.Rect> {
+    let asked: cast.geometry.Rect = cast.geometry.Rect {
+        x: query.number("x")?, y: query.number("y")?, w: query.number("w")?, h: query.number("h")?,
+    }
+    asked.fit(screen.w, screen.h)
+}
+
+fn Server.wait<T: Copy + std.Storable, M: std.Portable>(
+    mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene, stream: reactor.Stream, query: Query,
+) needs { std.sys.Clock } {
+    // Before it looks what has changed so far: what changes from here on wakes the loop.
+    scene.hub.watch_changes(true)
+    let read: std.Result<cast.wait.Ask, cast.wait.BadAsk> = try cast.wait.Ask.read(scene.hub.activity, std.sys.Clock.now(), { name => query.get(name) })
+    match read {
+        .Ok(ask) => s.waits.push(Wait { stream, until: .Quiet { ask } }),
+        .Err(bad) => {
+            scene.hub.watch_changes(false)
+            send(mut l, stream, json(400, bad.json()))
+        },
+    }
+}
+
+/// Answers the requests whose wait is over; when the next of the others is, at the latest.
+fn Server.answer_waits<T: Copy + std.Storable, M: std.Portable>(mut s: Server, mut l: reactor.Loop<T, M>, scene: cast.media.Scene) -> u64
+    needs { std.sys.Clock } {
+    let next: u64 = std.u64.MAX
+    let i: u64 = 0
+    while i < s.waits.len() {
+        let w: Wait = s.waits[i]
+        let is_over: bool = match w.until {
+            .Applied { size, crop, by } => {
+                let done: bool = scene.hub.settled_at(size)
+                if done || by <= l.now() {
+                    applied(mut l, scene, w.stream, done && (crop is .None || scene.hub.picture().crop == crop), crop)
+                    true
+                } else {
+                    next = std.num.min(next, by)
+                    false
+                }
+            },
+            .Quiet { ask } => match ask.look(scene.hub.activity, std.sys.Clock.now()) {
+                .Done { answer } => {
+                    scene.hub.watch_changes(false)
+                    send(mut l, w.stream, json(200, jsonx.encode(answer)))
+                    true
+                },
+                .Until { at } => {
+                    next = std.num.min(next, at)
+                    false
+                },
+            },
+        }
+        if is_over { let _ = try s.waits.swap_remove(i) } else { i += 1 }
+    }
+    next
+}
+
+/// Asks for the picture as it is now, whether or not anyone is watching.
+fn Server.shoot(mut s: Server, now: u64, scene: cast.media.Scene, stream: reactor.Stream) {
+    let came: std.sync.Channel<std.sync.Shared<cast.record.Snapshot>> = std.sync.Channel.new<std.sync.Shared<cast.record.Snapshot>>(1)
+    scene.hub.screenshot(came)
+    s.shots.push_linear(Shot { stream, came: move came, by: now + SHOT_WITHIN })
+}
+
+/// Passes the pictures that came on to the desk, and answers for those that did not in time; when the next is due.
+fn Server.answer_shots<T: Copy + std.Storable, M: std.Portable>(mut s: Server, mut l: reactor.Loop<T, M>, desk: Desk) -> u64 {
+    let next: u64 = std.u64.MAX
+    let i: u64 = 0
+    while i < s.shots.len() {
+        let stream: reactor.Stream = s.shots[i].stream
+        let came: std.Result<std.sync.Shared<cast.record.Snapshot>, std.sync.TryRecvError> = s.shots[i].came.try_recv()
+        let is_drawn: bool = match move came {
+            .Ok(shot) => desk.give(.Draw { stream, shot: move shot }),
+            .Err(_) => {
+                if s.shots[i].by > l.now() {
+                    next = std.num.min(next, s.shots[i].by)
+                    i += 1
+                    continue
+                }
+                false
+            },
+        }
+        if !is_drawn { send(mut l, stream, plain(503, "no frame from capture")) }
+        if s.shots.try_remove(i) is .Some(shot) { shot.drop() }
+    }
+    next
+}

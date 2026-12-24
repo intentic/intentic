@@ -1,0 +1,62 @@
+/// Where one apply reads its layers: a folder under `~/.intentic`, removed when the apply ends.
+namespace ic.sandbox.live_apply.spool
+
+const PREFIX: str = "live-apply-"
+/// Locked for as long as the apply lives: the system lets it go when ic dies, however it dies.
+const LOCK: str = "lock"
+
+/// How long a spool nothing writes to is left. An apply holds its layers for minutes.
+const KEPT: std.time.Duration = std.time.seconds(24 * 60 * 60)
+
+pub linear struct Spool {
+    dir: str
+    priv held: Option<std.os.Fd>
+}
+
+/// Makes a spool in `home`, held until [[Spool.close]]. One whose lock cannot be taken works all the same.
+pub fn Spool.make(home: str) -> Spool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (pid, seed) = std.sys.Fs.temp_seed(PREFIX)
+    let dir = ic.files.join(home, "$PREFIX$pid-$seed")
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    let held: Option<std.os.Fd> = match move (try std.sys.Fs.open(ic.files.join(dir, LOCK), .ReadWriteCreate)) {
+        .Ok(file) => {
+            let _ = (try std.sys.Fs.lock(file, .ExclusiveNonBlocking)).is_ok()
+            .Some(move file)
+        },
+        .Err(_) => .None,
+    }
+    Spool { dir, held }
+}
+
+/// Removes the spool and what is in it.
+pub fn Spool.close(move spool: Spool) needs { std.sys.Fs } {
+    let Spool { dir, held } = move spool
+    // Closed first: Windows removes no folder with an open file in it.
+    match move held { .Some(file) => std.sys.Fs.close_quiet(move file), .None => () }
+    let _ = (try std.sys.Fs.remove_tree(dir)).is_ok()
+}
+
+/// Removes the spools of applies that never ended (ic killed, the computer switched off): each holds whole layers, up to
+/// gigabytes, and no later apply reads it. One whose apply still runs, on a computer that slept through it, is held.
+/// Answers the bytes given back, or in a dry run about to be.
+pub fn sweep(home: str, dry_run: bool) -> u64 needs { std.sys.Clock, std.sys.Fs } {
+    let bytes = 0u64
+    for entry in ic.files.list(home) {
+        let path = ic.files.join(home, entry.name)
+        if !entry.name.starts_with(PREFIX) || !ic.files.is_dir(path) || is_held(path) { continue }
+        if ic.util.untouched_for(path) is .Some(age) && age > KEPT { bytes += ic.util.reclaim(path, dry_run) }
+    }
+    bytes
+}
+
+/// Whether an apply holds the spool. One with no lock file was made before spools had them.
+priv fn is_held(spool: str) -> bool needs { std.sys.Fs } {
+    match move (try std.sys.Fs.open(ic.files.join(spool, LOCK), .ReadWrite)) {
+        .Ok(file) => {
+            let free = (try std.sys.Fs.lock(file, .ExclusiveNonBlocking)).is_ok()
+            std.sys.Fs.close_quiet(move file)
+            !free
+        },
+        .Err(e) => !(e.kind is .NotFound),
+    }
+}

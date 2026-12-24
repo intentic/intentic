@@ -1,0 +1,267 @@
+/// Viewers' input on a Wayland session, through the portal's RemoteDesktop: pointer motion in the stream's own coordinates
+/// (`NotifyPointerMotionAbsolute`), buttons as evdev codes, wheel notches, and keys by the viewer's physical `code`
+/// (`NotifyKeyboardKeycode`), so the compositor applies the person's own layout as it does to their keyboard. What has no
+/// physical key (an IME's text, a key the browser could not place, an AltGr character) is typed by its keysym
+/// (`NotifyKeyboardKeysym`). What each viewer holds is tracked per viewer, as on X11.
+namespace remoted.media.wayland.input
+
+/// Picture pixels a wheel notch scrolls, as on X11.
+priv const PX_PER_NOTCH: f64 = 120.0
+
+/// The most notches one event scrolls.
+priv const NOTCHES: i64 = 1000
+
+// evdev's buttons.
+const BTN_LEFT: i32 = 0x110
+const BTN_RIGHT: i32 = 0x111
+const BTN_MIDDLE: i32 = 0x112
+const BTN_SIDE: i32 = 0x113
+const BTN_EXTRA: i32 = 0x114
+
+priv const KEY_LEFTCTRL: u32 = 29
+priv const KEY_LEFTSHIFT: u32 = 42
+priv const KEY_LEFTALT: u32 = 56
+
+/// A key no layout gives a symbol (`KEY_UNKNOWN`): what the session's first key event is spent on.
+priv const KEY_UNKNOWN: u32 = 240
+
+/// How many keys viewers may hold together, as on X11. One more is pressed and let go of.
+const MOST_HELD: u64 = 256
+
+/// What a sink has to say to the portal: a method of RemoteDesktop, and what follows the session and the options in it.
+@derive(Eq, Show)
+pub struct Notice { pub method: str, pub rest: Vec<remoted.media.wayland.dbus.Value> }
+
+/// A key a viewer holds, as it was pressed.
+@derive(Copy, Eq, Show)
+enum Pressed { Code(u32), Sym(u32) }
+
+@derive(Eq, Show)
+struct Held { client: u64, id: str, key: Pressed }
+
+@derive(Copy, Eq, Show)
+struct Button { code: i32, client: u64 }
+
+/// Where the pointer goes: the stream, its logical size, and the picture's size in pixels, which viewers' points are in.
+@derive(Copy, Eq, Show)
+pub struct Target { pub node: u32, pub logical: (i32, i32), pub picture: cast.geometry.Size }
+
+/// What viewers hold, and what of it the portal is yet to be told.
+pub struct Hands {
+    held: Vec<Held> = []
+    buttons: Vec<Button> = []
+    scroll: cast.input.ScrollAcc = cast.input.ScrollAcc.new()
+    /// Whether the compositor has had its first key. Mutter drops the first key event of a remote desktop session (measured on
+    /// GNOME 48: the first of `a`, `a`, `1`, Enter never reached the focused window, the rest did), so one that types nothing
+    /// goes first, with the session's first input of any kind.
+    is_primed: bool = false
+    notices: Vec<Notice> = []
+}
+
+fn dom_button(b: u8) -> Option<i32> {
+    match b {
+        0 => .Some(BTN_LEFT),
+        1 => .Some(BTN_MIDDLE),
+        2 => .Some(BTN_RIGHT),
+        3 => .Some(BTN_SIDE),
+        4 => .Some(BTN_EXTRA),
+        _ => .None,
+    }
+}
+
+/// The DOM `buttons` bit of a button.
+fn dom_bit(code: i32) -> u8 {
+    match code {
+        BTN_LEFT => 1,
+        BTN_RIGHT => 2,
+        BTN_MIDDLE => 4,
+        BTN_SIDE => 8,
+        BTN_EXTRA => 16,
+        _ => 0,
+    }
+}
+
+/// Whether a DOM key types anything: a physical key there is a code for, or a character.
+pub fn types_key(key: str, code: Option<str>) -> bool { evdev(code) is .Some(_) || cast.x11.keys.key_keysym(key, code) is .Some(_) }
+
+priv fn evdev(code: Option<str>) -> Option<u32> { if code is .Some(name) { remoted.media.wayland.keycodes.evdev(name) } else { .None } }
+
+pub fn Hands.new() -> Hands { Hands {} }
+
+/// Takes in what a viewer did. What the portal is to be told of it.
+pub fn Hands.told_of(mut h: Hands, event: cast.input.InputEvent, on: Target) -> Vec<Notice> {
+    h.handle(event, on)
+    h.take()
+}
+
+fn Hands.take(mut h: Hands) -> Vec<Notice> { std.mem.replace(mut h.notices, []) }
+
+priv fn Hands.say(mut h: Hands, method: str, rest: Vec<remoted.media.wayland.dbus.Value>) { h.notices.push(Notice { method: method.clone(), rest: rest.clone() }) }
+
+priv fn down_as(is_down: bool) -> remoted.media.wayland.dbus.Value { .U32(if is_down { 1 } else { 0 }) }
+
+@overflow(wrap)
+priv fn Hands.press(mut h: Hands, key: Pressed, is_down: bool) {
+    match key {
+        .Code(code) => h.say("NotifyKeyboardKeycode", [.I32(code.to_i32()), down_as(is_down)]),
+        .Sym(sym) => h.say("NotifyKeyboardKeysym", [.I32(sym.to_i32()), down_as(is_down)]),
+    }
+}
+
+priv fn Hands.click(mut h: Hands, code: i32, is_down: bool) { h.say("NotifyPointerButton", [.I32(code), down_as(is_down)]) }
+
+/// Moves the pointer to a point of the picture, in the stream's logical coordinates, which a scaled monitor's differ from.
+priv fn Hands.motion(mut h: Hands, x: i32, y: i32, on: Target) {
+    let across: f64 = std.num.max(x, 0).to_f64() * ratio(on.logical.0, on.picture.w)
+    let down: f64 = std.num.max(y, 0).to_f64() * ratio(on.logical.1, on.picture.h)
+    h.say("NotifyPointerMotionAbsolute", [.U32(on.node), .F64(across), .F64(down)])
+}
+
+priv fn ratio(logical: i32, pixels: u32) -> f64 { if logical > 0 && pixels > 0 { logical.to_f64() / pixels.to_f64() } else { 1.0 } }
+
+fn Hands.handle(mut h: Hands, event: cast.input.InputEvent, on: Target) {
+    if !h.is_primed {
+        h.is_primed = true
+        h.press(.Code(KEY_UNKNOWN), true)
+        h.press(.Code(KEY_UNKNOWN), false)
+    }
+    match event {
+        .Mouse(m) => h.mouse(m, on),
+        .Scroll { x, y, dx, dy } => h.turn(x, y, dx, dy, on),
+        .Key(k) => h.key(k),
+        .Text { text } => h.text(text),
+        // The portal's clipboard is not used: a viewer's copy stays theirs.
+        .Clipboard(_) => {},
+        .ReleaseAll { client } => h.release_all(.Some(client)),
+        .Shutdown => h.release_all(.None),
+    }
+}
+
+/// Lets go of the held keys that are `wanted`.
+priv fn Hands.let_go_of(mut h: Hands, wanted: |Held| -> bool) {
+    let i: u64 = 0
+    while i < h.held.len() {
+        if !wanted(h.held[i]) {
+            i += 1
+            continue
+        }
+        if h.held.try_remove(i) is .Some(one) { h.lift(one.key) }
+    }
+}
+
+/// Lets go of a key that is no longer held by its viewer, unless another one holds it too.
+priv fn Hands.lift(mut h: Hands, key: Pressed) { if !h.held.any({ other => other.key == key }) { h.press(key, false) } }
+
+/// Holds or lets go of Ctrl, Shift and Alt the way `mods` says, for one event. The keys pressed only for it.
+priv fn Hands.apply_mods(mut h: Hands, client: u64, mods: cast.input.Mods, skip: Option<u32>) -> Vec<u32> {
+    let families: [(Option<bool>, u32, u32); 3] = [(mods.ctrl, KEY_LEFTCTRL, 97), (mods.shift, KEY_LEFTSHIFT, 54), (mods.alt, KEY_LEFTALT, 100)]
+    let added: Vec<u32> = []
+    for (flag, left, right) in families {
+        if skip == .Some(left) || skip == .Some(right) { continue }
+        match flag {
+            .Some(true) => if !h.held.any({ one => one.key == .Code(left) || one.key == .Code(right) }) {
+                h.press(.Code(left), true)
+                added.push(left)
+            },
+            .Some(false) => h.let_go_of({ one => one.client == client && (one.key == .Code(left) || one.key == .Code(right)) }),
+            .None => {},
+        }
+    }
+    added
+}
+
+priv fn Hands.release_added(mut h: Hands, added: Vec<u32>) {
+    let i: u64 = added.len()
+    while i > 0 {
+        i -= 1
+        h.press(.Code(added[i]), false)
+    }
+}
+
+priv fn Hands.mouse(mut h: Hands, m: cast.input.Mouse, on: Target) {
+    let code: Option<i32> = if m.button is .Some(dom) { dom_button(dom) } else { .None }
+    // A button this viewer holds that `buttons` says is up lost its release.
+    if m.buttons is .Some(mask) { h.buttons_up({ b => b.client == m.client && (code is .None || code != Option.Some(b.code)) && mask & dom_bit(b.code) == 0 }) }
+    h.motion(m.x, m.y, on)
+    let .Some(button) = code else { return }
+    if !(m.action == .Down || m.action == .Up) { return }
+    // A button is one viewer's from its press on: another's press of it does nothing, and nor does another's release.
+    let holder: Option<u64> = .None
+    for b in h.buttons { if b.code == button { holder = .Some(b.client) } }
+    if m.action == .Down && holder is .Some(_) || m.action == .Up && holder != .Some(m.client) { return }
+    let added: Vec<u32> = h.apply_mods(m.client, m.mods, .None)
+    if m.action == .Down {
+        h.buttons.push(Button { code: button, client: m.client })
+        h.click(button, true)
+    } else {
+        h.buttons_up({ b => b.code == button })
+    }
+    h.release_added(added)
+}
+
+priv fn Hands.buttons_up(mut h: Hands, wanted: |Button| -> bool) {
+    let up: Vec<Button> = [b for b in h.buttons if wanted(b)]
+    h.buttons = [b for b in h.buttons if !wanted(b)]
+    for b in up { h.click(b.code, false) }
+}
+
+priv fn Hands.turn(mut h: Hands, x: i32, y: i32, dx: f64, dy: f64, on: Target) {
+    h.motion(x, y, on)
+    let units: f64 = cast.input.NOTCH / PX_PER_NOTCH
+    let steps: cast.input.Steps = h.scroll.take(clean(dx) * units, clean(dy) * units, cast.input.NOTCH)
+    for (axis, count) in [(0u32, steps.y), (1u32, steps.x)] {
+        if count != 0 { h.say("NotifyPointerAxisDiscrete", [.U32(axis), .I32(std.num.clamp(count, 0 - NOTCHES, NOTCHES).to_i32())]) }
+    }
+}
+
+priv fn clean(d: f64) -> f64 { if d.is_finite() { std.num.clamp(d, 0.0 - cast.input.MAX_SCROLL_PX, cast.input.MAX_SCROLL_PX) } else { 0.0 } }
+
+priv fn Hands.key(mut h: Hands, k: cast.input.Key) {
+    let client: u64 = k.client
+    if k.action == .Up { return h.let_go_of({ one => one.client == client && one.id == k.id }) }
+    // A character AltGr made is typed by itself, the viewer's Ctrl and Alt lifted around it.
+    let physical: Option<u32> = if k.altgr { .None } else { evdev(k.code) }
+    let pressed: Pressed = match physical {
+        .Some(code) => .Code(code),
+        .None => match cast.x11.keys.key_keysym(k.key, k.code) {
+            .Some(sym) => .Sym(sym),
+            .None => return,
+        },
+    }
+    let lifted: Vec<Pressed> = if k.altgr { [one.key for one in h.held if one.client == client && is_chord(one.key)] } else { [] }
+    for key in lifted { h.press(key, false) }
+    let skip: Option<u32> = if physical is .Some(code) && remoted.media.wayland.keycodes.is_modifier(code) { physical } else { .None }
+    let added: Vec<u32> = if k.altgr { [] } else { h.apply_mods(client, k.mods, skip) }
+    h.press(pressed, true)
+    if k.action == .Down { h.hold(client, k.id, pressed) } else { h.lift(pressed) }
+    h.release_added(added)
+    for key in lifted { h.press(key, true) }
+}
+
+/// Notes that a viewer holds a key. The one its id stood for before, when that was another, is let go of.
+priv fn Hands.hold(mut h: Hands, client: u64, id: str, key: Pressed) {
+    if h.held.any({ one => one.client == client && one.id == id && one.key == key }) { return }
+    h.let_go_of({ one => one.client == client && one.id == id })
+    if h.held.len() >= MOST_HELD { return h.lift(key) }
+    h.held.push(Held { client, id: id.clone(), key })
+}
+
+/// Ctrl and Alt, either of the two.
+priv fn is_chord(key: Pressed) -> bool { key is .Code(29) | .Code(97) | .Code(56) | .Code(100) }
+
+priv fn Hands.text(mut h: Hands, text: str) {
+    let at: u64 = 0
+    while at < text.len() {
+        let c: std.text.Decoded = std.text.decode_char_bounded(text, at, text.len())
+        if cast.x11.keys.char_keysym(c.c) is .Some(sym) {
+            h.press(.Sym(sym), true)
+            h.press(.Sym(sym), false)
+        }
+        at += c.len
+    }
+}
+
+priv fn Hands.release_all(mut h: Hands, client: Option<u64>) {
+    h.let_go_of({ one => client is .None || client == .Some(one.client) })
+    h.buttons_up({ b => client is .None || client == .Some(b.client) })
+}

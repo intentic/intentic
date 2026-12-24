@@ -1,0 +1,176 @@
+/// What a Windows terminal's shell runs, read from the processes it started: ConPTY has no foreground group to ask for.
+/// A shell waits for the console program it starts, so the newest one it has is what is in front. A program with a window
+/// of its own (Notepad, an editor) was let go of the moment it started and outlives the terminal, so it is none.
+namespace terminals.consoles
+
+/// One process, as Windows lists it.
+@derive(Eq, Show)
+pub struct Listed {
+    pub pid: u32
+    pub parent: u32
+    /// Its program's file, `node.exe`.
+    pub name: str
+}
+
+/// When a process started, nothing for one that is gone.
+pub shareable service Times {
+    fn since(pid: u32) -> Option<u64>;
+}
+
+/// What draws a console or carries a distro's, beside whatever runs in it.
+priv const HOSTS: [str; 5] = ["conhost.exe", "OpenConsole.exe", "wslhost.exe", "wslrelay.exe", "wsl.exe"]
+
+@derive(Copy)
+priv struct Started { at: u64, pid: u32, place: u64 }
+
+/// Where in `table` the processes are that `shell` started and that are not a console's own machinery, newest last.
+/// Windows gives a dead parent's number away, so a child older than its parent is somebody else's.
+pub fn started_by(table: [Listed], shell: u32) -> Vec<u64> needs { Times } {
+    let found: Vec<Started> = []
+    let .Some(own) = Times.since(shell) else { return [] }
+    for i in 0..table.len() {
+        if table[i].parent != shell || table[i].pid == shell || is_host(table[i].name) { continue }
+        let .Some(at) = Times.since(table[i].pid) else { continue }
+        if at < own { continue }
+        found.push(Started { at, pid: table[i].pid, place: i })
+    }
+    // Those of the same time stay in the table's order.
+    std.sort.sort_by_key(mut found, |one| one.at)
+    let places: Vec<u64> = []
+    for one in found { places.push(one.place) }
+    places
+}
+
+priv fn is_host(name: str) -> bool {
+    for host in HOSTS { if std.text.eq_ignore_ascii_case(name, host) { return true } }
+    false
+}
+
+/// Whether a program's file says it opens windows rather than running in a console. Its first few hundred bytes are
+/// enough. One that cannot be told is taken for a console's.
+pub fn is_windowed(file: [u8]) -> bool {
+    let .Some(header) = number_at(file, 0x3c, 4) else { return false }
+    // "PE\0\0"
+    if number_at(file, header, 4) != .Some(0x4550) { return false }
+    // Past the signature and the file header, the subsystem stands at the same place in a 32- and a 64-bit program. 2 is
+    // the one with windows.
+    number_at(file, header + 4 + 20 + 68, 2) == .Some(2)
+}
+
+/// The number of `count` bytes at `from`, lowest first.
+priv fn number_at(file: [u8], from: u64, count: u64) -> Option<u64> {
+    if from > file.len() || file.len() - from < count { return .None }
+    let value: u64 = 0
+    for i in 0..count { value |= file[from + i].to_u64() << (8 * i) }
+    .Some(value)
+}
+
+/// A program's file as a person names it: `node` for `node.exe`.
+pub fn shown(file: str) -> str {
+    let cut: u64 = file.len().saturating_sub(4)
+    if !file.is_char_boundary(cut) || !std.text.eq_ignore_ascii_case(file[cut..], ".exe") { return file.clone() }
+    file[0..cut].clone()
+}
+
+/// `pid` and every process under it.
+pub fn tree(table: [Listed], pid: u32) -> Vec<u32> needs { Times } {
+    let chosen: Vec<u32> = [pid]
+    let at: u64 = 0
+    while at < chosen.len() {
+        for place in started_by(table, chosen[at]) {
+            if !chosen.contains(table[place].pid) { chosen.push(table[place].pid) }
+        }
+        at += 1
+    }
+    chosen
+}
+
+// This computer's own processes.
+
+layer Times.System: Times needs { terminals.Native } {
+    fn since(pid: u32) -> Option<u64> {
+        let since: u64 = terminals.Native.since(pid)
+        if since == 0 { .None } else { .Some(since) }
+    }
+}
+
+fn table() -> Vec<Listed> needs { terminals.Native } { listed_in(terminals.all_of(|mut out| terminals.Native.processes(mut out))) }
+
+/// The processes as shim/pty.h writes them: two numbers, a name and a NUL.
+fn listed_in(said: [u8]) -> Vec<Listed> {
+    let found: Vec<Listed> = []
+    let at: u64 = 0
+    while at + 8 < said.len() {
+        let end: u64 = std.bytes.find_byte(said, at + 8, said.len(), 0)
+        found.push(Listed {
+            pid: terminals.number_of(said[at..at + 4]).to_u32(),
+            parent: terminals.number_of(said[at + 4..at + 8]).to_u32(),
+            name: std.text.from_utf8_lossy(said[at + 8..end]),
+        })
+        at = end + 1
+    }
+    found
+}
+
+priv fn opens_windows(pid: u32) -> bool needs { terminals.Native, std.sys.Fs } {
+    let path: Vec<u8> = Vec.filled(4096, 0u8)
+    let len: u64 = terminals.Native.image(pid, mut path)
+    if len == 0 || len > path.len() { return false }
+    let head: std.bytes.Bytes = std.bytes.Bytes.new()
+    try {
+        let file: std.os.Fd = std.sys.Fs.open(std.text.from_utf8_lossy(path[0..len]), .Read)?
+        let read = try std.sys.Fs.read_at(file, 0, 4096, mut head)
+        std.sys.Fs.close_quiet(move file)
+        read.is_ok() && is_windowed(head)
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// What runs in front of a shell, and what its program is called.
+@derive(Eq, Show)
+pub struct Front { pub pid: u32, pub name: str }
+
+pub fn front(shell: u32) -> Option<Front> needs { terminals.Native, std.sys.Fs } {
+    let all: Vec<Listed> = table()
+    let places: Vec<u64> = provide { Times.System } { started_by(all, shell) }
+    for i in 0..places.len() {
+        let newest: view Listed = all[places[places.len() - 1 - i]]
+        if !opens_windows(newest.pid) { return .Some(Front { pid: newest.pid, name: shown(newest.name) }) }
+    }
+    .None
+}
+
+/// Ends `front` and everything under it. Answers how many there were.
+pub fn end(front: u32) -> u64 needs { terminals.Native } {
+    let all: Vec<u32> = provide { Times.System } { tree(table(), front) }
+    // When each started, before the first one goes: a number that is free is soon another process's.
+    let since: Vec<u64> = []
+    for pid in all { since.push(terminals.Native.since(pid)) }
+    for i in 0..all.len() { if since[i] != 0 { terminals.Native.terminate(all[i], since[i]) } }
+    all.len()
+}
+
+/// A DISTRO'S SHELL is a Linux process no list of Windows' has, so its distro is asked, by the name each of our shells was
+/// started with (`terminals.shell.NAMED`). Asked as the app is about to quit and never on a clock: it starts a program
+/// there.
+///
+/// Prints the name of each of our terminals that has something in front of its shell: a session whose terminal belongs to
+/// a group other than its leader's.
+pub const BUSY_THERE: str = "for at in $$(grep -lz \"^INTENTIC_TERMINAL=\" /proc/[0-9]*/environ 2>/dev/null); do\n  dir=$${at%/environ}\n  read -r stat 2>/dev/null < \"$$dir/stat\" || continue\n  set -- $${stat##*) }\n  [ \"$${6:-0}\" -gt 0 ] && [ \"$$6\" != \"$$4\" ] || continue\n  tr '\\0' '\\n' < \"$$at\" 2>/dev/null | sed -n 's/^INTENTIC_TERMINAL=//p'\ndone | sort -u"
+
+/// The names of the terminals in `distro` whose shells run something now. Nothing where the distro does not answer in
+/// time (`patience` nanoseconds), which says nothing of what runs there.
+pub fn busy_in(distro: str, patience: u64) -> Option<Vec<str>> needs { std.sys.Process } {
+    match terminals.wsl.answer(["-d", distro.clone(), "--exec", "sh", "-c", BUSY_THERE], patience) {
+        .Said(out) => .Some(names_in(out)),
+        .Failed { .. } => .None,
+        .Late => .None,
+    }
+}
+
+fn names_in(said: [u8]) -> Vec<str> {
+    let names: Vec<str> = []
+    for line in std.text.from_utf8_lossy(said).split("\n") { if !line.trim().is_empty() { names.push(line.trim().clone()) } }
+    names
+}

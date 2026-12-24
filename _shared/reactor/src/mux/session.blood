@@ -1,0 +1,464 @@
+/// One yamux session: many streams over one connection, each with a window of its own, so that a slow reader of one holds up
+/// nobody else.
+///
+/// It speaks what the Rust crate `yamux` 0.13 speaks, down to when it widens a window. The bytes of a stream are kept by
+/// whoever uses the session: it says which stream the next bytes of the connection belong to, and frames what each has to
+/// send.
+namespace reactor.mux
+
+/// The side that opened the connection numbers its streams oddly, the other evenly.
+@derive(Copy, Eq, Show)
+pub enum Role { Client, Server }
+
+@derive(Copy)
+pub struct Options {
+    /// How many streams there may be at once, both ways together.
+    pub streams: u64 = 512
+    /// What all receive windows may add up to. Each stream is sure of `CREDIT`, and what is left over goes to the ones that
+    /// make use of it.
+    pub window_bytes: u64 = 1073741824
+    /// Whether the peer may open streams. If not, each one it opens is reset.
+    pub accepts: bool = true
+}
+
+/// What each side may send on a stream before it hears of more.
+pub const CREDIT: u64 = 262144
+
+/// What one frame carries at most, so that streams take turns.
+priv const SPLIT: u64 = 16384
+
+/// How many streams of ours may wait for the peer's first word on them. Past that, new ones wait to be opened.
+priv const BACKLOG: u64 = 256
+
+priv const PING_EVERY: u64 = 10_000_000_000
+
+/// Answers waiting for a peer that does not read. More means that it sends only to make us answer.
+priv const ANSWER_BYTES: u64 = 1048576
+
+/// What the next bytes of the connection mean for one stream, named by its place in the session (`flow`).
+@derive(Copy, Eq, Show)
+pub enum Sign {
+    /// The peer opened a stream.
+    Opened { flow: u32 }
+    /// The next `count` bytes of the input are this stream's, and have to be taken before the next call.
+    Data { flow: u32, count: u64 }
+    /// The peer has nothing more to send on it.
+    Ended { flow: u32 }
+    /// The peer gave the stream up. Its place is free again.
+    Reset { flow: u32 }
+    /// The stream may send more.
+    Widened { flow: u32 }
+    /// The peer ends the whole session.
+    Gone { code: u32 }
+}
+
+@derive(Copy)
+priv struct Flow {
+    live: bool
+    id: u32
+    /// What the user calls the stream.
+    name: reactor.Stream
+    /// What the peer may still send, out of `most`.
+    window: u64
+    most: u64
+    widened_at: u64
+    /// What we may still send.
+    credit: u64
+    /// Flags the next frame has to carry: that the stream is new, or that we took it.
+    owes: u16
+    acknowledged: bool
+    said_end: bool
+    heard_end: bool
+    /// It is in line for room on the connection.
+    waits: bool
+}
+
+pub struct Session {
+    priv options: Options
+    priv role: Role
+    priv flows: Vec<Flow>
+    priv free: Vec<u32>
+    priv places: std.SecureMap<u32, u32>
+    priv next_id: u32
+    /// Streams of ours the peer has not said anything about.
+    priv unacknowledged: u64
+    /// How much the windows of all streams exceed what each is sure of.
+    priv extra: u64
+    /// The data frame being read: whose it is, and how much of it is to come. `NOBODY` for a stream that is gone.
+    priv body_of: u32
+    priv body_left: u64
+    priv body_ends: bool
+    priv round_trip: Option<u64>
+    priv ping_sent: Option<u64>
+    priv ping_number: u32
+    priv ping_due: u64
+    priv over: bool
+    /// Streams that have something to send and wait for room on the connection.
+    priv waiting: Vec<u32>
+    /// Streams that wait until they may be opened.
+    pub unopened: Vec<reactor.Stream>
+}
+
+pub const NOBODY: u32 = 0xffff_ffff
+
+/// `seed` is random: the peer picks the numbers its streams are looked up by, and must not know how they are hashed.
+pub fn Session.new(role: Role, options: Options, seed: [u8; 16], now: u64) -> Session {
+    Session {
+        options,
+        role,
+        flows: [],
+        free: [],
+        places: std.SecureMap.with_key(std.crypto.SipKey.from_bytes(seed)),
+        next_id: if role is .Client { 1 } else { 2 },
+        unacknowledged: 0,
+        extra: 0,
+        body_of: NOBODY,
+        body_left: 0,
+        body_ends: false,
+        round_trip: .None,
+        ping_sent: .None,
+        ping_number: std.bytes.load_u32_le(seed, 0),
+        ping_due: now,
+        over: false,
+        waiting: [],
+        unopened: [],
+    }
+}
+
+pub fn Session.is_over(s: Session) -> bool { s.over }
+
+/// How many streams there are.
+pub fn Session.len(s: Session) -> u64 { s.flows.len() - s.free.len() }
+
+pub fn Session.name_of(s: Session, flow: u32) -> reactor.Stream { s.flows[flow.to_u64()].name }
+
+pub fn Session.rename(mut s: Session, flow: u32, name: reactor.Stream) { s.flows[flow.to_u64()].name = name }
+
+/// What every stream is called, for whoever has to tell them all.
+pub fn Session.names(s: Session) -> Vec<reactor.Stream> {
+    let all: Vec<reactor.Stream> = []
+    for flow in s.flows { if flow.live { all.push(flow.name) } }
+    for name in s.unopened { all.push(name) }
+    all
+}
+
+/// Whether a stream can be opened now, later, or not at all.
+@derive(Copy, Eq, Show)
+pub enum Opening { Now, Later, Never }
+
+pub fn Session.may_open(s: Session) -> Opening {
+    if s.over || s.len() + s.unopened.len() >= s.options.streams || s.next_id > 0xffff_fff0 {
+        .Never
+    } else if s.unacknowledged >= BACKLOG {
+        .Later
+    } else {
+        .Now
+    }
+}
+
+/// Opens a stream. The peer hears of it with the first frame it sends.
+pub fn Session.open(mut s: Session, name: reactor.Stream, now: u64) -> u32 {
+    let id: u32 = s.next_id
+    s.next_id += 2
+    s.unacknowledged += 1
+    s.add(id, name, CREDIT, SYN, false, now)
+}
+
+priv fn Session.add(mut s: Session, id: u32, name: reactor.Stream, credit: u64, owes: u16, acknowledged: bool, now: u64) -> u32 {
+    let flow: Flow = Flow {
+        live: true,
+        id,
+        name,
+        window: CREDIT,
+        most: CREDIT,
+        widened_at: now,
+        credit,
+        owes,
+        acknowledged,
+        said_end: false,
+        heard_end: false,
+        waits: false,
+    }
+    let place: u32 = if (try s.free.pop()).ok() is .Some(free) {
+        s.flows[free.to_u64()] = flow
+        free
+    } else {
+        s.flows.push(flow)
+        (s.flows.len() - 1).to_u32()
+    }
+    s.places.insert(id, place)
+    place
+}
+
+priv fn Session.drop(mut s: Session, flow: u32) {
+    let at: u64 = flow.to_u64()
+    if !s.flows[at].acknowledged { s.unacknowledged -= 1 }
+    s.extra -= s.flows[at].most - CREDIT
+    let _ = s.places.remove(s.flows[at].id)
+    s.flows[at].live = false
+    s.free.push(flow)
+    if s.body_of == flow { s.body_of = NOBODY }
+}
+
+/// A stream is through once both sides have said so.
+priv fn Session.settle(mut s: Session, flow: u32) {
+    let at: u64 = flow.to_u64()
+    if s.flows[at].said_end && s.flows[at].heard_end { s.drop(flow) }
+}
+
+/// Forgets every stream. Whoever uses the session tells them.
+pub fn Session.shut(mut s: Session) {
+    s.over = true
+    s.flows = []
+    s.free = []
+    s.waiting = []
+    s.unopened = []
+    s.places.clear()
+}
+
+/// Whether `flow` is still the stream called `name`. Its place may have gone to another since.
+pub fn Session.is_named(s: Session, flow: u32, name: reactor.Stream) -> bool { s.is_live(flow) && s.name_of(flow) == name }
+
+pub fn Session.is_live(s: Session, flow: u32) -> bool { flow.to_u64() < s.flows.len() && s.flows[flow.to_u64()].live }
+
+// Receiving.
+
+/// Reads on in what arrived, up to the next thing a stream has to know. `None` when there is nothing more for now. Answers
+/// to the peer go straight to `out`.
+pub fn Session.read(mut s: Session, mut input: reactor.Buffer, mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    loop {
+        if s.over { return .None }
+        if s.body_left > 0 {
+            let count: u64 = least(s.body_left, input.len())
+            if count == 0 { return .None }
+            s.body_left -= count
+            if s.body_of == NOBODY {
+                input.skip(count)
+                continue
+            }
+            let at: u64 = s.body_of.to_u64()
+            s.flows[at].window -= count
+            return .Some(.Data { flow: s.body_of, count })
+        }
+        if s.body_ends {
+            s.body_ends = false
+            if s.body_of != NOBODY { return .Some(s.end(s.body_of)) }
+        }
+        if out.len() > ANSWER_BYTES { fail Violation { code: PROTOCOL } }
+        let .Some(head) = read_head(input.view())? else { return .None }
+        input.skip(HEAD_BYTES)
+        let sign: Option<Sign> = match head.tag {
+            .Data => s.on_data(head, mut out, now)?,
+            .Window => s.on_window(head, mut out, now)?,
+            .Ping => s.on_ping(head, mut out, now)?,
+            .GoAway => {
+                s.over = true
+                .Some(.Gone { code: head.value })
+            },
+        }
+        if sign is .Some(_) { return sign }
+    }
+}
+
+priv fn Session.end(mut s: Session, flow: u32) -> Sign {
+    s.flows[flow.to_u64()].heard_end = true
+    s.settle(flow)
+    .Ended { flow }
+}
+
+/// The stream a frame is for, if it still is one. A frame can arrive after its stream has gone, and is nothing then.
+priv fn Session.place_of(mut s: Session, head: Head) -> Option<u32> {
+    let .Some(flow) = (try s.places.get(head.id)).ok() else { return .None }
+    if (head.flags & ACK) != 0 && !s.flows[flow.to_u64()].acknowledged {
+        s.flows[flow.to_u64()].acknowledged = true
+        s.unacknowledged -= 1
+    }
+    .Some(flow)
+}
+
+/// Takes in a stream the peer opens, or resets it when it may not.
+priv fn Session.welcome(mut s: Session, head: Head, credit: u64, too_many: u32, mut out: reactor.Buffer, now: u64) -> Option<u32> fails { Violation } {
+    let ours: bool = (head.id % 2 == 1) == (s.role is .Client)
+    if head.id == 0 || ours || s.places.contains(head.id) { fail Violation { code: PROTOCOL } }
+    if s.len() >= s.options.streams { fail Violation { code: too_many } }
+    if !s.options.accepts {
+        write_head(mut out, .Data, RST, head.id, 0)
+        return .None
+    }
+    .Some(s.add(head.id, reactor.Stream.none(), credit, ACK, true, now))
+}
+
+priv fn Session.on_data(mut s: Session, head: Head, mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    let length: u64 = head.value.to_u64()
+    s.body_left = length
+    s.body_of = NOBODY
+    s.body_ends = (head.flags & FIN) != 0
+    if (head.flags & RST) != 0 { return s.on_reset(head) }
+    if (head.flags & SYN) != 0 {
+        if length > CREDIT { fail Violation { code: PROTOCOL } }
+        let .Some(flow) = s.welcome(head, CREDIT, INTERNAL, mut out, now)? else { return .None }
+        s.body_of = flow
+        return .Some(.Opened { flow })
+    }
+    let .Some(flow) = s.place_of(head) else { return .None }
+    if s.flows[flow.to_u64()].heard_end {
+        // Bytes after the end of a stream belong to nobody.
+        s.body_ends = false
+        return .None
+    }
+    if length > s.flows[flow.to_u64()].window { fail Violation { code: PROTOCOL } }
+    s.body_of = flow
+    .None
+}
+
+priv fn Session.on_reset(mut s: Session, head: Head) -> Option<Sign> {
+    s.body_ends = false
+    let .Some(flow) = s.place_of(head) else { return .None }
+    s.drop(flow)
+    .Some(.Reset { flow })
+}
+
+priv fn Session.on_window(mut s: Session, head: Head, mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    let more: u64 = head.value.to_u64()
+    if (head.flags & RST) != 0 { return s.on_reset(head) }
+    let ends: bool = (head.flags & FIN) != 0
+    if (head.flags & SYN) != 0 {
+        // An increment that takes the window past what fits is refused here and below. (The Rust crate checks only below.)
+        if more + CREDIT > 0xffff_ffff { fail Violation { code: PROTOCOL } }
+        let .Some(flow) = s.welcome(head, more + CREDIT, PROTOCOL, mut out, now)? else { return .None }
+        s.body_of = flow
+        s.body_ends = ends
+        return .Some(.Opened { flow })
+    }
+    let .Some(flow) = s.place_of(head) else { return .None }
+    let at: u64 = flow.to_u64()
+    if s.flows[at].credit + more > 0xffff_ffff { fail Violation { code: PROTOCOL } }
+    s.flows[at].credit += more
+    if ends && !s.flows[at].heard_end {
+        s.body_of = flow
+        s.body_ends = true
+    }
+    .Some(.Widened { flow })
+}
+
+priv fn Session.on_ping(mut s: Session, head: Head, mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    if (head.flags & ACK) != 0 {
+        let .Some(sent) = s.ping_sent else { fail Violation { code: PROTOCOL } }
+        if head.value != s.ping_number { fail Violation { code: PROTOCOL } }
+        s.round_trip = .Some(now - sent)
+        s.ping_sent = .None
+        s.ping_due = now.saturating_add(PING_EVERY)
+    } else if head.id == 0 || s.places.contains(head.id) {
+        write_head(mut out, .Ping, ACK, head.id, head.value)
+    }
+    .None
+}
+
+// Sending.
+
+/// Measures the round trip now and then, which says how wide a window is worth it. Only along with other traffic: a session
+/// nobody uses stays silent.
+pub fn Session.tick(mut s: Session, mut out: reactor.Buffer, now: u64) {
+    if s.over || s.ping_sent is .Some || now < s.ping_due { return }
+    s.ping_number = s.ping_number.wrapping_mul(1664525).wrapping_add(1013904223)
+    s.ping_sent = .Some(now)
+    write_head(mut out, .Ping, SYN, 0, s.ping_number)
+}
+
+/// Sends one frame from the front of `from`, as long as the peer's window allows, and says how much went.
+pub fn Session.send(mut s: Session, flow: u32, mut from: reactor.Buffer, mut out: reactor.Buffer) -> u64 {
+    let at: u64 = flow.to_u64()
+    if s.over || !s.is_live(flow) || s.flows[at].said_end { return 0 }
+    let count: u64 = least(least(from.len(), SPLIT), s.flows[at].credit)
+    if count == 0 { return 0 }
+    s.flows[at].credit -= count
+    write_head(mut out, .Data, s.take_owed(at), s.flows[at].id, count.to_u32())
+    out.push(from.range(0, count))
+    from.skip(count)
+    count
+}
+
+/// Whether the stream could send if the connection had room.
+pub fn Session.may_send(s: Session, flow: u32) -> bool { s.is_live(flow) && s.flows[flow.to_u64()].credit > 0 }
+
+/// Nothing more will be sent on the stream.
+pub fn Session.finish(mut s: Session, flow: u32, mut out: reactor.Buffer) {
+    let at: u64 = flow.to_u64()
+    if s.over || !s.is_live(flow) || s.flows[at].said_end { return }
+    write_head(mut out, .Data, s.take_owed(at) | FIN, s.flows[at].id, 0)
+    s.flows[at].said_end = true
+    s.settle(flow)
+}
+
+/// Gives the stream up. Its place is free again.
+pub fn Session.reset(mut s: Session, flow: u32, mut out: reactor.Buffer) {
+    let at: u64 = flow.to_u64()
+    if !s.is_live(flow) { return }
+    // A peer that never heard of the stream does not have to.
+    if !s.over && (s.flows[at].owes & SYN) == 0 { write_head(mut out, .Data, s.take_owed(at) | RST, s.flows[at].id, 0) }
+    s.drop(flow)
+}
+
+/// Lets the peer send more, once it has used up half its window and the stream has taken it: `unread` bytes still wait here.
+///
+/// A peer that uses half a window within two round trips is slowed by the window and not by the line, so the window
+/// doubles, for as long as the session has any to give.
+pub fn Session.widen(mut s: Session, flow: u32, unread: u64, mut out: reactor.Buffer, now: u64) {
+    let at: u64 = flow.to_u64()
+    if s.over || !s.is_live(flow) || s.flows[at].heard_end { return }
+    let more: u64 = (s.flows[at].most - s.flows[at].window).saturating_sub(unread)
+    if more < s.flows[at].most / 2 { return }
+    if s.round_trip is .Some(span) && now - s.flows[at].widened_at < span.saturating_mul(2) {
+        let sure: u64 = s.options.streams.saturating_mul(CREDIT)
+        let left: u64 = s.options.window_bytes.saturating_sub(sure).saturating_sub(s.extra)
+        let most: u64 = least(least(s.flows[at].most * 2, s.flows[at].most + left), 0xffff_ffff)
+        s.extra += most - s.flows[at].most
+        s.flows[at].most = most
+        more = (most - s.flows[at].window).saturating_sub(unread)
+    }
+    s.flows[at].widened_at = now
+    s.flows[at].window += more
+    write_head(mut out, .Window, s.take_owed(at), s.flows[at].id, more.to_u32())
+}
+
+/// Says that the session ends, and why.
+pub fn Session.go_away(mut s: Session, code: u32, mut out: reactor.Buffer) {
+    if s.over { return }
+    s.over = true
+    write_head(mut out, .GoAway, 0, 0, code)
+}
+
+priv fn Session.take_owed(mut s: Session, at: u64) -> u16 {
+    let owes: u16 = s.flows[at].owes
+    s.flows[at].owes = 0
+    owes
+}
+
+/// A stream with something to send found no room on the connection.
+pub fn Session.wait_for_room(mut s: Session, flow: u32) {
+    if !s.is_live(flow) || s.flows[flow.to_u64()].waits { return }
+    s.flows[flow.to_u64()].waits = true
+    s.waiting.push(flow)
+}
+
+/// Whether a stream waits for room.
+pub fn Session.is_awaited(s: Session) -> bool { !s.over && s.waiting.len() > 0 }
+
+/// The streams that waited longest, as many as `room` bytes are worth a frame each.
+pub fn Session.next_in_line(mut s: Session, room: u64) -> Vec<reactor.Stream> {
+    let count: u64 = least(s.waiting.len(), room / SPLIT + 1)
+    if room == 0 || count == 0 { return [] }
+    let names: Vec<reactor.Stream> = []
+    for i in 0..count {
+        let flow: u32 = s.waiting[i]
+        if s.is_live(flow) && s.flows[flow.to_u64()].waits {
+            s.flows[flow.to_u64()].waits = false
+            names.push(s.name_of(flow))
+        }
+    }
+    s.waiting = s.waiting[count..].to_vec()
+    names
+}
+
+@inline
+priv fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }

@@ -1,0 +1,100 @@
+namespace remoted.camera
+
+priv fn mjpeg(width: u32, height: u32, fps: f64) -> Format { Format.of(width, height, fps, .Mjpeg) }
+priv fn raw(width: u32, height: u32, fps: f64) -> Format { Format.of(width, height, fps, .Raw) }
+
+/// A UVC webcam's usual set: MJPEG at every size at 30, raw (YUY2) slow at the large sizes.
+priv fn webcam() -> Formats {
+    Formats {
+        list: [
+            raw(640, 480, 30.0), mjpeg(640, 480, 30.0), raw(1280, 720, 10.0), mjpeg(1280, 720, 30.0), mjpeg(1280, 720, 15.0),
+            raw(1920, 1080, 5.0), mjpeg(1920, 1080, 30.0), raw(320, 240, 30.0),
+        ],
+        default: .Some(raw(640, 480, 30.0)),
+    }
+}
+
+test "nothing asked is the default size and rate in the camera's own jpeg" {
+    assert choose(webcam(), Asked {}) == .Some(mjpeg(640, 480, 30.0))
+    // No default said: the largest.
+    assert choose(Formats { list: webcam().list }, Asked {}) == .Some(mjpeg(1920, 1080, 30.0))
+    assert choose(Formats { list: [] }, Asked {}) is .None
+}
+
+test "a size asked gets the smallest at or above it and never an upscale" {
+    assert choose(webcam(), Asked { width: .Some(1000) }) == .Some(mjpeg(1280, 720, 30.0))
+    assert choose(webcam(), Asked { width: .Some(1280), height: .Some(720) }) == .Some(mjpeg(1280, 720, 30.0))
+    assert choose(webcam(), Asked { height: .Some(481) }) == .Some(mjpeg(1280, 720, 30.0))
+    assert choose(webcam(), Asked { width: .Some(100) }) == .Some(raw(320, 240, 30.0))
+    // Larger than any: the largest there is.
+    assert choose(webcam(), Asked { width: .Some(3840), height: .Some(2160) }) == .Some(mjpeg(1920, 1080, 30.0))
+}
+
+test "a rate asked gets the slowest at or above it and raw only where no jpeg has it" {
+    assert choose(webcam(), Asked { width: .Some(1280), fps: .Some(12.0) }) == .Some(mjpeg(1280, 720, 15.0))
+    assert choose(webcam(), Asked { width: .Some(1280), fps: .Some(60.0) }) == .Some(mjpeg(1280, 720, 30.0))
+    assert choose(webcam(), Asked { width: .Some(1280), fps: .Some(5.0) }) == .Some(raw(1280, 720, 10.0))
+    // 29.97 is 30 to a camera that says 30000/1001.
+    let ntsc: Formats = Formats { list: [mjpeg(640, 480, 29.97), mjpeg(640, 480, 15.0)] }
+    assert choose(ntsc, Asked { fps: .Some(29.97) }) == .Some(mjpeg(640, 480, 29.97))
+    assert choose(ntsc, Asked {}) == .Some(mjpeg(640, 480, 29.97))
+}
+
+test "a size other than the default's runs at 30 or its slowest above" {
+    let fast: Formats = Formats {
+        list: [mjpeg(1280, 720, 60.0), mjpeg(1280, 720, 120.0), mjpeg(640, 480, 30.0)], default: .Some(mjpeg(640, 480, 30.0)),
+    }
+    assert choose(fast, Asked { width: .Some(1280) }) == .Some(mjpeg(1280, 720, 60.0))
+}
+
+test "an id is the name slugged and six hex digits of the system's path" {
+    provide { awslc.Native } {
+        let link: str = r"\\?\usb#vid_13d3&pid_56eb&mi_00#6&2b9c7f6e&0&0000#{e5323777-f976-4f5b-9b55-b94699c46e44}\global"
+        let id: str = camera_id("ASUS FHD webcam", link)
+        assert id.starts_with("asus-fhd-webcam-") && id.len() == 22 && remoted.audio.endpoint.is_one(id)
+        // The same camera in another case, the same id; another port, another.
+        assert id == camera_id("ASUS FHD webcam", r"\\?\USB#VID_13D3&PID_56EB&MI_00#6&2B9C7F6E&0&0000#{E5323777-F976-4F5B-9B55-B94699C46E44}\GLOBAL")
+        assert id != camera_id("ASUS FHD webcam", r"\\?\usb#other")
+        assert camera_id("HD Pro Webcam C920", "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:2:1.0-video-index0").starts_with("hd-pro-webcam-c920-")
+        assert camera_id("Ünïcødé ☺", "x").starts_with("unicode-")
+        // A phone's, through Windows' virtual camera.
+        assert camera_id("Urządzenie S10 użytkownika Jan Żak (Windows Virtual Camera)", "x").starts_with("urzadzenie-s10-uzytkownika-jan-zak-window-")
+        assert camera_id("☺", "x").starts_with("camera-") && camera_id("Straße", "x").starts_with("strasse-") && camera_id("İzmir", "x").starts_with("i-zmir-")
+        let long: str = camera_id("very long camera name ".repeat(5), "x")
+        assert remoted.audio.endpoint.is_one(long) && !long.contains("--")
+    }
+}
+
+priv fn control(id: str, kind: ControlType, min: i64, max: i64, step: i64, auto_capable: bool) -> Control {
+    let options: Vec<Choice> = [Choice { value: 0, label: "Disabled" }, Choice { value: 1, label: "50 Hz" }, Choice { value: 2, label: "60 Hz" }]
+    Control {
+        id: id.clone(), label: id.clone(), kind, min, max, step, default: min, value: min, auto_capable, auto: false,
+        options: if kind is .Menu { .Some(options) } else { .None },
+    }
+}
+
+priv fn change(id: str, to: Setting) -> Change { Change { id: id.clone(), to } }
+
+test "a set of controls is taken whole or refused by the control it cannot take" {
+    let controls: Vec<Control> = [
+        control("zoom", .Range, 100, 500, 10, false), control("focus", .Range, 0, 250, 5, true),
+        control("backlight-compensation", .Boolean, 0, 1, 1, false), control("power-line-frequency", .Menu, 0, 2, 1, false),
+        control("lies", .Range, std.i64.MIN, std.i64.MAX, 0, false), control("backwards", .Range, 5, -5, -1, false),
+    ]
+    assert check(controls, [
+        change("zoom", .Value(200)), change("focus", .Auto), change("backlight-compensation", .Value(1)), change("power-line-frequency", .Value(1)),
+        change("lies", .Value(7)), change("lies", .Value(std.i64.MIN)),
+    ]) is .None
+    assert check(controls, [change("zoom", .Value(200)), change("pan", .Value(0))]) == .Some(Rejected { control: "pan", error: "this camera has no control \"pan\"" })
+    for (id, to, words) in [
+        ("zoom", Setting.Value(505), "zoom is 100 to 500 in steps of 10, not 505"),
+        ("zoom", .Value(99), "zoom is 100 to 500 in steps of 10, not 99"),
+        ("zoom", .Value(205), "zoom is 100 to 500 in steps of 10, not 205"),
+        ("zoom", .Auto, "zoom cannot be left to the camera: set a value"),
+        ("backlight-compensation", .Value(2), "backlight-compensation is 0 or 1, not 2"),
+        ("power-line-frequency", .Value(3), "power-line-frequency is one of 0 (Disabled), 1 (50 Hz), 2 (60 Hz), not 3"),
+        ("backwards", .Value(0), "backwards is 5 to -5 in steps of 1, not 0"),
+    ] {
+        assert check(controls, [change(id, to)]) == .Some(Rejected { control: id.clone(), error: words.clone() })
+    }
+}

@@ -1,0 +1,103 @@
+namespace ic.sandbox.live_apply
+
+const TAR: str = "docker exec -i -u 0 c tar -x"
+
+/// A layer that adds a file, takes one away, and puts one where something is mounted.
+priv fn layer() -> Vec<u8> {
+    let a = ic.sandbox.live_apply.tarstream.Archive {}
+    a.add("etc/", "", '5', [])
+    a.file("etc/new.conf", "x")
+    a.file("etc/.wh.old.conf", "")
+    a.file("work/seed", "no")
+    a.done()
+}
+
+/// The same with only what is unpacked.
+priv fn unpacked() -> Vec<u8> {
+    let a = ic.sandbox.live_apply.tarstream.Archive {}
+    a.add("etc/", "", '5', [])
+    a.file("etc/new.conf", "x")
+    a.done()
+}
+
+/// The layer as gzip keeps it, by its first bytes: what is in it is what the scripted `gzip -dc` answers.
+const PACKED: [u8; 6] = [0x1f, 0x8b, 8, 0, 1, 2]
+
+priv fn staged(blob: [u8]) -> Result<ic.sandbox.live_apply.whiteout.Translated, ic.sandbox.live_apply.whiteout.Unfit>
+    needs { bounded.Script, ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    bounded.Script.on("docker exec -u 0 c mkdir -p /stage/1", bounded.said(""))
+    try { ic.files.write("/layer", blob)? } catch { e => fail ic.Fail.io(e) }
+    let log = ic.fake.log()?
+    defer log.close()
+    let protected = ic.sandbox.live_apply.whiteout.Protected.new(["/work"])
+    try stage_layer("c", "/layer", "/stage/1", protected, log)
+}
+
+/// What the program whose words begin so was fed.
+priv fn fed(words: str) -> Vec<u8> needs { bounded.Script } {
+    for ran in bounded.Script.ran() { if ran.cmd.line().starts_with(words) { return ran.fed.clone() } }
+    []
+}
+
+test "a layer goes to tar without its deletions and without what is mounted over" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on(TAR, bounded.said(""))
+        let done = staged(layer())?.ok().get()?
+        assert done.placed == 2 && done.skipped == 1
+        assert done.deletes == [ic.sandbox.live_apply.whiteout.Delete.Remove { path: "etc/old.conf" }]
+        assert fed(TAR) == unpacked()
+    }
+}
+
+test "a packed layer is undone inside the sandbox and filtered on its way to tar" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        let whole = layer()
+        bounded.Script.on_events(
+            "docker exec -i -u 0 c gzip -dc",
+            [
+                .Out { bytes: whole[..700].to_vec() },
+                .Quiet,
+                .Out { bytes: whole[700..].to_vec() },
+                .Exited { code: .Some(0) },
+            ],
+        )
+        bounded.Script.on(TAR, bounded.said(""))
+        assert staged(PACKED)?.ok().get()?.placed == 2
+        assert fed("docker exec -i -u 0 c gzip") == PACKED.to_vec()
+        assert fed(TAR) == unpacked()
+    }
+}
+
+test "a packed layer cut short names what it left unfinished and what the decompressor said" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on_events(
+            "docker exec -i -u 0 c gzip -dc",
+            [
+                .Out { bytes: layer()[..1100].to_vec() },
+                .Err { bytes: std.bytes.of_str("gzip: stdin: unexpected end of file\n") },
+                .Exited { code: .Some(1) },
+            ],
+        )
+        bounded.Script.on(TAR, bounded.said(""))
+        assert staged(PACKED)?.err()
+            == .Some(ic.sandbox.live_apply.whiteout.Unfit.Broken {
+                why: "a tar stream that ends inside an entry; gzip -dc inside the sandbox failed: gzip: stdin: unexpected end of file",
+            })
+    }
+}
+
+test "what tar said is the reason when it could not unpack" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on(TAR, bounded.refused(2, "tar: etc/new.conf: Cannot write: No space left on device"))
+        assert staged(layer())?.err()
+            == .Some(ic.sandbox.live_apply.whiteout.Unfit.Broken {
+                why: "tar inside the sandbox failed: tar: etc/new.conf: Cannot write: No space left on device",
+            })
+    }
+}
+
+test "a restart is named in the marker by its kind" {
+    assert Restart.Daemon.word() == "daemon"
+    assert Restart.Container { why: "netd" }.word() == "container"
+}

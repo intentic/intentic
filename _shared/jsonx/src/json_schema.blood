@@ -1,0 +1,227 @@
+/// The JSON Schema of a type in a [[Catalog]], as `schemars` 1 makes it, without the `$schema` line.
+namespace jsonx
+
+/// The schema of the entry `name`, with every type it leads to under `$defs`.
+pub fn json_schema(c: Catalog, name: str) -> std.json.Value {
+    let Some(root) = c.find(name) else { return .Null }
+    let used: Vec<str> = []
+    reach(c, root, mut used)
+    let schema: Object = entry_schema(root, name)
+    schema.set("title", .Str(name.clone()))
+    if used.len() > 0 {
+        let defs: Object = Object.new()
+        for other in used {
+            if other != name && c.find(other) is .Some(entry) { defs.set(other, entry_schema(entry, name).done()) }
+        }
+        if !defs.is_empty() { schema.set("$$defs", defs.done()) }
+    }
+    schema.done()
+}
+
+/// An object being put together. Its keys come out sorted, as every object [[Json]] writes.
+priv struct Object {
+    priv fields: std.json.ObjectBuilder
+}
+
+priv fn Object.new() -> Object { Object { fields: std.json.object() } }
+priv fn Object.is_empty(o: Object) -> bool { o.fields.keys.len() == 0 }
+priv fn Object.set(mut o: Object, key: str, value: std.json.Value) { o.fields.push(key, value) }
+priv fn Object.done(move o: Object) -> std.json.Value { o.fields.finish() }
+
+priv fn string(value: str) -> std.json.Value { .Str(value.clone()) }
+
+priv fn list(items: Vec<std.json.Value>) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for item in items { out.push(item.clone()) }
+    .List(out)
+}
+
+/// Adds the names of every type `entry` leads to.
+priv fn reach(c: Catalog, entry: Entry, mut used: Vec<str>) {
+    for member in entry.members { reach_type(c, member.ty, mut used) }
+    for choice in entry.choices {
+        for member in choice.members { reach_type(c, member.ty, mut used) }
+        if choice.value is .Some(ty) { reach_type(c, ty, mut used) }
+    }
+}
+
+priv fn reach_type(c: Catalog, ty: Type, mut used: Vec<str>) {
+    match ty {
+        .Any | .Bool | .Text | .Int { .. } | .Float(_) => (),
+        .Maybe(inner) | .List(inner) | .Table(inner) => reach_type(c, inner.view(), mut used),
+        .Named(name) => {
+            if used.contains(name) { return }
+            used.push(name.clone())
+            if c.find(name) is .Some(entry) { reach(c, entry, mut used) }
+        },
+    }
+}
+
+priv fn entry_schema(entry: Entry, root: str) -> Object {
+    let o: Object = Object.new()
+    match entry.form {
+        .Record => set_members(mut o, "", "", entry.members, entry.strict, root),
+        .Names => set_names(mut o, entry.choices),
+        .Tagged => {
+            let forms: Vec<std.json.Value> = []
+            for choice in entry.choices {
+                let form: Object = Object.new()
+                if entry.content != "" {
+                    set_beside(mut form, entry, choice, root)
+                } else {
+                    set_members(mut form, entry.tag, choice.name, choice.members, entry.strict, root)
+                    if choice.value is .Some(.Named { name }) { form.set("$$ref", string(reference(name, root))) }
+                }
+                if choice.doc != "" { form.set("description", string(choice.doc)) }
+                forms.push(form.done())
+            }
+            o.set("oneOf", list(forms))
+        },
+    }
+    if entry.doc != "" { o.set("description", string(entry.doc)) }
+    o
+}
+
+/// A variant whose fields sit under a key of their own, beside the tag.
+priv fn set_beside(mut o: Object, entry: Entry, choice: Choice, root: str) {
+    let fields: Object = Object.new()
+    let kind: Object = Object.new()
+    kind.set("const", string(choice.name))
+    kind.set("type", string("string"))
+    let needed: Vec<std.json.Value> = [string(entry.tag)]
+    fields.set(entry.tag, kind.done())
+    if choice.value is .Some(ty) {
+        fields.set(entry.content, schema_of(ty, root))
+        needed.push(string(entry.content))
+    } else if choice.members.len() > 0 {
+        let held: Object = Object.new()
+        set_members(mut held, "", "", choice.members, entry.strict, root)
+        fields.set(entry.content, held.done())
+        needed.push(string(entry.content))
+    }
+    o.set("type", string("object"))
+    o.set("properties", fields.done())
+    o.set("required", list(needed))
+    if entry.strict { o.set("additionalProperties", .Bool(false)) }
+}
+
+/// Names without a comment share one `enum`; one with a comment is a schema of its own.
+priv fn set_names(mut o: Object, choices: Vec<Choice>) {
+    let plain: Vec<std.json.Value> = []
+    for choice in choices {
+        if choice.doc == "" { plain.push(string(choice.name)) }
+    }
+    let rest: Object = Object.new()
+    rest.set("enum", list(plain))
+    rest.set("type", string("string"))
+    if plain.len() == choices.len() {
+        o = rest
+        return
+    }
+    let forms: Vec<std.json.Value> = []
+    if plain.len() > 0 { forms.push(rest.done()) }
+    for choice in choices {
+        if choice.doc == "" { continue }
+        let one: Object = Object.new()
+        one.set("const", string(choice.name))
+        one.set("description", string(choice.doc))
+        one.set("type", string("string"))
+        forms.push(one.done())
+    }
+    o.set("oneOf", list(forms))
+}
+
+priv fn set_members(mut o: Object, tag: str, name: str, members: Vec<Member>, strict: bool, root: str) {
+    let fields: Object = Object.new()
+    let needed: Vec<std.json.Value> = []
+    if tag != "" {
+        let kind: Object = Object.new()
+        kind.set("const", string(name))
+        kind.set("type", string("string"))
+        fields.set(tag, kind.done())
+        needed.push(string(tag))
+    }
+    for member in members {
+        let field: Object = Object.new()
+        let any: bool = !set_type(mut field, member.ty, root)
+        if member.doc != "" { field.set("description", string(member.doc)) }
+        if member.default is .Some(json) { field.set("default", (try decode<std.json.Value>(json)).ok() ?? .Null) }
+        fields.set(member.name, if any && field.is_empty() { .Bool(true) } else { field.done() })
+        if member.presence == .Always { needed.push(string(member.name)) }
+    }
+    o.set("type", string("object"))
+    if !fields.is_empty() { o.set("properties", fields.done()) }
+    if needed.len() > 0 { o.set("required", list(needed)) }
+    if strict { o.set("additionalProperties", .Bool(false)) }
+}
+
+/// Says what `ty` is in `o`; false when it is anything.
+priv fn set_type(mut o: Object, ty: Type, root: str) -> bool {
+    match ty {
+        .Any => return false,
+        .Bool => o.set("type", string("boolean")),
+        .Text => o.set("type", string("string")),
+        .Float(bits) => {
+            o.set("format", string(if bits == 32 { "float" } else { "double" }))
+            o.set("type", string("number"))
+        },
+        .Int { bits, signed } => {
+            o.set("format", string(if signed { "int$bits" } else { "uint$bits" }))
+            o.set("type", string("integer"))
+            if !signed { o.set("minimum", std.json.Value.from_u64(0)) }
+            if bits < 32 {
+                let half: u64 = 1u64 << (bits - 1)
+                if signed { o.set("minimum", std.json.Value.from_i64(0 - half.to_i64())) }
+                o.set("maximum", std.json.Value.from_u64(if signed { half - 1 } else { half * 2 - 1 }))
+            }
+        },
+        .Named(name) => o.set("$$ref", string(reference(name, root))),
+        .List(inner) => {
+            o.set("items", schema_of(inner.view(), root))
+            o.set("type", string("array"))
+        },
+        .Table(inner) => {
+            o.set("additionalProperties", schema_of(inner.view(), root))
+            o.set("type", string("object"))
+        },
+        .Maybe(inner) => return set_maybe(mut o, inner.view(), root),
+    }
+    true
+}
+
+priv fn schema_of(ty: Type, root: str) -> std.json.Value {
+    let o: Object = Object.new()
+    if set_type(mut o, ty, root) { o.done() } else { .Bool(true) }
+}
+
+/// A type or `null`: said in `type` where the schema has one, else as one of two schemas.
+priv fn set_maybe(mut o: Object, inner: Type, root: str) -> bool {
+    match inner {
+        .Any => return false,
+        .Named(_) => {
+            let null: Object = Object.new()
+            null.set("type", string("null"))
+            o.set("anyOf", list([schema_of(inner, root), null.done()]))
+        },
+        _ => {
+            let _: bool = set_type(mut o, inner, root)
+            for i in 0..o.fields.keys.len() {
+                if o.fields.keys.get(i) != "type" { continue }
+                let two: std.json.Value = list([o.fields.values.get(i).clone(), string("null")])
+                o.fields.values.set(i, two)
+            }
+        },
+    }
+    true
+}
+
+priv fn reference(name: str, root: str) -> str {
+    if name == root { "#" } else { "#/$$defs/$name" }
+}
+
+/// `x` with two spaces a level and a line break at the end, as serde_json's pretty text in a file.
+pub fn pretty(x: std.json.Value) -> str {
+    let out: str = std.json.format_pretty(encode(x)) ?? ""
+    out.push("\n")
+    out
+}

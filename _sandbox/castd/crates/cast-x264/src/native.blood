@@ -1,0 +1,35 @@
+/// The shim as Blood calls it. Every operation is private: what leaves this package is the layer over it.
+namespace cast.x264
+
+@repr(C) @derive(Copy)
+priv struct RawConfig {
+    width: u32
+    height: u32
+    fps: u32
+    threads: u32
+    crf: f32
+    max_kbps: u32
+    buffer_kbit: u32
+    log: u32
+    mb_info: u32
+    reserved: u32
+}
+
+@repr(C) @derive(Copy)
+priv struct RawPlanes { y: u64, u: u64, v: u64, luma_stride: u64, chroma_stride: u64 }
+
+@repr(C) @derive(Copy)
+priv struct RawEncoded { len: u64, pts: i64, delayed: u32, keyframe: u32, qp: i32, crf_avg: f32 }
+
+priv const BAD_ARGUMENT: i32 = -1
+priv const BAD_PRESET: i32 = -2
+
+/// The shim. A program's root provides it: `provide { cast.x264.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn open(preset: [u8], config: RawConfig, mut status: i32) -> Option<std.ffi.MutPtr<u8>> = "cast_x264_open";
+    priv fn close(coder: std.ffi.MutPtr<u8>) = "cast_x264_close";
+    priv fn headers(coder: std.ffi.MutPtr<u8>) -> u64 = "cast_x264_headers";
+    priv fn rate(coder: std.ffi.MutPtr<u8>, crf: f32, max_kbps: u32, buffer_kbit: u32, fill: f32) -> i32 = "cast_x264_rate";
+    priv fn encode(coder: std.ffi.MutPtr<u8>, data: [u8], planes: RawPlanes, still: [u8], pts: i64, idr: u32, mut encoded: RawEncoded) -> i32 = "cast_x264_encode";
+    priv fn take(coder: std.ffi.MutPtr<u8>, mut out: [u8]) -> u64 = "cast_x264_take";
+}

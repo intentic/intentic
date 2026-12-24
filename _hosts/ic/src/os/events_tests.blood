@@ -1,0 +1,151 @@
+namespace ic.os.events
+
+test "a monitor that ran long starts again at once and one that keeps failing backs off" {
+    assert retry_after(16, 3600) == 0
+    let wait: u64 = 0
+    let waits: Vec<u64> = []
+    for _ in 0..9 {
+        wait = retry_after(wait, 0)
+        waits.push(wait)
+    }
+    assert waits == [1, 2, 4, 8, 16, 32, 60, 60, 60]
+}
+
+test "a uevent counts only for its own subsystem" {
+    let battery = "change@/devices/LNXSYSTM:00/PNP0C0A:00/power_supply/BAT0\0ACTION=change\0DEVPATH=/devices/LNXSYSTM:00/PNP0C0A:00/power_supply/BAT0\0SUBSYSTEM=power_supply\0POWER_SUPPLY_NAME=BAT0\0SEQNUM=4242\0"
+    assert names_subsystem(battery, "power_supply")
+    assert !names_subsystem(battery, "net")
+    assert !names_subsystem(battery, "power")
+    let disk = "add@/devices/virtual/block/loop9\0ACTION=add\0SUBSYSTEM=block\0POWER_SUPPLY_NAME=SUBSYSTEM=power_supply\0"
+    assert !names_subsystem(disk, "power_supply")
+    assert !names_subsystem("", "power_supply")
+    // Cut short, it still ends somewhere.
+    assert names_subsystem("SUBSYSTEM=net", "net")
+}
+
+test "a burst is taken whole and a quiet hub ends it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        for tag in 0..5u32 { Happenings.happens(.Changed { tag }) }
+        Happenings.happens(.Late)
+        Happenings.happens(.Changed { tag: 9 })
+        let hub = Events.open()?
+        defer Events.close(move hub)
+        let first = next(mut hub, .None)
+        let all = burst(mut hub, first, std.time.millis(5), std.time.seconds(5))
+        assert all == [News.Changed { tag: tag } for tag in 0..5u32]
+        // A stream that never pauses is read all the same, and the end of everything ends it.
+        assert next(mut hub, .None) == .Changed { tag: 9 }
+        assert burst(mut hub, .Over, std.time.millis(5), std.time.seconds(5)) == [News.Over]
+    }
+}
+
+test "a stream is cut into lines however it comes and one without an end is not kept" {
+    let lines = Lines {}
+    assert lines.take("one\ntw") == ["one"]
+    assert lines.take("o\r\n\nthree") == ["two", ""]
+    assert lines.rest() == .Some("three")
+    assert lines.rest() is .None
+    let flood = "x".repeat(LINE_MOST)
+    let none: Vec<str> = []
+    for _ in 0..3 { assert lines.take(flood) == none }
+    let cut = lines.take("y\nnext\n")
+    assert cut.len() == 2
+    assert cut[0].len() == LINE_MOST
+    assert cut[1] == "next"
+    // What is no text is still a line.
+    assert lines.take(b"a\xffb\n")[0].starts_with("a")
+}
+
+/// A folder in memory on this machine. `.None` where there is no Linux.
+fn scratch() -> Option<str> needs { std.sys.Fs } { ic.os.kernel.scratch() }
+
+/// What the hub says of `tag` until it has been quiet for a while.
+fn tags(mut hub: Hub) -> Vec<u32> needs { Events } {
+    let heard: Vec<u32> = []
+    let wait = std.time.seconds(5)
+    while true {
+        let .Changed { tag } = Events.next(mut hub, .Some(wait)) else { return heard }
+        if !heard.contains(tag) { heard.push(tag) }
+        wait = std.time.millis(200)
+    }
+    heard
+}
+
+test "a folder is heard when a file in it changes and once it appears" {
+    provide { std.sys.Host, std.os.Libc, ic.os.kernel.Native, Events.Live } {
+        let .Some(dir) = scratch() else { return }
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        std.sys.Fs.make_dir_all("$dir/there")?
+        let hub = Events.open()?
+        defer Events.close(move hub)
+        assert Events.folder(mut hub, 1, "$dir/there")
+        assert Events.folder(mut hub, 2, "$dir/not/yet")
+        ic.files.write("$dir/there/f", "x")?
+        assert tags(mut hub) == [1]
+        // `not` appearing is heard above, and the watch moves down to `not`, then to `yet`: it is heard once it is
+        // there, and from then on for what changes in it.
+        std.sys.Fs.make_dir_all("$dir/not/yet")?
+        assert tags(mut hub) == [2]
+        ic.files.write("$dir/not/yet/g", "y")?
+        assert tags(mut hub) == [2]
+        // Removed, it is news, and waited for again.
+        std.sys.Fs.remove_tree("$dir/not")?
+        assert tags(mut hub) == [2]
+        std.sys.Fs.make_dir_all("$dir/not/yet")?
+        assert tags(mut hub) == [2]
+    }
+}
+
+test "a monitor is read line by line and started again and one that is not here is said once" {
+    provide { std.sys.Host, std.os.Libc, ic.os.kernel.Native, Events.Live } {
+        if !(std.os.target() is .Linux) { return }
+        let hub = Events.open()?
+        defer Events.close(move hub)
+        Events.follow(mut hub, 1, "a monitor", bounded.cmd("sh", ["-c", "echo $$SAID; printf last"]).with("SAID", "first"), false)
+        Events.follow(mut hub, 2, "nothing", bounded.cmd("ic-no-such-program", []), false)
+        let heard: Vec<News> = []
+        for _ in 0..7 { heard.push(Events.next(mut hub, .Some(std.time.seconds(5)))) }
+        assert heard.filter({ news => news is .Missing { .. } }) == [News.Missing { tag: 2 }]
+        let once = [News.Started { tag: 1 }, .Line { tag: 1, text: "first" }, .Line { tag: 1, text: "last" }]
+        let twice = once[..].to_vec()
+        twice.append_move(once[..].to_vec())
+        // Twice in a few seconds: the second start waited its second.
+        assert heard.filter({ news => !(news is .Missing { .. }) }) == twice
+    }
+}
+
+test "a command is told of with what it printed and one that takes too long is ended with all it started" {
+    provide { std.sys.Host, std.os.Libc, ic.os.kernel.Native, Events.Live } {
+        if !(std.os.target() is .Linux) { return }
+        let hub = Events.open()?
+        defer Events.close(move hub)
+        Events.run(mut hub, 1, bounded.cmd("sh", ["-c", "echo out; echo err >&2; exit 3"]), std.time.seconds(5))
+        assert Events.next(mut hub, .Some(std.time.seconds(5)))
+            == .Done { tag: 1, ran: bounded.Captured { code: .Some(3), stdout: "out\n" } }
+        // Something it leaves behind holds its output open: the command's own end is what counts.
+        Events.run(mut hub, 2, bounded.cmd("sh", ["-c", "sleep 30 & echo done"]), std.time.seconds(20))
+        assert Events.next(mut hub, .Some(std.time.seconds(5)))
+            == .Done { tag: 2, ran: bounded.Captured { code: .Some(0), stdout: "done\n" } }
+        Events.run(mut hub, 3, bounded.cmd("sh", ["-c", "echo begun; sleep 30"]), std.time.millis(300))
+        assert Events.next(mut hub, .Some(std.time.seconds(5)))
+            == .Done { tag: 3, ran: bounded.Captured { code: .None, timed_out: true, stdout: "begun\n" } }
+        Events.run(mut hub, 4, bounded.cmd("ic-no-such-program", []), std.time.seconds(1))
+        assert Events.next(mut hub, .Some(std.time.seconds(5))) is .Done { tag: 4, ran } && ran.code is .None
+        assert Events.next(mut hub, .Some(std.time.millis(10))) is .Late
+    }
+}
+
+test "another task wakes the one that waits" {
+    provide { std.sys.Host, std.os.Libc, ic.os.kernel.Native, Events.Live, std.tasks.PoolTasks } {
+        if !(std.os.target() is .Linux) { return }
+        let hub = Events.open()?
+        defer Events.close(move hub)
+        let bell = Events.bell(mut hub)?
+        defer bell.release()
+        scope {
+            let ringer = fork { bell.ring() }
+            assert Events.next(mut hub, .Some(std.time.seconds(5))) is .Rung
+            std.tasks.Task.join_ok(move ringer)
+        }
+    }
+}

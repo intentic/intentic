@@ -1,0 +1,30 @@
+namespace ingress.log
+
+test "a line for the collector is the message and then its fields, in order and typed" {
+    // 2026-12-23T05:52:29.392178Z
+    let at: str = stamp(1_798_005_149_392_178_441)
+    assert at == "2026-12-23T05:52:29.392178Z"
+    assert stamp(1_798_005_149_000_009_000) == "2026-12-23T05:52:29.000009Z"
+    let line: str = json_line(at, .Info, "tunnel \"open\"", [text("sandbox", "abcdef012345"), bare("slot", "Socket"), count("tunnels", 3), flag("displaced", false), maybe("instance", .Some("b2")), maybe("other", .None)])
+    assert line.ends_with("}\n")
+    assert line.trim() == r#"{"timestamp":"2026-12-23T05:52:29.392178Z","level":"INFO","message":"tunnel \"open\"","sandbox":"abcdef012345","slot":"Socket","tunnels":3,"displaced":false,"instance":"Some(\"b2\")","other":"None"}"#
+}
+
+test "a line for a person is coloured by its level and quotes only text" {
+    let line: str = pretty_line("T", .Warn, "held elsewhere", [bare("sandbox", "abcdef012345"), text("build", "(unreleased build)"), count("asked", 2)])
+    assert line == "\u{1b}[2mT\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m held elsewhere \u{1b}[3msandbox\u{1b}[0m\u{1b}[2m=\u{1b}[0mabcdef012345 \u{1b}[3mbuild\u{1b}[0m\u{1b}[2m=\u{1b}[0m\"(unreleased build)\" \u{1b}[3masked\u{1b}[0m\u{1b}[2m=\u{1b}[0m2\n"
+}
+
+test "a level is a name in any case or a number, and a list may name this program" {
+    assert level_of("info") == .Some(.Info)
+    assert level_of("WARN") == .Some(.Warn)
+    assert level_of("5") == .Some(.Trace)
+    assert level_of("off") == .None
+    assert level_of("warn,intentic_ingress=debug") == .Some(.Debug)
+    assert level_of("debug,hyper=off") == .Some(.Debug)
+    assert level_of("debug, intentic_ingress=off") == .None
+    assert level_of("intentic_ingress") == .Some(.Trace)
+    assert level_of("nonsense") == .None
+    assert is_wanted(.Error, .Some(.Warn)) && is_wanted(.Warn, .Some(.Warn)) && !is_wanted(.Info, .Some(.Warn))
+    assert !is_wanted(.Error, .None)
+}

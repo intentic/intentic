@@ -60,7 +60,7 @@ export const WAKE_SOON_MS = 15 * 60_000;
 // How long an ic that refused `--unattended` and `--reason` is asked without them.
 export const FLAGS_REFUSED_MS = 60 * 60_000;
 
-// Where the daemon writes its work signal (the sandbox's workload/work-signal.ts; ic's fix/chain.rs WORK_SIGNAL).
+// Where the daemon writes its work signal (the sandbox's workload/work-signal.ts; ic's fix/chain.blood WORK_SIGNAL).
 const WORK_SIGNAL_PATH = "/run/intentic/work.json";
 const SIGNAL_READ_MS = 20_000;
 

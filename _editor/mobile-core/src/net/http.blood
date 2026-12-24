@@ -1,0 +1,138 @@
+/// JSON calls to the platform and to a sandbox's daemon, and pictures from anywhere. Credentials go with each request, never into a
+/// jar they share, so signing out of one sandbox cannot leak into another.
+namespace mobile.net
+
+priv const SECOND: u64 = 1_000_000_000
+priv const TO_CONNECT: u64 = 10 * SECOND
+priv const CALL: u64 = 30 * SECOND
+priv const PICTURE: u64 = 20 * SECOND
+/// A phone's upload of a photo or a recording is slow where a JSON call is not.
+priv const UPLOAD: u64 = 300 * SECOND
+/// The longest answer that is read: a phone's memory is not the server's to fill.
+priv const LARGEST: u64 = 64 << 20
+
+pub enum Auth {
+    None
+    /// A daemon session token, or a proof `/system/session` exchanges for one.
+    Bearer(str)
+    /// The platform's session cookie, `name=value`.
+    Cookie(str)
+}
+
+pub enum HttpError {
+    Network(str)
+    Status { status: u16, body: str }
+    Decode(str)
+    /// The stream went quiet.
+    Idle
+    /// The errand it was for has ended.
+    Ended
+}
+
+pub fn HttpError.message(e: HttpError) -> str {
+    match e {
+        .Network(why) => "no connection: $why"
+        .Status { status, body } => "$status: $body"
+        .Decode(why) => "an answer that does not read: $why"
+        .Idle => "the stream went quiet"
+        .Ended => "no longer wanted"
+    }
+}
+
+/// How many of a round's requests go at once.
+pub const AT_ONCE: u64 = 8
+
+/// How the core's requests share their connections. A burst of reads goes to one daemon, so as many of its connections are kept
+/// as are read at once ([[mobile.net.AT_ONCE]]).
+pub fn options() -> fetch.Options {
+    fetch.Options { agent: "IntenticAndroid/0.1.0", idle_age: 90 * SECOND, idle_per_host: 8, idle_most: 24 }
+}
+
+pub struct Ask {
+    pub url: str
+    pub method: mobile.wire.Method = .Get
+    pub auth: Auth = .None
+    pub headers: Vec<(str, str)> = []
+    /// JSON.
+    pub body: Option<str> = .None
+    /// How long it may take in all, in nanoseconds.
+    pub within: u64 = CALL
+}
+
+/// An answer that says yes.
+pub struct Told {
+    pub text: str
+    /// What it set, `name=value` each.
+    pub cookies: Vec<str>
+}
+
+/// The answer as JSON. An empty one reads as null, for calls that answer nothing.
+pub fn Told.read<T: jsonx.Json>(told: Told) -> T fails { HttpError } {
+    let text = if told.text.len() == 0 { "null" } else { told.text.clone() }
+    jsonx.decode<T>(text) catch { why => fail .Decode(why.describe(text)) }
+}
+
+pub fn ask(what: Ask, errand: Errand) -> Told needs { fetch.Http } fails { HttpError } {
+    let limits = fetch.Limits { connect: .Some(TO_CONNECT), total: .Some(what.within) }
+    let answer = fetch.call_until(request(what, limits), LARGEST, errand.cancel) catch { why => fail problem(why) }
+    if !answer.head.is_success() { fail .Status { status: answer.head.status, body: answer.text() } }
+    Told { text: answer.text(), cookies: answer.head.headers.cookies() }
+}
+
+fn request(what: Ask, limits: fetch.Limits) -> fetch.Request {
+    let headers = what.headers.clone()
+    let body: fetch.Body = .Empty
+    if what.body is .Some(text) {
+        headers.push(("content-type", "application/json"))
+        body = .Bytes(std.bytes.of_str(text))
+    }
+    match what.auth {
+        .None => {}
+        .Bearer(token) => headers.push(("authorization", "Bearer $token"))
+        .Cookie(cookie) => headers.push(("cookie", cookie.clone()))
+    }
+    fetch.Request { url: what.url.clone(), method: if what.method is .Get { .Get } else { .Post }, headers, body, limits, gzip: false }
+}
+
+fn problem(why: fetch.Error) -> HttpError {
+    match why {
+        .Cancelled => .Ended
+        .Timeout(.Idle) => .Idle
+        _ => .Network(why.message())
+    }
+}
+
+/// The bytes of a picture at a public address, asked for with no credential: refused past `most` bytes, or when the answer says it
+/// is not an image.
+pub fn picture(url: str, most: u64, errand: Errand) -> Vec<u8> needs { fetch.Http } fails { HttpError } {
+    let limits = fetch.Limits { connect: .Some(TO_CONNECT), total: .Some(PICTURE) }
+    let exchange = fetch.Http.start(request(Ask { url: url.clone() }, limits), errand.cancel) catch { why => fail problem(why) }
+    defer fetch.Http.close(move exchange)
+    let head = fetch.Http.answer(mut exchange) catch { why => fail problem(why) }
+    if !head.is_success() { fail .Status { status: head.status, body: "" } }
+    let kind = std.text.ascii_lower_str(head.headers.get("content-type") ?? "")
+    if kind.len() > 0 && !kind.starts_with("image/") { fail .Decode("not a picture: $kind") }
+    fetch.body_of(mut exchange, most) catch {
+        fetch.Error.BodyTooLarge(_) => fail .Decode("a picture too large")
+        why => fail problem(why)
+    }
+}
+
+/// Posts `bytes` as they are, a file into a workspace, and reads the answer as JSON.
+pub fn send_bytes<T: jsonx.Json>(url: str, move auth: Auth, move bytes: Vec<u8>, errand: Errand) -> T needs { fetch.Http } fails { HttpError } {
+    let limits = fetch.Limits { connect: .Some(TO_CONNECT), total: .Some(UPLOAD) }
+    let request = request(Ask { url: url.clone(), method: .Post, auth, headers: [("content-type", "application/octet-stream")] }, limits)
+    request.body = .Bytes(bytes)
+    let answer = fetch.call_until(request, LARGEST, errand.cancel) catch { why => fail problem(why) }
+    if !answer.head.is_success() { fail .Status { status: answer.head.status, body: answer.text() } }
+    Told { text: answer.text(), cookies: [] }.read<T>()?
+}
+
+/// Whether a refusal's body is the server's own JSON error: an object naming its case, as a non-empty string, under one of `fields`.
+/// That is what tells a server refusing a credential from a page something in front of it answered (a proxy's sign-in wall, a
+/// placeholder, an outage notice), which says nothing about the credential and must never end a session or forget a token.
+pub fn refusal_names(body: str, fields: [str]) -> bool {
+    let refusal: std.json.Value = jsonx.decode<std.json.Value>(body) catch { jsonx.Bad { .. } => return false }
+    for field in fields { if mobile.wire.text_in(refusal, field) is .Some(case) && case.len() > 0 { return true } }
+    false
+}

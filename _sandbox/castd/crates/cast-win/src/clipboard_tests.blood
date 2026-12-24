@@ -1,0 +1,75 @@
+namespace cast.win.clipboard
+
+test "HTML goes out and comes back as its fragment" {
+    let raw: Vec<u8> = document("<b>żółw</b> & co")
+    assert fragment(raw) is .Some("<b>żółw</b> & co")
+    assert std.text.from_utf8_lossy(raw[0..32]) == "Version:0.9\r\nStartHTML:0000000105"[0..32]
+}
+
+test "HTML that lies about where it is gives nothing, or what there is" {
+    for (raw, want) in [
+        ("", ""), ("StartFragment:5\nEndFragment:3\n<b>", ""), ("StartFragment:-1\nEndFragment:3\n", ""),
+        ("StartFragment:99999999999999999999999\nEndFragment:999999999999999999999999\n", ""), ("StartHTML:12\n<b>", ""),
+        ("StartHTML:0\nEndHTML:9\nabc", "StartHTML"), ("StartFragment:37\r\nEndFragment:4000\r\nabc", "bc"),
+        ("StartFragment: 35\r\nEndFragment:37 \r\nxyz", "\nx"), ("StartFragment:1x\nEndFragment:3\n", ""),
+    ] {
+        assert (fragment(raw) ?? "") == want
+    }
+}
+
+test "what is on the clipboard is read as far as it goes" {
+    let none: Found = Found { text: [], html: [], png: [], dib: [] }
+    assert content_of(none).is_empty()
+    let some: Found = none.clone()
+    some.text = b"\x05\x01b\x00\x00\x00c\x00"
+    some.png = [1, 2, 3]
+    let c: cast.clipboard.Content = content_of(some)
+    assert c.text is .Some("ąb") && c.html is .None && c.png is .Some(_)
+    // An odd byte at the end, and a lone surrogate.
+    some.text = b"a\x00\x00\xd8b"
+    assert content_of(some).text is .Some("a\u{fffd}")
+    some.png = Vec.filled(cast.clipboard.MAX_IMAGE + 1, 1u8)
+    some.dib = [1, 2, 3]
+    assert content_of(some).png is .None
+}
+
+/// Windows' clipboard, held by another program for so many tries.
+layer Board.Busy(tries: u32): Board, Shelf {
+    let left: std.sync.Atomic<u32> = tries_left(tries)
+    let put_there: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn put(text: [u16], html: [u8], png: [u8], dib: [u8]) -> u32 {
+        if left.load(.SeqCst) > 0 {
+            let _ = left.fetch_sub(1, .SeqCst)
+            return HELD
+        }
+        let line: str = "${std.utf16.utf16_to_utf8_lossy(text)}|${html.len()}|${png.len()}|${dib.len()}"
+        put_there.with({ mut p => p.push(line.clone()) })
+        0
+    }
+    fn watch(bell: cast.win.bell.Bell, most: u64) -> u64 fails { cast.win.bell.Failed } { 1 }
+    fn take(watch: u64) -> Option<Found> { .None }
+    fn forget(watch: u64) {}
+    fn all() -> Vec<str> { put_there.with({ mut p => p.clone() }) }
+}
+
+fn tries_left(count: u32) -> std.sync.Atomic<u32> { std.sync.Atomic.new<u32>(count) }
+
+shareable service Shelf { fn all() -> Vec<str>; }
+
+test "a viewer's copy waits for the clipboard, and is known when it comes back" {
+    provide { Board.Busy(3), Clipboard.Live, std.sys.Clock.Fixed, std.Log.Null } {
+        let c: cast.clipboard.Content = cast.clipboard.Content { text: .Some("hej"), html: .None, png: .Some([1, 2]) }
+        assert !Clipboard.is_ours(c)
+        Clipboard.set(cast.clipboard.Content { text: .None, html: .None, png: .None })
+        assert Shelf.all().is_empty()
+        Clipboard.set(c)
+        assert Shelf.all() == ["hej\0|0|2|0"] && Clipboard.is_ours(c)
+        let other: cast.clipboard.Content = c.clone()
+        other.text = .Some("inny")
+        assert !Clipboard.is_ours(other)
+    }
+    provide { Board.Busy(50), Clipboard.Live, std.sys.Clock.Fixed, std.Log.Null } {
+        Clipboard.set(cast.clipboard.Content { text: .Some("hej"), html: .None, png: .None })
+        assert Shelf.all().is_empty()
+    }
+}

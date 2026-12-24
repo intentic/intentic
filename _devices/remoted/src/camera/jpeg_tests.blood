@@ -1,0 +1,141 @@
+/// What each picture has to be was written by the Rust crate jpeg-encoder 0.7 for the same frame, and
+/// decoded by jpeg-decoder.
+namespace remoted.camera.jpeg
+
+/// Luma a ramp from left to right, chroma one bluish tint.
+priv fn yuy2(width: u32, height: u32, stride: u32) -> remoted.camera.Image {
+    let data: Vec<u8> = Vec.filled(stride.to_u64() * height.to_u64(), 0u8)
+    for y in 0..height.to_u64() {
+        for x in 0..width.to_u64() {
+            data[y * stride.to_u64() + x * 2] = (16 + x * 200 / width.to_u64()).to_u8()
+            data[y * stride.to_u64() + x * 2 + 1] = if x % 2 == 0 { 160 } else { 110 }
+        }
+    }
+    remoted.camera.Image { layout: .Yuy2, width, height, stride, data }
+}
+
+/// How long the JPEG is, and its SHA-256's first bytes.
+priv fn told(image: remoted.camera.Image, quality: u8) -> str needs { awslc.Native } {
+    let jpeg: std.bytes.Bytes = try { encode(image, quality)? } catch { unfit => return unfit.why() }
+    let digest: [u8; 32] = awslc.sha256(jpeg)
+    "${jpeg.len()} ${std.enc.hex_str(digest[..12])}"
+}
+
+test "raw frames become the JPEGs that jpeg-encoder wrote" {
+    provide { awslc.Native } {
+        // An odd width and a padded stride, as drivers hand them over.
+        assert told(yuy2(63, 17, 140), 80) == "752 a30441a66bad2e3cea0b71cb"
+        assert told(yuy2(64, 32, 128), 85) == "770 2f532cef56d88d94d3078fe6"
+        let nv12: Vec<u8> = Vec.filled(40 * 24u64, 128u8)
+        for i in 0..640u64 { nv12[i] = 200 }
+        assert told(remoted.camera.Image { layout: .Nv12, width: 32, height: 16, stride: 40, data: nv12 }, 90) == "635 f62647033f6b106e79020ba0"
+        let gray: Vec<u8> = [(i * 4).to_u8() for i in 0..64u64]
+        assert told(remoted.camera.Image { layout: .Gray, width: 8, height: 8, stride: 8, data: gray }, 95) == "418 0c768aa338561a7b6ef05bae"
+        let odd: Vec<u8> = [(i * 7 % 251).to_u8() for i in 0..34 * 26u64]
+        assert told(remoted.camera.Image { layout: .Nv12, width: 33, height: 17, stride: 34, data: odd }, 70) == "1005 4c20b8a6d01291f68e788cbd"
+    }
+}
+
+test "a frame shorter than it says is refused and not read past" {
+    provide { awslc.Native } {
+        let short: remoted.camera.Image = yuy2(16, 16, 32)
+        let _ = try short.data.pop()
+        assert told(short, 80) == "a 16x16 frame of 511 bytes, short of 512"
+        let flat: Vec<u8> = Vec.filled(256u64, 0u8)
+        assert told(remoted.camera.Image { layout: .Nv12, width: 16, height: 16, stride: 16, data: flat }, 80) == "an NV12 frame of 256 bytes, short of 384"
+        // Sizes no frame has.
+        for (width, height, stride) in [(0u32, 16u32, 32u32), (16, 0, 32), (65536, 1, 131072), (4_000_000_000, 4_000_000_000, 4_294_967_295), (16, 16, 31), (16, 65535, 4_294_967_295)] {
+            for layout in [remoted.camera.Layout.Yuy2, .Nv12, .Gray] {
+                let nothing: remoted.camera.Image = remoted.camera.Image { layout, width, height, stride, data: [] }
+                assert (try encode(nothing, 80)).is_err()
+            }
+        }
+    }
+}
+
+/// An odd width whose rows have no byte to spare: the last pair's second chroma is the next row's, and at the last row there is
+/// none. The Rust version reads past the frame there.
+test "an odd NV12 frame without padding is encoded and not read past" {
+    provide { awslc.Native } {
+        for (width, height) in [(33u32, 17u32), (1, 1), (15, 2), (17, 16)] {
+            let rows: u64 = height.to_u64()
+            let data: Vec<u8> = Vec.filled(width.to_u64() * (rows + (rows + 1) / 2), 90u8)
+            assert (try encode(remoted.camera.Image { layout: .Nv12, width, height, stride: width, data }, 80)).is_ok()
+        }
+    }
+}
+
+/// The JPEG without its Huffman tables, as an MJPEG camera sends it.
+priv fn without_huffman(jpeg: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = jpeg[..2].to_vec()
+    let at: u64 = 2
+    while jpeg[at + 1] != 0xda {
+        let end: u64 = at + 2 + jpeg[at + 2].to_u64() * 256 + jpeg[at + 3].to_u64()
+        if jpeg[at + 1] != 0xc4 { for one in jpeg[at..end] { out.push(one) } }
+        at = end
+    }
+    for one in jpeg[at..] { out.push(one) }
+    out
+}
+
+test "a camera's JPEG without Huffman tables gets the standard ones, and one with its own is passed on" {
+    let encoded: std.bytes.Bytes = encode(yuy2(64, 32, 128), 85)?
+    let whole: [u8] = encoded
+    let bare: Vec<u8> = without_huffman(whole)
+    let fixed: std.bytes.Bytes = with_huffman(bare)?
+    assert fixed.len() == bare.len() + 4 + STANDARD_BYTES
+    // The encoder's tables are the standard ones too: what is put back, in one segment, is what was taken out.
+    assert without_huffman(fixed) == bare
+    let again: std.bytes.Bytes = with_huffman(whole)?
+    let untouched: [u8] = again
+    assert untouched == whole
+    let image: remoted.camera.Image = remoted.camera.Image { layout: .Jpeg, width: 64, height: 32, stride: 0, data: bare }
+    let coded: std.bytes.Bytes = encode(image, 10)?
+    let (left, right): ([u8], [u8]) = (coded, fixed)
+    assert left == right
+}
+
+test "what is no JPEG is refused in words, wherever it is cut" {
+    let encoded: std.bytes.Bytes = encode(yuy2(64, 32, 128), 85)?
+    let whole: [u8] = encoded
+    let bare: Vec<u8> = without_huffman(whole)
+    let scan: u64 = 0
+    while bare[scan] != 0xff || bare[scan + 1] != 0xda { scan += 1 }
+    for end in 0..scan + 3 { assert (try with_huffman(bare[..end])).is_err() }
+    for (bytes, said) in [
+        (std.bytes.of_str("GIF89a"), "a frame that is not a JPEG"),
+        ([0xffu8, 0xd8, 0xff, 0xe0, 0, 1, 0xff, 0xda], "a JPEG with a broken header"),
+        ([0xffu8, 0xd8, 0xff, 0xe0, 0xff, 0xff, 0xff, 0xda], "a JPEG whose headers do not reach a scan"),
+        ([0xffu8, 0xd8, 0xff, 0xff, 0xff, 0xff], "a JPEG whose headers do not reach a scan"),
+    ] {
+        let why: str = try {
+            let _ = with_huffman(bytes)?
+            "taken"
+        } catch { unfit => unfit.why() }
+        assert why == said
+    }
+}
+
+/// What the picture looks like, decoded.
+priv fn seen(jpeg: [u8]) -> Option<remoted.camera.luma.Look> { (try remoted.camera.luma.look(jpeg)).ok() }
+
+test "what is encoded decodes to the picture it was" {
+    // A ramp of 16 to 216 in 8 columns of blocks.
+    let .Ok(raw) = (try encode(yuy2(64, 32, 128), 85)) else { return assert false }
+    let .Some(look) = seen(raw) else { return assert false }
+    assert look.width == 64 && look.height == 32 && (look.mean - 114.0).abs() < 2.0 && (look.spread - 57.0).abs() < 2.0
+    assert (look.low - 26.0).abs() < 3.0 && (look.high - 201.0).abs() < 3.0
+    // The camera's own, its tables put back.
+    let .Ok(whole) = (try with_huffman(without_huffman(raw))) else { return assert false }
+    assert seen(whole) == .Some(look)
+    // Broken anywhere, it is refused or read, and never past its end.
+    let bytes: [u8] = whole
+    for cut in 0..bytes.len() - 2 { assert seen(bytes[..cut]) is .None }
+    for at in 0..bytes.len() {
+        let bent: Vec<u8> = bytes.to_vec()
+        for value in [0u8, 0xff, bytes[at] ^ 0x10] {
+            bent[at] = value
+            let _ = seen(bent)
+        }
+    }
+}

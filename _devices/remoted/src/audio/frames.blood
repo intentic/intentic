@@ -1,0 +1,114 @@
+/// `/audio/stream`'s body, byte for byte as `schemas/device-audio.ts` has it: frames of `u32 LE length | u8 type |
+/// payload`, the length counting the type byte and the payload. The tests hold it to that file's
+/// `DEVICE_AUDIO_TEST_VECTOR`, which the sandbox's decoder is held to as well. `/camera/stream` is framed the same way
+/// (`remoted.camera.frames`).
+namespace remoted.audio.frames
+
+/// The body's media type.
+pub const CONTENT_TYPE: str = "application/vnd.intentic.audio-frames"
+
+/// The coding, fixed for version 1: Opus at 48 kHz in 20 ms packets.
+pub const SAMPLE_RATE: u32 = 48_000
+pub const FRAME_MS: u32 = 20
+
+/// No frame is longer, the header included.
+pub const FRAME_MAX: u64 = 64 * 1024
+
+/// What a frame is.
+pub const HELLO: u8 = 1
+pub const AUDIO: u8 = 2
+pub const TICK: u8 = 3
+pub const EVENT: u8 = 4
+pub const END: u8 = 5
+
+/// The first frame: what the stream is, and one reading of both clocks.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Hello {
+    pub v: u8 = 1
+    pub codec: str = "opus"
+    pub sample_rate: u32 = 48_000
+    pub channels: u8
+    pub frame_ms: u32 = 20
+    pub source: str
+    pub label: str
+    pub clock: Clock
+}
+
+/// `monoNs` as a decimal string (a u64 does not fit a JSON number), `wallMs` since 1970.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Clock {
+    pub mono_ns: str
+    pub wall_ms: u64
+}
+
+/// Both clocks as they stand. The monotonic one is CLOCK_MONOTONIC on Linux and QueryPerformanceCounter on Windows: what the
+/// same computer's other programs read, so a reader holding a stamp from elsewhere on it can line the two up.
+pub fn clock() -> Clock needs { std.sys.Clock } { Clock { mono_ns: "${std.sys.Clock.now()}", wall_ms: remoted.token.now_ms() } }
+
+/// Something a reader should know mid-stream.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(tag: "kind", rename_all: "kebab-case", rename_all_fields: "camelCase")
+pub enum Event {
+    /// The output or microphone the source follows changed; the sound goes on from the new one.
+    DeviceChanged { label: str }
+    /// The person at the computer paused: nothing is sent until `Resumed`, ticks included.
+    Paused
+    Resumed
+    /// This much sound was captured and dropped because the stream could not keep up.
+    Overrun { dropped_ms: u64 }
+}
+
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Reason {
+    /// The source's switch was turned off for this sandbox.
+    Revoked
+    /// The source went away and would not come back (a program that ended, a device unplugged for good).
+    Lost
+    /// remoted is stopping.
+    Shutdown
+    /// Capture failed; `message` says how.
+    Error
+}
+
+/// The last frame.
+@derive(jsonx.Json, Eq, Show)
+pub struct End {
+    pub reason: Reason
+    @jsonx.Json(omit: true)
+    pub message: Option<str> = Option.None
+}
+
+/// Begins a frame whose payload of `bytes` the caller then writes.
+pub fn begin(kind: u8, bytes: u64, mut out: std.bytes.Bytes) {
+    out.push_u32_le((bytes + 1).to_u32())
+    out.push_byte(kind)
+}
+
+pub fn say<T: jsonx.Json>(kind: u8, value: T, mut out: std.bytes.Bytes) {
+    let json: str = jsonx.encode(value)
+    begin(kind, json.len(), mut out)
+    out.push_str(json)
+}
+
+pub fn hello(hello: Hello, mut out: std.bytes.Bytes) { say(HELLO, hello, mut out) }
+
+/// One Opus packet, `seq` counting the packets sent before it, its first sample captured at `mono_ns`.
+pub fn audio(seq: u64, mono_ns: u64, packet: [u8], mut out: std.bytes.Bytes) {
+    begin(AUDIO, 16 + packet.len(), mut out)
+    out.push_u64_le(seq)
+    out.push_u64_le(mono_ns)
+    out.push_bytes(packet)
+}
+
+/// Time passed with nothing sent.
+pub fn tick(mono_ns: u64, mut out: std.bytes.Bytes) {
+    begin(TICK, 8, mut out)
+    out.push_u64_le(mono_ns)
+}
+
+pub fn event(event: Event, mut out: std.bytes.Bytes) { say(EVENT, event, mut out) }
+
+pub fn end(end: End, mut out: std.bytes.Bytes) { say(END, end, mut out) }

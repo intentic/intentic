@@ -1,0 +1,226 @@
+/// The client's side of one HTTP/1.1 connection: one request at a time, and the answer to each.
+///
+/// Like the server's side it stands between the connection (`below`) and the exchange at hand (`top`), whose output is the
+/// request's body and whose input is the answer's.
+namespace reactor.http1
+
+@derive(Copy, Eq, Show)
+priv enum ClientPhase {
+    /// No exchange. The connection waits for one, in a pool perhaps.
+    Idle
+    /// A request is on its way and its answer has not begun.
+    Asked
+    /// The answer's body is coming.
+    Answer
+    Leaving
+}
+
+pub struct Client {
+    priv limits: Limits
+    priv phase: ClientPhase
+    priv scan: HeadScan
+    priv reader: BodyReader
+    priv writer: BodyWriter
+    priv method: str
+    /// The request asked to leave HTTP.
+    priv upgrade: bool
+    priv keep: bool
+    /// Interim answers to the request at hand, of which there may be a few and not a flood.
+    priv interim: u64
+}
+
+priv const INTERIM_ANSWERS: u64 = 16
+
+pub fn Client.new(limits: Limits) -> Client {
+    Client {
+        limits,
+        phase: .Idle,
+        scan: HeadScan {},
+        reader: BodyReader.none(),
+        writer: BodyWriter.new(.None, 0),
+        method: "",
+        upgrade: false,
+        keep: true,
+        interim: 0,
+    }
+}
+
+/// Whether the connection can carry a request now.
+pub fn Client.is_idle(c: Client) -> bool { c.phase is .Idle }
+
+/// Writes a request's head, and says whether it could: not while another exchange is under way, and not once the
+/// connection has ended. A body follows when `request.body` says there is one, up to `finish`.
+pub fn Client.ask(mut c: Client, mut below: reactor.Duplex, mut top: reactor.Duplex, request: Request) -> bool {
+    if !(c.phase is .Idle) || !(below.came is .Open) || !(below.went is .Open) { return false }
+    top.reopen()
+    let stated: Option<u64> = stated_length(request.headers)
+    let framing: Framing = if stated is .Some {
+        .Sized
+    } else {
+        match request.body {
+            .Empty => .None,
+            .Sized { .. } => .Sized,
+            .Streamed => .Chunked,
+        }
+    }
+    let named: u64 = if request.body is .Sized { bytes } { bytes } else { 0 }
+    c.upgrade = request.is_upgrade() || request.method == "CONNECT"
+
+    below.output.push_str(request.method)
+    below.output.push_byte(' ')
+    below.output.push_str(request.target)
+    below.output.push(b" HTTP/1.1\r\n")
+    for i in 0..request.headers.len() {
+        let name: [u8] = request.headers.name_at(i)
+        if name.eq(b"transfer-encoding") { continue }
+        write_field(mut below.output, name, request.headers.value_at(i))
+    }
+    if stated is .None && framing is .Sized { write_field(mut below.output, b"content-length", "$named") }
+    if framing is .Chunked { below.output.push(b"transfer-encoding: chunked\r\n") }
+    below.output.push(b"\r\n")
+
+    c.writer = BodyWriter.new(framing, stated ?? named)
+    if framing is .None || (framing is .Sized && (stated ?? named) == 0) { top.finish() }
+    c.method = request.method.clone()
+    c.keep = !request.headers.lists("connection", "close")
+    c.reader = BodyReader.none()
+    c.scan = HeadScan {}
+    c.interim = 0
+    c.phase = .Asked
+    true
+}
+
+pub fn Client.step(mut c: Client, mut below: reactor.Duplex, mut top: reactor.Duplex, mut signs: Vec<Sign>) {
+    match c.phase {
+        .Idle => {
+            // The server may end a connection nobody uses at any time, and may say nothing on it.
+            if !below.input.is_empty() || !(below.came is .Open) { c.depart(mut below, mut top) }
+        },
+        .Asked => {
+            c.write_body(mut below, mut top)
+            if c.phase is .Asked { c.read_head(mut below, mut top, mut signs) }
+            if c.phase is .Answer { c.read_body(mut below, mut top, mut signs) }
+        },
+        .Answer => {
+            c.write_body(mut below, mut top)
+            if c.phase is .Answer { c.read_body(mut below, mut top, mut signs) }
+        },
+        .Leaving => below.input.clear(),
+    }
+}
+
+priv fn Client.read_head(mut c: Client, mut below: reactor.Duplex, mut top: reactor.Duplex, mut signs: Vec<Sign>) {
+    loop {
+        if c.scan.is_fresh() { below.input.skip(leading_blank(below.input.view())) }
+        let response: Response = try {
+            let .Some(length) = c.scan.find(below.input.view(), c.limits.within(below.input_limit))? else {
+                if !(below.came is .Open) {
+                    c.give_up(mut below, mut top, if below.came is .Broken { cause } { cause } else { .CutShort })
+                }
+                return
+            }
+            let parsed: Response = Response.parse(below.input.range(0, length), c.limits)?
+            below.input.skip(length)
+            let (body, chunked) = response_body(mut parsed, c.method)?
+            parsed.body = body
+            c.reader = match body {
+                .Empty => BodyReader.none(),
+                .Sized { bytes } => BodyReader.sized(bytes),
+                .Streamed => if chunked { BodyReader.chunked() } else { BodyReader.until_end() },
+            }
+            parsed
+        } catch {
+            Refused { status } => {
+                c.give_up(mut below, mut top, if status == 431 { .TooLarge } else { .Malformed })
+                return
+            },
+        }
+        c.scan = HeadScan {}
+        if response.status == 101 || (c.method == "CONNECT" && response.status >= 200 && response.status < 300) {
+            if !c.upgrade {
+                c.give_up(mut below, mut top, .Malformed)
+                return
+            }
+            // What ended was the request's body. The connection goes on in both directions.
+            top.went = .Open
+            top.sent_end = false
+            signs.push(.Response(move response))
+            signs.push(.Upgraded)
+            c.phase = .Leaving
+            return
+        }
+        if response.status < 200 {
+            c.interim += 1
+            if c.interim > INTERIM_ANSWERS {
+                c.give_up(mut below, mut top, .Malformed)
+                return
+            }
+            continue
+        }
+        c.keep = c.keep && !c.reader.ends_with_connection() && keeps_alive(response.headers, response.minor)
+        if c.reader.is_done() { top.end() }
+        signs.push(.Response(move response))
+        c.phase = .Answer
+        return
+    }
+}
+
+priv fn Client.read_body(mut c: Client, mut below: reactor.Duplex, mut top: reactor.Duplex, mut signs: Vec<Sign>) {
+    if !c.reader.is_done() {
+        let _ = try { c.reader.read(mut below.input, mut top.input, top.space())? } catch {
+            BadBody {} => {
+                c.give_up(mut below, mut top, .Malformed)
+                return
+            },
+        }
+        if below.input.is_empty() {
+            if below.came is .Finished { c.reader.close() }
+            if !c.reader.is_done() && !(below.came is .Open) {
+                c.give_up(mut below, mut top, if below.came is .Broken { cause } { cause } else { .CutShort })
+                return
+            }
+        }
+        if c.reader.is_done() { top.end() }
+    }
+    // The next exchange takes this one's place, so whoever reads the body must have had all of it, and its end.
+    if !c.reader.is_done() || !top.input.is_empty() || !top.end_seen { return }
+    // The answer may end before the request does. The server hears the rest of it out, unless it has left.
+    if !c.writer.is_done() && below.came is .Open { return }
+    let reusable: bool = c.keep && c.writer.is_done() && below.came is .Open && below.input.is_empty()
+    signs.push(.Exchanged { reusable })
+    if reusable { c.phase = .Idle } else { c.depart(mut below, mut top) }
+}
+
+priv fn Client.write_body(mut c: Client, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    if c.writer.is_done() { return }
+    let _ = c.writer.write(mut top.output, mut below.output, below.output_limit)
+    if !top.output.is_empty() || top.went is .Open { return }
+    let whole: bool = if top.went is .Broken { .. } { c.writer.is_full() } else { true }
+    if !whole || !c.writer.finish(mut below.output) {
+        c.give_up(mut below, mut top, if top.went is .Broken { cause } { cause } else { .CutShort })
+    }
+}
+
+/// The program closed the stream. An exchange still under way is given up with the connection.
+pub fn Client.let_go(mut c: Client, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    match c.phase {
+        .Idle => c.depart(mut below, mut top),
+        .Asked | .Answer => c.give_up(mut below, mut top, .Cancelled),
+        .Leaving => (),
+    }
+}
+
+priv fn Client.depart(mut c: Client, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    below.finish()
+    top.end()
+    top.end_seen = true
+    top.leave()
+    c.phase = .Leaving
+}
+
+priv fn Client.give_up(mut c: Client, mut below: reactor.Duplex, mut top: reactor.Duplex, cause: reactor.Cause) {
+    below.cut(cause)
+    top.break_off(cause)
+    top.sent_end = true
+    c.phase = .Leaving
+}

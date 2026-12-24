@@ -54,12 +54,18 @@ jobs:
           distribution: temurin
           java-version: "17"
       # The licences are fed from a process substitution, not `yes |`, which dies 141 under pipefail.
-      - name: Rust, the Android targets, cargo-ndk and the NDK
+      - name: Rust and cargo-ndk for the emulator's core, and the NDK
         run: |
-          rustup toolchain install stable --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          rustup toolchain install stable --profile minimal --target x86_64-linux-android
           rustup default stable
           cargo install --locked cargo-ndk --version 4.1.2
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" < <(yes) > /dev/null
+      # The Blood compiler and the C libraries the core links (_tools/blood/pins.env names every version).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: mobile-blood-${{ runner.os }}-${{ hashFiles('_tools/blood/*', '_shared/awslc/build.sh', '_editor/mobile-core/native.sh') }}
+          restore-keys: mobile-blood-${{ runner.os }}-
       # Checked here, by keytool, rather than left to AGP's signing step, which reports an unreadable key without
       # naming the secret it came from.
       - name: Restore the upload keystore

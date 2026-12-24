@@ -1,0 +1,18 @@
+/// The event loop every Blood server in this repository runs on, and the protocols that run over its streams.
+/// The README is the way in.
+Package {
+    name: "reactor"
+    src: "src"
+    caps: [.Net]
+    deps: [Dep { name: "awslc", source: .Path { path: "../awslc" }, allow_ffi: true }]
+    test_caps: [.Net, .Clock, .Random, .Fs, .Process, .Env, .Scheduler]
+    ffi: Ffi {
+        symbols: ["itr_*"]
+        common: Link {
+            c_sources: ["shim/posix.c", "shim/windows.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        windows: Link { libs: ["ws2_32", "advapi32"] }
+    }
+}

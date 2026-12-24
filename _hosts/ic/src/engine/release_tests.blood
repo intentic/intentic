@@ -1,0 +1,95 @@
+namespace ic.engine.release
+
+const NAME: str = "intentic-engine-1.2.0-x86_64.tar.gz"
+
+/// Release 1.468.0's own file, as GitHub serves it.
+priv fn published(name: str) -> str needs { std.sys.Fs } {
+    ic.files.text("_hosts/ic/src/engine/golden/release-1.468.0/$name") ?? ""
+}
+
+/// `text` with the first `from` in it as `to`.
+priv fn first_changed(text: str, from: str, to: str) -> str {
+    let .Ok(parts) = try text.split_once(from) else { return text.clone() }
+    "${parts.before}$to${parts.after}"
+}
+
+priv fn why<T>(done: Result<T, ic.Fail>) -> str { if done is .Err(e) { e.said.clone() } else { "it is believed" } }
+
+test "a release is believed by its signature and for its own version" {
+    provide { std.sys.Host, awslc.Native } {
+        let (sums, signature) = (published("SHA256SUMS"), published("SHA256SUMS.sig"))
+        assert digest_of(NAME, sums, signature, "1.468.0")? == "083df9ecc56499cf810e481e6cabe28472ee6b06c2c0fbc52fe9cfcc2dc7d7ad"
+        let cases = [
+            (sums.clone(), signature.clone(), "1.469.0", "it is for release 1.468.0"),
+            (first_changed(sums, "0", "1"), signature.clone(), "1.468.0", "does not match"),
+            (sums.clone(), "", "1.468.0", "not a minisign signature"),
+            (sums.clone(), "<html>404</html>", "1.468.0", "not a minisign signature"),
+        ]
+        for (text, by, version, said) in cases { assert why(try digest_of(NAME, text, by, version)).contains(said) }
+        assert why(try digest_of("engined-9-x86_64.tar.gz", sums, signature, "1.468.0"))
+            == "v1.468.0 publishes no engined-9-x86_64.tar.gz"
+    }
+}
+
+/// The key that plays the release here.
+const SECRET: [u8; 32] = [7; 32]
+
+priv fn key(id: [u8]) -> str needs { awslc.Native } fails { awslc.Refused } {
+    let raw = b"Ed".to_vec()
+    raw.push_bytes(id)
+    raw.push_bytes(awslc.ed25519_public(SECRET)?)
+    "untrusted comment: a key\n${ic.util.base64(raw)}\n"
+}
+
+/// A minisign file over `text`, signed with `comment` and saying `claims` in its place.
+priv fn sign(text: str, comment: str, claims: str) -> str needs { awslc.Native } fails { awslc.Refused } {
+    // allow(crypto-primitives): this plays the release that signs
+    let over_file = awslc.ed25519_sign(SECRET, awslc.blake2b512(std.bytes.of_str(text)))?
+    let commented = over_file.to_vec()
+    commented.push_bytes(std.bytes.of_str(comment))
+    let raw = b"ED12345678".to_vec()
+    raw.push_bytes(over_file)
+    // allow(crypto-primitives): as above
+    let over_comment = awslc.ed25519_sign(SECRET, commented)?
+    "untrusted comment: a signature\n${ic.util.base64(raw)}\n$TRUSTED$claims\n${ic.util.base64(over_comment)}\n"
+}
+
+// Each way a signature can be real and still not the one wanted.
+test "a signature for something else is refused" {
+    provide { awslc.Native } {
+        let sums = "a list"
+        let ours = key(b"12345678")?
+        let comment = "timestamp:1\tfile:SHA256SUMS\tversion:2.0.0"
+        let good = sign(sums, comment, comment)?
+        signed(sums, good, ours.clone(), "2.0.0")?
+        // Kept whole in base64, as Tauri writes it.
+        signed(sums, ic.util.base64(std.bytes.of_str(good)), ours.clone(), "2.0.0")?
+        let older = "timestamp:1\tfile:SHA256SUMS\tversion:1.0.0"
+        let installer = "timestamp:1\tfile:Intentic.exe\tversion:2.0.0"
+        let cases = [
+            (good.clone(), key(b"87654321")?, "another key signed it"),
+            (first_changed(good, "RUQ", "RWQ"), ours.clone(), "it is not a prehashed Ed25519 signature"),
+            (sign("other", comment, comment)?, ours.clone(), "the signature does not match the file"),
+            (sign(sums, older, older)?, ours.clone(), "it is for release 1.0.0"),
+            (sign(sums, older, comment)?, ours.clone(), "the signature over its comment does not match"),
+            (sign(sums, installer, installer)?, ours.clone(), "it is for Intentic.exe, not SHA256SUMS"),
+        ]
+        for (signature, by, said) in cases { assert why(try signed(sums, signature, by, "2.0.0")) == said }
+    }
+}
+
+test "the sums are read as every tool writes them" {
+    let digest = std.text.repeat("AB", 32)
+    for line in ["$digest  ./a.tar.gz", "$digest  a.tar.gz\r", "$digest *a.tar.gz"] {
+        assert listed(line, "a.tar.gz") == .Some(std.text.repeat("ab", 32))
+    }
+    assert listed("$digest  ./a.tar.gz.sha256", "a.tar.gz") is .None
+    assert listed("abcd  ./a.tar.gz", "a.tar.gz") is .None
+}
+
+test "the key is the desktop updater's" {
+    provide { std.sys.Host } {
+        let config = ic.json.parse(ic.files.text("_editor/desktop-app/src-tauri/tauri.conf.json") ?? "").get()?
+        assert ic.json.text(config, "/plugins/updater/pubkey") == .Some(RELEASE_KEY)
+    }
+}

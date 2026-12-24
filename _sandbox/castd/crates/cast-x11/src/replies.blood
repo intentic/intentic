@@ -1,0 +1,238 @@
+/// The replies to `requests.blood`'s requests, each checked against the bytes that came.
+namespace cast.x11.wire
+
+/// Whether an extension is there, and its codes.
+@derive(Copy, Eq, Show)
+pub struct Extension {
+    pub major: u8
+    /// Its first event's code.
+    pub first_event: u8
+}
+
+pub fn extension(b: [u8]) -> Option<Extension> fails { Error } {
+    if u8_at(b, 8)? == 0 { return .None }
+    .Some(Extension { major: u8_at(b, 9)?, first_event: u8_at(b, 10)? })
+}
+
+@derive(Copy, Eq, Show)
+pub struct Geometry {
+    pub x: i16
+    pub y: i16
+    pub width: u16
+    pub height: u16
+}
+
+pub fn geometry(b: [u8]) -> Geometry fails { Error } {
+    Geometry { x: i16_at(b, 12)?, y: i16_at(b, 14)?, width: u16_at(b, 16)?, height: u16_at(b, 18)? }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Attributes {
+    /// Mapped, and so is every window it is inside.
+    pub viewable: bool
+    /// Placed by itself, not by a window manager: a menu, a tooltip.
+    pub override_redirect: bool
+}
+
+pub fn attributes(b: [u8]) -> Attributes fails { Error } {
+    Attributes { viewable: u8_at(b, 26)? == 2, override_redirect: u8_at(b, 27)? != 0 }
+}
+
+/// A window's children, the lowest first.
+pub fn children(b: [u8]) -> Vec<u32> fails { Error } { list_at(b, 32, u16_at(b, 16)?.to_u64())? }
+
+/// The one number a reply is about: an atom, a selection's owner, the window with the keyboard, a mode.
+pub fn answer(b: [u8]) -> u32 fails { Error } { u32_at(b, 8)? }
+
+pub fn atom_name(b: [u8]) -> str fails { Error } {
+    std.text.from_utf8_lossy(bytes_at(b, 32, u16_at(b, 8)?.to_u64())?)
+}
+
+/// What a property holds, or the first of it.
+pub struct Property {
+    /// Its type; `NONE` when there is no such property.
+    pub kind: u32
+    /// Bits in each of its values: 8, 16 or 32.
+    pub format: u8
+    /// How many bytes were not asked for.
+    pub left: u32
+    pub value: Vec<u8>
+}
+
+pub fn property(b: [u8]) -> Property fails { Error } {
+    let format: u8 = u8_at(b, 1)?
+    let bytes: u64 = u32_at(b, 16)?.to_u64() * (format.to_u64() / 8)
+    Property { kind: u32_at(b, 8)?, format, left: u32_at(b, 12)?, value: bytes_at(b, 32, bytes)?.to_vec() }
+}
+
+/// The numbers of a property of 32-bit values; none for one of any other.
+pub fn Property.numbers(p: Property) -> Vec<u32> {
+    if p.format != 32 { return [] }
+    list_at(p.value, 0, p.value.len() / 4) ?? []
+}
+
+@derive(Copy, Eq, Show)
+pub struct Pointer {
+    pub x: i16
+    pub y: i16
+    /// The modifiers and buttons held: bit 0 Shift, bit 1 Lock, bit 2 Control, bits 8 to 12 the buttons.
+    pub state: u16
+}
+
+pub fn pointer(b: [u8]) -> Pointer fails { Error } {
+    Pointer { x: i16_at(b, 16)?, y: i16_at(b, 18)?, state: u16_at(b, 24)? }
+}
+
+/// The keysyms of `count` keycodes, `per` of them each.
+pub struct Keymap {
+    pub per: u64
+    pub syms: Vec<u32>
+}
+
+pub fn keymap(b: [u8], count: u64) -> Keymap fails { Error } {
+    let per: u64 = u8_at(b, 1)?.to_u64()
+    if per == 0 { fail short("keymap") }
+    Keymap { per, syms: list_at(b, 32, per * count)? }
+}
+
+/// A picture of the pointer, premultiplied ARGB, and its name in the cursor theme.
+pub struct CursorImage {
+    pub width: u16
+    pub height: u16
+    pub hot_x: u16
+    pub hot_y: u16
+    /// Which shape it is: a new number for each.
+    pub serial: u32
+    pub pixels: Vec<u32>
+    pub name: str
+}
+
+pub fn cursor_image(b: [u8]) -> CursorImage fails { Error } {
+    let width: u16 = u16_at(b, 12)?
+    let height: u16 = u16_at(b, 14)?
+    let count: u64 = width.to_u64() * height.to_u64()
+    let pixels: Vec<u32> = list_at(b, 32, count)?
+    CursorImage {
+        width,
+        height,
+        hot_x: u16_at(b, 16)?,
+        hot_y: u16_at(b, 18)?,
+        serial: u32_at(b, 20)?,
+        pixels,
+        name: std.text.from_utf8_lossy(bytes_at(b, 32 + count * 4, u16_at(b, 28)?.to_u64())?),
+    }
+}
+
+/// What a RandR screen is made of.
+pub struct Resources {
+    pub config_time: u32
+    pub crtcs: Vec<u32>
+    pub outputs: Vec<u32>
+}
+
+pub fn resources(b: [u8]) -> Resources fails { Error } {
+    let crtcs: u64 = u16_at(b, 16)?.to_u64()
+    Resources {
+        config_time: u32_at(b, 12)?,
+        crtcs: list_at(b, 32, crtcs)?,
+        outputs: list_at(b, 32 + crtcs * 4, u16_at(b, 18)?.to_u64())?,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct SizeRange {
+    pub min_width: u16
+    pub min_height: u16
+    pub max_width: u16
+    pub max_height: u16
+}
+
+pub fn size_range(b: [u8]) -> SizeRange fails { Error } {
+    SizeRange {
+        min_width: u16_at(b, 8)?,
+        min_height: u16_at(b, 10)?,
+        max_width: u16_at(b, 12)?,
+        max_height: u16_at(b, 14)?,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Crtc {
+    pub width: u16
+    pub height: u16
+    pub mode: u32
+}
+
+pub fn crtc(b: [u8]) -> Crtc fails { Error } {
+    Crtc { width: u16_at(b, 16)?, height: u16_at(b, 18)?, mode: u32_at(b, 20)? }
+}
+
+/// An input device's axes that scroll.
+pub struct Device {
+    pub id: u16
+    pub name: str
+    pub vertical: Option<u16>
+    pub horizontal: Option<u16>
+}
+
+pub fn devices(b: [u8]) -> Vec<Device> fails { Error } {
+    let out: Vec<Device> = []
+    let at: u64 = 32
+    for _ in 0..u16_at(b, 8)? {
+        let name: u64 = u16_at(b, at + 8)?.to_u64()
+        let d: Device = Device {
+            id: u16_at(b, at)?,
+            name: std.text.from_utf8_lossy(bytes_at(b, at + 12, name)?),
+            vertical: .None,
+            horizontal: .None,
+        }
+        let classes: u16 = u16_at(b, at + 6)?
+        at += 12 + name + padding(name)
+        for _ in 0..classes {
+            let len: u64 = u16_at(b, at + 2)?.to_u64() * 4
+            if len < 8 { fail short("device") }
+            // A scroll class: the axis, then which way it scrolls.
+            if u16_at(b, at)? == 3 {
+                let axis: u16 = u16_at(b, at + 6)?
+                match u16_at(b, at + 8)? {
+                    1 => { d.vertical = .Some(axis) }
+                    2 => { d.horizontal = .Some(axis) }
+                    _ => {}
+                }
+            }
+            at += len
+        }
+        out.push(move d)
+    }
+    out
+}
+
+/// A monitor and the part of the screen it shows.
+@derive(Copy, Eq, Show)
+pub struct Monitor {
+    /// The atom of its name: its output's (`DP-1`).
+    pub name: u32
+    pub primary: bool
+    pub x: i16
+    pub y: i16
+    pub width: u16
+    pub height: u16
+}
+
+pub fn monitors(b: [u8]) -> Vec<Monitor> fails { Error } {
+    let out: Vec<Monitor> = []
+    let at: u64 = 32
+    for _ in 0..u32_at(b, 12)? {
+        let outputs: u64 = u16_at(b, at + 6)?.to_u64()
+        out.push(Monitor {
+            name: u32_at(b, at)?,
+            primary: u8_at(b, at + 4)? != 0,
+            x: i16_at(b, at + 8)?,
+            y: i16_at(b, at + 10)?,
+            width: u16_at(b, at + 12)?,
+            height: u16_at(b, at + 14)?,
+        })
+        at += 24 + outputs * 4
+    }
+    out
+}

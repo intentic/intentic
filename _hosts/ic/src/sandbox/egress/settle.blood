@@ -1,0 +1,357 @@
+/// PUTTING THE RULES IN, AND WHAT IS DONE WHEN THEY DO NOT GO IN.
+///
+/// FAIL CLOSED. A sandbox whose effective policy is not open, running, whose rules cannot be put in, is stopped, with the
+/// reason left in its restart intent, and its status says `failed` with the same reason. An engine that cannot take
+/// rules at all (no nftables in its kernel, an image without nft) is `unsupported`: the policy is held and nothing
+/// enforces it. What ic could not read is never taken for "nothing": a record is read as the tightest policy, a
+/// container docker did not describe keeps the rules it has.
+namespace ic.sandbox.egress.settle
+
+/// The file inside the sandbox the status is written to (the contract's EGRESS_STATUS_FILE).
+const STATUS_FILE: str = "/run/intentic/egress.json"
+
+/// How long a stop may take to be done, `docker stop`'s own ten seconds of patience in it.
+const STOP_LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// How long docker may have taken not to answer and still be asked again.
+const ASK_AGAIN: std.time.Duration = std.time.seconds(5)
+
+/// One sandbox on its way through.
+struct Case {
+    seen: ic.sandbox.egress.plan.Seen
+    held: Option<ic.sandbox.egress.policy.Policy>
+    /// What ic did for it last.
+    last: Option<ic.sandbox.egress.status.Applied>
+    id: str
+    outcome: Outcome = Outcome {}
+    fenced_networks: Vec<str> = []
+    never_resolved: Vec<ic.sandbox.egress.status.Resolved> = []
+}
+
+/// One sandbox's outcome, as its status will say it.
+@derive(Eq, Show)
+struct Outcome {
+    state: str = ""
+    reason: Option<str> = .None
+    matched: Option<str> = .None
+    resolved: Vec<ic.sandbox.egress.status.Resolved> = []
+    /// Nothing of it is in the table any more.
+    cleared: bool = false
+    /// The rules it had stand, and so does what was said of them.
+    stands: bool = false
+}
+
+/// One change for the table, and the case it is for: a stale sweep's is for none.
+struct Pending {
+    case: Option<u64>
+    change: ic.sandbox.egress.render.Change
+}
+
+/// Settles the rules of `slugs`, every sandbox this side keeps when `.None`, and says what came of each. Never stops a
+/// flow: a sandbox whose rules cannot go in is failed closed here, and the caller's own work goes on.
+pub fn settle(slugs: Option<Vec<str>>) -> Vec<(str, std.json.Value)> needs { ic.Device } {
+    let nobody: Option<ic.sandbox.egress.follower.Follower> = .None
+    settle_closing(slugs, true, nobody)
+}
+
+/// [[settle]], failing closed only when `close` says so: `set` tries a new policy without stopping anything, and refuses
+/// it when its rules do not go in.
+///
+/// With a `follower` (`--follow`), FAST: no read of the engine first (its resolvers are the follower's, read when it
+/// started), one `nft -f` through the follower's kept helper, and nothing swept that this call was not asked about.
+pub fn settle_closing(slugs: Option<Vec<str>>, close: bool, follower: Option<ic.sandbox.egress.follower.Follower>)
+    -> Vec<(str, std.json.Value)> needs { ic.Device }
+{
+    let (baseline, said) = ic.sandbox.egress.machines_word()
+    for sentence in said { ic.ui.Screen.warn(sentence) }
+    let cases = cases(slugs ?? ic.sandbox.live_slugs() ?? ic.sandbox.egress.status.remembered(), baseline)
+    if cases.len() == 0 { return [] }
+    let fast = follower is .Some(_)
+    let preferred: Vec<str> = []
+    for case in cases { if case.seen.container is .Some(box) { preferred.push(box.image.clone()) } }
+    let images = if fast { ic.sandbox.egress.helper.Images {} } else { ic.sandbox.egress.helper.images(preferred) }
+    let engine = ic.sandbox.egress.helper.Engine {}
+    let not_read: Option<ic.sandbox.egress.helper.NotRead> = .None
+    if follower is .Some(kept) {
+        engine.resolvers = kept.resolvers.clone()
+    } else {
+        match (try ic.sandbox.egress.helper.read_engine(images)) {
+            .Ok(read) => engine = read,
+            .Err(why) => not_read = .Some(why),
+        }
+    }
+    let table = in_table(engine, cases)
+    let changes: Vec<Pending> = []
+    for i in 0..cases.len() {
+        decide(mut cases[i], i, baseline, engine, not_read, table, mut changes)
+    }
+    if engine.table is .Held { .. } { sweep(cases, table, mut changes) }
+    if changes.len() > 0 { apply(mut cases, changes, images, follower) }
+    let shown: Vec<(str, std.json.Value)> = []
+    for i in 0..cases.len() {
+        shown.push((cases[i].seen.slug.clone(), finish(mut cases[i], baseline, engine, close)))
+    }
+    shown
+}
+
+/// The policy the sandbox's record holds. A record that does not read holds one nobody knows: the tightest there is.
+priv fn held_of(slug: str) -> Option<ic.sandbox.egress.policy.Policy> needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    let record = try { ic.record.read(slug)? } catch {
+        e => {
+            ic.ui.Screen.warn("$slug is held at internet-only, with no way through, until its record reads: ${e.said}")
+            return .Some(ic.sandbox.egress.policy.Policy { profile: .InternetOnly })
+        },
+    }
+    record.egress
+}
+
+/// Those of `slugs` there is anything to do for. Only a sandbox whose policy fences it, or that ic put rules in for
+/// before, costs anything: a machine where nobody set a policy asks the engine nothing.
+priv fn cases(slugs: [str], baseline: ic.sandbox.egress.policy.Baseline) -> Vec<Case> needs { ic.Device } {
+    let all: Vec<Case> = []
+    for slug in slugs {
+        let held = held_of(slug)
+        let last = ic.sandbox.egress.status.read_applied(slug)
+        if !ic.sandbox.egress.plan.needs_rules(held, baseline) && last is .None { continue }
+        let before: Vec<str> = if last is .Some(applied) { applied.fenced_networks.clone() } else { [] }
+        let seen = look(slug, before)
+        if ic.sandbox.egress.plan.kept_elsewhere(seen) is .Some(_) { continue }
+        all.push(Case { seen, held, last, id: ic.sandbox.egress.render.id(slug) })
+    }
+    all
+}
+
+/// What docker says of the sandbox. One that would not say, and said so at once, may only be busy: it is asked again before
+/// a sandbox is closed over it.
+priv fn look(slug: str, before: [str]) -> ic.sandbox.egress.plan.Seen needs { ic.docker.Cli, std.sys.Clock } {
+    let since = std.sys.Clock.now()
+    let seen = ic.sandbox.egress.plan.see(slug, before)
+    // allow(product-polling): the pause before the one second try.
+    for _ in 0..2 {
+        if seen.unsure is .None || std.sys.Clock.now() - since > ASK_AGAIN.ns.to_u64() { break }
+        std.sys.Clock.sleep(std.time.millis(500))
+        seen = ic.sandbox.egress.plan.see(slug, before)
+    }
+    seen
+}
+
+/// The ids whose chains the table holds: read, or, when it was not, those of the sandboxes here that ic remembers having
+/// put rules in for.
+priv fn in_table(engine: ic.sandbox.egress.helper.Engine, cases: [Case]) -> Vec<str> {
+    match engine.table {
+        .Held { json } => ic.sandbox.egress.status.ids_in(json),
+        .Absent => [],
+        .Unknown => [case.id.clone() for case in cases if case.last is .Some(_)],
+    }
+}
+
+/// Plans one case, and writes down either its outcome or the change that will decide it.
+priv fn decide(
+    mut case: Case,
+    index: u64,
+    baseline: ic.sandbox.egress.policy.Baseline,
+    engine: ic.sandbox.egress.helper.Engine,
+    not_read: Option<ic.sandbox.egress.helper.NotRead>,
+    table: [str],
+    mut changes: Vec<Pending>,
+) needs { ic.Device } {
+    let before: Vec<ic.sandbox.egress.status.Resolved> = if case.last is .Some(last) { last.never_resolved.clone() } else { [] }
+    // An engine that cannot take rules holds none. One that failed to answer may, and they are remembered until it does.
+    let unread = not_read is .Some(why) && !why.unsupported
+    let there = table.any({ id => id == case.id }) && not_read is .None
+    match ic.sandbox.egress.plan.plan(case.seen, case.held, baseline, engine.resolvers, before) {
+        .Off => {
+            case.outcome = Outcome { state: "off", cleared: !unread }
+            if there { changes.push(removal(.Some(index), case.id)) }
+        },
+        .Pending { why } => {
+            // Addresses a stopped container held may be another's by now: what was put in for them goes.
+            case.outcome = Outcome { state: "pending", reason: .Some(why), cleared: !unread }
+            if there { changes.push(removal(.Some(index), case.id)) }
+        },
+        .Cannot { why } => {
+            case.outcome = Outcome { state: "failed", reason: .Some("the fence cannot be drawn: $why") }
+        },
+        .Unsure { why } => {
+            // What is in the table fences it still, if it was put in for this policy.
+            let stands = there && stood_for(case, baseline)
+            if stands { ic.ui.Screen.warn("${case.seen.slug} keeps the rules it has: $why") }
+            case.outcome = Outcome { state: "failed", reason: .Some(why), stands }
+        },
+        .Fence { sandbox, resolved, never_resolved } => {
+            case.fenced_networks = sandbox.fence.networks.clone()
+            case.never_resolved = never_resolved.clone()
+            case.outcome = Outcome { matched: .Some(sandbox.fence.matched.word()), resolved: resolved.clone() }
+            if not_read is .Some(why) {
+                case.outcome.state = if why.unsupported { "unsupported" } else { "failed" }
+                case.outcome.reason = .Some(why.why.clone())
+            } else {
+                changes.push(Pending { case: .Some(index), change: .Fence { sandbox: sandbox.clone() } })
+            }
+        },
+    }
+}
+
+priv fn removal(case: Option<u64>, id: str) -> Pending { Pending { case, change: .Remove { id: id.clone() } } }
+
+/// Whether the rules ic put in last are this policy's, under this baseline, and went in.
+priv fn stood_for(case: Case, baseline: ic.sandbox.egress.policy.Baseline) -> bool needs { awslc.Native } {
+    let .Some(last) = case.last else { return false }
+    let effective = ic.sandbox.egress.policy.effective_profile(case.held ?? ic.sandbox.egress.policy.Policy {}, baseline)
+    last.state == "enforced"
+        && last.holds_for(ic.sandbox.egress.policy.revision(case.held), effective.word(), baseline.never_allow)
+}
+
+/// Chains of sandboxes no longer on this engine go too, whichever side put them in. Docker is asked which are on it only
+/// after the table was read: one that another ic made and fenced in between is on both. A sandbox this side remembers is
+/// not swept, since Compose removes a container before it makes the next one; the round settles it.
+priv fn sweep(cases: [Case], table: [str], mut changes: Vec<Pending>)
+    needs { awslc.Native, ic.docker.Cli, std.sys.Fs }
+{
+    let known: Vec<str> = [case.id.clone() for case in cases]
+    if table.all({ id => known.contains(id) }) { return }
+    let .Some(all) = ic.sandbox.live_slugs() else { return }
+    all.append_move(ic.sandbox.egress.status.remembered())
+    for slug in all { known.push(ic.sandbox.egress.render.id(slug)) }
+    for id in table { if !known.contains(id) { changes.push(removal(.None, id)) } }
+}
+
+/// Puts the changes in, in one transaction; when it is refused, each sandbox's alone, so one sandbox's refusal fails
+/// only that sandbox.
+priv fn apply(
+    mut cases: Vec<Case>,
+    changes: [Pending],
+    images: ic.sandbox.egress.helper.Images,
+    follower: Option<ic.sandbox.egress.follower.Follower>,
+) needs { ic.Device } {
+    let all: Vec<ic.sandbox.egress.render.Change> = [pending.change.clone() for pending in changes]
+    let whole = nft(all, images, follower)
+    let alone = whole is .Failed { .. } && changes.len() > 1
+    for pending in changes {
+        let came = if alone { nft([pending.change.clone()], images, follower) } else { whole.clone() }
+        let .Some(index) = pending.case else { continue }
+        let fenced = pending.change is .Fence { .. }
+        match came {
+            .Ran { .. } => if fenced { cases[index].outcome.state = "enforced" },
+            .Unsupported { why } => {
+                cases[index].outcome.cleared = false
+                if fenced { cases[index].outcome.state = "unsupported"; cases[index].outcome.reason = .Some(why.clone()) }
+            },
+            .Failed { why } => {
+                cases[index].outcome.cleared = false
+                if fenced { cases[index].outcome.state = "failed"; cases[index].outcome.reason = .Some(why.clone()) }
+            },
+        }
+    }
+}
+
+/// One transaction, through a one-shot helper (every flow, the watch) or the follower's kept one.
+priv fn nft(
+    changes: [ic.sandbox.egress.render.Change],
+    images: ic.sandbox.egress.helper.Images,
+    follower: Option<ic.sandbox.egress.follower.Follower>,
+) -> ic.sandbox.egress.helper.Came needs { ic.Device } {
+    let script = ic.sandbox.egress.render.transaction(changes)
+    if follower is .Some(kept) { kept.nft(script) } else {
+        ic.sandbox.egress.helper.put(images, script)
+    }
+}
+
+/// Closes what failed, keeps what was done, and tells the sandbox. Answers its status.
+priv fn finish(
+    mut case: Case,
+    baseline: ic.sandbox.egress.policy.Baseline,
+    engine: ic.sandbox.egress.helper.Engine,
+    close: bool,
+) -> std.json.Value needs { ic.Device } {
+    let slug = case.seen.slug.clone()
+    let advisory: Option<bool> = if case.seen.container is .Some(box) { .Some(ic.sandbox.egress.facts.advisory(box)) } else { .None }
+    if case.outcome.stands { return ic.sandbox.egress.status.assemble(case.held, baseline, case.last, advisory) }
+    // A sandbox docker said nothing of may be another side's, unless this one holds something of it.
+    let may_run = case.seen.running() || (case.seen.unsure is .Some(_) && (case.held is .Some(_) || case.last is .Some(_)))
+    if close && case.outcome.state == "failed" && may_run {
+        case.outcome.reason = .Some(fail_closed(slug, case.outcome.reason ?? "its rules could not be put in"))
+    }
+    let now = ic.util.now_ms()
+    let blocked: Vec<std.json.Value> = if engine.table is .Held { json } {
+        ic.sandbox.egress.status.blocked(json, slug, now)
+    } else if case.last is .Some(last) { last.blocked.clone() } else { [] }
+    let effective = ic.sandbox.egress.policy.effective_profile(case.held ?? ic.sandbox.egress.policy.Policy {}, baseline)
+    let applied = ic.sandbox.egress.status.Applied {
+        revision: ic.sandbox.egress.policy.revision(case.held),
+        effective: effective.word(),
+        never_allow: baseline.never_allow.clone(),
+        state: case.outcome.state.clone(),
+        reason: case.outcome.reason.clone(),
+        matched: case.outcome.matched.clone(),
+        advisory,
+        applied_at: if case.outcome.state == "enforced" { .Some(now) } else { .None },
+        resolved: case.outcome.resolved.clone(),
+        blocked,
+        fenced_networks: case.fenced_networks.clone(),
+        never_resolved: case.never_resolved.clone(),
+    }
+    // Open, or a sandbox with no container left to fence: once nothing of it is in the table there is nothing to keep.
+    let gone = case.outcome.state == "off" || (case.outcome.state == "pending" && case.seen.inspected is .None)
+    if gone && case.outcome.cleared { ic.sandbox.egress.status.forget_applied(slug) } else {
+        ic.sandbox.egress.status.write_applied(slug, applied)
+    }
+    let shown = ic.sandbox.egress.status.assemble(case.held, baseline, .Some(applied), advisory)
+    if case.seen.running() { write_inside(slug, shown) }
+    shown
+}
+
+/// Stops a sandbox whose rules could not go in, saying why in its restart intent, and holds it stopped so nothing starts
+/// it again unfenced behind the owner's back. Answers the reason its status gives.
+fn fail_closed(slug: str, why: str) -> str needs { ic.Device } {
+    let container = ic.sandbox.container_of(slug)
+    let _ = ic.sandbox.intent.leave(container, .Stop, "the egress fence could not be put in: $why")
+    let _ = (try ic.docker.capture_bounded(["stop", container.clone()], STOP_LIMIT)).is_ok()
+    let running = still_running(container)
+    if running is .Some(_) {
+        let _ = (try ic.docker.capture_bounded(["kill", container.clone()], STOP_LIMIT)).is_ok()
+        running = still_running(container)
+    }
+    if (try ic.record.read(slug)) is .Ok(saved) {
+        let _ = (try ic.record.write(slug, ic.record.ChannelRecord { held: true, ..saved })).is_ok()
+    }
+    if running is .Some(said) {
+        let reason = "$why. Its egress policy fences it, and it could not be stopped ($said): it may be running unfenced. Stop it with docker stop $container."
+        ic.ui.Screen.warn("$slug may be running unfenced: $reason")
+        return reason
+    }
+    let reason = "$why. Its egress policy fences it, so it was stopped rather than left running unfenced; start it again once the cause is fixed (ic sandbox start $slug)."
+    ic.ui.Screen.warn("$slug was stopped: $reason")
+    reason
+}
+
+/// What says that it runs, `.None` once docker says that it does not.
+priv fn still_running(container: str) -> Option<str> needs { ic.docker.Cli } {
+    let state = try { ic.docker.container_read(container, "{{.State.Running}}")? } catch { e => return .Some(e.said) }
+    if state is .Some(said) && said.trim() != "false" { .Some("docker still has it running") } else { .None }
+}
+
+/// The status, inside the sandbox, for its daemon and agents to read: a report, which the sandbox changing changes no
+/// rule. Best effort and bounded: what answers in there is the sandbox's own, and must not hold up the next one's rules.
+priv fn write_inside(slug: str, shown: std.json.Value) needs { ic.docker.Cli } {
+    let script = "mkdir -p /run/intentic && cat > $STATUS_FILE.tmp && mv $STATUS_FILE.tmp $STATUS_FILE"
+    let args: Vec<str> = ["exec", "-i", ic.sandbox.container_of(slug), "sh", "-c", script]
+    let cmd = ic.docker.command(args).with_input(std.bytes.of_str(jsonx.encode(shown)))
+    let _ = (try bounded.Programs.capture(cmd, ic.docker.READ_LIMIT)).is_ok()
+}
+
+/// Settles those of `slugs` no flow of ic's holds: one that is held is left to that flow, which settles its rules when it
+/// is done. A lock that cannot be had at all is no reason to leave a sandbox unfenced.
+pub fn settle_free(slugs: [str], follower: Option<ic.sandbox.egress.follower.Follower>) needs { ic.Device } {
+    let holds: Vec<ic.sandbox.lock.Held> = []
+    let free: Vec<str> = []
+    for slug in slugs {
+        match move (try ic.sandbox.lock.hold(slug, .Skip)) {
+            .Ok(.Some(held)) => { holds.push(move held); free.push(slug.clone()) },
+            .Ok(.None) => (),
+            .Err(e) => { ic.ui.Screen.warn("$slug's lock could not be taken: ${e.said}"); free.push(slug.clone()) },
+        }
+    }
+    if free.len() > 0 { let _ = settle_closing(.Some(free), true, follower) }
+    holds.drain_with({ move held => held.release() })
+}

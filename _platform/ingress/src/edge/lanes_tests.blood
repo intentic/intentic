@@ -1,0 +1,115 @@
+/// A netd that predates `/tunnel/v2` dials `/tunnel/v1` on two lanes, and is served as it always was: a transfer rides the bulk
+/// lane when this machine holds it, the interactive one otherwise, and an upgrade crosses its HTTP/2 session.
+namespace ingress.edge
+
+test "a transfer and a preview's dev server ride bulk, and a call stays interactive" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let _ = s.dial_legacy(ID, "interactive", "", .Names)?
+        let _ = s.dial_legacy(ID, "bulk", "bulk", .Names)?
+        assert s.e.registry.lookup(ID, .Bulk) is .Some(_) && s.e.registry.size() == 1 && s.e.registry.ids() == [ID]
+        assert s.get(host_of(ID), "/workspace/media?path=a.mp4")?.body.starts_with("bulk ")
+        assert s.get("preview-web-$ID.$ZONE", "/src/main.ts")?.body == "bulk preview-web-$ID.$ZONE/src/main.ts"
+        assert s.get(host_of(ID), "/agents")?.body == "interactive ${host_of(ID)}/agents"
+    } }
+}
+
+test "a transfer rides the interactive lane while no bulk one is held, and an upgrade crosses it" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let sandbox: u64 = s.dial_legacy(ID, "interactive", "", .Names)?
+        assert s.get(host_of(ID), "/workspace/media?path=a.mp4")?.body.starts_with("interactive ")
+        let taken: u64 = s.upgrade(host_of(ID), "/ws", "echo")?
+        assert s.is_echoed(taken)?
+        assert s.last_seen(sandbox).text("upgrade") == .Some("echo") && s.last_seen(sandbox).text("host") == .Some(host_of(ID))
+        let declined: u64 = s.upgrade("nobody-$ID.$ZONE", "/ws", "echo")?
+        let answer: Answer = s.answer_within(declined, 0)?
+        assert answer.status == 502 && answer.body == "nope" && answer.field("x-intentic-edge") == ""
+        // Whoever leaves takes its stream along, and the tunnel keeps nothing of either.
+        s.l.reset(s.callers[taken].stream)
+        s.until("the upgrade to be over") { s => s.e.exchanges.len() == 0 }?
+        assert s.e.registry.size() == 1 && s.sandboxes[sandbox].cut == 1
+    } }
+}
+
+test "bodies stream through a legacy tunnel whole" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let size: u64 = 8 * 1024 * 1024
+        let _ = s.dial_legacy(ID, "big", "", .Big { bytes: size })?
+        let download: Answer = s.get(host_of(ID), "/big")?
+        assert download.body.len() == size && download.field("content-length") == "8388608"
+        let _ = s.dial_legacy(OTHER, "declares", "", .Declares)?
+        let upload: Answer = s.send("POST", host_of(OTHER), "/upload", [], Vec.filled(size, 121u8))?
+        assert upload.body == "declared 8388608"
+        assert s.e.exchanges.len() == 0
+    } }
+}
+
+test "an answer to an upgrade that is none refuses the browser and spares the tunnel" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let endless: str = "HTTP/1.1 101 x\r\nx: ${std.text.repeat("a", 70_000)}"
+        // The status to the CONNECT, the bytes after it, and whether it ends there.
+        let answers: [(u16, str, bool); 5] = [
+            (403, "", true),
+            (200, "HTTP/1.1 101 Switching", true),
+            (200, "SSH-2.0-nothing of the kind\r\n\r\n", false),
+            (200, "HTTP/1.1 403 x\r\ncontent-length: 4\r\ncontent-length: 5\r\n\r\nnope", false),
+            (200, endless, false),
+        ]
+        for (status, bytes, ends) in answers {
+            let sandbox: u64 = s.dial_legacy(ID, "odd", "", .Raw { status, bytes: bytes.clone(), ends })?
+            let asked: u64 = s.upgrade(host_of(ID), "/ws", "echo")?
+            let answer: Answer = s.answer_within(asked, 0)?
+            assert answer.status == 502 && answer.field("x-intentic-edge") == "dropped"
+            assert s.e.exchanges.len() == 0 && s.e.registry.size() == 1 && s.sandboxes[sandbox].ended is .None
+        }
+        // Bytes sent ahead belong to the protocol after the 101, also when the head comes in pieces.
+        let _ = s.dial_legacy(ID, "early", "", .Raw { status: 200, bytes: "HTTP/1.1 101 x\r\nupgrade: echo\r\nconnection: Upgrade\r\n\r\nfirst frame", ends: false })?
+        let early: u64 = s.upgrade(host_of(ID), "/ws", "echo")?
+        s.until("the first frame") { s => s.callers[early].body.len() == 11 }?
+        assert s.callers[early].status == 101 && s.callers[early].body == b"first frame".to_vec()
+        // One that never says anything is the browser's to wait for or to leave.
+        let _ = s.dial_legacy(ID, "mute", "", .Silent)?
+        let mute: u64 = s.call_at(s.port, asking("GET", host_of(ID), "/ws", [("connection", "Upgrade"), ("upgrade", "echo")]), [])
+        s.pass(60 * SECOND)?
+        assert !s.callers[mute].is_over && s.e.exchanges.len() >= 1
+        s.l.reset(s.callers[mute].stream)
+        s.until("nobody to wait") { s => s.e.exchanges.len() == 0 }?
+    } }
+}
+
+// Both doors take the one socket slot, so a netd that upgrades mid-flight displaces its own older tunnel either way, and a v2
+// tunnel carries every request whatever lane a legacy one left behind.
+test "a v2 tunnel displaces a legacy interactive lane and carries the transfers too" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let older: u64 = s.dial_legacy(ID, "v1", "", .Names)?
+        let _ = s.dial_legacy(ID, "v1-bulk", "bulk", .Names)?
+        let _ = s.dial(ID, "v2")?
+        s.until("the older one to be told") { s => s.sandboxes[older].ended is .Some(_) }?
+        assert ended_text(s.sandboxes[older].ended ?? .Dropped { why: "" }) == "Closed(Some(${tunnel.DISPLACED}))"
+        assert s.get(host_of(ID), "/workspace/media?path=a.mp4")?.body.starts_with("v2 ")
+        assert s.get(host_of(ID), "/agents")?.body.starts_with("v2 ")
+    } }
+}
+
+// Some of these netds never ping. An edge that only listened dropped them for silence every `DEAD_AFTER`. A `/tunnel/v2` netd
+// pings, and there the edge does only listen.
+test "the edge's own pings keep a legacy tunnel up" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let silent: u64 = s.dial_legacy(ID, "old", "", .Names)?
+        s.pass(3 * tunnel.DEAD_AFTER)?
+        assert s.sandboxes[silent].ended is .None && s.e.registry.ids() == [ID]
+        assert s.get(host_of(ID), "/")?.body.starts_with("old ")
+        assert tunnel.socket_options(.Edge).pings is .Never
+    } }
+}

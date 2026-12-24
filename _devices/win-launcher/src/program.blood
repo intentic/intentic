@@ -1,0 +1,62 @@
+/// Which file a launch starts, and the command line it starts it with.
+namespace launcher
+
+/// What CreateProcessW is given, both ended with their NUL.
+priv struct Start {
+    program: Vec<u16>
+    line: Vec<u16>
+}
+
+priv fn start_of(word: std.bytes.Bytes, arguments: Vec<Vec<u16>>) -> Start
+    needs { Kernel, std.sys.Env } fails { Refused } {
+    let program = find_program(wide(word))?
+    let path = program[..program.len() - 1]
+    if is_batch_file(if is_verbatim(path) { path.to_vec() } else { full_path(path) }) {
+        // By its full path, so that no cmd.exe beside the script or on the PATH is run instead.
+        let shell = in_directory(system_directory(), std.utf16.utf8_to_utf16("cmd.exe"))
+        return Start { program: ended(shell), line: ended(batch_line(path, arguments)?) }
+    }
+    Start { program, line: ended(program_line(wide(word), arguments)) }
+}
+
+/// The file `name` stands for. A path is that file, or that file with `.exe`; a bare name is looked for, as Windows
+/// would, everywhere but the current directory, where anybody may have left a file of that name.
+priv fn find_program(name: [u16]) -> Vec<u16> needs { Kernel, std.sys.Env } fails { Refused } {
+    if name.len() == 0 || is_separator(name[name.len() - 1]) { fail Refused { why: "program path has no file name" } }
+    let with_suffix = name.to_vec()
+    push_all(mut with_suffix, std.utf16.utf8_to_utf16(".exe"))
+    if name.any({ unit => is_separator(unit) }) {
+        if name.len() >= 4 && same_ignoring_case(name[name.len() - 4..], ".exe") { return path_for_starting(name) }
+        return existing(with_suffix) ?? path_for_starting(name)
+    }
+    let file = if contains(name, '.') { name.to_vec() } else { with_suffix }
+    for directory in search_directories() {
+        if existing(in_directory(directory, file)) is .Some(path) { return path }
+    }
+    fail Refused { why: "program not found" }
+}
+
+/// `path` in the form it is started by, if there is anything at it.
+priv fn existing(path: [u16]) -> Option<Vec<u16>> needs { Kernel } {
+    let candidate = path_for_starting(path)
+    if Kernel.file_attributes(candidate) == INVALID_ATTRIBUTES { .None } else { .Some(candidate) }
+}
+
+/// Where a bare name is looked for: beside this program, in the system's directories, then along the PATH.
+priv fn search_directories() -> Vec<Vec<u16>> needs { Kernel, std.sys.Env } {
+    let own: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+    own.truncate(Kernel.module_file_name(0, mut own, PATH_UNITS.to_u32()).to_u64())
+    let windows: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+    windows.truncate(Kernel.windows_directory(mut windows, PATH_UNITS.to_u32()).to_u64())
+    let found: Vec<Vec<u16>> = [parent_path(own).to_vec(), system_directory(), windows]
+    if std.sys.Env.var_bytes("PATH") is .Some(value) {
+        found.append_move(listed_directories(wide(value)))
+    }
+    found
+}
+
+priv fn system_directory() -> Vec<u16> needs { Kernel } {
+    let path: Vec<u16> = Vec.filled(PATH_UNITS, 0)
+    path.truncate(Kernel.system_directory(mut path, PATH_UNITS.to_u32()).to_u64())
+    path
+}

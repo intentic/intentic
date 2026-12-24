@@ -1,0 +1,30 @@
+namespace remoted.roots
+
+priv fn roots_with(set: Vec<(str, str)>) -> str needs { std.sys.Fs } fails { std.Malformed } {
+    let map: std.sys.EnvMap = std.sys.EnvMap.from(set)?
+    let found: Option<std.sys.RootSource> = provide { std.sys.Env.Fixed(move map), std.sys.TlsRoots.Empty } { of_this_computer() }
+    let .Some(.Pem { bytes }) = found else { return "the store" }
+    std.text.from_utf8(bytes.view_of().to_vec())?
+}
+
+test "SSL_CERT_FILE and SSL_CERT_DIR stand in for the computer's store, and what cannot be read is passed over" {
+    provide { std.sys.Host } {
+        let dir: str = std.path.join(std.sys.Env.var(if std.os.target() is .Windows { "TEMP" } else { "TMPDIR" }) ?? "/tmp", "remoted-roots-${std.sys.Process.pid()}")
+        std.sys.Fs.make_dir_all("$dir/one/deeper")?
+        std.sys.Fs.make_dir_all("$dir/two")?
+        std.sys.Fs.write("$dir/file.pem", std.bytes.of_str("F"))?
+        std.sys.Fs.write("$dir/one/b", std.bytes.of_str("B"))?
+        std.sys.Fs.write("$dir/one/a", std.bytes.of_str("A"))?
+        std.sys.Fs.write("$dir/two/c", std.bytes.of_str("C"))?
+        let between: str = if std.os.target() is .Windows { ";" } else { ":" }
+        assert roots_with([])? == "the store"
+        assert roots_with([("SSL_CERT_FILE", "")])? == "the store"
+        assert roots_with([("SSL_CERT_FILE", "$dir/file.pem")])? == "F\n"
+        assert roots_with([("SSL_CERT_DIR", "$dir/one$between$between$dir/none$between$dir/two")])? == "A\nB\nC\n"
+        assert roots_with([("SSL_CERT_FILE", "$dir/file.pem"), ("SSL_CERT_DIR", "$dir/two")])? == "F\nC\n"
+        // One that is set and holds nothing trusts nothing more: it does not bring the store back.
+        assert roots_with([("SSL_CERT_FILE", "$dir/none.pem")])? == ""
+        // Wine leaves the folders behind.
+        let _ = (try std.sys.Fs.remove_tree(dir)).is_ok()
+    }
+}

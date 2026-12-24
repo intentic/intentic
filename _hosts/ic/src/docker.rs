@@ -11,6 +11,9 @@ use crate::util::{bail, Fail, Result};
 /* The docker CLI as a subprocess — deliberately NOT a docker API crate. */
 
 mod credentials;
+#[cfg(test)]
+#[allow(dead_code)] // tests/common has it too, and uses the rest
+pub mod fake;
 
 /// When this account runs on our WSL engine, every `docker` child gets these — not the process environment
 /// (`set_var` would race prepare's download threads). Filled by `engine::adopt()` at startup and after install.
@@ -97,6 +100,8 @@ const ENGINE_VARS: [&str; 4] = [
 /// goes to the engine this account's sandboxes run on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
+    /// The one this process's own variables name, or docker's default.
+    Inherited,
     /// Whatever `docker` reaches with no engine variables: Docker Desktop on Windows.
     DockerDesktop,
     Intentic(EngineEnv),
@@ -106,6 +111,7 @@ pub enum Target {
 pub fn command_on(target: &Target, args: &[&str]) -> Command {
     let mut command = docker_command(args);
     match target {
+        Target::Inherited => {}
         Target::DockerDesktop => {
             for name in ENGINE_VARS {
                 command.env_remove(name);
@@ -120,6 +126,7 @@ pub fn command_on(target: &Target, args: &[&str]) -> Command {
 /// moving onto, and goes back on the way out.
 pub fn adopt_target(target: &Target) {
     match target {
+        Target::Inherited => set_intentic_engine(None),
         Target::DockerDesktop => {
             set_intentic_engine(None);
             forget_engine_vars();
@@ -173,8 +180,16 @@ pub fn bind_spec(path: &Path, rest: &str) -> Result<String> {
     }
 }
 
+/// What `docker` is called by. A unit test's is the scripted one of its own world, never this computer's (world.rs).
+fn docker_program() -> PathBuf {
+    #[cfg(test)]
+    return crate::world::docker_program();
+    #[cfg(not(test))]
+    PathBuf::from("docker")
+}
+
 fn docker_command(args: &[&str]) -> Command {
-    let mut command = Command::new("docker");
+    let mut command = Command::new(docker_program());
     command.args(args);
     command
 }
@@ -389,11 +404,11 @@ pub fn ask(args: &[&str], limit: Duration) -> Asked {
 
 /// Any command with a deadline — the host's own tools (`systemctl`, `tasklist.exe`, `df`) that a diagnosis asks.
 pub fn run_bounded(program: &str, args: &[&str], limit: Duration) -> Result<Bounded> {
+    if is_docker_program(program) {
+        return bounded(self::command(args), limit);
+    }
     let mut command = Command::new(program);
     command.args(args);
-    if is_docker_program(program) {
-        apply_intentic_env(&mut command);
-    }
     bounded(command, limit)
 }
 
@@ -947,7 +962,7 @@ pub fn container_absent(name: &str) -> bool {
 }
 
 /// How far apart the two reads that confirm a container gone are taken.
-pub const GONE_RECHECK: Duration = Duration::from_secs(10);
+pub const GONE_RECHECK: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 10_000 });
 
 /// Absence confirmed for a decision that undoes something on it (the probation watch going back): docker says no such
 /// container twice, [`GONE_RECHECK`] apart, and `docker ps -a` does not list the name either. Anything else is what the
@@ -1108,23 +1123,61 @@ pub fn exec_capture(container: &str, cmd: &[&str]) -> Option<String> {
 /// The old container's env, NUL-framed — `.Config.Env` is the values `docker run` was given plus the image's
 /// own ENV, which is precisely what the run contract replays. Template framing (not `tr`) because
 /// HOST_SSH_KEY is multi-line. Works on a STOPPED container: a daemon that broke badly enough left its
-/// container exited, and requiring it to run made the one flow that could fix it unreachable.
+/// container exited, and requiring it to run made the one flow that could fix it unreachable. Docker ends what a
+/// template printed with a newline, which is left out: a pair put behind these would begin with it, and the contract
+/// knows no `\nHOST_PLATFORM`.
 pub fn container_env_nul(container: &str) -> Result<Vec<u8>> {
-    let out = docker(&[
-        "inspect",
+    env_nul(&["inspect"], container)
+}
+
+fn env_nul(how: &[&str], target: &str) -> Result<Vec<u8>> {
+    let mut args = how.to_vec();
+    args.extend([
         "--format",
         "{{range .Config.Env}}{{.}}{{printf \"\\x00\"}}{{end}}",
-        container,
-    ])
-    .output()
-    .map_err(|err| Fail(format!("could not run docker: {err}")))?;
+        target,
+    ]);
+    let out = docker(&args)
+        .output()
+        .map_err(|err| Fail(format!("could not run docker: {err}")))?;
     if !out.status.success() {
         bail!(
-            "could not read the env of {container}: {}",
+            "could not read the env of {target}: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(out.stdout)
+    let mut env = out.stdout;
+    if env.last() == Some(&b'\n') {
+        env.pop();
+    }
+    Ok(env)
+}
+
+/// The values `docker run` was given for a container: its env ([`container_env_nul`]) without the pairs it has from its
+/// image. An environment image is built from a recipe the sandbox can write, and an `ENV` there would otherwise read as
+/// something the owner once asked for, a privilege or a bigger share of this computer, and be replayed as that. A pair
+/// that is in both counts as the image's: the image a recreate moves onto brings its own.
+pub fn given_env_nul(container: &str) -> Result<Vec<u8>> {
+    let whole = container_env_nul(container)?;
+    let Some(image) = inspect(container, "{{.Image}}") else {
+        bail!("docker did not say which image {container} runs, so what it was given cannot be told from what its image says.");
+    };
+    let own = env_nul(&["image", "inspect"], &image)?;
+    let own: std::collections::HashSet<&[u8]> = pairs_of(&own).collect();
+    let mut given = Vec::with_capacity(whole.len());
+    for pair in pairs_of(&whole).filter(|pair| !own.contains(pair)) {
+        given.extend_from_slice(pair);
+        given.push(0);
+    }
+    Ok(given)
+}
+
+/// The pairs of a NUL-framed env, each without its NUL.
+fn pairs_of(env: &[u8]) -> impl Iterator<Item = &[u8]> {
+    env.strip_suffix(&[0])
+        .unwrap_or(env)
+        .split(|byte| *byte == 0)
+        .filter(|pair| !pair.is_empty())
 }
 
 /// `docker cp` a file out of the container to `dest` — byte-exact (command substitution would strip trailing
@@ -1599,6 +1652,15 @@ mod tests {
         pull_retrying, pull_stop, refusal_of, too_old_to_unpack, wrong_container_platform,
         Presence, PullRefusal, Streamed,
     };
+
+    #[test]
+    fn an_env_ends_with_its_last_pair_and_not_with_the_newline_docker_puts_behind_it() {
+        let world = crate::world::World::new();
+        world.environment(&["A=1", "B=two\nlines"], &["PATH=/bin"]);
+        let whole = super::container_env_nul("c").unwrap();
+        assert_eq!(whole, b"PATH=/bin\0A=1\0B=two\nlines\0");
+        assert_eq!(super::given_env_nul("c").unwrap(), b"A=1\0B=two\nlines\0");
+    }
 
     #[test]
     fn the_containerd_store_is_read_off_the_driver_status_and_its_builds_export_zstd() {

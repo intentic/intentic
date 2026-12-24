@@ -70,7 +70,7 @@ if [ -n "$x11" ] && { ! command -v xwayland-satellite >/dev/null 2>&1 || ! comma
     exit 1
 fi
 
-# THE GPU (2026-12-06). The host hands a sandbox that may draw its DRM render nodes (ic's os/policy.rs), and the sandbox
+# THE GPU (2026-12-06). The host hands a sandbox that may draw its DRM render nodes (ic's os/policy.blood), and the sandbox
 # pins every process to rendering on the CPU by name (bin/gpu-run --software-env). An app on the owner's screen gets
 # those pins back off, each only while it still holds the sandbox's value, so it draws with Mesa on the real GPU: the
 # GPU, not the socket, is what native speed took (measured on z440, 2026-12-06). Not while GPU work is paused after a

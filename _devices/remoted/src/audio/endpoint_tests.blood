@@ -1,0 +1,37 @@
+namespace remoted.audio.endpoint
+
+test "a name is slugged and the system's id hashed into six hex digits" {
+    provide { awslc.Native } {
+        let id: str = of("Microphone Array (Realtek(R) Audio)", "{0.0.1.00000000}.{8d5c2b1e-0000-0000-0000-000000000001}")
+        assert id.starts_with("microphone-array-realtek-r-audio-") && id.len() == "microphone-array-realtek-r-audio-".len() + 6
+        assert is_one(id)
+        // Stable: the same device the same id, another device of the same name another.
+        assert id == of("Microphone Array (Realtek(R) Audio)", "{0.0.1.00000000}.{8d5c2b1e-0000-0000-0000-000000000001}")
+        assert id != of("Microphone Array (Realtek(R) Audio)", "{0.0.1.00000000}.{8d5c2b1e-0000-0000-0000-000000000002}")
+        // The six digits are the SHA-256's first three bytes, as `printf alsa_input.usb-mic | sha256sum` says them.
+        assert of("Blue Yeti", "alsa_input.usb-mic") == "blue-yeti-6157a9"
+    }
+}
+
+test "a long odd or empty name still makes an id the contract takes" {
+    assert slug("  Speakers (2- USB Audio)  ", "device") == "speakers-2-usb-audio"
+    assert slug("Głośniki", "device") == "g-o-niki"
+    assert slug("®™", "device") == "device"
+    let long: str = slug("Headphones with a remarkably long name from a vendor (Bluetooth)", "device")
+    assert long.len() <= SLUG_MAX && !long.ends_with("-")
+    // A gap that would end it is left out.
+    assert slug("${"a".repeat(40)} b", "device") == "a".repeat(40)
+    provide { awslc.Native } {
+        for name in ["", "-", "a", "x".repeat(200), "Mikrofon (Realtek® Audio)"] { assert is_one(of(name, "os")) }
+    }
+}
+
+test "only the contract's grammar is one" {
+    for refused in ["", "abc123", "-mic-abc123", "Mic-abc123", "mic-abc12", "mic-abc12g", "mic_abc123", "mic abc123", "${"a".repeat(42)}-abc123"] {
+        assert !is_one(refused)
+    }
+    assert is_one("${"a".repeat(41)}-abc123") && is_one("0-000000") && is_one("usb-audio-2-ffffff")
+    for refused in ["-a-abcdef", "mic_0a1b2c", "mic0a1b2c", "m c-0a1b2c", "mic-0a1b2c\n", "m\u{e9}c-0a1b2c", "a-abc-ef", "${"a".repeat(42)}-abcdef"] {
+        assert !is_one(refused)
+    }
+}

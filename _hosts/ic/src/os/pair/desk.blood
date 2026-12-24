@@ -1,0 +1,236 @@
+/// WHERE CODES ARE HANDED IN: the page's visitors on the local network and the console, waited on together.
+///
+/// One thread does it all. A visitor costs a place and its bytes, one address holds a few places at most, and nobody holds
+/// one past [[IO_LIMIT]], so a stranger on the network cannot keep the owner from the page.
+namespace ic.os.pair.desk
+
+/// What happens at the desk.
+@derive(Eq, Show)
+pub enum Word {
+    /// It is open: the port the page is served on, if on any, and what kept it from the ports before.
+    Open { page: Option<u16>, refused: Vec<(u16, str)> },
+    /// A visitor of the page asked for something. The reply is [[Reply.Answer]].
+    Asked { request: ic.os.pair.http.Request },
+    /// A line was typed on the console.
+    Typed { line: str },
+    /// The console closed.
+    Left,
+    /// Nothing, for [[LOOK]] at most.
+    Tick,
+}
+
+/// What follows from it.
+@derive(Eq, Show)
+pub enum Reply {
+    Go,
+    /// Go on, and leave the console to another program for now.
+    Hush,
+    Answer { bytes: Vec<u8> },
+    Over,
+}
+
+pub service Desk {
+    /// Serves the page on the first of `ports` that can be had, on every address, and reads the console if asked to, until
+    /// a reply is [[Reply.Over]].
+    fn sit(ports: [u16], console: bool, hear: (Word) -> Reply);
+}
+
+/// No page and nobody at the console.
+pub layer Desk.Nowhere: Desk {
+    fn sit(ports: [u16], console: bool, hear: (Word) -> Reply) {
+        let _ = hear(.Open { page: .None, refused: [(port, "no port to listen on") for port in ports] })
+        if console { let _ = hear(.Left) }
+        while !(hear(.Tick) is .Over) {}
+    }
+}
+
+pub layer Desk.AtDoor: Desk needs { reactor.System, std.os.Libc, std.sys.Clock, std.sys.Stdio } {
+    fn sit(ports: [u16], console: bool, hear: (Word) -> Reply) {
+        let refused: Vec<(u16, str)> = []
+        let lobby: Vec<Lobby> = []
+        defer shut_all(move lobby)
+        for port in ports {
+            match move (try Lobby.open(port)) {
+                .Ok(open) => { lobby.push(move open); break },
+                .Err(e) => refused.push((port, bounded.words(e.kind))),
+            }
+        }
+        let page: Option<u16> = if lobby.len() > 0 { .Some(lobby[0].port()) } else { .None }
+        if hear(.Open { page, refused: move refused }) is .Over { return }
+        let typed = Typing { open: console }
+        // allow(product-polling): the first sign-in on the console; the page's process and the files it writes are looked at
+        // while it is shown.
+        while true {
+            let said = hear(.Tick)
+            if said is .Over { return }
+            let listens = typed.open && !(said is .Hush)
+            if lobby.len() > 0 {
+                // A loop the system fails is no page any more; the console goes on.
+                if (try lobby[0].turn(LOOK, hear)).is_err() { shut_all(std.mem.take(mut lobby)) }
+                if listens && waits(0) { typed.read(hear) }
+            } else if listens {
+                if waits(LOOK.ns.to_u64() / 1_000_000) { typed.read(hear) }
+            } else {
+                std.sys.Clock.sleep(LOOK)
+            }
+        }
+    }
+}
+
+priv fn shut_all(move lobbies: Vec<Lobby>) needs { reactor.System } { for lobby in move lobbies { Lobby.shut(move lobby) } }
+
+/// How often whoever sits at the desk is asked for what else there is to do.
+const LOOK: std.time.Duration = std.time.millis(100)
+
+/// Whether the console has something to read, or closed, within so many milliseconds.
+priv fn waits(ms: u64) -> bool needs { std.os.Libc } {
+    if std.os.target() is .Windows { return false }
+    let watched = std.os.poll_batch(0, std.os.POLLIN)
+    (try std.os.Libc.poll(mut watched, std.ffi.CNfds.from_u64(1), ms.to_i32())) is .Ok(ready) && ready > 0
+}
+
+/// What is typed on the console, on its way to a line.
+struct Typing {
+    open: bool = true
+    line: Vec<u8> = []
+}
+
+/// Reads once and passes on every line that is whole. The end of what is typed ends the last one.
+fn Typing.read(mut t: Typing, hear: (Word) -> Reply) needs { std.sys.Stdio } {
+    let came = std.bytes.Bytes.new()
+    let got = (try std.sys.Stdio.read_in_max(mut came, ic.os.pair.code.PASTE_MAX)).ok() ?? 0
+    for b in came.view_of() {
+        if b == '\n' {
+            t.pass_on(hear)
+        } else if t.line.len() < ic.os.pair.code.PASTE_MAX {
+            t.line.push(b)
+        }
+    }
+    if got > 0 { return }
+    if t.line.len() > 0 { t.pass_on(hear) }
+    t.open = false
+    let _ = hear(.Left)
+}
+
+priv fn Typing.pass_on(mut t: Typing, hear: (Word) -> Reply) {
+    let bytes = std.mem.take(mut t.line)
+    let line = std.text.from_utf8_lossy(bytes)
+    let _ = hear(.Typed { line })
+}
+
+/// How long a request may take to arrive, and how long its answer to leave.
+const IO_LIMIT: std.time.Duration = std.time.seconds(10)
+/// Visitors at once, and those of one address: a browser takes six connections at a time.
+const PLACES: u64 = 64
+const EACH: u64 = 12
+
+@derive(Copy, Eq, Show)
+priv enum Who { Door, Visitor { place: u64 } }
+
+/// One connection. A place is an index in [[Lobby.visits]] and is somebody else's once its visit ended.
+priv struct Visit {
+    stream: reactor.Stream = reactor.Stream.none()
+    from: std.sys.IpAddr = .V4(std.sys.Ipv4Addr.LOCALHOST)
+    heard: ic.os.pair.http.Heard = ic.os.pair.http.Heard {}
+    /// It has its answer, and only has to take it and close.
+    answered: bool = false
+    /// When its time is over. Zero for a free place.
+    by: u64 = 0
+}
+
+/// The page's listener and who came.
+linear struct Lobby {
+    l: reactor.Loop<Who, u8>
+    listener: reactor.Listener
+    visits: Vec<Visit> = []
+}
+
+fn Lobby.open(port: u16, at: std.sys.Ipv4Addr = std.sys.Ipv4Addr.UNSPECIFIED) -> Lobby needs { reactor.System } fails { reactor.Failed } {
+    let l: reactor.Loop<Who, u8> = reactor.Loop.open<Who, u8>(reactor.Config { stream_bytes: 16 * 1024 })?
+    errdefer reactor.Loop.shut<Who, u8>(move l)
+    let listener = l.listen(.Ip { addr: std.sys.SocketAddr.from_ip(.V4(at), port) }, .Door, reactor.ListenOptions {})?
+    Lobby { l: move l, listener }
+}
+
+fn Lobby.port(b: Lobby) -> u16 needs { reactor.System } { b.l.port_of(b.listener) }
+
+fn Lobby.shut(move b: Lobby) needs { reactor.System } {
+    let Lobby { l, .. } = move b
+    l.shut()
+}
+
+/// Waits for what happens next, at most `patience`, and answers it.
+fn Lobby.turn(mut b: Lobby, patience: std.time.Duration, hear: (Word) -> Reply) needs { reactor.System } fails { reactor.Failed } {
+    let events: Vec<reactor.Event<Who, u8>> = []
+    b.l.wait(mut events, .Some(patience.ns.to_u64()))?
+    for event in events {
+        match event {
+            .Accepted { stream, .. } => b.enter(stream),
+            .Readable { who: .Visitor { place }, stream } => if b.visits[place].stream == stream { b.listen(place, hear) },
+            .Closed { who: .Visitor { place }, stream, .. } => if b.visits[place].stream == stream { b.visits[place] = Visit {} },
+            _ => (),
+        }
+    }
+    let now = b.l.now()
+    for place in 0..b.visits.len() {
+        let by = b.visits[place].by
+        if by == 0 || now < by { continue }
+        if b.visits[place].answered || b.visits[place].heard.bytes.len() == 0 {
+            b.leave(place)
+        } else {
+            b.say(place, ic.os.pair.http.not_understood())
+        }
+    }
+}
+
+/// Somebody connected. Past the limits they are cut off without a word.
+priv fn Lobby.enter(mut b: Lobby, stream: reactor.Stream) needs { reactor.System } {
+    let .Some(peer) = b.l.peer(stream) else { b.l.reset(stream); return }
+    let from = peer.ip()
+    let free: Option<u64> = .None
+    let taken = 0u64
+    let theirs = 0u64
+    for place in 0..b.visits.len() {
+        if b.visits[place].by == 0 { free = .Some(place); continue }
+        taken += 1
+        if b.visits[place].from == from { theirs += 1 }
+    }
+    if taken >= PLACES || theirs >= EACH { b.l.reset(stream); return }
+    let place = free ?? b.visits.len()
+    if free is .None { b.visits.push(Visit {}) }
+    b.l.rename(stream, .Visitor { place })
+    b.visits[place] = Visit { stream, from, by: b.l.now() + IO_LIMIT.ns.to_u64() }
+}
+
+/// Something came from a visitor. What comes behind its request is read and dropped: a connection closed over unread bytes
+/// is cut off under its answer.
+priv fn Lobby.listen(mut b: Lobby, place: u64, hear: (Word) -> Reply) needs { reactor.System } {
+    let stream = b.visits[place].stream
+    let came = b.l.input(stream).to_vec()
+    b.l.skip(stream, came.len())
+    if b.visits[place].answered { return }
+    let got = try b.visits[place].heard.take(came)
+    if got is .Ok(.Some(request)) {
+        let reply = hear(.Asked { request: request.clone() })
+        let .Answer { bytes } = reply else { b.leave(place); return }
+        b.say(place, bytes)
+    } else if got.is_err() {
+        b.say(place, ic.os.pair.http.not_understood())
+    } else if b.l.is_ended(stream) {
+        if b.visits[place].heard.bytes.len() == 0 { b.leave(place) } else { b.say(place, ic.os.pair.http.not_understood()) }
+    }
+}
+
+priv fn Lobby.say(mut b: Lobby, place: u64, bytes: [u8]) needs { reactor.System } {
+    let stream = b.visits[place].stream
+    b.l.resize(stream, std.num.max(bytes.len(), 16 * 1024))
+    let _ = b.l.write(stream, bytes)
+    b.l.finish(stream)
+    b.visits[place].answered = true
+    b.visits[place].by = b.l.now() + IO_LIMIT.ns.to_u64()
+}
+
+priv fn Lobby.leave(mut b: Lobby, place: u64) needs { reactor.System } {
+    b.l.reset(b.visits[place].stream)
+    b.visits[place] = Visit {}
+}

@@ -1,0 +1,220 @@
+namespace ic.engine.installing
+
+/// This account with nothing of the engine on it, in front of a WSL that does as it is told.
+priv fn bare() needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.account()
+    ic.engine.fetch.ensure_dir(ic.engine.paths.cache_dir() ?? "")?
+    bounded.Script.on("wsl.exe", bounded.said(""))
+}
+
+/// The client's three files here, in one line.
+priv fn pair() -> str needs { std.sys.Env, std.sys.Fs } {
+    let dir = ic.engine.paths.tls_dir() ?? ""
+    std.text.join([ic.files.text(ic.files.join(dir, name)) ?? "-" for (name, _) in CLIENT_FILES], " ")
+}
+
+/// `/tls` as an earlier install left it.
+priv fn earlier_pair() needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    for (name, _) in CLIENT_FILES {
+        ic.engine.fake.put(ic.files.join(ic.engine.paths.tls_dir() ?? "", name), b"-----BEGIN old")?
+    }
+}
+
+test "the certificates are made in the distro, and the clients three come out of it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bare()?
+        for name in ["ca", "client-cert", "key"] {
+            bounded.Script.on("wsl.exe -d d -u root --exec cat $TLS_DIR/$name.pem", bounded.said("-----BEGIN $name"))
+        }
+        generate_tls("d")?
+        assert pair() == "-----BEGIN ca -----BEGIN client-cert -----BEGIN key"
+        assert client_tls_complete()
+        // A key that never leaves the distro: the authority's and the server's.
+        assert !bounded.Script.lines().any({ line => line.contains("cat $TLS_DIR/ca-key.pem") })
+        assert !bounded.Script.lines().any({ line => line.contains("cat $TLS_DIR/server-key.pem") })
+    }
+}
+
+test "a pair whose making was cut short is no pair" {
+    // The making failed.
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bare()?
+        earlier_pair()?
+        assert client_tls_complete()
+        bounded.Script.on("wsl.exe -d d -u root --exec sh", bounded.refused(1, "openssl: not found"))
+        assert (try generate_tls("d")).err() == .Some(ic.Fail { said: "TLS generation failed: openssl: not found" })
+        assert pair() == "- - -"
+    }
+    // Each of the copies failed.
+    for (at, left) in [("ca", "- - -"), ("client-cert", "ca - -"), ("key", "ca client-cert -")] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            bare()?
+            earlier_pair()?
+            for name in ["ca", "client-cert", "key"] {
+                let answer = if name == at { bounded.refused(1, "WSL is busy") } else { bounded.said(name) }
+                bounded.Script.on("wsl.exe -d d -u root --exec cat $TLS_DIR/$name.pem", answer)
+            }
+            assert (try generate_tls("d")).err() == .Some(ic.Fail { said: "WSL is busy" })
+            assert pair() == left
+            assert !client_tls_complete()
+        }
+    }
+}
+
+test "the docker cli comes out of the zip, over one that runs" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bare()?
+        assert (try install_cli()).err() == .Some(ic.Fail { said: "docker CLI zip missing from the engine cache." })
+        let cache = ic.engine.paths.cache_dir() ?? ""
+        ic.engine.fake.put(ic.files.join(cache, ic.engine.pins.cli_zip_name()), b"zip")?
+        let extract = ic.files.join(cache, ic.engine.pins.CLI_EXTRACT)
+        let bin = ic.engine.paths.bin_dir() ?? ""
+        // What an earlier run left where the zip goes is not what is installed.
+        ic.engine.fake.put(ic.files.join(extract, "docker/docker.exe"), b"planted")?
+        bounded.Script.on("powershell", bounded.said(""))
+        assert (try install_cli()).err() is .Some(e) && e.said.starts_with("could not install docker.exe: ")
+        assert !ic.files.exists(ic.files.join(bin, "docker.exe"))
+        assert !ic.files.exists(extract)
+        bounded.Script.on("powershell", bounded.refused(1, "The archive is damaged."))
+        bounded.Script.on("powershell", bounded.refused(1, "The archive is damaged."))
+        assert (try install_cli()).err() is .Some(_)
+        assert !ic.files.exists(extract)
+    }
+}
+
+test "a program that somebody runs steps aside" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.put("/bin/docker.exe", b"-----BEGIN old")?
+        ic.engine.fake.put("/bin/part", b"new")?
+        place_program("/bin/part", "/bin/docker.exe")?
+        assert ic.files.text("/bin/docker.exe") == .Some("new")
+        assert !ic.files.exists("/bin/part")
+        // Nothing to put there: the old one is where it was.
+        assert (try place_program("/bin/part", "/bin/docker.exe")).is_err()
+        assert ic.files.text("/bin/docker.exe") == .Some("new")
+        assert !ic.files.exists("/bin/docker.exe.old")
+    }
+}
+
+test "the docker cli is current by what it says of itself" {
+    for (said, current) in [
+        ("Docker version ${ic.engine.pins.DOCKER_CLI_VERSION}, build x\n", true),
+        ("Docker version 1.0, build x\n", false),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            bare()?
+            assert !cli_current()
+            let docker = ic.files.join(ic.engine.paths.bin_dir() ?? "", "docker.exe")
+            ic.engine.fake.put(docker, b"docker")?
+            bounded.Script.on(docker, bounded.said(said))
+            assert cli_current() == current
+        }
+    }
+}
+
+test "buildx is the users own first, and then docker desktops" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bare()?
+        std.sys.Env.Test.set("ProgramFiles", "/programs")
+        std.sys.Env.Test.set("PROGRAMFILES", "/programs")
+        assert buildx_found() is .None
+        let system = ic.engine.paths.system_cli_plugins_dirs()
+        if system.len() > 0 {
+            ic.engine.fake.put(ic.files.join(system[0], BUILDX), b"theirs")?
+            assert buildx_found() == .Some(ic.files.join(system[0], BUILDX))
+        }
+        let own = ic.files.join(ic.engine.paths.user_cli_plugins_dir() ?? "", BUILDX)
+        ic.engine.fake.put(own, b"own")?
+        assert buildx_found() == .Some(own.clone())
+        // There is one, so nothing is fetched and nothing said.
+        ensure_buildx()?
+        assert ic.files.text(own) == .Some("own")
+    }
+}
+
+test "ic's own buildx leaves the docker folder, and the person's stays" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bare()?
+        let dir = ic.engine.paths.user_cli_plugins_dir() ?? ""
+        let config = ic.files.parent(dir) ?? ""
+        let plugin = ic.files.join(dir, BUILDX)
+        let ours = [(4u64, ic.util.sha256_hex(b"ours"))]
+        // Windows itself removes a folder that is empty, and knows nothing of the ones here.
+        let kept = std.os.target() is .Windows
+        assert forget_shipped(ours) is .None && !ic.files.exists(config)
+        ic.engine.fake.put(plugin, b"theirs")?
+        assert forget_shipped(ours) is .None && ic.files.text(plugin) == .Some("theirs")
+        // What else is in the folder keeps it.
+        ic.engine.fake.put(plugin, b"ours")?
+        ic.engine.fake.put(ic.files.join(config, "config.json"), b"{}")?
+        assert forget_shipped(ours) is .None
+        assert !ic.files.exists(plugin) && (kept || !ic.files.exists(dir))
+        assert ic.files.exists(ic.files.join(config, "config.json"))
+        std.sys.Fs.remove(ic.files.join(config, "config.json"))?
+        // One that a power cut emptied is ic's all the same.
+        ic.engine.fake.put(plugin, [0u8; 4])?
+        assert forget_shipped(ours) is .None && !ic.files.exists(plugin) && (kept || !ic.files.exists(config))
+    }
+}
+
+test "a buildx of ic's that was damaged counts for none, and any other is taken at its word" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let pinned = (ic.engine.pins.DOCKER_BUILDX_WINDOWS_BYTES, ic.engine.pins.DOCKER_BUILDX_WINDOWS_SHA256)
+        assert ic.engine.pins.DOCKER_BUILDX_WINDOWS_SHIPPED.any({ one => one.0 == pinned.0 && one.1 == pinned.1 })
+        let ours = [(4u64, ic.util.sha256_hex(b"ours"))]
+        let copies: [(Vec<u8>, Option<bool>)] = [
+            (b"ours".to_vec(), .Some(true)),
+            ([0u8; 4].to_vec(), .Some(false)),
+            (b"theirs".to_vec(), .None),
+        ]
+        for (bytes, whole) in copies {
+            ic.engine.fake.put("/buildx.exe", bytes)?
+            assert is_whole("/buildx.exe", ours) == whole
+        }
+        assert is_whole("/none.exe", ours) is .None
+    }
+}
+
+test "a record written again keeps the distros that use the engine" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bare()?
+        let first = write_record(2378, false, "intentic-engine")?
+        assert first.host == "tcp://127.0.0.1:2378" && !first.active && first.wsl.len() == 0
+        ic_client.engine.EngineRecord { wsl: ["Ubuntu"], ..first.clone() }.save()?
+        let second = write_record(2379, true, "intentic-engine")?
+        assert std.text.join(second.wsl, " ") == "Ubuntu"
+        assert ic.engine.fake.recorded()? == second
+    }
+}
+
+/// An install over what is there already, up to its start, which `ups` answers.
+priv fn over(ups: [bool]) needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    bare()?
+    std.sys.Env.Test.set("IC_ENGINE_AUTOSTART", "0")
+    ic.engine.fake.distros(["intentic-engine"], [])
+    earlier_pair()?
+    let docker = ic.files.join(ic.engine.paths.bin_dir() ?? "", "docker.exe")
+    ic.engine.fake.put(docker, b"docker")?
+    ic.engine.fake.put(ic.files.join(ic.engine.paths.user_cli_plugins_dir() ?? "", BUILDX), b"buildx")?
+    bounded.Script.on(docker, bounded.said("Docker version ${ic.engine.pins.DOCKER_CLI_VERSION}\n"))
+    for up in ups {
+        bounded.Script.on("docker version", if up { bounded.said("linux\n") } else { bounded.refused(1, "refused") })
+    }
+    bounded.Script.on("docker ps", bounded.said(""))
+    bounded.Script.on("reg", bounded.said(""))
+    bounded.Script.on_events(ic.engine.fake.KEEPER, [])
+}
+
+test "only what is missing is planned" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        over([])?
+        let found = facts("intentic-engine")
+        assert found.distro_registered && found.windows_client_tls_complete && found.distro_server_tls_paired
+        assert found.cli_current && found.buildx_present
+        // A file a power cut emptied is not there.
+        ic.engine.fake.put(ic.files.join(ic.engine.paths.tls_dir() ?? "", "key.pem"), b"")?
+        bounded.Script.on("wsl.exe -d intentic-engine -u root --exec sh -c cd /etc/intentic-engine/tls", bounded.refused(1, ""))
+        let less = facts("intentic-engine")
+        assert !less.windows_client_tls_complete && !less.distro_server_tls_paired
+    }
+}

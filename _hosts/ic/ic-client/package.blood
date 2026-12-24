@@ -1,0 +1,13 @@
+/// What `ic` says and how it is read: its events, a setup's plan, and one bounded run. Shared by `ic` and the desktop
+/// app. See README.md.
+Package {
+    name: "ic_client"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Process]
+    test_caps: [.Clock, .Env, .Fs, .Process]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "bounded", source: .Path { path: "../bounded" }, caps: [.Clock, .Env, .Fs, .Process], allow_ffi: true }
+        Dep { name: "jsonx", source: .Path { path: "../../../_shared/jsonx" } }
+    ]
+}

@@ -1,0 +1,191 @@
+/// Sandboxes moved between the engines of this device (`ic engine move --to intentic|docker-desktop`), and a move that
+/// was cut off undone.
+///
+/// A move stops and renames every sandbox of this side of the device, carries its images and its volumes, each compared
+/// with the original after, and has the ordinary recreate make it on the other engine, run line and health check
+/// included; the containers beside it go along. Only when every one is across does the device switch engines. Anything
+/// that fails puts all of them back and switches nothing. What moved stays behind, stopped, for [[KEEP_DAYS]]
+/// ([[cleanup]]), and moving back is another move: data on the engine a move leaves is never deleted by it.
+namespace ic.engine.moves
+
+pub fn run(to: str, yes: bool) needs { ic.Device } fails { ic.Fail } {
+    if !(std.os.target() is .Windows) {
+        fail ic.Fail {
+            said: "moving sandboxes between engines is for Windows PCs: run it from Windows (the desktop app does), not from inside WSL.",
+        }
+    }
+    run_on_pc(to, yes, installed())?
+}
+
+fn run_on_pc(to: str, yes: bool, here: Installed) needs { ic.Device } fails { ic.Fail } {
+    let to = match ic.engine.Kind.parse(to) {
+        .Some(.Intentic) => ic.engine.Kind.Intentic,
+        .Some(.DockerDesktop) => ic.engine.Kind.DockerDesktop,
+        _ => fail ic.Fail { said: "move to `intentic` or `docker-desktop`, not '$to'." },
+    }
+    // A move cut off before is undone first: it left sandboxes renamed aside, which this one would refuse to carry.
+    let _ = recover(false)?
+    let from = active()
+    if from == to {
+        ic.ui.Screen.begin(TITLE, [], .None)
+        let _ = try cleanup_of(.Expired, true)
+        ic.ui.Screen.finished("moved", .None, "this device's sandboxes already run on ${to.name()}", [])
+        return
+    }
+    if load_journal().moving is .Some(_) { fail busy() }
+    let log = ic.logfile.Log.create_named("engine", "move")?
+    defer log.close()
+    log.line("move from ${from.id()} to ${to.id()}")
+    let target = ready_target(to, here, log)?
+    // No Docker Desktop, and no engine answering where it would: nothing can be on it, and waiting for one that is not
+    // installed would be five minutes of nothing. Not so with Rancher Desktop installed and stopped: its sandboxes are
+    // there, and switching would leave them where no `docker` looks.
+    if from is .DockerDesktop && !here.docker_desktop && !here.own_engine && !answers(.DockerDesktop) {
+        switch(to)?
+        return nothing_to_carry("no other engine here to carry sandboxes from", to)
+    }
+    let source = ready_source(from)?
+    let ends = Ends { source, target, from: .of(from), to: .of(to) }
+    let plan = plan(ends.source, .Some(ends.target.clone()), ends.from, log)?
+    if to is .Intentic { for sandbox in plan.sandboxes { refuse_gpu(sandbox)? } }
+    for (slug, kept_by) in plan.left_alone {
+        ic.ui.Screen.note("$slug is kept by ic on $kept_by, which reaches Docker Desktop by itself: it stays there.")
+    }
+    if plan.sandboxes.is_empty() {
+        switch(to)?
+        return nothing_to_carry("no sandbox to carry", to)
+    }
+    check_space(plan, ends.to)?
+    if !asked(plan, from, to, yes)? {
+        ic.ui.Screen.cancelled()
+        return
+    }
+    ic.ui.Screen.begin(TITLE, [], .None)
+    // The sandboxes are held before the journal says that they move: while one is waited for, nothing has begun.
+    let held = hold_all(slugs_in(plan))?
+    defer held.drain_with({ move one => one.release() })
+    read_again(mut plan, ends.source)?
+    begin_entry(ends.from, ends.to, log)?
+    carry_all(plan, ends, to, log)?
+    if to is .DockerDesktop {
+        // Nothing runs on our engine now but the copies kept for the days: it rests until cleanup needs it.
+        let _ = try ic.engine.rest(RESTING)
+    }
+    let back = if from is .Intentic { "intentic" } else { "docker-desktop" }
+    say("", "done", [("engine", ic.json.str(to.id())), ("count", ic.json.num(plan.sandboxes.len()))])
+    ic.ui.Screen.finished(
+        "moved",
+        .None,
+        "This device now runs its sandboxes on ${to.name()}. ${from.name()}'s copies stay, stopped, for $KEEP_DAYS days.",
+        [("remove copies sooner", "ic engine cleanup --now"), ("move them back", "ic engine move --to $back")],
+    )
+    if to is .Intentic {
+        ic.ui.Screen.note(
+            "Docker Desktop no longer runs any of Intentic's sandboxes: quit it, or uninstall it if you do not use it yourself, to give its memory back. Rollback targets kept on Docker Desktop did not come along: a rollback downloads that version instead.",
+        )
+    }
+}
+
+priv fn refuse_gpu(sandbox: Sandbox) fails { ic.Fail } {
+    if !uses_gpu(sandbox.inspect, sandbox.given) { return }
+    fail ic.Fail {
+        said: "${sandbox.slug} uses this device's GPU, which the intentic engine cannot pass through yet. It stays on Docker Desktop, and so does this device: nothing was moved.",
+    }
+}
+
+fn slugs_in(plan: Plan) -> Vec<str> { [sandbox.slug.clone() for sandbox in plan.sandboxes] }
+
+/// `1 sandbox`, `3 sandboxes`.
+fn sandboxes(count: u64) -> str { if count == 1 { "1 sandbox" } else { "$count sandboxes" } }
+
+const TITLE: str = "move sandboxes between container engines"
+
+fn busy() -> ic.Fail {
+    ic.Fail { said: "another move between engines is running on this device; wait for it to finish." }
+}
+
+priv fn nothing_to_carry(why: str, to: ic.engine.Kind) needs { ic.ui.Screen } {
+    let said = "$why — this device now runs its sandboxes on ${to.name()}"
+    ic.ui.Screen.begin(TITLE, [], .None)
+    ic.ui.Screen.plain("$said.")
+    ic.ui.Screen.finished("moved", .None, said, [])
+}
+
+priv fn asked(plan: Plan, from: ic.engine.Kind, to: ic.engine.Kind, yes: bool) -> bool
+    needs { ic.tty.Person, ic.ui.Screen } fails { ic.Fail }
+{
+    ic.ui.confirm(
+        "Move ${sandboxes(plan.sandboxes.len())} (${std.text.join(slugs_in(plan), ", ")}, ${gigabytes(plan.bytes)}) from ${from.name()} to ${to.name()}?",
+        "Each is stopped while its files are copied. ${from.name()} keeps its copy for $KEEP_DAYS days.",
+        yes,
+    )?
+}
+
+/// Writes down that this move runs, which keeps every other ic away from the sandboxes until it is over.
+fn begin_entry(from: Place, to: Place, log: ic.logfile.Log) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let now = ic.util.now_ms()
+    let first = false
+    update_journal({ mut journal =>
+        if journal.moving is .None {
+            first = true
+            journal.moving = .Some(Moving {
+                pid: std.os.current_pid(),
+                to: to.id(),
+                started: now,
+                heartbeat: now,
+                from: .Some(from.id()),
+                log: .Some(log.path.clone()),
+                progress: .Some([]),
+            })
+        }
+    })?
+    if !first { fail busy() }
+}
+
+fn say_begin(slug: str, index: u64, count: u64, bytes: u64) needs { ic.ui.Screen } {
+    say(slug, "begin", [("index", ic.json.num(index)), ("count", ic.json.num(count)), ("bytes", ic.json.num(bytes))])
+}
+
+/// Every sandbox across, and the device on the other engine; or all of them back.
+priv fn carry_all(plan: Plan, ends: Ends, to: ic.engine.Kind, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let carried: Vec<Carried> = []
+    let done = try {
+        for i in 0..plan.sandboxes.len() {
+            let sandbox = plan.sandboxes[i].clone()
+            say_begin(sandbox.slug, i, plan.sandboxes.len(), sandbox.bytes)
+            carried.push(Carried { slug: sandbox.slug.clone() })
+            let moved = try move_one(sandbox, ends, mut carried[i], log)
+            if moved is .Err(e) { fail ic.Fail { said: "${sandbox.slug}: ${e.said}" } }
+        }
+        switch(to)?
+        Result<(), ic.Fail>.Ok(())
+    } catch { e => .Err(e) }
+    if done is .Err(e) { fail put_back(carried, ends, e.said, log) }
+    // The device has switched. Should the journal not take it, the next ic reads the entry as a move that finished.
+    ic.docker.Route.adopt(ends.target)
+    let now = ic.util.now_ms()
+    update_journal({ mut journal => record_finished(mut journal, carried, ends.from, ends.to, now) })?
+}
+
+/// Undoes what was carried, and answers what the person is told of it.
+priv fn put_back(carried: [Carried], ends: Ends, reason: str, log: ic.logfile.Log) -> ic.Fail needs { ic.Device } {
+    ic.docker.Route.adopt(ends.source)
+    ic.ui.Screen.step("undo", "the move stopped ($reason) — putting every sandbox back on ${ends.from.name()}…")
+    let undone = try undo_all(carried, ends.source, .Some(ends.target.clone()), ends.to, log)
+    let fix = match undone {
+        .Ok(left) => {
+            let _ = try update_journal({ mut journal => journal.moving = .None })
+            if left.is_empty() {
+                "every sandbox is back on ${ends.from.name()} as it was, and this device still runs on it. Log: ${log.path}"
+            } else {
+                "this device still runs on ${ends.from.name()}, with this left to do: ${std.text.join(left, "; ")}. Log: ${log.path}"
+            }
+        },
+        .Err(e) => {
+            leave_it()
+            "not every sandbox could be put back: ${e.said}. Run `ic engine move --abort` to try again. Log: ${log.path}"
+        },
+    }
+    say("", "failed", [("reason", ic.json.str(reason))])
+    ic.Fail { said: ic.ui.explain("the move to ${ends.to.name()} did not finish", .Some(reason.clone()), .Some(fix)) }
+}

@@ -1,0 +1,63 @@
+namespace ic.commands
+
+@derive(Copy, Eq, Show)
+pub enum Docker {
+    Prepare { yes: bool, dry_run: bool },
+}
+
+pub fn Docker.read(m: ic.cli.Matches, at: u64) -> Docker fails { Unread } {
+    match m.word(at) {
+        "prepare" => .Prepare { yes: m.on("yes"), dry_run: m.on("dry_run") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+/// `ic docker`: its commands and arguments, and what the help says of them.
+priv fn docker_spec() -> ic.cli.Spec {
+    ic.cli.family("docker", "Docker on this device — what it needs, and getting it there", [
+        ic.cli.command("prepare", """
+            Check every prerequisite for running a sandbox on this device and, with consent, put them right
+            """, [
+            ic.cli.flag("yes", """
+                Go ahead without asking (the shims and the desktop app pass this; INSTALL_DOCKER=1 also works)
+                """).short("y").also("force"),
+            ic.cli.flag("dry_run", "Report what is wrong and change nothing"),
+        ]),
+    ])
+}
+
+@derive(Eq, Show)
+pub enum Image {
+    Prefetch { image: Option<str> },
+    Load { image: Option<str> },
+}
+
+pub fn Image.read(m: ic.cli.Matches, at: u64) -> Image fails { Unread } {
+    match m.word(at) {
+        "prefetch" => .Prefetch { image: m.text("image") },
+        "load" => .Load { image: m.text("image") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+/// `ic image`: its commands and arguments, and what the help says of them.
+priv fn image_spec() -> ic.cli.Spec {
+    ic.cli.family("image", "The sandbox image, ahead of Docker", [
+        ic.cli.command("prefetch", """
+            Download the sandbox image's layers into a cache before Docker is installed or running, resuming whatever
+            an earlier run left; `ic sandbox connect` loads that cache instead of pulling
+            """, [
+            ic.cli.option("image", """
+                The image to fetch (default: SANDBOX_IMAGE, else ghcr.io/intentic/sandbox:stable)
+                """),
+        ]),
+        ic.cli.command("load", """
+            Load what `prefetch` fetched into Docker now, finishing it first (`ic sandbox connect` does this itself at
+            its pull)
+            """, [
+            ic.cli.option("image", """
+                The image to load (default: SANDBOX_IMAGE, else ghcr.io/intentic/sandbox:stable)
+                """),
+        ]),
+    ])
+}

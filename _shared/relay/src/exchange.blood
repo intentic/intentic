@@ -1,0 +1,34 @@
+/// One HTTP/1.1 exchange passed on from the stream it came by to another: a tunnel's stream, a peer's TCP connection, a
+/// socket to Node or a dev server. An upgrade is no special case for the caller: when the far side answers 101 the two
+/// streams are spliced, whatever carries either.
+namespace relay
+
+/// Sends the `request` that came by `near` to `far`, which speaks HTTP already (`reactor.Loop.speak_http`) and may have done
+/// so for an exchange before this one. The body follows by itself. False when `far` cannot take it, which a connection
+/// kept from before may have come to only now; `near` still waits for its answer then, as it does when `far` breaks
+/// before its `Response`. A client that leaves before the answer breaks `far`. Say `for_next_hop` first.
+pub fn ask<T: Copy + std.Storable, M: std.Portable>(
+    mut l: reactor.Loop<T, M>, near: reactor.Stream, far: reactor.Stream, request: reactor.http1.Request,
+) -> bool {
+    if !l.ask(far, request) { return false }
+    // The caller's side outlives the far side, so that there is somebody to tell what became of it.
+    l.pipe(near, far, .Own)
+    l.tie(far, near)
+    true
+}
+
+/// Passes the `response` that came by `far` on to `near`, and its body after it. A 101 keeps the fields of its upgrade and
+/// splices the two; any other answer loses what does not cross a hop. When `far` breaks off in the middle, `near` is broken
+/// off too, and a client that leaves breaks `far`. False when the client has left already.
+pub fn answer<T: Copy + std.Storable, M: std.Portable>(
+    mut l: reactor.Loop<T, M>, near: reactor.Stream, far: reactor.Stream, move response: reactor.http1.Response,
+) -> bool needs { reactor.System } {
+    let upgraded: bool = response.status == 101
+    if !upgraded { strip_hop_by_hop(mut response.headers) }
+    if !l.respond(near, response) {
+        l.reset(far)
+        return false
+    }
+    if upgraded { l.splice(near, far) } else { l.pipe(far, near, .Shared) }
+    true
+}

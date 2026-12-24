@@ -1,0 +1,513 @@
+/// THE RELEASES AN UPDATE LEAVES BEHIND. A release moves `ghcr.io/intentic/sandbox:stable`, and the pull that takes it
+/// (an update, or the background prepare of each release whether or not it is ever applied) leaves the image the tag
+/// named before with no name at all. So does the `tools` image a layered build pulls by digest ([[ic.sandbox.layered]]),
+/// and a rollback pin whose tag tidy removed. Left alone, every release keeps another ~3 GB per-commit stage, and the
+/// whole image when `tools` moved, until the disk runs short and the updates themselves stop.
+///
+/// An image goes only when all of this holds:
+///
+/// - it has no tag, and it is ours: docker holds it under ghcr.io/intentic/sandbox's digest, or, where docker keeps no
+///   digest for an image that lost its tag (the containerd store, Docker's default), the registry serves that very id.
+///   So what goes can always be pulled again, and a person's own build, one made FROM ours included, is never taken for
+///   a release;
+/// - no container on the engine runs it: running, stopped, parked, in the trash, moved away, or anybody else's;
+/// - no record names it: this home's, and the copies each sandbox's volume carries, whichever side keeps the sandbox
+///   (the release a live update put in is named there and nowhere else, [[ic.sandbox.live_apply.applied]]);
+/// - no image that stays is built on it or names it (an environment build names its base, a release its `tools`);
+/// - it was already unused at a round a day ago, so an update, a move or a pull under way on any side keeps what it
+///   holds;
+/// - no other ic run holds a sandbox here.
+///
+/// A question docker does not answer ends the step for this round, and `docker rmi` runs without -f, so docker's own
+/// refusal stands behind all of it.
+///
+/// An engine this device's sandboxes moved off is cleared by the same rule ([[ic.engine.moves]]), where ic's own tags of
+/// sandboxes no longer there go too ([[left_behind]]).
+namespace ic.sandbox.superseded
+
+/// How long an image must have been seen unused before it goes: short of a day, so the daily round after the one that
+/// first saw it takes it whatever minute it runs at.
+pub const GRACE_MS: u64 = 20 * 60 * 60 * 1000
+
+/// The longest one docker read here may take.
+const LIMIT: std.time.Duration = std.time.seconds(60)
+
+/// Images inspected in one call: a command line of ids stays far below Windows' 32,767 characters.
+const AT_ONCE: u64 = 100
+
+/// The hex characters of an id that name it: what ic's own pin tags carry.
+const SHORT_ID: u64 = 12
+
+/// The files on a sandbox's volume that name images ([[ic.sandbox.mirror]], [[ic.sandbox.live_apply.applied]]).
+const VOLUME_RECORDS: [str; 3] = ["/history/.ic/channel", "/history/.ic/channel.before", "/history/.ic/applied"]
+
+/// How much of such a file is read. A record is a few lines; the volume is the sandbox's own to write, and a file of
+/// gigabytes put there must neither fill this process nor hold every other sandbox's round up.
+const RECORD_BYTES: u64 = 1024 * 1024
+
+/// Whether the registry still serves an image ([[ic.image_cache.published]]). A failure is no answer.
+priv shareable service Registry {
+    fn serves(id: str) -> bool fails { ic.Fail };
+}
+
+priv layer TheRegistry: Registry needs { awslc.Native, fetch.Http, std.sys.Clock } {
+    fn serves(id: str) -> bool fails { ic.Fail } { ic.image_cache.published(id)? }
+}
+
+/// What a look did, or in a dry run would do.
+@derive(Eq, Show)
+pub enum Swept {
+    Removed { images: Vec<str> },
+    /// Nothing was removed, and why.
+    Skipped { why: str },
+}
+
+/// One image, as far as this step reads it.
+@derive(Eq, Show)
+struct Image {
+    id: str
+    /// Its tags. A digest reference is none: the containerd store lists one among them.
+    tags: Vec<str> = []
+    /// `repository@sha256:…`.
+    digests: Vec<str> = []
+    /// Its config as JSON: its labels and its environment, which are what name other images.
+    config: str = ""
+    source: Option<str> = .None
+    /// An environment build of ic's, by the base it names ([[ic.sandbox.identity]]).
+    environment: bool = false
+    layers: Vec<str> = []
+}
+
+/// Out of one `docker image inspect` object.
+fn Image.from_inspect(value: std.json.Value) -> Option<Image> {
+    .Some(Image {
+        id: ic.json.text(value, "/Id")?,
+        tags: [tag.clone() for tag in texts(value, "/RepoTags") if !tag.contains("@") && tag != "<none>:<none>"],
+        digests: [digest.clone() for digest in texts(value, "/RepoDigests") if digest != "<none>@<none>"],
+        config: if ic.json.find(value, "/Config") is .Some(config) { jsonx.encode(config) } else { "null" },
+        source: ic.json.text(value, "/Config/Labels/${ic.engine.moves.IMAGE_SOURCE_LABEL}"),
+        environment: ic.json.text(value, "/Config/Labels/${ic.sandbox.identity.BASE_ID_LABEL}") is .Some(_),
+        layers: texts(value, "/RootFS/Layers"),
+    })
+}
+
+/// The strings of the list at `path`.
+priv fn texts(value: std.json.Value, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in ic.json.list(value, path) { if one.as_str() is .Some(text) { out.push(text) } }
+    out
+}
+
+/// The digests and the id something may name it by, each short enough to match a full one or a pin's tag.
+priv fn Image.names(image: Image) -> Vec<str> {
+    let full: Vec<str> = [image.id.clone()]
+    for digest in image.digests { if (try digest.split_once("@")) is .Ok(pair) { full.push(pair.after.clone()) } }
+    let short: Vec<str> = []
+    for name in full {
+        let .Ok(hex) = try name.strip_prefix("sha256:") else { continue }
+        if hex.get_view(0, SHORT_ID) is .Some(head) { short.push(head.to_owned()) }
+    }
+    short
+}
+
+priv fn Image.named_in(image: Image, text: str) -> bool { image.names().any({ name => text.contains(name) }) }
+
+/// Whether docker holds it under the sandbox repository's digest and no other's.
+priv fn Image.ours_by_digest(image: Image) -> bool {
+    let ours = "${ic.engine.moves.SANDBOX_REPOSITORY}@"
+    image.digests.len() > 0 && image.digests.all({ digest => digest.starts_with(ours) })
+}
+
+/// Whether it may be a release that lost its tag: untagged, and ours by its digest, or with no digest and the source a
+/// release names (which an image made FROM one inherits, hence the registry's word before it goes).
+fn Image.superseded(image: Image) -> bool {
+    let sourced = image.digests.is_empty() && image.source == .Some(ic.engine.moves.INTENTIC_SOURCE.clone())
+    image.tags.is_empty() && (image.ours_by_digest() || sourced)
+}
+
+/// How the report names it: by its first tag, else as the release it was.
+priv fn Image.reference(image: Image) -> str {
+    if image.tags.get_view(0) is .Some(tag) { return tag.to_owned() }
+    let hex = (try image.id.strip_prefix("sha256:")).ok() ?? image.id.clone()
+    let head = if hex.get_view(0, SHORT_ID) is .Some(short) { short.to_owned() } else { hex.clone() }
+    "${ic.engine.moves.SANDBOX_REPOSITORY}@sha256:$head"
+}
+
+/// Which images a round looks for.
+enum Wanted {
+    /// The releases that lost their tag ([[Image.superseded]]).
+    Superseded,
+    /// Those, and what sandboxes no longer on the engine left there ([[left_behind]]).
+    LeftBehind {
+        /// The sandboxes that have a container there.
+        present: Vec<str>,
+        /// One of them still lives there.
+        lived_in: bool,
+    },
+    /// These very images.
+    These { ids: Vec<str> },
+}
+
+fn Wanted.takes(wanted: Wanted, image: Image) -> bool {
+    match wanted {
+        .Superseded => image.superseded(),
+        .These { ids } => ids.contains(image.id),
+        .LeftBehind { present, lived_in } => {
+            if image.superseded() { return true }
+            let repository = "${ic.engine.moves.SANDBOX_REPOSITORY}:"
+            image.tags.len() > 0 && image.tags.all({ tag =>
+                match ic.sandbox.tidy.owner_of(tag) {
+                    .Some(owner) => !present.contains(owner.0),
+                    .None => !lived_in && tag.starts_with(repository),
+                }
+            })
+        },
+    }
+}
+
+/// Which images on an engine this device's sandboxes moved off are ic's to take away: the releases with no tag, and
+/// ic's own tags, of the sandbox repository or of a sandbox's builds and pins ([[ic.sandbox.tidy.owner_of]]).
+/// `containers` are the names of every container there. A sandbox with any container left there (a copy still in its
+/// days, one in the trash) keeps its own tags, and while one still lives there (another side's of this computer, say)
+/// the repository's tags stay too: its next update or restart may read them.
+fn left_behind(containers: [str]) -> Wanted {
+    let present: Vec<str> = []
+    let lived_in = false
+    for name in containers {
+        if (try name.strip_prefix(ic.sandbox.trash.TRASH_PREFIX)) is .Ok(slug) { present.push(slug); continue }
+        let .Ok(rest) = try name.strip_prefix(ic.sandbox.CONTAINER_PREFIX) else { continue }
+        if (try rest.strip_suffix(ic.sandbox.MOVED_SUFFIX)) is .Ok(moved) { present.push(moved); continue }
+        lived_in = true
+        present.push((try rest.strip_suffix(ic.sandbox.PARKED_SUFFIX)).ok() ?? rest)
+    }
+    .LeftBehind { present, lived_in }
+}
+
+/// The wanted images nothing holds, by their places in `images`: not `held` themselves, and neither named by nor under
+/// an image that stays. One that is held holds what it names in turn (a release a stopped sandbox runs keeps its
+/// `tools`), so this runs until no more are kept.
+fn unheld(images: [Image], wanted: Wanted, held: (Image) -> bool) -> Vec<u64> {
+    let loose: Vec<u64> = []
+    let stays: Vec<u64> = []
+    for at in 0..images.len() { if wanted.takes(images[at]) && !held(images[at]) { loose.push(at) } else { stays.push(at) } }
+    let from = 0u64
+    while from < stays.len() {
+        let newly = stays.slice(from, stays.len())
+        from = stays.len()
+        let left: Vec<u64> = []
+        for at in loose {
+            let kept = newly.any({ stay =>
+                images[at].named_in(images[stay].config)
+                    || ic.sandbox.identity.is_built_on(images[stay].layers, images[at].layers)
+            })
+            if kept { stays.push(at) } else { left.push(at) }
+        }
+        loose = left
+    }
+    loose
+}
+
+/// What earlier rounds found of an unused image.
+@derive(Copy, Eq, Show)
+struct Sighting {
+    /// When it was first found unused, and at every round since.
+    since: u64
+    /// The registry does not know it: an image built here, never asked about again.
+    built_here: bool = false
+}
+
+/// The sightings kept, by image id; none when the file is not there or does not read, which only starts the wait again.
+fn read_seen(path: str) -> Vec<(str, Sighting)> needs { std.sys.Fs } {
+    let seen: Vec<(str, Sighting)> = []
+    let .Some(text) = ic.files.text(path) else { return seen }
+    let .Some(all) = ic.json.parse(text) else { return seen }
+    for entry in ic.json.members(all, "") {
+        let .Some(since) = ic.json.count(entry.1, "/since") else { return [] }
+        seen.push((entry.0.clone(), Sighting { since, built_here: ic.json.flag(entry.1, "/builtHere") ?? false }))
+    }
+    seen
+}
+
+fn write_seen(path: str, seen: [(str, Sighting)]) needs { std.sys.Fs } fails { ic.Fail } {
+    let done = if seen.len() == 0 {
+        match (try std.sys.Fs.remove(path)) {
+            .Err(std.sys.IoError { kind: .NotFound, .. }) => return,
+            other => other,
+        }
+    } else {
+        let all: Vec<(str, std.json.Value)> = []
+        for one in seen {
+            let fields: Vec<(str, std.json.Value)> = [("since", ic.json.num(one.1.since))]
+            if one.1.built_here { fields.push(("builtHere", ic.json.bool(true))) }
+            all.push((one.0.clone(), ic.json.object(fields)))
+        }
+        try ic.files.replace(path, jsonx.encode(ic.json.object(all)), 0o600)
+    }
+    if done is .Err(e) { fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" } }
+}
+
+/// The sightings after a round that found `unused`: what was seen before keeps its moment, what is used again or gone
+/// is forgotten.
+fn sighted(before: [(str, Sighting)], unused: [str], now: u64) -> Vec<(str, Sighting)> {
+    let after: Vec<(str, Sighting)> = []
+    for id in unused {
+        let was = before.find_index({ one => one.0 == id })
+        after.push((id.clone(), if was is .Some(at) { before[at].1 } else { Sighting { since: now } }))
+    }
+    after
+}
+
+/// Removes the releases nothing uses any more (the file's comment has the rule) from the engine this run is on.
+/// `sandboxes` are the ones there, held for as long as this looks and removes: a flow on one of them may be about to use
+/// an image that looks unused.
+pub fn sweep(dry_run: bool, sandboxes: [str]) -> Swept needs { ic.Device } {
+    let held: Vec<ic.sandbox.lock.Held> = Vec.new_linear()
+    defer held.drain_with({ move one => one.release() })
+    if !dry_run {
+        for slug in sandboxes {
+            match move (try ic.sandbox.lock.hold(slug, .Skip)) {
+                .Ok(.Some(lock)) => held.push_linear(move lock),
+                .Ok(.None) | .Err(_) => return .Skipped { why: "another ic run holds $slug" },
+            }
+        }
+    }
+    let round = Round {
+        target: ic.docker.Route.target(),
+        limit: LIMIT,
+        home: ic.logfile.intentic_home(),
+        seen: "unused-images.json",
+        now: ic.util.now_ms(),
+        grace: GRACE_MS,
+        dry_run,
+    }
+    provide { TheRegistry } {
+        try { .Removed { images: round.run(.Superseded)? } } catch { e => .Skipped { why: e.said } }
+    }
+}
+
+/// Removes, from the engine `id` that sandboxes were moved away from, every image of ours that none of the
+/// `containers` left there stands for: seen unused for [[GRACE_MS]] first, or at once for `now`. Answers what went.
+pub fn sweep_left(target: ic.docker.Target, id: str, containers: [str], now: bool) -> Vec<str>
+    needs { ic.Device } fails { ic.Fail }
+{
+    let round = Round {
+        target: target.clone(),
+        limit: ic.docker.READ_LIMIT,
+        home: ic.logfile.intentic_home(),
+        seen: "unused-images-$id.json",
+        now: ic.util.now_ms(),
+        grace: if now { 0 } else { GRACE_MS },
+    }
+    provide { TheRegistry } { round.run(left_behind(containers))? }
+}
+
+/// One look at one engine.
+struct Round {
+    target: ic.docker.Target
+    /// The longest one question may take.
+    limit: std.time.Duration
+    home: str
+    /// The file in `home` that keeps this engine's sightings.
+    seen: str
+    now: u64
+    /// How long an image must have been seen unused.
+    grace: u64
+    dry_run: bool = false
+}
+
+/// One docker question: what it printed, or why there is no answer.
+priv fn Round.ask(round: Round, args: [str]) -> str needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_on(round.target, args, round.limit)?
+    if ran.timed_out { fail ic.Fail { said: "docker did not answer in time" } }
+    if !ran.success() { fail ic.Fail { said: ran.stderr.trim() } }
+    if ran.cut { fail ic.Fail { said: "docker answered more than this reads" } }
+    ran.stdout
+}
+
+/// Removes every wanted image nothing holds, answering what went (in a dry run, what would).
+fn Round.run(round: Round, wanted: Wanted) -> Vec<str>
+    needs { Registry, ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let ledger = ic.files.join(round.home, round.seen)
+    let images = round.images()?
+    if !images.any({ image => wanted.takes(image) }) {
+        if !round.dry_run { write_seen(ledger, [])? }
+        return []
+    }
+    let running = round.container_images()?
+    let records = round.records()?
+    let unused = unheld(images, wanted, { image => is_held(image, running, records) })
+    let ids: Vec<str> = [images[at].id.clone() for at in unused]
+    let seen = sighted(read_seen(ledger), ids, round.now)
+    // Before anything goes: a home that cannot keep the sightings never gets past the first one.
+    if !round.dry_run { write_seen(ledger, seen)? }
+    let going: Vec<str> = []
+    let registry_answers = true
+    for at in unused {
+        if round.goes(images[at], mut seen, mut registry_answers) { going.push(images[at].id.clone()) }
+    }
+    // Asked again over the ones that go: one that waits another round holds what it is built on until then.
+    let removed: Vec<str> = []
+    for at in unheld(images, .These { ids: going }, { image => is_held(image, running, records) }) {
+        if !round.dry_run && !round.remove(images[at]) { continue }
+        removed.push(images[at].reference())
+        seen.retain({ one => one.0 != images[at].id })
+    }
+    if !round.dry_run { write_seen(ledger, seen)? }
+    removed
+}
+
+/// Whether a container was made from an image, or a record names it.
+priv fn is_held(image: Image, running: [str], records: [str]) -> bool {
+    running.any({ id => id == image.id }) || records.any({ text => image.named_in(text) })
+}
+
+/// Whether an unused image goes now: seen unused long enough, and known to be a release or a build ic made. The
+/// registry is asked about an untagged image docker keeps no digest for, once for an image it does not know.
+priv fn Round.goes(round: Round, image: Image, mut seen: Vec<(str, Sighting)>, mut registry_answers: bool) -> bool
+    needs { Registry }
+{
+    let .Some(at) = seen.find_index({ one => one.0 == image.id }) else { return false }
+    let sighting = seen[at].1
+    if sighting.built_here || round.now.saturating_sub(sighting.since) < round.grace { return false }
+    if image.tags.len() > 0 || image.ours_by_digest() || image.environment { return true }
+    if !registry_answers { return false }
+    match (try Registry.serves(image.id)) {
+        .Ok(true) => true,
+        .Ok(false) => {
+            seen[at].1.built_here = true
+            false
+        },
+        // Offline, or a registry that did not answer: asked again at the next round, not once per image.
+        .Err(_) => {
+            registry_answers = false
+            false
+        },
+    }
+}
+
+/// Removes one image: by its tags, or by its id when it has none. It is looked at once more first, since the reads and
+/// the registry took their time: a tag that names another image now, or one it got meanwhile, is somebody's use.
+priv fn Round.remove(round: Round, image: Image) -> bool needs { ic.docker.Cli } {
+    let names: Vec<str> = if image.tags.is_empty() { [image.id.clone()] } else { image.tags.clone() }
+    let .Ok(said) = try round.ask(["image", "inspect", "--format", "{{json .}}", names[0].clone()]) else { return false }
+    let still = match ic.json.parse(said.trim()) {
+        .Some(value) => if Image.from_inspect(value) is .Some(now) { now.id == image.id && now.tags == image.tags } else { false },
+        .None => false,
+    }
+    still && names.all({ name => (try round.ask(["rmi", "$name"])).is_ok() })
+}
+
+/// The images every container on the engine runs, whoever's it is and whatever its state. `docker ps` prints no image
+/// id (its format has no such field), so the containers are inspected; one that went between the two calls fails the
+/// second, and both are asked again.
+fn Round.container_images(round: Round) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let last = ""
+    for _ in 0..3 {
+        let ids = lines(round.ask(["ps", "-aq", "--no-trunc"])?)
+        match (try round.inspected(["container", "inspect", "--format", "{{.Image}}"], ids)) {
+            .Ok(said) => return lines(said),
+            .Err(e) => last = e.said,
+        }
+    }
+    fail ic.Fail { said: last }
+}
+
+/// Every image on the engine, the untagged ones too.
+priv fn Round.images(round: Round) -> Vec<Image> needs { ic.docker.Cli } fails { ic.Fail } {
+    let ids = lines(round.ask(["image", "ls", "--all", "--quiet", "--no-trunc"])?)
+    ids.sort()
+    ids.dedup()
+    let all: Vec<Image> = []
+    for line in lines(round.inspected(["image", "inspect", "--format", "{{json .}}"], ids)?) {
+        let image: Option<Image> = if ic.json.parse(line) is .Some(value) { Image.from_inspect(value) } else { .None }
+        match move image {
+            .Some(read) => all.push(read),
+            .None => fail ic.Fail { said: "docker described an image in no form this reads" },
+        }
+    }
+    all
+}
+
+/// `command` over `ids`, [[AT_ONCE]] at a time.
+priv fn Round.inspected(round: Round, command: [str], ids: [str]) -> str needs { ic.docker.Cli } fails { ic.Fail } {
+    let said = ""
+    let from = 0u64
+    while from < ids.len() {
+        let end = std.num.min(from + AT_ONCE, ids.len())
+        let args = command.to_vec()
+        for id in ids[from..end] { args.push(id.clone()) }
+        said.push(round.ask(args)?)
+        said.push("\n")
+        from = end
+    }
+    said
+}
+
+/// The lines that say something, trimmed.
+priv fn lines(said: str) -> Vec<str> { [line.trim() for line in said.lines() if line.trim().len() > 0] }
+
+/// Every record that may name an image: the ones in this home, and the copies on the volume of every sandbox on the
+/// engine, whichever side keeps it (its container, a parked one, one moved away or in the trash).
+priv fn Round.records(round: Round) -> Vec<str> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let texts: Vec<str> = []
+    let entries = try { std.sys.Fs.list(round.home)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => [],
+        e => fail ic.Fail { said: "could not read ${round.home}: ${bounded.words(e.kind)}" },
+    }
+    for entry in entries {
+        let name = entry.name.clone()
+        let record = name.ends_with(".channel") || name.ends_with(".channel.before") || name.ends_with(".applied")
+        if !record || !name.starts_with("sandbox-") { continue }
+        match ic.files.read(ic.files.join(round.home, name)) {
+            .Text { text } => texts.push(text),
+            .Absent => (),
+            .Unreadable { why } => fail ic.Fail { said: "could not read $name: $why" },
+        }
+    }
+    for line in lines(round.ask(["ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}"])?) {
+        let (id, names) = if (try line.split_once("\t")) is .Ok(pair) { (pair.before.clone(), pair.after.clone()) } else { (line.clone(), "") }
+        let sandbox = names.split(",").any({ name =>
+            name.starts_with(ic.sandbox.CONTAINER_PREFIX) || name.starts_with(ic.sandbox.trash.TRASH_PREFIX)
+        })
+        if !sandbox { continue }
+        for path in VOLUME_RECORDS { if round.record_in(id, path)? is .Some(text) { texts.push(text) } }
+    }
+    texts
+}
+
+/// The beginning of a file on a sandbox's volume, [[RECORD_BYTES]] of it. `docker cp … -` prints it inside a tar, which
+/// is text enough to look an id up in.
+fn Round.record_in(round: Round, container: str, path: str) -> Option<str>
+    needs { ic.docker.Cli, std.sys.Clock } fails { ic.Fail }
+{
+    let cmd = ic.docker.command_on(round.target, ["cp", "$container:$path", "-"])
+    let child = try { bounded.Programs.start(cmd, bounded.Streams {})? } catch {
+        e => fail ic.Fail { said: "could not run docker: ${e.reason()}" },
+    }
+    defer bounded.Programs.finish(move child)
+    let text: Vec<u8> = []
+    let why: Vec<u8> = []
+    let end = std.sys.Clock.now() + round.limit.ns.to_u64()
+    while true {
+        let now = std.sys.Clock.now()
+        let left = std.time.nanos(end.saturating_sub(now))
+        match bounded.Programs.next(mut child, left) {
+            .Out { bytes } => {
+                text.push_bytes(bytes)
+                if text.len() >= RECORD_BYTES { break }
+            },
+            .Err { bytes } => if why.len() < RECORD_BYTES { why.push_bytes(bytes) },
+            .Quiet => fail ic.Fail { said: "docker did not answer in time" },
+            .Exited { code } => {
+                if code == .Some(0) { break }
+                let said = std.text.from_utf8_lossy(why).trim()
+                if ic.sandbox.inside.absent(said) { return .None }
+                fail ic.Fail { said }
+            },
+        }
+        // One that goes on talking is over at the deadline too.
+        if std.sys.Clock.now() >= end { fail ic.Fail { said: "docker did not answer in time" } }
+    }
+    .Some(std.text.from_utf8_lossy(text))
+}

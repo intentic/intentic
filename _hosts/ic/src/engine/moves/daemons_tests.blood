@@ -1,0 +1,242 @@
+namespace ic.engine.moves
+
+priv fn sandbox(slug: str, image_bytes: u64) -> Sandbox {
+    Sandbox {
+        slug: slug.clone(),
+        container: ic.sandbox.container_of(slug),
+        inspect: .Null,
+        given: [],
+        images: [],
+        companions: [Companion { name: "${ic.sandbox.DIND_PREFIX}$slug", inspect: .Null }],
+        volumes: [],
+        bytes: image_bytes,
+        image_bytes,
+    }
+}
+
+test "a disk that shares blocks needs room for the images only" {
+    let plan = Plan { sandboxes: [sandbox("a", 8), sandbox("b", 3)], bytes: 50_000_000_000 }
+    assert space_needed(plan, true) == 11
+    assert space_needed(plan, false) == 50_000_000_000
+}
+
+test "what stays behind is named" {
+    let plan = Plan { sandboxes: [sandbox("a", 8)], bytes: 50_000_000_000 }
+    let beside = "${ic.sandbox.DIND_PREFIX}a"
+    let left = others(["intentic-sandbox-a", "postgres", beside, "web"], plan)
+    assert left == ["postgres", "web"]
+    assert consequence(plan, left, .Dockerd)
+        == "1 sandbox (a, 50.0 GB) go along: each is stopped while its files are copied, and started again after. dockerd keeps its copy for 7 days. The 2 other containers on it stop and stay with dockerd, back when the engine is: postgres, web."
+    assert consequence(Plan {}, ["web"], .Dockerd)
+        == "No sandbox of this device is on it, so there is nothing to carry over. The other container on it stops and stays with dockerd, back when the engine is: web."
+}
+
+const IN_DISTRO: str = "wsl.exe -d intentic-engine -u root --exec"
+const BESIDE: str = "wsl.exe -d intentic-engine -u root --exec /usr/local/bin/intentic-engine-side"
+
+/// Our engine on dockerd, with sandbox `a` and a database on it, and engined in its distro to change to.
+priv fn on_dockerd(over: [(str, bounded.Captured)])
+    needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    ic.engine.fake.distros(["intentic-engine"], ["intentic-engine"])
+    ic.engine.fake.keeper_runs()
+    bounded.Script.on_events(BESIDE, [])
+    let inspected = "docker image inspect --format"
+    let look = "docker run --rm --network none --log-driver none -v intentic-workspace-a:/v:ro --entrypoint"
+    let answers: Vec<(str, bounded.Captured)> = [
+        ("wsl.exe -d intentic-engine", bounded.said("")),
+        ("wsl.exe --terminate intentic-engine", bounded.said("")),
+        ("$IN_DISTRO sh -c ${ic.engine.daemon.DISK}", bounded.said("xfs\n90000000\n")),
+        ("docker version", bounded.said("linux\n")),
+        ("docker ps -a --format {{.Names}} --filter name=^intentic-sandbox-", bounded.said("intentic-sandbox-a\n")),
+        ("docker ps --format {{.Names}}", bounded.said("intentic-sandbox-a\npostgres\n")),
+        ("docker inspect intentic-sandbox-a", bounded.said(INSPECT)),
+        ("$inspected {{json .Config.Env}}", bounded.said(r#"["PATH=/bin"]"#)),
+        ("$inspected {{json .RootFS.Layers}}", bounded.said(r#"["os"]"#)),
+        ("$inspected {{.Size}}", bounded.said("7000\n")),
+        ("docker volume inspect --format {{json .Labels}} intentic-workspace-a", bounded.said("{}")),
+        ("docker volume inspect --format {{.Mountpoint}} intentic-workspace-a", bounded.said("/var/lib/kept/_data\n")),
+        ("$look du", bounded.said("1000\t/v\n")),
+        ("docker run --rm --name intentic-move-a-clone", bounded.said("12\n")),
+    ]
+    for name in ["inspect intentic-dind-host-a", "inspect intentic-sandbox-tunnel-a", "volume inspect", "network inspect", "container inspect"] {
+        answers.push(("docker $name", bounded.refused(1, "Error: No such object")))
+    }
+    for verb in ["stop", "start", "rm", "rename", "volume create", "volume rm", "image rm", "network create", "create"] {
+        answers.push(("docker $verb", bounded.Captured {}))
+    }
+    answers.push(("docker container inspect intentic-sandbox-a.moved", bounded.said("[]")))
+    // The daemon the engine runs is what was last written, which starts as dockerd.
+    ic.fake.script(answers, over)
+}
+
+/// What the distro says its daemon is, each time it is asked.
+priv fn runs(daemons: [str]) needs { bounded.Script } {
+    for daemon in daemons { bounded.Script.on("$IN_DISTRO sh -c ${ic.engine.daemon.READ}", bounded.said("$daemon\n0.1\n")) }
+}
+
+priv fn changed_to_engined() -> Result<bool, ic.Fail> needs { ic.Device } {
+    provide { std.tasks.PoolTasks } { try change_daemon(.Engined, .None, true) }
+}
+
+/// What was done to the containers, the volumes and the daemons, in its order; a long line by its start.
+priv fn steps() -> str needs { bounded.Script } {
+    let out: Vec<str> = []
+    for ran in bounded.Script.ran() {
+        let line = ran.cmd.line()
+        if line.starts_with(BESIDE) {
+            out.push("beside: ${line[BESIDE.len() + 1..line.rfind(" ") ?? line.len()]}")
+            continue
+        }
+        if line.contains("cat > '${ic.engine.daemon.CHOICE_PATH}.new'") {
+            out.push("daemon: ${std.text.from_utf8_lossy(ran.cmd.input)}")
+            continue
+        }
+        for verb in ["stop", "start", "rm", "rename", "create", "volume create", "volume rm", "run --rm --name"] {
+            if !line.starts_with("docker $verb ") { continue }
+            let words: Vec<str> = [word.clone() for word in line.split(" ")]
+            out.push(std.text.join(words[1..std.num.min(words.len(), 6)].to_vec(), " "))
+        }
+    }
+    std.text.join(out, "\n")
+}
+
+/// All of it up to where the sandbox is made on engined, which does not work out: the whole way back too.
+test "a sandbox that does not come up on the other daemon is back on the one it was on" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_dockerd([("docker create --name intentic-sandbox-a", bounded.refused(1, "no space left on device"))])?
+        // Asked before the change, before the way back twice, and once for what is beside it then.
+        runs(["dockerd", "engined", "engined", "dockerd"])
+        for up in [true, true, true, false, true, true, true, false, true] {
+            bounded.Script.on("docker version", if up { bounded.said("linux\n") } else { bounded.refused(1, "connection refused") })
+        }
+        let failed = changed_to_engined()
+        let said = if failed is .Err(e) { e.said.clone() } else { "it worked" }
+        for part in ["the engine did not change to engined", "no space left on device", "every sandbox is back on dockerd as it was. Log: "] {
+            assert ic.fake.part_of(said, part) == part
+        }
+        assert steps() == std.text.join([
+            "beside: engined /var/lib/intentic-engine/engined",
+            "rm -f intentic-move-a-unpack",
+            "create --name intentic-move-a-unpack --entrypoint true",
+            "rm -f intentic-move-a-unpack",
+            "stop -t 60 intentic-sandbox-a",
+            "rm -f intentic-sandbox-a.moved",
+            "rename intentic-sandbox-a intentic-sandbox-a.moved",
+            "volume create intentic-workspace-a",
+            "rm -f intentic-move-a-clone",
+            "run --rm --name intentic-move-a-clone --privileged",
+            "daemon: engined",
+            "create --name intentic-sandbox-a --entrypoint true",
+            "daemon: dockerd",
+            "rm -f intentic-move-a-clone",
+            "rename intentic-sandbox-a.moved intentic-sandbox-a",
+            "start intentic-sandbox-a",
+            "beside: engined /var/lib/intentic-engine/engined",
+            "rm -f intentic-move-a-read intentic-move-a-write",
+            "rm -f intentic-sandbox-a.previous",
+            "rm -f intentic-sandbox-a",
+            "volume rm -f intentic-workspace-a",
+            "volume rm -f intentic-nix-a",
+        ], "\n")
+        assert load_journal() == Journal {}
+    }
+}
+
+test "a change that cannot start changes nothing" {
+    let cases = [
+        ("docker version", bounded.refused(1, "connection refused"), "the engine does not answer, so the sandboxes on it cannot be read."),
+        ("$IN_DISTRO sh -c ${ic.engine.daemon.DISK}", bounded.said("ext2/ext3\n1000\n"), "the copies need about 2.1 GB free, and the engine has 0.0 GB left to write."),
+        ("$IN_DISTRO sh -c ${ic.engine.daemon.DISK}", bounded.said("cat: no\n"), "the engine's disk could not be read: "),
+    ]
+    for (words, answer, part) in cases {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            on_dockerd([(words.clone(), answer.clone())])?
+            let refused = changed_to_engined()
+            assert refused is .Err(_)
+            if refused is .Err(e) { assert ic.fake.part_of(e.said, part) == part }
+            assert steps() == ""
+            assert load_journal() == Journal {}
+        }
+    }
+}
+
+test "a daemon that does not come up beside the engine leaves the sandbox running" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_dockerd([])?
+        runs(["dockerd"])
+        bounded.Script.on("$BESIDE engined", bounded.refused(3, "engined is not in this engine\n"))
+        let failed = changed_to_engined()
+        assert failed is .Err(_)
+        if failed is .Err(e) {
+            let part = "engined did not start beside the engine: engined is not in this engine"
+            assert ic.fake.part_of(e.said, part) == part
+        }
+        assert !steps().contains("stop")
+        assert load_journal() == Journal {}
+    }
+}
+
+test "without a sandbox the engine only changes its daemon" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_dockerd([("docker ps -a --format {{.Names}} --filter name=^intentic-sandbox-", bounded.said(""))])?
+        runs(["dockerd"])
+        for up in [true, true, false, true] {
+            bounded.Script.on("docker version", if up { bounded.said("linux\n") } else { bounded.refused(1, "connection refused") })
+        }
+        assert changed_to_engined()?
+        assert steps() == "daemon: engined"
+        assert load_journal() == Journal {}
+    }
+}
+
+/// The copies `daemon` kept of sandbox `a`, from a change away from it.
+priv fn left_on(daemon: str) -> Moved {
+    Moved { from: daemon.clone(), to: "elsewhere", ..moved("a", 1, 100) }
+}
+
+test "a daemon that is taken without the sandboxes gets back the ones it kept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_dockerd([])?
+        runs(["dockerd"])
+        update_journal({ mut journal => journal.moved = [left_on("engined"), Moved { at: 2, ..left_on("dockerd") }] })?
+        for up in [true, false, true] {
+            bounded.Script.on("docker version", if up { bounded.said("linux\n") } else { bounded.refused(1, "connection refused") })
+        }
+        leave_for(.Engined, .None)?
+        assert steps() == "daemon: engined\nrename intentic-sandbox-a.moved intentic-sandbox-a\nstart intentic-sandbox-a"
+        assert removed_now() == [true, false]
+    }
+}
+
+test "the copies a daemon kept are removed with it up beside the engine" {
+    for (now, beside) in [("dockerd", true), ("engined", false)] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            on_dockerd([])?
+            std.sys.Clock.sleep(std.time.seconds(10))
+            runs([now.clone()])
+            for words in ["docker ps -a --no-trunc", "docker ps -aq", "docker image ls", "docker builder prune"] {
+                bounded.Script.on(words, bounded.said(""))
+            }
+            bounded.Script.on("docker container inspect intentic-sandbox-a", bounded.said("[]"))
+            update_journal({ mut journal => journal.moved = [left_on("engined")] })?
+            cleanup_of(.Expired, true)?
+            assert steps().contains("beside: engined ") == beside
+            assert steps().contains("rm -f intentic-sandbox-a.moved")
+            assert bounded.Script.lines().any({ line => line == "docker builder prune -af" }) == beside
+            assert removed_now() == [true]
+        }
+    }
+}
+
+test "copies wait for an engine that is down" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_dockerd([("docker version", bounded.refused(1, "connection refused"))])?
+        std.sys.Clock.sleep(std.time.seconds(10))
+        update_journal({ mut journal => journal.moved = [left_on("engined")] })?
+        cleanup_of(.Expired, true)?
+        assert steps() == ""
+        assert removed_now() == [false]
+    }
+}

@@ -1,0 +1,352 @@
+/// Handshakes in memory, a client of ours against a server of ours: who is let in, and on what terms.
+namespace awslc.tls
+
+priv const NOW: i64 = 1_800_000_000
+priv const DAY: i64 = 86_400
+
+/// Two ends of one connection.
+linear struct Pair {
+    client: Session
+    server: Session
+}
+
+/// Ends for `name`, not yet shaken. Takes both configurations.
+fn pair(move client: Config, move server: Config, name: str) -> Pair needs { Native } fails { Misconfigured } {
+    defer Config.release(move client)
+    defer Config.release(move server)
+    Pair { client: Session.connect(client, name)?, server: Session.accept(server) }
+}
+
+fn Pair.free(move both: Pair) needs { Native } {
+    let Pair { client, server } = move both
+    Session.free(move client)
+    Session.free(move server)
+}
+
+/// Moves everything each end has to say to the other, and says whether anything moved.
+fn Pair.exchange(mut both: Pair) -> bool needs { Native, std.test.Asserts } {
+    let wire = std.bytes.Bytes.new()
+    let _ = both.client.drain(mut wire)
+    let moved = wire.len() > 0
+    assert both.server.feed(wire) == wire.len()
+    wire.clear()
+    let _ = both.server.drain(mut wire)
+    assert both.client.feed(wire) == wire.len()
+    moved || wire.len() > 0
+}
+
+/// Runs both handshakes to their end. The errors are the client's and the server's.
+fn Pair.shake(mut both: Pair) -> (Option<Error>, Option<Error>) needs { Native, std.test.Asserts } {
+    let client: Option<Error> = .None
+    let server: Option<Error> = .None
+    loop {
+        if client is .None { client = (try both.client.step()).err() }
+        if server is .None { server = (try both.server.step()).err() }
+        // An alert still has to travel.
+        if !both.exchange() { break }
+    }
+    // A TLS 1.3 server that refuses, refuses a client that thinks it is done.
+    let rest = std.bytes.Bytes.new()
+    if client is .None { client = (try both.client.read(mut rest, 1)).err() }
+    if server is .None { server = (try both.server.read(mut rest, 1)).err() }
+    (client, server)
+}
+
+fn slot_of(issued: awslc.Issued) -> CertificateSlot needs { Native } fails { PairRefused } {
+    let slot = CertificateSlot.new()
+    errdefer CertificateSlot.release(move slot)
+    slot.replace(issued.certificate_pem, issued.key_pem)?
+    slot
+}
+
+fn server_of(issued: awslc.Issued) -> Config needs { Native } fails { PairRefused, Misconfigured } {
+    serving(issued, ServerOptions { alpn: ["h2", "http/1.1"] })?
+}
+
+fn serving(issued: awslc.Issued, options: ServerOptions) -> Config needs { Native } fails { PairRefused, Misconfigured } {
+    let slot = slot_of(issued)?
+    defer CertificateSlot.release(move slot)
+    Config.server(slot, options)?
+}
+
+/// A client that trusts `issued` and nobody else.
+fn trusting(issued: awslc.Issued) -> ClientOptions {
+    ClientOptions {
+        bundled_roots: false,
+        extra_roots: [std.bytes.of_str(issued.certificate_pem)],
+        now: .Some(NOW),
+    }
+}
+
+fn localhost() -> awslc.Issued needs { awslc.Native } fails { awslc.Refused } {
+    awslc.self_signed(["localhost"], awslc.IssueOptions {})?
+}
+
+/// What a client that trusts `root` says to a server that shows `shown`, and what the server hears.
+priv fn verdict(root: awslc.Issued, shown: awslc.Issued, name: str) -> (Option<Error>, Option<Error>)
+    needs { Native, std.test.Asserts } fails { PairRefused, Misconfigured } {
+    let ends = pair(Config.client(trusting(root))?, server_of(shown)?, name)?
+    defer Pair.free(move ends)
+    ends.shake()
+}
+
+/// The fault a client finds and the words for it.
+priv fn refusal(answer: (Option<Error>, Option<Error>)) -> (CertificateFault, str) needs { std.test.Asserts } {
+    let (client, _) = answer
+    let .Some(error) = client else {
+        assert false
+        return (.Other, "")
+    }
+    let message = error.message()
+    match error {
+        .Certificate(fault, _) => (fault, message),
+        _ => (.Other, message),
+    }
+}
+
+// ---- The key exchange ------------------------------------------------------------------------------------------------
+
+/// The group each end of a handshake settled on.
+priv fn settled(move groups: Vec<Group>) -> (Option<Group>, Option<Group>)
+    needs { awslc.Native, Native, std.test.Asserts } fails { awslc.Refused, PairRefused, Misconfigured } {
+    let issued = localhost()?
+    let ends = pair(Config.client(ClientOptions { groups, ..trusting(issued) })?, server_of(issued)?, "localhost")?
+    defer Pair.free(move ends)
+    assert ends.shake() == (.None, .None)
+    assert ends.client.is_established() && ends.server.is_established()
+    assert ends.client.version() == .Some(.Tls13)
+    (ends.client.group(), ends.server.group())
+}
+
+// Harvest-now-decrypt-later: a classical ECDHE handshake recorded today falls to a future quantum computer, so the
+// hybrid group must lead the list a client offers and the one a server prefers, not merely be present in it.
+test "the hybrid post-quantum group is offered first" {
+    let groups = default_groups()
+    assert groups[0] == .X25519MlKem768
+    assert groups.contains(.X25519)
+}
+
+test "a handshake between two ends settles on X25519MLKEM768" {
+    provide { awslc.Native, Native } {
+        assert settled(default_groups())? == (.Some(.X25519MlKem768), .Some(.X25519MlKem768))
+        // A server's own order decides, so a client that lists X25519 first still gets the hybrid.
+        assert settled([.X25519, .X25519MlKem768])? == (.Some(.X25519MlKem768), .Some(.X25519MlKem768))
+    }
+}
+
+// A client without ML-KEM (an older browser, a classical library) still connects, on plain X25519.
+test "a client offering only X25519 still connects" {
+    provide { awslc.Native, Native } {
+        assert settled([.X25519])? == (.Some(.X25519), .Some(.X25519))
+        assert settled([.P256])? == (.Some(.P256), .Some(.P256))
+        assert settled([.P384])? == (.Some(.P384), .Some(.P384))
+    }
+}
+
+test "a client of TLS 1.2 is served, without the hybrid group" {
+    provide { awslc.Native, Native } {
+        let issued = localhost()?
+        let ends = pair(Config.client(ClientOptions { most: .Tls12, ..trusting(issued) })?, server_of(issued)?, "localhost")?
+        defer Pair.free(move ends)
+        assert ends.shake() == (.None, .None)
+        assert ends.server.version() == .Some(.Tls12)
+        assert ends.server.group() == .Some(.X25519)
+    }
+}
+
+test "a server of TLS 1.3 alone refuses a client of 1.2" {
+    provide { awslc.Native, Native } {
+        let issued = localhost()?
+        let ends = pair(
+            Config.client(ClientOptions { most: .Tls12, ..trusting(issued) })?,
+            serving(issued, ServerOptions { least: .Tls13 })?,
+            "localhost",
+        )?
+        defer Pair.free(move ends)
+        let (client, refused) = ends.shake()
+        assert client == .Some(.Alert(70))
+        assert refused == .Some(.Protocol("UNSUPPORTED_PROTOCOL"))
+    }
+}
+
+// ---- Who the server is -----------------------------------------------------------------------------------------------
+
+test "a certificate for another name is refused, and the refusal says so" {
+    provide { awslc.Native, Native } {
+        let issued = localhost()?
+        let answer = verdict(issued, issued, "example.com")?
+        assert refusal(answer) == (
+            .NotForName,
+            "invalid peer certificate: certificate not valid for name \"example.com\"; certificate is only valid for DnsName(\"localhost\")",
+        )
+        // The server hears bad_certificate and not why.
+        assert answer.1 == .Some(.Alert(42))
+        // The names are the server's own and not those of who vouches for it.
+        let root = awslc.self_signed([], awslc.IssueOptions { authority: true })?
+        let below = awslc.issued_by(root, ["a.test", "10.0.0.1", "b.test"], awslc.IssueOptions {})?
+        assert refusal(verdict(root, below, "10.0.0.2")?).1.ends_with(
+            "for name \"10.0.0.2\"; certificate is only valid for DnsName(\"a.test\"), IpAddress(10.0.0.1) or DnsName(\"b.test\")",
+        )
+    }
+}
+
+test "a certificate too weak for today, or made for something else, is refused though its authority is trusted" {
+    provide { awslc.Native, Native } {
+        let root = awslc.self_signed([], awslc.IssueOptions { authority: true })?
+        let flaws: Vec<(awslc.Flaw, CertificateFault, str)> = [
+            (.ShortKey, .TooWeak, "certificate's key is too short to be trusted"),
+            (.Sha1, .TooWeak, "certificate is signed in a way that is no longer trusted"),
+            (.ForClients, .WrongPurpose, "certificate does not allow extended key usage for server authentication"),
+        ]
+        for (flaw, fault, words) in flaws {
+            let leaf = awslc.issued_by(root, ["localhost"], awslc.IssueOptions { flaw })?
+            assert refusal(verdict(root, leaf, "localhost")?) == (fault, "invalid peer certificate: ${words}")
+        }
+        let short_root = awslc.self_signed([], awslc.IssueOptions { authority: true, flaw: .ShortKey })?
+        let leaf = awslc.issued_by(short_root, ["localhost"], awslc.IssueOptions {})?
+        assert refusal(verdict(short_root, leaf, "localhost")?).0 == .TooWeak
+    }
+}
+
+test "names match by rustls's rules: any case, one label for a star, an address only as one" {
+    provide { awslc.Native, Native } {
+        let issued = awslc.self_signed(["*.sbx.test", "127.0.0.1", "::1"], awslc.IssueOptions {})?
+        for name in ["a.sbx.test", "A.SBX.TEST", "a.sbx.test.", "127.0.0.1", "::1", "0:0:0:0:0:0:0:1"] {
+            assert verdict(issued, issued, name)? == (.None, .None)
+        }
+        for name in ["sbx.test", "a.b.sbx.test", "127.0.0.2", "::2"] {
+            assert refusal(verdict(issued, issued, name)?).0 == .NotForName
+        }
+        let nameless = awslc.self_signed([], awslc.IssueOptions {})?
+        assert refusal(verdict(nameless, nameless, "localhost")?).1.ends_with("is not valid for any names (according to its subjectAltName extension)")
+    }
+}
+
+test "an expired certificate and one from the future are refused, each by its own name" {
+    provide { awslc.Native, Native } {
+        let past = awslc.self_signed(["localhost"], awslc.IssueOptions { not_before: NOW - 9 * DAY, not_after: NOW - DAY })?
+        assert refusal(verdict(past, past, "localhost")?) == (
+            .Expired,
+            "invalid peer certificate: certificate expired: verification time 1800000000 (UNIX), but certificate is not valid after 1799913600 (86400 seconds ago)",
+        )
+        let future = awslc.self_signed(["localhost"], awslc.IssueOptions { not_before: NOW + DAY, not_after: NOW + 9 * DAY })?
+        assert refusal(verdict(future, future, "localhost")?) == (
+            .NotYetValid,
+            "invalid peer certificate: certificate not valid yet: verification time 1800000000 (UNIX), but certificate is not valid before 1800086400 (86400 seconds in future)",
+        )
+        // The second it starts and the second it ends are both in it.
+        let now = awslc.self_signed(["localhost"], awslc.IssueOptions { not_before: NOW, not_after: NOW })?
+        assert verdict(now, now, "localhost")? == (.None, .None)
+    }
+}
+
+test "a certificate nobody here trusts is refused" {
+    provide { awslc.Native, Native } {
+        let known = localhost()?
+        let stranger = localhost()?
+        assert refusal(verdict(known, stranger, "localhost")?) == (.UnknownIssuer, "invalid peer certificate: UnknownIssuer")
+        // The bundled roots are no help to a certificate that signs itself.
+        let ends = pair(Config.client(ClientOptions { now: .Some(NOW) })?, server_of(stranger)?, "localhost")?
+        defer Pair.free(move ends)
+        assert refusal(ends.shake()).0 == .UnknownIssuer
+    }
+}
+
+test "an authority vouches for others, whatever its own dates, and is not itself a server" {
+    provide { awslc.Native, Native } {
+        let root = awslc.self_signed([], awslc.IssueOptions { authority: true, not_after: NOW - DAY })?
+        let leaf = awslc.issued_by(root, ["localhost"], awslc.IssueOptions {})?
+        assert verdict(root, leaf, "localhost")? == (.None, .None)
+
+        // A middle one has dates that count.
+        let middle = awslc.issued_by(root, [], awslc.IssueOptions { authority: true })?
+        let below = awslc.issued_by(middle, ["localhost"], awslc.IssueOptions {})?
+        let chain = awslc.Issued { certificate_pem: "${below.certificate_pem}${middle.certificate_pem}", key_pem: below.key_pem.clone() }
+        assert verdict(root, chain, "localhost")? == (.None, .None)
+        // Trusting the middle alone is enough.
+        assert verdict(middle, below, "localhost")? == (.None, .None)
+        // Without the middle nothing leads to the root.
+        assert refusal(verdict(root, below, "localhost")?).0 == .UnknownIssuer
+        let stale = awslc.issued_by(root, [], awslc.IssueOptions { authority: true, not_after: NOW - DAY })?
+        let under = awslc.issued_by(stale, ["localhost"], awslc.IssueOptions {})?
+        let late = awslc.Issued { certificate_pem: "${under.certificate_pem}${stale.certificate_pem}", key_pem: under.key_pem.clone() }
+        assert refusal(verdict(root, late, "localhost")?).0 == .Expired
+
+        // A certificate that may not sign vouches for nobody.
+        let plain = awslc.issued_by(root, ["other"], awslc.IssueOptions {})?
+        let forged = awslc.issued_by(plain, ["localhost"], awslc.IssueOptions {})?
+        let false_chain = awslc.Issued { certificate_pem: "${forged.certificate_pem}${plain.certificate_pem}", key_pem: forged.key_pem.clone() }
+        assert refusal(verdict(root, false_chain, "localhost")?).0 == .WrongPurpose
+
+        let as_server = awslc.self_signed(["localhost"], awslc.IssueOptions { authority: true })?
+        assert refusal(verdict(as_server, as_server, "localhost")?) == (.WrongPurpose, "invalid peer certificate: CaUsedAsEndEntity")
+    }
+}
+
+test "every kind of key serves both versions" {
+    provide { awslc.Native, Native } {
+        for key in [awslc.KeyKind.P256, .Ed25519, .Rsa2048] {
+            let issued = awslc.self_signed(["localhost"], awslc.IssueOptions { key })?
+            for most in [Version.Tls12, .Tls13] {
+                let ends = pair(Config.client(ClientOptions { most, ..trusting(issued) })?, server_of(issued)?, "localhost")?
+                defer Pair.free(move ends)
+                assert ends.shake() == (.None, .None)
+                assert ends.client.peer_chain() == [issued.der()?]
+            }
+        }
+    }
+}
+
+test "a client told to take anyone does" {
+    provide { awslc.Native, Native } {
+        let past = awslc.self_signed(["other"], awslc.IssueOptions { not_after: NOW - DAY })?
+        let ends = pair(Config.client(ClientOptions { verify: .Anyone })?, server_of(past)?, "localhost")?
+        defer Pair.free(move ends)
+        assert ends.shake() == (.None, .None)
+    }
+}
+
+test "this computer's store is trusted when it is given, and what its owner distrusts is not" {
+    provide { awslc.Native, Native } {
+        let root = awslc.self_signed([], awslc.IssueOptions { authority: true })?
+        let leaf = awslc.issued_by(root, ["localhost"], awslc.IssueOptions {})?
+        let empty: Vec<Vec<u8>> = []
+        let stores: Vec<(std.sys.RootSource, Option<CertificateFault>)> = [
+            (.Pem { bytes: std.bytes.Bytes.from_vec(std.bytes.of_str(root.certificate_pem)) }, .None),
+            (.Der { certs: [root.der()?], ca_only: true }, .None),
+            (.Der { certs: [root.der()?], ca_only: true, denied: [leaf.der()?] }, .Some(.Distrusted)),
+            (.Der { certs: [root.der()?], denied: [root.der()?] }, .Some(.Distrusted)),
+            // A leaf in a store for authorities is not one.
+            (.Der { certs: [leaf.der()?], ca_only: true }, .Some(.UnknownIssuer)),
+            (.Der { certs: empty }, .Some(.UnknownIssuer)),
+        ]
+        for (store, expected) in stores {
+            let options = ClientOptions { bundled_roots: false, machine_roots: .Some(store.clone()), now: .Some(NOW) }
+            let ends = pair(Config.client(options)?, server_of(leaf)?, "localhost")?
+            defer Pair.free(move ends)
+            let answer = ends.shake()
+            match expected {
+                .None => assert answer == (.None, .None),
+                .Some(fault) => assert refusal(answer).0 == fault,
+            }
+        }
+    }
+}
+
+test "a name that is neither a host nor an address is the caller's mistake" {
+    provide { awslc.Native, Native } {
+        let config = Config.client(ClientOptions { bundled_roots: false })?
+        defer Config.release(move config)
+        let long = "a".repeat(64)
+        for name in ["", ".", "a..b", "-a", "a-", "a b", "a/b", "[::1]", "1.2.3.4.5", "256.1.1.1", "ż.pl", "a\0b", long] {
+            let made = try Session.connect(config, name)
+            match move made {
+                .Ok(session) => {
+                    Session.free(move session)
+                    assert name == "taken"
+                },
+                .Err(why) => assert why.message == "'${name}' is not a host name or an address",
+            }
+        }
+    }
+}

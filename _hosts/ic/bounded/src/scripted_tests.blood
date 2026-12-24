@@ -1,0 +1,70 @@
+namespace bounded
+
+test "the longest words answer and the same words answer in turn" {
+    provide { std.sys.MemFs, Programs.Scripted } {
+        Script.on("docker", said("any"))
+        Script.on("docker inspect", said("first"))
+        Script.on("docker inspect", said("second"))
+        Script.missing("podman")
+        let limit = std.time.seconds(1)
+        assert Programs.capture(cmd("docker", ["ps"]), limit)?.stdout == "any"
+        assert Programs.capture(cmd("docker", ["inspect", "box"]), limit)?.stdout == "first"
+        assert Programs.capture(cmd("docker", ["inspect", "box"]), limit)?.stdout == "second"
+        assert Programs.capture(cmd("docker", ["inspect", "box"]), limit)?.stdout == "second"
+        // Words are whole words.
+        assert Programs.capture(cmd("docker", ["inspector"]), limit)?.stdout == "any"
+        assert (try Programs.capture(cmd("podman", []), limit)).is_err()
+        assert (try Programs.capture(cmd("wsl.exe", []), limit)).is_err()
+        assert Script.lines() == [
+            "docker ps", "docker inspect box", "docker inspect box", "docker inspect box", "docker inspector", "podman",
+            "wsl.exe",
+        ]
+    }
+}
+
+test "a scripted child is read as it goes and what it was fed is kept" {
+    provide { std.sys.MemFs, Programs.Scripted } {
+        Script.on_events("docker load", [.Out { bytes: std.bytes.of_str("a") }, .Quiet, .Exited { code: .Some(2) }])
+        let child = Programs.start(cmd("docker", ["load"]), Streams { stdin: .Writer })?
+        assert Programs.write(mut child, "image")
+        assert Programs.next(mut child, std.time.seconds(1)) == .Out { bytes: std.bytes.of_str("a") }
+        assert Programs.next(mut child, std.time.seconds(1)) == .Quiet
+        assert Programs.next(mut child, std.time.seconds(1)) == .Exited { code: .Some(2) }
+        assert Programs.next(mut child, std.time.seconds(1)) == .Exited { code: .Some(2) }
+        Programs.finish(move child)
+        assert Script.ran()[0].fed == std.bytes.of_str("image")
+    }
+}
+
+test "a scripted child that is let go of is one that was left" {
+    provide { std.sys.MemFs, Programs.Scripted } {
+        Script.on_events("relay", [.Out { bytes: std.bytes.of_str("serving\n") }])
+        let child = Programs.start(cmd("relay", []), Streams {})?
+        assert Programs.next(mut child, std.time.seconds(1)) is .Out { .. }
+        assert !Script.ran()[0].left
+        Programs.let_run(move child)
+        assert Script.ran()[0].left
+    }
+}
+
+test "a scripted answer is the same whole or read as it goes" {
+    provide { std.sys.MemFs, Programs.Scripted } {
+        Script.on("id", Captured { code: .Some(1), stdout: "out", stderr: "err" })
+        Script.on_events("wait", [.Out { bytes: std.bytes.of_str("a") }])
+        assert Programs.capture(cmd("id", []), std.time.seconds(1))? == Captured { code: .Some(1), stdout: "out", stderr: "err" }
+        assert Programs.capture(cmd("wait", []), std.time.seconds(1))? == Captured { code: .None, timed_out: true, stdout: "a" }
+        assert show(cmd("id", []))? == .Some(1)
+    }
+}
+
+test "a scripted copy writes the file it was asked for and keeps what it was handed" {
+    provide { std.sys.MemFs, Programs.Scripted } {
+        let limit = std.time.seconds(1)
+        Script.on_copy("docker cp box:/a.json", "{}")
+        assert Programs.capture(cmd("docker", ["cp", "box:/a.json", "/out.json"]), limit)?.success()
+        assert std.sys.Fs.read_text("/out.json")? == "{}"
+        Script.on("docker cp /out.json", said(""))
+        assert Programs.capture(cmd("docker", ["cp", "/out.json", "box:/b.json"]), limit)?.success()
+        assert Script.ran()[1].took == std.bytes.of_str("{}")
+    }
+}

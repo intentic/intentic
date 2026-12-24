@@ -1,0 +1,65 @@
+/// The composer: drafts, files, and a message on Auto.
+namespace mobile
+
+test "keeps drafts, attaches files and sends on Auto" {
+    provide { Props.Real } {
+        let picked = "/tmp/intentic-mobile-shot-${std.sys.Clock.wall().ns}.png"
+        std.sys.Fs.write(picked, std.bytes.of_str("PNG bytes"))?
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [])
+            s.fake.on("POST", "/sbx_1/workspace/upload", json(r#"{"ok":true}"#))
+            s.fake.on("POST", "/sbx_1/agent/route-chat", json(r#"{"model":{"pick":{"provider":"claude","model":"claude-opus-5-5","effort":"high"},"reason":"Deep work"}}"#))
+            s.fake.on("POST", "/sbx_1/agent", json(r#"{"delivered":"started","run":"r9"}"#))
+
+            // A draft, per conversation, kept until it is emptied.
+            let none = std.Default.default<mobile.bridge.DraftWords>()
+            let half = mobile.bridge.DraftWords { text: "Half a thought", attachments: [] }
+            assert s.call(.KeepDraft { agent: .Some("cnv_1"), was: none.clone(), words: half.clone() }) == .Done
+            assert s.call(.Draft { agent: .Some("cnv_1") }) == .Draft { words: half.clone() }
+            assert s.call(.Draft { agent: .None }) == .Draft { words: none.clone() }
+            assert s.call(.KeepDraft { agent: .Some("cnv_1"), was: half, words: none.clone() }) == .Done
+            assert s.call(.Draft { agent: .Some("cnv_1") }) == .Draft { words: none }
+
+            // A picked file goes up as it is, under a folder of its own in the attachments, named by its last segment.
+            let sent = s.call(.Upload { file: picked.clone(), name: "../shot.png" })
+            assert sent is .Uploaded { .. }
+            let uploaded: str = if sent is .Uploaded { path } { path.clone() } else { "" }
+            assert uploaded.starts_with(".intentic/records/artifacts/attachments/")
+            assert uploaded.ends_with("/shot.png")
+            let put = s.fake.asked("/sbx_1/workspace/upload")
+            assert put.len() == 1
+            assert put[0].body == "PNG bytes"
+            assert put[0].query == "path=${uploaded.replace("/", "%2F")}&offset=0"
+
+            // On Auto, the sandbox reads the first message and its pick is what the message goes on.
+            let options = std.Default.default<mobile.bridge.SendOptions>()
+            options.auto = true
+            options.provider = .Some("claude")
+            options.model = .Some("claude-sonnet-5")
+            options.mode = .Some(.Plan)
+            options.private = .Some(true)
+            let went = s.call(.Send { agent: .None, text: "Refactor the invoice export", attachments: [uploaded.clone()], fork_of: .None, options })
+            assert went is .Sent { queued: false, .. }
+            assert s.fake.asked("/sbx_1/agent/route-chat")[0].body == "{\"prompt\":\"Refactor the invoice export\",\"paths\":[\"$uploaded\"],\"model\":true,\"planMode\":true}"
+            let message = jsonx.decode<std.json.Value>(s.fake.asked("/sbx_1/agent")[0].body) ?? .Null
+            assert mobile.wire.text_in(message, "model") == .Some("claude-opus-5-5")
+            assert mobile.wire.text_in(message, "effort") == .Some("high")
+            assert mobile.wire.text_in(message, "permissionMode") == .Some("plan")
+            assert message.get_view("autoPicked") is .Some(picked) && picked.as_bool() == .Some(true)
+            assert message.get_view("private") is .Some(private) && private.as_bool() == .Some(true)
+            assert message.get_view("attachments") is .Some(files) && files.len() == 1 && files.at_view(0) is .Some(file) && file.as_str() == .Some(uploaded)
+            s.finish(move hands)
+        }
+        s.close()
+        std.sys.Fs.remove(picked)?
+    }
+}
+
+test "offers private only where the house lets one choose" {
+    for one in [("everyone", false, false), ("chooses", true, true), ("private", true, true)] {
+        let house = jsonx.decode<mobile.wire.SealHouse>("{\"mode\":\"${one.0}\",\"startsPrivate\":${one.1},\"locked\":false,\"twoPerson\":false,\"hosted\":true,\"sealed\":0}")?
+        assert seal_of(house) == .Seal { offered: one.2, starts_private: one.1 }
+    }
+}

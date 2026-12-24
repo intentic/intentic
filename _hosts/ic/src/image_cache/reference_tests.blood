@@ -1,0 +1,28 @@
+namespace ic.image_cache
+
+test "a reference is taken apart only when it names a registry and a tag" {
+    let whole = Reference { registry: "ghcr.io", repository: "intentic/sandbox", tag: "stable" }
+    assert Reference.parse("ghcr.io/intentic/sandbox:stable") == .Some(whole.clone())
+    assert Reference.parse("localhost:5000/sandbox")
+        == .Some(Reference { registry: "localhost:5000", repository: "sandbox", tag: "latest" })
+    // Docker Hub and local builds, and a pinned digest, are docker pull's.
+    for other in ["intentic-sandbox:dev", "library/ubuntu:24.04", "ghcr.io/intentic/sandbox@sha256:abc", "ghcr.io/", ""] {
+        assert Reference.parse(other) is .None
+    }
+    assert whole.folder() == "ghcr.io_intentic_sandbox_stable"
+}
+
+test "a fetch is watched through the file it keeps" {
+    provide { ic.fake.Docker } {
+        std.sys.Env.Test.set("INTENTIC_IMAGE_CACHE", "/cache")
+        let dir = dir_for(Reference.parse(DEFAULT_IMAGE).get()?).get()?
+        assert read_state(dir) is .None
+        std.sys.Fs.make_dir_all(dir)?
+        ic.files.write(
+            ic.files.join(dir, "state.json"),
+            r#"{"reference":"r","manifestDigest":"sha256:1","done":5,"total":9,"state":"fetching"}"#,
+        )?
+        assert read_state(dir)
+            == .Some(State { reference: "r", manifest_digest: "sha256:1", done: 5, total: 9, state: "fetching" })
+    }
+}

@@ -1,0 +1,253 @@
+/// What a row's drawing needs beyond the row itself, read off the rows around it as the web's transcript reads them: the turn
+/// it is in (a person's prompt to the next), whether its run is still streaming, the checklist snapshot before its own, the
+/// notices its turn's receipt counts, and the reports that arrived right after it. Worked out under the conversation's lock
+/// as a row is read, from the turn it sits in only, so a streamed frame costs one turn's scan.
+namespace mobile.conversation
+
+/// The app's settings every row reads.
+@derive(Copy, Eq)
+pub struct Settings {
+    /// "Always show steps": every run shows its steps rather than folding them under one line.
+    pub steps: bool = false
+    /// The phone's offset from UTC in minutes, for a row's clock.
+    pub clock_offset: i32 = 0
+    /// The language the core's own words are in.
+    pub locale: mobile.words.Locale = .En
+}
+
+/// What a press in one row turned from how it starts.
+@derive(std.Default)
+pub struct Pressed {
+    /// The parts of the row (`PART_*`), one bit each.
+    parts: u64 = 0
+    /// The calls and groups of calls, by [[key_of]], and the parts past the bits, by their number.
+    keys: Vec<u64> = []
+}
+
+/// Whether part `part` was pressed.
+fn Pressed.is_open(p: Pressed, part: u32) -> bool {
+    if part >= 64 { return p.toggled(part.to_u64()) }
+    (p.parts >> part) & 1 != 0
+}
+
+/// Whether the call (or group) `key` was pressed.
+fn Pressed.toggled(p: Pressed, key: u64) -> bool { p.keys.contains(key) }
+
+fn Pressed.turn(mut p: Pressed, part: u32) {
+    if part >= 64 { p.turn_key(part.to_u64()) } else { p.parts = p.parts ^ (1u64 << part) }
+}
+
+fn Pressed.turn_key(mut p: Pressed, key: u64) {
+    if (try p.keys.index_of(key)) is .Ok(at) { let _ = try p.keys.swap_remove(at) } else { p.keys.push(key) }
+}
+
+/// A turn's receipt: how it went, and the notices it counts instead of drawing (noticeLayout.ts on the web).
+struct Receipt {
+    /// The notices it stands for, oldest first: kept only while the receipt is open, which lists them.
+    notices: Vec<mobile.wire.TranscriptRow> = []
+    count: i64 = 0
+    warnings: u64 = 0
+    /// Summed from the rows its runs ended in.
+    duration_ms: Option<f64> = .None
+    stopped: bool = false
+    /// The latest notice saying where the work went.
+    land: Option<mobile.wire.TranscriptRow> = .None
+    /// Its turn is still being written: the receipt says its count alone.
+    live: bool = false
+}
+
+/// What a row is drawn with.
+struct Context {
+    settings: Settings = Settings {}
+    pressed: Pressed = Pressed {}
+    /// Its run is still streaming.
+    live: bool = false
+    /// Drawn elsewhere: counted on its turn's receipt, or in the group an earlier row draws.
+    hidden: bool = false
+    /// For a checklist after the turn's first: the snapshot before it, which it is drawn against. Absent, it is drawn in full.
+    previous: Option<Vec<mobile.wire.TodoItem>> = .None
+    /// A checklist that moved nothing since the one before it: not drawn.
+    unmoved: bool = false
+    /// The receipt this row carries at its foot.
+    receipt: Option<Receipt> = .None
+    /// The reports (or news) that arrived right after this one, which it draws as one block with its own.
+    group: Vec<mobile.wire.TranscriptRow> = []
+}
+
+/// Another agent's words, a watch that fired, an answered need: something that arrived for the agent, drawn as what it is
+/// rather than as a prompt.
+fn is_arrival(row: mobile.wire.TranscriptRow) -> bool { row.agent_words is .Some(_) || row.watch_wake is .Some(_) }
+
+/// Another sandbox's words: they arrived like any agent's, and they are what the conversation was asked.
+fn from_sandbox(row: mobile.wire.TranscriptRow) -> bool {
+    if row.agent_words is .Some(words) { words.sandbox is .Some(_) } else { false }
+}
+
+/// Rows that share a block when they arrive back to back: reports with reports, news with news.
+@derive(Copy, Eq)
+enum Family {
+    Alone
+    Reports
+    News
+}
+
+fn family(row: mobile.wire.TranscriptRow) -> Family {
+    if row.agent_words is .Some(words) && words.kind == "child" { return .Reports }
+    if row.child_news is .Some(_) { .News } else { .Alone }
+}
+
+/// A person's prompt (or one the app or sandbox composed for them), or another sandbox's words: where a turn starts.
+fn starts_turn(row: mobile.wire.TranscriptRow) -> bool {
+    if from_sandbox(row) { return true }
+    row.role is .User && !is_arrival(row) && row.need_wake is .None && row.child_news is .None
+}
+
+/// The notice codes that report a failure: drawn in the column as what went wrong, never counted away on a receipt.
+priv const FAILURE_CODES: [str; 11] = [
+    "retrying", "retried", "outageWaiting", "renewing", "renewalWithdrawn", "reconnect", "undelivered", "stoppedPartway",
+    "kept", "memoryHeld", "failed",
+]
+
+fn is_failure_code(code: str) -> bool {
+    for c in FAILURE_CODES { if c == code { return true } }
+    false
+}
+
+/// The code of a sandbox notice; empty when it has none.
+fn notice_code(row: mobile.wire.TranscriptRow) -> view str {
+    let .Some(code) = mobile.wire.held(row.notice_code) else { return "" }
+    mobile.wire.text_in(code, "code") ?? ""
+}
+
+/// What happened to the turn's machinery (a switch, a rebase, a land): counted on the turn's receipt, not drawn where it
+/// stands. A notice another part draws whole (a need, a job, a hold), one that waits, offers a press, or reports a failure
+/// stays in the column.
+fn folds_into_receipt(row: mobile.wire.TranscriptRow) -> bool {
+    if !(row.role is .Notice) || !has_words(row.text) { return false }
+    if row.need is .Some(_) || row.background_job is .Some(_) || row.notice_action is .Some(_) || row.notice_wait is .Some(_) { return false }
+    if row.card() is .Some(_) || is_arrival(row) || row.child_news is .Some(_) || row.need_wake is .Some(_) { return false }
+    if row.agent_notice is .Some(notice) && notice.level == "error" { return false }
+    let code: view str = notice_code(row)
+    !is_failure_code(code) && code != "freshStart"
+}
+
+/// Whether a notice says where the work went.
+priv fn is_land_code(code: str) -> bool {
+    code == "landed" || code == "landHeld" || code == "landConflict" || code == "intoParent" || code == "intoParentClash"
+}
+
+/// The row that carries a turn's receipt: its last row, where that is a folded notice or the agent's words; else the last
+/// folded notice. `None` for a turn with nothing folded.
+priv fn receipt_holder(rows: [mobile.wire.TranscriptRow], start: u64, end: u64) -> Option<u64> {
+    let at: u64 = end
+    while at > start {
+        at -= 1
+        if folds_into_receipt(rows[at]) { return .Some(if carries_receipt(rows[end - 1]) { end - 1 } else { at }) }
+    }
+    .None
+}
+
+priv fn carries_receipt(row: mobile.wire.TranscriptRow) -> bool {
+    row.role is .Assistant && row.card() is .None && row.page is .None
+}
+
+/// Where the turn holding row `index` starts and ends (exclusive).
+fn turn_of(rows: [mobile.wire.TranscriptRow], index: u64) -> (u64, u64) {
+    let start: u64 = index
+    while start > 0 && !starts_turn(rows[start]) { start -= 1 }
+    let end: u64 = index + 1
+    while end < rows.len() && !starts_turn(rows[end]) { end += 1 }
+    (start, end)
+}
+
+/// Row `index`'s context, for a row that is there. `live_from` is the first row of the run still streaming, if one is.
+fn context_of(
+    rows: [mobile.wire.TranscriptRow],
+    index: u64,
+    pressed: Pressed,
+    live_from: Option<u64>,
+    settings: Settings,
+) -> Context {
+    let c: Context = Context { settings, pressed: pressed.clone(), live: live_from is .Some(from) && index >= from }
+    let row: view mobile.wire.TranscriptRow = rows[index]
+    let (start, end) = turn_of(rows, index)
+    // A report or news right after another of its family is drawn in that one's block.
+    let own: Family = family(row)
+    if own != .Alone {
+        if index > start && family(rows[index - 1]) == own {
+            c.hidden = true
+            return c
+        }
+        let at: u64 = index + 1
+        while at < end && family(rows[at]) == own {
+            c.group.push(rows[at].clone())
+            at += 1
+        }
+    }
+    if has_todos(row) { against_the_one_before(rows, index, start, end, mut c) }
+    let holder: Option<u64> = receipt_holder(rows, start, end)
+    if holder == .Some(index) {
+        c.receipt = .Some(receipt(rows, start, end, c.pressed.is_open(PART_RECEIPT), live_from))
+    } else if folds_into_receipt(row) {
+        c.hidden = true
+    }
+    c
+}
+
+fn has_todos(row: mobile.wire.TranscriptRow) -> bool { if row.todos is .Some(todos) { todos.len() > 0 } else { false } }
+
+/// The turn's first snapshot draws in full, and so does its last that moved anything; the rest draw what moved since the one
+/// before (transcript.ts `viewsOfTurn`).
+priv fn against_the_one_before(rows: [mobile.wire.TranscriptRow], index: u64, start: u64, end: u64, mut c: Context) {
+    let previous: Option<u64> = .None
+    let latest: Option<u64> = .None
+    let before: Option<u64> = .None
+    for at in start..end {
+        if !(rows[at].role is .Assistant) || !has_todos(rows[at]) { continue }
+        let moves: bool = if previous is .Some(p) { moved(rows[p].todos ?? [], rows[at].todos ?? []) } else { true }
+        if at == index {
+            before = previous
+            c.unmoved = !moves
+        }
+        if moves { latest = .Some(at) }
+        previous = .Some(at)
+    }
+    if latest == .Some(index) {
+        c.unmoved = false
+        return
+    }
+    if before is .Some(p) { c.previous = rows[p].todos.clone() }
+}
+
+priv fn receipt(rows: [mobile.wire.TranscriptRow], start: u64, end: u64, open: bool, live_from: Option<u64>) -> Receipt {
+    let r: Receipt = Receipt { live: live_from is .Some(from) && end > from }
+    for at in start..end {
+        let row: view mobile.wire.TranscriptRow = rows[at]
+        if row.role is .Assistant && row.usage is .Some(usage) && usage.duration_ms is .Some(ms) {
+            r.duration_ms = .Some((r.duration_ms ?? 0.0) + ms)
+        }
+        if !folds_into_receipt(row) { continue }
+        r.count += 1
+        if row.agent_notice is .Some(notice) && notice.level != "info" { r.warnings += 1 }
+        let code: view str = notice_code(row)
+        if code == "stopped" { r.stopped = true }
+        if is_land_code(code) { r.land = .Some(row.to_owned()) }
+        if open { r.notices.push(row.to_owned()) }
+    }
+    r
+}
+
+/// The rows whose drawing reads row `index`'s turn and so may change when a row of it does: its checklists, its receipt's
+/// notices, its last two rows (the one that carries the receipt, and the one that did before a row came), and its reports
+/// and news.
+fn dependents(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    if rows.len() == 0 { return found }
+    let (start, end) = turn_of(rows, std.num.min(index, rows.len() - 1))
+    for at in start..end {
+        if at == index { continue }
+        let row: view mobile.wire.TranscriptRow = rows[at]
+        if at + 2 >= end || folds_into_receipt(row) || family(row) != .Alone || has_todos(row) { found.push(at) }
+    }
+    found
+}

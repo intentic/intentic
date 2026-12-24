@@ -1,0 +1,211 @@
+/// SLH-DSA-SHA2-256s verification (FIPS 205), pure mode with an empty context, as `@noble/post-quantum` signs it.
+///
+/// Written here because AWS-LC exposes no 256s: everything under it is SHA-256 and SHA-512, which are AWS-LC's. It only
+/// verifies, so every input is public and its timing says nothing. Section numbers are FIPS 205's.
+namespace pq_suite.slh_dsa
+
+pub const PUBLIC_BYTES: u64 = 64
+pub const SIG_BYTES: u64 = 29_792
+
+/// The parameter set (table 2): n = 32, h = 64, d = 8, h' = 8, a = 14, k = 22, w = 16, m = 47.
+priv const N: u64 = 32
+priv const LAYERS: u64 = 8
+priv const LAYER_HEIGHT: u64 = 8
+priv const FORS_HEIGHT: u64 = 14
+priv const FORS_TREES: u64 = 22
+/// WOTS+ chains: 64 for the message's nibbles, 3 for the checksum's.
+priv const CHAINS: u64 = 67
+priv const MESSAGE_CHAINS: u64 = 64
+priv const CHAIN_LAST: u64 = 15
+priv const FORS_DIGEST_BYTES: u64 = 39
+priv const DIGEST_BYTES: u64 = 47
+priv const FORS_SIG_BYTES: u64 = FORS_TREES * (1 + FORS_HEIGHT) * N
+priv const LAYER_SIG_BYTES: u64 = (CHAINS + LAYER_HEIGHT) * N
+
+priv const WOTS_HASH: u8 = 0
+priv const WOTS_PK: u8 = 1
+priv const TREE: u8 = 2
+priv const FORS_TREE: u8 = 3
+priv const FORS_ROOTS: u8 = 4
+
+/// Where in the structure a hash is taken: the compressed address of section 11.2, 22 bytes. `kind` clears the three
+/// words after it, so an address never carries one use's numbers into another.
+@derive(Copy)
+priv struct Address { bytes: [u8; 22] }
+
+priv fn put(mut a: Address, at: u64, width: u64, value: u64) {
+    for i in 0..width { a.bytes[at + i] = (value >> (8 * (width - 1 - i)) & 255).to_u8() }
+}
+
+priv fn set_layer(mut a: Address, layer: u64) { put(mut a, 0, 1, layer) }
+priv fn set_tree(mut a: Address, tree: u64) { put(mut a, 1, 8, tree) }
+priv fn set_kind(mut a: Address, kind: u8, key_pair: u64) {
+    a.bytes[9] = kind
+    put(mut a, 10, 4, key_pair)
+    put(mut a, 14, 8, 0)
+}
+/// The chain's number in a WOTS+ address, the node's height in a tree's.
+priv fn set_chain_or_height(mut a: Address, value: u64) { put(mut a, 14, 4, value) }
+/// The step along the chain in a WOTS+ address, the node's index in a tree's.
+priv fn set_step_or_index(mut a: Address, value: u64) { put(mut a, 18, 4, value) }
+
+/// F (section 11.2.2): SHA-256 over the seed padded to a block, the address and one value.
+priv fn hash_one(seed: [u8], a: Address, value: [u8]) -> [u8; 32] needs { awslc.Native } {
+    let input: [u8; 118] = [0; 118]
+    let _ = std.slice.copy_bytes(mut input[0..32], seed)
+    let _ = std.slice.copy_bytes(mut input[64..86], a.bytes)
+    let _ = std.slice.copy_bytes(mut input[86..118], value)
+    awslc.sha256(input)
+}
+
+/// H and T_l (section 11.2.2): SHA-512 cut to n bytes, over the seed padded to a block, the address and the values.
+priv fn hash_many(seed: [u8], a: Address, values: [u8]) -> [u8; 32] needs { awslc.Native } {
+    let input = std.bytes.Bytes.with_capacity(150 + values.len())
+    let pad: [u8; 96] = [0; 96]
+    input.push_bytes(seed)
+    input.push_bytes(pad)
+    input.push_bytes(a.bytes)
+    input.push_bytes(values)
+    cut(awslc.sha512(input))
+}
+
+priv fn cut(digest: [u8; 64]) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    let _ = std.slice.copy_bytes(mut out, digest[0..32])
+    out
+}
+
+/// A node from its two children, the one we hold on the side its index says.
+priv fn parent(seed: [u8], a: Address, node: [u8; 32], sibling: [u8], node_is_right: bool) -> [u8; 32] needs { awslc.Native } {
+    let pair: [u8; 64] = [0; 64]
+    if node_is_right {
+        let _ = std.slice.copy_bytes(mut pair[0..32], sibling)
+        let _ = std.slice.copy_bytes(mut pair[32..64], node)
+    } else {
+        let _ = std.slice.copy_bytes(mut pair[0..32], node)
+        let _ = std.slice.copy_bytes(mut pair[32..64], sibling)
+    }
+    hash_many(seed, a, pair)
+}
+
+/// H_msg (section 11.2.2): MGF1-SHA-512 over the randomizer, the seed and the inner digest. `m` is 47, so one block of
+/// the mask function is all of it.
+priv fn message_digest(randomizer: [u8], public: [u8], message: [u8]) -> [u8; 47] needs { awslc.Native } {
+    let inner = std.bytes.Bytes.with_capacity(3 * N + 2 + message.len())
+    inner.push_bytes(randomizer)
+    inner.push_bytes(public)
+    // Pure mode: a zero byte, then the context's length, which is zero.
+    inner.push_byte(0)
+    inner.push_byte(0)
+    inner.push_bytes(message)
+    let outer = std.bytes.Bytes.with_capacity(2 * N + 64 + 4)
+    outer.push_bytes(randomizer)
+    outer.push_bytes(public[0..32])
+    outer.push_bytes(awslc.sha512(inner))
+    outer.push_u32_be(0)
+    let mask = awslc.sha512(outer)
+    let out: [u8; 47] = [0; 47]
+    let _ = std.slice.copy_bytes(mut out, mask[0..47])
+    out
+}
+
+/// The `count`-th run of `width` bits, most significant first (base_2b, section 4.4).
+priv fn bits(bytes: [u8], width: u64, count: u64) -> u64 {
+    let value: u64 = 0
+    for i in 0..width {
+        let at = width * count + i
+        value = value << 1 | (bytes[at / 8].to_u64() >> (7 - at % 8) & 1)
+    }
+    value
+}
+
+priv fn big_endian(bytes: [u8]) -> u64 {
+    let value: u64 = 0
+    for b in bytes { value = value << 8 | b.to_u64() }
+    value
+}
+
+/// A tree's root from one leaf and its authentication path (the loops of algorithms 11 and 17). `offset` is where the
+/// tree's leaves start, which for FORS is not zero.
+priv fn root_from_path(seed: [u8], mut a: Address, leaf: [u8; 32], index: u64, offset: u64, path: [u8]) -> [u8; 32] needs { awslc.Native } {
+    let node = leaf
+    let at = offset + index
+    for level in 0..path.len() / N {
+        let right = at % 2 == 1
+        at /= 2
+        set_chain_or_height(mut a, level + 1)
+        set_step_or_index(mut a, at)
+        node = parent(seed, a, node, path[level * N..(level + 1) * N], right)
+    }
+    node
+}
+
+/// Algorithm 17: the FORS public key a signature's secret values and paths lead to.
+priv fn fors_public(seed: [u8], mut a: Address, key_pair: u64, digest: [u8], sig: [u8]) -> [u8; 32] needs { awslc.Native } {
+    let roots = std.bytes.Bytes.with_capacity(FORS_TREES * N)
+    let each = (1 + FORS_HEIGHT) * N
+    for tree in 0..FORS_TREES {
+        let part = sig[tree * each..(tree + 1) * each]
+        let index = bits(digest, FORS_HEIGHT, tree)
+        let offset = tree << FORS_HEIGHT
+        set_kind(mut a, FORS_TREE, key_pair)
+        set_step_or_index(mut a, offset + index)
+        let leaf = hash_one(seed, a, part[0..32])
+        roots.push_bytes(root_from_path(seed, mut a, leaf, index, offset, part[32..]))
+    }
+    set_kind(mut a, FORS_ROOTS, key_pair)
+    hash_many(seed, a, roots)
+}
+
+/// Algorithm 8: the WOTS+ public key a signature leads to for `node`.
+priv fn wots_public(seed: [u8], mut a: Address, key_pair: u64, node: [u8; 32], sig: [u8]) -> [u8; 32] needs { awslc.Native } {
+    let steps: [u64; 67] = [0; 67]
+    let checksum: u64 = 0
+    for i in 0..MESSAGE_CHAINS {
+        steps[i] = bits(node, 4, i)
+        checksum += CHAIN_LAST - steps[i]
+    }
+    for i in 0..CHAINS - MESSAGE_CHAINS { steps[MESSAGE_CHAINS + i] = checksum >> (4 * (2 - i)) & 15 }
+    let ends = std.bytes.Bytes.with_capacity(CHAINS * N)
+    set_kind(mut a, WOTS_HASH, key_pair)
+    for i in 0..CHAINS {
+        set_chain_or_height(mut a, i)
+        let value: [u8; 32] = [0; 32]
+        let _ = std.slice.copy_bytes(mut value, sig[i * N..(i + 1) * N])
+        for step in steps[i]..CHAIN_LAST {
+            set_step_or_index(mut a, step)
+            value = hash_one(seed, a, value)
+        }
+        ends.push_bytes(value)
+    }
+    set_kind(mut a, WOTS_PK, key_pair)
+    hash_many(seed, a, ends)
+}
+
+/// Algorithm 20: whether `signature` is `public`'s over `message`. Anything of the wrong length is not.
+pub fn verify(message: [u8], signature: [u8], public: [u8]) -> bool needs { awslc.Native } {
+    if signature.len() != SIG_BYTES || public.len() != PUBLIC_BYTES { return false }
+    let seed = public[0..32]
+    let digest = message_digest(signature[0..32], public, message)
+    // 56 bits of tree and 8 of leaf fill whole bytes, so there is nothing to mask off.
+    let tree = big_endian(digest[FORS_DIGEST_BYTES..DIGEST_BYTES - 1])
+    let leaf = digest[DIGEST_BYTES - 1].to_u64()
+
+    let a = Address { bytes: [0; 22] }
+    set_tree(mut a, tree)
+    let fors = signature[N..N + FORS_SIG_BYTES]
+    let node = fors_public(seed, mut a, leaf, digest[0..FORS_DIGEST_BYTES], fors)
+
+    let layers = signature[N + FORS_SIG_BYTES..]
+    for layer in 0..LAYERS {
+        let sig = layers[layer * LAYER_SIG_BYTES..(layer + 1) * LAYER_SIG_BYTES]
+        set_layer(mut a, layer)
+        set_tree(mut a, tree)
+        let signer = wots_public(seed, mut a, leaf, node, sig[0..CHAINS * N])
+        set_kind(mut a, TREE, 0)
+        node = root_from_path(seed, mut a, signer, leaf, 0, sig[CHAINS * N..])
+        leaf = tree & 255
+        tree = tree >> LAYER_HEIGHT
+    }
+    awslc.same(node, public[32..64])
+}

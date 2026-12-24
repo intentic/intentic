@@ -1,0 +1,195 @@
+/// A Windows with an app installed on it, for the tests of what a registration does there. It keeps the packages, the
+/// certificates and the calls, and a certificate is `subject|issuer|number`.
+namespace explorer_menu
+
+priv const INSTALLED: str = "C:\\Users\\me\\AppData\\Local\\Intentic"
+priv const LOG: str = "C:\\Users\\me\\.intentic\\logs\\explorer-menu.log"
+priv const TEMPLATE: str = "<Identity Publisher=\"{PUBLISHER}\" Version=\"{VERSION}\" />"
+priv const OUR_CERTIFICATE: str = "CN=Intentic Explorer Menu|CN=Intentic Explorer Menu|new"
+
+/// What the person at the UAC prompt, and the step behind it, do.
+@derive(Eq, Copy)
+priv enum Prompt { Accepted, Declined, AcceptedInVain, Fails }
+
+priv struct World {
+    build: str = "22631"
+    dll: str = "C:\\Users\\me\\AppData\\Local\\Intentic\\intentic_explorer_menu.dll"
+    packages: Vec<Registered> = []
+    trusted: Vec<str> = []
+    prompt: Prompt = .Accepted
+    /// Calls that are refused, each once.
+    refused: Vec<str> = []
+    key_stays: bool = false
+    calls: Vec<str> = []
+}
+
+priv fn local_name() -> str { "Intentic.ExplorerMenu_${version_of(TEMPLATE)}_neutral__local" }
+priv const RELEASE_NAME: str = "Intentic.ExplorerMenu_1.2.3.0_neutral__release"
+
+priv fn local_package(location: str) -> Registered {
+    Registered { full_name: local_name(), publisher: PUBLISHER, version: version_of(TEMPLATE), location: location.clone() }
+}
+
+priv fn older_package() -> Registered {
+    Registered { full_name: "Intentic.ExplorerMenu_1.1.1.0_neutral__local", publisher: PUBLISHER, version: "1.1.1.0", location: INSTALLED }
+}
+
+priv fn release_package() -> Registered {
+    Registered { full_name: RELEASE_NAME, publisher: "CN=Intentic", version: "1.2.3.0", location: INSTALLED }
+}
+
+/// Notes the call, and refuses it when the world says so.
+priv fn World.asked(mut world: World, what: str, with: str) fails { Refused } {
+    world.calls.push("$what $with")
+    if world.refused.contains(what) {
+        world.refused.retain({ each => each != what })
+        fail Refused { why: "$what: refused" }
+    }
+}
+
+priv fn World.added(mut world: World, package: str, location: str) fails { Refused } {
+    world.asked("add", "$package $location")?
+    world.packages.push(if package.ends_with(SIGNED_PACKAGE) { release_package() } else { local_package(INSTALLED) })
+}
+
+priv fn World.removed(mut world: World, full_name: str) fails { Refused } {
+    world.asked("remove", full_name)?
+    world.packages.retain({ each => each.full_name != full_name })
+}
+
+priv fn World.distrusted(mut world: World, certificate: str) fails { Refused } {
+    world.asked("distrust", certificate)?
+    world.trusted.retain({ each => each != certificate })
+}
+
+priv fn World.elevated(mut world: World, command: str) -> Option<u32> fails { Refused } {
+    world.asked("elevate", command)?
+    if world.prompt is .Declined { return .None }
+    if world.prompt is .Accepted { world.trusted.push(OUR_CERTIFICATE.clone()) }
+    .Some(if world.prompt is .Fails { 1 } else { 0 })
+}
+
+priv layer FakeMachine(world: view std.sync.Mutex<World>): Machine {
+    fn build() -> str { world.with { mut w => w.build.clone() } }
+    fn dll() -> str { world.with { mut w => w.dll.clone() } }
+    fn temporary() -> str { "C:\\Temp\\" }
+    fn process_id() -> u32 { 42 }
+
+    fn manifest() -> str { TEMPLATE }
+    fn write_package(path: str, manifest: str) fails { Refused } {
+        world.with { mut w => w.asked("write", "$path $manifest")? }
+    }
+    fn full_name(path: str) -> str fails { Refused } {
+        world.with { mut w => w.asked("name", path)? }
+        if path.ends_with(SIGNED_PACKAGE) { RELEASE_NAME } else { local_name() }
+    }
+    fn add_package(package: str, location: str) fails { Refused } {
+        world.with { mut w => w.added(package, location)? }
+    }
+    fn remove_package(full_name: str) fails { Refused } { world.with { mut w => w.removed(full_name)? } }
+    fn packages(name: str) -> Vec<Registered> fails { Refused } {
+        world.with { mut w => w.asked("packages", name)? }
+        world.with { mut w => w.packages.clone() }
+    }
+
+    fn new_certificate(subject: str, key: str) -> Vec<u8> fails { Refused } {
+        world.with { mut w => w.asked("certificate", "$subject $key")? }
+        std.bytes.of_str(OUR_CERTIFICATE)
+    }
+    fn sign(path: str) fails { Refused } { world.with { mut w => w.asked("sign", path)? } }
+    fn end_certificate() -> bool {
+        world.with { mut w => w.calls.push("end") }
+        !world.with { mut w => w.key_stays }
+    }
+
+    fn trusted() -> Vec<Vec<u8>> fails { Refused } {
+        world.with { mut w => w.asked("trusted", "")? }
+        let found = world.with { mut w => w.trusted.clone() }
+        found.map({ each => std.bytes.of_str(each) })
+    }
+    fn names(certificate: [u8]) -> Names fails { Refused } {
+        let parts = std.text.from_utf8_lossy(certificate).split("|")
+        if parts.len() != 3 { fail Refused { why: "trust certificate: not a certificate" } }
+        Names { subject: parts[0].clone(), issuer: parts[1].clone() }
+    }
+    fn trust(certificate: [u8], friendly_name: str) fails { Refused } {
+        world.with { mut w => w.asked("trust", friendly_name)? }
+        world.with { mut w => w.trusted.push(std.text.from_utf8_lossy(certificate)) }
+    }
+    fn distrust(certificate: [u8]) fails { Refused } {
+        let gone = std.text.from_utf8_lossy(certificate)
+        world.with { mut w => w.distrusted(gone)? }
+    }
+    fn elevate(program: str, parameters: str) -> Option<u32> fails { Refused } {
+        world.with { mut w => w.elevated("$program $parameters")? }
+    }
+}
+
+/// What one of the exports is asked for.
+priv enum Job {
+    Register { quiet: bool },
+    Unregister,
+    Trust { file: str },
+}
+
+priv fn Job.run(job: Job) -> str needs { Machine, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Refused } {
+    match job {
+        .Register { quiet } => register(quiet)?,
+        .Unregister => unregister()?,
+        .Trust { file } => trust_signer(file)?,
+    }
+}
+
+/// How a job went, as the person sees it and as the log has it, and the files it left in the temporary directory.
+priv struct Seen {
+    said: str
+    went_well: bool
+    log: str
+    left: Vec<str>
+}
+
+priv fn seen(world: view std.sync.Mutex<World>, files: Vec<(str, str)>, job: Job) -> Seen fails { std.sys.IoError, std.Malformed } {
+    provide { FakeMachine(world), std.sys.MemFs, std.sys.Env.Test, std.sys.Clock.Fixed } {
+        std.sys.Env.Test.set("USERPROFILE", "C:\\Users\\me")
+        std.sys.Env.Test.set("SystemRoot", "C:\\Windows")
+        std.sys.Fs.make_dir_all(INSTALLED)?
+        std.sys.Fs.make_dir_all("C:\\Temp")?
+        for (path, text) in files { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+        let outcome: Result<str, Refused> = try job.run()
+        let said = match outcome {
+            .Ok(text) => text.clone(),
+            .Err(refused) => refused.why.clone(),
+        }
+        let went_well = logged("job", outcome)
+        let left = std.sys.Fs.list("C:\\Temp")?.map({ entry => entry.name.clone() })
+        Seen { said, went_well, log: std.sys.Fs.read_text(LOG)?, left }
+    }
+}
+
+/// The same with what the job left behind.
+priv struct After {
+    said: str
+    went_well: bool
+    log: str
+    left: Vec<str>
+    calls: Vec<str>
+    packages: Vec<str>
+    trusted: Vec<str>
+}
+
+/// Runs `job` on `given` as the exports do, with `files` on its disk.
+priv fn outcome_of(move given: World, files: Vec<(str, str)>, job: Job) -> After fails { std.NotFound } {
+    let world = std.sync.Mutex.new(move given)
+    let whole: Option<Seen> = try seen(world, files, job)
+    let after = std.sync.Mutex.into_inner(move world)
+    let .Some(Seen { said, went_well, log, left }) = whole else { fail std.NotFound {} }
+    After {
+        said,
+        went_well,
+        log,
+        left,
+        calls: after.calls.clone(),
+        packages: after.packages.map({ each => each.full_name.clone() }),
+        trusted: after.trusted.clone(),
+    }
+}

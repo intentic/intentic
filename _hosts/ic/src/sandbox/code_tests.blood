@@ -1,0 +1,115 @@
+namespace ic.sandbox.code
+
+priv fn why<T>(tried: Result<T, ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+test "the daemons answer is read to a code" {
+    let issued = code_from("lab", 200, r#"{"code":"ABCDE-FGHJK","expiresAt":1797600000000,"email":"owner@example.com"}"#)?
+    assert issued.code == "ABCDE-FGHJK" && issued.expires_at == 1797600000000 && issued.email == "owner@example.com"
+    // No email still signs in.
+    assert code_from("lab", 200, r#"{"code":"ABCDE-FGHJK","expiresAt":5}"#)?.email == ""
+    let long = "{\"code\":\"${"A".repeat(33)}\",\"expiresAt\":5}"
+    for answer in [
+        "",
+        "not json",
+        "{}",
+        r#"{"code":"ABCDE-FGHJK"}"#,
+        r#"{"code":"ABCDE-FGHJK","expiresAt":-1}"#,
+        r#"{"code":"","expiresAt":5}"#,
+        r#"{"code":"AB\u001b[2JDE","expiresAt":5}"#,
+        r#"{"code":"ABCDE-FGHJK\n","expiresAt":5}"#,
+        r#"{"code":5,"expiresAt":5}"#,
+        long,
+    ] {
+        let refused = why(try code_from("lab", 200, answer))
+        assert refused.contains("not with a sign-in code") && !refused.contains("ABCDE")
+    }
+}
+
+test "each status says what a person does about it" {
+    assert why(try code_from("lab", 404, "{}")).contains("ic sandbox update lab")
+    for status in [401u16, 403u16] {
+        let refused = why(try code_from("lab", status, r#"{"error":"bad session"}"#))
+        assert refused.contains("refused this computer's host session") && refused.contains("bad session")
+        assert refused.contains("ic sandbox doctor lab")
+    }
+    let failed = why(try code_from("lab", 500, r#"{"error":"disk \u001b[31mfull\nsecond line"}"#))
+    assert failed.contains("disk [31mfull") && !failed.contains("second line")
+    let silent = why(try code_from("lab", 503, "<html>"))
+    assert silent.contains("it answered 503.") && silent.contains("ic sandbox doctor lab")
+    assert error_of("{\"error\":\"${"ą".repeat(300)}\"}") == .Some("ą".repeat(200))
+    assert error_of(r#"{"error":" "}"#) is .None
+}
+
+test "the sandboxs public address is read from its container" {
+    assert public_base(made_with("https://sandbox-82789f4106b4.sbx.intentic.dev")) == .Some("https://sandbox-82789f4106b4.sbx.intentic.dev")
+    assert public_base(made_with(" https://x.example/ ")) == .Some("https://x.example")
+    for unusable in ["", "ftp://x.example", "https://", "javascript:alert(1)", "https://a b", "https://a\u{1b}[2J"] {
+        assert public_base(made_with(unusable)) is .None
+    }
+    assert public_base(ic.fake.json(r#"{"Config":{"Env":["A=b"]}}"#)) is .None
+    assert public_base(ic.fake.json("{}")) is .None
+}
+
+priv fn made_with(value: str) -> std.json.Value {
+    ic.json.object([("Config", ic.json.object([("Env", ic.json.strings(["SANDBOX_PUBLIC_URL=$value"]))]))])
+}
+
+test "the door is offered on every address of this computer" {
+    let addresses = [std.sys.Ipv4Addr.from_octets([192, 168, 1, 20]), std.sys.Ipv4Addr.from_octets([10, 0, 0, 7])]
+    assert lan_roots(addresses, 40238) == ["http://192.168.1.20:40238/", "http://10.0.0.7:40238/"]
+    assert lan_roots([], 40238).len() == 0
+}
+
+const ASKED: str = "http://127.0.0.1:30238/system/session/codes"
+
+/// A running sandbox `lab` whose daemon answers `status` with `body`.
+priv fn lab(status: u16, body: str) needs { bounded.Script, fetch.StubControl, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    let ports = r#"{"8788/tcp":[{"HostIp":"127.0.0.1","HostPort":"30238"}]}"#
+    let object = "{\"Name\":\"/intentic-sandbox-lab\",\"State\":{\"Running\":true},\"Config\":{\"Env\":[\"SANDBOX_PUBLIC_URL=https://x.example\"]},\"HostConfig\":{\"PortBindings\":$ports},\"NetworkSettings\":{\"Ports\":$ports}}"
+    bounded.Script.on("docker inspect", bounded.said(object))
+    bounded.Script.on("docker container inspect", bounded.said(object))
+    bounded.Script.on("docker exec intentic-sandbox-lab node", bounded.said(r#"{"email":"o@x.dev","token":"s3cr3t-token","expiresAt":36000000}"#))
+    fetch.Http.Stub.on(.Post, ASKED, fetch.Canned { status, body: std.bytes.of_str(body) })
+}
+
+const CODE: str = r#"{"code":"ABCDE-FGHJK","expiresAt":1797600000000,"email":"o@x.dev"}"#
+
+test "the code is asked for with the host session and an empty body" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        lab(200, CODE)
+        run(.Some("lab"), false, 30, false)?
+        let seen = fetch.Http.Stub.seen()
+        assert seen.len() == 1 && seen[0].url == ASKED
+        assert std.text.from_utf8_lossy(seen[0].body) == "{}"
+        assert seen[0].headers.any({ pair => pair.0 == "authorization" && pair.1 == "Bearer s3cr3t-token" })
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        assert said.contains("Made a sign-in code for lab (o@x.dev).") && said.contains("ABCDE-FGHJK")
+        assert said.contains("https://x.example/editor/") && said.contains("http://127.0.0.1:30238/editor/")
+        assert !said.contains("s3cr3t")
+    }
+}
+
+test "the JSON line is alone on standard output" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        lab(200, CODE)
+        run(.Some("lab"), false, 30, true)?
+        assert std.sys.Stdio.Capture.stdout_text()?
+            == "{\"code\":\"ABCDE-FGHJK\",\"expiresAt\":1797600000000,\"email\":\"o@x.dev\",\"publicUrl\":\"https://x.example/\"}\n"
+        let line = Printed { code: "A", expires_at: 5, email: "", public_url: .None, lan: .Some(["http://10.0.0.7:1/"]) }
+        assert jsonx.encode(line) == r#"{"code":"A","expiresAt":5,"email":"","lan":["http://10.0.0.7:1/"]}"#
+    }
+}
+
+test "a daemon that does not answer is said to not answer and no token is in it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        lab(200, CODE)
+        fetch.Http.Stub.on(.Post, ASKED, fetch.Canned { status: 0, breaks: .Some(.Timeout(.Total)) })
+        run(.Some("lab"), false, 30, false)?
+        let failed = why(try run(.Some("lab"), false, 30, false))
+        assert failed.contains("did not answer on its loopback port") && failed.contains("ic sandbox doctor lab")
+        assert !failed.contains("s3cr3t")
+    }
+}

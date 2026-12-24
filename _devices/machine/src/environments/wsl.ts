@@ -1,4 +1,4 @@
-import { execBounded } from "@intentic/base/process";
+import { execBounded, runBounded } from "@intentic/base/process";
 import { readTextIfExists } from "@intentic/base/fs";
 import { WSL_SYSTEM_DISTROS } from "@intentic/sandbox-contract/schemas/hosts";
 
@@ -78,6 +78,23 @@ export const distrosFrom = (stdout: string): string[] =>
         .map((line) => line.trim())
         .filter((line) => line !== "" && !WSL_SYSTEM_DISTROS.has(line));
 
+// What `wsl.exe --status` exits with where there is no WSL.
+const WSL_NOT_INSTALLED = 50;
+const STATUS_TIMEOUT_MS = 5_000;
+
+// Whether this PC has no WSL. Windows' features for it may be on all the same, as they are between the two halves of our
+// own setup, and then every wsl.exe command but `--status` opens a window that offers to install WSL and holds the
+// keyboard for a minute. So this is asked before a listing; a WSL once found is not asked about again.
+let wslFound = false;
+export const wslAbsent = async (): Promise<boolean> => {
+    if (wslFound) {
+        return false;
+    }
+    const { exitCode } = await runBounded("wsl.exe", ["--status"], { timeoutMs: STATUS_TIMEOUT_MS });
+    wslFound = exitCode === 0;
+    return exitCode === WSL_NOT_INSTALLED;
+};
+
 // The user's own distros as this side of the PC sees them (Windows, or a distro through interop); undefined when WSL
 // cannot be asked, so a failed listing is never read as "there are none". Listing boots nothing, but WSL answers it only
 // once a `wsl --shutdown` or `--terminate` in flight has finished, so a caller asking right after one may need longer.
@@ -85,6 +102,9 @@ export const listDistros = async ({
     running = false,
     timeoutMs = 5_000,
 }: { readonly running?: boolean; readonly timeoutMs?: number } = {}): Promise<string[] | undefined> => {
+    if (await wslAbsent()) {
+        return undefined;
+    }
     const answer = await execBounded("wsl.exe", ["-l", "-q", ...(running ? ["--running"] : [])], {
         timeoutMs,
         env: { ...process.env, WSL_UTF8: "1" },

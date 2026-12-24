@@ -1,0 +1,239 @@
+namespace ic.sandbox.device_move
+
+/// What a source needs in a task of its own, which has no environment.
+bundle Alone = {
+    awslc.Native, bounded.Programs, docker_host.engine_pipe.Pipes, ic.docker.Route, ic.ui.Screen,
+    std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.tasks.Tasks,
+}
+
+/// How a source behaves.
+struct Source {
+    vars: std.sys.EnvMap
+    /// The target's key.
+    target: str
+    connect: Vec<str> = []
+    relay: bool = false
+    /// Connections that send its greeting too and never say more: somebody recorded it.
+    replays: u32 = 0
+    /// It never hands its key over, or somebody else's.
+    unknown: bool = false
+    /// It asks again after its last byte.
+    asks: bool = false
+}
+
+/// The source's end: it writes its key where a second ic would, finds the target, and says how that went.
+fn source_end(s: Source) -> str needs { Alone } {
+    provide { std.sys.Env.Fixed(s.vars.clone()) } { if (try greet_and_tell(s)) is .Ok(said) { said } else { "failed" } }
+}
+
+fn greet_and_tell(s: Source) -> str needs { Crossing } fails { ic.Fail } {
+    let keys = wire.make_keys()?
+    defer keys.wipe()
+    let peer = wire.decode_key(s.target) ?? fail ic.Fail { said: "no key" }
+    let opening = wire.open(keys, peer, "m1")?
+    defer opening.wipe()
+    let known = if s.unknown { stranger_key()? } else { wire.encode_key(wire.public_half(keys)) }
+    try { std.sys.Fs.make_dir_all(moves_dir())?; ic.files.write(peer_path("m1"), std.bytes.of_str(known))? } catch { e => fail ic.Fail.io(e) }
+    let copies = Vec.new_linear<std.os.Fd>()
+    for _ in 0..s.replays { if stranger(s.connect[0], opening.hello) is .Some(fd) { copies.push(move fd) } }
+    let ways = Ways { slug: "s", connect: s.connect.clone(), relay: s.relay }
+    let search = Search { answer: std.time.seconds(20), relay: std.time.seconds(20), head_start: std.time.seconds(1) }
+    let reached = try reach(ways, opening, keys, "m1", search)
+    copies.drain_with(|move fd| std.sys.Net.close_quiet(move fd))
+    match move reached {
+        .Err(e) => "unreached: ${e.why} ${e.nobody} ${e.silent}",
+        .Ok(line) => {
+            let said = try exchange(mut line, s.asks)
+            line.close()
+            if said is .Err(_) && s.asks {
+                let told = ask_again(ways, opening, keys, "m1", 7)
+                return if told is .Some(.Up { host }) { "again: $host" } else { "never told" }
+            }
+            said?
+        },
+    }
+}
+
+priv fn stranger_key() -> str needs { awslc.Native } fails { ic.Fail } {
+    let keys = wire.make_keys()?
+    defer keys.wipe()
+    wire.encode_key(wire.public_half(keys))
+}
+
+/// The go-ahead, one record, the end, and what the target says then.
+priv fn exchange(mut line: Line, asks: bool) -> str needs { Crossing } fails { ic.Fail } {
+    let ready = line.next()?
+    line.say(.Note, ic.fake.json(r#"{"here":true}"#))?
+    line.end()?
+    if !asks { return "${if ready.kind is .Ack { "Ack" } else { "another kind" }} ${std.text.from_utf8_lossy(ready.payload)}" }
+    std.text.from_utf8_lossy(line.next()?.payload)
+}
+
+/// Somebody else at a port, who sends `what`.
+fn stranger(address: str, what: [u8]) -> Option<std.os.Fd> needs { std.sys.Net } {
+    let .Ok(to) = try std.sys.SocketAddr.parse(address) else { return .None }
+    let .Ok(fd) = try std.sys.Net.connect(to, .Some(std.os.Timespec { sec: 5, nsec: 0 })) else { return .None }
+    let _ = try std.sys.Net.send_from(fd, std.bytes.Bytes.from_vec(what.to_vec()), 0)
+    .Some(fd)
+}
+
+/// A target's listener, with whoever is at it before the source is.
+linear struct Door {
+    listener: std.os.Fd
+    port: u16
+    others: Vec<std.os.Fd>
+}
+
+fn door(others: [Vec<u8>]) -> Door needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    let port = (try std.sys.Net.local_port(listener)).ok() ?? 0
+    let door = Door { listener, port, others: Vec.new_linear<std.os.Fd>() }
+    for what in others { if stranger("127.0.0.1:$port", what) is .Some(fd) { door.others.push(move fd) } }
+    door
+}
+
+fn Door.close(move door: Door) needs { std.sys.Net } {
+    let Door { listener, others, .. } = move door
+    std.sys.Net.close_quiet(move listener)
+    others.drain_with(|move fd| std.sys.Net.close_quiet(move fd))
+}
+
+const QUICK: Welcome = Welcome {
+    anybody: std.time.seconds(15), greeting: std.time.seconds(2), key: std.time.seconds(10), proof: std.time.seconds(5), again: std.time.seconds(2),
+}
+
+const GO: str = r#"{"ready":true}"#
+
+/// One meeting: the source of `s` comes while `others` are there already. Answers what the target read first and what
+/// the source says of it.
+fn meeting(s: Source, others: [Vec<u8>]) -> (str, str) needs { Crossing } fails { ic.Fail } {
+    let _ = try std.sys.Fs.remove(peer_path("m1"))
+    let keys = wire.make_keys()?
+    defer keys.wipe()
+    let door = try { door(others)? } catch { e => fail ic.Fail.io(e) }
+    defer door.close()
+    let source = Source {
+        vars: std.sys.Env.snapshot(), target: wire.encode_key(wire.public_half(keys)), connect: ["127.0.0.1:${door.port}"], ..s.clone()
+    }
+    let word = Word { kind: .Ack, what: ic.fake.json(GO) }
+    scope {
+        let there = fork { source_end(source) }
+        let heard = match move (try admit(door.listener, keys, "m1", word, QUICK)) {
+            .Ok(line) => {
+                let first = match (try line.next()) { .Ok(record) => std.text.from_utf8_lossy(record.payload), .Err(e) => e.said }
+                line.close()
+                first
+            },
+            .Err(e) => e.said,
+        }
+        (heard, std.tasks.Task.join_ok(move there))
+    }
+}
+
+/// A home for the keys of a test, on this machine's files.
+fn at_home<T>(work: () -> T) -> T needs { std.sys.Env, std.sys.Env.TestControl, std.sys.Fs } fails { ic.Fail } {
+    in_scratch({ dir =>
+        ic.fake.home(dir)
+        .Ok(work())
+    })?
+}
+
+test "the source is let in and each hears the other" {
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let (heard, said) = (at_home({ => try meeting(Source { vars: std.sys.Env.snapshot(), target: "" }, []) })?)?
+        assert heard == r#"{"here":true}"#
+        assert said == "Ack $GO"
+    }
+}
+
+test "strangers hold nobody up" {
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let half = std.bytes.of_str("ICMOVE2\0")
+        let long = Vec.filled(200_000, 0x41u8)
+        let many: Vec<Vec<u8>> = [[], std.bytes.of_str("GET / HTTP/1.1\r\n\r\n"), half, long, std.bytes.of_str("ICMOVE1\0")]
+        for _ in 0..90 { many.push([]) }
+        let began = std.sys.Clock.now()
+        let (heard, said) = (at_home({ => try meeting(Source { vars: std.sys.Env.snapshot(), target: "", replays: 12 }, many) })?)?
+        assert heard == r#"{"here":true}"#
+        assert said == "Ack $GO"
+        assert std.sys.Clock.now() - began < 12_000_000_000
+    }
+}
+
+test "a source whose key was not handed over is not let in" {
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let (heard, said) = (at_home({ => try meeting(Source { vars: std.sys.Env.snapshot(), target: "", unknown: true }, []) })?)?
+        assert heard.starts_with("the other computer never connected")
+        assert said.starts_with("unreached: ")
+    }
+}
+
+test "a source that nobody waits for says so" {
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let nowhere = at_home({ =>
+            // A port that was somebody's a moment ago.
+            let gone = try door([])
+            let port = if gone is .Ok(there) { there.port } else { 1u16 }
+            if move gone is .Ok(there) { there.close() }
+            source_end(Source { vars: std.sys.Env.snapshot(), target: (try stranger_key()).ok() ?? "", connect: ["127.0.0.1:$port", "not an address"] })
+        })?
+        assert nowhere == "unreached:  true false"
+    }
+}
+
+/// A target that has everything and whose connection breaks before it says what became of the sandbox.
+fn cut_after_the_end(breaks: u32) -> (bool, str) needs { Crossing } fails { ic.Fail } {
+    let keys = wire.make_keys()?
+    defer keys.wipe()
+    let door = try { door([])? } catch { e => fail ic.Fail.io(e) }
+    defer door.close()
+    let source = Source {
+        vars: std.sys.Env.snapshot(), target: wire.encode_key(wire.public_half(keys)), connect: ["127.0.0.1:${door.port}"], asks: true,
+    }
+    let word = Word { kind: .Ack, what: ic.fake.json(r#"{"ready":true,"again":true}"#) }
+    scope {
+        let there = fork { source_end(source) }
+        let told = match move (try admit(door.listener, keys, "m1", word, QUICK)) {
+            .Ok(line) => {
+                while (try line.next()) is .Ok(record) && !(record.kind is .End) {}
+                line.hang_up()
+                let coming = Receiving { move_id: "m1", plan: plan(), again: true, whole: true }
+                let telling = Telling { answer: std.time.seconds(5), again: std.time.seconds(20) }
+                for _ in 1..breaks {
+                    // It is asked again and breaks again.
+                    let back = try admit(door.listener, keys, "m1", Word { kind: .Note, what: .Null }, QUICK)
+                    if move back is .Ok(more) { more.close() }
+                }
+                tell(move line, door.listener, keys, coming, .Up { host: "z440" }, telling)
+            },
+            .Err(_) => false,
+        }
+        (told, std.tasks.Task.join_ok(move there))
+    }
+}
+
+test "a source whose connection broke after its last byte asks again and hears" {
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let (told, said) = (at_home({ => try cut_after_the_end(1) })?)?
+        assert told
+        assert said == "again: z440"
+    }
+}
+
+test "a source that says it heard or knows no answer ends the telling" {
+    if on_windows() { return }
+    provide { Real, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let wait = Telling { answer: std.time.seconds(5), reading: std.time.seconds(1) }
+        for (again, hears) in [(true, true), (true, false), (false, true), (false, false)] {
+            let Lines { source, target } = lines()?
+            defer source.close()
+            defer target.close()
+            source.end()?
+            let _ = target.next()?
+            // Its word may be there before the verdict is: nothing else is waited for.
+            if hears { source.send(.Ack, "{}")? } else { source.hang_up() }
+            assert told(mut target, .Up { host: "z440" }, again, wait) == (hears || !again)
+            if hears { assert Verdict.read(source.next()?.payload) == .Up { host: "z440" } }
+        }
+    }
+}

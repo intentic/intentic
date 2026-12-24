@@ -1,0 +1,79 @@
+/// WHAT RUNS IN THE BACKGROUND. One setting answers the one question a person has, and every starter reads it:
+///
+/// - `always`: the engine starts at sign-in and is kept up; sandboxes here stay reachable from the browser.
+/// - `whenOpen`: nothing at sign-in; the app starts the engine while it is open and stops it when it quits.
+/// - `off`: nothing runs, the app open or not, until the person turns it on or starts it themselves.
+///
+/// It is stored in `~/.intentic/engine/background.json`. The engine's hold (`held`, [[ic_client.engine]], as both files
+/// are) carries it out, since everything that keeps the engine up already leaves a held engine alone: the sign-in start,
+/// the app's keeper and the machine agent's `ic sandbox fix`. A hold says which kind it is, on its first line: `off`
+/// (the setting), `closed` (the app quit, or WSL was shut down under an app in `whenOpen`; the app's next start lifts
+/// it) or a person's own stop (anything else, which is every hold written before kinds existed).
+namespace ic.engine.background
+
+/// The mode of a PC that never chose one: what it did before the setting existed. A sign-in start registered (the
+/// engine's own, or the app's) means it came up at every sign-in; none means somebody took it away, and it stays away.
+pub fn inferred(starts_at_sign_in: bool) -> ic_client.engine.Mode { if starts_at_sign_in { .Always } else { .WhenOpen } }
+
+/// What a background start (`ic engine start --quiet`: the sign-in start, the app's keeper) does.
+@derive(Copy, Eq, Show)
+pub enum QuietStart {
+    /// Leave it as it is.
+    Skip,
+    /// Start it, lifting a `closed` hold first when there is one.
+    Start { lift_closed: bool },
+}
+
+/// A background start's decision from the setting, the hold, and whether the app asks (`--app`).
+pub fn quiet_start(mode: ic_client.engine.Mode, hold: Option<ic_client.engine.HoldKind>, app: bool) -> QuietStart {
+    if mode is .Off { return .Skip }
+    match hold {
+        .Some(.Stopped) => .Skip,
+        .Some(.Off) => .Skip,
+        // The app's next start lifts its own hold; nobody else's.
+        .Some(.Closed) => if app { .Start { lift_closed: true } } else { .Skip },
+        .None => if app || mode is .Always { .Start { lift_closed: false } } else { .Skip },
+    }
+}
+
+/// How long after a start found the keeper wedged the next one starts the engine over, in ms. Not sooner than a minute: a
+/// slow first start after a reboot can end that way once, and starters that do not know of each other (the app's keeper,
+/// the machine agent's `ic sandbox fix`) try close together. Nor after an hour, when a different fault is as likely:
+/// every keeper's own wait between tries is under half of that.
+const WEDGE_COUNTS_FROM: u64 = 60_000
+const WEDGE_COUNTS_UNTIL: u64 = 60 * 60_000
+
+/// Whether a start of an engine that does not answer ends the distro first. It does when an earlier one, at `wedged_at`,
+/// found the distro's keeper already running and the engine never answered: another plain start only finds that keeper
+/// again (2026-12-13: one PC's engine stayed down 8 hours, 30 starts each ending so).
+pub fn start_over(wedged_at: Option<u64>, now_ms: u64) -> bool {
+    let .Some(at) = wedged_at else { return false }
+    let since = now_ms.saturating_sub(at)
+    since >= WEDGE_COUNTS_FROM && since <= WEDGE_COUNTS_UNTIL
+}
+
+/// Whether the engine's own sign-in entry (`IntenticEngine`) belongs in the Run key. Only for `always`, and not when
+/// the app starts at sign-in: the app starts the engine itself, and Windows' Startup apps then lists one Intentic
+/// instead of an Intentic and a "Console Window Host".
+pub fn engine_entry_wanted(mode: ic_client.engine.Mode, app_entry: bool) -> bool { mode is .Always && !app_entry }
+
+/// Whether Windows' Startup apps switched the Run value `value` off, from what `reg query` printed of
+/// `…\\Explorer\\StartupApproved\\Run`. Its data's first byte is even when the entry starts (02, 06) and odd when the
+/// person turned it off there (03, 07); no such value means Windows was never asked, which starts it.
+pub fn startup_disabled_in(listing: str, value: str) -> bool {
+    for line in listing.lines() {
+        let words = line.split_whitespace()
+        if words.len() < 3 || words[0] != value || words[1] != "REG_BINARY" || words[2].len() < 2 { continue }
+        if hex_digit(words[2].byte(0)) is .Some(_) && hex_digit(words[2].byte(1)) is .Some(low) && low % 2 == 1 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn hex_digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { return .Some(c - 'A' + 10) }
+    .None
+}

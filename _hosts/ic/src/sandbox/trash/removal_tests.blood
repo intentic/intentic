@@ -1,0 +1,239 @@
+namespace ic.sandbox.trash
+
+test "a purge takes the copies a move left unless a move still keeps them" {
+    assert abandoned_copies("sandbox-0123456789ab", []) == [
+        "intentic-sandbox-sandbox-0123456789ab.moved",
+        "intentic-sandbox-tunnel-sandbox-0123456789ab.moved",
+        "intentic-dind-host-sandbox-0123456789ab.moved",
+    ]
+    assert abandoned_copies("abc", ["intentic-sandbox-abc.moved"])
+        == ["intentic-sandbox-tunnel-abc.moved", "intentic-dind-host-abc.moved"]
+}
+
+test "a purge is done only once no volume of the sandbox is listed" {
+    let listing = "intentic-workspace-abc\nintentic-history-abcd\nintentic-trashed-1-abc\n"
+    assert still_there("abc", listing) == ["intentic-workspace-abc"]
+    assert still_there("abc", "intentic-history-abcd\n") == []
+    assert still_there("abc", "intentic-dind-docker-abc\n") == ["intentic-dind-docker-abc"]
+}
+
+test "a second removal with nothing live leaves what the trash holds" {
+    // `ic sandbox remove a a`: the second pass finds no live container and the slug already in the trash.
+    assert stash_plan(false, true) == .AlreadyTrashed
+    assert stash_plan(true, true) == .Move
+    assert stash_plan(true, false) == .Move
+    assert stash_plan(false, false) == .MarkOnly
+}
+
+test "a purge names only the trashs containers never a live one" {
+    for names in container_names("abc") {
+        assert names.trashed.starts_with(TRASH_PREFIX)
+        for prefix in [ic.sandbox.CONTAINER_PREFIX, ic.sandbox.TUNNEL_PREFIX, ic.sandbox.DIND_PREFIX] {
+            assert !names.trashed.starts_with(prefix)
+        }
+        assert names.trashed != ic.sandbox.container_of("abc")
+        assert names.trashed != ic.sandbox.parked_of("abc")
+    }
+}
+
+test "the trash prefixes never collide with the live ones" {
+    let names = container_names("abc")
+    for one in names {
+        assert !one.live.starts_with(TRASH_PREFIX)
+        assert one.trashed.starts_with(TRASH_PREFIX)
+    }
+    // The tunnel and dind names must stay distinguishable from the primary, which shares their prefix.
+    assert names[0].live != names[1].live
+    assert names[1].trashed.starts_with(TRASH_TUNNEL_PREFIX)
+    assert !names[0].trashed.starts_with(TRASH_TUNNEL_PREFIX)
+}
+
+/// What docker was asked to change, its reads left out.
+priv fn changes() -> Vec<str> needs { bounded.Script } {
+    let asked: Vec<str> = []
+    for line in bounded.Script.lines() {
+        let read = line.starts_with("docker container inspect") || line.starts_with("docker volume ls")
+            || line.starts_with("docker ps") || line.starts_with("docker cp")
+        if !read { asked.push(line[7..].clone()) }
+    }
+    asked
+}
+
+/// A docker where the containers `there` exist and no other, with these marker volumes.
+priv fn holding(there: [str], markers: str) needs { bounded.Script, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/ada")
+    std.sys.Env.Test.set("TMPDIR", "/tmp")
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+    for name in there {
+        bounded.Script.on("docker container inspect --format {{.Name}} $name", bounded.said("/$name\n"))
+    }
+    bounded.Script.on("docker volume ls -q", bounded.said(markers))
+}
+
+test "a removal stops and renames what lives and then marks it" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding(["intentic-sandbox-work", "intentic-sandbox-tunnel-work"], "intentic-trashed-1-work\n")
+        stash("work")?
+        let asked = changes()
+        assert asked[..8] == [
+            // The trash's names are cleared first, with the marker an earlier removal left.
+            "rm -f intentic-trash-work",
+            "rm -f intentic-trash-tunnel-work",
+            "rm -f intentic-trash-dind-work",
+            "volume rm intentic-trashed-1-work",
+            "stop intentic-sandbox-work",
+            "rename intentic-sandbox-work intentic-trash-work",
+            "stop intentic-sandbox-tunnel-work",
+            "rename intentic-sandbox-tunnel-work intentic-trash-tunnel-work",
+        ]
+        assert asked.len() == 9
+        assert asked[8].starts_with("volume create --label")
+        assert asked[8].ends_with(marker_name("work", now_secs()))
+    }
+}
+
+test "a removal docker stops halfway puts back what had moved" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding(["intentic-sandbox-work", "intentic-sandbox-tunnel-work"], "")
+        bounded.Script.on("docker rename intentic-sandbox-tunnel-work", bounded.refused(1, "no"))
+        let why = try stash("work")
+        assert why is .Err(e) && e.said.starts_with("docker would not rename intentic-sandbox-tunnel-work, so work is ")
+        let asked = changes()
+        assert asked[asked.len() - 1] == "rename intentic-trash-work intentic-sandbox-work"
+        assert !asked.any({ line => line.starts_with("volume create") })
+    }
+}
+
+test "a removal changes nothing while docker does not say what lives" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding([], "")
+        bounded.Script.on("docker container inspect --format {{.Name}} intentic-sandbox-work", bounded.hung())
+        let why = try stash("work")
+        assert why is .Err(e) && e.said.starts_with("docker did not answer about intentic-sandbox-work (")
+        assert changes() == []
+    }
+}
+
+test "a parked container alone is the sandbox and beside a live one it goes" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding(["intentic-sandbox-work", "intentic-sandbox-work.previous"], "")
+        stash("work")?
+        assert changes()[0] == "rm -f intentic-sandbox-work.previous"
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding(["intentic-sandbox-work.previous"], "")
+        stash("work")?
+        assert changes()[0] == "rename intentic-sandbox-work.previous intentic-sandbox-work"
+    }
+}
+
+test "a sandbox asleep is no longer so in the trash" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding(["intentic-sandbox-work"], "")
+        let record = ic.record.ChannelRecord { asleep: true, wake_at: .Some(9) }
+        ic.record.write_file(ic.record.record_path("work"), record)?
+        stash("work")?
+        assert !ic.record.read("work")?.asleep
+    }
+}
+
+test "a restore needs a container and starts what it brought back" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding([], "intentic-trashed-1-work\n")
+        assert (try restore("work")) is .Err(e) && e.said == "the trash holds only work's data, no container to start"
+        assert changes() == []
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding(["intentic-trash-work", "intentic-sandbox-work"], "intentic-trashed-1-work\n")
+        restore("work")?
+        assert changes() == [
+            "rename intentic-trash-work intentic-sandbox-work",
+            "volume rm intentic-trashed-1-work",
+            "start intentic-sandbox-work",
+        ]
+    }
+}
+
+test "a purge never touches a slug that lives again and keeps the marker beside what is left" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding(["intentic-sandbox-work"], "intentic-trashed-1-work\n")
+        let why = try purge("work")
+        assert why is .Err(e) && e.said.starts_with("work is on this device again")
+        assert changes() == []
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding([], "intentic-trashed-1-work\n")
+        bounded.Script.on("docker volume ls --format", bounded.said("intentic-history-work\n"))
+        let why = try purge("work")
+        assert why is .Err(e) && e.said.starts_with("docker would not remove intentic-history-work of work")
+        assert !changes().contains("volume rm intentic-trashed-1-work")
+    }
+}
+
+test "what a deletion leaves behind is due at once" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Clock.sleep(std.time.seconds(2 * GRACE_SECS.to_i64()))
+        holding([], "")
+        bounded.Script.on("docker volume ls --format", bounded.said("intentic-history-work\n"))
+        let why = try delete("work")
+        assert why.is_err()
+        let asked = changes()
+        assert asked[asked.len() - 1].ends_with(marker_name("work", now_secs() - GRACE_SECS))
+    }
+}
+
+test "a deletion is marked due before the first container goes" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Clock.sleep(std.time.seconds(2 * GRACE_SECS.to_i64()))
+        holding([], "")
+        bounded.Script.on("docker volume ls --format", bounded.said(""))
+        delete("work")?
+        let asked = changes()
+        assert asked[0].starts_with("volume create ") && asked[0].ends_with(marker_name("work", now_secs() - GRACE_SECS))
+        assert asked[1] == "rm -f intentic-sandbox-work.previous"
+    }
+}
+
+test "a sandbox docker would not remove is unmarked and one it says nothing about is not" {
+    let live = "docker container inspect --format {{.Name}} intentic-sandbox-work"
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding(["intentic-sandbox-work"], "intentic-trashed-1-work\n")
+        assert (try delete("work")) is .Err(e) && e.said.starts_with("docker would not remove intentic-sandbox-work")
+        assert changes().contains("volume rm intentic-trashed-1-work")
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding([], "intentic-trashed-1-work\n")
+        bounded.Script.on(live, bounded.hung())
+        assert (try delete("work")).is_err()
+        assert !changes().any({ line => line.starts_with("volume rm") })
+    }
+}
+
+test "a sweep deletes what is past its days and leaves what is not or lives again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Clock.sleep(std.time.seconds(2 * GRACE_SECS.to_i64()))
+        let now = now_secs()
+        let old = marker_name("old", now - GRACE_SECS)
+        let markers: Vec<str> = [old.clone(), marker_name("new", now - 1), marker_name("back", 1)]
+        holding([], std.text.join(markers, "\n"))
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-back\n"))
+        assert sweep() == ["old"]
+        let asked = changes()
+        // The marker of the one that came back goes, and its volumes stay.
+        assert asked[0] == "volume rm ${marker_name("back", 1)}"
+        assert !asked.any({ line => line.contains("intentic-workspace-back") || line.contains("-new") })
+        assert asked.contains("volume rm intentic-workspace-old")
+        assert asked.contains("volume rm $old")
+    }
+}
+
+test "a sweep deletes nothing while docker does not list the sandboxes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        holding([], "intentic-trashed-1-old\n")
+        bounded.Script.on("docker ps", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        assert sweep() == []
+        assert changes() == []
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("nothing past its recovery window was deleted")
+    }
+}

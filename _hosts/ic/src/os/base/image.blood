@@ -1,0 +1,99 @@
+/// A SYSTEM IMAGE, BLOCK BY BLOCK. An image carries a hash of each of its 4 KiB blocks (dm-verity's tree, at its end), and
+/// so does the image that runs. So a new image's tree is fetched first, under a hundredth of the image, and every block
+/// whose hash the running image has is copied from this disk rather than downloaded.
+///
+/// Nothing here has to be believed: the base reads the whole image back against the hash its signed note names before it
+/// starts it.
+namespace ic.os.base.image
+
+const BLOCK: u64 = 4096
+const HASH: u64 = 32
+/// How many hashes a block of the tree holds.
+const FAN: u64 = BLOCK / HASH
+/// Blocks asked for in one request at most. A gap of a few known blocks is fetched rather than split over two.
+const RUN: u64 = 4096
+const GAP: u64 = 16
+
+/// The largest image that is fetched: twice the slot it goes to. Its size is a stranger's word until the base has checked
+/// it.
+const LARGEST: u64 = 8 << 30
+
+/// How many blocks of the tree so many hashes fill.
+priv fn filled(hashes: u64) -> u64 { (hashes + FAN - 1) / FAN }
+
+/// The size of the hash tree over this many blocks: 128 hashes to a block, level on level.
+fn tree_blocks(blocks: u64) -> u64 {
+    let total: u64 = 0
+    let level = blocks
+    while level > 1 {
+        level = filled(level)
+        total += level
+    }
+    total
+}
+
+/// How many blocks of data an image of this many blocks holds: what is left is the tree of hashes over them.
+fn data_blocks(whole: u64) -> u64 {
+    let blocks = whole * FAN / (FAN + 1)
+    while blocks + tree_blocks(blocks) < whole { blocks += 1 }
+    while blocks + tree_blocks(blocks) > whole { blocks -= 1 }
+    blocks
+}
+
+/// Where the hashes of the data blocks start, in blocks: the tree is stored from its root down.
+fn leaves_at(blocks: u64) -> u64 { blocks + tree_blocks(blocks) - filled(blocks) }
+
+/// How an image of `bytes` divides into its data and its tree, in blocks: `(data, whole)`. `.None` for a size no image has.
+fn parts(bytes: u64) -> Option<(u64, u64)> {
+    if bytes % BLOCK != 0 || bytes > LARGEST { return .None }
+    let whole = bytes / BLOCK
+    let blocks = data_blocks(whole)
+    // One block has no tree over it, and a tree of another size has blocks that belong to neither.
+    if blocks < 2 || blocks + tree_blocks(blocks) != whole { return .None }
+    .Some((blocks, whole))
+}
+
+/// Which stretches of blocks to download, as where each begins and ends, given for each block whether it is already here.
+fn runs(have: [bool]) -> Vec<(u64, u64)> {
+    let found: Vec<(u64, u64)> = []
+    for at in 0..have.len() {
+        if have[at] { continue }
+        if found.len() > 0 {
+            let (from, to) = found[found.len() - 1]
+            if at - to <= GAP && at - from < RUN {
+                found[found.len() - 1] = (from, at + 1)
+                continue
+            }
+        }
+        found.push((at, at + 1))
+    }
+    found
+}
+
+/// Which block of an image has which hash.
+struct Known {
+    /// The hashes, one after the other in the order of the blocks.
+    hashes: Vec<u8>
+    /// A block by the first bytes of its hash.
+    at: std.Map<u64, u64>
+}
+
+/// The hashes `hashes`, to find blocks by.
+fn Known.of(move hashes: Vec<u8>) -> Known {
+    let at = std.Map.with_capacity<u64, u64>(hashes.len() / HASH)
+    for block in 0..hashes.len() / HASH { let _ = at.insert(short(hashes[block * HASH..]), block) }
+    Known { hashes, at }
+}
+
+/// The block with the hash `hash`.
+fn Known.block(known: Known, hash: [u8]) -> Option<u64> {
+    let block = known.at.lookup(short(hash))?
+    if std.bytes.eq(known.hashes[block * HASH..(block + 1) * HASH], hash) { .Some(block) } else { .None }
+}
+
+/// The first eight bytes of a hash, as good as all of them to look one up by.
+priv fn short(hash: [u8]) -> u64 {
+    let n: u64 = 0
+    for i in 0..8 { n = n << 8 | hash[i].to_u64() }
+    n
+}

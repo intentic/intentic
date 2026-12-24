@@ -1,0 +1,131 @@
+/// The Google ID token daemon sessions are minted from, as the web client mints them (`sandboxSession.ts`): a sandbox its owner bound
+/// with Google opens for that person's Google proof, and refuses the platform's identity assertion (`email-sign-in-off`) unless the
+/// owner let them in by email. The token from the sign-in is kept for its hour. After that, a sandbox that needs a fresh session asks
+/// the app for a new one, which Credential Manager gives without a chooser when one of the phone's accounts signed in here before, and
+/// with one when several did. Every sandbox waiting at that moment shares the one ask; an answer that comes after they stopped waiting
+/// opens the sandbox again.
+namespace mobile
+
+/// The sealed secret the token is kept under.
+const GOOGLE: str = "google"
+/// Set when this account signed in here with Google: the one kind of account a fresh token is asked for unprompted.
+const VIA_GOOGLE: str = "via-google"
+
+/// Where the one ask that may be out stands.
+@derive(Copy)
+enum Google {
+    Idle
+    /// Asked then, not answered yet.
+    Pending { at: u64 }
+    /// The app answered then, with no token.
+    Declined { at: u64 }
+}
+
+/// The kept token, while it is still good to spend.
+fn google_token(core: Core) -> Option<mobile.session.GoogleToken> needs { Process, mobile.store.Sqlite, awslc.Native, std.sys.Clock } {
+    let kept = secret(core, GOOGLE)?
+    let token = (try jsonx.decode<mobile.session.GoogleToken>(kept)).ok()?
+    if token.usable(now()) { .Some(token) } else { .None }
+}
+
+/// Keeps `id_token` when it reads as a live token for `email`; says whether it did.
+fn keep_google(core: Core, id_token: str, email: str) -> bool needs { Process, mobile.store.Sqlite, awslc.Native, std.sys.Clock } {
+    let .Some(token) = mobile.session.GoogleToken.of(id_token) else { return false }
+    if token.email != email.lower() || !token.usable(now()) { return false }
+    keep_secret(core, GOOGLE, jsonx.encode(token))
+    true
+}
+
+/// Drops the kept token when it is still `spent`, which a daemon refused.
+priv fn drop_google(core: Core, spent: str) needs { Process, mobile.store.Sqlite, awslc.Native, std.sys.Clock } {
+    let .Some(held) = google_token(core) else { return }
+    if same_token(held.token, spent) { forget_secret(core, GOOGLE) }
+}
+
+fn via_google(core: Core) -> bool needs { Process, mobile.store.Sqlite } { kept(core, VIA_GOOGLE) is .Some(_) }
+
+/// The app's answer to [[mobile.bridge.Event.GoogleTokenWanted]]; says whether it kept a token. Every sandbox that waits is woken: with a
+/// token it connects, without one it says why not.
+fn google_answered(core: Core, id_token: Option<str>) -> bool needs { Process, mobile.store.Sqlite, awslc.Native, std.sys.Clock } {
+    let fresh: Shared<std.sync.WaitFlag> = Shared.new(std.sync.WaitFlag.new())
+    let (got, before) = Shared.with_mutex(core.state) { mut s =>
+        let got = if s.platform is .Some(platform) && id_token is .Some(token) { keep_google(core, token, platform.email) } else { false }
+        s.google = if got { .Idle } else { .Declined { at: std.sys.Clock.now() } }
+        (got, std.mem.replace(mut s.google_told, fresh))
+    }
+    Shared.with(before) { flag => flag.notify_all() }
+    let_flag_go(move before)
+    got
+}
+
+/// A live token: the kept one, or a fresh one the app was asked for. `None` when the app could not get one silently, recently said so,
+/// or did not answer in time.
+priv fn fresh_google(core: Core, errand: mobile.net.Errand) -> Option<mobile.session.GoogleToken> needs { Means } {
+    if google_token(core) is .Some(held) { return .Some(held) }
+    let wait: Option<Shared<std.sync.WaitFlag>> = Shared.with_mutex(core.state) { mut s => ask_google(core, mut s, errand) }
+    let .Some(flag) = move wait else { return .None }
+    let until = std.sys.Clock.now() + core.pace.google_answer
+    loop {
+        let at = std.sys.Clock.now()
+        if errand.is_over() || at >= until { break }
+        // In slices: nothing rings this wait when the errand ends.
+        if Shared.with(flag, { flag => flag.wait_timeout(std.num.min(until - at, SECOND / 4)) }) { break }
+    }
+    let_flag_go(move flag)
+    google_token(core)
+}
+
+/// What to wait on for the app's answer, having asked it where nobody has.
+priv fn ask_google(core: Core, mut s: State, errand: mobile.net.Errand) -> Option<Shared<std.sync.WaitFlag>> needs { Events, std.sys.Clock } {
+    if errand.is_over() { return .None }
+    let at = std.sys.Clock.now()
+    let out: bool = match s.google {
+        .Declined { at: then } => {
+            if at - then < core.pace.google_again { return .None }
+            false
+        }
+        .Pending { at: then } => at - then < core.pace.google_answer
+        .Idle => false
+    }
+    if !out {
+        s.google = .Pending { at }
+        Events.say(.GoogleTokenWanted)
+    }
+    .Some(s.google_told.share())
+}
+
+/// A session on `summary`'s daemon, for the link and for every other call alike: `held` while it is worth keeping, then one minted from
+/// the person's Google token where one is held, then from the platform's identity assertion. A refusal that only Google's proof gets past
+/// asks the app for a fresh token and tries once more with it.
+fn session_for(core: Core, cookie: str, summary: mobile.wire.SandboxSummary, held: Option<mobile.wire.DaemonSession>, errand: mobile.net.Errand) -> mobile.wire.DaemonSession needs { Means } fails { mobile.session.SessionError } {
+    if mobile.session.kept_session(summary, held, now(), errand)? is .Some(kept) { return kept.clone() }
+    let platform = core.platform()
+    if google_token(core) is .Some(google) {
+        match (try platform.mint_session(cookie, summary, .Google(google.token.clone()), errand)) {
+            .Ok(minted) => return minted.clone()
+            // A dead proof: dropped, and the assertion tried, as the web drops it and asks again.
+            .Err(.Refused(.Unauthorized(_))) => drop_google(core, google.token)
+            .Err(why) => fail why
+        }
+    }
+    let refusal: mobile.session.SessionError = match (try platform.mint_session(cookie, summary, .Assertion, errand)) {
+        .Ok(minted) => return minted.clone()
+        .Err(why) => why
+    }
+    if !google_gets_past(core, refusal) { fail refusal }
+    let .Some(google) = fresh_google(core, errand) else { fail refusal }
+    platform.mint_session(cookie, summary, .Google(google.token.clone()), errand)?
+}
+
+/// Whether a fresh Google token is worth asking for after the assertion met `why`: always when the sandbox said this person signs in
+/// there with Google, and for an account that signed in here with Google whenever the sandbox or the platform refused the assertion.
+/// Never for a daemon that did not answer: a token will not wake it.
+priv fn google_gets_past(core: Core, why: mobile.session.SessionError) -> bool needs { Process, mobile.store.Sqlite } {
+    match why {
+        .Refused(.EmailSignInOff) => true
+        .Refused(.Unauthorized(_)) | .Refused(.Forbidden(_)) => via_google(core)
+        // The platform's own refusal to vouch (404: it vouches for nobody, or not for this sandbox; 403: the address is unconfirmed).
+        .Http(.Status { status, .. }) => (status == 403 || status == 404) && via_google(core)
+        _ => false
+    }
+}

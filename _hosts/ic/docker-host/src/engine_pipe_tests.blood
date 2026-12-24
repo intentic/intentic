@@ -1,0 +1,30 @@
+namespace docker_host.engine_pipe
+
+const TCP: str = "tcp://127.0.0.1:2378"
+const PIPE: str = "npipe:////./pipe/intentic-engine.me"
+
+test "a pipe is named by distro and account and spelled both ways" {
+    let name = leaf("intentic-engine", "Ada Byron")
+    assert name == "intentic-engine.Ada_Byron"
+    assert leaf("intentic-engine", "zoë") == "intentic-engine.zo_"
+    let host = host_for(name)
+    assert host == "npipe:////./pipe/intentic-engine.Ada_Byron"
+    assert path_of(host) == .Some(r"\\.\pipe\intentic-engine.Ada_Byron")
+    assert path_of("tcp://127.0.0.1:2378") == .None
+    assert path_of("npipe:////./pipe/") == .None
+}
+
+test "the pipe is used only while it is there" {
+    provide { Pipes.Fixed(true) } {
+        assert choose(TCP, .Some(PIPE)) == .Pipe(PIPE)
+        assert choose(TCP, .None) == .Tcp(TCP)
+        assert choose(TCP, .Some("npipe:////./pipe/a/b")) == .Tcp(TCP)
+    }
+    provide { Pipes.Fixed(false) } { assert choose(TCP, .Some(PIPE)) == .Tcp(TCP) }
+}
+
+test "a pipe nobody serves is not there" {
+    provide { Kernel32, Pipes.Live } {
+        assert !Pipes.present(r"\\.\pipe\intentic-test-nobody-serves-this")
+    }
+}

@@ -657,8 +657,10 @@ pub fn upkeep_summary(raw: &Value, now_ms: u64) -> Option<Value> {
     let sum = |key: &str| -> u64 {
         raw[key]
             .as_object()
-            .map(|counts| counts.values().filter_map(Value::as_u64).sum())
-            .unwrap_or(0)
+            .into_iter()
+            .flat_map(|counts| counts.values())
+            .filter_map(Value::as_u64)
+            .fold(0, u64::saturating_add)
     };
     let mut out = json!({
         "found": sum("found"),
@@ -945,6 +947,11 @@ mod tests {
             "a pass two days old says nothing"
         );
         assert_eq!(upkeep_summary(&json!({}), now), None, "no pass, no summary");
+        let huge = json!({ "at": now, "found": { "a": u64::MAX, "b": 1 } });
+        assert_eq!(
+            upkeep_summary(&huge, now).expect("a summary")["found"],
+            u64::MAX
+        );
         let body = with_upkeep(
             json!({ "stage": "done" }),
             upkeep_summary(&raw, now).as_ref(),

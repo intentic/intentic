@@ -2,7 +2,7 @@ use serde_json::{json, Map, Value};
 
 use crate::docker;
 use crate::record::{self, ChannelRecord, Pin};
-use crate::sandbox::recreate::DEFAULT_REGISTRY;
+use crate::sandbox::recreate::{is_way_back, DEFAULT_REGISTRY};
 use crate::sandbox::{container_of, mirror, resolve_slug};
 use crate::ui;
 use crate::util::{bail, Result};
@@ -159,8 +159,12 @@ and is no longer offered as one. Nor is a dev build's (2026-10-19): it says 0.0.
 several pruned ones each offered the same download of it, three menu rows of "0.0.0" none of which could be had. */
 
 /// What a rollback to `pin` would run: the pinned image while this machine holds it, a published reference as it is,
-/// else the release its version names; None when nothing can be had. Pure.
+/// else the release its version names; None when nothing can be had, nor for an image that is neither one of ic's pins
+/// nor a published release (recreate.rs `is_way_back`). Pure.
 pub fn reachable(pin: &Pin, on_machine: bool) -> Option<String> {
+    if !is_way_back(&pin.image) {
+        return None;
+    }
     if on_machine || !crate::sandbox::connect::is_registryless(&pin.image) {
         return Some(pin.image.clone());
     }
@@ -186,7 +190,8 @@ pub fn pinned_environment(
 ) -> Option<(String, String)> {
     let image = pin.env_image.as_ref()?;
     let hash = pin.env_hash.as_ref()?;
-    (has_recipe && target == pin.image && on_machine(image)).then(|| (image.clone(), hash.clone()))
+    (has_recipe && target == pin.image && is_way_back(image) && on_machine(image))
+        .then(|| (image.clone(), hash.clone()))
 }
 
 /// The listing's `rollbackTargets` (DeviceSandboxSchema): the ways back, as JSON. `download` marks one whose pinned image
@@ -436,10 +441,16 @@ mod tests {
     #[test]
     fn a_version_nobody_kept_is_downloaded_by_its_release_tag_and_anything_else_is_refused() {
         let ways = ways_back(
-            &with_targets(Some(pin("pin:b", "1.2.0")), Vec::new()),
+            &with_targets(
+                Some(pin("intentic-sandbox-rollback-x:bbbbbbbbbbbb", "1.2.0")),
+                Vec::new(),
+            ),
             &|_| true,
         );
-        assert_eq!(resolve_to(&ways, "1.2.0").unwrap().image, "pin:b");
+        assert_eq!(
+            resolve_to(&ways, "1.2.0").unwrap().image,
+            "intentic-sandbox-rollback-x:bbbbbbbbbbbb"
+        );
         let release = resolve_to(&ways, "1.1.0").unwrap();
         assert_eq!(release.pin, pin("ghcr.io/intentic/sandbox:1.1.0", "1.1.0"));
         assert_eq!(release.image, "ghcr.io/intentic/sandbox:1.1.0");
@@ -587,14 +598,31 @@ mod tests {
     #[test]
     fn a_rollback_runs_the_environment_build_kept_beside_its_base_and_rebuilds_only_when_it_is_gone(
     ) {
-        let kept = env_pin("pin:b", "1.2.0", "pin:env-b");
+        let kept = env_pin(
+            "intentic-sandbox-rollback-x:bbbbbbbbbbbb",
+            "1.2.0",
+            "intentic-sandbox-rollback-x:env-bbbbbbbbbbbb",
+        );
         assert_eq!(
-            pinned_environment(&kept, "pin:b", true, &|_| true),
-            Some(("pin:env-b".to_string(), "hash-of-pin:env-b".to_string()))
+            pinned_environment(
+                &kept,
+                "intentic-sandbox-rollback-x:bbbbbbbbbbbb",
+                true,
+                &|_| true
+            ),
+            Some((
+                "intentic-sandbox-rollback-x:env-bbbbbbbbbbbb".to_string(),
+                "hash-of-intentic-sandbox-rollback-x:env-bbbbbbbbbbbb".to_string()
+            ))
         );
         // Pruned outside ic: today's recipe is rebuilt on the base, as before.
         assert_eq!(
-            pinned_environment(&kept, "pin:b", true, &|image| image != "pin:env-b"),
+            pinned_environment(
+                &kept,
+                "intentic-sandbox-rollback-x:bbbbbbbbbbbb",
+                true,
+                &|image| image != "intentic-sandbox-rollback-x:env-bbbbbbbbbbbb"
+            ),
             None
         );
         // The base itself gone, its release run instead: the build rode a base that is not the one going back to.
@@ -603,10 +631,23 @@ mod tests {
             None
         );
         // No approved recipe now: the owner removed what that build installs.
-        assert_eq!(pinned_environment(&kept, "pin:b", false, &|_| true), None);
+        assert_eq!(
+            pinned_environment(
+                &kept,
+                "intentic-sandbox-rollback-x:bbbbbbbbbbbb",
+                false,
+                &|_| true
+            ),
+            None
+        );
         // A stock sandbox's pin, or one an older ic wrote, has nothing beside it.
         assert_eq!(
-            pinned_environment(&pin("pin:b", "1.2.0"), "pin:b", true, &|_| true),
+            pinned_environment(
+                &pin("intentic-sandbox-rollback-x:bbbbbbbbbbbb", "1.2.0"),
+                "intentic-sandbox-rollback-x:bbbbbbbbbbbb",
+                true,
+                &|_| true
+            ),
             None
         );
     }
@@ -641,5 +682,33 @@ mod tests {
     fn a_release_version_is_three_numbers_with_an_optional_suffix() {
         assert!(is_version("1.316.0") && is_version("v1.316.0") && is_version("1.316.0-rc.1"));
         assert!(!is_version("1.316") && !is_version("stable") && !is_version("1.x.0"));
+    }
+
+    #[test]
+    fn an_image_that_is_neither_a_pin_of_ics_nor_a_published_release_is_no_way_back() {
+        // The record is also kept on the sandbox's own volume, where the sandbox can write it, and what a rollback runs
+        // is asked for its own run line.
+        for image in [
+            "evil.example.com/sandbox:1.2.0",
+            "alpine",
+            "ghcr.io/intentic/sandbox-evil:1.2.0",
+            "intentic-sandbox-rollback-x",
+            "intentic-sandbox-rollback-x:",
+            "intentic-sandbox-rollback-x/evil:1",
+            "--privileged",
+            "",
+        ] {
+            let planted = pin(image, "1.2.0");
+            assert_eq!(reachable(&planted, true), None, "{image}");
+            assert!(ways_back(&with_targets(Some(planted), Vec::new()), &|_| true).is_empty());
+            let base = "intentic-sandbox-rollback-x:0123456789ab";
+            let beside = env_pin(base, "1.2.0", image);
+            assert_eq!(pinned_environment(&beside, base, true, &|_| true), None);
+        }
+        // A build from a checkout, which an older record can name, is this machine's own.
+        assert_eq!(
+            reachable(&pin("intentic-sandbox:dev", "0.0.0"), true).as_deref(),
+            Some("intentic-sandbox:dev")
+        );
     }
 }

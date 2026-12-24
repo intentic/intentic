@@ -43,7 +43,7 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
     let answer = ask(if request.reads() { STATUS_SOCKET } else { OWNER_SOCKET }, request) catch {
         std.os.Errno { code } => { std.sys.Stdio.eprintln("os: ${errno_text(code)}"); return 1 }
     }
-    std.sys.Stdio.write_out("$answer\n") catch { std.sys.IoError { .. } => {} }
+    let _ = try std.sys.Stdio.write_out("$answer\n")
     if answer.starts_with("{\"Refused\"") { 1 } else { 0 }
 }
 
@@ -56,7 +56,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } {
 priv fn typed() -> str needs { Kernel } {
     let b = zeros(4096)
     let n = read(0, mut b) catch { std.os.Errno { .. } => 0 }
-    let s = std.text.from_utf8_slice(b[0..n]) catch { std.Malformed { .. } => "" }
+    let s = std.text.from_utf8_slice(b[0..n]) ?? ""
     s.trim()
 }
 
@@ -73,6 +73,6 @@ pub fn ask(path: str, r: Request) -> str needs { Kernel } fails { std.os.Errno }
         out.push_bytes(chunk[0..n])
         continue()
     }
-    let text = out.to_str() catch { std.Malformed { .. } => "" }
+    let text = out.to_str() ?? ""
     text.trim()
 }

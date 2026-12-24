@@ -1,0 +1,239 @@
+/// The frames either side sends, and the questions and answers they carry.
+namespace netd_wire
+
+/// Everything Node sends netd.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "kind", rename_all: "camelCase")
+pub enum FromNode {
+    /// Node's HTTP socket is accepting; once per Node process. `generation` is the `GENERATION_ENV` it was started with,
+    /// absent from a Node that predates it.
+    Hello {
+        build: str
+        pid: u32
+        @jsonx.Json(omit: true, ts: "number") generation: Option<u64>
+    }
+    Listen {
+        config: ListenConfig
+    }
+    Certificate {
+        @jsonx.Json(omit: true) certificate: Option<Certificate>
+    }
+    Tunnel {
+        @jsonx.Json(omit: true) tunnel: Option<TunnelConfig>
+        /// With no `tunnel`: this copy of the sandbox is on standby, and `superseded` names the host the platform holds to
+        /// run it (2026-11-11). netd dials nothing until Node sends a tunnel again, and tells Node `Superseded` rather than
+        /// a plain "off". A netd older than it reads the frame as a bare stand-down, which stops dialling all the same.
+        @jsonx.Json(omit: true) superseded: Option<str>
+    }
+    Ask {
+        id: u32
+        question: NetdQuestion
+    }
+    Answer {
+        id: u32
+        answer: Answer
+    }
+    Refused {
+        id: u32
+        message: str
+    }
+    /// Closes every terminal the member opened; naming none closes every terminal a member opened.
+    Revoke {
+        @jsonx.Json(omit: true) member: Option<str>
+    }
+    /// Counts this checkout's changes from now on; the same checkout again changes nothing.
+    Watch {
+        checkout: WatchedCheckout
+    }
+    /// Stops counting the checkout at `dir`.
+    Unwatch {
+        dir: str
+    }
+    /// Lets a connected computer's `intentic-remoted` hold an uplink (browser-wire's `DEVICE_UPLINK_PATH`) for
+    /// `device`, presenting the token whose SHA-256 is `token_sha256` (lowercase hex of the token's UTF-8 bytes). A
+    /// registration replaces the device's earlier one, and an uplink that presented the earlier token is closed; the same
+    /// token again changes nothing (2026-11-20). Send only to a netd that told `DeviceUplinks`: an older one closes the
+    /// link on a kind it does not know.
+    DeviceUplink {
+        device: str
+        @jsonx.Json(rename: "tokenSha256") token_sha256: str
+    }
+    /// Withdraws `device`'s registration: its uplink is closed with browser-wire's `DEVICE_UPLINK_WITHDRAWN`, its socket
+    /// for the daemon removed, and a later dial refused.
+    DeviceWithdraw {
+        device: str
+    }
+    /// On a runner: dial this parent's uplink, or stop dialling it with none (2026-11-23). The same config again changes
+    /// nothing. Send only to a netd that told `ParentUplink`: an older one closes the link on a kind it does not know.
+    ParentUplink {
+        @jsonx.Json(omit: true) uplink: Option<ParentUplinkConfig>
+    }
+    /// On a parent: lets the runner `runner` hold an uplink (browser-wire's `RUNNER_UPLINK_PATH`) presenting the token
+    /// whose SHA-256 is `token_sha256`, as `DeviceUplink` does for a device and in a registry of its own, so a device's
+    /// token never opens a runner's uplink (2026-11-23). Send only to a netd that told `RunnerUplinks`.
+    RunnerUplink {
+        runner: str
+        @jsonx.Json(rename: "tokenSha256") token_sha256: str
+    }
+    /// Withdraws `runner`'s registration: its uplink is closed with browser-wire's `RUNNER_UPLINK_WITHDRAWN` and a later
+    /// dial refused.
+    RunnerWithdraw {
+        runner: str
+    }
+}
+
+/// Everything netd sends Node.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "kind", rename_all: "camelCase")
+pub enum ToNode {
+    Ask {
+        id: u32
+        question: Question
+    }
+    Answer {
+        id: u32
+        answer: NetdAnswer
+    }
+    Refused {
+        id: u32
+        message: str
+    }
+    /// Where the ingress tunnel's interactive socket stands, told on every change and again to each Node that says
+    /// hello. `reason` says why it is not held, in netd's words (a drop, the edge's refusal), and `refused` when
+    /// netd stopped redialling at its usual pace (2026-10-05).
+    Tunnel {
+        connected: bool
+        @jsonx.Json(omit: true) reason: Option<str>
+        @jsonx.Json(omit: true) refused: Option<TunnelRefusal>
+    }
+    /// A line the person typed with echo off in one of the editor's own terminal sessions (`web-…`), after a
+    /// password-ish question: told once, on Enter, for the daemon to hand Passwords if the owner turned remembering on
+    /// for sandbox terminals (2026-10-19). Never logged on either side; netd keeps nothing of it after sending.
+    HiddenLine {
+        session: str
+        prompt: str
+        value: str
+    }
+    /// Every device registered with `FromNode::DeviceUplink` and whether its uplink is up, told whole on every change
+    /// and again to each Node that says hello (2026-11-20). Registrations outlive a Node restart, as terminals and media
+    /// sockets do, so a Node hearing this after its hello learns what an earlier one left registered. It is also how a
+    /// Node knows this netd carries device uplinks at all: an older netd never tells it, and a Node sends no
+    /// registration to a netd that has not. An older Node ignores it.
+    DeviceUplinks {
+        uplinks: Vec<DeviceUplinkState>
+    }
+    /// On a runner: where its uplink to the parent stands, told on every change and again to each Node that says hello,
+    /// configured or not (2026-11-23). `reason` says why it is not held. It is how a Node knows this netd dials parents
+    /// at all: a Node sends `FromNode::ParentUplink` only to a netd that told it. An older Node ignores it.
+    ParentUplink {
+        connected: bool
+        @jsonx.Json(omit: true) reason: Option<str>
+    }
+    /// On a parent: every runner registered with `FromNode::RunnerUplink` and whether its uplink is up, told whole on
+    /// every change and again to each Node that says hello, as `DeviceUplinks` is (2026-11-23).
+    RunnerUplinks {
+        uplinks: Vec<RunnerUplinkState>
+    }
+}
+
+/// The tunnel is held.
+pub fn ToNode.tunnel_held() -> ToNode { .Tunnel { connected: true, reason: .None, refused: .None } }
+
+/// A question netd asks Node.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "question", rename_all: "camelCase")
+pub enum Question {
+    /// What becomes of a request to a preview host; `probe` when it asks the preview probe's path.
+    Preview {
+        host: str
+        @jsonx.Json(default: true) probe: bool
+    }
+    /// A terminal socket asking to open, its query string as the browser sent it.
+    Terminal { query: str }
+    /// A person's view of a runner asking to open through `RUNNER_VIEW_PATH` (2026-11-23): the runner, the path it asks
+    /// for on the runner (one of netd's allowlist: `/system/terminal`, `/system/browser-view`, `/system/desktop-view`),
+    /// and its query string as the browser sent it, ticket included. Node redeems the ticket it minted for exactly that
+    /// runner, view and session, and answers `RunnerView`; anything else (a refusal, an older Node) refuses the view.
+    RunnerView {
+        runner: str
+        path: str
+        query: str
+    }
+    /// Whether Node's event loop turns, and how fast: answered `pong` at once, by the link itself. netd sends one
+    /// every 2 s once the previous one is answered, and reports the round trip as the vitals' lag. An older Node answers
+    /// with a refusal, or with an answer netd cannot read, and either still counts as answered.
+    Ping
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "answer", rename_all: "camelCase")
+pub enum Answer {
+    Preview {
+        route: PreviewRoute
+    }
+    Terminal {
+        plan: TerminalPlan
+        /// The member whose ticket opened it, lowercased; absent when the daemon runs without auth.
+        @jsonx.Json(omit: true) member: Option<str>
+    }
+    Pong
+    /// Whether a runner view may open, and for which member (lowercased; absent when the daemon runs without auth), whose
+    /// revocation then closes it. `reason` says why not, for netd's log.
+    RunnerView {
+        allowed: bool
+        @jsonx.Json(omit: true) member: Option<str>
+        @jsonx.Json(omit: true) reason: Option<str>
+    }
+}
+
+/// A question Node asks netd.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "question", rename_all: "camelCase")
+pub enum NetdQuestion {
+    /// Where each checkout's count stands, once every write that finished before this was sent is counted.
+    Sync { dirs: Vec<str> }
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "answer", rename_all: "camelCase")
+pub enum NetdAnswer {
+    /// Each asked checkout's generation, in the order asked: a number that moves whenever anything a `git status` there
+    /// reads may have changed, and null for a checkout netd is not counting.
+    Sync {
+        // A JSON number: far below 2^53 for any checkout's lifetime of events.
+        @jsonx.Json(ts: "Array<number | null>") generations: Vec<Option<u64>>
+    }
+}
+
+/// A registered device's uplink as netd holds it.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct DeviceUplinkState {
+    pub device: str
+    /// Its remoted's uplink is up, and the daemon's socket for it (`<DEVICE_SOCKET_DIR>/<device>.sock`) answers.
+    pub connected: bool
+}
+
+/// A registered runner's uplink as a parent's netd holds it.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct RunnerUplinkState {
+    pub runner: str
+    pub connected: bool
+}
+
+/// Why netd stopped dialling the ingress at its usual pace, past an ordinary drop it redials at once.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "refusal", rename_all: "camelCase")
+pub enum TunnelRefusal {
+    /// Another copy of this sandbox (a container holding the same grant) holds its tunnel, running on `host` as the
+    /// edge named it: the edge refused this netd three times in a row, and netd now dials every 15 minutes.
+    Elsewhere { host: str }
+    /// The platform deleted this sandbox: the edge closed its tunnel for that, and netd stopped dialling.
+    Deleted
+    /// Another copy of this sandbox, on `host`, is the one the platform holds to run it: Node put this copy on standby
+    /// and told netd to stand down, and netd dials nothing until Node sends a tunnel again (2026-11-11). Rejected: the
+    /// 15-minute redial `Elsewhere` keeps, under which a standby copy would take the address back whenever the active
+    /// one dropped for a moment.
+    Superseded { host: str }
+}

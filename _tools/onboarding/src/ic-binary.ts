@@ -7,10 +7,9 @@ import { repoRoot } from "@intentic/constants/node";
 
 // Runs this checkout's own ic binary, not the wizard's fetch-latest-release one, so this lane tests this branch, not
 // the last release. Checked in order, all from this checkout:
-// - IC_BIN: handed in by CI, cross-built with the Rust toolchain; named and missing, it fails rather than stands down.
+// - IC_BIN: handed in by CI; named and missing, it fails rather than stands down.
 // - _hosts/ic/dist-bin/…: what build-ic.sh left, for a developer who already built one.
-// - target/release/ic: a previous cargo build --release in this tree.
-// - cargo: build it now, if the toolchain is here.
+// - build-ic.sh: build it now, if this machine has clang.
 // With none found, stands down with an actionable message rather than failing, since this tier blocks releases.
 
 const run = promisify(execFile);
@@ -18,8 +17,7 @@ const root = repoRoot(import.meta.url);
 
 // What `build-ic.sh linux-x64` writes: a static musl binary, same artifact shipped via IC_BIN.
 const BUILT = join(root, `_hosts/ic/dist-bin/ic-linux-amd64`);
-const CARGO_BUILT = join(root, `_hosts/ic/target/release/ic`);
-const MANIFEST = join(root, `_hosts/ic/Cargo.toml`);
+const BUILDER = join(root, `_tools/scripts/build/build-ic.sh`);
 
 export type IcBinary = { readonly path: string } | { readonly standDown: string };
 
@@ -32,9 +30,9 @@ const executable = async (path: string): Promise<boolean> => {
     }
 };
 
-const haveCargo = async (): Promise<boolean> => {
+const haveClang = async (): Promise<boolean> => {
     try {
-        await run(`cargo`, [`--version`], { timeout: 30_000 });
+        await run(`clang`, [`--version`], { timeout: 30_000 });
         return true;
     } catch {
         return false;
@@ -50,26 +48,21 @@ export const findIcBinary = async (): Promise<IcBinary> => {
         });
         return { path: handedIn };
     }
-    for (const candidate of [BUILT, CARGO_BUILT]) {
-        if (await executable(candidate)) {
-            return { path: candidate };
-        }
+    if (await executable(BUILT)) {
+        return { path: BUILT };
     }
-    if (!(await haveCargo())) {
+    if (!(await haveClang())) {
         return {
             standDown:
                 `the CLI lane needs this checkout's ic binary and found none: no IC_BIN, nothing at ` +
-                `_hosts/ic/dist-bin/ic-linux-amd64, and no cargo to build one. Build it with ` +
+                `_hosts/ic/dist-bin/ic-linux-amd64, and no clang to build one with. Build it with ` +
                 `bash _tools/scripts/build/build-ic.sh linux-x64, or point IC_BIN at one.`,
         };
     }
     try {
-        // Release profile: the lane runs inside this binary the whole run, and a debug build polls docker slower.
-        await run(`cargo`, [`build`, `--release`, `--manifest-path`, MANIFEST], { timeout: 20 * 60_000, maxBuffer: 64 * 1024 * 1024 });
+        await run(`bash`, [BUILDER, `linux-x64`], { timeout: 20 * 60_000, maxBuffer: 64 * 1024 * 1024 });
     } catch (cause) {
         return { standDown: `building ic from this checkout failed: ${errorMessage(cause)}` };
     }
-    return (await executable(CARGO_BUILT))
-        ? { path: CARGO_BUILT }
-        : { standDown: `cargo build --release succeeded but left no binary at ${CARGO_BUILT}` };
+    return (await executable(BUILT)) ? { path: BUILT } : { standDown: `build-ic.sh succeeded but left no binary at ${BUILT}` };
 };

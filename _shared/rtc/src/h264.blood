@@ -1,0 +1,134 @@
+/// H.264 in RTP (RFC 6184, packetization mode 1).
+namespace rtc.h264
+
+priv const SPS: u8 = 7
+priv const PPS: u8 = 8
+priv const DELIMITER: u8 = 9
+priv const STAP_A: u8 = 24
+priv const FU_A: u8 = 28
+
+/// Cuts a picture (Annex B) into payloads of at most `max` bytes. The parameter sets travel together in one packet, and
+/// what is too long for a packet is spread over several. The last one ends the picture.
+pub fn split(unit: [u8], max: u64) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    // Less than a byte of the picture in each.
+    if max < 3 { return out }
+    // The parameter sets that wait for the picture they belong to.
+    let held: Vec<(u64, u64)> = []
+    let at = next_unit(unit, 0)
+    // Without any start code all of it is one.
+    if at.1 == 0 { at = (0, 0) }
+    while at.1 < unit.len() {
+        let from = at.1
+        at = next_unit(unit, from)
+        let end = if at.1 == 0 { unit.len() } else { at.0 }
+        if from < end {
+            let kind = unit[from] & 0x1f
+            if kind == SPS || kind == PPS {
+                held.push((from, end))
+            } else if kind != DELIMITER {
+                put_sets(mut out, unit, held, max)
+                held.clear()
+                put(mut out, unit[from..end], max)
+            }
+        }
+        if at.1 == 0 { break }
+    }
+    put_sets(mut out, unit, held, max)
+    out
+}
+
+/// Where the next start code begins and ends, zeros before it included. The end is 0 when there is none.
+priv fn next_unit(unit: [u8], from: u64) -> (u64, u64) {
+    let i = from + 2
+    while i < unit.len() {
+        let b = unit[i]
+        // A code ends in a 1, so any byte above it rules out the three places it could be part of.
+        if b > 1 {
+            i += 3
+        } else if b == 1 && unit[i - 1] == 0 && unit[i - 2] == 0 {
+            let start = i - 2
+            while start > from && unit[start - 1] == 0 { start -= 1 }
+            return (start, i + 1)
+        } else {
+            i += 1
+        }
+    }
+    (unit.len(), 0)
+}
+
+priv fn put_sets(mut out: Vec<Vec<u8>>, unit: [u8], sets: Vec<(u64, u64)>, max: u64) {
+    let size: u64 = 1
+    for (from, end) in sets { size += 2 + end - from }
+    if sets.len() < 2 || size > max {
+        for (from, end) in sets { put(mut out, unit[from..end], max) }
+        return
+    }
+    let packet: Vec<u8> = Vec.with_capacity(size)
+    let importance: u8 = 0
+    for (from, _) in sets { importance = std.num.max(importance, unit[from] & 0x60) }
+    packet.push(importance | STAP_A)
+    for (from, end) in sets {
+        packet.push(((end - from) >> 8).to_u8())
+        packet.push((end - from).to_u8())
+        packet.push_bytes(unit[from..end])
+    }
+    out.push(move packet)
+}
+
+priv fn put(mut out: Vec<Vec<u8>>, unit: [u8], max: u64) {
+    if unit.len() <= max {
+        out.push(unit.to_vec())
+        return
+    }
+    let kind = unit[0] & 0x1f
+    let at: u64 = 1
+    while at < unit.len() {
+        let end = std.num.min(at + max - 2, unit.len())
+        let packet: Vec<u8> = Vec.with_capacity(end - at + 2)
+        packet.push((unit[0] & 0x60) | FU_A)
+        packet.push(kind | (if at == 1 { 0x80 } else { 0 }) | (if end == unit.len() { 0x40 } else { 0 }))
+        packet.push_bytes(unit[at..end])
+        out.push(move packet)
+        at = end
+    }
+}
+
+/// Appends what a payload holds to a picture (Annex B). False for a payload that cannot be read. `is_split` says whether
+/// the unit before is still open, and is kept up.
+pub fn join(mut picture: std.bytes.Bytes, payload: [u8], mut is_split: bool) -> bool {
+    if payload.is_empty() { return false }
+    let kind = payload[0] & 0x1f
+    if kind >= 1 && kind < STAP_A {
+        is_split = false
+        start(mut picture, payload)
+        return true
+    }
+    if kind == STAP_A {
+        is_split = false
+        let at: u64 = 1
+        // A byte alone at the end belongs to no unit.
+        while at + 2 <= payload.len() {
+            let end = at + 2 + std.bytes.load_u16_be(payload, at).to_u64()
+            if end > payload.len() { return false }
+            if end > at + 2 { start(mut picture, payload[at + 2..end]) }
+            at = end
+        }
+        return true
+    }
+    if kind != FU_A || payload.len() < 2 { return false }
+    if payload[1] & 0x80 != 0 {
+        start(mut picture, [(payload[0] & 0xe0) | (payload[1] & 0x1f)])
+        is_split = true
+    }
+    // A middle without its beginning is of no use.
+    if !is_split { return false }
+    picture.push_bytes(payload[2..])
+    if payload[1] & 0x40 != 0 { is_split = false }
+    true
+}
+
+priv fn start(mut picture: std.bytes.Bytes, unit: [u8]) {
+    picture.push_bytes([0, 0, 0, 1])
+    picture.push_bytes(unit)
+}

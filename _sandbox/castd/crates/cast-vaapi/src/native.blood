@@ -1,0 +1,42 @@
+/// The shim as Blood calls it (shim/vaapi.h). Every operation is private: what leaves this package is [[Libva]].
+namespace cast.vaapi
+
+@repr(C)
+priv struct RawFault { step: i32, code: i32, why: [u8; 504] }
+
+priv fn no_fault() -> RawFault { RawFault { step: 0, code: 0, why: [0; 504] } }
+
+/// The shim. A program's root provides it: `provide { cast.vaapi.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn load(mut fault: RawFault) -> u64 = "itv_load";
+    priv fn display_open(library: u64, path: [u8], mut fault: RawFault) -> u64 = "itv_display_open";
+    priv fn display_start(display: u64, driver: [u8], mut fault: RawFault) -> i32 = "itv_display_start";
+    priv fn display_close(display: u64) = "itv_display_close";
+    priv fn display_vendor(display: u64, mut out: [u8]) = "itv_display_vendor";
+    priv fn display_entrypoints(display: u64, profile: i32, mut out: [i32]) -> i32 = "itv_display_entrypoints";
+    priv fn display_attribute(display: u64, profile: i32, entrypoint: i32, kind: i32, mut value: u32) -> i32 = "itv_display_attribute";
+    priv fn display_messages(display: u64, mut out: [u8]) -> u64 = "itv_display_messages";
+    priv fn encoder_open(display: u64, setup: Setup, mut fault: RawFault) -> u64 = "itv_encoder_open";
+    priv fn encoder_convert(encoder: u64, width: u32, height: u32, mut fault: RawFault) -> i32 = "itv_encoder_convert";
+    priv fn encoder_close(encoder: u64) = "itv_encoder_close";
+    priv fn encoder_upload_i420(encoder: u64, data: [u8], planes: Planes, width: u32, height: u32, mut fault: RawFault) -> i32 = "itv_encoder_upload_i420";
+    priv fn encoder_upload_bgrx(encoder: u64, data: [u8], at: u64, stride: u64, mut fault: RawFault) -> i32 = "itv_encoder_upload_bgrx";
+    priv fn encoder_encode(encoder: u64, picture: Shot, headers: [u8], mut coded: u64, mut fault: RawFault) -> i32 = "itv_encoder_encode";
+    priv fn encoder_take(encoder: u64, mut out: [u8], mut fault: RawFault) -> i32 = "itv_encoder_take";
+}
+
+/// What stands before the NUL.
+priv fn c_text(bytes: [u8]) -> str {
+    let end: u64 = 0
+    while end < bytes.len() && bytes[end] != 0 { end += 1 }
+    std.text.from_utf8_lossy(bytes[0..end])
+}
+
+/// `text` as C keeps it; nothing at all for no text.
+priv fn c_string(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if text.len() == 0 { return out }
+    out.push_bytes(text)
+    out.push(0)
+    out
+}

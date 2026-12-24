@@ -1,0 +1,69 @@
+namespace ic.cli
+
+/// The width a help page is laid out for; its lines are not wrapped to it.
+priv const PAGE: u64 = 100
+
+/// One line of a help page's list: the name, and what is said of it.
+priv struct Line {
+    name: str
+    about: str
+}
+
+/// A command's help page.
+pub fn help(spec: Spec, bin: str) -> str {
+    let out = ""
+    if !spec.about.is_empty() { out.push("${spec.about}\n\n") }
+    out.push("${usage(spec, bin, always(spec), [])}\n")
+    let commands: Vec<Line> = []
+    for sub in spec.subs {
+        if !sub.hidden { commands.push(Line { name: styled(LITERAL, sub.name), about: sub.about.clone() }) }
+    }
+    let operands: Vec<Line> = []
+    let options: Vec<Line> = []
+    for arg in spec.args {
+        if arg.hidden { continue }
+        let line = Line { name: listed(arg), about: described(arg) }
+        if arg.is_operand() { operands.push(move line) } else { options.push(move line) }
+    }
+    list(mut out, "Commands", commands)
+    list(mut out, "Arguments", operands)
+    list(mut out, "Options", options)
+    let page = out.trim_end()
+    page.push("\n")
+    page
+}
+
+/// `-y, --yes`, with the short name's room kept where there is none.
+priv fn listed(arg: Arg) -> str {
+    if arg.is_operand() { return shown_styled(arg, arg.required) }
+    let short = if arg.short.is_empty() { "    " } else { "${styled(LITERAL, "-${arg.short}")}, " }
+    "$short${shown_styled(arg, true)}"
+}
+
+/// What an argument is for, then what stands in for it and what it may be. A variable is named and its value never said:
+/// the ones ic reads hold codes and tokens, and help is copied into chats and issues.
+priv fn described(arg: Arg) -> str {
+    let parts: Vec<str> = []
+    if !arg.about.is_empty() { parts.push(arg.about.clone()) }
+    if !arg.env.is_empty() { parts.push("[env: ${arg.env}]") }
+    if arg.default is .Some(value) { parts.push("[default: $value]") }
+    if arg.kind is .OneOf { names, .. } { parts.push("[possible values: ${std.text.join(names, ", ")}]") }
+    std.text.join(parts, " ")
+}
+
+/// A titled list with the descriptions in one column; under the names instead when a wide column of names leaves too
+/// little room beside it for the longest description.
+priv fn list(mut out: str, title: str, lines: Vec<Line>) {
+    if lines.is_empty() { return }
+    out.push("\n${styled(HEADING, "$title:")}\n")
+    let longest: u64 = 2
+    for line in lines { longest = std.num.max(longest, width(line.name)) }
+    let taken = longest + 4
+    let below = false
+    for line in lines { below = below || (taken > 40 && taken <= PAGE && width(line.about) > PAGE - taken) }
+    for line in lines {
+        out.push("  ${line.name}")
+        let gap = if below { "\n          " } else { std.text.repeat(" ", longest + 2 - width(line.name)) }
+        out.push("$gap${line.about}\n")
+    }
+}

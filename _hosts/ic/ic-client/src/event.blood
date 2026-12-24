@@ -1,0 +1,230 @@
+/// What `ic` says, and how a program reads it.
+///
+/// `ic` prints prose for a person. A program that sets [[EVENTS_ENV]] gets one JSON object per line instead
+/// ([[Event]]), each carrying the line it stands in for, so a reader never takes a sentence apart. `ic` writes them,
+/// the desktop app reads them, and the TypeScript readers use the types in `_shared/sandbox-run/src/generated`.
+namespace ic_client
+
+/// Set to `1` by a program that reads `ic`: every line `ic` would have printed comes as an [[Event]] instead. An `ic`
+/// from before 2026-12-21 ignores it and prints its plain lines, which [[Line.read]] still understands; `ic features
+/// --json` says `events` when it does not.
+pub const EVENTS_ENV: str = "INTENTIC_EVENTS"
+
+/// One thing `ic` said. On the wire it is one JSON object on a line of its own, `event` naming the kind, with `text`
+/// beside it: exactly what the plain output prints in its place.
+@derive(Eq, jsonx.Json, jsonx.Schema)
+@jsonx.Json(tag: "event", rename_all: "camelCase", rename_all_fields: "camelCase", ts_name: "IcEvent")
+pub enum Event {
+    /// A phase of the flow began.
+    Step {
+        phase: str,
+        /// Its share of the work, in the plan's rough seconds, when this run knows it better than the plan did.
+        @jsonx.Json(omit: true)
+        weight: Option<u32>,
+        said: str,
+    },
+    /// Part of an update began, told in a sentence that names no phase.
+    Stage { stage: UpdateStage, said: str },
+    /// Narration under the running step; `caution` for something degraded, which is not a stop.
+    Note {
+        said: str,
+        @jsonx.Json(omit: true)
+        caution: bool = false,
+    },
+    /// Bytes of the running step's download that are in.
+    Bytes { done: u64, total: u64, said: str },
+    /// One layer of docker's pull, and how much of it is in (0 to 1).
+    Layer { id: str, share: f32, said: str },
+    /// Something this computer needs first, and what fixing it takes.
+    Requirement(Requirement),
+    /// What is happening to one of them right now.
+    RequirementState(RequirementState),
+    /// The image or the engine being fetched ahead of a setup: `fetching`, `ready` and so on.
+    Prefetch { state: str, done: u64, total: u64 },
+    /// A step of moving sandboxes between engines or computers.
+    Move(MoveStep),
+    /// What preparing this computer found, in one object.
+    Prepared {
+        @jsonx.Json(ts: "{ [key: string]: unknown }")
+        summary: std.BTreeMap<str, std.json.Value>,
+    },
+    /// The run goes on to succeed without `part`, which the person can finish later.
+    Unfinished { part: str, said: str },
+    /// The run stopped.
+    Stop(Stop),
+    /// The run did what it was asked.
+    Result { said: str },
+}
+
+/// What an update of a sandbox is doing: bringing the new build down, checking it against the sandbox's data and making
+/// the way back, then putting it in place.
+@derive(Copy, Eq, Show, jsonx.Json, jsonx.Schema)
+@jsonx.Json(rename_all: "camelCase")
+pub enum UpdateStage {
+    Download,
+    Check,
+    Swap,
+}
+
+/// Something this computer needs before it can run a sandbox.
+@derive(Default, Eq, Show, jsonx.Json, jsonx.Schema)
+@jsonx.Json(rename_all: "camelCase", default: true)
+pub struct Requirement {
+    id: str = ""
+    title: str = ""
+    problem: str = ""
+    remedy: str = ""
+    /// Who acts, and how: `fix`, `fixElevated`, `restart`, `signOut`, `unsupported` and so on.
+    action: str = ""
+    detail: Option<str> = .None
+    /// Fixing it asks for the administrator prompt.
+    admin: bool = false
+    /// The fix installs or starts our own engine.
+    ours: bool = false
+}
+
+/// A step of a move, with whatever that step has to say beside its name (`done`, `total`, `reason` and so on).
+@derive(Eq, jsonx.Json, jsonx.Schema)
+@jsonx.Json(ts: "{ slug: string, step: string, [key: string]: unknown }")
+pub struct MoveStep {
+    /// The sandbox it is about; empty for the move as a whole.
+    slug: str = ""
+    step: str
+    /// Travels beside `slug` and `step`.
+    @jsonx.Json(flatten: true)
+    detail: std.BTreeMap<str, std.json.Value>
+}
+
+/// One requirement, as it is being worked on.
+@derive(Default, Eq, Show, jsonx.Json, jsonx.Schema)
+@jsonx.Json(rename_all: "camelCase", default: true)
+pub struct RequirementState {
+    id: str = ""
+    state: str = ""
+    detail: Option<str> = .None
+    /// `you` while the row waits on the person (Windows' permission prompt).
+    @jsonx.Json(omit: true)
+    needs: Option<str> = .None
+    /// How far through a measured job, 0 to 100.
+    @jsonx.Json(omit: true)
+    percent: Option<u64> = .None
+}
+
+const REQUIREMENT: str = "intentic-requirement: "
+const REQUIREMENT_STATE: str = "intentic-requirement-state: "
+const PREFETCH: str = "intentic-prefetch: "
+const MOVE: str = "intentic-move: "
+const PREPARED: str = "intentic-prepare-summary: "
+
+/// The line the plain output prints for it: the one definition of that output's lines.
+pub fn Event.plain(e: Event) -> str {
+    match e {
+        .Step { phase, said, .. } => "intentic: [$phase] $said",
+        // A caution's later lines sit under its first.
+        .Note { said, caution } => if caution { "intentic: ${said.replace("\n", "\n          ")}" } else { "intentic: $said" },
+        .Bytes { said, .. } => "      $said",
+        .Layer { said, .. } => said.clone(),
+        .Requirement(requirement) => "$REQUIREMENT${jsonx.encode(requirement)}",
+        .RequirementState(state) => "$REQUIREMENT_STATE${jsonx.encode(state)}",
+        .Prefetch { state, done, total } => "$PREFETCH{\"done\":$done,\"state\":${jsonx.encode(state)},\"total\":$total}",
+        .Move(step) => "$MOVE${jsonx.encode(step)}",
+        .Prepared { summary } => "$PREPARED${jsonx.encode(summary)}",
+        .Stage { said, .. } => "intentic: $said",
+        .Unfinished { said, .. } => "intentic: $said",
+        .Result { said } => "intentic: $said",
+        .Stop(stop) => "error: ${stop.message}",
+    }
+}
+
+/// An event and the line it stands in for, on one line of the wire.
+@derive(jsonx.Json)
+priv struct Wire {
+    @jsonx.Json(flatten: true)
+    event: Event
+    text: str
+}
+
+/// The line a program that asked for events gets.
+pub fn Event.wire(e: Event) -> str { jsonx.encode(Wire { event: e.clone(), text: e.plain() }) }
+
+/// One line a run printed, read.
+@derive(Eq)
+pub struct Line {
+    /// What a person reads for it, in a transcript or a log. A stop's has several lines.
+    text: str
+    /// `.None` for a line no event stands for: docker's build output, a script's own words, an event of a newer `ic`.
+    event: Option<Event>
+}
+
+/// The line an event of any `ic` carries, one this reader does not know included.
+@derive(jsonx.Json)
+priv struct Spoken { text: str }
+
+pub fn Line.read(line: str) -> Line {
+    if line.starts_with("{\"event\":") && (try jsonx.decode<Spoken>(line)) is .Ok(spoken) {
+        return Line { text: spoken.text, event: (try jsonx.decode<Wire>(line)).ok().map { move wire => wire.event } }
+    }
+    Line { text: line.clone(), event: from_plain(line) }
+}
+
+/// A plain line's event. The install scripts and `intentic-machine` write only plain lines into the same stream, and so
+/// does an `ic` from before the events (Intentic OS's own updates with the system). A stop is not read here: it spans
+/// lines, and [[StopReader]] takes it.
+priv fn from_plain(line: str) -> Option<Event> {
+    if line.starts_with("intentic: [") {
+        let rest = line["intentic: [".len()..]
+        let at = (try rest.find("] ")).ok()?
+        let phase = rest[..at]
+        if at == 0 || !only(phase, { c => c >= 'a' && c <= 'z' || c == '-' }) { return .None }
+        return .Some(.Step { phase: phase.clone(), weight: .None, said: rest[at + 2..].trim() })
+    }
+    if line.starts_with(REQUIREMENT) {
+        let requirement = (try jsonx.decode<Requirement>(line[REQUIREMENT.len()..])).ok()?
+        return if requirement.id.len() > 0 { .Some(.Requirement(requirement)) } else { .None }
+    }
+    if line.starts_with(REQUIREMENT_STATE) {
+        let state = (try jsonx.decode<RequirementState>(line[REQUIREMENT_STATE.len()..])).ok()?
+        return if state.id.len() > 0 { .Some(.RequirementState(state)) } else { .None }
+    }
+    if line.starts_with(PREFETCH) {
+        let json = line[PREFETCH.len()..].trim()
+        if !json.starts_with("{") { return .None }
+        return (try jsonx.decode<Event>("{\"event\":\"prefetch\",${json[1..]}")).ok()
+    }
+    if line.starts_with(MOVE) {
+        return .Some(.Move((try jsonx.decode<MoveStep>(line[MOVE.len()..])).ok()?))
+    }
+    if line.starts_with(PREPARED) {
+        let summary = (try jsonx.decode<std.BTreeMap<str, std.json.Value>>(line[PREPARED.len()..])).ok()?
+        return .Some(.Prepared { summary })
+    }
+    Event.layer(line)
+}
+
+/// [[Event.Layer]] for one line of docker's pull, or `.None` for any other line. Docker prints a line per layer per
+/// state change when it has no terminal; only `Downloading` and `Extracting` take time.
+pub fn Event.layer(line: str) -> Option<Event> {
+    let text = line.trim_end()
+    let at = (try text.find(": ")).ok()?
+    let id = text[..at].clone()
+    if at < 6 || !only(id, { c => is_hex(c) }) { return .None }
+    let rest = text[at + 2..]
+    // A state may be followed by docker's own detail ("Downloading [===>  ] 12MB/45MB").
+    let state = rest[..rest.find(" [") ?? rest.len()].trim()
+    let share: f32 = match state {
+        "Pulling fs layer" | "Waiting" => 0.0,
+        "Downloading" => 0.15,
+        "Verifying Checksum" | "Download complete" => 0.6,
+        "Extracting" => 0.8,
+        "Pull complete" | "Already exists" => 1.0,
+        _ => return .None,
+    }
+    .Some(.Layer { id, share, said: line.clone() })
+}
+
+priv fn only(text: [u8], good: u8 -> bool) -> bool {
+    for c in text { if !good(c) { return false } }
+    true
+}
+
+priv fn is_hex(c: u8) -> bool { c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }

@@ -1,0 +1,61 @@
+/// Secrets at rest: AES-256-GCM under a key the app unwraps from the Android Keystore at each start (`Config`). The nonce is
+/// random per value and stored in front of its ciphertext; the key's name is bound in as associated data, so a sealed value
+/// copied under another name does not open.
+namespace mobile.store
+
+/// Holds the key; `Sealer.wipe` ends it.
+pub linear struct Sealer {
+    key: std.crypto.Secret<Vec<u8>>
+}
+
+pub enum SealError {
+    Key
+    Open
+    Random
+}
+
+pub fn SealError.message(e: SealError) -> str {
+    match e {
+        .Key => "the secret key is not 32 bytes of base64"
+        .Open => "a sealed value did not open: another key, or tampered"
+        .Random => "no random bytes"
+    }
+}
+
+pub fn Sealer.new(key_base64: str) -> Sealer fails { SealError } {
+    let bytes: Vec<u8> = std.enc.base64_decode_vec(key_base64, .Standard) catch { _ => fail .Key }
+    let len = bytes.len()
+    let key = std.crypto.Secret.from_mut(mut bytes)
+    if len != awslc.GCM_KEY_BYTES {
+        std.crypto.Secret.wipe(move key)
+        fail .Key
+    }
+    Sealer { key }
+}
+
+/// Ends the sealer, its key overwritten.
+pub fn Sealer.wipe(move s: Sealer) {
+    let Sealer { key } = move s
+    std.crypto.Secret.wipe(move key)
+}
+
+/// `plain` as it is stored under `name`.
+pub fn Sealer.seal(s: Sealer, name: str, plain: [u8]) -> Vec<u8> needs { awslc.Native } fails { SealError } {
+    let nonce: [u8; 12] = [0; 12]
+    let made = try {
+        awslc.random_into(mut nonce)?
+        awslc.aes256gcm_seal(std.crypto.Secret.expose_bytes(s.key), nonce, name, plain)?
+    } catch { awslc.Refused { .. } => fail .Random }
+    let out: Vec<u8> = nonce[..].to_vec()
+    out.push_bytes(made)
+    out
+}
+
+/// What `seal` was given, for the same name and key only.
+pub fn Sealer.open(s: Sealer, name: str, sealed: [u8]) -> Vec<u8> needs { awslc.Native } fails { SealError } {
+    if sealed.len() < awslc.GCM_NONCE_BYTES { fail .Open }
+    let (nonce, body) = (sealed[..awslc.GCM_NONCE_BYTES], sealed[awslc.GCM_NONCE_BYTES..])
+    awslc.aes256gcm_open(std.crypto.Secret.expose_bytes(s.key), nonce, name, body) catch {
+        awslc.Refused { .. } => fail .Open
+    }
+}

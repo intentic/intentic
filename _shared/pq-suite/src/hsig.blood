@@ -1,0 +1,43 @@
+/// hsig/1 verification: Ed25519 and ML-DSA-87 over `"intentic-sig/1 <domain>\n" || message`, true only when both halves
+/// verify. Keys and signatures travel as one string of bytes each, Ed25519's half first. Signing stays in TypeScript,
+/// where every hsig/1 key lives; this only checks.
+namespace pq_suite.hsig
+
+/// The suite's name, as formats that carry it spell it.
+pub const SUITE: str = "hsig/1"
+/// A public key on the wire: Ed25519's 32 bytes, then ML-DSA-87's.
+pub const PUBLIC_BYTES: u64 = awslc.ED25519_PUBLIC_BYTES + awslc.MLDSA87_PUBLIC_BYTES
+/// A signature on the wire: Ed25519's 64 bytes, then ML-DSA-87's.
+pub const SIG_BYTES: u64 = awslc.ED25519_SIG_BYTES + awslc.MLDSA87_SIG_BYTES
+priv const DOMAIN_MAX_BYTES: u64 = 100
+
+priv fn is_word_byte(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') }
+
+/// What is signed: the prefix, the domain and a newline, then the message. `Malformed` for a domain that is not
+/// lowercase words (`[a-z0-9][a-z0-9:/._-]*`, at most 100 bytes), which could otherwise run into the message.
+pub fn signed_bytes(domain: str, message: [u8]) -> Vec<u8> fails { pq_suite.Error } {
+    if domain.is_empty() || domain.len() > DOMAIN_MAX_BYTES || !is_word_byte(domain.byte(0)) {
+        fail .Malformed("signature domain")
+    }
+    for i in 0..domain.len() {
+        let b = domain.byte(i)
+        if !is_word_byte(b) && b != ':' && b != '/' && b != '.' && b != '_' && b != '-' {
+            fail .Malformed("signature domain")
+        }
+    }
+    let out = std.bytes.Bytes.with_capacity(16 + domain.len() + message.len())
+    out.push_str("intentic-sig/1 ")
+    out.push_str(domain)
+    out.push_byte('\n')
+    out.push_bytes(message)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// True only when both halves of `signature` verify over `domain` and `message` with `public`; anything malformed is
+/// false.
+pub fn verify(domain: str, message: [u8], signature: [u8], public: [u8]) -> bool needs { awslc.Native } {
+    if signature.len() != SIG_BYTES || public.len() != PUBLIC_BYTES { return false }
+    let bytes = try { signed_bytes(domain, message)? } catch { pq_suite.Error.Malformed(_) | pq_suite.Error.Crypto => return false }
+    awslc.ed25519_verify(public[0..32], bytes, signature[0..64])
+        && awslc.mldsa87_verify(public[32..], bytes, signature[64..])
+}

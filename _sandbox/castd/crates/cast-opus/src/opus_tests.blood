@@ -1,0 +1,109 @@
+namespace cast.opus
+
+/// libopus's own decoder.
+priv shareable extern service Listener {
+    priv fn decode_once(channels: u32, packet: [u8], mut pcm: [i16]) -> i32 = "cast_opus_decode_once";
+}
+
+priv fn tone(frame: u64, channels: u64) -> Vec<i16> {
+    let pcm: Vec<i16> = []
+    for i in 0..frame * channels { pcm.push(((((i / channels).to_f64()) * 0.06).sin() * 8000.0).to_i16()) }
+    pcm
+}
+
+/// A packet's duration from its TOC byte (RFC 6716 3.1), in half milliseconds: SILK's configs 0 to 11 are 10, 20, 40 or 60
+/// ms, hybrid's 12 to 15 are 10 or 20, CELT's 16 to 31 are 2.5, 5, 10 or 20.
+priv fn half_ms(toc: u8) -> u32 {
+    let config: u8 = toc >> 3
+    if config < 12 { return [20u32, 40, 80, 120][(config % 4).to_u64()] }
+    if config < 16 { return [20u32, 40][(config % 2).to_u64()] }
+    [5u32, 10, 20, 40][(config % 4).to_u64()]
+}
+
+test "ten ms of stereo restricted low delay encodes as castd sends it" {
+    provide { Native } {
+        provide { Encoder } {
+            let coder: u64 = cast.audio.Opus.open(cast.audio.CHANNELS, .RestrictedLowDelay, 64_000)?
+            defer cast.audio.Opus.close(coder)
+            let out: Vec<u8> = Vec.filled(4000u64, 0u8)
+            let n: u64 = cast.audio.Opus.encode(coder, tone(cast.audio.FRAME, 2), cast.audio.FRAME, mut out) ?? 0
+            assert n > 10 && n < 400
+            // CELT alone, fullband, 10 ms: config 30.
+            assert out[0] >> 3 == 30 && half_ms(out[0]) == 20
+            // Stereo.
+            assert (out[0] & 0b100) == 0b100
+        }
+    }
+}
+
+test "twenty ms of mono audio encodes one mono packet near its bitrate" {
+    provide { Native } {
+        provide { Encoder } {
+            let coder: u64 = cast.audio.Opus.open(1, .Audio, 32_000)?
+            defer cast.audio.Opus.close(coder)
+            let out: Vec<u8> = Vec.filled(4000u64, 0u8)
+            let total: u64 = 0
+            for _ in 0..50u32 {
+                let n: u64 = cast.audio.Opus.encode(coder, tone(960, 1), 960, mut out) ?? 0
+                assert n > 0
+                total += n
+                // Mono, and 20 ms whichever mode coded it.
+                assert (out[0] & 0b100) == 0 && half_ms(out[0]) == 40
+            }
+            // One second at 32 kbit/s is 4000 bytes; VBR lands near it.
+            assert total >= 2000 && total < 6000
+        }
+    }
+}
+
+test "a short buffer a size opus does not code or three channels is refused" {
+    provide { Native } {
+        provide { Encoder } {
+            let refused: Option<cast.audio.SoundError> = (try cast.audio.Opus.open(3, .Audio, 32_000)).err()
+            assert (refused ?? .Sound { why: "it opened" }).why() == "opus codes 1 or 2 channels here, not 3"
+            assert (try cast.audio.Opus.open(0, .Audio, 32_000)).is_err()
+            let coder: u64 = cast.audio.Opus.open(2, .Audio, 64_000)?
+            defer cast.audio.Opus.close(coder)
+            let out: Vec<u8> = Vec.filled(4000u64, 0u8)
+            assert cast.audio.Opus.encode(coder, tone(960, 1), 960, mut out) is .None
+            assert cast.audio.Opus.encode(coder, tone(1000, 2), 1000, mut out) is .None
+            assert cast.audio.Opus.encode(coder, [], 0, mut out) is .None
+            assert cast.audio.Opus.encode(coder, tone(960, 2), 18_446_744_073_709_551_615, mut out) is .None
+            // No room for a packet, and an encoder that is not there.
+            assert cast.audio.Opus.encode(coder, tone(960, 2), 960, mut out[0..0]) is .None
+            assert cast.audio.Opus.encode(coder + 1, tone(960, 2), 960, mut out) is .None
+            assert cast.audio.Opus.encode(coder, tone(960, 2), 960, mut out) is .Some(_)
+        }
+    }
+}
+
+test "a packet decodes back to its frame" {
+    provide { Native, Listener } {
+        provide { Encoder } {
+            for frame in [120u64, 240, 480, 960, 1920, 2880] {
+                let coder: u64 = cast.audio.Opus.open(2, .Audio, 64_000)?
+                defer cast.audio.Opus.close(coder)
+                let out: Vec<u8> = Vec.filled(4000u64, 0u8)
+                let n: u64 = cast.audio.Opus.encode(coder, tone(frame, 2), frame, mut out) ?? 0
+                let back: Vec<i16> = Vec.filled(2880u64 * 2, 0i16)
+                assert Listener.decode_once(2, out[0..n], mut back) == frame.to_i32()
+            }
+        }
+    }
+}
+
+test "a closed encoder's place is taken by the next" {
+    provide { Native } {
+        provide { Encoder } {
+            let first: u64 = cast.audio.Opus.open(1, .Voip, 24_000)?
+            let second: u64 = cast.audio.Opus.open(2, .Audio, 64_000)?
+            cast.audio.Opus.close(first)
+            cast.audio.Opus.close(first)
+            let out: Vec<u8> = Vec.filled(4000u64, 0u8)
+            assert cast.audio.Opus.encode(first, tone(960, 1), 960, mut out) is .None
+            assert cast.audio.Opus.open(1, .Voip, 24_000)? == first
+            assert cast.audio.Opus.encode(second, tone(960, 2), 960, mut out) is .Some(_)
+            // The layer closes the two still open.
+        }
+    }
+}

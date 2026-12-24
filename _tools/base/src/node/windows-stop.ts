@@ -31,7 +31,7 @@ export const windowsLauncher = (execPath: string = process.execPath): string | u
 // console it shares with the agent, or no launcher was there to send the break).
 export type CloseAsked = "window" | "console" | "unasked";
 
-// `intentic-launch --ctrl-break` exit codes (win-launcher src/ctrl_break.rs).
+// `intentic-launch --ctrl-break` exit codes (win-launcher src/ctrl_break.blood).
 const BREAK_SENT = 0;
 const BREAK_HAS_WINDOW = 3;
 

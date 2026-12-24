@@ -1,0 +1,293 @@
+/// `ic engine relay`: the pipe served, each client carried to the engine's TLS endpoint with this account's certificate.
+namespace ic.engine.relay
+
+/// Serves this account's pipe until a newer relay or a stop takes over, and its connections after that.
+pub service Server { fn run() fails { ic.Fail }; }
+
+/// Nothing to serve.
+pub layer Server.Idle: Server { fn run() fails { ic.Fail } {} }
+
+pub layer Server.OnLoop: Server needs {
+    awslc.Native,
+    ic.win.Files,
+    ic.win.PipeServer,
+    reactor.System,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Stdio,
+} {
+    fn run() fails { ic.Fail } { serve()? }
+}
+
+/// How long a relay tries to claim the pipe, or to join the one this account already holds, before it gives up.
+const HANDOVER: std.time.Duration = std.time.seconds(20)
+/// How long the connections of a relay that no longer listens may last.
+const DRAIN: std.time.Duration = std.time.seconds(600)
+/// How long the engine's endpoint may take to answer at all.
+const REACH: std.time.Duration = std.time.seconds(30)
+/// How long this process takes to meet a client the pipe's own threads told it of, at most.
+const MEET: std.time.Duration = std.time.seconds(10)
+/// What one direction of a connection holds in each of its layers.
+const HELD: u64 = 262_144
+
+fn serve() needs {
+    awslc.Native, ic.win.Files, ic.win.PipeServer, reactor.System, std.sys.Env, std.sys.Fs, std.sys.Stdio,
+} fails { ic.Fail } {
+    let record = ic_client.engine.EngineRecord.load()
+        ?? fail ic.Fail { said: "the intentic engine is not installed on this device." }
+    let port = ic.engine.keeper.port_of(record.host)
+    let trust = trust(record.cert_path)?
+    defer trust.release()
+    let me = ic.files.name_of(ic.win.this_program() ?? "") ?? ""
+    let pipe = "\\\\.\\pipe\\${leaf(record.distro)}"
+    let listener = held(pipe, me)?
+    // What the relay this one replaces waits for before it stops listening.
+    if (try write_name("serving", me)).err() is .Some(problem) {
+        log("$me: could not say it serves (${problem.said}); the relay before it keeps listening too")
+    }
+    log("$me: serving $pipe for 127.0.0.1:$port")
+    let relay = Relay.open(listener, port, me, trust.share())?
+    defer relay.shut()
+    // What `ic engine start` waits for: the pipe is ours. Nobody may be reading any more.
+    // allow(terminal-output): the word its starter waits for on the pipe between them.
+    let _ = try std.sys.Stdio.write_out(b"serving\n")
+    while !relay.is_over() { relay.turn(.None)? }
+    let _ = ic.win.PipeServer.rest(relay.left())
+}
+
+/// A listener that holds `pipe`.
+priv fn held(pipe: str, me: str) -> u64
+    needs { ic.win.PipeServer, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    // Made before anything reads `relay/current`, so no change after that read goes unheard.
+    let listener = ic.win.PipeServer.open(pipe, home() ?? "") catch {
+        e => fail ic.Fail { said: "could not open $pipe: ${e.message()}" },
+    }
+    errdefer ic.win.PipeServer.drop(listener)
+    try { claim(listener, me)? } catch {
+        e => {
+            log("$me: could not claim $pipe: ${e.message()}")
+            fail ic.Fail { said: "could not claim $pipe: ${e.message()}" }
+        },
+    }
+    listener
+}
+
+/// What the engine is asked with: this account's certificate, and trust in the engine's own authority alone.
+fn trust(folder: str) -> awslc.tls.Config needs { awslc.Native, awslc.tls.Native, std.sys.Fs } fails { ic.Fail } {
+    let authority = pem(folder, "ca.pem")?
+    if (try awslc.pem_first(authority, "CERTIFICATE")).is_err() {
+        fail ic.Fail { said: "ca.pem: no certificate in it can be read" }
+    }
+    let chain = std.text.from_utf8_lossy(pem(folder, "cert.pem")?)
+    let key = std.text.from_utf8_lossy(pem(folder, "key.pem")?)
+    let slot = awslc.tls.CertificateSlot.new()
+    defer slot.release()
+    try { slot.replace(chain, key)? } catch { e => fail ic.Fail { said: "the client certificate: ${e.message()}" } }
+    let options = awslc.tls.ClientOptions { bundled_roots: false, extra_roots: [authority] }
+    awslc.tls.Config.client_as(options, slot) catch { e => fail ic.Fail { said: "the client certificate: ${e.message}" } }
+}
+
+priv fn pem(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { ic.Fail } {
+    std.sys.Fs.read(ic.files.join(folder, name)) catch { e => fail ic.Fail { said: "$name: ${bounded.words(e.kind)}" } }
+}
+
+/// The pipe's name for this relay: its first instance, which nobody else can have made then; or, while another relay of
+/// this account holds the name (an older one listening until this one serves, or draining connections once it stopped),
+/// one more instance of that same pipe. Tried until [[HANDOVER]] has passed, or `relay/current` says that a newer start
+/// or a stop came meanwhile. Windows offers no wait for a name to come free.
+fn claim(listener: u64, me: str) needs { ic.win.PipeServer, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.win.PipeRefused } {
+    let deadline = std.sys.Clock.now() + HANDOVER.ns.to_u64()
+    // allow(product-polling): Windows offers no wait for a pipe's name to come free; tried until the hand-over's deadline.
+    while (try ic.win.PipeServer.claim(listener)).err() is .Some(why) {
+        if std.sys.Clock.now() >= deadline || named() != .Some(me.clone()) { fail why }
+        std.sys.Clock.sleep(std.time.millis(250))
+    }
+}
+
+/// Whether the relay `me` stops listening, given `relay/current` (`.None` while it cannot be read) and `relay/serving`:
+/// at once for a stop, which empties `relay/current`, and for a newer start only once the relay it started says it holds
+/// the pipe, so the pipe always has a relay listening. One that never manages to leaves `me` serving, and so does a
+/// `relay/current` it cannot read. A relay that stopped as soon as another was named left the pipe unserved while its
+/// own connections drained: the newer one could not take the name, and gave up.
+fn replaced(me: str, current: Option<str>, serving: Option<str>) -> bool {
+    let .Some(name) = current else { return false }
+    if name.len() == 0 { return true }
+    name != me && name == (serving ?? "")
+}
+
+/// What the loop's streams are.
+@derive(Copy, Eq, Show)
+enum Who {
+    /// The listener's own connection, which tells of clients.
+    Door,
+    /// A client that has said nothing yet.
+    Client,
+    /// One that is carried to the engine.
+    Served,
+    /// The connection to the engine for one of them, before TLS stands.
+    Reaching,
+    Engine,
+    /// [[DRAIN]] is over.
+    Enough,
+}
+
+/// A relay that holds the pipe, one event loop with everything it carries.
+linear struct Relay {
+    l: reactor.Loop<Who, u8>
+    door: reactor.Stream
+    trust: awslc.tls.Config
+    word: [u8; 16]
+    /// The engine's TLS endpoint, on 127.0.0.1.
+    engine: u16
+    me: str
+    clients: u64
+    /// The listener tells of no more clients.
+    door_over: bool
+    /// Since when it listens no more, and until when its connections may last.
+    until: Option<u64>
+    drained: bool
+}
+
+priv fn local(port: u16) -> reactor.Address { .Ip { addr: std.sys.SocketAddr.localhost(port) } }
+
+/// `trust` and the listener are the relay's from here on, whether it opens or not.
+fn Relay.open(listener: u64, engine: u16, me: str, move trust: awslc.tls.Config) -> Relay
+    needs { awslc.Native, ic.win.PipeServer, reactor.System } fails { ic.Fail }
+{
+    errdefer ic.win.PipeServer.drop(listener)
+    errdefer awslc.tls.Config.release(move trust)
+    let word: [u8; 16] = [0; 16]
+    if (try awslc.random_into(mut word)).is_err() { fail ic.Fail { said: "this PC gave no random bytes." } }
+    let l: reactor.Loop<Who, u8> = reactor.Loop.open<Who, u8>(reactor.Config { stream_bytes: HELD }) catch {
+        e => fail ic.Fail { said: "the relay's event loop: ${bounded.words(e.kind)}" },
+    }
+    errdefer reactor.Loop.shut<Who, u8>(move l)
+    let port = ic.win.PipeServer.listen(listener, word) catch {
+        e => fail ic.Fail { said: "could not listen on the pipe: ${e.message()}" },
+    }
+    let door = l.connect(local(port), .Door, MEET.ns.to_u64())
+    let _ = l.write(door, word)
+    Relay {
+        l: move l, door, trust: move trust, word, engine, me: me.clone(),
+        clients: 0, door_over: false, until: .None, drained: false,
+    }
+}
+
+fn Relay.shut(move r: Relay) needs { reactor.System } {
+    let Relay { l, trust, .. } = move r
+    l.shut()
+    trust.release()
+}
+
+/// Whether nothing is left to do: it listens no more, and every connection is done or has had its time.
+fn Relay.is_over(r: Relay) -> bool { r.drained || r.until is .Some && r.door_over && r.clients == 0 }
+
+/// What is left of the time its connections have.
+fn Relay.left(r: Relay) -> std.time.Duration needs { std.sys.Clock } {
+    std.time.nanos((r.until ?? 0).saturating_sub(std.sys.Clock.now()))
+}
+
+/// Waits for what happens next, at most `patience` nanoseconds, and does what follows from it.
+fn Relay.turn(mut r: Relay, patience: Option<u64>)
+    needs { reactor.System, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let events: Vec<reactor.Event<Who, u8>> = []
+    try { r.l.wait(mut events, patience)? } catch {
+        e => fail ic.Fail { said: "the relay's event loop: ${bounded.words(e.kind)}" },
+    }
+    for event in events {
+        match event {
+            .Readable { who: .Door, .. } => r.hear(),
+            .Closed { who: .Door, .. } => {
+                r.door_over = true
+                r.step_down()
+            },
+            .Readable { who: .Client, stream } => r.first_words(stream),
+            .Closed { who: .Client, .. } => r.gone(),
+            .Closed { who: .Served, .. } => r.gone(),
+            .Secured { who: .Reaching, stream } => r.l.rename(stream, .Engine),
+            .Refused { who: .Reaching, stream, error } => {
+                r.l.rename(stream, .Engine)
+                r.unreached(error.message())
+            },
+            .Closed { who: .Reaching, cause, .. } => {
+                if cause is .Some(cause) { r.unreached(sentence(cause)) }
+            },
+            .Rang { .. } => r.drained = true,
+            _ => (),
+        }
+    }
+}
+
+priv fn Relay.gone(mut r: Relay) { r.clients = r.clients.saturating_sub(1) }
+
+priv fn Relay.unreached(r: Relay, why: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    log("could not reach the engine at 127.0.0.1:${r.engine}: $why")
+}
+
+priv fn sentence(cause: reactor.Cause) -> str {
+    match cause {
+        .Refused => "nothing listens there",
+        .TimedOut => "it did not answer in time",
+        .Reset { .. } => "it broke the connection off",
+        .CutShort => "it ended the connection",
+        other => "$other",
+    }
+}
+
+/// What the listener has told since.
+priv fn Relay.hear(mut r: Relay) needs { reactor.System, std.sys.Env, std.sys.Fs } {
+    while ic.win.PipeNews.read(r.l.input(r.door)) is .Some(news) {
+        r.l.skip(r.door, ic.win.PIPE_NEWS_BYTES)
+        match news {
+            .Client { port } => {
+                let client = r.l.connect(local(port), .Client, MEET.ns.to_u64())
+                let _ = r.l.write(client, r.word)
+                r.clients += 1
+            },
+            .Look => (),
+            .Failed { error } => log("${r.me}: waiting for a client failed: ${ic.win.windows_error(error)}"),
+            .NoInstance { error } => log("${r.me}: could not open another instance: ${ic.win.windows_error(error)}"),
+        }
+    }
+    if r.l.is_ended(r.door) {
+        r.door_over = true
+        r.step_down()
+    } else if replaced(r.me, named(), serving()) {
+        r.step_down()
+    }
+}
+
+/// Listens no more. What came in until then is still served.
+fn Relay.step_down(mut r: Relay) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    if r.until is .Some { return }
+    log("${r.me}: no longer the relay; ending once its connections are done")
+    r.until = .Some(std.sys.Clock.now() + DRAIN.ns.to_u64())
+    let bell = r.l.timer(.Enough)
+    r.l.arm(bell, DRAIN.ns.to_u64())
+    r.l.finish(r.door)
+}
+
+/// The first bytes of a client, or its leaving without any: the machine agent only looks whether the pipe is there.
+/// Nothing is opened to the engine for one that never speaks.
+priv fn Relay.first_words(mut r: Relay, client: reactor.Stream) needs { reactor.System, std.sys.Env, std.sys.Fs } {
+    if r.l.input(client).len() == 0 {
+        if r.l.is_ended(client) {
+            r.l.close(client)
+            r.gone()
+        }
+        return
+    }
+    r.l.rename(client, .Served)
+    let engine = r.l.connect(local(r.engine), .Reaching, REACH.ns.to_u64())
+    if (try r.l.speak_tls(engine, r.trust, "127.0.0.1", REACH.ns.to_u64())).err() is .Some(refused) {
+        r.unreached(refused.message)
+        r.l.reset(engine)
+        r.l.reset(client)
+        r.gone()
+        return
+    }
+    // Each side's end becomes the other's: a client that is done sending (stdin's end in `docker run -i`) still reads.
+    r.l.splice(client, engine)
+}

@@ -1,0 +1,257 @@
+namespace ic.sandbox.at_rest
+
+const OWN: str = "/h/keys/at-rest-a.key"
+const THEIRS: str = "/srv/keys/a.key"
+
+test "the key is kept in this homes keys folder and nowhere the container sees" {
+    provide { awslc.Native } {
+        let home = "/home/ada/.intentic"
+        assert own_key_in(home, "sandbox-abc", .None) == "/home/ada/.intentic/keys/at-rest-sandbox-abc.key"
+        // Every sandbox sharing a logins volume reads one key, in a folder no slug can name.
+        let volume: Option<str> = .Some("intentic-dev-agent-auth")
+        let shared = own_key_in(home, "sandbox-abc", volume)
+        assert shared == "/home/ada/.intentic/keys/at-rest-shared/intentic-dev-agent-auth.key"
+        assert own_key_in(home, "sandbox-other", volume) == shared
+        assert ic.files.parent(own_key_in(home, "at-rest-shared", .None)) != ic.files.parent(shared)
+        // A host folder bound there is named by a digest, never by its path.
+        let bound = own_key_in(home, "x", .Some("/srv/auth"))
+        let name = ic.files.name_of(bound) ?? ""
+        assert name.len() == "0123456789abcdef.key".len()
+        assert bound == own_key_in(home, "y", .Some("/srv/auth"))
+    }
+}
+
+test "a new sandbox gets a key of ics own" {
+    assert choose("a", Facts { own: OWN })? == .Own { path: OWN }
+    // One made already is the same answer: it is reused, never made again.
+    assert choose("a", Facts { own: OWN, own_made: true })? == .Own { path: OWN }
+}
+
+test "an operators own file wins" {
+    for (mounted, own_made, off) in [("", false, false), ("", true, false), ("/old/key", true, false), ("", false, true)] {
+        let old: Option<str> = if mounted.len() > 0 { .Some(mounted.clone()) } else { .None }
+        let asked = Facts { given: .Some(THEIRS), mounted: old, own_made, off, own: OWN }
+        assert choose("a", asked)? == .Given { path: THEIRS }
+    }
+}
+
+test "the key a container mounts follows it" {
+    let kept = Facts { mounted: .Some(THEIRS), named: true, own_made: true, own: OWN }
+    assert choose("a", kept)? == .Kept { source: THEIRS }
+    // The opt-out does not take a key away: the stores are encrypted with it.
+    assert choose("a", Facts { off: true, ..kept })? == .Kept { source: THEIRS }
+}
+
+test "a kept key that is gone is never mounted" {
+    let gone = Facts { mounted: .Some(OWN), mounted_gone: true, named: true, own: OWN }
+    assert refusal(try choose("a", gone)).contains("is gone")
+    // An operator's file named on this run is theirs to answer for, and wins as ever.
+    assert choose("a", Facts { given: .Some(THEIRS), ..gone })? == .Given { path: THEIRS }
+}
+
+test "the opt out leaves a sandbox with no key without one" {
+    assert choose("a", Facts { off: true, own: OWN })? == .Off
+    // But not one whose key ic already made: its kept volumes, or a shared volume's siblings, may be encrypted with it.
+    assert choose("a", Facts { off: true, own_made: true, own: OWN })? == .Own { path: OWN }
+}
+
+test "a sandbox compose runs gets no key of ics making" {
+    // Compose's next `up` starts it from its own file, which mounts no key ic adds: a key made now would encrypt stores
+    // the next container cannot open.
+    assert choose("a", Facts { compose: true, own: OWN })? == .Off
+    // A key that exists already is still the stores' key: the one Compose's file mounts, ic's own, or an operator's.
+    assert choose("a", Facts { mounted: .Some(THEIRS), compose: true, own: OWN })? == .Kept { source: THEIRS }
+    assert choose("a", Facts { own_made: true, compose: true, own: OWN })? == .Own { path: OWN }
+    assert choose("a", Facts { given: .Some("/srv/keys/b.key"), compose: true, own: OWN })?
+        == .Given { path: "/srv/keys/b.key" }
+}
+
+test "a key the container lost is never replaced by a new one" {
+    assert refusal(try choose("a", Facts { named: true, own: OWN })).contains(HOST_FILE_ENV)
+    assert (try choose("a", Facts { off: true, named: true, own: OWN })).is_err()
+    // ic's own key, its mount lost (a move between engines makes the container again without binds): mounted again.
+    assert choose("a", Facts { own_made: true, named: true, own: OWN })? == .Own { path: OWN }
+}
+
+test "off is said the ways people say no" {
+    for value in ["off", "OFF", " Off ", "0", "false", "no"] { assert says_off(.Some(value.clone())) }
+    for value in ["on", "1", "yes", ""] { assert !says_off(.Some(value.clone())) }
+    assert !says_off(.None)
+}
+
+test "the opt out rides on the container and reads back" {
+    assert stamp(.Off) == ["-e", "INTENTIC_AT_REST=off"]
+    assert stamp(.Own { path: "/k" }).len() == 0
+    assert stamp(.Kept { source: "/k" }).len() == 0
+    assert says_off(env_value(ic.util.nul_frame([("A", "b"), ("INTENTIC_AT_REST", "off")]), SWITCH_ENV))
+    // The contract's reading: the first non-empty value.
+    let env = ic.util.nul_frame([("X", ""), ("X", "1"), ("X", "2")])
+    assert env_value(env, "X") == .Some("1")
+    assert env_value(env, "Y") is .None
+}
+
+test "a recreate names the key once" {
+    let named = with_key_env(ic.util.nul_frame([("A", "b")]))
+    assert env_value(named, KEY_ENV) == .Some("/run/secrets/intentic-at-rest-key")
+    assert with_key_env(named) == named
+    // An env that does not end its last pair still frames the new one.
+    let unframed = with_key_env("A=b")
+    assert env_value(unframed, "A") == .Some("b")
+    assert env_value(unframed, KEY_ENV) is .Some(_)
+    assert env_value(with_key_env(""), KEY_ENV) is .Some(_)
+}
+
+test "an image from before encryption passes no key" {
+    assert passes_key(["run", "-e", "INTENTIC_AT_REST_KEY_FILE=/run/secrets/intentic-at-rest-key", "img"])
+    assert !passes_key(["run", "-v", "/k:/run/secrets/intentic-at-rest-key:ro", "img"])
+    assert !passes_key(["run", "-e", "INTENTIC_AT_REST_PREVIOUS_KEY_FILE=/p", "img"])
+}
+
+test "a key is made once and never again" {
+    provide { awslc.Native, std.sys.Host } {
+        let home = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move home)
+        let path = own_key_in(home.path(), "sandbox-abc", .None)
+        assert ensure(path)?
+        let key = std.sys.Fs.read(path)?
+        assert key.len() == KEY_LEN
+        assert !ensure(path)?
+        assert std.sys.Fs.read(path)? == key
+        // Each key its own random bytes.
+        let other = own_key_in(home.path(), "sandbox-def", .None)
+        assert ensure(other)?
+        assert std.sys.Fs.read(other)? != key
+        // Nothing half-written is left beside them.
+        let keys = ic.files.parent(path) ?? ""
+        assert ic.files.list(keys).all({ entry => entry.name.ends_with(".key") })
+        if !(std.os.target() is .Windows) {
+            assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+            assert std.sys.Fs.stat(keys)?.mode & 0o777 == 0o700
+        }
+        // A sandbox that shares a logins volume has its key in the volume's own folder.
+        let shared = own_key_in(home.path(), "sandbox-abc", .Some("intentic-dev-agent-auth"))
+        assert ensure(shared)?
+        assert std.sys.Fs.read(shared)?.len() == KEY_LEN
+    }
+}
+
+test "a key id matches the daemons fingerprint in every spelling it reads" {
+    provide { awslc.Native } {
+        let raw: [u8; 32] = [7; 32]
+        let id: Option<str> = .Some(ic.util.sha256_hex(raw)[..16].clone())
+        assert key_id_of(raw) == id
+        assert key_id_of("${std.enc.hex_str(raw)}\n") == id
+        assert key_id_of(std.enc.base64_str(raw, .Standard)) == id
+        assert key_id_of("not a key") is .None
+        assert key_id_of([1, 1, 1]) is .None
+    }
+}
+
+test "a carried key is placed only where none is and a previous one is replaced" {
+    let ones: [u8; 32] = [1; 32]
+    let twos: [u8; 32] = [2; 32]
+    provide { awslc.Native, ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        let path = sandbox_key("sandbox-abc")
+        assert place(path, ones)?
+        assert !place(path, twos)?
+        assert std.sys.Fs.read(path)? == ones.to_vec()
+        assert previous_key("sandbox-abc") == "/h/keys/at-rest-previous-sandbox-abc.key"
+        let _first = place_previous("sandbox-abc", ones)?
+        assert std.sys.Fs.read(place_previous("sandbox-abc", twos)?)? == twos.to_vec()
+    }
+    let env = with_previous_key_env("A=b\0")
+    assert env_value(env, PREVIOUS_KEY_ENV) == .Some(PREVIOUS_KEY_MOUNT)
+    assert with_previous_key_env(env) == env
+}
+
+test "what is not a key file is refused rather than mounted" {
+    provide { awslc.Native, ic.fake.Quiet, ic.fake.Docker } {
+        let path = own_key_in("/h", "sandbox-abc", .None)
+        std.sys.Fs.make_dir_all(path)?
+        assert (try ensure(path)).is_err()
+        assert ic.files.is_dir(path)
+    }
+}
+
+test "a key goes with its data unless a backup still needs it" {
+    provide { awslc.Native, ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        assert ensure(sandbox_key("a"))?
+        assert ensure(sandbox_key("b"))?
+        std.sys.Fs.make_dir_all(ic.sandbox.backup.backups_dir("b"))?
+        forget_with_data("a")
+        forget_with_data("b")
+        assert !ic.files.exists(sandbox_key("a"))
+        assert ic.files.exists(sandbox_key("b"))
+    }
+}
+
+test "a new key is told and the sandboxes that share the logins are named" {
+    provide { awslc.Native, ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-a\nintentic-sandbox-b\n"))
+        bounded.Script.on("docker inspect", bounded.said(""))
+        let source = decide("a", .None, .Some("logins"), .None)?
+        assert source == .Own { path: "/h/keys/at-rest-shared/logins.key" }
+        assert source.mount()? == .Some("/h/keys/at-rest-shared/logins.key:$KEY_MOUNT:ro")
+        prepare(source, "a", .Some("logins"), false)?
+        assert !ic.files.exists("/h/keys")
+        prepare(source, "a", .Some("logins"), true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("The credentials the logins volume logins stores are encrypted")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("b also mounts logins and has no key yet")
+    }
+}
+
+test "a key is lost when a directory or nothing stands in its folder" {
+    provide { awslc.Native, ic.fake.Quiet, ic.fake.Docker } {
+        std.sys.Fs.make_dir_all("/keys")?
+        let key = "/keys/at-rest-runner-desk.key"
+        assert lost_key(mounting(key)) == .Some(key.clone())
+        std.sys.Fs.make_dir_all(key)?
+        assert lost_key(mounting(key)) == .Some(key.clone())
+        std.sys.Fs.remove_tree(key)?
+        ic.files.write(key, "0123456789abcdef0123456789abcdef")?
+        assert lost_key(mounting(key)) is .None
+        assert lost_key(ic.fake.json("{}")) is .None
+        // A key in a folder this machine cannot see (the other side of WSL, an unmounted drive) is out of sight, not
+        // lost.
+        assert lost_key(mounting("/elsewhere/key")) is .None
+    }
+}
+
+test "a mounted key is read from the binds first and named as windows names it" {
+    let bound = ic.json.object([("HostConfig", ic.json.object([
+        ("Binds", ic.json.strings(["/x:/y", "/mnt/c/Users/ada/k.key:$KEY_MOUNT:ro"])),
+    ]))])
+    assert key_file(bound) == .Some("C:\\Users\\ada\\k.key")
+    assert windows_path_of("/run/desktop/mnt/host/d/keys//k") == "D:\\keys\\k"
+    assert windows_path_of("/srv/keys/k") == "/srv/keys/k"
+    assert windows_path_of("volume") == "volume"
+}
+
+test "a windows key path is opened through wsls drive mount off windows" {
+    let path = r"C:\Users\ada\.intentic\keys\at-rest-a.key"
+    let expected = if std.os.target() is .Windows { path } else { "/mnt/c/Users/ada/.intentic/keys/at-rest-a.key" }
+    assert local_path_of(path) == expected
+    assert local_path_of("/srv/keys/a.key") == "/srv/keys/a.key"
+}
+
+test "a lost key says a runner is added again and a sandbox needs its key back" {
+    let runner = lost_key_message("runner-desk", "/keys/k")
+    assert runner.starts_with("runner-desk cannot start: the at-rest key")
+    assert runner.contains("ic runner remove desk")
+    let sandbox = lost_key_message("work", "/keys/k")
+    assert sandbox.contains("put the original key file back")
+    assert !sandbox.contains("ic runner remove")
+}
+
+priv fn mounting(source: str) -> std.json.Value {
+    ic.json.object([("Mounts", ic.json.items([ic.json.object([
+        ("Type", ic.json.str("bind")),
+        ("Source", ic.json.str(source)),
+        ("Destination", ic.json.str(KEY_MOUNT)),
+    ])]))])
+}
+
+priv fn refusal(chosen: Result<Source, ic.Fail>) -> str { if chosen is .Err(e) { e.said.clone() } else { "" } }

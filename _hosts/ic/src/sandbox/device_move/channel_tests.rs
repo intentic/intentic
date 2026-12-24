@@ -5,27 +5,26 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::out::accept_within;
+use super::meet::{self, Search, Ways, Welcome};
 use super::stream::{self, Incoming, Section, Tally};
 use super::wire::{self, Keys, Kind};
 use crate::docker::{self, Target};
 use crate::engine::moves;
-use crate::util::Result;
+use crate::util::{Fail, Result};
+use crate::world::World;
 
-/* The move's stream end to end over real sockets, the way the two ic runs use it: the source dialling the target, or
-both listening on loopback with a relay pumping bytes between them as the calling sandbox's daemon does between its two
-`devices reach` tunnels (it sees only ciphertext). Sections are plain processes here (`head`, `cat`), so the protocol is
+/* The move's stream end to end over real sockets, the way the two ic runs use it: the source dialling the target, or a
+relay pumping bytes between them as the calling sandbox's daemon does between its two `devices reach` tunnels (it sees
+only ciphertext). Sections are plain processes here (`head`, `cat`), so the protocol is
 tested without docker; the volume test below takes two engines. */
 
-/// The relay: dial both loopback ports and pump each way; with `cut_after`, drop both connections once that many
-/// bytes have gone from the source towards the target (a relay, or a network, dying mid-copy).
-fn relay(
-    source_port: u16,
-    target_port: u16,
-    cut_after: Option<u64>,
-) -> std::thread::JoinHandle<()> {
+/// The relay: pump each way between whoever dials the port this answers and the target; with `cut_after`, drop both
+/// connections once that many bytes have gone from the source towards the target (a relay, or a network, dying mid-copy).
+fn relay(target_port: u16, cut_after: Option<u64>) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        let source = TcpStream::connect(("127.0.0.1", source_port)).unwrap();
+        let (source, _) = listener.accept().unwrap();
         let target = TcpStream::connect(("127.0.0.1", target_port)).unwrap();
         let (mut s_read, mut t_write) = (source.try_clone().unwrap(), target.try_clone().unwrap());
         let (mut t_read, mut s_write) = (target.try_clone().unwrap(), source.try_clone().unwrap());
@@ -52,7 +51,8 @@ fn relay(
         }
         let _ = t_write.shutdown(Shutdown::Write);
         let _ = back.join();
-    })
+    });
+    port
 }
 
 const BYTES: u64 = 3_000_000;
@@ -76,16 +76,26 @@ fn one_move(
     } else {
         source_public
     };
-    let out_path = out.clone();
-    let target = std::thread::spawn(move || -> Result<Vec<u8>> {
-        let mut connection =
-            accept_within(&target_listener, Duration::from_secs(20))?.expect("a connection");
+    let _world = World::new();
+    let key = super::peer_path("move-1");
+    std::fs::create_dir_all(key.parent().unwrap()).unwrap();
+    std::fs::write(key, wire::encode_key(&handed)).unwrap();
+    let port = if relayed {
+        relay(target_port, cut_after)
+    } else {
+        target_port
+    };
+    let source = std::thread::spawn(move || send_all(source_keys, &target_public, port));
+    let target = (|| -> Result<Vec<u8>> {
+        let wait = Welcome {
+            anybody: Duration::from_secs(if wrong_key { 2 } else { 20 }),
+            again: Duration::from_secs(5),
+            ..Welcome::default()
+        };
+        let ready = json!({ "ready": true });
+        let (mut connection, mut session) =
+            meet::admit(&target_listener, &target_keys, "move-1", &ready, wait)?;
         connection.set_read_timeout(Some(Duration::from_secs(20)))?;
-        let mut session =
-            wire::target_handshake(&mut connection, &target_keys, "move-1", || Ok(handed))?;
-        session
-            .send
-            .send(&mut connection, Kind::Ack, br#"{"ready":true}"#)?;
         let mut open: Option<Incoming> = None;
         let received = (|| -> Result<()> {
             loop {
@@ -93,7 +103,7 @@ fn one_move(
                 match kind {
                     Kind::Begin => {
                         let mut command = Command::new("sh");
-                        command.args(["-c", &format!("cat > {}", out_path.display())]);
+                        command.args(["-c", &format!("cat > {}", out.display())]);
                         open = Some(Incoming::start(command)?);
                     }
                     Kind::Data => {
@@ -111,7 +121,7 @@ fn one_move(
             if let Some(open) = open.take() {
                 open.abandon();
             }
-            let _ = std::fs::remove_file(&out_path);
+            let _ = std::fs::remove_file(&out);
             return Err(error);
         }
         session.send.send(
@@ -120,48 +130,43 @@ fn one_move(
             br#"{"ok":true,"host":"here"}"#,
         )?;
         let _ = session.receive.next(&mut connection);
-        Ok(std::fs::read(&out_path)?)
-    });
-    let source = std::thread::spawn(move || -> Result<String> {
-        let mut connection = if relayed {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let source_port = listener.local_addr().unwrap().port();
-            let pumping = relay(source_port, target_port, cut_after);
-            let connection = accept_within(&listener, Duration::from_secs(20))?.expect("the relay");
-            std::mem::forget(pumping);
-            connection
-        } else {
-            TcpStream::connect(("127.0.0.1", target_port))?
-        };
-        connection.set_read_timeout(Some(Duration::from_secs(20)))?;
-        let mut session =
-            wire::source_handshake(&mut connection, source_keys, "move-1", &target_public)?;
-        let (kind, _) = session.receive.next(&mut connection)?;
-        assert_eq!(kind, Kind::Ack);
-        let mut command = Command::new("sh");
-        command.args(["-c", &format!("yes abcdefgh | head -c {BYTES}")]);
-        stream::send(
-            &mut session.send,
-            &mut connection,
-            Section {
-                begin: json!({ "kind": "volume", "name": "v" }),
-                command,
-                input: None,
-                finish: json!({}),
-                live: false,
-            },
-            &mut Tally::new("s", "sending", BYTES),
-        )?;
-        session.send.end(&mut connection)?;
-        let (kind, verdict) = session.receive.next(&mut connection)?;
-        assert_eq!(kind, Kind::Verdict);
-        session.send.send(&mut connection, Kind::Ack, b"{}")?;
-        Ok(String::from_utf8_lossy(&verdict).to_string())
-    });
-    let _ = &dir;
-    let (source, target) = (source.join().unwrap(), target.join().unwrap());
-    let _ = source_public;
-    (source, target)
+        Ok(std::fs::read(&out)?)
+    })();
+    (source.join().unwrap(), target)
+}
+
+/// The source's part of it, to a target or its relay on `port`: the verdict it heard.
+fn send_all(keys: Keys, target: &wire::MoveKey, port: u16) -> Result<String> {
+    let ways = Ways {
+        slug: "s",
+        connect: &[format!("127.0.0.1:{port}")],
+        relay: false,
+    };
+    let opening = wire::open(keys, target, "move-1")?;
+    let (mut connection, mut session) = meet::reach(&ways, opening, "move-1", Search::default())
+        .map_err(|why| Fail(why.unwrap_or_default()))?;
+    connection.set_read_timeout(Some(Duration::from_secs(20)))?;
+    let (kind, _) = session.receive.next(&mut connection)?;
+    assert_eq!(kind, Kind::Ack);
+    let mut command = Command::new("sh");
+    command.args(["-c", &format!("yes abcdefgh | head -c {BYTES}")]);
+    stream::send(
+        &mut session.send,
+        &mut connection,
+        Section {
+            begin: json!({ "kind": "volume", "name": "v" }),
+            command,
+            input: None,
+            finish: json!({}),
+            live: false,
+        },
+        &mut Tally::new("s", "sending", BYTES),
+    )?;
+    session.send.end(&mut connection)?;
+    let (kind, verdict) = session.receive.next(&mut connection)?;
+    assert_eq!(kind, Kind::Verdict);
+    session.send.send(&mut connection, Kind::Ack, b"{}")?;
+    Ok(String::from_utf8_lossy(&verdict).to_string())
 }
 
 #[test]
@@ -192,10 +197,7 @@ fn a_relay_killed_mid_stream_fails_both_sides_and_leaves_nothing() {
 fn a_source_whose_key_was_not_handed_over_is_refused() {
     let (source, target) = one_move(false, None, true);
     let refused = target.unwrap_err().0;
-    assert!(
-        refused.contains("not the one this move was set up with"),
-        "{refused}"
-    );
+    assert!(refused.contains("never connected"), "{refused}");
     assert!(source.is_err());
 }
 
@@ -204,6 +206,7 @@ the same on both ends. Gated like the repo's other machine tests: it needs docke
 #[test]
 #[ignore = "needs docker: IC_MOVE_FROM_HOST / IC_MOVE_TO_HOST (default: the local engine) and IC_MOVE_TEST_IMAGE (default debian:stable-slim)"]
 fn a_volume_crosses_between_engines_through_the_stream() {
+    crate::world::use_the_real_docker();
     let host =
         |name: &str| std::env::var(name).unwrap_or_else(|_| "unix:///var/run/docker.sock".into());
     let engine = |address: String| {

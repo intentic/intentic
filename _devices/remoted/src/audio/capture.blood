@@ -1,0 +1,351 @@
+/// One capture's thread: opens its source, reads it 10 ms at a time, stamps each 20 ms and encodes it once for each number of
+/// channels its readers asked for. It never waits for a reader. While the person at the computer has paused, the source is
+/// closed (nothing is captured at all); a source that fails is opened again a few times (a device unplugged is followed to
+/// the new default) before its readers hear `lost`. It ends once nobody reads it, and what it says last is that the source
+/// is closed.
+namespace remoted.audio.capture
+
+pub bundle System = { remoted.audio.Sounds, cast.audio.Opus, std.sys.Clock, std.Log }
+
+/// Samples per channel in one packet: 20 ms at 48 kHz.
+const PACKET: u64 = 960
+priv const PACKET_NS: u64 = 20_000_000
+
+/// The bitrate of a mono and of a stereo stream: speech and most music at transcription quality.
+priv const MONO_BPS: i32 = 32_000
+priv const STEREO_BPS: i32 = 64_000
+
+/// The largest packet asked of the encoder.
+priv const PACKET_MAX: u64 = 4000
+
+/// How many times, a second apart, a failed source is opened again before its readers hear `lost`.
+const REOPEN_TRIES: u32 = 5
+priv const SECOND: u64 = 1_000_000_000
+
+/// Reads after which a source counts as working. One that opens and breaks at once is not opened for ever.
+priv const STEADY: u64 = 100
+
+/// How long one read waits, and so how soon a wish is seen.
+priv const PATIENCE: u64 = 50_000_000
+
+/// How long a program's stream may hand out nothing before that is silence: it does while the program is paused. A device
+/// always has sound or silence to hand out, so nothing for a while only means that the sound server was late, and what it
+/// held comes at once. That is silence no sooner than the server would have thrown sound away.
+priv const PAUSED_AFTER: u64 = 200_000_000
+
+/// Words left waiting for the loop, about two seconds of them, before the oldest sound is taken back.
+const UNHEARD: u64 = 100
+
+priv const HERE: str = "remoted::audio::capture"
+
+/// One Opus packet, its first sample captured at `at`.
+@derive(Eq)
+pub struct Packet { pub channels: u8, pub at: u64, pub data: Vec<u8> }
+
+/// What the thread tells the loop.
+pub enum Said {
+    /// The source is open, or waits for the pause to lift, and this is what the computer calls it.
+    Opened { label: str }
+    /// It never opened.
+    Refused { why: remoted.audio.Refused }
+    Sound { packet: Packet }
+    /// So much sound was lost before what comes next.
+    Lost { ms: u64 }
+    /// The device the source follows is another one now.
+    Renamed { label: str }
+    /// Nothing more comes. The source is closed.
+    Ended { end: remoted.audio.frames.End }
+    /// The source is closed, and the thread ends.
+    Closed
+}
+
+/// What a thread is given.
+pub linear struct Duty {
+    pub number: u64
+    pub key: remoted.audio.Key
+    pub line: remoted.line.Worker<Said>
+    pub post: reactor.Post<remoted.daemon.Told>
+}
+
+pub fn Duty.new(number: u64, key: remoted.audio.Key, move line: remoted.line.Worker<Said>, move post: reactor.Post<remoted.daemon.Told>) -> Duty {
+    Duty { number, key: key.clone(), line: move line, post: move post }
+}
+
+pub fn Duty.drop(move d: Duty) {
+    let Duty { line, post, .. } = move d
+    line.release()
+    post.release()
+}
+
+fn Duty.say(d: Duty, move word: Said) {
+    if d.line.waiting() >= UNHEARD { d.make_room() }
+    d.say_now(move word)
+}
+
+priv fn Duty.say_now(d: Duty, move word: Said) {
+    if d.line.say(move word) && d.post.send(.Heard { number: d.number }) is .Some(_) { d.line.untell() }
+}
+
+/// The loop is far behind: it hears the newer half of the sound, and how much it missed.
+priv fn Duty.make_room(d: Duty) {
+    let words: Vec<Said> = d.line.take_back()
+    let old: u64 = words.len() / 2
+    let ms: u64 = 0
+    let at: u64 = 0
+    for word in move words {
+        let is_old: bool = at < old
+        at += 1
+        if at == old + 1 && ms > 0 { d.say_now(.Lost { ms }) }
+        match word {
+            .Sound { .. } if is_old => { ms += remoted.audio.frames.FRAME_MS.to_u64() },
+            .Lost { ms: more } if is_old => { ms += more },
+            _ => d.say_now(move word),
+        }
+    }
+}
+
+struct Capture {
+    key: remoted.audio.Key
+    /// The source, while it is open.
+    source: Option<u64> = Option.None
+    /// The loop knows how opening went.
+    is_announced: bool = false
+    label: str = ""
+    /// Reads since it opened.
+    reads: u64 = 0
+    /// How long it has handed out nothing.
+    quiet: u64 = 0
+    tries: u32 = 0
+    /// Not opened again before this.
+    due: u64 = 0
+    /// 10 ms as they are read, and 20 ms of them.
+    read: Vec<i16>
+    pcm: Vec<i16>
+    mono: Vec<i16>
+    out: Vec<u8>
+    stamper: remoted.audio.Stamper
+    /// An encoder for each number of channels being read, made for the first reader of it and dropped after the last.
+    coders: [Option<u64>; 2] = [Option.None, Option.None]
+}
+
+fn Capture.new(key: remoted.audio.Key) -> Capture {
+    Capture {
+        key: key.clone(),
+        read: Vec.filled(remoted.audio.READ, 0i16),
+        pcm: [],
+        mono: [],
+        out: Vec.filled(PACKET_MAX, 0u8),
+        stamper: remoted.audio.Stamper.new(0),
+    }
+}
+
+/// Captures until nobody reads it any more or it cannot.
+pub fn run(move d: Duty) needs { System } {
+    let c: Capture = Capture.new(d.key)
+    while c.turn(d) {}
+    c.shut()
+    for i in 0..2u64 { c.close_coder(i) }
+    if c.is_announced { remoted.log.info(HERE, "hearing ${d.key.source.text()}: capture closed") }
+    d.say(.Closed)
+    d.drop()
+}
+
+/// Looks at what is wished, and opens or reads once. False when there is nothing more to do.
+fn Capture.turn(mut c: Capture, d: Duty) -> bool needs { System } {
+    let wish: remoted.line.Wish = d.line.wish()
+    if wish.is_over { return false }
+    if wish.is_paused { return c.stand_by(d) }
+    match c.source {
+        .Some(source) => c.hear(d, wish, source),
+        .None => c.start(d),
+    }
+}
+
+/// The person has paused: nothing is open until that is over. Whoever asked meanwhile is told what there is to hear.
+priv fn Capture.stand_by(mut c: Capture, d: Duty) -> bool needs { System } {
+    if c.source is .Some(_) {
+        c.shut()
+        remoted.log.info(HERE, "hearing ${c.key.source.text()}: paused by the person at this computer")
+    }
+    if !c.is_announced && !c.announce(d) { return false }
+    c.tries = 0
+    c.due = 0
+    d.line.wait(.None)
+    true
+}
+
+/// Tells the loop what the source is called, or that there is none, which ends it.
+priv fn Capture.announce(mut c: Capture, d: Duty) -> bool needs { System } {
+    match (try remoted.audio.Sounds.name(c.key.source, c.key.exclude)) {
+        .Ok(label) => {
+            c.label = label
+            c.is_announced = true
+            d.say(.Opened { label: c.label.clone() })
+            true
+        },
+        .Err(why) => {
+            d.say(.Refused { why })
+            false
+        },
+    }
+}
+
+priv fn Capture.start(mut c: Capture, d: Duty) -> bool needs { System } {
+    let now: u64 = std.sys.Clock.now()
+    if now < c.due {
+        d.line.wait(.Some(c.due - now))
+        return true
+    }
+    let name: str = c.key.source.text()
+    // Asked for before it opens: a source that is not there is refused as such.
+    let first: Option<std.Result<str, remoted.audio.Refused>> =
+        if c.is_announced { .None } else { .Some(try remoted.audio.Sounds.name(c.key.source, c.key.exclude)) }
+    if first is .Some(.Err(why)) {
+        d.say(.Refused { why: why.clone() })
+        return false
+    }
+    match (try remoted.audio.Sounds.open(c.key.source, c.key.exclude)) {
+        .Ok(source) => {
+            c.source = .Some(source)
+            c.reads = 0
+            c.quiet = 0
+            c.pcm.clear()
+            c.stamper = remoted.audio.Stamper.new(remoted.audio.Sounds.backlog_ns(source))
+        },
+        .Err(why) => {
+            if c.is_announced { return c.failed(d, why.words()) }
+            remoted.log.warn(HERE, "hearing $name: the capture did not open: ${why.words()}")
+            d.say(.Refused { why: .Unavailable { words: "the capture did not open: ${why.words()}" } })
+            return false
+        },
+    }
+    if first is .Some(.Ok(label)) {
+        c.label = label.clone()
+        c.is_announced = true
+        remoted.log.info(HERE, "hearing $name: capturing ${std.text.fmt_quoted(c.label)}")
+        d.say(.Opened { label: c.label.clone() })
+        return true
+    }
+    // Opened again: the device it follows may be another one now.
+    let now_called: Option<str> = try remoted.audio.Sounds.name(c.key.source, c.key.exclude)
+    if now_called is .Some(label) && label != c.label {
+        remoted.log.info(HERE, "hearing $name: now ${std.text.fmt_quoted(label)}")
+        c.label = label.clone()
+        d.say(.Renamed { label: c.label.clone() })
+    }
+    true
+}
+
+/// The source did not open again, or broke right after. False when it has been tried often enough.
+priv fn Capture.failed(mut c: Capture, d: Duty, why: str) -> bool needs { System } {
+    c.tries += 1
+    c.due = std.sys.Clock.now() + SECOND
+    if c.tries < REOPEN_TRIES { return true }
+    c.end(d, .Lost, why)
+}
+
+priv fn Capture.end(mut c: Capture, d: Duty, reason: remoted.audio.frames.Reason, why: str) -> bool needs { System } {
+    c.shut()
+    remoted.log.warn(HERE, "hearing ${c.key.source.text()}: ended ($reason: $why)")
+    d.say(.Ended { end: remoted.audio.frames.End { reason, message: .Some(why.clone()) } })
+    false
+}
+
+fn Capture.shut(mut c: Capture) needs { System } {
+    if c.source is .Some(source) { remoted.audio.Sounds.close(source) }
+    c.source = .None
+}
+
+priv fn Capture.hear(mut c: Capture, d: Duty, wish: remoted.line.Wish, source: u64) -> bool needs { System } {
+    match (try remoted.audio.Sounds.read(source, mut c.read, PATIENCE)) {
+        .Ok(.Sound) => {
+            c.reads += 1
+            c.quiet = 0
+            for sample in c.read { c.pcm.push(sample) }
+            c.pcm.len() < 2 * PACKET || c.pass_on(d, wish)
+        },
+        .Ok(.Quiet) => {
+            if !c.fell_silent(PATIENCE) { return true }
+            // Half a packet is filled up with silence, and what comes next has a timeline of its own.
+            let is_well: bool = c.pcm.is_empty() || c.pass_on(d, wish)
+            c.stamper.reset()
+            is_well
+        },
+        .Err(broken) => {
+            remoted.log.warn(HERE, "hearing ${c.key.source.text()}: ${broken.why()}; opening it again")
+            c.shut()
+            if c.reads < STEADY { return c.failed(d, broken.why()) }
+            c.tries = 0
+            c.due = 0
+            true
+        },
+    }
+}
+
+/// Counts `more` of nothing. True the moment it has been so long that it is silence.
+fn Capture.fell_silent(mut c: Capture, more: u64) -> bool {
+    let limit: u64 = if c.key.source is .App { .. } { PAUSED_AFTER } else { remoted.audio.BACKLOG_MS.to_u64() * 1_000_000 }
+    let was: u64 = c.quiet
+    c.quiet = was.saturating_add(more)
+    was < limit && c.quiet >= limit
+}
+
+/// Stamps the 20 ms at hand and says them, encoded once for each number of channels asked for.
+priv fn Capture.pass_on(mut c: Capture, d: Duty, wish: remoted.line.Wish) -> bool needs { System } {
+    while c.pcm.len() < 2 * PACKET { c.pcm.push(0) }
+    let stamp: remoted.audio.Stamp = c.stamper.stamp(std.sys.Clock.now(), PACKET_NS)
+    if c.pcm.all({ sample => sample == 0 }) {
+        // Silence is not sent: a jump in the packets' times is time with nothing to hear, and ticks say the stream lives.
+        // Nor is sound said to be lost before it. A timeline behind the clock across silence is a source that hands out its
+        // quiet slower than real time (Windows' loopback makes up silence while nothing plays, at its timer's 15.6 ms
+        // grain), not sound anyone missed.
+        c.pcm.clear()
+        return true
+    }
+    if stamp.lost > 0 {
+        // The source dropped sound while this thread was not scheduled: every reader is told how much, so the sandbox marks
+        // it a gap rather than joining the two sides of it.
+        let ms: u64 = stamp.lost / 1_000_000
+        remoted.log.warn(HERE, "hearing ${c.key.source.text()}: $ms ms of sound dropped by the source while capture was not reading")
+        d.say(.Lost { ms })
+    }
+    let packets: std.Result<Vec<Packet>, cast.audio.SoundError> = try c.encode(wish, stamp.at)
+    match move packets {
+        .Ok(all) => { for packet in move all { d.say(.Sound { packet }) } },
+        .Err(broken) => return c.end(d, .Error, broken.why()),
+    }
+    c.pcm.clear()
+    true
+}
+
+/// The 20 ms at hand, encoded once for each number of channels asked for.
+fn Capture.encode(mut c: Capture, wish: remoted.line.Wish, at: u64) -> Vec<Packet> needs { System } fails { cast.audio.SoundError } {
+    let packets: Vec<Packet> = []
+    for channels in [1u8, 2] {
+        let i: u64 = channels.to_u64() - 1
+        if !wish.has(channels) {
+            c.close_coder(i)
+            continue
+        }
+        let coder: u64 = match c.coders[i] {
+            .Some(open) => open,
+            .None => cast.audio.Opus.open(channels, .Audio, if channels == 1 { MONO_BPS } else { STEREO_BPS })?,
+        }
+        c.coders[i] = .Some(coder)
+        if channels == 1 { downmix(c.pcm, mut c.mono) }
+        let len: Option<u64> = cast.audio.Opus.encode(coder, if channels == 1 { c.mono } else { c.pcm }, PACKET, mut c.out)
+        if len is .Some(count) && count <= c.out.len() { packets.push(Packet { channels, at, data: c.out[..count].to_vec() }) }
+    }
+    packets
+}
+
+fn Capture.close_coder(mut c: Capture, i: u64) needs { System } {
+    if c.coders[i] is .Some(coder) { cast.audio.Opus.close(coder) }
+    c.coders[i] = .None
+}
+
+/// Left and right averaged.
+fn downmix(stereo: [i16], mut mono: Vec<i16>) {
+    mono.clear()
+    for i in 0..stereo.len() / 2 { mono.push(((stereo[2 * i].to_i32() + stereo[2 * i + 1].to_i32()) / 2).to_i16()) }
+}

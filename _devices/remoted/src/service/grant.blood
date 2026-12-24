@@ -1,0 +1,195 @@
+/// The sandbox's grant, without which nothing runs as administrator: what it says, who signed it, and whether it covers
+/// the command a caller asks for.
+namespace remoted.service.grant
+
+/// What a grant's signature covers before the payload: the domain, then one NUL. The sandbox's keyring signing key signs
+/// Passwords grants too, under another domain, so neither kind can stand for the other.
+pub const DOMAIN: str = "intentic-admin-run/grant/v1"
+/// The hsig/1 domain of a grant's `sigPq` (`pq_suite.hsig` signs `intentic-sig/1 <domain>\n` and the payload): the
+/// sandbox's post-quantum signature over the same payload as `sig`.
+pub const PQ_DOMAIN: str = "admin-run-grant"
+/// The longest a grant may last, issued to expiring.
+pub const LONGEST_MS: u64 = 300_000
+/// How far ahead of this computer's clock a grant may say it was issued (the sandbox's clock and this one differ).
+pub const SKEW_MS: u64 = 30_000
+/// The PowerShell invocation a grant covers, before its script: the machine agent's POWERSHELL_FLAGS.
+pub const POWERSHELL_FLAGS: [str; 5] = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]
+/// The programs a grant covers, by file name.
+pub const POWERSHELLS: [str; 2] = ["pwsh.exe", "powershell.exe"]
+
+/// A grant's envelope: the payload's JSON and its Ed25519 signature, each base64url without padding, and from a sandbox of
+/// 2026-12-01 on its hsig/1 signature (Ed25519 and ML-DSA-87) over the same payload.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Envelope {
+    payload: str
+    sig: str
+    sig_pq: Option<str> = Option.None
+}
+
+/// What a grant says (read tolerantly: other fields are ignored).
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Payload {
+    pub kind: str
+    /// Lowercase hex SHA-256 of the script's UTF-8.
+    pub command_sha256: str
+    /// Once only: a run with a nonce already used is refused.
+    pub nonce: str
+    /// Milliseconds since 1970.
+    pub issued_at: u64
+    pub expires_at: u64
+}
+
+/// Why a grant does not hold, a sentence without its full stop.
+@derive(Eq, Show)
+pub struct Refused { pub why: str }
+
+priv fn unpacked(text: str) -> Option<Vec<u8>> { (try std.enc.base64_decode_vec(std.bytes.of_str(text), .UrlNoPad)).ok() }
+
+/// Whether `key` is a sandbox key as `service install --trust` takes it: base64url without padding (43 characters) of a
+/// raw 32-byte Ed25519 public key.
+pub fn valid_key(key: str) -> bool {
+    key.len() == 43 && unpacked(key) is .Some(bytes) && bytes.len() == awslc.ED25519_PUBLIC_BYTES
+}
+
+/// Whether `key` is a sandbox's hsig/1 key as `service install --trust-pq` takes it: base64url without padding (3499
+/// characters) of its Ed25519 key then its ML-DSA-87 key, 2624 bytes.
+pub fn valid_pq_key(key: str) -> bool {
+    key.len() == 3499 && unpacked(key) is .Some(bytes) && bytes.len() == pq_suite.hsig.PUBLIC_BYTES
+}
+
+/// The sandbox key (as `valid_key` takes it) that an hsig/1 key extends: its Ed25519 half. A post-quantum key is pinned for
+/// that trust entry. None for a key of another length.
+pub fn classical_half(pq_key: str) -> Option<str> {
+    let .Some(bytes) = unpacked(pq_key) else { return .None }
+    if bytes.len() != pq_suite.hsig.PUBLIC_BYTES { return .None }
+    .Some(std.enc.base64_str(bytes[0..awslc.ED25519_PUBLIC_BYTES], .UrlNoPad))
+}
+
+/// Lowercase hex SHA-256 of `text`'s UTF-8.
+pub fn sha256_hex(text: str) -> str needs { awslc.Native } { std.enc.hex_str(awslc.sha256(std.bytes.of_str(text))) }
+
+/// The payload of `envelope` when its signature verifies under one of `keys` (each as `valid_key` takes it) and, where
+/// `pq_keys` pins a post-quantum key for that key (one whose Ed25519 half it is), its `sigPq` verifies under one of those
+/// too.
+///
+/// The no-downgrade rule for an administrator grant, the one the sandbox contract's `policy/keyring-seal.ts` states as
+/// rule (d): once a sandbox's hsig/1 key is pinned, a grant from it with no `sigPq`, or one that does not verify, is
+/// refused, so the Ed25519 signature alone no longer runs anything as administrator. A `sigPq` from a sandbox with no
+/// post-quantum key pinned is not read: an install before 2026-12-01 pinned none, and its grants still run.
+pub fn verify(envelope: str, keys: [str], pq_keys: [str]) -> Payload needs { awslc.Native } fails { Refused } {
+    let grant: Envelope = try { jsonx.decode<Envelope>(std.bytes.of_str(envelope))? } catch {
+        jsonx.Bad { .. } => fail Refused { why: "the grant is not a grant's envelope" },
+    }
+    let .Some(payload) = unpacked(grant.payload) else { fail Refused { why: "the grant's payload is not base64url" } }
+    let sig: Vec<u8> = unpacked(grant.sig) ?? []
+    if sig.len() != awslc.ED25519_SIG_BYTES { fail Refused { why: "the grant's signature is not 64 bytes of base64url" } }
+    let signed: Vec<u8> = std.bytes.of_str(DOMAIN)
+    signed.push(0)
+    signed.append_copy(payload)
+    let signer: Option<str> = .None
+    for key in keys {
+        let .Some(public) = unpacked(key) else { continue }
+        // allow(crypto-primitives): the Ed25519 sig every grant carries: a pin from before 2026-12-01 takes it alone, and
+        // once an hsig/1 key is pinned sigPq must verify too (rule (d))
+        if public.len() == awslc.ED25519_PUBLIC_BYTES && awslc.ed25519_verify(public, signed, sig) {
+            signer = .Some(key.clone())
+            break
+        }
+    }
+    if signer is .None {
+        fail Refused { why: "the grant is not signed by a sandbox this service trusts (${keys.len()} pinned): set the service up again from the sandbox that asks" }
+    }
+    let pinned: Vec<Vec<u8>> = []
+    for key in pq_keys {
+        if classical_half(key) == signer && unpacked(key) is .Some(public) { pinned.push(public) }
+    }
+    if !pinned.is_empty() {
+        let .Some(text) = grant.sig_pq.clone() else {
+            fail Refused { why: "the grant carries no post-quantum signature, though this service pinned the sandbox's post-quantum key: the sandbox that asks is older than the key it pinned" }
+        }
+        let sig_pq: Vec<u8> = unpacked(text) ?? []
+        if sig_pq.len() != pq_suite.hsig.SIG_BYTES {
+            fail Refused { why: "the grant's post-quantum signature is not 4691 bytes of base64url" }
+        }
+        let holds: bool = false
+        for public in pinned { holds = holds || pq_suite.hsig.verify(PQ_DOMAIN, payload, sig_pq, public) }
+        if !holds { fail Refused { why: "the grant's post-quantum signature is not the sandbox's" } }
+    }
+    try { jsonx.decode<Payload>(payload)? } catch { jsonx.Bad { .. } => fail Refused { why: "the grant's payload does not parse" } }
+}
+
+/// Whether a payload is a grant for a run as administrator that holds at `now_ms`.
+pub fn check_payload(payload: Payload, now_ms: u64) fails { Refused } {
+    if payload.kind != "admin-run" {
+        fail Refused { why: "the grant is for ${std.text.fmt_quoted(payload.kind)}, not a run as administrator" }
+    }
+    if payload.expires_at <= payload.issued_at { fail Refused { why: "the grant expires before it was issued" } }
+    if payload.expires_at - payload.issued_at > LONGEST_MS { fail Refused { why: "the grant lasts longer than 5 minutes" } }
+    if payload.issued_at > now_ms && payload.issued_at - now_ms > SKEW_MS {
+        fail Refused { why: "the grant was issued in the future: this computer's clock or the sandbox's is wrong" }
+    }
+    if now_ms > payload.expires_at { fail Refused { why: "the grant expired" } }
+    if payload.nonce.is_empty() || payload.nonce.len() > 128 { fail Refused { why: "the grant's nonce is not one" } }
+}
+
+/// Whether `program args` is exactly the command a payload approved: PowerShell (by file name), the machine agent's flags
+/// in their order, and the script whose SHA-256 the grant carries.
+pub fn check_command(payload: Payload, program: str, args: [str]) needs { awslc.Native } fails { Refused } {
+    let name: str = remoted.service.command_line.file_name(program)
+    let small: str = std.text.ascii_lower_str(name)
+    if !POWERSHELLS.any(|one| one == small) {
+        fail Refused { why: "a grant covers PowerShell (pwsh.exe or powershell.exe) only, not $name" }
+    }
+    let flags: u64 = POWERSHELL_FLAGS.len()
+    let approved: bool = args.len() == flags + 1
+    if approved {
+        for i in 0..flags {
+            approved = approved && std.text.ascii_lower_str(args[i]) == std.text.ascii_lower_str(POWERSHELL_FLAGS[i])
+        }
+    }
+    if !approved { fail Refused { why: "the arguments are not the approved PowerShell invocation" } }
+    if sha256_hex(args[flags]) != payload.command_sha256 { fail Refused { why: "the script is not the one approved" } }
+}
+
+/// The keys a service pinned and the nonces grants have used: what each run is checked against.
+pub struct Grants {
+    pub keys: Vec<str>
+    /// The sandboxes' hsig/1 keys pinned beside `keys` (`--trust-pq`), each binding the key its Ed25519 half is.
+    pub pq_keys: Vec<str>
+    /// Each nonce used, until its grant's expiry (when it could no longer pass anyway).
+    priv used: std.BTreeMap<str, u64> = std.BTreeMap.new()
+}
+
+/// What a service pinned, with no nonce used yet.
+pub fn Grants.of(keys: Vec<str>, pq_keys: Vec<str>) -> Grants { Grants { keys: keys.clone(), pq_keys: pq_keys.clone() } }
+
+/// Admits the run `command` asks for at `now_ms` when its grant approves exactly it, using the grant's nonce up; refuses it
+/// otherwise, saying why. The nonce is used only once every other check passed.
+pub fn Grants.admit(mut g: Grants, command: remoted.service.admin.Command, now_ms: u64) needs { awslc.Native } fails { remoted.service.admin.NotRan } {
+    let .Some(grant) = command.grant.clone() else {
+        fail remoted.service.admin.NotRan { reason: .Refused, why: "a run as administrator needs the sandbox's grant" }
+    }
+    if g.keys.is_empty() {
+        fail remoted.service.admin.NotRan {
+            reason: .Untrusted,
+            why: "this service was set up before administrator runs were signed, or by another sandbox: set it up again from the sandbox that asks",
+        }
+    }
+    try {
+        let payload: Payload = verify(grant, g.keys, g.pq_keys)?
+        check_payload(payload, now_ms)?
+        check_command(payload, command.program, command.args)?
+        g.forget(now_ms)
+        if g.used.get_cloned(payload.nonce) is .Some(_) { fail Refused { why: "the grant was used already" } }
+        g.used.insert(payload.nonce.clone(), payload.expires_at)
+    } catch { Refused { why } => fail remoted.service.admin.NotRan { reason: .Refused, why } }
+}
+
+/// Lets go of the nonces whose grants have expired.
+fn Grants.forget(mut g: Grants, now_ms: u64) {
+    let over: Vec<str> = []
+    g.used.for_each { nonce, expires => if expires < now_ms { over.push(nonce.clone()) } }
+    for nonce in over { let _ = g.used.remove(nonce) }
+}

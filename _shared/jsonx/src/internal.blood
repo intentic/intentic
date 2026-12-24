@@ -1,0 +1,85 @@
+/// What derived code calls. Public because it lands in other packages; not for use by hand.
+namespace jsonx
+
+/// Reads the value of field `name` into its slot, which must still be empty.
+@inline
+pub fn jsonx.internal.field<T: Json>(mut r: Reader, src: [u8], mut slot: Option<T>, name: str) fails { Bad } {
+    if slot is .Some(_) { fail Bad { at: r.at, why: .Twice { field: name.clone() } } }
+    slot = .Some(Json.read<T>(mut r, src)?)
+}
+
+/// Reads the next item of a struct written as a list into its slot, if there is one.
+pub fn jsonx.internal.item<T: Json>(mut r: Reader, src: [u8], mut o: Open, mut slot: Option<T>, mut more: bool) fails { Bad } {
+    if more && r.item(src, mut o)? { slot = .Some(Json.read<T>(mut r, src)?) } else { more = false }
+}
+
+@inline
+pub fn jsonx.internal.need<T>(r: Reader, move slot: Option<T>, name: str) -> T fails { Bad } {
+    match move slot {
+        .Some(value) => value,
+        .None => fail missing_field(r, name),
+    }
+}
+
+/// A missing `Option` is `None`, except in a struct written as a list: there every field counts.
+@inline
+pub fn jsonx.internal.need_option<T>(r: Reader, o: Open, move slot: Option<Option<T>>, name: str) -> Option<T> fails { Bad } {
+    match move slot {
+        .Some(value) => value,
+        .None => if o.list { fail missing_field(r, name) } else { .None },
+    }
+}
+
+@inline
+pub fn jsonx.internal.need_default<T: std.Default>(move slot: Option<T>) -> T {
+    match move slot {
+        .Some(value) => value,
+        .None => std.Default.default<T>(),
+    }
+}
+
+@cold
+priv fn missing_field(r: Reader, name: str) -> Bad {
+    Bad { at: r.at, why: .Missing { field: name.clone() } }
+}
+
+@cold
+pub fn jsonx.internal.unknown_field(r: Reader) -> Bad { Bad { at: r.at, why: .UnknownField } }
+
+@cold
+pub fn jsonx.internal.unknown_variant(r: Reader) -> Bad { Bad { at: r.at, why: .UnknownVariant } }
+
+@cold
+pub fn jsonx.internal.no_list(r: Reader) -> Bad { Bad { at: r.at, why: .Expected { what: "an object" } } }
+
+@cold
+pub fn jsonx.internal.no_content(r: Reader) -> Bad { Bad { at: r.at, why: .Expected { what: "a variant with fields" } } }
+
+@inline
+pub fn jsonx.internal.lit(mut out: std.bytes.Bytes, text: str) { out.push_str(text) }
+
+/// A comma, unless the object has just been opened.
+@inline
+pub fn jsonx.internal.sep(mut out: std.bytes.Bytes) {
+    let n: u64 = out.len()
+    if n > 0 && out.byte(n - 1) != '{' { out.push_byte(',') }
+}
+
+/// Writes `x` and lifts its keys into the object being written around it. `null` and `{}` leave nothing.
+pub fn jsonx.internal.write_spliced<T: Json>(x: T, mut out: std.bytes.Bytes) {
+    let mark: u64 = out.len()
+    Json.write<T>(x, mut out)
+    let n: u64 = out.len()
+    if n < mark + 3 || out.byte(mark) != '{' || mark == 0 {
+        out.truncate(mark)
+        return
+    }
+    out.truncate(n - 1)
+    if out.byte(mark - 1) != '{' {
+        let brace: [u8] = out.slice_mut(mark, mark + 1)
+        brace[0] = ','
+        return
+    }
+    out.copy_within(mark, mark + 1, n - mark - 2)
+    out.truncate(n - 2)
+}

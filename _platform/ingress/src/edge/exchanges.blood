@@ -1,0 +1,363 @@
+/// One request and its answer across another stream: inside a tunnel held here, or on a connection to the peer that holds it.
+/// Nothing reaches the browser before the far side answers, so a refusal is the edge's to write; the answer's body then streams
+/// as it arrives, a browser that goes away ends the far side, and a 101 splices the two.
+namespace ingress.edge
+
+/// A peer that has not taken the connection by now is not there. Without this a machine that lost power held every request for
+/// its sandboxes for the two minutes the kernel keeps trying.
+priv const PEER_PATIENCE: u64 = 5_000_000_000
+
+/// How long a connection to a peer waits for its next exchange: less than the peer waits for its next request.
+priv const SPARE_FOR: u64 = 20_000_000_000
+priv const SPARES_MOST: u64 = 64
+
+/// Where an exchange goes.
+priv enum Route {
+    Tunnel { tunnel: ingress.registry.Tunnel }
+    /// `is_reused` when the connection carried another exchange before.
+    Peer { peer: ingress.peers.Peer, is_reused: bool }
+}
+
+priv struct Exchange {
+    /// Whoever asked.
+    near: reactor.Stream
+    far: reactor.Stream
+    /// The sandbox, and the host that was asked for.
+    id: str
+    host: str
+    is_upgrade: bool
+    route: Route
+    is_reached: bool = false
+    is_answered: bool = false
+    /// Over QUIC: rings when the answer's first byte is overdue, and again when a probe beside it is.
+    timer: Option<reactor.Timer> = .None
+    beside: Option<tunnel.quic.Probe> = .None
+    /// The request, when it can be sent again because sending it once spent nothing of it.
+    again: Option<reactor.http1.Request> = .None
+    /// An upgrade down a legacy tunnel, until the head of netd's own answer is there: what came of it.
+    wrapped: Option<std.bytes.Bytes> = .None
+}
+
+/// A connection to a peer between two exchanges.
+priv struct Spare { peer: ingress.peers.Peer, stream: reactor.Stream }
+
+/// A copy of a request to send again elsewhere: not of an upgrade, whose two sides are its own, and not of one with a body still
+/// to stream.
+fn replayable(request: reactor.http1.Request) -> Option<reactor.http1.Request> {
+    if request.is_upgrade() || !(request.body is .Empty) { .None } else { .Some(request.clone()) }
+}
+
+/// A request as the next hop reads it: its path alone as the target, its host in the header, and nothing of the hop before.
+fn for_far(mut request: reactor.http1.Request, host: str) {
+    let upgrade: bool = request.is_upgrade()
+    request.target = request.path()
+    request.minor = 1
+    relay.for_next_hop(mut request.headers, upgrade)
+    request.headers.remove("host")
+    // It came as a header or in the target of a head that was read.
+    request.headers.append("host", host)
+}
+
+/// Sends a request down a tunnel.
+fn Edge.send_down(mut e: Edge, near: reactor.Stream, held: ingress.registry.Tunnel, id: str, host: str, move request: reactor.http1.Request) needs { World } {
+    let number: u64 = e.next_number()
+    let asked: Exchange = Exchange {
+        near, far: reactor.Stream.none(), id: id.clone(), host: host.clone(), is_upgrade: request.is_upgrade(), route: .Tunnel { tunnel: held },
+    }
+    let carrier: Option<Carrier> = if e.tunnels.get_view(held.id) is .Some(known) { .Some(known.carrier) } else { .None }
+    let far: Option<reactor.Stream> = match carrier {
+        .Some(.Mux { stream }) | .Some(.Legacy { stream }) => e.l.open_stream(stream, .Far { exchange: number }),
+        .Some(.Quic { conn }) => match (try e.udp[0].wire.endpoint.open(conn, false)) {
+            .Ok(stream) => {
+                let timer: reactor.Timer = e.l.timer(.FirstByte { exchange: number })
+                e.l.arm(timer, FIRST_BYTE_PATIENCE)
+                asked.timer = .Some(timer)
+                asked.again = replayable(request)
+                .Some(e.udp[0].hand_over(mut e.l, conn, stream, .Far { exchange: number }))
+            },
+            .Err(refusal) => {
+                let why: str = "the QUIC tunnel refused a stream: $refusal"
+                // A netd with every stream it grants in use is busy, not gone. Its next probe says which.
+                if refusal != .Blocked { e.demote(held.id, why) }
+                // Nothing of the request was spent, whatever it carries.
+                if e.tunnel_for(id, host, request, false) is .Some(socket) { e.send_down(near, socket, id, host, move request) } else { e.fail(asked, why) }
+                return
+            },
+        },
+        .None => .None,
+    }
+    let .Some(stream) = far else {
+        e.fail(asked, "the tunnel refused a stream")
+        return
+    }
+    asked.far = stream
+    for_far(mut request, host)
+    let is_legacy: bool = carrier is .Some(.Legacy { .. })
+    let is_wrapped: bool = is_legacy && asked.is_upgrade
+    if is_wrapped { asked.wrapped = .Some(std.bytes.Bytes.new()) }
+    // The streams of a legacy tunnel are requests already.
+    if !is_legacy { e.l.speak_http(stream, reactor.http1.Limits {}) }
+    e.exchanges.insert(number, move asked)
+    let sent: bool = if is_wrapped { ingress.legacy.ask_upgrade(mut e.l, near, stream, request, host) } else { relay.ask(mut e.l, near, stream, request) }
+    if !sent { e.give_up_on(number, "the tunnel would not take the request") }
+}
+
+/// The far side is of no use to an exchange it has not answered.
+priv fn Edge.give_up_on(mut e: Edge, number: u64, why: str) needs { World } {
+    let .Some(asked) = e.take_exchange(number) else { return }
+    e.l.reset(asked.far)
+    e.fail(asked, why)
+}
+
+/// Hands a request to the peer holding its sandbox's tunnel, over the private network as plain HTTP/1.1 with its host intact and
+/// the hop marked, so the peer routes it as it would one from the internet and never hands it on again.
+fn Edge.forward(mut e: Edge, near: reactor.Stream, peer: ingress.peers.Peer, id: str, host: str, move request: reactor.http1.Request) needs { World } {
+    let earlier: Vec<str> = []
+    for i in 0..request.headers.len() {
+        if request.headers.name_at(i).eq(b"x-forwarded-for") { earlier.push(std.text.from_utf8_lossy(request.headers.value_at(i))) }
+    }
+    // The browser's address goes behind the earlier ones, so the holder's logs show a browser.
+    if e.remote_of(near) is .Some(browser) { earlier.push(browser.ip().text()) }
+    for_far(mut request, host)
+    let _ = try request.headers.set(ingress.cluster.HOP_HEADER, "1")
+    let _ = try request.headers.set("x-forwarded-for", std.text.join(earlier, ", "))
+    let again: Option<reactor.http1.Request> = replayable(request)
+    let asked: Exchange = Exchange {
+        near, far: reactor.Stream.none(), id: id.clone(), host: host.clone(), is_upgrade: request.is_upgrade(), route: .Peer { peer: peer.clone(), is_reused: false }, again,
+    }
+    e.send_to_peer(move asked, request)
+}
+
+/// On a connection that is free when the request can be sent again if that one turns out to be closed, else on a new one.
+priv fn Edge.send_to_peer(mut e: Edge, move asked: Exchange, request: reactor.http1.Request) needs { World } {
+    let .Peer { peer, is_reused: was_reused } = asked.route else { return }
+    let number: u64 = e.next_number()
+    let who: ingress.Who = .Far { exchange: number }
+    if asked.again is .Some(_) && !was_reused {
+        for i in 0..e.spares.len() {
+            if e.spares[i].peer != peer { continue }
+            let kept: reactor.Stream = e.spares[i].stream
+            let _ = try e.spares.remove(i)
+            e.l.rename(kept, who)
+            e.l.idle_after(kept, 0)
+            asked.far = kept
+            asked.is_reached = true
+            asked.route = .Peer { peer: peer.clone(), is_reused: true }
+            let near: reactor.Stream = asked.near
+            e.exchanges.insert(number, move asked)
+            let _ = relay.ask(mut e.l, near, kept, request)
+            return
+        }
+    }
+    let far: reactor.Stream = e.l.dial(peer.host, peer.port, who, PEER_PATIENCE)
+    e.l.speak_http(far, reactor.http1.Limits {})
+    asked.far = far
+    asked.is_reached = false
+    asked.again = .None
+    let near: reactor.Stream = asked.near
+    e.exchanges.insert(number, move asked)
+    let _ = relay.ask(mut e.l, near, far, request)
+}
+
+/// The connection to a peer stands.
+fn Edge.on_reached(mut e: Edge, number: u64, stream: reactor.Stream) needs { World } {
+    // A peer that lost power says nothing: without this its spliced socket, and the browser's, stay for good.
+    e.l.keepalive(stream, relay.WATCHED)
+    if e.exchanges.index_of_opt(number) is .Some(i) { e.exchanges.with_value_mut(i) { asked => asked.is_reached = true } }
+}
+
+/// The far side answers.
+fn Edge.on_answer(mut e: Edge, number: u64, stream: reactor.Stream, move response: reactor.http1.Response) needs { World } {
+    let .Some(i) = e.exchanges.index_of_opt(number) else {
+        e.l.reset(stream)
+        return
+    }
+    if e.exchanges.values_view()[i].wrapped is .Some(_) {
+        if response.status == 200 { e.unwrap(number, stream) } else { e.give_up_on(number, "the tunnel refused the upgrade with ${response.status}") }
+        return
+    }
+    let timer: Option<reactor.Timer> = .None
+    let beside: Option<tunnel.quic.Probe> = .None
+    e.exchanges.with_value_mut(i) { asked =>
+        asked.is_answered = true
+        asked.again = .None
+        timer = std.mem.replace(mut asked.timer, .None)
+        beside = std.mem.replace(mut asked.beside, .None)
+    }
+    e.calm(timer, beside)
+    let near: reactor.Stream = e.exchanges.values_view()[i].near
+    if e.l.name_of(near) is .Some(.Client { door }) { e.advertise(door, mut response) }
+    if !relay.answer(mut e.l, near, stream, move response) {
+        // The client has left, and the far side was told.
+        let _ = e.exchanges.remove(number)
+    }
+}
+
+/// More has come by a far side. It matters here as long as netd's own answer to a wrapped upgrade is not whole.
+fn Edge.unwrap(mut e: Edge, number: u64, stream: reactor.Stream) needs { World } {
+    let .Some(i) = e.exchanges.index_of_opt(number) else { return }
+    let wrapped: Option<std.bytes.Bytes> = .None
+    e.exchanges.with_value_mut(i) { asked => wrapped = std.mem.replace(mut asked.wrapped, .None) }
+    let .Some(held) = move wrapped else { return }
+    match (try ingress.legacy.read_answer(mut e.l, stream, mut held)) {
+        .Ok(.None) => e.exchanges.with_value_mut(i) { asked => asked.wrapped = .Some(held.clone()) },
+        .Ok(.Some(response)) => {
+            let is_declined: bool = response.status != 101
+            e.on_answer(number, stream, response.clone())
+            // Nothing goes the other way then.
+            if is_declined { e.l.finish(stream) }
+        },
+        .Err(unreadable) => e.give_up_on(number, unreadable.why),
+    }
+}
+
+/// Request and answer have both gone through to the end. A stream inside a tunnel carries one exchange; a connection to a peer
+/// carries another.
+fn Edge.on_exchanged(mut e: Edge, number: u64, stream: reactor.Stream, reusable: bool) needs { World } {
+    let asked: Option<Exchange> = e.take_exchange(number)
+    if reusable && e.spares.len() < SPARES_MOST && e.leaving is .No && asked is .Some(done) {
+        if done.route is .Peer { peer, .. } {
+            e.l.rename(stream, .Spare)
+            e.l.idle_after(stream, SPARE_FOR)
+            e.spares.push(Spare { peer: peer.clone(), stream })
+            return
+        }
+    }
+    e.l.close(stream)
+}
+
+/// The far side is gone. Before it answered, the browser is still owed something.
+fn Edge.on_far_closed(mut e: Edge, number: u64, cause: Option<reactor.Cause>) needs { World } {
+    let .Some(asked) = e.take_exchange(number) else { return }
+    if asked.is_answered || !e.l.is_open(asked.near) { return }
+    // The peer had let go of a connection nobody used, and may not have seen the request.
+    if asked.route is .Peer { is_reused: true, .. } && asked.again is .Some(request) {
+        let copy: reactor.http1.Request = request.clone()
+        e.send_to_peer(move asked, copy)
+        return
+    }
+    e.fail(asked, if cause is .Some(known) { cause_text(known) } else { "it ended without an answer" })
+}
+
+fn Edge.take_exchange(mut e: Edge, number: u64) -> Option<Exchange> needs { World } {
+    let .Some(asked) = e.exchanges.remove(number) else { return .None }
+    let timer: Option<reactor.Timer> = std.mem.replace(mut asked.timer, .None)
+    let beside: Option<tunnel.quic.Probe> = std.mem.replace(mut asked.beside, .None)
+    e.calm(timer, beside)
+    .Some(move asked)
+}
+
+/// Asks no longer whether the path of an exchange still serves.
+priv fn Edge.calm(mut e: Edge, timer: Option<reactor.Timer>, move beside: Option<tunnel.quic.Probe>) needs { World } {
+    if timer is .Some(due) { e.l.forget(due) }
+    if move beside is .Some(probe) { probe.give_up(mut e.udp[0].wire.endpoint) }
+}
+
+/// Past this without an answer's first byte, a probe asks whether the path still serves streams.
+priv const FIRST_BYTE_PATIENCE: u64 = 10_000_000_000
+
+/// An answer over QUIC that has not started by now is a slow route's or a dead path's, and a probe beside it tells which:
+/// answered, the request waits on; unanswered, the connection is demoted and the socket carries the request if it can be sent
+/// again (2026-10-05: a half-dead QUIC path took every request and answered none, since QUIC outranks the socket).
+fn Edge.on_overdue(mut e: Edge, number: u64) needs { World } {
+    let .Some(i) = e.exchanges.index_of_opt(number) else { return }
+    let asked: view Exchange = e.exchanges.values_view()[i]
+    let .Tunnel { tunnel: held } = asked.route else { return }
+    let timer: Option<reactor.Timer> = asked.timer
+    if asked.beside is .Some(_) {
+        e.stalled(number, "no answer within 10s, and a probe beside it went unanswered")
+        return
+    }
+    let .Some(conn) = e.conn_of(held.id) else { return }
+    match (try tunnel.quic.Probe.open(mut e.udp[0].wire.endpoint, conn)) {
+        .Ok(probe) => {
+            e.exchanges.with_value_mut(i) { asked => asked.beside = .Some(probe.clone()) }
+            if timer is .Some(due) { e.l.arm(due, tunnel.PROBE_PATIENCE) }
+        },
+        .Err(refusal) => e.stalled(number, "no answer within 10s, and no probe could be sent beside it: $refusal"),
+    }
+}
+
+/// Something happened to a stream that may be a probe's beside an exchange. Answers whether it was.
+fn Edge.on_beside(mut e: Edge, conn: quic.Conn, stream: u64) -> bool needs { World } {
+    let found: Option<u64> = .None
+    for number in e.exchanges.keys_view() {
+        let .Some(asked) = e.exchanges.get_view(number) else { continue }
+        if asked.beside is .Some(probe) { if probe.conn == conn && probe.stream == stream { found = .Some(number) } }
+    }
+    let .Some(number) = found else { return false }
+    let .Some(i) = e.exchanges.index_of_opt(number) else { return false }
+    let taken: Option<tunnel.quic.Probe> = .None
+    e.exchanges.with_value_mut(i) { asked => taken = std.mem.replace(mut asked.beside, .None) }
+    let .Some(probe) = move taken else { return true }
+    let answered: Option<bool> = try probe.advance(mut e.udp[0].wire.endpoint)
+    match answered {
+        .Some(true) => {
+            // The path serves: this one is only slow.
+            if e.exchanges.values_view()[i].timer is .Some(due) { e.l.disarm(due) }
+        },
+        .Some(false) => e.exchanges.with_value_mut(i) { asked => asked.beside = .Some(probe.clone()) },
+        .None => e.stalled(number, "no answer within 10s, and a probe beside it went unanswered"),
+    }
+    true
+}
+
+/// A QUIC connection took a request and does not serve it.
+priv fn Edge.stalled(mut e: Edge, number: u64, why: str) needs { World } {
+    let .Some(asked) = e.take_exchange(number) else { return }
+    e.l.reset(asked.far)
+    if asked.route is .Tunnel { tunnel: held } { e.demote(held.id, why) }
+    if !e.l.is_open(asked.near) { return }
+    if asked.again is .Some(request) {
+        if e.tunnel_for(asked.id, asked.host, request, false) is .Some(socket) {
+            e.send_down(asked.near, socket, asked.id, asked.host, request.clone())
+            return
+        }
+    }
+    e.fail(asked, why)
+}
+
+/// Why a stream broke, for the log.
+fn cause_text(cause: reactor.Cause) -> str {
+    match cause {
+        .Refused => "the connection was refused",
+        .Unreachable => "no route to it",
+        .TimedOut => "it did not answer in time",
+        .Reset { .. } => "it was reset",
+        .CutShort => "it was cut short",
+        .Uncarried => "the tunnel is gone",
+        .Malformed => "it broke the protocol",
+        .TooLarge => "its answer's head is too large",
+        other => "$other",
+    }
+}
+
+/// Answers for a far side that did not.
+priv fn Edge.fail(mut e: Edge, asked: Exchange, why: str) needs { World } {
+    let verdict: browser_wire.EdgeVerdict = match asked.route {
+        .Peer { peer, .. } => {
+            // One that was reached keeps its place: what it believes stands until it says otherwise.
+            if !asked.is_reached {
+                e.cluster.forget(asked.id)
+                ingress.log.info("peer unreachable; forgetting it as the holder", [
+                    ingress.log.bare("sandbox", asked.id), ingress.log.bare("peer", peer.key()), ingress.log.bare("why", why),
+                ])
+            }
+            .NoTunnel
+        },
+        .Tunnel { .. } => {
+            ingress.log.debug("an exchange through a held tunnel failed", [
+                ingress.log.bare("sandbox", asked.id), ingress.log.flag("upgrade", asked.is_upgrade), ingress.log.bare("why", why),
+            ])
+            .Dropped
+        },
+    }
+    let label: str = relay.label_of(asked.host)
+    e.answer(asked.near, if !asked.is_upgrade {
+        ingress.answers.unreachable(asked.host, verdict)
+    } else if verdict == .Dropped {
+        ingress.answers.refused_upgrade(verdict, "$label dropped the connection.")
+    } else {
+        ingress.answers.refused_upgrade(verdict, ingress.answers.sentence(verdict, asked.host))
+    })
+}

@@ -1,0 +1,21 @@
+/// Cisco's openh264 as an encoder of castd's pipeline: BSD-2-Clause, so a program that streams a screen with it carries no
+/// GPL. src/encoder.blood says how it is driven.
+///
+/// build.sh makes the native library, which `_tools/blood/cc.sh` adds to each build.
+Package {
+    name: "cast_openh264"
+    src: "src"
+    caps: []
+    deps: [Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [] }]
+    test_caps: [.Scheduler]
+    ffi: Ffi {
+        symbols: ["cast_openh264_*"]
+        common: Link {
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        // build.sh makes the library for these two alone: a program for macOS too has no openh264 there.
+        linux: Link { c_sources: ["shim/shim.c"], libs: ["cast_openh264", "m", "pthread"] }
+        windows: Link { c_sources: ["shim/shim.c"], libs: ["cast_openh264"] }
+    }
+}

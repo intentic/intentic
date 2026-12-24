@@ -5,7 +5,7 @@ import { runnerEnrollmentsDocument } from "../../peers/enrollment.js";
 import { openDocument } from "../../store/open-document.js";
 import { watchFileChanges } from "../../store/plain-files/file-changes.js";
 
-/* The parent's half of its runners' uplinks netd holds (netd's uplinks.rs, 2026-11-23): every enrolled runner is
+/* The parent's half of its runners' uplinks netd holds (netd's uplinks.blood, 2026-11-23): every enrolled runner is
    registered with netd by its enrollment's token digest (the SHA-256 hex the enrollment already keeps, the same digest
    netd computes of the token a dial presents), and every runner netd holds that is no longer enrolled (revoked, removed)
    is withdrawn, which closes its uplink. netd keeps registrations across a daemon restart, so this learns what netd holds
@@ -17,7 +17,7 @@ import { watchFileChanges } from "../../store/plain-files/file-changes.js";
 // How often enrollments are read against what netd holds, where their file cannot be watched.
 const RUNNER_UPLINK_BEAT_MS = 10_000;
 
-// netd's name rule (uplinks.rs `is_name`): a runner it would refuse is never sent, rather than sent every beat.
+// netd's name rule (uplinks.blood `is_name`): a runner it would refuse is never sent, rather than sent every beat.
 const NETD_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
 

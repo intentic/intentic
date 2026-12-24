@@ -1,0 +1,274 @@
+/// SRTP and SRTCP (RFC 3711), with AES-GCM (RFC 7714) or AES-CM and HMAC-SHA1: how RTP and RTCP are sealed under the keys
+/// DTLS gives (RFC 5764). One context is one direction.
+namespace rtc.srtp
+
+/// The most `seal_rtp` adds to a packet, and `seal_rtcp`.
+pub const RTP_OVERHEAD: u64 = 16
+pub const RTCP_OVERHEAD: u64 = 20
+priv const TAG_SHA1: u64 = 10
+priv const TAG_GCM: u64 = 16
+/// The part of an RTCP packet that stays readable.
+priv const RTCP_HEADER: u64 = 8
+
+/// Senders whose RTCP is told apart. A browser has one for each of its tracks.
+priv const SENDERS_MAX: u64 = 16
+
+/// The keys of one kind of packet, with their salt in the first bytes of a block.
+priv linear enum Cipher {
+    Gcm { key: awslc.srtp.Gcm }
+    Ctr { key: awslc.srtp.Ctr, auth: awslc.srtp.HmacSha1 }
+}
+
+pub linear struct Context {
+    priv rtp: Cipher
+    priv rtp_salt: [u8; 16]
+    priv rtcp: Cipher
+    priv rtcp_salt: [u8; 16]
+}
+
+/// Which RTCP packets of the peer were here already, for each sender it has.
+pub struct Replay { priv senders: Vec<Sender> }
+
+@derive(Copy)
+priv struct Sender { ssrc: u32, window: Window }
+
+pub fn Replay.new() -> Replay { Replay { senders: [] } }
+
+/// Which of the last packets of a stream were here already (RFC 3711, 3.3.2).
+@derive(Copy)
+pub struct Window { priv newest: Option<u64> = .None, priv seen: u64 = 0 }
+
+pub fn Window.new() -> Window { Window {} }
+
+/// False for a packet that was here, and for one too old to tell.
+pub fn Window.is_new(window: Window, index: u64) -> bool {
+    let .Some(newest) = window.newest else { return true }
+    if index > newest { return true }
+    let age = newest - index
+    age < 64 && (window.seen >> age) & 1 == 0
+}
+
+/// Marks a packet that proved to be the peer's.
+pub fn Window.take(mut window: Window, index: u64) {
+    let newest = window.newest ?? 0
+    if window.newest is .None || index > newest {
+        let ahead = index - newest
+        window.seen = if window.newest is .None || ahead >= 64 { 1 } else { (window.seen << ahead) | 1 }
+        window.newest = .Some(index)
+        return
+    }
+    let age = newest - index
+    if age < 64 { window.seen = window.seen | (1 << age) }
+}
+
+/// Bytes of the keys and salts of both sides, which `awslc.dtls.Session.srtp_keys` fills.
+pub fn key_bytes(profile: awslc.dtls.Profile) -> u64 { 2 * (key_len(profile) + salt_len(profile)) }
+
+priv fn key_len(profile: awslc.dtls.Profile) -> u64 { if profile is .Aes256Gcm { 32 } else { 16 } }
+
+priv fn salt_len(profile: awslc.dtls.Profile) -> u64 { if profile is .Aes128CmSha1 { 14 } else { 12 } }
+
+/// A context for what the DTLS client sends, or for what the server does. `keys` has `key_bytes(profile)` bytes.
+pub fn Context.new(profile: awslc.dtls.Profile, keys: [u8], client: bool) -> Context needs { awslc.srtp.Native } {
+    let (k, s) = (key_len(profile), salt_len(profile))
+    let side: u64 = if client { 0 } else { 1 }
+    Context.with_master(profile, keys[side * k..(side + 1) * k], keys[2 * k + side * s..2 * k + (side + 1) * s])
+}
+
+/// RFC 3711, 4.3: six keys out of one, told apart by a label.
+pub fn Context.with_master(profile: awslc.dtls.Profile, master: [u8], salt: [u8]) -> Context needs { awslc.srtp.Native } {
+    let kdf = awslc.srtp.Ctr.new(master)
+    let context = Context {
+        rtp: cipher(kdf, profile, salt, 0)
+        rtp_salt: derive_salt(kdf, profile, salt, 2)
+        rtcp: cipher(kdf, profile, salt, 3)
+        rtcp_salt: derive_salt(kdf, profile, salt, 5)
+    }
+    awslc.srtp.Ctr.free(move kdf)
+    context
+}
+
+/// Fills `out` with the key for `label`. The key derivation rate is 0, as everywhere, so nothing is derived twice. A salt
+/// shorter than the function's 14 bytes is filled up with zeros (RFC 7714, 11).
+priv fn derive(kdf: awslc.srtp.Ctr, salt: [u8], label: u8, mut out: [u8]) needs { awslc.srtp.Native } {
+    let block: [u8; 16] = [0; 16]
+    for i in 0..salt.len() { block[i] = salt[i] }
+    block[7] = block[7] ^ label
+    for byte in mut out { byte = 0 }
+    kdf.apply(block, mut out)
+}
+
+priv fn cipher(kdf: awslc.srtp.Ctr, profile: awslc.dtls.Profile, salt: [u8], label: u8) -> Cipher needs { awslc.srtp.Native } {
+    let key: [u8; 32] = [0; 32]
+    let len = key_len(profile)
+    derive(kdf, salt, label, mut key[..len])
+    let made: Cipher = if profile is .Aes128CmSha1 {
+        let auth: [u8; 20] = [0; 20]
+        derive(kdf, salt, label + 1, mut auth)
+        Cipher.Ctr { key: awslc.srtp.Ctr.new(key[..len]), auth: awslc.srtp.HmacSha1.new(auth) }
+    } else {
+        Cipher.Gcm { key: awslc.srtp.Gcm.new(key[..len]) }
+    }
+    made
+}
+
+priv fn derive_salt(kdf: awslc.srtp.Ctr, profile: awslc.dtls.Profile, salt: [u8], label: u8) -> [u8; 16] needs { awslc.srtp.Native } {
+    let out: [u8; 16] = [0; 16]
+    derive(kdf, salt, label, mut out[..salt_len(profile)])
+    out
+}
+
+pub fn Context.free(move context: Context) needs { awslc.srtp.Native } {
+    let Context { rtp, rtcp, .. } = move context
+    release(move rtp)
+    release(move rtcp)
+}
+
+priv fn release(move cipher: Cipher) needs { awslc.srtp.Native } {
+    match move cipher {
+        .Gcm { key } => awslc.srtp.Gcm.free(move key),
+        .Ctr { key, auth } => {
+            awslc.srtp.Ctr.free(move key)
+            awslc.srtp.HmacSha1.free(move auth)
+        },
+    }
+}
+
+/// The first counter block of a packet (RFC 3711, 4.1.1).
+priv fn counter_block(salt: [u8; 16], ssrc: u32, index: u64) -> [u8; 16] {
+    let block = salt
+    for i in 0u64..4 { block[4 + i] = block[4 + i] ^ (ssrc.to_u64() >> (24 - 8 * i)).to_u8() }
+    for i in 0u64..6 { block[8 + i] = block[8 + i] ^ (index >> (40 - 8 * i)).to_u8() }
+    block
+}
+
+/// The nonce of a packet for GCM (RFC 7714, 8.1 and 9.1): the index of RTP is 48 bits and that of RTCP 31, both on the right.
+priv fn nonce(salt: [u8; 16], ssrc: u32, index: u64) -> [u8; 12] {
+    let out: [u8; 12] = [0; 12]
+    for i in 0u64..12 { out[i] = salt[i] }
+    for i in 0u64..4 { out[2 + i] = out[2 + i] ^ (ssrc.to_u64() >> (24 - 8 * i)).to_u8() }
+    for i in 0u64..6 { out[6 + i] = out[6 + i] ^ (index >> (40 - 8 * i)).to_u8() }
+    out
+}
+
+/// Seals an RTP packet whose header, extensions and all, has `header` bytes. `index` is its sequence number, extended by
+/// how often that has wrapped.
+pub fn Context.seal_rtp(context: Context, mut packet: std.bytes.Bytes, header: u64, index: u64) needs { awslc.srtp.Native } {
+    let ssrc = std.bytes.load_u32_be(packet, 8)
+    match context.rtp {
+        .Gcm { key } => {
+            let aad = std.bytes.Bytes.from_vec(packet.view_range(0, header).to_vec())
+            packet.resize(packet.len() + TAG_GCM, 0)
+            let end = packet.len()
+            key.seal(nonce(context.rtp_salt, ssrc, index), aad, mut packet.slice_mut(header, end))
+        },
+        .Ctr { key, auth } => {
+            let end = packet.len()
+            key.apply(counter_block(context.rtp_salt, ssrc, index), mut packet.slice_mut(header, end))
+            let tag = auth.of(packet, rollover(index))
+            packet.push_bytes(tag[..TAG_SHA1])
+        },
+    }
+}
+
+/// How often the sequence number has wrapped, which is signed though not sent.
+priv fn rollover(index: u64) -> [u8; 4] {
+    let roc = (index >> 16).to_u32()
+    [(roc >> 24).to_u8(), (roc >> 16).to_u8(), (roc >> 8).to_u8(), roc.to_u8()]
+}
+
+/// Opens an RTP packet in place. False for one that is not the peer's; what is left of it means nothing.
+pub fn Context.open_rtp(context: Context, mut packet: std.bytes.Bytes, header: u64, index: u64) -> bool needs { awslc.Native, awslc.srtp.Native } {
+    if header < 12 || packet.len() < header { return false }
+    let ssrc = std.bytes.load_u32_be(packet, 8)
+    let end = packet.len()
+    match context.rtp {
+        .Gcm { key } => {
+            if end - header < TAG_GCM { return false }
+            let aad = packet.view_range(0, header).to_vec()
+            if !key.open(nonce(context.rtp_salt, ssrc, index), aad, mut packet.slice_mut(header, end)) { return false }
+            packet.truncate(end - TAG_GCM)
+        },
+        .Ctr { key, auth } => {
+            if end - header < TAG_SHA1 { return false }
+            let signed = end - TAG_SHA1
+            let tag = auth.of(packet.view_range(0, signed), rollover(index))
+            if !awslc.same(tag[..TAG_SHA1], packet.view_range(signed, end)) { return false }
+            packet.truncate(signed)
+            key.apply(counter_block(context.rtp_salt, ssrc, index), mut packet.slice_mut(header, signed))
+        },
+    }
+    true
+}
+
+/// Seals a compound RTCP packet. `index` counts the packets sealed, and none may come twice.
+pub fn Context.seal_rtcp(context: Context, mut packet: std.bytes.Bytes, index: u32) needs { awslc.srtp.Native } {
+    let ssrc = std.bytes.load_u32_be(packet, 4)
+    // A key lasts for as many packets as 31 bits count (RFC 3711, 9.2), which at one a second is 68 years.
+    assert index < 0x8000_0000
+    // The first bit says that the packet is encrypted, and all of ours are.
+    let word = index | 0x8000_0000
+    match context.rtcp {
+        .Gcm { key } => {
+            let aad = rtcp_aad(packet, word)
+            packet.resize(packet.len() + TAG_GCM, 0)
+            let end = packet.len()
+            key.seal(nonce(context.rtcp_salt, ssrc, index.to_u64()), aad, mut packet.slice_mut(RTCP_HEADER, end))
+            packet.push_u32_be(word)
+        },
+        .Ctr { key, auth } => {
+            let end = packet.len()
+            key.apply(counter_block(context.rtcp_salt, ssrc, index.to_u64()), mut packet.slice_mut(RTCP_HEADER, end))
+            packet.push_u32_be(word)
+            let tag = auth.of(packet, "")
+            packet.push_bytes(tag[..TAG_SHA1])
+        },
+    }
+}
+
+priv fn rtcp_aad(packet: [u8], word: u32) -> std.bytes.Bytes {
+    let aad = std.bytes.Bytes.with_capacity(12)
+    aad.push_bytes(packet[..RTCP_HEADER])
+    aad.push_u32_be(word)
+    aad
+}
+
+/// Opens a compound RTCP packet in place. False for one that is not the peer's, or was here before.
+pub fn Context.open_rtcp(context: Context, mut packet: std.bytes.Bytes, mut replay: Replay) -> bool needs { awslc.Native, awslc.srtp.Native } {
+    let end = packet.len()
+    let after: u64 = if context.rtcp is .Gcm { .. } { 0 } else { TAG_SHA1 }
+    if end < RTCP_HEADER + 4 + (if after == 0 { TAG_GCM } else { after }) { return false }
+    let ssrc = std.bytes.load_u32_be(packet, 4)
+    // Where the index is, which GCM's tag stands before and the other one after.
+    let at = end - 4 - after
+    let word = std.bytes.load_u32_be(packet, at)
+    // Unencrypted RTCP is allowed by the RFC and sent by nobody.
+    if word & 0x8000_0000 == 0 { return false }
+    let index = (word & 0x7fff_ffff).to_u64()
+    let sender: Option<u64> = .None
+    for i in 0..replay.senders.len() { if replay.senders[i].ssrc == ssrc { sender = .Some(i) } }
+    if sender is .Some(i) && !replay.senders[i].window.is_new(index) { return false }
+    match context.rtcp {
+        .Gcm { key } => {
+            let aad = rtcp_aad(packet, word)
+            if !key.open(nonce(context.rtcp_salt, ssrc, index), aad, mut packet.slice_mut(RTCP_HEADER, at)) { return false }
+            packet.truncate(at - TAG_GCM)
+        },
+        .Ctr { key, auth } => {
+            let tag = auth.of(packet.view_range(0, at + 4), "")
+            if !awslc.same(tag[..TAG_SHA1], packet.view_range(at + 4, end)) { return false }
+            packet.truncate(at)
+            key.apply(counter_block(context.rtcp_salt, ssrc, index), mut packet.slice_mut(RTCP_HEADER, at))
+        },
+    }
+    if sender is .Some(i) {
+        replay.senders[i].window.take(index)
+    } else {
+        // Only a peer with the keys gets here, and one with this many senders has its oldest forgotten.
+        if replay.senders.len() == SENDERS_MAX { replay.senders.drop_front(1) }
+        let window = Window.new()
+        window.take(index)
+        replay.senders.push(Sender { ssrc, window })
+    }
+    true
+}

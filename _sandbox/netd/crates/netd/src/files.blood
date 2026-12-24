@@ -1,0 +1,88 @@
+/// Small files whose reading and writing means something to the kernel: a process's state, a cgroup's settings.
+namespace netd.files
+
+/// More than any file read whole here may hold. What lies beyond is not read.
+priv const READ_MOST: u64 = 16 * 1024 * 1024
+
+/// The file at `path` as text, or none when it cannot be read or is no text.
+pub fn text(path: str) -> Option<str> needs { std.sys.Fs } {
+    let .Some(held) = bytes(path, READ_MOST) else { return .None }
+    (try held.into_str()).ok()
+}
+
+/// At most `most` bytes of the file at `path`, or none when it cannot be read.
+pub fn bytes(path: str, most: u64) -> Option<std.bytes.Bytes> needs { std.sys.Fs } {
+    let held: std.bytes.Bytes = std.bytes.Bytes.new()
+    try {
+        let fd: std.os.Fd = std.sys.Fs.open(path, .Read)?
+        defer { let _ = try std.sys.Fs.close(move fd) }
+        while held.len() < most {
+            if std.sys.Fs.read_some_max(fd, mut held, most - held.len())? == 0 { break }
+        }
+        .Some(held)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+/// Writes `value` to a file as it stands, in one write, as a setting of the kernel's takes it.
+pub fn put(path: str, value: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Fs.open(path, .Truncate)?
+    let wrote: Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, value)
+    let _ = try std.sys.Fs.close(move fd)
+    match wrote {
+        .Ok(_) => (),
+        .Err(why) => fail why.clone(),
+    }
+}
+
+/// The numbers that name entries of `dir`, in the order the system lists them by name: processes, threads.
+pub fn numbered(dir: str) -> Option<Vec<u32>> needs { std.sys.Fs } {
+    let entries: Vec<std.sys.DirEntry> = (try std.sys.Fs.list(dir)).ok()?
+    let found: Vec<u32> = []
+    for entry in entries { if whole(entry.name) is .Some(number) { found.push(number) } }
+    .Some(found)
+}
+
+/// A decimal number of digits alone that fits, else none. As in Rust a `+` may stand before them.
+pub fn whole(text: str) -> Option<u32> {
+    let number: u64 = count(text)?
+    if number > 0xffff_ffff { .None } else { .Some(number.to_u32()) }
+}
+
+/// The same for the larger numbers of a cgroup's memory.
+pub fn count(text: str) -> Option<u64> { digits(text, if text.starts_with("+") { 1 } else { 0 }) }
+
+/// A decimal number with a sign or without.
+pub fn signed(text: str) -> Option<i32> {
+    if text.starts_with("-") {
+        let size: u64 = digits(text, 1)?
+        if size > 0x8000_0000 { .None } else { .Some((0 - size.to_i64()).to_i32()) }
+    } else {
+        let size: u64 = count(text)?
+        if size > 0x7fff_ffff { .None } else { .Some(size.to_i32()) }
+    }
+}
+
+priv fn digits(text: str, from: u64) -> Option<u64> {
+    if from >= text.len() { return .None }
+    let number: u64 = 0
+    for i in from..text.len() {
+        let byte: u8 = text.byte(i)
+        if !std.text.is_ascii_digit(byte) { return .None }
+        let digit: u64 = (byte - '0').to_u64()
+        if number > (std.u64.MAX - digit) / 10 { return .None }
+        number = number * 10 + digit
+    }
+    .Some(number)
+}
+
+/// What one hexadecimal digit counts, in either case.
+pub fn hex_digit(byte: u8) -> Option<u64> {
+    let low: u8 = std.text.ascii_lower(byte)
+    if std.text.is_ascii_digit(byte) { return .Some((byte - '0').to_u64()) }
+    if low >= 'a' && low <= 'f' { .Some((low - 'a').to_u64() + 10) } else { .None }
+}
+
+/// A path of `dir` and what is in it.
+pub fn join(dir: str, name: str) -> str { if dir.ends_with("/") { "$dir$name" } else { "$dir/$name" } }

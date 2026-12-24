@@ -1,0 +1,157 @@
+/// The tasks of a castd that serves, and its end.
+namespace castd
+
+/// What the tasks share.
+struct Works {
+    cfg: Config
+    video: cast.video.VideoConfig
+    scene: cast.media.Scene
+    clipboard: cast.x11.Clipboard
+    desk: cast.server.Desk
+    /// What a task of its own takes, since nothing owned is given to a task that starts: the display's cursor and clipboard, if
+    /// they opened, and the capture loop's poller.
+    desktops: std.sync.Channel<cast.x11.Desktop>
+    pollers: std.sync.Channel<std.sys.Poller>
+}
+
+/// Serves the display on what was opened of it.
+fn Works.start(
+    w: Works, display: cast.x11.Display, move resizer: Option<cast.x11.Resizer>, move injector: Option<cast.x11.Injector>,
+    mut l: reactor.Loop<cast.server.Who, ()>, move server: cast.server.Server,
+) -> u8 needs { Machine, cast.encoder.Encoders } {
+    provide { cast.yuv.Converter } {
+        provide {
+            cast.x11.Screen(display, cast.x11.Options.of_environment(), move resizer),
+            cast.x11.Input(move injector, w.scene.hub, w.clipboard, w.cfg.scroll_px_per_notch),
+        } {
+            let code: u8 = w.run(mut l, mut server)
+            server.close(mut l, w.scene)
+            code
+        }
+    }
+}
+
+/// Runs every part until a signal or a failure ends castd; answers its exit code. The end takes [[GRACE]] at most: a part that
+/// hangs then (a display that answers no more) is left as it is.
+priv fn Works.run(w: Works, mut l: reactor.Loop<cast.server.Who, ()>, mut server: cast.server.Server) -> u8
+    needs { Machine, cast.capture.Screen, cast.encoder.Encoders, cast.input.InputSink } {
+    let over: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    let code: u8 = scope {
+        let video = fork { w.show() }
+        let desktop = fork { w.mind_desktop() }
+        let input = fork { w.scene.input.run() }
+        let sound = fork { w.play() }
+        let work = fork { w.desk.run(w.scene.hub) }
+        let ended: u8 = w.attend(mut l, mut server)
+        let late = fork { if !over.wait_timeout(GRACE) { std.sys.Process.exit(ended) } }
+        // First of all the keys viewers hold and the keymap: the display stays when castd is gone.
+        let _ = w.scene.input.shutdown(GRACE)
+        w.scene.hub.stop()
+        w.desk.shut(w.scene.hub)
+        video.join_ok()
+        desktop.join_ok()
+        input.join_ok()
+        sound.join_ok()
+        work.join_ok()
+        over.notify_all()
+        late.join_ok()
+        ended
+    }
+    over.close()
+    code
+}
+
+fn Works.close(move w: Works) needs { Machine } {
+    let Works { scene, clipboard, desk, desktops, pollers, .. } = move w
+    desktops.close_drain({ move d => d.close() })
+    clipboard.release()
+    desk.release()
+    scene.release()
+    pollers.close_drain({ move p => close_poller(move p) })
+}
+
+/// The pipeline. A window whose picture stopped is better started again by the daemon than left frozen behind a live socket.
+priv fn Works.show(w: Works)
+    needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.Log } {
+    let next: std.Result<std.sys.Poller, std.sync.ChannelClosed> = try w.pollers.recv()
+    let .Ok(p) = move next else { return }
+    let ended: std.Result<(), cast.video.VideoError> = try cast.video.run(w.video, w.scene.hub, mut p)
+    close_poller(move p)
+    if ended.err() is .Some(e) {
+        let started: bool = w.scene.hub.picture().size.w > 0
+        std.Log.error(if started { e.why() } else { "video: ${e.why()}" })
+        w.desk.end(1)
+    }
+}
+
+/// The cursor and the clipboard.
+priv fn Works.mind_desktop(w: Works) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.Log } {
+    let next: std.Result<cast.x11.Desktop, std.sync.TryRecvError> = w.desktops.try_recv()
+    let .Ok(d) = move next else { return }
+    d.run(w.scene.hub, w.clipboard)
+    d.close()
+}
+
+/// The sound, with `--audio-source`.
+priv fn Works.play(w: Works) needs { cast.pulse.Native, cast.opus.Native, std.sys.Clock, std.Log } {
+    let .Some(source) = w.cfg.audio_source else { return }
+    let options: std.Result<cast.pulse.Options, cast.audio.SoundError> = try cast.pulse.Options.of(source)
+    match options {
+        .Ok(o) => provide { cast.pulse.Source(o), cast.opus.Encoder } { cast.audio.run(w.scene.hub, w.cfg.audio_bitrate) },
+        .Err(e) => std.Log.error(e.why()),
+    }
+}
+
+/// Serves viewers once there is a picture for them; answers the exit code.
+priv fn Works.attend(w: Works, mut l: reactor.Loop<cast.server.Who, ()>, mut server: cast.server.Server) -> u8
+    needs { Machine, cast.input.InputSink } {
+    let ended: std.Result<u8, Unable> = try w.until_ended(mut l, mut server)
+    match ended {
+        .Ok(0) => {
+            std.Log.info("shutting down")
+            0
+        },
+        .Ok(code) => code,
+        .Err(e) => {
+            std.Log.error(e.why)
+            1
+        },
+    }
+}
+
+priv fn Works.until_ended(w: Works, mut l: reactor.Loop<cast.server.Who, ()>, mut server: cast.server.Server) -> u8
+    needs { Machine, cast.input.InputSink } fails { Unable } {
+    if w.first_picture(mut l)? is .Some(code) { return code }
+    let socket: str = w.cfg.socket.clone()
+    listen(mut l, socket, w.cfg.socket_mode)?
+    defer { let _ = try std.sys.Fs.remove(socket) }
+    std.Log.info("castd serving session ${w.cfg.session} of display ${w.cfg.display ?? "(none)"} on $socket")
+    cast.server.run(mut l, mut server, w.scene, w.desk) catch { e => fail unable("serving", e.kind) }
+}
+
+/// Waits until the screen is open: nobody finds a socket with nothing behind it. An exit code when castd ends before.
+priv fn Works.first_picture(w: Works, mut l: reactor.Loop<cast.server.Who, ()>) -> Option<u8> needs { Machine } fails { Unable } {
+    let events: Vec<reactor.Event<cast.server.Who, ()>> = []
+    while w.scene.hub.picture().size.w == 0 {
+        if w.desk.ended() is .Some(code) { return .Some(code) }
+        l.wait(mut events, .None) catch { e => fail unable("serving", e.kind) }
+        for event in events { if event is .Signalled { .. } { return .Some(0) } }
+    }
+    .None
+}
+
+/// Listens on the socket file, replacing a stale one a dead castd left. The file has its permissions from the moment it is
+/// there.
+priv fn listen(mut l: reactor.Loop<cast.server.Who, ()>, socket: str, mode: u32) needs { Machine } fails { Unable } {
+    if (try std.path.parent(socket)).ok() is .Some(dir) { let _ = try std.sys.Fs.make_dir_all(dir) }
+    let other: std.Result<std.os.Fd, std.sys.IoError> = try std.sys.Unix.connect(socket)
+    if move other is .Ok(fd) {
+        std.sys.Net.close_quiet(move fd)
+        fail Unable { why: "$socket: another castd is serving it" }
+    }
+    let _ = try std.sys.Fs.remove(socket)
+    let former: i32 = Native.umask(0o777 ^ (mode & 0o777))
+    let opened: std.Result<reactor.Listener, reactor.Failed> = try l.listen(.Local { path: socket.clone() }, .Door, reactor.ListenOptions {})
+    let _ = Native.umask(former.to_u32())
+    if opened.err() is .Some(e) { fail unable("bind $socket", e.kind) }
+}

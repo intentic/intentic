@@ -1,0 +1,248 @@
+namespace quic.h3
+
+/// A client with a session of its own, on stream 0.
+priv fn in_session(seed: u64) -> Web needs { quic.Native, awslc.tls.Native, std.sys.Fs } fails { quic.Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let web = web(WITH_SESSIONS, FAIR, seed)?
+    errdefer web_free(move web)
+    let _ = say(mut web, true, HELLO, false)?
+    let _ = say(mut web, false, ask_session("/system/transport"), false)?
+    web_run(mut web, quic.SECOND)
+    move web
+}
+
+test "a session is opened where there is one, and says which draft it speaks" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = in_session(1)?
+        defer web_free(move web)
+        assert web.site.log == ["session CONNECT https://localhost/system/transport (webtransport)"]
+        assert answer_on(web, 0) == ":status=200 sec-webtransport-http3-draft=draft02 "
+        let control = web.heard.bytes.get_cloned(3) ?? []
+        assert control.len() > 3
+        let settings: Vec<u64> = []
+        let at: u64 = 3
+        while at < control.len() { settings.push(number_at(control, mut at)) }
+        assert settings == [0x6, 65_536, 0x8, 1, 0x33, 1, 0x2b60_3742, 1, 0x2b60_3743, 1]
+        let elsewhere = say(mut web, false, ask_session("/elsewhere"), false)?
+        web_run(mut web, quic.SECOND)
+        assert answer_on(web, elsewhere) == ":status=404 ."
+        // Its streams are waited for no longer.
+        let late = say(mut web, false, [0x40, 0x41, elsewhere.to_u8(), 1], false)?
+        web_run(mut web, quic.SECOND)
+        assert answer_on(web, late) == "!${SESSION_GONE}"
+        assert web.heard.ending is .None
+    }
+}
+
+test "a session waits for what its client can do, and its streams for the session" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(WITH_SESSIONS, FAIR, 2)?
+        defer web_free(move web)
+        // The stream before its session, the session before the settings.
+        let first = say(mut web, false, joined_bytes([[0x40, 0x41, 4], b"ping".to_vec()]), true)?
+        web_run(mut web, quic.SECOND)
+        let session = say(mut web, false, ask_session("/system/transport"), false)?
+        web_run(mut web, quic.SECOND)
+        assert web.site.log == []
+        let _ = say(mut web, true, HELLO, false)?
+        web_run(mut web, quic.SECOND)
+        assert session == 4
+        assert web.site.log == ["session CONNECT https://localhost/system/transport (webtransport)", "stream 4/0"]
+        assert web.heard.bytes.get_cloned(first) == .Some(b"ping".to_vec())
+        assert web.heard.ends.get_cloned(first) == .Some(quic.End.Finished)
+    }
+}
+
+test "a session given up before the settings came is never heard of" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(WITH_SESSIONS, FAIR, 3)?
+        defer web_free(move web)
+        let session = say(mut web, false, ask_session("/system/transport"), false)?
+        web_run(mut web, quic.SECOND)
+        web.w.client.reset(web.w.at_client, session, REQUEST_CANCELLED)?
+        web_run(mut web, quic.SECOND)
+        let _ = say(mut web, true, HELLO, false)?
+        web_run(mut web, quic.SECOND)
+        assert web.site.log == []
+        for _ in 0..EARLY + 1 { let _ = say(mut web, false, ask_session("/later"), false)? }
+        web_run(mut web, quic.SECOND)
+        assert web.site.log.len() == EARLY + 1
+    }
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = web(WITH_SESSIONS, FAIR, 3)?
+        defer web_free(move web)
+        for _ in 0..EARLY + 1 { let _ = say(mut web, false, ask_session("/later"), false)? }
+        web_run(mut web, quic.SECOND)
+        assert closed_with(web) == .Some(EXCESSIVE_LOAD)
+    }
+}
+
+test "streams and datagrams of a session go both ways" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = in_session(4)?
+        defer web_free(move web)
+        let session = web.site.sessions[0]
+        let echoed = say(mut web, false, joined_bytes([[0x40, 0x41, 0], b"keys".to_vec()]), false)?
+        let told = say(mut web, true, joined_bytes([[0x40, 0x54, 0], b"news".to_vec()]), true)?
+        web.w.client.send_datagram(web.w.at_client, b"\x00tick")?
+        // For a session there is not.
+        web.w.client.send_datagram(web.w.at_client, b"\x09lost")?
+        web_run(mut web, quic.SECOND)
+        assert web.heard.bytes.get_cloned(echoed) == .Some(b"keys".to_vec())
+        assert web.heard.datagrams == [b"\x00tick".to_vec()]
+        assert web.site.log[1..] == ["stream 0/$echoed", "stream 0/$told", "said 0/$told news"]
+
+        // The site's own, which begin with whose they are.
+        let ours = web.site.server.open(mut web.w.server, session, false)?
+        let only = web.site.server.open(mut web.w.server, session, true)?
+        for stream in [ours, only] { let _ = web.w.server.write(session.conn, stream, b"hi")? }
+        web_run(mut web, quic.SECOND)
+        assert web.heard.bytes.get_cloned(ours) == .Some(b"\x40\x41\x00hi".to_vec())
+        assert web.heard.bytes.get_cloned(only) == .Some(b"\x40\x54\x00hi".to_vec())
+        say_on(mut web, ours, b"yes", false)?
+        web_run(mut web, quic.SECOND)
+        assert web.heard.bytes.get_cloned(ours) == .Some(b"\x40\x41\x00hiyes".to_vec())
+
+        // Their codes are the programs'.
+        web.w.client.reset(web.w.at_client, echoed, wire_code(77))?
+        web.w.client.stop(web.w.at_client, only, wire_code(0))?
+        web_run(mut web, quic.SECOND)
+        assert web.site.log.contains("reset 0/$echoed 77")
+        assert web.site.log.contains("stopped 0/$only 0")
+        assert web.site.server.datagram_room(web.w.server, session)? > 1000
+    }
+}
+
+test "a session is closed by its client in words, by its stream's end, and by its stream's reset" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        for way in 0..4 {
+            let web = in_session(5)?
+            defer web_free(move web)
+            let open = say(mut web, false, joined_bytes([[0x40, 0x41, 0], b"keys".to_vec()]), false)?
+            web_run(mut web, quic.SECOND)
+            if way == 0 {
+                // A capsule nobody knows, a DRAIN, and the goodbye in two frames.
+                say_on(mut web, 0, data([0x21, 3, 1, 2]), false)?
+                say_on(mut web, 0, data([3, 0x80, 0, 0x78, 0xae, 0]), false)?
+                say_on(mut web, 0, data([0x68, 0x43, 8, 0, 0]), false)?
+                web_run(mut web, quic.SECOND)
+                say_on(mut web, 0, data([1, 2, 98, 121, 101, 33]), true)?
+            } else if way == 1 {
+                say_on(mut web, 0, [], true)?
+            } else if way == 2 {
+                web.w.client.reset(web.w.at_client, 0, REQUEST_CANCELLED)?
+            } else {
+                // A goodbye without a code is none.
+                say_on(mut web, 0, data([0x68, 0x43, 3, 0, 0, 0]), false)?
+            }
+            web_run(mut web, quic.SECOND)
+            let last = web.site.log[web.site.log.len() - 1].clone()
+            assert last == (if way == 0 { "left 0 258 bye!" } else { "left 0 0 " })
+            assert web.heard.ends.get_cloned(open) == .Some(quic.End.Reset { code: SESSION_GONE })
+            assert web.heard.stopped.get_cloned(open) == .Some(SESSION_GONE)
+            assert web.heard.ending is .None
+            assert web.site.server.parts.len() - web.site.server.free_parts.len() == 1
+        }
+    }
+}
+
+test "a session is closed by the site in words its client can read" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = in_session(6)?
+        defer web_free(move web)
+        let session = web.site.sessions[0]
+        let open = say(mut web, true, [0x40, 0x54, 0, 1], false)?
+        web_run(mut web, quic.SECOND)
+        let before = (web.heard.bytes.get_cloned(0) ?? []).len()
+        // Words past the limit are cut between letters.
+        web.site.server.close_session(mut web.w.server, session, 7, "é".repeat(600))?
+        web_run(mut web, quic.SECOND)
+        let bytes = web.heard.bytes.get_cloned(0) ?? []
+        assert bytes[before..before + 11] == [0, 0x44, 8, 0x68, 0x43, 0x44, 4, 0, 0, 0, 7]
+        assert std.text.from_utf8_lossy(bytes[before + 11..]) == "é".repeat(512)
+        assert web.heard.ends.get_cloned(0) == .Some(quic.End.Finished)
+        assert web.heard.stopped.get_cloned(open) == .Some(SESSION_GONE)
+        // Its own stream is not stopped, only ended, and is kept until the client ends it as well.
+        assert web.heard.stopped.get_cloned(0) is .None
+        assert web.site.server.parts.len() - web.site.server.free_parts.len() == 2
+        say_on(mut web, 0, data([1, 2, 3]), true)?
+        web_run(mut web, quic.SECOND)
+        assert web.site.server.parts.len() - web.site.server.free_parts.len() == 1
+        assert (try web.site.server.open(mut web.w.server, session, false)).is_err()
+        assert (try web.site.server.send_datagram(mut web.w.server, session, b"x")).is_err()
+    }
+}
+
+test "streams for sessions that never come are few" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = in_session(7)?
+        defer web_free(move web)
+        for _ in 0..WAITING + 2 { let _ = say(mut web, true, [0x40, 0x54, 0x40, 0xf8], false)? }
+        web_run(mut web, quic.SECOND)
+        assert web.heard.stopped.len() == 2
+        for code in web.heard.stopped.values() { assert code == STREAM_REJECTED }
+        assert web.heard.ending is .None
+    }
+}
+
+test "what names no session there can be ends the connection" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let streams: Vec<(bool, Vec<u8>)> = [(true, [0x40, 0x54, 2]), (false, [0x40, 0x41, 1])]
+        for (unidirectional, bytes) in streams {
+            let web = in_session(8)?
+            defer web_free(move web)
+            let _ = say(mut web, unidirectional, bytes, false)?
+            web_run(mut web, quic.SECOND)
+            assert closed_with(web) == .Some(ID_ERROR)
+        }
+        let datagrams: Vec<Vec<u8>> = [[], [0x40], [0xd0, 0, 0, 0, 0, 0, 0, 0, 1]]
+        for bytes in datagrams {
+            let web = in_session(9)?
+            defer web_free(move web)
+            web.w.client.send_datagram(web.w.at_client, bytes)?
+            web_run(mut web, quic.SECOND)
+            assert closed_with(web) == .Some(DATAGRAM_ERROR)
+        }
+        // A session's stream may only begin so.
+        let web = in_session(10)?
+        defer web_free(move web)
+        let _ = say(mut web, false, [0x21, 0, 0x40, 0x41, 0], false)?
+        web_run(mut web, quic.SECOND)
+        assert closed_with(web) == .Some(FRAME_UNEXPECTED)
+    }
+}
+
+test "the programs' codes are the draft's" {
+    // The first, the last before a code HTTP/3 keeps for itself, the first after it, and the last.
+    assert wire_code(0) == 0x52e4_a40f_a8db
+    assert wire_code(0x1d) == 0x52e4_a40f_a8f8
+    assert wire_code(0x1e) == 0x52e4_a40f_a8fa
+    assert wire_code(0xffff_ffff) == 0x52e5_ac98_3162
+    for code in [0u32, 1, 0x1d, 0x1e, 0x1f, 77, 0xffff_ffff] { assert code_of_wire(wire_code(code)) == .Some(code) }
+    assert code_of_wire(0x52e4_a40f_a8f9) is .None
+    assert code_of_wire(0x100) is .None
+    assert code_of_wire(0x52e5_ac98_3163) is .None
+}
+
+test "a stream given over outlives its session, and the server forgets it" {
+    provide { std.sys.Host, awslc.tls.Native, quic.Native } {
+        let web = in_session(8)?
+        defer web_free(move web)
+        let session = web.site.sessions[0]
+        let kept = say(mut web, false, joined_bytes([[0x40, 0x41, 0], b"keys".to_vec()]), false)?
+        let left = say(mut web, false, joined_bytes([[0x40, 0x41, 0], b"news".to_vec()]), false)?
+        web_run(mut web, quic.SECOND)
+        web.site.server.give_over(session, kept)
+        // Neither the session itself nor a stream there is not.
+        web.site.server.give_over(session, 0)
+        web.site.server.give_over(session, 400)
+        say_on(mut web, 0, [], true)?
+        web_run(mut web, quic.SECOND)
+        assert web.heard.ends.get_cloned(left) == .Some(quic.End.Reset { code: SESSION_GONE })
+        assert web.heard.ends.get_cloned(kept) == .Some(quic.End.Open)
+        assert web.heard.stopped.get_cloned(kept) is .None
+        assert web.site.server.parts.len() - web.site.server.free_parts.len() == 1
+        assert web.w.server.write(session.conn, kept, b" and more")? == 9
+        web_run(mut web, quic.SECOND)
+        assert web.heard.bytes.get_cloned(kept) == .Some(b"keys and more".to_vec())
+    }
+}

@@ -1,0 +1,52 @@
+/// When to dial again. Each failure doubles the ceiling up to a cap, a life past `stable_after` starts over, and the wait is
+/// drawn between the floor and the ceiling, so that a fleet dropped at once does not return in lockstep. A carrier that
+/// proved itself (a ping or a probe was answered) starts over however short its life: a tunnel cut every 45 s by an idle
+/// timeout never reached the minute's mark, and its redials climbed to thirty seconds apart (2026-10-05).
+namespace relay
+
+/// All times are nanoseconds.
+@derive(Copy, Eq, Show)
+pub struct Backoff {
+    priv floor: u64
+    priv cap: u64
+    priv stable_after: u64
+    priv rung: u64
+}
+
+pub fn Backoff.new(floor: u64, cap: u64, stable_after: u64) -> Backoff { Backoff { floor, cap, stable_after, rung: floor } }
+
+/// How long to wait before the next attempt, after one that lasted `lived`.
+pub fn Backoff.after(mut b: Backoff, lived: u64) -> u64 needs { std.sys.Random } { b.after_proven(lived, false) }
+
+/// The same for an attempt that may have proved itself before it ended: `proven` when at least one ping or probe was
+/// answered, which counts it as working whatever its age.
+pub fn Backoff.after_proven(mut b: Backoff, lived: u64, proven: bool) -> u64 needs { std.sys.Random } {
+    let ceiling: u64 = b.climb(lived, proven)
+    between(b.floor, ceiling)
+}
+
+/// Goes up a rung, or back to the first one, and answers the ceiling there.
+fn Backoff.climb(mut b: Backoff, lived: u64, proven: bool) -> u64 {
+    if proven || lived >= b.stable_after { b.rung = b.floor }
+    let twice: u64 = b.rung.saturating_mul(2)
+    b.rung = if twice < b.cap { twice } else { b.cap }
+    b.rung
+}
+
+/// A wait drawn between `low` and `high`: for standing back from something another party holds, where two that wait the
+/// same time would come back together. Two copies of one sandbox took its tunnel from each other every 60 s, exactly,
+/// until 2026-10-05.
+pub fn between(low: u64, high: u64) -> u64 needs { std.sys.Random } {
+    let draw: u64 = 0
+    // Without randomness the shortest wait is as good as any.
+    if (try std.sys.Random.bytes(4)).ok() is .Some(drawn) {
+        for byte in drawn { draw = draw * 256 + byte.to_u64() }
+    }
+    drawn_between(low, high, draw)
+}
+
+/// The draw is a share of 2^32.
+fn drawn_between(low: u64, high: u64, draw: u64) -> u64 {
+    let span: u64 = high.saturating_sub(low)
+    low + span / 0x1_0000_0000 * draw + span % 0x1_0000_0000 * draw / 0x1_0000_0000
+}

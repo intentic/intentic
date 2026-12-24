@@ -1,0 +1,286 @@
+/// `ic os sound`: THE VOLUME, MUTE AND WHICH SPEAKER PLAYS, and the same for the microphone that hears. PipeWire carries
+/// the sound on Intentic OS and WirePlumber manages it; `wpctl` is WirePlumber's own command line, and the functions
+/// here read what it prints (as WirePlumber 0.5.18 prints it on Fedora 44, recorded). PipeWire runs in the `intentic`
+/// user's systemd user manager, which linger starts at boot, so the machine agent's tool call reaches the same sound
+/// server as the screen's session, with nobody signed in ([[ic.os.tool.capture_in_session]] names the session's folder
+/// for a caller whose environment does not).
+///
+/// wpctl's volume is the one a person sees on a slider (cubic): 0.40 is 40%. Above 1.0 is louder than the device's own
+/// maximum, which these verbs never set and the status reads as 100.
+namespace ic.os.sound
+
+const WPCTL_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// The node every volume and mute change goes to: whatever plays now.
+const DEFAULT_SINK: str = "@DEFAULT_AUDIO_SINK@"
+
+/// The microphone in use, the same way.
+const DEFAULT_SOURCE: str = "@DEFAULT_AUDIO_SOURCE@"
+
+/// One place sound plays or is heard, as `wpctl status` lists it under Audio, Sinks or Sources. A Bluetooth headset
+/// names itself, so what a person is shown of the name goes through [[ic.util.visible]].
+@derive(Eq, Show)
+struct Node {
+    id: u32
+    name: str
+    default: bool
+}
+
+/// How loud, in the percent a person sees, and whether it is muted.
+@derive(Copy, Eq, Show)
+struct Loud {
+    percent: u64 = 0
+    muted: bool = false
+}
+
+fn sinks(status: str) -> Vec<Node> { nodes(status, "Sinks:") }
+
+fn sources(status: str) -> Vec<Node> { nodes(status, "Sources:") }
+
+/// One group of the `Audio` section of what `wpctl status` printed, each line
+/// `│  *   49. Built-in Audio Analog Stereo        [vol: 0.40]` with `*` on the default.
+priv fn nodes(status: str, group: str) -> Vec<Node> {
+    let (in_audio, in_group) = (false, false)
+    let found: Vec<Node> = []
+    for line in status.lines() {
+        if !line.starts_with(" ") && !line.starts_with("│") && ic.util.trimmed(line).len() > 0 {
+            // A section heading (`Audio`, `Video`, `Settings`), or the server's own line.
+            in_audio = ic.util.trimmed(line) == "Audio"
+            in_group = false
+            continue
+        }
+        if !in_audio { continue }
+        let body = past_the_tree(line)
+        if heading(body) is .Some(name) {
+            in_group = name == group
+            continue
+        }
+        if in_group && node_of(body) is .Some(node) { found.push(node.clone()) }
+    }
+    found
+}
+
+/// A line without the bars wpctl draws its tree with.
+priv fn past_the_tree(line: str) -> str {
+    let at = 0u64
+    while at < line.len() {
+        if line.byte(at) == ' ' { at += 1 } else if line[at..].starts_with("│") { at += "│".len() } else { break }
+    }
+    ic.util.trimmed(line[at..])
+}
+
+/// `├─ Sinks:` → `Sinks:`.
+priv fn heading(body: str) -> Option<str> {
+    for branch in ["├─", "└─"] {
+        if (try body.strip_prefix(branch)) is .Ok(name) { return .Some(ic.util.trimmed(name)) }
+    }
+    .None
+}
+
+priv fn node_of(body: str) -> Option<Node> {
+    let default = body.starts_with("*")
+    let entry = if default { ic.util.trimmed(body[1..]) } else { body.clone() }
+    let dot = (try entry.find(". ")).ok()?
+    let id = ic.util.number(entry[..dot].trim())?
+    if id > 0xffff_ffff { return .None }
+    let rest = entry[dot + 2..].clone()
+    let end = rest.find(" [vol:") ?? rest.len()
+    let name = ic.util.trimmed(rest[..end])
+    if name.len() == 0 { return .None }
+    .Some(Node { id: id.to_u32(), name, default })
+}
+
+/// What `wpctl get-volume` printed: `Volume: 0.40`, `Volume: 0.40 [MUTED]`. At most 100. `.None` for anything else, as
+/// when there is no sink to ask, which wpctl says and exits 0.
+fn volume_of(said: str) -> Option<Loud> {
+    let rest = (try said.trim().strip_prefix("Volume:")).ok()?
+    let words = rest.split_whitespace()
+    if words.is_empty() { return .None }
+    let level = (try std.num.parse_f64(words[0])).ok()?
+    let percent = if level >= 1.0 { 100u64 } else if level > 0.0 { (level * 100.0 + 0.5).to_u64() } else { 0u64 }
+    .Some(Loud { percent, muted: words.contains("[MUTED]") })
+}
+
+/// `{volume, muted, output}`, with output the default sink's name; a machine with nothing to play on reads 0, not muted,
+/// no output.
+fn status_value(sinks: [Node], volume: Option<Loud>) -> std.json.Value {
+    let output: Option<str> = .None
+    for sink in sinks { if sink.default { output = .Some(sink.name.clone()); break } }
+    let loud = if output is .Some(_) { volume ?? Loud {} } else { Loud {} }
+    ic.json.object([
+        ("volume", ic.json.num(loud.percent)), ("muted", ic.json.bool(loud.muted)), ("output", ic.json.maybe(output)),
+    ])
+}
+
+priv fn listed(nodes: [Node]) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    for node in nodes {
+        all.push(ic.json.object([
+            ("id", ic.json.num(node.id.to_u64())), ("name", ic.json.str(node.name)), ("default", ic.json.bool(node.default)),
+        ]))
+    }
+    ic.json.items(all)
+}
+
+fn outputs_value(sinks: [Node]) -> std.json.Value { ic.json.object([("outputs", listed(sinks))]) }
+
+/// `{volume, muted, inputs}`, the level and mute the microphone in use has; a machine with none reads 0, not muted, no
+/// inputs.
+fn inputs_value(sources: [Node], volume: Option<Loud>) -> std.json.Value {
+    let loud = if one_is_used(sources) { volume ?? Loud {} } else { Loud {} }
+    ic.json.object([("volume", ic.json.num(loud.percent)), ("muted", ic.json.bool(loud.muted)), ("inputs", listed(sources))])
+}
+
+/// A volume as wpctl takes it: 40 → `0.40`.
+fn level(percent: u8) -> str { if percent >= 100 { "1.00" } else { "0.${ic.util.zeros(percent.to_u64(), 2)}" } }
+
+fn one_is_used(nodes: [Node]) -> bool { nodes.any({ node => node.default }) }
+
+priv fn wpctl(args: [str]) -> str needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    try { ic.os.tool.capture_in_session("wpctl", args, WPCTL_LIMIT)? } catch {
+        e => fail ic.Fail { said: "The sound service did not answer for this user. (${e.said})" },
+    }
+}
+
+/// The level of `node`, asked only when there is one: wpctl has nothing to say of a default that is not there.
+priv fn volume(node: str, among: [Node]) -> Option<Loud>
+    needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    if !one_is_used(among) { return .None }
+    volume_of(wpctl(["get-volume", "$node"])?)
+}
+
+/// The microphones now, with the level of the one in use.
+priv fn read_inputs() -> std.json.Value needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let all = sources(wpctl(["status"])?)
+    inputs_value(all, volume(DEFAULT_SOURCE, all)?)
+}
+
+/// The outputs, inputs and volumes as `ic os sound status --json` shows them.
+pub fn read_status() -> std.json.Value needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let all = sinks(wpctl(["status"])?)
+    status_value(all, volume(DEFAULT_SINK, all)?)
+}
+
+/// `40%`, `40%, muted`.
+priv fn loudness(status: std.json.Value) -> str {
+    let muted = if ic.json.flag(status, "/muted") == .Some(true) { ", muted" } else { "" }
+    "${ic.json.count(status, "/volume") ?? 0}%$muted"
+}
+
+/// `ic os sound status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    show(read_status()?, json)
+}
+
+priv fn show(status: std.json.Value, json: bool) needs { ic.ui.Screen, std.sys.Stdio } {
+    if json { return ic.os.emit_json(status) }
+    let .Some(output) = ic.json.text(status, "/output") else {
+        return ic.ui.Screen.quiet("This machine has no speaker or headphones.")
+    }
+    let muted = if ic.json.flag(status, "/muted") == .Some(true) { ", muted" } else { "" }
+    ic.ui.Screen.done("${ic.json.count(status, "/volume") ?? 0}% on ${ic.util.visible(output)}$muted.")
+}
+
+priv fn show_inputs(status: std.json.Value, json: bool) needs { ic.ui.Screen, std.sys.Stdio } {
+    if json { return ic.os.emit_json(status) }
+    let inputs = ic.json.list(status, "/inputs")
+    if inputs.is_empty() { return ic.ui.Screen.quiet("This machine has no microphone.") }
+    ic.ui.Screen.report("What hears", .None)
+    let fields: Vec<(str, str)> = []
+    for input in inputs {
+        let name = ic.util.visible(ic.json.text(input, "/name") ?? "")
+        let used = if ic.json.flag(input, "/default") == .Some(true) { " (in use, ${loudness(status)})" } else { "" }
+        fields.push(("${ic.json.count(input, "/id") ?? 0}", "$name$used"))
+    }
+    ic.ui.Screen.fields(fields)
+}
+
+/// What `set` and `set-input` change; what is `.None` stays as it is.
+@derive(Copy, Eq, Show)
+pub struct Change {
+    volume: Option<u8>
+    muted: Option<bool>
+    json: bool
+}
+
+/// Refuses a change that names nothing, or a level there is not.
+priv fn Change.check(change: Change) needs { ic.ui.Screen } fails { ic.Fail } {
+    if change.json { ic.ui.Screen.human_to_stderr() }
+    if change.volume is .None && change.muted is .None {
+        fail ic.Fail { said: "Say what to change: --volume 0-100, --mute or --unmute." }
+    }
+    if change.volume is .Some(percent) && percent > 100 { fail ic.Fail { said: "A volume is 0 to 100." } }
+}
+
+priv fn Change.apply(change: Change, node: str) needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if change.volume is .Some(percent) {
+        // `-l 1.0`: never louder than the device's own maximum, whatever is asked.
+        let _ = wpctl(["set-volume", "-l", "1.0", "$node", level(percent)])?
+    }
+    if change.muted is .Some(muted) {
+        let _ = wpctl(["set-mute", "$node", if muted { "1" } else { "0" }])?
+    }
+}
+
+/// `ic os sound set [--volume N] [--mute|--unmute] [--json]`: the change, then the status after it.
+pub fn set(change: Change) needs { ic.Device } fails { ic.Fail } {
+    change.check()?
+    if !one_is_used(sinks(wpctl(["status"])?)) {
+        fail ic.Fail { said: "This machine has no speaker or headphones to set." }
+    }
+    change.apply(DEFAULT_SINK)?
+    show(read_status()?, change.json)
+}
+
+/// `ic os sound outputs [--json]`.
+pub fn outputs(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let all = sinks(wpctl(["status"])?)
+    if json { return ic.os.emit_json(outputs_value(all)) }
+    if all.is_empty() { return ic.ui.Screen.quiet("This machine has no speaker or headphones.") }
+    ic.ui.Screen.report("Where sound plays", .None)
+    ic.ui.Screen.fields([
+        ("${sink.id}", "${ic.util.visible(sink.name)}${if sink.default { " (in use)" } else { "" }}") for sink in all
+    ])
+}
+
+/// Makes the node `id` the default of its kind and answers its name. Only one `among` the kind asked for is taken: a
+/// camera's or a microphone's id is refused before wpctl would make it the default of its own.
+priv fn choose(id: u32, among: [Node], what: str, try_this: str) -> str
+    needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    for node in among {
+        if node.id != id { continue }
+        let _ = wpctl(["set-default", "$id"])?
+        return ic.util.visible(node.name)
+    }
+    fail ic.Fail { said: ic.ui.explain("$id is not $what on this machine.", .None, .Some("$try_this")) }
+}
+
+/// `ic os sound output <id>`: play on that one from now on.
+pub fn output(id: u32) needs { ic.Device } fails { ic.Fail } {
+    let name = choose(id, sinks(wpctl(["status"])?), "a speaker or headphones", "ic os sound outputs")?
+    ic.ui.Screen.done("Sound plays on $name now.")
+}
+
+/// `ic os sound inputs [--json]`.
+pub fn inputs(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    show_inputs(read_inputs()?, json)
+}
+
+/// `ic os sound input <id>`: hear through that microphone from now on.
+pub fn input(id: u32) needs { ic.Device } fails { ic.Fail } {
+    let name = choose(id, sources(wpctl(["status"])?), "a microphone", "ic os sound inputs")?
+    ic.ui.Screen.done("$name is the microphone now.")
+}
+
+/// `ic os sound set-input [--volume N] [--mute|--unmute] [--json]`: the microphone in use, then the status after it.
+pub fn set_input(change: Change) needs { ic.Device } fails { ic.Fail } {
+    change.check()?
+    if !one_is_used(sources(wpctl(["status"])?)) { fail ic.Fail { said: "This machine has no microphone to set." } }
+    change.apply(DEFAULT_SOURCE)?
+    show_inputs(read_inputs()?, change.json)
+}

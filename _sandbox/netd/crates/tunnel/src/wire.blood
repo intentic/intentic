@@ -1,0 +1,229 @@
+/// QUIC on a program's event loop: one endpoint on one socket the loop watches, and any of its streams as a stream of the
+/// loop, for HTTP to stand on like on any other.
+///
+/// The program gives the wire a name of its own and calls it four times over: `hear` when `Ready` or `Rang` comes under that
+/// name, `carry` when `Carry` does for a stream it handed over, `poll` until there is nothing more to tell, and `flush` once
+/// before the next `wait`.
+///
+/// Bytes wait where they are bounded already. What arrives stays with the endpoint, inside the window the peer was given,
+/// until the loop has space for it, and what the loop wants sent stays there until the endpoint has room.
+namespace tunnel
+
+pub linear struct Wire {
+    pub endpoint: quic.Endpoint
+    priv socket: std.os.Fd
+    priv udp: quic.Udp
+    priv watch: reactor.Watch
+    priv timer: reactor.Timer
+    /// The socket took less than there was.
+    priv blocked: bool
+    priv address: std.sys.SocketAddr
+    /// The streams that were handed over, by connection and id, which the peer picks. One stays until the endpoint is through
+    /// with it, so that the program never hears of a stream it has given away.
+    priv carried: std.Map<quic.Conn, std.SecureMap<u64, reactor.Stream>>
+    /// Where the loop's streams go. One stays until the loop is through with it.
+    priv places: std.Map<reactor.Stream, Place>
+    priv key: std.crypto.SipKey
+    priv scratch: std.bytes.Bytes
+}
+
+@derive(Copy)
+priv struct Place { conn: quic.Conn, stream: u64, burst: tunnel.quic.Burst, ended: bool }
+
+/// How much one read takes from the endpoint, and how often `hear` reads the socket before it answers.
+priv const PIECE: u64 = 65536
+priv const READS: u64 = 4
+/// What the socket's buffers hold, as far as the system lets anybody.
+priv const SOCKET_BYTES: u32 = 4_194_304
+
+/// Binds `address`, port 0 for any, and puts an endpoint on it. The loop names the socket and its timer `who`.
+pub fn Wire.open<T: Copy + std.Storable, M: std.Portable>(
+    mut l: reactor.Loop<T, M>, address: std.sys.SocketAddr, limits: quic.Limits, who: T,
+) -> Wire needs { reactor.System, quic.Native } fails { reactor.Failed, quic.Refusal } {
+    let key: std.crypto.SipKey = quic.random_key()?
+    let endpoint: quic.Endpoint = quic.Endpoint.new(limits)?
+    errdefer quic.Endpoint.free(move endpoint)
+    let socket: std.os.Fd = std.sys.bind_udp(address) catch { why => fail reactor.Failed { kind: why.kind } }
+    errdefer std.sys.Net.close_quiet(move socket)
+    std.sys.Net.set_nonblocking(socket, true) catch { why => fail reactor.Failed { kind: why.kind } }
+    let udp: quic.Udp = quic.Udp.new(socket, SOCKET_BYTES) catch { why => fail reactor.Failed { kind: why.kind } }
+    let port: u16 = std.sys.Net.local_port(socket) catch { why => fail reactor.Failed { kind: why.kind } }
+    let watch: reactor.Watch = l.watch(socket, who, .Read)?
+    Wire {
+        endpoint: move endpoint,
+        socket: move socket,
+        udp: move udp,
+        watch,
+        timer: l.timer(who),
+        blocked: false,
+        address: address.with_port(port),
+        carried: std.Map.new(),
+        places: std.Map.new(),
+        key,
+        scratch: std.bytes.Bytes.zeroed(PIECE),
+    }
+}
+
+/// Where the socket is bound.
+pub fn Wire.address(w: Wire) -> std.sys.SocketAddr { w.address }
+
+/// Closes the socket. Say goodbye to the connections before: `endpoint.close_all`, and `flush`.
+pub fn Wire.close<T: Copy + std.Storable, M: std.Portable>(move w: Wire, mut l: reactor.Loop<T, M>) needs { reactor.System, quic.Native } {
+    let Wire { endpoint, socket, watch, timer, places, .. } = move w
+    for at in places.keys_view() { l.carry_break(at, .Uncarried) }
+    l.unwatch(watch)
+    l.forget(timer)
+    quic.Endpoint.free(move endpoint)
+    std.sys.Net.close_quiet(move socket)
+}
+
+/// Takes in what has come by the socket and what the time has brought.
+pub fn Wire.hear<T: Copy + std.Storable, M: std.Portable>(mut w: Wire, l: reactor.Loop<T, M>) needs { quic.Native } {
+    // A burst is taken in a few reads and answered between them, so that a sender hears of it before it is over.
+    for _ in 0..READS {
+        if !w.udp.receive(w.socket, mut w.endpoint, l.now()) { break }
+    }
+    w.endpoint.expire(l.now())
+}
+
+/// The next thing that happened to the endpoint and that the program has to know. What concerns a stream it handed over goes
+/// to that stream instead.
+pub fn Wire.poll<T: Copy + std.Storable, M: std.Portable>(mut w: Wire, mut l: reactor.Loop<T, M>) -> Option<quic.Event> needs { quic.Native } {
+    while w.endpoint.poll() is .Some(event) {
+        match event {
+            .Stream { conn, stream, change } => {
+                let .Some(at) = w.find(conn, stream) else { return .Some(event) }
+                if change.stopped is .Some(code) { l.carry_refused(at, .Reset { code }) }
+                if change.writable { w.push(mut l, conn, stream, at) }
+                if change.readable || change.reset is .Some { w.pull(mut l, conn, stream, at) }
+                if change.gone { w.forget(conn, stream) }
+            },
+            .Closed { conn, .. } => {
+                if w.carried.remove(conn) is .Some(streams) {
+                    for at in streams.values_view() { l.carry_break(at, .Uncarried) }
+                }
+                return .Some(event)
+            },
+            _ => return .Some(event),
+        }
+    }
+    .None
+}
+
+/// Makes a stream of the endpoint one of the loop's, named `who`. `first` is what was read of it already.
+pub fn Wire.hand_over<T: Copy + std.Storable, M: std.Portable>(
+    mut w: Wire, mut l: reactor.Loop<T, M>, conn: quic.Conn, stream: u64, who: T, first: [u8],
+) -> reactor.Stream needs { quic.Native } {
+    let at: reactor.Stream = l.outside(who)
+    let streams: std.SecureMap<u64, reactor.Stream> = w.carried.remove(conn) ?? std.SecureMap.with_key(w.key)
+    streams.insert(stream, at)
+    w.carried.insert(conn, move streams)
+    w.places.insert(at, Place { conn, stream, burst: tunnel.quic.Burst.new(), ended: false })
+    let _ = l.carry_in(at, first)
+    w.pull(mut l, conn, stream, at)
+    at
+}
+
+/// Closes a connection, of which nothing more is told, and breaks the streams of it that were handed over.
+pub fn Wire.hang_up<T: Copy + std.Storable, M: std.Portable>(mut w: Wire, mut l: reactor.Loop<T, M>, conn: quic.Conn, code: u64, reason: str) needs { quic.Native } {
+    w.endpoint.close(conn, code, reason, l.now())
+    if w.carried.remove(conn) is .Some(streams) {
+        for at in streams.values_view() { l.carry_break(at, .Uncarried) }
+    }
+}
+
+/// Does what the loop asked for with `Carry`. False for a stream that is not this wire's.
+pub fn Wire.carry<T: Copy + std.Storable, M: std.Portable>(mut w: Wire, mut l: reactor.Loop<T, M>, at: reactor.Stream) -> bool needs { quic.Native } {
+    let .Some(place) = w.places.lookup(at) else { return false }
+    if !l.is_carried(at) {
+        // The loop is through with it. What the peer still sends goes nowhere.
+        let _ = try w.endpoint.stop(place.conn, place.stream, 0)
+        if !place.ended { let _ = try w.endpoint.reset(place.conn, place.stream, 0) }
+        let _ = w.places.remove(at)
+        return true
+    }
+    w.push(mut l, place.conn, place.stream, at)
+    w.pull(mut l, place.conn, place.stream, at)
+    true
+}
+
+/// Sends what there is to send, and has the loop wake up when the socket takes more or something is due.
+pub fn Wire.flush<T: Copy + std.Storable, M: std.Portable>(mut w: Wire, mut l: reactor.Loop<T, M>) needs { reactor.System, quic.Native } {
+    let blocked: bool = !w.udp.send(w.socket, mut w.endpoint, l.now())
+    if blocked != w.blocked {
+        w.blocked = blocked
+        l.want(w.watch, if blocked { .Both } else { .Read })
+    }
+    if w.endpoint.next_timeout() is .Some(due) { l.arm(w.timer, due.saturating_sub(l.now())) } else { l.disarm(w.timer) }
+}
+
+priv fn Wire.find(w: Wire, conn: quic.Conn, stream: u64) -> Option<reactor.Stream> {
+    let .Some(streams) = w.carried.get_view(conn) else { return .None }
+    streams.get_cloned(stream)
+}
+
+priv fn Wire.forget(mut w: Wire, conn: quic.Conn, stream: u64) {
+    let .Some(streams) = w.carried.remove(conn) else { return }
+    let _ = streams.remove(stream)
+    if streams.len() > 0 { w.carried.insert(conn, move streams) }
+}
+
+/// From the endpoint into the loop, as far as there is space.
+priv fn Wire.pull<T: Copy + std.Storable, M: std.Portable>(mut w: Wire, mut l: reactor.Loop<T, M>, conn: quic.Conn, stream: u64, at: reactor.Stream) needs { quic.Native } {
+    loop {
+        let space: u64 = l.carry_space(at)
+        // An end takes no space, so it is looked for even without any.
+        let limit: u64 = if space < PIECE { space } else { PIECE }
+        let read: quic.Read = try { w.endpoint.read(conn, stream, mut w.scratch.slice_mut(0, limit))? } catch {
+            // Read to its end before, or gone with its connection, which says so itself.
+            _ => return,
+        }
+        if read.bytes > 0 { let _ = l.carry_in(at, w.scratch.view_range(0, read.bytes)) }
+        match read.end {
+            .Finished => {
+                l.carry_end(at)
+                return
+            },
+            .Reset { code } => {
+                l.carry_break(at, .Reset { code })
+                return
+            },
+            .Open => (),
+        }
+        if read.bytes == 0 { return }
+    }
+}
+
+/// From the loop into the endpoint, as far as there is room, and then how it ends.
+priv fn Wire.push<T: Copy + std.Storable, M: std.Portable>(mut w: Wire, mut l: reactor.Loop<T, M>, conn: quic.Conn, stream: u64, at: reactor.Stream) needs { quic.Native } {
+    let .Some(place) = w.places.lookup(at) else { return }
+    if place.ended { return }
+    loop {
+        let out: [u8] = l.carry_out(at)
+        let size: u64 = out.len()
+        if size == 0 { break }
+        let took: u64 = try { tunnel.quic.write(mut w.endpoint, conn, stream, out, mut place.burst, l.now())? } catch {
+            why => {
+                l.carry_refused(at, if why == quic.Refusal.Stopped { .Reset { code: 0 } } else { .Uncarried })
+                return
+            },
+        }
+        l.carried(at, took)
+        // `Change.writable` says when it goes on.
+        if took < size { break }
+    }
+    match l.carry_out_end(at) {
+        .Open => {
+            w.places.insert(at, place)
+            return
+        },
+        .Finished => { let _ = try w.endpoint.finish(conn, stream) },
+        .Broken { .. } => {
+            let _ = try w.endpoint.reset(conn, stream, 0)
+            let _ = try w.endpoint.stop(conn, stream, 0)
+        },
+    }
+    l.carried_end(at)
+    place.ended = true
+    w.places.insert(at, place)
+}

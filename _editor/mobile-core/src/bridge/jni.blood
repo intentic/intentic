@@ -1,0 +1,189 @@
+/// What the native functions of `dev.intentic.app.core.Core` do; the ones the JVM calls are in shim/jni.c and call these. A Java reference
+/// and the `JNIEnv` are 64-bit integers here, and what is done with them is there too. A trap in one of these ends that call alone: it
+/// answers 0 or null, the log says why, and the app goes on.
+namespace mobile.bridge.jni
+
+/// The JVM (shim/jni.c).
+pub shareable extern service Jvm {
+    fn load(vm: u64) -> i32 = "itm_jni_load";
+    fn text(env: u64, string: u64, mut out: [u8]) -> i64 = "itm_jni_text";
+    fn string(env: u64, text: [u8]) -> u64 = "itm_jni_string";
+    fn row(env: u64, out: u64, text: [u8], kind: i32, spans: [i32]) -> u64 = "itm_jni_row";
+    fn throw(env: u64, message: [u8]) = "itm_jni_throw";
+    fn listen(env: u64, listener: u64) -> i32 = "itm_events_listen";
+    fn push(json: [u8]) -> i32 = "itm_events_push";
+}
+
+/// The words of a Java string; `None` for null.
+priv fn text_of(env: u64, string: u64) -> Option<str> needs { Jvm } {
+    let short: [u8; 256] = [0; 256]
+    let len: i64 = Jvm.text(env, string, mut short)
+    if len < 0 { return .None }
+    let size: u64 = len.to_u64()
+    if size <= 256 { return (try std.bytes.to_str(short[..size])).ok() }
+    let long: Vec<u8> = Vec.zeroed_u8(size)
+    if Jvm.text(env, string, mut long) != len { return .None }
+    (try long.into_str()).ok()
+}
+
+/// What the JVM calls as it loads the library.
+@export("JNI_OnLoad")
+pub fn on_load(vm: u64, _reserved: u64) -> i32 { provide { Jvm } { Jvm.load(vm) } }
+
+/// `Core.start(dataDir, configJson, listener)`.
+@export("mobile_start")
+pub fn core_start(env: u64, data_dir: u64, config: u64, listener: u64) {
+    provide { Jvm, mobile.Process, mobile.OnPhone } {
+        if (try start(env, data_dir, config, listener)) is .Err(why) { Jvm.throw(env, why.said) }
+    }
+}
+
+priv struct Refused { said: str }
+
+priv fn start(env: u64, data_dir: u64, config: u64, listener: u64) needs { Jvm, mobile.Process, mobile.Closing } fails { Refused } {
+    let dir: str = text_of(env, data_dir) ?? fail Refused { said: "no data directory" }
+    let json: str = text_of(env, config) ?? fail Refused { said: "no configuration" }
+    let config: mobile.bridge.Config = jsonx.decode<mobile.bridge.Config>(json) catch { why => fail Refused { said: why.describe(json) } }
+    if mobile.Process.core() != 0 { return }
+    if mobile.Process.start_begin() != 1 { fail Refused { said: "another start has not ended" } }
+    defer mobile.Process.start_end()
+    if mobile.Process.core() != 0 { return }
+    let core = mobile.Core.open("$dir/core.sqlite3", config) catch { why => fail Refused { said: why.message() } }
+    if Jvm.listen(env, listener) != 1 {
+        mobile.Core.release(move core)
+        fail Refused { said: "the listener would not be heard" }
+    }
+    provide { mobile.Events.App } {
+        provide { mobile.Tasks.App } { mobile.settle_in(move core) }
+    }
+}
+
+/// `Core.call(requestJson)`: the call's number, or -1 (with an exception thrown) when the core is not running or the JSON is
+/// not a request.
+@export("mobile_call")
+pub fn core_call(env: u64, request: u64) -> i32 {
+    provide { Jvm, mobile.Process, mobile.OnPhone } {
+        let .Some(core) = mobile.running() else {
+            Jvm.throw(env, "the core has not started")
+            return -1
+        }
+        defer mobile.Core.release(move core)
+        let json: str = text_of(env, request) ?? ""
+        let request: mobile.bridge.Request = jsonx.decode<mobile.bridge.Request>(json) catch {
+            why => {
+                Jvm.throw(env, "not a request: ${why.describe(json)}")
+                return -1
+            }
+        }
+        let id: i32 = mobile.Process.call_next()
+        provide { mobile.Events.App } {
+            provide { mobile.Tasks.App } { core.call(id, request) }
+        }
+        id
+    }
+}
+
+/// Row `at` of an open conversation, with the holds that reading it takes. [[Place.release]] ends them.
+priv linear struct Place {
+    core: mobile.Core
+    rows: Shared<Mutex<mobile.conversation.Conversation>>
+    at: u64
+}
+
+/// The place the app asks about; `None` when the conversation is not open, or for a place no list has.
+priv fn place(env: u64, agent: u64, index: i32) -> Option<Place> needs { Jvm, mobile.Process, mobile.Closing } {
+    if index < 0 { return .None }
+    let .Some(agent) = text_of(env, agent) else { return .None }
+    let .Some(core) = mobile.running() else { return .None }
+    match core.rows(agent) {
+        .Some(rows) => .Some(Place { core, rows, at: index.to_u64() })
+        .None => {
+            mobile.Core.release(move core)
+            .None
+        }
+    }
+}
+
+priv fn Place.release(move p: Place) needs { mobile.Closing } {
+    let Place { core, rows, .. } = move p
+    Shared.release_mutex(move rows)
+    mobile.Core.release(move core)
+}
+
+priv fn Place.drawn(p: Place) -> Option<mobile.conversation.Drawn> needs { mobile.syntax.Onig } {
+    provide { mobile.syntax.Colours.Of(p.core.grammars) } { mobile.conversation.read(p.rows, p.at) }
+}
+
+/// `Core.rowCount(agent)`: how many rows `agent`'s open conversation holds; 0 when it is not open.
+@export("mobile_row_count")
+pub fn core_row_count(env: u64, agent: u64) -> i32 {
+    provide { Jvm, mobile.Process, mobile.OnPhone } {
+        let .Some(p) = place(env, agent, 0) else { return 0 }
+        defer Place.release(move p)
+        Shared.with_mutex(p.rows) { mut held => held.len().to_i32() }
+    }
+}
+
+/// `Core.row(agent, index, out)`: row `index` drawn. Its text goes into `out[0]`; the answer is `[kind, start, end, kind, arg,
+/// ...]`, the row's view kind ([[mobile.conversation.KIND_HIDDEN]] and its siblings) then its span quads. Null, with `out[0]`
+/// untouched, for a row that is not there (the list read past a change it has not been told yet).
+@export("mobile_row")
+pub fn core_row(env: u64, agent: u64, index: i32, out: u64) -> u64 {
+    provide { Jvm, mobile.Process, mobile.OnPhone } {
+        let .Some(p) = place(env, agent, index) else { return 0 }
+        defer Place.release(move p)
+        let .Some(drawn) = p.drawn() else { return 0 }
+        Jvm.row(env, out, drawn.rendered.text, drawn.kind, drawn.rendered.spans)
+    }
+}
+
+/// `Core.rowTarget(agent, index, n)`: where row `index`'s press `n` goes (a press span whose action is `ACT_TARGET`): a web
+/// address, `file:<path>[:line]`, or `agent:<id>`. Null for a row or a press that is not there.
+@export("mobile_row_target")
+pub fn core_row_target(env: u64, agent: u64, index: i32, n: i32) -> u64 {
+    provide { Jvm, mobile.Process, mobile.OnPhone } {
+        if n < 0 { return 0 }
+        let .Some(p) = place(env, agent, index) else { return 0 }
+        defer Place.release(move p)
+        let .Some(drawn) = p.drawn() else { return 0 }
+        if drawn.rendered.targets.get_view(n.to_u64()) is .Some(target) { Jvm.string(env, target) } else { 0 }
+    }
+}
+
+/// `Core.card(agent, index)`: what row `index`'s card buttons need, as `CardRow` JSON; null for a row with no card.
+@export("mobile_card")
+pub fn core_card(env: u64, agent: u64, index: i32) -> u64 {
+    provide { Jvm, mobile.Process, mobile.OnPhone } {
+        let .Some(p) = place(env, agent, index) else { return 0 }
+        defer Place.release(move p)
+        // Read outside the lock, as a row is drawn.
+        let row: Option<mobile.wire.TranscriptRow> = Shared.with_mutex(p.rows) { mut held => if held.row(p.at) is .Some(row) { .Some(row.to_owned()) } else { .None } }
+        let .Some(row) = row else { return 0 }
+        if mobile.conversation.card_row(row) is .Some(card) { Jvm.string(env, jsonx.encode(card)) } else { 0 }
+    }
+}
+
+/// `Core.pageId(agent, index)`: the page id of a row of kind page (4), for the web's `/agents/<agent>/pages/<pageId>`; null
+/// for any other row.
+@export("mobile_page_id")
+pub fn core_page_id(env: u64, agent: u64, index: i32) -> u64 {
+    provide { Jvm, mobile.Process, mobile.OnPhone } {
+        let .Some(p) = place(env, agent, index) else { return 0 }
+        defer Place.release(move p)
+        let id: Option<str> = Shared.with_mutex(p.rows) { mut held => held.page_id(p.at) }
+        if id is .Some(id) { Jvm.string(env, id) } else { 0 }
+    }
+}
+
+/// `Core.turnStart(agent, index)`: the row of the person's message that starts the turn holding row `index`, which the list
+/// pins while that turn is read; -1 when the turn has none here or the row is not there. Not a row read: the list asks it only
+/// when the row at its top edge changes.
+@export("mobile_turn_start")
+pub fn core_turn_start(env: u64, agent: u64, index: i32) -> i32 {
+    provide { Jvm, mobile.Process, mobile.OnPhone } {
+        let .Some(p) = place(env, agent, index) else { return -1 }
+        defer Place.release(move p)
+        let start: Option<u64> = Shared.with_mutex(p.rows) { mut held => held.turn_start(p.at) }
+        if start is .Some(start) { start.to_i32() } else { -1 }
+    }
+}

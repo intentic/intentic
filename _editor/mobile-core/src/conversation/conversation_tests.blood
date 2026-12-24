@@ -1,0 +1,417 @@
+namespace mobile.conversation
+
+priv fn row(role: mobile.wire.Role, text: str, run: Option<str>) -> mobile.wire.TranscriptRow {
+    mobile.wire.TranscriptRow { role: role.clone(), text: text.clone(), run: run.clone() }
+}
+
+priv fn of_run(role: mobile.wire.Role, text: str) -> mobile.wire.TranscriptRow { row(role, text, .Some("r")) }
+
+priv fn tool(id: str, move status: mobile.wire.ToolStatus) -> mobile.wire.Tool {
+    mobile.wire.Tool { id: id.clone(), name: "Read", category: .Read, status, target: .Some("api/src/users.ts") }
+}
+
+priv fn page(move rows: Vec<mobile.wire.TranscriptRow>, from: u64, more: bool) -> mobile.wire.AgentTranscript {
+    mobile.wire.AgentTranscript { messages: rows, from, more }
+}
+
+priv fn append_patch(move row: mobile.wire.TranscriptRow) -> mobile.wire.TranscriptPatch { .Append { row: Box.new(row) } }
+
+priv fn call_patch(id: str, move status: mobile.wire.ToolStatus, parent: Option<str>) -> mobile.wire.TranscriptPatch {
+    .Tool { index: 0, tool: Box.new(tool(id, status)), parent: parent.clone() }
+}
+
+priv fn drawn_text(mut c: Conversation, index: u64) -> str needs { mobile.syntax.Colours } {
+    if c.rendered(index) is .Some(drawn) { drawn.rendered.text.clone() } else { "" }
+}
+
+priv fn texts(c: Conversation) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in c.rows { out.push(row.text.clone()) }
+    out
+}
+
+test "a head takes the place of its own run and patches count from it" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page([row(.User, "old", .Some("r1")), row(.User, "go", .Some("r2")), row(.Assistant, "Wor", .Some("r2"))], 40, true))
+    let changes: Vec<Change> = c.attached("r2", [row(.User, "go", .Some("r2")), row(.Assistant, "Working", .Some("r2"))])
+    assert changes == [.Changed { at: 1, count: 2 }]
+    // Index 1 of the run is row 2 of the conversation.
+    let changes: Vec<Change> = c.apply(.Text { index: 1, text: " on it" })
+    assert changes == [.Changed { at: 2, count: 1 }]
+    assert c.rows[2].text == "Working on it"
+    // A page of older rows in front shifts the run, and later patches still land on the right row.
+    assert c.older(page([row(.User, "older", .None)], 39, false)) == .Inserted { at: 0, count: 1 }
+    let _ = c.apply(.Text { index: 1, text: "." })
+    assert c.rows[3].text == "Working on it."
+    assert c.first() == 39
+    assert !c.has_more()
+}
+
+test "a tool patch updates in place, keeps children and nests a delegation's calls" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.Assistant, "")])
+    let _ = c.apply(call_patch("t1", .InProgress, .None))
+    let _ = c.apply(call_patch("t2", .InProgress, .Some("t1")))
+    let _ = c.apply(.ToolThinking { index: 0, id: "t2", text: "hmm" })
+    let _ = c.apply(call_patch("t1", .Completed, .None))
+    let tools: Vec<mobile.wire.Tool> = c.rows[0].tools.clone() ?? []
+    assert tools.len() == 1
+    assert tools[0].status is .Completed
+    let children: Vec<mobile.wire.Tool> = tools[0].children.clone() ?? []
+    assert children[0].id == "t2"
+    assert children[0].thinking == .Some("hmm")
+    // Reasoning for a call that is not there changes nothing.
+    let changes: Vec<Change> = c.apply(.ToolThinking { index: 0, id: "t9", text: "hmm" })
+    assert changes.len() == 0
+}
+
+/// Each call names the one before as its parent: a chain no page of rows could hold, which patches can make.
+test "calls nest only so deep, and the rest stand beside them" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.Assistant, "")])
+    let _ = c.apply(call_patch("t0", .Completed, .None))
+    for i in 1u64..2000 { let _ = c.apply(call_patch("t$i", .Completed, .Some("t${i - 1}"))) }
+    let depth: u64 = 0
+    let below: Vec<mobile.wire.Tool> = c.rows[0].tools.clone() ?? []
+    let beside: u64 = below.len()
+    while below.len() > 0 {
+        depth += 1
+        below = below[0].children.clone() ?? []
+    }
+    assert depth == NEST_LIMIT.to_u64()
+    assert beside > 1
+    let changes: Vec<Change> = c.apply(call_patch("t1999", .Failed, .None))
+    assert changes == [.Changed { at: 0, count: 1 }]
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } { assert drawn_text(mut c, 0).len() > 0 } }
+}
+
+test "a row is rendered once per change" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.Assistant, "**a**")])
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            assert drawn_text(mut c, 0) == "a"
+            assert c.place_of(0) is .Some(_)
+            let _ = c.apply(.Text { index: 0, text: "b" })
+            assert c.place_of(0) is .None
+            assert drawn_text(mut c, 0) == "ab"
+            let changes: Vec<Change> = c.apply(.Drop { index: 0 })
+            assert changes == [.Removed { at: 0, count: 1 }]
+            assert c.rendered(0) is .None
+        }
+    }
+}
+
+test "a sent row shows at once and gives way to the daemon's copy" {
+    let c: Conversation = Conversation.new(Settings {})
+    let mine: mobile.wire.TranscriptRow = row(.User, "hi", .None)
+    mine.message_id = .Some("m1")
+    assert c.sent(mine.clone()) == .Inserted { at: 0, count: 1 }
+    let theirs: mobile.wire.TranscriptRow = mine
+    theirs.run = .Some("r")
+    let changes: Vec<Change> = c.attached("r", [theirs])
+    assert changes == [.Removed { at: 0, count: 1 }, .Inserted { at: 0, count: 1 }]
+    assert c.len() == 1
+    assert c.rows[0].run == .Some("r")
+}
+
+test "a row sent during a run stays below the run's rows and out of its patches" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.User, "go")])
+    let mine: mobile.wire.TranscriptRow = row(.User, "also this", .None)
+    mine.message_id = .Some("m1")
+    assert c.sent(mine.clone()) == .Inserted { at: 1, count: 1 }
+    // The run's next row goes in ahead of the sent one, and its words reach that row, not the sent one.
+    let changes: Vec<Change> = c.apply(append_patch(of_run(.Assistant, "")))
+    assert changes[0] == .Inserted { at: 1, count: 1 }
+    let _ = c.apply(.Text { index: 1, text: "Working" })
+    assert texts(c) == ["go", "Working", "also this"]
+    // The daemon's copy takes the sent row's place at the run's end, and patches still count from the run's first row.
+    let theirs: mobile.wire.TranscriptRow = mine
+    theirs.run = .Some("r")
+    let _ = c.apply(append_patch(theirs))
+    assert texts(c) == ["go", "Working", "also this"]
+    let _ = c.apply(append_patch(of_run(.Assistant, "")))
+    let _ = c.apply(.Text { index: 3, text: "On it" })
+    assert texts(c) == ["go", "Working", "also this", "On it"]
+}
+
+test "a row read outside the lock is kept only while its row is unchanged" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.Assistant, "a")])
+    let rows: std.sync.Shared<std.sync.Mutex<Conversation>> = std.sync.Shared.new_mutex(c)
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            assert read(rows, 0) is .Some(_)
+            assert std.sync.Shared.with_mutex(rows) { mut held => held.place_of(0) is .Some(_) }
+            let _ = std.sync.Shared.with_mutex(rows) { mut held => held.apply(.Text { index: 0, text: "b" }) }
+            assert std.sync.Shared.with_mutex(rows) { mut held => held.place_of(0) is .None }
+            // Rendered from what the row was: not kept.
+            std.sync.Shared.with_mutex(rows) { mut held => held.keep(0, 1, Drawn { kind: 0, rendered: mobile.render.Rendered {} }) }
+            let drawn: Option<Drawn> = read(rows, 0)
+            assert drawn is .Some(now) && now.rendered.text == "ab"
+            assert read(rows, 1) is .None
+        }
+    }
+    std.sync.Shared.release_mutex(move rows)
+}
+
+test "only the rows read last stay drawn" {
+    let c: Conversation = Conversation.new(Settings {})
+    let rows: Vec<mobile.wire.TranscriptRow> = []
+    for index in 0..KEPT + 40 { rows.push(of_run(.Assistant, "row $index")) }
+    let _ = c.attached("r", rows)
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } { for index in 0..KEPT + 40 { let _ = c.rendered(index) } }
+    }
+    let drawn: u64 = 0
+    for index in 0..c.len() { if c.place_of(index) is .Some(_) { drawn += 1 } }
+    assert drawn == KEPT
+    assert c.place_of(0) is .None
+    assert c.place_of(KEPT + 39) is .Some(_)
+}
+
+/// A row redrawn at every word that streams into it holds one place, whatever it was before.
+test "a row that streams in leaves the other rows drawn" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "")])
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let _ = c.rendered(0)
+            for _ in 0..KEPT + 40 {
+                let _ = c.apply(.Text { index: 1, text: "a " })
+                let _ = c.rendered(1)
+            }
+        }
+    }
+    assert c.place_of(0) is .Some(_)
+}
+
+test "a press opens a part that stays open as its row streams on" {
+    let c: Conversation = Conversation.new(Settings {})
+    let answer: mobile.wire.TranscriptRow = of_run(.Assistant, "")
+    answer.thinking = .Some("Looking")
+    answer.tools = .Some([tool("t1", .Completed)])
+    let _ = c.attached("r", [answer])
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            assert drawn_text(mut c, 0).contains("Show thinking and 1 step")
+            assert c.fold(0, PART_STEPS) == .Some(.Changed { at: 0, count: 1 })
+            // A call's press names it by its place and holds it by its id, so another call arriving leaves it as it was.
+            let _ = c.fold(0, PART_TOOLS)
+            let _ = c.apply(.Text { index: 0, text: "Done" })
+            assert drawn_text(mut c, 0).contains("1 step\n")
+        }
+    }
+    assert c.slots[0].pressed.toggled(key_of("t1", false))
+    let _ = c.apply(call_patch("t0", .Completed, .None))
+    assert c.slots[0].pressed.toggled(key_of("t1", false))
+    // Pressed again, it folds.
+    let _ = c.fold(0, PART_TOOLS)
+    assert !c.slots[0].pressed.toggled(key_of("t1", false))
+    // A part of a row that is not there, and a call past the last.
+    assert c.fold(1, PART_STEPS) is .None
+    assert c.fold(0, PART_TOOLS + 9) is .None
+}
+
+test "a head keeps what was opened in the rows it replaces" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "a")])
+    let _ = c.fold(1, PART_STEPS)
+    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "ab"), of_run(.Assistant, "c")])
+    assert c.slots[1].pressed.is_open(PART_STEPS)
+    assert !c.slots[0].pressed.is_open(PART_STEPS)
+    assert !c.slots[2].pressed.is_open(PART_STEPS)
+}
+
+priv fn landed() -> mobile.wire.TranscriptRow {
+    let row: mobile.wire.TranscriptRow = of_run(.Notice, "Landed in your workspace.")
+    row.notice_code = .Some(jsonx.object([("code", .Str("landed"))]))
+    row
+}
+
+test "a row arriving redraws the rows of its turn that read it" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "Done.")])
+    // The notice, and the answer before it, whose turn now ends elsewhere.
+    let changes: Vec<Change> = c.apply(append_patch(landed()))
+    assert changes == [.Inserted { at: 2, count: 1 }, .Changed { at: 1, count: 1 }]
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            assert drawn_text(mut c, 1) == "Done."
+            // The run ends: its rows are drawn again as settled, the receipt now saying how the turn ended.
+            assert c.ended() == .Changed { at: 0, count: 3 }
+            let receipt: str = drawn_text(mut c, 2)
+            assert receipt.contains("Done") && receipt.contains("Landed")
+        }
+    }
+}
+
+priv const FOLLOW_UP: str = "Follow-up from the contact \"lab\" (lab.example.com):\n\nNow the tests.\n\nThe same rules hold."
+
+priv fn is_from_sandbox(c: Conversation, index: u64) -> bool { from_sandbox(c.rows[index]) && c.rows[index].role is .Notice }
+
+/// Every way a row comes in reads another sandbox's words as its own, never as the owner's bubble.
+test "another sandbox's words are read as its own however they come in" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page([row(.User, FOLLOW_UP, .None)], 4, true))
+    assert is_from_sandbox(c, 0)
+    let _ = c.older(page([row(.User, FOLLOW_UP, .None)], 3, false))
+    assert is_from_sandbox(c, 0)
+    let _ = c.attached("r", [of_run(.User, FOLLOW_UP)])
+    assert is_from_sandbox(c, 2)
+    let _ = c.apply(append_patch(of_run(.User, FOLLOW_UP)))
+    assert is_from_sandbox(c, 3)
+    let _ = c.apply(.Replace { index: 1, row: Box.new(of_run(.User, FOLLOW_UP)) })
+    assert is_from_sandbox(c, 3)
+}
+
+test "another sandbox's words open a turn and pin nothing over it" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page([
+        row(.User, "first", .Some("r1"))
+        row(.Assistant, "one", .Some("r1"))
+        row(.User, FOLLOW_UP, .Some("r2"))
+        row(.Assistant, "two", .Some("r2"))
+    ], 0, false))
+    assert turn_of(c.rows[..], 1) == (0, 2)
+    assert turn_of(c.rows[..], 3) == (2, 4)
+    assert c.turn_start(1) == .Some(0)
+    assert c.turn_start(3) == .None
+}
+
+/// The prompt pinned over the turn being read.
+test "a row names the prompt its turn started with" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page([
+        row(.Assistant, "an earlier turn's tail", .None)
+        row(.User, "first", .Some("r1"))
+        row(.Assistant, "one", .Some("r1"))
+        row(.Assistant, "two", .Some("r1"))
+        row(.User, "second", .Some("r2"))
+        row(.Assistant, "three", .Some("r2"))
+    ], 0, true))
+    assert c.turn_start(0) == .None
+    assert c.turn_start(1) == .Some(1)
+    assert c.turn_start(3) == .Some(1)
+    assert c.turn_start(5) == .Some(4)
+    assert c.turn_start(6) == .None
+}
+
+/// A daemon counts from its own rows: an index past them, however large, names none.
+test "a patch past the rows changes nothing" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.older(page([row(.User, "older", .None)], 0, false))
+    let _ = c.attached("r", [of_run(.User, "go")])
+    for index in [1u64, 2, std.u64.MAX - 1, std.u64.MAX] {
+        assert c.apply(.Text { index, text: "x" }).len() == 0
+        assert c.apply(.Drop { index }).len() == 0
+        assert c.apply(.Thinking { index, text: "x" }).len() == 0
+        assert c.apply(.Replace { index, row: Box.new(of_run(.User, "x")) }).len() == 0
+        assert c.apply(.Tool { index, tool: Box.new(tool("t", .Completed)), parent: .None }).len() == 0
+    }
+    assert texts(c) == ["older", "go"]
+    // With no run there is nothing to patch.
+    let _ = c.reset(page([], 0, false))
+    assert c.apply(append_patch(of_run(.User, "x"))).len() == 0
+}
+
+test "a setting every row reads draws every row again" {
+    let c: Conversation = Conversation.new(Settings {})
+    assert c.set(Settings { steps: true }) is .None
+    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "a")])
+    assert c.set(Settings { steps: true }) is .None
+    assert c.set(Settings { steps: true, locale: .Pl }) == .Some(.Changed { at: 0, count: 2 })
+}
+
+priv fn sent_row(id: str, text: str) -> mobile.wire.TranscriptRow {
+    let mine: mobile.wire.TranscriptRow = row(.User, text, .None)
+    mine.message_id = .Some(id.clone())
+    mine
+}
+
+priv fn taken_by(run: str, move mine: mobile.wire.TranscriptRow) -> mobile.wire.TranscriptRow {
+    mine.run = .Some(run.clone())
+    mine
+}
+
+priv fn page_of(move rows: Vec<mobile.wire.TranscriptRow>, from: u64) -> mobile.wire.AgentTranscript { mobile.wire.AgentTranscript { messages: rows, from, more: from > 0 } }
+
+test "a sent row no head or page holds stays, below what they bring" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page_of([of_run(.User, "go"), of_run(.Assistant, "Done")], 0))
+    let _ = c.sent(sent_row("m1", "and this"))
+    // The same run again, another one, the page read again, and the page read as the first: none of them holds it.
+    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "Done so far")])
+    assert texts(c) == ["go", "Done so far", "and this"]
+    let _ = c.attached("r2", [taken_by("r2", sent_row("other", "from the web"))])
+    assert texts(c) == ["go", "Done so far", "from the web", "and this"]
+    let changes = c.renewed(page_of([of_run(.User, "go"), of_run(.Assistant, "Done so far"), taken_by("r2", sent_row("other", "from the web")), taken_by("r2", row(.Assistant, "Yes", .None))], 0))
+    assert changes[changes.len() - 1] == .Inserted { at: 3, count: 1 }
+    assert texts(c) == ["go", "Done so far", "from the web", "Yes", "and this"]
+    assert c.reset(page_of([of_run(.User, "go")], 0)) == .Reset
+    assert texts(c) == ["go", "and this"]
+    // Then the daemon's copy comes in a page.
+    let _ = c.reset(page_of([of_run(.User, "go"), taken_by("r3", sent_row("m1", "and this"))], 0))
+    assert texts(c) == ["go", "and this"]
+    assert c.rows[1].run == .Some("r3")
+    assert !c.awaits("m1")
+}
+
+test "messages that waited together come as one row, with the first one's id" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.User, "go")])
+    let files: mobile.wire.TranscriptRow = sent_row("m3", "")
+    files.attachments = .Some(["a.png"])
+    for mine in [sent_row("m1", "yes"), sent_row("m2", "yes"), files, sent_row("m4", "ye")] { let _ = c.sent(mine.clone()) }
+    let joined: mobile.wire.TranscriptRow = taken_by("r2", sent_row("m1", "yes\n\nyes"))
+    joined.attachments = .Some(["b.png", "a.png"])
+    let _ = c.attached("r2", [joined.clone()])
+    // The last is no paragraph of it: it was sent later.
+    assert texts(c) == ["go", "yes\n\nyes", "ye"]
+    // The same head again takes no message sent since that reads like one of its paragraphs.
+    let _ = c.sent(sent_row("m5", "yes"))
+    let _ = c.attached("r2", [joined])
+    assert texts(c) == ["go", "yes\n\nyes", "ye", "yes"]
+}
+
+test "a message somebody took out of the queue goes with the next word from the daemon" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.User, "go")])
+    let _ = c.sent(sent_row("m1", "never mind"))
+    let _ = c.sent(sent_row("m2", "on its way"))
+    c.queue_holds([])
+    let _ = c.attached("r", [of_run(.User, "go")])
+    assert c.len() == 3
+    c.queue_holds(["m1"])
+    c.queue_holds([])
+    assert c.len() == 3
+    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "Done")])
+    assert texts(c) == ["go", "Done", "on its way"]
+}
+
+test "a refused message's row goes alone, and the run's rows keep their places" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "a")])
+    let _ = c.sent(sent_row("m1", "one"))
+    let _ = c.sent(sent_row("m2", "two"))
+    assert c.unsent("m1") == .Some(.Removed { at: 2, count: 1 })
+    assert c.unsent("m1") is .None
+    let _ = c.apply(.Text { index: 1, text: "b" })
+    assert texts(c) == ["go", "ab", "two"]
+}
+
+test "the newest page read again changes only what differs, and the older rows stay" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page_of([taken_by("r1", sent_row("a", "one")), taken_by("r1", row(.Assistant, "1", .None))], 4))
+    let _ = c.older(page_of([taken_by("r0", sent_row("z", "zero")), taken_by("r0", row(.Assistant, "0", .None))], 2))
+    assert c.renewed(page_of([taken_by("r1", sent_row("a", "one")), taken_by("r1", row(.Assistant, "1", .None))], 4)) == []
+    let changes = c.renewed(page_of([taken_by("r1", sent_row("a", "one")), taken_by("r1", row(.Assistant, "1 and more", .None)), taken_by("r2", sent_row("b", "two"))], 4))
+    assert changes == [.Changed { at: 3, count: 1 }, .Inserted { at: 4, count: 1 }]
+    assert c.first() == 2
+    // The record was cut: what is not in it goes.
+    assert c.renewed(page_of([taken_by("r1", sent_row("a", "one"))], 4)) == [.Removed { at: 3, count: 2 }]
+    // A page that does not meet what is held takes its place.
+    assert c.renewed(page_of([taken_by("r9", sent_row("y", "far on"))], 40)) == [.Reset]
+    assert c.first() == 40
+}

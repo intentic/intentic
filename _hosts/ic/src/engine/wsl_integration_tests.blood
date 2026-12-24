@@ -1,0 +1,139 @@
+namespace ic.engine.wsl_integration
+
+test "the unit runs the integration for this engine and distro at every start" {
+    let text = unit("intentic-engine", "Ubuntu")
+    assert text.contains("ExecStart=/usr/local/lib/intentic/engine-integration intentic-engine Ubuntu\n")
+    assert text.contains("WantedBy=multi-user.target")
+    assert text.contains("Type=oneshot")
+    // A name systemd would read more into is one word all the same.
+    assert unit("e", "my distro $$5 100%\"").contains("engine-integration e \"my distro $$$$5 100%%\\\"\"\n")
+}
+
+test "the tools script installs from the cache and leaves the distros own docker alone" {
+    let script = tools_script(r"C:\Users\o'neil\c\docker.tgz", r"C:\c\compose", r"C:\c\buildx")
+    assert script.contains(r"wslpath -a 'C:\Users\o'\''neil\c\docker.tgz'")
+    assert script.contains("docker/docker")
+    assert script.contains("cli-plugins/$$plugin")
+    // Only links into /mnt/wsl (an integration's) or ours are repointed, and Windows' PATH is never consulted.
+    assert script.contains("/mnt/wsl/* | \"$$DIR\"/*) return 0")
+    assert !script.contains("command -v docker")
+    assert !script.contains("@")
+}
+
+test "the users plugins are ours unless the distros packages installed them" {
+    let link = user_plugins_script()
+    assert link.contains(r#"PLUGINS="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins""#)
+    assert link.contains(r#"ln -sfn "$DIR/$plugin" "$link""#)
+    // Every system directory the CLI searches is asked, /usr/lib's and /usr/libexec's (where packages put them) too.
+    for dir in SYSTEM_PLUGIN_DIRS.split(" ") { assert link.contains(dir) }
+    assert link.contains("/mnt/wsl/* | \"$$DIR\"/*) return 0")
+    let unlink = user_unplugins_script()
+    assert unlink.contains("/usr/local/lib/intentic/docker/*) rm -f")
+    assert !unlink.contains("rm -rf")
+}
+
+test "a distro another engine serves reaches ours by a context it can leave" {
+    let make = context_script("intentic-engine")
+    assert make.contains("context create intentic-engine")
+    assert make.contains("host=unix:///mnt/wsl/intentic-engine/docker.sock")
+    assert make.contains("context use intentic-engine")
+    // Made once: a second enable finds it.
+    assert make.contains("context inspect intentic-engine >/dev/null 2>&1 ||")
+    let leave = uncontext_script()
+    assert leave.contains("context use default")
+    assert leave.contains("context rm -f intentic-engine")
+}
+
+test "the integration keeps a socket another engine serves" {
+    provide { ic.engine.rootfs.Files } {
+        assert ic.engine.rootfs.integrate().contains("echo \"foreign $$sock\"")
+        assert ic.engine.rootfs.integrate().contains("[d]ocker-desktop-user-distro")
+    }
+}
+
+test "a name with a shell's own signs in it stays a name" {
+    let script = leave_script("engine", "a$$(id)`id`\"b\\")
+    assert script.contains("/distros/a\\$$(id)\\`id\\`\\\"b\\\\/home\"")
+    // A plain one reads as it always did.
+    assert leave_script("intentic-engine", "Ubuntu").contains("umount \"/mnt/wsl/intentic-engine/distros/Ubuntu/home\" 2>/dev/null\n")
+}
+
+const IN_UBUNTU: str = "wsl.exe -d Ubuntu -u root --exec sh -c "
+
+/// An engine that serves `served`, beside the distros `Ubuntu` and `Debian`, with the pinned tools in the cache.
+priv fn ours(served: [str]) needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.installed(ic_client.engine.EngineRecord { wsl: served.to_vec(), ..ic.engine.fake.record() })?
+    ic.engine.fake.distros(["intentic-engine", "Ubuntu", "Debian"], ["intentic-engine", "Ubuntu"])
+}
+
+test "every running distro the engine serves does its part again, and one that cannot says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ours(["ubuntu", "Debian"])?
+        bounded.Script.on(IN_UBUNTU.trim(), bounded.said(""))
+        apply_all(ic.engine.fake.recorded()?, false)
+        // The stopped one does its part when it starts.
+        assert ic.engine.fake.ran() == [
+            "wsl.exe -l --running -q",
+            "wsl.exe -d ubuntu -u root --exec sh -c $INTEGRATE_PATH 'intentic-engine' 'ubuntu'",
+        ]
+        assert std.sys.Stdio.CaptureControl.stdout_text()?.starts_with("intentic: ubuntu's Docker was not set up again (could not run wsl.exe: ")
+    }
+}
+
+test "a pc without our engine integrates nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        let none = "the intentic engine is not installed on this device — run ic engine install to install it."
+        assert (try enable("Ubuntu")).err() == .Some(ic.Fail { said: none.clone() })
+        assert (try disable("Ubuntu")).err() == .Some(ic.Fail { said: none.clone() })
+        assert (try list()).err() == .Some(ic.Fail { said: none.clone() })
+        assert bounded.Script.lines().len() == 0
+    }
+}
+
+test "a distro that stops using the engine is cleaned first, and forgotten after" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ours(["Ubuntu", "Debian"])?
+        bounded.Script.on("wsl.exe -d ubuntu --exec id -un", bounded.said("ann\n"))
+        bounded.Script.on("wsl.exe -d ubuntu", bounded.said(""))
+        disable("ubuntu")?
+        assert std.text.join(ic.engine.fake.ran(), "\n~\n") == std.text.join([
+            "wsl.exe -l -q",
+            "wsl.exe -d ubuntu --exec id -un",
+            "wsl.exe -d ubuntu -u ann --exec sh -c ${uncontext_script()}",
+            "wsl.exe -d ubuntu -u ann --exec sh -c ${user_unplugins_script()}",
+            "wsl.exe -d ubuntu -u root --exec sh -c ${leave_script("intentic-engine", "ubuntu")}",
+        ], "\n~\n")
+        assert std.text.join(ic.engine.fake.recorded()?.wsl, " ") == "Debian"
+    }
+}
+
+test "a distro that could not be cleaned is still the engines, and one that is gone is not" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ours(["Ubuntu", "Gone"])?
+        bounded.Script.on("wsl.exe -d Ubuntu", bounded.refused(1, "WSL is busy"))
+        assert (try disable("Ubuntu")).err() == .Some(ic.Fail { said: "in Ubuntu: WSL is busy" })
+        assert std.text.join(ic.engine.fake.recorded()?.wsl, " ") == "Ubuntu Gone"
+        disable("Gone")?
+        assert std.text.join(ic.engine.fake.recorded()?.wsl, " ") == "Ubuntu"
+    }
+}
+
+test "only a distro of the persons own can use the engine" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ours([])?
+        assert (try enable("Intentic-Engine")).err() == .Some(ic.Fail { said: "Intentic-Engine is the engine's own distro." })
+        assert (try enable("Arch")).err() == .Some(ic.Fail { said: "there is no WSL distro named Arch (wsl -l lists them)." })
+        assert ic.engine.fake.recorded()?.wsl.len() == 0
+    }
+}
+
+test "the distros that use the engine are listed with whether they run" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ours(["Ubuntu", "Debian"])?
+        list()?
+        let printed = std.sys.Stdio.CaptureControl.stdout_text()?
+        assert printed.contains("Ubuntu") && printed.contains("running")
+        assert printed.contains("Debian") && printed.contains("stopped")
+    }
+}

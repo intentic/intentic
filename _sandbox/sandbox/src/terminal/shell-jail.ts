@@ -10,7 +10,7 @@ import { HOLDER_SESSION, isNoTmuxServer } from "./tmux-server.js";
 
 /* A PERSON'S SHELL IN THE JAIL (2026-11-04). While conversations can be private (conversations/seal/seal-jail.ts), a shell
    opened from the editor must not read the history volume either: a root shell there reads every transcript, the
-   owner's included. netd makes a person's session with no command of its own (netd term/mod.rs tmux_argv), so tmux
+   owner's included. netd makes a person's session with no command of its own (netd term/mod.blood tmux_argv), so tmux
    starts it with the server's `default-command`; while the jail is wanted that is a line which starts the shell inside a
    sandbox of its own (turn-sandbox.ts shellJailArgs), one per pane, ended with it. A session the daemon makes for its own
    work (a panel's process, a job, a turn's panes, the server pin) keeps the shell it always had: those run commands the

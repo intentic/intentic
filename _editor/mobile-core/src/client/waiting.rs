@@ -6,8 +6,8 @@
 //! [`Request::WatchSandboxes`]: crate::bridge::Request::WatchSandboxes
 
 use super::Client;
+use super::daemon::Way;
 use crate::bridge::{Event, SandboxWaiting};
-use crate::net::Auth;
 use crate::session::SessionError;
 use crate::wire::counts::{ATTENTION_MINE, AgentsAttention};
 use crate::wire::platform::SandboxSummary;
@@ -93,7 +93,7 @@ impl Client {
 
     /// Starts the reads when the watch is on and the app in sight, and stops them otherwise.
     pub(super) async fn follow_watch(&'static self) {
-        let visible = self.state.lock().await.visible;
+        let visible = self.state().await.visible == Some(true);
         let Ok(mut watch) = self.watch.lock() else {
             return;
         };
@@ -104,7 +104,7 @@ impl Client {
         if watch.running() {
             return;
         }
-        watch.task = Some(tokio::spawn(async move {
+        watch.task = Some(self.spawn(async move {
             // allow(product-polling): other sandboxes' daemons, to which the app holds no event stream (the web's door to Home asks the same, `useHomeAttention.ts`); only while the board or the sandbox sheet shows and the app is in sight
             let mut every = tokio::time::interval(EVERY);
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -125,7 +125,7 @@ impl Client {
     /// One round: every other sandbox asked at once, an asleep machine left asleep.
     async fn read_waiting(&'static self) {
         let (asked, refused) = {
-            let state = self.state.lock().await;
+            let state = self.state().await;
             let sandboxes = if state.sandboxes.is_empty() {
                 self.stored(|store| store.get_json(super::SANDBOXES))
                     .unwrap_or_default()
@@ -149,18 +149,7 @@ impl Client {
                     return (summary.id.clone(), None);
                 }
                 let read = self
-                    .on_daemon(&summary.id, |base, token| async move {
-                        self.http
-                            .json::<AgentsAttention>(
-                                reqwest::Method::GET,
-                                &format!("{base}{}", ATTENTION_MINE.path),
-                                Auth::Bearer(&token),
-                                &[],
-                                None::<&()>,
-                            )
-                            .await
-                            .map(|answer| answer.value)
-                    })
+                    .get::<AgentsAttention>(&summary.id, Way::Any, ATTENTION_MINE.path)
                     .await;
                 (summary.id.clone(), Some(read))
             });
@@ -220,7 +209,7 @@ impl Client {
     /// Says the readings, in the sandbox list's order, when they changed since last said.
     async fn say_waiting(&self) {
         let sandboxes: Vec<String> = {
-            let state = self.state.lock().await;
+            let state = self.state().await;
             state
                 .sandboxes
                 .iter()

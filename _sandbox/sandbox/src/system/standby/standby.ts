@@ -8,7 +8,7 @@ import { z } from "zod";
 
 /* ONE ACTIVE HOST PER SANDBOX, THE DAEMON'S SIDE (2026-11-11). The platform names the copy that runs a sandbox (api
  * active-host.ts) and tells every announcing copy whether it is that one. Two files on /history/.ic, shared with `ic`
- * (its sandbox/takeover.rs), carry it across restarts:
+ * (its sandbox/takeover.blood), carry it across restarts:
  *
  * - `takeover.json`, which ic writes when a person says this machine runs the sandbox (a move here, `ic sandbox claim`):
  *   sent with every announce until one is accepted, then deleted. While it waits, this copy is never on standby.

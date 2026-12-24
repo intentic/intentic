@@ -1,0 +1,33 @@
+/// The words of a command line, kept as Windows gave them.
+///
+/// A word is the WTF-8 bytes of the UTF-16 it arrived as, never a `str`: a file name on Windows may hold half of a
+/// surrogate pair, and a program or a log with such a name has to reach Win32 unchanged. Only a message shows it as
+/// text.
+namespace launcher
+
+/// Why a command line was refused or a launch failed, as the sentence the person or the log gets.
+@derive(Eq, Show)
+pub struct Refused {
+    why: str
+}
+
+/// Whether `word` is exactly `text`.
+priv fn is_word(word: std.bytes.Bytes, text: str) -> bool {
+    word.view_of().eq(text)
+}
+
+/// `word` as text for a message, with U+FFFD for each half of a surrogate pair.
+priv fn shown(word: std.bytes.Bytes) -> str {
+    try {
+        let units = std.utf16.wtf8_to_utf16(word)?
+        std.utf16.utf16_to_utf8_lossy(units)
+    } catch {
+        std.Malformed { .. } => std.text.from_utf8_lossy(word)
+    }
+}
+
+/// `word` as UTF-16, without a NUL at the end. A word that is not WTF-8 cannot come from a Windows command line; it is
+/// answered with replacement characters rather than an error nobody would see.
+priv fn wide(word: std.bytes.Bytes) -> Vec<u16> {
+    std.utf16.wtf8_to_utf16(word) ?? std.utf16.utf8_to_utf16(std.text.from_utf8_lossy(word))
+}

@@ -1,0 +1,131 @@
+namespace ic.sandbox.preparing
+
+test "the marker carries the contracts fields and a percent only while downloading" {
+    assert marker("stable", 1_000, 5_000, .Download, .Some(42))
+        == r#"{"at":5000,"channel":"stable","percent":42,"phase":"download","startedAt":1000}"#
+    assert marker("beta", 1_000, 9_000, .Build, .None)
+        == r#"{"at":9000,"channel":"beta","phase":"build","startedAt":1000}"#
+    assert Phase.Check.word() == "check"
+}
+
+test "a channel with a quote in it is escaped rather than breaking the file" {
+    assert ic.json.text(ic.fake.json(marker("a\"b", 1, 2, .Check, .None)), "/channel") == .Some("a\"b")
+}
+
+test "nothing is drawn until a layer moves and the percent follows the layers" {
+    let progress = Progress {}
+    progress.saw("Status: Image is up to date for ghcr.io/intentic/sandbox:stable")
+    progress.saw("stable: Pulling from intentic/sandbox")
+    // A pull that found the image current is no download.
+    assert progress.phase is .None && !progress.moved
+    progress.saw("6e3729cf69e0: Pulling fs layer")
+    progress.saw("a1b2c3d4e5f6: Pull complete")
+    assert progress.phase == .Some(.Download)
+    assert progress.percent == 50
+    assert progress.moved
+}
+
+test "the writer sleeps until a phase then writes moves no sooner than soonest and beats otherwise" {
+    // Nothing to draw: no timer at all, only a move wakes it.
+    assert next_write(.None, true, .None) is .None
+    assert next_write(.None, false, .Some(HEARTBEAT * 3)) is .None
+    // The first write goes as soon as there is a phase.
+    assert next_write(.Some(.Download), true, .None) == .Some(0)
+    // A move right after a write waits out SOONEST; one long after is due at once.
+    let soon: u64 = 100_000_000
+    assert next_write(.Some(.Download), true, .Some(soon)) == .Some(SOONEST - soon)
+    assert next_write(.Some(.Download), true, .Some(SOONEST)) == .Some(0)
+    // With nothing moving, the heartbeat is the next write.
+    assert next_write(.Some(.Build), false, .Some(soon)) == .Some(HEARTBEAT - soon)
+    assert next_write(.Some(.Build), false, .Some(HEARTBEAT * 2)) == .Some(0)
+}
+
+test "a later step is never walked back to download by a pull inside it" {
+    let progress = Progress {}
+    progress.saw("6e3729cf69e0: Downloading [==>   ] 12MB/45MB")
+    progress.enter(.Build)
+    progress.moved = false
+    progress.saw("a1b2c3d4e5f6: Pulling fs layer")
+    assert progress.phase == .Some(.Build)
+    assert !progress.moved
+    // Entering the step it is already on is not a move either.
+    progress.enter(.Build)
+    assert !progress.moved
+}
+
+/// The markers `docker` was handed on standard input so far, and whether the last command took them away.
+priv fn handed() -> (Vec<str>, bool) needs { bounded.Script } {
+    let markers: Vec<str> = []
+    let gone = false
+    for ran in bounded.Script.ran() {
+        if ran.cmd.input.len() > 0 { markers.push(std.text.from_utf8_lossy(ran.cmd.input)) }
+        gone = ran.cmd.line() == "docker exec c rm -f $MARKER"
+    }
+    (markers, gone)
+}
+
+test "a pull is written as it moves and the marker is gone when the prepare ends" {
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        bounded.Programs.Scripted,
+        docker_host.engine_pipe.Pipes.Unserved,
+        ic.docker.Route.OfRun,
+    } {
+        bounded.Script.on("docker exec", bounded.said(""))
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let at = ic.files.join(dir.path(), "ic.log")
+        ic.files.write(at, [])?
+        let news = news()
+        let vars = std.sys.Env.snapshot()
+        scope {
+            let writer = fork { keep_told(vars, "c", "stable", news, at) }
+            defer { news.close(); std.tasks.Task.join_ok(move writer) }
+            provide { Heard(news) } {
+                ic.docker.PullWatch.saw("stable: Pulling from intentic/sandbox")
+                ic.docker.PullWatch.saw("6e3729cf69e0: Pulling fs layer")
+                waited_for(1)
+                let _ = news.send(.Entered { phase: .Build })
+                waited_for(2)
+            }
+        }
+        news.release()
+        let (markers, gone) = handed()
+        assert markers.len() == 2 && gone
+        assert markers[0].contains(r#""percent":0,"phase":"download""#)
+        assert markers[1].contains(r#""phase":"build""#) && !markers[1].contains("percent")
+    }
+}
+
+/// Until `docker` was handed `count` markers, or ten seconds have passed.
+priv fn waited_for(count: u64) needs { bounded.Script, std.sys.Clock } {
+    for _ in 0..1000 {
+        let (markers, _) = handed()
+        if markers.len() >= count { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+test "a prepare that never moved leaves nothing and takes nothing away" {
+    provide {
+        std.sys.Host,
+        std.tasks.PoolTasks,
+        bounded.Programs.Scripted,
+        docker_host.engine_pipe.Pipes.Unserved,
+        ic.docker.Route.OfRun,
+    } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let at = ic.files.join(dir.path(), "ic.log")
+        ic.files.write(at, [])?
+        let news = news()
+        let vars = std.sys.Env.snapshot()
+        scope {
+            let writer = fork { keep_told(vars, "c", "stable", news, at) }
+            defer { news.close(); std.tasks.Task.join_ok(move writer) }
+        }
+        news.release()
+        assert bounded.Script.lines().is_empty()
+    }
+}

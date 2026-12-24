@@ -1,0 +1,477 @@
+/// `ic sandbox connect`: a sandbox set up on this machine and reachable from the browser, from its setup code to its
+/// first answer.
+///
+/// Here: the order of a setup, and what it says at its end. Beside it, `connect/existing.blood` is what happens to a
+/// sandbox that is here already, `connect/replaced.blood` how one is set aside and put back, `connect/launch.blood` the
+/// container's run line and its start, and `connect/installers.blood` the agents a setup installs on this machine.
+namespace ic.sandbox.connect
+
+pub struct Args {
+    setup_code: Option<str>
+    yes: bool
+    /// Reinstall a sandbox this machine already has, keeping what it was set up as ([[existing]]).
+    replace: bool
+}
+
+priv fn given(name: str) -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty(name) }
+
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
+    // Platform statics, overridden only for local dev against a non-prod platform. PLATFORM_URL is the API origin the
+    // setup code is redeemed against, NOT the web-app origin (app.*), which serves only static files and would 405 a
+    // POST.
+    let platform_url = env_or("PLATFORM_URL", "https://api.intentic.dev")
+    let asked = if args.setup_code is .Some(_) { args.setup_code.clone() } else { given("SETUP_CODE") }
+    let .Some(code) = asked else {
+        provide { ic.platform.Reports.Nowhere } { connect(args, platform_url, .None)? }
+        return
+    }
+    let queue = std.sync.Channel.unbounded<str>()
+    let drained = std.sync.WaitFlag.new()
+    let cancel = fetch.Cancel.new()
+    defer { queue.release(); drained.close(); cancel.release() }
+    let done: Result<(), ic.Fail> = .Ok(())
+    scope {
+        let sender = fork { ic.platform.send_reports(platform_url, queue, drained, cancel) }
+        defer { ic.platform.finish_reports(queue, drained, cancel); std.tasks.Task.join_ok(move sender) }
+        // The one seam every setup failure passes through.
+        provide { ic.platform.Reports.Posted(code.clone(), ic.scrub.Own.this_machine(), queue) } {
+            done = try connect(args, platform_url, .Some(code.clone()))
+            if done is .Err(stop) { ic.platform.report_failure(stop.said) }
+        }
+    }
+    done?
+}
+
+/// What this run was told by its environment, checked before anything starts.
+struct Settings {
+    platform_url: str
+    google_client_id: str
+    /// SANDBOX_IMAGE and SANDBOX_DNS as given; what they stand at without is decided with the sandbox in hand.
+    image: Option<str>
+    dns: Option<str>
+    preview_port: str
+    agent_auth_volume: Option<str>
+    /// The operator's own at-rest keys. Without one the sandbox gets ic's.
+    key_file: Option<str>
+    previous_key_file: Option<str>
+    drop_previous_key: bool
+    sync_dir: Option<str>
+    placed: ic.sandbox.project_dir.Placement
+    cf_token: str
+}
+
+priv fn settings(platform_url: str) -> Settings needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let key_file = ic.sandbox.at_rest.host_file(ic.sandbox.at_rest.HOST_FILE_ENV)?
+    let previous_key_file = ic.sandbox.at_rest.host_file(ic.sandbox.at_rest.PREVIOUS_HOST_FILE_ENV)?
+    let sync_dir = given("SYNC_DIR")
+    // A project sandbox's folder, refused before anything starts when it is not a shape the sync agent accepts: a wrong
+    // one would sync the owner's folder somewhere they were not told. An old app may still ask for this computer's one
+    // sandbox that folders attached to, which no longer exists.
+    if given("SYNC_PROJECTS_HOST") is .Some(_) { fail ic.Fail { said: ic.sandbox.project_dir.retired_projects_host() } }
+    let placed =
+        ic.sandbox.project_dir.placement(given("SYNC_REMOTE_DIR"), given("SYNC_PROJECT") is .Some(_), sync_dir is .Some(_))?
+    Settings {
+        platform_url: platform_url.clone(),
+        google_client_id: env_or(
+            "GOOGLE_CLIENT_ID",
+            "481795963975-cq9msl6higcd91joidrfp8mjlkuq5fk3.apps.googleusercontent.com",
+        ),
+        image: given("SANDBOX_IMAGE"),
+        dns: given("SANDBOX_DNS"),
+        preview_port: env_or("PREVIEW_PORT", "5173"),
+        agent_auth_volume: given("INTENTIC_AGENT_AUTH_VOLUME"),
+        key_file,
+        previous_key_file,
+        drop_previous_key: given("INTENTIC_AT_REST_DROP_PREVIOUS_KEY") == .Some("1"),
+        sync_dir,
+        placed,
+        cf_token: env_or("CF_TOKEN", ""),
+    }
+}
+
+/// What makes this one sandbox: out of the environment, with the claim of the setup code over it.
+struct Identity {
+    connect_token: str
+    /// The reachability grant names this sandbox, and the ingress is the edge that presents it to the daemon.
+    sandbox_grant: str
+    ingress_url: str
+    sandbox_hostname: str
+    sync_pair_token: str
+    host_pair_token: str
+    owner_email: str
+    definition_seed: str
+    web_origin: str
+}
+
+/// Env vars work without a code (headless and scripted installs).
+priv fn identity(claim: ic.platform.Claim) -> Identity needs { std.sys.Env } {
+    // The editor the claiming platform serves, unless the command named one: a sandbox set up from a dev or staging
+    // platform answers that platform's editor, not the hosted app's.
+    let editor = claim.web_origin.clone() ?? "https://app.intentic.dev"
+    Identity {
+        connect_token: claim.connect_token.clone() ?? env_or("CONNECT_TOKEN", ""),
+        sandbox_grant: claim.sandbox_grant.clone() ?? env_or("SANDBOX_GRANT", ""),
+        ingress_url: claim.ingress_url.clone() ?? env_or("INGRESS_URL", ""),
+        sandbox_hostname: claim.sandbox_hostname.clone() ?? env_or("SANDBOX_HOSTNAME", ""),
+        sync_pair_token: claim.sync_pair_token.clone() ?? env_or("SYNC_PAIR_TOKEN", ""),
+        host_pair_token: claim.host_pair_token.clone() ?? env_or("HOST_PAIR_TOKEN", ""),
+        owner_email: claim.owner_email.clone() ?? env_or("OWNER_EMAIL", ""),
+        definition_seed: claim.definition_seed.clone() ?? env_or("SANDBOX_DEFINITION_SEED", ""),
+        web_origin: env_or("WEB_ORIGIN", editor),
+    }
+}
+
+/// Its public address, empty when it has none.
+fn Identity.public_url(id: Identity) -> str {
+    if id.sandbox_hostname.len() == 0 { "" } else { "https://${id.sandbox_hostname}" }
+}
+
+/// The key every container, volume and later command of this sandbox goes by: the one its public hostname uses. A
+/// hostname with no first label (".x") names nothing, and the token's slug stands, never an empty one.
+fn Identity.slug(id: Identity) -> str needs { awslc.Native } {
+    let named: Option<str> = if id.sandbox_hostname.len() > 0 { ic.util.slug_of_hostname(id.sandbox_hostname) } else { .None }
+    named ?? ic.util.slug_from_token(id.connect_token)
+}
+
+priv fn connect(args: Args, platform_url: str, code: Option<str>)
+    needs { ic.Device, ic.platform.Reports } fails { ic.Fail }
+{
+    let told = settings(platform_url)?
+    begin(told.sync_dir is .Some(_), code is .Some(_))
+    preflight(told, code is .Some(_))?
+    // Redeemed after the preflight, so a broken machine never burns time against the code's TTL.
+    let claim = if code is .Some(redeemed) { ic.platform.claim(platform_url, redeemed)? } else { ic.platform.Claim {} }
+    let id = identity(claim)
+    let slug = id.slug()
+    let setup = Setup { told, id, slug: slug.clone(), coded: code is .Some(_), yes: args.yes }
+
+    // A SANDBOX THIS MACHINE ALREADY HAS IS NOT SET UP AGAIN BY ACCIDENT. Connect is a whole install: run over a live
+    // sandbox it would start the stock image in its place, with none of what the sandbox was (its logins volume, its dev
+    // mounts, its web origin, its device).
+    let exists = false
+    for name in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        match ic.docker.container_presence(name) {
+            .Exists => exists = true,
+            .Absent => (),
+            .Unknown { why } => fail ic.Fail {
+                said: "docker did not answer whether $slug is already on this device ($why), so nothing was set up. Run it again once docker answers.",
+            },
+        }
+    }
+    match existing(exists, args.replace, args.yes, { => agrees(slug) }) {
+        .New => set_up(setup, .None)?,
+        .Refuse => fail ic.Fail { said: refusal(slug) },
+        .Replace => {
+            let held = ic.sandbox.lock.hold_for_person(slug)?
+            defer held.release()
+            set_up(setup, .Some(read_replaced(slug)?))?
+        },
+    }
+}
+
+/// Whether the person at the terminal has the sandbox set up again. Nobody there is a no.
+priv fn agrees(slug: str) -> bool needs { ic.tty.Person, ic.ui.Screen } {
+    let answer: Option<bool> = try ic.ui.confirm(
+        "Set up $slug again?",
+        "$slug already exists on this device. Setting it up again recreates its container from this setup, and keeps its files, history, logins, settings and device.",
+        false,
+    )
+    answer ?? false
+}
+
+/// Draws the checklist of the steps that are this binary's.
+priv fn begin(syncing: bool, coded: bool) needs { ic.ui.Screen } {
+    let plan: Vec<ic.ui.PlanStep> = []
+    let seconds = 0u32
+    for step in ic_client.setup_plan(ic_client.SetupInput { windows: std.os.target() is .Windows, docker_ready: true, syncing }) {
+        if !coded && step.phase is .ClaimingCode { continue }
+        let .Some(label) = own_step(step.phase) else { continue }
+        plan.push(ic.ui.PlanStep { phase: step.phase.id(), label, weight: step.weight })
+        seconds += step.weight
+    }
+    let promise = "${ic.ui.plan_summary(plan.len(), seconds)} One long download in the middle is most of it."
+    ic.ui.Screen.begin("intentic · setting up your sandbox", plan, .Some(promise))
+}
+
+/// What a person reads for a step of the setup that is this binary's: none for the ones the script before it does.
+fn own_step(phase: ic_client.SetupPhase) -> Option<str> {
+    .Some(match phase {
+        .Preflight => "Check this device",
+        .ClaimingCode => "Redeem your setup code",
+        .PullingImage => "Download the sandbox image",
+        .StartingSandbox => "Start your sandbox",
+        .WaitingHealth => "Wait for it to come up",
+        .DesktopSync => "Set up folder sync",
+        .Verifying => "Check it answers",
+        .ConnectingMachine => "Connect this device",
+        .FetchingIc | .CheckingDocker | .InstallingDocker | .BuildingEnvironment | .CreatingTunnel => return .None,
+    })
+}
+
+/// Every prerequisite verified read-only, every failure reported at once.
+priv fn preflight(told: Settings, coded: bool) needs { ic.Device, ic.platform.Reports } fails { ic.Fail } {
+    ic.util.step(.Preflight, "preflight — checking this machine…")
+    let findings: Vec<ic.checks.Finding> = []
+    // First on Windows: when a PC cannot virtualize, "docker is not installed" is a true sentence about a consequence,
+    // and the reader needs the cause.
+    if std.os.target() is .Windows { findings.push(ic.checks.examine("This PC", { => ic.checks.check_windows() })) }
+    findings.push(ic.checks.examine("Docker", { => ic.checks.check_docker() }))
+    findings.push(ic.checks.examine("Disk space", { => ic.checks.check_disk() }))
+    // Only when this run actually speaks to the platform: a codeless run never calls the origin, so probing it would
+    // fail a setup on an address nothing was going to use.
+    if coded {
+        findings.push(ic.checks.examine("Platform reachable", { => ic.checks.check_platform(told.platform_url) }))
+    }
+    if told.cf_token.len() > 0 {
+        findings.push(ic.checks.examine("Cloudflare token", { => ic.checks.check_cloudflare(told.cf_token) }))
+    }
+    if ic.checks.failure_summary(findings) is .Some(summary) {
+        ic.platform.Reports.findings_failed("preflight", ic.checks.wire_failures(findings))
+        fail ic.Fail { said: summary }
+    }
+}
+
+/// One setup, once it is known which sandbox it is of.
+struct Setup {
+    told: Settings
+    id: Identity
+    slug: str
+    /// It redeemed a setup code, so a wizard is watching.
+    coded: bool
+    /// `-y`: nobody is asked about the other sandboxes here.
+    yes: bool
+}
+
+/// `old` is the sandbox this one replaces, whose lock the caller holds.
+priv fn set_up(setup: Setup, old: Option<Replaced>) needs { ic.Device, ic.platform.Reports } fails { ic.Fail } {
+    let id = setup.id
+    let slug = setup.slug
+    let container = ic.sandbox.container_of(slug)
+    if !setup.yes && !beside_the_others(slug)? {
+        ic.ui.Screen.cancelled()
+        return
+    }
+    // Decided before anything is pulled or started.
+    let key = key_for(setup, old)?
+    let log = ic.logfile.Log.create("connect")?
+    defer log.close()
+    if id.connect_token.len() == 0 {
+        fail ic.Fail { said: "CONNECT_TOKEN is required (via the setup code or env) — copy the command from https://app.intentic.dev (Add sandbox, More ways, A command for a server)." }
+    }
+    // A grant is what makes a sandbox reachable from anywhere; it is NOT what makes it run.
+    if reachability_warning(id.sandbox_hostname, id.sandbox_grant, id.ingress_url) is .Some(warning) {
+        ic.ui.Screen.warn(warning)
+    }
+    let image = image_for(setup, old, log)?
+
+    ic.util.step(.StartingSandbox, "starting sandbox…")
+    ic.platform.Reports.stage("starting-sandbox")
+    start(setup, old, key, image, log)?
+
+    ic.util.step(.WaitingHealth, "waiting for the sandbox daemon to come up…")
+    ic.platform.Reports.stage("waiting-health")
+    // The sandbox's report key, kept for a later `ic sandbox fix` that finds Docker down and the env unreadable.
+    ic.sandbox.fix.report.remember(slug, .Some(id.connect_token.clone()), .Some(setup.told.platform_url.clone()))
+    come_up(container, old, log)?
+
+    let synced = synced_folder(setup, container)
+    verified(setup, synced)?
+    ic.platform.Reports.stage("done")
+    connect_device(setup, old, container)
+    ending(slug, container, id.public_url())
+}
+
+/// If OTHER sandboxes already exist, one more is not silently started beside them: they are named, and the person
+/// continues, cleans some up first, or quits (false). With no terminal it goes on: an explicitly requested create must
+/// not block automation.
+priv fn beside_the_others(slug: str) -> bool needs { ic.Device } fails { ic.Fail } {
+    let others = [other.clone() for other in ic.sandbox.list_slugs() if other != slug]
+    if others.len() == 0 { return true }
+    let named = ["$other (${ic.sandbox.container_status(other)})" for other in others]
+    ic.ui.Screen.note("This device already has ${ic.util.plural(others.len(), "other sandbox")}: ${std.text.join(named, ", ")}. This sets up a new one alongside them.")
+    if !ic.tty.Person.present() {
+        ic.ui.Screen.warn("Nobody is at this terminal to ask, so the new sandbox is set up alongside them. -y says so without this note.")
+        return true
+    }
+    let picked = ic.ui.pick("Go on?", [("Set up the new one alongside them", ""), ("Remove some of them first", "")], false)?
+    let .Some(choice) = picked else { return false }
+    if choice == [1] { ic.sandbox.remove.run(ic.sandbox.remove.Args { slugs: [] })? }
+    true
+}
+
+/// The logins volume (or folder) the sandbox shares, when it has one: what this run was told, else what the container it
+/// replaces mounts.
+fn auth_source(setup: Setup, old: Option<Replaced>) -> Option<str> {
+    if setup.told.agent_auth_volume is .Some(_) { return setup.told.agent_auth_volume.clone() }
+    if old is .Some(before) { before.agent_auth.clone() } else { .None }
+}
+
+/// A replace keeps the at-rest key its container mounts, an operator's own file wins, and anything else gets ic's own.
+/// It is made just before the container starts.
+priv fn key_for(setup: Setup, old: Option<Replaced>) -> ic.sandbox.at_rest.Source needs { ic.Device } fails { ic.Fail } {
+    let replaced: Option<ic.sandbox.at_rest.Old> = if old is .Some(before) {
+        .Some(ic.sandbox.at_rest.Old {
+            mounted: before.at_rest_key.clone(),
+            env: before.env.clone(),
+            compose: ic.sandbox.compose.labels_of(ic.sandbox.container_of(setup.slug)).owned(),
+        })
+    } else {
+        .None
+    }
+    ic.sandbox.at_rest.decide(setup.slug, replaced, auth_source(setup, old), setup.told.key_file)?
+}
+
+/// The image the sandbox starts from, on this machine: the one a replaced sandbox runs (its environment build included)
+/// unless SANDBOX_IMAGE names another. Resolved up front, so a slow first pull does not look like a hang.
+priv fn image_for(setup: Setup, old: Option<Replaced>, log: ic.logfile.Log) -> str
+    needs { ic.Device, ic.platform.Reports } fails { ic.Fail }
+{
+    let kept: Option<str> = if old is .Some(before) { before.kept_image(setup.told.image) } else { .None }
+    let image = kept.clone() ?? setup.told.image.clone() ?? "ghcr.io/intentic/sandbox:stable"
+    ic.platform.Reports.stage("pulling-image")
+    let here = ic.docker.image_exists(image)
+    // A program drawing this run's bar planned on a whole download; what is here already takes no time.
+    if here {
+        for step in ic_client.setup_plan(ic_client.SetupInput { image_ready: true }) {
+            if step.phase is .PullingImage { ic.ui.Screen.reweigh(step.phase.id(), step.weight) }
+        }
+    }
+    if kept is .Some(_) {
+        if here {
+            ic.util.step(.PullingImage, "using the image this sandbox runs ($image).")
+            return image
+        }
+        if is_registryless(image) {
+            fail ic.Fail { said: "the image this sandbox runs ($image) is no longer on this machine, so it cannot be reinstalled as it is. Nothing was changed.\n       Run `ic sandbox update ${setup.slug}` first, or name the image to use in SANDBOX_IMAGE." }
+        }
+    }
+    // A COPY THIS MACHINE HOLDS IS ASKED ABOUT, NEVER TRUSTED AS CURRENT: one an earlier install or a removed sandbox
+    // left can be releases behind, and a fresh install would welcome its person into a sandbox with an update to take.
+    // The pull is the registry's answer: seconds when the copy is current, only the new layers when the tag moved, and
+    // the copy itself when the registry cannot be reached. Anything fetched ahead for it is then a second copy nothing
+    // will read.
+    let fetched = if here { try fetch_image(image, log) } else { try fetch_absent_image(image, log) }
+    if fetched is .Err(stop) {
+        // The report keeps the fix apart from what happened, so the wizard shows it as the fix.
+        ic.platform.Reports.stopped(stop.problem(), stop.remedy)
+        fail stop.fail()
+    }
+    if here { ic.image_cache.discard(image) }
+    image
+}
+
+/// Waits for the daemon. A replacement is held to what a recreate holds its new version to, with the same way back: the
+/// old container returns unless the new one answers AND commits its state journal.
+priv fn come_up(container: str, old: Option<Replaced>, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let answered = try ic.health.wait_answering(container, log, "")
+    let .Some(before) = old else {
+        let _ = answered?
+        return
+    }
+    let ready: Result<(), ic.Fail> = match answered {
+        .Ok(said) => try ic.health.wait_ready(container, said),
+        .Err(stop) => .Err(stop.clone()),
+    }
+    if ready is .Err(stop) {
+        log.section("container logs ($container)")
+        ic.docker.logs_into(container, "500", log)
+        fail ic.Fail { said: "${stop.said}${before.put_back(stop.said, log)}" }
+    }
+    before.let_go()
+}
+
+/// Desktop sync chosen at setup (a folder in SYNC_DIR), BEFORE the postflight: the folder's sync reaches the daemon over
+/// this machine's Docker and its loopback, never the public address, so its first copy is under way while the edge's DNS
+/// and the public URL are checked, which can take up to two minutes. Answers whether it syncs.
+priv fn synced_folder(setup: Setup, container: str) -> bool needs { ic.Device } {
+    let id = setup.id
+    if setup.told.sync_dir is .None || id.sync_pair_token.len() == 0 || id.sandbox_hostname.len() == 0 { return false }
+    if run_desktop_sync(container, id.public_url(), id.sync_pair_token, setup.told.sync_dir, setup.told.placed) { return true }
+    ic.ui.Screen.unfinished("folder-sync", sync_unfinished(setup.told.placed))
+    false
+}
+
+/// How long the links between here and the sandbox get to settle.
+const PATIENCE: std.time.Duration = std.time.seconds(120)
+
+/// A daemon answering INSIDE the container proves only half the chain. With a wizard watching, a broken link is the
+/// setup's failure; without one it is a warning.
+priv fn verified(setup: Setup, synced: bool) needs { ic.Device, ic.platform.Reports } fails { ic.Fail } {
+    ic.util.step(.Verifying, "verifying the sandbox is reachable end to end…")
+    ic.platform.Reports.stage("verifying")
+    let url = setup.id.public_url()
+    let findings = ic.sandbox.doctor.verify_chain(setup.slug, if url.len() > 0 { .Some(url) } else { .None }, PATIENCE)?
+    let .Some(summary) = ic.checks.failure_summary(findings) else { return }
+    if setup.coded {
+        ic.platform.Reports.findings_failed("verifying", ic.checks.wire_failures(findings))
+        let folder = if synced { ", and your folder syncs with it" } else { "" }
+        fail ic.Fail { said: "$summary\nThe sandbox itself is running on this machine$folder — fix the above, then re-check with: ic sandbox doctor ${setup.slug}" }
+    }
+    ic.ui.Screen.warn("the sandbox is running, but the links above are not reachable from this machine — re-check any time with: ic sandbox doctor ${setup.slug}")
+}
+
+/// Connects this machine as a device: not gated on an opt-in, unlike the sync, because it needs no decision from the
+/// person.
+priv fn connect_device(setup: Setup, old: Option<Replaced>, container: str) needs { ic.Device } {
+    let id = setup.id
+    if old is .Some(before) && connected_device(before.env) is .Some(label) {
+        // Enrolling again would pair a second device for the same machine, one no card grants, and move this machine's
+        // link off the device the owner already set up (the machine agent keeps one link per sandbox).
+        ic.ui.Screen.note("this device stays connected as $label; nothing to pair again.")
+        return
+    }
+    if id.host_pair_token.len() == 0 || id.sandbox_hostname.len() == 0 { return }
+    if !run_host_agent(container, id.public_url(), id.host_pair_token) {
+        ic.ui.Screen.warn("this device wasn't connected, so its sandboxes won't be manageable from your browser. Add it any time from Capabilities.")
+    }
+}
+
+/// What this run can promise about reachability: nothing to say when it has all three, and otherwise which half is
+/// missing. An address without a grant is one that will answer 502, not a reachable sandbox.
+fn reachability_warning(hostname: str, grant: str, ingress: str) -> Option<str> {
+    if hostname.len() == 0 {
+        return .Some("no public address — this sandbox will answer on this machine only (loopback).\nTake its setup command from https://app.intentic.dev again for one that carries it, or publish it behind your own domain.")
+    }
+    if grant.len() > 0 && ingress.len() > 0 { return .None }
+    let missing = if grant.len() > 0 {
+        "no edge to dial"
+    } else if ingress.len() > 0 {
+        "no reachability grant"
+    } else {
+        "no reachability grant and no edge to dial"
+    }
+    .Some("$missing — this sandbox will answer on this machine only, and https://$hostname will answer 502 for as long as that is true.\nTake its setup command from https://app.intentic.dev again, unless you front that address yourself.")
+}
+
+/// The ending, ranked: the verdict and where to go, then what a person may want later. A log gets plain sentences, one
+/// after the other.
+priv fn ending(slug: str, container: str, public_url: str) needs { ic.ui.Screen, std.sys.Env } {
+    let logs = ic.logfile.log_dir()
+    let here_only = "Your sandbox answers on this device only. Open it from the platform on this device."
+    if ic.ui.Screen.mode() is .Rich {
+        let footnotes: Vec<(str, str)> = [
+            ("its logs", "docker logs -f $container"),
+            ("stop it", "docker stop $container"),
+            ("remove it", "ic sandbox remove $slug -y"),
+            ("setup log", logs),
+        ]
+        let instruction = if public_url.len() == 0 {
+            here_only.clone()
+        } else {
+            "Go back to your browser: your sandbox announces itself and setup continues there."
+        }
+        let address: Option<str> = if public_url.len() == 0 { .None } else { .Some(public_url.clone()) }
+        ic.ui.Screen.finished("Your sandbox is running.", address, instruction, footnotes)
+        return
+    }
+    ic.ui.Screen.plain("intentic sandbox started.")
+    if public_url.len() == 0 {
+        ic.ui.Screen.plain(here_only)
+    } else {
+        ic.ui.Screen.plain("Your sandbox will be reachable at $public_url (DNS may take a few seconds to propagate).")
+        ic.ui.Screen.plain("Return to the platform: your sandbox announces itself and setup continues automatically.")
+    }
+    ic.ui.Screen.plain("Logs: docker logs -f $container (connect logs: $logs)")
+    ic.ui.Screen.plain("Stop (keeps your /work): docker stop $container")
+    ic.ui.Screen.plain("Remove this sandbox (its /work is kept for ${ic.sandbox.trash.GRACE_DAYS} days): ic sandbox remove $slug -y")
+}

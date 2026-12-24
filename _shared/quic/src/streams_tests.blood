@@ -1,0 +1,331 @@
+/// Streams and datagrams, over a network that behaves and over one that does not.
+namespace quic
+
+test "bytes arrive whole and in order both ways, whatever the network does to the packets" (seed: u64) {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let weather = Weather { latency: 20 * MILLISECOND, jitter: 15 * MILLISECOND, lost: 30, twice: 30, damaged: 20 }
+        for congestion in [Congestion.Bbr, Congestion.Cubic, Congestion.NewReno] {
+            let w = joined(Limits {}, Config { congestion }, weather, seed)?
+            defer world_free(move w)
+            let up = pattern(150_000, seed)
+            let down = pattern(150_000, seed + 1)
+            let stream = w.client.open(w.at_client, false)?
+            let sent_up = feed(mut w.client, w.at_client, stream, up, 0)?
+            let sent_down: u64 = 0
+            let got_up: Vec<u8> = []
+            let got_down: Vec<u8> = []
+            let gone: u64 = 0
+            let done = world_run(mut w, 120 * SECOND, { mut w, at_server, event =>
+                let .Stream { conn, stream, change } = event else { return false }
+                if at_server {
+                    if change.opened || change.writable { sent_down = feed(mut w.server, conn, stream, down, sent_down)? }
+                    if change.readable { let _ = drain(mut w.server, conn, stream, mut got_up)? }
+                } else {
+                    if change.writable { sent_up = feed(mut w.client, conn, stream, up, sent_up)? }
+                    if change.readable { let _ = drain(mut w.client, conn, stream, mut got_down)? }
+                }
+                if change.gone { gone += 1 }
+                gone == 2
+            })?
+            assert done
+            assert got_up == up
+            assert got_down == down
+            // Neither side keeps anything of a stream that is over.
+            assert w.client.stats(w.at_client)?.lost_packets + w.server.stats(w.at_server)?.lost_packets > 0
+        }
+    }
+}
+
+test "keys change under a transfer without losing a byte" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config {}, Weather { jitter: 3 * MILLISECOND, lost: 10 }, 5)?
+        defer world_free(move w)
+        let data = pattern(1_500_000, 5)
+        let stream = w.client.open(w.at_client, true)?
+        let sent = feed(mut w.client, w.at_client, stream, data, 0)?
+        let got: Vec<u8> = []
+        let changes: u64 = 0
+        let done = world_run(mut w, 120 * SECOND, { mut w, at_server, event =>
+            let .Stream { conn, stream, change } = event else { return false }
+            if at_server { return change.readable && drain(mut w.server, conn, stream, mut got)? == End.Finished }
+            if change.writable {
+                sent = feed(mut w.client, conn, stream, data, sent)?
+                let now = w.now
+                if (try w.client.update_keys(conn, now)).is_ok() { changes += 1 }
+            }
+            false
+        })?
+        assert done
+        assert got == data
+        assert changes >= 2
+    }
+}
+
+test "a reader that does not read holds the writer up, and going on lets it go on" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let config = Config { stream_window: 100_000, window: 150_000, stream_send_buffer: 70_000, send_buffer: 90_000 }
+        let w = joined(Limits {}, config, Weather {}, 1)?
+        defer world_free(move w)
+        let data = pattern(1_000_000, 1)
+        let streams = [w.client.open(w.at_client, true)?, w.client.open(w.at_client, true)?]
+        let sent: [u64; 2] = [0, 0]
+        for i in 0..2 { sent[i] = feed(mut w.client, w.at_client, streams[i], data, 0)? }
+        assert sent[0] == 65536
+        assert !world_run(mut w, 20 * SECOND, { mut w, at_server, event =>
+            if event is .Stream { conn, stream, change } && !at_server && change.writable {
+                let i = if stream == streams[0] { 0u64 } else { 1 }
+                sent[i] = feed(mut w.client, conn, stream, data, sent[i])?
+            }
+            false
+        })?
+        // As much as the reader's windows and the writer's buffers hold, and no more.
+        let there = w.server.readable(w.at_server, streams[0])?.bytes + w.server.readable(w.at_server, streams[1])?.bytes
+        assert there == 150_000
+        assert sent[0] + sent[1] > 150_000
+        assert sent[0] + sent[1] <= 150_000 + 90_000
+        let held = w.server.memory()
+        assert held > 150_000
+        assert held < 600_000
+
+        let got: [Vec<u8>; 2] = [[], []]
+        for i in 0..2 { let _ = drain(mut w.server, w.at_server, streams[i], mut got[i])? }
+        let ended: u64 = 0
+        assert world_run(mut w, 60 * SECOND, { mut w, at_server, event =>
+            let .Stream { conn, stream, change } = event else { return false }
+            let i = if stream == streams[0] { 0u64 } else { 1 }
+            if at_server {
+                if change.readable && drain(mut w.server, conn, stream, mut got[i])? == End.Finished { ended += 1 }
+            } else if change.writable {
+                sent[i] = feed(mut w.client, conn, stream, data, sent[i])?
+            }
+            ended == 2
+        })?
+        assert got[0] == data
+        assert got[1] == data
+        assert w.server.memory() < held
+    }
+}
+
+test "a reset cuts the reader short and a stop the writer, with their codes" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config {}, Weather {}, 1)?
+        defer world_free(move w)
+        let conn = w.at_client
+        let stream = w.client.open(conn, false)?
+        let _ = w.client.write(conn, stream, pattern(10_000, 1))?
+        assert world_run(mut w, SECOND, { _, at_server, event => at_server && event is .Stream { .. } })
+        w.client.reset(conn, stream, 77)?
+        assert (try w.client.write(conn, stream, b"more")).err() == .Some(Refusal.Finished)
+        let seen: Option<Change> = .None
+        assert world_run(mut w, SECOND, { _, at_server, event =>
+            if at_server && event is .Stream { change, .. } && change.reset is .Some(_) { seen = .Some(change) }
+            seen is .Some(_)
+        })
+        assert (seen ?? Change {}).reset == .Some(77)
+        let buffer: [u8; 100] = [0; 100]
+        assert w.server.read(w.at_server, stream, mut buffer)? == Read { bytes: 0, end: .Reset { code: 77 } }
+        // The other way still goes, until its reader wants no more.
+        assert w.server.write(w.at_server, stream, b"answer")? == 6
+        w.client.stop(conn, stream, 78)?
+        let stopped = false
+        let gone: u64 = 0
+        assert world_run(mut w, SECOND, { _, at_server, event =>
+            let .Stream { change, .. } = event else { return false }
+            if at_server && change.stopped is .Some(code) { stopped = code == 78 }
+            if change.gone { gone += 1 }
+            gone == 2
+        })
+        assert stopped
+        assert (try w.server.write(w.at_server, stream, b"more")).err() == .Some(Refusal.Unknown)
+    }
+}
+
+test "streams that are cut short give back what they held of the connection's window" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let config = Config { stream_window: 60_000, window: 100_000 }
+        let w = joined(Limits {}, config, Weather { lost: 20 }, 3)?
+        defer world_free(move w)
+        let conn = w.at_client
+        // Fifty times 60 KB is thirty times the window: none of them may keep its part.
+        for turn in 0..50 {
+            let stream = w.client.open(conn, true)?
+            let _ = w.client.write(conn, stream, pattern(60_000, 1))?
+            let _ = world_run(mut w, 30 * MILLISECOND, { _, _, _ => false })
+            // By the writer, and by the reader.
+            if turn % 2 == 0 {
+                let _ = try w.client.reset(conn, stream, 1)
+            } else if (try w.server.stop(w.at_server, stream, 2)).is_err() {
+                let _ = try w.client.reset(conn, stream, 1)
+            }
+            let _ = world_run(mut w, 200 * MILLISECOND, { mut w, at_server, event =>
+                if at_server && event is .Stream { conn, stream, change } && change.readable {
+                    let none: [u8; 0] = []
+                    let _ = try w.server.read(conn, stream, mut none)
+                }
+                false
+            })
+        }
+        let data = pattern(300_000, 9)
+        let stream = w.client.open(conn, true)?
+        let sent = feed(mut w.client, conn, stream, data, 0)?
+        let got: Vec<u8> = []
+        assert world_run(mut w, 60 * SECOND, { mut w, at_server, event =>
+            let .Stream { conn, stream: at, change } = event else { return false }
+            if at != stream { return false }
+            if at_server { return change.readable && drain(mut w.server, conn, at, mut got)? == End.Finished }
+            if change.writable { sent = feed(mut w.client, conn, at, data, sent)? }
+            false
+        })?
+        assert got == data
+    }
+}
+
+test "thousands of streams go through a limit of a hundred at once" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config { bidi_streams: 100 }, Weather { jitter: MILLISECOND, lost: 5 }, 2)?
+        defer world_free(move w)
+        let conn = w.at_client
+        let asked: u64 = 0
+        let answered: u64 = 0
+        let most: u64 = 0
+        let parts: Map<(bool, u64), Vec<u8>> = Map.new()
+        while asked < 100 {
+            let stream = w.client.open(conn, false)?
+            let _ = feed(mut w.client, conn, stream, pattern(300, stream), 0)?
+            asked += 1
+        }
+        assert (try w.client.open(conn, false)).err() == .Some(Refusal.Blocked)
+        // One way is counted apart from both.
+        let _ = w.client.open(conn, true)?
+        assert world_run(mut w, 60 * SECOND, { mut w, at_server, event =>
+            if event is .Streams { conn, unidirectional } {
+                assert !at_server && !unidirectional
+                while asked < 3000 {
+                    let .Ok(stream) = try w.client.open(conn, false) else { break }
+                    let _ = feed(mut w.client, conn, stream, pattern(300, stream), 0)?
+                    asked += 1
+                }
+                if asked - answered > most { most = asked - answered }
+            }
+            let .Stream { conn, stream, change } = event else { return false }
+            if !change.readable { return false }
+            let got = parts.remove((at_server, stream)) ?? []
+            let end = if at_server { drain(mut w.server, conn, stream, mut got)? } else { drain(mut w.client, conn, stream, mut got)? }
+            if end == End.Open {
+                parts.insert((at_server, stream), move got)
+                return false
+            }
+            assert got == pattern(300, stream)
+            if at_server { let _ = feed(mut w.server, conn, stream, got, 0)? } else { answered += 1 }
+            answered == 3000
+        })?
+        assert most <= 100
+        // What the last of them left behind goes with the acknowledgements.
+        let _ = world_run(mut w, SECOND, { _, _, _ => false })
+        assert w.server.memory() < 200_000
+        assert w.client.memory() < 200_000
+    }
+}
+
+test "a stream that yields waits until the others have nothing to send" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config {}, Weather {}, 1)?
+        defer world_free(move w)
+        let conn = w.at_client
+        let bulk = w.client.open(conn, true)?
+        let data = pattern(3_000_000, 1)
+        w.client.set_yielding(conn, bulk, true)?
+        let sent = w.client.write(conn, bulk, data)?
+        let asked: u64 = 0
+        let asked_at: u64 = 0
+        let slowest: u64 = 0
+        let bytes: u64 = 0
+        assert world_run(mut w, 60 * SECOND, { mut w, at_server, event =>
+            let .Stream { conn, stream, change } = event else { return false }
+            if !at_server {
+                if stream == bulk && change.writable {
+                    sent += w.client.write(conn, bulk, data[sent..])?
+                    if asked_at == 0 && asked < 20 {
+                        // A key pressed while the transfer has as much waiting as it may.
+                        let key = w.client.open(conn, true)?
+                        let _ = feed(mut w.client, conn, key, [1u8], 0)?
+                        asked_at = w.now
+                        asked += 1
+                    }
+                }
+                return false
+            }
+            if !change.readable { return false }
+            let got: Vec<u8> = []
+            let _ = drain(mut w.server, conn, stream, mut got)?
+            if stream == bulk {
+                bytes += got.len()
+            } else {
+                if w.now - asked_at > slowest { slowest = w.now - asked_at }
+                asked_at = 0
+            }
+            bytes == data.len()
+        })?
+        assert asked > 5
+        // One way takes 5 ms: the key was in the very next packet.
+        assert slowest <= 7 * MILLISECOND
+    }
+}
+
+test "datagrams arrive as they were sent, and only where they are taken" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config { datagrams: true }, Weather {}, 1)?
+        defer world_free(move w)
+        let conn = w.at_client
+        let room = w.client.datagram_room(conn)?
+        assert room > 1100
+        assert room <= 1452
+        w.client.send_datagram(conn, pattern(room, 1))?
+        w.client.send_datagram(conn, [])?
+        w.client.send_datagram(conn, b"last")?
+        assert (try w.client.send_datagram(conn, pattern(room + 1, 1))).err() == .Some(Refusal.TooLarge)
+        assert world_run(mut w, SECOND, { _, at_server, event => at_server && event is .Datagram { .. } })
+        let buffer: [u8; 1500] = [0; 1500]
+        let small: [u8; 10] = [0; 10]
+        assert (try w.server.read_datagram(w.at_server, mut small)).err() == .Some(Refusal.TooLarge)
+        assert w.server.read_datagram(w.at_server, mut buffer)? == .Some(room)
+        assert buffer[..room].to_vec() == pattern(room, 1)
+        assert w.server.read_datagram(w.at_server, mut buffer)? == .Some(0)
+        assert w.server.read_datagram(w.at_server, mut buffer)? == .Some(4)
+        assert w.server.read_datagram(w.at_server, mut buffer)? is .None
+        // Nobody reads: the oldest go, and memory stays where it is.
+        for _ in 0..2000 {
+            w.client.send_datagram(conn, pattern(1000, 1))?
+            let _ = world_run(mut w, 100_000, { _, _, _ => false })
+        }
+        let _ = world_run(mut w, SECOND, { _, _, _ => false })
+        assert w.server.memory() < 700_000
+
+        let w = joined(Limits {}, Config {}, Weather {}, 1)?
+        defer world_free(move w)
+        assert w.client.datagram_room(w.at_client)? == 0
+        assert (try w.client.send_datagram(w.at_client, b"x")).err() == .Some(Refusal.TooLarge)
+    }
+}
+
+test "a stream is only what its kind and its side make it" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config {}, Weather {}, 1)?
+        defer world_free(move w)
+        let conn = w.at_client
+        let one_way = w.client.open(conn, true)?
+        let both = w.client.open(conn, false)?
+        assert is_bidirectional(both) && !is_bidirectional(one_way)
+        assert is_client_stream(both) && is_client_stream(one_way)
+        let buffer: [u8; 10] = [0; 10]
+        assert (try w.client.read(conn, one_way, mut buffer)).err() == .Some(Refusal.Invalid)
+        assert (try w.client.stop(conn, one_way, 0)).err() == .Some(Refusal.Invalid)
+        assert (try w.client.read(conn, 4000, mut buffer)).err() == .Some(Refusal.Unknown)
+        assert (try w.client.reset(conn, both, NEVER)).err() == .Some(Refusal.Invalid)
+        w.client.finish(conn, one_way)?
+        assert (try w.client.finish(conn, one_way)).err() == .Some(Refusal.Finished)
+        assert world_run(mut w, SECOND, { _, at_server, event => at_server && event is .Stream { .. } })
+        assert (try w.server.write(w.at_server, one_way, b"x")).err() == .Some(Refusal.Invalid)
+        assert w.server.read(w.at_server, one_way, mut buffer)? == Read { bytes: 0, end: .Finished }
+    }
+}

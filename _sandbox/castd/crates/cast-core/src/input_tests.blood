@@ -1,0 +1,137 @@
+namespace cast.input
+
+test "a trackpad's small steps add up to whole wheel clicks" {
+    let acc: ScrollAcc = ScrollAcc.new()
+    let clicks: i64 = 0
+    // 50 steps of 7.2 units: 360 units, three notches, sent as each one fills.
+    for _ in 0..50u32 { clicks += acc.take(0.0, 7.2, NOTCH).y }
+    assert clicks == 3
+    assert acc.y.abs() < 1e-9
+}
+
+test "nothing scrolled is ever dropped" {
+    let dxs: [f64; 5] = [3.3, -0.25, 240.0, -500.1, 1e-3]
+    let dys: [f64; 5] = [-150.7, 0.9, 13.0, -0.05, 119.999]
+    for quantum in [NOTCH, 1.0] {
+        let acc: ScrollAcc = ScrollAcc.new()
+        let sent: ScrollAcc = ScrollAcc.new()
+        let given: ScrollAcc = ScrollAcc.new()
+        for i in 0..5u64 {
+            given.x += dxs[i]
+            given.y += dys[i]
+            let n: Steps = acc.take(dxs[i], dys[i], quantum)
+            sent.x += n.x.to_f64() * quantum
+            sent.y += n.y.to_f64() * quantum
+            assert acc.x.abs() < quantum && acc.y.abs() < quantum
+        }
+        assert (sent.x + acc.x - given.x).abs() < 1e-9
+        assert (sent.y + acc.y - given.y).abs() < 1e-9
+    }
+}
+
+test "a reversal spends the remainder first" {
+    let acc: ScrollAcc = ScrollAcc.new()
+    assert acc.take(0.0, 100.0, NOTCH) == Steps { x: 0, y: 0 }
+    // 100 owed down, 30 up: 70 still owed, no click either way.
+    assert acc.take(0.0, -30.0, NOTCH) == Steps { x: 0, y: 0 }
+    assert (acc.y - 70.0).abs() < 1e-9
+    assert acc.take(0.0, 50.0, NOTCH) == Steps { x: 0, y: 1 }
+}
+
+test "garbage scroll values are ignored" {
+    let acc: ScrollAcc = ScrollAcc.new()
+    assert acc.take(std.f64.NAN, std.f64.INFINITY, NOTCH) == Steps { x: 0, y: 0 }
+    assert acc == ScrollAcc.new()
+}
+
+test "altgr reported as ctrl alt is recognised" {
+    for key in ["ą", "@", "€"] { assert is_altgr_character(key, true, true) }
+    for key in ["a", "1", "Delete", "", "\u{85}", "\n"] { assert !is_altgr_character(key, true, true) }
+    assert !is_altgr_character("ą", false, true)
+}
+
+/// What the recording sink was handed.
+priv shareable service Seen {
+    fn log() -> Vec<str>;
+    /// Lets the sink go on past the key `slow`.
+    fn open_gate();
+}
+
+/// Records what the input task hands it, batch by batch; holds the first `slow` key until the gate opens.
+priv layer Recorder: InputSink, Seen {
+    let seen: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    let gate: std.sync.WaitFlag = std.sync.WaitFlag.new()
+
+    fn types_key(key: str, _code: Option<str>) -> bool { key != "Dead" }
+    fn handle(event: InputEvent) {
+        if event is .Key(k) && k.key == "slow" { let _ = gate.wait_timeout(10_000_000_000) }
+        let what: str = match event {
+            .Mouse(m) => "move ${m.x},${m.y}",
+            .Key(k) => "key ${k.key}",
+            .Shutdown => "shutdown",
+            _ => "other",
+        }
+        seen.with({ mut l => l.push(what.clone()) })
+    }
+    fn flush() { seen.with({ mut l => l.push("flush") }) }
+    fn log() -> Vec<str> { seen.with({ mut l => l.clone() }) }
+    fn open_gate() { gate.notify_all() }
+}
+
+priv fn move_to(x: i32) -> InputEvent {
+    .Mouse(Mouse { client: 1, action: .Move, x, y: 0, button: .None, buttons: .None, mods: Mods.none() })
+}
+
+priv fn press(key: str) -> InputEvent {
+    .Key(Key {
+        client: 1,
+        key: key.clone(),
+        code: .None,
+        id: key.clone(),
+        action: .Press,
+        mods: Mods.none(),
+        altgr: false,
+    })
+}
+
+test "the input task keeps order and collapses queued moves" {
+    let input: Input = Input.new()
+    provide { std.tasks.PoolTasks, Recorder } {
+        assert InputSink.types_key("a", .None) && !InputSink.types_key("Dead", .None)
+        scope {
+            let task = fork { input.run() }
+            // The sink is busy with the first key while the rest queue up behind it: one batch.
+            input.send(press("slow"))
+            input.send(move_to(1))
+            input.send(move_to(2))
+            input.send(move_to(3))
+            input.send(press("a"))
+            input.send(move_to(4))
+            Seen.open_gate()
+            // It says when it has handled the shutdown and flushed: no waiting on a clock.
+            assert input.shutdown(10_000_000_000)
+            task.join_ok()
+        }
+        assert Seen.log().filter({ what => what != "flush" })
+            == ["key slow", "move 3,0", "key a", "move 4,0", "shutdown"]
+    }
+    input.release()
+}
+
+test "shutdown returns once the task has released everything" {
+    let input: Input = Input.new()
+    provide { std.tasks.PoolTasks, Recorder } {
+        scope {
+            let task = fork { input.run() }
+            input.send(press("a"))
+            assert input.shutdown(10_000_000_000)
+            // What comes after a shutdown is not pressed again.
+            input.send(press("b"))
+            task.join_ok()
+        }
+        let log: Vec<str> = Seen.log()
+        assert log.contains("key a") && !log.contains("key b")
+        assert log[log.len() - 2] == "shutdown" && log[log.len() - 1] == "flush"
+    }
+    input.release()
+}

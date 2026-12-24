@@ -1,0 +1,241 @@
+/// Which tunnel serves which sandbox on this machine, per slot, and who dialled it. One holder per sandbox (2026-10-05): a
+/// registration from a netd of another instance than one already holding the sandbox, whose carrier is alive, is refused
+/// (`Elsewhere`), so two containers holding one grant no longer trade the tunnel every minute. A netd naming no instance
+/// predates instances and keeps the old rule: the newest registration for an id and slot takes it and closes the older with
+/// `tunnel.DISPLACED`, whose teardown then cannot evict it. The same instance replaces its own older registration the same
+/// way. Every arrival and departure, in any slot, is the cluster's news, with when it registered and who dialled it, so a
+/// peer orders what it hears and knows a sandbox held only over QUIC.
+///
+/// Nothing here touches a connection: what is to be closed and what the peers are to hear comes back as `Act`s, in the order
+/// they are to happen.
+namespace ingress.registry
+
+/// A tunnel, as the edge's own table knows it. No two are ever the same.
+@derive(Copy, Eq, Show)
+pub struct Tunnel { pub id: u64 }
+
+/// Where a tunnel is held: the interactive socket every netd dials first (`/tunnel/v2`, or a legacy netd's interactive lane,
+/// either one the sandbox's home in the cluster), the bulk socket beside it, or the QUIC connection that carries every
+/// request while it lasts.
+@derive(Copy, Eq, Show, jsonx.Json)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Slot { Socket, Bulk, Quic }
+
+pub const SLOTS: [Slot; 3] = [.Socket, .Bulk, .Quic]
+
+/// The slot as the log spells it.
+pub fn Slot.label(s: Slot) -> str {
+    match s {
+        .Socket => "Socket",
+        .Bulk => "Bulk",
+        .Quic => "Quic",
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Change { Arrived, Left }
+
+/// A registration as the cluster tells it: the sandbox, the slot, when it registered (wall-clock milliseconds), and the netd
+/// that dialled it with where that netd runs.
+@derive(Eq, Show, jsonx.Json)
+pub struct Holding {
+    pub id: str
+    pub slot: Slot
+    pub since: u64
+    @jsonx.Json(omit: true) pub instance: Option<str> = .None
+    @jsonx.Json(omit: true) pub host: str = ""
+}
+
+/// Another live copy of the sandbox holds it: where that copy runs, as its netd named the machine.
+@derive(Eq, Show)
+pub struct Elsewhere { pub instance: str, pub host: str }
+
+/// What a change here asks of the edge.
+@derive(Eq, Show)
+pub enum Act {
+    /// The tunnel is no longer held and its carrier is to go.
+    Close { tunnel: Tunnel, code: u16, reason: str }
+    /// The peers are to hear of it.
+    Tell { change: Change, holding: Holding }
+}
+
+/// A tunnel that asks to be held: netd that dialled it (none for one from before instances), and when, in wall-clock
+/// milliseconds, which machines order registrations by. A socket takes requests at once; a QUIC connection once it answered a
+/// probe (`Registry.prove`), since its handshake and hello cross a path that may carry nothing else.
+pub struct Newcomer { pub tunnel: Tunnel, pub identity: Option<tunnel.Identity>, pub since: u64, pub ready: bool = true }
+
+priv struct Held { slot: Slot, by: Newcomer }
+
+pub struct Admitted {
+    /// Whether it displaced a tunnel in the same slot.
+    pub displaced: bool
+    pub acts: Vec<Act>
+}
+
+pub struct Registry {
+    /// A sandbox's tunnels, one for each slot at most.
+    priv held: std.SecureMap<str, Vec<Held>>
+    /// Sandboxes with a socket tunnel.
+    priv sockets: u64 = 0
+}
+
+pub fn Registry.new(key: std.crypto.SipKey) -> Registry { Registry { held: std.SecureMap.with_key(key) } }
+
+/// Whether a netd of `identity` would be refused `id` here: another instance holds a slot of it and its carrier is alive.
+/// Asked before an upgrade is answered, so a refused netd hears 409 rather than a 101 and a close; a netd naming none is
+/// never refused.
+pub fn Registry.held_elsewhere(r: Registry, id: str, identity: Option<tunnel.Identity>, is_alive: Tunnel -> bool) -> Option<Elsewhere> {
+    let .Some(newcomer) = identity else { return .None }
+    let .Some(all) = r.held.get_view_str(id) else { return .None }
+    for held in all.view_of() {
+        if held.keeps_out(newcomer) && is_alive(held.by.tunnel) { return held.elsewhere() }
+    }
+    .None
+}
+
+/// Whether this one keeps `newcomer` out while its carrier is alive: another instance's, from another place. One machine's
+/// environment cannot run two copies of a sandbox at once (one engine, one container name), so a new instance from the very
+/// place the holder runs is that container started again after a crash or a recreate: it replaces the holder instead of
+/// waiting out the old carrier's silence, which a refusal's backoff would stretch to minutes of downtime. Only a place both
+/// netd instances named counts; two machines labelled alike stay newest-wins.
+priv fn Held.keeps_out(h: Held, newcomer: tunnel.Identity) -> bool {
+    let .Some(holder) = h.by.identity else { return false }
+    let same_place: bool = holder.host != "" && holder.host == newcomer.host
+    holder.instance != newcomer.instance && !same_place
+}
+
+priv fn Held.elsewhere(h: Held) -> Option<Elsewhere> {
+    let .Some(holder) = h.by.identity else { return .None }
+    .Some(Elsewhere { instance: holder.instance.clone(), host: holder.host.clone() })
+}
+
+priv fn Held.holding(h: Held, id: str) -> Holding {
+    match h.by.identity {
+        .Some(who) => Holding { id: id.clone(), slot: h.slot, since: h.by.since, instance: .Some(who.instance.clone()), host: who.host.clone() },
+        .None => Holding { id: id.clone(), slot: h.slot, since: h.by.since },
+    }
+}
+
+/// Takes `id` in `slot` for this tunnel, or refuses it because another live instance holds the sandbox. A registration that
+/// takes the sandbox from another instance (its carriers are all silent, so it is gone) closes what that instance still held
+/// in the other slots.
+pub fn Registry.admit(mut r: Registry, id: str, slot: Slot, move by: Newcomer, is_alive: Tunnel -> bool) -> Admitted fails { Elsewhere } {
+    if r.held_elsewhere(id, by.identity, is_alive) is .Some(elsewhere) { fail elsewhere.clone() }
+    let acts: Vec<Act> = []
+    let kept: Vec<Held> = []
+    let left: Vec<Act> = []
+    let displaced: bool = false
+    let before: Vec<Held> = r.held.remove(id) ?? []
+    for held in move before {
+        if held.slot == slot {
+            displaced = true
+            acts.push(.Close { tunnel: held.by.tunnel, code: tunnel.DISPLACED, reason: "displaced by a newer tunnel" })
+        } else if is_another(held.by.identity, by.identity) {
+            left.push(.Close { tunnel: held.by.tunnel, code: tunnel.DISPLACED, reason: "displaced by another copy that took the sandbox" })
+            left.push(.Tell { change: .Left, holding: held.holding(id) })
+            if held.slot == .Socket { r.sockets -= 1 }
+        } else {
+            kept.push(held)
+        }
+    }
+    if slot == .Socket && !displaced { r.sockets += 1 }
+    acts.append_move(move left)
+    let taken: Held = Held { slot, by }
+    acts.push(.Tell { change: .Arrived, holding: taken.holding(id) })
+    kept.push(taken)
+    r.held.insert(id.clone(), kept)
+    Admitted { displaced, acts }
+}
+
+/// Whether both named an instance, and not the same.
+priv fn is_another(holder: Option<tunnel.Identity>, newcomer: Option<tunnel.Identity>) -> bool {
+    let .Some(one) = holder else { return false }
+    let .Some(other) = newcomer else { return false }
+    one.instance != other.instance
+}
+
+/// The tunnel answered a probe: requests may ride it.
+pub fn Registry.prove(mut r: Registry, id: str, tunnel: Tunnel) {
+    let all: Vec<Held> = r.held.remove(id) ?? []
+    for held in mut all {
+        if held.by.tunnel == tunnel { held.by.ready = true }
+    }
+    if all.len() > 0 { r.held.insert(id.clone(), all) }
+}
+
+/// Gives `id` up only if this tunnel still holds it: a displaced tunnel's teardown runs after its replacement took the id.
+/// What was held is the peers' news.
+pub fn Registry.give_up(mut r: Registry, id: str, tunnel: Tunnel) -> Option<Holding> {
+    let gone: Option<Holding> = .None
+    let all: Vec<Held> = r.held.remove(id) ?? []
+    for i in 0..all.len() {
+        if all[i].by.tunnel != tunnel { continue }
+        gone = .Some(all[i].holding(id))
+        if all[i].slot == .Socket { r.sockets -= 1 }
+        let _ = try all.remove(i)
+        break
+    }
+    if all.len() > 0 { r.held.insert(id.clone(), all) }
+    gone
+}
+
+/// Drops the tunnel in `slot` because a peer's claim beats it. This is no news: the id moved, it did not leave the cluster.
+/// The tunnel that was held is to be closed.
+pub fn Registry.displace(mut r: Registry, id: str, slot: Slot) -> Option<Tunnel> {
+    let .Some(held) = r.find(id, slot) else { return .None }
+    let tunnel: Tunnel = held.by.tunnel
+    let _ = r.give_up(id, tunnel)
+    .Some(tunnel)
+}
+
+priv fn Registry.find(r: Registry, id: str, slot: Slot) -> Option<view Held> {
+    let .Some(all) = r.held.get_view_str(id) else { return .None }
+    for i in 0..all.len() {
+        if all[i].slot == slot { return all.get_view(i) }
+    }
+    .None
+}
+
+/// The tunnel requests to `id` ride in `slot`, once its carrier is ready for them.
+pub fn Registry.lookup(r: Registry, id: str, slot: Slot) -> Option<Tunnel> {
+    let .Some(held) = r.find(id, slot) else { return .None }
+    if held.by.ready { .Some(held.by.tunnel) } else { .None }
+}
+
+/// The tunnel in `slot` and what the cluster is told of it, whether or not it takes requests yet.
+pub fn Registry.holding(r: Registry, id: str, slot: Slot) -> Option<(Tunnel, Holding)> {
+    let .Some(held) = r.find(id, slot) else { return .None }
+    .Some((held.by.tunnel, held.holding(id)))
+}
+
+/// Every tunnel `id` holds, in every slot.
+pub fn Registry.tunnels_of(r: Registry, id: str) -> Vec<Tunnel> {
+    let .Some(all) = r.held.get_view_str(id) else { return [] }
+    [held.by.tunnel for held in all.view_of()]
+}
+
+/// Sandboxes with a socket tunnel here.
+pub fn Registry.size(r: Registry) -> u64 { r.sockets }
+
+/// Sandboxes with a socket tunnel here, the sandbox's home in the cluster.
+pub fn Registry.ids(r: Registry) -> Vec<str> {
+    let ids: Vec<str> = []
+    r.held.for_each { id, all => if all.any({ held => held.slot == .Socket }) { ids.push(id.clone()) } }
+    ids
+}
+
+/// Sandboxes holding anything here, in any slot.
+pub fn Registry.held_ids(r: Registry) -> Vec<str> { r.held.keys_view().to_vec() }
+
+/// Every registration here, in every slot, as the cluster tells it.
+pub fn Registry.holdings(r: Registry) -> Vec<Holding> {
+    let holdings: Vec<Holding> = []
+    r.held.for_each { id, all => for held in all { holdings.push(held.holding(id)) } }
+    holdings
+}
+
+/// Forgets every tunnel, as this process stops: the peers hear nothing of it.
+pub fn Registry.clear(mut r: Registry) {
+    r.held.clear()
+    r.sockets = 0
+}

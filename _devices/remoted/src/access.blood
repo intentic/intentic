@@ -1,0 +1,104 @@
+/// Who may do what on this computer now: the configuration as it stands, and when each uplink's viewers were last
+/// dropped. It opens and closes nothing: it answers which sockets a change ends.
+namespace remoted.access
+
+/// When an uplink's viewers were last dropped, in milliseconds since 1970: every token minted before is refused. The
+/// second one is for tokens that may type alone (`?read_write=1`).
+@derive(Copy)
+priv struct Drops { all: u64 = 0, read_write: u64 = 0 }
+
+pub struct Access {
+    /// The configuration as it stands.
+    pub config: remoted.config.Config = remoted.config.Config {}
+    /// By an uplink's id. One that leaves the configuration keeps its place here: were it forgotten, a token refused
+    /// for the drop would open sockets again once the same sandbox is linked again.
+    priv drops: std.Map<str, Drops> = std.Map.new<str, Drops>()
+}
+
+/// Nobody may do anything yet.
+pub fn Access.new() -> Access { Access {} }
+
+/// An uplink as the configuration has it now.
+pub fn Access.uplink(a: Access, id: str) -> Option<view remoted.config.UplinkConfig> {
+    for i in 0..a.config.uplinks.len() { if a.config.uplinks[i].id == id { return a.config.uplinks.get_view(i) } }
+    .None
+}
+
+/// What the people and the sandbox of an uplink may do now: nothing once it is gone.
+pub fn Access.allow(a: Access, id: str) -> remoted.config.Allow {
+    if a.uplink(id) is .Some(held) { held.allow } else { remoted.config.Allow {} }
+}
+
+/// Whether people's typing on this uplink's terminals reaches them now.
+pub fn Access.takes_typing(a: Access, id: str) -> bool { !a.config.paused && a.allow(id).terminal }
+
+/// Checks a viewer's token against the uplink's key, the subject it must open, and every drop since it was minted.
+/// `now` is milliseconds since 1970.
+pub fn Access.check(a: Access, uplink: remoted.config.UplinkConfig, subject: str, token: str, now: u64) -> remoted.token.Claims
+    needs { awslc.Native } fails { remoted.token.Refused }
+{
+    let .Some(key) = uplink.key() else { fail remoted.token.Refused.BadSignature }
+    let claims: remoted.token.Claims = remoted.token.verify(key, subject, token, now)?
+    let before: u64 = a.config.not_before
+    if a.drops.get_view(uplink.id) is .Some(drops) {
+        before = std.num.max(before, drops.all)
+        if !claims.ro { before = std.num.max(before, drops.read_write) }
+    }
+    if before > 0 && claims.iat < before { fail remoted.token.Refused.Dropped }
+    claims
+}
+
+/// Refuses every token of the uplink minted before `now`, or only those that may type.
+pub fn Access.drop_before(mut a: Access, id: str, read_write_only: bool, now: u64) {
+    let drops: Drops = Drops {}
+    if a.drops.get_view(id) is .Some(held) { drops = held.to_owned() }
+    if read_write_only { drops.read_write = now } else { drops.all = now }
+    a.drops.insert(id.clone(), drops)
+}
+
+/// What a new configuration ends.
+@derive(Eq, Show)
+pub struct Ends {
+    /// Uplinks whose terminals end, and what their viewers are told.
+    pub terminals: Vec<(str, str)> = []
+    /// Whose open sockets are closed with 4001.
+    pub viewers: Vec<Whose> = []
+}
+
+@derive(Eq, Show)
+pub enum Whose {
+    /// The person at this computer ended every session.
+    Everybody
+    /// The uplink is gone.
+    Uplink(str)
+    /// Watching its screens was switched off.
+    Watching(str)
+}
+
+/// Takes the new configuration and says what it ends: a switch turned off ends what it allowed and nothing else.
+pub fn Access.take(mut a: Access, move now: remoted.config.Config) -> Ends {
+    let before: remoted.config.Config = std.mem.replace(mut a.config, move now)
+    let ends: Ends = Ends {}
+    if a.config.not_before > before.not_before { ends.viewers.push(.Everybody) }
+    for uplink in before.uplinks {
+        let .Some(held) = a.uplink(uplink.id) else {
+            ends.terminals.push((uplink.id.clone(), "remote access to this computer was turned off"))
+            ends.viewers.push(.Uplink(uplink.id.clone()))
+            continue
+        }
+        if uplink.allow.terminal && !held.allow.terminal {
+            ends.terminals.push((uplink.id.clone(), "terminals were switched off on this computer"))
+        }
+        // Control switched off leaves its people watching, their input dropped.
+        if uplink.allow.view && !held.allow.view { ends.viewers.push(.Watching(uplink.id.clone())) }
+    }
+    ends
+}
+
+pub fn Whose.is(w: Whose, person: remoted.status.Person) -> bool {
+    match w {
+        .Everybody => true,
+        .Uplink(id) => person.uplink == id,
+        .Watching(id) => person.uplink == id && person.kind != .Terminal,
+    }
+}

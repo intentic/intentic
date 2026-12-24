@@ -1,0 +1,233 @@
+/// Calls to a sandbox's daemon, with the session it takes. A session the daemon refuses is minted afresh and the call made once more,
+/// so a token that ends in the middle of something costs the person nothing.
+namespace mobile
+
+/// Where a daemon is, and the token it takes.
+struct Daemon {
+    base: str
+    token: str
+}
+
+const WITHIN: u64 = 30 * SECOND
+
+/// What a daemon is asked, whoever it is.
+pub struct Route {
+    path: str
+    /// JSON, for a POST.
+    body: Option<str> = .None
+    within: u64 = WITHIN
+}
+
+/// Whose session a call goes on.
+@derive(Copy, Eq)
+pub enum Way {
+    /// One that is held; without one the sandbox has no address yet. The open sandbox's calls: its link mints it, and says why not.
+    Held
+    /// One minted for the call where none is held.
+    Any
+}
+
+fn get(path: str) -> Route { Route { path: path.clone() } }
+
+fn post(path: str, body: str) -> Route { Route { path: path.clone(), body: .Some(body.clone()) } }
+
+fn Daemon.ask(d: Daemon, route: Route) -> mobile.net.Ask {
+    mobile.net.Ask {
+        url: "${d.base}${route.path}"
+        method: if route.body is .Some(_) { .Post } else { .Get }
+        auth: .Bearer(d.token.clone())
+        body: route.body.clone()
+        within: route.within
+    }
+}
+
+/// The session held for `sandbox`.
+fn held_session(core: Core, sandbox: str) -> Option<mobile.wire.DaemonSession> needs { Process, mobile.store.Sqlite, awslc.Native } {
+    let kept = secret(core, session_key(sandbox))?
+    (try jsonx.decode<mobile.wire.DaemonSession>(kept)).ok()
+}
+
+/// `sandbox`'s daemon, once a session is held for it.
+fn daemon(core: Core, sandbox: str) -> Option<Daemon> needs { Process, mobile.store.Sqlite, awslc.Native } {
+    let base: Option<str> = Shared.with_mutex(core.state) { mut s => if s.summary(sandbox) is .Some(summary) { summary.daemon_url.clone() } else { .None } }
+    let base: str = base?
+    .Some(Daemon { base, token: held_session(core, sandbox)?.token })
+}
+
+fn open_sandbox(core: Core) -> str fails { mobile.session.SessionError } {
+    let open: Option<str> = Shared.with_mutex(core.state) { mut s => s.open.clone() }
+    open ?? fail .NoAddress
+}
+
+/// The platform's cookie and `sandbox`'s summary. The sandboxes are looked for in the store too: a notification may have just started
+/// the core.
+fn kept_sandbox(core: Core, sandbox: str) -> (str, mobile.wire.SandboxSummary) needs { Process, mobile.store.Sqlite, awslc.Native } fails { mobile.session.SessionError } {
+    let cookie: Option<str> = Shared.with_mutex(core.state) { mut s => s.cookie() }
+    let cookie: str = cookie ?? secret(core, PLATFORM) ?? fail .SignedOut
+    let found: Option<mobile.wire.SandboxSummary> = Shared.with_mutex(core.state) { mut s => if s.sandboxes.is_empty() { .None } else { s.summary(sandbox) } }
+    if found is .Some(summary) { return (cookie, summary.clone()) }
+    let kept: Vec<mobile.wire.SandboxSummary> = kept_json<Vec<mobile.wire.SandboxSummary>>(core, SANDBOXES) ?? []
+    (cookie, summary_in(kept, sandbox) ?? fail .NoAddress)
+}
+
+/// A session on `summary`'s daemon: the held one while it is worth keeping, or one minted and kept. One thread at a time signs in to a
+/// sandbox, and those behind it take what it got.
+fn session(core: Core, cookie: str, summary: mobile.wire.SandboxSummary, errand: mobile.net.Errand) -> mobile.wire.DaemonSession needs { Means } fails { mobile.session.SessionError } {
+    let door = door(core, "session:${summary.id}")
+    let got = Shared.with_mutex(door) { mut _turn => try session_in(core, cookie, summary, errand) }
+    Shared.release_mutex(move door)
+    got?
+}
+
+priv fn session_in(core: Core, cookie: str, summary: mobile.wire.SandboxSummary, errand: mobile.net.Errand) -> mobile.wire.DaemonSession needs { Means } fails { mobile.session.SessionError } {
+    let held = held_session(core, summary.id)
+    let refused: Option<str> = Shared.with_mutex(core.state) { mut s => s.refused.get_cloned(summary.id) }
+    if refused is .Some(token) && held is .Some(session) && same_token(session.token, token) { held = .None }
+    let got = session_for(core, cookie, summary, held, errand)?
+    if held is .Some(held) && same_token(held.token, got.token) && held.expires_at == got.expires_at { return got }
+    keep_session(core, summary.id, got, errand)
+    got
+}
+
+/// Keeps `got` as `sandbox`'s session. A conversation that waits for this daemon goes on now.
+fn keep_session(core: Core, sandbox: str, got: mobile.wire.DaemonSession, errand: mobile.net.Errand) needs { Process, mobile.store.Sqlite, awslc.Native } {
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            keep_secret(core, session_key(sandbox), jsonx.encode(got))
+            let _ = s.refused.remove(sandbox)
+            if s.is_open(sandbox) { Shared.with_mutex(core.rooms) { mut rooms => rooms.let_in() } }
+        }
+    }
+}
+
+/// Notes that `sandbox`'s daemon refused `token`: the next [[session]] is a new one. The refused one stays in its place until then, so a
+/// call made meanwhile is refused as well and waits for the new one, where with none held it would say that the sandbox has no address.
+fn refuse_session(core: Core, sandbox: str, token: str) { Shared.with_mutex(core.state) { mut s => s.refused.insert(sandbox.clone(), token.clone()) } }
+
+/// Whether the daemon itself refused the token. A 401 page from something in front of it says nothing about the token, and replacing
+/// it while the platform is down would leave nothing to mint a new one with.
+fn token_refused(why: mobile.net.HttpError) -> bool {
+    if why is .Status { status, body } { status == 401 && mobile.net.refusal_names(body, ["code", "error"]) } else { false }
+}
+
+/// `sandbox`'s daemon with a new session, after it refused `token`.
+fn renewed(core: Core, sandbox: str, token: str, errand: mobile.net.Errand) -> Daemon needs { Means } fails { mobile.session.SessionError } {
+    let (cookie, summary) = kept_sandbox(core, sandbox)?
+    refuse_session(core, sandbox, token)
+    let got = session(core, cookie, summary, errand)?
+    Daemon { base: summary.daemon_url.clone() ?? fail .NoAddress, token: got.token }
+}
+
+/// `sandbox`'s daemon and a session for it, whether it is open or not. In a core a notification just started, too.
+fn daemon_any(core: Core, sandbox: str, errand: mobile.net.Errand) -> Daemon needs { Means } fails { mobile.session.SessionError } {
+    let open: bool = Shared.with_mutex(core.state) { mut s => s.is_open(sandbox) }
+    if open && daemon(core, sandbox) is .Some(d) { return Daemon { base: d.base.clone(), token: d.token.clone() } }
+    let (cookie, summary) = kept_sandbox(core, sandbox)?
+    let got = session(core, cookie, summary, errand)?
+    Daemon { base: summary.daemon_url.clone() ?? fail .NoAddress, token: got.token }
+}
+
+/// Asks `sandbox`'s daemon `route`.
+fn told(core: Core, sandbox: str, way: Way, route: Route, errand: mobile.net.Errand) -> mobile.net.Told needs { Means } fails { mobile.session.SessionError } {
+    let first: Daemon = if way == .Held { daemon(core, sandbox) ?? fail .NoAddress } else { daemon_any(core, sandbox, errand)? }
+    let refusal: mobile.net.HttpError = match (try mobile.net.ask(first.ask(route), errand)) {
+        .Ok(told) => return told
+        .Err(why) => why
+    }
+    if !token_refused(refusal) { fail .Http(refusal) }
+    let again = renewed(core, sandbox, first.token, errand)?
+    mobile.net.ask(again.ask(route), errand) catch { why => fail .Http(why) }
+}
+
+/// The same, its answer read.
+fn asked<T: jsonx.Json>(core: Core, sandbox: str, way: Way, route: Route, errand: mobile.net.Errand) -> T needs { Means } fails { mobile.session.SessionError } {
+    let answer = told(core, sandbox, way, route, errand)?
+    answer.read<T>() catch { why => fail .Http(why) }
+}
+
+fn is_status(why: mobile.session.SessionError, wanted: u16) -> bool { if why is .Http(.Status { status, .. }) { status == wanted } else { false } }
+
+// Reads that go at once.
+
+/// What a round of reads asks.
+pub enum Want {
+    Plain(mobile.net.Ask)
+    /// Of a sandbox's daemon.
+    From { sandbox: str, way: Way, route: Route }
+}
+
+/// A round of reads: each thread that works on it takes the next one until there are none.
+pub struct Round {
+    wants: Shared<Vec<Want>>
+    next: Shared<std.sync.Atomic<u64>>
+    answers: Shared<Mutex<Vec<Option<Result<mobile.net.Told, mobile.session.SessionError>>>>>
+    left: Shared<std.sync.Latch>
+    errand: mobile.net.Errand
+}
+
+priv fn Round.share(r: Round) -> Round {
+    Round { wants: r.wants.share(), next: r.next.share(), answers: r.answers.share(), left: r.left.share(), errand: r.errand.share() }
+}
+
+fn Round.release(move r: Round) {
+    let Round { wants, next, answers, left, errand } = move r
+    Shared.release(move wants)
+    Shared.release_with(move next) { move next => { let _ = std.sync.Atomic.into_inner<u64>(move next) } }
+    Shared.release_mutex(move answers)
+    Shared.release(move left)
+    errand.release()
+}
+
+/// What each of `wants` was answered, in their order. At most [[mobile.net.AT_ONCE]] are asked at once, this thread asking its share: with
+/// no thread to spare it asks them all.
+fn read_all(core: Core, move wants: Vec<Want>, errand: mobile.net.Errand) -> Vec<Result<mobile.net.Told, mobile.session.SessionError>> needs { Means } {
+    let count = wants.len()
+    if count == 0 { return [] }
+    let none: Vec<Option<Result<mobile.net.Told, mobile.session.SessionError>>> = []
+    for _ in 0..count { none.push(.None) }
+    let round = Round {
+        wants: Shared.new(wants)
+        next: Shared.new(std.sync.Atomic.new<u64>(0))
+        answers: Shared.new_mutex(none)
+        left: Shared.new(std.sync.Latch.new(count))
+        errand: errand.share()
+    }
+    for _ in 1..std.num.min(count, mobile.net.AT_ONCE) { Tasks.start(core, .Read { round: round.share() }) }
+    round.work(core)
+    Shared.with(round.left) { left => left.wait() }
+    let got: Vec<Option<Result<mobile.net.Told, mobile.session.SessionError>>> = Shared.with_mutex(round.answers) { mut answers => std.mem.take(mut answers) }
+    Round.release(move round)
+    let all: Vec<Result<mobile.net.Told, mobile.session.SessionError>> = []
+    for one in move got { all.push(one ?? .Err(.Http(.Ended))) }
+    all
+}
+
+fn Round.work(r: Round, core: Core) needs { Means } {
+    let count: u64 = Shared.with(r.wants) { wants => wants.len() }
+    loop {
+        let i: u64 = Shared.with(r.next) { next => next.fetch_add(1, .Relaxed) }
+        if i >= count { return }
+        let want: Want = Shared.with(r.wants) { wants => wants[i].clone() }
+        let got: Result<mobile.net.Told, mobile.session.SessionError> = answer_to(core, want, r.errand)
+        Shared.with_mutex(r.answers) { mut answers => if i < answers.len() { answers[i] = .Some(got) } }
+        Shared.with(r.left) { left => left.count_down() }
+    }
+}
+
+priv fn answer_to(core: Core, want: Want, errand: mobile.net.Errand) -> Result<mobile.net.Told, mobile.session.SessionError> needs { Means } {
+    match want {
+        .Plain(what) => match (try mobile.net.ask(what, errand)) {
+            .Ok(told) => .Ok(told)
+            .Err(why) => .Err(.Http(why))
+        }
+        .From { sandbox, way, route } => try told(core, sandbox, way, route, errand)
+    }
+}
+
+/// An answer read as JSON.
+fn read_of<T: jsonx.Json>(answer: Result<mobile.net.Told, mobile.session.SessionError>) -> T fails { mobile.session.SessionError } {
+    match answer {
+        .Ok(told) => told.read<T>() catch { why => fail .Http(why) }
+        .Err(why) => fail why.clone()
+    }
+}

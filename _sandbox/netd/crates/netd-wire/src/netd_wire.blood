@@ -1,0 +1,103 @@
+/// The control socket between intentic-netd and the Node daemon: length-prefixed JSON frames over one Unix socket, the
+/// netd owning every socket and byte and Node every decision about them. Nothing here is ever seen by a browser (that
+/// is `browser_wire`).
+///
+/// Either side may ask the other a question: an `Ask` carrying an id, answered by an `Answer` or a `Refused` carrying the
+/// same one, which the asker waits [[ASK_PATIENCE_MS]] for. Everything else is told and never answered.
+///
+/// The messages are in messages.blood ([[FromNode]], [[ToNode]]) and what they carry in config.blood and routes.blood.
+/// Their doc comments are part of the generated TypeScript and JSON Schema.
+namespace netd_wire
+
+/// Where netd tells the daemon it spawns to dial the control socket.
+pub const NETD_SOCKET_ENV: str = "INTENTIC_NETD_SOCKET"
+
+/// Where netd tells the daemon it spawns to serve HTTP, the only listener the daemon has.
+pub const NODE_SOCKET_ENV: str = "INTENTIC_NODE_SOCKET"
+
+/// netd's instance, which netd tells the daemon it spawns: random, minted once per netd process, which lives
+/// as long as its container. netd presents it on every tunnel it dials and the daemon in its announce, so the edge
+/// and the platform can tell two copies of one sandbox apart (2026-10-05).
+pub const INSTANCE_ENV: str = "INTENTIC_INSTANCE"
+
+/// Which start of the daemon this is, counted by netd from 1 and set on each daemon it spawns, which says it back
+/// in its hello. A connection whose hello names an older start, or none, never takes the control socket from a daemon
+/// that already said hello on it (2026-10-05).
+pub const GENERATION_ENV: str = "INTENTIC_NODE_GENERATION"
+
+/// How long either side waits for the answer to a question it asked before giving up on it.
+pub const ASK_PATIENCE_MS: u64 = 5000
+
+/// A frame is this many bytes of big-endian length, then that many bytes of JSON.
+pub const LENGTH_BYTES: u64 = 4
+
+/// Longer than any honest message: a prefix past it means the stream is corrupt, not that a message is large.
+pub const MAX_FRAME_BYTES: u64 = 64 * 1024 * 1024
+
+/// A frame longer than [[MAX_FRAME_BYTES]]: one to write, or a length read off a stream that is therefore corrupt.
+@derive(Eq, Show, Copy)
+pub struct FrameTooLong { pub len: u64 }
+
+/// Appends one message as a frame, length prefix included. A message too long for a frame leaves `out` as it was.
+pub fn frame_into<T: jsonx.Json>(message: T, mut out: std.bytes.Bytes) fails { FrameTooLong } {
+    let start: u64 = out.len()
+    out.push_u32_be(0)
+    jsonx.encode_into<T>(message, mut out)
+    let len: u64 = out.len() - start - LENGTH_BYTES
+    if len > MAX_FRAME_BYTES {
+        out.truncate(start)
+        fail FrameTooLong { len }
+    }
+    out.put_u32_be(start, len.to_u32())
+}
+
+/// How many bytes of JSON the frame that `bytes` starts with has after its first [[LENGTH_BYTES]]; None while fewer than
+/// those have come.
+pub fn frame_len(bytes: [u8]) -> Option<u64> fails { FrameTooLong } {
+    if bytes.len() < LENGTH_BYTES { return .None }
+    let len: u64 = std.bytes.load_u32_be(bytes, 0).to_u64()
+    if len > MAX_FRAME_BYTES { fail FrameTooLong { len } }
+    .Some(len)
+}
+
+/// Request headers only netd sets on what it forwards to Node; it strips them from everything arriving outside.
+/// Exported as a literal type, so a Node constant naming one that drifts from this spelling fails to compile.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+pub enum NetdHeader {
+    /// A preview request handed back for Node to answer, the value naming what it is: `outbox`, the outbox Node decided
+    /// it is; `pass`, a pass being exchanged on a host the preview guard covers; `signin`, a navigation the guard
+    /// refused, for the page that says how to get a pass.
+    @jsonx.Json(rename: "x-intentic-preview")
+    Preview
+    /// A preview request whose upstream refused the connection; the value is that upstream's port.
+    @jsonx.Json(rename: "x-intentic-preview-unreachable")
+    PreviewUnreachable
+    /// A request for Node that arrived on the machine-published loopback port, valued `loopback`: what lets the daemon
+    /// admit the desktop app's own bundled page there (its CORS, app.ts), and nowhere a stranger could send from.
+    @jsonx.Json(rename: "x-intentic-listener")
+    Listener
+    /// netd to netd, never Node: on a runner-slot preview a parent's netd carries down a runner's uplink, the runner's
+    /// loopback port to relay it to (2026-11-23). The runner's netd honours it only on a stream its parent uplink brought
+    /// and strips it, like every header here, from everything arriving any other way.
+    @jsonx.Json(rename: "x-intentic-runner-port")
+    RunnerPort
+}
+
+pub const NETD_HEADERS: [NetdHeader; 4] = [.Preview, .PreviewUnreachable, .Listener, .RunnerPort]
+
+/// The header's name on the wire.
+pub fn NetdHeader.name(h: NetdHeader) -> str {
+    match h {
+        .Preview => "x-intentic-preview",
+        .PreviewUnreachable => "x-intentic-preview-unreachable",
+        .Listener => "x-intentic-listener",
+        .RunnerPort => "x-intentic-runner-port",
+    }
+}
+
+/// The value `NetdHeader.Listener` carries on a request that arrived on the loopback port.
+pub const LOOPBACK_LISTENER: str = "loopback"
+
+/// The value `NetdHeader.Listener` carries on a request a runner's netd took from its parent's uplink (2026-11-23):
+/// the parent's netd already gated it, and the daemon must never read it as the machine's own loopback.
+pub const PARENT_LISTENER: str = "parent"

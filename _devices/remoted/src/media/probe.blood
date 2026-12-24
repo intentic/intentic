@@ -1,0 +1,162 @@
+/// Which encoder a Linux screen is sent with: NVENC where an NVIDIA driver passes castd's self-test, then VA-API (Intel, AMD,
+/// D3D12 on WSL2), then openh264 in software. The hardware encoders' libraries are opened at run time, so remoted runs on a
+/// computer without them.
+///
+/// Each hardware encoder is tested once, as remoted starts, in a process of its own (`intentic-remoted encoder-probe
+/// <name>`): a graphics driver may crash rather than fail (Mesa's d3d12 driver does in its video processor), and a crash there
+/// must cost that encoder, not remoted. The test has a task of its own, so `/info` never waits for it; a screen opened before
+/// it finished does.
+///
+/// Every encoder that passed is tried in that order when a screen opens (a driver out of sessions, a size one does not take),
+/// before the software encoder takes the picture.
+namespace remoted.media.probe
+
+const HERE: str = "remoted::media::linux::encoders"
+
+/// How long one encoder's test may take: NVENC's first CUDA context on WSL2 takes 2.5 s.
+const PATIENCE: u64 = 30_000_000_000
+
+/// More than a test says. A driver may write there too.
+const ANSWER_BYTES: u64 = 1024 * 1024
+
+/// How the encoders are to be picked, as the environment says.
+@derive(Eq, Show)
+pub struct Wanted {
+    /// `INTENTIC_REMOTED_ENCODER`: `software` keeps the hardware encoders out (a comparison, a driver misbehaving); `nvenc` or
+    /// `vaapi` tries that one alone before the software encoder.
+    pub only: str = ""
+    /// `CAST_VAAPI_VPP=1`: VA-API is to make its own colours, with the GPU's video processor.
+    pub vpp: bool = false
+}
+
+/// What one test said: what it ran on, or why it failed.
+@derive(Eq, Show)
+pub enum Verdict {
+    Passed { detail: Option<str> }
+    Failed { why: str }
+}
+
+/// Tries the hardware encoders with `try_out`, which is given the name of each.
+pub fn pick(wanted: Wanted, try_out: |str| -> Verdict) -> remoted.media.Picked needs { std.sys.Clock, std.Log } {
+    let kinds: Vec<cast.encoder.Kind> = []
+    let used: Vec<(str, str)> = []
+    let unused: Vec<(str, str)> = []
+    for name in ["nvenc", "vaapi"] {
+        if !wanted.only.is_empty() && wanted.only != name {
+            unused.push((name.clone(), "left out (INTENTIC_REMOTED_ENCODER=${wanted.only})"))
+            continue
+        }
+        let began: u64 = std.sys.Clock.now()
+        let kind: cast.encoder.Kind = if name == "nvenc" { .Nvenc } else { .Vaapi }
+        let verdict: Verdict = .Failed { why: "" }
+        if name == "vaapi" && wanted.vpp {
+            verdict = try_out("vaapi-vpp")
+            kind = .VaapiVpp
+            if verdict is .Failed { why } {
+                remoted.log.info(HERE, "encoder vaapi: its video processor is not used: $why")
+                kind = .Vaapi
+            }
+        }
+        if kind != .VaapiVpp { verdict = try_out(name) }
+        match verdict {
+            .Passed { detail } => {
+                let took: u64 = (std.sys.Clock.now() - began) / 1_000_000
+                let more: str = if detail is .Some(words) { ": $words" } else { "" }
+                remoted.log.info(HERE, "encoder $name: self-test passed ($took ms)$more")
+                kinds.push(kind)
+                used.push((name.clone(), "ok"))
+            },
+            .Failed { why } => {
+                remoted.log.info(HERE, "encoder $name: not used: $why")
+                unused.push((name.clone(), why.clone()))
+            },
+        }
+    }
+    kinds.push(.Openh264)
+    used.push((cast.encoder.Kind.Openh264.name(), "ok"))
+    for note in unused { used.push(note.clone()) }
+    remoted.media.Picked { kinds, notes: used }
+}
+
+/// Runs `<remoted> encoder-probe <name>` and reads its answer.
+pub fn in_child(name: str) -> Verdict needs { std.sys.Process } {
+    let command: std.sys.Command = std.sys.command("/proc/self/exe")
+    command.args = ["encoder-probe", name.clone()]
+    command.stderr = .Null
+    command.timeout_ns = PATIENCE
+    let ran: std.Result<std.sys.BytesOutput, std.sys.IoError> = try std.sys.run_bytes(command, ANSWER_BYTES)
+    match ran {
+        .Ok(output) => verdict_of(std.text.from_utf8_lossy(output.stdout), output.status),
+        .Err(e) if e.kind is .TimedOut => .Failed { why: "the self-test did not finish in ${PATIENCE / 1_000_000_000} s" },
+        .Err(e) => .Failed { why: "the probe did not start: ${e.kind.message()}" },
+    }
+}
+
+@derive(jsonx.Json)
+priv struct Answer {
+    ok: bool
+    @jsonx.Json(default: true)
+    detail: Option<str>
+    @jsonx.Json(default: true)
+    error: Option<str>
+}
+
+/// What a test that ended said: its last line that is an answer counts, since a driver may write to its output too.
+fn verdict_of(output: str, how: std.sys.Exit) -> Verdict {
+    let said: Option<Answer> = .None
+    for line in output.lines() { if (try jsonx.decode<Answer>(line)).ok() is .Some(answer) { said = .Some(answer) } }
+    match said {
+        .Some(answer) if answer.ok => .Passed { detail: answer.detail },
+        .Some(answer) => .Failed { why: answer.error ?? "the self-test failed" },
+        .None => .Failed { why: match how {
+            .Signal { number } => "the GPU driver crashed in the self-test (signal $number)",
+            .Code { code } => "the self-test said nothing (exit $code)",
+            .Unknown => "the self-test said nothing (exit -1)",
+        } },
+    }
+}
+
+/// `intentic-remoted encoder-probe <name>`: one encoder's self-test, whose answer is a line of JSON on stdout.
+pub fn answer(args: [str]) -> str needs { cast.encoder.Encoders, cast.nvenc.Device, cast.vaapi.Gpu } {
+    let name: str = if args.is_empty() { "" } else { args[0].clone() }
+    let verdict: Verdict = match name {
+        "nvenc" => match (try cast.encoder.self_test(.Nvenc)).err() {
+            .Some(e) => .Failed { why: nvenc_words(e.why()) },
+            .None => .Passed { detail: cast.nvenc.Device.name() },
+        },
+        "vaapi" => vaapi(.Vaapi),
+        "vaapi-vpp" => vaapi(.VaapiVpp),
+        _ => .Failed { why: "no encoder ${if args.is_empty() { "None" } else { "Some(${std.text.fmt_quoted(name)})" }} in this build" },
+    }
+    jsonx.encode(match verdict {
+        .Passed { detail } => jsonx.object([("detail", jsonx.to_value(detail)), ("ok", .Bool(true))]),
+        .Failed { why } => jsonx.object([("error", .Str(why.clone())), ("ok", .Bool(false))]),
+    })
+}
+
+priv fn vaapi(kind: cast.encoder.Kind) -> Verdict needs { cast.encoder.Encoders, cast.vaapi.Gpu } {
+    let found: std.Result<cast.vaapi.Device, cast.encoder.EncoderError> = try cast.vaapi.Gpu.device()
+    match found {
+        .Err(e) => .Failed { why: vaapi_words(e.why()) },
+        .Ok(device) => {
+            if kind == .VaapiVpp && !device.vpp { return .Failed { why: "${device.vendor} has no video processor" } }
+            match (try cast.encoder.self_test(kind)).err() {
+                .Some(e) => .Failed { why: vaapi_words(e.why()) },
+                .None => .Passed { detail: .Some("${device.vendor} on ${device.node}") },
+            }
+        },
+    }
+}
+
+/// The self-test's error, said the way a person can act on.
+fn nvenc_words(error: str) -> str {
+    if error.contains("libcuda") || error.contains("libnvidia-encode") {
+        "no NVIDIA driver with its encoder is installed ($error)"
+    } else {
+        error.clone()
+    }
+}
+
+fn vaapi_words(error: str) -> str {
+    if error.contains("libva.so.2") || error.contains("libva-drm.so.2") { "libva is not installed ($error)" } else { error.clone() }
+}

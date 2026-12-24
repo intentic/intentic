@@ -4,9 +4,9 @@ use crate::contract::{self, RunRequest};
 use crate::docker;
 use crate::logfile::{intentic_home, Log};
 use crate::sandbox::recreate::APPROVED_FILE;
-use crate::sandbox::{at_rest, container_of, is_slug, side};
+use crate::sandbox::{at_rest, container_of, copied, granted, is_slug, side};
 use crate::ui;
-use crate::util::{bail, base64, sha256_hex, Fail, Result};
+use crate::util::{bail, base64, sha256_hex, write_whole, Fail, Result};
 
 /* A RUNNING SANDBOX AS A COMPOSE FOLDER (2026-11-11). Moving the "translations" sandbox from rog to z440 meant writing its
 Compose file by hand: the at-rest key bind, the overlay build, SANDBOX_ENVIRONMENT_HASH, the side stamps, the 30 s stop
@@ -138,11 +138,17 @@ pub fn write_folder_as(slug: &str, dir: &Path, host: Option<HostStamps>) -> Resu
     if !docker::container_exists(&container) {
         bail!("there is no sandbox {slug} on this device ({container}).");
     }
-    let existing = std::fs::read_to_string(dir.join(COMPOSE_FILE)).ok();
+    // A Compose file there that cannot be read is not this sandbox's to replace.
+    let held = dir.join(COMPOSE_FILE);
+    let existing = match std::fs::read_to_string(&held) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => bail!("could not read {}: {err}", held.display()),
+    };
     if let Some(reason) = refusal(existing.as_deref(), &container, dir) {
         bail!("{reason}");
     }
-    let mut env = docker::container_env_nul(&container)?;
+    let mut env = docker::given_env_nul(&container)?;
     // The swap and the caps a live reshape put in force (desired.rs), which the container's env does not name: the file
     // carries the shape the sandbox runs with, as a recreate does.
     if let Some(live) = crate::sandbox::containment::live_override(&container) {
@@ -168,21 +174,25 @@ pub fn write_folder_as(slug: &str, dir: &Path, host: Option<HostStamps>) -> Resu
         )
     });
 
-    let work = tempfile::tempdir()?;
-    // The approved recipe, built by Compose on `up`; its hash is the one a rebuild would stamp (composition.rs).
-    let recipe_path = work.path().join("approved.Dockerfile");
-    let recipe = docker::cp_out(&container, APPROVED_FILE, &recipe_path)
-        .is_none()
-        .then(|| std::fs::read_to_string(&recipe_path).ok())
-        .flatten()
-        .filter(|content| !content.trim().is_empty());
+    // The approved recipe, built by Compose on `up`; its hash is the one a rebuild would stamp (composition.rs). A
+    // sandbox whose recipe could not be read is not written down as one that has none.
+    let recipe = copied::text(&container, APPROVED_FILE)
+        .map_err(|err| {
+            Fail(format!(
+                "{slug}'s environment recipe could not be read ({}), so nothing was written.",
+                err.0
+            ))
+        })?
+        .filter(|content| !content.trim().is_empty())
+        .map(|content| {
+            let kept = granted::of_container(&container).keep(&content);
+            kept.say(slug);
+            kept.recipe
+        });
     let hash = recipe
         .as_deref()
         .map(|content| sha256_hex(content.as_bytes()));
-    // The key the container mounts, copied through docker so its spelling on this engine's host does not matter.
-    let key_path = work.path().join(KEY_FILE);
-    let key = docker::mount_source(&container, at_rest::KEY_MOUNT).is_some()
-        && docker::cp_out(&container, at_rest::KEY_MOUNT, &key_path).is_none();
+    let key = mounted_key(slug, &container)?;
     if docker::mount_source(&container, at_rest::PREVIOUS_KEY_MOUNT).is_some() {
         ui::warn(&format!(
             "{slug} is in the middle of an at-rest key rotation: the Compose file carries only its current key. Finish the rotation (restart it through ic) before moving it."
@@ -218,42 +228,38 @@ pub fn write_folder_as(slug: &str, dir: &Path, host: Option<HostStamps>) -> Resu
         &request,
         &env,
         &unsupported_of(&env),
-        &compose_flags(recipe.as_deref(), key, &host),
+        &compose_flags(recipe.as_deref(), key.is_some(), &host),
         &log,
     )?;
 
     std::fs::create_dir_all(dir)
         .map_err(|err| Fail(format!("could not make {}: {err}", dir.display())))?;
-    write_mode(&dir.join(COMPOSE_FILE), answer.compose.as_bytes(), 0o644)?;
-    write_mode(&dir.join(ENV_FILE), answer.env_file.as_bytes(), 0o600)?;
-    if key {
-        write_mode(&dir.join(KEY_FILE), &std::fs::read(&key_path)?, 0o400)?;
+    write_whole(&dir.join(COMPOSE_FILE), answer.compose.as_bytes(), 0o644)?;
+    write_whole(&dir.join(ENV_FILE), answer.env_file.as_bytes(), 0o600)?;
+    if let Some(key) = &key {
+        write_whole(&dir.join(KEY_FILE), key, 0o400)?;
     }
     Ok(dir.to_path_buf())
 }
 
-/// Write `body` at `path` with `mode` (on Unix): into a file beside it, then renamed over it, so a read-only key from
-/// an earlier run is replaced rather than refused.
-fn write_mode(path: &Path, body: &[u8], mode: u32) -> Result<()> {
-    use std::io::Write as _;
-    let parent = path
-        .parent()
-        .ok_or_else(|| Fail(format!("{} has no folder", path.display())))?;
-    let fail = |err: std::io::Error| Fail(format!("could not write {}: {err}", path.display()));
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(fail)?;
-    file.write_all(body).map_err(fail)?;
-    file.as_file().sync_all().map_err(fail)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        file.as_file()
-            .set_permissions(std::fs::Permissions::from_mode(mode))
-            .map_err(fail)?;
+/// The at-rest key the container mounts, copied through docker so its spelling on this engine's host does not matter.
+/// Without it the sandbox Compose starts could not read what it stored, so a key that does not come out is an error.
+fn mounted_key(slug: &str, container: &str) -> Result<Option<Vec<u8>>> {
+    if docker::mount_source(container, at_rest::KEY_MOUNT).is_none() {
+        return Ok(None);
     }
-    #[cfg(not(unix))]
-    let _ = mode;
-    file.persist(path).map_err(|err| fail(err.error))?;
-    Ok(())
+    let key = copied::file(container, at_rest::KEY_MOUNT).map_err(|err| {
+        Fail(format!(
+            "{slug}'s at-rest key could not be copied ({}), so nothing was written.",
+            err.0
+        ))
+    })?;
+    match key {
+        Some(key) => Ok(Some(key)),
+        None => bail!(
+            "{slug}'s at-rest key is not where the container mounts it, so nothing was written."
+        ),
+    }
 }
 
 /// `ic sandbox compose <slug> [--out <dir>]`.
@@ -267,6 +273,7 @@ pub fn run(slug: String, out: Option<PathBuf>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::World;
 
     const FILE: &str = "services:\n    intentic-sandbox:\n        image: \"x\"\n        container_name: intentic-sandbox-translations\n";
 
@@ -355,5 +362,98 @@ mod tests {
         .expect("JSON");
         assert_eq!(golden["keyMount"], at_rest::KEY_MOUNT);
         assert_eq!(golden["keyEnv"], at_rest::KEY_ENV);
+    }
+
+    const BOX: &str = "intentic-sandbox-lab";
+    const RECIPE: &str = "FROM ghcr.io/intentic/sandbox:stable\n# intentic:runtime --gpus=all --privileged\nRUN true\n";
+    const HELD: &str =
+        "FROM ghcr.io/intentic/sandbox:stable\n# intentic:runtime --gpus=all\nRUN true\n";
+
+    /// A sandbox `lab` with the GPUs, whose volume holds [`RECIPE`] and whose container mounts an at-rest key.
+    fn lab() -> World {
+        let world = World::new();
+        let docker = &world.docker;
+        docker.said("", "");
+        docker.said("container inspect", format!("/{BOX}\n"));
+        docker.said(
+            "inspect --format {{.HostConfig.Privileged}}",
+            "false\nnull\n[]\n[{\"Capabilities\":[[\"gpu\"]]}]\n",
+        );
+        docker.said(
+            "inspect --format {{.Config.Image}}",
+            "ghcr.io/intentic/sandbox:stable\n",
+        );
+        docker.said(
+            &format!(
+                "inspect --format {{{{range .Mounts}}}}{{{{if eq .Destination \"{}\"}}}}",
+                at_rest::KEY_MOUNT
+            ),
+            "/home/me/.intentic/keys/lab\n",
+        );
+        world.environment(&["SANDBOX_CHANNEL=stable"], &["PATH=/bin"]);
+        docker.refused("cp", "Error response from daemon: Could not find the file");
+        docker.copies(&format!("cp {BOX}:{APPROVED_FILE}"), RECIPE);
+        docker.copies(&format!("cp {BOX}:{}", at_rest::KEY_MOUNT), "the key");
+        docker.said(
+            "run -i --rm",
+            r#"{"compose":"services: {}\n","envFile":"A=1\n"}"#,
+        );
+        world
+    }
+
+    #[test]
+    fn the_folder_holds_the_key_and_a_recipe_that_asks_for_no_more_than_the_sandbox_has() {
+        let world = lab();
+        let dir = world.home().join("out");
+        write_folder("lab", &dir).unwrap();
+        assert_eq!(std::fs::read(dir.join(KEY_FILE)).unwrap(), b"the key");
+        assert!(dir.join(COMPOSE_FILE).exists());
+        let asked = world.docker.ran_with("sandbox run-command").join("\n");
+        assert!(
+            asked.contains(&format!("--recipe-b64={} ", base64(HELD.as_bytes()))),
+            "{asked}"
+        );
+        assert!(!asked.contains("--privileged"));
+    }
+
+    #[test]
+    fn a_recipe_or_a_key_that_cannot_be_read_is_said_and_nothing_is_written() {
+        for (path, said) in [
+            (APPROVED_FILE, "environment recipe could not be read"),
+            (at_rest::KEY_MOUNT, "at-rest key could not be copied"),
+        ] {
+            let world = lab();
+            world
+                .docker
+                .refused(&format!("cp {BOX}:{path}"), "the engine is busy");
+            let dir = world.home().join("out");
+            let why = write_folder("lab", &dir).unwrap_err().0;
+            assert!(why.contains(said), "{why}");
+            assert!(!dir.exists());
+        }
+        // A key the container mounts and does not hold is not a sandbox without one.
+        let world = lab();
+        world.docker.refused(
+            &format!("cp {BOX}:{}", at_rest::KEY_MOUNT),
+            "Could not find the file",
+        );
+        let why = write_folder("lab", &world.home().join("out"))
+            .unwrap_err()
+            .0;
+        assert!(
+            why.contains("is not where the container mounts it"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_compose_file_that_cannot_be_read_is_not_replaced() {
+        let world = lab();
+        let dir = world.home().join("out");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(COMPOSE_FILE), [0xff, 0xfe]).unwrap();
+        let why = write_folder("lab", &dir).unwrap_err().0;
+        assert!(why.starts_with("could not read "), "{why}");
+        assert_eq!(std::fs::read(dir.join(COMPOSE_FILE)).unwrap(), [0xff, 0xfe]);
     }
 }

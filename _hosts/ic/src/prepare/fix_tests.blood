@@ -1,0 +1,115 @@
+namespace ic.prepare.fix
+
+test "a script reads the roster rather than believing net exes exit code" {
+    let script = IN_DOCKER_USERS
+    // A local member is listed bare and a domain one as DOMAIN\user, and both count.
+    assert script.contains("$$roster -contains $$name") && script.contains("$$roster -contains $$short")
+    assert !script.contains("$$LASTEXITCODE") && !script.contains("/add")
+    assert std.text.is_ascii(script)
+}
+
+// The script may run as whoever answered the prompt, so the account is named to it and never asked for there.
+test "the account is the one that asked" {
+    let facts = ic.prepare.plan.Facts { user: "ann", user_qualified: r"pc\ann" }
+    assert account(facts)? == r"pc\ann"
+    assert account(ic.prepare.plan.Facts { user: "ann" })? == "ann"
+    assert (try account(ic.prepare.plan.Facts {})) is .Err(_)
+}
+
+/// The requirement `id`, to be fixed as administrator.
+priv fn wanted(id: str) -> ic.prepare.plan.Requirement {
+    ic.prepare.plan.Requirement { id: id.clone(), title: id.clone(), problem: "", remedy: "", action: .FixElevated }
+}
+
+/// One job's part of the log.
+priv fn part(id: str, codes: [i64], said: str) -> str {
+    let out = "STEP:$id:start\r\n$said"
+    for code in codes { out = "${out}STEP:$id:code:$code\r\n" }
+    "${out}STEP:$id:end\r\n"
+}
+
+test "one prompt does all of it and each job is judged by itself" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let facts = ic.prepare.fake.ready_for_ours()
+        facts.wsl_status_ok = false
+        ic.prepare.fake.describes(facts)
+        let roster = IN_DOCKER_USERS.replace("%NAME%", r"'DESK\ada'")
+        bounded.Script.on(ic.prepare.fake.command_of(roster), bounded.refused(1, ""))
+        let log = "${part("wsl-features", [1, 3010, 0], "")}${part("wsl-kernel", [0], "")}${part("docker-users", [5], "System error 5 has occurred.\r\n\r\nAccess is denied.\r\n")}"
+        provide { ic.prepare.fake.Prompts([.Yes { says: log }]) } {
+            let went = elevated([wanted("wsl-features"), wanted("wsl-kernel"), wanted("docker-users")], facts)?
+            assert went.len() == 3
+            assert went[0].1 == .Ok(.AfterRestart)
+            assert went[1].1 == .Ok(.Now)
+            assert went[2].1 == .Err(.Failed { why: "docker-users did not finish (Windows reported code 5)" })
+        }
+        assert ic.prepare.fake.asked().len() == 1
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains(
+            "intentic: Windows reported:\n         System error 5 has occurred.\n         Access is denied.\n",
+        )
+        assert out.contains(
+            "intentic-requirement-state: {\"id\":\"wsl-features\",\"state\":\"exit:0\",\"detail\":null}",
+        )
+    }
+}
+
+// `net.exe` has one code for "already a member" and for a refusal.
+test "an account that is in the group already is a success" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let roster = IN_DOCKER_USERS.replace("%NAME%", r"'DESK\ada'")
+        bounded.Script.on(ic.prepare.fake.command_of(roster), bounded.said(""))
+        provide { ic.prepare.fake.Prompts([.Yes { says: part("docker-users", [2], "") }]) } {
+            assert add_to_docker_users(ic.prepare.fake.ready_for_ours())? == .AfterSignOut
+        }
+    }
+}
+
+// A PC whose features were on already only got WSL itself, and a restart would be for nothing.
+test "a restart is asked for only where windows still has one to do" {
+    for (waiting, done) in [(false, Done.Now), (true, .AfterRestart)] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let facts = ic.prepare.fake.ready_for_ours()
+            facts.servicing_reboot_pending = waiting
+            ic.prepare.fake.describes(facts)
+            provide { ic.prepare.fake.Prompts([.Yes { says: part("wsl-features", [0], "") }]) } {
+                assert enable_wsl_features()? == done
+            }
+        }
+    }
+}
+
+// Restarting for it would lead back to the same question, over and over.
+test "without a download of wsl the setup ends with why and asks for no restart" {
+    let why = "Windows Subsystem for Linux could not be installed (Windows reported code 1). It is downloaded from the internet: check the connection, or try again in an hour"
+    let cases: Vec<(Vec<i64>, Result<Done, Trouble>)> = [([1, 0, 0], .Err(.Failed { why })), ([1, 3010, 0], .Ok(.AfterRestart))]
+    for (codes, done) in cases {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ic.prepare.fake.describes(ic.prepare.plan.Facts { wsl_status_ok: false, service_wsl: false, ..ic.prepare.fake.ready_for_ours() })
+            let log = part("wsl-features", codes, "").replace("STEP:wsl-features:code:1\r\n", "Forbidden (403).\r\nSTEP:wsl-features:code:1\r\nThe operation completed successfully.\r\n")
+            provide { ic.prepare.fake.Prompts([.Yes { says: log }]) } { assert (try enable_wsl_features()) == done }
+            let out = std.sys.Stdio.Capture.stdout_text()?
+            assert out.contains("Windows reported:\n         Forbidden (403).\n") == (done is .Err(_))
+        }
+    }
+}
+
+test "a run that was cut off is no success" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.prepare.fake.Prompts([.Yes { says: "STEP:wsl-kernel:start\r\n" }]) } {
+            assert (try update_wsl_kernel()) == .Err(not_finished("updating WSL2", -1))
+        }
+    }
+}
+
+test "windows is restarted at once and never by force" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("powershell.exe", bounded.refused(1, "Access is denied.(5)\r\n"))
+        let .Err(e) = try restart_windows() else { assert false; return }
+        assert e.said
+            == "Windows refused to restart (Access is denied.(5)). Restart this device yourself; the setup continues once you are back."
+        // Any delay above 0 makes Windows close programs with unsaved work.
+        let script = "$$ErrorActionPreference = 'Continue'\nshutdown.exe /r /t 0 /c \"intentic: finishing Docker setup\"\nexit $$LASTEXITCODE\n"
+        assert bounded.Script.lines() == [ic.prepare.fake.command_of(script)]
+    }
+}

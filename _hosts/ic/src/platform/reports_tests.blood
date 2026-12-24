@@ -1,0 +1,79 @@
+namespace ic.platform
+
+const NOBODY: ic.scrub.Own = ic.scrub.Own {}
+
+test "clipping respects char boundaries and short text" {
+    assert clip("short", 10) == "short"
+    assert clip("é".repeat(10), 10) == "é".repeat(10)
+    let clipped = clip("é".repeat(30), 10)
+    assert clipped.char_count() == 10 && clipped.ends_with("…")
+}
+
+/// What each report the stub was sent says: its stage, and how many failures it names.
+priv fn heard() -> Vec<str> needs { fetch.StubControl } {
+    let all: Vec<str> = []
+    for seen in fetch.Http.Stub.seen() {
+        let body = ic.fake.json(std.text.from_utf8_lossy(seen.body))
+        all.push("${ic.json.text(body, "/stage") ?? ""}:${ic.json.list(body, "/failed").len()}")
+    }
+    all
+}
+
+/// The reports leave the setup's path but not their order, and the run's end waits for the last of them.
+test "reports go out in order and the last before the run ends" {
+    provide { fetch.Http.Stub, std.tasks.PoolTasks } {
+        fetch.Http.Stub.on(.Post, "https://api.example/setup/report", fetch.Canned {})
+        let queue = std.sync.Channel.unbounded<str>()
+        let drained = std.sync.WaitFlag.new()
+        let cancel = fetch.Cancel.new()
+        defer { queue.release(); drained.close(); cancel.release() }
+        scope {
+            let sender = fork { send_reports("https://api.example", queue, drained, cancel) }
+            defer { finish_reports(queue, drained, cancel); std.tasks.Task.join_ok(move sender) }
+            provide { Reports.Posted("AbC123xyZ90", NOBODY, queue) } {
+                Reports.stage("pulling-image")
+                Reports.stage("starting-sandbox")
+                report_failure("it stopped: claim AbC123xyZ90 with Bearer abcdefghijk from 203.0.113.7")
+                // The flow's closing prose does not overwrite it with less.
+                Reports.stopped("again", "do it")
+            }
+        }
+        assert heard() == ["pulling-image:0", "starting-sandbox:0", "starting-sandbox:1"]
+        // What failed leaves without the setup code, a credential or an address.
+        assert std.text.from_utf8_lossy(fetch.Http.Stub.seen()[2].body)
+            == r#"{"code":"AbC123xyZ90","failed":[{"check":"starting-sandbox","problem":"it stopped: claim <redacted> with Bearer <redacted> from <ip>","remedy":""}],"stage":"starting-sandbox"}"#
+    }
+}
+
+test "findings go out under the stage that ran them and close the report" {
+    provide { fetch.Http.Stub, std.tasks.PoolTasks } {
+        fetch.Http.Stub.on(.Post, "https://api.example/setup/report", fetch.Canned { status: 500 })
+        let queue = std.sync.Channel.unbounded<str>()
+        let drained = std.sync.WaitFlag.new()
+        let cancel = fetch.Cancel.new()
+        defer { queue.release(); drained.close(); cancel.release() }
+        scope {
+            let sender = fork { send_reports("https://api.example", queue, drained, cancel) }
+            defer { finish_reports(queue, drained, cancel); std.tasks.Task.join_ok(move sender) }
+            provide { Reports.Posted("code", NOBODY, queue) } {
+                let failure = ic.checks.WireFailure { check: "x".repeat(130), problem: "é".repeat(3000), remedy: "" }
+                Reports.findings_failed("preflight", [failure])
+                report_failure("closing prose")
+            }
+        }
+        assert heard() == ["preflight:1"]
+        let sent = ic.fake.json(std.text.from_utf8_lossy(fetch.Http.Stub.seen()[0].body))
+        assert (ic.json.text(sent, "/failed/0/check") ?? "").char_count() == 120
+        assert (ic.json.text(sent, "/failed/0/problem") ?? "").char_count() == TEXT_MAX
+    }
+}
+
+test "a setup without a code reports nothing" {
+    provide { fetch.Http.Stub } {
+        provide { Reports.Nowhere } {
+            Reports.stage("preflight")
+            report_failure("x")
+        }
+        assert fetch.Http.Stub.seen().len() == 0
+    }
+}

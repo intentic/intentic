@@ -1,0 +1,45 @@
+namespace remoted.camera.pictures
+
+/// A frame's payload as text, once its length and type are what they should be.
+priv fn json_of(frame: [u8], kind: u8) -> str {
+    assert frame.len() >= 5
+    // The length counts the type and the payload.
+    assert std.bytes.load_u32_le(frame, 0) == (frame.len() - 4).to_u32() && frame[4] == kind
+    std.text.from_utf8_lossy(frame[5..])
+}
+
+// schemas/device-camera.ts DEVICE_CAMERA_TEST_VECTOR, byte for byte.
+test "the contract's camera test vector is reproduced byte for byte" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    hello(Hello {
+        camera: "asus-fhd-webcam-3f2a1c", label: "ASUS FHD webcam", width: 1280, height: 720, fps: remoted.camera.Rate { fps: 30.0 },
+        clock: remoted.audio.frames.Clock { mono_ns: "1000000000", wall_ms: 1_764_590_400_000 },
+    }, mut out)
+    // As `JSON.stringify(DEVICE_CAMERA_TEST_VECTOR.hello)` writes it: the schema's key order, whole numbers bare.
+    assert json_of(out, 1) == r#"{"v":1,"codec":"jpeg","camera":"asus-fhd-webcam-3f2a1c","label":"ASUS FHD webcam","width":1280,"height":720,"fps":30,"clock":{"monoNs":"1000000000","wallMs":1764590400000}}"#
+    out.clear()
+    begin_picture(3, 1_000_000_000, 4, mut out)
+    out.push_bytes([0xffu8, 0xd8, 0xff, 0xd9])
+    assert std.enc.hex_str(out) == "1500000002030000000000000000ca9a3b00000000ffd8ffd9"
+}
+
+test "a camera's events say the contract's words" {
+    for (said, words) in [
+        (Event.Paused, r#"{"kind":"paused"}"#),
+        (Event.Resumed, r#"{"kind":"resumed"}"#),
+        (Event.ControlsChanged, r#"{"kind":"controls-changed"}"#),
+        (Event.FormatChanged { width: 640, height: 480, fps: remoted.camera.Rate { fps: 15.0 } }, r#"{"kind":"format-changed","width":640,"height":480,"fps":15}"#),
+        (Event.FormatChanged { width: 640, height: 480, fps: remoted.camera.Rate { fps: 7.5 } }, r#"{"kind":"format-changed","width":640,"height":480,"fps":7.5}"#),
+    ] {
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        event(said, mut out)
+        assert json_of(out, 4) == words
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    remoted.audio.frames.end(remoted.audio.frames.End { reason: .Lost, message: .Some("unplugged") }, mut out)
+    assert json_of(out, 5) == r#"{"reason":"lost","message":"unplugged"}"#
+}
+
+test "a frame too big for the wire is said so" {
+    assert fits(FRAME_MAX - 5 - PICTURE_HEADER) && !fits(FRAME_MAX - 5 - PICTURE_HEADER + 1)
+}

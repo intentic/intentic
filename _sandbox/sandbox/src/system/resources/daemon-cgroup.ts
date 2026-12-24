@@ -185,7 +185,7 @@ export const checkWorkloadLeaf = async (root: string, swapEnv: string | undefine
    and netd's child, this daemon, is born there. Observed live on 2026-11-05: the daemon (pid 64) in `workload` instead,
    under the bounds above and beside the runaway, swapping with it, because netd's stray sweep had moved it out before
    it knew the new pid. netd closes that race and, every tick, moves the daemon it supervises back in wherever it finds
-   it, saying so once per daemon in its own log (netd cgroup.rs `due` and `keep_in`). The daemon moves nothing itself: a
+   it, saying so once per daemon in its own log (netd cgroup.blood `due` and `keep_in`). The daemon moves nothing itself: a
    second mover was a second set of rules for which daemon is netd's, and a second line for the same move. A daemon
    outside its leaf keeps nothing until netd has put it back (the entrypoint bounded both leaves as the container
    started), and one an agent started from its shell, which belongs in `workload`, never keeps anything. */

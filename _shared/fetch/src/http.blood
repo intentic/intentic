@@ -1,0 +1,132 @@
+/// HTTPS for a program that waits: one request at a time on the calling thread, over HTTP/1.1.
+///
+/// `Http.start` sends a request, `Http.answer` waits for its status, `Http.read` takes the body piece by piece and
+/// `Http.close` ends it. `call` does all four for a body that fits in memory, `download` for a file.
+///
+/// Where it differs from what one may expect:
+///
+/// - Proxies are not read unasked. Give `Options.proxies` what `Proxies.of_environment()` finds. It reads the variables `ureq`
+///   reads, in its order and with its rules for `NO_PROXY`, where a space after a comma belongs to the name. A SOCKS proxy
+///   means going direct.
+/// - What names the caller stays with one server. A redirect to another host, port or scheme drops `Authorization`, `Cookie`,
+///   `Host` and `Proxy-Authorization`. `verify: .Anyone` stays there too: a redirect to another host is verified.
+/// - A cut answer is an error. A body that ends with its connection counts only when TLS said goodbye.
+/// - A request may be sent twice when it went out on a kept connection that turned out dead. A `POST` or `PATCH` never is.
+/// - It does not speak HTTP/2. At a round trip of 40 ms, thirty requests at once took as long over thirty connections as over
+///   one HTTP/2 connection (172 ms the first time, 50 against 46 ms after that), and HTTP/2 would need a thread that owns
+///   each connection.
+///
+/// `main` provides `fetch.System` beside `std.sys.Host`, and `fetch.Http.Live(options)` inside that. Everything else says
+/// `needs { fetch.Http }`. Threads with layers of their own share connections through a `fetch.Pool`, each providing
+/// `fetch.Http.Over(pool)`; `Http.forget()` closes the kept ones when the network under them has changed. A test provides
+/// `fetch.Http.Stub`, says what each URL answers with `fetch.Http.Stub.on`, and asks `fetch.Http.Stub.seen` what was sent.
+namespace fetch
+
+/// The network, as far as a request needs it. `Http.Live` is the real one and `Http.Stub` answers from a table.
+pub shareable service Http {
+    /// Reaches the server and sends the request with the body it holds. A body that is streamed follows with `send`.
+    fn start(request: Request, cancel: Cancel) -> Exchange fails { Error }
+    /// Sends more of a streamed body. Once the server has refused the request, the rest of the body goes nowhere and
+    /// `answer` has the refusal.
+    fn send(mut exchange: Exchange, bytes: [u8]) fails { Error }
+    /// Ends a streamed body and waits for the answer, behind as many redirects as the request allows. Asked again, it
+    /// answers the same.
+    fn answer(mut exchange: Exchange) -> Head fails { Error }
+    /// Puts up to `limit` bytes of the answer's body behind `into` and says how many, as soon as there are any. 0 is its
+    /// end.
+    fn read(mut exchange: Exchange, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { Error }
+    /// Ends the exchange. Its connection serves the next request when the body was read to its end.
+    fn close(move exchange: Exchange)
+    /// Closes the connections kept for later requests. Those of a network the machine has left look alive and are not, and the
+    /// clock that ages them may stand still while a phone sleeps.
+    fn forget()
+}
+
+/// A request on its way and the answer to it: the layer's own number for it.
+pub linear struct Exchange { id: u64 }
+
+/// For a layer of `Http` of one's own, which keeps the rest under `id`.
+pub fn Exchange.of(id: u64) -> Exchange { Exchange { id } }
+
+pub fn Exchange.id(exchange: Exchange) -> u64 { exchange.id }
+
+pub fn Exchange.into_id(move exchange: Exchange) -> u64 {
+    let Exchange { id } = move exchange
+    id
+}
+
+/// An answer without its body.
+@derive(Eq, Show)
+pub struct Head {
+    pub status: u16
+    pub headers: Headers
+    /// Where it came from, behind the redirects.
+    pub url: str
+}
+
+pub fn Head.is_success(head: Head) -> bool { head.status >= 200 && head.status < 300 }
+
+/// Fails with `Status` unless the answer is a success.
+pub fn Head.checked(head: Head) fails { Error } {
+    if !head.is_success() { fail Error.Status(head.status) }
+}
+
+/// An answer with its body.
+@derive(Eq, Show)
+pub struct Answer {
+    pub head: Head
+    pub body: Vec<u8>
+}
+
+/// The body as text. Bytes that are no UTF-8 become U+FFFD.
+pub fn Answer.text(answer: Answer) -> str { std.text.from_utf8_lossy(answer.body) }
+
+/// The most `call` keeps of a body unless it is told otherwise.
+pub const LARGEST_BODY: u64 = 10 << 20
+
+/// Asks and reads the whole answer, whatever its status. A body of more than `most` bytes is an error.
+pub fn call(request: Request, most: u64) -> Answer needs { Http } fails { Error } {
+    let cancel = Cancel.new()
+    defer cancel.release()
+    call_until(request, most, cancel)?
+}
+
+/// `call` that another thread can call off.
+pub fn call_until(request: Request, most: u64, cancel: Cancel) -> Answer needs { Http } fails { Error } {
+    let exchange = Http.start(request, cancel)?
+    defer Http.close(move exchange)
+    let head = Http.answer(mut exchange)?
+    let body = body_of(mut exchange, most)?
+    Answer { head, body }
+}
+
+/// The rest of an answer's body, which may be `most` bytes.
+pub fn body_of(mut exchange: Exchange, most: u64) -> Vec<u8> needs { Http } fails { Error } {
+    let body = std.bytes.Bytes.new()
+    // One byte more tells a body that is too long from one that just fits.
+    while Http.read(mut exchange, mut body, most.saturating_add(1) - body.len())? > 0 {
+        if body.len() > most { fail Error.BodyTooLarge(most) }
+    }
+    body.into_vec()
+}
+
+/// How much is read as events at once. An empty line is an event with the last id in it, so this bounds what `ready` holds.
+const EVENTS_STEP: u64 = 16_384
+
+/// Reads the answer's body as server-sent events and hands each to `each`, until the stream ends or `each` answers
+/// false.
+pub fn events(mut exchange: Exchange, each: |Event| -> bool) needs { Http } fails { Error } {
+    let reader = EventReader.new()
+    let bytes = std.bytes.Bytes.new()
+    let ready: Vec<Event> = []
+    loop {
+        bytes.clear()
+        let more = Http.read(mut exchange, mut bytes, EVENTS_STEP)? > 0
+        if more { reader.feed(bytes.view_of(), mut ready)? } else { reader.end(mut ready) }
+        for event in ready {
+            if !each(event) { return }
+        }
+        if !more { return }
+        ready.clear()
+    }
+}

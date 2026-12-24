@@ -1,0 +1,54 @@
+/// HTTPS as ic asks for it: one request, one deadline over all of it, and an answer that fits in memory.
+namespace ic.web
+
+/// How long a call to the platform or to Cloudflare may take in all.
+pub const LIMIT: std.time.Duration = std.time.seconds(30)
+
+/// Is this address a platform on THIS machine? host.docker.internal is how a container spells "this machine": the same
+/// three-host list the daemon's announcer trusts (announce.ts LOCAL_HOSTS), and the spelling a containerized dev run
+/// hands this binary.
+///
+/// The address is read by the parser the request itself is dialled by ([[fetch]]), so what is judged here is what is
+/// reached. Only the three names as they are written: one with a user before it, a trailing dot, or another spelling of
+/// the loopback address is verified like any other, which costs a developer a certificate error and nobody anything
+/// else.
+pub fn is_local(url: str) -> bool {
+    let .Ok(parts) = try std.url.parse_view(url) else { return false }
+    let secure = std.text.eq_ignore_ascii_case(parts.scheme, "https")
+    if !secure && !std.text.eq_ignore_ascii_case(parts.scheme, "http") { return false }
+    if parts.userinfo.len() > 0 || url.contains("@") { return false }
+    ["localhost", "127.0.0.1", "host.docker.internal"].any({ name => std.text.eq_ignore_ascii_case(name, parts.host) })
+}
+
+/// A platform's address as a container on this machine has it, turned into the one that reaches the same platform from
+/// outside the container: `host.docker.internal` is a name only in there. Any other address is its own.
+pub fn seen_from_here(url: str) -> str {
+    let inside = "//host.docker.internal"
+    if !is_local(url) { return url.clone() }
+    let at = url.find("//") ?? return url.clone()
+    let name_at = at + 2
+    let name = std.text.ascii_lower_str("${url[name_at..]}")
+    if name.starts_with(inside[2..]) { "${url[..name_at]}localhost${url[at + inside.len()..]}" } else { url.clone() }
+}
+
+/// Asks and reads the whole answer, whatever its status, within `limit`. LOCAL DEV ONLY: a localhost platform runs on a
+/// repo-CA cert the system doesn't trust, so localhost calls skip TLS verification, never those to a real domain.
+pub fn ask(move request: fetch.Request, limit: std.time.Duration) -> fetch.Answer needs { fetch.Http } fails { fetch.Error } {
+    let cancel = fetch.Cancel.new()
+    defer cancel.release()
+    ask_until(move request, limit, cancel)?
+}
+
+/// [[ask]] that another thread can call off.
+pub fn ask_until(move request: fetch.Request, limit: std.time.Duration, cancel: fetch.Cancel) -> fetch.Answer
+    needs { fetch.Http } fails { fetch.Error }
+{
+    fetch.call_until(readied(move request, limit), fetch.LARGEST_BODY, cancel)?
+}
+
+/// The request with its deadline, and with its certificate checked unless it goes to this machine.
+fn readied(move request: fetch.Request, limit: std.time.Duration) -> fetch.Request {
+    request.limits = fetch.Limits { total: .Some(limit.ns.to_u64()) }
+    request.verify = if is_local(request.url) { .Anyone } else { .Full }
+    request
+}

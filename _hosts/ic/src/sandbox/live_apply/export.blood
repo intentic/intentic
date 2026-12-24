@@ -1,0 +1,220 @@
+/// THE NEW LAYERS' OWN BYTES, out of `docker save`.
+///
+/// Docker hands an image's layers out only whole, as `docker save`'s archive of every blob the image is made of, so the
+/// archive is read as it streams and only the new layers' blobs are kept, on disk beside ic's home rather than in a
+/// /tmp that may be memory. Which blob is which layer is said by the archive's `manifest.json` (the image's layers, in
+/// order) and the image config it names (their content digests, Docker's diff ids), and both come after the blobs:
+/// Docker's containerd image store writes the blobs in digest order, compressed, then the metadata. So the archive is
+/// read twice there, once for the metadata and once for the blobs it names; it costs reading the image twice through
+/// Docker, minutes on a large sandbox image, during which nothing in the sandbox stops. Docker's older image store
+/// writes each layer uncompressed under its own diff id, and those are kept the first time round.
+namespace ic.sandbox.live_apply.export
+
+/// The longest metadata blob held in memory, and all of them together: the image config and the manifests.
+const SMALL: u64 = 8 * 1024 * 1024
+const ALL_SMALL: u64 = 64 * 1024 * 1024
+
+/// For what takes as long as it takes: docker reading a whole image.
+const TO_ITS_END: std.time.Duration = std.time.seconds(365 * 24 * 3600)
+
+/// How much of what a command says beside its work is kept for the message it fails with.
+const SAID: u64 = 256 * 1024
+
+/// What one read of `docker save <image>` kept.
+struct Pass {
+    /// The blobs asked for, by their path in the archive: the file each was written to.
+    spooled: Vec<(str, str)> = []
+    /// The small JSON ones.
+    small: Vec<(str, Vec<u8>)> = []
+}
+
+/// Reads `docker save <image>`: blobs whose archive path is in `keep` (or, by diff id, in `keep_ids`) are written under
+/// `dir`, the small JSON ones held, the rest passed over.
+fn read_save(image: str, dir: str, keep: [str], keep_ids: [str], log: ic.logfile.Log) -> Pass
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    log.section("docker save $image")
+    let child = try { bounded.Programs.start(ic.docker.command(["save", "$image"]), bounded.Streams {})? } catch {
+        e => fail ic.Fail { said: "could not run docker save: ${e.reason()}" },
+    }
+    defer bounded.Programs.finish(move child)
+    let sorting = Sorting { dir: dir.clone(), keep: keep.to_vec(), keep_ids: keep_ids.to_vec() }
+    defer sorting.close()
+    let trouble: Option<str> = .None
+    let said: Vec<u8> = []
+    let code: Option<i32> = .None
+    while true {
+        match bounded.Programs.next(mut child, TO_ITS_END) {
+            // Read to the end either way, so docker save is never left blocked on a full pipe.
+            .Out { bytes } => if trouble is .None {
+                if (try sorting.take(bytes)) is .Err(e) { trouble = .Some(e.why) }
+            },
+            .Err { bytes } => if said.len() < SAID { said.push_bytes(bytes) },
+            .Quiet => (),
+            .Exited { code: ended } => { code = ended; break },
+        }
+    }
+    if code != .Some(0) {
+        let words = std.text.from_utf8_lossy(said)
+        log.line(words)
+        fail ic.Fail { said: "docker save $image failed: ${words.trim()}" }
+    }
+    sorting.settle()
+    if trouble is .None { if (try sorting.reader.ended()) is .Err(e) { trouble = .Some(e.why) } }
+    if trouble is .Some(why) {
+        fail ic.Fail { said: "the archive docker save made of $image could not be read: $why" }
+    }
+    std.mem.replace(mut sorting.pass, Pass {})
+}
+
+/// An archive on its way through, and what of it is kept.
+struct Sorting {
+    dir: str
+    keep: Vec<str>
+    keep_ids: Vec<str>
+    reader: ic.sandbox.live_apply.tarstream.Reader = ic.sandbox.live_apply.tarstream.Reader {}
+    /// The entry being read goes into this file, or under this path into `text`, or nowhere.
+    file: Option<std.os.Fd> = .None
+    small: Option<str> = .None
+    text: Vec<u8> = []
+    held: u64 = 0
+    pass: Pass = Pass {}
+}
+
+priv fn Sorting.take(mut s: Sorting, bytes: [u8]) needs { std.sys.Fs } fails { ic.sandbox.live_apply.tarstream.Bad } {
+    s.reader.feed(bytes)
+    while true {
+        match s.reader.next()? {
+            .More | .End => return,
+            .Entry { entry } => { s.settle(); s.begin(entry)? },
+            .Data { bytes: part } => {
+                if s.file is .Some(fd) {
+                    try { std.sys.Fs.write_all(fd, part)? } catch { e => fail unwritten(e) }
+                } else if s.small is .Some(_) {
+                    s.text.push_bytes(part)
+                }
+            },
+            .Padding { .. } => (),
+        }
+    }
+}
+
+/// Decides where an entry goes, from its path and its size.
+priv fn Sorting.begin(mut s: Sorting, entry: ic.sandbox.live_apply.tarstream.Entry)
+    needs { std.sys.Fs } fails { ic.sandbox.live_apply.tarstream.Bad }
+{
+    if !entry.is_file() { return }
+    let path = ic.sandbox.live_apply.whiteout.normalize(entry.path)
+    let by_id = if (try path.strip_prefix("blobs/sha256/")) is .Ok(hex) { s.keep_ids.contains("sha256:$hex") } else { false }
+    if by_id || s.keep.contains(path) {
+        let file = ic.files.join(s.dir, "blob-${s.pass.spooled.len()}")
+        let fd = try { std.sys.Fs.open(file, .Truncate)? } catch { e => fail unwritten(e) }
+        s.pass.spooled.push((path, file))
+        if std.mem.replace(mut s.file, .Some(move fd)) is .Some(before) { std.sys.Fs.close_quiet(move before) }
+    } else if entry.size <= SMALL && s.held + entry.size <= ALL_SMALL {
+        s.small = .Some(path)
+    }
+}
+
+/// Ends the entry before this one.
+priv fn Sorting.settle(mut s: Sorting) needs { std.sys.Fs } {
+    if std.mem.replace(mut s.file, .None) is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+    let text = std.mem.replace(mut s.text, [])
+    let .Some(path) = std.mem.replace(mut s.small, .None) else { return }
+    // Only the metadata is JSON; a small layer is a tar, plain or compressed, and nobody asks for it here.
+    if text.len() > 0 && (text[0] == '{' || text[0] == '[') {
+        s.held += text.len()
+        s.pass.small.push((path, text))
+    }
+}
+
+/// Ends the reading: a file still open is closed.
+priv fn Sorting.close(move s: Sorting) needs { std.sys.Fs } {
+    let Sorting { file, .. } = move s
+    if move file is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+}
+
+priv fn unwritten(e: std.sys.IoError) -> ic.sandbox.live_apply.tarstream.Bad {
+    ic.sandbox.live_apply.tarstream.Bad { why: bounded.words(e.kind) }
+}
+
+/// Which archive paths hold the layers from position `from` of the image on, from the archive's `manifest.json` and the
+/// config it names, checked against the diff ids Docker gave for the image (`diff_ids`).
+fn layer_paths(small: [(str, Vec<u8>)], diff_ids: [str], from: u64) -> Vec<str> fails { ic.Fail } {
+    let .Some(manifest) = json_of(small, "manifest.json") else {
+        fail ic.Fail { said: "the archive has no manifest.json" }
+    }
+    if ic.json.list(manifest, "").is_empty() { fail ic.Fail { said: "the archive's manifest.json names no image" } }
+    if !(ic.json.find(manifest, "/0/Layers") is .Some(.List { .. })) {
+        fail ic.Fail { said: "the archive's manifest names no layers" }
+    }
+    let layers = [ic.sandbox.live_apply.whiteout.normalize(layer) for layer in texts(manifest, "/0/Layers")]
+    let .Some(named) = ic.json.text(manifest, "/0/Config") else {
+        fail ic.Fail { said: "the archive's manifest names no config" }
+    }
+    let .Some(config) = json_of(small, ic.sandbox.live_apply.whiteout.normalize(named)) else {
+        fail ic.Fail { said: "the archive's image config could not be read" }
+    }
+    if !(ic.json.find(config, "/rootfs/diff_ids") is .Some(.List { .. })) {
+        fail ic.Fail { said: "the archive's image config lists no layers" }
+    }
+    if texts(config, "/rootfs/diff_ids").view_of() != diff_ids {
+        fail ic.Fail { said: "the archive is not of the image that was inspected (its layers differ)" }
+    }
+    if layers.len() != diff_ids.len() {
+        fail ic.Fail {
+            said: "the archive names ${layers.len()} layer blobs for an image of ${diff_ids.len()} layers",
+        }
+    }
+    layers.slice(std.num.min(from, layers.len()), layers.len())
+}
+
+priv fn json_of(small: [(str, Vec<u8>)], path: str) -> Option<std.json.Value> {
+    let at = small.find_index({ one => one.0 == path })?
+    ic.json.parse(std.text.from_utf8_lossy(small[at].1))
+}
+
+priv fn texts(value: std.json.Value, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in ic.json.list(value, path) { if one.as_str() is .Some(text) { out.push(text) } }
+    out
+}
+
+/// The blobs of `image`'s layers from position `from` on, written under `dir`, in layer order. `diff_ids` is the image's
+/// whole chain as `docker image inspect` gave it.
+pub fn new_layers(image: str, diff_ids: [str], from: u64, dir: str, log: ic.logfile.Log) -> Vec<str>
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let first = read_save(image, dir, [], diff_ids[std.num.min(from, diff_ids.len())..], log)?
+    let paths = try { layer_paths(first.small, diff_ids, from)? } catch {
+        e => fail ic.Fail { said: "docker save $image: ${e.said}" },
+    }
+    let spooled = first.spooled.clone()
+    let missing: Vec<str> = []
+    for path in paths { if !spooled.any({ one => one.0 == path }) && !missing.contains(path) { missing.push(path.clone()) } }
+    if missing.len() > 0 {
+        log.line(
+            "${missing.len()} of the new layers are stored compressed under another name; reading the archive again for them",
+        )
+        // A folder of its own: both reads count their files from nought.
+        let again = ic.files.join(dir, "again")
+        if (try std.sys.Fs.make_dir_all(again)) is .Err(e) { fail ic.Fail { said: bounded.words(e.kind) } }
+        spooled.append_cloned(read_save(image, again, missing, [], log)?.spooled)
+    }
+    let files: Vec<str> = []
+    for path in paths {
+        let .Some(at) = spooled.find_index({ one => one.0 == path }) else {
+            fail ic.Fail { said: "docker save $image did not contain the layer $path" }
+        }
+        files.push(spooled[at].1.clone())
+    }
+    files
+}
+
+/// How a layer blob is compressed, by its first bytes: the tool that undoes it inside the container, or `.None` for a
+/// plain tar.
+pub fn compression(head: [u8]) -> Option<str> {
+    if head.len() >= 2 && head[0] == 0x1f && head[1] == 0x8b { return .Some("gzip") }
+    if head.len() >= 4 && head[..4] == b"\x28\xb5\x2f\xfd" { return .Some("zstd") }
+    .None
+}

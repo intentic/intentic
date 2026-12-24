@@ -1,0 +1,108 @@
+namespace ic.sandbox.egress.plan
+
+fn net(text: str) -> ic.sandbox.egress.facts.Net {
+    ic.sandbox.egress.facts.Net.parse(text) ?? ic.sandbox.egress.facts.Net { v6: false, text: "no", hi: 0, lo: 0, bits: 0 }
+}
+
+fn fenced(allow: str) -> Option<ic.sandbox.egress.policy.Policy> {
+    (try ic.sandbox.egress.policy.parse("{\"profile\":\"internet-only\",\"allow\":$allow}")).ok()
+}
+
+fn running_on(network: str, address: str) -> ic.sandbox.egress.facts.Container {
+    let on = ic.sandbox.egress.facts.Attachment { network: network.clone(), addresses: [net(address)] }
+    ic.sandbox.egress.facts.Container { running: true, network_mode: network.clone(), attachments: [on], image: "sha256:abc" }
+}
+
+fn seen(box: ic.sandbox.egress.facts.Container, networks: [ic.sandbox.egress.facts.Network]) -> Seen {
+    Seen { slug: "work", container: .Some(box.clone()), networks: networks.to_vec() }
+}
+
+fn own_network() -> ic.sandbox.egress.facts.Network {
+    ic.sandbox.egress.facts.Network {
+        name: ic.sandbox.trash.network("work"),
+        subnets: [net("172.20.0.0/16")],
+        ours_for: .Some("work"),
+        labelled: true,
+    }
+}
+
+/// The plan on a machine whose network has one name, with a screen that says what is warned of.
+fn planned(
+    seen: Seen,
+    held: Option<ic.sandbox.egress.policy.Policy>,
+    baseline: ic.sandbox.egress.policy.Baseline,
+    before: [ic.sandbox.egress.status.Resolved],
+) -> Plan needs { fetch.Names, ic.ui.Screen, std.sys.Clock, std.sys.Fs } {
+    ic.fake.file("/etc/hosts", "192.168.1.20 nas.lan\n")
+    plan(seen, held, baseline, [net("192.168.1.1")], before)
+}
+
+test "open plans nothing and the baseline minimum fences anyway" {
+    provide { ic.fake.Quiet, std.sys.MemFs, ic.fake.Hosts, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let here = seen(running_on("intentic-workspace-work", "172.20.0.2"), [own_network()])
+        assert planned(here, .None, ic.sandbox.egress.policy.Baseline {}, []) == .Off
+        assert planned(here, .None, ic.sandbox.egress.policy.Baseline { minimum: .InternetOnly }, []) is .Fence { .. }
+    }
+}
+
+test "a fence resolves names on the host and keeps only private resolvers" {
+    provide { ic.fake.Quiet, std.sys.MemFs, ic.fake.Hosts, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let box = running_on("intentic-workspace-work", "172.20.0.2")
+        box.dns = [net("8.8.8.8")]
+        let baseline = ic.sandbox.egress.policy.Baseline { never_allow: ["host", "10.0.0.0/8"] }
+        let held = fenced(r#"[{"to":"nas.lan","ports":[445]},{"to":"gone.lan"},{"to":"host"}]"#)
+        let drawn = planned(seen(box, [own_network()]), held, baseline, [])
+        assert drawn is .Fence { .. }
+        if drawn is .Fence { sandbox, resolved, never_resolved } {
+            assert sandbox.resolvers == [net("192.168.1.1")]
+            assert sandbox.never_host
+            assert sandbox.never == [net("10.0.0.0/8")]
+            assert resolved == [
+                ic.sandbox.egress.status.Resolved { to: "gone.lan" },
+                ic.sandbox.egress.status.Resolved { to: "nas.lan", addresses: ["192.168.1.20"] },
+            ]
+            assert never_resolved == []
+            assert sandbox.fence.matched == .Network
+        }
+    }
+}
+
+test "a name the machine never allows refuses what it last resolved to while it does not resolve" {
+    provide { ic.fake.Quiet, std.sys.MemFs, ic.fake.Hosts, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let here = seen(running_on("intentic-workspace-work", "172.20.0.2"), [own_network()])
+        let baseline = ic.sandbox.egress.policy.Baseline { never_allow: ["nas.lan", "router.lan"] }
+        let before = [ic.sandbox.egress.status.Resolved { to: "router.lan", addresses: ["192.168.1.1", "fd00::1"] }]
+        let drawn = planned(here, fenced(r#"[{"to":"192.168.1.0/24"}]"#), baseline, before)
+        assert drawn is .Fence { .. }
+        if drawn is .Fence { sandbox, never_resolved, .. } {
+            assert sandbox.never == [net("192.168.1.20"), net("192.168.1.1"), net("fd00::1")]
+            // Kept for the next time as it was.
+            assert never_resolved.len() == 2
+            assert never_resolved[1] == before[0]
+        }
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("neverAllow names router.lan, which did not resolve on the host: what it last resolved to stays refused.")
+        // One that never did refuses nothing, and that is said.
+        let _ = planned(here, fenced("[]"), baseline, [])
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("router.lan, which did not resolve on the host: it refuses nothing until it does.")
+    }
+}
+
+test "a running sandbox that cannot be matched fails and a stopped one waits" {
+    provide { ic.fake.Quiet, std.sys.MemFs, ic.fake.Hosts, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let held = fenced("[]")
+        let open = ic.sandbox.egress.policy.Baseline {}
+        let host = running_on("host", "10.0.0.1")
+        assert planned(seen(host, []), held, open, []) is .Cannot { .. }
+        let stopped = running_on("proj_default", "10.0.0.1")
+        stopped.running = false
+        stopped.attachments = []
+        assert planned(seen(stopped, []), held, open, []) is .Pending { .. }
+        let isolated = running_on("none", "10.0.0.1")
+        isolated.attachments = []
+        assert planned(seen(isolated, []), held, open, []) == .Off
+        // An answer docker did not give is neither.
+        let unsure = Seen { slug: "work", unsure: .Some("docker did not answer") }
+        assert planned(unsure, held, open, []) is .Unsure { .. }
+        assert planned(unsure, .None, open, []) == .Off
+    }
+}

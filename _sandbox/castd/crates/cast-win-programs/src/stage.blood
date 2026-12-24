@@ -1,0 +1,63 @@
+/// The program's own C (shim/stage.h): a window, a mode, a tone.
+namespace cast.win.programs
+
+pub shareable extern service Stage {
+    priv fn window_open(left: i32, top: i32, w: u32, h: u32, takes_focus: u32) -> u64 = "cwp_window_open";
+    priv fn window_show(win: u64, pixels: [u8]) -> i32 = "cwp_window_show";
+    priv fn window_typed(win: u64, mut out: [u16]) -> u32 = "cwp_window_typed";
+    priv fn window_close(win: u64) = "cwp_window_close";
+    priv fn page(mut pixels: [u8], w: u32, h: u32, line: u32) -> i32 = "cwp_page";
+    priv fn mode(gdi: [u16], w: u32, h: u32, turn: u32) -> i32 = "cwp_mode";
+    priv fn mode_now(gdi: [u16], mut w: u32, mut h: u32, mut turn: u32) -> u32 = "cwp_mode_now";
+    priv fn display_off() = "cwp_display_off";
+    priv fn copy(text: [u16]) -> i32 = "cwp_copy";
+    priv fn pasted(mut out: [u16]) -> u32 = "cwp_pasted";
+    priv fn held() -> u32 = "cwp_held";
+    priv fn pid() -> u32 = "cwp_pid";
+    priv fn play(wav: [u8]) -> i32 = "cwp_play";
+}
+
+/// A monitor's mode: its size, and how many quarters it is turned.
+@derive(Copy, Eq, Show)
+struct Mode { w: u32, h: u32, turn: u32 }
+
+fn mode_of(gdi: str) -> Option<Mode> needs { Stage } {
+    let (w, h, turn): (u32, u32, u32) = (0, 0, 0)
+    if Stage.mode_now(std.utf16.utf8_to_utf16(gdi), mut w, mut h, mut turn) == 0 { return .None }
+    .Some(Mode { w, h, turn })
+}
+
+/// The text on the clipboard.
+fn pasted() -> str needs { Stage } {
+    let out: Vec<u16> = Vec.filled(1024, 0u16)
+    let used: u64 = Stage.pasted(mut out).to_u64()
+    std.utf16.utf16_to_utf8_lossy(out[0..std.num.min(used, out.len())])
+}
+
+/// What was typed into a window since this was last asked.
+fn typed(win: u64) -> str needs { Stage } {
+    let out: Vec<u16> = Vec.filled(1024, 0u16)
+    let used: u64 = Stage.window_typed(win, mut out).to_u64()
+    std.utf16.utf16_to_utf8_lossy(out[0..std.num.min(used, out.len())])
+}
+
+/// A second of a 440 Hz tone at a quarter of full scale, as a WAV file: 48 kHz, stereo, 16-bit.
+fn tone() -> Vec<u8> {
+    let data: u32 = 48_000 * 4
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    b.push_bytes(['R', 'I', 'F', 'F'])
+    push_le(mut b, data + 36, 4)
+    b.push_bytes(['W', 'A', 'V', 'E', 'f', 'm', 't', ' '])
+    for (v, bytes) in [(16u32, 4u32), (1, 2), (2, 2), (48_000, 4), (192_000, 4), (4, 2), (16, 2)] { push_le(mut b, v, bytes) }
+    b.push_bytes(['d', 'a', 't', 'a'])
+    push_le(mut b, data, 4)
+    for i in 0..48_000u32 {
+        let v: i32 = ((i.to_f64() * 440.0 * 2.0 * std.f64.PI / 48_000.0).sin() * 8192.0).to_i32()
+        for _side in 0..2u32 { push_le(mut b, v.cast_unsigned() & 0xffff, 2) }
+    }
+    b.view_of().to_vec()
+}
+
+fn push_le(mut b: std.bytes.Bytes, v: u32, bytes: u32) {
+    for i in 0..bytes { b.push_byte(((v >> (8 * i)) & 0xff).to_u8()) }
+}

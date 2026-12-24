@@ -1,0 +1,94 @@
+namespace docker_host.desktop_app
+
+test "the default installs are the probes first list in its order" {
+    assert default_installs(
+            .Some(r"C:\Program Files"),
+            .Some(r"C:\Program Files (x86)"),
+            .Some(r"C:\Users\ada\AppData\Local")
+        ) == [
+            r"C:\Program Files\Docker\Docker\Docker Desktop.exe",
+            r"C:\Program Files (x86)\Docker\Docker\Docker Desktop.exe",
+            r"C:\Users\ada\AppData\Local\Docker\Docker\Docker Desktop.exe",
+            r"C:\Users\ada\AppData\Local\Programs\Docker\Docker\Docker Desktop.exe",
+            r"C:\Users\ada\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe",
+        ]
+    assert LOCATE.contains(r"Programs\DockerDesktop\Docker Desktop.exe")
+    // Every one of them is also in the probe's own list, so the cheap half can never find what the probe misses.
+    for base in [
+        "$$env:ProgramFiles",
+        "$${env:ProgramFiles(x86)}",
+        "$$env:LOCALAPPDATA",
+        "(Join-Path $$env:LOCALAPPDATA 'Programs')",
+    ] {
+        assert LOCATE.contains(base)
+    }
+}
+
+test "an unset or empty base is skipped and a trailing separator is not doubled" {
+    assert default_installs(.None, .Some(""), .Some("D:\\Local\\")) == [
+            r"D:\Local\Docker\Docker\Docker Desktop.exe",
+            r"D:\Local\Programs\Docker\Docker\Docker Desktop.exe",
+            r"D:\Local\Programs\DockerDesktop\Docker Desktop.exe",
+        ]
+    assert default_installs(.None, .None, .None) == []
+}
+
+test "the app and its cli name each other" {
+    let app = r"D:\Tools\Docker\Docker Desktop.exe"
+    let cli = r"D:\Tools\Docker\resources\bin\docker.exe"
+    assert cli_beside(app) == .Some(cli.clone())
+    assert app_beside_cli(cli) == .Some(app.clone())
+    assert cli_folder_beside(app) == .Some(r"D:\Tools\Docker\resources\bin")
+    assert app_folder(app) == .Some(r"D:\Tools\Docker")
+    // Case as Windows spells it is not case as it matters.
+    assert app_beside_cli(r"C:\Docker\resources\bin\DOCKER.EXE") == .Some(r"C:\Docker\Docker Desktop.exe")
+    // A docker that did not ship inside Docker Desktop names no app.
+    assert app_beside_cli(r"C:\ProgramData\chocolatey\bin\docker.exe") == .None
+    assert cli_beside(r"C:\Program Files\Docker\Docker\Other.exe") == .None
+    assert app_folder("") == .None
+}
+
+test "the located path is the last line naming the launcher" {
+    assert located("\r\nC:\\Users\\ada\\AppData\\Local\\Docker\\Docker\\Docker Desktop.exe\r\n") == .Some(r"C:\Users\ada\AppData\Local\Docker\Docker\Docker Desktop.exe")
+    assert located("WARNING: something a profile said\nD:\\Docker\\Docker Desktop.exe\n") == .Some(r"D:\Docker\Docker Desktop.exe")
+    // Nothing found prints an empty line, and an older WSL's UTF-16 arrives with NULs through it.
+    assert located("\r\n") == .None
+    assert located("") == .None
+    assert located("C\0:\0\\\0D\0\\\0Docker Desktop.exe\0") == .Some(r"C:\D\Docker Desktop.exe")
+}
+
+test "the script prints what the fragment found" {
+    let script = locate_script()
+    assert script.contains(LOCATE)
+    assert script.trim_end().ends_with("Write-Output $$dd")
+    assert script.is_ascii()
+}
+
+test "a windows path is translated for wsl rather than assumed" {
+    assert wsl_path(
+            r"C:\Program Files\Docker\Docker\Docker Desktop.exe",
+            "/mnt/"
+        ) == .Some("/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe")
+    // The per-user install, the one a hard-coded /mnt/c/Program Files read as not installed.
+    assert wsl_path(
+            r"C:\Users\ada\AppData\Local\Docker\Docker\Docker Desktop.exe",
+            "/mnt/"
+        ) == .Some("/mnt/c/Users/ada/AppData/Local/Docker/Docker/Docker Desktop.exe")
+    // Another drive, another mount root, either separator.
+    assert wsl_path(r"D:\Apps\Docker\Docker Desktop.exe", "/win") == .Some("/win/d/Apps/Docker/Docker Desktop.exe")
+    assert wsl_path("E:/x", "/") == .Some("/e/x")
+    assert wsl_path("c:", "/mnt/") == .Some("/mnt/c")
+    // Nothing a mount spells.
+    assert wsl_path(r"\\wsl.localhost\archlinux\home", "/mnt/") == .None
+    assert wsl_path(r"Docker\Docker Desktop.exe", "/mnt/") == .None
+    assert wsl_path("C:relative", "/mnt/") == .None
+    assert wsl_path("", "/mnt/") == .None
+}
+
+test "the mount root is read from wsl conf" {
+    assert wsl_mount_root("") == "/mnt/"
+    assert wsl_mount_root("[boot]\nsystemd=true\n[automount]\nenabled = true\nroot = /win\n") == "/win/"
+    assert wsl_mount_root("[automount]\nroot = \"/\" # top\n") == "/"
+    // A `root` under another section is not the mount's.
+    assert wsl_mount_root("[network]\nroot = /nope\n") == "/mnt/"
+}

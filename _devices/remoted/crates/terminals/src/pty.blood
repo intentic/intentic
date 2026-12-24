@@ -1,0 +1,156 @@
+/// A program on a pseudo-terminal of its own: ConPTY on Windows, openpty elsewhere. Nothing here waits.
+namespace terminals
+
+/// Why a program did not start on a pseudo-terminal, in words.
+@derive(Eq, Show)
+pub struct NotStarted { pub said: str }
+
+linear struct Pty {
+    at: u64
+    /// What can be read when there is something to do. On Linux it is the shim's, on Windows the port it sends to.
+    event: Vec<std.os.Fd>
+}
+
+@derive(Copy, Eq, Show)
+enum Heard {
+    /// This many bytes were read.
+    Bytes(u64)
+    Nothing
+    /// No more will come: no program has the terminal any more.
+    Over
+}
+
+fn Pty.start(launch: terminals.shell.Launch, cols: u16, rows: u16) -> Pty needs { Native, std.sys.Net } fails { NotStarted } {
+    let spec: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_string(mut spec, launch.folder)?
+    push_string(mut spec, launch.program)?
+    if std.os.target() is .Windows {
+        push_string(mut spec, "1")?
+        push_string(mut spec, command_line(launch.args))?
+    } else {
+        push_string(mut spec, "${launch.args.len()}")?
+        for arg in launch.args { push_string(mut spec, arg)? }
+    }
+    launch.variables.write(mut spec)
+    let why: [u8; 5] = [0; 5]
+    let event: Vec<std.os.Fd> = []
+    let door: u16 = 0
+    if std.os.target() is .Windows {
+        try {
+            event.push(open_door()?)
+            door = std.sys.Net.local_port(event[0])?
+        } catch {
+            std.sys.IoError { kind, .. } => {
+                close_all(move event)
+                fail NotStarted { said: "${NO_TERMINAL}: ${kind.message()}" }
+            },
+        }
+    }
+    let at: u64 = Native.start(spec, cols.to_i32(), rows.to_i32(), door, mut why)
+    if at == 0 {
+        close_all(move event)
+        let what: str = if why[4] == 1 { NO_TERMINAL.clone() } else { "${launch.program} could not be started" }
+        fail NotStarted { said: "${what}: ${system_text(number_of(why[0..4]))}" }
+    }
+    if !(std.os.target() is .Windows) { event.push(std.os.from_raw(Native.event(at))) }
+    Pty { at, event }
+}
+
+priv const NO_TERMINAL: str = "no pseudo-terminal could be made"
+
+priv fn close_all(move fds: Vec<std.os.Fd>) needs { std.sys.Net } {
+    for fd in move fds { std.sys.Net.close_quiet(move fd) }
+}
+
+/// Before what there is to do is done.
+fn Pty.wake(p: Pty) needs { std.sys.Net } { if std.os.target() is .Windows { empty_door(p.event[0]) } }
+
+/// After it.
+fn Pty.rest(p: Pty) needs { Native } { Native.rest(p.at) }
+
+priv fn push_string(mut spec: std.bytes.Bytes, text: str) fails { NotStarted } {
+    if text.contains("\0") { fail NotStarted { said: "what a program is started with cannot hold a NUL" } }
+    spec.push_str(text)
+    spec.push_byte(0)
+}
+
+fn Pty.event(p: Pty) -> view std.os.Fd { p.event[0] }
+
+fn Pty.pid(p: Pty) -> u32 needs { Native } { Native.pid(p.at) }
+
+fn Pty.read(p: Pty, mut into: [u8]) -> Heard needs { Native } {
+    let got: i32 = Native.read(p.at, mut into)
+    if got > 0 { .Bytes(got.to_u64()) } else if got == 0 { .Nothing } else { .Over }
+}
+
+/// How many bytes were taken. Nothing when nobody reads what is typed any more.
+fn Pty.write(p: Pty, bytes: [u8]) -> Option<u64> needs { Native } {
+    let put: i32 = Native.write(p.at, bytes)
+    if put < 0 { .None } else { .Some(put.to_u64()) }
+}
+
+/// The program's exit code, once it has one: 1 when a signal ended it.
+fn Pty.exited(p: Pty) -> Option<i32> needs { Native } {
+    let code: [u8; 4] = [0; 4]
+    if Native.exited(p.at, mut code) == 0 { .None } else { .Some(number_of(code)) }
+}
+
+fn Pty.resize(p: Pty, cols: u16, rows: u16) -> bool needs { Native } { Native.resize(p.at, cols.to_i32(), rows.to_i32()) == 0 }
+
+/// The process group the terminal belongs to. Nothing where the system has no such thing.
+fn Pty.front(p: Pty) -> Option<i32> needs { Native } {
+    let group: i32 = Native.front(p.at)
+    if group > 1 { .Some(group) } else { .None }
+}
+
+fn Pty.hang_up(p: Pty) needs { Native } { Native.hang_up(p.at) }
+
+fn Pty.shut(p: Pty) needs { Native } { Native.shut(p.at) }
+
+fn Pty.free(move p: Pty) needs { Native, std.sys.Net } {
+    let Pty { at, event } = move p
+    Native.free(at)
+    if std.os.target() is .Windows { return close_all(move event) }
+    // The shim's own, and gone with it.
+    for fd in move event { let _ = std.os.into_raw(move fd) }
+}
+
+/// The arguments as one line, which a Windows program takes apart again by the rules of the C runtime.
+fn command_line(args: [str]) -> str {
+    let line: str = ""
+    for i in 0..args.len() {
+        if i > 0 { line.push(" ") }
+        push_quoted(mut line, args[i])
+    }
+    line
+}
+
+priv fn push_quoted(mut line: str, arg: str) {
+    let is_plain: bool = !arg.is_empty()
+    for byte in std.bytes.of_str(arg) {
+        if byte == ' ' || byte == '\t' || byte == '\n' || byte == 0x0b || byte == '"' { is_plain = false }
+    }
+    if is_plain {
+        line.push(arg)
+        return
+    }
+    line.push("\"")
+    // Backslashes mean themselves, except before a quote.
+    let slashes: u64 = 0
+    let from: u64 = 0
+    for i in 0..arg.len() {
+        if arg.byte(i) == '\\' {
+            slashes += 1
+            continue
+        }
+        if arg.byte(i) == '"' {
+            line.push(arg[from..i])
+            line.push(std.text.repeat("\\", slashes + 1))
+            from = i
+        }
+        slashes = 0
+    }
+    line.push(arg[from..])
+    line.push(std.text.repeat("\\", slashes))
+    line.push("\"")
+}

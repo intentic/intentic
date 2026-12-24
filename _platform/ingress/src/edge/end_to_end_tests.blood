@@ -1,0 +1,196 @@
+/// A sandbox dials the tunnel door and browsers' requests go by their host. The edge and the sandbox agree: a signed grant is
+/// accepted, the host survives the hop, and refusals are refusals, not hangs.
+namespace ingress.edge
+
+test "it answers its own health and has nothing at a stray subdomain" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let health: Answer = s.get("ingress.$ZONE", "/health")?
+        assert health.status == 200
+        assert health.body == r#"{"build":"","doors":["/tunnel/v1","/tunnel/v2"],"grantKeyPq":null,"grants":["ig1"],"instance":"solo","ownDomains":0,"peers":0,"remote":0,"status":"ok","transports":[],"tunnels":0}"#
+        assert s.get("nothing.$ZONE", "/")?.status == 404
+        // Both doors exist but take only a WebSocket, so a misconfigured client does not look like a wrong address.
+        for door in ["/tunnel/v2", "/tunnel/v1"] { assert s.get("ingress.$ZONE", door)?.status == 426 }
+    } }
+}
+
+test "a sandbox with no tunnel is a 502 a browser can read" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let refused: Answer = s.send("GET", host_of(ID), "/", [("origin", "https://app.example.test")], [])?
+        assert refused.status == 502
+        assert refused.body.contains("sandbox-$ID")
+        assert refused.field("x-intentic-edge") == "no-tunnel"
+        assert refused.field("access-control-allow-origin") == "*"
+        assert refused.field("access-control-expose-headers") == "x-intentic-edge"
+        // A browser drops a non-2xx preflight and never sends the request behind it, which is the one carrying the verdict.
+        let asks: [(str, str); 3] = [("origin", "https://app.example.test"), ("access-control-request-method", "GET"), ("access-control-request-headers", "authorization")]
+        let preflight: Answer = s.send("OPTIONS", host_of(ID), "/events", asks, [])?
+        assert preflight.status == 204
+        assert preflight.field("access-control-allow-origin") == "*" && preflight.field("access-control-allow-headers") == "*"
+        // An OPTIONS no preflight sent is an ordinary request for a sandbox that is not there.
+        assert s.send("OPTIONS", host_of(ID), "/", [], [])?.status == 502
+    } }
+}
+
+test "a tunnel without a valid grant is refused" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let nobody: u64 = s.dial_with("x", .Names, tunnel.PATH, [])?
+        assert s.refusal(nobody) == 401
+        let stranger: [u8; 32] = [8; 32]
+        let other: u64 = s.dial_with("x", .Names, tunnel.PATH, [(tunnel.GRANT_HEADER, grant_by(stranger, ID))])?
+        assert s.refusal(other) == 401
+        assert s.e.registry.size() == 0
+    } }
+}
+
+test "a validly signed tunnel carries its sandbox's names and no others" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let sandbox: u64 = s.dial(ID, "served")?
+        assert s.e.registry.ids() == [ID]
+        let answer: Answer = s.get(host_of(ID), "/health")?
+        assert answer.status == 200 && answer.body == "served sandbox-$ID.$ZONE/health"
+        assert s.get("preview-web-$ID.$ZONE", "/")?.body == "served preview-web-$ID.$ZONE/"
+        assert s.get(host_of(OTHER), "/")?.status == 502
+        // What was said of the hop before never crosses.
+        let _ = s.send("GET", host_of(ID), "/", [("connection", "x-mine"), ("x-mine", "1"), ("te", "trailers"), ("x-kept", "2")], [])?
+        let seen: reactor.http1.Headers = s.last_seen(sandbox)
+        assert !seen.has("connection") && !seen.has("x-mine") && !seen.has("te")
+        assert seen.text("x-kept") == .Some("2")
+    } }
+}
+
+test "a request's body and a long answer stream through whole" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let size: u64 = 8 * 1024 * 1024
+        let _ = s.dial_with("big", .Big { bytes: size }, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID))])?
+        let download: Answer = s.get(host_of(ID), "/big")?
+        assert download.body.len() == size && download.field("content-length") == "8388608"
+        let _ = s.dial_with("declares", .Declares, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(OTHER))])?
+        let upload: Answer = s.send("POST", host_of(OTHER), "/upload", [], Vec.filled(size, 121u8))?
+        assert upload.body == "declared 8388608"
+    } }
+}
+
+test "a browser that goes away stops the daemon's answer" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let sandbox: u64 = s.dial_with("endless", .Endless, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID))])?
+        let at: u64 = s.call_at(s.port, asking("GET", host_of(ID), "/events", []), [])
+        s.until("the answer to begin") { s => s.callers[at].body.len() > 0 }?
+        assert s.sandboxes[sandbox].cut == 0
+        s.l.reset(s.callers[at].stream)
+        s.until("the daemon's stream to be cut") { s => s.sandboxes[sandbox].cut == 1 }?
+        s.settle()?
+        assert s.e.exchanges.len() == 0
+        assert s.sandboxes[sandbox].ended is .None
+    } }
+}
+
+test "an upgrade rides the tunnel and is spliced to the browser" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let sandbox: u64 = s.dial(ID, "served")?
+        let at: u64 = s.upgrade(host_of(ID), "/ws?x=1", "echo")?
+        assert s.callers[at].status == 101 && s.callers[at].headers.text("upgrade") == .Some("echo")
+        assert s.is_echoed(at)?
+        // The browser's own head crossed whole, its upgrade headers restated for the stream it crossed on.
+        let seen: reactor.http1.Headers = s.last_seen(sandbox)
+        assert seen.text("upgrade") == .Some("echo") && seen.text("host") == .Some(host_of(ID))
+        // A daemon that declines is relayed as its own answer, not hung on.
+        let declined: u64 = s.upgrade("nobody-$ID.$ZONE", "/ws", "echo")?
+        assert s.callers[declined].status == 502
+        s.l.close(s.callers[at].stream)
+        s.until("nothing to be left of either") { s => s.e.exchanges.len() == 0 }?
+    } }
+}
+
+test "a second tunnel displaces the first with the displacement code" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let first: u64 = s.dial(ID, "first")?
+        let _ = s.dial(ID, "second")?
+        s.until("the first to end") { s => s.sandboxes[first].ended is .Some(_) }?
+        assert s.sandboxes[first].ended is .Some(.Closed { code: .Some(tunnel.DISPLACED), .. })
+        assert s.get(host_of(ID), "/")?.body.starts_with("second ")
+        assert s.e.registry.size() == 1 && s.e.tunnels.len() == 1
+    } }
+}
+
+test "a tunnel that closes is forgotten" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let sandbox: u64 = s.dial(ID, "served")?
+        s.l.close_with(s.sandboxes[sandbox].stream, 1001, "going away")
+        s.until("the tunnel to be forgotten") { s => s.e.registry.size() == 0 }?
+        assert s.get(host_of(ID), "/")?.status == 502
+        assert s.e.tunnels.len() == 0
+    } }
+}
+
+// A restart must not wait on the browsers: every stream through a tunnel is long-lived by design.
+test "stopping cuts a browser that still holds a stream and closes every tunnel" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let sandbox: u64 = s.dial_with("endless", .Endless, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID))])?
+        let at: u64 = s.call_at(s.port, asking("GET", host_of(ID), "/events", []), [])
+        s.until("the answer to begin") { s => s.callers[at].body.len() > 0 }?
+        s.e.leave("SIGTERM")
+        s.until("both to be told") { s => s.sandboxes[sandbox].ended is .Some(_) && s.callers[at].is_over }?
+        assert s.sandboxes[sandbox].ended is .Some(.Closed { code: .Some(1001), .. })
+        assert s.callers[at].cause is .Some(_)
+        s.pass(SECOND / 2)?
+        assert !s.e.is_running()
+    } }
+}
+
+// Over TCP a netd holds two sockets, and a request rides the bulk one when the daemon announced its route as a transfer (or it is a
+// preview's) and the bulk socket is held here, the interactive one otherwise.
+test "an announced transfer and a preview ride bulk, and a call stays interactive" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let announced: str = tunnel.announce(["GET /workspace/media", "POST /extensions/{id}/bundle"])
+        let _ = s.dial_with("interactive", .Names, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID)), (tunnel.LANE_HEADER, "interactive"), (tunnel.BULK_HEADER, announced.clone())])?
+        // While no bulk socket is held everything rides the interactive one.
+        assert s.get(host_of(ID), "/workspace/media?path=a.mp4")?.body.starts_with("interactive ")
+        let _ = s.dial_with("bulk", .Names, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID)), (tunnel.LANE_HEADER, "bulk"), (tunnel.BULK_HEADER, announced)])?
+        assert s.e.registry.lookup(ID, .Bulk) is .Some(_) && s.e.registry.size() == 1
+        assert s.get(host_of(ID), "/workspace/media?path=a.mp4")?.body.starts_with("bulk ")
+        assert s.send("POST", host_of(ID), "/extensions/acme/bundle", [], [])?.body.starts_with("bulk ")
+        assert s.get("preview-web-$ID.$ZONE", "/src/main.ts")?.body.starts_with("bulk ")
+        // What the daemon did not announce is no transfer, whatever an older edge's build thought.
+        assert s.get(host_of(ID), "/workspace/raw?path=a.bin")?.body.starts_with("interactive ")
+        assert s.get(host_of(ID), "/agents")?.body.starts_with("interactive ")
+        assert s.e.registry.ids() == [ID]
+    } }
+}
+
+test "a sandbox that stops reading holds up its own upload, and the edge does not take it in" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let size: u64 = 32 * 1024 * 1024
+        let _ = s.dial_with("deaf", .Deaf, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID))])?
+        let _ = s.dial_legacy(OTHER, "deaf too", "", .Deaf)?
+        for id in [ID, OTHER] {
+            let at: u64 = s.call_at(s.port, asking("POST", host_of(id), "/upload", []), Vec.filled(size, 121u8))
+            for _ in 0..20 { s.settle()? }
+            // The rest is the browser's to keep: the windows and the sockets between the two hold a few MiB.
+            assert !s.callers[at].is_over && s.callers[at].owed.len() > size - 12 * 1024 * 1024
+        }
+    } }
+}

@@ -1,0 +1,117 @@
+namespace netd.synccap
+
+// As read inside a sandbox on rog, 2026-11-15: the workspace and history volumes on the VM's data disk, the root an overlay.
+priv const MOUNTINFO: str = "1203 1150 0:180 / / rw,relatime master:612 - overlay overlay rw,lowerdir=/x\n1210 1203 8:64 /docker/volumes/intentic-history-sandbox-a4ba63bf2aa5/_data /history rw,relatime - ext4 /dev/sde rw,discard\n1211 1203 8:64 /docker/volumes/intentic-workspace-sandbox-a4ba63bf2aa5/_data /work rw,relatime - ext4 /dev/sde rw,discard\n1212 1203 0:190 / /dev rw,nosuid - tmpfs tmpfs rw\n"
+
+test "one device holding both volumes is bounded once" { assert devices_of(MOUNTINFO, SYNCED_MOUNTS) == ["8:64"] }
+
+test "each device is bounded in the order the mounts are named" {
+    assert devices_of("1 0 8:16 / /history rw - ext4 /dev/sdb rw\n2 0 259:3 / /work rw - ext4 /dev/nvme0n1p3 rw\n", SYNCED_MOUNTS) == ["259:3", "8:16"]
+}
+
+test "no block device is nothing to bound" {
+    for text in ["1 0 0:45 / /work rw - overlay overlay rw\n2 0 0:46 / /history rw - tmpfs tmpfs rw\n", "", "garbage line\n", "1 0 8 / /work rw\n", "1 0 8:x / /work rw\n"] { assert devices_of(text, SYNCED_MOUNTS).is_empty() }
+}
+
+test "a mount point mounted twice is its last mount" { assert devices_of("1 0 8:1 / /work rw - ext4 /dev/sda1 rw\n2 1 8:32 / /work rw - ext4 /dev/sdc rw\n", ["/work"]) == ["8:32"] }
+
+test "a mount below a synced one is not it" { assert devices_of("1 0 8:1 / /work/sub rw - ext4 /dev/sda1 rw\n", SYNCED_MOUNTS).is_empty() }
+
+test "the bound is both directions at the sync rate" { assert io_max_line("8:64") == "8:64 rbps=67108864 wbps=67108864" }
+
+test "a bound holds only as written for its own device" {
+    let bounded: str = "8:64 rbps=67108864 wbps=67108864 riops=max wiops=max\n"
+    assert io_max_holds(bounded, "8:64")
+    assert !io_max_holds(bounded, "8:6")
+    assert !io_max_holds("", "8:64")
+    assert !io_max_holds("8:64 rbps=1048576 wbps=67108864 riops=max wiops=max\n", "8:64")
+    assert !io_max_holds("8:64 rbps=67108864 wbps=max riops=max wiops=max\n", "8:64")
+}
+
+test "the leaf is the daemon leaf's sibling" {
+    assert sync_path_of("/daemon") == .Some("/sync")
+    assert sync_path_of("/docker/abc/daemon") == .Some("/docker/abc/sync")
+    assert sync_path_of("daemon") == .None
+}
+
+test "a setting reads as its first line" {
+    assert first_line("default 20\n8:64 100\n") == "default 20"
+    assert first_line("50000 100000\n") == "50000 100000"
+    assert first_line("") == ""
+}
+
+test "this process is no agent" {
+    provide { std.sys.Host } {
+        let census: Census = Census.new()
+        assert !census.agents("/proc").contains(std.sys.Process.pid())
+    }
+}
+
+priv fn becomes(proc: str, pid: u32, comm: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$proc/$pid")?
+    netd.files.put("$proc/$pid/comm", "$comm\n")?
+}
+
+// A procfs of its own, so what a look read is told by what it answers.
+test "a process that was something else twice is asked again only with everyone" {
+    provide { std.sys.Host } {
+        let proc: str = netd.testing.scratch("census")
+        becomes(proc, 7, "node")?
+        becomes(proc, 8, "sh")?
+        let census: Census = Census.new()
+        assert census.agents(proc).is_empty()
+        // The shell that starts an agent becomes it by the next look.
+        becomes(proc, 8, AGENT_COMM)?
+        assert census.agents(proc) == [8]
+        // 7 was asked twice already.
+        becomes(proc, 7, AGENT_COMM)?
+        assert census.agents(proc) == [8]
+        // A pid that goes and comes back is another process.
+        std.sys.Fs.remove_tree("$proc/7")?
+        assert census.agents(proc) == [8]
+        becomes(proc, 7, AGENT_COMM)?
+        assert census.agents(proc) == [7, 8]
+        becomes(proc, 9, "node")?
+        for _ in 0..3 { let _ = census.agents(proc) }
+        becomes(proc, 9, AGENT_COMM)?
+        assert !census.agents(proc).contains(9)
+        census.ask_again()
+        assert census.agents(proc).contains(9)
+        std.sys.Fs.remove_tree(proc)?
+    }
+}
+
+// Plain files where a cgroup would have its settings, and a process of this test's own that says it is Mutagen's agent.
+test "the leaf is bounded and an agent is moved into it at nice nineteen" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let root: str = netd.testing.scratch("synccap")
+        for file in ["cpu.max", "cpu.weight", "io.weight", "cgroup.procs"] {
+            std.sys.Fs.make_dir_all("$root/sync")?
+            netd.files.put("$root/sync/$file", "max 100000\n")?
+        }
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let pid: u32 = children.start(netd.testing.line(["sleep", "1000"]), [])?
+        let proc: str = "$root/proc"
+        becomes(proc, pid, AGENT_COMM)?
+        netd.files.put("$proc/$pid/cgroup", "0::/workload\n")?
+        let leaves: netd.cgroup.Leaves = netd.cgroup.Leaves { daemon_path: "/daemon", daemon: "$root/daemon", workload: "$root/workload", container: root.clone() }
+        let .Some(cap) = Cap.new(leaves) else { assert false; return }
+        cap.settle()
+        assert std.sys.Fs.read_text("$root/sync/cpu.max")? == "50000 100000"
+        assert std.sys.Fs.read_text("$root/sync/cpu.weight")? == "20"
+        assert std.sys.Fs.read_text("$root/sync/io.weight")? == "default 20"
+        // This kernel lists no io.max here: nothing to keep.
+        assert !std.sys.Fs.exists("$root/sync/io.max")? && cap.refused.is_empty()
+        cap.take_agents(proc)
+        assert std.sys.Fs.read_text("$root/sync/cgroup.procs")? == "$pid"
+        assert cap.capped == [pid] && netd.cgroup.lower_to(pid, 19)
+        children.signal(pid, netd.native.SIGKILL)
+        std.sys.Fs.remove_tree(root)?
+        // The leaf cannot be made: said once, and nothing else is tried.
+        netd.files.put(root, "")?
+        cap.settle()
+        cap.settle()
+        assert cap.refused == ["mkdir"]
+        std.sys.Fs.remove(root)?
+    }
+}

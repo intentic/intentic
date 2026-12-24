@@ -18,6 +18,8 @@ pub struct SseEvent {
 #[derive(Default)]
 pub struct SseParser {
     buffer: Vec<u8>,
+    /// How much of `buffer` holds no line ending: a long line that comes in many pieces is looked through once.
+    looked: usize,
     started: bool,
     // The last chunk ended in `\r`: a `\n` starting the next one belongs to that line ending, not a blank line.
     after_cr: bool,
@@ -28,13 +30,16 @@ pub struct SseParser {
 
 impl SseParser {
     pub fn feed(&mut self, mut bytes: &[u8], out: &mut Vec<SseEvent>) {
+        if bytes.is_empty() {
+            return;
+        }
         if self.after_cr && bytes.first() == Some(&b'\n') {
             bytes = &bytes[1..];
         }
         self.after_cr = false;
         self.buffer.extend_from_slice(bytes);
         let mut start = 0;
-        let mut index = 0;
+        let mut index = self.looked;
         while index < self.buffer.len() {
             let byte = self.buffer[index];
             if byte == b'\n' || byte == b'\r' {
@@ -51,6 +56,12 @@ impl SseParser {
             }
         }
         self.buffer.drain(..start);
+        self.looked = self.buffer.len();
+    }
+
+    /// The bytes held of an event that has not ended.
+    pub fn held(&self) -> usize {
+        self.buffer.len() + self.data.iter().flatten().map(String::len).sum::<usize>()
     }
 
     /// The stream ended: an event it ended inside is dispatched as it stands.
@@ -58,6 +69,7 @@ impl SseParser {
         if !self.buffer.is_empty() {
             let line = String::from_utf8_lossy(&self.buffer).into_owned();
             self.buffer.clear();
+            self.looked = 0;
             self.line(&line, out);
         }
         if self.name.is_some() || self.data.is_some() {
@@ -187,5 +199,31 @@ mod tests {
                 Frame::Error(serde_json::json!({"code": "GONE"})),
             ]
         );
+    }
+
+    // A connection may hand over nothing at all between a line's \r and its \n.
+    #[test]
+    fn an_empty_piece_changes_nothing() {
+        let event = parse(&[b"data: a\r", b"", b"\ndata: b\r\n\r\n"]);
+        assert_eq!(event.len(), 1);
+        assert_eq!(event[0].data.as_deref(), Some("a\nb"));
+    }
+
+    #[test]
+    fn a_long_event_in_small_pieces_is_read_in_one_pass() {
+        let (sent, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut parser = SseParser::default();
+            let mut out = Vec::new();
+            parser.feed(b"data: ", &mut out);
+            for _ in 0..40_000 {
+                parser.feed(&[b'a'; 200], &mut out);
+            }
+            assert!(parser.held() > 8_000_000);
+            parser.feed(b"\n\n", &mut out);
+            sent.send(out.remove(0).data.unwrap().len()).ok();
+        });
+        let length = heard.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(length, Ok(8_000_000));
     }
 }

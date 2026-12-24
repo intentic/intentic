@@ -1,0 +1,158 @@
+/// Questions, asked at the terminal whatever the standard streams are.
+namespace ic.ui
+
+/// What a question comes back with when nobody can answer: a stop, not a cancel, naming the flag that answers it.
+priv fn nobody_to_answer(question: str, flag: str) -> ic.Fail {
+    ic.Fail {
+        said: explain(
+            "Nothing was changed.",
+            .Some("nobody is at this terminal to answer: $question"),
+            .Some("run it again with $flag"),
+        ),
+    }
+}
+
+/// Draws a question and reads one line from the terminal. The live line steps aside while the person thinks, and comes
+/// back once they have answered. `.None` when there is no terminal. A `listing` is drawn as it is, where a consequence
+/// is wrapped as a sentence.
+priv fn ask_line(question: str, consequence: str, listing: str, prompt: str, hidden: bool = false) -> Option<str>
+    needs { Screen, ic.tty.Person }
+{
+    if !ic.tty.Person.present() { return .None }
+    let lines = question_lines(Screen.pen(), question, consequence)
+    lines.append_move(listing.lines())
+    let aside = Screen.step_aside(lines)
+    let shown = "     $prompt"
+    if !aside.rich {
+        // A log's question is one line with what it is about above it, unless a list stands between the two.
+        if listing.len() > 0 { ic.tty.Person.say(question) }
+        for line in consequence.lines() { ic.tty.Person.say(line) }
+        for line in listing.lines() { ic.tty.Person.say(line) }
+        shown = if listing.len() > 0 { prompt.clone() } else { "$question $prompt" }
+    }
+    let answer = if hidden { ic.tty.Person.ask_secret(shown) } else { ic.tty.Person.ask(shown) }
+    Screen.step_back(aside)
+    answer
+}
+
+/// A yes or no question whose safe answer, no, is the default. The consequence is shown first, so the person decides
+/// knowing what happens. `yes` is the `--yes` flag: it answers without asking. Nobody at the terminal is an error that
+/// names `--yes`, never a silent no.
+pub fn confirm(question: str, consequence: str, yes: bool) -> bool needs { Screen, ic.tty.Person } fails { ic.Fail } {
+    if yes { return true }
+    let .Some(answer) = ask_line(question, consequence, "", "[y/N] ") else { fail nobody_to_answer(question, "--yes") }
+    let said = answer.trim_start()
+    said.starts_with("y") || said.starts_with("Y")
+}
+
+/// For what cannot be undone: the person types `name`. `--yes` never answers this; `--confirm <name>` does, and only
+/// with the right name.
+pub fn confirm_typed(question: str, consequence: str, name: str, confirmed: Option<str>) -> bool
+    needs { Screen, ic.tty.Person } fails { ic.Fail }
+{
+    if confirmed is .Some(given) {
+        if given == name { return true }
+        fail ic.Fail {
+            said: explain(
+                "Nothing was deleted.",
+                .Some("--confirm names $given, not $name"),
+                .Some("run it again with --confirm $name"),
+            ),
+        }
+    }
+    // A batch is confirmed by its count, which the prompt then asks for by value; a name is asked for as a name.
+    let counted = name.len() > 0 && std.bytes.of_str(name).all { b => std.text.is_ascii_digit(b) }
+    let prompt = if counted { "Type $name to confirm: " } else { "Type its name to confirm: " }
+    let .Some(answer) = ask_line(question, consequence, "", prompt) else {
+        fail nobody_to_answer(question, "--confirm $name")
+    }
+    ic.util.trimmed(answer) == name
+}
+
+/// A secret the person pastes (an API token): the question and what it is for, then a read with the echo off. `.None`
+/// when nobody is at the terminal or the terminal cannot hide what is typed; callers stop and name the variable to set.
+pub fn secret(question: str, consequence: str) -> Option<str> needs { Screen, ic.tty.Person } {
+    ask_line(question, consequence, "", "Paste it (it stays hidden): ", true)
+}
+
+/// The rows of a list, as a screen or a log shows them.
+priv fn listed(choices: [(str, str)]) -> str needs { Screen } {
+    let rows = if Screen.mode() is .Rich { pick_lines(Screen.pen(), choices) } else { [] }
+    if rows.len() == 0 {
+        for i in 0..choices.len() { rows.push("  ${i + 1}) ${choices[i].0}  ${choices[i].1}".trim_end()) }
+    }
+    std.text.join(rows, "\n")
+}
+
+/// How often a question whose answer made no sense is asked.
+const TRIES: u64 = 3
+
+/// Picks from a numbered list: numbers ("1 3"), `a` for all when `all` is allowed, `q` or nothing to cancel. Answers
+/// the picked places, or `.None` when the person cancelled.
+pub fn pick(question: str, choices: [(str, str)], all: bool) -> Option<Vec<u64>>
+    needs { Screen, ic.tty.Person } fails { ic.Fail }
+{
+    let prompt = if all { "Numbers (\"1 3\"), a for all, or q to cancel: " } else { "A number, or q to cancel: " }
+    let rows = listed(choices)
+    let listing = rows.clone()
+    for _ in 0..TRIES {
+        let .Some(answer) = ask_line(question, "", listing, prompt) else {
+            fail nobody_to_answer(question, "the names on the command line")
+        }
+        match parse_picks(answer, choices.len(), all) {
+            .Ok(picked) => return picked,
+            .Err(why) => listing = "$rows\n$why",
+        }
+    }
+    .None
+}
+
+/// Picks one of a few outcomes, with `default` taken on Enter: the uninstall's "remove everything / keep my sandboxes".
+/// Unlike [[pick]], whose Enter cancels, the default here is one of the rows, so a row that deletes anything must be
+/// gated by its own typed confirmation after this (the protocol's "nothing irreversible on a default"). `q` cancels.
+pub fn choose(question: str, choices: [(str, str)], default: u64) -> Option<u64>
+    needs { Screen, ic.tty.Person } fails { ic.Fail }
+{
+    let prompt = "1-${choices.len()} (Enter for ${default + 1}), or q to cancel: "
+    let rows = listed(choices)
+    let listing = rows.clone()
+    for _ in 0..TRIES {
+        let .Some(answer) = ask_line(question, "", listing, prompt) else {
+            fail nobody_to_answer(question, "a flag that answers it")
+        }
+        match parse_choice(answer, choices.len(), default) {
+            .Ok(picked) => return picked,
+            .Err(why) => listing = "$rows\n$why",
+        }
+    }
+    .None
+}
+
+/// What a [[choose]] answer means: the row, `.None` to cancel, or what was wrong.
+fn parse_choice(answer: str, count: u64, default: u64) -> Result<Option<u64>, str> {
+    let said = ic.util.trimmed(answer)
+    if said.len() == 0 { return .Ok(.Some(default)) }
+    if said.eq_ignore_ascii_case("q") { return .Ok(.None) }
+    match place(said, count) { .Some(i) => .Ok(.Some(i)), .None => .Err("$said is not on the list.") }
+}
+
+/// The zero-based place a number on the list names.
+priv fn place(said: str, count: u64) -> Option<u64> {
+    let digits = if said.starts_with("+") { said[1..].clone() } else { said.clone() }
+    let n = digits.parse_u64() ?? 0
+    if n >= 1 && n <= count { .Some(n - 1) } else { .None }
+}
+
+/// What a pick answer means: `.None` to cancel, the zero-based places otherwise, or the sentence saying what was wrong.
+fn parse_picks(answer: str, count: u64, all: bool) -> Result<Option<Vec<u64>>, str> {
+    let said = ic.util.trimmed(answer)
+    if said.len() == 0 || said.eq_ignore_ascii_case("q") { return .Ok(.None) }
+    if all && said.eq_ignore_ascii_case("a") { return .Ok(.Some([i for i in 0..count])) }
+    let picked: Vec<u64> = []
+    for token in words(said.replace(",", " ")) {
+        let .Some(i) = place(token, count) else { return .Err("$token is not on the list.") }
+        if !picked.contains(i) { picked.push(i) }
+    }
+    if !all && picked.len() > 1 { return .Err("Pick one.") }
+    .Ok(.Some(picked))
+}

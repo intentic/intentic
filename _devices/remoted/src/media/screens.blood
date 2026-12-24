@@ -1,0 +1,932 @@
+/// The event loop's side of this computer's screens: who watches which, and what is asked of the tasks that show them.
+///
+/// A person's upgrade is answered at once and the person counted; the screen then takes its time to open, and the socket is
+/// read from when it has its first picture. A screen with nobody left ends after a while. Nothing here waits.
+namespace remoted.media
+
+/// How long a screen goes on after its last viewer left: a reload, a reconnect or a second tab finds it warm.
+pub const LINGER: u64 = 10_000 * MS
+
+/// How long what a look found is trusted before this computer is looked at again.
+const LOOK_EVERY: u64 = 3000 * MS
+
+/// How long an answer waits for a look before it goes by the last one.
+const LOOK_PATIENCE: u64 = 3000 * MS
+
+/// How long the first status line waits for the first look.
+priv const FIRST_LOOK: u64 = 2000 * MS
+
+/// How long a viewer waits for what STUN servers say, once their addresses are known.
+priv const GATHER_PATIENCE: u64 = 3000 * MS
+
+/// How long STUN servers that said nothing are left alone: a network that lets no UDP out would hold up every screen.
+priv const SILENT_FOR: u64 = 300_000 * MS
+
+/// How long the lookup of one STUN server may take.
+priv const LOOKUP_PATIENCE: u64 = 2000 * MS
+
+/// How long a screenshot waits for the picture, as castd's.
+const SHOT_PATIENCE: u64 = 5000 * MS
+
+/// The close code a socket gets when its screen failed or could not open: the WebSocket's "internal error".
+pub const SCREEN_FAILED: u16 = 1011
+
+/// What a socket's close frame may say.
+priv const REASON_BYTES: u64 = 123
+
+/// What a screen's session is called: `screen-<monitor id>`.
+pub const SESSION_PREFIX: str = "screen-"
+
+/// What the environment asks for.
+@derive(Copy, Eq, Show)
+pub struct Options {
+    /// `INTENTIC_REMOTED_LINGER_MS`, for a test.
+    pub linger: u64 = LINGER
+    /// `INTENTIC_REMOTED_NO_RTC` turns this off.
+    pub peers: bool = true
+}
+
+pub fn Options.of_environment() -> Options needs { std.sys.Env } {
+    let ms: Option<u64> = (try std.num.parse_u64(std.sys.Env.var("INTENTIC_REMOTED_LINGER_MS") ?? "")).ok()
+    Options {
+        linger: if ms is .Some(ms) { ms.saturating_mul(MS) } else { LINGER },
+        peers: std.sys.Env.var_bytes("INTENTIC_REMOTED_NO_RTC") is .None,
+    }
+}
+
+/// What the tasks and threads that serve screens tell the loop.
+pub enum News {
+    Seen(Seen)
+    Encoders(Picked)
+    /// The screen `number` is no longer shown: `why`, unless it was asked to stop.
+    Over { number: u64, why: Option<str> }
+    /// Where the STUN servers are that the screen `number` asks.
+    Stun { number: u64, servers: Vec<std.sys.SocketAddr> }
+    Shot { number: u64, png: Vec<u8>, seq: u64 }
+    /// What outlives a screen has ended too.
+    Ended
+}
+
+/// What takes too long for the loop, for the threads of `remoted.work`.
+pub enum Chore {
+    Look
+    /// Looks STUN servers up, named `host:port`.
+    Stun { number: u64, urls: Vec<str> }
+    Shot { number: u64, picture: cast.record.Snapshot }
+}
+
+pub bundle ChoreSystem = { Platform, reactor.System, std.Log }
+
+pub fn Chore.run(move c: Chore) -> News needs { ChoreSystem } {
+    match move c {
+        .Look => .Seen(Platform.look()),
+        .Stun { number, urls } => .Stun { number, servers: stun_servers(urls) },
+        .Shot { number, picture } => .Shot { number, png: picture.png(), seq: picture.seq },
+    }
+}
+
+/// The STUN servers' first IPv4 addresses.
+priv fn stun_servers(urls: Vec<str>) -> Vec<std.sys.SocketAddr> needs { reactor.System, std.Log } {
+    let out: Vec<std.sys.SocketAddr> = []
+    for url in urls {
+        let .Some((host, port)) = stun_host(url) else { continue }
+        match (try reactor.addresses_of(host, port, LOOKUP_PATIENCE)) {
+            .Ok(all) => {
+                if all.is_empty() { remoted.log.warn(HERE, "STUN server $url: no such host") }
+                if all.find({ a => a.is_v4() }) is .Some(first) { if !out.contains(first) { out.push(first) } }
+            },
+            .Err(e) if e.kind is .TimedOut => remoted.log.warn(HERE, "STUN server $url: no address within 2 s"),
+            .Err(e) => remoted.log.warn(HERE, "STUN server $url: ${e.kind.message()}"),
+        }
+    }
+    out
+}
+
+/// The host and the port of a `stun:` URL (RFC 7064: `stun:host[:port][?transport=udp]`, port 3478 when it names none). None
+/// for any other scheme: the port speaks plain STUN, and the uplink is the relay.
+pub fn stun_host(url: str) -> Option<(str, u16)> {
+    if !url.starts_with("stun:") { return .None }
+    let rest: str = url[5..].clone()
+    let whole: str = rest[..std.text.find_byte_in(rest, 0, rest.len(), '?')].clone()
+    if whole.is_empty() { return .None }
+    let host: str = whole.clone()
+    let port: u16 = 3478
+    if (try whole.rfind(":")).ok() is .Some(at) {
+        let before: str = whole[..at].clone()
+        if !whole.starts_with("[") || before.ends_with("]") {
+            if (try std.num.parse_u16(whole[at + 1..])).ok() is .Some(named) {
+                host = before
+                port = named
+            }
+        }
+    }
+    if host.starts_with("[") && host.ends_with("]") { host = host[1..host.len() - 1].clone() }
+    if host.is_empty() { .None } else { .Some((host, port)) }
+}
+
+/// One person at a screen.
+struct Person {
+    number: u64
+    stream: reactor.Stream
+    uplink: str
+    monitor: str
+    /// What a token must open to stay.
+    subject: str
+    read_only: bool
+    controls: bool
+    /// When the token expires, in milliseconds since 1970.
+    expires: u64
+    reach: cast.media.Reach
+    /// The screen it is on, 0 while none is being opened for it.
+    screen: u64 = 0
+    /// Its name in the screen's hub, once it is shown the picture.
+    seat: Option<u64> = .None
+}
+
+/// Those who asked for a screenshot before the picture came. One picture answers them all.
+linear struct Shot {
+    picture: std.sync.Channel<std.sync.Shared<cast.record.Snapshot>>
+    asking: Vec<reactor.Stream>
+    until: u64
+}
+
+/// How far a screen's port for peer connections is.
+@derive(Copy, Eq)
+enum Port {
+    /// The STUN servers are being looked up.
+    LookingUp
+    Gathering { until: u64 }
+    Settled
+}
+
+@derive(Copy, Eq)
+enum Phase { Opening, Up, Ending }
+
+linear struct Running {
+    number: u64
+    monitor: str
+    stage: std.sync.Shared<Stage>
+    viewers: cast.media.Viewers
+    timer: reactor.Timer
+    phase: Phase = .Opening
+    /// The picture's, as it was last looked at.
+    size: cast.geometry.Size = cast.geometry.Size { w: 0, h: 0 }
+    port: Port = .Settled
+    /// When the first person asked for it, on the loop's clock.
+    asked_at: u64
+    /// Since when nobody has watched it.
+    empty_since: Option<u64> = .None
+    /// None or one, and those whose picture is made into a PNG.
+    shot: Vec<Shot>
+    drawing: Vec<reactor.Stream> = []
+}
+
+/// A request that waits for this computer to be looked at.
+struct Asker { stream: reactor.Stream, asked: remoted.http.Asked, request: reactor.http1.Request }
+
+pub linear struct Screens {
+    options: Options = Options {}
+    /// None in a daemon that serves no screens: a test's.
+    orders: Vec<std.sync.Sink<Order>>
+    people: Vec<Person> = []
+    running: Vec<Running>
+    seen: Seen
+    picked: Option<Picked> = .None
+    looked_at: Option<u64> = .None
+    look_began: Option<u64> = .None
+    /// Something has changed since the last look began: a screen opened, ended or was resized.
+    is_outdated: bool = false
+    askers: Vec<Asker> = []
+    /// Rings when a look has taken too long.
+    timer: reactor.Timer
+    /// When the STUN servers last said nothing at all.
+    silent_at: Option<u64> = .None
+    is_over: bool = true
+}
+
+/// The number of [[Screens.timer]]; the daemon's own begin at 1.
+priv const OWN: u64 = 0
+
+pub fn Screens.new(mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) -> Screens {
+    Screens {
+        orders: Vec.new_linear<std.sync.Sink<Order>>(), running: Vec.new_linear<Running>(),
+        seen: Seen { how: [("mode", .Str("unsupported"))] }, timer: l.timer(.Feature { which: .Screen, number: OWN }),
+    }
+}
+
+/// What the loop needs for screens beside what it has.
+pub bundle LoopSystem = { awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, cast.input.InputSink, Platform }
+
+bundle System = { remoted.daemon.System, LoopSystem }
+
+/// The keys a viewer's socket lets through, for the loop: it hands nothing to a display itself.
+pub layer Keys: cast.input.InputSink needs { Platform } {
+    fn types_key(key: str, code: Option<str>) -> bool { Platform.types_key(key, code) }
+    fn handle(_event: cast.input.InputEvent) {}
+}
+
+/// Screens are served from now on, by the task that takes `orders`.
+pub fn start(mut d: remoted.daemon.Daemon, options: Options, move orders: std.sync.Sink<Order>) needs { std.Log } {
+    d.features.screens.options = options
+    d.features.screens.orders.push_linear(move orders)
+    d.features.screens.is_over = false
+    if !options.peers { remoted.log.info(HERE, "peer connections are off (INTENTIC_REMOTED_NO_RTC)") }
+    look(mut d)
+}
+
+priv fn give(mut d: remoted.daemon.Daemon, move order: Order) needs { std.sys.Poll } {
+    if d.features.screens.orders.is_empty_linear() { return order.drop() }
+    match move d.features.screens.orders[0].try_send(move order) {
+        .Ok(_) => {},
+        .Err(refused) => match move refused {
+            .Full { item } => item.drop(),
+            .Closed { item } => item.drop(),
+        },
+    }
+}
+
+/// Lets go of everything as the program ends.
+pub fn Screens.release(move s: Screens, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) needs { System } {
+    let Screens { orders, running, .. } = move s
+    Vec.drain_with(move orders) { move o => o.release() }
+    for one in move running { one.shut(mut l) }
+}
+
+// What this computer has.
+
+/// Has this computer looked at, unless that is under way.
+pub fn look(mut d: remoted.daemon.Daemon) {
+    if d.features.screens.look_began is .Some(_) || d.features.screens.orders.is_empty_linear() { return }
+    if !d.work.give(d.l.post(), .Screen(.Look)) { return }
+    let now: u64 = d.l.now()
+    d.features.screens.look_began = .Some(now)
+    d.features.screens.is_outdated = false
+    d.l.arm(d.features.screens.timer, LOOK_PATIENCE)
+}
+
+/// Whether what is known of this computer's screens will do: it is not old, or finding out takes too long. A look is begun
+/// when it will not.
+pub fn is_fresh(mut d: remoted.daemon.Daemon) -> bool {
+    let now: u64 = d.l.now()
+    if d.features.screens.orders.is_empty_linear() { return true }
+    if !d.features.screens.is_outdated && d.features.screens.looked_at is .Some(at) {
+        if now - at < LOOK_EVERY { return true }
+    }
+    look(mut d)
+    match d.features.screens.look_began {
+        .Some(began) => now - began >= LOOK_PATIENCE,
+        .None => true,
+    }
+}
+
+/// Whether the first status line can say what screens there are.
+pub fn is_known(d: remoted.daemon.Daemon) -> bool {
+    let s: view Screens = d.features.screens
+    s.looked_at is .Some(_) || s.look_began is .None || d.l.now() - d.started >= FIRST_LOOK
+}
+
+pub fn monitors(d: remoted.daemon.Daemon) -> Vec<std.json.Value> { [m.told() for m in d.features.screens.seen.monitors] }
+
+/// The monitors, the encoders and `screen` of `/info`.
+pub fn able(d: remoted.daemon.Daemon) -> (std.json.Value, std.json.Value, std.json.Value) needs { Platform } {
+    let s: view Screens = d.features.screens
+    let listed: Vec<std.json.Value> = [m.listed() for m in s.seen.monitors]
+    let notes: Vec<(str, std.json.Value)> = []
+    let names: Vec<str> = []
+    if s.picked is .Some(picked) {
+        for (name, note) in picked.notes { notes.push((name.clone(), .Str(note.clone()))) }
+        names = picked.names()
+    } else {
+        // The software encoder is there whatever the tests say.
+        names = ["openh264"]
+    }
+    notes.sort_by({ a, b => std.Ord.cmp(a.0, b.0) })
+    let now: Vec<(str, std.json.Value)> = Platform.now()
+    let how: Vec<(str, std.json.Value)> = [one.clone() for one in s.seen.how if !now.any({ n => n.0 == one.0 })]
+    for one in now { how.push(one.clone()) }
+    // Unless the platform says it by monitor.
+    if !how.any({ one => one.0 == "encoders" }) { how.push(("encoders", jsonx.object(notes))) }
+    how.sort_by({ a, b => std.Ord.cmp(a.0, b.0) })
+    (jsonx.to_value(listed), jsonx.to_value(names), jsonx.object(how))
+}
+
+/// The screens that are shown, for `GET /stats`.
+pub fn stats(d: remoted.daemon.Daemon) -> std.json.Value needs { Platform } {
+    let out: Vec<std.json.Value> = []
+    for i in 0..d.features.screens.running.len_linear() {
+        let r: view Running = d.features.screens.running[i]
+        if r.phase != .Up { continue }
+        let encoder: str = std.sync.Shared.with(r.stage, { s => s.scene.hub.state.with({ mut state => state.encoder.clone() }) })
+        let fields: Vec<(str, std.json.Value)> = []
+        if Platform.capture(r.monitor) is .Some(how) { fields.push(("capture", how)) }
+        fields.push(("encoder", .Str(encoder)))
+        fields.push(("monitor", .Str(r.monitor.clone())))
+        fields.push(("viewers", .from_u64(d.features.screens.watching(r.number))))
+        out.push(jsonx.object(fields))
+    }
+    jsonx.to_value(out)
+}
+
+/// How many people are on the screen `number`.
+fn Screens.watching(s: Screens, number: u64) -> u64 {
+    let count: u64 = 0
+    for p in s.people { if p.screen == number { count += 1 } }
+    count
+}
+
+// People.
+
+priv const NO_SCREEN: str = "no such screen on this computer"
+priv const WATCHING_OFF: str = "watching this computer's screens is switched off for this sandbox"
+
+/// The monitor a session names, when it is one of the screens there are.
+fn monitor_of(seen: Seen, session: str) -> Option<str> {
+    if !session.starts_with(SESSION_PREFIX) { return .None }
+    let id: str = session[SESSION_PREFIX.len()..].clone()
+    if seen.monitors.any({ m => m.id == id }) { .Some(id) } else { .None }
+}
+
+/// `GET /media/<session>?token=…`: a person's media socket on one of this computer's screens. True when the stream is
+/// no request to answer any more: a socket, or one that waits for a look at this computer.
+pub fn attend(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: remoted.http.Asked, request: reactor.http1.Request) -> bool needs { System } {
+    let session: str = asked.path[1].clone()
+    let subject: str = "${remoted.token.MEDIA_SUBJECT}$session"
+    let .Some(claims) = remoted.http.admitted(mut d, stream, asked, subject, "a screen") else { return false }
+    let allow: remoted.config.Allow = d.access.allow(asked.uplink)
+    if !allow.view {
+        remoted.http.refuse(mut d, stream, 403, WATCHING_OFF)
+        return false
+    }
+    if d.is_leaving {
+        remoted.http.refuse(mut d, stream, 503, remoted.http.CLOSING)
+        return false
+    }
+    if request.body is .Empty && !is_fresh(mut d) {
+        d.features.screens.askers.push(Asker { stream, asked: asked.clone(), request: request.clone() })
+        return true
+    }
+    let .Some(monitor) = monitor_of(d.features.screens.seen, session) else {
+        remoted.http.refuse(mut d, stream, 404, NO_SCREEN)
+        return false
+    }
+    let .Some(accept) = remoted.http.handshake(request.headers) else {
+        remoted.http.refuse(mut d, stream, 426, "a screen is a WebSocket")
+        return false
+    }
+    // The screen's own viewers are pinged by the hub.
+    if !remoted.http.upgrade(mut d, stream, accept, reactor.ws.Options { message_bytes: cast.media.MESSAGE_MAX }) { return true }
+    let number: u64 = d.number()
+    d.l.rename(stream, .Feature { which: .Screen, number })
+    // What it says before there is a picture is read once there is one.
+    d.l.hold(stream, true)
+    let controls: bool = !claims.ro && allow.control
+    d.status.person_joined(number, remoted.status.Person {
+        uplink: asked.uplink.clone(), kind: if controls { .Control } else { .View }, session, read_only: claims.ro, since: remoted.token.now_ms(),
+    })
+    d.features.screens.people.push(Person {
+        number, stream, uplink: asked.uplink.clone(), monitor, subject, read_only: claims.ro, controls, expires: claims.exp,
+        reach: cast.media.Reach.asked(false, cast.server.Query.of(request.path())),
+    })
+    find_screens(mut d)
+    true
+}
+
+/// Answers those who waited for a look.
+priv fn answer_askers(mut d: remoted.daemon.Daemon) needs { System } {
+    for one in move std.mem.take(mut d.features.screens.askers) {
+        // A request that did not wait would have gone on being collected; this one had nothing to collect.
+        let _ = attend(mut d, one.stream, one.asked, one.request)
+    }
+}
+
+/// A person is gone, or was sent away.
+priv fn forget(mut d: remoted.daemon.Daemon, at: u64) needs { std.Log } {
+    let .Ok(gone) = try d.features.screens.people.swap_remove(at) else { return }
+    d.status.person_left(gone.number)
+    if gone.seat is .Some(_) { remoted.log.info(HERE, "uplink ${gone.uplink}: a person left screen ${gone.monitor}") }
+}
+
+fn Screens.find_person(s: Screens, number: u64) -> Option<u64> {
+    for i in 0..s.people.len() { if s.people[i].number == number { return .Some(i) } }
+    .None
+}
+
+fn Screens.find_running(s: Screens, number: u64) -> Option<u64> {
+    for i in 0..s.running.len_linear() { if s.running[i].number == number { return .Some(i) } }
+    .None
+}
+
+/// Closes a person's socket for `reason`.
+pub fn revoke(mut d: remoted.daemon.Daemon, number: u64, code: u16) needs { System } {
+    let .Some(i) = d.features.screens.find_person(number) else { return }
+    end_person(mut d, i, code, "this computer's screen was taken from this viewer")
+}
+
+/// Ends a person's socket. One that is shown the picture is let go as the hub's word for it comes round.
+priv fn end_person(mut d: remoted.daemon.Daemon, i: u64, code: u16, why: str) needs { System } {
+    let reason: str = shortened(why)
+    let (seat, screen, stream): (Option<u64>, u64, reactor.Stream) = {
+        let p: view Person = d.features.screens.people[i]
+        (p.seat, p.screen, p.stream)
+    }
+    if seat is .Some(viewer) && d.features.screens.find_running(screen) is .Some(r) {
+        std.sync.Shared.with(d.features.screens.running[r].stage, { s => s.scene.hub.end(viewer, code, reason) })
+        return
+    }
+    d.l.close_with(stream, code, reason)
+    forget(mut d, i)
+}
+
+/// What fits in a close frame, cut between two characters.
+fn shortened(why: str) -> str {
+    if why.len() <= REASON_BYTES { return why.clone() }
+    let to: u64 = REASON_BYTES
+    while to > 0 && (why.byte(to) & 0xc0) == 0x80 { to -= 1 }
+    why[..to].clone()
+}
+
+/// Whether what the people of an uplink do reaches the screen now: its control switch is on, and nobody paused.
+priv fn takes_input(d: remoted.daemon.Daemon, uplink: str) -> bool { !d.access.config.paused && d.access.allow(uplink).control }
+
+/// The configuration has changed.
+pub fn on_configured(mut d: remoted.daemon.Daemon) {
+    for i in 0..d.features.screens.people.len() {
+        let (seat, screen, uplink): (Option<u64>, u64, str) = {
+            let p: view Person = d.features.screens.people[i]
+            (p.seat, p.screen, p.uplink.clone())
+        }
+        let is_held: bool = !takes_input(d, uplink)
+        if seat is .Some(viewer) && d.features.screens.find_running(screen) is .Some(r) {
+            d.features.screens.running[r].hold(viewer, is_held)
+        }
+    }
+}
+
+/// Does something with a screen's viewers and what they watch.
+priv fn Running.with<R: ?Discard>(mut r: Running, act: |mut cast.media.Viewers, cast.media.Scene| -> R) -> R {
+    with(r.stage, mut r.viewers, act)
+}
+
+priv fn with<R: ?Discard>(stage: std.sync.Shared<Stage>, mut viewers: cast.media.Viewers, act: |mut cast.media.Viewers, cast.media.Scene| -> R) -> R {
+    std.sync.Shared.with(stage, { s => act(mut viewers, s.scene) })
+}
+
+priv fn Running.hold(mut r: Running, viewer: u64, is_held: bool) {
+    r.with({ mut v, scene => v.hold(scene, viewer, is_held) })
+}
+
+// Screens.
+
+/// Finds each person a screen: the one that is shown, or one that is opened. A person whose screen is ending waits for its
+/// end.
+priv fn find_screens(mut d: remoted.daemon.Daemon) needs { System } {
+    if d.is_leaving || d.features.screens.picked is .None { return }
+    let i: u64 = 0
+    while i < d.features.screens.people.len() {
+        let (screen, monitor): (u64, str) = (d.features.screens.people[i].screen, d.features.screens.people[i].monitor.clone())
+        if screen == 0 {
+            match d.features.screens.shown(monitor) {
+                .Some((number, phase)) => if phase != .Ending { d.features.screens.people[i].screen = number },
+                .None => match open(mut d, monitor) {
+                    .Ok(number) => { d.features.screens.people[i].screen = number },
+                    .Err(why) => {
+                        turn_away(mut d, i, why)
+                        continue
+                    },
+                },
+            }
+        }
+        i += 1
+    }
+}
+
+fn Screens.shown(s: Screens, monitor: str) -> Option<(u64, Phase)> {
+    for i in 0..s.running.len_linear() { if s.running[i].monitor == monitor { return .Some((s.running[i].number, s.running[i].phase)) } }
+    .None
+}
+
+/// Has a screen opened. Its number, or why it cannot be.
+priv fn open(mut d: remoted.daemon.Daemon, monitor: str) -> std.Result<u64, str> needs { System } {
+    let kinds: Vec<cast.encoder.Kind> = if d.features.screens.picked is .Some(picked) { picked.kinds.clone() } else { [] }
+    let opened: std.Result<std.sys.Poller, std.sys.IoError> = try std.sys.Poll.open()
+    let poller: std.sys.Poller = match move opened {
+        .Ok(p) => move p,
+        .Err(e) => return .Err("a poller: ${e.kind.message()}"),
+    }
+    let loops: Vec<std.sys.Waker> = Vec.new_linear<std.sys.Waker>()
+    loops.push_linear(d.l.waker())
+    let made: std.Result<cast.hub.Hub, std.sys.IoError> =
+        try cast.hub.Hub.new(mut poller, move loops, cast.hub.Setup { scale: 1.0, audio: Platform.sound(), rtc: false })
+    let hub: cast.hub.Hub = match move made {
+        .Ok(h) => move h,
+        .Err(e) => {
+            close_poller(move poller)
+            return .Err("a hub: ${e.kind.message()}")
+        },
+    }
+    let number: u64 = d.number()
+    let stage: std.sync.Shared<Stage> = std.sync.Shared.new<Stage>(Stage.new(number, monitor, move hub, move poller, video(Platform.cores(), kinds)))
+    let timer: reactor.Timer = d.l.timer(.Feature { which: .Screen, number })
+    let order: Order = .Show(Showing { stage: std.sync.Shared.share(stage), post: d.l.post() })
+    let asked_at: u64 = d.l.now()
+    d.features.screens.running.push_linear(Running {
+        number, monitor: monitor.clone(), stage: move stage, viewers: cast.media.Viewers.new(), timer, asked_at, shot: Vec.new_linear<Shot>(),
+    })
+    give(mut d, move order)
+    find_peers(mut d, number)
+    .Ok(number)
+}
+
+/// Opens the port of a screen's peer connections, the STUN servers being looked up first.
+priv fn find_peers(mut d: remoted.daemon.Daemon, number: u64) needs { System } {
+    if !d.features.screens.options.peers { return }
+    let urls: Vec<str> = []
+    let now: u64 = d.l.now()
+    let is_silent: bool = if d.features.screens.silent_at is .Some(at) { now - at < SILENT_FOR } else { false }
+    if !is_silent {
+        for uplink in d.access.config.uplinks {
+            if !uplink.allow.view { continue }
+            for url in uplink.ice_servers ?? [] { if stun_host(url) is .Some(_) && !urls.contains(url) { urls.push(url.clone()) } }
+        }
+    }
+    if !urls.is_empty() && d.work.give(d.l.post(), .Screen(.Stun { number, urls })) {
+        let .Some(r) = d.features.screens.find_running(number) else { return }
+        d.features.screens.running[r].port = .LookingUp
+        return
+    }
+    take_peers(mut d, number, [])
+}
+
+/// Binds the port. One that cannot be leaves every viewer on its socket, which carries everything.
+priv fn take_peers(mut d: remoted.daemon.Daemon, number: u64, servers: Vec<std.sys.SocketAddr>) needs { System } {
+    let .Some(r) = d.features.screens.find_running(number) else { return }
+    let bind: std.sys.SocketAddr = std.sys.SocketAddr.unspecified(0)
+    let config: cast.server.PortConfig = cast.server.PortConfig { bind, candidates: own_address(bind), ice: .Full, stun: servers.clone() }
+    let opened: std.Result<cast.server.Port, reactor.Failed> = try cast.server.Port.open(mut d.l, .Feature { which: .Screen, number }, config)
+    match move opened {
+        .Ok(port) => {
+            d.features.screens.running[r].viewers.take_peers(move port)
+            d.features.screens.running[r].port = .Gathering { until: d.l.now() + GATHER_PATIENCE }
+        },
+        .Err(e) => {
+            d.features.screens.running[r].port = .Settled
+            remoted.log.warn(HERE, "no peer connections: ${e.kind.message()}; viewers stay on their sockets")
+        },
+    }
+}
+
+/// The address of the interface the route out of this computer leaves from: a viewer on the same network reaches the port
+/// there. None where there is no way out.
+priv fn own_address(bound: std.sys.SocketAddr) -> Vec<std.sys.SocketAddr> needs { cast.rtc.Native } {
+    // TEST-NET-1: asked for of the routing table, and sent nothing.
+    let out: std.sys.SocketAddr = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([192, 0, 2, 1]), 9)
+    let .Some(from) = cast.rtc.route_from(bound, out) else { return [] }
+    if from.ip() is .V4(ip) {
+        let octets: [u8; 4] = ip.octets()
+        if octets[0] == 127 || octets == [0, 0, 0, 0] { return [] }
+    }
+    [from.with_port(0)]
+}
+
+/// Goes by what the port has found out, or that it has had its time: viewers are offered peer connections, if any.
+priv fn settle_port(mut d: remoted.daemon.Daemon, r: u64, now: u64) needs { std.Log } {
+    let .Gathering { until } = d.features.screens.running[r].port else { return }
+    let is_slow: bool = d.features.screens.running[r].viewers.is_gathering()
+    if is_slow && now < until { return }
+    d.features.screens.running[r].port = .Settled
+    let .Some(at) = d.features.screens.running[r].viewers.reached_at() else { return }
+    if is_slow && at.reflexive.is_empty() { d.features.screens.silent_at = .Some(now) }
+    let host: Vec<str> = [a.text() for a in at.host]
+    let reflexive: Vec<str> = [a.text() for a in at.reflexive]
+    remoted.log.info(HERE, "taking peer connections: host [${std.text.join(host, ", ")}], reflexive [${std.text.join(reflexive, ", ")}]")
+    std.sync.Shared.with(d.features.screens.running[r].stage, { s => s.scene.hub.state.with({ mut state => state.rtc = true }) })
+}
+
+/// Seats who waits for a screen that has its first picture.
+priv fn seat_people(mut d: remoted.daemon.Daemon, r: u64) needs { System } {
+    let number: u64 = d.features.screens.running[r].number
+    if d.features.screens.running[r].phase == .Opening {
+        if !std.sync.Shared.with(d.features.screens.running[r].stage, { s => s.is_up() }) { return }
+        d.features.screens.running[r].phase = .Up
+        let took: u64 = (d.l.now() - d.features.screens.running[r].asked_at) / MS
+        let what: str = std.sync.Shared.with(d.features.screens.running[r].stage, { s =>
+            s.scene.hub.state.with({ mut state => "${state.size.w}x${state.size.h} on ${state.encoder}" })
+        })
+        remoted.log.info(HERE, "screen ${d.features.screens.running[r].monitor} opened: $what in $took ms")
+    }
+    if d.features.screens.running[r].phase != .Up || d.features.screens.running[r].port != .Settled { return }
+    for i in 0..d.features.screens.people.len() {
+        if d.features.screens.people[i].screen != number || d.features.screens.people[i].seat is .Some(_) { continue }
+        let p: Person = d.features.screens.people[i].clone()
+        let viewer: u64 = d.features.screens.running[r].seat(mut d.l, p)
+        d.features.screens.people[i].seat = .Some(viewer)
+        if !takes_input(d, p.uplink) { d.features.screens.running[r].hold(viewer, true) }
+        d.l.hold(p.stream, false)
+        remoted.log.info(HERE, "uplink ${p.uplink}: a person ${if p.controls { "controls" } else { "watches" }} screen ${p.monitor}")
+    }
+}
+
+priv fn Running.seat(mut r: Running, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, p: Person) -> u64 needs { System } {
+    r.with({ mut v, scene => v.seat(mut l, scene, p.stream, p.read_only, p.expires, p.reach) })
+}
+
+/// Tells a person that there is nothing to see.
+priv fn turn_away(mut d: remoted.daemon.Daemon, i: u64, why: str) needs { System } {
+    let (uplink, monitor): (str, str) = (d.features.screens.people[i].uplink.clone(), d.features.screens.people[i].monitor.clone())
+    remoted.log.warn(HERE, "uplink $uplink: screen $monitor did not open: $why")
+    end_person(mut d, i, SCREEN_FAILED, "the screen did not open: $why")
+}
+
+/// The screen is over: whoever is still on it hears why.
+priv fn on_over(mut d: remoted.daemon.Daemon, number: u64, why: Option<str>) needs { System } {
+    give(mut d, .Over { number })
+    let .Some(r) = d.features.screens.find_running(number) else { return }
+    let was_up: bool = d.features.screens.running[r].phase != .Opening || std.sync.Shared.with(d.features.screens.running[r].stage, { s => s.is_up() })
+    let monitor: str = d.features.screens.running[r].monitor.clone()
+    let words: str = why ?? "remoted stopped"
+    let i: u64 = d.features.screens.people.len()
+    while i > 0 {
+        i -= 1
+        if d.features.screens.people[i].screen != number { continue }
+        if was_up { end_person(mut d, i, SCREEN_FAILED, "the screen stopped: $words") } else { turn_away(mut d, i, words) }
+    }
+    d.features.screens.running[r].look(mut d.l)
+    let gone: Running = match move d.features.screens.running.try_remove(r) { .Some(one) => move one, .None => return }
+    for stream in gone.drawing { remoted.http.refuse(mut d, stream, 503, NO_PICTURE) }
+    for shot in gone.shot { for stream in shot.asking { remoted.http.refuse(mut d, stream, 503, NO_PICTURE) } }
+    gone.shut(mut d.l)
+    // Those who had a seat left with their viewers.
+    let k: u64 = d.features.screens.people.len()
+    while k > 0 {
+        k -= 1
+        if d.features.screens.people[k].screen == number { forget(mut d, k) }
+    }
+    if was_up || why is .None { remoted.log.info(HERE, "screen $monitor stopped") }
+    d.features.screens.is_outdated = true
+    find_screens(mut d)
+}
+
+/// Lets go of a screen that is over, or that nobody hears of any more: whoever still shows it is told to stop.
+priv fn Running.shut(move r: Running, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) needs { System } {
+    r.stop()
+    let Running { stage, viewers, timer, shot, .. } = move r
+    l.forget(timer)
+    std.sync.Shared.with(stage, { s => viewers.let_go(mut l, s.scene) })
+    viewers.free(mut l)
+    Vec.drain_with(move shot) { move one => one.drop() }
+    std.sync.Shared.release_with(move stage) { move one => one.release() }
+}
+
+// The loop's turns.
+
+/// Something happened to a viewer's stream, to a screen's port, or a timer rang.
+pub fn on(mut d: remoted.daemon.Daemon, number: u64, move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) needs { System } {
+    if number == OWN {
+        // The look takes long: what waits for it goes by what was known.
+        answer_askers(mut d)
+        return remoted.http.on_known(mut d)
+    }
+    let person: Option<u64> = d.features.screens.find_person(number)
+    let screen: u64 = number
+    if person is .Some(i) {
+        if d.features.screens.people[i].seat is .None {
+            if event is .Closed { .. } || event is .Farewell { .. } { forget(mut d, i) }
+            return
+        }
+        screen = d.features.screens.people[i].screen
+    }
+    let .Some(r) = d.features.screens.find_running(screen) else { return }
+    let fresh: Option<cast.media.Fresh> =
+        d.features.screens.running[r].hear(mut d.l, move event)
+    if fresh is .Some(token) { judge(mut d, r, token) }
+}
+
+priv fn Running.hear(
+    mut r: Running, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>,
+) -> Option<cast.media.Fresh> needs { System } {
+    let one: Option<reactor.Event<remoted.daemon.Who, remoted.daemon.Told>> = .Some(move event)
+    r.with({ mut v, scene =>
+        match move one.take() {
+            .Some(e) => v.on(mut l, scene, move e),
+            .None => .None,
+        }
+    })
+}
+
+/// A token a viewer sent on its open socket, checked as at the upgrade. One for other access is the viewer's to come back
+/// with.
+priv fn judge(mut d: remoted.daemon.Daemon, r: u64, fresh: cast.media.Fresh) needs { System } {
+    let number: u64 = d.features.screens.running[r].number
+    let found: Option<(str, str)> = .None
+    for p in d.features.screens.people {
+        if p.screen == number && p.seat == .Some(fresh.viewer) { found = .Some((p.uplink.clone(), p.subject.clone())) }
+    }
+    let .Some((id, subject)) = found else { return }
+    let .Some(uplink) = d.access.uplink(id) else { return }
+    let checked: std.Result<remoted.token.Claims, remoted.token.Refused> = try d.access.check(uplink, subject, fresh.token, remoted.token.now_ms())
+    if checked is .Ok(claims) && claims.ro == fresh.read_only {
+        std.sync.Shared.with(d.features.screens.running[r].stage, { s => s.scene.hub.refreshed(fresh.viewer, claims.exp) })
+    }
+}
+
+/// A hub has something for its viewers, or a picture.
+pub fn on_woken(mut d: remoted.daemon.Daemon) needs { System } {
+    for r in 0..d.features.screens.running.len_linear() {
+        d.features.screens.running[r].look(mut d.l)
+        let size: cast.geometry.Size = std.sync.Shared.with(d.features.screens.running[r].stage, { s => s.scene.hub.picture().size })
+        if size != d.features.screens.running[r].size {
+            d.features.screens.running[r].size = size
+            d.features.screens.is_outdated = true
+        }
+        take_shot(mut d, r)
+    }
+}
+
+priv fn Running.look(mut r: Running, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) needs { System } {
+    r.with({ mut v, scene => v.look(mut l, scene) })
+}
+
+/// What the tasks and threads told.
+pub fn on_news(mut d: remoted.daemon.Daemon, move news: News) needs { System } {
+    match move news {
+        .Seen(seen) => {
+            let is_other: bool = seen.monitors != d.features.screens.seen.monitors
+            if seen.is_untidy { give(mut d, .Tidy) }
+            d.features.screens.seen = move seen
+            d.features.screens.looked_at = .Some(d.l.now())
+            d.features.screens.look_began = .None
+            d.l.disarm(d.features.screens.timer)
+            if is_other { d.status.touch() }
+            // It may have seen things as they were before.
+            if d.features.screens.is_outdated { return look(mut d) }
+            answer_askers(mut d)
+            remoted.http.on_known(mut d)
+        },
+        .Encoders(picked) => {
+            d.features.screens.picked = .Some(move picked)
+            find_screens(mut d)
+        },
+        .Over { number, why } => on_over(mut d, number, why),
+        .Stun { number, servers } => take_peers(mut d, number, servers),
+        .Shot { number, png, seq } => answer_shot(mut d, number, png, seq),
+        .Ended => { d.features.screens.is_over = true },
+    }
+}
+
+/// What follows from what a turn of the loop did, once it is through with it.
+pub fn settle(mut d: remoted.daemon.Daemon) needs { System } {
+    let r: u64 = 0
+    while r < d.features.screens.running.len_linear() {
+        let now: u64 = d.l.now()
+        settle_port(mut d, r, now)
+        seat_people(mut d, r)
+        let fresh: Vec<cast.media.Fresh> = []
+        let next: u64 =
+            d.features.screens.running[r].settle(mut d.l, mut fresh) ?? u64.MAX
+        for token in fresh { judge(mut d, r, token) }
+        see_off(mut d, r)
+        for at in [linger(mut d, r, now), expire_shot(mut d, r, now)] { next = std.num.min(next, at) }
+        if d.features.screens.running[r].port is .Gathering { until } { next = std.num.min(next, until) }
+        let timer: reactor.Timer = d.features.screens.running[r].timer
+        if next == u64.MAX { d.l.disarm(timer) } else { d.l.arm(timer, next.saturating_sub(now)) }
+        r += 1
+    }
+}
+
+priv fn Running.settle(mut r: Running, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>, mut fresh: Vec<cast.media.Fresh>) -> Option<u64>
+    needs { System } {
+    r.with({ mut v, scene => v.settle(mut l, scene, mut fresh) })
+}
+
+/// Forgets the people whose viewer has left.
+priv fn see_off(mut d: remoted.daemon.Daemon, r: u64) needs { std.Log } {
+    let number: u64 = d.features.screens.running[r].number
+    let i: u64 = d.features.screens.people.len()
+    while i > 0 {
+        i -= 1
+        let (screen, seat, stream) = {
+            let p: view Person = d.features.screens.people[i]
+            (p.screen, p.seat, p.stream)
+        }
+        if screen == number && seat is .Some(_) && !d.features.screens.running[r].viewers.has(stream) { forget(mut d, i) }
+    }
+}
+
+/// Stops a screen nobody has come back to. When it is to be looked at again.
+priv fn linger(mut d: remoted.daemon.Daemon, r: u64, now: u64) -> u64 {
+    if d.features.screens.running[r].phase != .Up { return u64.MAX }
+    if d.features.screens.watching(d.features.screens.running[r].number) > 0 {
+        d.features.screens.running[r].empty_since = .None
+        return u64.MAX
+    }
+    let since: u64 = d.features.screens.running[r].empty_since ?? now
+    d.features.screens.running[r].empty_since = .Some(since)
+    let until: u64 = since.saturating_add(d.features.screens.options.linger)
+    if now < until { return until }
+    d.features.screens.running[r].stop()
+    u64.MAX
+}
+
+priv fn Running.stop(mut r: Running) {
+    if r.phase == .Ending { return }
+    r.phase = .Ending
+    std.sync.Shared.with(r.stage, { s => s.scene.hub.stop() })
+}
+
+// The end.
+
+/// remoted ends: every screen is stopped, and then what they were shown on.
+pub fn end(mut d: remoted.daemon.Daemon) needs { System } {
+    if d.features.screens.orders.is_empty_linear() { return }
+    Platform.leave()
+    let i: u64 = d.features.screens.people.len()
+    while i > 0 {
+        i -= 1
+        end_person(mut d, i, GOING_AWAY, "remoted stopped")
+    }
+    for r in 0..d.features.screens.running.len_linear() { d.features.screens.running[r].stop() }
+    on_woken(mut d)
+    give(mut d, .End { post: d.l.post() })
+}
+
+/// The WebSocket's "going away".
+priv const GOING_AWAY: u16 = 1001
+
+pub fn is_over(d: remoted.daemon.Daemon) -> bool { d.features.screens.is_over }
+
+// Screenshots.
+
+priv const NO_PICTURE: str = "no frame from capture"
+priv const NOT_RUNNING: str = "that screen is not running (nobody is watching it)"
+
+/// `GET /screenshot/<session>`: a running screen's current picture as a PNG, the one its viewers are sent (a placeholder
+/// included). It is the sandbox's own call down its uplink, as `/stats` is; watching must be allowed. A screen nobody watches
+/// is not opened for it.
+pub fn screenshot(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: remoted.http.Asked) needs { System } {
+    let session: str = asked.path[1].clone()
+    if d.access.uplink(asked.uplink) is .None { return remoted.http.refuse(mut d, stream, 503, remoted.http.CLOSING) }
+    if !d.access.allow(asked.uplink).view { return remoted.http.refuse(mut d, stream, 403, WATCHING_OFF) }
+    if !session.starts_with(SESSION_PREFIX) { return remoted.http.refuse(mut d, stream, 404, NO_SCREEN) }
+    let monitor: str = session[SESSION_PREFIX.len()..].clone()
+    let .Some((number, phase)) = d.features.screens.shown(monitor) else { return remoted.http.refuse(mut d, stream, 404, NOT_RUNNING) }
+    let .Some(r) = d.features.screens.find_running(number) else { return }
+    if phase != .Up { return remoted.http.refuse(mut d, stream, 404, NOT_RUNNING) }
+    if d.features.screens.running[r].shot.is_empty_linear() {
+        let picture: std.sync.Channel<std.sync.Shared<cast.record.Snapshot>> = std.sync.Channel.unbounded<std.sync.Shared<cast.record.Snapshot>>()
+        std.sync.Shared.with(d.features.screens.running[r].stage, { s => s.scene.hub.screenshot(picture) })
+        d.features.screens.running[r].shot.push_linear(Shot { picture: move picture, asking: [], until: d.l.now() + SHOT_PATIENCE })
+    }
+    d.features.screens.running[r].shot[0].asking.push(stream)
+}
+
+fn Shot.drop(move s: Shot) {
+    let Shot { picture, .. } = move s
+    picture.close_drain({ move one => std.sync.Shared.release(move one) })
+}
+
+/// Has the picture somebody asked for made a PNG, once it is there and the last one is done.
+priv fn take_shot(mut d: remoted.daemon.Daemon, r: u64) {
+    if d.features.screens.running[r].shot.is_empty_linear() || !d.features.screens.running[r].drawing.is_empty() { return }
+    let came: std.Result<std.sync.Shared<cast.record.Snapshot>, std.sync.TryRecvError> = d.features.screens.running[r].shot[0].picture.try_recv()
+    let .Ok(shared) = move came else { return }
+    // The hub may still hold it for a moment.
+    let picture: cast.record.Snapshot = std.sync.Shared.with(shared, { p => cast.record.Snapshot { size: p.size, bgrx: p.bgrx.clone(), seq: p.seq } })
+    std.sync.Shared.release(move shared)
+    let asking: Vec<reactor.Stream> = d.features.screens.running[r].end_shot()
+    let number: u64 = d.features.screens.running[r].number
+    if d.work.give(d.l.post(), .Screen(.Shot { number, picture })) {
+        d.features.screens.running[r].drawing = asking
+    } else {
+        for stream in asking { remoted.http.refuse(mut d, stream, 503, NO_PICTURE) }
+    }
+}
+
+/// Those who asked for it.
+priv fn Running.end_shot(mut r: Running) -> Vec<reactor.Stream> {
+    let .Some(shot) = r.shot.try_remove(0) else { return [] }
+    let asking: Vec<reactor.Stream> = shot.asking.clone()
+    shot.drop()
+    asking
+}
+
+/// Answers who has waited too long for a picture. When it is to be looked at again.
+priv fn expire_shot(mut d: remoted.daemon.Daemon, r: u64, now: u64) -> u64 {
+    if d.features.screens.running[r].shot.is_empty_linear() { return u64.MAX }
+    let until: u64 = d.features.screens.running[r].shot[0].until
+    if now < until { return until }
+    for stream in d.features.screens.running[r].end_shot() { remoted.http.refuse(mut d, stream, 503, NO_PICTURE) }
+    u64.MAX
+}
+
+priv fn answer_shot(mut d: remoted.daemon.Daemon, number: u64, png: Vec<u8>, seq: u64) {
+    let .Some(r) = d.features.screens.find_running(number) else { return }
+    for stream in std.mem.take(mut d.features.screens.running[r].drawing) {
+        let response: reactor.http1.Response = reactor.http1.Response.new(200)
+        response.headers.append("content-type", "image/png")
+        response.headers.append("cache-control", "no-store")
+        response.headers.append("x-castd-seq", "$seq")
+        let _ = d.l.reply(stream, move response, png)
+    }
+    // The next one was waiting for this.
+    take_shot(mut d, r)
+}

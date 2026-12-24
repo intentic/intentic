@@ -1,0 +1,38 @@
+/// What a notification asks of the core: its card, a reply, and an ask somebody answered first.
+namespace mobile
+
+test "a notification reads its card, replies and meets an answered ask" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1", "sbx_other"])
+            s.daemon("sbx_1", [])
+            s.daemon("sbx_other", [])
+            let ready = mobile.board.agent("cnv_ready", "ready")
+            ready.title = .Some("Annual pricing copy")
+            ready.branch = .Some("agent/cnv_ready")
+            s.fake.on("GET", "/sbx_other/agents/cnv_ready", json(jsonx.encode(ready)))
+            s.fake.on("GET", "/sbx_other/agents/cnv_gone", refusal(404, r#"{"code":"NOT_FOUND","message":"no such agent"}"#))
+            s.fake.on("POST", "/sbx_other/agent", json(r#"{"delivered":"started","run":"r9"}"#))
+            s.fake.on("POST", "/sbx_other/agent/reply", refusal(404, r#"{"code":"NOT_FOUND","message":"no pending permission for that request"}"#))
+            s.sign_in()
+
+            // The card, read fresh in a sandbox that is not open: its work is ready to land.
+            let read = s.call(.NotifyCard { sandbox: "sbx_other", agent: "cnv_ready" })
+            assert read is .Cards { cards } && cards.len() == 1 && cards[0].status == "ready" && cards[0].title == .Some("Annual pricing copy")
+            // An agent the daemon no longer has: no card, and no failure.
+            assert s.call(.NotifyCard { sandbox: "sbx_other", agent: "cnv_gone" }) == .Cards { cards: [] }
+            // A Reply that answers no card goes to the agent as a message.
+            assert s.call(.NotifyMessage { sandbox: "sbx_other", agent: "cnv_ready", text: "Ship it after lunch" }) == .Sent { agent: "cnv_ready", queued: false }
+            let said = jsonx.decode<std.json.Value>(s.fake.expect("/sbx_other/agent", 1).body) ?? .Null
+            assert mobile.wire.text_in(said, "conversationId") == .Some("cnv_ready")
+            assert mobile.wire.text_in(said, "prompt") == .Some("Ship it after lunch")
+            // An ask answered elsewhere first: the daemon's NOT_FOUND reaches the app as the code it reads.
+            let late = s.call(.Answer { answer: .Permission { request_id: "req_answered", decision: .Once, feedback: .None }, sandbox: .Some("sbx_other") })
+            assert late is .Failed { code, .. } && code == .Some("NOT_FOUND")
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

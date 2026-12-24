@@ -1,0 +1,257 @@
+/// What the encoder asks of the NVIDIA driver, one call at a time, and what a refusal says.
+namespace cast.nvenc
+
+/// The GPU every session of this process is opened on.
+pub struct Gpu {
+    priv handle: u64
+    pub name: str
+}
+
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Setup {
+    pub width: u32
+    pub height: u32
+    pub fps: u32
+    /// NVENC's preset, 1 (the fastest) to 7 (the most thorough).
+    pub preset: u32
+}
+
+/// NVENC's rate control: variable bitrate under `max_bps`.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct RateControl {
+    /// The bitrate aimed at, 0 for none.
+    pub average_bps: u32
+    pub max_bps: u32
+    /// The VBV buffer, which starts full; 0 leaves it to the driver.
+    pub buffer_bits: u32
+    /// Constant quality on NVENC's 0-51 scale, 0 for none.
+    pub target_quality: u32
+    /// The lowest QP of a P picture and of an IDR; 0 is no floor.
+    pub floor_qp: u32
+    pub floor_intra_qp: u32
+}
+
+/// Where a 4:2:0 picture's planes begin in a buffer, and the bytes from one row to the next.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Planes {
+    pub y: u64
+    pub u: u64
+    pub v: u64
+    pub stride_y: u64
+    pub stride_uv: u64
+}
+
+/// How the uploaded picture is encoded.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Shot {
+    pub timestamp: u64
+    pub frame: u32
+    /// 1 asks for an IDR with SPS and PPS.
+    pub idr: u32
+}
+
+/// What the driver made of a picture, before its bytes are taken.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Coded {
+    pub size: u32
+    /// An NV_ENC_PIC_TYPE.
+    pub kind: u32
+    pub average_qp: u32
+}
+
+/// NV_ENC_PIC_TYPE_IDR.
+priv const IDR: u32 = 3
+
+/// The driver. Different sessions may be used at the same time, one session by one task at a time.
+pub shareable service Driver {
+    /// Opens the driver's libraries and makes a CUDA context on device `ordinal`, which stay for the life of the process.
+    fn load(ordinal: i32) -> Gpu fails { cast.encoder.EncoderError };
+    /// Opens an H.264 session of castd's contract: no B pictures, no lookahead, an IDR only when asked, SPS and PPS with
+    /// each.
+    fn open(gpu: Gpu, setup: Setup, rate: RateControl) -> u64 fails { cast.encoder.EncoderError };
+    /// The same on a Direct3D 11 device (an `ID3D11Device`), for pictures that are its textures.
+    fn open_on(_gpu: Gpu, _device: u64, _setup: Setup, _rate: RateControl) -> u64 fails { cast.encoder.EncoderError } {
+        fail .Refused { why: "NVENC reads no textures here" }
+    }
+    fn close(session: u64);
+    /// The SPS and PPS, Annex B.
+    fn headers(session: u64) -> Vec<u8> fails { cast.encoder.EncoderError };
+    /// Moves rate control without resetting the encoder: the next picture is a P picture like any other.
+    fn rate(session: u64, rate: RateControl) fails { cast.encoder.EncoderError };
+    /// Copies a picture into the driver's input buffer.
+    fn upload(session: u64, data: [u8], planes: Planes) fails { cast.encoder.EncoderError };
+    /// Has the next picture read from a BGRA texture (an `ID3D11Texture2D`) of the session's device, where it is.
+    fn show(_session: u64, _texture: u64) fails { cast.encoder.EncoderError } {
+        fail .Refused { why: "NVENC reads no textures here" }
+    }
+    /// Encodes the uploaded picture, or the one shown. The access unit stays with the driver until [[Driver.take]], which must follow.
+    fn encode(session: u64, shot: Shot) -> Coded fails { cast.encoder.EncoderError };
+    /// Copies the access unit out, `out` being [[Coded]]'s `size` long.
+    fn take(session: u64, mut out: [u8]) fails { cast.encoder.EncoderError };
+}
+
+/// The driver's own libraries, through the shim.
+pub layer Driver.Live: Driver needs { Native, std.sys.Fs } {
+    fn load(ordinal: i32) -> Gpu fails { cast.encoder.EncoderError } {
+        let name: Vec<u8> = Vec.filled(128, 0u8)
+        let fault: RawFault = no_fault()
+        let handle: u64 = Native.driver_open(ordinal, mut name, mut fault)
+        if handle == 0 { fail .Refused { why: load_refusal(fault, ordinal, Native.api_version()) } }
+        Gpu { handle, name: c_text(name) }
+    }
+    fn open(gpu: Gpu, setup: Setup, rate: RateControl) -> u64 fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        let session: u64 = Native.session_open(gpu.handle, setup, rate, mut fault)
+        if session == 0 { fail .Refused { why: refusal(fault.step, fault.code) } }
+        session
+    }
+    fn open_on(gpu: Gpu, device: u64, setup: Setup, rate: RateControl) -> u64 fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        let session: u64 = Native.session_open_on(gpu.handle, device, setup, rate, mut fault)
+        if session == 0 { fail .Refused { why: refusal(fault.step, fault.code) } }
+        session
+    }
+    fn show(session: u64, texture: u64) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.session_show(session, texture, mut fault) != 0 { fail .Refused { why: refusal(fault.step, fault.code) } }
+    }
+    fn close(session: u64) { Native.session_close(session) }
+    fn headers(session: u64) -> Vec<u8> fails { cast.encoder.EncoderError } {
+        let out: Vec<u8> = Vec.filled(1024, 0u8)
+        let used: u32 = 0
+        let fault: RawFault = no_fault()
+        if Native.session_headers(session, mut out, mut used, mut fault) != 0 {
+            fail .Refused { why: refusal(fault.step, fault.code) }
+        }
+        out.truncate(used.to_u64())
+        out
+    }
+    fn rate(session: u64, rate: RateControl) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.session_rate(session, rate, mut fault) != 0 { fail .Refused { why: refusal(fault.step, fault.code) } }
+    }
+    fn upload(session: u64, data: [u8], planes: Planes) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.session_upload(session, data, planes, mut fault) != 0 {
+            fail .Refused { why: refusal(fault.step, fault.code) }
+        }
+    }
+    fn encode(session: u64, shot: Shot) -> Coded fails { cast.encoder.EncoderError } {
+        let coded: Coded = Coded { size: 0, kind: 0, average_qp: 0 }
+        let fault: RawFault = no_fault()
+        if Native.session_encode(session, shot, mut coded, mut fault) != 0 {
+            fail .Refused { why: refusal(fault.step, fault.code) }
+        }
+        coded
+    }
+    fn take(session: u64, mut out: [u8]) fails { cast.encoder.EncoderError } {
+        let fault: RawFault = no_fault()
+        if Native.session_take(session, mut out, mut fault) != 0 {
+            fail .Refused { why: refusal(fault.step, fault.code) }
+        }
+    }
+}
+
+// The shim's ITN_STEP_* numbers.
+priv const STEP_ENCODE_LIBRARY: i32 = 1
+priv const STEP_SYMBOL: i32 = 2
+priv const STEP_TOO_OLD: i32 = 4
+priv const STEP_CUDA_LIBRARY: i32 = 6
+priv const STEP_CUDA_INIT: i32 = 7
+priv const STEP_CUDA_DEVICE: i32 = 8
+priv const STEP_CUDA_CONTEXT: i32 = 9
+priv const STEP_PICTURE_SIZE: i32 = 17
+priv const STEP_REGISTER: i32 = 23
+priv const STEP_MAP: i32 = 24
+priv const STEP_OTHER_GPU: i32 = 26
+priv const STEP_ENCODE_DLL: i32 = 27
+
+/// The driver's table has no such function.
+priv const ABSENT: i32 = -1
+/// What it says of a texture alone.
+priv const MAP_FAILED: i32 = 16
+priv const REGISTER_FAILED: i32 = 23
+
+priv fn load_refusal(fault: RawFault, ordinal: i32, wanted: u32) -> str needs { std.sys.Fs } {
+    let why: str = c_text(fault.why)
+    let code: u32 = fault.code.to_u32()
+    match fault.step {
+        STEP_ENCODE_LIBRARY => not_found("libnvidia-encode.so.1", why),
+        STEP_ENCODE_DLL => "nvEncodeAPI64.dll not found (${why}): no NVIDIA driver",
+        STEP_CUDA_LIBRARY => not_found("libcuda.so.1", why),
+        STEP_SYMBOL => why,
+        STEP_TOO_OLD =>
+            "the driver's NVENC is API ${code >> 4}.${code & 0xf}, castd needs ${wanted >> 4}.${wanted & 0xf}: update the NVIDIA driver",
+        STEP_CUDA_INIT => "cuInit failed (${fault.code}): no usable NVIDIA GPU",
+        STEP_CUDA_DEVICE => "cuDeviceGet(${ordinal}) failed (${fault.code})",
+        STEP_CUDA_CONTEXT => "cuCtxCreate failed (${fault.code})",
+        _ => refusal(fault.step, fault.code),
+    }
+}
+
+/// A library the loader did not find, or did not take: `why` is what it said.
+priv fn not_found(name: str, why: str) -> str needs { std.sys.Fs } {
+    if stands("${WSL_LIBS}/${name}") {
+        return "${name} not found (${why}): it is in ${WSL_LIBS}, which LD_LIBRARY_PATH must name"
+    }
+    "${name} not found (${why})"
+}
+
+/// What one of NVENC's own calls refused with.
+priv fn refusal(step: i32, code: i32) -> str {
+    if step == STEP_PICTURE_SIZE { return "nvenc: the picture is smaller than the encoder" }
+    if step == STEP_OTHER_GPU { return "nvenc: the frame is on another GPU" }
+    let call: str = call_name(step)
+    if code == ABSENT { return "the driver's NVENC has no ${call}" }
+    let why: str = match (step, code) {
+        (STEP_REGISTER, REGISTER_FAILED) => "the texture could not be registered",
+        (STEP_MAP, MAP_FAILED) => "the texture could not be mapped",
+        _ => status_name(code.to_u32()),
+    }
+    "${call}: $why (${code.to_u32()})"
+}
+
+priv fn call_name(step: i32) -> str {
+    match step {
+        3 => "NvEncodeAPIGetMaxSupportedVersion",
+        5 => "NvEncodeAPICreateInstance",
+        10 => "nvEncOpenEncodeSessionEx",
+        11 => "nvEncGetEncodePresetConfigEx",
+        12 => "nvEncInitializeEncoder",
+        13 => "nvEncCreateInputBuffer",
+        14 => "nvEncCreateBitstreamBuffer",
+        15 => "nvEncGetSequenceParams",
+        16 => "nvEncReconfigureEncoder",
+        18 => "nvEncLockInputBuffer",
+        19 => "nvEncUnlockInputBuffer",
+        20 => "nvEncEncodePicture",
+        21 => "nvEncLockBitstream",
+        22 => "nvEncUnlockBitstream",
+        23 => "nvEncRegisterResource",
+        24 => "nvEncMapInputResource",
+        25 => "nvEncUnmapInputResource",
+        _ => "nvenc",
+    }
+}
+
+/// An NVENCSTATUS in words.
+priv fn status_name(status: u32) -> str {
+    match status {
+        1 => "no encode device",
+        2 => "unsupported device",
+        3 => "invalid encoder device",
+        4 => "invalid device",
+        5 => "device does not exist",
+        6 => "invalid pointer",
+        8 => "invalid parameter",
+        9 => "invalid call",
+        10 => "out of memory",
+        11 => "encoder not initialised",
+        12 => "unsupported parameter",
+        15 => "invalid struct version",
+        17 => "needs more input",
+        18 => "encoder busy (no free session: a GeForce allows a few at once)",
+        20 => "generic error",
+        _ => "error",
+    }
+}

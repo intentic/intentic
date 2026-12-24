@@ -1,0 +1,225 @@
+/// Signing in and out, and the account's sandboxes.
+namespace mobile
+
+/// What was kept, before anything is asked of the core: so a call that comes first finds it.
+fn State.load(mut s: State, core: Core) needs { Process, mobile.store.Sqlite, awslc.Native } {
+    if secret(core, PLATFORM) is .Some(cookie) && kept(core, EMAIL) is .Some(email) {
+        s.platform = .Some(mobile.session.SignedInAs { cookie: cookie.clone(), email: email.clone() })
+        s.picture = kept_picture(core)
+    }
+    s.sandboxes = kept_json<Vec<mobile.wire.SandboxSummary>>(core, SANDBOXES) ?? []
+    s.open = kept(core, OPEN)
+}
+
+/// What the app sees first: the kept session, sandboxes and board, then the same refreshed from the network.
+fn boot(core: Core) needs { Means } {
+    let (errand, cookie) = Shared.with_mutex(core.state) { mut s =>
+        s.load(core)
+        say_session(s)
+        say_sandboxes(core, s)
+        if s.open is .Some(open) { say_board(core, mut s, open, roster(core, open)) }
+        (s.visit.share(), s.cookie())
+    }
+    Shared.with(core.said) { said => said.notify_all() }
+    if cookie is .Some(cookie) { refresh_account(core, cookie, errand) }
+    errand.release()
+}
+
+priv fn refresh_account(core: Core, cookie: str, errand: mobile.net.Errand) needs { Means } {
+    match (try core.platform().me(cookie, errand)) {
+        .Ok(.Some(user)) => {
+            Tasks.start(core, .Picture { errand: errand.share(), image: user.image.clone() })
+            after_sign_in(core, errand)
+        }
+        // The platform's own word that the session ended ([[mobile.session.Platform.me]] says which answers are).
+        .Ok(.None) => forget_everything(core, errand)
+        // Offline: keep showing what was kept; the link retries on its own once it runs.
+        .Err(why) => {
+            note("boot: the platform did not answer: ${why.message()}")
+            after_sign_in(core, errand)
+        }
+    }
+}
+
+fn signed_in(core: Core, who: mobile.session.SignedInAs, errand: mobile.net.Errand) needs { Means } {
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            keep_secret(core, PLATFORM, who.cookie)
+            keep(core, EMAIL, who.email)
+            s.platform = .Some(who.clone())
+            say_session(s)
+        }
+    }
+    Tasks.start(core, .Picture { errand: errand.share(), image: who.image.clone() })
+    after_sign_in(core, errand)
+}
+
+/// Refreshes the sandboxes and connects to the open one, or the first.
+priv fn after_sign_in(core: Core, errand: mobile.net.Errand) needs { Means } {
+    if (try refresh_sandboxes(core, errand)) is .Err(why) {
+        note("sandboxes: ${why.message()}")
+        // Said all the same: the app waits for the list before it shows a shell, and this is the list it has.
+        Shared.with_mutex(core.state) { mut s => if !errand.is_over() { say_sandboxes(core, s) } }
+    }
+    let next: Option<str> = Shared.with_mutex(core.state) { mut s => next_open(s) }
+    if next is .Some(next) { open(core, next, errand) }
+}
+
+/// The sandbox to connect to: none where the open one's link goes on already, as when the app came into sight first.
+priv fn next_open(s: State) -> Option<str> {
+    if s.open is .Some(open) && s.summary(open) is .Some(_) { return if s.link.is_held() { .None } else { .Some(open.clone()) } }
+    if s.sandboxes.get_view(0) is .Some(first) { .Some(first.id.clone()) } else { .None }
+}
+
+/// How many of the account's deleted sandboxes can still come back.
+fn deleted_sandboxes(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { fetch.Http, std.sys.Clock } fails { mobile.session.SessionError } {
+    let trash = core.platform().trash(signed_cookie(core)?, errand)?
+    let at = now().at.to_f64()
+    let count: u32 = 0
+    for deleted in trash { if deleted.recoverable(at) { count += 1 } }
+    .Deleted { count }
+}
+
+/// Reports a message to the platform's operators, over the person's own session.
+fn report_message(core: Core, reason: mobile.bridge.ReportReason, text: str, errand: mobile.net.Errand) needs { fetch.Http } fails { mobile.session.SessionError } {
+    let reason: mobile.wire.MessageReportReason = match reason {
+        .Offensive => .Offensive
+        .Sexual => .Sexual
+        .Dangerous => .Dangerous
+        .Other => .Other
+    }
+    core.platform().report_message(signed_cookie(core)?, mobile.wire.MessageReport.of(reason, text), errand)?
+}
+
+fn signed_cookie(core: Core) -> str fails { mobile.session.SessionError } {
+    let cookie: Option<str> = Shared.with_mutex(core.state) { mut s => s.cookie() }
+    cookie ?? fail .SignedOut
+}
+
+/// Reads the account's sandboxes again.
+fn refresh_sandboxes(core: Core, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    let cookie = signed_cookie(core)?
+    let platform = core.platform()
+    // Which database answered, asked beside the list: a list lacking kept rows removes them only when it is the database they came from
+    // ([[mobile.listed.merge]]).
+    let answers = read_all(core, [.Plain(platform.ask_sandboxes(cookie)), .Plain(platform.ask_identity())], errand)
+    let listed: Vec<mobile.wire.SandboxSummary> = mobile.session.sandboxes_in(answers[0]) catch {
+        mobile.session.SessionError.SignedOut => {
+            // Only the platform's own refusal: a page in front of it answering 401 is an error like any other.
+            forget_everything(core, errand)
+            fail .SignedOut
+        }
+        _ => ?
+    }
+    let identity = mobile.session.identity_in(answers[1])
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { listed_again(core, mut s, listed, identity) } }
+}
+
+priv fn listed_again(core: Core, mut s: State, listed: Vec<mobile.wire.SandboxSummary>, identity: Option<str>) needs { Events, Process, mobile.store.Sqlite } {
+    let merged = mobile.listed.merge(s.sandboxes, kept(core, SANDBOXES_IDENTITY), listed.clone(), identity)
+    keep_json(core, SANDBOXES, merged.sandboxes)
+    if merged.identity is .Some(identity) { keep(core, SANDBOXES_IDENTITY, identity) }
+    s.sandboxes = merged.sandboxes.clone()
+    say_sandboxes(core, s)
+    // Their addresses may have changed: a conversation waiting for its daemon looks again.
+    Shared.with_mutex(core.rooms) { mut rooms => rooms.ring() }
+}
+
+/// Signs out here, whether or not the platform heard.
+fn sign_out(core: Core, errand: mobile.net.Errand) needs { Means } {
+    let cookie: Option<str> = Shared.with_mutex(core.state) { mut s => s.cookie() }
+    if cookie is .Some(cookie) && (try core.platform().sign_out(cookie, errand)) is .Err(why) { note("sign-out: ${why.message()}") }
+    forget_everything(core, errand)
+}
+
+/// The account `errand` was for is gone, and everything kept of it. What still runs for it is ended and says and keeps nothing more.
+fn forget_everything(core: Core, errand: mobile.net.Errand) needs { Events, Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            Shared.with_mutex(core.rooms) { mut rooms => rooms.close_all() }
+            s.forget()
+            forget_all(core)
+            say_session(s)
+            say_sandboxes(core, s)
+        }
+    }
+    // Nothing of the account's is left open on the network either.
+}
+
+/// A state with no account in it; only whether the app is in sight stays.
+priv fn State.forget(mut s: State) {
+    let before = std.mem.replace(mut s.visit, mobile.net.Errand.new())
+    before.end()
+    before.release()
+    s.link.end()
+    s.others.forget()
+    s.platform = .None
+    s.picture = .None
+    s.sandboxes = []
+    s.open = .None
+    s.was_live = false
+    s.unsent = false
+    s.sending = std.BTreeMap.new()
+    s.refused = std.BTreeMap.new()
+    s.google = .Idle
+    s.overlay = Overlay {}
+    s.tally = std.Default.default<mobile.counts.Tally>()
+    s.tally_turn += 1
+    s.drafts = std.Default.default<mobile.drafts.Drafts>()
+    s.wallet = Wallet {}
+}
+
+/// `sandbox` does not open for this person any more: the list is read again, and when it is gone from there too the app goes on to the
+/// next one they have.
+fn shut_out(core: Core, sandbox: str, errand: mobile.net.Errand) needs { Means } {
+    if (try refresh_sandboxes(core, errand)) is .Err(_) { return }
+    let next: Option<str> = Shared.with_mutex(core.state) { mut s => if errand.is_over() { .None } else { after_shut_out(core, mut s, sandbox) } }
+    if next is .Some(next) { open(core, next, errand) }
+}
+
+priv fn after_shut_out(core: Core, mut s: State, sandbox: str) -> Option<str> needs { Events, Process, mobile.store.Sqlite } {
+    if s.summary(sandbox) is .Some(_) || !s.is_open(sandbox) { return .None }
+    if s.sandboxes.get_view(0) is .Some(first) { return .Some(first.id.clone()) }
+    s.open = .None
+    say_sandboxes(core, s)
+    .None
+}
+
+// The account's picture.
+
+/// Store key of the [[mobile.picture.Kept]] picture.
+const PICTURE: str = "picture"
+
+priv fn kept_picture(core: Core) -> Option<str> needs { Process, mobile.store.Sqlite } {
+    let held = kept_json<Option<mobile.picture.Kept>>(core, PICTURE)?
+    if held is .Some(picture) { .Some(picture.data.clone()) } else { .None }
+}
+
+/// Reads the account's picture from what the platform says of it, and says the session again if it changed. An address that does not
+/// answer leaves the picture last read: offline, the avatar keeps its face.
+fn account_picture(core: Core, image: Option<str>, errand: mobile.net.Errand) needs { Means } {
+    let held: Option<mobile.picture.Kept> = kept_json<Option<mobile.picture.Kept>>(core, PICTURE) ?? .None
+    let next: Option<mobile.picture.Kept> = match mobile.picture.source(image) {
+        .Nowhere | .Data(.None) => .None
+        .Data(.Some(data)) => .Some(mobile.picture.Kept { from: mobile.picture.FROM_DATA, data })
+        .Address(url) => {
+            if held is .Some(kept) && kept.from == url { return }
+            let bytes = mobile.net.picture(url, mobile.picture.MOST, errand) catch {
+                why => {
+                    note("picture: ${why.message()}")
+                    return
+                }
+            }
+            if bytes.is_empty() { return }
+            .Some(mobile.picture.Kept { from: url, data: std.enc.base64_str(bytes, .Standard) })
+        }
+    }
+    Shared.with_mutex(core.state) { mut s =>
+        // Signed out while the picture was read: nothing of the account is kept.
+        if !errand.is_over() && s.platform is .Some(_) && next != held {
+            keep_json(core, PICTURE, next)
+            s.picture = if next is .Some(kept) { .Some(kept.data.clone()) } else { .None }
+            say_session(s)
+        }
+    }
+}

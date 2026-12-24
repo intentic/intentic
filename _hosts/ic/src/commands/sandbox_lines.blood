@@ -1,0 +1,636 @@
+namespace ic.commands
+
+/// `ic sandbox`: its commands and arguments, and what the help says of them.
+priv fn sandbox_spec() -> ic.cli.Spec {
+    ic.cli.family("sandbox", "The sandbox containers on this device", [
+        ic.cli.command("connect", """
+            Run a sandbox on this device and expose it to your browser (the setup one-liner's flow)
+            """, [
+            ic.cli.operand("setup_code", """
+                The short-lived code from the setup command (or SETUP_CODE / CONNECT_TOKEN env)
+                """).or_env("SETUP_CODE"),
+            ic.cli.flag("yes", """
+                Start without prompting even if other sandboxes are already running
+                """).short("y").also("force"),
+            ic.cli.flag("replace", """
+                Reinstall a sandbox this device already has. Without it, connect refuses one that exists (-y
+                included); with it, the sandbox keeps its files, history, logins volume, image, settings and device,
+                and is put back as it was if the reinstalled one does not come up
+                """),
+        ]),
+        ic.cli.command("update", """
+            Update onto the newest image of this sandbox's release channel, re-applying the approved overlay; a
+            release that changes only Intentic's own code goes into the running container
+            """, [
+            ic.cli.operand("slug", "The sandbox to update (omit when this device runs exactly one)"),
+            ic.cli.option("channel", "Move onto a release channel and stay there (e.g. stable)"),
+            ic.cli.flag("force", """
+                Update a sandbox built from a checkout anyway, leaving its locally-built image behind — the published
+                image replaces it, and only a rebuild from that checkout brings it back
+                """),
+            ic.cli.flag("skip_preflight", """
+                Swap without first running the target image's state conversions against read-only mounts of /work and
+                /history — the pre-flight that refuses a swap whose conversions would fail
+                """),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
+                once it is back (and withdraw an earlier restart's ask that is still standing)
+                """),
+            ic.cli.flag("recreate", """
+                Recreate the container even when the release could go into the running sandbox. Without it, a release
+                that changes only the image's per-commit stage is put into the running container and only its daemon
+                is restarted, the container and what runs outside the daemon's own processes staying up; anything else
+                recreates it, with the reason said
+                """),
+        ]),
+        ic.cli.command("prepare", """
+            Download and build the next update WITHOUT applying it, so the update itself is a short restart
+            """, [
+            ic.cli.operand("slug", """
+                The sandbox to prepare an update for (omit when this device runs exactly one)
+                """),
+            ic.cli.option("channel", """
+                Prepare a release channel other than the one this sandbox follows — preparing does NOT move it
+                """),
+            ic.cli.flag("auto", """
+                Unattended mode (the machine agent's background tick): skip sandboxes a background download must not
+                track (pinned or locally-built images), treat low disk as "not now" rather than proceeding, and never
+                un-park a half-finished recreate
+                """),
+        ]),
+        ic.cli.command("rebuild", """
+            Rebuild the owner-approved environment overlay (the Environment card's flow)
+            """, [
+            ic.cli.operand("slug", "The sandbox whose overlay was approved").must(),
+            ic.cli.operand("hash", """
+                sha256 of the approved overlay — the trust anchor: only content that still hashes to what the owner
+                reviewed is ever built
+                """).must(),
+            ic.cli.flag("skip_preflight", """
+                Swap without first running the target image's state conversions against read-only mounts of /work and
+                /history — the pre-flight that refuses a swap whose conversions would fail
+                """),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
+                once it is back (and withdraw an earlier restart's ask that is still standing)
+                """),
+        ]),
+        ic.cli.command("apply", """
+            Put the owner-approved environment overlay into the RUNNING sandbox without restarting it, when its new
+            steps only add to the build it runs; anything else is refused with the reason, and `rebuild` stays the way
+            """, [
+            ic.cli.operand("slug", "The sandbox whose overlay was approved").must(),
+            ic.cli.operand("hash", """
+                sha256 of the approved overlay, the same trust anchor `rebuild` takes
+                """).must(),
+        ]),
+        ic.cli.command("rollback", """
+            Back to the image this sandbox ran before its last update (or, with --to, an older one kept here)
+            """, [
+            ic.cli.operand("slug", "The sandbox to roll back (omit when this device runs exactly one)"),
+            ic.cli.option("to", """
+                Go back to this version (or kept image) instead of the previous one: see `ic sandbox versions`. A
+                release version nothing kept here is downloaded by its tag
+                """),
+            ic.cli.flag("skip_preflight", """
+                Swap without first running the target image's state conversions against read-only mounts of /work and
+                /history — the pre-flight that refuses a swap whose conversions would fail
+                """),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
+                once it is back (and withdraw an earlier restart's ask that is still standing)
+                """),
+        ]),
+        ic.cli.command("watch", """
+            Finish or undo a swap that was interrupted, and judge the probation after an update: go back to the parked
+            previous version by itself if the new one keeps crashing, never becomes ready, or loses its tunnel
+            """, [
+            ic.cli.operand("slug", "The sandbox to look at (omit for every sandbox on this device)"),
+            ic.cli.flag("json", "One line of JSON per sandbox: what was done (the machine agent reads this)"),
+        ]),
+        ic.cli.command("swaps", """
+            Every swap in flight or on probation on this device, and whether each cutover is being done right now
+            (read-only; answers without Docker, which is what the machine agent needs while deferring its own
+            restarts)
+            """, [
+            ic.cli.flag("json", """
+                One line of JSON, an array with a row per swap (the machine agent reads this)
+                """),
+        ]),
+        ic.cli.command("versions", """
+            What this sandbox runs and every version it can go back to without a download (read-only)
+            """, [
+            ic.cli.operand("slug", "The sandbox (omit when this device runs exactly one)"),
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("compose", """
+            Write a sandbox as a Docker Compose folder (compose.yaml, its .env and a copy of its at-rest key),
+            rendered by its own image's run contract, so Compose or a Komodo stack can run it with nothing written by
+            hand
+            """, [
+            ic.cli.operand("slug", "The sandbox to write").must(),
+            ic.cli.option("out", """
+                The folder to write into (default ~/.intentic/compose/<slug>/); one holding another sandbox's file is
+                refused
+                """).of(.Path),
+        ]),
+        ic.cli.command("move-out", """
+            Move a sandbox to another of the owner's computers, sending half: `--plan-only` says what would move and
+            how big; with --peer it stops the sandbox, sends it over one encrypted stream and parks its copy as
+            `.moved`. Run by the machine agent for `sandboxes move`; the target runs `ic sandbox move-in`
+            """, [
+            ic.cli.operand("slug", "The sandbox to move").must(),
+            ic.cli.option("move_id", "The move's id, the same on both computers").must().named("move"),
+            ic.cli.flag("plan_only", """
+                Only print the plan (`intentic-move: {"step":"plan",…}`); nothing is stopped or sent
+                """),
+            ic.cli.option("peer", "The target's public key for this move, as its `ready` line printed it").with_dashes(),
+            ic.cli.option("connect", """
+                An address the target listens on (repeatable); tried first, directly
+                """).repeated(),
+            ic.cli.flag("listen", """
+                When no address answers, listen on loopback for the calling sandbox's relay
+                """),
+            ic.cli.flag("when_idle", """
+                On a warm move (both computers' ic copy while the sandbox runs), stop it only once its heartbeat says
+                no turn is running, waiting at most 6 hours; a cold move stops it at once
+                """),
+        ]),
+        ic.cli.command("moved", """
+            The stopped copies this computer keeps of sandboxes that moved to another of the owner's computers, for 7
+            days after each move: which, where to, until when, and how big. What makes moving one back fast
+            """, [
+            ic.cli.flag("json", """
+                One line of JSON: {"movedAway":[{"slug","name","to","movedAt","keepUntil","diskBytes"}]}
+                """),
+        ]),
+        ic.cli.command("move-in", """
+            Move a sandbox to another of the owner's computers, receiving half: with --plan it prepares while the
+            source still runs, listens, receives and starts the sandbox as this machine's own; with --peer it hands
+            the waiting run the source's key
+            """, [
+            ic.cli.operand("slug", "The sandbox arriving").must(),
+            ic.cli.option("move_id", "The move's id, the same on both computers").must().named("move"),
+            ic.cli.option("plan", "The source's plan as JSON, or `-` to read it from stdin"),
+            ic.cli.option("peer", "The source's public key for this move, for the run already waiting").with_dashes(),
+            ic.cli.option("manager", """
+                Who runs it here: `ic` (the run contract) or `compose` (a Compose folder under
+                ~/.intentic/compose/<slug>)
+                """).or("ic"),
+        ]),
+        ic.cli.command("backup", """
+            Back up the sandbox's /work and /history, encrypted and with its at-rest key sealed inside, to this
+            device's own disk outside Docker, or to the repository `--repo` keeps for it
+            """, [
+            ic.cli.operand("slug", "The sandbox to back up (omit when this device runs exactly one)"),
+            ic.cli.option("repo", """
+                Where this sandbox's backups go from now on, this run and every later one: an absolute folder (a NAS
+                share, another disk) or a restic URL (sftp:, s3:, rest:, b2:, azure:, gs:, swift:); `default` goes
+                back to this device's disk. Credentials come from the environment (RESTIC_*, AWS_*, B2_*, AZURE_*),
+                never from ic
+                """).not_with(["to"]),
+            ic.cli.option("to", """
+                A one-off backup onto a drive: into <folder>/intentic-backups/<slug>, which must exist, leaving where
+                the daily backups go as it is
+                """).of(.Path).not_with(["auto"]),
+            ic.cli.flag("all", """
+                With --to: every sandbox this side keeps, running or stopped, one after another
+                """).only_with("to"),
+            ic.cli.flag("auto", """
+                Unattended mode (the machine agent's daily tick): skip when a backup ran within a day, the disk is
+                short, or a swap is in flight
+                """),
+            ic.cli.flag("json", ""),
+        ])
+            .grouped(ic.cli.Group { id: "which", members: ["slug", "all"] }),
+        ic.cli.command("backups-in", """
+            The drive backups a folder holds (`backup --to`), and whether this device holds the key of each
+            (read-only)
+            """, [
+            ic.cli.operand("folder", "The folder the drive backups were made into").must().of(.Path),
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("backup-kit", """
+            The recovery kit: every backup and at-rest key on this device, sealed under a passphrase read from stdin
+            """, [
+            ic.cli.option("out", "Where to write the kit; `-` prints it as one line").must(),
+            ic.cli.flag("passphrase_stdin", """
+                Read the passphrase (at least 12 characters) from stdin's first line; the only way it is given
+                """).must(),
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("backup-kit-open", """
+            Open a recovery kit: its keys written into this device's keys folder, never over a different key
+            """, [
+            ic.cli.operand("kit", """
+                The kit file, or `-` for stdin (then the passphrase is stdin's first line and the kit the rest)
+                """).must(),
+            ic.cli.flag("passphrase_stdin", """
+                Read the passphrase from stdin's first line; the only way it is given
+                """).must(),
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("backup-delete", """
+            Delete the backup this device keeps of a sandbox on its own disk; its key stays, for any backup of it on a
+            drive
+            """, [
+            ic.cli.operand("slug", """
+                The sandbox whose backup to delete, as named in `ic sandbox list` (it may be gone from this device)
+                """).must(),
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("backups", "The backups kept for a sandbox on this device (read-only)", [
+            ic.cli.operand("slug", "The sandbox (omit when this device runs exactly one)"),
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("backup-restore", """
+            Restore a backup: into a folder to look through, or into a sandbox's own volumes
+            """, [
+            ic.cli.operand("slug", "The sandbox whose backups to restore from").must(),
+            ic.cli.option("snapshot", "Which backup (an id from `ic sandbox backups`, or `latest`)").must(),
+            ic.cli.option("to", "A folder on this device to restore the files into").of(.Path),
+            ic.cli.option("into", """
+                A sandbox whose volumes the backup is written back into (it is stopped for it and started again)
+                """),
+            ic.cli.option("repo", """
+                The repository to restore from, when it is not the one this device keeps for the sandbox: an absolute
+                folder or a restic URL
+                """),
+            ic.cli.option("key_file", """
+                The backup key (restic password file) that opens it, when this device holds none for the sandbox
+                """).of(.Path),
+            ic.cli.flag("create", """
+                Make the sandbox here from the definition its backup carries, as itself (its identity, connections and
+                keys), where it does not exist: for a fresh computer, nothing set up first
+                """),
+            ic.cli.flag("json", ""),
+            ic.cli.flag("yes", "Skip the confirmation (scripts)").short("y"),
+        ])
+            .grouped(ic.cli.Group { id: "where", members: ["to", "into", "create"], required: true }),
+        ic.cli.command("tidy", """
+            Remove what updates left behind: images and records of sandboxes that are gone, superseded and dangling
+            builds, build cache no build has used in a week or past 40 GB, stale backups, and the trash past its
+            window. The only volumes it deletes are those of sandboxes removed longer ago than their recovery window
+            """, [
+            ic.cli.flag("dry_run", "Say what would be removed and remove nothing"),
+            ic.cli.flag("json", ""),
+            ic.cli.flag("auto", """
+                Unattended (the machine agent's daily round; also assumed with no terminal): volumes nothing claims
+                are moved into the trash, which deletes them after its recovery window, instead of only being named
+                """),
+        ]),
+        ic.cli.command("reset-owner", """
+            The way back in when the sandbox's owner file cannot be read: move it aside so the owner's next sign-in
+            binds the sandbox again
+            """, [
+            ic.cli.operand("slug", "The sandbox (always named: this changes who can sign in)").must(),
+            ic.cli.flag("yes", "Skip the confirmation (scripts)").short("y"),
+        ]),
+        ic.cli.command("session", """
+            A session for the sandbox's owner, minted by this machine through `docker exec`: how the desktop app opens
+            a sandbox here with no network. Refused for a sandbox nobody has signed in to yet
+            """, [
+            ic.cli.operand("slug", "The sandbox (always named: the answer is its owner's credential)").must(),
+            ic.cli.flag("json", """
+                One line of JSON: slug, sandboxId, platformId, localPort, email, token, expiresAt
+                """).must(),
+        ]),
+        ic.cli.command("open", """
+            Open the sandbox's own editor on this computer's browser, signed in as its owner
+            """, [
+            ic.cli.operand("slug", "The sandbox to open (omit when this device runs exactly one)"),
+            ic.cli.flag("print", "Print the handoff URL only, without opening a browser"),
+        ]),
+        ic.cli.command("code", """
+            A one-time sign-in code for the sandbox's own editor page, made by this machine: how its owner signs in
+            from another device while the platform is down. With --lan this machine also opens a temporary door on its
+            network
+            """, [
+            ic.cli.operand("slug", "The sandbox (omit when this device runs exactly one)"),
+            ic.cli.flag("lan", """
+                Open a door on this network, and keep it open until Ctrl+C or --for minutes pass
+                """),
+            ic.cli.option("minutes", """
+                How long the door stays open
+                """).named("for").of(.Unsigned { lo: 1, hi: 1440 }).or("60").only_with("lan"),
+            ic.cli.flag("json", """
+                One line of JSON: code, expiresAt, email, publicUrl and lan when there are any
+                """),
+        ]),
+        ic.cli.command("attention", """
+            How many conversations need you and how many are working, on every sandbox on this device, asked over each
+            one's loopback port (no network)
+            """, [
+            ic.cli.flag("json", "One line of JSON: totals, and one row per sandbox with `reachable`").must(),
+        ]),
+        ic.cli.command("measure-usage", """
+            Measure what each sandbox's volumes hold, for `ic sandbox list --json` (started by the listing in the
+            background when its last measurement is old; not for people to run)
+            """, []).unlisted(),
+        ic.cli.command("dev", "Swap onto the locally-built intentic-sandbox:dev image (the dogfood loop)", [
+            ic.cli.operand("slug", "The sandbox to swap (omit when this device runs exactly one)"),
+            ic.cli.flag("skip_preflight", """
+                Swap without first running the target image's state conversions against read-only mounts of /work and
+                /history — the pre-flight that refuses a swap whose conversions would fail
+                """),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
+                once it is back (and withdraw an earlier restart's ask that is still standing)
+                """),
+        ]),
+        ic.cli.command("reshape", """
+            Change a sandbox's share of this device, or its privileges. Memory, CPUs and swap are changed in the
+            running sandbox at once, with no restart (a memory cap below what it uses now restarts it instead, saying
+            so); privileged and GPUs need a restart of about a minute onto the same image, and so does the whole ask
+            that moves either. The values survive every later restart, update, rollback and rebuild. With no ask at
+            all, the shape saved for the next restart is applied now (a restart). `--later` and `--forget` are the
+            older spellings of `ic sandbox shape … --when next-restart` and `ic sandbox shape --forget`
+            """, [
+            ic.cli.operand("slug", """
+                The sandbox to reshape (always named: this changes a container's privileges)
+                """).must(),
+            ic.cli.option("memory", """
+                Memory cap in whole GiB, e.g. 12g — or `default` for the share derived from this device
+                """),
+            ic.cli.option("cpus", """
+                CPU cap in whole cores, e.g. 4 — or `default` for every core the engine has
+                """),
+            ic.cli.option("privileged", """
+                Run the container privileged (on/off). Withdraws only the owner's own ask: a privilege the approved
+                environment demands (the Docker capability's) stays in force
+                """).one_of(["on", "off"]),
+            ic.cli.option("gpus", """
+                Pass this device's NVIDIA GPUs through (on/off); dropped, with a note, on a host without the runtime
+                """).one_of(["on", "off"]),
+            ic.cli.option("swap", """
+                Swap the sandbox's work may page into, whole GiB of swap alone, e.g. 4g — or `default` for a quarter
+                of its memory cap, 1 to 4 GiB
+                """),
+            ic.cli.flag("later", """
+                Save the ask, laid over what runs, for the sandbox's next restart through ic instead of restarting it
+                now (the older spelling of `shape --when next-restart`, kept for machine agents that send it)
+                """).not_with(["forget"]).only_with("ask"),
+            ic.cli.flag("forget", """
+                Drop the shape saved for the next restart, leaving the sandbox as it runs (`shape --forget`)
+                """).not_with(["ask"]),
+            ic.cli.flag("skip_preflight", """
+                Swap without first running the target image's state conversions against read-only mounts of /work and
+                /history — the pre-flight that refuses a swap whose conversions would fail. Only for a restart:
+                --later and --forget restart nothing
+                """).not_with(["later", "forget"]),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
+                once it is back (and withdraw an earlier restart's ask that is still standing)
+                """).not_with(["later", "forget"]),
+        ])
+            .grouped(ic.cli.Group { id: "ask", members: ["memory", "cpus", "privileged", "gpus", "swap"], several: true }),
+        ic.cli.command("shape", """
+            Set a sandbox's shape — its share of this device and its privileges — now, or for its next restart. Fields
+            left out keep what is saved for the next restart, else what runs. A shape saved for later is checked
+            against the image's run contract first, and applied by the next restart through ic: `start`, `restart`, an
+            update, a rollback or a rebuild (not by Docker restarting the container by itself)
+            """, [
+            ic.cli.operand("slug", """
+                The sandbox to shape (always named: this changes a container's privileges)
+                """).must(),
+            ic.cli.option("set", """
+                One field of the shape in the sandbox contract's own spelling, FIELD=JSON: memoryGib=12,
+                memoryGib=null (the share derived from this device), cpus=4, cpus=null (every core), privileged=true,
+                gpu=false, swapGib=4, swapGib=null (a quarter of the memory cap, 1 to 4 GiB). Repeat it per field; a
+                field ic does not know is refused. What every program calling ic sends (the contract's `icShapeArgs`,
+                the desktop app)
+                """).called("FIELD=JSON").repeated().not_with(["memory", "cpus", "privileged", "gpus", "swap"]),
+            ic.cli.option("memory", """
+                Memory cap in whole GiB, e.g. 12g — or `default` for the share derived from this device. The older
+                spelling of `--set memoryGib=…`, kept for machine agents older than `--set`
+                """),
+            ic.cli.option("cpus", """
+                CPU cap in whole cores, e.g. 4 — or `default` for every core the engine has (`--set cpus=…`)
+                """),
+            ic.cli.option("privileged", """
+                Run the container privileged (on/off); a privilege the approved environment demands stays in force
+                (`--set privileged=…`)
+                """).one_of(["on", "off"]),
+            ic.cli.option("gpus", """
+                Pass this device's NVIDIA GPUs through (on/off); dropped, with a note, on a host without the runtime
+                (`--set gpu=…`)
+                """).one_of(["on", "off"]),
+            ic.cli.option("swap", """
+                Swap the sandbox's work may page into, whole GiB of swap alone, e.g. 4g — or `default` (`--set
+                swapGib=…`)
+                """),
+            ic.cli.option("when", """
+                `now` puts the shape in force at once: memory, CPUs and swap in the running sandbox with no restart
+                (`docker update`; a memory cap below what it uses now restarts it instead, saying so), privileged or
+                GPUs by restarting it onto the shape, about a minute. `next-restart` saves it and restarts nothing
+                """).one_of(["now", "next-restart"]).or_spelled(["nextRestart"]).only_with("fields"),
+            ic.cli.flag("forget", "Drop the shape saved for the next restart").not_with(["fields"]),
+            ic.cli.flag("skip_preflight", """
+                Restart without the state-conversion pre-flight. Only with `--when now`
+                """).not_with(["forget"]),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
+                once it is back (and withdraw an earlier restart's ask that is still standing)
+                """).not_with(["forget"]),
+        ])
+            .grouped(ic.cli.Group { id: "fields", members: ["set", "memory", "cpus", "privileged", "gpus", "swap"], several: true })
+            .grouped(ic.cli.Group { id: "timing", members: ["when", "forget"], required: true }),
+        ic.cli.command("egress", """
+            What a sandbox may reach on the networks around this device: its egress policy (`open`, or `internet-only`
+            with exceptions), enforced by nftables rules ic keeps on the engine's host. With --policy it sets the
+            whole policy, applied at once when the sandbox runs and refused, unsaved, when its rules cannot be put in;
+            without it, it shows the policy and what is enforced. --follow fences every sandbox start ic did not
+            perform (Compose's `up`)
+            """, [
+            ic.cli.operand("slug", "The sandbox (always named, except with --follow)").unless("follow"),
+            ic.cli.option("policy", """
+                The whole policy as the sandbox contract's JSON, e.g.
+                {"profile":"internet-only","allow":[{"to":"host","ports":[11434]}]}. A field ic does not know is
+                refused
+                """).called("JSON"),
+            ic.cli.flag("follow", """
+                Follow docker's events and fence every sandbox start as it happens; runs until stopped
+                """).not_with(["slug", "json"]),
+            ic.cli.flag("json", "One line of JSON: the sandbox's EgressStatus (the machine agent reads this)"),
+        ])
+            .grouped(ic.cli.Group { id: "egress_action", members: ["policy", "follow"] }),
+        ic.cli.command("start", """
+            Start a stopped sandbox and its tunnel, applying the shape saved for its next restart if there is one
+            """, [
+            ic.cli.operand("slug", "The sandbox to start (omit when this device runs exactly one)"),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
+                once it is back (and withdraw an earlier restart's ask that is still standing)
+                """),
+        ]),
+        ic.cli.command("stop", """
+            Stop a sandbox and its tunnel; its data and anything saved for its next restart are kept
+            """, [
+            ic.cli.operand("slug", "The sandbox to stop (omit when this device runs exactly one)"),
+            ic.cli.flag("resume", """
+                A pause: the agents' turns this cuts go on when the sandbox next starts, within two hours
+                """),
+        ]),
+        ic.cli.command("claim", """
+            Make this machine the one that runs a sandbox ("run it here"): marks the takeover in its history and
+            starts it, or restarts it if it runs; any other copy of it elsewhere goes on standby at its next check-in
+            """, [
+            ic.cli.operand("slug", "The sandbox to run here (omit when this device runs exactly one)"),
+        ]),
+        ic.cli.command("restart", """
+            Restart a sandbox and its tunnel, applying the shape saved for its next restart if there is one
+            """, [
+            ic.cli.operand("slug", "The sandbox to restart (omit when this device runs exactly one)"),
+            ic.cli.flag("no_resume", """
+                Leave the agents' turns this restart cuts for you instead of having the sandbox pick them up again
+                once it is back (and withdraw an earlier restart's ask that is still standing)
+                """),
+        ]),
+        ic.cli.command("sleep", """
+            Put a sandbox to sleep: stopped like `stop`, but started again as soon as somebody opens it (`ic sandbox
+            wakes`). With `--idle`, only sandboxes whose daemon says nobody has needed them for that long
+            """, [
+            ic.cli.operand("slug", """
+                The sandbox to put to sleep (omit when this device runs exactly one; with `--idle`, omit for every
+                sandbox this side of the computer keeps)
+                """),
+            ic.cli.option("idle", """
+                Sleep only what has been quiet at least this many minutes, with no wake promised sooner (the machine
+                agent's keeper); a sandbox that stays awake is said, not an error
+                """).called("MINUTES").of(.Unsigned { lo: 1, hi: std.u64.MAX }),
+            ic.cli.flag("json", """
+                One line of JSON per sandbox considered on stdout, `{"slug":…,"slept":…,"why":…}`; every human line
+                goes to stderr
+                """),
+            ic.cli.option("source", """
+                Who runs this, for the report the sandbox's page reads: the machine agent, a command (the default), or
+                the desktop app
+                """).one_of(["agent", "command", "app"]).or("command"),
+            ic.cli.option("reason", """
+                Why, in a few words, for the sandbox's own record of the stop (restart-intent.json, which it reads at
+                its next boot): the machine agent's keeper names the computer's memory when it sleeps a sandbox to
+                give memory back
+                """).called("TEXT"),
+            ic.cli.flag("unattended", """
+                With `--idle`: count an editor nobody has been at for half an hour as nobody, by the daemon's own word
+                (the machine agent's keeper, sleeping a sandbox to give memory back); work, a person at an editor, an
+                app in use and a wake due still keep it awake
+                """).only_with("idle"),
+        ]),
+        ic.cli.command("wakes", """
+            Start every sandbox asleep on this side that somebody has opened since (asks the platform; polled by the
+            machine agent while anything sleeps)
+            """, [
+            ic.cli.flag("json", """
+                One line of JSON per sandbox woken on stdout, `{"slug":…,"woke":…}`, then `{"asleep":<how many still
+                sleep>}`, with `"held":true` when a platform held its ask; every human line goes to stderr
+                """),
+            ic.cli.option("source", """
+                Who runs this, for the reports the woken sandboxes' pages read
+                """).one_of(["agent", "command", "app"]).or("command"),
+            ic.cli.option("wait", """
+                Let each platform hold its ask open up to this many seconds while nobody has asked for a wake yet, and
+                answer the moment somebody does (cut short by an alarm due sooner); 0 asks and answers at once
+                """).called("SECONDS").of(.Unsigned { lo: 0, hi: 25 }).or("0"),
+        ]),
+        ic.cli.command("logs", "Print the tail of a sandbox's own log, both streams (read-only)", [
+            ic.cli.operand("slug", "The sandbox whose log to read (omit when this device runs exactly one)"),
+            ic.cli.option("tail", """
+                How many of the last lines to print
+                """).of(.Signed { lo: 0, hi: 4294967295 }).or("200"),
+        ]),
+        ic.cli.command("inspect", """
+            Read a sandbox's conversations, transcripts and diagnostics through its own `agents` and `diagnostics`
+            commands, read-only: agents ls, show, find or bundle; diagnostics errors, slow, turns, resources,
+            restarts, timeline or failures. Anything that writes or reads another sandbox (--on, --out, every other
+            verb) is refused. Runs as a caller with no conversation, which the sandbox answers only about
+            conversations that are nobody's home and not private. Its output and exit code are the command's
+            """, [
+            ic.cli.operand("slug", "The sandbox to read (always named)").must(),
+            ic.cli.operand("command", "`agents` or `diagnostics`").must(),
+            ic.cli.operand("args", """
+                What to ask it, as you would type it in the sandbox, e.g. `show glad-falcon-puep --transcript --last
+                40` or `timeline glad-falcon-puep`. Put `--` before them when the first is a flag (`-- --help`), or ic
+                reads it
+                """).with_dashes().repeated().verbatim(),
+        ]),
+        ic.cli.command("doctor", """
+            Check every layer between this device and a sandbox and name what is broken, with its fix (read-only: `ic
+            sandbox fix` without the fixing)
+            """, [
+            ic.cli.operand("slug", "The sandbox to diagnose (omit for every sandbox on this device)"),
+            ic.cli.flag("json", """
+                One line of JSON per sandbox on stdout, `{"slug":…,"report":…}` (the platform's HostReportInput);
+                every human line goes to stderr
+                """),
+        ]),
+        ic.cli.command("fix", """
+            Check every layer between this device and a sandbox, fix what is safe to fix, ask before anything
+            disruptive, and say what is left for you. Exit 0 healthy or fixed, 1 something is left, 3 a fix needs a
+            yes and nobody could be asked, 4 Windows has to restart or sign you out first
+            """, [
+            ic.cli.operand("slug", "The sandbox to fix (omit for every sandbox on this device)"),
+            ic.cli.option("code", """
+                The code your browser's recovery panel put in the command, so this run reports back to that page (or
+                FIX_CODE env); it names the sandbox, too
+                """).or_env("FIX_CODE").with_dashes(),
+            ic.cli.flag("auto", """
+                Unattended (the machine agent): apply only the fixes that are safe unasked, ask nothing, and report
+                the rest
+                """).not_with(["yes", "accept"]),
+            ic.cli.flag("yes", "Go ahead with every fix that needs a yes, without asking").short("y"),
+            ic.cli.option("accept", """
+                Go ahead, without asking, with the fixes for these checks only (comma-separated check ids, e.g.
+                docker,container)
+                """).called("CHECK,...").with_commas(),
+            ic.cli.flag("json", """
+                Progress as `intentic-fix: {json}` lines, then one line of JSON per sandbox, `{"slug":…,"report":…}`,
+                on stdout; every human line goes to stderr
+                """),
+            ic.cli.option("source", """
+                Who runs this, for the report: the machine agent, a pasted command (the default), or the desktop app
+                """).one_of(["agent", "command", "app"]).or("command"),
+        ]),
+        ic.cli.command("list", "List the sandboxes on this device", [
+            ic.cli.flag("json", """
+                One line of JSON: each sandbox's state, its share as docker enforces it, the shape it runs with, the
+                shape saved for its next restart and the update staged for it (what the desktop app and the machine
+                agent read)
+                """),
+        ]),
+        ic.cli.command("remove", """
+            Remove sandboxes: asks which, then confirms. Their data stays recoverable for 7 days
+            """, [
+            ic.cli.operand("slugs", "Which sandboxes to remove; none = pick interactively").repeated(),
+            ic.cli.flag("all", """
+                Remove every sandbox on this device, the volumes no sandbox uses, and this device's machine agent
+                connection
+                """).short("a"),
+            ic.cli.flag("yes", """
+                Answer yes to the confirmation (scripts). It does not answer the typed confirmation of --now
+                """).short("y").also("force"),
+            ic.cli.flag("agent_auth", """
+                Also remove the shared dev agent-auth volume (AI logins for ALL dev sandboxes)
+                """),
+            ic.cli.flag("now", "Delete the data now instead of keeping it recoverable for 7 days"),
+            ic.cli.option("confirm", """
+                Answer the typed confirmation of --now without a terminal: the sandbox's name, or the number of
+                sandboxes
+                """).called("NAME"),
+        ]),
+        ic.cli.command("restore", "Bring a removed sandbox back, with its /work and /history as they were", [
+            ic.cli.operand("slug", "The sandbox to bring back (omit to pick from what is recoverable)"),
+            ic.cli.flag("yes", "Answer yes to the confirmation (scripts)").short("y"),
+        ]),
+        ic.cli.command("purge", "Delete a removed sandbox's data now, before its recovery window runs out", [
+            ic.cli.operand("slugs", "Which removed sandboxes to delete").repeated(),
+            ic.cli.flag("all", "Delete every removed sandbox").short("a"),
+            ic.cli.flag("yes", """
+                Accepted for older scripts. It answers nothing: a delete is confirmed by typing, or by --confirm
+                """).short("y").unlisted(),
+            ic.cli.option("confirm", """
+                Answer the typed confirmation without a terminal: the sandbox's name, or the number of sandboxes
+                """).called("NAME"),
+        ]),
+    ])
+}

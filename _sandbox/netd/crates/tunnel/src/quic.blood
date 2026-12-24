@@ -1,0 +1,485 @@
+/// The tunnel over QUIC, where UDP reaches the edge: one connection netd dials, and a bidirectional stream per request
+/// carrying plain HTTP/1.1, so a body or an upgrade needs nothing of its own and a lost packet stalls only its own stream.
+///
+/// netd's first stream is the hello: its grant, then who it is, each after its length in two bytes. The edge answers with
+/// one byte, and netd acknowledges `Held` with one more before the edge registers the connection, so the edge never holds
+/// a connection its netd already gave up on. A netd from before 2026-10-05 finishes its side right after the grant: it
+/// names nobody and acknowledges nothing. The edge proves a held connection with a probe stream, which a netd answers
+/// before anything reads it as HTTP; an older one answers it with HTTP's own 400, which proves as much.
+///
+/// Each exchange here is a value that is told what happened to its stream (`quic.Change`) and says when it is through. The
+/// caller passes on the time, and what `quic.Endpoint.poll` said of the stream the value was made for.
+namespace tunnel.quic
+
+pub const ALPN: str = "intentic-tunnel/1"
+
+/// The tunnel opens none, but HTTP/3 on the same endpoint needs three each way and WebTransport more.
+priv const UNI_STREAMS: u64 = 100
+
+/// Unread bytes one connection may have at this end. Room for 64 streams nobody reads; the others wait after that.
+priv const CONNECTION_BYTES: u64 = 67_108_864
+
+/// A classical grant (`ig1`) is a few hundred bytes and a hybrid one (`ig2`, Ed25519 and ML-DSA-87) about 6.3 KB. Anything
+/// past this is not one.
+pub const MAX_GRANT: u64 = 16384
+
+/// An identity is an instance id and a line naming a machine.
+priv const MAX_IDENTITY: u64 = 1024
+
+/// What the edge answers a hello with.
+@derive(Copy, Eq, Show)
+pub enum Hello {
+    Held
+    /// No valid reachability grant.
+    Refused
+    /// The platform says this sandbox is gone.
+    Gone
+    /// Another copy of this sandbox holds it, alive; where it runs follows, after its length. Only a netd that named its
+    /// instance is ever answered this.
+    HeldElsewhere
+}
+
+pub fn Hello.byte(h: Hello) -> u8 {
+    match h {
+        .Held => 0
+        .Refused => 1
+        .Gone => 2
+        .HeldElsewhere => 3
+    }
+}
+
+/// What a netd writes on the hello stream once it read `Held`.
+pub const ACKNOWLEDGED: u8 = 1
+
+/// The connection's application close codes are the WebSocket's (`tunnel.DISPLACED` and those beside it), this one for an end
+/// that goes away, and one for a hello the edge refused.
+pub const AWAY: u64 = 1001
+pub const REFUSED: u64 = 4003
+
+/// What a probe stream opens with. No HTTP request starts with a NUL.
+pub const PROBE: str = "\u{0}intentic-probe\n"
+pub const PROBE_ANSWER: str = "ok\n"
+
+/// How long the rest of a probe may take to follow its first byte.
+priv const PROBE_REST: u64 = 1_000_000_000
+
+/// A hello or a probe that did not go as this protocol says, for a log. The connection is no use any more.
+@derive(Eq, Show)
+pub struct Broken { pub why: str }
+
+/// One connection's streams and liveness: streams sized as the WebSocket session's are, QUIC's own keep-alive and idle
+/// timeout on the WebSocket ping's times (the connection's only liveness), and BBR, which paces to the path rather than
+/// filling a bottleneck's queue ahead of a keystroke. The datagrams are for WebTransport.
+pub fn transport() -> quic.Config {
+    quic.Config {
+        idle: tunnel.DEAD_AFTER
+        keep_alive: tunnel.PING_EVERY
+        stream_window: tunnel.STREAM_WINDOW
+        window: CONNECTION_BYTES
+        bidi_streams: tunnel.MAX_STREAMS
+        uni_streams: UNI_STREAMS
+        datagrams: true
+        congestion: quic.Congestion.Bbr
+    }
+}
+
+/// Who a netd is, on the wire.
+@derive(std.Json)
+priv struct Named {
+    instance: str
+    @std.Json(omit_empty) host: str
+}
+
+/// Bytes on their way in, up to a number that is known, and how the stream ended if it did.
+priv struct Incoming { bytes: Vec<u8>, end: quic.End }
+
+priv fn incoming() -> Incoming { Incoming { bytes: [], end: .Open } }
+
+/// Reads until there are `count` bytes. Answers false when they have not all come; none more will if `end` is not `Open`.
+priv fn Incoming.fill(
+    mut i: Incoming,
+    mut e: quic.Endpoint,
+    conn: quic.Conn,
+    stream: u64,
+    count: u64,
+) -> bool needs { quic.Native } fails { quic.Refusal } {
+    let block: [u8; 1024] = [0; 1024]
+    while i.bytes.len() < count && i.end == quic.End.Open {
+        let want = count - i.bytes.len()
+        let room = if want < 1024 { want } else { 1024 }
+        let got = e.read(conn, stream, mut block[..room])?
+        i.bytes.append_copy(block[..got.bytes].to_vec())
+        i.end = got.end
+        if got.bytes == 0 { break }
+    }
+    i.bytes.len() >= count
+}
+
+/// Bytes on their way out, and whether the stream ends after them.
+priv struct Outgoing { bytes: Vec<u8>, sent: u64, last: bool }
+
+/// Writes what there is room for. Answers whether all of it has gone.
+priv fn Outgoing.flush(mut o: Outgoing, mut e: quic.Endpoint, conn: quic.Conn, stream: u64) -> bool
+needs { quic.Native } fails { quic.Refusal } {
+    if o.sent < o.bytes.len() {
+        o.sent += e.write(conn, stream, o.bytes[o.sent..])?
+        if o.sent == o.bytes.len() && o.last { e.finish(conn, stream)? }
+    }
+    o.sent == o.bytes.len()
+}
+
+/// Lets go of a stream this end is through with: nothing more is read, and what was written still arrives.
+priv fn leave(mut e: quic.Endpoint, conn: quic.Conn, stream: u64, end: quic.End) needs { quic.Native } {
+    // Either is refused when the peer ended that side first, which comes to the same.
+    if end == quic.End.Open { let _ = try e.stop(conn, stream, 0) }
+    let _ = try e.finish(conn, stream)
+}
+
+priv fn u16_of(bytes: [u8]) -> u64 { bytes[0].to_u64() * 256 + bytes[1].to_u64() }
+
+priv fn push_counted(mut out: Vec<u8>, move bytes: Vec<u8>) {
+    let count = bytes.len()
+    out.push((count >> 8).to_u8())
+    out.push((count & 255).to_u8())
+    out.append_copy(bytes)
+}
+
+/// What the edge answered a netd's hello with, and for `HeldElsewhere` where the holding copy runs.
+@derive(Eq, Show)
+pub struct Greeting { pub hello: Hello, pub holder: str }
+
+@derive(Copy)
+priv enum Awaiting { Answer, HolderLength, Holder { bytes: u64 } }
+
+/// netd's side of the hello.
+pub struct Introducer {
+    pub conn: quic.Conn
+    pub stream: u64
+    priv out: Outgoing
+    priv back: Incoming
+    priv awaiting: Awaiting
+}
+
+/// Opens the hello's stream and says who this is. The connection has to have shaken hands.
+pub fn Introducer.open(mut e: quic.Endpoint, conn: quic.Conn, grant: str, identity: tunnel.Identity) -> Introducer
+needs { quic.Native } fails { Broken, quic.Refusal } {
+    let named = std.json.encode(Named { instance: identity.instance.clone(), host: identity.host.clone() })
+    if grant.len() > 65535 || named.len() > 65535 { fail Broken { why: "the grant or the identity is too long to say" } }
+    let words: Vec<u8> = []
+    push_counted(mut words, std.bytes.of_str(grant))
+    push_counted(mut words, std.bytes.of_str(named))
+    let stream = e.open(conn, false)?
+    let i = Introducer {
+        conn
+        stream
+        out: Outgoing { bytes: move words, sent: 0, last: false }
+        back: incoming()
+        awaiting: .Answer
+    }
+    let _ = i.out.flush(mut e, conn, stream)?
+    move i
+}
+
+/// Goes on after a change to the stream. Answers the greeting once it is whole; `Held` is acknowledged by then.
+pub fn Introducer.advance(mut i: Introducer, mut e: quic.Endpoint) -> Option<Greeting>
+needs { quic.Native } fails { Broken, quic.Refusal } {
+    // An edge that answered without reading on is answered in turn; its answer is what counts.
+    let _ = try i.out.flush(mut e, i.conn, i.stream)
+    loop {
+        let count = match i.awaiting {
+            .Answer => 1
+            .HolderLength => 2
+            .Holder { bytes } => bytes
+        }
+        if !i.back.fill(mut e, i.conn, i.stream, count)? {
+            if i.back.end == quic.End.Open { return .None }
+            leave(mut e, i.conn, i.stream, i.back.end)
+            fail Broken { why: "the edge ended the hello before it was answered" }
+        }
+        let bytes = std.mem.replace(mut i.back.bytes, [])
+        let hello: Hello = match i.awaiting {
+            .Answer => match bytes[0] {
+                0 => Hello.Held
+                1 => Hello.Refused
+                2 => Hello.Gone
+                3 => {
+                    i.awaiting = .HolderLength
+                    continue
+                }
+                other => {
+                    leave(mut e, i.conn, i.stream, i.back.end)
+                    fail Broken { why: "the edge answered the hello with ${other}" }
+                }
+            }
+            .HolderLength => {
+                let said = u16_of(bytes)
+                i.awaiting = .Holder { bytes: if said < MAX_IDENTITY { said } else { MAX_IDENTITY } }
+                continue
+            }
+            .Holder { .. } => Hello.HeldElsewhere
+        }
+        // An edge from before 2026-10-05 reads no acknowledgement: it has registered already, and a refused write
+        // changes nothing.
+        if hello == Hello.Held { let _ = try e.write(i.conn, i.stream, [ACKNOWLEDGED]) }
+        leave(mut e, i.conn, i.stream, i.back.end)
+        return .Some(Greeting { hello, holder: if hello == Hello.HeldElsewhere { std.text.from_utf8_lossy(bytes) } else { "" } })
+    }
+}
+
+@derive(Copy)
+priv enum Part { GrantLength, Grant { bytes: u64 }, IdentityLength, Identity { bytes: u64 }, Heard, Telling, Acknowledgement { until: u64 }, Over }
+
+/// How the edge's answer to a hello ended.
+@derive(Copy, Eq, Show)
+pub enum Answered {
+    /// netd knows it is held: the connection can be registered.
+    Registered
+    /// netd gave up before it heard: the connection must not be.
+    GaveUp
+    /// netd has the refusal, so closing the connection now does not take it away.
+    Told
+}
+
+/// The edge's side of the hello, which an older netd's hello also reads as: its grant, and no identity.
+pub struct Introduction {
+    pub conn: quic.Conn
+    pub stream: u64
+    pub grant: str
+    /// None from a netd older than instances, which acknowledges nothing either.
+    pub identity: Option<tunnel.Identity>
+    priv part: Part
+    priv from: Incoming
+    priv out: Outgoing
+}
+
+/// For the first stream a netd opened.
+pub fn Introduction.new(conn: quic.Conn, stream: u64) -> Introduction {
+    Introduction {
+        conn
+        stream
+        grant: ""
+        identity: .None
+        part: .GrantLength
+        from: incoming()
+        out: Outgoing { bytes: [], sent: 0, last: true }
+    }
+}
+
+/// Goes on reading after a change to the stream. Answers true once the hello is whole and waits for `answer` or
+/// `held_elsewhere`.
+pub fn Introduction.listen(mut i: Introduction, mut e: quic.Endpoint) -> bool needs { quic.Native } fails { Broken, quic.Refusal } {
+    loop {
+        let count = match i.part {
+            .GrantLength | .IdentityLength => 2
+            .Grant { bytes } | .Identity { bytes } => bytes
+            _ => return true
+        }
+        if !i.from.fill(mut e, i.conn, i.stream, count)? {
+            if i.from.end == quic.End.Open { return false }
+            if i.part is .IdentityLength && i.from.end == quic.End.Finished && i.from.bytes.len() == 0 {
+                i.part = .Heard
+                return true
+            }
+            leave(mut e, i.conn, i.stream, i.from.end)
+            fail Broken { why: "the hello ended before it was whole" }
+        }
+        let bytes = std.mem.replace(mut i.from.bytes, [])
+        i.part = i.heard(bytes) catch { Broken { why } => {
+            leave(mut e, i.conn, i.stream, i.from.end)
+            fail Broken { why }
+        } }
+    }
+}
+
+/// Takes one part of the hello and answers which is next.
+priv fn Introduction.heard(mut i: Introduction, bytes: [u8]) -> Part fails { Broken } {
+    match i.part {
+        .GrantLength => {
+            let count = u16_of(bytes)
+            if count > MAX_GRANT { fail Broken { why: "a hello of ${count} bytes is no grant" } }
+            .Grant { bytes: count }
+        }
+        .Grant { .. } => {
+            i.grant = std.bytes.to_str(bytes) catch { _ => fail Broken { why: "a grant that is not text is no grant" } }
+            .IdentityLength
+        }
+        .IdentityLength => {
+            let count = u16_of(bytes)
+            if count > MAX_IDENTITY { fail Broken { why: "an identity of ${count} bytes is no identity" } }
+            .Identity { bytes: count }
+        }
+        _ => {
+            let named: Named = std.json.decode_bytes(bytes) catch { bad => fail Broken { why: "the identity is none: ${bad.format()}" } }
+            i.identity = tunnel.Identity.of_headers(.Some(named.instance), .Some(named.host))
+            .Heard
+        }
+    }
+}
+
+/// Answers the hello. `advance` tells how that went: for `Held`, a netd that named itself has `patience` to acknowledge.
+pub fn Introduction.answer(mut i: Introduction, mut e: quic.Endpoint, hello: Hello, now: u64, patience: u64)
+needs { quic.Native } fails { quic.Refusal } {
+    i.say(mut e, [hello.byte()])?
+    i.part = if hello != Hello.Held {
+        .Telling
+    } else if i.identity is .Some(_) {
+        .Acknowledgement { until: now + patience }
+    } else {
+        .Over
+    }
+}
+
+/// Refuses a netd that named itself because another copy holds its sandbox, naming where that copy runs.
+pub fn Introduction.held_elsewhere(mut i: Introduction, mut e: quic.Endpoint, holder: str) needs { quic.Native } fails { quic.Refusal } {
+    let words: Vec<u8> = [Hello.HeldElsewhere.byte()]
+    push_counted(mut words, std.bytes.of_str(tunnel.header_safe(holder)))
+    i.say(mut e, move words)?
+    i.part = .Telling
+}
+
+priv fn Introduction.say(mut i: Introduction, mut e: quic.Endpoint, move words: Vec<u8>) needs { quic.Native } fails { quic.Refusal } {
+    i.out.bytes = move words
+    let _ = i.out.flush(mut e, i.conn, i.stream)?
+}
+
+/// Goes on after `answer`: after a change to the stream, and at `deadline`. Answers how it ended once it has, and has let go
+/// of the stream then.
+pub fn Introduction.advance(mut i: Introduction, mut e: quic.Endpoint, change: quic.Change, now: u64) -> Option<Answered>
+needs { quic.Native } fails { quic.Refusal } {
+    let _ = try i.out.flush(mut e, i.conn, i.stream)
+    let answered: Answered = match i.part {
+        .Telling => {
+            if !change.delivered && !change.gone && change.stopped is .None { return .None }
+            Answered.Told
+        }
+        .Acknowledgement { until } => {
+            if i.from.fill(mut e, i.conn, i.stream, 1)? {
+                if i.from.bytes[0] == ACKNOWLEDGED { Answered.Registered } else { Answered.GaveUp }
+            } else {
+                if i.from.end == quic.End.Open && now < until { return .None }
+                Answered.GaveUp
+            }
+        }
+        _ => Answered.Registered
+    }
+    i.part = .Over
+    leave(mut e, i.conn, i.stream, i.from.end)
+    .Some(answered)
+}
+
+/// When `advance` is due even if nothing comes.
+pub fn Introduction.deadline(i: Introduction) -> Option<u64> {
+    if i.part is .Acknowledgement { until } { .Some(until) } else { .None }
+}
+
+/// The edge's proof that a held connection's netd serves streams, which QUIC's own keep-alive does not give: that one
+/// crosses a path that carries nothing else. The caller limits how long it waits.
+pub struct Probe {
+    pub conn: quic.Conn
+    pub stream: u64
+    priv out: Outgoing
+    priv back: Incoming
+}
+
+pub fn Probe.open(mut e: quic.Endpoint, conn: quic.Conn) -> Probe needs { quic.Native } fails { quic.Refusal } {
+    let stream = e.open(conn, false)?
+    let p = Probe { conn, stream, out: Outgoing { bytes: std.bytes.of_str(PROBE), sent: 0, last: true }, back: incoming() }
+    let _ = p.out.flush(mut e, conn, stream)?
+    move p
+}
+
+/// Goes on after a change to the stream. Answers true once anything at all came back.
+pub fn Probe.advance(mut p: Probe, mut e: quic.Endpoint) -> bool needs { quic.Native } fails { Broken, quic.Refusal } {
+    let _ = try p.out.flush(mut e, p.conn, p.stream)
+    let answered = p.back.fill(mut e, p.conn, p.stream, 1)?
+    if !answered && p.back.end == quic.End.Open { return false }
+    leave(mut e, p.conn, p.stream, p.back.end)
+    if !answered { fail Broken { why: "the probe's stream ended without an answer" } }
+    true
+}
+
+/// Gives a probe up.
+pub fn Probe.give_up(mut p: Probe, mut e: quic.Endpoint) needs { quic.Native } { leave(mut e, p.conn, p.stream, p.back.end) }
+
+/// What a stream the edge opened turned out to be.
+@derive(Copy, Eq, Show)
+pub enum Arrival {
+    /// It was a probe, and has its answer.
+    Probed
+    /// An exchange, whose first byte was read to tell: it goes before the rest.
+    Exchange { first: u8 }
+    /// It ended without a byte.
+    Empty
+}
+
+/// netd's side of a stream the edge opened, until it is known what it is.
+pub struct Opened {
+    pub conn: quic.Conn
+    pub stream: u64
+    priv from: Incoming
+    /// When the rest of a probe has to have come by.
+    priv until: Option<u64>
+}
+
+pub fn Opened.new(conn: quic.Conn, stream: u64) -> Opened { Opened { conn, stream, from: incoming(), until: .None } }
+
+/// Goes on after a change to the stream, and at `deadline`. Once it answers, the stream is the caller's if it is an
+/// exchange, and nobody's otherwise.
+pub fn Opened.advance(mut o: Opened, mut e: quic.Endpoint, now: u64) -> Option<Arrival> needs { quic.Native } fails { quic.Refusal } {
+    if o.until is .None {
+        if !o.from.fill(mut e, o.conn, o.stream, 1)? {
+            if o.from.end == quic.End.Open { return .None }
+            leave(mut e, o.conn, o.stream, o.from.end)
+            return .Some(.Empty)
+        }
+        if o.from.bytes[0] != 0 { return .Some(.Exchange { first: o.from.bytes[0] }) }
+        o.until = .Some(now + PROBE_REST)
+    }
+    let whole = o.from.fill(mut e, o.conn, o.stream, PROBE.len())?
+    if !whole && o.from.end == quic.End.Open && now < (o.until ?? 0) { return .None }
+    // As much as the answer is waited for is a byte, so one that does not go at once is given up.
+    let _ = try e.write(o.conn, o.stream, std.bytes.of_str(PROBE_ANSWER))
+    leave(mut e, o.conn, o.stream, o.from.end)
+    .Some(.Probed)
+}
+
+pub fn Opened.deadline(o: Opened) -> Option<u64> { o.until }
+
+/// A stream that sends this much without pausing is a transfer, and yields to every stream that is not.
+pub const YIELD_AFTER: u64 = 1_048_576
+
+/// A pause this long ends a burst: the stream is back among the others for its next one.
+pub const PAUSE: u64 = 1_000_000_000
+
+/// What a stream has sent since it last paused. Its sender ranks it by what it is doing, not by what the request was for: a
+/// burst past `YIELD_AFTER` yields to every other stream on the connection until it pauses, so a download or an upload
+/// never holds a keystroke, a call or an event frame behind it, on either end.
+@derive(Copy)
+pub struct Burst {
+    priv bytes: u64
+    priv last_sent: Option<u64>
+    pub yielded: bool
+}
+
+pub fn Burst.new() -> Burst { Burst { bytes: 0, last_sent: .None, yielded: false } }
+
+/// Counts `bytes` sent at `now`. Answers whether the stream yields from here on, when that changed.
+pub fn Burst.sent(mut b: Burst, bytes: u64, now: u64) -> Option<bool> {
+    let before = b.yielded
+    if b.last_sent is .Some(last) && now >= last + PAUSE {
+        b.bytes = 0
+        b.yielded = false
+    }
+    b.last_sent = .Some(now)
+    b.bytes += bytes
+    if b.bytes > YIELD_AFTER { b.yielded = true }
+    if b.yielded == before { .None } else { .Some(b.yielded) }
+}
+
+/// Writes to an exchange's stream as `Endpoint.write` does, and ranks it.
+pub fn write(mut e: quic.Endpoint, conn: quic.Conn, stream: u64, data: [u8], mut burst: Burst, now: u64) -> u64
+needs { quic.Native } fails { quic.Refusal } {
+    let took = e.write(conn, stream, data)?
+    if took > 0 && burst.sent(took, now) is .Some(yields) { e.set_yielding(conn, stream, yields)? }
+    took
+}

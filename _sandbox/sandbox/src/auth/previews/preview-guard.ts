@@ -13,7 +13,7 @@ import { loadOrMintKey } from "../../store/plain-files/minted-key.js";
 // THE OWNER'S GUARD ON PREVIEWS (2026-10-27). Off by default; on, a panel's preview (and,
 // at `all`, a forwarded port) opens from outside only for a browser holding this sandbox's pass. The daemon decides who
 // gets one and signs it; intentic-netd checks it on every request with the key handed over in its listen config
-// (_sandbox/netd, guard.rs), so no preview request waits on this process.
+// (_sandbox/netd, guard.blood), so no preview request waits on this process.
 //
 // A member gets a pass in two steps. The editor asks `POST /previews/pass` with their session and is answered a link on
 // the preview's own host carrying a one-time ticket, good for a minute; the browser follows it (in the editor's frame,
@@ -38,7 +38,7 @@ export const PREVIEW_PASS_TTL_SECONDS = 7 * 24 * 60 * 60;
 // The link's ticket: long enough for a slow tunnel hop, short enough that a link someone copied is already spent.
 const TICKET_TTL_MS = 60_000;
 
-// The one format netd checks (guard.rs `verifies`).
+// The one format netd checks (guard.blood `verifies`).
 const PASS_VERSION = "v1";
 
 export const previewGuardDocument = defineDocument({

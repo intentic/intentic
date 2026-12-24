@@ -1,0 +1,220 @@
+/// One monitor read with GDI, where desktop duplication is not offered (Remote Desktop, some virtual machines, a turned
+/// monitor) or refused with the person's own desktop showing. A thread of the shim's reads the monitor's part of the screen at
+/// most 30 times a second and never more than half the time, since GDI says nothing about what changed, compares it with what
+/// it read before, tile by tile, and rings when something did; it rings once a second besides.
+///
+/// While the screen cannot be read (a UAC prompt, a lock screen, another person's session) viewers see why instead, and the
+/// desktop comes back by itself. Every five seconds it is looked whether duplication works again.
+namespace cast.win.gdi
+
+const MS: u64 = 1_000_000
+
+/// The least time from one reading to the next.
+priv const EVERY: u32 = 33
+/// How long the screen may be unreadable before the placeholder is shown.
+priv const PLACEHOLDER_AFTER: u64 = 300 * MS
+/// How often duplication is tried, and the display's state looked at.
+priv const RETRY_EVERY: u64 = 5_000 * MS
+
+/// What the thread has: how many readings failed in a row, whether it could not make anything to read into, and how many tiles
+/// changed.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Shot { pub failures: u32, pub is_dead: u32, pub changed: u32 }
+
+/// The pointer on the virtual desktop. Its bitmaps are there when `is_new`.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Icon {
+    pub is_visible: u32
+    pub x: i32
+    pub y: i32
+    pub css: u32
+    pub is_new: u32
+    pub hot_x: u32
+    pub hot_y: u32
+    pub color_w: u32
+    pub color_h: u32
+    pub mask_w: u32
+    pub mask_h: u32
+}
+
+pub shareable service Shots {
+    /// A thread that reads the screen at `at`, `every` ms apart or more.
+    fn open(at: cast.win.place.Geometry, every: u32, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed };
+    /// Takes which tiles changed: 1 for each in `tiles`, which has one byte per tile.
+    fn take(id: u64, mut tiles: [u8]) -> Shot;
+    /// Rows [y0, y1) of the newest picture, BGRA. False when `out` is too short for them.
+    fn rows(id: u64, y0: u32, y1: u32, mut out: [u8]) -> bool;
+    /// The pointer, when it moved or changed since this was last asked.
+    fn pointer(id: u64) -> Option<Icon>;
+    fn bitmap(id: u64, is_mask: bool, mut out: [u8]) -> bool;
+    /// Reads the screen from there on.
+    fn move_to(id: u64, left: i32, top: i32);
+    fn close(id: u64);
+    /// Whether the output can be duplicated now: tried, and let go of at once.
+    fn can_duplicate(luid: i64, gdi: str) -> bool;
+}
+
+/// A monitor being read.
+pub struct Reader {
+    priv id: u64
+    priv display: cast.win.displays.Display
+    pub width: u32
+    pub height: u32
+    priv left: i32
+    priv top: i32
+    /// The picture, BGRA, as far as [[Reader.grab]] brought it here.
+    pub picture: Vec<u8>
+    priv tiles: Vec<u8>
+    priv pointer: cast.win.duplicate.Pointer
+    /// Why GDI reads it, as the status says while nothing is in its way.
+    priv why: str
+    /// Whether duplication is tried again.
+    priv retries: bool
+    priv looked: u64
+    priv failing: Option<u64> = Option.None
+    /// What is in the way, which the picture says instead of the desktop.
+    priv shown: Option<cast.win.session.Blocked> = Option.None
+    priv is_dark: bool = false
+}
+
+/// Reads `display` with GDI because of `why`; with `retries` only until duplication works.
+pub fn Reader.open(display: cast.win.displays.Display, why: str, retries: bool, move pointer: cast.win.duplicate.Pointer,
+    bell: cast.win.bell.Bell) -> Reader needs { Shots, std.sys.Clock } fails { cast.win.bell.Failed } {
+    let (w, h): (u32, u32) = (display.width() & ~1u32, display.height() & ~1u32)
+    let at: cast.win.place.Geometry =
+        cast.win.place.Geometry { left: display.rect.left, top: display.rect.top, width: w, height: h }
+    Reader {
+        id: Shots.open(at, EVERY, bell)?,
+        display: display.clone(),
+        width: w,
+        height: h,
+        left: at.left,
+        top: at.top,
+        picture: Vec.filled(w.to_u64() * h.to_u64() * 4, 0u8),
+        tiles: Vec.filled(cast.win.tiles.count(w, h), 0u8),
+        pointer,
+        why: why.clone(),
+        retries,
+        looked: std.sys.Clock.now(),
+    }
+}
+
+pub fn Reader.close(move r: Reader) -> cast.win.duplicate.Pointer needs { Shots } {
+    Shots.close(r.id)
+    r.pointer
+}
+
+/// How the picture is made while nothing is in the way.
+pub fn Reader.status(r: Reader) -> cast.win.session.CaptureStatus needs { std.sys.Clock } {
+    cast.win.session.CaptureStatus {
+        reason: .Some(r.why.clone()), ..cast.win.session.CaptureStatus.of("gdi", cast.win.duplicate.epoch_ms())
+    }
+}
+
+/// The monitor is at another place on the virtual desktop.
+pub fn Reader.move_to(mut r: Reader, left: i32, top: i32) needs { Shots } {
+    r.left = left
+    r.top = top
+    Shots.move_to(r.id, left, top)
+}
+
+/// Brings rows [y0, y1) of the newest picture here. The placeholder is here already.
+pub fn Reader.grab(mut r: Reader, y0: u32, y1: u32) needs { Shots } {
+    let end: u32 = std.num.min(y1, r.height)
+    if r.shown is .Some(_) || end <= y0 { return }
+    let row: u64 = r.width.to_u64() * 4
+    let _ = Shots.rows(r.id, y0, end, mut r.picture.slice_mut(y0.to_u64() * row, end.to_u64() * row))
+}
+
+/// Takes what came since the bell rang; what there is to tell goes to `news`.
+pub fn Reader.step(mut r: Reader, mut news: Vec<cast.win.duplicate.News>)
+    needs { Shots, cast.win.session.Desk, cast.win.placeholder.Painter, std.sys.Clock, std.Log } {
+    let now: u64 = std.sys.Clock.now()
+    let shot: Shot = Shots.take(r.id, mut r.tiles)
+    if shot.is_dead != 0 {
+        news.push(.Gone { why: "GDI: no surface to capture into" })
+        return
+    }
+    if shot.failures > 0 {
+        r.wait_for_it(now, mut news)
+    } else {
+        r.failing = .None
+        if r.shown is .Some(_) {
+            std.Log.info("${r.display.name}: GDI reads the screen again")
+            r.shown = .None
+            r.is_dark = false
+            news.push(.Status { status: r.status() })
+        }
+        if shot.changed > 0 { news.push(.Rects { areas: cast.win.tiles.areas(r.tiles, r.width, r.height) }) }
+        if Shots.pointer(r.id) is .Some(icon) { r.point(icon, mut news) }
+    }
+    if now - r.looked < RETRY_EVERY { return }
+    r.looked = now
+    if r.shown is .None { r.look_at_display(mut news) }
+    if r.retries && Shots.can_duplicate(r.display.adapter.luid, r.display.gdi) {
+        std.Log.info("${r.display.name}: desktop duplication works again; leaving GDI")
+        news.push(.Rebuild)
+    }
+}
+
+/// GDI reads a display Windows turned off as black: that is said, rather than passed off as the desktop.
+priv fn Reader.look_at_display(mut r: Reader, mut news: Vec<cast.win.duplicate.News>)
+    needs { cast.win.session.Desk, std.sys.Clock } {
+    let is_dark: bool = cast.win.session.Desk.display() == .Off
+    if is_dark == r.is_dark { return }
+    r.is_dark = is_dark
+    news.push(.Status {
+        status: if is_dark {
+            cast.win.session.CaptureStatus.behind("gdi", .DisplayOff, .None, cast.win.duplicate.epoch_ms())
+        } else {
+            r.status()
+        },
+    })
+}
+
+/// The screen cannot be read: after a moment, and again when the reason changes, viewers are told why.
+priv fn Reader.wait_for_it(mut r: Reader, now: u64, mut news: Vec<cast.win.duplicate.News>)
+    needs { cast.win.session.Desk, cast.win.placeholder.Painter, std.sys.Clock, std.Log } {
+    let since: u64 = r.failing ?? now
+    r.failing = .Some(since)
+    if now - since <= PLACEHOLDER_AFTER { return }
+    let state: cast.win.session.State = cast.win.session.Desk.state()
+    let blocked: cast.win.session.Blocked = state.blocked(false)
+    if r.shown == .Some(blocked) { return }
+    if r.shown is .None { std.Log.info("${r.display.name}: GDI cannot read the screen: ${blocked.words()} (${state.line()})") }
+    r.shown = .Some(blocked)
+    r.picture = cast.win.placeholder.picture(r.width, r.height, blocked.words())
+    r.pointer.hide()
+    news.push(.Cursor { cursor: cast.win.cursor.hidden() })
+    news.push(.Pointer { x: -1, y: -1 })
+    news.push(.Rects { areas: [cast.geometry.Area { x0: 0, y0: 0, x1: r.width, y1: r.height }] })
+    news.push(.Status {
+        status: cast.win.session.CaptureStatus.behind("placeholder", blocked, .None, cast.win.duplicate.epoch_ms()),
+    })
+}
+
+priv fn Reader.point(mut r: Reader, icon: Icon, mut news: Vec<cast.win.duplicate.News>) needs { Shots } {
+    let x: i64 = icon.x.to_i64() - r.left.to_i64()
+    let y: i64 = icon.y.to_i64() - r.top.to_i64()
+    // Drawn while it is on this monitor.
+    let is_here: bool =
+        icon.is_visible != 0 && x >= 0 && y >= 0 && x < r.width.to_i64() && y < r.height.to_i64()
+    news.push(if is_here { .Pointer { x: x.to_i32(), y: y.to_i32() } } else { .Pointer { x: -1, y: -1 } })
+    let shape: Option<cast.clipboard.Shape> = .None
+    if icon.is_new != 0 {
+        shape = cast.win.cursor.of_icon(
+            bitmap(r.id, false, icon.color_w, icon.color_h), bitmap(r.id, true, icon.mask_w, icon.mask_h), icon.hot_x,
+            icon.hot_y)
+    }
+    if r.pointer.take(is_here, shape, icon.css) is .Some(cursor) { news.push(.Cursor { cursor }) }
+}
+
+/// The largest side of a pointer's bitmap.
+priv const MOST_ICON: u32 = 2048
+
+priv fn bitmap(id: u64, is_mask: bool, w: u32, h: u32) -> Option<cast.win.cursor.Bitmap> needs { Shots } {
+    if w == 0 || h == 0 || w > MOST_ICON || h > MOST_ICON { return .None }
+    let pixels: Vec<u8> = Vec.filled(w.to_u64() * h.to_u64() * 4, 0u8)
+    if !Shots.bitmap(id, is_mask, mut pixels) { return .None }
+    .Some(cast.win.cursor.Bitmap { width: w, height: h, pixels })
+}

@@ -1,0 +1,371 @@
+/// The computer's sound, as cast-core's [[cast.audio.Sound]]: what an output plays, a microphone, one program's sound alone, or
+/// everything but one program's. All of it is WASAPI in shared mode (no driver, nothing installed), with Windows converting the
+/// device's own format to 48 kHz stereo 16-bit.
+///
+/// An output or a microphone is the default one, looked up at every open, or one device held by its id. A source of the default
+/// fails its read when another becomes the default (headphones plugged in, a microphone chosen in Settings), and is then opened
+/// again; a held one fails when its device is removed or disabled, and opens again once it is back. When nothing plays, loopback
+/// delivers nothing at all: a read that waited a packet's time returns silence, which is not sent.
+///
+/// One program is WASAPI process loopback (Windows 10 version 2004), which hears a process and every process it started: a
+/// browser's or a meeting app's helpers come with it. All but one keeps a sandbox from hearing its own speech played on the
+/// computer it listens to. The process is held open while it is heard, so its exit is seen and its id is nobody else's.
+///
+/// What there is to hear is in sounds.blood.
+namespace cast.win.sound
+
+const MS: u64 = 1_000_000
+
+/// What a source keeps for a reader that falls behind, unless told otherwise. A packet is taken as soon as it is there whatever
+/// the size: this is only how far a reader may fall behind before sound is lost. A live screen's sound is better cut than late;
+/// remoted's hearing asks for two seconds.
+pub const BACKLOG_MS: u32 = 100
+
+/// How close to the buffer's length a reader may go without reading before a gap is put down to the buffer having run over.
+priv const OVERFLOW_MARGIN: u64 = 50 * MS
+/// How long after such a pause the flagged packet is looked for. What the full buffer held comes first, and the first packet
+/// captured after it, the flagged one, only once the audio engine writes again (measured: in a later read).
+priv const FLAG_WITHIN: u64 = 200 * MS
+/// How long a stream that was delivering a moment ago is waited for: its next packet is late, not missing. One with nothing for
+/// longer is quiet, and a read returns silence after a packet's time.
+priv const LATE: u64 = 30 * MS
+priv const PACKET: u64 = 10 * MS
+/// How long Windows may take to activate process loopback.
+priv const ACTIVATE_WITHIN: u64 = 5_000 * MS
+/// The first build process loopback is used on. Microsoft documents it from 20348, a build no Windows 10 PC ever ran, but it
+/// shipped in 19041 and works there: OBS offers its application capture from 19041.
+priv const PROCESS_LOOPBACK_BUILD: u32 = 19041
+
+const RATE: u64 = cast.audio.RATE.to_u64()
+
+@derive(Eq, Show)
+pub enum Heard {
+    /// The default output, or the one with this Windows id.
+    Output { device: Option<str> }
+    Microphone { device: Option<str> }
+    /// A process and every process it started.
+    Program { pid: u32 }
+    /// Everything the computer plays but them.
+    AllBut { pid: u32 }
+}
+
+/// What errors call it.
+priv fn Heard.what(h: Heard) -> str {
+    match h {
+        .Output { .. } => "loopback",
+        .Microphone { .. } => "microphone",
+        .Program { .. } => "process loopback",
+        .AllBut { .. } => "process loopback",
+    }
+}
+
+/// Where an opening stopped. The first is any call of WASAPI's, whose result says more.
+@derive(Copy, Eq, Show)
+pub enum Step { Wasapi, NotConnected, NoProcess, Process, NoClient }
+
+@derive(Copy, Eq, Show)
+pub struct Stopped { pub step: Step, pub code: u32 }
+
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Started {
+    /// What WASAPI delivers: 2, or 1 for a microphone the conversion would not widen.
+    pub channels: u32
+    /// How much it holds; 0 when it does not say.
+    pub buffer_frames: u32
+    /// Why Windows will not say when the default device changes; 0 when it will.
+    pub unwatched: u32
+}
+
+@derive(Copy, Eq, Show)
+pub enum Took {
+    Nothing
+    Packet {
+        frames: u32,
+        /// It follows a gap, WASAPI says.
+        is_discontinuity: bool,
+        /// When its first frame was captured, in 100 ns units; 0 when not known.
+        start: u64,
+    }
+    /// The packet is longer than the room given: this many frames.
+    Longer { frames: u32 }
+}
+
+/// One WASAPI capture at a time per handle.
+pub shareable service Wasapi {
+    fn open(heard: Heard, backlog_ms: u32) -> u64 fails { Stopped };
+    /// Starts it. Process loopback is activated by a thread of Windows' own: None while it is not, after `ms`.
+    fn start(id: u64, ms: u32) -> Option<Started> fails { Stopped };
+    /// Whether another device is the default now, or the held one has gone.
+    fn is_moved(id: u64) -> bool;
+    fn has_exited(id: u64) -> bool;
+    /// The next packet's samples, as they are interleaved.
+    fn packet(id: u64, mut pcm: [i16]) -> Took fails { Stopped };
+    /// Until a packet is there or it is time to look, for `ms` at most, which is 10 or less.
+    fn wait(id: u64, ms: u32);
+    fn close(id: u64);
+    /// Windows' build number.
+    fn build() -> u32;
+}
+
+/// The packets WASAPI flagged as following a gap since the source opened. After a reader that paused for longer than the
+/// buffer, that is what the buffer could not hold; any other is WASAPI's own (the first packet after the device was idle, a
+/// glitch of the audio engine), and nothing this reader dropped.
+@derive(Copy, Eq, Show)
+pub struct Gaps {
+    pub packets: u64 = 0
+    /// Frames in those packets.
+    pub frames: u64 = 0
+    /// The time between the end of the packet before each and its start, by their own capture times.
+    pub gap_ns: u64 = 0
+    /// The part of it that is sound lost.
+    pub lost_ns: u64 = 0
+}
+
+/// One started capture, and what it read that was not handed out yet.
+pub struct Stream {
+    priv id: u64
+    priv heard: Heard
+    priv channels: u64
+    /// How much sound WASAPI holds.
+    pub buffer_ns: u64
+    pub gaps: Gaps = Gaps {}
+    /// Interleaved stereo.
+    priv pending: Vec<i16> = []
+    priv room: Vec<i16>
+    /// When a packet last came, sound or silence.
+    priv last: Option<u64> = .None
+    /// When the packets were last taken.
+    priv drained: Option<u64> = .None
+    /// When that last came a buffer's length after the time before.
+    priv ran_over: Option<u64> = .None
+    /// Where the next packet starts by its capture time, when nothing is missing.
+    priv next: Option<u64> = .None
+}
+
+priv fn sound(why: str) -> cast.audio.SoundError { .Sound { why: why.clone() } }
+
+/// Whether this Windows hears one program alone.
+pub fn hears_programs() -> bool needs { Wasapi } { Wasapi.build() >= PROCESS_LOOPBACK_BUILD }
+
+priv fn explain(heard: Heard, e: Stopped) -> cast.audio.SoundError needs { cast.win.words.Words } {
+    let what: str = heard.what()
+    let pid: u32 = match heard {
+        .Program { pid } => pid,
+        .AllBut { pid } => pid,
+        _ => 0,
+    }
+    sound(match e.step {
+        .Wasapi => "$what: ${cast.win.words.of_result(e.code)}",
+        .NotConnected => "$what: the device is not connected",
+        .NoProcess => "$what: no process $pid",
+        .Process => "$what: process $pid: ${cast.win.words.of_result(e.code)}",
+        .NoClient => "$what: activated with no client",
+    })
+}
+
+/// Windows' ids are shorter than this, and hold no NUL.
+priv fn is_id(device: str) -> bool { !device.contains("\0") && !device.is_empty() && device.len() < 256 }
+
+pub fn Stream.open(heard: Heard, backlog_ms: u32) -> Stream
+    needs { Wasapi, cast.win.words.Words, std.sys.Clock, std.Log } fails { cast.audio.SoundError } {
+    let device: Option<str> = match heard {
+        .Output { device } => device.clone(),
+        .Microphone { device } => device.clone(),
+        _ => {
+            if !hears_programs() {
+                fail sound("process loopback needs Windows 10 version 2004 (build $PROCESS_LOOPBACK_BUILD) or later")
+            }
+            .None
+        },
+    }
+    if device is .Some(id) && !is_id(id) { fail explain(heard, Stopped { step: .NotConnected, code: 0 }) }
+    let id: u64 = Wasapi.open(heard, backlog_ms) catch { e => fail explain(heard, e) }
+    let since: u64 = std.sys.Clock.now()
+    let started: Option<Started> = .None
+    while started is .None {
+        let one: std.Result<Option<Started>, Stopped> = try Wasapi.start(id, 10)
+        match one {
+            .Ok(s) => started = s,
+            .Err(e) => {
+                Wasapi.close(id)
+                fail explain(heard, e)
+            },
+        }
+        if started is .None && std.sys.Clock.now() - since >= ACTIVATE_WITHIN {
+            Wasapi.close(id)
+            fail sound("process loopback: Windows did not activate it in 5 s")
+        }
+    }
+    let .Some(s) = started else { fail sound("${heard.what()}: activated with no client") }
+    if s.unwatched != 0 {
+        std.Log.warn("audio: not told when the default device changes (${cast.win.words.of_result(s.unwatched)})")
+    }
+    // At least what was asked for; the device of process loopback may not say.
+    let buffer_ns: u64 =
+        if s.buffer_frames == 0 { backlog_ms.to_u64() * MS } else { s.buffer_frames.to_u64() * 1_000_000_000 / RATE }
+    Stream {
+        id,
+        heard: heard.clone(),
+        channels: if s.channels == 1 { 1 } else { 2 },
+        buffer_ns,
+        room: Vec.filled(cast.audio.FRAME * 2, 0i16),
+    }
+}
+
+pub fn Stream.close(move s: Stream) needs { Wasapi } { Wasapi.close(s.id) }
+
+/// Moves what WASAPI holds into `pending`.
+priv fn Stream.drain(mut s: Stream)
+    needs { Wasapi, cast.win.words.Words, std.sys.Clock, std.Log } fails { cast.audio.SoundError } {
+    let now: u64 = std.sys.Clock.now()
+    if s.drained is .Some(then) && now - then + OVERFLOW_MARGIN >= s.buffer_ns { s.ran_over = .Some(now) }
+    s.drained = .Some(now)
+    let has_stalled: bool = match s.ran_over {
+        .Some(then) => now - then <= FLAG_WITHIN,
+        .None => false,
+    }
+    loop {
+        let took: Took = Wasapi.packet(s.id, mut s.room) catch { e => fail explain(s.heard, e) }
+        match took {
+            .Nothing => return,
+            .Longer { frames } => {
+                let need: u64 = frames.to_u64() * s.channels
+                // It said so of a packet that fits: nothing more to be had from it.
+                if need <= s.room.len() { return }
+                s.room = Vec.filled(need, 0i16)
+            },
+            .Packet { frames, is_discontinuity, start } => {
+                s.last = .Some(std.sys.Clock.now())
+                if is_discontinuity { s.gap(start, frames, has_stalled) }
+                if start > 0 { s.next = .Some(start.saturating_add(frames.to_u64() * 10_000_000 / RATE)) }
+                s.keep(frames)
+            },
+        }
+    }
+}
+
+priv fn Stream.keep(mut s: Stream, frames: u32) {
+    let samples: u64 = std.num.min(frames.to_u64() * s.channels, s.room.len())
+    if s.channels == 2 {
+        for one in s.room[0..samples] { s.pending.push(one) }
+        return
+    }
+    // A single channel, for both ears.
+    for one in s.room[0..samples] {
+        s.pending.push(one)
+        s.pending.push(one)
+    }
+}
+
+priv fn Stream.gap(mut s: Stream, start: u64, frames: u32, has_stalled: bool) needs { std.Log } {
+    let gap_ns: u64 = match s.next {
+        .Some(next) => if start > next { (start - next).saturating_mul(100) } else { 0 },
+        .None => 0,
+    }
+    s.gaps.packets += 1
+    s.gaps.frames += frames.to_u64()
+    s.gaps.gap_ns = s.gaps.gap_ns.saturating_add(gap_ns)
+    let what: str = s.heard.what()
+    if !has_stalled {
+        std.Log.debug("$what: a discontinuity ${gap_ns / MS} ms after the last packet (${s.gaps.packets} so far)")
+        return
+    }
+    s.ran_over = .None
+    s.gaps.lost_ns = s.gaps.lost_ns.saturating_add(gap_ns)
+    std.Log.warn("$what: ${gap_ns / MS} ms of sound lost: not read for longer than its ${
+        s.buffer_ns / MS} ms buffer (${s.gaps.packets} such packets so far)")
+}
+
+/// The next 10 ms into `pcm`, as [[cast.audio.Sound.read]] promises.
+pub fn Stream.read(mut s: Stream, mut pcm: [i16])
+    needs { Wasapi, cast.win.words.Words, std.sys.Clock, std.Log } fails { cast.audio.SoundError } {
+    let what: str = s.heard.what()
+    match s.heard {
+        .Output { device } => check_device(s.id, what, device)?,
+        .Microphone { device } => check_device(s.id, what, device)?,
+        .Program { pid } => check_process(s.id, pid)?,
+        .AllBut { pid } => check_process(s.id, pid)?,
+    }
+    let quiet: u64 = std.sys.Clock.now() + PACKET
+    loop {
+        s.drain()?
+        if s.pending.len() >= pcm.len() { break }
+        let now: u64 = std.sys.Clock.now()
+        let deadline: u64 = match s.last {
+            .Some(at) => std.num.max(quiet, at + LATE),
+            .None => quiet,
+        }
+        if now >= deadline { break }
+        Wasapi.wait(s.id, std.num.clamp((deadline - now) / MS, 1, 10).to_u32())
+    }
+    let have: u64 = std.num.min(s.pending.len(), pcm.len())
+    for i in 0..pcm.len() { pcm[i] = if i < have { s.pending[i] } else { 0 } }
+    // Less than a packet stays behind a full one; what comes after silence starts afresh.
+    s.pending = s.pending[have..s.pending.len()].to_vec()
+    squelch(mut pcm)
+}
+
+priv fn check_device(id: u64, what: str, device: Option<str>) needs { Wasapi } fails { cast.audio.SoundError } {
+    if !Wasapi.is_moved(id) { return }
+    fail sound(if device is .None { "$what: the default device changed" } else { "$what: the device was removed" })
+}
+
+priv fn check_process(id: u64, pid: u32) needs { Wasapi } fails { cast.audio.SoundError } {
+    if Wasapi.has_exited(id) { fail sound("process loopback: process $pid exited") }
+}
+
+/// A packet no louder than one step either side of zero (-90 dBFS) made exact silence. Process loopback delivers a quiet program
+/// as a steady stream of such packets (measured: every packet peaked at 1 with nothing playing), where loopback of an output
+/// delivers nothing; as zeros they are not sent.
+pub fn squelch(mut pcm: [i16]) {
+    if !pcm.all({ s => s >= -1 && s <= 1 }) { return }
+    for i in 0..pcm.len() { pcm[i] = 0 }
+}
+
+/// `heard`, keeping `backlog_ms` of it for a reader that falls behind.
+pub layer Source(heard: Heard, backlog_ms: u32): cast.audio.Sound
+    needs { Wasapi, cast.win.words.Words, std.sys.Clock, std.Log } {
+    let stream: std.sync.Mutex<Option<Stream>> = std.sync.Mutex.new<Option<Stream>>(.None)
+    defer end(move stream)
+
+    fn open() fails { cast.audio.SoundError } {
+        close_in(stream)
+        let opened: Stream = Stream.open(heard, backlog_ms)?
+        put(stream, move opened)
+    }
+
+    fn read(mut pcm: [i16]) fails { cast.audio.SoundError } {
+        // Out of its place while it is read, so that nothing closes it meanwhile.
+        let .Some(one) = take(stream) else { fail sound("${heard.what()} is not open") }
+        let how: std.Result<(), cast.audio.SoundError> = try one.read(mut pcm)
+        put(stream, move one)
+        how?
+    }
+
+    fn close() { close_in(stream) }
+
+    /// What WASAPI holds while it is open, else what is asked for.
+    fn backlog_ns() -> u64 {
+        stream.with({ mut s =>
+            match s {
+                .Some(one) => one.buffer_ns,
+                .None => backlog_ms.to_u64() * MS,
+            }
+        })
+    }
+}
+
+priv fn take(stream: std.sync.Mutex<Option<Stream>>) -> Option<Stream> { stream.with({ mut s => s.take() }) }
+
+priv fn put(stream: std.sync.Mutex<Option<Stream>>, move one: Stream) {
+    let held: Option<Stream> = .Some(move one)
+    stream.with({ mut s => std.mem.swap(mut s, mut held) })
+}
+
+priv fn close_in(stream: std.sync.Mutex<Option<Stream>>) needs { Wasapi } {
+    if take(stream) is .Some(one) { one.close() }
+}
+
+priv fn end(move stream: std.sync.Mutex<Option<Stream>>) needs { Wasapi } {
+    if std.sync.Mutex.into_inner(move stream) is .Some(one) { one.close() }
+}

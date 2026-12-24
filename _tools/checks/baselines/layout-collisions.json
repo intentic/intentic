@@ -1,9 +1,6 @@
 {
     "_devices/machine": 2,
-    "_editor/desktop-app": {
-        "count": 6,
-        "why": "two Rust crates (src-tauri, explorer-menu) whose Cargo.toml, Cargo.lock, build.rs and src/lib.rs names Cargo fixes"
-    },
+    "_editor/desktop-app": 2,
     "_extensions/connectors": 1,
     "_extensions/devices": 1,
     "_extensions/phones": {
@@ -15,6 +12,6 @@
     "_extensions/visitor-chat": "server/identity.ts says who the agent is told a visitor is; widget/identity.ts keeps the thread key in the visitor's browser, in a bundle of its own",
     "_platform/prisma": 1,
     "_sandbox/sandbox": 5,
-    "_shared/sandbox-contract": "src/netd/browser-wire.ts is the ./browser-wire export; generated/browser-wire.ts is named by the browser-wire crate's ts-rs export_to and says do not edit",
+    "_shared/sandbox-contract": "src/netd/browser-wire.ts is the ./browser-wire export; generated/browser-wire.ts is written by the browser-wire package and says do not edit",
     "_site/site": 2
 }

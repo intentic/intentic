@@ -1,0 +1,35 @@
+namespace cast.stripe
+
+test "a picture is cut into stripes on whole macroblocks" {
+    assert layout(1080, 1) == [Rows { y: 0, h: 1080 }]
+    assert layout(1080, 4) == [Rows { y: 0, h: 272 }, Rows { y: 272, h: 272 }, Rows { y: 544, h: 272 }, Rows { y: 816, h: 264 }]
+    // Fewer than asked for where the picture has no rows for them, and at most sixteen.
+    assert layout(40, 8) == [Rows { y: 0, h: 16 }, Rows { y: 16, h: 16 }, Rows { y: 32, h: 8 }]
+    assert layout(4096, 99).len() == 16 && layout(64, 0).len() == 1
+}
+
+priv fn ask() -> Ask {
+    Ask { ts_ms: 0, idr: false, paintover: false, still_passes: 0, fresh: false, key_kbit: .None, crf: 24.0, cap: 8000 }
+}
+
+test "an encoder is told a rate when it has another" {
+    let config: cast.encoder.Config = cast.encoder.Config {
+        width: 64, height: 48, fps: 60, preset: "ultrafast", threads: 1, crf: 24.0, max_kbps: 8000,
+    }
+    let s: Stripe = Stripe.new(Rows { y: 0, h: 48 }, .X264, 1, config, 1)
+    // Eight frames of buffer at four times the cap for a keyframe and a new page; what a slow track carries otherwise.
+    assert s.rate_for(Ask { idr: true, ..ask() }, 24.0) == .Some(.Full { crf: 24.0, max_kbps: 32_000, buf_kbit: 533 * 8 })
+    assert s.rate_for(Ask { fresh: true, cap: 1000, ..ask() }, 24.0) == .Some(.Full { crf: 24.0, max_kbps: 16_000, buf_kbit: 266 * 8 })
+    assert s.rate_for(Ask { idr: true, key_kbit: .Some(400), ..ask() }, 24.0) == .Some(.Key { crf: 24.0, max_kbps: 8000, most_kbit: 400 })
+    // Motion after it, then only when the quality moves or the cap by more than 4%.
+    assert s.rate_for(ask(), 24.0) == .Some(.Steady { crf: 24.0, max_kbps: 8000 })
+    assert s.rate_for(Ask { cap: 8300, ..ask() }, 24.0) is .None
+    assert s.rate_for(Ask { cap: 8400, ..ask() }, 24.0) == .Some(.Steady { crf: 24.0, max_kbps: 8400 })
+    assert s.rate_for(Ask { cap: 8400, ..ask() }, 26.0) == .Some(.Steady { crf: 26.0, max_kbps: 8400 })
+    // A burst's budget comes with its first pass; a refinement brings one of its own.
+    let still: Ask = Ask { paintover: true, still_passes: 3, cap: 8000, ..ask() }
+    assert s.rate_for(still, 16.0) == .Some(.Still { crf: 16.0, max_kbps: 8000, budget_kbit: 167 * 3 })
+    assert s.rate_for(Ask { still_passes: 0, ..still }, 16.0) is .None
+    assert s.rate_for(Ask { still_passes: 1, ..still }, 16.0) == .Some(.Still { crf: 16.0, max_kbps: 8000, budget_kbit: 167 })
+    assert s.rate_for(Ask { cap: 8400, ..ask() }, 26.0) == .Some(.Steady { crf: 26.0, max_kbps: 8400 })
+}

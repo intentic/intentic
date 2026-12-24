@@ -1,0 +1,55 @@
+namespace cast.capture
+
+priv fn marked(map: Vec<u8>) -> u64 { map.fold(0u64, { n, m => n + m.to_u64() }) }
+
+test "damage adds up rows, blocks and changes until taken" {
+    let d: Damage = Damage.new(cast.geometry.Size { w: 100, h: 50 })
+    // A new screen's first frame is the whole picture.
+    assert d.damaged
+    assert d.take_band() is .None
+    d.add(cast.geometry.Area { x0: 10, y0: 3, x1: 20, y1: 9 }, 7)
+    d.add(cast.geometry.Area { x0: 40, y0: 30, x1: 200, y1: 41 }, 9)
+    assert d.damaged
+    assert d.since == .Some(7u64)
+    assert d.changes == [
+        cast.geometry.Area { x0: 10, y0: 3, x1: 20, y1: 9 },
+        cast.geometry.Area { x0: 40, y0: 30, x1: 100, y1: 41 },
+    ]
+    let map: Vec<u8> = d.take_blocks()
+    // Blocks (0,0), (1,0) for the first; (2..7, 1..3) for the second, clamped to the picture.
+    assert marked(map) == 2 + 5 * 2
+    assert (map[0], map[1]) == (1, 1)
+    assert d.take_band() == .Some(cast.geometry.Band { y0: 2, y1: 42 })
+    assert !d.damaged
+    assert d.since is .None
+    assert marked(d.take_blocks()) == 0
+    // Nothing of an empty area, and the last row rounds up to the even height at most.
+    d.add(cast.geometry.Area { x0: 5, y0: 5, x1: 5, y1: 9 }, 11)
+    assert d.take_band() is .None
+    d.add(cast.geometry.Area { x0: 0, y0: 49, x1: 1, y1: 50 }, 12)
+    assert d.take_band() == .Some(cast.geometry.Band { y0: 48, y1: 50 })
+}
+
+test "a picture in memory is copied out, clamped, and fills either frame" {
+    let stride: u64 = 6 * 4 + 8
+    let px: Vec<u8> = Vec.from_fn(stride * 4, { i => i.to_u8() })
+    let size: cast.geometry.Size = cast.geometry.Size { w: 6, h: 4 }
+    let whole: cast.geometry.Rect = cast.geometry.Rect { x: 0, y: 0, w: 6, h: 4 }
+    let shot: Vec<u8> = copy_out(px, stride, whole)
+    assert shot.len() == 6 * 4 * 4
+    assert shot.view_of()[24..48] == px.view_of()[stride..stride + 24]
+    // Clamped to the 2x1 left at (4, 3).
+    let r: cast.geometry.Rect = within(cast.geometry.Rect { x: 4, y: 3, w: 10, h: 10 }, size)
+    assert copy_out(px, stride, r) == px.view_of()[3 * stride + 16..3 * stride + 24].to_vec()
+    let band: cast.geometry.Band = cast.geometry.Band { y0: 0, y1: 4 }
+    provide { std.tasks.PoolTasks, cast.convert.Convert.Portable } {
+        let bgra: cast.frame.Frame = .Bgra(cast.frame.Bgra.new(6, 4))
+        bgra.fill_from(px, stride, band, 1)?
+        assert bgra is .Bgra(b) && b.data == shot
+        let yuv: cast.frame.Frame = .I420(cast.frame.I420.new(6, 4))
+        yuv.fill_from(px, stride, band, 1)?
+        assert yuv is .I420(p) && p.y_row(1)[0] != 16
+        let own: cast.frame.Frame = .Native(cast.frame.Native { width: 6, height: 4, handle: 1 })
+        assert (try own.fill_from(px, stride, band, 1)).is_err()
+    }
+}

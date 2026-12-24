@@ -8,7 +8,7 @@ import { RETIRED, retiredIn } from "../constants/src/vocabulary.mjs";
 import { regexPrefilter } from "./lib/literals.mjs";
 
 // Text this check can read; a binary or a lockfile carries no prose to fix.
-const READABLE = /\.(ts|tsx|mts|cts|js|mjs|cjs|vue|astro|css|md|json|toml|yml|yaml|rs|sh|html)$/;
+const READABLE = /\.(ts|tsx|mts|cts|js|mjs|cjs|vue|astro|css|md|json|toml|yml|yaml|rs|blood|sh|html)$/;
 const EXEMPT = [
     { test: (path) => path.startsWith("_tools/nav/baselines/"), why: "recorded measurements of trees that had those names" },
     { test: (path) => path === "_tools/constants/src/vocabulary.mjs", why: "the table itself" },

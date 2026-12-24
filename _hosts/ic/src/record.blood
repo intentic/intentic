@@ -1,0 +1,473 @@
+/// The channel record: which tag this sandbox follows, what it was on before, and what is WAITING for it: an image
+/// built for it, a shape saved for it.
+namespace ic.record
+
+/// How many rollback targets a sandbox keeps BEYOND `previous`: older builds `ic sandbox rollback --to` can reach
+/// without a download. None: each is a whole base and environment build pair, 19–28 GB apiece on a dev sandbox with
+/// Android and Flutter, and `previous` is the safe way back an update needs. An older release is still downloadable by
+/// its version. The next swap drops the pins an older ic kept, and tidy removes them. The contract's
+/// `UPDATE_PROBATION.keptBuilds` is this number (golden/update-probation.json).
+pub const MAX_KEPT: u64 = 0
+
+/// How many kept targets the record's text has keys for (`kept_1…`, `kept_2…`): what an older ic wrote is read whole,
+/// so its pins stay named until a swap drops them, and MAX_KEPT can rise to this without a format change.
+const KEPT_SLOTS: u64 = 2
+
+/// One image a rollback can return to: a pinned local tag and what the image said it was when it was pinned.
+@derive(Eq, Show)
+pub struct Pin {
+    image: str
+    version: Option<str> = .None
+    /// The environment build the sandbox ran on that base, pinned beside it
+    /// (`intentic-sandbox-rollback-<slug>:env-<id>`), and the environment hash a container running it on the pinned
+    /// base carries. A rollback runs this build as it is instead of rebuilding today's recipe on the old base, so a
+    /// recipe that no longer builds cannot block the way back. Absent for a stock sandbox.
+    env_image: Option<str> = .None
+    env_hash: Option<str> = .None
+}
+
+/// Every image this pin keeps: the base, and the environment build beside it.
+pub fn Pin.images(pin: Pin) -> Vec<str> {
+    let all: Vec<str> = [pin.image.clone()]
+    if pin.env_image is .Some(env) { all.push(env.clone()) }
+    all
+}
+
+/// Where a swap is. `Cutover` from the moment the old container is about to stop until the new one has passed its first
+/// health check; `Probation` after that, while the old container stays parked and ready and the probation watch judges
+/// the new one. A record that names neither has no swap in flight.
+@derive(Copy, Eq, Show)
+pub enum Phase { Cutover, Probation }
+
+pub fn Phase.word(phase: Phase) -> str { if phase is .Cutover { "cutover" } else { "probation" } }
+
+/// A swap in flight or on probation. Written before the old container stops, so a swap that dies halfway leaves the
+/// facts the next `ic` run (or the machine agent's watch tick) needs to finish it or undo it.
+@derive(Eq, Show)
+pub struct Swap {
+    phase: Phase
+    /// When the cutover began, in epoch milliseconds.
+    at: u64
+    /// What was asked for: update, rollback, rebuild, dev, reshape.
+    verb: str = ""
+    /// The version (or image) being left, and the one being moved onto: what the owner is told.
+    from: Option<str> = .None
+    to: Option<str> = .None
+    /// When the probation ends and the parked container is let go, in epoch milliseconds.
+    until: Option<u64> = .None
+    /// How the left container's own reach probe read before the swap (`reachable`, `unreachable`…): a new version is
+    /// only held to a tunnel the old one had.
+    reach: Option<str> = .None
+    /// Consecutive probation checks the new version failed; three in a row is a rollback.
+    strikes: u64 = 0
+    /// When the new version's daemon last started (its boot marker's `startedAt`), and how many times the probation
+    /// watch has seen it start again since: a daemon that keeps restarting inside a running container is a crash loop
+    /// the container's own restart count never shows.
+    daemon_start: Option<u64> = .None
+    /// PID 1's start ticks from the same boot marker: distinguishes a daemon restart inside the container from a
+    /// container restart caused by Docker or a host reboot.
+    container_start_ticks: Option<u64> = .None
+    daemon_restarts: u64 = 0
+    /// The last heartbeat of the ic run doing the cutover, in epoch milliseconds: a cutover whose heartbeat is fresh is
+    /// in progress somewhere (another terminal, the other side of a Windows/WSL machine) and is left alone.
+    alive: Option<u64> = .None
+    /// An update put into the running container rather than a new one: no container is parked, and a cutover cut off is
+    /// read off the marker the switch-over leaves in the container.
+    live: bool = false
+}
+
+@derive(Eq, Show)
+pub struct ChannelRecord {
+    channel: Option<str> = .None
+    current: Option<str> = .None
+    previous: Option<str> = .None
+    /// The image `ic sandbox prepare` built and left ready to swap onto. Present only between a prepare and the swap
+    /// that consumes it: every flow that MOVES the container clears all five keys, because an image the sandbox has
+    /// just taken is not one still waiting for it.
+    staged: Option<str> = .None
+    /// The id the staged image's base resolved to when it was built. Identity, not a name: `:stable` is a tag the
+    /// registry moves, so the only way to ask "has this sandbox already taken what is staged?" is to compare what the
+    /// container actually runs against what the build actually used.
+    staged_base: Option<str> = .None
+    /// sha256 of the overlay the staged image was built with (its base's own composition), absent for a stock one. A
+    /// base that composes something else by the time the update is applied (a recipe re-approved, a capability
+    /// connected) invalidates the staged build, and this is what notices.
+    staged_env: Option<str> = .None
+    /// The release channel it was staged FROM. Held separately from `channel` on purpose: preparing a beta build is not
+    /// moving onto beta, and a prepare that is never applied must leave `ic sandbox update` following exactly what it
+    /// followed before.
+    staged_channel: Option<str> = .None
+    /// The readable version the staged image reports (`intentic --version` inside it). Absent when the image would not
+    /// say (an older build, a probe that failed), and every reader treats that as "ready, version unknown" rather than
+    /// as nothing being ready.
+    staged_version: Option<str> = .None
+    /// The shape saved for the sandbox's next restart (`ic sandbox shape … --when next-restart`), whole: what it runs
+    /// with once any flow recreates it, whatever it ran with before. Present only between the save and the recreate
+    /// that applies it: that recreate writes the record without it, in the same write that names its new image, so a
+    /// swap that fails and is rewound gets it back with the rest of the record.
+    desired: Option<ic.shape.Shape> = .None
+    /// What the image `current` names said it was when the swap that recorded it asked.
+    current_version: Option<str> = .None
+    /// What `previous` said it was when it was pinned.
+    previous_version: Option<str> = .None
+    /// The environment build pinned beside `previous`, and its hash ([[Pin]]).
+    previous_env: Option<str> = .None
+    previous_env_hash: Option<str> = .None
+    /// Older rollback targets kept beyond `previous`, newest first, at most MAX_KEPT.
+    kept: Vec<Pin> = []
+    swap: Option<Swap> = .None
+    /// The version last gone back FROM, by the probation watch or a person's rollback. The background download never
+    /// stages it again; a person's own update still takes it.
+    rolled_back_from: Option<str> = .None
+    /// When this record was written, in epoch milliseconds: which of two copies (this machine's home and the one on the
+    /// sandbox's own /history) is newer.
+    written: Option<u64> = .None
+    /// The owner stopped this sandbox on purpose (`ic sandbox stop`). Set by stop, cleared by start, restart and every
+    /// flow that moves the container; `ic sandbox fix` only starts a held sandbox when someone says yes.
+    held: bool = false
+    /// Put to sleep for idleness by the keeper (`ic sandbox sleep`): stopped through Docker so its restart policy
+    /// leaves it down, and started again by the next wake (`ic sandbox wakes`), a start, or a restart. Never set
+    /// together with `held`: a stop clears it, and every flow that moves the container clears both.
+    asleep: bool = false
+    /// The alarm a sleep set: the soonest moment the sandbox's daemon had promised somebody (a cron, a one-time
+    /// automation, a booked send, an approved post: its work signal's `nextWakeAt` as it went to sleep), in epoch
+    /// milliseconds. `ic sandbox wakes` starts it that long ahead of this which its wakes have been taking, so the
+    /// moment comes with it running. Set only beside `asleep`, and cleared with it.
+    wake_at: Option<u64> = .None
+    /// When `ic sandbox wakes` last started it for its alarm rather than for a person, in epoch milliseconds: what lets
+    /// the next sleep come after a short grace once the scheduled work is done, unless a person has been there since.
+    /// Cleared by the next sleep and by every other start.
+    alarm_woke_at: Option<u64> = .None
+    /// How long its last plain start from sleep took, in milliseconds, decaying rather than forgotten: what the alarm's
+    /// lead is measured from.
+    wake_cost: Option<u64> = .None
+    /// The sandbox's host-report key: derived wherever ic reads the container's env, and kept here so a later run can
+    /// still report while Docker is down and the env cannot be read.
+    report_key: Option<str> = .None
+    /// The platform origin that key reports to, as this machine spells it.
+    report_platform: Option<str> = .None
+    /// The side of this computer that keeps the sandbox the record describes (`windows`, `linux/archlinux`): named by
+    /// the first write, from the container's own stamp (else the side writing), and kept by every write after,
+    /// whichever side makes it and whichever home it is copied into. What tells a record of this side's own sandbox
+    /// from a copy of another side's. Absent from a record an ic before it wrote.
+    side: Option<str> = .None
+    /// The sandbox's egress policy as `ic sandbox egress --policy` set it, whole, in the contract's canonical JSON
+    /// under `egress_policy`. Absent when nothing was ever set (read as open, revision `none`). Kept by every write,
+    /// since every flow writes the record back with `..record`; a value that does not read is held as `internet-only`
+    /// with no exceptions, so a damaged record never opens the fence.
+    egress: Option<ic.sandbox.egress.policy.Policy> = .None
+}
+
+/// The same record with nothing staged. What every flow that moves the container writes: it is taking an image now, so
+/// nothing is waiting for it any more. Everything else stays: the shape saved for the next restart (a prepare that is
+/// dropped has not restarted anything), the rollback targets, and a swap on probation.
+pub fn ChannelRecord.without_staged(record: ChannelRecord) -> ChannelRecord {
+    ChannelRecord {
+        staged: .None,
+        staged_base: .None,
+        staged_env: .None,
+        staged_channel: .None,
+        staged_version: .None,
+        ..record.clone()
+    }
+}
+
+/// Every rollback target, newest first: `previous`, then the older ones kept.
+pub fn ChannelRecord.targets(record: ChannelRecord) -> Vec<Pin> {
+    let targets: Vec<Pin> = []
+    if record.previous is .Some(image) {
+        targets.push(Pin {
+            image: image.clone(),
+            version: record.previous_version.clone(),
+            env_image: record.previous_env.clone(),
+            env_hash: record.previous_env_hash.clone(),
+        })
+    }
+    for pin in record.kept { targets.push(pin.clone()) }
+    targets
+}
+
+/// The same record with `pin` as `previous`, or nothing to go back to: the four keys move together.
+pub fn ChannelRecord.with_previous(record: ChannelRecord, pin: Option<Pin>) -> ChannelRecord {
+    let next = ChannelRecord {
+        previous: .None,
+        previous_version: .None,
+        previous_env: .None,
+        previous_env_hash: .None,
+        ..record.clone()
+    }
+    if pin is .Some(to) {
+        next.previous = .Some(to.image.clone())
+        next.previous_version = to.version.clone()
+        next.previous_env = to.env_image.clone()
+        next.previous_env_hash = to.env_hash.clone()
+    }
+    next
+}
+
+pub fn record_path(slug: str) -> str needs { std.sys.Env } {
+    ic.files.join(ic.logfile.intentic_home(), "sandbox-$slug.channel")
+}
+
+/// The record as it stood before the swap in flight: what the probation watch puts back when it undoes the swap.
+pub fn before_path(slug: str) -> str needs { std.sys.Env } {
+    ic.files.join(ic.logfile.intentic_home(), "sandbox-$slug.channel.before")
+}
+
+pub fn read(slug: str) -> ChannelRecord needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    read_file(record_path(slug))?
+}
+
+/// The pre-swap record, `.None` when no swap left one.
+pub fn read_before(slug: str) -> Option<ChannelRecord> needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let path = before_path(slug)
+    if ic.files.exists(path) { .Some(read_file(path)?) } else { .None }
+}
+
+pub fn write_before(slug: str, record: ChannelRecord) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    write_file(before_path(slug), record)?
+}
+
+pub fn remove_before(slug: str) needs { std.sys.Env, std.sys.Fs } {
+    let _ = (try std.sys.Fs.remove(before_path(slug))).is_ok()
+}
+
+/// A record file: one that is absent is "nothing recorded". One that is there but unreadable is an error, since every
+/// flow writes the record back.
+fn read_file(path: str) -> ChannelRecord needs { std.sys.Fs } fails { ic.Fail } {
+    let why = match ic.files.read(path) {
+        .Text { text } => return parse(text),
+        .Absent => return ChannelRecord {},
+        .Unreadable { why } => why,
+    }
+    fail ic.Fail {
+        said: "could not read $path: $why\n       It names this sandbox's rollback target, and writing over it would lose that, so nothing was changed.",
+    }
+}
+
+/// The record's text, read: the home file and the copy on the sandbox's volume are read the same way. The last line of
+/// a key counts. A key written by a NEWER ic than this one is ignored rather than refused: a user who downgrades their
+/// host binary must still be able to update and roll back.
+pub fn parse(content: str) -> ChannelRecord {
+    let keys = Keys { held: std.Map.new() }
+    for line in content.lines() {
+        if (try line.split_once("=")) is .Ok(pair) { keys.held.put(pair.before.clone(), pair.after.clone()) }
+    }
+    let kept: Vec<Pin> = []
+    for slot in 1..=KEPT_SLOTS {
+        if keys.filled("kept_$slot") is .Some(image) {
+            let env = keys.env_of("kept_$slot")
+            kept.push(Pin { image, version: keys.value("kept_${slot}_version"), env_image: env.0, env_hash: env.1 })
+        }
+    }
+    let previous_env = keys.env_of("previous")
+    ChannelRecord {
+        channel: keys.value("channel"),
+        current: keys.value("current"),
+        previous: keys.value("previous"),
+        staged: keys.value("staged"),
+        staged_base: keys.value("staged_base"),
+        staged_env: keys.value("staged_env"),
+        staged_channel: keys.value("staged_channel"),
+        staged_version: keys.value("staged_version"),
+        desired: ic.shape.Shape.from_record(ic.shape.Recorded {
+            memory: keys.value("desired_memory"),
+            cpus: keys.value("desired_cpus"),
+            privileged: keys.value("desired_privileged"),
+            gpus: keys.value("desired_gpus"),
+            swap: keys.value("desired_swap"),
+        }),
+        current_version: keys.value("current_version"),
+        previous_version: keys.value("previous_version"),
+        previous_env: previous_env.0,
+        previous_env_hash: previous_env.1,
+        kept,
+        swap: keys.swap(),
+        rolled_back_from: keys.value("rolled_back_from"),
+        written: keys.number("written"),
+        held: keys.is_on("held"),
+        asleep: keys.is_on("asleep"),
+        wake_at: keys.number("wake_at"),
+        alarm_woke_at: keys.number("alarm_woke_at"),
+        wake_cost: keys.number("wake_cost"),
+        report_key: keys.filled("report_key"),
+        report_platform: keys.filled("report_platform"),
+        side: keys.filled("side"),
+        egress: keys.egress(),
+    }
+}
+
+/// The lines of a record, by key.
+struct Keys { held: std.Map<str, str> }
+
+priv fn Keys.value(keys: Keys, key: str) -> Option<str> { keys.held.lookup_str(key) }
+
+/// A value that is not empty.
+priv fn Keys.filled(keys: Keys, key: str) -> Option<str> {
+    let value = keys.value(key)?
+    if value.len() > 0 { .Some(value) } else { .None }
+}
+
+priv fn Keys.number(keys: Keys, key: str) -> Option<u64> { ic.util.number(keys.value(key)?) }
+
+priv fn Keys.is_on(keys: Keys, key: str) -> bool { keys.value(key) == .Some("1") }
+
+/// The environment build pinned beside the base under `key`, and its hash, both or neither: a build whose hash is not
+/// known would boot reading as a recipe never applied, and a hash with no build is nothing to run.
+priv fn Keys.env_of(keys: Keys, key: str) -> (Option<str>, Option<str>) {
+    let image = keys.filled("${key}_env")
+    let hash = keys.filled("${key}_env_hash")
+    if image is .Some(_) && hash is .Some(_) { (image, hash) } else { (.None, .None) }
+}
+
+/// A swap's keys as one value: a phase this build knows and a start time, or no swap at all.
+priv fn Keys.swap(keys: Keys) -> Option<Swap> {
+    let phase: Phase = match keys.value("swap_phase")? {
+        "cutover" => .Cutover,
+        "probation" => .Probation,
+        _ => return .None,
+    }
+    .Some(Swap {
+        phase,
+        at: keys.number("swap_at")?,
+        verb: keys.value("swap_verb") ?? "",
+        from: keys.value("swap_from"),
+        to: keys.value("swap_to"),
+        until: keys.number("probation_until"),
+        reach: keys.value("swap_reach"),
+        strikes: keys.number("probation_strikes") ?? 0,
+        daemon_start: keys.number("probation_daemon_start"),
+        container_start_ticks: keys.number("probation_container_start_ticks"),
+        daemon_restarts: keys.number("probation_daemon_restarts") ?? 0,
+        alive: keys.number("swap_alive"),
+        live: keys.is_on("swap_live"),
+    })
+}
+
+/// A held egress policy; one that does not read is the tightest there is.
+priv fn Keys.egress(keys: Keys) -> Option<ic.sandbox.egress.policy.Policy> {
+    let text = keys.value("egress_policy")?
+    let read = try ic.sandbox.egress.policy.parse(text)
+    .Some(read.ok() ?? ic.sandbox.egress.policy.Policy { profile: .InternetOnly })
+}
+
+/// The record's text. An absent value is an OMITTED key, never an empty one: `previous=` would read back as a rollback
+/// target named "".
+pub fn serialize(record: ChannelRecord) -> str {
+    let text = ""
+    put(mut text, "channel", record.channel)
+    put(mut text, "current", record.current)
+    put(mut text, "previous", record.previous)
+    put(mut text, "staged", record.staged)
+    put(mut text, "staged_base", record.staged_base)
+    put(mut text, "staged_env", record.staged_env)
+    put(mut text, "staged_channel", record.staged_channel)
+    put(mut text, "staged_version", record.staged_version)
+    put(mut text, "current_version", record.current_version)
+    put(mut text, "previous_version", record.previous_version)
+    put(mut text, "previous_env", record.previous_env)
+    put(mut text, "previous_env_hash", record.previous_env_hash)
+    let slot = 0u64
+    for pin in record.kept {
+        slot += 1
+        if slot > KEPT_SLOTS { break }
+        put(mut text, "kept_$slot", .Some(pin.image.clone()))
+        put(mut text, "kept_${slot}_version", pin.version)
+        put(mut text, "kept_${slot}_env", pin.env_image)
+        put(mut text, "kept_${slot}_env_hash", pin.env_hash)
+    }
+    if record.swap is .Some(swap) { put_swap(mut text, swap) }
+    put(mut text, "rolled_back_from", record.rolled_back_from)
+    put_number(mut text, "written", record.written)
+    put_on(mut text, "held", record.held)
+    put_on(mut text, "asleep", record.asleep)
+    put_number(mut text, "wake_at", record.wake_at)
+    put_number(mut text, "alarm_woke_at", record.alarm_woke_at)
+    put_number(mut text, "wake_cost", record.wake_cost)
+    put(mut text, "report_key", record.report_key)
+    put(mut text, "report_platform", record.report_platform)
+    put(mut text, "side", record.side)
+    if record.egress is .Some(policy) {
+        put(mut text, "egress_policy", .Some(ic.sandbox.egress.policy.canonical_json(policy)))
+    }
+    if record.desired is .Some(shape) {
+        let saved = shape.to_record()
+        put(mut text, "desired_memory", saved.memory)
+        put(mut text, "desired_cpus", saved.cpus)
+        put(mut text, "desired_privileged", saved.privileged)
+        put(mut text, "desired_gpus", saved.gpus)
+        put(mut text, "desired_swap", saved.swap)
+    }
+    text
+}
+
+priv fn put_swap(mut text: str, swap: Swap) {
+    put(mut text, "swap_phase", .Some(swap.phase.word()))
+    put_number(mut text, "swap_at", .Some(swap.at))
+    if swap.verb.len() > 0 { put(mut text, "swap_verb", .Some(swap.verb.clone())) }
+    put(mut text, "swap_from", swap.from)
+    put(mut text, "swap_to", swap.to)
+    put_number(mut text, "probation_until", swap.until)
+    put(mut text, "swap_reach", swap.reach)
+    if swap.strikes > 0 { put_number(mut text, "probation_strikes", .Some(swap.strikes)) }
+    put_number(mut text, "probation_daemon_start", swap.daemon_start)
+    put_number(mut text, "probation_container_start_ticks", swap.container_start_ticks)
+    if swap.daemon_restarts > 0 { put_number(mut text, "probation_daemon_restarts", .Some(swap.daemon_restarts)) }
+    put_number(mut text, "swap_alive", swap.alive)
+    put_on(mut text, "swap_live", swap.live)
+}
+
+priv fn put(mut text: str, key: str, value: Option<str>) {
+    if value is .Some(held) { text.push("$key=$held\n") }
+}
+
+priv fn put_number(mut text: str, key: str, value: Option<u64>) {
+    if value is .Some(held) { text.push("$key=$held\n") }
+}
+
+priv fn put_on(mut text: str, key: str, on: bool) { if on { text.push("$key=1\n") } }
+
+/// Writes a sandbox's record, stamped with the time it is written, which is how the copy on the sandbox's volume and
+/// this one are told apart. One that names no side yet names the one that keeps the sandbox.
+pub fn write(slug: str, record: ChannelRecord) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let next = stamped(record)
+    if next.side is .None { next.side = .Some(owner(slug)) }
+    write_file(record_path(slug), next)?
+}
+
+/// The side a new record names: the one the sandbox's container is stamped with, else this one.
+priv fn owner(slug: str) -> str needs { ic.docker.Cli, std.sys.Fs } {
+    owner_of(ic.sandbox.side.created_on(slug), ic.sandbox.side.here())
+}
+
+fn owner_of(created: Option<ic.sandbox.side.Side>, here: ic.sandbox.side.Side) -> str { (created ?? here).wire() }
+
+/// Keeps a DERIVED FACT WITHOUT A STAMP. The report key is the same for as long as the container's token is, so caching
+/// it changes nothing about the record's history: [[write]] would stamp it as the newest copy and a stale home record
+/// could then win over a newer one on the sandbox's volume. Written only when it changed.
+pub fn remember_report(slug: str, key: str, platform: Option<str>) needs { ic.docker.Cli, std.sys.Fs } {
+    let .Ok(record) = try read(slug) else { return }
+    let at = if platform is .Some(_) { platform.clone() } else { record.report_platform.clone() }
+    if record.report_key == .Some(key.clone()) && record.report_platform == at { return }
+    // A record this call creates names the side that keeps its sandbox; one that exists keeps what it says.
+    if !ic.files.exists(record_path(slug)) { record.side = .Some(owner(slug)) }
+    record.report_key = .Some(key.clone())
+    record.report_platform = at
+    // A run that cannot keep it derives it again.
+    if (try write_file(record_path(slug), record)) is .Err(_) { return }
+}
+
+/// The record with `written` set to now.
+pub fn stamped(record: ChannelRecord) -> ChannelRecord needs { std.sys.Clock } {
+    ChannelRecord { written: .Some(ic.util.now_ms()), ..record.clone() }
+}
+
+/// Written through to the disk before the rename that publishes it: this file names the only way back to the version
+/// before an update, and a machine that loses power right after a swap (a laptop lid, a WSL shutdown) must not wake to
+/// an empty record that reads as "nothing to roll back to". Only its owner may read it: it holds the report key.
+pub fn write_file(path: str, record: ChannelRecord) needs { std.sys.Fs } fails { ic.Fail } {
+    try {
+        std.sys.Fs.make_dir_all(ic.files.parent(path) ?? ".")?
+        ic.files.replace(path, serialize(record), 0o600)?
+    } catch { e => fail ic.Fail.io(e) }
+}

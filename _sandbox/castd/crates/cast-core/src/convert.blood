@@ -1,0 +1,106 @@
+/// BGRX to 4:2:0 (BT.601, limited range), several bands of rows at once. The arithmetic is libyuv's own C rows: Y = (66 R +
+/// 129 G + 25 B + 0x1080) >> 8, and U and V from each 2x2 block averaged with rounding, vertically first. `Convert.Portable`
+/// does it here; a program that links libyuv provides `cast_yuv`'s layer instead, whose SIMD rows agree with these to a
+/// step or two.
+namespace cast.convert
+
+pub shareable service Convert {
+    /// Converts the first `rows` rows of `src`, BGRX of `width` pixels with `src_stride` bytes from row to row, into `dst`,
+    /// rows of a `cast.frame.I420` of that width. The first row is an even one of its picture.
+    fn rows(src: [u8], src_stride: u64, mut dst: [u8], width: u64, rows: u64);
+}
+
+/// The fewest rows worth a task of their own.
+priv const BAND_ROWS: u64 = 64
+
+/// Converts rows [y0, y1) of `src` into `dst`, on up to `threads` tasks. `src` starts at the picture's first pixel and
+/// holds `src_stride` bytes a row; nothing happens when it is too short for the rows asked for. `y0` is rounded down to an
+/// even row.
+pub fn cast.frame.I420.convert(mut dst: cast.frame.I420, src: [u8], src_stride: u64, y0: u64, y1: u64, threads: u64)
+    needs { Convert, std.tasks.Tasks } {
+    let width: u64 = dst.width.to_u64()
+    let from: u64 = y0 & ~1u64
+    let to: u64 = std.num.min(y1, dst.height.to_u64())
+    if width == 0 || to <= from || src.len() < src_stride * (to - 1) + width * 4 { return }
+    let stride: u64 = dst.stride()
+    let lines: u64 = to - from
+    let bands: u64 = std.num.clamp(threads, 1, std.num.max(lines / BAND_ROWS, 1))
+    let part: [u8] = dst.data.slice_mut(from * stride, ((to + 1) & ~1u64) * stride)
+    let first: [u8] = src[from * src_stride..]
+    if bands == 1 {
+        Convert.rows(first, src_stride, mut part, width, lines)
+        return
+    }
+    let each: u64 = ((lines + bands - 1) / bands + 1) & ~1u64
+    std.tasks.par_for_chunks_mut(mut part, each * stride, { i, mut band =>
+        let at: u64 = i * each
+        Convert.rows(first[at * src_stride..], src_stride, mut band, width, std.num.min(each, lines - at))
+    })
+}
+
+/// The same arithmetic in Blood, in loops the compiler turns into SIMD.
+pub layer Convert.Portable: Convert {
+    fn rows(src: [u8], src_stride: u64, mut dst: [u8], width: u64, rows: u64) {
+        let half: u64 = (width + 1) / 2
+        let stride: u64 = width + half
+        let row: u64 = width * 4
+        let mean: Vec<u8> = Vec.filled(half * 8, 0u8)
+        for pair in 0..(rows + 1) / 2 {
+            let r0: u64 = pair * 2
+            let r1: u64 = std.num.min(r0 + 1, rows - 1)
+            let s0: [u8] = src[r0 * src_stride..r0 * src_stride + row]
+            let s1: [u8] = src[r1 * src_stride..r1 * src_stride + row]
+            luma(s0, mut dst[r0 * stride..r0 * stride + width])
+            if r1 != r0 { luma(s1, mut dst[r1 * stride..r1 * stride + width]) }
+            average(s0, s1, mut mean)
+            if width % 2 == 1 {
+                // The last block of an odd row is its one pixel twice.
+                for c in 0u64..4 { mean[row + c] = mean[row - 4 + c] }
+            }
+            blue(mean, mut dst[r0 * stride + width..(r0 + 1) * stride])
+            red(mean, mut dst[(r0 + 1) * stride + width..(r0 + 2) * stride])
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn luma(src: [u8], mut out: [u8]) {
+    let n: u64 = std.num.min(out.len(), src.len() / 4)
+    for i in 0..n {
+        let b: u32 = src[i * 4].to_u32()
+        let g: u32 = src[i * 4 + 1].to_u32()
+        let r: u32 = src[i * 4 + 2].to_u32()
+        out[i] = ((66 * r + 129 * g + 25 * b + 0x1080) >> 8).to_u8()
+    }
+}
+
+/// Each byte of `out` the mean of the two rows', rounded up.
+@overflow(wrap)
+priv fn average(a: [u8], b: [u8], mut out: [u8]) {
+    let n: u64 = std.num.min(std.num.min(a.len(), b.len()), out.len())
+    for i in 0..n { out[i] = ((a[i].to_u16() + b[i].to_u16() + 1) >> 1).to_u8() }
+}
+
+/// U of each pair of pixels.
+@overflow(wrap)
+priv fn blue(mean: [u8], mut out: [u8]) {
+    let n: u64 = std.num.min(out.len(), mean.len() / 8)
+    for i in 0..n {
+        let b: i32 = (mean[i * 8].to_i32() + mean[i * 8 + 4].to_i32() + 1) >> 1
+        let g: i32 = (mean[i * 8 + 1].to_i32() + mean[i * 8 + 5].to_i32() + 1) >> 1
+        let r: i32 = (mean[i * 8 + 2].to_i32() + mean[i * 8 + 6].to_i32() + 1) >> 1
+        out[i] = ((112 * b - 74 * g - 38 * r + 0x8080) >> 8).to_u8()
+    }
+}
+
+/// V of each pair of pixels.
+@overflow(wrap)
+priv fn red(mean: [u8], mut out: [u8]) {
+    let n: u64 = std.num.min(out.len(), mean.len() / 8)
+    for i in 0..n {
+        let b: i32 = (mean[i * 8].to_i32() + mean[i * 8 + 4].to_i32() + 1) >> 1
+        let g: i32 = (mean[i * 8 + 1].to_i32() + mean[i * 8 + 5].to_i32() + 1) >> 1
+        let r: i32 = (mean[i * 8 + 2].to_i32() + mean[i * 8 + 6].to_i32() + 1) >> 1
+        out[i] = ((112 * r - 94 * g - 18 * b + 0x8080) >> 8).to_u8()
+    }
+}

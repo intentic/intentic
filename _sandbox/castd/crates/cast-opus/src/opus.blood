@@ -1,0 +1,68 @@
+/// libopus as `cast.audio.Opus`: encoders at 48 kHz for one or two channels, each used by one task at a time.
+namespace cast.opus
+
+/// The shim. A program's root provides it: `provide { cast.opus.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn open(channels: u32, application: u32, bitrate: i32, mut status: i32) -> Option<std.ffi.MutPtr<u8>> = "cast_opus_open";
+    priv fn close(coder: std.ffi.MutPtr<u8>) = "cast_opus_close";
+    priv fn encode(coder: std.ffi.MutPtr<u8>, pcm: [i16], frame: u32, mut out: [u8]) -> i32 = "cast_opus_encode";
+}
+
+/// Whether Opus codes frames of `frame` samples per channel at 48 kHz: 2.5, 5, 10, 20, 40 or 60 ms.
+priv fn is_frame(frame: u64) -> bool {
+    match frame {
+        120 | 240 | 480 | 960 | 1920 | 2880 => true,
+        _ => false,
+    }
+}
+
+/// libopus's OPUS_APPLICATION_*.
+priv fn number_of(application: cast.audio.Application) -> u32 {
+    match application {
+        .Voip => 2048,
+        .Audio => 2049,
+        .RestrictedLowDelay => 2051,
+    }
+}
+
+/// libopus's encoders.
+pub layer Encoder: cast.audio.Opus needs { Native } {
+    let coders: std.sync.Mutex<Vec<Option<std.ffi.MutPtr<u8>>>> =
+        std.sync.Mutex.new<Vec<Option<std.ffi.MutPtr<u8>>>>([])
+    defer close_all(move coders)
+
+    fn open(channels: u8, application: cast.audio.Application, bitrate: i32) -> u64 fails { cast.audio.SoundError } {
+        if channels != 1 && channels != 2 {
+            fail .Sound { why: "opus codes 1 or 2 channels here, not $channels" }
+        }
+        let status: i32 = 0
+        let made: Option<std.ffi.MutPtr<u8>> =
+            Native.open(channels.to_u32(), number_of(application), bitrate, mut status)
+        let .Some(native) = made else { fail .Sound { why: "opus init failed: $status" } }
+        coders.with({ mut all =>
+            let slot: u64 = all.find_index({ one => one is .None }) ?? all.len()
+            if slot == all.len() { all.push(.Some(native)) } else { all[slot] = .Some(native) }
+            slot
+        })
+    }
+
+    fn encode(coder: u64, pcm: [i16], frame: u64, mut out: [u8]) -> Option<u64> {
+        if !is_frame(frame) { return .None }
+        let held: Option<std.ffi.MutPtr<u8>> = coders.with({ all => if coder < all.len() { all[coder] } else { .None } })
+        let native: std.ffi.MutPtr<u8> = held?
+        let len: i32 = Native.encode(native, pcm, frame.to_u32(), mut out)
+        if len > 0 { .Some(len.to_u64()) } else { .None }
+    }
+
+    fn close(coder: u64) {
+        let native: Option<std.ffi.MutPtr<u8>> =
+            coders.with({ mut all => if coder < all.len() { all[coder].take() } else { .None } })
+        if native is .Some(at) { Native.close(at) }
+    }
+}
+
+priv fn close_all(move coders: std.sync.Mutex<Vec<Option<std.ffi.MutPtr<u8>>>>) needs { Native } {
+    for one in std.sync.Mutex.into_inner(move coders) {
+        if one is .Some(native) { Native.close(native) }
+    }
+}

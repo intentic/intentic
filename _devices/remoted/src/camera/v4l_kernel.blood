@@ -1,0 +1,98 @@
+/// The kernel's side of V4L2: the nodes there are, and the calls on one (`shim/camera_linux.c`). It is a service so that the
+/// tests can put a driver behind it that lies.
+namespace remoted.camera.v4l
+
+/// A call the kernel refused, by its errno.
+@derive(Eq, Show)
+pub enum Broke { Errno { code: i32 } }
+
+pub fn Broke.code(b: Broke) -> i32 { match b { .Errno { code } => code } }
+
+/// One `/dev/video<N>`, and what the `/dev/v4l/by-path` link to it is called, which stays the same when the camera is plugged
+/// into the same port again.
+@derive(Eq, Show)
+pub struct Node { pub path: str, pub link: Option<str> }
+
+@derive(Copy, Eq, Show)
+pub enum Ready { Nothing, Frame, Gone }
+
+pub shareable service Video {
+    /// In the order of their numbers.
+    fn nodes() -> Vec<Node>;
+    fn open(path: str) -> i32 fails { Broke };
+    /// One ioctl with the struct it reads and writes.
+    fn call(fd: i32, request: u32, mut arg: [u8]) -> () fails { Broke };
+    /// Where a buffer of the driver's is mapped.
+    fn map(fd: i32, offset: u64, length: u64) -> u64 fails { Broke };
+    /// The first bytes of a mapped buffer.
+    fn copy(at: u64, mut out: [u8]);
+    fn unmap(at: u64, length: u64);
+    fn ready(fd: i32) -> Ready;
+    /// Until there may be something, for `span` nanoseconds at most.
+    fn wait(fd: i32, span: u64);
+    fn close(fd: i32);
+    fn words(code: i32) -> str;
+}
+
+pub shareable extern service Native {
+    priv fn open(path: [u8]) -> i32 = "itr_video_open";
+    priv fn call(fd: i32, request: u32, mut arg: [u8]) -> i32 = "itr_video_call";
+    priv fn map(fd: i32, offset: u64, length: u64, mut at: u64) -> i32 = "itr_video_map";
+    priv fn copy(at: u64, mut out: [u8]) = "itr_video_copy";
+    priv fn unmap(at: u64, length: u64) = "itr_video_unmap";
+    priv fn ready(fd: i32) -> i32 = "itr_video_ready";
+    priv fn close(fd: i32) = "itr_video_close";
+    priv fn words(code: i32, mut out: [u8]) -> u64 = "itr_video_words";
+}
+
+/// The number after `video` in a node's name.
+fn number_of(name: str) -> Option<u32> {
+    if !name.starts_with("video") || name.len() < 6 || name.byte(5) < '0' || name.byte(5) > '9' { return .None }
+    let number: Option<u32> = try std.num.parse_u32(name[5..])
+    number
+}
+
+pub layer Kernel: Video needs { Native, std.sys.Fs, std.sys.Poll, std.sys.Clock } {
+    fn nodes() -> Vec<Node> {
+        let links: Vec<(str, str)> = []
+        for link in (try std.sys.Fs.list("/dev/v4l/by-path")).ok() ?? [] {
+            let target: Option<str> = try std.sys.Fs.resolve("/dev/v4l/by-path/${link.name}")
+            if target is .Some(path) { links.push((path.clone(), link.name.clone())) }
+        }
+        let found: Vec<(u32, Node)> = []
+        for entry in (try std.sys.Fs.list("/dev")).ok() ?? [] {
+            let .Some(number) = number_of(entry.name) else { continue }
+            let path: str = "/dev/${entry.name}"
+            let link: Option<str> = .None
+            for one in links { if link is .None && one.0 == path { link = .Some(one.1.clone()) } }
+            found.push((number, Node { path, link }))
+        }
+        found.sort_by_key({ one => one.0 })
+        [one.1.clone() for one in found]
+    }
+    fn open(path: str) -> i32 fails { Broke } {
+        let fd: i32 = Native.open(path)
+        if fd < 0 { fail .Errno { code: 0 - fd } }
+        fd
+    }
+    fn call(fd: i32, request: u32, mut arg: [u8]) -> () fails { Broke } {
+        let code: i32 = Native.call(fd, request, mut arg)
+        if code != 0 { fail .Errno { code } }
+    }
+    fn map(fd: i32, offset: u64, length: u64) -> u64 fails { Broke } {
+        let at: u64 = 0
+        let code: i32 = Native.map(fd, offset, length, mut at)
+        if code != 0 { fail .Errno { code } }
+        at
+    }
+    fn copy(at: u64, mut out: [u8]) { Native.copy(at, mut out) }
+    fn unmap(at: u64, length: u64) { Native.unmap(at, length) }
+    fn ready(fd: i32) -> Ready { match Native.ready(fd) { 1 => .Frame, 0 => .Nothing, _ => .Gone } }
+    fn wait(fd: i32, span: u64) { remoted.crew.wait_for(fd, span) }
+    fn close(fd: i32) { Native.close(fd) }
+    fn words(code: i32) -> str {
+        let out: Vec<u8> = Vec.filled(256u64, 0u8)
+        let used: u64 = Native.words(code, mut out)
+        "${std.text.from_utf8_lossy(out[..std.num.min(used, 256)])} (os error $code)"
+    }
+}

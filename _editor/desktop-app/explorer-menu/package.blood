@@ -1,0 +1,31 @@
+/// `intentic_explorer_menu.dll`: "Open with Intentic" in Windows 11's context menu. See README.md.
+///
+/// The C in win/ is the half Windows asks for in C's terms, COM objects and WinRT calls, and is only compiled for Windows.
+/// The Blood in src/ is what they answer and do.
+Package {
+    name: "explorer-menu"
+    src: "src"
+    caps: [.Clock, .Env, .Fs]
+    ffi: Ffi {
+        symbols: ["GetCurrentProcessId", "intentic_menu_*"]
+        windows: Link {
+            c_sources: ["win/failure.c", "win/menu.c", "win/packages.c", "win/signing.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+            // bcrypt is here for Blood's own runtime, which would otherwise find BCryptGenRandom in ncrypt.
+            libs: [
+                "advapi32",
+                "bcrypt",
+                "crypt32",
+                "ncrypt",
+                "ole32",
+                "oleaut32",
+                "runtimeobject",
+                "shell32",
+                "shlwapi",
+                "urlmon",
+                "user32",
+                "uuid",
+            ]
+        }
+    }
+}

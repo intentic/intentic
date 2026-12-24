@@ -663,7 +663,7 @@ export interface Backoff {
 }
 
 // Exponential backoff ladder: a session that worked (past `stableMs`) earns the floor back on failure; one that dies
-// immediately keeps climbing. Always jittered, like the relay's Rust twin (`_shared/relay/src/backoff.rs`): every
+// immediately keeps climbing. Always jittered, like the relay's Rust twin (`_shared/relay/src/backoff.blood`): every
 // client of one daemon drops at the same instant when it restarts, and a fixed schedule would bring them all back on
 // the same tick.
 export const createBackoff = ({ floorMs, capMs, stableMs, random = Math.random }: BackoffOptions): Backoff => {

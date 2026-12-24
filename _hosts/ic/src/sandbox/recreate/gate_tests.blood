@@ -1,0 +1,44 @@
+namespace ic.sandbox.recreate
+
+test "the swap gate is silent without its variable" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        hold_at_swap_gate()
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "the swap gate lets an unheld swap straight through" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_SWAP_GATE", "/tmp/gate.hold")
+        hold_at_swap_gate()
+        assert std.sys.Stdio.Capture.stdout_text()? == "@intentic-rebuild-swap\n"
+    }
+}
+
+/// A clock at whose third pause the owner lets the swap through.
+priv layer LetThrough: std.sys.Clock needs { std.sys.Fs } {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 { 0 }
+    fn sleep(d: std.time.Duration) {
+        let _ = (try ic.files.append("/tmp/pauses", std.bytes.of_str("."))).is_ok()
+        if (ic.files.text("/tmp/pauses") ?? "").len() == 3 { let _ = (try std.sys.Fs.remove("/tmp/gate.hold")).is_ok() }
+    }
+}
+
+test "the swap gate holds until its file goes" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_SWAP_GATE", "/tmp/gate.hold")
+        std.sys.Fs.make_dir_all("/tmp")?
+        ic.files.write("/tmp/gate.hold", [])?
+        provide { LetThrough } { hold_at_swap_gate() }
+        assert std.sys.Stdio.Capture.stdout_text()? == "@intentic-rebuild-waiting\n@intentic-rebuild-swap\n"
+        assert ic.files.text("/tmp/pauses") == .Some("...")
+    }
+}
+
+test "the swap gates path expands a quoted home" {
+    assert swap_gate_path("~/.intentic/logs/x.hold", .Some("/home/me")) == "/home/me/.intentic/logs/x.hold"
+    assert swap_gate_path("/abs/x.hold", .Some("/home/me")) == "/abs/x.hold"
+    assert swap_gate_path("~/x.hold", .None) == "~/x.hold"
+}

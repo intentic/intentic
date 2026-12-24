@@ -1,0 +1,127 @@
+namespace cast.win.select
+
+/// The adapters of a computer, for the order of what is tried.
+layer Adapters(all: Vec<cast.win.displays.Adapter>): cast.win.displays.Displays {
+    fn outputs() -> Vec<cast.win.displays.Output> { [] }
+    fn named() -> Vec<cast.win.displays.Named> { [] }
+    fn adapters() -> Vec<cast.win.displays.Adapter> { all.clone() }
+}
+
+fn adapter(vendor: u32, luid: i64) -> cast.win.displays.Adapter {
+    cast.win.displays.Adapter { name: "GPU $luid", vendor, luid, software: false }
+}
+
+fn monitor_on(a: cast.win.displays.Adapter) -> cast.win.displays.Display {
+    cast.win.displays.Display {
+        id: "m", name: "Panel", gdi: "A", rect: cast.win.displays.Rect { left: 0, top: 0, right: 640, bottom: 480 }, scale: 1.0,
+        primary: true, monitor: 1, adapter: a.clone(),
+    }
+}
+
+fn order(own: cast.win.displays.Adapter, want: Want) -> Vec<str> needs { cast.win.displays.Displays } {
+    ["${c.label} on ${c.adapter.luid}" for c in candidates(monitor_on(own), want)]
+}
+
+test "what is tried, on each kind of computer" {
+    let (nvidia, intel): (cast.win.displays.Adapter, cast.win.displays.Adapter) =
+        (adapter(cast.win.displays.NVIDIA, 1), adapter(cast.win.displays.INTEL, 2))
+    let basic: cast.win.displays.Adapter = cast.win.displays.Adapter { software: true, ..adapter(0x1414, 3) }
+    provide { Adapters([intel.clone(), nvidia.clone(), basic.clone()]) } {
+        assert order(nvidia, .Auto) == ["nvenc on 1"] && order(nvidia, .Nvenc) == ["nvenc on 1"]
+        // NVIDIA's own encoder behind Media Foundation is never asked for.
+        assert order(nvidia, .Mf).is_empty()
+        assert order(intel, .Auto) == ["mf (GPU 2) on 2", "nvenc via memory on 1"]
+        assert order(intel, .Mf) == ["mf (GPU 2) on 2"] && order(intel, .Nvenc) == ["nvenc via memory on 1"]
+        assert order(intel, .Openh264).is_empty() && order(basic, .Auto).is_empty()
+    }
+    assert Want.of(.Some("nvenc")) == .Nvenc && Want.of(.Some("mf")) == .Mf && Want.of(.Some("openh264")) == .Openh264
+    assert Want.of(.Some("NVENC")) == .Auto && Want.of(.Some("")) == .Auto
+    assert Want.of(.None) == .Auto
+}
+
+test "a test that passed is kept, and one that failed is run again after a minute" {
+    provide { std.sys.Clock.Test } {
+        provide { Tested.Kept } {
+            assert Tested.before(.Nvenc, 1) is .None && Tested.passed() == ["openh264"]
+            Tested.keep(.Nvenc, 1, "")
+            Tested.keep(.MediaFoundation, 2, "no")
+            assert Tested.before(.Nvenc, 1) == .Some("") && Tested.before(.MediaFoundation, 2) == .Some("no")
+            assert Tested.before(.Nvenc, 2) is .None
+            std.sys.Clock.Test.advance(std.time.nanos(60_001 * MS))
+            assert Tested.before(.Nvenc, 1) == .Some("") && Tested.before(.MediaFoundation, 2) is .None
+            Tested.keep(.MediaFoundation, 2, "")
+            assert Tested.passed() == ["mf", "nvenc", "openh264"]
+        }
+    }
+}
+
+/// A computer with no NVIDIA driver.
+layer NoDriver: cast.nvenc.Driver {
+    fn load(ordinal: i32) -> cast.nvenc.Gpu fails { cast.encoder.EncoderError } { fail .Refused { why: "no NVIDIA driver" } }
+    fn open(gpu: cast.nvenc.Gpu, setup: cast.nvenc.Setup, rate: cast.nvenc.RateControl) -> u64
+        fails { cast.encoder.EncoderError } {
+        fail .Refused { why: "no" }
+    }
+    fn close(session: u64) {}
+    fn headers(session: u64) -> Vec<u8> fails { cast.encoder.EncoderError } { [] }
+    fn rate(session: u64, rate: cast.nvenc.RateControl) fails { cast.encoder.EncoderError } {}
+    fn upload(session: u64, data: [u8], planes: cast.nvenc.Planes) fails { cast.encoder.EncoderError } {}
+    fn encode(session: u64, shot: cast.nvenc.Shot) -> cast.nvenc.Coded fails { cast.encoder.EncoderError } {
+        fail .Refused { why: "no" }
+    }
+    fn take(session: u64, mut out: [u8]) fails { cast.encoder.EncoderError } {}
+}
+
+fn no_settings() -> Settings needs {} {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.empty()) } { Settings.of_environment() }
+}
+
+/// What a computer with an Intel GPU, and an NVIDIA one without a driver, sends its monitor with.
+fn chosen(m: cast.win.mft.Model, own: i64) -> Choice
+    needs { Tested, cast.win.gpu.Gpus, cast.win.gpu.Notes, std.sys.Clock, std.sys.Clock.TestControl } {
+    provide {
+        Adapters([adapter(cast.win.displays.NVIDIA, 9)]), cast.win.mft.Transform.Staged(m), NoDriver, cast.win.gpu.Words.Plain,
+        std.Log.Null,
+    } { choose(monitor_on(adapter(cast.win.displays.INTEL, own)), no_settings()) }
+}
+
+test "the first that passes is taken, and why the others were not is told" {
+    provide { std.sys.Clock.Test, cast.win.gpu.Gpus.Staged } {
+        provide { Tested.Kept } {
+            let c: Choice = chosen(cast.win.mft.real(0), 7)
+            assert c.label == "mf (GPU 7)" && c.kinds == [.MediaFoundation, .Openh264] && c.luid == .Some(7)
+            assert c.adapter == "GPU 7" && c.passed_over.is_empty()
+            // Five pictures, two textures, and nothing left of them.
+            let told: str = cast.win.gpu.Notes.told()
+            assert told.split(", ").count({ s => s.starts_with("give") }) == 5
+            assert told.split(", ").count({ s => s.starts_with("free") }) == 2 && told.ends_with("gpu 1 off")
+            // It is not tested twice.
+            assert chosen(cast.win.mft.real(0), 7).label == "mf (GPU 7)" && cast.win.gpu.Notes.told() == ""
+        }
+        provide { Tested.Kept } {
+            let c: Choice = chosen(cast.win.mft.real(1), 7)
+            assert c.label == "openh264" && c.kinds == [.Openh264] && c.luid is .None
+            assert c.passed_over.len() == 2 && c.passed_over[1].0 == "nvenc via memory"
+            assert c.passed_over[1].1.contains("no NVIDIA driver")
+        }
+    }
+}
+
+test "what a test refuses" {
+    let whole: [u8] = [0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 1, 0, 0, 1, 0x65, 1]
+    let (key, delta): (cast.encoder.Encoded, cast.encoder.Encoded) = (
+        cast.encoder.Encoded { keyframe: true, qp: .None, crf_avg: 0.0 },
+        cast.encoder.Encoded { keyframe: false, qp: .None, crf_avg: 0.0 })
+    let p: [u8] = [0, 0, 1, 0x41, 1]
+    assert (try judge(0, key, whole)).is_ok() && (try judge(4, key, whole)).is_ok() && (try judge(1, delta, p)).is_ok()
+    let cases: Vec<(u32, cast.encoder.Encoded, Vec<u8>, str)> = [
+        (0u32, key, [1u8, 2, 3, 4, 5], "the first access unit is not Annex B"),
+        (0, key, [0u8, 0, 1, 0x65, 1], "the first access unit is no IDR with SPS and PPS (NAL types [5])"),
+        (2, delta, [], "picture 2 came back empty: the encoder holds pictures back"),
+        (3, key, [0u8, 0, 1, 0x65, 1], "picture 3 was a keyframe nobody asked for (NAL types [5])"),
+        (4, delta, [0u8, 0, 1, 0x41, 1], "an IDR on demand came back without SPS and an IDR slice (NAL types [1])"),
+    ]
+    for (n, e, au, want) in cases {
+        assert (try judge(n, e, au)).err() is .Some(.Refused { why }) && why == want
+    }
+}

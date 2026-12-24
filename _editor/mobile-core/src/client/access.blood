@@ -1,0 +1,76 @@
+/// What this person may do in each sandbox, as its daemon says it (`GET /members/self`), kept per sandbox so a cold start with no
+/// network opens the right shell. Somebody given their assistant and nothing else (the contract's `agents: "home"`) has one conversation
+/// there, whose id only the daemon says (`GET /agents/home`) and which their first message opens. The daemon is the fence; this only
+/// spares them screens it would refuse.
+///
+/// Read as the link comes up, and so again after every change: the daemon cuts a person's streams when their access is changed, and the
+/// link dials it afresh.
+namespace mobile
+
+fn access_key(sandbox: str) -> str { "access:$sandbox" }
+
+/// What `sandbox` last said this person may do there; none before it has.
+fn access(core: Core, sandbox: str) -> Option<mobile.bridge.SandboxAccess> needs { Process, mobile.store.Sqlite } {
+    kept_json<mobile.bridge.SandboxAccess>(core, access_key(sandbox))
+}
+
+/// The conversation this person has with their assistant in `sandbox`, when that is all they have there.
+fn assistant(core: Core, sandbox: str) -> Option<str> needs { Process, mobile.store.Sqlite } {
+    if access(core, sandbox) is .Some(.Assistant { conversation, .. }) { .Some(conversation.clone()) } else { .None }
+}
+
+/// Reads and keeps what `answer`, the daemon's to [[mobile.wire.SELF]], says of this person. A sandbox that will not say leaves what it said
+/// before; one that never has fails, so a guest's link tries again rather than go live with no shell to show.
+fn note_access(core: Core, summary: mobile.wire.SandboxSummary, d: Daemon, answer: Result<mobile.net.Told, mobile.session.SessionError>, errand: mobile.net.Errand) needs { Means } fails { mobile.net.HttpError } {
+    let before = access(core, summary.id)
+    let said: mobile.bridge.SandboxAccess = match (try access_in(core, summary, d, answer, before is .None, errand)) {
+        .Ok(said) => said
+        .Err(why) => {
+            if before is .None && summary.tier_here() is .Guest { fail why }
+            note("access on ${summary.id}: ${why.message()}")
+            return
+        }
+    }
+    if before == .Some(said.clone()) { return }
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            keep_json(core, access_key(summary.id), said)
+            say_sandboxes(core, s)
+        }
+    }
+}
+
+priv fn access_in(core: Core, summary: mobile.wire.SandboxSummary, d: Daemon, answer: Result<mobile.net.Told, mobile.session.SessionError>, first: bool, errand: mobile.net.Errand) -> mobile.bridge.SandboxAccess needs { Means } fails { mobile.net.HttpError } {
+    let told: mobile.net.Told = match answer {
+        .Ok(told) => told.clone()
+        .Err(.Http(why)) => {
+            // A daemon from before it said this, so from before anybody could have their assistant alone.
+            if first && why is .Status { status, .. } && status == 404 { return .Full }
+            fail why.clone()
+        }
+        .Err(why) => fail .Network(why.message())
+    }
+    let person = told.read<mobile.wire.MemberSelf>()?
+    // The platform's list is from before the change: what else the app shows by role follows it too.
+    if person.tier != summary.tier_here() { start_refresh(core, errand) }
+    if !person.assistant_only() { return .Full }
+    let home = mobile.net.ask(d.ask(get(mobile.wire.HOME.path)), errand)?.read<mobile.wire.HomeConversation>()?
+    .Assistant { conversation: home.conversation_id, opened: home.agent is .Some(_) }
+}
+
+priv fn start_refresh(core: Core, errand: mobile.net.Errand) needs { Tasks } {
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { Tasks.start(core, .Refresh { errand: s.visit.share() }) } }
+}
+
+/// The roster shows the assistant's conversation: the first message has opened it, from here or elsewhere.
+fn assistant_opened(core: Core, s: State, sandbox: str, agents: [mobile.wire.AgentSummary]) needs { Events, Process, mobile.store.Sqlite } {
+    let .Some(.Assistant { conversation, opened }) = access(core, sandbox) else { return }
+    if opened { return }
+    for agent in agents {
+        if agent.id == conversation {
+            let now_open: mobile.bridge.SandboxAccess = .Assistant { conversation: conversation.clone(), opened: true }
+            keep_json(core, access_key(sandbox), now_open)
+            return say_sandboxes(core, s)
+        }
+    }
+}

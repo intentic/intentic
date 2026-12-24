@@ -1,0 +1,46 @@
+namespace tunnel
+
+// The contract's test holds `bulk` to what the daemon announces today and every case to the lane its own router gives it,
+// so this reading of the announcement and the daemon's router cannot disagree.
+test "every request in the shared fixture rides the lane the daemon's announcement gives it" {
+    provide { std.sys.Host } {
+        let f: Fixture = fixture()?
+        assert f.bulk.len() > 5
+        assert f.lanes.len() > 20
+        let routes: BulkRoutes = BulkRoutes.parse(announce(f.bulk))
+        assert routes.routes.len() == f.bulk.len()
+        for case in f.lanes {
+            let lane: Lane = if routes.carries(case.host, case.method, case.path) { .Bulk } else { .Interactive }
+            assert lane.name() == case.lane
+        }
+    }
+}
+
+test "an announcement reads back its params, its tail and nothing malformed" {
+    let routes: BulkRoutes = BulkRoutes.parse("GET /files/{id}/raw, ALL /mirror/*, bogus, POST no-slash, get /diff/raw")
+    assert routes.routes.len() == 3
+    let daemon: str = "sandbox-abcdef012345.sbx.test"
+    assert routes.carries(daemon, "GET", "/files/abc/raw?x=1")
+    assert routes.carries(daemon, "HEAD", "/files/abc/raw")
+    assert !routes.carries(daemon, "GET", "/files//raw")
+    assert !routes.carries(daemon, "GET", "/files/abc/raw/more")
+    assert !routes.carries(daemon, "GET", "/files/abc")
+    assert routes.carries(daemon, "DELETE", "/mirror/a/b")
+    assert !routes.carries(daemon, "DELETE", "/mirror")
+    assert routes.carries(daemon, "get", "/diff/raw")
+    assert routes.carries(daemon, "OPTIONS", "/diff/raw")
+    assert !routes.carries(daemon, "POST", "/diff/raw")
+    assert !routes.carries(daemon, "GET", "/agents")
+    assert !routes.carries(daemon, "OPTIONS", "*")
+    assert routes.carries("preview-web-abcdef012345.sbx.test", "GET", "/")
+    assert routes.carries("elsewhere.test", "GET", "/")
+    assert BulkRoutes.parse("").is_empty()
+    assert BulkRoutes.parse("GET ,/, ,GET").is_empty()
+}
+
+test "a socket is interactive unless it names the bulk lane" {
+    assert Lane.named(.Some("bulk")) == .Bulk
+    assert Lane.named(.Some("interactive")) == .Interactive
+    assert Lane.named(.Some("anything")) == .Interactive
+    assert Lane.named(.None) == .Interactive
+}

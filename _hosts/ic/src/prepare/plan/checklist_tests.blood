@@ -1,0 +1,95 @@
+namespace ic.prepare.plan
+
+/// What the row of `area` says.
+priv fn state(rows: [Row], area: str) -> Option<RowState> {
+    for row in rows { if row.area == area { return .Some(row.state.clone()) } }
+    .None
+}
+
+// THE CHECKLIST'S THIRD STATE, which is the whole reason it is not just "the failures, inverted".
+test "rows below a blocker are unjudged rather than passed" {
+    let facts = Facts {
+        virtualization_firmware: .Some(false),
+        free_gib: .Some(500),
+        engine: .DockerDesktop,
+        ..bare()
+    }
+    let rows = checklist(facts)
+    assert state(rows, "This device") == .Some(.Ok)
+    assert state(rows, "Hardware virtualization").get()? is .Failed { .. }
+    assert state(rows, "WSL2") == .Some(.Unjudged)
+    assert state(rows, "Docker Desktop") == .Some(.Unjudged)
+    assert state(rows, "Free disk space") == .Some(.Ok)
+}
+
+test "a healthy machine draws the rows of its own engine as fine, and none of the other's" {
+    let shared = ["This device", "Hardware virtualization", "No restart pending", "WSL2", "Free disk space"]
+    let desktop = ["Docker Desktop", "Permission to use Docker", "Docker's engine"]
+    for (engine, there, absent) in [
+        (ic.engine.Kind.DockerDesktop, desktop.to_vec(), ["the intentic engine"].to_vec()),
+        (ic.engine.Kind.Intentic, ["the intentic engine"].to_vec(), desktop.to_vec()),
+    ] {
+        let rows = checklist(Facts { engine, engine_installed: true, engine_running: true, ..healthy() })
+        assert rows.len() == shared.len() + there.len()
+        for area in shared { assert state(rows, area) == .Some(.Ok) }
+        for area in there { assert state(rows, area) == .Some(.Ok) }
+        for area in absent { assert state(rows, area) is .None }
+    }
+}
+
+test "a restart Windows waits for is told of, and no row denies it" {
+    let waiting = Facts { reboot_pending: true, ..healthy() }
+    let rows = checklist(waiting)
+    assert rows.len() == checklist(healthy()).len() - 1
+    assert state(rows, "No restart pending") is .None
+    assert advisories(waiting).any({ note => note.contains("waiting to restart") })
+}
+
+test "a failing row carries the problem that made it fail" {
+    let facts = Facts {
+        docker_desktop_path: "",
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        engine: .DockerDesktop,
+        ..healthy()
+    }
+    let rows = checklist(facts)
+    let .Some(.Failed { problem }) = state(rows, "Docker Desktop") else { fail ic.Fail { said: "drawn as fine" } }
+    assert problem.contains("not installed")
+    // Nothing blocked, so the rows either side are still judged normally.
+    assert state(rows, "WSL2") == .Some(.Ok)
+}
+
+/// Every id the classifier can produce has a home on the checklist — otherwise a real failure is drawn as
+/// a passing row, which is the worst outcome this file has.
+test "every requirement id belongs to an area" {
+    let known: Vec<str> = []
+    for area in areas() { for id in area.ids { known.push(id.clone()) } }
+    for id in [
+        "arch",
+        "windows-version",
+        "windows-edition",
+        "memory",
+        "slat",
+        "virtualization",
+        "nested-virtualization",
+        "pending-restart",
+        "wsl-features",
+        "wsl-kernel",
+        "docker-desktop",
+        "docker-path",
+        "docker-users",
+        "docker-running",
+        "docker-linux-containers",
+        "engine",
+        "engine-start",
+        "engine-move",
+        "disk-space",
+    ] {
+        assert known.contains(id)
+    }
+    for id in BLOCKING {
+        assert known.contains(id)
+    }
+}

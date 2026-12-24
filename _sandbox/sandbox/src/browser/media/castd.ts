@@ -21,9 +21,10 @@ export type Castd = CastdProcess;
 
 // The image installs castd here, beside its patched Xvfb and x264 (the core Dockerfile).
 export const IMAGE_CASTD = "/opt/castd/bin/castd";
-// A developer's build in the checkout (`cargo build --release` in _sandbox/castd, the sandbox package's sibling). An
-// installed daemon (the image's /opt/sandbox) has no such sibling, and the path names nothing there.
-const devCastd = (): string => join(packageRoot(import.meta.url), "../castd/target/release/castd");
+// A developer's build in the checkout (`_tools/blood/build.sh linux-x64 castd.main _sandbox/castd/dist-bin/castd`, the
+// sandbox package's sibling). An installed daemon (the image's /opt/sandbox) has no such sibling, and the path names
+// nothing there.
+const devCastd = (): string => join(packageRoot(import.meta.url), "../castd/dist-bin/castd");
 
 // Where castd is: `INTENTIC_CASTD` when set (empty turns castd off), else the image's, else a dev build; undefined when
 // there is none.
@@ -47,7 +48,8 @@ export const castSessionOf = (key: string): string => {
     return `cast-${stem}-${createHash("sha256").update(key).digest("hex").slice(0, 8)}`;
 };
 
-// When the daemon last dropped every castd's viewers (dropCastdViewers), carried to a castd started after it.
+// The time a token has to be minted at or after to count since the last drop of every castd's viewers (dropCastdViewers),
+// carried to a castd started after it.
 let droppedAt = 0;
 
 export const castdDroppedAt = (): number => droppedAt;
@@ -126,7 +128,8 @@ export const castdOf = (key: string): CastdProcess | undefined => casts.get(key)
  * started later refuses those tokens too (`--not-before`). Answers how many sockets were ended.
  */
 export const dropCastdViewers = async (reason: string, now: number = Date.now()): Promise<number> => {
-    droppedAt = Math.max(droppedAt, now);
+    // One minted in this very millisecond came before the drop.
+    droppedAt = Math.max(droppedAt, now + 1);
     const dropped = await Promise.all([...casts.values()].map((castd) => castd.control.dropViewers({ reason })));
     return dropped.reduce<number>((sum, count) => sum + (count ?? 0), 0);
 };

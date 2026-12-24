@@ -1,0 +1,286 @@
+/// THE RUN LINE A RECREATE ENDS IN: the target image is asked for its own run command, with the old container's
+/// environment, mounts and shape in the question.
+namespace ic.sandbox.recreate
+
+/// What a recreate starts, and what it leaves behind.
+struct Line {
+    request: ic.contract.RunRequest
+    env_nul: Vec<u8>
+    seeds: Vec<ic.contract.Seed>
+    /// The optional extras this host was asked about, and those it cannot honour.
+    probes: Vec<ic.contract.Probe>
+    unsupported: Vec<str>
+    /// The run line the image answered, and that line as it is run, with ic's own options on it.
+    asked: Vec<str>
+    argv: Vec<str>
+    /// ic's own options, for a second attempt's line.
+    stamps: Vec<str>
+    /// The swap the new container carries.
+    swap: Option<str>
+    /// Whether the container being replaced was given an at-rest key.
+    key_was_given: bool
+    /// Docker Compose runs the container, and keeps running its replacement.
+    composed: bool
+    new_base_id: Option<str>
+    left_version: Option<str>
+    /// The image id and the environment hash the container runs with now.
+    left_running: Option<str>
+    left_hash: Option<str>
+    /// The rollback list once the swap has taken.
+    previous: Option<ic.record.Pin>
+    kept: Vec<ic.record.Pin>
+}
+
+/// The old container's environment, with what the caller asked to change laid over it.
+///
+/// A container's env is fixed for its life, so REPLAYING it means every allowlisted value is immutable until the owner
+/// runs the whole connect wizard again: a heavy price for changing one string, and an impossible one for a value that
+/// did not exist when the container was created. INTENTIC_SET_ENV is the way out: NAME=VALUE per line, FIRST because
+/// the contract resolves each name to its first occurrence, so what the caller asked for beats what the old container
+/// carried. Only the contract's allowlist survives, so nothing else in the caller's shell can leak into the container.
+/// What the container has from its image is not replayed ([[ic.docker.given_env_nul]]).
+priv fn replayed_env(container: str) -> Vec<u8> needs { ic.docker.Cli } fails { ic.Fail } {
+    let env = ic.docker.given_env_nul(container)?
+    let merged: Vec<u8> = []
+    for line in (std.sys.Env.var("INTENTIC_SET_ENV") ?? "").lines() { merged.append_move(framed(line)) }
+    merged.append_move(env)
+    merged
+}
+
+/// A value of a NUL-framed environment.
+priv fn framed(pair: str) -> Vec<u8> {
+    let bytes = std.bytes.of_str(pair)
+    bytes.push(0)
+    bytes
+}
+
+/// The at-rest key and the mounts of the new container: the shared logins, the key, the previous key, the checkout's
+/// own trees and the Nix store.
+struct Mounted {
+    mounts: Vec<str> = []
+    key: ic.sandbox.at_rest.Source
+    key_was_given: bool
+}
+
+priv fn mounted(run: Run, subject: Subject, composed: bool, mut env_nul: Vec<u8>) -> Mounted
+    needs { ic.Device } fails { ic.Fail }
+{
+    let slug = subject.slug.clone()
+    let container = subject.container.clone()
+    let mounts: Vec<str> = []
+    // The logins are a mount and an env value together: the env alone would point the daemon at an empty folder of the
+    // container's own, stranding the shared credentials.
+    let auth = ic.docker.mount_source(container, ic.sandbox.at_rest.AUTH_MOUNT)
+    if auth is .Some(source) { mounts.push("$source:${ic.sandbox.at_rest.AUTH_MOUNT}") }
+    // THE AT-REST KEY FOLLOWS THE SANDBOX: the one its container mounts is replayed, and a sandbox with none gets ic's
+    // own, made here on the first recreate that applies, unless its owner opted out. An operator's own file is taken
+    // only for a sandbox that has no key yet: changing a key is a rotation, which needs the old one beside it.
+    let mounted_key = ic.docker.mount_source(container, ic.sandbox.at_rest.KEY_MOUNT)
+    let given: Option<str> = .None
+    if mounted_key is .None {
+        given = ic.sandbox.at_rest.host_file(ic.sandbox.at_rest.HOST_FILE_ENV)?
+    } else if run.applies() && (std.sys.Env.var(ic.sandbox.at_rest.HOST_FILE_ENV) ?? "").len() > 0 {
+        ic.ui.Screen.warn(
+            "${ic.sandbox.at_rest.HOST_FILE_ENV} is not used: $slug has an at-rest key already. Changing it is a rotation (the ic README says how).",
+        )
+    }
+    // A container Docker Compose runs gets no key its Compose file does not mount.
+    let old = ic.sandbox.at_rest.Old { mounted: mounted_key, env: env_nul.clone(), compose: composed }
+    let key = ic.sandbox.at_rest.decide(slug, .Some(old), auth, given)?
+    ic.sandbox.at_rest.prepare(key, slug, auth, run.applies())?
+    if key.mount()? is .Some(bind) { mounts.push(bind) }
+    // Whether the daemon being replaced was given a key, read before this run names one for its successor.
+    let key_was_given = ic.sandbox.at_rest.env_value(env_nul, ic.sandbox.at_rest.KEY_ENV) is .Some(_)
+    if key.is_on() { env_nul = ic.sandbox.at_rest.with_key_env(env_nul) }
+    // A previous key handed to this run replaces the one the container mounts; without one, that one is replayed.
+    let previous_mount = "${ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT}:ro"
+    if run.previous_key is .Some(path) {
+        mounts.push(ic.docker.bind_spec(path, previous_mount)?)
+        env_nul = ic.sandbox.at_rest.with_previous_key_env(env_nul)
+    } else if ic.docker.mount_source(container, ic.sandbox.at_rest.PREVIOUS_KEY_MOUNT) is .Some(previous) {
+        mounts.push("$previous:$previous_mount")
+    }
+    mounts.append_move(dev_mounts())
+    // The sandbox's own Nix store, from the first recreate on: an empty volume until it is used.
+    mounts.push(ic.sandbox.nix_store.mount(slug))
+    Mounted { mounts, key, key_was_given }
+}
+
+/// Everything the target image has to say about how it is run, and what is pinned of the build being left. Nothing has
+/// been recorded or stopped when this ends; a run that only checks a shape has not pinned anything either.
+fn line_for(run: Run, subject: Subject, target: Target, log: ic.logfile.Log) -> Line needs { ic.Device } fails { ic.Fail } {
+    let slug = subject.slug.clone()
+    let container = subject.container.clone()
+    let saved = subject.saved.clone()
+    let env_nul = replayed_env(container)?
+
+    // A CONTAINER FROM BEFORE THE SIDE STAMPS IS ADOPTED BY THE SIDE RECREATING IT. A replay carries the old env as it
+    // was, so a container made before HOST_PLATFORM stayed everyone's for good: two keepers, two probation watches.
+    // Whatever the old container names is kept; what it does not name is this side's.
+    let named: Option<ic.sandbox.side.Side> = .None
+    if ic.sandbox.side.stamp_in(env_nul) is .Of { side } { named = .Some(side) }
+    let stamp = restamp(named, ic.sandbox.side.here())
+    if stamp.add_platform is .Some(platform) {
+        env_nul.append_move(framed("HOST_PLATFORM=$platform"))
+        if run.applies() {
+            ic.ui.Screen.note("$slug named no side of this computer; ic on ${stamp.side.name()} keeps it from now on.")
+        }
+    }
+    let stamps = stamp_args(slug, stamp)
+
+    // A container Docker Compose runs stays Compose's: the replacement inherits its labels.
+    let compose_labels = ic.sandbox.compose.labels_of(container)
+    let composed = compose_labels.owned()
+    let on = mounted(run, subject, composed, mut env_nul)?
+    stamps.append_move(ic.sandbox.at_rest.stamp(on.key))
+
+    let runtime = runtime_lines(target.overlay)
+    // THE OWNER'S OWN DIRECTIVES, the second source beside the recipe's: what the container carries now.
+    let host_runtime = ic.sandbox.at_rest.env_value(env_nul, HOST_RUNTIME_ENV) ?? ""
+    let shape = target_shape(run.mode, saved, container)
+    if saved.desired is .Some(waiting) && run.applies() {
+        ic.ui.Screen.stage(.Check, "applying the shape saved for this restart — ${waiting.describe()}.")
+    }
+    let seeds: Vec<ic.contract.Seed> = []
+    if shape is .Some(wanted) {
+        let (tokens, asks) = reshape_seeds(wanted.as_ask(), host_runtime)
+        host_runtime = tokens
+        seeds = asks
+    }
+    // THE SWAP the new container carries: the shape's when this recreate applies one, else the one the container runs
+    // with, which a live reshape may have changed without touching its env. Put into the env the contract replays rather
+    // than seeded on the probe like the caps: an image whose contract lists SANDBOX_SWAP replays it from here and sizes
+    // `--memory-swap` by it, and one from before it never sees it, which is why [[ic.shape.swap_stamp]] puts it on the
+    // run line itself when the contract left it off.
+    let carried = if shape is .Some(wanted) { wanted.clone() } else { ic.sandbox.desired.running(container) }
+    env_nul = ic.shape.with_swap_env(env_nul, carried.swap)
+    // THE CAPS a live reshape moved with `docker update`, which left the env as the container was made: a recreate that
+    // applies no shape of its own replays the env, so it is handed the caps the container runs with. Only where the
+    // override names them, so a container that was never resized replays its env untouched.
+    if shape is .None && ic.sandbox.containment.live_override(container) is .Some(live) && live.names_caps() {
+        env_nul = ic.shape.with_caps_env(env_nul, carried)
+    }
+    // Which asks this host cannot honour, probed through the image (the list lives in the run contract), so the sandbox
+    // starts without an optional extra instead of `docker run` refusing the whole launch.
+    let probes: Vec<ic.contract.Probe> = if runtime.len() == 0 && host_runtime.len() == 0 {
+        []
+    } else {
+        ic.contract.host_probes(target.image, runtime, host_runtime, log)
+    }
+    let unsupported = ic.contract.unsupported_on_this_host(probes, target.image)
+    // The resolvers the container was created with: dropped, a restricted network's sandbox loses its split-horizon
+    // names. `HostConfig` is docker's key: under any other name the template errors and the resolvers are dropped.
+    let dns = ic.docker.inspect(container, "{{join .HostConfig.Dns \" \"}}")
+    if dns is .Some("") { dns = .None }
+
+    let new_base_id = ic.docker.image_id(target.base_image)
+    stamps.append_move(ic.sandbox.compose.carry_args(compose_labels, env_nul))
+    if run.applies() && composed {
+        let from = if compose_labels.working_dir() is .Some(dir) { " (from $dir)" } else { "" }
+        ic.ui.Screen.note(
+            "Docker Compose runs $slug$from: the new container stays Compose's, and keeps no parked copy once it is up.",
+        )
+        if ic.sandbox.compose.key_warning(slug, on.key) is .Some(line) { ic.ui.Screen.warn(line) }
+    }
+
+    let left_version = ic.sandbox.staged.container_version(container)
+    if left_version is .None { left_version = saved.current_version.clone() }
+    let left_running: Option<str> = if subject.applied is .Some(put_in) {
+        .Some(put_in.image_id.clone())
+    } else {
+        ic.docker.inspect(container, "{{.Image}}")
+    }
+    let left_hash = running_hash(subject)
+    let left = left_pin(
+        subject.old_base_id,
+        new_base_id,
+        slug,
+        left_version,
+        left_env(container, left_running, left_hash),
+    )
+    let targets = next_list(saved, target, left)
+    if run.applies() && left is .Some(pin) && subject.old_base_id is .Some(old) { pin_left(pin, old, left_running, log) }
+
+    let previous_image: Option<str> = if targets.previous is .Some(pin) { .Some(pin.image.clone()) } else { .None }
+    let request = ic.contract.RunRequest {
+        image: target.image.clone(),
+        slug: slug.clone(),
+        base_image: target.base_image.clone(),
+        channel: .Some(subject.channel.clone()),
+        // The daemon's Update card offers exactly what `ic sandbox rollback` will do: the record's own target, never
+        // the base tag that was replaced, a name whose meaning the registry moves.
+        previous_image,
+        environment_hash: target.env_hash.clone(),
+        runtime: if runtime.len() > 0 { .Some(runtime) } else { .None },
+        mounts: .Some(std.text.join(on.mounts, "\n")),
+        dns,
+        // Never on a recreate: the seed is a first-boot thing, already used on the volume this container keeps.
+    }
+    let without = ic.contract.Without { unsupported: unsupported.clone() }
+    let asked = ic.contract.run_command(request, env_nul, without, seeds, log)?
+    let argv = with_stamps(asked, stamps, carried.swap)
+    Line {
+        request,
+        env_nul,
+        seeds,
+        probes,
+        unsupported,
+        asked,
+        argv,
+        stamps,
+        swap: carried.swap.clone(),
+        key_was_given: on.key_was_given,
+        composed,
+        new_base_id,
+        left_version,
+        left_running,
+        left_hash,
+        previous: targets.previous.clone(),
+        kept: targets.kept.clone(),
+    }
+}
+
+/// The image's run line with ic's own options on it, and the swap when the contract left it off.
+fn with_stamps(asked: [str], stamps: [str], swap: Option<str>) -> Vec<str> {
+    let extra = stamps.to_vec()
+    extra.append_move(ic.shape.swap_stamp(asked, swap))
+    ic.sandbox.labels.into_run(asked, extra)
+}
+
+/// THE SHAPE SAVED FOR THE NEXT RESTART rides on whichever recreate comes first: an update, a rollback, a rebuild, a
+/// restart, or a reshape, whose own ask is laid over it field by field.
+priv fn target_shape(mode: Mode, saved: ic.record.ChannelRecord, container: str) -> Option<ic.shape.Shape>
+    needs { ic.docker.Cli, std.sys.Fs }
+{
+    let .Reshape { ask } = mode else { return saved.desired.clone() }
+    let from = if saved.desired is .Some(waiting) { waiting.clone() } else { ic.sandbox.desired.running(container) }
+    .Some(from.with(ask))
+}
+
+/// The environment build being left, when the container runs one.
+priv fn left_env(container: str, running: Option<str>, hash: Option<str>) -> Option<LeftEnv>
+    needs { ic.docker.Cli, std.sys.Fs }
+{
+    let carried = hash?
+    // Copied out whether or not the image it runs could be read.
+    let recipe = (try ic.sandbox.copied.text(container, APPROVED_FILE)).ok() ?? .None
+    .Some(LeftEnv { running: running.clone()?, hash: carried.clone(), recipe })
+}
+
+/// What the record's rollback targets become: `previous` first, older builds behind it.
+priv fn next_list(saved: ic.record.ChannelRecord, target: Target, left: Option<ic.record.Pin>) -> ic.sandbox.versions.Targets
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Fs }
+{
+    // Every extra build kept is a whole image: on a machine already short of space only `previous` is.
+    let short = match ic.checks.check_disk() { .Warn { .. } | .Fail { .. } => true, _ => false }
+    let listed = if target.gone_pin is .Some(gone) { ic.sandbox.versions.without(saved, gone) } else { saved.clone() }
+    ic.sandbox.versions.next_targets(listed, left, target.base_image, if short { 0 } else { ic.record.MAX_KEPT })
+}
+
+/// Puts the build being left under its protected local tags, its base and its environment build.
+priv fn pin_left(pin: ic.record.Pin, old_base: str, running: Option<str>, log: ic.logfile.Log) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    if !ic.docker.ok(["tag", "$old_base", "${pin.image}"]) { log.line("the way back ${pin.image} could not be pinned") }
+    if pin.env_image is .Some(env) && running is .Some(image) && !ic.docker.ok(["tag", "$image", "$env"]) {
+        log.line("the way back $env could not be pinned")
+    }
+}

@@ -6,7 +6,7 @@ import { basename } from "node:path";
    computer's own, with no picture streamed and nothing installed there. Two hosts serve it:
    - Intentic OS: a listener of this sandbox's own in the compositor (ic's os/screen.rs), which frames its windows.
    - Windows, for a sandbox on Intentic's own engine: WSLg, the Wayland server WSL runs for that engine's distro, whose
-     windows Windows shows among its own (ic's engine/screen.rs). Only the Wayland socket is mounted, never WSLg's X
+     windows Windows shows among its own (ic's engine/screen.blood). Only the Wayland socket is mounted, never WSLg's X
      display, which would let one sandbox read another's windows and keys.
    Anywhere else there is no socket, and an app opens on the sandbox's own desktop, streamed into a Browsers tab. */
 export const SCREEN_SOCKET = "/run/intentic/screen/wayland-0";

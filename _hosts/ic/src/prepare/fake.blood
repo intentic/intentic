@@ -1,0 +1,70 @@
+/// What the setup's tests stand on: a Windows PC as its PowerShell describes it, and a person in front of Windows'
+/// permission prompt. The setup is the same code on every system, so these run everywhere.
+namespace ic.prepare.fake
+
+/// What happens to one permission prompt.
+@derive(Eq, Show)
+pub enum Prompt {
+    /// The person says no after so many seconds.
+    No { after: u64 },
+    /// Windows does not get to asking.
+    Broken { error: u32 },
+    /// The person says yes, and what runs leaves this in the log.
+    Yes { says: str },
+}
+
+/// Answers the prompts in turn, the last of them every one after it, and keeps the command lines in `/asked`. All of it
+/// is over before whoever waits beside it looks once: what is told meanwhile has its own test.
+pub layer Prompts(prompts: Vec<Prompt>): ic.win.Administrator needs { std.sys.Clock, std.sys.Fs } {
+    let turn: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex<u64>(0)
+
+    fn run(program: str, parameters: str, log: str) -> u32 fails { ic.win.NotElevated } {
+        let _ = try ic.files.append("/asked", "$program $parameters\n")
+        let at = turn.with_mutex { mut n =>
+            n += 1
+            n - 1
+        }
+        match prompts[std.num.min(at, prompts.len() - 1)] {
+            .No { after } => {
+                std.sys.Clock.sleep(std.time.seconds(after.to_i64()))
+                fail .Declined
+            },
+            .Broken { error } => fail .Refused { error },
+            .Yes { says } => {
+                std.sys.Clock.sleep(std.time.seconds(2))
+                let _ = try ic.files.append(log, "STEP:granted\r\n$says")
+                std.sys.Clock.sleep(std.time.seconds(3))
+                0
+            },
+        }
+    }
+}
+
+/// The command lines that asked for an administrator so far.
+pub fn asked() -> Vec<str> needs { std.sys.Fs } { (ic.files.text("/asked") ?? "").lines() }
+
+/// The command a script of the setup's is run as.
+pub fn command_of(script: str) -> str { ic.prepare.shell.command(script).line() }
+
+/// The next examination finds `facts`; the last one said is every later one's too.
+pub fn describes(facts: ic.prepare.plan.Facts) needs { bounded.Script } {
+    bounded.Script.on(command_of(ic.prepare.facts.probe_script()), bounded.said(jsonx.encode(facts)))
+}
+
+/// A PC with everything our engine needs and nothing of it: fast disk, WSL2 on, no Docker.
+pub fn ready_for_ours() -> ic.prepare.plan.Facts {
+    ic.prepare.plan.Facts {
+        build: 26200,
+        product_name: "Windows 11 Pro",
+        arch: .Some(ic.prepare.plan.ARCH_X64),
+        hypervisor_present: .Some(true),
+        slat: .Some(true),
+        service_vmcompute: true,
+        service_wsl: true,
+        wsl_status_ok: true,
+        wsl_version: "WSL version: 2.7.11.0",
+        free_gib: .Some(300),
+        user: "ada",
+        user_qualified: r"DESK\ada",
+    }
+}

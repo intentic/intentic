@@ -1,0 +1,200 @@
+/// Every session's hub, by session name: one tmux control client per session, started for its first viewer and ended with its last.
+///
+/// The program on whose loop this runs starts the client when `join` says so, passes what it writes to `output` and `stderr`, writes
+/// `pending` to its stdin, and says with `ended` when each end of it is over. `leave` and `output` answer whether the client is to be
+/// killed. That it has ended then is told the same way.
+namespace netd.term.hubs
+
+/// tmux's own words when it ends without an `%exit` saying any: its stderr, this much of it at most.
+priv const STDERR_MOST: u64 = 4096
+
+@derive(Copy, Eq, Show)
+priv enum Stage {
+    Running
+    /// The client said that it ends. It has not ended yet, and whoever joins meanwhile is told of the end with the others.
+    Ending
+    /// Over. It stays for as long as a viewer has something left to take.
+    Over
+}
+
+/// What there is to end of a control client. They come in any order: a client can be gone while its last words are still on their way.
+@derive(Copy, Eq, Show)
+pub enum Gone {
+    Stdout
+    Stderr
+    /// What it ended with, None when a signal ended it.
+    Client { code: Option<i32> }
+}
+
+priv struct Seat {
+    id: u64
+    session: str
+    hub: netd.term.hub.Hub
+    parser: netd.term.control.Parser
+    stage: Stage = .Running
+    /// What `%exit` said.
+    exit: Option<netd.term.outbox.End> = .None
+    stderr: Vec<u8> = []
+    read_out: bool = false
+    read_err: bool = false
+    gone: bool = false
+    code: Option<i32> = .None
+}
+
+pub struct Hubs {
+    priv seats: Vec<Seat> = []
+    priv made: u64 = 0
+    /// Lines typed with echo off are told to Node.
+    priv telling: bool
+}
+
+pub fn Hubs.new(telling: bool) -> Hubs { Hubs { telling } }
+
+@derive(Copy, Eq, Show)
+pub struct Joined {
+    pub hub: u64
+    /// Nobody watched the session: its control client is to be started now.
+    pub starts: bool
+}
+
+priv fn Hubs.place(h: Hubs, hub: u64) -> Option<u64> {
+    for i in 0..h.seats.len() { if h.seats[i].id == hub { return .Some(i) } }
+    .None
+}
+
+/// Seats a viewer at `session`'s hub. `shown` says whether it shows the pane yet.
+pub fn Hubs.join(mut h: Hubs, session: str, viewer: u64, grid: netd.term.outbox.Grid, shown: bool) -> Joined {
+    for i in 0..h.seats.len() {
+        if h.seats[i].stage != .Over && h.seats[i].session == session {
+            h.seats[i].hub.join(viewer, grid, shown)
+            return Joined { hub: h.seats[i].id, starts: false }
+        }
+    }
+    h.made += 1
+    // Only the editor's own sessions, where the person types, and only where Node can be told.
+    let watched: bool = h.telling && session.starts_with(netd.term.hidden.WEB_SESSION_PREFIX)
+    let hub: netd.term.hub.Hub = netd.term.hub.Hub.new(watched)
+    hub.join(viewer, grid, shown)
+    h.seats.push(Seat { id: h.made, session: session.clone(), hub, parser: netd.term.control.Parser.new() })
+    Joined { hub: h.made, starts: true }
+}
+
+/// A viewer's socket is gone. True when it was the last one: the control client is to be killed, and its hub is forgotten, so that
+/// the next to join starts another.
+pub fn Hubs.leave(mut h: Hubs, hub: u64, viewer: u64) -> bool {
+    let .Some(i) = h.place(hub) else { return false }
+    h.seats[i].hub.leave(viewer)
+    if !h.seats[i].hub.is_empty() || h.seats[i].stage == .Ending { return false }
+    let running: bool = h.seats[i].stage == .Running
+    let _ = try h.seats.swap_remove(i)
+    running
+}
+
+pub fn Hubs.input(mut h: Hubs, hub: u64, bytes: [u8]) needs { netd.native.Native } { if h.running(hub) is .Some(i) { h.seats[i].hub.input(bytes) } }
+
+pub fn Hubs.resize(mut h: Hubs, hub: u64, viewer: u64, grid: netd.term.outbox.Grid) { if h.running(hub) is .Some(i) { h.seats[i].hub.resize(viewer, grid) } }
+
+pub fn Hubs.away(mut h: Hubs, hub: u64, viewer: u64) { if h.running(hub) is .Some(i) { h.seats[i].hub.away(viewer) } }
+
+/// A socket took `Resync` from its outbox.
+pub fn Hubs.resync(mut h: Hubs, hub: u64, viewer: u64) { if h.running(hub) is .Some(i) { h.seats[i].hub.resync(viewer) } }
+
+priv fn Hubs.running(h: Hubs, hub: u64) -> Option<u64> {
+    let i: u64 = h.place(hub)?
+    if h.seats[i].stage == .Running { .Some(i) } else { .None }
+}
+
+/// What a viewer's socket sends next, `most` bytes of the pane at most.
+pub fn Hubs.take(mut h: Hubs, hub: u64, viewer: u64, most: u64) -> netd.term.outbox.Taken {
+    let .Some(i) = h.place(hub) else { return .Nothing }
+    h.seats[i].hub.take(viewer, most)
+}
+
+/// The viewers of `hub` with something new to take since this was last asked.
+pub fn Hubs.woken(mut h: Hubs, hub: u64) -> Vec<u64> {
+    let .Some(i) = h.place(hub) else { return [] }
+    h.seats[i].hub.woken()
+}
+
+/// What Node is to be told: each line the person typed with echo off since this was last asked.
+pub fn Hubs.told(mut h: Hubs, hub: u64) -> Vec<netd_wire.ToNode> {
+    let told: Vec<netd_wire.ToNode> = []
+    let .Some(i) = h.place(hub) else { return told }
+    for line in h.seats[i].hub.entered() { told.push(.HiddenLine { session: h.seats[i].session.clone(), prompt: line.prompt.clone(), value: line.value.clone() }) }
+    told
+}
+
+/// The terminal of the pane the session shows, once tmux has said it.
+pub fn Hubs.tty(h: Hubs, hub: u64) -> Option<str> {
+    let i: u64 = h.place(hub)?
+    h.seats[i].hub.tty()
+}
+
+/// What the control client's stdin has yet to be written.
+pub fn Hubs.pending(h: Hubs, hub: u64) -> [u8] {
+    let .Some(i) = h.running(hub) else { return b"" }
+    h.seats[i].hub.pending()
+}
+
+pub fn Hubs.wrote(mut h: Hubs, hub: u64, count: u64) { if h.place(hub) is .Some(i) { h.seats[i].hub.wrote(count) } }
+
+/// What the control client wrote. True when it says that it ends: it is to be killed, since nothing after that means anything.
+pub fn Hubs.output(mut h: Hubs, hub: u64, bytes: [u8]) -> bool {
+    let .Some(i) = h.running(hub) else { return false }
+    let events: Vec<netd.term.control.Event> = []
+    h.seats[i].parser.feed(bytes, mut events)
+    for event in move events {
+        if h.seats[i].hub.event(event) is .Some(exit) {
+            h.seats[i].exit = .Some(exit)
+            h.seats[i].stage = .Ending
+            return true
+        }
+    }
+    false
+}
+
+pub fn Hubs.stderr(mut h: Hubs, hub: u64, bytes: [u8]) {
+    let .Some(i) = h.place(hub) else { return }
+    let room: u64 = STDERR_MOST - h.seats[i].stderr.len()
+    h.seats[i].stderr.push_bytes(if bytes.len() > room { bytes[..room] } else { bytes })
+}
+
+/// The control client could not be started.
+pub fn Hubs.failed(mut h: Hubs, hub: u64, error: str) {
+    if h.place(hub) is .Some(i) { h.over(i, netd.term.outbox.End { code: 1, reason: "could not start tmux: $error" }) }
+}
+
+/// One end of the control client is over. Its viewers are told once all three are, or at once when it had said that it ends.
+pub fn Hubs.ended(mut h: Hubs, hub: u64, what: Gone) {
+    let .Some(i) = h.place(hub) else { return }
+    match what {
+        .Stdout => h.seats[i].read_out = true,
+        .Stderr => h.seats[i].read_err = true,
+        .Client { code } => {
+            h.seats[i].gone = true
+            h.seats[i].code = code
+        },
+    }
+    let read: bool = h.seats[i].exit is .Some(_) || h.seats[i].read_out && h.seats[i].read_err
+    if h.seats[i].stage == .Over || !h.seats[i].gone || !read { return }
+    let words: Option<str> = h.seats[i].hub.attach_error()
+    let end: netd.term.outbox.End = if h.seats[i].exit is .Some(exit) {
+        netd.term.outbox.End { code: exit.code, reason: words ?? exit.reason.clone() }
+    } else {
+        let said: str = std.text.from_utf8_lossy(h.seats[i].stderr.view_of())
+        netd.term.outbox.End { code: h.seats[i].code ?? 1, reason: words ?? said.trim().clone() }
+    }
+    h.over(i, end)
+}
+
+/// Whether its viewers were told that the session's client is over, or nobody is left to be told.
+pub fn Hubs.is_over(h: Hubs, hub: u64) -> bool {
+    let .Some(i) = h.place(hub) else { return true }
+    h.seats[i].stage == .Over
+}
+
+priv fn Hubs.over(mut h: Hubs, i: u64, end: netd.term.outbox.End) {
+    h.seats[i].stage = .Over
+    h.seats[i].hub.end(end)
+    if h.seats[i].hub.is_empty() { let _ = try h.seats.swap_remove(i) }
+}

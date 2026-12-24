@@ -1,0 +1,88 @@
+namespace fetch
+
+/// Which of a request's limits ran out.
+@derive(Copy, Eq, Show)
+pub enum Limit {
+    /// Reaching the server: its name, a connection, and TLS.
+    Connect
+    /// Waiting for the next byte, either way.
+    Idle
+    /// The request as a whole, redirects and body included.
+    Total
+}
+
+/// Why a request brought no answer, or only part of one. `message` puts it into the words the tools print.
+@derive(Eq, Show)
+pub enum Error {
+    BadUrl(str)
+    BadHeader(str)
+    /// The name has no address; what the system's resolver said.
+    NoSuchHost(str)
+    Io(std.sys.IoKind)
+    Tls(awslc.tls.Error)
+    Timeout(Limit)
+    /// The server does not speak HTTP as it should.
+    Protocol(str)
+    /// The connection ended before the answer did.
+    Truncated
+    HeadTooLarge(u64)
+    BodyTooLarge(u64)
+    /// The body does not unpack.
+    Garbled(str)
+    TooManyRedirects
+    /// A redirect that asks for a streamed body again.
+    RedirectFailed
+    /// The proxy did not open a way through.
+    Proxy(str)
+    /// `Cancel.cancel` was called.
+    Cancelled
+    /// An answer that says no, for a caller to whom that is a failure (`Answer.checked`).
+    Status(u16)
+}
+
+pub fn Limit.name(limit: Limit) -> str {
+    match limit {
+        .Connect => "connect",
+        .Idle => "idle",
+        .Total => "global",
+    }
+}
+
+pub fn Error.message(error: Error) -> str {
+    match error {
+        .BadUrl(why) => "bad uri: $why",
+        .BadHeader(why) => "protocol: bad header: $why",
+        .NoSuchHost(why) => "io: failed to lookup address information: $why",
+        .Io(why) => "io: ${io_message(why)}",
+        .Tls(why) => "io: ${why.message()}",
+        .Timeout(limit) => "timeout: ${limit.name()}",
+        .Protocol(why) => "protocol: $why",
+        .Truncated => "io: Peer disconnected",
+        .HeadTooLarge(limit) => "response header is too big: more than $limit",
+        .BodyTooLarge(limit) => "the response body is larger than request limit: $limit",
+        .Garbled(why) => "gzip decompression failed: $why",
+        .TooManyRedirects => "too many redirects",
+        .RedirectFailed => "redirect failed",
+        .Proxy(why) => "CONNECT proxy failed: $why",
+        .Cancelled => "cancelled",
+        .Status(status) => "http status: $status",
+    }
+}
+
+/// Whether asking again could go better: the network's doing or a server having a bad moment, and not the request's.
+pub fn Error.is_passing(error: Error) -> bool {
+    match error {
+        .Status(status) => status == 408 || status == 429 || (status >= 500 && status < 600),
+        .NoSuchHost(_) | .Io(_) | .Tls(_) | .Timeout(_) | .Protocol(_) | .Truncated => true,
+        .BadUrl(_) | .BadHeader(_) | .HeadTooLarge(_) | .BodyTooLarge(_) | .Garbled(_) | .TooManyRedirects => false,
+        .RedirectFailed | .Proxy(_) | .Cancelled => false,
+    }
+}
+
+/// The system's words and its number.
+fn io_message(kind: std.sys.IoKind) -> str {
+    match kind {
+        .Other { code } => "${kind.message()} (os error $code)",
+        _ => kind.message(),
+    }
+}

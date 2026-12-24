@@ -1,0 +1,100 @@
+namespace reactor
+
+/// What stands on a connection, from the bottom up.
+@derive(Copy, Eq, Show)
+priv struct Stack { tls: bool, socket: bool, mux: bool, http: bool, two: bool }
+
+/// Sends `size` bytes up one stack and back down another, and answers how many came back before the end. Nothing else is said
+/// on the connection, so a stream that waits for a reminder nobody gives stands still, and the wait comes back empty.
+priv fn echo(trust: Trust, stack: Stack, size: u64) -> u64
+    needs { System, std.test.Asserts } fails { Failed, awslc.tls.Misconfigured } {
+    let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+    defer l.shut()
+    let (server, client): (Stream, Stream) = connected(mut l)?
+    if stack.tls {
+        l.serve_tls(server, trust.server)
+        l.speak_tls(client, trust.client, "localhost")?
+    }
+    if stack.socket {
+        let _ = l.open_websocket(server, .Server, ws.Options { as_bytes: true })
+        let _ = l.open_websocket(client, .Client, ws.Options { as_bytes: true })
+    }
+    let near: Stream = client
+    if stack.mux {
+        let _ = l.open_mux(server, .Server, mux.Options {})
+        let _ = l.open_mux(client, .Client, mux.Options {})
+        near = l.open_stream(client, .Back) ?? Stream.none()
+    }
+    if stack.http {
+        if !stack.mux { l.serve_any_http(server, http1.ServerOptions {}, http2.ServerOptions {}) }
+        if stack.two {
+            l.speak_http2(near, http2.ClientOptions {})
+            near = l.open_stream(near, .Job) ?? Stream.none()
+        } else {
+            l.speak_http(near, http1.Limits {})
+        }
+        let request: http1.Request = http1.Request.new("POST", "/")
+        request.body = .Streamed
+        assert l.ask(near, request)
+    } else if !stack.mux {
+        l.pipe(server, server, .Shared)
+    }
+    let body: Vec<u8> = Vec.filled(size, 9u8)
+    let written: u64 = 0
+    let received: u64 = 0
+    let events: Vec<Event<Who, u64>> = []
+    loop {
+        if written < size || size == 0 {
+            written += l.write(near, body[written..])
+            // A WebSocket has no end of one direction: its goodbye ends both.
+            if written == size && !(stack.socket && !stack.mux && !stack.http) { l.finish(near) }
+        }
+        l.wait(mut events, .Some(2_000_000_000))?
+        if events.len() == 0 { return received }
+        for event in std.mem.take(mut events) {
+            match move event {
+                .Accepted { stream, .. } => if stack.http { l.serve_any_http(stream, http1.ServerOptions {}, http2.ServerOptions {}) } else { l.pipe(stream, stream, .Shared) },
+                .Request { stream, .. } => {
+                    assert l.respond(stream, http1.Response.new(200))
+                    l.pipe(stream, stream, .Shared)
+                },
+                .Closed { stream, .. } => if stream == near { return received },
+                .Exchanged { stream, .. } => if stream == near { return received },
+                _ => (),
+            }
+        }
+        let there: u64 = l.input(near).len()
+        received += there
+        l.skip(near, there)
+        if l.is_ended(near) && !stack.http { return received }
+        if stack.socket && !stack.mux && !stack.http && received == size { return received }
+    }
+}
+
+/// Every pile there is, with sizes around what a buffer, a frame, a record and a window hold.
+priv fn echo_all_sizes(http: bool, two: bool) needs { System, awslc.Native, std.test.Asserts } fails { Failed, awslc.Refused, awslc.tls.Misconfigured, awslc.tls.PairRefused } {
+    let trust: Trust = Trust.make([])?
+    defer trust.drop()
+    let wrong: Vec<str> = []
+    for number in 0u64..8 {
+        let stack: Stack = Stack { tls: number % 2 == 1, socket: number / 2 % 2 == 1, mux: number / 4 == 1, http, two }
+        for size in [0u64, 1, 16384, 16385, 65535, 65536, 65537, 262144, 262145, 700_000] {
+            let back: u64 = echo(trust, stack, size)?
+            if back != size { wrong.push("$stack: $back of $size") }
+        }
+    }
+    for line in wrong { dbg(line.clone()) }
+    assert wrong.len() == 0
+}
+
+test "every byte comes back through whatever stands on the connection" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } { echo_all_sizes(false, false)? }
+}
+
+test "every byte of a body comes back through whatever carries HTTP/1.1" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } { echo_all_sizes(true, false)? }
+}
+
+test "every byte of a body comes back through whatever carries HTTP/2" {
+    provide { std.sys.Host, Native, awslc.Native, awslc.tls.Native } { echo_all_sizes(true, true)? }
+}

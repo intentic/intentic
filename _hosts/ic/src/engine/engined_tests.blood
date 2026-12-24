@@ -1,0 +1,44 @@
+namespace ic.engine.engined
+
+const READS: str = "wsl.exe -d intentic-engine -u root --exec sh -c ${ic.engine.daemon.READ}"
+
+priv fn engine(version: str) needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    ic.engine.fake.distros(["intentic-engine"], ["intentic-engine"])
+    bounded.Script.on(READS, bounded.said("engined\n$version\n"))
+}
+
+test "what is written down is the build that is there" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        engine("0.1-intentic.1")?
+        follow(true)?
+        assert ic.engine.fake.recorded()?.engined == .Some("0.1-intentic.1")
+        follow(false)?
+        assert ic.engine.fake.recorded()?.engined is .None
+    }
+}
+
+test "only an engine that follows, under an ic of a release, is behind" {
+    provide { ic.fake.Device } {
+        let old = ic_client.engine.EngineRecord { engined: .Some("0.1-intentic.1"), ..ic.engine.fake.record() }
+        let current = ic_client.engine.EngineRecord { engined: .Some(ic.engine.pins.ENGINED_VERSION.clone()), ..old.clone() }
+        assert !is_behind(old)
+        std.sys.Env.Test.set("IC_ENGINE_RELEASE_TAG", "v1.2.3")
+        assert is_behind(old)
+        assert !is_behind(current) && !is_behind(ic.engine.fake.record())
+    }
+}
+
+test "without its own build the engine keeps the one it has, and one without any says why" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        assert get(.Some("0.1-intentic.1"))? is .None
+        let part = "using the 0.1-intentic.1 this engine has."
+        assert ic.fake.part_of(std.sys.Stdio.Capture.stdout_text()?, part) == part
+        let failed = try get(.None)
+        assert failed is .Err(_)
+        if failed is .Err(e) {
+            assert e.said.starts_with("engined ${ic.engine.pins.ENGINED_VERSION} could not be fetched: this ic was built from source, ")
+        }
+    }
+}

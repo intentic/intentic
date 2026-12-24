@@ -18,7 +18,7 @@ export const declaredTransports = (health: unknown): readonly EdgeTransport[] =>
     return Array.isArray(named) ? EDGE_TRANSPORTS.filter((transport) => named.includes(transport)) : [];
 };
 
-// Whether it serves sandboxes' own domains (own_domains.rs, 2026-12-24): it says how many, none included.
+// Whether it serves sandboxes' own domains (own_domains.blood, 2026-12-24): it says how many, none included.
 const declaresOwnDomains = (health: unknown): boolean =>
     typeof health === `object` && health !== null && typeof (health as { ownDomains?: unknown }).ownDomains === `number`;
 

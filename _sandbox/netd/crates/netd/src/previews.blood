@@ -1,0 +1,54 @@
+/// Where preview hosts lead, as Node said, for as long as that is good for. Only routes netd relays itself are held: a local upstream, or
+/// a runner's port. A page is of its moment.
+namespace netd.previews
+
+/// A route younger than this is used as it is. Until the second it is used too, while one question in the background replaces it.
+priv const FRESH: u64 = netd.span.SECOND
+priv const STALE: u64 = 60 * netd.span.SECOND
+
+/// Past this many hosts the cache sheds what has gone stale. Only hosts Node resolved to an upstream are ever held.
+priv const ROOM: u64 = 256
+
+/// However many are fresh at once, it holds no more.
+priv const HELD_MOST: u64 = 4096
+
+priv struct Held {
+    route: netd_wire.PreviewRoute
+    at: u64
+    /// Somebody is asking for the next one.
+    asking: bool = false
+}
+
+pub struct Previews { priv held: std.SecureMap<str, Held> }
+
+pub fn Previews.new(key: std.crypto.SipKey) -> Previews { Previews { held: std.SecureMap.with_key(key) } }
+
+/// The route a host is known to have, and whether it is this caller who should ask for the next one.
+pub fn Previews.look(mut p: Previews, host: str, now: u64) -> Option<(netd_wire.PreviewRoute, bool)> {
+    let i: u64 = p.held.index_of_str_opt(host)?
+    let (at, asking): (u64, bool) = (p.held.values_view()[i].at, p.held.values_view()[i].asking)
+    let age: u64 = now.saturating_sub(at)
+    if age >= STALE { return .None }
+    let ask: bool = age >= FRESH && !asking
+    if ask { p.held.with_value_mut(i) { mut held => held.asking = true } }
+    .Some((p.held.values_view()[i].route.clone(), ask))
+}
+
+/// What Node answered.
+pub fn Previews.learn(mut p: Previews, host: str, route: netd_wire.PreviewRoute, now: u64) {
+    if route is .Page { .. } || route is .Outbox {
+        p.forget(host)
+        return
+    }
+    if p.held.len() >= ROOM { p.held.retain { _, held => now.saturating_sub(held.at) < STALE } }
+    if p.held.len() >= HELD_MOST && !p.held.contains(host) { return }
+    p.held.insert(host.clone(), Held { route: route.clone(), at: now })
+}
+
+/// Node had no answer to the background question. The stale route stands, and the next request asks again.
+pub fn Previews.unanswered(mut p: Previews, host: str) {
+    if p.held.index_of_str_opt(host) is .Some(i) { p.held.with_value_mut(i) { mut held => held.asking = false } }
+}
+
+/// What a host leads to did not answer.
+pub fn Previews.forget(mut p: Previews, host: str) { let _ = p.held.remove(host) }

@@ -1,0 +1,155 @@
+/// The docker CLI as a subprocess, deliberately NOT a docker API client.
+///
+/// Every `docker` this program runs is made by [[command]], which points it at the engine this account's sandboxes run
+/// on ([[Route]]). `docker/ask.blood` has the questions, `docker/run.blood` the commands whose output streams past, and
+/// `docker/pull.blood` the download of an image.
+namespace ic.docker
+
+/// What it takes to run `docker` here: the programs, the engine they reach, its named pipe, and the PATH.
+pub bundle Cli = { Reach, std.sys.Env }
+
+/// [[Cli]] without the environment, which is one thread's own: what a parallel task may hold. It takes the variables as
+/// a value, `std.sys.Env.snapshot()`, and provides `std.sys.Env.Fixed` of them.
+pub bundle Reach = { bounded.Programs, Route, docker_host.engine_pipe.Pipes }
+
+/// Where our WSL engine answers, and the folder its own CLI is in.
+@derive(Eq, Show)
+pub struct EngineEnv {
+    host: str
+    cert_path: str
+    bin: str
+    /// The engine's named pipe, used while its relay serves it; `host` otherwise.
+    pipe: Option<str> = .None
+}
+
+/// The engine one `docker` goes to.
+@derive(Eq, Show)
+pub enum Target {
+    /// The one this process's own variables name, or docker's default.
+    Inherited,
+    /// Whatever `docker` reaches with no engine variables: Docker Desktop on Windows. A process the desktop app started
+    /// while our engine was active carries them; one asked to reach Docker Desktop must not.
+    DockerDesktop,
+    Intentic { env: EngineEnv },
+}
+
+/// Which engine this run's `docker` reaches. It is a run's own state and not the process's environment, so a move that
+/// hands a sandbox's recreate to the engine it is moving onto says so here, and goes back on the way out.
+pub shareable service Route {
+    fn target() -> Target;
+    fn adopt(target: Target);
+    /// Folders searched for programs after PATH's own.
+    fn after_path() -> Vec<str>;
+    /// Adds a folder to them: a PATH inherited before Docker Desktop was installed lacks its CLI.
+    fn also_look_in(dir: str);
+}
+
+priv struct Way {
+    target: Target = Target.Inherited
+    after_path: Vec<str> = []
+}
+
+/// Starts on the engine this process was started for.
+pub layer Route.OfRun: Route needs {} {
+    let way: std.sync.Shared<std.sync.Mutex<Way>> = std.sync.Shared.new_mutex<Way>(Way {})
+
+    fn target() -> Target { way.with_mutex { w => w.target.clone() } }
+    fn adopt(target: Target) { way.with_mutex { mut w => w.target = target.clone() } }
+    fn after_path() -> Vec<str> { way.with_mutex { w => w.after_path.clone() } }
+    fn also_look_in(dir: str) { way.with_mutex { mut w => w.after_path.push(dir.clone()) } }
+}
+
+/// The variables that point a docker CLI at an engine.
+const ENGINE_VARS: [str; 4] = ["DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CONTEXT"]
+
+/// `docker <args>` against the engine this run is on.
+pub fn command(args: [str]) -> bounded.Cmd needs { Cli } { command_on(Route.target(), args) }
+
+/// `docker <args>` against `target`, for the one flow that talks to two engines at once (`ic engine move`).
+pub fn command_on(target: Target, args: [str]) -> bounded.Cmd needs { Cli } {
+    let cmd = bounded.cmd("docker", args.to_vec())
+    let bin = ""
+    match target {
+        .Inherited => (),
+        .DockerDesktop => for name in ENGINE_VARS { cmd = cmd.without(name) },
+        // The pipe while the relay serves it (plain HTTP, so no TLS variables), the TLS endpoint otherwise. Asked for
+        // each command, so a relay that ends mid-run costs speed, not commands.
+        .Intentic { env } => {
+            bin = env.bin.clone()
+            match docker_host.engine_pipe.choose(env.host, env.pipe) {
+                .Pipe(pipe) => cmd = reaching(cmd, pipe, ""),
+                .Tcp(host) => cmd = reaching(cmd, host, env.cert_path),
+            }
+        },
+    }
+    if search_path(bin) is .Some(path) { cmd = cmd.with("PATH", path) }
+    cmd
+}
+
+/// `cmd` sent to `host`. TLS is for the TCP endpoint only: a socket or a pipe is reached as it is. With
+/// `DOCKER_TLS_VERIFY=1` and our `ca.pem`/`cert.pem`/`key.pem`, the CLI verifies the server certificate against our CA,
+/// so a different dockerd on the same port cannot be mistaken for ours.
+priv fn reaching(move cmd: bounded.Cmd, host: str, cert_path: str) -> bounded.Cmd {
+    let to = cmd.with("DOCKER_HOST", host)
+    if host.starts_with("unix://") || host.starts_with("npipe://") {
+        to.without("DOCKER_TLS_VERIFY").without("DOCKER_CERT_PATH")
+    } else {
+        to.with("DOCKER_TLS_VERIFY", "1").with("DOCKER_CERT_PATH", cert_path)
+    }
+}
+
+/// The PATH a child gets: `bin` first, this process's own, then [[Route.after_path]]. `.None` when that is this
+/// process's own.
+pub fn search_path(bin: str) -> Option<str> needs { Route, std.sys.Env } {
+    let after = Route.after_path()
+    if bin.len() == 0 && after.len() == 0 { return .None }
+    let separator = if std.os.target() is .Windows { ";" } else { ":" }
+    let path = std.sys.Env.var("PATH") ?? ""
+    if bin.len() > 0 && !bin.contains(separator) { path = "$bin$separator$path" }
+    for dir in after { path.push("$separator$dir") }
+    .Some(path)
+}
+
+/// Whether this run's `docker` goes to our WSL engine.
+pub fn intentic_engine_in_use() -> bool needs { Route } { Route.target() is .Intentic { .. } }
+
+/// A host path the way the engine in use reads a bind source (`-v <source>:…`). Docker Desktop rewrites a Windows path
+/// itself, and an engine on Linux or macOS reads the path as it is; our engine's `dockerd` runs inside its WSL distro
+/// and sees the PC's drives under `/mnt/`. `.None` when our engine cannot see the place: a network share, another
+/// distro's files.
+pub fn bind_source(path: str) -> Option<str> needs { Route } {
+    if intentic_engine_in_use() { docker_host.wsl_path.wsl_mount_path(path) } else { .Some(path.clone()) }
+}
+
+/// [[bind_source]] as a `-v` spec, `<source>:<rest>`, or the reason it cannot be one.
+pub fn bind_spec(path: str, rest: str) -> str needs { Route } fails { ic.Fail } {
+    let .Some(source) = bind_source(path) else {
+        fail ic.Fail {
+            said: "the container engine cannot reach $path (a network share, or another WSL distro's files).",
+        }
+    }
+    "$source:$rest"
+}
+
+/// Docker Desktop's CLI folder beside `desktop_exe` (empty for unknown) or beside a default install: the shared
+/// discovery's cheap half, since every `ic` run asks this before anything else. Windows alone has one.
+pub fn program_folder(desktop_exe: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let apps: Vec<str> = if desktop_exe.len() > 0 { ["$desktop_exe"] } else { [] }
+    apps.append_move(docker_host.desktop_app.default_installs_here())
+    for app in apps {
+        if docker_host.desktop_app.cli_folder_beside(app) is .Some(dir) {
+            if ic.files.exists(ic.files.join(dir, "docker.exe")) { return .Some(dir) }
+        }
+    }
+    .None
+}
+
+/// A PATH inherited before Docker Desktop was installed lacks its CLI, and each `ic` run is a process of its own.
+/// Nothing to do off Windows.
+pub fn adopt_program_folder() needs { Route, std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return }
+    for dir in std.path.split_paths(std.sys.Env.var("PATH") ?? "") {
+        if ic.files.exists(ic.files.join(dir, "docker.exe")) { return }
+    }
+    if program_folder("") is .Some(dir) { Route.also_look_in(dir) }
+}

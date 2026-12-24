@@ -1,0 +1,367 @@
+/// WHETHER AN UPDATE CAN GO INTO THE RUNNING CONTAINER, decided from what Docker says of both builds, the run line the
+/// new release asks for and the container as it runs. [[ic.sandbox.live_apply.update]] reads the facts and carries the
+/// answer out.
+///
+/// The sandbox image has two stages (the core Dockerfile's header): `tools`, the operating system, the CLIs and the
+/// packs, and `runtime`, everything compiled per commit, which may write only its own paths (image-top.mjs lists them in
+/// the image's `dev.intentic.image-top` label). A release whose `tools` stage is the one the sandbox runs (the same
+/// `dev.intentic.tools` image) differs from it only in those paths. Then replacing them in the running container, each
+/// with the new build's copy of it, gives the container the files a recreate from the new build would give it, as long
+/// as nothing else a recreate would change has changed:
+///
+/// - the image's start settings and `ENV` (an image's `ENV` is fixed in a container for its life);
+/// - the environment overlay this sandbox's base composes (its hash): the same recipe, so the files the container has
+///   from it are the ones a new build of it puts there;
+/// - the run line: the new release must answer the same `docker run` for this sandbox that the build it runs answers, and
+///   that line must name nothing the container lacks (a mount, a label, an environment value), except the values the
+///   update itself moves, the rollback target, the base's digest and the release channel, which the new daemon reads
+///   from the marker instead ([[MOVED_ENV]], sandbox-contract LIVE_UPDATE_PATH);
+/// - no shape saved for the next restart, which only a new container takes;
+/// - none of the paths mounted from outside the container.
+///
+/// Anything else is recreated as before, and the reason is said.
+namespace ic.sandbox.live_apply.update_decide
+
+/// The run-line values an update moves without a new container: the new daemon takes them from the marker the
+/// switch-over leaves (sandbox-contract LIVE_UPDATE_PATH), since the container's own environment cannot change. The
+/// channel is among them because `connect` leaves it unset (the daemon reads unset as `stable`) and every update names
+/// it.
+pub const MOVED_ENV: [str; 3] = ["SANDBOX_PREVIOUS_IMAGE", "SANDBOX_BASE_DIGEST", "SANDBOX_CHANNEL"]
+
+/// The progress lines the switch-over prints.
+pub const MARK: str = "@intentic-update"
+
+/// The marker the switch-over writes in the container's own filesystem, first saying it is under way and last that it is
+/// done: it lives exactly as long as the files it describes (a recreate starts from an image again). Read by the daemon
+/// for the moved values and by the probation watch to finish an update that was cut off.
+const MARKER_DIR: str = "/var/lib/intentic"
+pub const MARKER_PATH: str = "/var/lib/intentic/live-update.json"
+
+/// Where the new trees are unpacked, on the container's own root filesystem, beside nothing the sandbox uses.
+pub const STAGE_PREFIX: str = "/.intentic-live-update."
+
+/// Shell lines setting `netd` to netd's pid and `node` to the daemon it runs (empty when there is none).
+pub const DAEMON_PID: str = r#"netd="$(pgrep -o -x intentic-netd || true)"; node=""; if [ -n "$netd" ]; then node="$(pgrep -P "$netd" -f 'dist/main[.]js' | head -n 1 || true)"; fi"#
+
+/// The paths a live update replaces whole, with the run-line values it moves.
+@derive(Eq, Show)
+pub struct Plan {
+    roots: Vec<str>
+    /// Each moved value's new value, in the order of the names, and what the container was created with (`.None`:
+    /// unset).
+    moved: Vec<(str, str)> = []
+    was: Vec<(str, Option<str>)> = []
+}
+
+/// What to do with an update.
+@derive(Eq, Show)
+pub enum Way {
+    Live { plan: Plan },
+    /// Recreate the container, for this reason.
+    Recreate { why: str },
+}
+
+/// What the decision reads.
+pub struct Facts {
+    /// The build the container's files are now (a live update's or apply's, else the one it was created from).
+    running: ic.sandbox.live_apply.decide.Image
+    new: ic.sandbox.live_apply.decide.Image
+    /// The environment overlay's hash the container runs, and the one the new release composes; `.None` for a stock
+    /// image.
+    running_hash: Option<str> = .None
+    new_hash: Option<str> = .None
+    /// A hosted machine (SANDBOX_VM=1).
+    hosted: bool = false
+    /// A shape is saved for the next restart.
+    shape_waiting: bool = false
+    /// The run line the build the container runs answers for this sandbox, and the one the new release answers, both
+    /// for the same request; `.None` when the running build could not answer.
+    old_line: Option<Vec<str>>
+    new_line: Vec<str>
+    /// The whole line a recreate would run (ic's own stamps added), compared with the container below.
+    argv: Vec<str>
+    container_env: Vec<str>
+    container_mounts: Vec<str>
+    /// In the order of the names.
+    container_labels: Vec<(str, str)>
+    protected: ic.sandbox.live_apply.whiteout.Protected
+}
+
+priv fn label(image: ic.sandbox.live_apply.decide.Image, name: str) -> Option<str> {
+    let value = ic.json.text(image.config, "/Labels/$name")?.trim()
+    if value.len() == 0 { .None } else { .Some(value) }
+}
+
+/// The paths an image's per-commit stage writes, off its image-top label (image-top.mjs `touches`).
+priv fn touches(image: ic.sandbox.live_apply.decide.Image) -> Option<Vec<str>> {
+    let top = ic.json.parse(label(image, ic.sandbox.layered.IMAGE_TOP_LABEL)?)?
+    if ic.json.count(top, "/format") != .Some(1) { return .None }
+    let paths: Vec<str> = []
+    for one in ic.json.list(top, "/touches") { if one.as_str() is .Some(path) { paths.push(path) } }
+    if paths.is_empty() { .None } else { .Some(paths) }
+}
+
+/// Every path either build's per-commit stage writes, absolute, none under another.
+fn roots(old: [str], new: [str]) -> Vec<str> {
+    let all: Vec<str> = []
+    for paths in [old, new] {
+        for path in paths {
+            let named = path.trim()
+            while named.len() > 1 && named.ends_with("/") { named = named[..named.len() - 1].clone() }
+            if named.starts_with("/") { all.push(named) }
+        }
+    }
+    all.sort()
+    all.dedup()
+    [one.clone() for one in all if !all.any({ other => other != one && (other == "/" || one.starts_with("$other/")) })]
+}
+
+/// Whether a path names each folder on its way by its own name: no empty one, no `.` and no `..`, which would lead
+/// `rm -rf` somewhere the checks below did not look.
+priv fn is_plain(path: str) -> bool {
+    let parts = path[1..].clone().split("/")
+    parts.all({ part => part.len() > 0 && part != "." && part != ".." })
+}
+
+/// The `-e NAME=VALUE` values of a docker run argv in the order of the names, the last of each, as docker keeps it.
+fn run_env(argv: [str]) -> Vec<(str, str)> { ic.sandbox.live_apply.decide.pairs(option_values(argv, ["-e", "--env"])) }
+
+/// The `--label k=v` values of a docker run argv.
+fn run_labels(argv: [str]) -> Vec<(str, str)> {
+    let labels: Vec<(str, str)> = []
+    for value in option_values(argv, ["-l", "--label"]) {
+        let (key, said) = if (try value.split_once("=")) is .Ok(pair) { (pair.before.clone(), pair.after.clone()) } else { (value.clone(), "") }
+        ic.sandbox.live_apply.decide.put(mut labels, key, said)
+    }
+    labels
+}
+
+/// Where each `-v` of a docker run argv is mounted in the container. A Windows source (`C:\…:/dest`) has a drive letter
+/// before its first colon.
+fn run_mounts(argv: [str]) -> Vec<str> {
+    let mounts: Vec<str> = []
+    for spec in option_values(argv, ["-v", "--volume"]) {
+        let parts = spec.split(":")
+        let at = if parts.len() > 0 && parts[0].len() == 1 { 2u64 } else { 1u64 }
+        if parts.get_view(at) is .Some(dest) && dest.starts_with("/") { mounts.push(without_slash(dest)) }
+    }
+    mounts
+}
+
+priv fn without_slash(path: str) -> str {
+    let to = path.rskip_bytes(path.len(), { b => b == '/' })
+    path[..to].clone()
+}
+
+priv fn option_values(argv: [str], names: [str]) -> Vec<str> {
+    let found: Vec<str> = []
+    let at = 0u64
+    while at < argv.len() {
+        let arg = argv[at].clone()
+        if names.any({ name => name == arg }) {
+            if at + 1 < argv.len() { found.push(argv[at + 1].clone()) }
+            at += 2
+            continue
+        }
+        for name in names {
+            if name.starts_with("--") && (try arg.strip_prefix("$name=")) is .Ok(value) { found.push(value); break }
+        }
+        at += 1
+    }
+    found
+}
+
+/// The first place two run lines differ, in words.
+priv fn first_difference(old: [str], new: [str]) -> str {
+    let at = 0u64
+    while at < old.len() && at < new.len() && old[at] == new[at] { at += 1 }
+    if at < old.len() && at < new.len() { return "${old[at]} becomes ${new[at]}" }
+    if at < old.len() { return "it drops ${old[at]}" }
+    if at < new.len() { "it adds ${new[at]}" } else { "the same line" }
+}
+
+/// The decision.
+pub fn qualify(facts: Facts) -> Way { try { .Live { plan: plan(facts)? } } catch { e => .Recreate { why: e.said } } }
+
+priv fn recreate(why: str) -> ic.Fail { ic.Fail { said: why.clone() } }
+
+/// What a live update would do; fails with why the container has to be recreated.
+priv fn plan(facts: Facts) -> Plan fails { ic.Fail } {
+    if facts.hosted { fail recreate("a hosted sandbox's image is the platform's to change") }
+    let was_tools = label(facts.running, ic.sandbox.layered.TOOLS_LABEL)
+    let now_tools = label(facts.new, ic.sandbox.layered.TOOLS_LABEL)
+    if was_tools is .None || now_tools is .None {
+        fail recreate("the build it runs is from before images named their tools stage, so what the release changed cannot be told apart")
+    }
+    if was_tools != now_tools {
+        fail recreate("the release changes the operating system and tools under the daemon (the image's tools stage), which come only with a new container")
+    }
+    let (was_top, now_top) = match (touches(facts.running), touches(facts.new)) {
+        (.Some(was), .Some(now)) => (was, now),
+        _ => fail recreate("one of the two builds does not list the paths its per-commit stage writes"),
+    }
+    let fields = ic.sandbox.live_apply.decide.START_FIELDS.to_vec()
+    fields.push(("ExposedPorts", "the ports it declares"))
+    for (field, words) in fields {
+        if !ic.sandbox.live_apply.decide.same_setting(facts.running, facts.new, field) {
+            fail recreate("the release changes $words, which only a new container takes")
+        }
+    }
+    let was_env = ic.sandbox.live_apply.decide.pairs(facts.running.env())
+    let changed = changed_names(was_env, ic.sandbox.live_apply.decide.pairs(facts.new.env()))
+    if changed.len() > 0 {
+        fail recreate("the release changes the image's environment (${std.text.join(changed, ", ")}), which a container keeps for its life")
+    }
+    if facts.running_hash != facts.new_hash {
+        fail recreate("the release composes a different environment for this sandbox, which is built into a new container")
+    }
+    if facts.shape_waiting {
+        fail recreate("a shape is saved for its next restart, which only a new container takes")
+    }
+    let .Some(old_line) = facts.old_line else {
+        fail recreate("the build it runs could not say how it starts this sandbox, to compare the release with")
+    }
+    if old_line != facts.new_line {
+        fail recreate("the release starts its container differently (${first_difference(old_line, facts.new_line)})")
+    }
+    for mount in run_mounts(facts.argv) {
+        if !facts.container_mounts.any({ have => without_slash(have) == mount }) {
+            fail recreate("this update also mounts $mount into the sandbox, which only a new container can")
+        }
+    }
+    for (key, value) in run_labels(facts.argv) {
+        if ic.sandbox.live_apply.decide.value_of(facts.container_labels, key) != .Some(value.clone()) {
+            fail recreate("this update also labels the container $key, which only a new container takes")
+        }
+    }
+    let have = ic.sandbox.live_apply.decide.pairs(facts.container_env)
+    let given = run_env(facts.argv)
+    let plan = Plan { roots: roots(was_top, now_top) }
+    for (name, value) in given {
+        let had = ic.sandbox.live_apply.decide.value_of(have, name)
+        if had == .Some(value.clone()) { continue }
+        if !MOVED_ENV.any({ one => one == name }) {
+            fail recreate("this update changes $name in the sandbox's environment, which a container keeps for its life")
+        }
+        plan.was.push((name.clone(), had))
+        plan.moved.push((name.clone(), value.clone()))
+    }
+    // The other way round: a value the container was started with (beyond its image's own) that this run line no longer
+    // gives, which a new container would go without.
+    for (name, value) in have {
+        let of_image = ic.sandbox.live_apply.decide.value_of(was_env, name) == .Some(value.clone())
+        if !of_image && ic.sandbox.live_apply.decide.value_of(given, name) is .None {
+            fail recreate("the sandbox was started with $name, which this update no longer gives it, and only a new container goes without it")
+        }
+    }
+    for root in plan.roots {
+        // Never a top-level directory whole (image-top.mjs refuses those too): tools and a recipe write there as well.
+        if root.count("/") < 2 {
+            fail recreate("the per-commit stage names $root whole, which tools and the environment share")
+        }
+        if !is_plain(root) { fail recreate("the per-commit stage names $root, which is no plain path") }
+        let relative = root[1..].clone()
+        if facts.protected.covers(relative) || facts.protected.under(relative).len() > 0 {
+            fail recreate("$root is mounted from outside the container here, so the image's copy is not what the sandbox runs")
+        }
+    }
+    plan
+}
+
+/// The names two environments do not give the same value, in their order.
+priv fn changed_names(was: [(str, str)], now: [(str, str)]) -> Vec<str> {
+    let names: Vec<str> = []
+    for (name, value) in was {
+        if ic.sandbox.live_apply.decide.value_of(now, name) != .Some(value.clone()) { names.push(name.clone()) }
+    }
+    for (name, _) in now { if ic.sandbox.live_apply.decide.value_of(was, name) is .None { names.push(name.clone()) } }
+    names.sort()
+    names
+}
+
+priv fn sq(text: str) -> str { ic.sandbox.live_apply.commit.sq(text) }
+
+/// The switch-over, as one script run inside the container: the marker saying it is under way, the daemon frozen
+/// (`kill -STOP`, so it loads nothing from a tree half replaced), each root removed and the staged copy linked into its
+/// place (`cp -al`: names only, the bytes were unpacked beside it), the staging directory removed, and the marker
+/// written done. It leaves the daemon frozen: the caller restarts it. `begun` and `done` are the marker's two contents; a
+/// `.None` `done` removes the marker (going back to a container no update touched).
+pub fn switch_script(stage: str, roots: [str], begun: str, done: Option<str>) -> str {
+    let tmp = sq("$MARKER_PATH.tmp")
+    let marker = sq(MARKER_PATH)
+    let lines: Vec<str> = [
+        "set -eu",
+        "mkdir -p ${sq(MARKER_DIR)}",
+        "printf '%s\\n' ${sq(begun)} > $tmp",
+        "mv -f $tmp $marker",
+        // The daemon netd runs (its child running main.js), frozen for the few seconds below. netd, not PID 1: a
+        // container run with `--init` has docker's init there.
+        DAEMON_PID.clone(),
+        "echo \"$MARK daemon $${node:-none}\"",
+        "if [ -n \"$$node\" ]; then kill -STOP \"$$node\" 2>/dev/null || true; fi",
+    ]
+    for root in roots {
+        let staged = sq("$stage$root")
+        let parent = if (try root.rfind("/")) is .Ok(at) && at > 0 { root[..at].clone() } else { "/" }
+        lines.push("echo ${sq("$MARK placing $root")}")
+        lines.push("rm -rf --one-file-system -- ${sq(root)}")
+        lines.push("if [ -e $staged ] || [ -L $staged ]; then mkdir -p -- ${sq(parent)} && cp -a -l -- $staged ${sq(root)}; fi")
+    }
+    lines.push("rm -rf --one-file-system -- ${sq(stage)}")
+    if done is .Some(content) {
+        lines.push("printf '%s\\n' ${sq(content)} > $tmp")
+        lines.push("mv -f $tmp $marker")
+    } else {
+        lines.push("rm -f -- $marker")
+    }
+    lines.push("echo ${sq("$MARK done")}")
+    "${std.text.join(lines, "\n")}\n"
+}
+
+/// The daemon pid the switch-over froze, off its first line.
+pub fn frozen_daemon(stdout: str) -> Option<u64> {
+    for line in stdout.lines() {
+        if (try line.strip_prefix("$MARK daemon ")) is .Ok(pid) { return ic.util.number(pid.trim()) }
+    }
+    .None
+}
+
+/// Where an update recorded in the container stands, for the one whose swap began at `at`.
+@derive(Eq)
+pub enum Marked {
+    /// No marker of this update: it stopped before the switch-over touched anything.
+    NotBegun,
+    /// The switch-over began and did not finish: the trees may be part old, part new.
+    Switching,
+    /// The switch-over finished: the trees are the new build's.
+    Done { marker: std.json.Value },
+}
+
+/// The marker's word on the update that began at `at`.
+pub fn marked(marker: Option<str>, at: u64) -> Marked {
+    let .Some(value) = ic.json.parse((marker ?? "").trim()) else { return .NotBegun }
+    if ic.json.count(value, "/at") != .Some(at) { return .NotBegun }
+    if ic.json.text(value, "/state") == .Some("done") { .Done { marker: value } } else { .Switching }
+}
+
+/// The values a finished update moved, as the daemon believes them (sandbox `environment/live/live-update.ts`): only
+/// from a `done` marker, and only where the container's own value (`env`, its `NAME=VALUE` entries) is the one the
+/// marker says it moved from. What a reader of the container's environment takes over it.
+pub fn believed_moves(marker: Option<str>, env: [str]) -> Vec<(str, str)> {
+    let .Some(value) = ic.json.parse((marker ?? "").trim()) else { return [] }
+    if ic.json.text(value, "/state") != .Some("done") { return [] }
+    let have = ic.sandbox.live_apply.decide.pairs(env)
+    let moved: Vec<(str, str)> = []
+    for name in MOVED_ENV {
+        let .Some(now) = ic.json.text(value, "/env/$name") else { continue }
+        let had = ic.sandbox.live_apply.decide.value_of(have, name)
+        let matches = match ic.json.find(value, "/was/$name") {
+            .Some(.Null) => had is .None,
+            .Some(.Str { value: was }) => had == .Some(was.clone()),
+            _ => false,
+        }
+        if !matches { return [] }
+        ic.sandbox.live_apply.decide.put(mut moved, name, now)
+    }
+    moved
+}

@@ -1,0 +1,325 @@
+/// The verbs of `ic engine` on the engine itself: what each says, over what [[ic.engine]] and the modules beside it do.
+/// Off Windows there is no engine of ours, and a verb that would act on one either has nothing to do or says so.
+namespace ic.engine.commands
+
+priv fn on_windows() -> bool { std.os.target() is .Windows }
+
+/// Fails with `said` anywhere but on Windows.
+priv fn windows_only(said: str) fails { ic.Fail } { if !on_windows() { fail ic.Fail { said: said.clone() } } }
+
+pub fn default_action() needs { ic.Device } fails { ic.Fail } { status(false)? }
+
+/// The engine a setup here picks.
+priv fn chosen() -> ic.engine.Kind needs { ic.Device } fails { ic.Fail } {
+    ic.engine.choose(ic.engine.docker_desktop_installed())?
+}
+
+/// `ic engine fetch`: the engine's downloads ahead of an install. How far they are goes to the desktop app as markers.
+pub fn fetch() needs { ic.Device } fails { ic.Fail } {
+    let total = ic.engine.pins.prefetch_total_bytes()
+    if !(ic.engine.in_use() is .Intentic) && !(chosen()? is .Intentic) || already_in() {
+        ic.engine.fetch.say_prefetch("ready", 0, 0)
+        return
+    }
+    let last: u64 = 0
+    let ours = ic.engine.fetch.unless_held({ done, known =>
+        last = done
+        ic.engine.fetch.say_prefetch("fetching", done, std.num.max<u64>(total, known))
+    })?
+    if ours {
+        ic.engine.fetch.say_prefetch("ready", std.num.max<u64>(last, total), total)
+    } else {
+        ic.engine.fetch.say_prefetch("elsewhere", 0, 0)
+    }
+}
+
+/// An engine that is installed has nothing left to fetch.
+priv fn already_in() -> bool needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if !on_windows() { return false }
+    if ic_client.engine.EngineRecord.load() is .Some(record) {
+        ic.engine.wsl.distro_installed(record.distro)
+    } else {
+        false
+    }
+}
+
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    let kind = ic.engine.in_use()
+    let status = ic.engine.status()?
+    if !json { return shown(kind, status) }
+    let starts: Option<(str, bool)> = if status.mode is .Some(_) { .Some(ic.engine.sign_in.starter()) } else { .None }
+    let facts = ic.engine.choice.facts(ic.engine.docker_desktop_installed())
+    facts.gpu = ic.engine.choice.gpu_in_use()
+    ic.ui.Screen.raw("${jsonx.encode(status_json(kind, facts, status, starts))}\n")
+}
+
+/// What `ic engine status --json` prints, so the desktop app and Repair read stable names. `engine` is the engine
+/// sandboxes run on now; `chosen`, the one a fresh setup here would pick. `canMove` keeps the move in reach; `offerMove`
+/// puts it in front of the person. `starts` is what starts the engine at sign-in, and whether Windows has it switched
+/// off.
+fn status_json(
+    in_use: ic.engine.Kind,
+    facts: ic.engine.choice.Facts,
+    status: ic.engine.Status,
+    starts: Option<(str, bool)>,
+) -> std.json.Value needs { bounded.Programs, ic.win.Files, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let sign_in: std.json.Value = if starts is .Some((by, off)) {
+        ic.json.object([("by", ic.json.str(by)), ("disabledInWindows", ic.json.bool(off))])
+    } else {
+        .Null
+    }
+    ic.json.object([
+        ("engine", ic.json.str(in_use.id())),
+        ("chosen", ic.json.str(ic.engine.choice.for_new_setup(facts).id())),
+        ("installed", ic.json.bool(status.installed)),
+        ("running", ic.json.bool(status.running)),
+        ("version", ic.json.maybe(status.version)),
+        ("active", ic.json.bool(status.active)),
+        ("held", ic.json.bool(status.held)),
+        ("distro", ic.json.str(status.distro)),
+        ("network", ic.json.maybe(status.network)),
+        ("diskReadOnly", ic.json.bool(status.disk_read_only)),
+        ("daemon", ic.json.maybe(status.daemon)),
+        ("pipe", ic.json.maybe(status.pipe)),
+        ("mode", ic.json.maybe(status.mode.map({ move mode => mode.id() }))),
+        ("hold", ic.json.maybe(status.hold.map({ move hold => hold.id() }))),
+        ("signIn", sign_in),
+        ("dockerDesktop", ic.json.bool(facts.docker_desktop)),
+        ("ownEngine", ic.json.bool(facts.own_engine)),
+        ("preferred", ic.json.maybe(facts.preferred.map({ move kind => kind.id() }))),
+        ("gpu", ic.json.bool(facts.gpu)),
+        ("bringYourOwn", ic.json.bool(ic.engine.choice.bring_your_own(in_use))),
+        ("canMove", ic.json.bool(ic.engine.choice.can_move(facts, in_use))),
+        ("offerMove", ic.json.bool(ic.engine.choice.offer_move(facts, in_use))),
+        ("moves", ic.engine.moves.summary() ?? .Null),
+    ])
+}
+
+priv fn yes_no(yes: bool) -> str { if yes { "yes" } else { "no" } }
+
+/// [[status]] for a person.
+priv fn shown(kind: ic.engine.Kind, status: ic.engine.Status) needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    ic.ui.Screen.report("intentic · engine status", .None)
+    let fields: Vec<(str, str)> = [("Engine", kind.id())]
+    if kind is .Intentic || status.installed {
+        fields.push(("Installed", yes_no(status.installed)))
+        fields.push(("Running", yes_no(status.running)))
+        fields.push(("Sandboxes run on it", yes_no(status.active)))
+        if status.held { fields.push(("Held", "yes (stopped on purpose)")) }
+        if status.version is .Some(version) { fields.push(("Version", version.clone())) }
+        if status.daemon is .Some(daemon) { fields.push(("Daemon", daemon.clone())) }
+        fields.push(("Distro", status.distro.clone()))
+        if status.network is .Some(network) {
+            fields.push(("Network", if network == "isolated" {
+                "its own (a network namespace of the engine's, as Docker Desktop's engine has)"
+            } else {
+                "WSL's shared one (the fallback: see /var/log/intentic-engine.log in its distro)"
+            }))
+        }
+        if status.disk_read_only {
+            fields.push(("Disk", "can only be read: nothing in any sandbox can write to it"))
+        }
+        if ic_client.engine.EngineRecord.load() is .Some(record) { fields.push(("Endpoint", record.host.clone())) }
+        if status.pipe is .Some(pipe) {
+            fields.push(("Named pipe", "$pipe (what docker uses while it is there)"))
+        }
+    }
+    match kind {
+        .DockerDesktop => fields.push(("Note", "Sandboxes on this device run on Docker Desktop.")),
+        .Native => fields.push(("Note", "Using this system's own Docker installation.")),
+        .Intentic => (),
+    }
+    ic.ui.Screen.fields(fields)
+    if status.held { ic.ui.Screen.later([("start it", "ic engine start")]) }
+    if status.disk_read_only {
+        ic.ui.Screen.later([
+            ("attach the disk again (restarts WSL, Docker Desktop too)", "ic engine restart --wsl"),
+        ])
+    }
+}
+
+pub fn install() needs { ic.Device } fails { ic.Fail } {
+    // A device's engine is the one its sandboxes run on. On a device whose sandboxes are still on Docker Desktop,
+    // installing makes it ready and switches nothing: they would otherwise vanish from every `docker` this account
+    // runs, so the switch is the move's (`ic engine move --to intentic`), at its end.
+    let activate = chosen()? is .Intentic && !ic.engine.move_first()?
+    ic.ui.Screen.act("Installing the intentic engine")
+    windows_only("the intentic engine is installed only on Windows.")?
+    // A line per step and per percent, not per downloaded chunk.
+    let last = ""
+    ic.engine.installing.install(activate, { sentence, percent =>
+        let line = if percent is .Some(pct) { "$sentence ($pct%)" } else { sentence.clone() }
+        if line != last {
+            ic.ui.Screen.detail(line)
+            last = line
+        }
+    })?
+    ic.ui.Screen.done("The intentic engine is installed.")
+    if !(ic.engine.in_use() is .Intentic) {
+        ic.ui.Screen.note("The intentic engine is installed and running beside Docker Desktop. Your sandboxes stay on Docker Desktop until you move them.")
+        ic.ui.Screen.later([("move sandboxes", "ic engine move --to intentic")])
+    }
+}
+
+pub fn start(quiet: bool, app: bool) needs { ic.Device } fails { ic.Fail } {
+    if quiet {
+        if on_windows() { ic.engine.running.start_in_background(app)? }
+        return
+    }
+    ic.ui.Screen.act("Starting the intentic engine")
+    ic.engine.start()?
+    ic.ui.Screen.done("The intentic engine is running.")
+}
+
+pub fn stop() needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.act("Stopping the intentic engine")
+    if on_windows() { ic.engine.running.stop("stopped by `ic engine stop`")? }
+    ic.ui.Screen.done("The intentic engine is stopped.")
+    ic.ui.Screen.later([("start it", "ic engine start")])
+}
+
+pub fn stop_until_app_opens() needs { ic.Device } fails { ic.Fail } {
+    if on_windows() { ic.engine.running.stop_until_app_opens()? }
+}
+
+pub fn hold() needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.act("Holding the intentic engine down")
+    if on_windows() { ic.engine.running.stop("held by `ic engine hold`")? }
+    ic.ui.Screen.done("The intentic engine is stopped and held down on purpose.")
+    ic.ui.Screen.later([("start it", "ic engine start")])
+}
+
+/// `ic engine mode [always|when-open|off]`: when the engine runs, shown, or set and carried out.
+pub fn mode(mode: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if mode is .Some(word) {
+        let wanted = ic_client.engine.Mode.parse(word) ?? fail ic.Fail {
+            said: "$word is not a mode: always, when-open or off.",
+        }
+        if !json { ic.ui.Screen.act("Setting the intentic engine to run ${wanted.sentence()}") }
+        windows_only("when the engine runs is set on Windows, where Intentic runs its own engine; here sandboxes run on this system's Docker.")?
+        ic.engine.running.set_mode(wanted)?
+    }
+    windows_only("when the engine runs is set on Windows, where Intentic runs its own engine.")?
+    let now = ic.engine.sign_in.mode()
+    if json {
+        let hold = ic_client.engine.hold_kind().map({ move hold => hold.id() })
+        let answer = ic.json.object([("mode", ic.json.str(now.id())), ("hold", ic.json.maybe(hold))])
+        return ic.ui.Screen.raw("${jsonx.encode(answer)}\n")
+    }
+    let said = "The intentic engine runs ${now.sentence()}."
+    if mode is .Some(_) { return ic.ui.Screen.done(said) }
+    ic.ui.Screen.detail(said)
+    ic.ui.Screen.later([("change it", "ic engine mode always|when-open|off")])
+}
+
+/// `ic engine daemon [dockerd|engined]`: which daemon the engine runs, shown, or changed with the sandboxes carried
+/// over, or without them for `leave`.
+pub fn daemon(daemon: Option<str>, from: Option<str>, leave: bool, yes: bool, json: bool)
+    needs { ic.Device } fails { ic.Fail }
+{
+    windows_only("the engine's daemon is chosen on Windows, where Intentic runs its own engine.")?
+    // A change that was cut off is undone first: which daemon is in use is what it left half changed.
+    if daemon is .Some(_) { let _ = ic.engine.moves.recover(false)? }
+    let now = ic.engine.updating.daemon()?
+    let .Some(word) = daemon else { return daemon_shown(now, json) }
+    let next = ic.engine.daemon.Daemon.parse(word) ?? fail ic.Fail {
+        said: "$word is not a daemon: dockerd or engined.",
+    }
+    if next is .Dockerd && from is .Some(_) {
+        fail ic.Fail { said: "--from is a build of engined; dockerd comes with ic." }
+    }
+    let build = from.clone()
+    if ic.engine.daemon.wants_build(now, next, from is .Some(_), ic.engine.pins.ENGINED_VERSION) {
+        build = ic.engine.engined.get(now.engined)?
+    }
+    let plan = ic.engine.daemon.plan(now, next, build is .Some(_))
+    match plan {
+        .Nothing => (),
+        .Renew => {
+            ic.ui.Screen.act("Putting the new build of ${next.id()} into the engine")
+            ic.engine.updating.set_daemon(next, build)?
+        },
+        .Switch if leave => {
+            let (to, left) = (next.id(), now.daemon.id())
+            let consequence = "Everything on it stops, and stays with $left: the sandboxes here now are back when you go back (ic engine daemon $left --leave). The ones $to kept from before run instead."
+            if !ic.ui.confirm("Run the intentic engine on $to?", consequence, yes)? { return ic.ui.Screen.cancelled() }
+            ic.ui.Screen.act("Putting the intentic engine on $to")
+            ic.engine.moves.leave_for(next, build)?
+        },
+        .Switch => if !ic.engine.moves.change_daemon(next, build, yes)? { return ic.ui.Screen.cancelled() },
+    }
+    // Whether a later ic brings its own build of engined here.
+    ic.engine.engined.follow(next is .Engined && from is .None && ic.engine.fetch.release() is .Some(_))?
+    if plan is .Nothing { return ic.ui.Screen.done("The engine already runs ${next.id()}.") }
+    ic.ui.Screen.done("The intentic engine runs ${next.id()}.")
+    if plan is .Switch { ic.ui.Screen.later([("go back", "ic engine daemon ${now.daemon.id()}")]) }
+}
+
+priv fn daemon_shown(now: ic.engine.daemon.Chosen, json: bool) needs { ic.ui.Screen } {
+    if json {
+        let answer = ic.json.object([("daemon", ic.json.str(now.daemon.id())), ("engined", ic.json.maybe(now.engined))])
+        return ic.ui.Screen.raw("${jsonx.encode(answer)}\n")
+    }
+    ic.ui.Screen.report("intentic · engine daemon", .None)
+    ic.ui.Screen.fields([("Runs", now.daemon.id()), ("engined", now.engined.clone() ?? "not installed")])
+    ic.ui.Screen.later([("change it", "ic engine daemon ${now.daemon.other().id()}")])
+}
+
+/// `ic engine restart`.
+pub fn restart(wsl: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.act("Restarting the intentic engine")
+    if wsl {
+        ic.ui.Screen.note("`--wsl` allows a machine-wide `wsl --shutdown`; Docker Desktop and every other WSL distro restart too.")
+        windows_only("`ic engine restart --wsl` is available only on Windows.")?
+    }
+    if on_windows() { ic.engine.running.restart_with_wsl(wsl)? }
+    ic.ui.Screen.done("The intentic engine is restarted.")
+}
+
+/// `ic engine prefer <intentic|docker-desktop>`: the person's word on the move, saved. `docker-desktop` is the desktop
+/// app's "Not now": the move stops being put in front of them. `intentic` puts it back. It moves nothing and chooses no
+/// engine: a setup always puts this PC's sandboxes on ours, and `ic engine move` is what carries them across.
+pub fn prefer(engine: str) needs { ic.Device } fails { ic.Fail } {
+    let kind = ic.engine.Kind.parse(engine) ?? ic.engine.Kind.Native
+    if kind is .Native { fail ic.Fail { said: "prefer `intentic` or `docker-desktop`, not '$engine'." } }
+    ic.ui.Screen.act("Saving your word on the move to the intentic engine")
+    ic.engine.choice.set_preferred(kind)?
+    if kind is .DockerDesktop {
+        ic.ui.Screen.done("The move to the intentic engine is no longer offered here. Sandboxes on Docker Desktop stay there until they are moved.")
+        ic.ui.Screen.later([("move sandboxes", "ic engine move --to intentic")])
+    } else {
+        ic.ui.Screen.done("The move to the intentic engine is offered again while sandboxes here run on Docker Desktop.")
+    }
+}
+
+pub fn update() needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.act("Updating the intentic engine")
+    windows_only("the intentic engine is updated only on Windows.")?
+    ic.engine.updating.update()?
+    ic.ui.Screen.done("The intentic engine is updated.")
+}
+
+pub fn remove(yes: bool) needs { ic.Device } fails { ic.Fail } {
+    // Asked before the live line starts: a spinner repainting over a question garbles the one line being read.
+    let consequence = "Every sandbox's Docker data in its distro is deleted. This cannot be undone."
+    if !ic.ui.confirm("Remove the intentic engine?", consequence, yes)? { return ic.ui.Screen.cancelled() }
+    ic.ui.Screen.act("Removing the intentic engine")
+    ic.engine.remove(true)?
+    ic.ui.Screen.done("The intentic engine is removed.")
+}
+
+/// `ic engine relay`: serve the engine on its named pipe until a newer relay or a stop takes over.
+pub fn relay() needs { ic.Device } fails { ic.Fail } {
+    windows_only("the engine's named pipe exists only on Windows.")?
+    ic.engine.relay.run()?
+}
+
+pub fn wsl(action: Option<str>, distro: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    windows_only("WSL integration is set up from Windows: ic engine wsl enable <distro>")?
+    let .Some(verb) = action else { return ic.engine.wsl_integration.list()? }
+    if distro is .Some(name) {
+        if verb == "enable" { return ic.engine.wsl_integration.enable(name)? }
+        if verb == "disable" { return ic.engine.wsl_integration.disable(name)? }
+    }
+    fail ic.Fail { said: "usage: ic engine wsl [enable|disable <distro>]" }
+}

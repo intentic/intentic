@@ -1,0 +1,330 @@
+namespace ic.os.screen
+
+const SOCK: str = "/run/sway.sock"
+const DIR: str = "/os/run/user/1990/intentic/screen"
+
+/// What Docker says of these sandboxes, all running: `work` in the container `id1`, and so on.
+fn found(slugs: [str]) -> Looked {
+    let inspected = ""
+    for slug in slugs { inspected.push("/intentic-sandbox-$slug\tid-$slug\trunc\n") }
+    .Found { seen: [a_seen(slug, true) for slug in slugs], inspected }
+}
+
+/// A screen whose sway answers, with no window on it.
+fn a_screen() needs { std.sys.Env.TestControl, std.sys.Fs, sway_ipc.Session } {
+    std.sys.Env.Test.set("SWAYSOCK", SOCK)
+    ic.fake.file(SOCK, "")
+    ic.fake.file("/os/run/user/1990/.keep", "")
+    sway_ipc.Session.on(sway_ipc.GET_TREE, "{\"type\":\"root\",\"nodes\":[]}")
+    sway_ipc.Session.on(sway_ipc.RUN_COMMAND, "[{\"success\":true}]")
+}
+
+fn happens(all: Vec<ic.os.events.News>) needs { ic.os.events.Happenings } {
+    for news in all { ic.os.events.Happenings.happens(news.clone()) }
+}
+
+fn denied(slugs: str) needs { std.sys.Fs } {
+    ic.fake.file("/os/var/lib/intentic-os/screen-allowed.json", "{\"denied\": [$slugs]}")
+}
+
+/// What the service recorded last: why it serves nobody, or whose socket stands.
+fn recorded() -> str needs { std.sys.Fs } {
+    let value = ic.fake.json(ic.files.text("$DIR/status.json") ?? "")
+    if ic.json.text(value, "/reason") is .Some(why) { return why }
+    let served: Vec<str> = []
+    for row in ic.json.list(value, "/sandboxes") {
+        if ic.json.flag(row, "/socket") == .Some(true) { served.push(ic.json.text(row, "/slug") ?? "?") }
+    }
+    "serves ${std.text.join(served, ", ")}"
+}
+
+/// Every command sway was given.
+fn commanded() -> Vec<str> needs { sway_ipc.Session } {
+    [one.1.clone() for one in sway_ipc.Session.asked() if one.0 == sway_ipc.RUN_COMMAND]
+}
+
+/// What Docker says, `first` of it by the first ring.
+fn docker_says(first: Option<Looked>) -> std.sync.Channel<Looked> {
+    let answers = std.sync.Channel.unbounded<Looked>()
+    if first is .Some(looked) { let _ = answers.send(looked.clone()) }
+    answers
+}
+
+/// Runs the service's loop until nothing more happens. `after` hears of each look.
+fn runs(answers: std.sync.Channel<Looked>, after: |Vec<str>| from { after }) needs { ic.Device } fails { ic.Fail } {
+    let looks = std.sync.Channel.unbounded<()>()
+    defer looks.release()
+    let s = Session { paths: ic.os.Paths { root: "/os" }, sway: SOCK }
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let bell = ic.os.events.Events.bell(mut hub)?
+    defer bell.release()
+    for _ in 0..8 { bell.ring() }
+    let link = ic.os.screen.wayland.Display.connect()?
+    defer ic.os.screen.wayland.Display.close(move link)
+    let watch: Vec<ic.os.sway.Listening> = []
+    defer { for one in move watch { ic.os.sway.Listening.stop(move one, mut hub) } }
+    served(mut s, mut hub, mut link, mut watch, looks, answers, after)?
+}
+
+test "a running sandbox gets a socket and one denied loses it and its windows with no word from docker" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        sway_ipc.Session.rests()
+        happens([.Rung, .Changed { tag: FOLDERS }, .Late, .Changed { tag: FOLDERS }, .Late])
+        let steps: Vec<str> = []
+        let answers = docker_says(.Some(found(["work", "lab"])))
+        defer answers.release()
+        let count: u64 = 0
+        runs(answers, { _ =>
+            count += 1
+            steps.push(recorded())
+            if count == 1 {
+                denied("\"work\"")
+                sway_ipc.Session.on(
+                    sway_ipc.GET_TREE,
+                    "{\"nodes\":[{\"type\":\"con\",\"id\":7,\"pid\":1,\"sandbox_engine\":$ORDINARY,\"sandbox_app_id\":\"work\"}]}",
+                )
+            }
+            if count == 2 { denied("") }
+        })?
+        assert steps == ["serves work, lab", "serves lab", "serves work, lab"]
+        assert commanded() == ["[con_id=7] kill"]
+        assert ic.os.screen.wayland.Told.asked() == [
+            "listen $DIR/lab dev.intentic.sandbox lab id-lab",
+            "listen $DIR/work dev.intentic.sandbox work id-work",
+            "withdraw $DIR/work",
+            "listen $DIR/work dev.intentic.sandbox work id-work",
+        ]
+        assert ic.os.events.Happenings.asked() == ["folder $DIR/lab", "folder $DIR/work", "folder $DIR/work"]
+    }
+}
+
+test "a trusted sandbox is served under its own engine and again under the other once it is not" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        ic.fake.file("/os/var/lib/intentic-os/screen-allowed.json", "{\"allowed\": [\"work\"], \"trusted\": [\"work\"]}")
+        happens([.Rung, .Changed { tag: FOLDERS }, .Late])
+        let answers = docker_says(.Some(found(["work"])))
+        defer answers.release()
+        runs(answers, { _ => denied("") })?
+        assert ic.os.screen.wayland.Told.asked() == [
+            "listen $DIR/work dev.intentic.trusted-sandbox work id-work",
+            "withdraw $DIR/work",
+            "listen $DIR/work dev.intentic.sandbox work id-work",
+        ]
+    }
+}
+
+test "a socket that vanished is served afresh and a container made again under its new id" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        happens([.Rung, .Changed { tag: FOLDERS }, .Late, .Rung, .Late, .Rung, .Late])
+        let answers = docker_says(.Some(found(["work"])))
+        defer answers.release()
+        let count: u64 = 0
+        runs(answers, { _ =>
+            count += 1
+            if count == 1 { let _ = try std.sys.Fs.remove("$DIR/work/wayland-0") }
+            if count == 2 {
+                let again = Looked.Found { seen: [a_seen("work", true)], inspected: "/intentic-sandbox-work\tid2\trunc\n" }
+                let _ = answers.send(again)
+            }
+            if count == 3 { let _ = answers.send(.Found { seen: [a_seen("work", false)], inspected: "" }) }
+        })?
+        assert ic.os.screen.wayland.Told.asked() == [
+            "listen $DIR/work dev.intentic.sandbox work id-work",
+            "withdraw $DIR/work",
+            "listen $DIR/work dev.intentic.sandbox work id-work",
+            "withdraw $DIR/work",
+            "listen $DIR/work dev.intentic.sandbox work id2",
+            "withdraw $DIR/work",
+        ]
+        assert recorded() == "serves "
+    }
+}
+
+test "a window is held to its rules as sway tells of it and not only at the next look" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        for (slug, fullscreen) in [("work", 0u64), ("work", 1), ("gone", 0)] {
+            sway_ipc.Session.happens(
+                sway_ipc.EVENT_WINDOW,
+                "{\"change\":\"new\",\"container\":{\"id\":9,\"sandbox_engine\":$ORDINARY,\"sandbox_app_id\":\"$slug\",\"fullscreen_mode\":$fullscreen}}",
+            )
+        }
+        sway_ipc.Session.rests()
+        denied("\"gone\"")
+        happens([.Rung, .Ready { tag: SWAY }])
+        let answers = docker_says(.Some(found(["work"])))
+        defer answers.release()
+        let count: u64 = 0
+        runs(answers, { _ => count += 1 })?
+        assert commanded() == ["[con_id=9] fullscreen disable", "[con_id=9] kill"]
+        assert count == 1
+    }
+}
+
+test "a window that never stops talking keeps nobody from being served" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        for _ in 0..AT_LEAST { sway_ipc.Session.happens(sway_ipc.EVENT_WINDOW, "{\"change\":\"title\"}") }
+        sway_ipc.Session.rests()
+        happens([.Late, .Ready { tag: SWAY }, .Rung, .Late, .Late])
+        let steps: Vec<str> = []
+        let answers = docker_says(.Some(found(["work"])))
+        defer answers.release()
+        runs(answers, { _ => steps.push(recorded()) })?
+        assert steps == ["serves ", "serves work"]
+        // All of it was taken: the last time nothing more is asked for.
+        assert ic.os.screen.wayland.Told.asked().len() == 1
+    }
+}
+
+/// More events than are taken at once.
+const AT_LEAST: u64 = 100
+
+test "once the watch on sway falls every socket is closed at once and opened again when it stands" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        // With nothing more to say, the session's events end.
+        happens([.Rung, .Ready { tag: SWAY }, .Late])
+        let steps: Vec<str> = []
+        let answers = docker_says(.Some(found(["work"])))
+        defer answers.release()
+        runs(answers, { _ => steps.push(recorded()) })?
+        assert steps == ["serves work", "serves work"]
+        assert ic.os.screen.wayland.Told.asked() == [
+            "listen $DIR/work dev.intentic.sandbox work id-work",
+            "withdraw $DIR/work",
+            "listen $DIR/work dev.intentic.sandbox work id-work",
+        ]
+    }
+}
+
+test "without an answer from docker nothing is served and it is said why until there is one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        happens([.Late, .Rung, .Late, .Rung, .Late, .Rung, .Late])
+        let steps: Vec<str> = []
+        let answers = docker_says(.None)
+        defer answers.release()
+        let count: u64 = 0
+        runs(answers, { _ =>
+            count += 1
+            steps.push(recorded())
+            let _ = answers.send(if count == 2 { .Failed { why: "Docker is away." } } else { found(["work"]) })
+        })?
+        assert steps == ["serves ", "serves work", "Docker is away.", "serves work"]
+        assert ic.os.screen.wayland.Told.asked().len() == 3
+    }
+}
+
+test "a socket that cannot be opened is said once and tried again by itself" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        ic.os.screen.wayland.Told.refuses("$DIR/work")
+        happens([.Rung, .Late, .Late, .Late])
+        let at: Vec<u64> = []
+        let answers = docker_says(.Some(found(["lab", "work"])))
+        defer answers.release()
+        runs(answers, { _ => at.push(std.sys.Clock.now() / 1_000_000_000) })?
+        // One second, then two, then four.
+        assert at == [0, 1, 3, 7]
+        assert recorded() == "serves lab"
+        assert (std.sys.Stdio.Capture.stderr_text() ?? "") == """
+            intentic: work has no screen socket: Could not listen at $DIR/work/wayland-0: ${bounded.words(.Denied)}.
+
+            """
+    }
+}
+
+test "the service ends with the compositor and leaves no socket behind" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        happens([.Rung, .Ready { tag: COMPOSITOR }])
+        let answers = docker_says(.Some(found(["work"])))
+        defer answers.release()
+        let over = try runs(answers, { _ => ic.os.screen.wayland.Told.leaves() })
+        assert over is .Err(e)
+            && e.said == "The screen service lost its connection to sway: it closed the connection."
+    }
+}
+
+test "dockers events ask for a look and its absence is said" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        a_screen()
+        let looks = std.sync.Channel.unbounded<()>()
+        let answers = std.sync.Channel.unbounded<Looked>()
+        defer { looks.release(); answers.release() }
+        let s = Session { paths: ic.os.Paths { root: "/os" }, sway: SOCK }
+        let hub = ic.os.events.Events.open()?
+        defer ic.os.events.Events.close(move hub)
+        let link = ic.os.screen.wayland.Display.connect()?
+        defer ic.os.screen.wayland.Display.close(move link)
+        listen_to(s.paths, mut hub, link, looks)
+        assert ic.os.events.Happenings.asked()[0].starts_with("follow docker events --filter type=container ")
+        assert ic.os.events.Happenings.asked()[1..].to_vec() == ["folder /os/var/lib/intentic-os"]
+        happens([.Started { tag: DOCKER }, .Line { tag: DOCKER, text: "start" }, .Missing { tag: DOCKER }])
+        let watch: Vec<ic.os.sway.Listening> = []
+        defer { for one in move watch { ic.os.sway.Listening.stop(move one, mut hub) } }
+        served(mut s, mut hub, mut link, mut watch, looks, answers, { _ => {} })?
+        // The first at the start, whatever Docker's events do.
+        assert looks.len() == 3
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "intentic: docker is not here, so no sandbox is seen starting\n"
+    }
+}
+
+test "the personal browser gets its own display where its folder is" {
+    provide { ic.fake.Device } {
+        let link = ic.os.screen.wayland.Display.connect()?
+        defer ic.os.screen.wayland.Display.close(move link)
+        let paths = ic.os.Paths { root: "/os" }
+        serve_browser(paths, mut link)?
+        ic.fake.file("/os/run/intentic-browser/.keep", "")
+        serve_browser(paths, mut link)?
+        assert ic.os.screen.wayland.Told.asked()
+            == ["listen /os/run/intentic-browser dev.intentic.browser chromium personal"]
+    }
+}
+
+test "a sway that cannot mark windows serves nobody" {
+    provide { ic.fake.Device } {
+        assert unmarked() == "The screen service could not ask sway its version: No such file or directory."
+        sway_ipc.Session.on(sway_ipc.GET_VERSION, "{\"major\":1,\"minor\":10,\"human_readable\":\"1.10.1\"}")
+        assert unmarked() == "sway 1.10.1 cannot mark sandbox windows (that takes 1.11), so none are shown."
+        sway_ipc.Session.on(sway_ipc.GET_VERSION, "{}")
+        assert unmarked() == "sway of this age cannot mark sandbox windows (that takes 1.11), so none are shown."
+        for version in ["{\"major\":1,\"minor\":11}", "{\"major\":2,\"minor\":0}"] {
+            sway_ipc.Session.on(sway_ipc.GET_VERSION, version)
+            marks_windows(SOCK)?
+        }
+    }
+}
+
+/// Why sway's windows cannot be marked.
+fn unmarked() -> str needs { sway_ipc.Compositor } {
+    if (try marks_windows(SOCK)) is .Err(e) { e.said } else { "marked" }
+}
+
+test "a sandbox that ends while docker is asked costs the others nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let words = "docker inspect --format {{.Name}}\t{{.Id}}\t{{.HostConfig.Runtime}} intentic-sandbox-work intentic-sandbox-lab"
+        let seen = [a_seen("work", true), a_seen("held", false), a_seen("lab", true)]
+        let whole = true
+        let line = "/intentic-sandbox-work\tid1\trunc"
+        bounded.Script.on(words, bounded.said("$line\n/intentic-sandbox-lab\tid2\trunc\n"))
+        assert inspected(seen, mut whole)?.lines().len() == 2 && whole
+        bounded.Script.on(words, bounded.Captured { code: .Some(1), stdout: line.clone() })
+        assert inspected(seen, mut whole)? == line && !whole
+        for answer in [bounded.refused(1, "Cannot connect to the Docker daemon"), bounded.hung()] {
+            bounded.Script.on(words, answer.clone())
+            assert (try inspected(seen, mut whole)) == .Err(ic.Fail {
+                said: "Docker could not identify the running sandboxes; their screen listeners were closed.",
+            })
+        }
+        // With none running there is nothing to ask.
+        assert inspected([a_seen("held", false)], mut whole)? == ""
+    }
+}

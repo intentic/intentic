@@ -1,0 +1,442 @@
+/// What a peer sends, taken apart: frames into what they mean for one exchange.
+///
+/// A mistake that concerns one request resets that request, which costs the peer out of a small allowance. Every other
+/// mistake ends the connection, also where the RFC would let a single stream go: an end that resets its own streams on
+/// demand can be made to work for nothing (CVE-2025-8671).
+namespace reactor.http2
+
+/// What the next bytes of the connection mean for one exchange, named by its place in the session (`flow`).
+pub enum Sign {
+    /// A client asks. What follows is the body.
+    Request { flow: u32, request: reactor.http1.Request }
+    /// The answer to what was asked.
+    Response { flow: u32, response: reactor.http1.Response }
+    /// The next `count` bytes of the input are this exchange's, and have to be taken before the next call.
+    Data { flow: u32, count: u64 }
+    /// The peer has nothing more to send on it.
+    Ended { flow: u32 }
+    /// The exchange stopped before its end.
+    Reset { flow: u32, cause: reactor.Cause }
+    /// The server has answered in full and wants no more of the request.
+    Satisfied { flow: u32 }
+    /// The exchange may send more.
+    Widened { flow: u32 }
+    /// Any of them may send more.
+    AllWidened
+}
+
+/// How far control frames may pile up behind a peer that reads nothing, before nothing more is read from it either.
+priv const ANSWER_BYTES: u64 = 65536
+
+/// What the frames of one header list may take beyond what the list may hold, and how many there may be.
+priv const LIST_BYTES: u64 = 16384
+priv const LIST_FRAMES: u64 = 64
+
+priv const INTERIM_ANSWERS: u64 = 16
+
+/// A window that grows by less than this is hardly worth the frame.
+priv const SMALL_INCREMENT: u64 = 1024
+
+priv const SETTINGS_COST: u64 = 10
+
+/// Reads on in what arrived, up to the next thing an exchange has to know. `None` when there is nothing more for now.
+/// Answers to the peer go straight to `out`, which should hold `limit` bytes at most.
+pub fn Session.read(mut s: Session, mut input: reactor.Buffer, mut out: reactor.Buffer, limit: u64, now: u64) -> Option<Sign> fails { Violation } {
+    loop {
+        if s.over { return .None }
+        if (try s.refused.pop()).ok() is .Some(flow) { return .Some(.Reset { flow, cause: .Reset { code: REFUSED_STREAM.to_u64() } }) }
+        if s.body_left > 0 {
+            let count: u64 = least(s.body_left, input.len())
+            if count == 0 { return .None }
+            s.heard_at = now
+            s.body_left -= count
+            s.window -= count
+            if s.body_of == NOBODY {
+                input.skip(count)
+                continue
+            }
+            let at: u64 = s.body_of.to_u64()
+            s.flows[at].window -= count
+            s.flows[at].unread += count
+            s.unread += count
+            return .Some(.Data { flow: s.body_of, count })
+        }
+        if s.padding > 0 {
+            let count: u64 = least(s.padding, input.len())
+            if count == 0 { return .None }
+            s.padding -= count
+            s.window -= count
+            if s.body_of != NOBODY { s.flows[s.body_of.to_u64()].window -= count }
+            input.skip(count)
+            continue
+        }
+        if s.body_ends {
+            s.body_ends = false
+            if s.body_of != NOBODY { return .Some(s.end(s.body_of)) }
+        }
+        s.held_up = out.len() > limit.saturating_add(ANSWER_BYTES)
+        if s.held_up { return .None }
+        if !s.greeted {
+            if !begins_with_preface(input.view())? { return .None }
+            input.skip(PREFACE.len())
+            s.greeted = true
+        }
+        let .Some(frame) = read_frame(input.view())? else { return .None }
+        if !s.settled && (!(frame.tag is .Settings) || (frame.flags & ACK) != 0) { fail Violation { code: PROTOCOL_ERROR } }
+        // Nothing may come between the parts of a list, whatever stream it is for.
+        if s.part is .Some(part) && (!(frame.tag is .Continuation) || frame.id != part.id) { fail Violation { code: PROTOCOL_ERROR } }
+        let sign: Option<Sign> = if frame.tag is .Data {
+            let padded: u64 = if (frame.flags & PADDED) != 0 { 1 } else { 0 }
+            if padded > frame.length { fail Violation { code: FRAME_SIZE_ERROR } }
+            if input.len() < FRAME_HEAD + padded { return .None }
+            let padding: u64 = if padded > 0 { (input.peek(FRAME_HEAD) ?? 0).to_u64() } else { 0 }
+            if padded > 0 && padding >= frame.length { fail Violation { code: PROTOCOL_ERROR } }
+            input.skip(FRAME_HEAD + padded)
+            s.hear(now)
+            s.on_data(frame, padded, padding, mut out, now)?
+        } else {
+            if input.len() < FRAME_HEAD + frame.length { return .None }
+            s.hear(now)
+            let found: Option<Sign> = s.on_frame(frame, input.range(FRAME_HEAD, FRAME_HEAD + frame.length), mut out, now)?
+            input.skip(FRAME_HEAD + frame.length)
+            found
+        }
+        if sign is .Some(_) { return sign }
+    }
+}
+
+/// Whether what a client begins with is all there. Anything else is no HTTP/2.
+priv fn begins_with_preface(input: [u8]) -> bool fails { Violation } {
+    let preface: [u8] = PREFACE
+    let count: u64 = least(input.len(), preface.len())
+    if !input[..count].eq(preface[..count]) { fail Violation { code: PROTOCOL_ERROR } }
+    count == preface.len()
+}
+
+/// Any whole frame says that the peer is still there.
+priv fn Session.hear(mut s: Session, now: u64) {
+    s.heard_at = now
+    s.asked_at = .None
+}
+
+priv fn Session.bear(mut s: Session, cost: u64, now: u64) fails { Violation } {
+    if !s.noise.spend(cost, now) { fail Violation { code: ENHANCE_YOUR_CALM } }
+}
+
+/// Whether the number is one nobody has used yet.
+priv fn Session.is_idle(s: Session, id: u32) -> bool { id % 2 == 0 || id > s.last_id }
+
+priv fn Session.end(mut s: Session, flow: u32) -> Sign {
+    s.body_of = NOBODY
+    s.flows[flow.to_u64()].hears = .Nothing
+    s.settle(flow)
+    .Ended { flow }
+}
+
+/// Resets an exchange for a mistake of the peer's.
+priv fn Session.refuse(mut s: Session, flow: u32, code: u32, cause: reactor.Cause, mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    if s.role is .Server && !s.resets.spend(1, now) { fail Violation { code: ENHANCE_YOUR_CALM } }
+    s.reset(flow, code, mut out)
+    .Some(.Reset { flow, cause })
+}
+
+priv fn Session.on_data(mut s: Session, frame: Frame, padded: u64, padding: u64, mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    if frame.id == 0 { fail Violation { code: PROTOCOL_ERROR } }
+    if frame.length > s.window { fail Violation { code: FLOW_CONTROL_ERROR } }
+    let body: u64 = frame.length - padded - padding
+    let ends: bool = (frame.flags & END_STREAM) != 0
+    s.body_of = NOBODY
+    s.body_left = body
+    s.padding = padding
+    s.body_ends = false
+    s.window -= padded
+    let .Some(flow) = s.flow_of(frame.id) else {
+        if s.is_idle(frame.id) { fail Violation { code: PROTOCOL_ERROR } }
+        if !s.dropped.has(frame.id) { fail Violation { code: STREAM_CLOSED } }
+        s.bear(1, now)?
+        return .None
+    }
+    let at: u64 = flow.to_u64()
+    if s.flows[at].hears is .Nothing { fail Violation { code: STREAM_CLOSED } }
+    if s.flows[at].hears is .Head { fail Violation { code: PROTOCOL_ERROR } }
+    if frame.length > s.flows[at].window { fail Violation { code: FLOW_CONTROL_ERROR } }
+    if body == 0 && !ends { s.bear(1, now)? }
+    if s.flows[at].promised is .Some(left) {
+        if body > left || (ends && body < left) { return s.refuse(flow, PROTOCOL_ERROR, .Malformed, mut out, now)? }
+        s.flows[at].promised = .Some(left - body)
+    }
+    s.flows[at].window -= padded
+    s.body_of = flow
+    s.body_ends = ends
+    .None
+}
+
+priv fn Session.on_frame(mut s: Session, frame: Frame, payload: [u8], mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    match frame.tag {
+        .Headers => s.on_headers(frame, payload, mut out, now)?,
+        .Continuation => {
+            s.gather(payload)?
+            if (frame.flags & END_HEADERS) == 0 { return .None }
+            let .Some(part) = std.mem.replace(mut s.part, .None) else { return .None }
+            let Part { id, ends, bytes, .. } = move part
+            s.on_list(id, ends, bytes, mut out, now)?
+        },
+        .Priority => {
+            if frame.id == 0 { fail Violation { code: PROTOCOL_ERROR } }
+            if payload.len() != 5 { fail Violation { code: FRAME_SIZE_ERROR } }
+            check_priority(frame.id, payload)?
+            s.bear(1, now)?
+            .None
+        },
+        .Reset => {
+            if payload.len() != 4 { fail Violation { code: FRAME_SIZE_ERROR } }
+            if frame.id == 0 || s.is_idle(frame.id) { fail Violation { code: PROTOCOL_ERROR } }
+            let .Some(flow) = s.flow_of(frame.id) else {
+                s.bear(1, now)?
+                return .None
+            }
+            if s.role is .Server && !s.resets.spend(1, now) { fail Violation { code: ENHANCE_YOUR_CALM } }
+            let satisfied: bool = s.role is .Client && s.flows[flow.to_u64()].hears is .Nothing
+            s.ended.add(frame.id)
+            s.close(flow)
+            if satisfied {
+                .Some(.Satisfied { flow })
+            } else {
+                .Some(.Reset { flow, cause: .Reset { code: std.bytes.load_u32_be(payload, 0).to_u64() } })
+            }
+        },
+        .Settings => s.on_settings(frame, payload, mut out, now)?,
+        // Nobody was told that they may push.
+        .Promise => fail Violation { code: PROTOCOL_ERROR },
+        .Ping => {
+            if payload.len() != 8 { fail Violation { code: FRAME_SIZE_ERROR } }
+            if frame.id != 0 { fail Violation { code: PROTOCOL_ERROR } }
+            s.bear(1, now)?
+            if (frame.flags & ACK) == 0 {
+                write_ping(mut out, ACK, payload)
+            } else if s.parting is .Warned { .. } && payload.eq(PARTING_PING) {
+                s.name_last(mut out)
+            }
+            .None
+        },
+        .GoAway => {
+            if payload.len() < 8 { fail Violation { code: FRAME_SIZE_ERROR } }
+            if frame.id != 0 { fail Violation { code: PROTOCOL_ERROR } }
+            s.bear(1, now)?
+            s.on_goodbye(std.bytes.load_u32_be(payload, 0) & 0x7fff_ffff, std.bytes.load_u32_be(payload, 4))
+            .None
+        },
+        .Window => s.on_window(frame, payload, mut out, now)?,
+        .Data | .Other => {
+            s.bear(1, now)?
+            .None
+        },
+    }
+}
+
+/// What the priority of a stream says is not used, but one that depends on itself is a mistake.
+priv fn check_priority(id: u32, bytes: [u8]) fails { Violation } {
+    if (std.bytes.load_u32_be(bytes, 0) & 0x7fff_ffff) == id { fail Violation { code: PROTOCOL_ERROR } }
+}
+
+priv fn Session.on_headers(mut s: Session, frame: Frame, payload: [u8], mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    if frame.id == 0 { fail Violation { code: PROTOCOL_ERROR } }
+    let from: u64 = 0
+    let padding: u64 = 0
+    if (frame.flags & PADDED) != 0 {
+        if payload.len() == 0 { fail Violation { code: FRAME_SIZE_ERROR } }
+        padding = payload[0].to_u64()
+        from = 1
+    }
+    if (frame.flags & PRIORITY) != 0 {
+        if payload.len() < from + 5 { fail Violation { code: FRAME_SIZE_ERROR } }
+        check_priority(frame.id, payload[from..])?
+        from += 5
+    }
+    if padding > payload.len() - from { fail Violation { code: PROTOCOL_ERROR } }
+    let list: [u8] = payload[from..payload.len() - padding]
+    let ends: bool = (frame.flags & END_STREAM) != 0
+    if (frame.flags & END_HEADERS) != 0 { return s.on_list(frame.id, ends, list, mut out, now)? }
+    s.part = .Some(Part { id: frame.id, ends, frames: 0, since: now, bytes: std.bytes.Bytes.new() })
+    s.gather(list)?
+    .None
+}
+
+/// Puts the next piece of a list to the ones before it.
+priv fn Session.gather(mut s: Session, piece: [u8]) fails { Violation } {
+    let .Some(part) = std.mem.replace(mut s.part, .None) else { fail Violation { code: PROTOCOL_ERROR } }
+    part.frames += 1
+    if part.frames > LIST_FRAMES || part.bytes.len() + piece.len() > s.options.limits.head_bytes.saturating_add(LIST_BYTES) {
+        fail Violation { code: ENHANCE_YOUR_CALM }
+    }
+    part.bytes.push_bytes(piece)
+    s.part = .Some(move part)
+}
+
+/// A whole header list. It is read whatever comes of it, since the next one may refer to what is in it.
+priv fn Session.on_list(mut s: Session, id: u32, ends: bool, list: [u8], mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    let found: Option<u32> = s.flow_of(id)
+    let fresh: bool = s.role is .Server && id % 2 == 1 && id > s.last_id
+    if found is .Some(flow) {
+        if s.flows[flow.to_u64()].hears is .Nothing { fail Violation { code: STREAM_CLOSED } }
+    } else if !fresh && !s.dropped.has(id) {
+        fail Violation { code: if s.ended.has(id) { STREAM_CLOSED } else { PROTOCOL_ERROR } }
+    }
+    let answers: bool = found is .Some(flow) && s.flows[flow.to_u64()].hears is .Head
+    let head: Head = Head.new(if fresh { .Request } else if answers { .Response } else { .Trailers }, s.options.limits)
+    let at: u64 = 0
+    try {
+        while s.unpacker.next(list, mut at, head.is_wanted())? { head.field(s.unpacker.name, s.unpacker.value, s.unpacker.guarded) }
+    } catch {
+        BadList {} => fail Violation { code: COMPRESSION_ERROR },
+    }
+    if fresh { return s.on_request(id, ends, move head, mut out, now)? }
+    let .Some(flow) = found else {
+        s.bear(1, now)?
+        return .None
+    }
+    if answers { return s.on_answer(flow, ends, move head, mut out, now)? }
+    // The fields after a body are looked at for mistakes and go no further, as with HTTP/1.1.
+    let short: bool = s.flows[flow.to_u64()].promised is .Some(left) && left > 0
+    if !ends || short || head.malformed || s.flows[flow.to_u64()].method is .Connect {
+        return s.refuse(flow, PROTOCOL_ERROR, .Malformed, mut out, now)?
+    }
+    .Some(s.end(flow))
+}
+
+priv fn Session.on_request(mut s: Session, id: u32, ends: bool, move head: Head, mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    s.last_id = id
+    s.noise.earn(2)
+    if s.parting is .Last { .. } {
+        // It crossed with the goodbye that named the last one, so the client knows to send it elsewhere.
+        s.dropped.add(id)
+        return .None
+    }
+    let code: Option<u32> = .None
+    let size: u64 = head.bytes
+    if head.malformed {
+        code = .Some(PROTOCOL_ERROR)
+    } else if head.too_large {
+        // The one mistake that has an answer of its own.
+        s.packed.clear()
+        s.packer.begin(mut s.packed)
+        s.packer.push(b":status", b"431", false, mut s.packed)
+        s.write_list(id, true, mut out)
+        code = .Some(NO_ERROR)
+    } else if s.places.len() >= s.options.streams || (s.heads > 0 && s.heads + size > s.options.memory) {
+        code = .Some(REFUSED_STREAM)
+    }
+    let method: Method = method_of(head.method)
+    let request: Option<reactor.http1.Request> = if code is .None { head.request(ends) } else { .None }
+    let .Some(good) = request else {
+        if !s.resets.spend(1, now) { fail Violation { code: ENHANCE_YOUR_CALM } }
+        let why: u32 = code ?? PROTOCOL_ERROR
+        if !(ends && why == NO_ERROR) { write_reset(mut out, id, why) }
+        s.dropped.add(id)
+        return .None
+    }
+    let flow: u32 = s.take_place()
+    let at: u64 = flow.to_u64()
+    s.open(flow, id)
+    s.heads += size
+    s.flows[at].head = size
+    s.flows[at].method = method
+    s.flows[at].hears = if ends { .Nothing } else { .Body }
+    s.flows[at].promised = promise_of(good.body)
+    .Some(.Request { flow, request: good })
+}
+
+priv fn Session.on_answer(mut s: Session, flow: u32, ends: bool, move head: Head, mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    let at: u64 = flow.to_u64()
+    s.noise.earn(2)
+    if head.too_large && !head.malformed { return s.refuse(flow, CANCEL, .TooLarge, mut out, now)? }
+    let .Some(response) = head.response(s.flows[at].method, ends) else { return s.refuse(flow, PROTOCOL_ERROR, .Malformed, mut out, now)? }
+    if response.status < 200 {
+        s.flows[at].interim += 1
+        if s.flows[at].interim > INTERIM_ANSWERS { return s.refuse(flow, CANCEL, .Malformed, mut out, now)? }
+        return .None
+    }
+    s.flows[at].promised = promise_of(response.body)
+    s.flows[at].hears = if ends { .Nothing } else { .Body }
+    s.settle(flow)
+    .Some(.Response { flow, response })
+}
+
+priv fn promise_of(body: reactor.http1.Body) -> Option<u64> {
+    match body {
+        .Empty => .Some(0),
+        .Sized { bytes } => .Some(bytes),
+        .Streamed => .None,
+    }
+}
+
+priv fn Session.on_settings(mut s: Session, frame: Frame, payload: [u8], mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    if frame.id != 0 { fail Violation { code: PROTOCOL_ERROR } }
+    if payload.len() % 6 != 0 || ((frame.flags & ACK) != 0 && payload.len() > 0) { fail Violation { code: FRAME_SIZE_ERROR } }
+    s.bear(SETTINGS_COST, now)?
+    if (frame.flags & ACK) != 0 { return .None }
+    s.settled = true
+    let first_credit: i64 = s.first_credit
+    let at: u64 = 0
+    while at < payload.len() {
+        let name: u16 = std.bytes.load_u16_be(payload, at)
+        let value: u32 = std.bytes.load_u32_be(payload, at + 2)
+        at += 6
+        if name == HEADER_TABLE_SIZE {
+            s.packer.resize(value.to_u64())
+        } else if name == ENABLE_PUSH {
+            if value > 1 || (value == 1 && s.role is .Client) { fail Violation { code: PROTOCOL_ERROR } }
+        } else if name == MAX_CONCURRENT_STREAMS {
+            s.allowed = value.to_u64()
+        } else if name == INITIAL_WINDOW_SIZE {
+            if value.to_u64() > MOST_WINDOW { fail Violation { code: FLOW_CONTROL_ERROR } }
+            first_credit = value.to_i64()
+        } else if name == MAX_FRAME_SIZE {
+            if value.to_u64() < FRAME_BYTES || value > 0xff_ffff { fail Violation { code: PROTOCOL_ERROR } }
+        }
+    }
+    write_frame(mut out, .Settings, ACK, 0, 0)
+    let change: i64 = first_credit - s.first_credit
+    if change == 0 { return .None }
+    s.first_credit = first_credit
+    for i in 0..s.flows.len() {
+        if !s.flows[i].taken { continue }
+        s.flows[i].credit += change
+        if s.flows[i].credit > MOST_WINDOW.to_i64() { fail Violation { code: FLOW_CONTROL_ERROR } }
+    }
+    if change > 0 { .Some(.AllWidened) } else { .None }
+}
+
+/// The peer goes. It has not looked at exchanges numbered higher than `last`, and will not.
+priv fn Session.on_goodbye(mut s: Session, last: u32, code: u32) {
+    s.leaving = .Some(code)
+    if s.role is .Server { return }
+    for i in 0..s.flows.len() {
+        if !s.flows[i].open || s.flows[i].id <= last { continue }
+        let flow: u32 = i.to_u32()
+        s.dropped.add(s.flows[i].id)
+        s.close(flow)
+        s.refused.push(flow)
+    }
+}
+
+priv fn Session.on_window(mut s: Session, frame: Frame, payload: [u8], mut out: reactor.Buffer, now: u64) -> Option<Sign> fails { Violation } {
+    if payload.len() != 4 { fail Violation { code: FRAME_SIZE_ERROR } }
+    let more: u64 = (std.bytes.load_u32_be(payload, 0) & 0x7fff_ffff).to_u64()
+    if more == 0 { fail Violation { code: PROTOCOL_ERROR } }
+    if more < SMALL_INCREMENT { s.bear(1, now)? }
+    if frame.id == 0 {
+        s.credit += more.to_i64()
+        if s.credit > MOST_WINDOW.to_i64() { fail Violation { code: FLOW_CONTROL_ERROR } }
+        return .None
+    }
+    if s.is_idle(frame.id) { fail Violation { code: PROTOCOL_ERROR } }
+    let .Some(flow) = s.flow_of(frame.id) else {
+        s.bear(1, now)?
+        return .None
+    }
+    let at: u64 = flow.to_u64()
+    s.flows[at].credit += more.to_i64()
+    if s.flows[at].credit > MOST_WINDOW.to_i64() { return s.refuse(flow, FLOW_CONTROL_ERROR, .Malformed, mut out, now)? }
+    .Some(.Widened { flow })
+}

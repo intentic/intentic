@@ -1,0 +1,104 @@
+/// Bodies that go and come piece by piece.
+namespace fetch
+
+/// Sends `pieces` as the body of a request and answers what came back.
+fn upload(request: Request, pieces: [str]) -> Result<Answer, Error> needs { Http } {
+    let cancel = Cancel.new()
+    defer cancel.release()
+    try uploaded(request, pieces, cancel)
+}
+
+priv fn uploaded(request: Request, pieces: [str], cancel: Cancel) -> Answer needs { Http } fails { Error } {
+    let exchange = Http.start(request, cancel)?
+    defer Http.close(move exchange)
+    for piece in pieces { Http.send(mut exchange, std.bytes.of_str(piece))? }
+    let head = Http.answer(mut exchange)?
+    Answer { head, body: body_of(mut exchange, 1000)? }
+}
+
+fn put(url: str, move body: Body) -> Request { Request { method: .Put, body, ..get(url) } }
+
+test "a streamed body goes out with its length or in chunks" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let (known, heard) = with_server(Script { connections: [[.Hear, ok("got it")]] }) { base => upload(put(base, .Length(6)), ["abc", "", "def"]) }?
+            assert known?.text() == "got it"
+            assert heard[0].contains("\r\ncontent-length: 6\r\n") && heard[0].ends_with("\r\n\r\nabcdef")
+            let (chunked, chunks) = with_server(Script { connections: [[.Hear, ok("got it")]] }) { base => upload(put(base, .Chunked), ["abc", "", "0123456789abcdefg"]) }?
+            assert chunked?.text() == "got it"
+            assert chunks[0].contains("\r\ntransfer-encoding: chunked\r\n") && chunks[0].ends_with("\r\n\r\n3\r\nabc\r\n11\r\n0123456789abcdefg\r\n0\r\n\r\n")
+            // More or less than was said.
+            for pieces in [["abc"], ["abcdefg"]] {
+                let (wrong, _) = with_server(Script { connections: [[.HearHead]] }) { base => upload(put(base, .Length(6)), pieces) }?
+                assert wrong.err() is .Some(.Protocol(_))
+            }
+            let (moved_away, _) = with_server(Script { connections: [[.Hear, moved(307, "/b")]] }) { base => upload(put(base, .Length(3)), ["abc"]) }?
+            assert moved_away.err() == .Some(.RedirectFailed)
+        }
+    }
+}
+
+test "a server that refuses early is heard, though the body has not all gone" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            // More than the sockets hold, to a server that reads no further than the head.
+            let body: Vec<u8> = Vec.filled(20_000_000, 7u8)
+            let refusal = say("HTTP/1.1 413 Too Large\r\nContent-Length: 3\r\n\r\ntoo")
+            let steps: Vec<Step> = [.HearHead, refusal, .Wait(milliseconds(300))]
+            let (answer, _) = ask(steps) { base => put(base, .Bytes(body.clone())) }?
+            let refused = answer?
+            assert refused.head.status == 413
+            assert refused.text() == "too"
+        }
+    }
+}
+
+test "events are handed on as they come, until the stream ends or nobody listens" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let head = say("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+            let steps: Vec<Step> = [.Hear, head, say("9\r\ndata: a\n\n\r\n"), .Wait(milliseconds(5)), say("5\r\ndata:\r\n"), say("4\r\n b\n\n\r\n"), say("8\r\ndata: c\n\r\n0\r\n\r\n")]
+            let (all, _) = with_server(Script { connections: [steps.clone()] }) { base => listened(base, 100) }?
+            assert all? == ["a", "b", "c"]
+            let (some, _) = with_server(Script { connections: [steps] }) { base => listened(base, 2) }?
+            assert some? == ["a", "b"]
+        }
+    }
+}
+
+/// The data of the first `most` events.
+fn listened(url: str, most: u64) -> Result<Vec<str>, Error> needs { Http } {
+    let cancel = Cancel.new()
+    defer cancel.release()
+    try listened_to(url, most, cancel)
+}
+
+priv fn listened_to(url: str, most: u64, cancel: Cancel) -> Vec<str> needs { Http } fails { Error } {
+    let exchange = Http.start(get(url), cancel)?
+    defer Http.close(move exchange)
+    Http.answer(mut exchange)?.checked()?
+    let heard: Vec<str> = []
+    events(mut exchange) { event =>
+        heard.push(event.data.clone() ?? "")
+        heard.len() < most
+    }?
+    heard
+}
+
+test "the stub answers from its table and keeps what it was asked" {
+    provide { Http.Stub } {
+        Http.Stub.on(.Get, "http://a/1", Canned { body: std.bytes.of_str("one"), piece: 2, headers: [("X", "y")] })
+        Http.Stub.on(.Get, "http://a/1", Canned { status: 404 })
+        Http.Stub.on(.Put, "http://a/2", Canned { body: std.bytes.of_str("ha"), breaks: .Some(.Truncated) })
+        Http.Stub.on(.Get, "http://a/3", Canned { status: 0, breaks: .Some(.Timeout(.Connect)) })
+        let first = call(get("http://a/1"), 100)?
+        assert first.text() == "one" && first.head.headers.get("x") == .Some("y")
+        for _ in 0..2 { assert (try call(get("http://a/1"), 100)?.head.checked()).err() == .Some(.Status(404)) }
+        assert upload(put("http://a/2", .Chunked), ["ab", "c"]).err() == .Some(.Truncated)
+        assert (try call(get("http://a/3"), 100)).err() == .Some(.Timeout(.Connect))
+        assert (try call(get("http://a/4"), 100)).err() is .Some(.NoSuchHost(_))
+        let seen = Http.Stub.seen()
+        assert seen.len() == 5
+        assert seen[3] == Seen { method: .Put, url: "http://a/2", headers: [], body: std.bytes.of_str("abc") }
+    }
+}

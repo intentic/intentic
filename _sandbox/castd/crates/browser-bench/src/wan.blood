@@ -1,0 +1,254 @@
+/// `browser-bench wan`: what a person sees across the internet. The engine serves a synthetic moving picture (scene.blood) to
+/// a real browser across an impaired link. The page reads the stamp back off every picture it shows, so capture-to-glass is
+/// measured on the pixels themselves, whichever way they travelled. `wan/run.sh` puts this server and a headless Chrome in two
+/// network namespaces joined by a veth pair whose qdiscs (netem, tbf) are the link. This program changes the bandwidth cap on
+/// its own end as the run goes (`--caps`), samples what it sent, and writes the page's report with its own timeline to
+/// `--out`.
+namespace browserbench
+
+const WAN: str = "wan"
+
+/// How often a sample is taken.
+const SAMPLE: u64 = 250 * MS
+
+/// How long the page may take beside its measurement, before the run has failed.
+const PATIENCE: u64 = 120_000 * MS
+
+/// A bandwidth step: from `at` seconds into the measurement, the link's downstream carries `kbps`.
+@derive(jsonx.Json, Copy, Eq, Show)
+struct Cap { at: f64, kbps: u32 }
+
+/// `AT:KBPS,...`.
+fn caps_of(text: str) -> Vec<Cap> fails { Unable } {
+    let out: Vec<Cap> = []
+    for part in text.split(",") {
+        if part.is_empty() { continue }
+        let sides = (try part.split_once(":")).ok()
+        let .Some(both) = sides else { fail Unable { why: "--caps $part: AT:KBPS" } }
+        let .Some(at) = (try std.num.parse_f64(both.before)).ok() else { fail Unable { why: "--caps $part: AT is no number" } }
+        let .Some(kbps) = (try std.num.parse_u32(both.after)).ok() else { fail Unable { why: "--caps $part: KBPS is no whole number" } }
+        out.push(Cap { at, kbps })
+    }
+    out
+}
+
+/// What sets the link's bottleneck: tbf under netem on `dev` (run.sh made it), with a buffer of `buffer_ms` at the rate.
+fn cap_command(dev: str, kbps: u32, buffer_ms: u64) -> Vec<str> {
+    let bytes_a_second: u64 = kbps.to_u64() * 1000 / 8
+    let burst: u64 = std.num.max(bytes_a_second / 200, 3000u64)
+    let limit: u64 = std.num.max(bytes_a_second * buffer_ms / 1000, 15_000u64)
+    [
+        "tc", "qdisc", "change", "dev", dev.clone(), "parent", "1:1", "handle", "10:", "tbf", "rate", "${kbps}kbit", "burst", "$burst",
+        "limit", "$limit",
+    ]
+}
+
+@derive(jsonx.Json)
+struct WanConfig {
+    session: str
+    token: str
+    mode: str
+    seconds: f64
+    warmup: f64
+    label: str
+    /// When the page asks for a keyframe, as a decoder that lost the stream would: seconds into the measurement.
+    keyframes: Vec<f64>
+}
+
+/// What the server did, every quarter second of the measurement.
+@derive(jsonx.Json)
+struct Sample {
+    t: f64
+    /// Video bytes the encoder handed viewers since the last sample, as kbit/s.
+    sent_kbps: f64
+    target_kbps: u32
+    cap_kbps: Option<u32>
+    keyframes: u64
+    /// The last keyframe's size, bytes.
+    key_bytes: u64
+    encoded: u64
+    rtt_ms: u32
+    on_peer: bool
+    /// Captures the steering viewer's backlog held back, and frames a lagging viewer skipped, so far.
+    flow_blocked: u64
+    skipped: u64
+    /// The track's congestion estimate and its modelled queue, when the pictures ride one.
+    estimate_kbps: Option<f64>
+    queue_ms: Option<f64>
+    /// Whether the track's packets go out twice, and the loss its policy reads off the link.
+    copies: Option<bool>
+    loss: Option<f64>
+}
+
+/// The run so far.
+struct Run {
+    /// On the clock: the program's start, and the measurement's.
+    opened: u64
+    started: Option<u64> = .None
+    samples: Vec<Sample> = []
+    next_cap: u64 = 0
+    cap: Option<u32> = .None
+    /// When the next sample is due, and the last one's time and bytes.
+    due: u64 = 0
+    at: u64 = 0
+    bytes: u64 = 0
+    is_done: bool = false
+}
+
+fn Run.begun() -> std.sync.Mutex<Run> needs { std.sys.Clock } { std.sync.Mutex.new<Run>(Run { opened: std.sys.Clock.now() }) }
+
+struct Plan {
+    caps: Vec<Cap>
+    dev: Option<str>
+    buffer_ms: u64
+    seconds: f64
+    out: str
+}
+
+/// What is due of the run at `now`.
+fn Run.turn(mut r: Run, plan: Plan, hub: cast.hub.Hub, now: u64) -> Turn needs { std.sys.Clock } {
+    if r.is_done { return Turn { code: .Some(0) } }
+    let last: u64 = r.opened + (plan.seconds * 1.0e9).to_u64() + PATIENCE
+    if now >= last { return Turn { code: .Some(1) } }
+    let .Some(started) = r.started else { return Turn { next: .Some(last) } }
+    if now < r.due { return Turn { next: .Some(r.due) } }
+    let t: f64 = now.saturating_sub(started).to_f64() / 1.0e9
+    let run: Vec<Vec<str>> = []
+    while r.next_cap < plan.caps.len() && plan.caps[r.next_cap].at <= t {
+        let cap: Cap = plan.caps[r.next_cap]
+        if plan.dev is .Some(dev) { run.push(cap_command(dev, cap.kbps, plan.buffer_ms)) }
+        r.cap = .Some(cap.kbps)
+        r.next_cap += 1
+    }
+    r.samples.push(r.sample(t, hub, now))
+    r.due = std.num.max(r.due + SAMPLE, now)
+    Turn { next: .Some(std.num.min(r.due, last)), run }
+}
+
+fn Run.sample(mut r: Run, t: f64, hub: cast.hub.Hub, now: u64) -> Sample needs { std.sys.Clock } {
+    let c: cast.hub.Counts = hub.counts.with({ mut c => c.clone() })
+    let took: f64 = (now.saturating_sub(r.at).to_f64() / 1.0e9).max(0.001)
+    let sent: f64 = (c.bytes - r.bytes).to_f64() * 8.0 / 1000.0 / took
+    r.at = now
+    r.bytes = c.bytes
+    let s: Sample = Sample {
+        t, sent_kbps: sent, target_kbps: hub.picture().target_kbps, cap_kbps: r.cap, keyframes: c.keyframes, key_bytes: c.key_bytes,
+        encoded: c.encoded, rtt_ms: 0, on_peer: false, flow_blocked: c.flow_blocked, skipped: c.skipped, estimate_kbps: .None,
+        queue_ms: .None, copies: .None, loss: .None,
+    }
+    let viewers: Vec<cast.viewer.Figures> = hub.figures()
+    if viewers.is_empty() { return s }
+    s.rtt_ms = viewers[0].trip_ms
+    s.on_peer = viewers[0].on_peer
+    if viewers[0].track is .Some(track) {
+        s.estimate_kbps = track.estimate_kbps
+        s.queue_ms = .Some(track.queue_ms)
+        s.copies = .Some(track.copies)
+        s.loss = .Some(track.loss)
+    }
+    s
+}
+
+/// The page's report with the server's timeline. Fails when it is no JSON.
+fn report(config: WanConfig, plan: Plan, samples: Vec<Sample>, page: str) -> str fails { std.json.Bad } {
+    let caps: str = jsonx.encode(plan.caps)
+    std.json.format_pretty("{\"config\":${jsonx.encode(config)},\"caps\":$caps,\"bufferMs\":${plan.buffer_ms},\"server\":${jsonx.encode(samples)},\"page\":$page}")?
+}
+
+/// The bench's pages, and its schedule.
+layer WanPages(page: Vec<u8>, config: WanConfig, plan: Plan): Bench needs { std.sys.Clock, std.sys.Fs, std.Log } {
+    let run: std.sync.Mutex<Run> = Run.begun()
+
+    fn has(path: str) -> bool { path == "/" || path == "/config" || path == "/start" || path == "/result" }
+
+    fn answer(asked: Asked, hub: cast.hub.Hub) -> Page {
+        let now: u64 = std.sys.Clock.now()
+        match asked.path {
+            "/" => Page { kind: "text/html; charset=utf-8", body: page.clone() },
+            "/config" => json(jsonx.encode(config)),
+            // The page is measuring from now: the cap schedule and the samples start.
+            "/start" => {
+                let bytes: u64 = hub.counts.with({ mut c => c.bytes })
+                run.with({ mut r =>
+                    if r.started is .None {
+                        r.started = .Some(now)
+                        r.due = now
+                        r.at = now
+                        r.bytes = bytes
+                    }
+                })
+                Page { kind: "text/plain", body: [] }
+            },
+            _ => {
+                let said: std.Result<str, std.Malformed> = try asked.body.to_str()
+                let made: Option<str> = .None
+                if said.ok() is .Some(text) {
+                    let whole: std.Result<str, std.json.Bad> = run.with({ mut r => try report(config, plan, r.samples, text) })
+                    made = whole.ok()
+                }
+                match made {
+                    .Some(text) => {
+                        if (try std.sys.Fs.write(plan.out, std.bytes.of_str(text))).err() is .Some(e) { std.Log.error("writing ${plan.out}: ${e.kind}") }
+                        run.with({ mut r => r.is_done = true })
+                        Page { kind: "text/plain", body: [] }
+                    },
+                    .None => Page { status: 400, kind: "text/plain", body: std.bytes.of_str("the report is no JSON") },
+                }
+            },
+        }
+    }
+
+    fn turn(hub: cast.hub.Hub) -> Turn {
+        let now: u64 = std.sys.Clock.now()
+        let turn: Turn = run.with({ mut r => r.turn(plan, hub, now) })
+        if turn.code == .Some(1) { std.Log.error("no result within ${(PATIENCE / MS / 1000).to_f64() + plan.seconds} s") }
+        turn
+    }
+}
+
+/// No input: the scene moves by itself.
+layer Deaf: cast.input.InputSink {
+    fn types_key(_key: str, _code: Option<str>) -> bool { true }
+    fn handle(_event: cast.input.InputEvent) {}
+}
+
+fn wan(args: [str], cores: u64) -> u8 needs { Machine, cast.encoder.Encoders, cast.convert.Convert } fails { Unable } {
+    let listen: std.sys.SocketAddr = address(args, "--listen")?
+    let rtc: std.sys.SocketAddr = address(args, "--rtc")?
+    let .Some(out) = option(args, "--out") else { fail Unable { why: "--out FILE" } }
+    let size: cast.geometry.Size = size_of(args, .Some(cast.geometry.Size { w: 1280, h: 720 }))?
+    if size.w < 896 || size.h < 224 { fail Unable { why: "--size: at least 896x224, for the stamp and the box" } }
+    let fps: u32 = number(args, "--fps", 60.0).to_u32()
+    let encoder: cast.encoder.Kind = match option(args, "--encoder") ?? "openh264" {
+        "openh264" => .Openh264,
+        "x264" => .X264,
+        other => fail Unable { why: "--encoder $other: openh264 or x264" },
+    }
+    let seconds: f64 = number(args, "--seconds", 60.0)
+    let keyframes: Vec<f64> = []
+    for part in (option(args, "--keyframes") ?? "").split(",") {
+        if (try std.num.parse_f64(part)).ok() is .Some(at) { keyframes.push(at) }
+    }
+    let plan: Plan = Plan {
+        caps: caps_of(option(args, "--caps") ?? "")?, dev: option(args, "--dev"), buffer_ms: number(args, "--buffer-ms", 100.0).to_u64(),
+        seconds, out,
+    }
+    let config: WanConfig = WanConfig {
+        session: WAN, token: token(WAN), mode: option(args, "--mode") ?? "dc", seconds, warmup: number(args, "--warmup", 4.0),
+        label: option(args, "--label") ?? "", keyframes,
+    }
+    let page: Vec<u8> = read_file(args, "--page")?
+    let video: cast.video.VideoConfig = cast.video.VideoConfig { max_kbps: number(args, "--max-kbps", 30_000.0).to_u32(), ..video_of(cores, fps, [encoder]) }
+    let sheet: Sheet = Sheet.new(size, Vec.filled(bytes_of(size), 255u8))
+    let room: Room = Room { name: WAN, listen, rtc, video, takes_input: true }
+    let side: Beside = .Paint { fps: number(args, "--app-fps", fps.to_f64()).to_u32() }
+    let ended: std.Result<u8, Unable> = try show_wan(room, sheet, page, config, plan, side)
+    sheet.release()
+    ended?
+}
+
+priv fn show_wan(room: Room, sheet: Sheet, page: Vec<u8>, config: WanConfig, plan: Plan, side: Beside) -> u8
+    needs { Machine, cast.encoder.Encoders, cast.convert.Convert } fails { Unable } {
+    provide { Shown(sheet), Deaf, WanPages(page, config, plan) } { return room.run(sheet, side)? }
+    1
+}

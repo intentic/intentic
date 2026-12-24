@@ -1,0 +1,111 @@
+/// THE SETUP CODE, OUT OF WHATEVER WAS PASTED. The setup page hands a person a whole command, not a code, and on a console
+/// with no copy and paste they type what they see; on the page they paste the command they copied. Either way only the
+/// code matters. The platform mints it as 11 base62 characters (_platform/api mint-sandbox.ts), and the one-liner table
+/// takes `[A-Za-z0-9]{6,64}` (@intentic/constants SETUP_CODE_PATTERN), so that is what is looked for, in every shape the
+/// setup page and the docs give it in:
+///
+/// - the code alone, quoted or not;
+/// - the one-liner, `curl -fsSL https://intentic.dev/setup/<code>[/<folder>] | sh` or `irm …/setup/<code> | iex`;
+/// - the environment form, `… | env … sh -s -- '<code>'` and `$env:SETUP_CODE='<code>'; irm … | iex`;
+/// - a checkout's script by path, `sh …/connect.sh '<code>'` and `& ./…/connect.ps1 -SetupCode '<code>'`;
+/// - `ic sandbox connect <code>` itself.
+namespace ic.os.pair.code
+
+/// The most of a paste that is read: a setup command is a line, not a document.
+pub const PASTE_MAX: u64 = 4096
+
+/// Whether `word` has a setup code's shape.
+fn is_code(word: str) -> bool {
+    word.len() >= 6 && word.len() <= 64 && std.bytes.of_str(word).all({ b => std.text.is_ascii_alnum(b) })
+}
+
+/// The setup code in a paste, or `.None` when there is none to be found.
+pub fn setup_code(pasted: str) -> Option<str> {
+    let end = std.num.min(pasted.len(), PASTE_MAX)
+    while end < pasted.len() && end > 0 && pasted.byte(end) & 0xc0 == 0x80 { end -= 1 }
+    let text = ic.util.trimmed(pasted[..end])
+    let bare = unquoted(text)
+    if is_code(bare) { return .Some(bare) }
+    for marker in ["/setup/", "SETUP_CODE="] { if after(text, marker) is .Some(code) { return .Some(code) } }
+    if after_flag(text) is .Some(code) { return .Some(code) }
+    positional(text)
+}
+
+/// The quotes a shell takes, and the ones a word processor puts in their place.
+priv fn is_quote(c: std.text.Char) -> bool {
+    c == 0x27 || c == 0x22 || c == 0x2018 || c == 0x2019 || c == 0x201c || c == 0x201d
+}
+
+/// A word without the quotes around it.
+priv fn unquoted(word: str) -> str {
+    let from = 0u64
+    while from < word.len() {
+        let next = word.decode_char(from)
+        if !is_quote(next.c) { break }
+        from += next.len
+    }
+    let to = word.len()
+    while to > from {
+        let start = word.char_start_before(to)
+        if !is_quote(word.decode_char(start).c) { break }
+        to = start
+    }
+    word[from..to].clone()
+}
+
+/// The code right behind `marker`, past any quotes, spaces or a `:` between them.
+priv fn after(text: str, marker: str) -> Option<str> {
+    let at = (try text.find(marker)).ok()?
+    behind(text, at + marker.len())
+}
+
+/// PowerShell takes its flags in any case.
+priv fn after_flag(text: str) -> Option<str> {
+    let at = (try text.ascii_lower_str().find("-setupcode")).ok()?
+    behind(text, at + "-setupcode".len())
+}
+
+priv fn behind(text: str, from: u64) -> Option<str> {
+    let at = from
+    while at < text.len() {
+        let next = text.decode_char(at)
+        if !(std.text.is_whitespace(next.c) || next.c == 0x3a || is_quote(next.c)) { break }
+        at += next.len
+    }
+    let end = at
+    while end < text.len() && std.text.is_ascii_alnum(text.byte(end)) { end += 1 }
+    let word = text[at..end].clone()
+    if is_code(word) { .Some(word) } else { .None }
+}
+
+/// The words of a command line: white space and the shell's `;` and `|` end them.
+priv fn words_of(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word = ""
+    for c in text.chars() {
+        if std.text.is_whitespace(c) || c == 0x3b || c == 0x7c {
+            if word.len() > 0 { words.push(std.mem.take(mut word)) }
+        } else {
+            word.push_scalar(c)
+        }
+    }
+    if word.len() > 0 { words.push(word) }
+    words
+}
+
+/// The first word that is not a flag behind `--`, behind a `connect.sh`, or behind `sandbox connect`.
+priv fn positional(text: str) -> Option<str> {
+    let words = words_of(text)
+    for at in 0..words.len() {
+        let opens = words[at] == "--" || unquoted(words[at]).ends_with("connect.sh")
+            || (words[at] == "connect" && at > 0 && words[at - 1] == "sandbox")
+        if !opens { continue }
+        for next in at + 1..words.len() {
+            let word = unquoted(words[next])
+            if word.starts_with("-") { continue }
+            if is_code(word) { return .Some(word) }
+            break
+        }
+    }
+    .None
+}

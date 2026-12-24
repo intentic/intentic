@@ -1,0 +1,124 @@
+/// What the composer's pickers read (models, accounts, runners, roles, branches, files, commands) and the unsent words the sandbox
+/// holds, against the contract.
+namespace mobile.wire
+
+test "models and accounts" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("providers.json")?
+        let listing: RunnableProviders = samples.checked<RunnableProviders>("RunnableProvidersSchema")?[1].1.clone()
+        assert listing.native == ["claude", "grok"]
+        assert listing.endpoints[1].kind == .LocalModel
+        assert listing.endpoints[0].beside == .Some("claude")
+        let catalogs: Vec<(str, Models)> = samples.checked<Models>("ModelsSchema")?
+        let claude: view Models = catalogs[1].1
+        assert claude.default == "claude-opus-5-5"
+        assert claude.models[1].badges == .Some([.Reasoning, .Fast])
+        assert claude.models[2].helper_only == .Some("instant-tier")
+        assert catalogs[0].1.models[1].reasoning is .Some(reasoning) && reasoning.mode == .Omit
+        let lists: Vec<(str, AccountList)> = samples.checked<AccountList>("OauthAccountListSchema")?
+        let spent: view AccountList = lists[1].1
+        assert spent.accounts[1].needs_reauth == .Some(true)
+        let gates: Vec<bool> = []
+        let models: Vec<Vec<str>> = []
+        for account in spent.accounts {
+            if account.usage is .Some(usage) {
+                usage.each_window() { window =>
+                    gates.push(window.gates.gates_nothing())
+                    models.push(if window.gates is .Models { models } { models.clone() } else { [] })
+                }
+            }
+        }
+        assert gates[0] && !gates[1]
+        assert models.contains(["fable"])
+        samples.finish()?
+        samples.contract.daemon_routes([PROVIDERS, PROVIDER_MODELS, ENDPOINT_MODELS, ACCOUNTS])?
+        // A native provider the contract adds must be listed here, in its place.
+        let natives: str = jsonx.encode<Vec<str>>([p.0.clone() for p in NATIVE_PROVIDERS])
+        let schema: view std.json.Value = samples.contract.schema("NativeProviderParamSchema")?
+        assert schema.get_view("properties") is .Some(all) && all.get_view("provider") is .Some(one) && one.get_view("enum") is .Some(ids) && jsonx.encode<std.json.Value>(ids) == natives
+    }
+}
+
+test "runners" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("runners.json")?
+        let runners: Vec<Runner> = samples.checked<RunnersList>("RunnersListSchema")?[1].1.runners.clone()
+        assert runners[1].parity == .Outdated
+        assert runners[0].facts is .Some(facts) && facts.cpus == 16
+        assert !runners[2].online
+        samples.finish()?
+        samples.contract.daemon_routes([RUNNERS])?
+    }
+}
+
+test "roles" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("roles.json")?
+        let roles: Vec<SandboxRole> = samples.checked<RolesList>("RolesListSchema")?[0].1.roles.clone()
+        assert roles[0].capabilities == ["x-company", "reddit-work"]
+        assert roles[2].label == .None
+        let profiles: Vec<(str, AccessProfiles)> = samples.checked<AccessProfiles>("AccessProfilesListSchema")?
+        assert profiles[0].1.profiles[0].tools is .Some(tools) && tools.files == .Some(.Read) && tools.shell == .Some(false)
+        samples.finish()?
+        samples.contract.daemon_routes([ROLES, ACCESS_PROFILES])?
+    }
+}
+
+test "branches" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("git.json")?
+        let _ = samples.checked<GitRepos>("GitReposSchema")?
+        let four: bool = false
+        for listing in samples.checked<GitBranches>("GitBranchesSchema")? { if listing.1.remotes.len() == 4 { four = true } }
+        assert four
+        assert samples.checked<GitChanges>("GitChangesSchema")?[0].1.repos[1].main_branch == .Some("develop")
+        samples.finish()?
+        samples.contract.daemon_routes([REPOS, BRANCHES, CHANGES])?
+    }
+}
+
+test "files" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("search.json")?
+        assert samples.checked<FileSearch>("WorkspaceSearchQuerySchema")?[0].1 == FileSearch.new("export", 8)
+        assert samples.checked<SearchResult>("WorkspaceSearchResultSchema")?[1].1.groups[0].path == "src/invoices/export.ts"
+        samples.finish()?
+        samples.contract.daemon_routes([WORKSPACE_SEARCH])?
+        assert FileSearch.new("a b/c", 8).as_query() == "?query=a%20b%2Fc&mode=files&limit=8"
+    }
+}
+
+test "slash commands" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("commands.json")?
+        let _ = samples.checked<std.json.Value>("AgentCommandsQuerySchema")?
+        let claude: Vec<AgentCommand> = samples.checked<AgentCommands>("AgentCommandsSchema")?[0].1.commands.clone()
+        assert claude[1].hint == .Some("[model]")
+        assert claude[5].builtin == .None
+        samples.finish()?
+        samples.contract.daemon_routes([COMMANDS])?
+        assert commands_query(.Some("codex")) == "?agent=codex"
+        assert commands_query(.None) == ""
+    }
+}
+
+test "drafts" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("drafts.json")?
+        let lists: Vec<(str, ComposerDrafts)> = samples.checked<ComposerDrafts>("ComposerDraftsSchema")?
+        assert named(lists, "none held").drafts.is_empty()
+        let held: view Vec<ComposerDraft> = named(lists, "one per conversation, one for a chat not started").drafts
+        assert held[1].words.text == "Also cover the restore path"
+        assert held[1].words.fork_of is .Some(fork) && number_in(fork, "keep") == .Some(4.0)
+        assert held[0].words.serves is .Some(_) && held[0].words.fresh_of is .Some(_)
+        let writes: Vec<(str, DraftWrite)> = samples.checked<DraftWrite>("DraftWriteSchema")?
+        assert named(writes, "edited from a revision").base == .Some(7)
+        let answers: Vec<(str, DraftWritten)> = samples.checked<DraftWritten>("DraftWrittenSchema")?
+        for (label, conflict) in [("written", false), ("another device wrote first", true), ("gone since", true), ("cleared", false)] {
+            assert named(answers, label).conflict is .Some(_) == conflict
+        }
+        let _ = samples.checked<DraftClear>("DraftClearSchema")?
+        samples.finish()?
+        samples.contract.daemon_routes([DRAFTS, WRITE_DRAFT, CLEAR_DRAFT])?
+    }
+}

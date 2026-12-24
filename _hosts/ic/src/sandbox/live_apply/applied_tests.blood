@@ -1,0 +1,48 @@
+namespace ic.sandbox.live_apply.applied
+
+priv fn sample() -> Applied {
+    Applied {
+        container: "abc123",
+        image: "intentic-sandbox-env-lab:0123456789ab",
+        image_id: "sha256:new",
+        hash: .Some("0123456789abcdef"),
+        from_image: .Some("sha256:old"),
+        base_id: .None,
+        at: 42,
+    }
+}
+
+test "the record reads back as written" {
+    assert parse(serialize(sample())) == .Some(sample())
+    let bare = Applied { from_image: .None, ..sample() }
+    assert parse(serialize(bare)) == .Some(bare)
+    // A stock image a live update put in: no overlay, the base it moved onto.
+    let stock = Applied { hash: .None, base_id: .Some("sha256:base"), ..sample() }
+    assert parse(serialize(stock)) == .Some(stock)
+}
+
+test "a record missing what it is about reads as none" {
+    assert parse("image=x\nhash=y\nimage_id=z\n") is .None
+    assert parse("container=c\nimage=x\nimage_id=z\n") is .None
+    assert parse("") is .None
+    // An option in place of an image: the copy on the volume is the sandbox's to write.
+    assert parse("container=c\nhash=y\nimage=--privileged\nimage_id=z\n") is .None
+    assert parse("container=c\nhash=y\nimage=x\nimage_id=-v/:/host\n") is .None
+}
+
+test "it holds only for the container it names" {
+    assert holds_for(.Some(sample()), "abc123")
+    assert !holds_for(.Some(sample()), "def456")
+    assert !holds_for(.Some(Applied { container: "", ..sample() }), "")
+    assert !holds_for(.None, "abc123")
+}
+
+test "a docker that does not answer is a reason, and a refusal for who has no other way on" {
+    provide { ic.fake.Device } {
+        bounded.Script.on("docker container inspect", bounded.refused(1, "injected"))
+        bounded.Script.on("docker ps", bounded.refused(1, "injected"))
+        assert (try build_in("lab", "c")) is .Err(why) && why.said == "ic could not tell which build c runs (injected)"
+        assert (try of_container("lab", "c")) is .Err(e)
+            && e.said == "ic could not tell which build c runs (injected), so nothing was changed. Run it again once docker answers."
+    }
+}

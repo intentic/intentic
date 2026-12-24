@@ -1,0 +1,212 @@
+/// DOM key names to X keysyms. The editor sends `KeyboardEvent.key`, the layout already applied on the person's own machine
+/// (`ą`, `€`, `@`, `Enter`, `F5`), so castd types the character the key produced rather than the physical key: the display's
+/// X keymap (US on Xvfb) is not the person's, and a character it lacks goes through a spare keycode (`keymap.blood`).
+/// `code` (`KeyboardEvent.code`) only settles what the name alone cannot: which Shift, which Control, the keypad's Enter.
+namespace cast.x11.keys
+
+pub const SHIFT_L: u32 = 0xffe1
+pub const SHIFT_R: u32 = 0xffe2
+pub const CONTROL_L: u32 = 0xffe3
+pub const CONTROL_R: u32 = 0xffe4
+pub const ALT_L: u32 = 0xffe9
+pub const ALT_R: u32 = 0xffea
+pub const SUPER_L: u32 = 0xffeb
+pub const SUPER_R: u32 = 0xffec
+pub const ISO_LEVEL3_SHIFT: u32 = 0xfe03
+pub const RETURN: u32 = 0xff0d
+
+/// The keysym X names a Unicode character by: 0x1000000 plus the code point.
+pub fn unicode_keysym(c: u32) -> u32 { 0x0100_0000 | c }
+
+/// The keysym of a character: Latin-1 is its own code point, X's own keysyms cover most scripts' letters and signs (`ą` is
+/// `aogonek`, 0x1b1; `€` is `EuroSign`), and anything else is its Unicode keysym. A few control characters are keys of
+/// their own. None for what no key types (other control characters).
+pub fn char_keysym(c: u32) -> Option<u32> {
+    match c {
+        10 | 13 => .Some(RETURN),
+        9 => .Some(0xff09),
+        8 => .Some(0xff08),
+        27 => .Some(0xff1b),
+        127 => .Some(0xffff),
+        _ => {
+            if c < 32 || (c >= 128 && c < 160) { return .None }
+            if c <= 0xff { return .Some(c) }
+            .Some(legacy(c) ?? unicode_keysym(c))
+        }
+    }
+}
+
+/// The keysym of its own a character has.
+priv fn legacy(c: u32) -> Option<u32> {
+    let from: u64 = 0
+    let to: u64 = LEGACY.len() / 2
+    while from < to {
+        let at: u64 = (from + to) / 2
+        let here: u32 = LEGACY[at * 2]
+        if here == c { return .Some(LEGACY[at * 2 + 1]) }
+        if here < c { from = at + 1 } else { to = at }
+    }
+    .None
+}
+
+/// Every keysym that types a character, the preferred one first: a layout may carry either X's own keysym or the Unicode
+/// one, and either on a spare keycode types the character.
+pub fn char_keysyms(c: u32) -> Vec<u32> {
+    let .Some(first) = char_keysym(c) else { return [] }
+    let unicode: u32 = unicode_keysym(c)
+    if first != unicode && c > 0xff && first < 0xfd00 { [first, unicode] } else { [first] }
+}
+
+/// The one character `key` is, when it is one.
+priv fn only_char(key: str) -> Option<u32> {
+    if key.is_empty() { return .None }
+    let first: std.text.Decoded = std.text.decode_char_bounded(key, 0, key.len())
+    if first.len == key.len() { .Some(first.c) } else { .None }
+}
+
+/// The keysym for a DOM `key`, with `code` as a hint where the name is ambiguous. None for what castd does not type: `Dead`
+/// (the editor sends the composed character on the next keydown), `Process` (an IME at work, which commits with `text`),
+/// `Unidentified` with no `code` it knows.
+pub fn key_keysym(key: str, code: Option<str>) -> Option<u32> {
+    if only_char(key) is .Some(c) { return char_keysym(c) }
+    let physical: view str = match code {
+        .Some(name) => name,
+        .None => "",
+    }
+    let right: bool = physical.ends_with("Right")
+    let named: u32 = match key {
+        // The keypad's Enter is a key name, never a character.
+        "Enter" => if physical == "NumpadEnter" { 0xff8d } else { RETURN },
+        "Tab" => 0xff09,
+        "Backspace" => 0xff08,
+        "Escape" | "Esc" => 0xff1b,
+        "Delete" | "Del" => 0xffff,
+        "Insert" => 0xff63,
+        "Home" => 0xff50,
+        "End" => 0xff57,
+        "PageUp" => 0xff55,
+        "PageDown" => 0xff56,
+        "ArrowLeft" | "Left" => 0xff51,
+        "ArrowUp" | "Up" => 0xff52,
+        "ArrowRight" | "Right" => 0xff53,
+        "ArrowDown" | "Down" => 0xff54,
+        "Shift" => if right { SHIFT_R } else { SHIFT_L },
+        "Control" => if right { CONTROL_R } else { CONTROL_L },
+        "Alt" => if right { ALT_R } else { ALT_L },
+        // Chromium on Linux calls the Super keys Meta.
+        "Meta" | "OS" | "Super" => if right { SUPER_R } else { SUPER_L },
+        "AltGraph" => ISO_LEVEL3_SHIFT,
+        "CapsLock" => 0xffe5,
+        "NumLock" => 0xff7f,
+        "ScrollLock" => 0xff14,
+        "Pause" => 0xff13,
+        "PrintScreen" => 0xff61,
+        "ContextMenu" | "Apps" => 0xff67,
+        "Clear" => 0xff0b,
+        "Help" => 0xff6a,
+        "Select" => 0xff60,
+        "Execute" => 0xff62,
+        "Undo" => 0xff65,
+        "Redo" | "Again" => 0xff66,
+        "Find" => 0xff68,
+        "Cancel" => 0xff69,
+        "Spacebar" => 0x20,
+        "Copy" => 0x1008_ff57,
+        "Cut" => 0x1008_ff58,
+        "Paste" => 0x1008_ff6d,
+        "AudioVolumeDown" => 0x1008_ff11,
+        "AudioVolumeMute" => 0x1008_ff12,
+        "AudioVolumeUp" => 0x1008_ff13,
+        "MediaPlayPause" => 0x1008_ff14,
+        "MediaStop" => 0x1008_ff15,
+        "MediaTrackPrevious" => 0x1008_ff16,
+        "MediaTrackNext" => 0x1008_ff17,
+        "BrowserHome" => 0x1008_ff18,
+        "BrowserSearch" => 0x1008_ff1b,
+        "BrowserBack" => 0x1008_ff26,
+        "BrowserForward" => 0x1008_ff27,
+        "BrowserStop" => 0x1008_ff28,
+        "BrowserRefresh" => 0x1008_ff29,
+        "BrowserFavorites" => 0x1008_ff30,
+        "Unidentified" => return code_keysym(physical),
+        _ => return function_key(key),
+    }
+    .Some(named)
+}
+
+/// Every keysym that types a DOM `key`, the preferred first: a character's own and its Unicode one, else the one named key.
+/// Empty for what castd does not type.
+pub fn key_keysyms(key: str, code: Option<str>) -> Vec<u32> {
+    if only_char(key) is .Some(c) { return char_keysyms(c) }
+    match key_keysym(key, code) {
+        .Some(k) => [k],
+        .None => [],
+    }
+}
+
+/// F1 to F35.
+priv fn function_key(key: str) -> Option<u32> {
+    if key.len() < 2 || key.len() > 3 || !key.starts_with("F") { return .None }
+    let .Some(n) = (try std.num.parse_u32(key[1..])).ok() else { return .None }
+    if n < 1 || n > 35 { return .None }
+    .Some(0xffbe + n - 1)
+}
+
+/// The US layout's keysym for a physical key, for a `key` the browser could not name.
+pub fn code_keysym(code: str) -> Option<u32> {
+    let bytes: [u8] = code
+    if bytes.len() == 4 && code.starts_with("Key") {
+        let letter: u8 = bytes[3]
+        return if letter >= 'A' && letter <= 'Z' { .Some(letter.to_u32() + 32) } else { .None }
+    }
+    if bytes.len() == 6 && code.starts_with("Digit") {
+        let digit: u8 = bytes[5]
+        return if digit >= '0' && digit <= '9' { .Some(digit.to_u32()) } else { .None }
+    }
+    match code {
+        "Space" => .Some(' '),
+        "Minus" => .Some('-'),
+        "Equal" => .Some('='),
+        "BracketLeft" => .Some('['),
+        "BracketRight" => .Some(']'),
+        "Backslash" | "IntlBackslash" => .Some('\\'),
+        "Semicolon" => .Some(';'),
+        "Quote" => .Some('\''),
+        "Backquote" => .Some('`'),
+        "Comma" => .Some(','),
+        "Period" => .Some('.'),
+        "Slash" => .Some('/'),
+        "Enter" | "Tab" | "Backspace" | "Escape" | "Delete" | "Insert" | "Home" | "End" | "PageUp" | "PageDown"
+        | "ArrowLeft" | "ArrowUp" | "ArrowRight" | "ArrowDown" | "CapsLock" | "ContextMenu" => key_keysym(code, .None),
+        "NumpadEnter" => .Some(0xff8d),
+        "ShiftLeft" => .Some(SHIFT_L),
+        "ShiftRight" => .Some(SHIFT_R),
+        "ControlLeft" => .Some(CONTROL_L),
+        "ControlRight" => .Some(CONTROL_R),
+        "AltLeft" => .Some(ALT_L),
+        "AltRight" => .Some(ALT_R),
+        "MetaLeft" | "OSLeft" => .Some(SUPER_L),
+        "MetaRight" | "OSRight" => .Some(SUPER_R),
+        // F1 to F35, and Find, whose names are their codes.
+        _ => if code.starts_with("F") { key_keysym(code, .None) } else { .None },
+    }
+}
+
+/// Whether a keysym is a modifier key's (Shift, Control, Alt, Super, AltGr).
+pub fn is_modifier(keysym: u32) -> bool { (keysym >= SHIFT_L && keysym <= SUPER_R) || keysym == ISO_LEVEL3_SHIFT }
+
+/// The character a keysym types; none for a key that types none.
+pub fn keysym_char(keysym: u32) -> Option<u32> {
+    if (keysym >= 0x20 && keysym < 0x7f) || (keysym >= 0xa0 && keysym <= 0xff) { return .Some(keysym) }
+    if keysym > 0x0100_0000 && keysym <= 0x0110_ffff { return .Some(keysym - 0x0100_0000) }
+    for i in 0..LEGACY.len() / 2 { if LEGACY[i * 2 + 1] == keysym { return .Some(LEGACY[i * 2]) } }
+    .None
+}
+
+/// Whether a key's two keysyms are one letter, small and capital: Caps Lock swaps those, and no others.
+pub fn is_letter(plain: u32, shifted: u32) -> bool {
+    if plain == shifted { return false }
+    let .Some(small) = keysym_char(plain) else { return false }
+    let .Some(capital) = keysym_char(shifted) else { return false }
+    std.text.from_scalar(small).upper() == std.text.from_scalar(capital)
+}

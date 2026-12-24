@@ -1,0 +1,66 @@
+namespace example
+
+/// The server and a client of it in one loop each, taking turns.
+test "it answers, works on the side, says when nobody is behind it, and leaves when told to" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let seats: std.sync.Channel<Seat> = std.sync.Channel.new<Seat>(0)
+        defer std.sync.Channel.close_drain(move seats) { move left => left.drop() }
+        let jobs: std.sync.Channel<Job> = std.sync.Channel.new<Job>(4)
+        defer std.sync.Channel.close_drain(move jobs) { move left => left.drop() }
+        open_seats(seats, 0, 1)?
+        let seat: Seat = seats.recv()?
+        defer seat.drop()
+        let port: u16 = seat.l.port_of(seat.doors[0])
+        let c: reactor.Loop<u64, u64> = reactor.Loop.open<u64, u64>(reactor.Config {})?
+        defer c.shut()
+        let paths: Vec<str> = ["/", "/slow", "/elsewhere"]
+        let wanted: Vec<u16> = [200, 200, 502]
+        let connection: reactor.Stream = c.connect(.Ip { addr: std.sys.SocketAddr.localhost(port) }, 0, 5 * SECOND)
+        c.speak_http(connection, reactor.http1.Limits {})
+        let s: State = State { behind: 1, clients: std.Set.new(), spare: [], leaving: false }
+        let events: Vec<reactor.Event<Who, Told>> = []
+        let heard: Vec<reactor.Event<u64, u64>> = []
+        let at: u64 = 0
+        let asked: bool = false
+        let closed: bool = false
+        let turns: u64 = 0
+        while !closed {
+            turns += 1
+            assert turns < 5000
+            if at < paths.len() && !asked && c.is_open(connection) {
+                let request: reactor.http1.Request = reactor.http1.Request.new("GET", paths[at])
+                request.headers.add("host", "example")?
+                assert c.ask(connection, request)
+                asked = true
+            }
+            c.wait(mut heard, .Some(1_000_000))?
+            for event in heard {
+                match event {
+                    .Response { response, .. } => { assert response.status == wanted[at] },
+                    // An exchange is over once its body was read.
+                    .Readable { stream, .. } => {
+                        let there: u64 = c.input(stream).len()
+                        c.skip(stream, there)
+                    },
+                    .Exchanged { .. } => {
+                        at += 1
+                        asked = false
+                        if at == paths.len() { let _ = seat.everybody[0].send(.Leave) }
+                    },
+                    .Closed { .. } => closed = true,
+                    _ => (),
+                }
+            }
+            seat.l.wait(mut events, .Some(1_000_000))?
+            let told: Vec<reactor.Event<Who, Told>> = std.mem.take(mut events)
+            for event in move told { s.on(mut seat.l, move event, seat.doors, jobs, seat.everybody) }
+            // The other thread, which this test has not got.
+            if move jobs.try_recv() is .Ok(job) {
+                let _ = job.answer_to.send(.Worked { client: job.client, text: "done" })
+                job.drop()
+            }
+        }
+        assert at == paths.len()
+        assert s.leaving
+    }
+}

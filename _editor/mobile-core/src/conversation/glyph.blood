@@ -1,0 +1,120 @@
+/// The web's glyphs a row draws, by the names its icon pack gives them (`_editor/ui/src/icons/iconSets.ts`); the app draws
+/// each from the same path (`_editor/android-app/scripts/glyphs.mjs`). An icon span's `arg` holds the number.
+namespace mobile.conversation.glyph
+
+pub const CHEVRON_RIGHT: i32 = 1
+pub const CHEVRON_DOWN: i32 = 2
+pub const CHEVRON_UP: i32 = 3
+pub const FILE: i32 = 4
+pub const FILE_EDIT: i32 = 5
+pub const SEARCH: i32 = 6
+pub const CODE: i32 = 7
+pub const USERS: i32 = 8
+pub const GLOBE: i32 = 9
+pub const COG: i32 = 10
+pub const TRASH: i32 = 11
+pub const FORWARD: i32 = 12
+pub const SPARKLES: i32 = 13
+pub const BOOK: i32 = 14
+pub const LIST_CHECK: i32 = 15
+pub const QUESTION_CIRCLE: i32 = 16
+pub const CHECK_CIRCLE: i32 = 17
+pub const CIRCLE: i32 = 18
+pub const CIRCLE_FILL: i32 = 19
+pub const CLOCK: i32 = 20
+pub const SPINNER: i32 = 21
+pub const ARROW_RIGHT: i32 = 22
+pub const CHECK: i32 = 23
+pub const TIMES: i32 = 24
+pub const PENCIL: i32 = 25
+pub const STOP: i32 = 26
+pub const EYE: i32 = 27
+pub const SHIELD: i32 = 28
+pub const TERMINAL: i32 = 29
+pub const KEY: i32 = 30
+pub const CREDIT_CARD: i32 = 31
+pub const COMMENTS: i32 = 32
+pub const DESKTOP: i32 = 33
+pub const BOLT: i32 = 34
+pub const EXCLAMATION_CIRCLE: i32 = 35
+pub const EXCLAMATION_TRIANGLE: i32 = 36
+pub const INFO_CIRCLE: i32 = 37
+pub const PAPERCLIP: i32 = 38
+pub const IMAGE: i32 = 39
+pub const ARROW_UP_RIGHT: i32 = 40
+pub const WRENCH: i32 = 41
+pub const REFRESH: i32 = 42
+pub const ARROW_DOWN_LEFT: i32 = 43
+pub const DOWNLOAD: i32 = 44
+pub const REPEAT: i32 = 45
+pub const ARROW_DOWN: i32 = 46
+pub const PLAY: i32 = 47
+pub const LINK_BROKEN: i32 = 48
+pub const GIT_BRANCH: i32 = 49
+pub const FILE_PDF: i32 = 50
+pub const COPY: i32 = 51
+pub const PAUSE: i32 = 52
+pub const SERVER: i32 = 53
+
+/// Each glyph's number and its name on the web.
+pub const NAMES: [(i32, str); 53] = [
+    (CHEVRON_RIGHT, "chevron-right"),
+    (CHEVRON_DOWN, "chevron-down"),
+    (CHEVRON_UP, "chevron-up"),
+    (FILE, "file"),
+    (FILE_EDIT, "file-edit"),
+    (SEARCH, "search"),
+    (CODE, "code"),
+    (USERS, "users"),
+    (GLOBE, "globe"),
+    (COG, "cog"),
+    (TRASH, "trash"),
+    (FORWARD, "forward"),
+    (SPARKLES, "sparkles"),
+    (BOOK, "book"),
+    (LIST_CHECK, "list-check"),
+    (QUESTION_CIRCLE, "question-circle"),
+    (CHECK_CIRCLE, "check-circle"),
+    (CIRCLE, "circle"),
+    (CIRCLE_FILL, "circle-fill"),
+    (CLOCK, "clock"),
+    (SPINNER, "spinner"),
+    (ARROW_RIGHT, "arrow-right"),
+    (CHECK, "check"),
+    (TIMES, "times"),
+    (PENCIL, "pencil"),
+    (STOP, "stop"),
+    (EYE, "eye"),
+    (SHIELD, "shield"),
+    (TERMINAL, "terminal"),
+    (KEY, "key"),
+    (CREDIT_CARD, "credit-card"),
+    (COMMENTS, "comments"),
+    (DESKTOP, "desktop"),
+    (BOLT, "bolt"),
+    (EXCLAMATION_CIRCLE, "exclamation-circle"),
+    (EXCLAMATION_TRIANGLE, "exclamation-triangle"),
+    (INFO_CIRCLE, "info-circle"),
+    (PAPERCLIP, "paperclip"),
+    (IMAGE, "image"),
+    (ARROW_UP_RIGHT, "arrow-up-right"),
+    (WRENCH, "wrench"),
+    (REFRESH, "refresh"),
+    (ARROW_DOWN_LEFT, "arrow-down-left"),
+    (DOWNLOAD, "download"),
+    (REPEAT, "repeat"),
+    (ARROW_DOWN, "arrow-down"),
+    (PLAY, "play"),
+    (LINK_BROKEN, "link-broken"),
+    (GIT_BRANCH, "git-branch"),
+    (FILE_PDF, "file-pdf"),
+    (COPY, "copy"),
+    (PAUSE, "pause"),
+    (SERVER, "server"),
+]
+
+/// Glyph `id`'s name on the web.
+pub fn name(id: i32) -> Option<str> {
+    for i in 0..NAMES.len() { if NAMES[i].0 == id { return .Some(NAMES[i].1.clone()) } }
+    .None
+}

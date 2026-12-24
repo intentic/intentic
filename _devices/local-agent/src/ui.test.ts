@@ -353,7 +353,7 @@ describe("durations and estimates", () => {
         expect(humanDuration(89_000)).toBe("89s");
         expect(humanDuration(90_000)).toBe("2m");
         expect(humanDuration(291_000)).toBe("5m");
-        // Whole tenths, half up, in integers, as ui.rs counts them: toFixed on a float said 0.1s for 150 ms and 1.1s
+        // Whole tenths, half up, in integers, as ui.blood counts them: toFixed on a float said 0.1s for 150 ms and 1.1s
         // for 1050 ms, ui.rs's f32 said 0.2s and 1.0s.
         expect([150, 250, 1050, 9949, 9950].map(humanDuration)).toEqual(["0.2s", "0.3s", "1.1s", "9.9s", "10s"]);
     });

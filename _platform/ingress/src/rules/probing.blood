@@ -1,0 +1,43 @@
+/// The rule by which a QUIC connection earns its requests and loses them. Its handshake, its hello and its keep-alive cross a
+/// path that may carry nothing else, so a probe is asked at once and from time to time after, requests ride the connection from
+/// the first answer on, and the first one that does not come ends it.
+///
+/// Times are the loop's. The edge asks again at `due`.
+namespace ingress.probing
+
+@derive(Copy, Eq, Show)
+pub struct Probing { priv due: u64, priv is_asking: bool = false }
+
+@derive(Eq, Show)
+pub enum Next {
+    /// A probe is to be sent.
+    Ask
+    /// The connection is to go, and why.
+    Demote { why: str }
+    Wait
+}
+
+pub fn Probing.new(now: u64) -> Probing { Probing { due: now } }
+
+/// When there is something to do though nothing happens.
+pub fn Probing.due(p: Probing) -> u64 { p.due }
+
+/// Whether an answer is awaited.
+pub fn Probing.is_asking(p: Probing) -> bool { p.is_asking }
+
+pub fn Probing.next(mut p: Probing, now: u64) -> Next {
+    if now < p.due { return .Wait }
+    if p.is_asking { return .Demote { why: "a probe went unanswered for 10s" } }
+    p.is_asking = true
+    p.due = now + tunnel.PROBE_PATIENCE
+    .Ask
+}
+
+/// The probe was answered.
+pub fn Probing.answered(mut p: Probing, now: u64) {
+    p.is_asking = false
+    p.due = now + tunnel.PROBE_EVERY
+}
+
+/// The probe's stream broke.
+pub fn broken(why: str) -> str { "a probe failed: $why" }

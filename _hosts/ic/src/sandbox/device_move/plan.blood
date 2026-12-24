@@ -1,0 +1,214 @@
+/// What would move, read off the source before anything stops, and what the stream says of it.
+namespace ic.sandbox.device_move
+
+/// The plan's and the manifest's format.
+pub const VERSION: u32 = 1
+
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PlanVolume {
+    name: str
+    destination: str
+    /// Holds a Docker engine's own data: copied by a privileged helper ([[ic.engine.moves.DOCKER_DATA]]).
+    docker_data: bool
+    bytes: u64
+    @jsonx.Json(default: true)
+    labels: std.BTreeMap<str, str> = std.BTreeMap.new<str, str>()
+}
+
+/// The owner's card shows its size, and the target prepares from it while the sandbox still runs. Carries no secret:
+/// the env and the keys travel only inside the stream.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Plan {
+    v: u32
+    slug: str
+    /// The image the container runs (SANDBOX_IMAGE).
+    image: str
+    /// The base it was built on (SANDBOX_BASE_IMAGE), the image itself for a stock sandbox.
+    base_image: str
+    /// `repo@sha256:…` the base was pulled as, when a registry holds it.
+    base_digest: Option<str> = .None
+    /// The same for the image, when it is a registry's own.
+    image_digest: Option<str> = .None
+    /// The overlay recipe that builds `image` on `base_image`, when one was found whose hash the image's tag names.
+    recipe: Option<str> = .None
+    /// The image goes inside the stream: neither a registry nor a recipe can make it on the other computer.
+    carry_image: bool = false
+    volumes: Vec<PlanVolume>
+    /// Everything the stream will carry, in bytes.
+    bytes: u64
+    running: bool
+    /// The id of the at-rest key the container mounts, so the target refuses before anything stops when it already
+    /// holds a different key for this sandbox.
+    key_id: Option<str> = .None
+    backup_key: bool = false
+    /// Its reach probe said `reachable` when planned: the target then waits for its tunnel before calling it up.
+    reachable: bool = false
+    ic_version: str
+    /// The source's label, for the target's words and the journal.
+    from: str
+    /// The source engine's processor architecture (`docker info`'s: x86_64, aarch64), when it answered. A target of
+    /// another one asks for the sandbox's Nix store to stay behind ([[leaves_nix_behind]]).
+    arch: Option<str> = .None
+}
+
+fn Plan.volume(plan: Plan, name: str) -> Option<PlanVolume> {
+    for volume in plan.volumes { if volume.name == name { return .Some(volume.clone()) } }
+    .None
+}
+
+/// The first record of the stream: the plan as it stands now, and what only the stream may carry.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Manifest {
+    v: u32
+    move_id: str
+    plan: Plan
+    /// The sandbox container's whole `docker inspect`, its env (CONNECT_TOKEN, SANDBOX_GRANT) included.
+    inspect: std.json.Value
+    /// The channel record's text ([[ic.record.serialize]]).
+    record: Option<str> = .None
+    /// Present on a warm move only: the source goes warm (the first manifest, sent while it runs), or this is the
+    /// manifest under stop. An older target never reads it: it never offered the warm move.
+    @jsonx.Json(omit: true)
+    warm: Option<Warm> = .None
+    /// The source dials again when the connection breaks after its last byte, to hear what became of the sandbox: the
+    /// target waits for it. An older ic on either side leaves the word out and never sees it.
+    @jsonx.Json(omit: true)
+    again: bool = false
+}
+
+/// What a warm move's manifest says beyond a cold one's.
+@derive(jsonx.Json, Eq, Show)
+pub struct Warm {
+    /// The manifest of the sandbox under stop: every volume's last section is checked against it.
+    @jsonx.Json(rename: "final", default: true)
+    last: bool = false
+    /// The volumes the source sends only the changes of, onto the copy the target kept.
+    @jsonx.Json(default: true)
+    base: Vec<str> = []
+}
+
+/// Why what arrived is not what the target prepared for; `.None` when it is.
+fn differs(planned: Plan, arrived: Plan) -> Option<str> {
+    let slug = planned.slug.clone()
+    if slug != arrived.slug { return .Some("the stream carries ${arrived.slug}, not $slug.") }
+    if planned.image != arrived.image {
+        return .Some("$slug changed its image since the move was planned (${planned.image} → ${arrived.image}).")
+    }
+    // The plan reached this computer through the sandbox that asked for the move; the stream comes from the computer
+    // itself. What was pulled from the plan's word has to be what the source runs.
+    if planned.base_image != arrived.base_image || planned.base_digest != arrived.base_digest
+        || planned.image_digest != arrived.image_digest
+    {
+        return .Some("$slug's image was built or pulled again since the move was planned.")
+    }
+    let names: Vec<(str, str)> = [(v.name.clone(), v.destination.clone()) for v in planned.volumes]
+    if names != [(v.name.clone(), v.destination.clone()) for v in arrived.volumes] {
+        return .Some("$slug's volumes changed since the move was planned.")
+    }
+    if planned.key_id != arrived.key_id { return .Some("$slug's at-rest key changed since the move was planned.") }
+    .None
+}
+
+/// Why a plan that came from somewhere else is not acted on: every name in it goes on a docker command line, where one
+/// that begins with a dash is an option and one with a slash is a folder of this computer.
+fn unusable(plan: Plan) -> Option<str> {
+    if !ic.sandbox.is_slug(plan.slug) { return .Some("'${ic.util.clip(ic.util.visible(plan.slug), 80)}' is not a sandbox name.") }
+    for image in [plan.image.clone(), plan.base_image.clone()] {
+        if !is_reference(image) { return .Some("the plan names an image that is none ('${ic.util.clip(ic.util.visible(image), 80)}').") }
+    }
+    for digest in [plan.base_digest.clone(), plan.image_digest.clone()] {
+        if digest is .Some(named) && !(is_reference(named) && named.contains("@sha256:")) {
+            return .Some("the plan names a digest that is none ('${ic.util.clip(ic.util.visible(named), 80)}').")
+        }
+    }
+    let seen: Vec<str> = []
+    for volume in plan.volumes {
+        if !is_volume_name(volume.name) || seen.contains(volume.name) {
+            return .Some("the plan names a volume that is none ('${ic.util.clip(ic.util.visible(volume.name), 80)}').")
+        }
+        if !volume.destination.starts_with("/") || volume.destination.contains(":") {
+            return .Some("the plan mounts ${volume.name} in no place a container has.")
+        }
+        seen.push(volume.name.clone())
+    }
+    .None
+}
+
+/// An image as docker takes one: no option, no space, nothing a shell or a flag would read.
+priv fn is_reference(image: str) -> bool {
+    starts_plainly(image) && image.len() <= 512 && all(image, "._-/:@")
+}
+
+/// What docker allows a volume to be called.
+priv fn is_volume_name(name: str) -> bool { starts_plainly(name) && name.len() <= 255 && all(name, "_.-") }
+
+priv fn starts_plainly(text: str) -> bool { text.len() > 0 && is_plain(text.byte(0)) }
+
+priv fn is_plain(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' }
+
+/// Whether `text` is letters, digits and `more` alone.
+priv fn all(text: str, more: str) -> bool {
+    let others = std.bytes.of_str(more)
+    for c in std.bytes.of_str(text) { if !is_plain(c) && !others.any({ one => one == c }) { return false } }
+    true
+}
+
+/// A move id: what names the peer file, so nothing but letters, digits and dashes.
+pub fn valid_move_id(id: str) -> bool { id.len() > 0 && id.len() <= 64 && all(id, "-") }
+
+fn check_move_id(id: str) fails { ic.Fail } {
+    if !valid_move_id(id) { fail ic.Fail { said: "'$id' is not a move id (letters, digits and dashes, at most 64)." } }
+}
+
+/// The engine's processor architecture, as `docker info` names it.
+fn engine_arch() -> Option<str> needs { ic.docker.Cli } {
+    let arch = ic.docker.try_capture(["info", "--format", "{{.Architecture}}"])?.trim().clone()
+    if arch.is_empty() { .None } else { .Some(arch) }
+}
+
+/// One name per architecture: engines say x86_64 or aarch64, a few amd64 or arm64.
+priv fn processor(arch: str) -> str {
+    match arch {
+        "amd64" | "x86-64" => "x86_64",
+        "arm64" => "aarch64",
+        _ => arch.clone(),
+    }
+}
+
+/// THE NIX STORE ACROSS PROCESSORS. The sandbox's Nix store is a volume like the others, so its tools are there on
+/// arrival without a download. Between an x86 computer and an ARM one, though, every binary in it is the wrong
+/// machine's, and copying gigabytes that nothing can run only delays the move. So a target of another architecture says
+/// `freshNix` in its go-ahead: the source leaves that volume out of the stream, the target makes it empty, and the
+/// sandbox's first start rebuilds its profile from the workspace's declaration. A source from before this ignores the
+/// word and sends the store anyway, and that start empties a foreign store before it rebuilds: it ends the same.
+///
+/// Whether that is so here: both architectures known, and different.
+pub fn leaves_nix_behind(plan: Plan, here: Option<str>) -> bool {
+    plan.arch is .Some(there) && here is .Some(ours) && processor(there) != processor(ours)
+}
+
+/// The plan's volume that is the sandbox's Nix store.
+pub fn is_nix_store(slug: str, volume: str) -> bool { volume == ic.sandbox.nix_store.volume(slug) }
+
+/// The 12 hex digits an overlay build's tag names (`intentic-sandbox-env-<slug>:<hash12>`).
+fn overlay_tag_hash(image: str) -> Option<str> {
+    let .Ok(colon) = try image.rfind(":") else { return .None }
+    let tag = image[colon + 1..].clone()
+    if !image.starts_with("intentic-sandbox-env-") || tag.len() != 12 { return .None }
+    for c in std.bytes.of_str(tag) { if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') { return .None } }
+    .Some(tag)
+}
+
+/// Whether `recipe` is the one that built the image: the image's tag names its hash.
+pub fn builds(recipe: str, image: str) -> bool needs { awslc.Native } {
+    let .Some(wanted) = overlay_tag_hash(image) else { return false }
+    recipe.len() > 0 && ic.util.sha256_hex(std.bytes.of_str(recipe)).starts_with(wanted)
+}
+
+/// Whether the image must ride inside the stream: no registry holds it and no recipe makes it.
+fn needs_carrying(image: str, base: str, base_pulled: bool, image_pulled: bool, recipe: bool) -> bool {
+    if image == base { !base_pulled } else { !image_pulled && !(recipe && base_pulled) }
+}

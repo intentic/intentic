@@ -1,0 +1,256 @@
+namespace ic.sandbox.layered
+
+fn top() -> ImageTop {
+    ImageTop {
+        format: 1,
+        prelude: "WORKDIR /work\nENV LANG=C.utf8 SHELL=/bin/bash",
+        replay: "COPY --link --parents --from=sandbox-image /opt/sandbox /usr/local/bin/base /\nRUN ln -s /opt/sandbox/x /usr/local/bin/fileq",
+        touches: ["/opt/sandbox", "/usr/local/bin/base", "/usr/local/bin/fileq"],
+        commands: ["fileq"],
+        env: ["LANG", "SHELL"],
+    }
+}
+
+const OVERLAY: str = r"# Composed by the intentic sandbox daemon: do not edit by hand.
+
+FROM ghcr.io/intentic/sandbox:stable
+
+RUN --mount=type=cache,target=/var/cache/apt apt-get update \
+    # a comment inside the instruction
+    && apt-get install -y ffmpeg
+ENV PATH=/opt/flutter/bin:$PATH
+
+# ---- custom (owner-approved) ----
+# Rust
+RUN curl https://sh.rustup.rs | sh && cp target/release/x /usr/local/bin/base64
+RUN fileq read notes.pdf > /tmp/notes.txt
+RUN echo after
+"
+
+const TOOLS_IMAGE: str = "ghcr.io/intentic/sandbox:tools-1.2.3-amd64@sha256:abc"
+
+test "the leading steps go on tools the replay follows and the rest stays above it" {
+    let built = split(OVERLAY, TOOLS_IMAGE, top(), .None).get()?
+    // apt, the PATH and rustup below (base64 is not base); the fileq step, and every step after it, above.
+    assert (built.below, built.above) == (3, 2)
+    assert built.dockerfile == r"# Composed by the intentic sandbox daemon: do not edit by hand.
+
+# Built by ic in layers: the recipe's leading steps on ghcr.io/intentic/sandbox:stable's tools stage, its per-commit stage replayed after them.
+FROM ghcr.io/intentic/sandbox:stable AS sandbox-image
+FROM ghcr.io/intentic/sandbox:tools-1.2.3-amd64@sha256:abc
+WORKDIR /work
+ENV LANG=C.utf8 SHELL=/bin/bash
+
+RUN --mount=type=cache,target=/var/cache/apt apt-get update \
+    # a comment inside the instruction
+    && apt-get install -y ffmpeg
+ENV PATH=/opt/flutter/bin:$PATH
+
+# ---- custom (owner-approved) ----
+# Rust
+RUN curl https://sh.rustup.rs | sh && cp target/release/x /usr/local/bin/base64
+COPY --link --parents --from=sandbox-image /opt/sandbox /usr/local/bin/base /
+RUN ln -s /opt/sandbox/x /usr/local/bin/fileq
+RUN fileq read notes.pdf > /tmp/notes.txt
+RUN echo after
+"
+}
+
+test "a step naming what the replay writes or sets stays above it" {
+    for text in [
+        "RUN node /opt/sandbox/dist/x.js",
+        "RUN cp x /usr/local/bin/base",
+        "RUN cp /usr/local/bin/base64 /usr/local/bin/base",
+        "RUN fileq read x",
+        "RUN x | /usr/bin/env fileq",
+        "ENV LANG=en_US.UTF-8",
+        "COPY --from=alpine /bin/sh /bin/sh2",
+    ] { assert !below_safe(recipe_of("FROM x\n$text").get()?.steps[0], top()) }
+    for text in [
+        "RUN apt-get install -y tesseract-ocr --no-fileq-here",
+        "RUN cp x /usr/local/bin/base64",
+        "RUN mkdir -p /opt/sandbox-tools",
+        "ENV ANDROID_HOME=/opt/android-sdk",
+    ] { assert below_safe(recipe_of("FROM x\n$text").get()?.steps[0], top()) }
+}
+
+test "nothing to keep below or nothing to replay builds the classic way" {
+    // The first step stays above.
+    let first_above = "FROM ghcr.io/intentic/sandbox:stable\nRUN node /opt/sandbox/x.js\nRUN echo hi\n"
+    assert split(first_above, "tools", top(), .None) is .None
+    // A bare overlay, and one that is only a comment.
+    assert split("FROM ghcr.io/intentic/sandbox:stable\n", "tools", top(), .None) is .None
+    assert split("FROM ghcr.io/intentic/sandbox:stable\n# nothing\n", "tools", top(), .None) is .None
+    // A replay format this binary does not read.
+    assert split(OVERLAY, "tools", ImageTop { format: 2, ..top() }, .None) is .None
+    assert split(OVERLAY, "tools", ImageTop { replay: " \n", ..top() }, .None) is .None
+    // No tools image, no FROM, and a FROM that names nothing.
+    assert split(OVERLAY, "", top(), .None) is .None
+    assert split("RUN echo no from\n", "tools", top(), .None) is .None
+    assert split("FROM \nRUN echo\n", "tools", top(), .None) is .None
+}
+
+test "only a recipe heavier than the replay is built in layers" {
+    let replay = 3_000_000_000u64
+    // An Android and Flutter environment.
+    assert worth_layering(.Some(20_000_000_000), replay)
+    // A few packages re-run faster than the replay copies, and even is not worth the disk.
+    assert !worth_layering(.Some(400_000_000), replay)
+    assert !worth_layering(.Some(replay), replay)
+    // A first build has nothing to measure, and a base no bigger than its tools says nothing.
+    assert !worth_layering(.None, replay)
+    assert !worth_layering(.Some(20_000_000_000), 0)
+}
+
+const TOOLS: [str; 3] = [
+    "/bin/sh -c #(nop) ADD file:abc in /",
+    "RUN |2 A=1 B=2 /bin/sh -c apt-get install -y ripgrep # buildkit",
+    "COPY layers/starter/ / # buildkit",
+]
+
+/// A layered build's history as `docker image history` gives it, oldest first: the tools image's entries, the prelude,
+/// the steps below, the replay.
+fn layered_history(below: [str]) -> Vec<str> {
+    let history = TOOLS.to_vec()
+    history.append_move(["WORKDIR /work", "ENV LANG=C.utf8 SHELL=/bin/bash"])
+    for entry in below { history.push(entry.clone()) }
+    history.append_move([
+        "COPY --parents /opt/sandbox /usr/local/bin/base / # buildkit",
+        "RUN /bin/sh -c ln -s /opt/sandbox/x /usr/local/bin/fileq # buildkit",
+    ])
+    history
+}
+
+const RUNNING: str = "FROM ghcr.io/intentic/sandbox:stable
+RUN --mount=type=cache,target=/root/.npm npm install --prefix /opt/devin devin
+ENV RUSTC_WRAPPER=/usr/local/lib/rust-cache/sccache
+RUN --mount=type=cache,target=/var/cache/apt apt-get install -y mesa-vulkan-drivers
+"
+
+const RAN: [str; 3] = [
+    "RUN /bin/sh -c npm install --prefix /opt/devin devin # buildkit",
+    "ENV RUSTC_WRAPPER=/usr/local/lib/rust-cache/sccache",
+    "RUN /bin/sh -c apt-get install -y mesa-vulkan-drivers # buildkit",
+]
+
+test "the steps below the replay are read off the running builds history" {
+    let history = layered_history(RAN)
+    // Every step the running build has below, none of the one added.
+    let added = "${RUNNING}RUN --mount=type=cache,target=/var/cache/apt apt-get update \\\n    && apt-get install -y gdb\n"
+    assert below_in_history(history, TOOLS, top(), added) == .Some(3)
+    assert below_in_history(history, TOOLS, top(), RUNNING) == .Some(3)
+}
+
+test "a history of another shape says nothing" {
+    let history = layered_history(["RUN /bin/sh -c npm install --prefix /opt/devin devin # buildkit"])
+    assert below_in_history(history, ["COPY other / # buildkit"], top(), RUNNING) is .None
+    assert below_in_history(history, [], top(), RUNNING) is .None
+    // The recipe's first step is no longer the one below.
+    let edited = "FROM ghcr.io/intentic/sandbox:stable\nENV A=1\nRUN echo\n"
+    assert below_in_history(history, TOOLS, top(), edited) is .None
+    // Nothing below: not a layered build.
+    assert below_in_history(layered_history([]), TOOLS, top(), RUNNING) is .None
+    // No replay.
+    let classic = TOOLS.to_vec()
+    classic.append_move(["WORKDIR /work", "ENV LANG=C.utf8 SHELL=/bin/bash", "RUN /bin/sh -c npm install # buildkit"])
+    assert below_in_history(classic, TOOLS, top(), RUNNING) is .None
+    assert below_in_history(TOOLS, TOOLS, top(), RUNNING) is .None
+}
+
+test "a fixed split keeps the running steps below and newer ones above" {
+    let added = "${RUNNING}RUN apt-get install -y gdb\n# trailing note\n"
+    // Left to itself the new step goes below, in the middle of the running build's layers.
+    let decided = split(added, "tools", top(), .None).get()?
+    assert (decided.below, decided.above) == (4, 0)
+    assert decided.dockerfile.ends_with("gdb\n# trailing note\n${top().replay}\n")
+    let kept = split(added, "tools", top(), .Some(3)).get()?
+    assert (kept.below, kept.above) == (3, 1)
+    let replay = kept.dockerfile.find("COPY --link --parents")?
+    assert kept.dockerfile.find("mesa-vulkan-drivers")? < replay
+    assert kept.dockerfile.find("gdb")? > replay
+    // More steps than the recipe has.
+    assert split(added, "tools", top(), .Some(5)) is .None
+}
+
+test "the label parses as image top mjs writes it" {
+    let label = r#"{"format":1,"prelude":"WORKDIR /work","replay":"COPY --link --parents --from=sandbox-image /opt/sandbox /\nRUN printf \u0027%s\u0027 \"\u0024@\"","touches":["/opt/sandbox"],"commands":[],"env":[]}"#
+    assert jsonx.decode<ImageTop>(label)?.replay.ends_with(r#"RUN printf '%s' "$@""#)
+    // The lists may be missing.
+    assert jsonx.decode<ImageTop>(r#"{"format":1,"prelude":"","replay":"","newer":1}"#)?.touches.is_empty()
+}
+
+const BASE: str = "ghcr.io/intentic/sandbox:stable"
+
+/// A `docker` that has the base with both labels, its tools image, and the build the sandbox runs.
+fn a_machine(tools_here: bool, move running_layers: str) needs { bounded.Script } {
+    let labels = ic.json.object([
+        ("maintainer", ic.json.str("us")),
+        (TOOLS_LABEL, ic.json.str("tools:1")),
+        (IMAGE_TOP_LABEL, ic.json.str(jsonx.encode(top()))),
+    ])
+    bounded.Script.on("docker inspect --format {{json .Config.Labels}} $BASE", bounded.said(jsonx.encode(labels)))
+    bounded.Script.on("docker image inspect tools:1", if tools_here { bounded.said("[]") } else { bounded.refused(1, "no") })
+    for (image, layers) in [
+        (BASE, r#"["a","b","t1"]"#),
+        ("tools:1", r#"["a","b"]"#),
+        ("run", running_layers),
+    ] { bounded.Script.on("docker image inspect --format {{json .RootFS.Layers}} $image", bounded.said(layers)) }
+    for (image, bytes) in [(BASE, 100u64), ("tools:1", 60), ("run", 200), ("light", 110)] {
+        bounded.Script.on("docker image inspect --format {{.Size}} $image", bounded.said("$bytes\n"))
+    }
+    let history = "docker image history --no-trunc --format {{json .CreatedBy}}"
+    bounded.Script.on("$history tools:1", bounded.said(newest_first(TOOLS)))
+    bounded.Script.on("$history run", bounded.said(newest_first(layered_history(RAN))))
+}
+
+fn newest_first(history: [str]) -> str {
+    let lines = [jsonx.encode(ic.json.str(entry)) for entry in history]
+    lines.reverse()
+    std.text.join(lines, "\n")
+}
+
+test "a heavy recipe is planned in layers with the bases labels and a light one is not" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        a_machine(true, "[]")
+        let built = plan(RUNNING, BASE, .Some("run"), false, log).get()?
+        assert (built.below, built.above) == (3, 0)
+        assert built.labels == [("maintainer", "us")]
+        assert plan(RUNNING, BASE, .Some("light"), false, log) is .None
+        assert plan(RUNNING, BASE, .None, false, log) is .None
+        assert ic.files.text("/ic.log").get()?.contains("the recipe's last build (10 bytes) is lighter than replaying $BASE's per-commit stage (40 bytes)")
+        assert ic.files.text("/ic.log").get()?.contains("(none bytes)")
+        assert plan_below(RUNNING, BASE, 2, log).get()?.above == 1
+    }
+}
+
+test "without the tools image or the labels the build is the classic one" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let log = ic.fake.log()?
+        defer log.close()
+        a_machine(false, r#"["a","b","r1"]"#)
+        assert plan(RUNNING, BASE, .Some("run"), false, log) is .None
+        assert plan_below(RUNNING, BASE, 2, log) is .None
+        assert running_layout(RUNNING, BASE, "run", log) == .Decide
+        assert ic.files.text("/ic.log").get()?.contains("tools:1, the tools image $BASE names, is not here: building FROM the whole image")
+        bounded.Script.on("docker inspect --format {{json .Config.Labels}} odd", bounded.said("{\"$TOOLS_LABEL\":\"t\",\"$IMAGE_TOP_LABEL\":\"{\"}"))
+        assert plan(RUNNING, "odd", .Some("run"), true, log) is .None
+        assert ic.files.text("/ic.log").get()?.contains("odd's $IMAGE_TOP_LABEL label does not parse (")
+    }
+}
+
+test "a live apply is laid out as the build it adds to" {
+    for (layers, layout) in [
+        (r#"["a","b","t1","r1"]"#, Layout.Whole),
+        (r#"["a","b","r1"]"#, Layout.Layers { below: 3 }),
+        (r#"["z"]"#, Layout.Decide),
+    ] {
+        provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let log = ic.fake.log()?
+            defer log.close()
+            a_machine(true, layers.clone())
+            assert running_layout(RUNNING, BASE, "run", log) == layout
+        }
+    }
+}

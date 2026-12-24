@@ -1,0 +1,118 @@
+/// A conversation against the contract: its rows, the attach stream, history pages, and acting in it.
+namespace mobile.wire
+
+test "rows" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("transcript.json")?
+        let rows: Vec<(str, TranscriptRow)> = samples.checked<TranscriptRow>("TranscriptRowSchema")?
+        let cards: u64 = 0
+        let always: bool = false
+        for r in rows {
+            if r.1.card() is .Some(kind) {
+                cards += 1
+                if r.1.card_of(kind) is .Some(card) && kind == .Permission && card.status == .Always { always = true }
+            }
+        }
+        // One sample per card kind, and a payment its endpoint did not confirm (`uncertain`, 2026-12-21).
+        assert cards == 10 && always
+        assert named(rows, "a plan").card_of(.Plan) is .Some(plan) && plan.status.is_pending() && plan.text("text") is .Some(text) && text.starts_with("1.")
+        let prose: view TranscriptRow = named(rows, "the agent's prose")
+        assert prose.tools is .Some(tools) && tools[1].content is .Some(content) && content[0] is .Diff { .. }
+        assert prose.tools is .Some(tools) && tools[3].children is .Some(children) && children.len() == 1
+        assert named(rows, "a person's").role == .User
+        let child: view TranscriptRow = named(rows, "a child")
+        assert child.speaker is .Some(.Agent { .. })
+        assert child.agent_words is .Some(words) && words.machine == .Some("omen")
+        assert named(rows, "a subagent's news").child_news is .Some(news) && news.kind == "movedHere" && news.runner == .Some("omen")
+        samples.finish()?
+    }
+}
+
+test "attach stream" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("attach.json")?
+        let _ = samples.checked<AttachTurn>("AttachTurnSchema")?
+        for s in samples.checked<AttachFrame>("AttachFrameSchema")? {
+            let typed: bool = match s.1 {
+                .Fact { fact, .. } => !(fact.view() is .Other(_)),
+                .Patch { patch, .. } => !(patch is .Other(_)),
+                .Other(_) => false,
+                .Attached { .. } | .End => true,
+            }
+            if typed == s.0.contains("ignores") { fail Wrong { why: s.0.clone() } }
+        }
+        let _ = samples.checked<TranscriptPatch>("TranscriptPatchSchema")?
+        let pages: Vec<(str, AgentTranscript)> = samples.checked<AgentTranscript>("AgentTranscriptSchema")?
+        assert pages[0].1.more && pages[0].1.from == 12
+        let _ = samples.checked<ToolChildren>("AgentToolChildrenSchema")?
+        for s in samples.decoded<AttachFrame>("AttachFrame")? { assert s.1 is .Other(_) }
+        for s in samples.decoded<TranscriptPatch>("TranscriptPatch")? { assert s.1 is .Other(_) }
+        samples.finish()?
+        samples.contract.daemon_routes([ATTACH, TRANSCRIPT, TOOL_CHILDREN])?
+        assert transcript_query(.Some(12), .Some(10)) == "?before=12&turns=10"
+    }
+}
+
+test "acting" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("act.json")?
+        let _ = samples.checked<SendMessage>("AgentRunSchema")?
+        let twice: bool = false
+        for r in samples.checked<MessageReceipt>("MessageReceiptSchema")? { if r.1.duplicate is .Some(_) { twice = true } }
+        assert twice
+        let _ = samples.checked<Steer>("SteerSchema")?
+        let replies: Vec<(str, Reply)> = samples.checked<Reply>("AgentReplySchema")?
+        assert replies.len() == 14
+        // The owner's approval on the platform rides the yes; a yes without one is the same reply as before it.
+        let approved: bool = false
+        let refused: bool = false
+        for r in replies {
+            if r.1 is .PaymentOffer { approve, approval_id, .. } {
+                if approve && approval_id == .Some("wap_7Kq2mN") { approved = true }
+                if !approve && approval_id == .None { refused = true }
+            }
+        }
+        assert approved && refused
+        let _ = samples.checked<Accepted>("OkSchema")?
+        let message: bool = false
+        let live: bool = false
+        for s in samples.checked<StopTurn>("StopTurnSchema")? {
+            if s.1 is .Message { .. } { message = true }
+            if s.1 is .Live { .. } { live = true }
+        }
+        assert message && live
+        let _ = samples.checked<StopResult>("StopResultSchema")?
+        // Auto's reading of a first message.
+        let _ = samples.checked<RouteChat>("ChatRouteAskSchema")?
+        let picked: bool = false
+        for r in samples.checked<ChatRoute>("ChatRouteSchema")? { if r.1.model is .Some(model) && model.pick is .Some(_) { picked = true } }
+        assert picked
+        samples.finish()?
+        samples.contract.daemon_routes([SEND, STEER, REPLY, STOP, ROUTE_CHAT, UPLOAD])?
+    }
+}
+
+test "composing" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        // What the composer reads beside the send (the pickers' own reads are in composer_samples_tests.blood).
+        let samples: Samples = Samples.load("seal.json")?
+        let chooses: bool = false
+        for house in samples.checked<SealHouse>("SealHouseSchema")? { if house.1.mode == .Chooses { chooses = true } }
+        assert chooses
+        samples.finish()?
+        samples.contract.daemon_routes([HOUSE])?
+    }
+}
+
+test "notifications" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("push.json")?
+        let _ = samples.checked<PushChannel>("PushChannelSchema")?
+        let _ = samples.checked<PushChannelId>("PushChannelIdSchema")?
+        let _ = samples.checked<PushConfig>("PushConfigSchema")?
+        let _ = samples.checked<SentNotification>("PushSentNotificationSchema")?
+        let _ = samples.checked<std.json.Value>("PushSentQuerySchema")?
+        samples.finish()?
+        samples.contract.daemon_routes([SUBSCRIBE, UNSUBSCRIBE, CONFIG, NOTIFICATION])?
+    }
+}

@@ -1,0 +1,269 @@
+/// The source's half, `ic sandbox move-out`: the plan, then, once the owner said yes and the target is ready, the
+/// sandbox itself. It runs on through the planning and through all of the target's preparation, and is stopped only once
+/// the target has proved who it is and said that it is ready, and on a warm move only once every volume is across.
+namespace ic.sandbox.device_move
+
+/// What became of what was sent.
+@derive(Eq, Show)
+enum Sent {
+    /// The target said what became of the sandbox.
+    Told { verdict: Verdict },
+    /// It was not all sent, so the target cannot have made anything of it.
+    Short { why: str },
+    /// It was all sent, and nothing was heard: the sandbox may be up there.
+    Unheard { why: str },
+}
+
+/// How long the target may take to make, start and reach the sandbox after the last byte.
+const VERDICT_WAIT: std.time.Duration = std.time.seconds(45 * 60)
+/// How long a connection may say nothing meanwhile before the target is asked on another, when it can be.
+const VERDICT_SILENCE: std.time.Duration = std.time.seconds(3 * 60)
+/// How long nobody there may be before the target counts as gone.
+const TARGET_GONE: std.time.Duration = std.time.seconds(2 * 60)
+
+pub fn move_out(args: OutArgs) needs { ic.Device } fails { ic.Fail } {
+    check_move_id(args.move_id)?
+    let slug = args.slug.clone()
+    if !ic.sandbox.is_slug(slug) { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    ic.docker.require_daemon()?
+    recover()
+    let log = ic.logfile.Log.create_named("move", "move-out-$slug")?
+    defer log.close()
+    if args.plan_only {
+        let found = find_sandbox(slug, .Whole, log)?
+        say(slug, "plan", [("plan", ic.json.parse(jsonx.encode(found.plan)) ?? .Null)])
+        return
+    }
+    let named = args.peer ?? ""
+    if wire.is_classical_key(named) { fail ic.Fail { said: "${wire.CLASSICAL_PEER} $slug was not touched." } }
+    let .Some(peer) = wire.decode_key(named) else {
+        fail ic.Fail { said: "name the target's key with --peer: it is what proves the computer this sandbox goes to." }
+    }
+    send_away(args, peer, log)?
+}
+
+priv fn send_away(args: OutArgs, peer: pq_suite.hkem.PublicKey, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let slug = args.slug.clone()
+    let keys = wire.make_keys()?
+    defer keys.wipe()
+    // Before anything else: the daemon hands this to the target, which holds the greeting against it.
+    say(slug, "key", [("publicKey", ic.json.str(wire.encode_key(wire.public_half(keys))))])
+    must_be_here(slug, ic.sandbox.container_of(slug))?
+    let opening = wire.open(keys, peer, args.move_id)?
+    defer opening.wipe()
+    let ways = Ways { slug: slug.clone(), connect: args.connect.clone(), relay: args.listen }
+    let line = try { reach(ways, opening, keys, args.move_id, Search {})? } catch {
+        missed => {
+            if !missed.nobody && !missed.why.is_empty() { fail ic.Fail { said: missed.why.clone() } }
+            say(slug, "unreachable", [])
+            fail ic.Fail { said: "the other computer could not be reached, directly or through the relay. $slug was not touched." }
+        },
+    }
+    let done = try hand_over(mut line, args, ways, opening, keys, log)
+    line.close()
+    done?
+}
+
+/// Everything from the target's go-ahead on.
+priv fn hand_over(
+    mut line: Line, args: OutArgs, ways: Ways, opening: wire.Opening, keys: pq_suite.hkem.KeyPair, log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    let slug = args.slug.clone()
+    let ready = line.next()?
+    if !(ready.kind is .Ack) { fail ic.Fail { said: "the other computer did not say it was ready. $slug was not touched." } }
+    let offer = Offer.read(ic.json.parse(std.text.from_utf8_lossy(ready.payload)) ?? .Null)
+    // The target takes whoever's first record opens for the source, so it hears one at once.
+    if offer.again { line.say(.Note, ic.json.object([("here", ic.json.bool(true))]))? }
+    // Held to the end, the warm passes and the wait for idle included: nothing else of ic's makes the sandbox again,
+    // updates it or puts it to sleep under the copy.
+    let held = ic.sandbox.lock.hold_for_person(slug)?
+    let done = try carry_over(mut line, args, offer, ways, opening, keys, log)
+    held.release()
+    done?
+}
+
+priv fn carry_over(
+    mut line: Line, args: OutArgs, offer: Offer, ways: Ways, opening: wire.Opening, keys: pq_suite.hkem.KeyPair,
+    log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    let slug = args.slug.clone()
+    let running = ic.sandbox.inside.running(ic.sandbox.container_of(slug))
+    begin(args.move_id, slug, "source")?
+    update(args.move_id, { mut attempt => attempt.was_running = running })?
+    let stopped = false
+    let held = 0u64
+    let sent = beating(args.move_id, { => send_whole(mut line, args, offer, running, mut stopped, mut held, log) })
+    if sent is .Unheard { .. } && offer.again {
+        line.hang_up()
+        if beating(args.move_id, { => ask_again(ways, opening, keys, args.move_id, held) }) is .Some(verdict) {
+            sent = .Told { verdict: verdict.clone() }
+        }
+    }
+    match sent {
+        .Told { verdict: .Up { host } } => moved_to(host, slug, args.move_id, held),
+        .Told { verdict: .Failed { why } } => {
+            take_back(slug)
+            fail not_moved(args, why, running, stopped)
+        },
+        .Short { why } => {
+            // It then fails for this reason rather than for a connection that stopped.
+            if offer.warm || offer.again { let _ = try line.say(.Note, ic.json.object([("abort", ic.json.str(why))])) }
+            fail not_moved(args, why, running, stopped)
+        },
+        .Unheard { why } => {
+            take_back(slug)
+            let _ = try finish(args.move_id)
+            say(slug, "failed", [("reason", ic.json.str(why)), ("ambiguous", ic.json.bool(true))])
+            fail ic.Fail {
+                said: "everything was sent, and then the connection broke before the other computer said whether $slug came up there ($why). $slug stays stopped here so two copies never run: look on the other computer, and if it is not there, `ic sandbox start $slug` brings it back here.",
+            }
+        },
+    }
+}
+
+/// Sends the sandbox and hears what became of it. `held` is how much its volumes hold.
+priv fn send_whole(
+    mut line: Line, args: OutArgs, offer: Offer, running: bool, mut stopped: bool, mut held: u64, log: ic.logfile.Log,
+) -> Sent needs { ic.Device } {
+    match (try send_all(mut line, args, offer, running, mut stopped, log)) {
+        .Ok(bytes) => held = bytes,
+        .Err(e) => return .Short { why: e.said },
+    }
+    // Written down before the end is sent: from then on the target may have it whole.
+    let marked = try update(args.move_id, { mut attempt => attempt.awaiting_verdict = true })
+    if marked is .Err(e) { return .Short { why: e.said } }
+    if (try line.end()) is .Err(e) {
+        // The last record did not leave this computer whole, so nothing can come of it there.
+        let _ = try update(args.move_id, { mut attempt => attempt.awaiting_verdict = false })
+        return .Short { why: line.reason() ?? e.said }
+    }
+    say(args.slug, "verdict", [])
+    line.connection.read_wait = if offer.again { VERDICT_SILENCE } else { VERDICT_WAIT }
+    match (try line.next()) {
+        .Ok(record) => if record.kind is .Verdict {
+            .Told { verdict: take_down(mut line, record, args.move_id, held) }
+        } else {
+            .Unheard { why: "the other computer answered out of turn." }
+        },
+        .Err(e) => .Unheard { why: e.said },
+    }
+}
+
+/// Everything but the end.
+priv fn send_all(mut line: Line, args: OutArgs, offer: Offer, running: bool, mut stopped: bool, log: ic.logfile.Log) -> u64
+    needs { ic.Device } fails { ic.Fail }
+{
+    let slug = args.slug.clone()
+    if !offer.warm {
+        if args.when_idle {
+            ic.ui.Screen.note("the other computer's ic copies only with the sandbox stopped, so this move stops it now rather than when it is idle.")
+        }
+        if running { stop_here(slug, args.move_id, mut stopped)? }
+        let going = Going { move_id: args.move_id.clone(), found: find_sandbox(slug, .Facts, log)?, offer: offer.clone(), when_idle: false, running }
+        return send_cold(mut line, going, log)?
+    }
+    let found = find_sandbox(slug, .Facts, log)?
+    let kept = arrival_dir(slug)
+    let at_hand = [
+        volume.name.clone() for volume in found.plan.volumes
+        if !(offer.fresh_nix && is_nix_store(slug, volume.name)) && ic.files.is_file(look_in(kept, volume.name))
+    ]
+    let base = [(volume.clone(), look_in(kept, volume)) for volume in usable(offer, arrival_of(slug), at_hand)]
+    if base.len() > 0 { say(slug, "base", [("volumes", ic.json.num(base.len()))]) }
+    let going = Going { move_id: args.move_id.clone(), found, offer: offer.clone(), base, when_idle: args.when_idle, running }
+    send_warm(mut line, going, mut stopped, Patience {}, log)?
+}
+
+/// Takes a verdict down, and tells the target that it has been heard.
+priv fn take_down(mut line: Line, record: wire.Record, move_id: str, held: u64) -> Verdict needs { Crossing } {
+    let verdict = Verdict.read(record.payload)
+    if verdict is .Up { host } {
+        let to = host.clone()
+        // Should this run end here, the next one sets the copy aside.
+        let noted = try update(move_id, { mut attempt => attempt.to = .Some(to.clone()); attempt.held = .Some(held) })
+        if noted is .Err(e) { ic.ui.Screen.warn(e.said) }
+    }
+    let _ = try line.send(.Ack, b"{}")
+    let _ = try line.end()
+    verdict
+}
+
+/// The connection broke after the last byte. The target waits for this side to come back and tells it what became of
+/// the sandbox. `.None` when it could not be asked: nobody is there any more, or it took too long.
+fn ask_again(ways: Ways, opening: wire.Opening, keys: pq_suite.hkem.KeyPair, move_id: str, held: u64) -> Option<Verdict>
+    needs { Crossing }
+{
+    let began = std.sys.Clock.now()
+    let search = Search { relay: std.time.seconds(60), answer: std.time.seconds(120) }
+    let gone_since: Option<u64> = .None
+    // allow(product-polling): the other computer is dialled again after the line broke, until a deadline.
+    while std.sys.Clock.now() < began + ns(VERDICT_WAIT) {
+        match (try reach(ways, opening, keys, move_id, search)) {
+            .Ok(line) => {
+                let said = try line.next()
+                let verdict: Option<Verdict> = .None
+                if said is .Ok(record) && record.kind is .Verdict { verdict = .Some(take_down(mut line, record, move_id, held)) }
+                line.close()
+                if verdict is .Some(_) { return verdict }
+            },
+            .Err(missed) => {
+                // A target that is making the sandbox says nothing until that is done.
+                if missed.silent {
+                    gone_since = .None
+                } else {
+                    let since = gone_since ?? std.sys.Clock.now()
+                    if std.sys.Clock.now() > since + ns(TARGET_GONE) { return .None }
+                    gone_since = .Some(since)
+                }
+            },
+        }
+        std.sys.Clock.sleep(std.time.seconds(5))
+    }
+    .None
+}
+
+/// Leaves word in the stopped copy here that its next start takes the sandbox over ([[ic.sandbox.takeover]]). Once
+/// everything was sent, the other computer may have had it up for a moment, and been named the one that runs it: without
+/// the word, the copy started here again would go on standby, and the sandbox would answer nowhere. One that was on
+/// standby before the move stays so.
+fn take_back(slug: str) needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let container = ic.sandbox.container_of(slug)
+    if ic.sandbox.inside.read(container, ic.sandbox.takeover.STANDBY_PATH) is .Missing {
+        if (try ic.sandbox.takeover.mark(container, .None, .Move)) is .Err(_) {
+            ic.ui.Screen.warn("if $slug says that it runs on another computer, `ic sandbox claim $slug` makes it run here.")
+        }
+    }
+}
+
+/// It is up there: the copy here is set aside.
+priv fn moved_to(host: str, slug: str, move_id: str, held: u64) needs { ic.Device } {
+    let days = ic.engine.moves.KEEP_DAYS
+    if (try park(slug, host, move_id, held)) is .Err(e) {
+        // The entry stays, and the next run of ic's sets it aside.
+        ic.ui.Screen.warn("$slug runs on $host, and the copy here is stopped but not set aside yet: ${e.said} `ic sandbox tidy` does that.")
+        say(slug, "moved", [("to", ic.json.str(host))])
+        return
+    }
+    let _ = try finish(move_id)
+    say(slug, "moved", [("to", ic.json.str(host))])
+    let kept = "${ic.sandbox.container_of(slug)}${ic.sandbox.MOVED_SUFFIX}"
+    ic.ui.Screen.done("$slug now runs on $host. This computer keeps its stopped copy as $kept for $days days.")
+}
+
+/// Nothing is there, so the sandbox comes back here as it was.
+priv fn not_moved(args: OutArgs, why: str, running: bool, stopped: bool) -> ic.Fail needs { ic.Device } {
+    let slug = args.slug.clone()
+    let back = if stopped { "It is back as it was on this computer." } else { "It kept running here throughout." }
+    if !running { back = "It is back as it was on this computer." }
+    let started: Result<(), ic.Fail> = .Ok(())
+    if stopped { started = try ic.sandbox.power.run(.Start, .Some(slug.clone())) }
+    if started is .Err(e) {
+        // The entry stays, and the next run of ic's starts it.
+        ic.ui.Screen.warn("could not start $slug again: ${e.said}")
+        back = "It is stopped on this computer: start it with `ic sandbox start $slug`."
+    } else {
+        let _ = try finish(args.move_id)
+    }
+    say(slug, "failed", [("reason", ic.json.str(why))])
+    ic.Fail { said: "$slug was not moved: $why $back" }
+}

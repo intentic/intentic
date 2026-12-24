@@ -1,0 +1,120 @@
+namespace ic.sandbox.backup_seal
+
+priv fn a_key() -> [u8; 32] { [9; 32] }
+
+priv fn refusal(done: Result<Carried, ic.Fail>) -> str {
+    if done is .Err(e) { e.said.clone() } else { "it opened" }
+}
+
+/// `file` with `name` changed to `value`.
+priv fn edited(file: std.json.Value, name: str, value: std.json.Value) -> std.json.Value {
+    let fields = ic.json.members(file, "")
+    for field in mut fields { if field.0 == name { field.1 = value.clone() } }
+    ic.json.object(move fields)
+}
+
+test "a sealed key opens with the backup password and carries its id" {
+    provide { awslc.Native } {
+        let file = seal("0123abcd", a_key())?
+        assert ic.json.count(file, "/v") == .Some(1)
+        let id = ic.sandbox.at_rest.key_id_of(a_key()).get()?
+        assert ic.json.text(file, "/keyId") == .Some(id.clone())
+        // The key is nowhere in what is stored.
+        assert !jsonx.encode(file).contains(std.enc.hex_str(a_key()))
+        let carried = unseal("0123abcd", file)?
+        assert carried.content == a_key().to_vec()
+        assert carried.key_id == id
+        // A fresh nonce each time.
+        assert ic.json.text(seal("0123abcd", a_key())?, "/nonce") != ic.json.text(file, "/nonce")
+    }
+}
+
+test "a key sealed by another implementation opens" {
+    provide { awslc.Native } {
+        // Sealed by Node's OpenSSL: HKDF-SHA256 and AES-256-GCM are the same bytes in any implementation, and the
+        // backups already taken carry keys that other ones sealed.
+        let file = ic.fake.json(r#"{
+            "v": 1,
+            "keyId": "8c0cc17a04942cc4",
+            "nonce": "000102030405060708090a0b",
+            "ciphertext": "326172caceb3b8176ca12882e18524156aebbe418958718a259d3965a2af02fed81d6fdee38842ad0635dd12c0eaac6f"
+        }"#)
+        let carried = unseal("0123abcd", file)?
+        assert carried.content == a_key().to_vec()
+        assert ic.sandbox.at_rest.key_id_of(a_key()) == .Some(carried.key_id.clone())
+    }
+}
+
+test "a sealed key refuses another password and an edited file" {
+    provide { awslc.Native } {
+        let file = seal("right", a_key())?
+        assert refusal(try unseal("wrong", file)).contains("does not open")
+        assert refusal(try unseal("right", edited(file, "keyId", ic.json.str("0000000000000000")))).contains("does not open")
+        assert refusal(try unseal("right", edited(file, "v", ic.json.num(2)))).contains("version")
+        // A sign is no hex digit, a nonce has twelve bytes, and the tag alone is no key.
+        for (name, value) in [("ciphertext", "zz"), ("ciphertext", "+f"), ("ciphertext", ""), ("nonce", "00"), ("nonce", "")] {
+            assert refusal(try unseal("right", edited(file, name, ic.json.str(value)))).contains("is not whole")
+        }
+        assert refusal(try unseal("right", .Null)).contains("version")
+    }
+}
+
+test "a definition opens with the backup password only and never as a key" {
+    provide { awslc.Native } {
+        let definition = r#"{"v":1,"plan":{},"inspect":{"Config":{"Env":["CONNECT_TOKEN=x"]}}}"#
+        let file = seal_definition("pw", definition)?
+        assert unseal_definition("pw", file)? == std.bytes.of_str(definition)
+        assert (try unseal_definition("other", file)).is_err()
+        assert (try unseal_definition("pw", edited(file, "v", ic.json.num(9)))).is_err()
+        // Its own HKDF info: the at-rest key's opener refuses it even with the right password.
+        let as_key = ic.json.object([
+            ("v", ic.json.num(VERSION)),
+            ("keyId", ic.json.str(DEFINITION_AAD)),
+            ("nonce", ic.json.str(ic.json.text(file, "/nonce").get()?)),
+            ("ciphertext", ic.json.str(ic.json.text(file, "/ciphertext").get()?)),
+        ])
+        assert refusal(try unseal("pw", as_key)).contains("does not open")
+        assert !jsonx.encode(file).contains("CONNECT_TOKEN")
+    }
+}
+
+test "a key file is sealed as it is spelled" {
+    provide { awslc.Native } {
+        let spelled = "${std.enc.hex_str(a_key())}\n"
+        let carried = unseal("p", seal("p", spelled)?)?
+        assert carried.content == std.bytes.of_str(spelled)
+        assert ic.sandbox.at_rest.key_id_of(a_key()) == .Some(carried.key_id.clone())
+        assert (try seal("p", "not a key")).is_err()
+    }
+}
+
+test "the password is read as restic reads its file" {
+    assert password_of("abc\n") == std.bytes.of_str("abc")
+    assert password_of("  abc\r\n") == std.bytes.of_str("abc")
+    assert password_of("a b\t") == std.bytes.of_str("a b")
+    assert password_of("\n").len() == 0
+    assert password_of("").len() == 0
+}
+
+test "a restore into the same sandbox writes the stores and mounts the key it lacks" {
+    // A backup from before keys travelled restores into its own sandbox as it always did.
+    assert plan(true, .None, .Known { key_id: "a" }, .None) is .AsIs
+    assert plan(true, .Some("a"), .Known { key_id: "a" }, .Some("a")) is .AsIs
+    // The sandbox now mounts another key (set up again on a new machine): the carried one rotates away.
+    assert plan(true, .Some("a"), .Known { key_id: "b" }, .Some("b")) is .Previous
+    assert plan(true, .Some("a"), .Unknown, .None) is .Previous
+    // No key mounted: the carried key becomes its own again, unless ic holds another one for it.
+    assert plan(true, .Some("a"), .Nothing, .None) is .Mount
+    assert plan(true, .Some("a"), .Nothing, .Some("a")) is .Mount
+    assert plan(true, .Some("a"), .Nothing, .Some("b")) is .Previous
+}
+
+test "a restore into another sandbox rotates the carried key and excludes only without one" {
+    assert plan(false, .Some("a"), .Known { key_id: "b" }, .None) is .Previous
+    assert plan(false, .Some("a"), .Unknown, .None) is .Previous
+    // Two sandboxes sharing one key (a shared logins volume): nothing to rotate.
+    assert plan(false, .Some("a"), .Known { key_id: "a" }, .None) is .AsIs
+    // No key came with it, or the target can hold none: the stores stay out, as before.
+    assert plan(false, .None, .Known { key_id: "b" }, .None) is .Exclude
+    assert plan(false, .Some("a"), .Nothing, .None) is .Exclude
+}

@@ -1,0 +1,171 @@
+/// One request and its answer, as the stream of the loop that carries them knows them: whose turn it is, and what of a body
+/// is still to go. The session keeps what belongs to the connection.
+namespace reactor.http2
+
+@derive(Copy, Eq, Show)
+pub enum Role { Client, Server }
+
+@derive(Copy, Eq, Show)
+priv enum Phase {
+    /// A client's stream that has not asked for anything yet.
+    Unasked
+    /// The request is under way, or has arrived, and there is no answer to it.
+    Asked
+    /// The answer has begun.
+    Answered
+    /// CONNECT was accepted: both ways carry bytes that mean nothing here.
+    Plain
+}
+
+@derive(Copy)
+pub struct Exchange {
+    priv role: Role
+    priv phase: Phase
+    priv method: Method
+    /// The client holds its body back until it hears that it is wanted.
+    priv expects: bool
+    /// What is left to send of a body whose length has been said.
+    priv left: Option<u64>
+}
+
+/// A client's, before it asks.
+pub fn Exchange.asking() -> Exchange { Exchange { role: .Client, phase: .Unasked, method: .Other, expects: false, left: .None } }
+
+/// A server's, with the request that arrived.
+pub fn Exchange.asked(request: reactor.http1.Request) -> Exchange {
+    Exchange {
+        role: .Server,
+        phase: .Asked,
+        method: method_of(request.method),
+        expects: !(request.body is .Empty) && request.headers.lists("expect", "100-continue"),
+        left: .None,
+    }
+}
+
+/// Whether an answer is being waited for that this end has to give.
+pub fn Exchange.owes_answer(e: Exchange) -> bool { e.role is .Server && e.phase is .Asked }
+
+/// Whether nothing has been asked yet.
+pub fn Exchange.is_unasked(e: Exchange) -> bool { e.phase is .Unasked }
+
+/// Whether it is a tunnel now, and no exchange any more.
+pub fn Exchange.is_plain(e: Exchange) -> bool { e.phase is .Plain }
+
+/// Whether what is written to the stream has a message to belong to.
+pub fn Exchange.takes_body(e: Exchange) -> bool {
+    match e.phase {
+        .Unasked => false,
+        .Asked => e.role is .Client && !(e.method is .Connect),
+        .Answered | .Plain => true,
+    }
+}
+
+/// Whether the answer left anything open that this side could still send on.
+pub fn Exchange.may_write_on(e: Exchange) -> bool { !(e.method is .Connect) || e.phase is .Plain }
+
+/// The program closed the stream. An answer under way still goes. What nobody waits for any more is given up.
+pub fn Exchange.let_go(e: Exchange, mut d: reactor.Duplex) {
+    if e.is_unasked() {
+        d.end()
+        d.leave()
+    } else if e.is_plain() || (e.role is .Server && e.phase is .Answered) || !(d.came is .Open) {
+        d.finish()
+    } else {
+        d.break_off(.Cancelled)
+    }
+}
+
+/// The answer's head has arrived.
+pub fn Exchange.hear_answer(mut e: Exchange, status: u16) {
+    e.phase = if e.method is .Connect && status < 300 { .Plain } else { .Answered }
+    // What was refused to go before the tunnel stood has nowhere to go now.
+    if e.method is .Connect && !(e.phase is .Plain) { e.left = .Some(0) }
+}
+
+/// Packs a request's head. `None` when it cannot be asked for here, and else whether nothing follows it.
+fn Exchange.pack_request(mut e: Exchange, request: reactor.http1.Request, https: bool, mut packer: Packer, mut out: std.bytes.Bytes) -> Option<bool> {
+    // HTTP/2 has no upgrades. What wants one goes through CONNECT, or by HTTP/1.1.
+    if !e.is_unasked() || request.is_upgrade() { return .None }
+    e.method = method_of(request.method)
+    let host: str = if e.method is .Connect { request.target.clone() } else { request.authority() ?? request.headers.text("host") ?? "" }
+    let stated: Option<u64> = if e.method is .Connect { .None } else { stated_length(request.headers) }
+    let named: Option<u64> = if stated is .None && !(e.method is .Connect) && request.body is .Sized { bytes } { .Some(bytes) } else { .None }
+    packer.begin(mut out)
+    packer.push(b":method", request.method, false, mut out)
+    if !(e.method is .Connect) { packer.push(b":scheme", if https { "https" } else { "http" }, false, mut out) }
+    if host.len() > 0 { packer.push(b":authority", host, false, mut out) }
+    if !(e.method is .Connect) { packer.push(b":path", request.path(), false, mut out) }
+    pack_fields(mut packer, request.headers, true, e.method is .Connect, mut out)
+    if named is .Some(bytes) { packer.push(b"content-length", "$bytes", false, mut out) }
+    e.phase = .Asked
+    e.left = if stated is .Some(_) { stated } else { named }
+    // A tunnel's own bytes follow later. A body is over with the head when there is none.
+    .Some(if e.method is .Connect { false } else if e.left is .Some(bytes) { bytes == 0 } else { request.body is .Empty })
+}
+
+/// Packs an answer's head.
+fn Exchange.pack_answer(mut e: Exchange, response: reactor.http1.Response, date: str, mut packer: Packer, mut out: std.bytes.Bytes) -> reactor.http1.Answered {
+    if !e.owes_answer() { return .Ignored }
+    let status: u16 = response.status
+    let interim: bool = status < 200
+    let tunnel: bool = e.method is .Connect && !interim && status < 300
+    let bare: bool = interim || status == 204 || tunnel
+    let stated: Option<u64> = if bare { .None } else { stated_length(response.headers) }
+    // `Some` when this end has to name the length itself.
+    let named: Option<u64> = if bare || stated is .Some(_) || status == 304 {
+        .None
+    } else {
+        match response.body {
+            // To HEAD, that there is no body says nothing of the one GET would get.
+            .Empty => if e.method is .Head { .None } else { .Some(0) },
+            .Sized { bytes } => .Some(bytes),
+            .Streamed => .None,
+        }
+    }
+    packer.begin(mut out)
+    packer.push(b":status", "$status", false, mut out)
+    pack_fields(mut packer, response.headers, false, bare, mut out)
+    if named is .Some(bytes) { packer.push(b"content-length", "$bytes", false, mut out) }
+    if date.len() > 0 && !interim && !response.headers.has("date") { packer.push(b"date", date, false, mut out) }
+    if interim { return .Interim }
+    e.expects = false
+    if tunnel {
+        e.phase = .Plain
+        return .Upgraded
+    }
+    e.phase = .Answered
+    e.left = if status == 204 || status == 304 || e.method is .Head { .Some(0) } else if stated is .Some(_) { stated } else { named }
+    if e.left == .Some(0) { .Whole } else { .Open }
+}
+
+/// The fields of a message, without the ones that belong to a connection of HTTP/1.1 and without what the parts with a colon
+/// say already.
+priv fn pack_fields(mut packer: Packer, headers: reactor.http1.Headers, asks: bool, unmeasured: bool, mut out: std.bytes.Bytes) {
+    for i in 0..headers.len() {
+        let name: [u8] = headers.name_at(i)
+        let value: [u8] = headers.value_at(i)
+        let left_out: bool = match name.len() {
+            2 if name.eq(b"te") => !reactor.http1.same_name(value, b"trailers"),
+            4 if name.eq(b"host") => asks,
+            7 if name.eq(b"upgrade") => true,
+            10 if name.eq(b"connection") || name.eq(b"keep-alive") => true,
+            14 if name.eq(b"content-length") => unmeasured,
+            16 if name.eq(b"proxy-connection") => true,
+            17 if name.eq(b"transfer-encoding") => true,
+            _ => false,
+        }
+        if !left_out { packer.push(name, value, headers.is_guarded(i), mut out) }
+    }
+}
+
+/// The length a head gives itself.
+priv fn stated_length(headers: reactor.http1.Headers) -> Option<u64> {
+    let .Some(value) = headers.get("content-length") else { return .None }
+    let length: u64 = 0
+    if value.len() == 0 || value.len() > 18 { return .None }
+    for byte in value {
+        if byte < '0' || byte > '9' { return .None }
+        length = length * 10 + (byte - '0').to_u64()
+    }
+    .Some(length)
+}

@@ -1,0 +1,119 @@
+namespace ic.prepare.plan
+
+test "the summary line degrades without inventing anything" {
+    assert summary(healthy()) == "Windows 11 Pro 23H2, build 22631"
+    assert summary(Facts {
+            product_name: "",
+            display_version: "",
+            build: 0,
+            ..healthy()
+        }) == "Windows"
+}
+
+// The registry must identify the target Windows installation.
+test "a windows 11 machine is not introduced as windows 10" {
+    // The exact pair the reported machine printed: 25H2, build 26200, calling itself Windows 10 Pro.
+    assert windows_name("Windows 10 Pro", 26_200) == "Windows 11 Pro"
+    assert windows_name("Windows 10 Home", 22_631) == "Windows 11 Home"
+    assert windows_name("Windows 10 Enterprise", FIRST_WINDOWS_11_BUILD) == "Windows 11 Enterprise"
+    // …and the summary line the checklist actually draws.
+    assert summary(Facts {
+            product_name: "Windows 10 Pro",
+            display_version: "25H2",
+            build: 26_200,
+            ..healthy()
+        }) == "Windows 11 Pro 25H2, build 26200"
+}
+
+test "a machine that really is windows 10 keeps its name" {
+    assert windows_name("Windows 10 Pro", 19_045) == "Windows 10 Pro"
+    assert windows_name("Windows 10 Pro", FIRST_WINDOWS_11_BUILD - 1) == "Windows 10 Pro"
+    // A build we could not read is not evidence of anything, so the registry's word stands.
+    assert windows_name("Windows 10 Pro", 0) == "Windows 10 Pro"
+}
+
+test "a pc with docker desktop keeps the docker desktop rows" {
+    let facts = Facts {
+        service_wsl: false,
+        service_vmcompute: false,
+        wsl_status_ok: false,
+        wsl_version: "",
+        docker_desktop_path: "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe",
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        ..healthy()
+    }
+    assert ids(facts).contains("docker-desktop") || ids(facts).contains("docker-path")
+    assert !ids(facts).contains("engine")
+}
+
+test "tight disk space is needs setup not cant run" {
+    let facts = Facts {
+        free_gib: .Some(3),
+        ..healthy()
+    }
+    let unmet = requirements(facts)
+    assert unmet[0].id == "disk-space"
+    assert unmet[0].action == .User
+    assert summarized(facts, unmet, false, NOTHING_YET).state == "needsSetup"
+}
+
+test "four gigabytes is too little memory" {
+    let facts = Facts {
+        memory_bytes: .Some(4 * 1024 * 1024 * 1024),
+        ..bare()
+    }
+    let found = requirements(facts)
+    assert found[0].id == "memory"
+    assert found[0].action == .Unsupported
+    assert summarized(facts, found, false, NOTHING_YET).state == "cantRun"
+}
+
+test "summary json for fixture pcs" {
+    let fresh = Facts {
+        service_wsl: false,
+        service_vmcompute: false,
+        wsl_status_ok: false,
+        wsl_version: "",
+        memory_bytes: .Some(8 * 1024 * 1024 * 1024),
+        cpus: .Some(8),
+        docker_desktop_path: "",
+        docker_cli: false,
+        docker_daemon: false,
+        docker_server_os: .None,
+        engine: .Intentic,
+        ..healthy()
+    }
+    let fresh_unmet = requirements(fresh)
+    let fresh_summary = summarized(fresh, fresh_unmet, false, NOTHING_YET)
+    assert fresh_summary.state == "needsSetup"
+    assert fresh_summary.engine == "intentic"
+    assert fresh_summary.restart
+    assert fresh_summary.download_bytes >= SANDBOX_IMAGE_ESTIMATE_BYTES
+    assert fresh_summary.admin
+
+    let dd = healthy()
+    assert requirements(dd).is_empty()
+    let dd_summary = summarized(dd, [], false, NOTHING_YET)
+    assert dd_summary.state == "ready"
+    assert dd_summary.engine == "dockerDesktop"
+
+    let no_virt = Facts {
+        virtualization_firmware: .Some(false),
+        memory_bytes: .Some(16 * 1024 * 1024 * 1024),
+        ..bare()
+    }
+    let no_virt_unmet = requirements(no_virt)
+    let no_virt_summary = summarized(no_virt, no_virt_unmet, false, NOTHING_YET)
+    assert no_virt_summary.state == "cantRun"
+    assert no_virt_unmet[0].id == "virtualization"
+}
+
+test "a name this rule is not about is left alone" {
+    // Server SKUs and anything a future Windows invents are somebody else's string.
+    assert windows_name("Windows Server 2022 Standard", 26_200) == "Windows Server 2022 Standard"
+    assert windows_name("Windows 11 Pro", 26_200) == "Windows 11 Pro"
+    assert windows_name("", 26_200) == "Windows"
+    assert windows_name("   ", 26_200) == "Windows"
+}

@@ -1,0 +1,70 @@
+/// The board's asks: a question answered on its card, a plan of a sandbox that is not open, landing there, and a first message's card.
+namespace mobile
+
+priv const QUESTION: str = r#"[
+    {"role":"user","text":"Add soft deletes","run":"r1"},
+    {"role":"assistant","text":"","run":"r1","question":{"requestId":"req_q","status":"pending","questions":[{
+        "question":"Restore payments too?","header":"Restore","multiSelect":false,"options":[
+            {"label":"Yes (Recommended)","description":"They come back with the invoice."},
+            {"label":"No","description":"They stay deleted."}]}]}}]"#
+
+priv const PLAN: str = r#"[
+    {"role":"user","text":"Plan soft deletes","run":"r1"},
+    {"role":"assistant","text":"","run":"r1","plan":{"requestId":"req_plan","status":"pending",
+        "text":"1. Add `deleted_at`.\n2. Filter it everywhere.\n3. Add a restore endpoint.\n4. Test it."}}]"#
+
+test "answers and lands from the board in any sandbox" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1", "sbx_other"])
+            s.daemon("sbx_1", [waiting("cnv_ask")])
+            s.daemon("sbx_other", [])
+            s.run_head("sbx_1", "cnv_ask", mobile.wire.flat(QUESTION))
+            s.run_head("sbx_other", "cnv_plan", mobile.wire.flat(PLAN))
+            s.fake.holding("POST", "/sbx_1/agent/reply", "req_q", json(r#"{"ok":true}"#))
+            s.fake.on("POST", "/sbx_other/agents/cnv_plan/land", json(r#"{"landed":true,"changed":true}"#))
+            s.fake.on("POST", "/sbx_1/agent", json(r#"{"delivered":"started","run":"r9"}"#))
+            let _ = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
+
+            // The question waiting in the run's head comes onto its card, short enough to answer there.
+            let shown = s.until("the question on its card") { event => event is .Board { cards, .. } && cards.len() == 1 && cards[0].ask is .Some(_) }
+            if shown is .Board { cards, .. } && cards[0].ask is .Some(ask) {
+                assert ask.kind == .Question
+                assert ask.request_id == "req_q"
+                assert ask.title == "Restore payments too?"
+                assert ask.inline
+                assert ask.options[0].label == "Yes (Recommended)"
+                assert ask.options[0].shown == .Some("Yes")
+                assert ask.options[0].recommended == .Some(true)
+                assert ask.options[1].recommended == .Some(false)
+            }
+
+            // Answered from the board, naming the sandbox: the ask leaves the card before the daemon has said anything.
+            let answers: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+            let _ = answers.replace("Restore payments too?", ["Yes (Recommended)"])
+            let answered = s.begin(.Answer { answer: .Question { request_id: "req_q", answers, cancelled: false }, sandbox: .Some("sbx_1") })
+            let _ = s.until("the card without its question") { event => event is .Board { cards, .. } && cards.len() == 1 && cards[0].ask is .None }
+            let _ = s.until("the answer taken") { event => event == .Reply { id: answered, outcome: .Done } }
+            assert s.fake.count("/sbx_1/agent/reply") == 1
+
+            // A sandbox that is not open: its session minted on the way, the plan read from the head of the run.
+            let read = s.call(.PendingAsks { sandbox: .Some("sbx_other"), agent: "cnv_plan" })
+            assert read is .Asks { asks } && asks.len() == 1 && asks[0].card.kind == .Plan && asks[0].card.request_id == "req_plan" && asks[0].index == 1
+            assert s.call(.Land { agent: "cnv_plan", sandbox: .Some("sbx_other") }) == .Done
+            assert s.fake.count("/sbx_other/agents/cnv_plan/land") == 1
+
+            // A first message: its conversation stands at the top of Active at once, titled from what it asks.
+            let _ = s.begin(saying(.None, "Hey, can you add Stripe checkout to the pricing page? Annual plans get 20% off."))
+            let started = s.until("the new conversation's card") { event => event is .Board { cards, .. } && !cards.is_empty() && cards[0].started_here is .Some(_) }
+            if started is .Board { cards, .. } {
+                assert cards[0].lane == .Active
+                assert cards[0].title == .Some("Add Stripe checkout to the pricing page?")
+                assert cards[0].working
+            }
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

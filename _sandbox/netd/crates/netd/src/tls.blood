@@ -1,0 +1,111 @@
+/// TLS as netd speaks it: for the loopback port, with the certificate Node pushed, swapped in place when Node renews it, so that a
+/// renewal never restarts a listener or drops a connection. For the sockets to the edge and to a parent. And for a preview whose dev
+/// server speaks it.
+namespace netd.tls
+
+/// More roots than the web's, one PEM file: a self-hosted edge on a private CA.
+priv const EXTRA_ROOTS_ENV: str = "INTENTIC_TUNNEL_CA"
+
+pub linear struct Tls {
+    priv held: awslc.tls.CertificateSlot
+    priv loopback: awslc.tls.Config
+    priv upstream: awslc.tls.Config
+    /// What the edge is dialled with, a WebSocket's and QUIC's, and the extra roots both were made with.
+    priv edge: awslc.tls.Config
+    priv edge_quic: awslc.tls.Config
+    priv extra: Option<Vec<u8>>
+}
+
+pub fn Tls.open() -> Tls needs { awslc.tls.Native, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } fails { awslc.tls.Misconfigured } {
+    let held: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+    errdefer awslc.tls.CertificateSlot.release(move held)
+    let loopback: awslc.tls.Config = awslc.tls.Config.server(held, awslc.tls.ServerOptions { alpn: PROTOCOLS.to_vec() })?
+    errdefer awslc.tls.Config.release(move loopback)
+    // A forwarded dev server's certificate is self-signed, and the socket never leaves the sandbox's own network namespace.
+    let upstream: awslc.tls.Config = awslc.tls.Config.client(awslc.tls.ClientOptions { verify: .Anyone })?
+    errdefer awslc.tls.Config.release(move upstream)
+    let extra: Option<Vec<u8>> = extra_roots()
+    let edge: awslc.tls.Config = to_edge([], .Tls12, extra)?
+    errdefer awslc.tls.Config.release(move edge)
+    let edge_quic: awslc.tls.Config = to_edge([tunnel.quic.ALPN.clone()], .Tls13, extra)?
+    Tls { held: move held, loopback: move loopback, upstream: move upstream, edge: move edge, edge_quic: move edge_quic, extra }
+}
+
+/// What the loopback port offers a browser, most wanted first. `netd.listen.speak` serves whichever was agreed on.
+pub const PROTOCOLS: [str; 2] = ["h2", "http/1.1"]
+
+pub fn Tls.close(move t: Tls) needs { awslc.tls.Native } {
+    let Tls { held, loopback, upstream, edge, edge_quic, .. } = move t
+    awslc.tls.CertificateSlot.release(move held)
+    awslc.tls.Config.release(move loopback)
+    awslc.tls.Config.release(move upstream)
+    awslc.tls.Config.release(move edge)
+    awslc.tls.Config.release(move edge_quic)
+}
+
+/// What Node pushed: a certificate to hold, or none, which empties the slot. A pair whose key is not the certificate's is refused, and
+/// the one held stays.
+pub fn Tls.present(t: Tls, certificate: Option<netd_wire.Certificate>) needs { awslc.tls.Native } fails { awslc.tls.PairRefused } {
+    match certificate {
+        .Some(pem) => t.held.replace(pem.certificate, pem.private_key)?,
+        .None => t.held.clear(),
+    }
+}
+
+/// Whether there is a certificate to answer a hello with.
+pub fn Tls.has_certificate(t: Tls) -> bool needs { awslc.tls.Native } { t.held.present() }
+
+/// Has a connection to the loopback port speak TLS. `Secured` follows, or `Closed`.
+pub fn Tls.serve(t: Tls, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream, patience: u64) needs { reactor.System } {
+    l.serve_tls(stream, t.loopback, patience)
+}
+
+/// Has a connection to a preview's own server speak TLS, whatever certificate it shows.
+pub fn Tls.speak_upstream(t: Tls, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream, host: str) needs { reactor.System } fails { awslc.tls.Misconfigured } {
+    l.speak_tls(stream, t.upstream, host)?
+}
+
+/// Has a connection to the edge or to a parent speak TLS, trusting the web's roots and the extra ones as their file has them now.
+pub fn Tls.speak_edge(mut t: Tls, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream, host: str, patience: u64) needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } fails { awslc.tls.Misconfigured } {
+    t.read_again()?
+    l.speak_tls(stream, t.edge, host, patience)?
+}
+
+/// The same for QUIC, for the caller to release.
+pub fn Tls.for_quic(mut t: Tls) -> awslc.tls.Config needs { awslc.tls.Native, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } fails { awslc.tls.Misconfigured } {
+    t.read_again()?
+    t.edge_quic.share()
+}
+
+// Made anew only when the file changed: the web's roots alone take a while to read.
+priv fn Tls.read_again(mut t: Tls) needs { awslc.tls.Native, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } fails { awslc.tls.Misconfigured } {
+    let extra: Option<Vec<u8>> = extra_roots()
+    if extra == t.extra { return }
+    let edge: awslc.tls.Config = to_edge([], .Tls12, extra)?
+    let edge_quic: awslc.tls.Config = to_edge([tunnel.quic.ALPN.clone()], .Tls13, extra) catch {
+        why => {
+            awslc.tls.Config.release(move edge)
+            fail why
+        },
+    }
+    awslc.tls.Config.release(std.mem.replace(mut t.edge, move edge))
+    awslc.tls.Config.release(std.mem.replace(mut t.edge_quic, move edge_quic))
+    t.extra = extra
+}
+
+priv fn to_edge(alpn: Vec<str>, least: awslc.tls.Version, extra: Option<Vec<u8>>) -> awslc.tls.Config needs { awslc.tls.Native } fails { awslc.tls.Misconfigured } {
+    let more: Vec<Vec<u8>> = []
+    if extra is .Some(pem) { more.push(pem.clone()) }
+    awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: alpn.clone(), least, extra_roots: more })?
+}
+
+priv fn extra_roots() -> Option<Vec<u8>> needs { std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } {
+    let path: str = std.sys.Env.var(EXTRA_ROOTS_ENV)?
+    try { .Some(std.sys.Fs.read(path)?) } catch {
+        std.sys.IoError { kind, path: at } => {
+            let error: str = netd.native.worded_io(std.sys.io(kind, at))
+            std.Log.warn("the tunnel's extra CA did not read", [.Str("error", error), .Str("path", path)])
+            .None
+        },
+    }
+}

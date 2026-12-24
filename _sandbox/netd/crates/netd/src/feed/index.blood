@@ -1,0 +1,109 @@
+/// The directories git tracks files in, from a repository's index (gitformat-index(5)): a header (`DIRC`, the version, how many
+/// entries), the entries in the order of their paths, the extensions, a checksum.
+namespace netd.feed.index
+
+/// The longest index read. One git would write for ten million files is about as long.
+pub const READ_MOST: u64 = 1024 * 1024 * 1024
+
+/// Every directory below the checkout's root that `index` holds a file in, relative to it, each after the one it is in. None for
+/// an index this cannot read: a split one, which keeps most entries in another file, or a version not known here.
+pub fn directories(index: [u8]) -> Option<Vec<Vec<u8>>> {
+    // It does not say which hash its repository uses. Each entry's own name length tells a wrong guess.
+    if with_hash(index, 20) is .Some(found) { return .Some(found) }
+    with_hash(index, 32)
+}
+
+priv fn with_hash(index: [u8], hash: u64) -> Option<Vec<Vec<u8>>> {
+    if index.len() < 12 || !std.slice.eq(index[..4], "DIRC") { return .None }
+    let version: u32 = std.bytes.load_u32_be(index, 4)
+    if version < 2 || version > 4 { return .None }
+    let found: Vec<Vec<u8>> = []
+    let sorted: bool = true
+    // The path of the entry before, whose directories are known.
+    let path: Vec<u8> = []
+    let at: u64 = 12
+    for _ in 0..std.bytes.load_u32_be(index, 8) {
+        let start: u64 = at
+        // Ten words of stat data, the object's name, then the flags.
+        at += 40 + hash
+        if at + 2 > index.len() { return .None }
+        let flags: u16 = std.bytes.load_u16_be(index, at)
+        at += 2
+        if version > 2 && flags & 0x4000 != 0 { at += 2 }
+        let kept: u64 = 0
+        if version == 4 {
+            let (dropped, next): (u64, u64) = offset_varint(index, at)?
+            if dropped > path.len() { return .None }
+            kept = path.len() - dropped
+            at = next
+        }
+        if at > index.len() { return .None }
+        let length: u64 = index[at..].find_byte_opt(0)?
+        let name: [u8] = index[at..at + length]
+        if kept + length == 0 { return .None }
+        let said: u64 = (flags & 0xfff).to_u64()
+        if (if kept + length < 0xfff { kept + length } else { 0xfff }) != said { return .None }
+        // What this path has in common with the one before is known already.
+        let common: u64 = kept
+        if version != 4 { while common < path.len() && common < length && path[common] == name[common] { common += 1 } }
+        if common < path.len() && common < kept + length && name[common - kept] < path[common] { sorted = false }
+        path.truncate(kept)
+        path.push_bytes(name)
+        add_directories(mut found, path.view_of(), common)
+        at += length + 1
+        // One to eight NULs end an entry on a multiple of eight.
+        if version != 4 { at = start + (at - start + 7) / 8 * 8 }
+    }
+    while at + 8 + hash <= index.len() {
+        if std.slice.eq(index[at..at + 4], "link") { return .None }
+        at += 8 + std.bytes.load_u32_be(index, at + 4).to_u64()
+    }
+    // Git writes them in order. Whatever else did may not have.
+    if !sorted { found.sort_by { a, b => in_order(a.view_of(), b.view_of()) } }
+    .Some(found)
+}
+
+/// How many bytes to drop off the end of the path before, and where what follows it begins.
+priv fn offset_varint(index: [u8], from: u64) -> Option<(u64, u64)> {
+    let at: u64 = from
+    let number: u64 = 0
+    loop {
+        if at >= index.len() || number > 0xffff_ffff { return .None }
+        let byte: u8 = index[at]
+        at += 1
+        number = (number << 7) | (byte & 0x7f).to_u64()
+        if byte & 0x80 == 0 { return .Some((number, at)) }
+        number += 1
+    }
+}
+
+/// The directories `path` is in, but for those that lie within the `common` bytes it begins with like the one before. A path no
+/// checkout can hold adds none.
+priv fn add_directories(mut found: Vec<Vec<u8>>, path: [u8], common: u64) {
+    let from: u64 = 0
+    for i in 0..path.len() {
+        if path[i] != '/' { continue }
+        let name: [u8] = path[from..i]
+        if name.is_empty() || std.slice.eq(name, ".") || std.slice.eq(name, "..") || std.slice.eq(name, ".git") { return }
+        // A path that ends in a slash is a whole directory git left off the disk.
+        if i >= common && i + 1 < path.len() { found.push(path[..i].to_vec()) }
+        from = i + 1
+    }
+}
+
+/// The order of `directories`: that of the paths with a slash behind each, so that everything in a directory follows it.
+pub fn in_order(a: [u8], b: [u8]) -> std.Ordering {
+    let both: u64 = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..both { if a[i] != b[i] { return a[i].cmp(b[i]) } }
+    if a.len() == b.len() { return .Equal }
+    if a.len() < b.len() { if b[both] < '/' { .Greater } else { .Less } } else if a[both] < '/' { .Less } else { .Greater }
+}
+
+/// Which of the sorted `directories` are `from` or in it: the first, and the first past them. All of them for the root, "".
+pub fn within(directories: Vec<Vec<u8>>, from: [u8]) -> (u64, u64) {
+    if from.is_empty() { return (0, directories.len()) }
+    let all: [Vec<u8>] = directories.view_of()
+    let first: u64 = all.partition_point { directory => in_order(directory.view_of(), from) is .Less }
+    let rest: [Vec<u8>] = all[first..]
+    (first, first + rest.partition_point { directory => netd.feed.paths.holds(from, directory.view_of()) })
+}

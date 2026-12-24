@@ -51,7 +51,7 @@ const localRemotedBuild = (from: string = import.meta.url): string | undefined =
         // allow(silent-catch): a compiled agent has no checkout around it, so there is no local build to find
         return undefined;
     }
-    const candidate = join(root, "_devices", "remoted", "target", "release", `intentic-remoted${exe}`);
+    const candidate = join(root, "_devices", "remoted", "dist-bin", remotedAssetName());
     return existsSync(candidate) ? candidate : undefined;
 };
 
@@ -67,6 +67,21 @@ export interface RemotedBinaryIo {
     readonly fetch: (version: string, path: string) => Promise<void>;
     readonly log: (message: string) => void;
 }
+
+// The fetches under way, by what they put where: after an update the screen's start, the service's status and an
+// administrator run all find the old remoted within the same second, and two downloads into one file end each other.
+const fetching = new Map<string, Promise<void>>();
+
+const fetchOnce = async (version: string, target: string, io: RemotedBinaryIo): Promise<void> => {
+    const key = `${version} ${target}`;
+    const under = fetching.get(key);
+    if (under !== undefined) {
+        return await under;
+    }
+    const fetch = io.fetch(version, target).finally(() => fetching.delete(key));
+    fetching.set(key, fetch);
+    await fetch;
+};
 
 /**
  * The remoted to start for an agent of `version`: the override, else (from source) the checkout's own build, else the
@@ -84,7 +99,7 @@ export const resolveRemoted = async (version: string, io: RemotedBinaryIo, targe
         const local = io.localBuild();
         if (local === undefined) {
             throw new RemotedUnavailable(
-                `this intentic-machine was built from source (${DEV_VERSION}), which has no release to download intentic-remoted from, and _devices/remoted/target/release holds no build of it: run \`cargo build --release\` in _devices/remoted, or set ${REMOTED_BIN_ENV}.`,
+                `this intentic-machine was built from source (${DEV_VERSION}), which has no release to download intentic-remoted from, and _devices/remoted/dist-bin holds no build of it: run \`_tools/scripts/build/build-remoted.sh\` for this computer on Linux, or set ${REMOTED_BIN_ENV}.`,
             );
         }
         return local;
@@ -102,7 +117,7 @@ export const resolveRemoted = async (version: string, io: RemotedBinaryIo, targe
         `remoted: ${had === undefined ? "none in bin/" : `the one in bin/ is ${had}`}; fetching intentic-remoted ${version} from this agent's release`,
     );
     try {
-        await io.fetch(version, target);
+        await fetchOnce(version, target, io);
     } catch (error) {
         throw new RemotedUnavailable(`intentic-remoted ${version} could not be fetched (${errorMessage(error)}).`, { cause: error });
     }

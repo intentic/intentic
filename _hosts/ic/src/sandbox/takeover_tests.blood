@@ -1,0 +1,54 @@
+namespace ic.sandbox.takeover
+
+test "the marker names who wrote it and leaves out what is unknown" {
+    assert body(.Claim, .Some(" m-1 "), .Some("z440")) == ic.fake.json(
+        r#"{ "v": 1, "at": "__IC_NOW__", "by": "claim", "machineId": "m-1", "host": "z440" }"#,
+    )
+    assert body(.Move, .None, .Some("  ")) == ic.fake.json(r#"{ "v": 1, "at": "__IC_NOW__", "by": "move" }"#)
+    // Stamped as every file on the volume is: the moment is a number, as the platform's contract reads it.
+    let stamped = ic.sandbox.inside.stamp(jsonx.encode(body(.Move, .None, .None)), 7)
+    assert ic.fake.json(stamped) == ic.fake.json(r#"{ "v": 1, "at": 7, "by": "move" }"#)
+}
+
+test "the host is the container's host label, else its hostname" {
+    let labelled = ic.fake.json(r#"{ "Config": { "Env": ["PATH=/bin", "HOST_LABEL= z440 "], "Hostname": "abc123" } }"#)
+    assert host_of(labelled) == .Some("z440")
+    let bare = ic.fake.json(r#"{ "Config": { "Env": ["HOST_LABEL="], "Hostname": "abc123" } }"#)
+    assert host_of(bare) == .Some("abc123")
+    assert host_of(ic.fake.json("{}")) is .None
+}
+
+test "the paths are the ones the daemon reads" {
+    assert MARKER_PATH == "/history/.ic/takeover.json"
+    assert STANDBY_PATH == "/history/.ic/standby.json"
+}
+
+test "a marker docker does not take is a failure and not a takeover" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect --format {{json .}} box", bounded.said(r#"{"Config":{"Hostname":"abc"}}"#))
+        bounded.Script.on("docker inspect --format {{.State.Running}} box", bounded.said("true\n"))
+        bounded.Script.on("docker exec", bounded.said("1791240330000\n"))
+        mark("box", .None, .Claim)?
+        let ran = bounded.Script.lines()
+        let wrote = ran[ran.len() - 1].clone()
+        assert wrote.contains(MARKER_PATH) && wrote.contains(r#""by":"claim""#) && wrote.contains(r#""host":"abc""#)
+        bounded.Script.on("docker exec", bounded.refused(1, "the container is paused"))
+        bounded.Script.on("docker cp", bounded.refused(1, "the container is paused"))
+        let failed = try mark("box", .None, .Claim)
+        assert failed is .Err(e) && e.said.starts_with("could not write the takeover marker into box's history;")
+    }
+}
+
+test "only a sandbox this computer has is claimed, and a silent docker is not an absence" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker version", bounded.said("linux"))
+        bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: intentic-sandbox-a"))
+        let none = try claim(.Some("a"))
+        assert none is .Err(e) && e.said == "a has no container on this machine to run it here; set it up or move it here first"
+        bounded.Script.on("docker container inspect", bounded.hung())
+        let silent = try claim(.Some("a"))
+        assert silent is .Err(e) && e.said
+            == "docker does not say whether a has a container on this machine: docker did not answer within 20 seconds"
+        assert !bounded.Script.lines().any({ line => line.contains(MARKER_PATH) })
+    }
+}

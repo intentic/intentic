@@ -1,0 +1,49 @@
+namespace cast.token
+
+const KEY: [u8; 14] = b"castd-test-key"
+const PAYLOAD: str = r#"{"s":"browser-own","exp":1893456000000,"ro":false}"#
+// Computed independently, with Node's crypto (createHmac("sha256") and base64url), not with this module.
+const TOKEN: str = "eyJzIjoiYnJvd3Nlci1vd24iLCJleHAiOjE4OTM0NTYwMDAwMDAsInJvIjpmYWxzZX0.YKTUvxiTZMF1qntsiKCawvxUDDzjYqLIgo9u7ovM2yU"
+const READ_ONLY_PAYLOAD: str = "eyJzIjoiYnJvd3Nlci1vd24iLCJleHAiOjE4OTM0NTYwMDAwMDAsInJvIjp0cnVlfQ"
+const READ_ONLY_MAC: str = "pjevX1BbOWyWEvjGnL0pHTHEPQGANDz1M_C9oDrj9L8"
+const NOW: u64 = 1_800_000_000_000
+
+/// Why `token` is refused; none when it opens the window.
+priv fn refused(key: [u8], session: str, token: str, now: u64) -> Option<Refused> needs { awslc.Native } {
+    (try verify(key, session, token, now)).err()
+}
+
+test "the test vector signs and verifies" {
+    provide { awslc.Native } {
+        assert sign_payload(KEY, PAYLOAD) == TOKEN
+        let claims: Claims = Claims { s: "browser-own", exp: 1_893_456_000_000, ro: false, iat: 0 }
+        assert sign(KEY, claims) == TOKEN
+        assert verify(KEY, "browser-own", TOKEN, NOW)? == claims
+        assert verify(KEY, "browser-own", "${READ_ONLY_PAYLOAD}.${READ_ONLY_MAC}", NOW)?.ro
+        // When it was minted goes last, and only when it is said.
+        claims.iat = 5
+        assert jsonx.encode(claims) == r#"{"s":"browser-own","exp":1893456000000,"ro":false,"iat":5}"#
+        assert verify(KEY, "browser-own", sign(KEY, claims), NOW)?.iat == 5
+    }
+}
+
+test "a wrong key session or time is refused" {
+    provide { awslc.Native } {
+        assert refused(b"another-key", "browser-own", TOKEN, NOW) == .Some(.BadSignature)
+        assert refused(KEY, "browser-other", TOKEN, NOW) == .Some(.OtherSession)
+        assert refused(KEY, "browser-own", TOKEN, 1_893_456_000_000) == .Some(.Expired)
+    }
+}
+
+test "a tampered or garbled token is refused without panicking" {
+    provide { awslc.Native } {
+        // The read-only payload under the read-write token's MAC.
+        let mac: str = "YKTUvxiTZMF1qntsiKCawvxUDDzjYqLIgo9u7ovM2yU"
+        assert refused(KEY, "browser-own", "${READ_ONLY_PAYLOAD}.${mac}", NOW) == .Some(.BadSignature)
+        for garbage in ["", ".", "abc", "a.b.c", "!!!.???", "${READ_ONLY_PAYLOAD}."] {
+            assert refused(KEY, "browser-own", garbage, NOW) is .Some(_)
+        }
+        // A valid MAC over something that is not the claims' JSON.
+        assert refused(KEY, "browser-own", sign_payload(KEY, "[1,2,3]"), NOW) == .Some(.Malformed)
+    }
+}

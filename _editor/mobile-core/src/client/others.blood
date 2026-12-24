@@ -1,0 +1,123 @@
+/// What waits for the reader in the sandboxes they are not in, as the web's Home rail and its door to Home read it
+/// (`useHomeAttention.ts`): one small read per other sandbox (`GET /agents/attention/mine`), only while the app is in sight and says the
+/// board or the sandbox sheet shows. A read that fails keeps the count from before and says the sandbox is asleep, never zeroes it
+/// (`mergeAttention`).
+namespace mobile
+
+const WAITING: str = "waiting"
+
+struct Others {
+    /// The app said the board or the sandbox sheet shows.
+    on: bool = false
+    post: Post = Post {}
+    readings: std.BTreeMap<str, mobile.bridge.SandboxWaiting> = std.BTreeMap.new()
+    said: Option<Vec<mobile.bridge.SandboxWaiting>> = .None
+    /// Sandboxes that would not open for this account: not asked again until the watch is turned on afresh.
+    refused: std.BTreeSet<str> = std.BTreeSet.new()
+}
+
+fn Others.forget(mut o: Others) {
+    o.post.end()
+    o.on = false
+    o.readings = std.BTreeMap.new()
+    o.said = .None
+    o.refused = std.BTreeSet.new()
+}
+
+/// The sandboxes worth asking: each that has checked in and has an address, but the open one, whose own bar counts it.
+fn others(sandboxes: [mobile.wire.SandboxSummary], open: Option<str>) -> Vec<mobile.wire.SandboxSummary> {
+    let asked: Vec<mobile.wire.SandboxSummary> = []
+    for summary in sandboxes { if open != .Some(summary.id.clone()) && summary.daemon_url is .Some(_) && summary.last_seen_at is .Some(_) { asked.push(summary.clone()) } }
+    asked
+}
+
+fn asleep(summary: mobile.wire.SandboxSummary) -> bool { if summary.hosted is .Some(hosted) { hosted.state == .Some("asleep") } else { false } }
+
+/// The board or the sandbox sheet came on screen (`on`) or left it.
+fn watch_others(core: Core, on: bool) needs { Events, Tasks, Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.state) { mut s =>
+        if on && !s.others.on { s.others.refused = std.BTreeSet.new() }
+        s.others.on = on
+        if on && s.others.readings.is_empty() {
+            for reading in kept_json<Vec<mobile.bridge.SandboxWaiting>>(core, WAITING) ?? [] { s.others.readings.replace(reading.sandbox.clone(), reading.clone()) }
+        }
+        if on { say_waiting(core, mut s) }
+        follow_others(core, mut s)
+    }
+}
+
+/// Starts the reads when the watch is on and the app in sight, and stops them otherwise.
+fn follow_others(core: Core, mut s: State) needs { Tasks } {
+    if !s.others.on || s.visible != .Some(true) { return s.others.post.end() }
+    if s.others.post.is_held() { return }
+    let (errand, _) = s.others.post.start()
+    Tasks.start(core, .Watch { errand })
+}
+
+/// Asks the other sandboxes round after round. Their daemons send the app nothing: it holds no stream to them.
+fn ask_others(core: Core, errand: mobile.net.Errand) needs { Means } {
+    loop {
+        let from = std.sys.Clock.now()
+        read_others(core, errand)
+        let spent = std.sys.Clock.now() - from
+        if errand.wait(core.pace.others_every.saturating_sub(spent)) is .Ended { return }
+    }
+}
+
+/// One round: every other sandbox asked at once, an asleep machine left asleep.
+priv fn read_others(core: Core, errand: mobile.net.Errand) needs { Means } {
+    let asked: Vec<mobile.wire.SandboxSummary> = Shared.with_mutex(core.state) { mut s =>
+        let listed: Vec<mobile.wire.SandboxSummary> = if s.sandboxes.is_empty() { kept_json<Vec<mobile.wire.SandboxSummary>>(core, SANDBOXES) ?? [] } else { s.sandboxes.clone() }
+        others(listed, s.open)
+    }
+    let refused: std.BTreeSet<str> = Shared.with_mutex(core.state) { mut s => s.others.refused.clone() }
+    let wants: Vec<Want> = []
+    let awake: Vec<str> = []
+    for summary in asked {
+        if refused.contains(summary.id) || asleep(summary) { continue }
+        awake.push(summary.id.clone())
+        wants.push(.From { sandbox: summary.id.clone(), way: .Any, route: get(mobile.wire.ATTENTION_MINE.path) })
+    }
+    let answers = read_all(core, wants, errand)
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() && s.others.on {
+            for reading in s.others.readings.keys_cloned() { if !asked.view_of().any({ summary => summary.id == reading }) { s.others.readings.remove(reading) } }
+            for summary in asked { if asleep(summary) && !refused.contains(summary.id) { note_asleep(mut s.others, summary.id) } }
+            for i in 0..awake.len() { note_waiting(mut s.others, awake[i], answers[i]) }
+            say_waiting(core, mut s)
+        }
+    }
+}
+
+/// The count from before stands; whether anything works there is not known.
+priv fn note_asleep(mut o: Others, sandbox: str) {
+    let before: Option<u32> = if o.readings.get_cloned(sandbox) is .Some(reading) { reading.needs_you } else { .None }
+    let _ = o.readings.replace(sandbox.clone(), mobile.bridge.SandboxWaiting { sandbox: sandbox.clone(), needs_you: before, working: .None, asleep: true })
+}
+
+priv fn note_waiting(mut o: Others, sandbox: str, answer: Result<mobile.net.Told, mobile.session.SessionError>) needs { Process } {
+    match (try read_of<mobile.wire.AgentsAttention>(answer)) {
+        .Ok(read) => { let _ = o.readings.replace(sandbox.clone(), mobile.bridge.SandboxWaiting { sandbox: sandbox.clone(), needs_you: .Some(read.needs_you), working: .Some(read.working), asleep: false }) }
+        .Err(.Refused(.Forbidden(_) | .Unauthorized(_) | .StepUp(_) | .EmailSignInOff)) => {
+            o.refused.insert(sandbox.clone())
+            let _ = o.readings.remove(sandbox)
+        }
+        .Err(why) => {
+            note("what waits in $sandbox: ${why.message()}")
+            note_asleep(mut o, sandbox)
+        }
+    }
+}
+
+/// Says the readings, in the sandbox list's order, when they changed since last said.
+priv fn say_waiting(core: Core, mut s: State) needs { Events, Process, mobile.store.Sqlite } {
+    let readings: Vec<mobile.bridge.SandboxWaiting> = []
+    let left = s.others.readings.clone()
+    for summary in s.sandboxes { if left.remove(summary.id) is .Some(reading) { readings.push(reading) } }
+    for (_, reading) in left.entries_cloned() { readings.push(reading.clone()) }
+    let next: Option<Vec<mobile.bridge.SandboxWaiting>> = .Some(readings.clone())
+    if s.others.said == next { return }
+    s.others.said = next
+    keep_json(core, WAITING, readings)
+    Events.say(.Waiting { sandboxes: readings })
+}

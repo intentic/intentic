@@ -1,0 +1,20 @@
+namespace cast.win.bell
+
+test "a ring from any socket ends the wait, and rings before a look are one" {
+    provide { std.sys.Net.Live, std.sys.Poll.Live } {
+        let line: Line = Line.open()?
+        assert line.wait(.Some(1_000_000))
+        let bell: std.Result<std.os.Fd, std.sys.IoError> = try std.sys.dial_udp(std.sys.SocketAddr.localhost(line.bell().port))
+        let .Ok(from) = move bell else {
+            line.close()
+            assert false
+            return
+        }
+        for _i in 0..3u32 { let _ = try std.sys.Net.send(from, b"!") }
+        assert line.wait(.None)
+        line.hush()
+        assert line.wait(.Some(1_000_000))
+        std.sys.Net.close_quiet(move from)
+        line.close()
+    }
+}

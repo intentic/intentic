@@ -1,0 +1,74 @@
+/// A pull ahead of the first setup, counted: each layer's bytes as the registry lists them, and how far through each
+/// docker's own lines say it is.
+namespace ic.image_cache
+
+@derive(Eq, Show)
+struct Layer {
+    /// The short id docker's lines name it by: the digest's first twelve hex digits.
+    id: str
+    size: u64
+    /// How far through it is, 0..1, never going back.
+    done: f32 = 0.0
+}
+
+@derive(Eq, Show)
+pub struct Pulling {
+    layers: Vec<Layer> = []
+    total: u64 = 0
+}
+
+/// From the image's plan. With none (a registry that would not say), the pull still runs and counts nothing.
+pub fn Pulling.of(plan: Option<Plan>) -> Pulling {
+    let .Some(plan) = plan else { return Pulling {} }
+    let layers: Vec<Layer> = []
+    for layer in plan.layers {
+        if digits_of(layer.digest) is .Some(hex) { layers.push(Layer { id: hex[..12].clone(), size: layer.size }) }
+    }
+    Pulling { layers, total: plan.total() }
+}
+
+/// One line of docker's pull. A layer it names that the plan does not list counts nothing.
+pub fn Pulling.observe(mut p: Pulling, line: str) {
+    let .Some(.Layer { id, share, .. }) = ic_client.Event.layer(line) else { return }
+    let short = if id.len() > 12 { id[..12].clone() } else { id.clone() }
+    if p.layers.find_index({ l => l.id == short }) is .Some(at) && share > p.layers[at].done {
+        p.layers[at].done = share
+    }
+}
+
+/// Bytes in, as far as the layers' states say.
+pub fn Pulling.bytes(p: Pulling) -> u64 {
+    let bytes: f64 = 0.0
+    for l in p.layers { bytes += l.size.to_f64() * l.done.to_f64() }
+    if bytes >= p.total.to_f64() { p.total } else { bytes.to_u64() }
+}
+
+/// A pull ahead being counted, and when its count was last told.
+pub struct Counting {
+    pulling: Pulling
+    told: u64
+}
+
+/// Counts every line of a pull, and tells the desktop app every two seconds how many bytes are in.
+pub layer Counted(counting: std.sync.Shared<std.sync.Mutex<Counting>>): ic.docker.PullWatch
+    needs { ic.ui.Screen, std.sys.Clock }
+{
+    fn saw(line: str) {
+        let now = std.sys.Clock.now()
+        if counting.with_mutex({ mut c => c.heard(line, now) }) is .Some((bytes, total)) {
+            ic.engine.fetch.say_prefetch("fetching", bytes, total)
+        }
+    }
+}
+
+/// Takes a line in. The bytes that are in and the image's, when it is time to tell them.
+priv fn Counting.heard(mut c: Counting, line: str, now: u64) -> Option<(u64, u64)> {
+    c.pulling.observe(line)
+    if now.saturating_sub(c.told) < 2_000_000_000 { return .None }
+    c.told = now
+    .Some((c.pulling.bytes(), c.pulling.total))
+}
+
+/// Whether a pull that refreshed the copy `held` (its id before the pull) left Docker holding that same copy, `now`:
+/// nothing was fetched. A pull of an image nobody held always fetched it.
+fn refreshed_nothing(held: Option<str>, now: Option<str>) -> bool { held is .Some(_) && held == now }

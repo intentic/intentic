@@ -1,0 +1,219 @@
+namespace ic.health
+
+/// netd's vitals as the contract spells them (browser-wire's SandboxVitals, generated into the contract), which this
+/// reader must keep reading.
+test "the vitals are read by the names and values netd answers with" {
+    provide { std.sys.SystemFs } {
+        let wire = ic.fake.shared("_shared/sandbox-contract/src/netd/generated/browser-wire.json")
+        assert "http://localhost:8787${ic.json.text(wire, "/vitals/path").get()?}" == VITALS_URL
+        assert ic.json.text(wire, "/vitals/file") == .Some(VITALS_FILE)
+        assert ic.json.text(wire, r"/vitals/body/properties/node/$ref") == .Some(r##"#/$defs/NodeLink"##)
+        assert ic.json.text(wire, "/vitals/body/properties/restarts/type") == .Some("integer")
+        let links: Vec<str> = []
+        for link in ic.json.list(wire, r"/vitals/body/$defs/NodeLink/oneOf") { links.push(ic.json.text(link, "/const") ?? "") }
+        assert links == ["starting", "up", "restarting"]
+    }
+}
+
+priv fn looping(body: str) -> Option<str> { crash_loop(read_vitals(body)?) }
+
+test "a daemon down after three restarts is a crash loop and nothing less is" {
+    let three = "netd restarted it 3 times in the last ten minutes, and it is down again"
+    // netd's answer verbatim, from a sandbox whose daemon could not load a package.
+    let verbatim = r#"{"node":"restarting","lagMs":null,"restarts":3,"uptimeS":41,"pressure":null,"tunnel":{"state":"held","dropsLastHour":0,"quic":false}}"#
+    assert looping(verbatim) == .Some(three.clone())
+    // Two restarts is not yet a loop; three that ended with Node up is one that recovered.
+    assert looping(r#"{"node":"restarting","restarts":2}"#) is .None
+    assert looping(r#"{"node":"up","restarts":5}"#) is .None
+    // A first boot that has not said hello yet is starting, not looping, until netd has had to restart it.
+    assert looping(r#"{"node":"starting","restarts":0}"#) is .None
+    assert looping(r#"{"node":"starting","restarts":3}"#) == .Some(three)
+    // What is not netd's answer is no answer: an image from before netd, a page in its place.
+    for none in ["<html>not found</html>", r#"{"node":"up"}"#, r#"{"restarts":3}"#] { assert read_vitals(none) is .None }
+}
+
+test "the restart line read is the one netd logs" {
+    provide { std.sys.SystemFs } {
+        let source = ic.files.text("_sandbox/netd/crates/netd/src/supervise.blood").get()?
+        assert source.contains("\"$NETD_RESTARTING\"")
+    }
+}
+
+/// netd's stderr verbatim, from a container whose daemon could not load a package, three restarts in.
+const LOOPING: str = r#"2026-10-06T22:32:12.726649Z ERROR the daemon crashed; restarting it code=1 ran=180.166589ms
+node:internal/modules/package_json_reader:331
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ssh2' imported from /opt/sandbox/dist/capabilities/credentials/ssh-keys.js
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:331:9)
+    at ModuleJob.syncLink (node:internal/modules/esm/module_job:276:33) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v24.21.0
+2026-10-06T22:32:34.968079Z ERROR the daemon crashed; restarting it code=1 ran=168.365025ms
+node:internal/modules/package_json_reader:331
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ssh2' imported from /opt/sandbox/dist/capabilities/credentials/ssh-keys.js
+Node.js v24.21.0
+2026-10-06T22:33:04.225244Z ERROR the daemon crashed; restarting it code=1 ran=182.637998ms
+"#
+const SSH2: str = "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ssh2' imported from /opt/sandbox/dist/capabilities/credentials/ssh-keys.js"
+
+test "netds log of three restarts is a crash loop named by the error it dies on" {
+    assert crashes_in(LOOPING) == .Some("netd restarted it 3 times in the last ten minutes, each time after $SSH2")
+    // Two restarts is not yet a loop.
+    assert crashes_in(LOOPING[..LOOPING.find("2026-10-06T22:33:04")?]) is .None
+    // A crash that printed no error line is still counted.
+    let bare = "$NETD_RESTARTING\n$NETD_RESTARTING\n$NETD_RESTARTING\n"
+    assert crashes_in(bare) == .Some("netd restarted it 3 times in the last ten minutes")
+    assert crashes_in("") is .None
+}
+
+test "a crash loop netds vitals told of names the error its log holds" {
+    let looping = "netd restarted it 3 times in the last ten minutes, and it is down again"
+    assert with_last_error(looping, .Some(LOOPING)) == "$looping; it last died on $SSH2"
+    // A log that holds only the latest restart still holds the run that ended in it.
+    let one = "Error [ERR_X]: boom\nNode.js v24.21.0\nERROR $NETD_RESTARTING code=1\n"
+    assert with_last_error(looping, .Some(one)) == "$looping; it last died on Error [ERR_X]: boom"
+    // No log, or one with no error in it: the vitals' own words.
+    assert with_last_error(looping, .None) == looping
+    assert with_last_error(looping, .Some("$NETD_RESTARTING\n$NETD_RESTARTING\n")) == looping
+    // An error of the run that is still going is not what the last one died on.
+    assert with_last_error(looping, .Some("$NETD_RESTARTING\nError: later\n")) == looping
+}
+
+test "finds the running step wherever the schema puts it" {
+    let health = ic.fake.json(r#"{ "ready": false, "boot": { "steps": [
+        { "state": "done", "label": "restore snapshots" },
+        { "state": "running", "label": "index the workspace" }
+    ] } }"#)
+    assert running_step(health) == .Some("index the workspace")
+    assert running_step(ic.fake.json(r#"{"ready": true}"#)) is .None
+    // The journal's `state` is an object, not a step's state string, and must not be read as one.
+    let converting = ic.fake.json(r#"{ "state": { "journal": "open", "engine": 7 },
+        "boot": { "steps": [{ "state": "running", "label": "convert state" }] } }"#)
+    assert running_step(converting) == .Some("convert state")
+}
+
+/// The contract's example of `/health`'s `state` (StateStatusSchema, spelled once in its test and written to golden/),
+/// which this reader must keep reading.
+test "the contracts health state reads as an open journal" {
+    provide { std.sys.SystemFs } {
+        assert journal_open(ic.fake.shared("_shared/sandbox-contract/golden/health-state.json"))
+    }
+}
+
+test "only the contracts own spelling reads as an open journal" {
+    assert journal_open(ic.fake.json(r#"{ "state": { "journal": "open", "engine": 7 } }"#))
+    // A daemon from before the engine answers no `state` at all. Shapes this binary does not know are closed, never
+    // guessed open: a guess here fails a swap.
+    for closed in [
+        r#"{ "state": { "journal": "none", "engine": 7 } }"#,
+        r#"{ "ok": true, "ready": true }"#,
+        r#"{ "state": "open" }"#,
+        r#"{ "state": { "journal": true } }"#,
+        r#"{ "state": { "journal": "OPEN" } }"#,
+        r#"["state"]"#,
+    ] {
+        assert !journal_open(ic.fake.json(closed))
+    }
+}
+
+priv fn some(text: str) -> Option<std.json.Value> { .Some(ic.fake.json(text)) }
+
+test "a daemon that never reports a journal is waited for exactly as before" {
+    let readiness = Readiness {}
+    // Still booting: hold.
+    assert !readiness.admits(some(r#"{ "ready": false }"#))
+    // An unreadable answer from a daemon that never opened a journal is "ready".
+    assert readiness.admits(.None)
+    assert readiness.admits(some(r#"{ "ready": true }"#))
+    // Neither field at all: a daemon too old to report a boot.
+    assert readiness.admits(some(r#"{ "ok": true }"#))
+    assert !readiness.journal_open
+}
+
+test "once a journal was open only a ready answer with it committed ends the wait" {
+    let readiness = Readiness {}
+    // Ready is not enough while the conversions are uncommitted.
+    assert !readiness.admits(some(r#"{ "ready": true, "state": { "journal": "open", "engine": 7 } }"#))
+    // netd's 503 while it restarts a crashed daemon: silence is no longer readiness, and leaves the last word standing.
+    assert !readiness.admits(.None)
+    assert readiness.journal_open
+    // Committed, but not ready.
+    assert !readiness.admits(some(r#"{ "ready": false, "state": { "journal": "none", "engine": 7 } }"#))
+    assert !readiness.journal_open
+    // Still no readiness in silence, even after the commit: the rule is "once seen".
+    assert !readiness.admits(.None)
+    assert readiness.admits(some(r#"{ "state": { "journal": "none" } }"#))
+}
+
+test "readiness is read where the daemon reports it" {
+    let readiness = Readiness {}
+    // The daemon nests it under `boot`; a top-level-only reader returned on the first answer.
+    assert !readiness.admits(some(r#"{ "ok": true, "boot": { "ready": false, "steps": [] } }"#))
+    assert readiness.admits(some(r#"{ "ok": true, "boot": { "ready": true, "steps": [] } }"#))
+    assert ready_flag(ic.fake.json(r#"{ "ready": false }"#)) == .Some(false)
+    assert ready_flag(ic.fake.json(r#"{ "ok": true }"#)) is .None
+}
+
+test "the answer that ended the first wait counts toward the second" {
+    // What wait_ready starts from: the journal opened, then the daemon went quiet.
+    let readiness = Readiness {}
+    readiness.note(ic.fake.json(r#"{ "state": { "journal": "open", "engine": 7 } }"#))
+    assert !readiness.admits(.None)
+    assert readiness.journal_open
+}
+
+const UP: str = r#"{"node":"up","restarts":0}"#
+
+test "the first answer comes once netd says node is up and a recorded boot failure ends the wait" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        // Starting, then up: only the second round asks for /health.
+        bounded.Script.on("docker exec c curl -sf -m 5", bounded.said(r#"{"node":"starting","restarts":0}"#))
+        bounded.Script.on("docker cp", bounded.refused(1, "Could not find the file /history/boot-failure.json"))
+        bounded.Script.on("docker exec c curl -sf -m 5", bounded.said(UP))
+        bounded.Script.on("docker exec c curl -sf -m 35", bounded.said(r#"{"ready":true}"#))
+        assert first_answer("c")? == r#"{"ready":true}"#
+        assert std.sys.Clock.Test.reading() == 2_000_000_000
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker exec c curl -sf -m 5", bounded.said(r#"{"node":"restarting","restarts":1}"#))
+        bounded.Script.on_copy("docker cp", "{\"at\":5000,\"error\":\"SQLITE_CORRUPT\\nmore\"}")
+        assert (try first_answer("c")).err() == .Some(.Failed { error: "SQLITE_CORRUPT" })
+    }
+}
+
+test "a daemon that never answers is given fifteen reads and its logs are kept" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        let log = ic.fake.log()?
+        defer log.close()
+        bounded.Script.on("docker logs --tail 500 c", bounded.Captured { code: .Some(0), stderr: "refused to start\n" })
+        let said = (try wait_answering("c", log, " Try again.")).err().get()?.said
+        assert said == "the sandbox did not become healthy within 30s — its logs are saved to /ic.log. Try again."
+        let kept = std.sys.Fs.read_text("/ic.log")?
+        assert kept.contains("== container logs (c) ==") && kept.contains("refused to start")
+    }
+}
+
+test "the readiness wait shows each boot step once and gives the prompt back after two minutes" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker exec c curl -sf -m 5", bounded.said(UP))
+        bounded.Script.on("docker exec c curl -sf -m 35", bounded.said(
+            r#"{"boot":{"ready":false,"steps":[{"state":"running","label":"index the workspace"}]}}"#,
+        ))
+        wait_ready("c", "{}")?
+        assert std.sys.Clock.Test.reading() == 120_000_000_000
+        let said = std.sys.Stdio.Capture.stdout_text()?
+        assert said.contains("intentic:   index the workspace…\n")
+        assert said.count("index the workspace") == 1
+    }
+}
+
+test "a journal that never commits is a failure the caller rolls back on" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let failed = (try wait_ready("c", r#"{"state":{"journal":"open"}}"#)).err().get()?
+        assert failed.said.contains("its state journal was still open 600s after it started answering")
+    }
+}

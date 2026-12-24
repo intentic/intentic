@@ -11,7 +11,7 @@ test("every op maps to the CLI verb that actually performs it", () => {
         "forget-unreachable": ["device", "forget-unreachable"],
         // The owner's yes to keeping this computer on while plugged in (power/), which restarts nothing.
         "power-stay-on": ["power", "stay-on"],
-        // The owner's yes to a smaller WSL VM (environments/wslconfig-memory.ts), which restarts nothing either.
+        // The owner's yes to a smaller WSL VM (environments/wsl-memory/wslconfig-memory.ts), which restarts nothing either.
         "wsl-memory": ["wsl-memory", "apply"],
         // The owner's answers to Windows Update's night restarts (power/update-pause.ts, autostart/before-sign-in.ts).
         "update-pause": ["power", "pause-updates"],

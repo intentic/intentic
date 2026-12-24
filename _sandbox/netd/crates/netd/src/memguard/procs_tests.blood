@@ -1,0 +1,203 @@
+namespace netd.memguard.procs
+
+priv const MIB: u64 = netd.memguard.MIB
+
+// A process of `oom_score` MiB in the daemon's tier, so its size orders it as its score would.
+priv fn proc(pid: u32, oom_score: u32, cgroup: str) -> Proc {
+    Proc { pid, pgid: pid, starttime: 100, inert: false, oom_score, oom_score_adj: 0, bytes: oom_score.to_u64() * MIB, cgroup: cgroup.clone() }
+}
+
+priv fn sized(pid: u32, mib: u64, oom_score_adj: i32) -> Proc {
+    let found: Proc = proc(pid, 900, "/workload")
+    found.oom_score_adj = oom_score_adj
+    found.bytes = mib * MIB
+    found
+}
+
+priv fn spared() -> Spared { Spared { netd: 7, node: .Some(64), daemon: "/daemon" } }
+
+priv fn pids(procs: Vec<Proc>) -> Vec<u32> {
+    let found: Vec<u32> = []
+    for proc in ranked(procs.clone(), spared()) { found.push(proc.pid) }
+    found
+}
+
+priv fn victim_of(procs: Vec<Proc>, in_use: Option<u64>) -> Option<u32> {
+    let order: Vec<Proc> = ranked(procs.clone(), spared())
+    let place: u64 = victim(order, in_use)?
+    .Some(order[place].pid)
+}
+
+test "the stat line is read after the command name" {
+    let stat: str = "4242 (a (b) c) S 7 4200 4200 0 -1 4194560 100 0 0 0 5 3 0 0 20 10 1 0 123456 4096 25"
+    assert parse_stat(stat) == .Some(Stat { state: "S", pgid: 4200, flags: 4_194_560, starttime: 123_456 })
+    // The state is one letter: of more, the first.
+    assert parse_stat(stat.replace(") S ", ") SZ ")) == parse_stat(stat)
+    for text in ["4242 (short) S 7 4200", "", ")", "4242 no parentheses at all"] { assert parse_stat(text) == .None }
+}
+
+// The guard's whole choice, over plain data: what it may never touch, then the largest. Pid 1, netd, Node outside its leaf, the leaf
+// and below it, a kernel thread and a score of 0 are spared. A tie goes to the later pid. A leaf named like the daemon's is not it.
+// An inner Docker container's process is one to kill.
+test "the largest goes first outside the daemon's leaf" {
+    let inert: Proc = proc(80, 1995, "/workload")
+    inert.inert = true
+    let procs: Vec<Proc> = [
+        proc(1, 2000, "/workload"),
+        proc(7, 1999, "/daemon"),
+        proc(64, 1998, "/workload"),
+        proc(70, 1997, "/daemon"),
+        proc(71, 1996, "/daemon/inner"),
+        inert,
+        proc(81, 0, "/workload"),
+        proc(300, 900, "/workload"),
+        proc(301, 1400, "/docker/abc"),
+        proc(302, 1400, "/workload"),
+        proc(303, 1500, "/daemons"),
+    ]
+    assert pids(procs) == [303, 302, 301, 300]
+    // netd is spared wherever it is.
+    assert pids([proc(7, 2000, "/workload")]).is_empty()
+}
+
+// 2026-11-17, the shinobi-society audit: the kernel's score put a 20 KB sccache in the build tier ahead of a 9.9 GB command, and the
+// guard killed sccache after sccache.
+test "the victim is the process whose kill frees the most" {
+    let sccache: Proc = sized(400, 0, 800)
+    let thread: Proc = sized(401, 60, 800)
+    let bake: Proc = sized(402, 9_900, 600)
+    let in_use: Option<u64> = .Some(20_000 * MIB)
+    // The 9.9 GB command, not the build's 20 KB helper or 60 MB thread.
+    assert victim_of([sccache.clone(), thread.clone(), bake.clone()], in_use) == .Some(402)
+    // Of two of one size, the higher tier goes first.
+    assert pids([sized(500, 1_000, 600), sized(501, 1_000, 800)]) == [501, 500]
+    // A tier weighs a size up, it does not outrank a bigger process.
+    assert pids([sized(502, 1_000, 600), sized(503, 600, 800)]) == [502, 503]
+    // With nothing near 2% of what is in use, the largest above the 32 MiB floor.
+    assert victim_of([sccache.clone(), thread.clone()], in_use) == .Some(401)
+    // A kill that frees a few kilobytes is no kill.
+    assert victim_of([sccache.clone(), sized(404, 31, 800)], in_use) == .None
+    // An unread cgroup leaves the absolute floor.
+    assert victim_of([thread.clone()], .None) == .Some(401)
+    // Tiers past the kernel's range and sizes past any machine's are still ordered.
+    let vast: Proc = sized(600, 0, 2_000_000_000)
+    vast.bytes = std.u64.MAX
+    assert pids([sized(601, 1, -2_000_000_000), vast.clone(), sized(602, 1, 0)]) == [600, 602, 601]
+}
+
+test "a command line is one line cut to three hundred characters" {
+    assert argv_of("node\0--max-old-space-size=3072\0main.js\0") == .Some("node --max-old-space-size=3072 main.js")
+    // A kernel thread's.
+    assert argv_of("") == .None && argv_of("\0\0\0") == .None
+    assert argv_of("\0a\0\0b\0") == .Some("a b")
+    let .Some(cut) = argv_of("cc\0${"é".repeat(400)}\0") else { assert false; return }
+    assert cut.char_count() == 300 && cut.starts_with("cc é")
+    assert argv_of("${"a".repeat(299)}\0b") == .Some("${"a".repeat(299)} ")
+}
+
+test "the owner is the daemon's stamp" {
+    assert owner_of("PATH=/bin\0INTENTIC_TURN_OWNER=brisk-ridge-27nl\0HOME=/root\0") == .Some("brisk-ridge-27nl")
+    for text in ["INTENTIC_TURN_OWNER_X=1\0", "INTENTIC_TURN_OWNER=\0", "INTENTIC_TURN_OWNER", ""] { assert owner_of(text) == .None }
+}
+
+test "memory is read off the status in bytes" {
+    let status: str = "Name:\tnode\nVmRSS:\t 17600000 kB\nVmSwap:\t      12 kB\n"
+    assert status_bytes(status, "VmRSS:") == .Some(17_600_000 * 1024)
+    assert status_bytes(status, "VmSwap:") == .Some(12 * 1024)
+    for text in ["Name:\tkthreadd\n", "VmRSS:\n", "VmRSS:\tx kB\n"] { assert status_bytes(text, "VmRSS:") == .None }
+}
+
+// A whole table of fakes, laid out as procfs lays it out: what scan reads and what a record says.
+test "the table and a record's detail are read as procfs lays them out" {
+    provide { std.sys.Host, netd.native.Native } {
+        let root: str = netd.testing.scratch("memguard-proc")
+        for (path, text) in [
+            ("300/stat", "300 (cc1plus) R 250 250 1 0 -1 4194304 0 0 0 0 0 0 0 0 30 10 1 0 777 0 0"),
+            ("300/oom_score", "1650\n"),
+            ("300/oom_score_adj", "800\n"),
+            ("300/cgroup", "0::/workload\n"),
+            ("300/comm", "cc1plus\n"),
+            ("300/status", "Name:\tcc1plus\nVmRSS:\t2048 kB\nVmSwap:\t1024 kB\n"),
+            ("300/cmdline", "cc1plus\0-O2\0big.cc\0"),
+            ("300/environ", "INTENTIC_TURN_OWNER=calm-arrow-4pe9\0"),
+            ("2/stat", "2 (kthreadd) S 0 0 0 0 -1 2129984 0 0 0 0 0 0 0 0 20 0 1 0 1 0 0"),
+            ("2/oom_score", "0\n"),
+            ("2/cgroup", "0::/\n"),
+            ("9/stat", "9 (half) S 1 9"),
+            ("self/stat", "not a pid"),
+        ] {
+            std.sys.Fs.make_dir_all("$root/${path.split("/")[0]}")?
+            netd.files.put("$root/$path", text)?
+        }
+        let table: Procs = Procs.at(root)
+        let procs: Vec<Proc> = table.scan()
+        procs.sort_by { a, b => a.pid.cmp(b.pid) }
+        assert procs == [
+            Proc { pid: 2, pgid: 0, starttime: 1, inert: true, oom_score: 0, oom_score_adj: 0, bytes: 0, cgroup: "/" },
+            Proc { pid: 300, pgid: 250, starttime: 777, inert: false, oom_score: 1650, oom_score_adj: 800, bytes: 3 * MIB, cgroup: "/workload" },
+        ]
+        let whole: Detail = Detail { comm: "cc1plus", rss_bytes: .Some(2048 * 1024), swap_bytes: .Some(1024 * 1024), argv: .Some("cc1plus -O2 big.cc"), owner: .Some("calm-arrow-4pe9") }
+        assert table.details([300], true) == [whole.clone()]
+        // A sample names the owner alone.
+        whole.argv = .None
+        assert table.details([300], false) == [whole.clone()]
+        // One gone since says nothing, and those beside it do.
+        assert table.details([301, 300], false) == [Detail {}, whole.clone()]
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
+// Memory that will not page in: the kill goes on without the command line, and while that reader is held no other is started.
+test "a reader that does not come back is waited for once" {
+    provide { std.sys.Host, netd.native.Native } {
+        let root: str = netd.testing.scratch("memguard-held")
+        std.sys.Fs.make_dir_all("$root/5")?
+        assert netd.testing.run("mkfifo", ["$root/5/environ"])
+        netd.files.put("$root/5/comm", "held\n")?
+        let table: Procs = Procs.at(root)
+        let began: u64 = std.sys.Clock.now()
+        assert table.details([5], true) == [Detail { comm: "held" }]
+        assert std.sys.Clock.now() - began >= PATIENCE && std.sys.Clock.now() - began < PATIENCE + netd.span.SECOND
+        began = std.sys.Clock.now()
+        assert table.details([5], true) == [Detail { comm: "held" }]
+        assert std.sys.Clock.now() - began < netd.span.SECOND
+        // Once it is let go the next one is read again.
+        std.sys.close_quiet(std.sys.Fs.open("$root/5/environ", .ReadWrite)?)
+        std.sys.Fs.remove("$root/5/environ")?
+        netd.files.put("$root/5/environ", "INTENTIC_TURN_OWNER=daemon\0")?
+        assert netd.testing.settles(2 * netd.span.SECOND) { table.is_free() }
+        assert table.details([5], true)[0].owner == .Some("daemon")
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
+// The kill on a real process, a child of this test's in a group of its own: pinned, checked, read, killed, and only that process, not
+// the sleep beside it in its group.
+test "the kill ends the process scanned and only it" {
+    provide { std.sys.Host, netd.native.Native } {
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let pid: u32 = children.start(netd.testing.line(["sh", "-c", "sleep 1000 & wait"]), ["$OWNER_ENV=netd-test"])?
+        let table: Procs = Procs.at(PROC)
+        assert netd.testing.settles(5 * netd.span.SECOND) { netd.children.group_of(pid).len() == 1 }
+        let .Some(asleep) = table.read(netd.children.group_of(pid)[0]) else { assert false; return }
+        let .Some(scanned) = table.read(pid) else { assert false; return }
+        assert asleep.pgid == pid && !asleep.inert
+
+        // A process started at another time is another process.
+        let other: Proc = scanned.clone()
+        other.starttime += 1
+        assert table.kill(other) is .Gone && netd.testing.runs(pid)
+
+        let .Done { detail } = table.kill(scanned) else { assert false; return }
+        assert detail.comm == "sh" && detail.owner == .Some("netd-test")
+        assert detail.argv is .Some(argv) && argv.starts_with("sh -c sleep 1000")
+        assert netd.testing.settles(5 * netd.span.SECOND) { !netd.testing.runs(pid) }
+        assert children.turn() == [netd.children.Ending { pid, code: 137 }]
+        children.release(pid)
+        assert table.kill(scanned) is .Gone
+
+        // Its group's other member lives on: the kill was the one process.
+        assert table.read(asleep.pid) is .Some(still) && !still.inert
+        assert table.kill(asleep) is .Done { .. }
+    }
+}

@@ -1,0 +1,322 @@
+/// One viewer's peer connection: its channels mapped to the media socket's traffic (browser-wire's `RTC_CHANNELS`), and,
+/// where the viewer's offer carried a receive-only H.264 video section, the pictures as RTP on that track.
+namespace cast.rtc
+
+/// What the viewer's socket hands its peer once the peer carries the stream.
+pub enum ToPeer {
+    /// A JSON message, on `media` in order with the pictures. Never longer than browser-wire's `RTC_MESSAGE_MAX`.
+    Text { text: str }
+    /// A video message (header and payload), on `media`, cut into chunks when it is longer than a message may be.
+    Video { message: std.bytes.Bytes }
+    /// A picture for the video track: one H.264 access unit (Annex B), when its content was captured, and whether it is
+    /// a keyframe. Only once the peer opened with a track; dropped otherwise.
+    Frame { unit: std.bytes.Bytes, captured: u64, key: bool }
+    /// An Opus packet on `audio`, dropped rather than queued when the channel is full.
+    Audio { packet: std.bytes.Bytes }
+    /// A `pointer` message: on the unordered `pointer` channel where the viewer opened one, else on `media` in order.
+    Pointer { text: str }
+    /// A candidate the viewer trickled (`rtcCandidate`, `candidate:…`): taken with full ICE, ignored by ICE-lite, which
+    /// learns the viewer's address from its checks.
+    Candidate { line: str }
+}
+
+/// What a peer tells the viewer's socket.
+@derive(Eq, Show)
+pub enum PeerEvent {
+    /// `media` and `input` are open: the stream may move onto them, its pictures onto the track when `has_track`.
+    Open { has_track: bool }
+    /// A JSON message the viewer sent on `input`.
+    Input { text: str }
+    /// The viewer's decoder lost the track's stream (PLI or FIR): a keyframe, please.
+    Keyframe
+    /// The round trip on the track, in milliseconds.
+    RoundTrip { ms: u64 }
+    /// The peer is gone, in words for the log; the stream belongs on the socket.
+    Closed { why: str }
+}
+
+/// What the pictures are, for a viewer's offer that asks for them on a video track.
+@derive(Copy)
+pub struct Pictures {
+    /// The pictures are one H.264 stream (a single stripe), so a track can carry them.
+    pub trackable: bool = false
+    /// The stream's `profile_idc` (from its codec string), to pick the payload type that names that profile.
+    pub profile: Option<u8> = .None
+    /// Where the track's congestion control starts, and the most castd would ever send, kbit/s.
+    pub start_kbps: u32 = 0
+    pub max_kbps: u32 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Level { Debug, Info, Warning }
+
+/// What may sit in SCTP's send buffer, sent and not yet acknowledged. A keyframe of a large screen is a few hundred
+/// kilobytes, and castd's own ack window bounds how much video waits.
+priv const SEND_BUFFER: u64 = 4 * 1024 * 1024
+/// The largest message castd takes from a viewer: a pasted image's `clipboard` arrives chunked well below this.
+priv const RECEIVE_MAX: u64 = 16 * 1024 * 1024
+/// What may wait beyond that. The ack window keeps it far below; a viewer that takes nothing while castd has much to say
+/// is let go rather than remembered for.
+priv const WAITING_MAX: u64 = 64 * 1024 * 1024
+/// How long a peer may take from the answer to its open channels, past which castd gives up on it.
+priv const OPEN_WITHIN: u64 = 20 * SECOND
+/// How long a peer may hear nothing at all: a browser re-checks consent every five seconds (RFC 7675).
+priv const SILENT_FOR: u64 = 15 * SECOND
+/// How long ICE may stay disconnected before the peer is let go: it can resolve by itself.
+priv const DISCONNECTED_FOR: u64 = 5 * SECOND
+/// The lowest a track's congestion control starts at, kbit/s: what a typical uplink carries. The socket's own controller
+/// may have been pressed to its floor by the very link the track is here to cross, and the estimate climbs slowly from
+/// there (a few hundred kbit/s a second at a 100 ms round trip).
+priv const TRACK_START_KBPS: u32 = 2000
+/// What the estimate is probed up to even when nothing is sent, kbit/s.
+priv const TRACK_LEAST_KBPS: u32 = 300
+
+/// Where a picture goes. `broken` once one could not be written: every one after it would be decoded against the wrong
+/// reference, with nothing lost on the wire to say so, so none goes until the keyframe asked for.
+@derive(Copy, Eq)
+priv enum Track { None, Whole, Broken }
+
+pub linear struct Peer {
+    priv id: u64
+    priv connection: rtc.Connection
+    priv is_full: bool
+    priv pictures: Pictures
+    priv copies: Copies
+    priv feedback: Feedback
+    // The viewer's channels as they open, by the label each was opened with.
+    priv media: Option<u16>
+    priv audio: Option<u16>
+    priv input: Option<u16>
+    priv pointer: Option<u16>
+    priv is_open: bool
+    priv track: Track
+    /// Messages for `media` that SCTP's buffer could not take yet, oldest first: each stays in order behind the last.
+    priv waiting: std.VecDeque<(bool, std.bytes.Bytes)>
+    priv waiting_bytes: u64
+    priv joiner: browser_wire.TextJoiner
+    priv started: u64
+    priv heard: u64
+    priv disconnected: Option<u64>
+    priv sampled: u64
+    priv is_over: bool
+    priv events: std.VecDeque<PeerEvent>
+    priv lines: std.VecDeque<(Level, str)>
+}
+
+pub fn Peer.new(id: u64, move connection: rtc.Connection, is_full: bool, pictures: Pictures, copies: Option<bool>, now: u64) -> Peer {
+    Peer {
+        id, connection: move connection, is_full, pictures, copies: Copies.new(copies), feedback: Feedback.new()
+        media: .None, audio: .None, input: .None, pointer: .None, is_open: false, track: .None
+        waiting: std.VecDeque.new(), waiting_bytes: 0, joiner: browser_wire.TextJoiner.new(), started: now, heard: now
+        disconnected: .None, sampled: now, is_over: false, events: std.VecDeque.new(), lines: std.VecDeque.new()
+    }
+}
+
+pub fn Peer.free(move p: Peer) needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let Peer { connection, .. } = move p
+    rtc.Connection.free(move connection)
+}
+
+priv fn Peer.say(mut p: Peer, level: Level, text: str) { p.lines.push_back((level, text.clone())) }
+
+priv fn Peer.end(mut p: Peer, why: str) {
+    if p.is_over { return }
+    p.is_over = true
+    p.waiting.clear()
+    p.say(.Info, "rtc: peer ${p.connection.ufrag()} closed: $why")
+    p.events.push_back(PeerEvent.Closed { why: why.clone() })
+}
+
+pub fn Peer.receive(mut p: Peer, datagram: [u8], source: std.sys.SocketAddr, destination: std.sys.SocketAddr, now: u64)
+needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    if p.connection.receive(datagram, source, destination, now) { p.heard = now }
+    p.follow(now)
+}
+
+/// Goes through what the connection has to say.
+priv fn Peer.follow(mut p: Peer, now: u64) {
+    while p.connection.poll() is .Some(event) {
+        if p.is_over { continue }
+        match move event {
+            .Link { state } => {
+                p.disconnected = if state is .Disconnected { .Some(p.disconnected ?? now) } else { .None }
+            },
+            .Opened { channel, label } => p.opened(channel, label, now),
+            .Message { channel, is_text, bytes } => {
+                if p.input != .Some(channel) { continue }
+                let text: Option<str> = if is_text { (try std.text.from_utf8(bytes)).ok() } else { p.joiner.push(bytes) }
+                if text is .Some(text) { p.events.push_back(PeerEvent.Input { text }) }
+            },
+            .Room { channel } => { if p.media == .Some(channel) { p.flush() } },
+            .Shut { channel } => {
+                if p.media == .Some(channel) || p.input == .Some(channel) { p.end("the viewer closed its channels") }
+                if p.pointer == .Some(channel) { p.pointer = .None }
+            },
+            .Key => { if p.track != .None { p.events.push_back(PeerEvent.Keyframe) } },
+            .Estimate { rate } => p.feedback.set_estimate((rate / 1000.0).to_u64(), now),
+            .Picture { .. } => {},
+            .Closed { why } => {
+                p.say(.Debug, "rtc: peer ${p.connection.ufrag()}: $why")
+                p.end("the connection ended")
+            },
+        }
+    }
+}
+
+priv fn Peer.opened(mut p: Peer, channel: u16, label: str, now: u64) {
+    let id: Option<u16> = .Some(channel)
+    match label {
+        "media" => { p.media = id },
+        "audio" => { p.audio = id },
+        "input" => { p.input = id },
+        "pointer" => { p.pointer = id },
+        _ => p.say(.Debug, "rtc: ignoring a channel of another name"),
+    }
+    if p.is_open || p.media is .None || p.input is .None { return }
+    p.is_open = true
+    p.open_track(now)
+    p.events.push_back(PeerEvent.Open { has_track: p.track != .None })
+}
+
+/// The track the pictures go on, as the peer opens: the offer's receive-only video section, when castd's pictures are one
+/// H.264 stream and the viewer named an H.264 payload type in packetization mode 1 (the profile the stream is, where it
+/// named one). None leaves the pictures on `media`.
+priv fn Peer.open_track(mut p: Peer, now: u64) {
+    if !p.pictures.trackable { return }
+    let codecs = p.connection.codecs()
+    if codecs.is_empty() { return }
+    let codec = codecs[0]
+    for other in codecs {
+        if p.pictures.profile == .Some(other.profile()) {
+            codec = other
+            break
+        }
+    }
+    let start = std.num.max(p.pictures.start_kbps, TRACK_START_KBPS)
+    p.connection.start_video(codec, rtc.media.Rates {
+        start: start.to_f64() * 1000.0
+        least: TRACK_LEAST_KBPS.to_f64() * 1000.0
+        most: std.num.max(p.pictures.max_kbps, 1000).to_f64() * 1000.0
+    })
+    p.track = .Whole
+    p.sampled = now
+    p.say(.Info, "rtc: the pictures ride the video track (${p.connection.video_mid() ?? ""}, payload type ${codec.pt})")
+    if p.copies.forced == .Some(true) { p.set_copies(true, now) }
+}
+
+/// Sends the track's packets twice from now on, or once, and leaves the copies their part of the estimate.
+priv fn Peer.set_copies(mut p: Peer, on: bool, now: u64) {
+    p.connection.set_copies(on)
+    p.feedback.set_copies(on, now)
+    let often = if on { "twice" } else { "once" }
+    let round_trip = if p.copies.round_trip() is .Some(ns) { "${ns / MS} ms" } else { "unknown" }
+    let share = ((p.copies.loss() ?? 0.0) * 10_000.0).round().to_u64()
+    let percent = "${share / 100}.${share / 10 % 10}${share % 10}"
+    p.say(.Info, "rtc: the track's packets go out $often (round trip $round_trip, loss $percent%)")
+}
+
+/// Hands the peer something to send. False once the peer has ended.
+pub fn Peer.send(mut p: Peer, move message: ToPeer, now: u64) -> bool needs { awslc.dtls.Native, awslc.srtp.Native } {
+    if p.is_over { return false }
+    match move message {
+        .Text { text } => p.queue(false, std.bytes.Bytes.from_vec(std.bytes.of_str(text))),
+        .Video { message: whole } => {
+            let count = browser_wire.media_chunk_count(whole)
+            if count is .None { p.say(.Warning, "rtc: a video message of ${whole.len()} bytes is past what castd cuts") }
+            for i in 0..count ?? 0 {
+                let chunk = std.bytes.Bytes.with_capacity(browser_wire.RTC_MESSAGE_MAX)
+                browser_wire.push_media_chunk(whole, i, mut chunk)
+                p.queue(true, move chunk)
+            }
+        },
+        .Frame { unit, captured, key } => p.show(unit, captured, key, now),
+        // A full buffer drops the packet: sound late is worth nothing, and Opus conceals one missing.
+        .Audio { packet } => { if p.audio is .Some(id) { let _ = p.connection.send(id, false, packet) } },
+        // Only the newest position counts: one the buffer cannot take is replaced by the next.
+        .Pointer { text } => {
+            if p.pointer is .Some(id) { let _ = p.connection.send(id, true, text) } else { p.queue(false, std.bytes.Bytes.from_vec(std.bytes.of_str(text))) }
+        },
+        .Candidate { line } => p.add_candidate(line),
+    }
+    p.flush()
+    if p.waiting_bytes > WAITING_MAX { p.end("the viewer takes nothing of what it is sent") }
+    !p.is_over
+}
+
+priv fn Peer.queue(mut p: Peer, is_binary: bool, move bytes: std.bytes.Bytes) {
+    p.waiting_bytes += bytes.len()
+    p.waiting.push_back((is_binary, bytes))
+}
+
+/// Sends what waits for `media`, in order, until SCTP's buffer is full; the rest goes when it drains.
+priv fn Peer.flush(mut p: Peer) {
+    let .Some(id) = p.media else { return }
+    while p.waiting.pop_front() is .Some(message) {
+        if !p.connection.send(id, !message.0, message.1) {
+            p.waiting.push_front(message)
+            return
+        }
+        p.waiting_bytes -= message.1.len()
+    }
+}
+
+/// One picture onto the track: its RTP time is its capture time.
+priv fn Peer.show(mut p: Peer, unit: std.bytes.Bytes, captured: u64, key: bool, now: u64) {
+    if p.track == .None || p.track == .Broken && !key { return }
+    if p.connection.write(unit, p.feedback.rtp_of(captured), captured, now) {
+        p.track = .Whole
+        p.feedback.written(unit.len(), now)
+        return
+    }
+    p.track = .Broken
+    p.say(.Warning, "rtc: a picture could not be written on the track; waiting for a keyframe")
+    p.events.push_back(PeerEvent.Keyframe)
+}
+
+priv fn Peer.add_candidate(mut p: Peer, line: str) {
+    if !p.is_full { return }
+    // Browsers send the line without SDP's `a=`; an empty one ends the trickle.
+    let rest = line.trim().clone()
+    while rest.starts_with("a=") { rest = rest[2..].clone() }
+    if rest.is_empty() || p.connection.add_candidate(rest) { return }
+    p.say(.Debug, "rtc: ignoring a candidate that does not read")
+}
+
+/// The next datagram of this peer's.
+pub fn Peer.transmit(mut p: Peer, now: u64) -> Option<rtc.ice.Outgoing> needs { awslc.dtls.Native, awslc.srtp.Native } {
+    let next = p.connection.transmit(now)
+    if next is .None && p.track != .None { p.feedback.set_unsent_since(p.connection.waits_since()) }
+    next
+}
+
+/// Does what has come due.
+pub fn Peer.expire(mut p: Peer, now: u64) needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+    if p.is_over { return }
+    p.connection.expire(now)
+    p.follow(now)
+    if p.track != .None && now >= p.sampled + STATS_EVERY { p.sample(now) }
+    if p.is_over { return }
+    if !p.is_open && now >= p.started + OPEN_WITHIN { return p.end("no channels open within ${OPEN_WITHIN / SECOND}s") }
+    if now >= p.heard + SILENT_FOR { return p.end("nothing heard for ${SILENT_FOR / SECOND}s") }
+    if p.disconnected is .Some(at) { if now >= at + DISCONNECTED_FOR { p.end("ICE disconnected") } }
+}
+
+/// Looks at the round trip and the losses, and whether the track's packets should go out twice for them.
+priv fn Peer.sample(mut p: Peer, now: u64) {
+    p.sampled = now
+    let round_trip = p.connection.round_trip()
+    if round_trip is .Some(ns) { p.events.push_back(PeerEvent.RoundTrip { ms: ns / MS }) }
+    let changed = p.copies.update(p.connection.loss(now), round_trip, now)
+    if p.copies.loss() is .Some(share) { p.feedback.set_loss(share) }
+    if changed is .Some(on) { p.set_copies(on, now) }
+}
+
+/// When `expire` has something to do.
+pub fn Peer.next_timeout(p: Peer, now: u64) -> u64 {
+    if p.is_over { return std.u64.MAX }
+    let next = std.num.min(p.connection.next_timeout(now) ?? std.u64.MAX, p.heard + SILENT_FOR)
+    if !p.is_open { next = std.num.min(next, p.started + OPEN_WITHIN) }
+    if p.disconnected is .Some(at) { next = std.num.min(next, at + DISCONNECTED_FOR) }
+    if p.track != .None { next = std.num.min(next, p.sampled + STATS_EVERY) }
+    next
+}

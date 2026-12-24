@@ -1,0 +1,40 @@
+/// The names that become part of a path or a file name, and the text cutting the routes share.
+namespace netd.names
+
+/// `[A-Za-z0-9_-]{1,64}`: a device's, a runner's and a session's name.
+pub fn is_name(name: str) -> bool {
+    if name.len() == 0 || name.len() > 64 { return false }
+    for i in 0..name.len() {
+        let byte: u8 = name.byte(i)
+        let word: bool = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9')
+        if !word && byte != '_' && byte != '-' { return false }
+    }
+    true
+}
+
+/// What follows `prefix` in `text`, when `text` begins with it.
+pub fn after(text: str, prefix: str) -> Option<view str> from { text } {
+    if text.starts_with(prefix) { .Some(text[prefix.len()..]) } else { .None }
+}
+
+/// What comes before `suffix` in `text`, when `text` ends with it.
+pub fn before(text: str, suffix: str) -> Option<view str> from { text } {
+    if text.ends_with(suffix) { .Some(text[..text.len() - suffix.len()]) } else { .None }
+}
+
+/// The leftmost DNS label of a host, without its port. Empty when there is none.
+pub fn label_of(host: str) -> view str from { host } {
+    for i in 0..host.len() {
+        if host.byte(i) == ':' || host.byte(i) == '.' { return host[..i] }
+    }
+    host[..]
+}
+
+/// `n`, or the largest number that fits.
+pub fn to_u32_max(n: u64) -> u32 { if n > 0xffff_ffff { 0xffff_ffff } else { n.to_u32() } }
+
+/// `n` in decimal, with zeros before it up to `width` digits.
+pub fn padded(n: u64, width: u64) -> str {
+    let digits: str = "$n"
+    if digits.len() >= width { digits } else { "${"0".repeat(width - digits.len())}$digits" }
+}

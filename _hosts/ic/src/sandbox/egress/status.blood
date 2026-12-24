@@ -1,0 +1,248 @@
+/// WHAT ic SAYS IT HOLDS AND ENFORCES, in the contract's `EgressStatus`. Assembled from three things: the policy the
+/// sandbox's record holds, the machine's baseline, and what ic last did about them, which it keeps per sandbox under
+/// `~/.intentic/egress/<slug>.json` so a listing can say it without asking the engine. The refused destinations come from
+/// the table's own counters whenever ic reads them.
+namespace ic.sandbox.egress.status
+
+/// A hostname and the addresses the host gave for it.
+@derive(Eq, Show)
+pub struct Resolved {
+    to: str
+    addresses: Vec<str> = []
+}
+
+/// What ic last did for a sandbox's rules, as it keeps it between runs.
+pub struct Applied {
+    /// The revision, effective profile and neverAllow the rules were put in for: a later change makes them `pending`.
+    revision: str = ""
+    effective: str = ""
+    never_allow: Vec<str> = []
+    state: str = ""
+    reason: Option<str> = .None
+    matched: Option<str> = .None
+    advisory: Option<bool> = .None
+    applied_at: Option<u64> = .None
+    resolved: Vec<Resolved> = []
+    blocked: Vec<std.json.Value> = []
+    /// The shared networks the sandbox was fenced on by subnet (`Fence.networks`): kept here, never shown.
+    fenced_networks: Vec<str> = []
+    /// What the neverAllow's hostnames last resolved to: what they still refuse while the host's resolver does not
+    /// answer. Kept here, never shown.
+    never_resolved: Vec<Resolved> = []
+}
+
+priv fn resolved_json(all: [Resolved]) -> std.json.Value {
+    let items: Vec<std.json.Value> = []
+    for one in all {
+        items.push(ic.json.object([("to", ic.json.str(one.to)), ("addresses", ic.json.strings(one.addresses))]))
+    }
+    ic.json.items(items)
+}
+
+priv fn resolved_from(value: std.json.Value, path: str) -> Vec<Resolved> {
+    let all: Vec<Resolved> = []
+    for entry in ic.json.list(value, path) {
+        if ic.json.text(entry, "/to") is .Some(to) { all.push(Resolved { to, addresses: strings(entry, "/addresses") }) }
+    }
+    all
+}
+
+pub fn Applied.json(applied: Applied) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = [
+        ("revision", ic.json.str(applied.revision)),
+        ("effectiveProfile", ic.json.str(applied.effective)),
+        ("neverAllow", ic.json.strings(applied.never_allow)),
+        ("state", ic.json.str(applied.state)),
+        ("reason", ic.json.maybe(applied.reason)),
+        ("match", ic.json.maybe(applied.matched)),
+        ("advisory", if applied.advisory is .Some(yes) { ic.json.bool(yes) } else { .Null }),
+        ("appliedAt", if applied.applied_at is .Some(at) { ic.json.num(at) } else { .Null }),
+        ("resolved", resolved_json(applied.resolved)),
+        ("blocked", ic.json.items(applied.blocked)),
+        ("fencedNetworks", ic.json.strings(applied.fenced_networks)),
+    ]
+    if applied.never_resolved.len() > 0 { fields.push(("neverResolved", resolved_json(applied.never_resolved))) }
+    ic.json.object(move fields)
+}
+
+pub fn Applied.from_json(value: std.json.Value) -> Option<Applied> {
+    .Some(Applied {
+        revision: ic.json.text(value, "/revision")?,
+        effective: ic.json.text(value, "/effectiveProfile")?,
+        never_allow: strings(value, "/neverAllow"),
+        state: ic.json.text(value, "/state")?,
+        reason: ic.json.text(value, "/reason"),
+        matched: ic.json.text(value, "/match"),
+        advisory: ic.json.flag(value, "/advisory"),
+        applied_at: ic.json.count(value, "/appliedAt"),
+        resolved: resolved_from(value, "/resolved"),
+        blocked: ic.json.list(value, "/blocked"),
+        fenced_networks: strings(value, "/fencedNetworks"),
+        never_resolved: resolved_from(value, "/neverResolved"),
+    })
+}
+
+priv fn strings(value: std.json.Value, path: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for one in ic.json.list(value, path) { if one.as_str() is .Some(text) { all.push(text.clone()) } }
+    all
+}
+
+pub fn folder() -> str needs { std.sys.Env } { ic.files.join(ic.logfile.intentic_home(), "egress") }
+
+pub fn applied_path(slug: str) -> str needs { std.sys.Env } { ic.files.join(folder(), "$slug.json") }
+
+/// What ic last did for this sandbox. A file that is there and does not read is one it put rules in for: nothing is
+/// known of them but that, so they match no policy.
+pub fn read_applied(slug: str) -> Option<Applied> needs { std.sys.Env, std.sys.Fs } {
+    match ic.files.read(applied_path(slug)) {
+        .Text { text } => .Some(Applied.from_json(ic.json.parse(text) ?? .Null) ?? Applied {}),
+        .Absent => .None,
+        .Unreadable { .. } => .Some(Applied {}),
+    }
+}
+
+/// Best effort: a run that cannot keep it says `pending`, and the next round does the same work again.
+pub fn write_applied(slug: str, applied: Applied) needs { std.sys.Env, std.sys.Fs } {
+    if (try std.sys.Fs.make_dir_all(folder())).is_err() { return }
+    let _ = (try ic.files.replace(applied_path(slug), std.bytes.of_str(jsonx.encode(applied.json())), 0o600)).is_ok()
+}
+
+/// Every sandbox ic remembers putting rules in for.
+pub fn remembered() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let slugs: Vec<str> = []
+    for entry in ic.files.list(folder()) {
+        if !entry.name.ends_with(".json") { continue }
+        let slug = entry.name[..entry.name.len() - 5]
+        if ic.sandbox.is_slug(slug) { slugs.push(slug.clone()) }
+    }
+    slugs
+}
+
+pub fn forget_applied(slug: str) needs { std.sys.Env, std.sys.Fs } {
+    let _ = (try std.sys.Fs.remove(applied_path(slug))).is_ok()
+}
+
+/// Whether what ic last did was done for exactly this policy under exactly this baseline.
+pub fn Applied.holds_for(applied: Applied, revision: str, effective: str, never_allow: [str]) -> bool {
+    applied.revision == revision && applied.effective == effective && applied.never_allow == never_allow
+}
+
+/// The status, as the contract spells it. `held` is what the record holds (`.None`: nothing, read as open); `applied`
+/// what ic last did; `advisory` the container's own answer when ic has one fresh.
+pub fn assemble(
+    held: Option<ic.sandbox.egress.policy.Policy>,
+    baseline: ic.sandbox.egress.policy.Baseline,
+    applied: Option<Applied>,
+    advisory: Option<bool>,
+) -> std.json.Value needs { awslc.Native } {
+    let policy = held ?? ic.sandbox.egress.policy.Policy {}
+    let revision = ic.sandbox.egress.policy.revision(held)
+    let effective = ic.sandbox.egress.policy.effective_profile(policy, baseline)
+    let canonical = ic.sandbox.egress.policy.canonical(policy)
+    let fields: Vec<(str, std.json.Value)> = [
+        ("policy", ic.sandbox.egress.policy.to_json(canonical)),
+        ("revision", ic.json.str(revision)),
+        ("effectiveProfile", ic.json.str(effective.word())),
+        ("neverAllow", ic.json.strings(baseline.never_allow)),
+    ]
+    let blocked: Vec<std.json.Value> = []
+    let current = false
+    if applied is .Some(last) {
+        for i in 0..std.num.min(last.blocked.len(), 100) { blocked.push(last.blocked[i].clone()) }
+        current = last.holds_for(revision, effective.word(), baseline.never_allow)
+    }
+    fields.push(("blocked", ic.json.items(blocked)))
+    if effective is .Open {
+        fields.push(("state", ic.json.str("off")))
+    } else if applied is .Some(last) && current {
+        fields.push(("state", ic.json.str(last.state)))
+        if last.reason is .Some(reason) { fields.push(("reason", ic.json.str(reason))) }
+        if last.matched is .Some(matched) { fields.push(("match", ic.json.str(matched))) }
+        if last.applied_at is .Some(at) { fields.push(("appliedAt", ic.json.num(at))) }
+        if last.resolved.len() > 0 { fields.push(("resolved", resolved_json(last.resolved))) }
+        let known = if advisory is .Some(_) { advisory } else { last.advisory }
+        if known is .Some(yes) { fields.push(("advisory", ic.json.bool(yes))) }
+    } else {
+        fields.push(("state", ic.json.str("pending")))
+        fields.push(("reason", ic.json.str("the rules for this policy are not in yet: they go in when the sandbox next starts, or at ic's next round")))
+        if advisory is .Some(yes) { fields.push(("advisory", ic.json.bool(yes))) }
+    }
+    ic.json.object(move fields)
+}
+
+/// Which sandboxes' chains the table holds, by id, from `nft -j list table`.
+pub fn ids_in(table: std.json.Value) -> Vec<str> {
+    let ids: Vec<str> = []
+    for item in ic.json.list(table, "/nftables") {
+        let name = ic.json.text(item, "/chain/name") ?? ""
+        if !name.starts_with("sbx_") { continue }
+        let rest = name["sbx_".len()..]
+        let id = rest[..rest.find("_") ?? 0].clone()
+        if id.len() > 0 && !ids.contains(id) { ids.push(id) }
+    }
+    ids
+}
+
+priv fn protocol_word(value: Option<std.json.Value>) -> str {
+    let .Some(held) = value else { return "other" }
+    if held.as_str() == .Some("tcp") || held.as_u64() == .Some(6) { return "tcp" }
+    if held.as_str() == .Some("udp") || held.as_u64() == .Some(17) { return "udp" }
+    "other"
+}
+
+/// How long a refused destination is remembered, in seconds (render.blood's `MEMORY`).
+const MEMORY_SECS: u64 = 3600
+
+priv struct Row {
+    seen: Option<u64>
+    packets: u64
+    shown: std.json.Value
+}
+
+/// One sandbox's refused destinations, newest first: each set element's address, protocol and port with its packet
+/// count. An element's timer restarts with each packet (`update`), so the time it has left says when it was last
+/// refused.
+pub fn blocked(table: std.json.Value, slug: str, now_ms: u64) -> Vec<std.json.Value> needs { awslc.Native } {
+    let prefix = "sbx_${ic.sandbox.egress.render.id(slug)}_"
+    let rows: Vec<Row> = []
+    for item in ic.json.list(table, "/nftables") {
+        let name = ic.json.text(item, "/set/name") ?? ""
+        if !name.starts_with(prefix) { continue }
+        let suffix = name[prefix.len()..]
+        if !ic.sandbox.egress.render.SETS.any({ set => set.0 == suffix }) { continue }
+        for element in ic.json.list(item, "/set/elem") {
+            if row(element, now_ms) is .Some(found) { rows.push(found) }
+        }
+    }
+    rows.sort_by({ a, b => newest(b.seen).cmp(newest(a.seen)).then(b.packets.cmp(a.packets)) })
+    let shown: Vec<std.json.Value> = []
+    for i in 0..std.num.min(rows.len(), 100) { shown.push(rows[i].shown.clone()) }
+    shown
+}
+
+/// One whose time is not known is older than any that was seen.
+priv fn newest(seen: Option<u64>) -> u64 { if seen is .Some(at) { at.saturating_add(1) } else { 0 } }
+
+priv fn row(element: std.json.Value, now_ms: u64) -> Option<Row> {
+    let parts = ic.json.list(element, "/elem/val/concat")
+    if parts.len() == 0 { return .None }
+    let to = parts[0].as_str()?
+    let protocol = protocol_word(if parts.len() > 1 { .Some(parts[1].clone()) } else { .None })
+    let packets = ic.json.count(element, "/elem/counter/packets") ?? 0
+    let fields: Vec<(str, std.json.Value)> = [
+        ("to", ic.json.str(to)),
+        ("protocol", ic.json.str(protocol)),
+        ("packets", ic.json.num(packets)),
+    ]
+    if protocol != "other" && parts.len() > 2 && parts[2].as_u64() is .Some(port) {
+        fields.push(("port", ic.json.num(port)))
+    }
+    let seen: Option<u64> = .None
+    if ic.json.count(element, "/elem/expires") is .Some(left) {
+        let ago = MEMORY_SECS.saturating_sub(left) * 1000
+        seen = .Some(now_ms.saturating_sub(ago))
+        fields.push(("lastSeenAt", ic.json.num(now_ms.saturating_sub(ago))))
+    }
+    .Some(Row { seen, packets, shown: ic.json.object(move fields) })
+}

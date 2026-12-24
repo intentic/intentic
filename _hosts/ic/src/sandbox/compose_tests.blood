@@ -1,0 +1,65 @@
+namespace ic.sandbox.compose
+
+const INSPECTED: str = r#"{
+    "com.docker.compose.project": "intentic-sandbox",
+    "com.docker.compose.service": "intentic-sandbox",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.config-hash": "d10d58e7",
+    "com.docker.compose.image": "sha256:old",
+    "com.docker.compose.replace": "9765861d17fa",
+    "com.docker.compose.project.working_dir": "/etc/komodo/stacks/intentic-sandbox",
+    "dev.intentic.sandbox": "sandbox-9f87594039e3",
+    "org.opencontainers.image.source": "https://github.com/intentic/intentic"
+}"#
+
+test "a compose sandbox with a key is told its file must mount it" {
+    assert key_warning("sandbox-a", .Off) is .None
+    let key = "/root/.intentic/keys/at-rest-sandbox-a.key"
+    let line = key_warning("sandbox-a", .Own { path: key.clone() }).get()?
+    assert line.starts_with("sandbox-a's stored credentials are encrypted with the at-rest key $key. ")
+    assert line.contains(ic.sandbox.at_rest.KEY_MOUNT) && line.contains(ic.sandbox.at_rest.KEY_ENV)
+    assert key_warning("sandbox-a", .Given { path: key.clone() }) == .Some(line.clone())
+    assert key_warning("sandbox-a", .Kept { source: key }) == .Some(line)
+}
+
+test "only composes own labels are read and a container without them is not composes" {
+    let labels = read(INSPECTED)
+    assert labels.owned() && labels.pairs.len() == 8
+    for (name, _) in labels.pairs { assert name.starts_with(PREFIX) }
+    assert labels.working_dir() == .Some("/etc/komodo/stacks/intentic-sandbox")
+    // `docker run` without a label prints `null`; a broken answer reads as no labels, never as a guess.
+    for json in [
+        "null",
+        "",
+        r#"{"dev.intentic.kind":"sandbox"}"#,
+        "not json",
+        r#"{"com.docker.compose.project":""}"#,
+        r#"{"com.docker.compose.project":"p","x":1}"#,
+        r#"["com.docker.compose.project"]"#,
+    ] {
+        let none = read(json)
+        assert !none.owned()
+        assert carry_args(none, "SANDBOX_COMPOSE_CREDENTIALS=intentic.env\0").is_empty()
+    }
+}
+
+test "the replacement is composes as compose wrote it and says compose manages it" {
+    // The run that replaced some earlier container is not this one, and ic's own labels are stamped elsewhere. A
+    // container whose file used `.env` says nothing of a credentials file.
+    assert carry_args(read(INSPECTED), "PATH=/bin\0") == [
+        "--label", "com.docker.compose.config-hash=d10d58e7",
+        "--label", "com.docker.compose.container-number=1",
+        "--label", "com.docker.compose.image=sha256:old",
+        "--label", "com.docker.compose.oneoff=False",
+        "--label", "com.docker.compose.project=intentic-sandbox",
+        "--label", "com.docker.compose.project.working_dir=/etc/komodo/stacks/intentic-sandbox",
+        "--label", "com.docker.compose.service=intentic-sandbox",
+        "-e", "SANDBOX_MANAGER=compose",
+    ]
+}
+
+test "a replacement keeps saying which file its compose file reads credentials from" {
+    let args = carry_args(read(INSPECTED), "PATH=/bin\0SANDBOX_COMPOSE_CREDENTIALS=intentic.env\0")
+    assert args[args.len() - 2..].to_vec() == ["-e", "SANDBOX_COMPOSE_CREDENTIALS=intentic.env"]
+}

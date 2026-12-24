@@ -1,0 +1,157 @@
+/// What wakes the memory guard while memory is calm, so that an idle sandbox costs it nothing: no file is read until the kernel says
+/// something moved.
+///
+/// - A PSI trigger on each cgroup below the container's (`daemon`, `workload`, `sync`, and `/docker`, where the inner dockerd runs its
+///   containers), which fires once a task in it stalled on memory for `STALL` of a `WINDOW`. The container's own `memory.pressure`
+///   would cover them all, but it is the cgroup namespace's root, whose files refuse a trigger under `nsdelegate` (EPERM). A stall
+///   anywhere below counts in one of its children.
+/// - The container's `memory.events` and `memory.swap.events`, which kernfs wakes a poller on as their counters move: a cgroup in it
+///   reached its `memory.max` or `memory.swap.max`, or its OOM killer acted.
+/// - The container's directory, watched with inotify: a cgroup made there later (the inner dockerd's `/docker`, `netd.synccap`'s
+///   `sync`) gets a trigger of its own.
+///
+/// Woken, the guard reads once a second until memory is calm again. A kernel that makes no trigger (no PSI, or one that refuses them
+/// here) arms no alarm, and the guard reads once a second throughout.
+namespace netd.memguard.alarm
+
+/// `some` stall, in microseconds, within a window: 100 ms of every 2 s, 5%. Low enough to wake well before either of the guard's
+/// triggers can hold (20% `full` for 10 s, or a spent leaf, which reclaims and so stalls), and a 2 s window is one the kernel takes
+/// from an unprivileged writer too (6.5 and later).
+priv const STALL: u64 = 100_000
+priv const WINDOW: u64 = 2_000_000
+
+/// The container's files whose counters wake a poller as they move.
+priv const EVENT_FILES: [str; 2] = ["memory.events", "memory.swap.events"]
+
+/// The kernel's files are looked at this often even when none of them says anything, which costs one read an hour.
+priv const AT_LEAST: u64 = netd.span.HOUR
+
+/// A file of the kernel's that is held open for what it announces.
+priv struct Held { path: str, fd: i32 }
+
+pub struct Alarm {
+    priv container: str
+    /// One trigger per cgroup below the container's, by its directory.
+    priv triggers: Vec<Held> = []
+    /// Cgroups whose trigger erred while their directory stayed: never armed again, so a trigger that keeps erring cannot spin the
+    /// guard.
+    priv erred: Vec<str> = []
+    priv events: Vec<Held> = []
+    /// Readable while one of the files above has something to say.
+    priv notices: i32
+    priv made: netd.inotify.Inotify
+}
+
+/// Armed on `container`'s cgroups. None when not one trigger could be made, and then the guard reads on a clock.
+pub fn arm(container: str) -> Option<Alarm> needs { std.sys.Fs, netd.native.Native } {
+    let made: netd.inotify.Inotify = (try netd.inotify.open()).ok()?
+    let wanted: u32 = netd.inotify.CREATE | netd.inotify.DELETE | netd.inotify.MOVED_TO | netd.inotify.MOVED_FROM | netd.inotify.ONLYDIR
+    let watched: Option<i32> = (try made.add(container, wanted)).ok()
+    let notices: i32 = if watched is .Some(_) { netd.native.Native.notices() } else { -1 }
+    let alarm: Alarm = Alarm { container: container.clone(), notices, made }
+    if notices >= 0 { alarm.rescan() }
+    if alarm.triggers.is_empty() {
+        alarm.close()
+        return .None
+    }
+    for name in EVENT_FILES {
+        let path: str = "$container/$name"
+        let fd: i32 = open_held(path, .Read) ?? continue
+        if reread(fd) && netd.native.Native.notices_add(notices, fd) >= 0 { alarm.events.push(Held { path, fd }) } else { let_go(fd) }
+    }
+    .Some(alarm)
+}
+
+/// How many cgroups have a trigger.
+pub fn Alarm.armed(a: Alarm) -> u64 { a.triggers.len() }
+
+pub fn Alarm.close(mut a: Alarm) needs { std.sys.Fs } {
+    for held in a.triggers { let_go(held.fd) }
+    for held in a.events { let_go(held.fd) }
+    a.triggers.clear()
+    a.events.clear()
+    let_go(a.notices)
+    a.notices = -1
+    a.made.close()
+}
+
+// A trigger for every cgroup below the container's that has none. One whose cgroup is gone is let go.
+priv fn Alarm.rescan(mut a: Alarm) needs { std.sys.Fs, netd.native.Native } {
+    a.triggers.retain { held =>
+        let stays: bool = is_dir(held.path)
+        if !stays { let_go(held.fd) }
+        stays
+    }
+    a.erred.retain { dir => is_dir(dir) }
+    for entry in (try std.sys.Fs.list(a.container)).ok() ?? [] {
+        let dir: str = "${a.container}/${entry.name}"
+        let armed: bool = a.triggers.any { held => held.path == dir }
+        if armed || !(entry.kind is .Dir) || a.erred.contains(dir) { continue }
+        if trigger("$dir/memory.pressure", a.notices) is .Some(fd) { a.triggers.push(Held { path: dir, fd }) }
+    }
+}
+
+/// Waits until something may have moved: a trigger fired, a counter moved, or a cgroup came or went.
+pub fn Alarm.wait(mut a: Alarm) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, netd.native.Native } {
+    let _ = netd.wait.readable([a.made.fd(), a.notices], AT_LEAST)
+    a.hear()
+}
+
+/// Takes in what the kernel said. A trigger that fired may not be among it, since hearing of it once is all there is: whatever woke
+/// the guard, it reads.
+fn Alarm.hear(mut a: Alarm) needs { std.sys.Fs, netd.native.Native } {
+    let rescan: bool = a.made.pending() > 0
+    while (try a.made.read()).ok() is .Some(events) && !events.is_empty() {}
+    let said: Vec<u8> = Vec.zeroed_u8(8)
+    // Each file at most once: one that stays ready is in the list again at the next look.
+    for _ in 0..a.triggers.len() + a.events.len() {
+        if netd.native.Native.notices_next(a.notices, mut said[..]) != 1 { break }
+        let fd: i32 = netd.native.number(said[..], 0)
+        let counter: bool = a.events.any { held => held.fd == fd }
+        if counter {
+            // A counter's file is read again to hear its next move. One that cannot be read is gone.
+            if !reread(fd) {
+                a.events.retain { held => held.fd != fd }
+                let_go(fd)
+            }
+        } else if netd.native.number(said[..], 1) != 0 {
+            // A trigger that errs is one whose cgroup went away: let go here, and the rescan forgets it once its directory has.
+            for held in a.triggers { if held.fd == fd { a.erred.push(held.path.clone()) } }
+            a.triggers.retain { held => held.fd != fd }
+            let_go(fd)
+            rescan = true
+        }
+    }
+    if rescan { a.rescan() }
+}
+
+// A PSI trigger on one cgroup's `memory.pressure`: the file stays open, and announces each time it fires.
+priv fn trigger(pressure: str, notices: i32) -> Option<i32> needs { std.sys.Fs, netd.native.Native } {
+    let fd: i32 = open_held(pressure, .ReadWrite)?
+    let file: std.os.Fd = std.os.from_raw(fd)
+    let asked: bool = (try std.sys.Fs.write_all(file, "some $STALL $WINDOW\0")) is .Ok(_)
+    let _ = std.os.into_raw(move file)
+    if asked && netd.native.Native.notices_add(notices, fd) >= 0 { return .Some(fd) }
+    let_go(fd)
+    .None
+}
+
+priv fn open_held(path: str, how: std.sys.OpenHow) -> Option<i32> needs { std.sys.Fs } {
+    try { .Some(std.os.into_raw(std.sys.Fs.open(path, how)?)) } catch { std.sys.IoError { .. } => .None }
+}
+
+priv fn let_go(fd: i32) needs { std.sys.Fs } { if fd >= 0 { std.sys.close_quiet(std.os.from_raw(fd)) } }
+
+// Reads a file of the kernel's from its start, which is what arms its next notification.
+priv fn reread(fd: i32) -> bool needs { std.sys.Fs } {
+    let file: std.os.Fd = std.os.from_raw(fd)
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    let read: bool = (try std.sys.Fs.read_at(file, 0, 64 * 1024, mut text)) is .Ok(_)
+    let _ = std.os.into_raw(move file)
+    read
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let .Some(found) = (try std.sys.Fs.stat(path)).ok() else { return false }
+    found.kind is .Dir
+}

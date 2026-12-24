@@ -1,0 +1,595 @@
+/// `ic os network`: HOW THIS MACHINE IS ONLINE, AND THE WI-FI IT JOINS. NetworkManager runs the network on Intentic OS;
+/// this reads it through `nmcli`'s terse output (`-t`: fields split by `:`, a `:` or `\` inside a value escaped with
+/// `\`), tested on output in the shape nmcli 1.56 prints (Fedora 44's; the lines of a NetworkManager run in the server
+/// image are recorded, the Wi-Fi scan lines modelled, since no radio was there to scan). The `intentic` user may change
+/// Wi-Fi without a password because the image's polkit rule allows it exactly that
+/// (/usr/share/polkit-1/rules.d/50-intentic.rules); a profile it adds is the machine's, so the machine rejoins at boot
+/// before anyone signs in.
+///
+/// A password never rides on a command line, where anyone on the machine reads it (`ps`): ic takes it on its stdin
+/// (`--password-stdin`) or from a hidden prompt, and hands it to nmcli the same way, as a `passwd-file` read from nmcli's
+/// stdin when the profile is brought up. NetworkManager keeps it in the profile once the network accepted it.
+///
+/// What a network calls itself is up to whoever set it up, within radio reach: a line feed in a name would add lines to a
+/// scan, so a scan is asked for names in hex, and a person is shown them through [[ic.util.visible]].
+///
+/// On Intentic OS's own system there is no NetworkManager: the base joins networks and keeps what they took
+/// ([[ic.os.base]]).
+namespace ic.os.network
+
+/// Reading what NetworkManager knows: it answers from memory.
+const READ_LIMIT: std.time.Duration = std.time.seconds(15)
+/// A Wi-Fi rescan: the adapter listens on each channel in turn.
+const SCAN_LIMIT: std.time.Duration = std.time.seconds(30)
+/// How long nmcli itself waits for a network to be joined (`-w`), and ic for nmcli a little longer.
+const JOIN_WAIT_SECS: str = "45"
+const JOIN_LIMIT: std.time.Duration = std.time.seconds(60)
+/// Adding, deleting a profile, turning the radio on or off.
+const CHANGE_LIMIT: std.time.Duration = std.time.seconds(20)
+
+/// The most of stdin that is read for a password; a Wi-Fi password has at most 64 characters.
+const PASSWORD_MOST: u64 = 4096
+
+/// The exit code for a network that needs a password it was not given, or refused the one given (the contract's
+/// IC_OS_WIFI_PASSWORD_EXIT).
+const WIFI_PASSWORD: u8 = 5
+
+/// The fields of one line of nmcli's terse output, unescaped.
+fn terse_fields(line: str) -> Vec<str> {
+    let fields: Vec<str> = []
+    let field = ""
+    let escaped = false
+    for c in line.chars() {
+        if escaped {
+            field.push_scalar(c)
+            escaped = false
+        } else if c == 0x5cu32 {
+            escaped = true
+        } else if c == 0x3au32 {
+            fields.push(std.mem.take(mut field))
+        } else {
+            field.push_scalar(c)
+        }
+    }
+    fields.push(field)
+    fields
+}
+
+/// The lines of a terse listing that have `count` fields.
+priv fn rows(listing: str, count: u64) -> Vec<Vec<str>> {
+    let all: Vec<Vec<str>> = []
+    for line in listing.lines() {
+        let fields = terse_fields(line)
+        if fields.len() == count { all.push(fields) }
+    }
+    all
+}
+
+/// One network device as `nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status` lists it.
+@derive(Eq, Show)
+struct Link {
+    name: str
+    kind: str
+    state: str
+    connection: str
+}
+
+/// It carries a connection: `connected`, or `connected (externally)` for one set up outside NetworkManager.
+fn Link.connected(link: Link) -> bool { link.state == "connected" || link.state.starts_with("connected (") }
+
+fn devices(listing: str) -> Vec<Link> {
+    let all: Vec<Link> = []
+    for row in rows(listing, 4) {
+        all.push(Link { name: row[0].clone(), kind: row[1].clone(), state: row[2].clone(), connection: row[3].clone() })
+    }
+    all
+}
+
+/// One access point as `nmcli -t -f IN-USE,SSID-HEX,SIGNAL,SECURITY device wifi list` lists it: every radio broadcasting
+/// a network is a line of its own, so one network can be several.
+@derive(Eq, Show)
+struct AccessPoint {
+    in_use: bool
+    ssid: str
+    signal: u64
+    security: str
+}
+
+/// The access point listing, read; a hidden network (no name) is left out, since nothing could name it to join.
+fn access_points(listing: str) -> Vec<AccessPoint> {
+    let all: Vec<AccessPoint> = []
+    for row in rows(listing, 4) {
+        let .Some(ssid) = name_of(row[1]) else { continue }
+        let .Some(signal) = ic.util.number(row[2].trim()) else { continue }
+        all.push(AccessPoint {
+            in_use: row[0].trim() == "*", ssid, signal: std.num.min(signal, 100), security: row[3].trim(),
+        })
+    }
+    all
+}
+
+/// A name out of its hex. One that is not UTF-8 is shown as near as it gets.
+priv fn name_of(hex: str) -> Option<str> {
+    let bytes = std.Vec.filled<u8>(hex.len() / 2, 0)
+    let count = (try std.enc.hex_decode(hex, mut bytes)).ok()?
+    if bytes[..count].all({ b => b == 0 }) { return .None }
+    .Some(std.text.from_utf8_lossy(bytes[..count]))
+}
+
+/// What a network asks of whoever joins it, from the access point's SECURITY field.
+@derive(Copy, Eq, Show)
+enum Security {
+    /// Nothing (`OWE`, enhanced open, encrypts without a password).
+    Open
+    /// A password: WPA1/2 personal, and a WPA3 network that also takes WPA2.
+    Psk
+    /// A password, WPA3 personal only.
+    Sae
+    /// A WEP key, the oldest kind.
+    Wep
+    /// A user name and a password (a work or school network, 802.1X): not something these verbs can join yet.
+    Enterprise
+}
+
+/// The profile's `wifi-sec.key-mgmt`, for the kinds a password joins.
+priv fn Security.key_mgmt(security: Security) -> Option<str> {
+    match security { .Psk => .Some("wpa-psk"), .Sae => .Some("sae"), .Wep => .Some("none"), .Open | .Enterprise => .None }
+}
+
+/// The SECURITY field read: `WPA2`, `WPA1 WPA2`, `WPA2 WPA3`, `WPA3`, `WEP`, `WPA2 802.1X`, `OWE`, empty or `--` for none.
+fn security_of(field: str) -> Security {
+    let words = field.split_whitespace()
+    if words.contains("802.1X") { return .Enterprise }
+    if words.contains("WPA1") || words.contains("WPA2") || words.contains("WPA") { return .Psk }
+    if words.contains("WPA3") { return .Sae }
+    if words.contains("WEP") { return .Wep }
+    .Open
+}
+
+/// What the network called `ssid` asks for, `.None` when none is heard. The first access point that asks for anything
+/// decides: an open one of the same name beside it is somebody else's, or a trap for whoever would join without looking.
+fn asked_by(ssid: str, heard: [AccessPoint]) -> Option<Security> {
+    let found: Option<Security> = .None
+    for ap in heard {
+        if ap.ssid != ssid { continue }
+        let asks = security_of(ap.security)
+        if !(asks is .Open) { return .Some(asks) }
+        found = .Some(asks)
+    }
+    found
+}
+
+/// The secret a `passwd-file` hands NetworkManager for a profile of this kind, one `setting.property:value` line. nmcli
+/// undoes backslash escapes in the value and drops the spaces around it, so what either would touch goes as an escape.
+fn secret_line(key_mgmt: str, password: str) -> str {
+    let property = if key_mgmt == "none" { "wep-key0" } else { "psk" }
+    let line = "802-11-wireless-security.$property:"
+    for c in password.chars() {
+        if c <= 0x20 || c == 0x7f || c == 0x5cu32 {
+            for shift in [6u32, 3, 0] {
+                if shift == 6 { line.push("\\") }
+                line.push_scalar(0x30u32 + (c >> shift & 7))
+            }
+        } else {
+            line.push_scalar(c)
+        }
+    }
+    line.push("\n")
+    line
+}
+
+priv fn standing(kind: str, name: Option<str>, signal: Option<u64>) -> std.json.Value {
+    ic.json.object([
+        ("connected", ic.json.bool(kind != "none")),
+        ("kind", ic.json.str(kind)),
+        ("name", ic.json.maybe(name)),
+        ("signal", if signal is .Some(strength) { ic.json.num(strength) } else { .Null }),
+    ])
+}
+
+/// The first device of a kind that carries a connection.
+priv fn up(devices: [Link], kind: str) -> Option<Link> {
+    for link in devices { if link.kind == kind && link.connected() { return .Some(link.clone()) } }
+    .None
+}
+
+/// `ic os network status --json`: `{connected, kind, name, signal}`. A wire counts first (it carries the machine's
+/// default route ahead of Wi-Fi), then Wi-Fi; `name` is the network's name on Wi-Fi and the connection's on a wire.
+fn status_value(devices: [Link], access_points: [AccessPoint]) -> std.json.Value {
+    if up(devices, "ethernet") is .Some(wired) { return standing("ethernet", given(wired.connection), .None) }
+    let .Some(wifi) = up(devices, "wifi") else { return standing("none", .None, .None) }
+    for ap in access_points { if ap.in_use { return standing("wifi", .Some(ap.ssid.clone()), .Some(ap.signal)) } }
+    standing("wifi", given(wifi.connection), .None)
+}
+
+priv fn given(name: str) -> Option<str> { if name.len() == 0 { .None } else { .Some(name.clone()) } }
+
+/// One network of a listing, however many access points broadcast it: the strongest signal, in use when any of them is,
+/// secured when any of them is.
+@derive(Eq, Show)
+struct Network {
+    ssid: str
+    signal: u64
+    secured: bool
+    active: bool
+    known: bool
+}
+
+/// The networks heard, strongest first.
+fn networks(access_points: [AccessPoint], known: [str]) -> Vec<Network> {
+    let all: Vec<Network> = []
+    for ap in access_points {
+        let secured = !(security_of(ap.security) is .Open)
+        let at = 0u64
+        while at < all.len() && all[at].ssid != ap.ssid { at += 1 }
+        if at == all.len() {
+            let before = known.any({ name => name == ap.ssid })
+            all.push(Network { ssid: ap.ssid.clone(), signal: 0, secured: false, active: false, known: before })
+        }
+        all[at].signal = std.num.max(all[at].signal, ap.signal)
+        all[at].secured = all[at].secured || secured
+        all[at].active = all[at].active || ap.in_use
+    }
+    all.sort_by({ a, b => if a.signal == b.signal { a.ssid.cmp(b.ssid) } else { b.signal.cmp(a.signal) } })
+    all
+}
+
+/// `ic os network wifi list --json`. A radio that is off, or not there, hears nothing.
+fn list_value(adapter: bool, enabled: bool, networks: [Network]) -> std.json.Value {
+    let listed: Vec<std.json.Value> = []
+    for network in networks {
+        if !adapter || !enabled { break }
+        listed.push(ic.json.object([
+            ("ssid", ic.json.str(network.ssid)), ("signal", ic.json.num(network.signal)),
+            ("secured", ic.json.bool(network.secured)), ("known", ic.json.bool(network.known)),
+            ("active", ic.json.bool(network.active)),
+        ]))
+    }
+    ic.json.object([
+        ("adapter", ic.json.bool(adapter)), ("enabled", ic.json.bool(adapter && enabled)), ("networks", ic.json.items(listed)),
+    ])
+}
+
+/// The Wi-Fi profiles in `nmcli -t -f NAME,UUID,TYPE connection show`: their UUIDs.
+fn wifi_profile_uuids(listing: str) -> Vec<str> {
+    [row[1].clone() for row in rows(listing, 3) if row[2] == "802-11-wireless" || row[2] == "wifi"]
+}
+
+/// A saved Wi-Fi profile: which network it joins.
+@derive(Eq, Show)
+struct Profile {
+    uuid: str
+    ssid: str = ""
+    key_mgmt: str = ""
+}
+
+/// The profiles in `nmcli -t -e no -f connection.uuid,802-11-wireless.ssid,802-11-wireless-security.key-mgmt connection
+/// show uuid …`: one `field:value` line each, profile after profile, unescaped (`-e no`), so everything after the
+/// field's own colon is the value.
+fn profiles(details: str) -> Vec<Profile> {
+    let found: Vec<Profile> = []
+    for line in details.lines() {
+        let colon = line.find(":") ?? line.len()
+        if colon == line.len() { continue }
+        let value = line[colon + 1..].clone()
+        match line[..colon] {
+            "connection.uuid" => found.push(Profile { uuid: value }),
+            "802-11-wireless.ssid" => if found.len() > 0 { found[found.len() - 1].ssid = value },
+            "802-11-wireless-security.key-mgmt" => if found.len() > 0 { found[found.len() - 1].key_mgmt = value },
+            _ => {},
+        }
+    }
+    found.retain({ profile => profile.ssid.len() > 0 })
+    found
+}
+
+/// The UUID in what `nmcli connection add` answers: `Connection 'Home Fiber' (0f6e…) successfully added.`
+fn added_uuid(said: str) -> Option<str> {
+    let open = (try said.rfind("(")).ok()? + 1
+    let close = (try said[open..].find(")")).ok()? + open
+    let uuid = said[open..close].clone()
+    let plain = std.bytes.of_str(uuid).all({ b => std.enc.hex_nibble(b) is .Some(_) || b == '-' })
+    if uuid.len() == 36 && plain { .Some(uuid) } else { .None }
+}
+
+/// Whether a failed join failed for its password: NetworkManager asked for secrets and got none it could use.
+fn wanted_password(said: str) -> bool {
+    let said = said.ascii_lower_str()
+    ["secrets were required", "no secrets", "supplicant", "password", "(7)"].any({ sign => said.contains(sign) })
+}
+
+/// A network's name as ic takes it: what a network can broadcast, 1 to 32 bytes.
+fn valid_ssid(ssid: str) -> bool { ssid.len() > 0 && ssid.len() <= 32 }
+
+/// nmcli's words are read here, so it says them in English whatever the machine speaks.
+priv fn nmcli(args: [str], limit: std.time.Duration) -> str needs { bounded.Programs } fails { ic.Fail } {
+    ic.os.tool.finished(bounded.cmd("nmcli", args.to_vec()).with("LC_ALL", "C.UTF-8"), limit)?
+}
+
+priv fn read_devices() -> Vec<Link> needs { bounded.Programs } fails { ic.Fail } {
+    devices(nmcli(["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"], READ_LIMIT)?)
+}
+
+priv fn listen(how: str, limit: std.time.Duration) -> Vec<AccessPoint> needs { bounded.Programs } fails { ic.Fail } {
+    access_points(nmcli(["-t", "-f", "IN-USE,SSID-HEX,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "$how"], limit)?)
+}
+
+/// Listens for networks first. A rescan NetworkManager will not start (one already running, a radio just turned on) still
+/// leaves what it last heard, which is the answer then.
+priv fn rescan() -> Vec<AccessPoint> needs { bounded.Programs } fails { ic.Fail } {
+    if (try listen("yes", SCAN_LIMIT)) is .Ok(heard) { heard.clone() } else { listen("no", READ_LIMIT)? }
+}
+
+/// Every saved Wi-Fi profile with the network it joins.
+priv fn saved_profiles() -> Vec<Profile> needs { bounded.Programs } fails { ic.Fail } {
+    let uuids = wifi_profile_uuids(nmcli(["-t", "-f", "NAME,UUID,TYPE", "connection", "show"], READ_LIMIT)?)
+    if uuids.is_empty() { return [] }
+    let fields = "connection.uuid,802-11-wireless.ssid,802-11-wireless-security.key-mgmt"
+    let args: Vec<str> = ["-t", "-e", "no", "-f", fields, "connection", "show"]
+    args.append_move(by_uuid(uuids))
+    profiles(nmcli(args, READ_LIMIT)?)
+}
+
+/// `uuid <one> uuid <another>…`.
+priv fn by_uuid(uuids: [str]) -> Vec<str> {
+    let args: Vec<str> = []
+    for uuid in uuids {
+        args.push("uuid")
+        args.push(uuid.clone())
+    }
+    args
+}
+
+/// How this machine is online now ([[status_value]]), and the Wi-Fi device that carries it when Wi-Fi does:
+/// [[ic.os.watch]] asks NetworkManager which access point that device is on, to follow its signal.
+pub fn read_status() -> (std.json.Value, Option<str>)
+    needs { bounded.Programs, ic.os.base.System, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    if ic.os.base.here() { return (ic.os.base.network_value(ic.os.base.network()?), .None) }
+    let devices = read_devices()?
+    let .Some(wifi) = up(devices, "wifi") else { return (status_value(devices, []), .None) }
+    let status = status_value(devices, listen("no", READ_LIMIT)?)
+    let carrying: Option<str> = if up(devices, "ethernet") is .None { .Some(wifi.name.clone()) } else { .None }
+    (status, carrying)
+}
+
+/// `ic os network status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let (status, _) = read_status()?
+    if json { return ic.os.emit_json(status) }
+    let name = ic.util.visible(ic.json.text(status, "/name") ?? "a network")
+    match ic.json.text(status, "/kind") {
+        .Some("wifi") => {
+            let signal = if ic.json.count(status, "/signal") is .Some(strength) { " (signal $strength%)" } else { "" }
+            ic.ui.Screen.done("Connected to the Wi-Fi network $name$signal.")
+        },
+        .Some("ethernet") => ic.ui.Screen.done("Connected by cable ($name)."),
+        _ => ic.ui.Screen.quiet("This machine is not connected to a network."),
+    }
+}
+
+/// What NetworkManager has in reach, after a rescan: whether there is Wi-Fi, whether it is on, and what it hears.
+priv fn in_reach() -> (bool, bool, Vec<Network>) needs { bounded.Programs } fails { ic.Fail } {
+    let adapter = read_devices()?.any({ link => link.kind == "wifi" })
+    let enabled = adapter && nmcli(["radio", "wifi"], READ_LIMIT)?.trim() == "enabled"
+    if !enabled { return (adapter, false, []) }
+    let access_points = rescan()?
+    let known = [profile.ssid.clone() for profile in saved_profiles()?]
+    (adapter, true, networks(access_points, known))
+}
+
+/// [[in_reach]] as the base answers it.
+fn from_base(reply: base.WifiReply) -> (bool, bool, Vec<Network>) {
+    let heard: Vec<Network> = []
+    for network in reply.networks {
+        heard.push(Network {
+            ssid: network.ssid.clone(), signal: network.signal, secured: network.asks != "nothing",
+            active: network.active, known: network.known,
+        })
+    }
+    (reply.adapter, reply.enabled, heard)
+}
+
+/// `ic os network wifi list [--json]`: rescans first.
+pub fn wifi_list(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let (adapter, enabled, heard) = if ic.os.base.here() { from_base(ic.os.base.wifi(SCAN_LIMIT)?) } else { in_reach()? }
+    if json { return ic.os.emit_json(list_value(adapter, enabled, heard)) }
+    if !adapter { return ic.ui.Screen.quiet("This machine has no Wi-Fi.") }
+    if !enabled { return ic.ui.Screen.quiet("Wi-Fi is turned off (ic os network wifi on).") }
+    if heard.is_empty() { return ic.ui.Screen.quiet("No Wi-Fi network is in reach.") }
+    ic.ui.Screen.report("Wi-Fi networks in reach", .None)
+    let fields: Vec<(str, str)> = []
+    for network in heard {
+        let words: Vec<str> = ["${network.signal}%"]
+        if network.secured { words.push("password") }
+        if network.known { words.push("joined before") }
+        if network.active { words.push("in use") }
+        fields.push((ic.util.visible(network.ssid), std.text.join(words, ", ")))
+    }
+    ic.ui.Screen.fields(fields)
+}
+
+/// The password the caller handed over on stdin: its first line, `.None` when it sent none.
+fn password_from_stdin() -> Option<str> needs { std.sys.Stdio } fails { ic.Fail } {
+    let told = try { ic.os.lock.told(PASSWORD_MOST)? } catch {
+        e => fail ic.Fail { said: "could not read the password from stdin: ${e.said}" },
+    }
+    defer told.zeroize()
+    let .Ok(text) = try std.text.from_utf8_slice(told.view_of()) else {
+        fail ic.Fail { said: "could not read the password from stdin: stream did not contain valid UTF-8" }
+    }
+    let lines = text.lines()
+    if lines.is_empty() || lines[0].len() == 0 { .None } else { .Some(lines[0].clone()) }
+}
+
+/// Brings a saved profile up, with a password from a `passwd-file` on nmcli's stdin when one is given.
+priv fn bring_up(uuid: str, key_mgmt: str, password: Option<str>) needs { bounded.Programs } fails { ic.Fail } {
+    let args = ["-w", JOIN_WAIT_SECS.clone(), "connection", "up", "uuid", "$uuid"].to_vec()
+    let cmd = bounded.cmd("nmcli", args.clone())
+    if password is .Some(secret) {
+        args.push("passwd-file")
+        args.push("/dev/stdin")
+        let line = secret_line(key_mgmt, secret)
+        cmd = bounded.cmd("nmcli", args).with_input(std.bytes.of_str(line))
+    }
+    let _ = ic.os.tool.finished(cmd.with("LC_ALL", "C.UTF-8"), JOIN_LIMIT)?
+}
+
+priv fn refuse_name(ssid: str) fails { ic.Fail } {
+    if !valid_ssid(ssid) {
+        fail ic.Fail { said: "${ic.sandbox.backup_repo.quoted(ssid)} is not a Wi-Fi network's name (1 to 32 bytes)." }
+    }
+}
+
+/// `ic os network wifi connect [--password-stdin] <ssid>`.
+pub fn wifi_connect(ssid: str, password_stdin: bool) needs { ic.Device } fails { ic.Fail } {
+    refuse_name(ssid)?
+    let password: Option<str> = if password_stdin { password_from_stdin()? } else { .None }
+    if ic.os.base.here() { return join_through_base(ssid, password)? }
+    let name = ic.util.visible(ssid)
+    for profile in saved_profiles()? {
+        if profile.ssid != ssid { continue }
+        ic.ui.Screen.note("joining $name, which this machine has joined before…")
+        try { bring_up(profile.uuid, profile.key_mgmt, password)? } catch {
+            e => {
+                if !wanted_password(e.said) { fail ic.Fail { said: "Could not join $name: ${e.said}" } }
+                let said = if password is .Some(_) {
+                    "$name did not take that password. (${e.said})"
+                } else {
+                    "$name needs its password again: give it on stdin with --password-stdin. (${e.said})"
+                }
+                fail ic.Fail { said, code: WIFI_PASSWORD }
+            },
+        }
+        return ic.ui.Screen.done("Connected to $name.")
+    }
+    let asks = asked_by(ssid, listen("no", READ_LIMIT)?)
+    if asks is .None { asks = asked_by(ssid, rescan()?) }
+    let .Some(security) = asks else {
+        fail ic.Fail { said: "No Wi-Fi network called $name is in reach of this machine." }
+    }
+    let .Some(key_mgmt) = security.key_mgmt() else {
+        if security is .Enterprise {
+            fail ic.Fail {
+                said: "$name asks for a user name as well as a password (a work or school network); this machine cannot join that kind yet.",
+            }
+        }
+        // Joining it all the same would put the machine on whatever open network took the name.
+        if password is .Some(_) {
+            fail ic.Fail {
+                said: "$name takes no password here, so it may not be the network you mean. Nothing was joined; without a password, ic joins it as the open network it is.",
+            }
+        }
+        return join_open(ssid, name)?
+    }
+    if password is .None && std.sys.Stdio.is_tty(0) {
+        password = ic.ui.secret(
+            "$name needs its password.", "It is kept on this machine, which rejoins the network by itself from now on.",
+        )
+    }
+    let secret = password ?? ""
+    if secret.len() == 0 {
+        fail ic.Fail { said: "$name needs its password: give it on stdin with --password-stdin.", code: WIFI_PASSWORD }
+    }
+    join_secured(ssid, name, key_mgmt, secret)?
+}
+
+/// Whether the network let this machine in with this password.
+priv fn joined(ssid: str, password: str) -> bool needs { ic.os.base.System, std.sys.Env } fails { ic.Fail } {
+    let answer = ic.os.base.ask(.JoinWifi { ssid: ssid.clone(), password: password.clone() }, JOIN_LIMIT)?
+    answer.as_str() != .Some("NeedsPassword")
+}
+
+/// Joining on Intentic OS's own system, which finds out what the network asks for and keeps what it took. It is asked
+/// without a password first, so a person is only asked for one when there is one to give.
+priv fn join_through_base(ssid: str, password: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    let name = ic.util.visible(ssid)
+    ic.ui.Screen.note("joining $name…")
+    let given = password is .Some(_)
+    let there = joined(ssid, password ?? "")?
+    if !there && !given && std.sys.Stdio.is_tty(0) {
+        let asked = ic.ui.secret(
+            "$name needs its password.", "It is kept on this machine, which rejoins the network by itself from now on.",
+        ) ?? ""
+        if asked.len() > 0 {
+            given = true
+            there = joined(ssid, asked)?
+        }
+    }
+    if !there {
+        let said = if given {
+            "$name did not take that password."
+        } else {
+            "$name needs its password: give it on stdin with --password-stdin."
+        }
+        fail ic.Fail { said, code: WIFI_PASSWORD }
+    }
+    ic.ui.Screen.done("Connected to $name. This machine rejoins it by itself from now on.")
+}
+
+priv fn join_open(ssid: str, name: str) needs { bounded.Programs, ic.ui.Screen } fails { ic.Fail } {
+    ic.ui.Screen.note("joining $name…")
+    try {
+        let _ = nmcli(["-w", JOIN_WAIT_SECS.clone(), "device", "wifi", "connect", "$ssid"], JOIN_LIMIT)?
+    } catch {
+        e => fail ic.Fail { said: "Could not join $name: ${e.said}" },
+    }
+    ic.ui.Screen.done("Connected to $name.")
+}
+
+/// The profile first, with no secret in it (nothing secret on a command line), then brought up with the password handed
+/// over on stdin; NetworkManager keeps it in the profile once the network took it.
+priv fn join_secured(ssid: str, name: str, key_mgmt: str, password: str)
+    needs { bounded.Programs, ic.ui.Screen } fails { ic.Fail }
+{
+    ic.ui.Screen.note("joining $name…")
+    let profile = ["con-name", "$ssid", "ssid", "$ssid", "wifi-sec.key-mgmt", "$key_mgmt"]
+    let args: Vec<str> = ["connection", "add", "type", "wifi"]
+    args.append_move(profile.to_vec())
+    let added = nmcli(args, CHANGE_LIMIT)?
+    let .Some(uuid) = added_uuid(added) else {
+        fail ic.Fail { said: "nmcli added a profile for $name but did not say which: ${added.trim_end()}" }
+    }
+    try { bring_up(uuid, key_mgmt, .Some("$password"))? } catch {
+        e => {
+            // A profile that never joined is not a network this machine knows: it goes, so a wrong password is not tried
+            // again at every boot.
+            let _gone = try nmcli(["connection", "delete", "uuid", "$uuid"], CHANGE_LIMIT)
+            if wanted_password(e.said) {
+                fail ic.Fail { said: "$name did not take that password. (${e.said})", code: WIFI_PASSWORD }
+            }
+            fail ic.Fail { said: "Could not join $name: ${e.said}" }
+        },
+    }
+    ic.ui.Screen.done("Connected to $name. This machine rejoins it by itself from now on.")
+}
+
+/// `ic os network wifi forget <ssid>`: every saved profile for that network goes; nothing to forget is not a failure.
+pub fn wifi_forget(ssid: str) needs { ic.Device } fails { ic.Fail } {
+    refuse_name(ssid)?
+    let name = ic.util.visible(ssid)
+    if ic.os.base.here() {
+        ic.os.base.tell(.ForgetWifi { ssid: ssid.clone() }, CHANGE_LIMIT)?
+        return ic.ui.Screen.done("Forgot $name: this machine no longer joins it by itself.")
+    }
+    let uuids = [profile.uuid.clone() for profile in saved_profiles()? if profile.ssid == ssid]
+    if uuids.is_empty() {
+        return ic.ui.Screen.quiet("This machine does not know a Wi-Fi network called $name; nothing to forget.")
+    }
+    let args: Vec<str> = ["connection", "delete"]
+    args.append_move(by_uuid(uuids))
+    let _ = nmcli(args, CHANGE_LIMIT)?
+    ic.ui.Screen.done("Forgot $name: this machine no longer joins it by itself.")
+}
+
+/// `ic os network wifi on|off`.
+pub fn wifi_radio(on: bool) needs { ic.Device } fails { ic.Fail } {
+    if ic.os.base.here() {
+        ic.os.base.tell(.SwitchWifi { on }, CHANGE_LIMIT)?
+    } else {
+        let _ = nmcli(["radio", "wifi", if on { "on" } else { "off" }], CHANGE_LIMIT)?
+    }
+    ic.ui.Screen.done(if on { "Wi-Fi is on." } else { "Wi-Fi is off." })
+}

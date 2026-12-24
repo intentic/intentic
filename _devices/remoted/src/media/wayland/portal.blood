@@ -1,0 +1,309 @@
+/// The desktop portal (xdg-desktop-portal) on the person's session bus: a RemoteDesktop session with a screen cast in it, or a
+/// screen cast alone where the portal has no RemoteDesktop (wlroots), which leaves every viewer watching. The person at the
+/// computer is asked once: the portal hands back a restore token, kept per user, so later sessions open without asking until
+/// they revoke it.
+///
+/// Every portal call answers with a Request object whose `Response` signal carries the result. The bus keeps the signals that
+/// come before the call's own answer, so a fast one is not missed.
+namespace remoted.media.wayland.portal
+
+pub bundle System = { remoted.media.wayland.bus.System, remoted.media.desk.Native, std.sys.Fs }
+
+const HERE: str = "remoted::media::linux::wayland::portal"
+
+pub const SERVICE: str = "org.freedesktop.portal.Desktop"
+priv const PATH: str = "/org/freedesktop/portal/desktop"
+priv const REMOTE: str = "org.freedesktop.portal.RemoteDesktop"
+priv const CAST: str = "org.freedesktop.portal.ScreenCast"
+priv const REQUEST: str = "org.freedesktop.portal.Request"
+priv const SESSION: str = "org.freedesktop.portal.Session"
+
+// ScreenCast's sources and cursor modes, RemoteDesktop's devices, as the portal's interfaces number them.
+priv const SOURCE_MONITOR: u32 = 1
+priv const CURSOR_EMBEDDED: u32 = 2
+priv const CURSOR_METADATA: u32 = 4
+priv const KEYBOARD_AND_POINTER: u32 = 3
+/// Persist until the person revokes it.
+priv const PERSIST_UNTIL_REVOKED: u32 = 2
+
+/// A restore token is a UUID as a rule.
+priv const TOKEN_MOST: u64 = 4096
+
+/// The streams of a session that are read. One is asked for.
+priv const STREAMS_MOST: u64 = 16
+
+/// Why a session did not start.
+@derive(Eq, Show)
+pub enum Refusal {
+    /// The person at the computer said no, or closed the dialog.
+    Refused
+    /// The portal is missing or failed.
+    Failed { why: str }
+}
+
+pub fn Refusal.words(r: Refusal) -> str {
+    match r {
+        .Refused => "the person at this computer did not allow sharing its screen",
+        .Failed { why } => why.clone(),
+    }
+}
+
+/// One screen-cast stream the portal started.
+@derive(Copy, Eq, Show)
+pub struct Stream {
+    /// The PipeWire node to connect to.
+    pub node: u32
+    /// Where it is in the compositor's logical space, and its logical size: what pointer motion is given in.
+    pub position: (i32, i32)
+    pub size: (i32, i32)
+}
+
+/// A session the portal started.
+@derive(Eq, Show)
+pub struct Session {
+    pub handle: str
+    pub streams: Vec<Stream>
+    /// Whether input goes through it (a RemoteDesktop session with a keyboard or a pointer).
+    pub input: bool
+    /// Whether the cursor comes as metadata (else it is drawn into the picture).
+    pub cursor_metadata: bool
+}
+
+/// Where the session bus is: the session's own address, else systemd's socket for the user.
+pub fn bus_address(found: Option<str>, runtime_dir: Option<str>, uid: u32) -> str {
+    if found is .Some(address) && !address.is_empty() { return address.clone() }
+    "unix:path=${runtime_dir ?? "/run/user/$uid"}/bus"
+}
+
+// The restore token, kept for the user remoted runs as.
+
+/// Its file under `state`, the user's own folder for what programs keep.
+pub fn token_file(state: str) -> str { "$state/intentic-remoted/portal-restore-token" }
+
+pub fn read_token(file: str) -> Option<str> needs { std.sys.Fs } {
+    let read: std.Result<std.bytes.Bytes, std.sys.IoError> = try std.sys.Fs.read_regular_bounded(file, TOKEN_MOST)
+    let .Ok(bytes) = move read else { return .None }
+    let token: str = std.text.from_utf8_lossy(bytes).trim().clone()
+    if token.is_empty() || token.contains("\0") { .None } else { .Some(token) }
+}
+
+/// Keeps the token where only this user reads it.
+fn write_token(file: str, token: str) needs { System, std.Log } {
+    if token.len() > TOKEN_MOST { return }
+    if (try put_token(file, token)).err() is .Some(e) {
+        remoted.log.warn(HERE, "portal: the restore token could not be kept in $file: ${e.kind.message()}")
+    }
+}
+
+priv fn put_token(file: str, token: str) needs { System } fails { std.sys.IoError } {
+    let folder: str = file.clone()
+    while !folder.is_empty() && !folder.ends_with("/") { folder = folder[..folder.len() - 1].clone() }
+    make_folders(folder)?
+    let made: str = "$file.tmp"
+    // One that a remoted which ended half way left behind.
+    let _ = try std.sys.Fs.remove(made)
+    let fd: std.os.Fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(made), .CreateNew, 0o600)?
+    let written: std.Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, std.bytes.of_str(token))
+    let closed: std.Result<(), std.sys.IoError> = try std.sys.Fs.close(move fd)
+    written?
+    closed?
+    std.sys.Fs.rename(made, file)?
+}
+
+/// Makes the folders of a path that ends in a slash, those that are missing this user's alone, and the last one in any case.
+priv fn make_folders(path: str) needs { System } fails { std.sys.IoError } {
+    let last: str = ""
+    for i in 1..path.len() {
+        if path.byte(i) != '/' { continue }
+        last = path[..i].clone()
+        if !std.sys.Fs.exists(last)? { std.sys.Fs.create_dir_mode(last, 0o700)? }
+    }
+    let _ = remoted.media.desk.make_own_folder(last)
+}
+
+// Starting.
+
+/// What a session's start takes beside the bus.
+pub struct Asking {
+    /// Where the restore token is kept, if anywhere.
+    pub token_file: Option<str>
+    pub pid: u32
+}
+
+/// Starts a session: asks the portal (and, without a restore token that still holds, the person) for a monitor, and for the
+/// keyboard and the pointer where it has RemoteDesktop. It takes as long as the person does, or until `is_over`.
+pub fn start(mut b: remoted.media.wayland.bus.Bus, asking: Asking, is_over: || -> bool) -> std.Result<Session, Refusal> needs { System, std.Log } {
+    let done: std.Result<Session, Refusal> = try begin(mut b, asking, is_over)
+    done
+}
+
+/// Names for the portal's objects of one session.
+priv fn handle(asking: Asking, what: str) -> remoted.media.wayland.dbus.Value { .Str("intentic_${what}_${asking.pid}") }
+
+priv fn begin(mut b: remoted.media.wayland.bus.Bus, asking: Asking, is_over: || -> bool) -> Session needs { System, std.Log } fails { Refusal } {
+    for (interface, member) in [(REQUEST, "Response"), (SESSION, "Closed")] {
+        let watched: std.Result<(), remoted.media.wayland.bus.Unanswered> =
+            try b.watch("type='signal',sender='$SERVICE',interface='$interface',member='$member'", is_over)
+        if watched is .Err(e) { fail failed(e) }
+    }
+    // A program outside a sandbox has no app id the portal can keep its permission under. Where the portal can register one, do.
+    let _ = try b.ask(
+        PATH, "org.freedesktop.host.portal.Registry", "Register", [.Str("dev.intentic.Remoted"), remoted.media.wayland.dbus.options([])], is_over,
+    )
+    let .Some(cast_version) = property(mut b, CAST, "version", is_over)? else {
+        fail .Failed { why: "the desktop portal has no ScreenCast here (xdg-desktop-portal and its backend for this desktop are needed)" }
+    }
+    let remote_version: Option<u32> = property(mut b, REMOTE, "version", is_over)?
+    let cursors: u32 = property(mut b, CAST, "AvailableCursorModes", is_over)? ?? 0
+    let cursor: u32 = if cursors & CURSOR_METADATA != 0 { CURSOR_METADATA } else { CURSOR_EMBEDDED }
+    // RemoteDesktop persists its sessions from version 2, a screen cast alone from ScreenCast's version 4.
+    let is_remote: bool = remote_version is .Some(_)
+    let persists: bool = if remote_version is .Some(version) { version >= 2 } else { cast_version >= 4 }
+    let through: str = if is_remote { REMOTE } else { CAST }
+    let restore: Option<str> = if asking.token_file is .Some(file) { read_token(file) } else { .None }
+
+    let created: remoted.media.wayland.dbus.Value = request(
+        mut b, through, "CreateSession", [],
+        [("handle_token", handle(asking, "create")), ("session_handle_token", handle(asking, "session"))], is_over,
+    )?
+    let session: str = if created.at("session_handle") is .Some(v) { v.text() ?? "" } else { "" }
+    if !is_path(session) { fail .Failed { why: "the desktop portal made no session" } }
+
+    let lasting: Vec<(str, remoted.media.wayland.dbus.Value)> = []
+    if persists {
+        lasting.push(("persist_mode", .U32(PERSIST_UNTIL_REVOKED)))
+        if restore is .Some(token) { lasting.push(("restore_token", .Str(token.clone()))) }
+    }
+    if is_remote {
+        let options: Vec<(str, remoted.media.wayland.dbus.Value)> = [("handle_token", handle(asking, "devices")), ("types", .U32(KEYBOARD_AND_POINTER))]
+        for one in lasting { options.push(one.clone()) }
+        let _ = request(mut b, REMOTE, "SelectDevices", [.Path(session.clone())], options, is_over)?
+    }
+    let options: Vec<(str, remoted.media.wayland.dbus.Value)> = [
+        ("handle_token", handle(asking, "sources")), ("types", .U32(SOURCE_MONITOR)), ("multiple", .Bool(false)), ("cursor_mode", .U32(cursor)),
+    ]
+    if !is_remote { for one in lasting { options.push(one.clone()) } }
+    let _ = request(mut b, CAST, "SelectSources", [.Path(session.clone())], options, is_over)?
+    let begun: std.Result<remoted.media.wayland.dbus.Value, Refusal> = try request(
+        mut b, through, "Start", [.Path(session.clone()), .Str("")], [("handle_token", handle(asking, "start"))], is_over,
+    )
+    let started: remoted.media.wayland.dbus.Value = match begun {
+        .Ok(results) => results.clone(),
+        .Err(e) => {
+            // A token the portal no longer takes would ask every time: the next try asks once and keeps the new one.
+            if e == Refusal.Refused && restore is .Some(_) && asking.token_file is .Some(file) { let _ = try std.sys.Fs.remove(file) }
+            fail e.clone()
+        },
+    }
+    if started.at("restore_token") is .Some(v) && v.text() is .Some(token) && asking.token_file is .Some(file) { write_token(file, token) }
+    let devices: u32 = if started.at("devices") is .Some(v) { v.number() ?? 0 } else { 0 }
+    let streams: Vec<Stream> = if started.at("streams") is .Some(v) { parse_streams(v) } else { [] }
+    if streams.is_empty() { fail .Failed { why: "the desktop portal started no screen cast" } }
+    Session {
+        handle: session, streams, input: is_remote && devices & KEYBOARD_AND_POINTER != 0, cursor_metadata: cursor == CURSOR_METADATA,
+    }
+}
+
+priv fn failed(e: remoted.media.wayland.bus.Unanswered) -> Refusal { .Failed { why: "the desktop portal: ${e.words()}" } }
+
+/// Whether `path` names an object.
+fn is_path(path: str) -> bool {
+    if path.len() < 2 || path.len() > 255 || !path.starts_with("/") { return false }
+    for i in 0..path.len() {
+        let c: u8 = path.byte(i)
+        if !(c == '/' || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) { return false }
+    }
+    true
+}
+
+/// A number the portal says of itself. None where it does not have it.
+priv fn property(mut b: remoted.media.wayland.bus.Bus, interface: str, name: str, is_over: || -> bool) -> Option<u32> needs { System } fails { Refusal } {
+    let said: std.Result<Vec<remoted.media.wayland.dbus.Value>, remoted.media.wayland.bus.Unanswered> =
+        try b.ask(PATH, "org.freedesktop.DBus.Properties", "Get", [.Str(interface.clone()), .Str(name.clone())], is_over)
+    match said {
+        .Ok(body) => if !body.is_empty() && body[0] is .Variant(of) && of.len() == 1 { of[0].number() } else { .None },
+        .Err(.Refused { .. }) => .None,
+        .Err(e) => fail failed(e),
+    }
+}
+
+/// Calls a portal method that answers through a Request, and waits for its Response, as long as the person takes to answer a
+/// dialog. What it says, a dictionary.
+priv fn request(
+    mut b: remoted.media.wayland.bus.Bus, interface: str, member: str, before: [remoted.media.wayland.dbus.Value],
+    options: [(str, remoted.media.wayland.dbus.Value)], is_over: || -> bool,
+) -> remoted.media.wayland.dbus.Value needs { System } fails { Refusal } {
+    b.forget_signals()
+    let body: Vec<remoted.media.wayland.dbus.Value> = [v.clone() for v in before]
+    body.push(remoted.media.wayland.dbus.options([o.clone() for o in options]))
+    let asked: std.Result<Vec<remoted.media.wayland.dbus.Value>, remoted.media.wayland.bus.Unanswered> =
+        try b.ask(PATH, interface, member, body, is_over)
+    let path: str = match asked {
+        .Ok(said) => if said.is_empty() { "" } else { said[0].text() ?? "" },
+        .Err(e) => fail failed(e),
+    }
+    while true {
+        let heard: std.Result<Option<remoted.media.wayland.dbus.Message>, remoted.media.wayland.bus.Unanswered> = try b.listen(is_over)
+        let m: remoted.media.wayland.dbus.Message = match heard {
+            .Ok(.Some(m)) => m.clone(),
+            .Ok(.None) => continue,
+            .Err(.Lost { .. }) => fail .Failed { why: "the desktop portal never answered $member" },
+            .Err(e) => fail failed(e),
+        }
+        if m.interface != REQUEST || m.member != "Response" || m.path != path || m.body.len() != 2 { continue }
+        match m.body[0].number() ?? 2 {
+            0 => return m.body[1].clone(),
+            1 => fail .Refused,
+            other => fail .Failed { why: "the desktop portal ended $member ($other)" },
+        }
+    }
+    fail .Refused
+}
+
+/// `streams`: `a(ua{sv})`, each a PipeWire node and its `position` and `size`.
+fn parse_streams(v: remoted.media.wayland.dbus.Value) -> Vec<Stream> {
+    let out: Vec<Stream> = []
+    let .Array { items, .. } = v else { return out }
+    for item in items {
+        if out.len() == STREAMS_MOST { break }
+        if item is .Struct(of) && of.len() == 2 && of[0] is .U32(node) {
+            out.push(Stream { node, position: pair_at(of[1], "position"), size: pair_at(of[1], "size") })
+        }
+    }
+    out
+}
+
+priv fn pair_at(of: remoted.media.wayland.dbus.Value, name: str) -> (i32, i32) {
+    if of.at(name) is .Some(v) { v.pair() ?? (0, 0) } else { (0, 0) }
+}
+
+// A session.
+
+/// A PipeWire remote for the session's streams.
+pub fn Session.pipewire(s: Session, mut b: remoted.media.wayland.bus.Bus, is_over: || -> bool) -> std.Result<remoted.media.wayland.bus.Handed, str>
+    needs { System } {
+    let body: Vec<remoted.media.wayland.dbus.Value> = [.Path(s.handle.clone()), remoted.media.wayland.dbus.options([])]
+    let asked: std.Result<Option<remoted.media.wayland.bus.Handed>, remoted.media.wayland.bus.Unanswered> =
+        try b.ask_fd(PATH, CAST, "OpenPipeWireRemote", body, is_over)
+    match move asked {
+        .Ok(.Some(fd)) => .Ok(move fd),
+        .Ok(.None) => .Err("the desktop portal gave no PipeWire remote"),
+        .Err(e) => .Err(failed(e).words()),
+    }
+}
+
+/// Ends the session: the portal stops the cast, and the compositor takes its "sharing" indicator off the screen.
+pub fn Session.close(s: Session, mut b: remoted.media.wayland.bus.Bus) needs { System } { let _ = try b.tell(s.handle, SESSION, "Close", []) }
+
+/// Whether the signal says that the session was closed: the person stopped sharing.
+pub fn Session.is_closed_by(s: Session, m: remoted.media.wayland.dbus.Message) -> bool {
+    m.interface == SESSION && m.member == "Closed" && m.path == s.handle
+}
+
+/// Passes on what a viewer did, behind what was passed on before: `rest` is what follows the session and the options.
+pub fn Session.notify(s: Session, mut b: remoted.media.wayland.bus.Bus, member: str, rest: [remoted.media.wayland.dbus.Value], is_over: || -> bool)
+    needs { System } {
+    let body: Vec<remoted.media.wayland.dbus.Value> = [.Path(s.handle.clone()), remoted.media.wayland.dbus.options([])]
+    for one in rest { body.push(one.clone()) }
+    let _ = try b.tell_in_order(PATH, REMOTE, member, body, is_over)
+}

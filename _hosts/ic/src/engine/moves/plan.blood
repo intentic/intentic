@@ -1,0 +1,153 @@
+/// What a move carries, read off the engine it leaves while everything there still runs.
+namespace ic.engine.moves
+
+/// Free space the target must keep beyond what is copied onto it.
+pub const SPARE_BYTES: u64 = 2 * 1024 * 1024 * 1024
+
+/// One sandbox and what lives beside it.
+@derive(Eq)
+struct Sandbox {
+    slug: str
+    container: str
+    /// The whole `docker inspect` of its container.
+    inspect: std.json.Value
+    /// What its run line gave it ([[given_env]]).
+    given: Vec<str>
+    /// The image its container runs (SANDBOX_IMAGE), and the base it composes against when that is another image here.
+    images: Vec<str>
+    /// Containers beside it: the Windows deploy target, an old tunnel sidecar.
+    companions: Vec<Companion>
+    /// Every named volume those containers mount, with whether it holds a Docker engine's data.
+    volumes: Vec<(str, bool)>
+    bytes: u64
+    /// The images' part of [[bytes]].
+    image_bytes: u64
+}
+
+@derive(Eq)
+struct Companion {
+    name: str
+    inspect: std.json.Value
+}
+
+@derive(Eq)
+struct Plan {
+    sandboxes: Vec<Sandbox> = []
+    /// Sandboxes that ic on another side of this device keeps, with that side's name.
+    left_alone: Vec<(str, str)> = []
+    bytes: u64 = 0
+}
+
+/// The sandboxes of this side of the device on `source`, each with what goes along. Without a `target` to look at, every
+/// image counts as one to copy.
+fn plan(source: ic.docker.Target, target: Option<ic.docker.Target>, from: Place, log: ic.logfile.Log) -> Plan
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let names = containers_on(source, from, ["--filter", "name=^${ic.sandbox.CONTAINER_PREFIX}"])?
+    let here = ic.sandbox.side.here()
+    let plan = Plan {}
+    for slug in ic.sandbox.slugs_of(names) {
+        let container = ic.sandbox.container_of(slug)
+        if !names.contains(container) {
+            fail ic.Fail {
+                said: "an interrupted update left $slug set aside on ${from.name()} — start it (`ic sandbox start $slug`) before moving.",
+            }
+        }
+        let inspect = inspect_on(source, container)?
+        let given = sandbox_env(source, container, inspect)?
+        if ic.sandbox.side.elsewhere(ic.sandbox.side.side_in(given), here) is .Some(side) {
+            plan.left_alone.push((slug.clone(), side.name()))
+            continue
+        }
+        let sandbox = read_sandbox(source, target, slug, inspect, given)?
+        log.line("$slug: ${sandbox.volumes.len()} volumes, ${sandbox.bytes} bytes")
+        plan.bytes += sandbox.bytes
+        plan.sandboxes.push(sandbox)
+    }
+    plan
+}
+
+/// The names of the containers on an engine, stopped ones too.
+fn containers_on(on: ic.docker.Target, place: Place, filter: [str]) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let args: Vec<str> = ["ps", "-a", "--format", "{{.Names}}"]
+    args.append_cloned(filter.to_vec())
+    let listed = ic.docker.capture_on(on, args, ic.docker.READ_LIMIT)?
+    if !listed.success() { fail ic.Fail { said: "${place.name()} would not list its containers: ${unanswered(listed)}" } }
+    lines(listed.stdout)
+}
+
+/// The lines of a listing.
+fn lines(out: str) -> Vec<str> { [line.trim().clone() for line in out.lines() if line.trim().len() > 0] }
+
+priv fn read_sandbox(
+    source: ic.docker.Target, target: Option<ic.docker.Target>, slug: str, inspect: std.json.Value, given: Vec<str>,
+) -> Sandbox needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let _ = mounted_key_file(inspect)?
+    let .Some(image) = env_value(given, "SANDBOX_IMAGE") else {
+        fail ic.Fail {
+            said: "$slug predates the run contract, so it cannot be made again on another engine — run `ic sandbox update $slug` once, then move.",
+        }
+    }
+    let images: Vec<str> = ["$image"]
+    if env_value(given, "SANDBOX_BASE_IMAGE") is .Some(base) && base != image && image_id_on(source, base) is .Some(_) {
+        images.push(base)
+    }
+    let companions: Vec<Companion> = []
+    for name in ["${ic.sandbox.DIND_PREFIX}$slug", "${ic.sandbox.TUNNEL_PREFIX}$slug"] {
+        match presence_on(source, ["inspect", "$name"]) {
+            .Exists => companions.push(Companion { name: name.clone(), inspect: inspect_on(source, name)? }),
+            .Absent => (),
+            .Unknown { why } => fail ic.Fail { said: "could not read $name: $why" },
+        }
+    }
+    let mounts = named_volumes(inspect)
+    for beside in companions { mounts.append_move(named_volumes(beside.inspect)) }
+    let volumes: Vec<(str, bool)> = []
+    let bytes = 0u64
+    for (volume, at) in mounts {
+        if volumes.any({ seen => seen.0 == volume }) { continue }
+        volumes.push((volume.clone(), at == DOCKER_DATA))
+        bytes += volume_bytes(source, volume, image) ?? 0
+    }
+    let images_bytes = 0u64
+    for one in images {
+        let there = target is .Some(on) && same_image(source, on, one)
+        if !there { images_bytes += image_bytes(source, one) ?? 0 }
+    }
+    Sandbox {
+        slug: slug.clone(),
+        container: ic.sandbox.container_of(slug),
+        inspect: inspect.clone(),
+        given: given.clone(),
+        images,
+        companions,
+        volumes,
+        bytes: bytes + images_bytes,
+        image_bytes: images_bytes,
+    }
+}
+
+/// The plan's containers as they are now that this run holds the sandboxes: waiting for another ic to finish with one
+/// takes as long as an update does.
+fn read_again(mut plan: Plan, source: ic.docker.Target) needs { ic.docker.Cli } fails { ic.Fail } {
+    for sandbox in mut plan.sandboxes {
+        let now = inspect_on(source, sandbox.container)?
+        if ic.json.text(now, "/Id") != ic.json.text(sandbox.inspect, "/Id") {
+            fail ic.Fail { said: "another ic run changed ${sandbox.slug} meanwhile, so nothing was moved. Run the same command again." }
+        }
+        sandbox.inspect = now
+    }
+}
+
+fn check_space(plan: Plan, to: Place) needs { ic.win.Files, std.sys.Env } fails { ic.Fail } {
+    let drive = ic.checks.data_drive()
+    let .Some(room) = ic.win.drive_room(drive) else { return }
+    let needed = plan.bytes.saturating_add(SPARE_BYTES)
+    if room.available < needed {
+        fail ic.Fail {
+            said: "${to.name()} needs about ${gigabytes(needed)} free on $drive for the copies, and ${gigabytes(room.available)} is free — free some space, then try again.",
+        }
+    }
+}
+
+fn gigabytes(bytes: u64) -> str { "${std.text.fmt_f64_fixed_ties_even(bytes.to_f64() / 1_000_000_000.0, 1)} GB" }

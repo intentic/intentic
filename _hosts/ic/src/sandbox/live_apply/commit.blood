@@ -1,0 +1,124 @@
+/// THE SWITCH-OVER, AS ONE SHELL SCRIPT RUN INSIDE THE CONTAINER.
+///
+/// By the time this runs, every new layer is already unpacked inside the container in a staging directory of its own
+/// (`<stage>/<n>`, on the container's own filesystem), owners, modes, extended attributes and hard links as the image has
+/// them: a full disk, an unreadable layer or a missing tool has stopped the apply before anything the sandbox uses
+/// changed. What is left is quick and touches only names: for each layer in order, its deletions, then its files linked
+/// into place with `cp -al --remove-destination`, which unlinks the old name and links the staged inode, so a program
+/// running from a replaced file keeps its old copy until it exits and the next start gets the new one. A layer that turns
+/// a directory into a file, or a file into a directory, has the old one taken away first, as Docker's own unpacking does.
+///
+/// The script prints a mark before each step. If it stops midway, the last mark says exactly how far it got: the layers
+/// before it are in place whole, the one it names partly. The marker the daemon reads is written last, so a sandbox whose
+/// apply did not finish keeps saying it runs the build it ran before.
+namespace ic.sandbox.live_apply.commit
+
+/// The prefix of every progress line the script prints.
+pub const MARK: str = "@intentic-apply"
+
+/// Where the container keeps what was applied to it, in its own filesystem: it lives exactly as long as the files a live
+/// apply placed (both go when the container is recreated), so it can never outlive them. The daemon reads it
+/// (sandbox-contract's LIVE_ENVIRONMENT_PATH).
+const MARKER_DIR: str = "/var/lib/intentic"
+pub const MARKER_PATH: str = "/var/lib/intentic/live-environment.json"
+
+/// The staging directories' common prefix, on the container's root filesystem, beside nothing the sandbox uses.
+pub const STAGE_PREFIX: str = "/.intentic-live-apply."
+
+/// `text` single-quoted for sh.
+pub fn sq(text: str) -> str { "'${text.replace("'", r"'\''")}'" }
+
+/// `text` as a `find -path` pattern that matches only itself.
+fn literal_pattern(text: str) -> str {
+    let out = text.replace("\\", "\\\\")
+    for special in ["*", "?", "[", "]"] { out = out.replace(special, "\\$special") }
+    sq(out)
+}
+
+/// Removes what is under `dir` (absolute) and not mounted: each mounted path in `keep` and everything under it is left,
+/// as are the directories leading down to it; everything else goes.
+priv fn sparing(dir: str, keep: [str]) -> str {
+    let keeps: Vec<str> = ["/$one" for one in keep]
+    let ancestors: Vec<str> = []
+    for kept in keeps {
+        let at = kept.clone()
+        while (try at.rfind("/")) is .Ok(slash) {
+            at = at[..slash].clone()
+            if at.len() <= dir.len() { break }
+            if !ancestors.contains(at) { ancestors.push(at.clone()) }
+        }
+    }
+    let through = if ancestors.is_empty() { "" } else { "\\( ${either(ancestors)} \\) -o " }
+    "find ${sq(dir)} -mindepth 1 \\( ${either(keeps)} \\) -prune -o $through-prune -exec rm -rf --one-file-system -- {} +"
+}
+
+priv fn either(paths: Vec<str>) -> str { std.text.join(["-path ${literal_pattern(path)}" for path in paths], " -o ") }
+
+/// The shell lines for one deletion.
+fn delete_lines(delete: ic.sandbox.live_apply.whiteout.Delete, protected: ic.sandbox.live_apply.whiteout.Protected) -> str {
+    match delete {
+        .Remove { path } => {
+            let at = sq("/$path")
+            let keep = protected.under(path)
+            if keep.is_empty() { return "rm -rf --one-file-system -- $at" }
+            "if [ -d $at ] && [ ! -L $at ]; then ${sparing("/$path", keep)}; elif [ -e $at ] || [ -L $at ]; then rm -f -- $at; fi"
+        },
+        .Clear { dir } => {
+            let at = sq("/$dir")
+            let keep = protected.under(dir)
+            let clear = if keep.is_empty() {
+                "find $at -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} +"
+            } else {
+                sparing("/$dir", keep)
+            }
+            "if [ -d $at ] && [ ! -L $at ]; then $clear; fi"
+        },
+    }
+}
+
+/// Takes away what stands in the way of a layer's entries changing type: a directory where the layer has a file, link or
+/// device, and a file or symlink where it has a directory.
+const DIRS_OVER_FILES: str = r#"find . -mindepth 1 -type d -exec sh -c 'for p; do t="/${p#./}"; if [ -L "$t" ] || { [ -e "$t" ] && [ ! -d "$t" ]; }; then rm -f -- "$t"; fi; done' sh {} +"#
+const FILES_OVER_DIRS: str = r#"find . -mindepth 1 ! -type d -exec sh -c 'for p; do t="/${p#./}"; if [ -d "$t" ] && [ ! -L "$t" ]; then rm -rf --one-file-system -- "$t"; fi; done' sh {} +"#
+
+/// The whole switch-over: `stage` the staging directory (layer `n` unpacked in `<stage>/<n>`, from 1), `layers` each
+/// layer's deletions in its own order, `marker` the JSON the daemon reads, written last.
+pub fn commit_script(
+    stage: str,
+    layers: [Vec<ic.sandbox.live_apply.whiteout.Delete>],
+    protected: ic.sandbox.live_apply.whiteout.Protected,
+    marker: str,
+) -> str {
+    let total = layers.len()
+    let script = "set -eu\n"
+    for i in 0..total {
+        let n = i + 1
+        say(mut script, "echo ${sq("$MARK layer $n/$total: removing ${layers[i].len()} paths")}")
+        for delete in layers[i] { say(mut script, delete_lines(delete, protected)) }
+        let staged = "$stage/$n"
+        say(mut script, "echo ${sq("$MARK layer $n/$total: placing files")}")
+        say(mut script, "(cd ${sq(staged)} && $DIRS_OVER_FILES)")
+        say(mut script, "(cd ${sq(staged)} && $FILES_OVER_DIRS)")
+        say(mut script, "cp -a -l --remove-destination -- ${sq("$staged/.")} /")
+        say(mut script, "echo ${sq("$MARK layer $n/$total: in place")}")
+    }
+    let tmp = sq("$MARKER_PATH.tmp")
+    say(mut script, "rm -rf --one-file-system -- ${sq(stage)}")
+    say(mut script, "mkdir -p ${sq(MARKER_DIR)}")
+    say(mut script, "printf '%s\\n' ${sq(marker)} > $tmp")
+    say(mut script, "mv -f $tmp ${sq(MARKER_PATH)}")
+    say(mut script, "echo ${sq("$MARK done")}")
+    script
+}
+
+priv fn say(mut script: str, line: str) {
+    script.push(line)
+    script.push("\n")
+}
+
+/// What a script's last mark says about how far it got, for the report when it stopped.
+pub fn last_mark(stdout: str, mark: str) -> Option<str> {
+    let last: Option<str> = .None
+    for line in stdout.lines() { if (try line.strip_prefix(mark)) is .Ok(rest) { last = .Some(rest.trim()) } }
+    last
+}

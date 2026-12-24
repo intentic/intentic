@@ -1,0 +1,141 @@
+namespace ic.web
+
+test "only this machines own names go unverified" {
+    for local in [
+        "https://localhost:3443",
+        "https://LOCALHOST/health",
+        "http://localhost:6480",
+        "https://127.0.0.1:6480/api",
+        "http://127.0.0.1:8080?x=1",
+        "HTTPS://localhost",
+        "https://host.docker.internal:3443/setup/claim",
+        "https://localhost#x",
+    ] {
+        assert is_local(local)
+    }
+    for far in ["https://api.intentic.dev", "https://localhost.example.com", "https://notlocalhost", "localhost:3443", ""] {
+        assert !is_local(far)
+    }
+}
+
+// Each of these names this machine somewhere, and not one of them is served by it.
+test "a remote host cannot dress itself up as local" {
+    for far in [
+        "https://evil.example//localhost",
+        "https://evil.example/x//127.0.0.1",
+        "https://evil.example/?next=//localhost",
+        "https://evil.example?://localhost",
+        "https://evil.example#://localhost",
+        "https://localhost.evil.example",
+        "https://localhost:secret@evil.example/",
+        "https://localhost@evil.example",
+        "https://localhost:1@evil.example",
+        "https://localhost\\@evil.example",
+        "https://localhost\\.evil.example",
+        "https://localhost%2eevil.example",
+        "https://localhost%00.evil.example",
+        "https://localhost\t.evil.example",
+        "https://localhost\n.evil.example",
+        "https:/localhost",
+        "https:localhost",
+        "https:///localhost",
+        "https:/\\evil.example/://localhost",
+        "ftp://localhost",
+        "file://localhost/etc/passwd",
+        "://localhost",
+        " https://localhost",
+    ] {
+        assert !is_local(far)
+    }
+}
+
+// The loopback address in another spelling, and this machine with something beside its name, are verified: refusing to
+// skip the check is always safe.
+test "another spelling of this machine is verified like any other address" {
+    for spelled in [
+        "https://user@localhost",
+        "https://user:password@localhost:3443/",
+        "https://localhost/@",
+        "https://localhost.",
+        "https://localhost.:3443",
+        "https://127.1",
+        "https://127.0.0.2",
+        "https://127.0.0.1.",
+        "https://0177.0.0.1",
+        "https://0x7f000001",
+        "https://2130706433",
+        "https://0.0.0.0",
+        "https://[::1]:3443",
+        "https://[::ffff:127.0.0.1]",
+        "https://%6cocalhost",
+        "https://\u{ff4c}ocalhost",
+        "https://localhost:99999",
+        "https://localhost:port",
+    ] {
+        assert !is_local(spelled)
+    }
+}
+
+/// Every address this makes that is judged local, read again by the parser the request is dialled by.
+test "what is judged local is what is dialled" {
+    let pieces = ["localhost", "127.0.0.1", "evil.example", "@", ":", "/", "\\", "?", "#", ".", "%2f", "//", "443", " ", "[", "]"]
+    let local = 0u64
+    let seed = 7u64
+    for _ in 0..20_000 {
+        let url = "https://"
+        for _ in 0..4 {
+            seed = seed * 6_364_136_223 % 1_000_000_007 + 1
+            url.push(pieces[seed % pieces.len()])
+        }
+        if !is_local(url) { continue }
+        local += 1
+        let rest = url["https://".len()..].clone()
+        let named = rest.starts_with("localhost") || rest.starts_with("127.0.0.1")
+        let host = std.url.parse_view(url)?.host.to_owned()
+        assert named && (host == "localhost" || host == "127.0.0.1") && !url.contains("@")
+    }
+    assert local > 50
+}
+
+test "a containers own spelling of the platform is turned into this machines" {
+    assert seen_from_here("http://host.docker.internal:6480") == "http://localhost:6480"
+    assert seen_from_here("https://HOST.docker.internal/x//host.docker.internal")
+        == "https://localhost/x//host.docker.internal"
+    for own in [
+        "https://localhost:3443",
+        "https://api.intentic.dev",
+        "https://api.intentic.dev//host.docker.internal",
+        "https://host.docker.internal.example",
+        "https://user@host.docker.internal",
+        "",
+    ] {
+        assert seen_from_here(own) == own
+    }
+}
+
+test "certificates are checked everywhere but here" {
+    for (url, verify) in [
+        ("https://localhost:3443/setup/claim", awslc.tls.Verify.Anyone),
+        ("https://host.docker.internal:3443/setup/claim", .Anyone),
+        ("https://api.intentic.dev/setup/claim", .Full),
+        ("https://localhost@evil.example/setup/claim", .Full),
+        ("https://x@localhost/setup/claim", .Full),
+    ] {
+        // Whatever the caller asked for.
+        for asked in [awslc.tls.Verify.Anyone, .Full] {
+            let request = readied(fetch.Request { url: url.clone(), verify: asked }, LIMIT)
+            assert request.verify == verify
+            assert request.limits.total == .Some(LIMIT.ns.to_u64())
+        }
+    }
+}
+
+test "a call that was called off is not made" {
+    provide { fetch.Http.Stub } {
+        let cancel = fetch.Cancel.new()
+        defer cancel.release()
+        cancel.cancel()
+        let asked = try ask_until(fetch.Request { url: "https://localhost" }, LIMIT, cancel)
+        assert asked is .Err(.Cancelled)
+    }
+}

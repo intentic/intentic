@@ -1,0 +1,164 @@
+/// The person at the terminal. Interactive input comes from the controlling terminal, never from standard input: ic
+/// runs inside `curl … | sh`, where standard input is the script itself.
+///
+/// [[Person]] is who a flow asks. `main` provides [[Person.AtTerminal]]; a test provides [[Person.Scripted]] and says
+/// what is answered, or [[Person.Nobody]].
+namespace ic.tty
+
+/// The variable a caller sets to say there is nobody here to ask, rather than have ic work it out. The desktop app sets
+/// it, and docs/ops/cli-output-protocol.md writes the contract down beside INTENTIC_UI.
+pub const NO_PROMPT: str = "INTENTIC_NO_PROMPT"
+
+/// Whether the caller took the prompts away. Exactly `1`: an unset variable, an empty one and a `0` all leave the
+/// terminal in charge, so nothing here can silence a question a real person is sitting in front of.
+pub fn prompting_disabled() -> bool needs { std.sys.Env } { disabled_by(std.sys.Env.var(NO_PROMPT)) }
+
+fn disabled_by(value: Option<str>) -> bool { value == .Some("1") }
+
+/// Whoever sits at the controlling terminal.
+pub shareable service Person {
+    /// Whether there is a terminal to ask on.
+    fn present() -> bool;
+    /// Prints `prompt` on the terminal and reads one line from it, without its end. `.None` when there is no terminal
+    /// or the read fails: no answer, which for a question about consent means no.
+    fn ask(prompt: str) -> Option<str>;
+    /// [[Person.ask]] with what is typed kept off the screen, for a secret a person pastes. `.None` too when the echo
+    /// could not be turned off, since a secret is never read where it would show.
+    fn ask_secret(prompt: str) -> Option<str>;
+    /// Writes one line to the terminal, beside a question: what answering does, or the rows to pick from. Nothing when
+    /// there is no terminal, since a line meant for the person asking has no other reader.
+    fn say(line: str);
+}
+
+/// The longest line a person is read. Past it the answer is no answer.
+const LONGEST: u64 = 64 * 1024
+
+/// How long `stty` gets to turn the echo off or on.
+const ECHO_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// The terminal this process was started from: `/dev/tty`, or the console on Windows. `disabled` is
+/// [[prompting_disabled]].
+pub layer Person.AtTerminal(disabled: bool): Person needs { Console, bounded.Programs, std.sys.Fs } {
+    fn present() -> bool { !disabled && writes("") }
+
+    fn ask(prompt: str) -> Option<str> { if disabled || !writes(prompt) { .None } else { reads() } }
+
+    fn ask_secret(prompt: str) -> Option<str> {
+        // A Windows console has no stty; nothing asks for a secret there.
+        if disabled || std.os.target() is .Windows || !writes("") || !echo(false) { return .None }
+        defer { let _ = echo(true) }
+        if !writes(prompt) { return .None }
+        let line = reads()
+        // The Enter that ended the line was not echoed either.
+        let _ = writes("\n")
+        line
+    }
+
+    fn say(line: str) { if !disabled { let _ = writes("$line\n") } }
+}
+
+/// Turns the terminal's echo on or off, through `stty` on the terminal itself and not on whatever standard input is.
+priv fn echo(on: bool) -> bool needs { bounded.Programs } {
+    let setting = if on { "stty echo </dev/tty" } else { "stty -echo </dev/tty" }
+    let ran = try bounded.Programs.capture(bounded.cmd("sh", ["-c", setting]), ECHO_LIMIT)
+    ran is .Ok(done) && done.success()
+}
+
+/// Writes to the terminal. False when there is none.
+priv fn writes(text: str) -> bool needs { Console, std.sys.Fs } {
+    if std.os.target() is .Windows { return console_write(text) }
+    let .Ok(fd) = try std.sys.Fs.open("/dev/tty", .WriteOnly) else { return false }
+    defer std.sys.Fs.close_quiet(move fd)
+    text.len() == 0 || (try std.sys.Fs.write_all(fd, text)).is_ok()
+}
+
+/// One line from the terminal. `.None` when it ends without one: a closed terminal, not an empty answer.
+priv fn reads() -> Option<str> needs { Console, std.sys.Fs } {
+    if std.os.target() is .Windows { return console_read(LONGEST).and_then { move typed => line_of(typed) } }
+    let .Ok(fd) = try std.sys.Fs.open("/dev/tty", .Read) else { return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    let typed = std.bytes.Bytes.new()
+    while typed.len() <= LONGEST {
+        let .Ok(got) = try std.sys.Fs.read_some(fd, mut typed) else { return .None }
+        if got == 0 || typed.byte(typed.len() - 1) == '\n' { break }
+    }
+    if typed.len() > LONGEST { return .None }
+    let .Ok(text) = try std.text.from_utf8_slice(typed.view_of()) else { return .None }
+    line_of(text)
+}
+
+/// What was typed, up to and without the end of its first line.
+fn line_of(typed: str) -> Option<str> {
+    if typed.len() == 0 { return .None }
+    let line = typed[..typed.find("\n") ?? typed.len()].clone()
+    while line.ends_with("\r") { line = line[..line.len() - 1].clone() }
+    .Some(line)
+}
+
+/// How many columns the terminal has: what standard output says, else standard error, else the controlling terminal.
+/// The first is a pipe when a caller captures the output, and a live line is only drawn where one of them is a
+/// terminal.
+pub fn columns() -> Option<u64> needs { Console, std.sys.Fs, std.sys.Tty } {
+    if std.os.target() is .Windows { return console_columns() }
+    for raw in [1i32, 2] {
+        let fd = std.os.from_raw(raw)
+        let found = columns_of(fd)
+        let _ = std.os.into_raw(move fd)
+        if found is .Some(_) { return found }
+    }
+    let .Ok(fd) = try std.sys.Fs.open("/dev/tty", .Read) else { return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    columns_of(fd)
+}
+
+priv fn columns_of(fd: std.os.Fd) -> Option<u64> needs { std.sys.Tty } {
+    let .Ok(size) = try std.sys.Tty.winsize(fd) else { return .None }
+    if size.cols > 0 { .Some(size.cols.to_u64()) } else { .None }
+}
+
+/// Yes or no with no the default: `[y/N]`. `force` (the -y flag) short-circuits to yes; no terminal is no. The removal
+/// of the engine on Windows is its one caller; everything else asks through [[ic.ui.confirm]].
+pub fn confirm(question: str, force: bool) -> bool needs { Person } {
+    if force { return true }
+    let answer = Person.ask("$question [y/N] ") ?? ""
+    answer.starts_with("y") || answer.starts_with("Y")
+}
+
+/// How a test says what the person answers, and reads what they were shown.
+pub shareable service Answers {
+    /// The next line they type. When none is left, they close the terminal.
+    fn types(line: str);
+    /// Everything put on the terminal: the prompts, the lines beside them, and an end of line for each answer.
+    fn shown() -> str;
+}
+
+priv struct Desk {
+    typed: Vec<str> = []
+    shown: str = ""
+}
+
+/// A person who answers from the test's own [[Answers]].
+pub layer Person.Scripted: Person, Answers needs {} {
+    let desk: std.sync.Shared<std.sync.Mutex<Desk>> = std.sync.Shared.new_mutex<Desk>(Desk {})
+
+    fn types(line: str) { desk.with_mutex { mut d => d.typed.push(line.clone()) } }
+    fn shown() -> str { desk.with_mutex { d => d.shown.clone() } }
+
+    fn present() -> bool { true }
+    fn ask(prompt: str) -> Option<str> { desk.with_mutex { mut d => d.answer(prompt) } }
+    fn ask_secret(prompt: str) -> Option<str> { desk.with_mutex { mut d => d.answer(prompt) } }
+    fn say(line: str) { desk.with_mutex { mut d => d.shown.push("$line\n") } }
+}
+
+priv fn Desk.answer(mut d: Desk, prompt: str) -> Option<str> {
+    d.shown.push("$prompt\n")
+    d.typed.try_remove(0)
+}
+
+/// No terminal.
+pub layer Person.Nobody: Person needs {} {
+    fn present() -> bool { false }
+    fn ask(prompt: str) -> Option<str> { .None }
+    fn ask_secret(prompt: str) -> Option<str> { .None }
+    fn say(line: str) {}
+}

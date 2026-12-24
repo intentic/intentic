@@ -1,0 +1,165 @@
+namespace ic.image_cache
+
+/// Both of Docker's stores have to find the image, and find it under its name.
+test "the archive names the image for both of dockers stores" {
+    provide { awslc.Native } {
+        let .Some(reference) = Reference.parse("ghcr.io/intentic/sandbox:stable") else { assert false; return }
+        let plan = sample()?
+        let documents = archive_documents(plan, reference)
+        assert [d.0.clone() for d in documents] == ["oci-layout", "index.json", "manifest.json"]
+        assert documents[0].1 == r#"{"imageLayoutVersion":"1.0.0"}"#
+        let index = ic.fake.json(documents[1].1)
+        assert documents[1].1.contains(
+            r#""annotations":{"io.containerd.image.name":"ghcr.io/intentic/sandbox:stable","org.opencontainers.image.ref.name":"stable"}"#
+        )
+        assert ic.json.text(index, "/manifests/0/digest") == .Some(plan.manifest.digest)
+        let legacy = ic.fake.json(documents[2].1)
+        assert ic.json.text(legacy, "/0/RepoTags/0") == .Some("ghcr.io/intentic/sandbox:stable")
+        assert ic.json.text(legacy, "/0/Config") == .Some("blobs/sha256/${"c".repeat(64)}")
+        assert ic.json.text(legacy, "/0/Layers/1") == .Some("blobs/sha256/${"b".repeat(64)}")
+    }
+}
+
+/// The archive is written by hand, so it is read back by a real tar to prove it is one.
+test "the archive is a tar that tar itself reads" {
+    provide { awslc.Native, bounded.Programs.Live, std.sys.Host } {
+        let have = try bounded.Programs.capture(bounded.cmd("tar", ["--version"]), std.time.seconds(20))
+        if have.is_err() { return }
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let cache = ic.files.join(dir.path(), "cache")
+        let out = ic.files.join(dir.path(), "out")
+        std.sys.Fs.make_dir_all(blobs_of(cache))?
+        std.sys.Fs.make_dir_all(out)?
+        let plan = sample()?
+        for (letter, size) in [("c", 3u64), ("a", 5u64), ("b", 700u64)] {
+            ic.files.write(blob_path(cache, "sha256:${letter.repeat(64)}"), std.Vec.filled<u8>(size, 'x'))?
+        }
+        let .Some(reference) = Reference.parse("ghcr.io/intentic/sandbox:stable") else { assert false; return }
+        let archive: Vec<u8> = []
+        write_archive(cache, plan, reference, { bytes => archive.append_copy(bytes.to_vec()); true })?
+        assert archive.len() % 512 == 0
+        let file = ic.files.join(out, "image.tar")
+        ic.files.write(file, archive)?
+        let listed = bounded.Programs.capture(bounded.cmd("tar", ["-tf", file.clone()]), std.time.seconds(20))?
+        assert listed.success()
+        assert [line.trim() for line in listed.stdout.lines()] == [
+                "oci-layout",
+                "index.json",
+                "manifest.json",
+                "blobs/",
+                "blobs/sha256/",
+                "blobs/sha256/${digits_of(plan.manifest.digest) ?? ""}",
+                "blobs/sha256/${"c".repeat(64)}",
+                "blobs/sha256/${"a".repeat(64)}",
+                "blobs/sha256/${"b".repeat(64)}",
+            ]
+        let unpacked = bounded.Programs.capture(bounded.cmd("tar", ["-xf", file.clone(), "-C", out.clone()]), std.time.seconds(20))?
+        assert unpacked.success()
+        assert std.sys.Fs.read(blob_path(out, "sha256:${"b".repeat(64)}"))? == std.Vec.filled<u8>(700, 'x')
+        assert std.sys.Fs.read(blob_path(out, plan.manifest.digest))? == plan.manifest_bytes
+    }
+}
+
+test "the header refuses what ustar cannot hold" {
+    assert (try tar_header("x".repeat(101), 1, false)).is_err()
+    assert (try tar_header("big", 8 * 1024 * 1024 * 1024, false)).is_err()
+    let header = tar_header("index.json", 1234, false)?
+    assert std.text.from_utf8_lossy(header[124..136]) == "00000002322\0"
+    assert std.text.from_utf8_lossy(header[257..263]) == "ustar\0"
+}
+
+/// Docker, with the image cached and everything about to be asked of it.
+priv fn ready() -> Plan needs { awslc.Native, std.sys.Fs } fails { ic.Fail, std.sys.IoError } {
+    let plan = sample()?
+    std.sys.Fs.make_dir_all(blobs_of("/cache"))?
+    for (letter, size) in [("c", 3u64), ("a", 5u64), ("b", 700u64)] {
+        ic.files.write(blob_path("/cache", "sha256:${letter.repeat(64)}"), std.Vec.filled<u8>(size, 'x'))?
+    }
+    plan
+}
+
+/// A docker that takes the archive before it says how the load went.
+fn loading(answer: bounded.Captured) needs { bounded.Script } {
+    let events: Vec<bounded.Event> = []
+    for _ in 0..60 { events.push(.Quiet) }
+    if answer.stdout.len() > 0 { events.push(.Out { bytes: std.bytes.of_str(answer.stdout) }) }
+    if answer.stderr.len() > 0 { events.push(.Err { bytes: std.bytes.of_str(answer.stderr) }) }
+    events.push(.Exited { code: answer.code })
+    bounded.Script.on_events("docker load", events)
+}
+
+const IMAGE: str = "ghcr.io/intentic/sandbox:stable"
+
+priv fn loaded(plan: Plan) -> std.Result<(), ic.Fail> needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let reference = Reference { registry: "ghcr.io", repository: "intentic/sandbox", tag: "stable" }
+    let log = ic.fake.log()?
+    defer log.close()
+    try load("/cache", plan, reference, IMAGE, log)
+}
+
+test "docker is fed the whole archive and an image it left unnamed is named" {
+    provide { ic.fake.Device } {
+        let plan = ready()?
+        loading(bounded.said("Loaded image ID: sha256:abc\n"))
+        bounded.Script.on("docker image inspect", bounded.refused(1, "No such image"))
+        bounded.Script.on("docker image inspect", bounded.said("[]"))
+        bounded.Script.on("docker tag", bounded.said(""))
+        assert loaded(plan)?.is_ok()
+        assert bounded.Script.lines() == [
+                "docker load",
+                "docker image inspect $IMAGE",
+                "docker tag sha256:abc $IMAGE",
+                "docker image inspect $IMAGE",
+            ]
+        let whole: Vec<u8> = []
+        let reference = Reference { registry: "ghcr.io", repository: "intentic/sandbox", tag: "stable" }
+        write_archive("/cache", plan, reference, { bytes => whole.push_bytes(bytes); true })?
+        assert bounded.Script.ran()[0].fed == whole
+        assert (ic.files.text("/ic.log") ?? "").contains("docker load ($IMAGE from the prefetched cache)")
+    }
+}
+
+test "every way a load can go wrong is said in its own words" {
+    let gone = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+    for (answer, said) in [
+        (bounded.refused(1, "$gone\n"), gone),
+        (bounded.refused(1, "no space left on device\n"), "docker load refused the downloaded image: no space left on device"),
+        (bounded.said("done\n"), "docker load did not say what it loaded: done"),
+        (bounded.said("Loaded image ID: sha256:abc\n"), "docker loaded the image but would not name it $IMAGE: denied"),
+    ] {
+        provide { ic.fake.Device } {
+            let plan = ready()?
+            loading(answer)
+            bounded.Script.on("docker image inspect", bounded.refused(1, "No such image"))
+            bounded.Script.on("docker tag", bounded.refused(1, "denied\n"))
+            let .Err(why) = loaded(plan)? else { assert false; return }
+            assert why.said == said
+        }
+    }
+}
+
+test "a docker that goes away under the load is quoted and one that only stops reading is not" {
+    let gone = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+    for (words, said) in [
+        (gone.clone(), gone),
+        ("killed", "could not hand the image to Docker: ${bounded.words(.BrokenPipe)}"),
+    ] {
+        provide { ic.fake.Device } {
+            let plan = ready()?
+            bounded.Script.on("docker load", bounded.refused(1, "$words\n"))
+            let .Err(why) = loaded(plan)? else { assert false; return }
+            assert why.said == said
+        }
+    }
+}
+
+test "a blob that is shorter than the manifest says is no image" {
+    provide { ic.fake.Device } {
+        let plan = ready()?
+        loading(bounded.said(""))
+        ic.files.write(blob_path("/cache", "sha256:${"b".repeat(64)}"), "short")?
+        let .Err(why) = loaded(plan)? else { assert false; return }
+        assert why.said == "blobs/sha256/${"b".repeat(64)} changed size while it was being loaded"
+    }
+}

@@ -1,0 +1,65 @@
+/// Where each call goes: a method and a path, declared beside the types it carries so the network code never spells a route.
+///
+/// The daemon and the platform both serve their oRPC contracts through oRPC's OpenAPI handler, so a procedure is plain
+/// HTTP: `{name}` segments of its path come from the input's fields of that name, a GET's other fields ride the query
+/// string (as text, which the contract coerces back to numbers), and a POST's other fields are the JSON body. The
+/// answer is the output as JSON, with no envelope. The daemon serves at its root, the platform under `/rpc`.
+namespace mobile.wire
+
+/// The two methods the app calls with.
+@derive(Copy, Eq)
+pub enum Method {
+    Get
+    Post
+}
+
+pub fn Method.as_str(m: Method) -> str { if m is .Get { "GET" } else { "POST" } }
+
+/// One route: its method, and its path from the server's base address.
+@derive(Eq)
+pub struct Endpoint {
+    pub method: Method
+    pub path: str
+}
+
+/// The path with each `{name}` filled from `params`, each value encoded as one path segment. A name with no value is left
+/// as written, which the server answers with a 404 rather than a call on the wrong conversation.
+pub fn Endpoint.path_with(e: Endpoint, params: [(str, str)]) -> str {
+    let path: str = e.path.clone()
+    for p in params { path = path.replace("{${p.0}}", encode(p.1)) }
+    path
+}
+
+/// A query string from the pairs that have a value, `?a=1&b=2`, or nothing when none has.
+pub fn query(pairs: [(str, Option<str>)]) -> str {
+    let out: str = ""
+    for p in pairs {
+        if p.1 is .Some(value) {
+            out.push(if out.is_empty() { "?" } else { "&" })
+            out.push(encode(p.0))
+            out.push("=")
+            out.push(encode(value))
+        }
+    }
+    out
+}
+
+priv const HEX: [u8; 16] = b"0123456789ABCDEF"
+
+/// Percent-encodes everything but RFC 3986's unreserved characters, which is right for a path segment and for a query value
+/// alike.
+pub fn encode(text: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() {
+        let byte: u8 = text.byte(i)
+        if (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9') || byte == '-' ||
+            byte == '.' || byte == '_' || byte == '~' {
+            out.push_byte(byte)
+        } else {
+            out.push_byte('%')
+            out.push_byte(HEX[(byte >> 4).to_u64()])
+            out.push_byte(HEX[(byte & 15).to_u64()])
+        }
+    }
+    out.into_str() ?? ""
+}

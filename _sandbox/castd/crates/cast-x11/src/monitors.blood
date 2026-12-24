@@ -1,0 +1,51 @@
+/// The monitors a screen is shown on, for a daemon that serves each of them by itself.
+namespace cast.x11
+
+/// The longest list of monitors read.
+priv const MOST_MONITORS: u64 = 64 * 1024
+
+/// A monitor as RandR lists it: its output's name (`DP-1`) and the part of the screen it shows.
+@derive(Eq, Show)
+pub struct Monitor {
+    pub name: str
+    pub primary: bool
+    pub x: i16
+    pub y: i16
+    pub width: u16
+    pub height: u16
+}
+
+/// The whole screen's size, and the monitors that are on. None listed by a server whose RandR is older than 1.5, or that has
+/// none.
+pub fn monitors(display: Display) -> (cast.geometry.Size, Vec<Monitor>)
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns } fails { cast.x11.wire.Error } {
+    let c: Connection = connect(display)?
+    let screen: cast.geometry.Size = cast.geometry.Size { w: c.root.width.to_u32(), h: c.root.height.to_u32() }
+    let asked: std.Result<Vec<Monitor>, cast.x11.wire.Error> = try listed(mut c)
+    c.close()
+    match move asked {
+        .Ok(all) => (screen, all),
+        .Err(.Lost { why }) => fail .Lost { why },
+        // The server refuses the question alone.
+        .Err(_) => (screen, []),
+    }
+}
+
+priv fn listed(mut c: Connection) -> Vec<Monitor> needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let .Some(randr) = c.extension("RANDR")? else { return [] }
+    let version: Vec<u8> = c.ask(cast.x11.wire.query_version(randr.major, 1, 5), 32)?
+    let (major, minor): (u32, u32) = (cast.x11.wire.u32_at(version, 8)?, cast.x11.wire.u32_at(version, 12)?)
+    if major < 1 || (major == 1 && minor < 5) { return [] }
+    let root: u32 = c.root.root
+    let out: Vec<Monitor> = []
+    for m in cast.x11.wire.monitors(c.ask(cast.x11.wire.randr_get_monitors(randr.major, root), MOST_MONITORS)?)? {
+        let name: std.Result<Vec<u8>, cast.x11.wire.Error> = try c.ask(cast.x11.wire.get_atom_name(m.name), 1024)
+        let words: str = match name {
+            .Ok(b) => cast.x11.wire.atom_name(b)?,
+            .Err(.Lost { why }) => fail .Lost { why: why.clone() },
+            .Err(_) => "monitor-${out.len()}",
+        }
+        out.push(Monitor { name: words, primary: m.primary, x: m.x, y: m.y, width: m.width, height: m.height })
+    }
+    out
+}

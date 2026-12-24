@@ -1,0 +1,240 @@
+/// Uplinks: a far end that dials this netd at a path of its own with a token Node registered for it, after which the WebSocket carries
+/// one yamux session on which netd opens a stream per exchange, each one HTTP/1.1 connection the far end serves. The session is the
+/// tunnel's, run with its ends swapped: here netd opens, as the edge does on `/tunnel/v2`, and the far end pings. A stream the far end
+/// opens is refused, so an uplink never reaches into this sandbox.
+///
+/// One registry per kind, each with its own registrations, so one kind's token never opens another's uplink:
+///
+/// - a connected computer's `intentic-remoted` (2026-11-20): a person's viewer at `DEVICE_MEDIA_PATH` or `DEVICE_TERMINAL_PATH`, its
+///   path rewritten to remoted's own (`netd.proxy`), and each connection Node makes to the device's socket,
+///   `<devices dir>/<device>.sock`, where it asks remoted's control routes as it asks castd's;
+/// - a runner's netd (2026-11-23): a person's view of the runner at `RUNNER_VIEW_PATH`, gated by netd's allowlist and Node's ticket
+///   (`netd.proxy`), and a runner-slot preview.
+///
+/// Node registers a far end by its token's SHA-256 and withdraws it; netd never sees a token it was not shown at a dial. The newest
+/// uplink of a name replaces the one before it (closed with the kind's displaced code), a withdrawal closes it with the kind's
+/// withdrawn code, and registrations outlive a Node restart, as terminals and media sockets do: the next Node hears them whole after its
+/// hello.
+namespace netd.uplinks
+
+priv struct Registered {
+    /// What the uplink's token must hash to.
+    digest: str
+    uplink: Option<Uplink> = .None
+}
+
+/// A held uplink: the session to open streams on, and the socket Node reaches the far end by.
+@derive(Copy)
+priv struct Uplink {
+    id: u64
+    carrier: reactor.Stream
+    door: Option<reactor.Listener> = .None
+}
+
+pub struct Uplinks {
+    priv kind: netd.who.Kind
+    /// Where each device's socket for Node goes, made owner-only when the first one is. A runner has none, which nothing on this side
+    /// dials but netd's own proxy.
+    priv dir: str
+    priv registered: std.Map<str, Registered>
+    priv uplinks: u64 = 0
+    priv news: bool = false
+}
+
+pub fn Uplinks.new(kind: netd.who.Kind, dir: str) -> Uplinks { Uplinks { kind, dir: dir.clone(), registered: std.Map.new() } }
+
+/// The far end as a log line names it.
+priv fn noun(kind: netd.who.Kind) -> str { if kind == .Device { "device" } else { "runner" } }
+
+priv fn displaced(kind: netd.who.Kind) -> u16 { if kind == .Device { browser_wire.DEVICE_UPLINK_DISPLACED } else { browser_wire.RUNNER_UPLINK_DISPLACED } }
+priv fn withdrawn(kind: netd.who.Kind) -> u16 { if kind == .Device { browser_wire.DEVICE_UPLINK_WITHDRAWN } else { browser_wire.RUNNER_UPLINK_WITHDRAWN } }
+
+/// Whether Node is to be told where they stand since the last time this was asked.
+pub fn Uplinks.take_news(mut u: Uplinks) -> bool { std.mem.replace(mut u.news, false) }
+
+/// Lets `name`'s far end hold an uplink presenting the token with this digest. A different digest closes the uplink the earlier token
+/// holds; the same one changes nothing.
+pub fn Uplinks.register(mut u: Uplinks, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, name: str, digest: str) needs { reactor.System, std.sys.Fs, std.Log } {
+    if !netd.names.is_name(name) || digest.len() != 64 {
+        u.note(.Warn, "refused a registration with a name or digest netd cannot use", name)
+        return
+    }
+    let held: Option<Uplink> = .None
+    if u.registered.get_view(name) is .Some(known) {
+        if known.digest == digest { return }
+        held = known.uplink
+    }
+    u.registered.insert(name.clone(), Registered { digest: digest.clone() })
+    if held is .Some(uplink) { u.end(mut l, name, uplink, withdrawn(u.kind), "the token was replaced") }
+    u.note(.Info, "may hold an uplink", name)
+    u.news = true
+}
+
+/// Forgets `name`: its uplink is closed, its socket removed, and a later dial refused.
+pub fn Uplinks.withdraw(mut u: Uplinks, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, name: str) needs { reactor.System, std.sys.Fs, std.Log } {
+    let .Some(known) = u.registered.remove(name) else { return }
+    if known.uplink is .Some(uplink) { u.end(mut l, name, uplink, withdrawn(u.kind), "the sandbox withdrew this uplink") }
+    u.note(.Info, "an uplink was withdrawn", name)
+    u.news = true
+}
+
+/// Every registered far end and whether its uplink is up, for Node: on each change, and when it just said hello.
+pub fn Uplinks.report(u: Uplinks) -> netd_wire.ToNode {
+    let held: Vec<(str, bool)> = []
+    u.registered.for_each { name, known => held.push((name.clone(), known.uplink is .Some(_))) }
+    held.sort()
+    match u.kind {
+        .Device => {
+            let uplinks: Vec<netd_wire.DeviceUplinkState> = []
+            for (device, connected) in move held { uplinks.push(netd_wire.DeviceUplinkState { device, connected }) }
+            .DeviceUplinks { uplinks }
+        },
+        .Runner => {
+            let uplinks: Vec<netd_wire.RunnerUplinkState> = []
+            for (runner, connected) in move held { uplinks.push(netd_wire.RunnerUplinkState { runner, connected }) }
+            .RunnerUplinks { uplinks }
+        },
+    }
+}
+
+/// The session of `name`'s uplink, while one is up.
+pub fn Uplinks.carrier(u: Uplinks, name: str) -> Option<reactor.Stream> { .Some(u.registered.get_view(name)?.uplink?.carrier) }
+
+/// Answers a request at the kind's uplink path: 101 for a token Node registered, and the uplink is up from there on.
+pub fn Uplinks.answer(mut u: Uplinks, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, near: reactor.Stream, request: reactor.http1.Request) needs { reactor.System, awslc.Native, std.sys.Fs, std.Log, netd.native.Native } {
+    let .Some(response) = netd.answer.switching(request) else {
+        netd.answer.plain(426, "a ${noun(u.kind)}'s uplink opens as a WebSocket").send(mut l, near)
+        return
+    }
+    let admitted: Result<str, netd.answer.Answer> = u.admit(request.headers)
+    match move admitted {
+        .Err(refusal) => refusal.send(mut l, near),
+        .Ok(name) => {
+            if !l.respond(near, response) || !tunnel.carry(mut l, near, .Edge) { return }
+            u.uplinks += 1
+            l.rename(near, .Uplink { kind: u.kind, id: u.uplinks })
+            u.install(mut l, name, near)
+        },
+    }
+}
+
+// Whose token this is, or the refusal for anything but a registered one.
+fn Uplinks.admit(u: Uplinks, headers: reactor.http1.Headers) -> Result<str, netd.answer.Answer> needs { awslc.Native, std.Log } {
+    let unknown: str = "no ${noun(u.kind)} is registered for this uplink's token"
+    let .Some(token) = bearer(headers) else { return .Err(netd.answer.plain(401, unknown)) }
+    let digest: str = digest_of(token)
+    let named: Option<str> = if headers.text(if u.kind == .Device { browser_wire.DEVICE_HEADER } else { browser_wire.RUNNER_HEADER }) is .Some(name) { .Some(name.clone()) } else { .None }
+    let whose: Option<str> = .None
+    u.registered.for_each { name, known => if known.digest == digest { whose = .Some(name.clone()) } }
+    let .Some(name) = whose else {
+        u.note(.Info, "refused an uplink whose token nothing registered holds", named ?? "")
+        return .Err(netd.answer.plain(401, unknown))
+    }
+    if named is .Some(claimed) && claimed != name {
+        u.note(.Warn, "refused an uplink naming another name than its token's", name)
+        return .Err(netd.answer.plain(403, "this uplink's token is another ${noun(u.kind)}'s"))
+    }
+    .Ok(name)
+}
+
+// The newest uplink is the one held.
+priv fn Uplinks.install(mut u: Uplinks, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, name: str, carrier: reactor.Stream) needs { reactor.System, std.sys.Fs, std.Log, netd.native.Native } {
+    let .Some(known) = u.registered.get_view(name) else { return }
+    let (digest, held): (str, Option<Uplink>) = (known.digest.clone(), known.uplink)
+    if held is .Some(earlier) {
+        u.note(.Info, "a newer uplink replaced the earlier one", name)
+        u.end(mut l, name, earlier, displaced(u.kind), "a newer uplink replaced this one")
+    }
+    let id: u64 = u.uplinks
+    // After the earlier one's file is gone, so that the path always reaches the newest uplink.
+    let door: Option<reactor.Listener> = if u.kind == .Device { u.open_door(mut l, name, id) } else { .None }
+    u.registered.insert(name.clone(), Registered { digest, uplink: .Some(Uplink { id, carrier, door }) })
+    u.note(.Info, "an uplink is up", name)
+    u.news = true
+}
+
+/// An uplink is over, by the far end's word or without one.
+pub fn Uplinks.ended(mut u: Uplinks, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, id: u64, how: tunnel.Ended) needs { reactor.System, std.sys.Fs, std.Log } {
+    let .Some((name, uplink)) = u.find(id) else { return }
+    let ended: str = "$how"
+    std.Log.info("an uplink ended", [.Str("kind", noun(u.kind)), .Str("device", name), .Str("ended", ended)])
+    if u.registered.get_view(name) is .Some(known) {
+        let digest: str = known.digest.clone()
+        u.registered.insert(name.clone(), Registered { digest })
+    }
+    u.end(mut l, name, uplink, 1001, "the uplink ended")
+    u.news = true
+}
+
+priv fn Uplinks.find(u: Uplinks, id: u64) -> Option<(str, Uplink)> {
+    let found: Option<(str, Uplink)> = .None
+    u.registered.for_each { name, known => if known.uplink is .Some(uplink) && uplink.id == id { found = .Some((name.clone(), uplink)) } }
+    found
+}
+
+// Closes an uplink nobody is registered with any more, and the socket that led to it.
+priv fn Uplinks.end(u: Uplinks, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, name: str, uplink: Uplink, code: u16, reason: str) needs { reactor.System, std.sys.Fs } {
+    if uplink.door is .Some(door) {
+        l.stop_listening(door)
+        let _ = try std.sys.Fs.remove(u.socket_of(name))
+    }
+    l.rename(uplink.carrier, .Leaving)
+    l.close_with(uplink.carrier, code, reason)
+}
+
+priv fn Uplinks.socket_of(u: Uplinks, name: str) -> str { netd.files.join(u.dir, "$name.sock") }
+
+/// What only netd's own user may enter, and read and write.
+priv const DIRECTORY_MODE: u32 = 448
+priv const SOCKET_MODE: u32 = 384
+
+// The daemon's socket for the device.
+priv fn Uplinks.open_door(u: Uplinks, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, name: str, id: u64) -> Option<reactor.Listener> needs { reactor.System, std.sys.Fs, std.Log, netd.native.Native } {
+    let path: str = u.socket_of(name)
+    let _ = try std.sys.Fs.remove(path)
+    let _ = try std.sys.Fs.make_dir_all(u.dir)
+    let _ = netd.native.Native.chmod(u.dir, DIRECTORY_MODE)
+    try {
+        let door: reactor.Listener = l.listen(.Local { path: path.clone() }, .Device { id }, reactor.ListenOptions {})?
+        let _ = netd.native.Native.chmod(path, SOCKET_MODE)
+        .Some(door)
+    } catch {
+        reactor.Failed { kind } => {
+            let error: str = "$kind"
+            std.Log.error("could not serve the device's socket to the daemon", [.Str("error", error), .Str("device", name), .Str("path", path)])
+            .None
+        },
+    }
+}
+
+/// The daemon connected to a device's socket: a stream down the uplink for it, and the two are one until either side ends.
+pub fn Uplinks.connected(u: Uplinks, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, id: u64, local: reactor.Stream) needs { std.Log } {
+    let far: Option<reactor.Stream> = if u.find(id) is .Some(found) { l.open_stream(found.1.carrier, .Joined) } else { .None }
+    match far {
+        .Some(stream) => {
+            l.rename(local, .Joined)
+            l.splice(local, stream)
+        },
+        .None => {
+            u.note(.Debug, "the device's uplink opened no stream for the daemon", "")
+            l.reset(local)
+        },
+    }
+}
+
+priv fn Uplinks.note(u: Uplinks, level: std.log.Level, what: str, name: str) needs { std.Log } {
+    let noun: str = noun(u.kind)
+    let fields: [std.log.Field; 2] = [.Str("kind", noun), .Str("device", name)]
+    std.Log.log(level, "", what, fields)
+}
+
+/// Lowercase hex SHA-256 of a token's bytes, as Node registers it.
+pub fn digest_of(token: [u8]) -> str needs { awslc.Native } { std.enc.hex_str(awslc.sha256(token)) }
+
+/// The bearer token a request carries, if any.
+priv fn bearer(headers: reactor.http1.Headers) -> Option<str> {
+    let value: str = headers.text("authorization")?.trim()
+    let parts: std.text.Pair = (try value.split_once(" ")).ok()?
+    let token: str = parts.after.trim()
+    if std.text.ascii_lower_str(parts.before) == "bearer" && !token.is_empty() { .Some(token) } else { .None }
+}

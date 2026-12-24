@@ -1,0 +1,322 @@
+/// Minimal MP4 writer for recordings: the H.264 castd already sends, rewrapped without re-encoding. Frames arrive only
+/// when the screen changes, so each sample lasts until the next one (variable frame rate).
+namespace cast.mp4
+
+/// Why a recording could not be made.
+pub enum BadMovie { Movie { why: str } }
+
+pub fn BadMovie.why(b: BadMovie) -> str {
+    match b {
+        .Movie { why } => why.clone(),
+    }
+}
+
+/// One encoded frame: time since the recording started (ms), keyframe, Annex B data.
+pub struct Frame {
+    pub ms: u64
+    pub key: bool
+    pub data: Vec<u8>
+}
+
+/// A NAL unit's place in an Annex B stream, its start code left out; never empty.
+@derive(Copy, Eq, Show)
+pub struct Nal {
+    pub from: u64
+    pub to: u64
+}
+
+/// The NAL units of an Annex B stream.
+pub fn nals(data: [u8]) -> Vec<Nal> {
+    let out: Vec<Nal> = []
+    let start: Option<u64> = .None
+    let i: u64 = 0
+    while i + 3 <= data.len() {
+        // A start code ends in a 1 two zeros before it: any other byte above 1 rules out three places at once.
+        if data[i + 2] > 1 {
+            i += 3
+            continue
+        }
+        if data[i] != 0 || data[i + 1] != 0 || data[i + 2] != 1 {
+            i += 1
+            continue
+        }
+        if start is .Some(s) {
+            // A 4-byte start code leaves a zero at the end of the previous unit.
+            let end: u64 = i
+            while end > s && data[end - 1] == 0 { end -= 1 }
+            if end > s { out.push(Nal { from: s, to: end }) }
+        }
+        i += 3
+        start = .Some(i)
+    }
+    if start is .Some(s) && s < data.len() { out.push(Nal { from: s, to: data.len() }) }
+    out
+}
+
+const TIMESCALE: u32 = 1000
+
+/// `body` in a box called `name`.
+priv fn boxed(name: str, body: [u8]) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(body.len() + 8)
+    b.push_u32_be(body.len().to_u32() + 8)
+    b.push_str(name)
+    b.push_bytes(body)
+    b.into_vec()
+}
+
+/// A full box: version 0 and `flags`, then the body.
+priv fn full_box(name: str, flags: u32, body: [u8]) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(body.len() + 4)
+    b.push_u32_be(flags)
+    b.push_bytes(body)
+    boxed(name, b.view_of())
+}
+
+priv fn words(v: [u32]) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(v.len() * 4)
+    for x in v { b.push_u32_be(x) }
+    b.into_vec()
+}
+
+priv fn joined(parts: [Vec<u8>]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for p in parts { out.push_bytes(p) }
+    out
+}
+
+/// Identity transformation matrix of movie and track headers.
+const MATRIX: [u32; 9] = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000]
+
+/// One sample of the track as moov describes it: when it starts, whether a decoder can start there, and its size in mdat
+/// (its NAL units, each behind a 4-byte length).
+@derive(Copy)
+priv struct Sample { ms: u64, key: bool, size: u64 }
+
+/// An access unit's NAL units as an MP4 sample keeps them (parameter sets and delimiters left out), and the SPS and PPS it
+/// carries, if any.
+priv struct Unit {
+    units: Vec<Nal>
+    sps: Option<Nal>
+    pps: Option<Nal>
+}
+
+priv fn unit_of(data: [u8]) -> Unit {
+    let u: Unit = Unit { units: [], sps: .None, pps: .None }
+    for n in nals(data) {
+        match data[n.from] & 0x1f {
+            7 => if u.sps is .None { u.sps = .Some(n) },
+            8 => if u.pps is .None { u.pps = .Some(n) },
+            9 => {}
+            _ => u.units.push(n),
+        }
+    }
+    u
+}
+
+priv fn Unit.size(u: Unit) -> u64 { u.units.fold(0u64, { sum, n => sum + (n.to - n.from) + 4 }) }
+
+priv fn Unit.write(u: Unit, data: [u8], mut out: std.bytes.Bytes) {
+    for n in u.units {
+        out.push_u32_be((n.to - n.from).to_u32())
+        out.push_bytes(data[n.from..n.to])
+    }
+}
+
+/// What a decoder needs before the first sample.
+priv struct Params { sps: Vec<u8>, pps: Vec<u8> }
+
+/// The parameter sets of a keyframe.
+priv fn params_of(u: Unit, data: [u8]) -> Params fails { BadMovie } {
+    let .Some(sps) = u.sps else { fail .Movie { why: "keyframe without SPS" } }
+    let .Some(pps) = u.pps else { fail .Movie { why: "keyframe without PPS" } }
+    Params { sps: data[sps.from..sps.to].to_vec(), pps: data[pps.from..pps.to].to_vec() }
+}
+
+/// The track's one sample entry: its size and the decoder's parameter sets.
+priv fn sample_entry(p: Params, width: u32, height: u32) -> Vec<u8> {
+    let avcc: std.bytes.Bytes = std.bytes.Bytes.new()
+    avcc.push_bytes([1, p.sps[1], p.sps[2], p.sps[3], 0xff, 0xe1])
+    avcc.push_u16_be(p.sps.len().to_u16())
+    avcc.push_bytes(p.sps)
+    avcc.push_byte(1)
+    avcc.push_u16_be(p.pps.len().to_u16())
+    avcc.push_bytes(p.pps)
+    match p.sps[1] {
+        // 4:2:0, 8-bit, no SPS extensions.
+        100 | 110 | 122 | 144 => avcc.push_bytes([0xfd, 0xf8, 0xf8, 0]),
+        _ => {}
+    }
+    let avc1: std.bytes.Bytes = std.bytes.Bytes.new()
+    avc1.push_bytes([0u8; 6])
+    avc1.push_u16_be(1) // data reference index
+    avc1.push_bytes([0u8; 16])
+    avc1.push_u16_be(width.to_u16())
+    avc1.push_u16_be(height.to_u16())
+    avc1.push_bytes(words([0x48_0000, 0x48_0000, 0]))
+    avc1.push_u16_be(1) // frame count
+    avc1.push_bytes([0u8; 32]) // compressor name
+    avc1.push_bytes([0, 0x18, 0xff, 0xff]) // depth, pre-defined
+    avc1.push_bytes(boxed("avcC", avcc.view_of()))
+    full_box("stsd", 0, joined([words([1]), boxed("avc1", avc1.view_of())]))
+}
+
+/// How long each sample lasts: until the next one, the last until `end_ms` or one frame, whichever is longer.
+priv fn durations_of(samples: Vec<Sample>, end_ms: u64) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(samples.len())
+    for i in 0..samples.len() {
+        let ms: u64 = samples[i].ms
+        let next: u64 = if i + 1 < samples.len() { samples[i + 1].ms } else { std.num.max(end_ms, ms + 17) }
+        out.push(std.num.clamp(next.saturating_sub(ms), 1u64, std.u32.MAX.to_u64()).to_u32())
+    }
+    out
+}
+
+/// The moov box for `samples` (the first a keyframe), with its one chunk offset at `chunk_offset`: where mdat's payload
+/// starts in the file.
+priv fn moov(samples: Vec<Sample>, p: Params, width: u32, height: u32, end_ms: u64, chunk_offset: u32) -> Vec<u8>
+    fails { BadMovie } {
+    if p.sps.len() < 4 || p.sps.len() > 0xffff { fail .Movie { why: "bad SPS" } }
+    if p.pps.len() > 0xffff { fail .Movie { why: "bad PPS" } }
+    let n: u32 = samples.len().to_u32()
+    let durations: Vec<u32> = durations_of(samples, end_ms)
+    let total: u32 = durations.fold(0u64, { sum, d => sum + d.to_u64() }).to_u32()
+    let sync: Vec<u32> = [0]
+    for i in 0..samples.len() { if samples[i].key { sync.push(i.to_u32() + 1) } }
+    sync[0] = sync.len().to_u32() - 1
+
+    // Runs of equal durations: a count and a duration each.
+    let runs: Vec<u32> = [0]
+    for d in durations {
+        let last: u64 = runs.len() - 1
+        if last > 0 && runs[last] == d { runs[last - 1] += 1 } else {
+            runs.push(1)
+            runs.push(d)
+        }
+    }
+    runs[0] = (runs.len().to_u32() - 1) / 2
+    let sizes: Vec<u32> = Vec.with_capacity(samples.len() + 2)
+    sizes.push(0)
+    sizes.push(n)
+    for s in samples { sizes.push(s.size.to_u32()) }
+
+    let stbl: Vec<u8> = boxed("stbl", joined([
+        sample_entry(p, width, height),
+        full_box("stts", 0, words(runs)),
+        full_box("stss", 0, words(sync)),
+        full_box("stsz", 0, words(sizes)),
+        full_box("stsc", 0, words([1, 1, n, 1])),
+        full_box("stco", 0, words([1, chunk_offset])),
+    ]))
+    let dinf: Vec<u8> = boxed("dinf", full_box("dref", 0, joined([words([1]), full_box("url ", 1, [])])))
+    let minf: Vec<u8> = boxed("minf", joined([full_box("vmhd", 1, [0u8; 8]), dinf, stbl]))
+    let hdlr: Vec<u8> = full_box("hdlr", 0, b"\x00\x00\x00\x00vide\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00castd\x00")
+    // The last word is the language, "und".
+    let mdhd: Vec<u8> = full_box("mdhd", 0, words([0, 0, TIMESCALE, total, 0x55c4_0000]))
+    let mdia: Vec<u8> = boxed("mdia", joined([mdhd, hdlr, minf]))
+    // Two zero words after the duration are reserved, then layer and alternate group, volume and reserved.
+    let tkhd: Vec<u8> = joined([words([0, 0, 1, 0, total, 0, 0, 0, 0]), words(MATRIX), words([width << 16, height << 16])])
+    let trak: Vec<u8> = boxed("trak", joined([full_box("tkhd", 3, tkhd), mdia]))
+    let mvhd: Vec<u8> = joined([
+        // Rate 1.0, volume 1.0, reserved.
+        words([0, 0, TIMESCALE, total, 0x10000, 0x0100_0000, 0, 0]),
+        words(MATRIX),
+        // Pre-defined, then the next track's id.
+        words([0, 0, 0, 0, 0, 0, 2]),
+    ])
+    boxed("moov", joined([full_box("mvhd", 0, mvhd), trak]))
+}
+
+priv fn ftyp() -> Vec<u8> { boxed("ftyp", b"isom\x00\x00\x02\x00isomiso2avc1mp41") }
+
+/// Writes `frames` (the first must be a keyframe) as an MP4 of `width`x`height` lasting until `end_ms`.
+pub fn write(frames: Vec<Frame>, width: u32, height: u32, end_ms: u64) -> Vec<u8> fails { BadMovie } {
+    if frames.is_empty() { fail .Movie { why: "no frames were recorded" } }
+    if !frames[0].key { fail .Movie { why: "recording doesn't start with a keyframe" } }
+    let p: Params = params_of(unit_of(frames[0].data), frames[0].data)?
+    // They are only sized here and copied once, straight into the output, at the end.
+    let units: Vec<Unit> = Vec.with_capacity(frames.len())
+    let samples: Vec<Sample> = Vec.with_capacity(frames.len())
+    let payload: u64 = 0
+    for f in frames {
+        let u: Unit = unit_of(f.data)
+        let size: u64 = u.size()
+        payload += size
+        samples.push(Sample { ms: f.ms, key: f.key, size })
+        units.push(u)
+    }
+    if payload + 8 > std.u32.MAX.to_u64() { fail .Movie { why: "recording too large" } }
+    let head: Vec<u8> = ftyp()
+    // moov goes first, so a player can start before the whole file has arrived. Its size does not depend on the chunk
+    // offset, so it is sized with none: the samples start right after ftyp, moov and mdat's header.
+    let probe: Vec<u8> = moov(samples, p, width, height, end_ms, 0)?
+    let offset: u64 = head.len() + probe.len() + 8
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(offset + payload)
+    out.push_bytes(head)
+    out.push_bytes(moov(samples, p, width, height, end_ms, offset.to_u32())?)
+    out.push_u32_be(payload.to_u32() + 8)
+    out.push_str("mdat")
+    for i in 0..frames.len() { units[i].write(frames[i].data, mut out) }
+    out.into_vec()
+}
+
+/// An MP4 written as it is recorded: ftyp, then mdat (its size patched at the end), then moov once the samples are known.
+/// Only each sample's size and time are kept in memory, never a picture. It makes the bytes; whoever owns the file writes
+/// them, [[Streaming.head]] first, then what each [[Streaming.push]] appends, then the [[Tail]].
+pub struct Streaming {
+    priv params: Option<Params>
+    priv samples: Vec<Sample>
+    priv written: u64
+}
+
+pub fn Streaming.new() -> Streaming { Streaming { params: .None, samples: [], written: 0 } }
+
+/// Where mdat's 64-bit size is patched.
+priv fn size_at() -> u64 { ftyp().len() + 8 }
+
+/// The file's first bytes: ftyp and mdat's header, whose size is not known yet.
+pub fn Streaming.head(_: Streaming) -> Vec<u8> {
+    // `size` 1: the size is the 64-bit field after the type.
+    joined([ftyp(), words([1]), b"mdat".to_vec(), words([0, 0])])
+}
+
+/// Whether no sample has been written yet.
+pub fn Streaming.is_empty(s: Streaming) -> bool { s.samples.is_empty() }
+
+/// Appends the frame's sample to `out`. Frames before the first keyframe that carries SPS and PPS are skipped: nothing
+/// could decode them.
+pub fn Streaming.push(mut s: Streaming, ms: u64, key: bool, data: [u8], mut out: std.bytes.Bytes) {
+    let u: Unit = unit_of(data)
+    if s.params is .None {
+        if !key { return }
+        let .Some(p) = (try params_of(u, data)).ok() else { return }
+        s.params = .Some(p)
+    }
+    let at: u64 = ms
+    if s.samples.len() > 0 { at = std.num.max(at, s.samples[s.samples.len() - 1].ms + 1) }
+    let size: u64 = u.size()
+    u.write(data, mut out)
+    s.written += size
+    s.samples.push(Sample { ms: at, key, size })
+}
+
+/// What ends the file.
+pub struct Tail {
+    /// Appended after the samples.
+    pub moov: Vec<u8>
+    /// Written over the bytes at `size_at`: mdat's size.
+    pub size: Vec<u8>
+    pub size_at: u64
+    /// The whole file's length.
+    pub length: u64
+}
+
+/// The moov after the samples and mdat's size.
+pub fn Streaming.finish(s: Streaming, width: u32, height: u32, end_ms: u64) -> Tail fails { BadMovie } {
+    let .Some(p) = s.params else { fail .Movie { why: "no frames were recorded" } }
+    let payload_at: u64 = size_at() + 8
+    let end: Vec<u8> = moov(s.samples, p, width, height, end_ms, payload_at.to_u32())?
+    let size: std.bytes.Bytes = std.bytes.Bytes.new()
+    size.push_u64_be(16 + s.written)
+    let length: u64 = payload_at + s.written + end.len()
+    Tail { moov: end, size: size.into_vec(), size_at: size_at(), length }
+}

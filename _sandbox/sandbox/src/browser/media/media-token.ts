@@ -5,7 +5,7 @@ import { isMissing } from "@intentic/base/errors";
 import { join } from "node:path";
 import { BROWSER_MEDIA_SOCKET_DIR, type BrowserViewServerMessage } from "@intentic/sandbox-contract/browser-wire";
 
-/* What opens a window's media socket: a token the daemon mints and castd checks (castd's src/token.rs is the other
+/* What opens a window's media socket: a token the daemon mints and castd checks (castd's src/token.blood is the other
    half, with the test vector both are held to). `base64url(payload) + "." + base64url(HMAC-SHA256(key, payload))`, no
    padding, the payload the JSON `{"s":<session>,"exp":<ms>,"ro":<bool>,"iat":<ms>}` in that key order. castd checks it
    at the upgrade, and again when the viewer sends a fresher one on its open socket (browser-wire's `token`): a socket

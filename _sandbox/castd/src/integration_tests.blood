@@ -1,0 +1,374 @@
+/// castd end to end, on a real X server and a real Chromium: Xvfb started `-shmem`, Chromium in kiosk mode showing
+/// tests/fixtures/page.html, castd on the display, and this test as the viewer over the Unix socket with a minted token. It
+/// stands down with its reason where a program is missing; xclip is optional (what an X client reads of the clipboard is not
+/// looked at without it).
+namespace castd
+
+const KEYFRAME: u8 = browser_wire.MEDIA_KEY
+const SCREEN: cast.geometry.Size = cast.geometry.Size { w: 1600, h: 1000 }
+
+bundle Watching = { reactor.System, awslc.Native, awslc.dtls.Native, awslc.srtp.Native }
+
+/// The viewer's side: acks every frame, and keeps what else arrives for the test to look for.
+linear struct Viewer {
+    c: cast.client.MediaClient
+    /// The frames' flags, and when each arrived.
+    frames: Vec<(u8, u64)>
+    json: Vec<browser_wire.BrowserMediaServerMessage>
+}
+
+fn a_token(session: str, read_only: bool) -> str needs { awslc.Native, std.sys.Clock } {
+    let now: u64 = cast.server.now_ms()
+    cast.token.sign(std.bytes.of_str(STAGE_KEY), cast.token.Claims { s: session.clone(), exp: now + 600_000, ro: read_only, iat: now })
+}
+
+fn Viewer.open(socket: str, session: str) -> Viewer needs { Watching } fails { cast.client.ClientError } {
+    let c: cast.client.MediaClient = cast.client.MediaClient.connect(socket, session, a_token(session, false), cast.media.Reach {})?
+    Viewer { c: move c, frames: [], json: [] }
+}
+
+fn Viewer.close(move v: Viewer) needs { Watching } {
+    let Viewer { c, .. } = move v
+    c.close()
+}
+
+/// Reads for up to `within`, until `done` says so; whether it did.
+fn Viewer.until(mut v: Viewer, within: u64, done: |Viewer| -> bool) -> bool needs { Watching } {
+    let end: u64 = std.sys.Clock.now() + within
+    loop {
+        if done(v) { return true }
+        let now: u64 = std.sys.Clock.now()
+        if now >= end || v.c.is_closed { return false }
+        match v.c.recv(end - now) {
+            .Some(.Media(a)) => if a.header.kind == browser_wire.MEDIA_VIDEO {
+                v.send(.Ack { id: a.header.id, decode_ms: .Some(1.0) })
+                v.frames.push((a.header.flags, a.at))
+            },
+            .Some(.Json(m)) => v.json.push(move m),
+            .None => (),
+        }
+    }
+}
+
+fn Viewer.wait(mut v: Viewer, within: u64) needs { Watching } { let _ = v.until(within, { _ => false }) }
+
+/// Reads until no frame came for `quiet`, at most `within`.
+fn Viewer.settle(mut v: Viewer, quiet: u64, within: u64) needs { Watching } {
+    let end: u64 = std.sys.Clock.now() + within
+    while std.sys.Clock.now() < end {
+        let before: u64 = v.frames.len()
+        v.wait(quiet)
+        if v.frames.len() == before { return }
+    }
+}
+
+fn Viewer.send(mut v: Viewer, m: browser_wire.BrowserMediaClientMessage) needs { Watching } { let _ = v.c.send(m) }
+
+fn pressed(key: str, ctrl: Option<bool>) -> browser_wire.BrowserMediaClientMessage {
+    .Key { key: key.clone(), code: .None, action: .Some(.Press), ctrl, shift: .None, alt: .None }
+}
+
+fn Viewer.key(mut v: Viewer, key: str, ctrl: bool) needs { Watching } { v.send(pressed(key, .Some(ctrl))) }
+
+/// The messages of a click at a place of the picture.
+fn clicked(x: f64, y: f64) -> Vec<browser_wire.BrowserMediaClientMessage> {
+    let out: Vec<browser_wire.BrowserMediaClientMessage> = []
+    for step in [(browser_wire.PointerAction.Move, 0u8), (browser_wire.PointerAction.Down, 1u8), (browser_wire.PointerAction.Up, 0u8)] {
+        out.push(.Mouse {
+            action: step.0, x, y, button: .Some(0), buttons: .Some(step.1), click_count: .Some(1), ctrl: .None, shift: .None, alt: .None,
+        })
+    }
+    out
+}
+
+fn Viewer.click(mut v: Viewer, x: f64, y: f64) needs { Watching } { for m in clicked(x, y) { v.send(m) } }
+
+fn Viewer.resize(mut v: Viewer, width: u32, height: u32, scale: f64) needs { Watching } {
+    v.send(.Resize { width, height, scale, hz: .None })
+}
+
+/// The size of each `hello` so far, in words.
+fn Viewer.hellos(v: Viewer) -> Vec<str> {
+    let out: Vec<str> = []
+    for m in v.json { if m is .Hello { width, height, .. } { out.push("${width}x$height") } }
+    out
+}
+
+/// Waits for a `hello` of this size, and then a keyframe.
+fn Viewer.shown(mut v: Viewer, size: str) needs { Watching } fails { Unmet } {
+    let told: bool = v.until(10 * SECOND, { v => v.hellos().contains(size) })
+    must(told, "no hello of $size: [${std.text.join(v.hellos(), " ")}]")?
+    let from: u64 = v.frames.len()
+    must(v.until(5 * SECOND, { v => v.has_key(from) }), "no keyframe after the hello of $size")?
+}
+
+/// Whether a keyframe is among the frames from this one on.
+fn Viewer.has_key(v: Viewer, from: u64) -> bool {
+    for i in from..v.frames.len() { if v.frames[i].0 & KEYFRAME != 0 { return true } }
+    false
+}
+
+/// Selects the field's text and copies it; what castd sends back as the window's clipboard.
+fn Viewer.copy_field(mut v: Viewer) -> str needs { Watching } {
+    v.json = []
+    v.key("a", true)
+    v.key("c", true)
+    let _ = v.until(5 * SECOND, { v => v.json.any({ m => m is .Clipboard { .. } }) })
+    for m in v.json { if m is .Clipboard { content } { return content.text.clone() ?? "" } }
+    "(nothing copied)"
+}
+
+// The steps. Each leaves the page as the next one takes it.
+
+/// Another key, another session, an expired token, none at all.
+priv fn turned_away(socket: str) needs { Watching } fails { Unmet } {
+    let now: u64 = cast.server.now_ms()
+    let mine: cast.token.Claims = cast.token.Claims { s: "itest", exp: now + 600_000, ro: false, iat: now }
+    let bad: Vec<str> = [
+        cast.token.sign(b"not-the-key", mine),
+        a_token("other", false),
+        cast.token.sign(std.bytes.of_str(STAGE_KEY), cast.token.Claims { exp: now - 1, ..mine }),
+    ]
+    for token in bad {
+        let opened: std.Result<cast.client.MediaClient, cast.client.ClientError> =
+            try cast.client.MediaClient.connect(socket, "itest", token, cast.media.Reach {})
+        let why: str = match move opened {
+            .Ok(c) => {
+                c.close()
+                "let in"
+            },
+            .Err(e) => e.why(),
+        }
+        must(why.contains("403"), "a bad token: $why")?
+    }
+    must(ask(socket, "GET", "/system/browser-media/itest")?.status == 401, "no token at all")?
+}
+
+/// `hello` first, the cursor right after it, a screen that follows the viewer's box, and a pin that holds it.
+priv fn greeted(mut v: Viewer, stage: Stage, socket: str) needs { Watching, Staging } fails { Unmet } {
+    must(v.until(5 * SECOND, { v => !v.json.is_empty() }), "nothing was said")?
+    let first: str = match v.json[0] {
+        .Hello { width, height, codec, read_only, audio, .. } =>
+            "${width}x$height ${codec.starts_with("avc1.")} ro $read_only sound ${audio is .Some(_)}",
+        _ => "no hello",
+    }
+    must(first == "1600x1000 true ro false sound false", "the first message: $first")?
+    let cursor: bool = v.until(5 * SECOND, { v => v.json.any({ m => m is .Cursor { cursor } && cursor.png is .Some(_) && cursor.hot_x is .Some(_) }) })
+    must(cursor, "no cursor after the hello")?
+    v.json = []
+    v.resize(640, 400, 1.5)
+    v.shown("960x600")?
+    let g: std.json.Value = told(socket, "GET", "/geometry")?
+    must((number(g, "width"), number(g, "height"), number(g, "scale"), number(g, "screen.width")) == (960.0, 600.0, 1.5, 960.0), "/geometry: ${g.encode()}")?
+    // Chromium's window covered the old screen, so castd fitted it to the new one.
+    let windows: Vec<Top> = (try tops(stage.display)).ok() ?? []
+    let fitted: bool = windows.any({ t => t.w == 960 && t.h == 600 })
+    must(fitted, "no window was fitted to the 960x600 screen")?
+    v.settle(600 * MS, 10 * SECOND)
+    // A pin holds the screen whatever the viewer's box says, and answers once it is in effect; unpin goes back to the box the
+    // viewer asked for meanwhile.
+    let pinned: std.json.Value = told(socket, "POST", "/pin?width=500&height=300&scale=1")?
+    must(holds(pinned, "applied") && (number(pinned, "width"), number(pinned, "height")) == (500.0, 300.0), "/pin: ${pinned.encode()}")?
+    v.resize(700, 500, 1.0)
+    v.wait(500 * MS)
+    must(number(told(socket, "GET", "/geometry")?, "width") == 500.0, "a pinned screen followed a viewer")?
+    let unpinned: std.json.Value = told(socket, "POST", "/unpin")?
+    must((number(unpinned, "width"), number(unpinned, "height")) == (700.0, 500.0), "/unpin: ${unpinned.encode()}")?
+    v.json = []
+    v.resize(640, 400, 1.5)
+    must(v.until(10 * SECOND, { v => v.hellos().contains("960x600") }), "no hello back at 960x600")?
+    v.settle(600 * MS, 10 * SECOND)
+}
+
+/// A key makes a frame follow; characters the keymap lacks, text, and the clipboard both ways, in order with the keys.
+priv fn typed(mut v: Viewer, stage: Stage) needs { Watching, Staging, std.sys.Stdio } fails { Unmet } {
+    v.click(480.0, 100.0)
+    v.settle(400 * MS, 5 * SECOND)
+    let before: u64 = v.frames.len()
+    let sent: u64 = std.sys.Clock.now()
+    v.key("x", false)
+    must(v.until(3 * SECOND, { v => v.frames.len() > before }), "no frame after a key")?
+    std.sys.Stdio.eprintln("key -> first frame: ${(v.frames[before].1 - sent) / 1000} us")
+    // Characters the US keymap lacks go through spare keycodes; text types as it stands; Ctrl+A, Ctrl+C in the page comes back
+    // as the window's clipboard.
+    for k in ["ą", "€", "@", "Ł"] { v.key(k, false) }
+    v.send(.Text { text: "zażółć ŝ" })
+    let field: str = v.copy_field()
+    must(field == "xą€@Łzażółć ŝ", "the field holds: $field")?
+    // Setting the clipboard is immediate and in order with the keys: a paste is the clipboard, then Ctrl+V.
+    let pasted: str = "pasted ą — ${std.text.repeat("0123456789", 1000)}"
+    let began: u64 = std.sys.Clock.now()
+    v.send(.Clipboard { content: browser_wire.ClipboardContent { text: .Some(pasted.clone()), html: .Some("<b>x</b>"), png: .None } })
+    v.key("a", true)
+    v.key("Y", false)
+    v.key("v", true)
+    let back: str = v.copy_field()
+    let took: u64 = (std.sys.Clock.now() - began) / MS
+    must(back == "Y$pasted", "what was pasted: ${back.len()} bytes, for ${pasted.len()} and one more")?
+    std.sys.Stdio.eprintln("10k-character paste, then select-all and copy back: $took ms")
+    must(took < 3000, "the paste round trip took $took ms")?
+    v.send(.Clipboard { content: browser_wire.ClipboardContent { text: .Some("from the viewer ż"), html: .None, png: .None } })
+    v.wait(300 * MS)
+    for selection in ["clipboard", "primary"] {
+        let asked: Option<std.sys.Output> = try std.sys.Process.run(std.sys.Command {
+            program: "env", args: args_of("DISPLAY=${stage.display.name} xclip -selection $selection -o"), cwd: "", stdout: .Capture, stderr: .Null,
+            timeout_ns: 5 * SECOND,
+        })
+        // 127: there is no xclip.
+        if asked is .Some(o) && !(o.status is .Code { code: 127 }) { must(o.stdout == "from the viewer ż", "$selection holds: ${o.stdout}")? }
+    }
+}
+
+/// The control endpoints, and a viewer who may only look.
+priv fn controlled(mut v: Viewer, socket: str) needs { Watching } fails { Unmet, cast.client.ClientError } {
+    let shot: Answer = ask(socket, "GET", "/screenshot")?
+    must(shot.status == 200 && shot.body.len() > 8 && shot.body[0..8] == [0x89u8, 80, 78, 71, 13, 10, 26, 10], "/screenshot: ${shot.status}")?
+    must(ask(socket, "POST", "/crop?x=0&y=0&w=100&h=100")?.status == 400, "a whole-screen castd moved a crop")?
+    let id: u64 = number(told(socket, "POST", "/record/start")?, "id").to_u64()
+    v.key("z", false)
+    v.wait(800 * MS)
+    let film: Answer = ask(socket, "POST", "/record/stop?id=$id")?
+    must(film.status == 200 && film.body.len() > 8 && film.body[4..8] == b"ftyp", "/record/stop: ${film.status}")?
+    let ro: cast.client.MediaClient = cast.client.MediaClient.connect(socket, "itest", a_token("itest", true), cast.media.Reach {})?
+    let first: Option<cast.client.Received> = ro.recv(5 * SECOND)
+    ro.close()
+    must(first is .Some(.Json(.Hello { read_only, .. })) && read_only, "a read-only viewer is told so")?
+}
+
+/// A viewer's peer connection beside its socket: castd answers the offer the socket carries, says `hello` on the peer's
+/// `media` channel once it opens and sends the pictures there from a keyframe on, takes input typed on `input`, and when the
+/// viewer lets go of the peer brings the stream back to the socket with `rtcClosed`, a `hello` and a keyframe.
+priv fn peered(mut v: Viewer, mut p: cast.client.PeerClient) needs { Watching } fails { Unmet, cast.client.ClientError } {
+    let offers: bool = v.until(5 * SECOND, { v => v.json.any({ m => m is .Hello { rtc, .. } && rtc == .Some(true) }) })
+    must(offers, "a castd with a peer port says so in its hello")?
+    v.send(.RtcOffer { sdp: p.viewer.offer(false) })
+    must(v.until(5 * SECOND, { v => v.json.any({ m => m is .RtcAnswer { .. } }) }), "no answer to the offer")?
+    for m in v.json { if m is .RtcAnswer { sdp } { p.answer(sdp)? } }
+    must(on_peer(mut v, mut p, 10 * SECOND, true)?, "no keyframe arrived on the peer")?
+    // Typing on the peer changes the page, whose pictures come over the peer too.
+    v.frames = []
+    must(p.viewer.send(jsonx.encode(pressed("q", .None))), "the peer took no key")?
+    must(on_peer(mut v, mut p, 5 * SECOND, false)?, "the key typed on the peer drew nothing on it")?
+    must(v.frames.is_empty(), "pictures still came on the socket while the peer carried them")?
+    // The viewer lets go: the socket hears why, then a hello and a keyframe.
+    v.json = []
+    v.send(.RtcClose)
+    must(v.until(5 * SECOND, { v => v.has_key(0) }), "the stream did not come back to the socket")?
+    let said: Vec<str> = []
+    for m in v.json {
+        match m {
+            .RtcClosed { .. } => said.push("rtcClosed"),
+            .Hello { .. } => said.push("hello"),
+            _ => (),
+        }
+    }
+    must(said == ["rtcClosed", "hello"], "said on the way back: ${std.text.join(said, " ")}")?
+}
+
+/// Waits until a picture, a keyframe when `key`, comes on the peer; the socket is read meanwhile, its pings answered.
+priv fn on_peer(mut v: Viewer, mut p: cast.client.PeerClient, within: u64, key: bool) -> bool needs { Watching } fails { Unmet } {
+    let greeted: bool = !key
+    let end: u64 = std.sys.Clock.now() + within
+    while std.sys.Clock.now() < end {
+        v.wait(5 * MS)
+        match p.recv(20 * MS) {
+            .Some(.Text { text }) => greeted = greeted || text.contains("\"type\":\"hello\""),
+            .Some(.Media { message, .. }) => {
+                let .Some(h) = browser_wire.MediaHeader.read(message) else { continue }
+                if h.kind != browser_wire.MEDIA_VIDEO { continue }
+                must(greeted, "a picture on the peer before its hello")?
+                let _ = p.viewer.send(jsonx.encode(browser_wire.BrowserMediaClientMessage.Ack { id: h.id, decode_ms: .Some(1.0) }))
+                if !key || h.flags & KEYFRAME != 0 { return true }
+            },
+            _ => (),
+        }
+    }
+    false
+}
+
+/// A second castd on the same desktop serves one region of it, and moves the region without a restart.
+priv fn cropped(mut v: Viewer, socket: str) needs { Watching } fails { Unmet } {
+    must(v.until(5 * SECOND, { v => v.hellos().contains("400x300") }), "the region's first hello")?
+    let moved: std.json.Value = told(socket, "POST", "/crop?x=100&y=100&w=201&h=161")?
+    must(holds(moved, "applied") && number(moved, "crop.w") == 200.0, "/crop: ${moved.encode()}")?
+    v.shown("200x160")?
+    must(number(told(socket, "GET", "/geometry")?, "crop.x") == 100.0, "where the region is")?
+}
+
+/// A still page costs nothing: blur the field, settle, and measure castd's CPU with the viewer still connected.
+priv fn idle(mut v: Viewer, pid: u32) needs { Watching, std.sys.Fs, std.sys.Stdio } fails { Unmet } {
+    v.click(900.0, 580.0)
+    v.key("Escape", false)
+    v.settle(SECOND, 10 * SECOND)
+    let (before, since) = (cpu_seconds(pid)?, std.sys.Clock.now())
+    let frames: u64 = v.frames.len()
+    v.wait(4 * SECOND)
+    let cores: f64 = (cpu_seconds(pid)? - before) * 1.0e9 / (std.sys.Clock.now() - since).to_f64()
+    std.sys.Stdio.eprintln("idle: $cores cores, ${v.frames.len() - frames} frames in 4 s")
+    must(cores < 0.02, "castd used $cores cores on a still page")?
+}
+
+priv fn quiet(socket: str, ms: u64) needs { reactor.System } fails { Unmet } {
+    let waited: std.json.Value = told(socket, "GET", "/wait?quiet_ms=$ms&timeout_ms=20000")?
+    must(!holds(waited, "timed_out"), "the page never settled: ${waited.encode()}")?
+}
+
+/// Everything a viewer does with one castd, in one go: the page and the display are the same for all of it.
+priv fn walk(mut stage: Stage, k: Kit) needs { Watching, Staging, std.sys.Stdio } fails { Unmet, cast.client.ClientError } {
+    // A peer port on loopback, the bound port its candidate.
+    let castd: u64 = stage.serve(k, "itest", "--fps 60 --rtc-udp 127.0.0.1:0")?
+    let pid: u32 = stage.children[castd].pid()
+    let socket: str = stage.socket("itest")
+    must(holds(told(socket, "GET", "/health")?, "ok"), "/health")?
+    // Chromium's first paint, before anything is measured.
+    quiet(socket, 700)?
+    turned_away(socket)?
+    let v: Viewer = Viewer.open(socket, "itest")?
+    defer Viewer.close(move v)
+    greeted(mut v, stage, socket)?
+    typed(mut v, stage)?
+    controlled(mut v, socket)?
+    {
+        let second: Viewer = Viewer.open(socket, "itest")?
+        defer Viewer.close(move second)
+        let home: std.sys.SocketAddr = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127, 0, 0, 1]), 0)
+        let p: cast.client.PeerClient = cast.client.PeerClient.open(home)?
+        defer cast.client.PeerClient.close(move p)
+        peered(mut second, mut p)?
+    }
+    // Nothing focused, so nothing blinks: the next viewer's first exact copy is of a screen that holds still.
+    v.click(SCREEN.w.to_f64() / 2.0, SCREEN.h.to_f64() * 0.75)
+    quiet(socket, 700)?
+    local_exact(socket)?
+    remote_exact(socket)?
+    let crop: u64 = stage.serve(k, "region", "--crop 0,0,400,300")?
+    let second: Viewer = Viewer.open(stage.socket("region"), "region")?
+    let done: std.Result<(), Unmet> = try cropped(mut second, stage.socket("region"))
+    second.close()
+    done?
+    let _ = stage.ended(crop, 0)
+    idle(mut v, pid)?
+    // SIGTERM: a clean exit that takes the socket file with it.
+    let _ = try std.sys.Process.kill(pid.to_u64(), 15)
+    let how: Option<std.sys.Exit> = stage.ended(castd, 5 * SECOND)
+    must(how == .Some(.Code { code: 0 }), "castd did not exit cleanly on SIGTERM: ${how is .Some(_)}")?
+    must(!((try std.sys.Fs.exists(socket)).ok() ?? true), "the socket file outlived castd")?
+}
+
+test "castd streams, types, pastes and idles on a real Chromium" {
+    provide { std.sys.Host, reactor.Native, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.x11.Native } {
+        let .Some(k) = kit() else { return }
+        let stage: Stage = Stage.open(k, SCREEN.w, SCREEN.h)?
+        let why: str = try {
+            walk(mut stage, k)?
+            ""
+        } catch {
+            Unmet { why } => why.clone(),
+            cast.client.ClientError.Failed { why } => why.clone(),
+        }
+        let log: str = (try std.sys.Fs.read_text("${stage.dir}/itest.log")).ok() ?? ""
+        stage.close()
+        if !why.is_empty() { std.sys.Stdio.eprintln("$log\n$why") }
+        assert why == ""
+    }
+}

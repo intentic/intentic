@@ -1,0 +1,48 @@
+/// A process of its own for each netd: the test's own, forked before it runs any thread, which then is netd and nothing else.
+namespace netd_it.kernel
+
+pub extern service Kernel {
+    priv fn fork() -> i32 = "fork";
+    priv fn set_env(@ptr name: [u8], @ptr value: [u8], over: i32) -> i32 = "setenv";
+    priv fn kill(pid: i32, signal: i32) -> i32 = "kill";
+    priv fn wait(pid: i32, mut status: std.sys.SpawnStatus, options: i32) -> i32 = "waitpid";
+    priv fn prctl(option: i32, value: u64) -> i32 = "prctl";
+}
+
+pub const SIGTERM: i32 = 15
+pub const SIGKILL: i32 = 9
+priv const PDEATHSIG: i32 = 1
+
+/// Starts a netd on `run_dir` with `variables` in its environment, whose Node is a process that does nothing. Answers its pid.
+pub fn start(run_dir: str, variables: Vec<(str, str)>) -> i32 needs { Kernel, netd.state.All, std.sys.Clock, std.tasks.Tasks } {
+    let pid: i32 = Kernel.fork()
+    if pid != 0 { return pid }
+    let _ = Kernel.prctl(PDEATHSIG, SIGKILL.to_u64())
+    for (name, value) in variables { let _ = Kernel.set_env("$name\0", "$value\0", 1) }
+    let reached: std.sync.Channel<reactor.Post<netd.who.Told>> = std.sync.Channel.unbounded<reactor.Post<netd.who.Told>>()
+    let node: Vec<std.bytes.Bytes> = []
+    for argument in ["sleep", "3600"] {
+        let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+        bytes.push_str(argument)
+        node.push(bytes)
+    }
+    let code: i32 = netd.program.run(netd.startup.Invocation { run_dir: run_dir.clone(), node }, .Exits, reached)
+    std.sync.Channel.close_drain(move reached) { move post => post.release() }
+    std.sys.Process.exit(netd.startup.exit_code(code))
+    0
+}
+
+/// Ends it, gently at first, and waits until it is gone. Whether it went without being made to.
+pub fn end(pid: i32) -> bool needs { Kernel, std.sys.Clock } {
+    let _ = Kernel.kill(pid, SIGTERM)
+    let until: u64 = std.sys.Clock.now() + 8 * netd.span.SECOND
+    let status: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
+    while std.sys.Clock.now() < until {
+        // 1: do not wait for it.
+        if Kernel.wait(pid, mut status, 1) == pid { return true }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    let _ = Kernel.kill(pid, SIGKILL)
+    let _ = Kernel.wait(pid, mut status, 0)
+    false
+}

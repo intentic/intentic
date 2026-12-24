@@ -1,0 +1,190 @@
+/// Viewers' input as the platform receives it, and the task it runs on. The server turns each viewer's messages into
+/// [[InputEvent]]s (points already in screen pixels, keys as the DOM named them) and sends them to one [[Input]], whose task
+/// hands them to the platform's [[InputSink]] in order, so the clipboard and the keys around it stay in order (a paste is
+/// the clipboard, then Ctrl+V). Pointer moves that queued up behind one another collapse to the latest. What each viewer
+/// holds down is the sink's to track per viewer, so one viewer's `ReleaseAll` (or its socket closing) lets go of its own
+/// keys and buttons only.
+namespace cast.input
+
+/// Modifier flags a key or mouse event carries: Some(true) to hold it for the event, Some(false) to say it is not held (which
+/// lets go of one this viewer left stranded), None to leave it as it is.
+@derive(Copy, Eq, Show)
+pub struct Mods {
+    pub ctrl: Option<bool>
+    pub shift: Option<bool>
+    pub alt: Option<bool>
+}
+
+pub fn Mods.none() -> Mods { Mods { ctrl: .None, shift: .None, alt: .None } }
+
+@derive(Copy, Eq, Show)
+pub struct Mouse {
+    pub client: u64
+    pub action: browser_wire.PointerAction
+    /// Screen pixels: the picture's point moved by the crop's origin. A platform whose screen sits elsewhere on its desktop (a
+    /// second monitor) adds its own origin.
+    pub x: i32
+    pub y: i32
+    /// DOM button numbering (0 left, 1 middle, 2 right, 3 back, 4 forward).
+    pub button: Option<u8>
+    /// DOM `buttons` bitmask of what is held.
+    pub buttons: Option<u8>
+    pub mods: Mods
+}
+
+@derive(Eq, Show)
+pub struct Key {
+    pub client: u64
+    /// `KeyboardEvent.key`, the layout already applied on the viewer's machine (`ą`, `€`, `@`, `Enter`, `F5`): the character
+    /// the key produced, which the sink types whatever its own layout is.
+    pub key: str
+    /// `KeyboardEvent.code`, the physical key: settles left from right modifiers and the keypad's Enter, and names a key the
+    /// browser could not (`Unidentified`).
+    pub code: Option<str>
+    /// What identifies the physical key across its down and up (`code`, else the key name): Shift between them changes `a`
+    /// into `A`, and the up must still find the key the down pressed.
+    pub id: str
+    pub action: browser_wire.KeyAction
+    pub mods: Mods
+    /// A character AltGr made, reported as Ctrl+Alt (Windows does): typed with this viewer's Ctrl and Alt lifted.
+    pub altgr: bool
+}
+
+pub enum InputEvent {
+    Mouse(Mouse)
+    /// Precise scrolling at a point (screen pixels), by picture pixels with their fractions. [[ScrollAcc]] carries what one
+    /// event cannot send to the next.
+    Scroll { x: i32, y: i32, dx: f64, dy: f64 }
+    Key(Key)
+    /// Characters to type, with no pause between them (an IME's commit, a dictation).
+    Text { text: str }
+    /// A viewer set the clipboard: the platform owns it with this content before the next event runs.
+    Clipboard(cast.clipboard.Content)
+    /// Let go of everything this viewer holds.
+    ReleaseAll { client: u64 }
+    /// Release everything and undo what the sink changed (a keymap) before exit. Nothing is handled after it.
+    Shutdown
+}
+
+/// What a platform does with input: castd's is XTEST on its X display. The input task ([[Input.run]]) calls `pump`, then
+/// `handle` for each event of a batch, then `flush`. A platform whose input must come from one thread of the system's keeps
+/// such a thread and passes the events on to it.
+pub shareable service InputSink {
+    /// Whether the sink types a DOM `key` (with `code`), asked from the viewer's socket before the key counts as input (and
+    /// before it makes that viewer the driver): `Dead`, `Process` and an `Unidentified` with no known `code` type nothing
+    /// anywhere.
+    fn types_key(key: str, code: Option<str>) -> bool;
+    /// Reads what the platform said since the last batch (a keymap another client changed).
+    fn pump() {}
+    fn handle(event: InputEvent);
+    /// Sends what the batch queued (an X connection's buffer); also called right after `Shutdown`.
+    fn flush() {}
+}
+
+/// The events on their way to the sink.
+pub struct Input {
+    priv events: std.sync.Channel<InputEvent>
+    /// Set once the task has handled `Shutdown` and flushed.
+    priv shut: std.sync.WaitFlag
+}
+
+pub fn Input.new() -> Input {
+    Input { events: std.sync.Channel.unbounded<InputEvent>(), shut: std.sync.WaitFlag.new() }
+}
+
+pub fn Input.release(move i: Input) {
+    let Input { events, shut } = move i
+    std.sync.Channel.release(move events)
+    shut.close()
+}
+
+pub fn Input.send(i: Input, move event: InputEvent) { let _ = i.events.send(move event) }
+
+/// Sends `Shutdown` and waits until the task has released what viewers held and undone what it changed (a keymap), at most
+/// `within` ns; whether it did.
+pub fn Input.shutdown(i: Input, within: u64) -> bool {
+    i.send(.Shutdown)
+    i.shut.wait_timeout(within)
+}
+
+/// The input task: hands events to the sink until `Shutdown`.
+pub fn Input.run(i: Input) needs { InputSink } {
+    let batch: Vec<InputEvent> = []
+    while (try i.events.recv()).ok() is .Some(first) {
+        InputSink.pump()
+        batch.push(move first)
+        // A move waits for what follows it: another one behind it takes its place, anything else goes after it.
+        let waiting: Option<Mouse> = .None
+        while !batch.is_empty() {
+            for event in batch {
+                if event is .Mouse(m) && m.action == .Move && m.buttons is .None {
+                    waiting = .Some(Mouse { ..m })
+                    continue
+                }
+                if waiting.take() is .Some(m) { InputSink.handle(.Mouse(m)) }
+                InputSink.handle(event)
+                if event is .Shutdown {
+                    InputSink.flush()
+                    i.shut.notify_all()
+                    return
+                }
+            }
+            batch.clear()
+            let _ = i.events.drain(mut batch)
+        }
+        if waiting is .Some(m) { InputSink.handle(.Mouse(m)) }
+        InputSink.flush()
+    }
+}
+
+/// A character key whose event says both Control and Alt is AltGr on Windows (which reports AltGr as the two), the character
+/// already composed: `ą` from AltGr+A on a Polish layout, `@` from AltGr+Q on a German one. Pressing Control and Alt around
+/// it would make the application read a shortcut instead of the character. Letters and digits keep the chord, since those are
+/// real Ctrl+Alt shortcuts on every layout.
+pub fn is_altgr_character(key: str, ctrl: bool, alt: bool) -> bool {
+    if key.is_empty() || !ctrl || !alt { return false }
+    let first: std.text.Decoded = std.text.decode_char_bounded(key, 0, key.len())
+    if first.len != key.len() { return false }
+    let c: u32 = first.c
+    let alphanumeric: bool = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+    let control: bool = c < 32 || (c >= 127 && c < 160)
+    !alphanumeric && !control
+}
+
+/// Scroll units per wheel notch (X's scroll increment for hi-res wheels; Windows' WHEEL_DELTA is the same 120).
+pub const NOTCH: f64 = 120.0
+
+/// The largest scroll step taken from one event, in picture pixels: a garbled message cannot queue up minutes of wheel
+/// clicks.
+pub const MAX_SCROLL_PX: f64 = 100_000.0
+
+/// Scroll still owed to the page: what one event left over, kept for the next, so a trackpad's small steps add up instead of
+/// rounding away. In scroll units (NOTCH per wheel notch).
+@derive(Copy, Eq, Show)
+pub struct ScrollAcc {
+    pub x: f64
+    pub y: f64
+}
+
+/// Whole steps to send, in quanta.
+@derive(Copy, Eq, Show)
+pub struct Steps {
+    pub x: i64
+    pub y: i64
+}
+
+pub fn ScrollAcc.new() -> ScrollAcc { ScrollAcc { x: 0.0, y: 0.0 } }
+
+/// Adds `dx`, `dy` scroll units and takes what can be sent now, in whole multiples of `quantum` units (1 for smooth scroll
+/// axes, NOTCH for wheel clicks); the rest stays for the next call, never dropped.
+pub fn ScrollAcc.take(mut acc: ScrollAcc, dx: f64, dy: f64, quantum: f64) -> Steps {
+    acc.x += finite(dx)
+    acc.y += finite(dy)
+    let nx: f64 = (acc.x / quantum).trunc()
+    let ny: f64 = (acc.y / quantum).trunc()
+    acc.x -= nx * quantum
+    acc.y -= ny * quantum
+    Steps { x: nx.to_i64(), y: ny.to_i64() }
+}
+
+priv fn finite(d: f64) -> f64 { if d.abs() < std.f64.INFINITY { d } else { 0.0 } }

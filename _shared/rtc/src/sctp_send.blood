@@ -1,0 +1,423 @@
+/// What goes out on an association: messages cut into pieces, sent as fast as the way there takes them, and again when
+/// they are lost (RFC 9260, 6 and 7), unless their stream would rather lose them (RFC 3758).
+namespace rtc.sctp
+
+priv const MS: u64 = rtc.rate.MS
+priv const TIMEOUT_FIRST: u64 = 3000 * MS
+priv const TIMEOUT_MIN: u64 = 1000 * MS
+priv const TIMEOUT_MAX: u64 = 60_000 * MS
+/// Reports that speak of later pieces but not of this one before it counts as lost.
+priv const MISSES: u8 = 3
+
+@derive(Copy, Eq)
+priv enum State {
+    Flying
+    Arrived
+    /// To be sent again.
+    Lost
+    /// Not to be sent again.
+    Dropped
+}
+
+priv struct Flight {
+    state: State = .Dropped
+    stream: u16 = 0
+    order: u16 = 0
+    ppid: u32 = 0
+    flags: u8 = 0
+    bytes: Vec<u8> = []
+    sent: u64 = 0
+    times: u32 = 0
+    misses: u8 = 0
+    retries: Option<u32> = .None
+    message: u64 = 0
+}
+
+pub struct Waiting {
+    stream: u16
+    ppid: u32
+    bytes: Vec<u8>
+    is_ordered: bool
+    /// How often a piece may be sent again. None for as often as it takes.
+    retries: Option<u32>
+}
+
+pub struct Sender {
+    flights: Vec<Flight>
+    /// The oldest piece the peer has not reported, and the one after the newest.
+    first: u64
+    next: u64
+    ordered: std.VecDeque<Waiting>
+    unordered: std.VecDeque<Waiting>
+    /// The message that is being cut, and how much of it went out. No other may come between its pieces.
+    current: Option<Waiting>
+    cut: u64
+    message: u64
+    orders: Vec<u16>
+    /// Bytes of each stream that wait or are on their way.
+    buffered: Vec<u64>
+    total: u64
+    flying: u64
+    /// Pieces to send again. None lies before the second.
+    lost: u64
+    lost_from: u64
+    window: u64
+    threshold: u64
+    grown: u64
+    peer_room: u64
+    /// Until this piece is reported the window does not go down again.
+    recovering: Option<u64>
+    /// Pieces found lost by reports go out in one packet whatever the window says.
+    is_urgent: bool
+    timeout: u64
+    smooth: Option<(u64, u64)>
+    timer: Option<u64>
+    timeouts: u64
+    can_drop: bool
+    /// Up to where the peer has to be told that nothing comes any more.
+    dropped_to: u64
+    is_drop_due: bool
+}
+
+pub fn Sender.new(first: u32) -> Sender {
+    let number = first.to_u64() + 0x1_0000_0000
+    Sender {
+        flights: Vec.from_fn(64, { _ => Flight {} }), first: number, next: number, ordered: std.VecDeque.new()
+        unordered: std.VecDeque.new(), current: .None, cut: 0, message: 0, orders: [], buffered: [], total: 0, flying: 0, lost: 0, lost_from: number
+        window: 4380, threshold: std.u64.MAX, grown: 0, peer_room: 0, recovering: .None, is_urgent: false
+        timeout: TIMEOUT_FIRST, smooth: .None, timer: .None, timeouts: 0, can_drop: false, dropped_to: number - 1
+        is_drop_due: false
+    }
+}
+
+priv fn Sender.at(s: Sender, number: u64) -> u64 { number % s.flights.len() }
+
+pub fn Sender.buffered_on(s: Sender, stream: u16) -> u64 {
+    if stream.to_u64() < s.buffered.len() { s.buffered[stream.to_u64()] } else { 0 }
+}
+
+pub fn Sender.queue(mut s: Sender, move message: Waiting) {
+    let stream = message.stream.to_u64()
+    s.buffered.reserve(std.num.max(stream + 1, s.buffered.len()) - s.buffered.len())
+    while s.buffered.len() <= stream { s.buffered.push(0) }
+    s.buffered[stream] += message.bytes.len()
+    s.total += message.bytes.len()
+    if message.is_ordered { s.ordered.push_back(message) } else { s.unordered.push_back(message) }
+}
+
+priv fn Sender.release(mut s: Sender, stream: u16, bytes: u64) {
+    s.buffered[stream.to_u64()] -= bytes
+    s.total -= bytes
+}
+
+/// Begins the message numbers of a stream anew.
+pub fn Sender.reset(mut s: Sender, stream: u16) { if stream.to_u64() < s.orders.len() { s.orders[stream.to_u64()] = 0 } }
+
+priv fn Sender.has_new(s: Sender) -> bool { s.current is .Some(_) || !s.ordered.is_empty() || !s.unordered.is_empty() }
+
+/// Appends as many pieces as may go now and fit into the packet. False for none.
+pub fn Sender.fill(mut s: Sender, mut out: std.bytes.Bytes, now: u64) -> bool {
+    let has_any = false
+    if s.lost > 0 {
+        let free = s.is_urgent
+        let number = std.num.max(s.lost_from, s.first)
+        while number < s.next && s.lost > 0 {
+            let slot = s.at(number)
+            if s.flights[slot].state == .Lost {
+                let len = s.flights[slot].bytes.len()
+                if out.len() + DATA_HEADER + (len + 3) / 4 * 4 > PACKET_MAX { break }
+                // One is always let through, to learn when the peer has room again.
+                if !free && s.flying > 0 && s.flying + len > std.num.min(s.window, s.peer_room + s.flying) { break }
+                s.lost -= 1
+                s.put(mut out, number, now)
+                has_any = true
+            }
+            number += 1
+        }
+        s.lost_from = number
+        s.is_urgent = false
+        // What is lost goes before what is new.
+        if s.lost > 0 { return has_any }
+    }
+    loop {
+        let len = s.next_len()
+        if len == 0 || out.len() + DATA_HEADER + (len + 3) / 4 * 4 > PACKET_MAX { break }
+        if s.flying > 0 && (s.flying + len > s.window || len > s.peer_room) { break }
+        s.cut_piece(len)
+        s.put(mut out, s.next - 1, now)
+        has_any = true
+    }
+    has_any
+}
+
+/// The size of the next piece of what is new, taking the next message up when the last one is through. 0 for none.
+priv fn Sender.next_len(mut s: Sender) -> u64 {
+    if s.current is .None {
+        s.current = if s.unordered.is_empty() { s.ordered.pop_front() } else { s.unordered.pop_front() }
+        s.cut = 0
+        s.message += 1
+    }
+    let .Some(message) = s.current else { return 0 }
+    std.num.min(message.bytes.len() - s.cut, PIECE_MAX)
+}
+
+priv fn Sender.cut_piece(mut s: Sender, len: u64) {
+    if s.next - s.first == s.flights.len() {
+        let size = s.flights.len()
+        let flights: Vec<Flight> = Vec.from_fn(size * 2, { _ => Flight {} })
+        for i in s.first..s.next { flights[i % (size * 2)] = std.mem.replace(mut s.flights[i % size], Flight {}) }
+        s.flights = move flights
+    }
+    let slot = s.at(s.next)
+    let is_done = false
+    if s.current is .Some(message) {
+        let stream = message.stream
+        while s.orders.len() <= stream.to_u64() { s.orders.push(0) }
+        is_done = s.cut + len == message.bytes.len()
+        s.flights[slot] = Flight {
+            stream, order: s.orders[stream.to_u64()], ppid: message.ppid
+            flags: (if s.cut == 0 { 2 } else { 0 }) | (if is_done { 1 } else { 0 }) | (if message.is_ordered { 0 } else { 4 })
+            bytes: message.bytes[s.cut..s.cut + len].to_vec(), retries: message.retries, message: s.message
+        }
+        if is_done && message.is_ordered { s.orders[stream.to_u64()] = s.orders[stream.to_u64()].wrapping_add(1) }
+    }
+    s.cut += len
+    s.next += 1
+    if is_done { s.current = .None }
+}
+
+priv fn Sender.put(mut s: Sender, mut out: std.bytes.Bytes, number: u64, now: u64) {
+    let slot = s.at(number)
+    let at = begin_chunk(mut out, DATA, s.flights[slot].flags)
+    out.push_u32_be(number.to_u32())
+    out.push_u16_be(s.flights[slot].stream)
+    out.push_u16_be(if s.flights[slot].flags & 4 != 0 { 0 } else { s.flights[slot].order })
+    out.push_u32_be(s.flights[slot].ppid)
+    out.push_bytes(s.flights[slot].bytes)
+    end_part(mut out, at)
+    let len = s.flights[slot].bytes.len()
+    s.flights[slot].state = .Flying
+    s.flights[slot].sent = now
+    s.flights[slot].times += 1
+    s.flights[slot].misses = 0
+    s.flying += len
+    s.peer_room -= std.num.min(len, s.peer_room)
+    if s.timer is .None { s.timer = .Some(now + s.wait()) }
+}
+
+/// Takes the peer's report in. False for one that speaks of what was never sent.
+pub fn Sender.report(mut s: Sender, body: [u8], now: u64) -> bool {
+    if body.len() < 12 { return false }
+    let seen = extend(s.first, std.bytes.load_u32_be(body, 0))
+    let holes = std.bytes.load_u16_be(body, 8).to_u64()
+    if seen >= s.next || 12 + holes * 4 > body.len() { return false }
+    // An old one that was overtaken.
+    if seen + 1 < s.first { return true }
+    let newest = seen
+    for i in 0..holes {
+        let from = std.bytes.load_u16_be(body, 12 + i * 4).to_u64()
+        let to = std.bytes.load_u16_be(body, 14 + i * 4).to_u64()
+        if from == 0 || from > to || seen + to >= s.next { return false }
+        newest = std.num.max(newest, seen + to)
+    }
+    let moved = seen >= s.first
+    let arrived: u64 = 0
+    let sample: Option<u64> = .None
+    while s.first <= seen {
+        let slot = s.at(s.first)
+        if s.flights[slot].state == .Flying && s.flights[slot].times == 1 { sample = .Some(now - s.flights[slot].sent) }
+        arrived += s.arrive(s.first)
+        s.flights[slot] = Flight {}
+        s.first += 1
+    }
+    let latest: u64 = 0
+    let done = s.first
+    for i in 0..holes {
+        // Holes may overlap: each piece is looked at once.
+        let from = std.num.max(seen + std.bytes.load_u16_be(body, 12 + i * 4).to_u64(), done)
+        let to = seen + std.bytes.load_u16_be(body, 14 + i * 4).to_u64()
+        for number in from..to + 1 {
+            let slot = s.at(number)
+            if s.flights[slot].state == .Arrived { continue }
+            if s.flights[slot].times == 1 && s.flights[slot].state == .Flying { sample = .Some(now - s.flights[slot].sent) }
+            arrived += s.arrive(number)
+            latest = std.num.max(latest, number)
+        }
+        done = std.num.max(done, to + 1)
+    }
+    if sample is .Some(ns) { s.measure(ns) }
+    if moved { s.timeouts = 0 }
+
+    // What lies before a piece that arrived just now was sent earlier and should have been there.
+    let is_lost = false
+    for number in s.first..latest {
+        let slot = s.at(number)
+        if s.flights[slot].state != .Flying { continue }
+        s.flights[slot].misses += 1
+        // Only once: a piece that is lost again waits for the timer.
+        if s.flights[slot].misses != MISSES || s.flights[slot].times > 1 { continue }
+        s.lose(number)
+        is_lost = true
+    }
+
+    if s.recovering is .Some(until) && seen >= until { s.recovering = .None }
+    if is_lost {
+        s.is_urgent = true
+        if s.recovering is .None {
+            s.threshold = std.num.max(s.window / 2, 4 * PACKET_MAX)
+            s.window = s.threshold
+            s.grown = 0
+            s.recovering = .Some(s.next - 1)
+        }
+    } else if moved && s.recovering is .None && s.has_new() {
+        if s.window <= s.threshold {
+            s.window += std.num.min(arrived, s.window)
+        } else {
+            s.grown += arrived
+            if s.grown >= s.window {
+                s.grown -= s.window
+                s.window += PACKET_MAX
+            }
+        }
+    }
+    let room = std.bytes.load_u32_be(body, 4).to_u64()
+    s.peer_room = room - std.num.min(s.flying, room)
+    if s.first == s.next { s.timer = .None } else if moved { s.timer = .Some(now + s.wait()) }
+    s.drop_on(moved)
+    true
+}
+
+/// A piece arrived. Answers its size when that was not known.
+priv fn Sender.arrive(mut s: Sender, number: u64) -> u64 {
+    let slot = s.at(number)
+    let len = s.flights[slot].bytes.len()
+    match s.flights[slot].state {
+        .Arrived => return 0,
+        .Dropped => return 0,
+        .Flying => { s.flying -= len },
+        .Lost => { s.lost -= 1 },
+    }
+    s.flights[slot].state = .Arrived
+    s.release(s.flights[slot].stream, len)
+    len
+}
+
+/// A piece did not arrive. It is sent again, or its message given up.
+priv fn Sender.lose(mut s: Sender, number: u64) {
+    let slot = s.at(number)
+    s.flying -= s.flights[slot].bytes.len()
+    s.flights[slot].state = .Lost
+    s.lost += 1
+    s.lost_from = std.num.min(s.lost_from, number)
+    if s.can_drop && s.flights[slot].retries is .Some(retries) && s.flights[slot].times > retries {
+        s.give_up(s.flights[slot].message, number)
+    }
+}
+
+/// Gives up all of the message that a piece belongs to: its pieces lie side by side.
+priv fn Sender.give_up(mut s: Sender, message: u64, number: u64) {
+    let from = number
+    while from > s.first && s.flights[s.at(from - 1)].message == message { from -= 1 }
+    while from < s.next && s.flights[s.at(from)].message == message {
+        let slot = s.at(from)
+        let len = s.flights[slot].bytes.len()
+        if s.flights[slot].state == .Flying { s.flying -= len }
+        if s.flights[slot].state == .Lost { s.lost -= 1 }
+        if s.flights[slot].state != .Arrived && s.flights[slot].state != .Dropped { s.release(s.flights[slot].stream, len) }
+        s.flights[slot].state = .Dropped
+        s.flights[slot].bytes = []
+        from += 1
+    }
+    if s.message != message { return }
+    // What of it was not sent at all never will be.
+    let left: Option<(u16, u64, bool)> = if s.current is .Some(rest) {
+        .Some((rest.stream, rest.bytes.len() - s.cut, rest.is_ordered))
+    } else {
+        .None
+    }
+    if left is .Some(rest) {
+        s.release(rest.0, rest.1)
+        if rest.2 { s.orders[rest.0.to_u64()] = s.orders[rest.0.to_u64()].wrapping_add(1) }
+        s.current = .None
+    }
+}
+
+/// Moves past what was given up at the front, which the peer has to be told.
+priv fn Sender.drop_on(mut s: Sender, moved: bool) {
+    let to = std.num.max(s.dropped_to, s.first - 1)
+    let before = to
+    while to + 1 < s.next {
+        let state = s.flights[s.at(to + 1)].state
+        if state != .Dropped && state != .Arrived { break }
+        to += 1
+    }
+    // Only when the front itself was given up. What arrived there will be reported.
+    if s.first < s.next && s.flights[s.at(s.first)].state == .Dropped {
+        s.dropped_to = to
+        if to > before || moved { s.is_drop_due = true }
+    }
+}
+
+/// Appends what the peer has to be told of, once it is due.
+pub fn Sender.put_drops(mut s: Sender, mut out: std.bytes.Bytes) -> bool {
+    if !s.is_drop_due { return false }
+    s.is_drop_due = false
+    if s.first > s.dropped_to { return false }
+    let at = begin_chunk(mut out, FORWARD_TSN, 0)
+    out.push_u32_be(s.dropped_to.to_u32())
+    let told: Vec<(u16, u16)> = []
+    let most = (PACKET_MAX - out.len()) / 4
+    for number in s.first..s.dropped_to + 1 {
+        let slot = s.at(number)
+        if s.flights[slot].state != .Dropped || s.flights[slot].flags & 4 != 0 { continue }
+        let stream = s.flights[slot].stream
+        let i: u64 = 0
+        while i < told.len() && told[i].0 != stream { i += 1 }
+        if i < told.len() { told[i].1 = s.flights[slot].order } else if told.len() < most { told.push((stream, s.flights[slot].order)) }
+    }
+    for (stream, order) in told {
+        out.push_u16_be(stream)
+        out.push_u16_be(order)
+    }
+    end_part(mut out, at)
+    true
+}
+
+/// How long a piece took there and its report back (RFC 6298).
+priv fn Sender.measure(mut s: Sender, ns: u64) {
+    let (mean, off) = if s.smooth is .Some(smooth) {
+        let apart = if smooth.0 > ns { smooth.0 - ns } else { ns - smooth.0 }
+        ((smooth.0 * 7 + ns) / 8, (smooth.1 * 3 + apart) / 4)
+    } else {
+        (ns, ns / 2)
+    }
+    s.smooth = .Some((mean, off))
+    s.timeout = std.num.clamp(mean + 4 * off, TIMEOUT_MIN, TIMEOUT_MAX)
+}
+
+/// How long to wait for a report: twice as long each time none came, until something arrives again.
+priv fn Sender.wait(s: Sender) -> u64 { std.num.min(s.timeout << std.num.min(s.timeouts, 6), TIMEOUT_MAX) }
+
+/// No report came for too long: all that is on its way counts as lost, and the window begins anew.
+pub fn Sender.expire(mut s: Sender, now: u64) {
+    if now < (s.timer ?? now + 1) { return }
+    s.timeouts += 1
+    s.threshold = std.num.max(s.window / 2, 4 * PACKET_MAX)
+    s.window = PACKET_MAX
+    s.grown = 0
+    s.recovering = .None
+    for number in s.first..s.next {
+        let slot = s.at(number)
+        // A peer that is short of memory may let go again of what it reported ahead of a hole (RFC 9260, 6.2).
+        if s.timeouts > 2 && s.flights[slot].state == .Arrived {
+            let len = s.flights[slot].bytes.len()
+            s.buffered[s.flights[slot].stream.to_u64()] += len
+            s.total += len
+            s.flying += len
+            s.flights[slot].state = .Flying
+        }
+        if s.flights[slot].state == .Flying { s.lose(number) }
+    }
+    s.drop_on(true)
+    s.timer = if s.first == s.next { .None } else { .Some(now + s.wait()) }
+}

@@ -1,0 +1,179 @@
+/// The GPU, desktop duplication, GDI's reading and Media Foundation's encoder through the shim.
+namespace cast.win.native
+
+priv fn failed(f: cast.win.gpu.Fault) -> cast.win.gpu.Failed { cast.win.gpu.Failed { step: f.step, code: f.code } }
+
+pub layer Gpus: cast.win.gpu.Gpus needs { Native } {
+    fn open(luid: i64) -> u64 fails { cast.win.gpu.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let gpu: u64 = Native.gpu_open(luid, mut f)
+        if gpu == 0 { fail failed(f) }
+        gpu
+    }
+    fn close(gpu: u64) { Native.gpu_close(gpu) }
+    fn removed(gpu: u64) -> u32 { Native.gpu_removed(gpu) }
+    fn device(gpu: u64) -> u64 { Native.gpu_device(gpu) }
+    fn texture(gpu: u64, width: u32, height: u32) -> u64 fails { cast.win.gpu.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let texture: u64 = Native.texture(gpu, width, height, mut f)
+        if texture == 0 { fail failed(f) }
+        texture
+    }
+    fn free(texture: u64) { Native.texture_free(texture) }
+    fn upload(gpu: u64, texture: u64, pixels: [u8], stride: u32, rows: cast.win.gpu.Rows) -> bool {
+        Native.upload(gpu, texture, pixels, stride, rows.width, rows.y0, rows.y1) == 0
+    }
+    fn mirror(gpu: u64, handle: u64) -> u64 fails { cast.win.gpu.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let mirror: u64 = Native.mirror_open(gpu, handle, mut f)
+        if mirror == 0 { fail failed(f) }
+        mirror
+    }
+    fn unmirror(mirror: u64) { Native.mirror_close(mirror) }
+    fn close_handle(handle: u64) { Native.handle_close(handle) }
+    fn copy(mirror: u64, texture: u64, rows: cast.win.gpu.Rows) fails { cast.win.gpu.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        if Native.mirror_copy(mirror, texture, rows.width, rows.y0, rows.y1, mut f) != 0 { fail failed(f) }
+    }
+    fn read(mirror: u64, mut out: [u8], stride: u32, rows: cast.win.gpu.Rows) fails { cast.win.gpu.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        if Native.mirror_read(mirror, mut out, stride, rows.width, rows.y0, rows.y1, mut f) != 0 { fail failed(f) }
+    }
+}
+
+/// The most areas the shim keeps (MOST_AREAS in dup.c), and what a pointer's picture may take: more than any is.
+priv const AREAS: u64 = 1024
+priv const SHAPE: u64 = 4 << 20
+
+pub layer Duplicating: cast.win.duplicate.Duplication needs { Native, cast.win.words.Words } {
+    fn open(luid: i64, follows: bool, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let dup: u64 = Native.dup_open(luid, if follows { 1 } else { 0 }, bell.port, mut f)
+        if dup == 0 { fail cast.win.bell.Failed { why: failed(f).why() } }
+        dup
+    }
+    fn duplicate(dup: u64, gdi: str) { Native.dup_duplicate(dup, std.utf16.utf8_to_utf16(gdi)) }
+    fn take(dup: u64) { Native.dup_take(dup) }
+    fn nap(dup: u64, ms: u32) { Native.dup_nap(dup, ms) }
+    fn halt(dup: u64) { Native.dup_halt(dup) }
+    fn answer(dup: u64) -> Option<cast.win.duplicate.Answer> {
+        let a: cast.win.duplicate.Answer = cast.win.duplicate.Answer { code: 0, width: 0, height: 0 }
+        if Native.dup_answer(dup, mut a) == 0 { .None } else { .Some(a) }
+    }
+    fn areas(dup: u64) -> Vec<cast.geometry.Area> {
+        let b: Vec<u8> = Vec.filled(AREAS * 16, 0u8)
+        let count: u64 = std.num.min(Native.dup_areas(dup, mut b).to_u64(), AREAS)
+        [cast.geometry.Area {
+            x0: u32_at(b, i * 16), y0: u32_at(b, i * 16 + 4), x1: u32_at(b, i * 16 + 8), y1: u32_at(b, i * 16 + 12),
+        } for i in 0..count]
+    }
+    fn pointer(dup: u64) -> Option<cast.win.duplicate.Look> {
+        let form: cast.win.cursor.Form =
+            cast.win.cursor.Form { kind: 0, width: 0, height: 0, pitch: 0, hot_x: 0, hot_y: 0 }
+        let l: cast.win.duplicate.Look = cast.win.duplicate.Look { is_visible: 0, x: 0, y: 0, css: 0, bytes: 0, form }
+        if Native.dup_pointer(dup, mut l) == 0 { .None } else { .Some(l) }
+    }
+    fn shape(dup: u64) -> Vec<u8> {
+        // A pointer of 256 by 256 fits the first; nearly every one does.
+        for room in [256u64 * 1024, SHAPE] {
+            let out: Vec<u8> = Vec.filled(room, 0u8)
+            let size: u64 = Native.dup_shape(dup, mut out).to_u64()
+            if size > 0 {
+                out.truncate(size)
+                return out
+            }
+        }
+        []
+    }
+    fn mirror(dup: u64, width: u32, height: u32) -> u64 fails { cast.win.bell.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let handle: u64 = Native.dup_mirror(dup, width, height, mut f)
+        if handle == 0 { fail cast.win.bell.Failed { why: failed(f).why() } }
+        handle
+    }
+    fn paint(dup: u64, picture: [u8]) -> bool { Native.dup_paint(dup, picture) == 0 }
+    fn removed(dup: u64) -> u32 { Native.dup_removed(dup) }
+    fn close(dup: u64) { Native.dup_close(dup) }
+}
+
+pub layer Shots: cast.win.gdi.Shots needs { Native, cast.win.words.Words } {
+    fn open(at: cast.win.place.Geometry, every: u32, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed } {
+        let shots: u64 = Native.shots_open(at.left, at.top, at.width, at.height, every, bell.port)
+        if shots == 0 { fail cast.win.bell.Failed { why: "GDI: no thread to read the screen" } }
+        shots
+    }
+    fn take(id: u64, mut tiles: [u8]) -> cast.win.gdi.Shot {
+        let s: cast.win.gdi.Shot = cast.win.gdi.Shot { failures: 0, is_dead: 0, changed: 0 }
+        Native.shots_take(id, mut tiles, mut s)
+        s
+    }
+    fn rows(id: u64, y0: u32, y1: u32, mut out: [u8]) -> bool { Native.shots_rows(id, y0, y1, mut out) == 0 }
+    fn pointer(id: u64) -> Option<cast.win.gdi.Icon> {
+        let i: cast.win.gdi.Icon = cast.win.gdi.Icon {
+            is_visible: 0, x: 0, y: 0, css: 0, is_new: 0, hot_x: 0, hot_y: 0, color_w: 0, color_h: 0, mask_w: 0, mask_h: 0,
+        }
+        if Native.shots_pointer(id, mut i) == 0 { .None } else { .Some(i) }
+    }
+    fn bitmap(id: u64, is_mask: bool, mut out: [u8]) -> bool {
+        Native.shots_bitmap(id, if is_mask { 1 } else { 0 }, mut out) != 0
+    }
+    fn move_to(id: u64, left: i32, top: i32) { Native.shots_move(id, left, top) }
+    fn close(id: u64) { Native.shots_close(id) }
+    fn can_duplicate(luid: i64, gdi: str) -> bool { Native.dup_works(luid, std.utf16.utf8_to_utf16(gdi)) != 0 }
+}
+
+@repr(C) @derive(Copy)
+priv struct RawInfo { is_async: u32, is_low_delay: u32, is_nv12: u32, has_min_qp: u32, name: [u16; 128] }
+
+pub layer Mf: cast.win.mft.Transform needs { Native } {
+    fn found(luid: i64) -> Option<str> {
+        let name: Vec<u16> = Vec.filled(128, 0u16)
+        if Native.mft_count(luid, mut name) == 0 { .None } else { .Some(wide(name)) }
+    }
+    fn open(target: cast.win.gpu.Target, setup: cast.win.mft.Setup) -> (u64, cast.win.mft.Info) fails { cast.win.gpu.Failed } {
+        let i: RawInfo = RawInfo { is_async: 0, is_low_delay: 0, is_nv12: 0, has_min_qp: 0, name: [0; 128] }
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let id: u64 = Native.mft_open(target.gpu, target.luid, setup, mut i, mut f)
+        if id == 0 { fail failed(f) }
+        (id, cast.win.mft.Info {
+            name: wide(i.name), is_async: i.is_async != 0, is_low_delay: i.is_low_delay != 0, is_nv12: i.is_nv12 != 0,
+            has_min_qp: i.has_min_qp != 0,
+        })
+    }
+    fn close(id: u64) { Native.mft_close(id) }
+    fn header(id: u64) -> Vec<u8> {
+        let out: Vec<u8> = Vec.filled(1024, 0u8)
+        let used: u64 = Native.mft_header(id, mut out).to_u64()
+        out.truncate(if used <= out.len() { used } else { 0 })
+        out
+    }
+    fn set(id: u64, knob: cast.win.mft.Knob, value: u32) -> bool {
+        let what: u32 = match knob {
+            .Bitrate => 1,
+            .MinQp => 2,
+            .Keyframe => 3,
+        }
+        Native.mft_set(id, what, value) != 0
+    }
+    fn wait(id: u64, event: cast.win.mft.Event, ms: u32) -> bool fails { cast.win.gpu.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let came: i32 = Native.mft_wait(id, if event == .HasOutput { 1 } else { 0 }, ms, mut f)
+        if came < 0 { fail failed(f) }
+        came == 1
+    }
+    fn give(id: u64, texture: u64, time: i64, length: i64) fails { cast.win.gpu.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        if Native.mft_give(id, texture, time, length, mut f) != 0 { fail failed(f) }
+    }
+    fn output(id: u64) -> Option<cast.win.mft.Coded> fails { cast.win.gpu.Failed } {
+        let (size, is_key): (u32, u32) = (0, 0)
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        let came: i32 = Native.mft_output(id, mut size, mut is_key, mut f)
+        if came < 0 { fail failed(f) }
+        if came == 0 { .None } else { .Some(cast.win.mft.Coded { size, is_key: is_key != 0 }) }
+    }
+    fn take(id: u64, mut out: [u8]) fails { cast.win.gpu.Failed } {
+        let f: cast.win.gpu.Fault = cast.win.gpu.Fault.none()
+        if Native.mft_take(id, mut out, mut f) != 0 { fail failed(f) }
+    }
+}

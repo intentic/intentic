@@ -1,0 +1,10 @@
+/// Runs a child process with a time limit and keeps what it printed, for ic and the desktop app. See README.md.
+Package {
+    name: "bounded"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Process]
+    test_caps: [.Clock, .Env, .Fs, .Process]
+    ffi: Ffi {
+        symbols: ["CloseHandle", "GetExitCodeProcess", "OpenProcess", "kill"]
+    }
+}

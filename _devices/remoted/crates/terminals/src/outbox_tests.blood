@@ -1,0 +1,76 @@
+namespace terminals.outbox
+
+priv fn bytes(text: str) -> Taken { .Bytes(std.bytes.of_str(text)) }
+
+priv fn snapshot(mut o: Outbox, text: str) {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str(text)
+    o.snapshot(move out)
+}
+
+test "a viewer that falls behind drops its backlog and asks once for a snapshot" {
+    let outbox: Outbox = Outbox.new()
+    let much: Vec<u8> = Vec.filled(OUTBOX_HIGH + 1, 'x')
+    outbox.output(much)
+    outbox.output("lost while stalled")
+    assert outbox.has_more()
+    assert outbox.take(16) == .Resync
+    outbox.output("lost while resyncing")
+    assert !outbox.has_more()
+    assert outbox.take(16) == .Nothing
+    snapshot(mut outbox, "screen")
+    outbox.output("+live")
+    assert outbox.take(64) == bytes("screen+live")
+}
+
+test "the grid goes before the bytes and the end after them" {
+    let outbox: Outbox = Outbox.new()
+    outbox.output("abc")
+    outbox.end(Ended { code: 0, reason: .None })
+    outbox.end(Ended { code: 1, reason: .Some("later") })
+    outbox.grid(100, 30)
+    assert outbox.take(2) == .Grid { cols: 100, rows: 30 }
+    assert outbox.take(2) == bytes("ab")
+    assert outbox.take(2) == bytes("c")
+    assert outbox.take(2) == .Ended(Ended { code: 0, reason: .None })
+    assert outbox.take(2) == .Ended(Ended { code: 0, reason: .None })
+}
+
+test "what runs in front follows the bytes queued before it and the newest wins" {
+    let outbox: Outbox = Outbox.new()
+    snapshot(mut outbox, "screen")
+    outbox.foreground(.Some("sleep"))
+    outbox.output("+live")
+    outbox.foreground(.Some("vim"))
+    assert outbox.take(4) == bytes("scre")
+    assert outbox.take(64) == bytes("en")
+    assert outbox.take(64) == .Foreground(.Some("vim"))
+    assert outbox.take(64) == bytes("+live")
+    outbox.foreground(.None)
+    assert outbox.take(64) == .Foreground(.None)
+    assert outbox.take(64) == .Nothing
+    // A snapshot replacing the queue sends it first.
+    outbox.output("old")
+    outbox.foreground(.Some("top"))
+    snapshot(mut outbox, "new")
+    assert outbox.take(64) == .Foreground(.Some("top"))
+    assert outbox.take(64) == bytes("new")
+}
+
+test "a viewer that keeps up does not make the buffer grow" {
+    let outbox: Outbox = Outbox.new()
+    let part: Vec<u8> = Vec.filled(1000, 'x')
+    for _ in 0..5000 {
+        outbox.output(part)
+        // Always a little behind.
+        assert outbox.take(if outbox.len() > 1500 { 1400 } else { 600 }) != .Nothing
+    }
+    assert outbox.bytes.cap() < 65536
+}
+
+test "nothing is taken in place of bytes when the most is none" {
+    let outbox: Outbox = Outbox.new()
+    outbox.output("ab")
+    assert outbox.take(0) == bytes("")
+    assert outbox.take(9) == bytes("ab")
+}

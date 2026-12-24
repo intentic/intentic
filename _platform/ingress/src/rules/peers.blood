@@ -1,0 +1,97 @@
+/// Who the other edge machines are. A peer is an address and two ports: the public one a forwarded request is routed on by
+/// Host, and the internal one the holds protocol speaks on. A static list and Fly's internal DNS produce the same shape.
+namespace ingress.peers
+
+/// Bounds how stale the machine set gets; one local lookup, so cheap.
+pub const FLY_POLL_EVERY: u64 = 10_000_000_000
+
+@derive(Eq, Show, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Peer { pub host: str, pub port: u16, pub internal_port: u16 }
+
+/// Identity for map keys: one host on two ports is two peers.
+pub fn Peer.key(p: Peer) -> str { "${p.host}|${p.port}|${p.internal_port}" }
+
+/// `host:port` as an address spells it, an IPv6 literal bracketed.
+pub fn Peer.address(p: Peer, port: u16) -> str { if p.host.contains(":") { "[${p.host}]:$port" } else { "${p.host}:$port" } }
+
+/// An entry of `INGRESS_PEERS` that is no peer.
+@derive(Eq, Show)
+pub struct NotPeer { pub entry: str }
+
+pub fn NotPeer.message(refused: NotPeer) -> str { "INGRESS_PEERS entry \"${refused.entry}\" is not host[:port[:internalPort]]" }
+
+/// `host[:port[:internalPort]]`, comma-separated, an IPv6 literal bracketed (`[fdaa::1]:8080:8081`), in the order of their
+/// keys and each once; a malformed entry is an error, so a typo is a boot failure rather than a peer silently dropped.
+pub fn parse_list(list: str, port: u16, internal_port: u16) -> Vec<Peer> fails { NotPeer } {
+    let found: Vec<Peer> = []
+    for part in list.split(",") {
+        let entry: str = part.trim()
+        if entry == "" { continue }
+        match parse_entry(entry, port, internal_port) {
+            .Some(peer) => found.push(peer.clone()),
+            .None => fail NotPeer { entry },
+        }
+    }
+    found
+}
+
+priv fn parse_entry(entry: str, port: u16, internal_port: u16) -> Option<Peer> {
+    let whole: [u8] = entry
+    let bracketed: bool = whole.starts_with(b"[")
+    let from: u64 = if bracketed { 1 } else { 0 }
+    let until: u64 = std.bytes.find_byte(whole, from, whole.len(), if bracketed { ']' } else { ':' })
+    if until == from || (bracketed && until == whole.len()) { return .None }
+    let ports: str = if bracketed { entry[until + 1..].clone() } else { entry[until..].clone() }
+    let numbers: Vec<u16> = []
+    if ports != "" {
+        let parts: Vec<str> = ports.split(":")
+        // What stands before the first colon is nothing, or it is no port list.
+        if parts[0] != "" { return .None }
+        for number in parts.view_of()[1..] {
+            match ingress.config.port_number(number) {
+                .Ok(read) => numbers.push(read),
+                .Err(_) => return .None,
+            }
+        }
+    }
+    if numbers.len() > 2 { return .None }
+    .Some(Peer {
+        host: entry[from..until].clone(),
+        port: if numbers.len() > 0 { numbers[0] } else { port },
+        internal_port: if numbers.len() > 1 { numbers[1] } else { internal_port },
+    })
+}
+
+/// A set in the order of its keys, each peer once.
+pub fn sorted(move peers: Vec<Peer>) -> Vec<Peer> {
+    let all: Vec<Peer> = move peers
+    all.sort_by { a, b => a.key().cmp(b.key()) }
+    all.dedup()
+    all
+}
+
+/// The machines of a Fly app, from `<app>.internal`, this one left out by its private address.
+pub struct FlyPeers {
+    pub app: str
+    priv this: Option<std.sys.IpAddr>
+    priv port: u16
+    priv internal_port: u16
+}
+
+pub fn FlyPeers.new(app: str, this: str, port: u16, internal_port: u16) -> FlyPeers {
+    FlyPeers { app: app.clone(), this: (try std.sys.IpAddr.parse(this)).ok(), port, internal_port }
+}
+
+/// The name whose IPv6 addresses are the app's machines.
+pub fn FlyPeers.name(f: FlyPeers) -> str { "${f.app}.internal" }
+
+/// The machine set one answer from DNS names. IPv6 alone counts: Fly's private network has nothing else.
+pub fn FlyPeers.named_by(f: FlyPeers, addresses: [std.sys.IpAddr]) -> Vec<Peer> {
+    let found: Vec<Peer> = []
+    for address in addresses {
+        if address is .V4(_) || f.this == .Some(address) { continue }
+        found.push(Peer { host: address.text(), port: f.port, internal_port: f.internal_port })
+    }
+    sorted(move found)
+}

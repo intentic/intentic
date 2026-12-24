@@ -1,0 +1,181 @@
+namespace fetch
+
+/// How `Http.Live` works for all its requests.
+pub struct Options {
+    /// The `User-Agent` of a request without one.
+    pub agent: str = ""
+    /// The proxy to go through. `Proxies.of_environment` has what the user set, and nothing reads it unasked.
+    pub proxies: Proxies = Proxies {}
+    /// Whom to trust, and how to speak TLS. `verify` is each request's own.
+    pub tls: awslc.tls.ClientOptions = awslc.tls.ClientOptions { alpn: ["http/1.1"] }
+    /// How long a connection is kept for the next request to the same server, in nanoseconds.
+    pub idle_age: u64 = 15_000_000_000
+    pub idle_per_host: u64 = 3
+    pub idle_most: u64 = 10
+}
+
+/// What the requests of one pool share.
+struct Held {
+    /// Connections put by, the oldest first.
+    kept: Vec<Kept>
+    /// Made when first needed: loading the roots takes milliseconds.
+    trusts: Vec<Trust>
+    /// The requests that are under way and not in a call.
+    busy: Vec<Busy>
+    next: u64
+}
+
+struct Trust {
+    verify: awslc.tls.Verify
+    config: awslc.tls.Config
+}
+
+struct Busy {
+    id: u64
+    live: Live
+}
+
+struct Kept {
+    /// What it leads to, and how.
+    key: str
+    line: Line
+    until: u64
+}
+
+/// Connections, trust and settings that threads share, each with a `Http.Over` of its own. The last `release` closes what is
+/// kept.
+pub struct Pool {
+    held: Shared<Mutex<Held>>
+    options: Options
+}
+
+pub fn Pool.new(move options: Options) -> Pool {
+    Pool { held: Shared.new_mutex(Held { kept: [], trusts: [], busy: [], next: 0 }), options }
+}
+
+/// Another handle on the same pool, for another thread.
+pub fn Pool.share(pool: Pool) -> Pool { Pool { held: pool.held.share(), options: pool.options.clone() } }
+
+pub fn Pool.release(move pool: Pool) needs { std.sys.Net, std.sys.Poll, awslc.tls.Native } {
+    let Pool { held, options: _ } = move pool
+    release_held(move held)
+}
+
+fn Pool.forget(pool: Pool) needs { std.sys.Net, std.sys.Poll, awslc.tls.Native } {
+    close_all(Shared.with_mutex(pool.held, |mut held| std.mem.take(mut held.kept)))
+}
+
+priv fn release_held(move held: Shared<Mutex<Held>>) needs { std.sys.Net, std.sys.Poll, awslc.tls.Native } {
+    Shared.release_mutex_with(move held, |move held| {
+        let Held { kept, trusts, busy, next: _ } = move held
+        for one in move busy {
+            let Busy { id: _, live } = move one
+            live.drop()
+        }
+        close_all(move kept)
+        for one in move trusts {
+            let Trust { verify: _, config } = move one
+            config.release()
+        }
+    })
+}
+
+fn add_busy(held: Shared<Mutex<Held>>, move live: Live) -> u64 {
+    Shared.with_mutex(held, |mut held| {
+        held.next += 1
+        held.busy.push(Busy { id: held.next, live })
+        held.next
+    })
+}
+
+/// Takes a request out for a call, so that nobody waits for its network with the lock held. `give_back` returns it.
+fn take_busy(held: Shared<Mutex<Held>>, id: u64) -> Live fails { Error } {
+    let found = Shared.with_mutex(held, |mut held| {
+        let at = held.busy.len()
+        for i in 0..held.busy.len() {
+            if held.busy[i].id == id { at = i }
+        }
+        held.busy.try_remove(at)
+    })
+    match move found {
+        .Some(one) => {
+            let Busy { id: _, live } = move one
+            live
+        },
+        .None => fail Error.Protocol("the exchange is not this layer's"),
+    }
+}
+
+fn give_back(held: Shared<Mutex<Held>>, id: u64, move live: Live) { Shared.with_mutex(held, |mut held| held.busy.push(Busy { id, live })) }
+
+priv fn close_all(move kept: Vec<Kept>) needs { std.sys.Net, std.sys.Poll, awslc.tls.Native } {
+    for one in move kept {
+        let Kept { key: _, line, until: _ } = move one
+        line.close()
+    }
+}
+
+/// The TLS configuration for a request, shared by all of its kind.
+fn config_for(held: Shared<Mutex<Held>>, options: Options, verify: awslc.tls.Verify) -> awslc.tls.Config needs { awslc.tls.Native } fails { Error } {
+    Shared.with_mutex(held, |mut held| {
+        for one in held.trusts {
+            if one.verify == verify { return one.config.share() }
+        }
+        let config = awslc.tls.Config.client(awslc.tls.ClientOptions { verify, ..options.tls.clone() }) catch { why => fail Error.BadUrl(why.message) }
+        let shared = config.share()
+        held.trusts.push(Trust { verify, config })
+        shared
+    })
+}
+
+/// The youngest connection to `key` that was put by and still stands, if there is one.
+fn take_kept(held: Shared<Mutex<Held>>, key: str) -> Option<Line> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } {
+    loop {
+        let now = std.sys.Clock.now()
+        let (old, found) = Shared.with_mutex(held, |mut held| {
+            let old: Vec<Kept> = []
+            // The oldest come first.
+            while held.kept.len() > 0 && held.kept[0].until <= now {
+                if held.kept.try_remove(0) is .Some(one) { old.push(move one) }
+            }
+            let at = held.kept.len()
+            for i in 0..held.kept.len() {
+                if held.kept[i].key == key { at = i }
+            }
+            (move old, held.kept.try_remove(at))
+        })
+        close_all(move old)
+        match move found {
+            .None => return .None,
+            .Some(one) => {
+                let Kept { key: _, line, until: _ } = move one
+                if line.is_quiet() { return .Some(move line) }
+                line.close()
+            },
+        }
+    }
+}
+
+/// Puts a connection by for the next request to `key`, and closes the oldest ones when there are too many.
+fn put_by(held: Shared<Mutex<Held>>, options: Options, key: str, move line: Line) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } {
+    let until = std.sys.Clock.now().saturating_add(options.idle_age)
+    let spare = Shared.with_mutex(held, |mut held| {
+        let spare: Vec<Kept> = []
+        held.kept.push(Kept { key: key.clone(), line, until })
+        let same: u64 = 0
+        let all: u64 = 0
+        let at = held.kept.len()
+        while at > 0 {
+            at -= 1
+            let is_same = held.kept[at].key == key
+            if is_same { same += 1 }
+            all += 1
+            if (is_same && same > options.idle_per_host) || all > options.idle_most {
+                all -= 1
+                if held.kept.try_remove(at) is .Some(one) { spare.push(move one) }
+            }
+        }
+        spare
+    })
+    close_all(move spare)
+}

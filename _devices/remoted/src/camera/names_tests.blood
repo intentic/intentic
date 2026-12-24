@@ -1,0 +1,64 @@
+namespace remoted.camera
+
+priv fn windows_control(id: str) -> Option<WindowsControl> {
+    for control in windows_controls() { if control.id == id { return .Some(control.clone()) } }
+    .None
+}
+
+test "windows' controls carry the contract's ids once each" {
+    let ids: std.Set<str> = std.Set.new<str>()
+    let all: Vec<WindowsControl> = windows_controls()
+    for control in all {
+        // Every id is one the contract's pattern takes.
+        for i in 0..control.id.len() { assert control.id.byte(i) == '-' || std.text.is_ascii_lower(control.id.byte(i)) }
+        assert !ids.contains(control.id)
+        ids.insert(control.id.clone())
+    }
+    assert all.len() == 18
+    assert windows_control("exposure") == .Some(WindowsControl { interface: .CameraControl, property: 4, id: "exposure", label: "Exposure", unit: .Some("log2 s") })
+    assert windows_control("focus") == .Some(WindowsControl { interface: .CameraControl, property: 6, id: "focus", label: "Focus", unit: .Some("mm") })
+    assert windows_control("gain") == .Some(WindowsControl { interface: .ProcAmp, property: 9, id: "gain", label: "Gain", unit: .None })
+    let .Some(line) = windows_control("power-line-frequency") else { assert false }
+    assert line.property == 13 && windows_control("led") is .None
+}
+
+test "a windows control's type and menu follow its range" {
+    assert windows_control_type("backlight-compensation", 0, 1) == .Boolean
+    assert windows_control_type("backlight-compensation", 0, 2) == .Range
+    assert windows_control_type("power-line-frequency", 0, 2) == .Menu
+    assert power_line_options(1, 2) == [Choice { value: 1, label: "50 Hz" }, Choice { value: 2, label: "60 Hz" }]
+    assert power_line_options(0, 3).len() == 4
+}
+
+test "subtypes by fourcc put the camera's jpeg first and leave the rest out" {
+    assert subtype(std.bytes.load_u32_le(b"MJPG", 0)) == .Some(Subtype { encoding: .Mjpeg, layout: .Jpeg, place: 0 })
+    assert subtype(std.bytes.load_u32_le(b"YUY2", 0)) == .Some(Subtype { encoding: .Raw, layout: .Yuy2, place: 0 })
+    assert subtype(std.bytes.load_u32_le(b"NV12", 0)) == .Some(Subtype { encoding: .Raw, layout: .Nv12, place: 1 })
+    assert subtype(0x32) == .Some(Subtype { encoding: .Raw, layout: .Gray, place: 2 })
+    // RGB24 is not taken.
+    assert subtype(std.bytes.load_u32_le(b"H264", 0)) is .None && subtype(20) is .None
+}
+
+test "windows hello's camera is infrared and a webcam colour" {
+    for (name, is_sensor, kind) in [
+        ("ASUS IR camera", true, Kind.Infrared), ("Integrated IR Camera", false, .Infrared), ("ASUS FHD webcam", false, .Color),
+        ("HD Pro Webcam C920", false, .Color), ("Intel RealSense Depth", true, .Infrared), ("Front RGB sensor", true, .Color),
+        // IR as a word, not the beginning of one.
+        ("Irene's camera", false, .Color), ("Camera (IR)", false, .Infrared), ("", true, .Infrared),
+    ] { assert windows_kind(name, is_sensor) == kind }
+}
+
+test "one device under two categories is one path" {
+    let video: str = r"\\?\USB#VID_13D3&PID_56EB&MI_00#6&2b9c7f6e&0&0000#{e5323777-f976-4f5b-9b55-b94699c46e44}\GLOBAL"
+    let sensor: str = r"\\?\usb#vid_13d3&pid_56eb&mi_00#6&2b9c7f6e&0&0000#{24e552d7-6523-47f7-a647-d3465bf1f5ca}\global"
+    assert windows_device_path(video) == r"\\?\usb#vid_13d3&pid_56eb&mi_00#6&2b9c7f6e&0&0000"
+    assert windows_device_path(video) == windows_device_path(sensor)
+    assert windows_device_path("plain") == "plain" && windows_device_path("") == "" && windows_device_path("#{a#{b") == "#{a"
+}
+
+test "the privacy settings say which one refuses" {
+    assert consent_reason(.Some("Allow"), .Some("Allow"), .Some("Allow")) is .None && consent_reason(.None, .None, .None) is .None
+    assert (consent_reason(.Some("Deny"), .Some("Allow"), .None) ?? "").contains("this computer")
+    assert (consent_reason(.None, .Some("deny"), .None) ?? "").contains("this user")
+    assert (consent_reason(.None, .Some("Allow"), .Some("Deny")) ?? "").contains("desktop apps")
+}

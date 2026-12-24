@@ -32,12 +32,12 @@ import { remotedAudio } from "./remoted-audio.js";
    this file keeps to what a Linux box with PulseAudio has. */
 
 const ROOT = repoRoot(import.meta.url);
-const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(ROOT, "_sandbox/netd/target/debug/intentic-netd");
-const REMOTED = process.env["INTENTIC_REMOTED_BINARY"] ?? join(ROOT, "_devices/remoted/target/debug/intentic-remoted");
+const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(ROOT, "_sandbox/netd/dist-bin/intentic-netd");
+const REMOTED = process.env["INTENTIC_REMOTED_BINARY"] ?? join(ROOT, "_devices/remoted/dist-bin/intentic-remoted-linux-amd64");
 const has = (program: string): boolean => spawnSync("sh", ["-c", `command -v ${program}`]).status === 0;
 const built = requires(
     existsSync(NETD) && existsSync(REMOTED) && has("pulseaudio") && has("paplay") && has("pactl"),
-    `netd's and intentic-remoted's builds at ${NETD} and ${REMOTED} (cargo build in _sandbox/netd and _devices/remoted), and PulseAudio's pulseaudio, paplay and pactl`,
+    `netd's and intentic-remoted's builds at ${NETD} and ${REMOTED} (_tools/blood/build.sh linux-x64 netd.main _sandbox/netd/dist-bin/intentic-netd, and build-remoted.sh linux-x64), and PulseAudio's pulseaudio, paplay and pactl`,
     { absentOnCi: "the netd lane builds both binaries but its runner has no PulseAudio; the sandbox image carries it" },
 );
 

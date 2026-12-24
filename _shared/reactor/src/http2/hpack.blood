@@ -1,0 +1,215 @@
+/// Header lists as HTTP/2 packs them (HPACK, RFC 7541). Reader and writer each keep a table of the fields that went by, and
+/// the two ends stay in step only as long as every list is read to its end, wanted or not.
+namespace reactor.http2
+
+/// Bytes that are no header list, or refer to a field nobody sent. The table is of no use from here on, and neither is the
+/// connection.
+@derive(Copy, Eq, Show)
+pub struct BadList {}
+
+pub struct Unpacker {
+    priv table: Table
+    /// The field read last, and whether whoever sent it wants it kept out of every table on its way.
+    priv name: std.bytes.Bytes
+    priv value: std.bytes.Bytes
+    priv guarded: bool
+    /// A field of the list at hand has been read.
+    priv begun: bool
+}
+
+fn Unpacker.new() -> Unpacker {
+    Unpacker { table: Table.new(), name: std.bytes.Bytes.new(), value: std.bytes.Bytes.new(), guarded: false, begun: false }
+}
+
+/// Reads the field of the list in `block` that begins at `at`, and leaves it in `name` and `value`. False when the list is
+/// over. A few bytes can stand for a very long field, so a list that is not `wanted` any more is read without copying what
+/// it refers to.
+fn Unpacker.next(mut u: Unpacker, block: [u8], mut at: u64, wanted: bool) -> bool fails { BadList } {
+    if at == 0 { u.begun = false }
+    u.guarded = false
+    while at < block.len() {
+        let first: u8 = block[at]
+        if first >= 0x20 && first < 0x40 {
+            // A new size for the table, which only the start of a list may set.
+            let most: u64 = read_number(block, mut at, 5)?
+            if u.begun || most > TABLE_BYTES { fail BadList {} }
+            u.table.resize(most)
+            continue
+        }
+        u.begun = true
+        u.name.clear()
+        u.value.clear()
+        if first >= 0x80 {
+            // A field that is in a table, whole.
+            let index: u64 = read_number(block, mut at, 7)?
+            if index == 0 || index >= 62 + u.table.len() { fail BadList {} }
+            if wanted && index < 62 {
+                u.name.push_str(known_name(index - 1))
+                u.value.push_str(known_value(index - 1))
+            } else if wanted {
+                u.name.push_bytes(u.table.name_at(index - 62))
+                u.value.push_bytes(u.table.value_at(index - 62))
+            }
+            return true
+        }
+        let index: u64 = read_number(block, mut at, if first >= 0x40 { 6 } else { 4 })?
+        if index >= 62 + u.table.len() { fail BadList {} }
+        if index == 0 {
+            read_text(block, mut at, mut u.name)?
+        } else if index < 62 {
+            u.name.push_str(known_name(index - 1))
+        } else {
+            u.name.push_bytes(u.table.name_at(index - 62))
+        }
+        read_text(block, mut at, mut u.value)?
+        u.guarded = first >= 0x10 && first < 0x20
+        if first >= 0x40 { u.table.keep(u.name, u.value) }
+        return true
+    }
+    // What one long list needed is not worth keeping for the next.
+    if u.name.cap() > RESTING { u.name = std.bytes.Bytes.new() }
+    if u.value.cap() > RESTING { u.value = std.bytes.Bytes.new() }
+    false
+}
+
+priv const RESTING: u64 = 1024
+
+/// Reads a number whose first `bits` bits share a byte with something else.
+priv fn read_number(block: [u8], mut at: u64, bits: u64) -> u64 fails { BadList } {
+    if at >= block.len() { fail BadList {} }
+    let most: u64 = (1u64 << bits) - 1
+    let number: u64 = block[at].to_u64() & most
+    at += 1
+    if number < most { return number }
+    // Four more bytes say more than any length or index here may be.
+    for i in 0u64..4 {
+        if at >= block.len() { fail BadList {} }
+        let byte: u64 = block[at].to_u64()
+        at += 1
+        number += (byte & 127) << (7 * i)
+        if byte < 128 { return number }
+    }
+    fail BadList {}
+}
+
+priv fn read_text(block: [u8], mut at: u64, mut out: std.bytes.Bytes) fails { BadList } {
+    if at >= block.len() { fail BadList {} }
+    let packed: bool = block[at] >= 0x80
+    let length: u64 = read_number(block, mut at, 7)?
+    if length > block.len() - at { fail BadList {} }
+    let text: [u8] = block[at..at + length]
+    at += length
+    if packed {
+        if !unpack(text, mut out) { fail BadList {} }
+    } else {
+        out.push_bytes(text)
+    }
+}
+
+pub struct Packer {
+    priv table: Table
+    /// Where a field, or a field of some name, went into the table last, by a hash of its text: one more than its number
+    /// there, and 0 for none. It is a guess that a comparison confirms, so that no list is ever searched.
+    priv spots: Vec<u32>
+    /// The reader has to hear of a new size: the smallest since the last list, and the one that holds.
+    priv resized: Option<(u64, u64)>
+}
+
+priv const SPOT_COUNT: u64 = 128
+
+fn Packer.new() -> Packer { Packer { table: Table.new(), spots: [], resized: .None } }
+
+/// The reader changed what its table may hold. This one never makes use of more than `TABLE_BYTES`.
+fn Packer.resize(mut p: Packer, allowed: u64) {
+    let most: u64 = least(allowed, TABLE_BYTES)
+    let smallest: u64 = if p.resized is .Some((low, _)) { least(low, most) } else { most }
+    if p.resized is .None && most == p.table.most { return }
+    p.resized = .Some((smallest, most))
+    p.table.resize(most)
+}
+
+/// Starts a list.
+fn Packer.begin(mut p: Packer, mut out: std.bytes.Bytes) {
+    if p.resized is .Some((smallest, most)) {
+        if smallest < most { push_number(mut out, 5, 0x20, smallest) }
+        push_number(mut out, 5, 0x20, most)
+        p.resized = .None
+    }
+}
+
+/// Appends a field. A `guarded` one is kept out of every table from here to where it is read, and so is one whose name says
+/// that it is a secret: what a table holds shows in the length of what follows (RFC 7541, 7.1).
+fn Packer.push(mut p: Packer, name: [u8], value: [u8], guarded: bool, mut out: std.bytes.Bytes) {
+    let known: Option<u64> = find_known(name)
+    if known is .Some(at) && find_value(at, value) is .Some(i) {
+        push_number(mut out, 7, 0x80, i + 1)
+        return
+    }
+    let secret: bool = guarded || (known is .Some(at) && is_secret(at))
+    if secret || (known is .Some(at) && is_passing(at)) || (name.len() + value.len() + FIELD_BYTES) > p.table.most / 2 {
+        let named: u64 = if known is .Some(at) { at + 1 } else { p.name_index(name) }
+        push_number(mut out, 4, if secret { 0x10 } else { 0 }, named)
+        if named == 0 { push_text(mut out, name) }
+        push_text(mut out, value)
+        return
+    }
+    let whole: u64 = spot_of(name, value)
+    if p.at_spot(whole) is .Some(i) && p.table.name_at(i).eq(name) && p.table.value_at(i).eq(value) {
+        push_number(mut out, 7, 0x80, i + 62)
+        return
+    }
+    let named: u64 = if known is .Some(at) { at + 1 } else { p.name_index(name) }
+    push_number(mut out, 6, 0x40, named)
+    if named == 0 { push_text(mut out, name) }
+    push_text(mut out, value)
+    p.table.keep(name, value)
+    if p.spots.len() == 0 { p.spots = Vec.filled(SPOT_COUNT, 0u32) }
+    // The numbers would take four thousand million fields to run out, and a guess that is wrong costs a few bytes.
+    let serial: u32 = ((p.table.serial_at(0) + 1) & 0xffff_ffff).to_u32()
+    p.spots[whole] = serial
+    if known is .None { p.spots[spot_of(name, b"")] = serial }
+}
+
+/// The index of a field in the table with this name, or 0.
+priv fn Packer.name_index(p: Packer, name: [u8]) -> u64 {
+    if p.at_spot(spot_of(name, b"")) is .Some(i) && p.table.name_at(i).eq(name) { i + 62 } else { 0 }
+}
+
+priv fn Packer.at_spot(p: Packer, spot: u64) -> Option<u64> {
+    if p.spots.len() == 0 || p.spots[spot] == 0 { return .None }
+    p.table.place_of(p.spots[spot].to_u64() - 1)
+}
+
+@inline
+priv fn spot_of(name: [u8], value: [u8]) -> u64 {
+    std.hash.wyhash(value, std.hash.wyhash(name, 0)) % SPOT_COUNT
+}
+
+priv fn push_number(mut out: std.bytes.Bytes, bits: u64, flags: u8, number: u64) {
+    let most: u64 = (1u64 << bits) - 1
+    if number < most {
+        out.push_byte(flags | number.to_u8())
+        return
+    }
+    out.push_byte(flags | most.to_u8())
+    let rest: u64 = number - most
+    while rest >= 128 {
+        out.push_byte(((rest & 127) | 128).to_u8())
+        rest = rest >> 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+priv fn push_text(mut out: std.bytes.Bytes, text: [u8]) {
+    let packed: u64 = packed_len(text)
+    if packed < text.len() {
+        push_number(mut out, 7, 0x80, packed)
+        pack(text, mut out)
+    } else {
+        push_number(mut out, 7, 0, text.len())
+        out.push_bytes(text)
+    }
+}
+
+@inline
+priv fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }

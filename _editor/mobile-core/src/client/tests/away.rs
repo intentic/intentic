@@ -1,0 +1,118 @@
+//! The person signs out, or puts the phone away, while the client is at work.
+
+use super::fake::{Reply, json};
+use super::*;
+use crate::client::SessionState;
+
+fn signed_out(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Session {
+            state: SessionState::SignedOut
+        }
+    )
+}
+
+fn slow(body: impl Into<String>) -> Reply {
+    Reply::Slow(Duration::from_millis(600), Box::new(json(body)))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_under_way_at_a_sign_out_is_neither_kept_nor_said() {
+    let mut stage = Stage::new();
+    stage.live("sbx_1", &[agent("cnv_1", "idle")]).await;
+    // Under way: the sandboxes, a conversation's page, the board after a new start of the link, and a write's answer.
+    let list = serde_json::json!({ "sandboxes": [{
+        "id": "sbx_1", "name": "Private", "daemonUrl": format!("{}/sbx_1", stage.fake.base),
+        "lastSeenAt": null, "providedAddress": false, "tier": "owner",
+    }] });
+    stage
+        .fake
+        .on("GET", "/rpc/sandbox/list", slow(list.to_string()));
+    stage.fake.on(
+        "GET",
+        "/sbx_1/agents/cnv_1/transcript",
+        slow(r#"{"messages":[{"role":"user","text":"Private","run":"r0"}],"from":0,"more":false}"#),
+    );
+    let card = serde_json::to_string(&agent("cnv_1", "idle")).unwrap();
+    stage.fake.on(
+        "POST",
+        "/sbx_1/agents/unarchive",
+        slow(format!(r#"{{"moved":[{card}],"rev":2}}"#)),
+    );
+    let calls = [
+        stage.begin(Request::RefreshSandboxes),
+        stage.begin(Request::Restore {
+            agents: vec!["cnv_1".into()],
+        }),
+    ];
+    stage.done(open("cnv_1")).await;
+    for path in [
+        "/rpc/sandbox/list",
+        "/sbx_1/agents/cnv_1/transcript",
+        "/sbx_1/agents/unarchive",
+    ] {
+        let known = if path == "/rpc/sandbox/list" { 2 } else { 1 };
+        stage.fake.expect(path, known).await;
+    }
+    stage.done(Request::SignOut).await;
+    for call in calls {
+        let outcome = call.await.unwrap();
+        assert!(matches!(outcome, Outcome::Failed { .. }), "{outcome:?}");
+    }
+    let mut heard = stage.during(Duration::from_millis(1000)).await;
+    let end = heard.iter().position(signed_out).expect("the sign-out");
+    let after = heard.split_off(end + 1);
+    for event in &after {
+        let nothing =
+            matches!(event, Event::Sandboxes { sandboxes, open: None } if sandboxes.is_empty());
+        assert!(nothing, "said after the sign-out: {event:?}");
+    }
+    let client = stage.client;
+    for key in ["sandboxes", "open", "email", "board:sbx_1", "counts:sbx_1"] {
+        let kept: Option<String> = client.stored(|store| store.get(key));
+        assert_eq!(kept, None, "{key} was kept");
+    }
+    for key in ["platform", "sandbox:sbx_1"] {
+        let kept: Option<String> = client.stored(|store| store.secret(key));
+        assert!(kept.is_none(), "{key} was kept");
+    }
+    assert!(stage.text("cnv_1", 0).is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_next_account_signs_in_over_nothing_of_the_one_before() {
+    let mut stage = Stage::new();
+    stage.live("sbx_1", &[agent("cnv_1", "idle")]).await;
+    stage.done(Request::SignOut).await;
+    stage.heard();
+    stage.live("sbx_2", &[agent("cnv_2", "idle")]).await;
+    for event in stage.heard() {
+        if let Event::Board { sandbox, .. } = &event {
+            assert_eq!(sandbox, "sbx_2");
+        }
+    }
+    assert_eq!(stage.client.roster("sbx_1").len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_link_is_held_while_the_app_is_out_of_sight() {
+    let mut stage = Stage::new();
+    stage.platform(&["sbx_1", "sbx_2"]);
+    stage.up("sbx_1", &[]);
+    stage.up("sbx_2", &[]);
+    stage.done(Request::Visible { visible: false }).await;
+    stage.sign_in().await;
+    stage
+        .done(Request::OpenSandbox {
+            sandbox: "sbx_2".into(),
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(stage.fake.count("/sbx_1/events"), 0);
+    assert_eq!(stage.fake.count("/sbx_2/events"), 0);
+    stage.done(Request::Visible { visible: true }).await;
+    stage.link(LinkState::Live).await;
+    stage.fake.expect("/sbx_2/events", 1).await;
+    assert_eq!(stage.fake.count("/sbx_1/events"), 0);
+}

@@ -1,5 +1,5 @@
 // The DataChannel's cuts, both ways: castd's long video message joined back byte for byte before the decoder, and the
-// viewer's long JSON cut into chunks castd joins (castd's src/rtc/chunk.rs holds the other half of each).
+// viewer's long JSON cut into chunks castd joins (castd's cast-rtc/src/viewer.blood holds the other half of each).
 import { MEDIA_HEADER_LEN, RTC_MESSAGE_MAX } from "@intentic/sandbox-contract/browser-wire";
 import { readMediaHeader, readVideo, rectPayload, writeMediaMessage } from "./mediaHeader";
 import { inputMessages, mediaJoiner } from "./mediaRtcWire";
@@ -16,7 +16,7 @@ const message = (id: number, length: number): Uint8Array<ArrayBuffer> => {
     return bytes;
 };
 
-// castd's chunk.rs, restated: each chunk the header with its index and count, then the next slice.
+// castd's viewer.blood, restated: each chunk the header with its index and count, then the next slice.
 const castdChunks = (whole: Uint8Array<ArrayBuffer>): ArrayBuffer[] => {
     const slice = RTC_MESSAGE_MAX - MEDIA_HEADER_LEN;
     const payload = whole.subarray(MEDIA_HEADER_LEN);

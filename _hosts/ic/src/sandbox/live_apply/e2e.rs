@@ -204,6 +204,7 @@ fn round(zstd: bool) {
 #[test]
 #[ignore = "needs Docker and debian:trixie: cargo test live_apply_end_to_end -- --ignored"]
 fn live_apply_end_to_end() {
+    crate::world::use_the_real_docker();
     round(true);
     round(false);
 }

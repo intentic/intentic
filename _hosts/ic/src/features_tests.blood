@@ -1,0 +1,13 @@
+namespace ic.features
+
+test "the features ic says it has are the contracts golden list" {
+    provide { std.sys.SystemFs, std.sys.Clock.Fixed, ic.answer.Kept, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let golden = std.sys.Fs.read_text("_shared/sandbox-contract/golden/ic-features.json")?
+        run(true)
+        let said = ic.answer.Capture.take().stdout.to_str()?
+        assert ic.json.parse(said) == ic.json.parse(golden)
+        assert said.ends_with("}\n")
+        run(false)
+        assert ic.answer.Capture.take().stdout.to_str()?.lines() == FEATURES.to_vec()
+    }
+}

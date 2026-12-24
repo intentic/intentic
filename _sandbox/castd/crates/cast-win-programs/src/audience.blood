@@ -1,0 +1,107 @@
+/// A viewer in this process, which reads what the pipeline sends it as a browser would.
+namespace cast.win.programs
+
+linear struct Audience {
+    id: u64
+    queue: std.sync.Channel<cast.message.Out>
+}
+
+/// What it was sent.
+enum Sent {
+    /// A picture: its number, whether it is a keyframe, and its H.264.
+    Picture { id: u32, key: bool, bytes: Vec<u8> }
+    /// The picture's size, before its first keyframe.
+    Size { w: u32, h: u32 }
+    /// JSON: the pointer's place or look, a copy made on the computer.
+    Words { json: str }
+    Other
+}
+
+fn Audience.new(hub: cast.hub.Hub) -> Audience needs { std.sys.Clock } {
+    let queue: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
+    let id: u64 = hub.join(.plain(), queue)
+    hub.watch(id, std.u64.MAX)
+    Audience { id, queue: move queue }
+}
+
+fn Audience.leave(move a: Audience, hub: cast.hub.Hub) {
+    let Audience { id, queue } = move a
+    hub.leave(id)
+    queue.close_drain({ move m => m.drop() })
+}
+
+/// The next message within `wait`, a picture acknowledged at once.
+fn Audience.next(a: Audience, hub: cast.hub.Hub, wait: u64) -> Option<Sent> needs { std.sys.Clock } {
+    let next: std.Result<cast.message.Out, std.sync.RecvTimeoutError> = a.queue.recv_timeout(wait)
+    let .Ok(m) = move next else { return .None }
+    let what: Sent = sent(m)
+    if m.is_media() { hub.taken(a.id) }
+    m.drop()
+    if what is .Picture { id, .. } { hub.acked(a.id, id, .None) }
+    .Some(what)
+}
+
+fn sent(m: cast.message.Out) -> Sent {
+    match m {
+        .Media { media, .. } => media.with({ f =>
+            if f.header.kind != browser_wire.MEDIA_VIDEO { return .Other }
+            .Picture { id: f.header.id, key: (f.header.flags & browser_wire.MEDIA_KEY) != 0, bytes: f.payload.clone() }
+        }),
+        .Hello { json } => size_in(json),
+        .Text { json } | .Pointer { json } => .Words { json: json.clone() },
+        _ => .Other,
+    }
+}
+
+fn size_in(hello: str) -> Sent {
+    let told: std.Result<browser_wire.BrowserMediaServerMessage, jsonx.Bad> =
+        try jsonx.decode<browser_wire.BrowserMediaServerMessage>(std.bytes.of_str(hello))
+    if told.ok() is .Some(.Hello { width, height, .. }) { .Size { w: width, h: height } } else { .Other }
+}
+
+/// Whether something `is_it` says yes to comes within `within`.
+fn Audience.sees(a: Audience, hub: cast.hub.Hub, within: u64, is_it: |Sent| -> bool) -> bool needs { std.sys.Clock } {
+    let until: u64 = std.sys.Clock.now() + within
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if now >= until { return false }
+        if a.next(hub, until - now) is .Some(s) && is_it(s) { return true }
+    }
+}
+
+/// Takes everything that has come so far.
+fn Audience.catch_up(a: Audience, hub: cast.hub.Hub) needs { std.sys.Clock } {
+    while a.next(hub, 1) is .Some(_) {}
+}
+
+/// The hub a monitor is shown to.
+fn hub_for(mut poller: std.sys.Poller, scale: f64) -> cast.hub.Hub needs { std.sys.Clock } fails { std.sys.IoError } {
+    cast.hub.Hub.new(mut poller, Vec.new_linear<std.sys.Waker>(), cast.hub.Setup { scale, audio: .None, rtc: false })?
+}
+
+/// The quality remoted sends a monitor with, and what `args` say otherwise.
+fn video_config(args: [str]) -> cast.video.VideoConfig {
+    let fps: u32 = std.num.min(number(args, "--fps", 60), 240u64).to_u32()
+    cast.video.VideoConfig {
+        crop: .None,
+        fps,
+        preset: "ultrafast",
+        threads: 2,
+        convert_threads: 4,
+        crf: std.num.min(number(args, "--crf", 24), 51u64).to_f32(),
+        max_kbps: std.num.min(number(args, "--max-kbps", 30_000), 1_000_000u64).to_u32(),
+        paintover_crf: 16.0,
+        paintover_burst: 3,
+        paintover_delay: 150 * MS,
+        min_kbps: 500,
+        local_crf: 18.0,
+        local_max_kbps: 200_000,
+        local_fps: fps,
+        lossless: false,
+        lossless_delay: 100 * MS,
+        coalesce: 0,
+        stripes: 1,
+        adaptive_threads: true,
+        encoders: [.Openh264],
+    }
+}

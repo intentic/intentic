@@ -1,0 +1,63 @@
+namespace ic.sandbox.owner
+
+test "what a reset does names who can sign in after it" {
+    assert consequence("work", .Some("ada@example.com")).ends_with("Only ada@example.com can sign in to bind it, as when it was set up.")
+    assert consequence("work", .None).contains("the first account to sign in")
+}
+
+/// A running sandbox `work` with an owner file on its history volume that holds `text`, or cannot be read.
+priv fn locked_out(held: bounded.Captured, env: str) needs { bounded.Script, std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+    std.sys.Env.Test.set("HOME", "/home/ada")
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker version", bounded.said("linux"))
+    bounded.Script.on("docker inspect", bounded.said(env))
+    bounded.Script.on("docker inspect --format {{.State.Running}}", bounded.said("true\n"))
+    bounded.Script.on("docker exec intentic-sandbox-work cat", held.clone())
+}
+
+priv fn why(tried: Result<(), ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+priv fn moved() -> Vec<str> needs { bounded.Script } {
+    bounded.Script.lines().filter({ line => line.contains(" mv ") })
+}
+
+const NAMED: str = "HISTORY_ROOT=/history/\0CONNECT_TOKEN=t\0OWNER_EMAIL=ada@example.com\0"
+
+test "an owner file that does not read is moved aside and kept" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        locked_out(bounded.said("{\"email\":"), NAMED)
+        run("work", true)?
+        assert moved() == ["docker exec intentic-sandbox-work mv /history/identity/owner.json /history/identity/owner.json.unreadable-0"]
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("is kept as /history/identity/owner.json.unreadable-0")
+    }
+}
+
+test "a sandbox that anyone could claim after it is not reset nor one whose owner file reads" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        locked_out(bounded.said("{\"email\":"), "A=b\0")
+        assert why(try run("work", true)).contains("has no connect token")
+        bounded.Script.on("docker exec intentic-sandbox-work cat", bounded.said("{\"email\":\"ada@example.com\"}"))
+        assert why(try run("work", true)).contains("reads fine")
+        assert moved().len() == 0
+    }
+}
+
+/// Read as unreadable, a working owner file was moved aside, and the sandbox handed to whoever signs in next.
+test "an engine that does not answer is not an owner file that does not read" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        locked_out(bounded.hung(), NAMED)
+        assert why(try run("work", true)).contains("docker did not say what work's owner file holds")
+        bounded.Script.on("docker exec intentic-sandbox-work cat", bounded.refused(1, "error during connect: this error may indicate that the docker daemon is not running"))
+        assert why(try run("work", true)).contains("docker did not say what work's owner file holds")
+        assert moved().len() == 0
+    }
+}
+
+test "a move that did not happen is said" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        locked_out(bounded.refused(1, "cat: read error: Input/output error"), NAMED)
+        bounded.Script.on("docker exec intentic-sandbox-work mv", bounded.refused(1, "mv: Read-only file system"))
+        assert why(try run("work", true)).contains("could not be moved aside")
+    }
+}

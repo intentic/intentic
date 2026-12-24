@@ -1,0 +1,143 @@
+namespace netd.guard
+
+priv const ID: Option<str> = .Some("abcdef012345")
+priv const NOW: u64 = 1_800_000_000
+priv const COOKIE: str = "__Host-intentic-preview-pass"
+
+priv fn guard(panels: bool, ports: bool) -> netd_wire.PreviewGuard {
+    netd_wire.PreviewGuard { panels, ports, cookie: COOKIE, key: "the-key", pass_path: "/__intentic/preview-pass" }
+}
+
+priv fn pass(key: str, expiry: u64) -> str needs { awslc.Native } {
+    let signed: str = "v1.$expiry"
+    "$signed.${sign(key, signed)}"
+}
+
+priv fn headers(pairs: Vec<(str, str)>) -> reactor.http1.Headers {
+    let held: reactor.http1.Headers = reactor.http1.Headers.new()
+    for (name, value) in pairs { held.append(name, value) }
+    held
+}
+
+priv fn judged(method: str, path: str, mut sent: reactor.http1.Headers) -> Verdict needs { awslc.Native } {
+    judge(guard(true, true), "/__intentic/preview-probe", method, path, mut sent, NOW)
+}
+
+test "the signature is unpadded base64url hmac-sha256" {
+    provide { awslc.Native } {
+        // The daemon's own test (_sandbox/sandbox auth/previews/preview-guard.integration.test.ts) signs the same pass to the same value.
+        assert pass("the-key", 1_800_000_600) == "v1.1800000600.zbHcT57NxCUGoNelaFg8Dixw68sRHEsWoNaSeobR2AI"
+    }
+}
+
+test "only the hosts the owner chose are covered" {
+    let panel: str = "preview-web-abcdef012345.sbx.example.test"
+    let port: str = "port-s4lt-abcdef012345.sbx.example.test"
+    let outbox: str = "public-s4lt-abcdef012345.sbx.example.test"
+    assert covers(guard(true, false), panel, ID)
+    assert !covers(guard(true, false), port, ID)
+    assert covers(guard(true, true), port, ID)
+    assert !covers(guard(true, true), outbox, ID)
+    assert !covers(guard(true, true), "stray.sbx.example.test", ID)
+    // Another sandbox's name is not this one's to guard. The route refuses it anyway.
+    assert !covers(guard(true, true), "preview-web-0123456789ab.sbx.example.test", ID)
+}
+
+test "a pass that verifies opens the host and never reaches the upstream" {
+    provide { awslc.Native } {
+        let sent: reactor.http1.Headers = headers([("cookie", "theme=dark; $COOKIE=${pass("the-key", NOW + 60)}; sid=app-session")])
+        assert judged("POST", "/api/save", mut sent) == .Open
+        assert sent.count("cookie") == 1
+        assert sent.text("cookie") == .Some("theme=dark; sid=app-session")
+    }
+}
+
+test "a pass split across cookie headers is found and the rest kept" {
+    provide { awslc.Native } {
+        let sent: reactor.http1.Headers = headers([("cookie", "a=1"), ("cookie", "$COOKIE=\"${pass("the-key", NOW + 1)}\""), ("cookie", "b=2")])
+        assert judged("GET", "/", mut sent) == .Open
+        assert sent.text("cookie") == .Some("a=1; b=2")
+        let alone: reactor.http1.Headers = headers([("cookie", "$COOKIE=${pass("the-key", NOW + 1)}")])
+        assert judged("GET", "/", mut alone) == .Open
+        assert !alone.has("cookie")
+    }
+}
+
+test "an expired, forged or foreign pass opens nothing and is taken off all the same" {
+    provide { awslc.Native } {
+        let good: str = pass("the-key", NOW + 60)
+        let rest: view str = good[3..]
+        for value in [
+            pass("the-key", NOW),
+            pass("another-key", NOW + 60),
+            "v1.${NOW + 60}.${"A".repeat(43)}",
+            "v2.$rest",
+            "v1.+$rest",
+            "v1.99999999999999999999999.x",
+            "$good=",
+            "v1..x",
+            "v1.",
+            "\"",
+            "",
+        ] {
+            let sent: reactor.http1.Headers = headers([("cookie", "$COOKIE=$value; app=1"), ("accept", "application/json")])
+            assert judged("GET", "/api", mut sent) == .Refused
+            assert sent.text("cookie") == .Some("app=1")
+        }
+    }
+}
+
+test "without a pass a navigation is shown a page and anything else refused" {
+    provide { awslc.Native } {
+        for (method, mode, accept, wanted) in [
+            ("GET", "navigate", "", Verdict.SignIn),
+            ("GET", "", "text/html,*/*", Verdict.SignIn),
+            ("HEAD", "", "text/html,*/*", Verdict.SignIn),
+            ("GET", "cors", "text/html", Verdict.Refused),
+            ("GET", "websocket", "", Verdict.Refused),
+            ("POST", "navigate", "", Verdict.Refused),
+        ] {
+            let sent: reactor.http1.Headers = headers([("sec-fetch-dest", "iframe")])
+            if mode != "" { sent.append(b"sec-fetch-mode", mode) }
+            if accept != "" { sent.append(b"accept", accept) }
+            assert judged(method, "/", mut sent) == wanted
+        }
+        let untouched: reactor.http1.Headers = headers([("cookie", "app=1"), ("accept", "*/*")])
+        assert judged("GET", "/x.js", mut untouched) == .Refused
+        assert untouched.text("cookie") == .Some("app=1")
+    }
+}
+
+test "the probe, a preflight and the exchange need no pass" {
+    provide { awslc.Native } {
+        let none: reactor.http1.Headers = headers([])
+        assert judged("GET", "/__intentic/preview-probe", mut none) == .Open
+        let preflight: reactor.http1.Headers = headers([("origin", "https://preview-web-abcdef012345.sbx.example.test"), ("access-control-request-method", "POST")])
+        assert judged("OPTIONS", "/api", mut preflight) == .Open
+        // An OPTIONS that is no preflight is any other request.
+        assert judged("OPTIONS", "/api", mut none) == .Refused
+        assert judged("GET", "/__intentic/preview-pass", mut none) == .Exchange
+        assert judged("POST", "/__intentic/preview-pass", mut none) == .Refused
+        assert judged("HEAD", "/__intentic/preview-pass", mut none) == .Refused
+    }
+}
+
+test "a refusal says why to the origin that asked" {
+    let answer: netd.answer.Answer = refused(headers([("origin", "https://app.example")]))
+    assert answer.status == 401
+    assert answer.headers.text("cache-control") == .Some("no-store")
+    assert answer.headers.text("access-control-allow-origin") == .Some("https://app.example")
+    assert answer.headers.text("access-control-allow-credentials") == .Some("true")
+    // No scheme a browser knows, so never a login dialog.
+    assert answer.headers.text("www-authenticate") == .Some("IntenticPreviewPass realm=\"preview\"")
+    assert (try answer.body.to_str()).ok() == .Some(REFUSED)
+    assert !refused(headers([])).headers.has("access-control-allow-origin")
+}
+
+test "an upstream cannot set the pass cookie" {
+    let answer: reactor.http1.Headers = headers([("set-cookie", "sid=1; Path=/"), ("set-cookie", " $COOKIE =x; Path=/; Secure"), ("etag", "1"), ("set-cookie", COOKIE), ("set-cookie", "theme=dark")])
+    keep_pass(mut answer, COOKIE)
+    let kept: Vec<str> = []
+    for i in 0..answer.len() { kept.push("${std.text.from_utf8_lossy(answer.name_at(i))}: ${std.text.from_utf8_lossy(answer.value_at(i))}") }
+    assert kept == ["etag: 1", "set-cookie: sid=1; Path=/", "set-cookie: theme=dark"]
+}

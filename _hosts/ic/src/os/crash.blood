@@ -1,0 +1,295 @@
+/// KERNEL CRASHES, as systemd-pstore keeps them. A kernel that panics (or oopses) writes the tail of its log into the
+/// firmware's persistent store (EFI variables, or ACPI ERST on servers) before the machine resets, and at the next boot
+/// systemd-pstore.service moves each record into /var/lib/systemd/pstore. Nobody would read it there: the owner is seldom
+/// at the box to see the QR code Fedora's kernel draws, so a machine that panicked would look like one that merely
+/// rebooted. `ic os health`, which greenboot runs as root at every boot, reads the newest record and keeps a summary of it
+/// in /var/lib/intentic-os/kernel-crash.json (the records are root's alone, 0600; the summary is for `ic os status`, which
+/// the machine agent runs as the `intentic` user), and `ic os status` says it as `kernelCrash`.
+///
+/// Retention is systemd's own: its tmpfiles rule (`d /var/lib/systemd/pstore 0755 root root 14d`) deletes records after 14
+/// days, and the first boot after that finds none and clears the summary. Records are read with O_NOATIME, so reading them
+/// at each boot does not keep them young. Nothing is acknowledged: the crash stays in `ic os status`, with its moment,
+/// until its record is cleaned away.
+///
+/// systemd-pstore has laid records out in two ways. Since systemd 253 or so an EFI record goes to `<seconds>/<count>/`, the
+/// record id split into the moment the kernel wrote it and which dump of that second it was; before that, to `<id
+/// prefix>/`. Either way the folder holds the kernel's chunks (`dmesg-efi-<id>`, `dmesg-efi_pstore-<id>` since kernel 6.x,
+/// `dmesg-erst-<id>`) and usually `dmesg.txt`, the chunks put back in order. A record is any folder one or two deep holding
+/// either. Its moment is read from a chunk's name: an EFI id is `<seconds><part:2><count:3>`, an ERST id is `<seconds> <<
+/// 32 | <n>`; else it is the folder's own time, and then the crash is not placed in any boot.
+///
+/// WHICH DEPLOYMENT CRASHED. The record says when, not what was booted, so `ic os health` also keeps the last boots it saw:
+/// this boot's id, the moment the kernel started it and the digest bootc booted. A crash belongs to the last boot that
+/// started before it.
+///
+/// ic ONLY REPORTS. A panic before an update's first healthy boot is already a failed boot to greenboot: the kernel resets
+/// the machine (panic=10) before greenboot marks the boot a success, so GRUB has spent one of the boot counter's tries on
+/// it, and an update that keeps panicking runs the counter out and is rolled back without ic. Counting it again here would
+/// spend a second try on the same panic. A panic after that first healthy boot is past greenboot's reach (a healthy boot
+/// clears its counter and its rollback trigger), and one panic on an image that has worked here is no proof against it, so
+/// it is reported: `kernelCrash` names it and the version it hit, and the owner (or the steward, asked by the owner)
+/// decides on `ic os rollback`.
+namespace ic.os.crash
+
+/// The summary `ic os status` reads, and the boots it was attributed by.
+fn record_path(paths: ic.os.Paths) -> str { paths.at("/var/lib/intentic-os/kernel-crash.json") }
+
+/// Where systemd-pstore archives the kernel's records.
+fn pstore(paths: ic.os.Paths) -> str { paths.at("/var/lib/systemd/pstore") }
+
+/// The most boots the record keeps: enough to place a crash in the last days' boots.
+const BOOTS_KEPT: u64 = 16
+/// The most of one record read: EFI keeps about 10 KiB of log, ERST a little more.
+const READ_LIMIT: u64 = 1 << 20
+
+/// One boot `ic os health` saw.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+struct Boot {
+    /// The kernel's boot id.
+    id: str
+    /// The image digest bootc booted, when it answered.
+    @jsonx.Json(default: true) digest: Option<str>
+    /// When the kernel started, in ms since the epoch.
+    started_at: u64
+}
+
+/// The newest crash record, summarized.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+struct Crash {
+    /// Its folder under /var/lib/systemd/pstore.
+    record: str
+    /// When the kernel wrote it, in ms since the epoch.
+    at: u64
+    kind: dump.Kind
+    /// `Kernel panic - not syncing: …`, else the oops' first line.
+    @jsonx.Json(default: true) headline: Option<str>
+    /// The oops' first lines, register dumps left out, up to its call trace.
+    @jsonx.Json(default: true) lines: Vec<str>
+    /// The deployment that was booted, when a boot ic saw places it.
+    @jsonx.Json(default: true) digest: Option<str>
+    @jsonx.Json(default: true) version: Option<str>
+}
+
+/// `/var/lib/intentic-os/kernel-crash.json`.
+@derive(jsonx.Json, Eq, Show)
+struct Record {
+    /// The boots seen, oldest first.
+    @jsonx.Json(default: true) boots: Vec<Boot> = []
+    /// The newest crash systemd-pstore keeps, `.None` when it keeps none.
+    @jsonx.Json(default: true) last: Option<Crash> = .None
+}
+
+/// The record on this machine; empty when there is none or it does not read.
+fn read(paths: ic.os.Paths) -> Record needs { std.sys.Fs } {
+    let .Some(text) = ic.files.text(record_path(paths)) else { return Record {} }
+    let read: Option<Record> = try jsonx.decode<Record>(text)
+    read ?? Record {}
+}
+
+fn write(paths: ic.os.Paths, record: Record) needs { std.sys.Fs } fails { ic.Fail } {
+    ic.os.write_atomic(record_path(paths), std.bytes.of_str("${jsonx.encode(record)}\n"))?
+}
+
+/// Notes `boot` as the newest, unless it is already (a second run in one boot).
+fn Record.note_boot(mut record: Record, boot: Boot) {
+    let seen = record.boots.len()
+    if seen > 0 && record.boots[seen - 1].id == boot.id { return }
+    record.boots.push(boot.clone())
+    if seen >= BOOTS_KEPT { record.boots = record.boots[seen + 1 - BOOTS_KEPT..].to_vec() }
+}
+
+/// The boot a crash at `at` happened in: the last one seen that started before it.
+fn Record.boot_at(record: Record, at: u64) -> Option<Boot> {
+    let found: Option<Boot> = .None
+    for boot in record.boots {
+        if boot.started_at > at { continue }
+        if found is .Some(best) && best.started_at > boot.started_at { continue }
+        found = .Some(boot.clone())
+    }
+    found
+}
+
+/// One record systemd-pstore archived, found by listing alone.
+@derive(Eq, Show)
+struct Found {
+    /// Its folder, relative to the pstore folder.
+    record: str
+    dir: str
+    /// When the kernel wrote it, in ms; the folder's time when no chunk's name says.
+    at: u64
+    /// Whether `at` was read from the record itself.
+    exact: bool
+}
+
+/// The moment in a chunk's name, in ms: `dmesg-efi-<seconds><part:2><count:3>` (`dmesg-efi_pstore-` since kernel 6.x),
+/// `dmesg-erst-<seconds << 32 | n>`.
+fn moment_of(name: str) -> Option<u64> {
+    let bare = name.strip_suffix(".enc.z") ?? name.clone()
+    let efi = bare.strip_prefix("dmesg-efi_pstore-") ?? (bare.strip_prefix("dmesg-efi-") ?? "")
+    let seconds = if efi.len() > 0 {
+        ic.util.number(efi)? / 100_000
+    } else {
+        ic.util.number(bare.strip_prefix("dmesg-erst-") ?? "")? >> 32
+    }
+    if seconds > 0 { .Some(seconds * 1000) } else { .None }
+}
+
+/// Every record under `pstore`, newest last; nothing when the folder is missing. Lists folders and reads no file.
+fn records(pstore: str) -> Vec<Found> needs { std.sys.Fs } {
+    let found: Vec<Found> = []
+    for entry in ic.files.list(pstore) {
+        let dir = ic.files.join(pstore, entry.name)
+        if !ic.files.is_dir(dir) { continue }
+        if record_in(dir, entry.name) is .Some(record) { found.push(record.clone()) }
+        for sub in ic.files.list(dir) {
+            let inner = ic.files.join(dir, sub.name)
+            if !ic.files.is_dir(inner) { continue }
+            if record_in(inner, "${entry.name}/${sub.name}") is .Some(record) { found.push(record.clone()) }
+        }
+    }
+    found.sort_by({ a, b => if a.at == b.at { a.record.cmp(b.record) } else { a.at.cmp(b.at) } })
+    found
+}
+
+/// The record in `dir` when it holds the kernel's log: its dmesg chunks, or systemd's reassembly of them.
+fn record_in(dir: str, record: str) -> Option<Found> needs { std.sys.Fs } {
+    let any = false
+    let moment: Option<u64> = .None
+    for entry in ic.files.list(dir) {
+        if entry.name != "dmesg.txt" && !entry.name.starts_with("dmesg-") { continue }
+        any = true
+        if moment_of(entry.name) is .Some(at) { moment = .Some(std.num.max(at, moment ?? 0)) }
+    }
+    if !any { return .None }
+    let at = moment ?? (if ic.files.stat(dir) is .Some(stat) { ms_of(stat.modified) } else { 0 })
+    .Some(Found { record: record.clone(), dir: dir.clone(), at, exact: moment is .Some(_) })
+}
+
+/// Milliseconds since the epoch; 0 for a moment before it.
+fn ms_of(time: std.time.Timestamp) -> u64 {
+    if time.ns <= 0 { 0 } else { (time.ns / 1_000_000).to_u64() }
+}
+
+/// The kernel's log in a record: systemd's `dmesg.txt`, else the chunks themselves, oldest part first (a higher part
+/// number is older), as systemd-pstore puts them together. `.None` when nothing could be read (not root).
+fn text_of(dir: str) -> Option<str> needs { ic.os.kernel.Kernel, std.sys.Fs } {
+    if read_quietly(ic.files.join(dir, "dmesg.txt")) is .Some(text) { return .Some(text.clone()) }
+    let parts: Vec<str> = []
+    // Listed in name order, so the last is the oldest part.
+    let entries = ic.files.list(dir)
+    for i in 0..entries.len() {
+        let name = entries[entries.len() - 1 - i].name.clone()
+        if !name.starts_with("dmesg-") || name.ends_with(".enc.z") { continue }
+        if read_quietly(ic.files.join(dir, name)) is .Some(text) { parts.push(text.clone()) }
+    }
+    if parts.is_empty() { .None } else { .Some(std.text.join(parts, "")) }
+}
+
+/// A file's text without touching its access time where the kernel allows it (root, or its owner), so a read at every
+/// boot does not keep a record from systemd's 14-day clean-up.
+fn read_quietly(path: str) -> Option<str> needs { ic.os.kernel.Kernel } {
+    .Some(std.text.from_utf8_lossy(ic.os.kernel.Kernel.read_quietly(path, READ_LIMIT)?))
+}
+
+/// A record summarized, placed in the boot it happened in when its moment is its own, with the version of the digest
+/// booted then as the update record or bootc knows it.
+fn crash_of(
+    found: Found,
+    record: Record,
+    trials: ic.os.update_trial.Trials,
+    bootc: Option<std.json.Value>,
+) -> Option<Crash> needs { ic.os.kernel.Kernel, std.sys.Fs } {
+    let told = dump.summary(text_of(found.dir)?)
+    let boot: Option<Boot> = if found.exact { record.boot_at(found.at) } else { .None }
+    let digest: Option<str> = if boot is .Some(b) { b.digest.clone() } else { .None }
+    let version: Option<str> = if digest is .Some(known) { version_of(known, trials, bootc) } else { .None }
+    .Some(Crash {
+        record: found.record.clone(),
+        at: found.at,
+        kind: told.kind,
+        headline: told.headline.clone(),
+        lines: told.lines.clone(),
+        digest,
+        version,
+    })
+}
+
+/// The version a digest is known by: the update record's, else whichever of bootc's deployments it is.
+fn version_of(digest: str, trials: ic.os.update_trial.Trials, bootc: Option<std.json.Value>) -> Option<str> {
+    for entry in trials.digests {
+        if entry.digest != digest { continue }
+        if entry.version is .Some(version) { return .Some(version.clone()) }
+        break
+    }
+    let .Some(said) = bootc else { return .None }
+    for key in ["booted", "staged", "rollback"] {
+        if ic.json.text(said, "/status/$key/image/imageDigest") == .Some(digest.clone()) {
+            return ic.json.text(said, "/status/$key/image/version")
+        }
+    }
+    .None
+}
+
+/// This boot as the kernel says it: its id and the moment it started (`btime` in /proc/stat).
+fn this_boot(digest: Option<str>) -> Option<Boot> needs { std.sys.Fs } {
+    let id = ic.files.text("/proc/sys/kernel/random/boot_id")?
+    for line in (ic.files.text("/proc/stat")?).lines() {
+        let .Ok(seconds) = try line.strip_prefix("btime ") else { continue }
+        return .Some(Boot { id: id.trim().clone(), digest: digest.clone(), started_at: ic.util.number(seconds.trim())? * 1000 })
+    }
+    .None
+}
+
+/// At the start of `ic os health`: notes this boot and summarizes the newest crash record for `ic os status`, with the
+/// version it hit as the update record or bootc names it. Says nothing back: a crash never changes the verdict on this
+/// boot.
+pub fn at_boot(paths: ic.os.Paths, bootc: Option<std.json.Value>, trials: ic.os.update_trial.Trials)
+    needs { ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs }
+{
+    let booted: Option<str> = .None
+    if bootc is .Some(said) {
+        let digest = ic.json.text(said, "/status/booted/image/imageDigest") ?? ""
+        if digest.len() > 0 { booted = .Some(digest) }
+    }
+    if this_boot(booted) is .Some(this) { at_boot_of(paths, this, bootc, trials) }
+}
+
+/// [[at_boot]] for a boot already read.
+fn at_boot_of(
+    paths: ic.os.Paths,
+    this: Boot,
+    bootc: Option<std.json.Value>,
+    trials: ic.os.update_trial.Trials,
+) needs { ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Fs } {
+    let before = read(paths)
+    let record = before.clone()
+    record.note_boot(this)
+    let found = records(pstore(paths))
+    if found.is_empty() {
+        record.last = .None
+    } else {
+        // The newest record, read once: a summary already made of it stands.
+        let newest = found[found.len() - 1].clone()
+        let known = before.last is .Some(last) && last.record == newest.record
+        if !known && crash_of(newest, record, trials, bootc) is .Some(crash) { record.last = .Some(crash.clone()) }
+    }
+    if record == before { return }
+    if (try write(paths, record)) is .Err(e) {
+        ic.ui.Screen.warn("the kernel's crash record was not kept: ${e.said}")
+    }
+}
+
+/// The newest crash as `ic os status` shows it, `{at, kind, headline, lines, version, digest}`, or null.
+pub fn shown(paths: ic.os.Paths) -> std.json.Value needs { std.sys.Fs } {
+    let .Some(crash) = read(paths).last else { return .Null }
+    ic.json.object([
+        ("at", ic.json.num(crash.at)),
+        ("kind", ic.json.str(crash.kind.word())),
+        ("headline", ic.json.maybe(crash.headline)),
+        ("lines", ic.json.strings(crash.lines)),
+        ("version", ic.json.maybe(crash.version)),
+        ("digest", ic.json.maybe(crash.digest)),
+    ])
+}

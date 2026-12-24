@@ -20,7 +20,7 @@ export const EDITOR_IDLE_MS = 30 * 60_000;
 
 /* NOTHING RAN SINCE IT STARTED (2026-11-29). A sandbox somebody opened and left without running anything, or one the
    automatic update restarted with nobody there, has nothing anybody will come back to follow up on, so the keeper sleeps
-   it after half its limit (ic sleep.rs idle_limit). workedAt is the last moment this boot that anything a sleep waits for
+   it after half its limit (ic sleep.blood idle_limit). workedAt is the last moment this boot that anything a sleep waits for
    was running (working-now.ts, purpose idle-stop), 0 for none. Each pass looks, and so does every synchronous read: the
    work signal reads on every turn's start and every ten seconds, so a turn that falls between two passes is still seen,
    and the next pass's reading carries it. */

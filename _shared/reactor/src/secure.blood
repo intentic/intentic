@@ -1,0 +1,162 @@
+/// TLS on a stream, over AWS-LC (`awslc.tls`): below is ciphertext, above is what it protects.
+namespace reactor
+
+/// How long a handshake may take unless a program says otherwise.
+pub const HANDSHAKE_PATIENCE: u64 = 10_000_000_000
+
+/// What the layer knows beside the session itself, which lives in the pile because it holds memory of AWS-LC's.
+@derive(Copy)
+pub struct Secure {
+    /// The session's place in `Pile.tls`.
+    place: u64
+    established: bool
+    /// When the handshake has to be done.
+    by: u64
+    /// The session was told that nothing more comes.
+    input_ended: bool
+    over: bool
+    /// The program let go of the stream, so nobody reads what still comes.
+    unheard: bool
+}
+
+/// Serves TLS on the stream from here on, with the certificate `config` presents. `Secured` says that the handshake is done;
+/// what is written before that waits for it.
+pub fn Loop.serve_tls<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, stream: Stream, config: awslc.tls.Config, patience: u64 = HANDSHAKE_PATIENCE,
+) needs { System } {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].pile[0].secure(awslc.tls.Session.accept(config), l.now.saturating_add(patience))
+    l.begin(k)
+}
+
+/// Speaks TLS to the server at the other end, which has to be `server_name`: a host name or an address.
+pub fn Loop.speak_tls<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, stream: Stream, config: awslc.tls.Config, server_name: str, patience: u64 = HANDSHAKE_PATIENCE,
+) needs { System } fails { awslc.tls.Misconfigured } {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].pile[0].secure(awslc.tls.Session.connect(config, server_name)?, l.now.saturating_add(patience))
+    l.begin(k)
+}
+
+/// The protocol both ends agreed on (ALPN), once the stream is `Secured`.
+pub fn Loop.alpn<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<str> needs { System } {
+    let .Some(k) = l.find(stream) else { return .None }
+    l.entries[k].pile[0].alpn()
+}
+
+/// The name a client asked for.
+pub fn Loop.server_name<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<str> needs { System } {
+    let .Some(k) = l.find(stream) else { return .None }
+    l.entries[k].pile[0].server_name()
+}
+
+/// The outermost session's, when there are several.
+fn Pile.alpn(p: Pile) -> Option<str> needs { awslc.tls.Native } {
+    let held: u64 = p.tls.len()
+    if held == 0 { .None } else { p.tls[held - 1].alpn() }
+}
+
+fn Pile.server_name(p: Pile) -> Option<str> needs { awslc.tls.Native } {
+    let held: u64 = p.tls.len()
+    if held == 0 { .None } else { p.tls[held - 1].server_name() }
+}
+
+fn Pile.secure(mut p: Pile, move session: awslc.tls.Session, by: u64) {
+    let layer: Layer = bare(.Tls, p.layers[p.top()].duplex.output_limit)
+    layer.secure.push(Secure { place: p.tls.len(), established: false, by, input_ended: false, over: false, unheard: false })
+    p.tls.push(move session)
+    p.layers.push(move layer)
+}
+
+/// Moves a session on as far as the two duplexes allow. `topmost` says that the program itself reads and writes `top`.
+fn Secure.step(
+    mut s: Secure, mut session: awslc.tls.Session, mut below: Duplex, mut top: Duplex, mut seals: Vec<Seal>, topmost: bool,
+) needs { awslc.tls.Native } {
+    if s.over {
+        below.input.clear()
+        return
+    }
+    try {
+        s.receive(mut session, mut below, mut top, mut seals)?
+        s.send(mut session, mut below, mut top)?
+        if top.sent_end && !(topmost && s.awaits(top)) { below.finish() }
+    } catch {
+        failure => {
+            // The alert that says why goes out with what `drain` gives.
+            let _ = below.output.seal_from(mut session)
+            below.finish()
+            s.over = true
+            let cause: Cause = if below.came is .Broken { cause: why } { why } else if failure is .Truncated { .CutShort } else { .Insecure }
+            if cause is .Insecure { seals.push(.Refused(failure)) }
+            top.break_off(cause)
+            top.sent_end = true
+        },
+    }
+}
+
+/// What a step found that the program has to know.
+pub enum Seal {
+    /// The handshake is done, and the other end is who it has to be.
+    Secured
+    /// It failed, or what followed was no TLS.
+    Refused(awslc.tls.Error)
+}
+
+priv fn Secure.receive(
+    mut s: Secure, mut session: awslc.tls.Session, mut below: Duplex, mut top: Duplex, mut seals: Vec<Seal>,
+) needs { awslc.tls.Native } fails { awslc.tls.Error } {
+    loop {
+        let fed: u64 = session.feed(below.input.view())
+        below.input.skip(fed)
+        if !s.established {
+            s.established = session.step()?
+            let _ = below.output.seal_from(mut session)
+            if s.established { seals.push(.Secured) }
+        }
+        let ended: bool = below.input.is_empty() && !(below.came is .Open)
+        if ended && !s.input_ended {
+            s.input_ended = true
+            session.end_of_input()
+        }
+        let opened: u64 = if s.established { top.input.open_from(mut session, top.space())? } else { 0 }
+        if fed == 0 && opened == 0 { break }
+    }
+    if s.established && session.peer_closed() {
+        top.end()
+    } else if s.input_ended && !s.established {
+        fail .Truncated
+    } else if s.input_ended && top.space() > 0 {
+        // Gives nothing any more, and says why.
+        let _ = top.input.open_from(mut session, 1)?
+    }
+}
+
+priv fn Secure.send(
+    mut s: Secure, mut session: awslc.tls.Session, mut below: Duplex, mut top: Duplex,
+) needs { awslc.tls.Native } fails { awslc.tls.Error } {
+    if top.sent_end { return }
+    if s.established {
+        while !top.output.is_empty() && below.output.len() < below.output_limit {
+            let sealed: u64 = session.write(top.output.view())?
+            top.output.skip(sealed)
+            if below.output.seal_from(mut session) + sealed == 0 { break }
+        }
+    }
+    let _ = below.output.seal_from(mut session)
+    if top.went is .Broken { cause } {
+        // Without a goodbye the other end can tell that this was not all.
+        if top.output.is_empty() || !s.established {
+            below.cut(cause)
+            top.sent_end = true
+        }
+    } else if top.went is .Finished && top.output.is_empty() && s.established {
+        session.close_notify()
+        let _ = below.output.seal_from(mut session)
+        top.sent_end = true
+    }
+}
+
+/// Whether the other end may still send something that is read. The goodbye has told it that nothing more comes; the
+/// connection below ends only once this is over too, as in Go and OpenSSL. What forwards TCP (WSL's localhost, some load
+/// balancers) takes the end of one direction for the end of both, and the answer would be lost.
+priv fn Secure.awaits(s: Secure, top: Duplex) -> bool { !s.unheard && top.came is .Open }

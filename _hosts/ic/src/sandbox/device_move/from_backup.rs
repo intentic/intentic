@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use super::into::{self, Manager};
 use super::receive::{Carried, Mode};
-use super::{finish, here_target, load, remove_made, update, Manifest, Plan, VERSION};
+use super::{begin, finish, here_target, refuse_unplanned, taken_away, Manifest, Plan, VERSION};
 use crate::docker;
 use crate::logfile::Log;
 use crate::sandbox::{container_of, now_ms, parked_of};
@@ -108,16 +108,17 @@ pub fn create(
 ) -> Result<String> {
     let plan = restore_plan(&definition.plan, bytes);
     let slug = plan.slug.clone();
+    if let Some(why) = super::unusable(&plan) {
+        bail!("{why}");
+    }
+    refuse_unplanned(&plan, &definition.inspect)?;
     for name in [container_of(&slug), parked_of(&slug)] {
         if docker::container_exists(&name) {
             bail!("a sandbox {slug} is already on this computer ({name}): restore into it with --into {slug}, or remove it first.");
         }
     }
     let move_id = format!("restore-{slug}-{}", now_ms());
-    update(&move_id, |attempt| {
-        attempt.slug = slug.clone();
-        attempt.role = "target".to_string();
-    })?;
+    begin(&move_id, &slug, "target")?;
     let _beat = super::beat(&move_id);
     let made = (|| -> Result<String> {
         phase("image");
@@ -134,9 +135,7 @@ pub fn create(
         phase("volumes");
         let on = here_target();
         for volume in &plan.volumes {
-            into::create_volume(&on, &volume.name, &volume.labels)?;
-            let name = volume.name.clone();
-            update(&move_id, |attempt| attempt.volumes.push(name))?;
+            into::create_volume(&on, &move_id, &volume.name, &volume.labels)?;
         }
         phase("files");
         fill(&filled_volumes(&plan))?;
@@ -155,11 +154,12 @@ pub fn create(
             looked: Vec::new(),
         };
         phase("creating");
-        into::make(&move_id, &plan, &carried, Manager::Ic, log)
+        let label = into::make(&move_id, &plan, &carried, Manager::Ic, log)?;
+        finish(&move_id)?;
+        Ok(label)
     })();
     match made {
         Ok(label) => {
-            finish(&move_id);
             // Made and started: a tunnel that is slow to come up is said, never a reason to take it away.
             phase("tunnel");
             if let Err(Fail(why)) = into::wait_tunnel(&slug, &container_of(&slug)) {
@@ -170,13 +170,10 @@ pub fn create(
             }
             Ok(label)
         }
-        Err(failed) => {
-            if let Some(attempt) = load().attempts.into_iter().find(|a| a.move_id == move_id) {
-                remove_made(&attempt, &here_target());
-            }
-            finish(&move_id);
-            Err(failed)
-        }
+        Err(Fail(why)) => match taken_away(&move_id) {
+            Some(left) => bail!("{why} {left}"),
+            None => bail!("{why}"),
+        },
     }
 }
 

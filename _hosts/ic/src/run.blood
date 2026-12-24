@@ -1,0 +1,160 @@
+/// One command, start to finish: what `ic <args>` does, and what `ic serve` does for each request it answers, so the
+/// two cannot drift. The command line is [[ic.commands]]'; each verb is a function of its own module, called from the
+/// file of its group beside this one.
+namespace ic.run
+
+/// Runs `command` on a screen drawn as `look`, and answers what `ic` exits with.
+pub fn one(command: ic.commands.Command, move look: ic.ui.Look) -> u8 needs { ic.Machine } {
+    if !command.waits_for_a_signal() { return shown(command, move look) }
+    // Before the spinner's thread starts, or that thread would still die of the signal and take the process along.
+    let armed = ic.sandbox.interrupt.arm()
+    defer armed.release()
+    shown(command, move look)
+}
+
+/// Runs it with the services that live for one run.
+priv fn shown(command: ic.commands.Command, move look: ic.ui.Look) -> u8 needs { ic.Machine } {
+    let manner = manner_of(command)
+    provide {
+        ic.docker.PullWatch.Nobody,
+        ic.docker.Route.OfRun,
+        ic.os.Once.OfRun,
+        ic.prepare.rows.Working.OfRun,
+        ic.sandbox.Asked.For(manner),
+        ic.sandbox.intent.Because.OfRun,
+        ic.sandbox.lock.Locks.OfRun,
+        ic.ui.Screen.On(move look),
+    } {
+        if ic.ui.Screen.mode() is .Rich { while_spinning(command) } else { answered(command) }
+    }
+}
+
+/// [[answered]], with the spinner turning beside it.
+fn while_spinning(command: ic.commands.Command) -> u8 needs { ic.Device } {
+    let stop = std.sync.WaitFlag.new()
+    let code: u8 = 0
+    scope {
+        let spinner = fork { ic.ui.spin(stop) }
+        defer { stop.notify_all(); std.tasks.Task.join_ok(move spinner) }
+        code = answered(command)
+    }
+    std.sync.WaitFlag.close(move stop)
+    code
+}
+
+fn answered(command: ic.commands.Command) -> u8 needs { ic.Device } {
+    let done = try {
+        ic.engine.adopt()
+        ic.docker.adopt_program_folder()
+        wait_for_the_move(command)?
+        go(command)?
+    }
+    // A command that ends on a step leaves none turning behind it.
+    let .Err(stop) = done else {
+        ic.ui.Screen.settle_step(.Ok)
+        return 0
+    }
+    if stop.said.len() > 0 { ic.ui.Screen.error(stop.said) } else { ic.ui.Screen.settle_step(.Warn) }
+    stop.code
+}
+
+fn go(command: ic.commands.Command) needs { ic.Device } fails { ic.Fail } {
+    match command {
+        .Sandbox(verb) => sandbox(verb)?,
+        .Runner(verb) => runner(verb)?,
+        .Docker(verb) => docker(verb)?,
+        .Image(verb) => image(verb)?,
+        .Engine(verb) => engine(verb)?,
+        .Os(verb) => os(verb)?,
+        .Features { json } => ic.features.run(json),
+        // `main` answers `serve` before it gets here, and a request that asks for one is refused.
+        .Serve { .. } => fail ic.Fail { said: "ic serve is not a command ic serve answers." },
+        .Uninstall { keep_sandboxes, delete_data, confirm, yes, dry_run, ini, without_app, nested } =>
+            ic.uninstall.run(ic.uninstall.Args {
+                keep_sandboxes,
+                delete_data,
+                confirm: confirm.clone(),
+                yes,
+                dry_run,
+                ini: ini.clone(),
+                without_app,
+                nested,
+            })?,
+    }
+}
+
+fn runner(verb: ic.commands.Runner) needs { ic.Device } fails { ic.Fail } {
+    match verb {
+        .Up { parent_url, pair_token, name, definition_file, overlay_file, environment_hash } =>
+            ic.runner.up(ic.runner.Up {
+                parent_url: parent_url.clone(),
+                pair_token: pair_token.clone(),
+                name: name.clone(),
+                definition_file: definition_file.clone(),
+                overlay_file: overlay_file.clone(),
+                environment_hash: environment_hash.clone(),
+            })?,
+        .List => ic.runner.list()?,
+        .Remove { name, yes } => ic.runner.remove(name, yes)?,
+    }
+}
+
+fn image(verb: ic.commands.Image) needs { ic.Device } fails { ic.Fail } {
+    match verb {
+        .Prefetch { image } => ic.image_cache.prefetch(image_or_default(image))?,
+        .Load { image } => ic.image_cache.load_now(image_or_default(image))?,
+    }
+}
+
+fn image_or_default(image: Option<str>) -> str needs { std.sys.Env } {
+    let asked = image.clone() ?? std.sys.Env.var("SANDBOX_IMAGE") ?? ""
+    if asked.len() > 0 { asked } else { "ghcr.io/intentic/sandbox:stable" }
+}
+
+/// How the run goes about its sandboxes, from what its command line says.
+fn manner_of(command: ic.commands.Command) -> ic.sandbox.Manner needs { ic.tty.Person } {
+    let keeper = ic.sandbox.Manner { by_keeper: true }
+    let plain = ic.sandbox.Manner {}
+    match command {
+        .Sandbox(verb) => match verb {
+            .Update { no_resume, .. } => restarting(no_resume),
+            .Rebuild { no_resume, .. } => restarting(no_resume),
+            .Rollback { no_resume, .. } => restarting(no_resume),
+            .Dev { no_resume, .. } => restarting(no_resume),
+            .Reshape { no_resume, .. } => restarting(no_resume),
+            .Shape { no_resume, .. } => restarting(no_resume),
+            .Start { no_resume, .. } => restarting(no_resume),
+            .Restart { no_resume, .. } => restarting(no_resume),
+            .Stop { resume, .. } => if resume { ic.sandbox.Manner { resume: .Pause } } else { plain },
+            // The machine agent's watch sweep asks for JSON with no terminal.
+            .Watch { json, .. } => if json && !ic.tty.Person.present() { keeper } else { plain },
+            .Sleep { source, .. } => if source is .Agent { keeper } else { plain },
+            .Fix { auto, source, .. } => if auto || source is .Agent { keeper } else { plain },
+            _ => plain,
+        },
+        .Os(verb) => match verb {
+            .Update { no_resume, .. } => restarting(no_resume),
+            .Rollback { no_resume, .. } => restarting(no_resume),
+            .Reboot { no_resume } => restarting(no_resume),
+            .Shutdown { no_resume } => restarting(no_resume),
+            _ => plain,
+        },
+        _ => plain,
+    }
+}
+
+fn restarting(no_resume: bool) -> ic.sandbox.Manner {
+    ic.sandbox.Manner { resume: if no_resume { .Decline } else { .Ask } }
+}
+
+/// The slug of a sandbox a command line names, by whichever of its names. Asked here and nowhere else: a name that is
+/// not a slug asks docker about every sandbox, so the verbs take the slug as given. Not for the names of sandboxes that
+/// are not live here: one to restore or purge from the trash, one arriving in a move, and the backup a `backup-restore`
+/// reads from, which names a backup, possibly another machine's, and must never be swapped for a local sandbox that
+/// shares its name.
+fn named(given: str) -> str needs { ic.sandbox.Look } fails { ic.Fail } { ic.sandbox.slug_for(given)? }
+
+/// [[named]], where the command may leave the sandbox out.
+fn perhaps(given: Option<str>) -> Option<str> needs { ic.sandbox.Look } fails { ic.Fail } {
+    if given is .Some(name) { .Some(named(name)?) } else { .None }
+}

@@ -1,0 +1,58 @@
+/// `ic sandbox prepare` after the sandbox was read: the target is built and recorded, and the sandbox is told about it
+/// while it is and once it is.
+namespace ic.sandbox.recreate
+
+/// A PREPARE IS DRAWN WHILE IT RUNS, not only once it is over: every way out of it, a failed pull's included, takes the
+/// marker down with it.
+fn stage_told(run: Run, mut subject: Subject, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let news = ic.sandbox.preparing.news()
+    defer news.release()
+    let vars = std.sys.Env.snapshot()
+    let container = subject.container.clone()
+    let channel = subject.channel.clone()
+    let log_path = log.path.clone()
+    scope {
+        let writer = fork { ic.sandbox.preparing.keep_told(vars, container, channel, news, log_path) }
+        defer { news.close(); std.tasks.Task.join_ok(move writer) }
+        provide { ic.sandbox.preparing.Heard(news) } {
+            if target_of(run, mut subject, news, log)? is .Some(target) {
+                let _ = news.send(.Entered { phase: .Check })
+                record_target(run, mut subject, target, log)?
+            }
+        }
+    }
+}
+
+/// `prepare` stops here, which is the whole of what makes it safe to run at any moment: the container has not been read
+/// from since its recipe was copied out.
+priv fn record_target(run: Run, mut subject: Subject, target: Target, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let slug = subject.slug.clone()
+    // What the staged build's first boot would convert, for the update card to show before anyone accepts it.
+    let plan = ic.sandbox.preflight.staged_plan(subject.container, slug, target.image, dev_mounts(), log)
+    let version = ic.sandbox.staged.image_version(target.image)
+    // THE VERSION THIS SANDBOX WENT BACK FROM is never downloaded behind a person's back again; a prepare by hand still
+    // takes it.
+    if run.auto && version is .Some(skipped) && version == subject.saved.rolled_back_from {
+        clear_staged(mut subject)
+        ic.ui.Screen.note(worded(
+            "skipping $skipped — this sandbox went back from it. `ic sandbox update $slug` still takes it by hand.",
+            "$skipped is not downloaded in the background: this sandbox went back from it.",
+        ))
+        ic.ui.Screen.later([("take it anyway", "ic sandbox update $slug")])
+        return
+    }
+    ic.record.write(slug, ic.record.ChannelRecord {
+        staged: .Some(target.image.clone()),
+        staged_base: ic.docker.image_id(target.base_image),
+        staged_env: target.env_hash.clone(),
+        staged_channel: .Some(subject.channel.clone()),
+        staged_version: version.clone(),
+        ..subject.saved.clone()
+    })?
+    ic.sandbox.staged.announce(subject.container, version, subject.channel, target.image, plan, log)
+    ic.ui.Screen.note("${version ?? "the next update"} is downloaded and built, and your sandbox is still running on the old one.")
+    ic.ui.Screen.plain(
+        "          Applying it is now a restart of about half a minute: ic sandbox update $slug",
+    )
+    ic.ui.Screen.later([("apply it, a restart of about half a minute", "ic sandbox update $slug")])
+}

@@ -1,0 +1,112 @@
+/// Which of a sandbox's two WebSockets an exchange rides while QUIC is not held. Streams on one TCP connection still share
+/// its congestion window and wait out each other's losses, so a transfer rides a socket of its own and a keystroke never
+/// queues behind it. What a transfer is, is the daemon's to say: netd announces the daemon's transfer routes on each
+/// socket's upgrade (`BULK_HEADER`), and the edge matches every request against the announcement it holds, so a route's
+/// socket follows the daemon that serves it, never the edge's build. Over QUIC nothing is announced or matched: a stream
+/// that sends a burst yields by itself.
+namespace tunnel
+
+/// Names a socket's lane on its upgrade. A socket naming none is the interactive one.
+pub const LANE_HEADER: str = "x-intentic-lane"
+
+/// The daemon's transfer routes, announced on a socket's upgrade: `METHOD /path` entries, comma-separated, where a `{param}`
+/// is one path segment, a trailing `/*` any further ones, and `ALL` every method.
+pub const BULK_HEADER: str = "x-intentic-bulk"
+
+/// The daemon's own label is this prefix and the sandbox id.
+const DAEMON_PREFIX: str = "sandbox-"
+
+@derive(Copy, Eq, Show)
+pub enum Lane { Interactive, Bulk }
+
+pub const LANES: [Lane; 2] = [.Interactive, .Bulk]
+
+pub fn Lane.name(l: Lane) -> str {
+    match l {
+        .Interactive => "interactive",
+        .Bulk => "bulk",
+    }
+}
+
+/// The lane a socket's upgrade names.
+pub fn Lane.named(header: Option<str>) -> Lane { if (header ?? "") == "bulk" { .Bulk } else { .Interactive } }
+
+@derive(Eq)
+priv struct Route {
+    /// In capitals.
+    method: str
+    /// `None` is a `{param}`.
+    segments: Vec<Option<str>>
+    /// A trailing `/*` takes the rest.
+    tail: bool
+}
+
+/// The routes a daemon announced as transfers.
+pub struct BulkRoutes { priv routes: Vec<Route> = [] }
+
+/// What a header announces. An entry that is not `METHOD /path` is skipped.
+pub fn BulkRoutes.parse(header: str) -> BulkRoutes {
+    let routes: Vec<Route> = []
+    for part in header.split(",") {
+        let entry: [u8] = part.trim()
+        let space: u64 = std.bytes.find_byte(entry, 0, entry.len(), ' ')
+        if space + 1 >= entry.len() || entry[space + 1] != '/' { continue }
+        let segments: Vec<Option<str>> = []
+        let at: u64 = space + 2
+        while at <= entry.len() {
+            let end: u64 = std.bytes.find_byte(entry, at, entry.len(), '/')
+            let segment: [u8] = entry[at..end]
+            segments.push(if segment.starts_with(b"{") && segment.ends_with(b"}") { .None } else { .Some(std.text.from_utf8_lossy(segment)) })
+            at = end + 1
+        }
+        let tail: bool = segments[segments.len() - 1] == .Some("*")
+        if tail { let _ = try segments.pop() }
+        routes.push(Route { method: std.text.ascii_upper_str(std.text.from_utf8_lossy(entry[..space])), segments, tail })
+    }
+    BulkRoutes { routes }
+}
+
+/// The header announcing `routes`, each `METHOD /path` as the daemon names it.
+pub fn announce(routes: [str]) -> str {
+    let text: str = ""
+    for route in routes { text = if text == "" { route.clone() } else { "$text, $route" } }
+    text
+}
+
+pub fn BulkRoutes.is_empty(b: BulkRoutes) -> bool { b.routes.len() == 0 }
+
+/// Whether a request to `host` rides the bulk socket: any preview's (a page load is hundreds of requests, and its assets
+/// can be large), and a daemon route announced as a transfer. `path` may carry its query.
+pub fn BulkRoutes.carries(b: BulkRoutes, host: str, method: str, path: str) -> bool {
+    let .Some(id) = host_owner_id(host) else { return true }
+    if relay.label_of(host) != "$DAEMON_PREFIX$id" { return true }
+    let whole: [u8] = path
+    let bare: [u8] = whole[..std.bytes.find_byte(whole, 0, whole.len(), '?')]
+    for route in b.routes {
+        if route.answers(method) && route.takes(bare) { return true }
+    }
+    false
+}
+
+/// The daemon's router answers a preflight at every route's path, every method with `ALL`, and HEAD with a GET route.
+priv fn Route.answers(r: Route, method: str) -> bool {
+    r.method == "ALL" || reactor.http1.same_name(method, "OPTIONS") || reactor.http1.same_name(method, r.method)
+        || (r.method == "GET" && reactor.http1.same_name(method, "HEAD"))
+}
+
+/// A `{param}` takes one segment that is not empty, and a trailing `/*` one or more further ones.
+priv fn Route.takes(r: Route, path: [u8]) -> bool {
+    // Past the end by one once there is no further segment.
+    let at: u64 = std.bytes.find_byte(path, 0, path.len(), '/') + 1
+    for wanted in r.segments {
+        if at > path.len() { return false }
+        let end: u64 = std.bytes.find_byte(path, at, path.len(), '/')
+        let fits: bool = match wanted {
+            .Some(segment) => path[at..end].eq(segment),
+            .None => end > at,
+        }
+        if !fits { return false }
+        at = end + 1
+    }
+    r.tail == (at <= path.len())
+}

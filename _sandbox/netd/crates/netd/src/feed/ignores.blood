@@ -1,0 +1,529 @@
+/// The rules of a `.gitignore`, or of a file that reads like one, as the `ignore` crate behind ripgrep understands them, which is
+/// what netd's change feed has always gone by. Where that and git differ (alternatives in braces, a class that may hold a `/`,
+/// blanks at the end of a line) the crate is followed.
+///
+/// A path is matched as bytes, in time that grows with its length and with the rule's, whatever the rule: the files come with
+/// whatever repository somebody cloned.
+namespace netd.feed.ignores
+
+/// Braces within braces past this are no rule.
+priv const NESTED_MOST: u64 = 64
+
+/// One file's rules, for the directory it stands in.
+pub struct Rules {
+    priv rules: Vec<Rule> = []
+}
+
+priv struct Rule {
+    /// It begins with `!`: what it names is not ignored after all.
+    keeps: bool
+    /// It ends with `/`.
+    only_directories: bool
+    shape: Shape
+}
+
+/// What a rule matches, the common kinds without running a program for them.
+priv enum Shape {
+    Everything
+    /// This path and no other.
+    Whole { path: Vec<u8> }
+    /// `**/a/b`: this at the end of the path, after a `/` or as all of it.
+    Below { path: Vec<u8> }
+    /// `*.log`: these bytes at the end of the last name.
+    Ending { bytes: Vec<u8> }
+    Program { program: Program }
+}
+
+/// What a file says of a path.
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    Ignored
+    Kept
+}
+
+/// The rules in `text`. A line that is no rule is left out.
+pub fn Rules.parse(text: [u8]) -> Rules {
+    let rules: Vec<Rule> = []
+    let at: u64 = 0
+    // Git skips a byte order mark at the start of the file.
+    while text.len() >= at + 3 && text[at] == 0xef && text[at + 1] == 0xbb && text[at + 2] == 0xbf { at += 3 }
+    while at < text.len() {
+        let end: u64 = at + (text[at..].find_byte_opt('\n') ?? (text.len() - at))
+        let line: [u8] = if end < text.len() && end > at && text[end - 1] == '\r' { text[at..end - 1] } else { text[at..end] }
+        if rule_of(line) is .Some(rule) { rules.push(rule.clone()) }
+        at = end + 1
+    }
+    Rules { rules }
+}
+
+pub fn Rules.is_empty(r: Rules) -> bool { r.rules.is_empty() }
+
+/// What the rules say of `path`, which is relative to their directory: the last one that matches decides.
+pub fn Rules.verdict(r: Rules, path: [u8], is_directory: bool) -> Option<Verdict> {
+    for back in 0..r.rules.len() {
+        let rule: view Rule = r.rules[r.rules.len() - 1 - back]
+        if rule.only_directories && !is_directory { continue }
+        if matches(rule.shape, path) { return .Some(if rule.keeps { .Kept } else { .Ignored }) }
+    }
+    .None
+}
+
+priv fn matches(shape: Shape, path: [u8]) -> bool {
+    match shape {
+        .Everything => true,
+        .Whole { path: whole } => std.slice.eq(whole.view_of(), path),
+        .Below { path: tail } => ends(path, tail.view_of()) && (path.len() == tail.len() || path[path.len() - tail.len() - 1] == '/'),
+        .Ending { bytes } => ends(path, bytes.view_of()),
+        .Program { program } => program.accepts(path),
+    }
+}
+
+priv fn ends(path: [u8], tail: [u8]) -> bool { path.len() >= tail.len() && std.slice.eq(path[path.len() - tail.len()..], tail) }
+
+priv fn rule_of(raw: [u8]) -> Option<Rule> {
+    if raw.len() > 0 && raw[0] == '#' { return .None }
+    let line: [u8] = if ends(raw, "\\ ") { raw } else { raw[..trimmed(raw)] }
+    if line.is_empty() { return .None }
+    let keeps: bool = false
+    let anchored: bool = false
+    let from: u64 = 0
+    if line.len() > 1 && line[0] == '\\' && (line[1] == '!' || line[1] == '#') {
+        from = 1
+    } else {
+        if line[0] == '!' {
+            keeps = true
+            from = 1
+        }
+        if line.len() > from && line[from] == '/' {
+            anchored = true
+            from += 1
+        }
+    }
+    let to: u64 = line.len()
+    let only_directories: bool = to > from && line[to - 1] == '/'
+    if only_directories {
+        to -= 1
+        // The slash was escaped, which it need not be.
+        if to > from && line[to - 1] == '\\' { to -= 1 }
+    }
+    let glob: Vec<u8> = []
+    let body: [u8] = line[from..to]
+    // One without a slash matches a name at any depth.
+    if !anchored && body.find_byte_opt('/') is .None && !std.slice.eq(body, "**") { glob.push_bytes("**/") }
+    glob.push_bytes(body)
+    // `a/**` is everything in `a`, and not `a` itself.
+    if ends(glob.view_of(), "/**") { glob.push_bytes("/*") }
+    let tokens: Tokens = tokens_of(glob.view_of())?
+    .Some(Rule { keeps, only_directories, shape: shape_of(tokens) })
+}
+
+/// Where the blanks at the end of the line begin, blanks as Unicode has them.
+priv fn trimmed(line: [u8]) -> u64 {
+    let end: u64 = line.len()
+    loop {
+        if end > 0 && (line[end - 1] == ' ' || (line[end - 1] >= 9 && line[end - 1] <= 13)) {
+            end -= 1
+        } else if end > 1 && line[end - 2] == 0xc2 && (line[end - 1] == 0x85 || line[end - 1] == 0xa0) {
+            end -= 2
+        } else if end > 2 && is_wide_blank(line[end - 3], line[end - 2], line[end - 1]) {
+            end -= 3
+        } else {
+            break
+        }
+    }
+    end
+}
+
+/// U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000.
+priv fn is_wide_blank(a: u8, b: u8, c: u8) -> bool {
+    match a {
+        0xe1 => b == 0x9a && c == 0x80,
+        0xe2 => (b == 0x80 && ((c >= 0x80 && c <= 0x8a) || c == 0xa8 || c == 0xa9 || c == 0xaf)) || (b == 0x81 && c == 0x9f),
+        0xe3 => b == 0x80 && c == 0x80,
+        _ => false,
+    }
+}
+
+/// A glob in pieces.
+priv struct Tokens {
+    tokens: Vec<Token>
+    /// Four words for each class: a bit for every byte that is in it.
+    sets: Vec<u64>
+}
+
+@derive(Copy, Eq)
+priv enum Token {
+    Byte { byte: u8 }
+    /// `?`: one byte that is no `/`.
+    One
+    /// `*`: any number of those.
+    Many
+    /// `**/` at the start: any directories, or none.
+    Leading
+    /// `/**` at the end: everything inside.
+    Trailing
+    /// `/**/`: a `/`, with any directories in it.
+    Between
+    Set { index: u64 }
+    /// `{`, `,` and `}` of alternatives.
+    Open
+    Or
+    Close
+}
+
+/// Reads a glob a character at a time.
+priv struct Scan {
+    glob: [u8]
+    /// Where the next character is.
+    at: u64 = 0
+    previous: Option<u32> = .None
+    current: Option<u32> = .None
+}
+
+/// A character of `bytes` and how many bytes it takes. A byte that begins no UTF-8 is a character of its own, past all others.
+priv fn character(bytes: [u8]) -> (u32, u64) {
+    let first: u8 = bytes[0]
+    if first < 0x80 { return (first.to_u32(), 1) }
+    let stray: (u32, u64) = (0x11_0000 + first.to_u32(), 1)
+    let (length, low, high): (u64, u8, u8) = match first {
+        0xe0 => (3, 0xa0, 0xbf),
+        0xed => (3, 0x80, 0x9f),
+        0xf0 => (4, 0x90, 0xbf),
+        0xf4 => (4, 0x80, 0x8f),
+        _ => (if first < 0xc2 || first > 0xf4 { 1 } else if first < 0xe0 { 2 } else if first < 0xf0 { 3 } else { 4 }, 0x80, 0xbf),
+    }
+    if length == 1 || bytes.len() < length || bytes[1] < low || bytes[1] > high { return stray }
+    let code: u32 = first.to_u32() & (0x7fu32 >> length.to_u32())
+    for i in 1..length {
+        if bytes[i] & 0xc0 != 0x80 { return stray }
+        code = (code << 6) | (bytes[i] & 0x3f).to_u32()
+    }
+    (code, length)
+}
+
+priv fn peek(s: Scan) -> Option<u32> { if s.at < s.glob.len() { .Some(character(s.glob[s.at..]).0) } else { .None } }
+
+priv fn bump(mut s: Scan) -> Option<u32> {
+    s.previous = s.current
+    s.current = peek(s)
+    if s.current is .Some(_) { s.at += character(s.glob[s.at..]).1 }
+    s.current
+}
+
+priv const SLASH: u32 = 47
+priv const STAR: u32 = 42
+priv const COMMA: u32 = 44
+priv const OPEN: u32 = 123
+priv const CLOSE: u32 = 125
+
+/// None for a glob that means nothing: braces that do not pair, a backslash at the end, a range that runs backwards.
+priv fn tokens_of(glob: [u8]) -> Option<Tokens> {
+    let found: Tokens = Tokens { tokens: [], sets: [] }
+    let scan: Scan = Scan { glob }
+    let depth: u64 = 0
+    // A `[` nothing closes stands for itself, and so does every later one.
+    let unclosed: bool = false
+    while bump(mut scan) is .Some(c) {
+        match c {
+            63 => found.tokens.push(.One),
+            STAR => read_star(mut scan, mut found.tokens, depth),
+            91 => if unclosed {
+                found.tokens.push(.Byte { byte: '[' })
+            } else {
+                let after: (u64, Option<u32>, Option<u32>) = (scan.at, scan.previous, scan.current)
+                match read_class(mut scan) {
+                    .Set { bits } => {
+                        found.tokens.push(.Set { index: found.sets.len() / 4 })
+                        for word in bits { found.sets.push(word) }
+                    },
+                    .Unclosed => {
+                        scan.at = after.0
+                        scan.previous = after.1
+                        scan.current = after.2
+                        unclosed = true
+                        found.tokens.push(.Byte { byte: '[' })
+                    },
+                    .Backwards => return .None,
+                }
+            },
+            OPEN => {
+                if depth == NESTED_MOST { return .None }
+                depth += 1
+                found.tokens.push(.Open)
+            },
+            CLOSE => {
+                if depth == 0 { return .None }
+                depth -= 1
+                found.tokens.push(.Close)
+            },
+            COMMA => found.tokens.push(if depth == 0 { .Byte { byte: ',' } } else { .Or }),
+            92 => {
+                let from: u64 = scan.at
+                if bump(mut scan) is .None { return .None }
+                for byte in glob[from..scan.at] { found.tokens.push(.Byte { byte }) }
+            },
+            _ => {
+                let length: u64 = if c < 0x80 || c >= 0x11_0000 { 1 } else if c < 0x800 { 2 } else if c < 0x1_0000 { 3 } else { 4 }
+                for byte in glob[scan.at - length..scan.at] { found.tokens.push(.Byte { byte }) }
+            },
+        }
+    }
+    if depth > 0 { .None } else { .Some(found) }
+}
+
+/// A `*` was read. Two of them mean directories where they are all there is between two slashes, and else what one means.
+priv fn read_star(mut scan: Scan, mut tokens: Vec<Token>, depth: u64) {
+    let before: Option<u32> = scan.previous
+    if peek(scan) != .Some(STAR) {
+        tokens.push(.Many)
+        return
+    }
+    let _ = bump(mut scan)
+    let next: Option<u32> = peek(scan)
+    let first: bool = tokens.is_empty() || tokens[tokens.len() - 1] == .Open || tokens[tokens.len() - 1] == .Or
+    if first {
+        if next is .None || next == .Some(SLASH) {
+            tokens.push(.Leading)
+            let _ = bump(mut scan)
+        } else {
+            tokens.push(.Many)
+        }
+        return
+    }
+    let ends_here: bool = next is .None || (depth > 0 && (next == .Some(COMMA) || next == .Some(CLOSE)))
+    let parted: bool = before == .Some(SLASH) || (depth > 0 && (before == .Some(COMMA) || before == .Some(OPEN)))
+    if !parted || !(ends_here || next == .Some(SLASH)) {
+        tokens.push(.Many)
+        return
+    }
+    if next is .None || next == .Some(SLASH) { let _ = bump(mut scan) }
+    // They take the slash before them along, or what another two before it had become.
+    let last: Token = tokens[tokens.len() - 1]
+    tokens.truncate(tokens.len() - 1)
+    tokens.push(if last == .Leading || last == .Trailing { last } else if ends_here { .Trailing } else { .Between })
+}
+
+@derive(Copy)
+priv enum Class {
+    Set { bits: [u64; 4] }
+    Unclosed
+    Backwards
+}
+
+/// What follows a `[`.
+priv fn read_class(mut scan: Scan) -> Class {
+    let ranges: Vec<(u32, u32)> = []
+    let negated: bool = peek(scan) == .Some(33) || peek(scan) == .Some(94)
+    if negated { let _ = bump(mut scan) }
+    let in_range: bool = false
+    loop {
+        let .Some(c) = bump(mut scan) else { return .Unclosed }
+        let first: bool = ranges.is_empty()
+        if c == 93 && !first { break }
+        if c == 45 && !first && !in_range {
+            in_range = true
+            continue
+        }
+        if in_range {
+            let last: u64 = ranges.len() - 1
+            if c < ranges[last].0 { return .Backwards }
+            ranges[last] = (ranges[last].0, c)
+            in_range = false
+        } else {
+            ranges.push((c, c))
+        }
+    }
+    if in_range { ranges.push((45, 45)) }
+    let bits: [u64; 4] = [0, 0, 0, 0]
+    for range in ranges { add_range(mut bits, range.0, range.1) }
+    if negated { for i in 0..4 { bits[i] = bits[i] ^ std.u64.MAX } }
+    .Set { bits }
+}
+
+/// A class holds bytes. A character of several puts each of them in, and a range between two such runs from the last byte of the
+/// one to the first of the other.
+priv fn add_range(mut bits: [u64; 4], low: u32, high: u32) {
+    let (from, to): (Vec<u8>, Vec<u8>) = (encoded(low), encoded(high))
+    for byte in from { add_byte(mut bits, byte) }
+    if low == high { return }
+    for byte in to { add_byte(mut bits, byte) }
+    for byte in from[from.len() - 1].to_u32()..to[0].to_u32() { add_byte(mut bits, byte.to_u8()) }
+}
+
+priv fn add_byte(mut bits: [u64; 4], byte: u8) {
+    let word: u64 = (byte >> 6).to_u64()
+    bits[word] = bits[word] | (1u64 << (byte & 63).to_u64())
+}
+
+priv fn encoded(c: u32) -> Vec<u8> {
+    let low: u8 = (c & 0x3f).to_u8() | 0x80
+    let middle: u8 = ((c >> 6) & 0x3f).to_u8() | 0x80
+    if c >= 0x11_0000 { return [(c - 0x11_0000).to_u8()] }
+    if c < 0x80 { return [c.to_u8()] }
+    if c < 0x800 { return [(c >> 6).to_u8() | 0xc0, low] }
+    if c < 0x1_0000 { return [(c >> 12).to_u8() | 0xe0, middle, low] }
+    [(c >> 18).to_u8() | 0xf0, ((c >> 12) & 0x3f).to_u8() | 0x80, middle, low]
+}
+
+priv fn shape_of(tokens: Tokens) -> Shape {
+    let all: view Vec<Token> = tokens.tokens
+    if all.len() == 1 && all[0] == .Leading { return .Everything }
+    let leading: bool = all.len() > 0 && all[0] == .Leading
+    let any: bool = leading && all.len() > 1 && all[1] == .Many
+    let plain: Vec<u8> = []
+    for i in (if any { 2u64 } else if leading { 1u64 } else { 0u64 })..all.len() {
+        if all[i] is .Byte { byte } { plain.push(byte) } else { return .Program { program: compiled(tokens) } }
+    }
+    // An end with a slash in it takes more than the last name.
+    if any && plain.contains('/') { return .Program { program: compiled(tokens) } }
+    if any { .Ending { bytes: plain } } else if leading { .Below { path: plain } } else { .Whole { path: plain } }
+}
+
+/// A glob as steps of which any number can be underway at once, one for each way it can have matched so far.
+priv struct Program {
+    steps: Vec<Step>
+    sets: Vec<u64>
+}
+
+@derive(Copy)
+priv enum Step {
+    Byte { byte: u8 }
+    /// Any byte but a `/`.
+    One
+    Any
+    Set { index: u64 }
+    /// Goes on at both.
+    Fork { a: u64, b: u64 }
+    Go { to: u64 }
+    Nowhere
+    Matched
+}
+
+/// Alternatives still being read: where the one underway forks off, and the ends of those before it.
+priv struct Group {
+    fork: u64
+    ends: Vec<u64>
+}
+
+priv fn compiled(tokens: Tokens) -> Program {
+    let steps: Vec<Step> = []
+    let groups: Vec<Group> = []
+    for token in tokens.tokens {
+        let here: u64 = steps.len()
+        match token {
+            .Byte { byte } => steps.push(.Byte { byte }),
+            .One => steps.push(.One),
+            .Many => repeat(mut steps, .One),
+            .Set { index } => steps.push(.Set { index }),
+            // `/?` or `.*/`.
+            .Leading => {
+                steps.push(.Fork { a: here + 1, b: here + 3 })
+                steps.push(.Fork { a: here + 2, b: here + 7 })
+                steps.push(.Go { to: here + 6 })
+                repeat(mut steps, .Any)
+                steps.push(.Byte { byte: '/' })
+            },
+            // `/.*`
+            .Trailing => {
+                steps.push(.Byte { byte: '/' })
+                repeat(mut steps, .Any)
+            },
+            // `/` or `/.*/`.
+            .Between => {
+                steps.push(.Byte { byte: '/' })
+                steps.push(.Fork { a: here + 2, b: here + 6 })
+                repeat(mut steps, .Any)
+                steps.push(.Byte { byte: '/' })
+            },
+            .Open => {
+                groups.push(Group { fork: here, ends: [] })
+                steps.push(.Nowhere)
+            },
+            .Or => if groups.len() > 0 { end_alternative(mut steps, mut groups[groups.len() - 1], true) },
+            .Close => if (try groups.pop()).ok() is .Some(group) {
+                let last: Group = group.clone()
+                end_alternative(mut steps, mut last, false)
+            },
+        }
+    }
+    steps.push(.Matched)
+    Program { steps, sets: tokens.sets.clone() }
+}
+
+/// `step` any number of times.
+priv fn repeat(mut steps: Vec<Step>, step: Step) {
+    let here: u64 = steps.len()
+    steps.push(.Fork { a: here + 1, b: here + 3 })
+    steps.push(step)
+    steps.push(.Go { to: here })
+}
+
+/// An alternative was read to its end. An empty one is none, and of nothing but empty ones nothing is left.
+priv fn end_alternative(mut steps: Vec<Step>, mut group: Group, more: bool) {
+    if steps.len() == group.fork + 1 {
+        steps.truncate(group.fork)
+    } else {
+        group.ends.push(steps.len())
+        steps.push(.Nowhere)
+        steps[group.fork] = .Fork { a: group.fork + 1, b: steps.len() }
+    }
+    if more {
+        group.fork = steps.len()
+        steps.push(.Nowhere)
+    } else if group.ends.len() > 0 {
+        steps.push(.Nowhere)
+        for end in group.ends { steps[end] = .Go { to: steps.len() } }
+    }
+}
+
+/// The steps underway, each once.
+priv struct Underway {
+    steps: Vec<u64> = []
+    /// For each step the turn it was last put here in.
+    turns: Vec<u64>
+    turn: u64 = 0
+}
+
+priv fn Program.accepts(p: Program, path: [u8]) -> bool {
+    let now: Underway = Underway { turns: Vec.filled(p.steps.len(), 0) }
+    let next: Underway = Underway { turns: Vec.filled(p.steps.len(), 0) }
+    let pending: Vec<u64> = []
+    now.turn = 1
+    p.enter(mut now, mut pending, 0)
+    for byte in path {
+        if now.steps.is_empty() { return false }
+        next.steps.clear()
+        next.turn = now.turn + 1
+        for at in now.steps {
+            let goes: bool = match p.steps[at] {
+                .Byte { byte: wanted } => byte == wanted,
+                .One => byte != '/',
+                .Any => true,
+                .Set { index } => p.sets[index * 4 + (byte >> 6).to_u64()] & (1u64 << (byte & 63).to_u64()) != 0,
+                _ => false,
+            }
+            if goes { p.enter(mut next, mut pending, at + 1) }
+        }
+        std.mem.swap(mut now, mut next)
+    }
+    for at in now.steps { if p.steps[at] is .Matched { return true } }
+    false
+}
+
+/// Puts the step at `to` underway, or those it goes on at.
+priv fn Program.enter(p: Program, mut into: Underway, mut pending: Vec<u64>, to: u64) {
+    pending.push(to)
+    while (try pending.pop()).ok() is .Some(at) {
+        if into.turns[at] == into.turn { continue }
+        into.turns[at] = into.turn
+        match p.steps[at] {
+            .Fork { a, b } => {
+                pending.push(b)
+                pending.push(a)
+            },
+            .Go { to: on } => pending.push(on),
+            .Nowhere => (),
+            _ => into.steps.push(at),
+        }
+    }
+}

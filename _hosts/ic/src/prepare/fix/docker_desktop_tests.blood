@@ -1,0 +1,177 @@
+namespace ic.prepare.fix.docker_desktop
+
+test "the installer url is dockers own permanent one" {
+    assert INSTALLER_URL.starts_with("https://desktop.docker.com/win/main/amd64/")
+    assert INSTALLER_URL.ends_with(".exe")
+    // The space in the file's name stays percent-encoded.
+    assert !INSTALLER_URL.contains(" ")
+}
+
+test "the installer runs only after its docker signature checks out" {
+    let script = installer_script(r"C:\Temp\It's\Docker Desktop Installer.exe")
+    let check = script.find("Get-AuthenticodeSignature")?
+    let gate = script.find("exit 7861")?
+    let run = script.find("& $$installer install")?
+    assert check < gate && gate < run
+    // Neither an expired or tampered signature nor one of somebody else's is good enough.
+    assert script.contains("'Valid'") && script.contains("O=Docker Inc")
+    assert script.contains(r"$installer = 'C:\Temp\It''s\Docker Desktop Installer.exe'")
+    assert script.contains("--quiet --accept-license --backend=wsl-2")
+    assert !script.contains("%")
+    assert std.text.is_ascii(script)
+}
+
+// "could not find Docker Desktop to start it", on a PC that had it.
+test "starting docker desktop falls back to the start menu before giving up" {
+    assert start_script("").contains("$$env:LOCALAPPDATA")
+    let script = start_script(r"C:\It's\Docker Desktop.exe")
+    assert script.contains("Docker Desktop.lnk")
+    // Not found is told from would not start: they have different sentences.
+    assert script.contains("exit $NOT_FOUND")
+    assert script.contains(r"$known = 'C:\It''s\Docker Desktop.exe'")
+    assert script.contains(docker_host.desktop_app.LOCATE)
+    assert !script.contains("%")
+    assert std.text.is_ascii(script)
+}
+
+/// What the settings become, read back.
+priv fn quieted(existing: Option<str>) -> std.json.Value { ic.json.parse(quiet_first_start(existing) ?? "") ?? .Null }
+
+test "a first start is told to skip the onboarding and stay in the tray" {
+    let answers = "\"DisplayedOnboarding\": true, \"OpenUIOnStartupDisabled\": true"
+    assert quieted(.None) == ic.fake.json("{$answers}")
+    // What the installer left (the licence it accepted, the backend) is kept beside the two answers.
+    let installed = r#""LicenseTermsVersion": 2, "WslEngineEnabled": true"#
+    assert quieted(.Some("{$installed, \"DisplayedOnboarding\": false}")) == ic.fake.json("{$installed, $answers}")
+}
+
+test "a dashboard somebody asked for stays asked for" {
+    assert quieted(.Some(r#"{"OpenUIOnStartupDisabled": false}"#))
+        == ic.fake.json(r#"{"OpenUIOnStartupDisabled": false, "DisplayedOnboarding": true}"#)
+}
+
+test "an install that has run before is left alone" {
+    // The file of a real PC, abridged: its onboarding is done, and the dashboard's setting was never touched.
+    let done = r#"{"AutoStart": true, "DisplayedOnboarding": true, "SettingsVersion": 46}"#
+    for settings in [done, "not json", "[1, 2]"] { assert quiet_first_start(.Some(settings.clone())) is .None }
+}
+
+test "a byte order mark is read past and never written" {
+    let text = quiet_first_start(.Some("\u{feff}{\"LicenseTermsVersion\": 2}")).get()?
+    // Docker takes a file with one for broken.
+    assert text.starts_with("{") && text.contains("\"LicenseTermsVersion\": 2")
+}
+
+test "a settings file of an older docker desktop is not hidden by a new one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("APPDATA", "/roaming")
+        ic.fake.file("/roaming/Docker/settings.json", "{\"autoStart\": true}")
+        bounded.Script.on("powershell.exe", bounded.said(""))
+        start(ic.prepare.plan.Facts {})?
+        assert !ic.files.exists("/roaming/Docker/settings-store.json")
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("APPDATA", "/roaming")
+        bounded.Script.on("powershell.exe", bounded.said(""))
+        start(ic.prepare.plan.Facts {})?
+        assert (ic.files.text("/roaming/Docker/settings-store.json") ?? "").contains("\"DisplayedOnboarding\": true")
+        assert std.sys.Stdio.Capture.stdout_text()?
+            == "intentic: Docker Desktop will start in the system tray, without its welcome screens.\n"
+    }
+}
+
+test "an engine that never comes is waited for and named" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        bounded.Script.on("docker --version", bounded.said("Docker version 27"))
+        let .Err(.Failed { why }) = try wait_for_engine() else { assert false; return }
+        assert why.starts_with("Docker Desktop was started, but its engine has not come up after five minutes.")
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("      Docker Desktop may be asking you something:")
+        assert out.contains("      still waiting for Docker's engine (279s before giving up)\n")
+    }
+}
+
+test "an engine that turns the account away needs a sign in and no more waiting" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker --version", bounded.said("Docker version 27"))
+        bounded.Script.on(
+            "docker version",
+            bounded.refused(1, "permission denied while trying to connect to the docker API at npipe:////./pipe/docker_engine: Access is denied."),
+        )
+        assert wait_for_engine()? == .AfterSignOut
+    }
+}
+
+/// The installer's bytes, as the server has them.
+priv fn served() needs { fetch.StubControl } {
+    let body: Vec<u8> = []
+    for _ in 0..4096 { body.push('x') }
+    fetch.Http.Stub.on(.Get, INSTALLER_URL, fetch.Canned { headers: [("content-length", "4096")], body })
+}
+
+test "a file docker did not sign is thrown away and never kept for the next run" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        served()
+        let cancel = fetch.Cancel.new()
+        defer fetch.Cancel.release(move cancel)
+        download(cancel)?
+        assert ic.files.exists(installer_path())
+        bounded.Script.on("powershell.exe", bounded.refused(UNSIGNED, ""))
+        let .Err(.Failed { why }) = try install() else { assert false; return }
+        assert why.contains("not signed by Docker")
+        assert !ic.files.exists(installer_path())
+    }
+}
+
+test "an installer that failed is kept for the next try with its last words said" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        served()
+        let cancel = fetch.Cancel.new()
+        defer fetch.Cancel.release(move cancel)
+        download(cancel)?
+        std.sys.Stdio.Capture.clear_stdout()
+        bounded.Script.on(
+            "powershell.exe",
+            bounded.Captured { code: .Some(5), stdout: "one\r\n two \r\n\r\nthree\r\nfour\r\n", stderr: "five" },
+        )
+        assert (try install()) == .Err(ic.prepare.fix.not_finished("installing Docker Desktop", 5))
+        assert ic.files.exists(installer_path())
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(
+            "intentic: Windows reported:\n         two\n         three\n         four\n         five\n",
+        )
+    }
+}
+
+// This run's PATH is of before the install, so the wait for the engine had no `docker` to ask and took its five minutes.
+test "docker desktop just installed is found by the run that installed it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("LOCALAPPDATA", r"C:\L")
+        let tools = r"C:\L\Programs\DockerDesktop\resources\bin"
+        ic.fake.file(ic.files.join(tools, "docker.exe"), "")
+        bounded.Script.on("powershell.exe", bounded.said("signature: Valid O=Docker Inc"))
+        bounded.Script.on("docker --version", bounded.said("Docker version 29"))
+        assert install()? == .Now
+        assert ic.docker.Route.after_path() == []
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("LOCALAPPDATA", r"C:\L")
+        let tools = r"C:\L\Programs\DockerDesktop\resources\bin"
+        ic.fake.file(ic.files.join(tools, "docker.exe"), "")
+        bounded.Script.on("powershell.exe", bounded.said("signature: Valid O=Docker Inc"))
+        assert install()? == .Now
+        assert ic.docker.Route.after_path() == [tools]
+    }
+}
+
+test "a download that is called off says so and leaves its part" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        served()
+        let cancel = fetch.Cancel.new()
+        defer fetch.Cancel.release(move cancel)
+        cancel.cancel()
+        let .Err(why) = try download(cancel) else { assert false; return }
+        assert why.said.starts_with("Docker Desktop could not be downloaded (cancelled).")
+        assert !ic.files.exists(installer_path())
+    }
+}

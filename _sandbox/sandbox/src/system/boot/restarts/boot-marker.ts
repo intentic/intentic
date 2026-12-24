@@ -33,7 +33,7 @@ import {
 // process was killed without warning. Read while a daemon is up, it says "running": that run. Each write replaces the
 // file whole: a kill in the middle of one would otherwise leave a torn marker, which reads as a first boot and so hides
 // exactly the death it is there to report.
-// The host reads it too: `ic` takes `startedAt` off it to count a daemon's restarts (_hosts/ic/src/sandbox/probation.rs)
+// The host reads it too: `ic` takes `startedAt` off it to count a daemon's restarts (_hosts/ic/src/sandbox/probation.blood)
 // and reads nothing else, so fields can be added; held to this file's name and shape by system/host-files.test.ts.
 
 export const MARKER_FILE = "daemon-exit.json";
@@ -62,7 +62,7 @@ export interface ExitMarker extends ProcessIdentity {
 // report is the run's only when its own header names that pid and a dump at or after the run's start.
 const REPORT_NAME = /^report\.\d+\.\d+\.(\d+)\.\d+\.\d+\.json$/u;
 
-// A report netd asked for with SIGUSR2 before killing a stuck daemon (netd's evidence.rs) is no fatal error: its header's
+// A report netd asked for with SIGUSR2 before killing a stuck daemon (netd's evidence.blood) is no fatal error: its header's
 // trigger is "Signal", and the stuck kill is named from netd-kills.jsonl instead. A report the kill cut short does not
 // parse, but its header was written first.
 const SIGNAL_TRIGGER = /"trigger"\s*:\s*"Signal"/u;

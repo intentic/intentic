@@ -1,0 +1,154 @@
+/// ASKING THE TARGET IMAGE ABOUT THIS SANDBOX BEFORE A SWAP ONTO IT. Two questions are the target's to answer rather
+/// than the running daemon's, because only the target's own code knows: what its state conversions would do to the data
+/// ([[ic.sandbox.preflight]], `state-plan.js`), and what overlay its daemon composes for this sandbox
+/// ([[ic.sandbox.composition]], `compose-overlay.js`). Both run one of the image's scripts in a throwaway container
+/// over read-only mounts of the running container's data, with no network, and both read one JSON line back. This is
+/// that container, once.
+namespace ic.sandbox.target_probe
+
+/// Where one kind of a sandbox's stored data lives in its container.
+@derive(Eq, Show)
+pub struct Place {
+    destination: str
+    /// The planner's flag for it.
+    planner: str
+    /// Whether a container always has it.
+    required: bool
+}
+
+/// The run contract's `DATA_MOUNTS` (_shared/sandbox-run), which this binary cannot import, so a test holds this copy
+/// to the contract's golden/data-mounts.json. `/agent-auth` rides only where the container has it (a dev sandbox
+/// sharing AI logins); without it the planner looked for those vaults in the workspace.
+pub fn places() -> Vec<Place> {
+    [
+        Place { destination: "/work", planner: "--workspace", required: true },
+        Place { destination: "/history", planner: "--history", required: true },
+        Place { destination: "/agent-auth", planner: "--auth", required: false },
+    ]
+}
+
+/// `docker run`'s own exits: 125 when docker could not run the container, 126 and 127 when the command could not be
+/// started in it. The probe never ran, which says nothing about the image's code.
+pub fn docker_could_not_run(code: i32) -> bool { code >= 125 && code <= 127 }
+
+/// One data volume as the image's script sees it: the running container's source, where it is mounted, and the
+/// planner's flag naming that place.
+@derive(Eq, Show)
+pub struct Mount {
+    source: str
+    destination: str
+    flag: str
+}
+
+/// The running container's data mounts ([[places]]). Fails with why there are none to show: a required one is missing.
+pub fn data_mounts(container: str) -> Vec<Mount> needs { ic.docker.Cli } fails { ic.Fail } {
+    let mounts: Vec<Mount> = []
+    for place in places() {
+        match ic.docker.mount_source(container, place.destination) {
+            .Some(source) => mounts.push(Mount { source, destination: place.destination.clone(), flag: place.planner.clone() }),
+            .None => if place.required {
+                fail ic.Fail { said: "$container has no mount at ${place.destination} to show the image" }
+            },
+        }
+    }
+    mounts
+}
+
+/// One run of one of the target image's scripts.
+@derive(Eq, Show)
+pub struct Probe {
+    /// The probe container's name. Named at all so a probe that outlives its deadline can be removed (killing the CLI
+    /// leaves the container running), and never under [[ic.sandbox.CONTAINER_PREFIX]]: every listing of the sandboxes
+    /// on this machine is keyed on that prefix, and a probe must not read as a sandbox.
+    name: str
+    image: str
+    /// The script, by its path in the image.
+    script: str
+    mounts: Vec<Mount> = []
+    /// `-v` specs beyond the data, as they are: the dev loop's compiled trees, which replace the image's own copy of
+    /// the daemon, and a key the script reads. The caller says `:ro` where it means it.
+    extra: Vec<str> = []
+    /// `NAME=value` for the container's environment.
+    env: Vec<str> = []
+    /// The script's own arguments.
+    args: Vec<str> = []
+}
+
+/// Where a dev sandbox's checkout is mounted (dev-mounts.mjs), and the checkout's script that lays its package
+/// manifests over the image's baked ones (docker-entrypoint.sh runs it before every daemon start).
+const DEV_CHECKOUT: str = "/opt/sandbox/dev-checkout"
+const DEV_HEAL: str = "/opt/sandbox/dev-checkout/_sandbox/sandbox/scripts/dev-heal-manifests.mjs"
+
+/// Whether the `-v` specs mount a dev checkout. Matched on the destination, since a Windows source carries a colon.
+fn mounts_dev_checkout(extra: [str]) -> bool {
+    for spec in extra {
+        if (try spec.split_once(":$DEV_CHECKOUT")) is .Ok(halves) {
+            if halves.after.len() == 0 || halves.after.starts_with(":") { return true }
+        }
+    }
+    false
+}
+
+/// The probe's `docker run`. Each flag is a promise about the owner's data: `:ro` on every data mount is what makes
+/// asking harmless (the daemon's code opens its stores as it composes, and would write to them), `--network none` keeps
+/// the script from reaching anything but those files, and `--rm` leaves nothing behind.
+///
+/// With a dev checkout mounted, the checkout's dists replace the image's but its manifests do not, and a dist built
+/// against a newer manifest (a new export subpath) cannot load under the baked one. The daemon's own start heals that
+/// first (dev-heal-manifests.mjs), so the probe does too, or it refuses a swap whose daemon would have started
+/// (2026-11-18: `@intentic/sandbox-contract/project-id`). The heal writes only this throwaway container's own layer,
+/// and its words go to stderr so the script's answer stays the last line of stdout.
+pub fn argv(probe: Probe) -> Vec<str> {
+    let heal = mounts_dev_checkout(probe.extra)
+    // The image's own entrypoint is the daemon, which would boot and convert for real.
+    let entrypoint = if heal { "sh" } else { "node" }
+    let args: Vec<str> = ["run", "--rm", "--name", "${probe.name}", "--network", "none", "--entrypoint", entrypoint]
+    for mount in probe.mounts { args.append_move(["-v", "${mount.source}:${mount.destination}:ro"]) }
+    for spec in probe.extra { args.append_move(["-v", "$spec"]) }
+    for pair in probe.env { args.append_move(["-e", "$pair"]) }
+    args.push(probe.image.clone())
+    if heal {
+        // $0 for the shell; the script and its arguments are "$@".
+        args.append_move(["-c", "node $DEV_HEAL >&2 || true; exec node \"$$@\"", "probe"])
+    }
+    args.push(probe.script.clone())
+    args.append_cloned(probe.args)
+    args
+}
+
+/// Runs the probe once, bounded by `limit`, its whole output in the log. Fails when docker did not run it at all.
+pub fn run(probe: Probe, limit: std.time.Duration, log: ic.logfile.Log) -> bounded.Captured
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let args = argv(probe)
+    log.line(ic.logfile.command_for_log("docker", args))
+    // A probe that an interrupted run left behind still holds the name, and would fail this one for a reason that has
+    // nothing to do with the image.
+    ic.docker.quiet(["rm", "-f", "${probe.name}"])
+    let ran = ic.docker.capture_bounded(args, limit)?
+    log.line(ran.stdout)
+    log.line(ran.stderr)
+    if ran.timed_out { ic.docker.quiet(["rm", "-f", "${probe.name}"]) }
+    ran
+}
+
+/// node's words for an entry script that is not there: every image built before that script. The script's own path,
+/// quoted, as node names the module it could not find: a module the script imports and the image lacks names that
+/// module instead (`Cannot find module '…/x.js' imported from …/state-plan.js`), and that image is broken, not old.
+pub fn predates(stderr: str, script: str) -> bool { stderr.contains("Cannot find module '$script'") }
+
+/// The line of a script's stderr worth quoting in one warning: the last one naming an error (node's `TypeError: …`
+/// comes after the source excerpt that threw it, docker's refusal after its own chatter). The log holds the rest.
+pub fn error_line(stderr: str) -> Option<str> {
+    let last: Option<str> = .None
+    for line in stderr.lines() { if line.contains("Error") { last = .Some(ic.util.clip(line.trim(), 200)) } }
+    last
+}
+
+/// The last line that says something: a runtime that prints a notice to stdout before the answer must not cost the
+/// answer.
+pub fn last_line(stdout: str) -> Option<str> {
+    let last: Option<str> = .None
+    for line in stdout.lines() { if line.trim().len() > 0 { last = .Some(line.trim()) } }
+    last
+}

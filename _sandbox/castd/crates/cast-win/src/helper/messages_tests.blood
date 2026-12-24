@@ -1,0 +1,96 @@
+namespace cast.win.helper
+
+fn delete_key() -> cast.input.Key {
+    cast.input.Key {
+        client: 3, key: "Delete", code: .Some("Delete"), id: "Delete", action: .Down,
+        mods: cast.input.Mods { ctrl: .Some(true), shift: .None, alt: .Some(true) }, altgr: false,
+    }
+}
+
+test "input crosses the wire unchanged" {
+    let .Some(wire) = Input.of(.Key(delete_key())) else {
+        assert false
+        return
+    }
+    let text: str = jsonx.encode(wire)
+    // As serde_json writes them, which a helper of an earlier version sends.
+    assert text == "{\"k\":\"key\",\"client\":3,\"key\":\"Delete\",\"code\":\"Delete\",\"id\":\"Delete\",\"action\":\"down\",\"mods\":{\"ctrl\":true,\"alt\":true},\"altgr\":false}"
+    assert jsonx.decode<Input>(text)? == wire
+    assert wire.event() is .Key(k) && k == delete_key()
+    assert Input.of(.Clipboard(cast.clipboard.Content { text: .Some("a"), html: .None, png: .None })) is .None
+    let moved: cast.input.Mouse = cast.input.Mouse {
+        client: 1, action: .Move, x: -5, y: 7, button: .None, buttons: .Some(1), mods: cast.input.Mods.none(),
+    }
+    let .Some(mouse) = Input.of(.Mouse(moved)) else {
+        assert false
+        return
+    }
+    assert jsonx.encode(mouse) == "{\"k\":\"mouse\",\"client\":1,\"action\":\"move\",\"x\":-5,\"y\":7,\"button\":null,\"buttons\":1,\"mods\":{}}"
+    assert mouse.event() is .Mouse(m) && m == moved
+    for event in [
+        Input.Scroll { x: 1, y: 2, dx: 0.5, dy: -120.0 }, Input.Text { text: "zażółć\n\"" }, Input.ReleaseAll { client: 9 },
+        Input.Shutdown,
+    ] {
+        assert Input.of(event.event()) == .Some(event.clone()) && jsonx.decode<Input>(jsonx.encode(event))? == event
+    }
+    // A flag that is null or missing says nothing.
+    let bare: Input = jsonx.decode<Input>(b"{\"k\":\"key\",\"client\":1,\"key\":\"a\",\"id\":\"a\",\"action\":\"up\",\"mods\":{\"ctrl\":null},\"altgr\":true}")?
+    assert bare is .Key { code: .None, altgr: true, mods, .. } && mods == Mods { ctrl: .None, shift: .None, alt: .None }
+}
+
+test "messages round trip" {
+    let rects: FromHelper = .Rects { id: 7, rects: [[0, 0, 10, 20]] }
+    assert jsonx.encode(rects) == "{\"t\":\"rects\",\"id\":7,\"rects\":[[0,0,10,20]]}"
+    assert jsonx.decode<FromHelper>(jsonx.encode(rects))? == rects
+    let status: FromHelper = .Status { id: 1, status: cast.win.session.CaptureStatus.behind("placeholder", .Locked, .None, 5) }
+    assert jsonx.encode(status) == "{\"t\":\"status\",\"id\":1,\"status\":{\"via\":\"placeholder\",\"blocked\":\"locked\",\"reason\":\"The computer is locked\",\"since\":5}}"
+    assert jsonx.encode(FromHelper.OpenFailed { id: 2, why: "no" }) == "{\"t\":\"openFailed\",\"id\":2,\"why\":\"no\"}"
+    assert jsonx.encode(FromHelper.Opened { id: 2, handle: 1 << 40, width: 3, height: 4 }) == "{\"t\":\"opened\",\"id\":2,\"handle\":1099511627776,\"width\":3,\"height\":4}"
+    let open: ToHelper = jsonx.decode<ToHelper>(b"{\"t\":\"open\",\"id\":4,\"monitor\":\"ab\"}")?
+    assert open == .Open { id: 4, monitor: "ab" }
+    assert (try jsonx.decode<ToHelper>(b"{\"t\":\"open\",\"id\":-4,\"monitor\":\"ab\"}")).is_err()
+    assert (try jsonx.decode<ToHelper>(b"{\"t\":\"format\"}")).is_err()
+}
+
+fn press(client: u64, key: str, code: str, action: browser_wire.KeyAction) -> Input {
+    .Key {
+        client, key: key.clone(), code: .Some(code.clone()), id: code.clone(), action,
+        mods: Mods { ctrl: .None, shift: .None, alt: .None }, altgr: false,
+    }
+}
+
+test "ctrl alt delete is a secure attention sequence" {
+    let c: Chord = Chord.new()
+    assert c.judge(press(1, "Control", "ControlLeft", .Down)) == .Type
+    assert c.judge(press(1, "Alt", "AltLeft", .Down)) == .Type
+    // Another viewer's Delete is its own.
+    assert c.judge(press(2, "Delete", "Delete", .Down)) == .Type
+    assert c.judge(press(1, "Delete", "Delete", .Down)) == .Attention
+    assert c.judge(press(1, "Delete", "Delete", .Up)) == .Swallow
+    assert c.judge(press(1, "Alt", "AltLeft", .Up)) == .Type
+    assert c.judge(press(1, "Delete", "Delete", .Down)) == .Type
+    assert c.judge(press(1, "Delete", "Delete", .Up)) == .Type
+    // By the event's own flags, and a press has no up to swallow.
+    let .Some(flagged) = Input.of(.Key(cast.input.Key { action: .Press, ..delete_key() })) else {
+        assert false
+        return
+    }
+    assert c.judge(flagged) == .Attention && c.judge(press(3, "Delete", "Delete", .Up)) == .Type
+}
+
+test "both Ctrl keys held and one let go is Ctrl held" {
+    let c: Chord = Chord.new()
+    for (key, code) in [("Control", "ControlLeft"), ("Control", "ControlRight"), ("AltGraph", "AltRight")] {
+        assert c.judge(press(1, key, code, .Down)) == .Type
+    }
+    assert c.judge(press(1, "Control", "ControlRight", .Up)) == .Type
+    assert c.judge(press(1, "Delete", "Delete", .Down)) == .Attention
+    assert c.judge(.ReleaseAll { client: 1 }) == .Type
+    assert c.judge(press(1, "Delete", "Delete", .Down)) == .Type
+}
+
+test "a peer that names viewer after viewer is followed so far" {
+    let c: Chord = Chord.new()
+    for i in 0..5000u64 { let _ = c.judge(press(i, "Control", "ControlLeft", .Down)) }
+    assert c.held.len() == MOST_VIEWERS
+}

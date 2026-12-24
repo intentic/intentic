@@ -1,0 +1,68 @@
+namespace ic.os.power
+
+fn battery(capacity: str, status: str) -> Supply {
+    Supply { kind: "Battery", present: "1", capacity: capacity.clone(), status: status.clone() }
+}
+
+fn mains() -> Supply { Supply { kind: "Mains" } }
+
+fn said(supplies: [Supply]) -> str { jsonx.encode(status_value(supplies)) }
+
+test "every power status the contract shows is what the mapping makes" {
+    provide { std.sys.Host } {
+        let statuses = ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/powerStatus")
+        assert statuses.len() == 4
+        assert status_value([mains(), battery("80", "Discharging")]) == statuses[0]
+        assert status_value([mains(), battery("100", "Full")]) == statuses[1]
+        assert status_value([Supply { kind: "Battery", status: "Unknown" }]) == statuses[2]
+        assert status_value([mains()]) == statuses[3]
+    }
+}
+
+test "a battery says how full it is and whether it charges" {
+    assert said([battery("42", "Charging")]) == r#"{"battery":true,"charging":true,"percent":42}"#
+    assert said([battery("95", "Not charging")]) == r#"{"battery":true,"charging":false,"percent":95}"#
+    // Out of range and out of shape: at most 100, and no level rather than a wrong one.
+    assert said([battery("104", "Full")]) == r#"{"battery":true,"charging":true,"percent":100}"#
+    assert said([battery("-3", "Mystery")]) == r#"{"battery":true,"charging":null,"percent":null}"#
+}
+
+test "nothing but the machines own battery counts" {
+    let mouse = Supply { kind: "Battery", scope: "Device", capacity: "12", status: "Discharging" }
+    let empty_bay = Supply { kind: "Battery", present: "0" }
+    let none = r#"{"battery":false,"charging":null,"percent":null}"#
+    assert said([mains(), mouse.clone(), empty_bay, Supply { kind: "USB" }]) == none
+    assert said([mouse, battery("60", "Charging")]) == r#"{"battery":true,"charging":true,"percent":60}"#
+    assert said([]) == none
+}
+
+test "two batteries read as one" {
+    // A ThinkPad drains one at a time: the other idles at "Not charging", and the machine is on battery.
+    assert said([battery("90", "Not charging"), battery("41", "Discharging")]) == r#"{"battery":true,"charging":false,"percent":66}"#
+    assert said([battery("50", "Charging"), battery("41", "Discharging")]) == r#"{"battery":true,"charging":false,"percent":46}"#
+    assert said([battery("100", "Full"), battery("50", "Charging")]) == r#"{"battery":true,"charging":true,"percent":75}"#
+    assert said([battery("30", "Unknown"), battery("70", "Not charging")]) == r#"{"battery":true,"charging":false,"percent":50}"#
+    assert said([battery("30", "Not charging"), battery("70", "Unknown")]) == r#"{"battery":true,"charging":false,"percent":50}"#
+}
+
+test "the supplies are read from the folders under the root and said to a person" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/r")
+        let paths = ic.os.Paths.here()
+        assert read_supplies(paths) == []
+        status(false)?
+        for (file, text) in [
+            ("AC/type", "Mains\n"), ("AC/online", "1\n"), ("BAT0/type", "Battery\n"), ("BAT0/capacity", "77\n"),
+            ("BAT0/status", "Charging\n"),
+        ] {
+            ic.fake.file(ic.files.join(paths.power_supplies(), file), text)
+        }
+        assert read_supplies(paths)[1] == Supply { kind: "Battery", capacity: "77", status: "Charging" }
+        status(false)?
+        status(true)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("This machine has no battery; it runs on mains power.\n")
+        assert out.contains("Battery at 77%, charging.\n")
+        assert out.ends_with("{\"battery\":true,\"charging\":true,\"percent\":77}\n")
+    }
+}

@@ -1,7 +1,7 @@
 import type { IcEvent } from "./generated/ic-event-types.js";
 
-// WHAT `ic` SAYS, READ. Asked for events, ic prints one JSON object per line, typed by the Rust that writes it
-// (_hosts/ic/ic-client/src/event.rs, which generates the types below); the plain line it stands for rides in `text`, so a
+// WHAT `ic` SAYS, READ. Asked for events, ic prints one JSON object per line, typed by the code that writes it
+// (_hosts/ic/ic-client/src/event.blood, which generates the types below); the plain line it stands for rides in `text`, so a
 // log shows the same words either way.
 
 export type { IcEvent, Requirement, RequirementState, SetupPhase, Stop, UpdateStage } from "./generated/ic-event-types.js";

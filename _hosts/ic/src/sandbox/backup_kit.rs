@@ -5,7 +5,7 @@ use aws_lc_rs::aead;
 use serde_json::{json, Value};
 
 use crate::logfile::intentic_home;
-use crate::sandbox::at_rest::base64_decode;
+use crate::sandbox::at_rest::{self, base64_decode};
 use crate::util::{bail, base64, Fail, Result};
 
 /* THE RECOVERY KIT (2026-12-15).
@@ -64,42 +64,59 @@ fn keys_dir() -> PathBuf {
     intentic_home().join("keys")
 }
 
-/// Every key this machine holds, in a stable order.
-fn collect(dir: &Path) -> Vec<KitKey> {
-    let mut keys = Vec::new();
+/// Every key this machine holds, in a stable order. One that cannot be read stops the kit: a kit that lacks it says so
+/// only on the new computer, when the old one is gone.
+fn collect(dir: &Path) -> Result<Vec<KitKey>> {
     let mut files: Vec<String> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if entry.path().is_dir() && name == "at-rest-shared" {
-                if let Ok(shared) = std::fs::read_dir(entry.path()) {
-                    for file in shared.flatten().filter(|file| file.path().is_file()) {
-                        files.push(format!(
-                            "at-rest-shared/{}",
-                            file.file_name().to_string_lossy()
-                        ));
-                    }
+    for name in listed(dir)? {
+        let path = dir.join(&name);
+        if path.is_file() {
+            files.push(name);
+        } else if name == "at-rest-shared" && path.is_dir() {
+            for shared in listed(&path)? {
+                if path.join(&shared).is_file() {
+                    files.push(format!("at-rest-shared/{shared}"));
                 }
-            } else if entry.path().is_file() {
-                files.push(name);
             }
         }
     }
     files.sort();
+    let mut keys = Vec::new();
     for file in files {
         let Some((kind, slug)) = kind_of(&file) else {
             continue;
         };
-        if let Ok(content) = std::fs::read(dir.join(&file)) {
-            keys.push(KitKey {
-                file,
-                kind,
-                slug,
-                content,
-            });
-        }
+        let path = dir.join(&file);
+        let content = std::fs::read(&path).map_err(|err| {
+            Fail(format!(
+                "the key {} could not be read ({err}), so the kit would lack it. No kit was made.",
+                path.display()
+            ))
+        })?;
+        keys.push(KitKey {
+            file,
+            kind,
+            slug,
+            content,
+        });
     }
-    keys
+    Ok(keys)
+}
+
+/// The names in a folder: none when it is not there.
+fn listed(dir: &Path) -> Result<Vec<String>> {
+    let names = std::fs::read_dir(dir).and_then(|entries| {
+        entries
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().to_string()))
+            .collect::<std::io::Result<Vec<String>>>()
+    });
+    match names {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => bail!(
+            "{} could not be read ({err}). No kit was made.",
+            dir.display()
+        ),
+        names => Ok(names.unwrap_or_default()),
+    }
 }
 
 /// The kit's plaintext. Pure over what it is given.
@@ -273,25 +290,20 @@ pub fn write_keys(dir: &Path, keys: &[KitKey]) -> Result<Opened> {
     for key in keys {
         let path = dir.join(&key.file);
         let label = label_of(key);
-        match std::fs::read(&path) {
-            Ok(here) if here == key.content => push_once(&mut opened.same, label),
-            Ok(_) => push_once(&mut opened.conflicts, label),
-            Err(_) => {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                let mut options = std::fs::OpenOptions::new();
-                options.write(true).create_new(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    options.mode(0o600);
-                }
-                let mut file = options.open(&path)?;
-                std::io::Write::write_all(&mut file, &key.content)?;
-                file.sync_all()?;
-                push_once(&mut opened.imported, label);
-            }
+        if at_rest::place(&path, &key.content)? {
+            push_once(&mut opened.imported, label);
+            continue;
+        }
+        let here = std::fs::read(&path).map_err(|err| {
+            Fail(format!(
+                "{} could not be read to compare it with the kit's: {err}",
+                path.display()
+            ))
+        })?;
+        if here == key.content {
+            push_once(&mut opened.same, label);
+        } else {
+            push_once(&mut opened.conflicts, label);
         }
     }
     opened
@@ -316,7 +328,7 @@ fn read_stdin() -> Result<(String, String)> {
 /// `ic sandbox backup-kit --out <path|-> --passphrase-stdin [--json]`.
 pub fn make(out: String, as_json: bool) -> Result<()> {
     let (passphrase, _) = read_stdin()?;
-    let keys = collect(&keys_dir());
+    let keys = collect(&keys_dir())?;
     if keys.is_empty() {
         bail!("this machine holds no backup or at-rest keys, so there is no kit to make.");
     }
@@ -351,7 +363,7 @@ pub fn make(out: String, as_json: bool) -> Result<()> {
         return Ok(());
     }
     let path = std::path::absolute(PathBuf::from(&out))?;
-    std::fs::write(&path, format!("{kit}\n"))?;
+    crate::util::write_whole(&path, format!("{kit}\n").as_bytes(), 0o600)?;
     if as_json {
         // allow(terminal-output): the --json answer.
         println!(
@@ -408,6 +420,24 @@ pub fn open_into_keys(from: String, as_json: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_that_cannot_be_read_stops_the_kit() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(collect(&dir.path().join("none")).unwrap(), []);
+        std::fs::write(dir.path().join("backup-a.key"), "k").unwrap();
+        std::fs::create_dir(dir.path().join("at-rest-shared")).unwrap();
+        std::fs::write(dir.path().join("at-rest-shared/logins.key"), "s").unwrap();
+        let files: Vec<String> = collect(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|key| key.file)
+            .collect();
+        assert_eq!(files, ["at-rest-shared/logins.key", "backup-a.key"]);
+        // A file where the folder of keys should be: it is there and does not read.
+        let Fail(why) = collect(&dir.path().join("backup-a.key")).unwrap_err();
+        assert!(why.ends_with("No kit was made."), "{why}");
+    }
 
     fn key(file: &str, content: &[u8]) -> KitKey {
         let (kind, slug) = kind_of(file).unwrap();

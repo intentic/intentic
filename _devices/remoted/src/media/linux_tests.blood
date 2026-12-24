@@ -1,0 +1,21 @@
+namespace remoted.media.linux
+
+priv fn output(name: str, x: i16, width: u16, height: u16) -> cast.x11.Monitor {
+    cast.x11.Monitor { name: name.clone(), x, y: 0, width, height, primary: false }
+}
+
+test "a display's monitors are its screens, and a display that lists none is one" {
+    let size: cast.geometry.Size = cast.geometry.Size { w: 1280, h: 800 }
+    let whole: Vec<remoted.media.Monitor> = listed(size, [])
+    assert whole.len() == 1 && whole[0].id == "0" && whole[0].name == "Screen" && whole[0].width == 1280 && whole[0].height == 800
+    assert whole[0].primary
+
+    // One of each name, and none too small to be encoded.
+    let second: cast.x11.Monitor = output("HDMI 1", 1920, 2560, 1440)
+    second.primary = true
+    let both: Vec<remoted.media.Monitor> = listed(size, [output("DP-1", 0, 1920, 1080), second, output("DP-1", 0, 800, 600), output("DP-2", 0, 1, 1)])
+    assert [m.id.clone() for m in both] == ["DP-1", "HDMI_1"] && [m.primary for m in both] == [false, true]
+    assert both[1].x == 1920 && both[1].name == "HDMI 1" && both[1].width == 2560 && both[1].height == 1440
+    // The first is the one to show where none is marked.
+    assert listed(size, [output("DP-1", 0, 1920, 1080), output("DP-2", 1920, 1920, 1080)])[0].primary
+}

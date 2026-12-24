@@ -1,0 +1,402 @@
+/// The clipboard's formats on X, the handle that sets it from another task, and a copy on the display read from its owner,
+/// which may be any client and is not trusted: what it sends is bounded, and so is how long it is waited for.
+namespace cast.x11
+
+/// How long `set_blocking` waits at most for the server to have registered castd as the owner.
+priv const REGISTERED_WITHIN: u64 = 300_000_000
+
+/// How long an owner or a requestor may stay silent before it is given up, and the longest one copy may take in all.
+priv const PATIENCE: u64 = 5_000_000_000
+priv const WHOLE_COPY: u64 = 60_000_000_000
+
+/// Sets the display's clipboard from any task, the input's above all. It is made before the desktop's task (`Desktop.open`
+/// ties the two), and does nothing without one.
+pub struct Clipboard {
+    priv board: std.sync.Mutex<Board>
+    /// One permit for each `set_blocking` the task has answered.
+    priv answered: std.sync.Semaphore
+}
+
+priv struct Board {
+    /// What to set next: the latest one asked for.
+    content: Option<cast.clipboard.Content>
+    asked: u64
+    done: u64
+    /// The desktop task's, while there is one.
+    task: Option<std.sys.Waker>
+}
+
+pub fn Clipboard.new() -> Clipboard {
+    Clipboard { board: new_board(), answered: std.sync.Semaphore.new(0) }
+}
+
+priv fn new_board() -> std.sync.Mutex<Board> {
+    std.sync.Mutex.new<Board>(Board { content: .None, asked: 0, done: 0, task: .None })
+}
+
+pub fn Clipboard.release(move c: Clipboard) {
+    let Clipboard { board, .. } = move c
+    let Board { task, .. } = std.sync.Mutex.into_inner(move board)
+    if move task is .Some(w) { w.release() }
+}
+
+/// Sets the clipboard and returns once the server has registered castd as its owner, so that a Ctrl+V sent right after
+/// pastes the new content; at the latest after 300 ms.
+pub fn Clipboard.set_blocking(c: Clipboard, move content: cast.clipboard.Content) needs { std.sys.Clock } {
+    let next: Option<cast.clipboard.Content> = .Some(move content)
+    let mine: u64 = c.board.with({ mut b =>
+        if b.task is .None { return 0 }
+        std.mem.swap(mut b.content, mut next)
+        b.asked += 1
+        if b.task is .Some(w) { w.wake() }
+        b.asked
+    })
+    if mine == 0 { return }
+    let until: u64 = std.sys.Clock.now() + REGISTERED_WITHIN
+    while c.board.with({ mut b => b.done < mine }) {
+        let left: u64 = until.saturating_sub(std.sys.Clock.now())
+        if left == 0 || !c.answered.acquire_timeout(1, std.time.nanos(left)) { return }
+    }
+}
+
+/// Ties the handle to the task that `waker` wakes.
+priv fn tie(c: Clipboard, move waker: std.sys.Waker) {
+    let task: Option<std.sys.Waker> = .Some(move waker)
+    c.board.with({ mut b => std.mem.swap(mut b.task, mut task) })
+    if move task is .Some(old) { old.release() }
+}
+
+/// The task is over: nothing waits for it any more.
+priv fn untie(c: Clipboard) {
+    let task: Option<std.sys.Waker> = .None
+    c.board.with({ mut b => std.mem.swap(mut b.task, mut task) })
+    if move task is .Some(old) { old.release() }
+    answer_asks(c, c.board.with({ mut b => b.asked }))
+}
+
+/// What was asked for since the last time, and up to which ask that is.
+priv fn asked_for(c: Clipboard) -> (Option<cast.clipboard.Content>, u64) {
+    c.board.with({ mut b => (b.content.take(), b.asked) })
+}
+
+priv fn answer_asks(c: Clipboard, upto: u64) {
+    let waiting: u64 = c.board.with({ mut b =>
+        let n: u64 = upto.saturating_sub(b.done)
+        b.done += n
+        n
+    })
+    if waiting > 0 { c.answered.release(waiting) }
+}
+
+@derive(Copy)
+priv struct Atoms {
+    clipboard: u32
+    targets: u32
+    timestamp: u32
+    utf8: u32
+    text: u32
+    plain: u32
+    plain_utf8: u32
+    html: u32
+    png: u32
+    incr: u32
+    /// The property a fetched format comes in.
+    slot: u32
+}
+
+priv fn atoms(mut c: Connection) -> Atoms needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    Atoms {
+        clipboard: c.atom("CLIPBOARD")?,
+        targets: c.atom("TARGETS")?,
+        timestamp: c.atom("TIMESTAMP")?,
+        utf8: c.atom("UTF8_STRING")?,
+        text: c.atom("TEXT")?,
+        plain: c.atom("text/plain")?,
+        plain_utf8: c.atom("text/plain;charset=utf-8")?,
+        html: c.atom("text/html")?,
+        png: c.atom("image/png")?,
+        incr: c.atom("INCR")?,
+        slot: c.atom("CASTD_CLIP")?,
+    }
+}
+
+/// Every name the text is offered under.
+priv fn text_targets(a: Atoms) -> Vec<u32> { [a.utf8, a.plain_utf8, a.plain, a.text, cast.x11.wire.STRING] }
+
+/// The formats castd fetches of what an owner offers, in order: one text, HTML, a PNG.
+priv fn wanted(a: Atoms, offered: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for t in [a.utf8, a.plain_utf8, cast.x11.wire.STRING] {
+        if out.is_empty() && offered.any({ o => o == t }) { out.push(t) }
+    }
+    for t in [a.html, a.png] { if offered.any({ o => o == t }) { out.push(t) } }
+    out
+}
+
+/// UTF-8, or UTF-16 behind a byte order mark (Firefox writes its HTML so).
+pub fn decode_text(data: [u8]) -> str {
+    if data.len() >= 2 && (data[0] == 0xff && data[1] == 0xfe || data[0] == 0xfe && data[1] == 0xff) {
+        let low: u64 = if data[0] == 0xff { 0 } else { 1 }
+        let units: Vec<u16> = Vec.with_capacity(data.len() / 2)
+        for i in 1..data.len() / 2 {
+            units.push(data[i * 2 + low].to_u16() | (data[i * 2 + 1 - low].to_u16() << 8))
+        }
+        return std.utf16.utf16_to_utf8_lossy(units)
+    }
+    let end: u64 = data.len()
+    while end > 0 && data[end - 1] == 0 { end -= 1 }
+    std.text.from_utf8_lossy(data[0..end])
+}
+
+/// Latin-1, which STRING is, as text and back; what it cannot say becomes '?'.
+priv fn from_latin1(data: [u8]) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(data.len())
+    for b in data {
+        if b < 0x80 {
+            out.push_byte(b)
+        } else {
+            out.push_byte(0xc0 | (b >> 6))
+            out.push_byte(0x80 | (b & 0x3f))
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn to_latin1(text: str) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(text.len())
+    let at: u64 = 0
+    while at < text.len() {
+        let c: std.text.Decoded = std.text.decode_char_bounded(text, at, text.len())
+        out.push(if c.c < 0x100 { c.c.to_u8() } else { '?' })
+        at += c.len
+    }
+    out
+}
+
+/// Files one fetched format's bytes into `got`.
+priv fn file_away(a: Atoms, mut got: cast.clipboard.Content, target: u32, move data: Vec<u8>) {
+    if data.is_empty() { return }
+    if target == a.png {
+        got.png = .Some(move data)
+    } else if target == a.html {
+        got.html = .Some(decode_text(data))
+    } else if target == cast.x11.wire.STRING {
+        got.text = .Some(from_latin1(data))
+    } else {
+        got.text = .Some(decode_text(data))
+    }
+}
+
+/// A copy on the display being read: the format asked for now, those still to ask for, and what came so far.
+///
+/// Every format is asked for on a window of its own, so that an owner that answers late, or one that was given up, cannot
+/// put its bytes among another's.
+priv struct Fetch {
+    window: u32
+    target: u32
+    queue: Vec<u32>
+    got: cast.clipboard.Content
+    /// The pieces so far, once the owner said that it sends them one by one (INCR).
+    pieces: Option<Vec<u8>>
+    /// When the owner is given up: on this format, and on the copy.
+    until: u64
+    end: u64
+}
+
+/// Asks `selection`'s owner for `target` on a new window: its id.
+priv fn ask_owner(mut c: Connection, a: Atoms, target: u32) -> u32
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let window: u32 = hidden_window(mut c)?
+    let _ = c.send(cast.x11.wire.convert_selection(window, a.clipboard, target, a.slot, cast.x11.wire.CURRENT_TIME))?
+    window
+}
+
+/// A window nobody sees, which hears of its properties.
+priv fn hidden_window(mut c: Connection) -> u32 needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let window: u32 = c.new_id()
+    let at: cast.x11.wire.Place = cast.x11.wire.Place { x: -10, y: -10, width: 1, height: 1 }
+    let _ = c.send(cast.x11.wire.create_window(window, c.root.root, at, true, [
+        cast.x11.wire.Set { bit: cast.x11.wire.EVENT_MASK, value: cast.x11.wire.PROPERTY_CHANGE },
+    ]))?
+    window
+}
+
+/// Asks the clipboard's new owner what it offers.
+priv fn start_fetch(mut c: Connection, a: Atoms, until: u64, end: u64) -> Fetch
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    Fetch {
+        window: ask_owner(mut c, a, a.targets)?,
+        target: a.targets,
+        queue: [],
+        got: cast.clipboard.Content { text: .None, html: .None, png: .None },
+        pieces: .None,
+        until,
+        end,
+    }
+}
+
+/// Goes on to the next format; whether there was one.
+priv fn next_format(mut c: Connection, a: Atoms, mut f: Fetch, until: u64) -> bool
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let _ = c.send(cast.x11.wire.destroy_window(f.window))?
+    f.pieces = .None
+    let .Ok(next) = try f.queue.remove(0) else { return false }
+    f.target = next
+    f.window = ask_owner(mut c, a, f.target)?
+    f.until = until
+    true
+}
+
+/// The owner put what was asked for in `property`, or with `NONE` has none of it. Whether the format is done with.
+priv fn owner_answered(mut c: Connection, a: Atoms, mut f: Fetch, property: u32, until: u64) -> bool
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if property == cast.x11.wire.NONE || f.pieces is .Some(_) { return property == cast.x11.wire.NONE }
+    if f.target == a.targets {
+        let .Some(p) = readable(try c.property(f.window, a.slot, 65_536, true))? else { return true }
+        f.queue = wanted(a, p.numbers())
+        return true
+    }
+    let .Some(p) = readable(try c.property(f.window, a.slot, cast.clipboard.MAX_IMAGE, true))? else { return true }
+    if p.kind == a.incr {
+        f.pieces = .Some([])
+        f.until = until
+        return false
+    }
+    // More than a viewer could be sent is not a copy cut short but none.
+    if p.left == 0 && p.format == 8 { file_away(a, mut f.got, f.target, p.value) }
+    true
+}
+
+/// The owner put the next piece. Whether the format is done with: an empty piece ends it.
+priv fn piece_came(mut c: Connection, a: Atoms, mut f: Fetch, until: u64) -> bool
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let so_far: Vec<u8> = f.pieces.take() ?? []
+    let room: u64 = cast.clipboard.MAX_IMAGE - so_far.len()
+    let .Some(p) = readable(try c.property(f.window, a.slot, room + 4, true))? else { return true }
+    if p.kind == cast.x11.wire.NONE {
+        // Read already, with the piece before it.
+        f.pieces = .Some(move so_far)
+        return false
+    }
+    if p.value.is_empty() {
+        file_away(a, mut f.got, f.target, move so_far)
+        return true
+    }
+    if p.left > 0 || p.value.len() > room { return true }
+    so_far.append_copy(p.value)
+    f.pieces = .Some(move so_far)
+    f.until = until
+    false
+}
+
+/// What came of an ask, none when the server refused it (a window that is gone); a connection that is lost fails.
+priv fn readable<T>(move r: std.Result<T, cast.x11.wire.Error>) -> Option<T> fails { cast.x11.wire.Error } {
+    match move r {
+        .Ok(v) => .Some(move v),
+        .Err(e) => if e is .Lost { .. } { fail e } else { .None },
+    }
+}
+
+/// A paste larger than one request, handed to `requestor` piece by piece as it takes them.
+priv struct Giving {
+    requestor: u32
+    property: u32
+    kind: u32
+    data: Vec<u8>
+    at: u64
+    until: u64
+}
+
+/// The most of them at once: each holds a copy of what is pasted.
+priv const MOST_GIVING: u64 = 4
+
+/// Bytes in a piece.
+priv const PIECE: u64 = 262_144
+
+/// Answers another client's request for what castd owns: CLIPBOARD in every format it holds, PRIMARY as text.
+priv fn answer_request(mut c: Connection, a: Atoms, owned: Option<cast.clipboard.Content>, mut giving: Vec<Giving>,
+    asked: cast.x11.wire.SelectionRequest, until: u64) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    // A client of before ICCCM names no property, and means the target.
+    let property: u32 = if asked.property == cast.x11.wire.NONE { asked.target } else { asked.property }
+    let done: bool = match owned {
+        .Some(content) => put(mut c, a, content, mut giving, asked, property, until)?,
+        .None => false,
+    }
+    let _ = c.send(cast.x11.wire.notify_selection(asked, if done { property } else { cast.x11.wire.NONE }))?
+}
+
+/// Puts what was asked for in the requestor's property; false when there is none of it.
+priv fn put(mut c: Connection, a: Atoms, content: cast.clipboard.Content, mut giving: Vec<Giving>,
+    asked: cast.x11.wire.SelectionRequest, property: u32, until: u64) -> bool
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let primary: bool = asked.selection == cast.x11.wire.PRIMARY
+    if asked.selection != a.clipboard && !primary { return false }
+    if asked.target == a.targets {
+        let list: Vec<u32> = [a.targets, a.timestamp]
+        if content.text is .Some(_) { list.append_copy(text_targets(a)) }
+        if content.html is .Some(_) && !primary { list.push(a.html) }
+        if content.png is .Some(_) && !primary { list.push(a.png) }
+        let _ = c.send(cast.x11.wire.change_property32(asked.requestor, property, cast.x11.wire.ATOM, list))?
+        return true
+    }
+    if asked.target == a.timestamp {
+        let _ = c.send(cast.x11.wire.change_property32(asked.requestor, property, cast.x11.wire.INTEGER, [asked.time]))?
+        return true
+    }
+    if text_targets(a).contains(asked.target) {
+        let .Some(text) = content.text else { return false }
+        if asked.target == cast.x11.wire.STRING { return give(mut c, a, mut giving, asked, property, to_latin1(text), until)? }
+        return give(mut c, a, mut giving, asked, property, text, until)?
+    }
+    if primary { return false }
+    if asked.target == a.html && content.html is .Some(html) {
+        return give(mut c, a, mut giving, asked, property, html, until)?
+    }
+    if asked.target == a.png && content.png is .Some(png) {
+        return give(mut c, a, mut giving, asked, property, png, until)?
+    }
+    false
+}
+
+/// Puts `data` in the requestor's property, whole when one request holds it, else piece by piece (INCR).
+priv fn give(mut c: Connection, a: Atoms, mut giving: Vec<Giving>, asked: cast.x11.wire.SelectionRequest, property: u32,
+    data: [u8], until: u64) -> bool needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if data.len() <= c.most_data() {
+        let _ = c.send(cast.x11.wire.change_property8(asked.requestor, property, asked.target, data, false))?
+        return true
+    }
+    // One property holds one paste at a time.
+    giving.retain({ g => !(g.requestor == asked.requestor && g.property == property) })
+    if giving.len() >= MOST_GIVING { return false }
+    // Its events first: the requestor may take the first property before the next request is read.
+    let _ = c.send(cast.x11.wire.change_window(asked.requestor, [cast.x11.wire.Set {
+        bit: cast.x11.wire.EVENT_MASK,
+        value: cast.x11.wire.PROPERTY_CHANGE | cast.x11.wire.STRUCTURE_NOTIFY,
+    }]))?
+    let _ = c.send(cast.x11.wire.change_property32(asked.requestor, property, a.incr, [data.len().to_u32()]))?
+    giving.push(Giving {
+        requestor: asked.requestor, property, kind: asked.target, data: data.to_vec(), at: 0, until,
+    })
+    true
+}
+
+/// The requestor took what was in its property: the next piece goes in, an empty one after the last.
+priv fn give_on(mut c: Connection, mut giving: Vec<Giving>, requestor: u32, property: u32, until: u64)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let .Some(i) = giving.find_index({ g => g.requestor == requestor && g.property == property }) else { return }
+    let from: u64 = giving[i].at
+    let to: u64 = std.num.min(from + std.num.min(PIECE, c.most_data()), giving[i].data.len())
+    let _ = c.send(cast.x11.wire.change_property8(requestor, property, giving[i].kind, giving[i].data[from..to], false))?
+    giving[i].at = to
+    giving[i].until = until
+    if from < to { return }
+    giving.retain({ g => !(g.requestor == requestor && g.property == property) })
+    stop_hearing(mut c, giving, requestor)?
+}
+
+/// The window is no longer a requestor's, unless another paste still goes to it.
+priv fn stop_hearing(mut c: Connection, giving: Vec<Giving>, requestor: u32)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if giving.any({ g => g.requestor == requestor }) { return }
+    let _ = c.send(cast.x11.wire.change_window(requestor, [cast.x11.wire.Set { bit: cast.x11.wire.EVENT_MASK, value: 0 }]))?
+}

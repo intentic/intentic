@@ -1,0 +1,511 @@
+/// One monitor through DXGI Desktop Duplication: what is done as Windows gives a picture, takes duplication away and gives it
+/// back.
+///
+/// A thread of the shim's does the waiting, one thing at a time ([[Duplication]]), and rings a bell when something came of
+/// it; [[Duplicator.step]] decides what is next. While it takes pictures the thread needs nobody: it waits in
+/// `AcquireNextFrame`, copies each new desktop image's dirty and move rectangles into a texture it keeps (the mirror, on the
+/// GPU), releases the image at once and adds up what changed.
+///
+/// Windows takes duplication away on a mode change, a desktop switch (the lock screen, a UAC prompt, Ctrl+Alt+Del), a switch of
+/// user and a GPU reset. The monitor is duplicated again; a new size or GPU has the pipeline open the screen again; a desktop
+/// that may not be seen shows a placeholder saying why rather than a frozen picture, and the screen's status says the same.
+///
+/// The same is run by this process's pipeline (screen.blood) and by the lock screen and admin prompts helper, a process running
+/// as SYSTEM in the session, which can duplicate the secure desktop (helper/).
+namespace cast.win.duplicate
+
+const MS: u64 = 1_000_000
+const SECOND: u64 = 1_000 * MS
+
+/// How long the duplication may be gone before the placeholder is shown.
+priv const PLACEHOLDER_AFTER: u64 = 300 * MS
+/// How long a monitor may be missing before the screen ends.
+priv const GONE_AFTER: u64 = 5 * SECOND
+/// How long a duplication delivers nothing before a display that is off counts: Windows composes nothing then, and the last
+/// picture would read as live.
+priv const STILL_AFTER: u64 = SECOND
+/// How long Windows may refuse, for a reason GDI can serve, before it does.
+priv const FALLBACK_AFTER: u64 = 2 * SECOND
+/// How long after a refusal it is tried again: at first, and once the placeholder shows.
+priv const AGAIN_SOON: u32 = 50
+priv const AGAIN_LATER: u32 = 250
+/// How often and how long apart a refusal at the start is tried again.
+priv const OPEN_TRIES: u32 = 10
+priv const OPEN_AGAIN: u32 = 100
+/// How long the shim's thread may take over one attempt before the opening gives up on it.
+priv const OPEN_PATIENCE: u64 = 10 * SECOND
+
+// HRESULTs.
+pub const DENIED: u32 = 0x8007_0005
+pub const UNSUPPORTED: u32 = 0x887a_0004
+/// What a Windows without duplication says (Wine).
+pub const NOT_IMPLEMENTED: u32 = 0x8000_4001
+pub const NOT_AVAILABLE: u32 = 0x887a_0022
+pub const DISCONNECTED: u32 = 0x887a_0028
+/// The pictures ended because [[Duplication.halt]] asked.
+pub const HALTED: u32 = 1
+/// A desktop image could not be copied into the mirror.
+pub const NOT_COPIED: u32 = 2
+/// The monitor is turned, and duplication gives its picture as if it were not: GDI reads it the right way up.
+pub const TURNED: u32 = 3
+
+/// Why an attempt or a run of pictures ended, in words.
+priv fn words_of(code: u32) -> str needs { cast.win.words.Words } {
+    match code {
+        HALTED => "it was stopped",
+        NOT_COPIED => "the desktop image was not copied",
+        TURNED => "the monitor is turned",
+        _ => cast.win.words.of_result(code),
+    }
+}
+
+/// How an attempt or a run of pictures ended.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Answer {
+    /// 0, or Windows' refusal.
+    pub code: u32
+    /// The duplicated desktop's size.
+    pub width: u32
+    pub height: u32
+}
+
+/// The pointer as a picture came with it.
+@repr(C) @derive(Copy, Eq, Show)
+pub struct Look {
+    pub is_visible: u32
+    /// On this output.
+    pub x: i32
+    pub y: i32
+    /// The system cursor showing, as [[cast.win.cursor.css]] numbers them.
+    pub css: u32
+    /// Bytes of a new shape, which [[Duplication.shape]] hands over; 0 when it is as it was.
+    pub bytes: u32
+    pub form: cast.win.cursor.Form
+}
+
+/// A thread of the shim's with a Direct3D device of its own: `AcquireNextFrame` holds its device's lock while it waits
+/// (measured: a copy on the same device waited 219-435 ms on a still screen), so nothing else uses that device. It is given
+/// one thing to do at a time, and rings when it is done.
+pub shareable service Duplication {
+    /// A thread for the GPU `luid`. With `follows` it moves to the desktop that takes input before each attempt, the secure one
+    /// included, which only SYSTEM may.
+    fn open(luid: i64, follows: bool, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed };
+    /// Duplicates the output GDI calls `gdi`, letting go of the duplication there was.
+    fn duplicate(dup: u64, gdi: str);
+    /// Copies pictures into the mirror until Windows takes duplication away or it is halted. The first is taken whole.
+    fn take(dup: u64);
+    fn nap(dup: u64, ms: u32);
+    fn halt(dup: u64);
+    /// How what it was given ended, once; None while it works.
+    fn answer(dup: u64) -> Option<Answer>;
+    /// The areas of the mirror that changed since this was last asked, inside it.
+    fn areas(dup: u64) -> Vec<cast.geometry.Area>;
+    /// The pointer, when it moved or changed since this was last asked.
+    fn pointer(dup: u64) -> Option<Look>;
+    fn shape(dup: u64) -> Vec<u8>;
+    /// Makes the mirror, and an NT handle of it that another device or process opens. The handle is the caller's.
+    fn mirror(dup: u64, width: u32, height: u32) -> u64 fails { cast.win.bell.Failed };
+    /// Writes a whole BGRA picture into the mirror, while no pictures are taken.
+    fn paint(dup: u64, picture: [u8]) -> bool;
+    /// Why its device stopped working (a driver update, a GPU reset), 0 while it works.
+    fn removed(dup: u64) -> u32;
+    /// Lets go of everything, without waiting for the thread; it rings no more.
+    fn close(dup: u64);
+}
+
+/// What the owner is told.
+@derive(Eq, Show)
+pub enum News {
+    /// Areas of the mirror that changed.
+    Rects { areas: Vec<cast.geometry.Area> }
+    /// The monitor changed size, moved to another GPU, or the GPU was reset.
+    Rebuild
+    /// The monitor is gone.
+    Gone { why: str }
+    /// Duplication is not offered, or refused with the person's own desktop showing: GDI stands in.
+    Fallback { why: str }
+    Cursor { cursor: browser_wire.MediaCursor }
+    /// Where the pointer is on this output, or (-1, -1) while it is hidden or on another one.
+    Pointer { x: i32, y: i32 }
+    Status { status: cast.win.session.CaptureStatus }
+}
+
+/// Why a monitor was not duplicated.
+@derive(Eq, Show)
+pub enum Refused {
+    /// Duplication is not offered here (Remote Desktop, some VMs, too many duplications): GDI serves instead.
+    Unsupported { why: str }
+    Failed { why: str }
+}
+
+@derive(Eq, Show)
+priv enum Stage {
+    /// Pictures come.
+    Taking
+    /// The display went off while they came: they are being stopped.
+    Darkening
+    /// It is off, and the placeholder says so.
+    Dark
+    /// Windows took duplication away.
+    Away(Away)
+    /// The owner has to open it again, or not at all.
+    Over
+}
+
+@derive(Eq, Show)
+priv struct Away {
+    since: u64
+    /// Since when the monitor has been missing, with nothing about the session explaining it.
+    missing: Option<u64> = Option.None
+    /// What the placeholder says now.
+    shown: Option<cast.win.session.Blocked> = Option.None
+    /// Windows' last words, logged once.
+    said: str = ""
+    /// Waiting to try again, rather than trying.
+    is_napping: bool = false
+}
+
+/// The pointer as viewers were last told of it.
+pub struct Pointer {
+    priv shape: Option<cast.clipboard.Shape> = Option.None
+    priv css: Option<str> = Option.None
+    priv is_hidden: bool = false
+}
+
+pub fn Pointer.new() -> Pointer { Pointer {} }
+
+/// Viewers were told that there is none.
+pub fn Pointer.hide(mut p: Pointer) { p.is_hidden = true }
+
+/// One monitor being duplicated.
+pub struct Duplicator {
+    priv id: str
+    priv name: str
+    priv luid: i64
+    priv dup: u64
+    pub width: u32
+    pub height: u32
+    /// The mirror's NT handle, whoever opened this being its owner.
+    pub mirror: u64
+    /// This process runs as SYSTEM and follows the desktop that takes input.
+    priv sees_secure: bool
+    priv stage: Stage
+    priv pointer: Pointer
+    priv last_picture: u64
+}
+
+/// Duplicates `display`, a refusal choosing the fallback before anything is taken. It waits on `line` meanwhile, a second or so
+/// at most where Windows answers.
+pub fn Duplicator.open(display: cast.win.displays.Display, sees_secure: bool, move pointer: Pointer, mut line: cast.win.bell.Line)
+    -> Duplicator needs { Duplication, cast.win.words.Words, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log }
+    fails { Refused } {
+    let made: std.Result<u64, cast.win.bell.Failed> = try Duplication.open(display.adapter.luid, sees_secure, line.bell())
+    let dup: u64 = match made {
+        .Ok(id) => id,
+        .Err(e) => fail .Failed { why: e.why.clone() },
+    }
+    let first: std.Result<Option<Answer>, Refused> = try first_try(dup, display, mut line)
+    let answer: Option<Answer> = match first {
+        .Ok(a) => a,
+        .Err(e) => {
+            Duplication.close(dup)
+            fail e.clone()
+        },
+    }
+    let (w, h): (u32, u32) = match answer {
+        .Some(a) => (a.width, a.height),
+        .None => (display.width(), display.height()),
+    }
+    let shared: std.Result<u64, cast.win.bell.Failed> = try Duplication.mirror(dup, w, h)
+    let mirror: u64 = match shared {
+        .Ok(handle) => handle,
+        .Err(e) => {
+            Duplication.close(dup)
+            fail .Failed { why: e.why.clone() }
+        },
+    }
+    let now: u64 = std.sys.Clock.now()
+    let stage: Stage = .Taking
+    if answer is .Some(_) {
+        Duplication.take(dup)
+    } else {
+        stage = .Away(Away { since: now, is_napping: true })
+        Duplication.nap(dup, 0)
+    }
+    Duplicator {
+        id: display.id.clone(), name: display.name.clone(), luid: display.adapter.luid, dup, width: w, height: h, mirror,
+        sees_secure, stage, pointer, last_picture: now,
+    }
+}
+
+/// The first duplication: None for a desktop this process may not see now (locked, a UAC prompt, the display off), which opens
+/// all the same and shows the placeholder until it is back.
+priv fn first_try(dup: u64, display: cast.win.displays.Display, mut line: cast.win.bell.Line) -> Option<Answer>
+    needs { Duplication, cast.win.words.Words, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log } fails { Refused } {
+    let tries: u32 = 0
+    loop {
+        Duplication.duplicate(dup, display.gdi)
+        let a: Answer = answered(dup, mut line)?
+        if a.code == 0 { return .Some(a) }
+        let words: str = words_of(a.code)
+        if a.code == DENIED || a.code == DISCONNECTED {
+            std.Log.info("${display.name}: the desktop cannot be duplicated now ($words)")
+            return .None
+        }
+        if a.code == UNSUPPORTED || a.code == NOT_IMPLEMENTED || a.code == TURNED { fail .Unsupported { why: words } }
+        if tries == OPEN_TRIES {
+            // Four duplications per output at most, across every program.
+            if a.code == NOT_AVAILABLE { fail .Unsupported { why: words } }
+            fail .Failed { why: "DuplicateOutput: $words" }
+        }
+        tries += 1
+        Duplication.nap(dup, OPEN_AGAIN)
+        let _ = answered(dup, mut line)?
+    }
+}
+
+/// What the thread was given, done.
+priv fn answered(dup: u64, mut line: cast.win.bell.Line) -> Answer
+    needs { Duplication, std.sys.Net, std.sys.Clock, std.sys.Poll } fails { Refused } {
+    let until: u64 = std.sys.Clock.now() + OPEN_PATIENCE
+    loop {
+        if Duplication.answer(dup) is .Some(a) { return a }
+        let now: u64 = std.sys.Clock.now()
+        if now >= until || !line.wait(.Some(until - now)) {
+            fail .Failed { why: "DuplicateOutput: no answer within 10 s" }
+        }
+    }
+}
+
+/// Whether nothing more comes of it: the owner was told why.
+pub fn Duplicator.is_over(d: Duplicator) -> bool { d.stage == .Over }
+
+/// Whether pictures come, rather than the desktop being out of reach from the start.
+pub fn Duplicator.is_taking(d: Duplicator) -> bool { d.stage == .Taking }
+
+/// Whether the desktop cannot be seen and viewers have been told so.
+pub fn Duplicator.is_blocked(d: Duplicator) -> bool {
+    match d.stage {
+        .Away(a) => a.shown is .Some(_),
+        _ => false,
+    }
+}
+
+/// Lets go of the monitor. What viewers know of the pointer goes to whoever captures it next.
+pub fn Duplicator.close(move d: Duplicator) -> Pointer needs { Duplication } {
+    Duplication.close(d.dup)
+    d.pointer
+}
+
+/// Takes what came since the bell rang, and gives the thread what is next; what there is to tell goes to `news`.
+pub fn Duplicator.step(mut d: Duplicator, mut news: Vec<News>)
+    needs {
+        Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.placeholder.Painter, cast.win.words.Words,
+        std.sys.Clock, std.Log,
+    } {
+    if d.stage == .Over { return }
+    let now: u64 = std.sys.Clock.now()
+    let areas: Vec<cast.geometry.Area> = Duplication.areas(d.dup)
+    let look: Option<Look> = Duplication.pointer(d.dup)
+    if !areas.is_empty() || look is .Some(_) { d.last_picture = now }
+    if !areas.is_empty() { news.push(.Rects { areas }) }
+    if look is .Some(l) { d.point(l, mut news) }
+    let answer: Option<Answer> = Duplication.answer(d.dup)
+    match d.stage.clone() {
+        .Taking => {
+            if answer is .Some(a) {
+                std.Log.info("${d.name}: desktop duplication interrupted (${words_of(a.code)})")
+                d.leave(now)
+            } else if now.saturating_sub(d.last_picture) >= STILL_AFTER && cast.win.session.Desk.display() == .Off {
+                d.stage = .Darkening
+                Duplication.halt(d.dup)
+            }
+        },
+        .Darkening => if answer is .Some(_) {
+            std.Log.info("${d.name}: the display is off")
+            d.show(cast.win.session.Blocked.DisplayOff.words(), mut news)
+            news.push(.Status {
+                status: cast.win.session.CaptureStatus.behind("placeholder", .DisplayOff, .None, epoch_ms()),
+            })
+            d.stage = .Dark
+            // It may have come on meanwhile, and rung already.
+            d.wake_up(now)
+        },
+        .Dark => d.wake_up(now),
+        .Away(a) => if answer is .Some(ended) {
+            let away: Away = a.clone()
+            if a.is_napping { d.look_for_it(mut away, now, mut news) } else { d.tried(mut away, ended, now, mut news) }
+        },
+        .Over => {},
+    }
+}
+
+/// Duplicates again once the display is on: a new duplication's first picture is the whole desktop, which repaints over the
+/// placeholder.
+priv fn Duplicator.wake_up(mut d: Duplicator, now: u64) needs { Duplication, cast.win.session.Desk, std.Log } {
+    if cast.win.session.Desk.display() == .Off { return }
+    std.Log.info("${d.name}: the display is on again")
+    d.leave(now)
+}
+
+/// Windows took duplication away: it is tried again, at once.
+priv fn Duplicator.leave(mut d: Duplicator, now: u64) needs { Duplication } {
+    d.stage = .Away(Away { since: now, is_napping: true })
+    Duplication.nap(d.dup, 0)
+}
+
+priv fn Duplicator.rest(mut d: Duplicator, mut a: Away, ms: u32) needs { Duplication } {
+    a.is_napping = true
+    d.stage = .Away(a.clone())
+    Duplication.nap(d.dup, ms)
+}
+
+priv fn Duplicator.end(mut d: Duplicator, what: News, mut news: Vec<News>) {
+    d.stage = .Over
+    news.push(what.clone())
+}
+
+/// Finds the monitor where it is now, and duplicates it.
+priv fn Duplicator.look_for_it(mut d: Duplicator, mut a: Away, now: u64, mut news: Vec<News>)
+    needs {
+        Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.placeholder.Painter,
+        std.sys.Clock, std.Log,
+    } {
+    let .Some(display) = cast.win.displays.find(d.id) else {
+        // A session that is not on the screen has no monitors, and neither may a display that is off: it is not gone then.
+        let state: cast.win.session.State = cast.win.session.Desk.state()
+        let blocked: cast.win.session.Blocked = state.blocked(d.sees_secure)
+        if blocked == .NotOnScreen || blocked == .DisplayOff {
+            a.missing = .None
+            d.explain(mut a, blocked, state, .None, now, mut news)
+        } else if a.missing is .Some(since) {
+            if now.saturating_sub(since) > GONE_AFTER {
+                d.end(.Gone { why: "the monitor ${d.name} is no longer active" }, mut news)
+                return
+            }
+        } else {
+            a.missing = .Some(now)
+        }
+        d.rest(mut a, AGAIN_LATER)
+        return
+    }
+    a.missing = .None
+    if display.adapter.luid != d.luid || Duplication.removed(d.dup) != 0 {
+        d.end(.Rebuild, mut news)
+        return
+    }
+    a.is_napping = false
+    d.stage = .Away(a.clone())
+    Duplication.duplicate(d.dup, display.gdi)
+}
+
+/// What came of an attempt.
+priv fn Duplicator.tried(mut d: Duplicator, mut a: Away, answer: Answer, now: u64, mut news: Vec<News>)
+    needs {
+        Duplication, cast.win.session.Desk, cast.win.placeholder.Painter, cast.win.words.Words, std.sys.Clock, std.Log,
+    } {
+    if answer.code == 0 {
+        if answer.width != d.width || answer.height != d.height {
+            d.end(.Rebuild, mut news)
+            return
+        }
+        std.Log.info("${d.name}: desktop duplication is back")
+        news.push(.Status { status: cast.win.session.CaptureStatus.of("dxgi", epoch_ms()) })
+        d.stage = .Taking
+        d.last_picture = now
+        Duplication.take(d.dup)
+        return
+    }
+    let words: str = words_of(answer.code)
+    if words != a.said {
+        std.Log.info("${d.name}: duplicating again: $words")
+        a.said = words.clone()
+    }
+    let state: cast.win.session.State = cast.win.session.Desk.state()
+    let blocked: cast.win.session.Blocked = state.blocked(d.sees_secure)
+    let is_long: bool = now.saturating_sub(a.since) > FALLBACK_AFTER
+    if answer.code == TURNED || (answer.code == UNSUPPORTED && is_long) {
+        d.end(.Fallback { why: "desktop duplication is not offered here ($words)" }, mut news)
+        return
+    }
+    // Refused with nothing Windows says explaining it: the person's own desktop showing, the session unlocked and on the screen,
+    // the display on. GDI can read what duplication will not (seen on 2026-11-20, for minutes on end) and checks every 5 s
+    // whether duplication works again.
+    if answer.code == DENIED && blocked == .Unknown && is_long {
+        std.Log.warn("${d.name}: duplication refused although nothing blocks it: ${state.line()}")
+        d.end(.Fallback { why: "desktop duplication refused ($words) with the person's own desktop showing" }, mut news)
+        return
+    }
+    d.explain(mut a, blocked, state, .Some(words), now, mut news)
+    d.rest(mut a, if a.shown is .Some(_) { AGAIN_LATER } else { AGAIN_SOON })
+}
+
+/// Shows what blocks the desktop once it has been gone for a moment, and again when that changes.
+priv fn Duplicator.explain(mut d: Duplicator, mut a: Away, blocked: cast.win.session.Blocked, state: cast.win.session.State,
+    error: Option<str>, now: u64, mut news: Vec<News>)
+    needs { Duplication, cast.win.placeholder.Painter, std.sys.Clock, std.Log } {
+    if now.saturating_sub(a.since) <= PLACEHOLDER_AFTER || a.shown == .Some(blocked) { return }
+    if a.shown is .None { std.Log.info("${d.name}: ${blocked.words()} (${state.line()})") }
+    a.shown = .Some(blocked)
+    d.show(blocked.words(), mut news)
+    news.push(.Status { status: cast.win.session.CaptureStatus.behind("placeholder", blocked, error, epoch_ms()) })
+}
+
+/// Paints the placeholder into the mirror and sends it as the picture.
+priv fn Duplicator.show(mut d: Duplicator, text: str, mut news: Vec<News>) needs { Duplication, cast.win.placeholder.Painter } {
+    if !Duplication.paint(d.dup, cast.win.placeholder.picture(d.width, d.height, text)) { return }
+    news.push(.Cursor { cursor: cast.win.cursor.hidden() })
+    news.push(.Pointer { x: -1, y: -1 })
+    d.pointer.is_hidden = true
+    news.push(.Rects { areas: [cast.geometry.Area { x0: 0, y0: 0, x1: d.width, y1: d.height }] })
+}
+
+/// Tells viewers what changed of the pointer. Off the picture while it is on another output or hidden: viewers draw it where it
+/// is when it is not their own.
+priv fn Duplicator.point(mut d: Duplicator, look: Look, mut news: Vec<News>) needs { Duplication } {
+    let is_visible: bool = look.is_visible != 0
+    let shape: Option<cast.clipboard.Shape> = .None
+    if look.bytes > 0 { shape = cast.win.cursor.shape(look.form, Duplication.shape(d.dup)) }
+    let changed: Option<browser_wire.MediaCursor> = d.pointer.take(is_visible, shape, look.css)
+    // Duplication says where the corner of the pointer's picture is, and viewers hear where it points.
+    let (hot_x, hot_y): (i32, i32) = d.pointer.hot()
+    news.push(if is_visible { .Pointer { x: look.x + hot_x, y: look.y + hot_y } } else { .Pointer { x: -1, y: -1 } })
+    if changed is .Some(cursor) { news.push(.Cursor { cursor }) }
+}
+
+/// The place in its picture that it points with.
+priv fn Pointer.hot(p: Pointer) -> (i32, i32) {
+    if p.shape is .Some(shape) { (shape.hot_x.to_i32(), shape.hot_y.to_i32()) } else { (0, 0) }
+}
+
+/// Notes how the pointer looks now, `shape` being None where that is as it was; what viewers are told, when it is news to them.
+pub fn Pointer.take(mut p: Pointer, is_visible: bool, shape: Option<cast.clipboard.Shape>, css: u32)
+    -> Option<browser_wire.MediaCursor> {
+    let is_new: bool = false
+    if shape is .Some(now) {
+        is_new = match p.shape {
+            .Some(was) => !is_same(was, now),
+            .None => true,
+        }
+        if is_new {
+            p.shape = .Some(now.clone())
+            p.css = cast.win.cursor.css(css)
+        }
+    }
+    if !is_visible {
+        if p.is_hidden { return .None }
+        p.is_hidden = true
+        return .Some(cast.win.cursor.hidden())
+    }
+    if !is_new && !p.is_hidden { return .None }
+    let .Some(held) = p.shape else { return .None }
+    p.is_hidden = false
+    .Some(cast.clipboard.cursor(held, p.css))
+}
+
+priv fn is_same(a: cast.clipboard.Shape, b: cast.clipboard.Shape) -> bool {
+    a.width == b.width && a.height == b.height && a.hot_x == b.hot_x && a.hot_y == b.hot_y && a.rgba == b.rgba
+}
+
+/// Milliseconds since the Unix epoch.
+pub fn epoch_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns / MS.to_i64(), 0i64).to_u64() }

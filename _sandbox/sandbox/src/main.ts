@@ -310,7 +310,7 @@ const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatc
     // This boot got all the way, so the last one's failure is no longer the news: the host reads the record's absence.
     if (role.container) {
         void clearBootFailure(config.historyRoot, logger);
-        // Got here on the last build that booted, in place of one that kept failing (netd's fallback.rs): the owner is told.
+        // Got here on the last build that booted, in place of one that kept failing (netd's fallback.blood): the owner is told.
         reportRolledBack(config.historyRoot, logger);
     }
     // The build booted all the way on the files it converted: nothing needs undoing, and the host's update gate reads

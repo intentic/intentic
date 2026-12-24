@@ -30,7 +30,7 @@ export const readsDeflate = (): boolean => `DecompressionStream` in globalThis;
 // The most one deflated message may unpack to: netd sends at most 256 KiB a message, and nothing is let inflate past this.
 const MAX_UNPACKED = 16 * 1024 * 1024;
 
-// The pane's bytes as netd deflates them once it has said `deflate` (netd term/deflate.rs): one inflate stream for the
+// The pane's bytes as netd deflates them once it has said `deflate` (netd term/mod.blood): one inflate stream for the
 // socket, each message its unpacked length (4 bytes, big-endian) then raw deflate through a sync flush. The length is
 // what lets an asynchronous DecompressionStream hand back each message whole: exactly that many bytes are read out
 // before the next message goes in.

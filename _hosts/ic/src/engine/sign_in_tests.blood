@@ -1,0 +1,108 @@
+namespace ic.engine.sign_in
+
+test "the default distro keeps its old run key and any other gets its own" {
+    assert value_of(ic_client.engine.DISTRO) == "IntenticEngine"
+    assert value_of("intentic-engine-ci") == "IntenticEngine-intentic-engine-ci"
+}
+
+test "the sign in start runs in a console with no window" {
+    let ic = r"C:\Users\a b\.intentic\ic\bin\ic.exe"
+    assert command(.Some(r"C:\WINDOWS"), ic) == r#""C:\WINDOWS\System32\conhost.exe" --headless "C:\Users\a b\.intentic\ic\bin\ic.exe" engine start --quiet"#
+    assert command(.None, ic) == r#""C:\Users\a b\.intentic\ic\bin\ic.exe" engine start --quiet"#
+}
+
+priv fn listing(value: str, data: str) -> str {
+    "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    $value    REG_SZ    $data\r\n\r\n"
+}
+
+test "a run value is read off reg query and only under its own name" {
+    let start = r#""C:\Users\me\.intentic\ic\bin\ic.exe" engine start --quiet"#
+    let printed = listing("IntenticEngine", start)
+    assert data_in(printed, "IntenticEngine") == .Some(start.clone())
+    assert data_in(printed, "IntenticEngine-intentic-engine-ci") == .None
+    assert data_in(listing("IntenticEngine-intentic-engine-ci", "x"), "IntenticEngine") == .None
+    assert data_in("", "IntenticEngine") == .None
+}
+
+const QUERY: str = "reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v "
+
+/// An account with our engine, whose ic is installed.
+priv fn at_home() needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    std.sys.Env.Test.unset("IC_ENGINE_AUTOSTART")
+    std.sys.Env.Test.set("SystemRoot", r"C:\W")
+    ic.engine.fake.put(ic.engine.paths.ic_exe() ?? "", b"ic")?
+    bounded.Script.on("reg", bounded.said(""))
+}
+
+priv fn acts() -> Vec<str> needs { bounded.Script } { bounded.Script.lines().filter({ line => !line.starts_with("reg query") }) }
+
+test "the sign in entry is written while always wants it, and only when it differs" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        ic_client.engine.save_mode(.Always)?
+        let starts = command(.Some(r"C:\W"), ic.engine.paths.ic_exe() ?? "")
+        reconcile("intentic-engine")
+        assert acts() == ["reg add $RUN_KEY /v IntenticEngine /t REG_SZ /d $starts /f"]
+        bounded.Script.on("${QUERY}IntenticEngine", bounded.said(listing("IntenticEngine", starts)))
+        reconcile("intentic-engine")
+        assert acts().len() == 1
+        // The app starts at sign-in and brings the engine up: one entry is enough.
+        bounded.Script.on("${QUERY}Intentic", bounded.said(listing("Intentic", "app.exe")))
+        reconcile("intentic-engine")
+        assert acts()[1..] == ["reg delete $RUN_KEY /v IntenticEngine /f"]
+        // It knows the default engine alone.
+        reconcile("other")
+        assert acts()[2].starts_with("reg add $RUN_KEY /v IntenticEngine-other ")
+    }
+}
+
+test "the entry goes with a mode that does not want it, and a test engine leaves the key alone" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        ic_client.engine.save_mode(.WhenOpen)?
+        reconcile("intentic-engine")
+        assert acts().len() == 0
+        bounded.Script.on("${QUERY}IntenticEngine", bounded.said(listing("IntenticEngine", "x")))
+        reconcile("intentic-engine")
+        assert acts() == ["reg delete $RUN_KEY /v IntenticEngine /f"]
+        std.sys.Env.Test.set("IC_ENGINE_AUTOSTART", "0")
+        let before = bounded.Script.ran().len()
+        reconcile("intentic-engine")
+        assert bounded.Script.ran().len() == before
+    }
+}
+
+test "a pc that never chose is read off its entries, which is kept once it has an engine" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        bounded.Script.on("${QUERY}IntenticEngine", bounded.said(listing("IntenticEngine", "x")))
+        assert mode() is .Always
+        assert ic_client.engine.mode() == .Some(.Always)
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        bounded.Script.on("reg", bounded.said(""))
+        let inferred = mode()
+        assert ic_client.engine.mode() is .None
+        assert inferred == ic.engine.background.inferred(false)
+    }
+}
+
+test "what starts the engine is named with whether windows has it off" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        assert starter() == ("none", false)
+        bounded.Script.on("${QUERY}IntenticEngine", bounded.said(listing("IntenticEngine", "x")))
+        assert starter() == ("engine", false)
+        bounded.Script.on("reg query $STARTUP_APPROVED_KEY", bounded.said("    IntenticEngine    REG_BINARY    030000000000000000000000\r\n"))
+        assert starter() == ("engine", true)
+        bounded.Script.on("${QUERY}Intentic", bounded.said(listing("Intentic", "app.exe")))
+        assert starter() == ("app", false)
+        switch_on("intentic-engine")
+        assert acts() == [
+            "reg delete $STARTUP_APPROVED_KEY /v IntenticEngine /f",
+            "reg delete $STARTUP_APPROVED_KEY /v Intentic /f",
+        ]
+    }
+}

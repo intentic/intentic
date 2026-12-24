@@ -1,0 +1,42 @@
+namespace cast.geometry
+
+test "a crop parses and fits the screen" {
+    assert Rect.parse("10, 20,301,201") == .Some(Rect { x: 10, y: 20, w: 301, h: 201 })
+    assert Rect.parse("1,2,3") is .None
+    assert Rect.parse("1,2,3,4,5") is .None
+    assert Rect.parse("1,2,3,4,") is .None
+    assert Rect.parse("1,2,0,4") is .None
+    assert Rect.parse("a,b,c,d") is .None
+    assert Rect.parse("") is .None
+    assert Rect.parse("1,2,3,4294967296") is .None
+    assert Rect.parse("1,2,3,99999999999999999999999") is .None
+    assert Rect.parse("+1,2,3,4294967295") == .Some(Rect { x: 1, y: 2, w: 3, h: 4294967295 })
+    let r: Rect = Rect { x: 100, y: 50, w: 301, h: 1000 }
+    assert r.fit(1280, 800) == .Some(Rect { x: 100, y: 50, w: 300, h: 750 })
+    assert r.fit(100, 800) is .None
+}
+
+test "damage is clipped to the crop and moved into it" {
+    let crop: Rect = Rect { x: 100, y: 50, w: 200, h: 100 }
+    assert crop.clip(0, 0, 50, 50) is .None
+    assert crop.clip(90, 40, 20, 20) == .Some(Area { x0: 0, y0: 0, x1: 10, y1: 10 })
+    assert crop.clip(150, 60, 10, 10) == .Some(Area { x0: 50, y0: 10, x1: 60, y1: 20 })
+    assert crop.clip(0, 0, 4000, 4000) == .Some(Area { x0: 0, y0: 0, x1: 200, y1: 100 })
+    assert crop.clip(300, 50, 10, 10) is .None
+    assert crop.clip(-5, -5, 200, 100) == .Some(Area { x0: 0, y0: 0, x1: 95, y1: 45 })
+}
+
+test "a size stays within the limits and even" {
+    let limits: ResizeLimits = ResizeLimits { min: MIN, max: Size { w: 3840, h: 2400 } }
+    assert limits.fit(1921, 1081) == Size { w: 1920, h: 1080 }
+    assert limits.fit(1279, 879) == Size { w: 1278, h: 878 }
+    assert limits.fit(10, 10) == MIN
+    assert limits.fit(9999, 9999) == limits.max
+}
+
+test "a maximum below the minimum wins" {
+    let small: ResizeLimits = ResizeLimits { min: Size { w: 640, h: 480 }, max: Size { w: 600, h: 400 } }
+    assert small.fit(1920, 1080) == Size { w: 600, h: 400 }
+    let mixed: ResizeLimits = ResizeLimits { min: Size { w: 640, h: 480 }, max: Size { w: 800, h: 450 } }
+    assert mixed.fit(100, 100) == Size { w: 640, h: 450 }
+}

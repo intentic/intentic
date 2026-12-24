@@ -1,0 +1,364 @@
+namespace ic.cli
+
+/// A command line that was understood: the commands named, and what was given to the last of them.
+@derive(Eq, Show)
+pub struct Matches {
+    /// `["sandbox", "update"]`.
+    path: Vec<str>
+    given: Vec<Given>
+}
+
+/// One argument, or one group and which of its members were given.
+@derive(Eq, Show)
+pub struct Given {
+    id: str
+    values: Vec<str>
+    from: Origin
+}
+
+@derive(Copy, Eq, Show)
+pub enum Origin {
+    Line,
+    Env,
+    Default,
+}
+
+/// Reads the words after the program's name. `bin` is what the program was called, for the usage line.
+pub fn parse(root: Spec, bin: str, words: Vec<Vec<u8>>) -> Matches needs { std.sys.Env } fails { Halt } {
+    level(root, bin, words, 0, [])?
+}
+
+/// Whether the flag was given.
+pub fn Matches.on(m: Matches, id: str) -> bool { index_of(m.given, id).is_some() }
+
+/// The argument's value: what was given, its variable's, or its default.
+pub fn Matches.text(m: Matches, id: str) -> Option<str> {
+    let .Some(i) = index_of(m.given, id) else { return .None }
+    m.given[i].values.get_cloned(0)
+}
+
+/// The value of an argument that is required or has a default, so that a line without it was refused.
+pub fn Matches.must(m: Matches, id: str) -> str {
+    let value = m.text(id)
+    assert value.is_some()
+    value ?? ""
+}
+
+pub fn Matches.all(m: Matches, id: str) -> Vec<str> {
+    let .Some(i) = index_of(m.given, id) else { return [] }
+    m.given[i].values.clone()
+}
+
+/// The command named at that depth, counted from zero.
+pub fn Matches.word(m: Matches, at: u64) -> str { m.path.get_cloned(at) ?? "" }
+
+/// `on` or `off`, for a choice that has to be able to be taken back: a bare `--privileged` could only ever add.
+pub fn Matches.switch(m: Matches, id: str) -> Option<bool> { m.text(id).map { move word => word == "on" } }
+
+/// A number, which was checked as the line was read.
+pub fn Matches.number(m: Matches, id: str) -> Option<i64> { (try whole_signed(m.text(id)?)).ok() }
+
+pub fn Matches.count(m: Matches, id: str) -> Option<u64> { (try whole_unsigned(m.text(id)?)).ok() }
+
+pub fn Matches.real(m: Matches, id: str) -> Option<f64> { (try decimal(m.text(id)?)).ok() }
+
+priv fn index_of(given: Vec<Given>, id: str) -> Option<u64> {
+    for i in 0..given.len() { if given[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Where the next word goes.
+@derive(Copy, Eq)
+priv enum Place {
+    /// It says itself what it is.
+    Free,
+    /// It is the value of the option that waits for one.
+    Value,
+    /// It is one more value of the operand that takes all that is left.
+    Rest,
+}
+
+/// What a command was given so far.
+priv struct Reading {
+    given: Vec<Given>
+    /// The argument whose values are still being collected, looked at once the next one starts.
+    waiting: str
+    values: Vec<str>
+}
+
+priv fn level(spec: Spec, bin: str, words: Vec<Vec<u8>>, start: u64, move path: Vec<str>) -> Matches
+needs { std.sys.Env }
+fails { Halt } {
+    let r = Reading { given: [], waiting: "", values: [] }
+    let place = Place.Free
+    let operand: u64 = 0
+    let verbatim = false
+    let at = start
+    while at < words.len() {
+        let word = std.bytes.to_str(words[at]) catch {
+            _ => fail mistake("invalid UTF-8 was detected in one or more arguments", [], .Some(plain_usage(spec, bin)))
+        }
+        at += 1
+        if !verbatim {
+            if sub_named(spec, word) is .Some(sub) {
+                path.push(sub.name.clone())
+                return level(sub, "$bin ${sub.name}", words, at, move path)?
+            }
+            let holder = if arg_of(spec, r.waiting) is .Some(arg) { arg.dashes } else { false }
+            let as_value = place != .Free && holder
+            if word == "--" {
+                if !as_value {
+                    verbatim = true
+                    continue
+                }
+            } else if word.starts_with("--") && !as_value {
+                if read_long(spec, bin, mut r, word, words, at, operand)? is .Some(next) {
+                    place = next
+                    continue
+                }
+            } else if word.len() > 1 && word.starts_with("-") && !as_value {
+                if read_shorts(spec, bin, mut r, word, operand)? {
+                    place = .Free
+                    continue
+                }
+            }
+            if place == .Value {
+                r.values.push(word)
+                place = .Free
+                continue
+            }
+        }
+        let .Some(arg) = operand_at(spec, operand) else { fail out_of_place(spec, bin, word, verbatim) }
+        verbatim = verbatim || arg.verbatim
+        if r.waiting != arg.id || !arg.many { settle(spec, bin, mut r)? }
+        r.waiting = arg.id.clone()
+        r.values.push(word)
+        if arg.many { place = .Rest } else {
+            operand += 1
+            place = .Free
+        }
+    }
+    settle(spec, bin, mut r)?
+    for arg in spec.args {
+        if arg.env.is_empty() || index_of(r.given, arg.id).is_some() { continue }
+        if std.sys.Env.var(arg.env) is .Some(value) { take(spec, bin, mut r.given, arg, [value], .Env)? }
+    }
+    for arg in spec.args {
+        if arg.default is .Some(value) {
+            if index_of(r.given, arg.id).is_none() { take(spec, bin, mut r.given, arg, [value.clone()], .Default)? }
+        }
+    }
+    check(spec, bin, r.given)?
+    Matches { path, given: r.given }
+}
+
+priv fn plain_usage(spec: Spec, bin: str) -> str { usage(spec, bin, always(spec), []) }
+
+/// Reads `--name` or `--name=value`. `.None` is a word that is no option of ours and may be the operand's value.
+priv fn read_long(
+    spec: Spec,
+    bin: str,
+    mut r: Reading,
+    word: str,
+    words: Vec<Vec<u8>>,
+    at: u64,
+    operand: u64,
+) -> Option<Place>
+needs { std.sys.Env }
+fails { Halt } {
+    let equals = word.find("=") ?? word.len()
+    let name = word[2..equals].clone()
+    let .Some(arg) = arg_by_long(spec, name) else {
+        if takes_dashes(spec, operand) { return .None }
+        fail unknown_long(spec, bin, mut r, name, words, at)
+    }
+    if equals < word.len() {
+        let value = word[equals + 1..].clone()
+        if arg.takes_value() {
+            take_settled(spec, bin, mut r, arg, [value])?
+            return .Some(.Free)
+        }
+        let used: Vec<str> = []
+        for given in r.given {
+            let counts = if arg_of(spec, given.id) is .Some(a) { !a.hidden && !a.required } else { true }
+            if counts { add(mut used, given.id) }
+        }
+        add(mut used, arg.id)
+        fail unneeded(name_of(arg), value, usage(spec, bin, always(spec), used))
+    }
+    if !arg.takes_value() {
+        take_settled(spec, bin, mut r, arg, [])?
+        return .Some(.Free)
+    }
+    settle(spec, bin, mut r)?
+    r.waiting = arg.id.clone()
+    .Some(.Value)
+}
+
+/// Reads `-y`, or several letters in one word; none of ic's takes a value. False is a word that may be the operand's.
+priv fn read_shorts(spec: Spec, bin: str, mut r: Reading, word: str, operand: u64) -> bool
+needs { std.sys.Env }
+fails { Halt } {
+    let letters = word[1..].clone()
+    if takes_dashes(spec, operand) {
+        for c in letters.chars() { if arg_by_short(spec, letter_of(c)).is_none() { return false } }
+    }
+    for c in letters.chars() {
+        let letter = letter_of(c)
+        let .Some(arg) = arg_by_short(spec, letter) else {
+            fail unknown("-$letter", verbatim_tip(spec, "-$letter"), plain_usage(spec, bin))
+        }
+        take_settled(spec, bin, mut r, arg, [])?
+    }
+    true
+}
+
+priv fn letter_of(c: std.text.Char) -> str {
+    let out = ""
+    out.push_char(c)
+    out
+}
+
+priv fn takes_dashes(spec: Spec, operand: u64) -> bool {
+    if operand_at(spec, operand) is .Some(arg) { arg.dashes } else { false }
+}
+
+/// How to pass a word that looks like an option as a value, where the command takes one.
+priv fn verbatim_tip(spec: Spec, word: str) -> Vec<str> {
+    if operand_at(spec, 0).is_none() { return [] }
+    ["to pass '${styled(WRONG, word)}' as a value, use '${styled(RIGHT, "-- $word")}'"]
+}
+
+/// An option nobody knows: the nearest one that exists, here or in a command named later on the line.
+priv fn unknown_long(spec: Spec, bin: str, mut r: Reading, name: str, words: Vec<Vec<u8>>, at: u64) -> Halt
+needs { std.sys.Env } {
+    // What was being collected counts as used in the usage line, whether or not its value was any good.
+    let _ = try settle(spec, bin, mut r)
+    let tips: Vec<str> = []
+    let near = alike(name, long_names(spec))
+    if near.get_view(near.len().saturating_sub(1)) is .Some(best) {
+        tips.push("a similar argument exists: '${styled(RIGHT, "--$best")}'")
+        if arg_by_long(spec, best) is .Some(arg) {
+            if index_of(r.given, arg.id).is_none() {
+                r.given.push(Given { id: arg.id.clone(), values: [], from: .Line })
+            }
+        }
+    } else if in_later_command(spec, name, words, at) is .Some(found) {
+        tips.push("'${styled(RIGHT, found)}' exists")
+    }
+    let rest_is_verbatim = false
+    for arg in spec.args { rest_is_verbatim = rest_is_verbatim || (arg.is_operand() && arg.verbatim) }
+    if tips.is_empty() || rest_is_verbatim { tips.append_move(verbatim_tip(spec, "--$name")) }
+    let used: Vec<str> = []
+    for given in r.given {
+        if arg_of(spec, given.id) is .Some(arg) { if !arg.hidden { used.push(given.id.clone()) } }
+    }
+    unknown("--$name", tips, usage(spec, bin, always(spec), used))
+}
+
+priv fn long_names(spec: Spec) -> Vec<str> {
+    let out: Vec<str> = []
+    for arg in spec.args {
+        if arg.is_operand() { continue }
+        out.push(arg.long.clone())
+        if !arg.alias.is_empty() { out.push(arg.alias.clone()) }
+    }
+    out
+}
+
+/// `update --channel`: the command under this one, named first among the words left, that has an option like it.
+priv fn in_later_command(spec: Spec, name: str, words: Vec<Vec<u8>>, at: u64) -> Option<str> {
+    for i in at..words.len() {
+        let word = std.bytes.to_str(words[i]) ?? ""
+        let .Some(sub) = sub_named(spec, word) else { continue }
+        let near = alike(name, long_names(sub))
+        if near.get_view(near.len().saturating_sub(1)) is .Some(best) { return .Some("${sub.name} --$best") }
+    }
+    .None
+}
+
+/// A word there is no place for.
+priv fn out_of_place(spec: Spec, bin: str, word: str, verbatim: bool) -> Halt {
+    let line = plain_usage(spec, bin)
+    if verbatim && sub_named(spec, word).is_some() {
+        let tip = "subcommand '${styled(RIGHT, word)}' exists; to use it, remove the '${styled(WRONG, "--")}' before it"
+        return unknown(word, [tip], line)
+    }
+    if spec.subs.is_empty() { return unknown(word, [], line) }
+    let names: Vec<str> = []
+    for sub in spec.subs { names.push(sub.name.clone()) }
+    unknown_command(word, alike(word, names), line)
+}
+
+/// Looks at what was being collected, now that nothing more can belong to it.
+priv fn settle(spec: Spec, bin: str, mut r: Reading) needs { std.sys.Env } fails { Halt } {
+    if r.waiting.is_empty() { return }
+    let id = std.mem.replace(mut r.waiting, "")
+    let values = std.mem.replace(mut r.values, [])
+    if arg_of(spec, id) is .Some(arg) { take(spec, bin, mut r.given, arg, move values, .Line)? }
+}
+
+priv fn take_settled(spec: Spec, bin: str, mut r: Reading, arg: Arg, move values: Vec<str>)
+needs { std.sys.Env }
+fails { Halt } {
+    settle(spec, bin, mut r)?
+    take(spec, bin, mut r.given, arg, move values, .Line)?
+}
+
+/// Records an argument and checks its values, in that order: a usage line lists an argument whose value was refused.
+priv fn take(spec: Spec, bin: str, mut given: Vec<Given>, arg: Arg, move values: Vec<str>, from: Origin)
+needs { std.sys.Env }
+fails { Halt } {
+    if arg.kind is .Help { fail asked(help(spec, bin)) }
+    if arg.kind is .Version { fail asked("${spec.name} ${spec.version}\n") }
+    let name = name_of(arg)
+    if arg.takes_value() && values.is_empty() { fail bad_value(name, "", allowed(arg)) }
+    let all: Vec<str> = []
+    for value in values {
+        if arg.commas { all.append_move(value.split(",")) } else { all.push(value.clone()) }
+    }
+    let known = index_of(given, arg.id)
+    if known.is_some() && !arg.many {
+        given.retain { g => g.id != arg.id }
+        fail conflict(name, [name.clone()], plain_usage(spec, bin))
+    }
+    if known.is_none() { given.push(Given { id: arg.id.clone(), values: [], from }) }
+    if from != .Default {
+        for group in spec.groups {
+            if group.members.contains(arg.id) && index_of(given, group.id).is_none() {
+                given.push(Given { id: group.id.clone(), values: [], from })
+            }
+        }
+    }
+    let .Some(i) = index_of(given, arg.id) else { return }
+    for value in all {
+        judge(arg, name, value)?
+        given[i].values.push(value.clone())
+    }
+}
+
+priv fn allowed(arg: Arg) -> Vec<str> { if arg.kind is .OneOf { names, .. } { names.clone() } else { [] } }
+
+/// Refuses a value the argument cannot take.
+priv fn judge(arg: Arg, name: str, value: str) fails { Halt } {
+    match arg.kind {
+        .Flag | .Help | .Version | .Text => {}
+        .Path => { if value.is_empty() { fail bad_value(name, "", []) } }
+        .OneOf { names, unlisted } => {
+            if !names.contains(value) && !unlisted.contains(value) { fail bad_value(name, value, names) }
+        }
+        .Real => {
+            if (try decimal(value)).err() is .Some(bad) { fail unusable(name, value, bad.why) }
+        }
+        .Signed { lo, hi } => {
+            let n = whole_signed(value) catch { bad => fail unusable(name, value, bad.why) }
+            if n < lo || n > hi { fail unusable(name, value, "$n is not in $lo..=$hi") }
+        }
+        .Unsigned { lo, hi } => {
+            let n = whole_unsigned(value) catch { bad => fail unusable(name, value, bad.why) }
+            // Without a limit above, the largest number there is stands for it, and is not said to be allowed.
+            let to = if hi == std.u64.MAX { "" } else { "=" }
+            if n < lo || n > hi { fail unusable(name, value, "$n is not in $lo..$to$hi") }
+        }
+    }
+}

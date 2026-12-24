@@ -1,0 +1,162 @@
+/// The compiled trees a sandbox's daemon runs mounted from a checkout, told apart by a fingerprint, and the copy kept of the last ones
+/// that booted. What to do with them is `netd.fallback`'s.
+namespace netd.builds
+
+/// Where the image puts the daemon, and the mounts under it that are not compiled trees: the checkout itself (read-only, for its
+/// manifests) and netd's own directory.
+pub const SANDBOX_ROOT: str = "/opt/sandbox"
+pub const NOT_TREES: [str; 2] = ["/opt/sandbox/dev-checkout", "/opt/sandbox/netd"]
+
+/// The one kept build, in the directory for them.
+pub const KEPT_DIR: str = "last-good"
+priv const BUILD_FILE: str = "build.json"
+
+/// Directories in directories, past which a tree is taken for one that has no end.
+priv const DEPTH_MOST: u64 = 64
+
+/// The compiled trees a mountinfo names under `root`: the bind mounts over the image's own copies.
+pub fn trees_in(mountinfo: str, root: str, not: Vec<str>) -> Vec<str> {
+    let trees: Vec<str> = []
+    let under: str = "$root/"
+    for line in mountinfo.lines() {
+        let fields: Vec<str> = line.split(" ")
+        let .Some(point) = fields.get_cloned(4) else { continue }
+        if !point.starts_with(under) || trees.contains(point) || not.contains(point) { continue }
+        trees.push(point)
+    }
+    trees.sort_by { a, b => in_order(a, b) }
+    trees
+}
+
+/// One build of the trees: a hash of what is in them, and its newest file's time, which names it for a person.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Build { pub hash: str, pub built_at: u64 }
+
+/// The kept build's record, beside its files.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Kept { pub build: Build, pub trees: Vec<str>, pub kept_at: u64 }
+
+priv struct File { path: str, bytes: u64, modified: u64 }
+
+/// The files a build is, and the ones kept: what a module load reads. Source maps and declarations are left behind.
+priv fn counts(name: str) -> bool {
+    // A name that is nothing but an ending has none.
+    for ending in [".js", ".mjs", ".cjs", ".json"] { if name.ends_with(ending) && name.len() > ending.len() { return true } }
+    false
+}
+
+// Every counted file under `dir`. Only those are asked for their size and time: three in four files of the trees are
+// declarations and maps, and every start waits for this walk before the daemon is started.
+priv fn files(dir: str, depth: u64, mut into: Vec<File>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if depth == DEPTH_MOST { return }
+    for entry in std.sys.Fs.list(dir)? {
+        let path: str = netd.files.join(dir, entry.name)
+        match entry.kind {
+            .Dir => files(path, depth + 1, mut into)?,
+            .File => if counts(entry.name) {
+                let found: std.sys.Stat = std.sys.Fs.stat(path)?
+                into.push(File { path, bytes: found.len, modified: if found.modified.ns > 0 { found.modified.ns.to_u64() } else { 0 } })
+            },
+            _ => (),
+        }
+    }
+}
+
+// The order of paths by their parts, in which a directory's files come before those of one whose name goes on.
+priv fn in_order(a: [u8], b: [u8]) -> std.Ordering {
+    let both: u64 = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..both {
+        if a[i] == b[i] { continue }
+        if a[i] == '/' { return .Less }
+        if b[i] == '/' { return .Greater }
+        return a[i].cmp(b[i])
+    }
+    a.len().cmp(b.len())
+}
+
+priv fn listed(trees: Vec<str>) -> Vec<File> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<File> = []
+    for tree in trees { files(tree, 0, mut all)? }
+    all.sort_by { a, b => in_order(a.path, b.path) }
+    all
+}
+
+/// FNV-1a: the same answer from every build of netd, which a kept build outlives.
+@overflow(wrap)
+priv fn fnv(bytes: [u8], start: u64) -> u64 {
+    let hash: u64 = start
+    for byte in bytes { hash = (hash ^ byte.to_u64()) * 0x0000_0100_0000_01b3 }
+    hash
+}
+
+/// Its eight bytes, the lowest first.
+priv fn bytes_of(number: u64) -> Vec<u8> {
+    let bytes: Vec<u8> = []
+    for i in 0u64..8 { bytes.push(((number >> (i * 8)) & 255).to_u8()) }
+    bytes
+}
+
+/// The build `trees` hold now. None when one cannot be read through.
+pub fn fingerprint(trees: Vec<str>) -> Option<Build> needs { std.sys.Fs } {
+    let all: Vec<File> = (try listed(trees)).ok()?
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    for tree in trees { hash = fnv("\n", fnv(tree, hash)) }
+    let newest: u64 = 0
+    for file in all {
+        hash = fnv(bytes_of(file.modified), fnv(bytes_of(file.bytes), fnv(file.path, hash)))
+        if file.modified > newest { newest = file.modified }
+    }
+    let digits: Vec<u8> = bytes_of(hash)
+    digits.reverse()
+    .Some(Build { hash: std.enc.hex_str(digits), built_at: newest / 1_000_000 })
+}
+
+/// The build kept under `dir`, when there is a whole one.
+pub fn kept(dir: str) -> Option<Kept> needs { std.sys.Fs } {
+    let text: str = netd.files.text("$dir/$KEPT_DIR/$BUILD_FILE")?
+    (try jsonx.decode<Kept>(text)).ok()
+}
+
+/// Copies `build`, as `trees` hold it, to `dir`'s kept build, in place of the one before. False, with nothing changed, when the trees
+/// are not that build any more by the end of the copy. Staged beside it and swapped in, so a copy cut short never leaves half a build
+/// where a whole one was, and at most the kept build stays once it returns.
+pub fn keep(dir: str, trees: Vec<str>, build: Build) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    // What an earlier copy cut short left.
+    for entry in std.sys.Fs.list(dir)? { if entry.name.starts_with(".") { let _ = try std.sys.Fs.remove_tree(netd.files.join(dir, entry.name)) } }
+    let staging: str = "$dir/.staging-${std.sys.Process.pid()}"
+    let copied: Result<bool, std.sys.IoError> = try stage(staging, trees, build)
+    if copied != .Ok(true) {
+        let _ = try std.sys.Fs.remove_tree(staging)
+        return match copied {
+            .Ok(_) => false,
+            .Err(why) => fail why.clone(),
+        }
+    }
+    let current: str = "$dir/$KEPT_DIR"
+    let old: str = "$dir/.old"
+    if std.sys.Fs.exists(current)? { std.sys.Fs.rename(current, old)? }
+    std.sys.Fs.rename(staging, current)?
+    let _ = try std.sys.Fs.remove_tree(old)
+    true
+}
+
+priv fn stage(staging: str, trees: Vec<str>, build: Build) -> bool needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(staging)?
+    let made: str = ""
+    for file in listed(trees)? {
+        let to: str = "$staging/files${file.path}"
+        let parent: str = std.path.parent(to) ?? ""
+        // They come in order, so that a directory's files follow one another.
+        if parent != made {
+            std.sys.Fs.make_dir_all(parent)?
+            made = parent
+        }
+        let _ = std.sys.Fs.copy_file_with(file.path, to, std.sys.CopyOptions {})?
+    }
+    if fingerprint(trees) != .Some(build.clone()) { return false }
+    netd.files.put("$staging/$BUILD_FILE", jsonx.encode(Kept { build: build.clone(), trees: trees.clone(), kept_at: netd.records.now_ms() }))?
+    true
+}

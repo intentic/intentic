@@ -1,0 +1,97 @@
+namespace ic.prepare.watch
+
+test "the clock ticks in minutes and seconds" {
+    assert clock(std.time.seconds(0)) == "0:00"
+    assert clock(std.time.seconds(7)) == "0:07"
+    assert clock(std.time.seconds(272)) == "4:32"
+    assert clock(std.time.seconds(3729)) == "1:02:09"
+}
+
+test "a download reading says how much how fast and how long" {
+    let line = download(212 * MB, 598 * MB, std.time.seconds(40))
+    assert line == "Downloading Docker Desktop: 212 of 598 MB (35%) at 5.3 MB/s, about 1 minute left."
+    // Slow connections get minutes, rounded rather than truncated.
+    let slow = download(50 * MB, 600 * MB, std.time.seconds(100))
+    assert slow.ends_with("about 18 minutes left.")
+    // The last stretch does not count down seconds at somebody.
+    let nearly = download(590 * MB, 600 * MB, std.time.seconds(60))
+    assert nearly.ends_with("less than a minute left.")
+}
+
+test "the first second of a download makes no promises" {
+    let line = download(3 * MB, 600 * MB, std.time.millis(900))
+    assert line == "Downloading Docker Desktop: 3 of 600 MB (0%)."
+}
+
+// A download resumed after a restart counts what it had towards the bar, and only what it fetched towards the rate.
+test "a resumed download does not count its old bytes as speed" {
+    let line = download(400 * MB, 600 * MB, std.time.seconds(20), 300 * MB)
+    assert line == "Downloading Docker Desktop: 400 of 600 MB (66%) at 5.0 MB/s, less than a minute left."
+    assert download(300 * MB, 600 * MB, std.time.seconds(20), 300 * MB)
+        == "Downloading Docker Desktop: 300 of 600 MB (50%)."
+}
+
+test "the install log is looked for where either kind of install writes it" {
+    let paths = docker_install_logs(.Some("C:\\Users\\ann\\AppData\\Local\\"), .None)
+    assert paths.contains("C:\\Users\\ann\\AppData\\Local\\Docker\\install-log.txt")
+    assert paths[paths.len() - 1] == r"C:\ProgramData\DockerDesktop\install-log-admin.txt"
+    assert docker_install_logs(.None, .Some("D:\\PD")) == ["D:\\PD\\DockerDesktop\\install-log-admin.txt"]
+}
+
+test "a download without a size still counts up" {
+    let line = download(40 * MB, 0, std.time.seconds(10))
+    assert line == "Downloading Docker Desktop: 40 MB at 4.0 MB/s."
+}
+
+test "the bar fills only towards a known size" {
+    assert percent(0, 600 * MB) == .Some(0)
+    assert percent(300 * MB, 600 * MB) == .Some(50)
+    assert percent(700 * MB, 600 * MB) == .Some(100)
+    assert percent(40 * MB, 0) == .None
+}
+
+test "waiting on the prompt says where the prompt may be" {
+    let line = asking(std.time.seconds(42))
+    assert line.contains("choose Yes")
+    assert line.contains("shield on the taskbar")
+    assert line.ends_with("Waiting 0:42.")
+}
+
+test "a working row carries its stage when there is one" {
+    let stage: Option<str> = .Some("copying Docker's files")
+    assert working("Installing Docker Desktop", stage, std.time.seconds(85))
+        == "Installing Docker Desktop: copying Docker's files. 1:25 so far."
+    assert working("Turning on WSL2", .None, std.time.seconds(5)) == "Turning on WSL2. 0:05 so far."
+}
+
+// Lines from a real install log (Docker Desktop 4.93.0), trimmed of the paths around them.
+const REAL_LOG: str = "Version: 4.93.0 (240920)\nStarted on: 2026-10-03 11:18:40.472\n[2026-10-03T11:18:40.593436000Z][AdminInstallHandler][I] Running admin installation\n[2026-10-03T11:18:41.636754900Z][InstallWorkflow][I] Phase 0: Pre-check\n[2026-10-03T11:18:41.965539100Z][InstallWorkflow][I] Checking prerequisites\n[2026-10-03T11:18:42.541360500Z][InstallWorkflow][I] Phase 1: Staging\n[2026-10-03T11:18:42.541360500Z][InstallWorkflow][I] Copying files from C:\\Program Files\\Docker\\Docker to C:\\Program Files\\Docker\\Docker.staging\n[2026-10-03T11:18:47.508542300Z][PatchStep][I] Running courgette64.exe -applybsdiff -nologfile\n"
+
+test "the stage is the last phase dockers installer named" {
+    assert docker_stage(REAL_LOG) == .Some("copying Docker's files")
+    let later = "${REAL_LOG}[2026-10-03T11:19:35.378325100Z][InstallWorkflow][I] Phase 1b: Teardown\n[2026-10-03T11:19:36.488205300Z][InstallWorkflow][I] Phase 2: Backup (file-by-file move)\n"
+    assert docker_stage(later) == .Some("setting the old version aside")
+    let done = "${later}[2026-10-03T11:19:38.012990100Z][InstallWorkflow][I] Installation succeeded\n"
+    assert docker_stage(done) == .Some("finishing up")
+}
+
+test "a phase this build does not know is shown as docker wrote it" {
+    let log = "[2026-11-01T00:00:00Z][InstallWorkflow][I] Phase 7: Telemetry Upload\n"
+    assert docker_stage(log) == .Some("telemetry upload")
+}
+
+test "a log without phases names no stage" {
+    assert docker_stage("") == .None
+    assert docker_stage("Version: 4.93.0\nStarted on: today\n") == .None
+}
+
+test "every sentence here is plain ascii" {
+    // They reach a Windows console as well as the app, and a console code page is not to be trusted.
+    for text in [
+        asking(std.time.seconds(1)),
+        working("x", .Some("y"), std.time.seconds(1)),
+        download(MB, 2 * MB, std.time.seconds(3)),
+    ] {
+        assert std.text.is_ascii(text)
+    }
+}

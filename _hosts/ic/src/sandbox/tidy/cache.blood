@@ -1,0 +1,241 @@
+/// Build cache: the part of tidy that acts on the engine rather than on a sandbox.
+///
+/// THE PRUNE is of the builder `docker build` uses: with buildx installed `docker builder prune` is buildx's prune of
+/// the current builder (the one every overlay build runs on), without it the engine's own. Build cache is nobody's
+/// data: the next build that wants it rebuilds it. The prune is engine-wide, so it takes no sandbox's lock: BuildKit
+/// never removes a record a build holds, and the age bound keeps whatever a build in flight could reach for. Without
+/// `--all` it also keeps frontend and internal records and those shared with an image, which free nothing. A docker
+/// that cannot prune skips the step, never the tidy.
+///
+/// THE AGE RULE is two: a week for layers and build contexts, one prune per type, and thirty days for cache mounts.
+///
+/// THEN THE CAP: `--max-used-space` takes the least recently used of what is left until what no image shares is under
+/// it. Layers go first (a prune filtered to `type=regular`, which BuildKit still measures against the whole private
+/// cache), and only what that cannot bring under the cap comes out of the rest, cache mounts included: an old chain of
+/// layers matches no later build, while a cache mount spares the next miss its download. A docker too old for the flag
+/// keeps what the age rule took.
+///
+/// A DRY RUN cannot ask docker the same question. `docker buildx du --filter until=168h` ignores `until` (buildx turns
+/// it into a prune's keep-duration, which du has no use for), and `docker system df` names all reclaimable cache
+/// whatever its age, of the engine's builder only, and walks every volume first. So it reads every record (`docker
+/// buildx du --verbose`) and adds up those the prunes would take by BuildKit's own rules. Docker says "last used" in
+/// whole days between two days and two weeks, so a bound of whole days is read to within the half hour it rounds by.
+namespace ic.sandbox.tidy
+
+/// How long build cache must have gone unused before tidy prunes it: a week. An overlay rebuild reuses a step's cache
+/// only while everything before it is unchanged, and every step's key chains from its FROM, so the cache of a build on
+/// a base a newer release has since replaced matches no later build. What a rebuild does reuse (a build retried after a
+/// failure, a recipe edited while its environment is worked on, a second sandbox with the same recipe on the same base)
+/// was used within days. A week keeps all of that, and anyone else's recent builds on this engine, whose cache cannot
+/// be told from ours.
+const UNUSED_HOURS: u64 = 7 * 24
+
+/// How long a cache mount (`RUN --mount=type=cache`: apt's archives, npm's tarballs, a recipe's toolchain download)
+/// must have gone unused: thirty days. A cache mount is touched only when the step that mounts it RUNS, which is when
+/// its layer missed; while the layer hits, the mount ages. So a week's bound took exactly the caches the next miss
+/// needed. Unlike a layer, a cache mount stays useful across a new base: its key is its id, not the steps above it.
+const MOUNT_UNUSED_HOURS: u64 = 30 * 24
+
+const CACHE_MOUNT: str = "exec.cachemount"
+
+/// The record types the age rule prunes, one prune each since `docker builder prune` takes one value per filter key,
+/// and the hours each must have gone unused. Frontend and internal records a prune without `--all` never takes.
+const AGE_RULES: [(str, u64); 4] = [
+    ("regular", UNUSED_HOURS), ("source.local", UNUSED_HOURS), ("source.git.checkout", UNUSED_HOURS),
+    (CACHE_MOUNT, MOUNT_UNUSED_HOURS),
+]
+
+/// The most build cache no image shares that tidy leaves once the age rule has run. The week alone bounds nothing on an
+/// engine that builds daily: every overlay rebuild onto a new base writes a fresh chain of the recipe's steps, every
+/// record of it used within the week. BuildKit counts only the records no image shares toward the cap and removes them
+/// one at a time, oldest use first, so the newest build and the cache mounts it used stay warm.
+const KEPT_BYTES: u64 = 40_000_000_000
+
+/// The longest one read or prune may take, so a builder that does not answer cannot hold the daily round.
+const CACHE_LIMIT: std.time.Duration = std.time.seconds(600)
+
+/// What the build cache step did, or in a dry run would do.
+@derive(Eq, Show)
+enum BuildCache {
+    /// The bytes removed, or in a dry run about to be.
+    Reclaimed { bytes: u64 },
+    /// Left as it is, and why: docker without buildx to measure with, a builder that did not answer, a failed prune.
+    Skipped { why: str },
+}
+
+fn build_cache(dry_run: bool) -> BuildCache needs { ic.docker.Cli } {
+    if dry_run {
+        let said = try { cache_step(["buildx", "du", "--verbose"])? } catch { e => return .Skipped { why: e.said } }
+        let records = cache_records(said)
+        return .Reclaimed { bytes: stale_bytes(records, UNUSED_HOURS, MOUNT_UNUSED_HOURS)
+            .saturating_add(over_cap_bytes(records, UNUSED_HOURS, MOUNT_UNUSED_HOURS, KEPT_BYTES)) }
+    }
+    let bytes = 0u64
+    let first = true
+    for (kind, hours) in AGE_RULES {
+        match (try pruned(["--filter", "until=${hours}h", "--filter", "type=$kind"])) {
+            .Ok(took) => bytes = bytes.saturating_add(took),
+            // The first prune answers for the builder: one that cannot prune at all skips the step.
+            .Err(e) => if first { return .Skipped { why: e.said } },
+        }
+        first = false
+    }
+    let cap = "$KEPT_BYTES"
+    for args in [["--max-used-space", "$cap", "--filter", "type=regular"].to_vec(), ["--max-used-space", "$cap"].to_vec()] {
+        bytes = bytes.saturating_add((try pruned(args)).ok() ?? 0)
+    }
+    .Reclaimed { bytes }
+}
+
+/// One prune: the bytes it says it reclaimed.
+priv fn pruned(rule: [str]) -> u64 needs { ic.docker.Cli } fails { ic.Fail } {
+    let args: Vec<str> = ["builder", "prune", "--force"]
+    for word in rule { args.push(word.clone()) }
+    ic.docker.reclaimed(cache_step(args)?) ?? 0
+}
+
+/// One bounded docker call of the build cache step: its stdout. Fails with why it gave none.
+priv fn cache_step(args: [str]) -> str needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_bounded(args, CACHE_LIMIT)?
+    if ran.timed_out {
+        fail ic.Fail { said: "docker ${args[0]} ${args[1]} did not finish within ${ic.util.seconds(CACHE_LIMIT) / 60} minutes" }
+    }
+    if !ran.success() { fail ic.Fail { said: cache_refusal(ran.stderr) } }
+    ran.stdout
+}
+
+/// One record of `docker buildx du --verbose`, as docker wrote each field.
+@derive(Eq, Show)
+struct Cached {
+    reclaimable: Option<str> = .None
+    shared: Option<str> = .None
+    kind: Option<str> = .None
+    last_used: Option<str> = .None
+    size: Option<str> = .None
+}
+
+/// Every record a du lists. The totals it ends with fold into the last record without overriding it, and none of them
+/// reads `true`, so they make no record prunable or shared.
+fn cache_records(verbose: str) -> Vec<Cached> {
+    let records: Vec<Cached> = []
+    for line in verbose.lines() {
+        // A field starts its line; an indented one is a record's parent, or a description's later lines.
+        if line.starts_with(" ") || line.starts_with("\t") { continue }
+        let .Ok(halves) = try line.split_once(":") else { continue }
+        let key = halves.before.trim()
+        let value: Option<str> = .Some(halves.after.trim())
+        if key == "ID" { records.push(Cached {}) }
+        if records.is_empty() { continue }
+        let last = records.len() - 1
+        match key {
+            "Reclaimable" => if records[last].reclaimable is .None { records[last].reclaimable = value },
+            "Shared" => if records[last].shared is .None { records[last].shared = value },
+            "Type" => if records[last].kind is .None { records[last].kind = value },
+            "Last used" => if records[last].last_used is .None { records[last].last_used = value },
+            "Size" => if records[last].size is .None { records[last].size = value },
+            _ => {},
+        }
+    }
+    records
+}
+
+/// Whether a prune without `--all` may take a record: no build holds it, no image shares it, and it is not a
+/// frontend's or internal.
+fn Cached.prunable(record: Cached) -> bool {
+    record.reclaimable == .Some("true") && record.shared != .Some("true")
+        && !(record.kind == .Some("frontend") || record.kind == .Some("internal"))
+}
+
+/// A record's type as BuildKit filters it: one du prints none for (older buildx) is `regular`, as BuildKit reads an
+/// empty one.
+priv fn Cached.type_of(record: Cached) -> str {
+    let kind = record.kind.clone() ?? ""
+    if kind.len() == 0 { "regular" } else { kind }
+}
+
+/// Whether the age rule takes a prunable record: last used at least that long ago, or never (BuildKit prunes those
+/// too). One whose "last used" reads as nothing docker says counts as recent: the estimate errs low.
+priv fn Cached.aged_out(record: Cached, hours: u64, mount_hours: u64) -> bool {
+    let .Some(said) = record.last_used else { return true }
+    let bound = if record.type_of() == CACHE_MOUNT { mount_hours } else { hours }
+    if last_used_hours(said) is .Some(ago) { ago >= bound } else { false }
+}
+
+/// A record's size as du says it.
+priv fn Cached.bytes(record: Cached) -> u64 {
+    let said = record.size.clone() ?? ""
+    while said.ends_with("*") { said = said[..said.len() - 1].clone() }
+    ic.docker.size_of(said) ?? 0
+}
+
+/// The bytes the age rule's prunes would take.
+fn stale_bytes(records: [Cached], hours: u64, mount_hours: u64) -> u64 {
+    let total = 0u64
+    for record in records {
+        if record.prunable() && record.aged_out(hours, mount_hours) { total = total.saturating_add(record.bytes()) }
+    }
+    total
+}
+
+/// The bytes the cap's two prunes would take after the age rule, by BuildKit's rule (its cache/manager.go `prune`):
+/// every record no image shares counts toward the cap, held or not, whatever the filter, and the prunable ones the
+/// filter matches go one at a time, the least recently used first, until the count is under it. So layers go first and
+/// the rest, cache mounts among them, only past what layers free. A record whose "last used" reads as nothing docker
+/// says goes last.
+fn over_cap_bytes(records: [Cached], hours: u64, mount_hours: u64, cap: u64) -> u64 {
+    let left = [one.clone() for one in records
+        if one.shared != .Some("true") && !(one.prunable() && one.aged_out(hours, mount_hours))]
+    let counted = 0u64
+    for record in left { counted = counted.saturating_add(record.bytes()) }
+    let taken = 0u64
+    for layers in [true, false] {
+        let found: Vec<(u64, u64)> = []
+        for record in left {
+            if !record.prunable() || (record.type_of() == "regular") != layers { continue }
+            let ago: Option<u64> = if record.last_used is .Some(said) { last_used_hours(said) } else { .None }
+            found.push((ago ?? 0, record.bytes()))
+        }
+        found.sort_by({ a, b => b.0.cmp(a.0) })
+        for (_, bytes) in found {
+            if counted < cap { return taken }
+            counted = counted.saturating_sub(bytes)
+            taken = taken.saturating_add(bytes)
+        }
+    }
+    taken
+}
+
+/// The fewest hours a "last used" docker says (`3 weeks ago`, `About an hour ago`) can mean. Docker's humane durations
+/// are hours below two days, days below two weeks, weeks below two months, then months of 30 days, then years. `.None`
+/// for words it never says.
+fn last_used_hours(said: str) -> Option<u64> {
+    let lower = said.trim().ascii_lower_str()
+    let ago = lower.strip_suffix(" ago") ?? lower
+    if ago == "less than a second" || ago == "about a minute" { return .Some(0) }
+    if ago == "about an hour" { return .Some(1) }
+    let halves = (try ago.split_once(" ")).ok()?
+    let count = ic.util.number(halves.before)?
+    let unit = halves.after
+    let hours: u64 = match (unit.strip_suffix("s") ?? unit) {
+        "second" => 0,
+        "minute" => 0,
+        "hour" => 1,
+        "day" => 24,
+        "week" => 7 * 24,
+        "month" => 30 * 24,
+        "year" => 365 * 24,
+        _ => return .None,
+    }
+    .Some(count.saturating_mul(hours))
+}
+
+/// Why docker would not read or prune the build cache, in a few words: its first line, or that buildx is missing.
+fn cache_refusal(stderr: str) -> str {
+    for line in stderr.lines() {
+        let said = line.trim()
+        if said.len() == 0 { continue }
+        if said.contains("unknown command") || said.contains("is not a docker command") { return "docker buildx is not installed" }
+        return ic.util.clip(said, 200)
+    }
+    "docker gave no reason"
+}

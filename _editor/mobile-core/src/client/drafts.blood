@@ -1,0 +1,335 @@
+/// A person's unsent words, one set for each conversation and sandbox. The sandbox holds them (`schemas/composer-drafts.ts`), so every
+/// device of theirs shows the same ones; the copy here is what the composer reads and writes at once, and what keeps words typed with no
+/// connection until there is one. `client/drafting.blood` carries them between the two.
+///
+/// The one rule above the rest, as in the web's `heldDraft.ts`: no words go unseen. An edit made from older words than the ones held now
+/// keeps both. Only words already sent, or cleared by the person, go.
+namespace mobile.drafts
+
+/// How many unanswered writes of one draft are remembered.
+priv const TRIED_KEPT: u64 = 20
+
+/// A sandbox's drafts as the store keeps them.
+@derive(jsonx.Json, Eq, Default)
+pub struct Kept {
+    /// By conversation, which need not exist yet.
+    pub drafts: std.BTreeMap<str, Held>
+    /// The conversation the New agent box's words will open. Its draft is always among `drafts`.
+    @jsonx.Json(omit: true) pub new: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq, Default)
+pub struct Held {
+    @jsonx.Json(flatten: true) pub words: mobile.wire.Words
+    /// When a composer first held them unsent.
+    pub since: mobile.wire.Millis
+    /// The sandbox's copy this one last agreed with; absent until the sandbox has held these words.
+    @jsonx.Json(omit: true) pub synced: Option<Synced> = .None
+    /// Changed here since, waiting to be written. Pending with no words is a clear on its way.
+    @jsonx.Json(default: true) pub pending: bool = false
+    /// The words of writes that got no answer, any of which the sandbox may have taken: met there, they are this phone's own and not
+    /// another device's.
+    @jsonx.Json(omit: true) pub tried: Vec<str> = []
+}
+
+@derive(jsonx.Json, Eq)
+pub struct Synced {
+    pub revision: u64
+    pub text: str
+    @jsonx.Json(default: true) pub attachments: Vec<str> = []
+}
+
+/// The words of one composer: `agent`'s, or the New agent box's.
+@derive(Eq)
+pub struct Filled {
+    pub agent: Option<str>
+    pub words: mobile.bridge.DraftWords
+}
+
+priv fn agreed_on(theirs: mobile.wire.ComposerDraft) -> Option<Synced> {
+    .Some(Synced { revision: theirs.revision, text: theirs.words.text.clone(), attachments: theirs.words.attachments.clone() })
+}
+
+priv fn in_box(words: mobile.wire.Words) -> mobile.bridge.DraftWords {
+    mobile.bridge.DraftWords { text: words.text.clone(), attachments: words.attachments.clone() }
+}
+
+priv fn nothing() -> mobile.bridge.DraftWords { std.Default.default<mobile.bridge.DraftWords>() }
+
+/// Something to send: words beyond white space, or a file.
+priv fn holds(words: mobile.wire.Words) -> bool { mobile.conversation.has_words(words.text) || !words.attachments.is_empty() }
+
+/// The same words and files, whoever they are for.
+priv fn same(left: mobile.wire.Words, right: mobile.wire.Words) -> bool { left.text == right.text && left.attachments == right.attachments }
+
+/// Two texts for one message, kept both, `theirs` ahead of `mine`. One already holding the other is just the longer.
+fn joined_text(theirs: str, mine: str) -> str {
+    if theirs.contains(mine) { return theirs.clone() }
+    if mine.contains(theirs) { return mine.clone() }
+    "${mobile.conversation.trimmed_end(theirs)}\n\n${mobile.conversation.trimmed_start(mine)}"
+}
+
+/// What a composer's edit leaves of the words `held`: it turned `was`, what it last read or kept, into `now`. Mostly those are the words
+/// held; when they moved since, the edit keeps them beside its own.
+fn edited(held: mobile.bridge.DraftWords, was: mobile.bridge.DraftWords, now: mobile.bridge.DraftWords) -> mobile.bridge.DraftWords {
+    mobile.bridge.DraftWords {
+        text: edited_text(held.text, was.text, now.text)
+        attachments: edited_files(held.attachments, was.attachments, now.attachments)
+    }
+}
+
+priv fn edited_text(held: str, was: str, now: str) -> str {
+    if held == was { return now.clone() }
+    // Words this composer's were joined under before it was told: only its own part changes.
+    if !was.is_empty() && (try held.strip_suffix(was)).ok() is .Some(ahead) && ahead.ends_with("\n\n") {
+        return if mobile.conversation.has_words(now) { "$ahead$now" } else { mobile.conversation.trimmed_end(ahead).to_owned() }
+    }
+    joined_text(held, now)
+}
+
+priv fn edited_files(held: Vec<str>, was: Vec<str>, now: Vec<str>) -> Vec<str> {
+    if held == was { return now.clone() }
+    let left: Vec<str> = []
+    for file in held { if now.contains(file) || !was.contains(file) { left.push(file.clone()) } }
+    for file in now { if !held.contains(file) && !was.contains(file) { left.push(file.clone()) } }
+    left
+}
+
+priv fn Held.from_sandbox(theirs: mobile.wire.ComposerDraft) -> Held {
+    Held { words: theirs.words.clone(), since: theirs.since, synced: agreed_on(theirs) }
+}
+
+/// Nothing typed here since this copy last agreed with the sandbox.
+priv fn Held.unchanged(h: Held) -> bool {
+    if h.synced is .Some(synced) { synced.text == h.words.text && synced.attachments == h.words.attachments } else { false }
+}
+
+/// This copy once the sandbox is known to hold `theirs`, which it was not edited from.
+priv fn Held.met(mine: Held, theirs: mobile.wire.ComposerDraft) -> Held {
+    if mine.tried.contains(theirs.words.text) && !same(mine.words, theirs.words) {
+        // A write of this phone's own whose answer never came: this copy went on from it.
+        return Held { words: mine.words.clone(), since: mine.since, synced: agreed_on(theirs), pending: true }
+    }
+    // Nothing of its own to keep: no edit here since, or a clear that newer words outlive.
+    if same(mine.words, theirs.words) || mine.unchanged() || !holds(mine.words) { return Held.from_sandbox(theirs) }
+    let words = theirs.words.clone()
+    words.text = joined_text(words.text, mine.words.text)
+    for file in mine.words.attachments { if !words.attachments.contains(file) { words.attachments.push(file.clone()) } }
+    if mine.words.serves is .Some(_) { words.serves = mine.words.serves.clone() }
+    if mine.words.fork_of is .Some(_) { words.fork_of = mine.words.fork_of.clone() }
+    if mine.words.fresh_of is .Some(_) { words.fresh_of = mine.words.fresh_of.clone() }
+    Held { words, since: mine.since, synced: agreed_on(theirs), pending: true }
+}
+
+/// The words of `agent`'s composer, or of the New agent box without one.
+pub fn Kept.words(k: Kept, agent: Option<str>) -> Option<mobile.bridge.DraftWords> {
+    let .Some(held) = k.of(agent) else { return .None }
+    .Some(in_box(held.words))
+}
+
+fn Kept.of(k: Kept, agent: Option<str>) -> Option<Held> {
+    if agent is .Some(id) { return k.drafts.get_cloned(id) }
+    if k.new is .Some(id) { k.drafts.get_cloned(id) } else { .None }
+}
+
+/// What every composer shows, the New agent box under no conversation.
+pub fn Kept.boxes(k: Kept) -> Vec<Filled> {
+    let all: Vec<Filled> = []
+    for (id, held) in k.drafts.entries_cloned() {
+        all.push(Filled { agent: if k.new == .Some(id.clone()) { .None } else { .Some(id.clone()) }, words: in_box(held.words) })
+    }
+    all
+}
+
+/// The composers that show other words `after` a change than `before` it, one that lost its words among them.
+pub fn moved(before: Vec<Filled>, after: Vec<Filled>) -> Vec<Filled> {
+    let told: Vec<Filled> = []
+    for one in after { if !before.contains(one) { told.push(one.clone()) } }
+    for one in before {
+        if !after.any({ now => now.agent == one.agent }) { told.push(Filled { agent: one.agent.clone(), words: nothing() }) }
+    }
+    told
+}
+
+/// Keeps `held` as `id`'s draft while it says anything the sandbox may not know.
+priv fn Kept.put(mut k: Kept, id: str, held: Held) {
+    if holds(held.words) || held.synced is .Some(_) || !held.tried.is_empty() { k.drafts.insert(id.clone(), held.clone()) } else { k.drop(id) }
+}
+
+fn Kept.drop(mut k: Kept, id: str) {
+    let _ = k.drafts.remove(id)
+    if k.new == .Some(id.clone()) { k.new = .None }
+}
+
+/// `agent`'s composer turned `was` into `now`. Answers what is held after it.
+pub fn Kept.edit(mut k: Kept, agent: Option<str>, was: mobile.bridge.DraftWords, now: mobile.bridge.DraftWords, at: mobile.wire.Millis) -> mobile.bridge.DraftWords needs { awslc.Native } {
+    let known: Option<str> = if agent is .Some(_) { agent.clone() } else { k.new.clone() }
+    if known is .None {
+        if !mobile.conversation.has_words(now.text) && now.attachments.is_empty() { return now.clone() }
+        // With no id to keep them under they stay in the box.
+        known = (try mobile.outgoing.uuid()).ok()
+        k.new = known.clone()
+    }
+    let .Some(id) = known else { return now.clone() }
+    let held = k.drafts.get_cloned(id) ?? std.Default.default<Held>()
+    let before = in_box(held.words)
+    let after = edited(before, was, now)
+    if after != before {
+        if !holds(held.words) { held.since = at }
+        held.words.text = after.text.clone()
+        held.words.attachments = after.attachments.clone()
+        held.pending = true
+        k.put(id, held)
+    }
+    after
+}
+
+/// The sandbox's own list of the drafts.
+pub fn Kept.read(mut k: Kept, list: mobile.wire.ComposerDrafts) needs { awslc.Native } {
+    let listed: std.BTreeSet<str> = std.BTreeSet.new()
+    for theirs in list.drafts {
+        let _ = listed.insert(theirs.conversation_id.clone())
+        let next: Held = Held.from_sandbox(theirs)
+        if k.drafts.get_cloned(theirs.conversation_id) is .Some(mine) {
+            let agreed: u64 = if mine.synced is .Some(synced) { synced.revision } else { 0 }
+            if agreed >= theirs.revision { continue }
+            if mine.pending { next = mine.met(theirs) }
+        }
+        k.drafts.insert(theirs.conversation_id.clone(), next)
+    }
+    let .Some(read) = list.revision else { return }
+    for (id, held) in k.drafts.entries_cloned() {
+        // One agreed after the read, or never held there, says nothing by its absence.
+        if !listed.contains(id) && held.synced is .Some(synced) && synced.revision <= read { k.gone(id) }
+    }
+}
+
+/// The sandbox let `id`'s draft go: sent, or cleared, on another device. Words typed here since are a draft of their own. The New agent
+/// box's go on under another conversation, since the one they were for may have started.
+priv fn Kept.gone(mut k: Kept, id: str) needs { awslc.Native } {
+    let fresh = k.new == .Some(id.clone())
+    let mine: Option<Held> = k.drafts.get_cloned(id)
+    k.drop(id)
+    let .Some(mine) = mine else { return }
+    if !mine.pending || mine.unchanged() { return }
+    let to: str = id.clone()
+    if fresh && (try mobile.outgoing.uuid()).ok() is .Some(other) {
+        to = other.clone()
+        k.new = .Some(other.clone())
+    }
+    k.put(to, Held { words: mine.words.clone(), since: mine.since, pending: true })
+}
+
+/// The sandbox's answer to a write or a clear of `sent`, this copy as it was when the call left.
+pub fn Kept.answered(mut k: Kept, id: str, sent: Held, answer: mobile.wire.DraftWritten) needs { awslc.Native } {
+    let .Some(mine) = k.drafts.get_cloned(id) else { return }
+    if answer.conflict is .Some(_) {
+        if answer.draft is .Some(theirs) { k.put(id, mine.met(theirs)) } else { k.gone(id) }
+        return
+    }
+    let next = Held { words: mine.words.clone(), since: mine.since, pending: !same(mine.words, sent.words) }
+    if answer.draft is .Some(theirs) {
+        next.since = theirs.since
+        next.synced = agreed_on(theirs)
+    }
+    k.put(id, next)
+}
+
+/// The New agent box's words went as the first message of the conversation this names, if they were a draft.
+pub fn Kept.sent_new(mut k: Kept, at: mobile.wire.Millis) -> Option<str> needs { awslc.Native } {
+    let .Some(id) = k.new.clone() else { return .None }
+    let .Some(was) = k.words(.None) else { return .None }
+    let _ = k.edit(.None, was, nothing(), at)
+    k.new = .None
+    .Some(id)
+}
+
+/// The drafts that wait to be written.
+pub fn Kept.waiting(k: Kept) -> Vec<str> { [one.0.clone() for one in k.drafts.entries_cloned() if one.1.pending] }
+
+/// `id`'s draft while it waits to be written. Words let go before the sandbox ever held them wait for nothing: there is nothing there to
+/// clear. `read`: its list was just read.
+pub fn Kept.due(mut k: Kept, id: str, read: bool) -> Option<Held> {
+    let .Some(held) = k.drafts.get_cloned(id) else { return .None }
+    if !held.pending { return .None }
+    if holds(held.words) || held.synced is .Some(_) || (!read && !held.tried.is_empty()) { return .Some(held) }
+    k.drop(id)
+    .None
+}
+
+/// `text` goes out as `id`'s draft, and may arrive though no answer does.
+pub fn Kept.trying(mut k: Kept, id: str, text: str) {
+    let .Some(held) = k.drafts.get_cloned(id) else { return }
+    held.tried.push(text.clone())
+    while held.tried.len() > TRIED_KEPT { let _ = held.tried.try_remove(0) }
+    k.drafts.insert(id.clone(), held)
+}
+
+/// What is asked of the sandbox for `id`: its words written, or its clear when it holds none.
+pub fn Held.written(h: Held, id: str) -> mobile.wire.DraftWrite {
+    mobile.wire.DraftWrite { id: id.clone(), words: h.words.clone(), since: .Some(h.since), base: h.revision() }
+}
+
+pub fn Held.says_something(h: Held) -> bool { holds(h.words) }
+
+pub fn Held.revision(h: Held) -> Option<u64> { if h.synced is .Some(synced) { .Some(synced.revision) } else { .None } }
+
+/// What this run knows of the drafts beside what is kept.
+@derive(Default)
+pub struct Drafts {
+    /// Whose words are being written, by sandbox and conversation: one call for each draft at a time.
+    pub writing: std.BTreeSet<(str, str)>
+    /// The open sandbox, and how often its link has said hello.
+    sandbox: str
+    hello: u64
+    /// How many of the drafts' moves in that sandbox's run are held here (`generation`), once a list said.
+    known: Option<u64> = .None
+    /// The latest move a push named while words were being written, decided once they are: mostly it was that write.
+    owed: Option<u64> = .None
+}
+
+/// The sandbox said hello (`named` is none) or named its latest move: whether its list is to be read. Not when every move it names was
+/// made here, which is most of them: each pause in typing makes one.
+pub fn Drafts.behind(mut d: Drafts, sandbox: str, named: Option<u64>) -> bool {
+    let .Some(named) = named else {
+        // A restarted daemon counts from zero.
+        d.sandbox = sandbox.clone()
+        d.hello += 1
+        d.known = .None
+        d.owed = .None
+        return true
+    }
+    if d.known is .Some(known) && named <= known { return false }
+    if !d.is_writing(sandbox) { return true }
+    d.owed = .Some(std.num.max(d.owed ?? 0, named))
+    false
+}
+
+priv fn Drafts.is_writing(d: Drafts, sandbox: str) -> bool {
+    for one in d.writing.to_vec_cloned() { if one.0 == sandbox { return true } }
+    false
+}
+
+/// The count a call to `sandbox` is made under; an answer from before the next hello may carry an older run's.
+pub fn Drafts.count(d: Drafts, sandbox: str) -> Option<u64> { if d.sandbox == sandbox { .Some(d.hello) } else { .None } }
+
+/// The move a write made here. It is held once every move before it is.
+pub fn Drafts.made(mut d: Drafts, count: Option<u64>, generation: Option<u64>) {
+    if count == .Some(d.hello) && d.known is .Some(known) && generation == .Some(known + 1) { d.known = generation }
+}
+
+/// The latest move to look at now that no words of `sandbox` are being written, if a push named one meanwhile.
+pub fn Drafts.settled(mut d: Drafts, sandbox: str) -> Option<u64> {
+    if d.sandbox != sandbox || d.is_writing(sandbox) { return .None }
+    let owed: Option<u64> = d.owed
+    d.owed = .None
+    owed
+}
+
+/// A list read at `generation`: false when a later one was taken already.
+pub fn Drafts.listed(mut d: Drafts, count: Option<u64>, generation: Option<u64>) -> bool {
+    if count != .Some(d.hello) { return true }
+    if d.known is .Some(known) && (generation is .None || (generation ?? 0) < known) { return false }
+    d.known = generation
+    true
+}

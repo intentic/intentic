@@ -1,0 +1,29 @@
+namespace mobile.title
+
+test "titles a prompt by its first ask" {
+    assert derive("Hey, can you add Stripe checkout to the pricing page? Annual plans get 20% off.") == "Add Stripe checkout to the pricing page?"
+    assert derive("```\nerror: boom\n```\nfix the flaky upload test. It fails on CI.") == "Fix the flaky upload test"
+    assert derive("src/app.ts is broken") == "src/app.ts is broken"
+    let title = derive("make the board's cards answer a waiting question in place without opening the conversation at all, ever")
+    assert title.char_count() <= 80 && title.ends_with("…")
+    assert title.starts_with("Make the board's cards")
+    assert derive("Hi there") == "Hi there"
+}
+
+test "titles what is no prose" {
+    assert derive("") == ""
+    assert derive("```\nonly code\n```") == "``` only code ```"
+    assert derive("123. 456") == "123. 456"
+    assert derive("please") == "Please"
+    // A sentence that ends too soon is an abbreviation, and the next one is not looked for.
+    assert derive("See e.g. the docs. Then fix it") == "See e.g. the docs. Then fix it"
+    assert derive("żółw łapie robaka w ogrodzie. Tak") == "żółw łapie robaka w ogrodzie"
+    let long = derive("ż".repeat(200))
+    assert long == "${"ż".repeat(79)}…"
+}
+
+test "any white space parts words, not only what ASCII has" {
+    assert derive(" \u{2028}\u{a0}fix\u{a0}\u{3000}the test ") == "Fix the test"
+    assert derive("\u{a0}> quoted\nfix it now") == "Fix it now"
+    assert derive("\u{2003}").is_empty()
+}

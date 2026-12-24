@@ -1,0 +1,391 @@
+namespace cast.win.monitor
+
+/// The helper, as a test has it.
+pub shareable service Helper.Hand {
+    fn told() -> str;
+    fn is_here(yes: bool);
+    /// What the next monitor it is asked for comes to: this mirror, or a refusal.
+    fn lends(size: Option<(u32, u32)>);
+    fn says(news: Vec<cast.win.duplicate.News>);
+}
+
+struct Props {
+    told: Vec<str> = []
+    is_here: bool = false
+    size: Option<(u32, u32)> = Option.None
+    news: Vec<cast.win.duplicate.News> = []
+}
+
+fn props() -> std.sync.Mutex<Props> { std.sync.Mutex.new<Props>(Props {}) }
+
+pub layer Helper.Staged: cast.win.helper.Helper, Helper.Hand {
+    let p: std.sync.Mutex<Props> = props()
+    fn is_there() -> bool { p.with({ mut p => p.is_here }) }
+    fn reach() -> bool { p.with({ mut p => p.is_here }) }
+    fn open(monitor: str, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed } {
+        p.with({ mut p => p.told.push("ask") })
+        6
+    }
+    fn lent(id: u64) -> Option<cast.win.helper.Lent> fails { cast.win.bell.Failed } {
+        let .Some((w, h)) = p.with({ mut p => p.size }) else { fail cast.win.bell.Failed { why: "no monitor here" } }
+        .Some(cast.win.helper.Lent { handle: 66, width: w, height: h })
+    }
+    fn news(id: u64) -> Vec<cast.win.duplicate.News> {
+        let all: Vec<cast.win.duplicate.News> = []
+        p.with({ mut p => std.mem.swap(mut p.news, mut all) })
+        all
+    }
+    fn close(id: u64) { p.with({ mut p => p.told.push("give back $id") }) }
+    fn input(monitor: str, event: cast.input.InputEvent) -> bool { false }
+    fn told() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p.told, mut all) })
+        std.text.join(all, ", ")
+    }
+    fn is_here(yes: bool) { p.with({ mut p => p.is_here = yes }) }
+    fn lends(size: Option<(u32, u32)>) { p.with({ mut p => p.size = size }) }
+    fn says(news: Vec<cast.win.duplicate.News>) { p.with({ mut p => p.news = news.clone() }) }
+}
+
+/// Something that wakes nobody.
+fn no_news() -> std.sys.Waker needs { std.sys.Poll } fails { std.sys.IoError } {
+    let p: std.sys.Poller = std.sys.Poll.open()?
+    p.waker(std.sys.Token { raw: 9 })?
+}
+
+pub shareable service Viewers.Hand { fn heard() -> str; }
+
+/// Viewers who note what they are told.
+pub layer Viewers.Staged: Viewers, Viewers.Hand {
+    let p: std.sync.Mutex<Vec<str>> = nothing_heard()
+    fn scale(scale: f64) { p.with({ mut p => p.push("scale $scale") }) }
+    fn cursor(cursor: browser_wire.MediaCursor) { p.with({ mut p => p.push("cursor ${cursor.css ?? "own"}") }) }
+    fn pointer(x: i32, y: i32) { p.with({ mut p => p.push("at $x,$y") }) }
+    fn heard() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p, mut all) })
+        std.text.join(all, ", ")
+    }
+}
+
+fn nothing_heard() -> std.sync.Mutex<Vec<str>> { std.sync.Mutex.new<Vec<str>>([]) }
+
+fn options() -> Options needs { cast.win.displays.Displays } { Options { id: cast.win.displays.all()[0].id.clone() } }
+
+/// The areas that changed since this was last asked, or what ended the opening.
+fn pumped(ms: u64) -> str
+    needs { cast.capture.Screen, std.sys.Clock.TestControl } {
+    std.sys.Clock.Test.advance(std.time.nanos(ms * MS))
+    let damage: cast.capture.Damage = cast.capture.Damage.new(cast.geometry.Size { w: 1920, h: 1080 })
+    let _ = damage.take_band()
+    let how: std.Result<cast.capture.Pumped, cast.capture.ScreenError> = try cast.capture.Screen.pump(mut damage)
+    match how {
+        .Ok(.Same) => match damage.take_band() {
+            .Some(b) => "${b.y0}..${b.y1}",
+            .None => "",
+        },
+        .Ok(.Reopen) => "reopen",
+        .Err(.Broken { why }) => "broken: $why",
+        .Err(.Raced { why }) => "raced: $why",
+    }
+}
+
+fn whole() -> Vec<cast.geometry.Area> { [cast.geometry.Area { x0: 0, y0: 0, x1: 1920, y1: 1080 }] }
+
+test "a frame is a copy on the GPU when the encoder is on the monitor's" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gdi.Shots.Staged, cast.win.gpu.Gpus.Staged,
+        Viewers.Staged, Helper.Staged, cast.win.place.Place.Kept, cast.win.session.Status.Kept("Panel"), cast.convert.Convert.Portable,
+        std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null,
+    } {
+        let news: std.sys.Waker = no_news()?
+        defer news.release()
+        provide { cast.win.gpu.Bench.On(.Some(7)) } {
+            provide { Monitor(options()) } {
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
+                assert o.formats == [.Native, .I420, .Bgra] && o.screen == cast.geometry.Size { w: 1920, h: 1080 }
+                assert o.ready is .Some(_) && Viewers.Hand.heard() == "scale 1.0"
+                // The mirror's handle is closed as soon as it is open here.
+                assert cast.win.gpu.Notes.told() == "gpu 1 on 7, mirror 44 on gpu 1, handle 44 closed"
+                let f: cast.frame.Frame = cast.capture.Screen.new_frame(.Native)?
+                let all: cast.geometry.Band = cast.geometry.Band { y0: 0, y1: 1080 }
+                cast.capture.Screen.grab(all)?
+                cast.capture.Screen.fill(mut f, all, 1)?
+                assert cast.win.gpu.Notes.told() == "texture 71 1920x1080, copy to 71 1920x0..1080"
+                // All of it is new to who waits for a change; then what changes is copied, and nothing of it is in memory.
+                assert pumped(1) == "0..1080" && pumped(1) == ""
+                cast.win.duplicate.Stage.Hand.brings([cast.geometry.Area { x0: 0, y0: 20, x1: 9, y1: 41 }])
+                assert pumped(1) == "20..42"
+                cast.capture.Screen.fill(mut f, cast.geometry.Band { y0: 20, y1: 42 }, 1)?
+                assert cast.win.gpu.Notes.told() == "copy to 71 1920x20..42"
+                // An exact copy is read back, its rows alone.
+                let copy: Vec<u8> = cast.capture.Screen.copy(cast.geometry.Rect { x: 4, y: 10, w: 8, h: 6 })?
+                assert copy.len() == 8 * 6 * 4 && copy[0] == 200 && cast.win.gpu.Notes.told() == "read 1920x10..16"
+                // One in memory is filled from what is read back.
+                let m: cast.frame.Frame = cast.capture.Screen.new_frame(.Bgra)?
+                cast.capture.Screen.fill(mut m, cast.geometry.Band { y0: 0, y1: 2 }, 1)?
+                assert m is .Bgra(b) && b.data[0] == 200
+                assert cast.win.gpu.Notes.told() == "read 1920x0..2"
+                cast.capture.Screen.close()
+                assert cast.win.gpu.Notes.told() == "free 71, unmirror"
+            }
+        }
+        assert cast.win.gpu.Notes.told() == "gpu 1 off"
+    }
+}
+
+test "an encoder on another GPU has the changed rows cross through memory" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gdi.Shots.Staged, cast.win.gpu.Gpus.Staged,
+        Viewers.Staged, Helper.Staged, cast.win.place.Place.Kept, cast.win.session.Status.Kept("Panel"), cast.convert.Convert.Portable,
+        std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null,
+    } {
+        let news: std.sys.Waker = no_news()?
+        defer news.release()
+        let band: cast.geometry.Band = cast.geometry.Band { y0: 4, y1: 8 }
+        provide { cast.win.gpu.Bench.On(.Some(9)) } {
+            provide { Monitor(options()) } {
+                for _i in 0..2u32 {
+                    cast.win.duplicate.Stage.Hand.brings(whole())
+                    let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
+                    assert o.formats == [.Native, .I420, .Bgra]
+                    let f: cast.frame.Frame = cast.capture.Screen.new_frame(.Native)?
+                    cast.capture.Screen.fill(mut f, band, 1)?
+                }
+                assert cast.win.gpu.Notes.told() == std.text.join([
+                    "gpu 1 on 9", "gpu 2 on 7", "mirror 44 on gpu 2", "handle 44 closed", "texture 71 1920x1080",
+                    "read 1920x4..8", "upload 71 4..8", "free 71", "unmirror", "mirror 44 on gpu 2", "handle 44 closed",
+                    "texture 72 1920x1080", "read 1920x4..8", "upload 72 4..8",
+                ], ", ")
+            }
+            assert cast.win.gpu.Notes.told() == "free 72, unmirror, gpu 2 off"
+        }
+        let _ = cast.win.gpu.Notes.told()
+        // An encoder that reads memory needs no device but the monitor's.
+        provide { cast.win.gpu.Bench.On(.None) } {
+            provide { Monitor(options()) } {
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
+                assert o.formats == [.I420, .Bgra]
+                let f: cast.frame.Frame = cast.capture.Screen.new_frame(.Bgra)?
+                cast.capture.Screen.grab(band)?
+                cast.capture.Screen.fill(mut f, band, 1)?
+                assert (try cast.capture.Screen.new_frame(.Native)).is_err()
+                assert cast.win.gpu.Notes.told() == "gpu 3 on 7, mirror 44 on gpu 3, handle 44 closed, read 1920x4..8"
+            }
+        }
+    }
+}
+
+test "a new size, a move and a reset of the encoder's GPU are noticed" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gdi.Shots.Staged, cast.win.gpu.Gpus.Staged,
+        Viewers.Staged, Helper.Staged, cast.win.place.Place.Kept, cast.win.session.Status.Kept("Panel"), cast.convert.Convert.Portable,
+        std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null,
+    } {
+        let news: std.sys.Waker = no_news()?
+        defer news.release()
+        provide { cast.win.gpu.Bench.On(.Some(7)) } {
+            provide { Monitor(options()) } {
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                let _ = cast.capture.Screen.open(.None, news)?
+                assert cast.win.place.Place.geometry() ==
+                    cast.win.place.Geometry { left: 0, top: 0, width: 1920, height: 1080 }
+                cast.win.duplicate.Stage.Hand.arrange(-1920, 4)
+                assert pumped(900) == "0..1080" && cast.win.place.Place.geometry().left == 0
+                assert pumped(100) == "" && cast.win.place.Place.geometry().left == -1920
+                cast.win.duplicate.Stage.Hand.size(1921, 1080)
+                assert pumped(1000) == ""
+                cast.win.duplicate.Stage.Hand.size(1280, 720)
+                assert pumped(1000) == "reopen"
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                assert cast.capture.Screen.open(.None, news)?.screen.w == 1280
+                let _ = cast.win.gpu.Notes.told()
+                cast.win.gpu.Notes.reset(0x887a_0007)
+                assert pumped(1000) == "reopen"
+                // The device is made again, and nothing ended.
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                cast.win.gpu.Notes.reset(0x887a_0007)
+                let _ = cast.capture.Screen.open(.None, news)?
+                assert cast.win.gpu.Notes.told() == "unmirror, gpu 1 off, gpu 2 on 7, mirror 44 on gpu 2, handle 44 closed"
+            }
+        }
+    }
+}
+
+test "GDI stands in where duplication is not offered, and leaves once it is" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gdi.Shots.Staged, cast.win.gpu.Gpus.Staged,
+        Viewers.Staged, Helper.Staged, cast.win.place.Place.Kept, cast.win.session.Status.Kept("Panel"), cast.convert.Convert.Portable,
+        std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null,
+    } {
+        let news: std.sys.Waker = no_news()?
+        defer news.release()
+        provide { cast.win.gpu.Bench.On(.Some(7)) } {
+            provide { Monitor(options()) } {
+                cast.win.duplicate.Stage.Hand.answers([cast.win.duplicate.UNSUPPORTED])
+                cast.win.gdi.Shots.Hand.reads(0, [0])
+                let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
+                assert o.formats == [.I420, .Bgra]
+                let status: cast.win.session.CaptureStatus = cast.win.session.Status.now()
+                assert status.via == "gdi"
+                assert status.reason == .Some("desktop duplication is not offered here (Refused. (0x887A0004))")
+                let f: cast.frame.Frame = cast.capture.Screen.new_frame(.Bgra)?
+                let band: cast.geometry.Band = cast.geometry.Band { y0: 0, y1: 4 }
+                cast.capture.Screen.grab(band)?
+                cast.capture.Screen.fill(mut f, band, 1)?
+                assert f is .Bgra(b) && b.data[0] == 90
+                // It moves with the monitor.
+                let _ = cast.win.gdi.Shots.Hand.told()
+                cast.win.duplicate.Stage.Hand.arrange(64, 0)
+                assert pumped(1000) == "0..32" && cast.win.gdi.Shots.Hand.told() == "move 64,0"
+                // Opened again meanwhile it is GDI still, without asking.
+                let _ = cast.win.duplicate.Stage.Hand.told()
+                cast.win.gdi.Shots.Hand.reads(0, [0])
+                let _ = cast.capture.Screen.open(.None, news)?
+                assert cast.win.duplicate.Stage.Hand.told() == ""
+                cast.win.gdi.Shots.Hand.offers(true)
+                assert pumped(5000) == "reopen"
+                cast.win.duplicate.Stage.Hand.answers([0])
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                assert cast.capture.Screen.open(.None, news)?.formats == [.Native, .I420, .Bgra]
+                assert cast.win.session.Status.now().via == "dxgi"
+            }
+        }
+    }
+}
+
+test "a monitor of another size is duplicated at once, not when GDI looks next" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gdi.Shots.Staged, cast.win.gpu.Gpus.Staged,
+        Viewers.Staged, Helper.Staged, cast.win.place.Place.Kept, cast.win.session.Status.Kept("Panel"), cast.convert.Convert.Portable,
+        std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null,
+    } {
+        let news: std.sys.Waker = no_news()?
+        defer news.release()
+        provide { cast.win.gpu.Bench.On(.Some(7)) } {
+            provide { Monitor(options()) } {
+                cast.win.duplicate.Stage.Hand.answers([cast.win.duplicate.UNSUPPORTED])
+                cast.win.gdi.Shots.Hand.reads(0, [0])
+                let _ = cast.capture.Screen.open(.None, news)?
+                assert cast.win.session.Status.now().via == "gdi"
+                cast.win.duplicate.Stage.Hand.size(1280, 720)
+                assert pumped(1000) == "reopen"
+                cast.win.duplicate.Stage.Hand.answers([0])
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                assert cast.capture.Screen.open(.None, news)?.screen.w == 1280
+                assert cast.win.session.Status.now().via == "dxgi"
+            }
+        }
+    }
+}
+
+test "GDI stands in where there is no device to duplicate with" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gdi.Shots.Staged, cast.win.gpu.Gpus.Staged,
+        Viewers.Staged, Helper.Staged, cast.win.place.Place.Kept, cast.win.session.Status.Kept("Panel"), cast.convert.Convert.Portable,
+        std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null,
+    } {
+        let news: std.sys.Waker = no_news()?
+        defer news.release()
+        provide { cast.win.gpu.Bench.On(.None) } {
+            provide { Monitor(options()) } {
+                cast.win.duplicate.Stage.Hand.monitor(.Some("A"), cast.win.duplicate.NO_DEVICE)
+                cast.win.gdi.Shots.Hand.reads(0, [0])
+                assert cast.capture.Screen.open(.None, news)?.formats == [.I420, .Bgra]
+                let status: cast.win.session.CaptureStatus = cast.win.session.Status.now()
+                assert status.via == "gdi"
+                assert status.reason == .Some("desktop duplication does not work here (no device on it)")
+                // The driver is back.
+                cast.win.duplicate.Stage.Hand.monitor(.Some("A"), 7)
+                cast.win.gdi.Shots.Hand.offers(true)
+                assert pumped(5000) == "reopen"
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                let _ = cast.capture.Screen.open(.None, news)?
+                assert cast.win.session.Status.now().via == "dxgi"
+            }
+        }
+    }
+}
+
+test "the helper duplicates when it is there, and takes over from a desktop that cannot be seen" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gdi.Shots.Staged, cast.win.gpu.Gpus.Staged,
+        Viewers.Staged, Helper.Staged, cast.win.place.Place.Kept, cast.win.session.Status.Kept("Panel"), cast.convert.Convert.Portable,
+        std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null,
+    } {
+        let news: std.sys.Waker = no_news()?
+        defer news.release()
+        provide { cast.win.gpu.Bench.On(.Some(7)) } {
+            provide { Monitor(options()) } {
+                Helper.Hand.is_here(true)
+                // It refuses: this process duplicates.
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                let _ = cast.capture.Screen.open(.None, news)?
+                assert Helper.Hand.told() == "ask, give back 6"
+                assert cast.win.duplicate.Stage.Hand.told() == "open 7, dup A, mirror 1920x1080, take"
+                // A UAC prompt, with no helper: the placeholder, until there is one.
+                Helper.Hand.is_here(false)
+                cast.win.duplicate.Stage.Hand.session(
+                    cast.win.session.State { input_desktop: .None, ..cast.win.duplicate.at_the_desk() })
+                cast.win.duplicate.Stage.Hand.answers([cast.win.duplicate.DENIED])
+                cast.win.duplicate.Stage.Hand.ends(0x887a_0026)
+                for _i in 0..20u32 { let _ = pumped(100) }
+                assert cast.win.session.Status.now().via == "placeholder"
+                Helper.Hand.is_here(true)
+                Helper.Hand.lends(.Some((1920, 1080)))
+                let said: str = ""
+                for _i in 0..20u32 { if said.is_empty() { said = pumped(100) } }
+                assert said == "reopen"
+                let _ = cast.win.gpu.Notes.told()
+                Helper.Hand.says([
+                    .Rects { areas: whole() }, .Status { status: cast.win.session.CaptureStatus.of("dxgi", 0) },
+                ])
+                let _ = cast.capture.Screen.open(.None, news)?
+                assert cast.win.session.Status.now().via == "helper"
+                assert cast.win.gpu.Notes.told() == "unmirror, mirror 66 on gpu 1, handle 66 closed"
+                assert Helper.Hand.told() == "ask"
+                Helper.Hand.says([.Rebuild])
+                assert pumped(1) == "reopen"
+                Helper.Hand.says([.Gone { why: "unplugged" }])
+                assert pumped(1) == "broken: unplugged"
+                cast.capture.Screen.close()
+                assert Helper.Hand.told() == "give back 6"
+            }
+        }
+    }
+}
+
+test "a monitor is looked for, and one that is not on the screen now is where it was" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gdi.Shots.Staged, cast.win.gpu.Gpus.Staged,
+        Viewers.Staged, Helper.Staged, cast.win.place.Place.Kept, cast.win.session.Status.Kept("Panel"), cast.convert.Convert.Portable,
+        std.tasks.PoolTasks, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null,
+    } {
+        let news: std.sys.Waker = no_news()?
+        defer news.release()
+        provide { cast.win.gpu.Bench.On(.Some(0)) } {
+            // No device for the encoder after a while: that is the end, and it says so.
+            provide { Monitor(options()) } {
+                assert (try cast.capture.Screen.open(.None, news)).err() is .Some(.Broken { why })
+                    && why == "the encoder's GPU: the adapter: Refused. (0x887A0002)"
+            }
+        }
+        provide { cast.win.gpu.Bench.On(.Some(7)) } {
+            provide { Monitor(options()) } {
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                let _ = cast.capture.Screen.open(.None, news)?
+                cast.win.duplicate.Stage.Hand.monitor(.None, 7)
+                assert (try cast.capture.Screen.open(.None, news)).err() is .Some(.Broken { why })
+                    && why.contains("is no longer attached")
+                // Another user at the screen: this session has no monitors, and the screen opens all the same.
+                cast.win.duplicate.Stage.Hand.session(
+                    cast.win.session.State { console: 2, connected: false, ..cast.win.duplicate.at_the_desk() })
+                cast.win.duplicate.Stage.Hand.answers([cast.win.duplicate.DISCONNECTED])
+                cast.win.duplicate.Stage.Hand.brings(whole())
+                let _ = cast.capture.Screen.open(.None, news)?
+            }
+        }
+    }
+}

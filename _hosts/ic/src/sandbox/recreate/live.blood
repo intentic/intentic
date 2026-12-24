@@ -1,0 +1,144 @@
+/// The cutover of an update that goes into the running container, in place of parking it and starting a new one, and what
+/// a swap does after its new container answered: the probation, the outcome the sandbox is told, the lines the desktop
+/// app reads. There is no parked container to keep: the probation watch's way back is a rollback onto the pin this
+/// update left, which recreates the container from the previous build.
+namespace ic.sandbox.recreate
+
+priv fn restart_words(how: ic.sandbox.live_apply.Restart) -> str {
+    match how {
+        .Daemon => " Put into the running container: the daemon restarts, everything else keeps running.",
+        .Container { .. } => " Put into the running container, which restarts: nothing is recreated.",
+    }
+}
+
+fn update_live(
+    run: Run,
+    subject: Subject,
+    target: Target,
+    line: Line,
+    swapping: Swapping,
+    ready: ic.sandbox.live_apply.Ready,
+    log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    let slug = subject.slug.clone()
+    let told = Swapping {
+        swap: swapping.swap.clone(),
+        next: swapping.next.clone(),
+        target_version: swapping.target_version.clone(),
+        restart: .Some(restart_words(ready.restart)),
+    }
+    let at = told.swap.at
+    let vars = std.sys.Env.snapshot()
+    let stop = std.sync.WaitFlag.new()
+    let commit = ic.sandbox.live_apply.Commit {
+        slug: slug.clone(),
+        container: subject.container.clone(),
+        target: target.image.clone(),
+        hash: target.env_hash.clone(),
+        base_id: line.new_base_id.clone(),
+        at,
+    }
+    let ended: Result<(), ic.sandbox.live_apply.Untaken> = scope {
+        let heart = fork { ic.sandbox.probation.keep_beating(vars, slug, at, stop) }
+        defer { stop.notify_all(); std.tasks.Task.join_ok(move heart) }
+        tell_sandbox(run, subject, line, told)
+        let carried = try ic.sandbox.live_apply.carry_out(ready, commit, log)
+        if carried is .Ok(_) {
+            // The container an earlier swap parked is that swap's way back, whose probation this update ended: a swap
+            // would have replaced it with the container it left, and nothing is parked here, so it goes.
+            ic.docker.quiet(["rm", "-f", "${subject.parked}"])
+            ic.sandbox.staged.withdraw(subject.container)
+        }
+        carried
+    }
+    match ended {
+        .Ok(_) => {},
+        .Err(.Restored { why }) => {
+            rewind_record(slug, subject.saved)
+            given_up(subject, told, why, log)
+            fail ic.Fail {
+                said: ic.ui.explain(
+                    "$slug is back on the version it ran: the new release did not take.",
+                    .Some(why),
+                    .Some(
+                        "read the log: ${log.path}. To recreate the sandbox from the new release instead: ic sandbox update $slug --recreate",
+                    ),
+                ),
+            }
+        },
+        .Err(.Broken { why }) => fail put_right(subject, told, why, log),
+    }
+    let until = ic.sandbox.probation.until_now()
+    settle_taken(subject, told, until)?
+    ic.sandbox.outcome.write(subject.container, updated(run.mode, told, log, .None))
+    say_live(subject, target, line, ready.restart, until, log)
+}
+
+/// Tells the sandbox that the update was given up on.
+priv fn given_up(subject: Subject, swapping: Swapping, why: str, log: ic.logfile.Log) needs { ic.Device } {
+    ic.sandbox.outcome.write(
+        subject.container,
+        ic.sandbox.outcome.Outcome {
+            result: .Restored,
+            verb: "update",
+            from: swapping.swap.from.clone(),
+            to: swapping.swap.to.clone(),
+            reason: .Some(why.clone()),
+            log: .Some(log.path.clone()),
+        },
+    )
+}
+
+/// The container is part old and part new: only one made from the build it left puts every file right, the way the
+/// probation watch goes back. Answers what the person is told.
+priv fn put_right(subject: Subject, swapping: Swapping, why: str, log: ic.logfile.Log) -> ic.Fail needs { ic.Device } {
+    let slug = subject.slug.clone()
+    let back = try go_back(slug, swapping)
+    if (try ic.record.read(slug)) is .Ok(after) {
+        let remembered = ic.record.ChannelRecord { rolled_back_from: swapping.swap.to.clone(), ..after.clone() }
+        let _ = (try ic.record.write(slug, remembered)).is_ok()
+    }
+    given_up(subject, swapping, why, log)
+    let done = if back is .Ok(_) { "recreated" } else { "to be recreated" }
+    let next = match back {
+        .Ok(_) => "read the log: ${log.path}",
+        .Err(e) => "going back failed too (${e.said}): ic sandbox rollback $slug. Log: ${log.path}",
+    }
+    ic.Fail {
+        said: ic.ui.explain(
+            "The update stopped partway, and $slug was $done from the version it ran.",
+            .Some(why.clone()),
+            .Some(next),
+        ),
+    }
+}
+
+priv fn go_back(slug: str, swapping: Swapping) needs { ic.Device } fails { ic.Fail } {
+    let _ = ic.sandbox.probation.settle(slug, swapping.next, false)?
+    run(.Rollback { to: .None }, .Some(slug.clone()), .Run)?
+}
+
+priv fn say_live(
+    subject: Subject,
+    target: Target,
+    line: Line,
+    how: ic.sandbox.live_apply.Restart,
+    until: Option<u64>,
+    log: ic.logfile.Log,
+) needs { ic.Device } {
+    let slug = subject.slug.clone()
+    ic.ui.Screen.done("sandbox updated to ${target.image} (channel ${subject.channel}).")
+    ic.ui.Screen.plain(match how {
+        .Daemon => "          Put into the running sandbox and only its daemon restarted: the container, its terminals and what runs apart from the daemon kept running.",
+        .Container { why } => "          Put into the running sandbox, whose container restarted ($why): nothing was recreated.",
+    })
+    let footnotes: Vec<(str, str)> = []
+    if line.previous is .Some(_) { footnotes.push(way_back_line(slug)) }
+    if until is .Some(at) {
+        let left = ic.sandbox.probation.remaining(at, ic.util.now_ms())
+        ic.ui.Screen.plain(
+            "          For the next $left, `ic sandbox watch $slug` (run every minute by the machine agent) goes back to the previous version by itself if this one keeps failing.",
+        )
+    }
+    say_logs(subject.container, "update", log, footnotes)
+}

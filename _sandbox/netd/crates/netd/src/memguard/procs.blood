@@ -1,0 +1,312 @@
+/// The process table as the memory guard reads it, and the one kill it makes. Cheap reads first: a process's `stat`, `status`,
+/// `oom_score`, `oom_score_adj` and `cgroup` come from the kernel's own bookkeeping, while `cmdline` and `environ` are read out of
+/// the process's memory, which under the thrash the guard is for may sit in swap. So the whole table is judged on the cheap five,
+/// and only the few processes a record names are read for their command line and owner, off the guard's thread and with a deadline.
+namespace netd.memguard.procs
+
+pub const PROC: str = "/proc"
+
+/// The kernel's flag for a thread of its own (include/linux/sched.h): no memory of its own to free.
+priv const PF_KTHREAD: u64 = 0x0020_0000
+
+/// How much of a command line a record keeps (MemoryKillSchema's `argv`).
+priv const ARGV_CHARS: u64 = 300
+
+/// The environment variable the daemon stamps on everything it starts for someone (src/seams/workload-stamp.ts): whose it was.
+const OWNER_ENV: str = "INTENTIC_TURN_OWNER"
+
+/// How long the guard waits for a command line and an owner read out of a process's memory before it goes on without them: a kill
+/// waits for nothing it can do without.
+priv const PATIENCE: u64 = 2 * netd.span.SECOND
+
+/// More than the kernel lets a program be started with, arguments and environment together.
+priv const MEMORY_MOST: i32 = 8 * 1024 * 1024
+
+/// One process as the guard judges it.
+@derive(Eq, Show)
+pub struct Proc {
+    pub pid: u32
+    pub pgid: u32
+    /// When it started, in clock ticks since boot: with the pid, what tells it from a later process given the same pid.
+    pub starttime: u64
+    /// A kernel thread, a zombie or a process past its exit: nothing a kill would free.
+    pub inert: bool
+    pub oom_score: u32
+    /// The tier the daemon stamped on it (src/workload/workload-class.ts): an agent's command 600, a build 800.
+    pub oom_score_adj: i32
+    /// Its resident memory and swap together (`VmRSS` + `VmSwap`): what killing it would free.
+    pub bytes: u64
+    pub cgroup: str
+}
+
+/// What a `/proc/<pid>/stat` line says that the guard needs.
+@derive(Eq, Show)
+pub struct Stat {
+    pub state: str
+    pub pgid: u32
+    pub flags: u64
+    pub starttime: u64
+}
+
+/// The fields of a `/proc/<pid>/stat` line, counted after the `)` that closes the command name, which may itself hold spaces and
+/// parentheses: state (3), group (5), flags (9) and start time (22).
+pub fn parse_stat(stat: str) -> Option<Stat> {
+    .Some(Stat {
+        state: first_letter(netd.cgroup.stat_field(stat, 3)?),
+        pgid: netd.files.whole(netd.cgroup.stat_field(stat, 5)?)?,
+        flags: netd.files.count(netd.cgroup.stat_field(stat, 9)?)?,
+        starttime: netd.files.count(netd.cgroup.stat_field(stat, 22)?)?,
+    })
+}
+
+priv fn first_letter(field: str) -> str {
+    let letter: str = ""
+    for c in field.chars() {
+        letter.push_scalar(c)
+        break
+    }
+    letter
+}
+
+/// What the guard never kills, however high it scores.
+pub struct Spared {
+    pub netd: u32
+    pub node: Option<u32>
+    /// The daemon leaf as `/proc/<pid>/cgroup` names it: everything in it is netd's or the daemon's.
+    pub daemon: str
+}
+
+/// Whether the guard may kill `proc`: never pid 1 (the container's init), netd, Node (wherever it runs: until `netd.cgroup` moves it
+/// back, Node may be found in `workload`), anything in the daemon leaf, nor a process the kill would free nothing of. An
+/// `oom_score` of 0 is one the kernel itself would never pick: `oom_score_adj` -1000, or no memory at all. Anything else may die,
+/// whatever cgroup it is in: a process in a Docker container the sandbox runs itself (`/docker/<id>`, outside both leaves) is as
+/// much the sandbox's runaway as one in `workload`.
+pub fn killable(proc: Proc, spared: Spared) -> bool {
+    proc.pid != 1 && proc.pid != spared.netd && spared.node != .Some(proc.pid) && !proc.inert && proc.oom_score > 0 && !within(proc.cgroup, spared.daemon)
+}
+
+// The cgroup itself or one below it.
+priv fn within(cgroup: str, leaf: str) -> bool { cgroup.starts_with(leaf) && (cgroup.len() == leaf.len() || cgroup.byte(leaf.len()) == '/') }
+
+/// The killable processes, the one whose kill frees the most first: its resident memory and swap, weighed up by its tier
+/// (`oom_score_adj`: an agent's command 600, a build 800, a runtime 100 and up), so between two of about one size the build goes
+/// first, but never a small build before a big command. A tie goes to the later pid.
+///
+/// 2026-11-17, the shinobi-society audit: this was the kernel's own `oom_score`, which adds the tier to a process's share of all
+/// memory in thousandths. A tier 200 points up outweighs 20% of the box, so a 20 KB `sccache` under cargo (800) outranked a 9.9 GB
+/// `bake.py` (600): six sccache kills in one burst, a 60 MB thread killed while the 9.9 GB process ran on, and the same job killed
+/// three times, each kill freeing nothing.
+pub fn ranked(move procs: Vec<Proc>, spared: Spared) -> Vec<Proc> {
+    procs.retain { proc => killable(proc, spared) }
+    procs.sort_by { a, b =>
+        let first: std.u64.Wide = weight(b)
+        let second: std.u64.Wide = weight(a)
+        first.hi.cmp(second.hi).then(first.lo.cmp(second.lo)).then(b.pid.cmp(a.pid))
+    }
+    procs
+}
+
+// Its size times (1000 + tier) / 1000: a build (800) weighs 1.8 times its size, a command (600) 1.6, a runtime (100) 1.1. The tier
+// is clamped to the kernel's range, and a killable process has one above -1000 (its oom_score is not 0).
+priv fn weight(proc: Proc) -> std.u64.Wide {
+    let tier: i32 = if proc.oom_score_adj < -1000 { -1000 } else if proc.oom_score_adj > 1000 { 1000 } else { proc.oom_score_adj }
+    proc.bytes.mul_wide((tier + 1000).to_u64())
+}
+
+/// The least a victim may hold, whatever else there is: a kill that frees less than this frees nothing the guard is for.
+priv const VICTIM_AT_LEAST: u64 = 32 * 1024 * 1024
+/// And the share of the sandbox's memory and swap in use that a victim should hold when any process does: under a 20 GB thrash, a
+/// 60 MB process is not the runaway.
+priv const VICTIM_SHARE_PERCENT: u64 = 2
+
+/// The process to kill out of `ranked`, by its place in it, with `in_use` the bytes of memory and swap the sandbox holds: the first
+/// that holds at least `VICTIM_SHARE_PERCENT` of that (and `VICTIM_AT_LEAST`), else the first that holds `VICTIM_AT_LEAST`, else
+/// none: killing a process of a few kilobytes frees nothing, and the leaf's own OOM killer is still there.
+pub fn victim(ranked: Vec<Proc>, in_use: Option<u64>) -> Option<u64> {
+    let share: u64 = (in_use ?? 0) / 100 * VICTIM_SHARE_PERCENT
+    for floor in [if share > VICTIM_AT_LEAST { share } else { VICTIM_AT_LEAST }, VICTIM_AT_LEAST] {
+        for i in 0..ranked.len() { if ranked[i].bytes >= floor { return .Some(i) } }
+    }
+    .None
+}
+
+/// What a record says of a process beyond what `scan` read.
+@derive(Eq, Show)
+pub struct Detail {
+    pub comm: str = ""
+    pub rss_bytes: Option<u64> = .None
+    pub swap_bytes: Option<u64> = .None
+    pub argv: Option<str> = .None
+    pub owner: Option<str> = .None
+}
+
+/// A `/proc/<pid>/status` field in kB (`VmRSS:`, `VmSwap:`), in bytes.
+pub fn status_bytes(status: str, field: str) -> Option<u64> {
+    for line in status.lines() {
+        let .Some(value) = netd.names.after(line, field) else { continue }
+        return .Some(netd.files.count(value.split_whitespace().get_cloned(0)?)?.saturating_mul(1024))
+    }
+    .None
+}
+
+/// A command line as `/proc/<pid>/cmdline` holds it (arguments ended by NULs), as one line cut to `ARGV_CHARS`.
+pub fn argv_of(cmdline: [u8]) -> Option<str> {
+    let line: str = ""
+    let kept: u64 = 0
+    let apart: bool = false
+    for c in std.text.from_utf8_lossy(cmdline).chars() {
+        let code: u32 = c
+        if code == 0 {
+            apart = true
+            continue
+        }
+        // One space between two arguments, and none for an empty one.
+        if apart && kept > 0 {
+            if kept == ARGV_CHARS { break }
+            line.push(" ")
+            kept += 1
+        }
+        apart = false
+        if kept == ARGV_CHARS { break }
+        line.push_scalar(code)
+        kept += 1
+    }
+    if line.is_empty() { .None } else { .Some(line) }
+}
+
+/// The daemon's owner stamp in a `/proc/<pid>/environ` (variables ended by NULs): a conversation id, `daemon` or `one-shot`.
+pub fn owner_of(environ: [u8]) -> Option<str> {
+    let stamp: str = "$OWNER_ENV="
+    let wanted: [u8] = stamp
+    let at: u64 = 0
+    while at < environ.len {
+        let len: u64 = environ[at..].find_byte_opt(0) ?? environ.len - at
+        let entry: [u8] = environ[at..at + len]
+        if entry.len >= wanted.len && std.slice.eq(entry[..wanted.len], wanted) {
+            return if entry.len == wanted.len { .None } else { .Some(std.text.from_utf8_lossy(entry[wanted.len..])) }
+        }
+        at += len + 1
+    }
+    .None
+}
+
+/// The process table under a procfs root: `/proc`, or a test's fake one.
+pub struct Procs {
+    priv root: str
+    /// A reader that did not come back in time: the next one goes without rather than stacking another thread behind a process whose
+    /// memory will not page in.
+    priv late: Option<netd.apart.Apart> = .None
+}
+
+pub fn Procs.at(root: str) -> Procs { Procs { root: root.clone() } }
+
+/// Every process the table lists that can be read whole. One gone mid-read is simply not there.
+pub fn Procs.scan(p: Procs) -> Vec<Proc> needs { std.sys.Fs } {
+    let found: Vec<Proc> = []
+    for pid in netd.files.numbered(p.root) ?? [] { if p.read(pid) is .Some(proc) { found.push(proc.clone()) } }
+    found
+}
+
+fn Procs.read(p: Procs, pid: u32) -> Option<Proc> needs { std.sys.Fs } {
+    let dir: str = "${p.root}/$pid"
+    let stat: Stat = parse_stat(netd.files.text("$dir/stat")?)?
+    let oom_score: u32 = netd.files.whole(netd.files.text("$dir/oom_score")?.trim())?
+    let cgroup: str = netd.cgroup.cgroup_of(netd.files.text("$dir/cgroup")?)?
+    // A kernel thread's status has no VmRSS: it holds nothing a kill would free. An unreadable tier is the daemon's default, 0.
+    let status: str = netd.files.text("$dir/status") ?? ""
+    let tier: str = netd.files.text("$dir/oom_score_adj") ?? ""
+    .Some(Proc {
+        pid,
+        pgid: stat.pgid,
+        starttime: stat.starttime,
+        inert: stat.flags & PF_KTHREAD != 0 || stat.state.starts_with("Z") || stat.state.starts_with("X") || stat.state.starts_with("x"),
+        oom_score,
+        oom_score_adj: netd.files.signed(tier.trim()) ?? 0,
+        bytes: (status_bytes(status, "VmRSS:") ?? 0).saturating_add(status_bytes(status, "VmSwap:") ?? 0),
+        cgroup,
+    })
+}
+
+/// What a record says of each of `pids`: the cheap reads here, the command line (when `argv`) and owner from memory.
+pub fn Procs.details(mut p: Procs, pids: Vec<u32>, argv: bool) -> Vec<Detail> needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, netd.native.Native } {
+    let remembered: Vec<Option<std.bytes.Bytes>> = p.read_memory(pids, argv)
+    let found: Vec<Detail> = []
+    for i in 0..pids.len() {
+        let dir: str = "${p.root}/${pids[i]}"
+        let status: str = netd.files.text("$dir/status") ?? ""
+        let detail: Detail = Detail {
+            comm: (netd.files.text("$dir/comm") ?? "").trim_end(),
+            rss_bytes: status_bytes(status, "VmRSS:"),
+            swap_bytes: status_bytes(status, "VmSwap:"),
+        }
+        if remembered.len() > i * 2 + 1 {
+            if remembered[i * 2] is .Some(cmdline) { detail.argv = argv_of(cmdline.view_of()) }
+            if remembered[i * 2 + 1] is .Some(environ) { detail.owner = owner_of(environ.view_of()) }
+        }
+        found.push(detail)
+    }
+    found
+}
+
+// Each pid's command line (when `argv`) and environment, read on a thread of its own that the guard waits `PATIENCE` for. Reading
+// them takes the process's memory lock and faults in whatever of its arguments and environment is in swap, and under a thrash either
+// can take seconds: the guard does not wait that long to kill. A reader that outlives its patience finishes by itself (its process's
+// memory is freed by the kill, or comes back), and the records meanwhile go without these two fields.
+priv fn Procs.read_memory(mut p: Procs, pids: Vec<u32>, argv: bool) -> Vec<Option<std.bytes.Bytes>> needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, netd.native.Native } {
+    if pids.is_empty() || !p.is_free() { return [] }
+    let paths: Vec<str> = []
+    for pid in pids {
+        // Two files of each, one of them nowhere when it is not wanted.
+        paths.push(if argv { "${p.root}/$pid/cmdline" } else { "" })
+        paths.push("${p.root}/$pid/environ")
+    }
+    let .Some(reading) = (try netd.apart.begin(paths, MEMORY_MOST)).ok() else { return [] }
+    let until: u64 = std.sys.Clock.now().saturating_add(PATIENCE)
+    loop {
+        if reading.turn() is .Some(found) { return found }
+        let left: u64 = netd.wait.left(until)
+        if left == 0 { break }
+        let _ = netd.wait.readable([reading.fd()], left)
+    }
+    p.late = .Some(reading)
+    []
+}
+
+fn Procs.is_free(mut p: Procs) -> bool needs { std.sys.Fs } {
+    let .Some(reading) = p.late.take() else { return true }
+    if reading.turn() is .Some(_) { return true }
+    p.late = .Some(reading)
+    false
+}
+
+/// How a kill ended.
+pub enum Kill {
+    /// Killed, with what it was the moment before.
+    Done { detail: Detail }
+    /// It had ended by itself, or its pid is another process's by now: nothing was killed.
+    Gone
+    /// The kernel refused, with this error.
+    Refused { code: i32 }
+}
+
+/// SIGKILLs `victim` alone, never its group: whatever started it (a job's shell) reports it gone as for any other death. The process
+/// is pinned first (a pidfd), checked to be the one scanned (its start time), and only then read for its record and signalled
+/// through the pin, so a pid that changed hands since the scan is never a kill of the new one. Where it cannot be pinned (a kernel
+/// before 5.3, no descriptor to spare) it is checked again right before a plain kill.
+pub fn Procs.kill(mut p: Procs, victim: Proc) -> Kill needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, netd.native.Native } {
+    let number: i32 = netd.native.as_pid(victim.pid)
+    let pin: i32 = netd.native.Native.pin(number)
+    if pin == 0 - std.os.ESRCH || number == 0 { return .Gone }
+    defer { if pin >= 0 { std.sys.close_quiet(std.os.from_raw(pin)) } }
+    if !p.is_still(victim) { return .Gone }
+    let detail: Detail = p.details([victim.pid], true).get_cloned(0) ?? Detail {}
+    if pin < 0 && !p.is_still(victim) { return .Gone }
+    let sent: i32 = if pin >= 0 { netd.native.Native.kill_pinned(pin, netd.native.SIGKILL) } else { netd.native.Native.kill(number, netd.native.SIGKILL) }
+    if sent >= 0 { return .Done { detail } }
+    if sent == 0 - std.os.ESRCH { .Gone } else { .Refused { code: 0 - sent } }
+}
+
+priv fn Procs.is_still(p: Procs, victim: Proc) -> bool needs { std.sys.Fs } {
+    let .Some(text) = netd.files.text("${p.root}/${victim.pid}/stat") else { return false }
+    if parse_stat(text) is .Some(stat) { stat.starttime == victim.starttime } else { false }
+}

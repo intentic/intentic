@@ -10,7 +10,7 @@ use crate::sandbox::lan_door::{self, Door};
 use crate::sandbox::loopback;
 use crate::sandbox::{container_of, open, resolve_slug, session};
 use crate::ui;
-use crate::util::{bail, Fail, Result};
+use crate::util::{bail, visible, Fail, Result};
 
 /* `ic sandbox code [slug] [--lan] [--for MINUTES] [--json]` — a one-time sign-in code for the sandbox's own editor page, and
 for a sandbox on another computer of the person's, a door to it on this network.
@@ -32,6 +32,7 @@ The code is a credential for ten minutes: it goes to this terminal (or the one J
 const ROUTE: &str = "/system/session/codes";
 const ASK_LIMIT: Duration = Duration::from_secs(15);
 const CONNECT_LIMIT: Duration = Duration::from_secs(3);
+const LARGEST_ANSWER: u64 = 64 * 1024;
 
 /// How long a code lives, as the daemon makes it (for the sentence that tells a person; the daemon enforces it).
 const CODE_MINUTES: u64 = 10;
@@ -69,17 +70,14 @@ fn parsed(body: &Value) -> Option<SignInCode> {
     Some(SignInCode {
         code: code.to_string(),
         expires_at: body["expiresAt"].as_u64()?,
-        email: body["email"].as_str().unwrap_or_default().to_string(),
+        email: visible(body["email"].as_str().unwrap_or_default()),
     })
 }
 
 /// A sentence of the daemon's own out of an error answer: its `error` field, one line, short. Pure.
 fn error_of(body: &str) -> Option<String> {
-    let said = serde_json::from_str::<Value>(body).ok()?["error"]
-        .as_str()?
-        .lines()
-        .next()?
-        .trim()
+    let body: Value = serde_json::from_str(body).ok()?;
+    let said = visible(body["error"].as_str()?.lines().next()?.trim())
         .chars()
         .take(200)
         .collect::<String>();
@@ -131,12 +129,14 @@ fn code_from(slug: &str, status: u16, body: &str) -> Result<SignInCode> {
 /// The status and body of the daemon's answer to the request for a code, over its loopback port with the host session.
 /// Err says why nothing answered. Neither the token nor the code is in anything this returns on failure.
 fn post(port: u16, token: &str) -> std::result::Result<(u16, String), String> {
-    // No proxy: a loopback address is this machine's own, whatever HTTP_PROXY says about the rest of the world.
+    // No proxy: a loopback address is this machine's own, whatever HTTP_PROXY says about the rest of the world. No
+    // redirect either: the daemon sends nobody anywhere else.
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(ASK_LIMIT))
         .timeout_connect(Some(CONNECT_LIMIT))
         .http_status_as_error(false)
         .proxy(None)
+        .max_redirects(0)
         .build()
         .new_agent();
     let mut response = agent
@@ -145,7 +145,12 @@ fn post(port: u16, token: &str) -> std::result::Result<(u16, String), String> {
         .send_json(serde_json::json!({}))
         .map_err(|err| err.to_string())?;
     let status = response.status().as_u16();
-    let body = response.body_mut().read_to_string().unwrap_or_default();
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(LARGEST_ANSWER)
+        .read_to_string()
+        .unwrap_or_default();
     Ok((status, body))
 }
 
@@ -172,7 +177,8 @@ fn public_base(inspected: &Value) -> Option<String> {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))?;
-    (!rest.is_empty() && !url.contains(char::is_whitespace)).then(|| url.to_string())
+    (!rest.is_empty() && !url.contains(char::is_whitespace) && visible(url) == url)
+        .then(|| url.to_string())
 }
 
 /// An address with a trailing slash, to hang a path on.
@@ -550,6 +556,41 @@ mod tests {
             .0
             .contains("ic sandbox update lab"));
         daemon.join().unwrap();
+    }
+
+    /// The host session is the daemon's alone: what listens on its port cannot send the request on, nor fill this process.
+    #[test]
+    fn a_redirect_is_not_followed_and_an_answer_without_end_is_not_read() {
+        let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let there = elsewhere.local_addr().unwrap();
+        let (port, daemon) = serve(
+            format!("302 Found\r\nlocation: http://{there}/x").leak(),
+            "{}",
+        );
+        assert_ne!(post(port, "t").map(|(status, _)| status), Ok(200));
+        assert!(elsewhere.accept().is_err());
+        daemon.join().unwrap();
+        for (length, whole) in [(1000, true), (100_000, false)] {
+            let (port, daemon) = serve("200 OK", "x".repeat(length).leak());
+            let (status, body) = post(port, "t").unwrap();
+            assert_eq!((status, body.len() == length), (200, whole));
+            daemon.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn what_the_daemon_says_does_not_drive_the_terminal() {
+        let body = json!({ "code": "A", "expiresAt": 1, "email": "o\u{1b}[2J@x.dev" });
+        assert_eq!(parsed(&body).unwrap().email, "o[2J@x.dev");
+        assert_eq!(
+            error_of(r#"{"error":"no\u001b]0;x\u0007\nmore"}"#).as_deref(),
+            Some("no]0;x")
+        );
+        let object =
+            |url: &str| json!({ "Config": { "Env": [format!("SANDBOX_PUBLIC_URL={url}")] } });
+        assert_eq!(public_base(&object("https://x.example/\u{1b}[2J")), None);
+        assert!(public_base(&object("https://x.example/")).is_some());
     }
 
     /// A port nothing listens on answers at once: said as the sandbox not answering, not as a wait for the deadline.

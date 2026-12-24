@@ -1,0 +1,264 @@
+/// What Intentic has on this device, read before anything is asked or touched. It is what the question names, so a
+/// person deciding knows what goes, what the steps are planned from, and what `--dry-run --ini` hands the Windows
+/// uninstaller's page, which shows the same choice.
+///
+/// It only reads, and every reading is bounded: an inventory that waits on a docker that does not answer would hold up
+/// the uninstaller's first page. What could not be read is said as unknown (no size), never guessed.
+namespace ic.uninstall.inventory
+
+/// One sandbox or runner as the inventory lists it, the recoverable ones included.
+@derive(Eq, Show)
+pub struct SandboxRow {
+    slug: str
+    bytes: Option<u64> = .None
+}
+
+pub struct Inventory {
+    facts: ic.uninstall.plan.Facts
+    rows: Vec<SandboxRow> = []
+    app: Option<ic.uninstall.host.App> = .None
+}
+
+/// Reads the device.
+pub fn gather() -> Inventory needs { ic.Device } {
+    let docker_cli = ic.docker.cli_present()
+    let docker = docker_cli && ic.docker.daemon_reachable()
+    let rows = sandbox_rows(docker)
+    let engine = ic.engine.leave.installed()
+    let others: Option<u64> = if engine { ic.engine.leave.others_on_it() } else { .None }
+    let agent_dir = ic.sandbox.remove.machine_dir()
+    let distros = if std.os.target() is .Windows { children_of(told(agent_dir, "machine.json")) } else { [] }
+    for served in ic.engine.leave.served_distros() { if !distros.contains(served) { distros.push(served.clone()) } }
+    let app = ic.uninstall.host.find_app()
+    let facts = ic.uninstall.plan.Facts {
+        windows: std.os.target() is .Windows,
+        sandboxes: rows.len(),
+        data_bytes: total_of(rows),
+        passwords: passwords_here(),
+        docker,
+        engine,
+        engine_bytes: if engine { ic.engine.leave.disk_bytes() } else { .None },
+        engine_holds_others: (others ?? 0) > 0,
+        engine_silent: engine && others is .None,
+        agent: ic.sandbox.remove.machine_agent() is .Some(_),
+        folders: folders_in(told(agent_dir, "sync.json")),
+        distros,
+        app: app is .Some(_),
+        cache_bytes: cache_bytes(),
+        stays: stays(engine, docker_cli),
+    }
+    Inventory { facts, rows, app }
+}
+
+/// What a file of the machine agent's says, nothing when it is not there.
+priv fn told(agent_dir: str, name: str) -> str needs { std.sys.Fs } {
+    ic.files.text(ic.files.join(agent_dir, name)) ?? ""
+}
+
+/// All of them together. `.None` when one is not known, and when there are none.
+priv fn total_of(rows: [SandboxRow]) -> Option<u64> {
+    if rows.len() == 0 { return .None }
+    let total: u64 = 0
+    for row in rows { total = total.saturating_add(row.bytes?) }
+    .Some(total)
+}
+
+/// The sandboxes and runners: from docker when it answers, the recoverable ones included, else from ic's own records,
+/// so a device whose engine is down still says what an uninstall would delete.
+priv fn sandbox_rows(docker_up: bool) -> Vec<SandboxRow> needs { ic.Device } {
+    if !docker_up { return [SandboxRow { slug: slug.clone() } for slug in recorded_slugs(ic.logfile.intentic_home())] }
+    let slugs = in_docker(ic.sandbox.list_slugs())
+    // Docker's full disk-usage query can take its entire limit, even on a device with nothing for it to measure.
+    if slugs.len() == 0 { [] } else { sized(slugs, volume_sizes()) }
+}
+
+/// The slugs of `live` and of what is in the trash, each once.
+pub fn in_docker(live: [str]) -> Vec<str> needs { ic.Device } {
+    let slugs = live.to_vec()
+    for entry in ic.sandbox.trash.list() { slugs.push(entry.slug.clone()) }
+    ic.sandbox.each_once(slugs)
+}
+
+fn sized(slugs: [str], sizes: Option<Vec<(str, u64)>>) -> Vec<SandboxRow> {
+    let rows: Vec<SandboxRow> = []
+    for slug in slugs {
+        let bytes: Option<u64> = if sizes is .Some(all) { .Some(slug_bytes(all, slug)) } else { .None }
+        rows.push(SandboxRow { slug: slug.clone(), bytes })
+    }
+    rows
+}
+
+/// The slugs ic keeps a record for (`sandbox-<slug>.channel`).
+fn recorded_slugs(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let slugs: Vec<str> = []
+    for entry in ic.files.list(home) {
+        let .Ok(rest) = try entry.name.strip_prefix("sandbox-") else { continue }
+        let .Ok(slug) = try rest.strip_suffix(".channel") else { continue }
+        if ic.sandbox.is_slug(slug) { slugs.push(slug.clone()) }
+    }
+    slugs.sort()
+    slugs
+}
+
+/// Every volume's size. `.None` when docker would not say in time.
+priv fn volume_sizes() -> Option<Vec<(str, u64)>> needs { ic.docker.Cli } {
+    let asked = try ic.docker.capture_bounded(
+        ["system", "df", "-v", "--format", "{{json .Volumes}}"],
+        std.time.seconds(20),
+    )
+    let .Ok(ran) = asked else { return .None }
+    if ran.success() { parse_volume_sizes(ran.stdout) } else { .None }
+}
+
+/// `docker system df -v --format '{{json .Volumes}}'`: `[{"Name":"…","Size":"1.2GB",…}]`.
+fn parse_volume_sizes(json: str) -> Option<Vec<(str, u64)>> {
+    let value = ic.json.parse(json.trim())?
+    if !value.is_array() { return .None }
+    let sizes: Vec<(str, u64)> = []
+    for volume in ic.json.list(value, "") {
+        let (.Some(name), .Some(size)) = (ic.json.text(volume, "/Name"), ic.json.text(volume, "/Size")) else { continue }
+        if ic.docker.size_of(size) is .Some(bytes) { sizes.push((name.clone(), bytes)) }
+    }
+    .Some(sizes)
+}
+
+/// The bytes of one sandbox's data volumes.
+fn slug_bytes(sizes: [(str, u64)], slug: str) -> u64 {
+    let total: u64 = 0
+    for family in ["intentic-workspace-", "intentic-history-", "intentic-docker-", "intentic-dind-docker-", ic.sandbox.nix_store.PREFIX] {
+        for (volume, bytes) in sizes {
+            if volume == "$family$slug" {
+                total = total.saturating_add(bytes)
+                break
+            }
+        }
+    }
+    total
+}
+
+/// The distros the Windows side's agent supervises: `machine.json`'s `children`.
+fn children_of(machine_json: str) -> Vec<str> {
+    let .Some(value) = ic.json.parse(machine_json) else { return [] }
+    let children: Vec<str> = []
+    for child in ic.json.list(value, "/children") { if child.as_str() is .Some(name) { children.push(name.clone()) } }
+    children
+}
+
+/// The pairings of `sync.json` that sync a folder to this device: `mode: "sync"`. One marked `projectsHost` held none:
+/// it was this computer's one sandbox that folders attached to, retired on 2026-10-21, and a `sync.json` the agent has
+/// not rewritten since may still carry it.
+fn folders_in(sync_json: str) -> u64 {
+    let .Some(value) = ic.json.parse(sync_json) else { return 0 }
+    let folders: u64 = 0
+    for pairing in ic.json.list(value, "/pairings") {
+        if ic.json.text(pairing, "/mode") == .Some("sync") && ic.json.flag(pairing, "/projectsHost") != .Some(true) { folders += 1 }
+    }
+    folders
+}
+
+/// Where the passwords this device saved are, in the home of whoever's agent it is.
+pub fn keyring_dir() -> str needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    let home = ic.files.parent(ic.sandbox.remove.machine_dir()) ?? ic.logfile.intentic_home()
+    ic.files.join(home, "keyring")
+}
+
+/// This account's vault under ProgramData, where the passwords' protected service keeps it, installed by an
+/// administrator (_devices/keyring, paths-windows.ts). Every account of the PC that set it up has its own there, named by
+/// its security identifier, and another account's is neither this person's to delete nor ours to count as theirs.
+pub fn protected_vault() -> Option<str> needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return .None }
+    let dir = ic.files.join(ic.files.join(std.sys.Env.var("ProgramData")?, "Intentic"), "Keyring")
+    let names: Vec<str> = [entry.name.clone() for entry in ic.files.list(dir)]
+    if !names.any({ name => name.ends_with(MARKER) }) { return .None }
+    let account = own_sid()?
+    if marked_for(account, names) { .Some(ic.files.join(dir, account)) } else { .None }
+}
+
+/// What the protected service's marker for one account is called after that account's identifier.
+const MARKER: str = ".hardened"
+
+fn marked_for(account: str, names: [str]) -> bool {
+    names.any({ name => std.text.eq_ignore_ascii_case(name, "$account$MARKER") })
+}
+
+/// The security identifier of the account this runs as.
+priv fn own_sid() -> Option<str> needs { bounded.Programs } {
+    let asked = bounded.cmd("whoami.exe", ["/user", "/fo", "csv", "/nh"])
+    let .Ok(ran) = try ic.docker.bounded_run(asked, std.time.seconds(10)) else { return .None }
+    sid_in(ran.stdout)
+}
+
+/// The identifier in `"PC\\me","S-1-5-21-…"`, which is the same in every language Windows speaks.
+fn sid_in(csv: str) -> Option<str> {
+    for field in csv.trim().split("\"") {
+        if !field.starts_with("S-1-") { continue }
+        if std.bytes.of_str(field["S-1-".len()..]).all({ b => std.text.is_ascii_digit(b) || b == '-' }) { return .Some(field.clone()) }
+    }
+    .None
+}
+
+priv fn passwords_here() -> bool needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    ic.files.exists(ic.files.join(keyring_dir(), "vault.json")) || protected_vault() is .Some(_)
+}
+
+/// What the caches, downloads and logs take: what both outcomes delete.
+priv fn cache_bytes() -> u64 needs { std.sys.Env, std.sys.Fs } {
+    let total: u64 = 0
+    for path in cache_paths() { total = total.saturating_add(ic.util.folder_bytes(path) ?? 0) }
+    total
+}
+
+/// ic's caches and logs.
+pub fn cache_paths() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let home = ic.logfile.intentic_home()
+    let paths = image_caches()
+    for name in ["engine-cache", "logs", "records-archive"] { paths.push(ic.files.join(home, name)) }
+    paths.push(ic.files.join(ic.files.join(home, "ic"), "prefetch"))
+    // The Docker Desktop installer `ic docker prepare` keeps across runs.
+    paths.push(ic.files.join(std.sys.temp_dir(), "intentic-docker"))
+    paths
+}
+
+/// The image cache: the whole folder at its usual place, which is Intentic's own. One that `INTENTIC_IMAGE_CACHE` puts
+/// somewhere else may be a folder with other things in it, so there only what is an image's cache counts.
+fn image_caches() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(root) = ic.image_cache.cache_root() else { return [] }
+    if moved_image_cache() is .None { return [root] }
+    let caches: Vec<str> = []
+    for entry in ic.files.list(root) {
+        let dir = ic.files.join(root, entry.name)
+        let ours = ic.files.exists(ic.files.join(dir, "state.json")) || ic.files.exists(ic.files.join(dir, "blobs"))
+        if entry.kind is .Dir && ours { caches.push(dir) }
+    }
+    caches
+}
+
+/// Where `INTENTIC_IMAGE_CACHE` puts the image cache.
+pub fn moved_image_cache() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty("INTENTIC_IMAGE_CACHE") }
+
+/// What is not Intentic's and stays, named the way a person knows it. Windows ships `wsl.exe` without WSL, which is
+/// then nothing that could stay.
+priv fn stays(engine: bool, docker_cli: bool) -> Vec<str> needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return if docker_cli { ["Docker"] } else { [] } }
+    let all: Vec<str> = []
+    if ic.engine.docker_desktop_installed() { all.push("Docker Desktop") }
+    if engine || (ic.files.exists(r"C:\Windows\System32\wsl.exe") && !ic.engine.wsl.is_absent()) { all.push("WSL") }
+    all
+}
+
+/// The sandboxes' names for a report row: the first three, and how many more.
+pub fn Inventory.list_names(inventory: Inventory) -> str {
+    let names: Vec<str> = [row.slug.clone() for row in inventory.rows]
+    if names.len() <= 3 { return std.text.join(names, ", ") }
+    "${std.text.join(names[..3].to_vec(), ", ")} and ${names.len() - 3} more"
+}
+
+/// The sandboxes as the uninstaller's page lists them: `sandbox-a (4.1 GB), runner-b`.
+pub fn Inventory.sandbox_list(inventory: Inventory) -> str {
+    let rows: Vec<str> = []
+    for row in inventory.rows {
+        let bytes = row.bytes ?? 0
+        rows.push(if bytes > 0 { "${row.slug} (${ic.uninstall.plan.size(bytes)})" } else { row.slug.clone() })
+    }
+    std.text.join(rows, ", ")
+}

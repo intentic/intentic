@@ -1,0 +1,23 @@
+/// The X11 platform for castd: the picture (XDamage, MIT-SHM, and Xvfb's `-shmem` framebuffer read in place), RandR
+/// resizing, XTEST input, and the cursor and the clipboard. The X protocol is spoken here, over the display's socket, so
+/// a program needs no X library. Linux only.
+Package {
+    name: "cast_x11"
+    src: "src"
+    caps: [.Net, .Fs, .Env, .Clock]
+    deps: [
+        Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [], allow_ffi: true }
+        Dep { name: "browser_wire", source: .Path { path: "../../../netd/crates/browser-wire" }, caps: [] }
+    ]
+    test_caps: [.Net, .Fs, .Env, .Clock, .Process, .Scheduler, .Stdio]
+    ffi: Ffi {
+        symbols: ["cast_x11_*"]
+        // X11 is Linux's here: a program that serves other systems' screens too carries none of this there.
+        linux: Link {
+            c_sources: ["shim/shim.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        windows: Link { c_sources: ["shim/elsewhere.c"], c_flags: ["-std=c11"] }
+    }
+}

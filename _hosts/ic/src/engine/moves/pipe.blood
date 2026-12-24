@@ -1,0 +1,232 @@
+/// One engine's archive into another's, from the `docker` that writes it to the `docker` that reads it.
+namespace ic.engine.moves
+
+/// What a copy stands on: both `docker`s, the screen that says how far it is, and a task beside it.
+pub bundle Copying = { ic.docker.Cli, ic.ui.Screen, std.sys.Clock, std.sys.Fs, std.tasks.Tasks }
+
+/// A copy that moves no byte for this long is stuck, not slow.
+pub const STALL: std.time.Duration = std.time.seconds(10 * 60)
+
+/// How long the reading side may work on after the last byte: `docker load` unpacks gigabytes then, and says nothing.
+const UNPACKING: std.time.Duration = std.time.seconds(60 * 60)
+
+/// How often a copy says how far it is, and how often that it is alive.
+const SAY_EVERY: std.time.Duration = std.time.seconds(2)
+const BEAT_EVERY: std.time.Duration = std.time.seconds(30)
+
+/// GNU `tar -cf -` writes whole records of 20 blocks, its end included; `docker save` (Go's archive/tar) pads only to
+/// whole blocks of 512 bytes.
+pub const GNU_TAR_RECORD: u64 = 10_240
+pub const TAR_BLOCK: u64 = 512
+
+/// Said when a stream ended in the middle of an archive: [[copy_volume]] sends one that failed this way again.
+const CUT_SHORT: str = "the archive stream ended mid-block"
+
+/// A stream that is not whole records was cut short on the way: the reading `docker` CLI on Intentic's engine has
+/// exited 0 with the stream ended in the middle of a record, over the pipe relay and over the TLS endpoint too, while
+/// the same volume had crossed whole the other way minutes before.
+pub fn cut_short(bytes: u64, record: u64) -> bool { bytes % record != 0 }
+
+/// Bulk archives use the engine's TLS endpoint itself. The relay of its named pipe can end a tar stream early while
+/// docker still exits 0; listings and ordinary commands keep the faster relay.
+pub fn archive_command(on: ic.docker.Target, args: [str]) -> bounded.Cmd needs { ic.docker.Cli } {
+    match on {
+        .Intentic { env } => {
+            ic.docker.command_on(.Intentic { env: ic.docker.EngineEnv { pipe: .None, ..env.clone() } }, args)
+        },
+        _ => ic.docker.command_on(on, args),
+    }
+}
+
+/// What a copy is of, for the line that says how far it is.
+pub struct Load {
+    slug: str
+    step: str
+    /// About how many bytes there are.
+    total: u64
+    /// The stream comes in whole pieces of this many bytes.
+    record: u64
+}
+
+/// `from`'s output into `to`'s input. Both are ended when no byte moves for [[STALL]].
+fn pipe(from: bounded.Cmd, to: bounded.Cmd, load: Load, log: ic.logfile.Log) needs { Copying } fails { ic.Fail } {
+    pipe_within(from, to, load, log, STALL)?
+}
+
+fn pipe_within(
+    from: bounded.Cmd, to: bounded.Cmd, load: Load, log: ic.logfile.Log, stall: std.time.Duration,
+) needs { Copying } fails { ic.Fail } {
+    // What the reading side says goes to a file and not to a pipe: one that nobody reads while a write waits for it
+    // would stop both for good.
+    let done = ic.files.with_scratch({ dir => try piped(from, to, load, log, stall, ic.files.join(dir, "said")) })
+    match done {
+        .Some(.Ok(_)) => (),
+        .Some(.Err(e)) => fail e,
+        .None => fail ic.Fail { said: "could not make a folder for the copy to say what it does in" },
+    }
+}
+
+/// How one side ended, and the end of what it said.
+struct Ended {
+    code: Option<i32>
+    said: str
+}
+
+/// What became of the bytes.
+struct Across {
+    sender: Ended
+    done: u64
+    /// Whether the reading side took them all.
+    taken: bool
+}
+
+/// How much of what a side says is kept: tar ends in a summary, and the cause stands above it.
+const TAIL_CHARS: u64 = 2000
+
+priv fn piped(
+    from: bounded.Cmd, to: bounded.Cmd, load: Load, log: ic.logfile.Log, stall: std.time.Duration, said_in: str,
+) needs { Copying } fails { ic.Fail } {
+    let source = start(from, bounded.Streams {})?
+    defer bounded.Programs.finish(move source)
+    let sink = start(to, bounded.Streams { stdin: .Writer, stdout: .Nothing, stderr: .File { path: "$said_in", append: true } })?
+    defer bounded.Programs.finish(move sink)
+
+    let moved_at = std.sync.Atomic.new(std.sys.Clock.now())
+    let over = std.sync.WaitFlag.new()
+    let both: Vec<u32> = [source.pid, sink.pid]
+    let (across, stalled) = scope {
+        let watch = fork { end_when_still(both, moved_at, stall, over) }
+        let across = carry_bytes(mut source, mut sink, load, moved_at, said_in)
+        over.notify_all()
+        (across, std.tasks.Task.join_ok(move watch))
+    }
+    std.sync.WaitFlag.close(move over)
+    let sender = across.sender.clone()
+    let (done, taken) = (across.done, across.taken)
+
+    bounded.Programs.close_input(mut sink)
+    let ended = if taken { unpacked(mut sink) } else { Ended { code: .None, said: "" } }
+    let receiver = Ended { code: ended.code, said: tail(ic.files.text(said_in) ?? ended.said.clone()) }
+    say(load.slug, load.step, progress(done, if load.total > done { load.total } else { done }))
+    log.line("${load.step}: $done bytes; sent: ${sender.said}; received: ${receiver.said}")
+
+    if stalled { fail ic.Fail { said: "the copy stopped moving for ${ic.util.seconds(stall) / 60} minutes." } }
+    // The side that stopped taking bytes is the one that failed: the other was ended for it.
+    if !taken { fail ic.Fail { said: "writing it failed: ${diagnostic(receiver.said)}" } }
+    if sender.code != .Some(0) { fail ic.Fail { said: "reading it failed: ${diagnostic(sender.said)}" } }
+    if receiver.code == .Some(0) { return }
+    if cut_short(done, load.record) {
+        fail ic.Fail {
+            said: "$CUT_SHORT after $done bytes, though the reading side said it finished: ${diagnostic(receiver.said)}",
+        }
+    }
+    fail ic.Fail { said: "writing it failed: ${diagnostic(receiver.said)}" }
+}
+
+priv fn start(cmd: bounded.Cmd, streams: bounded.Streams) -> bounded.Running needs { bounded.Programs } fails { ic.Fail } {
+    try { bounded.Programs.start(cmd.clone().reaching(.Tree), streams)? } catch {
+        e => fail ic.Fail { said: "could not run ${e.program}: ${e.reason()}" },
+    }
+}
+
+/// Every byte across, for as long as the reading side takes them.
+priv fn carry_bytes(
+    mut source: bounded.Running, mut sink: bounded.Running, load: Load, moved_at: std.sync.Atomic<u64>, said_in: str,
+) -> Across needs { bounded.Programs, ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let done = 0u64
+    let source_said = ""
+    let said_at = std.sys.Clock.now()
+    let beat_at = said_at
+    while true {
+        match bounded.Programs.next(mut source, std.time.seconds(1)) {
+            .Out { bytes } => {
+                if !bounded.Programs.write(mut sink, bytes) {
+                    return Across { sender: Ended { code: .None, said: source_said }, done, taken: false }
+                }
+                done += bytes.len()
+                moved_at.store(std.sys.Clock.now(), .SeqCst)
+            },
+            .Err { bytes } => source_said = tail("$source_said${std.text.from_utf8_lossy(bytes)}"),
+            .Quiet => (),
+            .Exited { code } => return Across { sender: Ended { code, said: source_said }, done, taken: true },
+        }
+        let now = std.sys.Clock.now()
+        if now - said_at > SAY_EVERY.ns.to_u64() {
+            said_at = now
+            say(load.slug, load.step, progress(done, load.total))
+            shorten(said_in)
+        }
+        if now - beat_at > BEAT_EVERY.ns.to_u64() {
+            beat_at = now
+            heartbeat()
+        }
+    }
+    Across { sender: Ended { code: .None, said: source_said }, done, taken: false }
+}
+
+/// The reading side's end, once it has every byte.
+priv fn unpacked(mut sink: bounded.Running) -> Ended
+    needs { bounded.Programs, std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    let words = ""
+    let until = std.sys.Clock.now() + UNPACKING.ns.to_u64()
+    while std.sys.Clock.now() < until {
+        match bounded.Programs.next(mut sink, BEAT_EVERY) {
+            .Exited { code } => return Ended { code, said: words },
+            .Err { bytes } => words = tail("$words${std.text.from_utf8_lossy(bytes)}"),
+            .Out { .. } => (),
+            .Quiet => heartbeat(),
+        }
+    }
+    Ended { code: .None, said: "it was still working ${ic.util.seconds(UNPACKING) / 60} minutes after the last byte" }
+}
+
+/// What a stall is measured from while the one that is watched is not waited for.
+pub const AT_REST: u64 = std.u64.MAX
+
+/// Ends `pids` with all they started once `moved_at` has stood still for `stall`, and answers whether it did: a write
+/// waits for as long as the other side reads nothing. It runs beside the copy, until that says that it is `over`.
+pub fn end_when_still(pids: Vec<u32>, moved_at: std.sync.Atomic<u64>, stall: std.time.Duration, over: std.sync.WaitFlag) -> bool
+    needs { bounded.Programs, std.sys.Clock }
+{
+    while true {
+        let still = std.sys.Clock.now().saturating_sub(moved_at.load(.SeqCst))
+        if still >= stall.ns.to_u64() {
+            for pid in pids { let _ = bounded.Programs.signal_tree(pid, .Kill) }
+            return true
+        }
+        if !ic.util.next_beat(over, std.time.nanos(stall.ns.to_u64() - still)) { return false }
+    }
+    false
+}
+
+/// A side that warns about every file writes without end: only the last of it is kept.
+priv fn shorten(path: str) needs { std.sys.Fs } {
+    if ic.files.stat(path) is .Some(found) && found.len > 1024 * 1024 {
+        let last = tail(ic.files.text(path) ?? "")
+        let _ = try ic.files.write(path, std.bytes.of_str(last))
+    }
+}
+
+/// The last [[TAIL_CHARS]] characters.
+fn tail(said: str) -> str {
+    if said.len() <= TAIL_CHARS { return said.clone() }
+    let left = TAIL_CHARS
+    let from = said.len()
+    while from > 0 && left > 0 { from = said.char_start_before(from); left -= 1 }
+    said[from..].clone()
+}
+
+/// What a failed copy said, for the sentence it ends in.
+fn diagnostic(said: str) -> str { if said.trim().len() == 0 { "docker said nothing" } else { said.trim() } }
+
+priv fn progress(done: u64, total: u64) -> Vec<(str, std.json.Value)> {
+    [("done", ic.json.num(done)), ("total", ic.json.num(total))]
+}
+
+/// One step of a move, for the desktop app's card and the sandbox at the other end.
+pub fn say(slug: str, step: str, move detail: Vec<(str, std.json.Value)>) needs { ic.ui.Screen } {
+    let fields = std.BTreeMap.new<str, std.json.Value>()
+    for (name, value) in detail { fields.insert(name.clone(), value.clone()) }
+    ic.ui.Screen.tell(.Move(ic_client.MoveStep { slug: slug.clone(), step: step.clone(), detail: fields }))
+}

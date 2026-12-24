@@ -1,0 +1,217 @@
+/// HTTP/3 for browsers on the UDP door the netds dial, found through the Alt-Svc TCP answers carry.
+///
+/// Routing knows no version, so each request is put on a stream of the loop as an HTTP/1.1 connection of its own, whose other
+/// end is here: this side asks as a client does and hands what it reads to `quic.h3`. The only extended CONNECT is
+/// WebTransport's (`webtransport.blood`), so a WebSocket stays on TCP.
+namespace ingress.edge
+
+/// A request over HTTP/3 and the side of its stream that asks.
+priv struct Page {
+    exchange: quic.h3.Exchange
+    asking: reactor.Stream
+    /// Read of the request's body and not taken by the stream yet: one piece at most.
+    held: Vec<u8> = []
+    /// How much of `held` the stream has.
+    sent: u64 = 0
+    /// The browser has sent all of it, and the stream has all of it.
+    is_read: bool = false
+    has_sent: bool = false
+    has_answered: bool = false
+}
+
+/// The other end of a stream whose two ends are both here, and whether this end's end was passed on to it.
+@derive(Copy)
+priv struct OtherEnd { other: reactor.Stream, has_ended: bool = false }
+
+/// How much of a body is moved at a time.
+priv const PIECE: u64 = 65536
+
+fn Edge.on_web(mut e: Edge, move event: quic.h3.Event) needs { World } {
+    match move event {
+        .Request { exchange, request } => e.on_page(exchange, request),
+        .Body { exchange } => if e.page_of.lookup(exchange) is .Some(page) { e.send_request(page) },
+        .Writable { exchange } => if e.page_of.lookup(exchange) is .Some(page) { e.send_answer(page) },
+        .Cut { exchange, .. } => if e.page_of.lookup(exchange) is .Some(page) { e.drop_page(page) },
+        .Session { exchange, request } => e.on_session(exchange, request),
+        .Stream { session, stream, change } => if change.opened { e.on_session_stream(session, stream) },
+        .SessionClosed { session, .. } => e.on_session_over(session),
+        .Closed { conn, .. } => e.on_browser_gone(conn),
+        .Datagram { .. } | .Streams { .. } => (),
+    }
+}
+
+/// Puts a request before the edge as if a connection had brought it.
+priv fn Edge.on_page(mut e: Edge, exchange: quic.h3.Exchange, asked: quic.h3.Request) needs { World } {
+    let request: reactor.http1.Request = reactor.http1.Request.new(asked.method, asked.path)
+    request.headers.append("host", asked.authority)
+    for i in 0..asked.fields.len() {
+        let name: [u8] = asked.fields.name_at(i)
+        if !name.eq(b"content-length") { request.headers.append(name, asked.fields.value_at(i)) }
+    }
+    request.body = if asked.ended { .Empty } else if asked.length is .Some(bytes) { .Sized { bytes } } else { .Streamed }
+    let number: u64 = e.next_number()
+    let asking: reactor.Stream = e.l.outside(.Page { page: number })
+    // A CONNECT names no path and nothing here is a proxy to elsewhere.
+    e.l.speak_http(asking, reactor.http1.Limits {})
+    if asked.method == "CONNECT" || !e.l.ask(asking, request) {
+        e.l.reset(asking)
+        let _ = try e.udp[0].web_respond(exchange, 501, quic.h3.Fields.new(), true)
+        return
+    }
+    let near: reactor.Stream = e.l.outside(.Client { door: .Quic })
+    e.l.serve_http(near, reactor.http1.ServerOptions { head_patience: ingress.front.HEAD_PATIENCE })
+    e.ends.insert(asking, OtherEnd { other: near })
+    e.ends.insert(near, OtherEnd { other: asking })
+    if (try e.udp[0].wire.endpoint.remote(exchange.conn)).ok() is .Some(remote) { e.sources.insert(near, remote) }
+    e.pages.insert(number, Page { exchange, asking })
+    e.page_of.insert(exchange, number)
+}
+
+/// Moves the request's body from the browser to the stream, as far as there is room.
+fn Edge.send_request(mut e: Edge, number: u64) needs { World } {
+    let .Some(page) = e.pages.remove(number) else { return }
+    while !page.has_sent {
+        page.sent += e.l.write(page.asking, page.held[page.sent..])
+        // `Writable` says when to go on.
+        if page.sent < page.held.len() { break }
+        if page.is_read {
+            e.l.finish(page.asking)
+            page.has_sent = true
+            break
+        }
+        let block: Vec<u8> = Vec.zeroed_u8(PIECE)
+        let .Ok(read) = (try e.udp[0].web_read(page.exchange, mut block)) else { break }
+        page.held = block[..read.bytes].to_vec()
+        page.sent = 0
+        page.is_read = read.end == .Finished
+        // `Cut` follows a reset, and ends it.
+        if read.bytes == 0 && !page.is_read { break }
+    }
+    e.pages.insert(number, move page)
+}
+
+fn Edge.on_page_answer(mut e: Edge, number: u64, response: reactor.http1.Response) needs { World } {
+    let .Some(i) = e.pages.index_of_opt(number) else { return }
+    let exchange: quic.h3.Exchange = e.pages.values_view()[i].exchange
+    let fields: quic.h3.Fields = quic.h3.Fields.new()
+    let headers: reactor.http1.Headers = response.headers.clone()
+    // What was said of the connection, or of how a body is cut up, is this side's business alone.
+    relay.strip_hop_by_hop(mut headers)
+    for j in 0..headers.len() { let _ = try fields.add(std.text.from_utf8_lossy(headers.name_at(j)), headers.value_at(j)) }
+    let is_whole: bool = response.body is .Empty
+    if (try e.udp[0].web_respond(exchange, response.status, fields, is_whole)).is_err() {
+        // More fields than the browser takes.
+        e.udp[0].web_abort(exchange)
+        e.drop_page(number)
+        return
+    }
+    if is_whole { e.drop_page(number) } else { e.pages.with_value_mut(i) { page => page.has_answered = true } }
+}
+
+/// Moves the answer's body to the browser, as far as there is room.
+fn Edge.send_answer(mut e: Edge, number: u64) needs { World } {
+    let .Some(page) = e.pages.get_view(number) else { return }
+    if !page.has_answered { return }
+    let (asking, exchange): (reactor.Stream, quic.h3.Exchange) = (page.asking, page.exchange)
+    loop {
+        let piece: [u8] = e.l.input(asking)
+        let size: u64 = piece.len()
+        if size == 0 { return }
+        let .Ok(took) = (try e.udp[0].web_write(exchange, piece)) else { return }
+        e.l.skip(asking, took)
+        // `Writable` says when to go on.
+        if took < size { return }
+    }
+}
+
+/// The answer was read to its end.
+fn Edge.on_page_through(mut e: Edge, number: u64) needs { World } {
+    let .Some(page) = e.pages.get_view(number) else { return }
+    let _ = try e.udp[0].web_finish(page.exchange)
+    e.drop_page(number)
+}
+
+/// The answer broke off, or never came.
+fn Edge.on_page_broken(mut e: Edge, number: u64) needs { World } {
+    let .Some(page) = e.pages.get_view(number) else { return }
+    e.udp[0].web_abort(page.exchange)
+    e.drop_page(number)
+}
+
+/// Forgets a request, and ends whatever of it is still under way.
+fn Edge.drop_page(mut e: Edge, number: u64) needs { World } {
+    let .Some(page) = e.pages.remove(number) else { return }
+    let _ = e.page_of.remove(page.exchange)
+    if e.l.is_open(page.asking) { e.l.reset(page.asking) }
+}
+
+/// A browser's connection is over, and everything on it.
+priv fn Edge.on_browser_gone(mut e: Edge, conn: quic.Conn) needs { World } {
+    let pages: Vec<u64> = []
+    for number in e.pages.keys_view() {
+        if e.pages.get_view(number) is .Some(page) { if page.exchange.conn == conn { pages.push(number) } }
+    }
+    for number in pages { e.drop_page(number) }
+    e.on_sessions_gone(conn)
+}
+
+/// A stream whose carrier the edge is wants something moved.
+fn Edge.on_carry(mut e: Edge, stream: reactor.Stream) needs { World } {
+    if e.udp[0].carry(mut e.l, stream) { return }
+    let .Some(end) = e.ends.lookup(stream) else { return }
+    if e.l.is_carried(stream) {
+        e.pass(stream)
+        // There may be space for more from the other side now.
+        e.pass(end.other)
+        return
+    }
+    // The loop is through with it.
+    let _ = e.ends.remove(stream)
+    if !end.has_ended { e.l.carry_break(end.other, .Cancelled) }
+    e.l.carry_refused(end.other, .Cancelled)
+}
+
+/// Moves what one end wants sent into the other.
+priv fn Edge.pass(mut e: Edge, stream: reactor.Stream) {
+    let .Some(end) = e.ends.lookup(stream) else { return }
+    if end.has_ended { return }
+    loop {
+        let space: u64 = e.l.carry_space(end.other)
+        let out: [u8] = e.l.carry_out(stream)
+        if out.len() == 0 { break }
+        if space == 0 { return }
+        let count: u64 = if out.len() < space { out.len() } else { space }
+        let piece: Vec<u8> = out[..count].to_vec()
+        let took: u64 = e.l.carry_in(end.other, piece)
+        e.l.carried(stream, took)
+        if took == 0 { return }
+    }
+    match e.l.carry_out_end(stream) {
+        .Open => return,
+        .Finished => e.l.carry_end(end.other),
+        .Broken { cause } => e.l.carry_break(end.other, cause),
+    }
+    e.l.carried_end(stream)
+    e.ends.insert(stream, OtherEnd { other: end.other, has_ended: true })
+}
+
+// `quic.h3` asks for the endpoint beside itself.
+
+fn Udp.web_respond(mut u: Udp, x: quic.h3.Exchange, status: u16, fields: quic.h3.Fields, last: bool) needs { quic.Native } fails { quic.Refusal } {
+    u.web.respond(mut u.wire.endpoint, x, status, fields, last)?
+}
+
+priv fn Udp.web_read(mut u: Udp, x: quic.h3.Exchange, mut out: [u8]) -> quic.Read needs { quic.Native } fails { quic.Refusal } { u.web.read_body(mut u.wire.endpoint, x, mut out)? }
+
+priv fn Udp.web_write(mut u: Udp, x: quic.h3.Exchange, data: [u8]) -> u64 needs { quic.Native } fails { quic.Refusal } { u.web.write_body(mut u.wire.endpoint, x, data)? }
+
+priv fn Udp.web_finish(mut u: Udp, x: quic.h3.Exchange) needs { quic.Native } fails { quic.Refusal } { u.web.finish(mut u.wire.endpoint, x)? }
+
+priv fn Udp.web_abort(mut u: Udp, x: quic.h3.Exchange) needs { quic.Native } {
+    // One that is over already has nothing left to cut.
+    let _ = try u.web.abort(mut u.wire.endpoint, x)
+}
+
+fn Udp.web_accept(mut u: Udp, x: quic.h3.Exchange) needs { quic.Native } fails { quic.Refusal } { u.web.accept(mut u.wire.endpoint, x, quic.h3.Fields.new())? }
+
+priv fn Udp.carry(mut u: Udp, mut l: reactor.Loop<ingress.Who, ingress.Told>, stream: reactor.Stream) -> bool needs { quic.Native } { u.wire.carry(mut l, stream) }

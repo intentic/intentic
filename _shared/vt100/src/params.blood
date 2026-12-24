@@ -1,0 +1,109 @@
+/// The numbers of a control sequence: parameters apart by `;`, each of one or more numbers apart by `:`.
+namespace vt100
+
+/// What is past this many numbers is not looked at.
+priv const MOST: u64 = 32
+
+struct Params {
+    values: [u16; 32] = [0; 32]
+    /// How many numbers the parameter that begins here has.
+    counts: [u8; 32] = [0; 32]
+    len: u64 = 0
+    /// How many numbers of the last parameter are in, before its last one.
+    priv pending: u64 = 0
+    priv value: u16 = 0
+}
+
+fn Params.clear(mut p: Params) {
+    p.len = 0
+    p.pending = 0
+    p.value = 0
+}
+
+fn Params.digit(mut p: Params, digit: u8) {
+    if p.len == MOST { return }
+    let value: u64 = p.value.to_u64() * 10 + digit.to_u64()
+    p.value = if value > 65535 { 65535 } else { value.to_u16() }
+}
+
+/// A `:`, after which the same parameter goes on.
+fn Params.colon(mut p: Params) {
+    if p.len == MOST { return }
+    p.keep()
+    p.pending += 1
+}
+
+/// A `;`, or the end of the sequence.
+fn Params.end(mut p: Params) {
+    if p.len == MOST { return }
+    p.keep()
+    p.pending = 0
+}
+
+priv fn Params.keep(mut p: Params) {
+    p.counts[p.len - p.pending] = (p.pending + 1).to_u8()
+    p.values[p.len] = p.value
+    p.len += 1
+    p.value = 0
+}
+
+/// The next parameter from `at` on: where its numbers begin, and how many there are.
+fn Params.next(p: Params, mut at: u64) -> Option<(u64, u64)> {
+    if at >= p.len { return .None }
+    let from: u64 = at
+    let count: u64 = p.counts[from].to_u64()
+    at += count
+    .Some((from, count))
+}
+
+/// The first number of the `i`th parameter, or `otherwise` where there is none or it is 0.
+fn Params.number(p: Params, i: u64, otherwise: u64) -> u64 {
+    let at: u64 = 0
+    for _ in 0..i { let _ = p.next(mut at) }
+    let .Some((from, _)) = p.next(mut at) else { return otherwise }
+    let value: u64 = p.values[from].to_u64()
+    if value == 0 { otherwise } else { value }
+}
+
+/// The colour of a parameter like `38:5:n` or `38:2:r:g:b`: nothing when it is no such form, and no colour when a part of it
+/// is not one.
+fn Params.color_within(p: Params, from: u64, count: u64) -> Option<Option<Color>> {
+    let kind: u16 = p.values[from + 1]
+    if count == 3 && kind == 5 {
+        if byte_of(p.values[from + 2]) is .Some(index) { return .Some(.Some(.Index(index))) }
+        return .Some(.None)
+    }
+    if count == 5 && kind == 2 { return .Some(p.rgb(from + 2, from + 3, from + 4)) }
+    .None
+}
+
+/// The colour of parameters like `38;5;n` or `38;2;r;g;b`, from the one after the `38` on.
+fn Params.color_after(p: Params, mut at: u64) -> Option<Color> {
+    match p.next_single(mut at)? {
+        2 => {
+            let red: u64 = p.next_place(mut at)?
+            let green: u64 = p.next_place(mut at)?
+            let blue: u64 = p.next_place(mut at)?
+            p.rgb(red, green, blue)
+        },
+        5 => .Some(.Index(byte_of(p.next_single(mut at)?)?)),
+        _ => .None,
+    }
+}
+
+priv fn Params.next_single(p: Params, mut at: u64) -> Option<u16> {
+    let place: u64 = p.next_place(mut at)?
+    .Some(p.values[place])
+}
+
+/// Where the next parameter is, if it has one number.
+priv fn Params.next_place(p: Params, mut at: u64) -> Option<u64> {
+    let (from, count): (u64, u64) = p.next(mut at)?
+    if count == 1 { .Some(from) } else { .None }
+}
+
+priv fn Params.rgb(p: Params, red: u64, green: u64, blue: u64) -> Option<Color> {
+    .Some(.Rgb(byte_of(p.values[red])?, byte_of(p.values[green])?, byte_of(p.values[blue])?))
+}
+
+priv fn byte_of(value: u16) -> Option<u8> { if value > 255 { .None } else { .Some(value.to_u8()) } }

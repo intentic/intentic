@@ -1,0 +1,272 @@
+/// The doors that take a certificate: a netd over QUIC, a browser over HTTP/3 and WebTransport, and TLS ended here.
+namespace ingress.edge
+
+priv const EVERY: u64 = 1_000_000
+
+/// An edge with a UDP door, which it declares.
+priv fn with_quic() -> Scene needs { Theatre } fails { reactor.Failed, Unopened, awslc.Refused } {
+    let options: Options = alone()
+    options.transports = [.Quic, .H3, .WebTransport]
+    options.alt_svc = "h3=\":443\"; ma=60"
+    let s: Scene = scene(move options)?
+    errdefer s.shut()
+    s.with_udp()?
+    move s
+}
+
+/// Asks until the answer begins with `start`: a connection carries only once a probe proved it.
+priv fn Scene.until_answered(mut s: Scene, start: str) needs { Theatre } fails { reactor.Failed, Unopened } {
+    for _ in 0..200 {
+        if s.get(host_of(ID), "/")?.body.starts_with(start) { return }
+        s.settle()?
+    }
+    assert "$start never answered" == ""
+}
+
+priv fn Scene.hello(s: Scene, at: u64) -> Option<tunnel.quic.Hello> { if s.lines[at].greeting is .Some(greeting) { .Some(greeting.hello) } else { .None } }
+
+priv fn Scene.closed_with(s: Scene, at: u64) -> Option<u64> { if s.lines[at].ending is .Some(.Application { code, .. }) { .Some(code) } else { .None } }
+
+test "a netd over QUIC carries requests and upgrades, and is preferred while held" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = with_quic()?
+        defer s.shut()
+        let _ = s.dial_as(ID, "websocket", "a1", "rog")?
+        let line: u64 = s.dial_quic(grant(ID), "quic", "a1", "rog", EVERY)?
+        assert s.hello(line) == .Some(.Held)
+        s.until_answered("quic ")?
+        assert s.get(host_of(ID), "/health?x=1")?.body == "quic ${host_of(ID)}/health?x=1"
+        assert s.get(host_of(ID), "/workspace/media?path=a.mp4")?.body.starts_with("quic ")
+        let at: u64 = s.upgrade(host_of(ID), "/ws", "echo")?
+        assert s.is_echoed(at)?
+        assert s.send("POST", host_of(ID), "/x", [], Vec.filled(3 << 20, 121u8))?.status == 200
+        // It stays through the minutes, a probe answered every fifteen seconds.
+        s.pass(120 * SECOND)?
+        assert s.e.registry.lookup(ID, .Quic) is .Some(_)
+        // The socket was held all along, so the moment QUIC goes it carries everything, and what QUIC carried is cut.
+        let now: u64 = s.l.now()
+        s.lines[line].leave(now)
+        s.until("the connection to be dropped") { s => s.e.registry.lookup(ID, .Quic) is .None && s.callers[at].is_over }?
+        assert s.get(host_of(ID), "/health")?.body.starts_with("websocket ")
+        assert s.e.netds.len() == 0 && s.e.exchanges.len() == 0 && s.e.tunnels.len() == 1
+    } }
+}
+
+test "a hello without a valid grant is refused, and a newer connection displaces an older" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = with_quic()?
+        defer s.shut()
+        let stranger: [u8; 32] = [8; 32]
+        let refused: u64 = s.dial_quic(grant_by(stranger, ID), "stranger", "a1", "rog", EVERY)?
+        assert s.hello(refused) == .Some(.Refused) && s.e.registry.lookup(ID, .Quic) is .None
+        s.until("the refused connection to be closed") { s => s.lines[refused].ending is .Some(_) }?
+        assert s.closed_with(refused) == .Some(tunnel.quic.REFUSED)
+        let first: u64 = s.dial_quic(grant(ID), "first", "a1", "rog", EVERY)?
+        s.until_answered("first ")?
+        let _ = s.dial_quic(grant(ID), "second", "a1", "rog", EVERY)?
+        s.until("the first to be closed") { s => s.lines[first].ending is .Some(_) }?
+        assert s.closed_with(first) == .Some(tunnel.DISPLACED.to_u64())
+        s.until_answered("second ")?
+        assert s.e.netds.len() == 1
+    } }
+}
+
+test "a named netd over QUIC is refused while another copy holds the socket" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = with_quic()?
+        defer s.shut()
+        let _ = s.dial_as(ID, "socket", "a1", "rog (linux)")?
+        let copy: u64 = s.dial_quic(grant(ID), "copy", "b2", "omen", EVERY)?
+        assert s.lines[copy].greeting == .Some(tunnel.quic.Greeting { hello: .HeldElsewhere, holder: "rog (linux)" })
+        s.until("the copy's connection to be closed") { s => s.lines[copy].ending is .Some(_) }?
+        assert s.closed_with(copy) == .Some(tunnel.HELD_ELSEWHERE.to_u64())
+        assert s.e.registry.holding(ID, .Quic) is .None
+        // The holder's own QUIC connection is welcome, and carries requests once a probe proved it.
+        let own: u64 = s.dial_quic(grant(ID), "quic", "a1", "rog (linux)", EVERY)?
+        assert s.hello(own) == .Some(.Held)
+        s.until_answered("quic ")?
+    } }
+}
+
+test "a second live copy over a socket is refused naming the holder, and the holder keeps serving" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let holder: u64 = s.dial_as(ID, "first", "a1", "rog (linux)")?
+        let copy: u64 = s.dial_as(ID, "copy", "b2", "omen (windows)")?
+        assert s.refusal(copy) == 409
+        let .Some(refused) = s.sandboxes[copy].refused else { assert false }
+        assert refused.headers.text(tunnel.HOLDER_HEADER) == .Some("rog (linux)")
+        assert s.get(host_of(ID), "/")?.body.starts_with("first ") && s.sandboxes[holder].ended is .None
+        // Its own redial replaces it, as always.
+        let again: u64 = s.dial_as(ID, "again", "a1", "rog (linux)")?
+        s.until("the first to be displaced") { s => s.sandboxes[holder].ended is .Some(_) }?
+        assert s.sandboxes[holder].ended is .Some(.Closed { code: .Some(tunnel.DISPLACED), .. })
+        assert s.get(host_of(ID), "/")?.body.starts_with("again ")
+        // A netd from before instances names none, and the newest still wins against a named one during the roll.
+        let _ = s.dial(ID, "older")?
+        s.until("the named one to be displaced") { s => s.sandboxes[again].ended is .Some(_) }?
+        assert s.sandboxes[again].ended is .Some(.Closed { code: .Some(tunnel.DISPLACED), .. })
+    } }
+}
+
+// The 2026-10-05 half-dead path: QUIC's handshake and keep-alive crossed, streams did not, and QUIC outranked the socket.
+test "a QUIC connection that serves no probe never takes a request, and is demoted" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = with_quic()?
+        defer s.shut()
+        let _ = s.dial_as(ID, "socket", "a1", "rog")?
+        let line: u64 = s.dial_quic(grant(ID), "quic", "a1", "rog", 0)?
+        assert s.hello(line) == .Some(.Held)
+        s.until("the registration") { s => s.e.registry.holding(ID, .Quic) is .Some(_) }?
+        assert s.get(host_of(ID), "/")?.body.starts_with("socket ")
+        s.pass(tunnel.PROBE_PATIENCE + SECOND)?
+        s.until("the connection to be closed") { s => s.lines[line].ending is .Some(_) }?
+        assert s.closed_with(line) == .Some(tunnel.DEMOTED.to_u64())
+        assert s.e.registry.holding(ID, .Quic) is .None && s.e.netds.len() == 0
+    } }
+}
+
+test "a request that a stalled QUIC connection does not answer is carried by the socket" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = with_quic()?
+        defer s.shut()
+        let _ = s.dial_as(ID, "socket", "a1", "rog")?
+        // The probe that proves it, and one request.
+        let line: u64 = s.dial_quic(grant(ID), "quic", "a1", "rog", 2)?
+        s.until_answered("quic ")?
+        let at: u64 = s.call_at(s.port, asking("GET", host_of(ID), "/after-a-stall", []), [])
+        let upload: u64 = s.call_at(s.port, asking("POST", host_of(ID), "/upload", []), "once")
+        let answer: Answer = s.answer_within(at, 40 * SECOND)?
+        assert answer.body == "socket ${host_of(ID)}/after-a-stall"
+        assert s.closed_with(line) == .Some(tunnel.DEMOTED.to_u64())
+        // What cannot be sent twice is the browser's to send again.
+        let lost: Answer = s.answer_within(upload, SECOND)?
+        assert lost.status == 502 && lost.field("x-intentic-edge") == "dropped"
+        assert s.e.exchanges.len() == 0
+    } }
+}
+
+// Every stream the netd grants is in use: busy, not gone.
+test "a request beside more than a QUIC connection takes goes to the socket, and nothing is demoted" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = with_quic()?
+        defer s.shut()
+        let _ = s.dial_as(ID, "socket", "a1", "rog")?
+        let line: u64 = s.dial_quic(grant(ID), "quic", "a1", "rog", EVERY)?
+        s.until_answered("quic ")?
+        s.sandboxes[s.lines[line].of].daemon = .Endless
+        let open: u64 = 0
+        while open < 1100 {
+            let _ = s.call_at(s.port, asking("GET", host_of(ID), "/events", []), [])
+            open += 1
+            if open % 50 == 0 { s.settle()? }
+        }
+        s.settle()?
+        s.until("an answer to come by the socket") { s => s.callers.any({ each => std.text.from_utf8_lossy(each.body).starts_with("socket ") }) }?
+        assert s.e.registry.lookup(ID, .Quic) is .Some(_)
+    } }
+}
+
+test "the edge declares what it serves on every tunnel's answer and on its health" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let declaring: Scene = with_quic()?
+        defer declaring.shut()
+        let silent: Scene = scene(alone())?
+        defer silent.shut()
+        assert declaring.declared()? == .Some("quic, h3, webtransport")
+        assert silent.declared()? == .None
+        assert declaring.get("ingress.$ZONE", "/health")?.body.contains("\"transports\":[\"quic\",\"h3\",\"webtransport\"]")
+        assert declaring.get("ingress.$ZONE", "/health")?.field("alt-svc") == "h3=\":443\"; ma=60"
+        assert silent.get("ingress.$ZONE", "/health")?.body.contains("\"transports\":[]")
+    } }
+}
+
+/// What a tunnel door's answer declares.
+priv fn Scene.declared(mut s: Scene) -> Option<str> needs { Theatre } fails { reactor.Failed, Unopened } {
+    let request: reactor.http1.Request = asking("GET", "ingress.$ZONE", tunnel.PATH, [
+        ("connection", "Upgrade"), ("upgrade", "websocket"), ("sec-websocket-version", "13"), ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="), (tunnel.GRANT_HEADER, grant(ID)),
+    ])
+    let at: u64 = s.call_at(s.port, move request, [])
+    s.until("the door's answer") { s => s.callers[at].status != 0 }?
+    assert s.callers[at].status == 101
+    s.callers[at].headers.text(tunnel.TRANSPORTS_HEADER)
+}
+
+test "a browser over HTTP/3 reaches a sandbox down its tunnel" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = with_quic()?
+        defer s.shut()
+        let sandbox: u64 = s.dial(ID, "websocket")?
+        let tab: u64 = s.browse()?
+        let asked: u64 = s.ask_over(tab, "GET", host_of(ID), "/health?over=h3", [])?
+        let upload: u64 = s.ask_over(tab, "POST", host_of(ID), "/upload", Vec.filled(10_000, 121u8))?
+        let nobody: u64 = s.ask_over(tab, "GET", host_of(OTHER), "/", [])?
+        let nowhere: u64 = s.ask_over(tab, "CONNECT", host_of(ID), "/", [])?
+        s.until("the answers") { s => [asked, upload, nobody, nowhere].all({ each => s.tabs[tab].over.index_of_opt(each) is .Some(_) }) }?
+        assert s.is_ok(tab, asked) && s.tabs[tab].text(asked).contains("websocket ${host_of(ID)}/health?over=h3")
+        assert s.is_ok(tab, upload)
+        // A sandbox with no tunnel is refused over HTTP/3 in the words TCP uses.
+        assert !s.is_ok(tab, nobody) && s.tabs[tab].text(nobody).contains("sandbox-$OTHER")
+        assert !s.is_ok(tab, nowhere)
+        s.until("nothing to be left of them") { s => s.e.pages.len() == 0 && s.e.ends.len() == 0 && s.e.exchanges.len() == 0 }?
+        // A browser that leaves in the middle of an answer ends it at the daemon.
+        s.sandboxes[sandbox].daemon = .Endless
+        let endless: u64 = s.ask_over(tab, "GET", host_of(ID), "/events", [])?
+        s.until("the answer to begin") { s => s.tabs[tab].text(endless).contains("data: open") }?
+        s.tabs[tab].cancel(endless)?
+        s.until("the daemon's answer to be cut") { s => s.sandboxes[sandbox].cut == 1 }?
+        let again: u64 = s.ask_over(tab, "GET", host_of(ID), "/events", [])?
+        s.until("the answer to begin") { s => s.tabs[tab].text(again).contains("data: open") }?
+        let now: u64 = s.l.now()
+        s.tabs[tab].leave(now)
+        s.until("everything of it to be gone") { s => s.sandboxes[sandbox].cut == 2 && s.e.pages.len() == 0 && s.e.ends.len() == 0 && s.e.exchanges.len() == 0 }?
+    } }
+}
+
+/// Asks for a WebTransport session, and answers its stream.
+fn Scene.session(mut s: Scene, tab: u64, host: str, path: str) -> u64 needs { Theatre } fails { reactor.Failed, Unopened, quic.Refusal } {
+    let head: Vec<u8> = head_frame([(":method", "CONNECT"), (":protocol", "webtransport"), (":scheme", "https"), (":authority", host.clone()), (":path", path.clone())])
+    let stream: u64 = s.tabs[tab].open(false, head, false)?
+    s.until("the session's answer") { s => s.tabs[tab].heard.index_of_opt(stream) is .Some(_) }?
+    stream
+}
+
+/// Opens a stream on a session and writes a request on it as HTTP/1.1.
+priv fn Scene.write_on(mut s: Scene, tab: u64, session: u64, request: str) -> u64 needs { quic.Native } fails { quic.Refusal } {
+    let bytes: Vec<u8> = [0x40, 0x41, session.to_u8()]
+    bytes.push_bytes(request)
+    s.tabs[tab].open(false, bytes, false)?
+}
+
+test "each stream of a WebTransport session reaches the session's sandbox as HTTP/1.1" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = with_quic()?
+        defer s.shut()
+        let _ = s.dial(ID, "websocket")?
+        let tab: u64 = s.browse()?
+        let elsewhere: u64 = s.session(tab, host_of(ID), "/elsewhere")?
+        let doorstep: u64 = s.session(tab, "ingress.$ZONE", browser_wire.WEBTRANSPORT_PATH)?
+        assert !s.is_ok(tab, elsewhere) && !s.is_ok(tab, doorstep)
+        let session: u64 = s.session(tab, host_of(ID), browser_wire.WEBTRANSPORT_PATH)?
+        assert s.is_ok(tab, session)
+        // The host a stream writes names another sandbox; it still reaches only the session's.
+        let plain: u64 = s.write_on(tab, session, "GET http://${host_of(OTHER)}/health?over=wt HTTP/1.1\r\nHost: ${host_of(OTHER)}\r\n\r\n")?
+        s.until("an answer") { s => s.tabs[tab].text(plain).contains("websocket ") }?
+        assert s.tabs[tab].text(plain).starts_with("HTTP/1.1 200") && s.tabs[tab].text(plain).ends_with("websocket ${host_of(ID)}/health?over=wt")
+        let terminal: u64 = s.write_on(tab, session, "GET /ws HTTP/1.1\r\nHost: x\r\nConnection: upgrade\r\nUpgrade: echo\r\n\r\n")?
+        s.until("the upgrade") { s => s.tabs[tab].text(terminal).ends_with("\r\n\r\n") }?
+        assert s.tabs[tab].text(terminal).starts_with("HTTP/1.1 101")
+        s.tabs[tab].say(terminal, "keys", false)?
+        s.until("the echo") { s => s.tabs[tab].text(terminal).ends_with("keys") }?
+        // Streams never queue behind each other.
+        let beside: u64 = s.write_on(tab, session, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")?
+        s.until("an answer beside it") { s => s.tabs[tab].text(beside).starts_with("HTTP/1.1 200") }?
+        // The session ends, and what was on it.
+        s.tabs[tab].say(session, "", true)?
+        s.until("its streams to be gone") { s => s.e.sessions.len() == 0 && s.e.pins.len() == 0 && s.e.exchanges.len() == 0 }?
+        // Its connection takes another.
+        let next: u64 = s.session(tab, host_of(ID), browser_wire.WEBTRANSPORT_PATH)?
+        assert s.is_ok(tab, next)
+    } }
+}

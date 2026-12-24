@@ -1,0 +1,374 @@
+/// A virtual desktop for a computer with no display at all (a server on a text console, a machine nobody is logged in to
+/// graphically): remoted starts an X server of its own, Xvfb (or Xorg with the dummy driver where Xvfb is absent), and on it
+/// the desktop session installed on the machine, else a window manager there is, as the user remoted runs as. It is streamed
+/// exactly as castd streams the sandbox's own desktop: XDamage capture read in place from Xvfb's `-shmem` framebuffer, and
+/// RandR resizing to the driving viewer's box.
+///
+/// The desktop outlives its viewers: a person who closes the tab finds their windows where they left them. It ends with
+/// remoted (the agent stopping it when the last remote switch goes off), or when its session exits (the person logged out),
+/// after which the next viewer starts a fresh one.
+namespace remoted.media.virtual
+
+/// What a desktop takes of this computer. The thread that starts one has to last as long as it.
+pub bundle System = {
+    remoted.media.desk.Native, terminals.Native, awslc.Native, cast.x11.Native, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Dns,
+    std.sys.Clock, std.Log,
+}
+
+/// The largest screen a viewer's box may make the desktop: Xvfb's framebuffer is allocated at it (33 MB), and every smaller
+/// size is a RandR mode within it.
+pub const LARGEST: cast.geometry.Size = cast.geometry.Size { w: 3840, h: 2160 }
+
+/// The size the desktop starts at, before a viewer says its own.
+pub const FIRST: cast.geometry.Size = cast.geometry.Size { w: 1920, h: 1080 }
+
+/// The display numbers a virtual desktop takes.
+priv const NUMBER_FIRST: u64 = 90
+priv const NUMBER_END: u64 = 200
+
+priv const HERE: str = "remoted::media::linux::desktop"
+
+/// The RandR client whose modes the desktop's sizes are: kept for the desktop's life, since the server reverts a client's
+/// modes when it disconnects. The task that shows the desktop resizes it.
+pub linear struct Randr { priv held: std.sync.Shared<std.sync.Mutex<cast.x11.Resizer>> }
+
+pub fn Randr.share(r: Randr) -> Randr { Randr { held: std.sync.Shared.share(r.held) } }
+
+pub fn Randr.release(move r: Randr) needs { std.sys.Net, std.sys.Poll } {
+    let Randr { held } = move r
+    std.sync.Shared.release_mutex_with(move held) { move resizer => resizer.close() }
+}
+
+pub fn Randr.limits(r: Randr) -> cast.geometry.ResizeLimits { std.sync.Shared.with_mutex(r.held) { mut one => one.limits() } }
+
+pub fn Randr.resize(r: Randr, size: cast.geometry.Size) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let done: std.Result<(), cast.x11.wire.Error> = std.sync.Shared.with_mutex(r.held) { mut one => try one.resize(size) }
+    done?
+}
+
+/// A virtual desktop remoted started: its X server and session.
+pub linear struct Desktop {
+    pub display: cast.x11.Display
+    number: u64
+    server: remoted.media.desk.Child
+    session: remoted.media.desk.Child
+    pub randr: Randr
+    folder: str
+}
+
+/// The files of display `number`: its cookie, the server's own words, the session's, and what Xorg is given and writes.
+priv fn files(folder: str, number: u64) -> [str; 5] {
+    [
+        "$folder/Xauthority-$number", "$folder/$number.log", "$folder/session-$number.log", "$folder/xorg-dummy-$number.conf",
+        "$folder/Xorg-$number.log",
+    ]
+}
+
+priv fn remove(file: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(file) }
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exists(path)).ok() ?? false }
+
+/// How many display numbers are tried when another program takes the one that was free a moment before.
+priv const TRIES: u64 = 10
+/// After how long no other is tried.
+priv const PATIENCE: u64 = 15_000_000_000
+
+/// Why there is no desktop. `is_taken`: another X server was faster to the display's number, so the next one may do.
+struct Failed { why: str, is_taken: bool = false }
+
+/// Starts the X server and the session, and waits (10 s at most, or until `is_over`) for the server to take connections. Why
+/// not, in words for the viewer who asked.
+pub fn start(plan: Plan, places: Places, is_over: || -> bool) -> std.Result<Desktop, str> needs { System } {
+    let began: u64 = std.sys.Clock.now()
+    let folder: str = own_folder(places)
+    if remoted.media.desk.make_own_folder(folder) is .Some(why) { return .Err(why) }
+    forget_stale(folder)
+    let from: u64 = NUMBER_FIRST
+    for i in 0..TRIES {
+        let .Some(number) = free_display(from) else { break }
+        let display: cast.x11.Display = cast.x11.Display { name: ":$number", authority: .Some(files(folder, number)[0].clone()) }
+        let made: std.Result<Desktop, Failed> = start_on(plan, display, number, folder, is_over)
+        match move made {
+            .Err(failed) => {
+                for file in files(folder, number) { remove(file) }
+                if i + 1 == TRIES || !failed.is_taken || std.sys.Clock.now() - began > PATIENCE { return .Err(failed.why) }
+                from = number + 1
+            },
+            .Ok(d) => {
+                let took: u64 = (std.sys.Clock.now() - began) / 1_000_000
+                remoted.log.info(HERE, "virtual desktop :$number started: ${plan.session} on ${plan.server.name()} in $took ms")
+                return .Ok(move d)
+            },
+        }
+    }
+    .Err("no free X display number between :90 and :199")
+}
+
+priv fn start_on(plan: Plan, display: cast.x11.Display, number: u64, folder: str, is_over: || -> bool) -> std.Result<Desktop, Failed>
+    needs { System } {
+    if write_authority(display.authority ?? "", number) is .Some(why) { return .Err(Failed { why }) }
+    let server: remoted.media.desk.Child = match move start_server(plan, display, number, folder) {
+        .Ok(server) => move server,
+        .Err(why) => return .Err(Failed { why }),
+    }
+    if wait_for_server(display, number, server, "$folder/$number.log", is_over) is .Some(failed) {
+        server.end()
+        return .Err(failed)
+    }
+    if plan.server is .Xvfb(_) && cast.x11.free_with_server(server.pid.to_u32()) == 0 {
+        remoted.log.warn(HERE, "virtual desktop :$number: its screen will stay in memory once it ends")
+    }
+    let opened: std.Result<cast.x11.Resizer, cast.x11.wire.Error> = try cast.x11.Resizer.open(display, .Some(LARGEST))
+    let resizer: cast.x11.Resizer = match move opened {
+        .Ok(resizer) => move resizer,
+        .Err(e) => {
+            server.end()
+            return .Err(Failed { why: "the virtual desktop cannot be resized: ${e.words()}" })
+        },
+    }
+    if (try resizer.resize(FIRST)).err() is .Some(e) {
+        remoted.log.warn(HERE, "virtual desktop: resizing to ${FIRST.w}x${FIRST.h} failed: ${e.words()}")
+    }
+    match move start_session(plan, display, "$folder/session-$number.log") {
+        .Ok(session) => .Ok(Desktop {
+            display: display.clone(), number, server: move server, session: move session,
+            randr: Randr { held: std.sync.Shared.new_mutex<cast.x11.Resizer>(move resizer) }, folder: folder.clone(),
+        }),
+        .Err(why) => {
+            resizer.close()
+            server.end()
+            .Err(Failed { why })
+        },
+    }
+}
+
+/// Whether the X server and the session both still run.
+pub fn Desktop.is_alive(d: Desktop) -> bool needs { remoted.media.desk.Native } { d.server.is_running() && d.session.is_running() }
+
+/// Ends the session and everything in its group, then the server; X clients the group missed end with the server's
+/// connections. SIGTERM first: an X server killed outright leaves its lock file and socket in /tmp behind it.
+pub fn Desktop.end(move d: Desktop) needs { System } {
+    let Desktop { display: _, number, server, session, randr, folder } = move d
+    session.signal_all(remoted.media.desk.TERM)
+    server.signal(remoted.media.desk.TERM)
+    let until: u64 = std.sys.Clock.now() + 3_000_000_000
+    let _ = session.wait(left_ms(until))
+    let _ = server.wait(left_ms(until))
+    session.signal_all(remoted.media.desk.KILL)
+    // Its number is another's as soon as it is gone, whose files these would be then.
+    let is_killed: bool = server.is_running() && lock_owner(number) == .Some(server.pid.to_u32())
+    server.free()
+    session.free()
+    randr.release()
+    // What the server leaves in /tmp when it does not get to clean up.
+    if is_killed {
+        remove("/tmp/.X$number-lock")
+        remove("/tmp/.X11-unix/X$number")
+    }
+    for file in files(folder, number) { remove(file) }
+    // It goes with the last desktop's files.
+    let _ = try std.sys.Fs.remove(folder)
+    remoted.log.info(HERE, "virtual desktop :$number ended")
+}
+
+priv fn left_ms(until: u64) -> u32 needs { std.sys.Clock } { (until.saturating_sub(std.sys.Clock.now()) / 1_000_000).to_u32() }
+
+/// Where the desktop's cookie and configuration live: `$XDG_RUNTIME_DIR/intentic-remoted`, else a directory of this user's
+/// in /tmp; 0700 either way.
+fn own_folder(places: Places) -> str needs { remoted.media.desk.Native } {
+    match places.runtime {
+        .Some(runtime) if !runtime.is_empty() => std.path.join(runtime, "intentic-remoted"),
+        _ => "/tmp/intentic-remoted-${remoted.media.desk.own_uid()}",
+    }
+}
+
+/// Removes what a remoted that did not end cleanly left in its directory: cookies and logs of displays no longer served.
+fn forget_stale(folder: str) needs { remoted.media.desk.Native, std.sys.Fs } {
+    for entry in (try std.sys.Fs.list(folder)).ok() ?? [] {
+        let .Some(number) = number_of(entry.name) else { continue }
+        if is_free(number) { remove("$folder/${entry.name}") }
+    }
+}
+
+/// The display a file of `files` is about.
+fn number_of(name: str) -> Option<u64> {
+    for (before, after) in [("Xauthority-", ""), ("session-", ".log"), ("xorg-dummy-", ".conf"), ("Xorg-", ".log"), ("", ".log")] {
+        if name.len() <= before.len() + after.len() || !name.starts_with(before) || !name.ends_with(after) { continue }
+        let digits: str = name[before.len()..name.len() - after.len()].clone()
+        if (try std.num.parse_u64(digits)).ok() is .Some(number) && "$number" == digits { return .Some(number) }
+    }
+    .None
+}
+
+/// The first display number from `from` on that no X server has.
+priv fn free_display(from: u64) -> Option<u64> needs { remoted.media.desk.Native, std.sys.Fs } {
+    for n in from..NUMBER_END { if is_free(n) { return .Some(n) } }
+    .None
+}
+
+/// Whether no X server has the display number `n`. One that was killed leaves its lock file and its socket, which the next on
+/// its number replaces when they are its own user's.
+fn is_free(n: u64) -> bool needs { remoted.media.desk.Native, std.sys.Fs } {
+    let lock: str = "/tmp/.X$n-lock"
+    if !is_there(lock) { return !is_there("/tmp/.X11-unix/X$n") }
+    lock_owner(n) is .Some(pid) && !is_there("/proc/$pid") &&
+        remoted.media.desk.owner_of(lock) == .Some(remoted.media.desk.own_uid())
+}
+
+/// The X server that says it has the display number `n`.
+priv fn lock_owner(n: u64) -> Option<u32> needs { std.sys.Fs } {
+    try std.num.parse_u32(((try std.sys.Fs.read_text("/tmp/.X$n-lock")).ok() ?? "").trim())
+}
+
+/// Writes a new file that this user alone may read, whatever stood at its place. Why not, when it cannot.
+priv fn write_new(file: str, bytes: [u8]) -> Option<str> needs { std.sys.Fs } {
+    remove(file)
+    let opened: std.Result<std.os.Fd, std.sys.IoError> =
+        try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(file), .CreateNew, 0o600)
+    match move opened {
+        .Err(e) => .Some("$file: ${e.kind.message()}"),
+        .Ok(fd) => {
+            let written: std.Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, bytes)
+            std.sys.Fs.close_quiet(move fd)
+            if written is .Err(e) { .Some("$file: ${e.kind.message()}") } else { .None }
+        },
+    }
+}
+
+/// A cookie file for display `number` with a fresh random MIT-MAGIC-COOKIE-1. Why it was not written, when it was not.
+fn write_authority(file: str, number: u64) -> Option<str> needs { std.sys.Fs, awslc.Native } {
+    let cookie: [u8; 16] = [0; 16]
+    if (try awslc.random_into(mut cookie)).is_err() { return .Some("the system gives no random bytes") }
+    let host: str = ((try std.sys.Fs.read_text("/proc/sys/kernel/hostname")).ok() ?? "").trim()
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    // FamilyLocal: an entry for this host's own connections.
+    bytes.push_u16_be(256)
+    for part in [std.bytes.of_str(host), std.bytes.of_str("$number"), std.bytes.of_str("MIT-MAGIC-COOKIE-1"), cookie.to_vec()] {
+        bytes.push_u16_be(part.len().to_u16())
+        bytes.push_bytes(part)
+    }
+    write_new(file, bytes)
+}
+
+priv fn start_server(plan: Plan, display: cast.x11.Display, number: u64, folder: str) -> std.Result<remoted.media.desk.Child, str>
+    needs { System } {
+    let authority: str = (display.authority ?? "").clone()
+    let args: Vec<str> = match plan.server {
+        // `-shmem`: the framebuffer is read in place from this segment.
+        .Xvfb(xvfb) => [
+            xvfb.clone(), display.name.clone(), "-screen", "0", "${LARGEST.w}x${LARGEST.h}x24", "-shmem", "-nolisten", "tcp", "-noreset",
+            "-dpi", "96", "-auth", authority,
+        ],
+        .XorgDummy(xorg) => {
+            let config: str = "$folder/xorg-dummy-$number.conf"
+            if write_new(config, std.bytes.of_str(dummy_config())) is .Some(why) { return .Err(why) }
+            [
+                xorg.clone(), display.name.clone(), "-noreset", "-nolisten", "tcp", "-auth", authority, "-logfile", "$folder/Xorg-$number.log",
+                "-config", config,
+            ]
+        },
+    }
+    match move remoted.media.desk.start(remoted.media.desk.Launch { args, log: "$folder/$number.log" }) {
+        .Ok(child) => .Ok(move child),
+        .Err(why) => .Err("the X server did not start: $why"),
+    }
+}
+
+fn dummy_config() -> str {
+    let lines: Vec<str> = [
+        "Section \"Device\"", "  Identifier \"remoted\"", "  Driver \"dummy\"", "  VideoRam 256000", "EndSection",
+        "Section \"Monitor\"", "  Identifier \"remoted\"", "  HorizSync 5.0-1000.0", "  VertRefresh 5.0-200.0", "EndSection",
+        "Section \"Screen\"", "  Identifier \"remoted\"", "  Device \"remoted\"", "  Monitor \"remoted\"", "  DefaultDepth 24",
+        "  SubSection \"Display\"", "    Depth 24", "    Virtual ${LARGEST.w} ${LARGEST.h}", "  EndSubSection", "EndSection", "",
+    ]
+    std.text.join(lines, "\n")
+}
+
+/// Waits for the server to take a connection with the cookie, or to exit. None once it takes one.
+priv fn wait_for_server(
+    display: cast.x11.Display, number: u64, server: remoted.media.desk.Child, log: str, is_over: || -> bool,
+) -> Option<Failed> needs { System } {
+    let until: u64 = std.sys.Clock.now() + 10_000_000_000
+    // The server's readiness is looked at. Its own signal (`-displayfd`) makes it skip its /tmp/.X<n>-lock, which
+    // free_display and forget_stale go by.
+    loop {
+        if server.wait(50) is .Some(how) {
+            let (said, is_taken): (str, bool) = last_words(lines_of(log))
+            return .Some(Failed { why: "the X server exited (${how.words()}): $said", is_taken })
+        }
+        let has_socket: bool = remoted.media.seat.display_exists(display.name)
+        // A server that waits for another's lock, or lost the number to one that found the same stale lock, runs on.
+        let is_theirs: bool = lock_owner(number) is .Some(pid) && pid != server.pid.to_u32() && is_there("/proc/$pid")
+        if has_socket {
+            let tried: std.Result<cast.x11.Connection, cast.x11.wire.Error> = try cast.x11.connect(display)
+            if move tried is .Ok(c) {
+                c.close()
+                return .None
+            }
+            if is_theirs { return .Some(Failed { why: "another X server took the display ${display.name}", is_taken: true }) }
+        }
+        if is_over() { return .Some(Failed { why: "remoted stopped" }) }
+        if std.sys.Clock.now() > until {
+            return .Some(Failed { why: "the X server did not take connections within 10 s", is_taken: is_theirs || !has_socket })
+        }
+    }
+}
+
+/// The lines of a program's words that say anything.
+priv fn lines_of(log: str) -> Vec<str> needs { std.sys.Fs } {
+    let said: Vec<str> = []
+    let read: std.Result<std.bytes.Bytes, std.sys.IoError> = try std.sys.Fs.read_regular_bounded(log, 1024 * 1024)
+    let .Ok(bytes) = move read else { return said }
+    for line in std.text.from_utf8_lossy(bytes).lines() { if !line.trim().is_empty() { said.push(line.clone()) } }
+    said
+}
+
+priv fn last_of(said: Vec<str>, count: u64) -> str { std.text.join(said[said.len().saturating_sub(count)..].to_vec(), " / ") }
+
+/// Why an X server exited, of what it wrote (after its `Fatal server error:` come lines about its cleaning up), and whether
+/// that is another server with its display's number.
+fn last_words(said: Vec<str>) -> (str, bool) {
+    let .Some(at) = said.find_index({ line => line.trim() == "Fatal server error:" }) else { return (last_of(said, 3), false) }
+    let fatal: Vec<str> = []
+    for line in said[at + 1..] {
+        let words: str = (line.trim().strip_prefix("(EE)") ?? line.trim()).trim()
+        if words.is_empty() { break }
+        fatal.push(words)
+    }
+    let is_taken: bool = fatal.find_index({ line =>
+        line.contains("Server is already active") || line.contains("Cannot establish any listening sockets")
+    }) is .Some(_)
+    (std.text.join(fatal, " / "), is_taken)
+}
+
+/// How long a session has to stay up before it counts as started: a window manager missing its theme (openbox) or a session
+/// missing its bus exits within a few hundred milliseconds.
+priv const SESSION_SETTLES_MS: u32 = 800
+
+/// The session, once it lasted a moment; one that exited sooner is an error with its own last words.
+priv fn start_session(plan: Plan, display: cast.x11.Display, log: str) -> std.Result<remoted.media.desk.Child, str> needs { System } {
+    let args: Vec<str> = []
+    // startxfce4 starts a bus of its own when there is none; the rest are given one.
+    if plan.bus is .Some(bus) && !plan.command[0].ends_with("/startxfce4") {
+        args.push(bus.clone())
+        args.push("--")
+    }
+    for word in plan.command { args.push(word.clone()) }
+    let env: Vec<str> = [
+        "DISPLAY=${display.name}", "XAUTHORITY=${display.authority ?? ""}", "XDG_SESSION_TYPE=x11", "WAYLAND_DISPLAY",
+        "DBUS_SESSION_BUS_ADDRESS", "SESSION_MANAGER",
+    ]
+    let home: str = remoted.media.seat.home_of(remoted.media.desk.own_uid()) ?? ""
+    if !home.is_empty() { env.push("HOME=$home") }
+    let words: str = std.text.join(args, " ")
+    match move remoted.media.desk.start(remoted.media.desk.Launch { args, env, folder: home, log: log.clone(), leads: true }) {
+        .Err(why) => .Err("the desktop session ($words) did not start: $why"),
+        .Ok(session) => {
+            let .Some(how) = session.wait(SESSION_SETTLES_MS) else { return .Ok(move session) }
+            session.signal_all(remoted.media.desk.KILL)
+            session.free()
+            let said: str = last_of(lines_of(log), 2)
+            .Err("the desktop session (${plan.session}) exited at once (${how.words()})${if said.is_empty() { "" } else { ": $said" }}")
+        },
+    }
+}

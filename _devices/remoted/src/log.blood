@@ -1,0 +1,178 @@
+/// remoted's own log on stderr, in the lines and under the filter (`RUST_LOG`) of the Rust crate `tracing`, which
+/// the machine agent keeps and people search: `[2026-12-23T04:30:56Z WARN  remoted::config] what happened`.
+namespace remoted.log
+
+/// What is written where `RUST_LOG` is not set.
+pub const DEFAULT: str = "info"
+
+/// How much of the log is written: `info`, `off`, `warn,remoted::config=debug`. The longest name that begins an event's own
+/// decides, and a filter that names only others silences it.
+pub struct Filter {
+    priv rules: Vec<Rule>
+    /// Only what holds this is written, `info/uplink`.
+    priv has: str = ""
+}
+
+priv struct Rule {
+    name: str
+    /// How chatty an event may be: 0 for nothing, 1 for errors alone, up to 5 for everything.
+    most: u8
+}
+
+/// A part that means nothing is left out and named in `ignored`. With none left, errors alone are written.
+pub fn Filter.parse(text: str, mut ignored: Vec<str>) -> Filter {
+    let (rules, has): (str, str) = match (try text.split_once("/")).ok() {
+        .Some(parts) => (parts.before.clone(), parts.after.clone()),
+        .None => (text.clone(), ""),
+    }
+    if has.contains("/") {
+        ignored.push(text.clone())
+        return Filter { rules: [Rule { name: "", most: 1 }] }
+    }
+    let filter: Filter = Filter { rules: [], has }
+    for part in rules.split(",") {
+        let rule: str = part.trim().clone()
+        if rule.is_empty() { continue }
+        match (try rule.split_once("=")).ok() {
+            .None => if chattiness(rule) is .Some(most) { filter.put("", most) } else { filter.put(rule, 5) },
+            .Some(sides) => if sides.after.is_empty() {
+                filter.put(sides.before, 5)
+            } else if chattiness(sides.after) is .Some(most) {
+                filter.put(sides.before, most)
+            } else {
+                ignored.push(sides.after.clone())
+            },
+        }
+    }
+    if filter.rules.is_empty() { filter.put("", 1) }
+    filter
+}
+
+priv fn Filter.put(mut f: Filter, name: str, most: u8) {
+    for rule in mut f.rules {
+        if rule.name == name {
+            rule.most = most
+            return
+        }
+    }
+    f.rules.push(Rule { name: name.clone(), most })
+}
+
+/// Nothing is written.
+pub fn Filter.silent() -> Filter { Filter { rules: [Rule { name: "", most: 0 }] } }
+
+pub fn Filter.of_environment() -> Filter needs { std.sys.Env, std.sys.Stdio } {
+    let ignored: Vec<str> = []
+    let filter: Filter = Filter.parse(std.sys.Env.var("RUST_LOG") ?? DEFAULT, mut ignored)
+    for part in ignored { std.sys.Stdio.eprintln("warning: invalid logging spec '${part}', ignoring it") }
+    filter
+}
+
+pub fn Filter.allows(f: Filter, level: std.log.Level, name: str) -> bool {
+    let best: Option<u64> = .None
+    let most: u8 = 0
+    for rule in f.rules {
+        if !name.starts_with(rule.name) { continue }
+        if best is .Some(length) && rule.name.len() < length { continue }
+        best = .Some(rule.name.len())
+        most = rule.most
+    }
+    rank(level) <= most
+}
+
+priv fn chattiness(name: str) -> Option<u8> {
+    match std.text.ascii_lower_str(name) {
+        "off" => .Some(0),
+        "error" => .Some(1),
+        "warn" => .Some(2),
+        "info" => .Some(3),
+        "debug" => .Some(4),
+        "trace" => .Some(5),
+        _ => .None,
+    }
+}
+
+priv fn rank(level: std.log.Level) -> u8 {
+    match level { .Error => 1, .Warn => 2, .Info => 3, .Debug => 4, .Trace => 5 }
+}
+
+/// The screen engine's packages name no part of a program in what they log.
+priv const ENGINE: str = "cast_core"
+
+priv fn named(target: str) -> str { if target.is_empty() { ENGINE } else { target.clone() } }
+
+pub layer Stderr(move filter: Filter): std.Log needs { std.sys.Stdio, std.sys.Clock } {
+    fn enabled(level: std.log.Level, target: str) -> bool { filter.allows(level, named(target)) }
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        if !filter.allows(level, named(target)) || !msg.contains(filter.has) { return }
+        // A log nobody can take any more is no reason to stop.
+        let _ = (try std.sys.Stdio.write_err_bytes(line(std.sys.Clock.wall(), level, named(target), msg))).is_ok()
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}
+
+/// The same, and with an agent that adopts remoted each record is kept for it too: it keeps remoted's lines in its own log
+/// (`remoted.adoption.pass_logs`). The event loop takes them after every turn, so what is kept is what one turn logged.
+pub layer Both(move filter: Filter, kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>, is_adopted: bool): std.Log needs { std.sys.Stdio, std.sys.Clock } {
+    fn enabled(level: std.log.Level, target: str) -> bool { filter.allows(level, named(target)) }
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        if !filter.allows(level, named(target)) || !msg.contains(filter.has) { return }
+        let record: str = line(std.sys.Clock.wall(), level, named(target), msg)
+        let _ = (try std.sys.Stdio.write_err_bytes(record)).is_ok()
+        if is_adopted { std.sync.Shared.with_mutex<Vec<str>, ()>(kept, |mut all: Vec<str>| -> () { all.push(record.clone()) }) }
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}
+
+/// The lines logged since the last call, those with nothing in them left out.
+pub fn taken(kept: std.sync.Shared<std.sync.Mutex<Vec<str>>>) -> Vec<str> {
+    let records: Vec<str> = std.sync.Shared.with_mutex<Vec<str>, Vec<str>>(kept, |mut all: Vec<str>| -> Vec<str> { std.mem.take(mut all) })
+    let lines: Vec<str> = []
+    for record in records {
+        for part in record.split("\n") { if !part.trim().is_empty() { lines.push(part.clone()) } }
+    }
+    lines
+}
+
+/// The log of a process nobody has a terminal of: a file, whose name ending in `.1` holds what came before once it is large.
+pub layer ToFile(move filter: Filter, path: str): std.Log needs { std.sys.Fs, std.sys.Clock } {
+    fn enabled(level: std.log.Level, target: str) -> bool { filter.allows(level, named(target)) }
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        if !filter.allows(level, named(target)) || !msg.contains(filter.has) { return }
+        let _ = (try append(path, line(std.sys.Clock.wall(), level, named(target), msg))).is_ok()
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}
+
+/// How large the file grows before it is set aside.
+pub const FILE_MOST: u64 = 2 << 20
+
+priv fn append(path: str, record: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let is_large: bool = (try std.sys.Fs.stat(path)).ok() is .Some(meta) && meta.len > FILE_MOST
+    if is_large { std.sys.Fs.rename(path, "$path.1")? }
+    let file: std.os.Fd = std.sys.Fs.open(path, .Append)?
+    let written = try std.sys.Fs.write_all(file, std.bytes.of_str(record))
+    std.sys.Fs.close(move file)?
+    written?
+}
+
+/// One record. The lines after its first are set in, so each record is known by its bracket.
+pub fn line(at: std.time.Timestamp, level: std.log.Level, target: str, message: str) -> str {
+    let name: str = match level { .Error => "ERROR", .Warn => "WARN ", .Info => "INFO ", .Debug => "DEBUG", .Trace => "TRACE" }
+    let out: str = "[${std.time.format_civil(std.time.utc(at), "%FT%T")}Z $name $target] "
+    let is_first: bool = true
+    for part in message.split("\n") {
+        if !is_first { out.push("\n    ") }
+        is_first = false
+        out.push(part)
+    }
+    out.push("\n")
+    out
+}
+
+pub fn error(target: str, text: str) needs { std.Log } { std.Log.log(.Error, target, text) }
+pub fn warn(target: str, text: str) needs { std.Log } { std.Log.log(.Warn, target, text) }
+pub fn info(target: str, text: str) needs { std.Log } { std.Log.log(.Info, target, text) }

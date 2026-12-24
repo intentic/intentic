@@ -1,0 +1,133 @@
+namespace ic.engine.relay
+
+/// A pipe a relay listens on.
+priv layer Listened: docker_host.engine_pipe.Pipes { fn present(path: str) -> bool { true } }
+
+/// Our engine's record, and an ic at `/ic.exe`. Answers the name its relay copy has, whose relay will say `says`.
+priv fn an_ic(bytes: [u8], says: str) -> str
+    needs { awslc.Native, bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    ic.engine.fake.put("/ic.exe", bytes)?
+    let name = "ic-${ic.util.sha256_hex(bytes)[..12]}.exe"
+    let said = std.bytes.of_str(says)
+    bounded.Script.on_events(ic.files.join(home() ?? "", name), if said.len() > 0 { [.Out(said)] } else { [] })
+    name
+}
+
+test "a relay is started from a copy of this ic, and the record names its pipe" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.installed(ic.engine.fake.record())?
+        let first = an_ic(b"one ic", "serving\r\n")?
+        let record = ic.engine.fake.recorded()?
+        ensure_from(mut record, "/ic.exe")?
+        assert std.text.join(bounded.Script.lines(), "\n") == "${ic.files.join(home() ?? "", first)} engine relay"
+        assert named() == .Some(first.clone())
+        assert ic.engine.fake.recorded()?.pipe == .Some("npipe:////./pipe/intentic-engine.me")
+        assert record == ic.engine.fake.recorded()?
+        // It outlives this run.
+        assert bounded.Script.ran()[0].left
+        // Another build's relay takes over, and the copy nothing runs from goes.
+        let second = an_ic(b"another ic", "serving\n")?
+        ensure_from(mut record, "/ic.exe")?
+        assert named() == .Some(second.clone())
+        assert !ic.files.exists(ic.files.join(home() ?? "", first))
+        assert ic.files.exists(ic.files.join(home() ?? "", second))
+    }
+}
+
+test "a relay that says nothing of a pipe is a failure, and docker goes on over tls" {
+    for says in ["", "could not open the pipe\n", "servin"] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ic.engine.fake.installed(ic.engine.fake.record())?
+            let _name = an_ic(b"one ic", says)?
+            let record = ic.engine.fake.recorded()?
+            assert (try ensure_from(mut record, "/ic.exe")).err()
+                == .Some(ic.Fail { said: "the relay did not open \\\\.\\pipe\\intentic-engine.me (see ${log_path()})" })
+            assert ic.engine.fake.recorded()?.pipe is .None
+        }
+    }
+}
+
+test "a relay that serves already is left alone" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { Listened } {
+            ic.engine.fake.installed(ic.engine.fake.record())?
+            let name = an_ic(b"one ic", "serving\n")?
+            let record = ic.engine.fake.recorded()?
+            ensure_from(mut record, "/ic.exe")?
+            // The relay itself writes this once it holds the pipe.
+            write_name("serving", name)?
+            ensure_from(mut record, "/ic.exe")?
+            assert bounded.Script.lines().len() == 1
+            // A pipe that is there while another copy was the last to serve is an older relay's.
+            write_name("serving", "ic-000000000000.exe")?
+            ensure_from(mut record, "/ic.exe")?
+            assert bounded.Script.lines().len() == 2
+        }
+    }
+}
+
+test "a copy a power cut emptied is made again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.installed(ic.engine.fake.record())?
+        let name = an_ic(b"one ic", "serving\n")?
+        ic.engine.fake.put(ic.files.join(home() ?? "", name), [0u8; 6])?
+        let record = ic.engine.fake.recorded()?
+        ensure_from(mut record, "/ic.exe")?
+        assert ic.files.text(ic.files.join(home() ?? "", name)) == .Some("one ic")
+    }
+}
+
+test "a stop empties the name, and starts none where there was none" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        stop()
+        assert !ic.files.exists(home() ?? "")
+        ic.engine.fake.put(ic.files.join(home() ?? "", "current"), b"ic-1.exe")?
+        stop()
+        assert named() == .Some("")
+        assert !ic.files.exists(ic.files.join(home() ?? "", "current.new"))
+    }
+}
+
+test "a relay whose word is gone is told to stop all the same" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        ic.engine.fake.put(ic.files.join(home() ?? "", "serving"), b"ic-1.exe")?
+        stop()
+        assert named() is .None
+        ic.engine.fake.put(ic.files.join(home() ?? "", "ic-1.exe"), b"")?
+        stop()
+        assert named() == .Some("")
+    }
+}
+
+test "the relays folder goes with the engine, without a wait where there is none" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        let before = std.sys.Clock.now()
+        remove_files()
+        assert std.sys.Clock.now() == before
+        ic.engine.fake.put(ic.files.join(home() ?? "", "current"), b"ic-1.exe")?
+        remove_files()
+        assert !ic.files.exists(home() ?? "")
+        assert std.sys.Clock.now() == before
+    }
+}
+
+test "a relay that still runs keeps the word that stops it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        let dir = home() ?? ""
+        ic.engine.fake.put(ic.files.join(dir, "current"), b"ic-1.exe")?
+        // A folder in the place of a program that Windows will not delete.
+        ic.engine.fake.put(ic.files.join(dir, "ic-1.exe/held"), b"")?
+        ic.engine.fake.put(ic.files.join(dir, "ic-0.exe"), b"")?
+        remove_files()
+        assert named() == .Some("")
+        assert !ic.files.exists(ic.files.join(dir, "ic-0.exe"))
+        ic.files.remove_tree(ic.files.join(dir, "ic-1.exe"))?
+        remove_files()
+        assert !ic.files.exists(dir)
+    }
+}

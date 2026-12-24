@@ -37,11 +37,16 @@ export INTENTIC_SET_ENV
 
 # The dogfood loop should exercise the checkout's OWN ic (the host-side CLI recreate.sh shims to), not a
 # released download — a flow change and its CLI change land in one commit and are tested together. Skipped
-# when cargo isn't on PATH; the shim then downloads the released binary, which is the old behaviour.
-if [ -z "${IC_BIN:-}" ] && command -v cargo >/dev/null 2>&1; then
+# on a machine that cannot build it (Blood builds on Linux, with clang); the shim then downloads the released binary.
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) ic_target=linux-x64 ic_built=ic-linux-amd64 ;;
+    Linux-aarch64) ic_target=linux-arm64 ic_built=ic-linux-arm64 ;;
+    *) ic_target="" ;;
+esac
+if [ -z "${IC_BIN:-}" ] && [ -n "$ic_target" ] && command -v clang >/dev/null 2>&1; then
     echo "intentic: building the checkout's ic CLI…"
-    if cargo build --quiet --manifest-path "$ROOT/_hosts/ic/Cargo.toml"; then
-        IC_BIN="$ROOT/_hosts/ic/target/debug/ic"
+    if bash "$ROOT/_tools/scripts/build/build-ic.sh" "$ic_target"; then
+        IC_BIN="$ROOT/_hosts/ic/dist-bin/$ic_built"
         export IC_BIN
     else
         echo "intentic: warning — the checkout's ic build failed; falling back to the released ic." >&2

@@ -1,0 +1,189 @@
+/// The rules of a sleep and of a wake, over what the daemon, the record and the clock say.
+namespace ic.sandbox.sleep
+
+/// Whether the daemon's work signal lets a sandbox sleep.
+@derive(Eq, Show)
+enum Verdict {
+    Sleep,
+    /// It stays awake, and why, in a few words.
+    Awake { why: str },
+}
+
+/// The why of a daemon that is not quiet: it is busy, or too old to say (an older daemon writes no `quietSince`).
+const NOT_QUIET: str = "no quiet signal (busy, or an older daemon)"
+/// Its settings or an enabled receiver hold it awake (the signal's `keepAwake`).
+const KEPT_AWAKE: str = "its settings or an enabled receiver requires it to stay awake"
+
+/// The shortest sleep worth taking: a moment due sooner than the alarm's lead and this keeps the sandbox awake, since
+/// stopping it only to start it again a minute later frees nothing and costs a boot.
+const MIN_ASLEEP_MS: u64 = 5 * 60_000
+/// How long a sandbox the alarm woke may stay quiet before it sleeps again, when no person has used it since.
+const ALARM_GRACE_MS: u64 = 5 * 60_000
+/// The alarm's lead never goes under this, whatever the wakes measured: room for a slow disk and the daemon's boot.
+const LEAD_FLOOR_MS: u64 = 2 * 60_000
+/// Nor over this: a start that applies a saved shape (a recreate) is the slowest there is, and gets all of it.
+const LEAD_CEILING_MS: u64 = 10 * 60_000
+/// What a wake costs past docker's start, which is what the record measures: the daemon's boot up to its scheduler,
+/// about a second and a half on an ordinary machine, with room for a loaded one.
+const BOOT_ALLOWANCE_MS: u64 = 60_000
+
+/// How long before its alarm `ic sandbox wakes` starts a sandbox: twice what its plain starts from sleep have been
+/// taking, plus the daemon's boot, within the floor and the ceiling; the ceiling for a start that will apply a saved
+/// shape.
+fn wake_lead(record: ic.record.ChannelRecord) -> u64 {
+    if record.desired is .Some(_) { return LEAD_CEILING_MS }
+    let lead = (record.wake_cost ?? 0).saturating_mul(2).saturating_add(BOOT_ALLOWANCE_MS)
+    std.num.clamp(lead, LEAD_FLOOR_MS, LEAD_CEILING_MS)
+}
+
+/// What a wake that took `took_ms` leaves as the cost: the slower of it and three quarters of the last, so one slow start
+/// lengthens the lead at once and fades over the next few.
+fn next_wake_cost(previous: Option<u64>, took_ms: u64) -> u64 { std.num.max(took_ms, (previous ?? 0) / 4 * 3) }
+
+/// Whether a sleeping sandbox's alarm is due for its start now. A moment long past still wakes it: the daemon then fires
+/// what it missed, late and saying so.
+fn alarm_due(record: ic.record.ChannelRecord, now: u64) -> bool { alarm_in(record, now) == .Some(0) }
+
+/// How long until a sleeping sandbox's alarm is due for its start (its `wake_at`, less its lead): 0 once it is, `.None`
+/// for a sandbox with no alarm, one awake, or one stopped on purpose.
+fn alarm_in(record: ic.record.ChannelRecord, now: u64) -> Option<u64> {
+    if !record.asleep || record.held { return .None }
+    .Some(record.wake_at?.saturating_sub(wake_lead(record)).saturating_sub(now))
+}
+
+/// The quiet a sleep needs this time: the keeper's limit; half of it for a sandbox nothing has run in since it started,
+/// which holds nothing anybody will come back to; the alarm's short grace for a sandbox the alarm woke that no person
+/// has used since. A daemon that does not say when work last ran, or when a person was last there, gets the keeper's
+/// limit for that rule.
+fn idle_limit(record: ic.record.ChannelRecord, signal: Option<ic.sandbox.fix.chain.WorkSignal>, idle_ms: u64) -> u64 {
+    let .Some(said) = signal else { return idle_ms }
+    let limit = if said.worked_at == .Some(0) { idle_ms / 2 } else { idle_ms }
+    if record.alarm_woke_at is .Some(woke) && said.person_at is .Some(person) && person < woke {
+        return std.num.min(limit, ALARM_GRACE_MS)
+    }
+    limit
+}
+
+/// The decision: a signal that reads, written within the last three minutes, with nothing working, sleep not switched
+/// off by its owner, quiet for at least `idle_ms`, and no promised moment due within the alarm's lead and the shortest
+/// sleep worth taking. A moment further out does not hold it awake: the sleep sets an alarm for it, and `ic sandbox
+/// wakes` starts the sandbox `lead_ms` ahead.
+fn sleep_verdict(
+    signal: Option<ic.sandbox.fix.chain.WorkSignal>, now: u64, idle_ms: u64, lead_ms: u64,
+) -> Verdict {
+    let .Some(said) = signal else { return .Awake { why: "unreadable" } }
+    if !said.fresh(now) { return .Awake { why: "signal stale" } }
+    if said.live_turns > 0 { return .Awake { why: "busy" } }
+    if said.keep_awake { return .Awake { why: KEPT_AWAKE } }
+    let .Some(quiet_since) = said.quiet_since else { return .Awake { why: NOT_QUIET } }
+    if now.saturating_sub(quiet_since) < idle_ms { return .Awake { why: "not quiet long enough" } }
+    if said.next_wake_at is .Some(at) && at.saturating_sub(now) <= lead_ms.saturating_add(MIN_ASLEEP_MS) {
+        return .Awake { why: "a wake is due" }
+    }
+    .Sleep
+}
+
+/// What keeps a sandbox from sleeping before its daemon is even asked: an update in flight, or on a probation that is
+/// not settled yet (its first minutes, or a strike standing), one an interrupted update left set aside, and, for the
+/// keeper's sweep, one its owner stopped on purpose. A settled probation's parked container is its way back, not an
+/// interruption.
+fn held_back(record: ic.record.ChannelRecord, parked: bool, sweep: bool, now: u64) -> Option<str> needs { std.sys.Env } {
+    if record.swap is .Some(swap) {
+        if !ic.sandbox.probation.settled(swap, now) {
+            return .Some("an update is in flight or its probation has just begun")
+        }
+    } else if parked {
+        return .Some("an interrupted update left it set aside")
+    }
+    if sweep && record.held { return .Some("held (stopped on purpose)") }
+    .None
+}
+
+/// The signal as the keeper's sleep for memory reads it (`--unattended`): the daemon's unattended streak, which lets an
+/// editor nobody has been at for half an hour go, stands in for its strict one. A daemon from before it says only the
+/// strict one, read as it is, so an editor left open still holds that sandbox awake. Every other fact stands: work in
+/// flight, the owner's keep-awake, a wake due.
+fn for_unattended(signal: ic.sandbox.fix.chain.WorkSignal) -> ic.sandbox.fix.chain.WorkSignal {
+    if signal.unattended_since is .None { return signal }
+    ic.sandbox.fix.chain.WorkSignal { quiet_since: signal.unattended_since, ..signal }
+}
+
+/// The sentence the sandbox's record of an idle sleep carries: the asker's why first, when it gave one, then the quiet
+/// that let it.
+fn idle_reason(reason: Option<str>, quiet: str, idle_ms: u64) -> str {
+    let because = if reason is .Some(why) { " because $why" } else { "" }
+    let limit = ic.util.plural(idle_ms / 60_000, "minute")
+    "put to sleep$because: no agent turn was running and it was $quiet, past the $limit limit; the next wake starts it again."
+}
+
+/// The same for a sleep asked for now, which has no limit to name.
+fn asked_reason(why: str) -> str { "put to sleep because $why; the next wake starts it again." }
+
+/// How long a sandbox has been quiet, for the line that says it slept.
+fn quiet_for(signal: Option<ic.sandbox.fix.chain.WorkSignal>, now: u64) -> str {
+    let minutes = 0u64
+    if signal is .Some(said) && said.quiet_since is .Some(since) { minutes = now.saturating_sub(since) / 60_000 }
+    "quiet for ${ic.util.plural(minutes, "minute")}"
+}
+
+/// One sandbox's line: `{"slug","slept","why"}` for `--json`, with `wakeAt` when its sleep set an alarm, else the
+/// sentence a person reads.
+fn line(slug: str, slept: bool, why: str, alarm: Option<u64>, now: u64, json: bool) -> str {
+    if json {
+        let said: Vec<(str, std.json.Value)> = [
+            ("slug", ic.json.str(slug)), ("slept", ic.json.bool(slept)), ("why", ic.json.str(why)),
+        ]
+        if slept && alarm is .Some(at) { said.push(("wakeAt", ic.json.num(at))) }
+        return jsonx.encode(ic.json.object(said))
+    }
+    if !slept { return "$slug stays awake: $why." }
+    if alarm is .Some(at) {
+        let ahead = ic.util.plural(at.saturating_sub(now) / 60_000, "minute")
+        return "$slug is asleep. It starts again when somebody opens it, or ahead of what it has scheduled in $ahead."
+    }
+    "$slug is asleep. It starts again when somebody opens it."
+}
+
+/// A sandbox asleep, with its record.
+@derive(Eq, Show)
+struct Sleeper {
+    slug: str
+    record: ic.record.ChannelRecord
+}
+
+/// The sleeping sandboxes whose alarm is due for their start, the soonest moment first.
+fn due_alarms(asleep: [Sleeper], now: u64) -> Vec<str> {
+    let due: Vec<(u64, str)> = []
+    for one in asleep { if alarm_due(one.record, now) { due.push((one.record.wake_at ?? 0, one.slug.clone())) } }
+    due.sort_by({ a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } })
+    [one.1.clone() for one in due]
+}
+
+/// How long the platforms may hold this run's asks: the wait asked for, cut to the soonest alarm among the sleepers so a
+/// start it is due for never waits behind a held ask, and none at all while one is due now.
+fn hold_for(wait_ms: u64, asleep: [Sleeper], now: u64) -> u64 {
+    let least = wait_ms
+    for one in asleep { if alarm_in(one.record, now) is .Some(left) { least = std.num.min(least, left) } }
+    least
+}
+
+/// The sleepers that outlived their sandbox, judged from one listing of every `intentic-` container on this engine: no
+/// container under the sleeper's own name, its parked one (a swap's `.previous`), or the copy an engine move leaves
+/// behind (`.moved`: the sandbox went on to the other engine, which is not this one's to judge). And only on an engine
+/// that holds some sandbox or trash of this account at all: an engine with none of them is the wrong one (another Docker
+/// context, a fresh install), and every sleeper would read as stale on it.
+fn stale_sleepers(asleep: [Sleeper], names: [str]) -> Vec<str> {
+    let ours = names.any({ name =>
+        name.starts_with(ic.sandbox.CONTAINER_PREFIX) || name.starts_with(ic.sandbox.trash.TRASH_PREFIX)
+    })
+    if !ours { return [] }
+    let stale: Vec<str> = []
+    for one in asleep {
+        let own = ic.sandbox.container_of(one.slug)
+        let here = names.any({ name =>
+            name == own || name == "$own${ic.sandbox.PARKED_SUFFIX}" || name == "$own${ic.sandbox.MOVED_SUFFIX}"
+        })
+        if !here { stale.push(one.slug.clone()) }
+    }
+    stale
+}

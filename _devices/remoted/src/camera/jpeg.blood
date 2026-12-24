@@ -1,0 +1,444 @@
+/// Every frame on the wire is one whole baseline JPEG that decodes alone. A camera's own MJPEG is passed on as it came,
+/// except that many UVC cameras leave out the Huffman tables (Motion-JPEG's AVI1 habit, every decoder of a webcam assuming
+/// the standard ones): those get the standard tables (JPEG's Annex K) put back before the scan. Raw frames (YUY2, NV12, an
+/// infrared camera's grey) are encoded here at the reader's quality.
+///
+/// The encoder writes what the Rust crate jpeg-encoder 0.7 writes for the same frame, byte for byte: Annex K's tables,
+/// libjpeg's slow integer transform, and each pair or square of pixels' first chroma.
+namespace remoted.camera.jpeg
+
+/// A frame that cannot be made a JPEG, and why.
+pub enum Unfit { Frame { why: str } }
+
+pub fn Unfit.why(e: Unfit) -> str {
+    match e { .Frame { why } => why.clone() }
+}
+
+/// The image as JPEG: the camera's own with its tables made whole, or one encoded at `quality` (1 to 100).
+pub fn encode(image: remoted.camera.Image, quality: u8) -> std.bytes.Bytes fails { Unfit } {
+    match image.layout {
+        .Jpeg => with_huffman(image.data)?,
+        .Yuy2 => compress(image, quality, 2)?,
+        .Nv12 => {
+            check(image, 1)?
+            // The chroma plane: half the rows, after the luma's.
+            let rows: u64 = image.height.to_u64()
+            let need: u64 = image.stride.to_u64() * (rows + (rows + 1) / 2)
+            if image.data.len() < need { fail .Frame { why: "an NV12 frame of ${image.data.len()} bytes, short of $need" } }
+            compress(image, quality, 1)?
+        },
+        .Gray => compress(image, quality, 1)?,
+    }
+}
+
+/// Whether the frame's rows are all there. A stride has 32 bits and a height that passes 16, so no sum here or later is too
+/// large.
+priv fn check(image: remoted.camera.Image, pixel: u64) fails { Unfit } {
+    let (width, height): (u64, u64) = (image.width.to_u64(), image.height.to_u64())
+    if width > 65535 || height > 65535 { fail .Frame { why: "a ${width}x$height frame is larger than JPEG allows" } }
+    if width == 0 || height == 0 { fail .Frame { why: "an empty frame" } }
+    let stride: u64 = image.stride.to_u64()
+    if stride < width * pixel { fail .Frame { why: "a stride of $stride for $width pixels" } }
+    let need: u64 = stride * (height - 1) + width * pixel
+    if image.data.len() < need { fail .Frame { why: "a ${width}x$height frame of ${image.data.len()} bytes, short of $need" } }
+}
+
+// Encoding.
+
+priv const ZIGZAG: [u8; 64] = [
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
+    13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
+    52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+]
+
+/// Annex K.1's quantization tables, for quality 50.
+priv const LUMA: [u32; 64] = [
+    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69,
+    56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81,
+    104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+]
+priv const CHROMA: [u32; 64] = [
+    17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99,
+    99, 47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+]
+
+/// How a coefficient is divided: by multiplying with a reciprocal of 15 bits. The divisor is eight times the table's, since
+/// the transform leaves its results eight times too large.
+priv struct Divisor {
+    table: [u8; 64]
+    reciprocal: [i32; 64]
+    correction: [i32; 64]
+}
+
+priv fn Divisor.of(base: [u32; 64], quality: u8) -> Divisor {
+    let quality: u32 = std.num.clamp(quality.to_u32(), 1, 100)
+    let scale: u32 = if quality < 50 { 5000 / quality } else { 200 - quality * 2 }
+    let d: Divisor = Divisor { table: [0u8; 64], reciprocal: [0i32; 64], correction: [0i32; 64] }
+    for i in 0..64u64 {
+        let value: u32 = std.num.clamp((base[i] * scale + 50) / 100, 1, 255)
+        let divisor: u32 = value * 8
+        let whole: u32 = 32768 / divisor
+        let left: u32 = 32768 % divisor
+        // Against what the division rounded off.
+        let correction: u32 = divisor / 2
+        if left != 0 { if left <= correction { correction += 1 } else { whole += 1 } }
+        d.table[i] = value.to_u8()
+        d.reciprocal[i] = whole.to_i32()
+        d.correction[i] = correction.to_i32()
+    }
+    d
+}
+
+/// A Huffman table's codes by symbol: the code, and above its 16 bits how long it is.
+priv fn codes_of(lengths: [u8; 16], values: [u8]) -> [u32; 256] {
+    let codes: [u32; 256] = [0u32; 256]
+    let code: u32 = 0
+    let at: u64 = 0
+    for size in 0..16u64 {
+        code = code << 1
+        for _ in 0..lengths[size] {
+            codes[values[at].to_u64()] = code | ((size.to_u32() + 1) << 16)
+            code += 1
+            at += 1
+        }
+    }
+    codes
+}
+
+/// The scan as it is written: bits, with a zero byte after each 0xff.
+priv struct Bits {
+    out: std.bytes.Bytes
+    held: u64 = 0
+    /// How many bits of `held` count, at most 63 between two calls.
+    count: u32 = 0
+}
+
+/// Writes the lowest `count` bits of `value`, 27 at most.
+priv fn Bits.put(mut b: Bits, value: u32, count: u32) {
+    b.held = (b.held << count) | value.to_u64()
+    b.count += count
+    if b.count >= 32 { b.flush() }
+}
+
+priv fn Bits.flush(mut b: Bits) {
+    while b.count >= 8 {
+        b.count -= 8
+        let byte: u8 = ((b.held >> b.count) & 0xff).to_u8()
+        b.out.push_byte(byte)
+        if byte == 0xff { b.out.push_byte(0) }
+    }
+}
+
+/// How many bits a coefficient's size takes, and those bits.
+@inline
+priv fn size_of(value: i32) -> (u32, u32) {
+    let size: u32 = 32 - value.abs().to_u32().leading_zeros()
+    let bits: i32 = if value < 0 { value + ((1i32 << size.to_i32()) - 1) } else { value }
+    (size, bits.to_u32())
+}
+
+/// Writes one block's coefficients, in zigzag order, and answers its first.
+priv fn Bits.block(mut b: Bits, block: [i32; 64], before: i32, dc: [u32; 256], ac: [u32; 256]) {
+    let (size, bits): (u32, u32) = size_of(block[0] - before)
+    let code: u32 = dc[size.to_u64()]
+    b.put(((code & 0xffff) << size) | bits, (code >> 16) + size)
+    let zeros: u32 = 0
+    for i in 1..64u64 {
+        let value: i32 = block[i]
+        if value == 0 {
+            zeros += 1
+            continue
+        }
+        while zeros > 15 {
+            b.put(ac[0xf0] & 0xffff, ac[0xf0] >> 16)
+            zeros -= 16
+        }
+        let (size, bits): (u32, u32) = size_of(value)
+        let code: u32 = ac[((zeros << 4) | size).to_u64()]
+        b.put(((code & 0xffff) << size) | bits, (code >> 16) + size)
+        zeros = 0
+    }
+    if zeros > 0 { b.put(ac[0] & 0xffff, ac[0] >> 16) }
+}
+
+/// The transform's constants, in 13 bits (libjpeg's jfdctint.c, after Loeffler, Ligtenberg and Moschytz).
+priv const FIX_0_298631336: i32 = 2446
+priv const FIX_0_390180644: i32 = 3196
+priv const FIX_0_541196100: i32 = 4433
+priv const FIX_0_765366865: i32 = 6270
+priv const FIX_0_899976223: i32 = 7373
+priv const FIX_1_175875602: i32 = 9633
+priv const FIX_1_501321110: i32 = 12299
+priv const FIX_1_847759065: i32 = 15137
+priv const FIX_1_961570560: i32 = 16069
+priv const FIX_2_053119869: i32 = 16819
+priv const FIX_2_562915447: i32 = 20995
+priv const FIX_3_072711026: i32 = 25172
+
+/// One pass over eight values `step` apart from `at`: a one-dimensional transform whose results are `up` bits larger than
+/// they came for the first two and `down` bits smaller for the rest. No sum here leaves 32 bits: a sample has 8, and the
+/// whole transform adds 21.
+@inline
+@overflow(wrap)
+priv fn pass(mut b: [i32; 64], at: u64, step: u64, is_second: bool) {
+    let (d0, d1, d2, d3): (i32, i32, i32, i32) = (b[at], b[at + step], b[at + step * 2], b[at + step * 3])
+    let (d4, d5, d6, d7): (i32, i32, i32, i32) = (b[at + step * 4], b[at + step * 5], b[at + step * 6], b[at + step * 7])
+    let (tmp0, tmp7): (i32, i32) = (d0 + d7, d0 - d7)
+    let (tmp1, tmp6): (i32, i32) = (d1 + d6, d1 - d6)
+    let (tmp2, tmp5): (i32, i32) = (d2 + d5, d2 - d5)
+    let (tmp3, tmp4): (i32, i32) = (d3 + d4, d3 - d4)
+
+    // The even part.
+    let (tmp10, tmp13): (i32, i32) = (tmp0 + tmp3, tmp0 - tmp3)
+    let (tmp11, tmp12): (i32, i32) = (tmp1 + tmp2, tmp1 - tmp2)
+    let down: i32 = if is_second { 15 } else { 11 }
+    let half: i32 = 1i32 << (down - 1)
+    b[at] = if is_second { (tmp10 + tmp11 + 2) >> 2 } else { (tmp10 + tmp11) << 2 }
+    b[at + step * 4] = if is_second { (tmp10 - tmp11 + 2) >> 2 } else { (tmp10 - tmp11) << 2 }
+    let even: i32 = (tmp12 + tmp13) * FIX_0_541196100
+    b[at + step * 2] = (even + tmp13 * FIX_0_765366865 + half) >> down
+    b[at + step * 6] = (even - tmp12 * FIX_1_847759065 + half) >> down
+
+    // The odd part.
+    let z5: i32 = (tmp4 + tmp6 + tmp5 + tmp7) * FIX_1_175875602
+    let z1: i32 = (tmp4 + tmp7) * -FIX_0_899976223
+    let z2: i32 = (tmp5 + tmp6) * -FIX_2_562915447
+    let z3: i32 = (tmp4 + tmp6) * -FIX_1_961570560 + z5
+    let z4: i32 = (tmp5 + tmp7) * -FIX_0_390180644 + z5
+    b[at + step * 7] = (tmp4 * FIX_0_298631336 + z1 + z3 + half) >> down
+    b[at + step * 5] = (tmp5 * FIX_2_053119869 + z2 + z4 + half) >> down
+    b[at + step * 3] = (tmp6 * FIX_3_072711026 + z2 + z3 + half) >> down
+    b[at + step] = (tmp7 * FIX_1_501321110 + z1 + z4 + half) >> down
+}
+
+/// The transform of a block, its results eight times too large.
+fn transform(mut block: [i32; 64]) {
+    for y in 0..8u64 { pass(mut block, y * 8, 1, false) }
+    for x in 0..8u64 { pass(mut block, x, 8, true) }
+}
+
+/// One plane's samples for one row of blocks, `width` to a row, both filled up to whole blocks with the last there is.
+priv struct Plane {
+    width: u64
+    samples: Vec<u8>
+    divisor: Divisor
+    dc: [u32; 256]
+    ac: [u32; 256]
+    before: i32 = 0
+}
+
+/// Codes the block of `p` that begins at `x`, `y`.
+priv fn Plane.code(mut p: Plane, x: u64, y: u64, mut bits: Bits) {
+    let block: [i32; 64] = [0i32; 64]
+    for row in 0..8u64 {
+        let line: [u8] = p.samples[(y + row) * p.width + x..][..8]
+        for i in 0..8u64 { block[row * 8 + i] = line[i].to_i32() - 128 }
+    }
+    transform(mut block)
+    let coded: [i32; 64] = [0i32; 64]
+    for i in 0..64u64 {
+        let from: u64 = ZIGZAG[i].to_u64()
+        let value: i32 = block[from]
+        let size: i32 = ((value.abs() + p.divisor.correction[from]) * p.divisor.reciprocal[from]) >> 15
+        coded[i] = if value < 0 { -size } else { size }
+    }
+    bits.block(coded, p.before, p.dc, p.ac)
+    p.before = coded[0]
+}
+
+/// Fills one row's `width` samples from every `step`th byte of `from`, `count` of them there, the last repeated.
+priv fn Plane.fill(mut p: Plane, row: u64, from: [u8], step: u64, count: u64) {
+    let start: u64 = row * p.width
+    let last: u8 = 0
+    for x in 0..std.num.min(count, p.width) {
+        last = from[x * step]
+        p.samples[start + x] = last
+    }
+    for x in std.num.min(count, p.width)..p.width { p.samples[start + x] = last }
+}
+
+priv fn put_segment(mut out: std.bytes.Bytes, marker: u8, payload: [u8]) {
+    out.push_byte(0xff)
+    out.push_byte(marker)
+    out.push_u16_be((payload.len() + 2).to_u16())
+    out.push_bytes(payload)
+}
+
+priv fn put_table(mut out: std.bytes.Bytes, at: u8, lengths: [u8; 16], values: [u8]) {
+    let table: std.bytes.Bytes = std.bytes.Bytes.new()
+    table.push_byte(at)
+    table.push_bytes(lengths)
+    table.push_bytes(values)
+    put_segment(mut out, 0xc4, table)
+}
+
+priv fn put_divisors(mut out: std.bytes.Bytes, at: u8, d: Divisor) {
+    let table: std.bytes.Bytes = std.bytes.Bytes.new()
+    table.push_byte(at)
+    for i in 0..64u64 { table.push_byte(d.table[ZIGZAG[i].to_u64()]) }
+    put_segment(mut out, 0xdb, table)
+}
+
+/// Encodes a raw frame, `pixel` bytes from one luma sample to the next.
+priv fn compress(image: remoted.camera.Image, quality: u8, pixel: u64) -> std.bytes.Bytes fails { Unfit } {
+    check(image, pixel)?
+    let (width, height): (u64, u64) = (image.width.to_u64(), image.height.to_u64())
+    let is_grey: bool = image.layout is .Gray
+    // Luma blocks to one of chroma, across and down.
+    let across: u64 = if is_grey { 1 } else { 2 }
+    let down: u64 = if image.layout is .Nv12 { 2 } else { 1 }
+    let columns: u64 = (width + 8 * across - 1) / (8 * across)
+    let rows: u64 = (height + 8 * down - 1) / (8 * down)
+
+    let bits: Bits = Bits { out: std.bytes.Bytes.with_capacity(width * height / 4 + 1024) }
+    let luma: Divisor = Divisor.of(LUMA, quality)
+    let chroma: Divisor = Divisor.of(CHROMA, quality)
+    bits.out.push_bytes([0xffu8, 0xd8])
+    put_segment(mut bits.out, 0xe0, b"JFIF\0\x01\x02\0\0\x01\0\x01\0\0")
+    let frame: std.bytes.Bytes = std.bytes.Bytes.new()
+    frame.push_byte(8)
+    frame.push_u16_be(height.to_u16())
+    frame.push_u16_be(width.to_u16())
+    if is_grey {
+        frame.push_bytes([1u8, 0, 0x11, 0])
+    } else {
+        frame.push_bytes([3u8, 0, ((across << 4) | down).to_u8(), 0, 1, 0x11, 1, 2, 0x11, 1])
+    }
+    put_segment(mut bits.out, 0xc0, frame)
+    put_divisors(mut bits.out, 0, luma)
+    put_divisors(mut bits.out, 1, chroma)
+    put_table(mut bits.out, 0x00, LUMA_DC_LENGTHS, DC_VALUES)
+    put_table(mut bits.out, 0x10, LUMA_AC_LENGTHS, LUMA_AC_VALUES)
+    if !is_grey {
+        put_table(mut bits.out, 0x01, CHROMA_DC_LENGTHS, DC_VALUES)
+        put_table(mut bits.out, 0x11, CHROMA_AC_LENGTHS, CHROMA_AC_VALUES)
+    }
+    let scan: [u8] = if is_grey { b"\x01\0\0\0\x3f\0" } else { b"\x03\0\0\x01\x11\x02\x11\0\x3f\0" }
+    put_segment(mut bits.out, 0xda, scan)
+
+    let y: Plane = Plane {
+        width: columns * across * 8, samples: Vec.filled(columns * across * 8 * down * 8, 0u8), divisor: luma,
+        dc: codes_of(LUMA_DC_LENGTHS, DC_VALUES), ac: codes_of(LUMA_AC_LENGTHS, LUMA_AC_VALUES),
+    }
+    let room: u64 = if is_grey { 0 } else { columns * 8 * 8 }
+    let u: Plane = Plane {
+        width: columns * 8, samples: Vec.filled(room, 0u8), divisor: chroma,
+        dc: codes_of(CHROMA_DC_LENGTHS, DC_VALUES), ac: codes_of(CHROMA_AC_LENGTHS, CHROMA_AC_VALUES),
+    }
+    let v: Plane = u.clone()
+    let data: [u8] = image.data
+    for row in 0..rows {
+        for line in 0..8 * down {
+            let at: u64 = std.num.min(row * 8 * down + line, height - 1)
+            y.fill(line, data[at * image.stride.to_u64()..], pixel, width)
+        }
+        if !is_grey { for line in 0..8u64 { fill_chroma(mut u, mut v, line, image, std.num.min((row * 8 + line) * down, height - 1)) } }
+        for column in 0..columns {
+            for by in 0..down { for bx in 0..across { y.code((column * across + bx) * 8, by * 8, mut bits) } }
+            if is_grey { continue }
+            u.code(column * 8, 0, mut bits)
+            v.code(column * 8, 0, mut bits)
+        }
+    }
+    // The last byte is filled up with ones.
+    bits.put(0x7f, 7)
+    bits.flush()
+    bits.out.push_bytes([0xffu8, 0xd9])
+    bits.out
+}
+
+/// One row of both chroma planes, from the row `at` of the picture.
+priv fn fill_chroma(mut u: Plane, mut v: Plane, line: u64, image: remoted.camera.Image, at: u64) {
+    let (width, stride): (u64, u64) = (image.width.to_u64(), image.stride.to_u64())
+    let pairs: u64 = (width + 1) / 2
+    let is_packed: bool = image.layout is .Yuy2
+    let row: u64 = if is_packed { at * stride } else { stride * (image.height.to_u64() + at / 2) }
+    // Where in a row the first U and V are, how far apart two of either, and where the row ends.
+    let (first_u, first_v, step, end): (u64, u64, u64, u64) = if is_packed { (1, 3, 4, width * 2) } else { (0, 1, 2, stride) }
+    let data: [u8] = image.data
+    u.fill(line, data[row + first_u..], step, pairs)
+    // An odd width's last pixel may have no V of its own: its U stands in.
+    if first_v + (pairs - 1) * step < end { return v.fill(line, data[row + first_v..], step, pairs) }
+    if pairs > 1 { v.fill(line, data[row + first_v..], step, pairs - 1) }
+    for x in pairs - 1..v.width { v.samples[line * v.width + x] = u.samples[line * u.width + pairs - 1] }
+}
+
+// A camera's own JPEG.
+
+/// The camera's JPEG, with the standard Huffman tables put before its scan when it has none of its own; refused when it is
+/// not a JPEG at all (a frame cut short, a driver's garbage), which the capture drops.
+pub fn with_huffman(jpeg: [u8]) -> std.bytes.Bytes fails { Unfit } {
+    if jpeg.len() < 4 || jpeg[0] != 0xff || jpeg[1] != 0xd8 { fail .Frame { why: "a frame that is not a JPEG" } }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let at: u64 = 2
+    loop {
+        // Fill bytes before a marker are allowed.
+        while at + 1 < jpeg.len() && jpeg[at] == 0xff && jpeg[at + 1] == 0xff { at += 1 }
+        if at + 4 > jpeg.len() || jpeg[at] != 0xff { fail .Frame { why: "a JPEG whose headers do not reach a scan" } }
+        match jpeg[at + 1] {
+            0xc4 => {
+                out.push_bytes(jpeg)
+                return out
+            },
+            0xda => break,
+            // Markers without a length.
+            0x01 | 0xd0 | 0xd1 | 0xd2 | 0xd3 | 0xd4 | 0xd5 | 0xd6 | 0xd7 => { at += 2 },
+            _ => {
+                let len: u64 = (jpeg[at + 2].to_u64() << 8) | jpeg[at + 3].to_u64()
+                if len < 2 { fail .Frame { why: "a JPEG with a broken header" } }
+                at += 2 + len
+            },
+        }
+    }
+    out.reserve(jpeg.len() + STANDARD_BYTES + 4)
+    out.push_bytes(jpeg[..at])
+    let tables: std.bytes.Bytes = std.bytes.Bytes.new()
+    for (id, lengths, values) in [
+        (0x00u8, LUMA_DC_LENGTHS, DC_VALUES.to_vec()), (0x10, LUMA_AC_LENGTHS, LUMA_AC_VALUES.to_vec()),
+        (0x01, CHROMA_DC_LENGTHS, DC_VALUES.to_vec()), (0x11, CHROMA_AC_LENGTHS, CHROMA_AC_VALUES.to_vec()),
+    ] {
+        tables.push_byte(id)
+        tables.push_bytes(lengths)
+        tables.push_bytes(values)
+    }
+    put_segment(mut out, 0xc4, tables)
+    out.push_bytes(jpeg[at..])
+    out
+}
+
+/// What the four tables take in one DHT segment: each its class and id, 16 counts of codes by length, its values.
+const STANDARD_BYTES: u64 = 4 * 17 + 12 + 12 + 162 + 162
+
+// JPEG's Annex K tables (K.3), as every MJPEG camera that leaves its own out assumes.
+priv const LUMA_DC_LENGTHS: [u8; 16] = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+priv const CHROMA_DC_LENGTHS: [u8; 16] = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]
+priv const DC_VALUES: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+priv const LUMA_AC_LENGTHS: [u8; 16] = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d]
+priv const CHROMA_AC_LENGTHS: [u8; 16] = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77]
+priv const LUMA_AC_VALUES: [u8; 162] = [
+    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+    0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0,
+    0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28,
+    0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+    0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+    0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+    0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
+    0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5,
+    0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2,
+    0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa,
+]
+priv const CHROMA_AC_VALUES: [u8; 162] = [
+    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+    0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0,
+    0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26,
+    0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+    0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+    0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+    0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5,
+    0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3,
+    0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
+    0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa,
+]

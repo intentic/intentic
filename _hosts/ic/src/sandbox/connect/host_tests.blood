@@ -1,0 +1,16 @@
+namespace ic.sandbox.connect
+
+test "the environment is named by what the process can see and a wsl without a name is none" {
+    assert env_named(.Windows, .None, { => false }) == .Some("windows")
+    assert env_named(.MacOs, .None, { => false }) == .Some("macos")
+    assert env_named(.Linux, .Some("archlinux"), { => true }) == .Some("archlinux")
+    assert env_named(.Linux, .None, { => false }) == .Some("linux")
+    // Inside WSL with no name in the environment (a systemd unit): no name rather than a wrong one.
+    assert env_named(.Linux, .None, { => true }) is .None
+    assert env_named(.Linux, .Some(" "), { => true }) is .None
+}
+
+test "a wsl kernel names its maker" {
+    assert is_wsl_kernel("Linux version 6.18.33.2-microsoft-standard-WSL2 (root@1d2f) (gcc)")
+    assert !is_wsl_kernel("Linux version 6.8.0-45-generic (buildd@lcy02)")
+}

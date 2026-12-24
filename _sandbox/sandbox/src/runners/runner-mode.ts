@@ -63,6 +63,6 @@ export const startRunnerMode = async (services: Services, env: RunnerModeEnv | u
     };
     startRunnerLink(services, identity, working, undefined, stops);
     // The parent reaches this runner's netd only down the uplink netd dials with the runner's own token (netd's
-    // parent.rs): its terminals, browser and desktop views and previews, for the parent's people (parent-uplink.ts).
+    // parent.blood): its terminals, browser and desktop views and previews, for the parent's people (parent-uplink.ts).
     parentUplink.want(identity);
 };

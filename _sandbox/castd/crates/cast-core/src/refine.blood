@@ -1,0 +1,189 @@
+/// Which blocks of the picture are due for sharpening, and which frames get a larger budget. Blocks encoded while they
+/// changed carry motion-level quality; once a block has been still for a while it is re-encoded at paint-over quality, even
+/// while other parts of the screen keep moving (a playing video would otherwise keep the whole picture's paint-over from ever
+/// running). Times are the clock's nanoseconds; a block is 16x16 pixels, an encoder's macroblock.
+namespace cast.refine
+
+const MS: u64 = 1_000_000
+
+/// How long a block must have been still to be sharpened beside a moving one, and how often such blocks are.
+const REFINE_STILL: u64 = 300 * MS
+const REFINE_EVERY: u64 = 250 * MS
+
+/// How long after the last still picture another burst goes over what still pictures sharpened, while an encoder says it
+/// could sharpen more (`Encoders.sharper`): on a 1 Mbit/s track one burst left openh264's light page of text at 41.4 dB luma
+/// and a top-off took it to 46.3 (2026-12-05, cast-core's README). A burst's budget is a quarter second of the rate (three
+/// VBV buffers at twice the share); openh264 may pass one it found short on to the next, on a screen that is otherwise
+/// sending nothing.
+pub const TOP_OFF_EVERY: u64 = 1000 * MS
+
+pub struct Refiner {
+    changed_at: Vec<u64>
+    /// How many times in a row each block changed, each within [[cast.packed.STILL]] of the last.
+    priv hot: Vec<u8>
+    /// Which blocks were sent at motion quality and not sharpened since.
+    priv pending: Vec<bool>
+    priv last_refine: u64
+    pub columns: u64
+}
+
+pub fn Refiner.new(blocks: u64, columns: u64, now: u64) -> Refiner {
+    Refiner {
+        changed_at: Vec.filled(blocks, now),
+        hot: Vec.filled(blocks, 0u8),
+        pending: Vec.filled(blocks, false),
+        last_refine: now,
+        columns,
+    }
+}
+
+pub fn Refiner.blocks(r: Refiner) -> u64 { r.pending.len() }
+
+/// Notes the blocks a capture changed (non-zero in `dirty`).
+pub fn Refiner.mark(mut r: Refiner, dirty: Vec<u8>, now: u64) {
+    for i in 0..std.num.min(dirty.len(), r.pending.len()) {
+        if dirty[i] == 0 { continue }
+        let again: bool = now.saturating_sub(r.changed_at[i]) < cast.packed.STILL
+        r.hot[i] = if again { r.hot[i].saturating_add(1) } else { 0 }
+        r.pending[i] = true
+        r.changed_at[i] = now
+    }
+}
+
+/// Notes that the whole picture is anew.
+pub fn Refiner.mark_all(mut r: Refiner, now: u64) {
+    for i in 0..r.pending.len() {
+        r.pending[i] = true
+        r.changed_at[i] = now
+        // No change of a letter's size.
+        r.hot[i] = 255
+    }
+}
+
+/// Takes out of `due` (the blocks some viewer lacks an exact copy of) those that are not to be copied yet: what is not still,
+/// unless `small` says the copy of so many blocks is nothing and none of them keeps changing. How long until the next one is
+/// still, where any was taken out.
+pub fn Refiner.still(r: Refiner, mut due: Vec<u8>, now: u64, small: |u64| -> bool) -> Option<u64> {
+    let fresh: u64 = 0
+    for i in 0..due.len() {
+        if due[i] != 0 && now.saturating_sub(r.changed_at[i]) < cast.packed.STILL { fresh += 1 }
+    }
+    let at_once: bool = small(fresh)
+    let next: Option<u64> = .None
+    for i in 0..due.len() {
+        let moved: u64 = now.saturating_sub(r.changed_at[i])
+        if due[i] == 0 || moved >= cast.packed.STILL || (at_once && r.hot[i] <= cast.packed.HOT) { continue }
+        due[i] = 0
+        next = .Some(std.num.min(next ?? std.u64.MAX, cast.packed.STILL - moved))
+    }
+    next
+}
+
+/// Everything is sharp.
+pub fn Refiner.clear_all(mut r: Refiner) { for one in mut r.pending { one = false } }
+
+/// Marks the blocks `map` names (non-zero) pending and due now, as still as they have been.
+pub fn Refiner.mark_due(mut r: Refiner, map: Vec<u8>, now: u64) {
+    let due: u64 = now.saturating_sub(REFINE_STILL)
+    for i in 0..std.num.min(map.len(), r.pending.len()) {
+        if map[i] == 0 || r.pending[i] { continue }
+        r.pending[i] = true
+        r.changed_at[i] = std.num.min(r.changed_at[i], due)
+    }
+}
+
+/// Blocks to encode again (1), and the rows they span.
+pub struct Sharpen {
+    pub map: Vec<u8>
+    pub band: cast.geometry.Band
+}
+
+/// The blocks `take` picks, by their index, and the rows they span; None when it picks none.
+priv fn Refiner.pick(r: Refiner, take: |u64| -> bool) -> Option<Sharpen> {
+    let map: Vec<u8> = Vec.filled(r.pending.len(), 0u8)
+    let first: Option<u64> = .None
+    let last: u64 = 0
+    for i in 0..map.len() {
+        if !take(i) { continue }
+        map[i] = 1
+        if first is .None { first = .Some(i) }
+        last = i
+    }
+    let .Some(from) = first else { return .None }
+    let band: cast.geometry.Band = cast.geometry.Band {
+        y0: (from / r.columns * 16).to_u32(),
+        y1: ((last / r.columns + 1) * 16).to_u32(),
+    }
+    .Some(Sharpen { map, band })
+}
+
+/// Every block not yet sharpened.
+pub fn Refiner.pending_map(r: Refiner) -> Option<Sharpen> { r.pick({ i => r.pending[i] }) }
+
+/// Takes the blocks due for sharpening beside others that move.
+pub fn Refiner.due(mut r: Refiner, now: u64) -> Option<Sharpen> {
+    if now.saturating_sub(r.last_refine) < REFINE_EVERY { return .None }
+    let found: Option<Sharpen> = r.pick({ i => r.pending[i] && now.saturating_sub(r.changed_at[i]) >= REFINE_STILL })
+    let .Some(s) = found else { return .None }
+    for i in 0..s.map.len() { if s.map[i] != 0 { r.pending[i] = false } }
+    r.last_refine = now
+    .Some(s)
+}
+
+/// The blocks still pictures sharpened since the last top-off, and when the last of them went.
+pub struct TopOff {
+    pub blocks: Vec<u8>
+    pub at: u64
+}
+
+/// Adds the blocks a still picture sharpened (`map`, non-zero) to what the next top-off covers.
+pub fn note_still(mut next: Option<TopOff>, map: Vec<u8>, now: u64) {
+    let blocks: Vec<u8> = map.clone()
+    if next is .Some(t) { for i in 0..std.num.min(blocks.len(), t.blocks.len()) { blocks[i] = blocks[i] | t.blocks[i] } }
+    next = .Some(TopOff { blocks, at: now })
+}
+
+/// A page that loads, a route that changes, a panel that opens: much of the picture turns into new content at once, after a
+/// while of only small changes. Squeezed into the steady per-frame budget (1.25 frames at the cap), such a frame came out at a
+/// QP so high that most of the old page stayed showing through the new one (24-25 dB luma against the settled picture on a
+/// text page) until the paint-over 150 ms later. Its first frames get a keyframe's budget instead: a link pays one larger
+/// frame, the person sees the new page clean at once. A scroll or a drag starts the same way and costs nothing extra (its
+/// motion vectors are cheap whatever the cap); a video or an animation gets the budget only at its start, since large changes
+/// that keep coming are no onset.
+@derive(Copy)
+pub struct FreshContent {
+    /// When the last large change was captured.
+    priv last_large: Option<u64>
+    /// When the onset that opened the current window was captured, and how many of its frames got the budget.
+    priv onset: u64
+    priv given: u32
+}
+
+/// The share of the picture's macroblocks that must change for a capture to count as large.
+const FRESH_SHARE: f64 = 1.0 / 3.0
+/// How long without a large change before the next one is an onset.
+const FRESH_QUIET: u64 = 300 * MS
+/// How long after an onset, and for how many frames, large changes keep the budget: a page often paints in steps (the first
+/// paint, then its images and web fonts).
+const FRESH_WINDOW: u64 = 250 * MS
+const FRESH_FRAMES: u32 = 3
+
+pub fn FreshContent.new() -> FreshContent { FreshContent { last_large: .None, onset: 0, given: FRESH_FRAMES } }
+
+/// Notes a motion frame that changed `changed` of the picture's `total` macroblocks; whether it gets the budget.
+pub fn FreshContent.motion(mut f: FreshContent, changed: u64, total: u64, at: u64) -> bool {
+    if changed.to_f64() < total.to_f64() * FRESH_SHARE { return false }
+    let lull: bool = match f.last_large {
+        .Some(t) => at.saturating_sub(t) >= FRESH_QUIET,
+        .None => true,
+    }
+    f.last_large = .Some(at)
+    if lull {
+        f.onset = at
+        f.given = 1
+        return true
+    }
+    if f.given >= FRESH_FRAMES || at.saturating_sub(f.onset) >= FRESH_WINDOW { return false }
+    f.given += 1
+    true
+}

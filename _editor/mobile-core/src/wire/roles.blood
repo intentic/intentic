@@ -1,0 +1,77 @@
+/// The roles a turn can act as (`roles.list`, served at `/personas`), and the access profiles that bound them, which
+/// say whether a role is read-only.
+///
+/// Two roles are built in rather than listed: All accounts (`full-access`, what a message naming no role wears with a
+/// person watching) and No accounts (`no-accounts`). The composer draws those itself.
+namespace mobile.wire
+
+/// `RolesList`. Every reader may ask, guests included.
+pub const ROLES: Endpoint = Endpoint { method: .Get, path: "/personas" }
+/// `AccessProfiles`. A maintainer's read, or whoever holds the people right: anyone else is answered 403.
+pub const ACCESS_PROFILES: Endpoint = Endpoint { method: .Get, path: "/access/profiles" }
+
+/// What a message's `actsAs` names for All accounts; sending no role means the same with a person watching.
+pub const ALL_ACCOUNTS: str = "full-access"
+/// What a message's `actsAs` names for No accounts.
+pub const NO_ACCOUNTS: str = "no-accounts"
+
+/// `RolesListSchema`.
+@derive(jsonx.Json, Eq, Default)
+pub struct RolesList {
+    pub roles: Vec<SandboxRole>
+    /// The accounts connected now, by id.
+    pub connected: Vec<str>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct SandboxRole {
+    pub id: str
+    /// Absent falls back to the id.
+    @jsonx.Json(omit: true) pub label: Option<str> = .None
+    /// The signed-in accounts it speaks through, by id.
+    pub capabilities: Vec<str>
+}
+
+/// `AccessProfilesListSchema`.
+@derive(jsonx.Json, Eq, Default)
+pub struct AccessProfiles {
+    pub profiles: Vec<AccessProfile>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AccessProfile {
+    pub id: str
+    pub origin: str
+    /// The roles it holds, by id.
+    @jsonx.Json(omit: true) pub roles: Option<Vec<str>> = .None
+    /// The most a turn under it may do.
+    @jsonx.Json(omit: true) pub tools: Option<ToolCeiling> = .None
+}
+
+/// `ToolCeilingSchema`, the two shelves that make a role read-only.
+@derive(jsonx.Json, Eq, Default)
+pub struct ToolCeiling {
+    @jsonx.Json(omit: true) pub files: Option<FilesCeiling> = .None
+    /// False takes commands away.
+    @jsonx.Json(omit: true) pub shell: Option<bool> = .None
+}
+
+/// The most a turn may do with files, ranked in this order.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum FilesCeiling {
+    @jsonx.Json(rename: "none") Nothing
+    Read
+    Write
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// Its rank, lowest first; a value this build does not know ranks as `write`, which limits nothing.
+pub fn FilesCeiling.rank(f: FilesCeiling) -> u8 {
+    match f {
+        .Nothing => 0,
+        .Read => 1,
+        .Write | .Other(_) => 2,
+    }
+}

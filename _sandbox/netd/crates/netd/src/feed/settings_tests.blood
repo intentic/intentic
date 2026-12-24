@@ -1,0 +1,39 @@
+namespace netd.feed.settings
+
+test "the line that names the file is found as the crate finds it" {
+    let home: Option<str> = .Some("/home/a")
+    for (text, name) in [
+        ("[core]\nexcludesFile = /foo/bar", "/foo/bar"), ("[core]\nexcludesFile = ~/foo/bar", "/home/a/foo/bar"),
+        ("[core]\nexcludesFile = \"~/foo/bar\"", "/home/a/foo/bar"), ("\n\n  EXCLUDESFILE=x\t\nexcludesfile = y", "x"),
+        ("excludesfile =\n\n  \" a \" \n", "a"), ("excludesfile = a b\nexcludesfile = c", "c"), ("excludesfile = \"a", "a"), ("excludesfile = a\"", "a"),
+        ("excludesfile = \"\"\nexcludesfile=d", "\""),
+    ] { assert named_in(text, home) == .Some(name.clone()) }
+    for text in ["", "[core]\nexcludeFile = /foo/bar", "[core]\nexcludesFile = \" \"~/foo/bar \" \"", "excludesfile = a ; b", "excludesfile", "excludesfile ="] {
+        assert named_in(text, home) is .None
+    }
+    // Nobody's home, nothing to put there.
+    assert named_in("excludesfile = ~/a", .None) == .Some("~/a")
+}
+
+test "the first settings that name a file decide, and git's own place is what is left" {
+    provide { std.sys.Host } {
+        let dir: str = netd.testing.scratch("settings")
+        defer { netd.testing.sweep("settings") }
+        let write: Vec<(str, str)> = [("home/.gitconfig", "excludesfile = /h"), ("xdg/git/config", "excludesfile = /x"), ("own", "excludesfile = /o"), ("none", "")]
+        for (name, text) in write {
+            let _ = try std.sys.Fs.make_dir_all("$dir/${name[..name.len() - 3]}")
+            let _ = try std.sys.Fs.remove_tree("$dir/$name")
+            assert (try std.sys.Fs.write("$dir/$name", std.bytes.of_str(text))) is .Ok(_)
+        }
+        for (set, file) in [
+            ([("HOME", "$dir/home"), ("XDG_CONFIG_HOME", "$dir/xdg"), ("GIT_CONFIG_GLOBAL", "$dir/own")], "/o"),
+            ([("HOME", "$dir/home"), ("XDG_CONFIG_HOME", "$dir/xdg"), ("GIT_CONFIG_GLOBAL", "$dir/none")], "/h"),
+            ([("HOME", "$dir/nowhere"), ("XDG_CONFIG_HOME", "$dir/xdg"), ("GIT_CONFIG_SYSTEM", "$dir/own")], "/x"),
+            ([("HOME", "$dir/nowhere"), ("XDG_CONFIG_HOME", ""), ("GIT_CONFIG_SYSTEM", "$dir/own")], "/o"),
+            ([("HOME", "$dir/nowhere"), ("XDG_CONFIG_HOME", ""), ("GIT_CONFIG_SYSTEM", "$dir/none")], "$dir/nowhere/.config/git/ignore"),
+        ] {
+            let variables: std.sys.EnvMap = std.sys.EnvMap.from(set)?
+            provide { std.sys.Env.Fixed(variables) } { assert excludes_file() == .Some(file.clone()) }
+        }
+    }
+}

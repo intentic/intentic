@@ -1,0 +1,350 @@
+namespace reactor.ws
+
+priv const SEED: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+
+/// Two sessions back to back, and the duplexes around them.
+priv struct Pair {
+    client: Session
+    server: Session
+    /// What each stands on, and what each gives.
+    client_below: reactor.Duplex
+    server_below: reactor.Duplex
+    client_top: reactor.Duplex
+    server_top: reactor.Duplex
+    client_words: Vec<Word>
+    server_words: Vec<Word>
+    now: u64
+}
+
+priv fn pair(options: Options) -> Pair {
+    Pair {
+        client: Session.new(.Client, options, SEED, 1),
+        server: Session.new(.Server, options, SEED, 1),
+        client_below: reactor.Duplex.new(),
+        server_below: reactor.Duplex.new(),
+        client_top: reactor.Duplex.new(),
+        server_top: reactor.Duplex.new(),
+        client_words: [],
+        server_words: [],
+        now: 1,
+    }
+}
+
+/// Runs both ends until neither has anything for the other.
+fn Pair.run(mut p: Pair) {
+    for _ in 0..200 {
+        p.client.step(mut p.client_below, mut p.client_top, p.now, mut p.client_words)
+        p.server.step(mut p.server_below, mut p.server_top, p.now, mut p.server_words)
+        let there: u64 = carry(mut p.client_below, mut p.server_below)
+        let back: u64 = carry(mut p.server_below, mut p.client_below)
+        if there + back == 0 { break }
+    }
+    p.client.step(mut p.client_below, mut p.client_top, p.now, mut p.client_words)
+    p.server.step(mut p.server_below, mut p.server_top, p.now, mut p.server_words)
+}
+
+/// A wire: what one end sends arrives at the other, and its end too.
+priv fn carry(mut from: reactor.Duplex, mut to: reactor.Duplex) -> u64 {
+    let moved: u64 = from.output.move_to(mut to.input, to.space())
+    if from.output.is_empty() && !(from.went is .Open) && !from.sent_end {
+        from.sent_end = true
+        if from.went is .Broken { .. } { to.break_off(.Reset { code: 0 }) } else { to.end() }
+    }
+    moved
+}
+
+test "the RFC's own handshake example" {
+    assert accept_key(b"dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+}
+
+test "a request is answered with 101 only when it is a WebSocket handshake" {
+    let sound: reactor.http1.Request = reactor.http1.Request.new("GET", "/ws")
+    ask(mut sound, SEED)
+    let .Ok(accepted) = answer(sound) else { assert false }
+    assert accepted.status == 101
+    assert agrees(sound, accepted)
+    let other: reactor.http1.Request = reactor.http1.Request.new("GET", "/ws")
+    ask(mut other, [0; 16])
+    assert !agrees(other, accepted)
+
+    let old: reactor.http1.Request = sound.clone()
+    old.headers.set("sec-websocket-version", b"8")?
+    let .Err(refused) = answer(old) else { assert false }
+    assert refused.status == 400
+    assert refused.headers.text("sec-websocket-version") == .Some("13")
+    let plain: reactor.http1.Request = reactor.http1.Request.new("GET", "/ws")
+    let .Err(told) = answer(plain) else { assert false }
+    assert told.status == 426
+    let keyless: reactor.http1.Request = sound.clone()
+    keyless.headers.set("sec-websocket-key", b"short")?
+    assert answer(keyless) is .Err(_)
+    let offering: reactor.http1.Request = sound.clone()
+    offering.headers.set("sec-websocket-protocol", b"chat, terminal.v2")?
+    assert offers(offering, "terminal.v2")
+    assert offers(offering, "chat")
+    assert !offers(offering, "terminal")
+}
+
+/// RFC 6455, section 5.7.
+test "the RFC's example frames" {
+    let out: reactor.Buffer = reactor.Buffer.new()
+    write_frame(mut out, .Text, true, b"Hello", .None)
+    assert out.view() == [0x81, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f]
+    out.clear()
+    write_frame(mut out, .Text, true, b"Hello", .Some(0x3d21fa37))
+    assert out.view() == [0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58]
+    out.clear()
+    write_frame(mut out, .Text, false, b"Hel", .None)
+    write_frame(mut out, .Continuation, true, b"lo", .None)
+    assert out.view() == [0x01, 0x03, 0x48, 0x65, 0x6c, 0x80, 0x02, 0x6c, 0x6f]
+    out.clear()
+    write_frame(mut out, .Binary, true, Vec.filled(256, 0u8), .None)
+    assert out.range(0, 4) == [0x82, 0x7e, 0x01, 0x00]
+    out.clear()
+    write_frame(mut out, .Binary, true, Vec.filled(65536, 0u8), .None)
+    assert out.range(0, 10) == [0x82, 0x7f, 0, 0, 0, 0, 0, 1, 0, 0]
+}
+
+test "messages of every size cross both ways, masked one way" {
+    let p: Pair = pair(Options {})
+    for size in [0u64, 1, 125, 126, 127, 1000, 65535, 65536, 200_000] {
+        let bytes: Vec<u8> = []
+        for i in 0..size { bytes.push(((i * 7) & 0xff).to_u8()) }
+        assert p.client.send(mut p.client_top, .Binary, bytes)
+        assert p.server.send(mut p.server_top, .Binary, bytes)
+        p.run()
+        let .Message { kind, bytes: got } = p.server_words[0] else { assert false }
+        assert kind == .Binary
+        assert got.view_of() == bytes
+        let .Message { bytes: back, .. } = p.client_words[0] else { assert false }
+        assert back.view_of() == bytes
+        p.server_words.clear()
+        p.client_words.clear()
+    }
+}
+
+/// Feeds a server the frames a client might send, and gives its words back with what it answered.
+priv fn heard(bytes: [u8], options: Options) -> (Vec<Word>, reactor.Duplex, reactor.Duplex) {
+    let s: Session = Session.new(.Server, options, SEED, 1)
+    let below: reactor.Duplex = reactor.Duplex.new()
+    let top: reactor.Duplex = reactor.Duplex.new()
+    let words: Vec<Word> = []
+    below.input.push(bytes)
+    s.step(mut below, mut top, 1, mut words)
+    (words, below, top)
+}
+
+priv fn masked(opcode: Opcode, fin: bool, payload: [u8]) -> Vec<u8> {
+    let out: reactor.Buffer = reactor.Buffer.new()
+    write_frame(mut out, opcode, fin, payload, .Some(0x01020304))
+    out.view().to_vec()
+}
+
+test "a message in pieces is put together, with a ping answered between them" {
+    let wire: Vec<u8> = []
+    wire.push_bytes(masked(.Text, false, b"one "))
+    wire.push_bytes(masked(.Ping, true, b"there?"))
+    wire.push_bytes(masked(.Continuation, false, b"two "))
+    wire.push_bytes(masked(.Continuation, true, b"three"))
+    let (words, below, _) = heard(wire, Options {})
+    let .Message { kind, bytes } = words[0] else { assert false }
+    assert kind == .Text
+    assert bytes.view_of() == b"one two three"
+    assert below.output.view() == b"\x0a\x06there?" || below.output.range(2, 99) == b"there?"
+}
+
+test "what breaks the protocol ends it with the code that says how" {
+    let cases: Vec<(Vec<u8>, u16)> = [
+        // Not masked, a reserved bit, an unknown opcode, a control frame in pieces, one that is too long.
+        ([0x81, 0x01, 0x61], 1002),
+        ([0xc1, 0x81, 0, 0, 0, 0, 0x61], 1002),
+        ([0x83, 0x80, 0, 0, 0, 0], 1002),
+        ([0x09, 0x80, 0, 0, 0, 0], 1002),
+        ([0x89, 0xfe, 0, 126, 0, 0, 0, 0], 1002),
+        // A length written longer than it has to be, and one no length may be.
+        ([0x82, 0xfe, 0, 5, 0, 0, 0, 0], 1002),
+        ([0x82, 0xff, 0x80, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0], 1002),
+        (masked(.Continuation, true, b"of nothing"), 1002),
+        (masked(.Close, true, b"x"), 1002),
+        (masked(.Close, true, [0x03, 0xed]), 1002),
+        (masked(.Close, true, [0x03, 0xe8, 0xff]), 1007),
+        (masked(.Text, true, [0xc3, 0x28]), 1007),
+        (masked(.Binary, true, Vec.filled(101, 0u8)), 1009),
+    ]
+    for (wire, code) in cases {
+        let (words, below, top) = heard(wire, Options { message_bytes: 100 })
+        assert words.len() == 0
+        assert below.output.range(0, 2) == [0x88, 0x02]
+        assert std.bytes.load_u16_be(below.output.view(), 2) == code
+        assert below.went is .Finished
+        assert top.broken() is .Some(_)
+    }
+}
+
+test "a data frame inside a message that has not ended breaks the protocol" {
+    let wire: Vec<u8> = masked(.Text, false, b"a")
+    wire.push_bytes(masked(.Text, true, b"b"))
+    let (_, _, top) = heard(wire, Options {})
+    assert top.broken() == .Some(.Malformed)
+}
+
+test "the limit holds over all pieces of a message, before the one too many is read" {
+    let wire: Vec<u8> = masked(.Binary, false, Vec.filled(60, 0u8))
+    wire.push_bytes(masked(.Continuation, false, Vec.filled(41, 0u8)))
+    let (words, _, top) = heard(wire, Options { message_bytes: 100 })
+    assert words.len() == 0
+    assert top.broken() == .Some(.TooLarge)
+}
+
+test "a farewell carries its code and reason, is answered, and both ends are done" {
+    let p: Pair = pair(Options {})
+    assert p.client.send(mut p.client_top, .Text, b"last")
+    p.client.part(mut p.client_top, 4001, "displaced")
+    p.run()
+    assert p.server_words[0] is .Message { .. }
+    let .Farewell { code, reason } = p.server_words[1] else { assert false }
+    assert code == 4001
+    assert reason == "displaced"
+    let .Farewell { code: echoed, .. } = p.client_words[0] else { assert false }
+    assert echoed == 4001
+    assert p.client_top.is_done() && p.server_top.is_done()
+    assert p.client_below.went is .Finished && p.server_below.went is .Finished
+}
+
+test "a reason too long for a frame is cut between two characters" {
+    let p: Pair = pair(Options {})
+    let long: str = ""
+    for _ in 0..100 { long.push("\u{e9}") }
+    p.client.part(mut p.client_top, 1000, long)
+    p.run()
+    let .Farewell { reason, .. } = p.server_words[0] else { assert false }
+    assert reason.len() == 122
+}
+
+test "as bytes, both ways are one stream, and finishing it says goodbye" {
+    let p: Pair = pair(Options { as_bytes: true, close_code: 1001, close_reason: "going away" })
+    let sent: Vec<u8> = []
+    for i in 0..300_000u64 { sent.push(((i ^ (i >> 8)) & 0xff).to_u8()) }
+    let written: u64 = 0
+    let got: std.bytes.Bytes = std.bytes.Bytes.new()
+    while got.len() < sent.len() {
+        written += p.client_top.write(sent[written..])
+        p.run()
+        got.push_bytes(p.server_top.input.view())
+        p.server_top.input.clear()
+        assert p.server_top.input.held() <= 4 * reactor.STREAM_BYTES
+    }
+    assert got.view_of() == sent
+    p.client_top.finish()
+    p.run()
+    assert p.server_top.is_ended()
+    let .Farewell { code, reason } = p.server_words[0] else { assert false }
+    assert code == 1001
+    assert reason == "going away"
+}
+
+test "a connection that ends without a farewell broke off" {
+    let p: Pair = pair(Options {})
+    p.client_below.finish()
+    p.run()
+    assert p.server_top.broken() == .Some(.CutShort)
+    let q: Pair = pair(Options {})
+    q.server_below.break_off(.Reset { code: 0 })
+    q.run()
+    assert q.server_top.broken() == .Some(.Reset { code: 0 })
+}
+
+test "pings go out in their rhythm, and a peer nobody hears from is given up" {
+    let p: Pair = pair(Options { pings: .Every { span: 15 }, dead_after: 45 })
+    p.server = Session.new(.Server, Options {}, SEED, 1)
+    assert p.client.deadline() == .Some(16)
+    p.now = 16
+    p.client.expire(mut p.client_below, mut p.client_top, 16)
+    p.run()
+    assert p.client.answered_at() == 16
+    assert p.client_words[0] is .Ponged { .. }
+    assert p.client.deadline() == .Some(31)
+    // From here on the server says nothing more.
+    for now in [31u64, 46, 60] { p.client.expire(mut p.client_below, mut p.client_top, now) }
+    assert p.client_top.broken() == .None
+    p.client.expire(mut p.client_below, mut p.client_top, 61)
+    assert p.client_top.broken() == .Some(.Idle)
+    assert p.client.deadline() == .None
+}
+
+test "a quiet peer is pinged, a talking one is not" {
+    let p: Pair = pair(Options { pings: .WhenQuiet { span: 10 } })
+    p.now = 8
+    assert p.server.send(mut p.server_top, .Text, b"I am here")
+    p.run()
+    assert p.client.deadline() == .Some(18)
+}
+
+test "a peer that takes nothing is given up though it still talks" {
+    let p: Pair = pair(Options { dead_after: 45 })
+    let below: reactor.Duplex = reactor.Duplex.new(1000)
+    let top: reactor.Duplex = reactor.Duplex.new(1000)
+    let words: Vec<Word> = []
+    for _ in 0..2 {
+        assert p.client.send(mut top, .Binary, Vec.filled(1500, 0u8))
+        p.client.step(mut below, mut top, 10, mut words)
+    }
+    assert !p.client.send(mut top, .Binary, b"more")
+    below.input.push([0x89, 0x00])
+    p.client.step(mut below, mut top, 50, mut words)
+    assert p.client.deadline() == .Some(55)
+    p.client.expire(mut below, mut top, 55)
+    assert top.broken() == .Some(.TimedOut)
+}
+
+test "a flood of pings does not grow the answers" {
+    let s: Session = Session.new(.Server, Options {}, SEED, 1)
+    let below: reactor.Duplex = reactor.Duplex.new(4096)
+    let top: reactor.Duplex = reactor.Duplex.new(4096)
+    let words: Vec<Word> = []
+    for _ in 0..1000 {
+        below.input.push(masked(.Ping, true, Vec.filled(125, 0u8)))
+        s.step(mut below, mut top, 1, mut words)
+    }
+    assert below.output.len() <= 2 * 4096 + 200
+}
+
+test "a held session hands out nothing until it is let go" {
+    let p: Pair = pair(Options {})
+    p.server.hold(true)
+    assert p.client.send(mut p.client_top, .Text, b"wait")
+    p.run()
+    assert p.server_words.len() == 0
+    p.server.hold(false)
+    p.run()
+    assert p.server_words.len() == 1
+}
+
+test "no input makes a session trap or grow" (seed: u64, mut t: std.Tape) {
+    let as_bytes: bool = t.pick(2) == 0
+    let role: Role = if t.pick(2) == 0 { .Client } else { .Server }
+    let s: Session = Session.new(role, Options { as_bytes, message_bytes: 5000 }, SEED, seed & 0xffff)
+    let below: reactor.Duplex = reactor.Duplex.new(2048)
+    let top: reactor.Duplex = reactor.Duplex.new(2048)
+    let words: Vec<Word> = []
+    for _ in 0..t.pick(60) {
+        match t.pick(6) {
+            0 | 1 => {
+                let opcode: Opcode = match t.pick(6) { 0 => .Continuation, 1 => .Text, 2 => .Binary, 3 => .Close, 4 => .Ping, _ => .Pong }
+                let payload: Vec<u8> = Vec.filled(t.pick(200), t.draw<u8>())
+                write_frame(mut below.input, opcode, t.pick(3) != 0, payload, if role is .Server { .Some(7) } else { .None })
+            },
+            2 => for _ in 0..t.pick(20) { below.input.push_byte(t.draw<u8>()) },
+            3 => { let _ = s.send(mut top, .Binary, Vec.filled(t.pick(3000), 1u8)) },
+            4 => below.output.skip(t.pick(3000)),
+            _ => top.input.skip(t.pick(3000)),
+        }
+        if t.pick(80) == 0 { below.end() }
+        if t.pick(80) == 0 { top.finish() }
+        s.step(mut below, mut top, 5, mut words)
+        assert top.input.len() <= 2048
+        assert s.message.len() <= 5000
+        for word in words { if word is .Message { bytes, .. } { assert bytes.len() <= 5000 } }
+        words.clear()
+    }
+}

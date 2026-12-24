@@ -154,13 +154,9 @@ cmd_build() {
     version="0.0.0-dev.$(date -u +%Y%m%d%H%M%S)"
     mkdir -p "$HERE/out/metal"
     if [ -z "$ic" ]; then
-        # ic from this checkout, in a Rust container: its cargo registry and target directory are volumes, so the
-        # next build is incremental. rustls throughout, so nothing of the build host's libraries is linked in.
+        # ic from this checkout, compiled in docker, whose builder keeps what it compiled for the next one.
         say "building ic from this checkout"
-        docker run --rm -v "$REPO:/src:ro" -v "$HERE/out/metal:/out" \
-            -v intentic-os-metal-cargo:/usr/local/cargo/registry -v intentic-os-metal-target:/target \
-            -e CARGO_TARGET_DIR=/target rust:1-trixie \
-            sh -c 'cargo build --release --locked --manifest-path /src/_hosts/ic/Cargo.toml && cp /target/release/ic /out/ic'
+        bash "$REPO/_tools/scripts/image/build-blood.sh" ic.main ic "$HERE/out/metal"
         ic="$HERE/out/metal/ic"
     fi
     base="localhost/intentic-os-metal/os:$tag"

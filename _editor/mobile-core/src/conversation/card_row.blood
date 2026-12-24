@@ -1,0 +1,71 @@
+/// What a card row offers to answer with, as the app's buttons and the dock over the composer read it.
+namespace mobile.conversation
+
+/// `None` for a row that holds no card.
+pub fn card_row(row: mobile.wire.TranscriptRow) -> Option<mobile.bridge.CardRow> {
+    let kind: mobile.wire.CardKind = row.card()?
+    let held: view Option<mobile.wire.Card> = row.card_of(kind)
+    if held is .Some(card) { .Some(as_row(kind, card)) } else { .None }
+}
+
+priv fn as_row(kind: mobile.wire.CardKind, card: mobile.wire.Card) -> mobile.bridge.CardRow {
+    let questions: Vec<mobile.bridge.CardQuestion> = []
+    if questions_of(card) is .Some(all) {
+        for i in 0..all.len() { if all.at_view(i) is .Some(asked) { questions.push(question_of(asked)) } }
+    }
+    let page: Option<view std.json.Value> = card.payload.get_view("page")
+    mobile.bridge.CardRow {
+        kind: match kind {
+            .Plan => .Plan,
+            .Question => .Question,
+            .Permission => .Permission,
+            .BrowserHelp => .BrowserHelp,
+            .TerminalHelp => .TerminalHelp,
+            .CapabilityOffer => .CapabilityOffer,
+            .PaymentOffer => .PaymentOffer,
+            .CredentialOffer => .CredentialOffer,
+            .PageAsk => .PageAsk,
+        }
+        request_id: card.request_id.clone()
+        pending: card.status.is_pending()
+        questions
+        always_label: owned(card.text("alwaysLabel"))
+        page_id: if page is .Some(shown) { owned(mobile.wire.text_in(shown, "id")) } else { .None }
+    }
+}
+
+priv fn question_of(asked: std.json.Value) -> mobile.bridge.CardQuestion {
+    let options: Vec<mobile.bridge.CardOption> = []
+    let offered: Option<view std.json.Value> = items_in(asked, "options")
+    for i in 0..count_of(offered) {
+        let .Some(option) = item_of(offered, i) else { break }
+        let label: view str = mobile.wire.text_in(option, "label") ?? ""
+        let marked: Option<view str> = without_recommended(label)
+        options.push(mobile.bridge.CardOption {
+            label: label.to_owned()
+            description: owned(mobile.wire.text_in(option, "description"))
+            shown: .Some((marked ?? label).to_owned())
+            recommended: .Some(marked is .Some(_))
+        })
+    }
+    mobile.bridge.CardQuestion {
+        question: (mobile.wire.text_in(asked, "question") ?? "").to_owned()
+        header: owned(mobile.wire.text_in(asked, "header"))
+        multi_select: mobile.wire.flag_in(asked, "multiSelect")
+        options
+    }
+}
+
+priv fn owned(text: Option<view str>) -> Option<str> { if text is .Some(t) { .Some(t.to_owned()) } else { .None } }
+
+priv const MARK: str = "(recommended)"
+
+/// `label` without the "(Recommended)" the web writes after the choice it recommends, or `None` when it carries none.
+pub fn without_recommended(label: str) -> Option<view str> {
+    let end: u64 = trimmed_end(label).len()
+    if end < MARK.len() { return .None }
+    let cut: u64 = end - MARK.len()
+    if !label.is_char_boundary(cut) || !std.text.eq_ignore_ascii_case(label[cut..end], MARK) { return .None }
+    let shown: view str = trimmed_end(label[..cut])
+    if shown.len() > 0 { .Some(shown) } else { .None }
+}

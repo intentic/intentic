@@ -1,0 +1,75 @@
+/// What the command line asks for. `main.blood` does it.
+namespace remoted.command
+
+pub const USAGE: str = r#"intentic-remoted: people's terminals on this computer, served to the sandboxes that turned remote access on.
+
+usage:
+  intentic-remoted run --config <file> [--control <endpoint> | --parent-stdin] [--sandbox-url <url> --device <name>]
+  intentic-remoted version
+  intentic-remoted control-protocol   the control protocols it speaks (JSON), for the agent to ask before starting it
+  intentic-remoted service status|install|uninstall|admin-run   (Windows: the lock screen and admin prompts service)
+
+  --config <file>       the uplinks, their secrets and switches (JSON, written 0600 by intentic-machine); read again
+                        whenever it changes
+  --control <endpoint>  serve the machine agent's control endpoint (a Unix socket path, or a named pipe),
+                        hold remoted.lock beside the config, and outlive the agent until the next one adopts it
+  --parent-stdin        end when stdin ends: how a machine agent from before --control keeps remoted from outliving it
+  --sandbox-url <url>   with --device: serve one uplink to this daemon base, its uplinkToken, mediaKey and allow at the
+  --device <name>       file's top level instead of in `uplinks`
+
+Status lines (JSON, one per change) go to stdout; the log goes to stderr (RUST_LOG, default info).
+"#
+
+/// The words of `run`.
+@derive(Eq, Show)
+pub struct Args {
+    pub config: str
+    pub parent_stdin: bool = false
+    pub control: Option<str> = Option.None
+    pub named: Option<remoted.config.Named> = Option.None
+}
+
+/// Why the words cannot be followed.
+@derive(Eq, Show)
+pub struct Unclear { pub why: str }
+
+pub fn parse(args: [str]) -> Args fails { Unclear } {
+    let config: Option<str> = .None
+    let control: Option<str> = .None
+    let url: Option<str> = .None
+    let device: Option<str> = .None
+    let parent_stdin: bool = false
+    let at: u64 = 0
+    while at < args.len() {
+        let word: str = args[at].clone()
+        at += 1
+        match word {
+            "run" => continue,
+            "--parent-stdin" => {
+                parent_stdin = true
+                continue
+            },
+            "--config" => {},
+            "--control" => {},
+            "--sandbox-url" => {},
+            "--device" => {},
+            _ => fail Unclear { why: "unknown argument ${std.text.fmt_quoted(word)}" },
+        }
+        if at == args.len() { fail Unclear { why: "$word takes a value" } }
+        let value: str = args[at].clone()
+        at += 1
+        match word {
+            "--config" => { config = .Some(value) },
+            "--control" => { control = .Some(value) },
+            "--sandbox-url" => { url = .Some(value) },
+            _ => { device = .Some(value) },
+        }
+    }
+    let named: Option<remoted.config.Named> = .None
+    if url is .Some(base) && device is .Some(name) { named = .Some(remoted.config.Named { url: base.clone(), device: name.clone() }) }
+    if url is .Some(_) && device is .None || url is .None && device is .Some(_) {
+        fail Unclear { why: "--sandbox-url and --device go together" }
+    }
+    let .Some(path) = config else { fail Unclear { why: "--config is required" } }
+    Args { config: path, parent_stdin, control, named }
+}

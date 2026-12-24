@@ -1,0 +1,48 @@
+namespace ic.sandbox.live_apply.spool
+
+/// A spool folder with one layer in it, last written `days` ago.
+priv fn folder(dir: str, days: i64) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    let blob = ic.files.join(dir, "blob-0")
+    ic.files.write(blob, std.text.join(["x" for _ in 0..4096u64], ""))?
+    let at = std.sys.FileTime.At { value: std.time.add(std.sys.Clock.wall(), std.time.seconds(0 - days * 24 * 60 * 60)) ?? std.sys.Clock.wall() }
+    for one in ic.files.list(dir) { std.sys.Fs.set_times(ic.files.join(dir, one.name), at, at)? }
+    std.sys.Fs.set_times(dir, at, at)?
+}
+
+test "a spool a killed apply left goes and a held or a fresh one does not" {
+    provide { std.sys.Host } {
+        let ran: Option<Result<(), std.sys.IoError>> = ic.files.with_scratch { home =>
+            try { .Ok(spools_in(home)?) } catch { e => .Err(e) }
+        }
+        ran.get()?.ok().get()?
+    }
+}
+
+priv fn spools_in(home: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let left = ic.files.join(home, "live-apply-Ab12")
+    let fresh = ic.files.join(home, "live-apply-Cd34")
+    let backups = ic.files.join(home, "backups")
+    std.sys.Fs.make_dir_all(left)?
+    // The lock file of a process that died is there, with nobody's lock on it.
+    ic.files.write(ic.files.join(left, LOCK), "")?
+    folder(left, 2)?
+    folder(fresh, 0)?
+    folder(backups, 2)?
+    let running = Spool.make(home)?
+    let path = running.dir.clone()
+    let aged = (try folder(path, 2)).is_ok()
+    // A dry run only counts.
+    let counted = sweep(home, true)
+    let still_there = ic.files.exists(left)
+    let swept = sweep(home, false)
+    let left_there = ic.files.exists(left)
+    let spared = [ic.files.exists(one) for one in [fresh, backups, path.clone()]]
+    running.close()
+    assert aged
+    assert counted == 4096 && still_there
+    assert swept == 4096 && !left_there
+    assert spared == [true, true, true]
+    // An apply that ends takes its own.
+    assert !ic.files.exists(path)
+}

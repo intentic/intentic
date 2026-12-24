@@ -1,0 +1,171 @@
+namespace netd_wire
+
+/// `text` reads as `message`, and `message` is written as `text`.
+priv fn both_ways<T: jsonx.Json + std.Eq>(text: str, message: T) -> bool {
+    let read: Option<T> = (try jsonx.decode<T>(text)).ok()
+    jsonx.encode<T>(message) == text && read is .Some(back) && back == message
+}
+
+test "a question either side asks is answered under its id" {
+    let answer: ToNode = .Answer { id: 7, answer: .Sync { generations: [.Some(3), .None] } }
+    assert both_ways(r#"{"kind":"answer","id":7,"answer":{"answer":"sync","generations":[3,null]}}"#, answer)
+    let ask: FromNode = .Ask { id: 7, question: .Sync { dirs: ["/a"] } }
+    assert both_ways(r#"{"kind":"ask","id":7,"question":{"question":"sync","dirs":["/a"]}}"#, ask)
+    let refused: ToNode = .Refused { id: 8, message: "no feed" }
+    assert both_ways(r#"{"kind":"refused","id":8,"message":"no feed"}"#, refused)
+}
+
+test "a terminal is planned by intent" {
+    let main: TerminalPlan = .Session { name: "main", create_in: .Some("/workspace") }
+    assert both_ways(r#"{"plan":"session","name":"main","createIn":"/workspace"}"#, main)
+    let agent: TerminalPlan = .Session { name: "agent-1", create_in: .None }
+    assert both_ways(r#"{"plan":"session","name":"agent-1"}"#, agent)
+}
+
+test "a preview question is a plain one unless it says probe" {
+    let asked: Question = jsonx.decode<Question>(r#"{"question":"preview","host":"preview-web.localhost"}"#)?
+    assert asked == .Preview { host: "preview-web.localhost", probe: false }
+    // Written, it says so either way.
+    assert both_ways(r#"{"question":"preview","host":"preview-web.localhost","probe":false}"#, asked)
+    let headers: std.BTreeMap<str, str> = std.BTreeMap.new<str, str>()
+    headers.insert("content-type", "text/html; charset=utf-8")
+    let page: PreviewRoute = .Page { page: Page { status: 502, headers, body: "<p>no</p>" } }
+    assert both_ways(
+        r#"{"to":"page","page":{"status":502,"headers":{"content-type":"text/html; charset=utf-8"},"body":"<p>no</p>"}}"#,
+        page,
+    )
+    assert both_ways(r#"{"to":"outbox"}"#, PreviewRoute.Outbox)
+}
+
+test "a ping is a bare question and its pong a bare answer" {
+    let ask: ToNode = .Ask { id: 9, question: .Ping }
+    assert both_ways(r#"{"kind":"ask","id":9,"question":{"question":"ping"}}"#, ask)
+    let answer: FromNode = .Answer { id: 9, answer: .Pong }
+    assert both_ways(r#"{"kind":"answer","id":9,"answer":{"answer":"pong"}}"#, answer)
+}
+
+// An older Node reads `connected` alone and a newer one the rest; an older netd's frame reads as a bare state.
+test "a tunnel report names why only when it has a reason" {
+    let refused: ToNode = .Tunnel {
+        connected: false,
+        reason: .Some("held by another copy on omen (windows)"),
+        refused: .Some(.Elsewhere { host: "omen (windows)" }),
+    }
+    assert both_ways(
+        r#"{"kind":"tunnel","connected":false,"reason":"held by another copy on omen (windows)","refused":{"refusal":"elsewhere","host":"omen (windows)"}}"#,
+        refused,
+    )
+    let deleted: ToNode = .Tunnel { connected: false, reason: .None, refused: .Some(.Deleted) }
+    assert both_ways(r#"{"kind":"tunnel","connected":false,"refused":{"refusal":"deleted"}}"#, deleted)
+    assert both_ways(r#"{"kind":"tunnel","connected":true}"#, ToNode.tunnel_held())
+}
+
+test "a hello names its generation and an older one none" {
+    let hello: FromNode = .Hello { build: "b", pid: 7, generation: .Some(3) }
+    assert both_ways(r#"{"kind":"hello","build":"b","pid":7,"generation":3}"#, hello)
+    let older: FromNode = .Hello { build: "b", pid: 7, generation: .None }
+    assert both_ways(r#"{"kind":"hello","build":"b","pid":7}"#, older)
+}
+
+test "an absent option is an absent key" {
+    let certificate: FromNode = .Certificate { certificate: .None }
+    assert both_ways(r#"{"kind":"certificate"}"#, certificate)
+    let tunnel: FromNode = .Tunnel { tunnel: .None, superseded: .None }
+    assert both_ways(r#"{"kind":"tunnel"}"#, tunnel)
+}
+
+// A standby copy's stand-down names the active host; the refusal netd answers with says the same.
+test "a stand-down names the host that runs the sandbox" {
+    let stand_down: FromNode = .Tunnel { tunnel: .None, superseded: .Some("z440 (linux)") }
+    assert both_ways(r#"{"kind":"tunnel","superseded":"z440 (linux)"}"#, stand_down)
+    let refused: ToNode = .Tunnel {
+        connected: false,
+        reason: .None,
+        refused: .Some(.Superseded { host: "z440 (linux)" }),
+    }
+    assert both_ways(
+        r#"{"kind":"tunnel","connected":false,"refused":{"refusal":"superseded","host":"z440 (linux)"}}"#,
+        refused,
+    )
+}
+
+// Node names the guard beside the rest of the listen config; a config from before it has none, and every preview host
+// stays open.
+test "a listen config carries the preview guard only when node names one" {
+    let guarded: ListenConfig = jsonx.decode<ListenConfig>(
+        r#"{"daemon":{"host":"0.0.0.0","port":8787},"frameAncestors":[],"previewProbePath":"/__intentic/preview-probe","previewGuard":{"panels":true,"ports":false,"cookie":"__Host-intentic-preview-pass","key":"k","passPath":"/__intentic/preview-pass"}}"#,
+    )?
+    assert guarded.preview_guard == .Some(PreviewGuard {
+        panels: true,
+        ports: false,
+        cookie: "__Host-intentic-preview-pass",
+        key: "k",
+        pass_path: "/__intentic/preview-pass",
+    })
+    let older: ListenConfig = ListenConfig {
+        daemon: Endpoint { host: "0.0.0.0", port: 8787 },
+        preview: .None,
+        loopback: .None,
+        sandbox_id: .None,
+        own_domain: .None,
+        frame_ancestors: [],
+        preview_probe_path: "/p",
+        preview_guard: .None,
+    }
+    assert both_ways(r#"{"daemon":{"host":"0.0.0.0","port":8787},"frameAncestors":[],"previewProbePath":"/p"}"#, older)
+}
+
+// A registration names its device and its token's digest, never the token; the report lists every registered device.
+test "a device uplink is registered by digest and reported whole" {
+    let registered: FromNode = .DeviceUplink { device: "rog", token_sha256: "ab12" }
+    assert both_ways(r#"{"kind":"deviceUplink","device":"rog","tokenSha256":"ab12"}"#, registered)
+    let withdrawn: FromNode = .DeviceWithdraw { device: "rog" }
+    assert both_ways(r#"{"kind":"deviceWithdraw","device":"rog"}"#, withdrawn)
+    let report: ToNode = .DeviceUplinks { uplinks: [DeviceUplinkState { device: "rog", connected: true }] }
+    assert both_ways(r#"{"kind":"deviceUplinks","uplinks":[{"device":"rog","connected":true}]}"#, report)
+}
+
+// A runner's dial, a parent's registrations and the reports either netd tells, as each side spells them.
+test "a runner uplink is configured, registered and reported" {
+    let dial: FromNode = .ParentUplink {
+        uplink: .Some(ParentUplinkConfig { url: "https://p.example", runner: "r1", token: "irt_x" }),
+    }
+    assert both_ways(r#"{"kind":"parentUplink","uplink":{"url":"https://p.example","runner":"r1","token":"irt_x"}}"#, dial)
+    let hung_up: FromNode = .ParentUplink { uplink: .None }
+    assert both_ways(r#"{"kind":"parentUplink"}"#, hung_up)
+    let registered: FromNode = .RunnerUplink { runner: "r1", token_sha256: "ab" }
+    assert both_ways(r#"{"kind":"runnerUplink","runner":"r1","tokenSha256":"ab"}"#, registered)
+    let withdrawn: FromNode = .RunnerWithdraw { runner: "r1" }
+    assert both_ways(r#"{"kind":"runnerWithdraw","runner":"r1"}"#, withdrawn)
+    let down: ToNode = .ParentUplink { connected: false, reason: .None }
+    assert both_ways(r#"{"kind":"parentUplink","connected":false}"#, down)
+    let report: ToNode = .RunnerUplinks { uplinks: [RunnerUplinkState { runner: "r1", connected: true }] }
+    assert both_ways(r#"{"kind":"runnerUplinks","uplinks":[{"runner":"r1","connected":true}]}"#, report)
+}
+
+test "a runner view is asked and answered and a runner port routed" {
+    let asked: Question = .RunnerView { runner: "r1", path: "/system/terminal", query: "session=agent-1&ticket=t" }
+    assert both_ways(
+        r#"{"question":"runnerView","runner":"r1","path":"/system/terminal","query":"session=agent-1&ticket=t"}"#,
+        asked,
+    )
+    let allowed: Answer = .RunnerView { allowed: true, member: .Some("a@b.c"), reason: .None }
+    assert both_ways(r#"{"answer":"runnerView","allowed":true,"member":"a@b.c"}"#, allowed)
+    let route: PreviewRoute = .Runner { runner: "r1", port: 5173, frameable: true }
+    assert both_ways(r#"{"to":"runner","runner":"r1","port":5173,"frameable":true}"#, route)
+}
+
+test "a preview route reads as node sends it" {
+    let upstream: Upstream = Upstream { host: "127.0.0.1", port: 5174, scheme: .Http, localhost: true, frameable: true }
+    let route: PreviewRoute = .Upstream { upstream }
+    assert both_ways(
+        r#"{"to":"upstream","upstream":{"host":"127.0.0.1","port":5174,"scheme":"http","localhost":true,"frameable":true}}"#,
+        route,
+    )
+}
+
+test "a kind the other side does not know is refused, and a key is passed over" {
+    assert (try jsonx.decode<FromNode>(r#"{"kind":"somethingNew"}"#)).is_err()
+    let newer: ToNode = jsonx.decode<ToNode>(r#"{"kind":"tunnel","since":{"at":[1]},"connected":true}"#)?
+    assert newer == ToNode.tunnel_held()
+}

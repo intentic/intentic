@@ -3,7 +3,7 @@ import { onScreen } from "../../workbench/window/onScreen";
 import type { Grid } from "./terminalSizing";
 
 // Whether a viewport is showing its pane, as the daemon is told. Every viewer of a session shares one grid, the smallest
-// that fits each viewer showing the pane (netd term/hub.rs). A viewer out of sight says it is away and bounds nothing.
+// that fits each viewer showing the pane (netd term/hub.blood). A viewer out of sight says it is away and bounds nothing.
 // Before this, a panel left docked at its default 13 rows in a background tab held the pane at 13 rows in every other
 // window, however tall.
 

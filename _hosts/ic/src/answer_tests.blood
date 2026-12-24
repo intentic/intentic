@@ -1,0 +1,15 @@
+namespace ic.answer
+
+test "a capture keeps both streams and their order" {
+    provide { Kept } {
+        std.sys.Stdio.write_out(std.bytes.of_str("[1]\n"))?
+        std.sys.Stdio.eprintln("intentic: careful")
+        std.sys.Stdio.write_out(std.bytes.of_str("[2]\n"))?
+        let kept = Capture.take()
+        assert kept.stdout.to_str()? == "[1]\n[2]\n"
+        assert kept.stderr.to_str()? == "intentic: careful\n"
+        assert kept.output.to_str()? == "[1]\nintentic: careful\n[2]\n"
+        // The next request starts with nothing of this one's.
+        assert Capture.take().output.len() == 0
+    }
+}

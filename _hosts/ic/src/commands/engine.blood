@@ -1,0 +1,246 @@
+namespace ic.commands
+
+@derive(Eq, Show)
+pub enum Engine {
+    Fetch,
+    Status { json: bool },
+    Disk {
+        json: bool,
+        consumers: bool,
+        max_age: u64,
+        kept: bool,
+        relieve: bool,
+        relieve_level: Option<ReliefLevel>,
+        trim: bool,
+    },
+    Compact { force: bool, yes: bool, wsl: bool, json: bool },
+    Install,
+    Start { quiet: bool, app: bool },
+    Stop { until_app_opens: bool },
+    Mode { mode: Option<str>, json: bool },
+    Daemon { daemon: Option<str>, from: Option<str>, leave: bool, yes: bool, json: bool },
+    Hold,
+    Restart { wsl: bool },
+    Move { to: Option<str>, yes: bool, abort: bool },
+    Cleanup { now: bool },
+    Prefer { engine: str },
+    Update,
+    Remove { yes: bool },
+    Copy {
+        to: str,
+        volumes: Vec<str>,
+        images: Vec<str>,
+        helper: Option<str>,
+        containers: Vec<str>,
+        from_host: Option<str>,
+        to_host: Option<str>,
+    },
+    Relay,
+    Wsl { action: Option<str>, distro: Option<str> },
+}
+
+pub fn Engine.read(m: ic.cli.Matches, at: u64) -> Engine fails { Unread } {
+    match m.word(at) {
+        "fetch" => .Fetch,
+        "status" => .Status { json: m.on("json") },
+        "disk" => .Disk {
+            json: m.on("json"),
+            consumers: m.on("consumers"),
+            max_age: m.count("max_age") ?? 0,
+            kept: m.on("kept"),
+            relieve: m.on("relieve"),
+            relieve_level: m.text("relieve_level").map { move word => ReliefLevel.read(word) },
+            trim: m.on("trim"),
+        },
+        "compact" => .Compact { force: m.on("force"), yes: m.on("yes"), wsl: m.on("wsl"), json: m.on("json") },
+        "install" => .Install,
+        "start" => .Start { quiet: m.on("quiet"), app: m.on("app") },
+        "stop" => .Stop { until_app_opens: m.on("until_app_opens") },
+        "mode" => .Mode { mode: m.text("mode"), json: m.on("json") },
+        "daemon" => .Daemon {
+            daemon: m.text("daemon"),
+            from: m.text("from"),
+            leave: m.on("leave"),
+            yes: m.on("yes"),
+            json: m.on("json"),
+        },
+        "hold" => .Hold,
+        "restart" => .Restart { wsl: m.on("wsl") },
+        "move" => .Move { to: m.text("to"), yes: m.on("yes"), abort: m.on("abort") },
+        "cleanup" => .Cleanup { now: m.on("now") },
+        "prefer" => .Prefer { engine: m.must("engine") },
+        "update" => .Update,
+        "remove" => .Remove { yes: m.on("yes") },
+        "copy" => .Copy {
+            to: m.must("to"),
+            volumes: m.all("volumes"),
+            images: m.all("images"),
+            helper: m.text("helper"),
+            containers: m.all("containers"),
+            from_host: m.text("from_host"),
+            to_host: m.text("to_host"),
+        },
+        "relay" => .Relay,
+        "wsl" => .Wsl { action: m.text("action"), distro: m.text("distro") },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+/// `ic engine`: its commands and arguments, and what the help says of them.
+priv fn engine_spec() -> ic.cli.Spec {
+    ic.cli.family("engine", "The intentic container engine on Windows (WSL distro + dockerd)", [
+        ic.cli.command("fetch", """
+            Download the engine payload into `%USERPROFILE%\\.intentic\\engine-cache\\` ahead of setup
+            """, []),
+        ic.cli.command("status", "Whether the engine is installed and running (`--json` for the desktop app)", [
+            ic.cli.flag("json", ""),
+        ]),
+        ic.cli.command("disk", """
+            How full the engine's disk is, its level (ok, low, critical, full) and what takes the space, each named by
+            whose it is; `--relieve` clears the build cache and dangling images, and at full the ballast. Never a
+            volume. `--trim` then hands the freed blocks back to the drive
+            """, [
+            ic.cli.flag("json", "One line of JSON (the machine agent reads this)"),
+            ic.cli.flag("consumers", """
+                Also name what takes the space (slow: Docker sizes every volume, so a measurement is kept and reused)
+                """),
+            ic.cli.option("max_age", """
+                With --consumers: how old a kept measurement may be before it is made again, in minutes
+                """).of(.Unsigned { lo: 0, hi: std.u64.MAX }).or("60"),
+            ic.cli.flag("kept", """
+                With --consumers: answer from the kept measurement however old, and never measure now
+                """),
+            ic.cli.flag("relieve", """
+                Clear what is nobody's data, more at each level: dangling build cache and images when low, all unused
+                build cache when critical, and the ballast the engine holds back when full
+                """),
+            ic.cli.option("relieve_level", """
+                With --relieve: clear at least what this level clears, even where the disk is not that short (the
+                machine agent's when the drive is under the host's reserve)
+                """).one_of(["low", "critical", "full"]).only_with("relieve"),
+            ic.cli.flag("trim", """
+                After any relief, trim the engine's disk (fstrim) so a sparse virtual disk hands its freed blocks back
+                to the drive, then read it again
+                """),
+        ]),
+        ic.cli.command("compact", "Return free space from the engine's Windows VHDX (Windows only)", [
+            ic.cli.flag("force", "Skip the small-reclaim threshold and compact anyway"),
+            ic.cli.flag("yes", "Confirm stopping the engine and all workloads on it").short("y"),
+            ic.cli.flag("wsl", """
+                Consent to `wsl --shutdown` if WSL still holds the VHDX (stops every distro and Docker Desktop)
+                """),
+            ic.cli.flag("json", "One JSON document for the machine agent"),
+        ]),
+        ic.cli.command("install", "Import the WSL distro, generate TLS, and start the engine", []),
+        ic.cli.command("start", "Start the engine and wait until it answers", [
+            ic.cli.flag("quiet", """
+                A background start (sign-in, the app): follows `ic engine mode` and leaves a held engine alone
+                """),
+            ic.cli.flag("app", """
+                With --quiet: the desktop app asks, open on this PC (starts it in when-open mode, lifts its own quit's
+                hold)
+                """).only_with("quiet").unlisted(),
+        ]),
+        ic.cli.command("stop", """
+            Stop the engine and keep it stopped until `ic engine start` (nothing restarts it by itself meanwhile)
+            """, [
+            ic.cli.flag("until_app_opens", """
+                Down until the desktop app's next start (what the app does as it quits): not for people to run
+                """).unlisted(),
+        ]),
+        ic.cli.command("mode", """
+            When the engine runs: `always` (from sign-in), `when-open` (while the Intentic app is open) or `off`.
+            Without a mode, says which one it is
+            """, [
+            ic.cli.operand("mode", "always, when-open or off"),
+            ic.cli.flag("json", "One line of JSON (the desktop app reads this)"),
+        ]),
+        ic.cli.command("daemon", """
+            Which daemon the engine runs: `dockerd`, or `engined`, a fork of Kiri that starts containers faster and
+            keeps them running when it crashes. This device's sandboxes are carried over to it. Without one, says which
+            it is
+            """, [
+            ic.cli.operand("daemon", "dockerd or engined"),
+            ic.cli.option("from", """
+                The build of engined to run (what engine/daemon/build.sh makes), put into the engine first
+                """).of(.Path).only_with("daemon"),
+            ic.cli.flag("leave", """
+                Carry nothing over: the sandboxes stay with the daemon they are on, and the other comes up with what it
+                has
+                """).only_with("daemon"),
+            ic.cli.flag("yes", "Skip the confirmation: changing it stops everything on the engine").short("y"),
+            ic.cli.flag("json", "One line of JSON, when only asking which it is").not_with(["daemon"]),
+        ]),
+        ic.cli.command("hold", "Stop the engine without removing it (same as stop today)", []),
+        ic.cli.command("restart", """
+            Stop the engine and start it again: for one that is up and does not answer
+            """, [
+            ic.cli.flag("wsl", """
+                When WSL reports that the engine VHDX has a broken attachment, consent to `wsl --shutdown` before
+                retrying. This restarts every WSL distro on the device, including Docker Desktop
+                """),
+        ]),
+        ic.cli.command("move", """
+            Move every sandbox this side of the device keeps to another engine, and switch the device onto it. The
+            engine left keeps its copies, stopped, for 7 days; moving back is a move the other way
+            """, [
+            ic.cli.option("to", """
+                The engine to move onto: `intentic` (the intentic engine) or `docker-desktop`
+                """).unless("abort"),
+            ic.cli.flag("yes", "Skip the confirmation (the desktop app asks it on its own card)").short("y"),
+            ic.cli.flag("abort", """
+                Undo a move whose ic was killed part-way (its process gone, or silent for 10 minutes): the source's
+                sandboxes get their names back and run again, and what it made on the other engine is removed. Refused
+                while a move runs; every `ic engine move` and `ic docker prepare` does this first by itself
+                """).not_with(["to", "yes"]),
+        ]),
+        ic.cli.command("cleanup", """
+            Remove the copies a move left on the other engine once their days are up (`--now`: all of them)
+            """, [
+            ic.cli.flag("now", ""),
+        ]),
+        ic.cli.command("prefer", """
+            Say whether the move to the intentic engine is offered: `docker-desktop` stops offering it, `intentic`
+            offers it again (moves nothing)
+            """, [
+            ic.cli.operand("engine", "").must(),
+        ]),
+        ic.cli.command("update", "Fetch newer docker binaries into the running distro and restart", []),
+        ic.cli.command("remove", "Unregister the WSL distro and remove the engine record", [
+            ic.cli.flag("yes", "").short("y"),
+        ]),
+        ic.cli.command("copy", """
+            Copy named volumes and images to the other engine (each checked after), for what `move` leaves alone: the
+            containers a WSL distro keeps itself, such as a dev sandbox and its compose database. Stops, switches and
+            removes nothing; whoever made the containers makes them again on the other engine
+            """, [
+            ic.cli.option("to", "The engine to copy onto: `intentic` or `docker-desktop`").or("intentic"),
+            ic.cli.option("volumes", """
+                A named volume to copy (as often as needed); nothing may be running on it
+                """).named("volume").repeated(),
+            ic.cli.option("images", "An image to copy (as often as needed)").named("image").repeated(),
+            ic.cli.option("helper", """
+                The image whose GNU tar and find copy and check the volumes (default: the first --image)
+                """),
+            ic.cli.option("containers", """
+                A stopped container to carry as a placeholder, with its image and named volumes (as often as needed)
+                """).named("container").repeated(),
+            ic.cli.option("from_host", """
+                The engine to copy from, by its socket (with --to-host): run inside WSL, where both sockets are
+                """),
+            ic.cli.option("to_host", "The engine to copy onto, by its socket (with --from-host)"),
+        ]),
+        ic.cli.command("relay", """
+            Serve the engine on its named pipe (started by `ic engine start`, from a copy of ic; not for people to
+            run)
+            """, []).unlisted(),
+        ic.cli.command("wsl", """
+            This engine as a WSL distro's Docker, as Docker Desktop's WSL integration gives it: `enable <distro>` (its
+            /run/docker.sock, its /home paths for bind mounts, and the docker CLI with compose and buildx), `disable
+            <distro>`, or with nothing after it the distros it serves
+            """, [
+            ic.cli.operand("action", "`enable` or `disable`"),
+            ic.cli.operand("distro", "The WSL distro, as `wsl -l` names it"),
+        ]),
+    ]).alone()
+}

@@ -7,8 +7,9 @@ use super::model::{Check, Fix, Repair, CONTAINER, DAEMON, REGISTRATION, TUNNEL};
 use crate::docker::{self, Asked};
 use crate::record::{ChannelRecord, Phase};
 use crate::sandbox::ledger::{self, Ledger};
-use crate::sandbox::side::Side;
+use crate::sandbox::side::{no_such_container, Side};
 use crate::sandbox::{container_of, parked_of, TUNNEL_PREFIX};
+use crate::util::visible;
 
 /* ONE SANDBOX'S OWN LINKS — container, daemon, registration, and its public address from outside. Gathered through
 docker with a deadline on every call, read by the pure functions below. */
@@ -208,22 +209,7 @@ pub fn gather(slug: &str, engine_up: bool, oom_seen: bool) -> ChainFacts {
     if !engine_up {
         return facts;
     }
-    facts.container = match docker::ask(
-        &["inspect", "--format", INSPECT, &container],
-        docker::READ_LIMIT,
-    ) {
-        Asked::Said(line) => Inspected::parse(&line).map_or(Container::Unknown, Container::Present),
-        Asked::Refused(_) => Container::Missing {
-            parked: matches!(
-                docker::ask(
-                    &["inspect", "--format", "{{.Id}}", &parked_of(slug)],
-                    docker::READ_LIMIT
-                ),
-                Asked::Said(_)
-            ),
-        },
-        Asked::Silent => Container::Unknown,
-    };
+    facts.container = look(&container, &parked_of(slug));
     // The env of whichever container holds this sandbox, and the report key it yields, kept for later runs.
     let holder = match &facts.container {
         Container::Missing { parked: true } => Some(parked_of(slug)),
@@ -280,9 +266,10 @@ pub fn gather(slug: &str, engine_up: bool, oom_seen: bool) -> ChainFacts {
         facts.boot_failure = crate::sandbox::probation::boot_failure_since(
             &container,
             state.started_ms.unwrap_or(0),
-        );
+        )
+        .map(|said| visible(&said));
         if state.running() {
-            facts.crashing = crate::health::crashing(&container);
+            facts.crashing = crate::health::crashing(&container).map(|said| visible(&said));
         }
     }
     if facts.oom_seen {
@@ -305,6 +292,23 @@ pub fn gather(slug: &str, engine_up: bool, oom_seen: bool) -> ChainFacts {
         }
     }
     facts
+}
+
+/// The container under its own name. Only docker's own word that there is none is an absence: an engine that went away
+/// since the run began, or refuses this account, says nothing about the sandbox, and a person must not be told to set it
+/// up again for that.
+fn look(container: &str, parked: &str) -> Container {
+    let ask =
+        |format, name| docker::ask(&["inspect", "--format", format, name], docker::READ_LIMIT);
+    match ask(INSPECT, container) {
+        Asked::Said(line) => Inspected::parse(&line).map_or(Container::Unknown, Container::Present),
+        Asked::Refused(why) if no_such_container(&why) => match ask("{{.Id}}", parked) {
+            Asked::Said(_) => Container::Missing { parked: true },
+            Asked::Refused(why) if no_such_container(&why) => Container::Missing { parked: false },
+            Asked::Refused(_) | Asked::Silent => Container::Unknown,
+        },
+        Asked::Refused(_) | Asked::Silent => Container::Unknown,
+    }
 }
 
 fn ask_health(container: &str) -> Health {
@@ -584,7 +588,14 @@ pub fn container(facts: &ChainFacts, engine_up: bool, tried: &dyn Fn(&Repair) ->
         );
     }
     let state = match &facts.container {
-        Container::Unknown => return Check::skip(CONTAINER, "docker did not answer about it"),
+        Container::Unknown => {
+            return Check::fail(
+                CONTAINER,
+                "Docker did not answer about this sandbox's container.",
+                "check Docker itself: ic docker prepare --dry-run",
+                Fix::You,
+            )
+        }
         Container::Missing { parked: true } => {
             return Check::fail(
                 CONTAINER,
@@ -885,7 +896,8 @@ pub fn daemon(facts: &ChainFacts, tried: &dyn Fn(&Repair) -> bool) -> Check {
         .or_else(|| health.get("ready"))
         .and_then(Value::as_bool);
     if ready == Some(false) {
-        let step = crate::health::running_step(health).unwrap_or_else(|| "converging".to_string());
+        let step = crate::health::running_step(health)
+            .map_or_else(|| "converging".to_string(), |step| visible(&step));
         return Check::warn(
             DAEMON,
             format!("the daemon answers but is still warming up ({step}) — it keeps going in the background."),
@@ -910,11 +922,10 @@ pub fn registration(facts: &ChainFacts, tried: &dyn Fn(&Repair) -> bool) -> Chec
         );
     };
     let state = announce.get("state").and_then(Value::as_str).unwrap_or("");
-    let detail = announce
-        .get("detail")
-        .and_then(Value::as_str)
-        .unwrap_or("the daemon could not register with the platform")
-        .to_string();
+    let detail = announce.get("detail").and_then(Value::as_str).map_or_else(
+        || "the daemon could not register with the platform".to_string(),
+        visible,
+    );
     let retrying = announce.get("retrying").and_then(Value::as_bool);
     match state {
         "registered" => Check::ok(REGISTRATION),
@@ -1913,6 +1924,31 @@ mod tests {
             tunnel(&tunnel_down, &never).repair(),
             Some(&Repair::RestartAgain)
         );
+    }
+
+    #[test]
+    fn a_docker_that_does_not_answer_is_not_a_sandbox_that_is_gone() {
+        let world = crate::world::World::new();
+        let docker = &world.docker;
+        docker.refused("inspect", "Cannot connect to the Docker daemon.");
+        assert_eq!(look("box", "box-parked"), Container::Unknown);
+        let check = container(&facts(Container::Unknown), true, &|_| false);
+        assert_eq!(check.state, State::Fail);
+        let problem = check.problem.expect("said");
+        assert!(problem.contains("did not answer"), "{problem}");
+
+        docker.refused("inspect", "Error: No such container: box");
+        assert_eq!(
+            look("box", "box-parked"),
+            Container::Missing { parked: false }
+        );
+        docker.said("inspect --format {{.Id}} box-parked", "abc");
+        assert_eq!(
+            look("box", "box-parked"),
+            Container::Missing { parked: true }
+        );
+        docker.refused("inspect --format {{.Id}} box-parked", "permission denied");
+        assert_eq!(look("box", "box-parked"), Container::Unknown);
     }
 
     #[test]

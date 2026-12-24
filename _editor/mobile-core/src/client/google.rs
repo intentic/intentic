@@ -66,11 +66,17 @@ impl Client {
         flag.is_some()
     }
 
+    /// What the app was asked and answered is of the account that is gone.
+    pub(super) fn forget_google_ask(&self) {
+        if let Ok(mut ask) = self.google_ask.lock() {
+            *ask = Ask::default();
+        }
+    }
+
     /// The app's answer to [`Event::GoogleTokenWanted`]; says whether it kept a token.
     pub(super) async fn google_answered(&self, id_token: Option<String>) -> bool {
         let email = self
-            .state
-            .lock()
+            .state()
             .await
             .platform
             .as_ref()

@@ -1,0 +1,28 @@
+/// Paths of a checkout as the kernel has them: bytes, relative to its root, which is the empty one.
+namespace netd.feed.paths
+
+pub fn join(dir: [u8], name: [u8]) -> Vec<u8> {
+    let path: Vec<u8> = Vec.with_capacity(dir.len() + name.len() + 1)
+    path.push_bytes(dir)
+    if dir.len() > 0 && dir[dir.len() - 1] != '/' { path.push('/') }
+    path.push_bytes(name)
+    path
+}
+
+/// The path of `path` in a checkout at `root`.
+pub fn full(root: str, path: [u8]) -> Vec<u8> {
+    let bytes: [u8] = root
+    if path.is_empty() { bytes.to_vec() } else { join(bytes, path) }
+}
+
+/// Whether `path` is `dir` or in it.
+pub fn holds(dir: [u8], path: [u8]) -> bool {
+    dir.is_empty() || (path.len() >= dir.len() && std.slice.eq(path[..dir.len()], dir) && (path.len() == dir.len() || path[dir.len()] == '/'))
+}
+
+/// How much of `path` is the directory it is in. None for the root, which is in none.
+pub fn parent(path: [u8]) -> Option<u64> {
+    if path.is_empty() { return .None }
+    for back in 1..=path.len() { if path[path.len() - back] == '/' { return .Some(path.len() - back) } }
+    .Some(0)
+}

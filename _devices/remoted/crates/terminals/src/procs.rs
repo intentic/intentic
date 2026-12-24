@@ -18,6 +18,10 @@ pub const FOREGROUND: bool = cfg!(any(target_os = "linux", windows));
 /// How long a closed terminal's processes have between SIGTERM and SIGKILL.
 pub const TERM_PATIENCE: Duration = Duration::from_secs(3);
 
+// How long after its first SIGKILL a session is still looked at for what was started in between.
+#[cfg(target_os = "linux")]
+const KILL_PATIENCE: Duration = Duration::from_secs(1);
+
 // How often a closing session is looked at for what is left of it.
 #[cfg(target_os = "linux")]
 const LOOK_EVERY: Duration = Duration::from_millis(100);
@@ -60,8 +64,7 @@ pub fn in_front(master: &(dyn MasterPty + Send), shell: Option<u32>) -> Option<(
 pub fn busy(shell: u32) -> bool {
     #[cfg(target_os = "linux")]
     {
-        std::fs::read_to_string(format!("/proc/{shell}/stat"))
-            .is_ok_and(|stat| something_in_front(&stat))
+        said(&format!("/proc/{shell}/stat")).is_some_and(|stat| something_in_front(&stat))
     }
     #[cfg(windows)]
     {
@@ -72,6 +75,14 @@ pub fn busy(shell: u32) -> bool {
         let _ = shell;
         false
     }
+}
+
+// What the kernel says in a file of /proc. A name in it is cut at 15 bytes, in the middle of a character too, and may be
+// no UTF-8 to begin with.
+#[cfg(target_os = "linux")]
+fn said(path: &str) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 // A shell's own line in /proc: its terminal belongs to a group other than its own (tpgid beside pgrp).
@@ -92,9 +103,9 @@ fn something_in_front(stat: &str) -> bool {
 fn group_name(group: i32) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
-        match std::fs::read_to_string(format!("/proc/{group}/comm")) {
-            Ok(comm) => Some(comm.trim_end_matches('\n').to_owned()),
-            Err(_) => table()
+        match said(&format!("/proc/{group}/comm")) {
+            Some(comm) => Some(comm.trim_end_matches('\n').to_owned()),
+            None => table()
                 .into_iter()
                 .find(|process| process.pgrp == group && process.alive())
                 .map(|process| process.comm),
@@ -257,6 +268,7 @@ fn ladder(sid: i32, patience: Duration) -> usize {
             signal(process.pid, libc::SIGCONT);
         }
     }
+    let mut killed = 0;
     // allow(product-polling): a session's processes are not remoted's children, so their exit is no event here, and they
     // may fork while ending (a pidfd per pid would miss those); looked at only while this session is being ended, up to
     // the patience.
@@ -264,13 +276,17 @@ fn ladder(sid: i32, patience: Duration) -> usize {
         std::thread::sleep(LOOK_EVERY);
         let left = session_members(&table(), sid);
         if left.is_empty() {
-            return 0;
+            return killed;
         }
         if started.elapsed() >= patience {
             for pid in &left {
                 signal(*pid, libc::SIGKILL);
             }
-            return left.len();
+            killed = killed.max(left.len());
+            // One that even this does not end waits for a device, and nothing here can help it.
+            if started.elapsed() >= patience + KILL_PATIENCE {
+                return killed;
+            }
         }
     }
 }
@@ -344,7 +360,7 @@ pub fn table() -> Vec<Proc> {
             if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_digit()) {
                 return None;
             }
-            parse_stat(&std::fs::read_to_string(format!("/proc/{name}/stat")).ok()?)
+            parse_stat(&said(&format!("/proc/{name}/stat"))?)
         })
         .collect()
 }
@@ -491,5 +507,32 @@ mod tests {
         let (sid, pgrp) = unsafe { (libc::getsid(0), libc::getpgrp()) };
         assert_eq!((found.session, found.pgrp), (sid, pgrp));
         assert!(found.alive());
+    }
+
+    // The kernel cuts a name at 15 bytes: here in the middle of its last letter.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_whose_name_is_no_text_is_listed_and_named_all_the_same() {
+        let folder = std::env::temp_dir().join(format!("terminals-name-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("łóżłóżłóż");
+        std::fs::copy("/bin/sleep", &program).unwrap();
+        let mut child = std::process::Command::new(&program)
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let named = |name: Option<String>| name.is_some_and(|name| name.starts_with("łóżłóżł"));
+        let started = std::time::Instant::now();
+        while !named(group_name(pid)) && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (name, listed) = (group_name(pid), table());
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(named(name.clone()), "{name:?}");
+        let found = listed.into_iter().find(|process| process.pid == pid);
+        assert!(named(found.map(|process| process.comm)));
     }
 }

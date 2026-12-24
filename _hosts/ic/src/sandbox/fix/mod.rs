@@ -301,6 +301,15 @@ pub(crate) fn own_records() -> Vec<String> {
     slugs
 }
 
+/// Written under the sandbox's lock, since an update keeps the swap it is in the middle of in the same record: while
+/// another ic holds it, the next look says it again.
+fn keep_rest(slug: &str, rest: Rest) {
+    use crate::sandbox::lock::{hold, Wait};
+    if let Ok(Some(_held)) = hold(slug, Wait::Skip) {
+        crate::sandbox::power::rest(slug, rest);
+    }
+}
+
 /// What a look changes about the record's rest, when it changes anything: a stop a person made outside ic becomes held,
 /// but never one the keeper made to put the sandbox to sleep, and a sandbox found running is awake again, held or asleep
 /// (someone started it from Docker Desktop). Pure.
@@ -780,7 +789,7 @@ impl Engine {
                 let running =
                     matches!(&facts.container, chain::Container::Present(state) if state.running());
                 if let Some(rest) = rest_after(&facts.record, facts.stopped_outside, running) {
-                    crate::sandbox::power::rest(&slug, rest);
+                    keep_rest(&slug, rest);
                     facts.record.held = rest == Rest::Held;
                     facts.record.asleep = false;
                 }
@@ -1529,6 +1538,23 @@ mod tests {
         ))
         .expect("JSON");
         assert_eq!(line["lastDown"]["container"]["exitCode"], 137);
+    }
+
+    #[test]
+    fn a_look_leaves_the_record_alone_while_another_run_changes_the_sandbox() {
+        let world = crate::world::World::new();
+        world.docker.said("", "");
+        crate::record::write("fix-rest", &crate::record::ChannelRecord::default()).expect("saved");
+        let held = || crate::record::read("fix-rest").expect("read").held;
+        let locks = world.home().join("locks");
+        std::fs::create_dir_all(&locks).expect("a folder");
+        let theirs = std::fs::File::create(locks.join("sandbox-fix-rest.lock")).expect("a lock");
+        theirs.try_lock().expect("taken");
+        keep_rest("fix-rest", Rest::Held);
+        assert!(!held());
+        theirs.unlock().expect("let go");
+        keep_rest("fix-rest", Rest::Held);
+        assert!(held());
     }
 
     #[test]

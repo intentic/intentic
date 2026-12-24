@@ -1,0 +1,176 @@
+/// What a caller sets, what it hears, and what it is refused. Every time is in nanoseconds, the clock's own unit.
+namespace quic
+
+pub const SECOND: u64 = 1_000_000_000
+pub const MILLISECOND: u64 = 1_000_000
+
+/// The least a buffer for packets may hold: `Endpoint.transmit` writes nothing into a smaller one.
+pub const PACKET_BYTES: u64 = 1500
+
+@derive(Copy, Eq, Show)
+pub enum Congestion { NewReno, Cubic, Bbr }
+
+/// One connection's limits and times.
+pub struct Config {
+    /// Silence after which a connection is over. The shorter of the two sides' counts.
+    pub idle: u64 = 30_000_000_000
+    /// How often a quiet connection says something, so that a NAT and the peer keep it. 0 is never.
+    pub keep_alive: u64 = 0
+    /// How long a handshake may take.
+    pub handshake: u64 = 10_000_000_000
+    /// Unread bytes a peer may have here at once: on one stream, and over all of them.
+    pub stream_window: u64 = 1_048_576
+    pub window: u64 = 16_777_216
+    /// Streams of each kind the peer may hold open at once.
+    pub bidi_streams: u64 = 100
+    pub uni_streams: u64 = 100
+    /// Bytes written here and not yet acknowledged, past which a writer waits.
+    pub stream_send_buffer: u64 = 2_097_152
+    pub send_buffer: u64 = 8_388_608
+    /// Whether the peer may send datagrams.
+    pub datagrams: bool = false
+    pub congestion: Congestion = Congestion.Cubic
+    /// The largest packet tried once the path shows it carries it.
+    pub largest_packet: u64 = 1452
+}
+
+/// What an endpoint holds at most, over all its connections.
+@derive(Copy)
+pub struct Limits {
+    pub connections: u64 = 10_000
+    /// Handshakes under way, past which a client has to prove its address before anything is kept for it.
+    pub handshakes: u64 = 256
+    /// Bytes held for connections. Near it each connection buffers less, and at it those that hold more than their share
+    /// are not listened to until they hold less.
+    pub memory: u64 = 1_073_741_824
+}
+
+/// One connection of an endpoint. A name whose connection is over answers `Refusal.Closed`, never another's.
+@derive(Copy, Eq, Hash, Show)
+pub struct Conn { priv slot: u32, priv generation: u32 }
+
+/// What happened to a stream since the last time it was reported, all of it at once.
+@derive(Copy, Eq, Show)
+pub struct Change {
+    /// The peer opened it.
+    pub opened: bool = false
+    /// It has bytes to read, or its end.
+    pub readable: bool = false
+    /// A writer that was turned away can write again.
+    pub writable: bool = false
+    /// It was finished, and the peer has every byte.
+    pub delivered: bool = false
+    /// Both sides are over and read: its id means nothing from here on.
+    pub gone: bool = false
+    /// The peer cut its side short, with this code.
+    pub reset: Option<u64> = .None
+    /// The peer wants no more of ours, for this reason. Nothing more is sent.
+    pub stopped: Option<u64> = .None
+}
+
+/// Why a connection ended.
+@derive(Eq, Show)
+pub enum Ending {
+    /// The peer's program closed it.
+    Application { code: u64, reason: str }
+    /// The peer's transport closed it. A code from 0x100 is 0x100 and a TLS alert.
+    Transport { code: u64, reason: str }
+    /// The peer does not know the connection any more: it started again.
+    Reset
+    /// Nothing was heard for the idle time.
+    TimedOut
+    HandshakeTimedOut
+    /// The server speaks no version of QUIC this does.
+    NoVersion
+    /// Broken here: what the peer did, or a certificate it showed.
+    Failed { code: u64, reason: str }
+}
+
+pub enum Event {
+    /// The handshake is over. For a server this is when a connection is first heard of.
+    Connected { conn: Conn }
+    Stream { conn: Conn, stream: u64, change: Change }
+    /// There are datagrams to read.
+    Datagram { conn: Conn }
+    /// The peer allows another stream, after `open` answered `Refusal.Blocked`.
+    Streams { conn: Conn, unidirectional: bool }
+    /// The peer's address is another one now.
+    Moved { conn: Conn }
+    /// Over, for whatever reason but our own `close`. The name is dead from here on.
+    Closed { conn: Conn, ending: Ending }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Refusal {
+    /// The connection is over.
+    Closed
+    /// No such stream, or not any more.
+    Unknown
+    /// The peer asked for no more of this stream.
+    Stopped
+    /// It was finished or reset here already, or it only goes the other way.
+    Finished
+    /// The peer allows no more streams now.
+    Blocked
+    /// A datagram larger than the path or the peer takes, or a peer that takes none.
+    TooLarge
+    /// Out of memory, or past what the connection may hold.
+    Memory
+    /// The settings or the name make no connection.
+    Invalid
+}
+
+/// What one read took, and whether that was the end.
+@derive(Copy, Eq, Show)
+pub struct Read { pub bytes: u64, pub end: End }
+
+@derive(Copy, Eq, Show)
+pub enum End {
+    /// More may come.
+    Open
+    /// The peer finished, and this was all of it.
+    Finished
+    Reset { code: u64 }
+}
+
+/// Packets to put on the network: `bytes` from the start of the caller's buffer, cut every `segment`.
+pub struct Sent {
+    pub bytes: u64
+    pub segment: u64
+    pub to: std.sys.SocketAddr
+    /// The address of ours the peer knows, which the packets have to leave from.
+    pub from: std.sys.SocketAddr
+    /// The congestion mark of RFC 3168 they carry.
+    pub ecn: u8
+}
+
+/// A stream that both sides write.
+pub fn is_bidirectional(stream: u64) -> bool { stream & 2 == 0 }
+
+/// A stream the client opened.
+pub fn is_client_stream(stream: u64) -> bool { stream & 1 == 0 }
+
+priv fn raw_config(c: Config) -> RawConfig {
+    RawConfig {
+        idle_ns: c.idle
+        keep_alive_ns: c.keep_alive
+        handshake_ns: c.handshake
+        window: c.window
+        stream_window: c.stream_window
+        bidi_streams: c.bidi_streams
+        uni_streams: c.uni_streams
+        send_buffer: c.send_buffer
+        stream_send_buffer: c.stream_send_buffer
+        max_udp_payload: c.largest_packet
+        datagram: if c.datagrams { 65535 } else { 0 }
+        congestion: match c.congestion {
+            .NewReno => 0
+            .Cubic => 1
+            .Bbr => 2
+        }
+        reserved: 0
+    }
+}
+
+/// Text a peer sent for people: whatever it is, what of it is text.
+priv fn peer_text(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }

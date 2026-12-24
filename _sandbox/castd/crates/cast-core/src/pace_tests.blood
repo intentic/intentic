@@ -1,0 +1,41 @@
+namespace cast.pace
+
+test "the next picture is taken so that it is ready as the encoder comes free" {
+    let t0: u64 = 1_000_000_000
+    let e: EncoderPace = EncoderPace.new()
+    // An idle encoder is handed a picture now.
+    assert e.wait(t0) is .None
+    e.sent(t0, 5 * MS)
+    // Nothing encoded yet, so nothing is known: the second picture is taken at once, as before.
+    assert e.wait(t0) is .None
+    e.done(t0 + 40 * MS, .Some(40 * MS))
+    assert e.wait(t0 + 40 * MS) is .None
+    // It takes 40 ms, a capture 5: the next is taken 35 ms on.
+    e.sent(t0 + 50 * MS, 5 * MS)
+    assert e.wait(t0 + 50 * MS) == .Some(35 * MS)
+    assert e.wait(t0 + 80 * MS) == .Some(5 * MS)
+    assert e.wait(t0 + 85 * MS) is .None
+    // With that one waiting behind the first, the next waits for a buffer.
+    e.sent(t0 + 86 * MS, 1 * MS)
+    assert e.wait(t0 + 86 * MS) == .Some(RETURN_WAIT)
+    // The first took longer than expected: the one behind it started as it came out, and will take as long.
+    e.done(t0 + 110 * MS, .Some(60 * MS))
+    assert e.wait(t0 + 110 * MS) is .Some(left) && left >= 54 * MS && left < 56_500_000
+}
+
+test "a track's keyframe is what its link carries in a fifth of a second" {
+    assert key_budget_kbit(3000.0) == 600
+    assert key_budget_kbit(9000.0) == 1800
+    // A link too slow for any keyframe still gets one worth showing.
+    assert key_budget_kbit(200.0) == KEY_FLOOR_KBIT
+}
+
+test "what tiles pack to is learnt from those that were packed" {
+    let p: Packing = Packing.new()
+    assert p.bytes(800) == 300.0
+    for _ in 0..40u64 { p.note(1000, 1000) }
+    assert (p.bytes(1000) - 1000.0).abs() < 1.0
+    p.note(0, 5)
+    for _ in 0..40u64 { p.note(1, 1_000_000) }
+    assert p.bytes(8) == 24.0
+}

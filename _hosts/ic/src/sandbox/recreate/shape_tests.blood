@@ -1,0 +1,14 @@
+namespace ic.sandbox.recreate
+
+test "the share docker enforces is said as it is and an unread one as unbounded" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect --format {{.HostConfig.Memory}}", bounded.said("12884901888\n"))
+        bounded.Script.on("docker inspect --format {{.HostConfig.NanoCpus}}", bounded.said("4000000000\n"))
+        bounded.Script.on("docker inspect --format {{.HostConfig.Privileged}}", bounded.said("true\n"))
+        assert describe_shape("c") == "memory 12g, 4 CPUs, privileged"
+    }
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.refused(1, "no such object"))
+        assert describe_shape("c") == "memory unbounded, every CPU, unprivileged"
+    }
+}

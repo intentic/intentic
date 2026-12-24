@@ -1190,12 +1190,27 @@ pub fn resolve(host: &str, limit: Duration) -> std::result::Result<(), String> {
     }
 }
 
+/// A proxy's address without the user and password it may carry: what is said here is also what the platform stores. Past
+/// the last `@`, wherever it is: a password may hold a `/` or an `@` that nobody escaped. Pure.
+fn without_sign_in(proxy: &str) -> String {
+    let host = |rest: &str| rest.rsplit('@').next().unwrap_or_default().to_string();
+    match proxy.split_once("://") {
+        Some((scheme, rest)) => format!("{scheme}://{}", host(rest)),
+        None => host(proxy),
+    }
+}
+
 /// The network check, pure over what the probes found.
 pub fn network(facts: &NetFacts) -> Check {
     let proxied = facts
         .proxy
         .as_ref()
-        .map(|proxy| format!(" This machine sends HTTPS through the proxy in HTTPS_PROXY ({proxy}): check it too."))
+        .map(|proxy| {
+            format!(
+                " This machine sends HTTPS through the proxy in HTTPS_PROXY ({}): check it too.",
+                without_sign_in(proxy)
+            )
+        })
         .unwrap_or_default();
     let host = super::chain::host_of(&facts.platform).unwrap_or_else(|| facts.platform.clone());
     if let Err(why) = &facts.dns {
@@ -1620,6 +1635,20 @@ mod tests {
             .remedy
             .as_deref()
             .is_some_and(|r| r.contains("HTTPS_PROXY (http://proxy:3128)")));
+        for (set, said) in [
+            ("http://ann:s3cret@proxy:3128", "(http://proxy:3128)"),
+            ("ann:s3c/r@et@proxy:3128", "(proxy:3128)"),
+        ] {
+            let remedy = network(&NetFacts {
+                https: Err("connection timed out".to_string()),
+                proxy: Some(set.to_string()),
+                ..net()
+            })
+            .remedy
+            .expect("a remedy");
+            assert!(remedy.contains(said), "{remedy}");
+            assert!(!remedy.contains("s3c"), "{remedy}");
+        }
         // The clock boundary, by value: five minutes is tolerated, a second past it is not.
         let skewed = |secs| {
             network(&NetFacts {

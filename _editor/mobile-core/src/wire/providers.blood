@@ -1,0 +1,203 @@
+/// What a message can go to: the providers a sandbox runs (`GET /providers`), each one's models, and the accounts that
+/// pay for a native provider, with how full their plans are. Read for the composer's model picker (client/picks.blood).
+namespace mobile.wire
+
+/// Which providers can run here: `RunnableProviders`. Every reader may ask, guests included.
+pub const PROVIDERS: Endpoint = Endpoint { method: .Get, path: "/providers" }
+/// A native provider's catalog, `{provider}` one of `NATIVE_PROVIDERS`: `Models`.
+pub const PROVIDER_MODELS: Endpoint = Endpoint { method: .Get, path: "/providers/{provider}/models" }
+/// An endpoint's catalog, `{id}` its id without the `endpoint/` prefix: `Models`. A gone endpoint is a 404.
+pub const ENDPOINT_MODELS: Endpoint = Endpoint { method: .Get, path: "/endpoints/{id}/models" }
+/// A native provider's own connected accounts, `{provider}`: `AccountList`. A provider whose credential the
+/// translator holds instead (Codex, Google) answers 404, and a reader below the right answers 403.
+pub const ACCOUNTS: Endpoint = Endpoint { method: .Get, path: "/accounts/{provider}" }
+
+/// What an endpoint provider's id starts with: `endpoint/<id>`.
+pub const ENDPOINT_PREFIX: str = "endpoint/"
+
+/// `RunnableProvidersSchema`.
+@derive(jsonx.Json, Eq, Default)
+pub struct RunnableProviders {
+    /// Native providers with a working credential here, by id; an open string, since the enum grows.
+    pub native: Vec<str>
+    /// ACP agents installed here; the id is the provider id itself.
+    pub agents: Vec<AcpAgent>
+    /// Model endpoints, ids already prefixed `endpoint/`.
+    pub endpoints: Vec<EndpointProvider>
+    /// The loops each provider can run on, by provider id, unread here. A daemon older than the field leaves it out.
+    @jsonx.Json(default: true) pub loops: std.BTreeMap<str, Vec<str>>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AcpAgent {
+    pub id: str
+    pub label: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct EndpointProvider {
+    pub id: str
+    pub label: str
+    pub kind: EndpointKind
+    /// The native sign-in this endpoint is a vendor's API key beside (an Anthropic key beside `claude`).
+    @jsonx.Json(omit: true) pub beside: Option<str> = .None
+}
+
+/// Weights the sandbox runs itself, or a server it was pointed at.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum EndpointKind {
+    Endpoint
+    LocalModel
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// A provider's catalog (`ModelsSchema`).
+@derive(jsonx.Json, Eq, Default)
+pub struct Models {
+    /// In the provider's own order.
+    pub models: Vec<Model>
+    /// Which model a fresh conversation starts on.
+    pub default: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Model {
+    pub id: str
+    pub label: str
+    @jsonx.Json(omit: true) pub description: Option<str> = .None
+    @jsonx.Json(omit: true) pub badges: Option<Vec<ModelBadge>> = .None
+    /// The effort levels the provider publishes for it.
+    @jsonx.Json(omit: true) pub efforts: Option<Vec<str>> = .None
+    /// Set where it may only write one-shot jobs (a commit message, a title), never run a chat turn, and why.
+    @jsonx.Json(omit: true) pub helper_only: Option<str> = .None
+    /// What an endpoint's Reasoning field declares for it.
+    @jsonx.Json(omit: true) pub reasoning: Option<Reasoning> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum ModelBadge {
+    Reasoning
+    Fast
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Reasoning {
+    pub mode: ReasoningMode
+    /// The effort tiers its template takes, in any order.
+    @jsonx.Json(omit: true) pub allowed_efforts: Option<Vec<str>> = .None
+}
+
+/// `inherit` sends an effort as any route does; `omit` never sends one.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum ReasoningMode {
+    Inherit
+    Omit
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// A provider's connected accounts (`OauthAccountListSchema`).
+@derive(jsonx.Json, Eq, Default)
+pub struct AccountList {
+    pub accounts: Vec<Account>
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Account {
+    /// What a message's `account` names.
+    pub id: str
+    pub label: str
+    pub connected_at: Millis
+    @jsonx.Json(omit: true) pub email: Option<str> = .None
+    /// Its credential can no longer be renewed: somebody has to sign in again.
+    @jsonx.Json(omit: true) pub needs_reauth: Option<bool> = .None
+    /// The last reading of its plan limits; absent where the provider publishes none.
+    @jsonx.Json(omit: true) pub usage: Option<AccountUsage> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(untagged: true, rename_all_fields: "camelCase")
+pub enum AccountUsage {
+    Grouped {
+        groups: Vec<AllowanceGroup>
+        measured_at: Millis
+    }
+    /// Sandboxes released before allowance groups send one flat list.
+    Legacy {
+        windows: Vec<LegacyUsageWindow>
+        measured_at: Millis
+    }
+}
+
+@derive(jsonx.Json, Eq)
+pub struct AllowanceGroup {
+    pub id: str
+    pub gates: WindowGates
+    pub windows: Vec<UsageWindow>
+}
+
+/// One plan limit (`UsageWindowSchema`).
+@derive(jsonx.Json, Eq)
+pub struct UsageWindow {
+    pub id: str
+    @jsonx.Json(flatten: true) pub reading: WindowReading
+}
+
+@derive(jsonx.Json, Eq)
+pub struct LegacyUsageWindow {
+    /// The provider's own key for the pool.
+    pub kind: str
+    @jsonx.Json(flatten: true) pub reading: WindowReading
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct WindowReading {
+    /// How full it is, 0 to 100.
+    pub utilization: f64
+    /// When it opens again, in epoch seconds.
+    @jsonx.Json(omit: true) pub resets_at: Option<Secs> = .None
+    pub gates: WindowGates
+}
+
+/// Which models spend a pool: `all`, `none` (shown, never binding), or those its names match.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(untagged: true)
+pub enum WindowGates {
+    Word(str)
+    Models { models: Vec<str> }
+}
+
+/// The native providers in the contract's order (`NativeProviderParamSchema`), with the name the web gives each
+/// (`provider-specs.ts` `label`).
+pub const NATIVE_PROVIDERS: [(str, str); 9] = [
+    ("claude", "Claude Code"),
+    ("codex", "Codex"),
+    ("grok", "Grok"),
+    ("kimi", "Kimi Code"),
+    ("gemini", "Google"),
+    ("cursor", "Cursor"),
+    ("devin", "Devin"),
+    ("meta", "Meta"),
+    ("zai", "Z.ai"),
+]
+
+/// Every window of the plan, whichever shape the sandbox sent.
+pub fn AccountUsage.each_window(u: AccountUsage, f: WindowReading -> ()) {
+    match u {
+        .Grouped { groups, .. } => for group in groups { for window in group.windows { f(window.reading) } },
+        .Legacy { windows, .. } => for window in windows { f(window.reading) },
+    }
+}
+
+/// A pool nothing spends, which never binds a turn.
+pub fn WindowGates.gates_nothing(g: WindowGates) -> bool { if g is .Word(word) { word == "none" } else { false } }

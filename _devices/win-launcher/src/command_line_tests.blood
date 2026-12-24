@@ -1,0 +1,128 @@
+namespace launcher
+
+priv fn units(text: str) -> Vec<u16> { std.utf16.utf8_to_utf16(text) }
+
+priv fn text_of(line: [u16]) -> str { std.utf16.utf16_to_utf8_lossy(line) }
+
+/// The line for `program` and these arguments, as text.
+priv fn line_for(program: str, arguments: [str]) -> str {
+    let wide_arguments: Vec<Vec<u16>> = []
+    for argument in arguments { wide_arguments.push(units(argument)) }
+    text_of(program_line(units(program), wide_arguments))
+}
+
+priv fn batch_line_for(script: str, arguments: [str]) -> str fails { Refused } {
+    let wide_arguments: Vec<Vec<u16>> = []
+    for argument in arguments { wide_arguments.push(units(argument)) }
+    text_of(batch_line(units(script), wide_arguments)?)
+}
+
+/// Splits a line as the C runtime does, which is what `program_line` writes for: a quote opens and closes, 2n
+/// backslashes before one are n, and 2n+1 are n and a quote that is only a character.
+priv fn split_as_c_runtime(line: [u16]) -> Vec<Vec<u16>> {
+    let out: Vec<Vec<u16>> = []
+    let word: Vec<u16> = []
+    let started = false
+    let quoted = false
+    let at: u64 = 0
+    while at < line.len() {
+        let slashes: u64 = 0
+        while at < line.len() && line[at] == '\\' {
+            slashes += 1
+            at += 1
+        }
+        if at < line.len() && line[at] == '"' {
+            push_repeated(mut word, '\\', slashes / 2)
+            if slashes % 2 == 1 { word.push('"') } else { quoted = !quoted }
+            started = true
+            at += 1
+        } else if slashes > 0 {
+            push_repeated(mut word, '\\', slashes)
+            started = true
+        } else if !quoted && (line[at] == ' ' || line[at] == '\t') {
+            if started { out.push(word.clone()) }
+            word.clear()
+            started = false
+            at += 1
+        } else {
+            word.push(line[at])
+            started = true
+            at += 1
+        }
+    }
+    if started { out.push(move word) }
+    out
+}
+
+test "a plain command line has only its program quoted" {
+    assert line_for(r"C:\bin\intentic-host.exe", ["run", "--foreground"]) == r#""C:\bin\intentic-host.exe" run --foreground"#
+    assert line_for("mutagen", []) == r#""mutagen""#
+}
+
+test "quotes go around an argument with a space, a tab or nothing in it, and around no other" {
+    assert line_for("p", ["a b", "a\tb", ""]) == "\"p\" \"a b\" \"a\tb\" \"\""
+    assert line_for("p", ["a\nb", "a'b", "a&b", "żółć", "%PATH%"]) == "\"p\" a\nb a'b a&b żółć %PATH%"
+}
+
+test "a backslash is doubled only where it runs into a quote" {
+    assert line_for("p", [r"C:\a\b", r"\\server\share", r"a\"]) == r#""p" C:\a\b \\server\share a\"#
+    assert line_for("p", [r"C:\a b\"]) == r#""p" "C:\a b\\""#
+    assert line_for("p", [r#"a"b"#, r#"a\"b"#, r#"a\\"b"#]) == r#""p" a\"b a\\\"b a\\\\\"b"#
+    assert line_for("p", [r#"say "hi" \"#]) == r#""p" "say \"hi\" \\""#
+}
+
+test "every short argument comes back from the C runtime's splitting as it was given" {
+    let alphabet: [u16; 5] = ['a', ' ', '\t', '"', '\\']
+    let wrong: u64 = 0
+    let tried: u64 = 0
+    for length in 0..6 {
+        let count: u64 = 1
+        for _ in 0..length { count *= 5 }
+        for number in 0..count {
+            let argument: Vec<u16> = []
+            let rest = number
+            for _ in 0..length {
+                argument.push(alphabet[rest % 5])
+                rest = rest / 5
+            }
+            // Between two others, so that an argument that swallows its neighbour is caught too.
+            let line = program_line(units("p"), [argument.clone(), units("next")])
+            let back = split_as_c_runtime(line)
+            tried += 1
+            if back.len() != 3 || back[1] != argument || back[2] != units("next") { wrong += 1 }
+        }
+    }
+    assert tried == 3906
+    assert wrong == 0
+}
+
+test "half of a surrogate pair stays in the line" {
+    let odd: Vec<u16> = [0xD800, ' ', 0xDC00]
+    let expected: Vec<u16> = ['"', 'p', '"', ' ', '"', 0xD800, ' ', 0xDC00, '"']
+    assert program_line(units("p"), [odd]) == expected
+}
+
+test "a batch file is known by its extension alone, whatever its case" {
+    assert is_batch_file(units(r"C:\a\run.cmd")) && is_batch_file(units(r"C:\a\RUN.Bat"))
+    assert !is_batch_file(units(r"C:\a\run.exe")) && !is_batch_file(units("cmd")) && !is_batch_file(units(r"C:\a.cmd\run"))
+}
+
+test "a batch file is run by cmd.exe with its whole command in one more pair of quotes" {
+    assert batch_line_for(r"C:\a b\run.cmd", ["one", "two"])? == r#"cmd.exe /e:ON /v:OFF /d /c ""C:\a b\run.cmd" one two""#
+}
+
+test "what cmd.exe would act on is quoted, and a percent sign names no variable" {
+    assert batch_line_for("r.cmd", [r"C:\a-b_c.d", "#$*+/:?@"])? == r#"cmd.exe /e:ON /v:OFF /d /c ""r.cmd" C:\a-b_c.d #$*+/:?@""#
+    assert batch_line_for("r.cmd", ["a b", "", "a&b", "a^b", r"a\"])? == r#"cmd.exe /e:ON /v:OFF /d /c ""r.cmd" "a b" "" "a&b" "a^b" "a\\"""#
+    assert batch_line_for("r.cmd", [r#"a"b"#, r#"a\"b"#])? == r#"cmd.exe /e:ON /v:OFF /d /c ""r.cmd" "a""b" "a\\""b"""#
+    assert batch_line_for("r.cmd", ["%PATH%"])? == r#"cmd.exe /e:ON /v:OFF /d /c ""r.cmd" "%%cd:~,%PATH%%cd:~,%"""#
+    // A control character needs quotes; a letter beyond ASCII does not.
+    assert batch_line_for("r.cmd", ["a\u{85}b", "żółć"])? == "cmd.exe /e:ON /v:OFF /d /c \"\"r.cmd\" \"a\u{85}b\" żółć\""
+}
+
+test "a batch file is refused what cmd.exe cannot be told" {
+    assert (try batch_line_for("r.cmd", ["a\nb"])) == .Err(Refused { why: "batch file arguments are invalid" })
+    assert (try batch_line_for("r.cmd", ["a\rb"])) == .Err(Refused { why: "batch file arguments are invalid" })
+    assert (try batch_line_for(r#"r".cmd"#, [])) is .Err(_)
+    assert (try batch_line_for(r"r\", [])) is .Err(_)
+}

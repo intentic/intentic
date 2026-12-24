@@ -1,0 +1,206 @@
+namespace ic.sandbox.live_apply.update_decide
+
+test "a finished updates moved values are believed only over the values they moved from" {
+    let env: Vec<str> = ["SANDBOX_PREVIOUS_IMAGE=old", "PATH=/usr/bin"]
+    let marker = r#"{"state":"done","env":{"SANDBOX_PREVIOUS_IMAGE":"new","SANDBOX_CHANNEL":"stable","NODE_OPTIONS":"x"},"was":{"SANDBOX_PREVIOUS_IMAGE":"old","SANDBOX_CHANNEL":null,"NODE_OPTIONS":null}}"#
+    let expected: Vec<(str, str)> = [("SANDBOX_CHANNEL", "stable"), ("SANDBOX_PREVIOUS_IMAGE", "new")]
+    assert believed_moves(.Some(marker.clone()), env) == expected
+    assert believed_moves(.Some(marker.clone()), ["SANDBOX_PREVIOUS_IMAGE=another"]).is_empty()
+    assert believed_moves(.Some(marker.replace(r#""done""#, r#""switching""#)), env).is_empty()
+    assert believed_moves(.None, env).is_empty()
+}
+
+const PATHS: str = r#"["/opt/sandbox","/opt/intentic-cli","/usr/local/bin/intentic","/etc/fileq","/etc/fileq/ripgreprc"]"#
+
+/// The config of a build on `tools`, and `env` as its environment (JSON).
+priv fn config(tools: str, env: str) -> str {
+    let top = ic.fake.json(PATHS)
+    let label = jsonx.encode(ic.json.object([
+        ("format", ic.json.num(1)), ("prelude", ic.json.str("")), ("replay", ic.json.str("")), ("touches", top),
+    ]))
+    let labels = jsonx.encode(ic.json.object([
+        (ic.sandbox.layered.TOOLS_LABEL, ic.json.str(tools)), (ic.sandbox.layered.IMAGE_TOP_LABEL, ic.json.str(label)),
+    ]))
+    r#"{"Entrypoint":["/usr/local/bin/docker-entrypoint.sh"],"Cmd":null,"WorkingDir":"/work","ExposedPorts":{"8787/tcp":{},"22/tcp":{}},"Env":"#
+        .concat(env).concat(r#","Labels":"#).concat(labels).concat("}")
+}
+
+priv fn image(config: str) -> ic.sandbox.live_apply.decide.Image {
+    ic.sandbox.live_apply.decide.Image { id: "sha256:one", config: ic.fake.json(config) }
+}
+
+priv fn line() -> Vec<str> {
+    [
+        "run", "-d", "--name", "intentic-sandbox-lab", "-v", "intentic-work-lab:/work", "-v",
+        "intentic-history-lab:/history", "-e", "SANDBOX_IMAGE=ghcr.io/intentic/sandbox:stable", "-e",
+        "SANDBOX_PREVIOUS_IMAGE=intentic-sandbox-rollback-lab:new", "-e", "SANDBOX_BASE_DIGEST=sha256:new", "-e",
+        "SANDBOX_CHANNEL=stable", "ghcr.io/intentic/sandbox:stable",
+    ]
+}
+
+/// A sandbox whose update changes only the per-commit stage.
+priv fn world() -> Facts {
+    let argv: Vec<str> = ["run", "--label", "dev.intentic.side=linux"]
+    let rest = line()
+    rest.drop_front(1)
+    argv.append_move(rest)
+    Facts {
+        running: image(config("sha256:tools", r#"["PATH=/usr/bin","LANG=C.utf8"]"#)),
+        new: image(config("sha256:tools", r#"["LANG=C.utf8","PATH=/usr/bin"]"#)),
+        old_line: .Some(line()),
+        new_line: line(),
+        argv,
+        container_env: [
+            "PATH=/usr/bin", "SANDBOX_IMAGE=ghcr.io/intentic/sandbox:stable",
+            "SANDBOX_PREVIOUS_IMAGE=intentic-sandbox-rollback-lab:old",
+        ],
+        container_mounts: ["/work", "/history/"],
+        container_labels: [("dev.intentic.side", "linux")],
+        protected: ic.sandbox.live_apply.whiteout.Protected.new(["/work", "/history"]),
+    }
+}
+
+/// Why `facts` are recreated; empty when the update goes in.
+priv fn refusal(facts: Facts) -> str { if qualify(facts) is .Recreate { why } { why } else { "" } }
+
+test "a release that changes only the per commit stage goes in and moves the rollback target digest and channel" {
+    let .Live { plan } = qualify(world()) else {
+        assert false
+        return
+    }
+    assert plan.roots == ["/etc/fileq", "/opt/intentic-cli", "/opt/sandbox", "/usr/local/bin/intentic"]
+    let moved: Vec<(str, str)> = [
+        ("SANDBOX_BASE_DIGEST", "sha256:new"), ("SANDBOX_CHANNEL", "stable"),
+        ("SANDBOX_PREVIOUS_IMAGE", "intentic-sandbox-rollback-lab:new"),
+    ]
+    assert plan.moved == moved
+    let was: Vec<(str, Option<str>)> = [
+        ("SANDBOX_BASE_DIGEST", .None), ("SANDBOX_CHANNEL", .None),
+        ("SANDBOX_PREVIOUS_IMAGE", .Some("intentic-sandbox-rollback-lab:old")),
+    ]
+    assert plan.was == was
+}
+
+test "a new tools stage or an image without the labels is recreated" {
+    let other = Facts { new: image(config("sha256:other", "[]")), ..world() }
+    assert refusal(other).contains("tools stage")
+    let bare = config("sha256:tools", "[]").replace(ic.sandbox.layered.TOOLS_LABEL, "none")
+    assert refusal(Facts { new: image(bare), ..world() }).contains("from before images named their tools stage")
+    let older = config("sha256:tools", "[]").replace(r#"\"format\":1"#, r#"\"format\":2"#)
+    assert older != config("sha256:tools", "[]")
+    assert refusal(Facts { new: image(older), ..world() }).contains("does not list the paths")
+}
+
+test "a changed start setting or image env is recreated" {
+    let whole = config("sha256:tools", r#"["PATH=/usr/bin","LANG=C.utf8"]"#)
+    let entry = whole.replace("docker-entrypoint.sh", "other")
+    assert refusal(Facts { new: image(entry), ..world() }).contains("its entrypoint")
+    let ports = whole.replace(r#","22/tcp":{}"#, "")
+    assert refusal(Facts { new: image(ports), ..world() }).contains("the ports it declares")
+    let env = whole.replace(r#""LANG=C.utf8""#, r#""LANG=C.utf8","NEW_TOOL=1""#)
+    assert refusal(Facts { new: image(env), ..world() }).contains("image's environment (NEW_TOOL)")
+}
+
+test "a recomposed environment a saved shape or a hosted machine is recreated" {
+    let recomposed = Facts { running_hash: .Some("aaa"), new_hash: .Some("bbb"), ..world() }
+    assert refusal(recomposed).contains("different environment")
+    assert refusal(Facts { running_hash: .Some("aaa"), new_hash: .Some("aaa"), ..world() }) == ""
+    assert refusal(Facts { shape_waiting: true, ..world() }).contains("shape is saved")
+    assert refusal(Facts { hosted: true, ..world() }).contains("hosted")
+}
+
+test "a run line the release changes or one that adds to the container is recreated" {
+    let other = line()
+    other.insert(2, "--init")?
+    assert refusal(Facts { new_line: other, ..world() })
+        .contains("starts its container differently (--name becomes --init)")
+    assert refusal(Facts { old_line: .None, ..world() }).contains("could not say")
+    let cases: Vec<(Vec<str>, str)> = [
+        (["-v", "/home/me/key:/run/secrets/intentic-at-rest-key:ro"], "mounts /run/secrets/intentic-at-rest-key"),
+        (["-e", "HOST_PLATFORM=linux"], "changes HOST_PLATFORM"),
+        (["--label", "dev.intentic.engine=intentic"], "labels the container dev.intentic.engine"),
+    ]
+    for (more, said) in cases {
+        let facts = world()
+        facts.argv.append_cloned(more)
+        let why = refusal(facts)
+        assert "$why".contains(said)
+    }
+    let dropped = world()
+    dropped.argv.retain({ arg => !arg.starts_with("SANDBOX_IMAGE=") })
+    let at = dropped.argv.find_index({ arg => arg.starts_with("SANDBOX_PREVIOUS_IMAGE=") }).get()?
+    let _ = dropped.argv.remove(at - 1)?
+    assert refusal(dropped).contains("started with SANDBOX_IMAGE, which this update no longer gives it")
+}
+
+test "a path mounted from outside is recreated" {
+    let over = ic.sandbox.live_apply.whiteout.Protected.new(["/work", "/history", "/opt/sandbox/dist"])
+    assert refusal(Facts { protected: over, ..world() }).contains("/opt/sandbox is mounted")
+    let above = ic.sandbox.live_apply.whiteout.Protected.new(["/opt"])
+    assert refusal(Facts { protected: above, ..world() }).contains("is mounted")
+}
+
+test "roots are the union with nothing under another" {
+    assert roots(["/opt/sandbox/", "/opt/sandbox/netd", "/etc/gitattributes"], ["/opt/sandbox", "/opt/new-tree", "relative"])
+        == ["/etc/gitattributes", "/opt/new-tree", "/opt/sandbox"]
+}
+
+test "an image whose paths climb out of their folder is recreated" {
+    for path in ["/opt/../work", "/opt/intentic-cli/..", "/./work", "/opt//x"] {
+        let climbing = config("sha256:tools", r#"["PATH=/usr/bin","LANG=C.utf8"]"#).replace("/opt/intentic-cli", path)
+        let facts = Facts { running: image(climbing), new: image(climbing), ..world() }
+        assert "$path: ${qualify(facts) is .Recreate { .. }}" == "$path: true"
+    }
+}
+
+test "a run lines env mounts and labels are read as docker reads them" {
+    let argv: Vec<str> = [
+        "run", "-e", "A=1", "--env", "B=x=y", "--env=C=3", "-e", "A=2", "-v", "vol:/work", "-v",
+        r"C:\Users\me\key:/run/secrets/k:ro", "--volume=/host:/data/", "--label", "k=v", "--label=flag",
+    ]
+    let env: Vec<(str, str)> = [("A", "2"), ("B", "x=y"), ("C", "3")]
+    assert run_env(argv) == env
+    assert run_mounts(argv) == ["/work", "/run/secrets/k", "/data"]
+    let labels: Vec<(str, str)> = [("flag", ""), ("k", "v")]
+    assert run_labels(argv) == labels
+}
+
+test "the switch over marks first freezes the daemon replaces each root and marks done last" {
+    let script = switch_script(
+        "/.intentic-live-update.1",
+        ["/opt/sandbox", "/usr/local/bin/intentic"],
+        r#"{"state":"switching"}"#,
+        .Some(r#"{"state":"done"}"#),
+    )
+    assert ic.sandbox.live_apply.commit.in_order(script, [
+        "set -eu",
+        r#"printf '%s\n' '{"state":"switching"}' > '/var/lib/intentic/live-update.json.tmp'"#,
+        "kill -STOP",
+        "@intentic-update placing /opt/sandbox",
+        "rm -rf --one-file-system -- '/opt/sandbox'",
+        "cp -a -l -- '/.intentic-live-update.1/opt/sandbox' '/opt/sandbox'",
+        "mkdir -p -- '/usr/local/bin' && cp -a -l -- '/.intentic-live-update.1/usr/local/bin/intentic' '/usr/local/bin/intentic'",
+        "rm -rf --one-file-system -- '/.intentic-live-update.1'",
+        r#"printf '%s\n' '{"state":"done"}'"#,
+        "mv -f '/var/lib/intentic/live-update.json.tmp' '/var/lib/intentic/live-update.json'",
+        "@intentic-update done",
+    ])
+    // The caller restarts the daemon.
+    assert !script.contains("kill -KILL")
+    assert switch_script("/s", ["/opt/sandbox"], "{}", .None).contains("rm -f -- '/var/lib/intentic/live-update.json'")
+}
+
+test "the switch overs output says which daemon it froze and how far it got" {
+    let out = "@intentic-update daemon 4242\n@intentic-update placing /opt/sandbox\nnoise\n"
+    assert frozen_daemon(out) == .Some(4242)
+    assert ic.sandbox.live_apply.commit.last_mark(out, MARK) == .Some("placing /opt/sandbox")
+    assert frozen_daemon("@intentic-update daemon none\n") is .None
+}
+
+test "the marker speaks only for the update it names" {
+    assert marked(.None, 5) is .NotBegun
+    assert marked(.Some(r#"{"at":4,"state":"done"}"#), 5) is .NotBegun
+    assert marked(.Some(r#"{"at":5,"state":"switching"}"#), 5) is .Switching
+    assert marked(.Some(r#"{"at":5,"state":"done"}"#), 5) is .Done { .. }
+    assert marked(.Some("cut sh"), 5) is .NotBegun
+}

@@ -1,0 +1,46 @@
+/// WSL ERRORS WITH A KNOWN WAY OUT: the few codes WSL answers a start with whose cause lies outside WSL and ic alike,
+/// each with the sentence that says what it is and what the person can do.
+namespace ic.engine.wsl_errors
+
+/// What went wrong and what to do about it, for a WSL error `said` names; `.None` for any other.
+pub fn known(said: str) -> Option<(str, str)> {
+    // WSAENOBUFS: Winsock out of buffers. WSL reports it as `Wsl/Service/0x80072747` (in the reader's own language
+    // around it: "Kod błędu: Wsl/Service/0x80072747"), and it is a network driver's (a VPN's, a network filter's) doing.
+    if !said.ascii_lower_str().contains("0x80072747") { return .None }
+    .Some((
+        "Windows ran out of network buffers as WSL started (0x80072747, WSAENOBUFS), which a VPN's or a network filter's driver usually causes.",
+        "open a terminal as administrator, run netsh winsock reset, restart the PC, then try again; if it comes back, update or turn off that VPN or network filter.",
+    ))
+}
+
+/// WSL's and the guest's errors left behind when the Windows drive ran out of space under the engine's VHDX. WSL's
+/// surrounding sentence is localized, so only stable syscall text and WSL error codes are matched.
+pub fn broken_disk_attachment(said: str) -> bool {
+    let lower = said.ascii_lower_str()
+    if lower.contains("createprocessparsecommon") && lower.contains("failed 5") { return true }
+    // The device letter is whatever WSL attached the disk as that boot (one engine's was sdd, Docker Desktop's went
+    // from sdf to sdg across one reattach), so the kernel's lines are matched without it.
+    lower.contains("i/o error, dev sd")
+        || lower.contains("/dev/sd") && lower.contains("can't open blockdev")
+        || lower.contains("mount(/dev/sd") && lower.contains("failed 6")
+        || lower.contains("getpwnam(root) failed 5")
+        || lower.contains("getpwuid(0) failed 5")
+        || lower.contains("wsl/service/createinstance/e_fail")
+}
+
+/// The engine's disk attached, and Linux no longer writing to it (the keeper's exit 6). Kept as one phrase so a start's
+/// sentence is recognized again by `ic engine restart --wsl`, which attaches the disk anew.
+pub const READ_ONLY_DISK: str = "the intentic engine's disk can only be read"
+
+/// Whether attaching the engine's disk anew is what `problem` needs.
+pub fn needs_reattaching(problem: str) -> bool { broken_disk_attachment(problem) || problem.contains(READ_ONLY_DISK) }
+
+/// The sentence for a keeper that found its disk read-only.
+pub fn read_only_disk_message() -> str {
+    "$READ_ONLY_DISK, so no sandbox on it could start. Linux stops writing to a disk after an error on it, most often because Windows' drive under it was full. Free some space on that drive if it is short of it, then run `ic engine restart --wsl`, which attaches the disk again (`wsl --shutdown`: Docker Desktop and every other WSL distro restart too). A disk that is still read-only after that needs a repair: https://aka.ms/wsldiskmountrecovery"
+}
+
+/// The least room on the Windows drive with which a damaged VHDX's attachment is safely tried again: 5 GiB.
+pub const MIN_RECOVERY_FREE_BYTES: u64 = 5 * 1024 * 1024 * 1024
+
+pub fn enough_recovery_space(free_bytes: Option<u64>) -> bool { (free_bytes ?? 0) >= MIN_RECOVERY_FREE_BYTES }

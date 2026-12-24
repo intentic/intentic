@@ -1,0 +1,215 @@
+/// WHERE A SANDBOX'S BACKUPS GO.
+///
+/// By default this machine's own disk (`~/.intentic/backups/<slug>/repo`). `ic sandbox backup --repo <where>` points a
+/// sandbox's backups somewhere else, and that choice is kept in `~/.intentic/backups/<slug>/repo.json`, so the machine
+/// agent's unattended daily run (`--auto`) goes there too: a folder (a NAS share, another disk) or any repository restic
+/// reaches over the network (sftp:, s3:, rest:, b2:, azure:, gs:, swift:).
+///
+/// ic never keeps a credential for a remote repository. restic reads them from its environment, so ic passes the restic
+/// container the NAMES of the variables set where it runs ([[PASSED]]) and docker copies their values from ic's own
+/// environment: they appear on no command line, in no log, and in no file of ic's. A URL that spells a password into
+/// itself is refused for the same reason; restic reads a REST server's login from RESTIC_REST_USERNAME and
+/// RESTIC_REST_PASSWORD. An sftp repository uses this user's ~/.ssh, copied into the worker.
+///
+/// The unattended run does not start in the shell the owner typed `--repo` in, and may not have those variables. So
+/// `--repo` also keeps the NAMES of the credential variables set when it was given (`needs` in repo.json, never a
+/// value), and a run missing any of them knows before it starts: a person's run stops and names them; an unattended one
+/// backs up to this machine's own disk for that run and says so in its answer, rather than failing every day where
+/// nobody reads the machine agent's log.
+namespace ic.sandbox.backup_repo
+
+/// The repository schemes the pinned restic image reaches by itself (rclone needs a binary it does not carry).
+const SCHEMES: [str; 7] = ["sftp:", "s3:", "rest:", "b2:", "azure:", "gs:", "swift:"]
+
+/// The prefixes of the variables whose names reach the restic container, for a remote repository's credentials.
+const PASSED: [str; 4] = ["RESTIC_", "AWS_", "B2_", "AZURE_"]
+
+/// The ones ic sets itself, which say where the repository is and what opens it.
+const SET_BY_IC: [str; 5] = [
+    "RESTIC_REPOSITORY",
+    "RESTIC_REPOSITORY_FILE",
+    "RESTIC_PASSWORD",
+    "RESTIC_PASSWORD_FILE",
+    "RESTIC_PASSWORD_COMMAND",
+]
+
+/// Where a backup repository is.
+@derive(Eq, Show)
+pub enum Location {
+    /// A folder on this machine (or a share mounted on it), bound into the restic container.
+    Folder { path: str },
+    /// A repository restic reaches over the network, by its restic URL.
+    Remote { url: str },
+}
+
+/// How it is written in repo.json and shown to a person.
+pub fn Location.spelled(at: Location) -> str {
+    match at { .Folder { path } => path.clone(), .Remote { url } => url.clone() }
+}
+
+pub fn Location.is_remote(at: Location) -> bool { at is .Remote { .. } }
+
+/// Whether this is an sftp repository, which needs this user's ssh setup in the worker.
+pub fn Location.is_sftp(at: Location) -> bool {
+    if at is .Remote { url } { url.ascii_lower_str().starts_with("sftp:") } else { false }
+}
+
+/// A repository as a person names it: a restic URL with one of [[SCHEMES]], else a folder. A URL carrying a password,
+/// and a relative folder (which would reach docker as a volume name), are refused.
+pub fn parse(given: str) -> Location fails { ic.Fail } {
+    let named = ic.util.trimmed(given)
+    if named.len() == 0 { fail ic.Fail { said: "--repo names no repository" } }
+    let lower = named.ascii_lower_str()
+    if lower.starts_with("rclone:") {
+        fail ic.Fail {
+            said: "rclone: repositories are not supported: the restic image ic runs has no rclone in it",
+        }
+    }
+    if SCHEMES.any({ scheme => lower.starts_with(scheme) }) {
+        if spells_password(named) {
+            fail ic.Fail {
+                said: "${quoted(named)} has a password in it, which ic would keep in a file: put it in the environment instead (RESTIC_REST_PASSWORD, AWS_SECRET_ACCESS_KEY, B2_ACCOUNT_KEY…) and name the repository without it",
+            }
+        }
+        return .Remote { url: named }
+    }
+    if !std.path.OsPath.from_str(named).is_absolute_in(std.path.host_flavor()) {
+        fail ic.Fail {
+            said: "--repo ${quoted(named)} is neither a restic URL (${std.text.join(SCHEMES.to_vec(), " ")}) nor an absolute folder",
+        }
+    }
+    .Folder { path: named }
+}
+
+/// Text as it stands between quotes in a sentence, with nothing in it that could end them or drive a terminal.
+fn quoted(text: str) -> str {
+    let out = "\""
+    for c in text.chars() {
+        match c {
+            '"' => out.push("\\\""),
+            '\\' => out.push("\\\\"),
+            '\n' => out.push("\\n"),
+            '\r' => out.push("\\r"),
+            '\t' => out.push("\\t"),
+            _ => if c < 0x20 || (c >= 0x7f && c < 0xa0) { out.push(escaped(c)) } else { out.push_scalar(c) },
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// A control character by its number, `\u{1b}`.
+priv fn escaped(c: u32) -> str {
+    let digits = std.enc.hex_str([(c % 256).to_u8()])
+    "\\u{${if digits.starts_with("0") { digits[1..].clone() } else { digits.clone() }}}"
+}
+
+/// Whether a URL holds `user:password@` after its `//`.
+fn spells_password(url: str) -> bool {
+    let .Ok(halves) = try url.split_once("://") else { return false }
+    let rest = halves.after.clone()
+    let end = rest.find_byte_from(0, { b => b == '/' || b == '?' || b == '#' }) ?? rest.len()
+    let authority = rest[..end].clone()
+    let .Ok(at) = try authority.rfind("@") else { return false }
+    authority[..at].contains(":")
+}
+
+fn file_in(home: str, slug: str) -> str {
+    ic.files.join(ic.files.join(ic.files.join(home, "backups"), slug), "repo.json")
+}
+
+/// The repository saved for a sandbox, if one is. A file that names none is said and ignored: backups then go to this
+/// machine's disk, where they always could.
+pub fn saved_in(home: str, slug: str) -> Option<Location> needs { ic.ui.Screen, std.sys.Fs } {
+    let path = file_in(home, slug)
+    let named: Option<Location> = match ic.files.read(path) {
+        .Absent => return .None,
+        .Unreadable { .. } => .None,
+        .Text { text } => named_in(text),
+    }
+    if named is .None {
+        ic.ui.Screen.warn("$path does not name a repository ic can use; backing up to this machine instead.")
+    }
+    named
+}
+
+priv fn named_in(text: str) -> Option<Location> {
+    let named: Option<Location> = try parse(ic.json.text(ic.json.parse(text)?, "/repo")?)
+    named
+}
+
+pub fn saved(slug: str) -> Option<Location> needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    saved_in(ic.logfile.intentic_home(), slug)
+}
+
+/// The credential variable names the saved repository was given with (`needs`); none for a file from before they were
+/// kept, or a repository saved with none set.
+pub fn needs_in(home: str, slug: str) -> Vec<str> needs { std.sys.Fs } {
+    let kept = ic.json.parse(ic.files.text(file_in(home, slug)) ?? "") ?? .Null
+    let names: Vec<str> = []
+    for name in ic.json.list(kept, "/needs") { if name.as_str() is .Some(text) { names.push(text) } }
+    names
+}
+
+/// What the repository saved for a sandbox needs and this process's environment does not set, in order.
+pub fn missing_here(slug: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    missing(needs_in(ic.logfile.intentic_home(), slug), names_here())
+}
+
+/// The names in `needed` that `present` lacks, in order.
+fn missing(needed: [str], present: [str]) -> Vec<str> {
+    [name.clone() for name in needed if !present.any({ one => one == name })]
+}
+
+/// The credential variables set in this process's environment, by name ([[credential_names]]).
+fn names_here() -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = [pair.0.clone() for pair in std.sys.Env.vars()]
+    credential_names(all)
+}
+
+/// Keeps `location` as the sandbox's repository, with the credential variable names it needs; `.None` goes back to this
+/// machine's own disk.
+pub fn save_in(home: str, slug: str, location: Option<Location>, needed: [str])
+    needs { std.sys.Fs } fails { ic.Fail }
+{
+    let path = file_in(home, slug)
+    let .Some(at) = location else {
+        if (try std.sys.Fs.remove(path)) is .Err(e) && !(e.kind is .NotFound) {
+            fail ic.Fail { said: "could not remove $path: ${bounded.words(e.kind)}" }
+        }
+        return
+    }
+    // A folder needs no credentials, whatever happens to be set.
+    let names: Vec<str> = if at.is_remote() { needed.to_vec() } else { [] }
+    let body = ic.json.object([("repo", ic.json.str(at.spelled())), ("needs", ic.json.strings(names))])
+    try {
+        std.sys.Fs.make_dir_all(ic.files.parent(path) ?? "")?
+        ic.files.replace(path, "${jsonx.encode(body)}\n")?
+    } catch {
+        e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" },
+    }
+}
+
+pub fn save(slug: str, location: Option<Location>) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    save_in(ic.logfile.intentic_home(), slug, location, names_here())?
+}
+
+/// The credential variable names among `names`: each that starts with one of [[PASSED]] and is not one ic sets, sorted
+/// and once each.
+fn credential_names(names: [str]) -> Vec<str> {
+    let picked: Vec<str> = [name.clone() for name in names
+        if PASSED.any({ prefix => name.starts_with(prefix) }) && !SET_BY_IC.any({ own => own == name })]
+    picked.sort()
+    picked.dedup()
+    picked
+}
+
+/// The `-e NAME` pairs that hand a remote repository's credentials to the restic container, by name, the value left for
+/// docker to copy.
+pub fn passed_env() -> Vec<str> needs { std.sys.Env } { as_env(names_here()) }
+
+priv fn as_env(names: [str]) -> Vec<str> {
+    let args: Vec<str> = []
+    for name in names { args.append_move(["-e", "$name"]) }
+    args
+}

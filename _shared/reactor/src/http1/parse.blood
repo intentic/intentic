@@ -1,0 +1,282 @@
+/// The head of a request or a response, from bytes a stranger sent.
+///
+/// A head is read only once all of it is there, which is known from the empty line that ends it. Lines may end in a bare
+/// line feed, as RFC 9112 allows a reader to accept; a carriage return anywhere else is refused, and so is everything whose
+/// meaning two programs could disagree about: a space before a colon, a folded line, two lengths that differ, a length
+/// that is not a number, a transfer coding this end does not know. What is passed on is written anew from what was
+/// understood, never copied, so nothing hidden in a head reaches the next program.
+namespace reactor.http1
+
+/// A head this end will not act on, with the status that says so.
+@derive(Copy, Eq, Show)
+pub struct Refused { pub status: u16 }
+
+@derive(Copy)
+pub struct Limits {
+    /// The whole head, first line and fields. Never more than the stream may have waiting (`Config.stream_bytes`), nor than
+    /// 128 KiB, whatever is asked for here: the rest of a longer one could not arrive before its front was taken.
+    pub head_bytes: u64 = 65536
+    pub fields: u64 = 100
+}
+
+/// What is sure to arrive on a stream inside a session of which nothing is taken: its peer gets no more room before half of
+/// what it had was taken.
+priv const CARRIED: u64 = 131072
+
+/// The limits for a head on a stream that may have `waiting` bytes waiting.
+fn Limits.within(limits: Limits, waiting: u64) -> Limits {
+    Limits { head_bytes: least(limits.head_bytes, least(waiting, CARRIED)), fields: limits.fields }
+}
+
+/// Finds where a head ends. It remembers how far it has looked, so a head arriving a byte at a time is not read again from
+/// the front for each byte.
+@derive(Copy)
+pub struct HeadScan { priv at: u64 = 0 }
+
+/// Whether nothing of a head has been looked at yet.
+pub fn HeadScan.is_fresh(s: HeadScan) -> bool { s.at == 0 }
+
+/// The length of the head at the front of `input`, its closing empty line included, once it is all there.
+pub fn HeadScan.find(mut s: HeadScan, input: [u8], limits: Limits) -> Option<u64> fails { Refused } {
+    let limit: u64 = least(input.len(), limits.head_bytes)
+    while s.at < limit {
+        let line: u64 = std.bytes.find_byte(input, s.at, limit, '\n')
+        if line >= limit { break }
+        // The line feed that ends a line, and the next line empty, with or without its carriage return.
+        if line + 1 >= limit { break }
+        if input[line + 1] == '\n' { return .Some(line + 2) }
+        if input[line + 1] == '\r' {
+            if line + 2 >= limit { break }
+            if input[line + 2] == '\n' { return .Some(line + 3) }
+        }
+        s.at = line + 1
+    }
+    if input.len() >= limits.head_bytes { fail Refused { status: 431 } }
+    .None
+}
+
+/// The next line of `head` from `at`, without what ends it. A carriage return inside it is refused.
+priv fn next_line(head: [u8], mut at: u64) -> [u8] from { head } fails { Refused } {
+    let feed: u64 = std.bytes.find_byte(head, at, head.len(), '\n')
+    let end: u64 = if feed > at && head[feed - 1] == '\r' { feed - 1 } else { feed }
+    let line: [u8] = head[at..end]
+    if std.bytes.find_byte(line, 0, line.len(), '\r') < line.len() { fail Refused { status: 400 } }
+    at = least(feed + 1, head.len())
+    line
+}
+
+/// How many bytes of empty lines stand before a head. Some clients send one after a body.
+pub fn leading_blank(input: [u8]) -> u64 {
+    let at: u64 = 0
+    while at < input.len() {
+        if input[at] == '\n' {
+            at += 1
+        } else if input[at] == '\r' && at + 1 < input.len() && input[at + 1] == '\n' {
+            at += 2
+        } else {
+            break
+        }
+    }
+    at
+}
+
+pub fn Request.parse(head: [u8], limits: Limits) -> Request fails { Refused } {
+    let at: u64 = 0
+    let line: [u8] = next_line(head, mut at)?
+    let space: u64 = std.bytes.find_byte(line, 0, line.len(), ' ')
+    let method: [u8] = line[..space]
+    if space >= line.len() || !is_token(method) || method.len() > 32 { fail Refused { status: 400 } }
+    let rest: [u8] = line[space + 1..]
+    let gap: u64 = std.bytes.find_byte(rest, 0, rest.len(), ' ')
+    if gap == 0 || gap >= rest.len() { fail Refused { status: 400 } }
+    let target: [u8] = rest[..gap]
+    for byte in target {
+        if byte <= ' ' || byte == 127 { fail Refused { status: 400 } }
+    }
+    let minor: u8 = version(rest[gap + 1..])?
+    let headers: Headers = parse_fields(head, mut at, limits)?
+    let request: Request = Request {
+        method: plain(method)?,
+        target: plain(target_of(method, target)?)?,
+        minor,
+        headers,
+    }
+    // Two programs could each route it by another one.
+    if request.headers.count("host") > 1 { fail Refused { status: 400 } }
+    request.body = request_body(mut request)?
+    request
+}
+
+/// `text` when it is one of the things a target may be (RFC 9112, 3.2): a path, a whole URL, a host and port for CONNECT, or the
+/// `*` of OPTIONS. What follows a `#` was never the server's to see and is left out.
+priv fn target_of(method: [u8], text: [u8]) -> [u8] from { text } fails { Refused } {
+    let target: [u8] = text[..std.bytes.find_byte(text, 0, text.len(), '#')]
+    let fits: bool = if method.eq(b"CONNECT") {
+        target.len() > 0 && std.bytes.find_byte3(target, 0, target.len(), '/', '?', '@') == target.len()
+    } else if target.eq(b"*") {
+        method.eq(b"OPTIONS")
+    } else if target.starts_with(b"/") {
+        true
+    } else {
+        let scheme: u64 = least(std.bytes.find_byte(target, 0, target.len(), ':'), target.len())
+        let host: u64 = least(scheme + 3, target.len())
+        (same_name(target[..scheme], "http") || same_name(target[..scheme], "https")) && target[scheme..host].eq(b"://")
+            && std.bytes.find_byte3(target, host, target.len(), '/', '?', '@') > host
+    }
+    if !fits { fail Refused { status: 400 } }
+    target
+}
+
+pub fn Response.parse(head: [u8], limits: Limits) -> Response fails { Refused } {
+    let at: u64 = 0
+    let line: [u8] = next_line(head, mut at)?
+    if line.len() < 12 || line[8] != ' ' { fail Refused { status: 502 } }
+    let minor: u8 = version(line[..8])?
+    let status: u16 = 0
+    for i in 9u64..12 {
+        if line[i] < '0' || line[i] > '9' { fail Refused { status: 502 } }
+        status = status * 10 + (line[i] - '0').to_u16()
+    }
+    if status < 100 || (line.len() > 12 && line[12] != ' ') { fail Refused { status: 502 } }
+    if !is_field_value(line[12..]) { fail Refused { status: 502 } }
+    Response { status, minor, headers: parse_fields(head, mut at, limits)? }
+}
+
+priv fn version(text: [u8]) -> u8 fails { Refused } {
+    if text.eq(b"HTTP/1.1") {
+        1
+    } else if text.eq(b"HTTP/1.0") {
+        0
+    } else {
+        fail Refused { status: 400 }
+    }
+}
+
+priv fn plain(bytes: [u8]) -> str fails { Refused } {
+    try { bytes.to_str()? } catch { std.Malformed {} => fail Refused { status: 400 } }
+}
+
+priv fn parse_fields(head: [u8], mut at: u64, limits: Limits) -> Headers fails { Refused } {
+    let headers: Headers = Headers.new()
+    while at < head.len() {
+        let line: [u8] = next_line(head, mut at)?
+        if line.len() == 0 { break }
+        if headers.len() >= limits.fields { fail Refused { status: 431 } }
+        let colon: u64 = std.bytes.find_byte(line, 0, line.len(), ':')
+        // A line that starts with a space (a folded one), a space before the colon, or no colon: none is a token.
+        if colon >= line.len() || !is_token(line[..colon]) { fail Refused { status: 400 } }
+        let value: [u8] = line[colon + 1..]
+        if !is_field_value(value) { fail Refused { status: 400 } }
+        headers.append(line[..colon], trim_blanks(value))
+    }
+    headers
+}
+
+/// Without the spaces and tabs around it.
+priv fn trim_blanks(value: [u8]) -> [u8] from { value } {
+    let from: u64 = 0
+    let to: u64 = value.len()
+    while from < to && (value[from] == ' ' || value[from] == '\t') { from += 1 }
+    while to > from && (value[to - 1] == ' ' || value[to - 1] == '\t') { to -= 1 }
+    value[from..to]
+}
+
+/// The one length every `content-length` agrees on.
+priv fn content_length(headers: Headers) -> Option<u64> fails { Refused } {
+    let found: Option<u64> = .None
+    for i in 0..headers.len() {
+        if same_name(headers.name_at(i), "content-length") {
+            let length: u64 = decimal(headers.value_at(i))?
+            if found is .Some(earlier) && earlier != length { fail Refused { status: 400 } }
+            found = .Some(length)
+        }
+    }
+    found
+}
+
+/// The length a head that arrived gives its body. Said twice, it is passed on once.
+priv fn settled_length(mut headers: Headers) -> Option<u64> fails { Refused } {
+    let found: Option<u64> = content_length(headers)?
+    if found is .Some(length) && headers.count("content-length") > 1 {
+        headers.remove("content-length")
+        headers.append("content-length", "$length")
+    }
+    found
+}
+
+/// Digits only: no sign, no space, nothing a 64-bit number cannot hold.
+priv fn decimal(text: [u8]) -> u64 fails { Refused } {
+    if text.len() == 0 || text.len() > 19 { fail Refused { status: 400 } }
+    let value: u64 = 0
+    for byte in text {
+        if byte < '0' || byte > '9' { fail Refused { status: 400 } }
+        value = value * 10 + (byte - '0').to_u64()
+    }
+    value
+}
+
+/// Whether the body is in chunks, or nothing when no transfer coding is named.
+priv fn transfer_coding(headers: Headers) -> Option<bool> {
+    let chunked: Option<bool> = .None
+    for i in 0..headers.len() {
+        if same_name(headers.name_at(i), "transfer-encoding") {
+            let value: [u8] = headers.value_at(i)
+            let last: u64 = if value.rfind_byte(',') is .Some(at) { at + 1 } else { 0 }
+            chunked = .Some(same_name(trim_blanks(value[last..]), "chunked"))
+        }
+    }
+    chunked
+}
+
+/// Whether chunks are all that was done to the body for its way here, said once and in one word. Any other coding would be lost
+/// on the way on, since a body leaves in this end's own framing.
+priv fn is_chunked_alone(headers: Headers) -> bool {
+    headers.count("transfer-encoding") == 1 && same_name(headers.get("transfer-encoding") ?? b"", "chunked")
+}
+
+/// How a request's body is measured (RFC 9112, 6.3). Chunks win over a length, and the length is then dropped: it is the
+/// disagreement request smuggling lives on.
+priv fn request_body(mut request: Request) -> Body fails { Refused } {
+    let length: Option<u64> = settled_length(mut request.headers)?
+    if request.headers.has("transfer-encoding") {
+        if request.minor == 0 || !is_chunked_alone(request.headers) { fail Refused { status: 400 } }
+        if length is .Some(_) {
+            request.headers.remove("content-length")
+            // Somebody before this end may have gone by the length, and then what follows is no request of this client's: the
+            // connection ends with the answer (RFC 9112, 6.1).
+            request.headers.append("connection", "close")
+        }
+        return .Streamed
+    }
+    match length {
+        .Some(bytes) if bytes > 0 => .Sized { bytes },
+        _ => .Empty,
+    }
+}
+
+/// How a response's body is measured, given the method it answers. `.Streamed` covers both chunks and a body that ends
+/// with the connection; `in_chunks` says which.
+pub fn response_body(mut response: Response, method: str) -> (Body, bool) fails { Refused } {
+    if response.status < 200 || response.status == 204 || response.status == 304 || method == "HEAD" {
+        return (.Empty, false)
+    }
+    let length: Option<u64> = settled_length(mut response.headers)?
+    if transfer_coding(response.headers) is .Some(chunked) {
+        response.headers.remove("content-length")
+        return (.Streamed, chunked)
+    }
+    match length {
+        .Some(0) => (.Empty, false),
+        .Some(bytes) => (.Sized { bytes }, false),
+        .None => (.Streamed, false),
+    }
+}
+
+/// Whether the connection carries another message after this one, as far as its head says.
+pub fn keeps_alive(headers: Headers, minor: u8) -> bool {
+    if headers.lists("connection", "close") { return false }
+    minor == 1 || headers.lists("connection", "keep-alive")
+}
+
+@inline
+priv fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }

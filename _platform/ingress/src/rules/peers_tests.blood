@@ -1,0 +1,52 @@
+namespace ingress.peers
+
+priv fn peer(host: str, port: u16, internal_port: u16) -> Peer { Peer { host: host.clone(), port, internal_port } }
+
+test "an entry naming only a host takes this machine's ports" {
+    assert parse_list("10.0.0.2, edge-b", 8080, 8081)? == [peer("10.0.0.2", 8080, 8081), peer("edge-b", 8080, 8081)]
+}
+
+test "explicit ports and a bracketed IPv6 literal are read" {
+    assert parse_list("127.0.0.1:9000:9001,[fdaa::2]:8080", 8080, 8081)? == [peer("127.0.0.1", 9000, 9001), peer("fdaa::2", 8080, 8081)]
+    assert parse_list("[fdaa::3]", 8080, 8081)? == [peer("fdaa::3", 8080, 8081)]
+}
+
+test "an empty list is no peers" {
+    assert parse_list("", 8080, 8081)?.len() == 0
+    assert parse_list(" , ", 8080, 8081)?.len() == 0
+}
+
+test "an entry it cannot read is refused" {
+    for bad in ["fdaa::2:8080", "host:port", "host:1:2:3", "[fdaa::2", ":8080", "host:99999", "host:", "[]:80", "[fdaa::2]8080", "[fdaa::2]:"] {
+        match (try parse_list(bad, 8080, 8081)) {
+            .Ok(_) => assert bad == "refused",
+            .Err(refused) => assert refused.message() == "INGRESS_PEERS entry \"$bad\" is not host[:port[:internalPort]]",
+        }
+    }
+}
+
+test "a set is in the order of its keys and holds each peer once" {
+    let set: Vec<Peer> = sorted([peer("b", 1, 2), peer("a", 1, 2), peer("b", 1, 2)])
+    assert set == [peer("a", 1, 2), peer("b", 1, 2)]
+}
+
+test "an address brackets an IPv6 literal" {
+    assert peer("fdaa::2", 8080, 8081).address(8081) == "[fdaa::2]:8081"
+    assert peer("edge-b", 8080, 8081).address(8080) == "edge-b:8080"
+    assert jsonx.encode(peer("a", 1, 2)) == r#"{"host":"a","port":1,"internalPort":2}"#
+}
+
+priv fn addresses(texts: [str]) -> Vec<std.sys.IpAddr> fails { std.Malformed } {
+    let all: Vec<std.sys.IpAddr> = []
+    for text in texts { all.push(std.sys.IpAddr.parse(text)?) }
+    all
+}
+
+test "Fly's discovery leaves this machine out, and the order DNS answers in moves nothing" {
+    let fly: FlyPeers = FlyPeers.new("edge", "fdaa::1", 8080, 8081)
+    assert fly.name() == "edge.internal"
+    let first: Vec<Peer> = fly.named_by(addresses(["fdaa::3", "fdaa::1", "fdaa::2", "10.0.0.1"])?)
+    assert first.map({ p => p.key() }) == ["fdaa::2|8080|8081", "fdaa::3|8080|8081"]
+    assert fly.named_by(addresses(["fdaa::2", "fdaa::3"])?) == first
+    assert fly.named_by(addresses(["fdaa::3"])?).map({ p => p.key() }) == ["fdaa::3|8080|8081"]
+}

@@ -1,0 +1,54 @@
+namespace ic.engine.install_plan
+
+/// An engine that is all there.
+priv fn whole() -> InstallFacts {
+    InstallFacts {
+        distro_registered: true,
+        windows_client_tls_complete: true,
+        distro_server_tls_paired: true,
+        cli_current: true,
+        buildx_present: true,
+    }
+}
+
+const LAST: [InstallStep; 3] = [.WriteRecord, .RegisterAutostart, .StartEngine]
+
+test "a fresh pc runs every step" {
+    assert install_steps(InstallFacts {}) == [
+            InstallStep.ImportDistro,
+            .GenerateTls,
+            .InstallCli,
+            .InstallBuildx,
+            .WriteRecord,
+            .RegisterAutostart,
+            .StartEngine,
+        ]
+}
+
+test "an existing distro is never imported again" {
+    assert !install_steps(InstallFacts { distro_registered: true }).contains(.ImportDistro)
+}
+
+test "tls runs when only the windows half is missing" {
+    assert install_steps(InstallFacts { windows_client_tls_complete: false, ..whole() })
+        == [InstallStep.GenerateTls, .WriteRecord, .RegisterAutostart, .StartEngine]
+}
+
+test "tls runs when only the distro half is missing" {
+    assert install_steps(InstallFacts { distro_server_tls_paired: false, ..whole() }).contains(.GenerateTls)
+}
+
+test "the cli is left alone when it is the pinned one" {
+    assert install_steps(whole()) == LAST.to_vec()
+}
+
+test "the cli is installed again when it is another version" {
+    assert install_steps(InstallFacts { cli_current: false, ..whole() }).contains(.InstallCli)
+}
+
+/// An engine installed before ic installed buildx: installing again repairs it without touching the CLI.
+test "buildx is installed when it is missing beside a current cli" {
+    let steps = install_steps(InstallFacts { buildx_present: false, ..whole() })
+    assert steps.contains(.InstallBuildx)
+    assert !steps.contains(.InstallCli)
+}

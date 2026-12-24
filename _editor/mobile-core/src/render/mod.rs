@@ -3,7 +3,9 @@
 //! pulldown-cmark, fenced code is highlighted with syntect, and tables become aligned monospace text. A row assembler
 //! (a transcript row, a board card) appends its own pieces to a [`Builder`] around the markdown it renders.
 
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{
+    CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeStream,
+};
 use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{
@@ -284,24 +286,28 @@ impl Builder {
 
     /// Takes back the line ends the text finishes on, ending every span at the text's new end.
     pub fn trim_newlines(&mut self) {
-        let before = self.utf16;
-        while self.text.ends_with('\n') {
-            self.text.pop();
-            self.utf16 -= 1;
+        self.trim_from(0);
+    }
+
+    /// [`Builder::trim_newlines`] where only the spans from `first` on can reach past the text's new end.
+    fn trim_from(&mut self, first: usize) {
+        let kept = self.text.trim_end_matches('\n').len();
+        let cut = self.text.len() - kept;
+        if cut == 0 {
+            return;
         }
-        if self.utf16 < before {
-            let end = self.utf16 as i32;
-            for quad in self.spans.chunks_mut(4) {
-                quad[1] = quad[1].min(end);
-            }
-            if self.spans.chunks(4).any(|quad| quad[1] <= quad[0]) {
-                let mut kept = Vec::with_capacity(self.spans.len());
-                for quad in self.spans.chunks(4).filter(|quad| quad[1] > quad[0]) {
-                    kept.extend_from_slice(quad);
-                }
-                self.spans = kept;
+        self.text.truncate(kept);
+        self.utf16 -= cut;
+        let end = self.utf16 as i32;
+        let mut to = first;
+        for from in (first..self.spans.len()).step_by(4) {
+            self.spans[from + 1] = self.spans[from + 1].min(end);
+            if self.spans[from + 1] > self.spans[from] {
+                self.spans.copy_within(from..from + 4, to);
+                to += 4;
             }
         }
+        self.spans.truncate(to);
     }
 
     pub fn push(&mut self, piece: &str) {
@@ -360,26 +366,57 @@ impl Builder {
     }
 }
 
+/// How long the web address at the start of `text` is, `host` being where its host starts: up to white space or what an
+/// address is quoted with, and before the punctuation that ends a sentence. `None` for a scheme with no host after it.
+fn address(text: &str, host: usize) -> Option<usize> {
+    let mut end = host;
+    // An address in brackets is a host (`http://[::1]:8080`).
+    if let Some(inside) = text[host..].strip_prefix('[') {
+        let close = inside
+            .find(|c: char| !(c.is_ascii_hexdigit() || matches!(c, ':' | '.')))
+            .filter(|&close| inside[close..].starts_with(']'))?;
+        end += close + 2;
+    }
+    end += text[end..]
+        .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '[' | ']'))
+        .unwrap_or(text.len() - end);
+    // Punctuation that ends a sentence ends the address too.
+    let end = text[..end]
+        .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '\''])
+        .len();
+    (end > host).then_some(end)
+}
+
 impl Builder {
     /// `text`, with each bare web address in it a link, as the web's markdown makes one.
     pub fn linkified(&mut self, text: &str) {
-        let mut rest = text;
-        while let Some(at) = rest.find("https://").or_else(|| rest.find("http://")) {
-            self.push(&rest[..at]);
-            let tail = &rest[at..];
-            let end = tail
-                .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`'))
-                .unwrap_or(tail.len());
-            // Punctuation that ends a sentence ends the address too.
-            let address = tail[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '\'']);
-            let target = self.target(address.to_owned());
+        let mut done = 0;
+        let mut at = 0;
+        while let Some(found) = text[at..].find("http") {
+            let from = at + found;
+            let rest = &text[from..];
+            let Some(host) = ["https://", "http://"]
+                .iter()
+                .find(|scheme| rest.starts_with(**scheme))
+                .map(|scheme| scheme.len())
+            else {
+                at = from + 4;
+                continue;
+            };
+            let Some(end) = address(rest, host) else {
+                at = from + host;
+                continue;
+            };
+            self.push(&text[done..from]);
+            let target = self.target(rest[..end].to_owned());
             let start = self.utf16;
-            self.push(address);
+            self.push(&rest[..end]);
             self.span(start, self.utf16, SPAN_LINK, target);
             self.span(start, self.utf16, SPAN_PRESS, press(ACT_TARGET, target));
-            rest = &tail[address.len()..];
+            done = from + end;
+            at = done;
         }
-        self.push(rest);
+        self.push(&text[done..]);
     }
 }
 
@@ -411,6 +448,7 @@ fn code_block(builder: &mut Builder, fence: &str, code: &str) {
         .unwrap_or_else(|| highlighting.syntaxes.find_syntax_plain_text());
     let mut lines = HighlightLines::new(syntax, &highlighting.theme);
     let start = builder.utf16;
+    let spans = builder.spans.len();
     for line in syntect::util::LinesWithEndings::from(code) {
         match lines.highlight_line(line, &highlighting.syntaxes) {
             Ok(ranges) => {
@@ -423,23 +461,19 @@ fn code_block(builder: &mut Builder, fence: &str, code: &str) {
             Err(_) => builder.push(line),
         }
     }
-    while builder.text.ends_with('\n') {
-        builder.text.pop();
-        builder.utf16 -= 1;
-    }
-    // The last line's colour ran over the newline just trimmed: end every span at the block's end.
-    let end = builder.utf16 as i32;
-    for quad in builder.spans.chunks_mut(4) {
-        quad[1] = quad[1].min(end);
-    }
-    let mut kept = Vec::with_capacity(builder.spans.len());
-    for quad in builder.spans.chunks(4).filter(|quad| quad[1] > quad[0]) {
-        kept.extend_from_slice(quad);
-    }
-    builder.spans = kept;
+    // The last line's colour runs over the newline that is not drawn.
+    builder.trim_from(spans);
     builder.span(start, builder.utf16, SPAN_BLOCK, 0);
 }
 
+/// The longest a table is drawn with its columns lined up. One long cell sets the width of every row, so a table of that
+/// cell and many short rows would be many times what was written.
+const ALIGNED: usize = 1 << 20;
+
+/// How deep a list's items are still set further in: a line of ten thousand markers is a list ten thousand deep.
+const DEEPEST: usize = 32;
+
+/// A table as lines of text, its columns lined up by spaces.
 fn table(builder: &mut Builder, rows: &[Vec<String>]) {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let mut widths = vec![0usize; columns];
@@ -448,6 +482,11 @@ fn table(builder: &mut Builder, rows: &[Vec<String>]) {
             widths[column] = widths[column].max(cell.chars().count());
         }
     }
+    let aligned = widths
+        .iter()
+        .sum::<usize>()
+        .checked_mul(rows.len())
+        .is_some_and(|size| size <= ALIGNED);
     let start = builder.utf16;
     for (index, row) in rows.iter().enumerate() {
         let line_start = builder.utf16;
@@ -457,7 +496,9 @@ fn table(builder: &mut Builder, rows: &[Vec<String>]) {
             }
             let cell = row.get(column).map_or("", String::as_str);
             builder.push(cell);
-            builder.push(&" ".repeat(width - cell.chars().count()));
+            if aligned {
+                builder.push(&" ".repeat(width - cell.chars().count()));
+            }
         }
         if index == 0 {
             builder.span(line_start, builder.utf16, SPAN_BOLD, 0);
@@ -479,6 +520,27 @@ pub fn markdown(text: &str) -> Rendered {
     builder.finish()
 }
 
+/// Whether `event` is part of a run of words, rather than a block or an edge of one.
+fn is_words(event: &Event) -> bool {
+    use Tag::{Emphasis, Image, Link, Strikethrough, Strong};
+    matches!(
+        event,
+        Event::Text(_)
+            | Event::Code(_)
+            | Event::InlineHtml(_)
+            | Event::SoftBreak
+            | Event::HardBreak
+            | Event::Start(Emphasis | Strong | Strikethrough | Link { .. } | Image { .. })
+            | Event::End(
+                TagEnd::Emphasis
+                    | TagEnd::Strong
+                    | TagEnd::Strikethrough
+                    | TagEnd::Link
+                    | TagEnd::Image
+            )
+    )
+}
+
 impl Builder {
     /// Appends `text`, parsed as markdown, starting a block of its own if anything came before it.
     pub fn markdown(&mut self, text: &str) {
@@ -486,7 +548,26 @@ impl Builder {
         let mut lists: Vec<Option<u64>> = Vec::new();
         let mut code: Option<(String, String)> = None;
         let mut cells: Option<Vec<Vec<String>>> = None;
-        for event in Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH) {
+        // The text's length after the last list marker, which the item's first words follow on its line.
+        let mut marker = usize::MAX;
+        // How many links these words are in.
+        let mut links = 0;
+        // The last event was part of a run of words. A tight item's come without a paragraph around them.
+        let mut inline = false;
+        let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+        // Merged, since the parser cuts text at every character that could have started something, inside addresses too.
+        for event in TextMergeStream::new(Parser::new_ext(text, options)) {
+            let words = is_words(&event);
+            if words
+                && !inline
+                && !lists.is_empty()
+                && cells.is_none()
+                && code.is_none()
+                && builder.utf16 != marker
+            {
+                builder.block(true);
+            }
+            inline = words || matches!(event, Event::Start(Tag::Paragraph | Tag::Heading { .. }));
             if let Some(rows) = cells.as_mut() {
                 match event {
                     Event::Start(Tag::TableHead | Tag::TableRow) => rows.push(Vec::new()),
@@ -520,14 +601,23 @@ impl Builder {
                 continue;
             }
             match event {
-                Event::Start(Tag::Paragraph) => builder.block(!lists.is_empty()),
+                Event::Start(Tag::Paragraph | Tag::HtmlBlock) => {
+                    if builder.utf16 != marker {
+                        builder.block(!lists.is_empty());
+                    }
+                }
+                Event::End(TagEnd::HtmlBlock) => builder.trim_newlines(),
                 Event::Start(Tag::Heading { level: heading, .. }) => {
-                    builder.block(false);
+                    if builder.utf16 != marker {
+                        builder.block(false);
+                    }
                     builder.open(SPAN_HEADING, level(heading));
                 }
                 Event::End(TagEnd::Heading(_)) => builder.close(SPAN_HEADING),
                 Event::Start(Tag::BlockQuote(_)) => {
-                    builder.block(false);
+                    if builder.utf16 != marker {
+                        builder.block(false);
+                    }
                     builder.open(SPAN_QUOTE, 0);
                 }
                 Event::End(TagEnd::BlockQuote(_)) => builder.close(SPAN_QUOTE),
@@ -553,7 +643,7 @@ impl Builder {
                 Event::Start(Tag::Item) => {
                     builder.block(true);
                     let depth = lists.len().saturating_sub(1);
-                    builder.push(&"    ".repeat(depth));
+                    builder.push(&"    ".repeat(depth.min(DEEPEST - 1)));
                     match lists.last_mut() {
                         Some(Some(number)) => {
                             builder.push(&format!("{number}. "));
@@ -561,6 +651,7 @@ impl Builder {
                         }
                         _ => builder.push("•  "),
                     }
+                    marker = builder.utf16;
                 }
                 Event::Start(Tag::Table(_)) => {
                     builder.block(false);
@@ -573,11 +664,13 @@ impl Builder {
                 Event::Start(Tag::Strikethrough) => builder.open(SPAN_STRIKE, 0),
                 Event::End(TagEnd::Strikethrough) => builder.close(SPAN_STRIKE),
                 Event::Start(Tag::Link { dest_url, .. }) => {
+                    links += 1;
                     let target = builder.target(dest_url.into_string());
                     builder.open(SPAN_LINK, target);
                     builder.open(SPAN_PRESS, press(ACT_TARGET, target));
                 }
                 Event::End(TagEnd::Link) => {
+                    links -= 1;
                     builder.close(SPAN_PRESS);
                     builder.close(SPAN_LINK);
                 }
@@ -587,7 +680,7 @@ impl Builder {
                     builder.span(start, builder.utf16, SPAN_CODE, 0);
                 }
                 Event::Text(text) => {
-                    if builder.open.iter().any(|(kind, _, _)| *kind == SPAN_LINK) {
+                    if links > 0 {
                         builder.push(&text);
                     } else {
                         builder.linkified(&text);
@@ -697,5 +790,78 @@ mod tests {
         let rendered = builder.finish();
         assert_eq!(rendered.text, "1. one\n2. two\n◌ Read");
         assert_eq!(spans_of(&rendered, SPAN_TOOL), ["◌ Read"]);
+    }
+
+    #[test]
+    fn links_a_whole_address_and_nothing_after_it() {
+        assert_eq!(
+            markdown("see https://x.dev/a_b?c=1&d=2_e, or (http://y.dev).").targets,
+            ["https://x.dev/a_b?c=1&d=2_e", "http://y.dev"]
+        );
+        assert_eq!(
+            markdown("http://a.dev/*b* then https://c.dev").targets,
+            ["http://a.dev/", "https://c.dev"]
+        );
+        assert_eq!(
+            markdown("[[https://x.dev/]] http://[::1]:80/a").targets,
+            ["https://x.dev/", "http://[::1]:80/a"]
+        );
+        for no_address in ["http:// https://", "http://[your-host]/a", "http://."] {
+            let rendered = markdown(no_address);
+            assert!(rendered.targets.is_empty(), "{no_address}");
+            assert_eq!(rendered.text, no_address);
+        }
+    }
+
+    #[test]
+    fn an_items_words_go_on_its_markers_line() {
+        let drawn = |text: &str| markdown(text).text;
+        assert_eq!(drawn("1. one\n\n2. two\n\n   more"), "1. one\n2. two\nmore");
+        assert_eq!(drawn("- # Head\n- > said"), "•  Head\n•  said");
+        // Words after a block inside an item start a line of their own.
+        assert_eq!(drawn("- a\n  ```\n  b\n  ```\n  c"), "•  a\nb\nc");
+        assert_eq!(drawn("- [x] done\n- [ ] not"), "•  [x] done\n•  [ ] not");
+    }
+
+    #[test]
+    fn html_starts_a_line_of_its_own() {
+        assert_eq!(markdown("one\n\n<div>\n\ntwo").text, "one\n\n<div>\n\ntwo");
+        assert_eq!(markdown("one <b>two</b>").text, "one <b>two</b>");
+    }
+
+    #[test]
+    fn a_few_words_never_draw_a_row_many_times_their_size() {
+        let deep = format!("{}x", "- ".repeat(4000));
+        assert!(markdown(&deep).text.len() < 800_000);
+        let wide = format!(
+            "|a|b|\n|-|-|\n|{}|b|\n{}",
+            "w".repeat(20_000),
+            "|a\n".repeat(5000)
+        );
+        assert!(markdown(&wide).text.len() < 300_000);
+    }
+
+    // Each took time by the square of its length: minutes for what a page of links or code takes milliseconds for.
+    #[test]
+    fn a_long_answer_takes_no_longer_for_each_of_its_parts() {
+        let started = std::time::Instant::now();
+        let links = "http://x.dev/a ".repeat(100_000);
+        assert_eq!(markdown(&links).targets.len(), 100_000);
+        let blocks = "```\na\n```\n".repeat(40_000);
+        let rendered = markdown(&blocks);
+        assert_eq!(spans_of_count(&rendered, SPAN_BLOCK), 40_000);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    fn spans_of_count(rendered: &Rendered, kind: i32) -> usize {
+        rendered
+            .spans
+            .chunks(4)
+            .filter(|quad| quad[2] == kind)
+            .count()
     }
 }

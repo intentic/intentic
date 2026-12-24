@@ -122,7 +122,7 @@ No ads. Not a news, health or government app.
 
 **Finance**: "My app doesn't provide any financial features", as long as the hosted platform has no wallet. It has none:
 `WALLET_CUSTODY_*` is unset in production (checked 2026-12-23). With one, the app approves an agent's USDC payments
-natively (`mobile-core/src/client/wallet.rs`) and opens the wallet's page in its web view. That has to be declared as a
+natively (`mobile-core/src/client/paying.blood`) and opens the wallet's page in its web view. That has to be declared as a
 cryptocurrency wallet, and Play then asks for a licence per region (FinCEN in the US, MiCA authorisation in the EU, and
 more: <https://support.google.com/googleplay/android-developer/answer/16329703>). So hide the wallet in the app, as
 `sellsPlans` hides the plans, before turning it on in production.

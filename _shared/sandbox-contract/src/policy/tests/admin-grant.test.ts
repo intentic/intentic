@@ -4,7 +4,7 @@ import { packageRoot } from "@intentic/constants/node";
 import { ADMIN_GRANT_PQ_DOMAIN, ADMIN_GRANT_TTL_MS, adminGrantHolds, commandSha256, SignedAdminRunGrantSchema, signAdminGrant } from "../admin/admin-grant.js";
 import { newSignKeyPair, signPqPublicKey, signPqWith, sigPqHolds, withSignPq } from "../keyring-seal.js";
 
-// The bytes intentic-remoted's service verifies (src/service/admin.rs holds the same vector): a grant from this signer
+// The bytes intentic-remoted's service verifies (src/service/admin.blood holds the same vector): a grant from this signer
 // must read there, and one from a fixed key must read here exactly as it reads there.
 
 const VECTOR = {

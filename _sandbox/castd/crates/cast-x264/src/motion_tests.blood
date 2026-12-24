@@ -1,0 +1,167 @@
+/// `cast.quality.MotionQuality` over real x264 streams: a dragged window stays at the configured quality, and what really is
+/// complex is left to x264.
+namespace cast.x264
+
+const W: u64 = 1280
+const H: u64 = 768
+
+/// What the screen shows in a test sequence.
+@derive(Copy)
+priv enum Scene {
+    /// A window of text-like detail dragged 48 px a frame across a gradient desktop.
+    Drag
+    /// Noise over the whole screen, new every frame: content that really is complex.
+    Noise
+}
+
+@overflow(wrap)
+priv fn draw(mut to: cast.frame.I420, scene: Scene, frame: u64) {
+    let stride: u64 = to.stride()
+    match scene {
+        .Drag => {
+            let (ww, wh): (u64, u64) = (W / 2, H / 2)
+            let x0: u64 = 48 * frame % (W - ww)
+            let y0: u64 = H / 4
+            for row in 0..H {
+                let shade: u8 = (40 + row * 120 / H).to_u8()
+                for x in 0..W { to.data[row * stride + x] = shade }
+                if row < y0 || row >= y0 + wh { continue }
+                let r: u64 = row - y0
+                for x in 0..ww {
+                    // Lines of "glyphs": dark strokes on white, a gap between lines.
+                    let glyph: u64 = (x / 9 * 2654435761 + r / 18 * 40503) >> 7
+                    let ink: bool = r % 18 < 12 && ((glyph >> (x % 9 + r % 18 % 6)) & 1) == 1
+                    to.data[row * stride + x0 + x] = if ink { 30 } else { 235 }
+                }
+            }
+        },
+        .Noise => {
+            let state: u64 = (frame + 1) * 0x9e3779b97f4a7c15
+            for i in 0..W * H {
+                state = state ^ (state << 13)
+                state = state ^ (state >> 7)
+                state = state ^ (state << 17)
+                to.data[i / W * stride + i % W] = 64 + (state % 128).to_u8()
+            }
+        },
+    }
+}
+
+/// One frame as a stripe saw it: the CRF it handed x264, what came back, and the estimate after it.
+@derive(Copy)
+priv struct Seen { crf: f32, qp: f32, crf_avg: f32, complexity: f32 }
+
+/// Encodes frames the way a stripe does, under a bitrate cap of `max_kbps` (0: none), with or without MotionQuality.
+priv struct Run {
+    id: u64
+    motion: cast.quality.MotionQuality
+    correct: bool
+    max_kbps: u32
+    applied: f32
+    frame: cast.frame.I420
+    n: u32
+}
+
+const CRF: f32 = 24.0
+
+priv fn Run.open(correct: bool, max_kbps: u32) -> Run needs { cast.encoder.Encoders } fails { cast.encoder.EncoderError } {
+    let made: cast.encoder.Opened = cast.encoder.Encoders.open(.X264, config(W.to_u32(), H.to_u32(), 1, max_kbps))?
+    let frame: cast.frame.I420 = cast.frame.I420.new(W.to_u32(), H.to_u32())
+    for i in 0..frame.data.len() { frame.data[i] = 128 }
+    Run { id: made.id, motion: cast.quality.MotionQuality.new(), correct, max_kbps, applied: CRF, frame, n: 0 }
+}
+
+/// Encodes the next frame of `scene` as a motion frame, or the current picture again as a paint-over at `paintover_crf`.
+priv fn Run.next(mut r: Run, scene: Scene, paintover_crf: Option<f32>) -> Seen
+    needs { cast.encoder.Encoders } fails { cast.encoder.EncoderError } {
+    if paintover_crf is .None { draw(mut r.frame, scene, r.n.to_u64()) }
+    let c: f32 = paintover_crf ?? (if r.correct { r.motion.crf(CRF) } else { CRF })
+    if c != r.applied {
+        cast.encoder.Encoders.rate(r.id, .Steady { crf: c, max_kbps: r.max_kbps })
+        r.applied = c
+    }
+    let (e, out): (cast.encoder.Encoded, Vec<u8>) = encoded(r.id, r.frame, r.n, [])?
+    let mbs: u64 = W / 16 * H / 16
+    let size: Option<cast.quality.MotionSize> =
+        if paintover_crf is .None { .Some(cast.quality.MotionSize { bits: out.len() * 8, changed: mbs, mbs, crf: CRF }) } else { .None }
+    r.motion.note(e, c, size)
+    r.n += 1
+    Seen { crf: c, qp: e.qp ?? -1000.0, crf_avg: e.crf_avg, complexity: r.motion.complexity }
+}
+
+/// 40 motion frames of `scene`: the last 30, once rate control settled.
+priv fn motion(scene: Scene, correct: bool, max_kbps: u32) -> Vec<Seen>
+    needs { cast.encoder.Encoders } fails { cast.encoder.EncoderError } {
+    let run: Run = Run.open(correct, max_kbps)?
+    let all: Vec<Seen> = []
+    for n in 0u32..40 {
+        let one: Seen = run.next(scene, .None)?
+        if n >= 10 { all.push(one) }
+    }
+    cast.encoder.Encoders.close(run.id)
+    all
+}
+
+priv fn mean(all: Vec<Seen>, of: |Seen| -> f32) -> f32 {
+    let sum: f32 = 0.0
+    for one in all { sum += of(one) }
+    sum / all.len().to_f32()
+}
+
+priv fn least(all: Vec<Seen>, of: |Seen| -> f32) -> f32 {
+    let low: f32 = 1000.0
+    for one in all { low = low.min(of(one)) }
+    low
+}
+
+test "a dragged window stays at its CRF" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            // The scene has to show the problem for the check below to mean anything.
+            assert mean(motion(.Drag, false, 0)?, { s => s.qp }) > CRF + 3.0
+            assert mean(motion(.Drag, true, 0)?, { s => s.qp }) < CRF + 1.0
+        }
+    }
+}
+
+/// Under a bitrate cap VBV raises rows within a frame, which the frame's starting QP doesn't show; the estimate must not take
+/// that for a simple frame and drop the correction.
+test "a drag under a cap keeps its estimate" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            // Without a cap the complexity is exactly what x264 added to the QP.
+            let complexity: f32 = mean(motion(.Drag, false, 0)?, { s => s.qp - s.crf })
+            let capped: Vec<Seen> = motion(.Drag, true, 20_000)?
+            // VBV raised rows enough to matter.
+            assert least(capped, { s => s.qp - s.crf_avg }) < complexity - 4.0
+            assert least(capped, { s => s.complexity }) > complexity - 3.0
+        }
+    }
+}
+
+/// Content that really is complex keeps x264's QP: lowering it would only spend bits.
+test "complex content is left alone" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            assert mean(motion(.Noise, false, 0)?, { s => s.qp }) > CRF + 3.0
+            for s in motion(.Noise, true, 0)? { assert s.crf == CRF }
+        }
+    }
+}
+
+/// Once the screen goes still the paint-overs show x264 forgetting the drag, so the next motion frame isn't handed the drag's
+/// correction.
+test "paint-overs wind the correction down" {
+    provide { Native, std.Log.Null, cast.encoder.Encoders.Nothing } {
+        provide { Encoder(Options {}) } {
+            let run: Run = Run.open(true, 0)?
+            for _ in 0..40u32 { let _ = run.next(.Drag, .None)? }
+            let during: f32 = CRF - run.motion.crf(CRF)
+            for _ in 0..3u32 { let _ = run.next(.Drag, .Some(16.0))? }
+            let after: f32 = CRF - run.motion.crf(CRF)
+            cast.encoder.Encoders.close(run.id)
+            assert after <= during / 2.0
+            assert during > 1.0
+        }
+    }
+}

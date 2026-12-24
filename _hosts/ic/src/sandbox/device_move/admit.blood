@@ -1,0 +1,150 @@
+/// The target lets its source in.
+namespace ic.sandbox.device_move
+
+/// How long each step of it is waited for.
+@derive(Copy)
+struct Welcome {
+    /// Until somebody names the source's key.
+    anybody: std.time.Duration
+    /// A guest's greeting.
+    greeting: std.time.Duration = std.time.seconds(20)
+    /// The source's key, on its way to this run, once somebody has greeted.
+    key: std.time.Duration = std.time.seconds(180)
+    /// The first record of a guest that named the key. A source that knows no warm move stops its sandbox first.
+    proof: std.time.Duration = std.time.seconds(3600)
+    /// The source again, after it named the key and went away.
+    again: std.time.Duration = std.time.seconds(60)
+}
+
+/// How long a prepared target waits for its source.
+const CONNECT_WAIT: std.time.Duration = std.time.seconds(15 * 60)
+
+/// How long the stream may say nothing: the source measures and lists each volume before its first byte, which takes
+/// minutes on a large one. A reader of its own that stalls it ends itself.
+const QUIET: std.time.Duration = std.time.seconds(60 * 60)
+
+/// What the target says first.
+struct Word {
+    kind: wire.Kind
+    what: std.json.Value
+}
+
+/// Takes connections until one is the source of this move, and answers its line with its first record on it. A stranger
+/// is sent nothing at all. `keys` are the target's.
+fn admit(listener: std.os.Fd, keys: pq_suite.hkem.KeyPair, move_id: str, word: Word, wait: Welcome) -> Line
+    needs { Crossing } fails { ic.Fail }
+{
+    let crowd = Crowd.open(wait.greeting)?
+    let let_in = try {
+        crowd.listen(listener)?
+        let_one_in(mut crowd, listener, keys, move_id, word, wait)?
+    }
+    crowd.close()
+    let_in?
+}
+
+/// How often the source's key is looked for while somebody waits to be held against it: a second `ic` writes it to a
+/// file.
+const KEY_LOOK: std.time.Duration = std.time.millis(250)
+
+priv fn let_one_in(
+    mut crowd: Crowd, listener: std.os.Fd, keys: pq_suite.hkem.KeyPair, move_id: str, word: Word, wait: Welcome,
+) -> Line needs { Crossing } fails { ic.Fail } {
+    let began = std.sys.Clock.now()
+    let last_call = began + ns(wait.anybody)
+    let source: Option<pq_suite.hkem.PublicKey> = .None
+    // When the last guest that had named the key went away.
+    let left_at: Option<u64> = .None
+    while true {
+        let now = std.sys.Clock.now()
+        let until = std.num.max(last_call, now + 1_000_000_000)
+        if crowd.count(.Proving) == 0 {
+            if now >= last_call {
+                fail ic.Fail { said: "the other computer never connected (waited ${ic.util.seconds(wait.anybody) / 60} minutes)." }
+            }
+            until = last_call
+            if left_at is .Some(at) {
+                if now >= at + ns(wait.again) {
+                    fail ic.Fail { said: "the stream from the other computer stopped before its end (it ended)." }
+                }
+                until = std.num.min(until, at + ns(wait.again))
+            }
+        }
+        if crowd.count(.Waiting) > 0 && source is .None { until = std.num.min(until, now + ns(KEY_LOOK)) }
+        let turn = crowd.turn(until)?
+        for lost in turn.lost { if lost.stage is .Proving { left_at = .Some(std.sys.Clock.now()) } }
+        if turn.knocked { crowd.admit_all(listener, false, []) }
+        hear_greetings(mut crowd, move_id, std.sys.Clock.now() + ns(wait.key))
+        if source is .None && crowd.count(.Waiting) > 0 { source = peer_key(move_id) }
+        if source is .Some(key) { answer_all(mut crowd, keys, key, move_id, word, std.sys.Clock.now() + ns(wait.proof)) }
+        let i = 0u64
+        while i < crowd.guests.len() {
+            match crowd.proof(i) {
+                .None => i += 1,
+                .Some(.Ok(record)) => return crowd.won(i, record.clone(), QUIET, ic.engine.moves.STALL)?,
+                .Some(.Err(_)) => crowd.drop(i),
+            }
+        }
+    }
+    fail ic.Fail { said: "" }
+}
+
+/// Those that have greeted wait to be held against the key. Whoever says anything else goes.
+priv fn hear_greetings(mut crowd: Crowd, move_id: str, until: u64) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let i = 0u64
+    while i < crowd.guests.len() {
+        if crowd.guests[i].stage is .Greeting {
+            match (try wire.greeted(crowd.guests[i].came, .Target, move_id)) {
+                .Ok(.None) => (),
+                .Ok(.Some(_)) => {
+                    crowd.guests[i].stage = .Waiting
+                    crowd.guests[i].until = until
+                },
+                .Err(_) => { crowd.drop(i); continue },
+            }
+        }
+        i += 1
+    }
+}
+
+/// Answers each that waits: this side's half of the agreement and its first record, sealed. Whoever named another key
+/// than the source's is sent nothing.
+priv fn answer_all(
+    mut crowd: Crowd, keys: pq_suite.hkem.KeyPair, source: pq_suite.hkem.PublicKey, move_id: str, word: Word, until: u64,
+) needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let i = 0u64
+    while i < crowd.guests.len() {
+        if !(crowd.guests[i].stage is .Waiting) { i += 1; continue }
+        let token = crowd.guests[i].token
+        match (try answered(crowd.guests[i].came, keys, source, move_id, word)) {
+            .Err(_) => crowd.drop(i),
+            .Ok(answer) => {
+                let Answer { going, session } = move answer
+                crowd.guests[i].came.clear()
+                crowd.agree(i, move session, going, until)
+            },
+        }
+        // The one at `i` may have gone, or one before it.
+        if i < crowd.guests.len() && crowd.guests[i].token == token { i += 1 }
+    }
+}
+
+priv linear struct Answer {
+    going: Vec<u8>
+    session: wire.Session
+}
+
+priv fn answered(came: [u8], keys: pq_suite.hkem.KeyPair, source: pq_suite.hkem.PublicKey, move_id: str, word: Word) -> Answer
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let strange = ic.Fail { said: "that is not the source of this move." }
+    let greeted = wire.greeted(came, .Target, move_id)? ?? fail strange.clone()
+    // A source says nothing more before it is answered.
+    if greeted.used != came.len() { fail strange }
+    let (hello, session) = wire.answer(keys, greeted.hello, source, move_id)?.parts()
+    let sealed = try { session.send.seal(word.kind, std.bytes.of_str(jsonx.encode(word.what)))? } catch {
+        e => { session.wipe(); fail e },
+    }
+    hello.append_copy(sealed)
+    Answer { going: hello, session }
+}

@@ -2,28 +2,28 @@
 
 "Open with Intentic" in Windows 11's own context menu, on folders, the empty space inside one, and the document types the app opens.
 
-Windows 11's menu lists only entries from an app package, so this is one DLL (the menu command) plus a small signed package that gives the app an identity.
+Windows 11's menu lists only entries from an app package, so this is one DLL (the menu command) plus a small signed package that gives the app an identity. Explorer loads the DLL into itself.
 
 ## Rules
 
 - Windows registers the package only if its signer is trusted on that PC. A release signed with a real certificate registers silently. Otherwise the first interactive install makes a one-off certificate and asks one UAC prompt.
 - Silent and background installs never prompt. Without a registration the installer writes the classic menu entry instead.
-- The package's file types must match `fileAssociations` in `tauri.conf.json`; the build fails when they drift.
-- All code is Windows only: on Linux the crate is empty.
+- The package's file types must match `fileAssociations` in `tauri.conf.json`; a test fails when they drift.
+- What Windows calls and answers is C, in [win](win). What to do with it is Blood, and its tests run on Linux.
 
 ## Key files
 
-- [src/com.rs](src/com.rs): the menu entry Explorer loads.
-- [src/register.rs](src/register.rs): registers and removes the package.
-- [AppxManifest.xml](AppxManifest.xml): the package manifest.
-- [build.rs](build.rs): fills in publisher and version, checks file types.
+- [src/menu.blood](src/menu.blood): the menu entry.
+- [src/register.blood](src/register.blood): registers and removes the package.
+- [src/trust.blood](src/trust.blood): whether its signer is trusted, and the one-off certificate.
+- [src/manifest.blood](src/manifest.blood) and [AppxManifest.xml](AppxManifest.xml): the package manifest.
+- [tests/README.md](tests/README.md): trying it on a Windows PC.
 
 ## Commands
 
-On Linux, from this folder:
-
 ```sh
-cargo xwin build --release --target x86_64-pc-windows-msvc
+blood test _editor/desktop-app/explorer-menu
+_tools/blood/build.sh windows-x64 _editor/desktop-app/explorer-menu intentic_explorer_menu.dll --emit cdylib
 ```
 
 On a Windows PC, from the install folder:

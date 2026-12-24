@@ -1,0 +1,312 @@
+/// WHAT THE FENCE IS DRAWN AROUND, read off docker's own answers: a sandbox's container and the networks it is on, and
+/// the resolvers its DNS goes through.
+namespace ic.sandbox.egress.facts
+
+/// One network a container is attached to, and the addresses docker gave it there.
+@derive(Eq, Show)
+pub struct Attachment {
+    network: str
+    addresses: Vec<Net> = []
+}
+
+/// What the fence needs of a sandbox's container, from its `docker inspect` object.
+@derive(Eq, Show)
+pub struct Container {
+    running: bool = false
+    /// `HostConfig.NetworkMode`: a network's name, `bridge`, `host`, `none` or `container:<id>`.
+    network_mode: str = ""
+    attachments: Vec<Attachment> = []
+    privileged: bool = false
+    /// `HostConfig.Runtime`: `runc` unless the run line named another (`kata` under Intentic OS's isolation).
+    runtime: str = "runc"
+    /// `HostConfig.Dns`: the resolvers its run line named, which docker's own resolver forwards to.
+    dns: Vec<Net> = []
+    /// The image id it runs: what the helper that writes the rules is started from.
+    image: str = ""
+}
+
+/// The addresses that the text under each of `keys` spells; docker writes an empty text for none.
+priv fn addresses(held: std.json.Value, keys: [str]) -> Vec<Net> {
+    let found: Vec<Net> = []
+    for key in keys { if Net.parse(ic.json.text(held, "/$key") ?? "") is .Some(net) { found.push(net) } }
+    found
+}
+
+/// A container's facts from its inspect object.
+pub fn container(inspected: std.json.Value) -> Container {
+    let attachments: Vec<Attachment> = []
+    for (network, held) in ic.json.members(inspected, "/NetworkSettings/Networks") {
+        attachments.push(Attachment { network: network.clone(), addresses: addresses(held, ["IPAddress", "GlobalIPv6Address"]) })
+    }
+    attachments.sort_by({ a, b => a.network.cmp(b.network) })
+    let dns: Vec<Net> = []
+    for server in ic.json.list(inspected, "/HostConfig/Dns") {
+        if Net.parse(server.as_str() ?? "") is .Some(net) { dns.push(net) }
+    }
+    Container {
+        running: ic.json.flag(inspected, "/State/Running") == .Some(true),
+        network_mode: ic.json.text(inspected, "/HostConfig/NetworkMode") ?? "",
+        attachments,
+        privileged: ic.json.flag(inspected, "/HostConfig/Privileged") == .Some(true),
+        runtime: ic.json.text(inspected, "/HostConfig/Runtime") ?? "runc",
+        dns,
+        image: ic.json.text(inspected, "/Image") ?? "",
+    }
+}
+
+/// A container on a network, by name, with its addresses there.
+@derive(Eq, Show)
+pub struct Member {
+    name: str
+    addresses: Vec<Net> = []
+}
+
+/// One docker network: its subnets, and whether ic made it for this sandbox.
+@derive(Eq, Show)
+pub struct Network {
+    name: str
+    subnets: Vec<Net> = []
+    /// The sandbox its `dev.intentic.sandbox` label names, when it is ic's own (`dev.intentic.kind=network`).
+    ours_for: Option<str> = .None
+    /// Whether it carries any `dev.intentic.*` label at all: a network from before the labels has none.
+    labelled: bool = false
+    /// The containers on it now, which is every running one.
+    members: Vec<Member> = []
+    /// The interface on the host that everything on it goes through, for a network of docker's bridge driver.
+    bridge: Option<str> = .None
+}
+
+/// A network's facts from its `docker network inspect` object.
+pub fn network(inspected: std.json.Value) -> Network {
+    let ours_for: Option<str> = .None
+    let labelled = false
+    let ours = false
+    for (label, value) in ic.json.members(inspected, "/Labels") {
+        if label.starts_with("dev.intentic.") { labelled = true }
+        if label == ic.sandbox.labels.SANDBOX { ours_for = value.as_str() }
+        if label == ic.sandbox.labels.KIND { ours = value.as_str() == .Some(ic.sandbox.labels.Kind.Network.wire()) }
+    }
+    let subnets: Vec<Net> = []
+    for config in ic.json.list(inspected, "/IPAM/Config") {
+        if Net.parse(ic.json.text(config, "/Subnet") ?? "") is .Some(net) { subnets.push(net) }
+    }
+    Network {
+        name: ic.json.text(inspected, "/Name") ?? "",
+        subnets,
+        ours_for: if ours { ours_for } else { .None },
+        labelled,
+        members: members(inspected),
+        bridge: bridge(inspected),
+    }
+}
+
+/// A network inspect's `Containers`, sorted by name. Docker writes each address with the network's prefix length
+/// (`172.30.0.5/16`): only the address is the container's.
+priv fn members(inspected: std.json.Value) -> Vec<Member> {
+    let found: Vec<Member> = []
+    for (_, held) in ic.json.members(inspected, "/Containers") {
+        let .Some(name) = ic.json.text(held, "/Name") else { continue }
+        let addresses: Vec<Net> = []
+        for key in ["/IPv4Address", "/IPv6Address"] {
+            let given = ic.json.text(held, key) ?? ""
+            if Net.parse(given[..given.find("/") ?? given.len()]) is .Some(net) { addresses.push(net) }
+        }
+        found.push(Member { name: without_edges(name, "/", ""), addresses })
+    }
+    found.sort_by({ a, b => a.name.cmp(b.name) })
+    found
+}
+
+/// The bridge driver's interface: the one the network was made with a name for, else `br-` and the id's first twelve.
+/// A name is written into the rules, so one with anything in it but what docker's own have is none.
+priv fn bridge(inspected: std.json.Value) -> Option<str> {
+    if ic.json.text(inspected, "/Driver") != .Some("bridge") { return .None }
+    let id = ic.json.text(inspected, "/Id") ?? ""
+    let name = if id.len() >= 12 && id.is_char_boundary(12) { "br-${id[..12]}" } else { "" }
+    for (option, value) in ic.json.members(inspected, "/Options") {
+        if option == "com.docker.network.bridge.name" { name = value.as_str() ?? "" }
+    }
+    let plain = std.bytes.of_str(name).all({ b => std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.' })
+    if plain && name.len() > 0 && name.len() <= 15 { .Some(name) } else { .None }
+}
+
+/// `text` without the `first`s it begins with and the `last`s it ends with; an empty one takes nothing off.
+priv fn without_edges(text: str, first: str, last: str) -> str {
+    let from = 0u64
+    while first.len() > 0 && text[from..].starts_with(first) { from += first.len() }
+    let to = text.len()
+    while last.len() > 0 && to > from && text[from..to].ends_with(last) { to -= last.len() }
+    text[from..to].clone()
+}
+
+/// How a sandbox is told apart on the host (the contract's `match`).
+@derive(Copy, Eq, Show)
+pub enum Match {
+    /// ic's own network for the sandbox: fenced as a whole, from the first packet of anything on it.
+    Network,
+    /// A network something else made (Compose): the network's subnet less the addresses of every other container on it,
+    /// so the sandbox is fenced from its first packet at any address it is given, and its siblings are not.
+    Address,
+}
+
+pub fn Match.word(matched: Match) -> str { if matched is .Network { "network" } else { "address" } }
+
+/// What the rules for one sandbox are drawn around: the sources whose traffic is fenced, less the addresses of the other
+/// containers that share its networks, and the peers on those networks, which it may always reach (the deploy target
+/// beside it, Compose's sibling services).
+@derive(Eq, Show)
+pub struct Fence {
+    matched: Match
+    sources: Vec<Net> = []
+    /// Addresses inside `sources` that are not the sandbox's: its siblings on a shared network, never fenced.
+    excluded: Vec<Net> = []
+    peers: Vec<Net> = []
+    /// The shared networks (not ic's own) it is fenced on by subnet, remembered with what ic applied, so a sandbox whose
+    /// container was removed (Compose's recreate) stays fenced on them until it comes back: [[fence]] with no container.
+    networks: Vec<str> = []
+    /// The interface of ic's own network for it. What comes in there is the sandbox's whatever source address it
+    /// carries: a link-local one is in no subnet, and root in a container writes any address it likes.
+    bridge: Option<str> = .None
+}
+
+/// Why no fence can be drawn yet, or at all.
+@derive(Eq, Show)
+pub enum NoFence {
+    /// Nothing to match yet: no container and no network of ic's, or a stopped container off ic's network.
+    NotYet { why: str },
+    /// Something no rule on the host can tell apart: the host's own network, another container's namespace.
+    Never { why: str },
+}
+
+/// Whether `network` is the one ic made for `slug`: its name, and its labels naming this sandbox or, from before the
+/// labels, none at all.
+pub fn is_ours(network: Network, slug: str) -> bool {
+    if network.name != ic.sandbox.trash.network(slug) { return false }
+    if network.ours_for is .Some(owner) { owner == slug } else { !network.labelled }
+}
+
+priv fn named(networks: [Network], name: str) -> Option<Network> {
+    for network in networks { if network.name == name { return .Some(network.clone()) } }
+    .None
+}
+
+/// The addresses on `network` of every container but the sandbox and its parked copy.
+priv fn siblings(network: Network, slug: str) -> Vec<Net> {
+    let found: Vec<Net> = []
+    for member in network.members {
+        if member.name == ic.sandbox.container_of(slug) || member.name == ic.sandbox.parked_of(slug) { continue }
+        for address in member.addresses { found.push(address.clone()) }
+    }
+    found
+}
+
+/// THE MATCH: network mode when the sandbox is on the network ic made for it (or, before its container exists, when that
+/// network does), address mode otherwise. `networks` are the inspected networks the container is attached to, plus ic's
+/// own for the slug when it exists.
+pub fn fence(slug: str, container: Option<Container>, networks: [Network]) -> Fence fails { NoFence } {
+    let ours: Option<Network> = .None
+    for network in networks { if is_ours(network, slug) { ours = .Some(network.clone()); break } }
+    let .Some(box) = container else { return without_container(slug, ours, networks)? }
+    if box.network_mode == "host" {
+        fail NoFence.Never {
+            why: "it runs on the host's own network, where no rule on the host can tell its traffic from the host's",
+        }
+    }
+    if box.network_mode.starts_with("container:") {
+        let other = box.network_mode["container:".len()..]
+        fail NoFence.Never {
+            why: "it shares the network of another container ($other), whose traffic no rule can tell from its own",
+        }
+    }
+    let peers: Vec<Net> = []
+    let own_addresses: Vec<Net> = []
+    for attachment in box.attachments {
+        if named(networks, attachment.network) is .Some(network) { push_unique(mut peers, network.subnets) }
+        push_unique(mut own_addresses, attachment.addresses)
+    }
+    let drawn = Fence { matched: .Address, peers }
+    let on_ours: Option<str> = .None
+    if ours is .Some(network) && box.attachments.any({ a => a.network == network.name }) && network.subnets.len() > 0 {
+        push_unique(mut drawn.sources, network.subnets)
+        drawn.matched = .Network
+        drawn.bridge = network.bridge.clone()
+        on_ours = .Some(network.name.clone())
+    }
+    // EVERY OTHER NETWORK IT IS ON, FAIL SAFE: the network's subnet, less the addresses of the containers on it that are
+    // not this sandbox. A sandbox recreated onto a new address is fenced from its first packet (it is in the subnet and
+    // in no exclusion); what can go wrong instead is a sibling that starts after the rules were drawn being fenced from
+    // private destinations until `--follow` or the watch adds it to the exclusions. Never from its own peers (the subnet
+    // is a peer of every fenced chain, and the sibling's packets to it are not this sandbox's to judge) nor the internet.
+    for attachment in box.attachments {
+        if on_ours == .Some(attachment.network.clone()) { continue }
+        if named(networks, attachment.network) is .Some(network) && network.subnets.len() > 0 {
+            push_unique(mut drawn.sources, network.subnets)
+            for address in siblings(network, slug) {
+                if !own_addresses.contains(address) { push_unique(mut drawn.excluded, [address.clone()]) }
+            }
+            drawn.networks.push(network.name.clone())
+        }
+    }
+    // An address of its own that no described network holds is fenced as docker gave it.
+    for address in own_addresses {
+        if !drawn.sources.any({ range => address.within(range) }) { drawn.sources.push(address.clone()) }
+    }
+    if drawn.sources.len() == 0 {
+        fail NoFence.NotYet {
+            why: if box.running { "docker reports no network with an address range for it" } else {
+                "it is stopped on no network ic can read, so there is nothing to match until it starts"
+            },
+        }
+    }
+    drawn
+}
+
+/// NO CONTAINER: ic's own network as a whole, and every shared network ic fenced it on before (the caller passes those it
+/// remembers), by subnet less every container on it now. A Compose recreate removes the container before it makes the
+/// new one: the sandbox's next address is inside a subnet already fenced, so its first packet is too.
+priv fn without_container(slug: str, ours: Option<Network>, networks: [Network]) -> Fence fails { NoFence } {
+    let drawn = Fence { matched: .Address }
+    if ours is .Some(network) && network.subnets.len() > 0 {
+        push_unique(mut drawn.sources, network.subnets)
+        drawn.matched = .Network
+        drawn.bridge = network.bridge.clone()
+    }
+    for network in networks {
+        if is_ours(network, slug) || network.subnets.len() == 0 { continue }
+        push_unique(mut drawn.sources, network.subnets)
+        push_unique(mut drawn.excluded, siblings(network, slug))
+        drawn.networks.push(network.name.clone())
+    }
+    if drawn.sources.len() == 0 { fail NoFence.NotYet { why: "the sandbox has no container yet" } }
+    drawn.peers = drawn.sources.clone()
+    drawn
+}
+
+/// Whether the rules are advisory: a privileged container under runc is the host's root and can step around any rule on
+/// the host; under Kata it has a kernel of its own.
+pub fn advisory(container: Container) -> bool { container.privileged && !container.runtime.contains("kata") }
+
+/// The resolvers a `resolv.conf` names that DNS from a container reaches over the network: its `nameserver` lines and
+/// the `# ExtServers: [...]` docker writes for its own resolver, without loopback ones and without those docker forwards
+/// to from the host's namespace (`host(…)`), which never cross the fence.
+pub fn resolvers(resolv_conf: str) -> Vec<Net> {
+    let given: Vec<Net> = []
+    for raw in resolv_conf.lines() {
+        let line = ic.util.trimmed(raw)
+        if line.starts_with("nameserver") {
+            if Net.parse(line["nameserver".len()..]) is .Some(net) { given.push(net) }
+        } else if line.starts_with("# ExtServers:") {
+            let list = ic.util.trimmed(line["# ExtServers:".len()..])
+            for server in std.text.split_whitespace(without_edges(list, "[", "]")) {
+                if server.starts_with("host(") { continue }
+                if Net.parse(server) is .Some(net) { given.push(net) }
+            }
+        }
+    }
+    let found: Vec<Net> = []
+    for net in given {
+        let loopback = if net.v6 { net.text == "::1" } else { net.text.starts_with("127.") }
+        if !loopback && !found.contains(net) { found.push(net.clone()) }
+    }
+    found
+}

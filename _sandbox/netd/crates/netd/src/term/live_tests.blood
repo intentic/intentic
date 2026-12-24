@@ -1,0 +1,159 @@
+/// The hubs against the installed tmux, on a server of the test's own.
+namespace netd.term.live
+
+priv const SECOND: u64 = netd.span.SECOND
+
+@derive(Copy, Eq, Show)
+enum Who { Client { hub: u64 }, Patience }
+
+/// What each control client is to the loop, by its hub.
+@derive(Copy)
+struct Client { hub: u64, child: reactor.Child, stdin: reactor.Stream, stdout: reactor.Stream, stderr: reactor.Stream }
+
+linear struct Stage {
+    l: reactor.Loop<Who, u64>
+    hubs: netd.term.hubs.Hubs
+    clients: Vec<Client> = []
+    dir: str
+    socket: str
+    /// What each viewer was sent, in the order of `viewers`.
+    viewers: Vec<(u64, u64)> = []
+    shown: Vec<str> = []
+    ends: Vec<Option<netd.term.outbox.End>> = []
+    told: Vec<netd_wire.ToNode> = []
+}
+
+fn stage(name: str) -> Stage needs { reactor.System, std.sys.Process, std.sys.Fs } fails { reactor.Failed } {
+    let dir: str = netd.testing.scratch(name)
+    Stage { l: reactor.Loop.open<Who, u64>(reactor.Config {})?, hubs: netd.term.hubs.Hubs.new(true), dir: dir.clone(), socket: "$dir/s" }
+}
+
+fn end(move s: Stage) needs { reactor.System, std.sys.Process, std.sys.Fs } {
+    let _ = netd.testing.run("tmux", ["-S", s.socket.clone(), "kill-server"])
+    let _ = try std.sys.Fs.remove_tree(s.dir)
+    let Stage { l, .. } = move s
+    l.shut()
+}
+
+fn join(mut s: Stage, session: str, viewer: u64, cols: u16, rows: u16, arguments: Vec<str>) needs { reactor.System, std.sys.Env } fails { reactor.Failed } {
+    let joined: netd.term.hubs.Joined = s.hubs.join(session, viewer, netd.term.outbox.Grid { cols, rows }, true)
+    s.viewers.push((joined.hub, viewer))
+    s.shown.push("")
+    s.ends.push(.None)
+    if !joined.starts { return }
+    let line: Vec<str> = ["tmux", "-S", s.socket.clone(), "-f", "/dev/null", "-C"]
+    for argument in arguments { line.push(argument.clone()) }
+    let started: reactor.Started = s.l.spawn(reactor.Command { arguments: netd.term.unnested(line), stdin: true, stdout: true, stderr: true }, .Client { hub: joined.hub })?
+    let (.Some(stdin), .Some(stdout), .Some(stderr)) = (started.stdin, started.stdout, started.stderr) else { return assert false }
+    s.clients.push(Client { hub: joined.hub, child: started.child, stdin, stdout, stderr })
+}
+
+/// Everything there is to do after something was told to a hub.
+fn settle(mut s: Stage) needs { reactor.System } {
+    for i in 0..s.clients.len() {
+        let (hub, stdin): (u64, reactor.Stream) = (s.clients[i].hub, s.clients[i].stdin)
+        let wrote: u64 = s.l.write(stdin, s.hubs.pending(hub))
+        s.hubs.wrote(hub, wrote)
+        s.told.append_cloned(s.hubs.told(hub))
+    }
+    for i in 0..s.viewers.len() {
+        let (hub, viewer): (u64, u64) = s.viewers[i]
+        let more: bool = true
+        while more {
+            match s.hubs.take(hub, viewer, netd.term.FRAME_MOST) {
+                .Bytes(bytes) => s.shown[i].push(std.text.from_utf8_lossy(bytes.view_of())),
+                .Grid(grid) => s.shown[i].push("<${grid.cols}x${grid.rows}>"),
+                .Resync => s.hubs.resync(hub, viewer),
+                .Ended(end) => {
+                    s.ends[i] = .Some(end)
+                    more = false
+                },
+                .Nothing => more = false,
+            }
+        }
+    }
+}
+
+/// Runs the loop until `done`, which is told whether that came within ten seconds.
+fn until(mut s: Stage, what: str, viewer: u64) -> bool needs { reactor.System } fails { reactor.Failed } {
+    let patience: reactor.Timer = s.l.timer(.Patience)
+    s.l.arm(patience, 10 * SECOND)
+    let events: Vec<reactor.Event<Who, u64>> = []
+    settle(mut s)
+    while true {
+        for i in 0..s.viewers.len() { if s.viewers[i].1 == viewer && (s.shown[i].contains(what) || (what == "the end" && s.ends[i] is .Some(_))) {
+            s.l.forget(patience)
+            return true
+        } }
+        s.l.wait(mut events, .None)?
+        let told: Vec<reactor.Event<Who, u64>> = std.mem.take(mut events)
+        for event in told {
+            match event {
+                .Readable { who: .Client { hub }, stream } => {
+                    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+                    let _ = s.l.read(stream, mut bytes)
+                    let .Some(i) = client(s, hub) else { continue }
+                    if s.clients[i].stderr == stream { s.hubs.stderr(hub, bytes) } else if s.hubs.output(hub, bytes) { s.l.signal(s.clients[i].child, 9, false) }
+                },
+                .Exited { who: .Client { hub }, how, .. } => s.hubs.ended(hub, .Client { code: if how is .Code { code } { .Some(code) } else { .None } }),
+                .Closed { who: .Client { hub }, stream, .. } => {
+                    let .Some(i) = client(s, hub) else { continue }
+                    if s.clients[i].stdout == stream { s.hubs.ended(hub, .Stdout) }
+                    if s.clients[i].stderr == stream { s.hubs.ended(hub, .Stderr) }
+                },
+                .Rang { .. } => return false,
+                _ => (),
+            }
+        }
+        settle(mut s)
+    }
+    false
+}
+
+fn client(s: Stage, hub: u64) -> Option<u64> {
+    for i in 0..s.clients.len() { if s.clients[i].hub == hub { return .Some(i) } }
+    .None
+}
+
+test "two viewers share a real session, and a password typed at its prompt is told" {
+    provide { std.sys.Host, netd.native.Native, reactor.Native, awslc.tls.Native } {
+        if !netd.testing.run("tmux", ["-V"]) { return }
+        let s: Stage = stage("live")?
+        defer end(move s)
+        // A prompt that does not move, and `sh` whatever the person's own shell is.
+        join(mut s, "web-live", 1, 90, 30, ["new-session", "-A", "-s", "web-live", "PS1='ready> ' /bin/sh"])?
+        assert until(mut s, "ready> ", 1)?
+        assert s.shown[0].starts_with("<90x30>\x1bc")
+        let hub: u64 = s.viewers[0].0
+        s.hubs.input(hub, "printf '%s-%s\\n' one two\r")
+        assert until(mut s, "one-two\r\n", 1)?
+        // The second viewer is smaller, so both are told its size, and it is drawn what is there already.
+        join(mut s, "web-live", 2, 70, 20, [])?
+        assert until(mut s, "one-two", 2)? && s.clients.len() == 1
+        assert s.shown[1].starts_with("<70x20>\x1bc") && s.shown[0].contains("<70x20>")
+        s.hubs.input(hub, "printf 'Password: '; stty -echo; read secret; stty echo; echo; echo \"got $${#secret}\"\r")
+        assert until(mut s, "\nPassword: ", 2)?
+        let tty: str = s.hubs.tty(hub) ?? ""
+        assert netd.testing.settles(5 * SECOND, { => netd.term.hidden.echo_off(tty) })
+        s.hubs.input(hub, "hunx\x7fter2\r")
+        assert until(mut s, "got 7", 1)?
+        assert s.told == [netd_wire.ToNode.HiddenLine { session: "web-live", prompt: "Password:", value: "hunter2" }] && !s.shown[0].contains("hunter")
+        // The shell ends, and its session with it.
+        s.hubs.input(hub, "exit\r")
+        assert until(mut s, "the end", 1)? && until(mut s, "the end", 2)?
+        assert s.ends[0] is .Some(end) && end.code == 0
+    }
+}
+
+test "a session that is gone is ended with tmux's own words" {
+    provide { std.sys.Host, netd.native.Native, reactor.Native, awslc.tls.Native } {
+        if !netd.testing.run("tmux", ["-V"]) { return }
+        let s: Stage = stage("gone")?
+        defer end(move s)
+        // A server that runs, without the session asked for.
+        assert netd.testing.run("tmux", ["-S", s.socket.clone(), "-f", "/dev/null", "new-session", "-d", "sleep 60"])
+        join(mut s, "gone", 1, 80, 24, ["attach-session", "-t", "=gone"])?
+        assert until(mut s, "the end", 1)?
+        assert s.ends[0] is .Some(end) && end.reason == "can't find session: gone"
+    }
+}

@@ -1,0 +1,314 @@
+/// The encode task: turns each frame the capture loop hands it into one message, shared by every viewer whose picture can
+/// take it, and sends exact copies in order with them. A viewer that falls behind is skipped, and never waited for: only the
+/// one that steers the bitrate holds the capture back (video.blood). Times are the clock's nanoseconds.
+namespace cast.encode
+
+/// A frame on its way to the encoder, and what is asked of it.
+pub struct Job {
+    pub frame: cast.frame.Frame
+    /// Which of the pipeline's two frames it is.
+    pub index: u64
+    pub idr: bool
+    /// It sharpens what stands still, beside what moved (a refinement) or alone (a paint-over).
+    pub paintover: bool
+    /// The last of a burst of paint-overs: everything is sharp after it.
+    pub last: bool
+    /// `cast.stripe.Ask.still_passes`, `fresh` and `key_kbit`.
+    pub still_passes: u32
+    pub fresh: bool
+    pub key_kbit: Option<u32>
+    /// The rows that changed or are to be sharpened, and the blocks (non-zero) in them. No blocks: all of them.
+    pub band: Option<cast.geometry.Band>
+    pub coded: Option<Vec<u8>>
+    /// The blocks whose content changed, for viewers whose picture is exact elsewhere. None: nothing's did.
+    pub changed: Option<Vec<u8>>
+    /// When the screen changed.
+    pub captured: u64
+}
+
+/// What the capture loop hands over, in order.
+pub enum Work {
+    /// The picture's encoders, before anything else.
+    Begin { stripes: Vec<cast.stripe.Stripe> }
+    Frame { job: Job }
+    Copy { copy: cast.copies.ExactCopy }
+    Pack { job: cast.copies.PackJob }
+}
+
+/// A frame the encode task is done with, on its way back to the capture loop.
+pub struct Done {
+    pub frame: cast.frame.Frame
+    pub index: u64
+    /// When the encoder came free, and how long it had held this frame (None: no stripe of it was encoded).
+    pub at: u64
+    pub took: Option<u64>
+}
+
+/// What the two tasks tell each other beside the frames.
+pub struct Told {
+    /// Set by the encode task when a still run's encoder could sharpen further (`Encoders.sharper`), cleared by the capture
+    /// loop as it sends the top-off.
+    pub sharper: std.sync.Atomic<bool>
+    pub packing: cast.pace.Packing
+}
+
+pub fn Told.new() -> Told { Told { sharper: std.sync.Atomic.new(false), packing: cast.pace.Packing.new() } }
+
+/// The CRFs a frame is encoded at: motion's, the local viewer's motion, and the paint-over's.
+@derive(Copy)
+pub struct Quality {
+    pub crf: f32
+    pub paintover_crf: f32
+    pub local_crf: f32
+}
+
+/// A viewer that was taken off the stream as a frame went out, for the log.
+@derive(Copy)
+struct Left { id: u64, backlog: cast.rate.Backlog, hopeless: bool }
+
+/// What came of sending a frame.
+struct Outcome {
+    sent: bool
+    skipped: u64
+    /// It left some viewer's exact picture lossy, or a viewer starts over: the capture loop, which may already be waiting on
+    /// a still screen, has something to do.
+    look: bool
+    left: Vec<Left>
+}
+
+/// Encodes what comes over `work` until it is closed and empty, then closes the encoders. Every frame goes back over `back`
+/// as soon as the encoders let go of it, before what they made is sent.
+pub fn run(hub: cast.hub.Hub, work: std.sync.Channel<Work>,
+    back: std.sync.Channel<Done>, told: Told, quality: Quality)
+    needs { cast.encoder.Encoders, std.sys.Clock, std.tasks.Tasks, std.Log } {
+    let epoch: u64 = std.sys.Clock.now()
+    let id: u32 = 0
+    let stripes: Vec<cast.stripe.Stripe> = []
+    loop {
+        let next: Option<Work> = (try work.recv()).ok()
+        let .Some(w) = move next else { break }
+        match move w {
+            .Begin { stripes: all } => stripes = move all,
+            .Copy { copy } => cast.copies.send_raw(hub, move copy),
+            .Pack { job } => cast.copies.send_packed(hub, told.packing, job),
+            .Frame { job } => id = picture(hub, mut stripes, move job, back, told, quality, epoch, id),
+        }
+    }
+    for s in stripes { s.close() }
+}
+
+/// Encodes one frame and sends it, as number `id + 1`; the last number used.
+priv fn picture(hub: cast.hub.Hub, mut stripes: Vec<cast.stripe.Stripe>, move job: Job, back: std.sync.Channel<Done>,
+    told: Told, quality: Quality, epoch: u64, id: u32) -> u32
+    needs { cast.encoder.Encoders, std.sys.Clock, std.tasks.Tasks, std.Log } {
+    let start: u64 = std.sys.Clock.now()
+    let Job { frame, index, idr, paintover, last, still_passes, fresh, key_kbit, band, coded, changed, captured } = move job
+    let did: cast.exact.FrameBlocks = cast.exact.FrameBlocks { changed, coded }
+    let count: u64 = stripes.len()
+    let wanted: u64 = 0
+    for i in 0..count {
+        let moved: bool = band is .Some(b) && b.touches(stripes[i].rows.y, stripes[i].rows.h)
+        stripes[i].wanted = idr || (paintover && stripes[i].touched) || moved
+        if stripes[i].wanted { wanted += 1 }
+        if last { stripes[i].touched = false }
+        if moved { stripes[i].touched = true }
+    }
+    if wanted == 0 {
+        let _ = back.send(Done { frame, index, at: std.sys.Clock.now(), took: .None })
+        return id
+    }
+    let (target, local): (u32, bool) = hub.state.with({ mut s => (s.target_kbps, s.local_steering) })
+    let motion: f32 = if local { quality.local_crf } else { quality.crf }
+    // Each stripe may use up to twice its area's share of the budget; the delay-based controller reins the total in if
+    // several move at once. What sharpens may use twice that.
+    let share: u64 = std.num.max(target.to_u64() * 2 / count, target.to_u64() / count + 1)
+    let most: u64 = if paintover { share * 2 } else { share }
+    let ask: cast.stripe.Ask = cast.stripe.Ask {
+        ts_ms: (captured.saturating_sub(epoch) / 1_000_000).to_i64(),
+        idr,
+        paintover,
+        still_passes,
+        fresh,
+        key_kbit,
+        crf: if paintover { quality.paintover_crf.min(motion) } else { motion },
+        cap: std.num.min(most, std.u32.MAX.to_u64()).to_u32(),
+    }
+    let columns: u64 = cast.capture.blocks_in(frame.width())
+    if wanted == 1 {
+        for i in 0..count { if stripes[i].wanted { stripes[i].encode(frame, ask, did.coded, columns) } }
+    } else {
+        std.tasks.par_for_chunks_mut(mut stripes, 1, { _i, mut part =>
+            if part[0].wanted { part[0].encode(frame, ask, did.coded, columns) }
+        })
+    }
+    let at: u64 = std.sys.Clock.now()
+    if stripes.any({ s => s.wanted && s.sharper }) { told.sharper.store(true, .Relaxed) }
+    let _ = back.send(Done { frame, index, at, took: .Some(at.saturating_sub(start)) })
+    if stripes.any({ s => s.wanted && s.failed }) {
+        missed(hub, idr)
+        return id
+    }
+    let next: u32 = id.wrapping_add(1)
+    if !send(hub, mut stripes, next, ask, did, captured, at.saturating_sub(start)) {
+        if idr { missed(hub, idr) }
+        return id
+    }
+    next
+}
+
+/// A picture that was to go out came to nothing.
+priv fn missed(hub: cast.hub.Hub, idr: bool) {
+    hub.state.with({ mut s =>
+        if idr { s.key_coming = false }
+        for c in mut s.clients { c.missed() }
+    })
+    hub.wake()
+}
+
+/// Sends what the wanted stripes made as frame `id`, which held the encoder for `took`; false when they made nothing.
+priv fn send(hub: cast.hub.Hub, mut stripes: Vec<cast.stripe.Stripe>, id: u32, ask: cast.stripe.Ask,
+    did: cast.exact.FrameBlocks, captured: u64, took: u64) -> bool needs { std.sys.Clock, std.Log } {
+    let made: u64 = 0
+    let keys: u64 = 0
+    let bytes: u64 = 0
+    for s in stripes {
+        if !s.wanted || s.unit.len() == 0 { continue }
+        made += 1
+        bytes += s.unit.len()
+        if s.keyframe { keys += 1 }
+    }
+    if made == 0 { return false }
+    let key: bool = keys == stripes.len()
+    let shared: Vec<std.sync.Shared<cast.message.Media>> = Vec.new_linear<std.sync.Shared<cast.message.Media>>()
+    for i in 0..stripes.len() {
+        if !stripes[i].wanted || stripes[i].unit.len() == 0 { continue }
+        let unit: std.bytes.Bytes = std.mem.replace(mut stripes[i].unit, std.bytes.Bytes.new())
+        // A stripe's own keyframe can start that stripe's decoder even when the others are deltas.
+        let flags: u8 = if stripes[i].keyframe { browser_wire.MEDIA_KEY } else { 0 }
+        shared.push_linear(std.sync.Shared.new(cast.message.Media {
+            header: browser_wire.MediaHeader {
+                kind: browser_wire.MEDIA_VIDEO,
+                flags: flags | (if ask.paintover { browser_wire.MEDIA_REFINE } else { 0 }),
+                id,
+                capture_ms: 0,
+                stripe_top: stripes[i].rows.y.to_u16(),
+                stripe_index: i.to_u8(),
+                stripe_count: stripes.len().to_u8(),
+            },
+            captured,
+            payload: unit.into_vec(),
+        }))
+    }
+    let now: u64 = std.sys.Clock.now()
+    let out: Outcome = hub.state.with({ mut s => s.distribute(shared, id, ask.idr, key, bytes, did, captured, now) })
+    Vec.drain_with(move shared) { move m => std.sync.Shared.release(move m) }
+    if out.sent { hub.tell() }
+    if out.look { hub.wake() }
+    let after: u64 = std.sys.Clock.now()
+    hub.count({ mut c =>
+        c.encode_us += took / 1000
+        c.encoded += 1
+        c.bytes += bytes
+        c.skipped += out.skipped
+        c.send_lat_us += after.saturating_sub(captured) / 1000
+        if key {
+            c.keyframes += 1
+            c.key_bytes = bytes
+        }
+    })
+    for l in out.left {
+        if l.hopeless {
+            std.Log.warn("viewer ${l.id} hopelessly behind; resyncing")
+        } else {
+            std.Log.debug("viewer ${l.id} fell behind (${l.backlog.frames} frames, ${l.backlog.age_ms.to_u64()} ms); skipping")
+        }
+    }
+    true
+}
+
+/// Queues frame `id` for every viewer whose picture can take it: a keyframe when it is one for the whole picture (`key`),
+/// which was asked for when `idr`.
+fn cast.hub.State.distribute(mut s: cast.hub.State, frame: Vec<std.sync.Shared<cast.message.Media>>, id: u32, idr: bool,
+    key: bool, bytes: u64, did: cast.exact.FrameBlocks, captured: u64, now: u64) -> Outcome {
+    let out: Outcome = Outcome { sent: false, skipped: 0, look: false, left: [] }
+    if idr { s.key_coming = false }
+    let interval_ms: f64 = 1000.0 / std.num.max(s.fps, 1u32).to_f64()
+    let target_kbps: f64 = s.target_kbps.to_f64()
+    let whole: cast.geometry.Rect = cast.geometry.Rect { x: 0, y: 0, w: s.size.w, h: s.size.h }
+    for i in 0..s.clients.len() {
+        if !s.clients[i].takes_video() { continue }
+        let starting: bool = false
+        match s.clients[i].stream {
+            .Wants { .. } | .Coming { .. } => {
+                if !key {
+                    // Some stripe made nothing of it, so the keyframe on its way is none.
+                    if idr {
+                        s.clients[i].missed()
+                        out.look = true
+                    }
+                    continue
+                }
+                starting = true
+                s.clients[i].start()
+            }
+            .Shows => {
+                // Everybody but the one that steers is let go once it falls behind.
+                if !s.clients[i].who.internal && s.clients[i].id != s.steering && s.clients[i].behind(interval_ms, now) {
+                    out.left.push(Left { id: s.clients[i].id, backlog: s.clients[i].backlog(now), hopeless: false })
+                    s.clients[i].stream = .Skipped
+                }
+            }
+            _ => {}
+        }
+        // Skipped until what it has drains (`Client.recover`); then it waits for a keyframe like a new viewer.
+        if s.clients[i].stream == .Skipped {
+            out.skipped += 1
+            out.look = true
+            continue
+        }
+        // A track's pictures are never acked: its congestion control stands for the acks.
+        if !s.clients[i].on_track() {
+            let backlog: cast.rate.Backlog = s.clients[i].backlog(now)
+            if backlog.frames > cast.viewer.INFLIGHT_MAX {
+                out.left.push(Left { id: s.clients[i].id, backlog, hopeless: true })
+                s.clients[i].restart_video()
+                out.look = true
+                continue
+            }
+            s.clients[i].sending(id, bytes, target_kbps, now)
+        }
+        s.clients[i].frames += 1
+        out.sent = true
+        // Where its picture is exact a frame is not drawn; what it changes is lossy until the next exact copy.
+        let clip: cast.message.Clip = .Whole
+        if s.clients[i].exacting() {
+            out.look = true
+            if starting {
+                s.clients[i].exact.start(whole.w, whole.h)
+                s.clients[i].copies.reset()
+            }
+            clip = s.clients[i].clipped(id, did, starting, whole, captured)
+        }
+        for m in frame { s.clients[i].send(.Media { media: m.share(), clip: clip.clone() }) }
+    }
+    out
+}
+
+/// Where a viewer with an exact picture draws frame `id`. One whose pictures ride a track draws every frame whole; it hears,
+/// before the frame, which exact tiles over it the frame takes away: all of them when its stream starts over.
+priv fn cast.viewer.Client.clipped(mut c: cast.viewer.Client, id: u32, did: cast.exact.FrameBlocks, starting: bool,
+    whole: cast.geometry.Rect, captured: u64) -> cast.message.Clip {
+    if c.on_track() {
+        let rects: Vec<cast.geometry.Rect> = [whole]
+        if starting {
+            c.exact.last_id = id
+        } else {
+            rects = c.exact.uncovered(id, did.changed, cast.message.UNCOVERED_MAX)
+        }
+        if !rects.is_empty() { c.send(.Uncovered { gone: cast.message.Uncovered { id, captured, rects } }) }
+        return .Whole
+    }
+    if c.who.packed { return .Several { rects: c.exact.frame(id, did, cast.message.CLIPS_MAX) } }
+    let one: Vec<cast.geometry.Rect> = c.exact.frame(id, did, 1)
+    .One { rect: one.get(0) ?? cast.geometry.Rect { x: 0, y: 0, w: 0, h: 0 } }
+}

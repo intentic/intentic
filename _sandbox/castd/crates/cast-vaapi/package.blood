@@ -1,0 +1,18 @@
+/// VA-API's H.264 encoder on Linux (Intel's, AMD's, and the GPU behind D3D12 on WSL2), through a shim of our own
+/// (shim/vaapi.h) that opens libva when the first encoder is asked for. Nothing of libva's is linked, so a program with
+/// this package runs unchanged where there is none.
+Package {
+    name: "cast_vaapi"
+    src: "src"
+    deps: [Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [], allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["itv_*"]
+        // VA-API is Linux's: a program built for other systems too carries none of this there.
+        linux: Link {
+            c_sources: ["shim/vaapi.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-Wno-sign-compare", "-O2"]
+        }
+        windows: Link { c_sources: ["shim/elsewhere.c"], c_flags: ["-std=c11"] }
+    }
+}

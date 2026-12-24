@@ -1,0 +1,539 @@
+/// remoted from outside: the program as a process of its own, a sandbox it dials that opens streams down its uplink as netd
+/// does, and an X server for its screens. `REMOTED_TEST_BIN`, else `CARGO_BIN_EXE_intentic-remoted`, names the program, so the
+/// same tests run against any build. Without one they stand down.
+namespace remoted.outside
+
+const SECOND: u64 = 1_000_000_000
+const MS: u64 = 1_000_000
+/// How long an answer, a hello or a first frame may take: a desktop may have to start for it.
+const PATIENCE: u64 = 20 * SECOND
+const DEVICE: str = "screen-device"
+const UPLINK_TOKEN: str = "uplink-token"
+/// TEST-NET-3, where nothing answers: 203.0.113.7.
+const NOWHERE: std.sys.SocketAddr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0xcb00_7107 }, port: 0 }
+
+/// Why a step of a test did not go as it must.
+struct Unmet { why: str }
+
+fn must(held: bool, why: str) fails { Unmet } { if !held { fail Unmet { why: why.clone() } } }
+
+@derive(Copy, Eq, Show)
+enum Who { Front, Back, Uplink, Caller { n: u64 }, Viewer { n: u64 }, Program, Helper, Stun }
+
+/// The start of a stream of pictures, as a viewer is told of it.
+@derive(Copy, Eq, Show)
+struct Hello { w: u32, h: u32, has_peer: bool }
+
+/// One stream down the uplink, and what has come up it.
+struct Peer {
+    stream: reactor.Stream
+    status: u16 = 0
+    body: std.bytes.Bytes
+    is_over: bool = false
+    /// A viewer says of each frame that it drew it, as a browser does.
+    is_acking: bool = true
+    hellos: Vec<Hello> = []
+    hello_at: u64 = 0
+    frames: u64 = 0
+    is_key_first: bool = false
+    bytes: u64 = 0
+    /// How long after its capture each frame came, in microseconds.
+    lags: Vec<u64> = []
+    pointer: Option<(i32, i32)> = .None
+    cursors: u64 = 0
+    /// The answer to the peer connection it offered, and why there is none.
+    answer: Option<str> = .None
+    refusal: Option<str> = .None
+    farewell: Option<(u16, str)> = .None
+}
+
+/// What the tests here need of the computer.
+bundle Stage = {
+    reactor.System, awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.x11.Native, cast.rtc.Native, std.sys.Env, std.sys.Fs,
+    std.sys.Process, std.sys.Stdio, std.sys.Dns,
+}
+
+struct Answer { status: u16, body: std.json.Value }
+
+/// The sandbox, and the remoted that dials it.
+linear struct Site {
+    l: reactor.Loop<Who, u8>
+    port: u16
+    dir: str
+    uplinks: Vec<reactor.Stream>
+    peers: Vec<Peer>
+    program: Option<reactor.Started>
+    how: Option<reactor.Exit>
+    painter: Vec<Painter>
+    /// A STUN server that tells whoever asks that a NAT shows it at [[NOWHERE]].
+    stun: Vec<std.os.Fd>
+    /// Who runs the program, when it is a Windows one.
+    wine: Option<str>
+}
+
+/// The program to test, or None with the reason said.
+fn program() -> Option<str> needs { std.sys.Env, std.sys.Stdio } {
+    for name in ["REMOTED_TEST_BIN", "CARGO_BIN_EXE_intentic-remoted"] {
+        if std.sys.Env.var_non_empty(name) is .Some(path) { return .Some(path) }
+    }
+    std.sys.Stdio.eprintln("a test of the whole program stands down: it needs REMOTED_TEST_BIN")
+    .None
+}
+
+fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exists(path)).ok() ?? false }
+
+/// What remoted is configured with: this sandbox alone, and what it may do.
+fn config(port: u16, view: bool, control: bool, ice: Vec<str>) -> str {
+    let servers: str = if ice.is_empty() { "" } else { ",\"iceServers\":${jsonx.encode(ice)}" }
+    let key: str = std.enc.base64_str(Vec.filled(32, 9u8), .UrlNoPad)
+    "{\"uplinks\":[{\"id\":\"link-s\",\"url\":\"http://127.0.0.1:$port\",\"device\":\"$DEVICE\",\"uplinkToken\":\"$UPLINK_TOKEN\",\"mediaKey\":\"$key\",\"allow\":{\"view\":$view,\"control\":$control,\"terminal\":false},\"generation\":1$servers}]}"
+}
+
+fn token(subject: str, is_read_only: bool) -> str needs { awslc.Native, std.sys.Clock } {
+    let now: u64 = remoted.token.now_ms()
+    remoted.token.sign(Vec.filled(32, 9u8), remoted.token.Claims { s: subject.clone(), exp: now + 600_000, ro: is_read_only, iat: now })
+}
+
+fn Site.open(tag: str) -> Site needs { Stage } fails { reactor.Failed, std.sys.IoError } {
+    let root: str = if is_there("/dev/shm") { "/dev/shm" } else { "/tmp" }
+    let dir: str = "$root/remoted-$tag-${std.sys.Process.pid()}"
+    let _ = try std.sys.Fs.remove_tree(dir)
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    let l: reactor.Loop<Who, u8> = reactor.Loop.open<Who, u8>(reactor.Config { linger: 0, stream_bytes: 1 << 20 })?
+    errdefer l.shut()
+    let door: reactor.Listener = l.listen(.Ip { addr: std.sys.SocketAddr.localhost(0) }, .Front, reactor.ListenOptions {})?
+    let port: u16 = l.port_of(door)
+    Site {
+        l: move l, port, dir, uplinks: [], peers: [], program: .None, how: .None, painter: Vec.new_linear<Painter>(),
+        stun: Vec.new_linear<std.os.Fd>(), wine: .None,
+    }
+}
+
+fn Site.shut(move s: Site) needs { Stage } {
+    if s.program is .Some(p) { s.l.signal(p.child, 9, false) }
+    let Site { l, dir, painter, stun, .. } = move s
+    l.shut()
+    for one in move painter { Painter.close(move one) }
+    for fd in move stun { std.sys.Net.close_quiet(move fd) }
+    let _ = try std.sys.Fs.remove_tree(dir)
+}
+
+/// Starts remoted with this configuration and these variables (`NAME=value`), as the agent does: it ends when its stdin does.
+fn Site.start(mut s: Site, binary: str, with: str, vars: Vec<str>) needs { Stage } fails { Unmet } {
+    must((try s.rewrite(with)).is_ok(), "the configuration was not written")?
+    let arguments: Vec<str> = ["env", "-u", "WAYLAND_DISPLAY", "INTENTIC_REMOTED_NO_RTC=1", "RUST_LOG=remoted=debug,cast_core=info,info,zbus=warn"]
+    for v in vars { arguments.push(v.clone()) }
+    // An empty value takes the variable away.
+    let line: str = "[ -n \"$$INTENTIC_REMOTED_NO_RTC\" ] || unset INTENTIC_REMOTED_NO_RTC; f=$$0; l=$$1; shift; exec setpriv --pdeathsig KILL \"$$@\" run --config \"$$f\" --parent-stdin 2>\"$$l\" >/dev/null"
+    for a in ["sh", "-c", line, "${s.dir}/remoted.json", s.log()] { arguments.push(a.clone()) }
+    if s.wine is .Some(wine) { arguments.push(wine.clone()) }
+    arguments.push(binary.clone())
+    s.how = .None
+    s.program = (try s.l.spawn(reactor.Command { arguments, stdin: true }, .Program)).ok()
+    must(s.program is .Some(_), "remoted does not start")?
+}
+
+fn Site.log(s: Site) -> str { "${s.dir}/log" }
+
+fn Site.pid(s: Site) -> i32 { if s.program is .Some(p) { p.pid } else { 0 } }
+
+/// What remoted has written to its stderr.
+fn Site.said(s: Site) -> str needs { std.sys.Fs } { (try std.sys.Fs.read_text(s.log())).ok() ?? "" }
+
+fn Site.rewrite(s: Site, with: str) needs { Stage } fails { std.sys.IoError } {
+    let staged: str = "${s.dir}/staged"
+    let _ = try std.sys.Fs.remove(staged)
+    let fd: std.os.Fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(staged), .CreateNew, 0o600)?
+    let written: std.Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, std.bytes.of_str(with))
+    std.sys.Fs.close_quiet(move fd)
+    written?
+    std.sys.Fs.rename(staged, "${s.dir}/remoted.json")?
+}
+
+/// Ends remoted as the agent does and says how it ended, None when it did not within `within`.
+fn Site.end(mut s: Site, within: u64) -> Option<reactor.Exit> needs { Stage } {
+    let .Some(p) = s.program else { return .None }
+    if p.stdin is .Some(way) { s.l.close(way) }
+    let _ = s.until(within, { s => s.how is .Some(_) })
+    if s.how is .Some(_) { s.program = .None }
+    s.how
+}
+
+// The sandbox's side of the wire.
+
+/// Goes on once: a painter's next stroke, what remoted sent, what its viewers are told.
+fn Site.turn(mut s: Site, patience: u64) needs { Stage } {
+    let wait: u64 = patience
+    for i in 0..s.painter.len() { wait = std.num.min(wait, s.painter[i].go_on(std.sys.Clock.now())) }
+    let events: Vec<reactor.Event<Who, u8>> = []
+    assert (try s.l.wait(mut events, .Some(wait))).is_ok()
+    let now: u64 = std.sys.Clock.now()
+    for event in move events { s.take_in(move event, now) }
+}
+
+fn Site.until(mut s: Site, within: u64, is_so: |Site| -> bool) -> bool needs { Stage } {
+    let end: u64 = std.sys.Clock.now() + within
+    loop {
+        if is_so(s) { return true }
+        let now: u64 = std.sys.Clock.now()
+        if now >= end { return false }
+        s.turn(std.num.min(end - now, 200 * MS))
+    }
+}
+
+fn Site.pass(mut s: Site, span: u64) needs { Stage } { let _ = s.until(span, { _ => false }) }
+
+fn Site.take_in(mut s: Site, move event: reactor.Event<Who, u8>, now: u64) needs { Stage } {
+    match move event {
+        .Accepted { who: .Front, stream } => {
+            s.l.rename(stream, .Back)
+            s.l.serve_http(stream, reactor.http1.ServerOptions {})
+        },
+        .Request { who: .Back, stream, request } => {
+            let is_known: bool = request.path() == "/system/device-uplink" && request.headers.text("authorization") == .Some("Bearer $UPLINK_TOKEN")
+            if !is_known {
+                let _ = s.l.reply(stream, reactor.http1.Response.new(401), "refused")
+                return
+            }
+            let answered: std.Result<reactor.http1.Response, reactor.http1.Response> = reactor.ws.answer(request)
+            let .Ok(agreed) = move answered else { return s.l.reset(stream) }
+            s.l.rename(stream, .Uplink)
+            if s.l.respond(stream, agreed) && tunnel.carry(mut s.l, stream, .Edge) { s.uplinks.push(stream) }
+        },
+        .Response { who: .Caller { n }, response, .. } => { s.peers[n].status = response.status },
+        .Response { who: .Viewer { n }, stream, response } => {
+            s.peers[n].status = response.status
+            if response.status == 101 {
+                let _ = s.l.open_websocket(stream, .Client, reactor.ws.Options { message_bytes: 80 << 20 })
+            }
+        },
+        .Readable { who: .Caller { n }, stream } | .Readable { who: .Viewer { n }, stream } => { let _ = s.l.read(stream, mut s.peers[n].body) },
+        .Message { who: .Viewer { n }, kind, bytes, .. } => s.hear(n, kind is .Text, bytes, now),
+        .Farewell { who: .Viewer { n }, code, reason, .. } => { s.peers[n].farewell = .Some((code, reason.clone())) },
+        .Exchanged { who: .Caller { n }, .. } => { s.peers[n].is_over = true },
+        .Closed { who: .Caller { n }, .. } | .Closed { who: .Viewer { n }, .. } => { s.peers[n].is_over = true },
+        .Closed { who: .Uplink, stream, .. } => s.uplinks.retain({ one => one != stream }),
+        .Exited { who: .Program, how, .. } => { s.how = .Some(how) },
+        .Ready { who: .Stun, .. } => s.reflect(),
+        _ => {},
+    }
+}
+
+/// A viewer reads one message.
+fn Site.hear(mut s: Site, n: u64, is_text: bool, bytes: std.bytes.Bytes, now: u64) needs { Stage } {
+    if is_text {
+        let read: std.Result<browser_wire.BrowserMediaServerMessage, jsonx.Bad> = try jsonx.decode<browser_wire.BrowserMediaServerMessage>(bytes)
+        match move read {
+            .Ok(.Hello { width, height, rtc, .. }) => {
+                s.peers[n].hellos.push(Hello { w: width, h: height, has_peer: rtc ?? false })
+                s.peers[n].hello_at = now
+            },
+            .Ok(.Pointer { x, y }) => { s.peers[n].pointer = .Some((x, y)) },
+            .Ok(.Cursor { .. }) => { s.peers[n].cursors += 1 },
+            .Ok(.RtcAnswer { sdp }) => { s.peers[n].answer = .Some(sdp.clone()) },
+            .Ok(.RtcClosed { reason }) => { s.peers[n].refusal = .Some(reason.clone()) },
+            _ => {},
+        }
+        return
+    }
+    let .Some(h) = browser_wire.MediaHeader.read(bytes) else { return }
+    if h.kind != browser_wire.MEDIA_VIDEO { return }
+    if s.peers[n].frames == 0 { s.peers[n].is_key_first = h.flags & browser_wire.MEDIA_KEY != 0 }
+    s.peers[n].frames += 1
+    s.peers[n].bytes += bytes.len()
+    s.peers[n].lags.push(now.saturating_sub(s.peers[n].hello_at + h.capture_ms.to_u64() * MS) / 1000)
+    if s.peers[n].is_acking { let _ = s.say(n, .Ack { id: h.id, decode_ms: .Some(1.0) }) }
+}
+
+/// A stream down the newest uplink.
+fn Site.stream(mut s: Site, is_viewer: bool) -> u64 fails { Unmet } {
+    let n: u64 = s.peers.len()
+    must(!s.uplinks.is_empty(), "there is no uplink")?
+    let who: Who = if is_viewer { .Viewer { n } } else { .Caller { n } }
+    let .Some(stream) = s.l.open_stream(s.uplinks[s.uplinks.len() - 1], who) else { fail Unmet { why: "no stream opens down the uplink" } }
+    s.peers.push(Peer { stream, body: std.bytes.Bytes.new() })
+    n
+}
+
+/// Asks remoted for something, without waiting for the answer.
+fn Site.ask(mut s: Site, method: str, path: str) -> u64 needs { Stage } fails { Unmet } {
+    let n: u64 = s.stream(false)?
+    let stream: reactor.Stream = s.peers[n].stream
+    s.l.speak_http(stream, reactor.http1.Limits {})
+    let request: reactor.http1.Request = reactor.http1.Request.new(method, path)
+    request.headers.append("host", "remoted")
+    must(s.l.ask(stream, request), "$method $path did not go")?
+    s.l.finish(stream)
+    n
+}
+
+fn Site.call(mut s: Site, method: str, path: str) -> Answer needs { Stage } fails { Unmet } {
+    let n: u64 = s.ask(method, path)?
+    must(s.until(PATIENCE, { s => s.peers[n].is_over }), "$method $path was not answered")?
+    let read: std.Result<std.json.Value, std.json.Bad> = try std.json.Value.parse(std.text.from_utf8_lossy(s.peers[n].body))
+    let body: std.json.Value = match move read { .Ok(v) => move v, .Err(_) => .Null, }
+    s.l.close(s.peers[n].stream)
+    Answer { status: s.peers[n].status, body: move body }
+}
+
+/// What a GET that must do is answered with.
+fn Site.told(mut s: Site, path: str) -> std.json.Value needs { Stage } fails { Unmet } {
+    let a: Answer = s.call("GET", path)?
+    must(a.status == 200, "GET $path: ${a.status} ${a.body.encode()}")?
+    a.body.clone()
+}
+
+/// Asks for the picture of `screen`, without waiting for anything.
+fn Site.knock(mut s: Site, screen: str, with: str) -> u64 needs { Stage } fails { Unmet } {
+    let n: u64 = s.stream(true)?
+    let stream: reactor.Stream = s.peers[n].stream
+    s.l.speak_http(stream, reactor.http1.Limits {})
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/media/$screen?token=$with")
+    request.headers.append("host", "remoted")
+    must(s.l.ask_websocket(stream, mut request), "the viewer's request did not go")?
+    n
+}
+
+/// A viewer of `screen`, whose socket stands or was refused (`status`).
+fn Site.attend(mut s: Site, screen: str, with: str) -> u64 needs { Stage } fails { Unmet } {
+    let n: u64 = s.knock(screen, with)?
+    must(s.until(PATIENCE, { s => s.peers[n].status != 0 || s.peers[n].is_over }), "the viewer's socket was not answered")?
+    n
+}
+
+/// The same with a token of its own, which must be let in and greeted; its picture's size.
+fn Site.watch(mut s: Site, screen: str, is_read_only: bool) -> u64 needs { Stage } fails { Unmet } {
+    let n: u64 = s.attend(screen, token("media/$screen", is_read_only))?
+    must(s.peers[n].status == 101, "the viewer was answered ${s.peers[n].status}")?
+    must(s.until(PATIENCE, { s => !s.peers[n].hellos.is_empty() || s.peers[n].is_over }) && !s.peers[n].is_over, "no hello: ${s.farewell(n)}")?
+    n
+}
+
+fn Site.farewell(s: Site, n: u64) -> str { if s.peers[n].farewell is .Some(said) { "${said.0} ${said.1}" } else { "it ended without a word" } }
+
+fn Site.size(s: Site, n: u64) -> (u32, u32) {
+    if s.peers[n].hellos.is_empty() { return (0, 0) }
+    let last: Hello = s.peers[n].hellos[s.peers[n].hellos.len() - 1]
+    (last.w, last.h)
+}
+
+fn Site.say(mut s: Site, n: u64, message: browser_wire.BrowserMediaClientMessage) -> bool needs { Stage } {
+    s.l.send(s.peers[n].stream, .Text, jsonx.encode(message))
+}
+
+fn Site.leave(mut s: Site, n: u64) needs { Stage } { s.l.close(s.peers[n].stream) }
+
+/// Waits for `count` more frames; whether they came.
+fn Site.frames(mut s: Site, n: u64, count: u64, within: u64) -> bool needs { Stage } {
+    let until: u64 = s.peers[n].frames + count
+    s.until(within, { s => s.peers[n].frames >= until || s.peers[n].is_over }) && s.peers[n].frames >= until
+}
+
+fn moved(x: f64, y: f64) -> browser_wire.BrowserMediaClientMessage { mouse(.Move, x, y, .None) }
+
+fn mouse(action: browser_wire.PointerAction, x: f64, y: f64, button: Option<u8>) -> browser_wire.BrowserMediaClientMessage {
+    .Mouse { action, x, y, button, buttons: .None, click_count: .None, ctrl: .None, shift: .None, alt: .None }
+}
+
+fn key(name: str, code: str, action: browser_wire.KeyAction) -> browser_wire.BrowserMediaClientMessage {
+    .Key { key: name.clone(), code: .Some(code.clone()), action: .Some(action), ctrl: .None, shift: .None, alt: .None }
+}
+
+// A STUN server.
+
+/// The STUN server's port.
+fn Site.serve_stun(mut s: Site) -> u16 needs { Stage } fails { Unmet } {
+    try { s.open_stun()? } catch {
+        std.sys.IoError { kind, .. } => fail Unmet { why: "a socket for a STUN server: $kind" },
+        reactor.Failed { kind } => fail Unmet { why: "a watch on it: $kind" },
+    }
+}
+
+priv fn Site.open_stun(mut s: Site) -> u16 needs { Stage } fails { std.sys.IoError, reactor.Failed } {
+    s.stun.push_linear(std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?)
+    std.sys.Net.set_nonblocking(s.stun[0], true)?
+    let _ = s.l.watch(s.stun[0], .Stun, .Read)?
+    std.sys.Net.local_port(s.stun[0])?
+}
+
+fn Site.reflect(s: Site) needs { Stage } {
+    let into: std.bytes.Bytes = std.bytes.Bytes.new()
+    loop {
+        into.clear()
+        let got: std.Result<std.sys.DatagramInfo, std.sys.IoError> = try std.sys.Net.recv_from(s.stun[0], mut into, 1500)
+        let .Ok(info) = got else { return }
+        let .Some(message) = rtc.stun.parse(into) else { continue }
+        let _ = try std.sys.Net.send_to(s.stun[0], info.addr, rtc.stun.success(message.id, NOWHERE.with_port(info.addr.port())))
+    }
+}
+
+// The display.
+
+/// An X server of the test's own, `w` by `h`; None, with the reason said, where there is no Xvfb.
+fn Site.display(mut s: Site, first: u64, w: u32, h: u32) -> Option<cast.x11.Display> needs { Stage } {
+    let server: str = std.sys.Env.var_non_empty("REMOTED_TEST_XVFB") ?? "/usr/bin/Xvfb"
+    if !is_there(server) {
+        std.sys.Stdio.eprintln("a test of the whole program stands down: it needs Xvfb (REMOTED_TEST_XVFB)")
+        return .None
+    }
+    let number: u64 = first
+    while number < first + 10 && cast.x11.testing.is_taken(number) { number += 1 }
+    let display: cast.x11.Display = cast.x11.Display { name: ":$number", authority: .None }
+    cast.x11.testing.forget(display)
+    let arguments: Vec<str> = ["setpriv", "--pdeathsig", "KILL", server.clone(), display.name.clone(), "-screen", "0", "${w}x${h}x24"]
+    for a in ["-nolisten", "tcp", "-ac", "-noreset"] { arguments.push(a.clone()) }
+    if (try s.l.spawn(reactor.Command { arguments }, .Helper)).is_err() { return .None }
+    let end: u64 = std.sys.Clock.now() + 20 * SECOND
+    while std.sys.Clock.now() < end {
+        let tried: std.Result<cast.x11.Connection, cast.x11.wire.Error> = try cast.x11.connect(display)
+        if move tried is .Ok(c) {
+            c.close()
+            return .Some(display)
+        }
+        s.pass(20 * MS)
+    }
+    .None
+}
+
+/// What changes on the screen while a test looks.
+@derive(Copy, Eq, Show)
+enum Motion {
+    /// A block of 100 by 100 going along the line from this place.
+    Block { x: i16, y: i16 }
+    /// A window dragged over a screen this wide: 400 by 300, eight pixels a step.
+    Dragged { w: u16 }
+    /// All of a screen, in twelve bands of colours that change.
+    Bands { w: u16, h: u16 }
+}
+
+/// Draws on a display at a steady rate, a stroke whenever [[Site.turn]] comes round to it.
+linear struct Painter { c: cast.x11.Connection, on: u32, gc: u32, motion: Motion, every: u64, next: u64, step: u32 }
+
+/// Starts to draw on the root window, or on a window of this size above everything else, which a rootless Xwayland shows.
+fn Site.paint(mut s: Site, display: cast.x11.Display, motion: Motion, hz: u64, window: Option<(u16, u16)>) needs { Stage } fails { cast.x11.wire.Error } {
+    let c: cast.x11.Connection = cast.x11.connect(display)?
+    errdefer c.close()
+    let on: u32 = c.root.root
+    if window is .Some(size) {
+        on = c.new_id()
+        let at: cast.x11.wire.Place = cast.x11.wire.Place { x: 0, y: 0, width: size.0, height: size.1 }
+        // Override-redirect: no window manager moves it or draws a frame around it.
+        let _ = c.send(cast.x11.wire.create_window(on, c.root.root, at, false, [
+            cast.x11.wire.Set { bit: 1 << 1, value: 0x20_3040 }, cast.x11.wire.Set { bit: 1 << 9, value: 1 },
+        ]))?
+        let _ = c.send(cast.x11.wire.map_window(on))?
+    }
+    let gc: u32 = c.new_id()
+    c.must(cast.x11.wire.create_gc(gc, on, [cast.x11.wire.Set { bit: cast.x11.wire.FOREGROUND, value: 0 }]))?
+    s.painter.push_linear(Painter { c: move c, on, gc, motion, every: SECOND / hz, next: std.sys.Clock.now(), step: 0 })
+}
+
+fn Site.stop_painting(mut s: Site) needs { Stage } {
+    let gone: Vec<Painter> = std.mem.replace(mut s.painter, Vec.new_linear<Painter>())
+    for one in move gone { Painter.close(move one) }
+}
+
+fn Painter.close(move p: Painter) needs { Stage } {
+    let Painter { c, .. } = move p
+    c.close()
+}
+
+/// Draws when it is time to, and says how long until it is again.
+fn Painter.go_on(mut p: Painter, now: u64) -> u64 needs { Stage } {
+    if now < p.next { return p.next - now }
+    let i: u32 = p.step
+    match p.motion {
+        .Block { x, y } => p.fill(x + (i % 200).to_i16(), y, 100, 100, 0x30_60c0 + i),
+        .Dragged { w } => {
+            let x: i16 = (i * 8 % (w.to_u32() - 520)).to_i16()
+            p.fill(if x < 8 { 0 } else { x - 8 }, 300, 8, 300, 0x20_3040)
+            p.fill(x, 300, 400, 300, 0xc0_6020 ^ (i & 0xff))
+        },
+        .Bands { w, h } => {
+            let tall: u32 = (h.to_u32() + 11) / 12
+            for band in 0u32..12 {
+                let rgb: u32 = (((i * 37 + band * 91) & 0xff) << 16) | (((i * 11 + band * 7) & 0xff) << 8) | (band * 20)
+                p.fill(0, (band * tall).to_i16(), w, tall.to_u16(), rgb)
+            }
+        },
+    }
+    let _ = try p.c.flush()
+    p.step += 1
+    // One that fell behind does not catch up all at once.
+    p.next = std.num.max(p.next + p.every, now)
+    p.next - now
+}
+
+fn Painter.fill(mut p: Painter, x: i16, y: i16, w: u16, h: u16, rgb: u32) needs { Stage } {
+    let _ = try p.c.send(cast.x11.wire.change_gc(p.gc, [cast.x11.wire.Set { bit: cast.x11.wire.FOREGROUND, value: rgb }]))
+    let _ = try p.c.send(cast.x11.wire.fill(p.on, p.gc, [cast.x11.wire.Place { x, y, width: w, height: h }]))
+}
+
+/// Where the display's pointer is, and what is held down on it: the buttons and modifiers, and every key.
+struct Hands { x: i16, y: i16, state: u16, keys: u64 }
+
+fn hands(display: cast.x11.Display) -> Hands needs { Stage } fails { cast.x11.wire.Error } {
+    let c: cast.x11.Connection = cast.x11.connect(display)?
+    defer c.close()
+    let at: cast.x11.wire.Pointer = cast.x11.wire.pointer(c.ask(cast.x11.wire.query_pointer(c.root.root), 32)?)?
+    // QueryKeymap: a bit for every key.
+    let map: Vec<u8> = c.ask(cast.x11.wire.request(44, 0, []), 64)?
+    let held: u64 = 0
+    for i in 8..map.len() { held += map[i].popcount().to_u64() }
+    Hands { x: at.x, y: at.y, state: at.state, keys: held }
+}
+
+/// Has the display show part of itself on a monitor of this name, as a second screen would.
+fn add_monitor(display: cast.x11.Display, name: str, at: cast.x11.wire.Place) needs { Stage } fails { cast.x11.wire.Error } {
+    let c: cast.x11.Connection = cast.x11.connect(display)?
+    defer c.close()
+    let .Some(randr) = c.extension("RANDR")? else { return }
+    let atom: u32 = c.atom(name)?
+    let _ = c.ask(cast.x11.wire.query_version(randr.major, 1, 5), 32)?
+    c.must(cast.x11.wire.request(randr.major, 43, [
+        c.root.root, atom, 0, at.x.to_u32() | (at.y.to_u32() << 16), at.width.to_u32() | (at.height.to_u32() << 16), 100, 100,
+    ]))?
+}
+
+// What the program holds.
+
+/// What a program has in its hands: its descriptors, threads and children, its memory in kilobytes and the processor time it has
+/// used, in seconds.
+@derive(Copy)
+struct Load { files: u64, threads: u64, children: u64, kilobytes: u64, seconds: f64 }
+
+fn load(pid: i32) -> Load needs { std.sys.Fs } {
+    let of: str = "/proc/$pid"
+    let stat: str = (try std.sys.Fs.read_text("$of/stat")).ok() ?? ""
+    let after: str = stat[((try stat.rfind(")")).ok() ?? 0)..].clone()
+    let fields: Vec<str> = [word.clone() for word in after.split(" ")]
+    let ticks: f64 = 0.0
+    // Its user and system time are the fields 14 and 15 of the line, 12 and 13 from its name on.
+    if fields.len() > 13 { for i in 12..14 { ticks += (try std.num.parse_f64(fields[i])).ok() ?? 0.0 } }
+    let kilobytes: u64 = 0
+    for line in ((try std.sys.Fs.read_text("$of/smaps_rollup")).ok() ?? "").split("\n") {
+        if line.starts_with("Pss:") {
+            let words: Vec<str> = [w.clone() for w in line.split(" ") if !w.is_empty()]
+            if words.len() > 1 { kilobytes = (try std.num.parse_u64(words[1])).ok() ?? 0 }
+        }
+    }
+    Load { files: entries("$of/fd"), threads: entries("$of/task"), children: children(pid).len(), kilobytes, seconds: ticks / 100.0 }
+}
+
+priv fn entries(folder: str) -> u64 needs { std.sys.Fs } { ((try std.sys.Fs.list(folder)).ok() ?? []).len() }
+
+/// The programs it has started that are still there.
+fn children(pid: i32) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for task in (try std.sys.Fs.list("/proc/$pid/task")).ok() ?? [] {
+        let said: str = (try std.sys.Fs.read_text("/proc/$pid/task/${task.name}/children")).ok() ?? ""
+        for child in said.split(" ") { if !child.is_empty() { out.push(child.clone()) } }
+    }
+    out
+}
+
+/// What `v` has under this key of the first `list` entry.
+fn text_at(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(inner) { inner.as_str() ?? inner.encode() } else { "" } }
+fn count_at(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(inner) { inner.len() } else { 0 } }
+fn inner_at(v: std.json.Value, key: str) -> std.json.Value { if v.get_view(key) is .Some(inner) { inner.to_owned() } else { .Null } }
+fn item_at(v: std.json.Value, i: u64) -> std.json.Value { if v.at_view(i) is .Some(inner) { inner.to_owned() } else { .Null } }

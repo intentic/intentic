@@ -1,0 +1,374 @@
+/// A sandbox's shape: the owner's own ask for its share of this machine, whole. Every field is a value; nothing here
+/// means "leave it".
+namespace ic.shape
+
+/// The owner's ask as a container carries it (SANDBOX_MEMORY, SANDBOX_CPUS, SANDBOX_SWAP and their own SANDBOX_RUNTIME
+/// tokens), or as it is saved for the next restart (the channel record's `desired_*` keys). ABSOLUTE on purpose: a
+/// saved delta had to be laid over whatever ran by every reader, and each reader did it differently.
+///
+/// It is the owner's ASK, not docker's answer: the approved environment's own directives ride beside it untouched
+/// (SANDBOX_OVERLAY_RUNTIME), the contract bounds a cap to the machine, and a host without the NVIDIA runtime drops the
+/// GPU. `.None` on a cap is the contract's default: the share derived from this machine, or every core.
+@derive(Eq, Show)
+pub struct Shape {
+    /// Whole GiB in the contract's spelling, `12g`.
+    memory: Option<str> = .None
+    /// Whole cores, `4`.
+    cpus: Option<str> = .None
+    privileged: bool = false
+    gpus: bool = false
+    /// The swap the sandbox's `workload` cgroup leaf may page into, whole GiB in the same spelling, `4g`: the swap
+    /// ALONE, not memory plus swap (docker's `--memory-swap` is the sum; ic and the run contract add the cap). `.None`
+    /// is the default the sandbox derives from its cap (a quarter of it, 1 to 4 GiB, and of the machine's memory where
+    /// it has no cap: `defaultSandboxSwapGib` in @intentic/sandbox-run, [[default_swap_gib]] here). The bound that
+    /// stops a runaway: on 2026-11-05 one process paged 33 GB into a swap nothing bounded, because the engine ignored
+    /// `--memory-swap`, and the WSL VM thrashed for 1 h 48 m. The sandbox holds its own workload leaf to this, whatever
+    /// the engine does.
+    swap: Option<str> = .None
+}
+
+/// What `ic sandbox reshape` / `ic sandbox shape` were asked to change. Every field is "leave it" when `.None`. The two
+/// caps carry the contract's own spellings (`12g`, `4`) or the EMPTY string, which is the contract's "clear this" (the
+/// command line maps the verb's `default` onto it).
+@derive(Eq, Show)
+pub struct Ask {
+    memory: Option<str> = .None
+    cpus: Option<str> = .None
+    privileged: Option<bool> = .None
+    gpus: Option<bool> = .None
+    swap: Option<str> = .None
+}
+
+/// The env var a container carries the owner's swap ask in (`<n>g`), and the file ic writes into a running container
+/// when its shape is changed now without a restart (`{"swapGib": n}`, wins over the env var; on the container's own
+/// filesystem, so a recreate starts without it and carries the values in the env vars instead). Beside the swap, which
+/// the sandbox reads, it carries ic's own keys: `default` (the swap is the default, not the owner's number),
+/// `memoryGib` and `cpus` (the caps `docker update` put on the container, number or null for the default), which only
+/// ic reads, since the sandbox reads its cap off its own cgroup. Named once, in the sandbox's
+/// system/resources/memory-records.ts (SWAP_ENV, WORKLOAD_BOUNDS_OVERRIDE): these are copies, ic cannot import it.
+pub const SWAP_ENV: str = "SANDBOX_SWAP"
+pub const WORKLOAD_BOUNDS_OVERRIDE: str = "/run/intentic/workload-bounds.json"
+
+/// The env var a container carries the owner's memory cap in (`12g`), and the one for the CPUs (`4`): the run
+/// contract's own names, replayed by every recreate.
+pub const MEMORY_ENV: str = "SANDBOX_MEMORY"
+pub const CPUS_ENV: str = "SANDBOX_CPUS"
+
+// The directive tokens the two switches stand for, in the contract's single-token spelling (@intentic/sandbox-run
+// RUNTIME_DIRECTIVES). Named here only to read and edit the owner's list; validated in the image.
+pub const PRIVILEGED_TOKEN: str = "--privileged"
+pub const GPUS_TOKEN: str = "--gpus=all"
+
+const GIB: u64 = 1024 * 1024 * 1024
+
+/// The default swap bound in whole GiB for a cap of `cap_bytes`: a quarter of the cap in whole GiB, rounded up, at
+/// least 1 and at most 4. Mirrors `defaultSandboxSwapGib` in @intentic/sandbox-run (_shared/sandbox-run/src/index.ts),
+/// the one TypeScript formula: it sizes `--memory-swap`, and the sandbox holds its workload leaf to it
+/// (daemon-cgroup.ts, and the entrypoint's shell copy). ic cannot import it, so this is a copy, and the copies must
+/// agree or the bound ic writes or reports is not the one the sandbox holds. The caller passes what the sandbox passes:
+/// its cap, or the machine's memory for a sandbox with none. Never 0: a cgroup with no swap livelocks reclaiming
+/// file-backed pages instead of reaching its own OOM.
+pub fn default_swap_gib(cap_bytes: u64) -> u64 {
+    let cap_gib = std.num.max<u64>(cap_bytes / GIB, 1)
+    std.num.clamp<u64>(cap_gib / 4 + (if cap_gib % 4 > 0 { 1 } else { 0 }), 1, 4)
+}
+
+/// A whole-GiB spelling (`4g`) as a number of GiB; `.None` for anything else.
+pub fn gib_of(spelled: str) -> Option<u64> { whole(spelled.strip_suffix("g") ?? "") }
+
+/// A NUL-framed env with the swap ask set to `swap`: every SANDBOX_SWAP it carried dropped, and the new one appended
+/// when there is one. What a recreate hands the run contract, so a contract that replays SANDBOX_SWAP replays the shape
+/// this recreate applies rather than the one the old container was made with (the contract keeps each name's first
+/// occurrence, so leaving the old one in would win over an appended new one).
+pub fn with_swap_env(env_nul: [u8], swap: Option<str>) -> Vec<u8> { with_env_value(env_nul, SWAP_ENV, swap) }
+
+/// A NUL-framed env with the two caps set to `shape`'s, the way [[with_swap_env]] sets the swap: what a recreate (or a
+/// replace) hands the contract when a live reshape moved the caps on the running container (`docker update`, which
+/// changes no env var), so the new container is made with the caps the old one ran with rather than the ones it was
+/// made with. A cap left to the default is no variable at all, which the contract reads as "derive it".
+pub fn with_caps_env(env_nul: [u8], shape: Shape) -> Vec<u8> {
+    with_env_value(with_env_value(env_nul, MEMORY_ENV, shape.memory), CPUS_ENV, shape.cpus)
+}
+
+/// A NUL-framed env with every `name=` pair dropped and `name=value` appended when there is a value.
+priv fn with_env_value(env_nul: [u8], name: str, value: Option<str>) -> Vec<u8> {
+    let prefix = std.bytes.of_str("$name=")
+    let out: Vec<u8> = []
+    let start = 0u64
+    while start < env_nul.len() {
+        let end = start
+        while end < env_nul.len() && env_nul[end] != 0 { end += 1 }
+        if end > start && !starts_with(env_nul[start..end], prefix) {
+            for i in start..end { out.push(env_nul[i]) }
+            out.push(0)
+        }
+        start = end + 1
+    }
+    if cap(value) is .Some(said) { out.append_move(ic.util.nul_frame([(name.clone(), said)])) }
+    out
+}
+
+priv fn starts_with(bytes: [u8], prefix: [u8]) -> bool {
+    bytes.len() >= prefix.len() && bytes[..prefix.len()] == prefix
+}
+
+/// The `-e SANDBOX_SWAP=…` a run line needs from ic itself: none when the run contract already put the variable on it,
+/// or when there is no ask to carry; the pair otherwise.
+///
+/// WHY ic STAMPS IT RATHER THAN TRUSTING THE CONTRACT ALONE: the run contract replays only the names it lists, and
+/// every image published before this field (2026-11-05) lists none such. A rollback onto one of them, or a reshape of a
+/// sandbox still on one, would silently drop the owner's swap from the container's env, and with it from every recreate
+/// after (the env IS where the running shape is read from). Stamped beside the contract's line it survives either way.
+/// Never both: docker keeps both copies of a variable named twice, and the one a process reads is then a matter of
+/// which libc it links.
+pub fn swap_stamp(contract_argv: [str], swap: Option<str>) -> Vec<str> {
+    for i in 1..contract_argv.len() {
+        if contract_argv[i - 1] == "-e" && contract_argv[i].starts_with("$SWAP_ENV=") { return [] }
+    }
+    if cap(swap) is .Some(said) { ["-e", "$SWAP_ENV=$said"] } else { [] }
+}
+
+/// A cap as the contract's JSON spells it: a positive whole number, or `null` for the default (the empty string here).
+priv fn cap_field(field: str, value: std.json.Value, unit: str) -> str fails { ic.Fail } {
+    if value is .Null { return "" }
+    let n = value.as_u64() ?? 0
+    if n > 0 { return "$n$unit" }
+    fail ic.Fail {
+        said: "$field is a whole number above zero, or null for the default; got ${jsonx.encode(value)}.",
+    }
+}
+
+priv fn switch_field(field: str, value: std.json.Value) -> bool fails { ic.Fail } {
+    value.as_bool() ?? (fail ic.Fail { said: "$field is true or false; got ${jsonx.encode(value)}." })
+}
+
+/// The ask from `--set FIELD=JSON` pairs: the sandbox contract's own SandboxShape, one field per pair, so a caller
+/// passes the contract's object and never spells a flag of ours. STRICT, like every order a device is sent: a field
+/// this ic does not know is refused rather than dropped, and so is one named twice.
+pub fn Ask.from_fields(pairs: [str]) -> Ask fails { ic.Fail } {
+    let ask = Ask {}
+    let seen: Vec<str> = []
+    for pair in pairs {
+        let .Ok(halves) = try pair.split_once("=") else {
+            fail ic.Fail { said: "--set takes FIELD=JSON, e.g. memoryGib=12; got `$pair`." }
+        }
+        let field = halves.before.clone()
+        if seen.contains(field) { fail ic.Fail { said: "--set names $field twice." } }
+        seen.push(field.clone())
+        let .Some(value) = ic.json.parse(halves.after) else {
+            fail ic.Fail { said: "--set $field= takes a JSON value (12, null, true, false); got `${halves.after}`." }
+        }
+        match field {
+            "memoryGib" => ask.memory = .Some(cap_field(field, value, "g")?),
+            "cpus" => ask.cpus = .Some(cap_field(field, value, "")?),
+            "privileged" => ask.privileged = .Some(switch_field(field, value)?),
+            "gpu" => ask.gpus = .Some(switch_field(field, value)?),
+            "swapGib" => ask.swap = .Some(cap_field(field, value, "g")?),
+            _ => fail ic.Fail {
+                said: "this ic does not know the shape field `$field` (it knows memoryGib, cpus, privileged, gpu and swapGib): update ic.",
+            },
+        }
+    }
+    ask
+}
+
+/// Nothing asked: every field "leave it".
+pub fn Ask.is_empty(ask: Ask) -> bool { ask == Ask {} }
+
+/// Whether the ask names privileged or GPUs, which only a new container can change. An ask that names neither may be
+/// applied to a running sandbox without a restart ([[Shape.change_to]]), whatever else it names.
+pub fn Ask.names_a_switch(ask: Ask) -> bool { ask.privileged is .Some(_) || ask.gpus is .Some(_) }
+
+/// How a change of shape reaches a sandbox that RUNS (`--when now`). A number the kernel takes at once is changed in
+/// the running container; only what docker fixes when it creates a container needs a new one.
+@derive(Copy, Eq, Show)
+pub enum Change {
+    /// The swap alone: the override file the sandbox reads its bounds from and its workload leaf's own bound, no
+    /// restart.
+    Swap,
+    /// The memory cap or the CPUs, with or without the swap: `docker update` on the running container, then the same
+    /// override and leaf, no restart. It falls back to a restart, saying why, when the container cannot take it while
+    /// running (a cap below what it uses now, a refusal).
+    Caps,
+    /// Privileged or GPUs moved, which docker sets only when it creates a container; or nothing moved at all, where
+    /// `--when now` has always meant "restart onto it". The container is recreated onto the shape.
+    Restart,
+}
+
+/// What a live reshape left on a running container for one number. It changes no env var, so the env a container was
+/// made with is no longer all there is to know.
+@derive(Copy, Eq, Show)
+pub enum Live {
+    /// No live reshape named it: the env stands.
+    Untouched,
+    /// Set back to the default, which then follows the cap again rather than staying pinned at the number it came to.
+    Default,
+    /// The owner's own whole GiB or cores.
+    Own { n: u64 },
+}
+
+priv fn Live.over(live: Live, made: Option<str>, unit: str) -> Option<str> {
+    match live {
+        .Default => .None,
+        .Own { n } if n >= 1 => .Some("$n$unit"),
+        _ => made.clone(),
+    }
+}
+
+/// A cap as the contract spells it: empty is "back to the default".
+priv fn cap(value: Option<str>) -> Option<str> {
+    let said = (value ?? "").trim()
+    if said.len() > 0 { .Some(said) } else { .None }
+}
+
+/// The shape a container runs with, from its env list (`NAME=value` entries, as `docker inspect` gives them).
+pub fn Shape.from_env(env: [str]) -> Shape {
+    let runtime = (value_in(env, "SANDBOX_RUNTIME") ?? "").split_whitespace()
+    Shape {
+        memory: cap(value_in(env, MEMORY_ENV)),
+        cpus: cap(value_in(env, CPUS_ENV)),
+        privileged: runtime.any({ token => token == PRIVILEGED_TOKEN }),
+        gpus: runtime.any({ token => token == GPUS_TOKEN }),
+        swap: cap(value_in(env, SWAP_ENV)),
+    }
+}
+
+priv fn value_in(env: [str], name: str) -> Option<str> {
+    for entry in env { if entry.starts_with("$name=") { return .Some(entry[name.len() + 1..].clone()) } }
+    .None
+}
+
+/// The shape with what a live reshape put on the running container (`ic sandbox shape --set … --when now`): the
+/// container runs with that now, and the next recreate carries it in its env.
+pub fn Shape.with_live(shape: Shape, memory: Live, cpus: Live, swap: Live) -> Shape {
+    Shape {
+        memory: memory.over(shape.memory, "g"),
+        cpus: cpus.over(shape.cpus, ""),
+        privileged: shape.privileged,
+        gpus: shape.gpus,
+        swap: swap.over(shape.swap, "g"),
+    }
+}
+
+/// How a RUNNING sandbox reaches `target` from this shape.
+pub fn Shape.change_to(shape: Shape, target: Shape) -> Change {
+    if shape == target || shape.privileged != target.privileged || shape.gpus != target.gpus {
+        .Restart
+    } else if shape.memory == target.memory && shape.cpus == target.cpus {
+        .Swap
+    } else {
+        .Caps
+    }
+}
+
+/// This shape with `ask` laid over it: a field the ask names wins, a field it leaves stays.
+pub fn Shape.with(shape: Shape, ask: Ask) -> Shape {
+    Shape {
+        memory: if ask.memory is .Some(_) { cap(ask.memory) } else { shape.memory.clone() },
+        cpus: if ask.cpus is .Some(_) { cap(ask.cpus) } else { shape.cpus.clone() },
+        privileged: ask.privileged ?? shape.privileged,
+        gpus: ask.gpus ?? shape.gpus,
+        swap: if ask.swap is .Some(_) { cap(ask.swap) } else { shape.swap.clone() },
+    }
+}
+
+/// The whole shape as an ask that names every field, which is what a recreate seeds the contract with.
+pub fn Shape.as_ask(shape: Shape) -> Ask {
+    Ask {
+        memory: .Some((shape.memory ?? "").clone()),
+        cpus: .Some((shape.cpus ?? "").clone()),
+        privileged: .Some(shape.privileged),
+        gpus: .Some(shape.gpus),
+        swap: .Some((shape.swap ?? "").clone()),
+    }
+}
+
+/// The spelling the contract takes, checked before anything is saved or restarted. The image's contract is still the
+/// judge of the values (its floor, the engine's cores); this refuses what it could never accept.
+pub fn Shape.check_spelling(shape: Shape) fails { ic.Fail } {
+    if shape.memory is .Some(memory) {
+        if gib_of(memory) is .None {
+            fail ic.Fail { said: "memory must be whole GiB spelled like 12g (or `default`), not '$memory'." }
+        }
+    }
+    if shape.cpus is .Some(cpus) {
+        if whole(cpus) is .None {
+            fail ic.Fail { said: "cpus must be a whole number of cores, at least 1 (or `default`), not '$cpus'." }
+        }
+    }
+    if shape.swap is .Some(swap) {
+        if gib_of(swap) is .None {
+            fail ic.Fail { said: "swap must be whole GiB spelled like 4g, at least 1g (or `default`), not '$swap'." }
+        }
+    }
+}
+
+priv fn switched(on: bool) -> str { if on { "on" } else { "off" } }
+
+/// The shape in words, for the lines that say what was saved or is being applied.
+pub fn Shape.describe(shape: Shape) -> str {
+    let memory = shape.memory ?? "default"
+    let cpus = shape.cpus ?? "default"
+    let swap = shape.swap ?? "default"
+    "memory $memory, cpus $cpus, privileged ${switched(shape.privileged)}, gpus ${switched(shape.gpus)}, swap $swap"
+}
+
+/// The shape in the sandbox contract's vocabulary (`SandboxShapeSchema`): whole numbers, null for the default. What
+/// `ic sandbox list --json` prints, so every caller reads it without learning ic's spelling.
+pub fn Shape.to_json(shape: Shape) -> std.json.Value {
+    ic.json.object([
+        ("memoryGib", number(gib_of(shape.memory ?? ""))),
+        ("cpus", number(whole(shape.cpus ?? ""))),
+        ("privileged", ic.json.bool(shape.privileged)),
+        ("gpu", ic.json.bool(shape.gpus)),
+        ("swapGib", number(gib_of(shape.swap ?? ""))),
+    ])
+}
+
+priv fn number(n: Option<u64>) -> std.json.Value { if n is .Some(whole) { ic.json.num(whole) } else { .Null } }
+
+/// The shape as the channel record spells it, one value per key, `default` standing for a cap left to the contract (an
+/// empty value would be an empty key).
+@derive(Eq, Show)
+pub struct Recorded {
+    memory: Option<str> = .None
+    cpus: Option<str> = .None
+    privileged: Option<str> = .None
+    gpus: Option<str> = .None
+    swap: Option<str> = .None
+}
+
+pub fn Shape.to_record(shape: Shape) -> Recorded {
+    Recorded {
+        memory: .Some((shape.memory ?? "default").clone()),
+        cpus: .Some((shape.cpus ?? "default").clone()),
+        privileged: .Some(switched(shape.privileged)),
+        gpus: .Some(switched(shape.gpus)),
+        swap: .Some((shape.swap ?? "default").clone()),
+    }
+}
+
+/// The shape back from its record values, or `.None` when one of the first four is missing or any is unreadable: a
+/// half-written shape is not one to restart onto. A missing swap is a record an ic from before 2026-11-05 wrote, read
+/// as the default.
+pub fn Shape.from_record(saved: Recorded) -> Option<Shape> {
+    let shape = Shape {
+        memory: recorded_cap(saved.memory?),
+        cpus: recorded_cap(saved.cpus?),
+        privileged: recorded_switch(saved.privileged?)?,
+        gpus: recorded_switch(saved.gpus?)?,
+        swap: recorded_cap(saved.swap ?? "default"),
+    }
+    if (try shape.check_spelling()).is_ok() { .Some(shape) } else { .None }
+}
+
+priv fn recorded_cap(value: str) -> Option<str> { if value == "default" { .None } else { .Some(value.clone()) } }
+
+priv fn recorded_switch(value: str) -> Option<bool> { match value { "on" => .Some(true), "off" => .Some(false), _ => .None } }
+
+/// A whole number of at least one, in plain digits.
+priv fn whole(digits: str) -> Option<u64> {
+    if !std.bytes.of_str(digits).all({ b => std.text.is_ascii_digit(b) }) { return .None }
+    let n = digits.parse_u64() ?? 0
+    if n >= 1 { .Some(n) } else { .None }
+}

@@ -1,0 +1,259 @@
+/// A daemon and the sandboxes that call it, for the tests of what lasts: screens, sound and cameras. A sandbox's call comes over a
+/// connection of its own here, named as if it had come down the uplink; what lies between is `remoted.serve`'s tests'.
+namespace remoted.bench
+
+/// What serving takes in these tests.
+bundle Machine = { remoted.daemon.System, std.sys.Stdio }
+
+/// Nobody types at a screen here.
+layer Keyless: cast.input.InputSink {
+    fn types_key(_key: str, _code: Option<str>) -> bool { false }
+    fn handle(_event: cast.input.InputEvent) {}
+}
+
+/// One call, as the sandbox sees it.
+struct Call {
+    n: u64
+    stream: reactor.Stream
+    status: u16 = 0
+    headers: Vec<(str, str)> = []
+    body: std.bytes.Bytes
+    /// How much of the body was looked at.
+    seen: u64 = 0
+    is_over: bool = false
+    /// It leaves what comes where it is.
+    is_deaf: bool = false
+    /// A viewer of a screen: what its socket said, the pictures it was sent, and how the socket was closed.
+    is_viewer: bool = false
+    said: Vec<str> = []
+    pictures: u64 = 0
+    farewell: Option<(u16, str)> = .None
+}
+
+linear struct Bench {
+    d: remoted.daemon.Daemon
+    jobs: std.sync.Channel<remoted.work.Job>
+    far: reactor.Loop<u64, u64>
+    port: u16
+    calls: Vec<Call>
+}
+
+const KEY: str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+
+fn uplink(id: str, allow: remoted.config.Allow) -> remoted.config.UplinkConfig {
+    remoted.config.UplinkConfig { id: id.clone(), url: "http://127.0.0.1:1", device: "dev", uplink_token: "t", media_key: KEY, allow, generation: 1 }
+}
+
+/// A daemon whose captures `orders`' threads carry out, serving these uplinks.
+fn Bench.open(orders: std.sync.Channel<remoted.crew.Order>, move uplinks: Vec<remoted.config.UplinkConfig>) -> Bench needs { Machine } fails { reactor.Failed } {
+    let far: reactor.Loop<u64, u64> = reactor.Loop.open<u64, u64>(reactor.Config { linger: 20_000_000 })?
+    errdefer far.shut()
+    let near: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told> = reactor.Loop.open<remoted.daemon.Who, remoted.daemon.Told>(reactor.Config {})?
+    let jobs: std.sync.Channel<remoted.work.Job> = remoted.work.jobs()
+    let kept: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    let d: remoted.daemon.Daemon = remoted.daemon.Daemon.new(move near, remoted.work.Work.new(jobs), move kept, "1.2.3", 7, 600_000)
+    d.features.crew.hire(orders)
+    d.configure(remoted.config.Config { uplinks: move uplinks })
+    let port: u16 = 0
+    let door: std.Result<reactor.Listener, reactor.Failed> = try d.l.listen(.Ip { addr: std.sys.SocketAddr.localhost(0) }, .Door, reactor.ListenOptions {})
+    if door.ok() is .Some(open) { port = d.l.port_of(open) }
+    Bench { d: move d, jobs: move jobs, far: move far, port, calls: [] }
+}
+
+fn Bench.shut(move b: Bench) needs { Machine } {
+    let Bench { d, jobs, far, .. } = move b
+    d.shut()
+    far.shut()
+    std.sync.Channel.close_drain(move jobs) { move job => job.drop() }
+}
+
+fn Bench.turn(mut b: Bench) needs { Machine } {
+    let events: Vec<reactor.Event<remoted.daemon.Who, remoted.daemon.Told>> = []
+    assert (try b.d.l.wait(mut events, .Some(1_000_000))).is_ok()
+    for event in move events { b.near(move event) }
+    remoted.features.settle(mut b.d)
+    let theirs: Vec<reactor.Event<u64, u64>> = []
+    assert (try b.far.wait(mut theirs, .Some(1_000_000))).is_ok()
+    for event in move theirs { b.take_in(move event) }
+}
+
+/// What `remoted.serve` does with these events.
+priv fn Bench.near(mut b: Bench, move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) needs { Machine } {
+    match move event {
+        .Accepted { who: .Door, stream } => remoted.http.serve(mut b.d, stream, b.d.uplinks[0].number),
+        .Request { who: .Call { uplink }, stream, request } => {
+            // Which uplink's it is, the sandbox says.
+            let number: u64 = numbered(b.d, request.headers.text("x-uplink") ?? "") ?? uplink
+            b.d.l.rename(stream, .Call { uplink: number })
+            remoted.http.on_call(mut b.d, number, .Request { who: .Call { uplink: number }, stream, request })
+        },
+        .Readable { who: .Call { uplink }, stream } => remoted.http.on_call(mut b.d, uplink, .Readable { who: .Call { uplink }, stream }),
+        .Closed { who: .Call { uplink }, stream, cause } => remoted.http.on_call(mut b.d, uplink, .Closed { who: .Call { uplink }, stream, cause }),
+        .Readable { who: .Feature { which, number }, stream } =>
+            remoted.features.on(mut b.d, which, number, .Readable { who: .Feature { which, number }, stream }),
+        .Writable { who: .Feature { which, number }, stream } =>
+            remoted.features.on(mut b.d, which, number, .Writable { who: .Feature { which, number }, stream }),
+        .Rang { who: .Feature { which, number }, timer } =>
+            remoted.features.on(mut b.d, which, number, .Rang { who: .Feature { which, number }, timer }),
+        .Exchanged { who: .Feature { which, number }, stream, reusable } =>
+            remoted.features.on(mut b.d, which, number, .Exchanged { who: .Feature { which, number }, stream, reusable }),
+        .Closed { who: .Feature { which, number }, stream, cause } =>
+            remoted.features.on(mut b.d, which, number, .Closed { who: .Feature { which, number }, stream, cause }),
+        .Message { who: .Feature { which, number }, stream, kind, bytes } =>
+            remoted.features.on(mut b.d, which, number, .Message { who: .Feature { which, number }, stream, kind, bytes: move bytes }),
+        .Farewell { who: .Feature { which, number }, stream, code, reason } =>
+            remoted.features.on(mut b.d, which, number, .Farewell { who: .Feature { which, number }, stream, code, reason }),
+        .Woken => remoted.features.on_woken(mut b.d),
+        .Posted(told) => match move told {
+            .Screen(news) => remoted.media.on_news(mut b.d, move news),
+            .Heard { number } => remoted.audio.hearing.on_heard(mut b.d, number),
+            .Sources { listed } => remoted.audio.hearing.on_sources(mut b.d, listed),
+            .Seen { number } => remoted.camera.seeing.on_seen(mut b.d, number),
+            .Cameras { listed } => remoted.camera.seeing.on_cameras(mut b.d, listed),
+            .Answered { number, answer } => remoted.camera.seeing.on_answered(mut b.d, number, answer),
+            _ => {},
+        },
+        _ => {},
+    }
+}
+
+priv fn numbered(d: remoted.daemon.Daemon, id: str) -> Option<u64> {
+    for one in d.uplinks { if one.id == id { return .Some(one.number) } }
+    .None
+}
+
+priv fn Bench.take_in(mut b: Bench, move event: reactor.Event<u64, u64>) needs { Machine } {
+    match move event {
+        .Response { who, stream, response } => {
+            b.calls[who].status = response.status
+            if b.calls[who].is_viewer && response.status == 101 { let _ = b.far.open_websocket(stream, .Client, reactor.ws.Options {}) }
+            for name in ["content-type", "cache-control", "x-intentic-captured"] {
+                if response.headers.text(name) is .Some(value) { b.calls[who].headers.push((name.clone(), value.clone())) }
+            }
+        },
+        .Readable { who, stream } => if !b.calls[who].is_deaf { let _ = b.far.read(stream, mut b.calls[who].body) },
+        .Exchanged { who, .. } | .Closed { who, .. } => { b.calls[who].is_over = true },
+        .Message { who, kind: .Text, bytes, .. } => b.calls[who].said.push(std.text.from_utf8_lossy(bytes)),
+        .Message { who, bytes, .. } => if browser_wire.MediaHeader.read(bytes) is .Some(h) {
+            b.calls[who].pictures += 1
+            let _ = b.far.send(b.calls[who].stream, .Text, "{\"t\":\"ack\",\"id\":${h.id}}")
+        },
+        .Farewell { who, code, reason, .. } => { b.calls[who].farewell = .Some((code, reason.clone())) },
+        _ => {},
+    }
+}
+
+/// Asks for a screen's socket as the uplink `id`, with a token of its own.
+fn Bench.view(mut b: Bench, id: str, session: str) -> u64 needs { Machine } {
+    let n: u64 = b.calls.len()
+    let stream: reactor.Stream = b.far.connect(.Ip { addr: std.sys.SocketAddr.localhost(b.port) }, n, 5_000_000_000)
+    b.calls.push(Call { n, stream, body: std.bytes.Bytes.new(), is_viewer: true })
+    b.far.speak_http(stream, reactor.http1.Limits {})
+    let now: u64 = remoted.token.now_ms()
+    let with: str = remoted.token.sign(Vec.filled(32, 7u8), remoted.token.Claims { s: "media/$session", exp: now + 600_000, ro: true, iat: now })
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/media/$session?token=$with")
+    request.headers.append("host", "remoted")
+    request.headers.append("x-uplink", id)
+    assert b.far.ask_websocket(stream, mut request)
+    n
+}
+
+/// Goes on until `is_so`, for twenty seconds at most.
+fn Bench.until(mut b: Bench, is_so: |Bench| -> bool) needs { Machine } {
+    let end: u64 = std.sys.Clock.now() + 20_000_000_000
+    while !is_so(b) {
+        assert std.sys.Clock.now() < end
+        b.turn()
+    }
+}
+
+/// Goes on for `ms` milliseconds, for what should not happen.
+fn Bench.pass(mut b: Bench, ms: u64) needs { Machine } {
+    let end: u64 = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < end { b.turn() }
+}
+
+/// Asks for something as the uplink `id`, without waiting for the answer.
+fn Bench.ask(mut b: Bench, id: str, method: str, path: str, body: str) -> u64 needs { Machine } {
+    let n: u64 = b.calls.len()
+    let stream: reactor.Stream = b.far.connect(.Ip { addr: std.sys.SocketAddr.localhost(b.port) }, n, 5_000_000_000)
+    b.calls.push(Call { n, stream, body: std.bytes.Bytes.new() })
+    b.far.speak_http(stream, reactor.http1.Limits {})
+    let request: reactor.http1.Request = reactor.http1.Request.new(method, path)
+    request.headers.append("host", "remoted")
+    request.headers.append("x-uplink", id)
+    if !body.is_empty() { request.body = .Sized { bytes: body.len() } }
+    assert b.far.ask(stream, request)
+    if !body.is_empty() { assert b.far.write(stream, std.bytes.of_str(body)) == body.len() }
+    b.far.finish(stream)
+    n
+}
+
+/// The same, and what it was answered.
+fn Bench.call(mut b: Bench, id: str, path: str) -> (u16, std.json.Value) needs { Machine } {
+    let n: u64 = b.ask(id, "GET", path, "")
+    b.until(|b| b.calls[n].is_over)
+    let body: [u8] = b.calls[n].body
+    let value: Option<std.json.Value> = try jsonx.decode<std.json.Value>(body)
+    (b.calls[n].status, value ?? .Null)
+}
+
+/// A stream that has been answered with 200.
+fn Bench.stream(mut b: Bench, id: str, path: str) -> u64 needs { Machine } {
+    let n: u64 = b.ask(id, "GET", path, "")
+    b.until(|b| b.calls[n].status != 0)
+    assert b.calls[n].status == 200
+    n
+}
+
+/// The sandbox leaves.
+fn Bench.hang_up(mut b: Bench, n: u64) { b.far.reset(b.calls[n].stream) }
+
+/// The next frame's type and payload, once it is whole.
+fn Bench.frame(mut b: Bench, n: u64) -> Option<(u8, Vec<u8>)> {
+    let body: [u8] = b.calls[n].body
+    let at: u64 = b.calls[n].seen
+    if body.len() < at + 5 { return .None }
+    let len: u64 = std.bytes.load_u32_le(body, at).to_u64()
+    if body.len() < at + 4 + len { return .None }
+    let frame: (u8, Vec<u8>) = (body[at + 4], body[at + 5..at + 4 + len].to_vec())
+    b.calls[n].seen = at + 4 + len
+    .Some(frame)
+}
+
+/// Frames until one of `kind`, whose payload is answered; the others are dropped.
+fn Bench.next(mut b: Bench, n: u64, kind: u8) -> Vec<u8> needs { Machine } {
+    let end: u64 = std.sys.Clock.now() + 20_000_000_000
+    loop {
+        while b.frame(n) is .Some(frame) { if frame.0 == kind { return frame.1.clone() } }
+        assert std.sys.Clock.now() < end && !b.calls[n].is_over
+        b.turn()
+    }
+    []
+}
+
+/// The same frame's payload as text.
+fn Bench.words(mut b: Bench, n: u64, kind: u8) -> str needs { Machine } { std.text.from_utf8_lossy(b.next(n, kind)) }
+
+/// The next frame, whatever it is.
+fn Bench.any(mut b: Bench, n: u64) -> (u8, str) needs { Machine } {
+    let end: u64 = std.sys.Clock.now() + 20_000_000_000
+    loop {
+        if b.frame(n) is .Some(frame) { return (frame.0, std.text.from_utf8_lossy(frame.1)) }
+        assert std.sys.Clock.now() < end && !b.calls[n].is_over
+        b.turn()
+    }
+    (0u8, "")
+}
+
+fn Bench.set_allow(mut b: Bench, id: str, allow: remoted.config.Allow) needs { Machine } {
+    let now: remoted.config.Config = b.d.access.config.clone()
+    for one in mut now.uplinks { if one.id == id { one.allow = allow } }
+    b.d.configure(move now)
+}
+
+fn Bench.set_paused(mut b: Bench, is_paused: bool) needs { Machine } {
+    let now: remoted.config.Config = b.d.access.config.clone()
+    now.paused = is_paused
+    b.d.configure(move now)
+}

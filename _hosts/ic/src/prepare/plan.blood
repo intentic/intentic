@@ -1,0 +1,608 @@
+/// What stands between this PC and a running sandbox, worked out from one reading of it.
+namespace ic.prepare.plan
+
+/// `Win32_Processor.Architecture`: the number, because the name is translated.
+pub const ARCH_X64: u16 = 9
+pub const ARCH_ARM64: u16 = 12
+
+/// Windows 10 21H2: Docker Desktop's own floor, and below it WSL2 is not worth attempting.
+pub const MIN_BUILD: u32 = 19044
+
+/// The image is several GB, and docker's "no space left" arrives minutes into the pull. The Unix disk check has the
+/// same figure, so a Windows and a Linux PC refuse at one line.
+pub const MIN_FREE_GIB: u64 = 5
+pub const TIGHT_FREE_GIB: u64 = 15
+
+/// Under this much memory a sandbox cannot run. An "8 GB" PC reports about 7.8 GiB and passes.
+pub const MIN_MEMORY_BYTES: u64 = 7 * 1024 * 1024 * 1024
+
+/// Docker Desktop's installer, measured.
+pub const DOCKER_DESKTOP_DOWNLOAD_BYTES: u64 = 600 * 1024 * 1024
+
+/// The sandbox image, compressed, when the cache cannot say (release `stable`, measured).
+pub const SANDBOX_IMAGE_ESTIMATE_BYTES: u64 = 1880 * 1024 * 1024
+
+/// The first Docker Desktop that stopped checking `docker-users` when it starts on WSL2. Docker's engine pipe admits
+/// whoever launched Docker Desktop, so on WSL2 the group only ever mattered to that check.
+const GROUP_CHECK_DROPPED: (u32, u32) = (4, 65)
+
+/// The build Windows 11 starts at: the one reliable way to tell it from 10 ([[windows_name]]).
+pub const FIRST_WINDOWS_11_BUILD: u32 = 22000
+
+/// Everything the probe reads, plus what only ic knows of docker and the engines: its reader fills those in.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase", default: true)
+pub struct Facts {
+    /// `CurrentBuildNumber`. 0 when it could not be read, which is unknown and never a refusal.
+    build: u32 = 0
+    /// `23H2` and the like, for the row the user reads.
+    display_version: str = ""
+    product_name: str = ""
+    /// `Core` is Home, `Professional` and `Enterprise` have Hyper-V. WSL2 works on all of them.
+    edition_id: str = ""
+    /// `.None` when it could not be read: 0 is a real architecture.
+    arch: Option<u16> = .None
+    /// A hypervisor is already running here, which proves the hardware can virtualize.
+    hypervisor_present: Option<bool> = .None
+    /// The firmware switch (VT-x, AMD-V, SVM). Reads false while Hyper-V owns the CPU, so it is only ever believed
+    /// together with `hypervisor_present`.
+    virtualization_firmware: Option<bool> = .None
+    /// Second Level Address Translation. WSL2 and Hyper-V both require it and no setting turns it on.
+    slat: Option<bool> = .None
+    /// Manufacturer and model in lower case: how a Windows that is itself a guest is noticed.
+    vm_hint: str = ""
+    /// The Host Compute Service exists, so the VirtualMachinePlatform feature is on. Readable without administrator,
+    /// unlike `Get-WindowsOptionalFeature`, which is why the services stand in for the features.
+    service_vmcompute: bool = false
+    /// `WslService` (WSL from the Store) or `LxssManager` (the one in the box) exists, so WSL's feature is on.
+    service_wsl: bool = false
+    /// `wsl --status` exited with zero.
+    wsl_status_ok: bool = false
+    wsl_status: str = ""
+    /// `wsl --version`'s output; empty when this WSL has no kernel of its own.
+    wsl_version: str = ""
+    /// Windows has staged a servicing operation that only a restart completes.
+    reboot_pending: bool = false
+    /// The narrower half: turning a Windows feature on or off is waiting for the restart, as opposed to Windows Update
+    /// alone. It says whether the features just turned on are working yet.
+    servicing_reboot_pending: bool = false
+    elevated: bool = false
+    /// The Windows package manager. Absent on Windows Server and on plenty of Windows 10 installs.
+    winget: bool = false
+    /// `Docker Desktop.exe`'s full path, empty when it is not installed. Installed but not on PATH is a state of its
+    /// own.
+    docker_desktop_path: str = ""
+    docker_desktop_version: str = ""
+    /// This sign-in's token carries the `docker-users` group. A token, not the group's roster: adding somebody to a
+    /// group does nothing until they sign in again.
+    in_docker_users: bool = false
+    /// The group's roster carries this account, whatever the token says. The two disagree until the next sign-in, and
+    /// their remedies are nothing alike: an administrator prompt, or signing out.
+    in_docker_users_group: bool = false
+    /// Free space on the system drive, whole GiB. `.None` when the drive would not answer.
+    free_gib: Option<u64> = .None
+    memory_bytes: Option<u64> = .None
+    cpus: Option<u32> = .None
+    /// Windows in S mode (`SkuPolicyRequired` is 1). `.None` when the registry would not answer.
+    windows_s_mode: Option<bool> = .None
+    /// `USERNAME`, the short form.
+    user: str = ""
+    /// `whoami`, `DOMAIN\user`: what a group membership is spelled with. Read here rather than inside the elevated
+    /// helper that uses it, which may run as a different account.
+    user_qualified: str = ""
+    /// The engine this device's sandboxes go on ([[ic.engine.choose]]).
+    @jsonx.Json(skip: true)
+    engine: ic.engine.Kind = .Intentic
+    @jsonx.Json(skip: true)
+    docker_cli: bool = false
+    @jsonx.Json(skip: true)
+    docker_daemon: bool = false
+    /// The engine is up and refused this account. Never true beside `docker_daemon`; false when the engine is not
+    /// running.
+    @jsonx.Json(skip: true)
+    docker_denied: bool = false
+    /// `windows` here is Docker Desktop in Windows-container mode.
+    @jsonx.Json(skip: true)
+    docker_server_os: Option<str> = .None
+    /// Our engine on this device. Ignored when sandboxes use Docker Desktop.
+    @jsonx.Json(skip: true)
+    engine_installed: bool = false
+    @jsonx.Json(skip: true)
+    engine_running: bool = false
+    /// The Docker this device's sandboxes run on is the person's own to keep running: checked here, never installed,
+    /// started or repaired.
+    @jsonx.Json(skip: true)
+    bring_your_own: bool = false
+    /// This side's sandboxes still run on Docker Desktop, or the person's own engine, and the setup puts them on ours:
+    /// they are carried across before the PC switches.
+    @jsonx.Json(skip: true)
+    move_first: bool = false
+}
+
+/// Ours is the engine of a PC nobody has said anything about.
+impl std.Default for ic.engine.Kind { fn default() -> ic.engine.Kind { .Intentic } }
+
+/// How an unmet requirement gets met: what the app turns into a button and the terminal into a question.
+@derive(Copy, Eq, Show)
+pub enum Action {
+    /// ic does it, here, now.
+    Fix,
+    /// ic does it, but Windows asks for administrator first.
+    FixElevated,
+    /// Windows has to restart before anything else can proceed.
+    Restart,
+    /// A firmware setting, which Windows cannot change.
+    Firmware,
+    /// This Windows is a guest; the fix is on its host.
+    HostVm,
+    /// A person has to do it: free up disk space, finish Docker Desktop's first-run screens.
+    User,
+    /// Done, but it only takes effect on the next sign-in.
+    SignOut,
+    /// Not something this build can run on.
+    Unsupported,
+}
+
+/// One thing standing between this device and a running sandbox.
+@derive(Eq, Show)
+pub struct Requirement {
+    /// What analytics count and what the app switches on. Never reworded.
+    id: str
+    /// The checklist row, in the reader's terms.
+    title: str
+    /// What is wrong.
+    problem: str
+    /// What happens next, or what the reader must do.
+    remedy: str
+    action: Action
+    /// The long form, when there is one worth printing in full.
+    detail: Option<str> = .None
+}
+
+/// The wire spelling the app reads.
+pub fn Action.id(action: Action) -> str {
+    match action {
+        .Fix => "fix",
+        .FixElevated => "fixElevated",
+        .Restart => "restart",
+        .Firmware => "firmware",
+        .HostVm => "hostVm",
+        .User => "user",
+        .SignOut => "signOut",
+        .Unsupported => "unsupported",
+    }
+}
+
+/// Whether ic can do it, given a yes. The rest need a person, a restart or a new PC.
+pub fn Action.ours(action: Action) -> bool { action is .Fix || action is .FixElevated }
+
+/// The `admin` and `ours` fields of a requirement as the app is told it.
+pub fn Requirement.admin_ours(requirement: Requirement) -> (bool, bool) {
+    let engine = requirement.id == "engine" || requirement.id == "engine-start" || requirement.id == "engine-move"
+    (requirement.action is .FixElevated, engine || requirement.action.ours())
+}
+
+/// Whether the daemon's refusal is the engine turning this account away rather than not being there at all.
+pub fn engine_denied(refusal: str) -> bool { ic.docker.refusal_kind(refusal) is .Denied { .. } }
+
+fn req(id: str, title: str, problem: str, remedy: str, action: Action) -> Requirement {
+    Requirement {
+        id: id.clone(),
+        title: title.clone(),
+        problem: problem.clone(),
+        remedy: remedy.clone(),
+        action,
+    }
+}
+
+const FIRMWARE_STEPS: str = "How to turn it on:\n\n  1. Save your work and restart this device.\n  2. As it starts, press the setup key repeatedly, before Windows loads:\n       HP / Omen ............ Esc, then F10\n       Asus / ROG ........... F2  (or Del)\n       Lenovo / ThinkPad .... F1  (or F2, or the small Novo button)\n       Dell ................. F2\n       Acer ................. F2\n       MSI .................. Del\n       Gigabyte / ASRock .... Del  (or F2)\n       Surface .............. hold Volume-Up while powering on\n  3. Find the setting. It is called one of:\n       Intel VT-x, Intel Virtualization Technology, VMX,\n       AMD-V, SVM Mode, or just Virtualization\n     Usually under Advanced, CPU Configuration, Overclocking, or Security.\n  4. Turn it on, then save and exit (usually F10).\n  5. Let Windows start, and run the setup again.\n\nIf you cannot find it, search the web for your PC model plus \"enable virtualization\" -\nevery maker has a page for it."
+
+/// Which virtualization software this guest runs in, when it says so: the steps differ for each.
+fn guest_of(vm_hint: str) -> Option<str> {
+    let signs = [
+        ("vmware", "VMware"),
+        ("virtualbox", "VirtualBox"),
+        ("innotek", "VirtualBox"),
+        ("qemu", "QEMU/KVM"),
+        ("xen", "Xen"),
+        ("virtual machine", "Hyper-V"),
+    ]
+    for (sign, name) in signs { if vm_hint.contains(sign) { return .Some(name.clone()) } }
+    .None
+}
+
+fn nested_steps(host: str) -> str {
+    let per_host = match host {
+        "VMware" => "VMware: tick \"Virtualize Intel VT-x/EPT or AMD-V/RVI\" in this VM's Processor settings (the VM must be powered off).",
+        "VirtualBox" => "VirtualBox: nested virtualization is only supported on AMD hosts, and only with `VBoxManage modifyvm <name> --nested-hw-virt on`. On an Intel host, Docker cannot run in this VM.",
+        "QEMU/KVM" => "QEMU/KVM: start the guest with `-cpu host` and make sure the host has `kvm_intel nested=1` (or `kvm_amd nested=1`).",
+        "Hyper-V" => "Hyper-V: on the HOST, run `Set-VMProcessor -VMName <name> -ExposeVirtualizationExtensions $$true` with this VM shut down.",
+        _ => "Your virtualization software needs \"nested virtualization\" (sometimes \"expose hardware virtualization\") switched on for this VM, with the VM powered off.",
+    }
+    "This Windows is running inside a virtual machine, and its host is not passing the CPU's\nvirtualization through. Docker needs it, and nothing inside this VM can turn it on.\n\n$per_host\n\nThen start this VM again and run the setup."
+}
+
+/// WSL is not only installed but working: `wsl --status` exited with zero, and `wsl --version`, which only the WSL that
+/// updates itself answers, said something. The services are only how to guess it when nothing answers.
+fn wsl_functioning(facts: Facts) -> bool { facts.wsl_status_ok && ic.util.trimmed(facts.wsl_version).len() > 0 }
+
+/// Something here is already virtualizing, whatever the flags say. An engine that refused this account counts: it runs,
+/// on WSL2.
+fn virtualization_proven(facts: Facts) -> bool {
+    facts.hypervisor_present == .Some(true)
+        || wsl_functioning(facts)
+        || facts.docker_server_os == .Some("linux")
+        || facts.docker_denied
+}
+
+/// Whether the hardware can virtualize. `.None` is silence from both the proof and the firmware flag, which is not a
+/// refusal.
+fn virtualization_ok(facts: Facts) -> Option<bool> {
+    if virtualization_proven(facts) { return .Some(true) }
+    facts.virtualization_firmware
+}
+
+/// Everything Docker's Linux engine needs from WSL itself.
+pub fn wsl_ready(facts: Facts) -> bool { facts.service_vmcompute && wsl_functioning(facts) }
+
+/// WSL2's Windows features are off: the one fix that only a restart finishes, and so the one that shares the restart
+/// Windows may already be waiting for.
+fn wsl_features_off(facts: Facts) -> bool {
+    !wsl_functioning(facts) && (!facts.service_wsl || !facts.service_vmcompute)
+}
+
+/// WSL2 must work, and any restart its features asked for be behind us, before our engine can be installed.
+pub fn engine_blocked_on_wsl(facts: Facts) -> bool { !wsl_ready(facts) || facts.servicing_reboot_pending }
+
+/// Whether the installed Docker Desktop turns away an account outside `docker-users` by itself: an install for all
+/// users older than [[GROUP_CHECK_DROPPED]]. One for this account alone never had the check, and a version that could
+/// not be read is not predicted at all: if that one does refuse, its refusal is the verdict.
+fn docker_checks_group(facts: Facts) -> bool {
+    let path = facts.docker_desktop_path.ascii_lower_str()
+    if path.len() == 0 || path.contains("\\appdata\\local\\") { return false }
+    let parts: Vec<Option<u64>> = []
+    for part in ic.util.trimmed(facts.docker_desktop_version).split(".") { parts.push(ic.util.number(part)) }
+    if parts.len() < 2 { return false }
+    let (.Some(major), .Some(minor)) = (parts[0], parts[1]) else { return false }
+    let (from_major, from_minor) = GROUP_CHECK_DROPPED
+    major < from_major.to_u64() || major == from_major.to_u64() && minor < from_minor.to_u64()
+}
+
+/// The account, as prose.
+fn who(facts: Facts) -> str { if facts.user.len() == 0 { "this account" } else { facts.user.clone() } }
+
+/// The one requirement that is already met and still in the way: the account is in Docker's group, and the session it
+/// is signed in with is older than that. Three moments lead here (the examination, the group granted, the engine
+/// refusing), and they say it in the same words.
+pub fn sign_out_requirement(facts: Facts) -> Requirement {
+    req(
+        "docker-users",
+        "Permission to use Docker",
+        "${who(facts)} has been given permission to use Docker, and Windows only applies that at the next sign-in.",
+        "You need to sign out of Windows and back in; the setup continues from there. If you have already done that once and this is still here, restart the PC instead.",
+        .SignOut,
+    )
+}
+
+/// A restart Windows already waits for. Two moments lead here: Windows refusing to stage WSL2's features beside what it
+/// has staged, and a fix that would end on signing out while Windows also waits for a restart, which is a new sign-in
+/// too.
+pub fn restart_requirement() -> Requirement {
+    req(
+        "pending-restart",
+        "A restart Windows is waiting for",
+        "Windows has updates that only a restart finishes, and the features Docker needs cannot be set up until then.",
+        "Restart this device; the setup continues once you are back.",
+        .Restart,
+    )
+}
+
+/// What no amount of installing changes: the first of these is the end of the examination.
+fn unsupported(facts: Facts) -> Option<Requirement> {
+    // An architecture that could not be read is not judged.
+    if facts.arch is .Some(arch) && arch != ARCH_X64 {
+        let (problem, remedy) = if arch == ARCH_ARM64 {
+            (
+                "This is an ARM64 PC, and Intentic's Windows build is for 64-bit Intel and AMD processors only.",
+                "Install Docker Desktop for Windows on ARM yourself (https://docs.docker.com/desktop/setup/install/windows-install/), then check again: the rest of the setup works under emulation.",
+            )
+        } else {
+            (
+                "This device's processor is not a 64-bit Intel or AMD one, which is what Intentic's Windows build needs.",
+                "Run your sandbox on a machine we host instead.",
+            )
+        }
+        return .Some(req("arch", "This device's processor", problem, remedy, .Unsupported))
+    }
+    if facts.build > 0 && facts.build < MIN_BUILD {
+        let release = if facts.display_version.len() == 0 { "unknown release" } else { facts.display_version.clone() }
+        return .Some(req(
+            "windows-version",
+            "Windows version",
+            "This is Windows build ${facts.build} ($release). Docker needs Windows 10 version 21H2 (build $MIN_BUILD) or newer.",
+            "Install Windows updates (Settings, then Windows Update) until this device is on 21H2 or later, then check again.",
+            .Unsupported,
+        ))
+    }
+    // Never on the flag's word alone: a running hypervisor makes it read false.
+    if facts.slat == .Some(false) && !virtualization_proven(facts) {
+        return .Some(req(
+            "slat",
+            "Processor features",
+            "This processor lacks a feature Docker's Linux engine requires (Second Level Address Translation).",
+            "Docker cannot run on this device. Run your sandbox on a machine we host instead.",
+            .Unsupported,
+        ))
+    }
+    if facts.memory_bytes is .Some(bytes) && bytes < MIN_MEMORY_BYTES {
+        let gib = std.text.fmt_f64_fixed_ties_even(bytes.to_f64() / (1024.0 * 1024.0 * 1024.0), 1)
+        return .Some(req(
+            "memory",
+            "Physical memory",
+            "This device has about $gib GiB of memory; a sandbox needs at least 7 GiB.",
+            "Use a PC with more memory, or run your sandbox on a machine we host instead.",
+            .Unsupported,
+        ))
+    }
+    if facts.windows_s_mode == .Some(true) {
+        return .Some(req(
+            "windows-edition",
+            "Windows edition",
+            "This device is in Windows S mode, which cannot run the container engine a sandbox needs.",
+            "Switch out of S mode in Settings (Activation), or run your sandbox on a machine we host instead.",
+            .Unsupported,
+        ))
+    }
+    no_virtualization(facts)
+}
+
+/// Virtualization is off: in this device's firmware, or in that of the computer it is a guest of.
+fn no_virtualization(facts: Facts) -> Option<Requirement> {
+    if virtualization_ok(facts) != .Some(false) { return .None }
+    if guest_of(facts.vm_hint) is .Some(host) {
+        let nested = req(
+            "nested-virtualization",
+            "Hardware virtualization",
+            "This Windows is running inside a virtual machine, and the computer hosting it is not passing hardware virtualization through.",
+            "Switch nested virtualization on for this VM, on the computer hosting it, then start the VM again.",
+            .HostVm,
+        )
+        nested.detail = .Some(nested_steps(host))
+        return .Some(nested)
+    }
+    let firmware = req(
+        "virtualization",
+        "Hardware virtualization",
+        "Virtualization is switched off in this device's firmware (BIOS/UEFI).",
+        "Restart into the firmware settings and turn it on: Windows cannot do this for you. The steps below walk you through it.",
+        .Firmware,
+    )
+    firmware.detail = .Some(FIRMWARE_STEPS.clone())
+    .Some(firmware)
+}
+
+/// Everything this PC still needs, in the order it can be done: each step needs the ones above it.
+///
+/// A restart Windows waits for is no step of its own. Windows stages a feature beside what it has staged already, and
+/// one restart finishes both, so WSL2's features are turned on whatever Windows Update waits for; where Windows does
+/// refuse that, the setup falls back to the restart first ([[ic.prepare.run]]).
+pub fn requirements(facts: Facts) -> Vec<Requirement> {
+    let found: Vec<Requirement> = []
+    if unsupported(facts) is .Some(end) {
+        found.push(end)
+        if disk(facts) is .Some(full) { found.push(full) }
+        return found
+    }
+    // Working WSL outranks the names of its services: a PC that just answered `wsl --status` has said so itself.
+    if wsl_features_off(facts) {
+        let (missing, fix) = match (facts.service_wsl, facts.service_vmcompute) {
+            (false, false) => (
+                "the two Windows features it needs (Windows Subsystem for Linux and Virtual Machine Platform) are switched off",
+                "We will turn them on. Windows asks for permission once, and then needs a restart.",
+            ),
+            (false, true) => (
+                "Windows Subsystem for Linux is not installed yet",
+                "We will install it. Windows asks for permission once, and may need a restart.",
+            ),
+            _ => (
+                "the Virtual Machine Platform feature is switched off",
+                "We will turn it on. Windows asks for permission once, and then needs a restart.",
+            ),
+        }
+        found.push(req(
+            "wsl-features",
+            "Windows features for Docker",
+            "Docker runs its Linux engine inside WSL2, and $missing.",
+            if facts.reboot_pending {
+                "We will turn on what is missing. Windows asks for permission once, and the restart it is already waiting for finishes it: one restart for both."
+            } else {
+                fix
+            },
+            .FixElevated,
+        ))
+    } else if !wsl_ready(facts) {
+        found.push(req(
+            "wsl-kernel",
+            "Windows features for Docker",
+            "WSL2 is installed but needs an update before Docker's engine can run inside it.",
+            "We will update it. Windows asks for permission once; no restart is needed.",
+            .FixElevated,
+        ))
+    }
+    if facts.engine is .Intentic {
+        intentic_engine(mut found, facts)
+    } else if facts.bring_your_own {
+        if own_engine(facts) is .Some(own) { found.push(own) }
+    } else {
+        docker_desktop(mut found, facts)
+    }
+    if disk(facts) is .Some(full) { found.push(full) }
+    found
+}
+
+/// The person's own Docker: what is wrong with it is said, and every remedy is theirs. Nothing here installs, starts,
+/// switches or grants anything.
+fn own_engine(facts: Facts) -> Option<Requirement> {
+    let name = if facts.docker_desktop_path.len() == 0 { "Your Docker" } else { "Docker Desktop" }
+    let instead = "Or let Intentic's own engine run your sandboxes: ic engine move --to intentic"
+    let (problem, remedy) = if !facts.docker_cli {
+        ("$name cannot be reached from this account: there is no docker command here.", "Install or repair it yourself. $instead")
+    } else if facts.docker_denied {
+        (
+            "$name is running and turns this account away.",
+            "Give this account access to it (on Docker Desktop: the docker-users group, then sign out and back in). $instead",
+        )
+    } else if !facts.docker_daemon {
+        ("$name is not running.", "Start it, then check again. $instead")
+    } else {
+        let os = facts.docker_server_os?
+        if os == "linux" { return .None }
+        ("$name runs $os containers, and a sandbox is a Linux container.", "Switch it to Linux containers. $instead")
+    }
+    .Some(req("docker-own", "Your Docker", problem, remedy, .User))
+}
+
+fn docker_desktop(mut found: Vec<Requirement>, facts: Facts) {
+    if facts.docker_desktop_path.len() == 0 && !facts.docker_cli {
+        // One route, with or without the Windows package manager: it can be watched, and it installs for this account
+        // alone, which needs no administrator.
+        found.push(req(
+            "docker-desktop",
+            "Docker Desktop",
+            "Docker Desktop is not installed on this device.",
+            "We will download it from docker.com (about 600 MB) and install it for this account. No permission prompt is needed.",
+            .Fix,
+        ))
+    } else if !facts.docker_cli {
+        // Installed a moment ago, or by somebody whose PATH this shell never got.
+        found.push(req(
+            "docker-path",
+            "Docker Desktop",
+            "Docker Desktop is installed, but this setup cannot see it yet.",
+            "We will use Docker's own program folder for this run: nothing to install.",
+            .Fix,
+        ))
+    }
+    // Docker's own verdict outranks every prediction of it. An engine that answered has let this account in, whatever
+    // the sign-in's token says; one that refused is running and has not. Only an engine that is not there to ask, and
+    // that checks the group itself, has the group's roster read for it, and then only to grant a membership that is
+    // plainly missing: never to send somebody to sign out on the word of a token no engine has been asked about.
+    let refused = facts.docker_denied
+    let predicted = !facts.docker_daemon && !facts.in_docker_users && !facts.in_docker_users_group && docker_checks_group(
+        facts,
+    )
+    if !facts.elevated && (refused || predicted) {
+        found.push(if facts.in_docker_users_group {
+            sign_out_requirement(facts)
+        } else {
+            req(
+                "docker-users",
+                "Permission to use Docker",
+                "${who(facts)} does not have permission to use Docker on this device yet.",
+                "We will grant it. Windows asks for permission once, and then you need to sign out and back in.",
+                .FixElevated,
+            )
+        })
+    }
+    if !facts.docker_daemon && !refused {
+        found.push(req(
+            "docker-running",
+            "Docker Desktop running",
+            "Docker Desktop is not running.",
+            "We will start it in the system tray, without its welcome screens, and wait for its engine to come up.",
+            .Fix,
+        ))
+    } else if facts.docker_server_os is .Some(os) && os != "linux" {
+        found.push(req(
+            "docker-linux-containers",
+            "Linux containers",
+            "Docker is running, but in $os-container mode, and a sandbox is a Linux container.",
+            "We will switch Docker Desktop to Linux containers.",
+            .Fix,
+        ))
+    }
+}
+
+fn intentic_engine(mut found: Vec<Requirement>, facts: Facts) {
+    let waiting = engine_blocked_on_wsl(facts)
+    if !facts.engine_installed {
+        let engine = req(
+            "engine",
+            "the intentic engine",
+            if waiting {
+                "the intentic engine is not installed yet, and WSL2 has to finish first."
+            } else {
+                "the intentic engine is not installed on this device."
+            },
+            if waiting {
+                "We install it after WSL2 is working (after the restart, if Windows needs one)."
+            } else {
+                "We will download and install it. No administrator permission is needed."
+            },
+            .Fix,
+        )
+        if waiting { engine.detail = .Some("This step runs after WSL2 works and any restart Windows needed for it.") }
+        found.push(engine)
+    } else if !facts.engine_running {
+        found.push(engine_start("the intentic engine is installed but not running."))
+    } else if !facts.move_first && !facts.docker_daemon && !facts.docker_denied {
+        // `docker` reaches our engine only once it is active; while sandboxes wait to be moved it still reaches theirs.
+        found.push(engine_start("the intentic engine is installed but not answering yet."))
+    }
+    if !facts.move_first { return }
+    let theirs = if facts.docker_desktop_path.len() == 0 { "your own Docker" } else { "Docker Desktop" }
+    let moving = req(
+        "engine-move",
+        "Sandboxes moved to the intentic engine",
+        "This PC's sandboxes still run on $theirs.",
+        "We will move them to the intentic engine. Each stops while its files are copied, and $theirs keeps its copy for 7 days.",
+        .Fix,
+    )
+    if waiting { moving.detail = .Some("This step runs after the intentic engine is installed.") }
+    found.push(moving)
+}
+
+fn engine_start(problem: str) -> Requirement {
+    req(
+        "engine-start",
+        "the intentic engine running",
+        problem,
+        "We will start it and wait until it answers.",
+        .Fix,
+    )
+}
+
+/// Free space: the one requirement ic cannot do anything about, on the same list as the rest.
+fn disk(facts: Facts) -> Option<Requirement> {
+    let free = facts.free_gib?
+    if free >= MIN_FREE_GIB { return .None }
+    .Some(req(
+        "disk-space",
+        "Free disk space",
+        "Only $free GB is free on this device's system drive, and the sandbox image alone needs more than that.",
+        "Free up at least 5 GB (Settings, then System, then Storage), then check again.",
+        .User,
+    ))
+}
+
+/// Whether nothing is left that only a restart finishes, once WSL2's features were turned on: a PC whose features were
+/// on already (Hyper-V's machine platform, an older WSL) only had WSL itself installed.
+pub fn restart_unneeded(facts: Facts) -> bool { wsl_ready(facts) && !facts.servicing_reboot_pending }
+
+/// The name of the Windows this is. Windows 11 still calls itself `Windows 10 Pro` in the registry, so the build number
+/// decides; a Server, or a name a later Windows invents, stays as it is.
+pub fn windows_name(product_name: str, build: u32) -> str {
+    let name = ic.util.trimmed(product_name)
+    if name.len() == 0 { return "Windows" }
+    let .Ok(edition) = try name.strip_prefix("Windows 10") else { return name }
+    if build < FIRST_WINDOWS_11_BUILD { return name }
+    "Windows 11$edition"
+}
+
+/// What this PC is, in one line above its checklist.
+pub fn summary(facts: Facts) -> str {
+    let said = windows_name(facts.product_name, facts.build)
+    if facts.display_version.len() > 0 { said.push(" ${facts.display_version}") }
+    if facts.build != 0 { said.push(", build ${facts.build}") }
+    said
+}

@@ -1,0 +1,66 @@
+/// The cards a transcript row can carry: a turn parked on a person (a plan to approve, a question, a permission, a
+/// hand-over, an offer, a page to answer). The contract gives each kind its own row field and its own status enum;
+/// here every kind shares one `Card`, with what an answer and the board need typed (its request id and where its
+/// decision stands) and the rest kept whole until the app draws that kind natively.
+namespace mobile.wire
+
+/// Which card, named as the row's field is (`TranscriptRow::card`).
+@derive(Eq, Copy)
+pub enum CardKind {
+    Plan
+    Question
+    Permission
+    BrowserHelp
+    TerminalHelp
+    CapabilityOffer
+    PaymentOffer
+    CredentialOffer
+    PageAsk
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Card {
+    /// What an answer names (`act.Reply`).
+    pub request_id: str
+    pub status: CardStatus
+    /// The rest of the card as the daemon sent it: a plan's text and document, a question's questions and the picks
+    /// that answered them, a permission's tool and program, an offer's terms and receipt.
+    @jsonx.Json(flatten: true) pub payload: std.BTreeMap<str, std.json.Value>
+}
+
+/// Where a card's decision stands: every kind's statuses in one set, since a reader asks the same thing of each
+/// (is it still waiting, and if not, how did it end). `cancelled` means nobody answered, not a decision.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum CardStatus {
+    Pending
+    /// A plan or an offer said yes to.
+    Approved
+    /// A plan said no to.
+    Rejected
+    Cancelled
+    /// A question or a page answered.
+    Answered
+    /// A permission allowed once, for the conversation (`always`), or with everything else it asks (`everything`).
+    Allowed
+    Always
+    Everything
+    Denied
+    /// A hand-over a person cleared, or declined.
+    Helped
+    Declined
+    /// An offer passed over.
+    Skipped
+    /// A capability said yes to, still being set up.
+    Connecting
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+/// A string field of the payload, for the few a list row shows before the card is opened (a plan's `text`, a permission's
+/// `toolName` and `title`).
+pub fn Card.text(c: Card, field: str) -> Option<view str> { c.payload.get_view(field)?.as_str_view() }
+
+/// Still holding its turn open on a person.
+pub fn CardStatus.is_pending(s: CardStatus) -> bool { s is .Pending }

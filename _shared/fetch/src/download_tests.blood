@@ -1,0 +1,274 @@
+/// Downloads from a server that stalls, breaks, crawls and changes its mind.
+namespace fetch
+
+/// A body whose every byte says where it is, so a misplaced one shows.
+fn numbered(len: u64) -> Vec<u8> { Vec.from_fn(len) { i => (i % 251).to_u8() } }
+
+/// What a test asks of a download: a quiet connection fails after `stall`, no pause between attempts, and every reading
+/// reported. Swapping a slow connection is left off.
+fn stamina(stall: u64) -> Stamina { Stamina { stall, slow_rate: 0, slow_window: 3600 * SECOND, slow_swaps: 0, pause: 0, report_every: 0 } }
+
+fn whole(body: [u8], extra: str) -> Step {
+    let bytes = std.bytes.of_str("HTTP/1.1 200 OK\r\nContent-Length: ${body.len}\r\n${extra}Connection: close\r\n\r\n")
+    bytes.append_copy(body.to_vec())
+    .Say(bytes)
+}
+
+/// The rest of a file from `from`.
+fn partial(body: [u8], from: u64, extra: str) -> Step {
+    let bytes = std.bytes.of_str("HTTP/1.1 206 Partial Content\r\nContent-Length: ${body.len - from}\r\nContent-Range: bytes $from-${body.len - 1}/${body.len}\r\n${extra}Connection: close\r\n\r\n")
+    bytes.append_copy(body[from..].to_vec())
+    .Say(bytes)
+}
+
+/// The first `count` bytes of a file of which more would follow.
+fn beginning(body: [u8], count: u64) -> Step {
+    let bytes = std.bytes.of_str("HTTP/1.1 200 OK\r\nContent-Length: ${body.len}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n")
+    bytes.append_copy(body[..count].to_vec())
+    .Say(bytes)
+}
+
+fn trickle(mut steps: Vec<Step>, body: [u8], piece: u64, every: u64) {
+    let at: u64 = 0
+    while at < body.len {
+        let end = std.num.min(at + piece, body.len)
+        steps.push(.Say(body[at..end].to_vec()))
+        steps.push(.Wait(every))
+        at = end
+    }
+}
+
+/// What a download did, how it was told of, and how long it took.
+struct Fetched {
+    error: Option<Stopped>
+    readings: Vec<(u64, u64)>
+    heard: Vec<str>
+    took: u64
+}
+
+fn fetched(move connections: Vec<Vec<Step>>, into: str, content_addressed: bool, stamina: Stamina) -> Fetched needs { Http, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.tasks.Tasks, awslc.tls.Native } fails { std.sys.IoError } {
+    let started = std.sys.Clock.now()
+    let ((error, readings), heard) = with_server(Script { connections }) { base =>
+        let readings: Vec<(u64, u64)> = []
+        let nobody = Cancel.new()
+        let result = try download(Download { url: base.clone(), into: into.clone(), content_addressed }, stamina, nobody) { have, total => readings.push((have, total)) }
+        nobody.release()
+        (result.err(), readings)
+    }?
+    Fetched { error, readings, heard, took: std.sys.Clock.now() - started }
+}
+
+test "a content range names the whole file and its first byte" {
+    assert range_total("bytes 100-199/500") == .Some(500)
+    assert range_total(" bytes 0-0/1 ") == .Some(1)
+    for header in ["bytes 100-199/*", "items 1-2/3", "", "bytes 1-2/-3", "bytes"] { assert range_total(header) is .None }
+    assert range_start("bytes 100-199/500") == .Some(100)
+    assert range_start(" bytes 0-0/1 ") == .Some(0)
+    for header in ["bytes */500", "", "bytes 100", "100-199/500"] { assert range_start(header) is .None }
+}
+
+test "a part is resumed only with something that vouches for it" {
+    assert resume_from(0, .Some("\"abc\""), false) == (0, .None)
+    // A URL that can change resumes with its validator, so a file that moved on comes back whole.
+    assert resume_from(500, .Some("\"abc\"\n"), false) == (500, .Some("\"abc\""))
+    // Without one, two versions could be glued together: start over.
+    assert resume_from(500, .None, false) == (0, .None)
+    assert resume_from(500, .Some("  "), false) == (0, .None)
+    // A blob is checked by its digest, so its part resumes on its own.
+    assert resume_from(500, .None, true) == (500, .None)
+}
+
+test "the part and its validator sit beside the file" {
+    let into = "/tmp/x/Docker Desktop Installer.exe"
+    assert part_of(into) == "/tmp/x/Docker Desktop Installer.exe.part"
+    assert validator_of(into) == "/tmp/x/Docker Desktop Installer.exe.part.validator"
+    for path in [into.clone(), part_of(into), validator_of(into)] { assert whole_of(path) == into }
+    assert whole_of("/tmp/x.validator") == "/tmp/x.validator"
+}
+
+test "sizes are said in steps of a thousand" {
+    assert human_bytes(999) == "999 bytes"
+    assert human_bytes(1000) == "1.0 KB"
+    assert human_bytes(999_999) == "1000.0 KB"
+    assert human_bytes(1_250_000) == "1.2 MB"
+    assert human_bytes(1_800_000_000) == "1.8 GB"
+    assert human_bytes(u64.MAX) == "18446744.1 TB"
+}
+
+test "a slow body that keeps moving is not cut off" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let dir = std.test.TempDir.new()?
+            defer dir.close_quiet()
+            let into = dir.join("buildx.exe")?
+            let body = numbered(64_000)
+            let steps: Vec<Step> = [.Hear, say("HTTP/1.1 200 OK\r\nContent-Length: 64000\r\n\r\n")]
+            trickle(mut steps, body, 4_000, milliseconds(30))
+            let done = fetched([steps], into, true, stamina(milliseconds(200)))?
+            assert done.error is .None
+            // The whole took longer than the limit on silence.
+            assert done.took > milliseconds(400)
+            assert std.sys.Fs.read(into)? == body
+            assert done.heard.len() == 1
+            assert done.readings[done.readings.len() - 1] == (64_000, 64_000)
+            assert on_disk(into) == 64_000 && !std.sys.Fs.exists(part_of(into))?
+        }
+    }
+}
+
+test "a stalled connection is dropped, and the next one resumes where it stopped" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let dir = std.test.TempDir.new()?
+            defer dir.close_quiet()
+            let into = dir.join("engine.tar.gz")?
+            let body = numbered(100_000)
+            let done = fetched([[.Hear, beginning(body, 30_000), .Hear], [.Hear, partial(body, 30_000, "")]], into, true, stamina(milliseconds(150)))?
+            assert done.error is .None
+            assert std.sys.Fs.read(into)? == body
+            assert done.heard.len() == 3
+            assert !done.heard[0].contains("\r\nrange:")
+            assert done.heard[2].contains("\r\nrange: bytes=30000-\r\n")
+        }
+    }
+}
+
+test "a download that stops moving fails saying how far it got" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let dir = std.test.TempDir.new()?
+            defer dir.close_quiet()
+            let into = dir.join("buildx.exe")?
+            let body = numbered(100_000)
+            let nothing = say("HTTP/1.1 206 Partial Content\r\nContent-Length: 90000\r\nContent-Range: bytes 10000-99999/100000\r\n\r\n")
+            let connections: Vec<Vec<Step>> = [[.Hear, beginning(body, 10_000), .Hear]]
+            for _ in 0..3 { connections.push([.Hear, nothing.clone(), .Hear]) }
+            let done = fetched(connections, into, true, stamina(milliseconds(100)))?
+            assert done.error == .Some(.Failed("the download of buildx.exe stopped at 10.0 KB of 100.0 KB after 4 attempts: nothing arrived for 100 ms; running it again continues from there"))
+            assert std.sys.Fs.read(part_of(into))? == body[..10_000].to_vec()
+            assert !std.sys.Fs.exists(into)?
+            assert on_disk(into) == 10_000
+        }
+    }
+}
+
+test "a server that ignores a range gets the file started over" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let dir = std.test.TempDir.new()?
+            defer dir.close_quiet()
+            let into = dir.join("new/folder/cli.zip")?
+            let body = numbered(50_000)
+            std.sys.Fs.make_dir_all(dir.join("new/folder")?)?
+            std.sys.Fs.write(part_of(into), Vec.filled(20_000, 0xeeu8))?
+            let done = fetched([[.Hear, whole(body, "")]], into, true, stamina(TEST_PATIENCE))?
+            assert done.error is .None
+            assert std.sys.Fs.read(into)? == body
+            assert done.heard[0].contains("\r\nrange: bytes=20000-")
+            // Progress starts over too.
+            assert done.readings[0] == (0, 50_000)
+        }
+    }
+}
+
+test "a crawling connection is swapped for a fresh one where the server resumes, and kept where it does not" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let dir = std.test.TempDir.new()?
+            defer dir.close_quiet()
+            let body = numbered(100_000)
+            let crawl = Stamina { slow_rate: 10_000_000, slow_window: milliseconds(100), slow_swaps: 3, ..stamina(TEST_PATIENCE) }
+            let slow: Vec<Step> = [.Hear, say("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nAccept-Ranges: bytes\r\n\r\n")]
+            trickle(mut slow, body[..50_000], 1_000, milliseconds(5))
+            slow.push(.Hear)
+            // Wherever the first one stopped, the second goes on: the server says where that is.
+            let into = dir.join("installer.exe")?
+            let done = resumed_anywhere(slow, body, into, crawl)?
+            assert done.error is .None
+            assert std.sys.Fs.read(into)? == body
+            let kept: Vec<Step> = [.Hear, say("HTTP/1.1 200 OK\r\nContent-Length: 20000\r\n\r\n")]
+            trickle(mut kept, body[..20_000], 1_000, milliseconds(15))
+            let other = dir.join("file.bin")?
+            let once = fetched([kept], other, true, crawl)?
+            assert once.error is .None
+            assert std.sys.Fs.read(other)? == body[..20_000].to_vec()
+        }
+    }
+}
+
+/// `fetched` from a server whose second connection resumes from wherever it is asked to.
+fn resumed_anywhere(move first: Vec<Step>, body: Vec<u8>, into: str, stamina: Stamina) -> Fetched needs { Http, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.tasks.Tasks, awslc.tls.Native } fails { std.sys.IoError } { fetched([first, [.HearRange(body.clone())]], into, true, stamina)? }
+
+test "a download cut short is finished from where it stopped" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let dir = std.test.TempDir.new()?
+            defer dir.close_quiet()
+            let into = dir.join("installer.exe")?
+            let body = numbered(200_000)
+            // What a run that died at 70 000 bytes left behind.
+            std.sys.Fs.write(part_of(into), body[..70_000].to_vec())?
+            std.sys.Fs.write(validator_of(into), std.bytes.of_str("\"v1\""))?
+            let done = fetched([[.Hear, partial(body, 70_000, "ETag: \"v1\"\r\n")]], into, false, Stamina {})?
+            assert done.error is .None
+            assert std.sys.Fs.read(into)? == body
+            // Progress counts the part it already had.
+            assert done.readings[done.readings.len() - 1] == (200_000, 200_000)
+            assert !std.sys.Fs.exists(part_of(into))? && !std.sys.Fs.exists(validator_of(into))?
+            for line in ["range: bytes=70000-", "if-range: \"v1\"", "accept-encoding: identity"] { assert done.heard[0].contains("\r\n$line\r\n") }
+            // It is there now, so nobody is asked.
+            assert fetched([], into, false, Stamina {})?.error is .None
+        }
+    }
+}
+
+test "a file that changes under its URL is started over, and what the server gets wrong is not kept" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let dir = std.test.TempDir.new()?
+            defer dir.close_quiet()
+            let body = numbered(10_000)
+            let fast = stamina(TEST_PATIENCE)
+            // The first run breaks, and saves what vouches for its part; the file is another one by the second.
+            let into = dir.join("latest.exe")?
+            let first = say("HTTP/1.1 200 OK\r\nContent-Length: 10000\r\nETag: \"v1\"\r\nAccept-Ranges: bytes\r\n\r\n${"x".repeat(4000)}")
+            let moved_on = fetched([[.Hear, first], [.Hear, whole(body, "ETag: \"v2\"\r\n")]], into, false, fast)?
+            assert moved_on.error is .None
+            assert moved_on.heard[1].contains("if-range: \"v1\"")
+            assert std.sys.Fs.read(into)? == body
+            // A range from somewhere else, one past the end, and more than was said.
+            for wrong in [partial(body, 3_000, ""), say("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\n\r\n")] {
+                let odd = dir.join("odd.bin")?
+                std.sys.Fs.write(part_of(odd), body[..4_000].to_vec())?
+                let done = fetched([[.Hear, wrong.clone()], [.Hear, whole(body, "")]], odd, true, fast)?
+                assert done.error is .None
+                assert !done.heard[1].contains("\r\nrange:")
+                assert std.sys.Fs.read(odd)? == body
+                std.sys.Fs.remove(odd)?
+            }
+        }
+    }
+}
+
+test "what cannot go better is not tried again" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let dir = std.test.TempDir.new()?
+            defer dir.close_quiet()
+            let into = dir.join("a.bin")?
+            let gone = fetched([[.Hear, say("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")]], into, true, stamina(TEST_PATIENCE))?
+            assert gone.error is .Some(.Failed(why)) && why.ends_with("/t: http status: 404")
+            let busy = say("HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            let still = fetched([[.Hear, busy.clone()], [.Hear, busy.clone()], [.Hear, busy]], into, true, stamina(TEST_PATIENCE))?
+            assert still.error is .Some(.Failed(why)) && why.starts_with("the download of a.bin stopped at 0 bytes after 3 attempts: http://localhost:") && why.ends_with("/t: http status: 503")
+            // A folder where the file should go.
+            std.sys.Fs.make_dir_all("${part_of(into)}/x")?
+            let blocked = fetched([[.Hear, ok("x")]], into, true, stamina(TEST_PATIENCE))?
+            assert blocked.error is .Some(.Failed(why)) && why.starts_with("could not write ")
+            let cancel = Cancel.new()
+            defer cancel.release()
+            cancel.cancel()
+            assert (try download(Download { url: "http://localhost:1/", into }, Stamina {}, cancel) { _, _ => }).err() == .Some(.Cancelled)
+        }
+    }
+}

@@ -1,0 +1,83 @@
+/// A payment's yes: the owner's own approval is taken from the platform, or the person is told where to give it.
+namespace mobile
+
+priv const PAY_TO: str = "0x52908400098527886E0F7030069857D2E4169EE7"
+
+/// A waiting payment card, as a run's head carries it; without a host it is from a daemon before approvals.
+priv fn card(request: str, network: str, amount: str, host: Option<str>) -> str {
+    let named = if host is .Some(host) { ",\"host\":\"$host\"" } else { "" }
+    "{\"role\":\"assistant\",\"text\":\"\",\"run\":\"r1\",\"paymentOffer\":{\"requestId\":\"$request\",\"status\":\"pending\",\"offer\":{\"url\":\"https://api.example.com/report\",\"payTo\":\"$PAY_TO\",\"network\":\"$network\",\"asset\":\"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913\",\"assetName\":\"USDC\",\"amountUsd\":\"$amount\",\"spentTodayUsd\":\"1.50\",\"dailyCapUsd\":\"20.00\",\"why\":\"The report costs this much.\"$named}}}"
+}
+
+priv fn wallet(network: str, unasked: str, allow: str, passkey: bool) -> Reply {
+    json("{\"network\":\"$network\",\"address\":\"0x4b1D6c2E7a2f0E93b1f2cA5d8E7aB9c0D1e2F3a4\",\"perPaymentMaxUsd\":\"5.00\",\"dailyCapUsd\":\"20.00\",\"unaskedMaxUsd\":\"$unasked\",\"allowHosts\":[$allow],\"denyHosts\":[],\"requirePasskey\":$passkey,\"spentTodayUsd\":\"1.50\",\"approvers\":[]}")
+}
+
+test "a payment's yes takes the owner's approval from the platform" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1", "sbx_other"])
+            s.daemon("sbx_1", [])
+            s.daemon("sbx_other", [])
+            // The cards waiting in the head of the agent's run, read as the board's answer sheet reads them.
+            let rows = [
+                r#"{"role":"user","text":"Buy the market report","run":"r1"}"#,
+                card("pay_host", "eip155:8453", "2.00", .Some("api.example.com")),
+                card("pay_passkey", "base-sepolia", "2.00", .Some("api.example.com")),
+                card("pay_small", "eip155:84532", "0.10", .Some("API.example.com")),
+                card("pay_refused", "eip155:8453", "3.00", .Some("data.example.org")),
+                card("pay_old", "base", "2.00", .None),
+                card("pay_skip", "eip155:8453", "2.00", .Some("api.example.com")),
+            ]
+            s.run_head("sbx_other", "cnv_pay", "[${std.text.join(rows.to_vec(), ",")}]")
+            // The owner's wallets: Base pays up to a dollar unasked and takes an approval made with the session; Base Sepolia asks for a passkey above
+            // a quarter, and pays only api.example.com unasked.
+            s.fake.holding("POST", "/rpc/wallet/status", "\"eip155:8453\"", wallet("eip155:8453", "1.00", "", false))
+            s.fake.holding("POST", "/rpc/wallet/status", "\"eip155:84532\"", wallet("eip155:84532", "0.25", "\"api.example.com\"", true))
+            s.fake.on("POST", "/rpc/wallet/approve", refusal(500, ""))
+            s.fake.holding("POST", "/rpc/wallet/approve", "pay_host", json(r#"{"approvalId":"wap_1","expiresAt":"2026-12-21T09:10:00.000Z","method":"session"}"#))
+            s.fake.holding("POST", "/rpc/wallet/approve", "pay_refused", refusal(403, r#"{"defined":false,"code":"FORBIDDEN","status":403,"message":"data.example.org is not a host this wallet pays."}"#))
+            s.fake.on("POST", "/sbx_other/agent/reply", json(r#"{"ok":true}"#))
+            s.sign_in()
+            let asks = s.call(.PendingAsks { sandbox: .Some("sbx_other"), agent: "cnv_pay" })
+            assert asks is .Asks { asks } && asks.len() == 6
+
+            // Approved on the platform, and the reply carries the approval.
+            assert s.call(offered("pay_host", true)) == .Done
+            // A passkey wallet: nothing goes, and the person is told where the yes is given.
+            let web = s.call(offered("pay_passkey", true))
+            assert web is .Failed { message, code } && code == .Some("WALLET_APPROVE_ON_WEB") && message.contains("passkey") && message.contains("on the web")
+            // ...but a payment that wallet makes unasked goes as a plain yes.
+            assert s.call(offered("pay_small", true)) == .Done
+            // The platform refuses the approval: nothing goes, and its code reaches the app.
+            assert s.call(offered("pay_refused", true)) is .Failed { code, .. } && code == .Some("FORBIDDEN")
+            // A card from a daemon before approvals, and a skip: as they always went, the platform never asked.
+            assert s.call(offered("pay_old", true)) == .Done
+            assert s.call(offered("pay_skip", false)) == .Done
+
+            // The approval names the sandbox by its platform id, the card by its request id, and the payment as the card showed it.
+            let approvals = s.fake.asked("/rpc/wallet/approve")
+            assert approvals.len() == 2
+            assert approvals[0].body == "{\"sandboxId\":\"sbx_other\",\"item\":\"pay_host\",\"subject\":{\"kind\":\"payment\",\"network\":\"eip155:8453\",\"payTo\":\"$PAY_TO\",\"amountUsd\":\"2.00\",\"host\":\"api.example.com\"}}"
+            assert approvals[0].header("cookie") == COOKIE
+            assert approvals[0].header("origin") == "https://app.test"
+            // Each wallet is read once and kept, and once more for the yes after a refusal.
+            assert s.fake.count("/rpc/wallet/status") == 2
+            let replies = s.fake.asked("/sbx_other/agent/reply").map({ one => one.body.clone() })
+            assert replies == [
+                r#"{"kind":"payment_offer","requestId":"pay_host","approve":true,"approvalId":"wap_1"}"#,
+                r#"{"kind":"payment_offer","requestId":"pay_small","approve":true}"#,
+                r#"{"kind":"payment_offer","requestId":"pay_old","approve":true}"#,
+                r#"{"kind":"payment_offer","requestId":"pay_skip","approve":false}"#,
+            ]
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+priv fn offered(request: str, accept: bool) -> mobile.bridge.Request {
+    .Answer { answer: .Offer { request_id: request.clone(), offer: .Payment, accept }, sandbox: .Some("sbx_other") }
+}

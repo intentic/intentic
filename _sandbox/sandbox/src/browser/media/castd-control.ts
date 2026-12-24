@@ -4,7 +4,7 @@ import { z } from "zod";
 
 /* castd's control routes, asked on its Unix socket: the daemon's side of `GET /health`, `GET /geometry`, `POST /pin`,
    `POST /unpin`, `POST /crop`, `GET /screenshot`, `GET /wait`, `POST /record/start|stop` and `POST /viewers/drop`
-   (castd's src/server.rs, record.rs, wait.rs). They need no token: the socket file's 0600 is their guard, and netd never relays a path that
+   (castd's cast-server/src/server.blood, records.blood, wait.blood). They need no token: the socket file's 0600 is their guard, and netd never relays a path that
    reaches them (only the media path's upgrade). */
 
 // One answer off castd's control socket: its status, its body as bytes (a PNG, an MP4) and as text, and the headers a
@@ -89,7 +89,7 @@ export interface CastShot {
 
 // Past what castd waits itself, so its own timeout answers rather than this socket's.
 const WAIT_SLACK_MS = 2_000;
-// A pin, an unpin and a crop answer once the new size is in effect, castd waiting up to 3 s for it (server.rs
+// A pin, an unpin and a crop answer once the new size is in effect, castd waiting up to 3 s for it (controls.blood
 // APPLY_WITHIN): asked for longer, so a resize that is slow under load is not read as no castd at all, which a crop
 // answers by starting castd again under every viewer.
 const APPLY_MS = 3_000 + WAIT_SLACK_MS;

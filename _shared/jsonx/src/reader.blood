@@ -1,0 +1,618 @@
+/// The cursor every `Json.read` moves. It reads the text once, front to back, and goes back only for a tag that is not
+/// the first key, a flattened field and an untagged enum.
+///
+/// serde reads in two ways, and which one applies is visible to a peer. A plain struct is read straight from the text:
+/// a key it does not know is skipped with the grammar checked and nothing else, at any depth. A tagged or untagged enum
+/// and a struct with a flattened field are read through a copy of the whole value: there every string must be sound
+/// Unicode, every number in range and every level counted, known key or not. [[Mode]] says which one is on.
+namespace jsonx
+
+/// Containers a value may nest, as serde_json counts them: the 128th level is refused.
+pub const MAX_DEPTH: u32 = 128
+
+/// The value of a tag that was not written as a number.
+priv const NO_INDEX: u64 = 0xffff_ffff_ffff_ffff
+
+/// Why a text was refused.
+@derive(Eq, Show)
+pub enum Why {
+    /// The text is not JSON at this place, or holds something serde does not take.
+    Syntax { what: str }
+    /// The value is JSON, but not the kind the type wants.
+    Expected { what: str }
+    /// A field the type needs is not there.
+    Missing { field: str }
+    /// A field is there twice.
+    Twice { field: str }
+    /// A tag or a unit name no variant has.
+    UnknownVariant
+    /// A key the type does not have, where the type refuses those.
+    UnknownField
+    /// A number outside the type's range.
+    OutOfRange
+    /// Past [[MAX_DEPTH]].
+    TooDeep
+}
+
+/// A refused text: the byte it stopped at and why. The place is where the reader stood, not always the wrong byte.
+@derive(Eq, Show)
+pub struct Bad {
+    pub at: u64
+    pub why: Why
+}
+
+/// The reason in words. The words are this package's, not serde's.
+pub fn Bad.reason(b: Bad) -> str {
+    match b.why {
+        .Syntax { what } => what.clone(),
+        .Expected { what } => "expected $what",
+        .Missing { field } => "missing field `$field`",
+        .Twice { field } => "duplicate field `$field`",
+        .UnknownVariant => "unknown variant",
+        .UnknownField => "unknown field",
+        .OutOfRange => "number out of range",
+        .TooDeep => "nested too deep",
+    }
+}
+
+/// The reason with the line and column of `text` it is about, both from 1.
+pub fn Bad.describe(b: Bad, text: [u8]) -> str {
+    let line: u64 = 1
+    let start: u64 = 0
+    let end: u64 = if b.at < text.len() { b.at } else { text.len() }
+    for i in 0..end {
+        if text[i] == '\n' {
+            line += 1
+            start = i + 1
+        }
+    }
+    let reason: str = b.reason()
+    let column: u64 = end - start + 1
+    "$reason at line $line column $column"
+}
+
+/// How serde would be reading here.
+@derive(Copy)
+priv enum Mode {
+    /// Straight from the text.
+    Direct
+    /// From a copy of the value that is used up.
+    Kept
+    /// From a copy that is only lent, because another variant may be tried on it. It takes `null` alone for no value, where
+    /// the other takes `{}` too.
+    Lent
+}
+
+/// A key an outer type has read itself, hidden from the type that shares the object. `place` is where a tag was found,
+/// which may be there once; `ANYWHERE` for a key that was counted already.
+priv struct Hidden {
+    priv object: u64
+    priv key: str
+    priv place: u64
+}
+
+priv const NOWHERE: u64 = 0
+priv const ANYWHERE: u64 = 0xffff_ffff_ffff_ffff
+
+pub struct Reader {
+    priv at: u64
+    priv depth: u32
+    priv mode: Mode
+    /// The key or name read last: its bytes in `src`, or its decoded text when it was written with escapes.
+    priv key_from: u64
+    priv key_to: u64
+    priv key_escaped: bool
+    priv key_text: std.bytes.Bytes
+    priv key_index: u64
+    priv hidden: Vec<Hidden>
+    /// A list whose first item was the tag, for the variant's one value to go on with.
+    priv resumed: Option<Open>
+}
+
+/// An object or a list being read: where it starts, which of the two it is, and what to put back when it ends.
+@derive(Copy)
+pub struct Open {
+    priv start: u64
+    pub list: bool
+    priv any: bool
+    priv mode: Mode
+    priv tag_read: bool
+}
+
+/// A place to go back to.
+@derive(Copy)
+pub struct Mark {
+    priv at: u64
+    priv depth: u32
+    priv mode: Mode
+    priv hidden: u64
+}
+
+/// A number as serde_json types it: a whole number that fits is an integer, everything else a double. `-0` is a double.
+@derive(Copy)
+pub enum Num {
+    U { value: u64 }
+    I { value: i64 }
+    F { value: f64 }
+}
+
+pub fn Reader.new() -> Reader {
+    Reader {
+        at: 0
+        depth: MAX_DEPTH
+        mode: .Direct
+        key_from: 0
+        key_to: 0
+        key_escaped: false
+        key_text: std.bytes.Bytes.with_capacity(0)
+        key_index: NO_INDEX
+        hidden: []
+        resumed: .None
+    }
+}
+
+/// The byte of the text the reader stands at: where a type that reads itself says a value was refused.
+pub fn Reader.place(r: Reader) -> u64 { r.at }
+
+/// Only white space may be left.
+pub fn Reader.finish(mut r: Reader, src: [u8]) fails { Bad } {
+    let at: u64 = std.json.skip_ws(src, r.at)
+    if at != src.len() { fail syntax(at, "trailing characters") }
+}
+
+priv fn syntax(at: u64, what: str) -> Bad {
+    Bad { at, why: .Syntax { what: what.clone() } }
+}
+
+@cold
+priv fn expected(r: Reader, src: [u8], at: u64, what: str) -> Bad {
+    if at >= src.len() { return syntax(at, "the text ends inside a value") }
+    Bad { at, why: .Expected { what: what.clone() } }
+}
+
+/// Moves to the next byte that is not white space and gives it, or 0 at the end of the text.
+@inline
+priv fn peek(mut r: Reader, src: [u8]) -> u8 {
+    let at: u64 = r.at
+    if at < src.len() && src[at] > ' ' { return src[at] }
+    at = std.json.skip_ws(src, at)
+    r.at = at
+    if at < src.len() { src[at] } else { 0 }
+}
+
+@inline
+priv fn down(mut r: Reader) fails { Bad } {
+    if r.depth <= 1 { fail Bad { at: r.at, why: .TooDeep } }
+    r.depth -= 1
+}
+
+/// Whether the bytes at `r.at` are `word`, moving past them.
+@inline
+priv fn word(mut r: Reader, src: [u8], w: str) -> bool {
+    let n: u64 = w.len()
+    if src.len() - r.at < n || !std.bytes.eq(src[r.at..r.at + n], w) { return false }
+    r.at += n
+    true
+}
+
+pub fn Reader.is_null(mut r: Reader, src: [u8]) -> bool {
+    peek(mut r, src) == 'n' && word(mut r, src, "null")
+}
+
+pub fn Reader.bool(mut r: Reader, src: [u8]) -> bool fails { Bad } {
+    let c: u8 = peek(mut r, src)
+    if c == 't' && word(mut r, src, "true") { return true }
+    if c == 'f' && word(mut r, src, "false") { return false }
+    fail expected(r, src, r.at, "true or false")
+}
+
+/// The end of the string at `at`, which is its `"`, and whether it holds an escape. Raw control bytes, bad UTF-8, unknown
+/// escapes and half a surrogate pair are refused, as serde_json refuses them in a string it keeps.
+@inline
+priv fn string_span(r: Reader, src: [u8], at: u64) -> std.json.StringSpan fails { Bad } {
+    match std.json.scan_string_span(src, at, .Reject) {
+        .Some(span) => span,
+        .None => fail syntax(at, "malformed string"),
+    }
+}
+
+/// Appends the text of the escaped string body `src[from..to]`, which [[string_span]] has accepted.
+priv fn unescape(src: [u8], from: u64, to: u64, mut out: std.bytes.Bytes) {
+    let i: u64 = from
+    while i < to {
+        let stop: u64 = i
+        while stop < to && src[stop] != '\\' { stop += 1 }
+        out.push_bytes(src[i..stop])
+        if stop >= to { return }
+        match std.json.decode_escape_at(src, stop, .Reject) {
+            .Some(e) => {
+                let _: u64 = out.push_scalar(e.cp)
+                i = e.next
+            },
+            .None => return,
+        }
+    }
+}
+
+pub fn Reader.text(mut r: Reader, src: [u8]) -> str fails { Bad } {
+    if peek(mut r, src) != '"' { fail expected(r, src, r.at, "a string") }
+    let at: u64 = r.at
+    let span: std.json.StringSpan = string_span(r, src, at)?
+    r.at = span.end
+    let body: [u8] = src[at + 1..span.end - 1]
+    if !span.has_escape {
+        return std.bytes.to_str(body) ?? fail syntax(at, "malformed string")
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(body.len())
+    unescape(src, at + 1, span.end - 1, mut out)
+    out.into_str() ?? fail syntax(at, "malformed string")
+}
+
+/// Reads the string at `r.at` into the key slots, without copying one that has no escapes.
+priv fn name(mut r: Reader, src: [u8]) fails { Bad } {
+    let at: u64 = r.at
+    let span: std.json.StringSpan = string_span(r, src, at)?
+    r.at = span.end
+    r.key_from = at + 1
+    r.key_to = span.end - 1
+    r.key_escaped = span.has_escape
+    r.key_index = NO_INDEX
+    if span.has_escape {
+        r.key_text.clear()
+        unescape(src, at + 1, span.end - 1, mut r.key_text)
+    }
+}
+
+/// Whether the key read last is `want`.
+@inline
+pub fn Reader.is(r: Reader, src: [u8], want: str) -> bool {
+    if r.key_escaped { return std.bytes.eq(r.key_text, want) }
+    r.key_to - r.key_from == want.len() && std.bytes.eq(src[r.key_from..r.key_to], want)
+}
+
+/// Whether the tag or name read last is the variant `want`, which is the enum's `index`th. serde takes the position for the
+/// name where it reads the tag from a kept copy.
+@inline
+pub fn Reader.is_variant(r: Reader, src: [u8], want: str, index: u64) -> bool {
+    if r.key_index != NO_INDEX { return r.key_index == index }
+    r.is(src, want)
+}
+
+/// The key or name read last, as text.
+pub fn Reader.key(r: Reader, src: [u8]) -> str {
+    let text: str = if r.key_escaped { r.key_text.to_str() ?? "" } else { std.bytes.to_str(src[r.key_from..r.key_to]) ?? "" }
+    text
+}
+
+pub fn Reader.mark(r: Reader) -> Mark {
+    Mark { at: r.at, depth: r.depth, mode: r.mode, hidden: r.hidden.len() }
+}
+
+pub fn Reader.back(mut r: Reader, m: Mark) {
+    r.at = m.at
+    r.depth = m.depth
+    r.mode = m.mode
+    r.hidden.truncate(m.hidden)
+}
+
+/// Checks the whole value at the cursor as serde does when it keeps a copy, and stays in front of it. The answer is for
+/// [[Reader.release]].
+pub fn Reader.keep(mut r: Reader, src: [u8]) -> Mark fails { Bad } {
+    let m: Mark = r.mark()
+    skip_kept(mut r, src)?
+    r.back(m)
+    r.mode = .Lent
+    m
+}
+
+/// Goes on from here as before the [[Reader.keep]] that gave `m`.
+pub fn Reader.release(mut r: Reader, m: Mark) { r.mode = m.mode }
+
+// ── Objects and lists ───────────────────────────────────────────────────────────────────────
+
+/// Opens the object or the list at the cursor. serde takes a struct as a list of its fields in order, too.
+pub fn Reader.open(mut r: Reader, src: [u8]) -> Open fails { Bad } {
+    if r.resumed is .Some(o) {
+        r.resumed = .None
+        return o
+    }
+    let c: u8 = peek(mut r, src)
+    if c != '{' && c != '[' { fail expected(r, src, r.at, "an object") }
+    down(mut r)?
+    let start: u64 = r.at
+    r.at = start + 1
+    Open { start, list: c == '[', any: false, mode: r.mode, tag_read: false }
+}
+
+/// Opens the object at the cursor, where a list will not do.
+pub fn Reader.open_object(mut r: Reader, src: [u8]) -> Open fails { Bad } {
+    if peek(mut r, src) != '{' || r.resumed is .Some(_) { fail expected(r, src, r.at, "an object") }
+    r.open(src)?
+}
+
+/// Opens the list at the cursor.
+pub fn Reader.open_list(mut r: Reader, src: [u8]) -> Open fails { Bad } {
+    if peek(mut r, src) != '[' && r.resumed is .None { fail expected(r, src, r.at, "a list") }
+    r.open(src)?
+}
+
+/// Moves to the next item of the list, or past its end.
+@inline
+pub fn Reader.item(mut r: Reader, src: [u8], mut o: Open) -> bool fails { Bad } {
+    let c: u8 = peek(mut r, src)
+    if c == ']' {
+        r.at += 1
+        r.depth += 1
+        r.mode = o.mode
+        return false
+    }
+    if o.any {
+        if c != ',' { fail syntax(r.at, "expected `,` or `]`") }
+        r.at += 1
+        if peek(mut r, src) == ']' { fail syntax(r.at, "trailing comma") }
+    }
+    o.any = true
+    true
+}
+
+/// Moves to the value of the object's next key, or past its end. The key is then what [[Reader.is]] compares.
+@inline
+pub fn Reader.next(mut r: Reader, src: [u8], mut o: Open) -> bool fails { Bad } {
+    loop {
+        if !next_key(mut r, src, mut o)? { return false }
+        if r.hidden.len() == 0 || !is_hidden(mut r, src, o.start)? { return true }
+        skip_kept(mut r, src)?
+    }
+}
+
+@inline
+priv fn next_key(mut r: Reader, src: [u8], mut o: Open) -> bool fails { Bad } {
+    let c: u8 = peek(mut r, src)
+    if c == '}' {
+        r.at += 1
+        r.depth += 1
+        r.mode = o.mode
+        return false
+    }
+    if o.any {
+        if c != ',' { fail syntax(r.at, "expected `,` or `}`") }
+        r.at += 1
+        c = peek(mut r, src)
+    }
+    if c != '"' { fail syntax(r.at, "expected a key") }
+    o.any = true
+    name(mut r, src)?
+    if peek(mut r, src) != ':' { fail syntax(r.at, "expected `:`") }
+    r.at += 1
+    true
+}
+
+priv fn is_hidden(mut r: Reader, src: [u8], object: u64) -> bool fails { Bad } {
+    for i in 0..r.hidden.len() {
+        if r.hidden[i].object != object || !r.is(src, r.hidden[i].key) { continue }
+        let place: u64 = r.hidden[i].place
+        if place == NOWHERE { r.hidden[i].place = r.at } else if place != ANYWHERE && place != r.at {
+            fail Bad { at: r.at, why: .Twice { field: r.hidden[i].key.clone() } }
+        }
+        return true
+    }
+    false
+}
+
+/// The list form of a struct must end where its fields do.
+pub fn Reader.end_list(mut r: Reader, src: [u8], mut o: Open) fails { Bad } {
+    if r.item(src, mut o)? { fail expected(r, src, r.at, "fewer items") }
+}
+
+/// Skips the value of a key the type does not have.
+@inline
+pub fn Reader.skip(mut r: Reader, src: [u8]) fails { Bad } {
+    if !(r.mode is .Direct) { skip_kept(mut r, src)? } else { skip_unread(mut r, src)? }
+}
+
+/// Skips the value of a key that a flattened field may want: all of it is checked.
+pub fn Reader.skip_checked(mut r: Reader, src: [u8]) fails { Bad } { skip_kept(mut r, src)? }
+
+/// Goes back to the start of the object `o` with `keys` hidden, for the type flattened into it, and gives the place the
+/// object ended so that the caller can go on from there.
+pub fn Reader.flatten(mut r: Reader, o: Open, keys: [str]) -> Mark {
+    let after: Mark = r.mark()
+    for key in keys {
+        r.hidden.push(Hidden { object: o.start, key: key.clone(), place: ANYWHERE })
+    }
+    r.at = o.start
+    r.mode = .Kept
+    after
+}
+
+// ── Tagged enums ────────────────────────────────────────────────────────────────────────────
+
+/// Opens an internally tagged enum and reads its tag, which [[Reader.is_variant]] then compares. A tag that is the first
+/// key is read in passing; for one further on, the object is checked up to its end and then read from its start again.
+pub fn Reader.open_tagged(mut r: Reader, src: [u8], tag: str) -> Open fails { Bad } {
+    let o: Open = r.open(src)?
+    let nested: Mode = r.mode
+    r.mode = .Kept
+    if o.list {
+        if !r.item(src, mut o)? { fail Bad { at: r.at, why: .Missing { field: tag.clone() } } }
+        tag_value(mut r, src, nested)?
+        return o
+    }
+    let begin: Mark = r.mark()
+    if !r.next(src, mut o)? { fail Bad { at: r.at, why: .Missing { field: tag.clone() } } }
+    if r.is(src, tag) {
+        tag_value(mut r, src, nested)?
+        o.tag_read = true
+        return o
+    }
+    skip_kept(mut r, src)?
+    let found: Option<Mark> = .None
+    while r.next(src, mut o)? {
+        if r.is(src, tag) {
+            if found is .Some(_) { fail Bad { at: r.at, why: .Twice { field: tag.clone() } } }
+            r.mode = .Kept
+            found = .Some(r.mark())
+        }
+        skip_kept(mut r, src)?
+    }
+    let .Some(place) = found else { fail Bad { at: r.at, why: .Missing { field: tag.clone() } } }
+    r.back(place)
+    tag_value(mut r, src, nested)?
+    r.back(begin)
+    Open { start: o.start, list: false, any: false, mode: o.mode, tag_read: false }
+}
+
+/// Reads a tag's value into the key slots.
+priv fn tag_value(mut r: Reader, src: [u8], nested: Mode) fails { Bad } {
+    let c: u8 = peek(mut r, src)
+    if c == '"' {
+        name(mut r, src)?
+        return
+    }
+    if !(nested is .Direct) && c >= '0' && c <= '9' {
+        if r.number(src)? is .U(n) {
+            r.key_index = n
+            return
+        }
+    }
+    fail expected(r, src, r.at, "a variant name")
+}
+
+/// [[Reader.next]] for a tagged enum: the tag itself is passed over, and refused when it comes twice.
+@inline
+pub fn Reader.next_tagged(mut r: Reader, src: [u8], mut o: Open, tag: str) -> bool fails { Bad } {
+    loop {
+        if !r.next(src, mut o)? { return false }
+        if !r.is(src, tag) { return true }
+        if o.tag_read { fail Bad { at: r.at, why: .Twice { field: tag.clone() } } }
+        skip_kept(mut r, src)?
+    }
+}
+
+/// The rest of a variant without fields: other keys are passed over, more items are refused.
+pub fn Reader.end_unit(mut r: Reader, src: [u8], mut o: Open, tag: str) fails { Bad } {
+    if o.list { return r.end_list(src, mut o)? }
+    while r.next_tagged(src, mut o, tag)? { skip_kept(mut r, src)? }
+}
+
+/// Goes back to the start of the tagged object `o`, with the tag hidden, for the one value a variant holds. In a list the
+/// value is what comes after the tag.
+pub fn Reader.untag(mut r: Reader, o: Open, tag: str) {
+    if o.list {
+        r.resumed = .Some(o)
+        return
+    }
+    r.hidden.push(Hidden { object: o.start, key: tag.clone(), place: NOWHERE })
+    r.at = o.start
+    r.depth += 1
+}
+
+/// Goes on after the value [[Reader.untag]] was for.
+pub fn Reader.retag(mut r: Reader, src: [u8], o: Open) fails { Bad } {
+    if r.resumed is .Some(_) { fail expected(r, src, r.at, "an object") }
+    if !o.list { r.hidden.truncate(r.hidden.len() - 1) }
+    r.mode = o.mode
+}
+
+/// What is known of an adjacently tagged enum before its content is read.
+@derive(Copy)
+pub struct Adjacent {
+    /// Whether the content is there.
+    pub content: bool
+    priv end: Mark
+}
+
+/// Finds the tag and the content of an adjacently tagged enum and stands in front of the content, with the tag for
+/// [[Reader.is_variant]] to compare.
+pub fn Reader.open_adjacent(mut r: Reader, src: [u8], tag: str, content: str, strict: bool) -> Adjacent fails { Bad } {
+    let nested: Mode = r.mode
+    let o: Open = r.open(src)?
+    let tag_at: Option<Mark> = .None
+    let content_at: Option<Mark> = .None
+    if o.list {
+        if r.item(src, mut o)? {
+            tag_at = .Some(r.mark())
+            r.skip(src)?
+            if !r.item(src, mut o)? { fail expected(r, src, r.at, "the content") }
+            content_at = .Some(r.mark())
+            r.skip(src)?
+            r.end_list(src, mut o)?
+        }
+    } else {
+        while r.next(src, mut o)? {
+            if r.is(src, tag) {
+                if tag_at is .Some(_) { fail Bad { at: r.at, why: .Twice { field: tag.clone() } } }
+                tag_at = .Some(r.mark())
+                r.skip(src)?
+            } else if r.is(src, content) {
+                if content_at is .Some(_) { fail Bad { at: r.at, why: .Twice { field: content.clone() } } }
+                // Content in front of its tag is kept until the tag says what it is.
+                if tag_at is .None { r.mode = .Kept }
+                content_at = .Some(r.mark())
+                r.skip(src)?
+                r.mode = nested
+            } else {
+                if strict { fail Bad { at: r.at, why: .UnknownField } }
+                r.skip(src)?
+            }
+        }
+    }
+    let end: Mark = r.mark()
+    let .Some(place) = tag_at else { fail Bad { at: r.at, why: .Missing { field: tag.clone() } } }
+    r.back(place)
+    // In a list the tag is a name, in an object it is a variant of its own and may be written as one.
+    if o.list { tag_value(mut r, src, nested)? } else if !r.variant(src)? { r.end_variant(src, true)? }
+    match content_at {
+        .Some(m) => {
+            r.back(m)
+            Adjacent { content: true, end }
+        },
+        .None => Adjacent { content: false, end },
+    }
+}
+
+/// Goes on after the enum once its content is read.
+pub fn Reader.end_adjacent(mut r: Reader, a: Adjacent) {
+    r.back(a.end)
+}
+
+/// Reads the name of an externally tagged variant for [[Reader.is_variant]] to compare, and says whether it stood alone:
+/// `"name"`. After the other form, `{"name":`, the cursor is in front of the value and [[Reader.end_variant]] closes it.
+pub fn Reader.variant(mut r: Reader, src: [u8]) -> bool fails { Bad } {
+    let c: u8 = peek(mut r, src)
+    if c == '"' {
+        name(mut r, src)?
+        return true
+    }
+    if c != '{' { fail expected(r, src, r.at, "a variant name") }
+    down(mut r)?
+    r.at += 1
+    if peek(mut r, src) != '"' { fail expected(r, src, r.at, "a variant name") }
+    name(mut r, src)?
+    if peek(mut r, src) != ':' { fail syntax(r.at, "expected `:`") }
+    r.at += 1
+    false
+}
+
+/// Closes `{"name": …}`, after reading the `null` a variant without fields has for its value. A kept copy also takes `{}`.
+pub fn Reader.end_variant(mut r: Reader, src: [u8], unit: bool) fails { Bad } {
+    if unit { r.unit(src)? }
+    if peek(mut r, src) != '}' { fail expected(r, src, r.at, "one variant") }
+    r.at += 1
+    r.depth += 1
+}
+
+/// Reads `null` and nothing else.
+pub fn Reader.null(mut r: Reader, src: [u8]) fails { Bad } {
+    if !r.is_null(src) { fail expected(r, src, r.at, "null") }
+}
+
+/// Reads the value of a variant without fields.
+pub fn Reader.unit(mut r: Reader, src: [u8]) fails { Bad } {
+    if r.is_null(src) { return }
+    if r.mode is .Kept && peek(mut r, src) == '{' {
+        let o: Open = r.open_object(src)?
+        if !next_key(mut r, src, mut o)? { return }
+    }
+    fail expected(r, src, r.at, "null")
+}

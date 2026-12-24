@@ -1,0 +1,230 @@
+/// Machines of one cluster over real sockets: what they tell each other, and a request that landed on the wrong one.
+namespace ingress.edge
+
+priv const X: str = "aaaaaaaaaaaa"
+priv const Y: str = "bbbbbbbbbbbb"
+
+/// An edge that forwards to one neighbour holding `ids`, and knows it.
+priv fn beside(ids: [str], takes: bool) -> Scene needs { Theatre } fails { reactor.Failed, Unopened } {
+    let around: Around = among_others([(ids.to_vec(), takes)])?
+    let options: Options = alone()
+    options.discovery = around.discovery()
+    let s: Scene = around.open(move options)?
+    errdefer s.shut()
+    s.until("the holder to be known") { s => s.e.cluster.remote_count() == ids.len() }?
+    move s
+}
+
+/// Two neighbours and an edge that they can reach.
+priv fn among(host: str) -> Scene needs { Theatre } fails { reactor.Failed, Unopened } {
+    let around: Around = among_others([([], false), ([], false)])?
+    let options: Options = alone()
+    options.discovery = around.discovery()
+    options.this = ingress.peers.Peer { host: host.clone(), port: 7, internal_port: 8 }
+    around.open(move options)?
+}
+
+test "the host, the body and the answer cross to a peer, and the hop is marked" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = beside([ID], true)?
+        defer s.shut()
+        let host: str = host_of(ID)
+        let answer: Answer = s.send("POST", host, "/api/x?y=1", [], "hello")?
+        assert answer.status == 200 && answer.body == "served $host/api/x?y=1 body=hello"
+        assert answer.field("x-answered-by") == "peer"
+        assert s.neighbours[0].seen[0].text(ingress.cluster.HOP_HEADER) == .Some("1")
+        assert s.neighbours[0].seen[0].text("x-forwarded-for") == .Some("127.0.0.1")
+        // Every address a proxy before this machine named stays, the browser's behind them.
+        let from: Answer = s.send("GET", host, "/", [("x-forwarded-for", "203.0.113.9"), ("x-forwarded-for", "203.0.113.10")], [])?
+        assert from.field("x-seen-from") == "203.0.113.9, 203.0.113.10, 127.0.0.1"
+        // The connection to the peer is kept for the next request, for a while.
+        assert s.e.spares.len() == 1
+        s.pass(21 * SECOND)?
+        assert s.e.spares.len() == 0
+    } }
+}
+
+test "an upgrade is spliced through to a peer, and a refused one is relayed" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = beside([ID], true)?
+        defer s.shut()
+        let at: u64 = s.upgrade(host_of(ID), "/ws", "echo")?
+        assert s.callers[at].headers.text("upgrade") == .Some("echo") && s.is_echoed(at)?
+        assert s.neighbours[0].seen[0].text(ingress.cluster.HOP_HEADER) == .Some("1")
+        let declined: u64 = s.upgrade("nobody-$ID.$ZONE", "/ws", "echo")?
+        assert s.callers[declined].status == 502
+    } }
+}
+
+test "a peer that is not there is no tunnel, and is forgotten" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = beside([ID], false)?
+        defer s.shut()
+        let answer: Answer = s.get(host_of(ID), "/")?
+        assert answer.status == 502 && answer.field("x-intentic-edge") == "no-tunnel"
+        assert s.e.cluster.remote_count() == 0
+    } }
+}
+
+test "a miss is final once the hop is marked, and one that answers keeps its place" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = beside([ID], true)?
+        defer s.shut()
+        let marked: Answer = s.send("GET", host_of(ID), "/", [(ingress.cluster.HOP_HEADER, "1")], [])?
+        assert marked.status == 502 && marked.body.contains("sandbox-$ID")
+        assert s.neighbours[0].seen.len() == 0
+        assert s.get(host_of(ID), "/")?.status == 200
+        assert s.e.cluster.remote_count() == 1
+    } }
+}
+
+test "every peer hears an arrival and a departure, and the whole list from time to time" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = among("127.0.0.1")?
+        defer s.shut()
+        s.until("the greeting") { s => s.neighbours.all({ each => each.heard.len() == 1 }) }?
+        let sandbox: u64 = s.dial(X, "served")?
+        s.until("the arrival") { s => s.neighbours.all({ each => each.heard.len() == 2 }) }?
+        s.l.close_with(s.sandboxes[sandbox].stream, 1001, "")
+        s.until("the departure") { s => s.neighbours.all({ each => each.heard.len() == 3 }) }?
+        let _ = s.dial(X, "served")?
+        let _ = s.dial(Y, "served")?
+        s.settle()?
+        s.pass(31 * SECOND)?
+        for each in s.neighbours {
+            assert each.heard[0].op == .Set && each.heard[0].ids == []
+            assert each.heard[1].op == .Add && each.heard[1].ids == [X]
+            assert each.heard[2].op == .Remove && each.heard[2].ids == [X]
+            assert each.heard[1].from == ingress.peers.Peer { host: "127.0.0.1", port: 7, internal_port: 8 }
+            let last: u64 = each.heard.len() - 1
+            let ids: Vec<str> = each.heard[last].ids.clone()
+            ids.sort()
+            assert each.heard[last].op == .Set && ids == [X, Y]
+        }
+    } }
+}
+
+test "a machine with no address of its own listens and never speaks" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = among("")?
+        defer s.shut()
+        let _ = s.dial(X, "served")?
+        let holds: ingress.cluster.Holds = s.said(0, .Add, [Y], [])
+        s.tell(holds)?
+        s.pass(31 * SECOND)?
+        assert s.neighbours.all({ each => each.heard.len() == 0 })
+        assert s.e.cluster.remote_count() == 1
+    } }
+}
+
+test "a newer claim of a peer's displaces the tunnel here" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = among("127.0.0.1")?
+        defer s.shut()
+        let sandbox: u64 = s.dial(X, "served")?
+        let holds: ingress.cluster.Holds = s.said(0, .Add, [X], [])
+        s.tell(holds)?
+        s.until("the tunnel to end") { s => s.sandboxes[sandbox].ended is .Some(_) }?
+        assert s.sandboxes[sandbox].ended is .Some(.Closed { code: .Some(tunnel.DISPLACED), .. })
+        assert s.e.registry.size() == 0 && s.e.tunnels.len() == 0 && s.e.cluster.remote_count() == 1
+    } }
+}
+
+test "the internal surface answers its holds and refuses what is malformed" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = among("127.0.0.1")?
+        defer s.shut()
+        let _ = s.dial(X, "served")?
+        let path: str = ingress.cluster.HOLDS_PATH
+        let own: u64 = s.call_at(s.internal, asking("GET", "internal", path, []), [])
+        let listed: Answer = s.answer_within(own, 0)?
+        let .Ok(holds) = ingress.cluster.read_holds(listed.body) else { assert false }
+        assert holds.instance == "solo" && holds.op == .Set && holds.ids == [X] && holds.tunnels.len() == 1
+        assert holds.tunnels[0].slot == .Socket && holds.tunnels[0].instance == .None
+        assert wall_ms() - holds.tunnels[0].since < 10_000
+        let cases: Vec<(str, str, str, u16)> = [
+            ("POST", ingress.cluster.HOLDS_PATH, "not json", 400),
+            ("POST", ingress.cluster.HOLDS_PATH, r#"{"op":"add"}"#, 400),
+            ("POST", ingress.cluster.HOLDS_PATH, r#"{"from":{"host":"127.0.0.1","port":1,"internalPort":2},"instance":"a","op":"add","ids":["not-an-id"]}"#, 400),
+            ("POST", ingress.cluster.HOLDS_PATH, std.text.repeat("x", ingress.cluster.HOLDS_BYTES + 1), 413),
+            ("PUT", ingress.cluster.HOLDS_PATH, "", 405),
+            ("GET", "/tunnel/v1", "", 404),
+            ("GET", "/health", "", 200),
+        ]
+        for (method, target, body, status) in cases {
+            let at: u64 = s.call_at(s.internal, asking(method, "internal", target, []), body)
+            assert s.answer_within(at, 0)?.status == status
+        }
+        assert s.e.hearing.len() == 0
+    } }
+}
+
+/// A sandbox at `a`, asked for at `b`.
+priv fn crosses(mut a: Scene, mut b: Scene, id: str) needs { Theatre } fails { reactor.Failed, Unopened } {
+    let host: str = host_of(id)
+    let sandbox: u64 = a.dial(id, "served")?
+    until_both(mut a, mut b, "the other to learn the holder") { _, b => b.e.cluster.remote_count() == 1 }?
+    let answer: Answer = send_across(mut a, mut b, "GET", host, "/health", [])?
+    assert answer.status == 200 && answer.body == "served $host/health"
+    let seen: reactor.http1.Headers = a.last_seen(sandbox)
+    assert !seen.has(ingress.cluster.HOP_HEADER) && seen.text("x-forwarded-for") == .Some("127.0.0.1")
+    assert send_across(mut a, mut b, "GET", "preview-web-$id.$ZONE", "/", [])?.body == "served preview-web-$id.$ZONE/"
+    assert send_across(mut a, mut b, "POST", host, "/x", Vec.filled(3 << 20, 121u8))?.status == 200
+    let at: u64 = b.call_at(b.port, asking("GET", host, "/ws", [("connection", "upgrade"), ("upgrade", "echo")]), [])
+    until_both(mut a, mut b, "the upgrade") { _, b => b.callers[at].status != 0 }?
+    assert b.callers[at].status == 101 && b.l.write(b.callers[at].stream, "ping") == 4
+    until_both(mut a, mut b, "the echo") { _, b => b.callers[at].body.len() == 4 }?
+    a.l.close_with(a.sandboxes[sandbox].stream, 1001, "")
+    until_both(mut a, mut b, "the departure to be heard") { _, b => b.e.cluster.remote_count() == 0 && b.callers[at].is_over }?
+}
+
+test "the machine that was not dialled learns the holder and hands it every kind of request" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let both: Two = two()?
+        defer both.shut()
+        crosses(mut both.a, mut both.b, ID)?
+        crosses(mut both.b, mut both.a, X)?
+    } }
+}
+
+/// A sandbox moves from `a` to `b`.
+priv fn moves(mut a: Scene, mut b: Scene) needs { Theatre } fails { reactor.Failed, Unopened } {
+    let first: u64 = a.dial_as(ID, "first", "a1", "rog")?
+    until_both(mut a, mut b, "the other to learn") { _, b => b.e.cluster.remote_count() == 1 }?
+    // Another copy of it is refused there, and hears where this one runs.
+    let copy: u64 = b.dial_as(ID, "copy", "b2", "omen")?
+    assert b.refusal(copy) == 409
+    let .Some(refused) = b.sandboxes[copy].refused else { assert false }
+    assert refused.headers.text("x-intentic-holder") == .Some("rog")
+    // Its own next dial takes it along.
+    let _ = b.dial_as(ID, "second", "a1", "rog")?
+    until_both(mut a, mut b, "the first to be told") { a, _ => a.sandboxes[first].ended is .Some(_) }?
+    assert a.sandboxes[first].ended is .Some(.Closed { code: .Some(tunnel.DISPLACED), .. })
+    assert a.e.registry.size() == 0 && a.e.cluster.remote_count() == 1
+    assert send_across(mut b, mut a, "GET", host_of(ID), "/moved", [])?.body == "second ${host_of(ID)}/moved"
+}
+
+test "a sandbox that dials another machine is handed over to it" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let there: Two = two()?
+        defer there.shut()
+        moves(mut there.a, mut there.b)?
+        let back: Two = two()?
+        defer back.shut()
+        moves(mut back.b, mut back.a)?
+    } }
+}
+
+// The default public listener takes a peer's IPv6 forward, and reads callers over IPv4 as IPv4.
+test "a dual-stack listener names a caller over IPv4 by its IPv4 address" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = beside([ID], true)?
+        defer s.shut()
+        let port: u16 = s.e.listen(.Public, std.sys.SocketAddr.from_ip(.V6(std.sys.Ipv6Addr.UNSPECIFIED), 0))?
+        let four: u64 = s.call_at(port, asking("GET", host_of(ID), "/", []), [])
+        assert s.answer_within(four, 0)?.field("x-seen-from") == "127.0.0.1"
+        let stream: reactor.Stream = s.l.connect(.Ip { addr: std.sys.SocketAddr.from_ip(.V6(std.sys.Ipv6Addr.LOCALHOST), port) }, .Caller { at: s.callers.len() }, SECOND)
+        let six: u64 = s.call_on(stream, asking("GET", host_of(ID), "/", []), [])
+        assert s.answer_within(six, 0)?.field("x-seen-from") == "::1"
+    } }
+}

@@ -1,0 +1,244 @@
+/// The UDP door, told apart by ALPN: a netd presenting its grant in a hello is held as its sandbox's carrier, each request then
+/// a stream of its own, and a browser speaks HTTP/3 (`h3.blood`). It needs the certificate the TLS listener serves, since QUIC
+/// is TLS or nothing.
+namespace ingress.edge
+
+linear struct Udp { wire: tunnel.Wire, web: quic.h3.Server, config: awslc.tls.Config }
+
+/// Far above the sandboxes one machine holds, and a quarter of its memory.
+priv const LIMITS: quic.Limits = quic.Limits { connections: 50_000, handshakes: 1024, memory: 536_870_912 }
+
+/// The WebTransport sessions a browser may have on one connection.
+const SESSIONS: u64 = 8
+
+pub fn Edge.listen_udp(mut e: Edge, address: std.sys.SocketAddr) -> std.sys.SocketAddr needs { World } fails { Unopened } {
+    if e.terminating.len() == 0 { fail Unopened { why: "QUIC needs a certificate" } }
+    let config: awslc.tls.Config = awslc.tls.Config.server_with(e.certificates, awslc.tls.ServerOptions { alpn: [tunnel.quic.ALPN, quic.h3.ALPN] }) catch { refused => fail Unopened { why: refused.message } }
+    errdefer config.release()
+    let web: quic.h3.Server = quic.h3.Server.new(quic.h3.Config { sessions: SESSIONS }) catch { refusal => fail Unopened { why: "HTTP/3: $refusal" } }
+    let wire: tunnel.Wire = tunnel.Wire.open(mut e.l, address, LIMITS, .Wire) catch {
+        reactor.Failed { kind } => fail Unopened { why: "listening for UDP at ${address.text()}: $kind" },
+        refusal => fail Unopened { why: "QUIC: $refusal" },
+    }
+    errdefer wire.close(mut e.l)
+    wire.endpoint.serve(config, tunnel.quic.transport()) catch { refusal => fail Unopened { why: "QUIC: $refusal" } }
+    let bound: std.sys.SocketAddr = wire.address()
+    e.udp.push(Udp { wire: move wire, web: move web, config: move config })
+    bound
+}
+
+fn Udp.close(move u: Udp, mut l: reactor.Loop<ingress.Who, ingress.Told>) needs { World } {
+    let Udp { wire, config, .. } = move u
+    wire.close(mut l)
+    config.release()
+}
+
+/// Says goodbye to whoever is left, a browser that is.
+fn Udp.leave(mut u: Udp, mut l: reactor.Loop<ingress.Who, ingress.Told>) needs { World } {
+    u.wire.endpoint.close_all(tunnel.quic.AWAY, "going away", l.now())
+    u.wire.flush(mut l)
+}
+
+fn Udp.hand_over(mut u: Udp, mut l: reactor.Loop<ingress.Who, ingress.Told>, conn: quic.Conn, stream: u64, who: ingress.Who) -> reactor.Stream needs { World } {
+    u.wire.hand_over(mut l, conn, stream, who, b"")
+}
+
+/// Whether what happened was a browser's.
+priv fn Udp.take(mut u: Udp, event: quic.Event, now: u64) -> bool needs { World } { u.web.take(mut u.wire.endpoint, event, now) }
+
+priv fn Udp.next(mut u: Udp, mut l: reactor.Loop<ingress.Who, ingress.Told>) -> Option<quic.Event> needs { World } { u.wire.poll(mut l) }
+
+/// Deals with what came by UDP.
+fn Edge.hear_udp(mut e: Edge) needs { World } {
+    if e.udp.len() == 0 { return }
+    while e.udp[0].next(mut e.l) is .Some(event) {
+        if e.udp[0].take(event, e.l.now()) { continue }
+        match event {
+            .Connected { conn } => e.on_netd(conn),
+            .Stream { conn, stream, change } => e.on_netd_stream(conn, stream, change),
+            .Closed { conn, ending } => e.on_netd_gone(conn, ending_text(ending)),
+            // A probe may have waited for it.
+            .Streams { conn, unidirectional } => if !unidirectional { e.on_netd_room(conn) },
+            .Datagram { .. } | .Moved { .. } => (),
+        }
+    }
+    while e.udp[0].web.poll() is .Some(event) { e.on_web(move event) }
+}
+
+/// Ends a QUIC connection from here, and what is known of it.
+fn Edge.hang_up(mut e: Edge, conn: quic.Conn, code: u64, reason: str) needs { World } {
+    if e.netds.remove(conn) is .Some(netd) { e.l.forget(netd.timer) }
+    e.udp[0].wire.hang_up(mut e.l, conn, code, reason)
+}
+
+/// Why a connection ended, in the words the log has always used.
+priv fn ending_text(ending: quic.Ending) -> str {
+    match ending {
+        .Application { code, reason } => if reason == "" { "closed by peer: $code" } else { "closed by peer: $reason (code $code)" },
+        .Transport { code, reason } => if reason == "" { "aborted by peer: $code" } else { "aborted by peer: $reason (code $code)" },
+        .Reset => "reset by peer",
+        .TimedOut | .HandshakeTimedOut => "timed out",
+        .NoVersion => "the peer speaks no version of QUIC this does",
+        .Failed { reason, .. } => reason.clone(),
+    }
+}
+
+/// The connection a held tunnel is, when it is one.
+fn Edge.conn_of(e: Edge, number: u64) -> Option<quic.Conn> {
+    let .Some(held) = e.tunnels.get_view(number) else { return .None }
+    if held.carrier is .Quic { conn } { .Some(conn) } else { .None }
+}
+
+priv fn Edge.on_netd(mut e: Edge, conn: quic.Conn) needs { World } {
+    let remote: str = if (try e.udp[0].wire.endpoint.remote(conn)).ok() is .Some(at) { canonical(at).text() } else { "an unknown address" }
+    let timer: reactor.Timer = e.l.timer(.NetdDue { conn })
+    e.keep(conn, Netd.new(conn, remote, timer, e.l.now()), .Nothing)
+}
+
+priv fn Edge.on_netd_stream(mut e: Edge, conn: quic.Conn, stream: u64, change: quic.Change) needs { World } {
+    let .Some(netd) = e.netds.remove(conn) else { return }
+    if netd.is_held() && !netd.asks_by(stream) && !change.opened {
+        e.netds.insert(conn, move netd)
+        e.on_beside(conn, stream)
+        return
+    }
+    let then: Then = netd.hear(mut e.udp[0].wire.endpoint, conn, stream, change, e.l.now())
+    e.keep(conn, move netd, move then)
+}
+
+/// The time a stage has is over.
+fn Edge.on_netd_due(mut e: Edge, conn: quic.Conn) needs { World } {
+    let .Some(netd) = e.netds.remove(conn) else { return }
+    let then: Then = netd.on_time(mut e.udp[0].wire.endpoint, conn, e.l.now())
+    e.keep(conn, move netd, move then)
+}
+
+/// The netd grants another stream.
+priv fn Edge.on_netd_room(mut e: Edge, conn: quic.Conn) needs { World } {
+    let .Some(netd) = e.netds.remove(conn) else { return }
+    let then: Then = netd.on_room(mut e.udp[0].wire.endpoint, conn)
+    e.keep(conn, move netd, move then)
+}
+
+/// Goes on with a netd after something happened to it.
+priv fn Edge.keep(mut e: Edge, conn: quic.Conn, move netd: Netd, move then: Then) needs { World } {
+    if netd.due() is .Some(due) { e.l.arm(netd.timer, due.saturating_sub(e.l.now())) } else { e.l.disarm(netd.timer) }
+    let (id, remote, number): (str, str, u64) = (netd.id.clone(), netd.remote.clone(), netd.tunnel)
+    e.netds.insert(conn, move netd)
+    match move then {
+        .Nothing => (),
+        .Introduced => e.on_hello(conn),
+        .Acknowledged => e.hold_quic(conn, id, remote),
+        .Unheard => {
+            ingress.log.info("QUIC tunnel not registered: its netd did not acknowledge the hello", [ingress.log.bare("sandbox", id), ingress.log.bare("remote", remote)])
+            e.hang_up(conn, 0, "no acknowledgement")
+        },
+        .Over { code, reason } => e.hang_up(conn, code, reason),
+        .Proven => {
+            e.registry.prove(id, ingress.registry.Tunnel { id: number })
+            let now: u64 = e.l.now()
+            if e.tunnels.index_of_opt(number) is .Some(i) {
+                e.tunnels.with_value_mut(i) { held =>
+                    let heard: tunnel.Heard = held.heard ?? tunnel.Heard.new(now)
+                    heard.answer(now)
+                    held.heard = .Some(heard)
+                }
+            }
+        },
+        .Demote { why } => {
+            ingress.log.warn("demoted a QUIC tunnel that serves no probe; the socket carries it", [ingress.log.bare("sandbox", id), ingress.log.bare("why", why)])
+            e.drop_quic(number, why, "demoted: $why")
+        },
+    }
+}
+
+/// Takes a QUIC connection out of the registry and closes it as one that does not serve.
+priv fn Edge.drop_quic(mut e: Edge, number: u64, reason: str, ended: str) needs { World } {
+    let .Some(known) = e.tunnels.get_view(number) else { return }
+    let id: str = known.id.clone()
+    if e.registry.give_up(id, ingress.registry.Tunnel { id: number }) is .Some(holding) { e.cluster.tell(holding, .Left) }
+    e.let_go(number, tunnel.DEMOTED, reason)
+    e.tell_closed(id, QUIC_DOOR, .Dropped { why: ended.clone() })
+}
+
+/// Demotes a QUIC connection that took a request and does not serve it.
+fn Edge.demote(mut e: Edge, number: u64, why: str) needs { World } {
+    let .Some(known) = e.tunnels.get_view(number) else { return }
+    ingress.log.warn("demoted a QUIC tunnel that stalled a request; the socket carries it", [ingress.log.bare("sandbox", known.id), ingress.log.bare("why", why)])
+    e.drop_quic(number, "a request stalled on it", "closed here: a request stalled on it")
+}
+
+/// The hello is whole: its grant is checked as a socket's is.
+priv fn Edge.on_hello(mut e: Edge, conn: quic.Conn) needs { World } {
+    let .Some(i) = e.netds.index_of_opt(conn) else { return }
+    let .Some(claim) = e.key.verify(e.netds.values_view()[i].introduction.grant) else {
+        e.refuse(conn, .Refused, .None)
+        return
+    }
+    e.netds.with_value_mut(i) { netd => netd.id = claim.sandbox_id.clone() }
+    e.with_standing(claim.sandbox_id, .Hello { conn })
+}
+
+/// Goes on with it once the platform's word is there. The netd may have left by then.
+fn Edge.on_hello_known(mut e: Edge, conn: quic.Conn, id: str, standing: ingress.revocation.Standing) needs { World } {
+    let .Some(netd) = e.netds.get_view(conn) else { return }
+    if standing == .Deleted {
+        e.refuse(conn, .Gone, .Some(id.clone()))
+        return
+    }
+    let remote: str = netd.remote.clone()
+    let elsewhere: Option<ingress.registry.Elsewhere> = e.held_elsewhere(id, netd.introduction.identity)
+    let .Some(asked) = e.netds.remove(conn) else { return }
+    let then: Then = if elsewhere is .Some(other) {
+        ingress.log.info("QUIC tunnel refused: another copy of this sandbox holds it", [
+            ingress.log.bare("sandbox", id), ingress.log.bare("remote", remote), ingress.log.bare("holder", other.instance), ingress.log.bare("holder_host", other.host),
+        ])
+        asked.tell_held_elsewhere(mut e.udp[0].wire.endpoint, tunnel.named_host(other.host), e.l.now())
+    } else {
+        asked.welcome(mut e.udp[0].wire.endpoint, e.l.now())
+    }
+    e.keep(conn, move asked, move then)
+}
+
+priv fn Edge.refuse(mut e: Edge, conn: quic.Conn, hello: tunnel.quic.Hello, sandbox: Option<str>) needs { World } {
+    let .Some(netd) = e.netds.remove(conn) else { return }
+    ingress.log.info("QUIC tunnel refused", [ingress.log.bare("remote", netd.remote), ingress.log.maybe("sandbox", sandbox), ingress.log.bare("hello", if hello == .Gone { "Gone" } else { "Refused" })])
+    let then: Then = netd.refuse(mut e.udp[0].wire.endpoint, hello, e.l.now())
+    e.keep(conn, move netd, move then)
+}
+
+/// Takes the connection into the registry. It carries nothing until its first probe is answered.
+priv fn Edge.hold_quic(mut e: Edge, conn: quic.Conn, id: str, remote: str) needs { World } {
+    let .Some(i) = e.netds.index_of_opt(conn) else { return }
+    let number: u64 = e.next_number()
+    let now: u64 = e.l.now()
+    let by: ingress.registry.Newcomer = ingress.registry.Newcomer {
+        tunnel: ingress.registry.Tunnel { id: number }, identity: e.netds.values_view()[i].introduction.identity.clone(), since: wall_ms(), ready: false,
+    }
+    e.tunnels.insert(number, Held { id: id.clone(), slot: .Quic, door: QUIC_DOOR, carrier: .Quic { conn }, routes: tunnel.BulkRoutes.parse(""), heard: .Some(tunnel.Heard.new(now)) })
+    let admitted: std.Result<ingress.registry.Admitted, ingress.registry.Elsewhere> = admit(mut e.registry, e.l, e.tunnels, id, .Quic, move by)
+    match move admitted {
+        .Ok(taken) => {
+            ingress.log.info("QUIC tunnel registered", [ingress.log.bare("sandbox", id), ingress.log.flag("displaced", taken.displaced), ingress.log.bare("remote", remote)])
+            e.netds.with_value_mut(i) { netd => netd.hold(number, now) }
+            for act in taken.acts { e.perform(act) }
+            e.on_netd_due(conn)
+        },
+        .Err(elsewhere) => {
+            ingress.log.info("QUIC tunnel refused: another copy of this sandbox took it first", [
+                ingress.log.bare("sandbox", id), ingress.log.bare("remote", remote), ingress.log.bare("holder", elsewhere.instance),
+            ])
+            e.let_go(number, tunnel.HELD_ELSEWHERE, tunnel.named_host(elsewhere.host))
+        },
+    }
+}
+
+/// The connection is over, and not by us.
+priv fn Edge.on_netd_gone(mut e: Edge, conn: quic.Conn, ended: str) needs { World } {
+    let .Some(netd) = e.netds.remove(conn) else { return }
+    e.l.forget(netd.timer)
+    if !netd.is_held() { return }
+    let .Some(held) = e.tunnels.remove(netd.tunnel) else { return }
+    if e.registry.give_up(held.id, ingress.registry.Tunnel { id: netd.tunnel }) is .Some(holding) { e.cluster.tell(holding, .Left) }
+    e.tell_closed(held.id, QUIC_DOOR, .Dropped { why: ended.clone() })
+}

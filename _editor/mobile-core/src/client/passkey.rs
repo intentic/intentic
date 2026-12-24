@@ -2,7 +2,7 @@
 //! once the editor's asset links name the app's certificate, so a passkey made on the web signs in here and the other
 //! way round. The ceremony itself is Credential Manager's, in the app; here are the daemon calls on either side of it.
 
-use super::{Client, session_key};
+use super::Client;
 use crate::bridge::Outcome;
 use crate::net::Auth;
 use crate::session::SessionError;
@@ -40,7 +40,7 @@ impl Client {
                 "passkeys are off in this build".into(),
             ))
         })?;
-        let state = self.state.lock().await;
+        let state = self.state().await;
         let cookie = state
             .platform
             .clone()
@@ -141,10 +141,9 @@ impl Client {
                 .await?
                 .value
         };
-        let kept = serde_json::to_string(&session).unwrap_or_default();
-        self.stored(|store| store.put_secret(&session_key(&sandbox), &kept));
+        self.keep_session(&sandbox, &session);
         // The link stopped on the step-up: with a session held, it connects now.
-        if self.state.lock().await.open.as_deref() == Some(sandbox.as_str()) {
+        if self.state().await.open.as_deref() == Some(sandbox.as_str()) {
             self.open(sandbox).await;
         }
         Ok(())

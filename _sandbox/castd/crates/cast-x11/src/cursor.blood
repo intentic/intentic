@@ -1,0 +1,66 @@
+/// The shape the pointer wears on an X display, as viewers draw it.
+namespace cast.x11
+
+/// The CSS keyword for a standard X cursor name, where there is one.
+pub fn css_cursor(name: str) -> Option<str> {
+    let css: str = match name {
+        "left_ptr" | "default" | "arrow" | "top_left_arrow" => "default",
+        "xterm" | "text" | "ibeam" => "text",
+        "vertical-text" => "vertical-text",
+        "hand1" | "hand2" | "pointer" | "pointing_hand" => "pointer",
+        "watch" | "wait" => "wait",
+        "left_ptr_watch" | "progress" | "half-busy" => "progress",
+        "crosshair" | "cross" | "tcross" => "crosshair",
+        "fleur" | "move" | "all-scroll" | "size_all" => "move",
+        "question_arrow" | "help" | "whats_this" => "help",
+        "not-allowed" | "crossed_circle" | "forbidden" => "not-allowed",
+        "no-drop" => "no-drop",
+        "grab" | "openhand" => "grab",
+        "grabbing" | "closedhand" | "dnd-none" => "grabbing",
+        "copy" | "dnd-copy" => "copy",
+        "alias" | "dnd-link" | "link" => "alias",
+        "context-menu" => "context-menu",
+        "cell" | "plus" => "cell",
+        "zoom-in" => "zoom-in",
+        "zoom-out" => "zoom-out",
+        "sb_h_double_arrow" | "ew-resize" | "h_double_arrow" | "size_hor" => "ew-resize",
+        "sb_v_double_arrow" | "ns-resize" | "v_double_arrow" | "size_ver" => "ns-resize",
+        "col-resize" | "split_h" => "col-resize",
+        "row-resize" | "split_v" => "row-resize",
+        "nesw-resize" | "size_bdiag" | "fd_double_arrow" => "nesw-resize",
+        "nwse-resize" | "size_fdiag" | "bd_double_arrow" => "nwse-resize",
+        "n-resize" | "top_side" => "n-resize",
+        "s-resize" | "bottom_side" => "s-resize",
+        "e-resize" | "right_side" => "e-resize",
+        "w-resize" | "left_side" => "w-resize",
+        "ne-resize" | "top_right_corner" => "ne-resize",
+        "nw-resize" | "top_left_corner" => "nw-resize",
+        "se-resize" | "bottom_right_corner" => "se-resize",
+        "sw-resize" | "bottom_left_corner" => "sw-resize",
+        "none" => "none",
+        _ => return .None,
+    }
+    .Some(css)
+}
+
+/// A cursor image as viewers get it.
+priv fn drawn(image: cast.x11.wire.CursorImage) -> browser_wire.MediaCursor {
+    let rgba: Vec<u8> = Vec.with_capacity(image.pixels.len() * 4)
+    for p in image.pixels {
+        let a: u32 = p >> 24
+        rgba.push(straight((p >> 16) & 0xff, a))
+        rgba.push(straight((p >> 8) & 0xff, a))
+        rgba.push(straight(p & 0xff, a))
+        rgba.push(a.to_u8())
+    }
+    cast.clipboard.cursor(cast.clipboard.Shape {
+        width: image.width.to_u32(),
+        height: image.height.to_u32(),
+        rgba,
+        hot_x: image.hot_x.to_u32(),
+        hot_y: image.hot_y.to_u32(),
+    }, css_cursor(image.name))
+}
+
+/// A premultiplied channel as it was before.
+priv fn straight(c: u32, a: u32) -> u8 { if a == 0 { 0 } else { std.num.min((c * 255 + a / 2) / a, 255).to_u8() } }

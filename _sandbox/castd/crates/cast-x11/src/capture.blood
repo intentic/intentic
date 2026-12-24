@@ -1,0 +1,471 @@
+/// The screen of an X display (or one region of it, `--crop`) as BGRX, driven by XDamage. With Xvfb started `-shmem`, the
+/// framebuffer is read in place, with no copy at all, and the pointer Xvfb paints into it is hidden while the capture holds
+/// it; otherwise each damaged band is fetched with MIT-SHM GetImage, as on a real X server (a person's own `:0`), and with
+/// plain GetImage where the server cannot attach castd's shared memory (a display across the network).
+namespace cast.x11
+
+/// How a capture may read the screen.
+@derive(Copy, Eq, Show)
+pub struct Options {
+    /// MIT-SHM: false fetches every band over the socket.
+    pub shm: bool = true
+    /// Xvfb's framebuffer in place.
+    pub direct: bool = true
+}
+
+/// Set, to anything, each of these turns one way of reading the screen off.
+pub const NO_SHM: str = "CASTD_NO_SHM"
+pub const NO_DIRECT: str = "CASTD_NO_DIRECT_FB"
+
+/// What the environment allows, read in `main`: a layer cannot.
+pub fn Options.of_environment() -> Options needs { std.sys.Env } {
+    Options { shm: std.sys.Env.var(NO_SHM) is .None, direct: std.sys.Env.var(NO_DIRECT) is .None }
+}
+
+/// Where the pixels are read from.
+@derive(Copy, Eq, Show)
+pub enum Way {
+    /// The server's own framebuffer.
+    InPlace
+    /// A segment of castd's that the server writes each band into.
+    Shared
+    /// A buffer each band is copied to from the socket.
+    Socket
+}
+
+/// The screen while it is open.
+priv struct Capture {
+    c: Connection
+    news: std.sys.Waker
+    /// The picture: the whole screen, or the crop of it.
+    area: cast.geometry.Rect
+    screen: cast.geometry.Size
+    /// The screen's size is no longer that.
+    changed: bool
+    way: Way
+    segment: Option<Segment>
+    buffer: Vec<u8>
+    /// The picture's first pixel in the segment or the buffer, and bytes from one row to the next.
+    offset: u64
+    stride: u64
+    /// MIT-SHM's code, and the server's id for castd's segment.
+    shm: u8
+    seg: u32
+    /// DamageNotify's code.
+    damaged: u8
+}
+
+priv fn broken(why: str) -> cast.capture.ScreenError { .Broken { why: why.clone() } }
+
+/// The screen of `display`, resized through `resizer` when there is one (Xvfb with no `--crop`).
+pub layer Screen(display: Display, options: Options, move resizer: Option<Resizer>): cast.capture.Screen
+    needs {
+        Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns, std.sys.Clock, std.Log, std.tasks.Tasks,
+        cast.convert.Convert,
+    } {
+    let held: std.sync.Mutex<Option<Capture>> = std.sync.Mutex.new<Option<Capture>>(.None)
+    let randr: std.sync.Mutex<Option<Resizer>> = resizer_in_place(move resizer)
+    defer let_go(move held, move randr)
+
+    fn open(crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> cast.capture.Opened fails { cast.capture.ScreenError } {
+        let former: Option<Capture> = held.with({ mut h => h.take() })
+        if move former is .Some(k) { end_capture(move k) }
+        let k: Capture = open_capture(display, options, crop, news)?
+        let opened: cast.capture.Opened = cast.capture.Opened {
+            area: k.area,
+            screen: k.screen,
+            cropped: crop is .Some(_),
+            formats: [.I420, .Bgra],
+            ready: .Some(k.c.descriptor()),
+        }
+        put_back(held, move k)
+        opened
+    }
+
+    fn pump(mut damage: cast.capture.Damage) -> cast.capture.Pumped fails { cast.capture.ScreenError } {
+        let k: Capture = taken(held)?
+        let done: std.Result<(), cast.x11.wire.Error> = try pump_capture(mut k, mut damage)
+        let changed: bool = k.changed
+        put_back(held, move k)
+        if done is .Err(e) { fail broken(e.words()) }
+        if changed { .Reopen } else { .Same }
+    }
+
+    fn grab(band: cast.geometry.Band) fails { cast.capture.ScreenError } {
+        let k: Capture = taken(held)?
+        let done: std.Result<(), cast.capture.ScreenError> = try grab_band(mut k, band)
+        put_back(held, move k)
+        if done.err() is .Some(e) { fail e }
+    }
+
+    fn new_frame(format: cast.frame.Format) -> cast.frame.Frame fails { cast.capture.ScreenError } {
+        let k: Capture = taken(held)?
+        let (w, h): (u32, u32) = (k.area.w, k.area.h)
+        put_back(held, move k)
+        let .Some(frame) = cast.frame.Frame.in_memory(format, w, h) else { fail broken("an X screen makes no native frames") }
+        frame
+    }
+
+    fn fill(mut frame: cast.frame.Frame, band: cast.geometry.Band, threads: u64) fails { cast.capture.ScreenError } {
+        let k: Capture = taken(held)?
+        let done: std.Result<(), cast.capture.ScreenError> = try frame.fill_from(pixels(k), k.stride, band, threads)
+        put_back(held, move k)
+        if done.err() is .Some(e) { fail e }
+    }
+
+    fn copy(rect: cast.geometry.Rect) -> Vec<u8> fails { cast.capture.ScreenError } {
+        let k: Capture = taken(held)?
+        let done: std.Result<Vec<u8>, cast.capture.ScreenError> = try copy_rect(mut k, rect)
+        put_back(held, move k)
+        match move done {
+            .Ok(bytes) => bytes,
+            .Err(e) => fail e,
+        }
+    }
+
+    fn snapshot(mut damage: cast.capture.Damage) -> Vec<u8> fails { cast.capture.ScreenError } {
+        let k: Capture = taken(held)?
+        let done: std.Result<Vec<u8>, cast.capture.ScreenError> = try snapshot_whole(mut k, mut damage)
+        put_back(held, move k)
+        match move done {
+            .Ok(bytes) => bytes,
+            .Err(e) => fail e,
+        }
+    }
+
+    fn close() {
+        let former: Option<Capture> = held.with({ mut h => h.take() })
+        if move former is .Some(k) { end_capture(move k) }
+    }
+
+    fn limits() -> Option<cast.geometry.ResizeLimits> {
+        randr.with({ mut r =>
+            match r {
+                .Some(open) => .Some(open.limits()),
+                .None => .None,
+            }
+        })
+    }
+
+    fn resize(size: cast.geometry.Size) fails { cast.capture.ScreenError } {
+        let held: Option<Resizer> = randr.with({ mut r => r.take() })
+        match move held {
+            .None => fail broken("RandR was not opened for this screen"),
+            .Some(r) => {
+                let done: std.Result<(), cast.x11.wire.Error> = try r.resize(size)
+                put_resizer(randr, move r)
+                match done {
+                    .Ok(_) => std.Log.info("screen resized to ${size.w}x${size.h}"),
+                    .Err(e) => fail broken(e.words()),
+                }
+            }
+        }
+    }
+}
+
+priv fn resizer_in_place(move r: Option<Resizer>) -> std.sync.Mutex<Option<Resizer>> { std.sync.Mutex.new<Option<Resizer>>(move r) }
+
+priv fn let_go(move held: std.sync.Mutex<Option<Capture>>, move randr: std.sync.Mutex<Option<Resizer>>)
+    needs { std.sys.Net, std.sys.Poll } {
+    if std.sync.Mutex.into_inner(move held) is .Some(k) { end_capture(move k) }
+    if std.sync.Mutex.into_inner(move randr) is .Some(r) { r.close() }
+}
+
+/// The capture out of its place while a call uses it: only the capture loop calls, one call at a time.
+priv fn taken(held: std.sync.Mutex<Option<Capture>>) -> Capture fails { cast.capture.ScreenError } {
+    let now: Option<Capture> = held.with({ mut h => h.take() })
+    match move now {
+        .Some(k) => k,
+        .None => fail broken("the screen is not open"),
+    }
+}
+
+priv fn put_back(held: std.sync.Mutex<Option<Capture>>, move k: Capture) needs { std.sys.Net, std.sys.Poll } {
+    let back: Option<Capture> = .Some(move k)
+    held.with({ mut h => std.mem.swap(mut h, mut back) })
+    if move back is .Some(old) { end_capture(move old) }
+}
+
+priv fn put_resizer(randr: std.sync.Mutex<Option<Resizer>>, move r: Resizer) needs { std.sys.Net, std.sys.Poll } {
+    let back: Option<Resizer> = .Some(move r)
+    randr.with({ mut h => std.mem.swap(mut h, mut back) })
+    if move back is .Some(old) { old.close() }
+}
+
+priv fn end_capture(move k: Capture) needs { std.sys.Net, std.sys.Poll } {
+    let Capture { c, news, segment, .. } = move k
+    c.close()
+    if move segment is .Some(s) { close_segment(move s) }
+    news.release()
+}
+
+/// Opens the screen, or `crop` of it, and starts reporting what changes on it.
+priv fn open_capture(display: Display, options: Options, crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> Capture
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns, std.Log } fails { cast.capture.ScreenError } {
+    let met: std.Result<Connection, cast.x11.wire.Error> = try connect(display)
+    match move met {
+        .Err(e) => fail broken("X connect: ${e.words()}"),
+        .Ok(c) => {
+            let k: Capture = Capture {
+                c: move c,
+                news: news.share(),
+                area: cast.geometry.Rect { x: 0, y: 0, w: 0, h: 0 },
+                screen: cast.geometry.Size { w: 0, h: 0 },
+                changed: false,
+                way: .Socket,
+                segment: .None,
+                buffer: [],
+                offset: 0,
+                stride: 0,
+                shm: 0,
+                seg: 0,
+                damaged: 0,
+            }
+            let done: std.Result<(), cast.capture.ScreenError> = try start_capture(mut k, display, options, crop)
+            if done.err() is .Some(e) {
+                end_capture(move k)
+                fail e
+            }
+            wake_for_events(k)
+            k
+        }
+    }
+}
+
+priv fn start_capture(mut k: Capture, display: Display, options: Options, crop: Option<cast.geometry.Rect>)
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.Log } fails { cast.capture.ScreenError } {
+    let known: std.Result<(), cast.x11.wire.Error> = try measure(mut k)
+    if known is .Err(e) { fail broken(e.words()) }
+    let depth: u8 = k.c.root.depth
+    if depth != 24 && depth != 32 { fail broken("unsupported root depth $depth") }
+    // Pixels are read as BGRX: 32 bits each, least significant byte first (every X server castd meets: Xvfb, Xorg and
+    // XWayland on little-endian machines).
+    let bits: u8 = 0
+    for f in k.c.setup.formats { if f.depth == depth { bits = f.bits } }
+    if bits != 32 || !k.c.setup.lsb_first { fail broken("unsupported pixel layout ($bits bits a pixel)") }
+    let (w, h): (u32, u32) = (k.screen.w, k.screen.h)
+    if w < 2 || h < 2 { fail broken("the ${w}x$h screen is too small") }
+    k.area = match crop {
+        .None => cast.geometry.Rect { x: 0, y: 0, w: w & ~1u32, h: h & ~1u32 },
+        .Some(c) => match c.fit(w, h) {
+            .Some(r) => r,
+            .None => fail broken("--crop ${c.x},${c.y},${c.w},${c.h} is not on the ${w}x$h screen"),
+        },
+    }
+    let ready: std.Result<(), cast.x11.wire.Error> = try choose_way(mut k, display, options)
+    if ready is .Err(e) { fail raced_or_broken(mut k, e) }
+}
+
+/// The screen's size, asked for once it is told of when it changes, so that no change is missed.
+priv fn measure(mut k: Capture) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let root: u32 = k.c.root.root
+    k.c.must(cast.x11.wire.change_window(root,
+        [cast.x11.wire.Set { bit: cast.x11.wire.EVENT_MASK, value: cast.x11.wire.STRUCTURE_NOTIFY }]))?
+    let g: cast.x11.wire.Geometry = k.c.geometry(root)?
+    k.screen = cast.geometry.Size { w: g.width.to_u32(), h: g.height.to_u32() }
+}
+
+/// Finds the best way of reading the screen there is, and has its damage reported.
+priv fn choose_way(mut k: Capture, display: Display, options: Options)
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.Log } fails { cast.x11.wire.Error } {
+    let .Some(damage) = k.c.extension("DAMAGE")? else { fail .Lost { why: "the X server has no XDamage" } }
+    let .Some(fixes) = k.c.extension("XFIXES")? else { fail .Lost { why: "the X server has no XFixes" } }
+    let _ = k.c.ask(cast.x11.wire.query_version(damage.major, 1, 1), 32)?
+    let _ = k.c.ask(cast.x11.wire.query_version(fixes.major, 5, 0), 32)?
+    k.damaged = damage.first_event
+    let server: Option<u32> = server_pid(display)
+    let why: str = "MIT-SHM is turned off ($NO_SHM)"
+    if options.shm {
+        why = "the server has no MIT-SHM"
+        if k.c.extension("MIT-SHM")? is .Some(shm) && (try k.c.ask(cast.x11.wire.shm_query_version(shm.major), 32)).is_ok() {
+            k.shm = shm.major
+            if options.direct && read_in_place(mut k, fixes.major, server)? { why = "" }
+            if k.way != .InPlace {
+                why = share_segment(mut k)?
+                if k.way == .Shared {
+                    if server is .Some(pid) && is_xvfb(pid) {
+                        std.Log.warn("Xvfb framebuffer not found (start Xvfb with -shmem); falling back to MIT-SHM GetImage")
+                    } else {
+                        std.Log.info("capturing with MIT-SHM GetImage")
+                    }
+                }
+            }
+        }
+    }
+    if k.way == .Socket {
+        std.Log.warn("capturing with plain GetImage: $why")
+        k.stride = k.area.w.to_u64() * 4
+        k.buffer = Vec.filled(k.stride * k.area.h.to_u64(), 0u8)
+    }
+    let id: u32 = k.c.new_id()
+    let root: u32 = k.c.root.root
+    k.c.must(cast.x11.wire.damage_create(damage.major, id, root))?
+}
+
+/// Attaches the server's framebuffer when it is there.
+priv fn read_in_place(mut k: Capture, fixes: u8, server: Option<u32>) -> bool
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.Log } fails { cast.x11.wire.Error } {
+    let found: Option<Framebuffer> = find_framebuffer(mut k.c, k.screen, server)?
+    let .Some(f) = move found else { return false }
+    let Framebuffer { segment, offset, stride } = move f
+    std.Log.info("capturing directly from the Xvfb framebuffer (shmid ${segment.id})")
+    keep_segment(mut k, move segment)
+    k.way = .InPlace
+    k.stride = stride
+    k.offset = offset + k.area.y.to_u64() * stride + k.area.x.to_u64() * 4
+    // Xvfb paints its pointer into this very framebuffer (only GetImage takes it out), so read in place the picture would
+    // carry it a network and an encode behind the viewer's own, which wears its shape (`desktop.blood`). Hidden for as long
+    // as this connection lives, whoever else streams the display: a person's session, read with GetImage, keeps its pointer,
+    // and an Xvfb has nobody at it.
+    let root: u32 = k.c.root.root
+    let hidden: std.Result<(), cast.x11.wire.Error> = try k.c.must(cast.x11.wire.fixes_hide_cursor(fixes, root))
+    if hidden is .Err(e) { std.Log.warn("the pointer could not be hidden, so it shows in the picture: ${e.words()}") }
+    true
+}
+
+/// Has the server attach a segment of castd's to write pictures into; why not, where it cannot reach this process's memory.
+priv fn share_segment(mut k: Capture) -> str
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let stride: u64 = k.area.w.to_u64() * 4
+    let made: std.Result<Segment, str> = new_segment(stride * k.area.h.to_u64())
+    match move made {
+        .Err(why) => why,
+        .Ok(segment) => {
+            let seg: u32 = k.c.new_id()
+            let attached: std.Result<(), cast.x11.wire.Error> =
+                try k.c.must(cast.x11.wire.shm_attach(k.shm, seg, segment.id))
+            // Marked for removal now; it stays while something holds it.
+            let _ = segment_ends(segment.id)
+            if attached is .Err(e) {
+                close_segment(move segment)
+                if e is .Lost { .. } { fail e.clone() }
+                return e.words()
+            }
+            keep_segment(mut k, move segment)
+            k.way = .Shared
+            k.seg = seg
+            k.stride = stride
+            ""
+        }
+    }
+}
+
+priv fn keep_segment(mut k: Capture, move s: Segment) {
+    let former: Option<Segment> = std.mem.replace(mut k.segment, .Some(move s))
+    if move former is .Some(old) { close_segment(move old) }
+}
+
+/// Has the capture loop look for events that came with a reply, which its poller does not see.
+priv fn wake_for_events(k: Capture) { if k.c.has_events() { k.news.wake() } }
+
+/// What a request the server refused means for the capture: a resize can come between a request and its event.
+priv fn raced_or_broken(mut k: Capture, e: cast.x11.wire.Error) -> cast.capture.ScreenError
+    needs { std.sys.Net, std.sys.Poll } {
+    if e is .Refused { .. } {
+        let root: u32 = k.c.root.root
+        if (try k.c.geometry(root)).ok() is .Some(g) && (g.width.to_u32() != k.screen.w || g.height.to_u32() != k.screen.h) {
+            return .Raced { why: e.words() }
+        }
+    }
+    broken(e.words())
+}
+
+/// The picture's pixels from its first: BGRX, `stride` bytes a row, as they are now.
+priv fn pixels(k: Capture) -> [u8] {
+    let len: u64 = k.stride * (k.area.h.to_u64() - 1) + k.area.w.to_u64() * 4
+    match k.segment {
+        .Some(s) => segment_part(s, k.offset, len),
+        .None => k.buffer[0..len],
+    }
+}
+
+/// Takes what the server reported: damage inside the picture, and whether the screen changed size.
+priv fn pump_capture(mut k: Capture, mut damage: cast.capture.Damage)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error } {
+    let _ = k.c.gather()?
+    let now: u64 = std.sys.Clock.now()
+    while k.c.next() is .Some(event) {
+        match event {
+            .Configured { window, width, height, .. } => {
+                if window == k.c.root.root && (width.to_u32() != k.screen.w || height.to_u32() != k.screen.h) { k.changed = true }
+            }
+            .Other { code, bytes } => {
+                if code == k.damaged {
+                    let d: cast.x11.wire.Damaged = cast.x11.wire.damage_of(bytes)?
+                    let hit: Option<cast.geometry.Area> =
+                        k.area.clip(d.x.to_i32(), d.y.to_i32(), d.width.to_i32(), d.height.to_i32())
+                    if hit is .Some(area) { damage.add(area, now) }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Fetches a band of the picture to where `pixels` has it. Nothing for a framebuffer read in place.
+priv fn grab_band(mut k: Capture, band: cast.geometry.Band)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.capture.ScreenError } {
+    let to: u32 = std.num.min(band.y1, k.area.h)
+    if band.y0 >= to || k.way == .InPlace { return }
+    let at: u64 = band.y0.to_u64() * k.stride
+    let len: u64 = (to - band.y0).to_u64() * k.stride
+    let place: cast.x11.wire.Place = cast.x11.wire.Place {
+        x: k.area.x.to_i16(),
+        y: (k.area.y + band.y0).to_i16(),
+        width: k.area.w.to_u16(),
+        height: (to - band.y0).to_u16(),
+    }
+    let root: u32 = k.c.root.root
+    if k.way == .Shared {
+        let said: std.Result<Vec<u8>, cast.x11.wire.Error> =
+            try k.c.ask(cast.x11.wire.shm_get_image(k.shm, root, place, k.seg, at.to_u32()), 32)
+        if said is .Err(e) { fail raced_or_broken(mut k, e) }
+    } else {
+        let said: std.Result<Vec<u8>, cast.x11.wire.Error> = try k.c.ask(cast.x11.wire.get_image(root, place), 32 + len)
+        match said {
+            .Err(e) => fail raced_or_broken(mut k, e),
+            .Ok(image) => {
+                if image.len() != 32 + len { fail broken("the X server sent a picture of ${image.len()} bytes, not $len") }
+                let to: [u8] = k.buffer.slice_mut(at, at + len)
+                let _ = to.copy_bytes(image[32..])
+            }
+        }
+    }
+    wake_for_events(k)
+}
+
+priv fn copy_rect(mut k: Capture, rect: cast.geometry.Rect) -> Vec<u8>
+    needs { std.sys.Net, std.sys.Poll } fails { cast.capture.ScreenError } {
+    let r: cast.geometry.Rect = cast.capture.within(rect, cast.geometry.Size { w: k.area.w, h: k.area.h })
+    if r.w == 0 || r.h == 0 { return [] }
+    grab_band(mut k, cast.geometry.Band { y0: r.y, y1: r.y + r.h })?
+    cast.capture.copy_out(pixels(k), k.stride, r)
+}
+
+/// The whole picture, with the damage for exactly these pixels in `damage`. Nothing draws while the server is grabbed (a
+/// few ms for the copy), so a repaint cannot land in the pixels without its damage, or after them with it.
+priv fn snapshot_whole(mut k: Capture, mut damage: cast.capture.Damage) -> Vec<u8>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.capture.ScreenError } {
+    let grabbed: std.Result<u64, cast.x11.wire.Error> = try k.c.send(cast.x11.wire.grab_server())
+    if grabbed is .Err(e) { fail broken(e.words()) }
+    let shot: std.Result<Vec<u8>, cast.capture.ScreenError> = try snapshot_grabbed(mut k, mut damage)
+    // The server is let go even if the copy failed.
+    let freed: std.Result<u64, cast.x11.wire.Error> = try k.c.send(cast.x11.wire.ungrab_server())
+    if freed is .Err(e) { fail broken(e.words()) }
+    let went: std.Result<(), cast.x11.wire.Error> = try k.c.flush()
+    if went is .Err(e) { fail broken(e.words()) }
+    match move shot {
+        .Ok(bytes) => bytes,
+        .Err(e) => fail e,
+    }
+}
+
+priv fn snapshot_grabbed(mut k: Capture, mut damage: cast.capture.Damage) -> Vec<u8>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.capture.ScreenError } {
+    // Damage for everything drawn before the grab arrives ahead of this reply.
+    let synced: std.Result<(), cast.x11.wire.Error> = try k.c.sync()
+    if synced is .Err(e) { fail broken(e.words()) }
+    let pumped: std.Result<(), cast.x11.wire.Error> = try pump_capture(mut k, mut damage)
+    if pumped is .Err(e) { fail broken(e.words()) }
+    copy_rect(mut k, cast.geometry.Rect { x: 0, y: 0, w: k.area.w, h: k.area.h })?
+}

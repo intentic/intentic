@@ -1,0 +1,46 @@
+namespace netd.memguard.alarm
+
+// A pipe stands in for a cgroup's `memory.pressure`: it takes the trigger, can be waited on, and never announces anything.
+priv fn cgroup(dir: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    assert netd.testing.run("mkfifo", ["$dir/memory.pressure"])
+}
+
+// Each cgroup below the container's is armed, a cgroup made later wakes the guard and is armed in turn, and one taken away is let go.
+test "every cgroup below the container is armed and a new one wakes the guard" {
+    provide { std.sys.Host, netd.native.Native } {
+        let root: str = netd.testing.scratch("alarm-cgroups")
+        let container: str = "$root/container"
+        cgroup("$container/daemon")?
+        cgroup("$container/workload")?
+        netd.files.put("$container/memory.pressure", "")?
+        let .Some(alarm) = arm(container) else { assert false; return }
+        assert alarm.armed() == 2
+        assert netd.wait.readable([alarm.made.fd(), alarm.notices], 50 * netd.span.MILLISECOND).is_empty()
+        // Made whole beside it and moved in, as a cgroup's files are there from its mkdir.
+        cgroup("$root/docker")?
+        std.sys.Fs.rename("$root/docker", "$container/docker")?
+        let began: u64 = std.sys.Clock.now()
+        alarm.wait()
+        assert std.sys.Clock.now() - began < 5 * netd.span.SECOND
+        assert alarm.armed() == 3
+        std.sys.Fs.remove_tree("$container/daemon")?
+        alarm.wait()
+        assert alarm.armed() == 2
+        alarm.close()
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
+test "nothing to trigger on arms nothing" {
+    provide { std.sys.Host, netd.native.Native } {
+        let root: str = netd.testing.scratch("alarm-empty")
+        assert arm(root) is .None
+        assert arm("$root/nowhere") is .None
+        // A plain file cannot be waited on.
+        std.sys.Fs.make_dir_all("$root/daemon")?
+        netd.files.put("$root/daemon/memory.pressure", "")?
+        assert arm(root) is .None
+        std.sys.Fs.remove_tree(root)?
+    }
+}

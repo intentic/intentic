@@ -1,0 +1,14 @@
+/// WebRTC as castd and remoted use it with a browser: one peer connection that answers an offer, sends one H.264 track
+/// and carries data channels, and keeps an estimate of what the way to the browser holds. The README is the way in.
+///
+/// `rtc.Connection` is given datagrams and times and gives datagrams and events back; it opens no socket and reads no
+/// clock. The cryptography is AWS-LC's, through `_shared/awslc`.
+Package {
+    name: "rtc"
+    src: "src"
+    caps: [.Net, .Clock]
+    test_caps: [.Fs, .Random, .Stdio]
+    deps: [Dep { name: "awslc", source: .Path { path: "../awslc" }, allow_ffi: true }]
+    // Nothing of our own: without it the tests may not provide awslc's services once another package depends on this one.
+    ffi: Ffi { symbols: [] }
+}

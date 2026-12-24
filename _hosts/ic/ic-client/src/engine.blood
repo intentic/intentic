@@ -1,0 +1,237 @@
+/// What `ic` keeps on disk about its own engine (`~/.intentic/engine/`), written and read here.
+///
+/// `ic` writes these files. The desktop app reads them before every `docker` it spawns, on every look of its engine
+/// keeper and while it closes, too often to run a command for: so both read them with the same code.
+namespace ic_client.engine
+
+/// The WSL distro our engine runs in, one per Windows account.
+pub const DISTRO: str = "intentic-engine"
+/// A running move says it is alive at least this often; one silent for longer died with its ic.
+pub const STALE_HEARTBEAT_MS: u64 = 10 * 60 * 1000
+
+/// Every file here is small. One that is not is not ours.
+const MOST_BYTES: u64 = 8 * 1024 * 1024
+
+/// Something in the folder could not be written or removed, in a sentence.
+@derive(Eq, Show)
+pub struct Failed { why: str }
+
+/// This account's home folder.
+pub fn home() -> Option<str> needs { std.sys.Env } {
+    let home = std.sys.Env.var(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" })?
+    if home.len() == 0 { .None } else { .Some(home) }
+}
+
+priv fn at(dir: str, name: str) -> str { std.path.join_in(std.path.host_flavor(), dir, name) }
+
+/// `%USERPROFILE%\.intentic\engine\`: what `ic` keeps about its engine, and the engine's TLS material and binaries.
+pub fn dir() -> Option<str> needs { std.sys.Env } { .Some(at(at(home()?, ".intentic"), "engine")) }
+
+priv fn read(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let bytes: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded(at(dir()?, name), MOST_BYTES)
+    (try std.bytes.to_str(bytes?)).ok()
+}
+
+/// Written whole beside it and renamed over it: a reader never sees half a file, which it would read as none.
+priv fn write(name: str, text: str) -> () needs { std.sys.Env, std.sys.Fs } fails { Failed } {
+    let .Some(dir) = dir() else { fail Failed { why: "could not find this account's home folder." } }
+    try { std.sys.Fs.make_dir_all(dir)? } catch { e => fail Failed { why: "$dir: ${bounded.words(e.kind)}" } }
+    let path = at(dir, name)
+    let staged = at(dir, "$name.new")
+    try { std.sys.Fs.write(staged, std.bytes.of_str(text))? } catch {
+        e => fail Failed { why: "could not write $staged: ${bounded.words(e.kind)}" },
+    }
+    try { std.sys.Fs.rename(staged, path)? } catch {
+        e => fail Failed { why: "could not write $path: ${bounded.words(e.kind)}" },
+    }
+}
+
+priv fn remove(name: str) -> () needs { std.sys.Env, std.sys.Fs } fails { Failed } {
+    let .Some(dir) = dir() else { return }
+    let path = at(dir, name)
+    if (try std.sys.Fs.remove(path)) is .Err(e) && !(e.kind is .NotFound) {
+        fail Failed { why: "could not remove $path: ${bounded.words(e.kind)}" }
+    }
+}
+
+const RECORD: str = "engine.json"
+
+/// `engine.json`, written by `ic engine install`.
+///
+/// It says two things, kept apart since 2026-10-09: how to reach our engine (`host`, `certPath`, `bin`, `distro`), and
+/// whether this account's sandboxes RUN on it (`active`). Every `docker` that ic, the desktop app and the machine agent
+/// spawn goes to our engine only while it is active; an installed engine that is not active is one a Docker Desktop PC
+/// holds ready for `ic engine move`, and nothing else talks to it. A record written before the field existed came
+/// from a PC whose sandboxes run on it, so a missing `active` reads as true.
+@derive(Eq, Show, jsonx.Json)
+pub struct EngineRecord {
+    engine: str
+    host: str
+    @jsonx.Json(rename: "certPath")
+    cert_path: str
+    bin: str
+    version: str
+    active: bool = true
+    /// The WSL distro the engine runs in. Missing on records from before the name could be chosen: the default one.
+    distro: str = "intentic-engine"
+    /// The named pipe `ic engine relay` serves the engine on (`npipe:////./pipe/<distro>.<user>`, ic's engine/relay),
+    /// which every client uses while it is there and the TLS `host` otherwise. Missing until a start has run the relay.
+    @jsonx.Json(omit: true)
+    pipe: Option<str> = .None
+    /// The WSL distros this engine serves as their Docker (`ic engine wsl enable`, ic's engine/wsl_integration).
+    @jsonx.Json(omit: true)
+    wsl: Vec<str> = []
+    /// The build of engined the engine runs, when it is one that follows ic's (`ic engine daemon engined`, ic's
+    /// engine/engined). Missing on dockerd, and for a build handed in with `--from`.
+    @jsonx.Json(omit: true)
+    engined: Option<str> = .None
+}
+
+pub fn EngineRecord.load() -> Option<EngineRecord> needs { std.sys.Env, std.sys.Fs } {
+    (try jsonx.decode<EngineRecord>(read(RECORD)?)).ok()
+}
+
+pub fn EngineRecord.save(r: EngineRecord) -> () needs { std.sys.Env, std.sys.Fs } fails { Failed } {
+    write(RECORD, jsonx.encode(r))?
+}
+
+pub fn EngineRecord.remove_file() -> () needs { std.sys.Env, std.sys.Fs } fails { Failed } { remove(RECORD)? }
+
+pub fn EngineRecord.is_ours(r: EngineRecord) -> bool { r.engine == "intentic" }
+
+/// Ours, and the engine this account's sandboxes run on.
+pub fn EngineRecord.is_active(r: EngineRecord) -> bool { r.is_ours() && r.active }
+
+/// When the engine runs (ic's engine/background says what each means).
+@derive(Copy, Eq, Show, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+pub enum Mode {
+    Always,
+    WhenOpen,
+    Off,
+}
+
+/// The word `ic engine status --json` and `background.json` use.
+pub fn Mode.id(m: Mode) -> str {
+    match m {
+        .Always => "always",
+        .WhenOpen => "whenOpen",
+        .Off => "off",
+    }
+}
+
+/// A word a person types or the app sends.
+pub fn Mode.parse(word: str) -> Option<Mode> {
+    match word.trim() {
+        "always" => .Some(.Always),
+        "whenOpen" | "when-open" | "open" => .Some(.WhenOpen),
+        "off" => .Some(.Off),
+        _ => .None,
+    }
+}
+
+/// How a person reads it.
+pub fn Mode.sentence(m: Mode) -> str {
+    match m {
+        .Always => "always: starts at sign-in and keeps your sandboxes reachable",
+        .WhenOpen => "when Intentic is open: starts with the app and stops when it quits",
+        .Off => "off: nothing runs until you turn it on",
+    }
+}
+
+const BACKGROUND: str = "background.json"
+
+@derive(Copy, jsonx.Json)
+priv struct Background { mode: Mode }
+
+/// The mode this account chose, when it chose one. `.None` is a PC that keeps doing what it did before the setting.
+pub fn mode() -> Option<Mode> needs { std.sys.Env, std.sys.Fs } {
+    let kept = (try jsonx.decode<Background>(read(BACKGROUND)?)).ok()?
+    .Some(kept.mode)
+}
+
+pub fn save_mode(mode: Mode) -> () needs { std.sys.Env, std.sys.Fs } fails { Failed } {
+    write(BACKGROUND, jsonx.encode(Background { mode }))?
+}
+
+/// Why the engine is held down.
+@derive(Copy, Eq, Show)
+pub enum HoldKind {
+    /// A person stopped it (`ic engine stop`, Stop now), or a hold from before kinds: until a start.
+    Stopped,
+    /// The setting is `off`.
+    Off,
+    /// The app quit, or WSL was shut down under it, and the engine waits for the app's next start.
+    Closed,
+}
+
+pub fn HoldKind.id(k: HoldKind) -> str {
+    match k {
+        .Stopped => "stopped",
+        .Off => "off",
+        .Closed => "closed",
+    }
+}
+
+/// The held file's text: the kind's word, a colon, and why, for a person reading the file. A person's stop keeps
+/// the plain text holds have always had.
+fn hold_text(kind: HoldKind, why: str) -> str {
+    match kind {
+        .Stopped => why.clone(),
+        .Off | .Closed => "${kind.id()}: $why",
+    }
+}
+
+/// The kind a held file's text says.
+fn hold_of(text: str) -> HoldKind {
+    let first = text.trim_start()
+    if first.starts_with("off:") { .Off } else if first.starts_with("closed:") { .Closed } else { .Stopped }
+}
+
+const HELD: str = "held"
+
+/// `held`: the engine was stopped on purpose (`ic engine stop`, `hold`, a move), so whatever keeps it running leaves it
+/// down until `ic engine start`. Which kind of hold it is under, when it is held.
+pub fn hold_kind() -> Option<HoldKind> needs { std.sys.Env, std.sys.Fs } {
+    if !(std.sys.Fs.exists(at(dir()?, HELD)) ?? false) { return .None }
+    .Some(hold_of(read(HELD) ?? ""))
+}
+
+/// Held down as `kind`, for the reason `why`.
+pub fn hold(kind: HoldKind, why: str) -> () needs { std.sys.Env, std.sys.Fs } fails { Failed } {
+    write(HELD, hold_text(kind, why))?
+}
+
+/// Lets the engine run again. False when the file would not go, and it stays held.
+pub fn release() -> bool needs { std.sys.Env, std.sys.Fs } { (try remove(HELD)).is_ok() }
+
+const WEDGED: str = "wedged"
+
+/// `wedged`: the last start found the distro's keeper already running and its engine never answered, and when (ic's
+/// engine/background `start_over`, which decides what the next start does about it).
+pub fn wedged_at() -> Option<u64> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(said) = read(WEDGED) else { return .None }
+    try std.num.parse_u64(said.trim())
+}
+
+pub fn note_wedged(now_ms: u64) needs { std.sys.Env, std.sys.Fs } { let _ = try write(WEDGED, "$now_ms") }
+
+pub fn forget_wedged() needs { std.sys.Env, std.sys.Fs } { let _ = try remove(WEDGED) }
+
+/// The sandboxes moved between engines, and a move in progress (ic's engine/moves keeps it).
+pub const MOVES: str = "moves.json"
+
+/// A move between engines is running: every container is in somebody's hands, and nothing here starts or restarts one.
+pub fn move_running(now_ms: u64) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if read(MOVES) is .Some(journal) { move_running_in(journal, now_ms) } else { false }
+}
+
+/// Whether the journal `text` holds a move whose heartbeat is under [[STALE_HEARTBEAT_MS]] old at `now_ms`.
+pub fn move_running_in(text: str, now_ms: u64) -> bool {
+    if heartbeat(text) is .Some(beat) { now_ms < beat || now_ms - beat < STALE_HEARTBEAT_MS } else { false }
+}
+
+priv fn heartbeat(text: str) -> Option<u64> {
+    let journal = (try jsonx.decode<std.json.Value>(text)).ok()?
+    journal.get_view("moving")?.get_view("heartbeat")?.as_u64()
+}

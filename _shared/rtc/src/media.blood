@@ -1,0 +1,310 @@
+/// The pictures of a connection, in one direction or both: RTP and RTCP sealed and opened, what each side reports of the
+/// other's packets, and how fast ours may go.
+namespace rtc.media
+
+priv const MS: u64 = rtc.rate.MS
+priv const REPORT_EVERY: u64 = 1000 * MS
+/// How often we tell when each packet arrived.
+priv const ARRIVALS_EVERY: u64 = 50 * MS
+/// The loss is read over so much time.
+priv const LOSS_OVER: u64 = 1000 * MS
+
+@derive(Copy)
+pub struct Rates {
+    /// Where the estimate begins, in bits/s.
+    pub start: f64
+    /// What is to be kept up with padding, and the most there will ever be to send.
+    pub least: f64
+    pub most: f64
+}
+
+/// A stream of the peer's, by its SSRC.
+@derive(Copy)
+priv struct Stream { ssrc: Option<u32> = .None, newest: Option<u64> = .None, window: rtc.srtp.Window }
+
+priv fn stream_of(ssrc: Option<u32>) -> Stream { Stream { ssrc, window: rtc.srtp.Window.new() } }
+
+/// What the peer's packets look like.
+@derive(Copy)
+pub struct Expected {
+    pub pt: u8
+    pub rtx: Option<u8>
+    pub ssrc: Option<u32>
+    pub rtx_ssrc: Option<u32>
+    pub numbers: rtc.rtp.Numbers
+}
+
+pub enum Event {
+    /// The peer cannot go on without a picture that stands by itself.
+    Key
+    /// What the way to the peer holds, in bits/s.
+    Estimate { rate: f64 }
+    Picture { picture: rtc.video.Picture }
+}
+
+pub linear struct Media {
+    priv seal: Option<rtc.srtp.Context>
+    priv open: Option<rtc.srtp.Context>
+    priv replay: rtc.srtp.Replay
+    priv sealed: u32
+    /// What we call ourselves where no track of ours does.
+    priv ssrc: u32
+    priv cname: str
+    /// Our track, once there is one.
+    priv ours: Vec<rtc.video.Outgoing>
+    priv track: rtc.video.Track
+    priv sent: rtc.twcc.Register
+    priv estimate: rtc.bwe.Bwe
+    priv pacer: rtc.pacer.Pacer
+    priv paced_at: Option<u64>
+    /// The peer's.
+    priv theirs: Vec<rtc.video.Incoming>
+    priv expected: Expected
+    /// The pictures', what is sent again, and the probes a sender without the second one makes on SSRC 0.
+    priv streams: [Stream; 3]
+    priv arrivals: rtc.twcc.Heard
+    priv arrivals_at: u64
+    priv reported_at: u64
+    /// What to add to the time to get the one since 1970.
+    priv unix: u64
+    priv events: std.VecDeque<Event>
+}
+
+/// `unix` is what to add to the times given here to get the time since 1970.
+pub fn Media.new(ssrc: u32, cname: str, unix: u64) -> Media {
+    let numbers = rtc.rtp.Numbers { transport_cc: .None, playout_delay: .None, mid: .None }
+    Media {
+        seal: .None, open: .None, replay: rtc.srtp.Replay.new(), sealed: 0, ssrc, cname: cname.clone(), ours: []
+        track: rtc.video.Track { ssrc, pt: 0, again: .None, numbers }, sent: rtc.twcc.Register.new()
+        estimate: rtc.bwe.Bwe.new(300_000.0), pacer: rtc.pacer.Pacer.new(0.0), paced_at: .None, theirs: []
+        expected: Expected { pt: 0, rtx: .None, ssrc: .None, rtx_ssrc: .None, numbers }
+        streams: [stream_of(.None), stream_of(.None), stream_of(.Some(0))]
+        arrivals: rtc.twcc.Heard.new(), arrivals_at: 0, reported_at: 0, unix, events: std.VecDeque.new()
+    }
+}
+
+pub fn Media.free(move m: Media) needs { awslc.srtp.Native } {
+    let Media { seal, open, .. } = move m
+    release(move seal)
+    release(move open)
+}
+
+priv fn release(move context: Option<rtc.srtp.Context>) needs { awslc.srtp.Native } {
+    match move context {
+        .Some(held) => rtc.srtp.Context.free(move held),
+        .None => {},
+    }
+}
+
+/// Media flows from here on. `keys` are the ones DTLS agreed on.
+pub fn Media.set_keys(mut m: Media, profile: awslc.dtls.Profile, keys: [u8], is_client: bool) needs { awslc.srtp.Native } {
+    release(move std.mem.replace(mut m.seal, .Some(rtc.srtp.Context.new(profile, keys, is_client))))
+    release(move std.mem.replace(mut m.open, .Some(rtc.srtp.Context.new(profile, keys, !is_client))))
+}
+
+/// Begins our track.
+pub fn Media.send(mut m: Media, track: rtc.video.Track, mid: str, seed: u32, rates: Rates) {
+    m.track = track
+    m.ours = [rtc.video.Outgoing.new(track, mid, seed)]
+    m.estimate = rtc.bwe.Bwe.new(rates.start)
+    m.pacer = rtc.pacer.Pacer.new(rates.start)
+    m.estimate.set_wanted(rates.least, rates.most)
+    m.pace()
+}
+
+pub fn Media.expect(mut m: Media, expected: Expected) {
+    m.expected = expected
+    m.streams = [stream_of(expected.ssrc), stream_of(expected.rtx_ssrc), stream_of(.Some(0))]
+    m.theirs = [rtc.video.Incoming.new()]
+}
+
+priv fn Media.pace(mut m: Media) { m.pacer.set_estimate(m.estimate.estimate(), m.estimate.least(), m.estimate.is_over()) }
+
+/// Queues a picture. False when there is no track, or no room on it.
+pub fn Media.write(mut m: Media, unit: [u8], timestamp: u32, captured: u64, now: u64) -> bool {
+    for ours in mut m.ours { return ours.write(unit, timestamp, captured, now) }
+    false
+}
+
+pub fn Media.set_copies(mut m: Media, copies: bool) { for ours in mut m.ours { ours.set_copies(copies) } }
+
+/// Since when the packet that has waited longest does.
+pub fn Media.waits_since(m: Media) -> Option<u64> { if m.ours.is_empty() { .None } else { m.ours[0].waits_since() } }
+
+pub fn Media.round_trip(m: Media) -> Option<u64> { m.sent.round_trip() }
+
+/// The share of our packets that did not arrive, over the last second that is known of.
+pub fn Media.loss(m: Media, now: u64) -> Option<f64> { m.sent.loss(LOSS_OVER, now) }
+
+pub fn Media.poll(mut m: Media) -> Option<Event> { m.events.pop_front() }
+
+// ---- What arrives ----------------------------------------------------------------------------------------------------------
+
+/// Takes a sealed RTP packet or a sealed RTCP packet.
+pub fn Media.receive(mut m: Media, datagram: [u8], now: u64) needs { awslc.Native, awslc.srtp.Native } {
+    if datagram.len() < 12 { return }
+    // RFC 5761, 4.
+    if datagram[1] & 0x7f >= 64 && datagram[1] & 0x7f < 96 { m.take_rtcp(datagram, now) } else { m.take_rtp(datagram, now) }
+}
+
+priv fn Media.take_rtp(mut m: Media, datagram: [u8], now: u64) needs { awslc.Native, awslc.srtp.Native } {
+    if m.theirs.is_empty() { return }
+    let .Some((header, at)) = rtc.rtp.parse_header(datagram, m.expected.numbers) else { return }
+    let is_again = m.expected.rtx is .Some(rtx) && rtx == header.pt
+    if !is_again && header.pt != m.expected.pt { return }
+    let which: u64 = if is_again { 1 } else if header.ssrc == 0 { 2 } else { 0 }
+    let stream = m.streams[which]
+    if stream.ssrc is .Some(ssrc) && ssrc != header.ssrc { return }
+    let index = if stream.newest is .Some(newest) { rtc.rtp.extend(newest, header.sequence) } else { header.sequence.to_u64() }
+    if !stream.window.is_new(index) { return }
+    let packet = std.bytes.Bytes.with_capacity(datagram.len())
+    packet.push_bytes(datagram)
+    let is_theirs = match m.open {
+        .Some(context) => context.open_rtp(mut packet, at, index),
+        .None => false,
+    }
+    if !is_theirs { return }
+    stream.window.take(index)
+    stream.newest = .Some(std.num.max(index, stream.newest ?? 0))
+    stream.ssrc = .Some(header.ssrc)
+    m.streams[which] = stream
+    if header.transport_sequence is .Some(number) { m.arrivals.add(number, now) }
+    let end = packet.len()
+    if header.padded {
+        let .Some(len) = rtc.rtp.unpadded(packet.view_range(at, end)) else { return }
+        end = at + len
+    }
+    if end == at || which == 2 { return }
+    let payload = packet.view_range(at, end)
+    for theirs in mut m.theirs {
+        if is_again { theirs.add_again(header, payload, now) } else { theirs.add(header, payload, now) }
+        while theirs.poll() is .Some(picture) { m.events.push_back(Event.Picture { picture }) }
+    }
+}
+
+priv fn Media.take_rtcp(mut m: Media, datagram: [u8], now: u64) needs { awslc.Native, awslc.srtp.Native } {
+    let packet = std.bytes.Bytes.with_capacity(datagram.len())
+    packet.push_bytes(datagram)
+    let is_theirs = match m.open {
+        .Some(context) => context.open_rtcp(mut packet, mut m.replay),
+        .None => false,
+    }
+    if !is_theirs { return }
+    for item in rtc.rtcp.parse(packet) {
+        match item {
+            .SenderReport { ssrc, ntp, .. } => { if m.streams[0].ssrc == .Some(ssrc) { for theirs in mut m.theirs { theirs.reported(ntp, now) } } },
+            .Reception { block } => { for ours in mut m.ours { ours.report(block, now + m.unix) } },
+            .Nack { ssrc, sequences } => { if ssrc == m.track.ssrc { for ours in mut m.ours { ours.missed(sequences, now) } } },
+            .KeyFrame { ssrc } => { if ssrc == m.track.ssrc && !m.ours.is_empty() { m.events.push_back(Event.Key) } },
+            .Transport { feedback } => m.hear(feedback, now),
+        }
+    }
+}
+
+/// The peer told when our packets arrived.
+priv fn Media.hear(mut m: Media, feedback: [u8], now: u64) {
+    if m.ours.is_empty() { return }
+    let .Some(records) = m.sent.apply(feedback, now) else { return }
+    m.estimate.update(records, now)
+    m.pace()
+    m.tell()
+}
+
+priv fn Media.tell(mut m: Media) { if m.estimate.poll() is .Some(rate) { m.events.push_back(Event.Estimate { rate }) } }
+
+// ---- What goes out -----------------------------------------------------------------------------------------------------------
+
+priv fn Media.is_ready(m: Media) -> bool { m.seal is .Some(_) }
+
+/// The next datagram, sealed.
+pub fn Media.transmit(mut m: Media, now: u64) -> Option<std.bytes.Bytes> needs { awslc.srtp.Native } {
+    if !m.is_ready() { return .None }
+    if m.report(now) is .Some(packet) {
+        let packet = packet
+        let index = m.sealed
+        m.sealed += 1
+        if m.seal is .Some(context) { context.seal_rtcp(mut packet, index) }
+        return .Some(packet)
+    }
+    if m.ours.is_empty() { return .None }
+    loop {
+        match m.pacer.turn(m.ours[0].queue(m.pacer.is_probing(), now), now) {
+            .Wait { until } => {
+                m.paced_at = until
+                return .None
+            },
+            .Pad { bytes } => m.ours[0].pad(bytes),
+            .Send { probe } => {
+                let is_counted = m.track.numbers.transport_cc is .Some(_)
+                let number: Option<u16> = if is_counted { .Some(m.sent.next().to_u16()) } else { .None }
+                let .Some(packet) = m.ours[0].pop(number, now) else { return .None }
+                if is_counted { m.sent.add(now, packet.payload, probe) }
+                if !packet.is_padding { m.estimate.sent(packet.payload, now) }
+                if m.pacer.sent(packet.payload, now) is .Some(id) { m.estimate.end_probe(id, now) }
+                let bytes = packet.bytes
+                if m.seal is .Some(context) { context.seal_rtp(mut bytes, packet.header, packet.index) }
+                return .Some(bytes)
+            },
+        }
+    }
+}
+
+/// An RTCP packet that is due.
+priv fn Media.report(mut m: Media, now: u64) -> Option<std.bytes.Bytes> {
+    let out = std.bytes.Bytes.new()
+    for ours in mut m.ours {
+        if now < (ours.report_at() ?? std.u64.MAX) { continue }
+        rtc.rtcp.write_sender_report(mut out, ours.make_report(now + m.unix, now), m.cname)
+        return .Some(out)
+    }
+    let of = m.streams[0].ssrc ?? 0
+    for theirs in mut m.theirs {
+        if m.streams[0].newest is .None { return .None }
+        let missing = theirs.missing(now)
+        let wants_key = theirs.asks_for_key(now)
+        let is_due = now >= m.reported_at + REPORT_EVERY
+        if !missing.is_empty() || wants_key || is_due {
+            let block: Vec<rtc.rtcp.Block> = []
+            if is_due {
+                m.reported_at = now
+                if theirs.make_report(now) is .Some(one) { block.push(one) }
+            }
+            // A compound packet begins with a report, an empty one if need be (RFC 3550, 6.1).
+            rtc.rtcp.write_receiver_report(mut out, m.ssrc, block)
+            if !missing.is_empty() { rtc.rtcp.write_nack(mut out, m.ssrc, of, missing) }
+            if wants_key { rtc.rtcp.write_pli(mut out, m.ssrc, of) }
+            return .Some(out)
+        }
+    }
+    if now < m.arrivals_at + ARRIVALS_EVERY { return .None }
+    let .Some(feedback) = m.arrivals.report() else { return .None }
+    // What did not fit goes right after.
+    if m.arrivals.is_empty() { m.arrivals_at = now }
+    rtc.rtcp.write_transport(mut out, m.ssrc, of, feedback)
+    .Some(out)
+}
+
+/// Does what has come due. What it leads to is in `transmit`.
+pub fn Media.expire(mut m: Media, now: u64) {
+    if !m.is_ready() || m.ours.is_empty() || m.track.numbers.transport_cc is .None { return }
+    for probe in m.estimate.expire(true, now) {
+        if m.estimate.begin_probe(probe, now) { m.pacer.begin_probe(probe) }
+    }
+    m.tell()
+}
+
+/// When there is something to do, once `transmit` has nothing any more.
+pub fn Media.next_timeout(m: Media, now: u64) -> Option<u64> {
+    if !m.is_ready() { return .None }
+    let next = std.u64.MAX
+    for ours in m.ours {
+        next = std.num.min(next, std.num.min(ours.report_at() ?? next, m.paced_at ?? next))
+        if m.track.numbers.transport_cc is .Some(_) { next = std.num.min(next, m.estimate.next_timeout()) }
+    }
+    if m.streams[0].newest is .Some(_) {
+        next = std.num.min(next, m.reported_at + REPORT_EVERY)
+        if !m.arrivals.is_empty() { next = std.num.min(next, m.arrivals_at + ARRIVALS_EVERY) }
+        for theirs in m.theirs { next = std.num.min(next, theirs.next_timeout(now) ?? next) }
+    }
+    if next == std.u64.MAX { .None } else { .Some(next) }
+}

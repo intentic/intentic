@@ -1,0 +1,281 @@
+/// Two associations over a link that loses, doubles, delays and reorders what it carries.
+namespace rtc.sctp_tests
+
+priv const MS: u64 = 1_000_000
+
+priv struct Side {
+    a: rtc.sctp.Association
+    messages: Vec<rtc.sctp.Message> = []
+    resets: Vec<u16> = []
+    lows: u64 = 0
+    is_open: bool = false
+    closed: Option<str> = .None
+}
+
+priv fn side(mut random: std.Tape) -> Side {
+    let bytes: [u8; 40] = [0; 40]
+    for i in 0u64..40 { bytes[i] = random.pick(256).to_u8() }
+    Side { a: rtc.sctp.Association.new(bytes, 1024 * 1024) }
+}
+
+priv struct Link {
+    loss: u64
+    /// When each packet arrives, at which side, and what it is.
+    way: Vec<(u64, bool, std.bytes.Bytes)> = []
+    now: u64 = 1_000_000_000
+    /// Packets each side sent.
+    sent: u64 = 0
+}
+
+priv fn collect(mut s: Side) {
+    while s.a.poll() is .Some(event) {
+        match move event {
+            .Open => { s.is_open = true },
+            .Message { message } => s.messages.push(message),
+            .Reset { streams } => { for stream in streams { s.resets.push(stream) } },
+            .Low { stream: _ } => { s.lows += 1 },
+            .Closed { why } => { s.closed = .Some(why) },
+        }
+    }
+}
+
+priv fn put(mut link: Link, mut s: Side, to_right: bool, mut random: std.Tape) {
+    while s.a.transmit(link.now) is .Some(packet) {
+        assert packet.len() <= rtc.sctp.PACKET_MAX
+        link.sent += 1
+        if random.pick(100) < link.loss { continue }
+        if random.pick(100) < link.loss { link.way.push((link.now + 20 * MS + random.pick(20) * MS, to_right, packet.clone())) }
+        link.way.push((link.now + 20 * MS + (if link.loss > 0 { random.pick(10) * MS } else { 0 }), to_right, packet))
+    }
+}
+
+/// Goes on until nothing is left to do, or for so long.
+priv fn run(mut link: Link, mut left: Side, mut right: Side, mut random: std.Tape, ns: u64) {
+    let end = link.now + ns
+    loop {
+        put(mut link, mut left, true, mut random)
+        put(mut link, mut right, false, mut random)
+        let next = end
+        for packet in link.way { next = std.num.min(next, packet.0) }
+        if left.a.next_timeout() is .Some(at) { next = std.num.min(next, at) }
+        if right.a.next_timeout() is .Some(at) { next = std.num.min(next, at) }
+        link.now = std.num.max(link.now, next)
+        if link.now >= end { return }
+        let i: u64 = 0
+        while i < link.way.len() {
+            if link.way[i].0 > link.now {
+                i += 1
+                continue
+            }
+            let packet = link.way.try_remove(i)
+            if packet is .Some(packet) {
+                if packet.1 { right.a.receive(packet.2, link.now) } else { left.a.receive(packet.2, link.now) }
+            }
+        }
+        left.a.expire(link.now)
+        right.a.expire(link.now)
+        collect(mut left)
+        collect(mut right)
+    }
+}
+
+priv fn text(i: u64, len: u64) -> Vec<u8> { [(i + k).to_u8() for k in 0..len] }
+
+test "one side begins, or both at once, whatever is lost" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    for loss in [0u64, 0, 20, 40] {
+        let left = side(mut random)
+        let right = side(mut random)
+        let link = Link { loss }
+        left.a.open(link.now)
+        if random.bool() { right.a.open(link.now) }
+        run(mut link, mut left, mut right, mut random, 2_000_000 * MS)
+        assert left.is_open && right.is_open
+        assert left.closed is .None && right.closed is .None
+        left.a.send(0, 51, text(1, 10), true, .None)
+        right.a.send(1, 51, text(2, 10), true, .None)
+        run(mut link, mut left, mut right, mut random, 2_000_000 * MS)
+        assert left.messages.len() == 1 && right.messages.len() == 1
+        assert right.messages[0].bytes == text(1, 10) && left.messages[0].bytes == text(2, 10)
+    }
+}
+
+test "every message arrives once, whole and in order" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let left = side(mut random)
+    let right = side(mut random)
+    let link = Link { loss: random.pick(3) * 5 }
+    left.a.open(link.now)
+    run(mut link, mut left, mut right, mut random, 60_000 * MS)
+    let sizes: Vec<u64> = []
+    for i in 0u64..60 {
+        let size = if random.pick(8) == 0 { 1 + random.pick(60_000) } else { 1 + random.pick(3000) }
+        sizes.push(size)
+        left.a.send((i % 3).to_u16(), 53, text(i, size), i % 3 != 2, .None)
+        right.a.send(5, 53, text(i, size), true, .None)
+        if i % 10 == 0 { run(mut link, mut left, mut right, mut random, 50 * MS) }
+    }
+    run(mut link, mut left, mut right, mut random, 600_000 * MS)
+    assert right.messages.len() == 60
+    assert left.messages.len() == 60
+    for i in 0u64..60 { assert left.messages[i].bytes == text(i, sizes[i]) }
+    for stream in 0u64..2 {
+        let next = stream
+        for message in right.messages {
+            if message.stream.to_u64() != stream { continue }
+            assert message.bytes == text(next, sizes[next])
+            next += 3
+        }
+        assert next == 60 + stream
+    }
+    assert left.a.buffered() == 0 && right.a.buffered() == 0
+}
+
+test "what may be lost is given up, and holds nothing else back" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let left = side(mut random)
+    let right = side(mut random)
+    let link = Link { loss: 0 }
+    left.a.open(link.now)
+    run(mut link, mut left, mut right, mut random, 10_000 * MS)
+    link.loss = 20
+    for i in 0u64..200 {
+        // Unordered and never sent again, ordered and never sent again, and one that has to arrive.
+        left.a.send(0, 53, text(i, 500), false, .Some(0))
+        left.a.send(1, 53, text(i, 2500), true, .Some(0))
+        left.a.send(2, 53, text(i, 100), true, .None)
+        run(mut link, mut left, mut right, mut random, 10 * MS)
+    }
+    run(mut link, mut left, mut right, mut random, 600_000 * MS)
+    let counts: [u64; 3] = [0, 0, 0]
+    let last: u64 = 0
+    for message in right.messages {
+        let stream = message.stream.to_u64()
+        if stream == 1 {
+            // Whole and in order, with some missing.
+            assert message.bytes.len() == 2500
+            let i = message.bytes[0].to_u64()
+            assert i >= last
+            last = i
+        }
+        if stream == 2 { assert message.bytes == text(counts[2], 100) }
+        counts[stream] += 1
+    }
+    assert counts[0] > 100 && counts[0] < 200
+    assert counts[1] > 50 && counts[1] < 200
+    assert counts[2] == 200
+    assert left.a.buffered() == 0
+}
+
+test "a stream is closed after what was sent on it, and may be used again" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let left = side(mut random)
+    let right = side(mut random)
+    let link = Link { loss: 10 }
+    left.a.open(link.now)
+    run(mut link, mut left, mut right, mut random, 60_000 * MS)
+    left.a.send(4, 53, text(1, 20_000), true, .None)
+    left.a.send(4, 53, text(2, 10), true, .None)
+    left.a.reset(4)
+    run(mut link, mut left, mut right, mut random, 200_000 * MS)
+    assert right.messages.len() == 2
+    assert right.resets == [4]
+    left.a.send(4, 53, text(3, 10), true, .None)
+    run(mut link, mut left, mut right, mut random, 200_000 * MS)
+    assert right.messages.len() == 3 && right.messages[2].bytes == text(3, 10)
+}
+
+test "a mark is said once, and an end is told" () {
+    let random = std.tape.fresh(1)
+    let left = side(mut random)
+    let right = side(mut random)
+    let link = Link { loss: 0 }
+    left.a.open(link.now)
+    run(mut link, mut left, mut right, mut random, 1000 * MS)
+    left.a.send(0, 53, text(1, 300_000), true, .None)
+    left.a.set_mark(0, 100_000)
+    assert left.a.buffered() == 300_000
+    run(mut link, mut left, mut right, mut random, 5000 * MS)
+    assert left.lows == 1
+    assert right.messages.len() == 1
+    left.a.abort()
+    run(mut link, mut left, mut right, mut random, 1000 * MS)
+    assert right.closed is .Some(_)
+    assert right.a.next_timeout() is .None
+}
+
+/// Makes the checksum right again, so that what was changed is looked at.
+priv fn seal(mut packet: Vec<u8>) {
+    if packet.len() < 12 { return }
+    for i in 8u64..12 { packet[i] = 0 }
+    let sum = std.hash.crc32c(packet)
+    for i in 0u64..4 { packet[8 + i] = (sum >> (8 * i).to_u32()).to_u8() }
+}
+
+test "no packet stops us or makes us hold more than we said" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    for _ in 0..4 {
+        let left = side(mut random)
+        let right = side(mut random)
+        let link = Link { loss: 10 }
+        left.a.open(link.now)
+        if random.bool() { run(mut link, mut left, mut right, mut random, 60_000 * MS) }
+        for i in 0u64..8 {
+            left.a.send(random.pick(4).to_u16(), 53, text(i, 1 + random.pick(4000)), random.bool(), if random.bool() { .Some(1) } else { .None })
+            right.a.send(random.pick(4).to_u16(), 53, text(i, 1 + random.pick(4000)), random.bool(), .None)
+        }
+        left.a.reset(2)
+        for _ in 0..60 {
+            for to_right in [true, false] {
+                let packets: Vec<std.bytes.Bytes> = []
+                loop {
+                    let packet = if to_right { left.a.transmit(link.now) } else { right.a.transmit(link.now) }
+                    let .Some(packet) = packet else { break }
+                    packets.push(packet)
+                    if packets.len() > 6 { break }
+                }
+                for packet in packets {
+                    let bytes = packet.view_of().to_vec()
+                    for _ in 0..random.pick(5) {
+                        let at = 12 + random.pick(bytes.len() - 12)
+                        // Small values reach further than any, for what is a length or a count.
+                        bytes[at] = if random.bool() { random.pick(8).to_u8() } else { random.pick(256).to_u8() }
+                    }
+                    if random.pick(8) == 0 { bytes.truncate(12 + random.pick(bytes.len() - 11)) }
+                    seal(mut bytes)
+                    if to_right { right.a.receive(bytes, link.now) } else { left.a.receive(bytes, link.now) }
+                }
+            }
+            link.now += random.pick(2000) * MS
+            left.a.expire(link.now)
+            right.a.expire(link.now)
+            collect(mut left)
+            collect(mut right)
+        }
+        for message in left.messages { assert message.bytes.len() <= 1024 * 1024 }
+        for message in right.messages { assert message.bytes.len() <= 1024 * 1024 }
+    }
+}
+
+test "long messages and ones that may be lost share a link" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let left = side(mut random)
+    let right = side(mut random)
+    let link = Link { loss: 3 }
+    left.a.open(link.now)
+    run(mut link, mut left, mut right, mut random, 10_000 * MS)
+    for i in 0u64..40 {
+        left.a.send(0, 53, text(i, 1 + (i * 7919) % 60_000), true, .None)
+        right.a.send(4, 53, text(i, 1 + (i * 7919) % 30_000), true, .None)
+        left.a.send(2, 53, text(i, 200), false, .Some(0))
+        right.a.send(6, 53, text(i, 200), false, .Some(0))
+        run(mut link, mut left, mut right, mut random, 100 * MS)
+    }
+    run(mut link, mut left, mut right, mut random, 600_000 * MS)
+    let counts: [u64; 7] = [0; 7]
+    for message in left.messages { counts[message.stream.to_u64()] += 1 }
+    for message in right.messages { counts[message.stream.to_u64()] += 1 }
+    assert counts[0] == 40 && counts[4] == 40
+    assert counts[2] > 10 && counts[6] > 10
+    assert left.a.buffered() == 0 && right.a.buffered() == 0
+}

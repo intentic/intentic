@@ -1,0 +1,281 @@
+/// What the core holds while it runs, and how it reads and keeps it. One lock guards it. The lock is never held while something waits
+/// for the network, and what the app is told of the whole state is said under it, so the app hears the changes in the order they were
+/// made. Under it the rooms' and the store's own locks may be taken, never the other way round.
+namespace mobile
+
+/// What the core's work is done with.
+pub bundle Means = { Events, Tasks, Process, mobile.store.Sqlite, mobile.syntax.Onig, awslc.Native, fetch.Http, std.sys.Clock, std.sys.Fs }
+
+pub const MILLI: u64 = 1_000_000
+pub const SECOND: u64 = 1000 * MILLI
+pub const MINUTE: u64 = 60 * SECOND
+/// Longer than any wait: a ring or an end comes first.
+const EVER: u64 = 365 * 24 * 60 * MINUTE
+
+/// How long the core waits for what, in nanoseconds. A test shortens them.
+@derive(Copy)
+pub struct Pace {
+    /// The waits between attempts in one outage, the web's ladder (`RETRY_DELAYS_MS`): the link lives only while the app is in sight, so
+    /// a person is looking at every second of it.
+    pub ladder: [u64; 4]
+    /// A stream that ran this long before it ended is reconnected at once: a repair, not an outage (`SETTLED_STREAM_MS`).
+    pub settled: u64
+    /// A wake the platform took is asked for again this often while the sandbox stays away (`WAKE_THROTTLE_MS`).
+    pub wake_again: u64
+    /// A wake that never reached the platform, or that it failed on, is asked for again after this (`WAKE_RETRY_MS`).
+    pub wake_retry: u64
+    /// A wake the platform refused (spent hours, a switched-off lane, no such sandbox) stands this long (`WAKE_REFUSED_MS`).
+    pub wake_refused: u64
+    /// How long a sandbox is expected back after the platform took its wake, redialled every `waking_retry`; past it the computer is
+    /// likely off, and the ladder takes over (`WAKE_FAST_RETRY_MS`).
+    pub waking_for: u64
+    pub waking_retry: u64
+    /// How long a stream may say nothing.
+    pub stream_idle: u64
+    /// A conversation whose page or stream failed is asked for again after this, twice as long each time...
+    pub retry: u64
+    /// ...and never longer than this.
+    pub retry_most: u64
+    /// How long a sandbox waits for the app's Google token before it says why it could not connect.
+    pub google_answer: u64
+    /// After the app said it could not get a token silently, how long before it is asked again.
+    pub google_again: u64
+    /// How long a round of counts waits for the frames after the one that asked for it, so a burst of them is one read.
+    pub settle: u64
+    /// How often the Apps tile's computers are asked what runs (the web's `RUNS_RAIL_POLL_MS`).
+    pub devices_every: u64
+    /// Between two reads of every other sandbox: the pace of the web's door to Home, ambient rather than looked at.
+    pub others_every: u64
+    /// How long a send waits for Auto's reading before going out on the picks it already had: longer than the daemon's own deadline, so
+    /// a slow reading is given up by the side that can say why (the web's `SEND_WAIT_MS`).
+    pub route: u64
+    /// How long a read of the wallet answers another card's yes: long enough for a run of cards, short enough that a switch just flipped
+    /// on the web is seen (the web's `STATUS_FRESH_MS`).
+    pub wallet_fresh: u64
+    /// Out of sight this long, the phone may have slept or changed networks, and its connections are taken for dead.
+    pub away: u64
+}
+
+fn Pace.usual() -> Pace {
+    Pace {
+        ladder: [SECOND, 2 * SECOND, 4 * SECOND, 5 * SECOND]
+        settled: 10 * SECOND
+        wake_again: MINUTE
+        wake_retry: 5 * SECOND
+        wake_refused: 10 * MINUTE
+        waking_for: 3 * MINUTE
+        waking_retry: SECOND
+        stream_idle: mobile.net.STREAM_IDLE
+        retry: SECOND
+        retry_most: 30 * SECOND
+        google_answer: 20 * SECOND
+        google_again: 10 * MINUTE
+        settle: 500 * MILLI
+        devices_every: 30 * SECOND
+        others_every: 45 * SECOND
+        route: 7 * SECOND
+        wallet_fresh: 30 * SECOND
+        away: 10 * SECOND
+    }
+}
+
+/// Work of which at most one goes on: following the open sandbox, or looking at the others.
+pub struct Post {
+    held: Vec<mobile.net.Errand> = []
+    turn: u64 = 0
+}
+
+/// Starts it afresh, and ends what went on. The thread that does it gets its errand and its turn.
+fn Post.start(mut post: Post) -> (mobile.net.Errand, u64) {
+    post.end()
+    let errand = mobile.net.Errand.new()
+    post.held.push(errand.share())
+    post.turn += 1
+    (errand, post.turn)
+}
+
+fn Post.end(mut post: Post) {
+    while post.held.try_pop() is .Some(errand) {
+        errand.end()
+        errand.release()
+    }
+}
+
+fn Post.is_held(post: Post) -> bool { !post.held.is_empty() }
+
+/// The work of `turn` stopped by itself.
+fn Post.stopped(mut post: Post, turn: u64) { if post.turn == turn { post.end() } }
+
+priv fn Post.release(move post: Post) {
+    post.end()
+    let Post { held, .. } = move post
+    held.drain_with { move errand => errand.release() }
+}
+
+pub struct State {
+    /// What every call and every read in the background is made on. A sign-out ends it, so that none of them keeps or says anything of
+    /// an account that is gone.
+    visit: mobile.net.Errand
+    platform: Option<mobile.session.SignedInAs> = .None
+    /// The account's picture, in base64.
+    picture: Option<str> = .None
+    sandboxes: Vec<mobile.wire.SandboxSummary> = []
+    open: Option<str> = .None
+    /// Whether the app is in sight; absent until it says.
+    visible: Option<bool> = .None
+    /// When it left sight, by the clock on the wall: the other one stands still while the phone sleeps.
+    left: Option<mobile.wire.Millis> = .None
+    link: Post = Post {}
+    /// The open sandbox has been live since it was opened: when it is again, runs may have come and gone unseen.
+    was_live: bool = false
+    /// A message waits for the open sandbox though its link is live.
+    unsent: bool = false
+    /// What became of each message a call waits on, by the message's id.
+    sending: std.BTreeMap<str, Option<Fate>> = std.BTreeMap.new()
+    doors: Vec<Door> = []
+    /// The token each sandbox's daemon refused last, by the sandbox, until another is held.
+    refused: std.BTreeMap<str, str> = std.BTreeMap.new()
+    google: Google = .Idle
+    /// Set by the app's answer to the ask that is out.
+    google_told: Shared<std.sync.WaitFlag>
+    overlay: Overlay = Overlay {}
+    tally: mobile.counts.Tally
+    /// Moves with each sandbox the tally is made for.
+    tally_turn: u64 = 0
+    others: Others = Others {}
+    /// The unsent words on their way to a sandbox, and how much of the open one's is held here.
+    drafts: mobile.drafts.Drafts
+    wallet: Wallet = Wallet {}
+}
+
+fn State.new() -> State {
+    State { visit: mobile.net.Errand.new(), google_told: Shared.new(std.sync.WaitFlag.new()), tally: std.Default.default<mobile.counts.Tally>(), drafts: std.Default.default<mobile.drafts.Drafts>() }
+}
+
+fn State.release(move s: State) {
+    s.visit.end()
+    let State { visit, link, google_told, others, doors, .. } = move s
+    visit.release()
+    link.release()
+    doors.drain_with { move door => Door.release(move door) }
+    let Others { post, .. } = move others
+    post.release()
+    let_flag_go(move google_told)
+}
+
+fn let_flag_go(move flag: Shared<std.sync.WaitFlag>) { Shared.release_with(move flag) { move flag => flag.close() } }
+
+/// Work of one kind for one sandbox, done by one thread at a time: signing in to it, sending what its outbox holds.
+struct Door {
+    name: str
+    lock: Shared<Mutex<u32>>
+}
+
+priv fn Door.release(move door: Door) {
+    let Door { lock, .. } = move door
+    Shared.release_mutex(move lock)
+}
+
+/// The lock of the work called `name`. It is held while the work waits for the network, so never take it under another. The caller
+/// releases it.
+fn door(core: Core, name: str) -> Shared<Mutex<u32>> { Shared.with_mutex(core.state) { mut s => s.door(name) } }
+
+priv fn State.door(mut s: State, name: str) -> Shared<Mutex<u32>> {
+    let all: [Door] = s.doors.view_linear()
+    for i in 0..all.len() { if all[i].name == name { return all[i].lock.share() } }
+    let lock = Shared.new_mutex<u32>(0)
+    let mine = lock.share()
+    s.doors.push(Door { name: name.clone(), lock })
+    mine
+}
+
+/// The errand the work of a call goes on. The caller releases it.
+fn visit(core: Core) -> mobile.net.Errand { Shared.with_mutex(core.state) { mut s => s.visit.share() } }
+
+fn State.cookie(s: State) -> Option<str> { if s.platform is .Some(platform) { .Some(platform.cookie.clone()) } else { .None } }
+
+fn State.is_open(s: State, sandbox: str) -> bool { if s.open is .Some(open) { open == sandbox } else { false } }
+
+fn State.summary(s: State, sandbox: str) -> Option<mobile.wire.SandboxSummary> { summary_in(s.sandboxes, sandbox) }
+
+fn summary_in(sandboxes: [mobile.wire.SandboxSummary], sandbox: str) -> Option<mobile.wire.SandboxSummary> {
+    for summary in sandboxes { if summary.id == sandbox { return .Some(summary.clone()) } }
+    .None
+}
+
+fn now() -> mobile.wire.Millis needs { std.sys.Clock } { mobile.wire.Millis { at: std.sys.Clock.wall().ns / 1_000_000 } }
+
+// The store. A value that fails to be read or kept is said in the log and read as absent, never a crash.
+
+const PLATFORM: str = "platform"
+const EMAIL: str = "email"
+const SANDBOXES: str = "sandboxes"
+/// The platform database the kept sandboxes are confirmed by ([[mobile.listed.merge]]).
+const SANDBOXES_IDENTITY: str = "sandboxes-identity"
+const OPEN: str = "open"
+
+fn board_key(sandbox: str) -> str { "board:$sandbox" }
+
+fn session_key(sandbox: str) -> str { "sandbox:$sandbox" }
+
+fn kept(core: Core, key: str) -> Option<str> needs { Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.store) { mut store => store.get(key) catch { why => unread(why) } }
+}
+
+fn keep(core: Core, key: str, value: str) needs { Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.store) { mut store => store.put(key, value) catch { why => warn(why) } }
+}
+
+fn kept_json<T: jsonx.Json>(core: Core, key: str) -> Option<T> needs { Process, mobile.store.Sqlite } {
+    let text = kept(core, key)?
+    (try jsonx.decode<T>(text)).ok()
+}
+
+fn keep_json<T: jsonx.Json>(core: Core, key: str, value: T) needs { Process, mobile.store.Sqlite } { keep(core, key, jsonx.encode(value)) }
+
+/// A secret the store keeps sealed.
+fn secret(core: Core, name: str) -> Option<str> needs { Process, mobile.store.Sqlite, awslc.Native } {
+    Shared.with_mutex(core.store) { mut store => store.secret(name) catch { why => unread(why) } }
+}
+
+fn keep_secret(core: Core, name: str, value: str) needs { Process, mobile.store.Sqlite, awslc.Native } {
+    Shared.with_mutex(core.store) { mut store => store.put_secret(name, value) catch { why => warn(why) } }
+}
+
+fn forget_secret(core: Core, name: str) needs { Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.store) { mut store => store.forget_secret(name) catch { why => warn(why) } }
+}
+
+fn same_token(a: str, b: str) -> bool needs { awslc.Native } { awslc.same(std.bytes.of_str(a), std.bytes.of_str(b)) }
+
+fn forget_all(core: Core) needs { Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.store) { mut store => store.forget_all() catch { why => warn(why) } }
+}
+
+priv fn unread(why: mobile.store.StoreError) -> Option<str> needs { Process } {
+    warn(why)
+    .None
+}
+
+priv fn warn(why: mobile.store.StoreError) needs { Process } { Process.log(WARNING, "store: ${why.message()}") }
+
+fn note(what: str) needs { Process } { Process.log(INFO, what) }
+
+/// `sandbox`'s board as last kept.
+fn roster(core: Core, sandbox: str) -> Vec<mobile.wire.AgentSummary> needs { Process, mobile.store.Sqlite } {
+    kept_json<Vec<mobile.wire.AgentSummary>>(core, board_key(sandbox)) ?? []
+}
+
+/// What a call answers for `why`.
+fn failed(why: mobile.session.SessionError) -> mobile.bridge.Outcome {
+    let code: Option<str> = .None
+    if why is .Http(.Status { status, body }) {
+        // A refusal's body names its case: Better Auth's `{code, message}` and oRPC's `{code, message, ...}` alike.
+        code = (jsonx.decode<mobile.wire.AuthError>(body) catch { _ => mobile.wire.AuthError { message: "" } }).code
+        // Better Auth's rate limiter answers a bare 429.
+        if code is .None && status == 429 { code = .Some("TOO_MANY_REQUESTS") }
+    }
+    .Failed { message: why.message(), code }
+}
+
+fn refused(why: str) -> mobile.bridge.Outcome { .Failed { message: why.clone(), code: .None } }

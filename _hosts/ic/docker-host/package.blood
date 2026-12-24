@@ -1,0 +1,11 @@
+/// What docker's refusals mean, where Docker Desktop lives and how Intentic's engine is reached: the readings ic, the
+/// desktop app and the machine agent share. See README.md.
+Package {
+    name: "docker_host"
+    src: "src"
+    caps: [.Env]
+    test_caps: [.Env, .Fs]
+    ffi: Ffi {
+        symbols: ["WaitNamedPipeW"]
+    }
+}

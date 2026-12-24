@@ -25,7 +25,7 @@ import { z } from "zod";
 import { backgroundLines } from "./editor-move.js";
 
 /* A COMPUTER'S BACKUPS FROM THE EDITOR (2026-12-15, sandboxBackups.*): each route is one or more backup ops on that
-computer's agent (its tools/backup/sandbox-backup.ts, ic's sandbox/backup_drive.rs and backup_kit.rs), whose ic lines
+computer's agent (its tools/backup/sandbox-backup.ts, ic's sandbox/backup_drive.blood and backup_kit.blood), whose ic lines
 are read here with the contract's schemas (schemas/device-backups.ts) into the lines a page shows. The person's press is
 the consent; the agent's "Manage sandboxes" switch and its features are its own gate (refuseUnsupported). Two things are
 this daemon's own:

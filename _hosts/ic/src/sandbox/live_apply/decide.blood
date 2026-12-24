@@ -1,0 +1,171 @@
+/// WHETHER A NEW BUILD CAN GO INTO THE RUNNING CONTAINER, decided from what Docker says of both images.
+///
+/// Only when the new build is the running one with layers added on top. That is the usual shape of an approved change:
+/// the base is the same image, every step the sandbox already ran is the same step (BuildKit's cache hands back the very
+/// same layers for it), and the owner's new blocks come after them. Then the files the container lacks are exactly the
+/// new layers' files, and putting them in place is all a recreate from the new build would have changed on disk.
+///
+/// Anything else waits for Rebuild, which recreates the container: a block edited or removed in the middle (the layers
+/// below the new ones differ), a new base image, a runtime flag the overlay asks for (`--privileged` and `--gpus` are
+/// given when the container is created), or a change to how the container starts (its entrypoint, command, user, working
+/// directory, declared volumes or stop signal). The reason comes back in words, for the owner.
+namespace ic.sandbox.live_apply.decide
+
+/// What a live apply compares of one image: its layers by content (Docker's diff ids, bottom first) and its config.
+@derive(Eq)
+pub struct Image {
+    id: str = ""
+    layers: Vec<str> = []
+    config: std.json.Value = std.json.Value.Null
+}
+
+/// One object of `docker image inspect`'s answer.
+pub fn Image.from_inspect(value: std.json.Value) -> Option<Image> {
+    if !(ic.json.find(value, "/RootFS/Layers") is .Some(.List { .. })) { return .None }
+    let config = std.json.Value.Null
+    if ic.json.find(value, "/Config") is .Some(said) { config = said.to_owned() }
+    .Some(Image {
+        id: ic.json.text(value, "/Id")?,
+        layers: strings(value, "/RootFS/Layers"),
+        config,
+    })
+}
+
+/// The image's `ENV`, as `NAME=value` entries.
+pub fn Image.env(image: Image) -> Vec<str> { strings(image.config, "/Env") }
+
+/// The base this build was made on, by the label ic's overlay builds carry ([[ic.sandbox.identity]]).
+priv fn Image.base_id(image: Image) -> Option<str> {
+    let id = ic.json.text(image.config, "/Labels/${ic.sandbox.identity.BASE_ID_LABEL}")?
+    if id.len() == 0 { .None } else { .Some(id) }
+}
+
+priv fn strings(value: std.json.Value, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in ic.json.list(value, path) { if one.as_str() is .Some(text) { out.push(text) } }
+    out
+}
+
+/// What to do.
+@derive(Eq, Show)
+pub enum Verdict {
+    /// Put these layers (diff ids, in order) into the container; none when the new build only changes `ENV`.
+    Apply { layers: Vec<str> },
+    /// Leave it to Rebuild, for this reason.
+    Refuse { why: str },
+}
+
+/// The image config fields that decide how a container starts, which only a recreate can change, with the owner's word
+/// for each.
+pub const START_FIELDS: [(str, str); 6] = [
+    ("Entrypoint", "its entrypoint"),
+    ("Cmd", "its start command"),
+    ("User", "the user it runs as"),
+    ("WorkingDir", "its working directory"),
+    ("Volumes", "the volumes it declares"),
+    ("StopSignal", "its stop signal"),
+]
+
+/// Whether two images set a config field alike. An absent field and an empty one say the same: Docker writes `null`,
+/// `""` and `[]` for nothing set.
+pub fn same_setting(a: Image, b: Image, field: str) -> bool { settled(a, field) == settled(b, field) }
+
+priv fn settled(image: Image, field: str) -> str {
+    let text = if ic.json.find(image.config, "/$field") is .Some(value) { jsonx.encode(value) } else { "null" }
+    if text == "\"\"" || text == "[]" || text == "{}" { "null" } else { text }
+}
+
+/// The runtime flags `# intentic:runtime` lines ask for, each once, in the order first asked.
+pub fn runtime_tokens(lines: str) -> Vec<str> {
+    let tokens: Vec<str> = []
+    for line in lines.lines() {
+        let .Ok(rest) = try line.strip_prefix("# intentic:runtime ") else { continue }
+        for token in rest.split_whitespace() { if !tokens.contains(token) { tokens.push(token.clone()) } }
+    }
+    tokens
+}
+
+/// The decision, over both images and the runtime flags each asks for: `running_runtime` what the container was created
+/// with (its SANDBOX_OVERLAY_RUNTIME), `new_runtime` what the new overlay's directive lines ask for.
+pub fn decide(running: Image, new: Image, running_runtime: [str], new_runtime: [str]) -> Verdict {
+    let was = each_once(running_runtime)
+    let asks = each_once(new_runtime)
+    if was != asks {
+        return .Refuse {
+            why: "the runtime flags it asks for change (${named(was)} now, ${named(asks)} after), and those are given only when the container is created",
+        }
+    }
+    for (field, words) in START_FIELDS {
+        if !same_setting(running, new, field) {
+            return .Refuse { why: "it changes $words, which only a new container takes" }
+        }
+    }
+    if running.base_id() is .Some(one) && new.base_id() is .Some(other) && one != other {
+        return .Refuse { why: "it is built on a different base image than the one this sandbox runs" }
+    }
+    if !ic.sandbox.identity.is_built_on(new.layers, running.layers) {
+        return .Refuse {
+            why: "the new build does not add to the one running: a step this sandbox already runs was changed or removed, or Docker ran it again instead of reusing its cached layers",
+        }
+    }
+    .Apply { layers: new.layers.slice(running.layers.len(), new.layers.len()) }
+}
+
+/// Sorted, without repeats.
+priv fn each_once(tokens: [str]) -> Vec<str> {
+    let all = tokens.to_vec()
+    all.sort()
+    all.dedup()
+    all
+}
+
+priv fn named(tokens: Vec<str>) -> str { if tokens.is_empty() { "none" } else { std.text.join(tokens, " ") } }
+
+/// Names a recipe's `ENV` never decides for a running sandbox: the run contract's own, which the container was started
+/// with.
+const RESERVED_PREFIXES: [str; 3] = ["SANDBOX_", "INTENTIC_", "HOST_"]
+
+/// `NAME=value` entries as pairs, in the order of the names, the last of a name winning.
+pub fn pairs(entries: [str]) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for entry in entries { if (try entry.split_once("=")) is .Ok(pair) { put(mut all, pair.before, pair.after) } }
+    all
+}
+
+/// Puts a value under a name, in the order of the names.
+pub fn put(mut all: Vec<(str, str)>, name: str, value: str) {
+    let at = all.view_of().partition_point({ one => one.0 < name })
+    if at < all.len() && all[at].0 == name { all[at].1 = value.clone() } else {
+        let _ = (try all.insert(at, (name.clone(), value.clone()))).is_ok()
+    }
+}
+
+/// The value of a name; `.None` for one that is not there.
+pub fn value_of(all: [(str, str)], name: str) -> Option<str> {
+    let at = all.partition_point({ one => one.0 < name })
+    if at < all.len() && all[at].0 == name { .Some(all[at].1.clone()) } else { .None }
+}
+
+/// The `ENV` values the new build sets that processes started in the running container should see from now on: every
+/// name the new image sets to something other than the image the container was created from set (`created`), unless the
+/// container was started with its own value for it (a `docker run -e` wins over an image's `ENV` in a recreate too).
+/// With `created` unknown, the container's own environment stands in for it.
+pub fn env_changes(created: Option<Vec<str>>, container: [str], new: [str]) -> Vec<(str, str)> {
+    let had = pairs(container)
+    let first: Option<Vec<(str, str)>> = if created is .Some(entries) { .Some(pairs(entries)) } else { .None }
+    let changes: Vec<(str, str)> = []
+    for (name, value) in pairs(new) {
+        if RESERVED_PREFIXES.any({ prefix => name.starts_with(prefix) }) { continue }
+        let has = value_of(had, name)
+        let set: Option<str> = .Some(value.clone())
+        let changed = match first {
+            .Some(image) => {
+                let image_had = value_of(image, name)
+                image_had != set && (has is .None || has == image_had)
+            },
+            .None => has != set,
+        }
+        if changed { changes.push((name.clone(), value.clone())) }
+    }
+    changes
+}

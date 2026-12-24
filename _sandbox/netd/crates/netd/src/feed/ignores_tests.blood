@@ -1,0 +1,76 @@
+namespace netd.feed.ignores
+
+/// Whether `path` is ignored by the rules in `text`.
+fn ignored(text: str, path: str, is_directory: bool) -> bool { Rules.parse(text).verdict(path, is_directory) == .Some(.Ignored) }
+
+// The `ignore` crate's own cases, but for those about where the rules' directory stands, which is not said here.
+test "what the crate ignores is ignored" {
+    for (rule, path) in [
+        ("months", "months"), ("*.lock", "Cargo.lock"), ("*.rs", "src/main.rs"), ("src/*.rs", "src/main.rs"), ("/*.c", "cat-file.c"),
+        ("/src/*.rs", "src/main.rs"), ("!src/main.rs\n*.rs", "src/main.rs"), ("**/foo", "foo"), ("**/foo", "src/foo"),
+        ("**/foo/**", "src/foo/bar"), ("**/foo/**", "wat/src/foo/bar/baz"), ("**/foo/bar", "foo/bar"), ("**/foo/bar", "src/foo/bar"),
+        ("abc/**", "abc/x"), ("abc/**", "abc/x/y"), ("abc/**", "abc/x/y/z"), ("a/**/b", "a/b"), ("a/**/b", "a/x/b"), ("a/**/b", "a/x/y/b"),
+        ("\\!xy", "!xy"), ("\\#foo", "#foo"), ("foo", "foo"), ("target", "grep/target"), ("Cargo.lock", "tabwriter-bin/Cargo.lock"),
+        ("/foo/bar/baz", "foo/bar/baz"), ("path1/*", "path1/foo"), (".a/b", ".a/b"), ("\\[", "["), ("\\?", "?"), ("\\*", "*"), ("\\a", "a"),
+        ("s*.rs", "sfoo.rs"), ("**", "foo.rs"), ("**/**/*", "a/foo.rs"), ("*.html", "foo.html"),
+    ] { assert ignored(rule, path, false) }
+    for (rule, path) in [("foo/", "foo"), ("foo/", "xyz/foo"), ("/llvm/", "llvm"), ("node_modules/ ", "node_modules"), ("**/", "foo/bar")] {
+        assert ignored(rule, path, true)
+    }
+}
+
+test "what the crate keeps is kept" {
+    for (rule, path) in [
+        ("amonths", "months"), ("monthsa", "months"), ("/src/*.rs", "src/grep/src/main.rs"), ("/*.c", "mozilla-sha1/sha1.c"),
+        ("*.rs\n!src/main.rs", "src/main.rs"), ("foo/", "foo"), ("**/foo/**", "wat/src/afoo/bar/baz"), ("**/foo/**", "wat/src/fooa/bar/baz"),
+        ("**/foo/bar", "foo/src/bar"), ("#foo", "#foo"), ("\n\n\n", "foo"), ("m4/ltoptions.m4", "csharp/src/packages/repositories.config"),
+        ("!/bar", "foo/bar"), ("src/*.rs", "src/grep/src/main.rs"), ("path1/*", "path2/path1/foo"), ("s*.rs", "src/foo.rs"),
+        ("*.html", "foo.HTML"), ("*.html", "foo.htm"),
+    ] { assert !ignored(rule, path, false) }
+    assert !ignored("foo/**", "foo", true) && !ignored("*\n!**/", "foo", true)
+}
+
+test "a byte order mark is no part of the first rule" {
+    assert ignored("\u{feff}ignore/this/path\n", "ignore/this/path", false) && !ignored("a\n\u{feff}b\n", "b", false)
+}
+
+test "lines end as they do on Windows too" {
+    assert ignored("a\r\nb\\ \r\nc", "a", false) && ignored("a\r\nb\\ \r\nc", "b ", false) && ignored("a\r\nb\\ \r\nc", "c", false)
+    // A blank at the end counts only behind a backslash.
+    assert ignored("a \t\u{a0}\u{3000}\n", "a", false) && !ignored("a \n", "a ", false)
+}
+
+test "alternatives are the crate's, an empty one none" {
+    for (rule, path, says) in [
+        ("*.{js,ts}", "a.ts", true), ("*.{js,ts}", "a.rs", false), ("a{b,{c,d}e}f", "acef", true), ("a{b,{c,d}e}f", "acf", false),
+        ("a{,b}", "a", false), ("a{,b}", "ab", true), ("a{}b", "ab", true), ("{a/**,b}", "a/x/y", true), ("{a/**,b}", "b", true),
+        ("{a,b", "a", false), ("a}", "a}", false), ("a,b", "a,b", true), ("{**/a,b}", "x/a", true),
+    ] { assert ignored(rule, path, false) == says }
+}
+
+test "classes are the crate's, of bytes and with a slash in them" {
+    for (rule, path, says) in [
+        ("[ab]c", "bc", true), ("[!ab]c", "bc", false), ("[^ab]c", "dc", true), ("[a-c]", "b", true), ("[a-c]", "d", false), ("[]a]", "]", true),
+        ("[-a]", "-", true), ("[a-]", "-", true), ("[c-a]", "b", false), ("[ab", "[ab", true), ("[ab[c", "[ab[c", true), ("x[/]y", "x/y", true),
+        ("[é]", "é", false), ("[é][é]", "é", true), ("[!a]", "é", false), ("??", "é", true), ("\\", "\\", false),
+    ] { assert ignored(rule, path, false) == says }
+}
+
+// The crate stops at the first line that is no UTF-8, and with it every rule after.
+test "a line that is no text is a rule of bytes, and so are those after it" {
+    let text: Vec<u8> = [0xff, 'a', '\n', 'b', '\n']
+    let rules: Rules = Rules.parse(text.view_of())
+    let odd: Vec<u8> = [0xff, 'a']
+    assert rules.verdict(odd.view_of(), false) == .Some(.Ignored) && rules.verdict("b", false) == .Some(.Ignored)
+}
+
+// Each `*` could be tried against every way the ones before it matched.
+test "a rule made to be slow is not" {
+    provide { std.sys.Host } {
+        let began: u64 = std.sys.Clock.now()
+        assert !ignored("${"a*".repeat(200)}b", "a".repeat(4000), false)
+        assert !ignored("${"**/a/".repeat(200)}b", "a/".repeat(2000), false)
+        assert !ignored("{".repeat(100_000), "a", false) && !ignored("${"{".repeat(1000)}a${"}".repeat(1000)}", "a", false)
+        assert std.sys.Clock.now() - began < 20 * netd.span.SECOND
+    }
+}

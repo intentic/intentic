@@ -1,0 +1,381 @@
+/// One WebSocket once its handshake is over: frames in and out, pings and pongs, and how it ends.
+///
+/// It stands on a duplex (`below`) and gives its user one of two things. In messages, each one comes as a `Word` and is
+/// sent with `send`. As bytes, the payloads of all messages are one stream in the upper duplex (`top`), and what is written
+/// there leaves as binary messages: what a protocol of its own, such as yamux, stands on.
+namespace reactor.ws
+
+@derive(Copy, Eq, Show)
+pub enum Role { Client, Server }
+
+/// What a step found that the user has to know.
+pub enum Word {
+    /// A whole message, when the session deals in messages.
+    Message { kind: Kind, bytes: std.bytes.Bytes }
+    /// The peer answered a ping.
+    Ponged { payload: std.bytes.Bytes }
+    /// The peer ends the connection, and says why: 1005 when it does not.
+    Farewell { code: u16, reason: str }
+}
+
+/// When this side pings.
+@derive(Copy, Eq, Show)
+pub enum Pings {
+    Never
+    /// In a fixed rhythm, whatever else is on its way.
+    Every { span: u64 }
+    /// When nothing was heard for this long.
+    WhenQuiet { span: u64 }
+}
+
+pub struct Options {
+    /// Hand out payloads as one stream of bytes, and send what is written as binary messages.
+    pub as_bytes: bool = false
+    /// The largest message taken, over all its frames. Bytes have no such limit, since nothing is put together.
+    pub message_bytes: u64 = 16777216
+    pub pings: Pings = .Never
+    /// Give the connection up when nothing at all was heard for this long, or when the peer takes nothing for as long while
+    /// there is something to send. 0: never.
+    pub dead_after: u64 = 0
+    /// What is said when the stream is simply finished or closed.
+    pub close_code: u16 = 1000
+    pub close_reason: str = ""
+    /// How long the peer may take to answer our farewell.
+    pub close_patience: u64 = 1_000_000_000
+}
+
+/// What one binary message carries at most when bytes are sent.
+priv const CHUNK_BYTES: u64 = 65536
+
+@derive(Copy, Eq, Show)
+priv enum Reading {
+    /// The next frame's head.
+    Head
+    /// `left` more bytes of a data frame's payload, the next one being number `phase`.
+    Payload { fin: bool, left: u64, phase: u64, key: u32 }
+    /// The peer has said its last.
+    Over
+}
+
+pub struct Session {
+    priv options: Options
+    priv role: Role
+    priv keys: std.crypto.SipKey
+    priv keys_used: u64
+    priv reading: Reading
+    /// The kind of the message whose frames are coming, while one is.
+    priv kind: Option<Kind>
+    priv message: reactor.Buffer
+    /// The user asked for no further message for now.
+    priv held: bool
+    priv parting: Option<Parting>
+    priv said: bool
+    priv said_at: u64
+    priv heard_at: u64
+    priv answered_at: u64
+    priv pinged_at: u64
+    /// Since when there is something to send and no room for it. 0: not now.
+    priv stalled_since: u64
+}
+
+priv struct Parting { code: u16, reason: str }
+
+/// `seed` is where the masks of a client come from. They have to be random, so that nobody who can choose a payload can
+/// choose what appears on the wire.
+pub fn Session.new(role: Role, options: Options, seed: [u8; 16], now: u64) -> Session {
+    Session {
+        options: options.clone(),
+        role,
+        keys: std.crypto.SipKey.from_bytes(seed),
+        keys_used: 0,
+        reading: .Head,
+        kind: .None,
+        message: reactor.Buffer.new(),
+        held: false,
+        parting: .None,
+        said: false,
+        said_at: 0,
+        heard_at: now,
+        answered_at: 0,
+        pinged_at: now,
+        stalled_since: 0,
+    }
+}
+
+/// When anything was last heard from the peer, and when it last answered a ping: 0 when it never did.
+pub fn Session.heard_at(s: Session) -> u64 { s.heard_at }
+
+pub fn Session.answered_at(s: Session) -> u64 { s.answered_at }
+
+/// Stops handing out messages, and with that, once the buffers below are full, stops the peer. Pings behind a message
+/// that waits are not answered either.
+pub fn Session.hold(mut s: Session, held: bool) { s.held = held }
+
+pub fn Session.is_bytes(s: Session) -> bool { s.options.as_bytes }
+
+pub fn Session.step(mut s: Session, mut below: reactor.Duplex, mut top: reactor.Duplex, now: u64, mut words: Vec<Word>) {
+    try { s.read(mut below, mut top, now, mut words)? } catch {
+        Violation { code } => {
+            s.say_close(mut below, code, "", now)
+            below.finish()
+            s.reading = .Over
+            top.break_off(if code == 1009 { .TooLarge } else { .Malformed })
+            top.sent_end = true
+        },
+    }
+    s.write(mut below, mut top, now)
+    // Whoever deals in messages hears of the end by other means than reading up to it.
+    if !(top.came is .Open) && !s.options.as_bytes { top.end_seen = true }
+}
+
+priv fn Session.read(mut s: Session, mut below: reactor.Duplex, mut top: reactor.Duplex, now: u64, mut words: Vec<Word>) fails { Violation } {
+    loop {
+        match s.reading {
+            .Over => {
+                below.input.clear()
+                return
+            },
+            .Head => {
+                let .Some(head) = Head.read(below.input.view(), s.role is .Server)? else {
+                    s.look_for_end(mut below, mut top)
+                    return
+                }
+                if is_control(head.opcode) {
+                    if below.input.len() < head.size + head.length {
+                        s.look_for_end(mut below, mut top)
+                        return
+                    }
+                    below.input.skip(head.size)
+                    s.heard_at = now
+                    s.take_control(head, mut below, mut top, now, mut words)?
+                } else {
+                    if s.held && !s.options.as_bytes { return }
+                    if (head.opcode is .Continuation) != (s.kind is .Some) { fail Violation { code: 1002 } }
+                    if !s.options.as_bytes && head.length > s.options.message_bytes - s.message.len() { fail Violation { code: 1009 } }
+                    match head.opcode {
+                        .Text => s.kind = .Some(.Text),
+                        .Binary => s.kind = .Some(.Binary),
+                        _ => (),
+                    }
+                    below.input.skip(head.size)
+                    s.heard_at = now
+                    s.reading = .Payload { fin: head.fin, left: head.length, phase: 0, key: head.key }
+                }
+            },
+            .Payload { fin, left, phase, key } => {
+                let room: u64 = if s.options.as_bytes { top.space() } else { left }
+                let count: u64 = least(least(left, room), below.input.len())
+                if count > 0 {
+                    s.heard_at = now
+                    let part: [u8] = below.input.range(0, count)
+                    if s.options.as_bytes {
+                        top.input.push(part)
+                        if s.role is .Server { top.input.veil(count, key, phase) }
+                    } else {
+                        s.message.push(part)
+                        if s.role is .Server { s.message.veil(count, key, phase) }
+                    }
+                    below.input.skip(count)
+                }
+                if count < left {
+                    s.reading = .Payload { fin, left: left - count, phase: phase + count, key }
+                    if below.input.is_empty() { s.look_for_end(mut below, mut top) }
+                    return
+                }
+                s.reading = .Head
+                if fin { s.end_message(mut words)? }
+            },
+        }
+    }
+}
+
+/// The last frame of a message is in.
+priv fn Session.end_message(mut s: Session, mut words: Vec<Word>) fails { Violation } {
+    let kind: Kind = s.kind ?? .Binary
+    s.kind = .None
+    if s.options.as_bytes { return }
+    let bytes: std.bytes.Bytes = s.message.give()
+    if kind is .Text && !std.bytes.is_valid_utf8(bytes) { fail Violation { code: 1007 } }
+    words.push(.Message { kind, bytes: move bytes })
+}
+
+/// The connection below ended. Without a farewell that is a break, however tidily it was closed.
+priv fn Session.look_for_end(mut s: Session, mut below: reactor.Duplex, mut top: reactor.Duplex) {
+    if below.came is .Open { return }
+    let cause: reactor.Cause = if below.came is .Broken { cause } { cause } else { .CutShort }
+    s.reading = .Over
+    top.break_off(cause)
+    top.sent_end = true
+    below.finish()
+}
+
+priv fn Session.take_control(
+    mut s: Session, head: Head, mut below: reactor.Duplex, mut top: reactor.Duplex, now: u64, mut words: Vec<Word>,
+) fails { Violation } {
+    let held: reactor.Buffer = reactor.Buffer.of(below.input.range(0, head.length))
+    below.input.skip(head.length)
+    if head.masked { held.veil(head.length, head.key, 0) }
+    let payload: std.bytes.Bytes = held.give()
+    match head.opcode {
+        // A peer that pings faster than it reads gets fewer answers, which RFC 6455 allows, and no growing queue of them.
+        .Ping => if !s.said && below.output.len() < 2 * below.output_limit { write_frame(mut below.output, .Pong, true, payload, s.next_key()) },
+        .Pong => {
+            s.answered_at = now
+            words.push(.Ponged { payload: move payload })
+        },
+        _ => {
+            let code: u16 = 1005
+            let reason: str = ""
+            if payload.len() == 1 { fail Violation { code: 1002 } }
+            if payload.len() >= 2 {
+                code = std.bytes.load_u16_be(payload, 0)
+                if !may_be_said(code) { fail Violation { code: 1002 } }
+                let said: Option<str> = (try payload.to_str_range(2, payload.len())).ok()
+                let .Some(text) = said else { fail Violation { code: 1007 } }
+                reason = text
+            }
+            words.push(.Farewell { code, reason: move reason })
+            s.say_close(mut below, code, "", now)
+            s.reading = .Over
+            below.finish()
+            top.end()
+            top.leave()
+        },
+    }
+}
+
+/// Whether a close frame may carry `code`: the ones RFC 6455 and its registry name, and those left to libraries and
+/// programs.
+pub fn may_be_said(code: u16) -> bool {
+    (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999)
+}
+
+/// Writes the close frame, once.
+priv fn Session.say_close(mut s: Session, mut below: reactor.Duplex, code: u16, reason: str, now: u64) {
+    if s.said { return }
+    s.said = true
+    s.said_at = now
+    let payload: std.bytes.Bytes = std.bytes.Bytes.new()
+    if code != 1005 {
+        payload.push_u16_be(code)
+        payload.push_str(reason)
+    }
+    if below.went is .Open { write_frame(mut below.output, .Close, true, payload, s.next_key()) }
+}
+
+priv fn Session.write(mut s: Session, mut below: reactor.Duplex, mut top: reactor.Duplex, now: u64) {
+    if s.said || !(below.went is .Open) {
+        top.output.clear()
+        return
+    }
+    let stuck: bool = false
+    while !top.output.is_empty() {
+        if below.output.len() >= below.output_limit {
+            stuck = true
+            break
+        }
+        if s.options.as_bytes {
+            let count: u64 = least(CHUNK_BYTES, top.output.len())
+            write_frame(mut below.output, .Binary, true, top.output.range(0, count), s.next_key())
+            top.output.skip(count)
+        } else {
+            // These are frames already. They go down whole, so that a pong never lands inside one.
+            let _ = top.output.move_to(mut below.output, std.u64.MAX)
+        }
+    }
+    s.stalled_since = if !stuck { 0 } else if s.stalled_since == 0 { now } else { s.stalled_since }
+    if !top.output.is_empty() || top.went is .Open { return }
+    if top.went is .Broken { cause } {
+        below.cut(cause)
+        s.reading = .Over
+        top.sent_end = true
+        return
+    }
+    let parting: Parting = s.parting ?? Parting { code: s.options.close_code, reason: s.options.close_reason.clone() }
+    s.say_close(mut below, parting.code, parting.reason, now)
+    top.sent_end = true
+}
+
+/// Sends one message, whole or not at all: false when there is no room, which `Writable` will announce.
+pub fn Session.send(mut s: Session, mut top: reactor.Duplex, kind: Kind, bytes: [u8]) -> bool {
+    if s.options.as_bytes || top.room() == 0 { return false }
+    write_frame(mut top.output, if kind is .Text { .Text } else { .Binary }, true, bytes, s.next_key())
+    true
+}
+
+/// Sends a ping with up to 125 bytes the peer sends back.
+pub fn Session.ping(mut s: Session, mut below: reactor.Duplex, payload: [u8], now: u64) {
+    s.pinged_at = now
+    if s.said || !(below.went is .Open) || below.output.len() >= below.output_limit { return }
+    write_frame(mut below.output, .Ping, true, payload[..least(payload.len(), CONTROL_BYTES)], s.next_key())
+}
+
+/// Ends the connection after everything sent before, saying why. A reason that does not fit a close frame is cut short.
+pub fn Session.part(mut s: Session, mut top: reactor.Duplex, code: u16, reason: str) {
+    let fits: u64 = std.bytes.utf8_safe_prefix_len(reason, least(reason.len(), CONTROL_BYTES - 2))
+    s.parting = .Some(Parting { code, reason: reason[..fits].clone() })
+    top.finish()
+}
+
+/// A mask for the next frame, when this side masks.
+priv fn Session.next_key(mut s: Session) -> Option<u32> {
+    if s.role is .Server { return .None }
+    s.keys_used += 1
+    .Some((s.keys.hash13_le(s.keys_used, 8) & 0xffff_ffff).to_u32())
+}
+
+pub fn Session.deadline(s: Session) -> Option<u64> {
+    if s.reading is .Over { return .None }
+    if s.said { return .Some(s.said_at.saturating_add(s.options.close_patience)) }
+    let due: Option<u64> = match s.options.pings {
+        .Never => .None,
+        .Every { span } => .Some(s.pinged_at.saturating_add(span)),
+        .WhenQuiet { span } => .Some((if s.heard_at > s.pinged_at { s.heard_at } else { s.pinged_at }).saturating_add(span)),
+    }
+    if s.options.dead_after == 0 { return due }
+    let from: u64 = if s.stalled_since > 0 && s.stalled_since < s.heard_at { s.stalled_since } else { s.heard_at }
+    let dead: u64 = from.saturating_add(s.options.dead_after)
+    if due is .Some(ping) && ping < dead { due } else { .Some(dead) }
+}
+
+pub fn Session.expire(mut s: Session, mut below: reactor.Duplex, mut top: reactor.Duplex, now: u64) {
+    if s.reading is .Over { return }
+    if s.said {
+        // The peer does not answer our farewell.
+        if s.said_at.saturating_add(s.options.close_patience) <= now { s.give_up(mut below, mut top, .TimedOut) }
+        return
+    }
+    if s.options.dead_after > 0 {
+        if s.heard_at.saturating_add(s.options.dead_after) <= now {
+            s.give_up(mut below, mut top, .Idle)
+            return
+        }
+        if s.stalled_since > 0 && s.stalled_since.saturating_add(s.options.dead_after) <= now {
+            s.give_up(mut below, mut top, .TimedOut)
+            return
+        }
+    }
+    let since: Option<u64> = match s.options.pings {
+        .Never => .None,
+        .Every { span } => .Some(s.pinged_at.saturating_add(span)),
+        .WhenQuiet { span } => .Some((if s.heard_at > s.pinged_at { s.heard_at } else { s.pinged_at }).saturating_add(span)),
+    }
+    if since is .Some(due) && due <= now { s.ping(mut below, b"", now) }
+}
+
+priv fn Session.give_up(mut s: Session, mut below: reactor.Duplex, mut top: reactor.Duplex, cause: reactor.Cause) {
+    s.reading = .Over
+    below.cut(cause)
+    if s.said {
+        top.end()
+        top.leave()
+    } else {
+        // What is queued for a peer that is gone would only keep the connection from closing.
+        below.output.clear()
+        top.break_off(cause)
+        top.sent_end = true
+    }
+}
+
+@inline
+priv fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }

@@ -1,0 +1,189 @@
+namespace ic.os.base.feed
+
+const IMAGE: str = "https://a.test/os/2.0/root.img"
+
+/// How a test puts files on a server that hands out parts of them, and reads back which parts were asked for.
+shareable service Shelf {
+    fn puts(url: str, file: Vec<u8>);
+    /// Every range asked for of `url`, as it was sent; empty for the whole file.
+    fn ranges(url: str) -> Vec<str>;
+}
+
+priv struct Stand {
+    files: Vec<(str, Vec<u8>)> = []
+    asked: Vec<(str, str)> = []
+    /// What is still to come of each answer, and its status.
+    left: Vec<(u16, Vec<u8>)> = []
+}
+
+/// The first byte and the last of `bytes=<first>-<last>`.
+priv fn span(range: str) -> (u64, u64) {
+    let ends = range.replace("bytes=", "").split("-")
+    (ic.util.number(ends[0]) ?? 0, ic.util.number(ends[1]) ?? 0)
+}
+
+/// A server for tests. A file whose address holds `whole-only` comes whole, whatever is asked.
+layer Server: fetch.Http, Shelf needs {} {
+    let stand: std.sync.Shared<std.sync.Mutex<Stand>> = std.sync.Shared.new_mutex<Stand>(Stand {})
+
+    fn puts(url: str, file: Vec<u8>) { stand.with_mutex { mut s => s.files.push((url.clone(), file.clone())) } }
+    fn ranges(url: str) -> Vec<str> {
+        stand.with_mutex { s => [range.clone() for (asked, range) in s.asked if asked == url] }
+    }
+
+    fn start(request: fetch.Request, cancel: fetch.Cancel) -> fetch.Exchange fails { fetch.Error } {
+        if cancel.is_cancelled() { fail fetch.Error.Cancelled }
+        let range = ""
+        for (name, value) in request.headers { if name == "Range" { range = value.clone() } }
+        fetch.Exchange.of(stand.with_mutex { mut s =>
+            s.asked.push((request.url.clone(), range.clone()))
+            let given: (u16, Vec<u8>) = (404, [])
+            for (url, file) in s.files {
+                if url != request.url { continue }
+                given = (200, file.clone())
+                if range.len() == 0 || url.contains("whole-only") { continue }
+                let (from, last) = span(range)
+                given = (206, file[std.num.min(from, file.len())..std.num.min(last + 1, file.len())].to_vec())
+            }
+            s.left.push(given)
+            s.left.len() - 1
+        })
+    }
+    fn send(mut exchange: fetch.Exchange, bytes: [u8]) fails { fetch.Error } {}
+    fn answer(mut exchange: fetch.Exchange) -> fetch.Head fails { fetch.Error } {
+        fetch.Head { status: stand.with_mutex({ s => s.left[exchange.id()].0 }), headers: fetch.Headers {}, url: "" }
+    }
+    fn read(mut exchange: fetch.Exchange, mut into: std.bytes.Bytes, limit: u64) -> u64 fails { fetch.Error } {
+        stand.with_mutex { mut s =>
+            let left = s.left[exchange.id()].1.clone()
+            // A piece at a time, as a network hands it over.
+            let count = std.num.min(std.num.min(left.len(), 5000), limit)
+            into.push_bytes(left[..count])
+            s.left[exchange.id()].1 = left[count..].to_vec()
+            count
+        }
+    }
+    fn close(move exchange: fetch.Exchange) { let _ = exchange.into_id() }
+    fn forget() {}
+}
+
+fn feed() -> Feed { Feed { url: "https://a.test/os" } }
+
+/// `count` blocks, each unlike the others.
+fn fills(count: u64) -> Vec<u8> { [(at % 251).to_u8() + 1 for at in 0..count] }
+
+/// The image that runs, at `/dev/dm-0`.
+fn runs_here(fills: [u8]) -> Running needs { awslc.Native, std.sys.Fs } {
+    let image = ic.os.base.image.image_of(fills)
+    let _ = try std.sys.Fs.make_dir_all("/dev")
+    let _ = try ic.files.write("/dev/dm-0", image)
+    Running { image: "/dev/dm-0", blocks: fills.len() }
+}
+
+fn at(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } { (try std.sys.Fs.read(path)).ok() }
+
+fn said<T>(result: Result<T, ic.Fail>) -> str { if result is .Err(e) { e.said.clone() } else { "" } }
+
+test "releases come from the address in the image's own record" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        let release = ic.os.Paths.here().release()
+        ic.fake.file(release, r#"{"repository":"https://intentic.dev/os/system//"}"#)
+        assert Feed.here()?.url == "https://intentic.dev/os/system"
+        ic.fake.file(release, r#"{"repository":"ghcr.io/intentic/os"}"#)
+        assert said(try Feed.here()) == "this image names no address its updates come from (\"ghcr.io/intentic/os\")."
+        ic.fake.file(release, "{}")
+        assert said(try Feed.here()).contains("(\"\")")
+    }
+}
+
+test "only the blocks that changed are downloaded" {
+    provide { Server, awslc.Native, std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let old = fills(200)
+        let running = runs_here(old)
+        // One block near the start and one far from it are new, one moved, and one is there once more.
+        let new = old.clone()
+        new[3] = 252
+        new[100] = 253
+        new[150] = old[7]
+        new.push(old[8])
+        let image = ic.os.base.image.image_of(new)
+        Shelf.puts(IMAGE, image)
+        let kept = feed().image("2.0", "/root.img", image.len(), running)?
+        assert kept == 199 * BLOCK
+        assert at("/root.img") == .Some(image.clone())
+        // The tree first, then the two that are nowhere on this machine.
+        let tree = "bytes=${201 * BLOCK}-${image.len() - 1}"
+        let asked = Shelf.ranges(IMAGE)
+        assert asked[0] == tree
+        assert asked.len() == 3
+        for block in [3u64, 100] { assert asked.contains("bytes=${block * BLOCK}-${(block + 1) * BLOCK - 1}") }
+    }
+}
+
+/// The running image is read past the kernel's check of it: one that went bad here would make every update a damaged one.
+test "a block that went bad on this disk is downloaded again" {
+    provide { Server, awslc.Native, std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let running = runs_here(fills(50))
+        let image = ic.os.base.image.image_of(fills(50))
+        Shelf.puts(IMAGE, image)
+        let bad = std.sys.Fs.open("/dev/dm-0", .ReadWrite)?
+        defer std.sys.Fs.close_quiet(move bad)
+        let _ = std.sys.Fs.write_at(bad, 20 * BLOCK + 17, [0xff])?
+        assert feed().image("2.0", "/root.img", image.len(), running)? == 49 * BLOCK
+        assert at("/root.img") == .Some(image.clone())
+        assert Shelf.ranges(IMAGE).contains("bytes=${20 * BLOCK}-${21 * BLOCK - 1}")
+    }
+}
+
+test "without a running image that can be read all of it is downloaded" {
+    provide { Server, awslc.Native, std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let image = ic.os.base.image.image_of(fills(130))
+        Shelf.puts(IMAGE, image)
+        for running in [
+            Running { image: "/dev/none", blocks: 130 }, Running { image: "", blocks: 0 },
+            Running { image: "/dev/none", blocks: 0xffff_ffff_ffff_ffff },
+        ] {
+            assert feed().image("2.0", "/root.img", image.len(), running)? == 0
+            assert at("/root.img") == .Some(image.clone())
+        }
+        assert Shelf.ranges(IMAGE) == ["", "", ""]
+    }
+}
+
+test "a feed that hands out something else is said" {
+    provide { Server, awslc.Native, std.sys.MemFs, std.tasks.Tasks.Deterministic } {
+        let running = runs_here(fills(600))
+        let other: Vec<u8> = [(at % 250).to_u8() + 2 for at in 0..600]
+        let image = ic.os.base.image.image_of(other)
+        let none = Running { image: "", blocks: 0 }
+        let size = image.len()
+        // The size is the signed note's word, which nobody has checked yet.
+        assert said(try feed().image("2.0", "/i", size + 1, running)) == "the release names a size no system has: ${size + 1} bytes"
+        assert said(try feed().image("2.0", "/i", size, running)).contains("404")
+        assert said(try feed().image("2.0", "/i", size, none)).contains("404")
+        Shelf.puts("https://a.test/os/whole-only/root.img", image)
+        assert said(try feed().image("whole-only", "/i", size, running))
+            == "https://a.test/os/whole-only/root.img does not hand out part of a file."
+        Shelf.puts(IMAGE, image[..size - 100].to_vec())
+        assert said(try feed().image("2.0", "/i", size, none)) == "$IMAGE could not be read: it ended after ${size - 100} of $size bytes"
+        assert said(try feed().image("2.0", "/i", size, running)).contains("could not be read: it ended after ")
+        image.push(0)
+        Shelf.puts("https://a.test/os/2.1/root.img", image)
+        assert said(try feed().image("2.1", "/i", size, none))
+            == "https://a.test/os/2.1/root.img could not be read: it is longer than $size bytes"
+    }
+}
+
+test "a small file is a small file" {
+    provide { Server, std.sys.MemFs } {
+        Shelf.puts("https://a.test/os/stable.sig", Vec.filled(SMALL, 1))
+        assert feed().small("stable.sig")?.len() == SMALL
+        Shelf.puts("https://a.test/os/beta.sig", Vec.filled(SMALL + 1, 1))
+        // Cut off, it would be checked as if it were all of it.
+        assert (try feed().small("beta.sig")).is_err()
+        assert (try feed().small("none.sig")).is_err()
+        Shelf.puts("https://a.test/os/2.0/kernel.efi", Vec.filled(9000, 7))
+        feed().kernel("2.0", "/kernel.efi")?
+        assert at("/kernel.efi") == .Some(Vec.filled(9000, 7))
+    }
+}

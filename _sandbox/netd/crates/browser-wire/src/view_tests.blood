@@ -1,0 +1,76 @@
+namespace browser_wire
+
+test "a browser view speaks the json the editor and daemon already exchange" {
+    let click: BrowserViewClientMessage = jsonx.decode<BrowserViewClientMessage>(
+        r#"{"type":"mouse","action":"down","x":10.5,"y":20,"button":0,"buttons":1,"clickCount":2,"ctrl":true}"#,
+    )?
+    assert click == .Mouse {
+        action: .Down,
+        x: 10.5,
+        y: 20.0,
+        button: .Some(0),
+        buttons: .Some(1),
+        click_count: .Some(2),
+        ctrl: .Some(true),
+        shift: .None,
+        alt: .None,
+        delta_x: .None,
+        delta_y: .None,
+    }
+    let read: [(str, BrowserViewClientMessage); 4] = [
+        (r#"{"type":"bind","pageId":"p3"}"#, .Bind { page_id: "p3" }),
+        (
+            r#"{"type":"emulate","device":{"width":390,"height":844,"mobile":true,"userAgent":"x"}}"#,
+            .Emulate { device: .Some(EmulatedDevice { width: 390, height: 844, mobile: true, user_agent: .Some("x") }) },
+        ),
+        (r#"{"type":"emulate"}"#, .Emulate { device: .None }),
+        (
+            r#"{"type":"inspect","id":4,"x":12,"y":30.5,"picture":{"width":1280,"height":800}}"#,
+            .Inspect { id: 4, x: 12.0, y: 30.5, picture: PictureSize { width: 1280.0, height: 800.0 } },
+        ),
+    ]
+    for (text, message) in read { assert jsonx.decode<BrowserViewClientMessage>(text)? == message }
+    let found: InspectedElement = InspectedElement {
+        tag: "button",
+        role: .Some("button"),
+        name: .Some("Save"),
+        text: .None,
+        selector: "#save",
+        locator: "getByRole('button', { name: 'Save' })",
+        bounds: PictureRect { x: 1.0, y: 2.0, width: 30.0, height: 20.0 },
+        frame: .None,
+    }
+    let written: [(BrowserViewServerMessage, str); 6] = [
+        (
+            .Ready { kind: .Video, width: 1280, height: 800, scale: 1.0, codec: .Some("avc1.42c028") },
+            r#"{"type":"ready","kind":"video","width":1280,"height":800,"scale":1.0,"codec":"avc1.42c028"}"#,
+        ),
+        (
+            .State { session: std.json.Value.parse(r#"{"name": "browser-own", "seq": 7}"#)? },
+            r#"{"type":"state","session":{"name":"browser-own","seq":7}}"#,
+        ),
+        (.Select { menu: .None }, r#"{"type":"select","menu":null}"#),
+        (.Gone { page_id: "p1" }, r#"{"type":"gone","pageId":"p1"}"#),
+        (
+            .Inspected {
+                id: 4,
+                url: "https://a.test/",
+                title: "A",
+                viewport: PictureSize { width: 640.0, height: 400.0 },
+                element: .Some(found),
+            },
+            r##"{"type":"inspected","id":4,"url":"https://a.test/","title":"A","viewport":{"width":640.0,"height":400.0},"element":{"tag":"button","role":"button","name":"Save","selector":"#save","locator":"getByRole('button', { name: 'Save' })","bounds":{"x":1.0,"y":2.0,"width":30.0,"height":20.0}}}"##,
+        ),
+        (.Captured { id: 5, mime: .None, data: .None }, r#"{"type":"captured","id":5}"#),
+    ]
+    for (message, text) in written {
+        assert jsonx.encode(message) == text
+        assert jsonx.decode<BrowserViewServerMessage>(text)? == message
+    }
+}
+
+test "every browser frame tag is one byte of its own" {
+    for i in 0..BROWSER_FRAME_TAGS.len() {
+        for j in 0..i { assert BROWSER_FRAME_TAGS[i].1 != BROWSER_FRAME_TAGS[j].1 }
+    }
+}

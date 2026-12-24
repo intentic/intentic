@@ -1,0 +1,402 @@
+/// `ic sandbox list --json`: what runs on this machine, what each sandbox should run after its next restart, and what is
+/// built and waiting for it: the one answer the machine agent, the desktop app and a person's script all read.
+namespace ic.sandbox.listing
+
+/// How long a listing waits on docker. A daemon that takes longer than this to list its containers is a machine in
+/// trouble, and every caller of this is a screen waiting to draw.
+const READ_LIMIT: std.time.Duration = std.time.seconds(20)
+
+/// One `docker ps` row.
+@derive(Eq, Show)
+struct Row {
+    name: str
+    state: str
+    image: str
+}
+
+/// Three fields asked for by name, never `{{json .}}`: the whole-object template carries `Size`, so docker walks every
+/// container's writable layer to compute it (0.5-1.5s against 60ms), and on Docker Desktop's containerd snapshotter
+/// that walk fails whenever a temp file vanishes underneath it, which a sandbox writing to /tmp does constantly. A
+/// listing broken by a size nothing asked for is every button gated on it, broken.
+const FIELDS: str = "{{.Names}}\t{{.State}}\t{{.Image}}"
+
+fn rows_from(listing: str) -> Vec<Row> {
+    let rows: Vec<Row> = []
+    for line in listing.lines() {
+        let fields = line.split("\t")
+        if fields.len() < 2 || fields[0].trim().len() == 0 { continue }
+        let image = if fields.len() > 2 { fields[2].clone() } else { "" }
+        rows.push(Row { name: fields[0].trim(), state: fields[1].clone(), image })
+    }
+    rows
+}
+
+/// A workspace container and its tunnel sidecar share the prefix, and a user's own subdomain may legitimately be
+/// `tunnel-something`, so a name is only a sidecar when the workspace container it would belong to exists.
+fn is_sidecar(name: str, rows: [Row]) -> bool {
+    if !name.starts_with(ic.sandbox.TUNNEL_PREFIX) { return false }
+    let workspace = ic.sandbox.container_of(name[ic.sandbox.TUNNEL_PREFIX.len()..].clone())
+    rows.any({ row => row.name == workspace })
+}
+
+/// A docker limit field: a positive number is a cap, 0 (docker's "unbounded") and anything unreadable is none.
+priv fn cap_of(value: std.json.Value, path: str) -> Option<u64> {
+    let limit = ic.json.count(value, path)?
+    if limit > 0 { .Some(limit) } else { .None }
+}
+
+/// The whitespace-separated tokens of one `NAME=value` in a container's env list.
+priv fn env_tokens(env: [str], name: str) -> std.json.Value {
+    for entry in env {
+        if entry.starts_with("$name=") { return ic.json.strings(std.text.split_whitespace(entry[name.len() + 1..])) }
+    }
+    ic.json.items([])
+}
+
+/// Whether a HostConfig's DeviceRequests carry the GPU, in either spelling docker writes for `--gpus`: the nvidia
+/// driver by name, or the `gpu` capability.
+priv fn gpu_requested(inspected: std.json.Value) -> bool {
+    for request in ic.json.list(inspected, "/HostConfig/DeviceRequests") {
+        if ic.json.text(request, "/Driver") == .Some("nvidia") { return true }
+        for set in ic.json.list(request, "/Capabilities") {
+            for capability in ic.json.list(set, "") { if capability.as_str() == .Some("gpu") { return true } }
+        }
+    }
+    false
+}
+
+/// One container's share of this machine as docker enforces it (`SandboxResourcesSchema`), from its `docker inspect`
+/// object, with the shape it runs with (the owner's ask it carries) and the shape saved for its next restart.
+/// `HostConfig` is docker's key, not this repo's vocabulary: under any other name every cap reads absent.
+fn resources_from(inspected: std.json.Value, desired: Option<ic.shape.Shape>) -> std.json.Value {
+    let env = ic.docker.env_pairs(inspected)
+    let fields: Vec<(str, std.json.Value)> = [
+        ("privileged", ic.json.bool(ic.json.flag(inspected, "/HostConfig/Privileged") == .Some(true))),
+        ("gpu", ic.json.bool(gpu_requested(inspected))),
+        ("hostRuntime", env_tokens(env, "SANDBOX_RUNTIME")),
+        ("overlayRuntime", env_tokens(env, "SANDBOX_OVERLAY_RUNTIME")),
+        ("shape", ic.shape.Shape.from_env(env).to_json()),
+    ]
+    if cap_of(inspected, "/HostConfig/Memory") is .Some(memory) { fields.push(("memoryBytes", ic.json.num(memory))) }
+    if cap_of(inspected, "/HostConfig/NanoCpus") is .Some(nanos) {
+        fields.push(("cpus", std.json.Value.from_f64(nanos.to_f64() / 1_000_000_000.0)))
+    }
+    if desired is .Some(shape) { fields.push(("desired", shape.to_json())) }
+    ic.json.object(fields)
+}
+
+/// The sandbox a container row stands for, and whether the row is a parked container.
+struct Named {
+    slug: str
+    parked: bool
+}
+
+/// A parked row beside its live one is the previous version on probation and is not listed; a parked row alone is the
+/// sandbox, down, which an interrupted swap left set aside. A copy a move between engines left behind (`<name>.moved`)
+/// is no sandbox at all: `ic engine status` and the desktop app's engine card say it, with the day it goes, and nothing
+/// may start it (it was once listed as a sandbox `<slug>.moved` with a Start button, during the move and for the week
+/// after).
+fn named(row: Row, rows: [Row]) -> Option<Named> {
+    if row.name.ends_with(ic.sandbox.MOVED_SUFFIX) || !row.name.starts_with(ic.sandbox.CONTAINER_PREFIX) { return .None }
+    let name = row.name[ic.sandbox.CONTAINER_PREFIX.len()..].clone()
+    if !name.ends_with(ic.sandbox.PARKED_SUFFIX) { return .Some(Named { slug: name, parked: false }) }
+    let slug = name[..name.len() - ic.sandbox.PARKED_SUFFIX.len()].clone()
+    let live = ic.sandbox.container_of(slug)
+    if rows.any({ other => other.name == live }) { .None } else { .Some(Named { slug, parked: true }) }
+}
+
+/// What `prepare` built and left waiting for this sandbox, when anything is.
+priv fn staged_of(record: ic.record.ChannelRecord) -> Option<std.json.Value> {
+    let fields: Vec<(str, std.json.Value)> = [("image", ic.json.str(record.staged.clone()?))]
+    if record.staged_version is .Some(version) { fields.push(("version", ic.json.str(version))) }
+    if record.staged_channel is .Some(channel) { fields.push(("channel", ic.json.str(channel))) }
+    .Some(ic.json.object(fields))
+}
+
+/// What is known of one sandbox beside its rows: each `.None` or empty where nothing was read.
+struct Known {
+    container: str
+    slug: str
+    parked: bool = false
+    inspected: Option<std.json.Value> = .None
+    record: Option<ic.record.ChannelRecord> = .None
+    /// The other side of this computer that keeps it.
+    keeper: Option<ic.sandbox.side.Side> = .None
+    /// Set where that side has fallen silent; one that was not asked reads as looked after.
+    adoption: Option<ic.sandbox.side.Adoption> = .None
+}
+
+/// The other side that keeps a container, off its inspect object.
+priv fn kept_by(inspected: Option<std.json.Value>, here: ic.sandbox.side.Side) -> Option<ic.sandbox.side.Side> {
+    let .Some(object) = inspected else { return .None }
+    ic.sandbox.side.elsewhere(ic.sandbox.side.created_on_inspected(object), here)
+}
+
+/// The rows that stand for a sandbox, in the order docker listed them (newest first), with nothing known of them yet.
+fn sandboxes_of(rows: [Row]) -> Vec<Known> {
+    let all: Vec<Known> = []
+    for row in rows {
+        if is_sidecar(row.name, rows) { continue }
+        let .Some(one) = named(row, rows) else { continue }
+        all.push(Known { container: row.name.clone(), slug: one.slug, parked: one.parked })
+    }
+    all
+}
+
+/// One listed sandbox (`DeviceSandboxSchema`), from what docker and its record said. A container that was not inspected
+/// (it vanished between the two calls, or the inspect failed) is listed without `resources` rather than left out.
+/// `on_machine` answers whether an image is here, for the rollback targets a rollback can still reach.
+fn listed(known: Known, rows: [Row], on_machine: (str) -> bool) -> Vec<(str, std.json.Value)> {
+    let slug = known.slug
+    let state = ""
+    let image = ""
+    let tunnel: Option<str> = .None
+    let sidecar = "${ic.sandbox.TUNNEL_PREFIX}$slug"
+    for row in rows {
+        if row.name == known.container { state = row.state.clone(); image = row.image.clone() }
+        if row.name == sidecar && tunnel is .None { tunnel = .Some(row.state.clone()) }
+    }
+    let running = state == "running" && !known.parked
+    let record = known.record.clone() ?? ic.record.ChannelRecord {}
+    let fields: Vec<(str, std.json.Value)> = [
+        ("slug", ic.json.str(slug)),
+        ("container", ic.json.str(known.container)),
+        ("running", ic.json.bool(running)),
+        // Put to sleep for idleness and still down: it starts again when somebody opens it.
+        ("asleep", ic.json.bool(!running && record.asleep)),
+        ("image", ic.json.str(image)),
+    ]
+    if known.parked { fields.push(("parked", ic.json.bool(true))) }
+    if record.current_version is .Some(version) { fields.push(("version", ic.json.str(version))) }
+    if record.swap is .Some(swap) && swap.phase is .Probation && swap.until is .Some(until) {
+        fields.push(("probationUntil", ic.json.num(until)))
+    }
+    let targets = ic.sandbox.versions.targets_json(record, on_machine)
+    if ic.json.has(targets, "/0") { fields.push(("rollbackTargets", targets)) }
+    // Absent when there is no sidecar at all, which is not the same fact as a sidecar that is down.
+    if tunnel is .Some(stands) { fields.push(("tunnelRunning", ic.json.bool(stands == "running"))) }
+    // Another side of this computer keeps it: its background rounds are that side's to run, while that side looks after
+    // it. One that has fallen silent is listed as this side's to run, saying whose it is, so the machine agent's rounds
+    // here take it up (the verbs they run adopt it in turn).
+    if known.keeper is .Some(side) {
+        if known.adoption is .Some(adoption) {
+            let since = if adoption.since is .Some(at) { ic.json.num(at) } else { std.json.Value.Null }
+            fields.push(("adoptedFrom", ic.json.str(side.wire())))
+            fields.push(("keeperSilentSince", since))
+        } else {
+            fields.push(("keptElsewhere", ic.json.str(side.wire())))
+            fields.push(("keptElsewhereName", ic.json.str(side.name())))
+        }
+    }
+    if known.inspected is .Some(object) { fields.push(("resources", resources_from(object, record.desired))) }
+    if staged_of(record) is .Some(staged) { fields.push(("staged", staged)) }
+    fields
+}
+
+/// A running row's `resources` with its swap bound as the kernel inside it holds it: the container root's
+/// (`swapMaxBytes`) and the workload leaf's (`workloadSwapMaxBytes`), bytes or null for unbounded. Read from inside
+/// because docker's own account lies on an engine without swap-limit support: it records `MemorySwap: -1` whatever it
+/// was asked, and drops every bound it is handed. What a live reshape put in force changes no env var, so it is the
+/// shape's too: the swap, and each cap it names.
+fn with_bounds(resources: std.json.Value, reading: ic.sandbox.containment.Reading) -> std.json.Value {
+    let fields = ic.json.members(resources, "")
+    fields.append_move(ic.sandbox.containment.listed_fields(reading))
+    let .Some(live) = reading.live else { return ic.json.object(fields) }
+    for i in 0..fields.len() {
+        if fields[i].0 != "shape" { continue }
+        let shape = [pair.clone() for pair in ic.json.members(fields[i].1, "") if !named_live(pair.0, live)]
+        shape.append_move(live_fields(live))
+        fields[i] = ("shape", ic.json.object(shape))
+    }
+    ic.json.object(fields)
+}
+
+/// What a live reshape names of the shape: always the swap, and each cap it set.
+priv fn live_fields(live: ic.sandbox.containment.Live) -> Vec<(str, std.json.Value)> {
+    let fields: Vec<(str, std.json.Value)> = []
+    for (field, set) in [("swapGib", live.swap()), ("memoryGib", live.memory), ("cpus", live.cpus)] {
+        match set {
+            .Untouched => (),
+            .Default => fields.push((field.clone(), std.json.Value.Null)),
+            .Own { n } => fields.push((field.clone(), ic.json.num(n))),
+        }
+    }
+    fields
+}
+
+priv fn named_live(field: str, live: ic.sandbox.containment.Live) -> bool {
+    live_fields(live).any({ pair => pair.0 == field })
+}
+
+/// `docker inspect --format '{{json .}}'` over several containers prints one object per line, each named with a leading
+/// slash no other reader uses. A line that is not one object is a warning riding along.
+fn inspected_from(listing: str) -> Vec<ic.sandbox.loopback.Inspected> {
+    let all: Vec<ic.sandbox.loopback.Inspected> = []
+    for line in listing.lines() {
+        let .Some(object) = ic.json.parse(line) else { continue }
+        let .Some(name) = ic.json.text(object, "/Name") else { continue }
+        while name.starts_with("/") { name = name[1..].clone() }
+        all.push(ic.sandbox.loopback.Inspected { container: name, object })
+    }
+    all
+}
+
+priv fn object_of(all: [ic.sandbox.loopback.Inspected], container: str) -> Option<std.json.Value> {
+    for one in all { if one.container == container { return .Some(one.object.clone()) } }
+    .None
+}
+
+/// Every container row under the sandbox prefix, from one bounded `docker ps -a`; an engine that did not answer, or
+/// refused, is a stop rather than an empty list.
+priv fn ps_rows() -> Vec<Row> needs { ic.docker.Cli } fails { ic.Fail } {
+    let filter = "name=^${ic.sandbox.CONTAINER_PREFIX}"
+    let ps = ic.docker.capture_bounded(["ps", "-a", "--filter", filter, "--format", FIELDS], READ_LIMIT)?
+    if ps.success() { return rows_from(ps.stdout) }
+    let why = if ps.timed_out {
+        "Docker did not answer within ${ic.util.seconds(READ_LIMIT)}s."
+    } else {
+        "Docker refused: ${ps.stderr.trim()}"
+    }
+    fail ic.Fail {
+        said: ic.ui.explain(
+            "The sandboxes on this device could not be listed.", .Some(why), .Some("ic docker prepare --dry-run"),
+        ),
+    }
+}
+
+/// One sandbox as the listing names it, without the reads a whole listing makes: for the flows that only need to know
+/// what this machine has and what of it runs (`ic os record`, `ic os reboot`, `ic os pair`, `ic sandbox attention`).
+@derive(Eq, Show)
+pub struct Seen {
+    slug: str
+    container: str
+    running: bool
+}
+
+/// Every sandbox on this machine, by the listing's own rules (a sidecar, a parked container beside its live one and a
+/// moved copy are none), with whether each runs. Fails when docker could not say, never an empty list in its place.
+pub fn seen() -> Vec<Seen> needs { ic.docker.Cli } fails { ic.Fail } { seen_from(ps_rows()?) }
+
+/// The same, over rows docker already gave.
+fn seen_from(rows: [Row]) -> Vec<Seen> {
+    let all: Vec<Seen> = []
+    for row in rows {
+        if is_sidecar(row.name, rows) { continue }
+        let .Some(one) = named(row, rows) else { continue }
+        let running = row.state == "running" && !one.parked
+        all.push(Seen { slug: one.slug, container: row.name.clone(), running })
+    }
+    all
+}
+
+/// One bounded `docker inspect` over every row. A container that vanished between the two calls fails the command with
+/// the others still on stdout, so what came back is kept.
+priv fn inspect_all(rows: [Row]) -> Vec<ic.sandbox.loopback.Inspected> needs { ic.docker.Cli } {
+    if rows.len() == 0 { return [] }
+    let args: Vec<str> = ["inspect", "--format", "{{json .}}"]
+    for row in rows { args.push(row.name.clone()) }
+    if (try ic.docker.capture_bounded(args, READ_LIMIT)) is .Ok(ran) { inspected_from(ran.stdout) } else { [] }
+}
+
+/// Every sandbox on this machine with its inspect object (`.None` when docker would not inspect it): for the flows that
+/// dial each one over its loopback port (`ic sandbox attention`).
+pub fn seen_inspected() -> Vec<(Seen, Option<std.json.Value>)> needs { ic.docker.Cli } fails { ic.Fail } {
+    let rows = ps_rows()?
+    let inspected = inspect_all(rows)
+    [(one.clone(), object_of(inspected, one.container)) for one in seen_from(rows)]
+}
+
+/// One line of JSON on stdout, and nothing else there.
+pub fn list_json() needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let rows = ps_rows()?
+    let inspected = inspect_all(rows)
+    let here = ic.sandbox.side.here()
+    let known = sandboxes_of(rows)
+    for i in 0..known.len() {
+        let one = known[i].clone()
+        one.inspected = object_of(inspected, one.container)
+        learn(mut one, here)
+        known[i] = one
+    }
+    // A machine's word on the network that cannot be read leaves the network off the rows rather than failing the listing.
+    let baseline: Option<ic.sandbox.egress.policy.Baseline> = match (try ic.sandbox.egress.baseline()) {
+        .Ok((read, _)) => .Some(read),
+        .Err(e) => {
+            ic.ui.Screen.warn(e.said)
+            .None
+        },
+    }
+    let listing: Vec<(Known, Vec<(str, std.json.Value)>)> = []
+    let running: Vec<str> = []
+    let keeps_any = false
+    for one in known {
+        let fields = listed(one, rows, { image => ic.docker.image_exists(image) })
+        let elsewhere = one.keeper is .Some(_) && one.adoption is .None
+        if !elsewhere { keeps_any = true }
+        // What its record holds of the network, the machine's baseline and what ic last did, read without asking the
+        // engine. Left off a row another side keeps (its policy is that side's) and one docker would not inspect.
+        if !elsewhere && one.inspected is .Some(object) && baseline is .Some(base) {
+            let held: Option<ic.sandbox.egress.policy.Policy> =
+                if one.record is .Some(record) { record.egress.clone() } else { .None }
+            fields.push(("egress", ic.sandbox.egress.listed(one.slug, held, base, object)))
+        }
+        // This side's last full backup of it, daily or onto a drive, and what ic's own repository of it takes on this
+        // machine's disk as last measured: what the editor's Backups section and its warnings read.
+        fields.push(("lastBackup", ic.sandbox.backup.last_backup(one.slug)))
+        let bytes = ic.sandbox.backup.held_bytes(one.slug)
+        fields.push(("backupBytes", if bytes is .Some(n) { ic.json.num(n) } else { std.json.Value.Null }))
+        if fields.any({ pair => pair.0 == "running" && pair.1.as_bool() == .Some(true) }) {
+            running.push(one.container.clone())
+        }
+        listing.push((one.clone(), fields))
+    }
+    // One short exec per running sandbox, all at once; a row whose sandbox did not answer in time is listed without
+    // what it would have said rather than holding the listing.
+    let readings = ic.sandbox.containment.read_all(running)
+    // What each one uses: the memory the same reads saw, and its volumes at the last measurement, a new one started in
+    // the background when that is old and a sandbox here is this side's own.
+    let kept = ic.sandbox.usage.kept_for_listing(keeps_any)
+    let out: Vec<std.json.Value> = []
+    let looked_at: Vec<ic.sandbox.loopback.Inspected> = []
+    for (one, fields) in listing {
+        let row = fields.clone()
+        let memory: Option<u64> = .None
+        for (container, reading) in readings {
+            if container != one.container { continue }
+            memory = reading.memory
+            for i in 0..row.len() { if row[i].0 == "resources" { row[i] = ("resources", with_bounds(row[i].1, reading)) } }
+        }
+        if ic.sandbox.usage.usage_json(one.slug, memory, kept) is .Some(usage) { row.push(("usage", usage)) }
+        if one.inspected is .Some(object) {
+            looked_at.push(ic.sandbox.loopback.Inspected { container: one.container.clone(), object: object.clone() })
+        }
+        out.push(ic.json.object(row))
+    }
+    // How this machine reaches each one with no network: its id, its loopback port, the platform's id, and the owner's
+    // name and logo the daemon kept.
+    let facts = ic.sandbox.loopback.volume_facts(looked_at)
+    let line = jsonx.encode(ic.json.items(ic.sandbox.loopback.with_addressing(out, looked_at, facts)))
+    // allow(terminal-output): the --json answer, one line, which the desktop app and the machine agent read.
+    let _heard = try std.sys.Stdio.write_out("$line\n")
+}
+
+/// What is known of one sandbox beside docker's rows: who keeps it, and its record.
+priv fn learn(mut one: Known, here: ic.sandbox.side.Side) needs { ic.Device } {
+    one.keeper = kept_by(one.inspected, here)
+    if one.keeper is .Some(keeper) { one.adoption = ic.sandbox.side.lease(one.slug, keeper) }
+    // A share an older ic saved becomes the record's desired shape here as anywhere; a record that cannot be read lists
+    // the sandbox without what is waiting for it rather than failing the whole listing.
+    if (try ic.sandbox.desired.adopt_legacy(one.slug, one.container)) is .Err(e) { ic.ui.Screen.warn(e.said) }
+    // The inspect carries the env already: keeping the report key costs a file write only when it changed. Never a
+    // record made here for another side's sandbox: that side's home keeps it.
+    if one.inspected is .Some(object) {
+        ic.sandbox.fix.report.remember_unless_elsewhere(
+            one.slug,
+            ic.sandbox.loopback.env_of(object, "CONNECT_TOKEN"),
+            ic.sandbox.loopback.env_of(object, "PLATFORM_URL"),
+            one.keeper,
+        )
+    }
+    if (try ic.record.read(one.slug)) is .Ok(record) { one.record = .Some(record) }
+}

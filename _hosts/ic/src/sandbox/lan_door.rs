@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /* THE LAN DOOR of `ic sandbox code --lan`: a temporary way in for a device on this computer's network when the internet's
@@ -39,13 +39,15 @@ const LISTENER: &str = "x-intentic-listener";
 pub const HEAD_LIMIT: usize = 64 * 1024;
 /// All of the head, not each read of it: a client that sends a byte a second must not hold a thread for ever.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
-/// Silence while a body or an answer is in flight, after which the connection is let go.
+/// Silence while a body or an answer is in flight, or an answer nobody takes, after which the connection is let go.
 const IDLE: Duration = Duration::from_secs(120);
 const UPSTREAM_CONNECT: Duration = Duration::from_secs(5);
 /// How long a finished answer waits for the client to close before the door does (see `close_politely`).
 const LINGER: Duration = Duration::from_secs(2);
 /// How many connections the door serves at once; the next is refused, so a stranger cannot use up this computer's threads.
 pub const MAX_CONNECTIONS: usize = 256;
+/// How many of them for one address: a browser takes six at a time and one for each WebSocket.
+const MAX_FROM_ONE: usize = 64;
 
 /// An answer the door gives itself instead of forwarding.
 #[derive(Debug, PartialEq)]
@@ -602,22 +604,35 @@ pub fn candidates(local_port: u16) -> Vec<u16> {
         .collect()
 }
 
+/// The connections being served: whose they are, one entry for each.
+type Served = Arc<Mutex<Vec<IpAddr>>>;
+
 /// A place in the door's room for one connection, given back when the connection ends.
-struct Slot(Arc<AtomicUsize>);
+struct Slot {
+    served: Served,
+    from: IpAddr,
+}
 
 impl Slot {
-    fn take(active: &Arc<AtomicUsize>, most: usize) -> Option<Slot> {
-        if active.fetch_add(1, Ordering::SeqCst) >= most {
-            active.fetch_sub(1, Ordering::SeqCst);
+    fn take(served: &Served, from: IpAddr, most: usize, each: usize) -> Option<Slot> {
+        let mut places = served.lock().unwrap_or_else(PoisonError::into_inner);
+        if places.len() >= most || places.iter().filter(|one| **one == from).count() >= each {
             return None;
         }
-        Some(Slot(Arc::clone(active)))
+        places.push(from);
+        Some(Slot {
+            served: Arc::clone(served),
+            from,
+        })
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        let mut places = self.served.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = places.iter().position(|one| *one == self.from) {
+            places.swap_remove(at);
+        }
     }
 }
 
@@ -626,6 +641,9 @@ pub struct Door {
     listener: TcpListener,
     upstream: u16,
     most: usize,
+    each: usize,
+    /// How long a client may take nothing of what waits for it.
+    patience: Duration,
 }
 
 impl Door {
@@ -652,6 +670,8 @@ impl Door {
             listener,
             upstream,
             most: MAX_CONNECTIONS,
+            each: MAX_FROM_ONE,
+            patience: IDLE,
         }
     }
 
@@ -673,7 +693,7 @@ impl Door {
     }
 
     fn serve(self, stop: &AtomicBool) {
-        let active = Arc::new(AtomicUsize::new(0));
+        let served = Served::default();
         for incoming in self.listener.incoming() {
             if stop.load(Ordering::SeqCst) {
                 return;
@@ -683,15 +703,19 @@ impl Door {
                 std::thread::sleep(Duration::from_millis(50));
                 continue;
             };
-            let Some(slot) = Slot::take(&active, self.most) else {
+            let Ok(from) = client.peer_addr() else {
+                continue;
+            };
+            let Some(slot) = Slot::take(&served, from.ip(), self.most, self.each) else {
                 turn_away(&client);
                 continue;
             };
-            let upstream = self.upstream;
+            let (upstream, patience) = (self.upstream, self.patience);
             let _ = std::thread::Builder::new()
                 .name("lan-door-connection".to_string())
                 .spawn(move || {
                     let _slot = slot;
+                    let _ = client.set_write_timeout(Some(patience));
                     handle(client, upstream);
                 });
         }
@@ -1325,6 +1349,56 @@ mod tests {
             "{answer:?}"
         );
         door.stop();
+    }
+
+    #[test]
+    fn one_address_cannot_take_every_place() {
+        let served = Served::default();
+        let (one, other) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        let held: Vec<Slot> = (0..2)
+            .map(|_| Slot::take(&served, one, 3, 2).expect("a place"))
+            .collect();
+        assert!(Slot::take(&served, one, 3, 2).is_none());
+        let theirs = Slot::take(&served, other, 3, 2).expect("a place for somebody else");
+        assert!(
+            Slot::take(&served, other, 3, 2).is_none(),
+            "the door is full"
+        );
+        drop(held);
+        assert_eq!(*served.lock().unwrap(), [other]);
+        drop(theirs);
+        assert!(Slot::take(&served, one, 3, 2).is_some());
+    }
+
+    /// Its place was held for as long as it liked.
+    #[test]
+    fn a_client_that_takes_nothing_of_its_answer_is_let_go() {
+        let sandbox = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut door = Door::bind_to(
+            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+            sandbox.local_addr().unwrap().port(),
+        )
+        .unwrap();
+        door.patience = Duration::from_millis(200);
+        let running = door.start().unwrap();
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, running.port)).unwrap();
+        client
+            .write_all(b"GET / HTTP/1.1\r\nhost: door\r\n\r\n")
+            .unwrap();
+        let (mut upstream, _) = sandbox.accept().unwrap();
+        upstream
+            .set_write_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        // More than every buffer on the way holds: it ends only when the door closes.
+        let answer = vec![b'x'; 1024 * 1024];
+        let ended = (0..256).find_map(|_| upstream.write_all(&answer).err());
+        let ended = ended.expect("the door let the client go").kind();
+        assert!(
+            !matches!(ended, io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut),
+            "{ended:?}"
+        );
+        drop(client);
+        running.stop();
     }
 
     #[test]

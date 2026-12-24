@@ -120,24 +120,23 @@ fn random_hex() -> Result<String> {
 pub(crate) fn ensure_key(slug: &str) -> Result<PathBuf> {
     let path = key_path(slug);
     if path.exists() {
-        return Ok(path);
+        if !std::fs::read(&path).is_ok_and(|key| key.trim_ascii().is_empty()) {
+            return Ok(path);
+        }
+        // A run cut off between making the file and writing it. restic takes no empty password, so it opens nothing.
+        std::fs::remove_file(&path).map_err(|err| {
+            Fail(format!(
+                "could not replace the empty key {}: {err}",
+                path.display()
+            ))
+        })?;
     }
-    let dir = path.parent().expect("key path has a parent");
-    std::fs::create_dir_all(dir)?;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+    if at_rest::place(&path, random_hex()?.as_bytes())? {
+        crate::ui::note(&format!(
+            "Made the backup key for {slug}: {}. Keep it with the backups: they cannot be read without it.",
+            path.display()
+        ));
     }
-    let mut file = options.open(&path)?;
-    std::io::Write::write_all(&mut file, random_hex()?.as_bytes())?;
-    file.sync_all()?;
-    crate::ui::note(&format!(
-        "Made the backup key for {slug}: {}. Keep it with the backups: they cannot be read without it.",
-        path.display()
-    ));
     Ok(path)
 }
 
@@ -781,14 +780,57 @@ pub fn held_bytes(slug: &str) -> Option<u64> {
         .and_then(|text| text.trim().parse().ok())
 }
 
+/// Whether the newest snapshot in ic's own repository is the one the last full backup finished with. A run that failed
+/// can leave one that lacks files, and before an update ic once took snapshots of its state alone: with either on top,
+/// letting the others go would let the sandbox's only whole backup go.
+fn newest_is_whole(slug: &str) -> bool {
+    let local = repo_dir(slug);
+    let Ok(text) = std::fs::read_to_string(last_path(slug)) else {
+        return false;
+    };
+    let Some(marked) = last_full_into(&text, &Location::Folder(local.clone()), &local) else {
+        return false;
+    };
+    let Ok(held) = std::fs::read_dir(local.join("snapshots")) else {
+        return false;
+    };
+    let mut newest: Option<(u64, String)> = None;
+    let mut tied = false;
+    for entry in held {
+        let taken = entry.and_then(|entry| Ok((entry.metadata()?.modified()?, entry.file_name())));
+        let Ok((at, id)) = taken else {
+            return false;
+        };
+        let at = at
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        let last = newest.as_ref().map(|(last, _)| *last);
+        tied = last == Some(at) || (tied && last > Some(at));
+        if last < Some(at) {
+            newest = Some((at, id.to_string_lossy().to_string()));
+        }
+    }
+    // Copied without their times: which one restic would keep is not known here.
+    let Some((at, id)) = newest.filter(|_| !tied) else {
+        return false;
+    };
+    match last_backup_of(&text, &local)
+        .and_then(|marker| Some(marker["snapshot"].as_str()?.to_string()))
+    {
+        Some(snapshot) => id.starts_with(&snapshot),
+        None => at <= marked,
+    }
+}
+
 /// A repository from before one backup was all one kept trimmed to its newest snapshot, and every one measured (tidy.rs,
-/// daily). Some(bytes given back) when it was trimmed; None when it held one or none, or has no key here.
+/// daily). Some(bytes given back) when it was trimmed; None when it held one or none, has no key here, or its newest
+/// snapshot is not known to be a whole backup, which the next backup that finishes settles.
 pub(crate) fn trim_to_one(slug: &str) -> Option<u64> {
     let repo = Repo {
         location: Location::Folder(repo_dir(slug)),
         key: key_path(slug),
     };
-    if snapshots_held(slug) <= 1 || !repo.key.exists() {
+    if snapshots_held(slug) <= 1 || !repo.key.exists() || !newest_is_whole(slug) {
         if held_bytes(slug).is_none() && repo_dir(slug).join("config").exists() {
             measure_held(slug);
         }
@@ -1611,7 +1653,7 @@ pub fn restore(
                 ),
                 &log,
             )?;
-            if ran.code != Some(0) {
+            if ran.timed_out || ran.code != Some(0) {
                 bail!(
                     "{}",
                     crate::ui::explain(
@@ -1999,7 +2041,7 @@ fn restore_into(
     crate::ui::act(&format!(
         "Restoring {from}'s snapshot {snapshot} into {into}"
     ));
-    docker::quiet(&["stop", &container]);
+    halted(&container, into)?;
     let mounts = vec![
         format!("{work}:/src/work"),
         format!("{history}:/src/history"),
@@ -2014,18 +2056,31 @@ fn restore_into(
         quoted(snapshot),
     );
     let ran = restic(from, repo, &mounts, &script, log);
-    docker::quiet(&["start", &container]);
+    // Started again whatever became of the files, and only then judged.
+    let up = docker::ok(&["start", &container]);
     let ran = ran?;
-    if ran.code != Some(0) {
+    if ran.timed_out || ran.code != Some(0) {
+        let how = if up {
+            format!("{into} was started again as it was left.")
+        } else {
+            format!("{into} did not start again: start it with ic sandbox start {into}.")
+        };
         bail!(
             "{}",
             crate::ui::explain(
                 &format!("The restore into {into} did not finish."),
-                Some(&format!(
-                    "{into} was started again as it was left. restic's log is {}.",
-                    log.path.display()
-                )),
+                Some(&format!("{how} restic's log is {}.", log.path.display())),
                 None,
+            )
+        );
+    }
+    if !up {
+        bail!(
+            "{}",
+            crate::ui::explain(
+                &format!("{from}'s snapshot {snapshot} is restored into {into}, but it did not start again."),
+                Some("docker would not start its container."),
+                Some(&format!("ic sandbox start {into}")),
             )
         );
     }
@@ -2036,12 +2091,35 @@ fn restore_into(
     Ok(())
 }
 
+/// Stops the sandbox, and fails when it still runs: files written under a running daemon, its database among them, would
+/// leave neither what it had nor what the backup holds.
+fn halted(container: &str, into: &str) -> Result<()> {
+    if docker::ok(&["stop", container])
+        || docker::inspect(container, "{{.State.Running}}").as_deref() == Some("false")
+    {
+        return Ok(());
+    }
+    bail!(
+        "{}",
+        crate::ui::explain(
+            &format!("Nothing was restored: {into} could not be stopped."),
+            Some("its files cannot be replaced while it is writing them."),
+            Some(&format!(
+                "stop it with ic sandbox stop {into}, then run this again."
+            )),
+        )
+    )
+}
+
 /// Where the staged database copy sits in a restored tree.
 const STAGED_DB_SRC: &str = "/src/history/.ic/backup/conversations.db";
 
 /// The daemon's auth root under /work as a restored tree holds it (authRootOf, _sandbox/sandbox/src/state-paths.ts):
 /// where the stores encrypted with the sandbox's own at-rest key are.
 const AUTH_SRC: &str = "/src/work/.intentic/secrets/auth";
+
+#[cfg(test)]
+mod run_tests;
 
 #[cfg(test)]
 mod tests {

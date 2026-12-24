@@ -1,0 +1,18 @@
+/// What this machine is called.
+namespace ic.sandbox.connect
+
+/// What to call this machine in the sandbox's UI, and how an agent addresses it ("run the tests on ada-laptop"). The
+/// hostname is what a person recognises; the daemon cannot read it for itself, since inside the container the hostname
+/// is the container's own. `COMPUTERNAME` is always set on Windows, `/etc/hostname` is the standard file everywhere
+/// else, and the command is the fallback for a system that has neither.
+pub fn machine_label() -> str needs { bounded.Programs, std.sys.Env, std.sys.Fs } {
+    for name in [
+        std.sys.Env.var("HOST_LABEL") ?? "",
+        std.sys.Env.var("COMPUTERNAME") ?? "",
+        ic.files.text("/etc/hostname") ?? "",
+    ] { if name.trim().len() > 0 { return name.trim() } }
+    if (try bounded.Programs.capture(bounded.cmd("hostname", []), std.time.seconds(10))) is .Ok(ran) {
+        if ran.success() && ran.stdout.trim().len() > 0 { return ran.stdout.trim() }
+    }
+    "this-device"
+}

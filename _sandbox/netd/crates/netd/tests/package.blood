@@ -1,0 +1,20 @@
+/// netd as a whole, from outside: each test runs one in a process of its own and plays everybody around it, its Node, the browsers, the
+/// edge and the computers that dial in.
+Package {
+    name: "netd-it"
+    src: "."
+    caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler]
+    deps: [
+        Dep { name: "netd", source: .Path { path: ".." }, allow_ffi: true, caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler] },
+        Dep { name: "reactor", source: .Path { path: "../../../../../_shared/reactor" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "tunnel", source: .Path { path: "../../tunnel" }, allow_ffi: true, caps: [.Net, .Clock] },
+        Dep { name: "quic", source: .Path { path: "../../../../../_shared/quic" }, caps: [.Net, .Clock], allow_ffi: true },
+        Dep { name: "browser_wire", source: .Path { path: "../../browser-wire" } },
+        Dep { name: "netd_wire", source: .Path { path: "../../netd-wire" } },
+        Dep { name: "jsonx", source: .Path { path: "../../../../../_shared/jsonx" } },
+        Dep { name: "vt100", source: .Path { path: "../../../../../_shared/vt100" } },
+        Dep { name: "awslc", source: .Path { path: "../../../../../_shared/awslc" }, allow_ffi: true },
+    ]
+    test_caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler]
+    ffi: Ffi { symbols: ["fork", "setenv", "kill", "waitpid", "prctl"] }
+}

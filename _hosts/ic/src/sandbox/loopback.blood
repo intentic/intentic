@@ -1,0 +1,247 @@
+/// HOW THIS MACHINE REACHES A SANDBOX WITH NO NETWORK: its loopback port, and the names it is known by.
+///
+/// A sandbox publishes its loopback listener on `127.0.0.1:<port>` (the run contract's `-p
+/// 127.0.0.1:<port>:LOCAL_PORT`), where the port derives from its 12-hex id, which derives from its connect token
+/// (@intentic/sandbox-run `localDaemonPort`, `sandboxIdOfToken`). The editor keys a sandbox by the platform's own id
+/// for it, which only an announce tells the daemon. `ic sandbox list --json` carries all three, so the desktop app's
+/// offline face and `ic sandbox attention` dial a sandbox without asking the platform anything.
+///
+/// The owner's name for the sandbox and its logo are the platform's too, and the daemon keeps its last word on them
+/// beside the row's id ([[PRESENTATION_FILE]]), so a listing still shows them while the platform is down.
+namespace ic.sandbox.loopback
+
+/// The container side of the loopback listener: @intentic/constants `LOCAL_PORT`, never the tunnel's `DAEMON_PORT`.
+pub const LOCAL_PORT: u16 = 8788
+
+/// The host loopback band the port falls in (names.fixture.json `portBands.daemonLoopback`).
+const LOCAL_PORT_BASE: u64 = 28000
+const LOCAL_PORT_SPAN: u64 = 4000
+
+/// Where the daemon keeps the platform's id for its row, relative to its HISTORY_ROOT.
+pub const PLATFORM_ROW_FILE: str = "platform-row.json"
+
+/// Where the daemon keeps the owner's name and logo for its sandbox, beside [[PLATFORM_ROW_FILE]]: `{ "name", "image"?,
+/// "digest"?, "at" }`, the image a `data:image/…` URL.
+pub const PRESENTATION_FILE: str = "presentation.json"
+
+/// What a logo must start with to be listed: the daemon keeps a data URL, and anything else (a link, a path) would have
+/// the desktop app fetch something no one vetted.
+const LOGO_PREFIX: str = "data:image/"
+
+/// The loopback port a sandbox with this 12-hex id publishes on, by the run contract's formula. `.None` for an id that
+/// is not hex.
+pub fn local_port_of(sandbox_id: str) -> Option<u64> {
+    let digits = std.bytes.of_str(sandbox_id)
+    if digits.len() < 6 || !digits[..6].all({ b => std.text.is_ascii_hexdigit(b) }) { return .None }
+    let head = 0u64
+    for b in digits[..6] { head = head * 16 + (if b <= '9' { b - '0' } else { (b | 0x20) - 'a' + 10 }).to_u64() }
+    .Some(LOCAL_PORT_BASE + head % LOCAL_PORT_SPAN)
+}
+
+/// One `NAME=value` out of a docker inspect object's env list; `.None` for an empty one.
+pub fn env_of(inspected: std.json.Value, name: str) -> Option<str> {
+    for pair in ic.docker.env_pairs(inspected) {
+        if pair.starts_with("$name=") {
+            return if pair.len() > name.len() + 1 { .Some(pair[name.len() + 1..].clone()) } else { .None }
+        }
+    }
+    .None
+}
+
+/// What an inspect object says of the loopback listener's port on the host, as the container was created with it: said
+/// while it is stopped too, unlike `NetworkSettings.Ports`.
+@derive(Copy, Eq, Show)
+enum Bound {
+    At { port: u64 },
+    /// It publishes no loopback listener (a hosted shape, a dev container run by hand).
+    Unpublished,
+    /// Nothing is said about its ports at all.
+    Unsaid,
+}
+
+fn published_port(inspected: std.json.Value) -> Bound {
+    if !(ic.json.find(inspected, "/HostConfig/PortBindings") is .Some(.Object { .. })) { return .Unsaid }
+    for binding in ic.json.list(inspected, "/HostConfig/PortBindings/$LOCAL_PORT~1tcp") {
+        let port = ic.util.number(ic.json.text(binding, "/HostPort") ?? "")
+        if port is .Some(at) && at <= 65535 { return .At { port: at } }
+    }
+    .Unpublished
+}
+
+/// What a listing row says about reaching a sandbox.
+@derive(Eq, Show)
+pub struct Address {
+    /// Its 12-hex id; `.None` without a connect token.
+    sandbox_id: Option<str>
+    /// Its loopback port, from the binding docker holds, else the formula when the inspect object carries no bindings
+    /// to read; `.None` when it publishes none.
+    port: Option<u64>
+}
+
+pub fn addressing(inspected: std.json.Value) -> Address needs { awslc.Native } {
+    let sandbox_id: Option<str> = .None
+    if env_of(inspected, "CONNECT_TOKEN") is .Some(token) { sandbox_id = .Some(ic.util.slug_from_token(token)) }
+    let port: Option<u64> = match published_port(inspected) {
+        .At { port } => .Some(port),
+        .Unpublished => .None,
+        .Unsaid => if sandbox_id is .Some(id) { local_port_of(id) } else { .None },
+    }
+    Address { sandbox_id, port }
+}
+
+/// The platform's id out of the daemon's file; `.None` for a file that is not one.
+pub fn platform_id_from(file: std.json.Value) -> Option<str> {
+    let id = ic.json.text(file, "/platformId")?
+    if id.len() > 0 { .Some(id) } else { .None }
+}
+
+/// The owner's name out of the daemon's presentation file, when it says one.
+pub fn name_from(file: std.json.Value) -> Option<str> { said(file, "/name") }
+
+/// The logo out of the same file, when it is a `data:image/` URL.
+pub fn logo_from(file: std.json.Value) -> Option<str> {
+    let image = ic.json.text(file, "/image")?
+    if image.starts_with(LOGO_PREFIX) { .Some(image) } else { .None }
+}
+
+/// A text that is more than spaces.
+priv fn said(file: std.json.Value, path: str) -> Option<str> {
+    let text = ic.json.text(file, path)?
+    if text.trim().len() > 0 { .Some(text) } else { .None }
+}
+
+/// A runner's parent sandbox: its address and its name, each `.None` when nothing says it.
+@derive(Eq, Show)
+pub struct Parent {
+    url: Option<str> = .None
+    name: Option<str> = .None
+}
+
+/// Whose runner a container is, as its daemon kept it beside its name (`runnerOf` in the presentation file, written
+/// from what its parent told it).
+pub fn runner_of_from(file: std.json.Value) -> Parent {
+    Parent { url: said(file, "/runnerOf/url"), name: said(file, "/runnerOf/name") }
+}
+
+/// A listing row's `runnerOf`: the parent sandbox's address and name for a runner, null for anything else. The address
+/// is the one the container was made with (RUNNER_PARENT_URL, which every recreate replays), else the one its daemon
+/// kept; the name only its daemon knows.
+pub fn runner_of(inspected: std.json.Value, kept: Parent) -> std.json.Value {
+    let made_with = env_of(inspected, "RUNNER_PARENT_URL")
+    let url = if made_with is .Some(_) { made_with } else { kept.url.clone() }
+    if url is .Some(at) { ic.json.object([("url", ic.json.str(at)), ("name", ic.json.maybe(kept.name))]) } else { .Null }
+}
+
+/// One of the daemon's files off the history volume, whose place its container was created with (HISTORY_ROOT); `.None`
+/// when it is missing, unreadable or docker would not say.
+priv fn history_file(container: str, inspected: std.json.Value, file: str) -> Option<std.json.Value>
+    needs { ic.docker.Cli, std.sys.Fs }
+{
+    let root = env_of(inspected, "HISTORY_ROOT") ?? "/history"
+    while root.ends_with("/") { root = root[..root.len() - 1].clone() }
+    if ic.sandbox.inside.read(container, "$root/$file") is .Found { value } { .Some(value) } else { .None }
+}
+
+/// The platform's id for the sandbox in `container`, off its history volume (works on a stopped container, as every
+/// `docker cp` does). `.None` before any announce named one, and when docker would not say.
+pub fn platform_id(container: str, inspected: std.json.Value) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } {
+    platform_id_from(history_file(container, inspected, PLATFORM_ROW_FILE)?)
+}
+
+/// What a listing row says of a sandbox off its history volume, each `.None` when its file is missing, unreadable or
+/// says nothing: never an error, since the rest of the row stands without it.
+@derive(Eq, Show)
+pub struct VolumeFacts {
+    platform_id: Option<str> = .None
+    display_name: Option<str> = .None
+    logo: Option<str> = .None
+    /// A runner's parent, as its daemon kept it.
+    runner_of: Parent = Parent {}
+}
+
+/// A container and what `docker inspect` says of it.
+pub struct Inspected {
+    container: str
+    object: std.json.Value
+}
+
+/// Every listed container's facts off its volume, in the order given, read side by side: one `docker cp` per file, a
+/// container's two files at once and every container at once, so a machine of five sandboxes waits for the slowest copy
+/// rather than the sum. `docker cp` takes one path, so the presentation file is a second copy, never a second wait.
+pub fn volume_facts(containers: [Inspected]) -> Vec<VolumeFacts> needs { ic.sandbox.Look } {
+    let reads: Vec<(Inspected, str)> = []
+    for one in containers {
+        for file in [PLATFORM_ROW_FILE, PRESENTATION_FILE] { reads.push((one.clone(), file.clone())) }
+    }
+    // The environment is this thread's own: each reader gets the variables as they are now.
+    let vars = std.sys.Env.snapshot()
+    let files = std.tasks.par_map(reads, { read => read_within(vars.clone(), read.0, read.1) })
+    let facts: Vec<VolumeFacts> = []
+    for i in 0..containers.len() {
+        let one = VolumeFacts {}
+        if files[i * 2] is .Some(row) { one.platform_id = platform_id_from(row) }
+        if files[i * 2 + 1] is .Some(shown) {
+            one.display_name = name_from(shown)
+            one.logo = logo_from(shown)
+            one.runner_of = runner_of_from(shown)
+        }
+        facts.push(one)
+    }
+    facts
+}
+
+priv fn read_within(move vars: std.sys.EnvMap, one: Inspected, file: str) -> Option<std.json.Value>
+    needs { ic.docker.Reach, std.sys.Fs }
+{
+    provide { std.sys.Env.Fixed(move vars) } { history_file(one.container, one.object, file) }
+}
+
+/// The owner's name for each sandbox, in the order given, `.None` where the daemon kept none (or docker would not say):
+/// what `ic sandbox list` shows beside a slug, and what a verb given a name instead of a slug looks it up in. Read side
+/// by side, off the live container or else the one a swap parked.
+pub fn display_names(slugs: [str]) -> Vec<(str, Option<str>)> needs { ic.sandbox.Look } {
+    let vars = std.sys.Env.snapshot()
+    std.tasks.par_map(slugs, { slug => (slug.clone(), name_within(vars.clone(), slug)) })
+}
+
+priv fn name_within(move vars: std.sys.EnvMap, slug: str) -> Option<str> needs { ic.docker.Reach, std.sys.Fs } {
+    provide { std.sys.Env.Fixed(move vars) } { kept_name(slug) }
+}
+
+priv fn kept_name(slug: str) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } {
+    for container in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        if ic.json.parse(ic.docker.inspect(container, "{{json .}}") ?? "") is .Some(inspected) {
+            if history_file(container, inspected, PRESENTATION_FILE) is .Some(file) { return name_from(file) }
+        }
+    }
+    .None
+}
+
+/// The listing's rows with `sandboxId`, `localPort`, `platformId`, `displayName`, `logo` and `runnerOf` added, each
+/// null when unknown. A row whose container was not inspected gets none of them: nothing is known, which is not the
+/// same as known to be absent.
+pub fn with_addressing(rows: [std.json.Value], inspected: [Inspected], facts: [VolumeFacts]) -> Vec<std.json.Value>
+    needs { awslc.Native }
+{
+    let out: Vec<std.json.Value> = []
+    for row in rows {
+        let container = ic.json.text(row, "/container") ?? ""
+        let fields = ic.json.members(row, "")
+        for i in 0..inspected.len() {
+            if inspected[i].container != container { continue }
+            let address = addressing(inspected[i].object)
+            let read = if i < facts.len() { facts[i].clone() } else { VolumeFacts {} }
+            fields.append_move([
+                ("sandboxId", ic.json.maybe(address.sandbox_id)),
+                ("localPort", if address.port is .Some(port) { ic.json.num(port) } else { std.json.Value.Null }),
+                ("platformId", ic.json.maybe(read.platform_id)),
+                ("displayName", ic.json.maybe(read.display_name)),
+                ("logo", ic.json.maybe(read.logo)),
+                ("runnerOf", runner_of(inspected[i].object, read.runner_of)),
+            ])
+            break
+        }
+        out.push(if row.is_object() { ic.json.object(fields) } else { row.clone() })
+    }
+    out
+}

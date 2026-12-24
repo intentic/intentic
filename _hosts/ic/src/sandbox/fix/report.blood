@@ -1,0 +1,187 @@
+/// REPORTING TO THE PAGE THAT ASKED: the recovery panel, where the owner is looking while this runs in a terminal or in
+/// the machine agent. The platform keeps only the latest report per sandbox (`POST /host-report`, bearer the sandbox's
+/// report key); a run with no key reports nothing and works the same.
+///
+/// A run sends its reports from a task beside it, so a slow platform never stalls the run they narrate:
+///
+/// ```blood
+/// let queue = std.sync.Channel.unbounded<ic.sandbox.fix.report.Pending>()
+/// let drained = std.sync.WaitFlag.new()
+/// let cancel = fetch.Cancel.new()
+/// scope {
+///     let poster = fork { ic.sandbox.fix.report.post_as_due(queue, drained, cancel) }
+///     defer { ic.sandbox.fix.report.finish(queue, drained, cancel); std.tasks.Task.join_ok(move poster) }
+///     …
+///     let _ = queue.send(Pending { target, stage, report })
+/// }
+/// queue.release()
+/// drained.close()
+/// cancel.release()
+/// ```
+namespace ic.sandbox.fix.report
+
+/// `HOST_REPORT_KEY_LABEL` in @intentic/api-contract: the message the report key is the HMAC of.
+pub const KEY_LABEL: str = "intentic/host-report/v1"
+
+/// The sandbox's report key: HMAC-SHA256 over [[KEY_LABEL]], keyed with its connect token, in lowercase hex. The
+/// platform derives the same from the token it holds, and the key grants nothing but the one write.
+pub fn report_key(connect_token: str) -> str needs { awslc.Native } {
+    std.enc.hex_str(awslc.hmac_sha256(connect_token, KEY_LABEL))
+}
+
+/// The 12-hex tunnel id a `sandbox-<id>` slug carries: what the platform's hostname and `sandbox` field name. `.None`
+/// for a slug that carries none (a dev sandbox named by hand), which cannot be reported.
+pub fn tunnel_id(slug: str) -> Option<str> {
+    let id = slug.strip_prefix("sandbox-") ?? slug.clone()
+    let bytes = std.bytes.of_str(id)
+    let hex = bytes.all({ b => (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') })
+    if bytes.len() == 12 && hex { .Some(id) } else { .None }
+}
+
+/// A container's `PLATFORM_URL` is spelled from inside it; on a dev machine that is host.docker.internal, which
+/// resolves nowhere out here.
+pub fn from_host(platform_url: str) -> str { ic.web.seen_from_here(without_slashes(platform_url)) }
+
+priv fn without_slashes(url: str) -> str {
+    let end = url.len()
+    let bytes = std.bytes.of_str(url)
+    while end > 0 && bytes[end - 1] == '/' { end -= 1 }
+    url[..end].clone()
+}
+
+priv fn filled(value: Option<str>) -> Option<str> {
+    if value is .Some(text) && text.len() > 0 { .Some(text.clone()) } else { .None }
+}
+
+/// Derives the key from a container's env and keeps it in the sandbox's channel record: what every verb that reads the
+/// env calls, so a later run (the machine agent's, while Docker is down) can report with no code at all.
+pub fn remember(slug: str, connect_token: Option<str>, platform_url: Option<str>)
+    needs { awslc.Native, ic.docker.Cli, std.sys.Fs }
+{
+    let .Some(token) = filled(connect_token) else { return }
+    let platform = filled(platform_url).map { move url => from_host(url) }
+    ic.record.remember_report(slug, report_key(token), platform)
+}
+
+/// The same for a reader that may be looking at another side's sandbox (`created_by`, off its env): a record that
+/// already exists here is kept current, but none is made for a sandbox another side keeps, whose own home holds its
+/// record. Otherwise every side ends up holding records of every other side's sandboxes.
+pub fn remember_unless_elsewhere(
+    slug: str,
+    connect_token: Option<str>,
+    platform_url: Option<str>,
+    created_by: Option<ic.sandbox.side.Side>,
+) needs { awslc.Native, ic.docker.Cli, std.sys.Fs } {
+    let theirs = ic.sandbox.side.elsewhere(created_by, ic.sandbox.side.here()) is .Some(_)
+    if theirs && !ic.files.exists(ic.record.record_path(slug)) { return }
+    remember(slug, connect_token, platform_url)
+}
+
+/// The same, off the NUL-framed env [[ic.docker.container_env_nul]] reads.
+pub fn remember_from_env(slug: str, env: [u8]) needs { awslc.Native, ic.docker.Cli, std.sys.Fs } {
+    let token: Option<str> = .None
+    let platform: Option<str> = .None
+    for pair in std.text.from_utf8_lossy(env).split("\0") {
+        if token is .None { token = value_of(pair, "CONNECT_TOKEN=") }
+        if platform is .None { platform = value_of(pair, "PLATFORM_URL=") }
+    }
+    remember(slug, token, platform)
+}
+
+priv fn value_of(pair: str, name: str) -> Option<str> { (try pair.strip_prefix(name)).ok() }
+
+/// What a claimed fix code bought: the sandbox it was minted for, and that sandbox's report key.
+@derive(Eq)
+pub struct Claimed {
+    sandbox: str
+    key: str
+}
+
+/// `POST {platform}/host-report/claim` with the code the recovery panel handed out. `.None` for a code the platform
+/// does not know (expired or already gone): the run goes on without reporting.
+pub fn claim(platform_url: str, code: str) -> Option<Claimed> needs { fetch.Http } fails { ic.Fail } {
+    let asked = fetch.json(
+        "$platform_url/host-report/claim",
+        jsonx.encode(ic.json.object([("code", ic.json.str(code))])),
+    )
+    let answer = try { ic.web.ask(move asked, std.time.seconds(15))? } catch {
+        e => fail ic.Fail {
+            said: "could not reach the platform at $platform_url with the fix code: ${e.message()}",
+        },
+    }
+    let status = answer.head.status
+    if status == 404 || status == 410 { return .None }
+    if status >= 400 { fail ic.Fail { said: "the platform answered HTTP $status to the fix code." } }
+    let text = answer.text()
+    let body = try { jsonx.decode<std.json.Value>(text)? } catch {
+        e => fail ic.Fail { said: "the platform's answer to the fix code could not be read: ${e.describe(text)}" },
+    }
+    let sandbox = ic.json.text(body, "/sandbox") ?? ""
+    let key = ic.json.text(body, "/key") ?? ""
+    if tunnel_id(sandbox) is .None || key.len() == 0 {
+        // The answer may hold the key, which opens the sandbox's reports to whoever reads this line.
+        let what = if key.len() == 0 { "it names no key" } else { "it names no sandbox" }
+        fail ic.Fail { said: "the platform answered the fix code with something ic cannot use ($what)." }
+    }
+    .Some(Claimed { sandbox, key })
+}
+
+/// The platform ic talks to when nothing names another.
+pub const DEFAULT_PLATFORM: str = "https://api.intentic.dev"
+
+/// Where one sandbox's reports go.
+@derive(Eq)
+pub struct Target {
+    platform: str
+    key: str
+    /// The 12-hex tunnel id.
+    sandbox: str
+}
+
+/// Where a sandbox's reports go, for a verb outside the fix engine ([[ic.sandbox.sleep]]), read the way the engine reads
+/// it: the platform PLATFORM_URL forces, else the one its container names, else the one kept for it, else the default;
+/// the key its connect token yields, else the one kept for it. `.None` for a slug that carries no tunnel id, or a
+/// sandbox with no key at all.
+pub fn target_of(
+    slug: str,
+    token: Option<str>,
+    container_platform: Option<str>,
+    record: ic.record.ChannelRecord,
+    forced: Option<str>,
+) -> Option<Target> needs { awslc.Native } {
+    let sandbox = tunnel_id(slug)?
+    let key = if filled(token) is .Some(own) { report_key(own) } else { record.report_key.clone()? }
+    let platform = if filled(forced) is .Some(url) {
+        without_slashes(url)
+    } else if filled(container_platform) is .Some(url) {
+        from_host(url)
+    } else {
+        record.report_platform.clone() ?? DEFAULT_PLATFORM
+    }
+    .Some(Target { platform, key, sandbox })
+}
+
+/// PLATFORM_URL, when it is set: it wins over what a container or a record says.
+pub fn forced_platform() -> Option<str> needs { std.sys.Env } { filled(std.sys.Env.var("PLATFORM_URL")) }
+
+/// One JSON line on standard output, for `--json` (the machine agent reads it): progress as `intentic-fix: {json}`
+/// lines, then one bare JSON line per sandbox, `{"slug": …, "report": HostReportInput}`. Written straight to stdout: in
+/// a `--json` run every human line has been sent to stderr ([[ic.ui.Screen.human_to_stderr]]), so nothing else lands
+/// between them.
+// allow(terminal-output): the --json report, one line, which the desktop app and the machine agent read.
+pub fn emit(line: str) needs { std.sys.Stdio } { let _heard = try std.sys.Stdio.write_out("$line\n") }
+
+/// The marker a progress line carries: a prefix of its own, like `intentic-requirement:`, so no reader takes it for a
+/// step (`intentic: [phase]`) or for a result.
+pub const MARKER: str = "intentic-fix:"
+
+pub fn progress_line(slug: Option<str>, stage: ic.sandbox.fix.model.Stage, doing: Option<str>) -> str {
+    let line = ic.json.object([
+        ("slug", ic.json.maybe(slug)), ("stage", ic.json.str(stage.wire())), ("doing", ic.json.maybe(doing)),
+    ])
+    "$MARKER ${jsonx.encode(line)}"
+}
+
+pub fn result_line(slug: str, report: std.json.Value) -> str {
+    jsonx.encode(ic.json.object([("slug", ic.json.str(slug)), ("report", report.clone())]))
+}

@@ -1,0 +1,439 @@
+/// THE CUTOVER: the old container set aside, the new one started in its place and held to answering, and the way back
+/// when any of it does not work.
+///
+/// The old container is PARKED rather than destroyed: stopped and renamed, and only a replacement that passes its
+/// probation earns its removal. The channel record says so first, before anything is stopped: a run that dies halfway is
+/// found through the swap it names, by the next ic run or by `ic sandbox watch` ([[ic.sandbox.probation]]), and the
+/// record as it stood is kept beside it until the swap is settled.
+namespace ic.sandbox.recreate
+
+/// How long the cutover waits for dockerd to hand back the loopback port the container it just stopped was publishing:
+/// it frees it in its own time and tells nobody.
+const PORT_RELEASE_TRIES: u64 = 3
+const PORT_RELEASE_WAIT: std.time.Duration = std.time.seconds(2)
+
+/// How a cutover ended.
+@derive(Eq, Show)
+enum Cut {
+    /// The new version runs, answers, and has committed its state.
+    Took,
+    /// Nothing was replaced: the old container could not be stopped or set aside.
+    Kept { said: str },
+    /// The old container is parked and its replacement did not come up: what the record of it says, and what the person
+    /// is told.
+    Failed { why: str, said: str },
+}
+
+/// Swaps the sandbox onto `target`, or puts the new release into the running container when it can.
+fn install(run: Run, subject: Subject, target: Target, line: Line, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let slug = subject.slug.clone()
+    let container = subject.container.clone()
+    let _ = ic.sandbox.nix_store.make(slug)
+    // An image from before encryption at rest drops the key from its run line: going back to one is allowed, as any
+    // rollback is, and the person is told what it costs.
+    if line.key_was_given && !ic.sandbox.at_rest.passes_key(line.argv) {
+        ic.ui.Screen.warn(
+            "${target.image} is from before encryption at rest: until $slug is updated again it cannot read the credentials it keeps encrypted (its secrets, connections and AI sign-ins). They stay on its volume, encrypted.",
+        )
+    }
+    let argv = ic.os.policy.sandbox_run(line.argv.clone())?
+    // The run line comes from the image being moved onto; it must put the sandbox back on the storage it has.
+    ic.sandbox.storage.check(container, argv)?
+    // Before the cutover, where a failure still leaves the running container alone: a network pruned while this sandbox
+    // was stopped would otherwise refuse the replacement after the old one is parked.
+    ic.sandbox.ensure_network(slug)?
+    let live = live_update(run, subject, target, line, argv, log)
+
+    let target_version = if run.mode is .Reshape { .. } {
+        line.left_version.clone()
+    } else if target.prepared {
+        subject.saved.staged_version.clone()
+    } else {
+        ic.sandbox.staged.image_version(target.image)
+    }
+    // The tunnel the new version is held to.
+    let left_reach = ic.health.reach_state(container)
+    ic.ui.Screen.stage(
+        .Swap,
+        if live is .Some(_) {
+            "updating the running sandbox to ${target.image}…"
+        } else {
+            "recreating the sandbox from ${target.image}…"
+        },
+    )
+    log.section("previous container logs ($container)")
+    ic.docker.logs_into(container, "5000", log)
+
+    let left = line.left_version.clone()
+    if left is .None { left = ic.docker.inspect(container, "{{.Config.Image}}") }
+    let swap = ic.record.Swap {
+        phase: .Cutover,
+        at: ic.util.now_ms(),
+        verb: run.mode.name(),
+        from: left,
+        to: .Some((target_version ?? target.image).clone()),
+        reach: left_reach,
+        live: live is .Some(_),
+    }
+    let next = next_record(run.mode, subject, target, line, target_version, swap)
+    ic.record.write_before(slug, subject.saved)?
+    ic.record.write(slug, next)?
+    ic.sandbox.mirror.push(slug)
+    let swapping = Swapping { swap, next, target_version, restart: .None }
+    match move live {
+        .Some(ready) => update_live(run, subject, target, line, swapping, ready, log)?,
+        .None => replace(run, subject, target, line, swapping, argv, log)?,
+    }
+}
+
+/// A swap under way: what the record says of it, and what the record becomes.
+struct Swapping {
+    swap: ic.record.Swap
+    next: ic.record.ChannelRecord
+    target_version: Option<str>
+    /// The sentence a live update adds about what it restarts.
+    restart: Option<str>
+}
+
+/// AN UPDATE THAT CHANGES ONLY THE IMAGE'S PER-COMMIT STAGE GOES INTO THE RUNNING CONTAINER: its paths are staged inside
+/// it here, while it still runs untouched, and everything before this (the build of record, the pre-flight, the pins)
+/// stands as for a swap. Anything else, or `--recreate`, recreates it, with the reason said.
+priv fn live_update(run: Run, subject: Subject, target: Target, line: Line, argv: [str], log: ic.logfile.Log)
+    -> Option<ic.sandbox.live_apply.Ready> needs { ic.Device }
+{
+    if !(run.mode is .Update { recreate: false, .. }) { return .None }
+    let ask = ic.sandbox.live_apply.Ask {
+        slug: subject.slug.clone(),
+        container: subject.container.clone(),
+        target: target.image.clone(),
+        running_id: if line.left_running is .Some(id) { .Some(id.trim()) } else { .None },
+        running_hash: line.left_hash.clone(),
+        new_hash: target.env_hash.clone(),
+        shape_waiting: subject.saved.desired is .Some(_),
+        env_nul: line.env_nul.clone(),
+        unsupported: line.unsupported.clone(),
+        seeds: line.seeds.clone(),
+        new_line: line.asked.clone(),
+        argv: argv.to_vec(),
+    }
+    match move (try ic.sandbox.live_apply.prepare(ask, line.request, log)) {
+        .Ok(ready) => .Some(ready),
+        .Err(e) => {
+            ic.ui.Screen.note("this update recreates the sandbox rather than going into the running one: ${e.said}.")
+            .None
+        },
+    }
+}
+
+/// The record while the swap is under way, which is what it stays once the swap has taken.
+fn next_record(
+    mode: Mode, subject: Subject, target: Target, line: Line, version: Option<str>, swap: ic.record.Swap,
+) -> ic.record.ChannelRecord {
+    let saved = subject.saved.clone()
+    // A reshape keeps what is staged for the sandbox, since it builds nothing.
+    let from = if mode is .Reshape { .. } { saved.clone() } else { ic.record.ChannelRecord {} }
+    let named = ic.record.ChannelRecord {
+        channel: .Some(subject.channel.clone()),
+        current: .Some(target.base_image.clone()),
+        current_version: version.clone(),
+        kept: line.kept.clone(),
+        // Applied by this very recreate, so no longer waiting; a failed swap goes back to the record that has it.
+        desired: .None,
+        swap: .Some(swap.clone()),
+        rolled_back_from: gone_back_from(mode, saved.rolled_back_from, line.left_version, version),
+        // Started by this very recreate, so no longer stopped on purpose or asleep, nor waiting on a sleep's alarm.
+        held: false,
+        asleep: false,
+        wake_at: .None,
+        alarm_woke_at: .None,
+        // What outlives any image: the report key, what its wakes have been taking, and the owner's network rules.
+        wake_cost: saved.wake_cost,
+        report_key: saved.report_key.clone(),
+        report_platform: saved.report_platform.clone(),
+        egress: saved.egress.clone(),
+        ..from
+    }
+    named.with_previous(line.previous)
+}
+
+/// Tells the sandbox why it is about to go down, and asks it to note the turns this cuts, which whichever version boots
+/// next picks up: the new one, or the old one put back.
+fn tell_sandbox(run: Run, subject: Subject, line: Line, swapping: Swapping) needs { ic.Device } {
+    let (action, reason) = intent_of(run.mode, subject.channel, line.left_version, swapping.target_version)
+    let _ = ic.sandbox.intent.leave(subject.container, action, "$reason${swapping.restart ?? ""}")
+    if ic.sandbox.resume.ask(subject.container) {
+        ic.ui.Screen.stage(
+            .Swap,
+            "the agents' turns this restart cuts are picked up again once the sandbox is back.",
+        )
+    }
+}
+
+fn replace(
+    run: Run, subject: Subject, target: Target, line: Line, swapping: Swapping, argv: [str], log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    let slug = subject.slug.clone()
+    let vars = std.sys.Env.snapshot()
+    let stop = std.sync.WaitFlag.new()
+    let at = swapping.swap.at
+    let cut: Cut = scope {
+        // Says "this cutover is alive" until it is over, so a watch from anywhere leaves it alone.
+        let heart = fork { ic.sandbox.probation.keep_beating(vars, slug, at, stop) }
+        defer { stop.notify_all(); std.tasks.Task.join_ok(move heart) }
+        tell_sandbox(run, subject, line, swapping)
+        let ended = put_new(subject, line, argv, log)
+        // The "an update is ready for you" offer goes, now that the swap is real.
+        if ended is .Took && !(run.mode is .Reshape { .. }) { ic.sandbox.staged.withdraw(subject.container) }
+        ended
+    }
+    match cut {
+        .Took => {},
+        .Kept { said } => {
+            rewind_record(slug, subject.saved)
+            fail ic.Fail { said }
+        },
+        .Failed { why, said } => {
+            let restored = restore_parked(slug, subject.saved, swapping.swap, why, log)
+            fail ic.Fail { said: "$said${restored_line(restored, run.mode is .Dev, slug)}" }
+        },
+    }
+    // PROBATION: the previous version stays parked and ready, and `ic sandbox watch` goes back to it by itself if this
+    // one keeps failing. The dogfood loop swaps many times a day onto builds its developer is watching, so it keeps
+    // none. Nor does a sandbox Compose runs: a parked container still carries Compose's labels, and Compose's next `up`
+    // would count it as a second container of the service. Going back is still there, through the pin.
+    let keep_until: Option<u64> = if run.mode is .Dev || line.composed { .None } else { ic.sandbox.probation.until_now() }
+    settle_taken(subject, swapping, keep_until)?
+    ic.sandbox.outcome.write(subject.container, updated(run.mode, swapping, log, keep_until))
+    say_taken(run, subject, target, line, keep_until, log)
+}
+
+/// The cutover's own steps, from the running old container to a new one that has committed its state.
+fn put_new(subject: Subject, line: Line, argv: [str], log: ic.logfile.Log) -> Cut needs { ic.Device } {
+    let container = subject.container.clone()
+    ic.docker.quiet(["rm", "-f", "${subject.parked}"])
+    if (try ic.docker.capture(["stop", "$container"])) is .Err(refusal) && !stopped_anyway(container) {
+        return .Kept {
+            said: "the sandbox could not be stopped for the swap (${refusal.said}), so nothing was replaced. Run the same command again once docker answers.",
+        }
+    }
+    // Unparked, the old container still holds the name, and the launch retry below removes whatever holds it.
+    if (try ic.docker.capture(["rename", "$container", "${subject.parked}"])) is .Err(refusal) {
+        let started = try ic.docker.capture(["start", "$container"])
+        let after = if started is .Err(why) {
+            "it is stopped and could not be started again (${why.said}): docker start $container"
+        } else {
+            "it was started again as it was, and nothing was replaced."
+        }
+        return .Kept { said: "the sandbox could not be set aside for the swap (${refusal.said}) — $after" }
+    }
+    log.section("run command")
+    ic.engine.host_disk.refresh_hints()
+    match launched(subject, line, argv, log) {
+        .Err(cut) => return cut,
+        .Ok((said, ran)) => ic.sandbox.containment.after_launch(subject.slug, ran, said),
+    }
+    ic.ui.Screen.stage(.Swap, "waiting for the sandbox daemon to come up…")
+    let answered = match (try ic.health.wait_answering(container, log, "")) {
+        .Ok(answered) => answered,
+        .Err(e) => return .Failed { why: "the new version's daemon never answered", said: e.said },
+    }
+    // A NEW VERSION THAT NEVER COMMITS ITS STATE JOURNAL HAS NOT TAKEN, however well it answers, and the parked container
+    // is the way back.
+    if (try ic.health.wait_ready(container, answered)) is .Err(e) {
+        log.section("container logs ($container)")
+        ic.docker.logs_into(container, "500", log)
+        return .Failed {
+            why: e.said.clone(),
+            said: "${e.said}\n       As the previous sandbox starts, it restores the files the new version had started converting. The new version's logs are saved to ${log.path}.",
+        }
+    }
+    .Took
+}
+
+/// Whether a container whose `docker stop` failed is stopped all the same. Two daemons on one sandbox's files is what
+/// going on without knowing would come to.
+priv fn stopped_anyway(container: str) -> bool needs { ic.docker.Cli } {
+    (try ic.docker.container_read(container, "{{.State.Running}}")) is .Ok(.Some("false"))
+}
+
+/// The launch and its second attempt: what docker said beside it, and the run line it took.
+///
+/// THE PORT THIS CUTOVER JUST FREED IS NOT FREE YET, and that is a race rather than a refusal, so it is waited out. Then
+/// everything the run can lose WITHOUT the sandbox being broken comes off together: the loopback shortcut (docker
+/// refuses the whole launch when its port is already held) and EVERY optional directive, even ones whose probe passed,
+/// since docker answers that question again at run time and can answer it differently (an nvidia runtime registered
+/// against a mismatched driver satisfies `docker info` and then fails the container). A sandbox that comes back saying
+/// it has no GPU beats no sandbox.
+priv fn launched(subject: Subject, line: Line, argv: [str], log: ic.logfile.Log) -> Result<(str, Vec<str>), Cut>
+    needs { ic.Device }
+{
+    let container = subject.container.clone()
+    let first = try ic.docker.run_argv(argv, log)
+    // allow(product-polling): retry after docker refused the port the stopped container held; dockerd frees it on its
+    // own time and says so to nobody. PORT_RELEASE_TRIES at most.
+    for _ in 0..PORT_RELEASE_TRIES {
+        // The last attempt's refusal alone, so a conflict on an earlier one cannot keep this going once a later one has
+        // failed for another reason.
+        let held = if first is .Err(refusal) { port_still_held(refusal.said) } else { false }
+        if !held { break }
+        // The refused attempt leaves a created but stopped container holding the name.
+        ic.docker.quiet(["rm", "-f", "$container"])
+        std.sys.Clock.sleep(PORT_RELEASE_WAIT)
+        first = try ic.docker.run_argv(argv, log)
+    }
+    if first is .Ok(said) { return .Ok((said.clone(), argv.to_vec())) }
+    ic.docker.quiet(["rm", "-f", "$container"])
+    let bare = match (try bare_line(subject, line, log)) {
+        .Ok(without) => without,
+        .Err(e) => return .Err(.Failed { why: e.said.clone(), said: e.said }),
+    }
+    match (try ic.docker.run_argv(bare, log)) {
+        .Err(refusal) => .Err(.Failed {
+            why: "starting the new version failed: ${refusal.said}",
+            said: "starting the recreated sandbox failed (a runtime flag the host rejects, e.g. --privileged or /dev/net/tun?).\n${refusal.said}\n       The old container's logs and this error are saved to ${log.path}.",
+        }),
+        .Ok(said) => {
+            ic.ui.Screen.stage(
+                .Swap,
+                "recreated without the local shortcut (its port is taken) — this browser reaches the sandbox over its tunnel.",
+            )
+            .Ok((said, bare))
+        },
+    }
+}
+
+/// The run line without anything the sandbox can do without.
+priv fn bare_line(subject: Subject, line: Line, log: ic.logfile.Log) -> Vec<str> needs { ic.Device } fails { ic.Fail } {
+    let without = ic.contract.Without {
+        no_local_publish: true,
+        unsupported: [probe.token.clone() for probe in line.probes],
+    }
+    let asked = ic.contract.run_command(line.request, line.env_nul, without, line.seeds, log)?
+    let argv = ic.os.policy.sandbox_run(with_stamps(asked, line.stamps, line.swap))?
+    // The old container is under its parked name by now.
+    ic.sandbox.storage.check(subject.parked, argv)?
+    argv
+}
+
+/// The record of a swap that took: on probation until `keep_until`, or over, which lets the parked container go, and with
+/// it the pins this swap pushed off the end of the rollback list.
+fn settle_taken(subject: Subject, swapping: Swapping, keep_until: Option<u64>)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let slug = subject.slug.clone()
+    let swap: Option<ic.record.Swap> = .None
+    let over = keep_until is .None
+    if !over {
+        swap = .Some(ic.record.Swap { phase: .Probation, until: keep_until, ..swapping.swap.clone() })
+    }
+    let settled = ic.sandbox.probation.with_swap(swapping.next, swap)
+    ic.record.write(slug, settled)?
+    if over {
+        if !swapping.swap.live { ic.docker.quiet(["rm", "-f", "${subject.parked}"]) }
+        ic.record.remove_before(slug)
+        ic.sandbox.probation.drop_unnamed_pins(slug, subject.saved, settled)
+    }
+    ic.sandbox.mirror.push(slug)
+}
+
+fn updated(mode: Mode, swapping: Swapping, log: ic.logfile.Log, keep_until: Option<u64>) -> ic.sandbox.outcome.Outcome {
+    ic.sandbox.outcome.Outcome {
+        result: .Updated,
+        verb: mode.name(),
+        from: swapping.swap.from.clone(),
+        to: swapping.swap.to.clone(),
+        log: .Some(log.path.clone()),
+        keep_until,
+    }
+}
+
+/// Puts the channel record back to what it said before a swap that did not happen, staged and desired keys included:
+/// what was waiting for this sandbox before it is still waiting. Best-effort: this runs on the failure path. A record
+/// that cannot be written keeps its earlier self beside it, for the next run to go back to.
+fn rewind_record(slug: str, saved: ic.record.ChannelRecord) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let unwritten = ic.record.ChannelRecord { written: .None, ..saved.clone() }
+    let was_there = unwritten != ic.record.ChannelRecord {}
+    let rewound = if was_there {
+        (try ic.record.write(slug, saved)).is_ok()
+    } else {
+        // No record existed before this swap, and none must exist after its failure.
+        let _ = (try std.sys.Fs.remove(ic.record.record_path(slug))).is_ok()
+        true
+    }
+    if rewound { ic.record.remove_before(slug) }
+    ic.sandbox.mirror.push(slug)
+}
+
+/// What putting the parked container back came to.
+@derive(Eq, Show)
+pub enum Restored {
+    /// It is back and its daemon answers.
+    Answering,
+    /// It is back under its name and its daemon does not come up, and why.
+    Down { why: str },
+    /// There was nothing to put back, or it could not take its name back (said where it happened).
+    NotPut,
+}
+
+/// Puts the parked container back under its name: the failed replacement is removed, the old one returns and starts,
+/// and the channel record is rewound to `saved`, since the swap it described did not happen. Then its daemon is waited
+/// for, as the new one's was, so what the flow says last is where the sandbox stands. Best effort on every step: this
+/// runs on the failure path.
+///
+/// The record goes back last, once the container runs under its own name: until then it names the cutover, so a run
+/// that dies on the way, or a start docker refuses, is taken up from there by the watch, and no later swap takes the
+/// parked container for one it may remove.
+pub fn restore_parked(
+    slug: str, saved: ic.record.ChannelRecord, swap: ic.record.Swap, reason: str, log: ic.logfile.Log,
+) -> Restored needs { ic.Device } {
+    let container = ic.sandbox.container_of(slug)
+    let parked = ic.sandbox.parked_of(slug)
+    match ic.docker.container_presence(parked) {
+        .Exists => {},
+        .Absent => return .NotPut,
+        .Unknown { why } => {
+            ic.ui.Screen.warn(
+                "docker did not answer about $parked ($why), so the previous sandbox was not put back. Once docker answers: ic sandbox watch $slug",
+            )
+            return .NotPut
+        },
+    }
+    ic.docker.quiet(["rm", "-f", "$container"])
+    if (try ic.docker.capture(["rename", "$parked", "$container"])) is .Err(refusal) {
+        // Still parked, it is what the next swap's first step removes, so the way back is said rather than assumed.
+        ic.ui.Screen.warn(
+            "the previous sandbox is kept as $parked but could not take its name back (${refusal.said}).\nRestore it by hand before anything else: docker rename $parked $container && docker start $container",
+        )
+        return .NotPut
+    }
+    // Told to the version that is about to run again, since it is the one the owner will be looking at.
+    ic.sandbox.outcome.write(
+        container,
+        ic.sandbox.outcome.Outcome {
+            result: .Restored,
+            verb: swap.verb.clone(),
+            from: swap.from.clone(),
+            to: swap.to.clone(),
+            reason: .Some(reason.clone()),
+            log: .Some(log.path.clone()),
+        },
+    )
+    if (try ic.docker.capture(["start", "$container"])) is .Err(refusal) {
+        return .Down { why: "docker did not start it (${refusal.said}), which the next `ic sandbox watch` tries again" }
+    }
+    rewind_record(slug, saved)
+    ic.ui.Screen.stage(
+        .Swap,
+        "the previous sandbox container was restored; waiting for it to answer…",
+    )
+    match (try ic.health.first_answer(container)) {
+        .Ok(_) => .Answering,
+        .Err(silent) => {
+            log.section("restored container logs ($container)")
+            ic.docker.logs_into(container, "500", log)
+            .Down { why: silent.describe() }
+        },
+    }
+}

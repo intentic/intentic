@@ -1,0 +1,27 @@
+namespace fetch
+
+fn asked(host: str, limit: Option<u64>, cancelled: bool) -> Vec<std.sys.SocketAddr> needs { std.sys.Clock, Names } fails { Error } {
+    let cancel = Cancel.new()
+    defer cancel.release()
+    if cancelled { cancel.cancel() }
+    let until: Option<u64> = if limit is .Some(time) { .Some(std.sys.Clock.now() + time) } else { .None }
+    Names.addresses(host, 443, Patience { until, limit: .Connect }, cancel)?
+}
+
+test "an address needs no resolver, and a name asks the machine's" {
+    provide { std.sys.Clock.Live, Resolver, Names.System } {
+        assert asked("192.0.2.7", .None, false)? == [std.sys.SocketAddr.parse("192.0.2.7:443")?]
+        assert asked("2001:db8::7", .None, false)? == [std.sys.SocketAddr.parse("[2001:db8::7]:443")?]
+        let local = asked("localhost", .Some(30_000_000_000), false)?
+        assert local.len() > 0
+        for address in local { assert address == std.sys.SocketAddr.localhost(443) || address == std.sys.SocketAddr.localhost_v6(443) }
+    }
+}
+
+test "a name without an address, a limit and a cancellation end a lookup" {
+    provide { std.sys.Clock.Live, Resolver, Names.System } {
+        assert (try asked("no-such-host.invalid", .Some(60_000_000_000), false)).err() is .Some(.NoSuchHost(_))
+        assert (try asked("no-such-host.invalid", .Some(0), false)).err() == .Some(.Timeout(.Connect))
+        assert (try asked("localhost", .None, true)).err() == .Some(.Cancelled)
+    }
+}

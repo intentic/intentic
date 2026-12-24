@@ -1,0 +1,265 @@
+namespace fetch
+
+/// How much of the peer's bytes is taken from the socket at once.
+const PULL_STEP: u64 = 65_536
+
+/// A connection as a stream of plain bytes: a socket and the TLS sessions on it. There is one with the server, and before
+/// it one with a proxy that is spoken to over TLS.
+linear struct Line {
+    fd: std.os.Fd
+    waits: Waits
+    interest: std.sys.Interest
+    /// The one next to the socket first.
+    sessions: Vec<awslc.tls.Session>
+    /// What came and is not used yet begins at `used`.
+    received: std.bytes.Bytes
+    used: u64
+    /// What the socket has not taken yet begins at `sent`.
+    outgoing: std.bytes.Bytes
+    sent: u64
+    ended: Ended
+}
+
+/// Whether the peer still sends.
+@derive(Copy, Eq, Show)
+enum Ended {
+    No
+    /// It said that nothing follows. Without TLS the socket's end says so.
+    Whole
+    /// The connection ended without a goodbye from TLS, so something may be missing.
+    Short
+}
+
+/// How long a request waits for its connection: to a point in time, and for each next byte.
+@derive(Copy)
+struct Watch {
+    patience: Patience
+    idle: Option<u64> = .None
+}
+
+/// Until when to wait for the next byte, from now.
+fn Watch.next(watch: Watch) -> Patience needs { std.sys.Clock } {
+    let idle = watch.idle ?? return watch.patience
+    watch.patience.or(.Some(std.sys.Clock.now().saturating_add(idle)), .Idle)
+}
+
+fn Line.over(move fd: std.os.Fd, move waits: Waits) -> Line {
+    Line {
+        fd,
+        waits,
+        interest: std.sys.Interest.of(.Writable),
+        sessions: [],
+        received: std.bytes.Bytes.new(),
+        used: 0,
+        outgoing: std.bytes.Bytes.new(),
+        sent: 0,
+        ended: .No,
+    }
+}
+
+/// Says goodbye where TLS wants one, as far as the socket takes it at once, and closes.
+fn Line.close(move line: Line) needs { std.sys.Net, std.sys.Poll, awslc.tls.Native } {
+    if line.sessions.len() > 0 {
+        let inner = line.sessions.len() - 1
+        line.sessions[inner].close_notify()
+        let _ = (try line.collect()).ok()
+        let _ = (try line.offer()).ok()
+    }
+    let Line { fd, waits, interest: _, sessions, received: _, used: _, outgoing: _, sent: _, ended: _ } = move line
+    for session in move sessions { session.free() }
+    waits.close()
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// The bytes that came and are not used yet.
+fn Line.unused(line: Line) -> [u8] from { line } { line.received.view_range(line.used, line.received.len()) }
+
+fn Line.use(mut line: Line, count: u64) {
+    line.used += count
+    if line.used == line.received.len() {
+        line.received.clear()
+        line.used = 0
+    }
+}
+
+/// Puts `bytes` in line to be sent, sealed where there is TLS. `flush` sends them.
+fn Line.say(mut line: Line, bytes: [u8]) needs { awslc.tls.Native } fails { Error } { line.pass_down(line.sessions.len(), bytes)? }
+
+/// Hands `bytes` to the session under `level`, and what that makes of them to the next, down to the socket.
+priv fn Line.pass_down(mut line: Line, level: u64, bytes: [u8]) needs { awslc.tls.Native } fails { Error } {
+    if bytes.len == 0 { return }
+    if level == 0 {
+        line.outgoing.push_bytes(bytes)
+        return
+    }
+    let sealed = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < bytes.len {
+        let took = line.sessions[level - 1].write(bytes[at..]) catch { why => fail Error.Tls(why) }
+        let made = line.sessions[level - 1].drain(mut sealed)
+        if took == 0 && made == 0 { fail Error.Protocol("the TLS session takes nothing") }
+        at += took
+    }
+    line.pass_down(level - 1, sealed.view_of())?
+}
+
+/// Puts in line what the sessions have to say of their own: handshakes, answers and goodbyes.
+fn Line.collect(mut line: Line) needs { awslc.tls.Native } fails { Error } {
+    let level = line.sessions.len()
+    while level > 0 {
+        level -= 1
+        let sealed = std.bytes.Bytes.new()
+        if line.sessions[level].drain(mut sealed) > 0 { line.pass_down(level, sealed.view_of())? }
+    }
+}
+
+/// Sends what the socket takes now. Answers whether that was all.
+priv fn Line.offer(mut line: Line) -> bool needs { std.sys.Net } fails { Error } {
+    while line.sent < line.outgoing.len() {
+        let took = std.sys.Net.send_from(line.fd, line.outgoing, line.sent) catch {
+            std.sys.IoError { kind: .WouldBlock, .. } => return false,
+            std.sys.IoError { kind, .. } => fail Error.Io(kind),
+        }
+        line.sent += took
+    }
+    line.outgoing.clear()
+    line.sent = 0
+    true
+}
+
+/// Reads once and opens what came. Answers whether anything did, the end included.
+priv fn Line.pull(mut line: Line) -> bool needs { std.sys.Net, awslc.tls.Native } fails { Error } {
+    let raw = std.bytes.Bytes.new()
+    let got = std.sys.Net.recv_upto(line.fd, mut raw, PULL_STEP) catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => return false,
+        std.sys.IoError { kind, .. } => fail Error.Io(kind),
+    }
+    if got == 0 { line.hear_end() } else { line.take_in(move raw)? }
+    true
+}
+
+/// Opens bytes from the socket, session by session.
+fn Line.take_in(mut line: Line, move raw: std.bytes.Bytes) needs { awslc.tls.Native } fails { Error } {
+    let level: u64 = 0
+    while level < line.sessions.len() {
+        let opened = std.bytes.Bytes.new()
+        let at: u64 = 0
+        loop {
+            let took = line.sessions[level].feed(raw.view_range(at, raw.len()))
+            at += took
+            let made = line.open(level, mut opened)?
+            // Once more after the last bytes: a failure waits behind what came before it.
+            if took == 0 && made == 0 { break }
+        }
+        raw = move opened
+        level += 1
+    }
+    line.received.push_bytes(raw.view_of())
+    line.collect()?
+    let inner = line.sessions.len()
+    if inner > 0 && line.sessions[inner - 1].peer_closed() { line.ended = .Whole }
+}
+
+/// Takes what the session at `level` has ready.
+priv fn Line.open(mut line: Line, level: u64, mut opened: std.bytes.Bytes) -> u64 needs { awslc.tls.Native } fails { Error } {
+    let ready = line.sessions[level].step() catch { why => fail Error.Tls(why) }
+    if !ready { return 0 }
+    line.sessions[level].read(mut opened, u64.MAX) catch { why => fail Error.Tls(why) }
+}
+
+priv fn Line.hear_end(mut line: Line) needs { awslc.tls.Native } {
+    line.ended = .Whole
+    let level: u64 = 0
+    while level < line.sessions.len() {
+        if !line.sessions[level].peer_closed() { line.ended = .Short }
+        line.sessions[level].end_of_input()
+        level += 1
+    }
+}
+
+/// Waits until the socket is ready for what is asked: always for bytes, and with `room` for sending.
+priv fn Line.wait(mut line: Line, listen: bool, room: bool, patience: Patience, cancel: Cancel) needs { std.sys.Poll, std.sys.Clock } fails { Error } {
+    let interest = std.sys.Interest.empty()
+    if listen { interest = interest.with(.Readable) }
+    if room { interest = interest.with(.Writable) }
+    if interest != line.interest {
+        std.sys.Poll.modify_fd(mut line.waits.poller, line.fd.borrow(), LINE_TOKEN, interest) catch { std.sys.IoError { kind, .. } => fail Error.Io(kind) }
+        line.interest = interest
+    }
+    line.waits.wait(patience, cancel)?
+}
+
+const LINE_TOKEN: std.sys.Token = std.sys.Token { raw: 0 }
+
+/// Waits for more of the peer's bytes. Answers whether any came; false is the end of them (`ended`).
+fn Line.fill(mut line: Line, watch: Watch, cancel: Cancel) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let before = line.received.len()
+    let patience = watch.next()
+    loop {
+        if line.received.len() > before { return true }
+        if !(line.ended is .No) { return false }
+        if line.pull()? {
+            // Bytes that TLS had for itself, or part of a record.
+            patience = watch.next()
+            let _ = line.offer()?
+            continue
+        }
+        line.wait(true, line.sent < line.outgoing.len(), patience, cancel)?
+        let _ = line.offer()?
+    }
+}
+
+/// Sends everything that is in line. With `listen` it keeps what the peer says meanwhile, up to a bound, and stops early
+/// when `stop` says that this settles it. Answers whether everything was sent.
+fn Line.flush(mut line: Line, listen: bool, watch: Watch, cancel: Cancel, stop: |[u8]| -> bool) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let patience = watch.next()
+    loop {
+        let before = line.sent
+        if line.offer()? { return true }
+        if line.sent != before { patience = watch.next() }
+        let listens = listen && line.ended is .No && line.received.len() - line.used < PULL_STEP
+        line.wait(listens, true, patience, cancel)?
+        if listens && line.pull()? && stop(line.unused()) { return false }
+    }
+}
+
+/// Starts TLS with whoever is at the other end of what there is, whose certificate has to be for `name`.
+fn Line.secure(mut line: Line, config: awslc.tls.Config, name: str, watch: Watch, cancel: Cancel) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let session = awslc.tls.Session.connect(config, name) catch { awslc.tls.Misconfigured { message } => fail Error.BadUrl(message) }
+    line.sessions.push(move session)
+    let level = line.sessions.len() - 1
+    let unread = std.bytes.Bytes.new()
+    let refused = (try line.open(level, mut unread)).err()
+    loop {
+        if refused is .Some(why) {
+            // The peer is told why, if it takes it at once.
+            let _ = (try line.collect()).ok()
+            let _ = (try line.offer()).ok()
+            fail why
+        }
+        line.collect()?
+        let _ = line.flush(false, watch, cancel, |_| false)?
+        if line.sessions[level].is_established() { return }
+        let more = try line.fill_handshake(watch, cancel)
+        if more is .Ok(false) { fail Error.Truncated }
+        refused = more.err()
+    }
+}
+
+/// Waits for one more read. Answers false at the connection's end.
+fn Line.fill_handshake(mut line: Line, watch: Watch, cancel: Cancel) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, awslc.tls.Native } fails { Error } {
+    let patience = watch.next()
+    while !line.pull()? { line.wait(true, false, patience, cancel)? }
+    line.ended is .No
+}
+
+/// Whether a connection that was put by is still good: open, and nobody said anything on it.
+fn Line.is_quiet(mut line: Line) -> bool needs { std.sys.Net, awslc.tls.Native } {
+    loop {
+        match (try line.pull()) {
+            .Ok(true) => { if !(line.ended is .No) || line.received.len() > 0 { return false } },
+            .Ok(false) => return true,
+            .Err(_) => return false,
+        }
+    }
+}

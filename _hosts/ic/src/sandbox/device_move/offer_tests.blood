@@ -1,0 +1,58 @@
+namespace ic.sandbox.device_move
+
+test "an older target's go-ahead offers nothing and a current one offers warm and its copy" {
+    // A target from before the warm move gets the cold one, as before.
+    assert Offer.read(ic.fake.json("{\"ready\":true,\"needImage\":false,\"freshNix\":false}")) == Offer {}
+    assert Offer.read(.Null) == Offer {}
+    // A newer word than this ic knows is still warm, and a garbled one is not.
+    assert Offer.read(ic.fake.json("{\"ready\":true,\"warm\":2}")).warm
+    assert !Offer.read(ic.fake.json("{\"ready\":true,\"warm\":\"yes\"}")).warm
+    let copy = Kept { moved: left("s", 10, .Some("m0")), move_id: "m0", volumes: ["intentic-work-s"] }
+    let said = go_ahead(true, false, .Some(copy))
+    // What an older source reads of it.
+    for (word, value) in [("/ready", true), ("/needImage", true), ("/freshNix", false)] {
+        assert ic.json.flag(said, word) == .Some(value)
+    }
+    assert Offer.read(said) == Offer {
+        needs_image: true, warm: true, again: true, base_move: .Some("m0"), base: ["intentic-work-s"],
+    }
+    assert Offer.read(go_ahead(false, true, .None)) == Offer { fresh_nix: true, warm: true, again: true }
+}
+
+/// A copy that a move to another computer left here.
+fn left(slug: str, at: u64, move_id: Option<str>) -> ic.engine.moves.Moved {
+    ic.engine.moves.Moved {
+        slug: slug.clone(),
+        from: ic.engine.moves.DEVICE_FROM,
+        to: "z440",
+        at,
+        containers: ["intentic-sandbox-$slug.moved"],
+        volumes: ["intentic-work-$slug", "intentic-history-$slug"],
+        remove_after: at + 100,
+        move_id: move_id.clone(),
+    }
+}
+
+test "the newest kept copy of a device move is offered with the volumes still here" {
+    let planned = ["intentic-work-s", "intentic-history-s", "intentic-nix-s"]
+    let copies: Vec<ic.engine.moves.Moved> = [
+        left("s", 10, .Some("old")), left("s", 20, .Some("new")), left("t", 30, .Some("t")),
+    ]
+    let journal = ic.engine.moves.Journal { moved: copies.clone() }
+    let copy = kept_copy(journal, "s", 50, planned, planned).get()?
+    assert (copy.moved.at, copy.move_id) == (20, "new")
+    assert copy.volumes == ["intentic-work-s", "intentic-history-s"]
+    // A volume that was removed by hand is not offered.
+    let some = kept_copy(journal, "s", 50, planned, ["intentic-history-s", "intentic-nix-s"]).get()?
+    assert some.volumes == ["intentic-history-s"]
+    assert kept_copy(journal, "s", 50, planned, []) is .None
+    // Nothing of a copy past its days, one that was removed, one of a move between engines, or one from before moves
+    // were named.
+    assert kept_copy(journal, "s", 200, planned, planned) is .None
+    let gone = [ic.engine.moves.Moved { removed: true, ..one.clone() } for one in copies]
+    assert kept_copy(ic.engine.moves.Journal { moved: gone }, "s", 50, planned, planned) is .None
+    let engines = [ic.engine.moves.Moved { from: "intentic", ..one.clone() } for one in copies]
+    assert kept_copy(ic.engine.moves.Journal { moved: engines }, "s", 50, planned, planned) is .None
+    let nameless: Vec<ic.engine.moves.Moved> = [left("s", 10, .None)]
+    assert kept_copy(ic.engine.moves.Journal { moved: nameless }, "s", 50, planned, planned) is .None
+}

@@ -1,0 +1,84 @@
+namespace ic.sandbox.attention
+
+priv fn seen(slug: str, running: bool) -> ic.sandbox.listing.Seen {
+    ic.sandbox.listing.Seen { slug: slug.clone(), container: "intentic-sandbox-$slug", running }
+}
+
+test "a count is read off the daemons answer and a missing one is no answer" {
+    assert counts_from(ic.fake.json(r#"{"needsYou":2,"working":1}"#)) == .Some(Counts { needs_you: 2, working: 1 })
+    assert counts_from(ic.fake.json(r#"{"needsYou":2}"#)) == .Some(Counts { needs_you: 2, working: 0 })
+    assert counts_from(ic.fake.json(r#"{"error":"no"}"#)) is .None
+    assert counts_from(ic.fake.json(r#"{"needsYou":-1}"#)) is .None
+}
+
+test "the answer is the interface the status bar reads" {
+    provide { awslc.Native } {
+        let named = ic.fake.json(r#"{"Config":{"Env":["CONNECT_TOKEN=token","SANDBOX_NAME=Lab"]}}"#)
+        let bare = ic.fake.json(r#"{"Config":{"Env":[]}}"#)
+        let rows: Vec<std.json.Value> = [
+            row(seen("lab", true), .Some(named), .Some("cm1"), .Some(Counts { needs_you: 2, working: 1 })),
+            // Asleep or not reachable: listed, with zeros, and named by its slug when it carries no name.
+            row(seen("nap", false), .None, .None, .None),
+            row(seen("busy", true), .Some(bare), .None, .Some(Counts { needs_you: 1, working: 3 })),
+        ]
+        assert answer(rows) == ic.fake.json(
+            r#"{"needsYou":3,"working":4,"sandboxes":[{"slug":"lab","name":"Lab","sandboxId":"3c469e9d6c58","platformId":"cm1","needsYou":2,"working":1,"reachable":true},{"slug":"nap","name":"nap","sandboxId":null,"platformId":null,"needsYou":0,"working":0,"reachable":false},{"slug":"busy","name":"busy","sandboxId":null,"platformId":null,"needsYou":1,"working":3,"reachable":true}]}"#,
+        )
+    }
+}
+
+test "a machine with no sandboxes answers zeros" {
+    assert answer([]) == ic.fake.json(r#"{"needsYou":0,"working":0,"sandboxes":[]}"#)
+}
+
+const URL: str = "http://127.0.0.1:4100/agents/attention"
+
+test "the daemons own refusal is told apart from silence and a redirect is no answer" {
+    let worlds: Vec<(u16, str, Asked)> = [
+        (401, "{}", .Refused),
+        (403, "{}", .Refused),
+        (200, r#"{"needsYou":4,"working":2}"#, .Counted { counts: Counts { needs_you: 4, working: 2 } }),
+        (200, "not json", .Silent),
+        (302, "", .Silent),
+        (500, "{}", .Silent),
+    ]
+    for (status, body, reads) in worlds {
+        provide { fetch.Http.Stub } {
+            fetch.Http.Stub.on(.Get, URL, fetch.Canned { status, body: std.bytes.of_str(body) })
+            assert ask(4100, "t") == reads
+            let sent = fetch.Http.Stub.seen()
+            assert sent.len() == 1 && sent[0].url == URL
+            assert sent[0].headers.any({ pair => pair.0 == "authorization" && pair.1 == "Bearer t" })
+        }
+    }
+    provide { fetch.Http.Stub } {
+        // Nothing listens there.
+        assert ask(4100, "t") is .Silent
+    }
+}
+
+test "a session the daemon refuses is minted once more and no oftener" {
+    // What the daemon answers in turn, whether that is a count, and how often it was asked.
+    let worlds: Vec<(Vec<u16>, bool, u64)> = [([200], true, 1), ([401, 200], true, 2), ([401, 403], false, 2), ([500], false, 1)]
+    for (statuses, counted, asks) in worlds {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            std.sys.Env.Test.set("HOME", "/home/me")
+            bounded.Script.on("docker version", bounded.said("linux\n"))
+            bounded.Script.on("docker ps", bounded.said("intentic-sandbox-lab\trunning\timg\n"))
+            let object = r#"{"Name":"/intentic-sandbox-lab","State":{"Running":true},"Config":{"Env":["CONNECT_TOKEN=t","SANDBOX_NAME=My lab"]},"HostConfig":{"PortBindings":{"8788/tcp":[{"HostIp":"127.0.0.1","HostPort":"4100"}]}}}"#
+            bounded.Script.on("docker inspect", bounded.said(object))
+            bounded.Script.on("docker container inspect", bounded.said(object))
+            let session = "{\"email\":\"o@x.dev\",\"token\":\"t\",\"expiresAt\":${ic.util.now_ms() + 604_800_000}}"
+            bounded.Script.on("docker exec intentic-sandbox-lab node", bounded.said(session))
+            for status in statuses {
+                fetch.Http.Stub.on(.Get, URL, fetch.Canned { status, body: std.bytes.of_str(r#"{"needsYou":3,"working":1}"#) })
+            }
+            run_json()?
+            let said = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?.trim())
+            assert ic.json.count(said, "/needsYou") == .Some(if counted { 3 } else { 0 })
+            assert ic.json.flag(said, "/sandboxes/0/reachable") == .Some(counted)
+            assert ic.json.text(said, "/sandboxes/0/name") == .Some("My lab")
+            assert fetch.Http.Stub.seen().len() == asks
+        }
+    }
+}

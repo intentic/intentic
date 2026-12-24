@@ -1,0 +1,701 @@
+/// The routes and the captures against a camera of the test's own, over a daemon's real connections.
+namespace remoted.camera.seeing
+
+/// The camera: what it does, and what was done with it.
+struct Studio {
+    opens: u64 = 0
+    starts: u64 = 0
+    /// Open, and with its light on, now.
+    open: u64 = 0
+    running: u64 = 0
+    refuse_start: Option<remoted.camera.Refused> = Option.None
+    /// Unplugged: it neither opens nor reads.
+    is_gone: bool = false
+    /// It starts, and breaks at the first read.
+    is_broken: bool = false
+    /// In the dark: it hands out nothing.
+    is_stalled: bool = false
+    /// How long opening, and stopping, takes.
+    slow_open: u64 = 0
+    slow_stop: u64 = 0
+    /// It comes back at another size.
+    is_other: bool = false
+    controls: Vec<remoted.camera.Control>
+    /// A control it does not take though it is within its limits.
+    balks: str = ""
+    sets: Vec<str> = []
+    t: u8 = 0
+    ones: Vec<bool> = []
+}
+
+priv fn control(id: str, min: i64, max: i64, value: i64, auto_capable: bool) -> remoted.camera.Control {
+    remoted.camera.Control { id: id.clone(), label: id.clone(), kind: .Range, min, max, step: 1, default: value, value, auto_capable, auto: auto_capable }
+}
+
+priv fn studio() -> std.sync.Shared<std.sync.Mutex<Studio>> {
+    std.sync.Shared.new_mutex<Studio>(Studio { controls: [control("zoom", 100, 500, 100, false), control("focus", 0, 250, 30, true), control("brightness", 0, 255, 128, false)] })
+}
+
+priv fn webcam() -> str needs { awslc.Native } { remoted.camera.camera_id("Fake webcam", "usb-1") }
+
+priv layer Fake(state: std.sync.Shared<std.sync.Mutex<Studio>>): remoted.camera.Cameras needs { std.sys.Clock, awslc.Native } {
+    fn list() -> Vec<remoted.camera.Listed> {
+        [
+            remoted.camera.Listed { id: remoted.camera.camera_id("Fake IR camera", "usb-2"), label: "Fake IR camera", kind: .Infrared, facing: .Front },
+            remoted.camera.Listed { id: webcam(), label: "Fake webcam", kind: .Color, facing: .External },
+        ]
+    }
+    fn open(_id: str) -> u64 fails { remoted.camera.Refused } {
+        let slow: u64 = state.with_mutex({ mut s => s.slow_open })
+        if slow > 0 { std.sys.Clock.sleep(std.time.nanos(slow)) }
+        let number: Option<u64> = state.with_mutex({ mut s =>
+            if s.is_gone { .None } else {
+                s.opens += 1
+                s.open += 1
+                s.ones.push(false)
+                .Some(s.ones.len() - 1)
+            }
+        })
+        number ?? fail .NoSuch { words: "unplugged" }
+    }
+    fn formats(_camera: u64) -> remoted.camera.Formats fails { remoted.camera.Refused } {
+        let small: remoted.camera.Format = remoted.camera.Format.of(16, 8, 50.0, .Raw)
+        remoted.camera.Formats { list: [small, remoted.camera.Format.of(32, 16, 50.0, .Raw)], default: .Some(small) }
+    }
+    fn controls(_camera: u64) -> Vec<remoted.camera.Control> fails { remoted.camera.Refused } { state.with_mutex({ mut s => s.controls.clone() }) }
+    fn set(_camera: u64, id: str, to: remoted.camera.Setting) -> () fails { remoted.camera.Refused } {
+        let is_taken: bool = state.with_mutex({ mut s =>
+            if s.balks == id { false } else {
+                s.sets.push(match to { .Auto => "$id auto", .Value(value) => "$id $value" })
+                for one in mut s.controls {
+                    if one.id != id { continue }
+                    one.auto = to is .Auto
+                    if to is .Value(value) { one.value = value }
+                }
+                true
+            }
+        })
+        if !is_taken { fail .Unavailable { words: "the driver said no" } }
+    }
+    fn start(camera: u64, format: remoted.camera.Format) -> remoted.camera.Format fails { remoted.camera.Refused } {
+        let refused: Option<remoted.camera.Refused> = state.with_mutex({ mut s =>
+            if s.refuse_start is .Some(why) { .Some(why.clone()) } else if s.is_gone { .Some(.NoSuch { words: "unplugged" }) } else {
+                s.starts += 1
+                s.running += 1
+                s.ones[camera] = true
+                .None
+            }
+        })
+        if refused is .Some(why) { fail why.clone() }
+        let is_other: bool = state.with_mutex({ mut s => s.is_other })
+        if is_other { remoted.camera.Format.of(32, 16, 50.0, .Raw) } else { format }
+    }
+    fn read(_camera: u64, patience: u64) -> Option<remoted.camera.Shot> fails { remoted.camera.Refused } {
+        std.sys.Clock.sleep(std.time.nanos(std.num.min(patience, 20_000_000)))
+        let (is_gone, is_stalled, t): (bool, bool, u8) = state.with_mutex({ mut s =>
+            s.t = s.t.wrapping_add(7)
+            (s.is_gone || s.is_broken, s.is_stalled, s.t)
+        })
+        if is_gone { fail .NoSuch { words: "unplugged" } }
+        if is_stalled { return .None }
+        let data: Vec<u8> = [i.to_u8().wrapping_add(t) for i in 0..256u64]
+        .Some(remoted.camera.Shot { mono_ns: std.sys.Clock.now(), image: remoted.camera.Image { layout: .Yuy2, width: 16, height: 8, stride: 32, data } })
+    }
+    fn stop(camera: u64) {
+        let slow: u64 = state.with_mutex({ mut s => s.slow_stop })
+        if slow > 0 { std.sys.Clock.sleep(std.time.nanos(slow)) }
+        state.with_mutex({ mut s =>
+            if s.ones[camera] { s.running -= 1 }
+            s.ones[camera] = false
+        })
+    }
+    fn close(camera: u64) {
+        state.with_mutex({ mut s =>
+            if s.ones[camera] { s.running -= 1 }
+            s.ones[camera] = false
+            s.open -= 1
+        })
+    }
+}
+
+priv const SEE: remoted.config.Allow = remoted.config.Allow { see_camera: true }
+priv const STREAM: str = "/camera/stream?camera=default"
+priv const SNAPSHOT: str = "/camera/snapshot?camera=default"
+priv const CONTROLS: str = "/camera/controls?camera=default"
+
+priv fn running(state: std.sync.Shared<std.sync.Mutex<Studio>>) -> u64 { state.with_mutex({ mut s => s.running }) }
+priv fn starts(state: std.sync.Shared<std.sync.Mutex<Studio>>) -> u64 { state.with_mutex({ mut s => s.starts }) }
+priv fn opens(state: std.sync.Shared<std.sync.Mutex<Studio>>) -> u64 { state.with_mutex({ mut s => s.opens }) }
+priv fn sets(state: std.sync.Shared<std.sync.Mutex<Studio>>) -> str { state.with_mutex({ mut s => std.text.join(std.mem.take(mut s.sets), ", ") }) }
+
+/// Every camera is closed, and the status says nobody watches.
+priv fn is_dark(b: remoted.bench.Bench) -> bool { is_over(b.d) && b.d.status.line<std.json.Value>([]).contains("\"watching\":[]") }
+
+/// One test's own part, played on a daemon with threads for what it captures.
+priv enum Play { Shares, FallsBehind, Pause, Dark, Goes, Refusals, Snapshots, Sets, PausedAtStart, Flaps, Deaf, AskedWhileItStops, LeftWhileItOpens, SwitchOffWhileItOpens, Stops, SnapshotLeft, Returns }
+
+priv fn play(state: std.sync.Shared<std.sync.Mutex<Studio>>, move uplinks: Vec<remoted.config.UplinkConfig>, part: Play)
+    needs { remoted.bench.Machine, remoted.crew.System, std.tasks.Tasks } {
+    let orders: std.sync.Channel<remoted.crew.Order> = remoted.crew.orders()
+    let is_open: bool = false
+    scope {
+        let crew = fork { remoted.crew.run(orders) }
+        let opened: std.Result<remoted.bench.Bench, reactor.Failed> = try remoted.bench.Bench.open(orders, move uplinks)
+        match move opened {
+            .Ok(b) => {
+                is_open = true
+                match part {
+                    .Shares => shares(mut b, state),
+                    .FallsBehind => falls_behind(mut b),
+                    .Pause => pause(mut b, state),
+                    .Dark => dark(mut b, state),
+                    .Goes => goes(mut b, state),
+                    .Refusals => refusals(mut b, state),
+                    .Snapshots => snapshots(mut b, state),
+                    .Sets => sets_all_or_none(mut b, state),
+                    .PausedAtStart => paused_at_start(mut b, state),
+                    .Flaps => flaps(mut b, state),
+                    .Deaf => deaf(mut b, state),
+                    .AskedWhileItStops => asked_while_it_stops(mut b, state),
+                    .LeftWhileItOpens => left_while_it_opens(mut b, state),
+                    .SwitchOffWhileItOpens => switch_off_while_it_opens(mut b, state),
+                    .Stops => stops(mut b, state),
+                    .SnapshotLeft => snapshot_left(mut b, state),
+                    .Returns => returns(mut b, state),
+                }
+                b.shut()
+            },
+            .Err(_) => {},
+        }
+        std.sync.Channel.close(orders)
+        crew.join_ok()
+    }
+    std.sync.Channel.close_drain(move orders) { move order => order.drop() }
+    // Whatever happened, no camera is left open.
+    let open: u64 = state.with_mutex({ mut s => s.open })
+    assert is_open && open == 0 && running(state) == 0
+}
+
+test "two sandboxes share one capture and the status lists both until the last leaves" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE), remoted.bench.uplink("b", SEE)], .Shares) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a reader that falls behind gets the newest frame next and a gap in seq" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .FallsBehind) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a pause stops the camera and sends nothing until it lifts and a switch turned off ends the stream" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .Pause) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a camera stalled in the dark ticks every second" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .Dark) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a camera that goes and does not come back ends its streams lost" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .Goes) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "every route but the list is held to the switch and refusals say the contract's statuses" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", remoted.config.Allow {}), remoted.bench.uplink("b", SEE)], .Refusals) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a cold snapshot waits out the settling and stops the camera and a warm one takes the stream's" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE), remoted.bench.uplink("b", SEE)], .Snapshots) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "controls are set all or none and every reader hears they changed" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .Sets) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a stream asked for while paused starts no camera until that lifts" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .PausedAtStart) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a camera that starts and breaks at once is given up after five tries" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .Flaps) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a sandbox that reads nothing keeps no camera on once its switch is off" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE), remoted.bench.uplink("b", SEE)], .Deaf) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a camera asked for while it stops is opened again after that" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .AskedWhileItStops) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a camera whose reader leaves while it opens is never started" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .LeftWhileItOpens) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a switch turned off while the camera opens refuses whoever waits" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .SwitchOffWhileItOpens) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "the end of the program stops every camera and tells every stream" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE), remoted.bench.uplink("b", SEE)], .Stops) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a snapshot nobody waits for any more keeps no camera on" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .SnapshotLeft) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+test "a camera plugged in again is opened anew and its new size said" {
+    let state = studio()
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, remoted.Build, reactor.Native,
+        terminals.Native, remoted.media.Unsupported("linux"), remoted.bench.Keyless, remoted.log.Stderr(remoted.log.Filter.silent()),
+    } {
+        provide { std.sys.Env.Snapshot, std.tasks.PoolTasks, remoted.audio.NoCoder, remoted.audio.Unsupported, Fake(state) } { play(state, [remoted.bench.uplink("a", SEE)], .Returns) }
+    }
+    std.sync.Shared.release_mutex(move state)
+}
+
+/// The next picture's `seq` and `monoNs`, and its JPEG.
+priv fn picture(mut b: remoted.bench.Bench, n: u64) -> (u64, u64, Vec<u8>) needs { remoted.bench.Machine } {
+    let payload: Vec<u8> = b.next(n, 2)
+    (std.bytes.load_u64_le(payload, 0), std.bytes.load_u64_le(payload, 8), payload[16..].to_vec())
+}
+
+/// A whole JPEG of `width` by `height`: its frame header says so, and it ends.
+priv fn is_jpeg(jpeg: [u8], width: u64, height: u64) -> bool {
+    if jpeg.len() < 100 || jpeg[0] != 0xff || jpeg[1] != 0xd8 || jpeg[jpeg.len() - 2] != 0xff || jpeg[jpeg.len() - 1] != 0xd9 { return false }
+    for i in 0..jpeg.len() - 9 {
+        if jpeg[i] == 0xff && jpeg[i + 1] == 0xc0 {
+            let (high, wide): (u64, u64) = (jpeg[i + 5].to_u64() * 256 + jpeg[i + 6].to_u64(), jpeg[i + 7].to_u64() * 256 + jpeg[i + 8].to_u64())
+            return high == height && wide == width
+        }
+    }
+    false
+}
+
+priv fn shares(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let one: u64 = b.stream("a", STREAM)
+    let id: str = webcam()
+    // `default` is the colour camera, not the infrared one.
+    let hello: str = b.words(one, 1)
+    assert hello.starts_with("{\"v\":1,\"codec\":\"jpeg\",\"camera\":\"$id\",\"label\":\"Fake webcam\",\"width\":16,\"height\":8,\"fps\":50,\"clock\":{\"monoNs\":\"")
+    // Joins the running capture: its format, not the one it asked for.
+    let two: u64 = b.stream("b", "/camera/stream?camera=$id&width=32")
+    assert b.words(two, 1).contains("\"width\":16,")
+    let (first, at, jpeg) = picture(mut b, one)
+    let (next, later, _) = picture(mut b, one)
+    assert next > first && later > at && is_jpeg(jpeg, 16, 8)
+    let _ = picture(mut b, two)
+    assert starts(state) == 1 && b.d.features.seeing.count(id) == 2
+    let line: str = b.d.status.line<std.json.Value>([])
+    assert line.contains("\"watching\":[{\"camera\":\"$id\",\"label\":\"Fake webcam\",\"since\":")
+    assert line.contains("\"readers\":[{\"uplink\":\"a\",") && line.contains("{\"uplink\":\"b\",")
+    b.hang_up(one)
+    b.pass(200)
+    assert running(state) == 1 && b.d.features.seeing.count(id) == 1
+    b.hang_up(two)
+    b.until(|b| is_dark(b))
+    assert running(state) == 0
+}
+
+priv fn falls_behind(mut b: remoted.bench.Bench) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let (first, _, _) = picture(mut b, n)
+    // Nothing is sent for half a second, some 25 frames: the loop does not come to it.
+    std.sys.Clock.sleep(std.time.millis(500))
+    let (next, _, _) = picture(mut b, n)
+    let last: u64 = next
+    let gap: u64 = next - first
+    for _ in 0..4 {
+        let (seq, _, _) = picture(mut b, n)
+        gap = std.num.max(gap, seq - last)
+        last = seq
+    }
+    assert gap >= 10
+    // Read promptly again: one after the other.
+    let (a, _, _) = picture(mut b, n)
+    let (z, _, _) = picture(mut b, n)
+    assert z - a <= 5
+}
+
+priv fn pause(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let _ = picture(mut b, n)
+    b.set_paused(true)
+    assert b.words(n, 4) == "{\"kind\":\"paused\"}"
+    // Nothing at all while paused, ticks included, and the light off.
+    b.pass(1500)
+    assert running(state) == 0 && b.frame(n) is .None
+    b.set_paused(false)
+    assert b.any(n) == (4u8, "{\"kind\":\"resumed\"}")
+    let _ = picture(mut b, n)
+    assert starts(state) == 2
+    b.set_allow("a", remoted.config.Allow {})
+    assert b.words(n, 5) == "{\"reason\":\"revoked\"}"
+    b.until(|b| b.calls[n].is_over)
+    assert b.frame(n) is .None
+    b.until(|b| is_dark(b))
+}
+
+priv fn dark(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let _ = picture(mut b, n)
+    state.with_mutex({ mut s => s.is_stalled = true })
+    let first: Vec<u8> = b.next(n, 3)
+    let started: u64 = std.sys.Clock.now()
+    let second: Vec<u8> = b.next(n, 3)
+    let took: u64 = std.sys.Clock.now() - started
+    assert took > 700_000_000 && took < 5_000_000_000
+    assert std.bytes.load_u64_le(second, 0) > std.bytes.load_u64_le(first, 0)
+    // Its camera is put off at once nevertheless.
+    b.hang_up(n)
+    let left: u64 = std.sys.Clock.now()
+    b.until(|b| is_dark(b))
+    assert std.sys.Clock.now() - left < 1_000_000_000
+    // One in the dark from the start is answered after three seconds.
+    let m: u64 = b.stream("a", STREAM)
+    assert std.sys.Clock.now() - left >= 3_000_000_000 && b.words(m, 1).contains("Fake webcam")
+}
+
+priv fn goes(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let _ = picture(mut b, n)
+    b.pass(1100)
+    state.with_mutex({ mut s => s.is_gone = true })
+    // Opened again five times, a second apart, and then lost.
+    assert b.words(n, 5) == "{\"reason\":\"lost\",\"message\":\"unplugged\"}"
+    b.until(|b| b.calls[n].is_over && is_dark(b))
+}
+
+priv fn refusals(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let off: std.json.Value = jsonx.object([
+        ("error", .Str("\"See through its cameras\" is switched off for this sandbox on this computer")), ("switch", .Str("seeCamera")),
+    ])
+    for path in [STREAM, SNAPSHOT, CONTROLS] { assert b.call("a", path) == (403u16, off.clone()) }
+    let n: u64 = b.ask("a", "POST", CONTROLS, "{\"set\":{\"zoom\":200}}")
+    b.until(|b| b.calls[n].is_over)
+    assert b.calls[n].status == 403 && opens(state) == 0
+    // The list answers without the switch, with neither formats nor controls.
+    let ir: str = remoted.camera.camera_id("Fake IR camera", "usb-2")
+    let id: str = webcam()
+    let (status, bare) = b.call("a", "/camera/list")
+    assert status == 200 && jsonx.encode(bare) == "{\"cameras\":[{\"available\":true,\"facing\":\"front\",\"granted\":false,\"id\":\"$ir\",\"kind\":\"infrared\",\"label\":\"Fake IR camera\",\"watchers\":0},{\"available\":true,\"facing\":\"external\",\"granted\":false,\"id\":\"$id\",\"kind\":\"color\",\"label\":\"Fake webcam\",\"watchers\":0}]}"
+    assert opens(state) == 0
+    // With it: both, read from the camera without starting it.
+    let (_, whole) = b.call("b", "/camera/list")
+    let text: str = jsonx.encode(whole)
+    assert text.contains("\"formats\":[{\"encoding\":\"raw\",\"fps\":50,\"height\":8,\"width\":16},") && text.contains("\"granted\":true")
+    assert text.contains("\"controls\":[{\"auto\":false,\"autoCapable\":false,\"default\":100,\"id\":\"zoom\",\"label\":\"zoom\",\"max\":500,\"min\":100,\"step\":1,\"type\":\"range\",\"value\":100},")
+    assert starts(state) == 0 && opens(state) == 2
+    // No such camera, a wrong question, a camera another program holds, one that will not start, an uplink that is gone.
+    let (gone, _) = b.call("b", "/camera/stream?camera=gone-000000")
+    let (wrong, why) = b.call("b", "$STREAM&fps=0")
+    assert gone == 404 && wrong == 400 && jsonx.encode(why) == "{\"error\":\"fps is a positive number, not \\\"0\\\"\"}"
+    state.with_mutex({ mut s => s.refuse_start = .Some(.Busy { words: "Teams has it" }) })
+    for path in [SNAPSHOT, STREAM] { assert b.call("b", path) == (409u16, jsonx.object([("error", .Str("Teams has it"))])) }
+    state.with_mutex({ mut s => s.refuse_start = .Some(.Unavailable { words: "the camera privacy setting is off" }) })
+    let (unavailable, _) = b.call("b", STREAM)
+    assert unavailable == 503
+    b.until(|b| is_dark(b))
+}
+
+priv fn snapshots(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let asked: u64 = std.sys.Clock.now()
+    let n: u64 = b.ask("a", "GET", "$SNAPSHOT&quality=90", "")
+    b.until(|b| b.calls[n].is_over)
+    // The first frames were let go while the camera settled.
+    assert std.sys.Clock.now() - asked >= remoted.camera.filming.SETTLE
+    assert b.calls[n].status == 200 && b.calls[n].headers.any({ one => one.0 == "content-type" && one.1 == "image/jpeg" })
+    let body: [u8] = b.calls[n].body
+    assert is_jpeg(body, 16, 8)
+    let captured: str = ""
+    for one in b.calls[n].headers { if one.0 == "x-intentic-captured" { captured = one.1.clone() } }
+    let times: Vec<u64> = []
+    for side in captured.split(" ") {
+        let time: Option<u64> = try std.num.parse_u64(side)
+        times.push(time ?? 0)
+    }
+    assert times.len() == 2 && times[0] > asked && times[0] < std.sys.Clock.now() && times[1] > 1_700_000_000_000
+    b.until(|b| is_dark(b))
+    assert starts(state) == 1
+
+    // Over a running stream: its newest frame, no second start, and both sandboxes shown while it is taken.
+    let s: u64 = b.stream("b", STREAM)
+    let _ = picture(mut b, s)
+    b.pass(1000)
+    let warm: u64 = b.ask("a", "GET", "$SNAPSHOT&quality=30", "")
+    b.until(|b| b.d.features.seeing.count(webcam_of(b)) == 2)
+    assert b.d.status.line<std.json.Value>([]).contains("{\"uplink\":\"a\",")
+    b.until(|b| b.calls[warm].is_over)
+    assert b.calls[warm].status == 200 && starts(state) == 2
+    // At its own quality, which the stream's frames do not have.
+    let (_, _, large) = picture(mut b, s)
+    let small: [u8] = b.calls[warm].body
+    assert is_jpeg(small, 16, 8) && small.len() < large.len()
+}
+
+/// The camera the first reader reads.
+priv fn webcam_of(b: remoted.bench.Bench) -> str { if b.d.features.seeing.readers.is_empty() { "" } else { b.d.features.seeing.readers[0].camera.clone() } }
+
+priv fn set(mut b: remoted.bench.Bench, body: str) -> (u16, std.json.Value) needs { remoted.bench.Machine } {
+    let n: u64 = b.ask("a", "POST", CONTROLS, body)
+    b.until(|b| b.calls[n].is_over)
+    let answer: [u8] = b.calls[n].body
+    let value: Option<std.json.Value> = try jsonx.decode<std.json.Value>(answer)
+    (b.calls[n].status, value ?? .Null)
+}
+
+priv fn sets_all_or_none(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    // One out of its limits: refused by name before anything was applied.
+    let (status, body) = set(mut b, "{\"set\":{\"zoom\":200,\"brightness\":300}}")
+    assert status == 400 && jsonx.encode(body) == "{\"control\":\"brightness\",\"error\":\"brightness is 0 to 255 in steps of 1, not 300\"}" && sets(state) == ""
+    // One the driver balks at after the first was applied: the first is put back.
+    state.with_mutex({ mut s => s.balks = "brightness" })
+    let (balked, why) = set(mut b, "{\"set\":{\"focus\":200,\"zoom\":200,\"brightness\":10}}")
+    assert balked == 400 && jsonx.encode(why) == "{\"control\":\"brightness\",\"error\":\"the camera did not take brightness: the driver said no; nothing was changed\"}"
+    assert sets(state) == "focus 200, zoom 200, zoom 100, focus 30, focus auto"
+    state.with_mutex({ mut s => s.balks = "" })
+    // Taken whole, by the camera a stream reads, which hears of it.
+    let n: u64 = b.stream("a", STREAM)
+    let _ = picture(mut b, n)
+    let before: u64 = opens(state)
+    let (taken, now) = set(mut b, "{\"set\":{\"focus\":120,\"zoom\":300}}")
+    let text: str = jsonx.encode(now)
+    assert taken == 200 && text.contains("\"value\":120}") && text.contains("\"value\":300}") && !text.contains("\"auto\":true")
+    assert sets(state) == "focus 120, zoom 300" && opens(state) == before
+    assert b.words(n, 4) == "{\"kind\":\"controls-changed\"}"
+    let (automatic, again) = set(mut b, "{\"set\":{\"focus\":\"auto\"}}")
+    assert automatic == 200 && jsonx.encode(again).contains("{\"auto\":true,")
+    // Read back without a stream: opened for the call, and never started.
+    b.hang_up(n)
+    b.until(|b| is_dark(b))
+    let started: u64 = starts(state)
+    let (read, last) = b.call("a", CONTROLS)
+    assert read == 200 && jsonx.encode(last).contains("\"value\":300}") && starts(state) == started
+}
+
+priv fn paused_at_start(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    b.set_paused(true)
+    let n: u64 = b.stream("a", STREAM)
+    assert b.words(n, 1).contains("\"width\":16,") && b.words(n, 4) == "{\"kind\":\"paused\"}"
+    b.pass(300)
+    assert starts(state) == 0
+    // What it is like is read with its light off.
+    let (status, _) = b.call("a", CONTROLS)
+    assert status == 200 && starts(state) == 0
+    b.set_paused(false)
+    assert b.words(n, 4) == "{\"kind\":\"resumed\"}"
+    let _ = picture(mut b, n)
+    assert starts(state) == 1
+}
+
+priv fn flaps(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let _ = picture(mut b, n)
+    b.pass(1100)
+    state.with_mutex({ mut s => s.is_broken = true })
+    assert b.words(n, 5) == "{\"reason\":\"lost\",\"message\":\"unplugged\"}"
+    assert starts(state) == 1 + remoted.camera.filming.REOPEN_TRIES.to_u64()
+}
+
+priv fn deaf(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let other: u64 = b.stream("b", STREAM)
+    b.calls[n].is_deaf = true
+    let _ = picture(mut b, other)
+    b.set_allow("a", remoted.config.Allow {})
+    b.set_allow("b", remoted.config.Allow {})
+    let asked: u64 = std.sys.Clock.now()
+    b.until(|b| b.d.features.seeing.captures.is_empty())
+    assert running(state) == 0 && std.sys.Clock.now() - asked < 1_000_000_000
+}
+
+priv fn asked_while_it_stops(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let _ = picture(mut b, n)
+    state.with_mutex({ mut s => s.slow_stop = 400_000_000 })
+    b.hang_up(n)
+    b.until(|b| b.d.features.seeing.readers.is_empty())
+    let again: u64 = b.ask("a", "GET", STREAM, "")
+    let controls: u64 = b.ask("a", "GET", CONTROLS, "")
+    b.pass(100)
+    // It is never open twice: both wait until it is closed.
+    assert b.calls[again].status == 0 && b.calls[controls].status == 0 && opens(state) == 1
+    b.until(|b| b.calls[again].status != 0 && b.calls[controls].is_over)
+    assert b.calls[again].status == 200 && b.calls[controls].status == 200 && starts(state) == 2
+    let _ = picture(mut b, again)
+}
+
+priv fn left_while_it_opens(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    state.with_mutex({ mut s => s.slow_open = 300_000_000 })
+    let n: u64 = b.ask("a", "GET", STREAM, "")
+    b.until(|b| b.d.features.seeing.readers.len() == 1)
+    b.hang_up(n)
+    b.until(|b| b.d.features.seeing.readers.is_empty() && is_dark(b))
+    assert starts(state) == 0
+}
+
+priv fn switch_off_while_it_opens(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    state.with_mutex({ mut s => s.slow_open = 300_000_000 })
+    let stream: u64 = b.ask("a", "GET", STREAM, "")
+    let shot: u64 = b.ask("a", "GET", SNAPSHOT, "")
+    b.until(|b| b.d.features.seeing.readers.len() == 2)
+    b.set_allow("a", remoted.config.Allow {})
+    b.until(|b| b.calls[stream].is_over && b.calls[shot].is_over)
+    assert b.calls[stream].status == 403 && b.calls[shot].status == 403
+    b.until(|b| is_dark(b))
+    assert starts(state) == 0
+}
+
+priv fn stops(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let _ = picture(mut b, n)
+    let shot: u64 = b.ask("b", "GET", SNAPSHOT, "")
+    b.until(|b| b.d.features.seeing.readers.len() == 2)
+    remoted.features.end(mut b.d)
+    assert b.words(n, 5) == "{\"reason\":\"shutdown\"}"
+    b.until(|b| b.calls[n].is_over && b.calls[shot].is_over && remoted.features.is_over(b.d))
+    assert running(state) == 0 && b.calls[shot].status == 503
+}
+
+priv fn snapshot_left(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    state.with_mutex({ mut s => s.is_stalled = true })
+    let n: u64 = b.ask("a", "GET", SNAPSHOT, "")
+    b.until(|b| b.d.features.seeing.readers.len() == 1)
+    while running(state) == 0 { b.turn() }
+    // Nobody waits for it any more: the camera is not kept on for the eight seconds it would have waited.
+    b.hang_up(n)
+    let left: u64 = std.sys.Clock.now()
+    b.until(|b| is_dark(b))
+    assert running(state) == 0 && std.sys.Clock.now() - left < 1_000_000_000
+    // One that stays hears of it after those.
+    let m: u64 = b.ask("a", "GET", SNAPSHOT, "")
+    b.until(|b| b.calls[m].is_over)
+    let body: [u8] = b.calls[m].body
+    assert b.calls[m].status == 503 && std.text.from_utf8_lossy(body) == "{\"error\":\"Fake webcam gave no frame within 8 s\"}"
+    assert std.sys.Clock.now() - left >= 8_000_000_000
+}
+
+priv fn returns(mut b: remoted.bench.Bench, state: std.sync.Shared<std.sync.Mutex<Studio>>) needs { remoted.bench.Machine } {
+    let n: u64 = b.stream("a", STREAM)
+    let _ = picture(mut b, n)
+    b.pass(1100)
+    state.with_mutex({ mut s =>
+        s.is_gone = true
+        s.is_other = true
+    })
+    b.pass(1500)
+    // Plugged in again, it is opened anew.
+    state.with_mutex({ mut s => s.is_gone = false })
+    assert b.words(n, 4) == "{\"kind\":\"format-changed\",\"width\":32,\"height\":16,\"fps\":50}"
+    let _ = picture(mut b, n)
+    assert opens(state) == 2
+}

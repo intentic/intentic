@@ -1,0 +1,347 @@
+/// WHAT `ic sandbox fix` FOUND AND WHO CAN CLOSE IT. The engine around it ([[ic.sandbox.fix]]) gathers facts and applies
+/// repairs; everything that decides (a check's category, the outcome, the one sentence a run ends on, its exit code and
+/// the report the platform stores) is here, where a test can reach it without a Docker engine.
+namespace ic.sandbox.fix.model
+
+/// The checks: the platform contract's `HOST_CHECKS` (@intentic/api-contract), in the order ic makes them. A test reads
+/// that list out of the contract's own source, so the two cannot drift.
+@derive(Copy, Eq, Show)
+pub enum Id {
+    Prerequisites,
+    DockerApp,
+    Docker,
+    Wsl,
+    Disk,
+    Container,
+    Daemon,
+    Registration,
+    Network,
+    Tunnel,
+    Agent,
+}
+
+pub const ORDER: [Id; 11] = [
+    .Prerequisites, .DockerApp, .Docker, .Wsl, .Disk, .Container, .Daemon, .Registration, .Network, .Tunnel, .Agent,
+]
+
+pub fn Id.wire(id: Id) -> str {
+    match id {
+        .Prerequisites => "prerequisites",
+        .DockerApp => "docker-app",
+        .Docker => "docker",
+        .Wsl => "wsl",
+        .Disk => "disk",
+        .Container => "container",
+        .Daemon => "daemon",
+        .Registration => "registration",
+        .Network => "network",
+        .Tunnel => "tunnel",
+        .Agent => "agent",
+    }
+}
+
+/// A check's name as a row prints it, and as the report's `label` carries it.
+pub fn Id.label(id: Id) -> str {
+    match id {
+        .Prerequisites => "Windows prerequisites",
+        .DockerApp => "Docker Desktop",
+        .Docker => "Docker engine",
+        .Wsl => "WSL",
+        .Disk => "Disk space",
+        .Container => "Sandbox container",
+        .Daemon => "Daemon health",
+        .Registration => "Platform registration",
+        .Network => "Network",
+        .Tunnel => "Public URL",
+        .Agent => "Machine agent",
+    }
+}
+
+/// Where a check stands.
+@derive(Copy, Eq, Show)
+pub enum State {
+    Ok,
+    /// Degraded but working: named, never what a run fails on.
+    Warn,
+    Fail,
+    /// A repair is working on it right now.
+    Fixing,
+    /// Cannot be checked: an earlier layer is down, or the value it reads is not there.
+    Skip,
+}
+
+pub fn State.wire(state: State) -> str {
+    match state { .Ok => "ok", .Warn => "warn", .Fail => "fail", .Fixing => "fixing", .Skip => "skip" }
+}
+
+/// Who can close a finding: the contract's `fix`.
+@derive(Copy, Eq, Show)
+pub enum Who {
+    /// ic does, in every mode but doctor, the machine agent's `--auto` included.
+    Auto,
+    /// ic can once someone says yes in its terminal (or passed `--yes` / `--accept <check>`).
+    Consent,
+    /// Only a person can: a firmware switch, a dialog in Docker Desktop, disk only they can free.
+    You,
+}
+
+pub fn Who.wire(who: Who) -> str { match who { .Auto => "auto", .Consent => "consent", .You => "you" } }
+
+/// Something ic knows how to do about a finding. The category is the repair's own: whether a thing is safe to do
+/// unasked does not change with the machine it is done on.
+@derive(Eq, Show)
+pub enum Repair {
+    /// Launch Docker Desktop and wait for its engine.
+    StartDesktop,
+    /// Stop every Docker Desktop process and start it again: an app that is up with an engine that is not.
+    RestartDesktop,
+    /// Windows' last resort: Docker Desktop stopped, `wsl --shutdown`, the engine in use started again (Docker Desktop,
+    /// or Intentic's). Takes every WSL distro down with it.
+    ShutdownWsl,
+    /// Inside WSL: `docker desktop restart` from the Windows side, which re-applies an integration that is switched on
+    /// and merely absent.
+    ReapplyIntegration,
+    /// Docker Desktop switched off Windows containers.
+    LinuxContainers,
+    /// Linux Docker Engine: `sudo systemctl start docker`.
+    StartEngine,
+    /// The intentic engine in WSL (`ic engine start`).
+    StartIntenticEngine,
+    /// The intentic engine stopped and started again (`ic engine restart`): up, and not answering.
+    RestartIntenticEngine,
+    /// Docker Desktop's own start-at-sign-in switched on, so a reboot does not take the sandbox down with it.
+    AutoStart,
+    /// One of `ic docker prepare`'s elevated Windows fixes, by its requirement id.
+    Prerequisite { id: str },
+    /// `ic sandbox tidy`: images and records nothing uses. Never a volume.
+    Tidy,
+    /// `docker builder prune`: build cache, rebuilt on demand by the next build that wants it.
+    PruneBuilder,
+    /// `ic sandbox start` on a sandbox nobody stopped on purpose.
+    Start,
+    /// The same, on one its owner stopped (`ic sandbox stop`).
+    StartHeld,
+    /// `ic sandbox watch`: finish or undo a swap that was cut off.
+    Watch,
+    /// `ic sandbox restart`.
+    Restart,
+    /// The same, on a sandbox whose agents are mid-turn: the restart cuts them, so it waits for a yes, and the machine
+    /// agent's `--auto` leaves it for its next pass, when they may have finished.
+    RestartBusy,
+    /// The same, on a sandbox the keeper has already restarted by itself three times in two hours
+    /// ([[ic.sandbox.ledger]]): a loop a fourth restart will not end, so it waits for a person.
+    RestartAgain,
+    /// Stop and remove the tunnel container an older setup left beside the sandbox, which nothing uses any more.
+    RetireSidecar,
+    /// `ic sandbox rollback`: the version before the last update.
+    Rollback,
+    /// `ic sandbox reshape --memory <n>g`, after the kernel killed it for memory.
+    RaiseMemory { gib: u64 },
+}
+
+pub fn Repair.who(repair: Repair) -> Who {
+    match repair {
+        .StartDesktop | .StartIntenticEngine | .Tidy | .Start | .Watch | .Restart | .RetireSidecar => .Auto,
+        .RestartDesktop | .ShutdownWsl | .ReapplyIntegration | .LinuxContainers | .StartEngine
+        | .RestartIntenticEngine | .AutoStart | .Prerequisite { .. } | .PruneBuilder | .StartHeld | .RestartBusy
+        | .RestartAgain | .Rollback | .RaiseMemory { .. } => .Consent,
+    }
+}
+
+/// Whether this repair takes the container engine down and up again, and every sandbox on it with it: what each of them
+/// is told before it happens ([[ic.sandbox.intent]]).
+pub fn Repair.restarts_engine(repair: Repair) -> bool {
+    repair is .RestartDesktop | .ShutdownWsl | .ReapplyIntegration | .RestartIntenticEngine
+}
+
+/// Whether this repair is the machine's rather than one sandbox's.
+pub fn Repair.host(repair: Repair) -> bool {
+    match repair {
+        .Start | .StartHeld | .Watch | .Restart | .RestartBusy | .RestartAgain | .RetireSidecar | .Rollback
+        | .RaiseMemory { .. } => false,
+        .StartDesktop | .RestartDesktop | .ShutdownWsl | .ReapplyIntegration | .LinuxContainers | .StartEngine
+        | .StartIntenticEngine | .RestartIntenticEngine | .AutoStart | .Prerequisite { .. } | .Tidy
+        | .PruneBuilder => true,
+    }
+}
+
+/// What ic is doing while it does this: the report's `doing`, and the narration line.
+pub fn Repair.doing(repair: Repair) -> str {
+    match repair {
+        .StartDesktop => "Starting Docker Desktop",
+        .RestartDesktop => "Restarting Docker Desktop",
+        .ShutdownWsl => "Restarting WSL and the container engine",
+        .ReapplyIntegration => "Re-applying Docker Desktop's WSL integration",
+        .LinuxContainers => "Switching Docker to Linux containers",
+        .StartEngine => "Starting Docker's engine",
+        .StartIntenticEngine => "Starting the intentic engine",
+        .RestartIntenticEngine => "Restarting the intentic engine",
+        .AutoStart => "Turning on Docker Desktop's start at sign-in",
+        .Prerequisite { id } => "Fixing a Windows prerequisite ($id)",
+        .Tidy => "Removing what updates left behind",
+        .PruneBuilder => "Clearing Docker's build cache",
+        .Start | .StartHeld => "Starting the sandbox",
+        .Watch => "Finishing an interrupted update",
+        .Restart | .RestartBusy | .RestartAgain => "Restarting the sandbox",
+        .RetireSidecar => "Removing the tunnel container an older setup left",
+        .Rollback => "Going back to the version before the last update",
+        .RaiseMemory { gib } => "Giving the sandbox $gib GiB of memory",
+    }
+}
+
+/// The consent question, asked in the terminal and shown on the page while it waits. `slug` names the sandbox for a
+/// sandbox's own repair.
+pub fn Repair.question(repair: Repair, slug: Option<str>) -> str {
+    let of = if slug is .Some(name) { " $name" } else { "" }
+    match repair {
+        .RestartDesktop => "Restart Docker Desktop? Every sandbox on this device restarts with it.",
+        .ShutdownWsl => "Restart WSL and the container engine? This stops every WSL distro on this device, including anything running in them.",
+        .RestartIntenticEngine => "Restart the intentic engine? Every sandbox on this device restarts with it.",
+        .ReapplyIntegration => "Restart Docker Desktop to re-apply its WSL integration?",
+        .LinuxContainers => "Switch Docker Desktop to Linux containers?",
+        .StartEngine => "Start Docker's engine (sudo systemctl start docker)?",
+        .AutoStart => "Make Docker Desktop start when you sign in, so a restart does not stop your sandbox?",
+        .Prerequisite { id } => "Fix this Windows prerequisite ($id)? Windows asks for permission.",
+        .PruneBuilder => "Clear Docker's build cache to free disk space? It is rebuilt when needed.",
+        .StartHeld => "Sandbox$of was stopped on purpose. Start it again?",
+        .Rollback => "Take sandbox$of back to the version it ran before its last update?",
+        .RaiseMemory { gib } => "Give sandbox$of $gib GiB of memory? A running sandbox takes it at once, with no restart; one that is down is started with it.",
+        .RestartBusy => "Agents in sandbox$of are mid-turn, and a restart cuts them. Restart it now?",
+        .RestartAgain => "Sandbox$of was restarted three times in the last two hours and did not stay well. Restart it once more?",
+        .StartDesktop | .StartIntenticEngine | .Tidy | .Start | .Watch | .Restart | .RetireSidecar =>
+            "${repair.doing()}?",
+    }
+}
+
+/// How a finding gets closed.
+@derive(Eq, Show)
+pub enum Fix {
+    /// Nothing to do: a pass, a skip, a warn that only informs.
+    Nothing,
+    /// Only a person can.
+    You,
+    Do { repair: Repair },
+}
+
+/// One check, as it stands.
+@derive(Eq, Show)
+pub struct Check {
+    id: Id
+    state: State
+    /// On warn and fail: what is wrong, in the user's terms.
+    problem: Option<str> = .None
+    /// On warn and fail: what closes it.
+    remedy: Option<str> = .None
+    fix: Fix = Fix.Nothing
+    /// The why of a skip or the detail of a pass: the row's note, never on the wire.
+    note: Option<str> = .None
+    /// Closing it takes a Windows restart or sign-out: nothing more can happen in this session (exit 4).
+    session: bool = false
+}
+
+pub fn Check.ok(id: Id) -> Check { Check { id, state: .Ok } }
+
+pub fn Check.skip(id: Id, why: str) -> Check { Check { id, state: .Skip, note: .Some(why.clone()) } }
+
+/// A warn, with a way to close it where there is one.
+pub fn Check.warn(id: Id, problem: str, remedy: Option<str> = .None, fix: Fix = Fix.Nothing) -> Check {
+    Check { id, state: .Warn, problem: .Some(problem.clone()), remedy: remedy.clone(), fix: fix.clone() }
+}
+
+pub fn Check.fail(id: Id, problem: str, remedy: str, fix: Fix) -> Check {
+    Check { id, state: .Fail, problem: .Some(problem.clone()), remedy: .Some(remedy.clone()), fix: fix.clone() }
+}
+
+pub fn Check.needs_session(move check: Check) -> Check { Check { session: true, ..check } }
+
+/// The category the report carries.
+pub fn Check.who(check: Check) -> Option<Who> {
+    match check.fix { .Nothing => .None, .You => .Some(.You), .Do { repair } => .Some(repair.who()) }
+}
+
+pub fn Check.repair(check: Check) -> Option<Repair> {
+    match check.fix { .Do { repair } => .Some(repair.clone()), .Nothing | .You => .None }
+}
+
+pub fn Check.failed(check: Check) -> bool { check.state is .Fail }
+
+/// How a run ended for one sandbox: the contract's `outcome`.
+@derive(Copy, Eq, Show)
+pub enum Outcome {
+    /// Nothing on this machine was wrong.
+    Healthy,
+    /// Something was, and is not now.
+    Fixed,
+    /// A `you` check, or a `consent` one nobody agreed to, is left.
+    NeedsYou,
+    /// A fix was tried and did not take.
+    Failed,
+}
+
+pub fn Outcome.wire(outcome: Outcome) -> str {
+    match outcome { .Healthy => "healthy", .Fixed => "fixed", .NeedsYou => "needs-you", .Failed => "failed" }
+}
+
+/// The outcome over the checks a run ended on. Only failures decide it: a warning (Docker Desktop not set to start at
+/// sign-in, a tight disk) rides along without making a working sandbox read as broken. `fixed` counts the repairs that
+/// took; `attempted` whether any repair ran at all, since an automatic fix left standing means it did not take only if
+/// it was tried (doctor tries nothing).
+pub fn outcome(checks: [Check], fixed: u64, attempted: bool) -> Outcome {
+    if !checks.any({ check => check.failed() }) { return if fixed > 0 { .Fixed } else { .Healthy } }
+    let for_a_person = checks.any({ check => check.failed() && check.who() != .Some(.Auto) })
+    if for_a_person || !attempted { .NeedsYou } else { .Failed }
+}
+
+/// The one sentence a run ends on.
+pub fn verdict(outcome: Outcome, fixed: u64, left: [Check]) -> str {
+    let things = ic.util.plural(fixed, "thing")
+    match outcome {
+        .Healthy => "Your sandbox is running and reachable — return to your browser.",
+        .Fixed => "Fixed $things; your sandbox is back — return to your browser.",
+        .NeedsYou | .Failed => {
+            let lead = if fixed > 0 { "Fixed $things. " } else { "" }
+            match left.len() {
+                0 => "${lead}Nothing is left that ic can see — return to your browser.",
+                1 => "${lead}One thing is left for you: ${closing(left[0])}",
+                many => "${lead}$many things are left for you, each with its fix below.",
+            }
+        }
+    }
+}
+
+/// What a person does about one check, as the end of a sentence.
+priv fn closing(check: Check) -> str {
+    let text = (check.remedy ?? (check.problem ?? check.id.label())).trim()
+    if text.ends_with(".") || text.ends_with("!") || text.ends_with("?") { text.clone() } else { "$text." }
+}
+
+/// One check left standing, and the sandbox it is about, where it is about one.
+@derive(Eq, Show)
+pub struct Left {
+    slug: Option<str> = .None
+    check: Check
+}
+
+/// The numbered block under a verdict with more than one thing left, or the detail under one: every failure with its
+/// problem and its fix, the shape [[ic.checks.failure_summary]] prints.
+pub fn left_block(left: [Left]) -> str {
+    let text = ""
+    for at in 0..left.len() {
+        let check = left[at].check.clone()
+        let name = if left[at].slug is .Some(slug) { "${check.id.label()} ($slug)" } else { check.id.label() }
+        text.push("\n  ${at + 1}. $name\n")
+        if check.problem is .Some(problem) { text.push("     problem: $problem\n") }
+        if check.remedy is .Some(remedy) { text.push("     fix:     $remedy\n") }
+    }
+    text
+}
+
+/// The exit code: 0 healthy or fixed; 4 a Windows restart or sign-out stands between here and the rest; 3 only consent
+/// is missing and nobody was there to give it (the agent's `--auto`, a run with no terminal); 1 anything else left. The
+/// same 3 and 4 `ic docker prepare` stops on (docs/ops/cli-output-protocol.md).
+pub fn exit_code(left: [Check], session: bool, could_ask: bool) -> u8 {
+    if session { return 4 }
+    if left.len() == 0 { return 0 }
+    if !could_ask && left.all({ check => check.who() == .Some(.Consent) }) { return 3 }
+    1
+}

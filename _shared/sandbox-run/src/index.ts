@@ -15,7 +15,7 @@ export const ORIGIN_HOST = "intentic-sandbox-workspace";
 // SANDBOX_MANAGER's value on a container Docker Compose owns (the setup page's Compose file sets it). Such a sandbox
 // updates the way any Compose service does, from the folder holding its file. Not in REPLAY_VARS: `ic` decides it from
 // the container's own Compose labels instead, and a swap it makes of a Compose container (an environment rebuild) sets
-// it again and hands the replacement back to Compose (_hosts/ic/src/sandbox/compose.rs).
+// it again and hands the replacement back to Compose (_hosts/ic/src/sandbox/compose.blood).
 export const COMPOSE_MANAGER = "compose";
 export const COMPOSE_UPDATE_COMMAND = "docker compose pull && docker compose up -d";
 
@@ -147,7 +147,7 @@ const SANDBOX_MEMORY_FLOOR = 4 * GIB;
 // and a recreate replays. `defaultSandboxSwapGib` below is the formula's source: the sandbox imports it to hold its own
 // workload leaf to the same number whatever the engine does with `--memory-swap` (rog's engine ignores it; the
 // sandbox's system/resources/daemon-cgroup.ts). What cannot import it copies it: the sandbox's docker-entrypoint.sh, run
-// before any Node, and ic's shape.rs `default_swap_gib`, in Rust; the editor's resources form (sandboxResources.ts)
+// before any Node, and ic's shape.blood `default_swap_gib`; the editor's resources form (sandboxResources.ts)
 // mirrors it for its placeholder. Change it here, change the copies.
 const SANDBOX_SWAP_SHARE = 0.25;
 const SANDBOX_SWAP_MAX_GIB = 4;
@@ -433,7 +433,7 @@ const identityEnv = (run: SandboxRun): EnvPair[] => [
 ];
 
 // How long a stop waits before its SIGKILL: past the 25 s intentic-netd gives the daemon to dispose every subsystem on
-// SIGTERM (STOP_GRACE in _sandbox/netd/crates/netd/src/supervise.rs), with room for netd to close its tunnel after,
+// SIGTERM (STOP_GRACE in _sandbox/netd/crates/netd/src/supervise.blood), with room for netd to close its tunnel after,
 // where Docker's (and Compose's) default of 10 s cut that stop short.
 export const STOP_TIMEOUT_SECONDS = 30;
 

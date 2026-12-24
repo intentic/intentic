@@ -1,0 +1,43 @@
+namespace remoted.audio
+
+priv const MS: u64 = 1_000_000
+
+test "the clock the stamps are read from moves forward" {
+    provide { std.sys.Host } {
+        let a: u64 = std.sys.Clock.now()
+        std.sys.Clock.sleep(std.time.millis(2))
+        assert std.sys.Clock.now() >= a + MS
+    }
+}
+
+test "frames read in a burst keep the timeline and a skip or a fast timeline sets it again" {
+    let stamper: Stamper = Stamper { backlog: 60 * MS }
+    // The first frame finished at 1 s: its first sample was 20 ms before.
+    assert stamper.stamp(1_000 * MS, 20 * MS).at == 980 * MS
+    // Three frames the source held while nobody read, read at once 45 ms on: one after the other.
+    assert stamper.stamp(1_065 * MS, 20 * MS).at == 1_000 * MS
+    assert stamper.stamp(1_065 * MS, 20 * MS).at == 1_020 * MS
+    assert stamper.stamp(1_066 * MS, 20 * MS).at == 1_040 * MS
+    assert stamper.stamp(1_081 * MS, 20 * MS).at == 1_060 * MS
+    // Half a second with nothing read, past what a 60 ms source holds: the newest 60 ms it kept, the rest lost.
+    assert stamper.stamp(1_600 * MS, 20 * MS) == Stamp { at: 1_520 * MS, lost: 440 * MS }
+    // A frame 15 ms ahead of the timeline: the timeline ran fast.
+    assert stamper.stamp(1_545 * MS, 20 * MS).at == 1_525 * MS
+    stamper.reset()
+    assert stamper.stamp(1_700 * MS, 20 * MS).at == 1_680 * MS
+}
+
+test "a stall the source held is read back in order and loses nothing" {
+    // A 2 s backlog, the capture's thread not scheduled for 400 ms in the middle of a phrase.
+    let stamper: Stamper = Stamper { backlog: 2_000 * MS }
+    assert stamper.stamp(1_000 * MS, 20 * MS).at == 980 * MS
+    assert stamper.stamp(1_020 * MS, 20 * MS).at == 1_000 * MS
+    // Nothing read until 1.42 s, then the twenty held frames in a burst: each where it was captured.
+    for n in 0..20u64 {
+        assert stamper.stamp(1_420 * MS + n * 100_000, 20 * MS) == Stamp { at: 1_020 * MS + n * 20 * MS }
+    }
+    // And on in real time after.
+    assert stamper.stamp(1_440 * MS, 20 * MS).at == 1_420 * MS
+    // Three seconds unread is more than it holds: one second lost, the newest two read.
+    assert stamper.stamp(4_440 * MS, 20 * MS) == Stamp { at: 2_420 * MS, lost: 980 * MS }
+}

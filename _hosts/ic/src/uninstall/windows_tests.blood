@@ -1,0 +1,286 @@
+/// An uninstall of a Windows PC with our engine on it: the parts of [[ic.uninstall.steps]] nothing off Windows reaches.
+namespace ic.uninstall
+
+/// A PC whose engine answers, or not, with the containers `there` on it in turn, and two sandboxes ic keeps a record
+/// of.
+priv fn pc(there: [str], answers: bool) needs { ic.fake.Device } fails { ic.Fail } {
+    ic.engine.fake.distros(["intentic-engine", "Ubuntu"], [])
+    account(there, answers)?
+}
+
+priv fn account(there: [str], answers: bool) needs { ic.fake.Device } fails { ic.Fail } {
+    ic.engine.fake.installed(ic.engine.fake.record())?
+    for (name, value) in [("HOST_LABEL", "desk"), ("TEMP", "/tmp"), ("TMP", "/tmp"), ("TMPDIR", "/tmp"), ("APPDATA", "/app")] {
+        std.sys.Env.Test.set(name, value)
+    }
+    ic.docker.Route.adopt(.Intentic { env: ic.engine.reach() ?? fail ic.Fail { said: "no engine" } })
+    for name in ["sandbox-ab12.channel", "sandbox-cd34.channel", "keys/k", "ic/bin/ic.exe"] {
+        ic.fake.file(ic.files.join(ic.logfile.intentic_home(), name), "x")
+    }
+    ic.fake.file("/tmp/x", "")
+    bounded.Script.on("", bounded.said(""))
+    if answers {
+        bounded.Script.on("docker version", bounded.said("linux"))
+    } else {
+        bounded.Script.on("docker version", bounded.refused(1, "connection refused"))
+        bounded.Script.on("docker ps", bounded.refused(1, "connection refused"))
+    }
+    for names in there { bounded.Script.on("docker ps", bounded.said(names)) }
+    bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+    bounded.Script.on("docker volume inspect", bounded.refused(1, "Error: No such volume"))
+    ic.engine.fake.keeper_runs()
+}
+
+priv fn gone() -> bool needs { bounded.Script } {
+    bounded.Script.lines().any({ line => line == "wsl.exe --unregister intentic-engine" })
+}
+
+priv fn refusal(tried: Result<(), ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+priv fn home(name: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    ic.files.exists(ic.files.join(ic.logfile.intentic_home(), name))
+}
+
+const BOTH: str = "intentic-sandbox-ab12\nintentic-sandbox-cd34\n"
+
+@target(os = "windows")
+test "everything goes from a PC: the sandboxes, the engine and ic, which is deleted once it has ended" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        pc([BOTH, BOTH, BOTH, BOTH, ""], true)?
+        run(Args { delete_data: true, confirm: .Some("2") })?
+        assert gone()
+        assert ic.files.list(ic.logfile.intentic_home()).len() == 0
+        let last = bounded.Script.ran()[bounded.Script.ran().len() - 1].cmd
+        assert last.line().contains("ping.exe -n 3 127.0.0.1 >nul & del /f /q ic-uninstalled-42.exe") || home(
+            "ic/bin/ic.exe",
+        )
+            == false
+        assert bounded.Script.lines().any({ line => line.starts_with("powershell.exe") })
+    }
+}
+
+@target(os = "windows")
+test "an engine with a sandbox left in it stays, with what reaches it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        pc([BOTH], true)?
+        bounded.Script.on("docker rm -f intentic-sandbox-cd34", bounded.refused(1, "permission denied"))
+        bounded.Script.on(
+            "docker container inspect --format {{.Name}} intentic-sandbox-cd34",
+            bounded.said("/intentic-sandbox-cd34\n"),
+        )
+        let stop = refusal(try run(Args { delete_data: true, confirm: .Some("2") }))
+        assert stop.contains("1. Delete 2 sandboxes") && !stop.contains("2. ")
+        assert !gone()
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Kept, with cd34 in it.")
+        assert home("keys/k") && home("engine") && home("ic/bin/ic.exe") && home("sandbox-cd34.channel")
+    }
+}
+
+@target(os = "windows")
+test "an engine that runs what is not intentic's stays, whenever that is found out" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        pc([], true)?
+        let run = steps.Run {
+            inventory: inventory.Inventory { facts: plan.Facts { engine: true } },
+            choice: .Everything,
+            agreed: true,
+            asked: true,
+        }
+        bounded.Script.on("docker ps", bounded.said("postgres\n"))
+        bounded.Script.on("docker ps", bounded.said("intentic-app-web\n"))
+        for _ in 0..2 {
+            assert steps.engine(run) == .Left {
+                problem: "the intentic engine also runs containers that are not Intentic's, so it stays.",
+                fix: "ic engine remove --yes",
+            }
+        }
+        assert !gone()
+    }
+}
+
+@target(os = "windows")
+test "a sandbox nobody was told of keeps the engine" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        pc(["intentic-sandbox-new\nintentic-sandbox-ab12.moved\n"], true)?
+        let run = steps.Run {
+            inventory: inventory.Inventory { facts: plan.Facts { engine: true } },
+            choice: .Everything,
+            agreed: true,
+            asked: true,
+        }
+        assert steps.engine(run) == .Left {
+            problem: "the intentic engine holds new, which this uninstall did not name, so it stays.",
+            fix: "ic engine remove --yes",
+        }
+        assert !gone()
+    }
+}
+
+@target(os = "windows")
+test "an engine that will not say what it holds goes only when somebody said that everything does" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        pc([], false)?
+        let facts = plan.Facts { engine: true, engine_silent: true }
+        assert steps.engine(steps.Run { inventory: inventory.Inventory { facts: facts.clone() }, choice: .Everything })
+            == .Left {
+            problem: "the intentic engine does not answer, so what it holds is not known, and it stays.",
+            fix: "ic engine remove --yes",
+        }
+        assert !gone()
+        let named = steps.Run { inventory: inventory.Inventory { facts }, choice: .Everything, agreed: true }
+        assert steps.engine(named) is .Done { .. }
+        assert gone()
+    }
+}
+
+@target(os = "windows")
+test "an engine that would not go keeps its record, which the next try needs" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        pc([BOTH, BOTH, BOTH, BOTH, ""], true)?
+        bounded.Script.on("wsl.exe --unregister", bounded.refused(1, "WSL is busy"))
+        let stop = refusal(try run(Args { delete_data: true, confirm: .Some("2") }))
+        assert stop.contains(
+            "problem: the intentic engine was not removed: WSL is busy\n   fix:     ic engine remove --yes",
+        )
+        assert ic_client.engine.EngineRecord.load() is .Some(_)
+        assert !home("keys/k") && home("ic/bin/ic.exe")
+    }
+}
+
+const ASK: str = "wsl.exe -d Ubuntu --exec sh -lc for ic in \"$$HOME/.intentic/ic/bin/ic\" /usr/local/bin/ic; do\n  if [ -x \"$$ic\" ]; then\n    said="
+const GO: str = "wsl.exe -d Ubuntu --exec sh -lc for ic in \"$$HOME/.intentic/ic/bin/ic\" /usr/local/bin/ic; do\n  if [ -x \"$$ic\" ]; then\n    \"$$ic\""
+
+test "a distro is asked what it holds before anything of it goes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let facts = plan.Facts { windows: true, distros: ["Ubuntu"] }
+        let run = steps.Run { inventory: inventory.Inventory { facts }, choice: .Everything, by: "a page" }
+        for answer in [bounded.said("[inventory]\r\nsandboxList=x1 (2.0 GB)\r\npasswords=0\r\n"), bounded.refused(1, "a\nno such distro\n")] {
+            bounded.Script.on("wsl.exe", answer.clone())
+        }
+        assert steps.distros(run) == .Left {
+            problem: "Intentic could not be removed from Ubuntu (it has 1 sandbox of its own, x1).",
+            fix: "in that distro, run: ic uninstall",
+        }
+        assert steps.distros(run) == .Left {
+            problem: "Intentic could not be removed from Ubuntu (no such distro).",
+            fix: "in that distro, run: ic uninstall",
+        }
+        let ran = bounded.Script.ran()
+        assert ran.len() == 2 && ran.all({ one => one.cmd.line().starts_with(ASK) })
+        // Nothing of its own: asked, and then removed. What that leaves is said.
+        bounded.Script.on("wsl.exe", bounded.said("[inventory]\r\nsandboxList=\r\npasswords=0\r\n"))
+        bounded.Script.on("wsl.exe", bounded.said(""))
+        assert steps.distros(run) == .Done { note: .None }
+        let last = bounded.Script.ran()[3].cmd
+        assert last.line().starts_with(GO)
+        assert last.env == [
+            bounded.Var { name: "INTENTIC_UNINSTALL_BY", value: .Some("a page") },
+            bounded.Var { name: "WSLENV", value: .Some("INTENTIC_UNINSTALL_BY/u") },
+        ]
+        bounded.Script.on("wsl.exe", bounded.said(""))
+        bounded.Script.on("wsl.exe", bounded.refused(1, "x\nthe agent said no\n"))
+        assert steps.distros(run) == .Left {
+            problem: "Intentic could not be removed from Ubuntu (the agent said no).",
+            fix: "in that distro, run: ic uninstall",
+        }
+    }
+}
+
+test "a sandbox that lives in the other docker is not swept with the copies" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker", bounded.said(""))
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-ab12.moved\nintentic-sandbox-old\n"))
+        bounded.Script.on("docker volume ls", bounded.said("intentic-workspace-ab12\nintentic-workspace-old\n"))
+        let (strangers, stays): (Vec<str>, Vec<str>) = ([], [])
+        let rows: Vec<inventory.SandboxRow> = [inventory.SandboxRow { slug: "ab12" }]
+        let named = inventory.Inventory { facts: plan.Facts {}, rows }
+        assert steps.sweep_a_docker(.DockerDesktop, named, mut strangers, mut stays) == 2
+        assert strangers == ["old"] && stays.len() == 0
+        let removed = [line.clone() for line in bounded.Script.lines() if line.contains(" rm ")]
+        assert removed == ["docker rm -f intentic-sandbox-ab12.moved", "docker volume rm -f intentic-workspace-ab12"]
+    }
+}
+
+/// A PC whose uninstall was ended once WSL had forgotten the engine: what it knew of the sandboxes is still there.
+priv fn half_gone() needs { ic.fake.Device } fails { ic.Fail } {
+    account([], false)?
+    // An account's last distro went, which WSL reports as a failure.
+    bounded.Script.on("wsl.exe -l -q", bounded.refused(1, "There are no installed distributions."))
+    bounded.Script.on(
+        "reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v IntenticEngine",
+        bounded.said("    IntenticEngine    REG_SZ    ic.exe engine start --quiet\n"),
+    )
+}
+
+@target(os = "windows")
+test "an uninstall ended after the engine had gone is finished by the next one" {
+    for recorded in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            half_gone()?
+            if !recorded {
+                ic_client.engine.EngineRecord.remove_file()?
+                bounded.Script.on("docker --version", bounded.refused(127, "not found"))
+            }
+            // The relay still runs, from the folder that goes: it is told to stop and waited for before that. A folder
+            // in the place of its program is what will not go, so the wait takes all of its time.
+            let relay = ic.files.join(ic.logfile.intentic_home(), "engine/relay")
+            ic.fake.file(ic.files.join(relay, "current"), "ic-1.exe")
+            ic.fake.file(ic.files.join(relay, "ic-1.exe/held"), "x")
+            let before = std.sys.Clock.now()
+            run(Args { delete_data: true, confirm: .Some("2") })?
+            assert std.sys.Clock.now() - before >= 8_000_000_000
+            assert ic.files.list(ic.logfile.intentic_home()).len() == 0
+            assert bounded.Script.lines().any({ line => line.starts_with("reg delete ") && line.contains("IntenticEngine") })
+        }
+    }
+}
+
+@target(os = "windows")
+test "an engine that wsl only fails to name is not taken for gone" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        half_gone()?
+        let disk = ic.engine.distro.disk_of("intentic-engine") ?? fail ic.Fail { said: "no folder" }
+        ic.fake.file(disk, "x")
+        for verb in ["--import-in-place", "--unregister", "-d"] {
+            bounded.Script.on("wsl.exe $verb", bounded.refused(1, "WSL is busy"))
+        }
+        let stop = refusal(try run(Args { delete_data: true, confirm: .Some("2") }))
+        assert stop.contains("the intentic engine was not removed: WSL is busy")
+        assert ic.files.exists(disk) && home("engine/engine.json")
+        assert !bounded.Script.lines().any({ line => line.starts_with("reg delete ") && line.contains("IntenticEngine") })
+    }
+}
+
+@target(os = "windows")
+test "an engine wsl has forgotten is still here, and goes with its disk" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.distros([], [])
+        account([BOTH, ""], true)?
+        let disk = ic.engine.distro.disk_of("intentic-engine") ?? fail ic.Fail { said: "no folder" }
+        ic.fake.file(disk, "x")
+        assert ic.engine.leave.installed() && !ic.engine.leave.gone()
+        bounded.Script.on("wsl.exe --unregister", bounded.refused(1, "Wsl/Service/WSL_E_DISTRO_NOT_FOUND"))
+        run(Args { delete_data: true, confirm: .Some("2") })?
+        assert !ic.files.exists(disk)
+        assert ic.files.list(ic.logfile.intentic_home()).len() == 0
+    }
+}
+
+@target(os = "windows")
+test "sandboxes that stay keep running without the app, whose own ic goes with it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        pc([BOTH, BOTH, BOTH], true)?
+        std.sys.Env.Test.unset("IC_ENGINE_AUTOSTART")
+        ic.files.remove_tree(ic.files.join(ic.logfile.intentic_home(), "ic/bin"))?
+        ic.fake.file(ic.win.this_program() ?? "", "the app's own ic")
+        bounded.Script.on("reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", bounded.said(""))
+        assert refusal(try run(Args { keep_sandboxes: true, yes: true, without_app: true })) == ""
+        assert !gone() && home("sandbox-cd34.channel")
+        // This program's copy, in the place the sign-in start names.
+        assert home("ic/bin/ic.exe")
+        let installed = ic.engine.paths.ic_exe() ?? "no path"
+        assert bounded.Script.lines().any({ line =>
+            line.starts_with("reg add ") && line.contains("Run /v IntenticEngine ") && line.contains(installed)
+        })
+    }
+}

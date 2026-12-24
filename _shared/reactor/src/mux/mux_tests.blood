@@ -1,0 +1,293 @@
+namespace reactor.mux
+
+priv const SEED: [u8; 16] = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 6]
+
+priv fn name(index: u32) -> reactor.Stream { reactor.Stream { index, gen: 0 } }
+
+/// Two sessions and the two directions between them.
+priv struct Pair {
+    client: Session
+    server: Session
+    there: reactor.Buffer
+    back: reactor.Buffer
+}
+
+priv fn pair(options: Options) -> Pair {
+    Pair {
+        client: Session.new(.Client, options, SEED, 0),
+        server: Session.new(.Server, options, SEED, 0),
+        there: reactor.Buffer.new(),
+        back: reactor.Buffer.new(),
+    }
+}
+
+/// What a session made of the bytes in `input`, with the data it took.
+priv fn drain(mut s: Session, mut input: reactor.Buffer, mut out: reactor.Buffer, now: u64) -> (Vec<Sign>, Vec<u8>) fails { Violation } {
+    let signs: Vec<Sign> = []
+    let taken: Vec<u8> = []
+    while s.read(mut input, mut out, now)? is .Some(sign) {
+        if sign is .Data { count, .. } {
+            taken.push_bytes(input.range(0, count))
+            input.skip(count)
+        }
+        signs.push(sign)
+    }
+    (signs, taken)
+}
+
+test "a stream opens with its first bytes, is acknowledged with the first answer, and ends once both sides said so" {
+    let p: Pair = pair(Options {})
+    let flow: u32 = p.client.open(name(1), 0)
+    let request: reactor.Buffer = reactor.Buffer.of(b"ask")
+    assert p.client.send(flow, mut request, mut p.there) == 3
+    assert p.there.view() == [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 3, 'a', 's', 'k']
+    p.client.finish(flow, mut p.there)
+    let (signs, taken) = drain(mut p.server, mut p.there, mut p.back, 1)?
+    assert signs == [.Opened { flow: 0 }, .Data { flow: 0, count: 3 }, .Ended { flow: 0 }]
+    assert taken == b"ask"
+    assert p.server.len() == 1
+    let answer: reactor.Buffer = reactor.Buffer.of(b"!")
+    assert p.server.send(0, mut answer, mut p.back) == 1
+    assert p.back.range(0, 12) == [0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1]
+    p.server.finish(0, mut p.back)
+    assert p.server.len() == 0
+    let (heard, _) = drain(mut p.client, mut p.back, mut p.there, 2)?
+    assert heard == [.Data { flow, count: 1 }, .Ended { flow }]
+    assert p.client.len() == 0
+    assert p.client.unacknowledged == 0
+}
+
+test "nobody sends past the window, and the window moves on once half of it was taken" {
+    let p: Pair = pair(Options {})
+    let flow: u32 = p.client.open(name(1), 0)
+    let bytes: reactor.Buffer = reactor.Buffer.of(Vec.filled(300_000, 1u8))
+    let sent: u64 = 0
+    loop {
+        let count: u64 = p.client.send(flow, mut bytes, mut p.there)
+        if count == 0 { break }
+        assert count <= 16384
+        sent += count
+    }
+    assert sent == CREDIT
+    assert !p.client.may_send(flow)
+    let (_, taken) = drain(mut p.server, mut p.there, mut p.back, 1)?
+    assert taken.len() == CREDIT
+    // Nobody has taken them yet.
+    p.server.widen(0, CREDIT, mut p.back, 2)
+    assert p.back.is_empty()
+    p.server.widen(0, CREDIT / 2 + 1, mut p.back, 2)
+    assert p.back.is_empty()
+    p.server.widen(0, CREDIT / 2, mut p.back, 2)
+    let (signs, _) = drain(mut p.client, mut p.back, mut p.there, 3)?
+    assert signs == [.Widened { flow }]
+    assert p.client.send(flow, mut bytes, mut p.there) == 16384
+}
+
+test "a window that is used up within two round trips doubles, up to what the session has left" {
+    // Room for one doubling of one window and half of another.
+    let p: Pair = pair(Options { streams: 2, window_bytes: 2 * CREDIT + CREDIT + CREDIT / 2 })
+    p.server.round_trip = .Some(1000)
+    let flow: u32 = p.client.open(name(1), 0)
+    let expected: [u64; 3] = [CREDIT + CREDIT, CREDIT / 2 + 2 * CREDIT, 2 * CREDIT + CREDIT / 2]
+    let now: u64 = 10
+    for most in expected {
+        let bytes: reactor.Buffer = reactor.Buffer.of(Vec.filled(p.client.flows[0].credit, 1u8))
+        while p.client.send(flow, mut bytes, mut p.there) > 0 {}
+        let _ = drain(mut p.server, mut p.there, mut p.back, now)?
+        p.server.widen(0, 0, mut p.back, now)
+        assert p.server.flows[0].most == most
+        assert p.server.flows[0].window == most
+        let _ = drain(mut p.client, mut p.back, mut p.there, now)?
+        assert p.client.flows[0].credit == most
+        now += 1999
+    }
+    // Slower than that, and it stays as it is.
+    assert p.server.extra == CREDIT + CREDIT / 2
+    p.server.reset(0, mut p.back)
+    assert p.server.extra == 0
+}
+
+test "streams beyond the limit are refused, ours by ourselves and theirs with the end of the session" {
+    let p: Pair = pair(Options { streams: 3 })
+    for i in 0..3u32 { let _ = p.client.open(name(i), 0) }
+    assert p.client.may_open() == .Never
+    let greedy: Session = Session.new(.Client, Options { streams: 4 }, SEED, 0)
+    for i in 0..4u32 {
+        let flow: u32 = greedy.open(name(i), 0)
+        greedy.finish(flow, mut p.there)
+    }
+    let failed: u32 = try { let _ = drain(mut p.server, mut p.there, mut p.back, 1)?; NORMAL } catch { Violation { code } => code }
+    assert failed == INTERNAL
+}
+
+test "streams the peer has not answered are held to a backlog" {
+    let p: Pair = pair(Options { streams: 1000 })
+    for i in 0..256u32 {
+        assert p.client.may_open() == .Now
+        let flow: u32 = p.client.open(name(i), 0)
+        let one: reactor.Buffer = reactor.Buffer.of(b"x")
+        let _ = p.client.send(flow, mut one, mut p.there)
+    }
+    assert p.client.may_open() == .Later
+    let _ = drain(mut p.server, mut p.there, mut p.back, 1)?
+    let answer: reactor.Buffer = reactor.Buffer.of(b"y")
+    let _ = p.server.send(7, mut answer, mut p.back)
+    let _ = drain(mut p.client, mut p.back, mut p.there, 1)?
+    assert p.client.may_open() == .Now
+}
+
+test "a side that takes no streams resets them, and the session goes on" {
+    let p: Pair = pair(Options { accepts: false })
+    let flow: u32 = p.server.open(name(1), 0)
+    let bytes: reactor.Buffer = reactor.Buffer.of(b"let me in")
+    let _ = p.server.send(flow, mut bytes, mut p.back)
+    let (signs, _) = drain(mut p.client, mut p.back, mut p.there, 1)?
+    assert signs.len() == 0
+    let (told, _) = drain(mut p.server, mut p.there, mut p.back, 1)?
+    assert told == [.Reset { flow }]
+}
+
+test "the round trip is measured, and only when there is a reason to say something" {
+    let p: Pair = pair(Options {})
+    p.client.tick(mut p.there, 100)
+    assert p.there.len() == 12
+    p.client.tick(mut p.there, 200)
+    assert p.there.len() == 12
+    let _ = drain(mut p.server, mut p.there, mut p.back, 300)?
+    let _ = drain(mut p.client, mut p.back, mut p.there, 450)?
+    assert p.client.round_trip == .Some(350)
+    p.client.tick(mut p.there, PING_EVERY)
+    assert p.there.is_empty()
+    p.client.tick(mut p.there, PING_EVERY + 450)
+    assert p.there.len() == 12
+}
+
+/// A frame by hand.
+priv fn frame(tag: Tag, flags: u16, id: u32, value: u32, body: [u8]) -> Vec<u8> {
+    let out: reactor.Buffer = reactor.Buffer.new()
+    write_head(mut out, tag, flags, id, value)
+    out.push(body)
+    out.view().to_vec()
+}
+
+test "what breaks the protocol ends the session with the reason" {
+    let cases: Vec<(Vec<Vec<u8>>, u32)> = [
+        ([[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], PROTOCOL),
+        ([[0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], PROTOCOL),
+        // A body longer than any frame may have, and one longer than a new stream's window.
+        ([frame(.Data, SYN, 1, 1048577, b"")], PROTOCOL),
+        ([frame(.Data, SYN, 1, 262145, b"")], PROTOCOL),
+        // A number that is ours, none at all, and one that is taken.
+        ([frame(.Data, SYN, 2, 0, b"")], PROTOCOL),
+        ([frame(.Data, SYN, 0, 0, b"")], PROTOCOL),
+        ([frame(.Data, SYN, 1, 0, b""), frame(.Window, SYN, 1, 0, b"")], PROTOCOL),
+        // Past the window over two frames.
+        ([frame(.Data, SYN, 1, 262144, Vec.filled(262144, 0u8)), frame(.Data, 0, 1, 1, b"x")], PROTOCOL),
+        // Windows that do not fit their own size, on a new stream and on an old one.
+        ([frame(.Window, SYN, 1, 0xffff_ffff, b"")], PROTOCOL),
+        ([frame(.Window, SYN, 1, 0, b""), frame(.Window, 0, 1, 0xffff_ffff, b"")], PROTOCOL),
+        // An answer to a ping nobody sent.
+        ([frame(.Ping, ACK, 0, 5, b"")], PROTOCOL),
+    ]
+    for (frames, code) in cases {
+        let s: Session = Session.new(.Server, Options {}, SEED, 0)
+        let input: reactor.Buffer = reactor.Buffer.new()
+        for bytes in frames { input.push(bytes) }
+        let out: reactor.Buffer = reactor.Buffer.new()
+        let failed: Option<u32> = try { let _ = drain(mut s, mut input, mut out, 1)?; .None } catch { Violation { code: why } => .Some(why) }
+        assert failed == .Some(code)
+    }
+}
+
+test "frames for a stream that is gone are nothing, their bytes included" {
+    let s: Session = Session.new(.Server, Options {}, SEED, 0)
+    let input: reactor.Buffer = reactor.Buffer.new()
+    input.push(frame(.Data, 0, 77, 4, b"late"))
+    input.push(frame(.Window, 0, 77, 9, b""))
+    input.push(frame(.Data, RST, 77, 0, b""))
+    input.push(frame(.Ping, SYN, 77, 1, b""))
+    input.push(frame(.Data, SYN | FIN, 1, 2, b"ok"))
+    let out: reactor.Buffer = reactor.Buffer.new()
+    let (signs, taken) = drain(mut s, mut input, mut out, 1)?
+    assert signs == [.Opened { flow: 0 }, .Data { flow: 0, count: 2 }, .Ended { flow: 0 }]
+    assert taken == b"ok"
+    assert out.is_empty()
+}
+
+test "a goodbye ends the session on both sides" {
+    let p: Pair = pair(Options {})
+    p.client.go_away(NORMAL, mut p.there)
+    assert p.client.may_open() == .Never
+    let (signs, _) = drain(mut p.server, mut p.there, mut p.back, 1)?
+    assert signs == [.Gone { code: NORMAL }]
+    assert p.server.is_over()
+}
+
+test "a body that arrives in pieces, and a peer that only asks for answers" {
+    let s: Session = Session.new(.Server, Options {}, SEED, 0)
+    let whole: Vec<u8> = frame(.Data, SYN | FIN, 1, 5, b"abcde")
+    let input: reactor.Buffer = reactor.Buffer.new()
+    let out: reactor.Buffer = reactor.Buffer.new()
+    let taken: Vec<u8> = []
+    for byte in whole {
+        input.push_byte(byte)
+        let (_, got) = drain(mut s, mut input, mut out, 1)?
+        taken.push_bytes(got)
+    }
+    assert taken == b"abcde"
+    assert s.flows[0].heard_end
+    let failed: bool = false
+    for i in 0..100_000u32 {
+        input.push(frame(.Ping, SYN, 0, i, b""))
+        if (try drain(mut s, mut input, mut out, 1)) is .Err(_) {
+            failed = true
+            break
+        }
+    }
+    assert failed
+    assert out.len() < 2_000_000
+}
+
+test "no input makes a session trap or lose count" (seed: u64, mut t: std.Tape) {
+    let options: Options = Options { streams: 8, window_bytes: 8 * CREDIT + 100_000, accepts: t.pick(4) != 0 }
+    let s: Session = Session.new(if seed % 2 == 0 { .Client } else { .Server }, options, SEED, 0)
+    s.round_trip = .Some(50)
+    let input: reactor.Buffer = reactor.Buffer.new()
+    let out: reactor.Buffer = reactor.Buffer.new()
+    let now: u64 = 0
+    for i in 0..t.pick(80) {
+        now += t.pick(100)
+        match t.pick(8) {
+            0 | 1 | 2 => {
+                let tag: Tag = match t.pick(8) { 0 | 1 | 2 | 3 => .Data, 4 | 5 => .Window, 6 => .Ping, _ => if t.pick(8) == 0 { .GoAway } else { .Data } }
+                let flags: u16 = match t.pick(6) { 0 | 1 => 0, 2 | 3 => SYN, 4 => t.pick(16).to_u16(), _ => FIN }
+                let length: u64 = if tag is .Data { t.pick(3000) } else { 0 }
+                input.push(frame(tag, flags, t.pick(12).to_u32(), if tag is .Data { length.to_u32() } else { t.draw<u32>() >> t.pick(32).to_u32() }, Vec.filled(length, 0u8)))
+            },
+            3 => for _ in 0..t.pick(16) { input.push_byte(t.draw<u8>()) },
+            4 => if s.may_open() is .Now { let _ = s.open(name(i.to_u32()), now) },
+            5 => {
+                let bytes: reactor.Buffer = reactor.Buffer.of(Vec.filled(t.pick(20_000), 0u8))
+                let _ = s.send(t.pick(8).to_u32(), mut bytes, mut out)
+            },
+            6 => if t.pick(2) == 0 { s.finish(t.pick(8).to_u32(), mut out) } else { s.reset(t.pick(8).to_u32(), mut out) },
+            _ => s.widen(t.pick(8).to_u32(), t.pick(200_000), mut out, now),
+        }
+        s.tick(mut out, now)
+        if (try drain(mut s, mut input, mut out, now)) is .Err(_) { return }
+        let extra: u64 = 0
+        let waiting: u64 = 0
+        for flow in s.flows {
+            if flow.live {
+                assert flow.window <= flow.most
+                extra += flow.most - CREDIT
+                if !flow.acknowledged { waiting += 1 }
+            }
+        }
+        assert s.extra == extra
+        assert s.extra <= 100_000
+        assert s.unacknowledged == waiting
+        assert s.len() <= 8
+        assert s.places.len() == s.len()
+    }
+}

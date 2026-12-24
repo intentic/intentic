@@ -1,0 +1,196 @@
+/// A media socket client, for the bench and the tests: what the editor's side does, minus decoding. It has an event loop of its
+/// own and waits on it, so it needs a thread that has nothing else to do.
+namespace cast.client
+
+const MS: u64 = 1_000_000
+
+/// How long a connection and its upgrade may take.
+priv const PATIENCE: u64 = 10_000 * MS
+
+/// The largest message taken: an uncompressed picture of 4096x4096.
+priv const MESSAGE_MAX: u64 = 80 << 20
+
+pub enum ClientError { Failed { why: str } }
+
+pub fn ClientError.why(e: ClientError) -> str {
+    match e {
+        .Failed { why } => why.clone(),
+    }
+}
+
+/// What came off the socket.
+pub enum Received {
+    Json(browser_wire.BrowserMediaServerMessage)
+    Media(Arrived)
+}
+
+/// A binary message: a picture, sound, or exact copies.
+pub struct Arrived {
+    pub header: browser_wire.MediaHeader
+    /// When it arrived.
+    pub at: u64
+    priv message: std.bytes.Bytes
+}
+
+/// What follows the header.
+pub fn Arrived.payload(a: Arrived) -> [u8] from { a } { a.message.view_of()[browser_wire.MEDIA_HEADER_LEN..] }
+
+/// The rectangle a `clip`ped frame's or a `lossless` copy's payload starts with.
+pub fn Arrived.rect(a: Arrived) -> Option<browser_wire.MediaRect> {
+    let clipped: bool = a.header.kind == browser_wire.MEDIA_VIDEO && (a.header.flags & browser_wire.MEDIA_CLIP) != 0
+    if clipped || a.header.kind == browser_wire.MEDIA_LOSSLESS { browser_wire.MediaRect.read(a.payload(), 0) } else { .None }
+}
+
+/// A `clips` frame's rectangles, which may be none; None for a frame that is drawn whole.
+pub fn Arrived.clips(a: Arrived) -> Option<Vec<browser_wire.MediaRect>> {
+    let out: Vec<browser_wire.MediaRect> = []
+    let payload: [u8] = a.payload()
+    if a.header.kind != browser_wire.MEDIA_VIDEO || (a.header.flags & browser_wire.MEDIA_CLIPS) == 0 { return .None }
+    if browser_wire.media_clips_len(payload) is .None { return .None }
+    for i in 0..payload[0].to_u64() {
+        if browser_wire.MediaRect.read(payload, 1 + i * browser_wire.MEDIA_CLIP_LEN) is .Some(r) { out.push(r) }
+    }
+    .Some(out)
+}
+
+/// A `packed` message's tiles: each one's place and where its PNG lies in the payload.
+pub fn Arrived.tiles(a: Arrived) -> Vec<browser_wire.MediaTile> {
+    let out: Vec<browser_wire.MediaTile> = []
+    if a.header.kind != browser_wire.MEDIA_PACKED { return out }
+    let at: u64 = 0
+    while browser_wire.MediaTile.read(a.payload(), at) is .Some(tile) {
+        out.push(tile)
+        at = tile.to
+    }
+    out
+}
+
+pub linear struct MediaClient {
+    priv l: reactor.Loop<u8, u8>
+    priv stream: reactor.Stream
+    priv came: std.VecDeque<Received>
+    /// When the latest `hello` arrived: headers' capture times count from it.
+    pub hello_at: Option<u64>
+    /// The code and the reason the server ended the socket with.
+    pub farewell: Option<(u16, str)>
+    pub is_closed: bool
+}
+
+/// The request for a media socket at `path` (`browser_wire.BROWSER_MEDIA_PATH` on castd), as a viewer that reaches the server as
+/// `reach` says: on this computer's loopback (the header netd sets on such an upgrade), asking for exact copies (the query).
+pub fn request(path: str, session: str, token: str, reach: cast.media.Reach) -> reactor.http1.Request {
+    let target: str = "$path/$session?token=$token"
+    if reach.lossless { target.push("&${browser_wire.MEDIA_LOSSLESS_QUERY}=1") }
+    if reach.packed { target.push("&${browser_wire.MEDIA_PACKED_QUERY}=1") }
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", target)
+    let _ = try request.headers.add("host", b"castd")
+    if reach.local { let _ = try request.headers.add(browser_wire.MEDIA_LISTENER_HEADER, browser_wire.MEDIA_LOOPBACK) }
+    request
+}
+
+/// Opens castd's media socket for `session` on the Unix socket at `socket`.
+pub fn MediaClient.connect(socket: str, session: str, token: str, reach: cast.media.Reach) -> MediaClient
+    needs { reactor.System } fails { ClientError } {
+    let opened: std.Result<reactor.Loop<u8, u8>, reactor.Failed> = try reactor.Loop.open<u8, u8>(reactor.Config { linger: 0, stream_bytes: 1 << 20 })
+    let l: reactor.Loop<u8, u8> = match move opened {
+        .Ok(l) => move l,
+        .Err(e) => fail .Failed { why: "an event loop: ${e.kind}" },
+    }
+    let stream: reactor.Stream = l.connect(.Local { path: socket.clone() }, 0, PATIENCE)
+    l.speak_http(stream, reactor.http1.Limits {})
+    let c: MediaClient = MediaClient { l: move l, stream, came: std.VecDeque.new(), hello_at: .None, farewell: .None, is_closed: false }
+    let done: std.Result<(), ClientError> = try c.upgrade(request(browser_wire.BROWSER_MEDIA_PATH, session, token, reach))
+    match move done {
+        .Ok(_) => move c,
+        .Err(e) => {
+            c.close()
+            fail e
+        },
+    }
+}
+
+priv fn MediaClient.upgrade(mut c: MediaClient, move request: reactor.http1.Request) needs { reactor.System } fails { ClientError } {
+    if !c.l.ask_websocket(c.stream, mut request) { fail .Failed { why: "the request did not go" } }
+    let events: Vec<reactor.Event<u8, u8>> = []
+    let until: u64 = std.sys.Clock.now() + PATIENCE
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if now >= until { fail .Failed { why: "no answer to the upgrade" } }
+        if (try c.l.wait(mut events, .Some(until - now))).err() is .Some(e) { fail .Failed { why: "waiting: ${e.kind}" } }
+        for event in std.mem.take(mut events) {
+            match move event {
+                .Response { response, .. } => {
+                    if !reactor.ws.agrees(request, response) { fail .Failed { why: "upgrade: HTTP ${response.status}" } }
+                    let opened: bool = c.l.open_websocket(c.stream, .Client, reactor.ws.Options { message_bytes: MESSAGE_MAX })
+                    if !opened { fail .Failed { why: "upgrade: the connection is gone" } }
+                    return
+                },
+                .Closed { cause, .. } => {
+                    c.is_closed = true
+                    fail .Failed { why: "the connection ended: ${cause}" }
+                },
+                _ => (),
+            }
+        }
+    }
+}
+
+pub fn MediaClient.close(move c: MediaClient) needs { reactor.System } {
+    let MediaClient { l, stream, .. } = move c
+    l.close(stream)
+    let events: Vec<reactor.Event<u8, u8>> = []
+    let _ = try l.wait(mut events, .Some(0))
+    l.shut()
+}
+
+/// Says something; what finds no room is sent by a later [[MediaClient.recv]] or not at all when that was never called.
+pub fn MediaClient.send(mut c: MediaClient, m: browser_wire.BrowserMediaClientMessage) -> bool needs { reactor.System } {
+    let went: bool = c.l.send(c.stream, .Text, jsonx.encode(m))
+    c.turn(.Some(0))
+    went
+}
+
+/// The next message, or None when the socket closed or `within` passed.
+pub fn MediaClient.recv(mut c: MediaClient, within: u64) -> Option<Received> needs { reactor.System } {
+    let until: u64 = std.sys.Clock.now().saturating_add(within)
+    loop {
+        if c.came.pop_front() is .Some(next) { return .Some(move next) }
+        let now: u64 = std.sys.Clock.now()
+        if c.is_closed || now >= until { return .None }
+        c.turn(.Some(until - now))
+    }
+}
+
+priv fn MediaClient.turn(mut c: MediaClient, patience: Option<u64>) needs { reactor.System } {
+    let events: Vec<reactor.Event<u8, u8>> = []
+    if (try c.l.wait(mut events, patience)).err() is .Some(_) {
+        c.is_closed = true
+        return
+    }
+    let at: u64 = std.sys.Clock.now()
+    for event in move events {
+        match move event {
+            .Message { kind, bytes, .. } => {
+                if kind is .Text {
+                    let read: std.Result<browser_wire.BrowserMediaServerMessage, jsonx.Bad> =
+                        try jsonx.decode<browser_wire.BrowserMediaServerMessage>(bytes)
+                    let .Ok(m) = move read else { continue }
+                    if m is .Hello { .. } { c.hello_at = .Some(at) }
+                    c.came.push_back(.Json(move m))
+                } else if browser_wire.MediaHeader.read(bytes) is .Some(header) {
+                    c.came.push_back(.Media(Arrived { header, at, message: move bytes }))
+                }
+            },
+            .Farewell { code, reason, .. } => c.farewell = .Some((code, reason)),
+            .Closed { .. } => c.is_closed = true,
+            _ => (),
+        }
+    }
+}
+
+/// How long after its capture a message arrived, in ms, from the header's time since `hello`.
+pub fn MediaClient.latency_ms(c: MediaClient, a: Arrived) -> Option<f64> {
+    let hello: u64 = c.hello_at?
+    let captured: u64 = hello + a.header.capture_ms.to_u64() * MS
+    .Some(a.at.saturating_sub(captured).to_f64() / 1.0e6)
+}

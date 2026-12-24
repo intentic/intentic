@@ -21,7 +21,8 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 fn epoch(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> Option<i64> {
-    let valid = (1..=12).contains(&month)
+    let valid = (0..=9999).contains(&year)
+        && (1..=12).contains(&month)
         && (1..=31).contains(&day)
         && (0..24).contains(&hour)
         && (0..60).contains(&minute)
@@ -105,6 +106,10 @@ mod tests {
             Some(1_790_769_600)
         );
         assert_eq!(http_date_secs("yesterday"), None);
+        assert_eq!(
+            http_date_secs("Sun, 06 Nov 9223372036854775807 08:49:37 GMT"),
+            None
+        );
         assert_eq!(http_date_secs("Sun, 06 Foo 1994 08:49:37 GMT"), None);
     }
 

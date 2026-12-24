@@ -1,0 +1,363 @@
+namespace fetch
+
+/// A file to download, and where it goes.
+///
+/// The bytes go to `<file>.part`, and only a whole file is renamed into place. A later run that finds a part asks the
+/// server for the rest, and for a URL whose content can change only for the rest of the same file: `If-Range` carries the
+/// validator that was saved beside the part, and a server whose file moved on answers with all of the new one, which
+/// replaces the part rather than being glued onto it.
+pub struct Download {
+    pub url: str
+    /// A registry's bearer token, say.
+    pub headers: Vec<(str, str)> = []
+    pub into: str
+    /// The URL names one file for ever, whose digest the caller checks, so a part needs nothing to vouch for it.
+    pub content_addressed: bool = false
+}
+
+/// How a download copes with the connection it gets. A slow connection is not a dead one: there is no limit on the whole,
+/// only on silence.
+@derive(Copy)
+pub struct Stamina {
+    /// To reach the server, in nanoseconds like the rest.
+    pub connect: u64 = 30_000_000_000
+    /// No byte for this long, and the connection counts as dead.
+    pub stall: u64 = 30_000_000_000
+    /// Below this many bytes a second over `slow_window`, a connection is swapped for a fresh one when the server resumes:
+    /// one path to a server can crawl where the next one runs.
+    pub slow_rate: u64 = 131_072
+    pub slow_window: u64 = 20_000_000_000
+    /// Fresh connections tried for slowness, before the one it has is kept whatever its speed: a line that is simply slow
+    /// still finishes.
+    pub slow_swaps: u32 = 3
+    /// Attempts in a row that bring no byte before the download fails.
+    pub barren: u32 = 3
+    /// Attempts in all, however each went.
+    pub attempts: u32 = 20
+    /// The pause before asking again: this, times the attempts in a row that brought nothing.
+    pub pause: u64 = 2_000_000_000
+    /// How often `on_read` hears of progress.
+    pub report_every: u64 = 250_000_000
+}
+
+const SECOND: u64 = 1_000_000_000
+
+/// Why a download ended without its file. What came stays on disk for the next run.
+@derive(Eq, Show)
+pub enum Stopped {
+    Cancelled
+    /// Which file, how far it got, how many times it was asked for, and why the last attempt ended.
+    Failed(str)
+}
+
+pub fn Stopped.message(stopped: Stopped) -> str {
+    match stopped {
+        .Cancelled => "cancelled",
+        .Failed(why) => why.clone(),
+    }
+}
+
+/// Downloads a file unless it is there, resuming what an earlier run left. A connection that stalls or breaks is asked
+/// again, from where it got wherever the server resumes. `on_read(have, total)` hears of progress a few times a second and
+/// at the end, with a total of 0 when the server did not say.
+pub fn download(what: Download, stamina: Stamina, cancel: Cancel, on_read: |u64, u64| -> ()) needs { Http, std.sys.Fs, std.sys.Clock } fails { Stopped } {
+    if (try std.sys.Fs.exists(what.into)).ok() ?? false { return }
+    let tally = Tally {}
+    let tries: u32 = 0
+    let barren: u32 = 0
+    let swaps = stamina.slow_swaps
+    loop {
+        tries += 1
+        let swaps_if_slow = swaps > 0 && tries + 1 < stamina.attempts
+        let outcome = match (try attempt(what, stamina, swaps_if_slow, mut tally, cancel, on_read)) {
+            .Ok(outcome) => outcome,
+            .Err(.Cancelled) => fail Stopped.Cancelled,
+            .Err(.Fatal(why)) => fail Stopped.Failed(why.clone()),
+            .Err(.Again(why)) => Outcome.Broken(why.clone()),
+        }
+        let why = match outcome {
+            .Whole => return,
+            .Slow => {
+                swaps -= 1
+                barren = 0
+                continue
+            },
+            .Refused => {
+                if tries < stamina.attempts { continue }
+                "the server refused every range asked of it"
+            },
+            .Broken(why) => why.clone(),
+        }
+        barren = if tally.got > 0 { 0 } else { barren + 1 }
+        if barren >= stamina.barren || tries >= stamina.attempts { fail Stopped.Failed(gave_up(what.into, why, tally, tries)) }
+        rest(stamina.pause.saturating_mul(std.num.max(barren, 1).to_u64()), cancel)?
+    }
+}
+
+/// What one attempt got to, for the next one and for the error that ends them.
+@derive(Copy)
+struct Tally {
+    /// Bytes of the file on disk.
+    have: u64 = 0
+    /// The whole file, 0 while the server has not said.
+    total: u64 = 0
+    /// Bytes this attempt added.
+    got: u64 = 0
+    /// The next attempt picks up at `have`: the server takes ranges, and the part is vouched for.
+    resumes: bool = false
+}
+
+enum Outcome {
+    /// The file is whole and in place.
+    Whole
+    /// The connection crawled while the server resumes: ask again on a fresh one.
+    Slow
+    /// The part on disk could not be resumed and is gone: ask again from the start.
+    Refused
+    Broken(str)
+}
+
+/// An attempt that ended without the file.
+enum Broke {
+    Cancelled
+    /// Asking once more may go better.
+    Again(str)
+    Fatal(str)
+}
+
+priv fn attempt(what: Download, stamina: Stamina, swaps_if_slow: bool, mut tally: Tally, cancel: Cancel, on_read: |u64, u64| -> ()) -> Outcome needs { Http, std.sys.Fs, std.sys.Clock } fails { Broke } {
+    let saved: Option<str> = (try std.sys.Fs.read_text(validator_of(what.into))).ok()
+    let (start, if_range) = resume_from(length_of(part_of(what.into)) ?? 0, saved, what.content_addressed)
+    // Until an answer says otherwise, how far the download has got is what is on disk.
+    tally.got = 0
+    tally.have = length_of(part_of(what.into)) ?? 0
+    if start == 0 { tally.resumes = false }
+    // The bytes as they are stored, never packed for the way: a range counts those, and so does the length the finished
+    // file is checked against.
+    let headers: Vec<(str, str)> = [("Accept-Encoding", "identity")]
+    for (name, value) in what.headers { headers.push((name.clone(), value.clone())) }
+    if start > 0 {
+        headers.push(("Range", "bytes=$start-"))
+        if if_range is .Some(validator) { headers.push(("If-Range", validator.clone())) }
+    }
+    let request = Request { url: what.url.clone(), headers, limits: Limits { connect: .Some(stamina.connect), idle: .Some(stamina.stall) } }
+    let exchange = Http.start(request, cancel) catch { why => fail call_failed(what.url, why, stamina.stall) }
+    defer Http.close(move exchange)
+    let head = Http.answer(mut exchange) catch { why => fail call_failed(what.url, why, stamina.stall) }
+    if head.status == 416 && start > 0 {
+        // A part that is already the whole file, or longer. Start over rather than guess.
+        forget_part(what.into)
+        return .Refused
+    }
+    if head.status >= 400 { fail call_failed(what.url, Error.Status(head.status), stamina.stall) }
+    let place = place_of(what, head, start)?
+    tally.have = place.have
+    tally.total = place.total
+    tally.resumes = place.resumes
+    save(what, stamina, swaps_if_slow && place.resumes, mut exchange, mut tally, on_read)?
+}
+
+/// Where the bytes of an answer go in the file.
+@derive(Copy)
+struct Place {
+    have: u64
+    total: u64
+    resumes: bool
+}
+
+priv fn place_of(what: Download, head: Head, start: u64) -> Place needs { std.sys.Fs } fails { Broke } {
+    let length = digits(head.headers.get("content-length") ?? "") ?? 0
+    let resumed = head.status == 206 && start > 0
+    let takes_ranges = resumed || std.text.eq_ignore_ascii_case(head.headers.get("accept-ranges") ?? "", "bytes")
+    let place = Place { have: 0, total: length, resumes: false }
+    if resumed {
+        let range = head.headers.get("content-range")
+        // Put anywhere but at the part's end, these bytes would make a file that only a digest could catch.
+        if range_start(range ?? "") != .Some(start) {
+            forget_part(what.into)
+            fail Broke.Again("${what.url}: the server resumed from somewhere other than byte $start (${range ?? "no Content-Range"})")
+        }
+        place.have = start
+        place.total = range_total(range ?? "") ?? if length > 0 { start.saturating_add(length) } else { 0 }
+    } else {
+        // A whole new file, of which the part is no beginning. The validator is saved before the first byte, so a run that
+        // is cut short at any point leaves a part a later run can ask about.
+        let _ = (try std.sys.Fs.remove(part_of(what.into))).ok()
+        let folder: Option<str> = try std.path.parent_in(std.path.host_flavor(), what.into)
+        if folder is .Some(folder) { let _ = (try std.sys.Fs.make_dir_all(folder)).ok() }
+        let _ = (try std.sys.Fs.remove(validator_of(what.into))).ok()
+        let validator = head.headers.get("etag")
+        if validator is .None { validator = head.headers.get("last-modified") }
+        if !what.content_addressed && validator is .Some(validator) { let _ = (try std.sys.Fs.write(validator_of(what.into), std.bytes.of_str(validator))).ok() }
+    }
+    let vouched = what.content_addressed || ((try std.sys.Fs.exists(validator_of(what.into))).ok() ?? false)
+    place.resumes = takes_ranges && vouched
+    place
+}
+
+/// How much is read before it is written.
+const WRITE_STEP: u64 = 262_144
+
+/// Puts the answer's bytes behind the part, and the whole file into place.
+priv fn save(what: Download, stamina: Stamina, swaps_if_slow: bool, mut exchange: Exchange, mut tally: Tally, on_read: |u64, u64| -> ()) -> Outcome needs { Http, std.sys.Fs, std.sys.Clock } fails { Broke } {
+    let part = part_of(what.into)
+    let file = std.sys.Fs.open(part, .Append) catch { why => fail Broke.Fatal("could not write $part: ${io_message(why.kind)}") }
+    let result = try append(file, part, what.url, stamina, swaps_if_slow, mut exchange, mut tally, on_read)
+    // On the disk before it gets the file's name: a power cut after the rename would otherwise leave that name on a file of
+    // the right length with nothing in it.
+    if result is .Ok(false) && (try std.sys.Fs.sync(file, .Stable)) is .Err(why) {
+        std.sys.Fs.close_quiet(move file)
+        fail Broke.Fatal("could not write $part: ${io_message(why.kind)}")
+    }
+    let closed = try std.sys.Fs.close(move file)
+    on_read(tally.have, tally.total)
+    let slow = result?
+    if closed.err() is .Some(why) { fail Broke.Fatal("could not write $part: ${io_message(why.kind)}") }
+    if slow { return .Slow }
+    if tally.total > 0 && tally.have < tally.total { fail Broke.Again("the connection closed early") }
+    if tally.total > 0 && tally.have > tally.total {
+        // The part was not a beginning of it after all.
+        forget_part(what.into)
+        tally.have = 0
+        fail Broke.Again("${what.url}: the server sent more than the ${tally.total} bytes it said the file is")
+    }
+    std.sys.Fs.rename(part, what.into) catch { why => fail Broke.Fatal("could not finish writing ${what.into}: ${io_message(why.kind)}") }
+    let _ = (try std.sys.Fs.remove(validator_of(what.into))).ok()
+    .Whole
+}
+
+/// Answers whether it gave up because the connection crawls.
+priv fn append(file: std.os.Fd, part: str, url: str, stamina: Stamina, swaps_if_slow: bool, mut exchange: Exchange, mut tally: Tally, on_read: |u64, u64| -> ()) -> bool needs { Http, std.sys.Fs, std.sys.Clock } fails { Broke } {
+    let buffer = std.bytes.Bytes.new()
+    let window = std.sys.Clock.now()
+    let in_window: u64 = 0
+    let reported = window
+    on_read(tally.have, tally.total)
+    loop {
+        buffer.clear()
+        let read = Http.read(mut exchange, mut buffer, WRITE_STEP) catch { why => fail read_failed(why, stamina.stall) }
+        if read == 0 { return false }
+        std.sys.Fs.write_all(file, buffer.view_of()) catch { why => fail Broke.Fatal("could not write $part: ${io_message(why.kind)}") }
+        tally.have += read
+        tally.got += read
+        in_window += read
+        let now = std.sys.Clock.now()
+        if now - reported >= stamina.report_every {
+            on_read(tally.have, tally.total)
+            reported = now
+        }
+        let spent = now - window
+        if spent >= stamina.slow_window {
+            let rate = in_window.to_f64() / (spent.to_f64() / SECOND.to_f64())
+            let unfinished = tally.total == 0 || tally.have < tally.total
+            if swaps_if_slow && unfinished && rate < stamina.slow_rate.to_f64() { return true }
+            window = now
+            in_window = 0
+        }
+    }
+}
+
+/// A request that brought no file.
+priv fn call_failed(url: str, why: Error, stall: u64) -> Broke {
+    match why {
+        .Cancelled => .Cancelled,
+        .Timeout(.Idle | .Total) => .Again("$url: ${quiet_for(stall)}"),
+        _ => if why.is_passing() { .Again("$url: ${why.message()}") } else { .Fatal("$url: ${why.message()}") },
+    }
+}
+
+/// A body that stopped arriving.
+priv fn read_failed(why: Error, stall: u64) -> Broke {
+    match why {
+        .Cancelled => .Cancelled,
+        .Timeout(_) => .Again(quiet_for(stall)),
+        _ => .Again("the connection broke (${why.message()})"),
+    }
+}
+
+priv fn quiet_for(stall: u64) -> str {
+    if stall >= SECOND { "nothing arrived for ${stall / SECOND} seconds" } else { "nothing arrived for ${stall / 1_000_000} ms" }
+}
+
+priv fn gave_up(into: str, why: str, tally: Tally, tries: u32) -> str {
+    let have = human_bytes(tally.have)
+    let reached = if tally.total > 0 { "$have of ${human_bytes(tally.total)}" } else { have }
+    let attempts = if tries == 1 { "1 attempt" } else { "$tries attempts" }
+    let next = if tally.resumes && tally.have > 0 { "; running it again continues from there" } else { "" }
+    "the download of ${name_of(into)} stopped at $reached after $attempts: $why$next"
+}
+
+/// `10.0 KB`, in steps of a thousand.
+priv fn human_bytes(bytes: u64) -> str {
+    let units = ["KB", "MB", "GB", "TB"]
+    if bytes < 1000 { return "$bytes bytes" }
+    let value = bytes.to_f64() / 1000.0
+    let unit: u64 = 0
+    while value >= 1000.0 && unit < 3 {
+        value /= 1000.0
+        unit += 1
+    }
+    "${std.text.fmt_f64_fixed_ties_even(value, 1)} ${units[unit]}"
+}
+
+/// Waits before the next attempt.
+priv fn rest(time: u64, cancel: Cancel) needs { std.sys.Clock } fails { Stopped } {
+    let left = time
+    // allow(product-polling): the backoff before the next try, in slices so that a cancel is heard.
+    loop {
+        if cancel.is_cancelled() { fail Stopped.Cancelled }
+        if left == 0 { return }
+        let step = std.num.min(left, LOOKUP_SLICE_MS * 1_000_000)
+        std.sys.Clock.sleep(std.time.nanos(step))
+        left -= step
+    }
+}
+
+priv fn name_of(path: str) -> str { (try std.path.file_name_in(std.path.host_flavor(), path)).ok() ?? "" }
+
+/// Where the bytes of `into` go until they are whole.
+pub fn part_of(into: str) -> str { "$into.part" }
+
+/// Where the validator (`ETag` or `Last-Modified`) of the file a part belongs to is kept.
+fn validator_of(into: str) -> str { "$into.part.validator" }
+
+/// The file `path` is a download of: itself, or the one its part or its validator is on the way to.
+pub fn whole_of(path: str) -> str {
+    let whole = path.strip_suffix(".validator") ?? path.clone()
+    whole.strip_suffix(".part") ?? path.clone()
+}
+
+/// How many bytes of `into` are on disk already: the whole file, or its part.
+pub fn on_disk(into: str) -> u64 needs { std.sys.Fs } { length_of(into) ?? length_of(part_of(into)) ?? 0 }
+
+priv fn length_of(path: str) -> Option<u64> needs { std.sys.Fs } {
+    if (try std.sys.Fs.stat(path)).ok() is .Some(stat) { .Some(stat.len) } else { .None }
+}
+
+priv fn forget_part(into: str) needs { std.sys.Fs } {
+    let _ = (try std.sys.Fs.remove(part_of(into))).ok()
+    let _ = (try std.sys.Fs.remove(validator_of(into))).ok()
+}
+
+/// What `Content-Range: bytes 100-199/500` says the whole file is. None when it does not know or makes no sense.
+pub fn range_total(header: str) -> Option<u64> {
+    let range = header.trim().strip_prefix("bytes ") ?? return .None
+    let at = last_of(range, '/') ?? return .None
+    digits(range[at + 1..].trim())
+}
+
+/// The first byte that `Content-Range: bytes 100-199/500` carries.
+fn range_start(header: str) -> Option<u64> {
+    let range = header.trim().strip_prefix("bytes ") ?? return .None
+    let start = before(range, "-")
+    if start.len() == range.len() { .None } else { digits(start.trim()) }
+}
+
+/// How to ask for the rest of what is on disk: the byte to start at, and the validator to send with it. A part of a URL
+/// that can change is good for nothing without one, since the rest of another version could be glued onto it.
+pub fn resume_from(part_length: u64, validator: Option<str>, content_addressed: bool) -> (u64, Option<str>) {
+    if part_length == 0 { return (0, .None) }
+    let known = (validator ?? "").trim()
+    if known.len() > 0 { return (part_length, .Some(known)) }
+    if content_addressed { (part_length, .None) } else { (0, .None) }
+}

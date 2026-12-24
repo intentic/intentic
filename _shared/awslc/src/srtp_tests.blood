@@ -1,0 +1,90 @@
+/// Known answers for the ciphers under SRTP, from the RFCs' own text.
+namespace awslc.srtp
+
+priv fn hex(text: str) -> Vec<u8> { std.enc.hex_decode_vec(text) ?? [] }
+
+priv fn nonce_of(text: str) -> [u8; 12] {
+    let out: [u8; 12] = [0; 12]
+    let bytes = hex(text)
+    for i in 0u64..12 { out[i] = bytes[i] }
+    out
+}
+
+test "AES-128 in counter mode gives RFC 3711's keystream (B.2), and gives the same back" {
+    provide { Native } {
+        let key: [u8; 16] = [0; 16]
+        let counter: [u8; 16] = [0; 16]
+        let bytes = hex("2B7E151628AED2A6ABF7158809CF4F3C")
+        let block = hex("F0F1F2F3F4F5F6F7F8F9FAFBFCFD0000")
+        for i in 0u64..16 {
+            key[i] = bytes[i]
+            counter[i] = block[i]
+        }
+        let ctr = Ctr.new(key)
+        defer Ctr.free(move ctr)
+        let stream: Vec<u8> = Vec.filled(48, 0u8)
+        ctr.apply(counter, mut stream)
+        assert std.enc.hex_str(stream) == "e03ead0935c95e80e166b16dd92b4eb4d23513162b02d0f72a43a2fe4a5f97ab41e95b3bb0a2e8dd477901e4fca894c0"
+        ctr.apply(counter, mut stream)
+        assert stream == Vec.filled(48, 0u8)
+        // The counter carries out of its last byte: 0xfeff blocks on, the RFC says what comes.
+        counter[14] = 0xfe
+        counter[15] = 0xff
+        ctr.apply(counter, mut stream)
+        assert std.enc.hex_str(stream) == "ec8cdf7398607cb0f2d21675ea9ea1e4362b7c3c6773516318a077d7fc5073ae6a2cc3787889374fbeb4c81b17ba6c44"
+    }
+}
+
+test "HMAC-SHA1 gives RFC 2202's answers, however the message is split, one after another" {
+    provide { Native } {
+        let short = HmacSha1.new(Vec.filled(20, 0x0bu8))
+        defer HmacSha1.free(move short)
+        assert std.enc.hex_str(short.of("Hi There", "")) == "b617318655057264e28bc0b6fb378c8ef146be00"
+        assert std.enc.hex_str(short.of("", "Hi There")) == "b617318655057264e28bc0b6fb378c8ef146be00"
+        let jefe = HmacSha1.new("Jefe")
+        defer HmacSha1.free(move jefe)
+        assert std.enc.hex_str(jefe.of("what do ya want ", "for nothing?")) == "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"
+        let long = HmacSha1.new(Vec.filled(80, 0xaau8))
+        defer HmacSha1.free(move long)
+        assert std.enc.hex_str(long.of("Test Using Larger Than Block-Size Key - Hash Key First", "")) == "aa4ae5e15272d00e95705637ce8a3b55ed402112"
+        let empty = HmacSha1.new("")
+        defer HmacSha1.free(move empty)
+        assert empty.of("a", "") != short.of("a", "")
+    }
+}
+
+test "AES-GCM seals RFC 7714's packets under both key sizes, and opens nothing that was touched" {
+    provide { Native } {
+        let nonce = nonce_of("51753c6580c2726f20718414")
+        let aad = hex("8040f17b8041f8d35501a0b2")
+        let plain = "Gallia est omnis divisa in partes tres"
+        let key: Vec<u8> = [i.to_u8() for i in 0u64..32]
+        let sealed: [str; 2] = [
+            "f24de3a3fb34de6cacba861c9d7e4bcabe633bd50d294e6f42a5f47a51c7d19b36de3adf8833899d7f27beb16a9152cf765ee4390cce",
+            "32b1de78a822fe12ef9f78fa332e33aab18012389a58e2f3b50b2a0276ffae0f1ba63799b87b7aa3db36dfffd6b0f9bb7878d7a76c13",
+        ]
+        for i in 0u64..2 {
+            let gcm = Gcm.new(key[..16 + 16 * i])
+            defer Gcm.free(move gcm)
+            let buffer: Vec<u8> = []
+            buffer.push_str(plain)
+            for _ in 0u64..16 { buffer.push(0) }
+            gcm.seal(nonce, aad, mut buffer)
+            assert std.enc.hex_str(buffer) == sealed[i]
+            let copy = buffer.clone()
+            assert gcm.open(nonce, aad, mut copy)
+            assert std.enc.hex_str(copy[..plain.len()]) == std.enc.hex_str(plain)
+            for at in 0..buffer.len() {
+                let bad = buffer.clone()
+                bad[at] = bad[at] ^ 1
+                assert !gcm.open(nonce, aad, mut bad)
+            }
+            assert !gcm.open(nonce, aad[1..], mut buffer)
+        }
+        // A packet shorter than its tag is not one.
+        let gcm = Gcm.new(key[..16])
+        defer Gcm.free(move gcm)
+        let short: Vec<u8> = Vec.filled(15, 0u8)
+        assert !gcm.open(nonce, aad, mut short)
+    }
+}

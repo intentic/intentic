@@ -1,0 +1,87 @@
+/// What a target says when it is ready, and what of it the source goes by.
+namespace ic.sandbox.device_move
+
+/// The warm move's version, as the target's go-ahead offers it.
+const WARM_VERSION: u64 = 1
+
+/// What the target's go-ahead asks for and offers.
+@derive(Eq, Show)
+struct Offer {
+    /// It could not make the image: it has to ride along.
+    needs_image: bool = false
+    /// It runs another processor: the Nix store stays behind ([[leaves_nix_behind]]).
+    fresh_nix: bool = false
+    warm: bool = false
+    /// It takes a source back whose connection broke after the last byte, and tells it what became of the sandbox.
+    again: bool = false
+    /// The move that left the copy the target keeps of this sandbox, and the volumes of it that are there.
+    base_move: Option<str> = .None
+    base: Vec<str> = []
+}
+
+/// A target from before the warm move offers nothing, and gets the cold one.
+fn Offer.read(ready: std.json.Value) -> Offer {
+    let asked = Offer {
+        needs_image: ic.json.flag(ready, "/needImage") == .Some(true),
+        fresh_nix: ic.json.flag(ready, "/freshNix") == .Some(true),
+        again: ic.json.flag(ready, "/again") == .Some(true),
+    }
+    if (ic.json.count(ready, "/warm") ?? 0) < WARM_VERSION { return asked }
+    Offer {
+        warm: true,
+        base_move: ic.json.text(ready, "/base/move"),
+        base: texts(ready, "/base/volumes"),
+        ..asked
+    }
+}
+
+/// The texts of a list.
+fn texts(v: std.json.Value, path: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for one in ic.json.list(v, path) { if ic.json.text(one, "") is .Some(text) { found.push(text) } }
+    found
+}
+
+/// The copy a target keeps of a sandbox that moved away from it.
+@derive(Eq, Show)
+struct Kept {
+    moved: ic.engine.moves.Moved
+    move_id: str
+    /// The volumes that are planned to come and still there.
+    volumes: Vec<str>
+}
+
+/// The target's go-ahead. A source from before the warm move reads its first three words alone.
+fn go_ahead(needs_image: bool, fresh_nix: bool, kept: Option<Kept>) -> std.json.Value {
+    let said: Vec<(str, std.json.Value)> = [
+        ("ready", ic.json.bool(true)),
+        ("needImage", ic.json.bool(needs_image)),
+        ("freshNix", ic.json.bool(fresh_nix)),
+        ("warm", ic.json.num(WARM_VERSION)),
+        ("again", ic.json.bool(true)),
+    ]
+    if kept is .Some(kept) {
+        said.push(("base", ic.json.object([
+            ("move", ic.json.str(kept.move_id)), ("volumes", ic.json.strings(kept.volumes)),
+        ])))
+    }
+    ic.json.object(said)
+}
+
+/// The newest copy that this computer keeps of `slug` from a move away, recorded with its move and within its days. Its
+/// volumes are those that are planned to come and among `here`; with none of them there is no copy.
+fn kept_copy(journal: ic.engine.moves.Journal, slug: str, now: u64, planned: [str], here: [str]) -> Option<Kept> {
+    let newest: Option<Kept> = .None
+    for moved in journal.moved {
+        if moved.removed || moved.slug != slug || moved.from != ic.engine.moves.DEVICE_FROM || moved.remove_after <= now { continue }
+        let .Some(move_id) = moved.move_id.clone() else { continue }
+        if newest is .Some(known) && known.moved.at > moved.at { continue }
+        newest = .Some(Kept { moved: moved.clone(), move_id, volumes: [] })
+    }
+    let kept = newest?
+    kept.volumes = [
+        volume.clone() for volume in planned
+        if kept.moved.volumes.contains(volume) && here.any({ one => one == volume })
+    ]
+    if kept.volumes.is_empty() { .None } else { .Some(kept) }
+}

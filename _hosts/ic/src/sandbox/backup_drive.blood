@@ -1,0 +1,257 @@
+/// BACKUPS ONTO A DRIVE.
+///
+/// The daily backup goes into the repository a sandbox keeps ([[ic.sandbox.backup_repo]]), by default this machine's own
+/// disk: the very disk an OS reinstall or a dead drive takes with it. `ic sandbox backup --to <folder>` is the copy that
+/// leaves: one run, into `<folder>/intentic-backups/<slug>/repo`, a restic repository opened with the sandbox's usual
+/// backup key, beside an index `sandbox.json` that says whose it is without the key (`ic sandbox backups-in <folder>`
+/// reads them, on a fresh machine too). It never becomes the daily target and never moves the daily marker: the next
+/// daily run goes where it went before. The folder must exist; what is under it ic makes, since a folder that exists is
+/// a drive that is mounted.
+///
+/// With `--all` every sandbox this side keeps goes, running or stopped, one after another, a failure of one not stopping
+/// the rest. Each snapshot carries the at-rest key and the sandbox's definition sealed inside
+/// ([[ic.sandbox.backup_seal]]), so the drive and the recovery kit ([[ic.sandbox.backup_kit]]) are the whole of what
+/// bringing them back needs: `backup-restore <slug> --repo <folder>/intentic-backups/<slug>/repo --create`.
+namespace ic.sandbox.backup_drive
+
+const DRIVE_DIR: str = "intentic-backups"
+const INDEX_FORMAT: str = "intentic-backup-index/1"
+const INDEX_FILE: str = "sandbox.json"
+
+/// More than an index ever is. A drive is somebody else's to fill.
+const INDEX_MOST: u64 = 64 * 1024
+
+fn drive_dir(folder: str, slug: str) -> str { ic.files.join(ic.files.join(folder, DRIVE_DIR), slug) }
+
+fn drive_repo(folder: str, slug: str) -> str { ic.files.join(drive_dir(folder, slug), "repo") }
+
+/// Who a drive backup is of, as its index says it: never a secret.
+struct Identity {
+    name: Option<str> = .None
+    platform_id: Option<str> = .None
+    sandbox_id: Option<str> = .None
+}
+
+/// The index beside a drive backup.
+fn index_body(slug: str, who: Identity, side: str, at: u64, taken: ic.sandbox.backup.Taken) -> std.json.Value {
+    ic.json.object([
+        ("format", ic.json.str(INDEX_FORMAT)),
+        ("slug", ic.json.str(slug)),
+        ("name", ic.json.maybe(who.name)),
+        ("platformId", ic.json.maybe(who.platform_id)),
+        ("sandboxId", ic.json.maybe(who.sandbox_id)),
+        ("side", ic.json.str(side)),
+        ("icVersion", ic.json.str(ic.VERSION)),
+        ("at", ic.json.num(at)),
+        ("snapshot", ic.json.str(taken.snapshot)),
+        ("bytes", number_or_null(taken.bytes)),
+    ])
+}
+
+priv fn number_or_null(n: Option<u64>) -> std.json.Value { match n { .Some(m) => ic.json.num(m), .None => .Null } }
+
+/// The progress line a restic status line becomes.
+fn progress_line(slug: str, status: std.json.Value) -> std.json.Value {
+    let percent = match ic.json.number(status, "/percent_done") {
+        .Some(share) => std.json.Value.from_f64(share),
+        .None => std.json.Value.Null,
+    }
+    ic.json.object([
+        ("slug", ic.json.str(slug)),
+        ("phase", ic.json.str("backing-up")),
+        ("percent", percent),
+        ("bytesDone", number_or_null(ic.json.count(status, "/bytes_done"))),
+        ("bytesTotal", number_or_null(ic.json.count(status, "/total_bytes"))),
+    ])
+}
+
+/// The sandboxes `--all` takes: every one listed here, never a runner (its /work mirrors its parent's git) nor one
+/// another side of this computer keeps while it looks after it.
+fn all_targets(listed: [str], theirs: (str) -> bool) -> Vec<str> {
+    let slugs: Vec<str> = []
+    for slug in listed {
+        if !slug.starts_with("runner-") && !slugs.contains(slug) && !theirs(slug) { slugs.push(slug.clone()) }
+    }
+    slugs
+}
+
+priv fn identity_of(slug: str) -> Identity needs { ic.sandbox.Look, awslc.Native } {
+    let who = Identity {}
+    for (_, name) in ic.sandbox.loopback.display_names([slug.clone()]) { who.name = name.clone() }
+    for container in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        let .Some(printed) = ic.docker.inspect(container, "{{json .}}") else { continue }
+        let .Some(inspected) = ic.json.parse(printed) else { continue }
+        who.platform_id = ic.sandbox.loopback.platform_id(container, inspected)
+        who.sandbox_id = ic.sandbox.loopback.addressing(inspected).sandbox_id.clone()
+        break
+    }
+    who
+}
+
+/// `ic sandbox backup [<slug> | --all] --to <folder> [--json]`.
+pub fn run_to(slug: Option<str>, all: bool, folder: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let folder = ic.files.absolute(folder)?
+    if !ic.files.is_dir(folder) {
+        fail ic.Fail { said: ic.ui.explain(
+            "Nothing was backed up: $folder does not exist.",
+            .Some("ic never makes the folder a drive backup goes into: one that is missing is a drive that is not mounted."),
+            .Some("plug the drive in, then run this again."),
+        ) }
+    }
+    let slugs = if all {
+        let listed: Vec<str> = [seen.slug.clone() for seen in ic.sandbox.listing.seen()?]
+        all_targets(listed, { name => ic.sandbox.side.unattended(name) is .Theirs { .. } })
+    } else {
+        let one: Vec<str> = [ic.sandbox.resolve_slug(slug, "ic sandbox backup")?]
+        one
+    }
+    let ok = 0u64
+    let failed = 0u64
+    for name in slugs {
+        let answer: Vec<(str, std.json.Value)> = [("slug", ic.json.str(name))]
+        match (try one(name, folder, json)) {
+            .Ok(.Some(snapshot)) => {
+                ok += 1
+                let repo = drive_repo(folder, name)
+                if !json { ic.ui.Screen.done("Backed up $name (snapshot $snapshot) to $repo.") }
+                answer.append_move([
+                    ("result", ic.json.str("done")),
+                    ("snapshot", ic.json.str(snapshot)),
+                    ("repo", ic.json.str(repo)),
+                ])
+            },
+            .Ok(.None) => {
+                if !json { ic.ui.Screen.quiet("No backup of $name this time: $BUSY.") }
+                answer.append_move([("result", ic.json.str("skipped")), ("reason", ic.json.str(BUSY))])
+            },
+            .Err(e) => {
+                failed += 1
+                if !json { ic.ui.Screen.warn("$name was not backed up: ${e.said}") }
+                answer.append_move([("result", ic.json.str("failed")), ("reason", ic.json.str(e.said))])
+            },
+        }
+        // The `--json` answer, a line per sandbox the machine agent passes on.
+        if json { ic.ui.Screen.line(jsonx.encode(ic.json.object(move answer))) }
+    }
+    if all && json {
+        ic.ui.Screen.line(jsonx.encode(ic.json.object([
+            ("done", ic.json.bool(true)),
+            ("ok", ic.json.num(ok)),
+            ("failed", ic.json.num(failed)),
+        ])))
+    }
+    if !all && failed > 0 { fail ic.Fail { said: "the backup did not finish." } }
+}
+
+const BUSY: str = "another ic run is working on it"
+
+/// The folder a sandbox's repository is in on the drive, made. restic writes there as root and then hands every file in
+/// it to this user, so none of the folders ic makes under the one it was given may be a link that leads elsewhere: what
+/// is on a drive or a share may have been put there by somebody else.
+priv fn made_on(folder: str, slug: str) -> str needs { std.sys.Fs } fails { ic.Fail } {
+    let at = folder.clone()
+    for name in [DRIVE_DIR, "$slug", "repo"] {
+        at = ic.files.join(at, name)
+        if (try std.sys.Fs.lstat(at)) is .Err(e) && e.kind is .NotFound {
+            if (try std.sys.Fs.create_dir(at)) is .Err(e) { fail ic.Fail { said: "$at: ${bounded.words(e.kind)}" } }
+        }
+        let plain = (try std.sys.Fs.lstat(at)) is .Ok(stat) && stat.kind is .Dir
+        if !plain {
+            fail ic.Fail {
+                said: "$at is not a folder of its own (it is a link or a file), so ic does not write a backup there. Take it away, or back up into another folder.",
+            }
+        }
+    }
+    at
+}
+
+/// One sandbox's backup onto the drive: its snapshot, or `.None` when another run has the sandbox.
+priv fn one(slug: str, folder: str, json: bool) -> Option<str> needs { ic.Device } fails { ic.Fail } {
+    let held = match move (ic.sandbox.lock.hold(slug, .Skip)?) {
+        .Some(lock) => lock,
+        .None => return .None,
+    }
+    defer held.release()
+    let dir = made_on(folder, slug)?
+    let log = ic.logfile.Log.create_named("backup", "drive-$slug")?
+    defer log.close()
+    let repo = ic.sandbox.backup.Repo {
+        location: .Folder { path: dir.clone() },
+        key: ic.sandbox.backup.ensure_key(slug)?,
+    }
+    ic.sandbox.backup.open_one_off(slug, repo, log)?
+    let last_said = 0u64
+    let taken = ic.sandbox.backup.take_into(slug, "drive", repo, log, true, { status =>
+        let now = ic.util.now_ms()
+        if json && now.saturating_sub(last_said) >= 2_000 {
+            last_said = now
+            ic.ui.Screen.line(jsonx.encode(progress_line(slug, status)))
+        }
+    })?
+    let at = ic.util.now_ms()
+    let index = index_body(slug, identity_of(slug), ic.sandbox.side.here().wire(), at, taken)
+    let file = ic.files.join(drive_dir(folder, slug), INDEX_FILE)
+    if (try ic.files.replace(file, jsonx.pretty(index))) is .Err(e) {
+        fail ic.Fail { said: "$file: ${bounded.words(e.kind)}" }
+    }
+    // The stamp the listing reads. Without it the listing says less; the backup is no worse for it.
+    let _made = try std.sys.Fs.make_dir_all(ic.sandbox.backup.backups_dir(slug))
+    let stamp = ic.sandbox.backup.last_full_body(at, dir, .Some(taken.snapshot.clone()))
+    let _written = try ic.files.replace(ic.sandbox.backup.last_drive_path(slug), stamp)
+    // Last, so whatever stopped before it left the older one there too.
+    ic.sandbox.backup.forget_old(slug, repo, log)
+    .Some(taken.snapshot.clone())
+}
+
+/// What an index says, with whether this machine holds the key that opens it and a sandbox of that slug. `.None` for a
+/// file that is no index of ic's.
+fn found_row(index: std.json.Value, key_here: bool, sandbox_here: bool) -> Option<std.json.Value> {
+    let slug = index_slug(index)?
+    let row = ic.json.members(index, "")
+    row.retain({ field => field.0 != "keyHere" && field.0 != "sandboxHere" })
+    row.append_move([("keyHere", ic.json.bool(key_here)), ("sandboxHere", ic.json.bool(sandbox_here))])
+    if slug.len() == 0 { .None } else { .Some(ic.json.object(move row)) }
+}
+
+/// Whose index it is. It becomes a file's name and a container's, so nothing else than a slug is taken.
+priv fn index_slug(index: std.json.Value) -> Option<str> {
+    let slug = ic.json.text(index, "/slug")?
+    if ic.json.text(index, "/format") == .Some(INDEX_FORMAT) && ic.sandbox.is_slug(slug) { .Some(slug) } else { .None }
+}
+
+/// `ic sandbox backups-in <folder> [--json]`: the drive backups a folder holds. Read only, no key needed.
+pub fn list_in(folder: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let root = ic.files.join(folder, DRIVE_DIR)
+    let rows: Vec<(str, std.json.Value)> = []
+    for entry in ic.files.list(root) {
+        let file = ic.files.join(ic.files.join(root, entry.name), INDEX_FILE)
+        let .Ok(bytes) = try std.sys.Fs.read_regular_bounded(file, INDEX_MOST) else { continue }
+        let .Some(index) = ic.json.parse(std.text.from_utf8_lossy(bytes.view_of())) else { continue }
+        let .Some(slug) = index_slug(index) else { continue }
+        let key_here = ic.files.is_file(ic.sandbox.backup.key_path(slug))
+        let here = ic.docker.container_exists(ic.sandbox.container_of(slug))
+            || ic.docker.container_exists(ic.sandbox.parked_of(slug))
+        if found_row(index, key_here, here) is .Some(row) { rows.push((slug, row)) }
+    }
+    rows.sort_by({ a, b => a.0.cmp(b.0) })
+    if json {
+        for (_, row) in rows { ic.ui.Screen.line(jsonx.encode(row)) }
+        return
+    }
+    if rows.len() == 0 {
+        ic.ui.Screen.quiet("$folder holds no sandbox backups.")
+        return
+    }
+    ic.ui.Screen.report("intentic · backups on a drive", .Some(root.clone()))
+    let items: Vec<ic.ui.Item> = []
+    for (slug, row) in rows {
+        let key = if ic.json.flag(row, "/keyHere") == .Some(true) { "key here" } else { "needs its key (open the recovery kit)" }
+        let snapshot = ic.util.visible(ic.json.text(row, "/snapshot") ?? "?")
+        items.push(ic.ui.item(.Ok, ic.util.visible(ic.json.text(row, "/name") ?? slug), "$slug · snapshot $snapshot · $key"))
+    }
+    ic.ui.Screen.items(items)
+    ic.ui.Screen.later([
+        ("bring one back", "ic sandbox backup-restore <slug> --snapshot latest --repo $root/<slug>/repo --create"),
+    ])
+}

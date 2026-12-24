@@ -1,8 +1,8 @@
 package dev.intentic.app.core
 
 /**
- * The numbers [Core.row] answers with. The core holds the same ones (`src/conversation/row.rs` for the view kinds,
- * `src/render/mod.rs` for the span kinds), and a change there is a change here.
+ * The numbers [Core.row] answers with. The core holds the same ones (`src/conversation/row.blood` for the view kinds,
+ * `src/render/spans.blood` for the span kinds), and a change there is a change here.
  */
 object Spans {
     // A row's view kind: the first int of its answer.

@@ -1,0 +1,208 @@
+/// The domains sandboxes have of their own (2026-12-24): which sandbox `dev.acme.com` and the names under it reach, and the
+/// certificate each is shown with. A minted name carries its sandbox's id, so ownership there is a parse and never a registry.
+/// An own domain carries none, so it is the one address this edge looks up. The platform, which checked the domain and ordered
+/// its certificate, lists them all (`GET /api/ingress/domains` under the platform token). Each edge machine asks every
+/// `REFRESH`, answered 304 while nothing changed, and holds the list in memory.
+///
+/// The list is also kept on disk beside the wildcard certificate, for the same reason: an edge that restarts while the api is
+/// down still serves the domains it last knew. An ask that fails keeps what is held, and a platform from before the route (404)
+/// is asked again rarely and never warned about.
+///
+/// Nothing here asks: `question` says what to, and what came of it goes to `heard`.
+namespace ingress.own_domains
+
+/// How long a domain just attached, moved or removed may take to be known here.
+priv const REFRESH: u64 = 30_000_000_000
+
+/// A platform from before the route answers 404; it is not asked again for this long.
+priv const UNSERVED_FOR: u64 = 600_000_000_000
+
+/// For the whole answer.
+priv const PATIENCE: u64 = 20_000_000_000
+
+/// A chain and a key are about 6 kB, so this is some ten thousand domains.
+priv const ANSWER_BYTES: u64 = 67_108_864
+
+/// One domain as the platform lists it, its certificate and key each PEM. Nothing logs either.
+@derive(Eq, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Listed { pub domain: str, pub sandbox_id: str, pub certificate: str, pub private_key: str }
+
+@derive(jsonx.Json)
+priv struct Listing { domains: Vec<Listed> }
+
+/// The platform the list comes from.
+@derive(Eq, Show)
+pub struct Source { pub url: str, pub token: str }
+
+/// A domain served here, and the digest of what it is shown with, so that a list with one change loads one certificate.
+priv struct Attached { own: tunnel.OwnDomain, pair: [u8; 32] }
+
+/// Every own domain this edge serves.
+pub struct OwnDomains {
+    priv key: std.crypto.SipKey
+    priv held: std.SecureMap<str, Attached>
+    priv source: Option<Source> = .None
+    priv cache: Option<Cache> = .None
+    /// The version of the list held, as the platform named it.
+    priv version: str = ""
+    priv again_in: u64 = REFRESH
+}
+
+/// None, and nobody to ask for any.
+pub fn OwnDomains.new(key: std.crypto.SipKey) -> OwnDomains { OwnDomains { key, held: std.SecureMap.with_key(key) } }
+
+/// Serves the domains kept on disk, and has `question` ask `source` for the ones there are now.
+pub fn OwnDomains.begin(mut o: OwnDomains, source: Source, cache: Option<Cache>, shown: awslc.tls.Certificates)
+needs { std.sys.Fs, awslc.Native, awslc.tls.Native, ingress.log.Log } {
+    o.source = .Some(source.clone())
+    o.cache = cache.clone()
+    let .Some(kept) = cache else { return }
+    match (try kept.read()) {
+        .Ok(.Some(listed)) => {
+            o.replace(listed, shown)
+            ingress.log.info("serving the own domains kept on disk until the platform answers", [ingress.log.count("domains", o.len())])
+        },
+        .Ok(.None) => (),
+        .Err(unfit) => ingress.log.warn("passing over the own domains kept on disk", [ingress.log.bare("file", kept.path), ingress.log.text("error", unfit.why)]),
+    }
+}
+
+pub fn OwnDomains.len(o: OwnDomains) -> u64 { o.held.len() }
+
+/// The minted name a host under an own domain stands for, whose id says which sandbox; `None` for any other host.
+pub fn OwnDomains.canonical(o: OwnDomains, host: str) -> Option<str> {
+    if o.held.is_empty() { return .None }
+    let name: str = tunnel.host_name(host)
+    // The domain itself before the one it is a name under: `dev.acme.com` may be one sandbox's and `acme.com` another's.
+    if o.held.get_view_str(name) is .Some(exact) { return exact.own.canonical(name) }
+    let .Ok(parts) = (try name.split_once(".")) else { return .None }
+    if o.held.get_view_str(parts.after) is .Some(above) { above.own.canonical(name) } else { .None }
+}
+
+/// What the platform is asked, when there is one.
+pub fn OwnDomains.question(o: OwnDomains) -> Option<ingress.calls.Question> {
+    let .Some(source) = o.source else { return .None }
+    .Some(ingress.calls.Question {
+        url: "${ingress.calls.base_of(source.url)}/api/ingress/domains", authorization: "Bearer ${source.token}", held: o.version.clone(),
+        most: ANSWER_BYTES, patience: PATIENCE,
+    })
+}
+
+/// How long until it is asked again, from when the last answer came.
+pub fn OwnDomains.again_in(o: OwnDomains) -> u64 { o.again_in }
+
+/// A list to be kept on disk.
+pub struct Keeping { priv cache: Cache, priv domains: Vec<Listed> }
+
+/// The platform's answer. Answers what is to be kept on disk.
+pub fn OwnDomains.heard(mut o: OwnDomains, outcome: ingress.calls.Outcome, shown: awslc.tls.Certificates) -> Option<Keeping>
+needs { awslc.Native, awslc.tls.Native, ingress.log.Log } {
+    o.again_in = REFRESH
+    let why: str = match outcome {
+        .Answered { status: 304, .. } | .Headed { status: 304, .. } => return .None,
+        .Answered { status: 404, .. } | .Headed { status: 404, .. } => {
+            ingress.log.debug("the platform lists no own domains yet", [])
+            o.again_in = UNSERVED_FOR
+            return .None
+        },
+        .Answered { status, body, etag } if ingress.calls.is_success(status) => match (try jsonx.decode<Listing>(body)) {
+            .Ok(listing) => {
+                o.replace(listing.domains, shown)
+                o.version = etag.clone()
+                ingress.log.info("the own domains changed", [ingress.log.count("domains", o.len())])
+                let .Some(cache) = o.cache else { return .None }
+                return .Some(Keeping { cache: cache.clone(), domains: listing.domains.clone() })
+            },
+            .Err(bad) => "the answer is no list of domains: $bad",
+        },
+        .Headed { status, why } if ingress.calls.is_success(status) => "reading the own domains: $why",
+        .Answered { status, .. } | .Headed { status, .. } => "the platform answered ${ingress.calls.status_line(status)}",
+        .Failed(why) => why.clone(),
+        .TimedOut => "the platform did not answer in ${PATIENCE / 1_000_000_000}s",
+    }
+    ingress.log.warn("the own domains could not be read; keeping the ones held", [ingress.log.text("error", why)])
+    .None
+}
+
+/// Takes a whole list in place of the one held, and `shown` with it. A certificate that does not load leaves its domain with the
+/// one it had, or out when it had none, and the rest still stand.
+fn OwnDomains.replace(mut o: OwnDomains, listed: [Listed], shown: awslc.tls.Certificates) needs { awslc.Native, awslc.tls.Native, ingress.log.Log } {
+    let held: std.SecureMap<str, Attached> = std.SecureMap.with_key(o.key)
+    for one in listed {
+        let domain: str = tunnel.host_name(one.domain)
+        let pair: [u8; 32] = awslc.sha256("${one.certificate}\n${one.private_key}")
+        let before: Option<[u8; 32]> = if o.held.get_view_str(domain) is .Some(known) { .Some(known.pair) } else { .None }
+        if before != .Some(pair) {
+            if (try show(domain, one, shown)).err() is .Some(refused) {
+                let why: ingress.log.Field = ingress.log.text("error", refused.why)
+                if before is .Some(kept) {
+                    ingress.log.error("an own domain's certificate does not load; keeping the one held", [ingress.log.bare("domain", domain), why])
+                    pair = kept
+                } else {
+                    ingress.log.error("an own domain's certificate does not load; not serving it", [ingress.log.bare("domain", domain), why])
+                    continue
+                }
+            }
+        }
+        let own: tunnel.OwnDomain = tunnel.OwnDomain { domain: domain.clone(), sandbox_id: one.sandbox_id.clone() }
+        held.insert(domain, Attached { own, pair })
+    }
+    for domain in o.held.keys_view() {
+        if !held.contains_str(domain) {
+            shown.present_no_more(domain)
+            shown.present_no_more("*.$domain")
+        }
+    }
+    o.held = held
+}
+
+priv struct Unshown { why: str }
+
+/// Has the domain and one label under it presented with its certificate.
+priv fn show(domain: str, one: Listed, shown: awslc.tls.Certificates) needs { awslc.tls.Native } fails { Unshown } {
+    let slot: awslc.tls.CertificateSlot = awslc.tls.CertificateSlot.new()
+    defer slot.release()
+    slot.replace(one.certificate, one.private_key) catch { refused => fail Unshown { why: refused.message() } }
+    // The longer name first: one that is too long leaves nothing behind.
+    for name in ["*.$domain", domain.clone()] { shown.present_for(name, slot) catch { refused => fail Unshown { why: refused.message } } }
+}
+
+/// The format a kept list is written in; a file in any other is passed over.
+priv const KEPT_VERSION: u32 = 1
+
+@derive(jsonx.Json)
+priv struct Kept {
+    version: u32
+    /// The api the list came from: a file another platform's edge left is not this edge's.
+    source: str
+    domains: Vec<Listed>
+}
+
+/// The file the list is kept in, and the api it is kept for.
+@derive(Eq, Show)
+pub struct Cache { pub path: str, priv source: str }
+
+pub fn Cache.new(path: str, source: str) -> Cache { Cache { path: path.clone(), source: ingress.calls.base_of(source) } }
+
+/// The kept list, when it is this edge's. No file is `None`.
+priv fn Cache.read(c: Cache) -> Option<Vec<Listed>> needs { std.sys.Fs } fails { ingress.kept.Unfit } {
+    let .Some(bytes) = ingress.kept.read(c.path)? else { return .None }
+    let kept: Kept = jsonx.decode<Kept>(bytes) catch { bad => fail ingress.kept.Unfit { why: "the file is not a kept list: $bad" } }
+    if kept.version != KEPT_VERSION { fail ingress.kept.Unfit { why: "the file is in format ${kept.version}, not $KEPT_VERSION" } }
+    if kept.source != c.source { fail ingress.kept.Unfit { why: "the file holds a list from ${kept.source}, not from ${c.source}" } }
+    .Some(kept.domains)
+}
+
+pub fn Keeping.store(k: Keeping) needs { std.sys.Fs } fails { std.sys.IoError } {
+    ingress.kept.write(k.cache.path, jsonx.encode(Kept { version: KEPT_VERSION, source: k.cache.source.clone(), domains: k.domains.clone() }))?
+}
+
+/// What `Keeping.store` came to.
+pub fn OwnDomains.stored(o: OwnDomains, got: std.Result<(), str>) needs { ingress.log.Log } {
+    if got is .Err(why) && o.cache is .Some(cache) {
+        ingress.log.warn("the own domains could not be kept on disk; a restart while the platform is down will serve older ones, or none", [
+            ingress.log.bare("file", cache.path), ingress.log.text("error", why),
+        ])
+    }
+}

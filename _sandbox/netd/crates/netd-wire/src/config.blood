@@ -1,0 +1,87 @@
+/// What Node configures netd with.
+namespace netd_wire
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct Endpoint {
+    pub host: str
+    pub port: u16
+}
+
+/// Every port netd binds, as Node's config names them; an absent one is not bound.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct ListenConfig {
+    pub daemon: Endpoint
+    @jsonx.Json(omit: true) pub preview: Option<Endpoint>
+    @jsonx.Json(omit: true) pub loopback: Option<Endpoint>
+    /// The 12-hex id every public hostname ends in; without one, a label's prefix alone classifies it.
+    @jsonx.Json(omit: true) pub sandbox_id: Option<str>
+    /// The domain the sandbox's owner pointed at it, whose names stand for the minted ones (`tunnel::OwnDomain`,
+    /// 2026-12-24); absent without one. An older netd ignores it, and answers those names as no preview.
+    @jsonx.Json(omit: true) pub own_domain: Option<str>
+    /// Origins that may frame a preview besides the preview itself.
+    pub frame_ancestors: Vec<str>
+    /// A preview path Node answers whatever its host resolves to.
+    pub preview_probe_path: str
+    /// The owner's guard on preview hosts arriving from outside; absent, every preview host is open to anyone with its
+    /// address, as before the guard existed (2026-10-27). An older netd ignores it.
+    @jsonx.Json(omit: true) pub preview_guard: Option<PreviewGuard>
+}
+
+/// Which preview hosts need the sandbox's pass, and how netd checks one (2026-10-27). netd applies it to requests on
+/// the preview port and the tunnel only, never on the machine's loopback port, and never to the outbox (`public-`).
+/// A covered host lets through a pass that verifies (its cookie taken off before the upstream sees it), the probe, a
+/// CORS preflight, and the pass's exchange (handed back to Node); a navigation without a pass is handed back for Node's
+/// page, and anything else is answered 401 by netd itself, without asking Node.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PreviewGuard {
+    /// Panel previews (`preview-<panel>-<id>`) need a pass.
+    pub panels: bool
+    /// Forwarded ports (`port-<slot>-<id>`) need a pass.
+    pub ports: bool
+    /// The cookie a pass rides in: `v1.<expiry in unix seconds>.<signature>`, the signature unpadded base64url
+    /// HMAC-SHA256 of `v1.<expiry>` under `key`.
+    pub cookie: str
+    /// The HMAC key, as its text's bytes; Node replaces it to end every pass at once.
+    pub key: str
+    /// The path a pass is exchanged on for its cookie, which netd hands back to Node marked `pass`.
+    pub pass_path: str
+}
+
+/// A PEM certificate chain and its PEM private key.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Certificate {
+    pub certificate: str
+    pub private_key: str
+}
+
+/// The ingress tunnel's door, the reachability grant it presents there, and the daemon's transfer routes it announces
+/// (`METHOD /path` each, as the daemon names them), which the edge sends down the bulk socket.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct TunnelConfig {
+    pub url: str
+    pub grant: str
+    @jsonx.Json(default: true) pub bulk: Vec<str>
+}
+
+/// A runner's uplink to its parent sandbox (2026-11-23): the parent's address (`http(s)://` or `ws(s)://`, its origin is
+/// what counts), this runner's id as the parent enrolled it, and the durable token it presents there. The runner's netd
+/// dials browser-wire's `RUNNER_UPLINK_PATH` on that origin and serves every stream the parent opens as its own.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct ParentUplinkConfig {
+    pub url: str
+    pub runner: str
+    pub token: str
+}
+
+/// A checkout whose changes netd counts: its working tree, the git dir holding its index and HEAD, and the common
+/// dir holding refs and excludes (the git dir itself for a repository's main checkout).
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct WatchedCheckout {
+    pub dir: str
+    pub git_dir: str
+    pub common_dir: str
+}

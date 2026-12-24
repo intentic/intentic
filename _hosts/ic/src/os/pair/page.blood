@@ -1,0 +1,115 @@
+/// WHAT THE PAIRING PAGE SHOWS: one form and where pairing stands, drawn anew for every request, so it works on any browser
+/// on the network with nothing loaded from anywhere and no script at all. While a code is being tried the page reloads
+/// itself every few seconds; `/status` answers the same state as JSON for anything that would rather poll.
+namespace ic.os.pair.page
+
+/// Where pairing stands.
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    /// Waiting for a code.
+    Waiting,
+    /// A code is being tried: `ic sandbox connect` runs.
+    Pairing,
+    /// Paired; the process exits shortly.
+    Done,
+    /// The last code did not pair; another may be tried.
+    Failed,
+}
+
+fn Phase.word(phase: Phase) -> str {
+    match phase { .Waiting => "waiting", .Pairing => "pairing", .Done => "done", .Failed => "failed" }
+}
+
+priv fn Phase.heading(phase: Phase) -> str {
+    match phase { .Waiting => "Waiting for a code", .Pairing => "Pairing…", .Done => "Paired", .Failed => "That code did not pair" }
+}
+
+/// What became of a code handed in.
+@derive(Copy, Eq, Show)
+pub enum Claim {
+    /// It is the one tried next.
+    Accepted,
+    /// Another code is being tried.
+    Busy,
+    /// The machine is paired already.
+    Done,
+}
+
+/// The most lines of the connect's own output kept for the page.
+pub const LOG_LINES: u64 = 12
+
+/// Pairing's state, which the console, the page and the connect that runs all change.
+@derive(Eq, Show)
+pub struct State {
+    phase: Phase = Phase.Waiting
+    /// One sentence for a person.
+    message: str = "Waiting for a setup code."
+    /// The last lines the connect printed.
+    log: Vec<str> = []
+    /// The code that was accepted and is not tried yet.
+    next: Option<str> = .None
+}
+
+/// Keeps one more line of the connect's output, and drops the oldest past [[LOG_LINES]].
+pub fn State.push_log(mut s: State, line: str) {
+    s.log.push(line.clone())
+    if s.log.len() > LOG_LINES { s.log = s.log[s.log.len() - LOG_LINES..].to_vec() }
+}
+
+/// Hands in a code from `from` (the console, the page): it becomes the one attempt unless another runs or pairing is over.
+pub fn State.claim(mut s: State, code: str, from: str) -> Claim {
+    match s.phase {
+        .Pairing => .Busy,
+        .Done => .Done,
+        .Waiting | .Failed => {
+            s.phase = .Pairing
+            s.message = "A setup code arrived from $from; setting up the sandbox. This takes a few minutes."
+            s.log = []
+            s.next = .Some(code.clone())
+            .Accepted
+        },
+    }
+}
+
+/// `GET /status`.
+pub fn status(state: State) -> std.json.Value {
+    ic.json.object([
+        ("phase", ic.json.str(state.phase.word())),
+        ("message", ic.json.str(state.message)),
+        ("log", ic.json.strings(state.log)),
+    ])
+}
+
+/// Text made safe to put in HTML.
+fn escaped(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        match c {
+            0x26 => out.push("&amp;"),
+            0x3c => out.push("&lt;"),
+            0x3e => out.push("&gt;"),
+            0x22 => out.push("&quot;"),
+            0x27 => out.push("&#39;"),
+            _ => out.push_scalar(c),
+        }
+    }
+    out
+}
+
+const STYLE: str = "body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:2rem 1rem;color:#1a1a1a;background:#fafafa}main{max-width:34rem;margin:0 auto}h1{font-size:1.5rem;margin:0 0 1rem}label{display:block;font-weight:600;margin:1.5rem 0 .25rem}input{box-sizing:border-box;width:100%;font:inherit;padding:.6rem;border:1px solid #767676;border-radius:4px}button{margin-top:.75rem;font:inherit;font-weight:600;padding:.6rem 1.2rem;border:0;border-radius:4px;background:#1a1a1a;color:#fff;cursor:pointer}button:disabled{background:#767676;cursor:default}:focus-visible{outline:3px solid #0b57d0;outline-offset:2px}.state{margin-top:1.5rem;padding:1rem;border-radius:4px;background:#fff;border:1px solid #d0d0d0}.notice{margin-top:1rem;padding:.75rem 1rem;border-radius:4px;background:#fdecea;border:1px solid #b3261e}pre{white-space:pre-wrap;word-break:break-word;font-size:.85rem;margin:.5rem 0 0}@media (prefers-color-scheme:dark){body{color:#eee;background:#121212}.state{background:#1e1e1e;border-color:#444}input{background:#1e1e1e;color:#eee;border-color:#999}button{background:#eee;color:#121212}.notice{background:#3b1512;border-color:#f2b8b5}}"
+
+/// The whole page for `state`, with `notice` (a refused code) above the form.
+pub fn drawn(state: State, notice: Option<str>) -> str {
+    let disabled = if state.phase is .Pairing || state.phase is .Done { " disabled" } else { "" }
+    let out = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    if state.phase is .Pairing { out.push("<meta http-equiv=\"refresh\" content=\"3\">") }
+    out.push("<title>Pair this Intentic OS machine</title><style>$STYLE</style></head><body><main><h1>Pair this Intentic OS machine</h1>")
+    out.push("<p>Get a setup code on <strong>app.intentic.dev</strong>: choose <strong>New sandbox</strong>, then <strong>On my own machine</strong>. Paste the code here, or the whole setup command; the code is read out of it.</p>")
+    if notice is .Some(said) { out.push("<p class=\"notice\" role=\"alert\">${escaped(said)}</p>") }
+    out.push("<form method=\"post\" action=\"/pair\"><label for=\"code\">Setup code or setup command</label>")
+    out.push("<input id=\"code\" name=\"code\" type=\"text\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" required$disabled><button type=\"submit\"$disabled>Pair this machine</button></form>")
+    out.push("<section class=\"state\" aria-live=\"polite\"><h2 style=\"font-size:1rem;margin:0\">${escaped(state.phase.heading())}</h2><p style=\"margin:.25rem 0 0\">${escaped(state.message)}</p>")
+    if state.log.len() > 0 { out.push("<pre>${escaped(std.text.join(state.log, "\n"))}</pre>") }
+    out.push("</section></main></body></html>\n")
+    out
+}

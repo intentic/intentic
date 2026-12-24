@@ -1,0 +1,242 @@
+/// A child process with a time limit, and everything it printed.
+///
+/// ic and the desktop app both wait on short commands (`docker inspect`, `docker run --rm`, `ic sandbox list`) that
+/// must not be able to hang the flow waiting on them. They used to carry a copy each, and a fix reached one: ic's
+/// killed only the child it spawned, the desktop's killed the whole tree. This is the one copy.
+///
+/// [[Programs]] is the only way out of the process: whoever runs a program says so with `needs { bounded.Programs }`, a
+/// program's `main` provides [[Programs.Live]], and a test provides [[Programs.Scripted]] and says what each command
+/// answers.
+namespace bounded
+
+/// A command to run: the program, its arguments, and what differs from this process's own surroundings.
+@derive(Eq, Show)
+pub struct Cmd {
+    /// A name looked up on the child's PATH, or a path.
+    program: str
+    args: Vec<str> = []
+    /// Laid over this process's environment, in order.
+    env: Vec<Var> = []
+    /// Where it runs; empty is this process's own directory.
+    cwd: str = ""
+    /// Written to its standard input, which is then closed: for a secret that must not ride on the command line, where
+    /// anyone on the machine can read it (`ps`), such as a Wi-Fi password handed to `nmcli`. Empty leaves it no input.
+    input: Vec<u8> = []
+    reach: Reach = Reach.Child
+}
+
+/// One environment variable of a child: set to `value`, or taken out of what it would inherit.
+@derive(Eq, Show)
+pub struct Var {
+    name: str
+    value: Option<str>
+}
+
+/// What ending a child ends. `Tree` gives the child a process group of its own on Unix and kills the group, and reaches
+/// the tree through `taskkill /T` on Windows: the right reach for a shell or a CLI that starts helpers of its own.
+/// `Child` leaves the child in its parent's group, so a Ctrl-C at the terminal still reaches it, and kills only it:
+/// right for a child that is itself the work (`docker run`, whose container is removed by name).
+@derive(Copy, Eq, Show)
+pub enum Reach {
+    Child,
+    Tree,
+}
+
+pub fn cmd(program: str, move args: Vec<str>) -> Cmd { Cmd { program: program.clone(), args } }
+
+/// Sets a variable for the child.
+pub fn Cmd.with(move c: Cmd, name: str, value: str) -> Cmd {
+    c.env.push(Var { name: name.clone(), value: .Some(value.clone()) })
+    c
+}
+
+/// Takes a variable out of what the child inherits.
+pub fn Cmd.without(move c: Cmd, name: str) -> Cmd {
+    c.env.push(Var { name: name.clone(), value: .None })
+    c
+}
+
+pub fn Cmd.with_input(move c: Cmd, move input: Vec<u8>) -> Cmd { Cmd { input, ..c } }
+
+pub fn Cmd.reaching(move c: Cmd, reach: Reach) -> Cmd { Cmd { reach, ..c } }
+
+/// The program and its arguments with spaces between: for a message, a log line and a test, never for a shell.
+pub fn Cmd.line(c: Cmd) -> str {
+    let line = c.program.clone()
+    for arg in c.args { line.push(" "); line.push(arg) }
+    line
+}
+
+/// How a bounded run ended, and what it printed on each stream (as it printed it: nothing is trimmed).
+@derive(Eq, Show)
+pub struct Captured {
+    /// The exit code; `.None` when the child did not exit on its own (the deadline ended it, or a signal did). On
+    /// Windows all 32 bits of it, so wsl.exe's `-1` and an installer's `3010` are themselves.
+    code: Option<i32> = .Some(0)
+    /// The deadline ended it. What it printed before then is still in the two streams.
+    timed_out: bool = false
+    stdout: str = ""
+    stderr: str = ""
+    /// A stream ran past [[KEPT_BYTES]]: what is here is its beginning.
+    cut: bool = false
+}
+
+/// Exited on its own, with status zero.
+pub fn Captured.success(c: Captured) -> bool { c.code == .Some(0) }
+
+/// The child could not be started at all.
+@derive(Eq, Show)
+pub struct NotStarted {
+    program: str
+    why: std.sys.IoKind
+}
+
+/// Why, for a sentence that names the program itself.
+pub fn NotStarted.reason(e: NotStarted) -> str {
+    // Windows is asked for a program folder by folder, so none of its errors is the answer when nothing is found.
+    if std.os.target() is .Windows && e.why is .NotFound { "program not found" } else { words(e.why) }
+}
+
+/// `docker: No such file or directory (os error 2)`, in the system's own words.
+pub fn NotStarted.said(e: NotStarted) -> str { "${e.program}: ${e.reason()}" }
+
+/// A failure in the system's words with its number behind them, for a sentence that names the file or the program
+/// itself. Windows gets the words alone: its own number is not known here any more.
+pub fn words(why: std.sys.IoKind) -> str {
+    if std.os.target() is .Windows { return why.message() }
+    let number = match why {
+        .NotFound => std.os.ENOENT,
+        .Denied => std.os.EACCES,
+        .Exists => std.os.EEXIST,
+        .NotDir => std.os.ENOTDIR,
+        .IsDir => std.os.EISDIR,
+        .Invalid => std.os.EINVAL,
+        .NotEmpty => std.os.ENOTEMPTY,
+        .TimedOut => std.os.ETIMEDOUT,
+        .BrokenPipe => std.os.EPIPE,
+        .WouldBlock => std.os.EAGAIN,
+        .UnexpectedEof => return why.message(),
+        .Other { code } => code,
+    }
+    "${why.message()} (os error $number)"
+}
+
+/// Where a started child's streams go.
+@derive(Eq, Show)
+pub struct Streams {
+    stdin: From = From.Nothing
+    stdout: To = To.Reader
+    stderr: To = To.Reader
+}
+
+@derive(Copy, Eq, Show)
+pub enum From {
+    /// It reads its end at once.
+    Nothing,
+    /// This process's own standard input.
+    Terminal,
+    /// What [[Programs.write]] sends, until [[Programs.close_input]].
+    Writer,
+}
+
+@derive(Eq, Show)
+pub enum To {
+    /// Read here, by [[Programs.next]].
+    Reader,
+    /// This process's own stream of the same name.
+    Terminal,
+    Nothing,
+    File { path: str, append: bool },
+    /// Standard error alone: wherever standard output goes, in the order the child wrote them.
+    WithStdout,
+}
+
+/// Both streams and the input are this process's own: a command shown to the person at the terminal.
+pub fn Streams.terminal() -> Streams { Streams { stdin: .Terminal, stdout: .Terminal, stderr: .Terminal } }
+
+/// What a started child did next.
+@derive(Eq, Show)
+pub enum Event {
+    /// It wrote these to its standard output.
+    Out { bytes: Vec<u8> },
+    /// It wrote these to its standard error.
+    Err { bytes: Vec<u8> },
+    /// Nothing within the wait.
+    Quiet,
+    /// It exited, and everything it wrote has been read.
+    Exited { code: Option<i32> },
+}
+
+/// Runs programs on this machine.
+pub shareable service Programs default Programs.Live {
+    /// Runs a command to its end, at most `limit`, reading both streams at once: a child blocked writing into a full
+    /// pipe never exits.
+    fn capture(cmd: Cmd, limit: std.time.Duration) -> Captured fails { NotStarted };
+
+    /// Starts a command and hands it over: read with [[Programs.next]], ended with [[Programs.finish]].
+    fn start(cmd: Cmd, streams: Streams) -> Running fails { NotStarted };
+    /// What the child does next, waiting at most `within`. After [[Event.Exited]] it is always that.
+    fn next(mut child: Running, within: std.time.Duration) -> Event;
+    /// Writes to the child's standard input. False when it has stopped reading: its exit says what happened.
+    fn write(mut child: Running, bytes: [u8]) -> bool;
+    /// Ends the child's standard input.
+    fn close_input(mut child: Running);
+    /// Lets go of the child, which is ended first when it still runs, as far as its [[Cmd.reach]] says.
+    fn finish(move child: Running);
+    /// Lets go of the child and leaves it running, for one that was to be heard until it was up and outlives this
+    /// process. Its streams are to be [[From.Nothing]] and [[To.Nothing]] or read here, never this process's own. What
+    /// it writes from then on reaches nobody.
+    fn let_run(move child: Running);
+
+    /// Starts a command that outlives this process, in a session of its own. Answers its process id.
+    fn leave(cmd: Cmd, streams: Streams) -> u32 fails { NotStarted };
+    /// Signals a child that leads its own process group ([[Reach.Tree]]) and everything it started, by the id a caller
+    /// kept. Windows has one answer, `taskkill /T /F`, whichever is asked for. False when nothing was signalled.
+    fn signal_tree(pid: u32, signal: Signal) -> bool;
+}
+
+@derive(Copy, Eq, Show)
+pub enum Signal {
+    Term,
+    Kill,
+}
+
+/// A child that was started. It has to reach [[Programs.finish]].
+pub linear struct Running {
+    /// Its process id.
+    pid: u32
+    /// The child itself, when a real one was started: one at most.
+    priv real: Vec<std.sys.IoChild> = []
+    /// What a scripted one does, last first.
+    priv script: Vec<Event> = []
+    /// Its place among the scripted runs.
+    priv turn: u64 = 0
+    priv reach: Reach
+    priv out_open: bool
+    priv err_open: bool
+    /// The stream that spoke last is the one waited on, so a child that talks on one stream is heard at once.
+    priv last_was_err: bool = false
+    priv exited: Option<Option<i32>> = .None
+    /// When a pipe that outlived the child is given up on, on the monotonic clock.
+    priv give_up: Option<u64> = .None
+    /// A handle of our own on the process, for the 32-bit exit code. Zero anywhere but on Windows.
+    priv process: u64 = 0
+}
+
+/// How much of each stream [[Programs.capture]] keeps. The rest is read, so the child can go on, and dropped.
+pub const KEPT_BYTES: u64 = 32 * 1024 * 1024
+
+/// How long the pipes of a child that has exited are waited on. A background process the child left behind inherits
+/// them, and would otherwise hold the answer open for as long as it lives.
+pub const DRAIN_GRACE: std.time.Duration = std.time.millis(750)
+
+/// Runs a command in front of the person at the terminal, to its end however long that takes, and answers its exit
+/// code (`.None` when a signal ended it).
+pub fn show(cmd: Cmd) -> Option<i32> needs { Programs } fails { NotStarted } {
+    let child = Programs.start(cmd, Streams.terminal())?
+    defer Programs.finish(move child)
+    while true {
+        if Programs.next(mut child, std.time.seconds(3600)) is .Exited(code) { return code }
+    }
+    .None
+}

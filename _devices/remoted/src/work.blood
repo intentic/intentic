@@ -1,0 +1,192 @@
+/// What takes too long for the event loop: starting a terminal (a distro asked whether it has Docker takes seconds),
+/// listing a computer's distros, writing to a stdout nobody may be reading, and reading a stdin that cannot be watched. A
+/// few threads take it from one channel and tell the loop when it is done.
+namespace remoted.work
+
+/// How many there are. Two may stand still for good, one at stdout and one at stdin, and four people opening a terminal at
+/// once do not wait for each other.
+pub const THREADS: u64 = 6
+
+/// More than there can be terminals starting (`remoted.term.MAX_TERMINALS`), and a few lists.
+priv const WAITING: u64 = 128
+
+pub enum Task {
+    /// List what a terminal can be opened in here.
+    List
+    Open(Asked)
+    /// Write to stdout.
+    Write { text: str }
+    /// Read stdin to its end.
+    Stdin
+    /// What this computer's screens take.
+    Screen(remoted.media.Chore)
+}
+
+/// A terminal to start.
+pub struct Asked {
+    /// Its place in `remoted.daemon.Daemon.openings`.
+    pub number: u64
+    pub environment: terminals.environments.Environment
+    pub ask: terminals.shell.Ask
+    pub session: str
+    pub cols: u16
+    pub rows: u16
+    /// What a terminal can be opened in here, when that was asked not long ago.
+    pub known: Option<Vec<str>>
+    /// Why it is not started even if it could be. The daemon knew when it was asked, but a program that cannot be found is
+    /// said first.
+    pub otherwise: Option<remoted.term.Refused>
+}
+
+/// What came of it: a session, or why there is none.
+pub linear struct Opened {
+    pub number: u64
+    /// None or one of them.
+    pub session: Vec<terminals.session.Session>
+    pub refused: Option<remoted.term.Refused>
+}
+
+/// Takes it apart.
+pub fn Opened.parts(move o: Opened) -> (u64, Vec<terminals.session.Session>, Option<remoted.term.Refused>) {
+    let Opened { number, session, refused } = move o
+    (number, move session, move refused)
+}
+
+priv fn Opened.drop(move o: Opened) needs { terminals.session.System } {
+    let Opened { session, .. } = move o
+    for started in move session { started.free() }
+}
+
+/// A task on its way to a thread, and how that answers.
+pub linear struct Job { post: reactor.Post<remoted.daemon.Told>, opened: std.sync.Sink<Opened>, task: Task }
+
+/// The loop's side.
+pub linear struct Work {
+    jobs: std.sync.Sink<Job>
+    opened: std.sync.Channel<Opened>
+    /// A channel closes for good with its last sender, and no terminal may be starting for a while.
+    keeps_open: std.sync.Sink<Opened>
+}
+
+/// `jobs` is where the threads take their tasks from.
+pub fn Work.new(jobs: std.sync.Channel<Job>) -> Work {
+    let opened: std.sync.Channel<Opened> = std.sync.Channel.unbounded<Opened>()
+    let keeps_open: std.sync.Sink<Opened> = opened.sink()
+    Work { jobs: jobs.sink(), opened: move opened, keeps_open: move keeps_open }
+}
+
+/// The channel the threads take their tasks from.
+pub fn jobs() -> std.sync.Channel<Job> { std.sync.Channel.new<Job>(WAITING) }
+
+/// Hands a task to the first thread that is free. False when too many wait already.
+pub fn Work.give(w: Work, move post: reactor.Post<remoted.daemon.Told>, move task: Task) -> bool {
+    let sent: std.Result<(), std.sync.SendError<Job>> = move w.jobs.try_send(Job { post: move post, opened: w.opened.sink(), task: move task })
+    match move sent {
+        .Ok(_) => true,
+        .Err(refused) => {
+            match move refused {
+                .Full { item } => item.drop(),
+                .Closed { item } => item.drop(),
+            }
+            false
+        },
+    }
+}
+
+/// The next terminal that has started or not.
+pub fn Work.next(w: Work) -> Option<Opened> {
+    let got: std.Result<Opened, std.sync.TryRecvError> = w.opened.try_recv()
+    match move got {
+        .Ok(opened) => .Some(move opened),
+        .Err(_) => .None,
+    }
+}
+
+/// Terminals nobody will ask for any more are killed.
+pub fn Work.release(move w: Work) needs { terminals.session.System } {
+    let Work { jobs, opened, keeps_open } = move w
+    jobs.release()
+    keeps_open.release()
+    std.sync.Channel.close_drain(move opened) { move one => one.drop() }
+}
+
+fn Job.drop(move j: Job) {
+    let Job { post, opened, .. } = move j
+    post.release()
+    opened.release()
+}
+
+/// What a thread needs.
+pub bundle System = {
+    terminals.shell.System, terminals.session.System, std.sys.Clock, std.sys.Stdio, remoted.media.ChoreSystem,
+}
+
+/// One thread's work, until the channel closes.
+pub fn work(jobs: std.sync.Channel<Job>) needs { System } {
+    while (try jobs.recv()).ok() is .Some(job) { job.run() }
+}
+
+pub fn Job.run(move j: Job) needs { System } {
+    let Job { post, opened, task } = move j
+    let told: remoted.daemon.Told = match move task {
+        .List => .Environments { names: terminals.environments.list() },
+        .Open(asked) => {
+            answer(opened, start(asked))
+            .Opened
+        },
+        .Write { text } => {
+            // The agent has let go of it, and nobody else reads there.
+            let _ = (try std.sys.Stdio.write_out(text)).is_ok()
+            .Written
+        },
+        .Stdin => {
+            read_to_end()
+            .StdinEnded
+        },
+        .Screen(chore) => .Screen(chore.run()),
+    }
+    // The loop is gone when nobody takes it, and then nobody waits for it either.
+    let _ = post.send(move told)
+    post.release()
+    opened.release()
+}
+
+priv fn answer(to: std.sync.Sink<Opened>, move one: Opened) needs { System } {
+    if move to.try_send(move one) is .Err(refused) {
+        match move refused {
+            .Full { item } => item.drop(),
+            .Closed { item } => item.drop(),
+        }
+    }
+}
+
+priv fn start(asked: Asked) -> Opened needs { System } {
+    let none: Vec<terminals.session.Session> = []
+    if asked.environment is .Wsl(_) {
+        let name: str = asked.environment.name()
+        let names: Vec<str> = asked.known.clone() ?? terminals.environments.list()
+        if !names.contains(name) {
+            let words: str = "${std.text.fmt_quoted(name)} is not a WSL distro on this computer"
+            return Opened { number: asked.number, session: move none, refused: .Some(.Asked { words }) }
+        }
+    }
+    let launch: terminals.shell.Launch = try { terminals.shell.launch(asked.environment, asked.ask)? } catch {
+        terminals.shell.Refusal { said } => return Opened { number: asked.number, session: move none, refused: .Some(.Asked { words: said }) },
+    }
+    if asked.otherwise is .Some(_) { return Opened { number: asked.number, session: move none, refused: asked.otherwise.clone() } }
+    try {
+        let started: terminals.session.Session = terminals.session.Session.start(
+            asked.session, asked.environment.name(), move launch, asked.cols, asked.rows, remoted.token.now_ms(), std.sys.Clock.now(),
+        )?
+        none.push(move started)
+        Opened { number: asked.number, session: move none, refused: .None }
+    } catch {
+        terminals.NotStarted { said } => Opened { number: asked.number, session: move none, refused: .Some(.Failed { words: said }) },
+    }
+}
+
+/// Waits for the end of stdin, whatever comes before it.
+pub fn read_to_end() needs { std.sys.Stdio } {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    while ((try std.sys.Stdio.read_in(mut bytes)).ok() ?? 0) > 0 { bytes.clear() }
+}

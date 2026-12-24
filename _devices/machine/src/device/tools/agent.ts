@@ -4,8 +4,8 @@ import type { DeviceAgentFlow, DeviceAgentOp } from "@intentic/sandbox-contract/
 import { agentLogPath } from "../../config.js";
 import { installedBuild } from "../../installed.js";
 import { forgetHostSettings } from "../../reach/host-reach.js";
-import { fitReason } from "../../environments/wsl-memory-fit.js";
-import { rereadWslMemory, wslMemoryFacts } from "../../environments/wsl-memory-watch.js";
+import { fitReason } from "../../environments/wsl-memory/wsl-memory-fit.js";
+import { rereadWslMemory, wslMemoryFacts } from "../../environments/wsl-memory/wsl-memory-watch.js";
 import { machineLauncher } from "../../resident/supervision.js";
 import { SWAP_WAIT_MAX_MS } from "../sandbox-rounds/swap-records.js";
 import { onFileChange } from "./programs/file-changes.js";
@@ -27,7 +27,7 @@ export const AGENT_VERB: Record<DeviceAgentOp, readonly string[]> = {
     // while plugged in (power/apply.ts). No restart: the agent keeps serving.
     "power-stay-on": ["power", "stay-on"],
     // (2026-11-26) The owner's yes on the sandbox's wsl-memory card: memory= in this PC's .wslconfig set to the size they
-    // approved (environments/wslconfig-memory.ts), which agentArgv adds. Nothing restarts: WSL takes it at its next start.
+    // approved (environments/wsl-memory/wslconfig-memory.ts), which agentArgv adds. Nothing restarts: WSL takes it at its next start.
     "wsl-memory": ["wsl-memory", "apply"],
     // (2026-11-27) The owner's answers on the host-power card to Windows Update's night restarts: Windows Update paused
     // until the moment they approved (power/update-pause.ts), which agentArgv adds; and Windows' boot task, so the agent,

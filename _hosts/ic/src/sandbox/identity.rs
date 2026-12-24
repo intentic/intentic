@@ -52,6 +52,16 @@ pub fn base_label(image: &str) -> Option<String> {
     .filter(|value| value.starts_with("sha256:"))
 }
 
+/// The id of the very base an environment build extends, where this computer still has it: the one its label names, else
+/// the image `base` names now. Each only when the build's layers begin with it, since a label is a line of a recipe too.
+pub fn base_here(image: &str, base: &str) -> Option<String> {
+    let build = layers(image)?;
+    let made_on = |id: &String| layers(id).is_some_and(|under| is_built_on(&build, &under));
+    base_label(image)
+        .filter(made_on)
+        .or_else(|| docker::image_id(base).filter(made_on))
+}
+
 /// The registry digest (`sha256:…`) of the base `image` was built on, under `base_image`'s repository: the image itself
 /// when it is the base (a stock sandbox), else the base its label names (an overlay this ic built). None when no
 /// registry digest is known for it (a local build, the dev image) or an older overlay carries no label: the run then

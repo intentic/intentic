@@ -1,0 +1,85 @@
+/// Whether Docker Desktop starts at sign-in, read from every place that decides it.
+///
+/// On if any of them says so. Off only when the file Docker Desktop reads says off and the Run key was read and holds
+/// nothing. A place that could not be read makes it unknown, which is never a finding: a read error is no reason to ask
+/// anybody anything.
+namespace ic.sandbox.fix.host
+
+/// What one place says about the switch.
+@derive(Copy, Eq, Show)
+pub enum Said {
+    On,
+    Off,
+    /// The file, the key or the value is not there.
+    Silent,
+    /// It is there and could not be read.
+    Unreadable,
+}
+
+/// The switch off Docker Desktop's settings files in `dir`, and what the Run key said.
+pub fn autostart_in(dir: str, run_key: Said) -> Option<bool> needs { std.sys.Fs } {
+    autostart_verdict(
+        said_in_file(ic.files.join(dir, "settings-store.json")),
+        said_in_file(ic.files.join(dir, "settings.json")),
+        run_key,
+    )
+}
+
+priv fn said_in_file(path: str) -> Said needs { std.sys.Fs } {
+    match ic.files.read(path) {
+        .Text { text } => said_in(text),
+        .Absent => .Silent,
+        .Unreadable { .. } => .Unreadable,
+    }
+}
+
+/// The switch out of the settings text: `AutoStart` in the current file, `autoStart` in the older one.
+fn said_in(settings: str) -> Said {
+    let value = ic.json.parse(settings) ?? return .Unreadable
+    let key = if ic.json.has(value, "/AutoStart") { "/AutoStart" } else { "/autoStart" }
+    match ic.json.flag(value, key) { .Some(true) => .On, .Some(false) => .Off, .None => .Silent }
+}
+
+/// The verdict over the three: `settings-store.json`, which Docker Desktop reads; `settings.json`, asked only when the
+/// newer file says nothing; and the Run key.
+fn autostart_verdict(store: Said, legacy: Said, run_key: Said) -> Option<bool> {
+    let file = if store is .Silent { legacy } else { store }
+    if file is .On || run_key is .On { return .Some(true) }
+    if file is .Off && run_key is .Off | .Silent { .Some(false) } else { .None }
+}
+
+const RUN_KEY: str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+const STARTUP_APPROVED: str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
+
+/// The Run key asked for the value Docker Desktop registers, and Task Manager's Startup tab whether it switched that
+/// off.
+priv fn run_key_said() -> Said needs { ic.docker.Cli } {
+    let .Ok(run) = try asked(RUN_KEY) else { return .Unreadable }
+    if run.timed_out { return .Unreadable }
+    // `reg` exits with 1 for a value that is not there.
+    if run.code == .Some(1) { return .Silent }
+    if !run.success() { return .Unreadable }
+    match (try asked(STARTUP_APPROVED)) {
+        .Ok(approved) => run_entry_said(if approved.success() { .Some(approved.stdout) } else { .None }),
+        .Err(_) => run_entry_said(.None),
+    }
+}
+
+priv fn asked(key: str) -> bounded.Captured needs { ic.docker.Cli } fails { ic.Fail } {
+    ic.docker.run_bounded("reg", ["query", key.clone(), "/v", "Docker Desktop"], std.time.seconds(10))?
+}
+
+/// A Run entry that is there, against the Startup tab's word on it: a REG_BINARY whose first byte is odd is an entry
+/// switched off there, and anything else, or no word at all, leaves it on.
+fn run_entry_said(approved: Option<str>) -> Said {
+    for line in (approved ?? "").lines() {
+        if !line.contains("REG_BINARY") { continue }
+        let bytes = ""
+        for word in std.text.split_whitespace(line) { bytes = word.clone() }
+        let digits = std.bytes.of_str(bytes)
+        // Both have to be hex, and the second one alone says odd or even.
+        let hex = digits.len() >= 2 && std.text.is_ascii_hexdigit(digits[0]) && std.text.is_ascii_hexdigit(digits[1])
+        return if hex && "13579bdfBDF".contains(std.text.from_scalar(digits[1].to_u32())) { .Off } else { .On }
+    }
+    .On
+}

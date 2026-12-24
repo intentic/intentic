@@ -1,0 +1,20 @@
+/// Every package here that is written in Blood. A folder without a `package.blood` is not a member.
+/// The compiler, and the decisions every package here keeps, are in _tools/blood/README.md.
+Workspace {
+    members: [
+        "_shared/*"
+        "_shared/reactor/examples"
+        "_devices/*"
+        "_devices/remoted/crates/*"
+        "_hosts/*"
+        "_hosts/ic/*"
+        "_hosts/os/base"
+        "_platform/*"
+        "_sandbox/*"
+        "_sandbox/castd/crates/*"
+        "_sandbox/netd/crates/*"
+        "_sandbox/netd/crates/netd/tests"
+        "_editor/*"
+        "_editor/desktop-app/*"
+    ]
+}

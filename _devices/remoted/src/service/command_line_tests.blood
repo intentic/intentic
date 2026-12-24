@@ -1,0 +1,153 @@
+namespace remoted.service.command_line
+
+/// The Microsoft C runtime's parse of a command line's arguments after argv[0] (2008 and later rules, which
+/// CommandLineToArgvW shares for everything but a doubled quote inside quotes, which `command_line` never writes).
+priv fn parse_msvc(args: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    loop {
+        while at < args.len() && (args.byte(at) == ' ' || args.byte(at) == '\t') { at += 1 }
+        if at == args.len() { return out }
+        let arg: Vec<u8> = []
+        let is_quoted: bool = false
+        while at < args.len() {
+            let c: u8 = args.byte(at)
+            if !is_quoted && (c == ' ' || c == '\t') { break }
+            if c == '"' { is_quoted = !is_quoted }
+            if c != '\\' {
+                if c != '"' { arg.push(c) }
+                at += 1
+                continue
+            }
+            let from: u64 = at
+            while at < args.len() && args.byte(at) == '\\' { at += 1 }
+            let count: u64 = at - from
+            let quote: bool = at < args.len() && args.byte(at) == '"'
+            for _ in 0..(if quote { count / 2 } else { count }) { arg.push('\\') }
+            if quote && count % 2 == 1 {
+                arg.push('"')
+                at += 1
+            }
+        }
+        out.push(std.text.from_utf8_lossy(arg))
+    }
+}
+
+priv fn line(program: str, args: [str]) -> str { (try command_line(program, args)).ok() ?? "refused" }
+
+test "plain arguments go as they are" {
+    assert line("pwsh.exe", ["-NoProfile", "-Command", "Get-Date"]) == "pwsh.exe -NoProfile -Command Get-Date"
+    assert line("x", ["C:\\dir\\", "a\\\\b"]) == "x C:\\dir\\ a\\\\b"
+}
+
+test "spaces, quotes and backslashes are quoted by the runtime's rules" {
+    let cases: Vec<(str, str)> = [
+        ("", "\"\""),
+        ("a b", "\"a b\""),
+        ("a\tb", "\"a\tb\""),
+        ("say \"hi\"", r#""say \"hi\"""#),
+        ("a\"b", r#""a\"b""#),
+        (r#"a\"b"#, r#""a\\\"b""#),
+        (r#"a\\"b"#, r#""a\\\\\"b""#),
+        (r#"C:\Program Files\"#, r#""C:\Program Files\\""#),
+        (r#"C:\a b\\"#, r#""C:\a b\\\\""#),
+        (r#"a\b c"#, r#""a\b c""#),
+    ]
+    for (arg, want) in cases { assert line("p", [arg.clone()]) == "p $want" }
+}
+
+test "every argument parses back to itself" {
+    let args: Vec<str> = [
+        "", " ", "\"", "\\", "\\\\", "\\\"", "a b", "a\\", "a b\\", "a b\\\\", "\"a b\"", "x\\\"y z", "trailing\\\\\\", "tab\there",
+        "-Command", "Write-Output \"C:\\Program Files\\\"; exit 3", "ünïcödé ✓",
+    ]
+    let made: str = command_line("program", args)?
+    assert made.starts_with("program ") && parse_msvc(made[8..]) == args
+    // And any mixture of what matters to the rules.
+    let random: std.rand.Rng = std.rand.seeded(7)
+    let parts: [str; 6] = ["\\", "\"", " ", "\t", "a", "é"]
+    for _ in 0..3000 {
+        let some: Vec<str> = []
+        for _ in 0..random.below(4) + 1 {
+            let one: str = ""
+            for _ in 0..random.below(9) { one.push(parts[random.below(6)]) }
+            some.push(one)
+        }
+        assert parse_msvc(command_line("p", some)?[2..]) == some
+    }
+}
+
+test "the program is quoted but never escaped" {
+    assert line("C:\\Program Files\\PowerShell\\7\\pwsh.exe", ["-c", "1"]) == "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -c 1"
+    assert (try command_line("a\"b.exe", [])).err() == .Some(Unsayable { why: "a program's name cannot hold a double quote (a\"b.exe)" })
+    assert (try command_line("", [])).err() == .Some(Unsayable { why: "there is no program to run" })
+    assert (try command_line("a.exe", ["nul\0here"])).is_err() && (try command_line("a\0.exe", [])).is_err()
+}
+
+/// A computer with these files, asked from that folder.
+priv struct Finding {
+    files: Vec<str>
+    cwd: str
+    path: Option<str>
+}
+
+priv fn Finding.of(f: Finding, program: str) -> Option<str> {
+    resolve_program(program, .Some(f.cwd.clone()), f.path, |p| f.has(p))
+}
+
+priv fn Finding.has(f: Finding, path: str) -> bool {
+    for one in f.files { if one == path { return true } }
+    false
+}
+
+test "a bare name is found along the person's PATH, .exe first" {
+    let files: Vec<str> = [
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "C:\\Users\\p\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe",
+        "C:\\tools\\thing",
+        "C:\\tools\\thing.exe",
+        "C:\\tools\\run.cmd",
+    ]
+    let path: str = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\;relative\\dir;\"C:\\tools\";C:\\Users\\p\\AppData\\Local\\Microsoft\\WindowsApps"
+    let find: Finding = Finding { files, cwd: "C:\\work", path: .Some(path) }
+    assert find.of("powershell") == .Some("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+    assert find.of("winget") == .Some("C:\\Users\\p\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe")
+    assert find.of("thing") == .Some("C:\\tools\\thing.exe") && find.of("run.cmd") == .Some("C:\\tools\\run.cmd")
+    // Not found: Windows' own search has the last word.
+    assert find.of("cmd") is .None
+    assert resolve_program("powershell", .None, .None, |_p| true) is .None
+}
+
+test "a path is the run's folder's unless it is rooted" {
+    let files: Vec<str> = ["C:\\work\\setup.exe", "C:\\work\\sub\\tool.exe", "D:\\x\\y.exe"]
+    let find: Finding = Finding { files, cwd: "C:\\work\\", path: .None }
+    assert find.of(".\\setup.exe") == .Some("C:\\work\\setup.exe") && find.of("./setup") == .Some("C:\\work\\setup.exe")
+    assert find.of("sub\\tool") == .Some("C:\\work\\sub\\tool.exe") && find.of("sub/tool.exe") == .Some("C:\\work\\sub\\tool.exe")
+    assert find.of("D:\\x\\y") == .Some("D:\\x\\y.exe") && find.of("D:\\x\\missing.exe") is .None
+}
+
+test "an environment block's variables are read ignoring case" {
+    let block: Vec<u16> = std.utf16.utf8_to_utf16("=C:=C:\\\0Path=C:\\a;C:\\b\0USERPROFILE=C:\\Users\\p\0EMPTY=\0\0")
+    assert env_block_var(block, "PATH") == .Some("C:\\a;C:\\b") && env_block_var(block, "UserProfile") == .Some("C:\\Users\\p")
+    assert env_block_var(block, "EMPTY") == .Some("") && env_block_var(block, "=C:") == .Some("C:\\")
+    assert env_block_var(block, "MISSING") is .None
+    assert env_block_var([0u16, 0], "PATH") is .None && env_block_var([], "PATH") is .None
+    // One that ends without its NULs is read as far as it goes.
+    assert env_block_var(block[0..15], "PATH") == .Some("C:")
+}
+
+test "a program must lie inside a trusted folder" {
+    let folders: Vec<str> = ["C:\\Windows\\System32\\WindowsPowerShell", "C:\\Program Files\\PowerShell\\"]
+    assert is_inside("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", folders)
+    assert is_inside("\\\\?\\c:\\program files\\powershell\\7\\pwsh.exe", folders)
+    assert is_inside("C:/Program Files/PowerShell/7-preview/pwsh.exe", folders)
+    assert !is_inside("C:\\Program Files\\PowerShell\\..\\..\\Users\\x\\pwsh.exe", folders)
+    assert !is_inside("C:\\Program Files\\PowerShellX\\pwsh.exe", folders)
+    assert !is_inside("C:\\Users\\p\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe", folders)
+    assert !is_inside("C:\\Program Files\\PowerShell", folders) && !is_inside("C:\\Program Files\\PowerShell\\", folders)
+    assert !is_inside("C:\\x\\pwsh.exe", [""])
+}
+
+test "paths compare as Windows compares them" {
+    assert same_path("C:\\Users\\Jané\\r.exe", "\\\\?\\c:/users/JANÉ/R.EXE") && !same_path("C:\\a", "C:\\b")
+}

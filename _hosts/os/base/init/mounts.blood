@@ -19,7 +19,7 @@ pub fn mount_kernel_views() needs { Kernel } {
         Mount { kind: "bpf", at: "/sys/fs/bpf", flags: quiet, options: "mode=700" }
         Mount { kind: "efivarfs", at: "/sys/firmware/efi/efivars", flags: quiet, options: "" }
     ] {
-        if m.at == "/dev/shm" || m.at == "/dev/pts" { mkdir(m.at, 0o755) catch { std.os.Errno { .. } => {} } }
+        if m.at == "/dev/shm" || m.at == "/dev/pts" { let _ = try mkdir(m.at, 0o755) }
         mount(m.kind, m.at, m.kind, m.flags, m.options) catch {
             std.os.Errno { code } => {
                 // A machine with no UEFI variables has no efivarfs, and that is not a fault.
@@ -28,9 +28,9 @@ pub fn mount_kernel_views() needs { Kernel } {
         }
     }
     // systemd's programs, Docker among them, expect mounts to spread into new namespaces.
-    mount("none", "/", "", MS_REC | MS_SHARED, "") catch { std.os.Errno { .. } => {} }
+    let _ = try mount("none", "/", "", MS_REC | MS_SHARED, "")
     for link in [("/proc/self/fd", "/dev/fd"), ("/proc/self/fd/0", "/dev/stdin"), ("/proc/self/fd/1", "/dev/stdout"), ("/proc/self/fd/2", "/dev/stderr")] {
-        symlink(link.0, link.1) catch { std.os.Errno { .. } => {} }
+        let _ = try symlink(link.0, link.1)
     }
 }
 
@@ -53,7 +53,7 @@ pub fn make_cgroups() needs { Kernel } {
     for c in ["cpu", "memory", "io", "pids", "cpuset", "dmem", "hugetlb", "misc"] {
         let _ = try_put("$root/cgroup.subtree_control", "+$c")
     }
-    for g in ["os", "work"] { mkdir("$root/$g", 0o755) catch { std.os.Errno { .. } => {} } }
+    for g in ["os", "work"] { let _ = try mkdir("$root/$g", 0o755) }
     for c in ["cpu", "memory", "io", "pids"] { let _ = try_put("$root/os/cgroup.subtree_control", "+$c") }
     let _ = try_put("$root/os/memory.low", "268435456")
     let _ = try_put("$root/os/cpu.weight", "1000")

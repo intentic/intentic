@@ -1,0 +1,177 @@
+/// THE OVERLAY A SWAP BUILDS, COMPOSED BY THE IMAGE IT MOVES ONTO. The target image's own compose-overlay.js is asked
+/// over read-only data and the environment the runner set; what it returns is built and stamped with its hash.
+/// Composing with the target's code and the target's pack stamps makes its first boot agree, where the running
+/// daemon's overlay left a redundant rebuild pending after every change to the composer. An image with no composer, or
+/// one that fails, falls back visibly to the running daemon's overlay on the new base. What the script prints is the
+/// contract's `ComposedOverlayLineSchema`, held to by its golden examples.
+namespace ic.sandbox.composition
+
+/// The image's own composer. An image built before it has no such file.
+const SCRIPT: str = "/opt/sandbox/dist/environment/compose-overlay.js"
+
+/// The one answer format this binary reads.
+const FORMAT: u64 = 1
+
+/// Composing reads a handful of files, after the daemon's modules load: two minutes is a hang.
+const LIMIT: std.time.Duration = std.time.seconds(120)
+
+/// What the composer's config reads off the container's environment, replayed from the running container as the runner
+/// set it, so it composes as that sandbox's daemon would: where the data and the AI logins are, whether it is a hosted
+/// VM (which strips runtime directives), the key that opens the encrypted provider accounts a pack is wanted for, and
+/// the overlay the container runs (an emptied recipe keeps a bare overlay rather than none). The base is the composer's
+/// `--base`, never replayed: it is what the swap moves onto.
+const REPLAYED_ENV: [str; 6] = [
+    "WORKSPACE_ROOT",
+    "HISTORY_ROOT",
+    "AGENT_AUTH_DIR",
+    "SANDBOX_VM",
+    "SANDBOX_ENVIRONMENT_HASH",
+    ic.sandbox.at_rest.KEY_ENV,
+]
+
+/// Why the target image gave no composition.
+@derive(Eq, Show)
+pub enum Unanswered {
+    /// It was built before images could be asked.
+    Predates,
+    Failed { why: str },
+}
+
+/// The overlay a swap builds.
+@derive(Eq, Show)
+pub struct Overlay {
+    /// Empty for none.
+    content: str
+    /// Set when the target could not say, so that the content is the running daemon's overlay on the new base; `.None`
+    /// for what the target image's own daemon composes at boot.
+    fallback: Option<Unanswered>
+}
+
+/// What the new container is stamped with (SANDBOX_ENVIRONMENT_HASH); `.None` for no overlay.
+pub fn Overlay.hash(overlay: Overlay) -> Option<str> needs { awslc.Native } {
+    if overlay.content.len() == 0 { .None } else { .Some(ic.util.sha256_hex(overlay.content)) }
+}
+
+/// One question to an image: what it composes for a sandbox.
+@derive(Eq, Show)
+pub struct Question {
+    /// The container the sandbox runs in, and its slug.
+    container: str
+    slug: str
+    /// The image `base` names, or the exact image it resolved to.
+    composer: str
+    base: str
+    /// `-v` specs beside the data.
+    extra: Vec<str> = []
+}
+
+/// The overlay to build on the question's base. `approved` is the running daemon's overlay, already copied out
+/// ([[ic.sandbox.recreate.stage_overlay]]), which is the fallback. [[say]] tells the person.
+pub fn for_target(question: Question, approved: str, log: ic.logfile.Log) -> Overlay
+    needs { awslc.Native, ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    log.section("composing the environment in ${question.composer}")
+    let asked = try ask(question, log)
+    log.line(match asked {
+        .Ok(.Some(_)) => "composition: the image's own",
+        .Ok(.None) => "composition: none wanted",
+        .Err(.Predates) => "composition: the running version's, the image predates composing",
+        // Why is said here alone: it is a fault of the image, which nobody watching the swap can act on.
+        .Err(.Failed { why }) => "composition failed: $why",
+    })
+    settle(asked, approved, question.base)
+}
+
+/// Says which recipe the environment is built from, when that is not the plain case: the target composing what the
+/// running daemon would have, or a sandbox with no overlay either way. Once per swap, for the overlay it builds.
+pub fn say(overlay: Overlay, composer: str, approved: str, base: str) needs { ic.ui.Screen } {
+    let .Some(said) = sentence(overlay, composer, approved, base) else { return }
+    if overlay.fallback is .Some(.Failed { .. }) { ic.ui.Screen.warn(said) } else { ic.ui.Screen.note(said) }
+}
+
+/// What [[say]] says. Every one opens with what is happening: a card shows the first few words of it under the running
+/// step, where "could not compose this sandbox's environment" read as a fault to deal with.
+fn sentence(overlay: Overlay, composer: str, approved: str, base: str) -> Option<str> {
+    let .Some(unanswered) = overlay.fallback else {
+        if overlay.content == rebased(approved, base) { return .None }
+        return .Some("building the environment from $composer's own recipe, which differs from the running version's.")
+    }
+    if approved.len() == 0 { return .None }
+    .Some(match unanswered {
+        .Predates => "building the environment from its current recipe, since $composer is too old to write its own.",
+        .Failed { .. } => "building the environment from its current recipe, since $composer did not write its own. The Environment card may ask for one more rebuild afterwards.",
+    })
+}
+
+/// The answer, or the running daemon's overlay rebased when there is none.
+fn settle(asked: Result<Option<str>, Unanswered>, approved: str, base: str) -> Overlay {
+    match asked {
+        .Ok(content) => Overlay { content: content.clone() ?? "", fallback: .None },
+        .Err(unanswered) => Overlay { content: rebased(approved, base), fallback: .Some(unanswered.clone()) },
+    }
+}
+
+/// The running daemon's overlay moved onto `base`: its first FROM rewritten, nothing else; none stays none.
+priv fn rebased(approved: str, base: str) -> str {
+    if approved.len() == 0 { "" } else { ic.sandbox.recreate.rewrite_from(approved, base) }
+}
+
+priv fn ask(question: Question, log: ic.logfile.Log) -> Option<str>
+    needs { awslc.Native, ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { Unanswered }
+{
+    let ran = try { ran_by(question, log)? } catch { e => fail Unanswered.Failed { why: e.said } }
+    answer(ran, question.base)?
+}
+
+priv fn ran_by(question: Question, log: ic.logfile.Log) -> bounded.Captured
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let mounts = ic.sandbox.target_probe.data_mounts(question.container)?
+    let env: Vec<str> = []
+    for name in REPLAYED_ENV {
+        if ic.docker.container_env_value(question.container, name) is .Some(value) { env.push("$name=$value") }
+    }
+    let extra = question.extra.clone()
+    let mount = ic.sandbox.at_rest.KEY_MOUNT
+    if ic.docker.mount_source(question.container, mount) is .Some(key) { extra.push("$key:$mount:ro") }
+    let probe = ic.sandbox.target_probe.Probe {
+        name: "intentic-compose-${question.slug}",
+        image: question.composer.clone(),
+        script: SCRIPT,
+        mounts,
+        extra,
+        env,
+        args: ["--base", question.base.clone()],
+    }
+    ic.sandbox.target_probe.run(probe, LIMIT, log)?
+}
+
+/// What a finished composer means. Anything short of a clean answer in this format, naming exactly `base`, is no
+/// answer: building a guess would stamp a hash the target may not agree with, which is the very drift this exists to
+/// end.
+fn answer(ran: bounded.Captured, base: str) -> Option<str> needs { awslc.Native } fails { Unanswered } {
+    if ran.timed_out { fail failed("it did not answer within ${ic.util.seconds(LIMIT)}s") }
+    if ran.code != .Some(0) && ic.sandbox.target_probe.predates(ran.stderr, SCRIPT) { fail Unanswered.Predates }
+    let .Some(code) = ran.code else { fail failed("its composer was stopped before it answered") }
+    if ic.sandbox.target_probe.docker_could_not_run(code) { fail failed("docker could not run it (status $code)") }
+    if code != 0 {
+        let why = if ic.sandbox.target_probe.error_line(ran.stderr) is .Some(line) { ": $line" } else { "" }
+        fail failed("its composer exited with status $code$why")
+    }
+    let .Some(line) = ic.sandbox.target_probe.last_line(ran.stdout) else { fail failed("its composer answered nothing") }
+    let .Some(read) = ic.json.parse(line) else { fail failed("its composer's answer is not JSON") }
+    let .Some(format) = ic.json.count(read, "/compose") else { fail failed("its composer's answer names no format") }
+    if format != FORMAT { fail failed("its composer answered format $format, which only a newer ic reads") }
+    if ic.json.find(read, "/overlay") is .Some(.Null) { return .None }
+    let .Some(content) = ic.json.text(read, "/overlay") else { fail failed("its composer's answer has no overlay") }
+    if ic.json.text(read, "/hash") is .Some(hash) && hash != ic.util.sha256_hex(content) {
+        fail failed("its composer's overlay does not match its own hash")
+    }
+    let .Some(from) = ic.sandbox.recreate.overlay_base(content) else {
+        fail failed("its composer's overlay has no FROM")
+    }
+    if from != base { fail failed("its composer extended $from, not $base") }
+    .Some(content)
+}
+
+priv fn failed(why: str) -> Unanswered { .Failed { why: why.clone() } }

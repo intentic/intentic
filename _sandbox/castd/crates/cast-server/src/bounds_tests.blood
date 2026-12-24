@@ -1,0 +1,98 @@
+/// What a viewer may do, and what one that does not play by the rules costs.
+namespace cast.server
+
+/// Input acts on the window for a viewer that may drive it, in screen pixels, and is let go of when the viewer leaves.
+fn driven(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System, awslc.Native, Typed } fails { cast.client.ClientError } {
+    hub.state.with({ mut s => s.size = cast.geometry.Size { w: 640, h: 480 } })
+    let watcher: cast.client.MediaClient = watch(path, a_token(true))?
+    defer cast.client.MediaClient.close(move watcher)
+    let _ = watcher.send(.Text { text: "not from me" })
+    let driver: cast.client.MediaClient = watch(path, a_token(false))?
+    let _ = driver.send(.Key { key: "a", code: .Some("KeyA"), action: .Some(.Down), ctrl: .None, shift: .None, alt: .None })
+    let _ = driver.send(.Key { key: "Dead", code: .None, action: .None, ctrl: .None, shift: .None, alt: .None })
+    let _ = driver.send(.Scroll { x: 9000.0, y: -3.0, dx: 0.0, dy: 12.5 })
+    let _ = driver.send(.Text { text: "żółw" })
+    let _ = driver.send(.Ping { t: 5.0 })
+    let pong: Option<cast.client.Received> = driver.recv(5000 * MS)
+    let seen: Vec<str> = ["pong ${pong is .Some(.Json(.Pong { t })) && t == 5.0}"]
+    driver.close()
+    let until: u64 = std.sys.Clock.now() + 5000 * MS
+    while Typed.all().len() < 4 && std.sys.Clock.now() < until { std.time.sleep(std.time.millis(2)) }
+    for line in Typed.all() { seen.push(line.clone()) }
+    seen
+}
+
+test "a driver's input reaches the window, a watcher's does not, and what is held is let go when it leaves" {
+    provide { Ground } {
+        assert same(watched(.Driven, "driven", false)?, [
+            "pong true", "key 2 KeyA KeyAction.Down", "scroll 639,0 0.0,12.5", "text żółw", "release 2", "exit 7",
+        ])
+    }
+}
+
+/// How much the process holds, in MiB.
+priv fn resident() -> u64 needs { std.sys.Fs } {
+    let text: str = (try std.sys.Fs.read_text("/proc/self/statm")).ok() ?? ""
+    let at: u64 = 0
+    for part in text.split(" ") {
+        if at == 1 { return ((try std.num.parse_u64(part)).ok() ?? 0) / 256 }
+        at += 1
+    }
+    0
+}
+
+/// A viewer that never reads: raw bytes on a socket nobody takes from.
+fn deaf(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System, awslc.Native, std.sys.Fs } {
+    let opened: std.Result<reactor.Loop<u8, u8>, reactor.Failed> = try reactor.Loop.open<u8, u8>(reactor.Config { linger: 0, stream_bytes: 4096 })
+    let .Ok(l) = move opened else { return ["no loop"] }
+    defer reactor.Loop.shut(move l)
+    let stream: reactor.Stream = l.connect(.Local { path: path.clone() }, 0, 5000 * MS)
+    let route: str = "${browser_wire.BROWSER_MEDIA_PATH}/$SESSION?token=${a_token(true)}"
+    let _ = l.write(stream, "GET $route HTTP/1.1\r\nhost: castd\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n")
+    let events: Vec<reactor.Event<u8, u8>> = []
+    let until: u64 = std.sys.Clock.now() + 5000 * MS
+    while hub.viewers() == 0 && std.sys.Clock.now() < until { let _ = try l.wait(mut events, .Some(10 * MS)) }
+    let before: u64 = resident()
+    let most: u64 = before
+    let sent: u64 = 0
+    // A MiB a picture: it goes on for as long as the viewer is there.
+    while hub.viewers() == 1 && sent < 1000 {
+        let id: u64 = hub.state.with({ mut s => s.clients[0].id })
+        hub.send(id, frame(sent.to_u32(), true, 1 << 20, std.sys.Clock.now()))
+        hub.acked(id, sent.to_u32(), .None)
+        sent += 1
+        std.time.sleep(std.time.millis(2))
+        most = std.num.max(most, resident())
+    }
+    ["gone after ${if sent > 100 && sent < 200 { "128 MiB" } else { "$sent MiB" }}", "held ${if most - before < 400 { "little" } else { "${most - before} MiB" }}", "left ${hub.viewers()}"]
+}
+
+test "a viewer that acknowledges and never reads is let go before it fills the memory" {
+    provide { Ground } {
+        assert same(watched(.Deaf, "deaf", false)?, ["gone after 128 MiB", "held little", "left 0", "exit 7"])
+    }
+}
+
+/// One that asks and asks, and reads no answer.
+fn flood(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System, awslc.Native } fails { cast.client.ClientError } {
+    let noisy: cast.client.MediaClient = watch(path, a_token(true))?
+    defer cast.client.MediaClient.close(move noisy)
+    let other: cast.client.MediaClient = watch(path, a_token(true))?
+    defer cast.client.MediaClient.close(move other)
+    let sent: u64 = 0
+    for i in 0..200_000u64 { if noisy.send(.Ping { t: i.to_f64() }) { sent += 1 } }
+    // Another is served meanwhile.
+    let _ = other.send(.Ping { t: 1.0 })
+    let from: u64 = std.sys.Clock.now()
+    let is_answered: bool = false
+    while !is_answered && std.sys.Clock.now() < from + 5000 * MS {
+        if other.recv(1000 * MS) is .Some(.Json(.Pong { .. })) { is_answered = true }
+    }
+    ["sent ${sent > 1000}", "answered $is_answered ${std.sys.Clock.now() - from < 1000 * MS}", "viewers ${hub.viewers()}"]
+}
+
+test "a viewer that floods the socket with questions holds up nobody" {
+    provide { Ground } {
+        assert same(watched(.Flood, "flood", false)?, ["sent true", "answered true true", "viewers 2", "exit 7"])
+    }
+}

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// remoted outlives the machine agent and the next agent adopts it over its control endpoint (remoted's src/control.rs),
+// remoted outlives the machine agent and the next agent adopts it over its control endpoint (remoted's src/control.blood),
 // so the protocol they speak crosses releases: an agent must adopt the remoted the release before it started, or an
 // upgrade ends every open remote terminal. Fails when remoted and the agent declare different protocols, or when the
 // protocol moved from the one at the change's base without keeping it in both previous lists. The base is the merge-base
 // with main (REMOTED_PROTOCOL_BASE names another), and on main itself the commit before.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AGENT_SOURCE, agentProtocols, protocolProblems, RUST_SOURCE, rustProtocols } from "./lib/remoted-protocol.mjs";
+import { AGENT_SOURCE, agentProtocols, protocolProblems, REMOTED_SOURCE, remotedProtocols } from "./lib/remoted-protocol.mjs";
 import { finish } from "./lib/report.mjs";
 import { git, root } from "./lib/repo.mjs";
 
@@ -25,17 +25,17 @@ const baseRef = () => {
     return git("rev-parse", "--verify", "--quiet", "HEAD~1")?.trim() || undefined;
 };
 
-const rustText = read(RUST_SOURCE);
+const remotedText = read(REMOTED_SOURCE);
 const agentText = read(AGENT_SOURCE);
 const problems = [];
 let said = "remoted's control protocol: not in this tree";
-if (rustText !== undefined || agentText !== undefined) {
+if (remotedText !== undefined || agentText !== undefined) {
     const ref = baseRef();
-    const baseText = ref === undefined ? undefined : git("show", `${ref}:${RUST_SOURCE}`);
-    const base = baseText === undefined ? undefined : rustProtocols(baseText);
-    const rust = rustText === undefined ? undefined : rustProtocols(rustText);
-    problems.push(...protocolProblems({ rust, agent: agentText === undefined ? undefined : agentProtocols(agentText), base }));
-    said = `remoted's control protocol ${rust?.protocol ?? "?"}, agent and remoted agree${
+    const baseText = ref === undefined ? undefined : git("show", `${ref}:${REMOTED_SOURCE}`);
+    const base = baseText === undefined ? undefined : remotedProtocols(baseText);
+    const remoted = remotedText === undefined ? undefined : remotedProtocols(remotedText);
+    problems.push(...protocolProblems({ remoted, agent: agentText === undefined ? undefined : agentProtocols(agentText), base }));
+    said = `remoted's control protocol ${remoted?.protocol ?? "?"}, agent and remoted agree${
         base === undefined ? "; no protocol at the base to cross from" : `, and ${base.protocol} at ${ref?.slice(0, 12)} is still adopted`
     }`;
 }

@@ -1,0 +1,75 @@
+namespace mobile.counts
+
+priv fn moon(json: str) -> Option<mobile.bridge.WhenAway> fails { jsonx.Bad } { away_of(jsonx.decode<mobile.wire.SettingsRead>(json)?) }
+
+test "the moon reads what agents do while the owner is away" {
+    assert moon(r#"{"whenAway": {"carryOn": true, "afterMinutes": 45, "questions": "defer", "leftAt": 1765700000000}}"#)? ==
+        .Some(mobile.bridge.WhenAway { carry_on: true, after_minutes: 45, defer: true, left_at: .Some(1_765_700_000_000.0) })
+    // A daemon from before it, which kept night hours: no moon.
+    assert moon(r#"{"nightHours": {"daily": true, "from": "23:00", "to": "07:00", "questions": "decide"}}"#)? is .None
+}
+
+test "a workspace file or ref makes the changes stale and state files their own reads" {
+    assert for_paths(["src/a.ts"]) == CHANGES
+    assert for_paths([".intentic/records/turns/x.json"]) == 0
+    assert for_paths([".intentic/config/settings.json"]) == CHANGES | SETTINGS
+    assert for_paths([".intentic/config/capabilities.json"]) == CHANGES
+    assert for_paths([]) == CHANGES | SETTINGS
+    assert for_domains(["messages", "ports"]) == MESSAGES
+    assert for_domains(["hosts", "needs-you"]) == HOSTS | NEEDS
+    assert for_domains(["approvals"]) == HELD
+}
+
+priv fn row(kind: mobile.bridge.NeedsKind, owed: bool) -> mobile.bridge.NeedsRow { mobile.bridge.NeedsRow { kind, owed, count: 0 } }
+
+test "the bar counts what this reader is shown" {
+    let moon = mobile.bridge.WhenAway { carry_on: true, after_minutes: 45, defer: false }
+    let rows = [row(.Rebuild, true), row(.Backup, true), row(.Update, false), row(.Unread, true), row(.Contacts, true)].to_vec()
+    let tally: Tally = std.Default.default<Tally>()
+    tally.tier = .Some(.Writer)
+    tally.kept = Kept {
+        attention: 3, held: 2, workspace: .Some(6), messages: .Some(2), run_shown: true, panels_running: true, devices_running: false, rows: rows.clone(), live: .Some(2),
+        when_away: .Some(moon),
+    }
+    tally.threads = .Some(true)
+    // Rows somebody owes, the messages aside: they are the Messages tile's. A writer is shown no Devices and may not change what agents do
+    // while the owner is away.
+    assert tally.counts() == mobile.bridge.BarCounts { agents: 3, workspace: .Some(6), messages: .Some(2), running: true, more: 2, needs: rows }
+    tally.tier = .Some(.Owner)
+    let owner = tally.counts()
+    assert owner.agents == 5
+    assert owner.live == .Some(2)
+    assert owner.when_away is .Some(away) && away.after_minutes == 45
+    // A daemon that serves no threads has no Messages tile; a guest has none, and no "Needs you".
+    tally.threads = .Some(false)
+    assert tally.counts().messages is .None
+    tally.threads = .Some(true)
+    tally.tier = .Some(.Guest)
+    let guest = tally.counts()
+    assert guest.messages is .None && guest.more == 0 && guest.needs.len() == 0
+}
+
+test "a row is said only where the phone has words for it" {
+    let list = jsonx.decode<mobile.wire.NeedsYou>(r#"{"rows": [
+        {"kind": "away", "owed": true, "device": "rig", "since": 7, "left": {"removing": "a-later-word", "reason": "bye"}},
+        {"kind": "ciDisk", "owed": true, "device": "rig", "trouble": {"kind": "a-later-trouble", "since": 1, "drive": "C:", "freeBytes": 1, "totalBytes": 2}},
+        {"kind": "noCopy", "owed": true}, {"kind": "printerOnFire", "owed": true, "printer": "lp0"},
+        {"kind": "sync", "owed": true, "devices": ["a", "b"]}, {"kind": "update", "owed": false, "staged": false}]}"#)?
+    assert needs_rows(list.rows) == [
+        mobile.bridge.NeedsRow { kind: .Unlinked, owed: true, count: 0, subject: .Some("rig"), since: .Some(7.0), detail: .Some("bye") },
+        mobile.bridge.NeedsRow { kind: .Sync, owed: true, count: 0, subject: .Some("a, b") },
+        row(.Update, false),
+    ]
+    // A daemon that does not judge the list has one thing said of it: that it has a newer version.
+    assert for_older_daemon() == [row(.Update, false)]
+}
+
+test "counts an older app kept still read" {
+    let kept = jsonx.decode<Kept>(r#"{"attention": 1, "held": 0, "workspace": null, "messages": 2, "run_shown": false, "panels_running": false, "devices_running": false,
+        "needs": {"disk": true, "gpu": false, "away": 1, "sync": false, "backup": 0, "rebuild": false, "proposal": false, "extensions": false, "access": false}}"#)?
+    assert kept.messages == .Some(2)
+    assert kept.rows.is_empty()
+    // And what this one keeps reads back.
+    kept.rows = [mobile.bridge.NeedsRow { kind: .Disk, owed: true, count: 7, bytes: .Some(5.0) }]
+    assert jsonx.decode<Kept>(jsonx.encode(kept))? == kept
+}

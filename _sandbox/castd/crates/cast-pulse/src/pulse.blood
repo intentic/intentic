@@ -1,0 +1,106 @@
+/// A PulseAudio source as `cast.audio.Sound`: castd's is the monitor of the window's sink. One stream, recorded 10 ms at a
+/// time while open.
+///
+/// libpulse-simple is opened at run time, never linked: a daemon that runs on computers with no PulseAudio at all says so
+/// when a source is opened instead of refusing to start. A computer it is installed on later has sound from the next try.
+namespace cast.pulse
+
+@repr(C) @derive(Copy)
+priv struct RawFormat { rate: u32, channels: u32, fragment: u32, held: u32 }
+
+/// The shim. A program's root provides it: `provide { cast.pulse.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn load(name: [u8], mut why: [u8], mut why_used: u64) -> i32 = "cast_pulse_load";
+    priv fn open(source: [u8], client: [u8], format: RawFormat, mut error: i32) -> Option<std.ffi.MutPtr<u8>> = "cast_pulse_open";
+    priv fn close(stream: std.ffi.MutPtr<u8>) = "cast_pulse_close";
+    priv fn read(stream: std.ffi.MutPtr<u8>, mut pcm: [i16], mut error: i32) -> i32 = "cast_pulse_read";
+}
+
+/// libpulse-simple's soname: the version every distribution has shipped since PulseAudio 0.9.
+priv const LIBRARY: str = "libpulse-simple.so.0"
+
+/// What the server holds while nobody reads, 10 ms at a time: a viewer's sound is live, and 80 ms behind is already too
+/// late to hear with the picture.
+priv const LIVE_FRAGMENTS: u32 = 8
+
+/// Bytes in 10 ms of sound.
+priv const FRAGMENT: u32 = 1920
+
+pub struct Options {
+    /// The source's name in PulseAudio (`--audio-source`).
+    pub source: str
+    /// The client and stream name the sound server shows (pavucontrol, GNOME's privacy indicator).
+    pub name: str = "castd"
+    /// How much sound the server holds while the reader stalls, past which it drops the oldest: 80 ms at the least. It costs
+    /// no latency while the reader keeps up. A transcript asks for seconds: losing a phrase's first words because a busy
+    /// computer took the reader off the processor for a quarter of a second is worse than a second of delay.
+    pub backlog_ms: u32 = 80
+}
+
+/// The source named `source`, as castd reads it.
+pub fn Options.of(source: str) -> Options fails { cast.audio.SoundError } {
+    if holds_nul(source) { fail .Sound { why: "--audio-source holds a NUL byte" } }
+    Options { source: source.clone() }
+}
+
+priv fn holds_nul(text: str) -> bool { text.contains("\0") }
+
+/// Whether libpulse-simple opens on this computer, and if not, why.
+pub fn available() needs { Native } fails { cast.audio.SoundError } { load(LIBRARY)? }
+
+priv fn load(library: str) needs { Native } fails { cast.audio.SoundError } {
+    let why: Vec<u8> = Vec.filled(512u64, 0u8)
+    let used: u64 = 0
+    let status: i32 = Native.load(library, mut why, mut used)
+    if status == 0 { return }
+    let said: str = std.text.from_utf8_lossy(why[0..used])
+    fail .Sound { why: if status == 1 { "PulseAudio is not installed ($said)" } else { "$library: $said" } }
+}
+
+priv fn fragments(backlog_ms: u32) -> u32 {
+    // As many as a buffer of 32 bits counts.
+    std.num.clamp(backlog_ms / 10, LIVE_FRAGMENTS, 4_294_967_294 / FRAGMENT)
+}
+
+/// The source `options` names.
+pub layer Source(options: Options): cast.audio.Sound needs { Native } {
+    let stream: std.sync.Mutex<Option<std.ffi.MutPtr<u8>>> = std.sync.Mutex.new<Option<std.ffi.MutPtr<u8>>>(.None)
+    defer drop(move stream)
+
+    fn open() fails { cast.audio.SoundError } {
+        let former: Option<std.ffi.MutPtr<u8>> = stream.with({ mut held => held.take() })
+        if former is .Some(at) { Native.close(at) }
+        load(LIBRARY)?
+        let error: i32 = 0
+        let opened: Option<std.ffi.MutPtr<u8>> = Native.open(options.source,
+            if holds_nul(options.name) { "castd" } else { options.name }, RawFormat {
+                rate: cast.audio.RATE,
+                channels: cast.audio.CHANNELS.to_u32(),
+                fragment: FRAGMENT,
+                held: FRAGMENT * fragments(options.backlog_ms),
+            }, mut error)
+        if opened is .None { fail .Sound { why: "pulse connect failed ($error)" } }
+        stream.with({ mut held => held = opened })
+    }
+
+    fn read(mut pcm: [i16]) fails { cast.audio.SoundError } {
+        // Out of its place while it is read, so that nothing closes it meanwhile.
+        let taken: Option<std.ffi.MutPtr<u8>> = stream.with({ mut held => held.take() })
+        let .Some(at) = taken else { fail .Sound { why: "pulse read on a closed source" } }
+        let error: i32 = 0
+        let status: i32 = Native.read(at, mut pcm, mut error)
+        stream.with({ mut held => held = taken })
+        if status != 0 { fail .Sound { why: "pulse read failed ($error)" } }
+    }
+
+    fn close() {
+        let former: Option<std.ffi.MutPtr<u8>> = stream.with({ mut held => held.take() })
+        if former is .Some(at) { Native.close(at) }
+    }
+
+    fn backlog_ns() -> u64 { fragments(options.backlog_ms).to_u64() * 10_000_000 }
+}
+
+priv fn drop(move stream: std.sync.Mutex<Option<std.ffi.MutPtr<u8>>>) needs { Native } {
+    if std.sync.Mutex.into_inner(move stream) is .Some(at) { Native.close(at) }
+}

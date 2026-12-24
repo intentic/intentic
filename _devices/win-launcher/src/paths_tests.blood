@@ -1,0 +1,41 @@
+namespace launcher
+
+priv fn parent_of(path: str) -> str { text_of(parent_path(units(path))) }
+
+test "a path's directory is what precedes its last separator" {
+    assert parent_of(r"C:\log\host.log") == r"C:\log"
+    assert parent_of(r"C:/log\\host.log") == r"C:/log"
+    assert parent_of(r"C:\log\dir\") == r"C:\log"
+    assert parent_of(r"C:\host.log") == r"C:\"
+    assert parent_of("host.log") == "" && parent_of(r"C:\") == "" && parent_of("") == ""
+}
+
+test "a name goes into a directory with one separator between them" {
+    assert text_of(in_directory(units(r"C:\bin"), units("a.exe"))) == r"C:\bin\a.exe"
+    assert text_of(in_directory(units(r"C:\"), units("a.exe"))) == r"C:\a.exe"
+    // `C:` alone is the current directory of that drive, and stays that.
+    assert text_of(in_directory(units("C:"), units("a.exe"))) == "C:a.exe"
+    assert text_of(in_directory(units(r"C:\bin"), units("D:a.exe"))) == "D:a.exe"
+}
+
+test "a PATH is split at semicolons outside quotes, and its empty entries are dropped" {
+    let found = listed_directories(units(r#"C:\a;;"C:\b;c";D:\d;"#))
+    assert found.len() == 3
+    assert text_of(found[0]) == r"C:\a"
+    assert text_of(found[1]) == r"C:\b;c"
+    assert text_of(found[2]) == r"D:\d"
+    assert listed_directories([]).len() == 0
+}
+
+test "a path is rooted when it does not depend on the current directory" {
+    assert is_rooted(units(r"C:\a")) && is_rooted(units("C:/a")) && is_rooted(units("C:")) && is_rooted(units(r"\\server\share"))
+    assert !is_rooted(units(r"\a")) && !is_rooted(units("a")) && !is_rooted(units("C:a")) && !is_rooted([])
+}
+
+test "the prefix that lifts the length limit fits each kind of path" {
+    assert text_of(verbatim(units(r"C:\a"))) == r"\\?\C:\a"
+    assert text_of(verbatim(units(r"\\server\share\a"))) == r"\\?\UNC\server\share\a"
+    assert text_of(verbatim(units(r"\\.\COM1"))) == r"\\?\COM1"
+    assert text_of(verbatim(units(r"\\?\C:\a"))) == r"\\?\C:\a"
+    assert is_verbatim(units(r"\\?\C:\a")) && is_verbatim(units(r"\??\C:\a")) && !is_verbatim(units(r"\\.\COM1"))
+}

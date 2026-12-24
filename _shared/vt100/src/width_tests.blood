@@ -1,0 +1,22 @@
+namespace vt100
+
+test "how many columns a character takes" {
+    for (text, width) in [
+        ("a", 1u64), ("é", 1), ("─", 1), ("\u{301}", 0), ("\u{200d}", 0), ("\u{fe0f}", 0), ("\u{ad}", 0), ("漢", 2), ("한", 2),
+        ("ｆ", 2), ("😀", 2), ("\u{e000}", 1), ("\u{10ffff}", 1), ("\u{17d8}", 2), ("\u{3000}", 2), ("\u{ff61}", 1),
+    ] {
+        for scalar in text.chars() {
+            assert width_of(scalar) == width
+        }
+    }
+}
+
+test "the tables are ranges in order that do not touch" {
+    for table in [WIDE[..], NO_WIDTH[..]] {
+        assert table.len() % 2 == 0
+        for i in 1..table.len() {
+            assert table[i] >= table[i - 1]
+            assert i % 2 == 1 || table[i] > table[i - 1] + 1
+        }
+    }
+}

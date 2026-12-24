@@ -1,0 +1,207 @@
+/// Exact pictures end to end: what a viewer puts together is castd's own screenshot to the last bit.
+namespace castd
+
+/// Pixels as RGB, three bytes each.
+struct Pixels { w: u32, h: u32, rgb: Vec<u8> }
+
+priv fn unpacked(file: [u8]) -> Pixels fails { Unmet } {
+    let read: std.Result<cast.png.Read, str> = try { .Ok(cast.png.read(file)?) } catch { _ => .Err("no PNG") }
+    let .Ok(r) = move read else { fail Unmet { why: "no PNG that can be read" } }
+    let step: u64 = if r.color == 2 { 3 } else { 4 }
+    let rgb: Vec<u8> = if step == 3 { r.data.clone() } else { colours(r.data, [0, 1, 2]) }
+    Pixels { w: r.width, h: r.height, rgb: move rgb }
+}
+
+/// The three colours of pixels of four bytes, which lie at `at`.
+priv fn colours(px: [u8], at: [u64; 3]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(px.len / 4 * 3)
+    for i in 0..px.len / 4 { for a in at { out.push(px[i * 4 + a]) } }
+    out
+}
+
+/// That `p` is the X server's pixels to the last bit, as castd's screenshot reads them.
+priv fn is_the_screen(socket: str, p: Pixels) needs { reactor.System } fails { Unmet } {
+    let shot: Answer = ask(socket, "GET", "/screenshot")?
+    must(shot.status == 200, "/screenshot: ${shot.status}")?
+    let screen: Pixels = unpacked(shot.body)?
+    must(screen.w == p.w && screen.h == p.h, "the screen is ${screen.w}x${screen.h}, the picture ${p.w}x${p.h}")?
+    let wrong: u64 = 0
+    let first: u64 = 0
+    for i in 0..(p.w * p.h).to_u64() {
+        if screen.rgb[i * 3..i * 3 + 3] == p.rgb[i * 3..i * 3 + 3] { continue }
+        if wrong == 0 { first = i }
+        wrong += 1
+    }
+    must(wrong == 0, "the picture differs from the screen in $wrong pixels, from ${first % p.w.to_u64()},${first / p.w.to_u64()} on")?
+}
+
+priv fn area(r: browser_wire.MediaRect) -> u64 { r.width.to_u64() * r.height.to_u64() }
+
+/// Opens a viewer that reaches castd as `reach` says; its picture's size and whether it is told it is local.
+priv fn reached(socket: str, reach: cast.media.Reach) -> (cast.client.MediaClient, cast.geometry.Size, bool)
+    needs { Watching } fails { Unmet, cast.client.ClientError } {
+    let c: cast.client.MediaClient = cast.client.MediaClient.connect(socket, "itest", a_token("itest", false), reach)?
+    let first: Option<cast.client.Received> = c.recv(5 * SECOND)
+    if first is .Some(.Json(.Hello { width, height, local, .. })) {
+        return (move c, cast.geometry.Size { w: width, h: height }, local == .Some(true))
+    }
+    c.close()
+    fail Unmet { why: "expected a hello" }
+}
+
+priv fn acked(mut c: cast.client.MediaClient, id: u32) needs { Watching } { let _ = c.send(.Ack { id, decode_ms: .Some(1.0) }) }
+
+/// A viewer on this computer's loopback that asks for exact pictures: its frames are clipped (the first one whole), the still
+/// screen comes as an exact copy, and after a keystroke only the area that changed is drawn by video and then copied. A viewer
+/// that asks but is not local, or is local and does not ask, gets the stream as ever.
+fn local_exact(socket: str) needs { Watching } fails { Unmet, cast.client.ClientError } {
+    let (c, size, local) = reached(socket, cast.media.Reach { local: true, lossless: true })?
+    defer cast.client.MediaClient.close(move c)
+    must(local, "a local viewer is told so")?
+    let whole: u64 = size.w.to_u64() * size.h.to_u64()
+    // The starting keyframe is drawn whole, then the still screen comes exact.
+    let (clips, copy) = until_copied(mut c)?
+    must(!clips.is_empty() && clips[0] == whole, "the starting keyframe is drawn whole")?
+    let .Some(first) = copy else { fail Unmet { why: "no exact copy of the still screen" } }
+    must(first.area == whole && first.pixels.len() == whole * 4, "the copy is of the whole screen")?
+    is_the_screen(socket, Pixels { w: size.w, h: size.h, rgb: colours(first.pixels, [2, 1, 0]) })?
+    // A keystroke: video draws only around what changed, and that area is copied again once still.
+    for m in clicked(size.w.to_f64() / 2.0, size.h.to_f64() / 8.0) { let _ = c.send(m) }
+    let _ = c.send(pressed("q", .None))
+    let (near, small) = until_copied(mut c)?
+    must(!near.is_empty(), "the keystroke was drawn")?
+    for a in near { must(a * 4 <= whole, "frames after a keystroke draw only near it: $a of $whole")? }
+    let .Some(again) = small else { fail Unmet { why: "the changed area was not copied once still" } }
+    must(again.area * 4 <= whole, "the copy after a keystroke is of ${again.area} of $whole")?
+    for reach in [cast.media.Reach { lossless: true }, cast.media.Reach { local: true }] { as_ever(socket, reach)? }
+}
+
+struct Copy { area: u64, pixels: Vec<u8> }
+
+/// Reads until an exact copy comes, 5 s at most: how much each frame before it draws, and the copy.
+priv fn until_copied(mut c: cast.client.MediaClient) -> (Vec<u64>, Option<Copy>) needs { Watching } fails { Unmet } {
+    let drawn: Vec<u64> = []
+    let end: u64 = std.sys.Clock.now() + 5 * SECOND
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        if now >= end { return (move drawn, .None) }
+        let .Some(.Media(a)) = c.recv(end - now) else { continue }
+        if a.header.kind == browser_wire.MEDIA_LOSSLESS {
+            let .Some(r) = a.rect() else { fail Unmet { why: "a copy says where it goes" } }
+            return (move drawn, .Some(Copy { area: area(r), pixels: a.payload()[browser_wire.MEDIA_CLIP_LEN..].to_vec() }))
+        }
+        if a.header.kind != browser_wire.MEDIA_VIDEO { continue }
+        let .Some(r) = a.rect() else { fail Unmet { why: "every frame is clipped" } }
+        drawn.push(area(r))
+        acked(mut c, a.header.id)
+    }
+}
+
+/// Asking without being local, or being local without asking.
+priv fn as_ever(socket: str, reach: cast.media.Reach) needs { Watching } fails { Unmet, cast.client.ClientError } {
+    let (c, _, _) = reached(socket, reach)?
+    defer cast.client.MediaClient.close(move c)
+    let end: u64 = std.sys.Clock.now() + 5 * SECOND
+    while std.sys.Clock.now() < end {
+        let .Some(.Media(a)) = c.recv(SECOND) else { continue }
+        must(a.header.kind != browser_wire.MEDIA_LOSSLESS, "a copy for one who is not to have any")?
+        if a.header.kind != browser_wire.MEDIA_VIDEO { continue }
+        return must(a.header.flags & browser_wire.MEDIA_CLIP == 0, "a clipped frame for one who is not to have any")?
+    }
+    fail Unmet { why: "no keyframe" }
+}
+
+/// A viewer across a network that asks for exact pictures: once the screen is still it comes as PNG tiles, which put together
+/// are castd's own screenshot to the last bit, at the pace the viewer answers them; and a keystroke's area comes so again, with
+/// nothing else drawn over. The viewer that steers the stream reads nothing meanwhile, and answers nothing.
+fn remote_exact(socket: str) needs { Watching } fails { Unmet, cast.client.ClientError } {
+    let (c, size, _) = reached(socket, cast.media.Reach { lossless: true, packed: true })?
+    defer cast.client.MediaClient.close(move c)
+    let b: Built = Built {
+        size,
+        rgb: Vec.filled(size.w.to_u64() * size.h.to_u64() * 3, 0u8),
+        exact: Vec.filled(size.w.to_u64() * size.h.to_u64(), false),
+        drawn: 0,
+        tiled: 0,
+        last: 0,
+    }
+    b.build(mut c)?
+    is_the_screen(socket, Pixels { w: size.w, h: size.h, rgb: b.rgb.clone() })?
+    let _ = c.send(pressed("w", .None))
+    b.drawn = 0
+    b.tiled = 0
+    b.last = 0
+    b.build(mut c)?
+    is_the_screen(socket, Pixels { w: size.w, h: size.h, rgb: b.rgb.clone() })?
+    let whole: u64 = size.w.to_u64() * size.h.to_u64()
+    must(b.drawn > 0, "the keystroke was drawn")?
+    must(std.num.max(b.drawn, b.tiled) * 4 <= whole, "a keystroke drew ${b.drawn} pixels and copied ${b.tiled}")?
+}
+
+/// A picture put together of tiles.
+struct Built {
+    size: cast.geometry.Size
+    rgb: Vec<u8>
+    /// Which pixels are the tiles', and not drawn over by a later frame.
+    exact: Vec<bool>
+    drawn: u64
+    tiled: u64
+    /// The latest frame, which a copy names.
+    last: u32
+}
+
+/// Reads until every pixel is exact and nothing more comes: a key's first change is where the caret was, and its letter comes a
+/// frame or two behind that.
+priv fn Built.build(mut b: Built, mut c: cast.client.MediaClient) needs { Watching } fails { Unmet } {
+    let end: u64 = std.sys.Clock.now() + 8 * SECOND
+    while std.sys.Clock.now() < end {
+        let is_whole: bool = b.tiled > 0 && !b.exact.contains(false)
+        let next: Option<cast.client.Received> = c.recv(if is_whole { 400 * MS } else { 5 * SECOND })
+        if next is .None { break }
+        let .Some(.Media(a)) = move next else { continue }
+        match a.header.kind {
+            browser_wire.MEDIA_VIDEO => {
+                b.draw(a.clips())
+                b.last = a.header.id
+                acked(mut c, a.header.id)
+            },
+            browser_wire.MEDIA_PACKED => {
+                must(b.last == 0 || a.header.id == b.last, "a copy names the frame it follows")?
+                b.tile(a)?
+                let _ = c.send(.Copied { id: a.header.id, held_ms: 0.0 })
+            },
+            browser_wire.MEDIA_LOSSLESS => fail Unmet { why: "raw pixels across a network" },
+            _ => {},
+        }
+    }
+    let left: u64 = 0
+    for is in b.exact { if !is { left += 1 } }
+    must(left == 0, "$left pixels never came exact")?
+}
+
+/// A frame drew over these, or over everything.
+priv fn Built.draw(mut b: Built, clips: Option<Vec<browser_wire.MediaRect>>) {
+    let whole: browser_wire.MediaRect = browser_wire.MediaRect { x: 0, y: 0, width: b.size.w.to_u16(), height: b.size.h.to_u16() }
+    for r in clips ?? [whole] {
+        b.drawn += area(r)
+        for y in r.y.to_u64()..r.y.to_u64() + r.height.to_u64() {
+            for x in r.x.to_u64()..r.x.to_u64() + r.width.to_u64() { b.exact[y * b.size.w.to_u64() + x] = false }
+        }
+    }
+}
+
+priv fn Built.tile(mut b: Built, a: cast.client.Arrived) fails { Unmet } {
+    let tiles: Vec<browser_wire.MediaTile> = a.tiles()
+    must(!tiles.is_empty(), "a copy with no tile")?
+    for t in tiles {
+        let p: Pixels = unpacked(a.payload()[t.from..t.to])?
+        must(p.w == t.rect.width.to_u32() && p.h == t.rect.height.to_u32(), "a tile of another size than it says")?
+        let w: u64 = p.w.to_u64()
+        for row in 0..p.h.to_u64() {
+            let at: u64 = (t.rect.y.to_u64() + row) * b.size.w.to_u64() + t.rect.x.to_u64()
+            for i in 0..w * 3 { b.rgb[at * 3 + i] = p.rgb[row * w * 3 + i] }
+            for i in 0..w { b.exact[at + i] = true }
+        }
+        b.tiled += area(t.rect)
+    }
+}

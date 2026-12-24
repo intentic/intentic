@@ -14,6 +14,7 @@ import {
     shouldDropCache,
     windowsMemory,
 } from "./windows-memory.js";
+import { wslAbsent } from "./wsl.js";
 import { asRootThrough, type GuestDeps, type GuestSide, guestSide, probeThrough } from "./wsl-guest.js";
 
 // The Windows side's resident agent gives the WSL VM's memory back to Windows when Windows runs low: it lowers the VM's
@@ -47,6 +48,9 @@ interface CacheDropDeps extends Partial<Pick<GuestDeps, "read" | "running" | "pr
 }
 
 const listRunning = async (): Promise<string[] | undefined> => {
+    if (await wslAbsent()) {
+        return [];
+    }
     // WSL_UTF8 asks a new wsl.exe for UTF-8; an old one ignores it and writes UTF-16LE, which the decoder tells apart.
     const listed = await runBoundedBytes("wsl.exe", ["--list", "--running", "--quiet"], {
         timeoutMs: LIST_TIMEOUT_MS,

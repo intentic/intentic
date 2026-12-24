@@ -1,0 +1,36 @@
+/// What a refreshed sandbox list does to the kept one. The platform stays the authority, but only its clear word removes a row: a
+/// list from the same database as the kept one (the platform's identity, `GET /api/identity`) replaces it whole, so a sandbox
+/// deleted or unshared there goes. A list from another database, or from one that could not say which it is, is a reset rather than
+/// a deletion: the rows it lacks are kept after the ones it lists, as the web client keeps them (`deviceDirectory.ts`,
+/// `mergeListed`). A platform answering an empty list off a restored or wrong database would otherwise empty the phone of every
+/// sandbox.
+namespace mobile.listed
+
+/// The list to keep, and the identity to keep it under.
+@derive(Eq)
+pub struct Kept {
+    pub sandboxes: Vec<mobile.wire.SandboxSummary>
+    pub identity: Option<str>
+}
+
+/// `listed` from a database that said it is `identity`, against the kept `held` and the identity it came from.
+///
+/// The kept identity stays the database the kept rows are confirmed by: it moves to a new one only when the new list lacks none of
+/// the kept rows, since a list that loses nothing loses nothing by being believed. So a platform reading another database keeps being
+/// a reset for as long as it does, however many lists it answers, and the first list from the kept database again is the one that
+/// removes what it lacks.
+pub fn merge(held: [mobile.wire.SandboxSummary], held_identity: Option<str>, move listed: Vec<mobile.wire.SandboxSummary>, identity: Option<str>) -> Kept {
+    if identity is .Some(_) && identity == held_identity { return Kept { sandboxes: listed, identity: identity.clone() } }
+    // A kept row is still listed when the list names its id, or its address under another id (a sandbox the new database adopted
+    // again), so a reset never shows one sandbox twice.
+    let lacking = [kept.clone() for kept in held if !lists(listed, kept)]
+    if lacking.len() == 0 { return Kept { sandboxes: listed, identity: if identity is .Some(_) { identity.clone() } else { held_identity.clone() } } }
+    let sandboxes = listed
+    for row in move lacking { sandboxes.push(row) }
+    Kept { sandboxes, identity: held_identity.clone() }
+}
+
+priv fn lists(listed: [mobile.wire.SandboxSummary], kept: mobile.wire.SandboxSummary) -> bool {
+    for row in listed { if row.id == kept.id || (kept.daemon_url is .Some(_) && row.daemon_url == kept.daemon_url) { return true } }
+    false
+}

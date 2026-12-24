@@ -69,6 +69,15 @@ test("the check finds the packages and the bare pages the documentation tool's r
     }
 });
 
+test("a Blood package is one too", () => {
+    const workspace = tree({ "e/package.blood": "Package {}\n" });
+    try {
+        assert.deepEqual(ours(join(workspace, "r")).missing, ["e"]);
+    } finally {
+        rmSync(workspace, { recursive: true, force: true });
+    }
+});
+
 test("on the same tree the documentation tool reports exactly what the check does", { skip }, () => {
     const workspace = tree(FIXTURE);
     try {

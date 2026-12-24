@@ -1,0 +1,201 @@
+/// The sealed records of a move: one direction's keys, and what goes over them.
+namespace ic.sandbox.device_move.wire
+
+/// What a sealed record holds at most, before its kind byte and tag.
+pub const MAX_RECORD: u64 = 1 << 20
+
+const TAG_LEN: u64 = awslc.GCM_TAG_BYTES
+
+/// What a sealed record is. The kind rides inside the sealed plaintext, so it is authenticated with the payload.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// The source's manifest: everything the target needs to make the sandbox again (JSON).
+    Manifest,
+    /// A section of bytes begins (JSON: what it is).
+    Begin,
+    /// Bytes of the section in progress.
+    Data,
+    /// The section ends (JSON: its file list's count and hash, for the target to compare).
+    Finish,
+    /// A key file's bytes (JSON: which, and the bytes).
+    Key,
+    /// The target's answer: up, or failed and why (JSON).
+    Verdict,
+    /// The source has taken the verdict.
+    Ack,
+    /// A warm move's word between sections (JSON): the source waits for its sandbox to be idle, or gives up and says
+    /// why. Sent only to a target that offered the warm move, so no older ic ever reads one.
+    Note,
+    /// The authenticated end of a direction's stream (8 bytes: how many records came before it).
+    End,
+}
+
+const KINDS: [(Kind, u8); 9] = [
+    (.Manifest, 1), (.Begin, 2), (.Data, 3), (.Finish, 4), (.Key, 5), (.Verdict, 6), (.Ack, 7), (.Note, 8), (.End, 0x7f),
+]
+
+fn Kind.byte(kind: Kind) -> u8 {
+    match kind {
+        .Manifest => 1,
+        .Begin => 2,
+        .Data => 3,
+        .Finish => 4,
+        .Key => 5,
+        .Verdict => 6,
+        .Ack => 7,
+        .Note => 8,
+        .End => 0x7f,
+    }
+}
+
+fn Kind.of(byte: u8) -> Option<Kind> {
+    for (kind, own) in KINDS { if own == byte { return .Some(kind) } }
+    .None
+}
+
+/// One record as it was sealed.
+@derive(Eq)
+pub struct Record {
+    kind: Kind
+    payload: Vec<u8>
+}
+
+/// One direction's sealing key and its record counter.
+pub linear struct Sealer {
+    priv key: std.crypto.Secret<[u8; 32]>
+    priv counter: u64 = 0
+}
+
+/// One direction's opening key and the counter it expects next.
+pub linear struct Opener {
+    priv key: std.crypto.Secret<[u8; 32]>
+    priv counter: u64 = 0
+    priv ended: bool = false
+}
+
+/// Both directions of an agreed move, as this side sees them. [[Session.wipe]] ends it, its keys overwritten.
+pub linear struct Session {
+    send: Sealer
+    receive: Opener
+}
+
+pub fn Session.wipe(move session: Session) {
+    let Session { send, receive } = move session
+    let Sealer { key: sealing, .. } = move send
+    let Opener { key: opening, .. } = move receive
+    sealing.wipe()
+    opening.wipe()
+}
+
+/// A record's nonce: four zero bytes, then its counter (u64, big-endian).
+fn nonce(counter: u64) -> [u8; 12] {
+    let bytes: [u8; 12] = [0; 12]
+    for at in 0..8 { bytes[11 - at] = (counter >> (8 * at) & 0xff).to_u8() }
+    bytes
+}
+
+/// One record, framed and sealed, ready to write.
+pub fn Sealer.seal(mut sealer: Sealer, kind: Kind, payload: [u8]) -> Vec<u8> needs { awslc.Native } fails { ic.Fail } {
+    if payload.len() > MAX_RECORD {
+        fail ic.Fail { said: "a record of ${payload.len()} bytes is over the limit." }
+    }
+    let plain = std.bytes.Bytes.with_capacity(1 + payload.len())
+    plain.push_byte(kind.byte())
+    plain.push_bytes(payload)
+    let sealed = try { awslc.aes256gcm_seal(sealer.key.expose_bytes(), nonce(sealer.counter), [], plain)? } catch {
+        awslc.Refused { .. } => fail ic.Fail { said: "could not seal a record." },
+    }
+    sealer.counter += 1
+    let record = std.bytes.Bytes.with_capacity(4 + sealed.len())
+    record.push_u32_be(sealed.len().to_u32())
+    record.push_bytes(sealed)
+    std.bytes.Bytes.into_vec(move record)
+}
+
+/// Seals and writes one record.
+pub fn Sealer.send(mut sealer: Sealer, mut to: Connection, kind: Kind, payload: [u8])
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let record = sealer.seal(kind, payload)?
+    try { to.put(record)? } catch {
+        Broken { why } => fail ic.Fail { said: "the connection to the other computer broke ($why)." },
+    }
+}
+
+/// The authenticated end of this direction.
+pub fn Sealer.end(mut sealer: Sealer, mut to: Connection)
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let count = std.bytes.Bytes.with_capacity(8)
+    count.push_u64_be(sealer.counter)
+    sealer.send(mut to, .End, count)?
+}
+
+/// How long the record at the front of `came` is; `.None` while its length has not come. One of an impossible size is as
+/// long as its length alone, which is all of it that [[Opener.next]] needs to refuse it.
+pub fn record_size(came: [u8]) -> Option<u64> {
+    if came.len() < 4 { return .None }
+    let length = framed(came)
+    .Some(if possible(length) { 4 + length } else { 4 })
+}
+
+/// The longest record there is, as it travels.
+pub const MAX_SEALED: u64 = 4 + 1 + MAX_RECORD + TAG_LEN
+
+priv fn framed(head: [u8]) -> u64 {
+    head[0].to_u64() << 24 | head[1].to_u64() << 16 | head[2].to_u64() << 8 | head[3].to_u64()
+}
+
+priv fn possible(length: u64) -> bool { length >= 1 + TAG_LEN && length <= 1 + MAX_RECORD + TAG_LEN }
+
+/// Reads on after the end of a stream: the source says that it has taken the verdict once it has sent everything.
+pub fn Opener.read_on(mut opener: Opener) { opener.ended = false }
+
+/// Reads and opens the next record. A record that does not open (tampered, reordered, replayed, under another key) is an
+/// error, and so is the stream stopping before its END.
+pub fn Opener.next(mut opener: Opener, mut from: Connection) -> Record
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    if opener.ended { fail ic.Fail { said: "the other computer sent more after it said it was done." } }
+    let head = try { from.take(4)? } catch {
+        Broken { why } => fail ic.Fail {
+            said: "the stream from the other computer stopped before its end ($why).",
+        },
+    }
+    let length = framed(head)
+    if !possible(length) {
+        fail ic.Fail { said: "the other computer sent a record of an impossible size ($length bytes)." }
+    }
+    let sealed = try { from.take(length)? } catch {
+        Broken { why } => fail ic.Fail {
+            said: "the stream from the other computer stopped inside a record ($why).",
+        },
+    }
+    let opened = try { awslc.aes256gcm_open(opener.key.expose_bytes(), nonce(opener.counter), [], sealed)? } catch {
+        awslc.Refused { .. } => fail ic.Fail {
+            said: "a record from the other computer did not authenticate: the stream was changed, reordered or cut, or it is not the computer this move was set up with.",
+        },
+    }
+    let expected = opener.counter
+    opener.counter += 1
+    let .Some(kind) = Kind.of(opened[0]) else {
+        fail ic.Fail { said: "the other computer sent a record of unknown kind ${opened[0]}." }
+    }
+    let payload = opened[1..].to_vec()
+    if kind is .End {
+        let said: Option<u64> = if payload.len() >= 8 { .Some(big_endian(payload[..8])) } else { .None }
+        if said != .Some(expected) {
+            fail ic.Fail {
+                said: "the other computer's stream ended with a count that does not match what arrived.",
+            }
+        }
+        opener.ended = true
+    }
+    Record { kind, payload }
+}
+
+priv fn big_endian(bytes: [u8]) -> u64 {
+    let n = 0u64
+    for b in bytes { n = n << 8 | b.to_u64() }
+    n
+}

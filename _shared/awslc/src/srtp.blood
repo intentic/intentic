@@ -1,0 +1,88 @@
+/// The ciphers SRTP packets are sealed with and the HMAC of STUN, each holding its key's schedule for the many packets
+/// that share it. What goes into a nonce and which bytes are sealed is the caller's (`_shared/rtc`).
+///
+/// Each works in place, in the caller's buffer. A key or a nonce of a wrong length is the caller's mistake and stops the
+/// program; the peer picks neither.
+namespace awslc.srtp
+
+pub const GCM_NONCE_BYTES: u64 = 12
+pub const GCM_TAG_BYTES: u64 = 16
+pub const SHA1_BYTES: u64 = 20
+
+pub shareable extern service Native {
+    priv fn gcm_new(key: [u8]) -> u64 = "itc_gcm_new";
+    priv fn gcm_free(gcm: u64) = "itc_gcm_free";
+    priv fn gcm_seal(gcm: u64, nonce: [u8], aad: [u8], mut buffer: [u8]) -> i32 = "itc_gcm_seal";
+    priv fn gcm_open(gcm: u64, nonce: [u8], aad: [u8], mut buffer: [u8]) -> i32 = "itc_gcm_open";
+    priv fn ctr_new(key: [u8]) -> u64 = "itc_ctr_new";
+    priv fn ctr_free(ctr: u64) = "itc_ctr_free";
+    priv fn ctr_apply(ctr: u64, counter: [u8], mut buffer: [u8]) -> i32 = "itc_ctr_apply";
+    priv fn hmac_new(key: [u8]) -> u64 = "itc_hmac_sha1_new";
+    priv fn hmac_free(hmac: u64) = "itc_hmac_sha1_free";
+    priv fn hmac_of(hmac: u64, head: [u8], tail: [u8], mut out: [u8]) -> i32 = "itc_hmac_sha1_of";
+}
+
+/// AES-GCM with a key of 16 or 32 bytes.
+pub linear struct Gcm { priv handle: u64 }
+
+pub fn Gcm.new(key: [u8]) -> Gcm needs { Native } {
+    let handle = Native.gcm_new(key)
+    assert handle != 0
+    Gcm { handle }
+}
+
+pub fn Gcm.free(move gcm: Gcm) needs { Native } {
+    let Gcm { handle } = move gcm
+    Native.gcm_free(handle)
+}
+
+/// Seals all of `buffer` but its last 16 bytes, which become the tag.
+pub fn Gcm.seal(gcm: Gcm, nonce: [u8; 12], aad: [u8], mut buffer: [u8]) needs { Native } {
+    assert Native.gcm_seal(gcm.handle, nonce, aad, mut buffer) == 1
+}
+
+/// Opens `buffer`, whose last 16 bytes are the tag, and leaves the plaintext in the bytes before them. False when the tag
+/// is another's, and then what `buffer` holds means nothing.
+pub fn Gcm.open(gcm: Gcm, nonce: [u8; 12], aad: [u8], mut buffer: [u8]) -> bool needs { Native } {
+    Native.gcm_open(gcm.handle, nonce, aad, mut buffer) == 1
+}
+
+/// AES in counter mode, with a key of 16 or 32 bytes.
+pub linear struct Ctr { priv handle: u64 }
+
+pub fn Ctr.new(key: [u8]) -> Ctr needs { Native } {
+    let handle = Native.ctr_new(key)
+    assert handle != 0
+    Ctr { handle }
+}
+
+pub fn Ctr.free(move ctr: Ctr) needs { Native } {
+    let Ctr { handle } = move ctr
+    Native.ctr_free(handle)
+}
+
+/// Encrypts or decrypts `buffer`, from the block `counter` on.
+pub fn Ctr.apply(ctr: Ctr, counter: [u8; 16], mut buffer: [u8]) needs { Native } {
+    assert Native.ctr_apply(ctr.handle, counter, mut buffer) == 1
+}
+
+/// HMAC-SHA1 (RFC 2104) with a key of any length. One thread uses it at a time.
+pub linear struct HmacSha1 { priv handle: u64 }
+
+pub fn HmacSha1.new(key: [u8]) -> HmacSha1 needs { Native } {
+    let handle = Native.hmac_new(key)
+    assert handle != 0
+    HmacSha1 { handle }
+}
+
+pub fn HmacSha1.free(move hmac: HmacSha1) needs { Native } {
+    let HmacSha1 { handle } = move hmac
+    Native.hmac_free(handle)
+}
+
+/// The HMAC of `head` followed by `tail`.
+pub fn HmacSha1.of(hmac: HmacSha1, head: [u8], tail: [u8]) -> [u8; 20] needs { Native } {
+    let out: [u8; 20] = [0; 20]
+    assert Native.hmac_of(hmac.handle, head, tail, mut out) == 1
+    out
+}

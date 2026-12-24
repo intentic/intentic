@@ -376,3 +376,299 @@ fn a_row_names_the_prompt_its_turn_started_with() {
     assert_eq!(conversation.turn_start(5), Some(4));
     assert_eq!(conversation.turn_start(6), None);
 }
+
+fn texts(conversation: &Conversation) -> Vec<&str> {
+    conversation
+        .rows
+        .iter()
+        .map(|row| row.text.as_str())
+        .collect()
+}
+
+/// A row this phone sent as message `id`.
+fn sent_row(id: &str, text: &str) -> TranscriptRow {
+    let mut mine = row(Role::User, text, None);
+    mine.message_id = Some(id.into());
+    mine
+}
+
+/// The daemon's copy of `mine`, in `run`.
+fn taken_by(run: &str, mut mine: TranscriptRow) -> TranscriptRow {
+    mine.run = Some(run.into());
+    mine
+}
+
+// Each call names the one before as its parent: a chain no page of rows could hold, which patches can make.
+#[test]
+fn calls_nest_only_so_deep_and_the_rest_stand_beside_them() {
+    let call = |id: String, status, parent| TranscriptPatch::Tool {
+        index: 0,
+        tool: Box::new(tool(&id, status)),
+        parent,
+    };
+    let mut conversation = Conversation::default();
+    conversation.attached("r".into(), vec![row(Role::Assistant, "", Some("r"))]);
+    conversation.apply(call("t0".into(), ToolStatus::Completed, None));
+    for index in 1..2000 {
+        let parent = Some(format!("t{}", index - 1));
+        conversation.apply(call(format!("t{index}"), ToolStatus::Completed, parent));
+    }
+    let mut depth = 0;
+    let mut below = conversation.rows[0].tools.as_deref().unwrap();
+    assert!(below.len() > 1, "the rest stand beside");
+    while let Some(first) = below.first() {
+        depth += 1;
+        below = first.children.as_deref().unwrap_or_default();
+    }
+    assert_eq!(depth, NEST_LIMIT);
+    assert_eq!(
+        conversation.apply(call("t1999".into(), ToolStatus::Failed, None)),
+        [Change::Changed { at: 0, count: 1 }]
+    );
+    assert!(!conversation.rendered(0).unwrap().1.text.is_empty());
+}
+
+// A row redrawn at every word that streams into it holds one place, whatever it was before.
+#[test]
+fn a_row_that_streams_in_leaves_the_other_rows_drawn() {
+    let mut conversation = Conversation::default();
+    conversation.attached(
+        "r".into(),
+        vec![
+            row(Role::User, "go", Some("r")),
+            row(Role::Assistant, "", Some("r")),
+        ],
+    );
+    let first = conversation.rendered(0).unwrap();
+    for _ in 0..KEPT + 40 {
+        conversation.apply(TranscriptPatch::Text {
+            index: 1,
+            text: "a ".into(),
+        });
+        conversation.rendered(1);
+    }
+    assert!(Arc::ptr_eq(&first, &conversation.rendered(0).unwrap()));
+    assert_eq!(conversation.kept.len(), 2);
+}
+
+// A daemon counts from its own rows: an index past them, however large, names none.
+#[test]
+fn a_patch_past_the_rows_changes_nothing() {
+    let mut conversation = Conversation::default();
+    conversation.older(page(vec![row(Role::User, "older", None)], 0, false));
+    conversation.attached("r".into(), vec![row(Role::User, "go", Some("r"))]);
+    conversation.sent(sent_row("m1", "mine"));
+    for index in [1, 2, u64::MAX - 1, u64::MAX] {
+        let text = || "x".to_owned();
+        for patch in [
+            TranscriptPatch::Text {
+                index,
+                text: text(),
+            },
+            TranscriptPatch::Drop { index },
+            TranscriptPatch::Thinking {
+                index,
+                text: text(),
+            },
+            TranscriptPatch::Replace {
+                index,
+                row: Box::new(row(Role::User, "x", Some("r"))),
+            },
+            TranscriptPatch::Tool {
+                index,
+                tool: Box::new(tool("t", ToolStatus::Completed)),
+                parent: None,
+            },
+        ] {
+            assert_eq!(conversation.apply(patch), []);
+        }
+    }
+    assert_eq!(texts(&conversation), ["older", "go", "mine"]);
+    // With no run there is nothing to patch.
+    conversation.reset(page(vec![], 0, false));
+    assert_eq!(
+        conversation.apply(TranscriptPatch::Append {
+            row: Box::new(row(Role::User, "x", Some("r"))),
+        }),
+        []
+    );
+}
+
+#[test]
+fn a_sent_row_no_head_or_page_holds_stays_below_what_they_bring() {
+    let of_run = |role, text| row(role, text, Some("r"));
+    let web = || taken_by("r2", sent_row("other", "from the web"));
+    let mut conversation = Conversation::default();
+    conversation.reset(page(
+        vec![of_run(Role::User, "go"), of_run(Role::Assistant, "Done")],
+        0,
+        false,
+    ));
+    conversation.sent(sent_row("m1", "and this"));
+    // The same run again, another one, the page read again, and the page read as the first: none of them holds it.
+    conversation.attached(
+        "r".into(),
+        vec![
+            of_run(Role::User, "go"),
+            of_run(Role::Assistant, "Done so far"),
+        ],
+    );
+    assert_eq!(texts(&conversation), ["go", "Done so far", "and this"]);
+    conversation.attached("r2".into(), vec![web()]);
+    assert_eq!(
+        texts(&conversation),
+        ["go", "Done so far", "from the web", "and this"]
+    );
+    let changes = conversation.renewed(page(
+        vec![
+            of_run(Role::User, "go"),
+            of_run(Role::Assistant, "Done so far"),
+            web(),
+            row(Role::Assistant, "Yes", Some("r2")),
+        ],
+        0,
+        false,
+    ));
+    assert_eq!(changes.last(), Some(&Change::Inserted { at: 3, count: 1 }));
+    assert_eq!(
+        texts(&conversation),
+        ["go", "Done so far", "from the web", "Yes", "and this"]
+    );
+    assert_eq!(
+        conversation.reset(page(vec![of_run(Role::User, "go")], 0, false)),
+        Change::Reset
+    );
+    assert_eq!(texts(&conversation), ["go", "and this"]);
+    // Then the daemon's copy comes in a page.
+    conversation.reset(page(
+        vec![
+            of_run(Role::User, "go"),
+            taken_by("r3", sent_row("m1", "and this")),
+        ],
+        0,
+        false,
+    ));
+    assert_eq!(texts(&conversation), ["go", "and this"]);
+    assert_eq!(conversation.rows[1].run.as_deref(), Some("r3"));
+    assert!(!conversation.awaits("m1"));
+}
+
+#[test]
+fn messages_that_waited_together_come_as_one_row_with_the_first_ones_id() {
+    let mut conversation = Conversation::default();
+    conversation.attached("r".into(), vec![row(Role::User, "go", Some("r"))]);
+    let mut files = sent_row("m3", "");
+    files.attachments = Some(vec!["a.png".into()]);
+    for mine in [
+        sent_row("m1", "yes"),
+        sent_row("m2", "yes"),
+        files,
+        sent_row("m4", "ye"),
+    ] {
+        conversation.sent(mine);
+    }
+    let mut joined = taken_by("r2", sent_row("m1", "yes\n\nyes"));
+    joined.attachments = Some(vec!["b.png".into(), "a.png".into()]);
+    conversation.attached("r2".into(), vec![joined.clone()]);
+    // The last is no paragraph of it: it was sent later.
+    assert_eq!(texts(&conversation), ["go", "yes\n\nyes", "ye"]);
+    // The same head again takes no message sent since that reads like one of its paragraphs.
+    conversation.sent(sent_row("m5", "yes"));
+    conversation.attached("r2".into(), vec![joined]);
+    assert_eq!(texts(&conversation), ["go", "yes\n\nyes", "ye", "yes"]);
+}
+
+#[test]
+fn a_message_somebody_took_out_of_the_queue_goes_with_the_next_word_from_the_daemon() {
+    let go = || row(Role::User, "go", Some("r"));
+    let mut conversation = Conversation::default();
+    conversation.attached("r".into(), vec![go()]);
+    conversation.sent(sent_row("m1", "never mind"));
+    conversation.sent(sent_row("m2", "on its way"));
+    conversation.queue_holds(&[]);
+    conversation.attached("r".into(), vec![go()]);
+    assert_eq!(conversation.len(), 3);
+    conversation.queue_holds(&["m1"]);
+    conversation.queue_holds(&[]);
+    assert_eq!(conversation.len(), 3);
+    conversation.attached(
+        "r".into(),
+        vec![go(), row(Role::Assistant, "Done", Some("r"))],
+    );
+    assert_eq!(texts(&conversation), ["go", "Done", "on its way"]);
+}
+
+#[test]
+fn a_refused_messages_row_goes_alone_and_the_runs_rows_keep_their_places() {
+    let mut conversation = Conversation::default();
+    conversation.attached(
+        "r".into(),
+        vec![
+            row(Role::User, "go", Some("r")),
+            row(Role::Assistant, "a", Some("r")),
+        ],
+    );
+    conversation.sent(sent_row("m1", "one"));
+    conversation.sent(sent_row("m2", "two"));
+    assert_eq!(
+        conversation.unsent("m1"),
+        Some(Change::Removed { at: 2, count: 1 })
+    );
+    assert_eq!(conversation.unsent("m1"), None);
+    conversation.apply(TranscriptPatch::Text {
+        index: 1,
+        text: "b".into(),
+    });
+    assert_eq!(texts(&conversation), ["go", "ab", "two"]);
+}
+
+#[test]
+fn the_newest_page_read_again_changes_only_what_differs_and_the_older_rows_stay() {
+    let one = || taken_by("r1", sent_row("a", "one"));
+    let answer = |text| row(Role::Assistant, text, Some("r1"));
+    let mut conversation = Conversation::default();
+    conversation.reset(page(vec![one(), answer("1")], 4, true));
+    conversation.older(page(
+        vec![
+            taken_by("r0", sent_row("z", "zero")),
+            row(Role::Assistant, "0", Some("r0")),
+        ],
+        2,
+        true,
+    ));
+    assert_eq!(
+        conversation.renewed(page(vec![one(), answer("1")], 4, true)),
+        []
+    );
+    assert_eq!(
+        conversation.renewed(page(
+            vec![
+                one(),
+                answer("1 and more"),
+                taken_by("r2", sent_row("b", "two"))
+            ],
+            4,
+            true
+        )),
+        [
+            Change::Changed { at: 3, count: 1 },
+            Change::Inserted { at: 4, count: 1 }
+        ]
+    );
+    assert_eq!(conversation.from(), 2);
+    // The record was cut: what is not in it goes.
+    assert_eq!(
+        conversation.renewed(page(vec![one()], 4, true)),
+        [Change::Removed { at: 3, count: 2 }]
+    );
+    // A page that does not meet what is held takes its place.
+    assert_eq!(
+        conversation.renewed(page(
+            vec![taken_by("r9", sent_row("y", "far on"))],
+            40,
+            true
+        )),
+        [Change::Reset]
+    );
+    assert_eq!(conversation.from(), 40);
+}

@@ -1,0 +1,96 @@
+namespace ic.sandbox.device_move.wire
+
+/// Both ends of one connection over this machine's loopback, with `wait` as the limit of every read of the first.
+linear struct Wire {
+    near: Connection
+    far: Connection
+}
+
+fn wire(wait: std.time.Duration) -> Wire needs { std.sys.Net, std.sys.Poll } fails { Broken, std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    let near = Connection.over(std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?, wait, wait)?
+    let far: Option<Connection> = try { Connection.over(std.sys.Net.accept(listener)?, wait, wait)? }
+    let .Some(other) = move far else { near.close(); fail Broken { why: "no far end" } }
+    Wire { near, far: other }
+}
+
+fn Wire.parts(move w: Wire) -> (Connection, Connection) {
+    let Wire { near, far } = move w
+    (near, far)
+}
+
+fn Wire.close(move w: Wire) needs { std.sys.Net, std.sys.Poll } {
+    let Wire { near, far } = move w
+    near.close()
+    far.close()
+}
+
+test "what one end puts the other takes in pieces of its own" {
+    provide { std.sys.Host } {
+        let w = wire(std.time.seconds(20))?
+        defer w.close()
+        w.far.put("hello, move")?
+        assert w.near.take(5)? == std.bytes.of_str("hello")
+        assert w.near.take(0)? == []
+        assert w.near.take(6)? == std.bytes.of_str(", move")
+    }
+}
+
+test "a read ends when nothing comes and an answer at its own time however steadily it comes" {
+    provide { std.sys.Host } {
+        let w = wire(std.time.seconds(1))?
+        defer w.close()
+        let began = std.sys.Clock.now()
+        assert (try w.near.take(1)).err().get()?.why == "nothing moved for 1s"
+        assert std.sys.Clock.now() - began >= 1_000_000_000
+        w.far.put("y")?
+        assert w.near.take(1)? == std.bytes.of_str("y")
+        // Each of these bytes comes well within a single wait. What ends the answer is the time since it began.
+        w.near.hurried()
+        for _ in 0..4 {
+            std.sys.Clock.sleep(std.time.millis(210))
+            w.far.put("x")?
+            assert w.near.take(1)? == std.bytes.of_str("x")
+        }
+        std.sys.Clock.sleep(std.time.millis(210))
+        let late = std.sys.Clock.now()
+        assert (try w.near.take(1)).is_err()
+        assert std.sys.Clock.now() - late < 1_000_000_000
+    }
+}
+
+test "a closed connection says it ended" {
+    provide { std.sys.Host } {
+        let Wire { near, far } = wire(std.time.seconds(20))?
+        defer near.close()
+        let sent = try far.put("ab")
+        far.close()
+        assert sent.is_ok()
+        assert (try near.take(3)).err().get()?.why == "it ended"
+    }
+}
+
+test "what was read off the socket before is taken first" {
+    provide { std.sys.Host } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+        let dialled = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        let wait = std.time.seconds(20)
+        let near = Connection.over(move dialled, wait, wait)?
+        defer near.close()
+        near.first_reads("hell")
+        let far = Connection.over(std.sys.Net.accept(listener)?, wait, wait)?
+        defer far.close()
+        assert near.is_waiting()
+        assert near.take(2)? == std.bytes.of_str("he")
+        far.put("o")?
+        assert near.take(3)? == std.bytes.of_str("llo")
+        assert !near.is_waiting()
+        far.put("!")?
+        while !near.is_waiting() { std.sys.Clock.sleep(std.time.millis(5)) }
+        assert near.take(1)? == std.bytes.of_str("!")
+    }
+}

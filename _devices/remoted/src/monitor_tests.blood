@@ -1,0 +1,145 @@
+/// A Windows computer's monitors end to end: the picture at the monitor's own size, its status, a screenshot, and the same
+/// through the lock screen and admin prompts helper. The Windows program is run by wine (`REMOTED_TEST_WINE`, wine's path, with
+/// `REMOTED_TEST_BIN` the `.exe`), whose desktop is copied with GDI: duplication, the GPUs' encoders and the secure desktop take
+/// a real Windows computer.
+///
+/// The helper is run here by hand, as this user rather than SYSTEM. It then sees what this session sees, which is enough to
+/// prove the way to it: the pipe and its checks, and input typed by the helper.
+namespace remoted.outside
+
+/// Where wine has a file of this computer.
+fn in_wine(path: str) -> str { "Z:${std.text.replace(path, "/", "\\")}" }
+
+/// The primary monitor's screen, and its size as pictures have it.
+fn primary(info: std.json.Value) -> (str, (u32, u32)) fails { Unmet } {
+    let all: std.json.Value = inner_at(info, "monitors")
+    for i in 0..all.len() {
+        let m: std.json.Value = item_at(all, i)
+        if inner_at(m, "primary").as_bool() != .Some(true) { continue }
+        let sides: [u32; 2] = [0, 0]
+        for (k, name) in [(0u64, "width"), (1u64, "height")] { sides[k] = (inner_at(m, name).as_u64() ?? 0).to_u32() & ~1u32 }
+        return ("screen-${text_at(m, "id")}", (sides[0], sides[1]))
+    }
+    fail Unmet { why: "no monitor: ${info.encode()}" }
+}
+
+/// A picture of `screen`, which its viewers have.
+fn Site.shot(mut s: Site, screen: str) -> Vec<u8> needs { Stage } fails { Unmet } {
+    let n: u64 = s.ask("GET", "/screenshot/$screen")?
+    must(s.until(PATIENCE, { s => s.peers[n].is_over }) && s.peers[n].status == 200, "the screenshot: ${s.peers[n].status}")?
+    s.l.close(s.peers[n].stream)
+    std.slice.to_vec(s.peers[n].body.view_of())
+}
+
+fn Site.monitored(mut s: Site, exe: str) needs { Stage } fails { Unmet } {
+    let .Some(first) = s.up(in_wine(exe), config(s.port, true, true, []), ["INTENTIC_REMOTED_LINGER_MS=300"])? else { return }
+    let how: std.json.Value = inner_at(first, "screen")
+    must(text_at(how, "mode") == "dxgi" && text_at(how, "audio") == "true", "the mode: ${first.encode()}")?
+    must(text_at(inner_at(how, "secureDesktop"), "installed") == "false", "the service: ${first.encode()}")?
+    must(count_at(how, "session") > 0, "the session: ${first.encode()}")?
+    let (screen, size): (str, (u32, u32)) = primary(first)?
+    let n: u64 = s.watch(screen, false)?
+    must(s.size(n) == size, "the size: ${s.size(n)} of ${first.encode()}")?
+    must(s.frames(n, 1, PATIENCE), "no picture of $screen")?
+    must(s.peers[n].is_key_first, "the first frame is no keyframe")?
+    let stats: std.json.Value = s.told("/stats")?
+    let one: std.json.Value = item_at(inner_at(stats, "screens"), 0)
+    let encoder: str = text_at(one, "encoder")
+    must("screen-${text_at(one, "monitor")}" == screen && !encoder.is_empty(), "the stats: ${stats.encode()}")?
+    must(!text_at(inner_at(one, "capture"), "via").is_empty(), "how it is captured: ${stats.encode()}")?
+    // `/info` says the same of the monitor.
+    let info: std.json.Value = s.told("/info")?
+    let id: str = text_at(one, "monitor")
+    must(inner_at(inner_at(inner_at(info, "screen"), "capture"), id) == inner_at(one, "capture"), "${info.encode()} / ${stats.encode()}")?
+    must(count_at(inner_at(info, "screen"), "encoders") == count_at(info, "monitors"), "each monitor's encoder: ${info.encode()}")?
+    let png: Vec<u8> = s.shot(screen)?
+    must(png.len() > 8 && png[..4] == [0x89u8, 'P', 'N', 'G'], "the screenshot is no PNG")?
+    s.leave(n)
+    s.no_screens(10 * SECOND)?
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+}
+
+/// Starts the helper of `exe`, a copy of it in a folder that stands in for the service's.
+fn Site.help(mut s: Site, wine: str, exe: str) -> str needs { Stage } fails { Unmet } {
+    let home: str = "${s.dir}/service"
+    let copy: str = "$home/bin/intentic-remoted.exe"
+    let secret: str = "test-${std.sys.Process.pid()}-${remoted.token.now_ms()}"
+    let ready: std.Result<(), std.sys.IoError> = try {
+        std.sys.Fs.create_dir_mode(home, 0o700)?
+        std.sys.Fs.create_dir_mode("$home/bin", 0o700)?
+        std.sys.Fs.write(copy, std.sys.Fs.read(exe)?)?
+        std.sys.Fs.write("$home/secret", std.bytes.of_str(secret))?
+    }
+    must(ready.is_ok(), "the helper's folder was not made")?
+    // Who this is, as wine says it: `"name","S-1-5-…"`.
+    let who: str = "${s.dir}/who"
+    let asked: std.Result<reactor.Started, reactor.Failed> =
+        try s.l.spawn(reactor.Command { arguments: ["sh", "-c", "\"$$0\" whoami /user /fo csv /nh > \"$$1\"", wine.clone(), who.clone()] }, .Helper)
+    must(asked.is_ok(), "wine does not start")?
+    let sid: str = ""
+    let _ = s.until(PATIENCE, { _ =>
+        let said: str = (try std.sys.Fs.read_text(who)).ok() ?? ""
+        let parts: Vec<str> = [one.clone() for one in said.trim().split("\"")]
+        for p in parts { if p.starts_with("S-1-") { sid = p.clone() } }
+        !sid.is_empty()
+    })
+    must(!sid.is_empty(), "wine does not say who this is")?
+    let given: str = jsonx.object([
+        ("secret", .Str(secret)), ("clients", jsonx.to_value<Vec<str>>([in_wine(exe)])), ("userSid", .Str(sid)), ("version", .Str("test")),
+    ]).encode()
+    let line: str = "exec setpriv --pdeathsig KILL \"$$0\" \"$$1\" desktop-helper >/dev/null 2>\"$$2\""
+    let started: std.Result<reactor.Started, reactor.Failed> =
+        try s.l.spawn(reactor.Command { arguments: ["sh", "-c", line, wine.clone(), in_wine(copy), "${s.dir}/helper.log"], stdin: true }, .Helper)
+    let .Ok(helper) = started else { fail Unmet { why: "the helper does not start" } }
+    let .Some(way) = helper.stdin else { fail Unmet { why: "the helper has no stdin" } }
+    must(s.l.write(way, std.bytes.of_str("$given\n")) > 0, "the helper is told nothing")?
+    s.pass(3 * SECOND)
+    home
+}
+
+fn Site.helped(mut s: Site, wine: str, exe: str) needs { Stage } fails { Unmet } {
+    let home: str = s.help(wine, exe)?
+    let .Some(first) = s.up(in_wine(exe), config(s.port, true, true, []), ["INTENTIC_REMOTED_SERVICE_HOME=${in_wine(home)}"])? else { return }
+    let (screen, _): (str, (u32, u32)) = primary(first)?
+    let n: u64 = s.watch(screen, false)?
+    must(s.frames(n, 1, PATIENCE) && s.peers[n].is_key_first, "no picture of $screen")?
+    let secure: std.json.Value = inner_at(inner_at(s.told("/info")?, "screen"), "secureDesktop")
+    must(text_at(secure, "connected") == "true" && text_at(secure, "helperVersion") == "test", "the helper is not reached: ${secure.encode()}")?
+    let stats: std.json.Value = s.told("/stats")?
+    std.sys.Stdio.eprintln("through the helper: ${stats.encode()}")
+    // The helper types it: this program does not when it is there.
+    let _ = s.say(n, moved(100.0, 120.0))
+    s.pass(SECOND)
+    if std.sys.Env.var_non_empty("DISPLAY") is .Some(name) {
+        let read: std.Result<Hands, cast.x11.wire.Error> = try hands(cast.x11.Display.of_environment(.Some(name)))
+        if read is .Ok(at) { must((at.x, at.y) == (100, 120), "the pointer is at ${at.x},${at.y}")? }
+    }
+    s.leave(n)
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+}
+
+test "a monitor is streamed at its native size" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(wine) = std.sys.Env.var_non_empty("REMOTED_TEST_WINE") else { return }
+        let .Some(exe) = program() else { return }
+        let s: Site = Site.open("monitor")?
+        defer s.shut()
+        s.wine = .Some(wine.clone())
+        assert seen_through(s, try s.monitored(exe))
+    }
+}
+
+test "a monitor is streamed through the helper" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(wine) = std.sys.Env.var_non_empty("REMOTED_TEST_WINE") else { return }
+        let .Some(exe) = program() else { return }
+        let s: Site = Site.open("helped")?
+        defer s.shut()
+        s.wine = .Some(wine.clone())
+        assert seen_through(s, try s.helped(wine, exe))
+    }
+}

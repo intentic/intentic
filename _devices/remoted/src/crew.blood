@@ -1,0 +1,176 @@
+/// Threads for what lasts as long as somebody uses it, a source or a camera being captured, and for what such a device takes
+/// too long to answer for the loop. Each order has a thread of its own: one waits for the next, and when it has taken it
+/// another is started in its place. So there are as many as there are captures, and one.
+namespace remoted.crew
+
+pub linear enum Order {
+    /// Capture a source of sound.
+    Hear(remoted.audio.capture.Duty)
+    /// List the sources there are.
+    Sources { post: reactor.Post<remoted.daemon.Told> }
+    /// Capture a camera.
+    See(remoted.camera.filming.Duty)
+    /// List the cameras there are.
+    Cameras { post: reactor.Post<remoted.daemon.Told> }
+    /// Ask a camera nobody captures.
+    Ask { camera: str, ask: remoted.camera.Ask, post: reactor.Post<remoted.daemon.Told> }
+}
+
+pub fn Order.hear(move duty: remoted.audio.capture.Duty) -> Order { .Hear(move duty) }
+pub fn Order.sources(move post: reactor.Post<remoted.daemon.Told>) -> Order { .Sources { post: move post } }
+pub fn Order.see(move duty: remoted.camera.filming.Duty) -> Order { .See(move duty) }
+pub fn Order.cameras(move post: reactor.Post<remoted.daemon.Told>) -> Order { .Cameras { post: move post } }
+pub fn Order.ask(camera: str, move ask: remoted.camera.Ask, move post: reactor.Post<remoted.daemon.Told>) -> Order {
+    .Ask { camera: camera.clone(), ask: move ask, post: move post }
+}
+
+/// What a thread needs.
+pub bundle System = { remoted.audio.capture.System, remoted.camera.Cameras }
+
+/// More orders than wait at any time.
+priv const WAITING: u64 = 256
+
+pub fn orders() -> std.sync.Channel<Order> { std.sync.Channel.new<Order>(WAITING) }
+
+/// The loop's side: where it puts orders.
+pub struct Crew {
+    /// One, or none when nobody carries them out.
+    to: Vec<std.sync.Sink<Order>>
+}
+
+pub fn Crew.none() -> Crew { Crew { to: Vec.new_linear<std.sync.Sink<Order>>() } }
+
+/// Its orders go to `orders` from now on.
+pub fn Crew.hire(mut c: Crew, orders: std.sync.Channel<Order>) { c.to.push(orders.sink()) }
+
+pub fn Crew.release(move c: Crew) {
+    let Crew { to } = move c
+    Vec.drain_with(move to) { move one => one.release() }
+}
+
+/// False when it will not be carried out.
+pub fn Crew.give(c: Crew, move order: Order) -> bool {
+    if c.to.is_empty() {
+        order.drop()
+        return false
+    }
+    match move c.to[0].try_send(move order) {
+        .Ok(_) => true,
+        .Err(refused) => {
+            match move refused {
+                .Full { item } => item.drop(),
+                .Closed { item } => item.drop(),
+            }
+            false
+        },
+    }
+}
+
+pub fn Order.drop(move o: Order) {
+    match move o {
+        .Hear(duty) => duty.drop(),
+        .See(duty) => duty.drop(),
+        .Sources { post } => post.release(),
+        .Cameras { post } => post.release(),
+        .Ask { post, .. } => post.release(),
+    }
+}
+
+priv enum Note {
+    /// A thread has an order: the next one needs another thread.
+    Taken
+    /// This one is through.
+    Through { number: u64 }
+    /// No order comes any more.
+    Over { number: u64 }
+}
+
+priv linear struct Hand { number: u64, task: std.tasks.Task<(), std.tasks.NoError> }
+
+/// Carries out orders until their channel closes, and waits for the last of them.
+pub fn run(orders: std.sync.Channel<Order>) needs { System, std.tasks.Tasks } {
+    let notes: std.sync.Channel<Note> = std.sync.Channel.unbounded<Note>()
+    scope {
+        let hands: Vec<Hand> = Vec.new_linear<Hand>()
+        let next: u64 = 1
+        hands.push(Hand { number: 0, task: fork { hand(orders, notes, 0) } })
+        while !hands.is_empty() {
+            let note: Option<Note> = try notes.recv()
+            match note {
+                .Some(.Taken) => {
+                    let number: u64 = next
+                    next += 1
+                    hands.push(Hand { number, task: fork { hand(orders, notes, number) } })
+                },
+                .Some(.Through { number }) | .Some(.Over { number }) => dismiss(mut hands, number),
+                .None => {},
+            }
+        }
+        let none: Vec<Hand> = move hands
+        Vec.drain_with(move none) { move one => one.end() }
+    }
+    std.sync.Channel.release(move notes)
+}
+
+priv fn Hand.end(move h: Hand) needs { std.tasks.Tasks } {
+    let Hand { task, .. } = move h
+    task.join_ok()
+}
+
+priv fn dismiss(mut hands: Vec<Hand>, number: u64) needs { std.tasks.Tasks } {
+    let .Some(i) = hands.find_index({ one => one.number == number }) else { return }
+    let gone: std.Result<Hand, std.NotFound> = try hands.remove(i)
+    match move gone {
+        .Ok(one) => one.end(),
+        .Err(_) => {},
+    }
+}
+
+priv fn hand(orders: std.sync.Channel<Order>, notes: std.sync.Channel<Note>, number: u64) needs { System } {
+    let got: std.Result<Order, std.sync.ChannelClosed> = try orders.recv()
+    match move got {
+        .Ok(order) => {
+            let _ = notes.send(.Taken).is_ok()
+            order.carry_out()
+            let _ = notes.send(.Through { number }).is_ok()
+        },
+        .Err(_) => { let _ = notes.send(.Over { number }).is_ok() },
+    }
+}
+
+pub fn Order.carry_out(move o: Order) needs { System } {
+    match move o {
+        .Hear(duty) => remoted.audio.capture.run(move duty),
+        .Sources { post } => {
+            let _ = post.send(.Sources { listed: remoted.audio.Sounds.list() })
+            post.release()
+        },
+        .See(duty) => remoted.camera.filming.run(move duty),
+        .Cameras { post } => {
+            let _ = post.send(.Cameras { listed: remoted.camera.Cameras.list() })
+            post.release()
+        },
+        .Ask { camera, ask, post } => {
+            let _ = post.send(.Answered { number: ask.number(), answer: remoted.camera.put_alone(camera, ask) })
+            post.release()
+        },
+    }
+}
+
+/// Waits until there is something to read from a descriptor that C code holds, for `span` nanoseconds at most. A C call that
+/// waited itself would keep other tasks from running.
+pub fn wait_for(fd: i32, span: u64) needs { std.sys.Poll, std.sys.Clock } {
+    match (try std.sys.Poll.open()) {
+        .Ok(opened) => {
+            let poller: std.sys.Poller = opened
+            let ready: Vec<std.sys.PollEvent> = []
+            let is_told: bool = (try std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))).is_ok()
+            if is_told { let _ = (try std.sys.Poll.wait(mut poller, mut ready, .Some(span))).is_ok() }
+            let _ = (try std.sys.Poll.close(mut poller)).is_ok()
+            if is_told { return }
+        },
+        .Err(_) => {},
+    }
+    // Without descriptors to wait with, it is looked again soon.
+    std.sys.Clock.sleep(std.time.nanos(std.num.min(span, 5_000_000)))
+}

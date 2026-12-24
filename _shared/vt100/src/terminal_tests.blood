@@ -1,0 +1,365 @@
+namespace vt100
+
+priv fn shown(rows: u16, cols: u16, writes: [str]) -> Terminal {
+    let t: Terminal = Terminal.new(rows, cols, 100)
+    for bytes in writes { t.write(bytes) }
+    t
+}
+
+priv fn state(t: Terminal) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    t.screen.draw_state(mut out)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// A terminal that was drawn from another one's state shows the same and draws the same state again.
+priv fn assert_redraws(t: Terminal) {
+    let size: Size = t.screen.size()
+    let other: Terminal = Terminal.new(size.rows.to_u16(), size.cols.to_u16(), 0)
+    // The history is not in the state, and which screen it was is not either.
+    if t.screen.is_alternate() { other.write("\x1b[?1049h") }
+    let first: str = state(t)
+    other.write(first)
+    assert other.screen.contents() == t.screen.contents()
+    assert other.screen.cursor() == t.screen.cursor()
+    assert state(other) == first
+}
+
+test "text, line ends and the cursor" {
+    let t: Terminal = shown(4, 10, ["one\r\ntwo\tx\x08y\r\n\r\nlast"])
+    assert t.screen.contents() == "one\ntwo     y\n\nlast"
+    assert t.screen.cursor() == Pos { row: 3, col: 4 }
+    assert_redraws(t)
+}
+
+test "a line that is too long is one line, and the cursor waits past the last column" {
+    let t: Terminal = shown(3, 5, ["abcde"])
+    assert t.screen.cursor() == Pos { row: 0, col: 5 }
+    assert_redraws(t)
+    t.write("fgh")
+    assert t.screen.cursor() == Pos { row: 1, col: 3 }
+    assert t.screen.contents() == "abcdefgh"
+    assert_redraws(t)
+}
+
+test "colours and attributes are drawn again as they were" {
+    let t: Terminal = shown(3, 30, ["\x1b[1;31mred\x1b[0;3;4;48;5;200mx\x1b[7;38;2;1;2;3my\x1b[38:5:9;48:2:4:5:6mz\x1b[0m \x1b[44m\x1b[K\x1b[2mdim"])
+    assert_redraws(t)
+    let words: str = "\x1b[?25h\x1b[m\x1b[H\x1b[J\x1b[31;1mred\x1b[39;48;5;200;22;3;4mx\x1b[38;2;1;2;3;7my\x1b[91;48;2;4;5;6mz"
+    assert state(t) == "${words}\x1b[m \x1b[44;2mdim\x1b[22m\x1b[K\x1b[2m\x1b>\x1b[?1l\x1b[?2004l"
+}
+
+test "a colour that is not one ends the sequence and changes nothing else" {
+    let t: Terminal = shown(1, 20, ["\x1b[38;5;300;1mx"])
+    assert !state(t).contains("\x1b[1m")
+    let half: Terminal = shown(1, 20, ["\x1b[1;38;5mx\x1b[38mx\x1b[38;2;1;2mx"])
+    assert half.screen.contents() == "xxx"
+}
+
+test "wide characters, and what is put on top of the one before" {
+    let t: Terminal = shown(2, 6, ["日本e\u{301}", "x"])
+    assert t.screen.contents() == "日本e\u{301}x"
+    assert t.screen.cursor() == Pos { row: 0, col: 6 }
+    assert_redraws(t)
+    // Half of one is overwritten, and the other half goes with it.
+    t.write("\x1b[1;2H!")
+    assert t.screen.contents() == " !本e\u{301}x"
+    assert_redraws(t)
+}
+
+test "a wide character that does not fit goes to the next line" {
+    let t: Terminal = shown(2, 3, ["ab漢"])
+    assert t.screen.contents() == "ab\n漢"
+    assert_redraws(t)
+}
+
+test "the region scrolls alone, and only what leaves at the top of the screen is remembered" {
+    let t: Terminal = shown(4, 10, ["1\r\n2\r\n3\r\n4\x1b[2;3r\x1b[3;1H\n\nx"])
+    assert t.screen.contents() == "1\n\nx\n4"
+    assert t.screen.history_len() == 0
+    t.write("\x1b[r\x1b[4;1H\n\n")
+    assert t.screen.history_len() == 2
+    assert t.screen.history_contents() == "1"
+    let up: Terminal = shown(3, 10, ["a\r\nb\r\nc\x1b[H\x1bM"])
+    assert up.screen.contents() == "\na\nb"
+}
+
+test "a status line below the region costs none of the history" {
+    let t: Terminal = shown(3, 10, ["\x1b[3;1Hstatus\x1b[1;2r"])
+    for i in 0..5 { t.write("line ${i}\r\n") }
+    assert t.screen.contents() == "line 4\n\nstatus"
+    assert t.screen.history_contents() == "line 0\nline 1\nline 2\nline 3"
+    // No more lines leave than the region has.
+    t.write("\x1b[9S")
+    assert t.screen.history_len() == 6
+}
+
+test "the history can be cleared alone" {
+    let t: Terminal = Terminal.new(2, 10, 5)
+    for i in 0..9 { t.write("line ${i}\r\n") }
+    t.write("$ clear\x1b[?3J")
+    assert t.screen.history_len() == 5
+    t.write("\x1b[3J")
+    assert t.screen.history_len() == 0 && t.screen.contents() == "line 8\n$ clear"
+    for i in 0..9 { t.write("\r\nline ${i}") }
+    assert t.screen.history_contents() == "line 2\nline 3\nline 4\nline 5\nline 6"
+}
+
+test "the last character is drawn again as often as is asked" {
+    let t: Terminal = shown(2, 6, ["\x1b[3b-\x1b[3b\x1b[31m\x1b[b"])
+    assert t.screen.contents() == "-----"
+    assert_redraws(t)
+    // What has no width is not what is drawn again, and a line that is full goes on in the next.
+    t.write("\x1b[2J\x1b[H漢e\u{301}\x1b[4b")
+    assert t.screen.contents() == "漢e\u{301}eeee"
+    assert t.screen.cursor() == Pos { row: 1, col: 1 }
+}
+
+test "the cursor goes where the other two ways of saying so put it" {
+    let t: Terminal = shown(4, 10, ["\x1b[2;3fa\x1b[9`b\x1b[fc"])
+    assert t.screen.contents() == "c\n  a     b"
+    t.write("\x1b[2;4r\x1b[?6h\x1b[2;2fd")
+    assert t.screen.contents() == "c\n  a     b\n d"
+}
+
+test "the history keeps its newest lines" {
+    let t: Terminal = Terminal.new(2, 10, 5)
+    for i in 0..20 { t.write("line ${i}\r\n") }
+    assert t.screen.history_len() == 5
+    assert t.screen.history_contents() == "line 14\nline 15\nline 16\nline 17\nline 18"
+    assert t.screen.contents() == "line 19"
+    t.write("\x1bc")
+    assert t.screen.history_len() == 0 && t.screen.contents() == ""
+    for i in 0..9 { t.write("line ${i}\r\n") }
+    assert t.screen.history_len() == 5
+}
+
+test "the alternate screen leaves the other as it was, and keeps no history" {
+    let t: Terminal = shown(3, 10, ["prompt\x1b[31m\x1b[?1049h"])
+    assert t.screen.is_alternate() && t.screen.contents() == ""
+    for _ in 0..9 { t.write("full\r\n") }
+    assert t.screen.history_len() == 0
+    t.write("\x1b[0m\x1b[?1049l")
+    assert t.screen.contents() == "prompt" && t.screen.cursor() == Pos { row: 0, col: 6 }
+    assert state(t).ends_with("\x1b[31m\x1b>\x1b[?1l\x1b[?2004l")
+}
+
+test "lines and cells are inserted, deleted and erased" {
+    let t: Terminal = shown(4, 6, ["abcdef\r\nghijkl\r\nmnopqr"])
+    t.write("\x1b[1;3H\x1b[2@")
+    assert t.screen.contents() == "ab  cd\nghijkl\nmnopqr"
+    t.write("\x1b[3P")
+    assert t.screen.contents() == "abd\nghijkl\nmnopqr"
+    t.write("\x1b[2;2H\x1b[2X\x1b[1L")
+    assert t.screen.contents() == "abd\n\ng  jkl\nmnopqr"
+    t.write("\x1b[M\x1b[1K")
+    assert t.screen.contents() == "abd\n   jkl\nmnopqr"
+    t.write("\x1b[J")
+    assert t.screen.contents() == "abd"
+    t.write("\x1b[2J")
+    assert t.screen.contents() == ""
+}
+
+test "outside of the region no line is inserted or deleted" {
+    for end in ["L", "M"] {
+        for row in [1u64, 4] {
+            let t: Terminal = shown(4, 6, ["a\r\nb\r\nc\r\nd\x1b[2;3r\x1b[${row};1H\x1b[2${end}"])
+            assert t.screen.contents() == "a\nb\nc\nd"
+        }
+    }
+    let inside: Terminal = shown(4, 6, ["a\r\nb\r\nc\r\nd\x1b[2;3r\x1b[2;1H\x1b[M"])
+    assert inside.screen.contents() == "a\nc\n\nd"
+}
+
+test "the modes a program sets are given to a viewer, and turned off again" {
+    let t: Terminal = shown(2, 5, ["\x1b[?1;25;1002;1006;2004h\x1b=\x1b[?25l"])
+    let said: str = state(t)
+    assert said.starts_with("\x1b[?25l")
+    assert said.ends_with("\x1b=\x1b[?1h\x1b[?2004h\x1b[?1002h\x1b[?1006h")
+    // Turning off another kind of mouse is not turning off this one.
+    t.write("\x1b[?1000l")
+    assert state(t).contains("\x1b[?1002h")
+    t.write("\x1b[?1002;1006l")
+    assert state(t).ends_with("\x1b[?2004h")
+}
+
+test "a viewer is told how the cursor looks" {
+    let t: Terminal = shown(3, 10, ["\x1b[6 q\x1b[7 q\x1b[?2 q\x1b[1q"])
+    assert state(t).ends_with("\x1b[?2004l\x1b[6 q")
+    assert_redraws(t)
+    t.write("\x1b[ q")
+    assert state(t).ends_with("\x1b[?2004l")
+    t.write("\x1b[2 q\x1bc")
+    assert state(t).ends_with("\x1b[?2004l")
+}
+
+test "the questions a program asks are answered" {
+    let t: Terminal = shown(9, 20, ["ab\r\ncd\x1b[6n\x1b[5n\x1b[?6n\x1b[7n"])
+    assert t.take_replies().to_str()? == "\x1b[2;3R\x1b[0n"
+    assert t.take_replies().len() == 0
+}
+
+test "the title" {
+    let t: Terminal = shown(2, 5, ["\x1b]0;first\x07"])
+    assert t.title == .Some("first")
+    t.write("\x1b]2;caf")
+    t.write([0xc3])
+    t.write([0xa9, ' ', 0xff, 0x1b])
+    t.write("\\x")
+    assert t.title == .Some("café \u{fffd}")
+    assert t.screen.contents() == "x"
+    t.write("\x1b]1;icon\x07\x1b]8;;http://x\x07")
+    assert t.title == .Some("café \u{fffd}")
+}
+
+test "a title may hold semicolons" {
+    // vte 0.15 cuts the string at each, and the crate vt100 takes no title of more than one part.
+    let t: Terminal = shown(2, 5, ["\x1b]2;make; make install\x07"])
+    assert t.title == .Some("make; make install")
+}
+
+test "a title that never ends is bounded" {
+    let t: Terminal = shown(2, 5, ["\x1b]2;"])
+    let part: str = std.text.repeat("x", 4096)
+    for _ in 0..100 { t.write(part) }
+    assert t.osc.len() == OSC_BYTES
+    t.write("\x07ok")
+    assert t.screen.contents() == "ok" && t.osc.cap() == 0
+}
+
+test "strings nobody reads leave nothing on the screen" {
+    let t: Terminal = shown(2, 20, ["a\x1bP1$$r0m\x1b\\b\x1b_Gx=1\x1b\\c\x1b^pm\x1b\\d\x1bXsos\x1b\\e\x1b[>c\x1b[6 q\x1b(B\x1b#8f"])
+    assert t.screen.contents() == "abcdef"
+}
+
+test "a character is the same however its bytes are cut" {
+    let text: str = "aé漢😀b\u{301}ż"
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    for cut in 1..bytes.len() {
+        let t: Terminal = Terminal.new(2, 20, 0)
+        t.write(bytes[0..cut])
+        t.write(bytes[cut..])
+        assert t.screen.contents() == text
+    }
+}
+
+test "what follows a character that was cut is kept" {
+    // vte 0.15 loses the `x`: it takes as many bytes as its buffer held for the character's.
+    let t: Terminal = Terminal.new(1, 9, 0)
+    t.write([0xe6, 0xbc])
+    t.write([0xa2, 'x'])
+    assert t.screen.contents() == "漢x"
+}
+
+test "bytes that are no UTF-8 are nothing, and what comes after them is read" {
+    let t: Terminal = Terminal.new(1, 20, 0)
+    t.write(['a', 0x80, 0xff, 'b', 0xc0, 0xaf, 'c', 0xed, 0xa0, 0x80, 'd', 0xe6, 0xbc, 'e', 0xf4, 0x90, 0x80, 0x80, 'f', 0xc2])
+    t.write("\x1b[1Cg")
+    t.write([0xe6])
+    t.write("漢")
+    assert t.screen.contents() == "abcdef g漢"
+}
+
+test "a wide character in what becomes the last column goes with the rest of it" {
+    // The crate vt100 kept its first half before 0.18, and panicked when something was drawn or erased there.
+    let t: Terminal = shown(3, 6, ["ab漢字"])
+    t.screen.resize(3, 5)
+    assert t.screen.contents() == "ab漢"
+    t.write("\x1b[1;5H\x1b[X\x1b[1;5Hx")
+    assert t.screen.contents() == "ab漢x"
+    t.screen.resize(3, 3)
+    t.write("\x1b[1;3H\x1b[P\x1b[1;3H字")
+    assert_redraws(t)
+}
+
+test "a wide character moved into the last column goes with the rest of it" {
+    let t: Terminal = shown(1, 4, ["a漢b\x1b[1;1H\x1b[@"])
+    assert t.screen.contents() == " a漢"
+    t.write("\x1b[1;1H\x1b[@")
+    assert t.screen.contents() == "  a"
+    t.write("\x1b[1;4Hx")
+    assert t.screen.contents() == "  ax"
+}
+
+test "a screen of one row or one column holds up" {
+    // The crate vt100 panicked on both before 0.18.
+    let row: Terminal = shown(1, 5, ["a line that is too long"])
+    assert row.screen.contents() == "ong"
+    assert row.screen.history_len() == 4
+    assert_redraws(row)
+    let col: Terminal = shown(3, 1, ["a漢b"])
+    assert col.screen.contents() == "ab"
+    assert_redraws(col)
+    let none: Terminal = Terminal.new(0, 0, 0)
+    none.write("a漢b\r\n\x1b[2;2r\x1b[9;9H")
+    assert none.screen.size() == Size { rows: 1, cols: 1 }
+}
+
+test "counts far past the screen do what the largest that fit do" {
+    for end in ["@", "A", "B", "C", "D", "E", "F", "G", "L", "M", "P", "S", "T", "X", "`", "d"] {
+        let many: Terminal = shown(4, 6, ["abcdef\r\nghijkl\r\nmnopqr\x1b[2;3H\x1b[65535${end}z"])
+        let some: Terminal = shown(4, 6, ["abcdef\r\nghijkl\r\nmnopqr\x1b[2;3H\x1b[24${end}z"])
+        assert state(many) == state(some)
+    }
+    assert shown(4, 6, ["ab\x1b[99999999999999999999;99999999999999999999Hx"]).screen.cursor() == Pos { row: 3, col: 6 }
+}
+
+test "more parameters than are kept, and more parts" {
+    let many: str = std.text.repeat("1;", 1000)
+    let parts: str = std.text.repeat("38:5:", 1000)
+    let t: Terminal = shown(2, 5, ["\x1b[${many}4mx\x1b[${parts}4mx"])
+    assert t.screen.contents() == "xx"
+}
+
+test "a lower screen keeps the line of the cursor, and a higher one has the lines above it back" {
+    let t: Terminal = shown(4, 8, ["12345678\r\nab\r\ncd\r\nef"])
+    t.screen.resize(2, 4)
+    assert t.screen.contents() == "cd\nef"
+    assert t.screen.history_contents() == "12345678\nab"
+    assert t.screen.cursor() == Pos { row: 1, col: 2 }
+    t.screen.resize(3, 6)
+    assert t.screen.contents() == "ab\ncd\nef"
+    assert t.screen.cursor() == Pos { row: 2, col: 2 }
+    // A line of the history is wider than the screen now, and is drawn as far as it goes.
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert !t.screen.draw_history(mut out, 0, 0, false)
+    assert std.bytes.Bytes.into_str_lossy(move out) == "123456"
+    // More room than there are lines: the rest is below the text.
+    t.screen.resize(6, 8)
+    t.write("!\r\nlast")
+    assert t.screen.contents() == "12345678\nab\ncd\nef!\nlast"
+    assert t.screen.history_len() == 0
+}
+
+test "a lower screen loses the empty lines below the cursor first" {
+    let t: Terminal = shown(5, 4, ["a\r\nb\x1b7"])
+    t.screen.resize(3, 4)
+    assert t.screen.contents() == "a\nb"
+    assert t.screen.history_len() == 0
+    t.screen.resize(1, 4)
+    assert t.screen.contents() == "b"
+    t.write("\x1b[9;9H\x1b8c")
+    assert t.screen.contents() == "bc"
+}
+
+test "a full history gives its newest lines back, and goes on from there" {
+    let t: Terminal = Terminal.new(2, 4, 3)
+    t.write("1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7")
+    assert t.screen.history_contents() == "3\n4\n5"
+    t.screen.resize(4, 4)
+    assert t.screen.contents() == "4\n5\n6\n7"
+    assert t.screen.history_contents() == "3"
+    t.write("\r\n8\r\n9\r\n10")
+    assert t.screen.history_contents() == "4\n5\n6"
+}
+
+test "the alternate screen has no lines to give back, and the one behind it moves too" {
+    let t: Terminal = shown(3, 4, ["a\r\nb\r\nc\r\nd\x1b[?1049hx\r\ny\r\nz"])
+    t.screen.resize(2, 4)
+    assert t.screen.contents() == "y\nz"
+    t.screen.resize(4, 4)
+    assert t.screen.contents() == "y\nz"
+    t.write("\x1b[?1049l")
+    assert t.screen.contents() == "a\nb\nc\nd"
+    assert t.screen.cursor() == Pos { row: 3, col: 1 }
+}

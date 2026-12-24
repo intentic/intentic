@@ -1,0 +1,219 @@
+/// A raw deflate stream (RFC 1951) that is flushed after every message, so that each decodes whole the moment it arrives
+/// and still has all before it for a dictionary. The search is zlib's at its default level.
+namespace reactor.deflate
+
+/// How far back a match may reach. The window holds twice that, and moves down by half when it is full.
+priv const REACH: u64 = 32768
+priv const HASHES: u64 = 32768
+priv const LONGEST: u64 = 258
+priv const SHORTEST: u64 = 3
+/// As long as this much is ahead a match cannot run into the end of what is there.
+priv const AHEAD: u64 = 262
+/// The most tokens in a block.
+priv const TOKENS: u64 = 16384
+/// zlib's level 6: how many places are tried, how many after a good match, what is good, what is good enough to stop, and
+/// the longest match after which the next byte is not tried as well.
+priv const CHAIN: u64 = 128
+priv const SHORT_CHAIN: u64 = 32
+priv const GOOD: u64 = 8
+priv const NICE: u64 = 128
+priv const LAZY: u64 = 16
+/// A match of three bytes from further back than this costs more than the bytes.
+priv const TOO_FAR: u64 = 4096
+/// The most a stored block holds.
+priv const STORED: u64 = 65535
+/// Marks a token that is a match, with its length less three in bits 16 to 23 and its distance less one below.
+const MATCH: u32 = 0x8000_0000
+
+pub struct Deflater {
+    priv window: Vec<u8>
+    /// How much of the window is filled, and up to where the tokens stand for it.
+    priv filled: u64
+    priv done: u64
+    /// Every position below this one is in the chains.
+    priv chained: u64
+    /// The last position with each hash, and before each position the one with the same hash. 0 is none.
+    priv heads: Vec<u16>
+    priv chains: Vec<u16>
+    priv tokens: Vec<u32>
+    /// How much input the tokens stand for. The first of it may have left the window.
+    priv covered: u64
+    priv bits: Bits
+}
+
+pub fn Deflater.new() -> Deflater {
+    Deflater {
+        window: Vec.filled(2 * REACH, 0u8),
+        filled: 0,
+        done: 0,
+        chained: 0,
+        heads: Vec.filled(HASHES, 0u16),
+        chains: Vec.filled(REACH, 0u16),
+        tokens: [],
+        covered: 0,
+        bits: Bits {},
+    }
+}
+
+/// Appends `raw` to `out`, deflated, up to a sync flush.
+pub fn Deflater.message(mut d: Deflater, raw: [u8], mut out: std.bytes.Bytes) {
+    let taken: u64 = 0
+    while taken < raw.len() {
+        if d.filled == 2 * REACH { d.slide() }
+        let chunk: u64 = least(raw.len() - taken, 2 * REACH - d.filled)
+        d.window.copy_from_slice(d.filled, raw, taken, chunk)
+        d.filled += chunk
+        taken += chunk
+        d.code(taken == raw.len(), mut out)
+    }
+    d.block(mut out)
+    // The sync flush: an empty stored block, which ends on a whole byte.
+    d.bits.put(0, 3, mut out)
+    d.bits.align(mut out)
+    out.push_bytes(b"\x00\x00\xff\xff")
+}
+
+/// Drops the older half of the window.
+priv fn Deflater.slide(mut d: Deflater) {
+    let newer: Vec<u8> = Vec.with_capacity(REACH)
+    newer.push_bytes(d.window[REACH..2 * REACH])
+    d.window.copy_from_slice(0, newer, 0, REACH)
+    d.filled -= REACH
+    d.done -= REACH
+    d.chained -= REACH
+    for i in 0..HASHES { d.heads[i] = lowered(d.heads[i]) }
+    for i in 0..REACH { d.chains[i] = lowered(d.chains[i]) }
+}
+
+priv fn lowered(place: u16) -> u16 { if place < 32768 { 0 } else { place - 32768 } }
+
+/// Codes what is in the window: all of it when it is the message's last, else up to where a match could still grow.
+priv fn Deflater.code(mut d: Deflater, last: bool, mut out: std.bytes.Bytes) {
+    let end: u64 = if last { d.filled } else { d.filled.saturating_sub(AHEAD) }
+    let nothing: Found = Found { length: 0, distance: 0 }
+    // The byte before `at` is held back while `at` might have a longer match than `held`, which starts there.
+    let holding: bool = false
+    let held: Found = nothing
+    let at: u64 = d.done
+    while at < end {
+        let found: Found = if held.length < LAZY { d.find(at, held.length) } else { nothing }
+        if held.length > 0 && found.length == 0 {
+            d.push_match(held)
+            at = d.done
+            holding = false
+            held = nothing
+        } else {
+            if holding { d.push_literal() }
+            holding = true
+            held = found
+            at += 1
+        }
+        if d.tokens.len() >= TOKENS { d.block(mut out) }
+    }
+    // The last byte has no room for a match. One held back with more to come is looked at again.
+    if holding && last { d.push_literal() }
+}
+
+@derive(Copy)
+priv struct Found { length: u64, distance: u64 }
+
+/// The longest match for the bytes at `at`, when it is longer than `beat`.
+priv fn Deflater.find(mut d: Deflater, at: u64, beat: u64) -> Found {
+    let nothing: Found = Found { length: 0, distance: 0 }
+    let ahead: u64 = least(d.filled - at, LONGEST)
+    d.chain_up_to(at)
+    let best: Found = Found { length: if beat < SHORTEST { SHORTEST - 1 } else { beat }, distance: 0 }
+    if best.length >= ahead { return nothing }
+    let left: u64 = if beat >= GOOD { SHORT_CHAIN } else { CHAIN }
+    let enough: u64 = least(NICE, ahead)
+    let floor: u64 = at.saturating_sub(REACH - AHEAD)
+    let place: u64 = d.heads[hash(d.window, at)].to_u64()
+    while place > floor && left > 0 {
+        // A place at or past `at` was chained when this byte was looked at before.
+        // Only one that also has the byte that would make the match longer is worth measuring.
+        if place < at && d.window[place + best.length] == d.window[at + best.length] {
+            let length: u64 = common(d.window, place, at, ahead)
+            if length > best.length {
+                best = Found { length, distance: at - place }
+                if length >= enough { break }
+            }
+        }
+        let next: u64 = d.chains[place % REACH].to_u64()
+        if next >= place { break }
+        place = next
+        left -= 1
+    }
+    if best.distance == 0 || (best.length == SHORTEST && best.distance > TOO_FAR) { nothing } else { best }
+}
+
+/// How many bytes are the same at `a` and at `b`, up to `most`, which the window has at both.
+priv fn common(window: [u8], a: u64, b: u64, most: u64) -> u64 {
+    let n: u64 = 0
+    while n + 8 <= most {
+        let differ: u64 = std.bytes.load_u64_le(window, a + n) ^ std.bytes.load_u64_le(window, b + n)
+        if differ != 0 { return n + differ.trailing_zeros() / 8 }
+        n += 8
+    }
+    while n < most && window[a + n] == window[b + n] { n += 1 }
+    n
+}
+
+priv fn hash(window: [u8], at: u64) -> u64 {
+    let three: u32 = window[at].to_u32() | (window[at + 1].to_u32() << 8) | (window[at + 2].to_u32() << 16)
+    (three.wrapping_mul(0x9e37_79b1) >> 17).to_u64()
+}
+
+/// Puts the positions below `to` in their chains. The last two of a message wait for the bytes that follow them.
+priv fn Deflater.chain_up_to(mut d: Deflater, to: u64) {
+    let end: u64 = least(to, d.filled.saturating_sub(SHORTEST - 1))
+    while d.chained < end {
+        let h: u64 = hash(d.window, d.chained)
+        d.chains[d.chained % REACH] = d.heads[h]
+        d.heads[h] = d.chained.to_u16()
+        d.chained += 1
+    }
+}
+
+priv fn Deflater.push_literal(mut d: Deflater) {
+    d.tokens.push(d.window[d.done].to_u32())
+    d.covered += 1
+    d.done += 1
+}
+
+priv fn Deflater.push_match(mut d: Deflater, m: Found) {
+    d.tokens.push(MATCH | ((m.length - SHORTEST).to_u32() << 16) | (m.distance - 1).to_u32())
+    d.covered += m.length
+    d.done += m.length
+}
+
+/// Writes the tokens as a block, in whichever of the three forms is the shortest.
+priv fn Deflater.block(mut d: Deflater, mut out: std.bytes.Bytes) {
+    if d.tokens.len() == 0 { return }
+    let codes: Codes = Codes.of(d.tokens)
+    let fixed: u64 = codes.fixed_bits()
+    let dynamic: u64 = codes.dynamic_bits()
+    let stored: u64 = (d.covered + 5 * (d.covered / STORED + 1)) * 8
+    if d.covered <= d.done && stored <= fixed && stored <= dynamic {
+        let from: u64 = d.done - d.covered
+        while from < d.done {
+            let part: u64 = least(d.done - from, STORED)
+            d.bits.put(0, 3, mut out)
+            d.bits.align(mut out)
+            out.push_u16_le(part.to_u16())
+            out.push_u16_le(part.to_u16() ^ 0xffff)
+            out.push_bytes(d.window[from..from + part])
+            from += part
+        }
+    } else if fixed <= dynamic {
+        d.bits.put(2, 3, mut out)
+        put_tokens(mut d.bits, d.tokens, Code.fixed_literals(), Code.fixed_distances(), mut out)
+    } else {
+        d.bits.put(4, 3, mut out)
+        codes.put_lengths(mut d.bits, mut out)
+        put_tokens(mut d.bits, d.tokens, codes.literals, codes.distances, mut out)
+    }
+    d.tokens.clear()
+    d.covered = 0
+}
+
+priv fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }

@@ -1,0 +1,187 @@
+/// What a viewer's video track says about its link, for the bitrate controller and for skipping pictures before they are
+/// encoded. Rates are in kbit/s, times in nanoseconds.
+namespace cast.rtc
+
+priv const MS: u64 = 1_000_000
+priv const SECOND: u64 = 1_000_000_000
+
+/// The share of a track's congestion estimate castd sends at: the rest is room for retransmissions (a loss repaired
+/// costs its packet again) and for the estimate to be a little high without filling the bottleneck's buffer.
+pub const TRACK_SHARE: f64 = 0.85
+/// The furthest a track is counted ahead of its share: about what a home router buffers, in milliseconds.
+priv const AHEAD_AT_MOST: f64 = 500.0
+
+/// The congestion control's estimate, and how far what castd sent on the track runs ahead of [[TRACK_SHARE]] of it, as a
+/// bucket that share drains: the pictures to drop at the source when an encoder puts out more than its target (openh264
+/// at its QP ceiling on content too busy for the link), which would otherwise fill the bottleneck's buffer, and every
+/// retransmission behind it.
+pub struct Feedback {
+    priv estimate: Option<f64>
+    priv has_copies: bool
+    /// The share of packets the link loses as [[Copies]] reads it.
+    priv lost: f64
+    /// Bytes in the bucket, and as of when.
+    priv ahead: f64
+    priv at: Option<u64>
+    /// Since when the oldest packet that has yet to go out on the track (a picture's or a resend's) has waited.
+    priv unsent_since: Option<u64>
+    /// The capture time the track's RTP clock counts from: its first picture's.
+    priv base: Option<u64>
+}
+
+pub fn Feedback.new() -> Feedback {
+    Feedback { estimate: .None, has_copies: false, lost: 0.0, ahead: 0.0, at: .None, unsent_since: .None, base: .None }
+}
+
+/// None until there is one.
+pub fn Feedback.estimate_kbps(f: Feedback) -> Option<f64> { f.estimate }
+
+/// What of the estimate the pictures may take: all of it, or half while the track's packets go out twice: the copies are
+/// paced and counted by the estimate as the pictures are, so pictures sent at the whole estimate would leave them no room.
+pub fn Feedback.media_kbps(f: Feedback) -> Option<f64> {
+    f.estimate.map({ move kbps => if f.has_copies { kbps / 2.0 } else { kbps } })
+}
+
+/// Whether the track's packets go out twice, each again right behind itself ([[Copies]]).
+pub fn Feedback.copies(f: Feedback) -> bool { f.has_copies }
+
+/// The share of packets the link loses, as the copies' policy reads it. 0 until it read some.
+pub fn Feedback.loss(f: Feedback) -> f64 { f.lost }
+
+pub fn Feedback.set_estimate(mut f: Feedback, kbps: u64, now: u64) {
+    f.drain(now)
+    f.estimate = .Some(std.num.max(kbps, 1).to_f64())
+}
+
+pub fn Feedback.set_copies(mut f: Feedback, on: bool, now: u64) {
+    f.drain(now)
+    f.has_copies = on
+}
+
+pub fn Feedback.set_loss(mut f: Feedback, share: f64) { f.lost = share }
+
+pub fn Feedback.set_unsent_since(mut f: Feedback, at: Option<u64>) { f.unsent_since = at }
+
+/// Bytes a millisecond.
+priv fn Feedback.share(f: Feedback) -> f64 { (f.media_kbps() ?? 0.0) * TRACK_SHARE / 8.0 }
+
+priv fn Feedback.drain(mut f: Feedback, now: u64) {
+    if f.at is .Some(at) { f.ahead = (f.ahead - ms_since(at, now) * f.share()).max(0.0) }
+    f.at = .Some(std.num.max(now, f.at ?? now))
+}
+
+priv fn ms_since(at: u64, now: u64) -> f64 { (now - std.num.min(at, now)).to_f64() / 1e6 }
+
+/// So many bytes more went out on the track. Nothing is counted before there is an estimate to drain it, and never more
+/// than half a second of the share: what a link's buffer held past that it dropped, and the estimate that collapsed after
+/// such a loss would otherwise hold the capture back for seconds while nothing is in flight.
+pub fn Feedback.written(mut f: Feedback, bytes: u64, now: u64) {
+    if f.estimate is .None { return }
+    f.drain(now)
+    f.ahead = (f.ahead + bytes.to_f64()).min(f.share() * AHEAD_AT_MOST)
+}
+
+/// The RTP timestamp of a picture captured at `captured`: 90 kHz from the track's first picture.
+pub fn Feedback.rtp_of(mut f: Feedback, captured: u64) -> u32 {
+    let base = f.base ?? captured
+    f.base = .Some(base)
+    ((captured - std.num.min(base, captured)) / 1000 * 9 / 100).to_u32()
+}
+
+/// How far what castd sent on the track runs ahead of its share of the estimate, in milliseconds of that share (0 before
+/// there is an estimate), or how long the oldest packet that has yet to go out has waited, whichever is more: every
+/// resend the viewer asks for goes ahead of the pictures, so after a burst of loss the pictures can queue behind them
+/// with the bucket empty (measured: a second of standing delay through a 3 Mbit/s step, until this counted it).
+pub fn Feedback.queue_ms(mut f: Feedback, now: u64) -> f64 {
+    f.drain(now)
+    let share = f.share()
+    let counted = if share > 0.0 { f.ahead / share } else { 0.0 }
+    let waiting = if f.unsent_since is .Some(at) { ms_since(at, now) } else { 0.0 }
+    counted.max(waiting)
+}
+
+// ---- When packets go out twice ----------------------------------------------------------------------------------------------
+
+/// How often the round trip and the track's losses are looked at.
+priv const STATS_EVERY: u64 = 500 * MS
+/// Copies go on from a round trip this long and this share of packets lost, off again below the lower pair, and never
+/// sooner than [[COPIES_HOLD]] after going on.
+priv const COPIES_ON_RTT: u64 = 80 * MS
+priv const COPIES_OFF_RTT: u64 = 60 * MS
+priv const COPIES_ON_LOSS: f64 = 0.003
+priv const COPIES_OFF_LOSS: f64 = 0.001
+priv const COPIES_HOLD: u64 = 10 * SECOND
+/// A second that lost more than this was a queue overflowing (a link's cap falling), which the congestion control
+/// answers, not the steady loss copies are for (measured on the bench: 17 to 57% in the seconds after its cap fell, and
+/// at most 5.4% in any second of 2% random loss).
+priv const BURST_LOSS: f64 = 0.1
+/// How many samples the policy reads, and the fewest it decides on.
+priv const COPIES_WINDOW: u64 = 20
+priv const COPIES_SAMPLES_MIN: u64 = 6
+
+/// Whether a track's packets go out twice, each again right behind itself on the retransmission stream, unasked. A
+/// browser hands an H.264 picture to its decoder only once every packet before it has arrived (libwebrtc's packet
+/// buffer), so a lost packet holds the picture, and every one behind it, until the resend its NACK asked for arrives, a
+/// round trip later: on a long link with steady loss the picture stalls at every loss. With a copy right behind each
+/// packet a loss holds nothing unless the copy is lost too. The copies take their part of the congestion estimate, which
+/// the encoder leaves them ([[Feedback.media_kbps]]), so they go on only where the round trip is long and loss steady,
+/// and off again once either is not.
+pub struct Copies {
+    /// The last samples, oldest first: the share of packets lost in the second before each, and the round trip.
+    priv samples: Vec<(Option<f64>, Option<u64>)>
+    /// Since when the copies have been on.
+    priv on_since: Option<u64>
+    /// On or off for the whole session whatever the link.
+    priv forced: Option<bool>
+}
+
+pub fn Copies.new(forced: Option<bool>) -> Copies { Copies { samples: [], on_since: .None, forced } }
+
+/// The environment variable that turns the copies on (`1`) or off (`0`) whatever the link, for measuring.
+pub const COPIES_VARIABLE: str = "CAST_TRACK_COPIES"
+
+/// What its value says.
+pub fn forced_copies(value: Option<str>) -> Option<bool> {
+    if value == .Some("1") { .Some(true) } else if value == .Some("0") { .Some(false) } else { .None }
+}
+
+/// Takes a sample at `now`. Answers whether the packets go out twice, when that changes.
+pub fn Copies.update(mut c: Copies, loss: Option<f64>, round_trip: Option<u64>, now: u64) -> Option<bool> {
+    c.samples.push((loss, round_trip))
+    if c.samples.len() > COPIES_WINDOW { c.samples.drop_front(1) }
+    if c.forced is .Some(_) { return .None }
+    let mean = c.loss()?
+    let least = c.round_trip()?
+    if c.on_since is .Some(since) {
+        let is_better = least < COPIES_OFF_RTT || mean < COPIES_OFF_LOSS
+        if !is_better || now - std.num.min(since, now) < COPIES_HOLD { return .None }
+        c.on_since = .None
+        return .Some(false)
+    }
+    if least < COPIES_ON_RTT || mean < COPIES_ON_LOSS { return .None }
+    c.on_since = .Some(now)
+    .Some(true)
+}
+
+/// The share of packets the link loses: the mean of the window's figures, without those past [[BURST_LOSS]]. None until
+/// enough of them count.
+pub fn Copies.loss(c: Copies) -> Option<f64> {
+    let sum: f64 = 0.0
+    let count: u64 = 0
+    for sample in c.samples {
+        if sample.0 is .Some(loss) {
+            if loss <= BURST_LOSS {
+                sum += loss
+                count += 1
+            }
+        }
+    }
+    if count >= COPIES_SAMPLES_MIN { .Some(sum / count.to_f64()) } else { .None }
+}
+
+/// The round trip: the shortest the window saw, which queueing does not lengthen.
+pub fn Copies.round_trip(c: Copies) -> Option<u64> {
+    let least: Option<u64> = .None
+    for sample in c.samples { if sample.1 is .Some(ns) { least = .Some(std.num.min(least ?? ns, ns)) } }
+    least
+}

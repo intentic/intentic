@@ -1,0 +1,40 @@
+namespace cast.quality
+
+const MS: u64 = 1_000_000
+
+test "an encoder fans out under heavy motion and goes back once one thread would fit" {
+    let g: ThreadGovernor = ThreadGovernor.new(60)
+    // Small updates: 2 ms each.
+    for i in 0..60u64 { assert g.want(2.0, 100.0, 4, i) is .None }
+    // Heavy motion: 14 ms of a 16.7 ms budget, for long enough.
+    let asked: Option<u32> = .None
+    let frames: u64 = 0
+    while asked is .None && frames < 100 {
+        asked = g.want(14.0, 3600.0, 4, frames)
+        frames += 1
+    }
+    assert asked == .Some(4) && frames > 20 && frames < 40
+    g.opened(4)
+    for i in 0..30u64 { assert g.want(6.0, 3600.0, 4, i * 16 * MS) is .None }
+    // Small updates again: a brief lull changes nothing, two seconds of it do.
+    let back: Option<u64> = .None
+    for i in 0..200u64 { if back is .None && g.want(3.0, 100.0, 4, i * 16 * MS) == .Some(1) { back = .Some(i * 16 * MS) } }
+    assert back is .Some(at) && at >= LIGHT_FOR && at < LIGHT_FOR + 500 * MS
+}
+
+test "motion that x264 codes cheaply above its CRF gets the CRF lowered by as much" {
+    let m: MotionQuality = MotionQuality.new()
+    let drag: cast.encoder.Encoded = cast.encoder.Encoded { keyframe: false, qp: .Some(32.0), crf_avg: 24.0 }
+    let small: MotionSize = MotionSize { bits: 3600 * 20, changed: 3600, mbs: 3600, crf: 24.0 }
+    m.note(drag, 24.0, .Some(small))
+    assert m.crf(24.0) == 16.0
+    // Video costs bits as well: left alone.
+    let video: MotionSize = MotionSize { bits: 3600 * 400, changed: 3600, mbs: 3600, crf: 24.0 }
+    for _ in 0..20u64 { m.note(drag, 24.0, .Some(video)) }
+    assert m.crf(24.0) == 24.0
+    // A keyframe says nothing, nor does an encoder with no QP of its own.
+    let before: f32 = m.complexity
+    m.note(cast.encoder.Encoded { keyframe: true, qp: .Some(1.0), crf_avg: 24.0 }, 24.0, .None)
+    m.note(cast.encoder.Encoded { keyframe: false, qp: .None, crf_avg: 0.0 }, 24.0, .None)
+    assert m.complexity == before
+}

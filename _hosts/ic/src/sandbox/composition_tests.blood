@@ -1,0 +1,117 @@
+namespace ic.sandbox.composition
+
+priv fn finished(code: i32, stdout: str, stderr: str) -> bounded.Captured {
+    bounded.Captured { code: .Some(code), stdout: stdout.clone(), stderr: stderr.clone() }
+}
+
+/// Why `ran` is no answer; empty when it is one.
+priv fn refusal(ran: bounded.Captured, base: str) -> str needs { awslc.Native } {
+    match (try answer(ran, base)) {
+        .Ok(_) => "",
+        .Err(.Predates) => "predates",
+        .Err(.Failed { why }) => why,
+    }
+}
+
+test "every golden line reads as the overlay it names" {
+    provide { awslc.Native, std.sys.Host } {
+        let cases = ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/compose-overlay.json"), "/cases")
+        assert cases.len() >= 2
+        for one in cases {
+            let .Some(written) = ic.json.find(one, "/line") else { assert false; return }
+            let line = jsonx.encode(written.clone())
+            let read = answer(finished(0, "$line\n", ""), ic.json.text(one, "/base").get()?)?
+            assert read == ic.json.text(one, "/line/overlay")
+        }
+    }
+}
+
+test "the targets composition is built and an old image gets the running overlay on its base" {
+    let approved = "# head\nFROM ghcr.io/intentic/sandbox:stable\nRUN old\n"
+    let target = "FROM intentic-sandbox:dev\nRUN new\n"
+    assert settle(.Ok(.Some(target.clone())), approved, "intentic-sandbox:dev")
+        == Overlay { content: target, fallback: .None }
+    assert settle(.Err(.Predates), approved, "intentic-sandbox:dev")
+        == Overlay { content: "# head\nFROM intentic-sandbox:dev\nRUN old\n", fallback: .Some(.Predates) }
+    // A target that wants none builds none, whatever the running daemon composed; none stays none on fallback.
+    provide { awslc.Native } { assert settle(.Ok(.None), approved, "b").hash() is .None }
+    assert settle(.Err(.Failed { why: "x" }), "", "b").content == ""
+}
+
+test "the stamped hash is the built contents own" {
+    provide { awslc.Native } {
+        let overlay = Overlay { content: "FROM b\n", fallback: .None }
+        assert overlay.hash() == .Some(ic.util.sha256_hex("FROM b\n"))
+    }
+}
+
+test "a composer that is not there is an old image and any other failure is said" {
+    provide { awslc.Native } {
+        let gone = "Error: Cannot find module '/opt/sandbox/dist/environment/compose-overlay.js'\n"
+        assert (try answer(finished(1, "", gone), "b")).err() == .Some(.Predates)
+        assert refusal(finished(1, "", "TypeError: boom\n"), "b")
+            == "its composer exited with status 1: TypeError: boom"
+        assert refusal(finished(3, "", ""), "b") == "its composer exited with status 3"
+        assert refusal(finished(125, "", ""), "b") == "docker could not run it (status 125)"
+        assert refusal(bounded.hung(), "b") == "it did not answer within 120s"
+        assert refusal(bounded.Captured { code: .None }, "b") == "its composer was stopped before it answered"
+    }
+}
+
+test "an answer short of a clean overlay on the asked base is no answer" {
+    provide { awslc.Native } {
+        for (line, why) in [
+            (r#"{"compose":1,"overlay":"FROM other\n"}"#, "its composer extended other, not b"),
+            (r#"{"compose":1,"overlay":"FROM b\n","hash":"00"}"#, "its composer's overlay does not match its own hash"),
+            (r#"{"compose":2,"overlay":"FROM b\n"}"#, "its composer answered format 2, which only a newer ic reads"),
+            (r#"{"compose":"1","overlay":"FROM b\n"}"#, "its composer's answer names no format"),
+            (r#"{"compose":1,"overlay":7}"#, "its composer's answer has no overlay"),
+            (r#"{"compose":1}"#, "its composer's answer has no overlay"),
+            (r#"{"compose":1,"overlay":"RUN x\n"}"#, "its composer's overlay has no FROM"),
+            ("not json", "its composer's answer is not JSON"),
+            ("", "its composer answered nothing"),
+        ] {
+            assert refusal(finished(0, "$line\n", ""), "b") == why
+        }
+        // The notice before the line does not cost the answer.
+        assert answer(finished(0, "notice\n{\"compose\":1,\"overlay\":\"FROM b\\n\"}\n", ""), "b")?
+            == .Some("FROM b\n")
+    }
+}
+
+test "the composer is asked with the containers own environment and key" {
+    provide { ic.fake.Quiet, ic.fake.Docker, awslc.Native } {
+        bounded.Script.on("docker inspect", bounded.said("vol\n"))
+        bounded.Script.on("docker rm", bounded.said(""))
+        bounded.Script.on("docker run", bounded.said("{\"compose\":1,\"overlay\":null}\n"))
+        let log = ic.fake.log()?
+        defer log.close()
+        let question = Question { container: "c", slug: "s", composer: "img@1", base: "img", extra: ["/d:/d:ro"] }
+        assert for_target(question, "FROM old\n", log) == Overlay { content: "", fallback: .None }
+        let run = [line.clone() for line in bounded.Script.lines() if line.starts_with("docker run")]
+        assert run.len() == 1
+        assert run[0].starts_with("docker run --rm --name intentic-compose-s --network none --entrypoint node ")
+        assert run[0].contains(" -v /d:/d:ro -v vol:${ic.sandbox.at_rest.KEY_MOUNT}:ro ")
+        assert run[0].ends_with(" img@1 $SCRIPT --base img")
+    }
+}
+
+test "a person hears who composed it only when it is not the plain case" {
+    let approved = "FROM a\nRUN x\n"
+    for (overlay, before, said) in [
+        (Overlay { content: "FROM b\nRUN x\n", fallback: .None }, approved.clone(), ""),
+        (Overlay { content: "", fallback: .None }, "", ""),
+        (Overlay { content: "", fallback: .Some(.Predates) }, "", ""),
+        (Overlay { content: "FROM b\nRUN y\n", fallback: .None }, approved.clone(), "intentic: building the environment from img's own recipe"),
+        (Overlay { content: "FROM b\nRUN x\n", fallback: .Some(.Predates) }, approved.clone(), "intentic: building the environment from its current recipe, since img is too old"),
+        (Overlay { content: "FROM b\nRUN x\n", fallback: .Some(.Failed { why: "status 1" }) }, approved, "intentic: building the environment from its current recipe, since img did not"),
+    ] {
+        provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+            say(overlay, "img", before, "b")
+            let heard = "${std.sys.Stdio.Capture.stdout_text()?}${std.sys.Stdio.Capture.stderr_text()?}"
+            assert heard.starts_with(said) && (said.len() > 0 || heard.len() == 0)
+            // The image's own error is the log's.
+            assert !heard.contains("status 1")
+        }
+    }
+}

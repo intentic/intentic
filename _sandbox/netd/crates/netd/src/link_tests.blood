@@ -1,0 +1,403 @@
+namespace netd.link
+
+/// The control socket on a loop, and whoever dials it.
+linear struct Bench {
+    l: reactor.Loop<netd.who.Who, netd.who.Told>
+    link: Link
+    path: str
+    events: Vec<reactor.Event<netd.who.Who, netd.who.Told>>
+    heard: Vec<Heard>
+    /// Everybody who dialled it.
+    far: Vec<Dialler>
+}
+
+/// Somebody at the other end of the control socket.
+linear struct Dialler { fd: std.os.Fd, came: std.bytes.Bytes, ended: bool }
+
+priv fn Bench.open(name: str) -> Bench needs { reactor.System, std.sys.Fs, std.sys.Process, std.Log } fails { reactor.Failed } {
+    let path: str = "${netd.testing.scratch("link-$name")}/netd.sock"
+    let l: reactor.Loop<netd.who.Who, netd.who.Told> = reactor.Loop.open<netd.who.Who, netd.who.Told>(reactor.Config { linger: 20 * netd.span.MILLISECOND })?
+    let link: Link = Link.open(mut l, path)
+    Bench { l: move l, link, path, events: [], heard: [], far: [] }
+}
+
+priv fn Bench.close(move b: Bench, name: str) needs { reactor.System, std.sys.Fs, std.sys.Process } {
+    let Bench { l, far, .. } = move b
+    l.shut()
+    for dialler in move far {
+        let Dialler { fd, .. } = move dialler
+        std.sys.Net.close_quiet(move fd)
+    }
+    netd.testing.sweep("link-$name")
+}
+
+/// Runs the loop until nothing happens any more.
+priv fn Bench.settle(mut b: Bench) needs { reactor.System, std.sys.Fs, std.Log } fails { reactor.Failed } {
+    loop {
+        b.l.wait(mut b.events, .Some(40 * netd.span.MILLISECOND))?
+        if b.events.is_empty() { return }
+        for event in b.events {
+            match event {
+                .Accepted { who: .Control, stream } => b.link.accepted(mut b.l, stream),
+                .Readable { who: .Link { connection }, .. } => b.link.readable(mut b.l, connection),
+                .Writable { who: .Link { connection }, .. } => b.link.writable(mut b.l, connection),
+                .Closed { who: .Link { connection }, .. } => b.link.closed(mut b.l, connection),
+                .Rang { who: .Rebind, .. } => b.link.bind(mut b.l),
+                _ => (),
+            }
+        }
+        b.heard.append_move(move b.link.take())
+    }
+}
+
+/// What was heard since the last time.
+priv fn Bench.take(mut b: Bench) -> Vec<Heard> needs { reactor.System, std.sys.Fs, std.Log } fails { reactor.Failed } {
+    b.settle()?
+    std.mem.take(mut b.heard)
+}
+
+priv fn Bench.dial(mut b: Bench) -> u64 needs { std.sys.Unix } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Unix.connect(b.path)?
+    b.far.push(Dialler { fd: move fd, came: std.bytes.Bytes.new(), ended: false })
+    b.far.len() - 1
+}
+
+priv fn Bench.hang_up(b: Bench, who: u64) needs { std.sys.Net } { let _ = try std.sys.Net.shutdown_write(b.far[who].fd) }
+
+priv fn Bench.send(b: Bench, who: u64, bytes: [u8]) needs { std.sys.Net } fails { std.sys.IoError } { std.sys.Net.send(b.far[who].fd, bytes)? }
+
+priv fn Bench.say(b: Bench, who: u64, message: netd_wire.FromNode) needs { std.sys.Net } fails { std.sys.IoError } {
+    let frame: std.bytes.Bytes = std.bytes.Bytes.new()
+    let _ = try netd_wire.frame_into(message, mut frame)
+    b.send(who, frame)?
+}
+
+priv fn Bench.hello(b: Bench, who: u64, generation: Option<u64>) needs { std.sys.Net } fails { std.sys.IoError } { b.say(who, .Hello { build: "test", pid: 7, generation })? }
+
+/// Everything that has come, up to the end if that has.
+priv fn Bench.read(mut b: Bench, who: u64) needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.set_nonblocking(b.far[who].fd, true)?
+    while !b.far[who].ended {
+        let more: std.bytes.Bytes = std.bytes.Bytes.new()
+        let read: Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(b.far[who].fd, mut more, 65536)
+        match read {
+            .Ok(0) => { b.far[who].ended = true },
+            .Ok(_) => b.far[who].came.push_bytes(more.view_of()),
+            .Err(_) => break,
+        }
+    }
+    std.sys.Net.set_nonblocking(b.far[who].fd, false)?
+}
+
+/// The next frame netd sent.
+priv fn Bench.next(mut b: Bench, who: u64) -> Option<netd_wire.ToNode> needs { std.sys.Net } fails { std.sys.IoError } {
+    b.read(who)?
+    let .Whole { length } = next_frame(b.far[who].came) else { return .None }
+    let message: Option<netd_wire.ToNode> = (try jsonx.decode<netd_wire.ToNode>(b.far[who].came.view_of()[netd_wire.LENGTH_BYTES..netd_wire.LENGTH_BYTES + length])).ok()
+    b.far[who].came.consume(netd_wire.LENGTH_BYTES + length)
+    message
+}
+
+priv fn unwatch(dir: str) -> netd_wire.FromNode { .Unwatch { dir: dir.clone() } }
+priv fn said(dir: str) -> Heard { .Said(unwatch(dir)) }
+
+/// A ping answered over Node's own connection: netd still holds it as the link.
+priv fn Bench.ping(mut b: Bench, node: u64) needs { reactor.System, std.sys.Fs, std.Log } fails { reactor.Failed, std.sys.IoError } {
+    b.link.ask(mut b.l, .Ping, .Ping { connection: 9 })
+    b.settle()?
+    let asked: Option<netd_wire.ToNode> = b.next(node)?
+    let .Some(.Ask { id, question: .Ping }) = asked else {
+        assert false
+        return
+    }
+    b.say(node, .Answer { id, answer: .Pong })?
+    assert b.take()? == [Heard.Replied { asked: .Ping { connection: 9 }, reply: .Answered(.Pong) }]
+}
+
+test "a question is answered by its id and a hello marks node up" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("asked")?
+        defer b.close("asked")
+        let node: u64 = b.dial()?
+        assert b.link.up() == .None
+        b.hello(node, .None)?
+        assert b.take()? == [Heard.Up { connection: 1 }]
+        assert b.link.up() == .Some(1)
+        let asked: netd.who.Asked = .Preview { host: "preview-web.localhost", probe: false, near: .None }
+        b.link.ask(mut b.l, .Preview { host: "preview-web.localhost", probe: false }, asked.clone())
+        b.settle()?
+        let question: Option<netd_wire.ToNode> = b.next(node)?
+        assert question == .Some(.Ask { id: 1, question: .Preview { host: "preview-web.localhost", probe: false } })
+        b.say(node, .Answer { id: 1, answer: .Preview { route: .Outbox } })?
+        assert b.take()? == [Heard.Replied { asked, reply: .Answered(.Preview { route: .Outbox }) }]
+        b.hang_up(node)
+        assert b.take()? == [Heard.Down]
+        assert b.link.up() == .None
+    }
+}
+
+// The 2026-10-04 restart: an agent ran `curl --unix-socket /run/intentic/netd.sock http://sandbox/...`. netd handed the link to curl at
+// accept, Node saw its own connection close and stopped, and the box went with it.
+test "an http client on the control socket is told so and node keeps the link" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("http")?
+        defer b.close("http")
+        let node: u64 = b.dial()?
+        b.hello(node, .None)?
+        assert b.take()? == [Heard.Up { connection: 1 }]
+        let curl: u64 = b.dial()?
+        b.send(curl, b"GET /agents/witty-lantern-2z8k HTTP/1.1\r\nHost: sandbox\r\nUser-Agent: curl/8.0\r\nAccept: */*\r\n\r\n")?
+        assert b.take()?.is_empty()
+        b.read(curl)?
+        let answer: str = b.far[curl].came.to_str()?
+        assert b.far[curl].ended && answer.starts_with("HTTP/1.1 400 Bad Request\r\ncontent-type: text/plain; charset=utf-8\r\n") && answer.contains("control socket")
+        b.hang_up(curl)
+        assert b.link.up() == .Some(1)
+        b.ping(node)?
+        b.hang_up(node)
+    }
+}
+
+test "a connection whose first frame is not node's is refused and node keeps the link" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("stray")?
+        defer b.close("stray")
+        let node: u64 = b.dial()?
+        b.hello(node, .None)?
+        assert b.take()? == [Heard.Up { connection: 1 }]
+        let nonsense: std.bytes.Bytes = std.bytes.Bytes.new()
+        let text: str = "{\"kind\":\"nonsense\"}"
+        nonsense.push_u32_be(text.len().to_u32())
+        nonsense.push_str(text)
+        let junk: std.bytes.Bytes = std.bytes.Bytes.new()
+        for _ in 0..8 { junk.push_byte(0xff) }
+        for stray in [nonsense, junk, std.bytes.Bytes.new()] {
+            let connection: u64 = b.dial()?
+            if !stray.is_empty() { b.send(connection, stray)? }
+            b.hang_up(connection)
+            assert b.take()?.is_empty()
+            b.read(connection)?
+            assert b.far[connection].ended && b.far[connection].came.is_empty()
+            b.hang_up(connection)
+        }
+        assert b.link.up() == .Some(1)
+        b.ping(node)?
+        b.hang_up(node)
+    }
+}
+
+// Node says hello last, once it serves HTTP, so a restarted Node takes the link at its first frame, whatever it is, when the Node before
+// it never said hello (it is gone, or died starting).
+test "a restarted node takes a link no hello holds at its first frame" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("restart")?
+        defer b.close("restart")
+        let old: u64 = b.dial()?
+        b.say(old, unwatch("/old"))?
+        assert b.take()? == [said("/old")]
+        let node: u64 = b.dial()?
+        b.say(node, unwatch("/workspace"))?
+        assert b.take()? == [said("/workspace")]
+        b.read(old)?
+        assert b.far[old].ended
+        // Whatever the old one sends now is never applied.
+        let _ = try b.say(old, unwatch("/stale"))
+        b.hello(node, .Some(2))?
+        assert b.take()? == [Heard.Up { connection: 2 }]
+        b.ping(node)?
+        assert b.take()?.is_empty()
+        b.hang_up(old)
+        b.hang_up(node)
+    }
+}
+
+// netd spawned a newer daemon while the older one's connection still stood: the newer start's hello takes the link, what it sent before
+// is applied then and in order, and the older is hung up.
+test "a newer start takes the link at its hello and the older is hung up" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("newer")?
+        defer b.close("newer")
+        let old: u64 = b.dial()?
+        b.hello(old, .Some(1))?
+        assert b.take()? == [Heard.Up { connection: 1 }]
+        b.link.ask(mut b.l, .Terminal { query: "" }, .Terminal { near: reactor.Stream.none() })
+        let node: u64 = b.dial()?
+        b.say(node, unwatch("/workspace"))?
+        // Held back: the live daemon keeps the link, and nothing of the newcomer's is applied yet.
+        assert b.take()?.is_empty() && b.link.up() == .Some(1)
+        b.hello(node, .Some(2))?
+        assert b.take()? == [
+            Heard.Down,
+            Heard.Replied { asked: .Terminal { near: reactor.Stream.none() }, reply: .Lost { why: "the daemon reconnected before answering" } },
+            said("/workspace"),
+            Heard.Up { connection: 2 },
+        ]
+        b.read(old)?
+        assert b.far[old].ended
+        b.ping(node)?
+        b.hang_up(old)
+        b.hang_up(node)
+    }
+}
+
+// A second daemon with the live one's environment (a guest, an agent's copy): its hello names the same start, so it is refused, and
+// nothing it sent before its hello was applied.
+test "a copy naming the same start or none is refused and the live link stands" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("copy")?
+        defer b.close("copy")
+        let node: u64 = b.dial()?
+        b.hello(node, .Some(3))?
+        assert b.take()? == [Heard.Up { connection: 1 }]
+        for named in [Option<u64>.Some(3), .Some(2), .None] {
+            let copy: u64 = b.dial()?
+            b.say(copy, unwatch("/taken"))?
+            b.hello(copy, named)?
+            assert b.take()?.is_empty()
+            b.read(copy)?
+            assert b.far[copy].ended && b.far[copy].came.is_empty()
+            b.hang_up(copy)
+        }
+        assert b.link.up() == .Some(1)
+        b.ping(node)?
+        b.hang_up(node)
+    }
+}
+
+// The restart race: the newer daemon dialled before netd read the older one's connection end.
+test "a held back connection takes the link when the live one goes" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("handover")?
+        defer b.close("handover")
+        let old: u64 = b.dial()?
+        b.hello(old, .Some(1))?
+        let _ = b.take()?
+        let node: u64 = b.dial()?
+        b.say(node, unwatch("/workspace"))?
+        b.settle()?
+        b.hang_up(old)
+        assert b.take()? == [Heard.Down, said("/workspace")]
+        b.hello(node, .None)?
+        assert b.take()? == [Heard.Up { connection: 2 }]
+        b.ping(node)?
+        b.hang_up(node)
+    }
+}
+
+test "only a named newer start displaces a daemon that said hello" {
+    assert decide(.None, .None) == .Take
+    assert decide(.Some(.Nothing), .None) == .Take
+    assert decide(.Some(.Hello { generation: .Some(1) }), .None) == .Wait
+    assert decide(.Some(.Hello { generation: .Some(1) }), .Some(.Some(2))) == .Take
+    assert decide(.Some(.Hello { generation: .Some(2) }), .Some(.Some(2))) == .Refuse
+    assert decide(.Some(.Hello { generation: .Some(2) }), .Some(.None)) == .Refuse
+    assert decide(.Some(.Hello { generation: .None }), .Some(.Some(0))) == .Take
+    assert decide(.Some(.Hello { generation: .None }), .Some(.None)) == .Refuse
+}
+
+test "only a request line reads as http" {
+    for method in ["GET ", "POST", "PUT ", "HEAD", "PRI "] { assert speaks_http(method) }
+    for length in [1024u64, netd_wire.MAX_FRAME_BYTES] {
+        let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+        bytes.push_u32_be(length.to_u32())
+        assert !speaks_http(bytes)
+    }
+}
+
+test "only a reply with an id settles a question when it does not decode" {
+    assert unreadable_reply(b"{\"kind\":\"answer\",\"id\":5}") == .Some(5)
+    assert unreadable_reply(b"{\"kind\":\"refused\",\"id\":6,\"message\":7}") == .Some(6)
+    assert unreadable_reply(b"{\"kind\":\"answer\"}") == .None
+    assert unreadable_reply(b"{\"kind\":\"hello\",\"id\":5}") == .None
+    assert unreadable_reply(b"not json") == .None
+}
+
+// What an older Node does with a question it does not know: its answerer returns nothing, and the frame it writes is an answer with no
+// body. That question is refused and the link stays up for the next one.
+test "an answer netd cannot read refuses its question and keeps the link" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("older")?
+        defer b.close("older")
+        let node: u64 = b.dial()?
+        b.hello(node, .None)?
+        let _ = b.take()?
+        b.link.ask(mut b.l, .Ping, .Ping { connection: 1 })
+        let frame: std.bytes.Bytes = std.bytes.Bytes.new()
+        let text: str = "{\"kind\":\"answer\",\"id\":1}"
+        frame.push_u32_be(text.len().to_u32())
+        frame.push_str(text)
+        b.send(node, frame)?
+        let heard: Vec<Heard> = b.take()?
+        assert heard.len() == 1
+        assert heard[0] is .Replied { reply: .Refused { why }, .. } && why.starts_with("an unreadable reply: missing field `answer`")
+        assert b.next(node)? == .Some(.Ask { id: 1, question: .Ping })
+        b.ping(node)?
+        // Anything else that does not decode ends the link.
+        b.send(node, b"\0\0\0\x02{}")?
+        assert b.take()? == [Heard.Down]
+        b.hang_up(node)
+    }
+}
+
+test "node asks netd under the same envelope and hears the answer by its id" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("sync")?
+        defer b.close("sync")
+        let node: u64 = b.dial()?
+        let ask: netd_wire.FromNode = .Ask { id: 41, question: .Sync { dirs: ["/workspace"] } }
+        b.say(node, ask)?
+        assert b.take()? == [Heard.Said(ask)]
+        b.link.tell(mut b.l, .Answer { id: 41, answer: .Sync { generations: [.Some(9)] } })
+        b.link.tell(mut b.l, .Refused { id: 42, message: "no feed" })
+        b.settle()?
+        assert b.next(node)? == .Some(.Answer { id: 41, answer: .Sync { generations: [.Some(9)] } })
+        assert b.next(node)? == .Some(.Refused { id: 42, message: "no feed" })
+        b.hang_up(node)
+    }
+}
+
+test "a question nobody answers in time is given up and one with nobody to ask at once" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("late")?
+        defer b.close("late")
+        let asked: netd.who.Asked = .Terminal { near: reactor.Stream.none() }
+        b.link.ask(mut b.l, .Terminal { query: "" }, asked.clone())
+        assert b.take()?.is_empty()
+        assert b.link.take() == [Heard.Replied { asked: asked.clone(), reply: .Lost { why: "the daemon is not connected" } }]
+        let node: u64 = b.dial()?
+        b.hello(node, .None)?
+        let _ = b.take()?
+        b.link.ask(mut b.l, .Terminal { query: "" }, asked.clone())
+        let .Some(due) = b.link.due() else {
+            assert false
+            return
+        }
+        assert due > b.l.now() + 4 * netd.span.SECOND
+        b.link.turn(due - 1)
+        assert b.link.take().is_empty()
+        b.link.turn(due)
+        assert b.link.take() == [Heard.Replied { asked, reply: .Lost { why: "the daemon did not answer within 5s" } }]
+        assert b.link.due() == .None
+        b.hang_up(node)
+    }
+}
+
+// A Node that stopped reading would have netd keep everything it is told, for as long as it takes somebody to end it.
+test "a node that reads nothing is asked no more and then hung up on" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native, std.Log.Null } {
+        let b: Bench = Bench.open("deaf")?
+        defer b.close("deaf")
+        let node: u64 = b.dial()?
+        b.hello(node, .None)?
+        let _ = b.take()?
+        let long: str = std.text.from_utf8_lossy(Vec.filled(1024 * 1024, 120u8))
+        for _ in 0..4 { b.link.tell(mut b.l, .Refused { id: 1, message: long.clone() }) }
+        b.settle()?
+        b.link.ask(mut b.l, .Terminal { query: "" }, .Terminal { near: reactor.Stream.none() })
+        assert b.link.take() == [Heard.Replied { asked: .Terminal { near: reactor.Stream.none() }, reply: .Lost { why: "the daemon does not read what it is asked" } }]
+        assert b.link.up() == .Some(1)
+        for _ in 0..16 { b.link.tell(mut b.l, .Refused { id: 1, message: long.clone() }) }
+        assert b.link.take() == [Heard.Down]
+        b.hang_up(node)
+    }
+}

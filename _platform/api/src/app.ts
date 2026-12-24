@@ -420,7 +420,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     // Unauthenticated by design (existence isn't secret); matches `tunnelId` exactly, never a prefix over it. A 404 here
     // is a deletion record and only that (2026-10-02), and its body says so (`ReachabilityDeletedSchema`, `deleted:
     // true`): the edge refuses a tunnel only on that body, said twice some 30 s apart, never on a bare 404, which
-    // something in front of the api answers too (ingress revocation.rs, 2026-11-09). An id with neither a row nor a
+    // something in front of the api answers too (ingress revocation.blood, 2026-11-09). An id with neither a row nor a
     // record is one this database never knew or has forgotten, and answers `known: false` with a 200: the edge could only
     // be asked about it by a daemon holding a grant this platform signed, and refusing it turned a restore or a wrong
     // DATABASE_URL into every sandbox going dark within a minute. Rejected: keeping 404 for both, which is what made

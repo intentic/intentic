@@ -1,0 +1,413 @@
+/// The platform API's oRPC procedures the app calls (`_shared/api-contract`), served under `/rpc` on the API origin and
+/// authenticated by the Better Auth session cookie (`auth.blood`). Their JSON Schema is `api.schema.json`, written by
+/// `scripts/api-schemas.mjs` since the api-contract keeps no lock of its own.
+///
+/// Every `sandbox_id` sent here is the platform's row id, `SandboxSummary.id`, not the 12-hex id a daemon's
+/// `/health` reports and its session tokens are bound to: the platform maps one to the other.
+namespace mobile.wire
+
+/// The signed-in account, or JSON `null` without a session: the cheap way to ask whether the cookie still holds.
+pub const ME: Endpoint = Endpoint { method: .Get, path: "/rpc/me" }
+/// A message its reader reports to the platform's operators: `MessageReport` in, `Done` out (2026-12-23). The one call that
+/// carries a conversation's words here, and only on the reader's press.
+pub const MESSAGE_REPORT: Endpoint = Endpoint { method: .Post, path: "/rpc/me/message-report" }
+/// Which ways in this platform offers, asked before anyone has signed in: `SignInOptions`.
+pub const SIGN_IN_OPTIONS: Endpoint = Endpoint { method: .Get, path: "/rpc/me/sign-in-options" }
+/// The account's own sandboxes and the ones shared with it: `SandboxList`.
+pub const SANDBOX_LIST: Endpoint = Endpoint { method: .Get, path: "/rpc/sandbox/list" }
+/// The platform's signed word that the account controls its address, for one sandbox: `SandboxId` in,
+/// `MintedProof` out. Spent at once as `/system/session`'s bearer; dead within minutes.
+pub const IDENTITY_ASSERTION: Endpoint = Endpoint { method: .Post, path: "/rpc/sandbox/identity-assertion" }
+/// A hosted sandbox's owner's way in without Google: `SandboxId` in, `MintedOwnerTicket` out, spent the same way.
+pub const OWNER_TICKET: Endpoint = Endpoint { method: .Post, path: "/rpc/sandbox/owner-ticket" }
+/// Wakes an asleep hosted machine: `SandboxId` in, `Done` out.
+pub const WAKE: Endpoint = Endpoint { method: .Post, path: "/rpc/sandbox/wake" }
+/// The desktop sign-in's first half, from a browser that is signed in: `HandoffStart` in, `Handoff` out.
+pub const DESKTOP_HANDOFF: Endpoint = Endpoint { method: .Post, path: "/rpc/desktop/handoff" }
+/// Its second half, sessionless, from the app the browser handed back to: `HandoffRedeem` in, `Redeemed` out.
+pub const DESKTOP_REDEEM: Endpoint = Endpoint { method: .Post, path: "/rpc/desktop/redeem" }
+/// Which database the platform reads, sessionless and outside `/rpc` (an ingress route, `PlatformIdentitySchema`):
+/// `PlatformIdentity`. A kept sandbox list remembers it, so a list from another database never deletes its rows.
+pub const IDENTITY: Endpoint = Endpoint { method: .Get, path: "/api/identity" }
+/// Registers this install with the push relay: `PushDevice` in, `PushGrant` out.
+pub const PUSH_REGISTER: Endpoint = Endpoint { method: .Post, path: "/rpc/push/register" }
+pub const PUSH_UNREGISTER: Endpoint = Endpoint { method: .Post, path: "/rpc/push/unregister" }
+/// The account's deleted sandboxes that its recovery window still holds: `TrashList` (redesign area 3, the account
+/// sheet's "Recently deleted").
+pub const SANDBOX_TRASH: Endpoint = Endpoint { method: .Get, path: "/rpc/sandbox/trash" }
+/// The owner's wallet on one network as its signer stands: `WalletNetwork` in, `WalletStatus` out (2026-12-21).
+pub const WALLET_STATUS: Endpoint = Endpoint { method: .Post, path: "/rpc/wallet/status" }
+/// The owner's yes on one payment a card showed, which the signer asks for above the wallet's "pay without asking"
+/// ceiling: `WalletApprove` in, `WalletApproval` out. Good for ten minutes and one signature.
+pub const WALLET_APPROVE: Endpoint = Endpoint { method: .Post, path: "/rpc/wallet/approve" }
+
+/// An account (`UserSchema`).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct User {
+    pub id: str
+    pub email: str
+    pub name: str
+    pub image: Option<str> = .None
+    /// `google`, `email`, or both; absent from a platform older than email sign-in, where every account is Google's.
+    @jsonx.Json(omit: true) pub sign_in_methods: Option<Vec<str>> = .None
+}
+
+/// The longest text a report takes (`MESSAGE_REPORT_TEXT_MAX`), counted as the platform counts it, in UTF-16 units.
+pub const MESSAGE_REPORT_TEXT_MAX: u64 = 8000
+
+/// A reported message (`MessageReportSchema`).
+@derive(jsonx.Json, Eq)
+pub struct MessageReport {
+    pub reason: MessageReportReason
+    pub text: str
+}
+
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum MessageReportReason {
+    Offensive
+    Sexual
+    Dangerous
+    Other
+}
+
+/// `text` cut to what the platform takes, never inside a character.
+pub fn MessageReport.of(reason: MessageReportReason, text: str) -> MessageReport {
+    let words = mobile.conversation.trimmed(text)
+    let units: u64 = 0
+    let end: u64 = 0
+    while end < words.len() {
+        let (c, width) = mobile.render.scalar(words, end)
+        units += if c > 0xffff { 2 } else { 1 }
+        if units > MESSAGE_REPORT_TEXT_MAX { break }
+        end += width
+    }
+    MessageReport { reason, text: "${words[..end]}" }
+}
+
+/// Which database the platform reads: random per database, with when it was given.
+@derive(jsonx.Json, Eq)
+pub struct PlatformIdentity {
+    pub identity: str
+    /// ISO instant this database was given its identity.
+    pub since: str
+}
+
+@derive(jsonx.Json, Eq, Copy)
+pub struct SignInOptions {
+    pub google: bool
+    pub email: bool
+}
+
+@derive(jsonx.Json, Eq)
+pub struct SandboxList {
+    pub sandboxes: Vec<SandboxSummary>
+}
+
+/// `sandbox.trash`'s answer (redesign area 3).
+@derive(jsonx.Json, Eq)
+pub struct TrashList {
+    pub sandboxes: Vec<TrashedSandbox>
+}
+
+/// A sandbox the account deleted, while the delete can be taken back (`TrashedSandboxSchema`).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct TrashedSandbox {
+    /// The trash row's own id, not the deleted sandbox's.
+    pub id: str
+    pub name: str
+    pub image: Option<str> = .None
+    pub deleted_at: str
+    /// When the data behind it goes for good: an ISO 8601 instant.
+    pub purge_after: str
+    pub hosted: bool
+}
+
+/// One sandbox as the platform knows it (`SandboxSummarySchema`). The fields the setup wizard and the hub read (the
+/// setup and boot reports, a refused check-in, a removal) are kept whole: they are required, possibly null, so they
+/// are written back as they came.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SandboxSummary {
+    /// The platform's row id: what every platform call names a sandbox by.
+    pub id: str
+    pub name: str
+    /// The owner's logo, a data URL.
+    pub image: Option<str> = .None
+    /// The daemon's public base, `https://sandbox-<id>.sbx.intentic.dev`; null until it has announced one.
+    pub daemon_url: Option<str> = .None
+    /// ISO instant of its last check-in.
+    pub last_seen_at: Option<str> = .None
+    /// The connect token, on the owner's row only: the `x-intentic-connect` header of the owner's first sign-in.
+    pub token: Option<str> = .None
+    /// The account's tier here; the daemon enforces the same tier on its own, so this only shapes what is offered.
+    /// Named `role` on the wire until 2026-11-18: a platform from before sends only that, and today's sends both for one
+    /// release, so each is read on its own (an alias would refuse the two together) and `SandboxSummary.tier` takes
+    /// whichever came.
+    @jsonx.Json(omit: true) pub tier: Option<MemberTier> = .None
+    @jsonx.Json(omit: true) pub role: Option<MemberTier> = .None
+    /// The owner asserted the address (`sandbox.attach`) rather than the daemon announcing it.
+    pub provided_address: bool
+    /// The loopback listener's certified name, for reaching a sandbox on this same machine.
+    pub local_hostname: Option<str> = .None
+    /// The hosted lane's machine, null off-platform. An asleep one wakes on `WAKE`.
+    pub hosted: Option<SandboxHosted> = .None
+    /// The version its daemon named in its last check-in, known even while it is down.
+    @jsonx.Json(omit: true) pub daemon_version: Option<str> = .None
+    /// What the edge in front of `daemon_url` serves beyond HTTPS over TCP (`quic`, `h3`, `webtransport`).
+    @jsonx.Json(omit: true) pub edge_transports: Option<Vec<str>> = .None
+    pub setup_code_claimed_at: Option<std.json.Value> = .None
+    pub setup_report: Option<std.json.Value> = .None
+    pub boot_report: Option<std.json.Value> = .None
+    pub announce_refusal: Option<std.json.Value> = .None
+    pub removed_at: Option<std.json.Value> = .None
+    pub removed_by: Option<std.json.Value> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SandboxHosted {
+    /// awake, asleep, starting, down, unknown.
+    @jsonx.Json(omit: true) pub state: Option<str> = .None
+    pub r#region: str
+    pub warm: bool
+    @jsonx.Json(omit: true) pub can_roll_back: Option<bool> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct SandboxId {
+    pub sandbox_id: str
+}
+
+/// An identity assertion: a bearer `/system/session` takes once.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct MintedProof {
+    pub assertion: str
+    /// ISO instant it stops verifying.
+    pub expires_at: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct MintedOwnerTicket {
+    pub ticket: str
+    pub expires_at: str
+}
+
+/// The platform's plain acknowledgement (`{ ok: boolean }`, unlike the daemon's `{ ok: true }`).
+@derive(jsonx.Json, Eq, Copy)
+pub struct Done {
+    pub ok: bool
+}
+
+/// The browser's half: a PKCE `challenge` (43 to 64 characters) and, for a Google account, the ID token the app will
+/// spend on daemons.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct HandoffStart {
+    @jsonx.Json(omit: true) pub id_token: Option<str> = .None
+    pub challenge: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct Handoff {
+    pub handoff: str
+}
+
+/// The app's half: the handoff the `intentic://` link carried, and the PKCE verifier (43 to 128 characters).
+@derive(jsonx.Json, Eq)
+pub struct HandoffRedeem {
+    pub handoff: str
+    pub verifier: str
+}
+
+/// `ott` is a Better Auth one-time token, spent at `auth.VERIFY_ONE_TIME_TOKEN` for the session cookie. `id_token` is
+/// absent for an account that signs in by email, which then asks for identity assertions instead.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Redeemed {
+    pub ott: str
+    @jsonx.Json(omit: true) pub id_token: Option<str> = .None
+}
+
+/// A device to relay a sandbox's notifications to. On `android` the row names its app: the Intentic Device app is
+/// woken (`{kind: "wake"}`), the editor app told what to fetch (`{kind: "notify", tag, url, sandbox, ...}`), and the
+/// words never leave the platform for either. One row per sandbox, so re-registering one rotates only its secret.
+@derive(jsonx.Json, Eq)
+pub struct PushDevice {
+    pub platform: PushPlatform
+    /// The FCM registration token (or APNs device token), 1 to 400 characters.
+    pub token: str
+    /// Which Android app the token belongs to; absent means the Device app, as every row before the editor app.
+    @jsonx.Json(omit: true) pub app: Option<PushApp> = .None
+    /// The platform id of the sandbox this row relays for, handed back in each notify.
+    @jsonx.Json(omit: true) pub sandbox: Option<str> = .None
+}
+
+@derive(jsonx.Json, Eq, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum PushApp {
+    Device
+    Editor
+}
+
+@derive(jsonx.Json, Eq, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum PushPlatform {
+    Ios
+    Android
+}
+
+/// The relay channel to store on each daemon (`push.RelayChannel`). `secret` is shown once.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PushGrant {
+    pub device_id: str
+    pub secret: str
+    pub url: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct PushDeviceId {
+    pub device_id: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct WalletNetwork {
+    /// CAIP-2: `eip155:8453` (Base) or `eip155:84532` (Base Sepolia, test money).
+    pub network: str
+}
+
+/// The owner's wallet on one network (`WalletOwnerStatusSchema`). Amounts are USD as decimal strings, up to six places.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct WalletStatus {
+    pub network: str
+    pub address: str
+    pub per_payment_max_usd: str
+    pub daily_cap_usd: str
+    /// The largest payment the signer makes with no approval of the owner's.
+    pub unasked_max_usd: str
+    /// The hosts it pays unasked; empty, any host.
+    pub allow_hosts: Vec<str>
+    /// The hosts it never pays.
+    pub deny_hosts: Vec<str>
+    /// An approval must carry a passkey co-signature, which only the web can make (its rpId is the editor's host).
+    pub require_passkey: bool
+    pub spent_today_usd: str
+    @jsonx.Json(omit: true) pub balance_usd: Option<str> = .None
+    /// The passkeys pinned as approvers, kept whole: the phone reads none of them.
+    pub approvers: Vec<std.json.Value>
+}
+
+/// The owner's yes on `subject`, given in `sandbox_id` (the platform's row id) on the card `item` (its request id). The
+/// phone sends no passkey co-signature: a wallet that asks for one is approved on the web.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct WalletApprove {
+    pub sandbox_id: str
+    pub item: str
+    pub subject: WalletSubject
+}
+
+/// What an approval binds to (`WalletApprovalSubjectSchema`), of which the phone approves payments only. The platform
+/// digests it again from what it is asked to sign, so it is the card's terms verbatim.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(tag: "kind", rename_all: "lowercase")
+pub enum WalletSubject {
+    @jsonx.Json(rename_all: "camelCase") Payment {
+        network: str
+        pay_to: str
+        amount_usd: str
+        host: str
+    }
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct WalletApproval {
+    /// What the payment's reply carries (`act.Reply::PaymentOffer`).
+    pub approval_id: str
+    pub expires_at: str
+    /// `session` or `passkey`: how the owner's yes was proven.
+    pub method: str
+}
+
+/// How an oRPC procedure refuses, on the platform and the daemon alike: `code` is the oRPC name (`NOT_FOUND`,
+/// `FORBIDDEN`, `CONFLICT`, `PRECONDITION_FAILED`, `UNAUTHORIZED`), `message` the server's sentence for a person.
+@derive(jsonx.Json, Eq)
+pub struct RpcError {
+    @jsonx.Json(default: true) pub defined: bool
+    pub code: str
+    pub status: u16
+    @jsonx.Json(default: true) pub message: str
+    @jsonx.Json(omit: true) pub data: Option<std.json.Value> = .None
+}
+
+/// Its recovery window is still open at `now` (epoch milliseconds): the web's `daysLeft(purgeAfter) > 0`. An instant this
+/// cannot read counts as open, as the platform listed it.
+pub fn TrashedSandbox.recoverable(t: TrashedSandbox, now: f64) -> bool {
+    if iso_millis(t.purge_after) is .Some(purge) { purge > now } else { true }
+}
+
+/// The account's tier here, under either of its names; a row naming neither reads as the least that still sees the sandbox,
+/// a viewer.
+pub fn SandboxSummary.tier_here(s: SandboxSummary) -> MemberTier { s.tier.clone() ?? s.role.clone() ?? .Viewer }
+
+/// An ISO 8601 instant as the platform writes one (`2026-12-15T09:12:44.000Z`, or with an offset) in epoch milliseconds;
+/// `None` for anything else.
+pub fn iso_millis(text: str) -> Option<f64> {
+    let at: u64 = 0
+    let year: i64 = digits(text, mut at, '-')?
+    let month: i64 = digits(text, mut at, '-')?
+    let mday: i64 = digits(text, mut at, 'T')?
+    let hour: i64 = digits(text, mut at, ':')?
+    let minute: i64 = digits(text, mut at, ':')?
+    let from: u64 = at
+    while at < text.len() && (text.byte(at) == '.' || (text.byte(at) >= '0' && text.byte(at) <= '9')) { at += 1 }
+    let second: f64 = (try std.num.parse_f64(text[from..at])).ok()?
+    // The zone: Z, or +hh:mm / -hh:mm after the clock.
+    let offset: i64 = 0
+    if at == text.len() { return .None }
+    let zone: u8 = text.byte(at)
+    at += 1
+    if zone == '+' || zone == '-' {
+        offset = digits(text, mut at, ':')? * 60
+        offset += digits(text, mut at, 0)?
+        if zone == '-' { offset = -offset }
+    } else if zone != 'Z' || at != text.len() {
+        return .None
+    }
+    if month < 1 || month > 12 || mday < 1 || mday > 31 { return .None }
+    // Days from the civil date (Howard Hinnant's days_from_civil).
+    let y: i64 = if month <= 2 { year - 1 } else { year }
+    let era: i64 = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe: i64 = y - era * 400
+    let mp: i64 = (month + 9) % 12
+    let doy: i64 = (153 * mp + 2) / 5 + mday - 1
+    let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    let days: i64 = era * 146_097 + doe - 719_468
+    let minutes: i64 = days * 1440 + hour * 60 + minute - offset
+    .Some(minutes.to_f64() * 60_000.0 + second * 1000.0)
+}
+
+/// The one to nine digits at `at`, which no arithmetic on a date can overflow, and `end` behind them: 0 for the text's end.
+priv fn digits(text: str, mut at: u64, end: u8) -> Option<i64> {
+    let n: i64 = 0
+    let from: u64 = at
+    while at < text.len() && text.byte(at) >= '0' && text.byte(at) <= '9' {
+        n = n * 10 + (text.byte(at) - '0').to_i64()
+        at += 1
+        if at - from > 9 { return .None }
+    }
+    if at == from { return .None }
+    if end == 0 { return if at == text.len() { .Some(n) } else { .None } }
+    if at == text.len() || text.byte(at) != end { return .None }
+    at += 1
+    .Some(n)
+}

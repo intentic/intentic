@@ -1,0 +1,136 @@
+/// Holds this package to `_shared/sandbox-contract/golden/crypto-suites.json`, the bytes the TypeScript suites make: the
+/// same key from the same secrets, the recorded boxes opened, the recorded signatures verified and nothing changed.
+namespace pq_suite.golden
+
+@derive(std.Json)
+struct HkemVector {
+    name: str
+    info: str
+    recipientSeed: str
+    recipientPublic: str
+    recipientMlkemSecret: str
+    context: str
+    enc: str
+    ssMlkem: str
+    ssX25519: str
+    key: str
+    nonce: str
+    plaintext: str
+    ciphertext: str
+}
+
+@derive(std.Json)
+struct SigVector { suite: str, name: str, domain: str, public: str, message: str, signature: str }
+
+@derive(std.Json)
+struct Golden { hkem: Vec<HkemVector>, hsig: Vec<SigVector>, hsigRoot: Vec<SigVector> }
+
+priv fn golden() -> Golden needs { std.sys.Fs } {
+    // A test runs in the workspace's root, where its paths start.
+    let text = std.sys.Fs.read_text("_shared/sandbox-contract/golden/crypto-suites.json") ?? ""
+    let read = try std.json.decode<Golden>(text)
+    assert read.is_ok()
+    let .Ok(vectors) = move read else { return Golden { hkem: [], hsig: [], hsigRoot: [] } }
+    assert vectors.hkem.len() > 0 && vectors.hsig.len() > 0 && vectors.hsigRoot.len() > 0
+    vectors
+}
+
+priv fn hex(text: str) -> Vec<u8> { std.enc.hex_decode_vec(text) ?? [] }
+
+priv fn keys_of(v: HkemVector) -> pq_suite.hkem.KeyPair needs { awslc.Native } fails { pq_suite.Error } {
+    let public = pq_suite.hkem.PublicKey.from_bytes(hex(v.recipientPublic))?
+    pq_suite.hkem.KeyPair.from_parts(hex(v.recipientSeed)[0..32], hex(v.recipientMlkemSecret), move public)?
+}
+
+test "hkem derives the recorded key and opens the recorded box" {
+    provide { std.sys.Host, awslc.Native } {
+        for v in golden().hkem {
+            let public = pq_suite.hkem.PublicKey.from_bytes(hex(v.recipientPublic))?
+            let enc = pq_suite.hkem.Encapsulation.from_bytes(hex(v.enc))?
+            let context = hex(v.context)
+            let combined = pq_suite.hkem.combine(hex(v.ssMlkem), hex(v.ssX25519), enc, public, context, v.info)
+            defer std.crypto.Secret.wipe(move combined)
+            assert std.enc.hex_str(combined.expose_bytes()) == v.key
+
+            let keys = keys_of(v)?
+            defer pq_suite.hkem.KeyPair.wipe(move keys)
+            let key = keys.decapsulate(enc, context, v.info)?
+            defer std.crypto.Secret.wipe(move key)
+            assert std.enc.hex_str(key.expose_bytes()) == v.key
+
+            let nonce: [u8; 12] = [0; 12]
+            assert std.slice.copy_bytes(mut nonce, hex(v.nonce)) == 12
+            let sealed = pq_suite.hkem.Sealed { enc: enc.clone(), nonce, ciphertext: hex(v.ciphertext) }
+            assert std.enc.hex_str(keys.open(sealed, context, v.info)?) == v.plaintext
+        }
+    }
+}
+
+test "a box sealed here opens with the recorded keys" {
+    provide { std.sys.Host, awslc.Native } {
+        for v in golden().hkem {
+            let keys = keys_of(v)?
+            defer pq_suite.hkem.KeyPair.wipe(move keys)
+            let sealed = pq_suite.hkem.seal(keys.public_key(), "from blood", "ctx", "intentic-golden/v1")?
+            assert keys.open(sealed, "ctx", "intentic-golden/v1")? == std.bytes.of_str("from blood")
+        }
+    }
+}
+
+test "a stored pair whose halves do not match is refused" {
+    provide { std.sys.Host, awslc.Native } {
+        let v = golden().hkem[0].clone()
+        let public = pq_suite.hkem.PublicKey.from_bytes(hex(v.recipientPublic))?
+        public.x25519[0] ^= 1
+        let made = try pq_suite.hkem.KeyPair.from_parts(hex(v.recipientSeed)[0..32], hex(v.recipientMlkemSecret), move public)
+        match move made {
+            .Ok(keys) => { pq_suite.hkem.KeyPair.wipe(move keys); assert false }
+            .Err(why) => assert why is .Malformed(_)
+        }
+    }
+}
+
+priv fn flipped(bytes: Vec<u8>, at: u64) -> Vec<u8> {
+    let out = bytes.clone()
+    out[at] ^= 1
+    out
+}
+
+test "hsig verifies the recorded signature and nothing changed" {
+    provide { std.sys.Host, awslc.Native } {
+        for v in golden().hsig {
+            assert v.suite == pq_suite.hsig.SUITE
+            let (message, sig, public) = (hex(v.message), hex(v.signature), hex(v.public))
+            assert pq_suite.hsig.verify(v.domain, message, sig, public)
+            assert !pq_suite.hsig.verify("${v.domain}-other", message, sig, public)
+            // Each half alone, in the signature and in the key: neither may carry the other.
+            assert !pq_suite.hsig.verify(v.domain, message, flipped(sig, 10), public)
+            assert !pq_suite.hsig.verify(v.domain, message, flipped(sig, 164), public)
+            assert !pq_suite.hsig.verify(v.domain, message, sig, flipped(public, 10))
+            assert !pq_suite.hsig.verify(v.domain, message, sig, flipped(public, 132))
+        }
+    }
+}
+
+test "hsig-root verifies the recorded signature and nothing changed" {
+    provide { std.sys.Host, awslc.Native } {
+        for v in golden().hsigRoot {
+            assert v.suite == pq_suite.hsig_root.SUITE
+            let (message, sig, public) = (hex(v.message), hex(v.signature), hex(v.public))
+            assert sig.len() == pq_suite.hsig_root.SIG_BYTES && public.len() == pq_suite.hsig_root.PUBLIC_BYTES
+            assert pq_suite.hsig_root.verify(v.domain, message, sig, public)
+            assert !pq_suite.hsig_root.verify("${v.domain}-other", message, sig, public)
+            let longer = message.clone()
+            longer.push('!')
+            assert !pq_suite.hsig_root.verify(v.domain, longer, sig, public)
+            assert !pq_suite.hsig_root.verify(v.domain, message, flipped(sig, 10), public)
+            // The SLH-DSA half where each part of it lies: the randomizer, a FORS secret, a FORS path, the first
+            // layer's chains, a later layer's path, the last byte.
+            for at in [64u64, 100, 140, 64 + 32 + 10_560 + 5, sig.len() - 200, sig.len() - 1] {
+                assert !pq_suite.hsig_root.verify(v.domain, message, flipped(sig, at), public)
+            }
+            assert !pq_suite.hsig_root.verify(v.domain, message, sig, flipped(public, 40))
+            assert !pq_suite.hsig_root.verify(v.domain, message, sig, flipped(public, 90))
+        }
+    }
+}

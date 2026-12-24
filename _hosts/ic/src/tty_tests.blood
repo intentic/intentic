@@ -1,0 +1,46 @@
+namespace ic.tty
+
+test "only an explicit one takes the prompts away" {
+    assert disabled_by(.Some("1"))
+    for value in ["", "0", "true", "yes"] { assert !disabled_by(.Some(value.clone())) }
+    assert !disabled_by(.None)
+}
+
+test "the variable is named once" {
+    assert NO_PROMPT == "INTENTIC_NO_PROMPT"
+}
+
+test "a line is what was typed before enter" {
+    assert line_of("yes\n") == .Some("yes")
+    assert line_of("yes\r\n") == .Some("yes")
+    assert line_of("\n") == .Some("")
+    assert line_of("one\ntwo\n") == .Some("one")
+    assert line_of("no end") == .Some("no end")
+    // A closed terminal is no answer rather than an empty one.
+    assert line_of("") == .None
+}
+
+test "a yes is a yes and everything else is a no" {
+    provide { Person.Scripted } {
+        for line in ["y", "Yes", "n", ""] { Answers.types(line) }
+        assert confirm("Remove it?", false)
+        assert confirm("Remove it?", false)
+        assert !confirm("Remove it?", false)
+        assert !confirm("Remove it?", false)
+        assert !confirm("Remove it?", false)
+        assert confirm("Remove it?", true)
+        assert Answers.shown().starts_with("Remove it? [y/N] \n")
+    }
+    provide { Person.Nobody } { assert !confirm("Remove it?", false) }
+}
+
+@target(os = "linux", os = "macos")
+test "a secret is not asked for where the echo cannot be turned off" {
+    provide { std.sys.MemFs(), Console, bounded.Programs.Scripted, Person.AtTerminal(false) } {
+        std.sys.Fs.make_dir_all("/dev")?
+        ic.files.write("/dev/tty", "hunter2\n")?
+        bounded.Script.on("sh -c stty -echo </dev/tty", bounded.refused(1, "stty: not a terminal"))
+        assert Person.ask_secret("Paste it: ") == .None
+        assert bounded.Script.lines() == ["sh -c stty -echo </dev/tty"]
+    }
+}

@@ -1,0 +1,137 @@
+/// THE BOOT'S HEALTH VERDICT, which greenboot acts on. greenboot runs `ic os health --wait 600` as a required check on
+/// every boot; a red verdict makes it reboot, and after three red boots it rolls back to the previous deployment. So
+/// green has to mean the machine does its one job again: dockerd answers, and every sandbox that ran when the machine
+/// last went down in order (`expected-running.json`, [[ic.os.reboot]]) runs again with its daemon answering. Docker's
+/// `--restart unless-stopped` starts them by itself; this only waits for them, and starts nothing. A sandbox somebody
+/// stopped before the reboot is not in the record and is not expected.
+///
+/// What one look found and what it means are kept apart: [[verdict]] is a function of the observations, so the rule
+/// greenboot's rollback hangs on is a test, not a reading of a polling loop.
+///
+/// The verdict also settles the record of the images staged here ([[ic.os.update_trial]]), since this runs at every boot:
+/// a green boot promotes the image it booted, and a boot of the old image with the staged one as its rollback marks that
+/// one failed, so the daily update never stages it again.
+///
+/// Before it waits, it reads what the kernel left of a crash ([[ic.os.crash]], as root under greenboot) and summarizes the
+/// newest record systemd-pstore archived for `ic os status`. A crash never changes the verdict: a panic before an update's
+/// first healthy boot is already a failed boot to greenboot's counter (panic=10 resets the machine before greenboot marks
+/// the boot a success), and one after it is the owner's to weigh.
+namespace ic.os.health
+
+/// How long one read of a sandbox's daemon may take, and docker to say it is up.
+const READ_LIMIT: std.time.Duration = std.time.seconds(15)
+/// Between two looks. A sandbox's daemon answering has no event to wait on, so it is asked again until greenboot's wait
+/// is over.
+const POLL: std.time.Duration = std.time.seconds(5)
+
+/// The failed check when docker never answered.
+const DOCKER_SILENT: str = "dockerd did not answer"
+
+/// What one look found of an expected sandbox.
+@derive(Copy, Eq, Show)
+enum Found {
+    /// Its container is missing or not running.
+    Stopped
+    /// Its container runs and its daemon did not answer `/health`.
+    Silent
+    /// Its container runs and its daemon answered.
+    Answering
+}
+
+/// One look at the machine.
+@derive(Eq, Show)
+struct Observed {
+    docker: bool
+    sandboxes: Vec<(str, Found)> = []
+}
+
+/// Every failed check, none for a green boot, in the words the contract's examples use (golden/intentic-os.json), which
+/// the desktop app and the agent's card show as they are. With docker down nothing else could be looked at, so docker is
+/// the one check named.
+fn verdict(observed: Observed) -> Vec<str> {
+    if !observed.docker { return [DOCKER_SILENT.clone()] }
+    let failed: Vec<str> = []
+    for (slug, found) in observed.sandboxes {
+        match found {
+            .Answering => {},
+            .Stopped => failed.push("sandbox $slug is not running"),
+            .Silent => failed.push("sandbox $slug's daemon did not answer"),
+        }
+    }
+    failed
+}
+
+/// What `/run/intentic-os/health.json` says.
+fn body(failed: [str], at: u64) -> std.json.Value {
+    ic.json.object([
+        ("verdict", ic.json.str(if failed.is_empty() { "green" } else { "red" })),
+        ("failed", ic.json.strings(failed)),
+        ("at", ic.json.num(at)),
+    ])
+}
+
+/// `ic os health [--wait <seconds>]`: looks until everything passes or the wait is over, writes the verdict, and exits 0
+/// for green, 1 for red.
+pub fn run(wait: u64) needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    let expected = ic.os.reboot.expected_slugs(ic.os.read_json(paths.expected_running()))
+    keep_crash_record(paths)
+    let sandboxes = ic.util.plural(expected.len(), "sandbox")
+    if expected.len() > 0 {
+        ic.ui.Screen.note("waiting up to ${wait}s for docker and $sandboxes to answer: ${std.text.join(expected, ", ")}.")
+    }
+    let failed = look_until(expected, wait)
+    let said = "${jsonx.encode(body(failed, ic.util.now_ms()))}\n"
+    if (try ic.os.write_atomic(paths.health(), std.bytes.of_str(said))) is .Err(e) {
+        ic.ui.Screen.warn("the verdict was not written: ${e.said}")
+    }
+    // Never a reason for a red boot: bootc not answering here says nothing about whether the sandboxes came back.
+    match (try ic.os.bootc.status()) {
+        .Ok(status) => {
+            let _ = ic.os.update_trial.settled(paths, status, .Some(failed.is_empty()), ic.util.now_ms())
+        },
+        .Err(e) => ic.ui.Screen.warn("bootc did not answer, so this boot's verdict was not kept against the OS image: ${e.said}"),
+    }
+    if failed.len() > 0 { fail ic.Fail { said: "This boot is not healthy after ${wait}s: ${std.text.join(failed, ", ")}." } }
+    ic.ui.Screen.done(if expected.is_empty() {
+        "Healthy: docker answers, and no sandbox was expected to run."
+    } else {
+        "Healthy: docker answers and $sandboxes answer${if expected.len() == 1 { "s" } else { "" }} again."
+    })
+}
+
+/// The failed checks of the last look, taken every [[POLL]] until one has none or no further one fits in `wait` seconds.
+priv fn look_until(expected: [str], wait: u64) -> Vec<str> needs { ic.docker.Cli, std.sys.Clock } {
+    let since = std.sys.Clock.now()
+    // allow(product-polling): units and containers coming up at boot are asked about together, until all are well or the time
+    // given is over.
+    while true {
+        let failed = verdict(look(expected))
+        if failed.is_empty() || (std.sys.Clock.now() - since + POLL.ns.to_u64()) / 1_000_000_000 >= wait { return failed }
+        std.sys.Clock.sleep(POLL)
+    }
+    []
+}
+
+/// The kernel's crash records read at the start of the boot's check: this boot noted with the image bootc booted, and the
+/// newest record summarized for `ic os status`. A bootc that does not answer leaves this boot's image unknown, so a crash
+/// in it is shown without a version.
+priv fn keep_crash_record(paths: ic.os.Paths)
+    needs { bounded.Programs, ic.os.base.System, ic.os.kernel.Kernel, ic.ui.Screen, std.sys.Env, std.sys.Fs }
+{
+    let bootc: Option<std.json.Value> = (try ic.os.bootc.status()).ok()
+    ic.os.crash.at_boot(paths, bootc, ic.os.update_trial.read(paths))
+}
+
+/// One look: docker first, and each expected sandbox only when docker answered.
+priv fn look(expected: [str]) -> Observed needs { ic.docker.Cli } {
+    if !ic.docker.engine(READ_LIMIT).up() { return Observed { docker: false } }
+    Observed { docker: true, sandboxes: [(slug.clone(), found(ic.sandbox.container_of(slug))) for slug in expected] }
+}
+
+/// One sandbox's container and daemon, each read with a deadline: the curl [[ic.sandbox.connect]] waits on, from inside.
+priv fn found(container: str) -> Found needs { ic.docker.Cli } {
+    if !ic.sandbox.inside.running(container) { return .Stopped }
+    let asked = ic.docker.ask(["exec", "$container", "curl", "-fsS", "--max-time", "5", ic.health.HEALTH_URL], READ_LIMIT)
+    if asked is .Said { .. } { .Answering } else { .Silent }
+}

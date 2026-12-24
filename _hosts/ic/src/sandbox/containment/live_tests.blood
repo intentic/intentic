@@ -1,0 +1,101 @@
+namespace ic.sandbox.containment
+
+// The caps a live resize put in force are kept in the same file beside the swap the sandbox reads.
+test "the override names the whole shape and reads back the caps it named" {
+    let resized = ic.shape.Shape { memory: .Some("16g") }
+    let text = override_json(resized, 4)
+    // swapGib is what the sandbox (WorkloadBoundsOverrideSchema, the entrypoint's sed) reads; the rest is ic's.
+    assert text == r#"{"cpus":null,"default":true,"memoryGib":16,"swapGib":4}"#
+    let live = override_live(text).get()?
+    assert live == Live { gib: 4, default: true, memory: .Own { n: 16 }, cpus: .Default }
+    assert live.names_caps() && live.swap() == .Default
+    // A file an older ic wrote, or one only the swap was ever written by, names no caps: the env stands.
+    let older = override_live(r#"{"swapGib":2}"#).get()?
+    assert older == Live { gib: 2, default: false } && !older.names_caps()
+    // A cap nobody could have asked for reads as not named, never as the default.
+    assert override_live(r#"{"swapGib":2,"memoryGib":0,"cpus":"4"}"#) == .Some(Live { gib: 2, default: false })
+    // The owner's own swap carries no marker.
+    let owned = ic.shape.Shape { memory: .Some("16g"), cpus: .Some("4"), swap: .Some("2g") }
+    assert override_json(owned, 2) == r#"{"cpus":4,"memoryGib":16,"swapGib":2}"#
+}
+
+test "the workload may use what the daemon does not keep for itself" {
+    // memory-records.ts's workloadMemoryMax, for an 18 GiB sandbox: 18 GiB less 3.5.
+    assert workload_memory_max(18 * GIB) == 15_569_256_448
+    // A small cap keeps a quarter for the daemon.
+    assert workload_memory_max(8 * GIB) == 6 * GIB
+    assert workload_memory_max(0) == 0
+}
+
+test "a resize moves the leafs wall and the brake and a swap alone neither" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker exec", bounded.said("override=ok\nleaf=ok\n"))
+        let shape = ic.shape.Shape { swap: .Some("4g") }
+        assert write_live("c", shape, 4, .Some(Resized { from: 12 * GIB, to: 18 * GIB })) == .Some(.Bounded)
+        let resized = bounded.Script.ran()[0].cmd.args.clone()
+        assert resized[4] == "$LIVE_SCRIPT$RESIZE_SCRIPT"
+        assert resized[6..].to_vec() == [
+            override_json(shape, 4),
+            "/run/intentic",
+            "/run/intentic/workload-bounds.json",
+            "${4 * GIB}",
+            "15569256448",
+            "${12 * GIB}",
+            "${18 * GIB}",
+        ]
+        assert write_live("c", shape, 2, .None) == .Some(.Bounded)
+        let alone = bounded.Script.ran()[1].cmd.args.clone()
+        assert alone[4] == LIVE_SCRIPT && alone.len() == 10 && alone[9] == "2147483648"
+    }
+}
+
+test "a live change says what reached the leaf and nothing counts without the override" {
+    assert live_outcome("override=ok\nleaf=ok\n") == .Some(.Bounded)
+    assert live_outcome("override=ok\nleaf=missing\n") == .Some(.Missing)
+    assert live_outcome("override=ok\nleaf=refused\n") == .Some(.Refused)
+    assert live_outcome("override=failed\nleaf=ok\n") is .None
+    assert live_outcome("") is .None
+}
+
+test "the swap asked is the owners number or the default sized inside" {
+    assert asked_swap_gib(ic.shape.Shape { swap: .Some("6g") }) == .Some(6)
+    assert asked_swap_gib(ic.shape.Shape {}) is .None
+    // A capped sandbox: a quarter of its root's memory.max, whatever the machine has.
+    assert ic.shape.default_swap_gib(default_basis("cap=19327352832\nmachine=32768000\n")) == 4
+    assert ic.shape.default_swap_gib(default_basis("cap=7516192768\nmachine=32768000\n")) == 2
+}
+
+// An uncapped sandbox sizes its default from the machine's memory, as the sandbox does (daemon-cgroup.ts): a 32 GiB
+// machine gives 4 GiB. Sized from docker's HostConfig.Memory of 0, as ic once did, it came to 1 GiB, which the override
+// file then pinned.
+test "an uncapped sandboxs default is a share of the machines memory" {
+    let text = "cap=max\nmachine=32768000\n"
+    assert default_basis(text) == 32_768_000 * 1024
+    assert ic.shape.default_swap_gib(default_basis(text)) == 4
+    assert ic.shape.default_swap_gib(default_basis("cap=max\nmachine=8000000\n")) == 2
+    // Nothing readable is the sandbox's own last resort, 1 GiB, never 0.
+    assert default_basis("cap=\nmachine=\n") == GIB
+    assert default_basis("") == GIB
+    assert default_basis("cap=0\nmachine=8000000\n") == 8_000_000 * 1024
+}
+
+test "a swap past what any machine counts is asked for whole and traps nothing" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("1073741824\n"))
+        bounded.Script.on("docker exec", bounded.said("override=ok\nleaf=refused\n"))
+        bounded.Script.on("docker update", bounded.refused(1, "no"))
+        let asked = ic.shape.Shape { swap: .Some("18446744073709551615g") }
+        assert apply_live("c", asked) == .Some(Swapped { gib: std.u64.MAX, leaf: .Refused })
+        let lines = bounded.Script.lines()
+        assert lines[lines.len() - 1] == "docker update --memory 1073741824 --memory-swap 18446744073709551615 c"
+    }
+}
+
+test "a default the container will not size is not applied live" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("0\n"))
+        bounded.Script.on("docker exec", bounded.hung())
+        assert apply_live("c", ic.shape.Shape {}) is .None
+        assert bounded.Script.lines().len() == 2
+    }
+}

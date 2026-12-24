@@ -1,0 +1,466 @@
+/// An SCTP association inside DTLS (RFC 9260, RFC 8261), as far as data channels need one: either side may begin, or both
+/// at once; streams are closed one by one (RFC 6525). It has one path, and no heartbeats of its own, since ICE asks for the
+/// peer's consent already.
+namespace rtc.sctp
+
+pub enum Event {
+    Open
+    Message { message: Message }
+    /// The peer will send no more on these streams. Empty for all of them.
+    Reset { streams: Vec<u16> }
+    /// So much of a stream's waiting bytes went out that no more than its mark are left.
+    Low { stream: u16 }
+    Closed { why: str }
+}
+
+@derive(Copy, Eq)
+priv enum Phase { New, Asking, Echoing, Open, Closed }
+
+priv const REPORT_WITHIN: u64 = 200 * MS
+
+/// What the peer said of itself as it began.
+@derive(Copy)
+priv struct Peer { tag: u32, room: u64, first: u32, streams: u64, can_drop: bool, can_reset: bool }
+
+/// Closing streams on our side: one request at a time, until the peer answers.
+priv struct Resets {
+    wanted: Vec<u16>
+    asked: Vec<u16>
+    number: u32
+    /// The peer's last request, and what became of it.
+    peer_number: u32
+    peer_result: u32
+    at: Option<u64>
+}
+
+pub struct Association {
+    priv phase: Phase
+    priv tag: u32
+    priv first: u32
+    priv cookie: [u8; 32]
+    priv peer: Option<Peer>
+    /// The peer's, for our COOKIE ECHO.
+    priv echo: Vec<u8>
+    priv sender: Sender
+    priv receiver: Receiver
+    priv resets: Resets
+    /// Packets that are ready, chunks with no data in them.
+    priv ready: std.VecDeque<std.bytes.Bytes>
+    priv begin_at: Option<u64>
+    priv begin_wait: u64
+    /// Packets with data since our last report, and by when it has to go.
+    priv unreported: u64
+    priv report_at: Option<u64>
+    priv marks: Vec<(u16, u64)>
+    priv events: std.VecDeque<Event>
+    priv message_max: u64
+}
+
+/// `random` is for the tag, the first number and the cookie, and must not be guessable.
+pub fn Association.new(random: [u8; 40], message_max: u64) -> Association {
+    let tag = std.num.max(std.bytes.load_u32_be(random, 0), 1)
+    let first = std.bytes.load_u32_be(random, 4)
+    let cookie: [u8; 32] = [0; 32]
+    for i in 0u64..32 { cookie[i] = random[8 + i] }
+    Association {
+        phase: .New, tag, first, cookie, peer: .None, echo: [], sender: Sender.new(first)
+        receiver: Receiver.new(0, message_max)
+        resets: Resets { wanted: [], asked: [], number: first, peer_number: 0, peer_result: 0, at: .None }
+        ready: std.VecDeque.new(), begin_at: .None, begin_wait: TIMEOUT_FIRST, unreported: 0, report_at: .None, marks: []
+        events: std.VecDeque.new(), message_max
+    }
+}
+
+pub fn Association.is_open(a: Association) -> bool { a.phase == .Open }
+
+/// Begins from our side.
+pub fn Association.open(mut a: Association, now: u64) {
+    if a.phase != .New { return }
+    a.phase = .Asking
+    a.begin_at = .Some(now + a.begin_wait)
+    a.ask()
+}
+
+pub fn Association.poll(mut a: Association) -> Option<Event> {
+    if a.receiver.messages.pop_front() is .Some(message) { return .Some(Event.Message { message }) }
+    a.events.pop_front()
+}
+
+/// Queues a message. `retries` is how often a lost piece of it may be sent again, None for always.
+pub fn Association.send(mut a: Association, stream: u16, ppid: u32, move bytes: Vec<u8>, is_ordered: bool, retries: Option<u32>) {
+    if a.phase == .Closed || bytes.is_empty() { return }
+    a.sender.queue(Waiting { stream, ppid, bytes, is_ordered, retries })
+}
+
+/// Bytes that were given to it and not reported by the peer.
+pub fn Association.buffered(a: Association) -> u64 { a.sender.total }
+
+/// Says `Low` once from now on, each time what waits on the stream falls to the mark.
+pub fn Association.set_mark(mut a: Association, stream: u16, mark: u64) {
+    for i in 0..a.marks.len() {
+        if a.marks[i].0 == stream {
+            a.marks[i].1 = mark
+            return
+        }
+    }
+    a.marks.push((stream, mark))
+}
+
+/// Closes our side of a stream, once all that was sent on it has arrived.
+pub fn Association.reset(mut a: Association, stream: u16) {
+    if !a.resets.wanted.any({ s => s == stream }) && !a.resets.asked.any({ s => s == stream }) { a.resets.wanted.push(stream) }
+}
+
+/// Ends it, and tells the peer.
+pub fn Association.abort(mut a: Association) {
+    if a.phase == .Closed { return }
+    if a.peer is .Some(peer) {
+        let out = start_packet(peer.tag)
+        end_part(mut out, begin_chunk(mut out, ABORT, 0))
+        finish_packet(mut out)
+        a.ready.push_back(out)
+    }
+    a.phase = .Closed
+}
+
+priv fn Association.close(mut a: Association, why: str) {
+    if a.phase == .Closed { return }
+    a.phase = .Closed
+    a.events.push_back(Event.Closed { why: why.clone() })
+}
+
+// ---- Beginning ------------------------------------------------------------------------------------------------------------
+
+priv fn Association.put_init(a: Association, mut out: std.bytes.Bytes, kind: u8) {
+    let at = begin_chunk(mut out, kind, 0)
+    out.push_u32_be(a.tag)
+    out.push_u32_be(ROOM.to_u32())
+    out.push_u16_be(STREAMS.to_u16())
+    out.push_u16_be(STREAMS.to_u16())
+    out.push_u32_be(a.first)
+    end_part(mut out, begin_parameter(mut out, PARAMETER_FORWARD_TSN))
+    let extensions = begin_parameter(mut out, PARAMETER_EXTENSIONS)
+    out.push_bytes([RECONFIG, FORWARD_TSN])
+    end_part(mut out, extensions)
+    if kind == INIT_ACK {
+        let cookie = begin_parameter(mut out, PARAMETER_COOKIE)
+        out.push_bytes(a.cookie)
+        end_part(mut out, cookie)
+    }
+    end_part(mut out, at)
+}
+
+priv fn Association.ask(mut a: Association) {
+    let out = start_packet(if a.phase == .Asking { 0 } else if a.peer is .Some(peer) { peer.tag } else { 0 })
+    if a.phase == .Asking { a.put_init(mut out, INIT) } else {
+        let at = begin_chunk(mut out, COOKIE_ECHO, 0)
+        out.push_bytes(a.echo)
+        end_part(mut out, at)
+    }
+    finish_packet(mut out)
+    a.ready.push_back(out)
+}
+
+/// Reads an INIT or an INIT ACK. None for one that breaks the rules.
+priv fn read_peer(packet: [u8], part: Part) -> Option<Peer> {
+    if part.to - part.from < 16 { return .None }
+    let peer = Peer {
+        tag: std.bytes.load_u32_be(packet, part.from)
+        room: std.bytes.load_u32_be(packet, part.from + 4).to_u64()
+        // As many as it takes in is as many as we may use.
+        streams: std.bytes.load_u16_be(packet, part.from + 10).to_u64()
+        first: std.bytes.load_u32_be(packet, part.from + 12)
+        can_drop: false, can_reset: false
+    }
+    if peer.tag == 0 || peer.streams == 0 || std.bytes.load_u16_be(packet, part.from + 8) == 0 { return .None }
+    for p in parameters_of(packet, part.from + 16, part.to) {
+        if p.kind == PARAMETER_FORWARD_TSN { peer.can_drop = true }
+        if p.kind == PARAMETER_EXTENSIONS { for i in p.from..p.to { if packet[i] == RECONFIG { peer.can_reset = true } } }
+    }
+    .Some(peer)
+}
+
+/// The peer is known now. What it sends counts from its first number on.
+priv fn Association.meet(mut a: Association, move peer: Peer) {
+    a.receiver = Receiver.new(peer.first, a.message_max)
+    a.sender.peer_room = peer.room
+    a.sender.can_drop = peer.can_drop
+    a.resets.peer_number = peer.first.wrapping_sub(1)
+    a.peer = .Some(peer)
+}
+
+priv fn Association.begin(mut a: Association) {
+    a.phase = .Open
+    a.begin_at = .None
+    a.echo = []
+    a.events.push_back(Event.Open)
+}
+
+// ---- What comes in ----------------------------------------------------------------------------------------------------------
+
+/// Takes a packet in, as DTLS handed it out.
+pub fn Association.receive(mut a: Association, packet: [u8], now: u64) {
+    if a.phase == .Closed { return }
+    let .Some(chunks) = chunks_of(packet) else { return }
+    let tag = std.bytes.load_u32_be(packet, 4)
+    if chunks.is_empty() { return }
+    // The first one has no tag yet, and stands alone.
+    if chunks[0].kind == INIT.to_u16() {
+        if tag == 0 { a.asked(packet, chunks[0]) }
+        return
+    }
+    // A peer that has let go of us answers with the tag that we sent it.
+    let is_reflected = chunks[0].flags & 1 != 0 && a.peer is .Some(peer) && tag == peer.tag
+        && (chunks[0].kind == ABORT.to_u16() || chunks[0].kind == SHUTDOWN_COMPLETE.to_u16())
+    if tag != a.tag && !is_reflected { return }
+    let has_data = false
+    let is_early = false
+    for part in chunks {
+        let body = packet[part.from..part.to]
+        match part.kind.to_u8() {
+            DATA => {
+                if a.phase != .Open { continue }
+                has_data = true
+                let before = a.receiver.beyond.len()
+                match a.receiver.add(part.flags, body) {
+                    .New => {},
+                    // Reported again at once: our last report may be lost, or room is what is missing.
+                    .Again => { is_early = true },
+                    .Refused => { is_early = true },
+                    .Broken => return a.close("the peer broke SCTP's rules"),
+                }
+                // Something is missing, or was and came: the peer should know.
+                if part.flags & 8 != 0 || before > 0 || !a.receiver.beyond.is_empty() { is_early = true }
+            },
+            SACK => {
+                if a.phase != .Open { continue }
+                if !a.sender.report(body, now) { return a.close("the peer reported what was never sent") }
+                a.check_marks()
+            },
+            INIT_ACK => a.answered(packet, part, now),
+            COOKIE_ECHO => a.echoed(body),
+            COOKIE_ACK => { if a.phase == .Echoing { a.begin() } },
+            HEARTBEAT => if a.peer is .Some(peer) {
+                let out = start_packet(peer.tag)
+                let at = begin_chunk(mut out, HEARTBEAT_ACK, 0)
+                out.push_bytes(body)
+                end_part(mut out, at)
+                finish_packet(mut out)
+                if a.ready.len() < 16 && out.len() <= PACKET_MAX + 64 { a.ready.push_back(out) }
+            },
+            FORWARD_TSN => {
+                if a.phase != .Open { continue }
+                a.receiver.forward(body)
+                is_early = true
+            },
+            RECONFIG => { if a.phase == .Open { a.reconfigure(packet, part, now) } },
+            ABORT => return a.close("the peer aborted"),
+            SHUTDOWN => {
+                if a.peer is .Some(peer) {
+                    let out = start_packet(peer.tag)
+                    end_part(mut out, begin_chunk(mut out, SHUTDOWN_ACK, 0))
+                    finish_packet(mut out)
+                    a.ready.push_back(out)
+                }
+                return a.close("the peer shut down")
+            },
+            SHUTDOWN_ACK => return a.close("the peer shut down"),
+            SHUTDOWN_COMPLETE => return a.close("the peer shut down"),
+            // The upper bit says whether to go on past what is unknown (RFC 9260, 3.2).
+            _ => { if part.kind & 0x80 == 0 && part.kind != 9 && part.kind != HEARTBEAT_ACK.to_u16() { break } },
+        }
+    }
+    if has_data {
+        a.unreported += 1
+        a.report_at = .Some(std.num.min(a.report_at ?? now + REPORT_WITHIN, now + REPORT_WITHIN))
+    }
+    if is_early || a.unreported >= 2 { a.report_at = .Some(0) }
+}
+
+/// The peer begins. It may have to ask more than once, and we may have asked it too.
+priv fn Association.asked(mut a: Association, packet: [u8], part: Part) {
+    let .Some(peer) = read_peer(packet, part) else { return }
+    let out = start_packet(peer.tag)
+    if a.phase == .Open {
+        // One that starts over would have new keys, and thus an association of its own.
+        if a.peer is .Some(known) && known.tag != peer.tag { return }
+    } else {
+        a.meet(peer)
+    }
+    a.put_init(mut out, INIT_ACK)
+    finish_packet(mut out)
+    if a.ready.len() < 16 { a.ready.push_back(out) }
+}
+
+priv fn Association.answered(mut a: Association, packet: [u8], part: Part, now: u64) {
+    if a.phase != .Asking { return }
+    let .Some(peer) = read_peer(packet, part) else { return a.close("the peer broke SCTP's rules") }
+    let echo: Vec<u8> = []
+    for p in parameters_of(packet, part.from + 16, part.to) {
+        if p.kind == PARAMETER_COOKIE { echo = packet[p.from..p.to].to_vec() }
+    }
+    if echo.is_empty() { return a.close("the peer broke SCTP's rules") }
+    a.meet(peer)
+    a.echo = move echo
+    a.phase = .Echoing
+    a.begin_wait = TIMEOUT_FIRST
+    a.begin_at = .Some(now + a.begin_wait)
+    a.ask()
+}
+
+priv fn Association.echoed(mut a: Association, body: [u8]) {
+    let .Some(peer) = a.peer else { return }
+    // DTLS vouches for the peer, so this only ties the echo to our answer.
+    if !std.slice.eq(body, a.cookie) { return }
+    let out = start_packet(peer.tag)
+    end_part(mut out, begin_chunk(mut out, COOKIE_ACK, 0))
+    finish_packet(mut out)
+    a.ready.push_back(out)
+    if a.phase != .Open { a.begin() }
+}
+
+// ---- Closing streams ---------------------------------------------------------------------------------------------------------
+
+priv fn Association.reconfigure(mut a: Association, packet: [u8], part: Part, now: u64) {
+    for p in parameters_of(packet, part.from, part.to) {
+        let len = p.to - p.from
+        if p.kind == PARAMETER_RESPONSE && len >= 8 {
+            if a.resets.asked.is_empty() || std.bytes.load_u32_be(packet, p.from) != a.resets.number { continue }
+            let result = std.bytes.load_u32_be(packet, p.from + 4)
+            // Still at it: ask again later.
+            if result == 6 {
+                a.resets.at = .Some(now + a.sender.timeout)
+                continue
+            }
+            for stream in std.mem.replace(mut a.resets.asked, []) { a.sender.reset(stream) }
+            a.resets.number = a.resets.number.wrapping_add(1)
+            a.resets.at = .None
+        } else if p.kind == PARAMETER_RESET_OUTGOING && len >= 12 {
+            a.reset_by_peer(packet[p.from..p.to])
+        } else if (p.kind == PARAMETER_RESET_INCOMING || p.kind == PARAMETER_RESET_ALL) && len >= 4 {
+            // No browser asks for it.
+            a.respond(std.bytes.load_u32_be(packet, p.from), 2)
+        }
+    }
+}
+
+priv fn Association.reset_by_peer(mut a: Association, body: [u8]) {
+    let number = std.bytes.load_u32_be(body, 0)
+    let ahead = number.wrapping_sub(a.resets.peer_number)
+    // One it already asked gets the same answer.
+    if ahead == 0 && a.resets.peer_result != 6 { return a.respond(number, a.resets.peer_result) }
+    if ahead > 1 { return a.respond(number, 5) }
+    a.resets.peer_number = number
+    // All that was sent before has to come in first. Until then the peer asks again by itself.
+    let last = extend(a.receiver.seen, std.bytes.load_u32_be(body, 8))
+    if last > a.receiver.seen {
+        a.resets.peer_result = 6
+        return a.respond(number, 6)
+    }
+    let streams = [std.bytes.load_u16_be(body, 12 + 2 * i) for i in 0..(body.len() - 12) / 2]
+    a.receiver.reset(streams)
+    a.resets.peer_result = 1
+    a.respond(number, 1)
+    a.events.push_back(Event.Reset { streams })
+}
+
+priv fn Association.respond(mut a: Association, number: u32, result: u32) {
+    let .Some(peer) = a.peer else { return }
+    let out = start_packet(peer.tag)
+    let at = begin_chunk(mut out, RECONFIG, 0)
+    let p = begin_parameter(mut out, PARAMETER_RESPONSE)
+    out.push_u32_be(number)
+    out.push_u32_be(result)
+    end_part(mut out, p)
+    end_part(mut out, at)
+    finish_packet(mut out)
+    if a.ready.len() < 16 { a.ready.push_back(out) }
+}
+
+priv fn Association.ask_reset(mut a: Association, now: u64) {
+    let .Some(peer) = a.peer else { return }
+    if !peer.can_reset {
+        a.resets.wanted.clear()
+        return
+    }
+    if a.resets.asked.is_empty() {
+        let idle: Vec<u16> = []
+        let busy: Vec<u16> = []
+        for stream in a.resets.wanted {
+            if a.sender.buffered_on(stream) == 0 && idle.len() < 100 { idle.push(stream) } else { busy.push(stream) }
+        }
+        if idle.is_empty() { return }
+        a.resets.wanted = move busy
+        a.resets.asked = move idle
+    } else if now < (a.resets.at ?? 0) {
+        return
+    }
+    let out = start_packet(peer.tag)
+    let at = begin_chunk(mut out, RECONFIG, 0)
+    let p = begin_parameter(mut out, PARAMETER_RESET_OUTGOING)
+    out.push_u32_be(a.resets.number)
+    out.push_u32_be(a.resets.peer_number)
+    out.push_u32_be((a.sender.next - 1).to_u32())
+    for stream in a.resets.asked { out.push_u16_be(stream) }
+    end_part(mut out, p)
+    end_part(mut out, at)
+    finish_packet(mut out)
+    a.ready.push_back(out)
+    a.resets.at = .Some(now + a.sender.timeout)
+}
+
+priv fn Association.check_marks(mut a: Association) {
+    let i: u64 = 0
+    while i < a.marks.len() {
+        if a.sender.buffered_on(a.marks[i].0) > a.marks[i].1 {
+            i += 1
+            continue
+        }
+        a.events.push_back(Event.Low { stream: a.marks[i].0 })
+        let _ = a.marks.try_remove(i)
+    }
+}
+
+// ---- What goes out ---------------------------------------------------------------------------------------------------------------
+
+/// The next packet for the peer.
+pub fn Association.transmit(mut a: Association, now: u64) -> Option<std.bytes.Bytes> {
+    if a.phase == .Open && (!a.resets.wanted.is_empty() || !a.resets.asked.is_empty()) { a.ask_reset(now) }
+    if a.ready.pop_front() is .Some(packet) { return .Some(packet) }
+    if a.phase != .Open { return .None }
+    let .Some(peer) = a.peer else { return .None }
+    let out = start_packet(peer.tag)
+    let has_report = now >= (a.report_at ?? std.u64.MAX)
+    if has_report { a.put_report(mut out) }
+    let has_drops = a.sender.put_drops(mut out)
+    let has_data = a.sender.fill(mut out, now)
+    if !has_report && !has_drops && !has_data { return .None }
+    // Data goes out anyway, so the report may as well.
+    if !has_report && a.unreported > 0 && out.len() + 200 <= PACKET_MAX { a.put_report(mut out) }
+    finish_packet(mut out)
+    .Some(out)
+}
+
+priv fn Association.put_report(mut a: Association, mut out: std.bytes.Bytes) {
+    a.receiver.report(mut out)
+    a.unreported = 0
+    a.report_at = .None
+}
+
+pub fn Association.next_timeout(a: Association) -> Option<u64> {
+    if a.phase == .Closed { return .None }
+    let next = std.u64.MAX
+    for at in [a.begin_at, a.report_at, a.sender.timer, a.resets.at] { next = std.num.min(next, at ?? std.u64.MAX) }
+    if next == std.u64.MAX { .None } else { .Some(next) }
+}
+
+pub fn Association.expire(mut a: Association, now: u64) {
+    if a.phase == .Closed { return }
+    if now >= (a.begin_at ?? std.u64.MAX) {
+        a.begin_wait = std.num.min(a.begin_wait * 2, TIMEOUT_MAX)
+        a.begin_at = .Some(now + a.begin_wait)
+        a.ask()
+    }
+    a.sender.expire(now)
+    a.check_marks()
+}

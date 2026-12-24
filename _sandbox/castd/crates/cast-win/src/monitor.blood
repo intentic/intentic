@@ -1,0 +1,654 @@
+/// One monitor as cast-core's [[cast.capture.Screen]].
+///
+/// It is duplicated on the GPU that composes it (duplicate.blood), by this process or by the lock screen and admin prompts
+/// helper when that can be reached, which sees the secure desktop too. The mirror the duplication fills is opened here from its
+/// handle, on the device the encoder reads its frames on when that is the same GPU: a frame is then a copy of the changed rows
+/// from texture to texture. An encoder on another GPU, or one that reads memory, has the changed rows read back.
+///
+/// Where duplication is not offered or fails, GDI reads the screen into memory (gdi.blood) until it works again.
+///
+/// The screen comes back by itself: a new size, another GPU, a GPU reset, and the helper coming or going each have the pipeline
+/// open it again; a lock screen, a UAC prompt and a switch of user show a placeholder and nothing else. It ends only with the
+/// monitor.
+namespace cast.win.monitor
+
+const MS: u64 = 1_000_000
+const SECOND: u64 = 1_000 * MS
+
+/// How long a monitor is looked for as it opens: a mode change takes it off the list for a moment.
+priv const FIND_WITHIN: u64 = 3 * SECOND
+/// How long a device is tried for after a GPU reset, which takes the driver seconds to come out of.
+priv const DEVICE_WITHIN: u64 = 15 * SECOND
+/// How long the first picture is waited for, so that viewers do not start with a black one.
+priv const FIRST_PICTURE: u64 = 500 * MS
+priv const FIRST_READING: u64 = 1_000 * MS
+/// How long a monitor may take to open in the helper: its first duplication, a device on its GPU.
+priv const LENT_WITHIN: u64 = 10 * SECOND
+/// How often the monitor's place and size are looked at, and how often the helper is while the desktop cannot be seen.
+priv const LOOK_EVERY: u64 = SECOND
+priv const PROBE_EVERY: u64 = 2 * SECOND
+/// How many times in a row the GPU may fail before that is no accident.
+priv const MOST_FAILURES: u32 = 5
+
+const HELPER: str = "the lock screen and admin prompts helper"
+
+priv enum Route {
+    Own(cast.win.duplicate.Duplicator)
+    /// The helper's, by its number there.
+    Lent(u64)
+    Read(cast.win.gdi.Reader)
+}
+
+/// The mirror, opened here.
+@derive(Copy, Eq, Show)
+priv struct Mirror {
+    id: u64
+    /// Whether it is on the device the frames are on.
+    is_beside: bool
+}
+
+priv struct Opening {
+    route: Route
+    display: cast.win.displays.Display
+    size: cast.geometry.Size
+    mirror: Option<Mirror>
+    /// The GPU the frames are on; None when they are in memory.
+    target: Option<cast.win.gpu.Target>
+    /// The rows read back, `width * 4` bytes each; empty until some are.
+    memory: Vec<u8> = []
+    textures: Vec<u64> = []
+    /// What the first picture changed, which is told with what comes next: all of the monitor, to whoever waits for a change.
+    first: Vec<cast.geometry.Area> = []
+    /// The pipeline is to open it again.
+    is_over: bool = false
+    /// Why the monitor is gone.
+    gone: Option<str> = Option.None
+    looked: u64
+    probed: u64
+}
+
+/// What outlives an opening.
+priv struct Kept {
+    /// Where the monitor was found last.
+    display: Option<cast.win.displays.Display> = Option.None
+    /// Why GDI reads it, until duplication works again.
+    gdi: Option<str> = Option.None
+    pointer: Option<cast.win.duplicate.Pointer> = Option.None
+    /// The device its mirror is opened on when the frames are not on its GPU.
+    device: Option<cast.win.gpu.Target> = Option.None
+    failures: u32 = 0
+}
+
+pub struct Options {
+    /// The monitor ([[cast.win.displays.Display]]'s `id`).
+    pub id: str
+    /// GDI whatever duplication would say (`CAST_WIN_CAPTURE=gdi`).
+    pub gdi: bool = false
+}
+
+/// What viewers are told of a monitor besides its picture.
+pub shareable service Viewers {
+    /// The monitor's DPI over 96.
+    fn scale(scale: f64);
+    fn cursor(cursor: browser_wire.MediaCursor);
+    /// Where the pointer is on it, (-1, -1) while it is not.
+    fn pointer(x: i32, y: i32);
+}
+
+/// The viewers of `hub`.
+pub layer Viewers.Of(hub: cast.hub.Hub): Viewers {
+    fn scale(scale: f64) { hub.state.with({ mut s => s.scale = scale }) }
+    fn cursor(cursor: browser_wire.MediaCursor) { hub.set_cursor(cursor) }
+    fn pointer(x: i32, y: i32) { hub.pointer_at(x, y) }
+}
+
+priv fn broken(why: str) -> cast.capture.ScreenError { .Broken { why: why.clone() } }
+
+/// The monitor `options` names, its frames where [[cast.win.gpu.Bench]] has them.
+pub layer Monitor(options: Options): cast.capture.Screen
+    needs {
+        Viewers, cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.session.Status,
+        cast.win.placeholder.Painter, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.gpu.Bench, cast.win.helper.Helper,
+        cast.win.place.Place, cast.win.words.Words, cast.convert.Convert, std.tasks.Tasks, std.sys.Clock, std.sys.Net,
+        std.sys.Poll, std.Log,
+    } {
+    let kept: std.sync.Mutex<Kept> = nothing_kept()
+    let now_open: std.sync.Mutex<Option<Opening>> = none_open()
+    let line: std.sync.Mutex<Option<cast.win.bell.Line>> = no_line()
+    defer finish(move now_open, move kept, move line)
+
+    fn open(crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> cast.capture.Opened
+        fails { cast.capture.ScreenError } {
+        if crop is .Some(_) { std.Log.warn("a monitor is captured whole; the crop is ignored") }
+        shut(now_open, kept, line)
+        let wire: cast.win.bell.Line = line_of(line)?
+        let made: std.Result<Opening, cast.capture.ScreenError> = try opened(options, kept, mut wire)
+        let bell: cast.win.bell.Bell = wire.bell()
+        keep_line(line, move wire)
+        let o: Opening = made?
+        // A display that goes off or comes on is news too.
+        cast.win.session.Desk.ring(bell, true)
+        let area: cast.geometry.Rect = cast.geometry.Rect { x: 0, y: 0, w: o.size.w, h: o.size.h }
+        let screen: cast.geometry.Size = o.size
+        let formats: Vec<cast.frame.Format> = if o.is_on_gpu() { [.Native, .I420, .Bgra] } else { [.I420, .Bgra] }
+        put(now_open, move o)
+        cast.capture.Opened { area, screen, cropped: false, formats, ready: .Some(bell.socket) }
+    }
+
+    fn pump(mut damage: cast.capture.Damage) -> cast.capture.Pumped fails { cast.capture.ScreenError } {
+        let .Some(o) = take(now_open) else { fail broken("the monitor is not open") }
+        hush(line)
+        let areas: Vec<cast.geometry.Area> = std.mem.replace(mut o.first, [])
+        for a in o.step(kept) { areas.push(a) }
+        let (is_over, gone): (bool, Option<str>) = (o.is_over, o.gone.clone())
+        put(now_open, move o)
+        let at: u64 = std.sys.Clock.now()
+        for a in areas { damage.add(a, at) }
+        if gone is .Some(why) { fail broken(why) }
+        if is_over { .Reopen } else { .Same }
+    }
+
+    fn grab(band: cast.geometry.Band) fails { cast.capture.ScreenError } {
+        let .Some(o) = take(now_open) else { fail broken("the monitor is not open") }
+        // On the GPU nothing is brought here: `fill` reads what an encoder in memory needs.
+        let how: std.Result<(), cast.capture.ScreenError> = try {
+            if !o.is_on_gpu() { o.read(kept, band.y0, band.y1)? }
+        }
+        put(now_open, move o)
+        how?
+    }
+
+    fn new_frame(format: cast.frame.Format) -> cast.frame.Frame fails { cast.capture.ScreenError } {
+        let .Some(o) = take(now_open) else { fail broken("the monitor is not open") }
+        let made: std.Result<cast.frame.Frame, cast.capture.ScreenError> = try o.frame(kept, format)
+        put(now_open, move o)
+        made?
+    }
+
+    fn fill(mut frame: cast.frame.Frame, band: cast.geometry.Band, threads: u64) fails { cast.capture.ScreenError } {
+        let .Some(o) = take(now_open) else { fail broken("the monitor is not open") }
+        let how: std.Result<(), cast.capture.ScreenError> = try o.fill(kept, mut frame, band, threads)
+        put(now_open, move o)
+        how?
+    }
+
+    fn copy(rect: cast.geometry.Rect) -> Vec<u8> fails { cast.capture.ScreenError } {
+        let .Some(o) = take(now_open) else { fail broken("the monitor is not open") }
+        let inside: cast.geometry.Rect = cast.capture.within(rect, o.size)
+        let how: std.Result<(), cast.capture.ScreenError> = try o.read(kept, inside.y, inside.y + inside.h)
+        let out: Vec<u8> =
+            if how.is_ok() { cast.capture.copy_out(o.pixels(), o.size.w.to_u64() * 4, inside) } else { [] }
+        put(now_open, move o)
+        how?
+        out
+    }
+
+    fn close() { shut(now_open, kept, line) }
+}
+
+priv fn nothing_kept() -> std.sync.Mutex<Kept> { std.sync.Mutex.new<Kept>(Kept {}) }
+
+priv fn none_open() -> std.sync.Mutex<Option<Opening>> { std.sync.Mutex.new<Option<Opening>>(.None) }
+
+priv fn no_line() -> std.sync.Mutex<Option<cast.win.bell.Line>> { std.sync.Mutex.new<Option<cast.win.bell.Line>>(.None) }
+
+priv fn take(m: std.sync.Mutex<Option<Opening>>) -> Option<Opening> { m.with({ mut o => o.take() }) }
+
+priv fn put(m: std.sync.Mutex<Option<Opening>>, move o: Opening) {
+    let held: Option<Opening> = .Some(move o)
+    m.with({ mut now => std.mem.swap(mut now, mut held) })
+}
+
+/// The line every opening's threads ring, made with the first.
+priv fn line_of(m: std.sync.Mutex<Option<cast.win.bell.Line>>) -> cast.win.bell.Line
+    needs { std.sys.Net, std.sys.Poll } fails { cast.capture.ScreenError } {
+    let held: Option<cast.win.bell.Line> = m.with({ mut l => l.take() })
+    if move held is .Some(l) { return move l }
+    cast.win.bell.Line.open() catch { e => fail broken(e.why) }
+}
+
+priv fn keep_line(m: std.sync.Mutex<Option<cast.win.bell.Line>>, move l: cast.win.bell.Line)
+    needs { std.sys.Net, std.sys.Poll } {
+    let held: Option<cast.win.bell.Line> = .Some(move l)
+    m.with({ mut now => std.mem.swap(mut now, mut held) })
+    if move held is .Some(other) { other.close() }
+}
+
+priv fn hush(m: std.sync.Mutex<Option<cast.win.bell.Line>>) needs { std.sys.Net } {
+    m.with({ mut l =>
+        match l {
+            .Some(line) => line.hush(),
+            .None => {},
+        }
+    })
+}
+
+/// Ends the opening there is, and keeps what the next one goes on from.
+priv fn shut(now_open: std.sync.Mutex<Option<Opening>>, kept: std.sync.Mutex<Kept>,
+    line: std.sync.Mutex<Option<cast.win.bell.Line>>)
+    needs {
+        cast.win.duplicate.Duplication, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.helper.Helper, cast.win.session.Desk,
+    } {
+    let .Some(o) = take(now_open) else { return }
+    let bell: Option<cast.win.bell.Bell> = line.with({ mut l =>
+        match l {
+            .Some(held) => .Some(held.bell()),
+            .None => .None,
+        }
+    })
+    if bell is .Some(b) { cast.win.session.Desk.ring(b, false) }
+    let pointer: Option<cast.win.duplicate.Pointer> = (move o).end()
+    if pointer is .Some(p) { kept.with({ mut k => k.pointer = .Some(p.clone()) }) }
+}
+
+priv fn finish(move now_open: std.sync.Mutex<Option<Opening>>, move kept: std.sync.Mutex<Kept>,
+    move line: std.sync.Mutex<Option<cast.win.bell.Line>>)
+    needs {
+        cast.win.duplicate.Duplication, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.helper.Helper, cast.win.session.Desk,
+        std.sys.Net, std.sys.Poll,
+    } {
+    shut(now_open, kept, line)
+    let _ = now_open.into_inner()
+    if kept.into_inner().device is .Some(t) { cast.win.gpu.Gpus.close(t.gpu) }
+    if line.into_inner() is .Some(l) { l.close() }
+}
+
+/// Whether frames are filled without the picture reaching memory, or at least from a mirror that is on a GPU.
+priv fn Opening.is_on_gpu(o: Opening) -> bool { o.target is .Some(_) && o.mirror is .Some(_) }
+
+/// Lets go of the frames, the mirror and whoever makes the picture; what viewers know of the pointer.
+priv fn Opening.end(move o: Opening) -> Option<cast.win.duplicate.Pointer>
+    needs { cast.win.duplicate.Duplication, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.helper.Helper } {
+    for t in o.textures { cast.win.gpu.Gpus.free(t) }
+    if o.mirror is .Some(m) { cast.win.gpu.Gpus.unmirror(m.id) }
+    match o.route {
+        .Own(d) => .Some(d.close()),
+        .Read(r) => .Some(r.close()),
+        .Lent(id) => {
+            cast.win.helper.Helper.close(id)
+            .None
+        },
+    }
+}
+
+// ---- opening ----
+
+/// The monitor, looked for a few seconds. While the session is not on the screen or the display is off Windows may list none:
+/// it is where it was then.
+priv fn found(options: Options, kept: std.sync.Mutex<Kept>) -> cast.win.displays.Display
+    needs { cast.win.displays.Displays, cast.win.session.Desk, std.sys.Clock } fails { cast.capture.ScreenError } {
+    let until: u64 = std.sys.Clock.now() + FIND_WITHIN
+    // allow(product-polling): a display that comes back after a reset is not told of yet; looked for until a deadline.
+    loop {
+        if cast.win.displays.find(options.id) is .Some(d) {
+            kept.with({ mut k => k.display = .Some(d.clone()) })
+            return d.clone()
+        }
+        let blocked: cast.win.session.Blocked = cast.win.session.Desk.state().blocked(true)
+        if blocked == .NotOnScreen || blocked == .DisplayOff {
+            if kept.with({ mut k => k.display.clone() }) is .Some(d) { return d.clone() }
+        }
+        if std.sys.Clock.now() >= until { fail broken("monitor ${options.id} is no longer attached") }
+        std.time.sleep(std.time.nanos(100 * MS))
+    }
+}
+
+/// The frames' device, tried for a while: right after a reset there is none.
+priv fn frames_on() -> Option<cast.win.gpu.Target>
+    needs { cast.win.gpu.Bench, cast.win.words.Words, std.sys.Clock, std.Log } fails { cast.capture.ScreenError } {
+    let until: u64 = std.sys.Clock.now() + DEVICE_WITHIN
+    let was_said: bool = false
+    // allow(product-polling): a GPU that was reset tells nobody when it is back; tried until a deadline.
+    loop {
+        let made: std.Result<Option<cast.win.gpu.Target>, cast.win.gpu.Failed> = try cast.win.gpu.Bench.renew()
+        let e: cast.win.gpu.Failed = match made {
+            .Ok(target) => return target,
+            .Err(e) => e,
+        }
+        if std.sys.Clock.now() >= until { fail broken("the encoder's GPU: ${e.why()}") }
+        if !was_said { std.Log.warn("the encoder's GPU: ${e.why()}; trying again") }
+        was_said = true
+        std.time.sleep(std.time.nanos(250 * MS))
+    }
+}
+
+priv fn opened(options: Options, kept: std.sync.Mutex<Kept>, mut line: cast.win.bell.Line) -> Opening
+    needs {
+        Viewers, cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.session.Status,
+        cast.win.placeholder.Painter, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.gpu.Bench, cast.win.helper.Helper,
+        cast.win.place.Place, cast.win.words.Words, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log,
+    } fails { cast.capture.ScreenError } {
+    let display: cast.win.displays.Display = found(options, kept)?
+    let scale: f64 = display.scale
+    Viewers.scale(scale)
+    cast.win.place.Place.put(cast.win.place.Geometry.of(display.rect), scale)
+    let why_gdi: Option<str> =
+        if options.gdi { .Some("GDI, as CAST_WIN_CAPTURE or the source asked") } else { kept.with({ mut k => k.gdi.clone() }) }
+    let o: Opening = match why_gdi {
+        .Some(why) => read_with_gdi(options, kept, display, why, line.bell())?,
+        .None => duplicated(options, kept, display, mut line)?,
+    }
+    // The first picture; the pipeline takes all of it whatever is said to have changed.
+    let patience: u64 = if o.route is .Read(_) { FIRST_READING } else { FIRST_PICTURE }
+    let until: u64 = std.sys.Clock.now() + patience
+    loop {
+        o.first = o.step(kept)
+        if !o.first.is_empty() || o.is_over || o.gone is .Some(_) { break }
+        let now: u64 = std.sys.Clock.now()
+        if now >= until || !line.wait(.Some(until - now)) { break }
+    }
+    o
+}
+
+priv fn read_with_gdi(options: Options, kept: std.sync.Mutex<Kept>, display: cast.win.displays.Display, why: str,
+    bell: cast.win.bell.Bell) -> Opening
+    needs { cast.win.gdi.Shots, cast.win.session.Status, std.sys.Clock } fails { cast.capture.ScreenError } {
+    let reader: cast.win.gdi.Reader =
+        cast.win.gdi.Reader.open(display, why, !options.gdi, pointer_of(kept), bell) catch { e => fail broken(e.why) }
+    cast.win.session.Status.say(reader.status())
+    let size: cast.geometry.Size = cast.geometry.Size { w: reader.width, h: reader.height }
+    let now: u64 = std.sys.Clock.now()
+    Opening {
+        route: .Read(move reader), display: display.clone(), size, mirror: .None, target: .None, looked: now, probed: now,
+    }
+}
+
+priv fn pointer_of(kept: std.sync.Mutex<Kept>) -> cast.win.duplicate.Pointer {
+    let pointer: Option<cast.win.duplicate.Pointer> = kept.with({ mut k => k.pointer.take() })
+    pointer ?? cast.win.duplicate.Pointer.new()
+}
+
+priv fn duplicated(options: Options, kept: std.sync.Mutex<Kept>, display: cast.win.displays.Display,
+    mut line: cast.win.bell.Line) -> Opening
+    needs {
+        cast.win.duplicate.Duplication, cast.win.session.Status, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.gpu.Bench,
+        cast.win.helper.Helper, cast.win.words.Words, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log,
+    } fails { cast.capture.ScreenError } {
+    let target: Option<cast.win.gpu.Target> = frames_on()?
+    if cast.win.helper.Helper.reach() {
+        let lent: std.Result<(u64, cast.win.helper.Lent), cast.win.bell.Failed> = try borrowed(options.id, mut line)
+        match lent {
+            .Ok(l) => {
+                let (id, m) = l
+                std.Log.info("${display.name}: duplicated by $HELPER (${m.width}x${m.height})")
+                return mirrored(kept, .Lent(id), display, m, target)?
+            },
+            .Err(e) => std.Log.warn("${display.name}: $HELPER did not open it (${e.why}); duplicating here"),
+        }
+    }
+    let made: std.Result<cast.win.duplicate.Duplicator, cast.win.duplicate.Refused> =
+        try cast.win.duplicate.Duplicator.open(display, false, pointer_of(kept), mut line)
+    let reason: str = match move made {
+        .Ok(d) => {
+            let m: cast.win.helper.Lent = cast.win.helper.Lent { handle: d.mirror, width: d.width, height: d.height }
+            return mirrored(kept, .Own(move d), display, m, target)?
+        },
+        .Err(.Unsupported { why }) => "desktop duplication is not offered here ($why)",
+        // A computer without a working graphics driver has no device to duplicate with, and one whose GPU was just reset has
+        // none for a while. GDI needs none, and leaves as soon as duplication works.
+        .Err(.Failed { why }) => "desktop duplication does not work here ($why)",
+    }
+    std.Log.warn("${display.name}: $reason; capturing with GDI")
+    kept.with({ mut k => k.gdi = .Some(reason.clone()) })
+    read_with_gdi(options, kept, display, reason, line.bell())?
+}
+
+/// The helper's duplication of `monitor`.
+priv fn borrowed(monitor: str, mut line: cast.win.bell.Line) -> (u64, cast.win.helper.Lent)
+    needs { cast.win.helper.Helper, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { cast.win.bell.Failed } {
+    let id: u64 = cast.win.helper.Helper.open(monitor, line.bell())?
+    let how: std.Result<cast.win.helper.Lent, cast.win.bell.Failed> = try lent_in_time(id, monitor, mut line)
+    if how.is_err() { cast.win.helper.Helper.close(id) }
+    (id, how?)
+}
+
+priv fn lent_in_time(id: u64, monitor: str, mut line: cast.win.bell.Line) -> cast.win.helper.Lent
+    needs { cast.win.helper.Helper, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { cast.win.bell.Failed } {
+    let until: u64 = std.sys.Clock.now() + LENT_WITHIN
+    loop {
+        if cast.win.helper.Helper.lent(id)? is .Some(m) { return m }
+        let now: u64 = std.sys.Clock.now()
+        if now >= until || !line.wait(.Some(until - now)) {
+            fail cast.win.bell.Failed { why: "the helper did not open $monitor within 10s" }
+        }
+    }
+}
+
+/// Opens the mirror where the frames are, or on a device of its own GPU.
+priv fn mirrored(kept: std.sync.Mutex<Kept>, move route: Route, display: cast.win.displays.Display, lent: cast.win.helper.Lent,
+    target: Option<cast.win.gpu.Target>) -> Opening
+    needs {
+        cast.win.duplicate.Duplication, cast.win.session.Status, cast.win.gdi.Shots, cast.win.gpu.Gpus,
+        cast.win.helper.Helper, cast.win.words.Words, std.sys.Clock, std.Log,
+    } fails { cast.capture.ScreenError } {
+    let now: u64 = std.sys.Clock.now()
+    let o: Opening = Opening {
+        route: move route,
+        display: display.clone(),
+        size: cast.geometry.Size { w: lent.width & ~1u32, h: lent.height & ~1u32 },
+        mirror: .None,
+        target,
+        looked: now,
+        probed: now,
+    }
+    let is_beside: bool = match target {
+        .Some(t) => t.luid == display.adapter.luid,
+        .None => false,
+    }
+    let made: std.Result<u64, cast.win.gpu.Failed> = try {
+        let gpu: u64 = match target {
+            .Some(t) if is_beside => t.gpu,
+            _ => own_device(kept, display.adapter.luid)?,
+        }
+        cast.win.gpu.Gpus.mirror(gpu, lent.handle)?
+    }
+    // Opened or not, the handle has done its part.
+    cast.win.gpu.Gpus.close_handle(lent.handle)
+    match made {
+        .Ok(id) => o.mirror = .Some(Mirror { id, is_beside }),
+        .Err(e) => {
+            let _ = (move o).end()
+            fail failed(kept, e)
+        },
+    }
+    let via: Option<str> = match o.route {
+        .Own(d) => if d.is_taking() { .Some("dxgi") } else { .None },
+        .Lent(_) => .Some("helper"),
+        .Read(_) => .None,
+    }
+    if via is .Some(v) {
+        cast.win.session.Status.say(cast.win.session.CaptureStatus.of(v, cast.win.duplicate.epoch_ms()))
+    }
+    std.Log.info("capturing ${display.name} (${o.size.w}x${o.size.h} at ${display.rect.left},${display.rect.top}, scale ${
+        display.scale}) on ${display.adapter.name} with desktop duplication, ${
+        if is_beside { "frames on the same GPU" } else if target is .Some(_) { "frames crossing to another GPU through memory" } else { "frames in memory" }}")
+    o
+}
+
+/// The device on the monitor's own GPU, kept from one opening to the next.
+priv fn own_device(kept: std.sync.Mutex<Kept>, luid: i64) -> u64 needs { cast.win.gpu.Gpus } fails { cast.win.gpu.Failed } {
+    if kept.with({ mut k => k.device }) is .Some(t) {
+        if t.luid == luid && cast.win.gpu.Gpus.removed(t.gpu) == 0 { return t.gpu }
+        kept.with({ mut k => k.device = .None })
+        cast.win.gpu.Gpus.close(t.gpu)
+    }
+    let gpu: u64 = cast.win.gpu.Gpus.open(luid)?
+    kept.with({ mut k => k.device = .Some(cast.win.gpu.Target { gpu, luid }) })
+    gpu
+}
+
+/// A call to the GPU failed. A GPU that was reset or a mirror that went with its duplication is worth another opening; one
+/// that fails every time is not.
+priv fn failed(kept: std.sync.Mutex<Kept>, e: cast.win.gpu.Failed) -> cast.capture.ScreenError needs { cast.win.words.Words } {
+    let failures: u32 = kept.with({ mut k =>
+        k.failures += 1
+        k.failures
+    })
+    if failures > MOST_FAILURES { .Broken { why: e.why() } } else { .Raced { why: e.why() } }
+}
+
+priv fn worked(kept: std.sync.Mutex<Kept>) { kept.with({ mut k => k.failures = 0 }) }
+
+// ---- while it is open ----
+
+/// Takes what came of the picture; the areas that changed. What ends the opening is left in it.
+priv fn Opening.step(mut o: Opening, kept: std.sync.Mutex<Kept>) -> Vec<cast.geometry.Area>
+    needs {
+        Viewers, cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.session.Status,
+        cast.win.placeholder.Painter, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.helper.Helper, cast.win.place.Place,
+        cast.win.words.Words, std.sys.Clock, std.Log,
+    } {
+    let news: Vec<cast.win.duplicate.News> = []
+    let (route, is_blocked) = match move o.route {
+        .Own(d) => {
+            d.step(mut news)
+            let blocked: bool = d.is_blocked()
+            (Route.Own(move d), blocked)
+        },
+        .Read(r) => {
+            r.step(mut news)
+            (Route.Read(move r), false)
+        },
+        .Lent(id) => {
+            news = cast.win.helper.Helper.news(id)
+            (Route.Lent(id), false)
+        },
+    }
+    o.route = move route
+    let areas: Vec<cast.geometry.Area> = []
+    for n in news {
+        match n {
+            .Rects { areas: all } => for a in all { areas.push(a) },
+            .Rebuild => {
+                // Duplication works again, for a monitor that GDI reads.
+                if o.route is .Read(_) { kept.with({ mut k => k.gdi = .None }) }
+                o.is_over = true
+            },
+            .Gone { why } => o.gone = .Some(why.clone()),
+            .Fallback { why } => {
+                std.Log.warn("${o.display.name}: $why; capturing with GDI until desktop duplication works again")
+                kept.with({ mut k => k.gdi = .Some(why.clone()) })
+                o.is_over = true
+            },
+            .Cursor { cursor } => Viewers.cursor(cursor),
+            .Pointer { x, y } => Viewers.pointer(x, y),
+            .Status { status } => {
+                let next: cast.win.session.CaptureStatus = status.clone()
+                if o.route is .Lent(_) && next.via == "dxgi" { next.via = "helper" }
+                cast.win.session.Status.say(next)
+            },
+        }
+    }
+    let now: u64 = std.sys.Clock.now()
+    if now - o.looked >= LOOK_EVERY {
+        o.looked = now
+        o.look()
+        // GDI may have stood in for the old size alone: a turned monitor that is upright again is duplicated at once.
+        if o.is_over && o.route is .Read(_) { kept.with({ mut k => k.gdi = .None }) }
+    }
+    if is_blocked && now - o.probed >= PROBE_EVERY {
+        o.probed = now
+        if cast.win.helper.Helper.reach() {
+            std.Log.info("${o.display.name}: $HELPER is here; handing over")
+            o.is_over = true
+        }
+    }
+    areas
+}
+
+/// Notices the monitor moving on the virtual desktop (another one arranged) and changing size, and a GPU that was reset.
+priv fn Opening.look(mut o: Opening)
+    needs { cast.win.displays.Displays, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.place.Place, std.Log } {
+    if o.target is .Some(t) && cast.win.gpu.Gpus.removed(t.gpu) != 0 {
+        std.Log.warn("${o.display.name}: the encoder's GPU was reset; capturing it again")
+        o.is_over = true
+    }
+    let .Some(rect) = cast.win.displays.Displays.rect_of(o.display.monitor) else { return }
+    let was: cast.win.place.Geometry = cast.win.place.Place.geometry()
+    let (w, h): (u32, u32) = (rect.width(), rect.height())
+    if (w & ~1u32) != o.size.w || (h & ~1u32) != o.size.h {
+        std.Log.info("monitor ${o.display.id} is now ${w}x$h; capturing it again")
+        o.is_over = true
+        return
+    }
+    if rect.left == was.left && rect.top == was.top { return }
+    std.Log.info("monitor ${o.display.id} moved to ${rect.left},${rect.top}")
+    cast.win.place.Place.put(cast.win.place.Geometry.of(rect), cast.win.place.Place.scale())
+    o.route = match move o.route {
+        .Read(r) => {
+            r.move_to(rect.left, rect.top)
+            .Read(move r)
+        },
+        .Own(d) => .Own(move d),
+        .Lent(id) => .Lent(id),
+    }
+}
+
+// ---- frames ----
+
+priv fn Opening.frame(mut o: Opening, kept: std.sync.Mutex<Kept>, format: cast.frame.Format) -> cast.frame.Frame
+    needs { cast.win.gpu.Gpus, cast.win.words.Words } fails { cast.capture.ScreenError } {
+    if cast.frame.Frame.in_memory(format, o.size.w, o.size.h) is .Some(f) { return f }
+    let .Some(t) = o.target else { fail broken("frames of this capture are in memory") }
+    let texture: u64 = cast.win.gpu.Gpus.texture(t.gpu, o.size.w, o.size.h) catch { e => fail failed(kept, e) }
+    o.textures.push(texture)
+    .Native(cast.frame.Native { width: o.size.w, height: o.size.h, handle: texture })
+}
+
+/// The picture in memory, as far as it was read back.
+priv fn Opening.pixels(o: Opening) -> [u8] {
+    match o.route {
+        .Read(r) => r.picture,
+        _ => o.memory,
+    }
+}
+
+/// Brings rows [y0, y1) into memory.
+priv fn Opening.read(mut o: Opening, kept: std.sync.Mutex<Kept>, y0: u32, y1: u32)
+    needs { cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.words.Words } fails { cast.capture.ScreenError } {
+    let end: u32 = std.num.min(y1, o.size.h)
+    if end <= y0 { return }
+    let .Some(m) = o.mirror else {
+        o.route = match move o.route {
+            .Read(r) => {
+                r.grab(y0, end)
+                .Read(move r)
+            },
+            .Own(d) => .Own(move d),
+            .Lent(id) => .Lent(id),
+        }
+        return
+    }
+    let row: u64 = o.size.w.to_u64() * 4
+    if o.memory.is_empty() { o.memory = Vec.filled(row * o.size.h.to_u64(), 0u8) }
+    let rows: cast.win.gpu.Rows = cast.win.gpu.Rows { width: o.size.w, y0, y1: end }
+    let (from, to): (u64, u64) = (y0.to_u64() * row, end.to_u64() * row)
+    cast.win.gpu.Gpus.read(m.id, mut o.memory[from..to], row.to_u32(), rows) catch { e => fail failed(kept, e) }
+    worked(kept)
+}
+
+priv fn Opening.fill(mut o: Opening, kept: std.sync.Mutex<Kept>, mut frame: cast.frame.Frame, band: cast.geometry.Band,
+    threads: u64)
+    needs {
+        cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.words.Words, cast.convert.Convert, std.tasks.Tasks,
+    } fails { cast.capture.ScreenError } {
+    let end: u32 = std.num.min(band.y1, o.size.h)
+    if end <= band.y0 { return }
+    let row: u64 = o.size.w.to_u64() * 4
+    if frame is .Native(n) {
+        let (.Some(m), .Some(t)) = (o.mirror, o.target) else { fail broken("this capture makes no native frames") }
+        let rows: cast.win.gpu.Rows = cast.win.gpu.Rows { width: o.size.w, y0: band.y0, y1: end }
+        if m.is_beside {
+            cast.win.gpu.Gpus.copy(m.id, n.handle, rows) catch { e => fail failed(kept, e) }
+            worked(kept)
+            return
+        }
+        // Another GPU: through memory, the changed rows only.
+        o.read(kept, band.y0, end)?
+        let from: [u8] = o.memory[band.y0.to_u64() * row..end.to_u64() * row]
+        if !cast.win.gpu.Gpus.upload(t.gpu, n.handle, from, row.to_u32(), rows) { fail broken("the frame could not be filled") }
+        return
+    }
+    if o.is_on_gpu() { o.read(kept, band.y0, end)? }
+    frame.fill_from(o.pixels(), row, cast.geometry.Band { y0: band.y0, y1: end }, threads)?
+}

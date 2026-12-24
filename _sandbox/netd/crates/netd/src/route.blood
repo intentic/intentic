@@ -1,0 +1,176 @@
+/// Which side answers a request: Node, or a preview upstream. Decided by the listener it arrived on and the leftmost DNS label
+/// of its Host. The label rules mirror the contract's hostnames.ts and are held to its shared fixture.
+namespace netd.route
+
+/// Where a connection came in. Each listener answers a different set of hosts.
+@derive(Copy, Eq, Show)
+pub enum Listener {
+    /// The daemon's own port: Node, whatever the host.
+    Daemon
+    /// The preview port, which the tunnel and a hosted machine's front door also land on.
+    Preview
+    /// The machine-published loopback port. `tls` is the certified `<id>.local.<zone>` name, which is never a preview.
+    Loopback { tls: bool }
+    /// A stream arriving down the ingress tunnel, whichever carrier brought it.
+    Tunnel
+    /// On a runner: a stream its parent's netd opened down the runner's uplink (2026-11-23, `parent`). Routed as the loopback
+    /// port is, never guarded (the parent's netd and daemon already gated it), and marked `parent` to Node and castd, never
+    /// `loopback`.
+    Parent
+}
+
+@derive(Copy, Eq, Show)
+pub enum Target { Node, Preview }
+
+// With an id, the key must end in the exact `-<id>` suffix, so a key containing `-` stays unambiguous.
+priv fn key_from_host(prefix: str, host: str, sandbox_id: Option<str>) -> Option<view str> from { host } {
+    let .Some(key) = netd.names.after(netd.names.label_of(host), prefix) else { return .None }
+    let stem: view str = key
+    if sandbox_id is .Some(id) {
+        let .Some(dashed) = netd.names.before(key, id) else { return .None }
+        let .Some(bare) = netd.names.before(dashed, "-") else { return .None }
+        stem = bare
+    }
+    if stem.is_empty() { .None } else { .Some(stem) }
+}
+
+pub fn panel_from_host(host: str, sandbox_id: Option<str>) -> Option<view str> from { host } { key_from_host("preview-", host, sandbox_id) }
+
+pub fn port_slot_from_host(host: str, sandbox_id: Option<str>) -> Option<view str> from { host } { key_from_host("port-", host, sandbox_id) }
+
+pub fn public_slot_from_host(host: str, sandbox_id: Option<str>) -> Option<view str> from { host } { key_from_host("public-", host, sandbox_id) }
+
+pub fn is_preview_host(host: str, sandbox_id: Option<str>) -> bool {
+    panel_from_host(host, sandbox_id) is .Some(_)
+        || port_slot_from_host(host, sandbox_id) is .Some(_)
+        || public_slot_from_host(host, sandbox_id) is .Some(_)
+}
+
+/// `sandbox-<id>`: the daemon's own name. Without an id nothing is the daemon's, and the preview side refuses it.
+pub fn is_daemon_host(host: str, sandbox_id: Option<str>) -> bool {
+    let .Some(id) = sandbox_id else { return false }
+    let .Some(named) = netd.names.after(netd.names.label_of(host), "sandbox-") else { return false }
+    named == id
+}
+
+/// What a request under browser-wire's media path asks for: the window's media daemon by its session's name, or nothing it
+/// could name.
+@derive(Eq, Show)
+pub enum Media {
+    Session { name: str }
+    BadName
+}
+
+/// `/system/browser-media/<session>`, the session a name. It becomes a socket's file name, so nothing else is let through: no
+/// dot, no slash, no escape. `None` is a path outside the media route entirely.
+pub fn media(path: str) -> Option<Media> {
+    let .Some(rest) = netd.names.after(path, browser_wire.BROWSER_MEDIA_PATH) else { return .None }
+    if rest.is_empty() { return .Some(.BadName) }
+    let .Some(name) = netd.names.after(rest, "/") else { return .None }
+    .Some(if netd.names.is_name(name) { .Session { name: name.to_owned() } } else { .BadName })
+}
+
+/// Which of a connected computer's remote routes a request names: its screen's media socket or a terminal.
+@derive(Copy, Eq, Show)
+pub enum DeviceRoute { Media, Terminal }
+
+/// The path remoted serves it under, the session after it.
+pub fn DeviceRoute.upstream(r: DeviceRoute) -> str {
+    match r {
+        .Media => browser_wire.DEVICE_MEDIA_UPSTREAM,
+        .Terminal => browser_wire.DEVICE_TERMINAL_UPSTREAM,
+    }
+}
+
+/// What a request under a device route asks for: one device's session, or nothing it could name.
+@derive(Eq, Show)
+pub enum DeviceView {
+    Session { route: DeviceRoute, device: str, session: str }
+    BadName
+}
+
+/// `/system/device-media/<device>/<session>` or `/system/device-terminal/<device>/<session>`, each a name: the device names a
+/// socket file and the session a path on remoted, so nothing else passes.
+pub fn device_view(path: str) -> Option<DeviceView> {
+    for (route, prefix) in [(DeviceRoute.Media, browser_wire.DEVICE_MEDIA_PATH), (DeviceRoute.Terminal, browser_wire.DEVICE_TERMINAL_PATH)] {
+        let .Some(rest) = netd.names.after(path, prefix) else { continue }
+        if rest.is_empty() { return .Some(.BadName) }
+        let .Some(named) = netd.names.after(rest, "/") else { return .None }
+        let .Some(names) = (try named.split_once("/")).ok() else { return .Some(.BadName) }
+        if !netd.names.is_name(names.before) || !netd.names.is_name(names.after) { return .Some(.BadName) }
+        return .Some(.Session { route, device: names.before, session: names.after })
+    }
+    .None
+}
+
+/// A connected computer's remoted dialling its uplink: the exact path, nothing under it.
+pub fn is_device_uplink(path: str) -> bool { path == browser_wire.DEVICE_UPLINK_PATH }
+
+/// A runner's netd dialling its uplink to this parent: the exact path, nothing under it.
+pub fn is_runner_uplink(path: str) -> bool { path == browser_wire.RUNNER_UPLINK_PATH }
+
+/// The desktop's view socket on a runner, which the daemon serves (`desktop/desktop-view.routes.ts`).
+pub const DESKTOP_VIEW_PATH: str = "/system/desktop-view"
+
+/// What a person may open of a runner through `RUNNER_VIEW_PATH`: the whole allowlist. Each but the media socket opens only with
+/// a ticket the parent's daemon minted for it.
+@derive(Eq, Show)
+pub enum RunnerRoute {
+    Terminal
+    BrowserView
+    DesktopView
+    /// A window's (or the desktop's) media socket, which castd's own token admits.
+    Media { session: str }
+}
+
+/// The path asked for on the runner.
+pub fn RunnerRoute.path(r: RunnerRoute) -> str {
+    match r {
+        .Terminal => browser_wire.TERMINAL_PATH,
+        .BrowserView => browser_wire.BROWSER_VIEW_PATH,
+        .DesktopView => DESKTOP_VIEW_PATH,
+        .Media { session } => "${browser_wire.BROWSER_MEDIA_PATH}/$session",
+    }
+}
+
+/// Whether the parent's daemon must admit it with a ticket before it opens.
+pub fn RunnerRoute.ticketed(r: RunnerRoute) -> bool { !(r is .Media { .. }) }
+
+/// What a request under the runner view path asks for: one runner's allowed route, a name netd cannot use, or a path on the
+/// runner that is not on the allowlist.
+@derive(Eq, Show)
+pub enum RunnerView {
+    Route { runner: str, route: RunnerRoute }
+    BadName
+    NotAllowed
+}
+
+/// `/system/runner-view/<runner>/<rest>`, the runner a name and `<rest>` exactly one of `system/terminal`,
+/// `system/browser-view`, `system/desktop-view` or `system/browser-media/<session>` (the session a name too). Matched as
+/// written: no decoding, no dot segments, nothing after, so `system/terminal/../../orpc` or `system%2Fterminal` is simply not on
+/// the list.
+pub fn runner_view(path: str) -> Option<RunnerView> {
+    let .Some(rest) = netd.names.after(path, browser_wire.RUNNER_VIEW_PATH) else { return .None }
+    if rest.is_empty() { return .Some(.BadName) }
+    let .Some(named) = netd.names.after(rest, "/") else { return .None }
+    let .Some(asked) = (try named.split_once("/")).ok() else { return .Some(.BadName) }
+    if !netd.names.is_name(asked.before) { return .Some(.BadName) }
+    let .Some(route) = allowed(asked.after) else { return .Some(.NotAllowed) }
+    .Some(.Route { runner: asked.before, route })
+}
+
+priv fn allowed(asked: str) -> Option<RunnerRoute> {
+    if asked == "system/terminal" { return .Some(.Terminal) }
+    if asked == "system/browser-view" { return .Some(.BrowserView) }
+    if asked == "system/desktop-view" { return .Some(.DesktopView) }
+    let .Some(session) = netd.names.after(asked, "system/browser-media/") else { return .None }
+    if netd.names.is_name(session) { .Some(.Media { session: session.to_owned() }) } else { .None }
+}
+
+pub fn target(listener: Listener, host: str, sandbox_id: Option<str>) -> Target {
+    match listener {
+        .Daemon | .Loopback { tls: true } => .Node,
+        .Loopback { tls: false } | .Parent => if is_preview_host(host, sandbox_id) { .Preview } else { .Node },
+        .Preview | .Tunnel => if is_daemon_host(host, sandbox_id) { .Node } else { .Preview },
+    }
+}

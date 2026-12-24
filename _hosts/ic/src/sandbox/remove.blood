@@ -1,0 +1,330 @@
+/// `ic sandbox remove`: sandboxes taken off this device, their data kept in the trash for a week unless told otherwise.
+///
+/// Here: what a removal selects, asks and says. `remove/agent.blood` is the machine agent's part of it, and
+/// `remove/shared.blood` what the sandboxes of a device share.
+namespace ic.sandbox.remove
+
+pub struct Args {
+    slugs: Vec<str>
+    all: bool = false
+    yes: bool = false
+    agent_auth: bool = false
+    /// Skip the grace period and delete the data now. The only thing here that destroys a /work volume.
+    now: bool = false
+}
+
+/// How a permanent delete (`--now`) is answered.
+enum Permanent {
+    /// By typing the name, or by `--confirm <name>`: the person's own `ic sandbox remove --now`. `--yes` never answers.
+    Typed { confirm: Option<str> },
+    /// By the ordinary yes/no, which `--yes` answers: ic's own callers whose removal deletes nothing of a person's (a
+    /// runner, whose work lives in its parent's git, removed by the machine agent with -y).
+    Asked,
+}
+
+/// The removal ic's own callers start (`ic runner remove`, setup's "remove some first"): `yes` answers everything.
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } { remove(args, .Asked)? }
+
+/// `ic sandbox remove`: a permanent delete is confirmed by typing, or by `confirm` with the right name.
+pub fn run_typed(args: Args, confirm: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    remove(args, .Typed { confirm: confirm.clone() })?
+}
+
+priv fn remove(args: Args, permanent: Permanent) needs { ic.Device } fails { ic.Fail } {
+    if !ic.docker.cli_present() {
+        fail ic.Fail { said: ic.ui.explain(
+            "Nothing was removed.",
+            .Some("Docker is not installed on this device, so there is no sandbox here to remove."),
+            .None,
+        ) }
+    }
+    // Overdue trash goes before anything else asks for disk, so a device that keeps removing sandboxes keeps collecting
+    // the week-old ones without anybody running a second verb.
+    let swept = ic.sandbox.trash.sweep()
+    if swept.len() > 0 {
+        let names = std.text.join(swept, ", ")
+        ic.ui.Screen.note("Deleted ${ic.util.plural(swept.len(), "sandbox")} past the ${ic.sandbox.trash.GRACE_DAYS}-day recovery window: $names.")
+    }
+    let live = listed("Nothing was removed.")?
+    let selected: Vec<str> = []
+    if args.all {
+        let every = live.clone()
+        // "ALL sandboxes on this device" has to mean the recoverable ones too, or `--all --now` would leave behind
+        // exactly the volumes it was run to reclaim. Without `--now` they are already removed, and putting them in the
+        // trash again would restart a clock that is meant to run down.
+        if args.now { for entry in ic.sandbox.trash.list() { every.push(entry.slug.clone()) } }
+        selected = ic.sandbox.each_once(every)
+    } else if args.slugs.len() > 0 {
+        // A permanent delete that was killed is finished by the sweep above, and the same command run again is done.
+        let ended: Vec<str> = if args.now { [slug.clone() for slug in args.slugs if swept.contains(slug) && !live.contains(slug)] } else { [] }
+        for slug in ended { let_go(slug) }
+        let wanted: Vec<str> = [slug.clone() for slug in args.slugs if !ended.contains(slug)]
+        if wanted.len() == 0 { return }
+        selected = named_here(wanted, args.now, live)?
+        if selected.len() == 0 { return }
+    } else if live.len() > 0 {
+        let choices: Vec<(str, str)> = [(slug.clone(), ic.sandbox.container_status(slug)) for slug in live]
+        let picked = ic.ui.pick("Which sandboxes should be removed?", choices, true)? ?? []
+        if picked.len() == 0 {
+            ic.ui.Screen.cancelled()
+            return
+        }
+        for i in picked { selected.push(live[i].clone()) }
+    }
+    if selected.len() == 0 {
+        ic.ui.Screen.quiet("There is no sandbox on this device.")
+        maybe_remove_agent_auth(args)?
+        return
+    }
+    if !consent(args, selected, permanent)? {
+        ic.ui.Screen.cancelled()
+        return
+    }
+    let removed = 0u64
+    let failed: Vec<(str, str)> = []
+    for slug in selected {
+        match (try removal(slug, args.now, true)) {
+            .Ok(_) => removed += 1,
+            .Err(why) => failed.push((slug.clone(), why.said)),
+        }
+    }
+    if args.all { teardown(args.now) }
+    finish(args, removed, failed)?
+}
+
+/// The sandboxes on this device. An engine that does not say is a stop that says so: read as "none", it told a person
+/// whose Docker was not running that they had no sandbox. `undone` is what the stop begins with.
+pub fn listed(undone: str) -> Vec<str> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    if ic.sandbox.live_slugs() is .Some(live) { return live.clone() }
+    ic.docker.require_daemon()?
+    fail ic.Fail { said: ic.ui.explain(
+        undone,
+        .Some("Docker could not list the sandboxes on this device."),
+        .Some("run this again in a moment."),
+    ) }
+}
+
+/// Which of the names a person gave there is something to remove of. A name this device has neither running nor
+/// recoverable is said and passed over rather than "removed": nobody is told a sandbox went that never was here. One
+/// already in the trash is already removed, and is said so.
+priv fn named_here(slugs: [str], now: bool, live: [str]) -> Vec<str>
+    needs { ic.docker.Cli, ic.ui.Screen, std.sys.Clock } fails { ic.Fail }
+{
+    let trashed = ic.sandbox.trash.list()
+    let here: Vec<str> = []
+    let unknown: Vec<str> = []
+    for slug in ic.sandbox.each_once(slugs) {
+        let left: Option<u64> = .None
+        for entry in trashed { if entry.slug == slug { left = .Some(entry.days_left(ic.sandbox.trash.now_secs())) } }
+        // A container removed by hand leaves its volumes, which a removal still puts away.
+        let named = named_as(
+            live.any({ one => one == slug }),
+            left is .Some(_),
+            now,
+            { => ic.docker.ok(["volume", "inspect", "intentic-workspace-$slug"]) },
+        )
+        match named {
+            .Here => here.push(slug.clone()),
+            .AlreadyRemoved => ic.ui.Screen.note("$slug is already removed: ic sandbox restore $slug brings it back, ${ic.sandbox.days_left(left ?? 0)}."),
+            .Unknown => unknown.push(slug.clone()),
+        }
+    }
+    // Every name unknown is a stop that touches nothing: read as "nothing to remove", it went on to say there was no
+    // sandbox on this device beside a running one, and took the shared agent logins with it.
+    if here.len() == 0 && unknown.len() > 0 { fail ic.Fail { said: unknown_names(unknown) } }
+    for slug in unknown { ic.ui.Screen.warn("There is no sandbox named $slug on this device.") }
+    here
+}
+
+/// How a name given to `ic sandbox remove` stands on this device.
+@derive(Copy, Eq, Show)
+enum Named {
+    /// Something to remove: a sandbox, the trash's copy of one under `--now`, or volumes a container removed by hand
+    /// left behind.
+    Here,
+    /// In the trash already, and this is no `--now`.
+    AlreadyRemoved,
+    /// Nothing of it here.
+    Unknown,
+}
+
+/// `has_volumes` is asked only when nothing else decides.
+fn named_as(live: bool, in_trash: bool, now: bool, has_volumes: () -> bool) -> Named {
+    if live || (now && in_trash) { return .Here }
+    if in_trash { return .AlreadyRemoved }
+    if has_volumes() { .Here } else { .Unknown }
+}
+
+/// The stop for a removal none of whose names this device has.
+fn unknown_names(unknown: [str]) -> str {
+    ic.ui.explain(
+        "Nothing was removed.",
+        .Some("there is no sandbox named ${std.text.join(unknown.to_vec(), " or ")} on this device."),
+        .Some("ic sandbox list"),
+    )
+}
+
+/// The stop for the sandboxes a removal could not finish, with what docker refused for each.
+fn removal_stop(failed: [(str, str)], now: bool) -> str {
+    let slugs: Vec<str> = [one.0.clone() for one in failed]
+    let reasons: Vec<str> = [one.1.clone() for one in failed]
+    let done = if now { "deleted" } else { "removed" }
+    let again = if now { " --now" } else { "" }
+    ic.ui.explain(
+        "${ic.util.plural(failed.len(), "sandbox")} could not be $done: ${std.text.join(slugs, ", ")}.",
+        .Some("${std.text.join(reasons, "; ")}."),
+        .Some("ic sandbox remove ${std.text.join(slugs, " ")}$again runs it again"),
+    )
+}
+
+/// What the person typing a permanent delete has to type: the sandbox's name for one, the count for several.
+pub fn typed_name(selected: [str]) -> str { if selected.len() == 1 { selected[0].clone() } else { "${selected.len()}" } }
+
+/// The question, and what answering yes does, said first. The two readings are not degrees of the same thing (one is
+/// reversible for a week and the other is not), so they share no wording.
+fn question(selected: [str], now: bool, all: bool) -> (str, str) {
+    let named = std.text.join(selected.to_vec(), ", ")
+    let many = ic.util.plural(selected.len(), "sandbox")
+    let days = ic.sandbox.trash.GRACE_DAYS
+    if now {
+        let asked = if selected.len() == 1 {
+            "Delete $named for good?"
+        } else {
+            "Delete $many for good? Type ${selected.len()} to confirm."
+        }
+        let consequence = "This deletes $named and their files and history (/work and /history). It cannot be undone."
+        if all {
+            consequence.push(" The volumes and networks no sandbox uses any more go too, and this device's machine agent is disconnected along with its synced folders' restore points and its record of what agents did here.")
+        }
+        return (asked, consequence)
+    }
+    let asked = if selected.len() == 1 { "Remove $named?" } else { "Remove $many?" }
+    let consequence = "This removes $named. Their files and history (/work and /history) are kept for $days days, and ic sandbox restore brings one back. --now deletes them instead."
+    if all {
+        consequence.push(" Volumes no sandbox uses any more are kept for the same days, and this device's machine agent is disconnected once no sandbox is left.")
+    }
+    (asked, consequence)
+}
+
+/// Asks before anything is removed. A permanent delete is answered only by typing (or `--confirm`), never by `--yes`.
+priv fn consent(args: Args, selected: [str], permanent: Permanent) -> bool
+    needs { ic.tty.Person, ic.ui.Screen } fails { ic.Fail }
+{
+    let (asked, consequence) = question(selected, args.now, args.all)
+    if args.now && permanent is .Typed { confirm } {
+        return ic.ui.confirm_typed(asked, consequence, typed_name(selected), confirm)?
+    }
+    ic.ui.confirm(asked, consequence, args.yes)?
+}
+
+/// The device-wide half of `--all`, run once every named sandbox is gone. The volumes and networks no container names
+/// any more are put in the trash (or, under `--now`, deleted), and once no sandbox is left on this side the machine
+/// agent's connection goes too.
+priv fn teardown(now: bool) needs { ic.Device } {
+    sweep_orphans(now)
+    let .Some(remaining) = ic.sandbox.live_slugs() else { return }
+    if remaining.len() > 0 { return }
+    disconnect_machine_agent()
+    // A permanent delete of everything leaves nothing to restore a synced folder for.
+    if now && ic.sandbox.trash.list().len() == 0 { purge_machine_records() }
+}
+
+/// What is said at the end, and the shared logins offered once the device holds nothing this flow could still be asked
+/// to bring back: their volume is not one sandbox's, and docker keeps it locked while any container names it, which a
+/// trashed sandbox's container still does.
+priv fn finish(args: Args, removed: u64, failed: [(str, str)]) needs { ic.Device } fails { ic.Fail } {
+    let .Some(remaining) = ic.sandbox.live_slugs() else {
+        ic.ui.Screen.warn("Docker could not list the sandboxes on this device, so the state they share was kept.")
+        if failed.len() > 0 { fail ic.Fail { said: removal_stop(failed, args.now) } }
+        return
+    }
+    let recoverable = ic.sandbox.trash.list()
+    // A removal that did not finish leaves the shared state alone: what it left behind may still use it.
+    if remaining.len() == 0 && recoverable.len() == 0 && failed.len() == 0 {
+        maybe_remove_agent_auth(args)?
+    } else if args.agent_auth {
+        ic.ui.Screen.warn("Kept the shared dev agent-auth volume ${auth_volume()}: other sandboxes still use it.")
+    }
+    if removed > 0 {
+        ic.ui.Screen.done("${ic.util.plural(removed, "sandbox")} ${if args.now { "deleted" } else { "removed" }}.")
+    }
+    ic.ui.Screen.plain("intentic: remaining sandboxes: ${if remaining.len() == 0 { "none" } else { std.text.join(remaining, " ") }}")
+    if recoverable.len() > 0 {
+        let now = ic.sandbox.trash.now_secs()
+        ic.ui.Screen.section("removed, recoverable")
+        ic.ui.Screen.items([ic.ui.item(.Skip, entry.slug, ic.sandbox.days_left(entry.days_left(now))) for entry in recoverable])
+        ic.ui.Screen.later([("bring one back", "ic sandbox restore ${recoverable[0].slug}")])
+    }
+    if failed.len() > 0 { fail ic.Fail { said: removal_stop(failed, args.now) } }
+}
+
+/// How many times the removal notice is tried, and how long a removal waits on it in all: a flaky network must not cost
+/// the platform the one positive "gone" it gets for a sandbox, and a dead one must not hold the removal for long.
+const FAREWELL_TRIES: u64 = 3
+const FAREWELL_BUDGET: std.time.Duration = std.time.seconds(20)
+
+/// Whether a refused notice is worth another try: no answer at all, a server error, or a rate limit. Any other refusal
+/// is the platform's considered answer (an unknown token, a sandbox it already forgot) and another try changes nothing.
+fn farewell_again(refusal: ic.platform.Refusal) -> bool {
+    match refusal {
+        .Unreached => true,
+        .Status { status } => status >= 500 || status == 429,
+    }
+}
+
+/// Tells the platform this sandbox is being deleted, BEFORE anything is deleted: the container's env is where its
+/// connect token lives, and a removed container answers no questions. Tried a few times within a budget, then let go
+/// silently: a sandbox that was never connected to a platform, a machine that is offline, an old container missing
+/// either value. The browser's fallback is the wait it already does, so nothing here is worth a word.
+priv fn announce_removal(slug: str) needs { ic.docker.Cli, fetch.Http, std.sys.Clock, std.sys.Fs } {
+    let container = ic.sandbox.container_of(slug)
+    let .Some(token) = ic.docker.container_env_value(container, "CONNECT_TOKEN") else { return }
+    let .Some(platform) = ic.docker.container_env_value(container, "PLATFORM_URL") else { return }
+    let machine = ic.sandbox.connect.machine_label()
+    let started = std.sys.Clock.now()
+    // allow(product-polling): the pause between a few tries within a budget.
+    for attempt in 1..=FAREWELL_TRIES {
+        match (try ic.platform.farewell(platform, token, machine)) {
+            .Ok(_) => return,
+            .Err(refusal) => if !farewell_again(refusal) { return },
+        }
+        let pause = std.time.seconds((attempt * 2).to_i64())
+        let spent = std.sys.Clock.now().saturating_sub(started) + pause.ns.to_u64()
+        if attempt == FAREWELL_TRIES || spent >= FAREWELL_BUDGET.ns.to_u64() { return }
+        std.sys.Clock.sleep(pause)
+    }
+}
+
+/// Ends what this device still does for a sandbox whose container is gone: its folder-sync pairings and network rules.
+priv fn let_go(slug: str) needs { ic.Device } {
+    forget_pairings(slug)
+    ic.sandbox.egress.forget(slug)
+}
+
+/// Deletes a sandbox for good with no live line of its own: `ic uninstall` deletes every sandbox inside one step of its
+/// checklist, and an action line per sandbox would settle that step before its work was done. A failure is said without
+/// its full stop.
+pub fn delete_within_a_step(slug: str) needs { ic.Device } fails { ic.Fail } { removal(slug, true, false)? }
+
+/// One sandbox by slug: its three containers, its volumes and its network. What is missing is passed over. Takes the
+/// sandbox's lock, waiting for a swap or a backup of it to finish rather than pulling its containers out from under it.
+///
+/// A failure says what was not done and where that left the sandbox, without its full stop.
+priv fn removal(slug: str, now: bool, say: bool) needs { ic.Device } fails { ic.Fail } {
+    let held = match move (try ic.sandbox.lock.hold_for_person(slug)) {
+        .Ok(lock) => lock,
+        .Err(e) => {
+            let why: Vec<str> = [line.trim().clone() for line in e.said.lines()]
+            fail ic.Fail { said: "$slug was left as it is: ${std.text.join(why, " ")}" }
+        },
+    }
+    defer held.release()
+    announce_removal(slug)
+    if say { ic.ui.Screen.act("${if now { "Deleting" } else { "Removing" }} $slug") }
+    let outcome = if now { try ic.sandbox.trash.delete(slug) } else { try ic.sandbox.trash.stash(slug) }
+    // Its pairings go once it has left the live namespace, whether or not every step after that went through, and so do
+    // its network rules. Only once docker says the live name is empty: an engine that did not answer has not seen the
+    // sandbox leave.
+    if ic.docker.container_absent(ic.sandbox.container_of(slug)) { let_go(slug) }
+    outcome?
+}

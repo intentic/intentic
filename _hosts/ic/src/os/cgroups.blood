@@ -1,0 +1,70 @@
+/// The kernel's groups of processes (cgroup v2), as the device service reads them: which of them a container is, and what
+/// runs in it.
+namespace ic.os.cgroups
+
+/// Where they are mounted.
+pub const MOUNT: str = "/sys/fs/cgroup"
+
+/// A process's cgroup from its /proc/<pid>/cgroup, never the root one, which would be every process.
+pub fn unified(text: str) -> Option<str> {
+    for line in text.lines() {
+        let .Ok(path) = try line.strip_prefix("0::") else { continue }
+        let named = path.trim()
+        return if named.starts_with("/") && named != "/" { .Some(named) } else { .None }
+    }
+    .None
+}
+
+/// The cgroup the process `pid` is in now.
+pub fn of_process(pid: u32) -> Option<str> needs { std.sys.Fs } { unified(ic.files.text("/proc/$pid/cgroup")?) }
+
+/// A container's own cgroup, from its init's (as /proc/<pid>/cgroup names it, which may be a cgroup the sandbox made
+/// below its own): the shortest prefix whose last part is `docker-<id>.scope` (systemd's cgroup driver) or `<id>`
+/// (cgroupfs's), so a cgroup the sandbox names after itself further down is never taken for it. `.None` when there is no
+/// such part, or the path is not a plain absolute one.
+pub fn of_container(init: str, id: str) -> Option<str> {
+    if !init.starts_with("/") || id.len() < 12 || !std.bytes.of_str(id).all({ b => std.text.is_ascii_hexdigit(b) }) {
+        return .None
+    }
+    let scope = "docker-$id.scope"
+    let cgroup = ""
+    for part in "${init[1..]}".split("/") {
+        if part == "" || part == "." || part == ".." { return .None }
+        cgroup = "$cgroup/$part"
+        if part == scope || part == id { return .Some(cgroup) }
+    }
+    .None
+}
+
+/// The cgroups from the root down to the one `cgroup` is in.
+pub fn above(cgroup: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let path = ""
+    for part in cgroup.split("/") {
+        if part == "" { continue }
+        all.push(if path == "" { "/" } else { path.clone() })
+        path = "$path/$part"
+    }
+    all
+}
+
+/// The file `name` of a cgroup, from the mount: the root's is at `/name`.
+pub fn file_in(cgroup: str, name: str) -> str { if cgroup == "/" { "/$name" } else { "$cgroup/$name" } }
+
+/// A file [[file_in]] names, where it is on this machine.
+pub fn on_disk(paths: ic.os.Paths, file: str) -> str { "${paths.at(MOUNT)}$file" }
+
+/// Every process in a cgroup and the ones below it (a sandbox makes its own beneath its container's).
+pub fn processes(paths: ic.os.Paths, cgroup: str) -> Vec<u32> needs { std.sys.Fs } {
+    let found: Vec<u32> = []
+    let left: Vec<str> = [on_disk(paths, cgroup)]
+    while left.len() > 0 {
+        let dir = left[left.len() - 1].clone()
+        left.truncate(left.len() - 1)
+        for line in (ic.files.text(ic.files.join(dir, "cgroup.procs")) ?? "").lines() {
+            if ic.util.number(line.trim()) is .Some(pid) && pid <= 0xffff_ffff { found.push(pid.to_u32()) }
+        }
+        for one in ic.files.list(dir) { if one.kind is .Dir { left.push(ic.files.join(dir, one.name)) } }
+    }
+    found
+}

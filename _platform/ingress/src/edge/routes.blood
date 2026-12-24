@@ -1,0 +1,160 @@
+/// Where a request goes.
+namespace ingress.edge
+
+/// Which tunnel door an upgrade knocked on, and on which lane.
+pub enum Knock {
+    /// `/tunnel/v2`: a WebSocket carrying yamux, and the transfer routes its netd announced.
+    Mux { lane: tunnel.Lane, routes: tunnel.BulkRoutes }
+    /// `/tunnel/v1`: a legacy netd's lane, an HTTP/2 session.
+    Legacy { lane: tunnel.Lane }
+}
+
+fn Knock.at(request: reactor.http1.Request) -> Option<Knock> {
+    let lane: tunnel.Lane = tunnel.Lane.named(request.headers.text(tunnel.LANE_HEADER))
+    let path: str = ingress.wakes.path_of(request)
+    if path == tunnel.PATH {
+        .Some(.Mux { lane, routes: tunnel.BulkRoutes.parse(request.headers.text(tunnel.BULK_HEADER) ?? "") })
+    } else if path == ingress.legacy.PATH {
+        .Some(.Legacy { lane })
+    } else {
+        .None
+    }
+}
+
+/// Either door's interactive lane is the sandbox's home, so a netd moving between doors displaces its own older one.
+fn Knock.slot(k: Knock) -> ingress.registry.Slot {
+    match k {
+        .Mux { lane, .. } | .Legacy { lane } => if lane == .Bulk { .Bulk } else { .Socket },
+    }
+}
+
+/// The door as the log spells it.
+fn Knock.name(k: Knock) -> str {
+    match k {
+        .Mux { lane, .. } => "v2 ${lane.name()}",
+        .Legacy { lane } => "v1 ${lane.name()}",
+    }
+}
+
+/// A request of a browser's or a netd's.
+fn Edge.on_request(mut e: Edge, stream: reactor.Stream, move request: reactor.http1.Request) needs { World } {
+    if e.pins.get_view(stream) is .Some(pin) { pin_to(mut request, pin.host) }
+    let upgrade: bool = request.is_upgrade()
+    if upgrade && Knock.at(request) is .Some(knock) {
+        e.on_knock(stream, move request, move knock)
+        return
+    }
+    let host: str = relay.host_of(request)
+    let .Some(id) = e.sandbox_at(host) else {
+        let reply: ingress.answers.Reply = if upgrade { ingress.answers.refused(404, "no sandbox is named by this address") } else { e.own_answer(request) }
+        e.answer(stream, move reply)
+        return
+    }
+    let is_hop: bool = request.headers.has(ingress.cluster.HOP_HEADER)
+    if e.tunnel_for(id, host, request, true) is .Some(tunnel) {
+        request.headers.remove(ingress.cluster.HOP_HEADER)
+        e.send_down(stream, tunnel, id, host, move request)
+        return
+    }
+    if !is_hop {
+        if e.cluster.holder(id, e.l.now()) is .Some(peer) {
+            e.forward(stream, peer, id, host, move request)
+            return
+        }
+        // A hop-marked miss asks nothing, since the peer that sent it believed a tunnel was held and the 502 is what lets it
+        // forget.
+        e.with_standing(id, .Miss { stream, host, request: move request })
+        return
+    }
+    e.miss(stream, host, request, .NoTunnel)
+}
+
+/// The minted name a host stands for: itself, unless it is under a domain some sandbox has of its own. That is looked at first, so
+/// a name there is its sandbox's whatever id its label ends in. The Host sent on is always the one that arrived, since an app
+/// compares it with the page's Origin.
+priv fn Edge.minted_for(e: Edge, host: str) -> str { e.own.canonical(host) ?? host.clone() }
+
+/// The sandbox a host names.
+fn Edge.sandbox_at(e: Edge, host: str) -> Option<str> { tunnel.host_owner_id(e.minted_for(host)) }
+
+/// The tunnel a request to `id` rides: the QUIC connection while it holds and was proven, whose streams never queue behind each
+/// other; else the interactive socket, unless the daemon announced the request as a transfer (or it is a preview's) and the
+/// bulk socket is held.
+fn Edge.tunnel_for(e: Edge, id: str, host: str, request: reactor.http1.Request, quic: bool) -> Option<ingress.registry.Tunnel> {
+    if quic && e.registry.lookup(id, .Quic) is .Some(held) { return .Some(held) }
+    let socket: Option<ingress.registry.Tunnel> = e.registry.lookup(id, .Socket)
+    let .Some(bulk) = e.registry.lookup(id, .Bulk) else { return socket }
+    let .Some(named) = e.tunnels.get_view((socket ?? bulk).id) else { return socket }
+    if carries_bulk(named, e.minted_for(host), request.method, request.path()) { .Some(bulk) } else { socket }
+}
+
+/// No tunnel is held anywhere: a sandbox the platform no longer knows is gone, any other is not connected, hosted or not.
+fn Edge.on_miss(mut e: Edge, stream: reactor.Stream, id: str, host: str, request: reactor.http1.Request, standing: ingress.revocation.Standing) needs { World } {
+    // Only a sandbox that is simply not connected may be asleep.
+    let is_plain: bool = standing != .Deleted && !request.is_upgrade() && !ingress.answers.is_cors_preflight(request)
+    if is_plain && e.wakes.ask(id, request, e.l.now()) is .Some(body) {
+        let question: ingress.calls.Question = ingress.calls.Question {
+            method: "POST", url: e.wakes.url(), authorization: e.wakes.authorization(), body, most: ingress.wakes.ANSWER_BYTES, patience: ingress.wakes.PATIENCE,
+        }
+        e.ask(.Wake { stream, id: id.clone(), host: host.clone(), path: ingress.wakes.path_of(request) }, move question)
+        return
+    }
+    e.miss(stream, host, request, if standing == .Deleted { .UnknownSandbox } else { .NoTunnel })
+}
+
+fn Edge.miss(mut e: Edge, stream: reactor.Stream, host: str, request: reactor.http1.Request, verdict: browser_wire.EdgeVerdict) needs { reactor.System } {
+    e.answer(stream, if request.is_upgrade() {
+        ingress.answers.refused_upgrade(verdict, ingress.answers.sentence(verdict, host))
+    } else if ingress.answers.is_cors_preflight(request) {
+        ingress.answers.preflight(verdict)
+    } else {
+        ingress.answers.unreachable(host, verdict)
+    })
+}
+
+/// A host naming no sandbox: `/health` for a load balancer, the door's own name, else a stray subdomain.
+fn Edge.own_answer(e: Edge, request: reactor.http1.Request) -> ingress.answers.Reply needs { awslc.Native } {
+    match ingress.wakes.path_of(request) {
+        "/health" => ingress.answers.json(200, e.health()),
+        path if path == tunnel.PATH || path == ingress.legacy.PATH => ingress.answers.takes_an_upgrade(),
+        _ => ingress.answers.unnamed(),
+    }
+}
+
+/// What `/health` says, in the order of its names.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+priv struct Health {
+    build: str
+    /// Which tunnel doors this build serves, so nothing publishes a netd ahead of the edge it dials (require-edge-door.sh). Not
+    /// `tunnels`, which has always been the count.
+    doors: Vec<str>
+    /// Which grant versions this edge verifies, and the hybrid key's fingerprint: the platform mints `ig2` only when both say
+    /// this edge holds its own key (grant.blood).
+    grant_key_pq: Option<str>
+    grants: Vec<str>
+    instance: str
+    /// How many domains sandboxes have of their own it serves, and that it serves them at all.
+    own_domains: u64
+    peers: u64
+    remote: u64
+    status: str
+    transports: Vec<str>
+    tunnels: u64
+}
+
+fn Edge.health(e: Edge) -> str needs { awslc.Native } {
+    jsonx.encode(Health {
+        build: e.build.clone(),
+        doors: [ingress.legacy.PATH, tunnel.PATH],
+        grant_key_pq: e.key.hybrid_fingerprint(),
+        grants: e.key.versions(),
+        instance: e.instance.clone(),
+        own_domains: e.own.len(),
+        peers: e.cluster.peer_count(),
+        remote: e.cluster.remote_count(),
+        status: "ok",
+        transports: [transport.token() for transport in e.transports],
+        tunnels: e.registry.size(),
+    })
+}

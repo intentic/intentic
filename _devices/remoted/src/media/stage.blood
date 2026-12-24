@@ -1,0 +1,70 @@
+/// One screen while it is shown: what the event loop, the task that shows it and its input share.
+namespace remoted.media
+
+pub struct Stage {
+    /// Its number in [[Screens]], which its news carry.
+    pub number: u64
+    pub monitor: str
+    pub scene: cast.media.Scene
+    pub video: cast.video.VideoConfig
+    /// The capture loop's, for the task that runs it.
+    priv pollers: std.sync.Channel<std.sys.Poller>
+}
+
+/// What the pipeline of a screen takes beside the screen itself.
+pub bundle Pipeline = { cast.encoder.Encoders, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.Log }
+
+/// How long a screen's end waits for the keys its viewers hold to be let go.
+priv const LET_GO: u64 = 500 * MS
+
+/// A stage nobody shows yet. `poller` is what its hub was made with.
+pub fn Stage.new(number: u64, monitor: str, move hub: cast.hub.Hub, move poller: std.sys.Poller, move video: cast.video.VideoConfig) -> Stage {
+    let pollers: std.sync.Channel<std.sys.Poller> = std.sync.Channel.unbounded<std.sys.Poller>()
+    let _ = pollers.send(move poller)
+    // A display that takes no input has a sink that drops it.
+    let scene: cast.media.Scene = cast.media.Scene { hub: move hub, input: cast.input.Input.new(), takes_input: true }
+    Stage { number, monitor: monitor.clone(), scene: move scene, video, pollers: move pollers }
+}
+
+pub fn Stage.release(move s: Stage) needs { std.sys.Poll } {
+    let Stage { scene, pollers, .. } = move s
+    pollers.close_drain({ move p => close_poller(move p) })
+    scene.release()
+}
+
+fn close_poller(move p: std.sys.Poller) needs { std.sys.Poll } { let _ = try std.sys.Poll.close(mut p) }
+
+/// Whether there has been a picture.
+pub fn Stage.is_up(s: Stage) -> bool { s.scene.hub.picture().size.w > 0 }
+
+/// The hub's poller, for the task that runs the capture loop. There is one.
+pub fn Stage.poller(s: Stage) -> std.sys.Poller fails { Unshown } {
+    let next: std.Result<std.sys.Poller, std.sync.TryRecvError> = s.pollers.try_recv()
+    match move next {
+        .Ok(poller) => move poller,
+        .Err(_) => fail .Because { why: "it is shown already" },
+    }
+}
+
+/// What the end of the stage's pipeline comes to for its viewers.
+pub fn Stage.outcome(s: Stage, move ended: std.Result<(), cast.video.VideoError>) fails { Unshown } {
+    if ended.err() is .Some(e) {
+        fail .Because { why: if s.is_up() { e.why() } else { "the screen's pipeline did not start: ${e.why()}" } }
+    }
+}
+
+/// Sends the picture of the screen provided and hands what viewers do to the sink provided, until the hub is stopped or the
+/// capture fails for good. What viewers hold down is let go before it returns.
+pub fn Stage.play(s: Stage) needs { Pipeline, cast.capture.Screen, cast.input.InputSink } fails { Unshown } {
+    let poller: std.sys.Poller = s.poller()?
+    let ended: std.Result<(), cast.video.VideoError> = scope {
+        let input = fork { s.scene.input.run() }
+        let shown: std.Result<(), cast.video.VideoError> = try cast.video.run(s.video, s.scene.hub, mut poller)
+        s.scene.hub.stop()
+        let _ = s.scene.input.shutdown(LET_GO)
+        input.join_ok()
+        shown
+    }
+    close_poller(move poller)
+    s.outcome(ended)?
+}

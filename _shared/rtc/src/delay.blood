@@ -1,0 +1,359 @@
+/// The half of the bandwidth estimate that listens to delay, after libWebRTC's GoogCC: packets sent close together form
+/// a group, the way the gaps between groups grow says whether a queue builds up somewhere, and the rate goes up or down by
+/// that (draft-ietf-rmcat-gcc-02, with what libWebRTC does today where the two differ).
+namespace rtc.bwe
+
+priv const MS: u64 = rtc.rate.MS
+priv const SECOND: u64 = rtc.rate.SECOND
+
+/// A packet that arrived, by the peer's report.
+@derive(Copy)
+pub struct Acked {
+    pub sequence: u64
+    pub bytes: i64
+    pub sent: u64
+    /// By the peer's clock.
+    pub received: i64
+    /// When the report came.
+    pub reported: u64
+}
+
+/// By arrival, then by sending.
+pub fn Acked.order(a: Acked, b: Acked) -> std.Ordering {
+    if a.received != b.received { return a.received.cmp(b.received) }
+    if a.sent != b.sent { return a.sent.cmp(b.sent) }
+    a.sequence.cmp(b.sequence)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Usage { Over, Normal, Under }
+
+// ---- Groups of packets ----------------------------------------------------------------------------------------------------
+
+priv const GROUP: u64 = 5 * MS
+priv const BURST: i64 = 5_000_000
+priv const BURST_MAX: i64 = 100_000_000
+
+/// Packets that were sent together: when the first and the last of them went out and came in.
+@derive(Copy)
+priv struct Group {
+    first_sent: u64
+    first_received: i64
+    sent: u64
+    received: i64
+}
+
+/// The gaps between two groups, and when the older one had arrived.
+@derive(Copy, Eq, Show)
+pub struct Gaps {
+    pub sending: i64
+    pub arrival: i64
+    pub received: i64
+}
+
+pub struct Groups {
+    /// All sending times are rounded to milliseconds from the first one, as libWebRTC has them. Finer times would split a
+    /// burst that an outage held back and then let go at once, and that looks like growing delay.
+    priv origin: Option<u64>
+    priv before: Option<Group>
+    priv current: Option<Group>
+}
+
+pub fn Groups.new() -> Groups { Groups { origin: .None, before: .None, current: .None } }
+
+/// Takes a packet in, and answers the gaps when it began a new group.
+pub fn Groups.add(mut g: Groups, packet: Acked) -> Option<Gaps> {
+    let origin = g.origin ?? packet.sent
+    g.origin = .Some(origin)
+    if packet.sent < origin { return .None }
+    let sent = origin + ((packet.sent - origin) / 1000 + 500) / 1000 * MS
+    let alone = Group { first_sent: sent, first_received: packet.received, sent, received: packet.received }
+    let .Some(current) = g.current else {
+        g.current = .Some(alone)
+        return .None
+    }
+    // Out of order.
+    if sent < current.first_sent { return .None }
+    if !current.takes(sent, packet.received) {
+        let gaps: Option<Gaps> = if g.before is .Some(before) {
+            .Some(Gaps {
+                sending: current.sent.to_i64() - before.sent.to_i64()
+                arrival: current.received - before.received
+                received: current.received
+            })
+        } else {
+            .None
+        }
+        g.before = .Some(current)
+        g.current = .Some(alone)
+        return gaps
+    }
+    g.current = .Some(Group {
+        sent: std.num.max(current.sent, sent)
+        received: std.num.max(current.received, packet.received)
+        ..current
+    })
+    .None
+}
+
+priv fn Group.takes(g: Group, sent: u64, received: i64) -> bool {
+    let sending = sent.to_i64() - g.sent.to_i64()
+    if sending == 0 { return true }
+    let arrival = received - g.received
+    // What was held back on the way and arrives in one go stays together.
+    if arrival < sending && arrival <= BURST && received - g.first_received < BURST_MAX { return true }
+    sent - g.first_sent <= GROUP
+}
+
+// ---- The trend of the delay -------------------------------------------------------------------------------------------------
+
+priv const WINDOW: u64 = 20
+priv const SMOOTHING: f64 = 0.9
+priv const OVER_AFTER: i64 = 10_000_000
+
+@derive(Copy)
+priv struct Point { at: f64, delay: f64 }
+
+pub struct Trend {
+    /// In milliseconds since the first of them, in their order.
+    priv points: Vec<Point>
+    priv zero: Option<i64>
+    priv seen: u64
+    priv sum: f64
+    priv smooth: f64
+    /// What the trend is held against. It follows the trend, so that a rival that fills the queue does not push us out.
+    priv threshold: f64
+    priv before: f64
+    /// How long the trend has been over it, and how many times.
+    priv over: Option<(i64, u64)>
+    priv adapted: Option<i64>
+    priv usage: Usage
+}
+
+pub fn Trend.new() -> Trend {
+    Trend {
+        points: [], zero: .None, seen: 0, sum: 0.0, smooth: 0.0, threshold: 12.5, before: 0.0
+        over: .None, adapted: .None, usage: .Normal
+    }
+}
+
+pub fn Trend.usage(t: Trend) -> Usage { t.usage }
+
+pub fn Trend.add(mut t: Trend, gaps: Gaps) {
+    let zero = t.zero ?? gaps.received
+    t.zero = .Some(zero)
+    t.seen = std.num.min(t.seen + 1, 1000)
+    t.sum += ms(gaps.arrival) - ms(gaps.sending)
+    t.smooth = t.smooth * SMOOTHING + (1.0 - SMOOTHING) * t.sum
+    let point = Point { at: ms(gaps.received - zero), delay: t.smooth }
+    t.points.push(point)
+    let place = t.points.len() - 1
+    while place > 0 && t.points[place - 1].at > point.at {
+        t.points.swap(place - 1, place)
+        place -= 1
+    }
+    while t.points.len() > WINDOW { t.points.drop_front(1) }
+    if t.points.len() == WINDOW { t.judge(gaps) }
+}
+
+priv fn ms(ns: i64) -> f64 { ns.to_f64() / 1e6 }
+
+/// The slope of the line that lies closest to the points. None when they all lie at one time.
+priv fn Trend.slope(t: Trend) -> Option<f64> {
+    let n = t.points.len().to_f64()
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    for p in t.points {
+        x += p.at
+        y += p.delay
+    }
+    x = x / n
+    y = y / n
+    let over: f64 = 0.0
+    let under: f64 = 0.0
+    for p in t.points {
+        over += (p.at - x) * (p.delay - y)
+        under += (p.at - x) * (p.at - x)
+    }
+    if under == 0.0 { .None } else { .Some(over / under) }
+}
+
+priv fn Trend.judge(mut t: Trend, gaps: Gaps) {
+    let slope = t.slope() ?? t.before
+    let scaled = std.num.min(t.seen, 60).to_f64() * slope * 4.0
+    if scaled > t.threshold {
+        // The first time, half the gap is taken to have been over it already.
+        let (time, count) = if t.over is .Some(over) { (over.0 + gaps.sending, over.1 + 1) } else { (gaps.sending / 2, 1u64) }
+        t.over = .Some((time, count))
+        if time > OVER_AFTER && count > 1 && slope > t.before {
+            t.over = .None
+            t.usage = .Over
+        }
+    } else {
+        t.over = .None
+        t.usage = if scaled < -t.threshold { .Under } else { .Normal }
+    }
+    t.before = slope
+    t.adapt(scaled.abs(), gaps.received)
+}
+
+priv fn Trend.adapt(mut t: Trend, size: f64, now: i64) {
+    let since = now - (t.adapted ?? now)
+    t.adapted = .Some(now)
+    // Not for a spike, as a sudden drop of the capacity makes one.
+    if size > t.threshold + 15.0 { return }
+    let speed = if size < t.threshold { 0.039 } else { 0.0087 }
+    let elapsed = std.num.clamp(since / 1_000_000, 0, 100).to_f64()
+    t.threshold = (t.threshold + speed * (size - t.threshold) * elapsed).clamp(6.0, 600.0)
+}
+
+// ---- The rate that follows from it ------------------------------------------------------------------------------------------
+
+priv const RATE_MIN: f64 = 40_000.0
+priv const RATE_MAX: f64 = 10_000_000_000.0
+priv const BACKOFF: u64 = 100 * MS
+
+@derive(Copy, Eq)
+priv enum Phase { Increase, Hold, Decrease }
+
+pub struct Aimd {
+    priv phase: Phase
+    priv rate: f64
+    /// What arrived while the rate was going down: where the link's limit was found.
+    priv limit: rtc.rate.Mean
+    priv changed: Option<u64>
+    priv round_trip: Option<u64>
+}
+
+pub fn Aimd.new(rate: f64) -> Aimd {
+    Aimd { phase: .Increase, rate, limit: rtc.rate.Mean.new(0.95), changed: .None, round_trip: .None }
+}
+
+pub fn Aimd.rate(a: Aimd) -> f64 { a.rate }
+
+/// A probe's result stands as it is, higher or lower.
+pub fn Aimd.set(mut a: Aimd, rate: f64, now: u64) {
+    a.rate = rate.clamp(RATE_MIN, RATE_MAX)
+    a.changed = .Some(now)
+}
+
+pub fn Aimd.update(mut a: Aimd, usage: Usage, arrived: f64, round_trip: Option<u64>, now: u64) {
+    if round_trip is .Some(_) { a.round_trip = round_trip }
+    a.phase = match usage {
+        .Over => .Decrease,
+        .Under => .Hold,
+        .Normal => if a.phase == .Decrease { .Hold } else { .Increase },
+    }
+    match a.phase {
+        .Increase => a.increase(arrived, now),
+        .Hold => {},
+        .Decrease => {
+            if a.limit.is_below(arrived, 3.0) { a.limit.reset() }
+            a.limit.add(arrived)
+            if a.may_decrease(arrived, now) {
+                a.phase = .Hold
+                // Too much is on the way, so the rate never goes up here.
+                a.set((arrived * 0.85).min(a.rate), now)
+            }
+        },
+    }
+}
+
+/// Once a round trip, so that a decrease can show before the next. At once when far less arrives than is thought to fit.
+priv fn Aimd.may_decrease(a: Aimd, arrived: f64, now: u64) -> bool {
+    let .Some(changed) = a.changed else { return true }
+    let wait = std.num.clamp(a.round_trip ?? BACKOFF, 10 * MS, 200 * MS)
+    now - std.num.min(changed, now) >= wait || arrived < a.rate * 0.5
+}
+
+priv fn Aimd.increase(mut a: Aimd, arrived: f64, now: u64) {
+    // Not far beyond what is sent and arrives: more than that was never shown to fit.
+    let most = arrived * 1.5 + 10_000.0
+    if a.rate >= most {
+        a.changed = .Some(now)
+        return
+    }
+    let since = now - std.num.min(a.changed ?? now, now)
+    if a.limit.is_above(arrived, 3.0) { a.limit.reset() }
+    let step = if a.limit.is_near(arrived, 3.0) {
+        // Near where the limit was: about half a packet each round trip.
+        let response = rtc.rate.seconds((a.round_trip ?? 0) + BACKOFF)
+        let share = 0.5 * (rtc.rate.seconds(since) / response).min(1.0)
+        // As if of video with 30 pictures a second.
+        let picture = a.rate / 30.0
+        share * (picture / (picture / 150.0).ceil())
+    } else {
+        // 8 % a second.
+        (std.f64.pow(1.08, rtc.rate.seconds(since).min(1.0)) - 1.0) * a.rate
+    }
+    a.set((arrived * 1.5).min(a.rate + step.max(1000.0)), now)
+}
+
+// ---- All of it ------------------------------------------------------------------------------------------------------------------
+
+priv const UPDATE_EVERY: u64 = 25 * MS
+priv const REPORT_GAP: u64 = 500 * MS
+
+pub struct Delay {
+    priv groups: Groups
+    priv trend: Trend
+    priv aimd: Aimd
+    priv round_trip: rtc.rate.Mean
+    priv next: u64
+    priv reported: Option<u64>
+}
+
+pub fn Delay.new(rate: f64) -> Delay {
+    Delay {
+        groups: Groups.new(), trend: Trend.new(), aimd: Aimd.new(rate), round_trip: rtc.rate.Mean.new(0.125)
+        next: 0, reported: .None
+    }
+}
+
+pub fn Delay.rate(d: Delay) -> f64 { d.aimd.rate() }
+
+pub fn Delay.is_over(d: Delay) -> bool { d.trend.usage() == .Over }
+
+pub fn Delay.next_timeout(d: Delay) -> u64 { d.next }
+
+/// Takes a report in: the packets that arrived, in the order in which they did.
+pub fn Delay.update(mut d: Delay, packets: [Acked], arrived: Option<f64>, probe: Option<f64>, now: u64) {
+    let longest: Option<u64> = .None
+    for packet in packets {
+        longest = .Some(std.num.max(longest ?? 0, packet.reported - std.num.min(packet.sent, packet.reported)))
+        if d.groups.add(packet) is .Some(gaps) { d.trend.add(gaps) }
+    }
+    if longest is .Some(ns) { d.round_trip.add(rtc.rate.seconds(ns)) }
+    if probe is .Some(rate) {
+        // The queue a probe builds up is its own doing and no reason to go down.
+        d.aimd.set(rate, now)
+        d.next = now + UPDATE_EVERY
+    } else {
+        d.follow(arrived, now)
+    }
+    d.reported = .Some(now)
+}
+
+pub fn Delay.expire(mut d: Delay, arrived: Option<f64>, now: u64) {
+    let round_trip = d.round_trip_ns()
+    let old = std.num.min((round_trip ?? REPORT_GAP / 2) * 2, UPDATE_EVERY * 2)
+    if now - std.num.min(d.reported ?? 0, now) > old || d.reported is .None {
+        // What was thought of the queues is too old to act on until the next report.
+        d.next = now + UPDATE_EVERY
+        return
+    }
+    d.follow(arrived, now)
+}
+
+priv fn Delay.follow(mut d: Delay, arrived: Option<f64>, now: u64) {
+    if arrived is .Some(rate) {
+        let round_trip = d.round_trip_ns()
+        d.aimd.update(d.trend.usage(), rate, round_trip, now)
+    }
+    d.next = now + UPDATE_EVERY
+}
+
+priv fn Delay.round_trip_ns(d: Delay) -> Option<u64> {
+    let mean = d.round_trip.get()?
+    .Some((mean * 1e9).round().to_u64())
+}

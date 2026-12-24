@@ -1,0 +1,129 @@
+namespace ic.os.screen
+
+const REGION: str = "drm/0000:03:00.0/vram"
+
+/// The contract's examples, which the TypeScript callers parse too.
+fn examples() -> Vec<std.json.Value> needs { std.sys.Fs } {
+    ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/screenStatus")
+}
+
+test "every sandbox is listed with whether it may draw is trusted its devices and a socket" {
+    provide { std.sys.Host } {
+        let seen = [a_seen("work", true), a_seen("lab", true), a_seen("held", false)]
+        let devices = ic.os.devices.Grants { controllers: slugs(["work"]), kvm: slugs(["lab"]) }
+        let value = body(.None, rows(seen, let_draw(["work"], ["work"], ["lab"]), devices, { _ => true }))
+        assert examples().contains(value)
+        assert body(.Some(NOT_RUNNING), [])
+            == ic.fake.json("{\"available\": false, \"reason\": \"$NOT_RUNNING\", \"sandboxes\": []}")
+    }
+}
+
+test "the status carries the screens graphics memory and each drawing sandboxs cap as the contract has it" {
+    provide { std.sys.Host } {
+        let seen = [a_seen("work", true), a_seen("lab", true), a_seen("held", false)]
+        let devices = ic.os.devices.Grants { controllers: slugs(["work"]), kvm: slugs(["lab"]) }
+        let listed = rows(seen, let_draw(["work"], ["work"], ["lab"]), devices, { _ => true })
+        let memory = ic.os.devices.gpu_memory.Report {
+            memory: ic.fake.json(
+                "{\"available\": true, \"reason\": null, \"regions\": [{\"region\": \"$REGION\", \"capacity\": ${8u64 << 30}, \"reserve\": ${1u64 << 30}, \"used\": 402653184}]}",
+            ),
+            capped: [("work", ic.fake.json("[{\"region\": \"$REGION\", \"max\": ${7u64 << 30}, \"used\": ${1u64 << 30}}]"))],
+        }
+        let value = with_gpu_memory(body(.None, listed), memory)
+        assert examples().contains(value)
+        assert memory_lines(value) == [
+            "Graphics memory kept for the screen: 1.0 GiB of 8.0 GiB ($REGION), 384 MiB in use there now; a sandbox that draws may hold 7.0 GiB of it.",
+            "work holds 1.0 GiB of graphics memory ($REGION), at most 7.0 GiB.",
+        ]
+        // A machine whose card reports nothing says so, and no row carries a cap.
+        let nothing = ic.os.devices.gpu_memory.Report {
+            memory: ic.fake.json(
+                "{\"available\": false, \"reason\": ${jsonx.encode(ic.json.str(ic.os.devices.gpu_memory.NO_REGION))}, \"regions\": []}",
+            ),
+        }
+        let none = ic.os.devices.Grants {}
+        let row = rows([a_seen("work", true)], let_draw(["work"], [], []), none, { _ => true })
+        let bare = with_gpu_memory(body(.None, row), nothing)
+        assert examples().contains(bare)
+        assert memory_lines(bare) == [ic.os.devices.gpu_memory.NO_REGION.clone()]
+    }
+}
+
+test "a reserve larger than its region leaves a sandbox nothing" {
+    let odd = ic.fake.json(
+        "{\"gpuMemory\": {\"available\": true, \"regions\": [{\"region\": \"r\", \"capacity\": 1048576, \"reserve\": 2097152}]}}",
+    )
+    assert memory_lines(odd) == [
+        "Graphics memory kept for the screen: 2 MiB of 1 MiB (r), nothing in use there now; a sandbox that draws may hold 0 MiB of it.",
+    ]
+}
+
+test "a stale status file without the service lock is not available" {
+    provide { std.sys.Host, std.os.Libc } {
+        let paths = ic.os.Paths { root: "/tmp/ic-screen-${std.sys.Clock.now()}" }
+        defer { let _ = try std.sys.Fs.remove_tree(paths.root) }
+        assert !serving(paths)
+        std.sys.Fs.make_dir_all(root(paths))?
+        ic.files.write(lock_file(paths), [])?
+        assert !serving(paths)
+        let lock = ic.os.only_one(lock_file(paths), "The screen service")?
+        assert serving(paths)
+        // Another handle on the same file is another holder.
+        let why = match (try ic.os.only_one(lock_file(paths), "The screen service")) {
+            .Ok(second) => {
+                std.sys.Fs.close_quiet(move second)
+                "taken twice"
+            },
+            .Err(e) => e.said,
+        }
+        assert why == "The screen service is already running, or its lock is unavailable: lock acquisition failed because the operation would block."
+        std.sys.Fs.close_quiet(move lock)
+        assert !serving(paths)
+    }
+}
+
+/// The record of a service that serves `work` and `lab`.
+const SERVED: str = "{\"available\": true, \"reason\": null, \"sandboxes\": [{\"slug\": \"work\", \"socket\": true}, {\"slug\": \"lab\", \"socket\": true}, {\"slug\": \"home\", \"socket\": false}]}"
+
+test "the status says why nothing is served before what the service last recorded" {
+    provide { ic.fake.Device } {
+        let paths = ic.os.Paths { root: "/os" }
+        let seen = [a_seen("work", true)]
+        // Never started.
+        assert ic.json.text(status_of(paths, seen, .None), "/reason") == .Some(NOT_RUNNING.clone())
+        // Killed while it served: its record still says so.
+        ic.fake.file(status_file(paths), SERVED)
+        let value = status_of(paths, seen, .None)
+        assert ic.json.text(value, "/reason") == .Some(NOT_RUNNING.clone())
+        assert ic.json.flag(value, "/sandboxes/0/socket") == .Some(false)
+        // Ended for a reason it said.
+        ic.fake.file(status_file(paths), "{\"available\": false, \"reason\": \"sway is gone.\", \"sandboxes\": []}")
+        assert ic.json.text(status_of(paths, seen, .None), "/reason") == .Some("sway is gone.")
+        // Docker does not answer.
+        let deaf = status_of(paths, [], .Some("No Docker."))
+        assert ic.json.text(deaf, "/reason") == .Some("No Docker.")
+        assert ic.json.list(deaf, "/sandboxes").is_empty()
+    }
+}
+
+test "a person is told who may not draw and whose windows are their own apps" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let value = ic.fake.json("{\"reason\": \"Not now.\", \"gpuMemory\": {\"available\": false, \"reason\": \"No card.\"}}")
+        say_status(value, let_draw(["home", "work"], ["home", "work"], ["lab", "den"]))
+        assert (std.sys.Stdio.Capture.stdout_text() ?? "") == """
+            intentic: Not now.
+            intentic: No card.
+            intentic: Every sandbox may show windows on this screen but den, lab.
+            intentic: Their windows act as your own apps: home, work.
+
+            """
+        std.sys.Stdio.Capture.clear_stdout()
+        say_status(.Null, Grants {})
+        say_status(.Null, grants_in(.None))
+        assert (std.sys.Stdio.Capture.stdout_text() ?? "") == """
+            intentic: Every sandbox may show windows on this screen.
+            intentic: The list of sandboxes that may show windows here could not be read, so none may. Allowing or denying one starts it again.
+
+            """
+    }
+}

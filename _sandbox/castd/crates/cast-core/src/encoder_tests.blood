@@ -1,0 +1,98 @@
+namespace cast.encoder
+
+/// Stand-in encoders: an "IDR" with SPS and PPS when asked, a delta slice otherwise. NVENC opens unless `nvenc_why` says
+/// why not, and reads `formats`; there is no other.
+priv layer Encoders.Fake(nvenc_why: Option<str>, formats: Vec<cast.frame.Format>): Encoders {
+    fn open(kind: Kind, _config: Config) -> Opened fails { EncoderError } {
+        if kind != .Nvenc { fail .Refused { why: "not present" } }
+        if nvenc_why is .Some(why) { fail .Refused { why: why.clone() } }
+        Opened {
+            id: kind.id(0),
+            formats: formats.clone(),
+            threaded: false,
+            headers: b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee".to_vec(),
+        }
+    }
+    fn rate(_id: u64, _rate: Rate) {}
+    fn encode(_id: u64, frame: cast.frame.Frame, picture: Picture, _still: [u8], mut out: std.bytes.Bytes) -> Encoded
+        fails { EncoderError } {
+        if frame is .Native(_) { fail .Refused { why: "a native frame from the self-test" } }
+        if picture.idr {
+            out.push_bytes(b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee\x00\x00\x00\x01\x65\x88")
+        } else {
+            out.push_bytes(b"\x00\x00\x00\x01\x41\x9a")
+        }
+        Encoded { keyframe: picture.idr, qp: .None, crf_avg: 0.0 }
+    }
+    fn close(_id: u64) {}
+}
+
+/// Why NVENC with these formats fails the self-test.
+priv fn tested(formats: Vec<cast.frame.Format>) -> Option<str> {
+    provide { Encoders.Fake(.None, formats) } {
+        let .Some(e) = (try self_test(.Nvenc)).err() else { return .None }
+        .Some(e.why())
+    }
+}
+
+test "auto takes hardware that passes its test" {
+    provide { Encoders.Fake(.None, [.I420]) } {
+        let s: Selected = select(.Auto, [.Nvenc])?
+        assert s.kind == .Nvenc && s.passed_over.is_empty()
+    }
+}
+
+test "auto falls back to x264 and says why" {
+    provide { Encoders.Fake(.Some("libnvidia-encode.so.1 not found"), [.I420]) } {
+        let s: Selected = select(.Auto, [.Nvenc, .Vaapi])?
+        assert s.kind == .X264
+        assert s.passed_over.len() == 2
+        assert s.passed_over[0].kind == .Nvenc && s.passed_over[0].why == "libnvidia-encode.so.1 not found"
+        assert s.passed_over[1].kind == .Vaapi && s.passed_over[1].why == "not present"
+        // Without any hardware built in, auto is x264 and tests nothing.
+        assert select(.Auto, [])?.kind == .X264
+    }
+}
+
+test "a named encoder must pass or is refused" {
+    provide { Encoders.Fake(.None, [.I420]) } { assert select(.Only { kind: .Nvenc }, [])?.kind == .Nvenc }
+    provide { Encoders.Fake(.Some("no CUDA device"), [.I420]) } {
+        let e: EncoderError = (try select(.Only { kind: .Nvenc }, [.Nvenc])).err() ?? .Refused { why: "it was taken" }
+        assert e.why() == "--encoder nvenc: no CUDA device"
+        // x264 is the floor: never tested, never refused.
+        assert select(.Only { kind: .X264 }, [.Nvenc])?.kind == .X264
+    }
+}
+
+test "encoder names parse" {
+    let built: Vec<Kind> = [.Nvenc]
+    assert Request.parse("auto", built)? == .Auto
+    assert Request.parse("x264", built)? == .Only { kind: .X264 }
+    assert Request.parse("nvenc", built)? == .Only { kind: .Nvenc }
+    let e: EncoderError = (try Request.parse("vaapi", built)).err() ?? .Refused { why: "it parsed" }
+    assert e.why() == "--encoder vaapi: this castd was built without the `vaapi` feature"
+    e = (try Request.parse("qsv", built)).err() ?? .Refused { why: "it parsed" }
+    assert e.why() == "--encoder qsv: expected auto, x264, nvenc or vaapi"
+}
+
+test "the self test feeds an encoder the frames in memory it reads" {
+    assert tested([.I420]) == .None
+    assert tested([.Native, .Bgra]) == .None
+    assert (tested([.Native]) ?? "").contains("native")
+}
+
+test "ids say whose they are" {
+    let id: u64 = Kind.Vaapi.id(3)
+    assert Kind.Vaapi.owns(id) && !Kind.VaapiVpp.owns(id) && slot_of(id) == 3
+    assert Kind.Nvenc.hardware() && !Kind.X264.hardware() && Kind.VaapiVpp.name() == "vaapi"
+}
+
+test "a codec string is read off the first sps" {
+    assert codec_string(b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee") == .Some("avc1.64001f")
+    assert codec_string(b"\x00\x00\x00\x01\x68\xee") == .None && codec_string([]) == .None
+    assert nal_types(b"\x00\x00\x00\x01\x67\x64\x00\x00\x01\x65\x88") == [7, 5]
+}
+
+test "a buffer holds a frame and a quarter" {
+    assert vbv_buffer_kbit(30_000, 60) == 625 && vbv_buffer_kbit(1, 60) == 1 && vbv_buffer_kbit(200_000, 0) == 250_000
+}

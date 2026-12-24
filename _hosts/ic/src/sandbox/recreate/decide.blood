@@ -1,0 +1,167 @@
+/// What a recreate decides about a sandbox before it touches it: which image it follows, whether what was prepared
+/// still fits it, what the owner's ask comes to, and the sentences that say so.
+namespace ic.sandbox.recreate
+
+/// The owner's directive list, the one env value a reshape edits ([[ic.shape.PRIVILEGED_TOKEN]] and
+/// [[ic.shape.GPUS_TOKEN]] are the two tokens it edits).
+const HOST_RUNTIME_ENV: str = "SANDBOX_RUNTIME"
+
+/// How far a run goes.
+@derive(Copy, Eq, Show)
+enum Reach {
+    /// Everything that BUILDS the target, and nothing that touches the container.
+    Staged,
+    /// One step further and no further: the image is asked for the run command a restart would use, which is where the
+    /// contract judges a shape, and the run stops with the container untouched and nothing recorded.
+    Checked,
+    /// Every verb that ends with the sandbox on a different image.
+    Applied,
+}
+
+fn Mode.name(mode: Mode) -> str {
+    match mode {
+        .Rebuild { .. } => "rebuild",
+        .Update { .. } => "update",
+        .Rollback { .. } => "rollback",
+        .Dev => "dev",
+        .Reshape { .. } => "reshape",
+    }
+}
+
+/// Whether docker refused a launch because its published port is still taken.
+fn port_still_held(refusal: str) -> bool { refusal.contains("port is already allocated") }
+
+/// What the sandbox follows: its overlay's base when it has one, else the image it was started from.
+priv fn followed(current_base: Option<str>, sandbox_image: Option<str>) -> Option<str> {
+    if current_base is .Some(_) { current_base.clone() } else { sandbox_image.clone() }
+}
+
+/// Whether the sandbox runs an image a checkout built: the dev image's tag exactly, an overlay on it included, and not
+/// every image no registry has.
+fn built_from_checkout(current_base: Option<str>, sandbox_image: Option<str>) -> bool {
+    followed(current_base, sandbox_image) == .Some(DEV_TAG)
+}
+
+/// Whether an update may move a sandbox built from a checkout onto the published image: when the owner forced it, and
+/// always for a runner, whose image is its parent's decision rather than a developer's working tree.
+fn update_leaves_checkout(mode: Mode, runner: bool) -> bool { runner || mode is .Update { force: true, .. } }
+
+/// The base an update moves the overlay along: the one its FROM names, or the registry image for a sandbox built from
+/// a checkout that leaves it, whose overlay names an image no registry ever had.
+fn update_base(overlay_from: Option<str>, leaving_checkout: bool, registry_image: str) -> str {
+    if overlay_from is .Some(from) && !leaving_checkout { from.clone() } else { registry_image.clone() }
+}
+
+/// Whether a background download applies: only to a sandbox on an official image. A pinned or locally built one, and
+/// one nothing stamped, chose to stay where it is.
+fn follows_registry(current_base: Option<str>, sandbox_image: Option<str>) -> bool {
+    if followed(current_base, sandbox_image) is .Some(image) { is_official(image) } else { false }
+}
+
+/// Whether an image is one of the published sandbox repository's, by its tag.
+pub fn is_official(image: str) -> bool {
+    let repository = "$DEFAULT_REGISTRY:"
+    image.starts_with(repository) && image.len() > repository.len()
+}
+
+/// The version a swap leaves the record remembering as gone back from, which an unattended prepare never downloads
+/// again: the version a rollback leaves, as the probation watch's own going back remembers it, so a rollback onto a
+/// release tag (which follows the registry again) does not have the very version it fled staged and installed behind the
+/// owner's back. A person moving onto the version once gone back from has chosen it again.
+fn gone_back_from(mode: Mode, saved: Option<str>, left: Option<str>, target: Option<str>) -> Option<str> {
+    let remembered = if mode is .Rollback { .. } && left is .Some(_) { left.clone() } else { saved.clone() }
+    if remembered == target { .None } else { remembered }
+}
+
+/// Whether what `prepare` left is still the right thing to swap onto. Every clause is a way for a fast update to hand
+/// someone the wrong image, and none of them is observable afterwards:
+///
+/// - a DIFFERENT CHANNEL was asked for: a `--channel beta` update must not take a stable build;
+/// - the staged base now COMPOSES A DIFFERENT OVERLAY than the one it was built with (`composed`, the hash of what it
+///   composes now): an owner re-approved another recipe, a capability was connected;
+/// - the sandbox has ALREADY REACHED that base by another route, and there is nothing left to apply.
+///
+/// Whether the staged image is still here is the caller's to check.
+fn staged_still_fits(
+    saved: ic.record.ChannelRecord, channel: str, composed: Option<str>, old_base_id: Option<str>,
+) -> bool {
+    saved.staged is .Some(_)
+        && saved.staged_channel == .Some(channel.clone())
+        && saved.staged_env == composed
+        && (saved.staged_base is .None || saved.staged_base != old_base_id)
+}
+
+/// Whether a sandbox whose base could not be named already runs what the channel's tag names now (`pulled`): it runs
+/// that very image, or an image its layers show is built on it. Anything short of that proof is NOT current: "the pull
+/// moved nothing" says nothing about the container, and read as current it once left a sandbox on an old release for
+/// good.
+fn unnamed_base_is_current(running: Option<str>, pulled: str, built_on: Option<bool>) -> bool {
+    running == .Some(pulled.clone()) || built_on == .Some(true)
+}
+
+/// The reshape's payload: the owner's directive list with the two switches applied, and what the image is asked with.
+fn reshape_seeds(ask: ic.shape.Ask, carried: str) -> (str, Vec<ic.contract.Seed>) {
+    let tokens = apply_switches(carried, ask.privileged, ask.gpus)
+    let seeds: Vec<ic.contract.Seed> = []
+    if ask.memory is .Some(memory) { seeds.push(ic.contract.Seed { name: ic.shape.MEMORY_ENV, value: memory.clone() }) }
+    if ask.cpus is .Some(cpus) { seeds.push(ic.contract.Seed { name: ic.shape.CPUS_ENV, value: cpus.clone() }) }
+    if ask.names_a_switch() { seeds.push(ic.contract.Seed { name: HOST_RUNTIME_ENV, value: tokens.clone() }) }
+    (tokens, seeds)
+}
+
+/// The owner's token list with the two switches applied: `true` adds the token once, `false` withdraws it, `.None`
+/// leaves it. Order is kept, so an unrelated token the owner carries rides on unchanged.
+fn apply_switches(carried: str, privileged: Option<bool>, gpus: Option<bool>) -> str {
+    let tokens = carried.split_whitespace()
+    tokens.dedup()
+    for (token, switch) in [(ic.shape.PRIVILEGED_TOKEN, privileged), (ic.shape.GPUS_TOKEN, gpus)] {
+        let .Some(on) = switch else { continue }
+        if !on { tokens.retain({ have => have != token }) } else if !tokens.contains(token) { tokens.push(token.clone()) }
+    }
+    std.text.join(tokens, " ")
+}
+
+/// What a recreate tells the sandbox it is about to do, and why: the verb, and the versions it moves between.
+fn intent_of(mode: Mode, channel: str, from: Option<str>, to: Option<str>) -> (ic.sandbox.intent.Action, str) {
+    let left = from ?? "the running version"
+    let next = to ?? "the new image"
+    match mode {
+        .Update { .. } => (.Update, "`ic sandbox update`: from $left to $next (channel $channel)."),
+        .Rollback { .. } => (.Swap, "`ic sandbox rollback`: from $left back to $next."),
+        .Rebuild { hash } => (
+            .Rebuild,
+            "`ic sandbox rebuild`: the approved environment ${hash[..std.num.min(hash.len(), 12)]} on $next.",
+        ),
+        .Dev => (.Rebuild, "`ic sandbox dev`: rebuilt from a checkout, leaving $left."),
+        .Reshape { ask } => (.Reshape, "`ic sandbox reshape`: recreated on $left with ${asked(ask)}."),
+    }
+}
+
+/// An ask in words, its fields in the order the command line lists them.
+priv fn asked(ask: ic.shape.Ask) -> str {
+    let words: Vec<str> = []
+    if ask.memory is .Some(memory) { words.push("memory ${cap(memory)}") }
+    if ask.cpus is .Some(cpus) { words.push("cpus ${cap(cpus)}") }
+    if ask.privileged is .Some(on) { words.push("privileged ${if on { "on" } else { "off" }}") }
+    if ask.gpus is .Some(on) { words.push("gpus ${if on { "on" } else { "off" }}") }
+    if ask.swap is .Some(swap) { words.push("swap ${cap(swap)}") }
+    if words.is_empty() { "the shape saved for its next restart" } else { std.text.join(words, ", ") }
+}
+
+/// An empty cap asks for the contract's own.
+priv fn cap(value: str) -> str { if value.len() == 0 { "default" } else { value.clone() } }
+
+/// The sentence that ends a failed swap: where the sandbox stands now, as [[restore_parked]] found it, and what to do
+/// when it is not back. A dev sandbox's previous container runs the same compiled trees from the checkout as the new
+/// one (the dev mounts), so when neither comes up, the code there is what fails, not the image.
+pub fn restored_line(restored: Restored, dev: bool, slug: str) -> str {
+    match restored {
+        .Answering => "\n       Your previous sandbox was restored and answers again — the update did not take.",
+        .Down { why } => if dev {
+            "\n       Your previous sandbox was put back, but it does not come up either: $why.\n       Both run the compiled trees from your checkout (the dev mounts), so the code there is what fails, not the image: fix it and run `sh _sandbox/sandbox/scripts/dev-restart.sh $slug`, or `pnpm rebuild:sandbox $slug` when it needs a package the image does not have."
+        } else {
+            "\n       Your previous sandbox was put back, but it does not come up either: $why.\n       `ic sandbox doctor $slug` checks every layer between here and it."
+        },
+        .NotPut => "",
+    }
+}

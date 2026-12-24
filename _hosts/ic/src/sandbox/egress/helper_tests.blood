@@ -1,0 +1,84 @@
+namespace ic.sandbox.egress.helper
+
+test "the helper is the hosts network net admin alone and never a pull" {
+    let args = std.text.join(run_args("intentic-egress-1-0", "nft", "sha256:abc", ["-f", "-"]), " ")
+    assert args.starts_with("run --rm -i --name intentic-egress-1-0 --network host --cap-drop ALL --cap-add NET_ADMIN")
+    assert args.contains("--pull never")
+    assert args.ends_with("--entrypoint nft sha256:abc -f -")
+    assert missing_program("docker: Error response from daemon: failed to create task: exec: \"nft\": executable file not found in $$PATH")
+    assert kernel_cannot("Error: Could not process rule: Operation not supported")
+    assert !kernel_cannot("Error: syntax error, unexpected newline")
+    // A name docker still holds is asked for again; any other refusal is not.
+    assert name_still_taken("docker: Error response from daemon: Conflict. The container name \"/intentic-egress-follow-caf90169ee\" is already in use by container \"ba9fd2df\". You have to remove (or rename) that container to be able to reuse that name.")
+    assert name_still_taken("Error response from daemon: removal of container ba9fd2df is already in progress")
+    assert !name_still_taken("Error response from daemon: No such image: sha256:0123")
+}
+
+test "the read splits the hosts resolvers from the table" {
+    let engine = engine_of("nameserver 192.168.65.7\n@@ic-egress@@\n{\"nftables\":[{\"chain\":{\"name\":\"sbx_abcdefabcdef_input\"}}]}\n")
+    assert engine.resolvers.len() == 1 && engine.resolvers[0].text == "192.168.65.7"
+    assert engine.table is .Held { json } && ic.sandbox.egress.status.ids_in(json).len() == 1
+    assert engine_of("nameserver 1.1.1.1\n@@ic-egress@@\n{}\n").table is .Absent
+    // A table that did not read whole is not one that is not there.
+    assert engine_of("nameserver 1.1.1.1\n@@ic-egress@@\n{\"nftables\":[{\"cha").table is .Unknown
+    assert engine_of("").table is .Unknown
+}
+
+test "rules are handed over with an end and only nfts own word says they are in" {
+    assert whole("add table inet t\n") == "add table inet t\n# whole\n"
+    assert WRITE_SCRIPT.contains("*'# whole')")
+    assert taken(.Ran { out: "applied\n" }) is .Ran { .. }
+    assert taken(.Ran { out: "" }) is .Failed { .. }
+    assert taken(.Unsupported { why: "no" }) == .Unsupported { why: "no" }
+}
+
+/// How the script knows a helper of this run's.
+fn run_line(attempt: str, entrypoint: str, image: str) -> str {
+    let name = "intentic-egress-${std.os.current_pid()}-$attempt"
+    "docker ${std.text.join(run_args(name, entrypoint, image, []), " ")}"
+}
+
+test "each image is tried until one has the program" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on(run_line("0", "nft", "old"), bounded.refused(127, "exec: \"nft\": executable file not found in $$PATH"))
+        bounded.Script.on(run_line("1", "nft", "new"), bounded.said("done"))
+        assert run(Images { all: ["old", "new"] }, "nft", ["-f", "-"], "rules") == .Ran { out: "done" }
+        assert run(Images { all: ["old"] }, "nft", ["-f", "-"], "rules") == .Unsupported { why: NO_NFT }
+        assert run(Images {}, "nft", [], "") is .Unsupported { .. }
+        // No image because docker did not say is a failure, which closes, and not an engine that has none.
+        assert run(Images { silent: true }, "nft", [], "") is .Failed { .. }
+    }
+}
+
+test "a refusal is told from an engine that cannot and a helper that hung is taken away" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on(run_line("0", "nft", "a"), bounded.refused(1, "\n  one \n\ntwo\nthree\nfour\nfive"))
+        assert run(Images { all: ["a"] }, "nft", [], "") == .Failed { why: "nft refused the rules: one / two / three / four" }
+        bounded.Script.on(run_line("0", "nft", "b"), bounded.refused(1, "Error: Protocol not supported\nmore"))
+        assert run(Images { all: ["b"] }, "nft", [], "") == .Unsupported {
+            why: "this engine's kernel cannot take nftables rules (Error: Protocol not supported): run sandboxes on an engine whose kernel has nf_tables",
+        }
+        bounded.Script.on(run_line("0", "nft", "c"), bounded.hung())
+        assert run(Images { all: ["c"] }, "nft", [], "") == .Failed {
+            why: "the helper that puts the rules in did not finish within 60s",
+        }
+        let lines = bounded.Script.lines()
+        assert lines[lines.len() - 1] == "docker rm -f intentic-egress-${std.os.current_pid()}-0"
+        bounded.Script.missing(run_line("0", "nft", "d"))
+        let missing = bounded.NotStarted { program: "docker", why: .NotFound }
+        assert run(Images { all: ["d"] }, "nft", [], "") == .Failed { why: "docker could not be run: ${missing.reason()}" }
+    }
+}
+
+test "a name another process holds is no refusal of the rules" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        let conflict = "Error response from daemon: Conflict. The container name \"/x\" is already in use by container \"y\"."
+        bounded.Script.on(run_line("0", "nft", "a"), bounded.refused(125, conflict))
+        bounded.Script.on(run_line("0-1", "nft", "a"), bounded.said(""))
+        assert run(Images { all: ["a"] }, "nft", [], "") is .Ran { .. }
+        bounded.Script.on(run_line("0", "nft", "b"), bounded.refused(125, conflict))
+        bounded.Script.on(run_line("0-1", "nft", "b"), bounded.refused(125, conflict))
+        bounded.Script.on(run_line("0-2", "nft", "b"), bounded.refused(125, conflict))
+        assert run(Images { all: ["b"] }, "nft", [], "") is .Failed { .. }
+    }
+}

@@ -30,16 +30,16 @@ import { remotedControl, socketOf } from "./remoted-control.js";
    remote-access.ts, with a stand-in machine agent whose `remoteStart` writes remoted's config and waits for its uplink,
    as device/remote/remote.ts does. It also measures keystroke-to-echo over the whole path.
 
-   Both binaries are debug builds by default; INTENTIC_NETD_BINARY and INTENTIC_REMOTED_BINARY name others, remoted's
-   still a debug one: the 4002 check shortens its token grace through INTENTIC_REMOTED_TOKEN_GRACE_MS, which a release
-   build ignores. CI's netd-check job builds both and runs this file as its `netd` lane (ci.yml). */
+   Both binaries are the checkout's builds by default; INTENTIC_NETD_BINARY and INTENTIC_REMOTED_BINARY name others,
+   remoted's still an unstamped one: the 4002 check shortens its token grace through INTENTIC_REMOTED_TOKEN_GRACE_MS,
+   which a release ignores. CI's blood-check job builds both and runs this file as its `netd` lane (ci.yml). */
 
 const ROOT = repoRoot(import.meta.url);
-const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(ROOT, "_sandbox/netd/target/debug/intentic-netd");
-const REMOTED = process.env["INTENTIC_REMOTED_BINARY"] ?? join(ROOT, "_devices/remoted/target/debug/intentic-remoted");
+const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(ROOT, "_sandbox/netd/dist-bin/intentic-netd");
+const REMOTED = process.env["INTENTIC_REMOTED_BINARY"] ?? join(ROOT, "_devices/remoted/dist-bin/intentic-remoted-linux-amd64");
 const built = requires(
     existsSync(NETD) && existsSync(REMOTED),
-    `netd's and intentic-remoted's builds at ${NETD} and ${REMOTED} (cargo build in _sandbox/netd and _devices/remoted)`,
+    `netd's and intentic-remoted's builds at ${NETD} and ${REMOTED} (_tools/blood/build.sh linux-x64 netd.main _sandbox/netd/dist-bin/intentic-netd, and build-remoted.sh linux-x64)`,
     { lane: "netd" },
 );
 
@@ -90,7 +90,7 @@ interface UplinkConfig {
     readonly generation: number;
 }
 
-// remoted's status line (its status.rs), as far as this file reads it.
+// remoted's status line (its status.blood), as far as this file reads it.
 const StatusSchema = z.object({
     type: z.literal("status"),
     version: z.string(),

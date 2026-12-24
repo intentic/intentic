@@ -1,0 +1,52 @@
+namespace mobile.listed
+
+priv fn row(id: str, daemon_url: Option<str>) -> mobile.wire.SandboxSummary {
+    mobile.wire.SandboxSummary { id: id.clone(), name: "Workspace", daemon_url: daemon_url.clone(), provided_address: false }
+}
+
+priv fn ids(kept: Kept) -> Vec<str> { [one.id.clone() for one in kept.sandboxes] }
+
+test "the same database replaces the kept list whole" {
+    let held: Vec<mobile.wire.SandboxSummary> = [row("a", .Some("https://a")), row("b", .Some("https://b"))]
+    let kept = merge(held, .Some("db1"), [row("a", .Some("https://a"))], .Some("db1"))
+    assert ids(kept) == ["a"]
+    assert kept.identity == .Some("db1")
+    assert ids(merge(held, .Some("db1"), [], .Some("db1"))) == []
+}
+
+test "another database or an unnamed one keeps what its list lacks" {
+    let held: Vec<mobile.wire.SandboxSummary> = [row("a", .Some("https://a")), row("b", .Some("https://b"))]
+    for identity in [Option<str>.Some("db2"), .None] {
+        let kept = merge(held, .Some("db1"), [], identity)
+        assert ids(kept) == ["a", "b"]
+        // The rows stand on the database they came from, so its next list is still the one that may remove them.
+        assert kept.identity == .Some("db1")
+        assert ids(merge(held, .Some("db1"), [row("c", .Some("https://c"))], identity)) == ["c", "a", "b"]
+    }
+    // A kept list from before identities were kept is confirmed by nothing yet.
+    let first = merge(held, .None, [], .Some("db1"))
+    assert ids(first) == ["a", "b"]
+    assert first.identity is .None
+    let next = merge(first.sandboxes, first.identity, [], .Some("db1"))
+    assert ids(next) == ["a", "b"]
+    assert next.identity is .None
+    let unnamed = merge(held, .None, [], .None)
+    assert ids(unnamed) == ["a", "b"]
+    assert unnamed.identity is .None
+}
+
+test "a list that lacks nothing moves the kept identity" {
+    let held: Vec<mobile.wire.SandboxSummary> = [row("a", .Some("https://a"))]
+    let listed: Vec<mobile.wire.SandboxSummary> = [row("a", .Some("https://a")), row("b", .None)]
+    let moved = merge(held, .Some("db1"), listed.clone(), .Some("db2"))
+    assert ids(moved) == ["a", "b"]
+    assert moved.identity == .Some("db2")
+    assert merge(held, .Some("db1"), listed, .None).identity == .Some("db1")
+}
+
+// A database that adopted a sandbox again lists it under a new id at the same address: one row, the listed one.
+test "a sandbox listed again under another id is not kept twice" {
+    let held: Vec<mobile.wire.SandboxSummary> = [row("old", .Some("https://a")), row("bare", .None)]
+    let kept = merge(held, .Some("db1"), [row("new", .Some("https://a"))], .Some("db2"))
+    assert ids(kept) == ["new", "bare"]
+}

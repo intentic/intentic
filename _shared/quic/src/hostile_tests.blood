@@ -1,0 +1,203 @@
+/// Peers and networks that mean harm: what they send is dropped, answered or ends one connection, and what they make an
+/// endpoint hold has a limit.
+namespace quic
+
+test "noise opens nothing, ends nothing and is hardly answered" (seed: u64) {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config {}, Weather {}, seed)?
+        defer world_free(move w)
+        let noise = pattern(4000, seed)
+        let answered: u64 = 0
+        let out: [u8; 65536] = [0; 65536]
+        for turn in 0..2000 {
+            let at = world_chance(mut w, 2000)
+            let len = world_chance(mut w, 1500)
+            let packet = noise[at..at + len].to_vec()
+            // Half of them pretend to be a version 1 packet with a long header.
+            if turn % 2 == 0 && len > 5 {
+                packet[0] = packet[0] | 0xc0
+                for i in 1..5 { packet[i] = if i == 4 { 1 } else { 0 } }
+            }
+            let segment = 1 + world_chance(mut w, 1500)
+            let now = w.now
+            w.server.receive(packet, segment, CLIENT_AT.with_port(9), SERVER_AT, 0, now)
+            w.client.receive(packet, segment, SERVER_AT, CLIENT_AT, 0, now)
+            while w.server.transmit(mut out, now) is .Some(sent) { if sent.to != CLIENT_AT { answered += sent.bytes } }
+            while w.client.transmit(mut out, now) is .Some(_) {}
+        }
+        assert w.server.is_open(w.at_server)
+        assert w.client.is_open(w.at_client)
+        assert w.server.connections() == 1
+        // Each answer is shorter than what it answers, and there are 256 at once.
+        assert answered <= 256 * 1200
+        assert w.server.counters().resets <= 256
+        assert w.server.memory() < 200_000
+    }
+}
+
+/// Delivers copies of every packet in the air that are cut, lengthened, mixed or written over, before the packet itself.
+priv fn mangle(mut w: World) needs { Native } {
+    for i in 0..w.air.len() {
+        let whole = w.air[i].bytes.clone()
+        let packet = whole.clone()
+        for _ in 0..1 + world_chance(mut w, 8) {
+            if packet.len() == 0 { break }
+            let at = world_chance(mut w, packet.len())
+            match world_chance(mut w, 4) {
+                0 => packet.truncate(at)
+                1 => packet[at] = world_chance(mut w, 256).to_u8()
+                2 => packet.append_copy(whole[at % whole.len()..].to_vec())
+                _ => packet[at] = packet[at] ^ (1u8 << world_chance(mut w, 8).to_u8())
+            }
+        }
+        let from = w.air[i].from
+        let now = w.now
+        if packet == whole { continue }
+        if w.air[i].to_server {
+            w.server.receive(packet, packet.len() + 1, from, SERVER_AT, 0, now)
+        } else {
+            w.client.receive(packet, packet.len() + 1, from, CLIENT_AT, 0, now)
+        }
+    }
+}
+
+test "packets that are changed on their way change nothing" (seed: u64) {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, seed)?
+        defer world_free(move w)
+        world_serve(mut w, "server", Config {})?
+        w.at_client = world_dial(mut w, "root", "localhost", Config {})?
+        let data = pattern(60_000, seed)
+        let sent: u64 = 0
+        let got: Vec<u8> = []
+        let done = false
+        for _ in 0..4000 {
+            while w.client.poll() is .Some(event) {
+                match event {
+                    .Connected { conn } => {
+                        let stream = w.client.open(conn, true)?
+                        sent = feed(mut w.client, conn, stream, data, 0)?
+                    }
+                    .Stream { conn, stream, change } if change.writable => sent = feed(mut w.client, conn, stream, data, sent)?
+                    .Closed { ending, .. } => assert ending == Ending.Reset
+                    _ => {}
+                }
+            }
+            while w.server.poll() is .Some(event) {
+                if event is .Stream { conn, stream, change } && change.readable {
+                    if drain(mut w.server, conn, stream, mut got)? == End.Finished { done = true }
+                }
+            }
+            if done { break }
+            if world_send(mut w) { mangle(mut w) }
+            let _ = world_wait(mut w, NEVER)
+        }
+        assert done
+        assert got == data
+    }
+}
+
+test "hellos from everywhere take up no more than the handshakes allowed" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits { handshakes: 20 }, Weather {}, 1)?
+        defer world_free(move w)
+        world_serve(mut w, "server", Config {})?
+        for _ in 0..300 { let _ = world_dial(mut w, "root", "localhost", Config {})? }
+        let _ = world_send(mut w)
+        for i in 0..w.air.len() { w.air[i].from = CLIENT_AT.with_port((1000 + i / 2).to_u16()) }
+        let count = w.air.len()
+        assert count == 600
+        world_land(mut w)
+        assert w.server.connections() == 20
+        assert w.server.counters().accepted == 20
+        assert w.server.counters().retries == 560
+        assert w.server.memory() < 20 * 200_000
+        // They say no more, and are forgotten.
+        w.cut = true
+        w.air.clear()
+        let _ = world_run(mut w, 20 * SECOND, { _, at_server, _ =>
+            assert !at_server
+            false
+        })
+        assert w.server.connections() == 0
+        assert w.server.memory() == 0
+    }
+}
+
+test "connections that nobody reads share the memory there is, and those that take little go on" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let limits = Limits { memory: 3_000_000 }
+        let config = Config { stream_window: 2_000_000, window: 2_000_000 }
+        let w = joined(limits, config, Weather {}, 1)?
+        defer world_free(move w)
+        let greedy: Vec<Conn> = []
+        for _ in 0..4 { greedy.push(world_dial(mut w, "root", "localhost", config)?) }
+        let shaken: u64 = 0
+        assert world_run(mut w, 5 * SECOND, { _, at_server, event =>
+            if event is .Connected { .. } && !at_server { shaken += 1 }
+            shaken == 4
+        })
+        let data = pattern(2_000_000, 1)
+        let sent: Map<Conn, u64> = Map.new()
+        for conn in greedy {
+            let stream = w.client.open(conn, true)?
+            sent.insert(conn, feed(mut w.client, conn, stream, data, 0)?)
+        }
+        let _ = world_run(mut w, 10 * SECOND, { mut w, at_server, event =>
+            if event is .Stream { conn, stream, change } && !at_server && change.writable {
+                sent.insert(conn, feed(mut w.client, conn, stream, data, sent.get_cloned(conn) ?? 0)?)
+            }
+            false
+        })?
+        assert w.server.counters().shed > 0
+        assert w.server.memory() >= 3_000_000
+        // The last datagram may go over it.
+        assert w.server.memory() < 3_300_000
+        let stream = w.client.open(w.at_client, true)?
+        let small = pattern(20_000, 2)
+        let _ = feed(mut w.client, w.at_client, stream, small, 0)?
+        let got: Vec<u8> = []
+        assert world_run(mut w, 10 * SECOND, { mut w, at_server, event =>
+            if event is .Stream { conn, stream, change } && at_server && conn == w.at_server && change.readable {
+                return drain(mut w.server, conn, stream, mut got)? == End.Finished
+            }
+            false
+        })?
+        assert got == small
+    }
+}
+
+test "goodbyes are kept for few, and for a moment" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, 1)?
+        defer world_free(move w)
+        world_serve(mut w, "server", Config {})?
+        for _ in 0..40 { let _ = world_dial(mut w, "root", "localhost", Config {})? }
+        let there: Vec<Conn> = []
+        assert world_run(mut w, 5 * SECOND, { _, at_server, event =>
+            if at_server && event is .Connected { conn } { there.push(conn) }
+            there.len() == 40
+        })
+        w.server.close_all(1001, b"going away", w.now)
+        assert w.server.connections() == 0
+        assert w.server.memory() == 0
+        assert w.server.lingering == 40
+        let ended: u64 = 0
+        assert world_run(mut w, 5 * SECOND, { _, _, event =>
+            if event is .Closed { ending, .. } {
+                assert ending == Ending.Application { code: 1001, reason: "going away" }
+                ended += 1
+            }
+            ended == 40
+        })
+        let _ = world_run(mut w, 5 * SECOND, { _, _, _ => false })
+        assert w.server.lingering == 0
+        assert w.server.next_timeout() is .None
+        assert w.client.next_timeout() is .None
+        // A slot that is used again has another name.
+        let _ = world_dial(mut w, "root", "localhost", Config {})?
+        assert world_run(mut w, 5 * SECOND, { _, at_server, event => at_server && event is .Connected { .. } })
+        for conn in there { assert !w.server.is_open(conn) }
+        assert w.server.connections() == 1
+    }
+}

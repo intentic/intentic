@@ -1,0 +1,316 @@
+/// The one thing every encoder's sequence parameter set must say, whatever library wrote it: nothing is reordered.
+///
+/// castd's encoders never reorder, but only a `bitstream_restriction` in the SPS's VUI tells a decoder so. Without one a
+/// decoder that follows the standard assumes the worst its level allows and keeps that many decoded pictures back before
+/// it shows the first: Chromium's hardware decoders (D3D11, VA-API, VideoToolbox) hold a full picture buffer
+/// (`H264Decoder::UpdateMaxNumReorderFrames`), and on a screen that then stands still the last pictures never come out.
+/// WebRTC writes the restriction into every SPS it sends or receives for this reason (its `SpsVuiRewriter`); WebCodecs
+/// decodes what the socket brings as it is. x264, openh264, the VA-API encoder and Intel's Media Foundation encoder write
+/// it themselves and NVENC does not; another vendor's does as it chose. So the pipeline puts every keyframe through
+/// [[unreordered]], which leaves what already says so as it was.
+namespace cast.sps
+
+/// Bits, most significant first.
+pub struct Bits {
+    priv bytes: Vec<u8>
+    priv bit: u32
+}
+
+pub fn Bits.new() -> Bits { Bits { bytes: [], bit: 0 } }
+
+/// The low `n` bits of `v`.
+pub fn Bits.u(mut b: Bits, n: u32, v: u32) {
+    for k in 0..n {
+        if b.bit == 0 { b.bytes.push(0) }
+        if ((v >> (n - 1 - k)) & 1) == 1 {
+            let last: u64 = b.bytes.len() - 1
+            b.bytes[last] = b.bytes[last] | (0x80u8 >> b.bit.to_u8())
+        }
+        b.bit = (b.bit + 1) % 8
+    }
+}
+
+pub fn Bits.flag(mut b: Bits, on: bool) { b.u(1, if on { 1 } else { 0 }) }
+
+/// Unsigned Exp-Golomb.
+pub fn Bits.ue(mut b: Bits, v: u32) {
+    let coded: u64 = v.to_u64() + 1
+    let len: u32 = (64 - coded.leading_zeros()).to_u32()
+    b.u(len - 1, 0)
+    for k in 0..len { b.u(1, ((coded >> (len - 1 - k).to_u64()) & 1).to_u32()) }
+}
+
+/// Signed Exp-Golomb.
+pub fn Bits.se(mut b: Bits, v: i32) {
+    let wide: i64 = v.to_i64()
+    b.ue(if wide > 0 { (2 * wide - 1).to_u32() } else { (-2 * wide).to_u32() })
+}
+
+/// The bytes, ended by the RBSP's stop bit and the zeros to the byte boundary.
+pub fn Bits.trailing(move b: Bits) -> Vec<u8> {
+    let whole: Bits = move b
+    whole.u(1, 1)
+    while whole.bit != 0 { whole.u(1, 0) }
+    whole.bytes
+}
+
+/// One NAL unit, Annex B: a 4-byte start code, the header, and the RBSP with emulation prevention bytes.
+pub fn nal(nal_ref_idc: u8, nal_type: u8, rbsp: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = [0, 0, 0, 1, (nal_ref_idc << 5) | nal_type]
+    let zeros: u64 = 0
+    for b in rbsp {
+        if zeros >= 2 && b <= 3 {
+            out.push(3)
+            zeros = 0
+        }
+        out.push(b)
+        zeros = if b == 0 { zeros + 1 } else { 0 }
+    }
+    out
+}
+
+/// A bitstream restriction that says no picture waits for a later one, `refs` being the pictures a decoder keeps to
+/// predict from.
+pub fn put_unreordered(mut b: Bits, refs: u32) {
+    b.flag(true) // bitstream_restriction_flag
+    b.flag(true) // motion_vectors_over_pic_boundaries_flag
+    b.ue(0) // max_bytes_per_pic_denom
+    b.ue(0) // max_bits_per_mb_denom
+    b.ue(15) // log2_max_mv_length_horizontal
+    b.ue(15) // log2_max_mv_length_vertical
+    b.ue(0) // max_num_reorder_frames: shown as decoded
+    b.ue(refs) // max_dec_frame_buffering
+}
+
+/// The RBSP of a NAL unit: its bytes after the header, without the emulation prevention bytes.
+priv fn rbsp_of(unit: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(unit.len())
+    let zeros: u64 = 0
+    for i in 1..unit.len() {
+        let b: u8 = unit[i]
+        if zeros >= 2 && b == 3 {
+            zeros = 0
+            continue
+        }
+        out.push(b)
+        zeros = if b == 0 { zeros + 1 } else { 0 }
+    }
+    out
+}
+
+/// The SPS ends before what it says it holds.
+@derive(Copy)
+priv enum Short { End }
+
+/// Where the next bit is read, most significant first.
+@derive(Copy)
+priv struct Reader { pos: u64 }
+
+priv fn Reader.u(mut r: Reader, data: [u8], n: u32) -> u32 fails { Short } {
+    let v: u32 = 0
+    for _ in 0..n {
+        let at: u64 = r.pos / 8
+        if at >= data.len() { fail .End }
+        v = (v << 1) | ((data[at] >> (7 - r.pos % 8).to_u8()) & 1).to_u32()
+        r.pos += 1
+    }
+    v
+}
+
+priv fn Reader.flag(mut r: Reader, data: [u8]) -> bool fails { Short } { r.u(data, 1)? == 1 }
+
+priv fn Reader.ue(mut r: Reader, data: [u8]) -> u32 fails { Short } {
+    let zeros: u32 = 0
+    while !r.flag(data)? {
+        zeros += 1
+        if zeros > 31 { fail .End }
+    }
+    (1u32 << zeros) - 1 + r.u(data, zeros)?
+}
+
+/// Reads past `n` values; a signed one's sign and size are the same bits either way.
+priv fn Reader.skip_ue(mut r: Reader, data: [u8], n: u32) fails { Short } {
+    for _ in 0..n { let _ = r.ue(data)? }
+}
+
+priv fn Reader.se(mut r: Reader, data: [u8]) -> i64 fails { Short } {
+    let v: i64 = r.ue(data)?.to_i64()
+    if v % 2 == 1 { (v + 1) / 2 } else { -(v / 2) }
+}
+
+priv fn Reader.scaling_list(mut r: Reader, data: [u8], size: u32) fails { Short } {
+    let last: i64 = 8
+    let next: i64 = 8
+    for _ in 0..size {
+        if next != 0 { next = (last + r.se(data)? + 256) % 256 }
+        if next != 0 { last = next }
+    }
+}
+
+priv fn Reader.hrd(mut r: Reader, data: [u8]) fails { Short } {
+    let count: u32 = r.ue(data)?.saturating_add(1)
+    let _ = r.u(data, 8)? // bit_rate_scale, cpb_size_scale
+    for _ in 0..std.num.min(count, 32u32) {
+        r.skip_ue(data, 2)?
+        let _ = r.u(data, 1)?
+    }
+    let _ = r.u(data, 20)? // four 5-bit lengths
+}
+
+/// Where an SPS says, or would say, how pictures are reordered.
+@derive(Copy)
+priv struct Reordering {
+    /// The bit `vui_parameters_present_flag` is at.
+    vui: u64
+    /// The bit `bitstream_restriction_flag` is at; None in an SPS without a VUI.
+    restriction: Option<u64>
+    /// `max_num_ref_frames`.
+    refs: u32
+    /// `max_num_reorder_frames` and `max_dec_frame_buffering`, where a restriction gives them.
+    said: Option<Said>
+}
+
+@derive(Copy)
+priv struct Said { reorder: u32, buffered: u32 }
+
+/// Whether an SPS of this profile says its chroma format and scaling lists.
+priv fn is_high(profile: u32) -> bool {
+    match profile {
+        44 | 83 | 86 | 100 | 110 | 118 | 122 | 128 | 134 | 135 | 138 | 139 | 244 => true,
+        _ => false,
+    }
+}
+
+priv fn reordering(data: [u8]) -> Reordering fails { Short } {
+    let r: Reader = Reader { pos: 0 }
+    let profile: u32 = r.u(data, 8)?
+    let _ = r.u(data, 16)? // constraint flags, level_idc
+    let _ = r.ue(data)? // seq_parameter_set_id
+    if is_high(profile) {
+        let chroma: u32 = r.ue(data)?
+        if chroma == 3 { let _ = r.u(data, 1)? } // separate_colour_plane_flag
+        r.skip_ue(data, 2)? // bit depths
+        let _ = r.u(data, 1)? // qpprime_y_zero_transform_bypass_flag
+        if r.flag(data)? {
+            for i in 0..(if chroma == 3 { 12u32 } else { 8u32 }) {
+                if r.flag(data)? { r.scaling_list(data, if i < 6 { 16 } else { 64 })? }
+            }
+        }
+    }
+    let _ = r.ue(data)? // log2_max_frame_num_minus4
+    match r.ue(data)? {
+        0 => r.skip_ue(data, 1)?, // log2_max_pic_order_cnt_lsb_minus4
+        1 => {
+            let _ = r.u(data, 1)? // delta_pic_order_always_zero_flag
+            r.skip_ue(data, 2)?
+            let cycle: u32 = r.ue(data)?
+            r.skip_ue(data, std.num.min(cycle, 255u32))?
+        }
+        _ => {}
+    }
+    let refs: u32 = r.ue(data)?
+    let _ = r.u(data, 1)? // gaps_in_frame_num_value_allowed_flag
+    r.skip_ue(data, 2)? // the size in macroblocks
+    if !r.flag(data)? { let _ = r.u(data, 1)? } // mb_adaptive_frame_field_flag
+    let _ = r.u(data, 1)? // direct_8x8_inference_flag
+    if r.flag(data)? { r.skip_ue(data, 4)? } // the crop
+    let vui: u64 = r.pos
+    if !r.flag(data)? { return Reordering { vui, restriction: .None, refs, said: .None } }
+    if r.flag(data)? && r.u(data, 8)? == 255 { let _ = r.u(data, 32)? } // a sample aspect ratio of its own
+    if r.flag(data)? { let _ = r.u(data, 1)? } // overscan_appropriate_flag
+    if r.flag(data)? {
+        let _ = r.u(data, 4)? // video_format, video_full_range_flag
+        if r.flag(data)? { let _ = r.u(data, 24)? } // primaries, transfer, matrix
+    }
+    if r.flag(data)? { r.skip_ue(data, 2)? } // where chroma is sampled
+    if r.flag(data)? {
+        // The timing.
+        let _ = r.u(data, 32)?
+        let _ = r.u(data, 32)?
+        let _ = r.u(data, 1)?
+    }
+    let nal_hrd: bool = r.flag(data)?
+    if nal_hrd { r.hrd(data)? }
+    let vcl_hrd: bool = r.flag(data)?
+    if vcl_hrd { r.hrd(data)? }
+    if nal_hrd || vcl_hrd { let _ = r.u(data, 1)? } // low_delay_hrd_flag
+    let _ = r.u(data, 1)? // pic_struct_present_flag
+    let restriction: u64 = r.pos
+    let said: Option<Said> = .None
+    if r.flag(data)? {
+        let _ = r.u(data, 1)?
+        r.skip_ue(data, 4)?
+        let reorder: u32 = r.ue(data)?
+        said = .Some(Said { reorder, buffered: r.ue(data)? })
+    }
+    Reordering { vui, restriction: .Some(restriction), refs, said }
+}
+
+/// `sps` (one NAL unit without its start code) saying that nothing is reordered, Annex B; None where it says so already.
+priv fn rewritten(sps: [u8]) -> Option<Vec<u8>> fails { Short } {
+    let data: Vec<u8> = rbsp_of(sps)
+    let at: Reordering = reordering(data)?
+    let refs: u32 = at.refs
+    if at.said is .Some(said) {
+        if said.reorder == 0 { return .None }
+        refs = std.num.max(refs, said.buffered)
+    }
+    let b: Bits = Bits.new()
+    let from: Reader = Reader { pos: 0 }
+    for _ in 0..at.restriction ?? at.vui { b.flag(from.flag(data)?) }
+    if at.restriction is .None {
+        b.flag(true) // vui_parameters_present_flag
+        // No aspect ratio, overscan, signal type, chroma place, timing, either HRD or picture structure.
+        b.u(8, 0)
+    }
+    put_unreordered(mut b, refs)
+    .Some(nal((sps[0] >> 5) & 3, 7, b.trailing()))
+}
+
+/// Makes the parameter sets in the Annex B access unit that starts at `from` in `out` say that no picture is reordered, so
+/// a decoder shows each one as it decodes it. Only an SPS that does not say so changes; every other byte stays. One that
+/// cannot be read is left as the encoder wrote it.
+pub fn unreordered(mut out: std.bytes.Bytes, from: u64) {
+    // Parameter sets come before the first slice, which is most of the unit: nothing past it is looked at.
+    let sets: Vec<u8> = out.view_range(from, from + parameter_sets_end(out.view_range(from, out.len()))).to_vec()
+    let done: std.bytes.Bytes = std.bytes.Bytes.new()
+    let kept: u64 = 0
+    for n in cast.mp4.nals(sets) {
+        if (sets[n.from] & 0x1f) != 7 { continue }
+        let .Some(sps) = (try rewritten(sets[n.from..n.to])).ok() ?? .None else { continue }
+        // The three-byte start code before the unit, and the zero that makes it four where there is one.
+        let code: u64 = if n.from >= 4 && sets[n.from - 4] == 0 { 4 } else { 3 }
+        done.push_bytes(sets[kept..n.from - code])
+        done.push_bytes(sps)
+        kept = n.to
+    }
+    if kept == 0 { return }
+    done.push_bytes(out.view_range(from + kept, out.len()))
+    out.truncate(from)
+    out.push_bytes(done.view_of())
+}
+
+/// Where the first slice's start code begins, or the end of `au` without one.
+priv fn parameter_sets_end(au: [u8]) -> u64 {
+    let i: u64 = 0
+    while i + 4 <= au.len() {
+        if au[i] == 0 && au[i + 1] == 0 && au[i + 2] == 1 {
+            let kind: u8 = au[i + 3] & 0x1f
+            if kind >= 1 && kind <= 5 { return i }
+        }
+        i += 1
+    }
+    au.len()
+}
+
+/// The reordering an Annex B stream's first SPS declares: `max_num_reorder_frames`, or None where it says nothing and a
+/// decoder must assume the most its level allows.
+pub fn declared_reorder(au: [u8]) -> Option<u32> {
+    for n in cast.mp4.nals(au) {
+        if (au[n.from] & 0x1f) != 7 { continue }
+        let .Some(at) = (try reordering(rbsp_of(au[n.from..n.to]))).ok() else { return .None }
+        let .Some(said) = at.said else { return .None }
+        return .Some(said.reorder)
+    }
+    .None
+}

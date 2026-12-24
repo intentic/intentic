@@ -10,7 +10,7 @@ import { freeScreensLeft, freeWithServer } from "./screen-memory.js";
 // accounts; ships with the browser capability, so an unconnected sandbox has none.
 
 // A browser's screen: the largest a viewer's box × pixel ratio may make it, since castd resizes it to the viewer with
-// RandR, which on Xvfb only ever shrinks the screen it started with (castd's screen.rs). A 1920×1200 pane at a ratio of 2.
+// RandR, which on Xvfb only ever shrinks the screen it started with (castd's resizer.blood). A 1920×1200 pane at a ratio of 2.
 export const CAST_SCREEN_WIDTH = 3840;
 export const CAST_SCREEN_HEIGHT = 2400;
 // A browser window's size before any viewer has asked for one.

@@ -1,0 +1,201 @@
+/// WHAT THE PAIRING PAGE ANSWERS: three routes over plain HTTP/1.1. `GET /` draws the page, `POST /pair` takes `code=…` as a
+/// browser's form sends it, `GET /status` answers JSON. No socket is in here: [[ic.os.pair.desk]] moves the bytes.
+///
+/// The page takes the code that decides whose sandbox this machine becomes, so it answers only to the names the machine has
+/// on the network (an IP address, `intentic.local`, its own host name): a page elsewhere that points a name of its own at
+/// this address (DNS rebinding) is turned away, and so is a form posted from another site's page.
+namespace ic.os.pair.http
+
+/// The most of a request's head that is read.
+const HEAD_MAX: u64 = 16 * 1024
+/// The most of a body that is read: a form with one field.
+const BODY_MAX: u64 = 8 * 1024
+
+/// A request as the routes read it.
+@derive(Eq, Show)
+pub struct Request {
+    method: str
+    path: str
+    host: Option<str> = .None
+    origin: Option<str> = .None
+    body: str = ""
+}
+
+/// One visitor's bytes on their way to a request.
+pub struct Heard {
+    bytes: Vec<u8> = []
+    /// How much of a head without an end was looked at.
+    searched: u64 = 0
+    /// The head once it is there, where the body begins and how long it is.
+    head: Option<Request> = .None
+    body_at: u64 = 0
+    body_len: u64 = 0
+}
+
+/// That was no request the page understands, or too much of one.
+@derive(Copy, Eq, Show)
+pub struct Bad {}
+
+/// Takes what came. `.None` while there is more to come.
+pub fn Heard.take(mut h: Heard, bytes: [u8]) -> Option<Request> fails { Bad } {
+    let most = HEAD_MAX + 4 + BODY_MAX
+    h.bytes.push_bytes(bytes[..std.num.min(bytes.len(), most.saturating_sub(h.bytes.len()))])
+    if h.head is .None {
+        let .Some(end) = ic.sandbox.lan_door.request.end_of_head(h.bytes, h.searched) else {
+            h.searched = h.bytes.len()
+            if h.bytes.len() >= HEAD_MAX + 4 { fail Bad {} }
+            return .None
+        }
+        if end > HEAD_MAX + 4 { fail Bad {} }
+        let (request, body_len) = parsed_head(h.bytes[..end - 4])?
+        if body_len > BODY_MAX { fail Bad {} }
+        h.head = .Some(request)
+        h.body_at = end
+        h.body_len = body_len
+    }
+    if h.bytes.len() - h.body_at < h.body_len { return .None }
+    let .Some(request) = h.head.clone() else { return .None }
+    .Some(Request { body: std.text.from_utf8_lossy(h.bytes[h.body_at..h.body_at + h.body_len]), ..request })
+}
+
+/// The request line and the headers the routes read, from a request's head without its blank line, and how long a body
+/// follows. A second `Host`, `Origin` or `Content-Length` could be read either way and is refused.
+fn parsed_head(head: [u8]) -> (Request, u64) fails { Bad } {
+    let got = try std.text.from_utf8_slice(head)
+    let .Ok(text) = got else { fail Bad {} }
+    let lines = text.split("\r\n")
+    let first = lines[0].split(" ")
+    if first.len() < 3 || !first[2].starts_with("HTTP/1.") { fail Bad {} }
+    let target = first[1].clone()
+    let request = Request { method: first[0].clone(), path: target[..target.find("?") ?? target.len()].clone() }
+    let length: Option<u64> = .None
+    for line in lines[1..] {
+        let .Ok(colon) = try line.find(":") else { continue }
+        let value = line[colon + 1..].trim().clone()
+        match line[..colon].trim().ascii_lower_str() {
+            "host" => {
+                if request.host is .Some { fail Bad {} }
+                request.host = .Some(value)
+            },
+            "origin" => {
+                if request.origin is .Some { fail Bad {} }
+                request.origin = .Some(value)
+            },
+            "content-length" => {
+                let digits = std.bytes.of_str(value).all({ b => std.text.is_ascii_digit(b) })
+                if length is .Some || !digits { fail Bad {} }
+                let .Some(bytes) = ic.util.number(value) else { fail Bad {} }
+                length = .Some(bytes)
+            },
+            _ => (),
+        }
+    }
+    (request, length ?? 0)
+}
+
+/// One field of an `application/x-www-form-urlencoded` body, decoded.
+fn form_value(body: str, key: str) -> Option<str> {
+    for pair in body.split("&") {
+        let at = pair.find("=") ?? pair.len()
+        if decoded(pair[..at]) == key { return .Some(decoded(pair[std.num.min(at + 1, pair.len())..])) }
+    }
+    .None
+}
+
+/// `+` as a space and `%XX` as its byte; a `%` without two hex digits behind it stays as it is.
+priv fn decoded(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<u8> = Vec.with_capacity(bytes.len())
+    let at = 0u64
+    while at < bytes.len() {
+        if bytes[at] == '+' {
+            out.push(' ')
+        } else if bytes[at] == '%' && at + 2 < bytes.len() && hex(bytes[at + 1]) is .Some(high) && hex(bytes[at + 2]) is .Some(low) {
+            out.push(high * 16 + low)
+            at += 2
+        } else {
+            out.push(bytes[at])
+        }
+        at += 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn hex(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
+    if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
+    .None
+}
+
+/// Whether a request's `Host` names this machine: an IPv4 address, `localhost`, `intentic.local`, or the machine's own host
+/// name (with or without `.local`), each with or without a port.
+fn is_ours(host: Option<str>, hostname: str) -> bool {
+    let .Some(said) = host else { return false }
+    let name = said.ascii_lower_str()
+    if (try name.rfind(":")) is .Ok(colon) && std.bytes.of_str(name[colon + 1..]).all({ b => b >= '0' && b <= '9' }) {
+        name = name[..colon].clone()
+    }
+    let own = ic.util.trimmed(hostname).ascii_lower_str()
+    (try std.sys.Ipv4Addr.parse(name)).is_ok() || name == "localhost" || name == "intentic.local"
+        || own.len() > 0 && (name == own || name == "$own.local")
+}
+
+/// Whether a form came from this page: a browser names the page it posted from in `Origin`, and one from another site names
+/// that site. No `Origin` at all is a client that is no browser, which no other page can drive.
+fn is_from_here(request: Request) -> bool {
+    let .Some(origin) = request.origin else { return true }
+    let .Some(host) = request.host else { return false }
+    origin.eq_ignore_ascii_case("http://$host")
+}
+
+/// An HTTP/1.1 answer that closes the connection.
+fn response(status: str, content_type: str, extra: str, body: str) -> Vec<u8> {
+    std.bytes.of_str("HTTP/1.1 $status\r\nContent-Type: $content_type\r\nContent-Length: ${body.len()}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'\r\n$extra\r\n$body")
+}
+
+const HTML: str = "text/html; charset=utf-8"
+const TEXT: str = "text/plain; charset=utf-8"
+
+pub fn not_understood() -> Vec<u8> { response("400 Bad Request", TEXT, "", "That was not a request this page understands.\n") }
+
+/// The answer to one request. Only a `POST /pair` with a code changes anything: it claims the one attempt.
+pub fn answer(request: Request, hostname: str, mut state: ic.os.pair.page.State) -> Vec<u8> {
+    let reply = routed(request, hostname, mut state)
+    if request.method == "HEAD" {
+        reply.truncate(ic.sandbox.lan_door.request.end_of_head(reply, 0) ?? reply.len())
+    }
+    reply
+}
+
+priv fn routed(request: Request, hostname: str, mut state: ic.os.pair.page.State) -> Vec<u8> {
+    if !is_ours(request.host, hostname) {
+        return response("421 Misdirected Request", TEXT, "", "Open this page by the machine's address.\n")
+    }
+    let reads = request.method == "GET" || request.method == "HEAD"
+    let posts = request.method == "POST"
+    match request.path {
+        "/" if reads => response("200 OK", HTML, "", ic.os.pair.page.drawn(state, .None)),
+        "/status" if reads => response("200 OK", "application/json", "", jsonx.encode(ic.os.pair.page.status(state))),
+        "/pair" if posts && !is_from_here(request) => {
+            response("403 Forbidden", TEXT, "", "A setup code is taken only from this machine's own page.\n")
+        },
+        "/pair" if posts => paired(request, mut state),
+        "/" | "/status" | "/pair" => response("405 Method Not Allowed", TEXT, "", "Not here.\n"),
+        _ => response("404 Not Found", TEXT, "", "Not here.\n"),
+    }
+}
+
+priv fn paired(request: Request, mut state: ic.os.pair.page.State) -> Vec<u8> {
+    let .Some(code) = ic.os.pair.code.setup_code(form_value(request.body, "code") ?? "") else {
+        let notice = "No setup code was found in that. Paste the code (letters and digits) or the whole setup command."
+        return response("400 Bad Request", HTML, "", ic.os.pair.page.drawn(state, .Some(notice)))
+    }
+    match state.claim(code, "this page") {
+        .Accepted | .Done => response("303 See Other", TEXT, "Location: /\r\n", "Pairing.\n"),
+        .Busy => {
+            let notice = "A code is being tried already; wait for it to finish."
+            response("409 Conflict", HTML, "", ic.os.pair.page.drawn(state, .Some(notice)))
+        },
+    }
+}

@@ -1,0 +1,295 @@
+namespace relay
+
+priv const PATIENCE: Option<u64> = .Some(10_000_000_000)
+
+@derive(Copy, Eq, Show)
+priv enum Part { Door, Origin, Client, Near, Far, Wire }
+
+/// A client, the hop that relays for it, and the server behind that, each on TCP connections in one loop.
+linear struct Hop {
+    l: reactor.Loop<Part, u64>
+    client: reactor.Stream
+    far: reactor.Stream
+    near: Option<reactor.Stream>
+    events: Vec<reactor.Event<Part, u64>>
+    /// What the client has received, and the last answer it had.
+    got: std.bytes.Bytes
+    answer: Option<reactor.http1.Response>
+    /// Whether the hop still passes `far`'s answers on.
+    relaying: bool
+    client_broken: bool
+    origin_broken: bool
+    exchanged: bool
+    /// The connection to the server behind is through with its exchange, and takes another.
+    reusable: bool
+    near_closed: bool
+    /// The server behind has a request it does not answer.
+    waiting: bool
+}
+
+fn address(port: u16) -> reactor.Address { .Ip { addr: std.sys.SocketAddr.localhost(port) } }
+
+/// `near_two` and `far_two` say on which side of the hop HTTP/2 is spoken, where it is HTTP/1.1 otherwise.
+fn Hop.open(near_two: bool = false, far_two: bool = false) -> Hop needs { reactor.System } fails { reactor.Failed } {
+    let l: reactor.Loop<Part, u64> = reactor.Loop.open<Part, u64>(reactor.Config { linger: 20_000_000 })?
+    let ports: (u16, u16) = try {
+        let origin: reactor.Listener = l.listen(address(0), .Origin, reactor.ListenOptions {})?
+        let door: reactor.Listener = l.listen(address(0), .Door, reactor.ListenOptions {})?
+        (l.port_of(origin), l.port_of(door))
+    } catch {
+        reactor.Failed { kind } => {
+            l.shut()
+            fail reactor.Failed { kind }
+        },
+    }
+    let far: reactor.Stream = asker(mut l, ports.0, .Far, far_two)
+    let client: reactor.Stream = asker(mut l, ports.1, .Client, near_two)
+    Hop {
+        l: move l, client, far, near: .None, events: [], got: std.bytes.Bytes.new(), answer: .None, relaying: true, client_broken: false,
+        origin_broken: false, exchanged: false, reusable: false, near_closed: false, waiting: false,
+    }
+}
+
+/// A stream to ask one thing on: a connection of its own, or an exchange on one.
+priv fn asker(mut l: reactor.Loop<Part, u64>, port: u16, who: Part, two: bool) -> reactor.Stream needs { reactor.System } {
+    let connection: reactor.Stream = l.connect(address(port), if two { .Wire } else { who }, 5_000_000_000)
+    if two {
+        l.speak_http2(connection, reactor.http2.ClientOptions { https: false })
+        return l.open_stream(connection, who) ?? reactor.Stream.none()
+    }
+    l.speak_http(connection, reactor.http1.Limits {})
+    connection
+}
+
+fn Hop.shut(move h: Hop) needs { reactor.System } {
+    let Hop { l, .. } = move h
+    l.shut()
+}
+
+/// The server behind: `upgrade: echo` is taken up and echoed, `/cut` breaks off in the middle, `/wait` never answers, and
+/// anything else is told what it asked.
+priv fn Hop.serve(mut h: Hop, stream: reactor.Stream, request: reactor.http1.Request) needs { reactor.System } fails { reactor.http1.BadField } {
+    if request.headers.text("upgrade") == .Some("echo") {
+        let answer: reactor.http1.Response = reactor.http1.Response.new(101)
+        answer.headers.add("connection", "upgrade")?
+        answer.headers.add("upgrade", "echo")?
+        let _ = h.l.respond(stream, answer)
+        h.l.pipe(stream, stream, .Shared)
+        return
+    }
+    if request.target == "/wait" {
+        h.waiting = true
+        return
+    }
+    let answer: reactor.http1.Response = reactor.http1.Response.new(200)
+    answer.headers.add("keep-alive", "timeout=5")?
+    answer.headers.add("x-seen", request.headers.get("host") ?? b"-")?
+    if request.target == "/cut" {
+        answer.body = .Sized { bytes: 100 }
+        let _ = h.l.respond(stream, answer)
+        let _ = h.l.write(stream, "some")
+        h.l.close(stream)
+        return
+    }
+    let _ = h.l.reply(stream, answer, "${request.method} ${request.target}")
+}
+
+priv fn Hop.turn(mut h: Hop) needs { reactor.System } fails { reactor.Failed, reactor.http1.BadField } {
+    h.l.wait(mut h.events, PATIENCE)?
+    assert h.events.len() > 0
+    let all: Vec<reactor.Event<Part, u64>> = std.mem.take(mut h.events)
+    for event in move all {
+        match move event {
+            .Accepted { who, stream } => {
+                h.l.rename(stream, if who == .Door { .Near } else { .Origin })
+                h.l.serve_any_http(stream, reactor.http1.ServerOptions {}, reactor.http2.ServerOptions {})
+            },
+            .Request { who: .Near, stream, request } => {
+                h.near = .Some(stream)
+                for_next_hop(mut request.headers, request.is_upgrade())
+                assert ask(mut h.l, stream, h.far, request)
+            },
+            .Request { stream, request, .. } => h.serve(stream, request)?,
+            .Response { who: .Far, stream, response } => if h.near is .Some(near) && h.relaying { let _ = answer(mut h.l, near, stream, response) },
+            .Response { response, .. } => h.answer = .Some(response),
+            .Readable { who: .Client, stream } => { let _ = h.l.read(stream, mut h.got) },
+            .Exchanged { who: .Client, .. } => h.exchanged = true,
+            .Exchanged { who: .Far, reusable, .. } => h.reusable = reusable,
+            .Closed { who: .Near, .. } => h.near_closed = true,
+            .Closed { who: .Client, cause: .Some(_), .. } => h.client_broken = true,
+            .Closed { who: .Origin, cause: .Some(_), .. } => h.origin_broken = true,
+            _ => (),
+        }
+    }
+}
+
+test "a plain request is answered with its hop-by-hop fields gone" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let h: Hop = Hop.open()?
+        defer h.shut()
+        let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/files?x=1")
+        request.headers.add("host", "sandbox-abcdef012345.sbx.test")?
+        // Twice, on the same two connections.
+        for _ in 0..2 {
+            h.exchanged = false
+            h.got.clear()
+            assert h.l.ask(h.client, request)
+            while !h.exchanged { h.turn()? }
+            let .Some(answer) = h.answer else { assert false }
+            assert answer.status == 200
+            assert !answer.headers.has("connection")
+            assert !answer.headers.has("keep-alive")
+            assert answer.headers.text("x-seen") == .Some("sandbox-abcdef012345.sbx.test")
+            assert h.got == b"GET /files?x=1"
+        }
+    }
+}
+
+test "an answer to HEAD says how long the body would be and has none" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let h: Hop = Hop.open()?
+        defer h.shut()
+        assert h.l.ask(h.client, reactor.http1.Request.new("HEAD", "/files"))
+        while !h.exchanged { h.turn()? }
+        let .Some(answer) = h.answer else { assert false }
+        assert answer.headers.text("content-length") == .Some("11")
+        assert h.got.len() == 0
+        assert h.l.is_idle(h.client)
+    }
+}
+
+test "an upgrade is spliced once the far side answers 101" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let h: Hop = Hop.open()?
+        defer h.shut()
+        let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/ws")
+        request.headers.add("connection", "Upgrade")?
+        request.headers.add("upgrade", "echo")?
+        assert h.l.ask(h.client, request)
+        while h.answer is .None { h.turn()? }
+        let .Some(answer) = h.answer else { assert false }
+        assert answer.status == 101
+        assert answer.headers.text("upgrade") == .Some("echo")
+        assert h.l.write(h.client, "ping") == 4
+        while h.got.len() < 4 { h.turn()? }
+        assert h.got == b"ping"
+        h.l.finish(h.client)
+        while !h.l.is_ended(h.client) { h.turn()? }
+        assert !h.client_broken
+    }
+}
+
+test "an answer that breaks off is broken off for the client as well" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let h: Hop = Hop.open()?
+        defer h.shut()
+        assert h.l.ask(h.client, reactor.http1.Request.new("GET", "/cut"))
+        while !h.client_broken { h.turn()? }
+        assert !h.exchanged
+        assert h.got == b"some"
+    }
+}
+
+test "a client that leaves while its request waits ends the request behind it" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let h: Hop = Hop.open()?
+        defer h.shut()
+        let request: reactor.http1.Request = reactor.http1.Request.new("POST", "/wait")
+        request.body = .Streamed
+        assert h.l.ask(h.client, request)
+        assert h.l.write(h.client, "some") == 4
+        while h.near is .None { h.turn()? }
+        h.l.reset(h.client)
+        while !h.origin_broken { h.turn()? }
+    }
+}
+
+test "a client that leaves with its whole request sent ends the request behind it too" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let h: Hop = Hop.open()?
+        defer h.shut()
+        assert h.l.ask(h.client, reactor.http1.Request.new("GET", "/wait"))
+        while !h.waiting { h.turn()? }
+        h.l.reset(h.client)
+        while !h.origin_broken { h.turn()? }
+    }
+}
+
+test "a client that leaves after its answer leaves the connection behind to the next one" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let h: Hop = Hop.open()?
+        defer h.shut()
+        assert h.l.ask(h.client, reactor.http1.Request.new("GET", "/files"))
+        while !(h.exchanged && h.reusable) { h.turn()? }
+        h.l.reset(h.client)
+        while !h.near_closed { h.turn()? }
+        assert h.l.is_idle(h.far)
+    }
+}
+
+test "a hop passes an exchange from one version of HTTP to the other" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        for way in 1u64..4 {
+            let near_two: bool = way % 2 == 1
+            let far_two: bool = way >= 2
+            let request: reactor.http1.Request = reactor.http1.Request.new("GET", "/files?x=1")
+            request.headers.add("host", "a.sbx.test")?
+            request.headers.add("connection", if near_two { "" } else { "x-own" })?
+            let whole: Hop = Hop.open(near_two, far_two)?
+            defer whole.shut()
+            assert whole.l.ask(whole.client, request)
+            while !whole.exchanged { whole.turn()? }
+            let .Some(answer) = whole.answer else { assert false }
+            assert answer.status == 200 && !answer.headers.has("connection") && !answer.headers.has("keep-alive")
+            assert answer.headers.text("x-seen") == .Some("a.sbx.test")
+            assert whole.got == b"GET /files?x=1"
+
+            let cut: Hop = Hop.open(near_two, far_two)?
+            defer cut.shut()
+            assert cut.l.ask(cut.client, reactor.http1.Request.new("GET", "/cut"))
+            while !cut.client_broken { cut.turn()? }
+            assert !cut.exchanged
+
+            let left: Hop = Hop.open(near_two, far_two)?
+            defer left.shut()
+            assert left.l.ask(left.client, reactor.http1.Request.new("GET", "/wait"))
+            while !left.waiting { left.turn()? }
+            left.l.reset(left.client)
+            while !left.origin_broken { left.turn()? }
+        }
+    }
+}
+
+test "connections accepted from a watched listener are watched too" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let l: reactor.Loop<Part, u64> = reactor.Loop.open<Part, u64>(reactor.Config {})?
+        defer l.shut()
+        let door: reactor.Listener = l.listen(address(0), .Door, reactor.ListenOptions { keepalive: .Some(WATCHED) })?
+        let client: reactor.Stream = l.connect(address(l.port_of(door)), .Client, 5_000_000_000)
+        let events: Vec<reactor.Event<Part, u64>> = []
+        let accepted: bool = false
+        while !accepted {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events { if event is .Accepted { .. } { accepted = true } }
+        }
+        assert l.is_open(client)
+        // The kernel's own table: the timer of the connection from the listener's port is the keepalive one (2), and it
+        // rings in just under two minutes, in hundredths of a second. Other systems have no such table.
+        if std.os.target() != .Linux { return }
+        let place: std.bytes.Bytes = std.bytes.Bytes.new()
+        place.push_str("0100007F:")
+        place.push_hex(l.port_of(door).to_u64(), 4, .Upper)
+        let local: str = place.to_str()?
+        let watched: bool = false
+        for line in std.sys.Fs.read_text("/proc/net/tcp")?.split("\n") {
+            let words: Vec<str> = []
+            for word in line.split(" ") { if word.len() > 0 { words.push(word.clone()) } }
+            if words.len() > 5 && words[1] == local && words[3] == "01" {
+                assert words[5].starts_with("02:00002E")
+                watched = true
+            }
+        }
+        assert watched
+    }
+}

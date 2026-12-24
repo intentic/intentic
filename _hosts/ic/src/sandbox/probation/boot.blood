@@ -1,0 +1,35 @@
+/// What a daemon leaves of its boots on the sandbox's own volume: when the last one began, and why it failed.
+namespace ic.sandbox.probation
+
+/// Why the last boot failed, left by the daemon that failed.
+pub const BOOT_FAILURE_FILE: str = "/history/boot-failure.json"
+/// The daemon's boot marker, claimed by every boot.
+pub const DAEMON_EXIT_FILE: str = "/history/logs/daemon-exit.json"
+
+/// When the daemon last started, off its boot marker.
+pub fn daemon_started_of(marker: std.json.Value) -> Option<u64> { ic.json.count(marker, "/startedAt") }
+
+/// When `container`'s daemon last started, off its boot marker on the volume.
+pub fn daemon_started(container: str) -> Option<u64> needs { ic.docker.Cli, std.sys.Fs } {
+    let read = ic.sandbox.inside.read(container, DAEMON_EXIT_FILE)
+    if read is .Found { value } { daemon_started_of(value) } else { .None }
+}
+
+/// When the marker's container's first process started, in the kernel's ticks: the container's own identity.
+pub fn container_start_ticks_of(marker: std.json.Value) -> Option<u64> {
+    ic.json.count(marker, "/containerStartTicks")
+}
+
+/// The error the daemon recorded, when it recorded it after `since`. `docker cp` reads it off a container that is not
+/// running too, which is the state a crash-looping one is often found in.
+pub fn boot_failure_since(container: str, since: u64) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } {
+    let read = ic.sandbox.inside.read(container, BOOT_FAILURE_FILE)
+    if read is .Found { value } { boot_failure_of(value, since) } else { .None }
+}
+
+/// The first line of the error a boot-failure record names, when it was recorded at or after `since`.
+pub fn boot_failure_of(failure: std.json.Value, since: u64) -> Option<str> {
+    if ic.json.count(failure, "/at")? < since { return .None }
+    let error = ic.json.text(failure, "/error") ?? "it gave no reason"
+    .Some(error[..error.find("\n") ?? error.len()].trim_end())
+}

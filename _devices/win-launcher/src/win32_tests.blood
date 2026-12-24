@@ -1,0 +1,111 @@
+/// The structures Win32 reads and writes, byte for byte. A field at the wrong offset is not an error anywhere: Windows
+/// takes the bytes as they are, and a job would have no limits or a child no stdout. The offsets are those of the
+/// Windows SDK's headers for a 64-bit program.
+namespace launcher
+
+/// Copies a structure out as bytes. `bcopy(from, to, count)` is the C library's.
+priv extern service Bytes {
+    fn of_security(from: SecurityAttributes, @ptr mut to: [u8], count: u64) = "bcopy";
+    fn of_startup(from: StartupInfoEx, @ptr mut to: [u8], count: u64) = "bcopy";
+    fn of_process(from: ProcessInformation, @ptr mut to: [u8], count: u64) = "bcopy";
+    fn of_limits(from: JobLimits, @ptr mut to: [u8], count: u64) = "bcopy";
+    fn of_bitmap(from: BitmapInfo, @ptr mut to: [u8], count: u64) = "bcopy";
+    fn of_monitor(from: MonitorInfo, @ptr mut to: [u8], count: u64) = "bcopy";
+    fn of_units(@ptr from: [u16], @ptr mut to: [u8], count: u64) = "bcopy";
+}
+
+/// The little-endian number of `width` bytes at `at`.
+priv fn number_at(bytes: [u8], at: u64, width: u64) -> u64 {
+    let value: u64 = 0
+    for i in 0..width { value |= bytes[at + i].to_u64() << (8 * i) }
+    value
+}
+
+test "SECURITY_ATTRIBUTES" {
+    assert std.mem.size_of<SecurityAttributes>() == 24
+    let bytes: [u8; 24] = [0; 24]
+    provide { Bytes } { Bytes.of_security(SecurityAttributes { descriptor: 0x1122334455667788, inherit: 1 }, mut bytes, 24) }
+    assert number_at(bytes, 0, 4) == 24
+    assert number_at(bytes, 8, 8) == 0x1122334455667788
+    assert number_at(bytes, 16, 4) == 1
+}
+
+test "STARTUPINFOEXW" {
+    assert std.mem.size_of<StartupInfoEx>() == 112
+    let bytes: [u8; 112] = [0; 112]
+    let startup = StartupInfoEx { flags: 0x11223344, show: 0x5566, stdin: 0xA1, stdout: 0xA2, stderr: 0xA3, attributes: 0xA4 }
+    provide { Bytes } { Bytes.of_startup(startup, mut bytes, 112) }
+    assert number_at(bytes, 0, 4) == 112
+    assert number_at(bytes, 60, 4) == 0x11223344
+    assert number_at(bytes, 64, 2) == 0x5566
+    assert number_at(bytes, 80, 8) == 0xA1
+    assert number_at(bytes, 88, 8) == 0xA2
+    assert number_at(bytes, 96, 8) == 0xA3
+    assert number_at(bytes, 104, 8) == 0xA4
+}
+
+test "PROCESS_INFORMATION" {
+    assert std.mem.size_of<ProcessInformation>() == 24
+    let bytes: [u8; 24] = [0; 24]
+    provide { Bytes } { Bytes.of_process(ProcessInformation { process: 1, thread: 2, pid: 3, tid: 4 }, mut bytes, 24) }
+    assert number_at(bytes, 0, 8) == 1
+    assert number_at(bytes, 8, 8) == 2
+    assert number_at(bytes, 16, 4) == 3
+    assert number_at(bytes, 20, 4) == 4
+}
+
+test "JOBOBJECT_EXTENDED_LIMIT_INFORMATION" {
+    assert std.mem.size_of<JobLimits>() == 144
+    let bytes: [u8; 144] = [0; 144]
+    let limits = JobLimits { flags: 0x3000, minimum_working_set: 1, active_processes: 2, affinity: 3, priority_class: 4, scheduling_class: 5, io: [6, 0, 0, 0, 0, 7], process_memory: 8, peak_job_memory: 9 }
+    provide { Bytes } { Bytes.of_limits(limits, mut bytes, 144) }
+    assert number_at(bytes, 16, 4) == 0x3000
+    assert number_at(bytes, 24, 8) == 1
+    assert number_at(bytes, 40, 4) == 2
+    assert number_at(bytes, 48, 8) == 3
+    assert number_at(bytes, 56, 4) == 4
+    assert number_at(bytes, 60, 4) == 5
+    assert number_at(bytes, 64, 8) == 6
+    assert number_at(bytes, 104, 8) == 7
+    assert number_at(bytes, 112, 8) == 8
+    assert number_at(bytes, 136, 8) == 9
+}
+
+test "BITMAPINFO" {
+    assert std.mem.size_of<BitmapInfo>() == 44
+    let bytes: [u8; 44] = [0; 44]
+    provide { Bytes } { Bytes.of_bitmap(BitmapInfo { width: 300, height: -400, compression: 7 }, mut bytes, 44) }
+    // The header's own size, without the colour after it.
+    assert number_at(bytes, 0, 4) == 40
+    assert number_at(bytes, 4, 4) == 300
+    assert number_at(bytes, 8, 4) == 0x1_0000_0000 - 400
+    assert number_at(bytes, 12, 2) == 1
+    assert number_at(bytes, 14, 2) == 32
+    assert number_at(bytes, 16, 4) == 7
+}
+
+test "MONITORINFOEXW" {
+    assert std.mem.size_of<MonitorInfo>() == 104
+    let bytes: [u8; 104] = [0; 104]
+    provide { Bytes } { Bytes.of_monitor(monitor(1, 2, 3, 4, 5, "ab"), mut bytes, 104) }
+    assert number_at(bytes, 0, 4) == 104
+    assert number_at(bytes, 4, 4) == 1
+    assert number_at(bytes, 16, 4) == 4
+    assert number_at(bytes, 36, 4) == 5
+    assert number_at(bytes, 40, 2) == 'a'
+    assert number_at(bytes, 42, 2) == 'b'
+}
+
+test "FILE_RENAME_INFO" {
+    let request = rename_request(ended(units("ab")))
+    let bytes: [u8; 26] = [0xFF; 26]
+    assert request.len() == 13
+    provide { Bytes } { Bytes.of_units(request, mut bytes, 26) }
+    assert number_at(bytes, 0, 4) == 3
+    assert number_at(bytes, 8, 8) == 0
+    // The name's length in bytes, without the NUL that follows it.
+    assert number_at(bytes, 16, 4) == 4
+    assert number_at(bytes, 20, 2) == 'a'
+    assert number_at(bytes, 22, 2) == 'b'
+    assert number_at(bytes, 24, 2) == 0
+}

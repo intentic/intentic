@@ -1,0 +1,59 @@
+namespace cast.win.dib
+
+priv fn png(w: u32, h: u32, rgba: [u8]) -> Vec<u8> {
+    cast.png.encode(w, h, .Rgba, .Fast, { y, mut out: [u8] =>
+        let _ = out.copy_bytes(rgba[y.to_u64() * w.to_u64() * 4..(y.to_u64() + 1) * w.to_u64() * 4])
+    })
+}
+
+priv fn pixels(png: [u8]) -> Vec<u8> fails { image.Error } { image.png_decode(png, image.Caps {}, .Libpng)?.pixels }
+
+test "an image survives the DIB round trip" {
+    let rgba: Vec<u8> = [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 255, 10, 20, 30, 255]
+    let dib: Vec<u8> = of_png(png(2, 2, rgba)) ?? []
+    assert dib.len() == 40 + 16
+    assert pixels(to_png(dib) ?? [])? == rgba
+}
+
+/// A DIB of one row of one pixel, with a header of `size` bytes and what follows it.
+priv fn dib(size: u32, height: u32, bits: u32, compression: u32, rest: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for v in [size, 1, height, 1 | (bits << 16), compression, 0, 0, 0, 0, 0] { push_u32(mut out, v) }
+    out.push_bytes(rest)
+    out
+}
+
+test "a DIB is read by its masks, from the top or the bottom, with and without alpha" {
+    let masks: Vec<u8> = []
+    for v in [0xffu32, 0xff00, 0xff_0000] { push_u32(mut masks, v) }
+    masks.push_bytes(b"\x01\x02\x03\x00")
+    // The Rust version took the red mask for blue.
+    assert pixels(to_png(dib(40, 1, 32, 3, masks)) ?? [])? == [1u8, 2, 3, 255]
+    assert pixels(to_png(dib(40, 1, 32, 0, b"\x01\x02\x03\x00")) ?? [])? == [3u8, 2, 1, 255]
+    assert pixels(to_png(dib(40, 1, 24, 0, b"\x01\x02\x03\x00")) ?? [])? == [3u8, 2, 1, 255]
+    let two: Vec<u8> = b"\x01\x02\x03\x09\x04\x05\x06\x00"
+    assert pixels(to_png(dib(40, 2, 32, 0, two)) ?? [])? == [6u8, 5, 4, 0, 3, 2, 1, 9]
+    // Minus two rows: from the top.
+    assert pixels(to_png(dib(40, 0xffff_fffe, 32, 0, two)) ?? [])? == [3u8, 2, 1, 9, 6, 5, 4, 0]
+}
+
+test "an image that lies about itself is none" {
+    assert to_png([]) is .None && to_png(Vec.filled(40u64, 0u8)) is .None
+    assert to_png(dib(40, 1, 32, 0, [])) is .None
+    assert to_png(dib(12, 1, 32, 0, [1, 2, 3, 4])) is .None
+    assert to_png(dib(0xffff_ffff, 1, 32, 0, [1, 2, 3, 4])) is .None
+    assert to_png(dib(40, 0x8000_0000, 32, 0, [1, 2, 3, 4])) is .None
+    assert to_png(dib(40, 0, 32, 0, [1, 2, 3, 4])) is .None
+    assert to_png(dib(40, 1, 16, 0, [1, 2, 3, 4])) is .None
+    assert to_png(dib(40, 1, 32, 3, Vec.filled(16u64, 0u8))) is .None
+    let wide: Vec<u8> = dib(40, 0x7fff_ffff, 32, 0, [1, 2, 3, 4])
+    for i in 4..8u64 { wide[i] = 0x7f }
+    assert to_png(wide) is .None
+    assert of_png([]) is .None && of_png(b"\x89PNG\r\n\x1a\n") is .None
+    let cut: Vec<u8> = png(2, 2, Vec.filled(16u64, 7u8))
+    assert of_png(cut[0..cut.len() - 20]) is .None
+    // A small file that says it is 20000 x 20000: the Rust version made room for all of it.
+    let bomb: Vec<u8> = png(1, 1, [1, 2, 3, 4])
+    for i in [18u64, 22] { bomb[i] = 0x4e }
+    assert of_png(bomb) is .None
+}

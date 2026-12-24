@@ -1,0 +1,210 @@
+namespace cast.win.mft
+
+pub struct Model {
+    is_async: bool = true
+    has_min_qp: bool = true
+    /// SPS and PPS as the output type has them.
+    header: Vec<u8> = [0u8, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2]
+    /// How many pictures it keeps before it gives one back.
+    holds: u32 = 0
+    /// How often it says there is output when there is none yet.
+    empty: u32 = 0
+}
+
+struct Props {
+    pictures: u32 = 0
+    asked_key: bool = true
+    /// The access unit it keeps is an IDR.
+    is_key: bool = false
+    empty: u32 = 0
+    fails: bool = false
+}
+
+/// One whose parameter sets say a codec, as real ones do.
+pub fn real(holds: u32) -> Model { Model { header: [0, 0, 0, 1, 0x67, 0x64, 0, 0x1f, 0, 0, 0, 1, 0x68, 2], holds } }
+
+fn props() -> std.sync.Mutex<Props> { std.sync.Mutex.new<Props>(Props {}) }
+
+pub shareable service Stage.Hand { fn breaks(fails: bool); }
+
+const IDR: [u8; 6] = [0, 0, 0, 1, 0x65, 9]
+const P: [u8; 6] = [0, 0, 0, 1, 0x41, 9]
+
+/// An encoder that codes a picture as one small NAL unit.
+pub layer Transform.Staged(setup: Model): Transform, Stage.Hand
+    needs { cast.win.gpu.Notes, std.sys.Clock, std.sys.Clock.TestControl } {
+    let p: std.sync.Mutex<Props> = props()
+    fn found(luid: i64) -> Option<str> { if luid == 7 { .Some("Quick Sync") } else { .None } }
+    fn open(target: cast.win.gpu.Target, s: Setup) -> (u64, Info) fails { cast.win.gpu.Failed } {
+        if target.luid != 7 { fail cast.win.gpu.Failed { step: STEP_NONE, code: 0 } }
+        cast.win.gpu.Notes.note("open ${s.width}x${s.height}@${s.fps} ${s.bps}/${s.peak_bps} qp ${s.min_qp} ${s.nv12}")
+        (5, Info {
+            name: "Quick Sync", is_async: setup.is_async, is_low_delay: true, is_nv12: false, has_min_qp: setup.has_min_qp,
+        })
+    }
+    fn close(id: u64) { cast.win.gpu.Notes.note("close") }
+    fn header(id: u64) -> Vec<u8> { setup.header.clone() }
+    fn set(id: u64, knob: Knob, value: u32) -> bool {
+        cast.win.gpu.Notes.note("$knob $value")
+        p.with({ mut p =>
+            if knob == .Keyframe { p.asked_key = value == 1 }
+        })
+        true
+    }
+    fn wait(id: u64, event: Event, ms: u32) -> bool fails { cast.win.gpu.Failed } {
+        if p.with({ mut p => p.fails }) { fail cast.win.gpu.Failed { step: 20, code: 0x8000_4005 } }
+        if event == .WantsInput || !setup.is_async || p.with({ mut p => p.pictures }) > setup.holds { return true }
+        std.sys.Clock.Test.advance(std.time.nanos(ms.to_u64() * MS))
+        false
+    }
+    fn give(id: u64, texture: u64, time: i64, length: i64) fails { cast.win.gpu.Failed } {
+        cast.win.gpu.Notes.note("give $texture at $time for $length")
+        p.with({ mut p =>
+            p.pictures += 1
+            p.empty = setup.empty
+        })
+    }
+    fn output(id: u64) -> Option<Coded> fails { cast.win.gpu.Failed } {
+        p.with({ mut p =>
+            if p.empty > 0 || p.pictures <= setup.holds {
+                p.empty = p.empty.saturating_sub(1)
+                .None
+            } else {
+                p.pictures -= 1
+                p.is_key = p.asked_key
+                p.asked_key = false
+                .Some(Coded { size: 6, is_key: false })
+            }
+        })
+    }
+    fn take(id: u64, mut out: [u8]) fails { cast.win.gpu.Failed } {
+        let is_key: bool = p.with({ mut p => p.is_key })
+        for i in 0..6u64 { out[i] = if is_key { IDR[i] } else { P[i] } }
+    }
+    fn breaks(fails: bool) { p.with({ mut p => p.fails = fails }) }
+}
+
+fn config() -> cast.encoder.Config {
+    cast.encoder.Config { width: 320, height: 240, fps: 60, preset: "", threads: 1, crf: 23.4, max_kbps: 4_000 }
+}
+
+fn frame() -> cast.frame.Frame { .Native(cast.frame.Native { width: 320, height: 240, handle: 3 }) }
+
+fn picture(ts_ms: i64, idr: bool) -> cast.encoder.Picture {
+    cast.encoder.Picture { y: 0, height: 240, ts_ms, idr }
+}
+
+/// Opens it and encodes one picture: the types of the NAL units it came as, or why not.
+fn once(at: i64, idr: bool) -> str needs { cast.encoder.Encoders } {
+    let how: std.Result<str, cast.encoder.EncoderError> = try {
+        let o: cast.encoder.Opened = cast.encoder.Encoders.open(.MediaFoundation, config())?
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let encoded: std.Result<cast.encoder.Encoded, cast.encoder.EncoderError> =
+            try cast.encoder.Encoders.encode(o.id, frame(), picture(at, idr), [], mut out)
+        cast.encoder.Encoders.close(o.id)
+        "${encoded?.keyframe} ${cast.encoder.nal_types(out.view_of())}"
+    }
+    match how {
+        .Ok(types) => types,
+        .Err(e) => e.why(),
+    }
+}
+
+test "a picture goes in as a texture and comes out with its parameter sets" {
+    provide { std.sys.Clock.Test, std.Log.Null, cast.win.gpu.Words.Plain, cast.win.gpu.Gpus.Staged,
+        cast.encoder.Encoders.Nothing } {
+        provide { cast.win.gpu.Bench.On(.Some(7)), Transform.Staged(Model {}) } {
+            provide { Encoder(Settings {}, "Arc") } {
+                assert once(5, true) == "mf: there is no GPU the frames are on"
+                let _ = cast.win.gpu.Bench.renew()?
+                let _ = cast.win.gpu.Notes.told()
+                assert once(5, true) == "true [7, 8, 5]"
+                assert cast.win.gpu.Notes.told() ==
+                    "open 320x240@60 4000000/8000000 qp 23 0, Knob.Keyframe 1, give 3 at 50000 for 166666, close"
+                // A clock before the start of time, and one far past its end.
+                let _ = once(-5, false)
+                assert cast.win.gpu.Notes.told().contains("give 3 at 0 for")
+                let _ = once(9_223_372_036_854_775_807, false)
+                assert cast.win.gpu.Notes.told().contains("give 3 at 9000000000000000000 for")
+            }
+        }
+    }
+}
+
+test "the mean moves alone, under the peak, and only when it changed" {
+    provide { std.sys.Clock.Test, std.Log.Null, cast.win.gpu.Words.Plain, cast.win.gpu.Gpus.Staged,
+        cast.encoder.Encoders.Nothing } {
+        provide { cast.win.gpu.Bench.On(.Some(7)), Transform.Staged(Model {}) } {
+            provide { Encoder(Settings { nv12: true }, "Arc") } {
+                let _ = cast.win.gpu.Bench.renew()?
+                let id: u64 = cast.encoder.Encoders.open(.MediaFoundation, config())?.id
+                assert cast.win.gpu.Notes.told() == "gpu 1 on 7, open 320x240@60 4000000/8000000 qp 23 1"
+                cast.encoder.Encoders.rate(id, .Steady { crf: 23.0, max_kbps: 4_000 })
+                assert cast.win.gpu.Notes.told() == ""
+                cast.encoder.Encoders.rate(id, .Full { crf: 23.0, max_kbps: 2_000, buf_kbit: 9 })
+                assert cast.win.gpu.Notes.told() == "Knob.Bitrate 2000000"
+                cast.encoder.Encoders.rate(id, .Still { crf: 14.0, max_kbps: 20_000, budget_kbit: 9 })
+                assert cast.win.gpu.Notes.told() == "Knob.Bitrate 8000000, Knob.MinQp 14"
+                // More than 32 bits of bits a second is as much as there is.
+                cast.encoder.Encoders.rate(id, .Key { crf: 14.0, max_kbps: 4_294_967_295, most_kbit: 9 })
+                assert cast.win.gpu.Notes.told() == ""
+                cast.encoder.Encoders.close(id)
+                assert !cast.encoder.Encoders.sharper(id)
+            }
+        }
+    }
+}
+
+test "an encoder without parameter sets is asked for a black picture first" {
+    provide { std.sys.Clock.Test, std.Log.Null, cast.win.gpu.Words.Plain, cast.win.gpu.Gpus.Staged,
+        cast.encoder.Encoders.Nothing } {
+        provide { cast.win.gpu.Bench.On(.Some(7)), Transform.Staged(Model { header: [], has_min_qp: false }) } {
+            provide { Encoder(Settings {}, "Arc") } {
+                let _ = cast.win.gpu.Bench.renew()?
+                let _ = cast.win.gpu.Notes.told()
+                // This one's IDR has none either.
+                assert once(5, false) == "the encoder's IDR carries no SPS"
+                assert cast.win.gpu.Notes.told() ==
+                    "open 320x240@60 4000000/8000000 qp 23 0, texture 71 320x240, Knob.Keyframe 1, give 71 at 0 for 166666, free 71, close"
+            }
+        }
+    }
+}
+
+test "an encoder that keeps pictures or fails is refused" {
+    provide { std.sys.Clock.Test, std.Log.Null, cast.win.gpu.Words.Plain, cast.win.gpu.Gpus.Staged,
+        cast.encoder.Encoders.Nothing } {
+        provide { cast.win.gpu.Bench.On(.Some(7)), Transform.Staged(Model { holds: 1 }) } {
+            provide { Encoder(Settings {}, "Arc") } {
+                let _ = cast.win.gpu.Bench.renew()?
+                assert once(5, false) == "Quick Sync: no output within 2 s: the encoder holds pictures back"
+                Stage.Hand.breaks(true)
+                assert once(5, false) == "Quick Sync: the encoder failed: Why. (0x80004005)"
+            }
+        }
+        // Output announced too early is waited for.
+        provide { cast.win.gpu.Bench.On(.Some(7)), Transform.Staged(Model { empty: 2 }) } {
+            provide { Encoder(Settings { unforce: true }, "Arc") } {
+                let _ = cast.win.gpu.Bench.renew()?
+                assert once(5, true) == "true [7, 8, 5]"
+                assert cast.win.gpu.Notes.told().contains("Knob.Keyframe 1, give 3 at 50000 for 166666, Knob.Keyframe 0")
+            }
+        }
+        // One that answers at once has it by now, or keeps it.
+        provide { cast.win.gpu.Bench.On(.Some(7)), Transform.Staged(Model { is_async: false, empty: 1 }) } {
+            provide { Encoder(Settings {}, "Arc") } {
+                let _ = cast.win.gpu.Bench.renew()?
+                assert once(5, false) == "Quick Sync: the encoder holds pictures back"
+            }
+        }
+        provide { cast.win.gpu.Bench.On(.Some(8)), Transform.Staged(Model {}) } {
+            provide { Encoder(Settings {}, "Arc") } {
+                let _ = cast.win.gpu.Bench.renew()?
+                assert once(5, false) == "Media Foundation has no hardware H.264 encoder on Arc"
+                let other: std.Result<cast.encoder.Opened, cast.encoder.EncoderError> =
+                    try cast.encoder.Encoders.open(.Nvenc, config())
+                assert other.is_err()
+            }
+        }
+    }
+}

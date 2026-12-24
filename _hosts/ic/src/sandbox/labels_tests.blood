@@ -1,0 +1,35 @@
+namespace ic.sandbox.labels
+
+test "every object names its sandbox kind side and maker" {
+    let pairs = pairs("sandbox-abc", .VolumeWorkspace, "linux/archlinux")
+    assert pairs[..3] == [
+        "dev.intentic.sandbox=sandbox-abc",
+        "dev.intentic.kind=volume-workspace",
+        "dev.intentic.side=linux/archlinux",
+    ]
+    assert pairs[3].starts_with("dev.intentic.ic=")
+    let args = args("x", .Sandbox, "windows")
+    assert args.len() == 8
+    for i in 0u64..4 { assert args[i * 2] == "--label" }
+}
+
+test "options go right after run and anything else is left alone" {
+    let argv = ["run", "-d", "--name", "x", "img"]
+    let extra = ["--label", "k=v"]
+    assert into_run(argv, extra) == ["run", "--label", "k=v", "-d", "--name", "x", "img"]
+    assert into_run(["create", "img"], extra) == ["create", "img"]
+    assert into_run([], extra).len() == 0
+}
+
+test "a volume is made with labels once and one that exists is left as it is" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker volume inspect", bounded.refused(1, "Error: No such volume: v"))
+        bounded.Script.on("docker volume create", bounded.said("v"))
+        assert create_volume("v", "abc", .VolumeNix)
+        let made = bounded.Script.lines()[1].clone()
+        assert made.starts_with("docker volume create --label dev.intentic.sandbox=abc --label dev.intentic.kind=volume-nix")
+        assert made.ends_with(" v")
+        bounded.Script.on("docker volume inspect v", bounded.said("[]"))
+        assert !create_volume("v", "abc", .VolumeNix)
+    }
+}

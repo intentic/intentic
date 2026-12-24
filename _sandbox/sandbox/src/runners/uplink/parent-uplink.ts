@@ -2,7 +2,7 @@ import type { FromNode, ParentUplinkConfig } from "@intentic/sandbox-contract/ne
 import type { ParentUplinkReport } from "../../netd/netd-link.js";
 import type { RunnerIdentity } from "../runner-identity.js";
 
-/* A runner's half of its uplink to the parent (2026-11-23): what tells its netd to dial the parent (netd's parent.rs), so
+/* A runner's half of its uplink to the parent (2026-11-23): what tells its netd to dial the parent (netd's parent.blood), so
    the parent can carry a person's view of this runner and a runner-slot preview down to it. Two sides meet here, in either
    order: runner mode says which parent and with which token once it has the runner's identity, and clears it when the
    parent revokes the runner (../runner-mode.ts, ../runner-link.ts); the netd door says how to tell netd and what netd reported

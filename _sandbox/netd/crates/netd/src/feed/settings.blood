@@ -1,0 +1,89 @@
+/// The person's own ignore rules: which file git's settings name for them (`core.excludesFile`), found as the `ignore` crate finds
+/// it, which reads that one line of a file and no more of git's syntax.
+namespace netd.feed.settings
+
+/// The variables that say where git's settings are.
+priv const NAMES: [str; 4] = ["HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_GLOBAL"]
+
+/// What `excludes_file` reads of the environment, for a thread that may not.
+pub fn environment() -> Vec<(str, str)> needs { std.sys.Env } {
+    let held: Vec<(str, str)> = []
+    for name in NAMES { if set(name) is .Some(value) { held.push((name.clone(), value)) } }
+    held
+}
+
+/// The file with the rules, whether it is there or not. The first of the settings that names one decides.
+pub fn excludes_file() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let home: Option<str> = set("HOME")
+    let settings: Option<str> = set("XDG_CONFIG_HOME")
+    if settings is .None { settings = within(home, ".config") }
+    let system: str = set("GIT_CONFIG_SYSTEM") ?? "/etc/gitconfig"
+    for place in [set("GIT_CONFIG_GLOBAL"), within(home, ".gitconfig"), within(settings, "git/config"), .Some(system)] {
+        let .Some(path) = place else { continue }
+        if netd.feed.files.contents(path, netd.feed.files.RULES_MOST) is .Held { bytes } {
+            if named_in(bytes.view_of(), home) is .Some(file) { return .Some(file.clone()) }
+        }
+    }
+    within(settings, "git/ignore")
+}
+
+priv fn within(dir: Option<str>, path: str) -> Option<str> { if dir is .Some(at) { .Some(netd.files.join(at, path)) } else { .None } }
+
+priv fn set(name: str) -> Option<str> needs { std.sys.Env } {
+    let value: str = std.sys.Env.var(name)?
+    if value.is_empty() { .None } else { .Some(value) }
+}
+
+/// What a line `excludesFile = path` names, wherever in the settings it stands, in quotes or not. A `~` is the home directory.
+priv fn named_in(settings: [u8], home: Option<str>) -> Option<str> {
+    let start: u64 = 0
+    loop {
+        // The blanks a line begins with may be lines themselves.
+        start = past_blanks(settings, start)
+        if named_at(settings, start) is .Some(name) {
+            let text: str = (try std.text.from_utf8_slice(name)).ok()?
+            return .Some(if home is .Some(dir) { text.replace("~", dir) } else { text })
+        }
+        start += (settings[start..].find_byte_opt('\n')?) + 1
+    }
+}
+
+priv fn named_at(settings: [u8], start: u64) -> Option<[u8]> {
+    let word: str = "excludesfile"
+    let at: u64 = start
+    if settings.len() - at < word.len() { return .None }
+    for i in 0..word.len() { if std.text.ascii_lower(settings[at + i]) != word.byte(i) { return .None } }
+    at = past_blanks(settings, at + word.len())
+    if at >= settings.len() || settings[at] != '=' { return .None }
+    at = past_blanks(settings, at + 1)
+    if at < settings.len() && settings[at] == '"' {
+        if word_at(settings, past_blanks(settings, at + 1)) is .Some(name) { return .Some(name) }
+    }
+    word_at(settings, at)
+}
+
+/// The shortest run of what is no blank that a line ends behind, a quote between them or not.
+priv fn word_at(settings: [u8], from: u64) -> Option<[u8]> {
+    let to: u64 = from
+    while to < settings.len() && !is_blank(settings[to]) {
+        to += 1
+        if ends_line(settings, to) { return .Some(settings[from..to]) }
+        if past_blanks(settings, to) < settings.len() && settings[past_blanks(settings, to)] == '"' && ends_line(settings, past_blanks(settings, to) + 1) {
+            return .Some(settings[from..to])
+        }
+    }
+    .None
+}
+
+priv fn ends_line(settings: [u8], from: u64) -> bool {
+    let to: u64 = past_blanks(settings, from)
+    to == settings.len() || settings[from..to].find_byte_opt('\n') is .Some(_)
+}
+
+priv fn past_blanks(settings: [u8], from: u64) -> u64 {
+    let at: u64 = from
+    while at < settings.len() && is_blank(settings[at]) { at += 1 }
+    at
+}
+
+priv fn is_blank(byte: u8) -> bool { byte == ' ' || (byte >= 9 && byte <= 13) }

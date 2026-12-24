@@ -7,19 +7,20 @@
 //! (`POST /agent/attach`, its first frame and no more) once per change of the agent's plan and question flags, never on
 //! a timer, and keeps what it read in the store beside the roster, so a cold start draws the asks with the board.
 
-use super::{Client, board_key, link};
+use super::daemon::{Daemon, Way};
+use super::{Client, link};
 use crate::bridge::{
     AskCard, BoardAsk, BoardCard, BoardLane, CardAnswer, CardRowKind, OfferKind, Outcome, Ring,
 };
 use crate::net::sse::Frame;
-use crate::net::{Auth, HttpError, refusal_names};
+use crate::net::{Auth, HttpError};
 use crate::session::SessionError;
 use crate::wire::act::{Accepted, AgentLand, LAND, LandResult, REPLY};
 use crate::wire::agents::AgentSummary;
 use crate::wire::attach::{
     ATTACH, AgentTranscript, AttachFrame, AttachTurn, TRANSCRIPT, transcript_query,
 };
-use crate::wire::platform::{RpcError, SandboxSummary};
+use crate::wire::platform::RpcError;
 use crate::wire::transcript::TranscriptRow;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -436,7 +437,7 @@ impl Client {
         }
         for (agent, now) in wanted {
             let sandbox = sandbox.to_owned();
-            tokio::spawn(async move {
+            self.spawn(async move {
                 let read = {
                     let _turn = self.ask_reads.acquire().await;
                     self.read_asks(&sandbox, &agent).await
@@ -445,7 +446,7 @@ impl Client {
                     overlay.reading.remove(&(sandbox.clone(), agent.clone()));
                 }
                 match read {
-                    Ok(asks) => self.keep_asks(&sandbox, &agent, Some(now), asks),
+                    Ok(asks) => self.keep_asks(&sandbox, &agent, Some(now), asks).await,
                     Err(error) => log::info!("asks of {agent}: {error}"),
                 }
             });
@@ -454,45 +455,60 @@ impl Client {
 
     /// Keeps `asks` as `agent`'s, read for `mark` (absent: kept only while the roster's mark is the same as it is now),
     /// and says the open sandbox's board again.
-    fn keep_asks(&self, sandbox: &str, agent: &str, mark_read: Option<String>, asks: Vec<Waiting>) {
-        let agents: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(sandbox)))
-            .unwrap_or_default();
-        let Some(now) = agents
+    async fn keep_asks(
+        &self,
+        sandbox: &str,
+        agent: &str,
+        mark_read: Option<String>,
+        asks: Vec<Waiting>,
+    ) {
+        if self.asks_kept(sandbox, agent, mark_read, asks) {
+            self.board_again(sandbox).await;
+        }
+    }
+
+    /// Whether they changed what the board says.
+    fn asks_kept(
+        &self,
+        sandbox: &str,
+        agent: &str,
+        mark_read: Option<String>,
+        asks: Vec<Waiting>,
+    ) -> bool {
+        let _board = self.boards.lock();
+        let Some(now) = self
+            .roster(sandbox)
             .iter()
             .find(|summary| summary.id == agent)
             .and_then(mark)
         else {
-            return;
+            return false;
         };
         // A read the roster moved past while it ran is left for the read that move started.
         if mark_read.is_some_and(|read| read != now) {
-            return;
+            return false;
         }
-        if let Ok(mut overlay) = self.overlay.lock() {
-            let kept = overlay.kept_for(self, sandbox);
-            if kept
-                .get(agent)
-                .is_some_and(|held| held.mark == now && held.asks == asks)
-            {
-                return;
-            }
-            kept.insert(agent.to_owned(), Kept { mark: now, asks });
-            let snapshot = kept.clone();
-            self.stored(|store| store.put_json(&asks_key(sandbox), &snapshot));
+        let Ok(mut overlay) = self.overlay.lock() else {
+            return false;
+        };
+        let kept = overlay.kept_for(self, sandbox);
+        if kept
+            .get(agent)
+            .is_some_and(|held| held.mark == now && held.asks == asks)
+        {
+            return false;
         }
-        self.board_again(sandbox, &agents);
+        kept.insert(agent.to_owned(), Kept { mark: now, asks });
+        let snapshot = kept.clone();
+        self.stored(|store| store.put_json(&asks_key(sandbox), &snapshot));
+        true
     }
 
-    /// Says `sandbox`'s board again with what the overlay holds now, when it is the one open.
-    fn board_again(&self, sandbox: &str, agents: &[AgentSummary]) {
-        let open = self
-            .state
-            .try_lock()
-            .map(|state| state.open.as_deref() == Some(sandbox))
-            .unwrap_or(true);
+    /// Says `sandbox`'s board again as it is kept now, with what the overlay holds, when it is the one open.
+    pub(super) async fn board_again(&self, sandbox: &str) {
+        let open = self.state().await.open.as_deref() == Some(sandbox);
         if open {
-            self.say_board(sandbox, agents);
+            self.say_kept_board(sandbox);
         }
     }
 
@@ -503,7 +519,7 @@ impl Client {
         sandbox: Option<String>,
         agent: String,
     ) -> Result<Outcome, SessionError> {
-        let open = self.state.lock().await.open.clone();
+        let open = self.state().await.open.clone();
         let sandbox = sandbox
             .or_else(|| open.clone())
             .ok_or(SessionError::NoAddress)?;
@@ -514,7 +530,7 @@ impl Client {
         }
         let asks = self.read_asks(&sandbox, &agent).await?;
         let cards = asks.iter().map(|waiting| waiting.card.clone()).collect();
-        self.keep_asks(&sandbox, &agent, None, asks);
+        self.keep_asks(&sandbox, &agent, None, asks).await;
         Ok(Outcome::Asks { asks: cards })
     }
 
@@ -522,7 +538,7 @@ impl Client {
     /// newest turn of the record.
     async fn read_asks(&self, sandbox: &str, agent: &str) -> Result<Vec<Waiting>, SessionError> {
         let rows = match self
-            .on_daemon(sandbox, |base, token| self.run_head(base, token, agent))
+            .on_daemon(sandbox, Way::Any, |daemon| self.run_head(daemon, agent))
             .await?
         {
             Some(rows) => rows,
@@ -532,23 +548,7 @@ impl Client {
                     TRANSCRIPT.path_with(&[("id", agent)]),
                     transcript_query(None, Some(1))
                 );
-                let page: AgentTranscript = self
-                    .on_daemon(sandbox, |base, token| {
-                        let url = format!("{base}{path}");
-                        async move {
-                            self.http
-                                .json::<AgentTranscript>(
-                                    reqwest::Method::GET,
-                                    &url,
-                                    Auth::Bearer(&token),
-                                    &[],
-                                    None::<&()>,
-                                )
-                                .await
-                                .map(|answer| answer.value)
-                        }
-                    })
-                    .await?;
+                let page: AgentTranscript = self.get(sandbox, Way::Any, &path).await?;
                 page.messages
             }
         };
@@ -563,8 +563,7 @@ impl Client {
     /// The rows of `agent`'s live run so far, or `None` when no run is live.
     async fn run_head(
         &self,
-        base: String,
-        token: String,
+        daemon: Daemon,
         agent: &str,
     ) -> Result<Option<Vec<TranscriptRow>>, HttpError> {
         let body = AttachTurn {
@@ -576,8 +575,8 @@ impl Client {
             .http
             .events::<AttachFrame>(
                 reqwest::Method::POST,
-                &format!("{base}{}", ATTACH.path),
-                Auth::Bearer(&token),
+                &format!("{}{}", daemon.base, ATTACH.path),
+                Auth::Bearer(&daemon.token),
                 Some(&body),
                 |frame| match frame {
                     Ok(Frame::Message(AttachFrame::Attached { rows, .. })) => {
@@ -604,98 +603,6 @@ impl Client {
                 "the run's stream ended before its head".into(),
             )),
         }
-    }
-
-    /// Runs `call` on `sandbox`'s daemon, open or not, with the session [`Client::daemon_any`] gives; a session the
-    /// daemon refuses is forgotten and the call made once more on a fresh one.
-    pub(super) async fn on_daemon<T, F, Fut>(
-        &self,
-        sandbox: &str,
-        call: F,
-    ) -> Result<T, SessionError>
-    where
-        F: Fn(String, String) -> Fut,
-        Fut: std::future::Future<Output = Result<T, HttpError>>,
-    {
-        let (base, token) = self.daemon_any(sandbox).await?;
-        match call(base, token).await {
-            Err(HttpError::Status { status: 401, body })
-                if refusal_names(&body, &["code", "error"]) =>
-            {
-                self.stored(|store| store.forget_secret(&super::session_key(sandbox)));
-                let (base, token) = self.daemon_any(sandbox).await?;
-                Ok(call(base, token).await?)
-            }
-            other => Ok(other?),
-        }
-    }
-
-    /// `sandbox`'s daemon and a session token for it: the open sandbox's held one, else the held or a newly minted
-    /// one ([`Client::daemon_for`]). Before the core has booted its kept sandboxes and session, it reads them itself.
-    pub(super) async fn daemon_any(&self, sandbox: &str) -> Result<(String, String), SessionError> {
-        let open = self.state.lock().await.open.clone();
-        if open.as_deref() == Some(sandbox)
-            && let Some(found) = self.daemon(sandbox).await
-        {
-            return Ok(found);
-        }
-        let (cookie, summary) = self.kept_sandbox(sandbox).await?;
-        let (base, session) = self.daemon_for(&cookie, &summary).await?;
-        Ok((base, session.token))
-    }
-
-    /// The platform cookie and `sandbox`'s summary, from the running state or, in a core a notification just started,
-    /// from the store.
-    pub(super) async fn kept_sandbox(
-        &self,
-        sandbox: &str,
-    ) -> Result<(String, SandboxSummary), SessionError> {
-        let (cookie, mut sandboxes) = {
-            let state = self.state.lock().await;
-            let cookie = state.platform.clone().map(|platform| platform.cookie);
-            (cookie, state.sandboxes.clone())
-        };
-        let cookie = match cookie {
-            Some(cookie) => cookie,
-            None => self
-                .stored(|store| store.secret(super::PLATFORM))
-                .ok_or(SessionError::SignedOut)?,
-        };
-        if sandboxes.is_empty() {
-            sandboxes = self
-                .stored(|store| store.get_json(super::SANDBOXES))
-                .unwrap_or_default();
-        }
-        let summary = sandboxes
-            .into_iter()
-            .find(|summary| summary.id == sandbox)
-            .ok_or(SessionError::NoAddress)?;
-        Ok((cookie, summary))
-    }
-
-    /// Posts to `sandbox` (the open one when absent) on any of its daemon's routes.
-    async fn post_in<O: serde::de::DeserializeOwned>(
-        &self,
-        sandbox: &str,
-        path: &str,
-        body: &impl Serialize,
-    ) -> Result<O, SessionError> {
-        self.on_daemon(sandbox, |base, token| {
-            let url = format!("{base}{path}");
-            async move {
-                self.http
-                    .json::<O>(
-                        reqwest::Method::POST,
-                        &url,
-                        Auth::Bearer(&token),
-                        &[],
-                        Some(body),
-                    )
-                    .await
-                    .map(|answer| answer.value)
-            }
-        })
-        .await
     }
 
     async fn sandbox_or_open(&self, sandbox: Option<String>) -> Result<String, SessionError> {
@@ -728,12 +635,17 @@ impl Client {
             _ => None,
         };
         let agent = self.answering(&sandbox, &request);
+        if agent.is_some() {
+            self.board_again(&sandbox).await;
+        }
         let sent: Result<Accepted, SessionError> = self
-            .post_in(&sandbox, REPLY.path, &super::act::reply(answer, approval))
+            .post(
+                &sandbox,
+                Way::Any,
+                REPLY.path,
+                &super::act::reply(answer, approval),
+            )
             .await;
-        let agents: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(&sandbox)))
-            .unwrap_or_default();
         match sent {
             Ok(_) => {
                 // Read again at the roster's next word, which names the next ask if one waits behind this.
@@ -749,42 +661,37 @@ impl Client {
                     overlay.answered.remove(&request);
                 }
                 if agent.is_some() {
-                    self.board_again(&sandbox, &agents);
+                    self.board_again(&sandbox).await;
                 }
                 Err(error)
             }
         }
     }
 
-    /// Marks `request` answered and says the board without its ask; the agent it was asked by, when the board knows.
+    /// Marks `request` answered, for the board to be said without its ask; the agent it was asked by, when the board
+    /// knows.
     fn answering(&self, sandbox: &str, request: &str) -> Option<String> {
-        let agents: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(sandbox)))
-            .unwrap_or_default();
-        let agent = {
-            let mut overlay = self.overlay.lock().ok()?;
-            let kept = overlay.kept_for(self, sandbox);
-            let asked = agents
-                .iter()
-                .find(|agent| {
-                    agent
-                        .permission_ask
-                        .as_ref()
-                        .is_some_and(|permission| permission.request_id == request)
-                        || kept.get(&agent.id).is_some_and(|held| {
-                            held.asks
-                                .iter()
-                                .any(|waiting| waiting.card.card.request_id == request)
-                        })
-                })
-                .map(|agent| agent.id.clone())?;
-            overlay
-                .answered
-                .insert(request.to_owned(), (sandbox.to_owned(), asked.clone()));
-            asked
-        };
-        self.board_again(sandbox, &agents);
-        Some(agent)
+        let agents = self.roster(sandbox);
+        let mut overlay = self.overlay.lock().ok()?;
+        let kept = overlay.kept_for(self, sandbox);
+        let asked = agents
+            .iter()
+            .find(|agent| {
+                agent
+                    .permission_ask
+                    .as_ref()
+                    .is_some_and(|permission| permission.request_id == request)
+                    || kept.get(&agent.id).is_some_and(|held| {
+                        held.asks
+                            .iter()
+                            .any(|waiting| waiting.card.card.request_id == request)
+                    })
+            })
+            .map(|agent| agent.id.clone())?;
+        overlay
+            .answered
+            .insert(request.to_owned(), (sandbox.to_owned(), asked.clone()));
+        Some(asked)
     }
 
     /// Lands `agent`'s work in `sandbox` (the open one when absent).
@@ -795,7 +702,7 @@ impl Client {
     ) -> Result<Outcome, SessionError> {
         let sandbox = self.sandbox_or_open(sandbox).await?;
         let (path, body) = super::act::path_and_body(LAND, &AgentLand { id: agent })?;
-        let result: LandResult = self.post_in(&sandbox, &path, &body).await?;
+        let result: LandResult = self.post(&sandbox, Way::Any, &path, &body).await?;
         if result.landed {
             return Ok(Outcome::Done);
         }
@@ -813,7 +720,7 @@ impl Client {
     }
 
     /// A first message is starting `agent`'s conversation: its card stands on the board at once, titled from `text`.
-    pub(super) fn starting(&self, sandbox: &str, agent: &str, text: &str) {
+    pub(super) async fn starting(&self, sandbox: &str, agent: &str, text: &str) {
         let started = Started {
             sandbox: sandbox.to_owned(),
             agent: agent.to_owned(),
@@ -823,24 +730,17 @@ impl Client {
         if let Ok(mut overlay) = self.overlay.lock() {
             overlay.started.push(started);
         }
-        self.board_from_store(sandbox);
+        self.board_again(sandbox).await;
     }
 
     /// The send that was starting `agent`'s conversation was refused: its card goes.
-    pub(super) fn not_started(&self, sandbox: &str, agent: &str) {
+    pub(super) async fn not_started(&self, sandbox: &str, agent: &str) {
         if let Ok(mut overlay) = self.overlay.lock() {
             overlay
                 .started
                 .retain(|started| started.sandbox != sandbox || started.agent != agent);
         }
-        self.board_from_store(sandbox);
-    }
-
-    fn board_from_store(&self, sandbox: &str) {
-        let agents: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(sandbox)))
-            .unwrap_or_default();
-        self.board_again(sandbox, &agents);
+        self.board_again(sandbox).await;
     }
 
     /// Everything the overlay holds goes, with the store it was kept in (a sign-out).

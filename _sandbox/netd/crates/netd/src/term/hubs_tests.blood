@@ -1,0 +1,78 @@
+namespace netd.term.hubs
+
+fn grid() -> netd.term.outbox.Grid { netd.term.outbox.Grid { cols: 80, rows: 24 } }
+
+fn ending(mut hubs: Hubs, hub: u64, viewer: u64) -> Option<(i32, str)> {
+    match hubs.take(hub, viewer, 1000) {
+        .Grid(_) | .Bytes(_) => ending(mut hubs, hub, viewer),
+        .Ended(end) => .Some((end.code, end.reason.clone())),
+        _ => .None,
+    }
+}
+
+test "a session has one client however many watch, and none once nobody does" {
+    let hubs: Hubs = Hubs.new(false)
+    let first: Joined = hubs.join("main", 1, grid(), true)
+    let second: Joined = hubs.join("main", 2, grid(), true)
+    let other: Joined = hubs.join("other", 3, grid(), true)
+    assert first.starts && !second.starts && second.hub == first.hub && other.starts && other.hub != first.hub
+    assert std.text.from_utf8_lossy(hubs.pending(first.hub)).starts_with("refresh-client -C 80x24\n")
+    assert hubs.woken(first.hub) == [1u64, 2] && hubs.woken(first.hub).is_empty()
+    assert !hubs.leave(first.hub, 1) && hubs.leave(first.hub, 2)
+    // The one that leaves twice, and the end of a client nobody waits for, are nothing.
+    assert !hubs.leave(first.hub, 2)
+    hubs.ended(first.hub, .Client { code: .None })
+    let again: Joined = hubs.join("main", 4, grid(), true)
+    assert again.starts && again.hub != first.hub && hubs.seats.len() == 2
+}
+
+test "a client that says it ends is killed, and who joins meanwhile hears of it too" {
+    let hubs: Hubs = Hubs.new(false)
+    let hub: u64 = hubs.join("main", 1, grid(), true).hub
+    assert !hubs.output(hub, "%begin 1 2 0\n%end 1 2 0\n%exi")
+    assert hubs.output(hub, "t server exited\n%output %1 more\n") && !hubs.output(hub, "%exit again\n")
+    let late: Joined = hubs.join("main", 2, grid(), true)
+    assert !late.starts && late.hub == hub && hubs.pending(hub).len() == 0 && ending(mut hubs, hub, 1) is .None
+    hubs.ended(hub, .Stdout)
+    assert ending(mut hubs, hub, 1) is .None
+    hubs.ended(hub, .Client { code: .None })
+    assert ending(mut hubs, hub, 1) == .Some((0, "server exited")) && ending(mut hubs, hub, 2) == .Some((0, "server exited"))
+    // The session is over, so the next to join starts another client while the last viewers are still being told.
+    assert hubs.join("main", 3, grid(), true).starts
+    assert !hubs.leave(hub, 1) && !hubs.leave(hub, 2) && hubs.seats.len() == 1
+}
+
+test "an end is told in the attach's words, else the exit's, else what tmux wrote to its stderr" {
+    let hubs: Hubs = Hubs.new(false)
+    let attach: u64 = hubs.join("gone", 1, grid(), true).hub
+    assert hubs.output(attach, "%begin 1 2 0\ncan't find session: gone\n%error 1 2 0\n%exit\n")
+    hubs.ended(attach, .Client { code: .Some(1) })
+    assert ending(mut hubs, attach, 1) == .Some((0, "can't find session: gone"))
+    let words: u64 = hubs.join("words", 1, grid(), true).hub
+    // The client is gone before its last words were read.
+    hubs.ended(words, .Client { code: .Some(3) })
+    hubs.stderr(words, "error connecting to /tmp/tmux-0/default ")
+    hubs.stderr(words, "(No such file or directory)\n")
+    hubs.stderr(words, "x".repeat(2 * STDERR_MOST))
+    hubs.ended(words, .Stdout)
+    assert ending(mut hubs, words, 1) is .None
+    hubs.ended(words, .Stderr)
+    let .Some((code, reason)) = ending(mut hubs, words, 1) else { return assert false }
+    assert code == 3 && reason.len() == STDERR_MOST && reason.starts_with("error connecting to /tmp/tmux-0/default (No such file or directory)\nxx")
+    let killed: u64 = hubs.join("killed", 1, grid(), true).hub
+    for what in [Gone.Stderr, Gone.Client { code: .None }, Gone.Stdout, Gone.Stdout] { hubs.ended(killed, what) }
+    assert ending(mut hubs, killed, 1) == .Some((1, ""))
+    let absent: u64 = hubs.join("absent", 1, grid(), true).hub
+    hubs.failed(absent, "No such file or directory (os error 2)")
+    assert ending(mut hubs, absent, 1) == .Some((1, "could not start tmux: No such file or directory (os error 2)"))
+}
+
+test "only the editor's own sessions are watched, and only where Node can be told" {
+    let hubs: Hubs = Hubs.new(true)
+    let web: u64 = hubs.join("web-1", 1, grid(), true).hub
+    let agent: u64 = hubs.join("agent-1", 2, grid(), true).hub
+    assert hubs.seats[0].hub.watches() && !hubs.seats[1].hub.watches() && hubs.told(web).is_empty() && hubs.told(agent).is_empty()
+    let silent: Hubs = Hubs.new(false)
+    let _ = silent.join("web-1", 1, grid(), true)
+    assert !silent.seats[0].hub.watches()
+}

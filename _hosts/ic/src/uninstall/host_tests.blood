@@ -1,0 +1,269 @@
+namespace ic.uninstall.host
+
+test "a desktop file's program is read quoted or bare" {
+    assert exec_program("[Desktop Entry]\nExec=\"/home/a/Apps/Intentic 1.2.AppImage\" %u\n")
+        == .Some("/home/a/Apps/Intentic 1.2.AppImage")
+    assert exec_program("Exec=/home/a/Intentic.AppImage %u") == .Some("/home/a/Intentic.AppImage")
+    assert exec_program("Name=x") is .None
+    assert exec_program("Exec=\n") is .None
+}
+
+test "only our intentic handler leaves mimeapps" {
+    let list = "[Default Applications]\nx-scheme-handler/intentic=intentic-desktop-handler.desktop\ntext/html=firefox.desktop\n"
+    assert without_our_handler(list) == .Some("[Default Applications]\ntext/html=firefox.desktop\n")
+    assert without_our_handler("x-scheme-handler/intentic=other.desktop\n") is .None
+    assert without_our_handler("") is .None
+}
+
+test "an uninstall string names a program, quoted or bare" {
+    assert uninstaller_program("\"C:\\Users\\a\\Intentic\\uninstall.exe\"") == "C:\\Users\\a\\Intentic\\uninstall.exe"
+    assert uninstaller_program(" C:\\Users\\a b\\uninstall.exe ") == "C:\\Users\\a b\\uninstall.exe"
+}
+
+test "the package removal asks for root only when it has to" {
+    assert package_removal(.Dpkg, "intentic", false).line() == "sudo apt-get remove -y intentic"
+    assert package_removal(.Dpkg, "intentic", true).line() == "apt-get remove -y intentic"
+    assert package_removal(.Rpm, "intentic", true).line() == "rpm -e intentic"
+    assert package_removal(.Rpm, "intentic", false).line() == "sudo rpm -e intentic"
+}
+
+test "a folder that is gone counts as removed, and a link goes without what it leads to" {
+    provide { ic.fake.Device } { provide { std.sys.SystemFs } {
+        let went = ic.files.with_scratch { dir =>
+            let inner = ic.files.join(dir, "a")
+            let kept = ic.files.join(dir, "kept")
+            let _ = try std.sys.Fs.make_dir_all(ic.files.join(inner, "b"))
+            let _ = try std.sys.Fs.make_dir_all(kept)
+            let _ = try ic.files.write(ic.files.join(kept, "file"), std.bytes.of_str("x"))
+            let _ = try ic.files.write(ic.files.join(ic.files.join(inner, "b"), "c"), std.bytes.of_str("x"))
+            let gone = remove_path(inner, 1) && remove_path(inner, 1) && !ic.files.exists(inner)
+            let link = ic.files.join(dir, "link")
+            if (try std.sys.Fs.symlink(kept, link)).is_err() { return gone }
+            gone && remove_path(link, 1) && !stands(link) && ic.files.exists(ic.files.join(kept, "file"))
+        }
+        assert went == .Some(true)
+    } }
+}
+
+fn user() needs { std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/me")
+    std.sys.Env.Test.set("USERPROFILE", "/home/me")
+}
+
+const HANDLED: str = "/home/me/.local/share/applications/intentic-desktop-handler.desktop"
+
+@target(os = "linux", os = "macos")
+test "the app is found through its package, its AppImage or what a run of it left" {
+    provide { ic.fake.Device } {
+        user()
+        assert find_off_windows() is .None
+        ic.fake.file("/home/me/.config/autostart/dev.intentic.desktop.desktop", "x")
+        assert find_off_windows() == .Some(App { install: .LeftoversOnly })
+        ic.fake.file(HANDLED, "[Desktop Entry]\nExec=\"/home/me/Apps/Intentic.AppImage\" %u\n")
+        assert find_off_windows() == .Some(App { install: .LeftoversOnly })
+        ic.fake.file("/home/me/Apps/Intentic.AppImage", "x")
+        assert find_off_windows() == .Some(App { install: .AppImage { path: "/home/me/Apps/Intentic.AppImage" } })
+        ic.fake.file("/usr/bin/intentic-desktop", "x")
+        bounded.Script.on("dpkg -S /usr/bin/intentic-desktop", bounded.refused(1, "no path found"))
+        bounded.Script.on("rpm -qf", bounded.said("intentic-rpm"))
+        bounded.Script.on("rpm -q --qf %{VERSION} intentic-rpm", bounded.said("1.2.3"))
+        assert find_off_windows()
+            == .Some(App { install: .Package { manager: .Rpm, name: "intentic-rpm" }, version: .Some("1.2.3") })
+    }
+}
+
+test "a deb says its package and its version" {
+    provide { ic.fake.Device } {
+        user()
+        ic.fake.file("/usr/bin/intentic-desktop", "x")
+        bounded.Script.on("dpkg -S", bounded.said("intentic: /usr/bin/intentic-desktop\n"))
+        bounded.Script.on("dpkg-query -W -f $${Version} intentic", bounded.said("1.402.0"))
+        assert find_off_windows()
+            == .Some(App { install: .Package { manager: .Dpkg, name: "intentic" }, version: .Some("1.402.0") })
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "the app goes with every folder and entry it wrote, and the lists stop naming it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        user()
+        std.sys.Env.Test.set("XDG_CACHE_HOME", "/caches")
+        for path in app_files() { ic.fake.file(path, "x") }
+        ic.fake.file("/caches/dev.intentic.desktop/a/b", "x")
+        ic.fake.file("/home/me/Apps/Intentic.AppImage", "x")
+        ic.fake.file(
+            "/home/me/.config/mimeapps.list",
+            "a=b\nx-scheme-handler/intentic=intentic-desktop-handler.desktop;\n",
+        )
+        assert remove_app(App { install: .AppImage { path: "/home/me/Apps/Intentic.AppImage" } })
+            == .Done { note: .None }
+        for path in app_files() { assert !ic.files.exists(path) }
+        assert !ic.files.exists("/home/me/Apps/Intentic.AppImage")
+        assert ic.files.text("/home/me/.config/mimeapps.list") == .Some("a=b\n")
+        assert bounded.Script.lines() == ["update-desktop-database /home/me/.local/share/applications"]
+        // Again: nothing is left to do, and that is no failure.
+        assert remove_app(App { install: .AppImage { path: "/home/me/Apps/Intentic.AppImage" } })
+            == .Done { note: .None }
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a list that is a link is changed where it leads to" {
+    provide { ic.fake.Device } {
+        provide { std.sys.SystemFs } {
+            let went = ic.files.with_scratch { dir =>
+                std.sys.Env.Test.set("HOME", dir)
+                let real = ic.files.join(dir, "dotfiles.list")
+                let _ = try ic.files.write(
+                    real,
+                    std.bytes.of_str("x-scheme-handler/intentic=intentic-desktop-handler.desktop\nk=v\n"),
+                    0o600,
+                )
+                let _ = try std.sys.Fs.make_dir_all(ic.files.join(dir, ".config"))
+                let list = ic.files.join(ic.files.join(dir, ".config"), "mimeapps.list")
+                let _ = try std.sys.Fs.symlink(real, list)
+                unhand_links()
+                (try std.sys.Fs.read_link(list)).is_ok() && ic.files.text(real) == .Some("k=v\n")
+                    && (ic.files.stat(real) ?? return false).mode & 0o777 == 0o600
+            }
+            assert went == .Some(true)
+        }
+    }
+}
+
+test "a package is removed by an administrator, who has to be there" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("id -u", bounded.said("1000\n"))
+        assert remove_package(.Dpkg, "intentic") == .Left {
+            problem: "removing the intentic package needs an administrator, and nobody is at this terminal.",
+            fix: "sudo apt-get remove -y intentic",
+        }
+        assert bounded.Script.lines() == ["id -u"]
+        provide { ic.tty.Person.Scripted } {
+            bounded.Script.on("sudo apt-get remove -y intentic", bounded.refused(1, ""))
+            bounded.Script.on("sudo apt-get remove -y intentic", bounded.said(""))
+            assert remove_package(.Dpkg, "intentic") == .Left {
+                problem: "the intentic package was not removed.",
+                fix: "sudo apt-get remove -y intentic",
+            }
+            assert remove_package(.Dpkg, "intentic") == .Done { note: .None }
+            assert std.sys.Stdio.Capture.stdout_text()?.contains(
+                "intentic: Removing the intentic package needs your password.",
+            )
+        }
+    }
+}
+
+test "root needs nobody" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("id -u", bounded.said("0\n"))
+        bounded.Script.on("rpm -e intentic", bounded.said(""))
+        assert remove_package(.Rpm, "intentic") == .Done { note: .None }
+        assert bounded.Script.lines() == ["id -u", "rpm -e intentic"]
+    }
+}
+
+const BY_HAND: str = "Settings, then Apps, then Intentic, then Uninstall"
+
+test "the app's uninstaller is waited for until its entry is gone" {
+    provide { ic.fake.Device } {
+        ic.uninstall.Held.registers("UninstallString", "\"C:\\app\\uninstall.exe\"", .Some(5))
+        bounded.Script.on("C:\\app\\uninstall.exe", bounded.said(""))
+        assert run_uninstaller("\"C:\\app\\uninstall.exe\"") == .Done { note: .None }
+        let ran = bounded.Script.ran()
+        assert ran.len()
+            == 1 && ran[0].cmd == bounded.cmd("C:\\app\\uninstall.exe", ["/S"]).with("INTENTIC_UNINSTALL", "done")
+        assert std.sys.Clock.now() == 5_000_000_000
+    }
+}
+
+test "an uninstaller that fails, does not start or never finishes says how to do it by hand" {
+    provide { ic.fake.Device } {
+        ic.uninstall.Held.registers("UninstallString", "u.exe", .None)
+        bounded.Script.on("u.exe", bounded.refused(2, ""))
+        assert run_uninstaller("u.exe")
+            == .Left { problem: "the Intentic app's uninstaller ended with 2.", fix: BY_HAND }
+        bounded.Script.missing("gone.exe")
+        bounded.Script.on("still.exe", bounded.said(""))
+        let .Left { problem, .. } = run_uninstaller("gone.exe") else { assert false; return }
+        assert problem.starts_with("the Intentic app's uninstaller did not start: ")
+        // Its first half ends, and the entry stays.
+        assert run_uninstaller("still.exe") == .Left {
+            problem: "the Intentic app's uninstaller did not finish within 4 minutes.",
+            fix: BY_HAND,
+        }
+        assert std.sys.Clock.now() == 240_000_000_000
+    }
+}
+
+test "an uninstaller that asks something nobody sees is not waited for without an end" {
+    provide { ic.fake.Device } {
+        bounded.Script.on_events("u.exe", [.Quiet])
+        assert run_uninstaller("u.exe") == .Left {
+            problem: "the Intentic app's uninstaller did not finish within 4 minutes.",
+            fix: BY_HAND,
+        }
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "only the command links into the folders that go are removed" {
+    provide { ic.fake.Device } {
+        provide { std.sys.SystemFs } {
+            let went = ic.files.with_scratch { dir =>
+                std.sys.Env.Test.set("HOME", dir)
+                let bin = ic.files.join(ic.files.join(dir, ".local"), "bin")
+                let _ = try std.sys.Fs.make_dir_all(bin)
+                let ours = ic.files.join(dir, "ours")
+                let _ = try std.sys.Fs.symlink("$ours/ic", ic.files.join(bin, "ic"))
+                let _ = try std.sys.Fs.symlink("${ours}2/intentic-machine", ic.files.join(bin, "intentic-machine"))
+                unlink_commands([ours]) is .None && !stands(ic.files.join(bin, "ic")) && stands(
+                    ic.files.join(bin, "intentic-machine"),
+                )
+            }
+            assert went == .Some(true)
+        }
+    }
+}
+
+test "the PATH edit is given the folders, and says why it was refused" {
+    provide { ic.fake.Device } {
+        bounded.Script.on("powershell.exe", bounded.refused(1, "Requested registry access is not allowed.\nmore"))
+        bounded.Script.on("powershell.exe", bounded.refused(1, ""))
+        bounded.Script.on("powershell.exe", bounded.said(""))
+        let dirs = [r"C:\Users\O'Brien\.intentic\ic\bin", r"C:\b"]
+        assert drop_from_user_path(dirs)
+            == .Some(
+                r"your PATH still names C:\Users\O'Brien\.intentic\ic\bin and C:\b: Requested registry access is not allowed.",
+            )
+        assert (drop_from_user_path(dirs) ?? "").ends_with(": PowerShell refused the change")
+        assert drop_from_user_path(dirs) is .None
+        assert bounded.Script.ran()[0].cmd.env
+            == [bounded.Var { name: "INTENTIC_PATH_DROP", value: .Some(std.text.join(dirs.to_vec(), "|")) }]
+    }
+}
+
+test "a program that runs is moved aside and deleted once it has ended" {
+    provide { ic.fake.Device } {
+        user()
+        std.sys.Env.Test.set("TMPDIR", "/tmp")
+        std.sys.Env.Test.set("TEMP", "/tmp")
+        std.sys.Env.Test.set("TMP", "/tmp")
+        ic.fake.file("/tmp/other", "x")
+        ic.fake.file("/home/me/.intentic/ic/bin/ic.exe", "ic")
+        assert (delete_after_exit("/home/me/.intentic/ic/bin/ic.exe", "p") ?? "")
+            .contains(
+                "ic-uninstalled-42.exe is ic itself, and nothing could be started to delete it once it has ended: ",
+            )
+        ic.fake.file("/home/me/.intentic/ic/bin/ic.exe", "ic")
+        bounded.Script.on("", bounded.said(""))
+        assert delete_after_exit("/home/me/.intentic/ic/bin/ic.exe", "p") is .None
+        assert ic.files.text("/tmp/ic-uninstalled-42.exe") == .Some("ic")
+        let later = bounded.Script.ran()[1].cmd
+        assert later.cwd == "/tmp" && later.args.len() == 3
+        assert later.args[2].ends_with(" -n 3 127.0.0.1 >nul & del /f /q ic-uninstalled-42.exe")
+        // Gone already, or never there.
+        assert delete_after_exit("/home/me/.intentic/ic/bin/ic.exe", "p") == .Some("p")
+        assert remove_binary("/home/me/.intentic/ic/bin/ic.exe") is .None
+    }
+}

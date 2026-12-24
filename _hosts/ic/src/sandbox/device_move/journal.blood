@@ -1,0 +1,143 @@
+/// The moves to and from other computers that this one is in the middle of: `device-moves.json`.
+///
+/// Every step that changes this computer is written down before it is taken, so that an ic that finds the run gone knows
+/// what it may have left ([[recover]]).
+namespace ic.sandbox.device_move
+
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Attempt {
+    move_id: str
+    slug: str
+    /// `source` or `target`.
+    role: str
+    started: u64
+    heartbeat: u64
+    /// Source: the sandbox ran when the move began.
+    @jsonx.Json(default: true)
+    was_running: bool = false
+    /// Source: this move stopped it, or was about to.
+    @jsonx.Json(default: true)
+    stopped: bool = false
+    /// Source: everything was sent, and what became of it has not been heard. Never undone blindly.
+    @jsonx.Json(default: true)
+    awaiting_verdict: bool = false
+    /// Target: what this move made, or was about to, which its undo removes; a kept copy it took as its base is among
+    /// them.
+    @jsonx.Json(default: true)
+    volumes: Vec<str> = []
+    @jsonx.Json(default: true)
+    containers: Vec<str> = []
+    @jsonx.Json(default: true)
+    files: Vec<str> = []
+    /// The process doing it. An older ic writes none.
+    @jsonx.Json(omit: true)
+    pid: Option<u32> = .None
+    /// Source: the computer that said that the sandbox is up there. All that is left is to set the copy here aside.
+    @jsonx.Json(omit: true)
+    to: Option<str> = .None
+    /// Source: what its volumes held, in bytes.
+    @jsonx.Json(omit: true)
+    held: Option<u64> = .None
+    /// Target: everything came, and the sandbox was being made.
+    @jsonx.Json(omit: true)
+    arrived: bool = false
+}
+
+@derive(jsonx.Json, Eq, Show)
+pub struct Journal {
+    @jsonx.Json(default: true)
+    attempts: Vec<Attempt> = []
+}
+
+/// How long a run may say nothing before it is taken for dead, when nothing else tells.
+const STALE_MS: u64 = 10 * 60 * 1000
+/// How often a running move says that it is alive.
+const BEAT: std.time.Duration = std.time.seconds(30)
+
+priv fn journal_path() -> str needs { std.sys.Env } {
+    ic.files.join(ic.logfile.intentic_home(), "device-moves.json")
+}
+
+/// The folder of what moves keep between two runs: keys on their way, and what arrived.
+fn moves_dir() -> str needs { std.sys.Env } { ic.files.join(ic.logfile.intentic_home(), "moves") }
+
+/// An empty one when there is none, or it does not read.
+fn load() -> Journal needs { std.sys.Env, std.sys.Fs } { read_as_journal(ic.files.text(journal_path()) ?? "") }
+
+priv fn read_as_journal(text: str) -> Journal { (try jsonx.decode<Journal>(text)).ok() ?? Journal {} }
+
+fn attempt_of(move_id: str) -> Option<Attempt> needs { std.sys.Env, std.sys.Fs } {
+    for attempt in load().attempts { if attempt.move_id == move_id { return .Some(attempt.clone()) } }
+    .None
+}
+
+/// Begins this move's entry, in place of any there is.
+fn begin(move_id: str, slug: str, role: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let now = ic.util.now_ms()
+    let attempt = Attempt {
+        move_id: move_id.clone(),
+        slug: slug.clone(),
+        role: role.clone(),
+        started: now,
+        heartbeat: now,
+        pid: .Some(std.os.current_pid()),
+    }
+    change_journal({ mut journal =>
+        journal.forget(attempt.move_id)
+        journal.attempts.push(attempt.clone())
+    })?
+}
+
+/// Changes this move's entry, which counts as a sign of life.
+fn update(move_id: str, change: (mut Attempt) -> ()) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let now = ic.util.now_ms()
+    change_journal({ mut journal =>
+        for attempt in mut journal.attempts {
+            if attempt.move_id == move_id {
+                attempt.heartbeat = now
+                change(mut attempt)
+            }
+        }
+    })?
+}
+
+/// The move is over: nothing is left of it to undo.
+fn finish(move_id: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    change_journal({ mut journal => journal.forget(move_id) })?
+}
+
+priv fn Journal.forget(mut journal: Journal, move_id: str) {
+    journal.attempts.retain({ known => known.move_id != move_id })
+}
+
+priv fn change_journal(change: (mut Journal) -> ()) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.moves.change_file(journal_path(), { kept =>
+        let journal = read_as_journal(kept)
+        change(mut journal)
+        jsonx.encode(journal)
+    })?
+}
+
+/// Runs `work` while the move's entry says every half minute that it is alive. No beat lands after it.
+@inline
+fn beating<T>(move_id: str, work: () -> T) -> T needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks } {
+    let vars = std.sys.Env.snapshot()
+    let stop = std.sync.WaitFlag.new()
+    let id = "$move_id"
+    let done = scope {
+        let heart = fork { keep_beating(vars, id, stop) }
+        let done = work()
+        stop.notify_all()
+        std.tasks.Task.join_ok(move heart)
+        done
+    }
+    std.sync.WaitFlag.close(move stop)
+    done
+}
+
+priv fn keep_beating(vars: std.sys.EnvMap, move_id: str, stop: std.sync.WaitFlag) needs { std.sys.Clock, std.sys.Fs } {
+    provide { std.sys.Env.Fixed(vars.clone()) } {
+        while ic.util.next_beat(stop, BEAT) { let _ = try update(move_id, { mut _ => {} }) }
+    }
+}

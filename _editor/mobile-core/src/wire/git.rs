@@ -105,8 +105,10 @@ impl RepoChanges {
             .truncated
             .as_ref()
             .map_or((0, 0), |cut| (cut.staged, cut.unstaged));
-        (self.conflicted.len() + self.staged.len() + unstaged) as u64 + cut_staged + cut_unstaged
-            - self.cut_in_folders(cut_unstaged)
+        let listed = (self.conflicted.len() + self.staged.len() + unstaged) as u64;
+        listed
+            .saturating_add(cut_staged)
+            .saturating_add(cut_unstaged - self.cut_in_folders(cut_unstaged))
     }
 
     /// Cut unstaged rows a scratch folder stands for: the files it holds less those listed, capped by the cut itself
@@ -126,7 +128,7 @@ impl RepoChanges {
                     .count() as u64;
                 folder.files.map(|files| files.saturating_sub(listed))
             })
-            .sum();
+            .fold(0, u64::saturating_add);
         cut.min(cut_unstaged)
     }
 }

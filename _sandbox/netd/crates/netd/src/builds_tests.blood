@@ -1,0 +1,71 @@
+namespace netd.builds
+
+priv fn stands(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exists(path)).ok() ?? false }
+
+test "the trees are the mounts under the daemon but the checkout and netd" {
+    let mountinfo: str = std.text.join([
+        "1 0 8:1 / / rw - ext4 /dev/sda rw",
+        "2 1 8:2 /src/intentic /opt/sandbox/dev-checkout ro - ext4 /dev/sdd ro",
+        "3 1 8:2 /src/intentic/_sandbox/sandbox/dist /opt/sandbox/dist rw - ext4 /dev/sdd rw",
+        "4 1 8:2 /src/intentic/.image-out/netd /opt/sandbox/netd rw - ext4 /dev/sdd rw",
+        "5 1 8:2 /src/intentic/_tools/base/dist /opt/sandbox/node_modules/.pnpm/b/node_modules/@intentic/base/dist rw - ext4 /dev/sdd rw",
+        "6 1 8:3 /vol /history rw - ext4 /dev/sde rw",
+        "7 1 8:2 /twice /opt/sandbox/dist rw - ext4 /dev/sdd rw",
+        "8 1 8:2 /else /opt/sandboxes rw",
+        "short",
+    ], "\n")
+    assert trees_in(mountinfo, SANDBOX_ROOT, NOT_TREES.to_vec()) == ["/opt/sandbox/dist", "/opt/sandbox/node_modules/.pnpm/b/node_modules/@intentic/base/dist"]
+}
+
+test "a build is kept whole and replaces the one before" {
+    provide { std.sys.Host } {
+        let root: str = netd.testing.scratch("keep")
+        defer netd.testing.sweep("keep")
+        let tree: str = "$root/live/dist"
+        std.sys.Fs.make_dir_all("$tree/deep")?
+        netd.files.put("$tree/main.js", "one")?
+        netd.files.put("$tree/deep/b.json", "{}")?
+        netd.files.put("$tree/main.js.map", "map")?
+        netd.files.put("$tree/.js", "a name of nothing but an ending")?
+        let trees: Vec<str> = [tree.clone()]
+        let history: str = "$root/history"
+        let .Some(first) = fingerprint(trees) else { assert false }
+        assert fingerprint(trees) == .Some(first.clone())
+        assert first.hash.len() == 16 && first.built_at > 1_600_000_000_000
+        assert keep(history, trees, first)?
+        let copy: str = "$history/$KEPT_DIR/files$tree"
+        assert netd.files.text("$copy/main.js") == .Some("one")
+        assert stands("$copy/deep/b.json")
+        // Source maps are not kept.
+        assert !stands("$copy/main.js.map") && !stands("$copy/.js")
+        let .Some(held) = kept(history) else { assert false }
+        assert held.build == first && held.trees == trees
+
+        netd.files.put("$tree/main.js", "two!")?
+        let .Some(second) = fingerprint(trees) else { assert false }
+        assert second != first
+        // A build the trees no longer hold is not kept, and the kept one stays.
+        assert !keep(history, trees, first)?
+        assert kept(history) is .Some(still) && still.build == first
+        assert netd.files.text("$copy/main.js") == .Some("one")
+        assert keep(history, trees, second)?
+        assert netd.files.text("$copy/main.js") == .Some("two!")
+        // One build on disk, nothing staged.
+        let left: Vec<str> = []
+        for entry in std.sys.Fs.list(history)? { left.push(entry.name.clone()) }
+        assert left == [KEPT_DIR]
+    }
+}
+
+test "trees that cannot be read through have no fingerprint" {
+    provide { std.sys.Host } {
+        assert fingerprint(["/nowhere/at/all"]) is .None
+        assert kept("/nowhere/at/all") is .None
+    }
+}
+
+test "files are told in the order of their paths' parts" {
+    let paths: Vec<str> = ["/a/b-c/d.js", "/a/b/c.js", "/a/b.js", "/a/b", "/a"]
+    paths.sort_by { a, b => in_order(a, b) }
+    assert paths == ["/a", "/a/b", "/a/b/c.js", "/a/b-c/d.js", "/a/b.js"]
+}

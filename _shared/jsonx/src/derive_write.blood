@@ -1,0 +1,174 @@
+/// The writing half of the deriver. Everything known when the type is compiled (braces, keys, tags, commas) is gathered into
+/// as few literals as it takes.
+namespace jsonx
+
+/// Code being written: the statements so far and the text that still has to go out before the next one.
+priv struct Draft {
+    priv steps: Vec<std.meta.Step>
+    priv text: str
+}
+
+/// What stands before the next key in the object being written.
+@derive(Copy)
+priv enum Before {
+    Nothing
+    /// Keys that may have been left out.
+    Maybe
+    Something
+}
+
+priv fn draft() -> Draft { Draft { steps: [], text: "" } }
+
+/// Puts the gathered text into a statement.
+priv fn flush(mut b: std.meta.Builder, n: Names, mut d: Draft) fails { std.meta.Refused } {
+    if d.text == "" { return }
+    let text: str = std.mem.replace(mut d.text, "")
+    d.steps.push(.Do { expr: push_text(mut b, n, text)? })
+}
+
+priv fn push_text(mut b: std.meta.Builder, n: Names, value: str) -> std.meta.Expr fails { std.meta.Refused } {
+    call(mut b, n, "internal.lit", [], [std.meta.inout_arg(n.out), text(mut b, value)])?
+}
+
+priv fn finished(mut b: std.meta.Builder, n: Names, mut d: Draft) -> std.meta.Expr fails { std.meta.Refused } {
+    flush(mut b, n, mut d)?
+    let unit: std.meta.Expr = quote { () }
+    std.meta.seq(mut b, d.steps, unit)
+}
+
+priv fn quoted(name: str) -> str { std.json.encode(name) }
+
+priv fn write_ty(mut b: std.meta.Builder, n: Names, ty: std.meta.Ty, value: std.meta.Expr) -> std.meta.Expr {
+    std.meta.trait_call_typed(mut b, n.s.trait_def, "write", [ty], [std.meta.read_arg(value), std.meta.inout_arg(n.out)])
+}
+
+priv fn write_of(mut b: std.meta.Builder, n: Names, plan: Plan) -> std.meta.Expr fails { std.meta.Refused } {
+    match plan.shape {
+        .Transparent(slot) => {
+            let value: std.meta.Expr = std.meta.field_expr(mut b, n.x, slot.name)
+            write_ty(mut b, n, slot.ty, value)
+        },
+        .Struct(slots) => {
+            let values: Vec<std.meta.Expr> = []
+            for slot in slots { values.push(std.meta.field_expr(mut b, n.x, slot.name)) }
+            let d: Draft = draft()
+            d.text.push("{")
+            write_fields(mut b, n, slots, values, .Nothing, mut d)?
+            d.text.push("}")
+            finished(mut b, n, mut d)?
+        },
+        .Enum { tagging, cases } => {
+            let arms: Vec<std.meta.MatchArm> = []
+            for case in cases { arms.push(write_case(mut b, n, tagging, case)?) }
+            let x: std.meta.Expr = n.x
+            quote { match $x { ..$arms } }
+        },
+    }
+}
+
+priv fn write_case(mut b: std.meta.Builder, n: Names, tagging: Tagging, case: Case) -> std.meta.MatchArm fails { std.meta.Refused } {
+    let fields: Vec<std.meta.PatField> = []
+    let values: Vec<std.meta.Expr> = []
+    for slot in case.slots {
+        if slot.skip { continue }
+        let bound: str = "v_${slot.name}"
+        let pat: std.meta.Pat = std.meta.push_pat(mut b, .Bind { name: bound.clone() })
+        fields.push(std.meta.PatField { name: slot.name.clone(), pat })
+    }
+    for slot in case.slots { values.push(std.meta.local(mut b, "v_${slot.name}")) }
+    let pat: std.meta.Pat = std.meta.push_pat(mut b, .Variant { ty: n.s.target, variant: case.name.clone(), fields })
+    let d: Draft = draft()
+    let name: str = quoted(case.wire)
+    if case.untagged || tagging is .Untagged {
+        write_alone(mut b, n, case, values, mut d)?
+    } else {
+        match tagging {
+            .Internal(tag) => {
+                d.text.push("{${quoted(tag)}:$name")
+                match case.shape {
+                    .Unit => (),
+                    .Fields => write_fields(mut b, n, case.slots, values, .Something, mut d)?,
+                    .Newtype => write_spliced(mut b, n, case.slots[0].ty, values[0], mut d)?,
+                }
+                d.text.push("}")
+            },
+            .Adjacent { tag, content } => {
+                d.text.push("{${quoted(tag)}:$name")
+                if !(case.shape is .Unit) {
+                    d.text.push(",${quoted(content)}:")
+                    write_alone(mut b, n, case, values, mut d)?
+                }
+                d.text.push("}")
+            },
+            .External | .Untagged => {
+                if case.shape is .Unit {
+                    d.text.push(name)
+                } else {
+                    d.text.push("{$name:")
+                    write_alone(mut b, n, case, values, mut d)?
+                    d.text.push("}")
+                }
+            },
+        }
+    }
+    let body: std.meta.Expr = finished(mut b, n, mut d)?
+    std.meta.arm(mut b, pat, body)
+}
+
+/// A variant's fields or value without its name.
+priv fn write_alone(mut b: std.meta.Builder, n: Names, case: Case, values: Vec<std.meta.Expr>, mut d: Draft) fails { std.meta.Refused } {
+    match case.shape {
+        .Unit => d.text.push("null"),
+        .Newtype => {
+            flush(mut b, n, mut d)?
+            d.steps.push(.Do { expr: write_ty(mut b, n, case.slots[0].ty, values[0]) })
+        },
+        .Fields => {
+            d.text.push("{")
+            write_fields(mut b, n, case.slots, values, .Nothing, mut d)?
+            d.text.push("}")
+        },
+    }
+}
+
+priv fn write_fields(mut b: std.meta.Builder, n: Names, slots: Vec<Slot>, values: Vec<std.meta.Expr>, from: Before, mut d: Draft) fails { std.meta.Refused } {
+    let before: Before = from
+    for i in 0..slots.len() {
+        let slot: Slot = slots[i].clone()
+        if slot.skip { continue }
+        if slot.flatten {
+            write_spliced(mut b, n, slot.ty, values[i], mut d)?
+            if before is .Nothing { before = .Maybe }
+            continue
+        }
+        let key: str = "${quoted(slot.wire)}:"
+        if before is .Something { key = ",$key" }
+        let sep: std.meta.Expr = call(mut b, n, "internal.sep", [], [std.meta.inout_arg(n.out)])?
+        let value: std.meta.Expr = write_ty(mut b, n, slot.ty, values[i])
+        if slot.omit {
+            flush(mut b, n, mut d)?
+            let trait_def: std.meta.Def = std.meta.declared_use(n.s, "jsonx.Empty")?
+            let empty: std.meta.Expr = std.meta.trait_call_typed(mut b, trait_def, "is_empty", [slot.ty], [std.meta.read_arg(values[i])])
+            let name: std.meta.Expr = push_text(mut b, n, key)?
+            let kept: std.meta.Expr = if before is .Maybe { quote { $sep; $name; $value } } else { quote { $name; $value } }
+            d.steps.push(.Do { expr: quote { if !$empty { $kept } } })
+            if before is .Nothing { before = .Maybe }
+            continue
+        }
+        if before is .Maybe {
+            flush(mut b, n, mut d)?
+            d.steps.push(.Do { expr: sep })
+        }
+        d.text.push(key)
+        flush(mut b, n, mut d)?
+        d.steps.push(.Do { expr: value })
+        before = .Something
+    }
+}
+
+/// Writes a value and lifts its keys into the object being written.
+priv fn write_spliced(mut b: std.meta.Builder, n: Names, ty: std.meta.Ty, value: std.meta.Expr, mut d: Draft) fails { std.meta.Refused } {
+    flush(mut b, n, mut d)?
+    let out: std.meta.Expr = n.out
+    d.steps.push(.Do { expr: call(mut b, n, "internal.write_spliced", [ty], [std.meta.read_arg(value), std.meta.inout_arg(out)])? })
+}

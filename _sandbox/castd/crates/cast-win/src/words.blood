@@ -1,0 +1,23 @@
+/// Windows' own words for its errors.
+namespace cast.win.words
+
+/// What `FormatMessage` says of a Win32 error or an HRESULT, without its line end; empty for one it does not know.
+pub shareable service Words { fn message(code: u32) -> str; }
+
+/// An HRESULT as a person reads it: `Access is denied. (0x80070005)`, the number alone where Windows has no words for it.
+pub fn of_result(code: u32) -> str needs { Words } { beside(Words.message(code), "0x${hex(code)}") }
+
+/// A Win32 error as a person reads it: `Access is denied. (os error 5)`.
+pub fn of_error(code: u32) -> str needs { Words } { beside(Words.message(code), "os error ${code}") }
+
+priv fn beside(said: str, number: str) -> str { if said.is_empty() { number.clone() } else { "$said ($number)" } }
+
+/// The eight hex digits of `code`, capitals.
+pub fn hex(code: u32) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for i in 0..8u32 {
+        let digit: u8 = (code >> (28 - 4 * i) & 0xf).to_u8()
+        out.push_byte(if digit < 10 { '0' + digit } else { 'A' + digit - 10 })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}

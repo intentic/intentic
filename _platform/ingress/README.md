@@ -2,29 +2,28 @@
 
 The edge every sandbox hostname points at: it terminates TLS and carries browser traffic down the tunnels sandboxes dial.
 
-It routes each request by its Host. Hosted sandboxes dial the same tunnel as any other. It has no database: tunnels are held in memory, so a restart drops them all and each sandbox redials.
+It routes each request by its Host. Hosted sandboxes dial the same tunnel as any other. It has no database: tunnels are held in memory, so a restart drops them all and each sandbox dials again.
 
 ## Rules
 
 - Never publish `INGRESS_INTERNAL_PORT` (8081). Listening only on the private address is the peer protocol's one lock.
 - A sandbox image may get a tag people pull only after the live edge lists the tunnel door its netd dials ([require-edge-door.sh](../../_tools/scripts/image/require-edge-door.sh)).
-- A sandbox can also answer at its owner's domain, whose certificate the api hands over. Never route a name the api did not list: the DNS proof of whose domain it is happens there.
 - `/tunnel/v1` is for old sandboxes. Some never ping, so the edge must ping them.
+- A sandbox can also answer at its owner's domain, whose certificate the api hands over. Never route a name the api did not list: it checks whose domain it is.
+- What a stranger may name (a host, a header) is a key only in a `SecureMap`.
 - Setting up a new deployment: the api issues one wildcard certificate over DNS-01, so no other DNS-01 delegation may hold that name.
 
 ## Key files
 
-- [src/edge.rs](src/edge.rs): the tunnel door, grant check and Host routing.
-- [src/own_domains.rs](src/own_domains.rs): the domains sandbox owners added.
-- [src/session.rs](src/session.rs): one held tunnel.
-- [src/cluster.rs](src/cluster.rs): which machine holds which tunnel.
-- [src/wakes.rs](src/wakes.rs): a request waking a sleeping sandbox.
-- [src/config.rs](src/config.rs): every setting and its variable.
+- [src/rules](src/rules): what is allowed and who holds what, with no socket: grants, the cluster, wakes, certificates.
+- [src/rules/own_domains.blood](src/rules/own_domains.blood): the domains sandbox owners added.
+- [src/edge/routes.blood](src/edge/routes.blood): which answer a request gets.
+- [src/config.blood](src/config.blood): every setting and its variable.
 
 ## Commands
 
 ```sh
-cargo test
+blood test _platform/ingress
 pnpm --filter @intentic/ingress docker:release
 ```
 
@@ -32,17 +31,15 @@ pnpm --filter @intentic/ingress docker:release
 
 CI runs [deploy-ingress.sh](../../_tools/scripts/platform/deploy-ingress.sh) on push to main; it needs `FLY_API_TOKEN`. An unchanged build is not rolled, since a roll drops every tunnel (`INGRESS_FORCE_ROLL=1` rolls anyway). Secrets and region counts are set by hand with `fly`: `INGRESS_PUBLIC_KEY`, `PLATFORM_URL`, `INGRESS_PLATFORM_TOKEN`, `INGRESS_TLS_PORT=8443`, `INGRESS_PROXY_PROTOCOL=true`.
 
-## QUIC on Fly
-
-Off: Fly's UDP return path dropped most replies, which stalled requests. To turn it on you need a dedicated IPv4, `INGRESS_QUIC_PORT=443` (Fly cannot remap UDP ports), `INGRESS_QUIC_HOST=fly-global-services`, `INGRESS_ALT_SVC`, a UDP service in [fly.toml](fly.toml), then a forced roll with `INGRESS_EXPECT_QUIC=1`.
-
-## The certificate kept on disk
-
-So a restart works while the api is down. On Fly each machine needs its own 1 GB `ingress_state` volume, created before the machine:
+Each machine keeps the certificate and the list of own domains on a volume of its own, for a restart while the api is down. Create it before the machine:
 
 ```sh
 fly volumes create ingress_state --size 1 --region <region> -a intentic-ingress
 ```
+
+## QUIC on Fly
+
+Off: Fly's UDP return path dropped most replies, which stalled requests. To turn it on you need a dedicated IPv4, `INGRESS_QUIC_PORT=443` (Fly cannot remap UDP ports), `INGRESS_QUIC_HOST=fly-global-services`, `INGRESS_ALT_SVC`, a UDP service in [fly.toml](fly.toml), then a forced roll with `INGRESS_EXPECT_QUIC=1`.
 
 ## Rolling back
 

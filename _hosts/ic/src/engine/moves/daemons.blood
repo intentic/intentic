@@ -1,0 +1,320 @@
+/// Carrying this PC's sandboxes from one daemon of our engine to the other: `ic engine daemon <next>`.
+///
+/// The daemon the engine does not run comes up beside the one it does ([[ic.engine.beside]]), and what the sandboxes
+/// need goes across inside the engine: their images, unpacked, while they still run; then, with them stopped, their
+/// volumes, cloned where the disk can share blocks (XFS, the keeper's data disk). Then the engine changes daemons and
+/// each sandbox is made again there, as after a move between engines, whose steps and journal these are. One that does
+/// not work out is taken back whole, and so is one whose ic was killed ([[recover]]). The daemon that was left keeps its
+/// copies, stopped, for [[KEEP_DAYS]].
+namespace ic.engine.moves
+
+/// A volume cloned block by block is done in seconds; one written out in full (ext4) is as slow as its disk.
+const CLONE_LIMIT: std.time.Duration = std.time.seconds(4 * 60 * 60)
+
+/// A sandbox's image is some gigabytes of layers, written out once on this PC's disk.
+const UNPACK_LIMIT: std.time.Duration = std.time.seconds(60 * 60)
+
+/// One volume into the other, and both listed after: how many files and folders, or where the two lists part. Sockets
+/// are left out, as in a move's own list ([[manifest]]): they are of a process that is gone.
+const CLONE: str = r#"set -e
+cp -a --reflink=auto /from/. /to/
+list() { cd "$1" && find . -xdev ! -type s \( -type d -printf 'd %m %U:%G %p\n' -o -printf '%y %s %m %U:%G %p\n' \) | LC_ALL=C sort >"$2"; }
+list /from /tmp/from
+list /to /tmp/to
+cmp /tmp/from /tmp/to >&2
+wc -l </tmp/to"#
+
+/// Our engine as everything on this PC reaches it, on whichever daemon it runs.
+priv fn itself() -> ic.docker.Target needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    .Intentic { env: ic.engine.reach() ?? fail ic.Fail { said: "the intentic engine is not installed on this device." } }
+}
+
+/// The engine on `to` with the sandboxes of this device taken along, and `build` of engined put into it first when one is
+/// given. False when the person said no.
+pub fn change_daemon(to: ic.engine.daemon.Daemon, build: Option<str>, yes: bool) -> bool needs { ic.Device } fails { ic.Fail } {
+    let from = to.other()
+    let source = itself()?
+    if !answers(source) {
+        fail ic.Fail {
+            said: "the engine does not answer, so the sandboxes on it cannot be read. `ic engine start` first, or `--leave` to change the daemon without them.",
+        }
+    }
+    let log = ic.logfile.Log.create_named("engine", "daemon")?
+    defer log.close()
+    log.line("${from.id()} to ${to.id()}")
+    let plan = plan(source, .None, .Intentic, log)?
+    if plan.left_alone.len() > 0 {
+        let (slug, kept_by) = plan.left_alone[0].clone()
+        fail ic.Fail {
+            said: "$slug is kept by ic on $kept_by, which this one cannot make again on the other daemon. Remove it there first, or `--leave` to change the daemon without any sandbox.",
+        }
+    }
+    let beside = others(running_on(source)?, plan)
+    room_for(plan)?
+    if !ic.ui.confirm("Run the intentic engine on ${to.id()}?", consequence(plan, beside, from), yes)? { return false }
+    ic.ui.Screen.begin("put the intentic engine on ${to.id()}", [], .None)
+    if plan.sandboxes.is_empty() {
+        ic.ui.Screen.step("daemon", "starting the engine on ${to.id()}…")
+        ic.engine.updating.set_daemon(to, build)?
+        return true
+    }
+    let held = hold_all(slugs_in(plan))?
+    defer held.drain_with({ move one => one.release() })
+    read_again(mut plan, source)?
+    begin_entry(.on(from), .on(to), log)?
+    let carried: Vec<Carried> = []
+    if (try carry_over(plan, source, to, build, mut carried, log)) is .Err(e) {
+        fail taken_back(carried, from, to, e.said, log)
+    }
+    let now = ic.util.now_ms()
+    update_journal({ mut journal => record_finished(mut journal, carried, .on(from), .on(to), now) })?
+    say("", "done", [("engine", ic.json.str(ic.engine.Kind.Intentic.id())), ("count", ic.json.num(carried.len()))])
+    true
+}
+
+priv fn running_on(source: ic.docker.Target) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_on(source, ["ps", "--format", "{{.Names}}"], ic.docker.READ_LIMIT)?
+    if !ran.success() { fail ic.Fail { said: "the engine would not list what runs on it: ${unanswered(ran)}" } }
+    lines(ran.stdout)
+}
+
+/// The running containers that are no part of what is carried.
+fn others(running: Vec<str>, plan: Plan) -> Vec<str> {
+    let ours: Vec<str> = []
+    for sandbox in plan.sandboxes {
+        ours.push(sandbox.container.clone())
+        for beside in sandbox.companions { ours.push(beside.name.clone()) }
+    }
+    [name.clone() for name in running if !ours.contains(name)]
+}
+
+/// What the person agrees to.
+fn consequence(plan: Plan, others: Vec<str>, from: ic.engine.daemon.Daemon) -> str {
+    let said = if plan.sandboxes.is_empty() {
+        "No sandbox of this device is on it, so there is nothing to carry over."
+    } else {
+        "${sandboxes(plan.sandboxes.len())} (${std.text.join(slugs_in(plan), ", ")}, ${gigabytes(plan.bytes)}) go along: each is stopped while its files are copied, and started again after. ${from.id()} keeps its copy for $KEEP_DAYS days."
+    }
+    if others.len() > 0 {
+        let what = if others.len() == 1 {
+            "The other container on it stops and stays"
+        } else {
+            "The ${others.len()} other containers on it stop and stay"
+        }
+        said.push(" $what with ${from.id()}, back when the engine is: ${std.text.join(others, ", ")}.")
+    }
+    said
+}
+
+/// What the copies take: the images, and the volumes where the disk writes them out again.
+fn space_needed(plan: Plan, shares_blocks: bool) -> u64 {
+    if !shares_blocks { return plan.bytes }
+    let images = 0u64
+    for sandbox in plan.sandboxes { images += sandbox.image_bytes }
+    images
+}
+
+/// Fails when the copies do not fit on the engine's disk, or on the drive under it.
+priv fn room_for(plan: Plan) needs { ic.Device } fails { ic.Fail } {
+    if plan.sandboxes.is_empty() { return }
+    let distro = ic.engine.running.installed_record()?.distro.clone()
+    let ran = ic.engine.distro.shell(distro, ic.engine.daemon.DISK, std.time.seconds(30))?
+    let said = if ran.success() { ran.stdout.clone() } else { "" }
+    let disk = ic.engine.daemon.disk(said) ?? fail ic.Fail { said: "the engine's disk could not be read: ${ic.engine.distro.words_of(ran)}" }
+    let free = disk.free
+    if ic.engine.host_disk.measure(.Intentic) is .Some(drive) { free = std.num.min<u64>(free, drive.free_bytes) }
+    let needed = space_needed(plan, disk.shares_blocks).saturating_add(SPARE_BYTES)
+    if free < needed {
+        fail ic.Fail {
+            said: "the copies need about ${gigabytes(needed)} free, and the engine has ${gigabytes(free)} left to write. Free some space, then try again.",
+        }
+    }
+}
+
+/// Everything that changes something, in order. What it did is in `carried`, and in the journal before it is done.
+priv fn carry_over(
+    plan: Plan, source: ic.docker.Target, to: ic.engine.daemon.Daemon, build: Option<str>, mut carried: Vec<Carried>,
+    log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    if build is .Some(path) { ic.engine.engined.install(ic.engine.running.installed_record()?.distro, path)? }
+    copy_files(plan, source, to, mut carried, log)?
+    log.line("${to.id()} ended beside the engine")
+    ic.ui.Screen.step("daemon", "starting the engine on ${to.id()}…")
+    ic.engine.updating.set_daemon(to, .None)?
+    log.line("the engine runs ${to.id()}")
+    let engine = itself()?
+    for i in 0..plan.sandboxes.len() {
+        let slug = plan.sandboxes[i].slug.clone()
+        ic.ui.Screen.step("start", "$slug: starting…")
+        bring_up(plan.sandboxes[i], engine, .on(to), mut carried[i])?
+        log.line("$slug runs on ${to.id()}")
+    }
+}
+
+/// Every sandbox's images and volumes on the other daemon, up beside the engine meanwhile. Only for its volumes is a
+/// sandbox stopped.
+priv fn copy_files(
+    plan: Plan, source: ic.docker.Target, to: ic.engine.daemon.Daemon, mut carried: Vec<Carried>, log: ic.logfile.Log,
+) needs { ic.Device } fails { ic.Fail } {
+    ic.ui.Screen.step("beside", "starting ${to.id()} beside it…")
+    let beside = ic.engine.beside.open(to)?
+    defer beside.close()
+    let ends = Ends { source: source.clone(), target: beside.target.clone(), from: .on(to.other()), to: .on(to) }
+    for i in 0..plan.sandboxes.len() {
+        let sandbox = plan.sandboxes[i].clone()
+        say_begin(sandbox.slug, i, plan.sandboxes.len(), sandbox.image_bytes)
+        bring_images(ends, sandbox.images, sandbox.slug, log)?
+        unpack(ends.target, sandbox.images, sandbox.slug, log)
+    }
+    for i in 0..plan.sandboxes.len() {
+        let sandbox = plan.sandboxes[i].clone()
+        log.section("carrying ${sandbox.slug}")
+        ic.ui.Screen.step("copy", "${sandbox.slug}: stopped, copying its files…")
+        carried.push(Carried { slug: sandbox.slug.clone() })
+        bring_images(ends, set_aside(sandbox, ends.source, mut carried[i])?, sandbox.slug, log)?
+        for (volume, _) in sandbox.volumes { clone_volume(sandbox, volume, ends, mut carried[i], log)? }
+    }
+}
+
+/// `images` on the target as they are on the source, over the two daemons' own sockets. A containerd store that never
+/// had an image's layers in their packed form saves one without them ([[carry_images]]), so one that did not arrive
+/// whole is fetched from where it came from.
+priv fn bring_images(ends: Ends, images: [str], slug: str, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let missing: Vec<str> = [image.clone() for image in images if !same_image(ends.source, ends.target, image)]
+    if missing.is_empty() { return }
+    say(slug, "image", [("images", ic.json.strings(missing))])
+    let total = 0u64
+    for image in missing { total += image_bytes(ends.source, image) ?? 0 }
+    if (try stream_images(ends, missing.clone(), total, slug, log)) is .Err(e) { log.line("${std.text.join(missing, ", ")}: ${e.said}") }
+    for image in missing {
+        if same_image(ends.source, ends.target, image) { continue }
+        let digest = repo_digest(ends.source, image)
+        let pulled = digest is .Some(at) && pull_as(ends.target, at, image, slug, log)
+        if !pulled || !same_image(ends.source, ends.target, image) {
+            fail ic.Fail { said: "$image did not arrive whole on ${ends.to.name()}." }
+        }
+    }
+}
+
+/// `images` unpacked on the target while their sandbox still runs: engined unpacks a loaded image for the first
+/// container made from it, minutes for a sandbox's, which it would otherwise be down for. One that will not unpack says
+/// so where its own container is made.
+priv fn unpack(target: ic.docker.Target, images: [str], slug: str, log: ic.logfile.Log) needs { ic.Device } {
+    let name = helper_name(slug, "unpack")
+    for image in images {
+        ic.ui.Screen.step("unpack", "$slug: unpacking $image…")
+        let _ = removed_on(target, ["rm", "-f", "$name"])
+        let made = beating(SILENT_BEAT, { =>
+            try run_on(target, ["create", "--name", "$name", "--entrypoint", "true", "$image"], UNPACK_LIMIT)
+        })
+        log.line("$image: ${if made is .Err(e) { "not unpacked: ${e.said}" } else { "unpacked" }}")
+        let _ = removed_on(target, ["rm", "-f", "$name"])
+    }
+}
+
+/// One volume made on the target and filled there by a container of the source's, which sees both folders.
+priv fn clone_volume(sandbox: Sandbox, volume: str, ends: Ends, mut carry: Carried, log: ic.logfile.Log)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let image = sandbox.images[0].clone()
+    prepare_volume(ends, sandbox.slug, volume, image, mut carry)?
+    say(sandbox.slug, "volume", [("volume", ic.json.str(volume))])
+    let from = folder_of(ends.source, volume)?
+    let into = folder_of(ends.target, volume)?
+    let helper = helper_name(sandbox.slug, "clone")
+    let _ = removed_on(ends.source, ["rm", "-f", "$helper"])
+    // Privileged: a Docker engine's own data has overlay layers in it, whose `trusted.*` attributes and whiteout devices
+    // nobody else may read or write.
+    let args: Vec<str> = [
+        "run", "--rm", "--name", "$helper", "--privileged", "--network", "none", "--log-driver", "none",
+        "-v", "$from:/from:ro", "-v", "$into:/to", "--entrypoint", "sh", "$image", "-c", "$CLONE",
+    ]
+    let ran = beating(SILENT_BEAT, { => try ic.docker.capture_on(ends.source, args, CLONE_LIMIT) })?
+    if !ran.success() {
+        let _ = removed_on(ends.source, ["rm", "-f", "$helper"])
+        fail ic.Fail { said: "$volume was not copied whole: ${last_words(unanswered(ran))}" }
+    }
+    log.line("$volume: ${ran.stdout.trim()} files match")
+    carry.volumes.push(volume.clone())
+    keep_progress(carry)?
+}
+
+/// Where a daemon keeps a volume's files, in the engine's distro.
+priv fn folder_of(on: ic.docker.Target, volume: str) -> str needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_on(on, ["volume", "inspect", "--format", "{{.Mountpoint}}", "$volume"], ic.docker.READ_LIMIT)?
+    let folder = ran.stdout.trim()
+    if !ran.success() || !folder.starts_with("/") {
+        fail ic.Fail { said: "could not read where $volume is kept: ${last_words(unanswered(ran))}" }
+    }
+    folder
+}
+
+/// Undoes a change that did not work out, and answers what the person is told of it.
+priv fn taken_back(
+    carried: [Carried], from: ic.engine.daemon.Daemon, to: ic.engine.daemon.Daemon, reason: str, log: ic.logfile.Log,
+) -> ic.Fail needs { ic.Device } {
+    log.line("stopped: $reason")
+    ic.ui.Screen.step("undo", "it did not work out ($reason): putting everything back on ${from.id()}…")
+    let (what, fix) = match (try go_back(carried, from, to, log)) {
+        .Ok(left) => {
+            let _ = try update_journal({ mut journal => journal.moving = .None })
+            if left.is_empty() {
+                (reason.clone(), "every sandbox is back on ${from.id()} as it was. Log: ${log.path}")
+            } else {
+                (reason.clone(), "the engine is back on ${from.id()}, with this left to do: ${std.text.join(left, "; ")}. Log: ${log.path}")
+            }
+        },
+        // The entry stays, so the next ic that changes a sandbox finishes this.
+        .Err(e) => {
+            leave_it()
+            (
+                "$reason\nand going back to ${from.id()} did not work out either: ${e.said}",
+                "`ic engine move --abort` puts every sandbox back once the engine starts. Log: ${log.path}",
+            )
+        },
+    }
+    say("", "failed", [("reason", ic.json.str(what))])
+    ic.Fail { said: ic.ui.explain("the engine did not change to ${to.id()}", .Some(what), .Some(fix)) }
+}
+
+/// The engine back on `from` with every sandbox running there again, whatever of the way to `to` was done; then what was
+/// made on `to` removed. What cannot be stays written down as made, for the next change to replace. Answers what was not
+/// put back.
+fn go_back(carried: [Carried], from: ic.engine.daemon.Daemon, to: ic.engine.daemon.Daemon, log: ic.logfile.Log) -> Vec<str>
+    needs { ic.Device } fails { ic.Fail }
+{
+    if ic.engine.updating.daemon()?.daemon != from { ic.engine.updating.set_daemon(from, .None)? }
+    let source = itself()?
+    if !answers(source) { ic.engine.running.start(false)? }
+    // One that a killed ic left copying still holds the sandbox's volumes.
+    for carry in carried { let _ = removed_on(source, ["rm", "-f", helper_name(carry.slug, "clone")]) }
+    let left = undo_all(carried, source, .None, .on(to), log)?
+    if carried.any({ carry => carry.created_volumes.len() > 0 || carry.created_containers.len() > 0 }) {
+        if (try clear_made_on(carried, to, log)) is .Err(e) { log.line("${to.id()} keeps what was made there: ${e.said}") }
+    }
+    left
+}
+
+priv fn clear_made_on(carried: [Carried], to: ic.engine.daemon.Daemon, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let beside = ic.engine.beside.open(to)?
+    defer beside.close()
+    for i in 0..carried.len() { let _ = remove_made(carried[carried.len() - 1 - i], beside.target, .on(to), log) }
+}
+
+/// `ic engine daemon <to> --leave`: the daemon changed and nothing carried. What a change away from `to` left there is
+/// what this device has now, so it takes its names back and runs.
+pub fn leave_for(to: ic.engine.daemon.Daemon, build: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    ic.engine.updating.set_daemon(to, build)?
+    let on = itself()?
+    for moved in load_journal().moved {
+        if moved.removed || moved.from != to.id() { continue }
+        for copy in moved.containers {
+            let .Ok(name) = try copy.strip_suffix(ic.sandbox.MOVED_SUFFIX) else { continue }
+            let back = try {
+                if give_back(on, name, copy)? { run_on(on, ["start", "$name"], CONTAINER_LIMIT)? }
+            }
+            if back is .Err(e) { ic.ui.Screen.warn("$name is on ${to.id()} and did not start: ${e.said}") }
+        }
+        update_journal({ mut journal => mark_removed(mut journal, [(moved.slug.clone(), moved.at)]) })?
+    }
+}

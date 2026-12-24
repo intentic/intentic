@@ -33,7 +33,7 @@ import {
 import { checkPerIcFile, featuresFrom, fetchIc, icAssetName, icCandidates, icFeaturesFrom, icNeedsFetch, icVersionFrom } from "./ic-binary.js";
 import { grantWith } from "../device-testing.js";
 
-// What ic prints for `ic sandbox list --json`, verbatim from its listing (listing.rs's own test builds the same object):
+// What ic prints for `ic sandbox list --json`, verbatim from its listing (listing.blood's own test builds the same object):
 // the agent parses it against the contract rather than re-deriving any of it from docker.
 const listed = {
     slug: "work",

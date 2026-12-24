@@ -1,0 +1,258 @@
+/// The calls of shim/service.h, which says what each does, and what their text and numbers are here.
+namespace remoted.service.windows
+
+/// What Windows does for the service and Blood has no call for. A program's `main` provides it.
+pub shareable extern service Native {
+    fn port_open(mut port: u64) -> u32 = "itr_port_open";
+    fn port_close(port: u64) = "itr_port_close";
+    fn port_wait(port: u64, ms: u32, mut told: Word) -> i32 = "itr_port_wait";
+    fn port_post(port: u64, key: u64, what: u32) -> u32 = "itr_port_post";
+    fn cpus() -> u32 = "itr_cpus";
+    fn follow(port: u64, process: u64, key: u64, mut follower: u64) -> u32 = "itr_follow";
+    fn unfollow(follower: u64) = "itr_unfollow";
+    fn pipe_serve(port: u64, key: u64, name: [u16], sddl: [u16], first: i32, mut pipe: u64) -> u32 = "itr_pipe_serve";
+    fn pipe_accept(pipe: u64) -> u32 = "itr_pipe_accept";
+    fn pipe_join(port: u64, key: u64, name: [u16], mut pipe: u64) -> u32 = "itr_pipe_join";
+    fn pipe_free_within(name: [u16], ms: u32) -> u32 = "itr_pipe_free_within";
+    fn pipe_to_child(port: u64, key: u64, name: [u16], sddl: [u16], child_reads: i32, mut pipe: u64, mut child: u64) -> u32 = "itr_pipe_to_child";
+    fn pipe_read(pipe: u64) -> u32 = "itr_pipe_read";
+    fn pipe_taken(pipe: u64, mut out: [u8]) = "itr_pipe_taken";
+    fn pipe_write(pipe: u64, bytes: [u8]) -> u32 = "itr_pipe_write";
+    fn pipe_peer(pipe: u64, mut pid: u32) -> u32 = "itr_pipe_peer";
+    fn pipe_owner(pipe: u64, mut sid: [u16], mut used: u32) -> u32 = "itr_pipe_owner";
+    fn pipe_close(pipe: u64) = "itr_pipe_close";
+
+    fn token_own(adjust: i32, mut token: u64) -> u32 = "itr_token_own";
+    fn token_enable(token: u64, privilege: [u16]) -> u32 = "itr_token_enable";
+    fn token_of_session(session: u32, mut token: u64) -> u32 = "itr_token_of_session";
+    fn token_elevation(token: u64, mut kind: u32) -> u32 = "itr_token_elevation";
+    fn token_linked(token: u64, mut linked: u64) -> u32 = "itr_token_linked";
+    fn token_is_elevated(token: u64, mut is: u32) -> u32 = "itr_token_is_elevated";
+    fn token_is_administrator(token: u64, mut is: u32) -> u32 = "itr_token_is_administrator";
+    fn token_primary(token: u64, mut primary: u64) -> u32 = "itr_token_primary";
+    fn token_session(token: u64, mut session: u32) -> u32 = "itr_token_session";
+    fn token_move(token: u64, session: u32) -> u32 = "itr_token_move";
+    fn token_user(token: u64, mut sid: [u16], mut used: u32) -> u32 = "itr_token_user";
+    fn token_environment(token: u64, mut block: [u16], mut used: u32) -> u32 = "itr_token_environment";
+
+    fn owner_of_file(path: [u16], mut sid: [u16], mut used: u32) -> u32 = "itr_owner_of_file";
+    fn set_acl(path: [u16], sddl: [u16]) -> u32 = "itr_set_acl";
+    fn is_real_folder(path: [u16]) -> i32 = "itr_is_real_folder";
+    fn make_folder(path: [u16], sddl: [u16]) -> u32 = "itr_make_folder";
+    fn write_new(path: [u16], sddl: [u16], bytes: [u8]) -> u32 = "itr_write_new";
+    fn known_folder(which: u32, mut path: [u16], mut used: u32) -> u32 = "itr_known_folder";
+    fn real_path(path: [u16], mut real: [u16], mut used: u32) -> u32 = "itr_real_path";
+    fn copy_file(from: [u16], to: [u16]) -> u32 = "itr_copy_file";
+    fn is_gone_within(folder: [u16], parent: [u16], ms: u32) -> i32 = "itr_is_gone_within";
+    fn sas_policy(mut is_set: u32, mut value: u32) -> u32 = "itr_sas_policy";
+    fn set_sas_policy(is_set: u32, value: u32) -> u32 = "itr_set_sas_policy";
+    fn send_sas() -> u32 = "itr_send_sas";
+
+    fn own_program(mut path: [u16], mut used: u32) -> u32 = "itr_own_program";
+    fn own_folder(mut path: [u16], mut used: u32) -> u32 = "itr_own_folder";
+    fn start_as(
+        given: [u64], program: [u16], line: [u16], environment: [u16], folder: [u16], may: [u16], flags: u32, mut made: [u64],
+    ) -> u32 = "itr_start_as";
+    fn start_apart(program: [u16], line: [u16], folder: [u16]) -> u32 = "itr_start_apart";
+    fn resume(thread: u64) -> u32 = "itr_resume";
+    fn end(process: u64) -> u32 = "itr_end";
+    fn has_ended(process: u64, ms: u32) -> i32 = "itr_has_ended";
+    fn exit_code(process: u64, mut code: u32) -> u32 = "itr_exit_code";
+    fn job(ends_with_it: i32, mut job: u64) -> u32 = "itr_job";
+    fn job_take(job: u64, process: u64) -> u32 = "itr_job_take";
+    fn job_end(job: u64) -> u32 = "itr_job_end";
+    fn nothing(mut handle: u64) -> u32 = "itr_nothing";
+    fn close(handle: u64) = "itr_close";
+    fn session_of(pid: u32, mut session: u32) -> u32 = "itr_session_of";
+    fn console_session() -> u32 = "itr_console_session";
+    fn leave_with_stdin() -> u32 = "itr_leave_with_stdin";
+    fn follow_desktop(port: u64, key: u64, what: u32) -> u32 = "itr_follow_desktop";
+    fn desktop_name(mut name: [u16], mut used: u32) -> u32 = "itr_desktop_name";
+
+    fn scm_open(to_change: i32, mut manager: u64) -> u32 = "itr_scm_open";
+    fn scm_service(manager: u64, name: [u16], to_change: i32, mut service: u64) -> u32 = "itr_scm_service";
+    fn scm_close(handle: u64) = "itr_scm_close";
+    fn scm_state(service: u64, mut state: u32) -> u32 = "itr_scm_state";
+    fn scm_told(handle: u64, mask: u32, ms: u32, mut state: u32) -> u32 = "itr_scm_told";
+    fn scm_create(manager: u64, name: [u16], display: [u16], command: [u16], mut service: u64) -> u32 = "itr_scm_create";
+    fn scm_update(service: u64, display: [u16], command: [u16]) -> u32 = "itr_scm_update";
+    fn scm_describe(service: u64, description: [u16]) -> u32 = "itr_scm_describe";
+    fn scm_start(service: u64) -> u32 = "itr_scm_start";
+    fn scm_stop(service: u64) -> u32 = "itr_scm_stop";
+    fn scm_delete(service: u64) -> u32 = "itr_scm_delete";
+    fn service_begin(port: u64, key: u64, stop: u32, session: u32, name: [u16]) -> u32 = "itr_service_begin";
+    fn service_runs() = "itr_service_runs";
+    fn service_over(exit: u32) = "itr_service_over";
+    fn exit(code: u32) = "itr_exit";
+    fn restore_error_mode() = "itr_restore_error_mode";
+}
+
+/// What the parts of the service work with.
+pub bundle Machine = {
+    Native, awslc.Native, terminals.Native, remoted.Build, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.Log,
+}
+
+/// A number of the system's for what went wrong.
+@derive(Copy, Eq, Show)
+pub struct Failed { pub code: u32 }
+
+pub const FILE_NOT_FOUND: u32 = 2
+pub const ACCESS_DENIED: u32 = 5
+pub const ALREADY_EXISTS: u32 = 183
+pub const NO_TOKEN: u32 = 1008
+pub const NO_SUCH_SERVICE: u32 = 1060
+
+/// What Windows calls it: `Access is denied. (os error 5)`.
+pub fn Failed.said(why: Failed) -> str needs { terminals.Native } { terminals.system_text(why.code.to_i32()) }
+
+/// Fails when a call answered with an error.
+fn check(code: u32) fails { Failed } { if code != 0 { fail Failed { code } } }
+
+/// `text` as the shim takes it, its NUL last.
+fn wide(text: str) -> Vec<u16> {
+    let units: Vec<u16> = std.utf16.utf8_to_utf16(text)
+    units.push(0)
+    units
+}
+
+/// The units a call wrote, given more room until they fit.
+fn units_from(ask: |mut [u16], mut u32| -> u32) -> Vec<u16> fails { Failed } {
+    let room: u64 = 2048
+    loop {
+        let units: Vec<u16> = Vec.filled(room, 0u16)
+        let used: u32 = 0
+        let code: u32 = ask(mut units, mut used)
+        if code == INSUFFICIENT_BUFFER && room < MOST_UNITS {
+            room *= 4
+            continue
+        }
+        check(code)?
+        units.truncate(used.to_u64())
+        return units
+    }
+}
+
+priv const INSUFFICIENT_BUFFER: u32 = 122
+priv const MOST_UNITS: u64 = 1 << 21
+
+fn text_from(ask: |mut [u16], mut u32| -> u32) -> str fails { Failed } {
+    std.utf16.utf16_to_utf8_lossy(units_from(|mut out: [u16], mut used: u32| -> u32 { ask(mut out, mut used) })?)
+}
+
+/// What is told on a port, as the shim writes it.
+@derive(Copy)
+@repr(C)
+pub struct Word {
+    pub key: u64 = 0
+    pub what: u32 = 0
+    pub bytes: u32 = 0
+    pub code: u32 = 0
+    priv unused: u32 = 0
+}
+
+pub const READ: u32 = 1
+pub const WROTE: u32 = 2
+pub const JOINED: u32 = 3
+/// A process ended.
+pub const ENDED: u32 = 4
+/// The first word of a caller's own.
+pub const WORD: u32 = 16
+
+/// Where an event loop of the service is told everything it waits for: what became of a read or a write on a pipe, a
+/// process's end, a word of the service manager's.
+pub linear struct Port { raw: u64 }
+
+pub fn Port.open() -> Port needs { Native } fails { Failed } {
+    let raw: u64 = 0
+    check(Native.port_open(mut raw))?
+    Port { raw }
+}
+
+/// With this many CPUs or fewer, a loop looks at its port instead of waiting on it.
+priv const FEW_CPUS: u32 = 2
+
+/// How long it sleeps between two looks: twice as long each time, up to the longest.
+priv const FIRST_NAP: u64 = 1_000_000
+priv const LONGEST_NAP: u64 = 10_000_000
+
+/// What was told, waiting until `until` for it, on the monotonic clock, or for as long as it takes.
+///
+/// Blood runs as many tasks at once as there are CPUs, and one that waits in C counts as running. On a computer with one
+/// CPU the helper's screens would stand still for as long as its pipes are silent.
+pub fn Port.wait(port: Port, until: Option<u64>) -> Option<Word> needs { Native, std.sys.Clock } {
+    if Native.cpus() <= FEW_CPUS { return port.look_often(until) }
+    let ms: u32 = 0xffff_ffff
+    if until is .Some(end) {
+        let now: u64 = std.sys.Clock.now()
+        // Rounded up, or a loop would turn for nothing in its last millisecond. An hour is as long as any.
+        let left: u64 = if end <= now { 0 } else { (end - now + 999_999) / 1_000_000 }
+        ms = if left > 3_600_000 { 3_600_000 } else { left.to_u32() }
+    }
+    let told: Word = Word {}
+    if Native.port_wait(port.raw, ms, mut told) == 0 { return .None }
+    .Some(told)
+}
+
+/// The same with the CPU left to other tasks in between.
+fn Port.look_often(port: Port, until: Option<u64>) -> Option<Word> needs { Native, std.sys.Clock } {
+    let nap: u64 = FIRST_NAP
+    let told: Word = Word {}
+    // allow(product-polling): a completion port cannot be waited on without holding the CPU's thread; the nap doubles up to its
+    // longest.
+    while Native.port_wait(port.raw, 0, mut told) == 0 {
+        if until is .Some(end) {
+            let now: u64 = std.sys.Clock.now()
+            if now >= end { return .None }
+            nap = std.num.min(nap, end - now)
+        }
+        std.sys.Clock.sleep(std.time.nanos(nap))
+        nap = std.num.min(nap * 2, LONGEST_NAP)
+    }
+    .Some(told)
+}
+
+/// Any thread may call this one.
+pub fn Port.post(port: Port, key: u64, what: u32) needs { Native } { let _ = Native.port_post(port.raw, key, what) }
+
+pub fn Port.close(move port: Port) needs { Native } {
+    let Port { raw } = move port
+    Native.port_close(raw)
+}
+
+/// How many nanoseconds that is.
+fn seconds(count: u64) -> u64 { count * 1_000_000_000 }
+
+/// The earlier of two times, either of which may be none.
+fn sooner(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    let .Some(one) = a else { return b }
+    let .Some(other) = b else { return a }
+    .Some(if one < other { one } else { other })
+}
+
+/// Which session a process is in, none where that is not told.
+fn session_of(pid: u32) -> Option<u32> needs { Native } {
+    let session: u32 = 0
+    if Native.session_of(pid, mut session) == 0 { .Some(session) } else { .None }
+}
+
+/// This process's own session.
+fn own_session() -> u32 needs { Native, std.sys.Process } { session_of(std.sys.Process.pid()) ?? 0 }
+
+/// The program a process runs, which it may be asked about almost any other. None where that is not told.
+fn image_of(pid: u32) -> Option<str> needs { terminals.Native } {
+    let path: Vec<u8> = Vec.filled(4096, 0u8)
+    let len: u64 = terminals.Native.image(pid, mut path)
+    if len == 0 || len > path.len() { return .None }
+    .Some(std.text.from_utf8_lossy(path[0..len]))
+}
+
+/// The account this process runs as.
+fn own_user() -> str needs { Native } fails { Failed } {
+    let token: u64 = 0
+    check(Native.token_own(0, mut token))?
+    defer Native.close(token)
+    text_from(|mut out: [u16], mut used: u32| -> u32 { Native.token_user(token, mut out, mut used) })?
+}
+
+/// An access list that names this process's user alone: the control endpoint's, and what a pipe to a child has.
+pub fn owner_only() -> str needs { Native } fails { Failed } { "D:P(A;;GA;;;${own_user()?})" }

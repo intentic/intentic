@@ -1,0 +1,114 @@
+/// castd's engine in front of a real browser, which measures what it was shown: `exact` for a screen that has to become exact,
+/// `wan` for motion across a slow, lossy link.
+namespace browserbench
+
+const USAGE: str = r#"browser-bench exact|wan --listen IP:PORT --page page.html [options]
+
+  exact   --worker decodeWorker.js --picture mediaPicture.js --size 2560x1600 --pages a.bgrx,b.bgrx
+          [--rtt 50] [--kbps 20000] [--max-kbps 30000] [--app-ms 8]
+          Then open http://IP:PORT/ in a browser. The report is printed.
+  wan     --rtc IP:0 --out FILE [--encoder openh264|x264] [--size 1280x720] [--fps 60] [--app-fps 60] [--seconds 60]
+          [--warmup 4] [--max-kbps 30000] [--dev IFACE --caps 0:8000,20:2000,40:8000 --buffer-ms 100]
+          [--mode dc|track] [--keyframes 16,31] [--label TEXT]
+          wan/run.sh calls it, with a link and a browser of its own.
+"#
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args: Vec<str> = std.os.args()
+    let command: str = if args.is_empty() { "" } else { args[0].clone() }
+    if command != "exact" && command != "wan" {
+        let _ = try std.sys.Stdio.write_err_bytes(USAGE)
+        return 2
+    }
+    std.sys.Process.ignore_sigpipe()
+    let cores: u64 = provide { std.os.Libc } { std.os.cpu_count() }
+    provide {
+        Told, std.tasks.PoolTasks, reactor.Native, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native,
+        cast.yuv.Native, cast.openh264.Native, cast.x264.Native, cast.encoder.Encoders.Nothing,
+    } {
+        provide { cast.yuv.Converter, cast.openh264.Encoder } {
+            provide { cast.x264.Encoder(cast.x264.Options.of_environment()) } {
+                let ended: std.Result<u8, Unable> = if command == "exact" { try exact(args, cores) } else { try wan(args, cores) }
+                match ended {
+                    .Ok(code) => return code,
+                    .Err(e) => {
+                        std.sys.Stdio.eprintln("browser-bench: ${e.why}")
+                        return 1
+                    },
+                }
+            }
+        }
+    }
+    1
+}
+
+/// remoted's settings, but for what a bench sets itself.
+fn video_of(cores: u64, fps: u32, move encoders: Vec<cast.encoder.Kind>) -> cast.video.VideoConfig {
+    cast.video.VideoConfig {
+        crop: .None, fps, preset: "ultrafast", threads: std.num.clamp(cores / 4, 1u64, 4u64).to_u32(),
+        convert_threads: std.num.clamp(cores / 2, 1u64, 4u64), crf: 24.0, max_kbps: 30_000, paintover_crf: 16.0, paintover_burst: 3,
+        paintover_delay: 150 * MS, min_kbps: 300, local_crf: 18.0, local_max_kbps: 200_000, local_fps: fps, lossless: false,
+        lossless_delay: 100 * MS, coalesce: 0, stripes: 1, adaptive_threads: true, encoders,
+    }
+}
+
+// The command's options.
+
+/// What follows `name` among them.
+fn option(args: [str], name: str) -> Option<str> {
+    for i in 1..args.len() { if args[i - 1] == name { return .Some(args[i].clone()) } }
+    .None
+}
+
+/// A number that is not one counts as left out.
+fn number(args: [str], name: str, otherwise: f64) -> f64 {
+    let .Some(text) = option(args, name) else { return otherwise }
+    let given: f64 = (try std.num.parse_f64(text)).ok() ?? otherwise
+    if given >= 0.0 && given < 4.0e9 { given } else { otherwise }
+}
+
+fn address(args: [str], name: str) -> std.sys.SocketAddr fails { Unable } {
+    let .Some(text) = option(args, name) else { fail Unable { why: "$name IP:PORT" } }
+    std.sys.SocketAddr.parse(text) catch { _ => fail Unable { why: "$name $text: IP:PORT" } }
+}
+
+fn port_of(a: std.sys.SocketAddr) -> u16 {
+    match a {
+        .V4 { port, .. } | .V6 { port, .. } => port,
+    }
+}
+
+/// The same computer's other port.
+fn at_port(a: std.sys.SocketAddr, port: u16) -> std.sys.SocketAddr {
+    match a {
+        .V4 { ip, .. } => .V4 { ip, port },
+        .V6 { ip, scope_id, .. } => .V6 { ip, port, scope_id },
+    }
+}
+
+/// `--size WxH`, both even; `otherwise` when it is left out.
+fn size_of(args: [str], otherwise: Option<cast.geometry.Size>) -> cast.geometry.Size fails { Unable } {
+    let .Some(text) = option(args, "--size") else {
+        let .Some(size) = otherwise else { fail Unable { why: "--size WxH" } }
+        return size
+    }
+    let sides = (try text.split_once("x")).ok()
+    let .Some(both) = sides else { fail Unable { why: "--size $text: WxH" } }
+    let w: u32 = (try std.num.parse_u32(both.before)).ok() ?? 0
+    let h: u32 = (try std.num.parse_u32(both.after)).ok() ?? 0
+    if w < 64 || h < 64 || w > 16384 || h > 16384 || w % 2 != 0 || h % 2 != 0 { fail Unable { why: "--size $text: two even numbers, 64 to 16384" } }
+    cast.geometry.Size { w, h }
+}
+
+priv fn is_told(level: std.log.Level) -> bool { level == .Error || level == .Warn || level == .Info }
+
+/// The engine's log on stderr. run.sh reads its levels.
+layer Told: std.Log needs { std.sys.Stdio } {
+    fn enabled(level: std.log.Level, _target: str) -> bool { is_told(level) }
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        let name: str = match level { .Error => "ERROR", .Warn => "WARN", _ => "INFO" }
+        if is_told(level) { std.sys.Stdio.eprintln("$name $target: $msg") }
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}

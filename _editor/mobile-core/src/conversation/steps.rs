@@ -31,6 +31,8 @@ const COMMAND_CHARS: usize = 64;
 const TEXT_CAP: usize = 4000;
 const OUTPUT_LINES: usize = 40;
 const FILE_ROWS: usize = 50;
+/// How many lines are drawn either side of a change in a diff; the rest are left out.
+const AROUND: usize = 2;
 
 pub fn steps(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     let thinking = row
@@ -704,12 +706,13 @@ fn tool(builder: &mut Builder, tool: &Tool, context: &Context, depth: usize, ind
         said = summary(builder, tool, &text, context.live);
     }
     if let (Some(started), Some(ended)) = (tool.started_at, tool.ended_at)
-        && ended.0 - started.0 >= 1000
+        && let took = ended.0.saturating_sub(started.0)
+        && took >= 1000
     {
         if said {
             builder.push(" · ");
         }
-        elapsed(builder, (ended.0 - started.0) as f64 / 1000.0);
+        elapsed(builder, took as f64 / 1000.0);
         said = true;
     }
     if said {
@@ -777,7 +780,7 @@ fn tool(builder: &mut Builder, tool: &Tool, context: &Context, depth: usize, ind
             counted(children, index);
             hidden(
                 builder,
-                children.len() as u64 + tool.nested.unwrap_or(0),
+                (children.len() as u64).saturating_add(tool.nested.unwrap_or(0)),
                 hang,
             );
         }
@@ -830,15 +833,19 @@ fn output(builder: &mut Builder, tool: &Tool, text: &str, command: Option<&str>,
         let lines = diff_lines(old_text.as_deref().unwrap_or(""), new_text);
         let start = builder.utf16();
         let mut shown = 0;
-        let changed: Vec<usize> = lines
+        let mut changed = lines
             .iter()
             .enumerate()
             .filter(|(_, (kind, _))| *kind != Line::Same)
             .map(|(at, _)| at)
-            .collect();
+            .peekable();
+        // The line after the last one near a change already passed.
+        let mut near = 0;
         for (at, (kind, line)) in lines.iter().enumerate() {
-            // Two lines of context either side of what changed; the rest left out.
-            if !changed.iter().any(|&change| change.abs_diff(at) <= 2) {
+            if changed.next_if_eq(&at).is_some() {
+                near = at + AROUND + 1;
+            }
+            if at >= near && changed.peek().is_none_or(|next| next - at > AROUND) {
                 continue;
             }
             if shown == OUTPUT_LINES * 2 {

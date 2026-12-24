@@ -1,0 +1,78 @@
+namespace ic.sandbox.ledger
+
+const MIN: u64 = 60_000
+const NOON: u64 = 1_791_240_330_000
+
+test "three automatic restarts in two hours stop the keeper and a persons never count" {
+    let ledger = Ledger {}
+    for minutes_ago in [100u64, 50, 10] { ledger = ledger.noted(RESTART, NOON - minutes_ago * MIN, true) }
+    assert ledger.restarts_exhausted(NOON) == .Some(Exhausted { count: 3, since: NOON - 100 * MIN })
+    // Two hours on from the first, it has left the window.
+    assert ledger.restarts_exhausted(NOON + 21 * MIN) is .None
+    // A person's restarts are counted, and stop nothing.
+    let by_hand = Ledger {}
+    for minutes_ago in [30u64, 20, 10, 5] { by_hand = by_hand.noted(RESTART, NOON - minutes_ago * MIN, false) }
+    assert by_hand.restarts_exhausted(NOON) is .None
+    assert by_hand.of(RESTART) == Entry { count: 4, last: NOON - 5 * MIN }
+}
+
+test "the window forgets and the count does not" {
+    let ledger = Ledger {}
+        .noted(RESTART, NOON - 300 * MIN, true)
+        .noted(RESTART, NOON - 200 * MIN, true)
+        .noted(RESTART, NOON, true)
+        .noted(START, NOON, true)
+        .noted(SLEEP, NOON, false)
+        .noted(SLEEP, NOON, false)
+    // The moments older than two hours are dropped.
+    assert ledger.of(RESTART) == Entry { count: 3, last: NOON, auto: [NOON] }
+    assert ledger.of(START).count == 1
+    assert ledger.of(SLEEP).count == 2
+    assert ledger.restarts_exhausted(NOON) is .None
+}
+
+test "the file round trips and a stranger one reads as what it can" {
+    let ledger = Ledger {}.noted(RESTART, NOON, true).noted("rollback", NOON - MIN, false)
+    assert Ledger.parse(ledger.json()) == ledger
+    let written = ledger.json()
+    assert jsonx.encode(written).contains(r#""restart":{"auto":[1791240330000],"count":1,"last":1791240330000}"#)
+    let odd = ic.fake.json(r#"{"restart":{"count":"many","auto":[1,"x",2]},"other":5}"#)
+    assert Ledger.parse(odd).of(RESTART) == Entry { auto: [1, 2] }
+    assert Ledger.parse(ic.fake.json("[1,2]")) == Ledger {}
+}
+
+test "numbers no clock reaches stop nothing" {
+    let odd = ic.fake.json(
+        r#"{"restart":{"count":18446744073709551615,"last":18446744073709551615,"auto":[18446744073709551615]}}"#,
+    )
+    let noted = Ledger.parse(odd).noted(RESTART, NOON, true)
+    assert noted.of(RESTART).count == std.u64.MAX && noted.of(RESTART).last == std.u64.MAX
+    assert noted.of(RESTART).auto == [std.u64.MAX, NOON]
+    assert noted.restarts_exhausted(NOON) is .None
+}
+
+test "a note made at a moment taken before keeps that moment" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("true\n"))
+        bounded.Script.on("docker cp c:$FILE", bounded.refused(1, "Error: No such file or directory"))
+        bounded.Script.on("docker exec", bounded.said("1791240330000\n"))
+        note_at("c", 1_791_240_300_000, START, false)
+        // The read, whether it runs by now, and the write; the container's clock is not asked.
+        let lines = bounded.Script.lines()
+        assert lines.len() == 3
+        assert lines[2].contains(r#"{"start":{"auto":[],"count":1,"last":1791240300000}}"#)
+    }
+}
+
+test "a note on a running one keeps the containers own time" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker cp", bounded.refused(1, "Error: No such file or directory"))
+        bounded.Script.on("docker exec", bounded.said("1791240330000\n"))
+        bounded.Script.on("docker inspect", bounded.said("true\n"))
+        note_on("c", RESTART, true)
+        let lines = bounded.Script.lines()
+        assert lines.len() == 4
+        assert lines[3].contains(FILE)
+        assert lines[3].contains(r#"{"restart":{"auto":[1791240330000],"count":1,"last":1791240330000}}"#)
+    }
+}

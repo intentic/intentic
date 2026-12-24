@@ -1,0 +1,167 @@
+namespace ic.os.drives.folder
+
+fn golden() -> std.json.Value needs { std.sys.Fs } { ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json") }
+
+fn folder(name: str, modified: u64) -> Entry { Entry { name: name.clone(), kind: "folder", modified: .Some(modified) } }
+
+fn file(name: str, size: u64, modified: Option<u64>) -> Entry { Entry { name: name.clone(), kind: "file", size: .Some(size), modified } }
+
+/// Each folder's names as a drive gives them, in no order: `ordered` puts them in the contract's.
+fn in_order(names: [(str, bool)]) -> Vec<str> { ordered(names, MOST_ENTRIES).0 }
+
+test "every files answer the contract shows is the shape made here" {
+    provide { std.sys.Host } {
+        let golden = golden()
+        assert in_order([
+            ("README.txt", false), ("DCIM", true), ("budget 2026.xlsx", false), ("System Volume Information", true), (".Trashes", true), ("Documents", true),
+        ]) == [".Trashes", "DCIM", "Documents", "System Volume Information", "budget 2026.xlsx", "README.txt"]
+        let top = Listing {
+            entries: [
+                folder(".Trashes", 1_772_474_650_000), folder("DCIM", 1_792_143_000_000), folder("Documents", 1_795_183_964_000),
+                folder("System Volume Information", 1_748_764_800_000), file("budget 2026.xlsx", 48_213, .Some(1_795_183_960_000)),
+                file("README.txt", 1200, .None),
+            ],
+        }
+        assert files_value("/dev/sda1", "/run/media/intentic/KINGSTON", "", top) == ic.fake.part(golden, "/driveFiles/0")
+        assert in_order([("latest", false), ("IMG_10.JPG", false), ("IMG_2.JPG", false)]) == ["IMG_2.JPG", "IMG_10.JPG", "latest"]
+        let card = Listing {
+            entries: [
+                file("IMG_2.JPG", 6_291_456, .Some(1_796_727_733_000)), file("IMG_10.JPG", 6_815_744, .Some(1_796_727_951_000)),
+                Entry { name: "latest", kind: "link" },
+            ],
+        }
+        assert files_value("/dev/mmcblk0p1", "/run/media/intentic/CANON_DC", "DCIM/100CANON", card) == ic.fake.part(golden, "/driveFiles/1")
+        assert files_value("/dev/sdc", "/run/media/intentic/Flash Disk", "backup", Listing { truncated: true }) == ic.fake.part(golden, "/driveFiles/2")
+    }
+}
+
+test "a folder lists folders first then as a person sorts names and stops at the most" {
+    for (one, other, order) in [
+        ("IMG_2", "IMG_10", std.Ordering.Less), ("img_2", "IMG_2", std.Ordering.Equal), ("Apple", "banana", std.Ordering.Less),
+        ("file007", "file7", std.Ordering.Equal), ("a", "a1", std.Ordering.Less), ("file10", "file9", std.Ordering.Greater),
+        ("99999999999999999999999998", "99999999999999999999999999", std.Ordering.Less),
+    ] {
+        assert natural(one, other) == order
+    }
+    let found = [("b.txt", false), ("Zeta", true), ("a.txt", false), ("alpha", true)]
+    assert ordered(found, 4) == (["alpha", "Zeta", "a.txt", "b.txt"], false)
+    assert ordered(found, 3) == (["alpha", "Zeta", "a.txt"], true)
+    // Two names that differ only in case keep one order every time.
+    assert ordered([("a", false), ("A", false)], 5).0 == ["A", "a"]
+    for shown in ["DCIM", "IMG_2.JPG", "Recycler.txt", "System Volume"] { assert !hidden(shown) }
+    for kept_back in [".Trashes", ".DS_Store", "System Volume Information", "$$RECYCLE.BIN", "$$Recycle.Bin", "RECYCLER"] { assert hidden(kept_back) }
+}
+
+/// Sorting needs an order: whatever the names, the list comes out the same from either end.
+test "the order of names does not depend on the order they came in" (seed: u64, mut tape: std.Tape) {
+    let parts = ["a", "A", "0", "7", "10", "_", ".", "\u{142}", "2"]
+    let names: Vec<(str, bool)> = []
+    for _ in 0..tape.pick(12) {
+        let name = ""
+        for _ in 0..1 + tape.pick(5) { name.push(parts[tape.pick(parts.len())]) }
+        names.push((name, tape.pick(2) == 0))
+    }
+    let once = in_order(names)
+    names.reverse()
+    assert in_order(names) == once
+}
+
+test "only a folder or file from the drives top is taken" {
+    let longest = "a".repeat(1024)
+    for good in ["DCIM", "DCIM/100CANON", "budget 2026.xlsx", ".Trashes", "a..b", "Zdj\u{119}cia/\u{142}\u{f3}d\u{17a}", longest] { assert valid_path(good) }
+    // 513 characters JavaScript counts as two each: 1,026 to the contract.
+    for bad in ["", "/etc", "-rf", "..", "../x", "DCIM/../..", "./DCIM", "DCIM/.", "DCIM//100CANON", "DCIM/", "a\0b", "a".repeat(1025), "\u{1f600}".repeat(513)] {
+        assert !valid_path(bad)
+    }
+}
+
+test "a folders files are counted once and links are not followed" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path().clone()
+        std.sys.Fs.make_dir_all("$root/DCIM/100CANON")?
+        std.sys.Fs.write("$root/DCIM/100CANON/IMG_0001.JPG", std.Vec.filled<u8>(1000, 0))?
+        std.sys.Fs.write("$root/notes.txt", b"hello")?
+        std.sys.Fs.symlink("/etc", "$root/out")?
+        assert tally(root)? == Tally { bytes: 1005, files: 2 }
+        assert (try tally("$root/nowhere")).is_err()
+    }
+}
+
+/// A camera or an old Windows may write names in bytes that are no text; `docker cp` takes them, so they are measured.
+test "names that are no text are counted and only left out of the list" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path().clone()
+        let made = try bounded.Programs.capture(
+            bounded.cmd("sh", ["-c", "mkdir \"$$1/$$(printf 'z\\351')\" && printf 12345 >\"$$1/$$(printf 'z\\351/in')\" && printf 123 >\"$$1/$$(printf 'f\\351')\" && printf 1 >\"$$1/plain\"", "sh", root.clone()]), std.time.seconds(10),
+        )
+        assert made is .Ok(ran) && ran.success()
+        assert tally(root)? == Tally { bytes: 9, files: 3 }
+        assert [entry.name.clone() for entry in entries(root)?.entries] == ["plain"]
+    }
+}
+
+test "a folder says what each thing in it is and never follows a link" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host, bounded.System, bounded.Programs.Live } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let root = dir.path().clone()
+        for name in ["DCIM", ".Trashes", "System Volume Information"] { std.sys.Fs.make_dir_all("$root/$name")? }
+        std.sys.Fs.write("$root/IMG_10.JPG", std.Vec.filled<u8>(10, 0))?
+        std.sys.Fs.write("$root/IMG_2.JPG", std.Vec.filled<u8>(2, 0))?
+        std.sys.Fs.symlink("/etc", "$root/out")?
+        let made = try bounded.Programs.capture(
+            bounded.cmd("sh", ["-c", "mkfifo \"$$1/pipe\" && touch -d @1796727733 \"$$1/IMG_2.JPG\"", "sh", root.clone()]), std.time.seconds(10),
+        )
+        assert made is .Ok(ran) && ran.success()
+        let listing = entries(root)?
+        assert !listing.truncated
+        let said = [(entry.name.clone(), entry.kind.clone(), entry.size, hidden(entry.name)) for entry in listing.entries]
+        assert said == [
+            (".Trashes", "folder", .None, true), ("DCIM", "folder", .None, false), ("System Volume Information", "folder", .None, true),
+            ("IMG_2.JPG", "file", .Some(2), false), ("IMG_10.JPG", "file", .Some(10), false), ("out", "link", .None, false),
+            ("pipe", "other", .None, false),
+        ]
+        assert listing.entries[3].modified == .Some(1_796_727_733_000)
+        // A folder says when it changed, and a link is not looked through.
+        assert listing.entries[1].modified is .Some && listing.entries[5].modified is .None
+    }
+}
+
+test "a path on the drive is taken only where its name says" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let around = std.sys.Fs.resolve(dir.path())?
+        let root = "$around/KINGSTON"
+        std.sys.Fs.make_dir_all("$root/DCIM/100CANON")?
+        std.sys.Fs.write("$root/DCIM/100CANON/IMG_2.JPG", b"jpeg")?
+        std.sys.Fs.make_dir_all("$around/elsewhere")?
+        std.sys.Fs.symlink("/etc", "$root/out")?
+        std.sys.Fs.symlink("$around/elsewhere", "$root/beside")?
+        std.sys.Fs.symlink("DCIM/100CANON", "$root/latest")?
+        let drive = ic.os.drives.plugged.drives(ic.os.drives.plugged.lsblk())[0].clone()
+        assert on_drive(drive, root, "")?.stat.kind is .Dir
+        let place = on_drive(drive, root, "DCIM/100CANON")?
+        assert place.at == "$root/DCIM/100CANON" && place.stat.kind is .Dir
+        assert on_drive(drive, root, "DCIM/100CANON/IMG_2.JPG")?.stat.kind is .File
+        for refused in ["out", "out/passwd", "beside", "latest", "latest/IMG_2.JPG", "nope", "DCIM/nope"] {
+            assert (try on_drive(drive, root, refused)).is_err()
+        }
+        // Through a trailing slash on the mount point too.
+        assert on_drive(drive, "$root/", "DCIM")?.at == "$root/DCIM"
+    }
+}
+
+test "what a drive calls its files is shown without what a terminal acts on" {
+    assert Entry { name: "\u{1b}]0;x\u{7}IMG", kind: "file", size: .Some(999) }.told() == ("]0;xIMG", "999 bytes")
+    assert Entry { name: ".Trashes", kind: "folder" }.told() == (".Trashes/", "folder, hidden")
+    assert Entry { name: "out", kind: "link" }.told() == ("out", "link, not followed")
+}

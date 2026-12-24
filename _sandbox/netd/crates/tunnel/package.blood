@@ -1,0 +1,14 @@
+/// The ingress tunnel's wire as both of its ends speak it: the edge that holds a sandbox's tunnels and the netd that dials
+/// them, with one stream per exchange carrying plain HTTP/1.1. The README says more.
+Package {
+    name: "tunnel"
+    src: "src"
+    caps: [.Net, .Clock]
+    deps: [
+        Dep { name: "reactor", source: .Path { path: "../../../../_shared/reactor" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "quic", source: .Path { path: "../../../../_shared/quic" }, caps: [.Net, .Clock], allow_ffi: true },
+        Dep { name: "relay", source: .Path { path: "../../../../_shared/relay" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "awslc", source: .Path { path: "../../../../_shared/awslc" }, allow_ffi: true },
+    ]
+    test_caps: [.Fs, .Random, .Process, .Env]
+}

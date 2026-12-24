@@ -1,0 +1,111 @@
+/// Both engines of a move, up and answering.
+namespace ic.engine.moves
+
+/// What of the engines is on this device.
+@derive(Copy, Eq, Show)
+struct Installed {
+    docker_desktop: bool
+    /// Rancher Desktop, which `docker` reaches as it reaches Docker Desktop.
+    own_engine: bool
+}
+
+fn installed() -> Installed needs { std.sys.Env, std.sys.Fs } {
+    Installed { docker_desktop: ic.engine.docker_desktop_installed(), own_engine: ic.engine.own_engine_installed() }
+}
+
+/// Which of the two this device's sandboxes run on.
+fn active() -> ic.engine.Kind needs { std.sys.Env, std.sys.Fs } {
+    if ic_client.engine.EngineRecord.load() is .Some(record) && record.is_active() { .Intentic } else { .DockerDesktop }
+}
+
+fn other_engine(of: ic.engine.Kind) -> ic.engine.Kind { if of is .Intentic { .DockerDesktop } else { .Intentic } }
+
+/// The engine a move carries onto, installed and started if it has to be.
+fn ready_target(to: ic.engine.Kind, here: Installed, log: ic.logfile.Log) -> ic.docker.Target needs { ic.Device } fails { ic.Fail } {
+    if to is .Intentic {
+        let status = ic.engine.running.status()
+        if !status.installed || ic.engine.reach() is .None {
+            ic.ui.Screen.note("installing the intentic engine first (about 95 MB)…")
+            let last: Option<(str, Option<u64>)> = .None
+            ic.engine.installing.install(false, { sentence, percent =>
+                let now: Option<(str, Option<u64>)> = .Some((sentence.clone(), percent))
+                if last != now {
+                    last = now
+                    log.line(sentence)
+                    let through: std.json.Value = if percent is .Some(n) { ic.json.num(n) } else { .Null }
+                    say("", "engine", [("sentence", ic.json.str(sentence)), ("percent", through)])
+                }
+            })?
+        } else if !status.running {
+            ic.engine.running.start(false)?
+        }
+        let env = ic.engine.reach() ?? fail ic.Fail { said: "the intentic engine did not install." }
+        let target: ic.docker.Target = .Intentic { env }
+        if !answers(target) {
+            fail ic.Fail { said: "the intentic engine is installed but does not answer — `ic engine start`, then try again." }
+        }
+        return target
+    }
+    if !here.docker_desktop {
+        fail ic.Fail { said: "Docker Desktop is not installed on this device, so there is nothing to move back to." }
+    }
+    if !answers(.DockerDesktop) {
+        start_docker_desktop()
+        if !answers_within(.DockerDesktop, DOCKER_DESKTOP_START) {
+            fail ic.Fail { said: "Docker Desktop did not start within 5 minutes — open it, wait until it says the engine is running, then try again." }
+        }
+    }
+    .DockerDesktop
+}
+
+/// The engine a move carries from, started when it is down.
+fn ready_source(from: ic.engine.Kind) -> ic.docker.Target needs { ic.Device } fails { ic.Fail } {
+    let source: ic.docker.Target = .DockerDesktop
+    if from is .Intentic {
+        source = .Intentic { env: ic.engine.reach() ?? fail ic.Fail { said: "the intentic engine is not installed on this device." } }
+        if !answers(source) { ic.engine.running.start(false)? }
+    }
+    if answers(source) { return source }
+    if source is .DockerDesktop {
+        // Up to five minutes with nothing else to say: the app's card says what the move waits for meanwhile.
+        say("", "source", [("starting", ic.json.str("dockerDesktop"))])
+        start_docker_desktop()
+        if answers_within(source, DOCKER_DESKTOP_START) { return source }
+    }
+    fail ic.Fail { said: "${from.name()} does not answer, so its sandboxes cannot be read — start it, then try again." }
+}
+
+/// An engine that answers now, ours started if it is stopped. Nothing is installed.
+fn reachable(kind: ic.engine.Kind) -> Option<ic.docker.Target> needs { ic.Device } {
+    let target: ic.docker.Target = if kind is .Intentic { .Intentic { env: ic.engine.reach()? } } else { .DockerDesktop }
+    if answers(target) { return .Some(target) }
+    if kind is .Intentic && (try ic.engine.running.start(false)).is_ok() && answers(target) { return .Some(target) }
+    .None
+}
+
+const DOCKER_DESKTOP_START: std.time.Duration = std.time.seconds(300)
+
+/// Docker Desktop's engine tells nobody when it comes up, so it is asked every few seconds.
+fn answers_within(on: ic.docker.Target, limit: std.time.Duration) -> bool needs { ic.docker.Cli, std.sys.Clock } {
+    let deadline = std.sys.Clock.now() + limit.ns.to_u64()
+    // allow(product-polling): Docker Desktop's engine tells nobody when it comes up; asked until a deadline.
+    while std.sys.Clock.now() < deadline {
+        if answers(on) { return true }
+        std.sys.Clock.sleep(std.time.seconds(3))
+    }
+    false
+}
+
+priv fn start_docker_desktop() needs { ic.docker.Cli, std.sys.Fs } {
+    for app in docker_host.desktop_app.default_installs_here() {
+        if ic.files.exists(app) {
+            let _ = try ic.docker.run_bounded("cmd.exe", ["/c", "start", "", "$app"], std.time.seconds(30))
+            return
+        }
+    }
+}
+
+/// The record's switch, and this run's own `docker` with it.
+fn switch(to: ic.engine.Kind) needs { ic.Device } fails { ic.Fail } {
+    if to is .Intentic || ic_client.engine.EngineRecord.load() is .Some(_) { ic.engine.running.set_active(to is .Intentic)? }
+}

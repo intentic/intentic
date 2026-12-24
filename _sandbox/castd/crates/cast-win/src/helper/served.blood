@@ -1,0 +1,550 @@
+/// The helper's side of the pipe: whoever remoted's pipe let in ([[Guests]]) has monitors duplicated and input typed.
+///
+/// It runs as SYSTEM and serves a program of the person's, which may be any program that can read the secret. So what a guest
+/// may have is counted, the numbers it picks are its own and never ours, and nothing it asks for is waited on where the others
+/// are served: input is typed at once, and each monitor is opened and watched by a task of its own ([[work]]).
+///
+/// What is given is what the person at the computer has already: the picture of a monitor, the keyboard and the mouse. On the
+/// secure desktop that is more than any program of theirs has, which is the reason the service asks for an administrator, and
+/// the banner says so to whoever sits at the computer.
+namespace cast.win.helper
+
+const MS: u64 = 1_000_000
+
+/// What there is to tell.
+pub enum Reply {
+    /// A message for a guest.
+    Tell { caller: u64, message: str }
+    /// Ctrl+Alt+Del from a viewer, which only the service may send.
+    SecureAttention
+}
+
+/// The programs connected to the helper, as its pipe has them.
+pub shareable service Guests {
+    /// Process `peer` was let in as `caller`.
+    fn joined(caller: u64, peer: u32) fails { cast.win.bell.Failed };
+    /// One message of its, a [[ToHelper]]. A failure ends its connection.
+    fn said(caller: u64, message: [u8]) fails { cast.win.bell.Failed };
+    fn left(caller: u64);
+    /// What there is to tell since this was last asked, [[Herald.call]] having said that there is.
+    fn replies() -> Vec<Reply>;
+}
+
+/// Wakes whoever asks for [[Guests.replies]].
+pub shareable service Herald { fn call(); }
+
+/// The guests' processes.
+pub shareable service Handover {
+    /// A process of this session, to put handles into.
+    fn open(pid: u32) -> u64 fails { cast.win.bell.Failed };
+    /// Puts a handle of this process's into it as well; its number there.
+    fn give(process: u64, handle: u64) -> u64 fails { cast.win.bell.Failed };
+    fn forget(process: u64);
+}
+
+/// The strip at the top of the primary monitor, on the desktop that takes input when it is raised.
+pub shareable service Banner {
+    fn raise(text: str) -> u64;
+    fn lower(id: u64);
+}
+
+const NOTICE: str = "Someone is connected to this computer through Intentic and can see this screen"
+
+/// How many monitors are duplicated at once, for every guest together. Windows gives an output four duplications at most.
+pub const MOST_LENT: u64 = 16
+/// How many monitors one guest types on.
+priv const MOST_TYPED: u64 = 16
+/// How often the desktop is looked at while a guest watches, and refused ups are tried again.
+priv const LOOK_EVERY: u64 = 500 * MS
+priv const SETTLE_EVERY: u64 = 250 * MS
+/// How long a monitor that could not be found is not looked for again.
+priv const FIND_EVERY: u64 = 1_000 * MS
+
+/// A monitor to duplicate.
+pub struct Job {
+    caller: u64
+    id: u64
+    /// Which of the duplications that had this number: a guest may use one again as soon as it said that it is done with it, and
+    /// the task before may not have ended by then.
+    turn: u64
+    monitor: str
+    process: u64
+}
+
+/// A duplication of a guest's.
+@derive(Copy)
+priv struct Running {
+    id: u64
+    turn: u64
+    /// Rung to have its task look whether it is still wanted.
+    bell: Option<cast.win.bell.Bell> = Option.None
+    is_shown: bool = false
+}
+
+/// Input for one monitor.
+priv struct Typed {
+    monitor: str
+    display: Option<cast.win.displays.Display>
+    looked: u64
+    hands: cast.win.input.Hands
+}
+
+priv struct Guest {
+    caller: u64
+    peer: u32
+    process: u64
+    chord: Chord
+    running: Vec<Running> = []
+    typed: Vec<Typed> = []
+}
+
+/// A guest's process, held for as long as a task may put a handle into it.
+@derive(Copy)
+priv struct Held {
+    process: u64
+    tasks: u64 = 0
+    has_left: bool = false
+}
+
+priv struct House {
+    guests: Vec<Guest> = []
+    replies: Vec<Reply> = []
+    processes: Vec<Held> = []
+    /// Input of guests that left, whose ups Windows refused.
+    owed: Vec<cast.win.input.Hands> = []
+    /// How many duplications there have been.
+    turns: u64 = 0
+    is_over: bool = false
+}
+
+priv fn empty_house() -> std.sync.Mutex<House> { std.sync.Mutex.new<House>(House {}) }
+
+priv fn no_jobs() -> std.sync.Channel<Job> { std.sync.Channel.unbounded<Job>() }
+
+priv fn nudges() -> std.sync.Channel<()> { std.sync.Channel.new<()>(1) }
+
+priv fn drain(move jobs: std.sync.Channel<Job>, move nudge: std.sync.Channel<()>) {
+    let _ = jobs.into_vec()
+    let _ = nudge.into_vec()
+}
+
+/// What [[work]]'s tasks need of the guests.
+pub shareable service Work {
+    /// The next monitor to duplicate; None when the helper ends.
+    fn next() -> Option<Job>;
+    /// Notes where the task of a duplication is reached. False when it is not wanted any more.
+    fn reach(job: Job, bell: cast.win.bell.Bell) -> bool;
+    fn is_wanted(job: Job) -> bool;
+    /// Its picture is on its way.
+    fn shown(job: Job);
+    fn tell(caller: u64, message: FromHelper);
+    /// Its task is done with it.
+    fn done(job: Job);
+    /// Waits until there is something to look after.
+    fn idle() -> bool;
+    /// Whether anybody watches a monitor.
+    fn is_watched() -> bool;
+    /// Tries refused ups again; whether nothing is owed.
+    fn settle() -> bool;
+    fn is_over() -> bool;
+    fn end();
+}
+
+/// The guests of this helper. [[work]] runs beside whoever serves them.
+pub layer Guests.Served: Guests, Work
+    needs {
+        Herald, Handover, cast.win.displays.Displays, cast.win.input.Keyboard, cast.win.words.Words, std.sys.Clock,
+        std.sys.Net, std.Log,
+    } {
+    let house: std.sync.Mutex<House> = empty_house()
+    let jobs: std.sync.Channel<Job> = no_jobs()
+    let nudge: std.sync.Channel<()> = nudges()
+    defer drain(move jobs, move nudge)
+
+    fn joined(caller: u64, peer: u32) fails { cast.win.bell.Failed } {
+        let process: u64 = Handover.open(peer)?
+        house.with({ mut h =>
+            h.guests.push(Guest { caller, peer, process, chord: Chord.new() })
+            h.processes.push(Held { process })
+        })
+    }
+    fn said(caller: u64, message: [u8]) fails { cast.win.bell.Failed } {
+        let read: std.Result<ToHelper, jsonx.Bad> = try jsonx.decode<ToHelper>(message)
+        // Without what it said: a message can hold what somebody types.
+        let asked: ToHelper = match read {
+            .Ok(m) => m,
+            .Err(_) => fail cast.win.bell.Failed { why: "it said something that is no message" },
+        }
+        match asked {
+            .Open { id, monitor } => {
+                match house.with({ mut h => h.lend(caller, id, monitor) }) {
+                    .Now(job) => { let _ = jobs.try_send(job.clone()) },
+                    .Later => Herald.call(),
+                    .Twice => fail cast.win.bell.Failed { why: "it used a screen's number twice" },
+                }
+            },
+            .Close { id } => {
+                let bell: Option<cast.win.bell.Bell> = house.with({ mut h => h.unlend(caller, id) })
+                if bell is .Some(b) { b.ring() }
+            },
+            .Input { monitor, event } => {
+                let now: u64 = std.sys.Clock.now()
+                match house.with({ mut h => h.take_input(caller, monitor, event, now) }) {
+                    .Done => {},
+                    .Asks => {
+                        std.Log.info("Ctrl+Alt+Del from a viewer: a secure attention sequence")
+                        Herald.call()
+                    },
+                    .Owes => { let _ = nudge.try_send(()) },
+                }
+            },
+        }
+    }
+    fn left(caller: u64) {
+        let (bells, free): (Vec<cast.win.bell.Bell>, Option<u64>) = house.with({ mut h => h.dismiss(caller) })
+        for b in bells { b.ring() }
+        if free is .Some(process) { Handover.forget(process) }
+        let _ = nudge.try_send(())
+    }
+    fn replies() -> Vec<Reply> {
+        let all: Vec<Reply> = []
+        house.with({ mut h => std.mem.swap(mut h.replies, mut all) })
+        all
+    }
+
+    fn next() -> Option<Job> { (try jobs.recv()).ok() }
+    fn reach(job: Job, bell: cast.win.bell.Bell) -> bool {
+        house.with({ mut h =>
+            let .Some((g, r)) = h.place_of(job) else { return false }
+            h.guests[g].running[r].bell = .Some(bell)
+            true
+        })
+    }
+    fn is_wanted(job: Job) -> bool { house.with({ mut h => !h.is_over && h.place_of(job) is .Some(_) }) }
+    fn shown(job: Job) {
+        house.with({ mut h =>
+            if h.place_of(job) is .Some((g, r)) { h.guests[g].running[r].is_shown = true }
+        })
+        let _ = nudge.try_send(())
+    }
+    fn tell(caller: u64, message: FromHelper) {
+        let text: str = jsonx.encode(message)
+        house.with({ mut h => h.replies.push(.Tell { caller, message: text.clone() }) })
+        Herald.call()
+    }
+    fn done(job: Job) {
+        let free: Option<u64> = house.with({ mut h => h.over_with(job) })
+        if free is .Some(process) { Handover.forget(process) }
+    }
+    fn idle() -> bool { (try nudge.recv()).is_ok() }
+    fn is_watched() -> bool {
+        house.with({ mut h => h.guests.any({ g => g.running.any({ r => r.is_shown }) }) })
+    }
+    fn settle() -> bool {
+        house.with({ mut h =>
+            let is_settled: bool = true
+            for g in 0..h.guests.len() {
+                for t in 0..h.guests[g].typed.len() {
+                    if !h.guests[g].typed[t].hands.settle() { is_settled = false }
+                }
+            }
+            for o in 0..h.owed.len() { if !h.owed[o].settle() { is_settled = false } }
+            if is_settled { h.owed.clear() }
+            is_settled
+        })
+    }
+    fn is_over() -> bool { house.with({ mut h => h.is_over }) }
+    fn end() {
+        let bells: Vec<cast.win.bell.Bell> = house.with({ mut h =>
+            h.is_over = true
+            let all: Vec<cast.win.bell.Bell> = []
+            for g in h.guests { for r in g.running { if r.bell is .Some(b) { all.push(b) } } }
+            all
+        })
+        jobs.close()
+        nudge.close()
+        for b in bells { b.ring() }
+    }
+}
+
+/// What came of asking for a monitor.
+priv enum Lending {
+    Now(Job)
+    /// It was refused, and there is a reply that says so.
+    Later
+    Twice
+}
+
+/// What came of input.
+@derive(Copy)
+priv enum Typed.Out {
+    Done
+    /// Ctrl+Alt+Del is to be sent.
+    Asks
+    /// Windows refused an up, which is to be tried again.
+    Owes
+}
+
+/// Where a duplication is noted: the guest's place, and its own.
+priv fn House.place(h: House, caller: u64, id: u64) -> Option<(u64, u64)> {
+    let g: u64 = h.guests.find_index({ g => g.caller == caller })?
+    let r: u64 = h.guests[g].running.find_index({ r => r.id == id })?
+    .Some((g, r))
+}
+
+/// The same for a task, None once its number is another's.
+priv fn House.place_of(h: House, job: Job) -> Option<(u64, u64)> {
+    let (g, r) = h.place(job.caller, job.id)?
+    if h.guests[g].running[r].turn == job.turn { .Some((g, r)) } else { .None }
+}
+
+priv fn House.lend(mut h: House, caller: u64, id: u64, monitor: str) -> Lending {
+    if h.place(caller, id) is .Some(_) { return .Twice }
+    let .Some(g) = h.guests.find_index({ g => g.caller == caller }) else { return .Later }
+    let busy: u64 = 0
+    for p in h.processes { busy += p.tasks }
+    if busy >= MOST_LENT {
+        let message: str = jsonx.encode(FromHelper.OpenFailed { id, why: "$MOST_LENT monitors are duplicated already" })
+        h.replies.push(.Tell { caller, message })
+        return .Later
+    }
+    let process: u64 = h.guests[g].process
+    h.turns += 1
+    let turn: u64 = h.turns
+    h.guests[g].running.push(Running { id, turn })
+    if h.processes.find_index({ p => p.process == process }) is .Some(p) { h.processes[p].tasks += 1 }
+    .Now(Job { caller, id, turn, monitor: monitor.clone(), process })
+}
+
+/// The guest wants it no more; what wakes its task.
+priv fn House.unlend(mut h: House, caller: u64, id: u64) -> Option<cast.win.bell.Bell> {
+    let (g, r) = h.place(caller, id)?
+    let gone: Option<Running> = (try h.guests[g].running.swap_remove(r)).ok()
+    gone?.bell
+}
+
+/// A task is done; the process to let go of when it was the last of a guest that left.
+priv fn House.over_with(mut h: House, job: Job) -> Option<u64> {
+    if h.place_of(job) is .Some((g, r)) {
+        h.guests[g].running[r].bell = .None
+        h.guests[g].running[r].is_shown = false
+    }
+    let p: u64 = h.processes.find_index({ p => p.process == job.process })?
+    h.processes[p].tasks = h.processes[p].tasks.saturating_sub(1)
+    h.let_go(p)
+}
+
+priv fn House.let_go(mut h: House, p: u64) -> Option<u64> {
+    if !h.processes[p].has_left || h.processes[p].tasks > 0 { return .None }
+    let gone: Option<Held> = (try h.processes.swap_remove(p)).ok()
+    .Some(gone?.process)
+}
+
+/// The guest is gone: what it held goes up, and its duplications end. What wakes their tasks, and its process when none of
+/// them holds it.
+priv fn House.dismiss(mut h: House, caller: u64) -> (Vec<cast.win.bell.Bell>, Option<u64>) needs { cast.win.input.Keyboard } {
+    let bells: Vec<cast.win.bell.Bell> = []
+    let at: Option<u64> = h.guests.find_index({ g => g.caller == caller })
+    let .Some(i) = at else { return (bells, .None) }
+    let .Some(g) = (try h.guests.swap_remove(i)).ok() else { return (bells, .None) }
+    for r in g.running { if r.bell is .Some(b) { bells.push(b) } }
+    let process: u64 = g.process
+    for t in g.typed {
+        let hands: cast.win.input.Hands = t.hands.clone()
+        if hands.send(hands.release_all()) is .Some(_) { h.owed.push(hands) }
+    }
+    let .Some(p) = h.processes.find_index({ p => p.process == process }) else { return (bells, .None) }
+    h.processes[p].has_left = true
+    (bells, h.let_go(p))
+}
+
+/// Types a viewer's input for `monitor`, at its place on the desktop as it is now. A monitor that is not here takes none.
+priv fn House.take_input(mut h: House, caller: u64, monitor: str, event: Input, now: u64) -> Typed.Out
+    needs { cast.win.displays.Displays, cast.win.input.Keyboard } {
+    let .Some(g) = h.guests.find_index({ g => g.caller == caller }) else { return .Done }
+    match h.guests[g].chord.judge(event) {
+        .Attention => {
+            h.replies.push(.SecureAttention)
+            return .Asks
+        },
+        .Swallow => return .Done,
+        .Type => {},
+    }
+    let .Some(t) = h.guests[g].typed_on(monitor, now) else { return .Done }
+    let (at, scale) = h.guests[g].typed[t].geometry(now) ?? { return .Done }
+    let strokes: Vec<cast.win.input.Stroke> = h.guests[g].typed[t].hands.strokes(event.event(), at, scale)
+    if h.guests[g].typed[t].hands.send(strokes) is .Some(_) { .Owes } else { .Done }
+}
+
+/// Where the guest's input for `monitor` is kept.
+priv fn Guest.typed_on(mut g: Guest, monitor: str, now: u64) -> Option<u64> needs { cast.win.displays.Displays } {
+    if g.typed.find_index({ t => t.monitor == monitor }) is .Some(i) { return .Some(i) }
+    if g.typed.len() >= MOST_TYPED { return .None }
+    let display: cast.win.displays.Display = cast.win.displays.find(monitor)?
+    g.typed.push(Typed {
+        monitor: monitor.clone(), display: .Some(display.clone()), looked: now, hands: cast.win.input.Hands.new(),
+    })
+    .Some(g.typed.len() - 1)
+}
+
+/// Where its monitor is, found again when Windows took it away or gave it another handle.
+priv fn Typed.geometry(mut t: Typed, now: u64) -> Option<(cast.win.place.Geometry, f64)> needs { cast.win.displays.Displays } {
+    if t.display is .Some(d) {
+        if cast.win.displays.Displays.rect_of(d.monitor) is .Some(rect) {
+            return .Some((cast.win.place.Geometry.of(rect), d.scale))
+        }
+    }
+    if now.saturating_sub(t.looked) >= FIND_EVERY {
+        t.looked = now
+        if cast.win.displays.find(t.monitor) is .Some(found) { t.display = .Some(found.clone()) }
+    }
+    let d: cast.win.displays.Display = t.display.clone()?
+    .Some((cast.win.place.Geometry.of(d.rect), d.scale))
+}
+
+// ---- the tasks ----
+
+/// Duplicates the guests' monitors and looks after what they hold, until [[end]].
+pub fn work()
+    needs {
+        Work, Handover, Banner, cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk,
+        cast.win.placeholder.Painter, cast.win.words.Words, cast.win.gpu.Gpus, std.sys.Clock, std.sys.Net, std.sys.Poll,
+        std.tasks.Tasks, std.Log,
+    } {
+    scope {
+        let lending: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _i in 0..MOST_LENT { lending.push_linear(fork { lend_on() }) }
+        look_after()
+        lending.drain_with(|move t| { t.join_ok() })
+    }
+}
+
+/// Ends [[work]]: nobody is served any more.
+pub fn end() needs { Work } { Work.end() }
+
+/// One monitor after another.
+priv fn lend_on()
+    needs {
+        Work, Handover, cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk,
+        cast.win.placeholder.Painter, cast.win.words.Words, cast.win.gpu.Gpus, std.sys.Clock, std.sys.Net, std.sys.Poll,
+        std.Log,
+    } {
+    while Work.next() is .Some(job) {
+        let how: std.Result<(), cast.win.bell.Failed> = try lend(job)
+        if how.err() is .Some(e) {
+            std.Log.warn("${job.monitor}: not opened for the program that asked: ${e.why}")
+            Work.tell(job.caller, .OpenFailed { id: job.id, why: e.why.clone() })
+        }
+        Work.done(job)
+    }
+}
+
+priv fn lend(job: Job)
+    needs {
+        Work, Handover, cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk,
+        cast.win.placeholder.Painter, cast.win.words.Words, cast.win.gpu.Gpus, std.sys.Clock, std.sys.Net, std.sys.Poll,
+        std.Log,
+    } fails { cast.win.bell.Failed } {
+    let found: Option<cast.win.displays.Display> = cast.win.displays.find(job.monitor)
+    let .Some(display) = found else { fail cast.win.bell.Failed { why: "no monitor ${job.monitor} here" } }
+    let line: cast.win.bell.Line = cast.win.bell.Line.open()?
+    let bell: cast.win.bell.Bell = line.bell()
+    let how: std.Result<(), cast.win.bell.Failed> = try watch(job, display, mut line)
+    cast.win.session.Desk.ring(bell, false)
+    line.close()
+    how?
+}
+
+/// Duplicates it, and tells what comes of it until nobody wants it.
+priv fn watch(job: Job, display: cast.win.displays.Display, mut line: cast.win.bell.Line)
+    needs {
+        Work, Handover, cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk,
+        cast.win.placeholder.Painter, cast.win.words.Words, cast.win.gpu.Gpus, std.sys.Clock, std.sys.Net, std.sys.Poll,
+        std.Log,
+    } fails { cast.win.bell.Failed } {
+    if !Work.reach(job, line.bell()) { return }
+    let made: std.Result<cast.win.duplicate.Duplicator, cast.win.duplicate.Refused> =
+        try cast.win.duplicate.Duplicator.open(display, true, cast.win.duplicate.Pointer.new(), mut line)
+    let d: cast.win.duplicate.Duplicator = match move made {
+        .Ok(d) => move d,
+        .Err(.Unsupported { why }) => fail cast.win.bell.Failed { why: "desktop duplication is not offered here ($why)" },
+        .Err(.Failed { why }) => fail cast.win.bell.Failed { why },
+    }
+    // The mirror stays for as long as somebody has a handle of it; this process's own is not needed after.
+    let given: std.Result<u64, cast.win.bell.Failed> = try Handover.give(job.process, d.mirror)
+    cast.win.gpu.Gpus.close_handle(d.mirror)
+    let handle: u64 = match given {
+        .Ok(handle) => handle,
+        .Err(e) => {
+            let _ = (move d).close()
+            fail cast.win.bell.Failed { why: "the mirror's handle into the client: ${e.why}" }
+        },
+    }
+    Work.tell(job.caller, .Opened { id: job.id, handle, width: d.width, height: d.height })
+    if d.is_taking() {
+        // The program may still say what stood before.
+        let status: cast.win.session.CaptureStatus = cast.win.session.CaptureStatus.of("dxgi", cast.win.duplicate.epoch_ms())
+        Work.tell(job.caller, .Status { id: job.id, status })
+    }
+    Work.shown(job)
+    cast.win.session.Desk.ring(line.bell(), true)
+    while Work.is_wanted(job) {
+        let news: Vec<cast.win.duplicate.News> = []
+        d.step(mut news)
+        for n in news { if message_of(job.id, n) is .Some(m) { Work.tell(job.caller, m) } }
+        if d.is_over() { break }
+        // A display that went off counts once no picture came for a while, and nothing rings then.
+        if !line.wait(.Some(1_000 * MS)) { break }
+    }
+    let _ = (move d).close()
+}
+
+/// The message that says it; None for the pointer's place, which has none: viewers draw the pointer where it is only while it
+/// is not their own.
+priv fn message_of(id: u64, news: cast.win.duplicate.News) -> Option<FromHelper> {
+    match news {
+        .Rects { areas } => .Some(.Rects { id, rects: [[a.x0, a.y0, a.x1, a.y1] for a in areas] }),
+        .Rebuild => .Some(.Rebuild { id }),
+        .Gone { why } => .Some(.Gone { id, why: why.clone() }),
+        .Fallback { why } => .Some(.Fallback { id, why: why.clone() }),
+        .Cursor { cursor } => .Some(.Cursor { id, cursor: cursor.clone() }),
+        .Pointer { .. } => .None,
+        .Status { status } => .Some(.Status { id, status: status.clone() }),
+    }
+}
+
+/// While a guest watches: the banner on a desktop that is not the person's own, where remoted's own notice does not show. While
+/// Windows owes an up: another try.
+priv fn look_after()
+    needs { Work, Banner, cast.win.session.Desk, std.sys.Clock } {
+    // The banner, and the desktop it is on.
+    let raised: Option<(u64, str)> = .None
+    while Work.idle() {
+        // allow(product-polling): Windows tells nobody of a switched desktop or of an up it owes; looked at only while a guest
+        // watches or one is owed.
+        loop {
+            let is_settled: bool = Work.settle()
+            let is_watched: bool = Work.is_watched() && !Work.is_over()
+            let on: Option<str> = .None
+            if is_watched {
+                // Windows tells nobody of a desktop that is switched, so it is asked while that matters.
+                let s: cast.win.session.State = cast.win.session.Desk.state()
+                if !s.is_own_desktop() { on = s.input_desktop.clone() }
+            }
+            let is_right: bool = match raised {
+                .Some((_, desktop)) => on == .Some(desktop.clone()),
+                .None => on is .None,
+            }
+            if !is_right {
+                if raised is .Some((id, _)) { Banner.lower(id) }
+                raised = match on {
+                    .Some(desktop) => .Some((Banner.raise(NOTICE), desktop.clone())),
+                    .None => .None,
+                }
+            }
+            if (is_settled && !is_watched) || Work.is_over() { break }
+            std.time.sleep(std.time.nanos(if is_settled { LOOK_EVERY } else { SETTLE_EVERY }))
+        }
+    }
+    if raised is .Some((id, _)) { Banner.lower(id) }
+}

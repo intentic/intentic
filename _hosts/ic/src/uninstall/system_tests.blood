@@ -1,0 +1,32 @@
+namespace ic.uninstall
+
+// A syslog that listens on a stream (syslog-ng) reads up to the zero.
+@target(os = "linux", os = "macos")
+test "a syslog on a stream hears the entry" {
+    provide { std.sys.Host, std.os.Libc, Native, System.OfThis } {
+        let entry = "<14>intentic-uninstall[1]: hello"
+        let went = ic.files.with_scratch { dir =>
+            let path = ic.files.join(dir, "log")
+            let .Ok(listener) = try std.sys.Unix.listen(path, 1) else { return "nobody listens" }
+            defer std.sys.Net.close_quiet(move listener)
+            if !System.syslog(path, entry) { return "not taken" }
+            if System.syslog(ic.files.join(dir, "none"), entry) { return "taken by nobody" }
+            let .Ok(peer) = try std.sys.Unix.accept(listener) else { return "nobody came" }
+            defer std.sys.Net.close_quiet(move peer)
+            let heard = std.bytes.Bytes.new()
+            let _ = try std.sys.Net.recv(peer, mut heard)
+            std.text.from_utf8_lossy(heard)
+        }
+        assert went == .Some("$entry\0")
+    }
+}
+
+@target(os = "windows")
+test "windows says what started this program and what is registered" {
+    provide { std.sys.Host, Native, System.OfThis } {
+        let (parent, name) = System.process(std.sys.Process.pid()) ?? (0, "")
+        assert parent != 0 && name.lower().ends_with(".exe")
+        assert System.process(0xffff_fff0) is .None
+        assert System.registered(r"Software\Microsoft\Windows NT\CurrentVersion\No such key", "x") is .None
+    }
+}

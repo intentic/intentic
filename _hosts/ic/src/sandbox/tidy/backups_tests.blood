@@ -1,0 +1,33 @@
+namespace ic.sandbox.tidy
+
+const NOW: u64 = 1_791_240_330_000
+
+test "a backup goes only when it is a stale duplicate or its sandbox is long gone" {
+    let wsl = ic.sandbox.side.Side.new("linux", .Some("archlinux"))
+    let theirs = Standing.Theirs { side: wsl.clone() }
+    let windows = ic.sandbox.side.Side.new("windows", .Some("windows"))
+    let ago = 40 * DAY_MS
+    let cases: Vec<(Standing, Option<u64>, Option<(ic.sandbox.side.Side, u64)>, Option<u64>, bool)> = [
+        // A Windows side's backup of a sandbox WSL keeps, and WSL has backed it up since.
+        (theirs.clone(), .Some(NOW - ago), .Some((wsl.clone(), NOW - DAY_MS)), .None, true),
+        // The keeper has not backed it up since: this side's may be the only copy.
+        (theirs.clone(), .Some(NOW - DAY_MS), .Some((wsl.clone(), NOW - 2 * DAY_MS)), .None, false),
+        (theirs.clone(), .Some(NOW - DAY_MS), .None, .None, false),
+        // Within the margin of two clocks: kept.
+        (theirs.clone(), .Some(NOW - DAY_MS), .Some((wsl, NOW - DAY_MS + 60_000)), .None, false),
+        // Another side's backup.json, not the keeper's: proves nothing about the keeper's copy.
+        (theirs, .Some(NOW - ago), .Some((windows, NOW)), .None, false),
+        // Ours, unknown, in the trash: always kept.
+        (.Ours, .Some(0), .None, .Some(0), false),
+        (.Unknown, .Some(0), .None, .Some(0), false),
+        (.Trashed, .Some(0), .None, .Some(0), false),
+        // Gone: thirty days from the later of its archiving and the last backup.
+        (.Gone, .Some(NOW - 31 * DAY_MS), .None, .Some(NOW - ago), true),
+        (.Gone, .Some(NOW - ago), .None, .Some(NOW - 10 * DAY_MS), false),
+        (.Gone, .Some(NOW - 5 * DAY_MS), .None, .Some(NOW - ago), false),
+        (.Gone, .None, .None, .None, false),
+    ]
+    for (standing, ours, keepers, archived_at, goes) in cases {
+        assert (backup_fate(standing, ours, keepers, archived_at, NOW) is .Remove { .. }) == goes
+    }
+}

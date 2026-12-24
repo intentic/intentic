@@ -1,0 +1,82 @@
+/// The edge's two Fly configurations: fly.toml, which CI deploys on every push and which terminates TLS itself, and
+/// fly.edge-proxy.toml, the old shape behind Fly's HTTP proxy kept as the emergency fallback (README.md, "Rolling back").
+/// The two must be the same app, image and machine in every respect but their services, or a fallback would change more
+/// than who holds the certificate.
+namespace ingress.fly_configs
+
+/// The service sections, the one thing the files are allowed to differ in.
+priv const SERVICES: [str; 2] = ["http_service", "services"]
+
+/// What the runbook sets the process to bind: INGRESS_TLS_PORT and the plain INGRESS_PORT.
+priv const TLS_PORT: i64 = 8443
+priv const PLAIN_PORT: i64 = 8080
+
+/// A configuration as its services and as everything else, each in one text to compare.
+priv struct Config { services: toml.Value, sections: Vec<str>, rest: str }
+
+priv fn config(name: str) -> Config needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, toml.Error } {
+    let whole: toml.Value = toml.parse(std.sys.Fs.read_text("_platform/ingress/$name")?)?
+    let services: Vec<toml.Entry> = []
+    let sections: Vec<str> = []
+    let rest: Vec<toml.Entry> = []
+    if whole is .Table { entries, .. } {
+        for entry in entries {
+            if entry.key == SERVICES[0] || entry.key == SERVICES[1] { sections.push(entry.key.clone()); services.push(entry.clone()) } else { rest.push(entry.clone()) }
+        }
+    }
+    Config { services: .Table { entries: move services }, sections: move sections, rest: toml.encode_json(.Table { entries: move rest }, true) }
+}
+
+priv fn at(value: toml.Value, path: [str]) -> Option<toml.Value> { value.clone().select(path) }
+
+test "every Fly config is the same app, image and machine but for its services" {
+    provide { std.sys.Host } {
+        let names: Vec<str> = []
+        for entry in std.sys.Fs.list("_platform/ingress")? {
+            if entry.name.starts_with("fly") && entry.name.ends_with(".toml") { names.push(entry.name.clone()) }
+        }
+        names.sort()
+        assert names == ["fly.edge-proxy.toml", "fly.toml"]
+        let (deployed, fallback) = (config("fly.toml")?, config("fly.edge-proxy.toml")?)
+        assert fallback.rest == deployed.rest
+        assert deployed.sections == ["services"] && fallback.sections == ["http_service"]
+    }
+}
+
+test "what CI deploys passes 443 through with PROXY headers and carries no UDP" {
+    provide { std.sys.Host } {
+        let tls: toml.Value = config("fly.toml")?.services
+        let proxied: toml.Value = config("fly.edge-proxy.toml")?.services
+        // The edge replays nothing any more, so the fallback must not ask Fly's proxy to cache a replay either.
+        assert at(proxied, ["http_service", "http_options", "replay_cache"]) is .None
+        let secure: Option<toml.Value> = .None
+        let plain: Option<toml.Value> = .None
+        for service in tls.get_array("services") ?? [] {
+            // QUIC is off on Fly since 2026-10-27 (README.md, "QUIC on Fly"): its UDP return path dropped most replies, so a
+            // QUIC tunnel stalled requests the WebSocket would have carried. Turning it back on restores this service with
+            // internal_port 443, since Fly rewrites only a UDP packet's address, never its port.
+            assert service.get_str("protocol") == .Some("tcp")
+            // A stopped edge machine drops every tunnel it holds.
+            assert service.get_bool("auto_stop_machines") == .Some(false)
+            assert service.get_int("min_machines_running") == .Some(1)
+            // TCP checks only: an HTTP check on the plain service never reported through Fly's proxy at go-live, and the
+            // deploy timed out waiting for it.
+            assert (service.get_array("tcp_checks") ?? []).len() > 0 && service.get("http_checks") is .None
+            for port in service.get_array("ports") ?? [] {
+                if port.get_int("port") == .Some(443) { secure = .Some(service.clone()) }
+                if port.get_int("port") == .Some(80) { plain = .Some(service.clone()) }
+            }
+        }
+        let (.Some(secure), .Some(plain)) = (secure, plain) else { assert false }
+        assert secure.get_int("internal_port") == .Some(TLS_PORT)
+        let door: toml.Value = (secure.get_array("ports") ?? [])[0]
+        let handlers: Vec<toml.Value> = door.get_array("handlers") ?? []
+        assert handlers.len() == 1 && handlers[0] is .Str { v } && v == "proxy_proto"
+        assert at(door, ["proxy_proto_options", "version"]) is .Some(.Str { v }) && v == "v2"
+        // The same connection accounting fly.toml gives Fly's proxy, for the same streams that never finish.
+        let (.Some(here), .Some(there)) = (secure.get("concurrency"), at(proxied, ["http_service", "concurrency"])) else { assert false }
+        assert toml.encode_json(here, true) == toml.encode_json(there, true)
+        assert plain.get_int("internal_port") == .Some(PLAIN_PORT)
+        assert (plain.get_array("ports") ?? [])[0].get_bool("force_https") == .Some(true)
+    }
+}

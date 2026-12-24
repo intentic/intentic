@@ -1,0 +1,218 @@
+/// What one viewer says and is told once it is in: its socket's life (tokens, pings, the close frame), what it acknowledges,
+/// and what carries its stream.
+namespace cast.hub
+
+/// Whether a token whose MAC, session and expiry held may still open a socket: minted after the last drop that covers it.
+pub fn Hub.token_allowed(h: Hub, claims: cast.token.Claims) -> bool {
+    h.state.with({ mut s => claims.iat >= s.not_before && (claims.ro || claims.iat >= s.not_before_rw) })
+}
+
+/// Refuses every token minted before `at` (ms since 1970).
+pub fn Hub.not_before(h: Hub, at: u64) { h.state.with({ mut s => if at > s.not_before { s.not_before = at } }) }
+
+/// Ends every viewer's socket, or only the read-write ones, with the `dropped` close code, and refuses from now on every
+/// token minted before `before` (ms since 1970; of that kind): what the daemon does when access is revoked or control
+/// handed back. The program's own viewers (a recording) go on. Answers how many sockets it ended.
+pub fn Hub.drop_viewers(h: Hub, read_write_only: bool, reason: str, before: u64) -> u64 {
+    let ended: u64 = h.state.with({ mut s =>
+        if read_write_only {
+            s.not_before_rw = std.num.max(s.not_before_rw, before)
+        } else {
+            s.not_before = std.num.max(s.not_before, before)
+        }
+        let n: u64 = 0
+        for i in 0..s.clients.len() {
+            if s.clients[i].who.internal || (read_write_only && s.clients[i].who.read_only) { continue }
+            n += 1
+            s.clients[i].end(browser_wire.MEDIA_CLOSE_DROPPED, reason)
+        }
+        n
+    })
+    h.tell()
+    ended
+}
+
+/// Ends one viewer's socket with `code` and `reason`: its queue brings the close frame after what is already in it. The
+/// first ending holds.
+pub fn Hub.end(h: Hub, id: u64, code: u16, reason: str) {
+    h.state.with({ mut s => if s.find(id) is .Some(i) { s.clients[i].end(code, reason) } })
+    h.tell()
+}
+
+priv fn cast.viewer.Client.end(mut c: cast.viewer.Client, code: u16, reason: str) {
+    c.send(.Close { code, reason: close_words(reason) })
+    c.ended = true
+}
+
+/// What of `reason` a close frame carries: at most 123 bytes of UTF-8, cut between characters.
+priv fn close_words(reason: str) -> str {
+    let kept: view str = reason[0..std.text.floor_char_boundary(reason, 123)]
+    kept.to_owned()
+}
+
+/// A viewer showed a fresh token that holds, which expires at `exp`: its socket lives by the later one.
+pub fn Hub.refreshed(h: Hub, id: u64, exp: u64) {
+    h.state.with({ mut s =>
+        if s.find(id) is .Some(i) { s.clients[i].token_exp = std.num.max(s.clients[i].token_exp, exp) }
+    })
+}
+
+/// What each viewer is due twice a second: a ping, whose answer is the round trip the bitrate and exact copies read and
+/// which keeps the socket open through a relay; once a second its `stats`; and its end, when its newest token expired longer
+/// than the grace ago (its access was revoked, or its tab is gone). `now_ms` is ms since 1970. The program's own viewers
+/// hold no token and never lapse.
+pub fn Hub.tick(h: Hub, id: u64, now_ms: u64) needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    let since: u64 = now.saturating_sub(h.started_at)
+    h.state.with({ mut s =>
+        let .Some(i) = s.find(id) else { return }
+        let target_kbps: u32 = s.target_kbps
+        if !s.clients[i].who.internal && now_ms > s.clients[i].token_exp.saturating_add(s.token_grace_ms) {
+            s.clients[i].end(browser_wire.MEDIA_CLOSE_EXPIRED,
+                "the token this socket holds expired long ago: dial again with a fresh one")
+        }
+        s.clients[i].send(.Ping { at: since })
+        s.clients[i].stats(target_kbps, now)
+    })
+    h.tell()
+}
+
+/// How often a viewer hears `stats`.
+const STATS_EVERY: u64 = 1000 * MS
+
+priv fn cast.viewer.Client.stats(mut c: cast.viewer.Client, target_kbps: u32, now: u64) {
+    let since: u64 = now.saturating_sub(c.stats_at)
+    if since < STATS_EVERY { return }
+    let fps: f64 = c.frames.to_f64() * 1.0e9 / since.to_f64()
+    c.frames = 0
+    c.stats_at = now
+    let queue_ms: f64 = (c.track_queue_ms(now) ?? c.delay.queue_ms).max(0.0)
+    c.send(.Text {
+        json: jsonx.encode(browser_wire.BrowserMediaServerMessage.Stats {
+            rtt_ms: c.trip_ms.to_f64(),
+            target_kbps,
+            fps,
+            queue_ms,
+        })
+    })
+}
+
+/// A viewer answered the ping that carried `at`. While a peer carries its stream the peer's own acks time the round trip:
+/// the socket's would time the path the stream left.
+pub fn Hub.ponged(h: Hub, id: u64, at: u64) needs { std.sys.Clock } {
+    let took: u64 = std.sys.Clock.now().saturating_sub(h.started_at).saturating_sub(at) / MS
+    h.trip(id, took, false)
+}
+
+/// The peer that carries a viewer's stream says its round trip.
+pub fn Hub.peer_trip(h: Hub, id: u64, took_ms: u64) { h.trip(id, took_ms, true) }
+
+priv fn Hub.trip(h: Hub, id: u64, took_ms: u64, by_peer: bool) {
+    // A viewer that draws exact copies may now be close enough to take them: the capture loop, which may be waiting on a
+    // still screen, looks again.
+    let closer: bool = h.state.with({ mut s =>
+        let .Some(i) = s.find(id) else { return false }
+        if s.clients[i].on_peer != by_peer { return false }
+        s.clients[i].trip(std.num.min(took_ms, std.u32.MAX.to_u64()).to_u32()) && s.clients[i].exacting()
+    })
+    if closer { h.wake() }
+}
+
+/// A viewer decoded frame `frame`, in `decode_ms`.
+pub fn Hub.acked(h: Hub, id: u64, frame: u32, decode_ms: Option<f64>) needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    let said: bool = decode_ms is .Some(ms) && ms.is_finite() && ms >= 0.0
+    let decode: f64 = if said { decode_ms ?? 0.0 } else { 0.0 }
+    h.state.with({ mut s =>
+        let .Some(i) = s.find(id) else { return }
+        if said { s.clients[i].decode_us = (decode * 1000.0).to_u32() }
+        if s.clients[i].on_peer && s.clients[i].out_for(frame, now) is .Some(ms) {
+            let _ = s.clients[i].trip((ms - decode).max(1.0).to_u32())
+        }
+        s.clients[i].acked(frame, now)
+    })
+    h.wake()
+}
+
+/// The packed copy a viewer was sent after frame `frame` is on its picture, `held_ms` after it came.
+pub fn Hub.copied(h: Hub, id: u64, frame: u32, held_ms: f64) needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    h.state.with({ mut s =>
+        let .Some(i) = s.find(id) else { return }
+        let rtt_ms: f64 = s.clients[i].rtt_ms()
+        s.clients[i].copies.copied(frame, held_ms, rtt_ms, now)
+    })
+    h.wake()
+}
+
+/// A viewer's decoder lost the stream: a keyframe, unless one was captured less than `gap` ago and may still be on its way.
+pub fn Hub.lost_picture(h: Hub, id: u64, gap: u64) needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    h.state.with({ mut s =>
+        if s.last_keyframe is .Some(at) && now.saturating_sub(at) < gap { return }
+        if s.find(id) is .Some(i) { s.clients[i].lost_picture() }
+    })
+    h.wake()
+}
+
+/// A viewer hides its window (sound stops too), or shows it again and starts over from a keyframe.
+pub fn Hub.show(h: Hub, id: u64, seen: bool) {
+    h.state.with({ mut s =>
+        let .Some(i) = s.find(id) else { return }
+        s.clients[i].restart_video()
+        s.clients[i].watching = seen
+    })
+    h.wake()
+}
+
+/// A viewer turns its sound on or off.
+pub fn Hub.listen(h: Hub, id: u64, on: bool) {
+    h.state.with({ mut s => if s.find(id) is .Some(i) { s.clients[i].listening = on && s.audio is .Some(_) } })
+    h.listeners.ring()
+}
+
+/// Whether anybody has the sound on.
+pub fn Hub.heard(h: Hub) -> bool { h.state.with({ mut s => s.clients.any({ c => c.listening }) }) }
+
+/// Sends a packet of sound to every viewer that takes one.
+pub fn Hub.sound(h: Hub, move packet: cast.message.Media) {
+    let shared: std.sync.Shared<cast.message.Media> = std.sync.Shared.new(move packet)
+    h.state.with({ mut s =>
+        for i in 0..s.clients.len() {
+            if s.clients[i].takes_sound() { s.clients[i].send(.Media { media: shared.share(), clip: .Whole }) }
+        }
+    })
+    std.sync.Shared.release(move shared)
+    h.tell()
+}
+
+/// A viewer's display shows `hz` pictures a second.
+pub fn Hub.display(h: Hub, id: u64, hz: f64) {
+    if !(hz >= 1.0 && hz <= 1000.0) { return }
+    h.state.with({ mut s => if s.find(id) is .Some(i) { s.clients[i].display_hz = hz.round().to_u32() } })
+    h.wake()
+}
+
+/// Moves a viewer's stream onto its peer connection (`on_peer`), with its pictures on the peer's track when `track` is some,
+/// or back onto its socket. Its video starts over, and the answer is the `hello` that must go first on the new way: the
+/// viewer believes pictures only from the carrier of the hello it heard last. What is still in its queue goes after it.
+pub fn Hub.carry(h: Hub, id: u64, on_peer: bool, track: Option<cast.viewer.TrackFeedback>) -> Option<str> needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    let hello: Option<str> = h.state.with({ mut s =>
+        let .Some(i) = s.find(id) else { return .None }
+        s.clients[i].restart_video()
+        s.clients[i].on_peer = on_peer
+        s.clients[i].set_track(if on_peer { track } else { .None }, now)
+        .Some(s.hello(s.clients[i]))
+    })
+    h.wake()
+    hello
+}
+
+/// What the track under a viewer's pictures says of its link now. Nothing when they ride none.
+pub fn Hub.track_feedback(h: Hub, id: u64, feedback: cast.viewer.TrackFeedback) needs { std.sys.Clock } {
+    let now: u64 = std.sys.Clock.now()
+    h.state.with({ mut s =>
+        if s.find(id) is .Some(i) && s.clients[i].on_track() { s.clients[i].set_track(.Some(feedback), now) }
+    })
+}

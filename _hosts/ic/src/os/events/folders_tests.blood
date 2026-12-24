@@ -1,0 +1,25 @@
+namespace ic.os.events.folders
+
+test "inotify records are read one after another" {
+    // A name is padded to where the next record starts.
+    let bytes: Vec<u8> = []
+    bytes.push_bytes(b"\x03\0\0\0\0\x01\0\0\0\0\0\0\x20\0\0\0staged-deployment\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0")
+    bytes.push_bytes(b"\x05\0\0\0\0\x02\0\0\0\0\0\0\0\0\0\0")
+    assert events(bytes) == [(3, CREATE), (5, DELETE)]
+    // The kernel let some go, and a record that says it is longer than what came.
+    assert events(b"\xff\xff\xff\xff\0\x40\0\0\0\0\0\0\xff\xff\xff\xff") == [(-1, OVERFLOW)]
+    assert events(b"\x03\0\0").is_empty()
+    assert events("").is_empty()
+}
+
+test "news the kernel let go is news of every folder" {
+    let f = Folders {}
+    for (dir, tag) in [("/run/ostree", 1u32), ("/var/lib/lock", 2)] {
+        f.add(dir, tag, { at, _ => if at == dir { .Some(tag.to_i32()) } else { .None } }, { _ => true })
+    }
+    assert f.heard(-1, OVERFLOW, { at, _ => if at == "/run/ostree" { .Some(7) } else { .None } }, { _ => false }) == [1, 2]
+    // The one that is there is watched under its new number, the other through nothing at all.
+    assert f.watches == [Watch { wd: 7, wanted: 0, itself: true }]
+    assert f.heard(7, CLOSE_WRITE, { _, _ => .None }, { _ => false }) == [1]
+    assert f.heard(8, CLOSE_WRITE, { _, _ => .None }, { _ => false }).is_empty()
+}

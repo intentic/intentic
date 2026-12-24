@@ -1,0 +1,126 @@
+namespace remoted.audio.pulse
+
+/// Records as the shim writes them.
+priv fn wrote(records: [(u8, Vec<str>)]) -> Vec<u8> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for (kind, texts) in records {
+        out.push_byte(kind)
+        out.push_byte((texts.len() & 0xff).to_u8())
+        for text in texts {
+            out.push_byte((text.len() & 0xff).to_u8())
+            out.push_byte((text.len() >> 8).to_u8())
+            out.push_str(text)
+        }
+    }
+    let bytes: [u8] = out
+    bytes.to_vec()
+}
+
+priv fn id(kind: str, label: str, name: str) -> str needs { awslc.Native } { "$kind:${remoted.audio.endpoint.of(label, name)}" }
+
+test "the defaults are named by their descriptions and a monitor as default source is no microphone" {
+    provide { awslc.Native } {
+        let built_in: str = "alsa_output.pci.analog-stereo"
+        let list: Vec<(u8, Vec<str>)> = [
+            ('o', ["$built_in", "Built-in Audio Analog Stereo", "$built_in.monitor"]),
+            ('i', ["$built_in.monitor", "Monitor of Built-in Audio", "monitor"]),
+            ('i', ["alsa_input.usb-mic", "Blue Yeti", ""]),
+        ]
+        let with: Vec<(u8, Vec<str>)> = [('d', ["$built_in", "alsa_input.usb-mic"])]
+        for one in list { with.push((one.0, one.1.clone())) }
+        let facts: Facts = facts_of(wrote(with))
+        assert facts.default_label(.Output) == "Built-in Audio Analog Stereo" && facts.default_label(.Mic) == "Blue Yeti"
+        assert !facts.is_mic_monitor() && find(facts, .Mic)?.record == "alsa_input.usb-mic"
+        let without: Vec<(u8, Vec<str>)> = [('d', ["x", "$built_in.monitor"])]
+        for one in list { without.push((one.0, one.1.clone())) }
+        let other: Facts = facts_of(wrote(without))
+        assert other.is_mic_monitor() && other.default_label(.Output) == "This computer's sound"
+        assert (try find(other, .Mic)).err() == .Some(.Unavailable { words: "this computer has no microphone" })
+        assert find(other, .Output)?.record == "@DEFAULT_MONITOR@"
+        let microphone: remoted.audio.Listed = listed(.Ok(other))[1].clone()
+        assert microphone == remoted.audio.Listed { id: .Mic, label: "Microphone", reason: .Some("this computer has no microphone") }
+    }
+}
+
+test "each sink is an output and each source but a monitor a microphone the defaults said" {
+    provide { awslc.Native } {
+        let facts: Facts = facts_of(wrote([
+            ('d', ["alsa_output.headphones", "alsa_input.array"]),
+            ('o', ["alsa_output.speakers", "Speakers", "alsa_output.speakers.monitor"]),
+            ('o', ["alsa_output.headphones", "Headphones", "alsa_output.headphones.monitor"]),
+            ('o', ["bluez_sink.nameless", "", ""]),
+            ('i', ["alsa_output.speakers.monitor", "Monitor of Speakers", "monitor"]),
+            ('i', ["alsa_output.headphones.monitor", "Monitor of Headphones", ""]),
+            ('i', ["alsa_input.array", "Microphone Array", ""]),
+            ('i', ["alsa_input.jack", "Microphone", ""]),
+        ]))
+        let seen: Vec<str> = ["${one.id.text()} ${one.record} ${one.label} ${one.is_default}" for one in facts.devices]
+        assert seen == [
+            "${id("output", "Speakers", "alsa_output.speakers")} alsa_output.speakers.monitor Speakers false",
+            "${id("output", "Headphones", "alsa_output.headphones")} alsa_output.headphones.monitor Headphones true",
+            "${id("output", "bluez_sink.nameless", "bluez_sink.nameless")} bluez_sink.nameless.monitor bluez_sink.nameless false",
+            "${id("mic", "Microphone Array", "alsa_input.array")} alsa_input.array Microphone Array true",
+            "${id("mic", "Microphone", "alsa_input.jack")} alsa_input.jack Microphone false",
+        ]
+        assert seen[0].starts_with("output:speakers-") && seen[3].starts_with("mic:microphone-array-")
+        assert facts_of([]).devices.is_empty()
+        // One of them is found by its id, and one that is gone is no such source.
+        let held: Found = find(facts, facts.devices[4].id)?
+        assert held.record == "alsa_input.jack" && held.follows == 0
+        let gone: remoted.audio.SourceId = .MicAt { endpoint: "usb-microphone-000000" }
+        assert (try find(facts, gone)).err() == .Some(.NoSuch { words: "no microphone called usb-microphone-000000 is connected to this computer" })
+    }
+}
+
+test "a program is its first sink input by process named as it names itself" {
+    provide { awslc.Native } {
+        let facts: Facts = facts_of(wrote([
+            ('p', ["41", "3120", "Firefox", "firefox"]), ('p', ["42", "3120", "Firefox", ""]), ('p', ["7", "88", "", "mpv"]),
+            ('p', ["9", "", "no process", ""]), ('p', ["10", "0", "none", ""]), ('p', ["11", "5", "", ""]),
+        ]))
+        assert facts.programs == [
+            Program { pid: 5, index: 11, name: "process 5", binary: .None },
+            Program { pid: 88, index: 7, name: "mpv", binary: .Some("mpv") },
+            Program { pid: 3120, index: 41, name: "Firefox", binary: .Some("firefox") },
+        ]
+        assert find(facts, .App { pid: 3120 })?.program == 41
+        assert (try find(facts, .App { pid: 9 })).err() == .Some(.NoSuch { words: "no program with process id 9 is playing sound" })
+    }
+}
+
+test "records cut anywhere are read as far as they go" {
+    provide { awslc.Native } {
+        let whole: Vec<u8> = wrote([('d', ["a", "b"]), ('o', ["a", "A", "a.monitor"]), ('i', ["b", "B", ""]), ('p', ["1", "2", "c", "d"])])
+        for len in 0..whole.len() { assert facts_of(whole[..len]).devices.len() <= 2 }
+        let facts: Facts = facts_of(whole)
+        assert facts.devices.len() == 2 && facts.programs.len() == 1
+        // Neither a kind nor a count of its own.
+        assert facts_of([255u8, 255, 255, 255]).devices.is_empty() && facts_of(['o', 1u8, 0, 0]).devices.is_empty()
+    }
+}
+
+test "a computer without a sound server lists both defaults with why they cannot be heard" {
+    let list: Vec<remoted.audio.Listed> = listed(.Err(.Unavailable { words: "PulseAudio is not installed (x)" }))
+    assert list.len() == 2 && list.all({ one => one.reason == .Some("PulseAudio is not installed (x)") })
+    if !(std.os.target() is .Linux) { return }
+    provide { Native } {
+        assert (try load("libno-such-pulse.so.0")).err() == .Some(.Unavailable {
+            words: "PulseAudio is not installed (libno-such-pulse.so.0: cannot open shared object file: No such file or directory)",
+        })
+        assert (try load("lib\0pulse")).err() == .Some(.Unavailable { words: "PulseAudio is not installed ()" })
+    }
+}
+
+test "leaving a program out is not on Linux" {
+    provide { Native, awslc.Native, std.sys.Host } {
+        provide { Pulse("") } {
+            let none: std.Result<u64, remoted.audio.Refused> = try remoted.audio.Sounds.open(.Output, .Some(4))
+            assert none == .Err(.NotHere { words: "leaving a program out of what this computer plays needs Windows" })
+            assert (try remoted.audio.Sounds.name(.Output, .Some(4))) == .Err(.NotHere { words: "leaving a program out of what this computer plays needs Windows" })
+            // Nothing is open.
+            let pcm: Vec<i16> = Vec.filled(remoted.audio.READ, 0i16)
+            assert (try remoted.audio.Sounds.read(7, mut pcm, 0)).is_err()
+            remoted.audio.Sounds.close(7)
+        }
+    }
+}

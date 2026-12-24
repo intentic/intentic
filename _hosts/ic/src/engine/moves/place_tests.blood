@@ -1,0 +1,12 @@
+namespace ic.engine.moves
+
+test "a place is known by its id, whether an engine or a daemon" {
+    for place in [Place.DockerDesktop, .Intentic, .Dockerd, .Engined] {
+        assert Place.parse(place.id()) == .Some(place)
+        assert place.daemon() is .Some(_) != (place.engine() is .Some(_))
+    }
+    assert Place.parse("native") is .None
+    assert Place.of(.DockerDesktop).id() == ic.engine.Kind.DockerDesktop.id()
+    assert Place.on(.Engined).id() == ic.engine.daemon.Daemon.Engined.id()
+    assert Place.Intentic.name() == "the intentic engine" && Place.Engined.name() == "engined"
+}

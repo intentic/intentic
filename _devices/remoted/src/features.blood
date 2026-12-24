@@ -1,0 +1,143 @@
+/// What this computer serves besides its terminals: its screens (`remoted.media`), the sound it plays and hears, and its
+/// cameras. This file is the only one that `http.blood`, the configuration, a drop and the end of the program reach them
+/// through.
+///
+/// To add one: keep its state in `Features`, name its streams and timers `.Feature { which, number }`, whose events come to
+/// `on`, open its sockets with `remoted.http.admitted` and `remoted.http.upgrade`, count the people on them with
+/// `Status.person_joined`, and let its threads answer through `remoted.daemon.Told`.
+namespace remoted.features
+
+pub linear struct Features {
+    screens: remoted.media.Screens
+    /// Who captures sound and cameras, and asks devices what takes long.
+    pub crew: remoted.crew.Crew
+    pub hearing: remoted.audio.hearing.Hearing
+    pub seeing: remoted.camera.seeing.Seeing
+}
+
+pub fn Features.new(mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) -> Features {
+    Features {
+        screens: remoted.media.Screens.new(mut l), crew: remoted.crew.Crew.none(), hearing: remoted.audio.hearing.Hearing.new(),
+        seeing: remoted.camera.seeing.Seeing.new(),
+    }
+}
+
+pub fn Features.release(move f: Features, mut l: reactor.Loop<remoted.daemon.Who, remoted.daemon.Told>) needs { remoted.daemon.System } {
+    let Features { screens, crew, hearing, seeing } = move f
+    screens.release(mut l)
+    crew.release()
+    hearing.release()
+    seeing.release()
+}
+
+/// What `GET /info` says of them.
+pub struct Able {
+    pub monitors: std.json.Value
+    pub encoders: std.json.Value
+    /// How screens are reached here.
+    pub screen: std.json.Value
+    pub audio: bool
+    pub camera: bool
+}
+
+/// What became of a request.
+@derive(Copy, Eq, Show)
+pub enum Routed {
+    Answered
+    /// The stream is no HTTP connection any more.
+    Upgraded
+    /// Its body is to be collected first, and then comes to `on_body`.
+    WantsBody
+    /// There is no such route.
+    Unknown
+}
+
+pub fn able(d: remoted.daemon.Daemon) -> Able needs { remoted.media.Platform } {
+    let (monitors, encoders, screen) = remoted.media.able(d)
+    Able { monitors, encoders, screen, audio: remoted.audio.is_here(), camera: remoted.camera.is_here() }
+}
+
+/// Whether `able` has something to say. When it has not, `remoted.http.on_known` is called once it has.
+pub fn is_fresh(mut d: remoted.daemon.Daemon) -> bool { remoted.media.is_fresh(mut d) }
+
+/// Whether the first status line can be written.
+pub fn is_known(d: remoted.daemon.Daemon) -> bool { remoted.media.is_known(d) }
+
+/// The computer's monitors, for the status line.
+pub fn monitors(d: remoted.daemon.Daemon) -> Vec<std.json.Value> { remoted.media.monitors(d) }
+
+/// The screens being served, for `GET /stats`.
+pub fn screens(d: remoted.daemon.Daemon) -> std.json.Value needs { remoted.daemon.System } { remoted.media.stats(d) }
+
+/// The configuration has changed: `d.access` has the new one.
+pub fn on_configured(mut d: remoted.daemon.Daemon) needs { std.sys.Clock, std.Log } {
+    remoted.media.on_configured(mut d)
+    remoted.audio.hearing.on_configured(mut d)
+    remoted.camera.seeing.on_configured(mut d)
+}
+
+/// Something happened to a stream, a timer or a descriptor named `.Feature`.
+pub fn on(mut d: remoted.daemon.Daemon, which: remoted.daemon.Feature, number: u64, move event: reactor.Event<remoted.daemon.Who, remoted.daemon.Told>) needs { remoted.daemon.System } {
+    match which {
+        .Screen => remoted.media.on(mut d, number, move event),
+        .Sound => remoted.audio.hearing.on(mut d, number, event),
+        .Camera => remoted.camera.seeing.on(mut d, number, event),
+    }
+}
+
+/// A waker of the loop's was rung.
+pub fn on_woken(mut d: remoted.daemon.Daemon) needs { remoted.daemon.System } { remoted.media.on_woken(mut d) }
+
+/// What follows from a turn of the loop.
+pub fn settle(mut d: remoted.daemon.Daemon) needs { remoted.daemon.System } { remoted.media.settle(mut d) }
+
+/// Closes a viewer's socket for `reason`.
+pub fn revoke(mut d: remoted.daemon.Daemon, number: u64, code: u16, _reason: str) needs { remoted.daemon.System } {
+    remoted.media.revoke(mut d, number, code)
+}
+
+/// remoted ends: every stream is told so, and what was started is stopped.
+pub fn end(mut d: remoted.daemon.Daemon) needs { remoted.daemon.System } {
+    remoted.media.end(mut d)
+    remoted.audio.hearing.end(mut d)
+    remoted.camera.seeing.end(mut d)
+}
+
+/// Whether nothing of that is under way any more.
+pub fn is_over(d: remoted.daemon.Daemon) -> bool {
+    remoted.media.is_over(d) && remoted.audio.hearing.is_over(d) && remoted.camera.seeing.is_over(d)
+}
+
+pub fn route(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: remoted.http.Asked, request: reactor.http1.Request) -> Routed needs { remoted.daemon.System } {
+    if asked.path.len() != 2 { return .Unknown }
+    let name: str = asked.path[1].clone()
+    match (asked.path[0].clone(), asked.method.clone()) {
+        ("media", "GET") => if remoted.media.attend(mut d, stream, asked, request) { return .Upgraded },
+        ("screenshot", "GET") => remoted.media.screenshot(mut d, stream, asked),
+        ("audio", "GET") => match name {
+            "sources" => sources(mut d, stream, asked),
+            "stream" => sound(mut d, stream, asked),
+            _ => return .Unknown,
+        },
+        ("camera", "GET") => match name {
+            "list" | "stream" | "snapshot" | "controls" => camera(mut d, stream, asked, .None),
+            _ => return .Unknown,
+        },
+        ("camera", "POST") => if name == "controls" { return .WantsBody } else { return .Unknown },
+        _ => return .Unknown,
+    }
+    .Answered
+}
+
+/// A request's body is here, for a route that said `.WantsBody`.
+pub fn on_body(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: remoted.http.Asked, body: [u8]) needs { remoted.daemon.System } {
+    camera(mut d, stream, asked, .Some(body))
+}
+
+priv fn sources(mut d: remoted.daemon.Daemon, stream: reactor.Stream, _asked: remoted.http.Asked) { remoted.audio.hearing.sources(mut d, stream) }
+
+priv fn sound(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: remoted.http.Asked) needs { std.sys.Clock, std.Log } {
+    remoted.audio.hearing.listen(mut d, stream, asked)
+}
+
+priv fn camera(mut d: remoted.daemon.Daemon, stream: reactor.Stream, asked: remoted.http.Asked, body: Option<[u8]>) { remoted.camera.seeing.call(mut d, stream, asked, body) }

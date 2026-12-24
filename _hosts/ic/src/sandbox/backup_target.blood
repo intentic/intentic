@@ -1,0 +1,215 @@
+/// WHETHER A BACKUP REPOSITORY IS STILL THE ONE IT WAS.
+///
+/// A folder repository may sit on a disk that is not always there: a NAS share, a USB drive. While that disk is not
+/// mounted, its path is an empty folder on this machine's own disk (the mount point), or nothing at all, and a backup
+/// that made the folder and a repository in it would land on the local disk and say it had backed up. So:
+///
+/// - ic makes no folder but its own default one (`~/.intentic/backups/<slug>/repo`). A folder named with `--repo` has to
+///   exist already. It is where another disk is mounted, so a missing one means that disk is not there.
+/// - `restic init` runs only when restic says there is no repository there ([[NO_REPOSITORY]]), and only for a
+///   repository never backed up into before. Any other failure (a wrong password, a lock, a share that does not answer)
+///   stops the run without touching anything.
+/// - The first backup into a repository records what it is (`target.json` beside `repo.json`): restic's repository id,
+///   and for a folder the filesystem holding it (its block device's UUID, or a network share's source). A later run that
+///   finds no repository there, another repository, or the folder on another filesystem stops and says so. It does not
+///   write anywhere else. A repository from before these records counts as backed up into when its `last-full-backup`
+///   stamp names it, and is recorded at its next backup.
+namespace ic.sandbox.backup_target
+
+/// What a repository was when ic first backed up into it.
+@derive(Eq, Show, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Identity {
+    /// The repository as repo.json spells it: a record holds for that repository only.
+    repo: str
+    /// restic's own id for it (`restic cat config`).
+    repository_id: str
+    /// The filesystem the folder is on (`uuid:<UUID>`, `nfs4:nas:/backups`), `.None` for a remote repository or where
+    /// this machine cannot tell.
+    filesystem: Option<str> = .None
+}
+
+fn file_in(home: str, slug: str) -> str {
+    ic.files.join(ic.files.join(ic.files.join(home, "backups"), slug), "target.json")
+}
+
+/// What was recorded for `location`; `.None` when nothing was, or the record is another repository's.
+pub fn recorded_in(home: str, slug: str, location: ic.sandbox.backup_repo.Location) -> Option<Identity>
+    needs { std.sys.Fs }
+{
+    let kept: Option<Identity> = try jsonx.decode<Identity>(ic.files.text(file_in(home, slug))?)
+    let identity = kept?
+    if identity.repo == location.spelled() { .Some(identity) } else { .None }
+}
+
+pub fn record_in(home: str, slug: str, identity: Identity) needs { std.sys.Fs } fails { ic.Fail } {
+    let path = file_in(home, slug)
+    try {
+        std.sys.Fs.make_dir_all(ic.files.parent(path) ?? "")?
+        ic.files.replace(path, "${jsonx.encode(identity)}\n")?
+    } catch {
+        e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// Why a folder repository cannot be backed up into as it stands, if it cannot: it is missing and is not ic's own
+/// default folder (which ic makes), or it is on another filesystem than the one recorded for it. A filesystem this
+/// machine cannot tell passes here, and the repository id decides.
+pub fn folder_problem(
+    path: str,
+    exists: bool,
+    ours: bool,
+    known: Option<Identity>,
+    filesystem: Option<str>,
+) -> Option<str> {
+    if !exists {
+        if ours { return .None }
+        return .Some("$path is not there, so the drive or share it is on is not mounted (ic never makes that folder: on this machine's own disk it would be the wrong place)")
+    }
+    let was = known?.filesystem.clone()?
+    let now = filesystem.clone()?
+    if was == now { return .None }
+    .Some("$path is on another filesystem ($now) than the repository was ($was), so the drive or share it was on is not mounted there")
+}
+
+/// restic's exit code for "there is no repository there" (restic 0.17 and later).
+pub const NO_REPOSITORY: i32 = 10
+
+/// What `restic cat config` answered.
+@derive(Eq, Show)
+pub enum Config {
+    /// A repository, by its id.
+    Found { id: str },
+    /// restic said there is no repository there.
+    Missing,
+    /// Anything else: a wrong password, a lock, a share or a server that did not answer, a time-out.
+    Failed,
+}
+
+/// `restic cat config`'s exit code (`.None` for one stopped at its deadline) and output, read.
+pub fn config_of(code: Option<i32>, stdout: str) -> Config {
+    if code == .Some(NO_REPOSITORY) { return .Missing }
+    if code != .Some(0) { return .Failed }
+    let id = ic.json.text(ic.json.parse(stdout.trim()) ?? .Null, "/id") ?? ""
+    if id.len() > 0 { .Found { id } } else { .Failed }
+}
+
+/// What a backup does with the repository restic found.
+@derive(Eq, Show)
+pub enum Opened {
+    /// Back up into it.
+    Use { id: str },
+    /// There is none, and none was ever backed up into here: make it.
+    Initialise,
+    /// Neither: `why` the run stops.
+    Refused { why: str },
+}
+
+/// From what restic found, what was recorded, and whether a full backup is stamped into this repository (`expected`).
+pub fn opened(known: Option<Identity>, expected: bool, config: Config) -> Opened {
+    match config {
+        .Found { id } => {
+            if known is .Some(before) && before.repository_id != id {
+                return .Refused { why: "it holds another restic repository (${short(id)}) than the one backed up into before (${short(before.repository_id)})" }
+            }
+            .Use { id: id.clone() }
+        },
+        .Missing => if known is .Some(_) || expected {
+            .Refused { why: "the repository backed up into before is not there any more, so the drive or share it is on is not mounted, or it was moved" }
+        } else {
+            .Initialise
+        },
+        .Failed => .Refused { why: "restic could not open it" },
+    }
+}
+
+/// An id as a person reads it: its first eight characters, as restic shows ids.
+fn short(id: str) -> str { if id.len() > 8 && id.is_char_boundary(8) { id[..8].clone() } else { id.clone() } }
+
+/// The filesystem a folder is on, as recorded: `uuid:<UUID>` for a block device that has one, else the device, else
+/// `<type>:<source>` for a network share or anything else mounted. `.None` where this machine cannot tell (only Linux
+/// is read; elsewhere the repository id alone decides).
+pub fn filesystem_of(path: str) -> Option<str> needs { std.sys.Fs } {
+    if !(std.os.target() is .Linux) { return .None }
+    let canonical: Option<str> = try std.sys.Fs.resolve(path)
+    let mount = mount_of(ic.files.text("/proc/self/mountinfo")?, canonical?)?
+    .Some(filesystem_identity(mount.source, mount.fstype, uuid_of(mount.source)))
+}
+
+const BY_UUID: str = "/dev/disk/by-uuid"
+
+/// The UUID udev names a block device by (`/dev/disk/by-uuid/<UUID>` links to it).
+priv fn uuid_of(device: str) -> Option<str> needs { std.sys.Fs } {
+    if !device.starts_with("/dev/") { return .None }
+    let named: Option<str> = try std.sys.Fs.resolve(device)
+    let real = named?
+    for entry in ic.files.list(BY_UUID) {
+        let leads_to: Option<str> = try std.sys.Fs.resolve(ic.files.join(BY_UUID, entry.name))
+        if leads_to == .Some(real.clone()) { return .Some(entry.name.clone()) }
+    }
+    .None
+}
+
+/// What is mounted at one point.
+@derive(Eq, Show)
+struct Mount {
+    source: str
+    fstype: str
+}
+
+/// The mount holding `path` (canonical) in `/proc/self/mountinfo`'s text: the deepest mount point that holds it, and of
+/// two at the same point the later, which is the one on top.
+fn mount_of(mountinfo: str, path: str) -> Option<Mount> {
+    let deepest = 0u64
+    let best: Option<Mount> = .None
+    for line in mountinfo.lines() {
+        let fields = line.split(" ")
+        let .Some(dash) = fields.find_index({ field => field == "-" }) else { continue }
+        if dash < 5 || dash + 2 >= fields.len() { continue }
+        let point = unescape(fields[4])
+        if !holds(point, path) || point.len() < deepest { continue }
+        deepest = point.len()
+        best = .Some(Mount { source: unescape(fields[dash + 2]), fstype: unescape(fields[dash + 1]) })
+    }
+    best
+}
+
+/// Whether `path` is the folder `point` or in it.
+priv fn holds(point: str, path: str) -> bool {
+    if !path.starts_with(point) { return false }
+    path.len() == point.len() || point.ends_with("/") || path.byte(point.len()) == '/'
+}
+
+/// mountinfo's octal escapes (`\040` for a space, `\134` for a backslash) put back.
+fn unescape(field: str) -> str {
+    let bytes = std.bytes.of_str(field)
+    let out: Vec<u8> = []
+    let at = 0u64
+    while at < bytes.len() {
+        if octal_at(bytes, at) is .Some(byte) {
+            out.push(byte)
+            at += 4
+        } else {
+            out.push(bytes[at])
+            at += 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The byte a `\nnn` at `at` stands for.
+priv fn octal_at(bytes: [u8], at: u64) -> Option<u8> {
+    if bytes[at] != '\\' || at + 3 >= bytes.len() { return .None }
+    let value = 0u32
+    for digit in bytes[at + 1..at + 4] {
+        if digit < '0' || digit > '7' { return .None }
+        value = value * 8 + (digit - '0').to_u32()
+    }
+    if value > 255 { .None } else { .Some(value.to_u8()) }
+}
+
+/// How a mount's filesystem is recorded.
+fn filesystem_identity(source: str, fstype: str, uuid: Option<str>) -> str {
+    if uuid is .Some(id) { return "uuid:$id" }
+    if source.starts_with("/dev/") { "device:$source" } else { "$fstype:$source" }
+}

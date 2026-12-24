@@ -1,0 +1,418 @@
+namespace cast.vaapi
+
+priv const DEFAULTS: Settings = Settings { node: .None, low_power: true, constant_bitrate: false, driver_named: false }
+
+priv const SMALL: cast.encoder.Config = cast.encoder.Config {
+    width: 320, height: 240, fps: 60, preset: "", threads: 1, crf: 24.0, max_kbps: 4000,
+}
+
+/// A GPU and what its driver can do.
+priv struct Machine {
+    vendor: str
+    /// The driver libva has to be asked for by name; empty when it finds one.
+    only: str
+    high: Vec<i32>
+    main: Vec<i32>
+    processor: bool
+    modes: u32
+    packed: bool
+}
+
+priv fn intel() -> Machine {
+    Machine { vendor: "Intel iHD", only: "", high: [8, 6], main: [6], processor: true, modes: 0x16, packed: true }
+}
+
+/// What a test's libva was asked, and which of its calls fail.
+priv shareable service Script {
+    fn asked() -> Vec<str>;
+    fn fail_at(call: str);
+}
+
+/// A libva whose encoder answers each picture with an access unit saying whether it was an IDR.
+priv layer FakeLibva(machine: Machine): Libva, Script {
+    let calls: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    let failing: std.sync.Mutex<str> = std.sync.Mutex.new<str>("")
+    fn load() -> u64 fails { cast.encoder.EncoderError } {
+        note(calls, failing, "load", "load")?
+        1
+    }
+    fn open(library: u64, node: str) -> u64 fails { cast.encoder.EncoderError } {
+        note(calls, failing, "open ${node}", "open ${node}")?
+        library + 1
+    }
+    fn start(_display: u64, driver: str) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "start ${driver}", "start ${driver}")?
+        if driver != machine.only { fail .Refused { why: "vaInitialize: unknown libva error" } }
+    }
+    fn close(_display: u64) { let _ = (try note(calls, failing, "", "close")).ok() }
+    fn vendor(_display: u64) -> str { machine.vendor.clone() }
+    fn entrypoints(_display: u64, profile: i32) -> Vec<i32> {
+        match profile {
+            PROFILE_HIGH => machine.high.clone(),
+            PROFILE_MAIN => machine.main.clone(),
+            PROFILE_NONE => if machine.processor { [ENTRYPOINT_VIDEO_PROCESSOR] } else { [] },
+            _ => [],
+        }
+    }
+    fn attribute(_display: u64, _profile: i32, _entrypoint: i32, kind: i32) -> Option<u32> {
+        if kind == RATE_CONTROL { return .Some(machine.modes) }
+        if kind == PACKED_HEADERS && machine.packed { .Some(PACKED_SEQUENCE) } else { .None }
+    }
+    fn messages(_display: u64) -> Vec<str> { ["a driver's chatter"] }
+    fn open_encoder(_display: u64, s: Setup) -> u64 fails { cast.encoder.EncoderError } {
+        note(calls, failing, "encoder", "encoder ${s.profile}/${s.entrypoint} ${s.mb_width}x${s.mb_height} rc ${s.rate_control} packed ${s.packed}")?
+        9
+    }
+    fn convert(_encoder: u64, width: u32, height: u32) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "convert", "convert ${width}x${height}")?
+    }
+    fn close_encoder(encoder: u64) { let _ = (try note(calls, failing, "", "close ${encoder}")).ok() }
+    fn upload_i420(_encoder: u64, data: [u8], p: Planes, width: u32, height: u32) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "i420", "i420 ${width}x${height} ${data.len()} ${p.y} ${p.u} ${p.v} ${p.stride_y} ${p.stride_uv}")?
+    }
+    fn upload_bgrx(_encoder: u64, data: [u8], at: u64, stride: u64) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "bgrx", "bgrx ${data.len()} ${at} ${stride}")?
+    }
+    fn encode(_encoder: u64, s: Shot, headers: [u8]) -> u64 fails { cast.encoder.EncoderError } {
+        let rate: str = if s.send_rate == 1 { " ${s.bps}/${s.buffer_bits}/${s.min_qp}" } else { "" }
+        let headed: str = if headers.len() > 0 { " headed" } else { "" }
+        note(calls, failing, "encode", "encode idr ${s.idr} in ${s.current} num ${s.frame_num} after ${s.previous_frame_num} order ${s.order} id ${s.idr_pic_id}${rate}${headed}")?
+        if failing.with({ mut f => f == "nothing" }) { return 0 }
+        if s.idr == 1 { 20 } else { 6 }
+    }
+    fn take(_encoder: u64, mut out: [u8]) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "take", "take ${out.len()}")?
+        let _ = match out.len() {
+            20 => out.copy_bytes(b"\x00\x00\x00\x01\x67\x42\x00\x1f\x00\x00\x00\x01\x68\xee\x00\x00\x00\x01\x65\x88"),
+            6 => out.copy_bytes(b"\x00\x00\x00\x01\x41\x9a"),
+            _ => 0,
+        }
+    }
+    fn asked() -> Vec<str> { calls.with({ mut c => std.mem.replace(mut c, []) }) }
+    fn fail_at(call: str) { failing.with({ mut f => f = call.clone() }) }
+}
+
+priv fn note(calls: std.sync.Mutex<Vec<str>>, failing: std.sync.Mutex<str>, name: str, said: str)
+    fails { cast.encoder.EncoderError } {
+    calls.with({ mut c => c.push(said.clone()) })
+    if failing.with({ mut f => f == name }) { fail .Refused { why: "${name} refused" } }
+}
+
+/// What a test's code logged.
+priv shareable service Logged { fn lines() -> Vec<str>; }
+
+priv layer LogTape: std.Log, Logged {
+    let tape: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn enabled(_level: std.log.Level, _target: str) -> bool { true }
+    fn emit(level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        tape.with({ mut l => l.push("${level.as_str()} ${msg}") })
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field])
+        -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+    fn lines() -> Vec<str> { tape.with({ mut l => std.mem.replace(mut l, []) }) }
+}
+
+/// Render nodes, and WSL's GPU when `wsl`.
+priv fn plug(nodes: Vec<str>, wsl: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/dev/dri")?
+    for n in nodes { std.sys.Fs.write("/dev/dri/${n}", [])? }
+    if wsl { std.sys.Fs.write(WSL_GPU, [])? }
+}
+
+priv fn picture(y: u32, height: u32, idr: bool) -> cast.encoder.Picture {
+    cast.encoder.Picture { y, height, ts_ms: 0, idr }
+}
+
+priv fn why(failure: Option<cast.encoder.EncoderError>) -> str {
+    match failure {
+        .Some(e) => e.why(),
+        .None => "it did not fail",
+    }
+}
+
+priv fn i420(width: u32, height: u32) -> cast.frame.Frame { .I420(cast.frame.I420.new(width, height)) }
+
+test "vaapi passes the self-test where a driver encodes" {
+    provide {
+        Native, Libva.Live, std.sys.SystemFs, cast.encoder.Encoders.Nothing, Encoder(DEFAULTS), std.Log.Null,
+    } {
+        let refused: str = why((try Gpu.device()).err())
+        if refused == "it did not fail" {
+            assert why((try cast.encoder.self_test(.Vaapi)).err()) == "it did not fail"
+        } else {
+            // It stands down elsewhere, saying why.
+            assert refused.contains("libva") || refused.contains("/dev/dri/renderD")
+        }
+    }
+}
+
+test "the shim refuses what is no display and no encoder" {
+    provide { Native, Libva.Live } {
+        let setup: Setup = setup_of(
+            Device { node: "", vendor: "", vpp: false, display: 0, profile: 7, entrypoint: 6 }, STREAM, 60, true, true)
+        assert why((try Libva.open_encoder(0, setup)).err()) == "vaCreateConfig: invalid parameter"
+        assert why((try Libva.start(0, "")).err()) == "vaGetDisplayDRM failed"
+        assert why((try Libva.open(0, "/dev/null")).err()) == "cannot open it: Invalid argument (os error 22)"
+        let nowhere: Planes = Planes { y: 0, u: 0, v: 0, stride_y: 0, stride_uv: 0 }
+        assert (try Libva.upload_i420(0, [], nowhere, 16, 16)).is_err() && (try Libva.upload_bgrx(0, [], 0, 0)).is_err()
+        assert Libva.entrypoints(0, 7) == [] && Libva.attribute(0, 7, 6, 5) is .None && Libva.messages(0) == []
+        assert Libva.vendor(0) == "" && (try Libva.convert(0, 16, 16)).is_err()
+        Libva.close(0)
+        Libva.close_encoder(0)
+    }
+}
+
+priv const STREAM: Stream = Stream {
+    profile_idc: 100, level_idc: 41, width: 64, height: 64, log2_max_frame_num: 16, cabac: true, transform_8x8: true,
+    pic_init_qp: 26,
+}
+
+priv fn fault(step: i32, code: i32, said: str) -> RawFault {
+    let f: RawFault = no_fault()
+    f.step = step
+    f.code = code
+    let bytes: [u8] = said
+    for i in 0..bytes.len() { f.why[i] = bytes[i] }
+    f
+}
+
+test "what a refusal says" {
+    assert refusal(fault(1, 0, "no file")) == "libva.so.2 not found (no file)"
+    assert refusal(fault(2, 0, "no file")) == "libva-drm.so.2 not found (no file)"
+    assert refusal(fault(3, 0, "vaMapBuffer: undefined symbol")) == "libva lacks vaMapBuffer: undefined symbol"
+    assert refusal(fault(4, 13, "Permission denied")) == "cannot open it: Permission denied (os error 13)"
+    assert refusal(fault(5, 0, "")) == "vaGetDisplayDRM failed"
+    assert refusal(fault(6, -1, "unknown libva error")) == "vaInitialize: unknown libva error"
+    assert refusal(fault(17, 7, "")) == "vaEndPicture: VA status 7"
+}
+
+test "the environment says what to try" {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.empty()) } {
+        assert Settings.of_environment() == DEFAULTS && kind_of_environment() == .Vaapi
+    }
+    let asked: std.sys.EnvMap = std.sys.EnvMap.from([
+        ("CAST_VAAPI_DEVICE", "/dev/dri/renderD129"), ("CAST_VAAPI_LOW_POWER", "0"), ("CAST_VAAPI_RC", "cbr"),
+        ("CAST_VAAPI_VPP", "1"), ("LIBVA_DRIVER_NAME", ""),
+    ])?
+    provide { std.sys.Env.Fixed(asked) } {
+        assert Settings.of_environment() == Settings {
+            node: .Some("/dev/dri/renderD129"), low_power: false, constant_bitrate: true, driver_named: true,
+        }
+        assert kind_of_environment() == .VaapiVpp
+    }
+}
+
+test "the first node whose driver encodes is taken" {
+    provide { std.sys.MemFs(), FakeLibva(intel()), LogTape } {
+        plug(["renderD128", "renderD129", "card0"], false)?
+        Script.fail_at("open /dev/dri/renderD128")
+        let d: Device = find(DEFAULTS)?
+        assert d.node == "/dev/dri/renderD129" && d.vpp && d.profile == PROFILE_HIGH
+        assert d.entrypoint == ENTRYPOINT_ENCODE_LOW_POWER
+        assert Script.asked() == ["load", "open /dev/dri/renderD128", "open /dev/dri/renderD129", "start "]
+        assert Logged.lines() == [
+            "debug libva: a driver's chatter",
+            "info vaapi: /dev/dri/renderD129 (Intel iHD): H.264 High on the low-power encoder, a video processor",
+        ]
+        assert find(Settings { low_power: false, ..DEFAULTS })?.entrypoint == ENTRYPOINT_ENCODE
+        let _ = Script.asked()
+        assert find(Settings { node: .Some("/dev/dri/other"), ..DEFAULTS })?.node == "/dev/dri/other"
+    }
+}
+
+test "a machine without an encoder is told what was tried" {
+    provide { std.sys.MemFs(), FakeLibva(intel()), std.Log.Null } {
+        assert why((try find(DEFAULTS)).err()) == "no GPU render node (/dev/dri/renderD*)"
+        Script.fail_at("load")
+        assert why((try find(DEFAULTS)).err()) == "load refused"
+    }
+    provide { std.sys.MemFs(), FakeLibva(Machine { high: [], main: [], ..intel() }), std.Log.Null } {
+        plug(["renderD128", "renderD130"], false)?
+        Script.fail_at("open /dev/dri/renderD130")
+        assert why((try find(DEFAULTS)).err()) == "/dev/dri/renderD128: Intel iHD has no H.264 encoder; /dev/dri/renderD130: open /dev/dri/renderD130 refused"
+        assert Script.asked().contains("close")
+    }
+    provide { std.sys.MemFs(), FakeLibva(Machine { vendor: "", high: [], main: [1], ..intel() }), std.Log.Null } {
+        plug(["renderD128"], false)?
+        assert why((try find(DEFAULTS)).err()) == "/dev/dri/renderD128: the driver has no H.264 encoder"
+    }
+}
+
+test "wsl's gpu is asked for by name when libva finds no driver" {
+    provide { std.sys.MemFs(), FakeLibva(Machine { only: "d3d12", high: [6], ..intel() }), std.Log.Null } {
+        plug(["renderD128"], true)?
+        let d: Device = find(DEFAULTS)?
+        assert d.entrypoint == ENTRYPOINT_ENCODE
+        assert Script.asked() == ["load", "open /dev/dri/renderD128", "start ", "start d3d12"]
+        // Not when the environment names a driver.
+        assert why((try find(Settings { driver_named: true, ..DEFAULTS })).err())
+            == "/dev/dri/renderD128: vaInitialize: unknown libva error"
+    }
+    provide { std.sys.MemFs(), FakeLibva(Machine { only: "other", ..intel() }), std.Log.Null } {
+        plug(["renderD128"], true)?
+        assert why((try find(DEFAULTS)).err())
+            == "/dev/dri/renderD128: vaInitialize: unknown libva error; as d3d12: vaInitialize: unknown libva error"
+    }
+}
+
+test "an encoder passes castd's self-test" {
+    provide {
+        std.sys.MemFs(), FakeLibva(intel()), cast.encoder.Encoders.Nothing, Encoder(DEFAULTS), std.Log.Null,
+    } {
+        plug(["renderD128"], false)?
+        cast.encoder.self_test(.Vaapi)?
+        assert Script.asked() == [
+            "load", "open /dev/dri/renderD128", "start ",
+            "encoder 7/8 20x15 rc 4 packed 1",
+            "i420 320x240 115200 0 320 800 480 960", "encode idr 1 in 0 num 0 after 65535 order 0 id 0 4000000/84000/24 headed", "take 20",
+            "i420 320x240 115200 0 320 800 480 960", "encode idr 0 in 1 num 1 after 0 order 2 id 1", "take 6",
+            "i420 320x240 115200 0 320 800 480 960", "encode idr 0 in 0 num 2 after 1 order 4 id 1 2000000/42000/28", "take 6",
+            "i420 320x240 115200 0 320 800 480 960", "encode idr 0 in 1 num 3 after 2 order 6 id 1", "take 6",
+            "i420 320x240 115200 0 320 800 480 960", "encode idr 1 in 0 num 0 after 65535 order 0 id 1 2000000/42000/28 headed", "take 20",
+            "close 9",
+        ]
+        assert Gpu.device()?.vendor == "Intel iHD"
+    }
+}
+
+test "a driver that writes its own headers is asked for them when it opens" {
+    provide {
+        std.sys.MemFs(), FakeLibva(Machine { packed: false, ..intel() }), cast.encoder.Encoders.Nothing,
+        Encoder(DEFAULTS), std.Log.Null,
+    } {
+        plug(["renderD128"], false)?
+        let opened: cast.encoder.Opened = cast.encoder.Encoders.open(.Vaapi, SMALL)?
+        assert opened.headers == b"\x00\x00\x00\x01\x67\x42\x00\x1f\x00\x00\x00\x01\x68\xee"
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        // The first picture of the stream is an IDR whether or not it was asked for, with an id of its own.
+        assert cast.encoder.Encoders.encode(opened.id, i420(320, 240), picture(0, 240, false), [], mut out)?.keyframe
+        let asked: Vec<str> = Script.asked()
+        assert asked[asked.len() - 2] == "encode idr 1 in 1 num 0 after 65535 order 0 id 1 4000000/84000/24"
+        // One that encodes nothing does not open.
+        Script.fail_at("nothing")
+        assert why((try cast.encoder.Encoders.open(.Vaapi, SMALL)).err()) == "vaapi: Intel iHD encoded nothing"
+        assert Script.asked().contains("close 9")
+    }
+}
+
+test "the video processor takes bgrx" {
+    provide {
+        std.sys.MemFs(), FakeLibva(intel()), cast.encoder.Encoders.Nothing, Encoder(DEFAULTS), LogTape,
+    } {
+        plug(["renderD128"], false)?
+        let opened: cast.encoder.Opened = cast.encoder.Encoders.open(.VaapiVpp, SMALL)?
+        assert opened.formats == [.Bgra, .I420] && cast.encoder.Kind.owns(.VaapiVpp, opened.id)
+        let _ = Script.asked()
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let tall: cast.frame.Frame = .Bgra(cast.frame.Bgra.new(320, 480))
+        let _ = cast.encoder.Encoders.encode(opened.id, tall, picture(240, 240, true), [], mut out)?
+        assert Script.asked()[0] == "bgrx 614400 307200 1280"
+        assert why((try cast.encoder.Encoders.encode(opened.id, tall, picture(242, 240, true), [], mut out)).err()) == SMALLER
+        // Without one it says so, and takes 4:2:0.
+        Script.fail_at("convert")
+        let _ = Logged.lines()
+        let plain: cast.encoder.Opened = cast.encoder.Encoders.open(.VaapiVpp, SMALL)?
+        assert plain.formats == [.I420]
+        assert Logged.lines()[0] == "info vaapi: no video processor (convert refused): I420 is uploaded instead"
+        assert why((try cast.encoder.Encoders.encode(plain.id, tall, picture(0, 240, true), [], mut out)).err())
+            == "vaapi: a BGRA picture without a video processor"
+    }
+}
+
+test "what it does not take is refused" {
+    provide {
+        std.sys.MemFs(), FakeLibva(Machine { modes: 0x12, ..intel() }), cast.encoder.Encoders.Nothing,
+        Encoder(DEFAULTS), std.Log.Null,
+    } {
+        plug(["renderD128"], false)?
+        for size in [(14u32, 240u32), (320, 14), (321, 240), (320, 241), (65536, 240)] {
+            let (width, height) = size
+            let config: cast.encoder.Config = cast.encoder.Config { width, height, ..SMALL }
+            assert why((try cast.encoder.Encoders.open(.Vaapi, config)).err()) == "vaapi: a ${width}x${height} picture"
+        }
+        let _ = Script.asked()
+        let id: u64 = cast.encoder.Encoders.open(.Vaapi, SMALL)?.id
+        // CBR where there is no VBR.
+        assert Script.asked() == ["encoder 7/8 20x15 rc 2 packed 1"]
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let native: cast.frame.Frame = .Native(cast.frame.Native { width: 320, height: 240, handle: 0 })
+        assert why((try cast.encoder.Encoders.encode(id, native, picture(0, 240, true), [], mut out)).err())
+            == "vaapi: this encoder takes no native frames"
+        assert why((try cast.encoder.Encoders.encode(id, i420(318, 240), picture(0, 240, true), [], mut out)).err()) == SMALLER
+        assert why((try cast.encoder.Encoders.encode(id, i420(320, 240), picture(2, 240, true), [], mut out)).err()) == SMALLER
+        assert Script.asked() == []
+    }
+    provide {
+        std.sys.MemFs(), FakeLibva(Machine { modes: 0x10, ..intel() }), cast.encoder.Encoders.Nothing,
+        Encoder(DEFAULTS), std.Log.Null,
+    } {
+        plug(["renderD128"], false)?
+        assert why((try cast.encoder.Encoders.open(.Vaapi, SMALL)).err())
+            == "vaapi: Intel iHD offers no bitrate control (rate control modes 0x10)"
+    }
+}
+
+test "a picture that fails leaves the stream as it was and the encoder working" {
+    provide {
+        std.sys.MemFs(), FakeLibva(intel()), cast.encoder.Encoders.Nothing, Encoder(DEFAULTS), std.Log.Null,
+    } {
+        plug(["renderD128"], false)?
+        let id: u64 = cast.encoder.Encoders.open(.Vaapi, SMALL)?.id
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        out.push_str("before")
+        let failures: Vec<(str, str)> = [
+            ("i420", "i420 refused"), ("encode", "vaapi: encode refused"), ("take", "vaapi: take refused"),
+            ("nothing", "vaapi: Intel iHD encoded nothing"),
+        ]
+        for failure in failures {
+            let (call, said) = failure
+            Script.fail_at(call)
+            assert why((try cast.encoder.Encoders.encode(id, i420(320, 240), picture(0, 240, false), [], mut out)).err()) == said
+            assert out.view_of() == b"before"
+        }
+        Script.fail_at("")
+        let _ = Script.asked()
+        // It is still the first picture, so an IDR with everything a decoder needs.
+        assert cast.encoder.Encoders.encode(id, i420(320, 240), picture(0, 240, false), [], mut out)?.keyframe
+        assert Script.asked()[1] == "encode idr 1 in 0 num 0 after 65535 order 0 id 0 4000000/84000/24 headed"
+        assert out.len() == 26
+    }
+}
+
+test "a keyframe and a loaded page bring their own buffer" {
+    assert rate_of(60, .Steady { crf: 24.4, max_kbps: 4000 }) == RateControl { bps: 4_000_000, buffer_bits: 84_000, min_qp: 24 }
+    assert rate_of(60, .Still { crf: 0.0, max_kbps: 0, budget_kbit: 9 }) == RateControl { bps: 100_000, buffer_bits: 3000, min_qp: 1 }
+    assert rate_of(60, .Full { crf: 80.0, max_kbps: 4000, buf_kbit: 900 }).buffer_bits == 900_000
+    assert rate_of(60, .Key { crf: 24.0, max_kbps: 4000, most_kbit: 0 }).buffer_bits == 1000
+    let all: u32 = 0xffff_ffff
+    assert rate_of(60, .Full { crf: 80.0, max_kbps: all, buf_kbit: all }) == RateControl { bps: all, buffer_bits: all, min_qp: 51 }
+}
+
+test "what is not its own goes to the encoders outside" {
+    provide {
+        std.sys.MemFs(), FakeLibva(intel()), cast.encoder.Encoders.Nothing, Encoder(DEFAULTS), std.Log.Null,
+    } {
+        assert why((try cast.encoder.Encoders.open(.Nvenc, SMALL)).err()) == "built without the `nvenc` feature"
+        // A GPU that was not there is not looked for again.
+        assert why((try cast.encoder.Encoders.open(.Vaapi, SMALL)).err()) == "no GPU render node (/dev/dri/renderD*)"
+        plug(["renderD128"], false)?
+        assert why((try Gpu.device()).err()) == "no GPU render node (/dev/dri/renderD*)"
+    }
+    provide {
+        std.sys.MemFs(), FakeLibva(intel()), cast.encoder.Encoders.Nothing, Encoder(DEFAULTS), std.Log.Null,
+    } {
+        plug(["renderD128"], false)?
+        let a: u64 = cast.encoder.Encoders.open(.Vaapi, SMALL)?.id
+        let b: u64 = cast.encoder.Encoders.open(.Vaapi, SMALL)?.id
+        assert a != b
+        cast.encoder.Encoders.close(a)
+        cast.encoder.Encoders.close(a)
+        cast.encoder.Encoders.rate(a, .Steady { crf: 1.0, max_kbps: 1 })
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        assert why((try cast.encoder.Encoders.encode(a, i420(320, 240), picture(0, 240, true), [], mut out)).err()) == "no such encoder"
+        assert cast.encoder.Encoders.open(.Vaapi, SMALL)?.id == a && !cast.encoder.Encoders.sharper(b)
+    }
+}

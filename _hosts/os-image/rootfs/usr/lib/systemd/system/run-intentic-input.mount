@@ -1,4 +1,4 @@
-# THE GAME CONTROLLERS' FOLDER (`ic os devices`, _hosts/ic/src/os/devices.rs): one folder per sandbox the owner grants
+# THE GAME CONTROLLERS' FOLDER (`ic os devices`, _hosts/ic/src/os/devices.blood): one folder per sandbox the owner grants
 # game controllers, which that sandbox's container has as its /dev/input, filled by intentic-input.service. A tmpfs of
 # its own because /run is mounted nodev, where a device file opens nothing; `context=` labels every file in it
 # container_file_t:s0, the type a container may open, including those made after a container started. Only root may

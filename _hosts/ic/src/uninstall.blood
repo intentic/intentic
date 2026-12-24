@@ -1,0 +1,246 @@
+/// `ic uninstall`: Intentic taken off this device. What is here, one question, then a checklist of steps.
+///
+/// A step that fails is named at the end with the command that finishes it, and the rest still run. Docker Desktop, WSL
+/// and the files a person synced are left alone. The Windows uninstaller asks with `--dry-run --ini` for its page and
+/// shows this run's lines. Every run that removes something leaves a record of what started it in the system's log.
+namespace ic.uninstall
+
+pub struct Args {
+    keep_sandboxes: bool = false
+    delete_data: bool = false
+    confirm: Option<str> = .None
+    yes: bool = false
+    dry_run: bool = false
+    ini: Option<str> = .None
+    without_app: bool = false
+    nested: bool = false
+}
+
+pub fn run(args: Args) needs { ic.Device } fails { ic.Fail } {
+    let inventory = inventory.gather()
+    if args.dry_run { return dry_run(inventory, args)? }
+    let interactive = ic.tty.Person.present()
+    let decision = plan.decide(inventory.facts, plan.Asked {
+        keep_sandboxes: args.keep_sandboxes,
+        delete_data: args.delete_data,
+        confirm: args.confirm.clone(),
+        yes: args.yes,
+        interactive,
+        nested: args.nested,
+    })
+    if decision is .Stop { said } { fail ic.Fail { said: said.clone() } }
+    let asked = !(decision is .Go { .. })
+    if asked || ic.ui.Screen.mode() is .Rich { show(inventory) }
+    let .Some(choice) = chosen(decision, inventory.facts)? else {
+        ic.ui.Screen.cancelled()
+        return
+    }
+    let from = std.sys.Env.var(record.FROM_VAR)
+    let origin = record.origin(
+        from,
+        args.nested,
+        std.sys.Env.var(record.BY_VAR),
+        asked,
+        record.arguments(),
+        interactive,
+    )
+    if choice is .KeepSandboxes && inventory.facts.has_data() && !args.keep_sandboxes {
+        let them = if inventory.facts.data_is_one() { "it" } else { "them" }
+        ic.ui.Screen.note("Keeping ${plan.data_phrase(inventory.facts)}: --delete-data deletes $them.")
+    }
+    let agreed = asked || args.delete_data || origin is .Page
+    execute(steps.Run { inventory, choice, without_app: args.without_app, asked, agreed }, origin, interactive)?
+}
+
+/// The outcome, asked for where the decision says so. `.None` when the person called it off.
+priv fn chosen(decision: plan.Decision, facts: plan.Facts) -> Option<plan.Choice>
+    needs { ic.tty.Person, ic.ui.Screen } fails { ic.Fail }
+{
+    match decision {
+        .Go { choice } => .Some(choice),
+        .Confirm { choice } => {
+            let (question, consequence) = plan.confirm_question(facts, choice)
+            if ic.ui.confirm(question, consequence, false)? { .Some(choice) } else { .None }
+        },
+        .Typed => if typed(facts)? { .Some(.Everything) } else { .None },
+        .Pick => {
+            let (question, rows) = plan.pick_question(facts)
+            let .Some(row) = ic.ui.choose(question, rows, plan.pick_default(facts))? else { return .None }
+            if row != 0 { return .Some(.KeepSandboxes) }
+            if facts.sandboxes > 0 && !typed(facts)? { .None } else { .Some(.Everything) }
+        },
+        .Stop { said } => fail ic.Fail { said: said.clone() },
+    }
+}
+
+/// The typed count that stands between choosing everything and deleting sandboxes.
+priv fn typed(facts: plan.Facts) -> bool needs { ic.tty.Person, ic.ui.Screen } fails { ic.Fail } {
+    let (question, consequence) = plan.typed_question(facts)
+    ic.ui.confirm_typed(question, consequence, "${facts.sandboxes}", .None)?
+}
+
+/// What is here and what stays, before anything is asked or done: the report a person decides from.
+priv fn show(inventory: inventory.Inventory) needs { ic.Device } {
+    let scope = "${ic.sandbox.connect.machine_label()} · everything Intentic put on this device"
+    ic.ui.Screen.report("intentic · uninstall from this device", .Some(scope))
+    ic.ui.Screen.section("found")
+    ic.ui.Screen.items(found_items(inventory))
+    let stays = plan.stays(inventory.facts)
+    if stays.len() > 0 {
+        ic.ui.Screen.section("stays, not Intentic's")
+        ic.ui.Screen.items([ic.ui.item(.Skip, plan.and_list(stays), "")])
+    }
+}
+
+/// The report's rows: what each thing is, and how big. The person's own data is marked, since it is what a choice
+/// decides about.
+fn found_items(inventory: inventory.Inventory) -> Vec<ic.ui.Item> {
+    let facts = inventory.facts.clone()
+    let items: Vec<ic.ui.Item> = []
+    if inventory.app is .Some(app) { items.push(ic.ui.item(.Skip, "the Intentic app", app.version ?? "")) }
+    if facts.sandboxes > 0 {
+        let meta: Vec<str> = []
+        if facts.data_bytes is .Some(bytes) && bytes > 0 { meta.push(plan.size(bytes)) }
+        meta.push(inventory.list_names())
+        items.push(ic.ui.item(.Warn, ic.util.plural(facts.sandboxes, "sandbox"), std.text.join(meta, " · ")))
+    }
+    if facts.passwords { items.push(ic.ui.item(.Warn, "your saved passwords", "the keyring's vault")) }
+    if facts.engine {
+        let meta: Vec<str> = []
+        if facts.engine_bytes is .Some(bytes) && bytes > 0 { meta.push(plan.size(bytes)) }
+        if facts.engine_holds_others { meta.push("also runs containers that are not Intentic's, so it stays") }
+        if facts.engine_silent { meta.push("does not answer, so what is in it is not known: all of it goes with everything") }
+        items.push(ic.ui.item(.Skip, "the intentic engine", std.text.join(meta, " · ")))
+    }
+    if facts.agent {
+        let syncing = if facts.folders > 0 { "syncing ${ic.util.plural(facts.folders, "folder")}" } else { "" }
+        items.push(ic.ui.item(.Skip, "the machine agent", syncing))
+    }
+    if facts.windows && facts.distros.len() > 0 {
+        items.push(ic.ui.item(.Skip, "Intentic in WSL", std.text.join(facts.distros, ", ")))
+    }
+    if facts.cache_bytes > 0 { items.push(ic.ui.item(.Skip, "caches and logs", plan.size(facts.cache_bytes))) }
+    items.push(ic.ui.item(.Skip, "ic", ""))
+    items
+}
+
+/// `--dry-run`: what is here and what each outcome would do, changing nothing. `--ini` is the same answer for the
+/// Windows uninstaller's page.
+priv fn dry_run(inventory: inventory.Inventory, args: Args) needs { ic.Device } fails { ic.Fail } {
+    if args.ini is .Some(path) {
+        let text = plan.ini(inventory.facts, inventory.sandbox_list())
+        if (try ic.files.write(path, plan.utf16_with_bom(text))) is .Err(e) {
+            fail ic.Fail { said: "$path could not be written: ${bounded.words(e.kind)}" }
+        }
+        return
+    }
+    show(inventory)
+    let outcomes: Vec<(str, plan.Choice)> = [
+        ("remove everything (ic uninstall)", .Everything),
+        ("keep my sandboxes (ic uninstall --keep-sandboxes)", .KeepSandboxes),
+    ]
+    for (title, choice) in outcomes {
+        ic.ui.Screen.section(title)
+        ic.ui.Screen.items(
+            [ic.ui.item(.Skip, one.label, "") for one in plan.steps(inventory.facts, choice, args.without_app)],
+        )
+    }
+    ic.ui.Screen.quiet("Nothing was changed.")
+    if inventory.facts.sandboxes > 0 {
+        ic.ui.Screen.later(
+            [("delete everything, unattended", "ic uninstall --delete-data --confirm ${inventory.facts.sandboxes}")],
+        )
+    }
+}
+
+/// One thing a run could not finish.
+struct Left { label: str, problem: str, fix: str }
+
+priv fn execute(move run: steps.Run, origin: record.Origin, terminal: bool) needs { ic.Device } fails { ic.Fail } {
+    let facts = run.inventory.facts.clone()
+    let planned = plan.steps(facts, run.choice, run.without_app)
+    // Before anything is removed: what started this, written where the steps below cannot take it.
+    let kept = record.here(run.choice, origin, terminal, planned)
+    run.by = kept.line()
+    let places: Vec<record.Place> = []
+    if kept.write_started() is .Some(place) { places.push(place) }
+    ic.ui.Screen.continue_with([plan_step(one) for one in planned])
+    let left: Vec<Left> = []
+    for one in planned {
+        ic.ui.Screen.step(one.step.id(), one.label)
+        let end = taken(one.step, mut run)
+        kept.step(one.step, end)
+        let tone = match end {
+            .Done { note } => {
+                if note is .Some(text) { ic.ui.Screen.note(text) }
+                ic.ui.Tone.Ok
+            },
+            .Skipped { why } => {
+                ic.ui.Screen.note(why)
+                ic.ui.Tone.Skip
+            },
+            // Said once, at the end, numbered with its fix.
+            .Left { problem, fix } => {
+                run.failed.push(one.step)
+                left.push(Left { label: one.label.clone(), problem: problem.clone(), fix: fix.clone() })
+                ic.ui.Tone.Warn
+            },
+        }
+        ic.ui.Screen.settle_step(tone)
+    }
+    let verdict = plan.verdict(facts, run.choice, left.len())
+    if kept.write_finished(verdict, left.len()) is .Some(place) { places.push(place) }
+    let recorded = record.where_sentence(places)
+    if left.len() > 0 { fail ic.Fail { said: "${stop_message(verdict, left)}\n\n$recorded" } }
+    if !(ic.ui.Screen.mode() is .Rich) {
+        ic.ui.Screen.done(verdict)
+        ic.ui.Screen.quiet(recorded)
+        return
+    }
+    let staying = plan.staying(facts)
+    let instruction = if staying.len() == 0 {
+        recorded
+    } else {
+        "$staying: ${if plan.one_stays(facts) { "it is" } else { "they are" }} not Intentic's. $recorded"
+    }
+    let later: Vec<(str, str)> = if run.choice is .Everything { [] } else { [("remove the rest", "ic uninstall")] }
+    ic.ui.Screen.finished(verdict, .None, instruction, later)
+}
+
+/// The stop a run that left something ends on: the verdict, then each thing left, numbered, with its own fix.
+fn stop_message(verdict: str, left: [Left]) -> str {
+    let message = verdict.clone()
+    for i in 0..left.len() {
+        message.push("\n\n  ${i + 1}. ${left[i].label}\n   problem: ${left[i].problem}\n   fix:     ${left[i].fix}")
+    }
+    message
+}
+
+/// The checklist's own step: its wire name, its words and a guess at its seconds, which are only ever compared.
+priv fn plan_step(planned: plan.Planned) -> ic.ui.PlanStep {
+    let weight: u32 = match planned.step {
+        .Sandboxes | .Engine | .Distros => 20,
+        .Agent | .App => 10,
+        _ => 2,
+    }
+    ic.ui.PlanStep { phase: planned.step.id(), label: planned.label.clone(), weight }
+}
+
+/// One step, knowing which before it left something: any failure keeps ic itself, which every fix names.
+priv fn taken(step: plan.Step, mut run: steps.Run) -> plan.End needs { ic.Device } {
+    match step {
+        .Stop => steps.stop(run),
+        .Distros => steps.distros(run),
+        .Sandboxes => steps.sandboxes(mut run),
+        .Agent => steps.agent(run),
+        .Sync => steps.sync(run),
+        .Engine => steps.engine(run),
+        .Files => steps.files(run),
+        .App => steps.app(run),
+        .Ic => if run.failed.len() > 0 {
+            .Skipped { why: "Kept, so ic uninstall can finish what is listed below." }
+        } else {
+            steps.ic()
+        },
+    }
+}

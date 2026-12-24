@@ -17,6 +17,10 @@ pub fn disk_consumers_path() -> Option<PathBuf> {
 
 /// `%USERPROFILE%\.intentic\engine-cache\` — resumable downloads ahead of install.
 pub fn cache_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return Some(home.join("engine-cache"));
+    }
     home().map(|home| home.join(".intentic").join("engine-cache"))
 }
 

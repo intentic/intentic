@@ -58,7 +58,7 @@ export const UNREACHABLE_AFTER_MS = 60_000;
 export const FIX_DEADLINE_MS = 8 * 60_000;
 // After a run that left something (needs-you, failed, no verdict), the wait before the next: 3 minutes, doubling to 20.
 // (2026-10-05) The ceiling was 30 minutes, the same as the silence after which ic lets the other side of the computer
-// adopt a sandbox whose keeper stopped writing its heartbeat (ic: sandbox/side.rs, `/history/.ic/keeper.json`). A
+// adopt a sandbox whose keeper stopped writing its heartbeat (ic: sandbox/side.blood, `/history/.ic/keeper.json`). A
 // keeper backing off from a sandbox it could not fix would have looked silent and been adopted now and then, so the
 // ceiling stays well under that limit.
 const BACKOFF_FIRST_MS = 3 * 60_000;
@@ -475,7 +475,7 @@ export interface KeeperRestartIntent extends RestartIntent {
     readonly checks: string[];
 }
 
-// The ids of ic's checks by the labels its progress lines say (ic: sandbox/fix/model.rs, `label`), so the intent names
+// The ids of ic's checks by the labels its progress lines say (ic: sandbox/fix/model.blood, `label`), so the intent names
 // the check as ic's report does.
 const IC_CHECK_IDS = new Map<string, string>([
     ["Windows prerequisites", "prerequisites"],

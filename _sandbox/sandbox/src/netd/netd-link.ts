@@ -12,7 +12,7 @@ import {
     type ToNode,
 } from "@intentic/sandbox-contract/netd-wire";
 
-// Node's half of the control socket to intentic-netd (netd's half is _sandbox/netd, link.rs): one Unix socket,
+// Node's half of the control socket to intentic-netd (netd's half is _sandbox/netd, link.blood): one Unix socket,
 // each frame a 4-byte big-endian length then that many bytes of JSON, the types generated from netd's own crate.
 // Either side may ask the other: an `ask` carrying an id, answered by an `answer` or a `refused` carrying the same one,
 // waited for ASK_PATIENCE_MS.

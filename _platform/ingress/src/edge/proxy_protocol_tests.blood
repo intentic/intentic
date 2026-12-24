@@ -1,0 +1,116 @@
+namespace ingress.proxy_protocol
+
+/// What `header` with a handshake behind it reads as, and what is behind it. Every shorter piece of it has to ask for more.
+priv fn parsed(header: [u8]) -> (Option<std.sys.SocketAddr>, Vec<u8>) {
+    let whole: std.bytes.Bytes = std.bytes.Bytes.new()
+    whole.push_bytes(header)
+    whole.push_bytes(b"\x16tls")
+    match read(whole) {
+        .Header { source, bytes } => {
+            for length in 0..header.len() {
+                match read(header[..length]) {
+                    .More => (),
+                    .Header { source: early, bytes: said } => assert early == source && said == bytes,
+                    .Invalid(why) => assert why == "a piece of a header",
+                }
+            }
+            (source, whole.view_range(bytes, whole.len()).to_vec())
+        },
+        _ => {
+            assert header.len() == 0
+            (.None, [])
+        },
+    }
+}
+
+priv fn address(text: str) -> Option<std.sys.SocketAddr> { (try std.sys.SocketAddr.parse(text)).ok() }
+
+test "a v1 line names the browser and leaves the handshake whole" {
+    let (source, rest) = parsed(b"PROXY TCP4 203.0.113.7 10.0.0.1 51234 443\r\n")
+    assert source == address("203.0.113.7:51234") && source != .None
+    assert rest == b"\x16tls"
+    let (six, _) = parsed(b"PROXY TCP6 2001:db8::7 2001:db8::1 51234 443\r\n")
+    assert six == address("[2001:db8::7]:51234") && six != .None
+    let (nobody, left) = parsed(b"PROXY UNKNOWN\r\n")
+    assert nobody == .None && left == b"\x16tls"
+}
+
+test "a v2 header names the browser and leaves the handshake whole" {
+    let header: std.bytes.Bytes = std.bytes.Bytes.new()
+    header.push_bytes(V2_SIGNATURE)
+    header.push_bytes(b"\x21\x11\x00\x0c")
+    header.push_bytes([203, 0, 113, 7, 10, 0, 0, 1])
+    header.push_u16_be(51234)
+    header.push_u16_be(443)
+    let (source, rest) = parsed(header)
+    assert source == address("203.0.113.7:51234") && source != .None
+    assert rest == b"\x16tls"
+
+    let six: std.bytes.Bytes = std.bytes.Bytes.new()
+    six.push_bytes(V2_SIGNATURE)
+    six.push_bytes(b"\x21\x21\x00\x24")
+    for ending in [7u64, 1u64] {
+        six.push_u64_be(0x2001_0db8_0000_0000)
+        six.push_u64_be(ending)
+    }
+    six.push_u16_be(51234)
+    six.push_u16_be(443)
+    let (browser, _) = parsed(six)
+    assert browser == address("[2001:db8::7]:51234") && browser != .None
+
+    // A health check's LOCAL command names nobody, with any trailing TLVs skipped.
+    let local: std.bytes.Bytes = std.bytes.Bytes.new()
+    local.push_bytes(V2_SIGNATURE)
+    local.push_bytes(b"\x20\x00\x00\x03\x01\x02\x03")
+    let (nobody, left) = parsed(local)
+    assert nobody == .None && left == b"\x16tls"
+}
+
+test "a family without an address the edge knows, or one cut short, leaves the socket's own peer" {
+    for (family, length) in [(0x31u8, 0u8), (0x12, 12), (0x11, 11), (0x21, 35), (0, 0)] {
+        let header: std.bytes.Bytes = std.bytes.Bytes.new()
+        header.push_bytes(V2_SIGNATURE)
+        header.push_bytes([0x21, family, 0, length])
+        header.resize(16 + length.to_u64(), 1)
+        let (source, rest) = parsed(header)
+        assert source == .None && rest == b"\x16tls"
+    }
+}
+
+test "a header longer than what has arrived names the browser at once and says how much to pass over" {
+    let header: std.bytes.Bytes = std.bytes.Bytes.new()
+    header.push_bytes(V2_SIGNATURE)
+    header.push_bytes(b"\x21\x11\xff\xff\x01\x02\x03\x04\x05\x06\x07\x08\x00\x50\x01\xbb")
+    assert read(header) == .Header { source: address("1.2.3.4:80"), bytes: 65551 }
+}
+
+test "a connection with no header is refused" {
+    for bad in [
+        b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03\x00"[..],
+        b"PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP",
+        b"PROXY TCP4 not-an-address 10.0.0.1 1 2\r\n",
+        b"PROXY TCP4 10.0.0.1 10.0.0.1 70000 2\r\n",
+        b"PROXY TCP4 10.0.0.1 10.0.0.1 1\r\n",
+        b"PROXY \r\n",
+        b"PROXY TCP4 \xff 10.0.0.1 1 2\r\n",
+        b"\r\n\r\n\x00\r\nQUIT\n\x11\x11\x00\x00",
+        b"\r\n\r\n\x00\r\nQUIX",
+    ] {
+        assert read(bad) is .Invalid(_)
+    }
+}
+
+test "a v1 line longer than the protocol allows is refused before it ends" {
+    let line: std.bytes.Bytes = std.bytes.Bytes.new()
+    line.push_str("PROXY UNKNOWN ")
+    line.resize(105, 'x')
+    assert read(line) == .More
+    line.push_str("\r\n")
+    assert read(line) == .Header { source: .None, bytes: 107 }
+    line.truncate(105)
+    line.push_str("x\r\n")
+    assert read(line) is .Invalid(_)
+    line.truncate(107)
+    line.push_str("x")
+    assert read(line) is .Invalid(_)
+}

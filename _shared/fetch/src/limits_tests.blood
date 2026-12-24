@@ -1,0 +1,117 @@
+/// How long a request goes on, and what ends it sooner.
+namespace fetch
+
+test "each limit ends a request in its own name" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let short = Option.Some(milliseconds(40))
+            let silent: Vec<Step> = [.Hear, .Wait(milliseconds(120))]
+            assert ask(silent.clone()) { base => Request { limits: Limits { idle: short }, ..get(base) } }?.0.err() == .Some(.Timeout(.Idle))
+            assert ask(silent.clone()) { base => Request { limits: Limits { total: short }, ..get(base) } }?.0.err() == .Some(.Timeout(.Total))
+            // A server that takes the connection and never starts TLS is not reached.
+            let (stuck, _) = ask([.Wait(milliseconds(120))]) { base => Request { limits: Limits { connect: short }, ..get(base.replace("http:", "https:")) } }?
+            assert stuck.err() == .Some(.Timeout(.Connect))
+            // In the middle of a body, too.
+            let half = say("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf")
+            assert ask([.Hear, half.clone(), .Wait(milliseconds(120))]) { base => Request { limits: Limits { idle: short }, ..get(base) } }?.0.err() == .Some(.Timeout(.Idle))
+            // One that is slow but never silent is let be by the first and not by the second.
+            let slow: Vec<Step> = [.Hear, say("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")]
+            for letter in ["s", "l", "o", "w"] {
+                slow.push(.Wait(milliseconds(25)))
+                slow.push(say(letter))
+            }
+            assert ask(slow.clone()) { base => Request { limits: Limits { idle: .Some(milliseconds(500)) }, ..get(base) } }?.0?.text() == "slow"
+            assert ask(slow) { base => Request { limits: Limits { idle: .Some(milliseconds(500)), total: .Some(milliseconds(60)) }, ..get(base) } }?.0.err() == .Some(.Timeout(.Total))
+        }
+    }
+}
+
+fn cancel_later(cancel: Cancel, after: u64) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.nanos(after))
+    cancel.cancel()
+}
+
+/// Asks a server that never ends its answer, while another thread calls it off.
+fn called_off(base: str) -> Option<Error> needs { Http, std.sys.Clock, std.tasks.Tasks } {
+    let cancel = Cancel.new()
+    defer cancel.release()
+    scope {
+        let other = fork { cancel_later(cancel, milliseconds(30)) }
+        let answer = try call_until(get(base), 100, cancel)
+        let _ = other.join()
+        answer.err()
+    }
+}
+
+test "another thread ends a request, and no later one starts with it" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            let steps: Vec<Step> = [.Hear, say("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf"), .Hear]
+            let (error, heard) = with_server(Script { connections: [steps] }) { base => called_off(base) }?
+            assert error == .Some(.Cancelled)
+            // The server sees the connection go.
+            assert heard[1] == "ended: "
+            let cancel = Cancel.new()
+            defer cancel.release()
+            cancel.cancel()
+            assert (try call_until(get("http://localhost:1"), 100, cancel)).err() == .Some(.Cancelled)
+        }
+    }
+}
+
+test "a connection that went stale is not used, and one that dies under a request that may be repeated is replaced" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            // Closed behind the first answer, before the second request.
+            let (answers, heard) = with_server(Script { connections: [[.Hear, ok("one")], [.Hear, ok("two")]] }) { base =>
+                let first = try call(get("$base/1"), 100)
+                std.sys.Clock.sleep(std.time.millis(20))
+                (first, try call(get("$base/2"), 100))
+            }?
+            assert answers.0?.text() == "one" && answers.1?.text() == "two"
+            assert heard.len() == 2
+            // Closed on the second request.
+            let (again, heard_again) = with_server(Script { connections: [[.Hear, ok("one"), .Hear], [.Hear, ok("two")]] }) { base =>
+                let first = try call(get("$base/1"), 100)
+                (first, try call(get("$base/2"), 100))
+            }?
+            assert again.0?.text() == "one" && again.1?.text() == "two"
+            assert heard_again.len() == 3 && heard_again[1] == heard_again[2]
+            // The server may have acted on a post, so it is not sent twice.
+            let (posts, heard_posts) = with_server(Script { connections: [[.Hear, ok("one"), .Hear]] }) { base =>
+                let first = try call(get("$base/1"), 100)
+                (first, try call(Request { limits: brief(), ..json("$base/2", "{}") }, 100))
+            }?
+            assert posts.0?.text() == "one" && posts.1.err() is .Some(.Truncated | .Io(_))
+            assert heard_posts.len() == 2
+        }
+    }
+}
+
+test "a connection is kept for the next request only when it is good for one" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, System } {
+        provide { Http.Live(Options {}) } {
+            for first in [
+                say("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 1\r\n\r\n1"), say("HTTP/1.0 200 OK\r\nContent-Length: 1\r\n\r\n1"),
+                say("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n1 and more"), say("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n1HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nfake"),
+            ] {
+                // The first connection hears the end of what the client says, the second a new request.
+                let (answers, heard) = with_server(Script { connections: [[.Hear, first.clone(), .Hear], [.Hear, ok("two")]] }) { base =>
+                    let one = try call(get("$base/1"), 100)
+                    (one, try call(get("$base/2"), 100))
+                }?
+                assert answers.0?.text() == "1" && answers.1?.text() == "two"
+                assert heard[1] == "ended: "
+            }
+        }
+        provide { Http.Live(Options { idle_age: milliseconds(10) }) } {
+            let (answers, heard) = with_server(Script { connections: [[.Hear, ok("1"), .Hear], [.Hear, ok("two")]] }) { base =>
+                let one = try call(get("$base/1"), 100)
+                std.sys.Clock.sleep(std.time.millis(20))
+                (one, try call(get("$base/2"), 100))
+            }?
+            assert answers.1?.text() == "two"
+            assert heard[1] == "ended: "
+        }
+    }
+}

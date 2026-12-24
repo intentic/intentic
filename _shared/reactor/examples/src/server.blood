@@ -1,0 +1,252 @@
+/// A small complete server: a front for HTTP/1.1 and HTTP/2 with a WebSocket, a proxy to a server behind it, work that
+/// blocks, and an orderly end, on as many loops as asked for.
+///
+///     GET /          an answer from memory
+///     GET /chat      a WebSocket that sends every message back
+///     GET /slow      an answer that takes a second to work out, on another thread
+///     anything else  what the server behind says
+namespace example
+
+/// What each stream, timer and listener is to this server. The loop hands it back with every event, so a name can carry
+/// what belongs with the stream: here, whose request a connection to the server behind is answering.
+@derive(Copy, Eq, Show)
+enum Who {
+    Door
+    Client
+    Chat
+    Behind { client: reactor.Stream }
+    Spare
+    Signals
+    /// The time given to connections to finish is up.
+    Patience
+}
+
+/// What other threads tell a loop.
+enum Told {
+    /// What `/slow` worked out, and who asked.
+    Worked { client: reactor.Stream, text: str }
+    Leave
+}
+
+/// Work for a thread that may block, and where the answer goes.
+linear struct Job { answer_to: reactor.Post<Told>, client: reactor.Stream, seconds: u64 }
+
+fn Job.drop(move j: Job) {
+    let Job { answer_to, .. } = move j
+    answer_to.release()
+}
+
+const SECOND: u64 = 1_000_000_000
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args: Vec<str> = std.os.args()
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln("usage: example-server PORT [UPSTREAM_PORT] [LOOPS]")
+        return 2
+    }
+    provide { reactor.Native, awslc.tls.Native, std.tasks.PoolTasks } {
+        let port: u16 = port_in(args, 0)
+        let behind: u16 = port_in(args, 1)
+        let loops: u64 = if args.len() > 2 { port_in(args, 2).to_u64() } else { 1 }
+        try { serve(port, behind, loops)?; 0 } catch {
+            reactor.Failed { kind } => {
+                std.sys.Stdio.eprintln("cannot serve: $kind")
+                1
+            },
+        }
+    }
+}
+
+priv fn port_in(args: Vec<str>, at: u64) -> u16 {
+    if at < args.len() { (try std.num.parse_u16(args[at])).ok() ?? 0 } else { 0 }
+}
+
+/// Opens every loop here, so that the one that hears the signal can tell all of them to leave, and then gives each to a
+/// thread of its own. The kernel deals connections out among the listeners that share a port.
+priv fn serve(port: u16, behind: u16, loops: u64) needs { reactor.System, std.tasks.Tasks } fails { reactor.Failed } {
+    // A thread cannot be started with something to own, so each loop goes through a channel.
+    let seats: std.sync.Channel<Seat> = std.sync.Channel.unbounded<Seat>()
+    let jobs: std.sync.Channel<Job> = std.sync.Channel.new<Job>(1024)
+    let opened: std.Result<(), reactor.Failed> = try open_seats(seats, port, loops)
+    if opened is .Ok(_) {
+        scope {
+            let worker = fork { work(jobs) }
+            let running: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+            for _ in 0..loops { running.push(fork { take_seat(seats, behind, jobs) }) }
+            for task in move running { task.join_ok() }
+            std.sync.Channel.close(jobs)
+            worker.join_ok()
+        }
+    }
+    std.sync.Channel.close_drain(move seats) { move seat => seat.drop() }
+    std.sync.Channel.close_drain(move jobs) { move job => job.drop() }
+    opened?
+}
+
+priv fn open_seats(seats: std.sync.Channel<Seat>, port: u16, loops: u64) needs { reactor.System } fails { reactor.Failed } {
+    let all: Vec<Seat> = []
+    errdefer for seat in move all { seat.drop() }
+    for _ in 0..loops {
+        all.push(Seat { l: reactor.Loop.open<Who, Told>(reactor.Config {})?, doors: [], everybody: [] })
+        let at: u64 = all.len() - 1
+        let here: reactor.Address = .Ip { addr: std.sys.SocketAddr.localhost(port) }
+        all[at].doors.push(all[at].l.listen(here, .Door, reactor.ListenOptions { share_port: loops > 1, keepalive: .Some(reactor.KeepAlive {}) })?)
+        let post: reactor.Post<Told> = all[at].l.post()
+        all[0].everybody.push(move post)
+    }
+    all[0].l.heed([.Term, .Int], .Signals)?
+    for seat in move all {
+        if move seats.try_send(move seat) is .Err(refused) { refused_item(move refused).drop() }
+    }
+}
+
+/// What a channel did not take.
+priv fn refused_item<T: ?Discard>(move refused: std.sync.SendError<T>) -> T {
+    match move refused {
+        .Full { item } => item,
+        .Closed { item } => item,
+    }
+}
+
+/// A loop on its way to the thread that will run it. The first one hears the signals and tells `everybody`.
+linear struct Seat { l: reactor.Loop<Who, Told>, doors: Vec<reactor.Listener>, everybody: Vec<reactor.Post<Told>> }
+
+priv fn take_seat(seats: std.sync.Channel<Seat>, behind: u16, jobs: std.sync.Channel<Job>) needs { reactor.System } {
+    let got: std.Result<Seat, std.sync.ChannelClosed> = try seats.recv()
+    if move got is .Ok(seat) {
+        run(mut seat.l, seat.doors, behind, jobs, seat.everybody)
+        seat.drop()
+    }
+}
+
+fn Seat.drop(move s: Seat) needs { reactor.System } {
+    let Seat { l, everybody, .. } = move s
+    l.shut()
+    for post in move everybody { post.release() }
+}
+
+/// The thread for what blocks: reading files, hashing passwords, asking a database.
+priv fn work(jobs: std.sync.Channel<Job>) needs { std.sys.Clock } {
+    while (try jobs.recv()).ok() is .Some(job) {
+        std.time.sleep(std.time.seconds(job.seconds.to_i64()))
+        let _ = job.answer_to.send(.Worked { client: job.client, text: "worked it out\n" })
+        job.drop()
+    }
+}
+
+/// What one loop keeps beside its streams.
+struct State {
+    behind: u16
+    clients: std.Set<reactor.Stream>
+    /// Connections to the server behind that wait for their next request.
+    spare: Vec<reactor.Stream>
+    leaving: bool
+}
+
+/// One loop, from its first connection to its last.
+priv fn run(
+    mut l: reactor.Loop<Who, Told>, doors: Vec<reactor.Listener>, behind: u16, jobs: std.sync.Channel<Job>, everybody: Vec<reactor.Post<Told>>,
+) needs { reactor.System } {
+    let s: State = State { behind, clients: std.Set.new(), spare: [], leaving: false }
+    let events: Vec<reactor.Event<Who, Told>> = []
+    while !(s.leaving && s.clients.is_empty()) {
+        if (try l.wait(mut events, .None)) is .Err(_) { return }
+        let told: Vec<reactor.Event<Who, Told>> = std.mem.take(mut events)
+        for event in move told { s.on(mut l, move event, doors, jobs, everybody) }
+    }
+}
+
+/// Nothing in here waits: it reads what is there, writes what there is room for, and returns.
+fn State.on(
+    mut s: State, mut l: reactor.Loop<Who, Told>, move event: reactor.Event<Who, Told>, doors: Vec<reactor.Listener>, jobs: std.sync.Channel<Job>, everybody: Vec<reactor.Post<Told>>,
+) needs { reactor.System } {
+    match move event {
+        .Accepted { stream, .. } => {
+            l.rename(stream, .Client)
+            l.serve_any_http(stream, reactor.http1.ServerOptions {}, reactor.http2.ServerOptions {})
+            l.idle_after(stream, 75 * SECOND)
+            let _ = s.clients.insert(stream)
+        },
+        .Request { stream, request, .. } => s.answer(mut l, stream, move request, jobs),
+        .Response { who: .Behind { client }, stream, response } => { let _ = relay.answer(mut l, client, stream, move response) },
+        // The answer is through, both ways. The connection behind waits for the next one, not longer than its server does.
+        .Exchanged { who: .Behind { .. }, stream, reusable } => if reusable && !s.leaving {
+            l.rename(stream, .Spare)
+            l.idle_after(stream, 4 * SECOND)
+            s.spare.push(stream)
+        } else {
+            l.close(stream)
+        },
+        // It broke before it answered. Once an answer has begun, or the client has left, `reply` does nothing.
+        .Closed { who: .Behind { client }, .. } => { let _ = l.reply(client, reactor.http1.Response.new(502), b"the server behind does not answer\n") },
+        .Closed { who: .Spare, stream, .. } => s.spare.retain(|kept| kept != stream),
+        .Closed { stream, .. } => { let _ = s.clients.remove(stream) },
+        // A client that does not read what it asked for would have to be stored for. This server lets it go.
+        .Message { stream, kind, bytes, .. } => if !l.send(stream, kind, bytes) {
+            l.close_with(stream, 1013, "too slow")
+            let _ = s.clients.remove(stream)
+        },
+        .Posted(.Worked { client, text }) => { let _ = l.reply(client, plain(200), text) },
+        .Signalled { .. } => for post in everybody { let _ = post.send(.Leave) },
+        .Posted(.Leave) => s.leave(mut l, doors),
+        .Rang { .. } => s.clients.clear(),
+        _ => (),
+    }
+}
+
+priv fn State.answer(
+    mut s: State, mut l: reactor.Loop<Who, Told>, stream: reactor.Stream, move request: reactor.http1.Request, jobs: std.sync.Channel<Job>,
+) needs { reactor.System } {
+    match request.path() {
+        "/" => { let _ = l.reply(stream, plain(200), b"hello\n") },
+        "/chat" => if l.accept_websocket(stream, request, .None, reactor.ws.Options { message_bytes: 65536, pings: .WhenQuiet { span: 45 * SECOND }, dead_after: 90 * SECOND }) {
+            l.rename(stream, .Chat)
+            l.idle_after(stream, 0)
+        },
+        "/slow" => if move jobs.try_send(Job { answer_to: l.post(), client: stream, seconds: 1 }) is .Err(refused) {
+            refused_item(move refused).drop()
+            let _ = l.reply(stream, plain(503), b"busy\n")
+        },
+        _ => s.pass_on(mut l, stream, move request),
+    }
+}
+
+/// Sends the request to the server behind, on a connection it has used before when there is one.
+priv fn State.pass_on(mut s: State, mut l: reactor.Loop<Who, Told>, stream: reactor.Stream, move request: reactor.http1.Request) needs { reactor.System } {
+    let upgrade: bool = request.is_upgrade()
+    relay.for_next_hop(mut request.headers, upgrade)
+    while (try s.spare.pop()).ok() is .Some(kept) {
+        l.rename(kept, .Behind { client: stream })
+        l.idle_after(kept, 0)
+        if relay.ask(mut l, stream, kept, request) { return }
+        l.close(kept)
+    }
+    let made: reactor.Stream = l.connect(.Ip { addr: std.sys.SocketAddr.localhost(s.behind) }, .Behind { client: stream }, 5 * SECOND)
+    l.speak_http(made, reactor.http1.Limits {})
+    let _ = relay.ask(mut l, stream, made, request)
+}
+
+/// Takes nobody new, and says goodbye to everybody once their answer is through. Ten seconds have to do.
+priv fn State.leave(mut s: State, mut l: reactor.Loop<Who, Told>, doors: Vec<reactor.Listener>) needs { reactor.System } {
+    if s.leaving { return }
+    s.leaving = true
+    for door in doors { l.stop_listening(door) }
+    let gone: Vec<reactor.Stream> = []
+    for stream in s.clients.items_view() {
+        if l.name_of(stream) == .Some(.Chat) {
+            l.close_with(stream, 1001, "going away")
+            gone.push(stream)
+        } else {
+            l.retire(stream)
+        }
+    }
+    for stream in gone { let _ = s.clients.remove(stream) }
+    let patience: reactor.Timer = l.timer(.Patience)
+    l.arm(patience, 10 * SECOND)
+}
+
+priv fn plain(status: u16) -> reactor.http1.Response {
+    let response: reactor.http1.Response = reactor.http1.Response.new(status)
+    response.headers.append("content-type", b"text/plain")
+    response
+}

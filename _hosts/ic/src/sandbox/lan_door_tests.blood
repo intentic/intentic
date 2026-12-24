@@ -1,0 +1,358 @@
+/// The door end to end over real sockets, a client on one side of it and a stand-in for the sandbox on the other.
+namespace ic.sandbox.lan_door
+
+/// How many places are held.
+priv fn House.taken(h: House) -> u64 {
+    let taken = 0u64
+    for visit in h.visits { if !(visit.stage is .Empty) { taken += 1 } }
+    taken
+}
+
+@derive(Copy, Eq, Show)
+priv enum End { Port, Client { at: u64 }, Box { at: u64 } }
+
+/// One side of a connection the test holds.
+priv struct Held {
+    stream: reactor.Stream
+    got: Vec<u8> = []
+    ended: bool = false
+    broken: bool = false
+}
+
+/// The door, and everything it talks to beside it on this thread.
+priv linear struct Scene {
+    house: House
+    w: reactor.Loop<End, u8>
+    clients: Vec<Held> = []
+    /// The connections that reached the sandbox.
+    boxes: Vec<Held> = []
+}
+
+priv fn here(port: u16) -> reactor.Address { .Ip { addr: std.sys.SocketAddr.localhost(port) } }
+
+priv fn Scene.open(limits: Limits, runs: bool) -> Scene needs { reactor.System } fails { reactor.Failed } {
+    let w: reactor.Loop<End, u8> = reactor.Loop.open<End, u8>(reactor.Config { linger: 20_000_000 })?
+    errdefer reactor.Loop.shut<End, u8>(move w)
+    let sandbox = w.listen(here(0), .Port, reactor.ListenOptions {})?
+    let port = w.port_of(sandbox)
+    if !runs { w.stop_listening(sandbox) }
+    let house = House.open([0], port, limits, std.sys.Ipv4Addr.LOCALHOST)?
+    Scene { house: move house, w: move w }
+}
+
+priv fn Scene.shut(move s: Scene) needs { reactor.System } {
+    let Scene { house, w, .. } = move s
+    house.shut()
+    w.shut()
+}
+
+/// A client that says `wire` and goes on listening.
+priv fn Scene.ask(mut s: Scene, wire: [u8]) -> u64 needs { reactor.System } {
+    let at = s.clients.len()
+    let stream = s.w.connect(here(s.house.port()), .Client { at }, 5_000_000_000)
+    let _ = s.w.write(stream, wire)
+    s.clients.push(Held { stream })
+    at
+}
+
+priv fn take(mut w: reactor.Loop<End, u8>, mut held: Held) {
+    held.got.push_bytes(w.input(held.stream))
+    w.skip(held.stream, w.input(held.stream).len())
+    if w.is_ended(held.stream) { held.ended = true }
+}
+
+/// Both loops a little further.
+priv fn Scene.turn(mut s: Scene) needs { reactor.System } fails { reactor.Failed } {
+    s.house.turn(std.time.millis(1))?
+    let events: Vec<reactor.Event<End, u8>> = []
+    s.w.wait(mut events, .Some(1_000_000))?
+    for event in events {
+        match event {
+            .Accepted { stream, .. } => {
+                s.w.rename(stream, .Box { at: s.boxes.len() })
+                s.boxes.push(Held { stream })
+            },
+            .Readable { who: .Client { at }, .. } => take(mut s.w, mut s.clients[at]),
+            .Readable { who: .Box { at }, .. } => take(mut s.w, mut s.boxes[at]),
+            .Closed { who: .Client { at }, cause, .. } => { s.clients[at].ended = true; s.clients[at].broken = cause is .Some },
+            .Closed { who: .Box { at }, cause, .. } => { s.boxes[at].ended = true; s.boxes[at].broken = cause is .Some },
+            _ => (),
+        }
+    }
+}
+
+/// Goes on until `there` holds, for ten seconds at most. Whether it came to hold.
+priv fn Scene.until(mut s: Scene, there: |Scene| -> bool) -> bool needs { reactor.System } fails { reactor.Failed } {
+    let deadline = std.sys.Clock.now() + 10_000_000_000
+    while !there(s) {
+        if std.sys.Clock.now() > deadline { return false }
+        s.turn()?
+    }
+    true
+}
+
+/// Goes on for a while in which nothing is expected.
+priv fn Scene.on(mut s: Scene, ms: u64) needs { reactor.System } fails { reactor.Failed } {
+    let until = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < until { s.turn()? }
+}
+
+/// What reached the sandbox on its connection `at`.
+priv fn Scene.received(s: Scene, at: u64) -> str {
+    if at < s.boxes.len() { std.text.from_utf8_lossy(s.boxes[at].got) } else { "" }
+}
+
+/// The sandbox's words on its connection `at`, the last ones when it `ends`.
+priv fn Scene.says(mut s: Scene, at: u64, words: [u8], ends: bool) needs { reactor.System } {
+    let _ = s.w.write(s.boxes[at].stream, words)
+    if ends { s.w.finish(s.boxes[at].stream) }
+}
+
+priv fn Scene.answer(s: Scene, at: u64) -> str { std.text.from_utf8_lossy(s.clients[at].got) }
+
+priv fn count(text: str, header: str) -> u64 {
+    let found = 0u64
+    for line in text.ascii_lower_str().split("\r\n") { if line.starts_with("$header:") { found += 1 } }
+    found
+}
+
+const OK: str = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\ncontent-type: text/plain\r\n\r\nok"
+
+test "the port is ten thousand above the sandboxs and the systems choice after it" {
+    assert candidates(30238) == [40238, 0]
+    assert candidates(55535) == [65535, 0]
+    assert candidates(55536) == [0]
+    assert candidates(65535) == [0]
+}
+
+priv fn opens(ports: [u16]) -> bool needs { reactor.System } {
+    match move (try House.open(ports, 1, Limits {})) {
+        .Ok(house) => { house.shut(); true },
+        .Err(_) => false,
+    }
+}
+
+test "a taken port falls through to the next" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let taken = House.open([0], 1, Limits {})?
+        defer taken.shut()
+        let port = taken.port()
+        let door = House.open([port, 0], 1, Limits {})?
+        assert door.port() != port && door.port() != 0
+        door.shut()
+        assert !opens([port]) && !opens([])
+    }
+}
+
+test "a request with a body and a forged marker reaches the sandbox marked once and whole" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        let asked = s.ask(b"POST /system/session/codes HTTP/1.1\r\nHost: 192.168.1.20\r\nX-Intentic-Lan-Door: 0\r\nx-intentic-listener: loopback\r\nContent-Length: 11\r\nConnection: keep-alive\r\n\r\nhello world")
+        assert s.until({ s => s.received(0).ends_with("hello world") })?
+        s.says(0, OK, true)
+        assert s.until({ s => s.clients[0].ended })?
+        assert s.answer(asked) == OK
+        let received = s.received(0)
+        assert count(received, request.MARKER) == 1 && count(received, "x-intentic-listener") == 0
+        assert received.contains("\r\nx-intentic-lan-door: 1\r\n") && received.contains("\r\nConnection: close\r\n")
+        assert received.starts_with("POST /system/session/codes HTTP/1.1\r\nHost: 192.168.1.20\r\n")
+        assert received.ends_with("\r\n\r\nhello world")
+        // Once the client has it all and leaves, its place is free.
+        s.w.finish(s.clients[0].stream)
+        assert s.until({ s => s.house.taken() == 0 })?
+    }
+}
+
+test "a second request pipelined behind the first never reaches the sandbox" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        let _ = s.ask(b"POST /a HTTP/1.1\r\nHost: s\r\nContent-Length: 3\r\n\r\nabcGET /second HTTP/1.1\r\nHost: s\r\n\r\n")
+        assert s.until({ s => s.received(0).ends_with("abc") })?
+        s.on(200)?
+        let _ = s.w.write(s.clients[0].stream, b"GET /third HTTP/1.1\r\nHost: s\r\n\r\n")
+        s.says(0, OK, false)
+        s.on(200)?
+        assert s.answer(0) == OK
+        assert s.received(0).ends_with("\r\n\r\nabc")
+        assert s.boxes.len() == 1
+    }
+}
+
+test "a chunked request is forwarded chunk for chunk and without what follows" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        let _ = s.ask(b"POST /a HTTP/1.1\r\nHost: s\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nx-intentic-lan-door: 0\r\n\r\nGET /second HTTP/1.1\r\nHost: s\r\n\r\n")
+        assert s.until({ s => s.received(0).ends_with("0\r\n\r\n") })?
+        s.says(0, OK, true)
+        assert s.until({ s => s.clients[0].ended })?
+        assert s.answer(0) == OK
+        assert s.received(0).ends_with("\r\n\r\n3\r\nabc\r\n0\r\n\r\n")
+        assert count(s.received(0), request.MARKER) == 1
+    }
+}
+
+test "a body that is not what its head said ends the visit" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        let _ = s.ask(b"POST /a HTTP/1.1\r\nHost: s\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nabc\r\n")
+        assert s.until({ s => s.clients[0].ended })?
+        assert s.answer(0) == "" && !s.received(0).contains("zz")
+        // One that stops half way, by a client that ends its side.
+        let half = s.ask(b"POST /b HTTP/1.1\r\nHost: s\r\nContent-Length: 9\r\n\r\nabc")
+        s.w.finish(s.clients[half].stream)
+        assert s.until({ s => s.clients[1].ended && s.house.taken() == 0 })?
+        assert s.answer(half) == ""
+        for held in s.boxes { assert held.ended }
+    }
+}
+
+const HANDSHAKE: str = "GET /ws HTTP/1.1\r\nHost: s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nx-intentic-lan-door: 0\r\n\r\n"
+
+test "a websocket is a pipe once the sandbox says 101 and its handshake is marked" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        let _ = s.ask("${HANDSHAKE}hello")
+        assert s.until({ s => s.received(0).ends_with("\r\n\r\n") })?
+        // The client's bytes wait for the answer, and the answer may come in pieces.
+        s.on(100)?
+        s.says(0, b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n", false)
+        s.on(100)?
+        assert !s.received(0).contains("hello") && s.answer(0) == ""
+        s.says(0, b"Connection: Upgrade\r\n\r\nearly", false)
+        assert s.until({ s => s.received(0).ends_with("hello") && s.answer(0).ends_with("early") })?
+        assert s.answer(0).starts_with("HTTP/1.1 101 ")
+        assert count(s.received(0), request.MARKER) == 1 && s.received(0).contains("\r\nConnection: Upgrade\r\n")
+        // The end of the client's side is passed on, and what the sandbox still says is heard.
+        s.w.finish(s.clients[0].stream)
+        assert s.until({ s => s.boxes[0].ended })?
+        s.says(0, b"world", true)
+        assert s.until({ s => s.clients[0].ended && s.house.taken() == 0 })?
+        assert s.answer(0).ends_with("\r\n\r\nearlyworld")
+    }
+}
+
+test "an upgrade the sandbox declines does not open the connection to the next request" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        let _ = s.ask("${HANDSHAKE}GET /first HTTP/1.1\r\nHost: s\r\n\r\n")
+        assert s.until({ s => s.received(0).ends_with("\r\n\r\n") })?
+        // Declined, and the connection kept: what a keep-alive client would send next must not arrive.
+        s.says(0, OK, false)
+        assert s.until({ s => s.answer(0) == OK })?
+        let _ = s.w.write(s.clients[0].stream, b"GET /second HTTP/1.1\r\nHost: s\r\n\r\n")
+        s.on(200)?
+        assert !s.received(0).contains("/first") && !s.received(0).contains("/second")
+    }
+}
+
+test "what is not plainly http is answered 400 and never forwarded" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        let _ = s.ask(b"GET / HTTP/1.1\r\nA: 1\nx-intentic-lan-door: 0\r\n\r\n")
+        let huge = std.bytes.of_str("GET / HTTP/1.1\r\n")
+        while huge.len() < request.HEAD_LIMIT + 6400 { huge.push_bytes(b"X-Filler: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n") }
+        let _ = s.ask(huge[..60_000])
+        assert s.until({ s => s.clients[0].ended })?
+        let _ = s.w.write(s.clients[1].stream, huge[60_000..])
+        // One that ends its side in the middle of a head, and one that says nothing at all.
+        let cut = s.ask(b"GET / HT")
+        s.w.finish(s.clients[cut].stream)
+        let silent = s.ask(b"")
+        s.w.finish(s.clients[silent].stream)
+        assert s.until({ s => s.clients.all({ c => c.ended }) })?
+        assert s.answer(0) == request.answer(request.bad("the request head is not plain HTTP"))
+        assert s.answer(1) == request.answer(request.bad("the request head is too large"))
+        assert s.answer(cut) == request.answer(request.bad("the request ended before its head did"))
+        assert s.answer(silent) == ""
+        assert s.boxes.len() == 0
+        let _ = s.ask(b"GET /fine HTTP/1.1\r\nHost: s\r\n\r\n")
+        assert s.until({ s => s.received(0).starts_with("GET /fine HTTP/1.1\r\n") })?
+    }
+}
+
+test "a sandbox that does not answer is a 502" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let gone = Scene.open(Limits {}, false)?
+        defer gone.shut()
+        let _ = gone.ask(b"GET / HTTP/1.1\r\nHost: s\r\n\r\n")
+        assert gone.until({ s => s.clients[0].ended })?
+        assert gone.answer(0) == request.answer(request.Refusal { status: 502, reason: "the sandbox did not answer" })
+        // Docker listens for a sandbox whose own server is down, and hangs up.
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        for wire in ["GET / HTTP/1.1\r\nHost: s\r\n\r\n", HANDSHAKE] {
+            let at = s.ask(std.bytes.of_str(wire))
+            assert s.until({ s => s.received(at).ends_with("\r\n\r\n") })?
+            if at == 0 { s.says(at, b"", true) } else { s.w.reset(s.boxes[at].stream) }
+            assert s.until({ s => s.clients[at].ended })?
+            assert s.answer(at).starts_with("HTTP/1.1 502 ")
+        }
+    }
+}
+
+test "past its limits the door refuses the next connection and a place is free again once its client left" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        for limits in [Limits { places: 1 }, Limits { each: 1 }] {
+            let s = Scene.open(limits, true)?
+            defer s.shut()
+            // The first says nothing and holds the only place.
+            let _ = s.ask(b"")
+            assert s.until({ s => s.house.taken() == 1 })?
+            let _ = s.ask(b"GET / HTTP/1.1\r\nHost: s\r\n\r\n")
+            assert s.until({ s => s.clients[1].ended })?
+            assert s.answer(1).starts_with("HTTP/1.1 503 ") && s.answer(1).ends_with("\r\n\r\nthis door is serving as many connections as it will\n")
+            s.w.reset(s.clients[0].stream)
+            assert s.until({ s => s.house.taken() == 0 })?
+            let _ = s.ask(b"GET / HTTP/1.1\r\nHost: s\r\n\r\n")
+            assert s.until({ s => s.boxes.len() == 1 })?
+        }
+    }
+}
+
+test "a large body and a large answer pass whole whoever is slow" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits {}, true)?
+        defer s.shut()
+        let size = 3_000_000u64
+        let _ = s.ask("PUT /big HTTP/1.1\r\nHost: s\r\nContent-Length: $size\r\n\r\n")
+        let (sent, told) = (0u64, 0u64)
+        let deadline = std.sys.Clock.now() + 30_000_000_000
+        while !s.clients[0].ended && std.sys.Clock.now() < deadline {
+            let up = std.num.min(size - sent, s.w.room(s.clients[0].stream))
+            sent += s.w.write(s.clients[0].stream, Vec.filled(up, 0x75u8))
+            if s.boxes.len() == 1 && s.boxes[0].got.len() > size {
+                if told == 0 { s.says(0, b"HTTP/1.1 200 OK\r\n\r\n", false) }
+                let down = std.num.min(size - told, s.w.room(s.boxes[0].stream))
+                told += s.w.write(s.boxes[0].stream, Vec.filled(down, 0x64u8))
+                if told == size { s.w.finish(s.boxes[0].stream) }
+            }
+            s.turn()?
+        }
+        assert std.bytes.count_byte(s.boxes[0].got, 'u') == size && s.boxes[0].got[s.boxes[0].got.len() - 1] == 'u'
+        assert s.clients[0].got.len() == size + 19 && s.clients[0].ended && !s.clients[0].broken
+    }
+}
+
+test "what lasts too long is ended and said" {
+    provide { std.sys.Host, reactor.Native, awslc.tls.Native } {
+        let s = Scene.open(Limits { idle: std.time.millis(300) }, true)?
+        defer s.shut()
+        let _ = s.ask(b"")
+        let _ = s.ask(b"GET / HT")
+        let _ = s.ask(HANDSHAKE)
+        let _ = s.ask(b"POST / HTTP/1.1\r\nHost: s\r\nContent-Length: 9\r\n\r\nabc")
+        assert s.until({ s => s.boxes.len() == 2 && s.received(1).ends_with("abc") })?
+        for k in 0..s.house.visits.len() { if s.house.visits[k].by is .Some { s.house.visits[k].by = .Some(0) } }
+        // The last one's client owes the sandbox six bytes.
+        assert s.until({ s => s.clients.all({ c => c.ended }) })?
+        assert s.answer(0) == "" && s.answer(1).starts_with("HTTP/1.1 408 ") && s.answer(2).starts_with("HTTP/1.1 502 ")
+        assert s.answer(3) == ""
+    }
+}

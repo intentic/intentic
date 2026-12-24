@@ -1,0 +1,307 @@
+/// HTTP/2 on a stream. Each request on the connection becomes a stream of its own that carries one exchange and is over
+/// with it, so a program answers it like any other and does not see which version it came by.
+///
+/// As with yamux the bytes go straight between the connection and the streams inside it, so this part belongs to the loop
+/// and not to a layer.
+namespace reactor
+
+/// Serves HTTP/2 on the stream from here on, for a client that is known to speak it: ALPN said `h2`.
+///
+/// Every request comes as `Request` on a stream of its own, under the connection's name. After `Exchanged` that stream
+/// closes; the connection closes by itself, and takes what is still under way with it.
+pub fn Loop.serve_http2<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, options: http2.ServerOptions) {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].pile[0].open_http2(http2.Session.serve(options, l.config.stream_bytes, l.now))
+    l.begin(k)
+}
+
+/// Serves whichever HTTP the client begins with: a door for both, with TLS under it or without.
+pub fn Loop.serve_any_http<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, stream: Stream, one: http1.ServerOptions, two: http2.ServerOptions,
+) {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].pile[0].offer_http(one, two, l.now)
+    l.begin(k)
+}
+
+/// Speaks HTTP/2 to the server at the other end. `open_stream` makes a stream for each exchange, and `ask` asks on it.
+pub fn Loop.speak_http2<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, options: http2.ClientOptions) {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].pile[0].open_http2(http2.Session.speak(options, l.config.stream_bytes, l.now))
+    l.begin(k)
+}
+
+/// The connection an HTTP/2 exchange is on. For any other stream that is the stream itself.
+pub fn Loop.connection_of<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Stream {
+    let .Some(k) = l.find_input(stream) else { return stream }
+    if l.connection_at(k) is .Some(_) { l.entries[k].carrier ?? stream } else { stream }
+}
+
+/// Whether the connection on `k` is a client's that takes one more exchange, and then the stream for it.
+fn Loop.open_exchange<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, at: u64, who: T) -> Option<Stream> {
+    if !l.entries[k].pile[0].layers[at].http2[0].may_open() { return .None }
+    let flow: u32 = l.entries[k].pile[0].layers[at].http2[0].reserve()
+    let room: u64 = l.entries[k].pile[0].layers[at].http2[0].room_of(flow)
+    let stream: Stream = l.enter(Pile.exchange(http2.Exchange.asking(), room), who)
+    l.entries[k].pile[0].layers[at].http2[0].rename(flow, stream)
+    l.settle_in(stream, k, flow)
+    .Some(stream)
+}
+
+priv fn Loop.settle_in<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, k: u64, flow: u32) {
+    l.entries[stream.index.to_u64()].carrier = .Some(l.stream_at(k))
+    l.entries[stream.index.to_u64()].flow = flow
+}
+
+/// Where an exchange's connection is: the entry, and the layer in it.
+fn Loop.connection_at<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, child: u64) -> Option<(u64, u64)> {
+    let .Some(carrier) = l.entries[child].carrier else { return .None }
+    let .Some(k) = l.find_input(carrier) else { return .None }
+    if l.entries[k].pile[0].layers.len() == 0 { return .None }
+    let at: u64 = l.entries[k].pile[0].top()
+    if at > 0 && l.entries[k].pile[0].layers[at].http2.len() > 0 && l.entries[k].pile[0].layers[at].http2[0].is_named(l.entries[child].flow, l.stream_at(child)) {
+        .Some((k, at))
+    } else {
+        .None
+    }
+}
+
+/// A request that has arrived and has not been told yet.
+priv struct Fresh { stream: Stream, request: http1.Request }
+
+/// Runs a connection: hands each exchange what came for it, and gives the ones that wait their turn to send.
+fn Loop.step_http2<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, at: u64, mut events: Vec<Event<T, M>>) needs { System } {
+    let session: Vec<http2.Session> = std.mem.take(mut l.entries[k].pile[0].layers[at].http2)
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    if !session[0].is_over() {
+        let ended: Option<End> = l.hear_http2(k, mut session[0], mut below, mut events)
+        if ended is .None && !(below.came is .Open) { ended = .Some(below.came) }
+        if ended is .None && !(l.entries[k].pile[0].layers[at].duplex.went is .Open) {
+            // The program let go of the connection. What carries it may have said why already, and then nothing follows that.
+            if below.went is .Open { session[0].go_away(http2.NO_ERROR, mut below.output) }
+            ended = .Some(.Finished)
+        }
+        if ended is .None && !session[0].tick(mut below.output, l.now) {
+            session[0].go_away(http2.NO_ERROR, mut below.output)
+            ended = .Some(.Broken { cause: .TimedOut })
+        }
+        if ended is .None && session[0].is_through() {
+            session[0].go_away(http2.NO_ERROR, mut below.output)
+            ended = .Some(if session[0].reason() is .Some(code) { .Broken { cause: .Reset { code: code.to_u64() } } } else { .Finished })
+        }
+        if ended is .Some(end) {
+            l.end_http2(k, at, mut session[0], end)
+            below.finish()
+        } else {
+            session[0].widen_all(mut below.output)
+            if below.output.len() < below.output_limit {
+                for stream in session[0].next_in_line(below.output_limit - below.output.len()) {
+                    if l.find_input(stream) is .Some(child) { l.queue_up(child) }
+                }
+                // They may all have nothing to send any more, and then only this brings the turn to whoever is behind them.
+                if session[0].is_awaited() { l.queue_up(k) }
+            }
+        }
+    }
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.entries[k].pile[0].layers[at].http2 = move session
+}
+
+/// Reads what arrived on a connection. Says how it ends when the client broke the protocol.
+priv fn Loop.hear_http2<T: Copy + std.Storable, M: std.Portable>(
+    mut l: Loop<T, M>, k: u64, mut session: http2.Session, mut below: Duplex, mut events: Vec<Event<T, M>>,
+) -> Option<End> needs { System } {
+    let now: u64 = l.now
+    let limit: u64 = below.output_limit
+    // Requests are told once all that has arrived is read, and one that was taken back by then is not told at all.
+    let fresh: Vec<Fresh> = []
+    let ended: Option<End> = .None
+    loop {
+        let sign: http2.Sign = try {
+            let .Some(found) = session.read(mut below.input, mut below.output, limit, now)? else { break }
+            found
+        } catch {
+            http2.Violation { code } => {
+                session.go_away(code, mut below.output)
+                ended = .Some(.Broken { cause: .Malformed })
+                break
+            },
+        }
+        match move sign {
+            .Request { flow, request } => {
+                let who: T = l.entries[k].who
+                let stream: Stream = l.enter(Pile.exchange(http2.Exchange.asked(request), session.room_of(flow)), who)
+                session.rename(flow, stream)
+                l.settle_in(stream, k, flow)
+                if request.body is .Empty { l.entries[stream.index.to_u64()].pile[0].layers[0].duplex.end() }
+                fresh.push(Fresh { stream, request })
+            },
+            .Response { flow, response } => if l.find_input(session.name_of(flow)) is .Some(child) {
+                l.entries[child].pile[0].layers[0].exchange[0].hear_answer(response.status)
+                let plain: bool = l.entries[child].pile[0].layers[0].exchange[0].is_plain()
+                // A tunnel that was refused has nothing to carry.
+                if !plain && !l.entries[child].pile[0].layers[0].exchange[0].may_write_on() { l.entries[child].pile[0].layers[0].duplex.finish() }
+                if response.body is .Empty {
+                    l.entries[child].pile[0].layers[0].duplex.end()
+                    l.know_end(child)
+                }
+                if l.entries[child].leaving is .No { events.push(.Response { who: l.entries[child].who, stream: l.stream_at(child), response: move response }) }
+                l.queue_up(child)
+            },
+            .Data { flow, count } => if l.find_input(session.name_of(flow)) is .Some(child) {
+                let _ = below.input.move_to(mut l.entries[child].pile[0].layers[0].duplex.input, count)
+                l.entries[child].moved_at = now
+                l.queue_up(child)
+            } else {
+                below.input.skip(count)
+            },
+            .Ended { flow } => if l.find_input(session.name_of(flow)) is .Some(child) {
+                l.entries[child].pile[0].layers[0].duplex.end()
+                l.queue_up(child)
+            },
+            .Reset { flow, cause } => {
+                let name: Stream = session.name_of(flow)
+                session.release(flow, http2.NO_ERROR, mut below.output)
+                l.lose(name.index.to_u64(), cause)
+            },
+            .Satisfied { flow } => if l.find_input(session.name_of(flow)) is .Some(child) {
+                l.entries[child].pile[0].layers[0].duplex.leave()
+                l.queue_up(child)
+            },
+            .Widened { flow } => if l.find_input(session.name_of(flow)) is .Some(child) { l.queue_up(child) },
+            .AllWidened => for stream in session.names() {
+                if l.find_input(stream) is .Some(child) { l.queue_up(child) }
+            },
+        }
+    }
+    for one in move fresh {
+        let Fresh { stream, request } = move one
+        let child: u64 = stream.index.to_u64()
+        if l.entries[child].carrier is .None {
+            // Nobody heard of it, so nobody has to hear that it is gone.
+            l.release(child)
+            continue
+        }
+        if request.body is .Empty { l.know_end(child) }
+        if request.headers.has("expect") { l.expecting.push(child.to_u32()) }
+        events.push(.Request { who: l.entries[child].who, stream, request: move request })
+    }
+    ended
+}
+
+/// The connection is over, and no exchange outlives it.
+priv fn Loop.end_http2<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, at: u64, mut session: http2.Session, end: End) {
+    for stream in session.names() { l.lose(stream.index.to_u64(), if end is .Broken { cause } { cause } else { .Uncarried }) }
+    session.shut()
+    l.entries[k].pile[0].layers[at].duplex.end_seen = true
+    if end is .Broken { cause } {
+        l.entries[k].pile[0].layers[at].duplex.break_off(cause)
+    } else {
+        l.entries[k].pile[0].layers[at].duplex.end()
+        l.entries[k].pile[0].layers[at].duplex.leave()
+    }
+    l.entries[k].pile[0].layers[at].duplex.sent_end = true
+}
+
+/// Sends what an exchange has, one frame at a time: whoever has more goes to the back of the queue, so that all of them get
+/// on at the same pace.
+fn Loop.flush_exchange<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64) {
+    let .Some((k, at)) = l.connection_at(child) else { return }
+    let flow: u32 = l.entries[child].flow
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    let inside: Duplex = std.mem.replace(mut l.entries[child].pile[0].layers[0].duplex, Duplex.new())
+    let exchange: http2.Exchange = l.entries[child].pile[0].layers[0].exchange[0]
+    l.entries[k].pile[0].layers[at].http2[0].widen(flow, inside.input.len(), mut below.output)
+    l.entries[k].pile[0].layers[at].http2[0].widen_all(mut below.output)
+    let before: u64 = inside.output.len()
+    let sent: http2.Sent = l.entries[k].pile[0].layers[at].http2[0].send(flow, mut exchange, mut inside, below.output_limit, mut below.output)
+    if inside.output.len() < before { l.entries[child].moved_at = l.now }
+    match sent {
+        .Nothing | .Ended => (),
+        .More => l.queue_up(child),
+        .Held => l.entries[k].pile[0].layers[at].http2[0].wait_for_room(flow),
+        .Cut { cause } => {
+            inside.break_off(cause)
+            inside.sent_end = true
+        },
+    }
+    if exchange.is_unasked() && inside.went is .Broken { cause } {
+        // Given up before anything was asked, so there is nobody to tell.
+        inside.break_off(cause)
+        inside.sent_end = true
+    }
+    if l.entries[k].pile[0].layers[at].http2[0].has_said_end(flow) && !inside.sent_end {
+        inside.output.clear()
+        inside.finish()
+        inside.sent_end = true
+        // An answer given before the whole request was read: the client is told to stop, and what is here is thrown away.
+        if l.entries[k].pile[0].layers[at].http2[0].is_server() && !exchange.is_plain() {
+            l.entries[k].pile[0].layers[at].http2[0].reset(flow, http2.NO_ERROR, mut below.output)
+            inside.input.clear()
+            inside.end()
+            inside.end_seen = true
+        }
+    }
+    if !below.output.is_empty() { l.queue_up(k) }
+    l.entries[child].pile[0].layers[0].exchange[0] = exchange
+    l.entries[child].pile[0].layers[0].duplex = move inside
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+}
+
+/// The loop is through with an exchange. If the connection still has it, the peer is told not to send any more.
+fn Loop.leave_http2<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64, k: u64, at: u64) {
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    let cause: Cause = l.entries[child].pile[0].layers[0].duplex.broken() ?? .Cancelled
+    let code: u32 = l.entries[k].pile[0].layers[at].http2[0].code_of(cause)
+    l.entries[k].pile[0].layers[at].http2[0].release(l.entries[child].flow, code, mut below.output)
+    l.entries[k].pile[0].layers[at].http2[0].widen_all(mut below.output)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    // It may have been what a connection that ends was waiting for.
+    l.queue_up(k)
+}
+
+// What `ask`, `respond` and the like come to for an exchange (web.blood).
+
+fn Loop.ask_inside<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64, request: http1.Request) -> bool {
+    let .Some((k, at)) = l.connection_at(child) else { return false }
+    let exchange: http2.Exchange = l.entries[child].pile[0].layers[0].exchange[0]
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    let asked: Option<bool> = l.entries[k].pile[0].layers[at].http2[0].ask(l.entries[child].flow, mut exchange, request, mut below.output)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.entries[child].pile[0].layers[0].exchange[0] = exchange
+    let .Some(whole) = asked else { return false }
+    if whole { l.entries[child].pile[0].layers[0].duplex.finish() }
+    l.begin(child)
+    true
+}
+
+fn Loop.respond_inside<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64, response: http1.Response) -> bool {
+    let .Some((k, at)) = l.connection_at(child) else { return false }
+    let exchange: http2.Exchange = l.entries[child].pile[0].layers[0].exchange[0]
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    let answered: http1.Answered = l.entries[k].pile[0].layers[at].http2[0].answer(l.entries[child].flow, mut exchange, response, l.date, mut below.output)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.entries[child].pile[0].layers[0].exchange[0] = exchange
+    if answered is .Ignored { return false }
+    if answered is .Whole { l.entries[child].pile[0].layers[0].duplex.finish() }
+    l.queue_up(child)
+    true
+}
+
+fn Loop.proceed_inside<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, child: u64) {
+    let .Some((k, at)) = l.connection_at(child) else { return }
+    let exchange: http2.Exchange = l.entries[child].pile[0].layers[0].exchange[0]
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    l.entries[k].pile[0].layers[at].http2[0].proceed(l.entries[child].flow, mut exchange, mut below.output)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.entries[child].pile[0].layers[0].exchange[0] = exchange
+    l.queue_up(child)
+}
+
+fn Loop.retire_http2<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64, at: u64) {
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    l.entries[k].pile[0].layers[at].http2[0].retire(mut below.output, l.now)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.queue_up(k)
+    l.set_limit(k)
+}

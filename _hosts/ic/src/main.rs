@@ -57,6 +57,8 @@ mod tty;
 mod ui;
 mod uninstall;
 mod util;
+#[cfg(test)]
+mod world;
 
 use clap::{ArgGroup, Parser, Subcommand, ValueEnum};
 
@@ -855,7 +857,7 @@ enum SandboxCommand {
     /// Run a sandbox on this device and expose it to your browser (the setup one-liner's flow)
     Connect {
         /// The short-lived code from the setup command (or SETUP_CODE / CONNECT_TOKEN env)
-        #[arg(env = "SETUP_CODE")]
+        #[arg(env = "SETUP_CODE", hide_env_values = true)]
         setup_code: Option<String>,
         /// Start without prompting even if other sandboxes are already running
         #[arg(short = 'y', long = "yes", alias = "force")]
@@ -1452,7 +1454,12 @@ enum SandboxCommand {
         slug: Option<String>,
         /// The code your browser's recovery panel put in the command, so this run reports back to that page (or
         /// FIX_CODE env); it names the sandbox, too
-        #[arg(long, env = "FIX_CODE", allow_hyphen_values = true)]
+        #[arg(
+            long,
+            env = "FIX_CODE",
+            hide_env_values = true,
+            allow_hyphen_values = true
+        )]
         code: Option<String>,
         /// Unattended (the machine agent): apply only the fixes that are safe unasked, ask nothing, and report the
         /// rest
@@ -1636,7 +1643,7 @@ enum RunnerCommand {
         /// The parent sandbox's public URL — where the runner dials in
         parent_url: String,
         /// The single-use pairing the parent minted (or RUNNER_PAIR_TOKEN env)
-        #[arg(long = "pair", env = "RUNNER_PAIR_TOKEN")]
+        #[arg(long = "pair", env = "RUNNER_PAIR_TOKEN", hide_env_values = true)]
         pair_token: String,
         /// A name for the runner (defaults to a generated one)
         #[arg(long)]

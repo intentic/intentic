@@ -1,0 +1,309 @@
+namespace ic.engine.fetch
+
+const CACHE: str = "/home/pat/.intentic/engine-cache"
+
+priv fn body_of(len: u64) -> Vec<u8> {
+    let body: Vec<u8> = []
+    for i in 0..len { body.push((i % 251).to_u8()) }
+    body
+}
+
+/// This account's cache with nothing in it.
+priv fn at_home() needs { std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Env.Test.set("HOME", "/home/pat")
+    std.sys.Env.Test.set("USERPROFILE", "/home/pat")
+    std.sys.Fs.make_dir_all(CACHE)?
+}
+
+priv fn holds(name: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    ic.files.write(ic.files.join(CACHE, name), bytes)?
+}
+
+priv fn part(url: str, sha256: str) -> Part { Part { url: url.clone(), name: "it.bin", sha256: .Some(sha256.clone()), bytes: 0 } }
+
+/// A server that takes ranges, asked for all of `body`.
+priv fn whole(url: str, body: Vec<u8>) needs { fetch.StubControl } {
+    let headers = [("content-length", "${body.len()}"), ("accept-ranges", "bytes")]
+    fetch.Http.Stub.on(.Get, url, fetch.Canned { headers: headers.to_vec(), body: body.clone() })
+}
+
+test "a part goes on only when something vouches for it" {
+    assert fetch.resume_from(100, .Some("\"abc\""), false) == (100, .Some("\"abc\""))
+    assert fetch.resume_from(100, .None, true) == (100, .None)
+    assert fetch.resume_from(100, .None, false) == (0, .None)
+}
+
+test "the downloads of earlier engines go and the pinned ones stay" {
+    provide { ic.fake.Quiet, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        let day: u64 = 86_400
+        std.sys.Clock.sleep(std.time.seconds(1000 * 86_400))
+        let put: Vec<(str, u64)> = [
+            ("docker-cli-29.5.0.zip", 15),
+            ("docker-linux-29.5.0.tgz.part", 15),
+            ("docker-linux-29.5.0.tgz.part.validator", 15),
+            ("intentic-engine-1.1.0-x86_64.tar.gz", 15),
+            (ic.engine.pins.TARBALL_NAME, 400),
+            (ic.engine.pins.cli_zip_name(), 400),
+            ("lock", 400),
+            ("something-else.zip", 400),
+            // A newer ic beside this one fetched it for the install it is on.
+            ("docker-cli-99.0.0.zip", 1),
+        ]
+        for (name, days) in put {
+            holds(name, body_of(1000))?
+            aged(ic.files.join(CACHE, name), days * day)?
+        }
+        let unpacked = ic.files.join(CACHE, ic.engine.pins.CLI_EXTRACT)
+        std.sys.Fs.make_dir_all("$unpacked/docker")?
+        ic.files.write("$unpacked/docker/docker.exe", body_of(500))?
+        aged("$unpacked/docker", 15 * day)?
+        aged(unpacked, 15 * day)?
+
+        // A dry run only counts.
+        assert sweep(true) == 4500
+        assert ic.files.exists(ic.files.join(CACHE, "docker-cli-29.5.0.zip"))
+        assert sweep(false) == 4500
+        let left: Vec<str> = []
+        for entry in ic.files.list(CACHE) { left.push(entry.name.clone()) }
+        let want: Vec<str> = [
+            ic.engine.pins.TARBALL_NAME,
+            ic.engine.pins.cli_zip_name(),
+            "lock",
+            "something-else.zip",
+            "docker-cli-99.0.0.zip",
+        ]
+        left.sort()
+        want.sort()
+        assert left == want
+    }
+}
+
+/// `path` as if last written `seconds` ago.
+priv fn aged(path: str, seconds: u64) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let then = std.time.Timestamp { ns: std.sys.Clock.wall().ns - std.time.seconds(seconds.to_i64()).ns }
+    std.sys.Fs.set_times(path, .At(then), .At(then))?
+}
+
+test "nothing is swept while a fetch holds the cache" {
+    provide { ic.fake.Quiet, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        std.sys.Clock.sleep(std.time.seconds(1000 * 86_400))
+        holds("docker-cli-29.5.0.zip", body_of(10))?
+        aged(ic.files.join(CACHE, "docker-cli-29.5.0.zip"), 20 * 86_400)?
+        let held = std.sys.Fs.open(ic.files.join(CACHE, "lock"), .ReadWriteCreate)?
+        errdefer std.sys.Fs.close_quiet(move held)
+        std.sys.Fs.lock(held, .ExclusiveNonBlocking)?
+        assert sweep(false) == 0
+        std.sys.Fs.close_quiet(move held)
+        assert sweep(false) == 10
+    }
+}
+
+test "a resumed file that fails its digest is fetched again from nothing" {
+    provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        let url = "https://example.test/buildx.exe"
+        let body = body_of(80_000)
+        // A part of another version under the same name resumes into a file that is neither: the digest catches it, and the
+        // file comes again whole rather than failing every run after.
+        let rest = body[30_000..].to_vec()
+        fetch.Http.Stub.on(.Get, url, fetch.Canned {
+            status: 206,
+            headers: [("content-range", "bytes 30000-79999/80000"), ("content-length", "50000")],
+            body: rest,
+        })
+        whole(url, body.clone())
+        let into = ic.files.join(CACHE, "it.bin")
+        let other: Vec<u8> = []
+        for _ in 0..30_000 { other.push(0xAA) }
+        ic.files.write(fetch.part_of(into), other)?
+        let cancel = fetch.Cancel.new()
+        defer fetch.Cancel.release(move cancel)
+        get(part(url, ic.util.sha256_hex(body)), into, cancel, { _, _ => () })?
+        assert std.sys.Fs.read(into)? == body
+        let seen = fetch.Http.Stub.seen()
+        assert seen.len() == 2
+        assert range_of(seen[0]) == .Some("bytes=30000-")
+        assert range_of(seen[1]) is .None
+    }
+}
+
+priv fn range_of(seen: fetch.Seen) -> Option<str> {
+    for (name, value) in seen.headers { if std.text.eq_ignore_ascii_case(name, "range") { return .Some(value.clone()) } }
+    .None
+}
+
+test "a cached file that is not the pinned one is replaced" {
+    provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        let url = "https://example.test/cli.zip"
+        let body = body_of(10_000)
+        whole(url, body.clone())
+        holds("it.bin", "an older version")?
+        let into = ic.files.join(CACHE, "it.bin")
+        let cancel = fetch.Cancel.new()
+        defer fetch.Cancel.release(move cancel)
+        get(part(url, ic.util.sha256_hex(body)), into, cancel, { _, _ => () })?
+        assert std.sys.Fs.read(into)? == body
+        // And one that is stays, with nothing asked.
+        get(part(url, ic.util.sha256_hex(body)), into, cancel, { _, _ => () })?
+        assert fetch.Http.Stub.seen().len() == 1
+    }
+}
+
+test "a fresh download that fails its digest leaves nothing behind" {
+    provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        let url = "https://example.test/cli.zip"
+        whole(url, body_of(10_000))
+        let into = ic.files.join(CACHE, "it.bin")
+        let cancel = fetch.Cancel.new()
+        defer fetch.Cancel.release(move cancel)
+        let went = try get(part(url, ic.util.sha256_hex("something else")), into, cancel, { _, _ => () })
+        let .Err(why) = went else { assert false; return }
+        assert why.said.starts_with("sha256 mismatch for $into: got ")
+        assert !ic.files.exists(into) && !ic.files.exists(fetch.part_of(into))
+        // A fresh copy is not asked for twice.
+        assert fetch.Http.Stub.seen().len() == 1
+    }
+}
+
+test "a build with no version takes the release it is told and any other its own" {
+    provide { std.sys.Env.Test } {
+        let own = if ic.VERSION == "0.0.0" { "latest" } else { "v${ic.VERSION}" }
+        let place = "https://github.com/intentic/intentic/releases/download"
+        assert tarball_url() == "$place/$own/${ic.engine.pins.TARBALL_NAME}"
+        std.sys.Env.Test.set("IC_ENGINE_RELEASE_TAG", "v9.9.9")
+        let told = if ic.VERSION == "0.0.0" { "v9.9.9" } else { own }
+        assert tarball_url() == "$place/$told/${ic.engine.pins.TARBALL_NAME}"
+        std.sys.Env.Test.set("INTENTIC_ENGINE_URL", "https://example.test/engine.tar.gz")
+        assert tarball_url() == "https://example.test/engine.tar.gz"
+    }
+}
+
+test "a fetch takes the three files, over one bar" {
+    provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        std.sys.Env.Test.set("INTENTIC_ENGINE_URL", "https://example.test/engine.tar.gz")
+        whole("https://example.test/engine.tar.gz", body_of(1000))
+        whole(ic.engine.pins.DOCKER_CLI_URL, body_of(100))
+        whole(ic.engine.pins.DOCKER_BUILDX_WINDOWS_URL, body_of(10))
+        holds("${ic.engine.pins.TARBALL_NAME}.sha256", "${ic.util.sha256_hex(body_of(1000))}  engine.tar.gz\n")?
+        let told: Vec<(u64, u64)> = []
+        let went = try everything({ done, total => told.push((done, total)) })
+        // The two others are not the pinned ones, which the first of them already ends on.
+        let .Err(why) = went else { assert false; return }
+        assert why.said.starts_with("sha256 mismatch for ${ic.files.join(CACHE, ic.engine.pins.cli_zip_name())}: got ")
+        assert ic.files.exists(ic.files.join(CACHE, ic.engine.pins.TARBALL_NAME))
+        let total = ic.engine.pins.prefetch_total_bytes()
+        assert told[told.len() - 1] == (1100, total)
+        assert told.contains((1000, total))
+        // The lock is let go of whatever happened.
+        assert sweep(true) == 0
+        let again = std.sys.Fs.open(ic.files.join(CACHE, "lock"), .ReadWriteCreate)?
+        assert (try std.sys.Fs.lock(again, .ExclusiveNonBlocking)).is_ok()
+        std.sys.Fs.close_quiet(move again)
+    }
+}
+
+test "a tarball without a digest is taken as it is and one that is wrong is not" {
+    provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        std.sys.Env.Test.set("INTENTIC_ENGINE_URL", "https://example.test/engine.tar.gz")
+        whole("https://example.test/engine.tar.gz", body_of(1000))
+        let into = ic.files.join(CACHE, ic.engine.pins.TARBALL_NAME)
+        holds("${ic.engine.pins.TARBALL_NAME}.sha256", ic.util.sha256_hex("another"))?
+        let went = try everything({ _, _ => () })
+        let .Err(why) = went else { assert false; return }
+        assert why.said.starts_with("sha256 mismatch for $into: got ")
+        assert !ic.files.exists(into)
+        std.sys.Fs.remove("$into.sha256")?
+        let next = try everything({ _, _ => () })
+        let .Err(other) = next else { assert false; return }
+        // On to the CLI, which this network does not have.
+        assert other.said.contains("docker-29.9.0.zip") && ic.files.exists(into)
+    }
+}
+
+test "a tarball that is handed in takes the cached one's place whole" {
+    provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        holds(ic.engine.pins.TARBALL_NAME, "an older build")?
+        ic.files.write("/home/pat/build.tar.gz", "the build under test")?
+        std.sys.Env.Test.set("INTENTIC_ENGINE_TARBALL", "/home/pat/build.tar.gz")
+        whole(ic.engine.pins.DOCKER_CLI_URL, body_of(10))
+        let _stops_at_the_cli = try everything({ _, _ => () })
+        let into = ic.files.join(CACHE, ic.engine.pins.TARBALL_NAME)
+        assert ic.files.text(into) == .Some("the build under test")
+        assert !ic.files.exists("$into.handed-in")
+        assert fetch.Http.Stub.seen()[0].url == ic.engine.pins.DOCKER_CLI_URL
+    }
+}
+
+test "what an install downloads is what the cache does not hold" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        assert needed_bytes() == ic.engine.pins.prefetch_total_bytes()
+        at_home()?
+        assert needed_bytes() == ic.engine.pins.prefetch_total_bytes()
+        holds(ic.engine.pins.TARBALL_NAME, "")?
+        assert needed_bytes() == ic.engine.pins.DOCKER_CLI_ZIP_BYTES + ic.engine.pins.DOCKER_BUILDX_WINDOWS_BYTES
+        holds(ic.engine.pins.cli_zip_name(), "")?
+        holds("buildx-v0.38.0.windows-amd64.exe", "")?
+        assert needed_bytes() == 0
+    }
+}
+
+test "a fetch waits for the one that holds the cache and gives up after half an hour" {
+    provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        let held = std.sys.Fs.open(ic.files.join(CACHE, "lock"), .ReadWriteCreate)?
+        errdefer std.sys.Fs.close_quiet(move held)
+        std.sys.Fs.lock(held, .ExclusiveNonBlocking)?
+        holds("docker-cli-29.9.0.zip.part", body_of(500))?
+        let told: Vec<(u64, u64)> = []
+        let before = std.sys.Clock.now()
+        let went = try everything({ done, total => told.push((done, total)) })
+        let .Err(why) = went else { assert false; return }
+        assert why.said == "another ic has been downloading the engine for half an hour; try again later."
+        let waited = std.sys.Clock.now() - before
+        assert waited >= WAIT_FOR_OTHER.ns.to_u64() && waited < WAIT_FOR_OTHER.ns.to_u64() + 5_000_000_000
+        assert told[0] == (500, ic.engine.pins.prefetch_total_bytes())
+        assert told.len() > 800
+        std.sys.Fs.close_quiet(move held)
+    }
+}
+
+/// Release 1.468.0's own SHA256SUMS and its signature, as GitHub serves them.
+priv fn published() -> (Vec<u8>, Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = "_hosts/ic/src/engine/golden/release-1.468.0/SHA256SUMS"
+    (std.sys.Fs.read(at)?, std.sys.Fs.read("$at.sig")?)
+}
+
+test "engined is taken only as the release that this ic is of signs it" {
+    let (sums, signature) = provide { std.sys.SystemFs } { published()? }
+    let from = "https://github.com/intentic/intentic/releases/download/v1.468.0"
+    let cases = [
+        // That release is from before engined was published.
+        (sums.clone(), signature.clone(), "v1.468.0 publishes no ${ic.engine.pins.ENGINED_NAME}"),
+        (sums.clone(), b"<html>".to_vec(), "the SHA256SUMS of v1.468.0 is not signed by the release key: it is not a minisign signature"),
+        (b"other".to_vec(), signature.clone(), "the SHA256SUMS of v1.468.0 is not signed by the release key: the signature does not match the file"),
+    ]
+    for (listed, by, said) in cases {
+        provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+            at_home()?
+            std.sys.Env.Test.set("IC_ENGINE_RELEASE_TAG", "v1.468.0")
+            whole("$from/SHA256SUMS", listed.clone())
+            whole("$from/SHA256SUMS.sig", by.clone())
+            assert (try ensure_engined({ _, _ => () })).err() == .Some(ic.Fail { said: said.clone() })
+            assert fetch.Http.Stub.seen().len() == 2
+        }
+    }
+    // A build from source has no release to ask.
+    provide { ic.fake.Quiet, awslc.Native, fetch.Http.Stub, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        assert release() is .None
+        assert (try ensure_engined({ _, _ => () })) is .Err(_)
+        assert fetch.Http.Stub.seen().len() == 0
+    }
+}

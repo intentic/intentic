@@ -14,7 +14,7 @@ import { describeRetiredForm, frozenFormsBelowStateFloor } from "./lib/state-flo
 
 const FLOOR_FILE = "_sandbox/sandbox/src/store/evolution/state-floor.ts";
 const FORMS_FILE = "_sandbox/sandbox/src/store/generated/state-shapes.json";
-const SOURCES = ["*.ts", "*.mts", "*.cts", "*.js", "*.mjs", "*.cjs", "*.vue", "*.rs", "*.kt", "*.swift", "*.sh"];
+const SOURCES = ["*.ts", "*.mts", "*.cts", "*.js", "*.mjs", "*.cjs", "*.vue", "*.rs", "*.blood", "*.kt", "*.swift", "*.sh"];
 const OWN = new Set(["_tools/checks/state-floor.mjs", "_tools/checks/state-floor.test.mjs", "_tools/checks/lib/state-floor.mjs"]);
 const flag = process.argv.slice(2).find((arg) => arg.startsWith("--floor="));
 const proposed = flag?.slice("--floor=".length);

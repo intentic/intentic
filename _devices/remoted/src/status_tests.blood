@@ -1,0 +1,79 @@
+namespace remoted.status
+
+/// What stands in for a screen here.
+@derive(jsonx.Json, Copy)
+priv struct Screen { id: u32 }
+
+priv const NONE: [Screen; 0] = []
+
+priv fn fresh() -> Status { Status { version: "0.0.0", pid: 7 } }
+
+test "a line says every uplink and person in the agent's shape" {
+    let s: Status = fresh()
+    s.set_uplink("link-b", .Refused, 1, .Some("401"), 7)
+    s.set_uplink("link-a", .Up, 3, .None, 6)
+    s.person_joined(7, Person { uplink: "link-a", kind: .Terminal, session: "t-1", read_only: true, since: 1 })
+    s.set_terminals(2)
+    s.set_environments(["native", "wsl:Ubuntu"])
+    let uplinks: str = r#"[{"id":"link-a","state":"up","generation":3,"since":6},{"id":"link-b","state":"refused","generation":1,"since":7,"error":"401"}]"#
+    let people: str = r#"[{"uplink":"link-a","kind":"terminal","session":"t-1","readOnly":true,"since":1}]"#
+    let head: str = r#"{"type":"status","version":"0.0.0","pid":"#
+    let rest: str = r#""terminals":2,"environments":["native","wsl:Ubuntu"],"monitors":[{"id":4}],"paused":false,"listening":[],"watching":[]}"#
+    assert s.line([Screen { id: 4 }]) == "${head}7,\"uplinks\":${uplinks},\"people\":${people},${rest}"
+}
+
+priv fn capture(readers: [str]) -> Listening {
+    let all: Vec<Reader> = []
+    for uplink in readers { all.push(Reader { uplink: uplink.clone(), since: 6 }) }
+    Listening { source: "output", label: "Speakers (Realtek)", since: 5, readers: all }
+}
+
+test "a capture is listed with its readers while it runs, and keeps anything open" {
+    let s: Status = fresh()
+    s.set_listening("output", .Some(capture(["link-a", "link-b"])))
+    assert s.busy() && s.changed == 1
+    let said: str = r#""listening":[{"source":"output","label":"Speakers (Realtek)","since":5,"readers":[{"uplink":"link-a","since":6},{"uplink":"link-b","since":6}]}]"#
+    assert s.line(NONE).contains(said)
+    s.set_listening("output", .Some(capture(["link-a", "link-b"])))
+    assert s.changed == 1
+    s.set_listening("output", .None)
+    s.set_listening("output", .None)
+    assert s.changed == 2 && s.line(NONE).contains(r#""listening":[]"#) && !s.busy()
+}
+
+test "a camera is listed with its readers while it is captured, and keeps anything open" {
+    let s: Status = fresh()
+    let readers: Vec<Reader> = [Reader { uplink: "link-a", since: 6 }]
+    let camera: str = "asus-fhd-webcam-3f2a1c"
+    s.set_watching(camera, .Some(Watching { camera: camera.clone(), label: "ASUS FHD webcam", since: 5, readers }))
+    assert s.busy()
+    let said: str = r#""watching":[{"camera":"asus-fhd-webcam-3f2a1c","label":"ASUS FHD webcam","since":5,"readers":[{"uplink":"link-a","since":6}]}]"#
+    assert s.line(NONE).contains(said)
+    s.set_watching(camera, .None)
+    assert s.line(NONE).contains(r#""watching":[]"#) && !s.busy()
+}
+
+test "an uplink keeps its since while its state holds" {
+    let s: Status = fresh()
+    s.set_uplink("a", .Down, 1, .Some("one"), 100)
+    s.set_uplink("a", .Down, 1, .Some("two"), 200)
+    assert s.line(NONE).contains(r#"{"id":"a","state":"down","generation":1,"since":100,"error":"two"}"#)
+    s.set_uplink("a", .Down, 1, .Some("two"), 300)
+    assert s.changed == 2 && s.uplink_state("a") == .Some(.Down)
+    s.set_uplink("a", .Up, 1, .None, 400)
+    assert s.line(NONE).contains(r#""since":400}"#)
+    s.forget_uplink("a")
+    assert s.uplink_state("a") is .None && s.changed == 4
+}
+
+test "changes that land together are said as one line" {
+    let s: Status = fresh()
+    let l: Lines = Lines {}
+    assert l.is_due(s, 1000) && !l.is_due(s, 1001) && l.due() is .None
+    s.set_paused(true)
+    assert !l.is_due(s, 2000) && l.due() == .Some(2000 + SETTLE)
+    s.set_terminals(1)
+    // The first change says when: a stream of them cannot put the line off.
+    assert !l.is_due(s, 2000 + SETTLE - 1) && l.is_due(s, 2000 + SETTLE)
+    assert !l.is_due(s, 2000 + 2 * SETTLE) && l.due() is .None
+}

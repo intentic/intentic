@@ -1,5 +1,5 @@
 // Everything a browser sees of a sandbox's netd and of the edge in front of it, outside the daemon's oRPC contract. The
-// Rust crates are the definition (`browser-wire`, and `tunnel` for what the edge declares): their types arrive as
+// Blood packages are the definition (`browser-wire`, and `tunnel` for what the edge declares): their types arrive as
 // TypeScript in generated/, and every value here is held to the manifest they write beside it (wire-manifests.test.ts),
 // which contract.lock.json pins.
 
@@ -96,7 +96,7 @@ export const MEDIA_PACKED_QUERY = "packed";
 // The DataChannels a viewer opens on a peer connection straight to castd (browser-wire's RTC_CHANNELS), each with the
 // reliability it must be opened with: `media` (castd's JSON and video, in order, every one), `audio` (Opus packets, none
 // retransmitted, in any order), `input` (everything the viewer would send on the socket, in order, every one) and
-// `pointer` (where the pointer is, none retransmitted, in any order: only the newest counts). The Rust constant's
+// `pointer` (where the pointer is, none retransmitted, in any order: only the newest counts). The Blood constant's
 // comment holds the reasons.
 export const RTC_CHANNELS = {
     media: { ordered: true, maxRetransmits: null },

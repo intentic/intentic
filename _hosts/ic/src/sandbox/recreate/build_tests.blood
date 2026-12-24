@@ -1,0 +1,30 @@
+namespace ic.sandbox.recreate
+
+test "a sandbox with nothing approved stages an empty recipe and carries on" {
+    // The stock shape: no capability enabled, no file to copy.
+    assert overlay_outcome(false, false) == .Stock
+}
+
+test "a sandbox that has a recipe the copy cannot read stops the flow instead of stripping it" {
+    assert overlay_outcome(false, true) == .Lost
+}
+
+test "a copy that lands is built without a second opinion" {
+    // The evidence is only ever gathered for a copy that failed: a recipe approved and never built carries no stamp yet,
+    // and that FIRST rebuild after an approval is the one that must work.
+    assert overlay_outcome(true, false) == .Copied
+    assert overlay_outcome(true, true) == .Copied
+}
+
+test "the build a sandboxs container runs is pinned before its tag is rebuilt" {
+    let named = "sha256:694100c0598c0000"
+    // The live container, or the one a swap parked, runs what the tag names: that build is kept.
+    assert runs_build(named, [.Some("$named"), .None])
+    assert runs_build(named, [.Some("sha256:other"), .Some("$named")])
+    // A tag naming a build no container of this sandbox runs is the build's own business.
+    assert !runs_build(named, [.Some("sha256:other"), .None])
+    assert !runs_build(named, [.None, .None])
+    // Under the very tag an update's rollback pin gives it, which tidy knows as a pin of this sandbox.
+    assert rollback_env_tag("sandbox-0c785df85d3a", named)
+        == "intentic-sandbox-rollback-sandbox-0c785df85d3a:env-694100c0598c"
+}

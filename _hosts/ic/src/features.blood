@@ -1,0 +1,58 @@
+/// What this ic can be asked to do, said by ic itself. The machine agent advertises a device's optional ops in its
+/// facts (the contract's DeviceFeatureSchema), and a page offers only what works. It used to read them off each verb's
+/// `--help` (a flag listed is a feature had), which cannot say anything a flag does not: that a listing changed what it
+/// means, as `rollbackTargets` did on 2026-10-19 when it began to list only the ways back that can be reached. `ic
+/// features --json` is this list, and the agent asks it first, scraping help only for an ic from before this verb.
+/// golden/ic-features.json in the contract is this list, held there by both sides' tests.
+namespace ic.features
+
+/// Every optional op this ic implements, in the contract's words. A word is added here in the release that implements
+/// it, never sooner: an agent advertises exactly this.
+pub const FEATURES: [str; 15] = [
+    "reshape-later",
+    "set-shape",
+    "rollback-to",
+    "background-prepare",
+    "sleep",
+    // `sandbox list --json`'s `rollbackTargets` names only ways back a rollback can reach.
+    "reachable-ways-back",
+    // `ic sandbox egress`: a sandbox's egress policy set, shown and followed, and `egress` on list rows.
+    "egress",
+    // `ic sandbox move-out` / `move-in`: one sandbox moved to another of the owner's computers over one encrypted
+    // stream.
+    "sandbox-move",
+    // That stream agreed with hkem/1, X25519 + ML-KEM-1024 (ICMOVE2), and the classical ICMOVE1 gone: an ic with this
+    // word moves only to and from another that says it.
+    "sandbox-move-pq",
+    // The warm move: copied while the sandbox runs and stopped only for the changes since, `move-out --when-idle`, a
+    // move back sent as changes onto the copy kept here, and `ic sandbox moved`. Used only when both ics say it;
+    // otherwise the cold move.
+    "sandbox-move-warm",
+    // `ic sandbox apply <slug> <hash>`: an approved environment put into the running sandbox without a restart, when
+    // its new steps only add to the build it runs.
+    "live-apply",
+    // `ic sandbox backup --to <folder> [--all]`, `backups-in`, `backup-kit`, `backup-kit-open` and `lastBackup` on list
+    // rows.
+    "backup-drive",
+    // `ic sandbox backup-restore --create`: a sandbox made from the definition its backup carries, as itself.
+    "restore-create",
+    // `ic sandbox backup-delete <slug>`: the one backup this device keeps of a sandbox on its own disk deleted, and
+    // `backupBytes` on list rows, what it takes there.
+    "backup-delete",
+    // `INTENTIC_EVENTS=1`: every line as a typed event (ic-client/src/event.blood), so a reader asks for them only of an
+    // ic that has them.
+    "events",
+]
+
+/// The answer, as one JSON line.
+@derive(jsonx.Json)
+struct Answer { features: Vec<str> }
+
+/// `ic features [--json]`.
+pub fn run(as_json: bool) needs { ic.ui.Screen } {
+    if as_json {
+        ic.ui.Screen.line(jsonx.encode(Answer { features: FEATURES.to_vec() }))
+    } else {
+        for feature in FEATURES { ic.ui.Screen.line(feature) }
+    }
+}

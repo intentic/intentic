@@ -1,0 +1,218 @@
+/// Exact copies of what stood still, for the viewers that draw them: raw to one on this computer, packed tile by tile to one
+/// across a network. The capture loop chooses them and reads their pixels; the encode task sends them, in order with the
+/// frames before them. Times are the clock's nanoseconds.
+namespace cast.copies
+
+/// Viewers on this computer get a raw copy only while their round trip says the link is no network: a copy is the changed
+/// area's raw pixels, which a slower link would queue every frame behind.
+const LOSSLESS_MAX_RTT_MS: f64 = 20.0
+
+/// Whether a viewer takes raw copies now: it draws them, its picture has started, it keeps up, and its link is local.
+pub fn takes_raw(c: cast.viewer.Client) -> bool {
+    c.takes_video() && c.takes_raw() && c.stream == .Shows && c.rtt_ms() <= LOSSLESS_MAX_RTT_MS
+}
+
+/// Whether it takes packed ones: its picture has started, and it keeps up.
+pub fn takes_packed(c: cast.viewer.Client) -> bool { c.takes_video() && c.takes_packed() && c.stream == .Shows }
+
+/// The box of what is lossy for every viewer that takes raw copies now; None when each one's picture is exact.
+pub fn lossy_area(s: cast.hub.State) -> Option<cast.geometry.Rect> {
+    let all: Option<cast.geometry.Rect> = .None
+    for i in 0..s.clients.len() {
+        if !takes_raw(s.clients[i]) { continue }
+        let .Some(r) = s.clients[i].exact.lossy() else { continue }
+        all = match all {
+            .Some(a) => .Some(a.union(r)),
+            .None => .Some(r),
+        }
+    }
+    all
+}
+
+/// Whether every viewer's picture is exact in every block marked in `map`, so that sharpening them shows nobody anything.
+pub fn exact_for_all(hub: cast.hub.Hub, map: Vec<u8>) -> bool { hub.state.with({ mut s => s.exact_in(map) }) }
+
+priv fn cast.hub.State.exact_in(s: cast.hub.State, map: Vec<u8>) -> bool {
+    for i in 0..s.clients.len() {
+        if s.clients[i].takes_video() && !(s.clients[i].exacting() && s.clients[i].exact.exact_in(map)) { return false }
+    }
+    true
+}
+
+/// Part of the picture, read once the screen was still.
+pub struct ExactCopy {
+    pub rect: cast.geometry.Rect
+    pub pixels: Vec<u8>
+    pub captured: u64
+}
+
+/// Sends an exact copy to every viewer it makes exact somewhere, drawn after the last frame each was sent.
+pub fn send_raw(hub: cast.hub.Hub, move copy: ExactCopy) {
+    let ExactCopy { rect, pixels, captured } = move copy
+    let bytes: u64 = pixels.len()
+    let shared: std.sync.Shared<cast.message.Lossless> = std.sync.Shared.new(cast.message.Lossless { rect, captured, pixels })
+    let sent: u64 = hub.state.with({ mut s =>
+        let n: u64 = 0
+        for i in 0..s.clients.len() {
+            if !takes_raw(s.clients[i]) || !s.clients[i].exact.wants(rect) { continue }
+            let after: u32 = s.clients[i].exact.last_id
+            s.clients[i].exact.copied(rect)
+            s.clients[i].send(.Lossless { copy: shared.share(), after })
+            n += 1
+        }
+        n
+    })
+    std.sync.Shared.release(move shared)
+    if sent == 0 { return }
+    hub.count({ mut c =>
+        c.lossless += sent
+        c.lossless_bytes += sent * bytes
+    })
+    hub.tell()
+}
+
+/// What packed copies ask of the capture loop now.
+pub struct Plan {
+    pub tiles: Vec<cast.geometry.Rect>
+    /// When to look again, with nothing to copy yet.
+    pub again: Option<u64>
+}
+
+pub fn Plan.none() -> Plan { Plan { tiles: [], again: .None } }
+
+/// The sooner of two waits.
+pub fn sooner(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    let .Some(x) = a else { return b }
+    let .Some(y) = b else { return a }
+    .Some(std.num.min(x, y))
+}
+
+/// What the viewers across a network lack, and how much of it the narrowest of their links has room for.
+priv struct Lack {
+    due: Vec<u8>
+    room: Option<u64>
+    /// Some link has all it should.
+    full: bool
+    answering: Option<u64>
+    size: cast.geometry.Size
+    target_kbps: f64
+}
+
+/// The tiles to copy now for the viewers across a network: what some of them lacks an exact copy of and has been still, or
+/// is small enough to copy at once, as much of it as the narrowest of their links has room for.
+pub fn plan(hub: cast.hub.Hub, refiner: cast.refine.Refiner, packing: cast.pace.Packing, now: u64) -> Plan {
+    // The next copy waits for the last one's news, and wakes the loop as it brings it.
+    if packing.busy.load(.Acquire) { return Plan.none() }
+    let blocks: u64 = refiner.blocks()
+    let lack: Lack = hub.state.with({ mut s =>
+        let l: Lack = Lack {
+            due: Vec.filled(blocks, 0u8),
+            room: .None,
+            full: false,
+            answering: s.answering(now),
+            size: s.size,
+            target_kbps: s.target_kbps.to_f64(),
+        }
+        for i in 0..s.clients.len() {
+            if !takes_packed(s.clients[i]) || !s.clients[i].exact.wants_copy() { continue }
+            let left: u64 = s.clients[i].copies.room(l.target_kbps, now)
+            if left == 0 {
+                l.full = true
+                continue
+            }
+            s.clients[i].exact.add_due(mut l.due)
+            l.room = sooner(l.room, .Some(left))
+        }
+        l
+    })
+    // A full link's next answer wakes the loop; one that never comes is given up after a while.
+    let full: Option<u64> = if lack.full { .Some(cast.packed.LOST) } else { .None }
+    let .Some(room) = lack.room else { return Plan { tiles: [], again: full } }
+    let block: u64 = (cast.exact.BLOCK * cast.exact.BLOCK).to_u64()
+    let small: f64 = lack.target_kbps * cast.packed.SMALL_MS / 8.0
+    let due: Vec<u8> = lack.due.clone()
+    let still: Option<u64> = refiner.still(mut due, now, { n => packing.bytes(n * block) <= small })
+    let again: Option<u64> = sooner(still, full)
+    if lack.answering is .Some(left) && packing.bytes(due.count({ d => d != 0 }) * block) > small {
+        return Plan { tiles: [], again: sooner(again, .Some(left)) }
+    }
+    let px: u64 = (room.to_f64() / packing.bytes(1).max(1.0e-9)).to_u64()
+    Plan { tiles: cast.packed.tiles(due, refiner.columns, lack.size.w, lack.size.h, px), again }
+}
+
+/// Tiles of the picture, read once they were still.
+pub struct PackJob {
+    pub tiles: Vec<cast.geometry.Rect>
+    /// What `pixels` (BGRX) are of: the box around the tiles.
+    pub within: cast.geometry.Rect
+    pub pixels: Vec<u8>
+    pub captured: u64
+}
+
+priv struct Tile { rect: cast.geometry.Rect, png: Vec<u8> }
+
+/// Packs the tiles and sends each viewer across a network those it lacks an exact copy of, drawn after the last frame it was
+/// sent. A tile not worth its bytes stays video's.
+pub fn send_packed(hub: cast.hub.Hub, packing: cast.pace.Packing, job: PackJob) needs { std.sys.Clock } {
+    let from: u64 = std.sys.Clock.now()
+    let worth: Vec<Tile> = []
+    let photos: Vec<cast.geometry.Rect> = []
+    let px: u64 = 0
+    let bytes: u64 = 0
+    for rect in job.tiles {
+        let .Some(png) = cast.packed.png(job.pixels, job.within, rect) else {
+            photos.push(rect)
+            continue
+        }
+        px += rect.area()
+        bytes += png.len()
+        if cast.packed.worth(rect, png.len()) { worth.push(Tile { rect, png }) } else { photos.push(rect) }
+    }
+    packing.note(px, bytes)
+    let now: u64 = std.sys.Clock.now()
+    let sent: Sent = hub.state.with({ mut s =>
+        let target_kbps: f64 = s.target_kbps.to_f64()
+        let all: Sent = Sent { messages: 0, bytes: 0 }
+        for i in 0..s.clients.len() {
+            if !takes_packed(s.clients[i]) { continue }
+            let size: u64 = s.clients[i].copy_to(worth, photos, job.captured, target_kbps, now)
+            if size == 0 { continue }
+            all.messages += 1
+            all.bytes += size
+        }
+        all
+    })
+    hub.count({ mut c =>
+        c.pack_us += (now - from) / 1000
+        c.photo_tiles += photos.len()
+        c.packed += sent.messages
+        c.packed_bytes += sent.bytes
+    })
+    packing.busy.store(false, .Release)
+    // What it packed to, and what is still lossy, are what the next one is chosen by.
+    hub.wake()
+    if sent.messages > 0 { hub.tell() }
+}
+
+@derive(Copy)
+priv struct Sent { messages: u64, bytes: u64 }
+
+/// Sends a viewer the tiles it lacks, in one message; how many bytes that is, 0 when it lacks none.
+priv fn cast.viewer.Client.copy_to(mut c: cast.viewer.Client, worth: Vec<Tile>, photos: Vec<cast.geometry.Rect>, captured: u64,
+    target_kbps: f64, now: u64) -> u64 {
+    for rect in photos { c.exact.left(rect) }
+    let tiles: std.bytes.Bytes = std.bytes.Bytes.new()
+    for t in worth {
+        if !c.exact.wants(t.rect) { continue }
+        c.exact.copied(t.rect)
+        browser_wire.MediaTile.push(t.rect.to_wire(), t.png, mut tiles)
+    }
+    let size: u64 = tiles.len()
+    if size == 0 { return 0 }
+    let after: u32 = c.exact.last_id
+    c.copies.sent(after, size, now)
+    // The frames behind it wait for it on the link: that much of their delay is no queue of the bitrate's making.
+    let _ = c.delay.sent(size, target_kbps, now)
+    c.send(.Packed { copy: cast.message.Packed { captured, tiles: tiles.into_vec() }, after })
+    size
+}

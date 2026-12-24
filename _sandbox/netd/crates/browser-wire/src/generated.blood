@@ -1,0 +1,112 @@
+/// The files the TypeScript side reads this wire from, in `_shared/sandbox-contract/src/netd/generated/`: the types, and a
+/// manifest of every value and schema which the contract's lock (`contract-lock.ts`) pins, so that one that changes or goes
+/// away is a removal the lock flags.
+namespace browser_wire.generated
+
+priv fn catalog() -> jsonx.Catalog {
+    let c: jsonx.Catalog = jsonx.Catalog.new()
+    c.add<browser_wire.EdgeVerdict>()
+    c.add<browser_wire.SandboxVitals>()
+    c.add<browser_wire.TerminalClientMessage>()
+    c.add<browser_wire.TerminalServerMessage>()
+    c.add<browser_wire.BrowserViewClientMessage>()
+    c.add<browser_wire.BrowserViewServerMessage>()
+    c.add<browser_wire.BrowserMediaClientMessage>()
+    c.add<browser_wire.BrowserMediaServerMessage>()
+    c
+}
+
+/// `browser-wire.ts`.
+pub fn typescript() -> str { jsonx.ts(catalog(), "bigint") }
+
+/// `browser-wire.json`.
+pub fn manifest() -> str {
+    let c: jsonx.Catalog = catalog()
+    let channels: Vec<(str, std.json.Value)> = []
+    for channel in browser_wire.RTC_CHANNELS {
+        let how: std.json.Value = jsonx.object([
+            ("ordered", .Bool(channel.ordered)),
+            ("maxRetransmits", jsonx.to_value(channel.max_retransmits)),
+        ])
+        channels.push((channel.label.clone(), how))
+    }
+    jsonx.pretty(jsonx.object([
+        ("edge", jsonx.object([
+            ("verdictHeader", text(browser_wire.VERDICT_HEADER)),
+            ("verdicts", jsonx.json_schema(c, "EdgeVerdict")),
+        ])),
+        ("browserView", jsonx.object([
+            ("path", text(browser_wire.BROWSER_VIEW_PATH)),
+            ("frameTags", named<u8>(browser_wire.BROWSER_FRAME_TAGS)),
+            ("client", jsonx.json_schema(c, "BrowserViewClientMessage")),
+            ("server", jsonx.json_schema(c, "BrowserViewServerMessage")),
+        ])),
+        ("browserMedia", jsonx.object([
+            ("path", text(browser_wire.BROWSER_MEDIA_PATH)),
+            ("socketDir", text(browser_wire.BROWSER_MEDIA_SOCKET_DIR)),
+            ("headerLen", number(browser_wire.MEDIA_HEADER_LEN)),
+            ("kinds", named<u8>(browser_wire.MEDIA_KINDS)),
+            ("flags", named<u8>(browser_wire.MEDIA_FLAGS)),
+            ("clipLen", number(browser_wire.MEDIA_CLIP_LEN)),
+            ("losslessQuery", text(browser_wire.MEDIA_LOSSLESS_QUERY)),
+            ("packedQuery", text(browser_wire.MEDIA_PACKED_QUERY)),
+            ("listenerHeader", text(browser_wire.MEDIA_LISTENER_HEADER)),
+            ("loopback", text(browser_wire.MEDIA_LOOPBACK)),
+            ("rtcChannels", jsonx.object(channels)),
+            ("rtcMessageMax", number(browser_wire.RTC_MESSAGE_MAX)),
+            ("tokenGraceSeconds", number(browser_wire.MEDIA_TOKEN_GRACE_SECONDS)),
+            ("closeCodes", named<u16>(browser_wire.MEDIA_CLOSE_CODES)),
+            ("client", jsonx.json_schema(c, "BrowserMediaClientMessage")),
+            ("server", jsonx.json_schema(c, "BrowserMediaServerMessage")),
+        ])),
+        ("device", jsonx.object([
+            ("mediaPath", text(browser_wire.DEVICE_MEDIA_PATH)),
+            ("terminalPath", text(browser_wire.DEVICE_TERMINAL_PATH)),
+            ("uplinkPath", text(browser_wire.DEVICE_UPLINK_PATH)),
+            ("header", text(browser_wire.DEVICE_HEADER)),
+            ("mediaUpstream", text(browser_wire.DEVICE_MEDIA_UPSTREAM)),
+            ("terminalUpstream", text(browser_wire.DEVICE_TERMINAL_UPSTREAM)),
+            ("socketDir", text(browser_wire.DEVICE_SOCKET_DIR)),
+            ("closeCodes", jsonx.object([
+                ("displaced", number(browser_wire.DEVICE_UPLINK_DISPLACED.to_u64())),
+                ("withdrawn", number(browser_wire.DEVICE_UPLINK_WITHDRAWN.to_u64())),
+            ])),
+        ])),
+        ("runner", jsonx.object([
+            ("uplinkPath", text(browser_wire.RUNNER_UPLINK_PATH)),
+            ("header", text(browser_wire.RUNNER_HEADER)),
+            ("viewPath", text(browser_wire.RUNNER_VIEW_PATH)),
+            ("viewTicket", text(browser_wire.RUNNER_VIEW_TICKET)),
+            ("closeCodes", jsonx.object([
+                ("displaced", number(browser_wire.RUNNER_UPLINK_DISPLACED.to_u64())),
+                ("withdrawn", number(browser_wire.RUNNER_UPLINK_WITHDRAWN.to_u64())),
+            ])),
+        ])),
+        ("terminal", jsonx.object([
+            ("path", text(browser_wire.TERMINAL_PATH)),
+            ("upgrade", text(browser_wire.TERMINAL_UPGRADE)),
+            ("client", jsonx.json_schema(c, "TerminalClientMessage")),
+            ("server", jsonx.json_schema(c, "TerminalServerMessage")),
+        ])),
+        ("vitals", jsonx.object([
+            ("path", text(browser_wire.VITALS_PATH)),
+            ("file", text(browser_wire.VITALS_FILE)),
+            ("body", jsonx.json_schema(c, "SandboxVitals")),
+        ])),
+        ("webTransport", jsonx.object([
+            ("path", text(browser_wire.WEBTRANSPORT_PATH)),
+            ("alpn", text(browser_wire.H3_ALPN)),
+        ])),
+    ]))
+}
+
+priv fn text(x: str) -> std.json.Value { .Str(x.clone()) }
+
+priv fn number(x: u64) -> std.json.Value { .from_u64(x) }
+
+/// A table of names as an object.
+priv fn named<T: jsonx.Json>(table: [(str, T)]) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = []
+    for (name, value) in table { fields.push((name.clone(), jsonx.to_value(value))) }
+    jsonx.object(fields)
+}

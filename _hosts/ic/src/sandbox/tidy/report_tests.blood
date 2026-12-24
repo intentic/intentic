@@ -1,0 +1,28 @@
+namespace ic.sandbox.tidy
+
+test "the build cache row says what went or why nothing did" {
+    assert build_cache_row(.Reclaimed { bytes: 0 }, false) is .None
+    assert build_cache_row(.Reclaimed { bytes: 0 }, true) is .None
+    let rule = "no build has used in 7 days (30 for cache mounts), or past 40.0 GB least recently used first"
+    assert build_cache_row(.Reclaimed { bytes: 29_280_000_000 }, false) == .Some((.Ok, "removed 29.3 GB $rule"))
+    assert build_cache_row(.Reclaimed { bytes: 29_280_000_000 }, true) == .Some((.Ok, "would remove about 29.3 GB $rule"))
+    let missing = BuildCache.Skipped { why: "docker buildx is not installed" }
+    assert build_cache_row(missing, true) == .Some((.Skip, "not measured: docker buildx is not installed"))
+    assert build_cache_row(missing, false) == .Some((.Skip, "not pruned: docker buildx is not installed"))
+    // What a prune that took nothing prints reads as nothing taken, so the row stays out.
+    assert ic.docker.reclaimed("Total:\t0B") == .Some(0)
+}
+
+test "the json answer carries the build cache and why it was skipped" {
+    let some = answer(Tally { build_cache: .Reclaimed { bytes: 1_500_000_000 } }, false, [])
+    assert ic.json.find(some, "/buildCache") == .Some(ic.fake.json(
+        r#"{"bytes":1500000000,"cacheMountUnusedForHours":720,"keptBytes":40000000000,"unusedForHours":168}"#,
+    ))
+    let none = answer(Tally { build_cache: .Skipped { why: "docker gave no reason" } }, true, [])
+    assert ic.json.count(none, "/buildCache/bytes") == .Some(0)
+    assert ic.json.text(none, "/buildCache/skipped") == .Some("docker gave no reason")
+    // Only a run that could not tell something says so.
+    assert !ic.json.has(none, "/skippedUnknown")
+    let untold = answer(Tally { untold: [("work", "docker did not answer")] }, false, [])
+    assert ic.json.find(untold, "/skippedUnknown") == .Some(ic.fake.json(r#"[{"reason":"docker did not answer","slug":"work"}]"#))
+}

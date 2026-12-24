@@ -1,0 +1,88 @@
+namespace ic.sandbox.live_apply.decide
+
+const CONFIG: str = r#"{"Entrypoint":["/entry"],"Cmd":null,"User":"","WorkingDir":"/","Labels":{"dev.intentic.base-id":"sha256:base"}}"#
+
+priv fn image(layers: Vec<str>, config: str) -> Image {
+    Image { id: "sha256:${layers.len()}", layers: layers.clone(), config: ic.fake.json(config) }
+}
+
+test "appended layers are applied in order" {
+    let verdict = decide(image(["a", "b"], CONFIG), image(["a", "b", "c", "d"], CONFIG), [], [])
+    assert verdict == Verdict.Apply { layers: ["c", "d"] }
+}
+
+test "the same layers apply nothing but still apply" {
+    let running = image(["a", "b"], CONFIG)
+    assert decide(running, running, [], []) == Verdict.Apply { layers: [] }
+}
+
+test "a step changed below the new ones is refused" {
+    let running = image(["a", "b", "c"], CONFIG)
+    let others: Vec<Vec<str>> = [["a", "x", "c", "d"], ["a", "b"], ["a", "c", "d"]]
+    for layers in others {
+        assert decide(running, image(layers, CONFIG), [], []) is .Refuse { why } && why.contains("changed or removed")
+    }
+}
+
+test "a new base is refused by its label" {
+    let moved = CONFIG.replace("sha256:base", "sha256:other")
+    let verdict = decide(image(["a"], CONFIG), image(["a", "b"], moved), [], [])
+    assert verdict is .Refuse { why } && why.contains("different base")
+}
+
+test "a runtime flag change is refused and order does not count" {
+    let running = image(["a"], CONFIG)
+    let new = image(["a", "b"], CONFIG)
+    assert decide(running, new, [], ["--gpus=all"]) is .Refuse { why } && why.contains("runtime flags")
+    assert decide(running, new, ["--privileged", "--gpus=all"], ["--gpus=all"]) is .Refuse { .. }
+    assert decide(running, new, ["--privileged", "--gpus=all"], ["--gpus=all", "--privileged"]) is .Apply { .. }
+}
+
+test "a change to how the container starts is refused" {
+    let running = image(["a"], CONFIG)
+    for (from, to) in [
+        (r#""Entrypoint":["/entry"]"#, r#""Entrypoint":["/other"]"#),
+        (r#""Cmd":null"#, r#""Cmd":["sh"]"#),
+        (r#""User":"""#, r#""User":"agent""#),
+        (r#""WorkingDir":"/""#, r#""WorkingDir":"/work""#),
+        (r#""Cmd":null"#, r#""Volumes":{"/data":{}}"#),
+        (r#""Cmd":null"#, r#""StopSignal":"SIGINT""#),
+    ] {
+        let changed = CONFIG.replace(from, to)
+        assert changed != CONFIG
+        assert decide(running, image(["a", "b"], changed), [], []) is .Refuse { .. }
+    }
+    // Nothing set reads the same however Docker spells it.
+    let spelled = CONFIG.replace(r#""Cmd":null"#, r#""Cmd":[]"#).replace(r#""User":"""#, r#""User":null"#)
+    assert decide(running, image(["a", "b"], spelled), [], []) is .Apply { .. }
+}
+
+test "runtime tokens are read off directive lines once each" {
+    let overlay = "FROM x\n# intentic:runtime --privileged\nRUN true\n# intentic:runtime --privileged --gpus=all\n#intentic:runtime --nope"
+    assert runtime_tokens(overlay) == ["--privileged", "--gpus=all"]
+}
+
+test "env changes are the new images own unless the container set them" {
+    let created: Vec<str> = ["PATH=/usr/bin", "LANG=C", "KEEP=1"]
+    let container: Vec<str> = ["PATH=/usr/bin", "LANG=pl_PL", "KEEP=1", "SANDBOX_IMAGE=a", "TOKEN=t"]
+    let new: Vec<str> = [
+        "PATH=/opt/tool/bin:/usr/bin", "LANG=en_US", "KEEP=1", "JAVA_HOME=/opt/jdk", "SANDBOX_IMAGE=b", "TOKEN=image",
+    ]
+    let expected: Vec<(str, str)> = [("JAVA_HOME", "/opt/jdk"), ("PATH", "/opt/tool/bin:/usr/bin")]
+    assert env_changes(.Some(created), container, new) == expected
+    // Without the image the container was created from, the container's own values stand in for it.
+    let guessed = env_changes(.None, container, new)
+    assert value_of(guessed, "LANG") is .Some(_)
+    assert value_of(guessed, "TOKEN") is .Some(_)
+    assert value_of(guessed, "KEEP") is .None
+}
+
+test "docker's answer about an image is read or refused whole" {
+    let said = ic.fake.json(r#"{"Id":"sha256:1","RootFS":{"Layers":["a","b"]},"Config":{"Env":["A=1"]}}"#)
+    let read = Image.from_inspect(said).get()?
+    assert read.layers == ["a", "b"]
+    assert read.env() == ["A=1"]
+    assert Image.from_inspect(ic.fake.json(r#"{"Id":"sha256:1"}"#)) is .None
+    assert Image.from_inspect(ic.fake.json(r#"{"RootFS":{"Layers":[]}}"#)) is .None
+    assert Image.from_inspect(ic.fake.json(r#"{"Id":"x","RootFS":{"Layers":[]}}"#)).get()?.env().is_empty()
+}

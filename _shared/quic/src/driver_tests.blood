@@ -1,0 +1,60 @@
+/// Two drivers over real sockets on loopback.
+namespace quic
+
+/// Turns both drivers until `app` answers true or `patience` is over, handing it each event with whose it is.
+priv fn pair_run(
+    mut server: Driver,
+    mut client: Driver,
+    patience: u64,
+    app: (mut Driver, bool, Event) -> bool fails E,
+) -> bool needs { Native, std.sys.Clock, std.sys.Poll } fails { E, std.sys.IoError } {
+    let end = std.sys.Clock.now() + patience
+    while std.sys.Clock.now() < end {
+        while server.endpoint.poll() is .Some(event) { if app(mut server, true, event)? { return true } }
+        while client.endpoint.poll() is .Some(event) { if app(mut client, false, event)? { return true } }
+        server.turn(MILLISECOND)?
+        while server.endpoint.poll() is .Some(event) { if app(mut server, true, event)? { return true } }
+        client.turn(MILLISECOND)?
+    }
+    false
+}
+
+test "a transfer crosses real sockets whole" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 0 }
+        let server = Driver.open(any, Limits {})?
+        defer Driver.close(move server)
+        let client = Driver.open(any, Limits {})?
+        defer Driver.close(move client)
+        let shown = server_tls("server", "bulk")?
+        defer awslc.tls.Config.release(move shown)
+        let trusts = client_tls("root", "bulk")?
+        defer awslc.tls.Config.release(move trusts)
+        server.endpoint.serve(shown, Config {})?
+        let _ = client.connect(trusts, Config {}, "localhost", server.address())?
+        let total: u64 = 20_000_000
+        let data = pattern(total, 7)
+        let sent: u64 = 0
+        let got: Vec<u8> = []
+        let done = pair_run(mut server, mut client, 30 * SECOND, { mut d, at_server, event =>
+            match event {
+                .Connected { conn } if !at_server => {
+                    let stream = d.endpoint.open(conn, true)?
+                    sent = feed(mut d.endpoint, conn, stream, data, 0)?
+                    false
+                }
+                .Stream { conn, stream, change } => {
+                    if at_server && change.readable {
+                        if drain(mut d.endpoint, conn, stream, mut got)? == End.Finished { return true }
+                    } else if change.writable {
+                        sent = feed(mut d.endpoint, conn, stream, data, sent)?
+                    }
+                    false
+                }
+                _ => false,
+            }
+        })?
+        assert done
+        assert got == data
+    }
+}

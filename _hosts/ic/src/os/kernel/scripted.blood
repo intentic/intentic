@@ -1,0 +1,161 @@
+/// A kernel that does what a test says, over the test's own files.
+namespace ic.os.kernel
+
+/// How a test says what [[Kernel.Scripted]] answers, and reads back what it was asked.
+pub shareable service Script {
+    /// There is a character device at `path`, of the group `group`.
+    fn device(path: str, group: u32);
+    /// The next hand-over about `path` fails at `step`, for the reason `code`.
+    fn refuse(step: Step, path: str, code: i32);
+    /// A write to the kernel file `path` answers `why` from now on.
+    fn refuse_write(path: str, why: str);
+    /// There is an input device file for `minor` at `path`.
+    fn input(path: str, minor: u32);
+    /// The process `pid` holds the input device `minor` open, and `kept` is why it cannot be taken back.
+    fn holds(pid: u32, minor: u32, kept: Option<str>);
+    /// The clock on the wall.
+    fn show(time: Option<LocalTime>);
+    /// Every folder and file handed over, oldest first: `folder <path>` and `file <path>`.
+    fn handed() -> Vec<str>;
+    /// Every line written to a kernel file: `<path> <line>`.
+    fn wrote() -> Vec<str>;
+    /// The input devices processes were asked for, oldest first: `<pid> in <cgroup>, but <minors>`.
+    fn looked() -> Vec<str>;
+}
+
+priv struct Book {
+    devices: Vec<(str, u32)> = []
+    refused: Vec<Unmade> = []
+    closed: Vec<(str, str)> = []
+    time: Option<LocalTime> = .None
+    handed: Vec<str> = []
+    wrote: Vec<str> = []
+    inputs: Vec<(str, u32)> = []
+    holds: Vec<(u32, Taken)> = []
+    looked: Vec<str> = []
+}
+
+priv fn Book.refusal(mut b: Book, step: Step, path: str) -> Option<Unmade> {
+    for i in 0..b.refused.len() {
+        if b.refused[i].step == step && b.refused[i].path == path {
+            let why = b.refused[i].clone()
+            b.refused = b.refused.filter({ r => !(r.step == step && r.path == path) })
+            return .Some(why)
+        }
+    }
+    .None
+}
+
+pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
+    let book: std.sync.Shared<std.sync.Mutex<Book>> = std.sync.Shared.new_mutex<Book>(Book {})
+
+    fn device(path: str, group: u32) { book.with_mutex { mut b => b.devices.push((path.clone(), group)) } }
+    fn refuse(step: Step, path: str, code: i32) {
+        book.with_mutex { mut b => b.refused.push(Unmade { step, path: path.clone(), code }) }
+    }
+    fn refuse_write(path: str, why: str) { book.with_mutex { mut b => b.closed.push((path.clone(), why.clone())) } }
+    fn input(path: str, minor: u32) { make_input_file(book, path, minor) }
+    fn holds(pid: u32, minor: u32, kept: Option<str>) {
+        book.with_mutex { mut b => b.holds.push((pid, Taken { minor, kept: kept.clone() })) }
+    }
+    fn looked() -> Vec<str> { book.with_mutex { b => b.looked.clone() } }
+    fn show(time: Option<LocalTime>) { book.with_mutex { mut b => b.time = time } }
+    fn handed() -> Vec<str> { book.with_mutex { b => b.handed.clone() } }
+    fn wrote() -> Vec<str> { book.with_mutex { b => b.wrote.clone() } }
+
+    fn private_folders(base: str, below: [str], hand: Hand) fails { Unmade } { make_folders(book, base, below)? }
+
+    fn private_file(base: str, below: [str], name: str, bytes: [u8], hand: Hand) fails { Unmade } {
+        make_folders(book, base, below)?
+        let path = ic.files.join(whole(base, below), name)
+        if book.with_mutex({ mut b => b.refusal(.Write, path) }) is .Some(why) { fail why }
+        if (try std.sys.Fs.write(path, bytes.to_vec())) is .Err(_) {
+            fail Unmade { step: .Write, path, code: std.os.EACCES }
+        }
+        book.with_mutex { mut b => b.handed.push("file $path") }
+    }
+
+    fn read_quietly(path: str, most: u64) -> Option<Vec<u8>> {
+        let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
+        let whole = bytes?
+        .Some(if whole.len() > most { whole[..most].to_vec() } else { whole })
+    }
+
+    fn device_group(path: str) -> Option<u32> {
+        book.with_mutex { b =>
+            for d in b.devices { if d.0 == path { return .Some(d.1) } }
+            .None
+        }
+    }
+
+    fn write_now(path: str, line: str) -> Option<str> {
+        if closed(book, path) is .Some(why) { return .Some(why) }
+        if !ic.files.exists(path) { return .Some(worded(std.os.ENOENT)) }
+        book.with_mutex { mut b => b.wrote.push("$path $line") }
+        .None
+    }
+
+    fn make_input(base: str, below: str, name: str, minor: u32) -> Option<str> {
+        let path = ic.files.join(ic.files.join(base, below), name)
+        if closed(book, path) is .Some(why) { return .Some(why) }
+        if ic.files.exists(path) { return .Some(worded(std.os.EEXIST)) }
+        make_input_file(book, path, minor)
+        .None
+    }
+
+    fn input_minor(dir: str, name: str) -> Option<u32> {
+        let path = ic.files.join(dir, name)
+        if !ic.files.exists(path) { return .None }
+        book.with_mutex { b =>
+            let minor: Option<u32> = .None
+            for one in b.inputs { if one.0 == path { minor = .Some(one.1) } }
+            minor
+        }
+    }
+
+    fn take_inputs(pid: u32, within: str, keep: [u32]) -> Option<Vec<Taken>> {
+        book.with_mutex { mut b =>
+            let kept: Vec<str> = ["$minor" for minor in keep]
+            b.looked.push("$pid in $within, but ${std.text.join(kept, " ")}")
+            let taken: Vec<Taken> = []
+            for one in b.holds { if one.0 == pid && !keep.any({ m => m == one.1.minor }) { taken.push(one.1.clone()) } }
+            // What was taken back is held no more.
+            b.holds.retain({ one => one.0 != pid || keep.any({ m => m == one.1.minor }) || one.1.kept is .Some(_) })
+            .Some(taken)
+        }
+    }
+
+    fn local_time(seconds: u64) -> Option<LocalTime> { book.with_mutex { b => b.time } }
+}
+
+priv fn make_folders(book: std.sync.Shared<std.sync.Mutex<Book>>, base: str, below: [str])
+    needs { std.sys.Fs } fails { Unmade }
+{
+    let path = base.clone()
+    if !ic.files.is_dir(path) { fail Unmade { step: .Make, path: whole(base, below[..1]), code: std.os.ENOENT } }
+    for name in below {
+        path = ic.files.join(path, name)
+        for step in [Step.Make, Step.NotAFolder, Step.Secure, Step.Give] {
+            if book.with_mutex({ mut b => b.refusal(step, path) }) is .Some(why) { fail why }
+        }
+        if (try std.sys.Fs.make_dir_all(path)).is_err() { fail Unmade { step: .Make, path, code: std.os.EACCES } }
+        book.with_mutex { mut b => b.handed.push("folder $path") }
+    }
+}
+
+/// Why the kernel file at `path` takes nothing.
+priv fn closed(book: std.sync.Shared<std.sync.Mutex<Book>>, path: str) -> Option<str> {
+    book.with_mutex { b =>
+        let why: Option<str> = .None
+        for c in b.closed { if c.0 == path { why = .Some(c.1.clone()) } }
+        why
+    }
+}
+
+priv fn make_input_file(book: std.sync.Shared<std.sync.Mutex<Book>>, path: str, minor: u32) needs { std.sys.Fs } {
+    ic.fake.file(path, "")
+    book.with_mutex { mut b =>
+        b.inputs.retain({ one => one.0 != path })
+        b.inputs.push((path.clone(), minor))
+    }
+}

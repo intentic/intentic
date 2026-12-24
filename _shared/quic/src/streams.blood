@@ -1,0 +1,122 @@
+/// The streams and datagrams of an endpoint's connections. Each call does what it can at once and says how much; events
+/// tell when to go on.
+namespace quic
+
+priv fn refused(code: i64) -> Refusal {
+    if code == ERR_NO_STREAM { return .Unknown }
+    if code == ERR_STREAM_STOPPED { return .Stopped }
+    if code == ERR_STREAM_DONE { return .Finished }
+    if code == ERR_BLOCKED { return .Blocked }
+    if code == ERR_TOO_LARGE { return .TooLarge }
+    if code == ERR_NO_MEMORY { return .Memory }
+    .Invalid
+}
+
+/// Opens a stream, `unidirectional` for one only this side writes. The peer hears of it with its first bytes or its end.
+pub fn Endpoint.open(mut e: Endpoint, conn: Conn, unidirectional: bool) -> u64 needs { Native } fails { Refusal } {
+    let id = Native.open(endpoint_handle(e, conn)?, if unidirectional { 1 } else { 0 })
+    if id < 0 { fail refused(id) }
+    id.to_u64()
+}
+
+/// Bytes `write` would take now.
+pub fn Endpoint.writable(e: Endpoint, conn: Conn, stream: u64) -> u64 needs { Native } fails { Refusal } {
+    let room = Native.writable(endpoint_handle(e, conn)?, stream.to_i64(), endpoint_pressed(e))
+    if room < 0 { fail refused(room) }
+    room.to_u64()
+}
+
+/// Asks for the event that says there is room, without a write that was turned away. The next write that is taken whole
+/// takes this back.
+pub fn Endpoint.want_room(mut e: Endpoint, conn: Conn, stream: u64) needs { Native } fails { Refusal } {
+    let done = Native.want_room(endpoint_handle(e, conn)?, stream.to_i64(), endpoint_pressed(e))
+    if done < 0 { fail refused(done.to_i64()) }
+    endpoint_note(mut e, conn)
+}
+
+/// Takes as much of `data` as there is room for and answers how much. After less than all of it, an event says when
+/// there is room again.
+pub fn Endpoint.write(mut e: Endpoint, conn: Conn, stream: u64, data: [u8]) -> u64 needs { Native } fails { Refusal } {
+    let took = Native.write(endpoint_handle(e, conn)?, stream.to_i64(), data, 0, endpoint_pressed(e))
+    if took < 0 { fail refused(took) }
+    endpoint_touch(mut e, conn)
+    took.to_u64()
+}
+
+/// Ends this side of the stream after what was written. `Change.delivered` tells when the peer has it all.
+pub fn Endpoint.finish(mut e: Endpoint, conn: Conn, stream: u64) needs { Native } fails { Refusal } {
+    let took = Native.write(endpoint_handle(e, conn)?, stream.to_i64(), [], 1, 0)
+    if took < 0 { fail refused(took) }
+    endpoint_touch(mut e, conn)
+}
+
+/// Cuts this side of the stream short: what was not delivered is not sent again, and the peer reads `code`.
+pub fn Endpoint.reset(mut e: Endpoint, conn: Conn, stream: u64, code: u64) needs { Native } fails { Refusal } {
+    let done = Native.reset(endpoint_handle(e, conn)?, stream.to_i64(), code)
+    if done < 0 { fail refused(done.to_i64()) }
+    endpoint_touch(mut e, conn)
+}
+
+/// Tells the peer to send no more on the stream, and throws away what of it was not read.
+pub fn Endpoint.stop(mut e: Endpoint, conn: Conn, stream: u64, code: u64) needs { Native } fails { Refusal } {
+    let done = Native.stop(endpoint_handle(e, conn)?, stream.to_i64(), code)
+    if done < 0 { fail refused(done.to_i64()) }
+    endpoint_touch(mut e, conn)
+    endpoint_note(mut e, conn)
+}
+
+/// Reads what is there into `out`. No bytes and `End.Open` is nothing yet: an event tells when there is. The peer may
+/// send as much again as is read, so a reader that waits makes the writer wait.
+pub fn Endpoint.read(mut e: Endpoint, conn: Conn, stream: u64, mut out: [u8]) -> Read needs { Native } fails { Refusal } {
+    let answer = NO_READ
+    let done = Native.read(endpoint_handle(e, conn)?, stream.to_i64(), mut out, mut answer)
+    if done < 0 { fail refused(done.to_i64()) }
+    endpoint_set_held(mut e, conn, answer.held)
+    if answer.update != 0 { endpoint_touch(mut e, conn) }
+    if answer.end != 0 { endpoint_note(mut e, conn) }
+    read_of(answer)
+}
+
+/// Bytes that are there to read, and whether the end comes right after them.
+pub fn Endpoint.readable(e: Endpoint, conn: Conn, stream: u64) -> Read needs { Native } fails { Refusal } {
+    let answer = NO_READ
+    let done = Native.readable(endpoint_handle(e, conn)?, stream.to_i64(), mut answer)
+    if done < 0 { fail refused(done.to_i64()) }
+    read_of(answer)
+}
+
+priv fn read_of(answer: RawRead) -> Read {
+    Read {
+        bytes: answer.len
+        end: if answer.end == 0 { .Open } else if answer.end == 1 { .Finished } else { .Reset { code: answer.code } }
+    }
+}
+
+/// Sends the stream's bytes only when no other stream of the connection has any, or no longer so.
+pub fn Endpoint.set_yielding(mut e: Endpoint, conn: Conn, stream: u64, yields: bool) needs { Native } fails { Refusal } {
+    let done = Native.yielding(endpoint_handle(e, conn)?, stream.to_i64(), if yields { 1 } else { 0 })
+    if done < 0 { fail refused(done.to_i64()) }
+}
+
+/// Sends one datagram, which arrives whole, late, twice or never. When more wait than the path takes the oldest go.
+pub fn Endpoint.send_datagram(mut e: Endpoint, conn: Conn, data: [u8]) needs { Native } fails { Refusal } {
+    let done = Native.datagram_send(endpoint_handle(e, conn)?, data)
+    if done == -1 { fail Refusal.TooLarge }
+    if done < 0 { fail refused(done.to_i64()) }
+    endpoint_touch(mut e, conn)
+}
+
+/// The largest datagram that can be sent now; 0 when the peer takes none.
+pub fn Endpoint.datagram_room(e: Endpoint, conn: Conn) -> u64 needs { Native } fails { Refusal } {
+    let room = Native.datagram_room(endpoint_handle(e, conn)?)
+    if room < 0 { 0 } else { room.to_u64() }
+}
+
+/// The oldest datagram not read yet, into `out`, and its length. One that `out` does not hold is `Refusal.TooLarge` and
+/// stays.
+pub fn Endpoint.read_datagram(mut e: Endpoint, conn: Conn, mut out: [u8]) -> Option<u64> needs { Native } fails { Refusal } {
+    let len = Native.datagram_read(endpoint_handle(e, conn)?, mut out)
+    if len == ERR_BLOCKED { return .None }
+    if len < 0 { fail refused(len) }
+    .Some(len.to_u64())
+}

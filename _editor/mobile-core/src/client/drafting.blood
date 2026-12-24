@@ -1,0 +1,172 @@
+/// Carrying the unsent words between the composer, the copy kept here and the sandbox that holds them ([[mobile.drafts]]). Every change of
+/// the copy is made under the state's lock, and a composer whose words the sandbox moved is told under it.
+namespace mobile
+
+fn drafts_key(sandbox: str) -> str { "drafts:$sandbox" }
+
+priv fn kept_drafts(core: Core, sandbox: str) -> mobile.drafts.Kept needs { Process, mobile.store.Sqlite } {
+    kept_json<mobile.drafts.Kept>(core, drafts_key(sandbox)) ?? std.Default.default<mobile.drafts.Kept>()
+}
+
+priv fn keep_drafts(core: Core, sandbox: str, before: mobile.drafts.Kept, after: mobile.drafts.Kept) needs { Process, mobile.store.Sqlite } {
+    if after != before { keep_json(core, drafts_key(sandbox), after) }
+}
+
+/// The same for a change the sandbox made: each composer whose words it moved is told.
+priv fn hear_drafts(core: Core, sandbox: str, before: mobile.drafts.Kept, after: mobile.drafts.Kept) needs { Events, Process, mobile.store.Sqlite } {
+    keep_drafts(core, sandbox, before, after)
+    for one in mobile.drafts.moved(before.boxes(), after.boxes()) {
+        Events.say(.Draft { sandbox: sandbox.clone(), agent: one.agent.clone(), words: one.words.clone() })
+    }
+}
+
+fn keep_draft(core: Core, agent: Option<str>, was: mobile.bridge.DraftWords, words: mobile.bridge.DraftWords, errand: mobile.net.Errand) needs { Means } {
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() && s.open.clone() is .Some(sandbox) {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            let held = kept.edit(agent, was, words, now())
+            keep_drafts(core, sandbox, before, kept)
+            if held != words { Events.say(.Draft { sandbox: sandbox.clone(), agent: agent.clone(), words: held }) }
+            write_drafts(core, mut s, sandbox, kept, false)
+        }
+    }
+}
+
+fn draft(core: Core, agent: Option<str>) -> mobile.bridge.Outcome needs { Process, mobile.store.Sqlite } {
+    let open: Option<str> = Shared.with_mutex(core.state) { mut s => s.open.clone() }
+    let words: Option<mobile.bridge.DraftWords> = if open is .Some(open) { kept_drafts(core, open).words(agent) } else { .None }
+    .Draft { words: words ?? std.Default.default<mobile.bridge.DraftWords>() }
+}
+
+/// The conversation a first message opens: the one its words were a draft for, so the draft another device shows becomes it. One that
+/// device has started meanwhile is left to it.
+fn new_conversation(core: Core, sandbox: str, errand: mobile.net.Errand) -> str needs { Means } fails { mobile.session.SessionError } {
+    let drafted: Option<str> = Shared.with_mutex(core.state) { mut s =>
+        if errand.is_over() {
+            .None
+        } else {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            let id = kept.sent_new(now())
+            keep_drafts(core, sandbox, before, kept)
+            write_drafts(core, mut s, sandbox, kept, false)
+            id
+        }
+    }
+    let .Some(id) = drafted else { return fresh_id()? }
+    let board = roster(core, sandbox)
+    if board.any({ card => card.id == id }) { fresh_id()? } else { id }
+}
+
+/// The open sandbox's drafts moved, up to `named`; without it, its link said hello.
+fn drafts_moved(core: Core, mut s: State, sandbox: str, named: Option<u64>) needs { Tasks } {
+    if s.drafts.behind(sandbox, named) { Tasks.start(core, .Drafts { errand: s.visit.share(), sandbox: sandbox.clone() }) }
+}
+
+/// Reads the sandbox's drafts into the copy here, then writes what it holds that the sandbox does not. Whether the sandbox answered.
+fn read_drafts(core: Core, sandbox: str, errand: mobile.net.Errand) -> bool needs { Means } {
+    let count: Option<u64> = Shared.with_mutex(core.state) { mut s => s.drafts.count(sandbox) }
+    let list = asked<mobile.wire.ComposerDrafts>(core, sandbox, .Held, get(mobile.wire.DRAFTS.path), errand) catch {
+        why => {
+            note("drafts: ${why.message()}")
+            return false
+        }
+    }
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            let kept = kept_drafts(core, sandbox)
+            if s.drafts.listed(count, list.generation) {
+                let before = kept.clone()
+                kept.read(list)
+                hear_drafts(core, sandbox, before, kept)
+            }
+            write_drafts(core, mut s, sandbox, kept, true)
+        }
+    }
+    true
+}
+
+/// Writes each draft of `kept` that waits, unless it is being written, which picks the edit up. `read`: the sandbox's list was just read.
+priv fn write_drafts(core: Core, mut s: State, sandbox: str, kept: mobile.drafts.Kept, read: bool) needs { Tasks } {
+    for id in kept.waiting() {
+        if !s.drafts.writing.insert((sandbox.clone(), id.clone())) { continue }
+        Tasks.start(core, .WriteDraft { errand: s.visit.share(), sandbox: sandbox.clone(), id: id.clone(), read })
+    }
+}
+
+/// Writes `id`'s draft until the sandbox holds what this copy does. A call with no answer leaves it waiting, for the next edit or the next
+/// hello.
+fn write_draft(core: Core, sandbox: str, id: str, read: bool, errand: mobile.net.Errand) needs { Means } {
+    let just_read = read
+    let went = true
+    while went {
+        let .Some(sent) = due_draft(core, sandbox, id, just_read, errand) else { break }
+        if sent.synced is .None && !just_read {
+            // A write naming no revision goes over whatever the sandbox holds, so what it holds is read first.
+            just_read = read_drafts(core, sandbox, errand)
+            went = just_read
+        } else {
+            just_read = false
+            went = send_draft(core, sandbox, id, sent, errand)
+        }
+    }
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            let _ = s.drafts.writing.remove((sandbox.clone(), id.clone()))
+            let owed = s.drafts.settled(sandbox)
+            if owed is .Some(_) { drafts_moved(core, mut s, sandbox, owed) }
+            // Words the answer moved to a conversation of their own, and any an earlier call left waiting.
+            if went { write_drafts(core, mut s, sandbox, kept_drafts(core, sandbox), false) }
+        }
+    }
+}
+
+/// `id`'s draft while it waits to be written.
+priv fn due_draft(core: Core, sandbox: str, id: str, read: bool, errand: mobile.net.Errand) -> Option<mobile.drafts.Held> needs { Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.state) { mut _s =>
+        if errand.is_over() {
+            .None
+        } else {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            let due = kept.due(id, read)
+            keep_drafts(core, sandbox, before, kept)
+            due
+        }
+    }
+}
+
+/// One write of `sent`, or its clear when it holds nothing: whether the sandbox answered.
+priv fn send_draft(core: Core, sandbox: str, id: str, sent: mobile.drafts.Held, errand: mobile.net.Errand) -> bool needs { Means } {
+    let writes = sent.says_something()
+    let count: Option<u64> = Shared.with_mutex(core.state) { mut s =>
+        if writes && !errand.is_over() {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            kept.trying(id, sent.words.text)
+            keep_drafts(core, sandbox, before, kept)
+        }
+        s.drafts.count(sandbox)
+    }
+    let endpoint = if writes { mobile.wire.WRITE_DRAFT } else { mobile.wire.CLEAR_DRAFT }
+    let input: std.json.Value = if writes { jsonx.to_value(sent.written(id)) } else { jsonx.to_value(mobile.wire.DraftClear { id: id.clone(), revision: sent.revision() }) }
+    // The path names it.
+    let body = jsonx.encode(with_member(input, "id", .None))
+    let answer = to_agent<mobile.wire.DraftWritten>(core, sandbox, endpoint, id, body, errand) catch {
+        why => {
+            note("the draft of $id waits: ${why.message()}")
+            return false
+        }
+    }
+    Shared.with_mutex(core.state) { mut s =>
+        if !errand.is_over() {
+            let kept = kept_drafts(core, sandbox)
+            let before = kept.clone()
+            s.drafts.made(count, answer.generation)
+            kept.answered(id, sent, answer)
+            hear_drafts(core, sandbox, before, kept)
+        }
+    }
+    true
+}

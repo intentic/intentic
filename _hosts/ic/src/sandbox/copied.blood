@@ -1,0 +1,51 @@
+/// A sandbox's own file, copied out to be read here.
+///
+/// A sandbox is root in its container and writes these files itself, and `docker cp` brings a link out as the link it
+/// is. Followed here it names a file of this computer's, so none is: what was copied is read only when it is a plain
+/// file, and only as far as a file of its kind could go.
+namespace ic.sandbox.copied
+
+/// The longest file read: an environment recipe is the longest kind there is, and docker takes none near this.
+const LARGEST: u64 = 16 * 1024 * 1024
+
+/// The bytes of a file `docker cp` put at `path`.
+pub fn bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { ic.Fail } {
+    try { std.sys.Fs.read_regular_bounded_nofollow(path, LARGEST)?.into_vec() } catch {
+        e => fail ic.Fail { said: "it is not a file ic reads (${bounded.words(e.kind)})" },
+    }
+}
+
+/// What was copied, as text. Bytes that are none are refused rather than read with something else in their place: a
+/// recipe is built from what is read here.
+pub fn as_text(copied: [u8]) -> str fails { ic.Fail } {
+    try { std.text.from_utf8_slice(copied)? } catch { _ => fail ic.Fail { said: "it is not text" } }
+}
+
+/// The text of `path` in `container`, running or not; `.None` when it holds no such file. Fails when it could not be
+/// told, or what is there is no file, or no text.
+pub fn text(container: str, path: str) -> Option<str> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let .Some(read) = file(container, path)? else { return .None }
+    .Some(as_text(read)?)
+}
+
+/// The bytes of `path` in `container`, as [[text]] reads them.
+pub fn file(container: str, path: str) -> Option<Vec<u8>> needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let done: Option<Result<Option<Vec<u8>>, ic.Fail>> = ic.files.with_scratch { dir =>
+        try { .Ok(file_through(container, path, ic.files.join(dir, "copied"))?) } catch { e => .Err(e) }
+    }
+    match move done {
+        .Some(.Ok(read)) => read,
+        .Some(.Err(e)) => fail e,
+        .None => fail ic.Fail { said: "no temporary folder to copy into" },
+    }
+}
+
+priv fn file_through(container: str, path: str, dest: str) -> Option<Vec<u8>>
+    needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail }
+{
+    if ic.docker.cp_out(container, path, dest) is .Some(why) {
+        if ic.sandbox.inside.absent(why) { return .None }
+        fail ic.Fail { said: why }
+    }
+    .Some(bytes(dest)?)
+}

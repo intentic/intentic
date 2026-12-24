@@ -1,0 +1,265 @@
+/// Which encoder a monitor is sent with, and where its frames go for it. The first candidate that passes its test is taken, in
+/// this order:
+///
+/// 1. NVENC on the monitor's own GPU, when that is an NVIDIA one: the picture stays on it.
+/// 2. Media Foundation's hardware encoder on the monitor's own GPU (Intel Quick Sync, AMD): the same. Not NVIDIA's own, where
+///    NVENC is driven directly: activating that one, and failing, left the driver refusing the next NVENC session of the process
+///    with "invalid struct version" (seen on two laptops).
+/// 3. NVENC on another GPU (an Optimus laptop's panel is on the Intel one): the rows that changed cross through memory.
+/// 4. openh264 in software, which reads the picture back.
+///
+/// `CAST_WIN_ENCODER=nvenc|mf|openh264` asks for one; where it does not pass, the monitor is sent with openh264, and the log says
+/// why.
+///
+/// A hardware encoder is tested as `cast.encoder.self_test` tests one, with pictures that are textures on its GPU, since it
+/// reads nothing else. That one passed is kept for as long as the process runs. That one failed is kept for a minute: a driver
+/// that is being updated, or a GPU whose encoder sessions another program has, is not refused for good.
+namespace cast.win.select
+
+const MS: u64 = 1_000_000
+
+/// How long a failed test counts.
+priv const FAILED_FOR: u64 = 60_000 * MS
+
+/// What `CAST_WIN_ENCODER` asks for.
+@derive(Copy, Eq, Show)
+pub enum Want { Auto, Nvenc, Mf, Openh264 }
+
+pub fn Want.of(said: Option<str>) -> Want {
+    match said {
+        .Some("nvenc") => .Nvenc,
+        .Some("mf") => .Mf,
+        .Some("openh264") => .Openh264,
+        _ => .Auto,
+    }
+}
+
+/// What the environment says to try: read once, where a program begins.
+@derive(Copy, Eq, Show)
+pub struct Settings {
+    pub want: Want
+    /// GDI whatever duplication would say (`CAST_WIN_CAPTURE=gdi`).
+    pub gdi: bool
+    pub mf: cast.win.mft.Settings
+    pub nvenc: cast.nvenc.Settings
+}
+
+pub fn Settings.of_environment() -> Settings needs { std.sys.Env } {
+    Settings {
+        want: Want.of(std.sys.Env.var("CAST_WIN_ENCODER")),
+        gdi: std.sys.Env.var("CAST_WIN_CAPTURE") == .Some("gdi"),
+        mf: cast.win.mft.Settings.of_environment(),
+        nvenc: cast.nvenc.Settings.of_environment(),
+    }
+}
+
+/// How a monitor is sent.
+pub struct Choice {
+    /// The encoders to open for its picture, in order.
+    pub kinds: Vec<cast.encoder.Kind>
+    /// The GPU its frames are on; None when they are in memory.
+    pub luid: Option<i64>
+    /// That GPU's name.
+    pub adapter: str
+    /// For `/info` and the log: `nvenc`, `mf (Intel(R) Graphics)`, `nvenc via memory`, `openh264`.
+    pub label: str
+    /// Each candidate passed over, and why.
+    pub passed_over: Vec<(str, str)>
+}
+
+/// The tests that were run, for the process.
+pub shareable service Tested {
+    /// What came of testing `kind` on the GPU: Some of why it failed, `.Some("")` when it passed. None when it is to be tested.
+    fn before(kind: cast.encoder.Kind, luid: i64) -> Option<str>;
+    fn keep(kind: cast.encoder.Kind, luid: i64, why: str);
+    /// The encoders that passed on any GPU, for `/info`.
+    fn passed() -> Vec<str>;
+}
+
+priv struct Run { kind: cast.encoder.Kind, luid: i64, why: str, at: u64 }
+
+priv fn no_runs() -> std.sync.Mutex<Vec<Run>> { std.sync.Mutex.new<Vec<Run>>([]) }
+
+pub layer Tested.Kept: Tested needs { std.sys.Clock } {
+    let runs: std.sync.Mutex<Vec<Run>> = no_runs()
+    fn before(kind: cast.encoder.Kind, luid: i64) -> Option<str> {
+        let now: u64 = std.sys.Clock.now()
+        runs.with({ mut all =>
+            for r in all {
+                if r.kind != kind || r.luid != luid { continue }
+                return if r.why.is_empty() || now.saturating_sub(r.at) < FAILED_FOR { .Some(r.why.clone()) } else { .None }
+            }
+            .None
+        })
+    }
+    fn keep(kind: cast.encoder.Kind, luid: i64, why: str) {
+        let at: u64 = std.sys.Clock.now()
+        runs.with({ mut all =>
+            all.retain({ r => r.kind != kind || r.luid != luid })
+            all.push(Run { kind, luid, why: why.clone(), at })
+        })
+    }
+    fn passed() -> Vec<str> {
+        let names: Vec<str> = runs.with({ mut all => [r.kind.name().clone() for r in all if r.why.is_empty()] })
+        names.sort()
+        names.dedup()
+        names.push("openh264")
+        names
+    }
+}
+
+/// The device whose textures NVENC reads: the pipeline's own.
+pub layer OnBench: cast.nvenc.Textures needs { cast.win.gpu.Bench, cast.win.gpu.Gpus } {
+    fn device() -> Option<u64> {
+        match cast.win.gpu.Bench.target() {
+            .Some(t) => .Some(cast.win.gpu.Gpus.device(t.gpu)),
+            .None => .None,
+        }
+    }
+}
+
+priv struct Candidate { kind: cast.encoder.Kind, label: str, adapter: cast.win.displays.Adapter }
+
+/// What may encode the monitor, in order.
+priv fn candidates(display: cast.win.displays.Display, want: Want) -> Vec<Candidate> needs { cast.win.displays.Displays } {
+    let all: Vec<Candidate> = []
+    let own: cast.win.displays.Adapter = display.adapter.clone()
+    if own.software || want == .Openh264 { return all }
+    if own.is_nvidia() {
+        if want != .Mf { all.push(Candidate { kind: .Nvenc, label: "nvenc", adapter: own }) }
+        return all
+    }
+    if want != .Nvenc { all.push(Candidate { kind: .MediaFoundation, label: "mf (${own.name})", adapter: own }) }
+    if want != .Mf {
+        for a in cast.win.displays.adapters() {
+            if a.is_nvidia() { all.push(Candidate { kind: .Nvenc, label: "nvenc via memory", adapter: a.clone() }) }
+        }
+    }
+    all
+}
+
+/// Picks the encoder for `display`.
+pub fn choose(display: cast.win.displays.Display, settings: Settings) -> Choice
+    needs {
+        Tested, cast.win.displays.Displays, cast.win.gpu.Gpus, cast.win.mft.Transform, cast.nvenc.Driver,
+        cast.win.words.Words, std.sys.Clock, std.Log,
+    } {
+    let passed_over: Vec<(str, str)> = []
+    for c in candidates(display, settings.want) {
+        let why: str = Tested.before(c.kind, c.adapter.luid) ?? test_on(c.kind, c.adapter, settings)
+        if why.is_empty() {
+            return Choice {
+                kinds: [c.kind, .Openh264], luid: .Some(c.adapter.luid), adapter: c.adapter.name.clone(), label: c.label.clone(),
+                passed_over,
+            }
+        }
+        passed_over.push((c.label.clone(), why))
+    }
+    Choice { kinds: [.Openh264], luid: .None, adapter: "", label: "openh264", passed_over }
+}
+
+/// Tests it on the GPU `adapter` and keeps what came of it: nothing when it passed, else why not.
+pub fn test_on(kind: cast.encoder.Kind, adapter: cast.win.displays.Adapter, settings: Settings) -> str
+    needs {
+        Tested, cast.win.gpu.Gpus, cast.win.mft.Transform, cast.nvenc.Driver, cast.win.words.Words, std.sys.Clock, std.Log,
+    } {
+    let began: u64 = std.sys.Clock.now()
+    let why: str = ""
+    provide { cast.win.gpu.Bench.On(.Some(adapter.luid)), OnBench } {
+        provide { cast.encoder.Encoders.Nothing } {
+            provide { cast.nvenc.TextureEncoder(settings.nvenc) } {
+                provide { cast.win.mft.Encoder(settings.mf, adapter.name) } {
+                    if (try self_test(kind)).err() is .Some(e) { why = e.why() }
+                }
+            }
+        }
+    }
+    let words: str = if why.is_empty() { "passed" } else { why.clone() }
+    std.Log.info("${kind.name()} on ${adapter.name} self-test: $words (${(std.sys.Clock.now() - began) / MS} ms)")
+    Tested.keep(kind, adapter.luid, why)
+    why
+}
+
+// ---- the test ----
+
+priv const WIDTH: u32 = 320
+priv const HEIGHT: u32 = 240
+
+priv fn failed(why: str) -> cast.encoder.EncoderError { .Refused { why: why.clone() } }
+
+/// Proves on this computer that the encoder keeps the engine's contract, with pictures that are textures on its GPU: an IDR with
+/// SPS and PPS first, deltas that come back at once, a rate change that adds no keyframe, and an IDR on demand.
+pub fn self_test(kind: cast.encoder.Kind)
+    needs { cast.encoder.Encoders, cast.win.gpu.Bench, cast.win.gpu.Gpus, cast.win.words.Words }
+    fails { cast.encoder.EncoderError } {
+    let made: std.Result<Option<cast.win.gpu.Target>, cast.win.gpu.Failed> = try cast.win.gpu.Bench.renew()
+    let gpu: u64 = match made {
+        .Ok(.Some(t)) => t.gpu,
+        .Ok(.None) => fail failed("there is no GPU to test it on"),
+        .Err(e) => fail failed(e.why()),
+    }
+    let opened: cast.encoder.Opened = cast.encoder.Encoders.open(kind, cast.encoder.Config {
+        width: WIDTH, height: HEIGHT, fps: 60, preset: "", threads: 1, crf: 24.0, max_kbps: 4000,
+    })?
+    let textures: Vec<u64> = []
+    let how: std.Result<(), cast.encoder.EncoderError> = try prove(opened, gpu, mut textures)
+    cast.encoder.Encoders.close(opened.id)
+    for t in textures { cast.win.gpu.Gpus.free(t) }
+    how?
+}
+
+priv fn prove(opened: cast.encoder.Opened, gpu: u64, mut textures: Vec<u64>)
+    needs { cast.encoder.Encoders, cast.win.gpu.Gpus, cast.win.words.Words } fails { cast.encoder.EncoderError } {
+    for _i in 0..2u32 {
+        textures.push(cast.win.gpu.Gpus.texture(gpu, WIDTH, HEIGHT) catch { e => fail failed(e.why()) })
+    }
+    let au: std.bytes.Bytes = std.bytes.Bytes.new()
+    for n in 0..5u32 {
+        if n == 2 { cast.encoder.Encoders.rate(opened.id, .Steady { crf: 28.0, max_kbps: 2000 }) }
+        let texture: u64 = textures[(n % 2).to_u64()]
+        let rows: cast.win.gpu.Rows = cast.win.gpu.Rows { width: WIDTH, y0: 0, y1: HEIGHT }
+        if !cast.win.gpu.Gpus.upload(gpu, texture, picture(n), WIDTH * 4, rows) { fail failed("the test picture is too short") }
+        let idr: bool = n == 0 || n == 4
+        au.clear()
+        let e: cast.encoder.Encoded = cast.encoder.Encoders.encode(
+            opened.id, .Native(cast.frame.Native { width: WIDTH, height: HEIGHT, handle: texture }),
+            cast.encoder.Picture { y: 0, height: HEIGHT, ts_ms: n.to_i64() * 16, idr }, [], mut au)?
+        judge(n, e, au.view_of())?
+    }
+    if cast.encoder.codec_string(opened.headers) is .None { fail failed("the encoder hands out no SPS") }
+}
+
+/// Whether picture `n` came back as it should.
+priv fn judge(n: u32, e: cast.encoder.Encoded, au: [u8]) fails { cast.encoder.EncoderError } {
+    let types: Vec<u8> = cast.encoder.nal_types(au)
+    let listed: str = std.text.join(["$t" for t in types], ", ")
+    let is_idr: bool = e.keyframe && types.contains(7) && types.contains(5)
+    if n == 0 {
+        let is_annex_b: bool =
+            au.len() > 4 && au[0] == 0 && au[1] == 0 && (au[2] == 1 || (au[2] == 0 && au[3] == 1))
+        if !is_annex_b { fail failed("the first access unit is not Annex B") }
+        if !is_idr || !types.contains(8) { fail failed("the first access unit is no IDR with SPS and PPS (NAL types [$listed])") }
+    } else if n == 4 {
+        if !is_idr { fail failed("an IDR on demand came back without SPS and an IDR slice (NAL types [$listed])") }
+    } else {
+        if au.is_empty() { fail failed("picture $n came back empty: the encoder holds pictures back") }
+        if e.keyframe || types.contains(5) { fail failed("picture $n was a keyframe nobody asked for (NAL types [$listed])") }
+    }
+}
+
+/// A bright square that moves 8 px a picture over a ramp: something to code as motion.
+priv fn picture(n: u32) -> Vec<u8> {
+    let (w, h): (u64, u64) = (WIDTH.to_u64(), HEIGHT.to_u64())
+    let out: Vec<u8> = Vec.filled(w * h * 4, 255u8)
+    for y in 0..h {
+        for x in 0..w {
+            let is_square: bool = (x + w - 8 * n.to_u64() % w) % w < 64 && y >= 40 && y < 104
+            let l: u8 = if is_square { 235 } else { (32 + (x + y) % 160).to_u8() }
+            let at: u64 = (y * w + x) * 4
+            out[at] = l
+            out[at + 1] = (l / 2).wrapping_add((n * 4).to_u8())
+            out[at + 2] = 255 - l
+        }
+    }
+    out
+}

@@ -23,23 +23,23 @@ pub fn welcome_service() needs { Kernel, std.sys.Env } {
     }
     if exists("/usr/bin/ic") {
         // From here the machine's own tool talks to the owner, as the owner.
-        for fd in 0..3 { dup_to(tty, fd.to_i32()) catch { std.os.Errno { .. } => {} } }
-        chown(TTY, OWNER, 5) catch { std.os.Errno { .. } => {} }
+        for fd in 0..3 { let _ = try dup_to(tty, fd.to_i32()) }
+        let _ = try chown(TTY, OWNER, 5)
         as_owner() catch { std.os.Errno { .. } => return () }
-        exec("/usr/bin/ic", ["ic", "os", "pair"], owner_environment()) catch { std.os.Errno { .. } => {} }
+        let _ = try exec("/usr/bin/ic", ["ic", "os", "pair"], owner_environment())
         exit(1)
     }
     let n = std.json.decode<NetworkReply>(read_text("/run/os/network.json") ?? "") catch { std.json.Bad { .. } => NetworkReply { links: [], online: false } }
     for l in n.links { if l.address != "" { show(tty, "  This machine is at ${l.address}.\n") } }
 }
 
-pub fn show(tty: i32, text: str) needs { Kernel } { write_all(tty, text) catch { std.os.Errno { .. } => {} } }
+pub fn show(tty: i32, text: str) needs { Kernel } { let _ = try write_all(tty, text) }
 
 /// One line typed at the console, without its end.
 pub fn hear_line(tty: i32) -> str needs { Kernel } {
     let b = zeros(512)
     let n = read(tty, mut b) catch { std.os.Errno { .. } => { sleep_ms(1000); 0 } }
-    let s = std.text.from_utf8_slice(b[0..n]) catch { std.Malformed { .. } => "" }
+    let s = std.text.from_utf8_slice(b[0..n]) ?? ""
     s.trim()
 }
 
@@ -67,7 +67,7 @@ priv fn install_talk(tty: i32) needs { Kernel } {
         show(tty, "\n  Everything on ${list[pick - 1].name} will be erased. Type ERASE to go on: ")
         if hear_line(tty) != "ERASE" { show(tty, "  Nothing was changed.\n\n"); continue }
         // A desktop's session would take the screen, and the key with it.
-        if has_desktop() { save_file(KEY_ON_SCREEN, "", 0o644) catch { std.os.Errno { .. } => {} } }
+        if has_desktop() { let _ = try save_file(KEY_ON_SCREEN, "", 0o644) }
         let said = ask(OWNER_SOCKET, Request.Install { disk, erase: true, passphrase: "" }) catch { std.os.Errno { code } => errno_text(code) }
         let made = std.json.decode<Said>(said) catch { std.json.Bad { .. } => { let_go(); show(tty, "  That did not work: $said\n\n"); continue } }
         if made.Installed.recovery != "" {
@@ -87,7 +87,7 @@ priv fn install_talk(tty: i32) needs { Kernel } {
 }
 
 /// The screen may be the session's.
-priv fn let_go() needs { Kernel } { unlink(KEY_ON_SCREEN) catch { std.os.Errno { .. } => {} } }
+priv fn let_go() needs { Kernel } { let _ = try unlink(KEY_ON_SCREEN) }
 
 @derive(std.Json) struct Said { Installed: SaidKey }
 @derive(std.Json) struct SaidKey { recovery: str }

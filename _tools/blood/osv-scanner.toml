@@ -1,0 +1,27 @@
+# Exceptions for the C libraries pins.env names. Only for an advisory about code that is not compiled in, or one with no
+# release that fixes it.
+
+[[IgnoredVulns]]
+id = "CVE-2026-152923"
+effectiveUntil = 2027-05-24
+reason = "In SQLite's full-text search (FTS5), which native.sh does not compile in: it is off unless SQLITE_ENABLE_FTS5 is set."
+
+[[IgnoredVulns]]
+id = "CVE-2026-154739"
+effectiveUntil = 2027-05-24
+reason = "In SQLite's full-text search (FTS5), which native.sh does not compile in: it is off unless SQLITE_ENABLE_FTS5 is set."
+
+[[IgnoredVulns]]
+id = "CVE-2026-154740"
+effectiveUntil = 2027-05-24
+reason = "In SQLite's full-text search (FTS5), which native.sh does not compile in: it is off unless SQLITE_ENABLE_FTS5 is set."
+
+[[IgnoredVulns]]
+id = "CVE-2026-154741"
+effectiveUntil = 2027-05-24
+reason = "In SQLite's full-text search (FTS5), which native.sh does not compile in: it is off unless SQLITE_ENABLE_FTS5 is set."
+
+[[IgnoredVulns]]
+id = "CVE-2026-154742"
+effectiveUntil = 2027-05-24
+reason = "In SQLite's full-text search (FTS5), which native.sh does not compile in: it is off unless SQLITE_ENABLE_FTS5 is set."

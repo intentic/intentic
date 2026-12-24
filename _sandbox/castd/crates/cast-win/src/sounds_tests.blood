@@ -1,0 +1,53 @@
+namespace cast.win.sounds
+
+/// A computer with two outputs, no microphone and a few programs.
+layer Devices.Staged: Devices {
+    fn endpoints(flow: Flow) -> Vec<Endpoint> {
+        match flow {
+            .Render => [
+                Endpoint { id: "a", label: "Speakers (Realtek)", is_default: true },
+                Endpoint { id: "b", label: "", is_default: false },
+            ],
+            .Capture => [],
+        }
+    }
+    fn default_name(flow: Flow) -> Option<str> { if flow == .Render { .Some("") } else { .None } }
+    fn sessions() -> Vec<Session> {
+        [
+            Session { pid: 0, name: "System", is_active: true },
+            Session { pid: 90, name: "", is_active: false },
+            Session { pid: 20, name: "@%SystemRoot%\\System32\\AudioSrv.Dll,-202", is_active: false },
+            Session { pid: 90, name: "A call", is_active: true },
+            Session { pid: 30, name: "Gone", is_active: true },
+            Session { pid: 40, name: "", is_active: false },
+            Session { pid: 50, name: "", is_active: false },
+        ]
+    }
+    fn program(pid: u32) -> Program {
+        match pid {
+            20 => .Is { path: "C:\\Programs\\Teams.exe", description: " Microsoft Teams " },
+            90 => .Is { path: "C:\\chrome.exe", description: "Chrome" },
+            40 => .Is { path: "tool.exe", description: " " },
+            30 => .Gone,
+            _ => .Unknown,
+        }
+    }
+}
+
+test "every device has a name, and a missing one is told apart" {
+    provide { Devices.Staged } {
+        assert [e.label.clone() for e in endpoints(.Render)] == ["Speakers (Realtek)", "Speakers"]
+        assert endpoints(.Capture).is_empty()
+        assert default_label(.Render) == .Some("Speakers") && default_label(.Capture) == .None
+    }
+}
+
+test "programs are listed once each, by pid, under the best name there is" {
+    provide { Devices.Staged } {
+        let all: Vec<str> = ["${p.pid} ${p.process} [${p.display_name}] ${p.is_active}" for p in playing()]
+        assert all == [
+            "20 Teams.exe [Microsoft Teams] false", "40 tool.exe [tool.exe] false", "50  [process 50] false",
+            "90 chrome.exe [A call] true",
+        ]
+    }
+}

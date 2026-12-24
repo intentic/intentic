@@ -1,0 +1,102 @@
+namespace cast.win.helper
+
+/// A helper that writes down what it types.
+shareable service Hand {
+    fn is_here(yes: bool);
+    /// What the helper, this process' sink and its keyboard were given since this was last asked.
+    fn told() -> str;
+}
+
+struct Props { is_here: bool = false, told: Vec<str> = [] }
+
+fn props() -> std.sync.Mutex<Props> { std.sync.Mutex.new<Props>(Props {}) }
+
+fn in_short(e: cast.input.InputEvent) -> str {
+    match e {
+        .Key(k) => "${k.key} ${if k.action == .Up { "up" } else { "down" }}",
+        .Mouse(_) => "mouse",
+        .Scroll { .. } => "wheel",
+        .Text { text } => "text $text",
+        .ReleaseAll { client } => "release $client",
+        .Shutdown => "release all",
+        .Clipboard(_) => "copy",
+    }
+}
+
+layer Typing: Helper, cast.input.InputSink, cast.win.input.Owed, cast.win.input.Keyboard, Hand {
+    let p: std.sync.Mutex<Props> = props()
+    fn is_there() -> bool { p.with({ mut p => p.is_here }) }
+    fn reach() -> bool { p.with({ mut p => p.is_here }) }
+    fn open(monitor: str, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed } { 0 }
+    fn lent(id: u64) -> Option<Lent> fails { cast.win.bell.Failed } { .None }
+    fn news(id: u64) -> Vec<cast.win.duplicate.News> { [] }
+    fn close(id: u64) {}
+    fn input(monitor: str, event: cast.input.InputEvent) -> bool {
+        p.with({ mut p =>
+            if p.is_here { p.told.push("helper $monitor ${in_short(event)}") }
+            p.is_here
+        })
+    }
+    fn types_key(key: str, code: Option<str>) -> bool { true }
+    fn handle(event: cast.input.InputEvent) { p.with({ mut p => p.told.push("here ${in_short(event)}") }) }
+    fn settle() -> bool { true }
+    fn surroundings() -> cast.win.input.Surroundings {
+        cast.win.input.Surroundings { layout: 1, caps: 0, left: 0, top: 0, width: 100, height: 100 }
+    }
+    fn key_of(unit: u16, layout: u64) -> i16 { if unit >= 'a' && unit <= 'z' { (unit - 32).to_i16() } else { -1 } }
+    fn scan_of(vk: u16, layout: u64) -> u32 { 30 }
+    fn vk_of(scan: u32, layout: u64) -> u16 { 0 }
+    fn send(strokes: [cast.win.input.Stroke]) -> cast.win.input.Sent {
+        for s in strokes {
+            let (vk, flags): (u16, u32) = (s.vk, s.flags)
+            p.with({ mut p => p.told.push("key $vk $flags") })
+        }
+        cast.win.input.Sent { count: strokes.len(), code: 0 }
+    }
+    fn is_here(yes: bool) { p.with({ mut p => p.is_here = yes }) }
+    fn told() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p.told, mut all) })
+        std.text.join(all, ", ")
+    }
+}
+
+fn a(action: browser_wire.KeyAction) -> cast.input.InputEvent {
+    .Key(cast.input.Key {
+        client: 1, key: "a", code: .Some("KeyA"), id: "KeyA", action, mods: cast.input.Mods.none(), altgr: false,
+    })
+}
+
+test "a key held as the helper comes or goes is let go of by whoever pressed it" {
+    provide { Typing, cast.win.place.Place.Kept } {
+        provide { Forward("m") } {
+            cast.input.InputSink.handle(a(.Down))
+            assert Hand.told() == "here a down"
+            Hand.is_here(true)
+            cast.input.InputSink.handle(.Mouse(cast.input.Mouse {
+                client: 1, action: .Move, x: 1, y: 1, button: .None, buttons: .None, mods: cast.input.Mods.none(),
+            }))
+            assert Hand.told() == "here release all, helper m mouse"
+            cast.input.InputSink.handle(a(.Down))
+            assert Hand.told() == "helper m a down"
+            // The helper is gone, with the key down on the computer: it goes up from here, before anything else is typed.
+            Hand.is_here(false)
+            cast.input.InputSink.handle(.Text { text: "x" })
+            assert Hand.told() == "key 65 2, here text x"
+            cast.input.InputSink.handle(a(.Up))
+            assert Hand.told() == "here a up"
+            // The same with nobody typing: whoever looks after what is owed finds it.
+            Hand.is_here(true)
+            cast.input.InputSink.handle(a(.Down))
+            let _ = Hand.told()
+            assert cast.win.input.Owed.settle() && Hand.told() == ""
+            Hand.is_here(false)
+            assert cast.win.input.Owed.settle() && Hand.told() == "key 65 2"
+            assert cast.win.input.Owed.settle() && Hand.told() == ""
+            // A copy stays here.
+            Hand.is_here(true)
+            cast.input.InputSink.handle(.Clipboard(cast.clipboard.Content { text: .Some("x"), html: .None, png: .None }))
+            assert Hand.told() == "here copy"
+        }
+    }
+}

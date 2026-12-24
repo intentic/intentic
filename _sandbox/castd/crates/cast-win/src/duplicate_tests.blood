@@ -1,0 +1,396 @@
+namespace cast.win.duplicate
+
+/// Windows as a test has it.
+/// The number of an adapter that no device can be made on.
+pub const NO_DEVICE: i64 = -1
+
+pub shareable service Stage.Hand {
+    /// What the shim's thread was told since this was last asked: `dup A`, `take`, `nap 50`, `halt`, `paint`, `close`.
+    fn told() -> str;
+    /// How the next attempts to duplicate end, the last one for good.
+    fn answers(codes: [u32]);
+    fn size(width: u32, height: u32);
+    /// The pictures being taken end so, or bring this.
+    fn ends(code: u32);
+    fn brings(areas: [cast.geometry.Area]);
+    fn moves(look: Look, shape: [u8]);
+    /// The monitor, None when it is not there.
+    fn monitor(gdi: Option<str>, luid: i64);
+    /// Where on the virtual desktop the monitor is.
+    fn arrange(left: i32, top: i32);
+    fn session(state: cast.win.session.State);
+    fn reset_gpu();
+}
+
+pub struct Props {
+    told: Vec<str> = []
+    codes: Vec<u32> = [0u32]
+    width: u32 = 1920
+    height: u32 = 1080
+    /// What the thread was given has ended so.
+    answer: Option<Answer> = Option.None
+    areas: Vec<cast.geometry.Area> = []
+    look: Option<Look> = Option.None
+    shape: Vec<u8> = []
+    gdi: Option<str> = Option.Some("A")
+    luid: i64 = 7
+    left: i32 = 0
+    top: i32 = 0
+    state: Option<cast.win.session.State> = Option.None
+    is_removed: bool = false
+}
+
+fn props() -> std.sync.Mutex<Props> { std.sync.Mutex.new<Props>(Props {}) }
+
+fn rect_now(p: Props) -> cast.win.displays.Rect {
+    cast.win.displays.Rect { left: p.left, top: p.top, right: p.left + p.width.to_i32(), bottom: p.top + p.height.to_i32() }
+}
+
+pub fn at_the_desk() -> cast.win.session.State {
+    cast.win.session.State {
+        session: 1, console: 1, remote: false, connected: true, locked: .Some(false), input_desktop: .Some("Default"),
+        display: .On, idle_ms: 0,
+    }
+}
+
+pub fn adapter(luid: i64) -> cast.win.displays.Adapter {
+    cast.win.displays.Adapter { name: "GPU $luid", vendor: 0x10de, luid, software: false }
+}
+
+/// The shim's side of it, done at once: the bell has rung by the time anybody waits.
+pub layer Windows.Staged:
+    Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.placeholder.Painter, Stage.Hand {
+    let p: std.sync.Mutex<Props> = props()
+    fn open(luid: i64, follows: bool, bell: cast.win.bell.Bell) -> u64 fails { cast.win.bell.Failed } {
+        p.with({ mut p => p.told.push("open $luid") })
+        if luid == NO_DEVICE { fail cast.win.bell.Failed { why: "no device on it" } }
+        1
+    }
+    fn duplicate(dup: u64, gdi: str) {
+        p.with({ mut p =>
+            let code: u32 = p.codes[0]
+            if p.codes.len() > 1 { let _ = try p.codes.remove(0) }
+            p.told.push("dup $gdi")
+            p.answer = .Some(Answer { code, width: p.width, height: p.height })
+        })
+    }
+    fn take(dup: u64) { p.with({ mut p => p.told.push("take") }) }
+    fn nap(dup: u64, ms: u32) {
+        p.with({ mut p =>
+            p.told.push("nap $ms")
+            p.answer = .Some(Answer { code: 0, width: 0, height: 0 })
+        })
+    }
+    fn halt(dup: u64) {
+        p.with({ mut p =>
+            p.told.push("halt")
+            p.answer = .Some(Answer { code: HALTED, width: 0, height: 0 })
+        })
+    }
+    fn answer(dup: u64) -> Option<Answer> { p.with({ mut p => p.answer.take() }) }
+    fn areas(dup: u64) -> Vec<cast.geometry.Area> {
+        let out: Vec<cast.geometry.Area> = []
+        p.with({ mut p => std.mem.swap(mut p.areas, mut out) })
+        out
+    }
+    fn pointer(dup: u64) -> Option<Look> { p.with({ mut p => p.look.take() }) }
+    fn shape(dup: u64) -> Vec<u8> { p.with({ mut p => p.shape.clone() }) }
+    fn mirror(dup: u64, width: u32, height: u32) -> u64 fails { cast.win.bell.Failed } {
+        p.with({ mut p => p.told.push("mirror ${width}x${height}") })
+        44
+    }
+    fn paint(dup: u64, picture: [u8]) -> bool {
+        p.with({ mut p => p.told.push("paint ${picture.len()}") })
+        true
+    }
+    fn removed(dup: u64) -> u32 { p.with({ mut p => if p.is_removed { 0x887a_0005u32 } else { 0 } }) }
+    fn close(dup: u64) { p.with({ mut p => p.told.push("close") }) }
+    fn outputs() -> Vec<cast.win.displays.Output> {
+        p.with({ mut p =>
+            let .Some(gdi) = p.gdi else { return [] }
+            [cast.win.displays.Output {
+                gdi: gdi.clone(),
+                rect: rect_now(p),
+                dpi: 96,
+                monitor: 5,
+                adapter: adapter(p.luid),
+            }]
+        })
+    }
+    fn named() -> Vec<cast.win.displays.Named> {
+        let gdi: Option<str> = p.with({ mut p => p.gdi.clone() })
+        [cast.win.displays.Named {
+            gdi: gdi ?? "", friendly: "Panel", path: "", edid_manufacturer: 1, edid_product: 2, technology: 5, connector: 0,
+            target: 3,
+        }]
+    }
+    fn adapters() -> Vec<cast.win.displays.Adapter> { [adapter(7)] }
+    fn rect_of(monitor: u64) -> Option<cast.win.displays.Rect> {
+        p.with({ mut p => if p.gdi is .Some(_) { .Some(rect_now(p)) } else { .None } })
+    }
+    fn arrange(left: i32, top: i32) {
+        p.with({ mut p =>
+            p.left = left
+            p.top = top
+        })
+    }
+    fn state() -> cast.win.session.State { p.with({ mut p => p.state.clone() ?? at_the_desk() }) }
+    fn display() -> cast.win.session.Display { p.with({ mut p => (p.state.clone() ?? at_the_desk()).display }) }
+    fn ring(bell: cast.win.bell.Bell, on: bool) {}
+    fn draw(mut picture: [u8], w: u32, h: u32, text: [u16], layout: cast.win.placeholder.Layout) {}
+    fn told() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p.told, mut all) })
+        std.text.join(all, ", ")
+    }
+    fn answers(codes: [u32]) { p.with({ mut p => p.codes = codes.to_vec() }) }
+    fn size(width: u32, height: u32) {
+        p.with({ mut p =>
+            p.width = width
+            p.height = height
+        })
+    }
+    fn ends(code: u32) { p.with({ mut p => p.answer = .Some(Answer { code, width: 0, height: 0 }) }) }
+    fn brings(areas: [cast.geometry.Area]) { p.with({ mut p => p.areas = areas.to_vec() }) }
+    fn moves(look: Look, shape: [u8]) {
+        p.with({ mut p =>
+            p.look = .Some(look)
+            p.shape = shape.to_vec()
+        })
+    }
+    fn monitor(gdi: Option<str>, luid: i64) {
+        p.with({ mut p =>
+            p.gdi = gdi.clone()
+            p.luid = luid
+        })
+    }
+    fn session(state: cast.win.session.State) { p.with({ mut p => p.state = .Some(state.clone()) }) }
+    fn reset_gpu() { p.with({ mut p => p.is_removed = true }) }
+}
+
+pub layer Words.Plain: cast.win.words.Words { fn message(code: u32) -> str { "Refused." } }
+
+/// The monitor duplicated, for a process that is not SYSTEM unless `sees_secure`.
+fn duplicated(sees_secure: bool) -> Duplicator
+    needs {
+        Duplication, cast.win.displays.Displays, cast.win.words.Words, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log,
+    } fails { Refused } {
+    let line: cast.win.bell.Line = cast.win.bell.Line.open() catch { e => fail .Failed { why: e.why.clone() } }
+    let d: std.Result<Duplicator, Refused> =
+        try Duplicator.open(cast.win.displays.all()[0], sees_secure, Pointer.new(), mut line)
+    line.close()
+    move d?
+}
+
+/// One step after `ms` more, and what it told in short.
+fn after(mut d: Duplicator, ms: u64) -> str
+    needs {
+        Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.placeholder.Painter, cast.win.words.Words,
+        std.sys.Clock, std.sys.Clock.TestControl, std.Log,
+    } {
+    std.sys.Clock.Test.advance(std.time.nanos(ms * MS))
+    let news: Vec<News> = []
+    d.step(mut news)
+    std.text.join([in_short(n) for n in news], ", ")
+}
+
+pub fn in_short(n: News) -> str {
+    match n {
+        .Rects { areas } => "rects ${areas.len()}",
+        .Rebuild => "rebuild",
+        .Gone { why } => "gone: $why",
+        .Fallback { why } => "fallback: $why",
+        .Cursor { cursor } => "cursor ${cursor.css ?? "own"}",
+        .Pointer { x, y } => "at $x,$y",
+        .Status { status } => match status.blocked {
+            .Some(b) => "${status.via} $b",
+            .None => "${status.via}",
+        },
+    }
+}
+
+test "pictures are taken, and what they changed is told" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let d: Duplicator = duplicated(false)?
+        assert Stage.Hand.told() == "open 7, dup A, mirror 1920x1080, take" && d.mirror == 44
+        assert after(mut d, 1) == ""
+        Stage.Hand.brings([cast.geometry.Area { x0: 0, y0: 0, x1: 1920, y1: 1080 }])
+        assert after(mut d, 1) == "rects 1"
+        // The pointer: a shape and where it is, then hidden once, then back with the same shape.
+        let form: cast.win.cursor.Form = cast.win.cursor.Form { kind: 2, width: 1, height: 1, pitch: 4, hot_x: 0, hot_y: 0 }
+        let look: Look = Look { is_visible: 1, x: 5, y: 6, css: 2, bytes: 4, form }
+        Stage.Hand.moves(look, [1, 2, 3, 255])
+        assert after(mut d, 1) == "at 5,6, cursor text"
+        Stage.Hand.moves(Look { x: 9, bytes: 0, ..look }, [])
+        assert after(mut d, 1) == "at 9,6"
+        Stage.Hand.moves(Look { is_visible: 0, bytes: 0, ..look }, [])
+        assert after(mut d, 1) == "at -1,-1, cursor none"
+        Stage.Hand.moves(Look { bytes: 0, ..look }, [])
+        assert after(mut d, 1) == "at 5,6, cursor text"
+        assert Stage.Hand.told() == ""
+        let _ = (move d).close()
+        assert Stage.Hand.told() == "close"
+    }
+}
+
+test "viewers hear where the pointer points, not where the corner of its picture is" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let d: Duplicator = duplicated(false)?
+        let _ = Stage.Hand.told()
+        let form: cast.win.cursor.Form = cast.win.cursor.Form { kind: 2, width: 3, height: 3, pitch: 12, hot_x: 1, hot_y: 2 }
+        let look: Look = Look { is_visible: 1, x: 100, y: 50, css: 2, bytes: 36, form }
+        Stage.Hand.moves(look, Vec.filled(36, 255u8))
+        assert after(mut d, 1) == "at 101,52, cursor text"
+        // With the same picture, and at the edge, where its corner is off the screen.
+        Stage.Hand.moves(Look { x: -1, y: -2, bytes: 0, ..look }, [])
+        assert after(mut d, 1) == "at 0,0"
+        let _ = (move d).close()
+    }
+}
+
+test "a UAC prompt shows the placeholder, and the desktop comes back by itself" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let d: Duplicator = duplicated(false)?
+        let _ = Stage.Hand.told()
+        Stage.Hand.session(cast.win.session.State { input_desktop: .None, ..at_the_desk() })
+        Stage.Hand.answers([DENIED])
+        Stage.Hand.ends(0x887a_0026)
+        assert after(mut d, 10) == "" && Stage.Hand.told() == "nap 0"
+        assert after(mut d, 10) == "" && Stage.Hand.told() == "dup A"
+        assert after(mut d, 10) == "" && Stage.Hand.told() == "nap 50"
+        // Not for as long as it may pass by itself.
+        assert after(mut d, 50) == "" && after(mut d, 1) == "" && !d.is_blocked()
+        let _ = Stage.Hand.told()
+        assert after(mut d, 300) == ""
+        assert after(mut d, 1) == "cursor none, at -1,-1, rects 1, placeholder Blocked.SecureDesktop" && d.is_blocked()
+        assert Stage.Hand.told() == "dup A, paint 8294400, nap 250"
+        // It is said once, for however long it lasts.
+        for _i in 0..40u32 { assert after(mut d, 250) == "" }
+        let _ = Stage.Hand.told()
+        Stage.Hand.answers([0])
+        Stage.Hand.session(at_the_desk())
+        while Stage.Hand.told() != "dup A" { assert after(mut d, 1) == "" }
+        assert after(mut d, 1) == "dxgi" && Stage.Hand.told() == "take" && !d.is_blocked()
+    }
+}
+
+test "the helper is told no secure desktop is in its way" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        Stage.Hand.session(cast.win.session.State { input_desktop: .Some("Winlogon"), locked: .Some(true), ..at_the_desk() })
+        let d: Duplicator = duplicated(true)?
+        let _ = Stage.Hand.told()
+        Stage.Hand.answers([DENIED, 0])
+        Stage.Hand.ends(0x887a_0026)
+        for _i in 0..4u32 { assert after(mut d, 10) == "" }
+        assert after(mut d, 10) == "dxgi"
+    }
+}
+
+test "a new size, another GPU or a reset has it opened again" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        for what in 0..3u32 {
+            Stage.Hand.monitor(.Some("A"), 7)
+            Stage.Hand.size(1920, 1080)
+            let d: Duplicator = duplicated(false)?
+            Stage.Hand.ends(0x887a_0026)
+            if what == 0 { Stage.Hand.size(1280, 720) }
+            if what == 1 { Stage.Hand.monitor(.Some("A"), 8) }
+            if what == 2 { Stage.Hand.reset_gpu() }
+            assert after(mut d, 1) == ""
+            let said: str = after(mut d, 1)
+            if what == 0 { said = after(mut d, 1) }
+            assert said == "rebuild" && d.is_over() && after(mut d, 1) == ""
+        }
+    }
+}
+
+test "a monitor that is unplugged ends it, and one Windows only renamed does not" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let d: Duplicator = duplicated(false)?
+        Stage.Hand.ends(0x887a_0026)
+        Stage.Hand.monitor(.None, 7)
+        assert after(mut d, 1) == "" && after(mut d, 1) == "" && after(mut d, 4900) == ""
+        Stage.Hand.monitor(.Some("B"), 7)
+        let _ = Stage.Hand.told()
+        assert after(mut d, 1) == "" && Stage.Hand.told() == "dup B"
+        assert after(mut d, 1) == "dxgi"
+        Stage.Hand.ends(0x887a_0026)
+        Stage.Hand.monitor(.None, 7)
+        assert after(mut d, 1) == "" && after(mut d, 1) == ""
+        assert after(mut d, 5001) == "gone: the monitor Panel is no longer active"
+        assert d.is_over()
+    }
+}
+
+test "another user at the screen does not end it" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let d: Duplicator = duplicated(false)?
+        Stage.Hand.ends(DISCONNECTED)
+        // A session that is not on the screen has no monitors at all.
+        Stage.Hand.monitor(.None, 7)
+        Stage.Hand.session(cast.win.session.State { console: 2, connected: false, ..at_the_desk() })
+        assert after(mut d, 1) == "" && after(mut d, 1) == ""
+        assert after(mut d, 400) == "cursor none, at -1,-1, rects 1, placeholder Blocked.NotOnScreen"
+        for _i in 0..100u32 { assert after(mut d, 1000) == "" }
+        Stage.Hand.monitor(.Some("A"), 7)
+        Stage.Hand.session(at_the_desk())
+        assert after(mut d, 250) == "" && after(mut d, 1) == "dxgi"
+    }
+}
+
+test "a display that goes off says so until it is on" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        let d: Duplicator = duplicated(false)?
+        let _ = Stage.Hand.told()
+        Stage.Hand.session(cast.win.session.State { display: .Off, ..at_the_desk() })
+        // While pictures come it is not off.
+        Stage.Hand.brings([cast.geometry.Area { x0: 0, y0: 0, x1: 1, y1: 1 }])
+        assert after(mut d, 2000) == "rects 1" && Stage.Hand.told() == ""
+        assert after(mut d, 1000) == "" && Stage.Hand.told() == "halt"
+        assert after(mut d, 100) == "cursor none, at -1,-1, rects 1, placeholder Blocked.DisplayOff"
+        assert after(mut d, 60000) == "" && Stage.Hand.told() == "paint 8294400"
+        Stage.Hand.session(at_the_desk())
+        assert after(mut d, 1) == "" && Stage.Hand.told() == "nap 0"
+        assert after(mut d, 1) == "" && after(mut d, 1) == "dxgi"
+    }
+}
+
+test "what GDI can read is left to it after two seconds" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        for (code, want) in [
+            (DENIED, "fallback: desktop duplication refused (Refused. (0x80070005)) with the person's own desktop showing"),
+            (UNSUPPORTED, "fallback: desktop duplication is not offered here (Refused. (0x887A0004))"),
+        ] {
+            Stage.Hand.answers([0, code])
+            let d: Duplicator = duplicated(false)?
+            Stage.Hand.ends(0x887a_0026)
+            assert after(mut d, 1) == "" && after(mut d, 1) == "" && after(mut d, 1) == ""
+            assert after(mut d, 1500) == ""
+            assert after(mut d, 1) == "cursor none, at -1,-1, rects 1, placeholder Blocked.Unknown"
+            assert after(mut d, 600) == ""
+            assert after(mut d, 1) == want && d.is_over()
+        }
+    }
+}
+
+test "how it opens where Windows refuses" {
+    provide { Windows.Staged, Words.Plain, std.sys.Clock.Test, std.sys.Net.Live, std.sys.Poll.Live, std.Log.Null } {
+        // Locked: open, and shown once it is unlocked.
+        Stage.Hand.answers([DENIED, 0])
+        let d: Duplicator = duplicated(false)?
+        assert Stage.Hand.told() == "open 7, dup A, mirror 1920x1080, nap 0"
+        assert after(mut d, 1) == "" && after(mut d, 1) == "dxgi"
+        let _ = (move d).close()
+        for code in [UNSUPPORTED, NOT_IMPLEMENTED] {
+            Stage.Hand.answers([code])
+            assert (try duplicated(false)).err() is .Some(.Unsupported { .. })
+        }
+        let _ = Stage.Hand.told()
+        // Every place taken by other programs, for as long as it is tried.
+        Stage.Hand.answers([NOT_AVAILABLE])
+        assert (try duplicated(false)).err() is .Some(.Unsupported { .. })
+        assert Stage.Hand.told().split(", ").count({ t => t == "nap 100" }) == 10
+        Stage.Hand.answers([0x8876_0001])
+        assert (try duplicated(false)).err() is .Some(.Failed { why }) && why == "DuplicateOutput: Refused. (0x88760001)"
+    }
+}

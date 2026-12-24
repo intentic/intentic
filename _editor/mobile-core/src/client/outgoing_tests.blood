@@ -1,0 +1,98 @@
+namespace mobile.outgoing
+
+priv fn outgoing(options: mobile.bridge.SendOptions) -> Outgoing {
+    Outgoing { agent: "cnv_1", message_id: "msg_1", text: "Profile the export", attachments: [".intentic/records/artifacts/attachments/a/shot.png"], options: options.clone() }
+}
+
+priv fn plain() -> mobile.bridge.SendOptions { std.Default.default<mobile.bridge.SendOptions>() }
+
+test "a path takes the agent's id" {
+    assert mobile.wire.RENAME.path_with([("id", "crisp basin")]) == "/agents/crisp%20basin/rename"
+    assert mobile.wire.ARCHIVE.path == "/agents/archive"
+}
+
+test "mints version 4 uuids" {
+    provide { awslc.Native } {
+        let id = uuid()?
+        assert id.len() == 36
+        assert id[14..15] == "4"
+        assert "89ab".contains(id[19..20])
+        assert id != uuid()?
+    }
+}
+
+test "sends every choice the composer made" {
+    let options = plain()
+    options.mentions = ["src/export.ts"]
+    options.provider = .Some("codex")
+    options.model = .Some("gpt-6.1")
+    options.effort = .Some("high")
+    options.fast = .Some(false)
+    options.harness = .Some("codex")
+    options.account = .Some("codex-pro")
+    options.acts_as = .Some("perf-reviewer")
+    options.mode = .Some(.Plan)
+    options.runner = .Some("build-server")
+    options.private = .Some(true)
+    options.lands = .Some(false)
+    options.from_branch = .Some(mobile.bridge.StartBranch { repo: "root", branch: "feature/annual-copy" })
+    options.send_at = .Some(1_765_000_000_000.0)
+    options.send_after = .Some("cnv_auth")
+    options.send_after_turn = true
+    assert jsonx.encode(outgoing(options).message(.None)) == mobile.wire.flat(r#"{
+        "prompt":"Profile the export","conversationId":"cnv_1","messageId":"msg_1",
+        "attachments":[".intentic/records/artifacts/attachments/a/shot.png"],"mentions":["src/export.ts"],
+        "agent":"codex","model":"gpt-6.1","effort":"high","harness":"codex","account":"codex-pro",
+        "actsAs":"perf-reviewer","permissionMode":"plan","isolated":true,"accountPicked":true,"placement":{"kind":"runner","id":"build-server"},
+        "private":true,"conversationAutoLand":false,"fromBranch":{"repo":"root","branch":"feature/annual-copy"},
+        "sendAt":1765000000000,"sendAfter":"cnv_auth","sendAfterTurn":true}"#)
+}
+
+test "starts from another agent's copy as the person's ask" {
+    let options = plain()
+    options.from_copy = .Some("cnv_stripe")
+    let message = outgoing(options).message(.None)
+    assert message.fresh_of == .Some(mobile.wire.FreshOf { conversation_id: "cnv_stripe", kind: .Ask })
+    assert message.isolated == .Some(true)
+    // A plain message names nothing it was not given.
+    assert jsonx.encode(outgoing(plain()).message(.None)) == r#"{"prompt":"Profile the export","conversationId":"cnv_1","messageId":"msg_1","attachments":[".intentic/records/artifacts/attachments/a/shot.png"]}"#
+}
+
+test "Auto's reading replaces the model picks" {
+    let options = plain()
+    options.auto = true
+    options.provider = .Some("claude")
+    options.model = .Some("claude-sonnet-5")
+    options.effort = .Some("medium")
+    let pick = mobile.wire.ModelPick { provider: "claude", model: "claude-opus-5-5", effort: .None, account: .Some("acc_max") }
+    let message = outgoing(options).message(.Some(pick))
+    assert message.model == .Some("claude-opus-5-5")
+    assert message.effort == .Some("medium")
+    assert message.account == .Some("acc_max")
+    assert message.account_picked is .None
+    assert message.auto_picked == .Some(true)
+    // No reading: it goes on what it carried, not marked as Auto's.
+    let unread = outgoing(options).message(.None)
+    assert unread.model == .Some("claude-sonnet-5")
+    assert unread.auto_picked is .None
+}
+
+test "reads what an older app kept in its outbox" {
+    let kept = jsonx.decode<Outgoing>(r#"{"agent":"cnv_1","message_id":"msg_1","text":"Hi","attachments":[]}"#)?
+    assert kept.options == plain()
+}
+
+test "answers a question card in the contract's shape" {
+    let answers: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    let _ = answers.replace("Which?", ["A"])
+    assert jsonx.encode(reply(.Question { request_id: "q1", answers, cancelled: false }, .None)) == r#"{"kind":"question","requestId":"q1","answers":{"Which?":["A"]}}"#
+}
+
+test "a payment's yes carries the owner's approval and a skip never does" {
+    let yes: mobile.bridge.CardAnswer = .Offer { request_id: "pay_1", offer: .Payment, accept: true }
+    let no: mobile.bridge.CardAnswer = .Offer { request_id: "pay_1", offer: .Payment, accept: false }
+    assert jsonx.encode(reply(yes, .Some("wap_1"))) == r#"{"kind":"payment_offer","requestId":"pay_1","approve":true,"approvalId":"wap_1"}"#
+    // A card from a daemon before approvals: the yes it always took.
+    assert jsonx.encode(reply(yes, .None)) == r#"{"kind":"payment_offer","requestId":"pay_1","approve":true}"#
+    assert jsonx.encode(reply(no, .Some("wap_1"))) == r#"{"kind":"payment_offer","requestId":"pay_1","approve":false}"#
+}

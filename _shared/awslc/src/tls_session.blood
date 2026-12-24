@@ -1,0 +1,278 @@
+/// One TLS connection as bytes in and bytes out, over whatever moves them.
+///
+/// A caller gives what arrived to `feed`, calls `step` until the handshake is done and `read` after it, and sends what
+/// `drain` gives after every one of those, a failed one too: that is how the peer hears why. What waits inside is
+/// bounded: `feed` takes no more than `room`, and `write` takes no more than leaves about 64 KiB to be sent.
+namespace awslc.tls
+
+/// Why a session is over. Each call after a failure fails the same way.
+@derive(Eq, Show)
+pub enum Error {
+    /// The server is not who it should be.
+    Certificate(CertificateFault, str)
+    /// The peer ended it, with this alert (RFC 8446, 6.2).
+    Alert(u8)
+    /// The transport ended without a close_notify, so whatever the peer was sending may be cut short.
+    Truncated
+    /// A server had no certificate for the name the client asked for.
+    NoCertificate
+    /// The peer broke the protocol, or speaks none of ours; AWS-LC's word for how.
+    Protocol(str)
+    /// The caller wrote after its own `close_notify`.
+    Closed
+}
+
+@derive(Copy, Eq, Show)
+pub enum CertificateFault {
+    UnknownIssuer
+    NotForName
+    Expired
+    NotYetValid
+    BadSignature
+    /// A key or a signature nobody should rely on any more: RSA under 2048 bits, SHA-1, MD5.
+    TooWeak
+    /// Not a certificate for a server, or an authority's own.
+    WrongPurpose
+    /// Outside the names its issuer may vouch for.
+    OutsideConstraints
+    /// This computer's owner said never to trust it.
+    Distrusted
+    Other
+}
+
+/// The message rustls gives for the same failure, where it has one.
+pub fn Error.message(error: Error) -> str {
+    match error {
+        .Certificate(_, why) => "invalid peer certificate: ${why}",
+        .Alert(alert) => "received fatal alert: ${alert_name(alert)}",
+        .Truncated => "peer closed connection without sending TLS close_notify",
+        .NoCertificate => "no server certificate chain resolved",
+        .Protocol(why) => "the TLS peer broke the protocol: ${why}",
+        .Closed => "the TLS session is closed",
+    }
+}
+
+priv fn alert_name(alert: u8) -> str {
+    match alert {
+        0 => "CloseNotify",
+        10 => "UnexpectedMessage",
+        20 => "BadRecordMac",
+        22 => "RecordOverflow",
+        40 => "HandshakeFailure",
+        42 => "BadCertificate",
+        43 => "UnsupportedCertificate",
+        44 => "CertificateRevoked",
+        45 => "CertificateExpired",
+        46 => "CertificateUnknown",
+        47 => "IllegalParameter",
+        48 => "UnknownCA",
+        49 => "AccessDenied",
+        50 => "DecodeError",
+        51 => "DecryptError",
+        70 => "ProtocolVersion",
+        71 => "InsufficientSecurity",
+        80 => "InternalError",
+        86 => "InappropriateFallback",
+        90 => "UserCanceled",
+        109 => "MissingExtension",
+        110 => "UnsupportedExtension",
+        112 => "UnrecognizedName",
+        113 => "BadCertificateStatusResponse",
+        115 => "UnknownPSKIdentity",
+        116 => "CertificateRequired",
+        120 => "NoApplicationProtocol",
+        _ => "Unknown(${alert})",
+    }
+}
+
+/// AWS-LC's X509_V_ERR_* numbers (openssl/x509.h).
+priv fn certificate_fault(code: i32) -> CertificateFault {
+    match code {
+        2 | 18 | 19 | 20 | 21 | 27 => .UnknownIssuer,
+        62 | 64 => .NotForName,
+        10 => .Expired,
+        9 => .NotYetValid,
+        7 => .BadSignature,
+        68 | 69 | 70 => .TooWeak,
+        24 | 25 | 26 | 32 | 37 | 39 => .WrongPurpose,
+        47 | 48 | 67 => .OutsideConstraints,
+        28 => .Distrusted,
+        _ => .Other,
+    }
+}
+
+pub linear struct Session { priv handle: u64 }
+
+/// A client's session to a server whose certificate has to be for `server_name`, a host name or an address without
+/// brackets. Its first flight is ready after the first `step`.
+pub fn Session.connect(config: Config, server_name: str) -> Session needs { Native } fails { Misconfigured } {
+    let handle = Native.session_new(config.handle, server_name)
+    if handle == 0 { fail Misconfigured { message: "'${server_name}' is not a host name or an address" } }
+    Session { handle }
+}
+
+/// A server's session with whoever connected.
+pub fn Session.accept(config: Config) -> Session needs { Native } {
+    let handle = Native.session_new(config.handle, "")
+    // Only without memory.
+    assert handle != 0
+    Session { handle }
+}
+
+pub fn Session.free(move session: Session) needs { Native } {
+    let Session { handle } = move session
+    Native.session_free(handle)
+}
+
+/// How many bytes `feed` would take now. 0 until `read` has made room: stop reading the transport until then.
+pub fn Session.room(session: Session) -> u64 needs { Native } {
+    Native.session_room(session.handle)
+}
+
+/// Takes ciphertext that arrived, in pieces of any size, and answers how many of the bytes it took. The rest is to be
+/// offered again after a `step` or a `read`. A session that is over takes everything and keeps nothing.
+pub fn Session.feed(mut session: Session, cipher: [u8]) -> u64 needs { Native } {
+    Native.session_feed(session.handle, cipher)
+}
+
+/// Says that the transport has ended. A `read` that has given everything then fails with `Truncated`, unless the peer
+/// said goodbye first.
+pub fn Session.end_of_input(mut session: Session) needs { Native } {
+    Native.session_end(session.handle)
+}
+
+/// Moves the handshake on with what `feed` took. Answers whether it is done.
+pub fn Session.step(mut session: Session) -> bool needs { Native } fails { Error } {
+    let answer = Native.session_step(session.handle)
+    if answer < 0 { fail fault(session) }
+    answer == 1
+}
+
+/// Appends up to `limit` bytes of plaintext to `out` and answers how many. 0 means it needs more from the peer, or that
+/// the peer has said goodbye (`peer_closed`). Before the handshake is done there is none.
+pub fn Session.read(mut session: Session, mut out: std.bytes.Bytes, limit: u64) -> u64 needs { Native } fails { Error } {
+    let before = out.len()
+    let given: u64 = 0
+    while given < limit {
+        let want = std.num.min(limit - given, READ_STEP)
+        let at = before + given
+        out.resize(at + want, 0)
+        let got: u64 = 0
+        let answer = Native.session_read(session.handle, mut out.slice_mut(at, at + want), mut got)
+        out.truncate(at + got)
+        given += got
+        if answer < 0 {
+            // What came before the failure is good, and the failure waits for the next call.
+            if given > 0 { return given }
+            fail fault(session)
+        }
+        if got < want { break }
+    }
+    given
+}
+
+priv const READ_STEP: u64 = 16_384
+
+/// Seals as much of `plain` as there is room for and answers how much that was; the rest is to be offered again once
+/// `drain` has made room. Takes nothing before the handshake is done.
+pub fn Session.write(mut session: Session, plain: [u8]) -> u64 needs { Native } fails { Error } {
+    let took: u64 = 0
+    match Native.session_write(session.handle, plain, mut took) {
+        0 => took,
+        -2 => fail .Closed,
+        _ => fail fault(session),
+    }
+}
+
+/// Appends all ciphertext waiting to be sent to `out` and answers how much that was.
+pub fn Session.drain(mut session: Session, mut out: std.bytes.Bytes) -> u64 needs { Native } {
+    let count = Native.session_pending(session.handle)
+    if count == 0 { return 0 }
+    let at = out.len()
+    out.resize(at + count, 0)
+    Native.session_drain(session.handle, mut out.slice_mut(at, at + count))
+}
+
+/// How much ciphertext waits to be sent.
+pub fn Session.pending(session: Session) -> u64 needs { Native } {
+    Native.session_pending(session.handle)
+}
+
+/// Says goodbye: the peer learns that nothing follows, so what it has is whole. Nothing can be written after it, and
+/// what the peer still sends can be read.
+pub fn Session.close_notify(mut session: Session) needs { Native } {
+    let _ = Native.session_close_notify(session.handle)
+}
+
+pub fn Session.is_established(session: Session) -> bool needs { Native } {
+    Native.session_is_established(session.handle) == 1
+}
+
+/// Whether the peer said goodbye, and everything it sent before that has been read.
+pub fn Session.peer_closed(session: Session) -> bool needs { Native } {
+    Native.session_peer_closed(session.handle) == 1
+}
+
+/// The protocol both ends chose, if the client offered any and the server speaks one.
+pub fn Session.alpn(session: Session) -> Option<str> needs { Native } {
+    let name: Vec<u8> = Vec.filled(255, 0u8)
+    text(name, Native.session_alpn(session.handle, mut name))
+}
+
+/// The name the client asked for: a server's way of telling its hosts apart.
+pub fn Session.server_name(session: Session) -> Option<str> needs { Native } {
+    let name: Vec<u8> = Vec.filled(255, 0u8)
+    text(name, Native.session_server_name(session.handle, mut name))
+}
+
+priv fn text(bytes: Vec<u8>, len: u64) -> Option<str> {
+    if len == 0 || len > bytes.len() { return .None }
+    (try bytes.to_str_range(0, len)).ok()
+}
+
+/// The key exchange of the handshake, once it has got that far.
+pub fn Session.group(session: Session) -> Option<Group> needs { Native } {
+    let id = Native.session_group(session.handle)
+    if id == 0 { .None } else { .Some(group_of(id)) }
+}
+
+pub fn Session.version(session: Session) -> Option<Version> needs { Native } {
+    match Native.session_version(session.handle) {
+        0x0303 => .Some(.Tls12),
+        0x0304 => .Some(.Tls13),
+        _ => .None,
+    }
+}
+
+/// The cipher suite's TLS number.
+pub fn Session.cipher_suite(session: Session) -> u16 needs { Native } {
+    Native.session_cipher(session.handle)
+}
+
+/// The certificates the peer sent, its own first, each DER.
+pub fn Session.peer_chain(session: Session) -> Vec<Vec<u8>> needs { Native } {
+    let chain: Vec<Vec<u8>> = []
+    loop {
+        let empty: [u8; 0] = []
+        let len = Native.session_peer_certificate(session.handle, chain.len(), mut empty)
+        if len == 0 { return chain }
+        let der: Vec<u8> = Vec.filled(len, 0u8)
+        let _ = Native.session_peer_certificate(session.handle, chain.len(), mut der)
+        chain.push(move der)
+    }
+}
+
+priv fn fault(session: Session) -> Error needs { Native } {
+    let kind: i32 = 0
+    let code: i32 = 0
+    let reason: Vec<u8> = Vec.filled(8192, 0u8)
+    let len = Native.session_fault(session.handle, mut kind, mut code, mut reason)
+    let why = text(reason, len) ?? "no reason given"
+    match kind {
+        1 => .Certificate(certificate_fault(code), why),
+        2 => .Alert(code.to_u8()),
+        3 => .Truncated,
+        4 => .NoCertificate,
+        _ => .Protocol(why),
+    }
+}

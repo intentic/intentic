@@ -302,7 +302,7 @@ describe(`hostedShapeFor`, () => {
     });
 });
 
-// The cases `ic` and the desktop app are held to (_hosts/ic/src/sandbox/project_dir.rs, setup_link.rs), read from the
+// The cases `ic` and the desktop app are held to (_hosts/ic/src/sandbox/project_dir.blood, setup_link.rs), read from the
 // one file every side runs.
 interface ProjectDirCases {
     readonly names: readonly { readonly name: string; readonly valid: boolean }[];
@@ -341,7 +341,7 @@ describe(`provisionHosted`, () => {
         // The rung an arrival with no plan lands on, and the only one warm stock can serve.
         tier: FREE_TIER.id,
     };
-    /* A PROJECT'S MACHINE is told its folder exactly as `ic` tells a project container (connect.rs): the whole of
+    /* A PROJECT'S MACHINE is told its folder exactly as `ic` tells a project container (connect.blood): the whole of
      * `/work/<name>`, and the hands-off seed beside it as any machine gets it. A probe keeps the folder and nothing
      * else of the config, since the folder is no credential and a dead probe's replacement reads it back. */
     it(`names a project's folder in its environment, and nobody else's`, () => {

@@ -10,20 +10,22 @@ intentic-launch --log <file> [--wait] -- <program> [args...]
 
 ## Rules
 
-- It must be built as a Windows subsystem program; the build script checks.
+- It must be built as a Windows subsystem program; [win/start.c](win/start.c) says so and the build script checks.
 - With `--wait` it lives as long as the child, returns its exact exit code, and takes the child down with it. What the child starts to outlive it is left alone.
-- Standard library only, to stay small.
+- It imports nothing a fresh Windows lacks, and the child inherits its own three handles alone.
 
 ## Key files
 
-- [src/main.rs](src/main.rs): arguments, hidden start, log rotation.
-- [src/capture.rs](src/capture.rs): screen reading.
-- [src/ctrl_break.rs](src/ctrl_break.rs): asking a console program to stop.
+- [src/launch.blood](src/launch.blood): the hidden start and `--wait`.
+- [src/log.blood](src/log.blood): the log file and its rotation.
+- [src/capture.blood](src/capture.blood): screen reading.
+- [src/ctrl_break.blood](src/ctrl_break.blood): asking a console program to stop.
+- [src/win32.blood](src/win32.blood): the calls into Windows.
 - [../../_tools/scripts/build/build-win-launcher.sh](../../_tools/scripts/build/build-win-launcher.sh): build, check and sign.
 
 ## Commands
 
 ```sh
-cargo test --manifest-path _devices/win-launcher/Cargo.toml
+blood test _devices/win-launcher     # after eval "$(_tools/blood/setup.sh)"
 bash _tools/scripts/build/build-win-launcher.sh windows-x64
 ```

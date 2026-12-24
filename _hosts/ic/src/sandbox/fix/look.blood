@@ -1,0 +1,173 @@
+/// One look at the whole of it: the machine, then every sandbox this run is about.
+namespace ic.sandbox.fix
+
+/// The checks read now, with the rows that changed printed. `first` is the run's first look: the one that waits for an
+/// engine still starting, and prints every row.
+fn examine(mut job: Job, first: bool) -> Snapshot needs { ic.Device } fails { ic.Fail } {
+    let patience = if job.doctor || !first { std.time.seconds(0) } else { host.WEDGE_PATIENCE }
+    let device = host.gather(job.os, patience, job.source is .Agent)
+    let engine_up = device.engine.up()
+    if job.explicit is .None && (first || engine_up) { job.slugs = discover(engine_up) }
+    if job.auto && engine_up {
+        let mine: Vec<str> = []
+        for slug in job.slugs.clone() { if !(side_of(mut job, slug) is .Theirs { .. }) { mine.push(slug.clone()) } }
+        job.slugs = mine
+    }
+    if engine_up { leave_away(mut job) }
+    if first {
+        job.keeps_any = !job.slugs.is_empty() || !own_records().is_empty()
+            || (engine_up && own_trash(ic.sandbox.side.here()))
+    }
+    let host_checks = checks_of_machine(job, device)
+    let sandboxes: Vec<Sandbox> = []
+    for slug in job.slugs.clone() { sandboxes.push(look_at(mut job, slug, engine_up)) }
+    let snapshot = Snapshot { host: device, host_checks, sandboxes }
+    show(mut job, snapshot, first)
+    snapshot
+}
+
+priv fn checks_of_machine(job: Job, device: host.DeviceFacts) -> Vec<model.Check> needs { std.sys.Env, std.sys.Fs } {
+    let tried = job.tried_in(.None)
+    let found: Vec<model.Check> = []
+    if host.prerequisites(device, tried) is .Some(check) { found.push(check) }
+    if host.docker_app(device, tried) is .Some(check) { found.push(check) }
+    found.push(host.docker(device, tried))
+    if host.wsl_check(device, tried) is .Some(check) { found.push(check) }
+    found.push(host.disk(device, tried))
+    found.push(host.agent_check(device))
+    let theirs = ic.engine.bring_your_own()
+    let checks: Vec<model.Check> = []
+    for check in found {
+        let one = if theirs { own_engine(check) } else { check.clone() }
+        checks.push(if job.auto && !job.keeps_any { left_alone(one) } else { one })
+    }
+    checks
+}
+
+priv fn look_at(mut job: Job, slug: str, engine_up: bool) -> Sandbox needs { ic.Device } {
+    let facts = chain.gather(slug, engine_up, job.oom_seen.contains(slug))
+    facts.attended = !job.doctor && !job.auto
+    if facts.oom_seen && !job.oom_seen.contains(slug) { job.oom_seen.push(slug.clone()) }
+    // A stop a person made outside ic is remembered as held, so a later restart of the engine (which forgets the stop)
+    // does not have the keeper start it after all; one found running again is the stop (or the sleep) reversed.
+    let running = facts.container is .Present { state } && state.running()
+    if !job.doctor && rest_after(facts.record, facts.stopped_outside, running) is .Some(rest) {
+        keep_rest(slug, rest)
+        facts.record.held = rest is .Held
+        facts.record.asleep = false
+    }
+    let tried = job.tried_in(.Some(slug.clone()))
+    let own = [
+        chain.container(facts, engine_up, tried),
+        chain.daemon(facts, tried),
+        chain.registration(facts, tried),
+        chain.tunnel(facts, tried),
+    ]
+    let network = network_for(mut job, facts)
+    remember_target(mut job, facts)
+    Sandbox { slug: slug.clone(), facts, own: own.to_vec(), network }
+}
+
+/// Written under the sandbox's lock, since an update keeps the swap it is in the middle of in the same record: while
+/// another ic holds it, the next look says it again.
+priv fn keep_rest(slug: str, rest: ic.sandbox.power.Rest) needs { ic.Device } {
+    let taken = try { ic.sandbox.lock.hold(slug, .Skip)? } catch { _ => return }
+    let .Some(held) = taken else { return }
+    defer held.release()
+    ic.sandbox.power.rest(slug, rest)
+}
+
+/// Whether an unattended run acts on this sandbox: another side that keeps it and looks after it is left to it, or two
+/// keepers restart one sandbox, each with its own record of what it already tried; one that has fallen silent is adopted
+/// for this run. Asked once per run.
+priv fn side_of(mut job: Job, slug: str) -> ic.sandbox.side.Unattended needs { ic.Device } {
+    for (known, side) in job.sides { if known == slug { return side.clone() } }
+    let side = ic.sandbox.side.unattended(slug)
+    if side is .Adopted { adoption } { ic.ui.Screen.note("$slug: ${adoption.sentence()}") }
+    job.sides.push((slug.clone(), side.clone()))
+    side
+}
+
+/// Takes out of this run every sandbox another hand runs, each looked at once: a copy on standby that still runs is
+/// stopped as `ic sandbox stop` stops it (held), so no later sweep starts it again; doctor only says so.
+priv fn leave_away(mut job: Job) needs { ic.Device } {
+    let stay: Vec<str> = []
+    for slug in job.slugs.clone() {
+        if job.away.any({ one => one.0 == slug }) { continue }
+        let found: Option<away.Away> = if away.look(slug) is .Some(seen) { away.away(seen, job.auto) } else { .None }
+        let .Some(hand) = found else {
+            stay.push(slug.clone())
+            continue
+        }
+        ic.ui.Screen.note("$slug: ${away.sentence(hand, slug)}")
+        if !job.doctor && hand is .Standby { running: true, .. } { stop_standby(slug, job.auto) }
+        job.away.push((slug.clone(), hand))
+    }
+    job.slugs = stay
+}
+
+priv fn stop_standby(slug: str, auto: bool) needs { ic.Device } {
+    if (try ic.sandbox.power.run_by(.Stop, .Some(slug.clone()), if auto { .Keeper } else { .Person })) is .Err(e) {
+        ic.ui.Screen.warn("$slug: could not stop this standby copy: ${e.said}")
+    }
+}
+
+/// The platform a sandbox reports to and registers with, as this machine reaches it.
+priv fn platform_of(job: Job, facts: chain.ChainFacts) -> str {
+    if job.platform_forced { return job.default_platform.clone() }
+    if facts.env.platform is .Some(url) { return report.from_host(url) }
+    facts.record.report_platform.clone() ?? job.default_platform
+}
+
+/// Checked once per platform and edge: the network is the machine's, whichever sandbox it is asked for.
+priv fn network_for(mut job: Job, facts: chain.ChainFacts) -> model.Check needs { ic.Device } {
+    let platform = platform_of(job, facts)
+    for one in job.networks { if one.platform == platform && one.ingress == facts.env.ingress { return one.check.clone() } }
+    let check = host.network(host.gather_network(platform, facts.env.ingress))
+    job.networks.push(Reached { platform, ingress: facts.env.ingress.clone(), check: check.clone() })
+    check
+}
+
+/// Where this sandbox's reports go, when it has a key: the one its token yields, else the one kept for it.
+priv fn remember_target(mut job: Job, facts: chain.ChainFacts) needs { awslc.Native, std.sys.Env, std.sys.Fs } {
+    let .Some(sandbox) = report.tunnel_id(facts.slug) else { return }
+    let key: Option<str> = if facts.env.token is .Some(token) {
+        .Some(report.report_key(token))
+    } else {
+        ((try ic.record.read(facts.slug)).ok() ?? ic.record.ChannelRecord {}).report_key
+    }
+    let .Some(known) = key else { return }
+    let target = report.Target { platform: platform_of(job, facts), key: known, sandbox }
+    job.targets.retain({ one => one.0 != facts.slug })
+    job.targets.push((facts.slug.clone(), target))
+}
+
+/// The rows, as they land: all of them the first time, then only the ones that changed.
+priv fn show(mut job: Job, snapshot: Snapshot, first: bool) needs { ic.ui.Screen } {
+    let heading: Option<Option<str>> = .None
+    for (scope, check) in snapshot.checks() {
+        let now = Shown { scope: scope.clone(), id: check.id, state: check.state, problem: check.problem.clone() }
+        if !first && job.shown.any({ one => one == now }) { continue }
+        job.shown.retain({ one => !(one.scope == now.scope && one.id == now.id) })
+        job.shown.push(now)
+        if heading != .Some(scope.clone()) {
+            ic.ui.Screen.note(if scope is .Some(slug) { "sandbox $slug" } else { "this device" })
+            heading = .Some(scope.clone())
+        }
+        row(check)
+    }
+}
+
+/// One check as a row: the same ok, warn, FAIL, skip column every diagnosis of ic prints.
+priv fn row(check: model.Check) needs { ic.ui.Screen } {
+    let label = check.id.label()
+    let problem = check.problem ?? ""
+    let note = check.note ?? ""
+    match check.state {
+        .Ok => ic.ui.Screen.row(.Ok, label, note),
+        .Warn => ic.ui.Screen.row(.Warn, label, problem),
+        .Fail => ic.ui.Screen.row(.Fail, label, problem),
+        .Fixing => ic.ui.Screen.row(.Warn, label, "fixing"),
+        .Skip => ic.ui.Screen.row(.Skip, label, note),
+    }
+}

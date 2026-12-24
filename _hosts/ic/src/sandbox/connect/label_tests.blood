@@ -1,0 +1,18 @@
+namespace ic.sandbox.connect
+
+test "this machine is called what its person would call it" {
+    provide { ic.fake.Docker } {
+        assert machine_label() == "this-device"
+        bounded.Script.on("hostname", bounded.said("ada-desk\n"))
+        assert machine_label() == "ada-desk"
+        std.sys.Fs.make_dir_all("/etc")?
+        ic.files.write("/etc/hostname", "ada-laptop\n")?
+        assert machine_label() == "ada-laptop"
+        std.sys.Env.Test.set("COMPUTERNAME", "ADA-PC")
+        assert machine_label() == "ADA-PC"
+        std.sys.Env.Test.set("HOST_LABEL", "  ")
+        assert machine_label() == "ADA-PC"
+        std.sys.Env.Test.set("HOST_LABEL", "the desk")
+        assert machine_label() == "the desk"
+    }
+}

@@ -1,0 +1,95 @@
+/// How the setup talks to Windows' PowerShell: one encoded script per call, with a deadline, and what it said, for a person
+/// to read.
+namespace ic.prepare.shell
+
+/// Every script's first two lines: progress records off, which PowerShell otherwise writes as XML into what is read
+/// here, and one behaviour on errors for a script that does not say otherwise.
+const PREAMBLE: str = "$$ProgressPreference = 'SilentlyContinue'\n$$ErrorActionPreference = 'Continue'\n"
+
+/// What a run of PowerShell came back with. A code other than zero is ordinary: half of these are questions whose "no"
+/// is an exit code.
+@derive(Eq, Show)
+pub struct Output {
+    /// -1 for one that did not run, or did not end in time.
+    code: i32 = -1
+    stdout: str = ""
+    stderr: str = ""
+}
+
+pub fn Output.ok(output: Output) -> bool { output.code == 0 }
+
+/// `script` as the command every script of this program is run as, from inside WSL too.
+pub fn command(script: str) -> bounded.Cmd {
+    bounded.cmd("powershell.exe", docker_host.powershell.args("$PREAMBLE$script"))
+}
+
+/// Runs `script` as this account. One that is cut off at `limit` says so on its error stream.
+pub fn run(script: str, limit: std.time.Duration) -> Output needs { bounded.Programs } { ran(command(script), limit) }
+
+/// [[run]] for a [[command]] that was given an environment of its own.
+pub fn ran(cmd: bounded.Cmd, limit: std.time.Duration) -> Output needs { bounded.Programs } {
+    match (try bounded.Programs.capture(cmd, limit)) {
+        .Ok(ran) => if ran.timed_out {
+            Output { stderr: "it did not answer within ${ic.util.seconds(limit)} seconds" }
+        } else {
+            Output {
+                code: ran.code ?? -1,
+                stdout: said(ran.stdout),
+                stderr: said(ran.stderr),
+            }
+        },
+        .Err(e) => Output { stderr: "could not run powershell: ${e.reason()}" },
+    }
+}
+
+/// What was said, for a person. A script that came encoded has PowerShell write its own part of a stream as an XML
+/// document: the records of its progress, which go, and its errors, of which the reason stays. What a program wrote stands
+/// between the document's header and the document, and stays too.
+pub fn said(text: str) -> str {
+    if !text.contains("CLIXML") && !text.contains("<Objs") { return text.clone() }
+    let kept: Vec<str> = []
+    let document: Option<str> = .None
+    for line in text.lines() {
+        let start = line.trim_start()
+        if document is .None && start.starts_with("#< CLIXML") { continue }
+        if document is .None && !start.starts_with("<Objs") {
+            kept.push(line.clone())
+            continue
+        }
+        let whole = if document is .Some(before) { "$before\n$line" } else { line.clone() }
+        if whole.contains("</Objs>") {
+            kept.append_move(reasons(whole))
+            document = .None
+        } else {
+            document = .Some(whole)
+        }
+    }
+    std.text.join(kept, "\n")
+}
+
+/// The errors in a document, without where in the script each was and what .NET calls it.
+priv fn reasons(document: str) -> Vec<str> {
+    let errors = ""
+    let parts = document.split("<S S=\"Error\">")
+    for i in 1..parts.len() {
+        let .Ok(end) = try parts[i].find("</S>") else { continue }
+        errors = "$errors${parts[i][..end]}"
+    }
+    let marks = [("_x000D_", ""), ("_x000A_", "\n"), ("_x005F_", "_"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&amp;", "&")]
+    for (mark, meant) in marks { errors = errors.replace(mark, meant) }
+    [line.clone() for line in errors.lines() if line.trim().len() > 0 && !is_place(line.trim())]
+}
+
+/// Whether a line of an error says where it was: `At line:3 char:1`, and the lines under it, which begin with a `+`.
+priv fn is_place(line: str) -> bool { line.starts_with("+ ") || (line.starts_with("At ") && line.contains(" char:")) }
+
+/// The marks PowerShell takes for a single quote, typographic ones included: `O’Brien` between plain quotes would end
+/// at its apostrophe.
+const QUOTES: [str; 5] = ["'", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}"]
+
+/// `text` as PowerShell reads it between single quotes: each quote in it is doubled.
+pub fn quoted(text: str) -> str {
+    let inside = text.clone()
+    for quote in QUOTES { inside = inside.replace(quote, "$quote$quote") }
+    "'$inside'"
+}

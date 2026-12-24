@@ -1,0 +1,73 @@
+namespace ic.sandbox.device_move
+
+/// A target in the middle of a move, which has made this.
+priv fn has_made(containers: Vec<str>, volumes: Vec<str>)
+    needs { bounded.Script, std.sys.Clock, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    ic.fake.home("/home/me")
+    begin("m1", "s", "target")?
+    update("m1", { mut attempt =>
+        attempt.containers = containers.clone()
+        attempt.volumes = volumes.clone()
+    })?
+    bounded.Script.on("docker inspect", bounded.refused(1, "Error: No such object"))
+    for words in ["docker rm", "docker volume rm"] { bounded.Script.on(words, bounded.Captured {}) }
+}
+
+test "a target that failed has removed what it made before it says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        has_made(["intentic-sandbox-s"], ["v"])?
+        // The engine is busy for a while.
+        for _ in 0..3 { bounded.Script.on("docker rm -f intentic-sandbox-s", bounded.refused(1, "device or resource busy")) }
+        bounded.Script.on("docker rm -f intentic-sandbox-s", bounded.Captured {})
+        assert undone("m1", "the disk is full.") == Settled { verdict: .Failed { why: "the disk is full." } }
+        assert load() == Journal {}
+    }
+}
+
+/// The source would start its own copy beside this one.
+test "a target whose container will not go says that it does not know" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        has_made(["intentic-sandbox-s"], ["v"])?
+        bounded.Script.on("docker rm -f intentic-sandbox-s", bounded.refused(1, "device or resource busy"))
+        let settled = undone("m1", "the disk is full.")
+        assert settled.in_doubt
+        assert (settled.left ?? "").contains("The other computer was not told that it failed")
+        assert attempt_of("m1").get()?.containers == ["intentic-sandbox-s"]
+    }
+}
+
+test "a volume that will not go runs nothing, and the source hears that the move failed" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        has_made(["intentic-sandbox-s"], ["v"])?
+        bounded.Script.on("docker volume rm -f v", bounded.refused(1, "volume is in use"))
+        let settled = undone("m1", "it broke.")
+        assert !settled.in_doubt
+        assert (settled.left ?? "").contains("is not all gone (volume is in use): v.")
+        assert attempt_of("m1").get()?.volumes == ["v"]
+    }
+}
+
+test "a target takes no plan that is not for it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/me")
+        let asked = InArgs { slug: "sandbox-1", move_id: "m1", plan: .Some(jsonx.encode(plan())), peer: .None, manager: "ic" }
+        let cases: Vec<(InArgs, str)> = [
+            (InArgs { slug: "../x", ..asked.clone() }, "'../x' is not a sandbox name."),
+            (InArgs { manager: "podman", ..asked.clone() }, "--manager is `ic` or `compose`, not 'podman'."),
+            (InArgs { plan: .None, ..asked.clone() }, "hand the source's plan with --plan (JSON, or - for stdin)."),
+            (InArgs { plan: .Some("{"), ..asked.clone() }, "the plan is not readable: "),
+            (InArgs { slug: "other", ..asked.clone() }, "the plan is for sandbox-1, not other."),
+            (
+                InArgs { plan: .Some(jsonx.encode(Plan { v: VERSION + 1, ..plan() })), ..asked.clone() },
+                "the other computer's ic is newer than this one: ",
+            ),
+        ]
+        for (args, why) in cases {
+            let refused = try move_in(args)
+            assert refused is .Err(e) && e.said.starts_with(why)
+        }
+        assert bounded.Script.lines() == []
+        assert load() == Journal {}
+    }
+}

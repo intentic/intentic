@@ -1,0 +1,32 @@
+namespace ic.engine.screen
+
+test "every windows engine mounts wslgs folder where intentic os mounts the screen" {
+    assert mounts(.Intentic, false, "work") == [
+        "-v",
+        "/mnt/wslg/runtime-dir:/run/intentic/screen:ro",
+        "-v",
+        "/run/intentic-engine/sound/work:/run/intentic/screen-sound:ro",
+    ]
+    assert mounts(.DockerDesktop, false, "work")
+        == ["-v", "/run/desktop/mnt/host/wslg/runtime-dir:/run/intentic/screen:ro"]
+}
+
+test "a linux engine mounts it only in a wsl distro and no x display is ever shared" {
+    assert mounts(.Native, false, "work").is_empty()
+    assert mounts(.Native, true, "work") == ["-v", "/mnt/wslg/runtime-dir:/run/intentic/screen:ro"]
+    for engine in [ic.engine.Kind.Intentic, .DockerDesktop, .Native] {
+        let line = std.text.join(mounts(engine, true, "work"), " ")
+        assert !line.contains("X11") && !line.contains("Pulse")
+    }
+}
+
+test "a runner gets no screen and neither does anyone who turned it off" {
+    provide { ic.fake.Docker } {
+        if std.os.target() is .Linux { std.sys.Fs.make_dir_all(WSLG)? }
+        assert mount_args("runner-abc").is_empty()
+        assert mount_args("../escape").is_empty()
+        if std.os.target() is .Linux { assert mount_args("work").len() == 2 }
+        std.sys.Env.Test.set("INTENTIC_SCREEN", " off ")
+        assert mount_args("work").is_empty()
+    }
+}

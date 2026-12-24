@@ -1,0 +1,113 @@
+/// Where forwarded requests go: Node's Unix socket, or a preview's local server over TCP or TLS. Ordinary requests ride connections kept
+/// from the ones before; an upgrade opens one of its own, since an upgraded connection never comes back.
+namespace netd.connect
+
+/// Where a connection leads.
+@derive(Eq, Show)
+pub enum Place {
+    Node
+    Upstream { host: str, port: u16, secure: bool }
+    /// A window's castd, which takes nothing but upgrades.
+    Window { path: str }
+}
+
+pub fn of_upstream(upstream: netd_wire.Upstream) -> Place {
+    .Upstream { host: netd.heads.bare(upstream.host), port: upstream.port, secure: upstream.scheme == .Https }
+}
+
+/// Idle connections go before node:http's 5 s keep-alive ends them (Node and most dev servers), so that a request never lands on one the
+/// far side is closing.
+priv const IDLE: u64 = 4 * netd.span.SECOND
+
+/// How many wait for a next request at once, whatever they lead to. A burst's worth: past it one is closed once it has served.
+priv const SPARE_MOST: u64 = 512
+
+/// What a dev server may take to accept. The system gives up sooner by itself.
+priv const DIAL_PATIENCE: u64 = 10 * netd.span.MINUTE
+
+priv struct Spare { place: Place, stream: reactor.Stream }
+
+pub struct Pools {
+    /// Node's HTTP socket.
+    priv node: str
+    /// The one used last is at the end.
+    priv spare: Vec<Spare> = []
+}
+
+pub fn Pools.new(node: str) -> Pools { Pools { node: node.clone() } }
+
+/// A connection to `place` that served a request before and answers to `who` from now on.
+pub fn Pools.take(mut p: Pools, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, place: Place, who: netd.who.Who) -> Option<reactor.Stream> {
+    while p.last(place) is .Some(i) {
+        let stream: reactor.Stream = p.spare[i].stream
+        let _ = p.spare.try_remove(i)
+        if l.is_idle(stream) {
+            l.rename(stream, who)
+            l.idle_after(stream, 0)
+            return .Some(stream)
+        }
+        l.reset(stream)
+    }
+    .None
+}
+
+priv fn Pools.last(p: Pools, place: Place) -> Option<u64> {
+    for back in 1..=p.spare.len() {
+        if p.spare[p.spare.len() - back].place == place { return .Some(p.spare.len() - back) }
+    }
+    .None
+}
+
+/// Keeps a connection whose exchange is through for the next one.
+pub fn Pools.keep(mut p: Pools, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, place: Place, stream: reactor.Stream) {
+    if p.spare.len() >= SPARE_MOST {
+        l.close(stream)
+        return
+    }
+    l.rename(stream, .Spare)
+    l.idle_after(stream, IDLE)
+    p.spare.push(Spare { place: place.clone(), stream })
+}
+
+/// One that was kept is gone.
+pub fn Pools.gone(mut p: Pools, stream: reactor.Stream) { p.spare.retain { kept => kept.stream != stream } }
+
+/// How many wait for a next request.
+pub fn Pools.count(p: Pools) -> u64 { p.spare.len() }
+
+/// Opens a connection to `place` that speaks HTTP. `Closed` under `who` says that it cannot be.
+pub fn Pools.dial(p: Pools, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, tls: netd.tls.Tls, place: Place, who: netd.who.Who) -> reactor.Stream needs { reactor.System, std.Log } {
+    let stream: reactor.Stream = match place {
+        .Node => l.connect(.Local { path: p.node.clone() }, who, DIAL_PATIENCE),
+        .Window { path } => l.connect(.Local { path: path.clone() }, who, DIAL_PATIENCE),
+        .Upstream { host, port, .. } => l.dial(host, port, who, DIAL_PATIENCE),
+    }
+    if place is .Upstream { host, secure: true, .. } {
+        try { tls.speak_upstream(mut l, stream, host)? } catch {
+            awslc.tls.Misconfigured { message } => {
+                std.Log.warn("cannot speak TLS to a preview's server", [.Str("host", host), .Str("error", message)])
+                l.reset(stream)
+            },
+        }
+    }
+    speak(mut l, stream)
+    stream
+}
+
+/// Has a stream carry requests to its other end.
+pub fn speak(mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream) { l.speak_http(stream, reactor.http1.Limits {}) }
+
+/// Why a connection could not be made, or broke, in the system's words.
+pub fn worded(cause: Option<reactor.Cause>) -> str needs { netd.native.Native } {
+    let code: i32 = match cause {
+        .Some(.Refused) => std.os.ECONNREFUSED,
+        .Some(.Unreachable) => std.os.EHOSTUNREACH,
+        .Some(.TimedOut) => std.os.ETIMEDOUT,
+        .Some(.Reset { .. }) => std.os.ECONNRESET,
+        .Some(.System { code }) => code,
+        .Some(.Insecure) => return "the TLS handshake failed",
+        .Some(.Malformed) | .Some(.TooLarge) => return "invalid HTTP in the answer",
+        _ => return "connection closed before message completed",
+    }
+    netd.native.worded(code)
+}

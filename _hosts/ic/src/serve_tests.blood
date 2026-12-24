@@ -1,0 +1,120 @@
+namespace ic.serve
+
+/// What a served command says here: its own words, and a note.
+priv fn echo(words: [str]) -> (u8, ic.answer.Written) {
+    let said = "[\"${std.text.join(words.to_vec(), " ")}\"]\n"
+    let wrote = ic.answer.Written {}
+    wrote.stdout.push_str(said)
+    wrote.stderr.push_str("intentic: note\n")
+    wrote.output.push_str("${said}intentic: note\n")
+    (0, wrote)
+}
+
+/// Every line that comes back for `input`.
+priv fn served_over(input: [u8]) -> Vec<std.json.Value> needs { std.sys.Stdio, std.sys.Stdio.CaptureControl } {
+    std.sys.Stdio.CaptureControl.feed(input)
+    lines({ words => echo(words) })
+    let out: Vec<std.json.Value> = []
+    for line in std.text.from_utf8_lossy(std.sys.Stdio.CaptureControl.stdout_bytes()).lines() {
+        out.push(ic.fake.json(line))
+    }
+    out
+}
+
+test "the first line is the hello naming every served verb" {
+    provide { std.sys.Stdio.Capture } {
+        let said = served_over(b"")
+        // An input that ends at once is the hello alone.
+        assert said.len() == 1
+        assert jsonx.encode(said[0])
+            == r#"{"serve":1,"verbs":[["sandbox","list","--json"],["sandbox","swaps","--json"],["engine","disk","--json"]]}"#
+    }
+}
+
+test "a served verb is answered with its id, its code and both streams" {
+    provide { std.sys.Stdio.Capture } {
+        let said = served_over(b"{\"id\":7,\"args\":[\"sandbox\",\"swaps\",\"--json\"]}\n\n  \r\n{\"id\":\"b\",\"args\":[\"engine\",\"disk\",\"--json\"]}")
+        assert said.len() == 3
+        assert jsonx.encode(said[1])
+            == r#"{"code":0,"id":7,"output":"[\"sandbox swaps --json\"]\nintentic: note\n","stderr":"intentic: note\n","stdout":"[\"sandbox swaps --json\"]\n"}"#
+        // The last line may lack its end.
+        assert ic.json.text(said[2], "/id") == .Some("b")
+        assert ic.json.count(said[2], "/code") == .Some(0)
+    }
+}
+
+test "an unknown verb is an error and runs nothing" {
+    let ran = 0u64
+    let refused = answer(b"{\"id\":3,\"args\":[\"sandbox\",\"remove\",\"a\",\"-y\"]}", { words =>
+        ran += 1
+        echo(words)
+    })
+    assert jsonx.encode(refused)
+        == r#"{"error":"ic serve does not answer `ic sandbox remove a -y`; run it as its own process.","id":3}"#
+    // A served verb with one flag more is another command, and so is one with less.
+    for longer in ["[\"sandbox\",\"list\",\"--json\",\"--x\"]", "[\"sandbox\",\"list\"]", "[]", "[\"serve\",\"--stdio\"]"] {
+        let request = "{\"id\":4,\"args\":$longer}"
+        let said = answer(std.bytes.of_str(request), { words =>
+            ran += 1
+            echo(words)
+        })
+        assert ic.json.text(said, "/error") is .Some
+        assert !ic.json.has(said, "/code")
+    }
+    assert ran == 0
+}
+
+test "a line that is not a request is an error, and the next one is answered" {
+    provide { std.sys.Stdio.Capture } {
+        let said = served_over(b"not json\n\xff\xfe\n[1]\n{\"id\":1}\n{\"id\":1,\"args\":[\"a\",2]}\n{\"id\":1,\"args\":{\"0\":\"a\"}}\n{\"id\":2,\"args\":[\"sandbox\",\"list\",\"--json\"]}\n")
+        assert said.len() == 8
+        for at in [1u64, 2] {
+            assert ic.json.find(said[at], "/id") is .Some(.Null)
+            assert (ic.json.text(said[at], "/error") ?? "").starts_with("not a request")
+        }
+        assert jsonx.encode(said[3]) == r#"{"error":"a request carries `args`, a list of strings.","id":null}"#
+        for at in [4u64, 5, 6] {
+            assert jsonx.encode(said[at]) == r#"{"error":"a request carries `args`, a list of strings.","id":1}"#
+        }
+        assert ic.json.count(said[7], "/code") == .Some(0)
+    }
+}
+
+test "a line without an end is let go of, and the next one is answered" {
+    provide { std.sys.Stdio.Capture } {
+        let input = std.Vec.filled<u8>(LONGEST + 200_000, 'x')
+        input.push_bytes(b"\n{\"id\":2,\"args\":[\"sandbox\",\"list\",\"--json\"]}\n")
+        let said = served_over(input)
+        assert said.len() == 3
+        assert jsonx.encode(said[1]) == r#"{"error":"not a request: longer than 1048576 bytes","id":null}"#
+        assert ic.json.count(said[2], "/id") == .Some(2)
+    }
+}
+
+test "an agent that reads no more ends it" {
+    provide { std.sys.Stdio.BrokenPipe } { lines({ words => echo(words) }) }
+}
+
+test "a request runs as ic does, on streams of its own" {
+    provide { ic.fake.Device } {
+        std.sys.Stdio.CaptureControl.feed(b"{\"id\":1,\"args\":[\"sandbox\",\"list\",\"--json\"]}\n{\"id\":2,\"args\":[\"engine\",\"disk\",\"--json\"]}\n")
+        run(true)?
+        let said = std.sys.Stdio.CaptureControl.stdout_text()?.lines()
+        assert said.len() == 3
+        assert std.sys.Stdio.CaptureControl.stderr_text()? == ""
+        for at in [1u64, 2] {
+            let answer = ic.fake.json(said[at])
+            assert ic.json.count(answer, "/id") == .Some(at)
+            assert ic.json.has(answer, "/code")
+            assert ic.json.text(answer, "/output") is .Some
+        }
+    }
+}
+
+test "serve without stdio is refused" {
+    provide { ic.fake.Device } {
+        assert (try run(false)).err()
+            == .Some(ic.Fail { said: "ic serve speaks over stdin and stdout only: run `ic serve --stdio`.", code: 2 })
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == ""
+    }
+}

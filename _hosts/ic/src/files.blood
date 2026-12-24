@@ -1,0 +1,215 @@
+/// Files and folders, in the few shapes the flows need over [[std.sys.Fs]].
+///
+/// std's own calls differ from what their names suggest in two places, which is why the flows go through here:
+/// `Fs.stat` and `Fs.exists` look at a link rather than at what it leads to, and `Fs.write` puts a new file in the old
+/// one's place, which a bind mount or a link would not follow. A failure keeps its [[std.sys.IoError]], and
+/// [[ic.Fail.io]] turns it into words.
+namespace ic.files
+
+/// `name` in the folder `dir`, with the separator of the running system. A folder written from `/`, as the tests' own
+/// are, keeps to it on Windows too.
+pub fn join(dir: str, name: str) -> str { std.path.join_in(flavor_of(dir), dir, name) }
+
+priv fn flavor_of(path: str) -> std.path.PathFlavor {
+    if path.starts_with("/") { .Posix } else { std.path.host_flavor() }
+}
+
+/// The folder `path` is in. `.None` for a root, and an empty name for a path of one part.
+pub fn parent(path: str) -> Option<str> {
+    let found: Option<str> = try std.path.parent_in(flavor_of(path), path)
+    found
+}
+
+/// The last part of `path`.
+pub fn name_of(path: str) -> Option<str> {
+    let found: Option<str> = try std.path.file_name_in(flavor_of(path), path)
+    found
+}
+
+/// `path` from the root, against the folder this runs in. Links stay as they are named, and on a system where `..` goes
+/// up from where a link leads, so does it.
+pub fn absolute(path: str) -> str needs { std.sys.Fs } fails { ic.Fail } {
+    if path.len() == 0 { fail ic.Fail { said: "cannot make an empty path absolute" } }
+    if std.os.target() is .Windows {
+        if std.path.is_fully_qualified_win(path) { return std.path.normalize_in(.Windows, path) }
+        let here = try { std.sys.Fs.resolve(".")? } catch { e => fail ic.Fail.io(e) }
+        return on_windows(here, path)
+    }
+    let whole = path.clone()
+    if !path.starts_with("/") {
+        let here = try { std.sys.Fs.resolve(".")? } catch { e => fail ic.Fail.io(e) }
+        whole = "$here/$path"
+    }
+    let steps: Vec<str> = [step.clone() for step in whole.split("/") if step.len() > 0 && step != "."]
+    "/${std.text.join(steps, "/")}"
+}
+
+/// [[absolute]] on Windows for a path without its whole root, against the folder `here`: `\a` is on this folder's drive,
+/// `D:a` in this folder when it is on that drive and at the top of the drive when it is not.
+fn on_windows(here: str, path: str) -> str {
+    let kind = std.path.parse_win_prefix(path).kind
+    if !(kind is .DriveRel) { return std.path.normalize_in(.Windows, std.path.join_in(.Windows, here, path)) }
+    let drive = path[0..2]
+    let rest = path[2..path.len()].clone()
+    let same = here.len() >= 2 && here[0..2].eq_ignore_ascii_case(drive)
+    std.path.normalize_in(.Windows, if same { std.path.join_in(.Windows, here, rest) } else { "$drive\\$rest" })
+}
+
+/// What is at `path`, a link followed. `.None` when nothing is, or it cannot be looked at.
+pub fn stat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    let .Ok(found) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) else { return .None }
+    .Some(found)
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { stat(path) is .Some(_) }
+
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } { if stat(path) is .Some(s) { s.kind is .Dir } else { false } }
+
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } { if stat(path) is .Some(s) { s.kind is .File } else { false } }
+
+/// The text of a file. `.None` when it cannot be read, or is no text.
+pub fn text(path: str) -> Option<str> needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text(path)
+    read
+}
+
+/// What reading a file's text came back with.
+@derive(Eq, Show)
+pub enum Contents {
+    Text { text: str },
+    Absent,
+    /// There is something there that could not be read, or is no text.
+    Unreadable { why: str },
+}
+
+/// [[text]], for a caller that must tell a file that is not there from one it could not read.
+pub fn read(path: str) -> Contents needs { std.sys.Fs } {
+    match (try std.sys.Fs.read(path)) {
+        .Ok(bytes) => match (try std.text.from_utf8_slice(bytes)) {
+            .Ok(text) => .Text { text },
+            .Err(_) => .Unreadable { why: "stream did not contain valid UTF-8" },
+        },
+        .Err(e) => if e.kind is .NotFound { .Absent } else { .Unreadable { why: bounded.words(e.kind) } },
+    }
+}
+
+/// The names in a folder with their kinds, sorted. Nothing for one that cannot be read.
+pub fn list(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } { std.sys.Fs.list(dir) ?? [] }
+
+/// Writes a file in place: one that is there keeps its mode, its links and what is mounted over it. A new one gets
+/// `mode`, less the umask.
+pub fn write(path: str, bytes: [u8], mode: u32 = 0o666) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put(path, bytes, .Truncate, mode)?
+}
+
+/// Adds to the end of a file, which is made when it is not there.
+pub fn append(path: str, bytes: [u8], mode: u32 = 0o666) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put(path, bytes, .Append, mode)?
+}
+
+priv fn put(path: str, bytes: [u8], how: std.sys.OpenHow, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), how, mode)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+}
+
+/// Puts a new file in `path`'s place, whole and on the disk before it counts: a power cut leaves the old one or the new
+/// one, never a part. The new file has `mode`, less the umask.
+pub fn replace(path: str, bytes: [u8], mode: u32 = 0o666) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, mode)?
+    match (try file.write_all(bytes)) {
+        .Ok(_) => std.sys.AtomicFile.commit_durable(move file, .Stable)?,
+        .Err(e) => {
+            std.sys.AtomicFile.abort(move file)
+            fail e
+        },
+    }
+}
+
+/// How much of a file is copied at once.
+const COPY_STEP: u64 = 1024 * 1024
+
+/// A copy of `from` in `to`'s place, on the disk before it counts as [[replace]]'s is: a power cut soon after a plain copy
+/// and a rename leaves a file of the right length with nothing in it.
+pub fn copy(from: str, to: str, mode: u32 = 0o666) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let source = std.sys.Fs.open(from, .Read)?
+    defer std.sys.Fs.close_quiet(move source)
+    let file = std.sys.AtomicFile.create(to, mode)?
+    match (try poured(source, mut file)) {
+        .Ok(_) => std.sys.AtomicFile.commit_durable(move file, .Stable)?,
+        .Err(e) => {
+            std.sys.AtomicFile.abort(move file)
+            fail e
+        },
+    }
+}
+
+priv fn poured(source: std.os.Fd, mut file: std.sys.AtomicFile) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let piece = std.bytes.Bytes.with_capacity(COPY_STEP)
+    while true {
+        piece.clear()
+        if std.sys.Fs.read_some(source, mut piece)? == 0 { return }
+        file.write_all(piece)?
+    }
+}
+
+/// Puts a new file at `path` unless something is there: written beside it whole and on the disk, then given the name
+/// only while nobody has it, so neither a crash nor another run making the same file leaves a short one or replaces
+/// one. True when this call made it.
+pub fn place(path: str, bytes: [u8], mode: u32) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (pid, seed) = std.sys.Fs.temp_seed(name_of(path) ?? "")
+    let staged = "$path.$pid-$seed.part"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(staged), .CreateNew, mode)?
+    defer { let _done = try std.sys.Fs.remove(staged) }
+    try { std.sys.Fs.write_all(fd, bytes)?; std.sys.Fs.sync(fd, .Stable)? } catch {
+        e => {
+            std.sys.Fs.close_quiet(move fd)
+            fail e
+        },
+    }
+    std.sys.Fs.close_quiet(move fd)
+    match (try std.sys.Fs.link_os(std.path.OsPath.from_str(staged), std.path.OsPath.from_str(path))) {
+        .Ok(_) => true,
+        .Err(e) => {
+            if e.kind is .Exists || exists(path) { return false }
+            // A file system without hard links: a look and a rename, with a moment between them.
+            std.sys.Fs.rename(staged, path)?
+            true
+        },
+    }
+}
+
+/// Removes a folder with all it holds, or a file. A link in it goes, and what it leads to stays.
+pub fn remove_tree(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Err(left) = try std.sys.Fs.remove_tree(path) else { return }
+    if !(std.os.target() is .Windows) { fail left }
+    // std's own leaves a folder in a folder behind under wine: each goes by itself first.
+    for entry in list(path) { if entry.kind is .Dir { remove_tree(join(path, entry.name))? } }
+    std.sys.Fs.remove_tree(path)?
+}
+
+/// Makes a symbolic link at `at` that leads to `target`. False when it could not be made.
+pub fn link(target: str, at: str) -> bool needs { ic.win.Files, std.sys.Fs } {
+    if std.os.target() is .Windows { return ic.win.link(target, at, is_dir(target)) }
+    (try std.sys.Fs.symlink(target, at)).is_ok()
+}
+
+/// Runs `work` with a new folder of this run's own, and removes it with all it holds. `.None` when none could be made.
+/// A temporary folder the environment names and nobody made yet is made.
+pub fn with_scratch<T>(work: (str) -> T) -> Option<T> needs { std.sys.Env, std.sys.Fs } {
+    let base = std.sys.temp_dir()
+    if (try std.sys.Fs.make_dir_all(base)).is_err() { return .None }
+    let (pid, seed) = std.sys.Fs.temp_seed("ic")
+    for attempt in 0..64 {
+        let dir = join(base, "ic-$pid-${std.u64.wrapping_add(seed, attempt)}")
+        let made = try std.sys.Fs.create_dir_mode(dir, 0o700)
+        if made is .Err(e) {
+            if e.kind is .Exists { continue }
+            return .None
+        }
+        let done = work(dir)
+        let _gone = try remove_tree(dir)
+        return .Some(done)
+    }
+    .None
+}

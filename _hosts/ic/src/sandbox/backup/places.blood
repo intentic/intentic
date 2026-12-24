@@ -1,0 +1,66 @@
+/// Where ic keeps its own backups of a sandbox, and the key they are encrypted with.
+namespace ic.sandbox.backup
+
+pub fn backups_dir(slug: str) -> str needs { std.sys.Env } {
+    ic.files.join(ic.files.join(ic.logfile.intentic_home(), "backups"), slug)
+}
+
+/// ic's own repository of a sandbox, on this machine's disk.
+fn repo_dir(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "repo") }
+
+pub fn key_path(slug: str) -> str needs { std.sys.Env } {
+    ic.files.join(ic.files.join(ic.logfile.intentic_home(), "keys"), "backup-$slug.key")
+}
+
+fn last_path(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "last-full-backup") }
+
+/// Where a one-off backup onto a drive is stamped ([[ic.sandbox.backup_drive]]), apart from the daily marker it must
+/// never move.
+pub fn last_drive_path(slug: str) -> str needs { std.sys.Env } {
+    ic.files.join(backups_dir(slug), "last-drive-backup")
+}
+
+/// What ic's own repository of a sandbox takes on this machine's disk, written down whenever it changes
+/// ([[measure_held]]): the listing's `backupBytes`, read far more often than a repository's thousands of packs should
+/// be walked.
+fn held_path(slug: str) -> str needs { std.sys.Env } { ic.files.join(backups_dir(slug), "repo-bytes") }
+
+/// Where a sandbox's backups go: the repository saved for it, else this machine's own disk.
+pub fn location_of(slug: str) -> ic.sandbox.backup_repo.Location needs { ic.ui.Screen, std.sys.Env, std.sys.Fs } {
+    if ic.sandbox.backup_repo.saved(slug) is .Some(saved) { saved.clone() } else { ours(slug) }
+}
+
+fn ours(slug: str) -> ic.sandbox.backup_repo.Location needs { std.sys.Env } { .Folder { path: repo_dir(slug) } }
+
+/// 32 bytes from the operating system's random source, as hex: the backup password's format since the first backup.
+priv fn random_hex() -> str needs { awslc.Native } fails { ic.Fail } {
+    let bytes: [u8; 32] = [0; 32]
+    try { awslc.random_into(mut bytes)? } catch {
+        awslc.Refused { .. } => fail ic.Fail {
+            said: "the operating system gave no random bytes for a backup key. Nothing was changed.",
+        },
+    }
+    std.enc.hex_str(bytes)
+}
+
+/// The sandbox's backup key, made once and kept readable by this user alone. Losing it loses the backups, so it is
+/// named when it is made; it never enters the repository it opens.
+pub fn ensure_key(slug: str) -> str
+    needs { awslc.Native, ic.ui.Screen, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let path = key_path(slug)
+    if ic.files.exists(path) {
+        if ic.files.read(path) is .Text { text } && text.trim().len() == 0 {
+            // A run cut off between making the file and writing it. restic takes no empty password, so it opens nothing.
+            try { std.sys.Fs.remove(path)? } catch {
+                e => fail ic.Fail { said: "could not replace the empty key $path: ${bounded.words(e.kind)}" },
+            }
+        } else {
+            return path
+        }
+    }
+    if ic.sandbox.at_rest.place(path, random_hex()?)? {
+        ic.ui.Screen.note("Made the backup key for $slug: $path. Keep it with the backups: they cannot be read without it.")
+    }
+    path
+}

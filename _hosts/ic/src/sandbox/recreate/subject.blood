@@ -1,0 +1,211 @@
+/// What a recreate reads about the sandbox before anything is pulled, built or touched.
+namespace ic.sandbox.recreate
+
+/// One run of the flow, as it was asked for.
+struct Run {
+    mode: Mode
+    reach: Reach
+    /// The machine agent's background tick, with nobody watching.
+    auto: bool = false
+    preflight: Preflight = .Run
+    /// A host file to mount as the sandbox's previous at-rest key ([[run_with_previous_key]]).
+    previous_key: Option<str> = .None
+}
+
+/// What the user typed, for every hint at a second run: `prepare` is an update stopped early, so the mode's own name
+/// would send someone back to the command that does the whole thing.
+fn Run.verb(run: Run) -> str { if run.reach is .Staged { "prepare" } else { run.mode.name() } }
+
+fn Run.applies(run: Run) -> bool { run.reach is .Applied }
+
+struct Subject {
+    slug: str
+    container: str
+    parked: str
+    /// The channel record as it stood, which a failed swap goes back to.
+    saved: ic.record.ChannelRecord
+    /// The probation an update has not ended yet ([[end_probation]]); `saved` is without it.
+    standing: Option<ic.record.Swap>
+    /// The tag this sandbox follows. An explicit `--channel` wins and is remembered; otherwise the remembered one, and
+    /// `stable` for a sandbox that predates the record.
+    channel: str
+    /// SANDBOX_IMAGE overrides everything: it is how a pinned or locally built image is passed in, and a channel is a
+    /// default, not a policy.
+    overridden: bool
+    /// The image an update moves onto.
+    registry_image: str
+    /// The base the running sandbox was made from, by the name it had then.
+    current_base: Option<str>
+    /// The build a live apply or a live update put into the container, which it runs whatever its own config names.
+    applied: Option<ic.sandbox.live_apply.applied.Applied>
+    /// The image it runs, by name.
+    sandbox_image: Option<str>
+    /// The base it runs by identity, never through the base's TAG, which a prepare or another sandbox's update may have
+    /// moved.
+    old_base_id: Option<str>
+    /// An update onto the published image of a sandbox built from a checkout.
+    leaving_checkout: bool
+    /// The privileges it runs with, which a recipe nobody reviewed for this run may keep and not add to.
+    granted: ic.sandbox.granted.Granted
+}
+
+/// Refuses a run there is no container to do it on. A recreate that died between parking the old container and starting
+/// its replacement leaves the name empty and the sandbox parked: a person's run puts it back rather than sending them
+/// to the wizard. A background run has no idea why that was interrupted, so it leaves the machine as it found it and
+/// says which command to reach for.
+fn stand_up(slug: str, auto: bool) needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    let parked = ic.sandbox.parked_of(slug)
+    if is_there(container)? { return }
+    if !is_there(parked)? { fail ic.Fail { said: ic.sandbox.missing(slug) } }
+    if auto {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "$slug was left set aside by an interrupted update, and a background run does not put it back.",
+                .None,
+                .Some("ic sandbox update $slug"),
+            ),
+        }
+    }
+    ic.ui.Screen.note("restoring the sandbox an interrupted recreate left parked…")
+    if (try ic.docker.capture(["rename", "$parked", "$container"])) is .Err(refusal) {
+        fail ic.Fail {
+            said: "the sandbox an interrupted recreate left parked could not take its name back (${refusal.said}), so nothing else was changed. It is kept as $parked: run this again, or put it back by hand with docker rename $parked $container && docker start $container",
+        }
+    }
+    ic.docker.quiet(["start", "$container"])
+}
+
+/// Whether docker holds the container. An engine that does not say ends the flow before anything is changed.
+pub fn is_there(container: str) -> bool needs { ic.docker.Cli } fails { ic.Fail } {
+    match ic.docker.container_presence(container) {
+        .Exists => true,
+        .Absent => false,
+        .Unknown { why } => fail ic.Fail {
+            said: "docker did not answer about $container ($why), so nothing was changed. Run it again once docker answers.",
+        },
+    }
+}
+
+/// Preparing holds a SECOND full copy of the image until a swap consumes it, and a machine that also carries a rollback
+/// pin can be holding three. Answers whether to go on.
+fn room_to_prepare(slug: str, auto: bool) -> bool needs { ic.Device } fails { ic.Fail } {
+    match ic.checks.check_disk() {
+        .Fail { problem, remedy } => fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing was downloaded, and your sandbox is untouched.",
+                .Some(problem),
+                .Some(remedy),
+            ),
+        },
+        .Warn { problem } => {
+            ic.ui.Screen.note(problem)
+            // A person reading this warning can weigh it; a timer cannot, and going on from a timer is how a machine
+            // that was merely getting full gets filled.
+            if auto {
+                ic.ui.Screen.note(worded(
+                    "skipping this background download — the space above is a person's call. `ic sandbox prepare $slug` still takes it by hand.",
+                    "This background download is skipped: the space above is a person's call.",
+                ))
+                ic.ui.Screen.later([("download it anyway", "ic sandbox prepare $slug")])
+                return false
+            }
+        },
+        _ => {},
+    }
+    true
+}
+
+/// Reads the sandbox; `.None` when a background run does not apply to it (said here).
+fn read_subject(run: Run, slug: str) -> Option<Subject> needs { ic.Device } fails { ic.Fail } {
+    let container = ic.sandbox.container_of(slug)
+    // An unreadable home record is an error even where the volume's copy is newer: writing over it would lose the
+    // rollback target it names.
+    let _ = ic.record.read(slug)?
+    // The copy on the sandbox's own volume wins when another ic home wrote it later.
+    let saved = ic.sandbox.mirror.reconcile(slug)
+    let standing: Option<ic.record.Swap> = .None
+    if run.applies() {
+        if run.mode is .Update { .. } {
+            saved = settled_cutover(slug, saved)?
+            standing = std.mem.replace(mut saved.swap, .None)
+        } else {
+            saved = supersede_swap(slug, saved)?
+        }
+    }
+
+    let channel = (saved.channel ?? "stable").clone()
+    if run.mode is .Update { channel: .Some(chosen), .. } { channel = chosen.clone() }
+    let set = std.sys.Env.var("SANDBOX_IMAGE") ?? ""
+    let overridden = set.len() > 0
+    let registry_image = if overridden {
+        set.clone()
+    } else if run.mode is .Update { .. } {
+        "$DEFAULT_REGISTRY:$channel"
+    } else {
+        "$DEFAULT_REGISTRY:stable"
+    }
+
+    let current_base = ic.docker.container_env_value(container, "SANDBOX_BASE_IMAGE")
+    let applied = ic.sandbox.live_apply.applied.of_container(slug, container)?
+    let sandbox_image: Option<str> = if applied is .Some(put_in) {
+        .Some(put_in.image.clone())
+    } else {
+        ic.docker.container_env_value(container, "SANDBOX_IMAGE")
+    }
+
+    // AN UNATTENDED PREPARE ONLY TRACKS THE OFFICIAL REGISTRY.
+    if run.auto && !overridden && !follows_registry(current_base, sandbox_image) {
+        ic.ui.Screen.note("sandbox $slug runs a pinned or locally-built image — background downloads don't apply to it.")
+        return .None
+    }
+
+    // AN UPDATE DOES NOT REFRESH AN IMAGE BUILT FROM A CHECKOUT, IT REPLACES IT. Refused unless forced, for a person's
+    // own sandbox: the working tree it came from would be the only way back. A runner is not refused: its image is its
+    // parent's to decide, and one left on an old checkout build is refused every turn by a parent that needs more of
+    // it, whose notice sends the owner to exactly this update.
+    let leaving_checkout = run.mode is .Update { .. } && !overridden && built_from_checkout(current_base, sandbox_image)
+    if leaving_checkout && !update_leaves_checkout(run.mode, ic.runner.is_runner(slug)) {
+        fail ic.Fail {
+            said: ic.ui.explain(
+                "Nothing changed.",
+                .Some(
+                    "$slug runs an image built from a checkout ($DEV_TAG), so an update would move it onto $registry_image rather than refresh it.",
+                ),
+                .Some(
+                    "rebuild it from that checkout: pnpm rebuild:sandbox $slug. To move it onto the published image anyway: ic sandbox update $slug --force",
+                ),
+            ),
+        }
+    }
+
+    // A live update moved the container onto a base its own image does not name, and noted which.
+    let noted: Option<str> = if applied is .Some(put_in) { put_in.base_id.clone() } else { .None }
+    let old_base_id = if noted is .Some(_) {
+        noted
+    } else {
+        ic.sandbox.identity.running_base(container, current_base, sandbox_image)
+    }
+    .Some(Subject {
+        slug: slug.clone(),
+        container: container.clone(),
+        parked: ic.sandbox.parked_of(slug),
+        saved,
+        standing,
+        channel,
+        overridden,
+        registry_image,
+        current_base,
+        applied,
+        sandbox_image,
+        old_base_id,
+        leaving_checkout,
+        granted: ic.sandbox.granted.of_container(container),
+    })
+}
+
+/// One line of narration in two wordings: the frozen sentence a log has always carried, and the one a person reads on a
+/// screen.
+fn worded(frozen: str, rich: str) -> str needs { ic.ui.Screen } {
+    if ic.ui.Screen.mode() is .Rich { rich.clone() } else { frozen.clone() }
+}

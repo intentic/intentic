@@ -1,0 +1,202 @@
+/// `ic os` is spelled by the contract's argv builders (_shared/sandbox-contract/src/schemas/intentic-os.ts), the
+/// desktop app (src-tauri/src/os.rs) and the image's systemd units; each spelling they use parses, and nothing that
+/// would reboot a machine is implied by a flag that only reads.
+namespace ic.commands
+
+/// The `ic os` verb of a line.
+priv fn os_verb(line: str) -> Option<Os> needs { std.sys.Env } {
+    if read("os $line") is .Some(.Os(found)) { .Some(found.clone()) } else { .None }
+}
+
+/// The first line that does not stand for its verb, empty when all do.
+priv fn misread(cases: [(str, Os)]) -> str needs { std.sys.Env } {
+    for (line, expected) in cases {
+        let .Some(found) = os_verb(line) else { return line.clone() }
+        if found != expected { return line.clone() }
+    }
+    ""
+}
+
+test "screen and device commands parse and allow names at least one device" {
+    provide { std.sys.Env.Test } {
+        assert misread([
+            ("screen serve", .Screen(.Serve)),
+            ("screen status --json", .Screen(.Status { json: true })),
+            ("screen allow work", .Screen(.Allow { slug: "work", trusted: false })),
+            ("screen allow home --trusted", .Screen(.Allow { slug: "home", trusted: true })),
+            ("screen deny work", .Screen(.Deny { slug: "work" })),
+            ("devices serve", .Devices(.Serve)),
+            ("devices status --json", .Devices(.Status { json: true })),
+            ("devices allow games --controllers", .Devices(.Allow { slug: "games", controllers: true, kvm: false })),
+            ("devices allow winvm --kvm --controllers", .Devices(.Allow { slug: "winvm", controllers: true, kvm: true })),
+            ("devices deny games", .Devices(.Deny { slug: "games", controllers: false, kvm: false })),
+            ("devices deny games --kvm", .Devices(.Deny { slug: "games", controllers: false, kvm: true })),
+        ]) == ""
+        assert accepted([
+            "os screen deny home --trusted",
+            "os screen allow",
+            "os devices allow games",
+            "os devices allow --kvm",
+        ]) == ""
+    }
+}
+
+test "os verbs parse as their callers spell them" {
+    provide { std.sys.Env.Test } {
+        assert misread([
+            ("status --json", .Status { json: true }),
+            ("status", .Status { json: false }),
+            ("bar", .Bar),
+            ("lock status --json", .Lock(.Status { json: true })),
+            ("lock set-pin", .Lock(.SetPin)),
+            ("lock off", .Lock(.Off)),
+            ("lock idle 12", .Lock(.Idle { minutes: 12 })),
+            ("lock check", .Lock(.Check)),
+            ("trust work", .Trust { slug: "work", off: false }),
+            ("trust work --off", .Trust { slug: "work", off: true }),
+            ("rollback", .Rollback { apply: false, no_resume: false }),
+            ("rollback --apply", .Rollback { apply: true, no_resume: false }),
+            ("channel beta", .Channel { name: "beta" }),
+            ("reboot", .Reboot { no_resume: false }),
+            ("shutdown", .Shutdown { no_resume: false }),
+            ("shutdown --no-resume", .Shutdown { no_resume: true }),
+            ("record", .Record),
+            ("health", .Health { wait: 600 }),
+            ("health --wait 30", .Health { wait: 30 }),
+            ("pair", .Pair { port: 80, no_lan: false, no_console: false }),
+            ("pair --port 8080 --no-lan --no-console", .Pair { port: 8080, no_lan: true, no_console: true }),
+        ]) == ""
+        assert os_verb("update --check --json")
+            == .Some(.Update { check: true, json: true, apply: false, scheduled: false, no_resume: false })
+        assert os_verb("update") is .Some(.Update { check: false, apply: false, scheduled: false, .. })
+        assert os_verb("update --apply --no-resume") is .Some(.Update { apply: true, no_resume: true, .. })
+        assert os_verb("update --scheduled") is .Some(.Update { scheduled: true, apply: false, .. })
+        assert accepted([
+            // A PIN never rides on the command line, where `ps` shows it to everyone on the machine.
+            "os lock set-pin 1234",
+            "os lock check 1234",
+            "os update --json",
+            "os update --check --apply",
+            "os update --check --scheduled",
+            "os update --apply --scheduled",
+            "os update --no-resume",
+            "os rollback --no-resume",
+            "os channel",
+            "os trust",
+            "os health --wait soon",
+            "os upgrade",
+        ]) == ""
+    }
+}
+
+/// The settings verbs, as the desktop app's cards and the machine agent's tools spell them: a network name after `--`
+/// (it may begin with a hyphen), a password never on the command line, and nothing that changes without saying what.
+test "os settings verbs parse as their callers spell them" {
+    provide { std.sys.Env.Test } {
+        assert misread([
+            ("network status --json", .Network(.Status { json: true })),
+            ("network wifi list --json", .Network(.Wifi(.List { json: true }))),
+            ("network wifi connect -- Home", .Network(.Wifi(.Connect { ssid: "Home", password_stdin: false }))),
+            (
+                "network wifi connect --password-stdin -- -guest",
+                .Network(.Wifi(.Connect { ssid: "-guest", password_stdin: true })),
+            ),
+            ("network wifi forget -- Office", .Network(.Wifi(.Forget { ssid: "Office" }))),
+            ("network wifi off", .Network(.Wifi(.Off))),
+            ("network wifi on", .Network(.Wifi(.On))),
+            ("sound status --json", .Sound(.Status { json: true })),
+            (
+                "sound set --volume 40 --unmute --json",
+                .Sound(.Set { volume: .Some(40), mute: false, unmute: true, json: true }),
+            ),
+            ("sound set --mute", .Sound(.Set { volume: .None, mute: true, unmute: false, json: false })),
+            ("sound outputs --json", .Sound(.Outputs { json: true })),
+            ("sound output 58", .Sound(.Output { id: 58 })),
+            ("sound inputs --json", .Sound(.Inputs { json: true })),
+            ("sound input 50", .Sound(.Input { id: 50 })),
+            (
+                "sound set-input --volume 70 --mute --json",
+                .Sound(.SetInput { volume: .Some(70), mute: true, unmute: false, json: true }),
+            ),
+            ("power status --json", .Power(.Status { json: true })),
+            ("display list --json", .Display(.List { json: true })),
+            (
+                "display set DP-2 --mode 1920x1080@59.94 --scale 1.5",
+                .Display(.Set { output: "DP-2", mode: .Some("1920x1080@59.94"), scale: .Some(1.5) }),
+            ),
+            ("keyboard status --json", .Keyboard(.Status { json: true })),
+            ("keyboard layouts --json", .Keyboard(.Layouts { json: true })),
+            ("keyboard set de --variant nodeadkeys", .Keyboard(.Set { layout: "de", variant: .Some("nodeadkeys") })),
+            ("pointer status --json", .Pointer(.Status { json: true })),
+            (
+                "pointer set touchpad --tap on --natural-scroll off --speed=-35 --json",
+                .Pointer(.Set {
+                    device: .Touchpad,
+                    tap: .Some(true),
+                    natural_scroll: .Some(false),
+                    speed: .Some(-35),
+                    json: true,
+                }),
+            ),
+            (
+                "pointer set mouse --speed -35",
+                .Pointer(.Set { device: .Mouse, tap: .None, natural_scroll: .None, speed: .Some(-35), json: false }),
+            ),
+            ("clock status --json", .Clock(.Status { json: true })),
+            ("clock zones --json", .Clock(.Zones { json: true })),
+            ("clock set-timezone Europe/Warsaw", .Clock(.SetTimezone { zone: "Europe/Warsaw" })),
+        ]) == ""
+        assert accepted([
+            // A password on the command line is not a flag ic has.
+            "os network wifi connect Home --password hunter2",
+            "os network wifi connect",
+            "os network wifi",
+            "os sound set --volume 101",
+            "os sound set --mute --unmute",
+            "os sound output",
+            "os sound input",
+            "os sound set-input --volume 101",
+            "os sound set-input --mute --unmute",
+            "os pointer set",
+            "os pointer set trackball",
+            "os pointer set mouse --speed 101",
+            "os pointer set touchpad --tap yes",
+            "os clock set-timezone",
+            "os display set",
+            "os keyboard set",
+        ]) == ""
+    }
+}
+
+test "drives recovery and nvidia parse as their callers spell them" {
+    provide { std.sys.Env.Test } {
+        let folder: Option<str> = .Some("DCIM/100CANON")
+        assert misread([
+            ("drives list --json", .Drives(.List { json: true })),
+            ("drives files /dev/sda1 --json", .Drives(.Files { device: "/dev/sda1", path: .None, json: true })),
+            (
+                "drives files /dev/mmcblk0p1 --path DCIM/100CANON",
+                .Drives(.Files { device: "/dev/mmcblk0p1", path: folder.clone(), json: false }),
+            ),
+            (
+                "drives import /dev/sda1 --to work --path Photos/2026 --json",
+                .Drives(.Import { device: "/dev/sda1", to: "work", path: .Some("Photos/2026"), from: .None, json: true }),
+            ),
+            (
+                "drives import /dev/mmcblk0p1 --to work --from DCIM/100CANON --json",
+                .Drives(.Import { device: "/dev/mmcblk0p1", to: "work", path: .None, from: folder, json: true }),
+            ),
+            ("drives eject /dev/sdb1", .Drives(.Eject { device: "/dev/sdb1" })),
+            ("recovery show --json", .Recovery(.Show { json: true })),
+            ("recovery acknowledge", .Recovery(.Acknowledge)),
+            ("nvidia --json", .Nvidia { json: true }),
+        ]) == ""
+        assert accepted([
+            "os drives import /dev/sda1",
+            "os drives import /dev/sda1 --to work --from",
+            "os drives files",
+            "os drives files /dev/sda1 --path",
+            "os drives eject",
+        ]) == ""
+    }
+}

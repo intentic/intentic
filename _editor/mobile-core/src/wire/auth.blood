@@ -1,0 +1,108 @@
+/// Signing in to the platform: Better Auth's routes under `/api/auth` on the API origin (`_platform/api/src/auth.ts`).
+/// Their request bodies are in `api.schema.json` beside the oRPC procedures'; their answers are Better Auth's own and
+/// have no schema to check against.
+///
+/// Two surprises. The platform runs no bearer plugin, so the `token` a sign-in answers with opens nothing by itself:
+/// the session is the `Set-Cookie` that comes with it (`SESSION_COOKIE`; its value is that token plus a signature),
+/// and every later platform call carries that cookie. And a POST carrying the cookie must also carry an `Origin` the
+/// platform trusts, its web origin (`https://app.intentic.dev`), or Better Auth refuses it as a forgery: sign-out is the
+/// one such call here. Sign-ins carry no cookie and are not checked.
+namespace mobile.wire
+
+/// Mails a six-digit code: `EmailCodeRequest` in, `Success` out. Answers alike whether or not an account holds the
+/// address; the first sign-in creates one, so the terms are shown before this is sent.
+pub const SEND_EMAIL_CODE: Endpoint = Endpoint { method: .Post, path: "/api/auth/email-otp/send-verification-otp" }
+/// Spends the code: `EmailCodeSignIn` in, `SignedIn` out, with the session cookie.
+pub const SIGN_IN_EMAIL_CODE: Endpoint = Endpoint { method: .Post, path: "/api/auth/sign-in/email-otp" }
+/// Spends a Google ID token from Credential Manager (its audience the web client id): `GoogleSignIn` in,
+/// `SignedIn` out, with the session cookie. Every daemon accepts the same token at `/system/session`.
+pub const GOOGLE_SIGN_IN: Endpoint = Endpoint { method: .Post, path: "/api/auth/one-tap/callback" }
+/// Spends the desktop handoff's one-time token (`platform.Redeemed::ott`): `OneTimeToken` in, `Verified` out,
+/// with the session cookie.
+pub const VERIFY_ONE_TIME_TOKEN: Endpoint = Endpoint { method: .Post, path: "/api/auth/one-time-token/verify" }
+/// Ends the platform session: no body, `Success` out. Needs the cookie and a trusted `Origin` (see above).
+pub const SIGN_OUT: Endpoint = Endpoint { method: .Post, path: "/api/auth/sign-out" }
+
+/// The session cookie's name over https, where Better Auth adds the `__Secure-` prefix.
+pub const SESSION_COOKIE: str = "__Secure-better-auth.session_token"
+
+/// Only sign-in codes are mailed here: the platform has no passwords to reset.
+@derive(jsonx.Json, Eq)
+pub struct EmailCodeRequest {
+    pub email: str
+    @jsonx.Json(rename: "type") pub kind: EmailCodeKind
+}
+
+@derive(jsonx.Json, Eq, Copy)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum EmailCodeKind {
+    SignIn
+}
+
+@derive(jsonx.Json, Eq)
+pub struct EmailCodeSignIn {
+    pub email: str
+    pub otp: str
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct GoogleSignIn {
+    pub id_token: str
+}
+
+@derive(jsonx.Json, Eq)
+pub struct OneTimeToken {
+    pub token: str
+}
+
+@derive(jsonx.Json, Eq, Copy)
+pub struct Success {
+    pub success: bool
+}
+
+/// A sign-in's answer. `token` is the raw session token, useless without its cookie's signature (see above).
+@derive(jsonx.Json, Eq)
+pub struct SignedIn {
+    pub token: str
+    pub user: AuthUser
+}
+
+/// The one-time token's answer: the session it opened, and whose.
+@derive(jsonx.Json, Eq)
+pub struct Verified {
+    pub session: AuthSession
+    pub user: AuthUser
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AuthSession {
+    pub token: str
+    /// ISO instant.
+    pub expires_at: str
+}
+
+/// Better Auth's own account record, which is not the api-contract's `User` (no sign-in methods, a verified flag).
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct AuthUser {
+    pub id: str
+    pub email: str
+    @jsonx.Json(default: true) pub name: str
+    @jsonx.Json(omit: true) pub image: Option<str> = .None
+    @jsonx.Json(default: true) pub email_verified: bool
+}
+
+/// How Better Auth refuses: `code` names the case (`INVALID_OTP`, `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`,
+/// `INVALID_ORIGIN`), `message` says it in English.
+@derive(jsonx.Json, Eq)
+pub struct AuthError {
+    @jsonx.Json(omit: true) pub code: Option<str> = .None
+    @jsonx.Json(default: true) pub message: str
+}
+
+/// The account as the rest of the app keeps it, without how it signs in, which this answer does not say.
+pub fn AuthUser.into_user(move u: AuthUser) -> User {
+    User { id: u.id, email: u.email, name: u.name, image: u.image, sign_in_methods: .None }
+}

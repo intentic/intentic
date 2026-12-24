@@ -6,7 +6,7 @@ use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::tidy::{orphan_fate, orphans, OrphanFate};
 use crate::sandbox::trash;
 use crate::sandbox::trash::GRACE_DAYS;
-use crate::sandbox::{container_of, container_status, labels, list_slugs, side, CONTAINER_PREFIX};
+use crate::sandbox::{container_of, container_status, labels, side, CONTAINER_PREFIX};
 use crate::tty;
 use crate::ui;
 use crate::util::{bail, plural, Result};
@@ -66,8 +66,9 @@ fn remove(args: Args, permanent: Permanent) -> Result<()> {
         ));
     }
 
+    let live = listed("Nothing was removed.")?;
     let selected: Vec<String> = if args.all {
-        let mut every = list_slugs();
+        let mut every = live;
         // "ALL sandboxes on this device" has to mean the recoverable ones too, or `--all --now` would leave
         // behind exactly the volumes it was run to reclaim. Without `--now` they are already removed, and
         // re-trashing them would restart a clock that is meant to run down.
@@ -78,10 +79,14 @@ fn remove(args: Args, permanent: Permanent) -> Result<()> {
     } else if !args.slugs.is_empty() {
         // A name this device has neither running nor recoverable is said and passed over rather than "removed": nobody
         // is told a sandbox went that never was here. One already in the trash is already removed, and is said so.
-        let live = list_slugs();
         let trashed = trash::list();
         let (mut here, mut already, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
         for slug in crate::sandbox::each_once(args.slugs.clone()) {
+            // A permanent delete that was killed is finished by the sweep above, and the same command run again is done.
+            if args.now && swept.contains(&slug) && !live.contains(&slug) {
+                let_go(&slug);
+                continue;
+            }
             let in_trash = trashed.iter().find(|entry| entry.slug == slug);
             // A container removed by hand leaves its volumes, which a removal still puts away.
             let named = named_as(live.contains(&slug), in_trash.is_some(), args.now, || {
@@ -114,7 +119,7 @@ fn remove(args: Args, permanent: Permanent) -> Result<()> {
         }
         here
     } else {
-        let slugs = list_slugs();
+        let slugs = live;
         if slugs.is_empty() {
             ui::quiet("There is no sandbox on this device.");
             maybe_remove_agent_auth(&args)?;
@@ -156,6 +161,29 @@ fn remove(args: Args, permanent: Permanent) -> Result<()> {
         teardown(args.now);
     }
     finish(&args, removed, &failed)
+}
+
+/// The sandboxes on this device. An engine that does not say is a stop that says so: read as "none", it told a person
+/// whose Docker was not running that they had no sandbox. `undone` is what the stop begins with.
+pub(crate) fn listed(undone: &str) -> Result<Vec<String>> {
+    if let Some(live) = crate::sandbox::live_slugs() {
+        return Ok(live);
+    }
+    docker::require_daemon()?;
+    bail!(
+        "{}",
+        ui::explain(
+            undone,
+            Some("Docker could not list the sandboxes on this device."),
+            Some("run this again in a moment."),
+        )
+    )
+}
+
+/// Ends what this device still does for a sandbox whose container is gone: its folder-sync pairings and network rules.
+fn let_go(slug: &str) {
+    forget_pairings(slug);
+    crate::sandbox::egress::forget(slug);
 }
 
 /// How a name given to `ic sandbox remove` stands on this device.
@@ -441,8 +469,7 @@ fn removal(slug: &str, now: bool, say: bool) -> std::result::Result<(), String> 
     // its egress rules (sandbox/egress).
     // Only once docker says the live name is empty: an engine that did not answer has not seen the sandbox leave.
     if docker::container_absent(&container_of(slug)) {
-        forget_pairings(slug);
-        crate::sandbox::egress::forget(slug);
+        let_go(slug);
     }
     outcome
 }
@@ -475,7 +502,13 @@ pub(crate) fn machine_agent() -> Option<std::path::PathBuf> {
     } else {
         "intentic-machine"
     };
-    let on_path = std::env::var_os("PATH").and_then(|path| {
+    // No test may run the agent of the computer it runs on.
+    let path = if cfg!(test) {
+        None
+    } else {
+        std::env::var_os("PATH")
+    };
+    let on_path = path.and_then(|path| {
         std::env::split_paths(&path)
             .map(|dir| dir.join(name))
             .find(|candidate| candidate.is_file())

@@ -1,0 +1,167 @@
+/// WHAT A LIVE APPLY OR A LIVE UPDATE PUT INTO A CONTAINER, as ic remembers it.
+///
+/// The container's own config cannot be changed after it is created: it goes on naming the build it was created from
+/// (SANDBOX_IMAGE, SANDBOX_ENVIRONMENT_HASH, its image), though its files are now the newer build's. So ic keeps a record
+/// beside the sandbox's channel record, `sandbox-<slug>.applied` in its home and a copy on the sandbox's volume
+/// (`/history/.ic/applied`, read when the home one is missing, as [[ic.sandbox.mirror]] does for the channel record),
+/// naming the build whose files the container carries (and, after a live update, the base that build was made on). It
+/// holds for that one container, by its id: a recreate makes a new container, whose files are its image's again, and the
+/// record stops applying by itself.
+///
+/// While it holds, every recreate takes the newer build as the build the sandbox runs (a reshape, a restart applying a
+/// saved shape, a reinstall), so restarting never takes the applied change back out; the rollback pin of an update pins
+/// it; and tidy keeps it.
+namespace ic.sandbox.live_apply.applied
+
+const VOLUME_DIR: str = "/history/.ic"
+const VOLUME_NAME: str = "applied"
+
+@derive(Eq, Show)
+pub struct Applied {
+    /// The id of the container the build was put into.
+    container: str
+    /// The build, by the tag a rebuild of the same approved overlay gives it, and by its image id.
+    image: str
+    image_id: str
+    /// The approved overlay's hash: what the container counts as running from now on. `.None` for a stock image a live
+    /// update put in, which runs no overlay.
+    hash: Option<str> = .None
+    /// The image the container was created from.
+    from_image: Option<str> = .None
+    /// The base image the build was made on, by id, when a live update moved it: what the container runs on now, for
+    /// the rollback pin and the next update's "already current", where its own image names the old one.
+    base_id: Option<str> = .None
+    /// When, in epoch milliseconds.
+    at: u64 = 0
+}
+
+fn path(slug: str) -> str needs { std.sys.Env } { ic.files.join(ic.logfile.intentic_home(), "sandbox-$slug.applied") }
+
+/// The record's text: `key=value` lines, like the channel record's.
+fn serialize(applied: Applied) -> str {
+    let text = "container=${applied.container}\nimage=${applied.image}\nimage_id=${applied.image_id}\nat=${applied.at}\n"
+    for (key, value) in [
+        ("hash", applied.hash.clone()),
+        ("from_image", applied.from_image.clone()),
+        ("base_id", applied.base_id.clone()),
+    ] {
+        if value is .Some(said) { text.push("$key=$said\n") }
+    }
+    text
+}
+
+/// The record read back; `.None` unless it names a container and a build, and a hash or the base a live update moved it
+/// onto.
+fn parse(text: str) -> Option<Applied> {
+    let applied = Applied { container: "", image: "", image_id: "" }
+    for line in text.lines() {
+        let .Ok(pair) = try line.split_once("=") else { continue }
+        let value = pair.after.trim()
+        let filled: Option<str> = if value.len() == 0 { .None } else { .Some(value.clone()) }
+        match pair.before.trim() {
+            "container" => applied.container = value,
+            "image" => applied.image = value,
+            "image_id" => applied.image_id = value,
+            "hash" => applied.hash = filled,
+            "from_image" => applied.from_image = filled,
+            "base_id" => applied.base_id = filled,
+            "at" => applied.at = ic.util.number(value) ?? 0,
+            _ => (),
+        }
+    }
+    // The copy on the volume is the sandbox's own to write, and these two go onto docker's command line.
+    let named = applied.container.len() > 0 && is_name(applied.image) && is_name(applied.image_id)
+    if named && (applied.hash is .Some(_) || applied.base_id is .Some(_)) { .Some(applied) } else { .None }
+}
+
+priv fn is_name(text: str) -> bool { text.len() > 0 && !text.starts_with("-") }
+
+/// Whether a record speaks for the container whose id is `id`.
+priv fn holds_for(applied: Option<Applied>, id: str) -> bool {
+    id.len() > 0 && applied is .Some(one) && one.container == id
+}
+
+/// Writes the record at home, then a copy on the sandbox's volume (best-effort: the home file is the record).
+pub fn write(slug: str, applied: Applied) needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let text = serialize(applied)
+    // One that names no container reads back as none at all.
+    if parse(text) is .None { fail ic.Fail { said: "docker did not say which container it is in" } }
+    try {
+        std.sys.Fs.make_dir_all(ic.logfile.intentic_home())?
+        ic.files.replace(path(slug), text)?
+    } catch { e => fail ic.Fail { said: bounded.words(e.kind) } }
+    let _ = ic.files.with_scratch { dir =>
+        let staged = ic.files.join(dir, ".ic")
+        if (try std.sys.Fs.make_dir_all(staged)).is_err() { return }
+        if (try ic.files.write(ic.files.join(staged, VOLUME_NAME), text)).is_err() { return }
+        ic.docker.quiet(["cp", staged, "${ic.sandbox.container_of(slug)}:/history"])
+    }
+}
+
+/// Drops the record, at home and on the volume: a live update that went back to the build the container was created from
+/// leaves nothing for it to say.
+pub fn forget(slug: str) needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } {
+    let _ = (try std.sys.Fs.remove(path(slug))).is_ok()
+    ic.docker.quiet(["exec", "-u", "0", ic.sandbox.container_of(slug), "rm", "-f", "$VOLUME_DIR/$VOLUME_NAME"])
+}
+
+/// The build put into this very container (the sandbox's container, or the one a swap parked), while it is still on this
+/// machine; `.None` when it runs the image it was made from, which every container a recreate made since does. Refused
+/// where neither can be told, or a recreate would put the container back onto the older build.
+pub fn of_container(slug: str, container: str) -> Option<Applied>
+    needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    try { build_in(slug, container)? } catch {
+        e => fail ic.Fail { said: "${e.said}, so nothing was changed. Run it again once docker answers." },
+    }
+}
+
+/// [[of_container]] for a caller that has another way on: the failure is only the reason, without a full stop.
+pub fn build_in(slug: str, container: str) -> Option<Applied>
+    needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let id = try { ic.docker.container_read(container, "{{.Id}}")? } catch { e => fail untold(container, e.said) }
+    let .Some(id) = id else { return .None }
+    let found: Option<Applied> = match ic.files.read(path(slug)) {
+        .Text { text } => parse(text),
+        .Absent => .None,
+        .Unreadable { why } => fail untold(container, "${path(slug)}: $why"),
+    }
+    if !holds_for(found, id.trim()) {
+        let copy = try { ic.sandbox.copied.text(container, "$VOLUME_DIR/$VOLUME_NAME")? } catch {
+            e => fail untold(container, e.said),
+        }
+        found = parse(copy ?? "")
+        if !holds_for(found, id.trim()) { return .None }
+    }
+    let .Some(applied) = found else { return .None }
+    if on_machine(container, applied.image_id)? { .Some(applied) } else { .None }
+}
+
+/// Whether docker holds the image `id`.
+priv fn on_machine(container: str, id: str) -> bool needs { ic.docker.Cli } fails { ic.Fail } {
+    match ic.docker.ask(["image", "inspect", "$id"], ic.docker.READ_LIMIT) {
+        .Said { .. } => true,
+        .Refused { why } => {
+            let said = why.ascii_lower_str()
+            if said.contains("no such image") || said.contains("no such object") { return false }
+            fail untold(container, why)
+        },
+        .Silent => fail untold(container, "docker did not answer in time"),
+    }
+}
+
+priv fn untold(container: str, why: str) -> ic.Fail {
+    ic.Fail { said: "ic could not tell which build $container runs ($why)" }
+}
+
+/// The builds live applies put into this sandbox's containers, its own and one a swap parked: what tidy keeps, and what
+/// a build must not take with it. Refused where they cannot be read: a tidy that took that for none would remove the
+/// image a container runs on.
+pub fn kept(slug: str) -> Vec<Applied> needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let all: Vec<Applied> = []
+    for container in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        if of_container(slug, container)? is .Some(applied) { all.push(applied) }
+    }
+    all
+}

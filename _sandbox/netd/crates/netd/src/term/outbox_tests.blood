@@ -1,0 +1,93 @@
+namespace netd.term.outbox
+
+fn bytes(mut outbox: Outbox) -> str {
+    let .Bytes(taken) = outbox.take(std.u64.MAX) else { return "nothing" }
+    std.text.from_utf8_lossy(taken.view_of())
+}
+
+test "a log waits for room instead of dropping" {
+    let outbox: Outbox = Outbox.live()
+    assert outbox.has_room()
+    outbox.push(std.bytes.of_str("a".repeat(HIGH)).view_of())
+    assert !outbox.has_room() && outbox.woke() && !outbox.woke()
+    // Any room at all will do: what a read brought is put in whole.
+    assert outbox.take(1) == .Bytes(std.bytes.of_str("a")) && outbox.has_room()
+    outbox.push("tail")
+    assert bytes(mut outbox) == "${"a".repeat(HIGH - 1)}tail" && outbox.take(10) == .Nothing
+}
+
+test "bytes are taken in order in pieces no longer than asked" {
+    let outbox: Outbox = Outbox.live()
+    let (put, got): (str, str) = ("", "")
+    for i in 0..500 {
+        put.push("$i,")
+        outbox.push("$i,")
+        if i % 3 == 0 && outbox.take(7) is .Bytes(taken) {
+            assert taken.len() <= 7
+            got.push(std.text.from_utf8_lossy(taken.view_of()))
+        }
+    }
+    got.push(bytes(mut outbox))
+    assert put == got && outbox.take(7) == .Nothing
+}
+
+test "an end is told after everything before it, and only the first" {
+    let outbox: Outbox = Outbox.live()
+    outbox.output("last words")
+    outbox.end(End { code: 3, reason: "over" })
+    outbox.end(End { code: 4, reason: "over again" })
+    outbox.resized(Grid { cols: 80, rows: 24 })
+    assert outbox.take(100) == .Grid(Grid { cols: 80, rows: 24 }) && bytes(mut outbox) == "last words"
+    assert outbox.take(100) == .Ended(End { code: 3, reason: "over" })
+}
+
+test "a snapshot longer than the mark is not what puts a viewer behind" {
+    let outbox: Outbox = Outbox.waiting()
+    outbox.wait_for(1)
+    let snapshot: str = "s".repeat(3 * HIGH)
+    outbox.output("before the cut")
+    outbox.cut(1, .Some(snapshot), true)
+    outbox.output("after")
+    assert outbox.queued() == snapshot.len() + 5
+    // What comes on top of it is held to the same mark as ever.
+    outbox.output("x".repeat(HIGH - 5))
+    assert outbox.queued() == snapshot.len() + HIGH
+    outbox.output("y")
+    assert outbox.queued() == 0 && outbox.take(1) == .Resync
+}
+
+test "the mark comes back down as a long snapshot is taken" {
+    let outbox: Outbox = Outbox.waiting()
+    outbox.cut(std.u64.MAX, .Some("s".repeat(3 * HIGH)), false)
+    let taken: u64 = 0
+    while taken < 3 * HIGH {
+        let .Bytes(piece) = outbox.take(256 * 1024) else { return assert false }
+        taken += piece.len()
+    }
+    outbox.output("x".repeat(HIGH))
+    assert outbox.queued() == HIGH
+    outbox.output("y")
+    assert outbox.take(1) == .Resync && outbox.take(1) == .Nothing
+}
+
+test "a viewer that moves from pane to pane without reading holds one snapshot, not all" {
+    let outbox: Outbox = Outbox.waiting()
+    outbox.cut(std.u64.MAX, .Some("a".repeat(2 * HIGH)), false)
+    for i in 0..5 { outbox.cut(std.u64.MAX, .Some("b".repeat(2 * HIGH)), true) }
+    assert outbox.queued() == 2 * HIGH && bytes(mut outbox).starts_with("b")
+    // One that keeps up is sent what it was about to take first.
+    outbox.output("tail")
+    outbox.cut(std.u64.MAX, .Some("c"), true)
+    assert bytes(mut outbox) == "tailc"
+}
+
+test "a viewer is owed only a snapshot asked for since it joined" {
+    let outbox: Outbox = Outbox.waiting()
+    outbox.wait_for(2)
+    outbox.cut(1, .Some("old"), true)
+    assert outbox.take(9) == .Nothing
+    // A pane whose state could not be read leaves the viewer live all the same.
+    outbox.cut(2, .None, true)
+    outbox.output("live")
+    assert bytes(mut outbox) == "live"
+}

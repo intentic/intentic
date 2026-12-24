@@ -1,0 +1,19 @@
+namespace ingress.probing
+
+priv const SECOND: u64 = 1_000_000_000
+
+test "a connection is asked at once and again some time after each answer" {
+    let p: Probing = Probing.new(5 * SECOND)
+    assert p.next(5 * SECOND) == .Ask
+    assert p.due() == 15 * SECOND && p.next(9 * SECOND) == .Wait
+    p.answered(6 * SECOND)
+    assert p.due() == 21 * SECOND && p.next(20 * SECOND) == .Wait
+    assert p.next(21 * SECOND) == .Ask
+}
+
+test "one probe without an answer in its time ends the connection" {
+    let p: Probing = Probing.new(0)
+    assert p.next(0) == .Ask
+    assert p.next(10 * SECOND - 1) == .Wait
+    assert p.next(10 * SECOND) == Next.Demote { why: "a probe went unanswered for 10s" }
+}

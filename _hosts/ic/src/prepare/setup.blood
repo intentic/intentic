@@ -1,0 +1,461 @@
+/// A Windows PC brought to a running Docker, or told exactly why not.
+///
+/// The PC is examined, everything it lacks is listed, one question covers all of it, and then the list is worked
+/// through: what takes an administrator behind one prompt, the rest one after another. Every fix changes the PC under
+/// its own diagnosis (an engine installed is an engine to start), so the PC is examined again after each pass, and what
+/// it says then is the verdict. A run that is cut anywhere is started again by running it again: nothing but the PC
+/// says how far it got.
+namespace ic.prepare.setup
+
+/// Requirements were found, and nothing was changed: the caller has the list, and comes back with a yes.
+const NEEDS_CONSENT: u8 = 3
+/// Windows has to end this session, by a restart or a sign-out, and the setup goes on in the next. Everything that
+/// could be done before has been.
+const NEEDS_RESTART: u8 = 4
+
+/// How many times the list is worked through before the PC has the last word.
+const PASSES: u64 = 3
+
+pub fn run(args: ic.prepare.Args) needs { ic.Device } fails { ic.Fail } {
+    ic.util.step(.CheckingDocker, "checking this device for Docker...")
+    let facts = try { examined()? } catch {
+        e => {
+            // Nothing is known of the PC, but the engine this setup is for still is.
+            let engine = ic.engine.choice.for_new_setup(ic.engine.choice.facts(false))
+            tell_summary(ic.prepare.plan.Facts { engine }, false)
+            fail e
+        },
+    }
+    draw(facts)
+    let unmet = ic.prepare.plan.requirements(facts)
+    if unmet.len() == 0 {
+        ic.ui.Screen.note("Docker is ready on this device.")
+        tell_summary(facts, false)
+        return
+    }
+    for requirement in unmet { ic.prepare.rows.announce(requirement) }
+
+    // What nobody here can do anything about (firmware, a host machine's settings, a full disk) is reported without
+    // asking to change anything: consent to work that cannot happen is a question with no honest answer. A restart and
+    // a sign-out are not among them, since the setup comes back from both.
+    let stuck = [r.clone() for r in unmet if !(r.action.ours() || r.action is .Restart || r.action is .SignOut)]
+    if stuck.len() > 0 {
+        tell_summary(facts, false)
+        fail ic.Fail { said: explain(stuck) }
+    }
+    if args.dry_run {
+        for line in explain(unmet).lines() {
+            if ic.util.trimmed(line).len() > 0 { ic.ui.Screen.note(ic.util.trimmed(line)) }
+        }
+        tell_summary(facts, unmet.any({ r => r.action is .Restart }))
+        fail stopped(NEEDS_CONSENT, "nothing was changed - this was a dry run.")
+    }
+    // A restart Windows was waiting for already, with nothing to do before it.
+    if unmet.all({ r => r.action is .Restart }) { fail for_restart(unmet, args.yes, facts) }
+    // A session older than the group cannot reach Docker until the person signs in again.
+    for requirement in unmet {
+        if requirement.action is .SignOut { fail for_sign_out(requirement, facts) }
+    }
+    consent(unmet, args.yes)?
+    beside_a_download(facts, unmet, args.yes)?
+}
+
+priv fn examined() -> ic.prepare.plan.Facts needs { ic.Device } fails { ic.Fail } {
+    ic.prepare.facts.read(ic.prepare.facts.LIMIT)?
+}
+
+/// The work, with what it is sure to need downloading beside it from here on: that takes as long as the prompt, the
+/// features and a slow person together.
+priv fn beside_a_download(facts: ic.prepare.plan.Facts, unmet: [ic.prepare.plan.Requirement], yes: bool)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let what: ic.prepare.ahead.What = if facts.engine is .Intentic && lists(unmet, ["engine", "engine-start"]) {
+        .Engine
+    } else if lists(unmet, [ic.prepare.fix.docker_desktop.ROW]) {
+        ic.prepare.rows.state(
+            ic.prepare.fix.docker_desktop.ROW,
+            "running",
+            .Some("downloading Docker Desktop alongside the other steps..."),
+        )
+        .DockerDesktop
+    } else {
+        .Nothing
+    }
+    let ahead = ic.prepare.ahead.Ahead.new(what)
+    defer ic.prepare.ahead.Ahead.release(move ahead)
+    let went: Result<(), ic.Fail> = .Ok(())
+    // A task may not read the environment, which any other could be writing: it takes it as it is now.
+    let vars = std.sys.Env.snapshot()
+    scope {
+        let fetching = fork { provide { std.sys.Env.Fixed(vars.clone()) } { ahead.fetch() } }
+        defer { ahead.call_off(); std.tasks.Task.join_ok(move fetching) }
+        went = try work(facts.clone(), unmet, yes, ahead)
+    }
+    went?
+}
+
+priv fn lists(unmet: [ic.prepare.plan.Requirement], ids: [str]) -> bool {
+    unmet.any({ r => ids.any({ id => id == r.id }) })
+}
+
+priv fn work(
+    move facts: ic.prepare.plan.Facts,
+    unmet: [ic.prepare.plan.Requirement],
+    yes: bool,
+    ahead: ic.prepare.ahead.Ahead,
+)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let before = [r.id.clone() for r in unmet]
+    for pass in 0..PASSES {
+        if pass > 0 { facts = examined()? }
+        let todo = ic.prepare.plan.requirements(facts)
+        if todo.len() == 0 { break }
+        let ids = [r.id.clone() for r in todo]
+        if pass > 0 && ids == before {
+            fail ic.Fail { said: "nothing changed after trying to fix it:\n${explain(todo)}" }
+        }
+        before = ids
+        if one_pass(facts, todo, yes, ahead)? is .Some(pending) {
+            if facts.engine is .Intentic { fetch_before_restart() }
+            fail for_restart([pending], yes, facts)
+        }
+    }
+    // The verdict is the PC's, and not the fixer's.
+    facts = examined()?
+    let left = ic.prepare.plan.requirements(facts)
+    if left.len() > 0 {
+        for requirement in left { ic.prepare.rows.announce(requirement) }
+        tell_summary(facts, false)
+        fail ic.Fail { said: explain(left) }
+    }
+    ic.util.step(.CheckingDocker, "Docker is ready.")
+    tell_summary(facts, false)
+}
+
+/// What can still be done in a session that has to end with a restart: what needs no running WSL. Docker Desktop's
+/// download and install are the long ones, and doing them now makes that restart the only one. For our engine there is
+/// nothing: its distro goes into WSL.
+fn before_restart(engine: ic.engine.Kind, id: str) -> bool {
+    !(engine is .Intentic) && (id == ic.prepare.fix.docker_desktop.ROW || id == "docker-path")
+}
+
+/// Works through the list once. Answers the restart that Windows needs at the end of it, which waits until everything
+/// that can go before it has: it is asked for once.
+priv fn one_pass(
+    facts: ic.prepare.plan.Facts,
+    todo: [ic.prepare.plan.Requirement],
+    yes: bool,
+    ahead: ic.prepare.ahead.Ahead,
+)
+    -> Option<ic.prepare.plan.Requirement> needs { ic.Device } fails { ic.Fail }
+{
+    let elevated = [r.clone() for r in todo if r.action is .FixElevated]
+    let settled = as_administrator(elevated, facts)?
+    let restart: Option<ic.prepare.plan.Requirement> = .None
+    for requirement in todo {
+        let by_us = !(requirement.action is .FixElevated)
+        if by_us {
+            if restart is .Some(_) && !before_restart(facts.engine, requirement.id) { continue }
+            // Uncovered by a fix of the last pass, and what the examination would have parked on: a session older than
+            // the group, or a restart Docker's installer left Windows waiting for.
+            if requirement.action is .SignOut {
+                ic.prepare.rows.announce(requirement)
+                ic.prepare.rows.state(requirement.id, "done", .Some("waiting for the next sign-in"))
+                fail for_sign_out_or_restart(requirement, yes, facts)
+            }
+            if requirement.action is .Restart {
+                ic.prepare.rows.announce(requirement)
+                fail for_restart([requirement.clone()], yes, facts)
+            }
+            if (requirement.id == "engine" || requirement.id == "engine-move") && ic.prepare.plan.engine_blocked_on_wsl(facts) {
+                continue
+            }
+            if !requirement.action.ours() {
+                for uncovered in todo { ic.prepare.rows.announce(uncovered) }
+                fail ic.Fail { said: explain(todo) }
+            }
+        }
+        let outcome: Option<Result<ic.prepare.fix.Done, ic.prepare.fix.Trouble>> = if by_us {
+            .Some(try apply(requirement, facts, ahead))
+        } else {
+            outcome_of(settled, requirement.id)
+        }
+        let .Some(went) = outcome else { continue }
+        match went {
+            .Ok(.Now) => {
+                if by_us { ic.ui.Screen.row(.Ok, requirement.title, "") }
+                ic.prepare.rows.state(requirement.id, "done")
+            },
+            .Ok(.AfterRestart) => {
+                let pending = requirement.clone()
+                pending.action = .Restart
+                pending.problem = "WSL2, which Docker's Linux engine runs inside, is turned on once Windows has restarted."
+                pending.remedy = "restart this device and run the same command again - the setup picks up from here."
+                ic.prepare.rows.announce(pending)
+                // As done as anything here can make it.
+                ic.prepare.rows.state(requirement.id, "done", .Some("waiting for the restart"))
+                restart = .Some(pending)
+            },
+            // The restart that is coming is a new sign-in too.
+            .Ok(.AfterSignOut) => if restart is .Some(_) {
+                ic.prepare.rows.state(requirement.id, "done", .Some("waiting for the restart"))
+            } else {
+                let pending = ic.prepare.plan.sign_out_requirement(facts)
+                ic.prepare.rows.state(requirement.id, "done")
+                ic.prepare.rows.announce(pending)
+                ic.prepare.rows.state(pending.id, "done", .Some("waiting for the next sign-in"))
+                fail for_sign_out_or_restart(pending, yes, facts)
+            },
+            .Err(trouble) => {
+                let why = sentence(trouble, requirement.title)
+                // Windows would not stage WSL2's features beside what it has staged already, which would have made one
+                // restart finish both. Its own restart comes first after all, and the next session turns them on.
+                if requirement.id == "wsl-features" && facts.reboot_pending {
+                    ic.ui.Screen.warn(
+                        "${requirement.title}: $why - Windows has to finish the restart it is waiting for first; the setup turns WSL2 on after it.",
+                    )
+                    let pending = ic.prepare.plan.restart_requirement()
+                    ic.prepare.rows.announce(pending)
+                    ic.prepare.rows.state(
+                        requirement.id,
+                        "done",
+                        .Some("turned on after the restart Windows is waiting for"),
+                    )
+                    restart = .Some(pending)
+                    continue
+                }
+                ic.prepare.rows.state(requirement.id, "failed", .Some(why.clone()))
+                if restart is .Some(_) {
+                    // The next session tries again whatever failed before the restart, and a download goes on where it
+                    // was cut: stopping here would leave the PC half way for something that restart may well cure.
+                    ic.ui.Screen.warn("${requirement.title}: $why - the setup tries again after the restart.")
+                    continue
+                }
+                if !by_us { tell_summary(facts, false) }
+                fail ic.Fail { said: why }
+            },
+        }
+    }
+    restart
+}
+
+priv fn outcome_of(settled: [(str, Result<ic.prepare.fix.Done, ic.prepare.fix.Trouble>)], id: str)
+    -> Option<Result<ic.prepare.fix.Done, ic.prepare.fix.Trouble>>
+{
+    for (of, went) in settled { if of == id { return .Some(went.clone()) } }
+    .None
+}
+
+/// Everything in `elevated` behind one prompt. A prompt that was not answered with yes ends the run: nothing after it
+/// would work.
+priv fn as_administrator(elevated: [ic.prepare.plan.Requirement], facts: ic.prepare.plan.Facts)
+    -> Vec<(str, Result<ic.prepare.fix.Done, ic.prepare.fix.Trouble>)> needs { ic.Device } fails { ic.Fail }
+{
+    if elevated.len() == 0 { return [] }
+    try { ic.prepare.fix.elevated(elevated, facts)? } catch {
+        trouble => {
+            let (row, said) = match trouble {
+                .Cancelled => (
+                    "Windows asked for permission and the prompt was closed, so nothing was changed.",
+                    "waiting for administrator permission — try again and choose Yes when Windows asks.",
+                ),
+                .Unanswered => (
+                    "Windows' permission prompt closed without an answer, so nothing was changed.",
+                    "waiting for administrator permission — try again and choose Yes when Windows asks.",
+                ),
+                .Failed { why } => ("", why),
+            }
+            if row.len() > 0 { for requirement in elevated { ic.prepare.rows.state(requirement.id, "failed", .Some(row.clone())) } }
+            tell_summary(facts, false)
+            fail ic.Fail { said: said.clone() }
+        },
+    }
+}
+
+/// A trouble as the row and the run say it.
+fn sentence(trouble: ic.prepare.fix.Trouble, title: str) -> str {
+    match trouble {
+        .Cancelled => "Windows asked for permission and the prompt was closed, so nothing was changed for \"$title\". Try again and choose Yes when Windows asks.",
+        .Unanswered => "Windows' permission prompt for \"$title\" closed itself twice without an answer, so nothing was changed. Try again, and when Windows asks, choose Yes: if no prompt shows, look for a flashing shield on the taskbar.",
+        .Failed { why } => why.clone(),
+    }
+}
+
+/// Fixes one requirement that takes no administrator.
+priv fn apply(requirement: ic.prepare.plan.Requirement, facts: ic.prepare.plan.Facts, ahead: ic.prepare.ahead.Ahead)
+    -> ic.prepare.fix.Done needs { ic.Device } fails { ic.prepare.fix.Trouble }
+{
+    let id = requirement.id.clone()
+    let doing = match id {
+        "docker-desktop" => "downloading and installing Docker Desktop (about 600 MB)...",
+        "docker-path" => "finding Docker on this device...",
+        "docker-running" => "starting Docker Desktop in the system tray...",
+        "docker-linux-containers" => "switching Docker to Linux containers...",
+        "engine" => "installing the intentic engine...",
+        "engine-start" => "starting the intentic engine...",
+        "engine-move" => "moving this PC's sandboxes to the intentic engine...",
+        _ => "preparing Docker...",
+    }
+    ic.util.step(.InstallingDocker, doing)
+    // The row starts moving before the fix does.
+    ic.prepare.rows.state(id, "running", .Some(doing))
+    ic.prepare.rows.Working.put(.Some(id.clone()))
+    defer ic.prepare.rows.Working.put(.None)
+    match id {
+        "docker-desktop" => {
+            try { ahead.docker_desktop()? } catch { e => fail .Failed { why: e.said } }
+            ic.prepare.fix.docker_desktop.install()?
+        },
+        "docker-path" => ic.prepare.fix.docker_desktop.put_on_path(facts)?,
+        "docker-running" => {
+            ic.prepare.fix.docker_desktop.start(facts)?
+            ic.prepare.fix.docker_desktop.wait_for_engine()?
+        },
+        "docker-linux-containers" => ic.prepare.fix.docker_desktop.switch_to_linux_containers(facts)?,
+        "engine" => ic.prepare.fix.install_intentic_engine(facts.move_first)?,
+        "engine-start" => ic.prepare.fix.start_intentic_engine()?,
+        "engine-move" => ic.prepare.fix.move_to_intentic_engine()?,
+        _ => fail .Failed { why: "no idea how to fix '$id' - this is a bug in intentic, please report it." },
+    }
+}
+
+/// The rest of our engine's download before Windows goes down, so that the next session finds it there.
+priv fn fetch_before_restart() needs { ic.Device } {
+    let last: Option<u64> = .None
+    let _ = try ic.engine.fetch.everything({ done, total =>
+        let percent = ic.prepare.watch.percent(done, total) ?? 0
+        if last != .Some(percent) {
+            last = .Some(percent)
+            ic.prepare.rows.state("engine", "running", .Some("downloading the intentic engine ($percent%)"))
+        }
+    })
+}
+
+/// A run that ends without anything being wrong, by what it exits with.
+priv fn stopped(code: u8, message: str) -> ic.Fail needs { ic.ui.Screen } {
+    ic.ui.Screen.note(message)
+    ic.Fail { said: "", code }
+}
+
+/// How a run ends that has turned on what only a restart finishes. Its yes was for installing things and never for a
+/// restart, so it restarts Windows only when somebody here says so; a program that runs this restarts it itself.
+priv fn for_restart(unmet: [ic.prepare.plan.Requirement], yes: bool, facts: ic.prepare.plan.Facts)
+    -> ic.Fail needs { ic.Device }
+{
+    // The screen is the request's: a step's live line would repaint over the command the reader has to copy.
+    ic.ui.Screen.suspend()
+    ic.ui.Screen.note(explain(unmet))
+    ic.ui.Screen.note("Windows has to restart before Docker can run.")
+    ic.ui.Screen.note("Save your work in other apps first.")
+    ic.ui.Screen.note("")
+    ic.ui.Screen.note(resume_hint("After it comes back"))
+    tell_summary(facts, true)
+    if !yes && (try ic.ui.confirm("Restart now?", "Save your work in other apps first.", false)) == .Ok(true) {
+        if (try ic.prepare.fix.restart_windows()) is .Err(refused) { return refused.clone() }
+        return stopped(NEEDS_RESTART, "this device is restarting now — run the command above once it is back.")
+    }
+    stopped(NEEDS_RESTART, if unattended() {
+        "this device has to restart before Docker can run."
+    } else {
+        "this device has to restart before Docker can run — restart it, then run the command above."
+    })
+}
+
+/// How a run ends whose last fix only the next sign-in picks up. On a PC that also waits for a restart, the restart is
+/// asked for: it is a new sign-in too, and asking for the sign-out first sent the reader through it, back into the
+/// setup, and on to the restart it found next.
+priv fn for_sign_out_or_restart(pending: ic.prepare.plan.Requirement, yes: bool, facts: ic.prepare.plan.Facts)
+    -> ic.Fail needs { ic.Device }
+{
+    let waits = if (try examined()) is .Ok(now) { now.reboot_pending } else { false }
+    if !waits { return for_sign_out(pending, facts) }
+    let both = ic.prepare.plan.restart_requirement()
+    ic.prepare.rows.announce(both)
+    for_restart([both], yes, facts)
+}
+
+priv fn for_sign_out(pending: ic.prepare.plan.Requirement, facts: ic.prepare.plan.Facts)
+    -> ic.Fail needs { ic.Device }
+{
+    ic.ui.Screen.suspend()
+    ic.ui.Screen.note(explain([pending.clone()]))
+    ic.ui.Screen.note(
+        "${ic.prepare.plan.who(facts)} has the permission already. Windows hands it out with a new sign-in,\nand only then — so nothing else can happen first.\n",
+    )
+    ic.ui.Screen.note(resume_hint("After you sign back in"))
+    tell_summary(facts, true)
+    stopped(NEEDS_RESTART, if unattended() {
+        "sign out of Windows and back in; if you already have, restart this device instead."
+    } else {
+        "sign out of Windows and back in, then run the command above."
+    })
+}
+
+/// Whether a program started this run, which says so: the desktop app keeps the setup and brings it back by itself, and
+/// its user has no terminal to paste a command into.
+priv fn unattended() -> bool needs { std.sys.Env } { ic.tty.prompting_disabled() }
+
+/// What happens next: a setup that goes on by itself, or the command to paste.
+fn resume_hint(when: str) -> str needs { std.sys.Env } {
+    if unattended() { return "Your setup is saved: it continues on its own once you are back." }
+    "$when, run this again:\n\n  ${rerun_command()}"
+}
+
+/// The command this run came from. A code lasts 30 minutes, which turning Windows features on and restarting can use
+/// up, so that is said beside it.
+fn rerun_command() -> str needs { std.sys.Env } {
+    let install = "irm https://intentic.dev/connect.ps1 | iex"
+    let code = std.sys.Env.var("SETUP_CODE") ?? ""
+    if code.len() == 0 { return install }
+    "$$env:SETUP_CODE=${ic.prepare.shell.quoted(code)}; $install\n\n  (that code expires 30 minutes after it was issued - if it has, copy a fresh command from where you got this one)"
+}
+
+/// One question for all of it, before anything is touched. Four in a row on a fresh PC is an interrogation.
+priv fn consent(unmet: [ic.prepare.plan.Requirement], yes: bool) needs { ic.Device } fails { ic.Fail } {
+    if yes { return }
+    ic.ui.Screen.suspend()
+    let consequences = "To run a sandbox here, this needs to happen:\n"
+    for requirement in unmet { consequences = "$consequences  - ${requirement.remedy}\n" }
+    if unmet.any({ r => r.id == "docker-desktop" }) {
+        consequences = "$consequences\nDocker Desktop is Docker Inc.'s software and its own licence applies:\n  https://www.docker.com/legal/docker-subscription-service-agreement"
+    }
+    match (try ic.ui.confirm("Go ahead?", consequences, false)) {
+        .Ok(true) => ic.ui.Screen.resume(),
+        .Ok(false) => fail stopped(NEEDS_CONSENT, "nothing was changed."),
+        .Err(_) => fail stopped(NEEDS_CONSENT, "nothing has been changed yet — re-run with -y (or INSTALL_DOCKER=1) to go ahead with the list above."),
+    }
+}
+
+/// The checklist, in the rows the setup's own checks are drawn in: a reader meets both in one run.
+priv fn draw(facts: ic.prepare.plan.Facts) needs { ic.ui.Screen } {
+    ic.ui.Screen.note(ic.prepare.plan.summary(facts))
+    for row in ic.prepare.plan.checklist(facts) {
+        match row.state {
+            .Ok => ic.ui.Screen.row(.Ok, row.area, ""),
+            .Failed { problem } => ic.ui.Screen.row(.Fail, row.area, problem),
+            .Unjudged => ic.ui.Screen.row(.Skip, row.area, "not checked yet"),
+        }
+    }
+    for note in ic.prepare.plan.advisories(facts) { ic.ui.Screen.row(.Warn, note, "") }
+}
+
+/// What a stopped run ends on: everything in the way, with what to do about it, and the long form where there is one.
+fn explain(unmet: [ic.prepare.plan.Requirement]) -> str {
+    let text = if unmet.len() == 1 { "1 thing is in the way:\n" } else { "${unmet.len()} things are in the way:\n" }
+    for i in 0..unmet.len() {
+        let one = unmet[i]
+        text = "$text\n  ${i + 1}. ${one.title}\n     problem: ${one.problem}\n     fix:     ${one.remedy}\n"
+        if one.detail is .Some(detail) {
+            text = "$text\n"
+            for line in detail.lines() { text = "$text     $line\n" }
+        }
+    }
+    text
+}
+
+priv fn tell_summary(facts: ic.prepare.plan.Facts, restart: bool) needs { ic.Device } {
+    if !ic.prepare.rows.read_by_a_program() { return }
+    let unmet = ic.prepare.plan.requirements(facts)
+    ic.prepare.plan.summarized(facts, unmet, restart, ic.prepare.plan.Downloads.left()).tell()
+}

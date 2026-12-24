@@ -1,0 +1,49 @@
+/// A person's drafts as a daemon keeps them (`conversations/drafts/composer-drafts.ts`), for the tests' platform: another device writes
+/// to it, and it remembers every write that landed on words it did not name.
+namespace mobile
+
+struct Desk {
+    down: bool = false
+    revision: u64 = 0
+    held: std.BTreeMap<str, (u64, str)> = std.BTreeMap.new()
+    over: Vec<str> = []
+}
+
+fn Desk.write(mut d: Desk, id: str, text: str) {
+    d.revision += 1
+    d.held.insert(id.clone(), (d.revision, text.clone()))
+}
+
+fn Desk.text(d: Desk, id: str) -> Option<str> { if d.held.get_cloned(id) is .Some(held) { .Some(held.1.clone()) } else { .None } }
+
+priv fn Desk.draft(d: Desk, id: str) -> Option<mobile.wire.ComposerDraft> {
+    let .Some(held) = d.held.get_cloned(id) else { return .None }
+    .Some(mobile.wire.ComposerDraft { conversation_id: id.clone(), words: mobile.wire.Words { text: held.1.clone() }, since: mobile.wire.Millis { at: 1 }, revision: held.0 })
+}
+
+/// Answers what is asked at a path that ends in `/agents/drafts`, `/agents/{id}/draft` or `/agents/{id}/draft/clear`.
+fn Desk.answer(mut d: Desk, asked: Asked) -> Reply {
+    if d.down { return refusal(503, "{}") }
+    let at = asked.path.split("/")
+    let end = at.len()
+    if at[end - 1] == "drafts" {
+        let drafts: Vec<mobile.wire.ComposerDraft> = []
+        for id in d.held.keys_cloned() { if d.draft(id) is .Some(one) { drafts.push(one) } }
+        return json(jsonx.encode(mobile.wire.ComposerDrafts { drafts, revision: .Some(d.revision), generation: .Some(0), reactions: std.json.object().finish() }))
+    }
+    let clears = at[end - 1] == "clear"
+    let id: str = if clears { at[end - 3].clone() } else { at[end - 2].clone() }
+    let body: std.json.Value = jsonx.decode<std.json.Value>(asked.body) ?? .Null
+    // The path names the conversation, so the body does not.
+    if body.get_view("id") is .Some(_) { return refusal(400, "{\"code\":\"BAD_REQUEST\"}") }
+    let named: Option<u64> = if body.get_view(if clears { "revision" } else { "base" }) is .Some(revision) { revision.as_u64() } else { .None }
+    let held: Option<u64> = if d.held.get_cloned(id) is .Some(held) { .Some(held.0) } else { .None }
+    if named is .Some(_) && named != held { return json(jsonx.encode(mobile.wire.DraftWritten { draft: d.draft(id), conflict: .Some(mobile.wire.True {}) })) }
+    if clears {
+        let _ = d.held.remove(id)
+        return json("{}")
+    }
+    if named is .None && held is .Some(_) { d.over.push(id.clone()) }
+    d.write(id, (mobile.wire.text_in(body, "text") ?? "").to_owned())
+    json(jsonx.encode(mobile.wire.DraftWritten { draft: d.draft(id) }))
+}

@@ -1,0 +1,103 @@
+/// When each slot is next due: a heap of slots, with where each one sits, so that one can be moved or taken out.
+namespace quic
+
+priv const NEVER: u64 = std.u64.MAX
+priv const ABSENT: u64 = std.u64.MAX
+
+priv struct Timers {
+    heap: Vec<u64>
+    /// By slot: when it is due, and where in the heap it is.
+    due: Vec<u64>
+    at: Vec<u64>
+}
+
+priv fn timers_new() -> Timers { Timers { heap: [], due: [], at: [] } }
+
+priv fn timers_next(t: Timers) -> Option<u64> {
+    if t.heap.len() == 0 { .None } else { .Some(t.due[t.heap[0]]) }
+}
+
+/// Sets when `slot` is due; `NEVER` takes it out.
+priv fn timers_set(mut t: Timers, slot: u64, due: u64) {
+    while t.at.len() <= slot {
+        t.at.push(ABSENT)
+        t.due.push(NEVER)
+    }
+    let at = t.at[slot]
+    if due == NEVER {
+        if at == ABSENT { return }
+        let last = t.heap.len() - 1
+        if at != last { swap(mut t, at, last) }
+        t.heap.truncate(last)
+        t.at[slot] = ABSENT
+        t.due[slot] = NEVER
+        if at < last { settle(mut t, at) }
+        return
+    }
+    t.due[slot] = due
+    if at == ABSENT {
+        t.at[slot] = t.heap.len()
+        t.heap.push(slot)
+    }
+    settle(mut t, t.at[slot])
+}
+
+/// Takes out one slot that is due, if any is.
+priv fn timers_pop(mut t: Timers, now: u64) -> Option<u64> {
+    if t.heap.len() == 0 { return .None }
+    let slot = t.heap[0]
+    if t.due[slot] > now { return .None }
+    timers_set(mut t, slot, NEVER)
+    .Some(slot)
+}
+
+priv fn swap(mut t: Timers, a: u64, b: u64) {
+    let slot = t.heap[a]
+    t.heap[a] = t.heap[b]
+    t.heap[b] = slot
+    t.at[t.heap[a]] = a
+    t.at[slot] = b
+}
+
+priv fn earlier(t: Timers, a: u64, b: u64) -> bool { t.due[t.heap[a]] < t.due[t.heap[b]] }
+
+/// Moves the entry at `from` to where it belongs.
+priv fn settle(mut t: Timers, from: u64) {
+    let at = from
+    while at > 0 && earlier(t, at, (at - 1) / 2) {
+        swap(mut t, at, (at - 1) / 2)
+        at = (at - 1) / 2
+    }
+    loop {
+        let least = at
+        for child in 2 * at + 1..2 * at + 3 {
+            if child < t.heap.len() && earlier(t, child, least) { least = child }
+        }
+        if least == at { return }
+        swap(mut t, at, least)
+        at = least
+    }
+}
+
+test "timers come out in order, moved and withdrawn ones too" (seed: u64) {
+    let t = timers_new()
+    let model: Vec<u64> = Vec.filled(40, NEVER)
+    let state = seed | 1
+    for _ in 0..400 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let slot = (state >> 33) % 40
+        let due = if (state >> 50) % 4 == 0 { NEVER } else { (state >> 40) % 1000 }
+        timers_set(mut t, slot, due)
+        model[slot] = due
+        let least = NEVER
+        for due in model { if due < least { least = due } }
+        assert (timers_next(t) ?? NEVER) == least
+    }
+    let last: u64 = 0
+    while timers_pop(mut t, NEVER - 1) is .Some(slot) {
+        assert model[slot] >= last
+        last = model[slot]
+        model[slot] = NEVER
+    }
+    for due in model { assert due == NEVER }
+}

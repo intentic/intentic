@@ -1,0 +1,37 @@
+/// The certificates this computer trusts, beside Mozilla's that are built in.
+namespace remoted.roots
+
+/// Most of one folder that is read, and most of all of it.
+priv const FILES_MOST: u64 = 4096
+priv const BYTES_MOST: u64 = 16 * 1024 * 1024
+
+pub bundle System = { std.sys.Env, std.sys.Fs, std.sys.TlsRoots }
+
+/// The certificates `SSL_CERT_FILE` and `SSL_CERT_DIR` name, where either is set: they stand in for the computer's own
+/// store, as they do for OpenSSL. What of them cannot be read is passed over.
+pub fn of_this_computer() -> Option<std.sys.RootSource> needs { System } {
+    let file: str = std.sys.Env.var("SSL_CERT_FILE") ?? ""
+    let folders: str = std.sys.Env.var("SSL_CERT_DIR") ?? ""
+    if file.is_empty() && folders.is_empty() { return (try std.sys.TlsRoots.system_roots()).ok() }
+    let pem: std.bytes.Bytes = std.bytes.Bytes.new()
+    if !file.is_empty() { take(file, mut pem) }
+    let between: str = if std.os.target() is .Windows { ";" } else { ":" }
+    for folder in folders.split(between) {
+        if folder.is_empty() { continue }
+        let .Some(entries) = (try std.sys.Fs.list(folder)).ok() else { continue }
+        let names: Vec<str> = []
+        for entry in entries {
+            if entry.kind is .File | .Symlink && names.len() < FILES_MOST { names.push(entry.name.clone()) }
+        }
+        names.sort()
+        for name in names { take(std.path.join(folder, name), mut pem) }
+    }
+    .Some(.Pem { bytes: pem })
+}
+
+priv fn take(path: str, mut pem: std.bytes.Bytes) needs { std.sys.Fs } {
+    if pem.len() >= BYTES_MOST { return }
+    let .Some(text) = (try std.sys.Fs.read_regular_bounded(path, BYTES_MOST - pem.len())).ok() else { return }
+    pem.push_bytes(text.view_of())
+    pem.push_byte('\n')
+}

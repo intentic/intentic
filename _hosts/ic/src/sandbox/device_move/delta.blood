@@ -1,0 +1,343 @@
+/// WHAT CHANGED IN A VOLUME SINCE THE LAST LOOK. A volume's index is one `find` over it, sorted by path: for each entry
+/// its type, size, mtime, ctime, inode, link count, mode, owner and path, and first the moment the look began on the
+/// engine's own clock. Two indexes of one volume on one engine say what to send: an entry is unchanged only when all of
+/// those are equal and its ctime is older than the earlier look by more than the clock's grain.
+///
+/// The ctime is what makes this sound where a check of size and mtime is not: nothing in a sandbox can set it. npm
+/// writes every file of a package with one fixed mtime, so a new version of the same size would pass that check, while
+/// a write after the look always moves the ctime. An entry whose ctime is within [[RACY_NS]] of the look may have been
+/// written again within the same tick after `find` read it, so it is sent whatever it says (git's "racily clean" rule).
+///
+/// The tar that follows a look reads exactly the paths the look listed, never the tree as it is by then. What the target
+/// holds is therefore always inside the last look's paths, and the removals the next look finds leave it with only what
+/// the newest look listed. A file made and deleted between two looks never reaches the target. One deleted between the
+/// look and its tar is skipped by tar, and the next look either lists it no more (removed, which changes nothing) or
+/// lists it made again (another inode, sent). The look made under stop is the one that counts: its tar is strict, and
+/// its manifest is what the target checks its copy against.
+namespace ic.sandbox.device_move.delta
+
+/// How close to the look an entry's ctime may be before it is sent whatever it says: a file system that keeps whole
+/// seconds, and a kernel whose ctime is a coarse tick, are both inside it.
+pub const RACY_NS: i64 = 2_000_000_000
+
+/// The look itself, run in a helper with the volume at /v: the engine's clock as the first record, then every entry but
+/// sockets (tar carries none), each ended by a NUL and sorted by path (field 10 to the end, so a path's spaces are its
+/// own). The list is written to the helper's own /tmp before it is sorted, so that `find`'s exit status is kept: a look
+/// under stop that could not read every entry must fail, not list fewer.
+pub const SCRIPT: str = "cd /v && printf 'S %s\\0' \"$$(date +%s.%N)\" && find . -xdev ! -type s -printf '%y %s %T@ %C@ %i %n %m %U %G %p\\0' > /tmp/i; s=$$?; LC_ALL=C sort -z -t ' ' -k10 /tmp/i || exit 70; exit $$s"
+
+/// The exit status of the look's sort, as distinct from `find`'s own: no index came out at all.
+pub const SORT_FAILED: i32 = 70
+
+/// One entry of an index.
+@derive(Eq, Show)
+pub struct Entry {
+    /// Everything but the path, as `find` printed it: what "unchanged" compares.
+    attrs: Vec<u8>
+    /// `find`'s type letter (f, d, l, p, c, b).
+    kind: u8
+    size: u64
+    /// Nanoseconds since the epoch, for the racy rule alone.
+    ctime: i64
+    /// `./a/b`, or `.` for the volume's top.
+    path: Vec<u8>
+}
+
+/// One record: nine fields, then the path, which may hold spaces. `.None` for anything else.
+fn parse_entry(record: [u8]) -> Option<Entry> {
+    let cuts: Vec<u64> = []
+    let at = 0u64
+    while at < record.len() && cuts.len() < 9 {
+        if record[at] == ' ' { cuts.push(at) }
+        at += 1
+    }
+    if cuts.len() < 9 || cuts[0] != 1 { return .None }
+    let path = record[cuts[8] + 1..]
+    let inside = path == b"." || path.len() >= 2 && path[..2] == b"./"
+    if !inside { return .None }
+    .Some(Entry {
+        attrs: record[..cuts[8]].to_vec(),
+        kind: record[0],
+        size: digits(record[cuts[0] + 1..cuts[1]])?,
+        ctime: moment(record[cuts[2] + 1..cuts[3]])?,
+        path: path.to_vec(),
+    })
+}
+
+priv fn digits(text: [u8]) -> Option<u64> { ic.util.number(std.text.from_utf8_lossy(text)) }
+
+/// `1766480000.1234567890` in nanoseconds: `find` prints ten digits of a second's parts, `date` nine. One whose parts
+/// are no digits (a `date` that knows no `%N` prints it as it is) stands for its whole seconds.
+fn moment(text: [u8]) -> Option<i64> {
+    let dot = 0u64
+    while dot < text.len() && text[dot] != '.' { dot += 1 }
+    let before = text.len() > 0 && text[0] == '-'
+    let seconds = digits(text[if before { 1 } else { 0 }..dot])?
+    if seconds > 9_000_000_000 { return .None }
+    let parts = 0i64
+    let unit = 100_000_000i64
+    for c in text[std.num.min(dot + 1, text.len())..] {
+        if c < '0' || c > '9' { parts = 0; break }
+        parts += (c - '0').to_i64() * unit
+        unit /= 10
+    }
+    let whole = seconds.to_i64() * 1_000_000_000
+    .Some(if before { -whole - parts } else { whole + parts })
+}
+
+/// An index read in order: its look's moment, then its entries, each path after the one before. One out of order is
+/// refused, so that the merge of two never takes disorder for a removal.
+pub linear struct Reader {
+    /// The file it is in: one at most, and none for an index in memory.
+    priv from: Vec<std.os.Fd> = []
+    priv held: std.bytes.Bytes
+    priv at: u64 = 0
+    priv ended: bool = false
+    /// When the look began, on the engine's clock, in nanoseconds; `.None` when it did not say, and every entry is racy
+    /// then.
+    moment: Option<i64> = .None
+    priv last: Vec<u8> = []
+}
+
+/// How much of a file is read at a time.
+const PIECE: u64 = 256 * 1024
+/// The longest record there is: Linux keeps a path under 4096 bytes, but one inside a folder that was opened relative
+/// to another can be longer.
+const MAX_RECORD: u64 = 1024 * 1024
+
+pub fn Reader.open(path: str) -> Reader needs { std.sys.Fs } fails { ic.Fail } {
+    let file = try { std.sys.Fs.open(path, .Read)? } catch { e => fail unreadable(e) }
+    begun(move file)?
+}
+
+priv fn begun(move file: std.os.Fd) -> Reader needs { std.sys.Fs } fails { ic.Fail } {
+    let from: Vec<std.os.Fd> = []
+    from.push(move file)
+    let reader = Reader { from, held: std.bytes.Bytes.with_capacity(PIECE) }
+    match (try reader.begin()) {
+        .Ok(_) => reader,
+        .Err(e) => { reader.close(); fail e },
+    }
+}
+
+priv fn unreadable(e: std.sys.IoError) -> ic.Fail {
+    ic.Fail { said: "could not read a volume's file list: ${bounded.words(e.kind)}" }
+}
+
+pub fn Reader.close(move r: Reader) needs { std.sys.Fs } {
+    let Reader { from, .. } = move r
+    from.drain_with(|move file| std.sys.Fs.close_quiet(move file))
+}
+
+fn Reader.begin(mut r: Reader) needs { std.sys.Fs } fails { ic.Fail } {
+    let head = r.record()? ?? []
+    if head.len() < 2 || head[..2] != b"S " {
+        fail ic.Fail { said: "a volume's file list did not begin with its moment." }
+    }
+    r.moment = moment(head[2..])
+}
+
+/// The next record without its NUL; `.None` after the last.
+priv fn Reader.record(mut r: Reader) -> Option<Vec<u8>> needs { std.sys.Fs } fails { ic.Fail } {
+    let looked = r.at
+    while true {
+        let end = std.bytes.find_byte(r.held, looked, r.held.len(), 0)
+        if end < r.held.len() {
+            let record = r.held.view_range(r.at, end).to_vec()
+            r.at = end + 1
+            return .Some(record)
+        }
+        let kept = r.held.len() - r.at
+        if kept > MAX_RECORD { fail ic.Fail { said: "a volume's file list holds an entry of an impossible length." } }
+        if r.ended {
+            if kept == 0 { return .None }
+            // Its writer was cut off.
+            fail ic.Fail { said: "a volume's file list ended inside an entry." }
+        }
+        r.held.consume(r.at)
+        r.at = 0
+        looked = kept
+        r.ended = !r.more()?
+    }
+    .None
+}
+
+/// Reads one piece more; `false` at the end.
+priv fn Reader.more(mut r: Reader) -> bool needs { std.sys.Fs } fails { ic.Fail } {
+    if r.from.len() == 0 { return false }
+    let piece = std.bytes.Bytes.with_capacity(PIECE)
+    let read = try { std.sys.Fs.read_some(r.from[0], mut piece)? } catch { e => fail unreadable(e) }
+    r.held.push_bytes(piece)
+    read > 0
+}
+
+/// The next entry; `.None` after the last.
+pub fn Reader.next(mut r: Reader) -> Option<Entry> needs { std.sys.Fs } fails { ic.Fail } {
+    let .Some(record) = r.record()? else { return .None }
+    let .Some(entry) = parse_entry(record) else {
+        fail ic.Fail { said: "a volume's file list holds a line that is not an entry (${shown(record)})." }
+    }
+    if !(std.bytes.cmp(r.last, entry.path) is .Less) { fail ic.Fail { said: "a volume's file list is out of order." } }
+    r.last = entry.path.clone()
+    .Some(entry)
+}
+
+priv fn shown(bytes: [u8]) -> str { ic.util.visible(std.text.from_utf8_lossy(bytes[..std.num.min(bytes.len(), 120)])) }
+
+/// Whether an entry of this look, the earlier one, may have changed again within its clock's tick.
+fn Reader.is_racy(r: Reader, entry: Entry) -> bool {
+    if r.moment is .Some(moment) { entry.ctime >= moment - RACY_NS } else { true }
+}
+
+/// What one look sends against the last.
+@derive(Copy, Eq, Show)
+pub struct Changes {
+    /// How many entries, and how many bytes of file content are in them.
+    send: u64 = 0
+    bytes: u64 = 0
+    /// How many removals.
+    remove: u64 = 0
+}
+
+/// A list of paths, each ended by a NUL, written to a file as it grows.
+pub linear struct Paths {
+    /// The file: one at most, and none for a list that is kept in memory.
+    priv files: Vec<std.os.Fd> = []
+    /// What is not written yet.
+    held: std.bytes.Bytes
+}
+
+pub fn Paths.create(path: str) -> Paths needs { std.sys.Fs } fails { ic.Fail } {
+    let file = try { std.sys.Fs.open(path, .Truncate)? } catch { e => fail unwritten(e) }
+    let files: Vec<std.os.Fd> = []
+    files.push(move file)
+    Paths { files, held: std.bytes.Bytes.with_capacity(PIECE) }
+}
+
+priv fn unwritten(e: std.sys.IoError) -> ic.Fail {
+    ic.Fail { said: "could not write a volume's file list: ${bounded.words(e.kind)}" }
+}
+
+priv fn Paths.put(mut p: Paths, path: [u8]) needs { std.sys.Fs } fails { ic.Fail } {
+    p.held.push_bytes(path)
+    p.held.push_byte(0)
+    if p.held.len() >= PIECE { p.flush()? }
+}
+
+priv fn Paths.flush(mut p: Paths) needs { std.sys.Fs } fails { ic.Fail } {
+    if p.files.len() == 0 { return }
+    try { std.sys.Fs.write_all(p.files[0], p.held)? } catch { e => fail unwritten(e) }
+    p.held.clear()
+}
+
+/// Writes what is left.
+pub fn Paths.done(mut p: Paths) needs { std.sys.Fs } fails { ic.Fail } { p.flush()? }
+
+pub fn Paths.close(move p: Paths) needs { std.sys.Fs } {
+    let Paths { files, .. } = move p
+    files.drain_with(|move file| std.sys.Fs.close_quiet(move file))
+}
+
+fn content(entry: Entry) -> u64 { if entry.kind == 'f' { entry.size } else { 0 } }
+
+/// Two looks of one volume, merged: the paths to send go to `send` and those to remove to `remove`, both in path order.
+/// An entry that changed its type is removed first and then sent, since tar cannot write a file where a folder stands.
+pub fn diff(mut old: Reader, mut new: Reader, mut send: Paths, mut remove: Paths) -> Changes
+    needs { std.sys.Fs } fails { ic.Fail }
+{
+    let changes = Changes {}
+    let was = old.next()?
+    let now = new.next()?
+    while true {
+        let order: std.Ordering = match (was, now) {
+            (.None, .None) => return changes,
+            (.Some(_), .None) => .Less,
+            (.None, .Some(_)) => .Greater,
+            (.Some(before), .Some(after)) => std.bytes.cmp(before.path, after.path),
+        }
+        let (gone, made) = match (was, now) {
+            (.Some(before), .Some(after)) if order is .Equal => {
+                (before.kind != after.kind, before.attrs != after.attrs || old.is_racy(before))
+            },
+            _ => (order is .Less, order is .Greater),
+        }
+        if gone && was is .Some(before) {
+            remove.put(before.path)?
+            changes.remove += 1
+        }
+        if made && now is .Some(after) { sent(mut changes, mut send, after)? }
+        if !(order is .Greater) { was = old.next()? }
+        if !(order is .Less) { now = new.next()? }
+    }
+    changes
+}
+
+/// Everything one look lists, with no earlier one to hold it against.
+pub fn everything(mut new: Reader, mut send: Paths) -> Changes needs { std.sys.Fs } fails { ic.Fail } {
+    let changes = Changes {}
+    while new.next()? is .Some(entry) { sent(mut changes, mut send, entry)? }
+    changes
+}
+
+priv fn sent(mut changes: Changes, mut send: Paths, entry: Entry) needs { std.sys.Fs } fails { ic.Fail } {
+    send.put(entry.path)?
+    changes.send += 1
+    changes.bytes += content(entry)
+}
+
+/// What both ends of a warm move compare a volume by: how many entries are no folders, and a hash over each one's type,
+/// size and path in path order. They are the facts that a cold move's manifest lists ([[ic.engine.moves.Manifest]]),
+/// read off the index that both sides take anyway, so that no second walk of the volume follows the look under stop.
+@derive(Eq, Show)
+pub struct Facts {
+    files: u64
+    hash: str
+    /// Of file content.
+    bytes: u64
+}
+
+pub fn facts(mut index: Reader) -> Facts needs { awslc.Native, std.sys.Fs } fails { ic.Fail } {
+    let hash = awslc.Sha256.new()
+    let (files, bytes) = (0u64, 0u64)
+    while index.next()? is .Some(entry) {
+        if entry.kind == 'd' { continue }
+        files += 1
+        bytes += content(entry)
+        hash.update([entry.kind, ' '])
+        hash.update(std.bytes.of_str("${entry.size} "))
+        hash.update(entry.path)
+        hash.update([0])
+    }
+    Facts { files, hash: std.enc.hex_str(hash.finish()), bytes }
+}
+
+/// The removals a target accepts: each inside the volume, and never its top. The helper that removes them sees only the
+/// volume, but a path that climbs out of it is refused all the same.
+pub fn removals(list: [u8]) -> u64 fails { ic.Fail } {
+    let count = 0u64
+    let at = 0u64
+    while at < list.len() {
+        let end = std.bytes.find_byte(list, at, list.len(), 0)
+        let path = list[at..end]
+        at = end + 1
+        if path.len() == 0 { continue }
+        if !is_inside(path) {
+            fail ic.Fail { said: "the other computer asked to remove a path outside the volume (${shown(path)})." }
+        }
+        count += 1
+    }
+    count
+}
+
+/// `./a/b`: no empty part, and none that climbs.
+priv fn is_inside(path: [u8]) -> bool {
+    if path.len() < 3 || path[..2] != b"./" { return false }
+    let from = 2u64
+    while from <= path.len() {
+        let end = std.bytes.find_byte(path, from, path.len(), '/')
+        let part = path[from..end]
+        if part.len() == 0 || part == b".." { return false }
+        from = end + 1
+    }
+    true
+}

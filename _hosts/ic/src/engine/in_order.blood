@@ -1,0 +1,75 @@
+/// What ic asks of the engine's keeper (engine/rootfs/intentic-engine) so that no sandbox is cut off for something
+/// planned: ending in order, and handing a running engine over to a newer one. The commands run inside the distro; both
+/// work against a keeper of an older ic, which writes no `keeper.pid`.
+namespace ic.engine.in_order
+
+/// Ends the engine and waits for its keeper, whose lock is free once every container is stopped and its helpers are
+/// gone (engine/rootfs/teardown waits the same way). dockerd starts what was stopped this way again at its next start.
+/// The keeper does it, since containers now outlive a dockerd that is only told to end; an older keeper has no such
+/// dockerd. Its pid is looked at first: busybox's `kill ""` answers success, so nothing would fall back to dockerd.
+pub const END_IN_ORDER: str = r#"keeper="$(cat /run/intentic-engine/keeper.pid 2>/dev/null)"
+{ [ -n "$keeper" ] && kill -TERM "$keeper" 2>/dev/null; } || pkill -TERM dockerd
+timeout 80 flock /run/intentic-engine/keeper.lock true"#
+
+/// Hands the running engine over to the keeper and binaries ic has just written, its containers left running, and ends
+/// once the next dockerd is there. Ends with 1 when there is none within a minute.
+pub const HAND_OVER: str = r#"old="$(cat /var/run/docker.pid)"
+keeper="$(cat /run/intentic-engine/keeper.pid)"
+[ -n "$old" ] && [ -n "$keeper" ] && kill -USR1 "$keeper" || exit 1
+tries=0
+while [ "$tries" -lt 300 ]; do
+  now="$(cat /var/run/docker.pid 2>/dev/null)"
+  [ -n "$now" ] && [ "$now" != "$old" ] && exit 0
+  sleep 0.2
+  tries=$((tries + 1))
+done
+exit 1"#
+
+/// `docker info --format` for [[can_hand_over]].
+pub const RUNNING_FORMAT: str = "{{.LiveRestoreEnabled}} {{.ServerVersion}}"
+
+/// Whether the running daemon, read with [[RUNNING_FORMAT]], can give way to its next with its containers running: it
+/// was started to leave them running, and both are of one release. Docker supports taking containers over between patch
+/// releases of one version only. engined says of itself whether its next can: a build that cannot take containers over
+/// ends them and starts them again.
+pub fn can_hand_over(said: str, daemon: ic.engine.daemon.Daemon, next_docker: str) -> bool {
+    let .Ok(words) = try said.trim().split_once(" ") else { return false }
+    if words.before != "true" { return false }
+    if daemon is .Engined { return true }
+    let running = release(words.after)
+    running is .Some(_) && running == release(next_docker)
+}
+
+/// `29.9` of `29.9.0`.
+priv fn release(version: str) -> Option<(u64, u64)> {
+    let parts = version.split(".")
+    if parts.len() < 2 { return .None }
+    .Some((ic.util.number(parts[0])?, ic.util.number(parts[1])?))
+}
+
+/// What the keeper wrote in its state folder.
+@derive(Eq, Show)
+pub struct KeeperNotes {
+    /// The network its daemon is in: `isolated` or `shared`.
+    network: Option<str> = .None
+    disk_read_only: bool = false
+    /// `.None` from a keeper that knew dockerd alone.
+    daemon: Option<ic.engine.daemon.Daemon> = .None
+}
+
+/// The notes as `cat network read-only daemon` prints them.
+pub fn keeper_notes(said: str) -> KeeperNotes {
+    let notes = KeeperNotes {}
+    for whole in said.lines() {
+        let line = whole.trim()
+        if line == "isolated" || line == "shared" {
+            notes.network = .Some(line)
+        } else if line.starts_with("/") {
+            // The mount that went read-only: a path.
+            notes.disk_read_only = true
+        } else if ic.engine.daemon.Daemon.parse(line) is .Some(daemon) {
+            notes.daemon = .Some(daemon)
+        }
+    }
+    notes
+}

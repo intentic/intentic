@@ -1,0 +1,281 @@
+/// `ic sandbox wakes`: polled while anything here sleeps, so it asks docker nothing at all until a record says asleep,
+/// and a platform it cannot reach is nothing to wake rather than an error.
+namespace ic.sandbox.sleep
+
+/// What a wake's report says while it starts the sandbox.
+const WAKING: str = "Waking it up: somebody opened it"
+/// The same, for a start ahead of the sandbox's alarm.
+const WAKING_FOR_ALARM: str = "Waking it up: something it scheduled is due"
+
+/// Why `ic sandbox wakes` starts a sandbox: somebody opened it, or its alarm is due.
+@derive(Copy, Eq, Show)
+enum WakeFor {
+    Visit,
+    Alarm,
+}
+
+/// This side's own sandboxes whose record says asleep: off the records in this home alone, no docker asked.
+priv fn asleep_here() -> Vec<Sleeper> needs { std.sys.Env, std.sys.Fs } {
+    let asleep: Vec<Sleeper> = []
+    for slug in ic.sandbox.fix.own_records() {
+        if (try ic.record.read(slug)) is .Ok(record) && record.asleep {
+            asleep.push(Sleeper { slug: slug.clone(), record: record.clone() })
+        }
+    }
+    asleep
+}
+
+/// One sandbox asked about, and where its reports go.
+@derive(Eq)
+struct Asleep {
+    slug: str
+    target: ic.sandbox.fix.report.Target
+}
+
+/// What one platform is asked: every sandbox asleep here that reports to it.
+@derive(Eq)
+struct Question {
+    platform: str
+    about: Vec<Asleep>
+}
+
+/// The sandboxes asleep, grouped by the platform each reports to, in the order of the platforms' names: one ask each. A
+/// sandbox with no key, or a slug with no tunnel id, cannot be asked about.
+fn asks_of(asleep: [Sleeper], forced: Option<str>) -> Vec<Question> needs { awslc.Native } {
+    let asks: Vec<Question> = []
+    for one in asleep {
+        let .Some(target) = ic.sandbox.fix.report.target_of(one.slug, .None, .None, one.record, forced) else { continue }
+        let platform = target.platform.clone()
+        let known = Asleep { slug: one.slug.clone(), target }
+        let grouped = false
+        for i in 0..asks.len() {
+            if asks[i].platform == platform && !grouped { asks[i].about.push(known.clone()); grouped = true }
+        }
+        if !grouped { asks.push(Question { platform, about: [known] }) }
+    }
+    asks.sort_by({ a, b => a.platform.cmp(b.platform) })
+    asks
+}
+
+/// What one platform answered: the sandboxes of its ask to wake, and whether it held the ask.
+@derive(Eq)
+struct Answered {
+    woken: Vec<Asleep> = []
+    held: bool = false
+}
+
+/// Asks every platform at once and hands each answer on as it arrives: a platform slow to answer (one that is not
+/// running, whose refused localhost connect costs two seconds on Windows) or one holding its ask delays no other
+/// platform's wake. Closes `answers` once the last one is in.
+fn ask_each(asks: [Question], wait_ms: u64, answers: std.sync.Channel<Answered>) needs { fetch.Http, std.tasks.Tasks } {
+    defer answers.close()
+    std.tasks.par_for(asks, { ask =>
+        let targets = [one.target.clone() for one in ask.about]
+        let answer = ic.sandbox.fix.report.wakes(ask.platform, targets, wait_ms)
+        let _ = answers.send(Answered { woken: woken_among(ask.about, answer.woken), held: answer.held })
+    })
+}
+
+/// The sandboxes of one ask that its answer names.
+fn woken_among(asked: [Asleep], ids: [str]) -> Vec<Asleep> {
+    [one.clone() for one in asked if ids.any({ id => id == one.target.sandbox })]
+}
+
+/// One woken sandbox's `--json` line, with `"for":"alarm"` when its alarm woke it.
+fn woke_line(slug: str, failed: Option<str>, why: WakeFor) -> str {
+    let fields: Vec<(str, std.json.Value)> = [("slug", ic.json.str(slug)), ("woke", ic.json.bool(failed is .None))]
+    if failed is .Some(error) { fields.push(("error", ic.json.str(error))) }
+    if why is .Alarm { fields.push(("for", ic.json.str("alarm"))) }
+    jsonx.encode(ic.json.object(fields))
+}
+
+/// The run's last `--json` line: how many sandboxes on this side are still asleep, which is what tells the machine agent
+/// to stop polling, and `"held":true` when a platform held its ask (the agent may then ask again at once, the platform
+/// having done the waiting).
+fn asleep_line(count: u64, held: bool) -> str {
+    let fields: Vec<(str, std.json.Value)> = [("asleep", ic.json.num(count))]
+    if held { fields.push(("held", ic.json.bool(true))) }
+    jsonx.encode(ic.json.object(fields))
+}
+
+/// What a wake from sleep leaves on the record, under its lock when nobody else holds it (a wake that cannot write it
+/// only loses a measurement): how long the start took, which the next alarm's lead is measured from, and for an alarm's
+/// start when it was. A start that applied a saved shape is a recreate, not the measure of a wake, and leaves the cost.
+priv fn note_wake(slug: str, started_at: u64, took_ms: u64, why: WakeFor, recreated: bool) needs { ic.Device } {
+    let taken = try { ic.sandbox.lock.hold(slug, .Skip)? } catch { _ => return }
+    let .Some(lock) = taken else { return }
+    defer lock.release()
+    let saved = ic.sandbox.mirror.reconcile(slug)
+    let next = saved.clone()
+    next.alarm_woke_at = if why is .Alarm { .Some(started_at) } else { .None }
+    if !recreated { next.wake_cost = .Some(next_wake_cost(saved.wake_cost, took_ms)) }
+    if next != saved && (try ic.record.write(slug, next)).is_ok() { ic.sandbox.mirror.push(slug) }
+}
+
+/// One run's wakes, started one after the other as each is asked for.
+struct Waker {
+    json: bool
+    source: ic.sandbox.fix.model.Source
+}
+
+/// Starts one sleeping sandbox as a person's start would: that clears `asleep`, and it is never one the keeper's repair
+/// limit counts, an alarm being its owner's own schedule rather than a repair. Its page is told who is waking it while
+/// it starts (`fixing`) and how that went after (`done`), and its `--json` line is said as soon as its start ends.
+priv fn Waker.wake(
+    waker: Waker,
+    slug: str,
+    target: Option<ic.sandbox.fix.report.Target>,
+    why: WakeFor,
+    queue: std.sync.Channel<ic.sandbox.fix.report.Pending>,
+) needs { ic.Device } {
+    let recreates = ((try ic.record.read(slug)).ok() ?? ic.record.ChannelRecord {}).desired is .Some(_)
+    let started_at = ic.util.now_ms()
+    let clock = std.sys.Clock.now()
+    let failed: Option<str> = .None
+    let reporter: Option<Reporter> = .None
+    match move (try ic.sandbox.power.look_before(.Start, .Some(slug.clone()))) {
+        .Ok(ready) => {
+            // Told as soon as the start has read the container, which names the reporter (its HOST_LABEL), so the page
+            // says who is waking it while the start runs and the env is not asked for twice.
+            let env: Option<str> = if ready.env is .Some(bytes) { .Some(std.text.from_utf8_lossy(bytes)) } else { .None }
+            reporter = Reporter.with_env(slug, target, env)
+            waker.say_waking(reporter, why, queue)
+            if (try ic.sandbox.power.carry_out(move ready, .Start, .Person)) is .Err(e) { failed = .Some(e.said) }
+        },
+        .Err(e) => {
+            // A start that stopped before it read the container (docker down, the lock) still says who was waking it.
+            failed = .Some(e.said)
+            reporter = Reporter.with_env(slug, target, env_text(slug))
+            waker.say_waking(reporter, why, queue)
+        },
+    }
+    if failed is .None {
+        let took = std.sys.Clock.now().saturating_sub(clock) / 1_000_000
+        note_wake(slug, started_at, took, why, recreates)
+    }
+    waker.say_woke(slug, reporter, failed, queue)
+    if waker.json {
+        ic.sandbox.fix.report.emit(woke_line(slug, failed, why))
+    } else if failed is .Some(error) {
+        ic.ui.Screen.warn("$slug could not be woken: $error")
+    } else if why is .Alarm {
+        ic.ui.Screen.done("$slug woke up ahead of something it scheduled.")
+    } else {
+        ic.ui.Screen.done("$slug woke up because somebody opened it.")
+    }
+}
+
+priv fn Waker.say_waking(
+    waker: Waker, reporter: Option<Reporter>, why: WakeFor, queue: std.sync.Channel<ic.sandbox.fix.report.Pending>,
+) needs { ic.Device } {
+    let .Some(told) = reporter else { return }
+    let doing = if why is .Alarm { WAKING_FOR_ALARM } else { WAKING }
+    post(queue, told, .Fixing, told.body(waker.source, .Waking, .Fixing, .Some(doing), .None, []))
+}
+
+priv fn Waker.say_woke(
+    waker: Waker,
+    slug: str,
+    reporter: Option<Reporter>,
+    failed: Option<str>,
+    queue: std.sync.Channel<ic.sandbox.fix.report.Pending>,
+) needs { ic.Device } {
+    let .Some(told) = reporter else { return }
+    let checks: Vec<ic.sandbox.fix.model.Check> = []
+    if failed is .Some(error) {
+        checks.push(ic.sandbox.fix.model.Check.fail(.Container, error, "start it: ic sandbox start $slug", .You))
+    }
+    let outcome: ic.sandbox.fix.model.Outcome = if failed is .Some(_) { .Failed } else { .Healthy }
+    post(queue, told, .Done, told.body(waker.source, .Waking, .Done, .None, .Some(outcome), checks))
+}
+
+priv fn post(
+    queue: std.sync.Channel<ic.sandbox.fix.report.Pending>,
+    told: Reporter,
+    stage: ic.sandbox.fix.model.Stage,
+    body: std.json.Value,
+) {
+    let _ = queue.send(
+        ic.sandbox.fix.report.Pending { target: told.target.clone(), stage, report: jsonx.encode(body) },
+    )
+}
+
+/// The records here that say asleep for a sandbox this engine no longer has, set awake, each under its lock when no
+/// other ic run holds it: one listing of the engine's sandbox containers. Answers the slugs it set awake; a docker that
+/// does not answer changes nothing. Said to a person only (standard error under `--json`).
+priv fn heal_stale(asleep: [Sleeper]) -> Vec<str> needs { ic.Device } {
+    let .Some(listed) = ic.docker.ps_names(true, "^intentic-") else { return [] }
+    let healed: Vec<str> = []
+    for slug in stale_sleepers(asleep, listed) { if heal(slug) { healed.push(slug.clone()) } }
+    healed
+}
+
+priv fn heal(slug: str) -> bool needs { ic.Device } {
+    let taken = try { ic.sandbox.lock.hold(slug, .Skip)? } catch { _ => return false }
+    let .Some(lock) = taken else { return false }
+    defer lock.release()
+    if !ic.sandbox.power.forget_sleep(slug) { return false }
+    ic.ui.Screen.note("$slug is no longer in Docker on this device, so its record no longer says it is asleep.")
+    true
+}
+
+/// Alarms come first and need no platform: this machine's clock is the whole of their question. Then every platform is
+/// asked at once, each sandbox started as soon as its own platform's answer names it, and with a `wait` each ask may be
+/// held open (cut to the soonest alarm). Last, and only while something still sleeps, one docker listing finds the
+/// records that outlived their sandbox.
+pub fn wakes(json: bool, source: ic.commands.FixSource, wait: std.time.Duration) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let asleep = asleep_here()
+    let (woke, held) = if asleep.is_empty() { (false, false) } else {
+        woken(asleep, Waker { json, source: ic.sandbox.fix.model.Source.of(source) }, wait.ns.to_u64() / 1_000_000)
+    }
+    let left = if woke { asleep_here() } else { asleep }
+    if !left.is_empty() {
+        let healed = heal_stale(left)
+        left.retain({ one => !healed.contains(one.slug) })
+    }
+    if json {
+        ic.sandbox.fix.report.emit(asleep_line(left.len(), held))
+    } else if !woke {
+        ic.ui.Screen.quiet("Nothing to wake. ${ic.util.plural(left.len(), "sandbox")} asleep here.")
+    }
+}
+
+/// The wakes themselves: whether anything was started or tried, and whether a platform held its ask. The reports still
+/// waiting are delivered before it answers, within their bound.
+priv fn woken(asleep: [Sleeper], waker: Waker, wait_ms: u64) -> (bool, bool) needs { ic.Device } {
+    let alarms = due_alarms(asleep, ic.util.now_ms())
+    let waiting = [one.clone() for one in asleep if !alarms.contains(one.slug)]
+    let tried = !alarms.is_empty()
+    let held = false
+    let queue = std.sync.Channel.unbounded<ic.sandbox.fix.report.Pending>()
+    let drained = std.sync.WaitFlag.new()
+    let cancel = fetch.Cancel.new()
+    let answers = std.sync.Channel.unbounded<Answered>()
+    scope {
+        let poster = fork { ic.sandbox.fix.report.post_as_due(queue, drained, cancel) }
+        defer {
+            ic.sandbox.fix.report.finish(queue, drained, cancel)
+            std.tasks.Task.join_ok(move poster)
+        }
+        for slug in alarms { waker.wake(slug, .None, .Alarm, queue) }
+        // Cut by the clock after the alarms' starts, which take seconds.
+        let hold = hold_for(wait_ms, asleep, ic.util.now_ms())
+        let asks = asks_of(waiting, ic.sandbox.fix.report.forced_platform())
+        let asking = fork { ask_each(asks, hold, answers) }
+        defer std.tasks.Task.join_ok(move asking)
+        // Each sandbox is started here, one after the other, as soon as its own platform's answer names it.
+        while (try answers.recv()) is .Ok(answer) {
+            held = held || answer.held
+            for one in answer.woken {
+                tried = true
+                waker.wake(one.slug, .Some(one.target.clone()), .Visit, queue)
+            }
+        }
+    }
+    answers.release()
+    queue.release()
+    drained.close()
+    cancel.release()
+    (tried, held)
+}

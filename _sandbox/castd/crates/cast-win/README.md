@@ -2,7 +2,7 @@
 
 The Windows side of cast-core: captures each monitor, encodes it on the GPU where it can, and carries input, clipboard and sound.
 
-remoted's Windows build links it. On any other target the crate is empty.
+remoted's Windows build links it. The Windows calls are C, in [shim](shim); what to do with their answers is Blood and is tested on Linux, on scripted ones.
 
 ## Rules
 
@@ -12,24 +12,22 @@ remoted's Windows build links it. On any other target the crate is empty.
 - The lock screen and admin prompts are visible only to the SYSTEM helper, which remoted's Windows service starts.
 - Test on a real PC. A virtual or remote display falls back to GDI, which is slower.
 
-## Testing
-
-```sh
-cargo xwin check -p cast-win --target x86_64-pc-windows-msvc --tests --examples
-cargo xwin test -p cast-win --target x86_64-pc-windows-msvc --release --no-run
-cargo xwin build -p cast-win --target x86_64-pc-windows-msvc --release --examples
-```
-
-Run the built `.exe` files on Windows. `probe` lists monitors and tests every encoder, `audioprobe` does the same for sound.
-
 ## Key files
 
-- [src/capture.rs](src/capture.rs): desktop duplication, and losing and regaining the desktop.
-- [src/select.rs](src/select.rs): which encoder a monitor gets.
-- [src/input.rs](src/input.rs): keys, text and pointer.
-- [src/session.rs](src/session.rs): why a desktop cannot be captured.
-- [src/helper/mod.rs](src/helper/mod.rs): the SYSTEM helper for the secure desktop.
+- [src/duplicate.blood](src/duplicate.blood): desktop duplication, and losing and regaining the desktop.
+- [src/select.blood](src/select.blood): which encoder a monitor gets.
+- [src/input.blood](src/input.blood): keys, text and pointer.
+- [src/session.blood](src/session.blood): why a desktop cannot be captured.
+- [src/helper/helper.blood](src/helper/helper.blood): the SYSTEM helper for the secure desktop.
+- [../cast-win-programs](../cast-win-programs): the program to look at all of it with on a PC.
+
+## Commands
+
+```sh
+blood test _sandbox/castd/crates/cast-win
+_tools/blood/build.sh windows-x64 cast.win.programs.main cast-win.exe      # then run it on Windows
+```
 
 ## Credits
 
-Input and sound follow voxl's Windows backend (MIT, [LICENSE](../../LICENSE)). openh264 is Cisco's (BSD-2-Clause).
+Input and sound follow voxl's Windows backend (MIT, [LICENSE](../../LICENSE)).

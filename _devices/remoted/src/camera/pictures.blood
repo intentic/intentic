@@ -1,0 +1,56 @@
+/// `/camera/stream`'s body, byte for byte as `schemas/device-camera.ts` has it, framed as the sound's is
+/// (`remoted.audio.frames`). The tests hold it to that file's `DEVICE_CAMERA_TEST_VECTOR`, which the sandbox's decoder is
+/// held to as well.
+namespace remoted.camera.pictures
+
+/// The body's media type.
+pub const CONTENT_TYPE: str = "application/vnd.intentic.camera-frames"
+
+/// A snapshot's capture time, `<monoNs> <wallMs>`.
+pub const CAPTURED_HEADER: str = "x-intentic-captured"
+
+/// No frame is longer, the header included: a 4K MJPEG frame at high quality fits with room to spare.
+pub const FRAME_MAX: u64 = 8 * 1024 * 1024
+
+/// `seq` and `monoNs`, before a frame's JPEG.
+priv const PICTURE_HEADER: u64 = 16
+
+/// The first frame: what the stream is, the format it is captured in, and one reading of both clocks.
+@derive(jsonx.Json, Eq, Show)
+pub struct Hello {
+    pub v: u8 = 1
+    pub codec: str = "jpeg"
+    pub camera: str
+    pub label: str
+    pub width: u32
+    pub height: u32
+    pub fps: remoted.camera.Rate
+    pub clock: remoted.audio.frames.Clock
+}
+
+/// Something a reader should know mid-stream.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(tag: "kind", rename_all: "kebab-case")
+pub enum Event {
+    /// The person at the computer paused: capture is closed, nothing is sent until `Resumed`, ticks included.
+    Paused
+    Resumed
+    /// The camera came back at another size.
+    FormatChanged { width: u32, height: u32, fps: remoted.camera.Rate }
+    /// A control changed, by this sandbox or another.
+    ControlsChanged
+}
+
+pub fn hello(hello: Hello, mut out: std.bytes.Bytes) { remoted.audio.frames.say(remoted.audio.frames.HELLO, hello, mut out) }
+
+pub fn event(event: Event, mut out: std.bytes.Bytes) { remoted.audio.frames.say(remoted.audio.frames.EVENT, event, mut out) }
+
+/// Whether a JPEG of this many bytes fits in one frame.
+pub fn fits(jpeg: u64) -> bool { 5 + PICTURE_HEADER + jpeg <= FRAME_MAX }
+
+/// What stands before a picture's `bytes`: `seq` counting the frames its capture took, captured at `mono_ns`.
+pub fn begin_picture(seq: u64, mono_ns: u64, bytes: u64, mut out: std.bytes.Bytes) {
+    remoted.audio.frames.begin(2, PICTURE_HEADER + bytes, mut out)
+    out.push_u64_le(seq)
+    out.push_u64_le(mono_ns)
+}

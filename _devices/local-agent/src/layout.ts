@@ -100,7 +100,7 @@ export const charWidth = (point: number): number => {
     return inTable(ZERO, point) ? 0 : inTable(WIDE, point) ? 2 : 1;
 };
 
-/** A CSI escape (colour, cursor): drawn as nothing, and never cut in half. The same grammar as ui.rs's `escape_at`. */
+/** A CSI escape (colour, cursor): drawn as nothing, and never cut in half. The same grammar as ui.blood's `escape_at`. */
 const ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]/gu;
 
 /** Cells `text` takes on a terminal, escapes included as nothing. */

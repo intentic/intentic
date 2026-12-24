@@ -42,7 +42,7 @@ const askRemoted: RemotedAsk = (socket, method, path, body) =>
         asked.end(payload);
     });
 
-// remoted's `GET /info` (its http.rs: `{version, features, monitors, environments, encoders, allow, paused}`), read as remoteStart
+// remoted's `GET /info` (its http.blood: `{version, features, monitors, environments, encoders, allow, paused}`), read as remoteStart
 // answers it (the contract's RemoteStartResult): what the daemon does not read is dropped, a monitor's included, so a
 // newer remoted saying more of one is still read.
 const InfoSchema = z

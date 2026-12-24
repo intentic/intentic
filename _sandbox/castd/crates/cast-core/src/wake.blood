@@ -1,0 +1,36 @@
+/// Waiting without polling. The capture loop waits on a `std.sys.Poller` that holds the screen's descriptor and a
+/// `std.sys.Waker`; a task that waits on nothing but a condition others make true (the sound while nobody listens) waits
+/// on a [[Bell]].
+namespace cast.wake
+
+/// A condition other tasks make true: whoever changes what the waiter checks rings it. One task waits at a time.
+pub struct Bell { priv rung: std.sync.Channel<bool> }
+
+pub fn Bell.new() -> Bell { Bell { rung: std.sync.Channel.new<bool>(1) } }
+
+pub fn Bell.release(move b: Bell) {
+    let Bell { rung } = move b
+    std.sync.Channel.release(move rung)
+}
+
+/// Has the waiter look again. A ring while nobody waits is kept for the next wait, so none is lost between a look and the
+/// wait after it.
+pub fn Bell.ring(b: Bell) { let _ = b.rung.try_send(true) }
+
+/// Blocks until `ready` holds or `timeout` (ns) passes (None: no timeout); whether it holds. `ready` is asked again after
+/// each ring.
+pub fn Bell.wait_until(b: Bell, timeout: Option<u64>, ready: || -> bool) -> bool needs { std.sys.Clock } {
+    let start: u64 = std.sys.Clock.now()
+    loop {
+        if ready() { return true }
+        match timeout {
+            .None => { let _ = (try b.rung.recv()).ok() }
+            .Some(most) => {
+                let spent: u64 = std.sys.Clock.now().saturating_sub(start)
+                if spent >= most { return false }
+                let _ = b.rung.recv_timeout(most - spent)
+            }
+        }
+    }
+    false
+}

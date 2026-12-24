@@ -20,7 +20,7 @@ const RENEW_WITHIN_MS = 30 * DAY_MS;
 // How long an order that failed is left before the next one: the CA allows five failed validations an hour for a name.
 const ORDER_AGAIN_MS = 15 * MINUTE_MS;
 
-// How long after the first certificate every edge machine has asked for the list again (own_domains.rs asks every 30 s).
+// How long after the first certificate every edge machine has asked for the list again (own_domains.blood asks every 30 s).
 const EDGE_HEARS_MS = 40_000;
 
 export interface DomainDeps {

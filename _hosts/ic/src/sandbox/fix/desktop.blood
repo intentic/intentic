@@ -1,0 +1,307 @@
+/// The repairs of what runs Docker on this device: Docker Desktop, WSL and the engine, each command with a time to end
+/// in. The Windows ones are what brought real PCs back: an engine that answers 500 after a `wsl --shutdown` gets every
+/// process of Docker Desktop stopped and the app started again, and WSL itself is only ever shut down with Docker
+/// Desktop stopped first.
+///
+/// A repair that stopped something starts it again, whatever became of the rest; what would not start is said, with
+/// how to bring it back.
+namespace ic.sandbox.fix.desktop
+
+/// What a repair left behind.
+@derive(Copy, Eq, Show)
+pub enum Applied {
+    /// In effect now.
+    Now,
+    /// Windows has to restart before it takes effect.
+    AfterRestart,
+    /// Only the next sign-in picks it up.
+    AfterSignOut,
+}
+
+/// A first start makes Docker Desktop's VM and unpacks its engine: minutes on a laptop.
+const START_WAIT: std.time.Duration = std.time.seconds(300)
+/// A start of an app that has run here before.
+const RESTART_WAIT: std.time.Duration = std.time.seconds(240)
+
+/// The Windows side's folder that a Windows program run from inside WSL starts in: from a folder of the distro's it
+/// complains about a UNC path.
+const WINDOWS_SIDE: str = "/mnt/c"
+
+/// Starts Docker Desktop and waits for its engine.
+pub fn start(facts: ic.sandbox.fix.host.DeviceFacts) -> Applied needs { ic.Device } fails { ic.Fail } {
+    launch(facts)?
+    wait_engine(START_WAIT)?
+}
+
+priv fn launch(facts: ic.sandbox.fix.host.DeviceFacts) needs { ic.Device } fails { ic.Fail } {
+    match facts.os {
+        .Windows => {
+            if (try ic.prepare.fix.docker_desktop.start(windows_facts(facts))) is .Err(why) { fail trouble(why) }
+        },
+        // `start` lets go of it. The launcher is where the discovery on the Windows side found it, and not where a
+        // default install puts it.
+        .Wsl => {
+            let exe = ic.sandbox.fix.host.windows_desktop_exe(.Wsl) ?? fail nowhere_on_windows()
+            run(bounded.cmd("cmd.exe", ["/c", "start", "", exe]), std.time.seconds(30), true)?
+        },
+        .Macos => run(bounded.cmd("open", ["-a", "Docker"]), std.time.seconds(30), false)?,
+        .Linux => user_unit("start", std.time.seconds(60))?,
+    }
+}
+
+priv fn nowhere_on_windows() -> ic.Fail {
+    ic.Fail { said: "Docker Desktop could not be found on the Windows side of this device." }
+}
+
+priv fn user_unit(verb: str, limit: std.time.Duration) needs { ic.Device } fails { ic.Fail } {
+    run(bounded.cmd("systemctl", ["--user", verb.clone(), "docker-desktop"]), limit, false)?
+}
+
+/// What Windows said of itself; nothing for a PC that would not say.
+priv fn windows_facts(facts: ic.sandbox.fix.host.DeviceFacts) -> ic.prepare.plan.Facts {
+    if facts.windows is .Read { facts } { facts.clone() } else { ic.prepare.plan.Facts {} }
+}
+
+/// A setup's trouble, for a repair to say.
+fn trouble(why: ic.prepare.fix.Trouble) -> ic.Fail {
+    ic.Fail {
+        said: match why {
+            .Cancelled => "Windows asked for permission and the prompt was closed, so nothing was changed.",
+            .Unanswered => "Windows' permission prompt closed itself twice without an answer, so nothing was changed. Try again, and choose Yes when Windows asks.",
+            .Failed { why } => why.clone(),
+        },
+    }
+}
+
+priv fn applied(done: Result<ic.prepare.fix.Done, ic.prepare.fix.Trouble>) -> Applied fails { ic.Fail } {
+    match done {
+        .Ok(.Now) => .Now,
+        .Ok(.AfterRestart) => .AfterRestart,
+        .Ok(.AfterSignOut) => .AfterSignOut,
+        .Err(why) => fail trouble(why),
+    }
+}
+
+/// Every process of Docker Desktop's, and a docker CLI that has hung on a dead engine for half an hour: one that a
+/// person runs is younger than that.
+const STOP_DESKTOP: str = r#"$names = @('Docker Desktop', 'com.docker.backend', 'com.docker.build', 'com.docker.dev-envs', 'com.docker.extensions')
+Get-Process -Name $names -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+$strays = @(Get-Process -Name 'docker' -ErrorAction SilentlyContinue | Where-Object { try { $_.StartTime -lt (Get-Date).AddMinutes(-30) } catch { $false } })
+if ($strays.Count -gt 0) { $strays | Stop-Process -Force -ErrorAction SilentlyContinue }
+exit 0
+"#
+
+priv fn stop(os: ic.sandbox.fix.host.Os) needs { ic.Device } fails { ic.Fail } {
+    match os {
+        .Windows | .Wsl => run(ic.prepare.shell.command(STOP_DESKTOP), std.time.seconds(60), os is .Wsl)?,
+        .Macos => {
+            let _ = try run(bounded.cmd("osascript", ["-e", "quit app \"Docker\""]), std.time.seconds(30), false)
+            std.sys.Clock.sleep(std.time.seconds(5))
+            let _ = try run(bounded.cmd("pkill", ["-f", "com.docker.backend"]), std.time.seconds(10), false)
+        },
+        .Linux => user_unit("stop", std.time.seconds(120))?,
+    }
+}
+
+/// An engine that is up and does not answer gets a restart and not more waiting: everything of Docker Desktop's
+/// stopped, a moment, and the app started again.
+pub fn restart(facts: ic.sandbox.fix.host.DeviceFacts) -> Applied needs { ic.Device } fails { ic.Fail } {
+    let stopped = try stop(facts.os)
+    std.sys.Clock.sleep(std.time.seconds(8))
+    // A stop that failed may have ended half of it.
+    let started = try launch(facts)
+    stopped?
+    if started is .Err(why) { fail left_down(why) }
+    wait_engine(RESTART_WAIT)?
+}
+
+/// A repair stopped Docker Desktop and could not start it again.
+priv fn left_down(why: ic.Fail) -> ic.Fail {
+    ic.Fail { said: "${why.said} This repair stopped Docker Desktop, and it is not running now: open it yourself to have it back." }
+}
+
+/// Windows' last resort: Docker Desktop stopped first (a `wsl --shutdown` under a running one is what wedges it), WSL
+/// shut down, then the engine the sandboxes run on started again: Docker Desktop, or ours, with Docker Desktop started
+/// beside it when it ran, since a person may be using it. Never from inside WSL, where it would end this run too.
+pub fn shutdown_wsl(facts: ic.sandbox.fix.host.DeviceFacts) -> Applied needs { ic.Device } fails { ic.Fail } {
+    if !(facts.os is .Windows) { fail ic.Fail { said: "WSL is restarted from Windows." } }
+    let ours = facts.ours
+    if ours { room_to_attach()? }
+    // With our engine in use the facts call Docker Desktop absent, for it is not what runs the sandboxes; whether it
+    // runs is asked here.
+    let desktop_ran = facts.desktop is .Running
+        || ours && ic.sandbox.fix.host.windows_desktop_exe(.Windows) is .Some(_)
+            && ic.sandbox.fix.host.running_on_windows() is .Running
+    if !ours || desktop_ran {
+        if (try stop(facts.os)) is .Err(why) {
+            // It may have ended half of it, and WSL under the other half is what must not be shut down.
+            if (try launch(facts)) is .Err(down) { fail left_down(down) }
+            fail why
+        }
+        std.sys.Clock.sleep(std.time.seconds(3))
+    }
+    // Docker Desktop also runs on Hyper-V, on a PC without WSL.
+    let down: Result<(), ic.Fail> = if ic.engine.wsl.is_absent() {
+        .Ok(())
+    } else {
+        try run(bounded.cmd("wsl.exe", ["--shutdown"]), std.time.seconds(120), false)
+    }
+    std.sys.Clock.sleep(std.time.seconds(5))
+    if ours {
+        let engine = try ic.engine.running.start(false)
+        if desktop_ran && (try launch(facts)) is .Err(why) { ic.ui.Screen.warn(left_down(why).said) }
+        down?
+        engine?
+        return .Now
+    }
+    let started = try launch(facts)
+    down?
+    if started is .Err(why) { fail left_down(why) }
+    wait_engine(START_WAIT)?
+}
+
+/// A `wsl --shutdown` detaches our engine's disk, and attaching it again takes room on its drive.
+priv fn room_to_attach() needs { ic.Device } fails { ic.Fail } {
+    if !(std.os.target() is .Windows) { return }
+    let drive = ic.checks.data_drive()
+    let free: Option<u64> = if ic.win.drive_room(drive) is .Some(room) { .Some(room.available) } else { .None }
+    if ic.engine.wsl_errors.enough_recovery_space(free) { return }
+    let has = if free is .Some(bytes) { "${bytes / (1024 * 1024 * 1024)} GiB" } else { "an unknown amount of space" }
+    fail ic.Fail {
+        said: "The $drive drive has $has; free at least 5 GiB before `wsl --shutdown` can re-attach the engine disk. Docker Desktop and every other WSL distro restart too.",
+    }
+}
+
+/// Inside WSL: a restart of Docker Desktop from the Windows side puts back an integration that is switched on and
+/// merely absent. It cannot switch on one that is off.
+pub fn reapply_integration() -> Applied needs { ic.Device } fails { ic.Fail } {
+    let exe = ic.sandbox.fix.host.windows_desktop_exe(.Wsl) ?? fail nowhere_on_windows()
+    let root = docker_host.desktop_app.wsl_mount_root(ic.files.text("/etc/wsl.conf") ?? "")
+    let cli = docker_host.desktop_app.wsl_path(docker_host.desktop_app.cli_beside(exe) ?? "", root) ?? ""
+    if !ic.files.exists(cli) { fail ic.Fail { said: "Docker Desktop's own docker.exe is not at $cli." } }
+    run(bounded.cmd(cli, ["desktop", "restart"]), std.time.seconds(180), true)?
+    wait_engine(RESTART_WAIT)?
+}
+
+/// Takes Docker Desktop out of Windows-container mode.
+pub fn linux_containers(facts: ic.sandbox.fix.host.DeviceFacts) -> Applied needs { ic.Device } fails { ic.Fail } {
+    if !(facts.os is .Windows) { fail ic.Fail { said: "switching container modes is Docker Desktop for Windows' own." } }
+    applied(try ic.prepare.fix.docker_desktop.switch_to_linux_containers(windows_facts(facts)))?
+}
+
+/// Fixes the requirement of `ic docker prepare` with this id. Each asks Windows for permission itself.
+pub fn prerequisite(facts: ic.sandbox.fix.host.DeviceFacts, id: str) -> Applied needs { ic.Device } fails { ic.Fail } {
+    if !(facts.os is .Windows) { fail ic.Fail { said: "the prerequisite '$id' is fixed from Windows." } }
+    let of_windows = windows_facts(facts)
+    match id {
+        "wsl-features" => {
+            let done = try ic.prepare.fix.enable_wsl_features()
+            // Windows would not stage the features beside the restart it was waiting for already: that one comes first,
+            // and the next pass turns them on.
+            if done is .Err(.Failed { .. }) && of_windows.reboot_pending { return .AfterRestart }
+            applied(done)?
+        },
+        "wsl-kernel" => applied(try ic.prepare.fix.update_wsl_kernel())?,
+        "docker-users" => applied(try ic.prepare.fix.add_to_docker_users(of_windows))?,
+        _ => fail ic.Fail { said: "no fix for the prerequisite '$id'." },
+    }
+}
+
+pub fn start_intentic_engine() -> Applied needs { ic.Device } fails { ic.Fail } {
+    ic.engine.start()?
+    .Now
+}
+
+pub fn restart_intentic_engine() -> Applied needs { ic.Device } fails { ic.Fail } {
+    ic.engine.restart()?
+    .Now
+}
+
+/// Starts Linux's Docker Engine service. `sudo` asks for its password at the terminal itself when it needs one.
+pub fn start_engine() -> Applied needs { ic.Device } fails { ic.Fail } {
+    let start: bounded.Cmd = if ic.docker.is_root() {
+        bounded.cmd("systemctl", ["start", "docker"])
+    } else {
+        bounded.cmd("sudo", ["systemctl", "start", "docker"])
+    }
+    run(start, std.time.seconds(120), false)?
+    wait_engine(std.time.seconds(60))?
+}
+
+/// Has Docker Desktop start at sign-in, switched on where it keeps that.
+pub fn enable_autostart(facts: ic.sandbox.fix.host.DeviceFacts) -> Applied needs { ic.Device } fails { ic.Fail } {
+    let (home, below) = match facts.os {
+        .Linux => {
+            user_unit("enable", std.time.seconds(30))?
+            return .Now
+        },
+        .Windows => (std.sys.Env.var("APPDATA"), "Docker"),
+        .Macos => (std.sys.Env.var("HOME"), "Library/Group Containers/group.com.docker"),
+        .Wsl => (Option<str>.None, ""),
+    }
+    let .Some(base) = home else { fail ic.Fail { said: "Docker Desktop's settings could not be found from here." } }
+    let dir = ic.files.join(base, below)
+    for name in ["settings-store.json", "settings.json"] {
+        let path = ic.files.join(dir, name)
+        let .Some(text) = ic.files.text(path) else { continue }
+        let changed = with_autostart(text) ?? fail ic.Fail { said: "$path is not the settings file ic expected." }
+        // Through a rename: Docker Desktop reads one whole file or the other.
+        try { ic.files.replace(path, changed)? } catch { e => fail ic.Fail { said: bounded.words(e.kind) } }
+        return .Now
+    }
+    fail ic.Fail { said: "Docker Desktop has not written its settings in $dir yet: open it once, then try again." }
+}
+
+/// The settings with start-at-sign-in on, every other one as it was: `AutoStart` in the current file, `autoStart` in
+/// the older one. `.None` when the text is no JSON object.
+fn with_autostart(text: str) -> Option<str> {
+    let settings = ic.json.parse(text)?
+    if !(settings is .Object { .. }) { return .None }
+    let key = if ic.json.has(settings, "/autoStart") && !ic.json.has(settings, "/AutoStart") { "autoStart" } else { "AutoStart" }
+    let fields: Vec<(str, std.json.Value)> = [(key.clone(), ic.json.bool(true))]
+    for (name, value) in ic.json.members(settings, "") { if name != key { fields.push((name.clone(), value.clone())) } }
+    .Some(jsonx.pretty(ic.json.object(move fields)).trim_end())
+}
+
+/// Waits for the engine, saying so as it goes: the one repair that is patience. An engine that refuses this account has
+/// come up too; the refusal is the docker check's to name.
+pub fn wait_engine(limit: std.time.Duration) -> Applied needs { ic.Device } fails { ic.Fail } {
+    let started = std.sys.Clock.now()
+    let said = started
+    let hinted = false
+    // allow(product-polling): Docker Desktop's engine tells nobody when it comes up; asked until a deadline.
+    loop {
+        if ic.docker.engine(ic.sandbox.fix.host.ENGINE_ASK) is .Up { .. } | .Denied { .. } { return .Now }
+        let waited = std.time.nanos(std.sys.Clock.now().saturating_sub(started))
+        if waited.ns >= limit.ns {
+            fail ic.Fail { said: "Docker's engine has not come up after ${ic.util.seconds(limit) / 60} minutes." }
+        }
+        if !hinted && waited.ns >= std.time.seconds(75).ns {
+            hinted = true
+            ic.ui.Screen.progress(
+                "Docker Desktop may be asking you something: open it from its whale icon in the system tray and look for a sign-in or update screen",
+            )
+        }
+        if std.sys.Clock.now().saturating_sub(said) >= std.time.seconds(20).ns.to_u64() {
+            said = std.sys.Clock.now()
+            let left = ic.util.seconds(limit).saturating_sub(ic.util.seconds(waited))
+            ic.ui.Screen.progress("still waiting for Docker's engine (${left}s before giving up)")
+        }
+        std.sys.Clock.sleep(std.time.seconds(3))
+    }
+}
+
+/// Runs a command to its end. `windows_side` is for a Windows program run from inside WSL.
+priv fn run(command: bounded.Cmd, limit: std.time.Duration, windows_side: bool) needs { ic.Device } fails { ic.Fail } {
+    let asked = command.clone()
+    if windows_side && ic.files.exists(WINDOWS_SIDE) { asked.cwd = WINDOWS_SIDE.clone() }
+    let ran = ic.docker.bounded_run(asked, limit)?
+    let program = command.program
+    if ran.timed_out { fail ic.Fail { said: "$program did not finish within ${ic.util.seconds(limit)} seconds." } }
+    if ran.success() { return }
+    let words = if ran.stderr.trim().len() > 0 { ran.stderr.trim() } else { ran.stdout.trim() }
+    let why = if words.len() > 0 { ": $words" } else { "" }
+    // A script is one long word of base64, which tells nobody anything.
+    let what = if program == "powershell.exe" { program.clone() } else { "$program ${std.text.join(command.args, " ")}" }
+    fail ic.Fail { said: "$what failed$why" }
+}

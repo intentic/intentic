@@ -1,5 +1,5 @@
 # THE IO WEIGHTS A SANDBOX SETS, MADE TO COUNT (2026-12-07). A sandbox gives its daemon's cgroup io.weight 1000
-# (_sandbox/sandbox/docker-entrypoint.sh) and netd gives Mutagen's file sync 20 (_sandbox/netd, synccap.rs), against
+# (_sandbox/sandbox/docker-entrypoint.sh) and netd gives Mutagen's file sync 20 (_sandbox/netd, synccap.blood), against
 # everything else's 100, so that an agent's build or a sync hashing a large tree cannot starve the process every
 # keystroke waits on. io.weight is read only by the kernel's IO cost controller (iocost), and only on a disk where it
 # is turned on, which by default is none: the kernel leaves it off, systemd turns it on only for disks its hardware

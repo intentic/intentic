@@ -1,0 +1,165 @@
+/// What a viewer is sent, and its bytes on the wire (browser-wire's media messages): pictures, exact copies of parts of
+/// them, sound, and the JSON beside them. A picture is made once and shared by every viewer it goes to; its header's
+/// capture time counts from each viewer's own `hello`, so whoever writes to a viewer's socket writes the header for it, and
+/// copies the payload once, into that socket's buffer.
+namespace cast.message
+
+/// The most rectangles a `clips` frame is drawn in: enough for a caret, a clock, a hovered row and a spinner at once.
+pub const CLIPS_MAX: u64 = 8
+
+/// The most rectangles a viewer is told a track's frame uncovers: they cost it nothing to clear, and what lies in one
+/// beside the change has to be copied again.
+pub const UNCOVERED_MAX: u64 = 48
+
+/// A video or audio message, shared by every viewer it goes to. The header's `capture_ms` is written for each.
+pub struct Media {
+    pub header: browser_wire.MediaHeader
+    /// When it was captured, by the clock.
+    pub captured: u64
+    pub payload: Vec<u8>
+}
+
+/// Where a viewer draws a video message.
+@derive(Eq, Show)
+pub enum Clip {
+    /// Everywhere.
+    Whole
+    /// Inside one rectangle; an empty one is nowhere.
+    One { rect: cast.geometry.Rect }
+    /// Inside several, for a viewer that said it draws them (`packed`); none is nowhere.
+    Several { rects: Vec<cast.geometry.Rect> }
+}
+
+/// Milliseconds from `epoch` to `at`, as a header carries them.
+priv fn ms_since(at: u64, epoch: u64) -> u32 {
+    std.num.min(at.saturating_sub(epoch) / 1_000_000, std.u32.MAX.to_u64()).to_u32()
+}
+
+/// Appends the message as a viewer whose clock started at `epoch` receives it: the header, where it is drawn (the `clip`
+/// flag and a rectangle, or the `clips` flag, how many and the rectangles), and the payload.
+pub fn Media.push(m: Media, epoch: u64, clip: Clip, mut out: std.bytes.Bytes) {
+    let h: browser_wire.MediaHeader = m.header
+    h.capture_ms = ms_since(m.captured, epoch)
+    match clip {
+        .Whole => h.push(mut out),
+        .One { rect } => {
+            h.flags = h.flags | browser_wire.MEDIA_CLIP
+            h.push(mut out)
+            rect.to_wire().push(mut out)
+        },
+        .Several { rects } => {
+            h.flags = h.flags | browser_wire.MEDIA_CLIPS
+            h.push(mut out)
+            push_rects(rects, mut out)
+        },
+    }
+    out.push_bytes(m.payload)
+}
+
+/// How many, in a byte, and each as the wire carries it.
+priv fn push_rects(rects: Vec<cast.geometry.Rect>, mut out: std.bytes.Bytes) {
+    out.push_byte(rects.len().to_u8())
+    for r in rects { r.to_wire().push(mut out) }
+}
+
+/// The header of a message that is no picture of its own: it follows video frame `id`.
+priv fn header(kind: u8, flags: u8, id: u32, captured: u64, epoch: u64) -> browser_wire.MediaHeader {
+    browser_wire.MediaHeader {
+        kind,
+        flags,
+        id,
+        capture_ms: ms_since(captured, epoch),
+        stripe_top: 0,
+        stripe_index: 0,
+        stripe_count: 0,
+    }
+}
+
+/// An exact copy of a rectangle of the picture (browser-wire's `lossless` kind): the screen's BGRX pixels, row after row,
+/// read once the screen was still. Shared by every viewer it goes to; the frame it follows is each viewer's own.
+pub struct Lossless {
+    pub rect: cast.geometry.Rect
+    pub captured: u64
+    pub pixels: Vec<u8>
+}
+
+/// Appends the message for a viewer whose clock started at `epoch` and whose last video frame was `after`.
+pub fn Lossless.push(c: Lossless, epoch: u64, after: u32, mut out: std.bytes.Bytes) {
+    header(browser_wire.MEDIA_LOSSLESS, 0, after, c.captured, epoch).push(mut out)
+    c.rect.to_wire().push(mut out)
+    out.push_bytes(c.pixels)
+}
+
+/// Exact copies of tiles of the picture (browser-wire's `packed` kind), as one viewer is sent them.
+pub struct Packed {
+    pub captured: u64
+    /// Each tile's rectangle, length and PNG (`browser_wire.MediaTile`).
+    pub tiles: Vec<u8>
+}
+
+pub fn Packed.push(c: Packed, epoch: u64, after: u32, mut out: std.bytes.Bytes) {
+    header(browser_wire.MEDIA_PACKED, 0, after, c.captured, epoch).push(mut out)
+    out.push_bytes(c.tiles)
+}
+
+/// Where a frame on the video track changed what exact tiles showed (browser-wire's `clips` flag with no picture after it).
+pub struct Uncovered {
+    pub id: u32
+    pub captured: u64
+    pub rects: Vec<cast.geometry.Rect>
+}
+
+pub fn Uncovered.push(u: Uncovered, epoch: u64, mut out: std.bytes.Bytes) {
+    header(browser_wire.MEDIA_VIDEO, browser_wire.MEDIA_CLIPS, u.id, u.captured, epoch).push(mut out)
+    push_rects(u.rects, mut out)
+}
+
+/// One message on its way to one viewer, in the queue its socket's writer takes them from. It may hold a share of a picture,
+/// so it has to end in [[Out.drop]] or be taken apart.
+pub enum Out {
+    /// A JSON message.
+    Text { json: str }
+    /// A `hello`: this viewer's capture clock restarts when it is sent.
+    Hello { json: str }
+    /// A picture, drawn only inside `clip`, or a packet of sound.
+    Media { media: std.sync.Shared<Media>, clip: Clip }
+    /// An exact copy of part of the picture, drawn after the video frame with this id.
+    Lossless { copy: std.sync.Shared<Lossless>, after: u32 }
+    /// The same, packed for a network.
+    Packed { copy: Packed, after: u32 }
+    /// Which of its exact tiles a viewer on a video track shows no longer, sent before the frame that changed them.
+    Uncovered { gone: Uncovered }
+    /// A WebSocket ping carrying the time it was sent (ns), for the round trip.
+    Ping { at: u64 }
+    /// The socket's close frame, its code and words: the last thing a viewer that was ended is sent.
+    Close { code: u16, reason: str }
+    /// A `pointer` message: JSON on the socket, the unordered `pointer` channel on a peer.
+    Pointer { json: str }
+}
+
+/// Lets it go unsent, or after it was.
+pub fn Out.drop(move o: Out) {
+    match move o {
+        .Media { media, .. } => std.sync.Shared.release(move media),
+        .Lossless { copy, .. } => std.sync.Shared.release(move copy),
+        .Text { .. } | .Hello { .. } | .Packed { .. } | .Uncovered { .. } | .Ping { .. } | .Close { .. } | .Pointer { .. } => {},
+    }
+}
+
+/// A picture, a copy of one or sound: what a viewer that stopped reading would have pile up in memory
+/// (`cast.hub.Client.queued`). The JSON beside them is a few bytes a second, and what a frame uncovers a few hundred a
+/// frame.
+pub fn Out.is_media(o: Out) -> bool { o is .Media { .. } || o is .Lossless { .. } || o is .Packed { .. } }
+
+/// Appends the bytes of a binary message for a viewer whose clock started at `epoch`; false, and nothing, for one that is
+/// text, a ping or a close.
+pub fn Out.push(o: Out, epoch: u64, mut out: std.bytes.Bytes) -> bool {
+    match o {
+        .Media { media, clip } => media.with({ m => m.push(epoch, clip, mut out) }),
+        .Lossless { copy, after } => copy.with({ c => c.push(epoch, after, mut out) }),
+        .Packed { copy, after } => copy.push(epoch, after, mut out),
+        .Uncovered { gone } => gone.push(epoch, mut out),
+        .Text { .. } | .Hello { .. } | .Ping { .. } | .Close { .. } | .Pointer { .. } => return false,
+    }
+    true
+}

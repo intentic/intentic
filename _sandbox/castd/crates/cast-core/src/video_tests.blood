@@ -1,0 +1,57 @@
+namespace cast.video
+
+/// The warnings a test's code logged.
+priv shareable service Warnings { fn told() -> Vec<str>; }
+
+priv layer LogTape: std.Log, Warnings {
+    let lines: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn enabled(level: std.log.Level, _target: str) -> bool { level == .Warn }
+    fn emit(_level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        lines.with({ mut l => l.push(msg.clone()) })
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field])
+        -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+    fn told() -> Vec<str> { lines.with({ mut l => std.mem.replace(mut l, []) }) }
+}
+
+/// Encoders that open when they are `open`, and are out of sessions otherwise.
+priv layer OutOfSessions(open: Vec<cast.encoder.Kind>): cast.encoder.Encoders {
+    fn open(kind: cast.encoder.Kind, _config: cast.encoder.Config) -> cast.encoder.Opened fails { cast.encoder.EncoderError } {
+        if !open.contains(kind) { fail .Refused { why: "out of sessions" } }
+        cast.encoder.Opened { id: 1, formats: [.I420], threaded: false, headers: [] }
+    }
+    fn rate(_id: u64, _rate: cast.encoder.Rate) {}
+    fn encode(_id: u64, _frame: cast.frame.Frame, _picture: cast.encoder.Picture, _still: [u8], mut _out: std.bytes.Bytes) -> cast.encoder.Encoded
+        fails { cast.encoder.EncoderError } {
+        fail .Refused { why: "nothing is encoded here" }
+    }
+    fn close(_id: u64) {}
+}
+
+/// The encoder that takes the picture, or why none does.
+priv fn taken(kinds: Vec<cast.encoder.Kind>) -> str needs { cast.encoder.Encoders, std.Log } {
+    let config: cast.encoder.Config =
+        cast.encoder.Config { width: 64, height: 48, fps: 30, preset: "ultrafast", threads: 1, crf: 24.0, max_kbps: 1000 }
+    let chosen: std.Result<Chosen, VideoError> = try choose(kinds, config, [.I420])
+    match move chosen {
+        .Ok(c) => c.kind.name(),
+        .Err(e) => e.why(),
+    }
+}
+
+test "each encoder is tried in turn, and says why it did not open" {
+    provide { LogTape, OutOfSessions([.Openh264]) } {
+        assert taken([.Nvenc, .Vaapi, .Openh264]) == "openh264"
+        assert Warnings.told() == [
+            "nvenc cannot encode 64x48 (out of sessions); vaapi takes this picture",
+            "vaapi cannot encode 64x48 (out of sessions); openh264 takes this picture",
+        ]
+    }
+    provide { LogTape, OutOfSessions([]) } {
+        assert taken([.Nvenc, .Vaapi]) == "out of sessions"
+        assert Warnings.told() == ["nvenc cannot encode 64x48 (out of sessions); vaapi takes this picture"]
+    }
+}

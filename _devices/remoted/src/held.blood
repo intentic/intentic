@@ -1,0 +1,50 @@
+/// What a layer holds open for others, by number. One thread at a time uses each, and takes it out for as long as it does, so
+/// that a wait on one keeps nobody from another.
+namespace remoted.held
+
+pub struct Slots<T: std.Storable> {
+    ones: Vec<Option<T>> = []
+    /// Which numbers are taken, also while the thing itself is out.
+    used: Vec<bool> = []
+}
+
+pub fn Slots.new<T: std.Storable>() -> Slots<T> { Slots<T> {} }
+
+/// A free number, taken from now on.
+pub fn Slots.number<T: std.Storable>(mut s: Slots<T>) -> u64 {
+    for i in 0..s.used.len() {
+        if !s.used[i] {
+            s.used[i] = true
+            return i
+        }
+    }
+    s.used.push(true)
+    s.ones.push(.None)
+    s.used.len() - 1
+}
+
+/// Takes what is there and leaves `one`: takes it out with None, puts it back with it.
+pub fn Slots.swap<T: std.Storable>(mut s: Slots<T>, number: u64, mut one: Option<T>) {
+    if number < s.ones.len() { std.mem.swap(mut s.ones[number], mut one) }
+}
+
+/// What is there is over: its number goes to the next.
+pub fn Slots.free<T: std.Storable>(mut s: Slots<T>, number: u64) {
+    if number < s.ones.len() {
+        s.ones[number] = .None
+        s.used[number] = false
+    }
+}
+
+/// How many are in use.
+pub fn Slots.count<T: std.Storable>(s: Slots<T>) -> u64 {
+    let count: u64 = 0
+    for is_used in s.used { if is_used { count += 1 } }
+    count
+}
+
+/// All that are there.
+pub fn Slots.take_all<T: std.Storable>(move s: Slots<T>) -> Vec<Option<T>> {
+    let Slots { ones, .. } = move s
+    ones
+}

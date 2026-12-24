@@ -1,0 +1,228 @@
+/// RTCP: what the two ends tell each other about the media (RFC 3550, 6), and its feedback (RFC 4585, RFC 5104).
+namespace rtc.rtcp
+
+/// What a receiver says of one stream since it last said something (RFC 3550, 6.4.1).
+@derive(Copy, Eq, Show)
+pub struct Block {
+    pub ssrc: u32
+    pub fraction_lost: u8 = 0
+    pub lost: u32 = 0
+    pub highest: u32 = 0
+    pub jitter: u32 = 0
+    /// The middle of the last sender report's NTP time, and how long ago it came, in 1/65536 s. 0 for none.
+    pub last_report: u32 = 0
+    pub since_report: u32 = 0
+}
+
+pub enum Item {
+    SenderReport { ssrc: u32, ntp: u64, rtp: u32 }
+    Reception { block: Block }
+    /// The packets of a stream the peer misses.
+    Nack { ssrc: u32, sequences: Vec<u16> }
+    /// The peer needs a picture that stands by itself: it lost its way (PLI) or is new (FIR).
+    KeyFrame { ssrc: u32 }
+    /// A transport-wide feedback, from its base sequence number on, for `rtc.twcc`.
+    Transport { feedback: Vec<u8> }
+}
+
+/// The packets one RTCP datagram may hold of each kind before the rest is passed over. A browser's has a handful.
+priv const ITEMS_MAX: u64 = 256
+priv const NACKS_MAX: u64 = 2048
+
+/// Reads a compound packet. What does not read ends it; what is unknown is passed over.
+pub fn parse(packet: [u8]) -> Vec<Item> {
+    let items: Vec<Item> = []
+    let at: u64 = 0
+    while packet.len() - at >= 4 && items.len() < ITEMS_MAX {
+        let first = packet[at]
+        let kind = packet[at + 1]
+        let end = at + (std.bytes.load_u16_be(packet, at + 2).to_u64() + 1) * 4
+        if first >> 6 != 2 || end > packet.len() { break }
+        let body = packet[at + 4..end]
+        if first & 0x20 != 0 {
+            let .Some(len) = rtc.rtp.unpadded(body) else { break }
+            body = body[..len]
+        }
+        let count = (first & 0x1f).to_u64()
+        match kind {
+            200 => if body.len() >= 24 {
+                items.push(Item.SenderReport {
+                    ssrc: std.bytes.load_u32_be(body, 0)
+                    ntp: std.bytes.load_u64_be(body, 4)
+                    rtp: std.bytes.load_u32_be(body, 12)
+                })
+                blocks(mut items, body[24..], count)
+            },
+            201 => if body.len() >= 4 { blocks(mut items, body[4..], count) },
+            205 => if body.len() >= 8 {
+                let ssrc = std.bytes.load_u32_be(body, 4)
+                match count {
+                    1 => items.push(Item.Nack { ssrc, sequences: nacks(body[8..]) }),
+                    15 => items.push(Item.Transport { feedback: body[8..].to_vec() }),
+                    _ => {},
+                }
+            },
+            206 => if body.len() >= 8 {
+                match count {
+                    1 => items.push(Item.KeyFrame { ssrc: std.bytes.load_u32_be(body, 4) }),
+                    // Each entry names a stream of its own.
+                    4 => for i in 0..(body.len() - 8) / 8 {
+                        if items.len() < ITEMS_MAX { items.push(Item.KeyFrame { ssrc: std.bytes.load_u32_be(body, 8 + 8 * i) }) }
+                    },
+                    _ => {},
+                }
+            },
+            _ => {},
+        }
+        at = end
+    }
+    items
+}
+
+priv fn blocks(mut items: Vec<Item>, bytes: [u8], count: u64) {
+    for i in 0..count {
+        if (i + 1) * 24 > bytes.len() { return }
+        let b = bytes[i * 24..(i + 1) * 24]
+        items.push(Item.Reception {
+            block: Block {
+                ssrc: std.bytes.load_u32_be(b, 0)
+                fraction_lost: b[4]
+                lost: std.bytes.load_u24_be(b, 5)
+                highest: std.bytes.load_u32_be(b, 8)
+                jitter: std.bytes.load_u32_be(b, 12)
+                last_report: std.bytes.load_u32_be(b, 16)
+                since_report: std.bytes.load_u32_be(b, 20)
+            }
+        })
+    }
+}
+
+/// Each entry is a sequence number and a bit for each of the 16 after it (RFC 4585, 6.2.1).
+priv fn nacks(bytes: [u8]) -> Vec<u16> {
+    let out: Vec<u16> = []
+    for i in 0..bytes.len() / 4 {
+        let first = std.bytes.load_u16_be(bytes, i * 4)
+        let mask = std.bytes.load_u16_be(bytes, i * 4 + 2)
+        if out.len() + 17 > NACKS_MAX { break }
+        out.push(first)
+        for bit in 0u16..16 { if (mask >> bit) & 1 == 1 { out.push(first.wrapping_add(bit + 1)) } }
+    }
+    out
+}
+
+// ---- Writing --------------------------------------------------------------------------------------------------------------
+
+/// Starts a packet and answers where, for `finish`.
+priv fn start(mut out: std.bytes.Bytes, count: u8, kind: u8) -> u64 {
+    let at = out.len()
+    out.push_byte(0x80 | count)
+    out.push_byte(kind)
+    out.push_u16_be(0)
+    at
+}
+
+/// Fills the packet up to a multiple of 4 and says how long it is.
+priv fn finish(mut out: std.bytes.Bytes, at: u64) {
+    while (out.len() - at) % 4 != 0 { out.push_byte(0) }
+    out.put_u16_be(at + 2, ((out.len() - at) / 4 - 1).to_u16())
+}
+
+@derive(Copy)
+pub struct Sent {
+    pub ssrc: u32
+    pub ntp: u64
+    pub rtp: u32
+    pub packets: u32
+    pub octets: u32
+}
+
+/// A sender's report and its name, which a compound packet has to begin with (RFC 3550, 6.1).
+pub fn write_sender_report(mut out: std.bytes.Bytes, sent: Sent, cname: str) {
+    let at = start(mut out, 0, 200)
+    out.push_u32_be(sent.ssrc)
+    out.push_u64_be(sent.ntp)
+    out.push_u32_be(sent.rtp)
+    out.push_u32_be(sent.packets)
+    out.push_u32_be(sent.octets)
+    finish(mut out, at)
+    let at = start(mut out, 1, 202)
+    out.push_u32_be(sent.ssrc)
+    out.push_byte(1)
+    let len = std.num.min(cname.len(), 255)
+    out.push_byte(len.to_u8())
+    out.push_str_range(cname, 0, len)
+    // The list ends with a zero, and then the packet is filled up with more of them.
+    out.push_byte(0)
+    finish(mut out, at)
+}
+
+pub fn write_receiver_report(mut out: std.bytes.Bytes, from: u32, heard: [Block]) {
+    let at = start(mut out, std.num.min(heard.len(), 31).to_u8(), 201)
+    out.push_u32_be(from)
+    for i in 0..std.num.min(heard.len(), 31) {
+        let block = heard[i]
+        out.push_u32_be(block.ssrc)
+        out.push_byte(block.fraction_lost)
+        out.push_u24_be(block.lost)
+        out.push_u32_be(block.highest)
+        out.push_u32_be(block.jitter)
+        out.push_u32_be(block.last_report)
+        out.push_u32_be(block.since_report)
+    }
+    finish(mut out, at)
+}
+
+/// Asks for packets again. `sequences` are in their order.
+pub fn write_nack(mut out: std.bytes.Bytes, from: u32, of: u32, sequences: [u16]) {
+    let at = start(mut out, 1, 205)
+    out.push_u32_be(from)
+    out.push_u32_be(of)
+    let i: u64 = 0
+    while i < sequences.len() {
+        let first = sequences[i]
+        let mask: u16 = 0
+        i += 1
+        while i < sequences.len() {
+            let ahead = sequences[i].wrapping_sub(first)
+            if ahead == 0 || ahead > 16 { break }
+            mask = mask | (1 << (ahead - 1))
+            i += 1
+        }
+        out.push_u16_be(first)
+        out.push_u16_be(mask)
+    }
+    finish(mut out, at)
+}
+
+/// Asks for a picture that stands by itself (RFC 4585, 6.3.1).
+pub fn write_pli(mut out: std.bytes.Bytes, from: u32, of: u32) {
+    let at = start(mut out, 1, 206)
+    out.push_u32_be(from)
+    out.push_u32_be(of)
+    finish(mut out, at)
+}
+
+/// Wraps a feedback of `rtc.twcc`.
+pub fn write_transport(mut out: std.bytes.Bytes, from: u32, of: u32, feedback: [u8]) {
+    let at = start(mut out, 15, 205)
+    out.push_u32_be(from)
+    out.push_u32_be(of)
+    out.push_bytes(feedback)
+    finish(mut out, at)
+}
+
+/// NTP's time of a Unix time in nanoseconds: seconds since 1900 and 1/2^32 of them (RFC 5905, 6).
+pub fn ntp_of(unix: u64) -> u64 {
+    let seconds = unix / 1_000_000_000 + 2_208_988_800
+    ((seconds & 0xffff_ffff) << 32) | ((unix % 1_000_000_000) << 32) / 1_000_000_000
+}
+
+/// How long the way there and back took, by a block that names the sender report it answers (RFC 3550, 6.4.1). None
+/// before the peer has had one, and for a block that would have been sent before it.
+pub fn round_trip(block: Block, unix: u64) -> Option<u64> {
+    if block.last_report == 0 { return .None }
+    let now = (ntp_of(unix) >> 16).to_u32()
+    let units = now.wrapping_sub(block.last_report).wrapping_sub(block.since_report)
+    if units >= 0x8000_0000 { return .None }
+    .Some(units.to_u64() * 1_000_000_000 / 65_536)
+}

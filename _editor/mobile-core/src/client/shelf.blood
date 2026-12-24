@@ -1,0 +1,169 @@
+/// What the app sees first: the session, the sandboxes and the open one's board. Each is kept as it is learned and said as a whole, so
+/// a cold start shows the last of them before any network answers.
+namespace mobile
+
+fn say_session(s: State) needs { Events } {
+    Events.say(.Session {
+        state: match s.platform {
+            .Some(platform) => .SignedIn { email: platform.email.clone(), picture: s.picture.clone() }
+            .None => .SignedOut
+        }
+    })
+}
+
+fn say_sandboxes(core: Core, s: State) needs { Events, Process, mobile.store.Sqlite } {
+    let sandboxes: Vec<mobile.bridge.SandboxRow> = []
+    for summary in s.sandboxes { sandboxes.push(sandbox_row(summary, access(core, summary.id))) }
+    Events.say(.Sandboxes { sandboxes, open: s.open.clone() })
+}
+
+/// One sandbox as the switcher draws it: its tier, where it runs (the web's `placement.ts`, from what the platform lists), whether it is
+/// someone else's, and whether its machine sleeps; and what its daemon last said this person may do there.
+fn sandbox_row(summary: mobile.wire.SandboxSummary, access: Option<mobile.bridge.SandboxAccess>) -> mobile.bridge.SandboxRow {
+    let tier = summary.tier_here()
+    let owner = tier is .Owner
+    // Location, not ownership: a colleague's hosted sandbox is in Intentic's cloud, and the Shared pill says whose.
+    let (placement, placement_detail): (mobile.bridge.Placement, Option<str>) = match summary.hosted {
+        .Some(hosted) => (.Cloud, if hosted.r#region.len() > 0 { .Some(hosted.r#region.clone()) } else { .None })
+        .None => if owner { (.Own, host_of(summary.daemon_url)) } else { (.Shared, .None) }
+    }
+    let hosted_state: Option<str> = if summary.hosted is .Some(hosted) { hosted.state.clone() } else { .None }
+    mobile.bridge.SandboxRow {
+        id: summary.id.clone()
+        name: summary.name.clone()
+        role: tier_word(tier)
+        asleep: hosted_state == .Some("asleep")
+        placement
+        placement_detail
+        shared: !owner
+        hosted_state
+        // Never checked in, on a row of the reader's own (`unfinishedSandboxes`): its setup was left unfinished.
+        unfinished: owner && summary.last_seen_at is .None
+        logo: mobile.logo.logo(summary.image)
+        access: access.clone()
+    }
+}
+
+priv fn host_of(url: Option<str>) -> Option<str> {
+    let parts = (try std.url.parse_view(url?)).ok()?
+    if parts.host.len() > 0 { .Some(std.text.ascii_lower_str(parts.host.to_owned())) } else { .None }
+}
+
+priv fn tier_word(tier: mobile.wire.MemberTier) -> str {
+    match tier {
+        .Guest => "guest"
+        .Viewer => "viewer"
+        .Collaborator => "collaborator"
+        .Writer => "writer"
+        .Maintainer => "maintainer"
+        .Owner => "owner"
+        .Other(word) => word.clone()
+    }
+}
+
+/// Says `sandbox`'s board, with what is kept beside its roster laid over the cards.
+fn say_board(core: Core, mut s: State, sandbox: str, agents: Vec<mobile.wire.AgentSummary>) needs { Events, Process, mobile.store.Sqlite } {
+    let cards = mobile.board.cards(agents, kept(core, EMAIL))
+    dress(core, mut s, sandbox, agents, mut cards)
+    count_board(core, mut s, sandbox, cards)
+    Events.say(.Board { sandbox: sandbox.clone(), cards })
+}
+
+/// The same where `sandbox` is the open one.
+fn board_again(core: Core, mut s: State, sandbox: str, agents: Vec<mobile.wire.AgentSummary>) needs { Events, Process, mobile.store.Sqlite } {
+    if s.is_open(sandbox) { say_board(core, mut s, sandbox, agents) }
+}
+
+/// A write's own answer: `sandbox`'s kept board as `agents` and said, ahead of the roster the daemon publishes.
+fn board_patched(core: Core, mut s: State, sandbox: str, agents: Vec<mobile.wire.AgentSummary>) needs { Events, Process, mobile.store.Sqlite } {
+    keep(core, board_key(sandbox), jsonx.encode(agents))
+    say_board(core, mut s, sandbox, agents)
+}
+
+/// Keeps `agents` as `sandbox`'s board and says it, with the asks of waiting cards read again where their attention moved.
+fn board_changed(core: Core, mut s: State, sandbox: str, agents: Vec<mobile.wire.AgentSummary>) needs { Events, Tasks, Process, mobile.store.Sqlite } {
+    keep(core, board_key(sandbox), jsonx.encode(agents))
+    assistant_opened(core, s, sandbox, agents)
+    follow_asks(core, mut s, sandbox, agents)
+    say_board(core, mut s, sandbox, agents)
+    if s.is_open(sandbox) { Shared.with_mutex(core.rooms) { mut rooms => rooms.follow_board(agents) } }
+}
+
+/// The cards a write answered with, put on the kept board in place of what they were.
+fn cards_answered(core: Core, sandbox: str, answered: Vec<mobile.wire.AgentSummary>, errand: mobile.net.Errand) needs { Events, Process, mobile.store.Sqlite } {
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { board_patched(core, mut s, sandbox, with_cards(roster(core, sandbox), answered)) } }
+}
+
+priv fn with_cards(move board: Vec<mobile.wire.AgentSummary>, answered: Vec<mobile.wire.AgentSummary>) -> Vec<mobile.wire.AgentSummary> {
+    for card in answered {
+        let found = false
+        for i in 0..board.len() {
+            if board[i].id == card.id {
+                board[i] = card.clone()
+                found = true
+                break
+            }
+        }
+        if !found { board.push(card.clone()) }
+    }
+    board
+}
+
+/// Opens `sandbox`: shows its kept board at once, then starts its link, unless the app said it is out of sight.
+fn open(core: Core, sandbox: str, errand: mobile.net.Errand) needs { Events, Tasks, Process, mobile.store.Sqlite, std.sys.Clock } {
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { opened(core, mut s, sandbox) } }
+}
+
+priv fn opened(core: Core, mut s: State, sandbox: str) needs { Events, Tasks, Process, mobile.store.Sqlite } {
+    if !s.is_open(sandbox) {
+        Shared.with_mutex(core.rooms) { mut rooms => rooms.close_all() }
+        s.was_live = false
+        s.unsent = false
+    }
+    counts_for(core, mut s, sandbox)
+    say_board(core, mut s, sandbox, roster(core, sandbox))
+    keep(core, OPEN, sandbox)
+    s.link.end()
+    s.open = .Some(sandbox.clone())
+    say_sandboxes(core, s)
+    if s.platform is .None || s.visible == .Some(false) || s.summary(sandbox) is .None { return }
+    let (errand, turn) = s.link.start()
+    Tasks.start(core, .Link { errand, turn, sandbox: sandbox.clone() })
+}
+
+/// The app came into sight or left it. The open sandbox's link runs only in sight: a connected stream counts as present, and a present
+/// member is not notified.
+fn visible(core: Core, on: bool, errand: mobile.net.Errand) needs { Means } {
+    let away: bool = Shared.with_mutex(core.state) { mut s => seen(core, mut s, on) }
+    if away { reconnected(core) }
+    Shared.with_mutex(core.state) { mut s =>
+        follow_others(core, mut s)
+        if on { counts_in_sight(core, mut s) }
+    }
+    if !on { return }
+    let next: Option<str> = Shared.with_mutex(core.state) { mut s => if s.link.is_held() { .None } else { s.open.clone() } }
+    if next is .Some(next) { open(core, next, errand) }
+}
+
+/// Notes it, and says whether the app is back after long enough for its connections to be dead.
+priv fn seen(core: Core, mut s: State, on: bool) -> bool needs { std.sys.Clock } {
+    let before = s.left
+    s.visible = .Some(on)
+    if !on {
+        s.link.end()
+        if before is .None { s.left = .Some(now()) }
+        return false
+    }
+    s.left = .None
+    if before is .Some(left) { (now().at - left.at).to_f64() * 1_000_000.0 >= core.pace.away.to_f64() } else { false }
+}
+
+/// The phone may have slept or changed networks: the connections it kept look alive and are not. They are closed, and every conversation
+/// is followed afresh, on the rows it has.
+priv fn reconnected(core: Core) needs { Means } {
+    fetch.Http.forget()
+    let open: Option<str> = Shared.with_mutex(core.state) { mut s => s.open.clone() }
+    let .Some(sandbox) = open else { return }
+    let rooms = Shared.with_mutex(core.rooms) { mut rooms => rooms.follow_afresh() }
+    rooms.drain_with { move room => Tasks.start(core, .Follow { room, sandbox: sandbox.clone(), again: true }) }
+}

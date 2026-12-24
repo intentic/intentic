@@ -1,0 +1,110 @@
+/// SCTP packets and their chunks (RFC 9260, 3), with what RFC 3758 and RFC 6525 add. Here they are only cut apart and put
+/// together. What they mean is for `rtc.sctp.Association`.
+namespace rtc.sctp
+
+/// What a packet has. A datagram gets DTLS's 37 bytes on top.
+pub const PACKET_MAX: u64 = 1150
+priv const HEADER: u64 = 12
+priv const DATA_HEADER: u64 = 16
+/// The most a DATA chunk carries, so that it fills a packet and needs no padding.
+priv const PIECE_MAX: u64 = 1120
+priv const PORT: u16 = 5000
+
+priv const DATA: u8 = 0
+priv const INIT: u8 = 1
+priv const INIT_ACK: u8 = 2
+priv const SACK: u8 = 3
+priv const HEARTBEAT: u8 = 4
+priv const HEARTBEAT_ACK: u8 = 5
+priv const ABORT: u8 = 6
+priv const SHUTDOWN: u8 = 7
+priv const SHUTDOWN_ACK: u8 = 8
+priv const COOKIE_ECHO: u8 = 10
+priv const COOKIE_ACK: u8 = 11
+priv const SHUTDOWN_COMPLETE: u8 = 14
+priv const RECONFIG: u8 = 130
+priv const FORWARD_TSN: u8 = 192
+
+priv const PARAMETER_COOKIE: u16 = 7
+priv const PARAMETER_EXTENSIONS: u16 = 0x8008
+priv const PARAMETER_FORWARD_TSN: u16 = 0xc000
+priv const PARAMETER_RESET_OUTGOING: u16 = 13
+priv const PARAMETER_RESET_INCOMING: u16 = 14
+priv const PARAMETER_RESET_ALL: u16 = 15
+priv const PARAMETER_RESPONSE: u16 = 16
+
+/// Where a chunk or a parameter lies in what holds it: its body, without the padding.
+@derive(Copy)
+priv struct Part { kind: u16, flags: u8, from: u64, to: u64 }
+
+/// The chunks of a packet. None for one whose checksum is wrong. What comes after a chunk that does not fit is left out.
+priv fn chunks_of(packet: [u8]) -> Option<Vec<Part>> {
+    if packet.len() < HEADER { return .None }
+    if checksum(packet) != std.bytes.load_u32_le(packet, 8) { return .None }
+    let out: Vec<Part> = []
+    let at = HEADER
+    while at + 4 <= packet.len() {
+        let len = std.bytes.load_u16_be(packet, at + 2).to_u64()
+        if len < 4 || at + len > packet.len() { break }
+        out.push(Part { kind: packet[at].to_u16(), flags: packet[at + 1], from: at + 4, to: at + len })
+        at += (len + 3) / 4 * 4
+    }
+    .Some(out)
+}
+
+/// The parameters in a chunk's body from `from` on.
+priv fn parameters_of(packet: [u8], from: u64, to: u64) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let at = from
+    while at + 4 <= to {
+        let len = std.bytes.load_u16_be(packet, at + 2).to_u64()
+        if len < 4 || at + len > to { break }
+        out.push(Part { kind: std.bytes.load_u16_be(packet, at), flags: 0, from: at + 4, to: at + len })
+        at += (len + 3) / 4 * 4
+    }
+    out
+}
+
+/// CRC-32C over the packet, with zeros where it stands itself.
+priv fn checksum(packet: [u8]) -> u32 {
+    let crc = std.hash.crc32c(packet[..8])
+    crc = std.hash.crc32c_from(crc, [0, 0, 0, 0])
+    std.hash.crc32c_from(crc, packet[12..])
+}
+
+priv fn start_packet(tag: u32) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(PACKET_MAX + 64)
+    out.push_u16_be(PORT)
+    out.push_u16_be(PORT)
+    out.push_u32_be(tag)
+    out.push_u32_be(0)
+    out
+}
+
+priv fn finish_packet(mut out: std.bytes.Bytes) { out.put_u32_le(8, checksum(out)) }
+
+/// Appends the header of a chunk, or of a parameter where `kind` has 16 bits, and answers where it begins.
+priv fn begin_chunk(mut out: std.bytes.Bytes, kind: u8, flags: u8) -> u64 {
+    out.push_byte(kind)
+    out.push_byte(flags)
+    out.push_u16_be(0)
+    out.len() - 4
+}
+
+priv fn begin_parameter(mut out: std.bytes.Bytes, kind: u16) -> u64 {
+    out.push_u16_be(kind)
+    out.push_u16_be(0)
+    out.len() - 4
+}
+
+/// Says how long it is, and pads to a multiple of 4, which does not count.
+priv fn end_part(mut out: std.bytes.Bytes, at: u64) {
+    out.put_u16_be(at + 2, (out.len() - at).to_u16())
+    while (out.len() - at) % 4 != 0 { out.push_byte(0) }
+}
+
+/// The full number whose last 32 bits are `low`, nearest to `near`.
+priv fn extend(near: u64, low: u32) -> u64 {
+    let full = near.to_i64() + low.wrapping_sub(near.to_u32()).to_i32().to_i64()
+    if full < 0 { low.to_u64() } else { full.to_u64() }
+}

@@ -1,0 +1,86 @@
+/// The daemon the engine does not run, up beside the one it does (engine/rootfs/side) for as long as it is needed: to
+/// carry sandboxes from one to the other, and to clear away what was left behind. Nothing it holds starts, and it answers
+/// on a port of its own that nothing else on this PC looks at.
+namespace ic.engine.beside
+
+const PATH: str = "/usr/local/bin/intentic-engine-side"
+
+/// How long it has to answer: containerd and an index to read, on a disk the sandboxes are using.
+const START_WAIT: std.time.Duration = std.time.seconds(90)
+
+/// How long it has to end. Nothing runs on it but what this ic started there: a daemon's own few seconds, with room for a
+/// busy disk.
+const END_WAIT: u64 = 90
+
+/// A daemon that is up beside the engine's own, and answers at `target`.
+pub linear struct Side {
+    target: ic.docker.Target
+    process: bounded.Running
+}
+
+pub fn open(daemon: ic.engine.daemon.Daemon) -> Side needs { ic.Device } fails { ic.Fail } {
+    let record = ic.engine.running.installed_record()?
+    ic.engine.distro.write(record.distro, PATH, ic.engine.rootfs.side())?
+    let port = ic.engine.installing.any_free_port()?
+    let line: Vec<str> = [
+        "-d", record.distro.clone(), "-u", "root", "--exec", "$PATH", daemon.id(), daemon.data(), "$port",
+    ]
+    let asked = bounded.cmd("wsl.exe", line)
+    asked.cwd = std.sys.Env.var("SystemRoot") ?? ""
+    let streams = bounded.Streams { stdin: .Writer, stdout: .Nothing, stderr: .Reader }
+    let side = try { bounded.Programs.start(asked, streams)? } catch { e => fail ic.Fail { said: e.said() } }
+    errdefer end(move side)
+    let env = ic.docker.EngineEnv {
+        host: "tcp://127.0.0.1:$port",
+        pipe: .None,
+        ..ic.engine.env_of(record)
+    }
+    let target: ic.docker.Target = .Intentic { env }
+    wait_until_up(mut side, daemon, target)?
+    Side { target, process: move side }
+}
+
+/// Ends it. It has ended when this returns, since the engine may change to it next.
+pub fn Side.close(move side: Side) needs { bounded.Programs } {
+    let Side { target: _, process } = move side
+    end(move process)
+}
+
+priv fn wait_until_up(mut side: bounded.Running, daemon: ic.engine.daemon.Daemon, target: ic.docker.Target)
+    needs { ic.docker.Cli, std.sys.Clock } fails { ic.Fail }
+{
+    let said: Vec<u8> = []
+    let deadline = std.sys.Clock.now() + START_WAIT.ns.to_u64()
+    // Nothing on this side is told when a daemon inside the distro answers on its port.
+    // allow(product-polling): see above, until a deadline, once for each change of daemon.
+    while std.sys.Clock.now() < deadline {
+        match bounded.Programs.next(mut side, std.time.nanos(0)) {
+            .Err { bytes } => said.push_bytes(bytes),
+            .Exited { .. } => {
+                let why = ic.engine.distro.nonempty(bounded.wsl_text(said), "it ended without a word").trim()
+                fail ic.Fail { said: "${daemon.id()} did not start beside the engine: $why" }
+            },
+            _ => {
+                if ic.docker.engine_on(target, std.time.seconds(5)).up() { return }
+                std.sys.Clock.sleep(std.time.millis(300))
+            },
+        }
+    }
+    fail ic.Fail {
+        said: "${daemon.id()} did not answer beside the engine within ${ic.util.seconds(START_WAIT)} seconds (/var/log/intentic-side.log in its distro).",
+    }
+}
+
+/// Its input closing ends it, in order. One that does not end is ended.
+priv fn end(move side: bounded.Running) needs { bounded.Programs } {
+    bounded.Programs.close_input(mut side)
+    let waited: u64 = 0
+    while waited < END_WAIT {
+        match bounded.Programs.next(mut side, std.time.seconds(1)) {
+            .Exited { .. } => break,
+            .Quiet => waited += 1,
+            _ => (),
+        }
+    }
+    bounded.Programs.finish(move side)
+}

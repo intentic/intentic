@@ -1,0 +1,125 @@
+/// What a sandbox asks for on the camera routes, read off its query and body as `schemas/device-camera.ts` has them, and the
+/// camera it names.
+namespace remoted.camera.asking
+
+/// The id of whichever colour camera the system lists first.
+const DEFAULT: str = "default"
+
+/// JPEG's quality for a frame remoted encodes, when none is asked.
+const QUALITY_DEFAULT: u8 = 80
+
+/// A request refused with 400 or 404.
+@derive(Eq, Show)
+pub struct Bad { pub status: u16, pub words: str, pub control: Option<str> = Option.None }
+
+pub fn Bad.value(b: Bad) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = [("error", .Str(b.words.clone()))]
+    if b.control is .Some(control) { fields.push(("control", .Str(control.clone()))) }
+    jsonx.object(fields)
+}
+
+/// What a stream or a snapshot asked for.
+@derive(Eq, Show)
+pub struct Query { pub camera: str, pub asked: remoted.camera.Asked, pub quality: u8 }
+
+/// The camera a query names.
+pub fn camera_of(query: str) -> std.Result<str, Bad> {
+    let id: str = remoted.http.param(query, "camera") ?? ""
+    if id == DEFAULT || remoted.audio.endpoint.is_one(id) { return .Ok(id) }
+    .Err(Bad { status: 404, words: "no such camera: `default` or a camera's id, as /camera/list says" })
+}
+
+pub fn read(query: str) -> std.Result<Query, Bad> {
+    let camera: str = match camera_of(query) {
+        .Ok(id) => id.clone(),
+        .Err(bad) => return .Err(bad.clone()),
+    }
+    let asked: remoted.camera.Asked = remoted.camera.Asked {}
+    if remoted.http.param(query, "fps") is .Some(text) {
+        let fps: Option<f64> = try std.num.parse_f64(plain(text))
+        if fps is .None || !((fps ?? 0.0) > 0.0 && (fps ?? 0.0) <= 1000.0) { return refuse("fps is a positive number, not ${std.text.fmt_quoted(text)}") }
+        asked.fps = fps
+    }
+    let quality: u8 = QUALITY_DEFAULT
+    if remoted.http.param(query, "quality") is .Some(text) {
+        let said: Option<u32> = try std.num.parse_u32(plain(text))
+        if said is .Some(value) && value >= 1 && value <= 100 { quality = value.to_u8() } else {
+            return refuse("quality is 1 to 100, not ${std.text.fmt_quoted(text)}")
+        }
+    }
+    for name in ["width", "height"] {
+        let .Some(text) = remoted.http.param(query, name) else { continue }
+        let said: Option<u32> = try std.num.parse_u32(plain(text))
+        if said is .None || said == .Some(0) || (said ?? 0) > 16_384 { return refuse("$name is a whole number of pixels, not ${std.text.fmt_quoted(text)}") }
+        if name == "width" { asked.width = said } else { asked.height = said }
+    }
+    .Ok(Query { camera, asked, quality })
+}
+
+priv fn refuse(words: str) -> std.Result<Query, Bad> { .Err(Bad { status: 400, words: words.clone() }) }
+
+/// A number may begin with a plus.
+priv fn plain(text: str) -> str { if text.len() > 1 && text.starts_with("+") && text.byte(1) != '-' && text.byte(1) != '+' { text[1..].clone() } else { text.clone() } }
+
+/// A control set's body: the settings in the order given, which is the order they are applied in.
+@derive(jsonx.Json)
+priv struct Body { set: Ordered }
+
+priv struct Ordered { entries: Vec<(str, std.json.Value)> }
+
+impl jsonx.Json for Ordered {
+    fn read(mut r: jsonx.Reader, src: [u8]) -> Ordered fails { jsonx.Bad } {
+        let entries: Vec<(str, std.json.Value)> = []
+        let o: jsonx.Open = r.open_object(src)?
+        while r.next(src, mut o)? {
+            let key: str = r.key(src)
+            entries.push((key, jsonx.Json.read<std.json.Value>(mut r, src)?))
+        }
+        Ordered { entries }
+    }
+    fn write(_x: Ordered, mut out: std.bytes.Bytes) { out.push_str("{}") }
+}
+
+/// Whether `id` is a control's id as the contract has them: `^[a-z][a-z0-9-]{0,47}$`.
+priv fn is_control(id: str) -> bool {
+    if id.is_empty() || id.len() > 48 || id.byte(0) < 'a' || id.byte(0) > 'z' { return false }
+    for i in 0..id.len() {
+        let byte: u8 = id.byte(i)
+        if !(byte >= 'a' && byte <= 'z') && !(byte >= '0' && byte <= '9') && byte != '-' { return false }
+    }
+    true
+}
+
+/// A set's body: each control a whole number or `"auto"`, or the 400 that names the one it could not read.
+pub fn settings(body: [u8]) -> std.Result<Vec<remoted.camera.Change>, Bad> {
+    let decoded: std.Result<Body, jsonx.Bad> = try jsonx.decode<Body>(body)
+    let set: Body = match decoded {
+        .Ok(set) => set,
+        .Err(bad) => return .Err(Bad { status: 400, words: "the body is {\"set\": {<control>: <value> | \"auto\"}}: ${bad.describe(body)}" }),
+    }
+    let changes: Vec<remoted.camera.Change> = []
+    for entry in set.set.entries {
+        let id: str = entry.0.clone()
+        if !is_control(id) { return .Err(Bad { status: 400, words: "${std.text.fmt_quoted(id)} is not a control id", control: .Some(id) }) }
+        let to: remoted.camera.Setting = if entry.1 == .Str("auto") { .Auto } else if entry.1.as_i64() is .Some(value) { .Value(value) } else {
+            return .Err(Bad { status: 400, words: "$id is set to a whole number or \"auto\", not ${jsonx.encode(entry.1)}", control: .Some(id) })
+        }
+        changes.push(remoted.camera.Change { id, to })
+    }
+    .Ok(changes)
+}
+
+/// The camera an id names now: `default` is the first colour camera that can be opened.
+pub fn resolve(listed: [remoted.camera.Listed], id: str) -> remoted.camera.Listed fails { remoted.camera.Refused } {
+    let best: Option<u64> = .None
+    for i in 0..listed.len() {
+        let is_it: bool = if id == DEFAULT { listed[i].kind is .Color } else { listed[i].id == id }
+        if is_it && (best is .None || (id == DEFAULT && listed[i].available && !listed[best ?? 0].available)) { best = .Some(i) }
+    }
+    let .Some(at) = best else {
+        fail .NoSuch { words: if id == DEFAULT { "this computer has no colour camera" } else { "this computer has no camera $id now (unplugged?)" } }
+    }
+    let camera: remoted.camera.Listed = listed[at].clone()
+    if !camera.available { fail .Unavailable { words: camera.reason.clone() ?? "${camera.label} cannot be opened now" } }
+    camera
+}

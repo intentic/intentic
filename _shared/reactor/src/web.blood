@@ -1,0 +1,130 @@
+/// HTTP/1.1 on a stream. The stream keeps its name and becomes one exchange after another: its input is the body that
+/// comes, its output the body that goes.
+namespace reactor
+
+/// Serves HTTP on the stream from here on: each request comes as `Request` and waits for `respond` or `reply`.
+pub fn Loop.serve_http<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, options: http1.ServerOptions) {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].pile[0].serve_http(options, l.now)
+    l.begin(k)
+}
+
+/// Speaks HTTP to the server at the other end: one `ask` at a time.
+pub fn Loop.speak_http<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, limits: http1.Limits) {
+    let .Some(k) = l.find(stream) else { return }
+    l.entries[k].pile[0].speak_http(limits)
+    l.begin(k)
+}
+
+/// What the program knows of the stream starts over: it has a new top.
+fn Loop.begin<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    l.entries[k].told = 0
+    l.entries[k].told_end = false
+    l.entries[k].short = false
+    l.queue_up(k)
+}
+
+/// Asks the server. False when it cannot: another exchange is under way, or the connection has ended, which a connection
+/// taken from a pool may have done just now. A body announced by `request.body` is written to the stream, up to `finish`.
+pub fn Loop.ask<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, request: http1.Request) -> bool {
+    let .Some(k) = l.find(stream) else { return false }
+    let at: u64 = l.entries[k].pile[0].top()
+    if l.entries[k].pile[0].layers[at].kind is .Exchange { return l.ask_inside(k, request) }
+    if !(l.entries[k].pile[0].layers[at].kind is .HttpClient) { return false }
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    let asked: bool = http1.Client.ask(
+        mut l.entries[k].pile[0].layers[at].client[0], mut below, mut l.entries[k].pile[0].layers[at].duplex, request,
+    )
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    if asked { l.begin(k) }
+    asked
+}
+
+/// Whether the stream can carry a request now.
+pub fn Loop.is_idle<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> bool {
+    let .Some(k) = l.find(stream) else { return false }
+    let at: u64 = l.entries[k].pile[0].top()
+    match l.entries[k].pile[0].layers[at].kind {
+        .HttpClient => l.entries[k].pile[0].layers[at].client[0].is_idle(),
+        .Exchange => l.entries[k].pile[0].layers[at].exchange[0].is_unasked(),
+        .Port | .Outside | .HttpServer | .Tls | .WebSocket | .Mux | .Muxed | .HttpChoice | .Http2 => false,
+    }
+}
+
+/// Answers the request at hand. Its body is then written to the stream, or piped into it, up to `finish`; an answer that
+/// can have none (`.Empty`, 204, 304, to HEAD) is complete by itself. False when there is nothing to answer, because the
+/// client has left.
+pub fn Loop.respond<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, response: http1.Response) -> bool {
+    let .Some(k) = l.find(stream) else { return false }
+    let at: u64 = l.entries[k].pile[0].top()
+    if l.entries[k].pile[0].layers[at].kind is .Exchange { return l.respond_inside(k, response) }
+    if !(l.entries[k].pile[0].layers[at].kind is .HttpServer) { return false }
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    let answered: http1.Answered = http1.Server.respond(mut l.entries[k].pile[0].layers[at].server[0], mut below, response, l.date)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    match answered {
+        .Ignored => return false,
+        .Interim | .Open => (),
+        .Whole => l.entries[k].pile[0].layers[at].duplex.finish(),
+        .Upgraded => {
+            l.entries[k].pile[0].shed()
+            l.begin(k)
+        },
+    }
+    l.queue_up(k)
+    true
+}
+
+/// Answers with a body that is all here.
+pub fn Loop.reply<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream, move response: http1.Response, body: [u8]) -> bool {
+    response.body = .Sized { bytes: body.len() }
+    if !l.respond(stream, response) { return false }
+    let .Some(k) = l.find(stream) else { return false }
+    let at: u64 = l.entries[k].pile[0].top()
+    if l.entries[k].pile[0].layers[at].duplex.went is .Open {
+        l.entries[k].pile[0].layers[at].duplex.output.push(body)
+        l.entries[k].pile[0].layers[at].duplex.finish()
+    }
+    true
+}
+
+/// Takes no further request on this connection: it ends after the answer at hand, or now when it is between two. Of HTTP/2
+/// it is the whole connection that ends so, also when one of its exchanges is named, and the ones under way are all still
+/// answered.
+pub fn Loop.retire<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, stream: Stream) {
+    let .Some(k) = l.find(l.connection_of(stream)) else { return }
+    let at: u64 = l.entries[k].pile[0].top()
+    if l.entries[k].pile[0].layers[at].kind is .Http2 {
+        l.retire_http2(k, at)
+        return
+    }
+    // A client that has said nothing yet hears nothing either.
+    if l.entries[k].pile[0].layers[at].kind is .HttpChoice { l.entries[k].pile[0].choose_first(at) }
+    if !(l.entries[k].pile[0].layers[at].kind is .HttpServer) { return }
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    http1.Server.retire(mut l.entries[k].pile[0].layers[at].server[0], mut below, mut l.entries[k].pile[0].layers[at].duplex)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.queue_up(k)
+}
+
+/// A client that waits to hear whether its body is wanted hears it once the program has seen the request and not refused.
+fn Loop.proceed<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, k: u64) {
+    let at: u64 = l.entries[k].pile[0].top()
+    if l.entries[k].pile[0].layers[at].kind is .Exchange {
+        l.proceed_inside(k)
+        return
+    }
+    if !(l.entries[k].pile[0].layers[at].kind is .HttpServer) { return }
+    let below: Duplex = std.mem.replace(mut l.entries[k].pile[0].layers[at - 1].duplex, Duplex.new())
+    http1.Server.proceed(mut l.entries[k].pile[0].layers[at].server[0], mut below)
+    l.entries[k].pile[0].layers[at - 1].duplex = move below
+    l.queue_up(k)
+}
+
+/// Keeps the `date` of answers current: written once a second at most.
+fn Loop.tell_date<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>) needs { System } {
+    let second: u64 = l.now / 1_000_000_000
+    if second == l.date_second && l.date.len() > 0 { return }
+    l.date_second = second
+    l.date = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%a, %d %b %Y %H:%M:%S GMT")
+}

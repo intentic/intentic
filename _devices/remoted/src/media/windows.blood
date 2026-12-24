@@ -1,0 +1,193 @@
+/// Windows' screens: cast-win. Every monitor attached to the desktop is a screen, captured with DXGI Desktop Duplication (GDI
+/// where Windows refuses it), encoded by the first of NVENC, Media Foundation's hardware encoder and openh264 that passes its
+/// self-test on that monitor's GPU, typed into with SendInput, its clipboard both ways, and the computer's sound through WASAPI
+/// loopback, Opus-encoded.
+///
+/// Where the lock screen and admin prompts service is installed (`remoted.service`), each screen is duplicated and typed into
+/// by its SYSTEM helper whenever this process reaches it, so the sign-in screen, UAC prompts and Ctrl+Alt+Del are seen and
+/// answered; without it, a secure desktop shows a placeholder saying why. `/info`'s `screen` says which (`secureDesktop`), what
+/// Windows says about the session now (`session`: locked, the input desktop, the display's power), and each running screen's
+/// capture status; `/stats` carries the same status per screen.
+namespace remoted.media.windows
+
+const HERE: str = "remoted::media::windows"
+
+const NO_DISPLAY: str = "Windows has no active display. A virtual display lets remoted show the desktop with the lid closed."
+
+/// The computer's sound on a screen's socket, in bits per second.
+priv const SOUND_BITRATE: i32 = 128_000
+
+/// What Windows' screens take.
+pub bundle System = {
+    remoted.media.windows.Seeing, remoted.media.windows.Showing, remoted.service.windows.Native, remoted.service.windows.Switchboard,
+    cast.win.helper.Link, terminals.Native, std.sys.Fs, std.sys.Process,
+}
+
+/// The monitors and their encoders.
+bundle Seeing = {
+    cast.win.displays.Displays, cast.win.session.Desk, cast.win.select.Tested, cast.win.gpu.Gpus, cast.win.mft.Transform, cast.nvenc.Driver,
+    cast.win.words.Words, std.sys.Clock, std.Log,
+}
+
+/// A monitor's picture, its input and its sound.
+bundle Showing = {
+    cast.win.duplicate.Duplication, cast.win.placeholder.Painter, cast.win.gdi.Shots, cast.win.helper.Helper, cast.win.input.Keyboard,
+    cast.win.clipboard.Board, cast.win.sound.Wasapi, cast.audio.Opus, cast.openh264.Native, std.sys.Net, std.sys.Poll, std.tasks.Tasks,
+}
+
+/// What Windows' screens are shown by, read before there are tasks.
+pub struct Settings {
+    pub encoding: cast.win.select.Settings
+    /// The service's folder.
+    pub home: str
+    /// Where the service is, for the helper; None when its screens are not wanted.
+    pub helper: Option<remoted.service.windows.Place>
+    pub cores: u64
+}
+
+pub fn Settings.of_environment(cores: u64) -> Settings needs { remoted.service.windows.Native, std.sys.Env } {
+    Settings {
+        encoding: cast.win.select.Settings.of_environment(), home: remoted.service.windows.place().home, helper: remoted.service.windows.place_for_screens(), cores,
+    }
+}
+
+/// The service as `/info` reports it: whether it is installed and runs, and whether this process reaches its helper now.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct SecureDesktop {
+    connected: bool
+    @jsonx.Json(omit: true)
+    helper_version: Option<str>
+    @jsonx.Json(flatten: true)
+    service: remoted.service.windows.ServiceStatus
+}
+
+/// How each screen that was opened makes its picture, by its monitor.
+priv struct Held { monitor: str, status: cast.win.session.CaptureStatus }
+
+pub layer Windows(settings: Settings): remoted.media.Platform needs { System } {
+    // Each monitor's encoder as its self-tests chose it.
+    let chosen: std.sync.Mutex<Vec<(str, str)>> = std.sync.Mutex.new<Vec<(str, str)>>([])
+    let statuses: std.sync.Mutex<Vec<Held>> = std.sync.Mutex.new<Vec<Held>>([])
+    // As the last look found it.
+    let service: std.sync.Mutex<remoted.service.windows.ServiceStatus> =
+        std.sync.Mutex.new<remoted.service.windows.ServiceStatus>(remoted.service.windows.ServiceStatus { installed: false })
+
+    fn look() -> remoted.media.Seen {
+        let monitors: Vec<remoted.media.Monitor> = [monitor_of(d) for d in cast.win.displays.all()]
+        let status: remoted.service.windows.ServiceStatus = remoted.service.windows.service_status(settings.home, false)
+        service.with({ mut held => held = status.clone() })
+        let how: Vec<(str, std.json.Value)> = [("audio", .Bool(true)), ("mode", .Str("dxgi"))]
+        if monitors.is_empty() { how.push(("reason", .Str(NO_DISPLAY))) }
+        remoted.media.Seen { monitors, how }
+    }
+
+    fn encoders() -> remoted.media.Picked {
+        let labels: Vec<str> = []
+        for d in cast.win.displays.all() {
+            let label: str = cast.win.select.choose(d, settings.encoding).label.clone()
+            remoted.log.info(HERE, "${d.name} (${d.id}): $label")
+            chosen.with({ mut all => all.push((d.id.clone(), label.clone())) })
+            if !labels.contains(label) { labels.push(label) }
+        }
+        let software: str = cast.encoder.Kind.Openh264.name()
+        if !labels.contains(software) { labels.push(software) }
+        // A screen's own are chosen as it opens, the monitor having a GPU of its own.
+        remoted.media.Picked { kinds: [.Openh264], notes: [(label.clone(), "ok") for label in labels] }
+    }
+
+    fn show(stage: remoted.media.Stage) fails { remoted.media.Unshown } {
+        let made: std.Result<cast.win.screen.Ready, cast.win.bell.Failed> = try cast.win.screen.prepare(stage.monitor, stage.video, settings.encoding)
+        let ready: cast.win.screen.Ready = match made {
+            .Ok(r) => r.clone(),
+            .Err(e) => fail .Because { why: e.why.clone() },
+        }
+        stage.scene.hub.state.with({ mut s => s.scale = ready.display.scale })
+        let poller: std.sys.Poller = stage.poller()?
+        let ended: std.Result<(), cast.video.VideoError> = .Ok(())
+        provide { Told(stage.monitor, ready.display.name, statuses), cast.convert.Convert.Portable } {
+            scope {
+                let hearing = fork { hear(stage.scene.hub) }
+                ended = try cast.win.screen.show(ready, settings.encoding, stage.scene.hub, stage.scene.input, mut poller)
+                hearing.join_ok()
+            }
+        }
+        remoted.media.close_poller(move poller)
+        stage.outcome(ended)?
+    }
+
+    fn now() -> Vec<(str, std.json.Value)> {
+        let captured: Vec<(str, std.json.Value)> = statuses.with({ mut all => [(h.monitor.clone(), jsonx.to_value(h.status)) for h in all] })
+        let encoders: Vec<std.json.Value> = chosen.with({ mut all =>
+            [jsonx.object([("encoder", .Str(label.clone())), ("monitor", .Str(id.clone()))]) for (id, label) in all]
+        })
+        let version: Option<str> = remoted.service.windows.Switchboard.version()
+        let secure: SecureDesktop = SecureDesktop {
+            connected: version is .Some(_), helper_version: version, service: service.with({ mut held => held.clone() }),
+        }
+        [
+            ("capture", jsonx.object(captured)), ("encoders", jsonx.to_value(encoders)), ("secureDesktop", jsonx.to_value(secure)),
+            ("session", jsonx.to_value(cast.win.session.Desk.state())),
+        ]
+    }
+
+    /// The helper, for as long as there are screens.
+    fn keep() { remoted.service.windows.keep_helper(settings.helper) }
+
+    fn leave() { remoted.service.windows.Switchboard.end() }
+
+    fn capture(monitor: str) -> Option<std.json.Value> {
+        statuses.with({ mut all =>
+            for h in all { if h.monitor == monitor { return .Some(jsonx.to_value(h.status)) } }
+            .None
+        })
+    }
+
+    fn sound() -> Option<browser_wire.MediaAudio> { .Some(cast.audio.format()) }
+
+    fn cores() -> u64 { settings.cores }
+
+    fn types_key(key: str, code: Option<str>) -> bool { cast.win.keys.types(key, code) }
+}
+
+fn monitor_of(d: cast.win.displays.Display) -> remoted.media.Monitor {
+    remoted.media.Monitor {
+        id: d.id.clone(), name: d.name.clone(), x: d.rect.left, y: d.rect.top, width: d.width(), height: d.height(), scale: d.scale,
+        primary: d.primary,
+    }
+}
+
+/// What the computer plays, until the hub is stopped.
+priv fn hear(hub: cast.hub.Hub) needs { Showing, cast.win.words.Words, std.sys.Clock, std.Log } {
+    provide { cast.win.sound.Source(.Output { device: .None }, cast.win.sound.BACKLOG_MS) } { cast.audio.run(hub, SOUND_BITRATE) }
+}
+
+/// One screen's status, logged each time it changes. It is kept once the screen has ended.
+priv layer Told(monitor: str, name: str, statuses: std.sync.Mutex<Vec<Held>>): cast.win.session.Status needs { std.sys.Clock, std.Log } {
+    let began: u64 = begin(monitor, statuses)
+
+    fn now() -> cast.win.session.CaptureStatus {
+        statuses.with({ mut all =>
+            for h in all { if h.monitor == monitor { return h.status.clone() } }
+            cast.win.session.CaptureStatus.of("dxgi", began)
+        })
+    }
+
+    fn say(next: cast.win.session.CaptureStatus) {
+        let is_other: bool = statuses.with({ mut all =>
+            for i in 0..all.len() { if all[i].monitor == monitor { return all[i].status.report(next.clone()) } }
+            false
+        })
+        if is_other { std.Log.info(next.line(name)) }
+    }
+}
+
+/// A screen that opens is duplicated until it says otherwise. When that was, in milliseconds since 1970.
+priv fn begin(monitor: str, statuses: std.sync.Mutex<Vec<Held>>) -> u64 needs { std.sys.Clock } {
+    let now: u64 = remoted.token.now_ms()
+    statuses.with({ mut all =>
+        all.retain({ h => h.monitor != monitor })
+        all.push(Held { monitor: monitor.clone(), status: cast.win.session.CaptureStatus.of("dxgi", now) })
+    })
+    now
+}

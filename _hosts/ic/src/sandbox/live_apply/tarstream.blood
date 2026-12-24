@@ -1,0 +1,256 @@
+/// A TAR STREAM READ ONE ENTRY AT A TIME, every header block kept as it arrived.
+///
+/// Two archives pass through a live apply: `docker save`'s, whose entries are the image's blobs, and each new layer's,
+/// whose entries are the files it changes. Neither is ever unpacked here. The first is read to pick a few blobs out; the
+/// second is filtered ([[ic.sandbox.live_apply.whiteout]]) and passed on to `tar -x` inside the container byte for byte,
+/// so whatever the layer carries about a file (its owner, mode, times, extended attributes such as file capabilities, a
+/// hard link) reaches the container exactly as the image has it, without this reader having to understand any of it. All
+/// it reads is what it needs to decide: the path (ustar name and prefix, a PAX `path`, a GNU long name), the link target,
+/// the type and the size (octal, base-256, or a PAX `size` for a blob past 8 GiB).
+namespace ic.sandbox.live_apply.tarstream
+
+pub const BLOCK: u64 = 512
+
+/// What the headers in front of one entry may come to: a name, a few records.
+const EXTENDED: u64 = 16 * 1024 * 1024
+
+/// One entry: what was read of it, and every header block in front of its data (PAX and GNU long-name blocks included),
+/// verbatim.
+@derive(Eq, Show)
+pub struct Entry {
+    path: str
+    link: str
+    /// The main header's type flag (`0` file, `1` hard link, `2` symlink, `5` directory, `g` global PAX header…).
+    kind: u8
+    /// How many data bytes follow the headers, before their padding.
+    size: u64
+    headers: Vec<u8>
+}
+
+pub fn Entry.is_file(entry: Entry) -> bool { entry.kind == '0' || entry.kind == 0 || entry.kind == '7' }
+
+pub fn Entry.is_dir(entry: Entry) -> bool { entry.kind == '5' }
+
+/// Why a stream is no tar.
+@derive(Eq, Show)
+pub struct Bad { why: str }
+
+/// What a stream holds next.
+@derive(Eq, Show)
+pub enum Piece {
+    /// Nothing whole yet: more has to come in first.
+    More,
+    Entry { entry: Entry },
+    /// Some of the entry's data.
+    Data { bytes: Vec<u8> },
+    /// Some of the zeros that fill its last block.
+    Padding { bytes: Vec<u8> },
+    /// The archive is over; what comes after it is nobody's.
+    End,
+}
+
+priv enum Reading {
+    Header,
+    /// The data of an extended header of this kind, and how much of it.
+    Extended { kind: u8, size: u64 },
+    Entry { data: u64, padding: u64 },
+    Over,
+}
+
+/// What the extended headers read so far say of the entry after them.
+priv struct Said {
+    headers: Vec<u8> = []
+    long_name: Option<str> = .None
+    long_link: Option<str> = .None
+    records: Records = Records {}
+}
+
+/// A tar whose bytes are handed in as they arrive ([[Reader.feed]]) and taken out in pieces ([[Reader.next]]).
+pub struct Reader {
+    pending: Vec<u8> = []
+    /// How much of `pending` has been taken out.
+    at: u64 = 0
+    reading: Reading = Reading.Header
+    said: Said = Said {}
+}
+
+/// The zero bytes that pad `size` up to a whole block.
+pub fn padding(size: u64) -> u64 { (BLOCK - size % BLOCK) % BLOCK }
+
+/// The two zero blocks that end an archive.
+pub fn finish(mut out: Vec<u8>) { for _ in 0..BLOCK * 2 { out.push(0) } }
+
+pub fn Reader.feed(mut r: Reader, bytes: [u8]) {
+    // What was taken out goes first, so this never holds more than one header and what one read brought.
+    r.pending.drop_front(r.at)
+    r.at = 0
+    if !(r.reading is .Over) { r.pending.push_bytes(bytes) }
+}
+
+/// The next piece of the archive.
+pub fn Reader.next(mut r: Reader) -> Piece fails { Bad } {
+    while true {
+        let have = r.pending.len() - r.at
+        match r.reading.clone() {
+            .Over => return .End,
+            .Entry { data: 0, padding: 0 } => r.reading = .Header,
+            .Entry { data: 0, padding: left } => {
+                if have == 0 { return .More }
+                let count = std.num.min(have, left)
+                r.reading = .Entry { data: 0, padding: left - count }
+                return .Padding { bytes: r.take(count) }
+            },
+            .Entry { data: left, padding } => {
+                if have == 0 { return .More }
+                let count = std.num.min(have, left)
+                r.reading = .Entry { data: left - count, padding }
+                return .Data { bytes: r.take(count) }
+            },
+            .Extended { kind, size } => {
+                // Bounded when its header was read, so this sum is.
+                if have < size + padding(size) { return .More }
+                let data = r.take(size)
+                r.said.headers.push_bytes(data)
+                r.said.headers.push_bytes(r.take(padding(size)))
+                match kind {
+                    'x' => r.said.records.read(data),
+                    'L' => r.said.long_name = .Some(field(data)),
+                    _ => r.said.long_link = .Some(field(data)),
+                }
+                r.reading = .Header
+            },
+            .Header => {
+                if have < BLOCK { return .More }
+                let block = r.take(BLOCK)
+                if block.all({ b => b == 0 }) {
+                    if r.said.headers.len() > 0 { fail Bad { why: "an extended tar header with no entry after it" } }
+                    r.reading = .Over
+                    return .End
+                }
+                if r.entry_of(block)? is .Some(entry) { return .Entry { entry } }
+            },
+        }
+    }
+    .End
+}
+
+/// The stream is over: fails when it stopped inside something. An archive may end without its empty blocks.
+pub fn Reader.ended(r: Reader) fails { Bad } {
+    let have = r.pending.len() - r.at
+    let why = match r.reading {
+        .Over => return,
+        .Entry { data: 0, padding: 0 } | .Header => {
+            if have > 0 { "a tar stream that ends inside a header" } else if r.said.headers.len() > 0 { "a tar stream that ends after an extended header" } else { return }
+        },
+        .Entry { .. } | .Extended { .. } => "a tar stream that ends inside an entry",
+    }
+    fail Bad { why }
+}
+
+priv fn Reader.take(mut r: Reader, count: u64) -> Vec<u8> {
+    let part = r.pending.slice(r.at, r.at + count)
+    r.at += count
+    part
+}
+
+/// Reads one header block. `.None` for one that only says something of the entry after it.
+priv fn Reader.entry_of(mut r: Reader, block: Vec<u8>) -> Option<Entry> fails { Bad } {
+    if !checksum_ok(block) { fail Bad { why: "a tar header whose checksum is wrong" } }
+    let kind = block[156]
+    let size = number(block[124..136])?
+    r.said.headers.push_bytes(block)
+    if kind == 'x' || kind == 'L' || kind == 'K' {
+        if size > EXTENDED || r.said.headers.len() > EXTENDED { fail Bad { why: "an extended tar header past 16 MiB" } }
+        r.reading = .Extended { kind, size }
+        return .None
+    }
+    let said = std.mem.replace(mut r.said, Said {})
+    // POSIX ustar splits a long name over `prefix` and `name`; the old GNU format keeps other fields there.
+    let posix = block[257..263] == b"ustar\0"
+    let name = field(block[0..100])
+    let prefix = if posix { field(block[345..500]) } else { "" }
+    let entry = Entry {
+        path: said.records.path ?? said.long_name ?? (if prefix.len() == 0 { name } else { "$prefix/$name" }),
+        link: said.records.link ?? said.long_link ?? field(block[157..257]),
+        kind,
+        size: said.records.size ?? size,
+        headers: said.headers.clone(),
+    }
+    if entry.size > std.u64.MAX - BLOCK { fail Bad { why: "a tar size past 64 bits" } }
+    r.reading = .Entry { data: entry.size, padding: padding(entry.size) }
+    .Some(entry)
+}
+
+/// A NUL-terminated header field as text.
+priv fn field(bytes: [u8]) -> str {
+    let end = bytes.find_index({ b => b == 0 }) ?? bytes.len()
+    std.text.from_utf8_lossy(bytes[..end])
+}
+
+/// A numeric header field: octal digits (space or NUL ended), or base-256 when its first byte has the high bit set.
+fn number(bytes: [u8]) -> u64 fails { Bad } {
+    let value = 0u64
+    if bytes.len() > 0 && bytes[0] & 0x80 != 0 {
+        value = (bytes[0] & 0x7f).to_u64()
+        for byte in bytes[1..] {
+            if value > std.u64.MAX >> 8 { fail Bad { why: "a tar size past 64 bits" } }
+            value = value << 8 | byte.to_u64()
+        }
+        return value
+    }
+    let digits = field(bytes).trim_bytes({ b => b == ' ' })
+    for digit in std.bytes.of_str(digits) {
+        if digit < '0' || digit > '7' || value > std.u64.MAX >> 3 {
+            fail Bad { why: "a tar number that is not octal: ${std.text.fmt_quoted(digits)}" }
+        }
+        value = value << 3 | (digit - '0').to_u64()
+    }
+    value
+}
+
+/// Whether the header's checksum is right, by either of the two sums tar writers have used.
+priv fn checksum_ok(block: Vec<u8>) -> bool {
+    let .Ok(said) = try number(block[148..156]) else { return false }
+    let unsigned = 0u64
+    let high = 0u64
+    for at in 0..BLOCK {
+        let byte = if at >= 148 && at < 156 { ' ' } else { block[at] }
+        unsigned += byte.to_u64()
+        if byte >= 128 { high += 256 }
+    }
+    // The signed sum counts a byte with its high bit set as 256 less.
+    said == unsigned || (unsigned >= high && said == unsigned - high)
+}
+
+/// The `path`, `linkpath` and `size` records of PAX extended headers.
+@derive(Eq, Show)
+struct Records {
+    path: Option<str> = .None
+    link: Option<str> = .None
+    size: Option<u64> = .None
+}
+
+/// Reads one header's records over what earlier ones said. A record that does not measure up ends the reading.
+fn Records.read(mut records: Records, data: [u8]) {
+    let from = 0u64
+    while from < data.len() {
+        let rest = data[from..]
+        let .Some(space) = rest.find_index({ b => b == ' ' }) else { return }
+        let .Some(length) = ic.util.number(std.text.from_utf8_lossy(rest[..space])) else { return }
+        if length <= space || length > rest.len() { return }
+        let to = if rest[length - 1] == '\n' { length - 1 } else { length }
+        if to > space {
+            let record = rest[space + 1..to]
+            if record.find_index({ b => b == '=' }) is .Some(eq) {
+                let value = std.text.from_utf8_lossy(record[eq + 1..])
+                match std.text.from_utf8_lossy(record[..eq]) {
+                    "path" => records.path = .Some(value),
+                    "linkpath" => records.link = .Some(value),
+                    "size" => if ic.util.number(value) is .Some(size) { records.size = .Some(size) },
+                    _ => (),
+                }
+            }
+        }
+        from += length
+    }
+}

@@ -1,0 +1,9 @@
+namespace ingress.edge
+
+test "a stream reaches only its session's host whatever target it writes" {
+    let absolute: reactor.http1.Request = reactor.http1.Request.new("GET", "https://sandbox-0123456789ab.sbx.test/system/terminal?x=1")
+    absolute.headers.append("host", b"sandbox-0123456789ab.sbx.test")
+    pin_to(mut absolute, "sandbox-abcdef012345.sbx.test")
+    assert absolute.target == "/system/terminal?x=1"
+    assert relay.host_of(absolute) == "sandbox-abcdef012345.sbx.test"
+}

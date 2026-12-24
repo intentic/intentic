@@ -1,0 +1,48 @@
+namespace mobile.bridge
+
+priv const MESSAGES: str = "_editor/android-app/app/src/main/kotlin/dev/intentic/app/core/Messages.kt"
+
+/// Where it differs, write the file again from [[kotlin]] and read what the app makes of the change.
+test "the app's types are the file these types write" {
+    provide { std.sys.Host } {
+        // A test runs in the workspace's root, where its paths start.
+        let kept: str = std.sys.Fs.read_text(MESSAGES) ?? ""
+        let made: str = kotlin()
+        let theirs: Vec<view str> = kept.split_views("\n")
+        let ours: Vec<view str> = made.split_views("\n")
+        for i in 0..std.num.min(ours.len(), theirs.len()) { assert ours[i] == theirs[i] }
+        assert ours.len() == theirs.len()
+    }
+}
+
+test "requests and events cross as tagged JSON" {
+    let request: Request = jsonx.decode<Request>("{\"type\":\"Ping\",\"content\":{\"echo\":\"hi\"}}")?
+    assert request == .Ping { echo: "hi" }
+    let event: Event = .Reply { id: 7, outcome: .Pong { echo: "hi" } }
+    assert jsonx.encode(event) == "{\"type\":\"Reply\",\"content\":{\"id\":7,\"outcome\":{\"type\":\"Pong\",\"content\":{\"echo\":\"hi\"}}}}"
+}
+
+/// The JSON the app's own test pins (`ComposerTest.aSendCarriesItsChoicesAsTheCoreReadsThem`): Kotlin leaves every unset
+/// choice out, and an app from before the options sends none at all.
+test "a send carries the composer's choices as the app writes them" {
+    let text: str = """
+        {"type":"Send","content":{"text":"hi","attachments":[".intentic/records/artifacts/attachments/u/a.png"],"options":{"mentions":["src/a.rs"],"provider":"codex","model":"gpt-5","auto":false,"mode":"plan","isolated":true,"sendAt":1.8E12,"sendAfterTurn":false}}}
+        """
+    let request: Request = jsonx.decode<Request>(text)?
+    assert request == .Send {
+        agent: .None
+        text: "hi"
+        attachments: [".intentic/records/artifacts/attachments/u/a.png"]
+        fork_of: .None
+        options: SendOptions {
+            mentions: ["src/a.rs"]
+            provider: .Some("codex")
+            model: .Some("gpt-5")
+            mode: .Some(.Plan)
+            isolated: .Some(true)
+            send_at: .Some(1.8e12)
+        }
+    }
+    let older: Request = jsonx.decode<Request>("{\"type\":\"Send\",\"content\":{\"agent\":\"a1\",\"text\":\"hi\",\"attachments\":[]}}")?
+    assert older == .Send { agent: .Some("a1"), text: "hi", attachments: [], fork_of: .None, options: SendOptions {} }
+}

@@ -1,0 +1,150 @@
+/// THE SHAPE OF A RUNNING SANDBOX CHANGED LIVE: no restart for a bound the kernel takes at once.
+namespace ic.sandbox.containment
+
+/// What one write inside a sandbox may take.
+const WRITE_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// The override file for `target` with `gib` of swap in force: the swap the sandbox reads, the default marker when the
+/// swap is the default, and both caps in the contract's own spelling (whole numbers, null for the default). Every live
+/// write names the whole shape, so a later swap-alone change keeps the caps an earlier live resize put in force.
+pub fn override_json(target: ic.shape.Shape, gib: u64) -> str {
+    let shape = target.to_json()
+    let fields: Vec<(str, std.json.Value)> = [("swapGib", ic.json.num(gib))]
+    if target.swap is .None { fields.push(("default", ic.json.bool(true))) }
+    for name in ["memoryGib", "cpus"] {
+        let cap: std.json.Value = .Null
+        if ic.json.count(shape, "/$name") is .Some(n) { cap = ic.json.num(n) }
+        fields.push((name.clone(), cap))
+    }
+    jsonx.encode(ic.json.object(fields))
+}
+
+/// What a live change of the swap reached.
+@derive(Copy, Eq, Show)
+pub enum Leaf {
+    /// The workload leaf holds the new bound now.
+    Bounded,
+    /// The image has no workload leaf (it predates the sandbox's own bounds): the value is kept for the next image.
+    Missing,
+    /// The leaf is there and refused the write.
+    Refused,
+}
+
+/// A memory cap `docker update` just moved, in bytes: what the sandbox's own bounds inside are worked out from.
+@derive(Copy, Eq, Show)
+pub struct Resized {
+    from: u64
+    to: u64
+}
+
+/// The workload leaf's memory.max for a sandbox cap of `cap` bytes: the cap less the daemon's reserve (a quarter of the
+/// cap, at most 3.5 GiB), down to a MiB. A copy of `workloadMemoryMax` in the sandbox's
+/// system/resources/memory-records.ts, whose keeper writes its own value each minute: one that drifted would be
+/// corrected within a minute, never kept.
+pub fn workload_memory_max(cap: u64) -> u64 {
+    let mib = 1024u64 * 1024
+    let reserve = std.num.min(cap / 4, 3584 * mib)
+    (cap - reserve) / mib * mib
+}
+
+/// What a live reshape runs in the container, the override's text as $1, its folder and path as $2 and $3, and the
+/// swap's bytes as $4: the override first (what the daemon and every later read take as the swap now), written whole
+/// and renamed so a reader never sees half of it, then the leaf's own bound. Its answer is one `override=` and one
+/// `leaf=` line.
+const LIVE_SCRIPT: str = r#"if mkdir -p "$2" && printf '%s' "$1" > "$3.tmp" && mv -f "$3.tmp" "$3"; then echo override=ok; else echo override=failed; fi; if [ -e /sys/fs/cgroup/workload/memory.swap.max ]; then if printf '%s' "$4" > /sys/fs/cgroup/workload/memory.swap.max 2>/dev/null; then echo leaf=ok; else echo leaf=refused; fi; else echo leaf=missing; fi"#
+
+/// After a resize it also moves, silently on refusal as the entrypoint does, the two bounds the sandbox derived from
+/// its old cap: the workload leaf's wall ($5; the keeper would in a minute, and written now a raise is usable at once),
+/// and the memory.high brake the entrypoint put at INTENTIC_MEMORY_HIGH_PERCENT (90) of the cap ($6 the old, $7 the
+/// new), only where it still holds the entrypoint's own value for the old cap (an operator's value, or none, stays).
+/// Left at the old cap's 90%, the brake would throttle a sandbox given more memory at the size it had. Most engines
+/// refuse that write anyway (a cgroup namespace's root is not the container's to set under nsdelegate), and the brake
+/// stays `max` there, as it booted.
+const RESIZE_SCRIPT: str = r#"; { printf '%s' "$5" > /sys/fs/cgroup/workload/memory.max; } 2>/dev/null; pct="${INTENTIC_MEMORY_HIGH_PERCENT:-90}"; case "$pct" in '' | *[!0-9]*) pct=0 ;; esac; machine=$(sed -n 's/^MemTotal: *\([0-9][0-9]*\) kB$/\1/p' /proc/meminfo 2>/dev/null); brake() { c=$1; if [ -n "$machine" ] && [ "$c" -gt $((machine * 1024)) ]; then c=$((machine * 1024)); fi; echo $((c / 100 * pct)); }; if [ "$pct" -gt 0 ] && [ "$(cat /sys/fs/cgroup/memory.high 2>/dev/null)" = "$(brake "$6")" ]; then { printf '%s' "$(brake "$7")" > /sys/fs/cgroup/memory.high; } 2>/dev/null; fi"#
+
+/// Writes the shape a live reshape put in force into the RUNNING `container`, with `gib` of swap: the override file,
+/// the workload leaf's swap bound and, after a resize, the bounds worked out from the cap. `.None` when the container
+/// would not answer, or would not take the override (nothing a later read would see changed), else what became of the
+/// leaf.
+pub fn write_live(container: str, target: ic.shape.Shape, gib: u64, resized: Option<Resized>) -> Option<Leaf>
+    needs { ic.docker.Cli }
+{
+    let file = ic.shape.WORKLOAD_BOUNDS_OVERRIDE
+    let script = if resized is .Some(_) { "$LIVE_SCRIPT$RESIZE_SCRIPT" } else { LIVE_SCRIPT }
+    let args: Vec<str> = [
+        "exec", "$container", "sh", "-c", script, "sh",
+        override_json(target, gib), "/run/intentic", file, "${swap_bytes(gib)}",
+    ]
+    if resized is .Some(moved) {
+        args.append_move(["${workload_memory_max(moved.to)}", "${moved.from}", "${moved.to}"])
+    }
+    live_outcome(ic.docker.ask(args, WRITE_LIMIT).said()?)
+}
+
+/// Whole GiB in bytes. An owner may ask for more than any machine counts, which is then as good as no bound.
+fn swap_bytes(gib: u64) -> u64 { std.u64.saturating_mul(gib, GIB) }
+
+/// The live script's answer: `.None` when the override could not be written (nothing changed that a later read would
+/// see), else what became of the leaf.
+fn live_outcome(text: str) -> Option<Leaf> {
+    if field(text, "override") != .Some("ok") { return .None }
+    .Some(match field(text, "leaf") ?? "" { "ok" => .Bounded, "missing" => .Missing, _ => .Refused })
+}
+
+/// THE DEFAULT, AS THE SANDBOX WORKS IT OUT. The number ic writes into the override file is the one the sandbox then
+/// holds its leaf to (the file wins over everything), so a default ic sizes differently from the sandbox is pinned as
+/// if the owner had asked for it. ic once sized it from docker's `HostConfig.Memory`, which is 0 for a sandbox with no
+/// cap: the formula's floor made that 1 GiB, where the sandbox itself, working from the machine's memory, would hold 4.
+/// So the basis is read inside the container, from the two files the sandbox's own rule reads (daemon-cgroup.ts
+/// `workloadSwapGib`, and the entrypoint's copy): its root cgroup's memory.max, and /proc/meminfo's MemTotal (in kB)
+/// when that is `max`. Writing `{"default": true}` with no number and leaving the sizing to the sandbox would not do:
+/// its keeper takes a file without `swapGib` as no override and falls back to SANDBOX_SWAP, which still carries the
+/// owner's previous number when the container was made with one.
+const BASIS_SCRIPT: str = r#"printf 'cap=%s\n' "$(cat /sys/fs/cgroup/memory.max 2>/dev/null)"; printf 'machine=%s\n' "$(sed -n 's/^MemTotal: *\([0-9][0-9]*\) kB$/\1/p' /proc/meminfo 2>/dev/null)""#
+
+/// The bytes the sandbox's default swap is a share of, from the basis script's answer: its cap (a memory.max above 0),
+/// else the machine's memory, else 1 GiB. daemon-cgroup.ts's `capBytes ?? machineBytes ?? GIB`, by the same reads.
+pub fn default_basis(text: str) -> u64 {
+    let cap = ic.util.number((field(text, "cap") ?? "").trim()) ?? 0
+    if cap > 0 { return cap }
+    let kib = ic.util.number((field(text, "machine") ?? "").trim()) ?? 0
+    if kib > 0 { std.u64.saturating_mul(kib, 1024) } else { GIB }
+}
+
+/// The default swap of the running `container` in whole GiB, sized as the sandbox sizes it. `.None` when it did not
+/// answer.
+pub fn default_swap_inside(container: str) -> Option<u64> needs { ic.docker.Cli } {
+    .Some(ic.shape.default_swap_gib(default_basis(inside(container, BASIS_SCRIPT, READ_LIMIT)?)))
+}
+
+/// The owner's own number of GiB in `target`, `.None` when it asks for the default.
+pub fn asked_swap_gib(target: ic.shape.Shape) -> Option<u64> { ic.shape.gib_of(target.swap ?? "") }
+
+/// The swap a live change put in force, in whole GiB, and what became of the leaf.
+@derive(Copy, Eq, Show)
+pub struct Swapped {
+    gib: u64
+    leaf: Leaf
+}
+
+/// Changes the swap of a RUNNING sandbox to `target`'s without recreating it: the override file the sandbox reads its
+/// bounds from, the workload leaf's memory.swap.max itself, and (best effort) docker's own bound on the container root.
+/// `.None` when the container would not answer the read the default is sized from, or would not take the override at
+/// all, which the caller answers by recreating it as before (and a recreated sandbox sizes its default itself).
+///
+/// `docker update --memory-swap` is asked for and its answer ignored: an engine without swap-limit support takes it
+/// with a warning and keeps the container unbounded, which is exactly why the leaf is written first. Where the engine
+/// does support it, it bounds the root at the cap plus the same swap, as a recreate would.
+pub fn apply_live(container: str, target: ic.shape.Shape) -> Option<Swapped> needs { ic.docker.Cli } {
+    let cap = ic.util.number((ic.docker.inspect(container, "{{.HostConfig.Memory}}") ?? "").trim()) ?? 0
+    let gib = asked_swap_gib(target) ?? default_swap_inside(container)?
+    let leaf = write_live(container, target, gib, .None)?
+    if cap > 0 {
+        let both = cap.saturating_add(swap_bytes(gib))
+        let _ = ic.docker.ask(
+            ["update", "--memory", "$cap", "--memory-swap", "$both", "$container"],
+            std.time.seconds(20),
+        )
+    }
+    .Some(Swapped { gib, leaf })
+}

@@ -1,0 +1,76 @@
+/// Value types that read what a newer sandbox sends without failing the frame around them.
+///
+/// A string enum of the contract keeps a word it does not know in its `Other(str)` variant and writes it back as it came:
+/// the contract's enums grow freely, so a phone that has not updated meets new values routinely.
+namespace mobile.wire
+
+/// Any JSON number as a whole one. The contract types instants and counters as `number`, so a fraction is legal on the wire
+/// even where none is ever sent, and refusing one would drop the frame it rode in.
+priv fn whole(mut r: jsonx.Reader, src: [u8]) -> i64 fails { jsonx.Bad } {
+    match r.number(src)? {
+        .I(n) => n,
+        .U(n) => if n <= std.i64.MAX.to_u64() { n.to_i64() } else { std.i64.MAX },
+        .F(x) => x.to_i64(),
+    }
+}
+
+/// An instant in epoch milliseconds, the unit almost every `…At` field on the wire uses.
+@derive(Copy, Eq, Ord, Hash, Default, Show)
+pub struct Millis { pub at: i64 }
+
+/// An instant in epoch seconds: the few fields that carry a provider's own clock (a spent allowance's reset).
+@derive(Copy, Eq, Ord, Hash, Default, Show)
+pub struct Secs { pub at: i64 }
+
+pub fn Secs.millis(s: Secs) -> Millis {
+    if s.at > std.i64.MAX / 1000 { return Millis { at: std.i64.MAX } }
+    if s.at < std.i64.MIN / 1000 { return Millis { at: std.i64.MIN } }
+    Millis { at: s.at * 1000 }
+}
+
+impl jsonx.Json for Millis {
+    fn read(mut r: jsonx.Reader, src: [u8]) -> Self fails { jsonx.Bad } { Millis { at: whole(mut r, src)? } }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.at) }
+}
+
+impl jsonx.Json for Secs {
+    fn read(mut r: jsonx.Reader, src: [u8]) -> Self fails { jsonx.Bad } { Secs { at: whole(mut r, src)? } }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.at) }
+}
+
+/// A position in a run's frames or in a conversation's record: a count, read leniently like the instants above.
+@derive(Copy, Eq, Ord, Hash, Default, Show)
+pub struct Seq { pub n: u64 }
+
+impl jsonx.Json for Seq {
+    fn read(mut r: jsonx.Reader, src: [u8]) -> Self fails { jsonx.Bad } {
+        let n: i64 = whole(mut r, src)?
+        Seq { n: if n < 0 { 0 } else { n.to_u64() } }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.n) }
+}
+
+/// A field the contract fixes to one value (`z.literal(true)`): present means true, and it is written back as `true`.
+@derive(Copy, Eq, Default, Show)
+pub struct True {}
+
+impl jsonx.Json for True {
+    fn read(mut r: jsonx.Reader, src: [u8]) -> Self fails { jsonx.Bad } {
+        let at: u64 = r.place()
+        if !r.bool(src)? { fail jsonx.Bad { at, why: .Expected("true") } }
+        True {}
+    }
+    fn write(_x: Self, mut out: std.bytes.Bytes) { out.push_str("true") }
+}
+
+/// A string field of a payload kept whole.
+pub fn text_in(v: std.json.Value, key: str) -> Option<view str> { v.get_view(key)?.as_str_view() }
+
+/// The value itself, where there is one: a view the caller may hand on, which one bound in a `match` is not.
+pub fn held(v: Option<std.json.Value>) -> Option<view std.json.Value> { match v { .Some(value) => .Some(value), .None => .None } }
+
+/// A number field of a payload kept whole.
+pub fn number_in(v: std.json.Value, key: str) -> Option<f64> { v.get_view(key)?.as_f64() }
+
+/// Whether a payload kept whole has `key` as `true`.
+pub fn flag_in(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(.Bool(b)) { b } else { false } }

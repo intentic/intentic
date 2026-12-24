@@ -1,0 +1,364 @@
+/// The media socket: a window's picture and sound, and the person's pointer, keys and clipboard back. Its binary messages'
+/// header is read and written in frame.blood.
+namespace browser_wire
+
+/// Where a browser media socket opens, on a sandbox's address, with the session's name after it
+/// (`/system/browser-media/<session>`): a WebSocket that netd hands to that window's castd on its Unix socket. It
+/// carries the window's picture and sound, and takes the person's pointer, keys, clipboard and box back, the hot path
+/// kept off Node's event loop. The name is the one castd serves under, `[A-Za-z0-9_-]{1,64}`: one per X display
+/// (`cast-<display key>`), which every browser session on that display shares, since the picture is the display's.
+pub const BROWSER_MEDIA_PATH: str = "/system/browser-media"
+
+/// Where each window's castd listens inside the container: `<dir>/<session>.sock`, an HTTP/1.1 server netd relays the
+/// media socket's upgrade to, the way it relays the daemon's.
+pub const BROWSER_MEDIA_SOCKET_DIR: str = "/run/intentic/cast"
+
+/// The fixed header every binary message on a media socket starts with, big-endian, before its payload:
+/// `[0]` kind ([`MEDIA_KINDS`]), `[1]` flags ([`MEDIA_FLAGS`]), `[2..6]` the frame's id (u32, rising; video only, what
+/// `ack` names), `[6..10]` when its content was captured, in milliseconds since the stream's `hello` (u32), `[10..12]`
+/// the stripe's top row in picture pixels (u16), `[12]` the stripe's index and `[13]` how many stripes the picture is cut
+/// into (1 when it is whole), `[14..16]` reserved, zero. Video's payload is one H.264 access unit in Annex B, after the
+/// [`MEDIA_CLIP_LEN`]-byte rectangle its `clip` flag announces (or the several its `clips` flag does); audio's is one
+/// Opus packet; `lossless`'s is [`MEDIA_CLIP_LEN`] bytes of rectangle and then its pixels; `packed`'s is one tile after
+/// another.
+pub const MEDIA_HEADER_LEN: u64 = 16
+
+/// What a binary media message carries, its header's byte 0. `lossless` (only to a viewer that asked for it with
+/// [`MEDIA_LOSSLESS_QUERY`]): an exact copy of a rectangle of the picture, which the viewer draws once every video frame
+/// it received before it has been drawn (the header's id is the last such frame's). Its payload is the rectangle (x, y,
+/// width, height in picture pixels, u16 each) and then width × height pixels, four bytes each in the order B, G, R and
+/// one unused, row after row with no padding: the X server's own pixels, nothing converted.
+///
+/// `packed` (only to a viewer that asked for it with [`MEDIA_PACKED_QUERY`], 2026-12-22): the same for a viewer across a
+/// network, as tiles small enough for its link. Its payload is one tile after another to its end: the tile's rectangle
+/// ([`MEDIA_CLIP_LEN`] bytes), the length of its PNG (u32) and the PNG, 8-bit RGB with no colour profile, whose pixels
+/// are the screen's. It is drawn after the frame its id names, as `lossless` is; where a later frame was drawn over part
+/// of a tile while the tile was still being decoded, that part of the tile is left out. The viewer answers each such
+/// message with `copied`.
+pub const MEDIA_KINDS: [(str, u8); 4] =
+    [("video", MEDIA_VIDEO), ("audio", MEDIA_AUDIO), ("lossless", MEDIA_LOSSLESS), ("packed", MEDIA_PACKED)]
+pub const MEDIA_VIDEO: u8 = 1
+pub const MEDIA_AUDIO: u8 = 2
+pub const MEDIA_LOSSLESS: u8 = 3
+pub const MEDIA_PACKED: u8 = 4
+
+/// Bits of a video message's byte 1. `key`: an IDR a decoder can start from. `refine`: a sharpening pass over content
+/// that has gone still (castd's paint-over), drawn like any frame and never a sign of motion. `clip` (only to a viewer
+/// that asked for `lossless`): the payload starts with a rectangle (x, y, width, height in picture pixels, u16 each), and
+/// only that part of the decoded picture is drawn, since the rest of the viewer's picture is already exact; an empty one
+/// means decode it and draw nothing. A frame without it is drawn whole. `clips` (only to a viewer that asked for
+/// `packed`), instead of `clip`: the payload starts with a count (u8) and that many rectangles, and the picture is drawn
+/// inside each; none means draw nothing. Two small changes far apart (a caret and a clock) are then two small rectangles,
+/// not one that draws the exact picture between them over with a lossy one. While the pictures ride a video track, such a
+/// message comes on `media` with nothing after its rectangles: the frame with its id, sent on the track, changed the
+/// picture there, so the exact tiles the viewer laid over its `<video>` go from there (`packed` ones still come on
+/// `media`). It may be acted on at once: the video under a tile is whole at any moment.
+pub const MEDIA_FLAGS: [(str, u8); 4] =
+    [("key", MEDIA_KEY), ("refine", MEDIA_REFINE), ("clip", MEDIA_CLIP), ("clips", MEDIA_CLIPS)]
+pub const MEDIA_KEY: u8 = 1
+pub const MEDIA_REFINE: u8 = 2
+pub const MEDIA_CLIP: u8 = 4
+pub const MEDIA_CLIPS: u8 = 8
+
+/// How many bytes the rectangle that starts a `clip`ped video message's payload, and a `lossless` message's, takes: x,
+/// y, width and height, u16 big-endian each.
+pub const MEDIA_CLIP_LEN: u64 = 8
+
+/// The query parameter a viewer adds to the media socket's upgrade (`lossless=1`) to say it draws `clip`ped frames and
+/// `lossless` rectangles. castd sends neither to a viewer that did not ask, and to one that did only while it reaches
+/// castd on this computer's own loopback ([`MEDIA_LISTENER_HEADER`]), where an exact copy of what changed costs nothing
+/// the link would notice.
+pub const MEDIA_LOSSLESS_QUERY: str = "lossless"
+
+/// The query parameter a viewer adds beside [`MEDIA_LOSSLESS_QUERY`] (`packed=1`) to say it also draws `clips` frames and
+/// `packed` tiles, and answers each `packed` message with `copied`: how a viewer across a network gets an exact picture,
+/// wherever its pictures come as messages (the socket, or a peer's `media` channel; not its video track, whose pictures
+/// the browser shows itself). castd sends none of it to a viewer that did not ask.
+pub const MEDIA_PACKED_QUERY: str = "packed"
+
+/// The request header netd sets on a media socket's upgrade it relays from the sandbox's loopback port, valued
+/// [`MEDIA_LOOPBACK`]: the browser that dialled runs on the computer the sandbox runs on. netd strips it from every
+/// request arriving from outside, as it does all its own headers (netd-wire's `NetdHeader::Listener`, the same name), so
+/// castd can believe it.
+pub const MEDIA_LISTENER_HEADER: str = "x-intentic-listener"
+
+/// The value of [`MEDIA_LISTENER_HEADER`] on an upgrade that arrived on the loopback port.
+pub const MEDIA_LOOPBACK: str = "loopback"
+
+/// The DataChannels a viewer opens on a media peer connection (`rtcOffer`), by label, each carrying a part of the media
+/// socket's traffic once castd says `hello` on `media`, with the reliability the viewer must open it with.
+///
+/// - `media`, castd to viewer, ordered and reliable: every JSON message and every video message, in the order the socket
+///   would carry them. castd's H.264 has no intra refresh, so a delta lost is a picture wrong until the next keyframe,
+///   which is ten to fifty times its size; on the LAN this path exists for, a retransmit costs one round trip of a few
+///   milliseconds, far less than that keyframe. castd's ack window already bounds how many frames can wait behind one.
+///   Ordered with the frames, a `hello` always precedes the keyframe it announces.
+/// - `audio`, castd to viewer, unordered with no retransmits: one Opus packet a message. A packet is independent and the
+///   decoder conceals a lost one; a late one is worth nothing.
+/// - `input`, viewer to castd, ordered and reliable: every JSON message the viewer would send on the socket. Keys, acks
+///   and clipboard writes must all arrive, in order.
+/// - `pointer`, castd to viewer, unordered with no retransmits: `pointer`, where the pointer is now. Only the newest
+///   counts, so a lost one is replaced by the next and none waits behind a picture. Optional (2026-11-20): a castd that
+///   predates it ignores the channel, and a viewer that does not open it hears `pointer` on `media` instead.
+pub const RTC_CHANNELS: [RtcChannel; 4] = [
+    RtcChannel { label: "media", ordered: true, max_retransmits: .None },
+    RtcChannel { label: "audio", ordered: false, max_retransmits: .Some(0) },
+    RtcChannel { label: "input", ordered: true, max_retransmits: .None },
+    RtcChannel { label: "pointer", ordered: false, max_retransmits: .Some(0) },
+]
+
+/// A DataChannel's label and how it must be opened.
+@derive(Eq, Show)
+pub struct RtcChannel {
+    pub label: str
+    pub ordered: bool
+    /// None: every message arrives.
+    pub max_retransmits: Option<u16>
+}
+
+/// The largest DataChannel message either side sends. A video message longer than this is cut into chunks, each a
+/// message of its own carrying the same header with byte `[14]` the chunk's index and `[15]` the count (the header's
+/// reserved bytes, zero everywhere else and in a whole message); the viewer joins the payloads in order before
+/// decoding. A JSON message castd would send that is longer goes on the socket instead (a copied image: nothing orders
+/// it against the pictures). A JSON message the viewer sends that is longer goes on `input` as binary chunks, `[index]`
+/// `[count]` and then the next slice of its UTF-8, which castd joins in order, so a paste stays in order with the keys
+/// around it. Chrome takes at most 256 KiB in a message, and SCTP sends one message's fragments back to back, so the cap
+/// is also how long a keyframe can hold up the sound channel.
+pub const RTC_MESSAGE_MAX: u64 = 32 * 1024
+
+/// How long past its newest token's expiry castd keeps a media socket open, in seconds. A token is checked at the
+/// upgrade and a socket outlives it, so the viewer sends each fresh token the browser view socket hands it on the open
+/// socket (`token`), which moves this bound on: only a viewer cut off from the view socket (its access revoked, its tab
+/// gone without closing) runs out, and castd closes it with [`MEDIA_CLOSE_CODES`]' `expired`.
+pub const MEDIA_TOKEN_GRACE_SECONDS: u64 = 600
+
+/// The codes castd closes an open media socket with, on the WebSocket close frame, each meaning the token the viewer
+/// holds is dead and a fresh one must be asked of the browser view socket (`{type: "media"}`) before dialling again.
+/// `dropped`: the daemon dropped the window's viewers (a member's access revoked, or a desktop's control handed back),
+/// and castd now refuses every token minted before that. `expired`: the socket's newest token expired more than
+/// [`MEDIA_TOKEN_GRACE_SECONDS`] ago.
+pub const MEDIA_CLOSE_CODES: [(str, u16); 2] = [("dropped", MEDIA_CLOSE_DROPPED), ("expired", MEDIA_CLOSE_EXPIRED)]
+pub const MEDIA_CLOSE_DROPPED: u16 = 4001
+pub const MEDIA_CLOSE_EXPIRED: u16 = 4002
+
+/// Whether a key event presses, releases, or does both.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show, Copy)
+@jsonx.Json(rename_all: "camelCase")
+pub enum KeyAction {
+    Down
+    Up
+    Press
+}
+
+/// What a clipboard holds, either way across a media socket: plain text, HTML, and a PNG (base64), any of them absent.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct ClipboardContent {
+    @jsonx.Json(omit: true) pub text: Option<str>
+    @jsonx.Json(omit: true) pub html: Option<str>
+    @jsonx.Json(omit: true) pub png: Option<str>
+}
+
+/// The pointer's look over the picture: a CSS keyword, or the X server's own cursor image (a native menu's, a resize
+/// edge's), a PNG in base64 with its hotspot, in picture pixels.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct MediaCursor {
+    @jsonx.Json(omit: true) pub css: Option<str>
+    @jsonx.Json(omit: true) pub png: Option<str>
+    @jsonx.Json(omit: true) pub hot_x: Option<u32>
+    @jsonx.Json(omit: true) pub hot_y: Option<u32>
+}
+
+/// The sound a media socket carries, when it carries any.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct MediaAudio {
+    /// The WebCodecs codec string, `opus`.
+    pub codec: str
+    pub sample_rate: u32
+    pub channels: u8
+}
+
+/// What the editor sends on a media socket, each a JSON text message. Coordinates are in the picture's own pixels, as
+/// on the browser view socket.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum BrowserMediaClientMessage {
+    /// A pointer event, as on the browser view socket. `wheel` is not one: precise scrolling is `scroll`.
+    @jsonx.Json(rename_all: "camelCase")
+    Mouse {
+        action: PointerAction
+        x: f64
+        y: f64
+        @jsonx.Json(omit: true) button: Option<u8>
+        @jsonx.Json(omit: true) buttons: Option<u8>
+        @jsonx.Json(omit: true) click_count: Option<u8>
+        @jsonx.Json(omit: true) ctrl: Option<bool>
+        @jsonx.Json(omit: true) shift: Option<bool>
+        @jsonx.Json(omit: true) alt: Option<bool>
+    }
+    /// Scrolling at a point, in picture pixels with their fractions: a trackpad's small steps and a wheel's notches
+    /// alike. castd keeps what a step left over for the next one, so nothing a trackpad sends is lost.
+    Scroll {
+        x: f64
+        y: f64
+        dx: f64
+        dy: f64
+    }
+    /// A key by its DOM name (`event.key`, layout already applied: `ą`, `Enter`, `ArrowLeft`), with `code` for the
+    /// physical key where the name alone is ambiguous. `press` (the default) is a down and an up.
+    Key {
+        key: str
+        @jsonx.Json(omit: true) code: Option<str>
+        @jsonx.Json(omit: true) action: Option<KeyAction>
+        @jsonx.Json(omit: true) ctrl: Option<bool>
+        @jsonx.Json(omit: true) shift: Option<bool>
+        @jsonx.Json(omit: true) alt: Option<bool>
+    }
+    /// Text to type as it stands: an IME's commit, dictation, a mobile keyboard's word. Long text is not typed: a paste
+    /// sets the `clipboard` and sends Ctrl+V.
+    Text {
+        text: str
+    }
+    /// Sets the remote clipboard, in order with the keys around it (a paste is this, then Ctrl+V).
+    Clipboard {
+        content: ClipboardContent
+    }
+    /// Lets go of every key and button castd holds down for this viewer: the editor lost focus mid-chord.
+    ReleaseAll
+    /// The video frame `id` was decoded, and how long decoding took; what castd's bitrate control reads.
+    @jsonx.Json(rename_all: "camelCase")
+    Ack {
+        id: u32
+        @jsonx.Json(omit: true) decode_ms: Option<f64>
+    }
+    /// The `packed` message drawn after the video frame `id` is on the picture (or none of it was left to draw), `held_ms`
+    /// after it came: what is left of the wait was the link's, and how full castd's exact copies keep that is read from
+    /// it, apart from the frames' `ack`. One for each, in their order.
+    @jsonx.Json(rename_all: "camelCase")
+    Copied {
+        id: u32
+        held_ms: f64
+    }
+    /// The decoder lost the stream: a keyframe, please.
+    Keyframe
+    /// The viewer's picture box in CSS px and its device pixel ratio: the size the window's screen is asked to take,
+    /// at `scale` display pixels per CSS pixel. Only the viewer driving the window decides it. `hz`: how many times a
+    /// second the viewer's display shows a new picture, as it measured it; a castd serving it on this computer's
+    /// loopback runs the window's screen at that rate, up to its own `--local-fps`.
+    Resize {
+        width: u32
+        height: u32
+        scale: f64
+        @jsonx.Json(omit: true) hz: Option<f64>
+    }
+    /// Nobody can see the picture now: stop sending video (and sound) until `resume`.
+    Pause
+    Resume
+    /// Sound on or off for this viewer.
+    Audio {
+        on: bool
+    }
+    /// The client's liveness and a round-trip probe: echoed as `pong` with the same `t`.
+    Ping {
+        t: f64
+    }
+    /// An SDP offer for a peer connection straight to castd, which the viewer makes with the [`RTC_CHANNELS`], only where
+    /// `hello` said `rtc`. castd answers `rtcAnswer`, or `rtcClosed` when it cannot take one. Once its `media` channel is
+    /// open castd says `hello` there and moves the stream onto the channels; until then, and again whenever the peer
+    /// fails, the stream stays on this socket. The offer may also carry one receive-only video section offering H.264
+    /// (packetization mode 1) with NACK, PLI and transport-wide congestion control: a castd that takes it sends the
+    /// pictures as RTP on that track instead of on `media` and says so in that hello (`track`); one that does not, an
+    /// older castd among them, leaves the section silent and the pictures on `media`.
+    RtcOffer {
+        sdp: str
+    }
+    /// One of the viewer's ICE candidates, as the browser's `RTCIceCandidate.candidate` writes it. castd is an ICE-lite
+    /// agent that learns the viewer's address from its checks, so this is never needed and never harmful.
+    @jsonx.Json(rename_all: "camelCase")
+    RtcCandidate {
+        candidate: str
+        @jsonx.Json(omit: true) sdp_mid: Option<str>
+    }
+    /// The viewer gave up on its peer connection: castd brings the stream back to this socket with a `hello`.
+    RtcClose
+    /// A fresh token for this socket: the one the browser view socket handed the viewer in its latest `media`, sent
+    /// whenever that does not mean dialling again. castd checks it as at the upgrade and, when it holds and opens the
+    /// same access the socket has, counts [`MEDIA_TOKEN_GRACE_SECONDS`] from its expiry instead. One that does not hold
+    /// changes nothing. Taken on the peer's `input` channel as well.
+    Token {
+        token: str
+    }
+}
+
+/// What a media socket sends as JSON text; the pictures and sound travel as binary messages with the
+/// [`MEDIA_HEADER_LEN`]-byte header.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+@jsonx.Json(tag: "type", rename_all: "camelCase")
+pub enum BrowserMediaServerMessage {
+    /// What the pictures after this one are: their size in display pixels, `scale` of them per CSS pixel, the H.264
+    /// codec string read off the stream, and the sound's format when there is sound. Sent first, and again whenever
+    /// the picture changes shape; a keyframe follows it. `readOnly`: input from this viewer is ignored.
+    @jsonx.Json(rename_all: "camelCase")
+    Hello {
+        width: u32
+        height: u32
+        scale: f64
+        codec: str
+        @jsonx.Json(omit: true) audio: Option<MediaAudio>
+        read_only: bool
+        /// castd takes a peer connection on this window (`rtcOffer`): it serves one on an address a viewer on its
+        /// network may reach. Absent from a castd that serves none.
+        @jsonx.Json(omit: true) rtc: Option<bool>
+        /// This viewer reaches castd on the loopback of the computer the sandbox runs on (netd said so): while it
+        /// drives, castd encodes at the quality a link that is no network allows, and, where it asked for
+        /// [`MEDIA_LOSSLESS_QUERY`], sends it `clip`ped frames and `lossless` rectangles. Absent otherwise.
+        @jsonx.Json(omit: true) local: Option<bool>
+        /// The pictures after this hello ride the peer's video track as RTP (the offer had one and castd took it), not
+        /// `media`: the browser's own jitter buffer and decoder show them, NACK and PLI repair them, and castd's
+        /// bitrate follows the track's congestion control. Only in a hello on the peer; absent, video is on `media`.
+        @jsonx.Json(omit: true) track: Option<bool>
+    }
+    /// The pointer's look changed.
+    Cursor {
+        cursor: MediaCursor
+    }
+    /// Where the pointer is on the picture, in picture pixels (outside it when the pointer is on another part of the
+    /// screen), each time it moves there: the person at the computer, an app warping it, or this viewer's own moves
+    /// as they landed. At most one a captured frame's worth of time; on the peer it rides `pointer` where the viewer
+    /// opened that channel. A viewer that does not know it passes it over.
+    Pointer {
+        x: i32
+        y: i32
+    }
+    /// The remote clipboard changed (the page copied, or Ctrl+C in it): for the person's own clipboard.
+    Clipboard {
+        content: ClipboardContent
+    }
+    /// How the stream is doing, about once a second: the round trip, the bitrate castd aims for, frames sent in the
+    /// last second, and how long frames wait unacknowledged.
+    @jsonx.Json(rename_all: "camelCase")
+    Stats {
+        rtt_ms: f64
+        target_kbps: u32
+        fps: f64
+        queue_ms: f64
+    }
+    Pong {
+        t: f64
+    }
+    /// The window's media is gone for good, in words for the person; the viewer must not reconnect.
+    Error {
+        message: str
+    }
+    /// castd's answer to `rtcOffer`: its candidates are in it (ICE-lite, host candidates only), so nothing trickles.
+    RtcAnswer {
+        sdp: str
+    }
+    /// castd let go of the viewer's peer connection, or never took it, in words for a log: the stream is on this socket,
+    /// and a `hello` here says so before any picture.
+    RtcClosed {
+        reason: str
+    }
+}

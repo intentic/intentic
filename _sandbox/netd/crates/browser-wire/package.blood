@@ -1,0 +1,10 @@
+/// Everything a browser sees of a sandbox's netd and of the edge in front of it, outside the daemon's oRPC contract: the
+/// terminal, browser view and media sockets' messages, netd's vitals, the paths and headers they are found by, and the
+/// binary header of a picture or sound message.
+Package {
+    name: "browser_wire"
+    src: "src"
+    caps: []
+    test_caps: [.Fs]
+    deps: [Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" } }]
+}

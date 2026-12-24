@@ -1,0 +1,271 @@
+/// Which of a pane program's queries tmux answers itself (2026-12-04). A program asks its terminal things (where the cursor is, what
+/// the terminal is, its colours) by writing an escape sequence and reading the reply as input. tmux, the pane's real terminal, answers
+/// some of them, and control mode forwards every raw query to the browser's xterm too, which answers each one it knows: where tmux had
+/// answered already, that second reply reached the program late, as if typed. So every tmux session's socket names the queries tmux
+/// answers (browser-wire's `Answers`), and the editor leaves exactly those unanswered (`terminalQueryReplies.ts`).
+///
+/// Which they are depends on the tmux release and its build (3.5a answers device attributes, device status, cursor position and the
+/// foreground and background colours. Later releases answer mode and status reports too), so the installed tmux is asked, once per
+/// netd, rather than a table keyed on `tmux -V`. The probe runs a throwaway server with a control client attached, as netd's own are,
+/// whose pane writes each query followed by a primary device attributes query (DA1, which every tmux answers) and keeps what it reads
+/// back. tmux answers in order, so whatever arrives between two DA1 replies is its answer to the query between them. (Rejected:
+/// stripping the queries out of `%output` in netd, which would mean a second escape-sequence parser on the hot path, kept in step with
+/// xterm's.)
+///
+/// A `Probe` is one such asking. It says which program to run next and is told what came of it. Once it is `Over`, or `late` after
+/// `PATIENCE`, its server is ended with `ending` (for `CLEANUP_PATIENCE` at most, so that a hung tmux never holds an attach), its
+/// control client is killed, and `clearing` takes its files away. Every command line goes through `netd.term.unnested`.
+///
+/// Programs put its files there and take them away, and netd never does: on a busy disk that can take seconds, for which netd would
+/// serve nobody.
+namespace netd.term.answers
+
+/// DEC private modes xterm answers a mode request for, and 2031, which tmux 3.6 reports by name. xterm answers a request for any mode,
+/// so these are the ones a tmux that answers only the modes it knows is known to report.
+priv const DEC_MODES: [u16; 26] = [
+    1, 3, 6, 7, 8, 9, 12, 25, 45, 47, 66, 67, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 1047, 1048, 1049, 2004, 2026, 2031,
+]
+
+/// ANSI modes xterm reports on.
+priv const ANSI_MODES: [u16; 4] = [2, 4, 12, 20]
+
+/// Status strings (DECRQSS) xterm reports on.
+priv const STATUS_STRINGS: [str; 5] = ["\"q", "\"p", "r", "m", " q"]
+
+/// A mode and a status string no terminal implements: tmux answering one answers every request of its kind (3.7 reports every mode,
+/// known or not. 3.6 every status string), which the editor reads as `*`.
+priv const UNKNOWN_MODE: u16 = 9999
+priv const UNKNOWN_STATUS: str = "zz"
+
+/// The query between the others, and its name: whenever the probe reads back as many replies as it wrote queries, DA1 is one tmux
+/// answers.
+priv const SENTINEL: str = "\x1b[c"
+priv const SENTINEL_NAME: str = "da1"
+
+/// A probe takes well under a tenth of this. Past it, nothing is known.
+pub const PATIENCE: u64 = 2 * netd.span.SECOND
+
+pub const CLEANUP_PATIENCE: u64 = netd.span.SECOND
+
+/// What tmux tells a control client once it is attached to its session: the moment the pane may ask its queries.
+priv const ATTACHED: str = "%session-changed "
+
+/// Every answer there could be is a small part of this.
+priv const READ_MOST: u64 = 16 * 1024
+
+/// A query, and the name the editor reads it as.
+@derive(Eq, Show)
+struct Query { name: str, sent: str }
+
+/// Every query xterm answers, in the order the probe writes them.
+fn queries() -> Vec<Query> {
+    let asked: Vec<Query> = [
+        Query { name: "da2", sent: "\x1b[>c" },
+        Query { name: "dsr:5", sent: "\x1b[5n" },
+        Query { name: "dsr:6", sent: "\x1b[6n" },
+        Query { name: "dsr:?6", sent: "\x1b[?6n" },
+    ]
+    for mode in ANSI_MODES { asked.push(Query { name: "decrqm:$mode", sent: "\x1b[${mode}$$p" }) }
+    asked.push(Query { name: "decrqm:*", sent: "\x1b[${UNKNOWN_MODE}$$p" })
+    for mode in DEC_MODES { asked.push(Query { name: "decrqm:?$mode", sent: "\x1b[?${mode}$$p" }) }
+    asked.push(Query { name: "decrqm:?*", sent: "\x1b[?${UNKNOWN_MODE}$$p" })
+    for name in STATUS_STRINGS { asked.push(Query { name: "decrqss:$name", sent: "\x1bP$$q$name\x1b\\" }) }
+    asked.push(Query { name: "decrqss:*", sent: "\x1bP$$q$UNKNOWN_STATUS\x1b\\" })
+    asked.push(Query { name: "osc:4", sent: "\x1b]4;1;?\x07" })
+    for code in [10u16, 11, 12] { asked.push(Query { name: "osc:$code", sent: "\x1b]$code;?\x07" }) }
+    asked
+}
+
+/// Where each DA1 reply (`ESC [ ? <digits and ;> c`) starts and ends in what the pane read back.
+fn sentinel_replies(read: [u8]) -> Vec<(u64, u64)> {
+    let found: Vec<(u64, u64)> = []
+    let at: u64 = 0
+    while at + 3 <= read.len() {
+        if read[at] != 0x1b || read[at + 1] != '[' || read[at + 2] != '?' {
+            at += 1
+            continue
+        }
+        let end: u64 = at + 3
+        while end < read.len() && (std.text.is_ascii_digit(read[end]) || read[end] == ';') { end += 1 }
+        if end < read.len() && read[end] == 'c' {
+            found.push((at, end + 1))
+            at = end + 1
+        } else {
+            at += 3
+        }
+    }
+    found
+}
+
+/// The queries tmux answered, read off what the pane read back after writing each of `names` and a DA1 after it: `da1` and every one
+/// whose DA1 was preceded by something. None when fewer DA1 replies came back than queries were written, since then the boundaries
+/// cannot be trusted.
+fn answered(read: [u8], names: Vec<str>) -> Option<Vec<str>> {
+    let replies: Vec<(u64, u64)> = sentinel_replies(read)
+    if replies.len() < names.len() { return .None }
+    let found: Vec<str> = [SENTINEL_NAME]
+    let after: u64 = 0
+    for i in 0..names.len() {
+        let (start, end) = replies[i]
+        if start > after { found.push(names[i].clone()) }
+        after = end
+    }
+    .Some(found)
+}
+
+/// A word for `sh -c`, quoted whole.
+fn quoted(word: str) -> str { "'${word.replace("'", "'\\''")}'" }
+
+/// What the program that runs the probe does next.
+@derive(Eq, Show)
+pub enum Next {
+    /// Wait for more.
+    Wait
+    /// Run this to its end and say with `ran` how it ended. Its own ends go nowhere.
+    Run(Vec<str>)
+    /// Open this FIFO with `netd.native`'s `fifo`, pass what comes to `replies`, and go on with `opened`.
+    Open(str)
+    /// Start this control client, its stdin held open, and pass what it writes to `said`.
+    Attach(Vec<str>)
+    /// Nothing more to ask: `known` says what came of it.
+    Over
+}
+
+@derive(Copy, Eq, Show)
+priv enum Step { Laying, Opening, Starting, Attaching, Releasing, Reading, Over }
+
+pub struct Probe {
+    priv program: str
+    priv dir: str
+    priv names: Vec<str>
+    priv step: Step = .Laying
+    /// The control client's line at hand.
+    priv line: Vec<u8> = []
+    priv read: Vec<u8> = []
+    priv known: Option<Vec<str>> = .None
+}
+
+/// A probe of `program`'s tmux with its files in `dir`, which has to be short: a Unix socket's path is capped near 108 bytes.
+pub fn Probe.new(program: str, dir: str) -> Probe {
+    let names: Vec<str> = []
+    for query in queries() { names.push(query.name.clone()) }
+    Probe { program: program.clone(), dir: dir.clone(), names }
+}
+
+/// Puts the queries where the pane finds them, and makes the FIFO the pane passes every reply into.
+pub fn Probe.start(p: Probe) -> Next {
+    let asked: str = ""
+    for query in queries() {
+        asked.push(query.sent)
+        asked.push(SENTINEL)
+    }
+    // netd is process 1 in every container it runs in, so an earlier one that was cut short can have left this very name behind.
+    let lay: str = "rm -rf \"$$1\" && mkdir -m 700 \"$$1\" && printf %s \"$$2\" > \"$$1/queries\" && mkfifo -m 600 \"$$1/replies\""
+    .Run(["/bin/sh", "-c", lay, "netd", p.dir.clone(), asked])
+}
+
+/// The probe's own server, never the box's: its socket is the last `-S`, which tmux takes over any before it.
+priv fn Probe.tmux(p: Probe, arguments: Vec<str>) -> Vec<str> {
+    let line: Vec<str> = [p.program.clone(), "-S", "${p.dir}/s", "-f", "/dev/null"]
+    for argument in arguments { line.push(argument.clone()) }
+    line
+}
+
+/// The FIFO is open, for writing too, so that no read ever sees its end while the pane has not opened it yet.
+pub fn Probe.opened(mut p: Probe) -> Next {
+    if p.step != .Opening { return .Wait }
+    p.step = .Starting
+    // Raw mode, so that the replies are neither echoed nor held for a line. The pane waits for the control client first: some answers
+    // (the colours, since tmux 3.4) are an attached client's.
+    let tmux: str = "${quoted(p.program)} -S ${quoted("${p.dir}/s")}"
+    let pane: str = "stty raw -echo; $tmux wait-for go; cat ${quoted("${p.dir}/queries")}; exec cat > ${quoted("${p.dir}/replies")}"
+    // `sh` itself, since a single-string command would run through the person's $SHELL.
+    .Run(p.tmux(["new-session", "-d", "-x", "80", "-y", "24", "--", "/bin/sh", "-c", pane]))
+}
+
+/// The program `Run` named has ended.
+pub fn Probe.ran(mut p: Probe, well: bool) -> Next {
+    match p.step {
+        .Laying => if well {
+            p.step = .Opening
+            return .Open("${p.dir}/replies")
+        },
+        .Starting => if well {
+            p.step = .Attaching
+            // Lives as long as its stdin is held open.
+            return .Attach(p.tmux(["-C", "attach"]))
+        },
+        .Releasing => if well {
+            p.step = .Reading
+            return p.look()
+        },
+        _ => return .Wait,
+    }
+    p.finish(.None)
+}
+
+/// The control client's lines, until tmux says that it is attached. The rest only has to be read, so that the client never blocks on
+/// a full pipe.
+pub fn Probe.said(mut p: Probe, bytes: [u8]) -> Next {
+    if p.step != .Attaching { return .Wait }
+    for byte in bytes {
+        if byte != '\n' {
+            // Only its beginning is looked at.
+            if p.line.len() < ATTACHED.len() { p.line.push(byte) }
+        } else if p.line.view_of().eq(ATTACHED) {
+            p.step = .Releasing
+            return .Run(p.tmux(["wait-for", "-S", "go"]))
+        } else {
+            p.line.clear()
+        }
+    }
+    .Wait
+}
+
+/// The control client has ended.
+pub fn Probe.detached(mut p: Probe) -> Next { if p.step == .Attaching { p.finish(.None) } else { .Wait } }
+
+/// What the pane passed on.
+pub fn Probe.replies(mut p: Probe, bytes: [u8]) -> Next {
+    if p.step == .Over { return .Wait }
+    if p.read.len() + bytes.len() > READ_MOST { return p.finish(.None) }
+    p.read.push_bytes(bytes)
+    p.look()
+}
+
+priv fn Probe.look(mut p: Probe) -> Next {
+    if p.step != .Reading || sentinel_replies(p.read.view_of()).len() < p.names.len() { return .Wait }
+    let known: Option<Vec<str>> = answered(p.read.view_of(), p.names)
+    p.finish(known)
+}
+
+/// `PATIENCE` has passed, or a program could not be started at all.
+pub fn Probe.late(mut p: Probe) -> Next { if p.step == .Over { .Wait } else { p.finish(.None) } }
+
+priv fn Probe.finish(mut p: Probe, known: Option<Vec<str>>) -> Next {
+    p.step = .Over
+    p.known = known.clone()
+    .Over
+}
+
+/// What ends the probe's server, and with it the pane.
+pub fn Probe.ending(p: Probe) -> Vec<str> { p.tmux(["kill-server"]) }
+
+/// What takes its files away.
+pub fn Probe.clearing(p: Probe) -> Vec<str> { ["rm", "-rf", p.dir.clone()] }
+
+/// The queries this tmux answers itself, by the names the editor reads. None when it could not be asked (no tmux, or one that never
+/// answered), and then the editor answers every query, as it did before.
+pub fn Probe.known(p: Probe) -> Option<Vec<str>> { p.known.clone() }
+
+/// Says in the log what came of it.
+pub fn Probe.report(p: Probe) needs { std.Log } {
+    if p.known is .Some(names) {
+        let shown: Vec<str> = []
+        for name in names { shown.push(std.text.fmt_quoted(name)) }
+        let line: str = "[${std.text.join(shown, ", ")}]"
+        std.Log.info("the queries tmux answers itself", [.Str("queries", line)])
+    } else {
+        std.Log.warn("could not ask tmux which queries it answers; the editor answers them all", [])
+    }
+}

@@ -1,0 +1,215 @@
+/// remoted as one value: the configuration as it stands, the uplinks it names, the terminals, and every person's open
+/// socket. One event loop owns all of it and nothing else touches it, so what a switch, a limit or a drop is checked
+/// against cannot have moved by the time it counts. What may take long is done by threads of its own (`remoted.work`).
+namespace remoted.daemon
+
+/// What each stream, timer and descriptor of the loop is here.
+@derive(Copy, Eq, Show)
+pub enum Who {
+    /// An uplink's connection and its timer (`remoted.uplink`).
+    Uplink { number: u64 }
+    /// A stream netd opened down an uplink, one HTTP connection (`remoted.http`).
+    Call { uplink: u64 }
+    /// A person's terminal socket and its timer (`remoted.term.socket`).
+    Viewer { number: u64 }
+    /// A terminal's program and its timer (`remoted.term`).
+    Terminal { number: u64 }
+    /// A screen's socket, a stream of sound or of a camera (`remoted.features`).
+    Feature { which: Feature, number: u64 }
+    /// The control endpoint, and each agent on it (`remoted.adoption`).
+    Door
+    Agent { number: u64 }
+    Unadopted
+    /// The configuration's file.
+    Config
+    Stdin
+    Signals
+    /// The next status line.
+    Line
+    /// The time the terminals are given to end in is up.
+    Patience
+}
+
+/// What else this computer can serve besides its terminals.
+@derive(Copy, Eq, Show)
+pub enum Feature { Screen, Sound, Camera }
+
+/// What other threads tell the loop.
+pub enum Told {
+    /// A terminal asked for has started or not: it is in `remoted.work`'s channel.
+    Opened
+    /// What a terminal can be opened in here, `native` first.
+    Environments { names: Vec<str> }
+    /// What the tasks that show this computer's screens have to say.
+    Screen(remoted.media.News)
+    /// The line last given to stdout is written, or nobody reads there.
+    Written
+    StdinEnded
+    /// The thread of this capture of sound has something to say (`remoted.audio.hearing`).
+    Heard { number: u64 }
+    /// What sources of sound there are.
+    Sources { listed: Vec<remoted.audio.Listed> }
+    /// The thread of this capture of a camera has something to say (`remoted.camera.seeing`).
+    Seen { number: u64 }
+    /// What cameras there are.
+    Cameras { listed: Vec<remoted.camera.Listed> }
+    /// What a camera nobody captures was asked.
+    Answered { number: u64, answer: remoted.camera.Answer }
+}
+
+/// What serving takes of the computer.
+pub bundle System = {
+    remoted.uplink.System, awslc.Native, terminals.Native, std.sys.Fs, std.sys.Process, remoted.media.LoopSystem,
+}
+
+pub linear struct Daemon {
+    pub l: reactor.Loop<Who, Told>
+    pub access: remoted.access.Access = remoted.access.Access.new()
+    pub status: remoted.status.Status
+    pub trust: remoted.uplink.Trust
+    pub uplinks: Vec<remoted.uplink.Uplink> = []
+    /// Each terminal's program and screen, beside what the daemon knows of it at the same place of `terminals`.
+    pub sessions: Vec<terminals.session.Session>
+    pub terminals: Vec<remoted.term.Terminal> = []
+    /// Terminals being started: each keeps its name and its place.
+    pub openings: Vec<remoted.term.Opening> = []
+    pub viewers: Vec<remoted.term.Viewer> = []
+    pub calls: std.Map<reactor.Stream, remoted.http.Call> = std.Map.new<reactor.Stream, remoted.http.Call>()
+    /// What a terminal can be opened in here, as it was last listed, and who waits to hear.
+    pub environments: terminals.environments.Environments = terminals.environments.Environments.new()
+    pub asking: Vec<remoted.http.Asking> = []
+    pub is_listing: bool = false
+    pub features: remoted.features.Features
+    pub adoption: remoted.adoption.Adoption
+    /// What was logged and not yet passed on to the agent that adopted remoted (`remoted.log.Both`).
+    pub heard: std.sync.Shared<std.sync.Mutex<Vec<str>>>
+    /// The status as stdout was last told, and whether a line is still on its way there.
+    pub lines: remoted.status.Lines = remoted.status.Lines {}
+    pub is_writing: bool = false
+    /// Rings when a change to the status has settled.
+    pub line_timer: reactor.Timer
+    pub work: remoted.work.Work
+    /// How long a socket outlives its newest token, in milliseconds (`remoted.term.grace_ms`).
+    pub grace: u64
+    /// When it started, on the loop's clock.
+    pub started: u64
+    /// It has begun to end: nothing new is opened.
+    pub is_leaving: bool = false
+    priv next: u64 = 0
+}
+
+pub fn Daemon.new(move l: reactor.Loop<Who, Told>, move work: remoted.work.Work, move heard: std.sync.Shared<std.sync.Mutex<Vec<str>>>, version: str, pid: u32, grace: u64) -> Daemon {
+    let now: u64 = l.now()
+    let line_timer: reactor.Timer = l.timer(.Line)
+    let features: remoted.features.Features = remoted.features.Features.new(mut l)
+    Daemon {
+        l: move l,
+        features: move features,
+        line_timer,
+        status: remoted.status.Status { version: version.clone(), pid },
+        trust: remoted.uplink.Trust.new(),
+        sessions: [],
+        adoption: remoted.adoption.Adoption.new(now),
+        heard: move heard,
+        work: move work,
+        grace,
+        started: now,
+    }
+}
+
+/// Closes what is open and kills what still runs.
+pub fn Daemon.shut(move d: Daemon) needs { System } {
+    let Daemon { l, trust, sessions, heard, work, features, .. } = move d
+    for session in move sessions { session.free() }
+    features.release(mut l)
+    trust.release()
+    work.release()
+    std.sync.Shared.release_mutex(move heard)
+    l.shut()
+}
+
+/// A number nothing here has had yet.
+pub fn Daemon.number(mut d: Daemon) -> u64 {
+    d.next += 1
+    d.next
+}
+
+/// The id of the uplink a stream came down, unless that is gone.
+pub fn Daemon.uplink_id(d: Daemon, number: u64) -> Option<str> {
+    for uplink in d.uplinks { if uplink.number == number { return .Some(uplink.id.clone()) } }
+    .None
+}
+
+/// Takes the configuration: it starts, moves and closes the uplinks, and ends what a switch turned off allowed and nothing
+/// else.
+pub fn Daemon.configure(mut d: Daemon, move now: remoted.config.Config) needs { System } {
+    let was_paused: bool = d.access.config.paused
+    let ends: remoted.access.Ends = d.access.take(move now)
+    let is_paused: bool = d.access.config.paused
+    d.status.set_paused(is_paused)
+    if is_paused != was_paused {
+        remoted.log.info(HERE, "people's input ${if is_paused { "paused by the person at this computer" } else { "resumed" }}")
+    }
+    for (uplink, reason) in ends.terminals { remoted.term.end_all(mut d, .Some(uplink.clone()), reason) }
+    for whose in ends.viewers {
+        let closed: u64 = d.close_viewers(whose, false)
+        match whose {
+            .Everybody => remoted.log.info(HERE, "every person's session ended by the person at this computer ($closed closed)"),
+            .Watching(id) => remoted.log.info(HERE, "uplink $id: watching screens switched off ($closed viewer(s) closed)"),
+            .Uplink(_) => {},
+        }
+    }
+    remoted.features.on_configured(mut d)
+    d.follow_uplinks()
+}
+
+priv const HERE: str = "remoted::daemon"
+
+priv fn Daemon.follow_uplinks(mut d: Daemon) needs { System } {
+    let kept: Vec<remoted.uplink.Uplink> = []
+    for uplink in move std.mem.take(mut d.uplinks) {
+        let id: str = uplink.id.clone()
+        if uplink.follow(mut d.l, mut d.trust, mut d.status, d.access.uplink(id)) { kept.push(uplink) }
+    }
+    d.uplinks = move kept
+    for i in 0..d.access.config.uplinks.len() {
+        let with: remoted.config.UplinkConfig = d.access.config.uplinks[i].clone()
+        if d.holds(with.id) { continue }
+        let number: u64 = d.number()
+        let uplink: remoted.uplink.Uplink = remoted.uplink.Uplink.start(number, with, mut d.l, mut d.trust, mut d.status)
+        d.uplinks.push(uplink)
+    }
+}
+
+priv fn Daemon.holds(d: Daemon, id: str) -> bool {
+    for uplink in d.uplinks { if uplink.id == id { return true } }
+    false
+}
+
+/// Closes people's sockets with 4001 and answers how many.
+pub fn Daemon.close_viewers(mut d: Daemon, whose: remoted.access.Whose, read_write_only: bool) -> u64 needs { System } {
+    let numbers: Vec<u64> = d.status.sockets_of(whose, read_write_only)
+    for number in numbers {
+        if !remoted.term.revoke(mut d, number, DROPPED, "dropped") { remoted.features.revoke(mut d, number, DROPPED, "dropped") }
+    }
+    numbers.len()
+}
+
+/// The close code of a socket whose viewers were dropped (castd's `dropped`).
+pub const DROPPED: u16 = 4001
+
+/// The close code of a socket whose newest token expired past the grace (castd's `expired`).
+pub const EXPIRED: u16 = 4002
+
+priv fn Daemon.place_of(d: Daemon, uplink: u64) -> Option<u64> {
+    for i in 0..d.uplinks.len() { if d.uplinks[i].number == uplink { return .Some(i) } }
+    .None
+}
+
+/// What happened to an uplink's connection, or its timer rang.
+pub fn Daemon.on_uplink(mut d: Daemon, number: u64, move event: reactor.Event<Who, Told>) needs { System } {
+    let .Some(i) = d.place_of(number) else { return }
+    // A stream netd opened down it.
+    if event is .Accepted { stream, .. } { return remoted.http.serve(mut d, stream, number) }
+    d.uplinks[i].on_event(mut d.l, mut d.trust, mut d.status, move event)
+}

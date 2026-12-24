@@ -1,0 +1,135 @@
+/// HTTP/2's frames (RFC 9113, 4 and 6): nine bytes that say what follows, for which stream, and how much of it.
+namespace reactor.http2
+
+@derive(Copy, Eq, Show)
+priv enum Tag {
+    Data
+    Headers
+    Priority
+    Reset
+    Settings
+    Promise
+    Ping
+    GoAway
+    Window
+    Continuation
+    /// One this end does not know, which is skipped.
+    Other
+}
+
+const END_STREAM: u8 = 0x1
+const ACK: u8 = 0x1
+const END_HEADERS: u8 = 0x4
+const PADDED: u8 = 0x8
+const PRIORITY: u8 = 0x20
+
+const FRAME_HEAD: u64 = 9
+
+/// The longest payload of one frame, here and at every peer that asks for nothing else.
+const FRAME_BYTES: u64 = 16384
+
+/// The bytes a client begins with.
+pub const PREFACE: str = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+
+/// Why a stream or a whole connection ends (RFC 9113, 7): what `Reset` and `GoAway` carry.
+pub const NO_ERROR: u32 = 0
+pub const PROTOCOL_ERROR: u32 = 1
+pub const INTERNAL_ERROR: u32 = 2
+pub const FLOW_CONTROL_ERROR: u32 = 3
+pub const STREAM_CLOSED: u32 = 5
+pub const FRAME_SIZE_ERROR: u32 = 6
+/// The server did nothing about the request, so it can be sent again.
+pub const REFUSED_STREAM: u32 = 7
+pub const CANCEL: u32 = 8
+pub const COMPRESSION_ERROR: u32 = 9
+pub const ENHANCE_YOUR_CALM: u32 = 11
+pub const HTTP_1_1_REQUIRED: u32 = 13
+
+/// The peer broke the protocol, or went past a limit, and the connection ends.
+@derive(Copy, Eq, Show)
+pub struct Violation { pub code: u32 }
+
+@derive(Copy, Eq, Show)
+priv struct Frame { tag: Tag, flags: u8, id: u32, length: u64 }
+
+fn read_frame(input: [u8]) -> Option<Frame> fails { Violation } {
+    if input.len() < FRAME_HEAD { return .None }
+    let length: u64 = (std.bytes.load_u32_be(input, 0) >> 8).to_u64()
+    if length > FRAME_BYTES { fail Violation { code: FRAME_SIZE_ERROR } }
+    let tag: Tag = match input[3] {
+        0 => .Data,
+        1 => .Headers,
+        2 => .Priority,
+        3 => .Reset,
+        4 => .Settings,
+        5 => .Promise,
+        6 => .Ping,
+        7 => .GoAway,
+        8 => .Window,
+        9 => .Continuation,
+        _ => .Other,
+    }
+    // The highest bit of the number means nothing.
+    .Some(Frame { tag, flags: input[4], id: std.bytes.load_u32_be(input, 5) & 0x7fff_ffff, length })
+}
+
+fn write_frame(mut out: reactor.Buffer, tag: Tag, flags: u8, id: u32, length: u64) {
+    let kind: u8 = match tag {
+        .Data => 0,
+        .Headers => 1,
+        .Priority => 2,
+        .Reset => 3,
+        .Settings => 4,
+        .Promise => 5,
+        .Ping => 6,
+        .GoAway => 7,
+        .Window => 8,
+        .Continuation => 9,
+        .Other => 255,
+    }
+    let head: [u8; 9] = [0; 9]
+    head[0] = ((length >> 16) & 255).to_u8()
+    head[1] = ((length >> 8) & 255).to_u8()
+    head[2] = (length & 255).to_u8()
+    head[3] = kind
+    head[4] = flags
+    for i in 0u64..4 { head[5 + i] = ((id >> (24 - 8 * i).to_u32()) & 255).to_u8() }
+    out.push(head)
+}
+
+fn write_word(mut out: reactor.Buffer, value: u32) {
+    out.push([(value >> 24).to_u8(), ((value >> 16) & 255).to_u8(), ((value >> 8) & 255).to_u8(), (value & 255).to_u8()])
+}
+
+fn write_reset(mut out: reactor.Buffer, id: u32, code: u32) {
+    write_frame(mut out, .Reset, 0, id, 4)
+    write_word(mut out, code)
+}
+
+fn write_window(mut out: reactor.Buffer, id: u32, more: u64) {
+    write_frame(mut out, .Window, 0, id, 4)
+    write_word(mut out, more.to_u32())
+}
+
+fn write_goodbye(mut out: reactor.Buffer, last: u32, code: u32) {
+    write_frame(mut out, .GoAway, 0, 0, 8)
+    write_word(mut out, last)
+    write_word(mut out, code)
+}
+
+fn write_ping(mut out: reactor.Buffer, flags: u8, payload: [u8]) {
+    write_frame(mut out, .Ping, flags, 0, 8)
+    out.push(payload)
+}
+
+fn write_setting(mut out: reactor.Buffer, name: u16, value: u32) {
+    out.push([(name >> 8).to_u8(), (name & 255).to_u8()])
+    write_word(mut out, value)
+}
+
+const HEADER_TABLE_SIZE: u16 = 1
+const ENABLE_PUSH: u16 = 2
+const MAX_CONCURRENT_STREAMS: u16 = 3
+const INITIAL_WINDOW_SIZE: u16 = 4
+const MAX_FRAME_SIZE: u16 = 5
+const MAX_HEADER_LIST_SIZE: u16 = 6

@@ -1,0 +1,180 @@
+namespace ic.prepare.administrator
+
+const SYSTEM: str = r"C:\Windows\System32"
+const LOG: str = r"C:\Users\ada\AppData\Local\Temp\ic-1-2\elevated.log"
+const LEAD: str = r#"/d /v:on /s /c "(echo STEP:granted&set "SystemRoot=C:\Windows"&set "windir=C:\Windows"&set "PATH=C:\Windows\System32;C:\Windows"&set "TEMP=C:\Windows\Temp"&set "TMP=C:\Windows\Temp"&set WSL_UTF8=1&"C:\Windows\System32\chcp.com" 65001 >nul&"#
+const TRAIL: str = r#")>>"C:\Users\ada\AppData\Local\Temp\ic-1-2\elevated.log" 2>&1""#
+
+test "each job is one command line of windows own programs" {
+    let features = r#"echo STEP:wsl-features:start&"C:\Windows\System32\wsl.exe" --install --no-distribution&set "c=!errorlevel!"&echo STEP:wsl-features:code:!c!&(if not "!c!"=="0" ("C:\Windows\System32\dism.exe" /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart&echo STEP:wsl-features:code:!errorlevel!&"C:\Windows\System32\dism.exe" /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart&echo STEP:wsl-features:code:!errorlevel!))&echo STEP:wsl-features:end"#
+    let kernel = r#"echo STEP:wsl-kernel:start&"C:\Windows\System32\wsl.exe" --update&echo STEP:wsl-kernel:code:!errorlevel!&"C:\Windows\System32\wsl.exe" --set-default-version 2&echo STEP:wsl-kernel:end"#
+    let group = r#"echo STEP:docker-users:start&"C:\Windows\System32\net.exe" localgroup docker-users /add&"C:\Windows\System32\net.exe" localgroup docker-users "DESK\ada" /add&echo STEP:docker-users:code:!errorlevel!&echo STEP:docker-users:end"#
+    assert parameters(SYSTEM, [.Features], LOG) == .Some("$LEAD$features$TRAIL")
+    assert parameters(SYSTEM, [.Kernel], LOG) == .Some("$LEAD$kernel$TRAIL")
+    let all: Vec<Job> = [.Features, .Kernel, .Group { account: r"DESK\ada" }]
+    assert parameters(SYSTEM, all, LOG) == .Some("$LEAD$features&$kernel&$group$TRAIL")
+}
+
+// Every program of the administrator's is named by its place in Windows' folder. One found by its name would be
+// whatever stands first on a PATH the person's programs can write.
+test "nothing on the other side is found by its name or in a folder of the person s" {
+    let line = parameters(SYSTEM, [.Features, .Kernel, .Group { account: "ada" }], LOG).get()?
+    for program in ["wsl.exe", "dism.exe", "net.exe", "chcp.com"] {
+        assert line.contains("\"$SYSTEM\\$program\" ")
+        assert !line.replace("\"$SYSTEM\\$program\" ", "").contains(program)
+    }
+    // The one path of the person's is the log's.
+    assert !line.replace(LOG, "").contains(r"C:\Users")
+    // DISM unpacks a program of its own into TEMP and runs it.
+    assert line.contains(r#"set "TEMP=C:\Windows\Temp"&set "TMP=C:\Windows\Temp""#)
+}
+
+test "a name is one word of the command whatever is in it" {
+    assert in_quotes(r"DESK\Ada & Bob (home)") == .Some(r#""DESK\Ada & Bob (home)""#)
+    assert in_quotes("50^2") == .Some("\"50^2\"")
+    assert in_quotes("Wow!^") == .Some("\"Wow^!^^\"")
+    assert in_quotes("x\" /add&calc&\"") is .None
+    assert in_quotes("x\ncalc") is .None
+    let mean: Job = .Group { account: "a\"&calc&\"" }
+    assert parameters(SYSTEM, [mean], LOG) is .None
+    // One percent sign is itself, and two could name a variable.
+    assert parameters(SYSTEM, [.Kernel], r"C:\Users\100%\elevated.log") is .Some(_)
+    assert parameters(SYSTEM, [.Group { account: "%PATH%" }], LOG) is .None
+}
+
+/// What turning the features on came to, by its log.
+priv fn code_in(log: str) -> Option<i64> { read(log, [.Features])[0].exit(.Features) }
+
+test "what was done is judged by the codes that were written down" {
+    assert code_in("STEP:wsl-features:start\r\nSTEP:wsl-features:code:0\r\nSTEP:wsl-features:end\r\n") == .Some(0)
+    // wsl would not, and both features were turned on by themselves.
+    let staged = "STEP:wsl-features:start\r\nSTEP:wsl-features:code:-1\r\nSTEP:wsl-features:code:3010\r\nSTEP:wsl-features:code:0\r\nSTEP:wsl-features:end"
+    assert code_in(staged) == .Some(0)
+    let refused = staged.replace("code:3010", "code:-2146498298")
+    assert code_in(refused) == .Some(-2146498298)
+    // Cut off anywhere is not done.
+    assert code_in("STEP:wsl-features:start\r\nSTEP:wsl-features:code:-1\r\nSTEP:wsl-features:code:3010") is .None
+    assert code_in("STEP:wsl-features:start\r\nSTEP:wsl-features:code:-1\r\nSTEP:wsl-features:end") is .None
+    assert code_in("STEP:granted\r\n") is .None
+    assert code_in("") is .None
+}
+
+test "windows own words are kept with the job they are about" {
+    let log = "STEP:granted\r\nSTEP:wsl-features:start\r\nThe operation completed.\r\n\r\n  half a lineSTEP:wsl-features:code:0\r\nSTEP:wsl-features:end\r\nSTEP:wsl-kernel:start\r\nWSL\r\nSTEP:wsl-kernel:code:1\r\nno net\r\nSTEP:wsl-kernel:end\r\n"
+    let went = read(log, [.Features, .Kernel, .Group { account: "ada" }])
+    assert went[0] == Went { started: true, ended: true, codes: [0], said: ["The operation completed.", "half a line"], said_by: [2] }
+    assert went[1] == Went { started: true, ended: true, codes: [1], said: ["WSL", "no net"], said_by: [1] }
+    assert went[1].complaint() == ["WSL"]
+    assert went[2] == Went {}
+}
+
+// The wsl.exe that comes with Windows writes UTF-16 whatever it is asked for (seen on a Polish Windows 11).
+test "the log keeps every language and every mark" {
+    let log: Vec<u8> = []
+    log.push_bytes(std.bytes.of_str("STEP:granted\r\nSTEP:wsl-features:start\r\n"))
+    for unit in std.utf16.utf8_to_utf16("Nie można ustanowić połączenia z serwerem.\r\nBłąd") { log.push_u16_le(unit) }
+    log.push_bytes(std.bytes.of_str("STEP:wsl-features:code:1\r\nWłączanie funkcji\r\nSTEP:wsl-features:code:0\r\n"))
+    log.push_bytes(std.bytes.of_str("STEP:wsl-features:end\r\n"))
+    let went = read(text_of(log), [.Features])
+    assert went[0] == Went {
+        started: true,
+        ended: true,
+        codes: [1, 0],
+        said: ["Nie można ustanowić połączenia z serwerem.", "Błąd", "Włączanie funkcji"],
+        said_by: [2, 3],
+    }
+    assert text_of([]) == ""
+    assert text_of(std.bytes.of_str("STEP:gra")) == "STEP:gra"
+}
+
+test "the log says where the run is" {
+    let jobs: Vec<Job> = [.Features, .Kernel]
+    assert stage("", jobs) == .Asking
+    assert stage("STEP:granted\r\n", jobs) == .Running { job: .None, over: false }
+    let one = "STEP:granted\r\nSTEP:wsl-features:start\r\n"
+    assert stage(one, jobs) == .Running { job: .Some("wsl-features"), over: false }
+    let over = "${one}STEP:wsl-features:code:0\r\nSTEP:wsl-features:end\r\n"
+    assert stage(over, jobs) == .Running { job: .Some("wsl-features"), over: true }
+    assert stage("${over}STEP:wsl-kernel:start\r\n", jobs) == .Running { job: .Some("wsl-kernel"), over: false }
+}
+
+// A prompt nobody saw is not a no: a fresh PC closed one by itself after 2:04.
+test "a prompt that timed out is told from one that was refused" {
+    assert unanswered(false, std.time.seconds(124))
+    assert !unanswered(false, std.time.seconds(20))
+    assert !unanswered(true, std.time.seconds(300))
+}
+
+/// What a kernel update leaves behind.
+const UPDATED: str = "STEP:wsl-kernel:start\r\nSTEP:wsl-kernel:code:0\r\nSTEP:wsl-kernel:end\r\n"
+
+test "a prompt that closed itself is asked once more" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.prepare.fake.Prompts([.No { after: 124 }, .Yes { says: UPDATED }]) } {
+            assert run([.Kernel], "Updating WSL2", false)?[0].exit(.Kernel) == .Some(0)
+        }
+        assert ic.prepare.fake.asked().len() == 2
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("closed itself after two minutes without an answer; asking once more.")
+        // Said once: the second prompt is announced by the line above.
+        assert out.split("waiting for Windows' permission prompt to be answered...").len() == 2
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.prepare.fake.Prompts([.No { after: 124 }]) } {
+            assert (try run([.Kernel], "Updating WSL2", false)) == .Err(.Unanswered)
+        }
+        assert ic.prepare.fake.asked().len() == 2
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.prepare.fake.Prompts([.No { after: 5 }]) } {
+            assert (try run([.Kernel], "Updating WSL2", false)) == .Err(.Cancelled)
+        }
+        assert ic.prepare.fake.asked().len() == 1
+    }
+}
+
+test "a prompt windows could not show is not a no" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.prepare.fake.Prompts([.Broken { error: 1314 }]) } {
+            let .Err(.Failed { why }) = try run([.Kernel], "Updating WSL2", false) else { assert false; return }
+            assert why.contains("error 1314")
+        }
+    }
+}
+
+test "the log does not outlive the run" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.prepare.fake.Prompts([.Yes { says: UPDATED }]) } {
+            let _ = run([.Kernel], "Updating WSL2", false)?
+            assert ic.files.list(std.sys.temp_dir()).len() == 0
+        }
+    }
+}
+
+// The desktop app turns the rows to the person while the prompt is up, and back when it is answered.
+test "every row says whom it waits for and the one at hand that it runs" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let jobs: Vec<Job> = [.Features, .Kernel]
+        let told = Told {}
+        told.tell(.Asking, 0, jobs, "Setting up", true)
+        std.sys.Clock.sleep(std.time.seconds(3))
+        told.tell(.Running { job: .Some("wsl-kernel"), over: false }, 0, jobs, "Setting up", true)
+        told.tell(.Running { job: .Some("wsl-kernel"), over: true }, 0, jobs, "Setting up", true)
+        let states = [l.clone() for l in std.sys.Stdio.Capture.stdout_text()?.lines() if l.starts_with("intentic-requirement-state: ")]
+        assert states.len() == 3
+        for i in 0..2 {
+            assert states[i].starts_with("intentic-requirement-state: {\"id\":\"${jobs[i].id()}\",\"state\":\"running\",") && states[i].ends_with(
+                ",\"needs\":\"you\"}",
+            )
+        }
+        assert states[2].starts_with("intentic-requirement-state: {\"id\":\"wsl-kernel\",\"state\":\"running\",") && !states[2].contains(
+            "needs",
+        )
+        assert states[2].contains("Setting up: updating Windows Subsystem for Linux. 0:00 so far.")
+        std.sys.Stdio.Capture.clear_stdout()
+        // A repair is no list, and has no row to tell.
+        let untold = Told {}
+        untold.tell(.Asking, 0, jobs, "Updating WSL2", false)
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("intentic-requirement-state")
+    }
+}

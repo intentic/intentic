@@ -1,0 +1,225 @@
+/// A video track from the peer: packets put in order, asked for again when they are missing, and joined to pictures.
+namespace rtc.video
+
+priv const HELD: u64 = 2048
+priv const ASK_EVERY: u64 = 33 * MS
+/// A packet that others overtook is not lost yet.
+priv const LATE_FOR: u64 = 10 * MS
+/// More than a round trip through a full queue, or nothing sent again would come in time.
+priv const GIVE_UP_AFTER: u64 = 1000 * MS
+/// The largest picture that is put together.
+priv const PICTURE_MAX: u64 = 16 * 1024 * 1024
+
+pub struct Picture {
+    /// In Annex B.
+    pub unit: std.bytes.Bytes
+    /// In 1/90000 s, going on where 32 bits end.
+    pub ticks: u64
+    /// Whether nothing was lost between the last one and this.
+    pub follows: bool
+}
+
+priv struct Held {
+    is_filled: bool = false
+    payload: Vec<u8> = []
+    timestamp: u32 = 0
+    marker: bool = false
+    /// While it is missing: since when, when to ask for it, and how long after that to ask again.
+    missed: u64 = 0
+    due: u64 = 0
+    again: u64 = ASK_EVERY
+}
+
+pub struct Incoming {
+    pub ssrc: Option<u32>
+    priv slots: Vec<Held>
+    priv is_begun: bool
+    /// The next one to hand on, and the one after the newest.
+    priv next: u64
+    priv end: u64
+    priv follows: bool
+    priv ticks: Option<u64>
+    priv asked: u64
+    priv wants_key: bool
+    priv key_asked: Option<u64>
+    // For our reports.
+    priv base: u64
+    priv received: u64
+    priv expected_before: u64
+    priv received_before: u64
+    priv jitter: f64
+    priv transit: Option<i64>
+    priv last_report: Option<(u32, u64)>
+}
+
+pub fn Incoming.new() -> Incoming {
+    Incoming {
+        ssrc: .None, slots: Vec.from_fn(HELD, { _ => Held {} }), is_begun: false, next: 0, end: 0, follows: false
+        ticks: .None, asked: 0, wants_key: false, key_asked: .None, base: 0, received: 0, expected_before: 0, received_before: 0
+        jitter: 0.0, transit: .None, last_report: .None
+    }
+}
+
+/// Takes a packet of the track itself in.
+pub fn Incoming.add(mut v: Incoming, header: rtc.rtp.Header, payload: [u8], now: u64) {
+    if v.ssrc != .Some(header.ssrc) {
+        if v.ssrc is .Some(_) { return }
+        v.ssrc = .Some(header.ssrc)
+    }
+    v.received += 1
+    let transit = (now / 1000 * 9 / 100).to_i64() - header.timestamp.to_i64()
+    if v.transit is .Some(before) {
+        let off = (transit - before).to_f64().abs()
+        // A wrap of the timestamp is no jitter.
+        if off < 1e6 { v.jitter += (off - v.jitter) / 16.0 }
+    }
+    v.transit = .Some(transit)
+    v.put(header.sequence, header.timestamp, header.marker, payload, now)
+}
+
+/// Takes one in that was sent again, on an SSRC of its own: its first two bytes say which it was (RFC 4588, 4).
+pub fn Incoming.add_again(mut v: Incoming, header: rtc.rtp.Header, payload: [u8], now: u64) {
+    if payload.len() <= 2 || !v.is_begun { return }
+    v.put(std.bytes.load_u16_be(payload, 0), header.timestamp, header.marker, payload[2..], now)
+}
+
+priv fn Incoming.put(mut v: Incoming, low: u16, timestamp: u32, marker: bool, payload: [u8], now: u64) {
+    let sequence = if v.is_begun { rtc.rtp.extend(v.end - 1, low) } else { low.to_u64() + 65_536 }
+    if !v.is_begun {
+        v.is_begun = true
+        v.next = sequence
+        v.end = sequence
+        v.base = sequence
+    }
+    if sequence < v.next { return }
+    if sequence >= v.next + HELD { v.skip_to(sequence - HELD / 2, now) }
+    while v.end <= sequence {
+        v.slots[v.end % HELD] = Held { missed: now, due: now + LATE_FOR }
+        v.end += 1
+    }
+    let slot = sequence % HELD
+    if v.slots[slot].is_filled { return }
+    v.slots[slot] = Held { is_filled: true, payload: payload.to_vec(), timestamp, marker }
+}
+
+/// Lets go of all before `sequence`.
+priv fn Incoming.skip_to(mut v: Incoming, sequence: u64, now: u64) {
+    while v.next < sequence {
+        if v.next < v.end { v.slots[v.next % HELD] = Held {} }
+        v.next += 1
+    }
+    if v.end < v.next {
+        v.end = v.next
+        v.slots[v.end % HELD] = Held { missed: now, due: now + LATE_FOR }
+    }
+    v.follows = false
+    v.wants_key = true
+}
+
+/// The next picture that is whole.
+pub fn Incoming.poll(mut v: Incoming) -> Option<Picture> {
+    while v.is_begun && v.next < v.end && v.slots[v.next % HELD].is_filled {
+        let timestamp = v.slots[v.next % HELD].timestamp
+        let end = v.next
+        let size: u64 = 0
+        loop {
+            if end >= v.end || !v.slots[end % HELD].is_filled { return .None }
+            // The marker was lost with another picture's packet.
+            if v.slots[end % HELD].timestamp != timestamp { break }
+            size += v.slots[end % HELD].payload.len()
+            end += 1
+            if v.slots[(end - 1) % HELD].marker { break }
+        }
+        let unit = std.bytes.Bytes.with_capacity(std.num.min(size + 64, PICTURE_MAX))
+        let is_split = false
+        let is_whole = true
+        while v.next < end {
+            let payload = std.mem.replace(mut v.slots[v.next % HELD].payload, [])
+            if payload.len() > 0 && !rtc.h264.join(mut unit, payload, mut is_split) { is_whole = false }
+            v.slots[v.next % HELD] = Held {}
+            v.next += 1
+        }
+        if !is_whole {
+            v.follows = false
+            v.wants_key = true
+        }
+        if unit.is_empty() { continue }
+        let ticks = extend_ticks(v.ticks, timestamp)
+        v.ticks = .Some(ticks)
+        let follows = v.follows
+        v.follows = true
+        return .Some(Picture { unit, ticks, follows })
+    }
+    .None
+}
+
+priv fn extend_ticks(near: Option<u64>, low: u32) -> u64 {
+    let .Some(last) = near else { return low.to_u64() }
+    let full = last.to_i64() + low.wrapping_sub(last.to_u32()).to_i32().to_i64()
+    if full < 0 { low.to_u64() } else { full.to_u64() }
+}
+
+/// The packets to ask for now, oldest first. What was missing for too long is given up, and with it the pictures up to
+/// the next one that stands by itself.
+pub fn Incoming.missing(mut v: Incoming, now: u64) -> Vec<u16> {
+    let out: Vec<u16> = []
+    if now < v.asked + ASK_EVERY { return out }
+    let given_up: Option<u64> = .None
+    for i in v.next..v.end {
+        let slot = i % HELD
+        if v.slots[slot].is_filled { continue }
+        if now - std.num.min(v.slots[slot].missed, now) > GIVE_UP_AFTER {
+            given_up = .Some(i + 1)
+            continue
+        }
+        if now < v.slots[slot].due || out.len() >= 256 { continue }
+        out.push(i.to_u16())
+        v.slots[slot].due = now + v.slots[slot].again
+        v.slots[slot].again = v.slots[slot].again * 2
+    }
+    if !out.is_empty() { v.asked = now }
+    if given_up is .Some(next) { v.skip_to(next, now) }
+    out
+}
+
+/// Whether to ask for a picture that stands by itself, at most five times a second.
+pub fn Incoming.asks_for_key(mut v: Incoming, now: u64) -> bool {
+    if !v.wants_key { return false }
+    if now < (v.key_asked ?? 0) + 200 * MS && v.key_asked is .Some(_) { return false }
+    v.key_asked = .Some(now)
+    v.wants_key = false
+    true
+}
+
+/// When something is due here, if packets are missing or a key picture is wanted.
+pub fn Incoming.next_timeout(v: Incoming, now: u64) -> Option<u64> {
+    if v.wants_key { return .Some(std.num.max(now, (v.key_asked ?? 0) + 200 * MS)) }
+    let next: Option<u64> = .None
+    for i in v.next..v.end { if !v.slots[i % HELD].is_filled { next = .Some(std.num.min(next ?? std.u64.MAX, v.slots[i % HELD].due)) } }
+    .Some(std.num.max(next?, v.asked + ASK_EVERY))
+}
+
+/// The peer's report, to answer in ours.
+pub fn Incoming.reported(mut v: Incoming, ntp: u64, now: u64) { v.last_report = .Some(((ntp >> 16).to_u32(), now)) }
+
+/// Our report on it (RFC 3550, 6.4 and A.3).
+pub fn Incoming.make_report(mut v: Incoming, now: u64) -> Option<rtc.rtcp.Block> {
+    let ssrc = v.ssrc?
+    let expected = v.end - v.base
+    let lost = expected - std.num.min(v.received, expected)
+    let expected_now = expected - v.expected_before
+    let received_now = v.received - v.received_before
+    v.expected_before = expected
+    v.received_before = v.received
+    let lost_now = expected_now - std.num.min(received_now, expected_now)
+    let (last_report, since) = if v.last_report is .Some(report) {
+        (report.0, (now - std.num.min(report.1, now)) / 1000 * 65_536 / 1_000_000)
+    } else {
+        (0u32, 0u64)
+    }
+    .Some(rtc.rtcp.Block {
+        ssrc, fraction_lost: if expected_now == 0 { 0 } else { std.num.min(lost_now * 256 / expected_now, 255).to_u8() }
+        lost: std.num.min(lost, 0x7f_ffff).to_u32(), highest: (v.end - 1).to_u32(), jitter: v.jitter.to_u32_sat()
+        last_report, since_report: since.to_u32()
+    })
+}

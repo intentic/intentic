@@ -1,0 +1,187 @@
+/// WHAT THE SANDBOX SEES OF A DOWNLOAD WHILE IT RUNS. [[ic.sandbox.staged]] tells it about a prepare once it is over;
+/// until then the update card could only offer a button for a download that was already happening behind it. So while
+/// `ic sandbox prepare` works, it keeps this marker on /history: the step it is on and how far the pull has got,
+/// rewritten every few seconds, and gone the moment the prepare ends, whichever way it ends. A killed ic cannot remove
+/// it, so the daemon passes it on only while its heartbeat is fresh (PREPARING_FRESH_MS), and a stuck bar is never what
+/// a crash leaves.
+///
+/// The writer is a task beside the prepare, and hears of it over a channel:
+///
+/// ```blood
+/// let news = ic.sandbox.preparing.news()
+/// let vars = std.sys.Env.snapshot()
+/// scope {
+///     let writer = fork { ic.sandbox.preparing.keep_told(vars, container, channel, news, log.path) }
+///     defer { news.close(); std.tasks.Task.join_ok(move writer) }
+///     provide { ic.sandbox.preparing.Heard(news) } {
+///         …
+///         news.send(.Entered { phase: .Build })
+///     }
+/// }
+/// news.release()
+/// ```
+///
+/// The join is what makes the marker gone by the time the prepare is over: a failed pull in the middle ends the scope
+/// as a success does.
+namespace ic.sandbox.preparing
+
+/// Where the daemon looks, beside the staged marker (the daemon's `updatePreparingDocument`).
+pub const MARKER: str = "/history/update-preparing.json"
+
+/// How often the marker is rewritten when nothing has moved: the heartbeat the daemon's freshness window is sized to.
+const HEARTBEAT: u64 = 4_000_000_000
+
+/// The soonest a moved percent is written after the last write, so a pull's burst of layer lines is one exec, not
+/// forty.
+const SOONEST: u64 = 900_000_000
+
+/// The step a prepare is on.
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    /// Pulling the new image.
+    Download,
+    /// Building this sandbox's approved environment on it.
+    Build,
+    /// Checking this sandbox's stored files against it (the state pre-flight).
+    Check,
+}
+
+/// The word the contract's `phase` carries.
+pub fn Phase.word(phase: Phase) -> str {
+    match phase { .Download => "download", .Build => "build", .Check => "check" }
+}
+
+/// What the writer is told.
+@derive(Eq, Show)
+pub enum News {
+    /// One line of docker's pull output.
+    Line { text: str },
+    /// The prepare moved on; the next write says so.
+    Entered { phase: Phase },
+}
+
+pub fn news() -> std.sync.Channel<News> { std.sync.Channel.unbounded<News>() }
+
+/// Feeds every pull's output to the prepare being announced, on a terminal or not: the machine agent's background
+/// prepare has no terminal, and that is the download a card most needs to see.
+pub layer Heard(news: std.sync.Channel<News>): ic.docker.PullWatch needs {} {
+    fn saw(line: str) {
+        // Only a layer's line says anything; a closed channel is a prepare that is over.
+        if ic_client.Event.layer(line) is .Some(_) { let _ = news.send(.Line { text: line.clone() }) }
+    }
+}
+
+/// What the writer draws from.
+@derive(Eq)
+struct Progress {
+    /// `.None` until something real happens: a pull that finds the image current prints no layer, and a check that
+    /// found nothing to download must not flash "Downloading" on a card for the second it took.
+    phase: Option<Phase> = .None
+    layers: Vec<ic.ui.Layer> = []
+    percent: u32 = 0
+    /// Something moved since the last write.
+    moved: bool = false
+}
+
+fn Progress.hear(mut p: Progress, news: News) {
+    match news {
+        .Line { text } => p.saw(text),
+        .Entered { phase } => p.enter(phase),
+    }
+}
+
+/// One line of docker's pull output. Only a download moves the percent; a layer line from a pull the build does on its
+/// own base is the build's business, and never walks the phase back to Download.
+fn Progress.saw(mut p: Progress, line: str) {
+    let .Some(.Layer { id, share, .. }) = ic_client.Event.layer(line) else { return }
+    if (p.phase ?? .Download) != .Download { return }
+    p.phase = .Some(.Download)
+    match p.layers.find_index({ l => l.id == id }) {
+        .Some(at) => p.layers[at].share = share,
+        .None => p.layers.push(ic.ui.Layer { id: id.clone(), share }),
+    }
+    p.percent = ic.ui.pull_percent(p.layers, p.percent)
+    p.moved = true
+}
+
+fn Progress.enter(mut p: Progress, phase: Phase) {
+    if p.phase == .Some(phase) { return }
+    p.phase = .Some(phase)
+    p.moved = true
+}
+
+/// How long the writer sleeps before its next write, `since_last` after the last one (`.None` before the first), all in
+/// nanoseconds: `.None` while there is nothing to draw (no phase yet), so it sleeps until something moves; zero when a
+/// write is due. A move is written no sooner than [[SOONEST]] after the last write; with nothing moving, the heartbeat
+/// is the next write.
+fn next_write(phase: Option<Phase>, moved: bool, since_last: Option<u64>) -> Option<u64> {
+    let _ = phase?
+    let .Some(since) = since_last else { return .Some(0) }
+    .Some((if moved { SOONEST } else { HEARTBEAT }).saturating_sub(since))
+}
+
+/// The writer: sleeps until the news, the heartbeat or the end wakes it, and writes when [[next_write]] says one is due.
+/// Nothing at all until the prepare has a phase. Ends when the channel is closed, and takes the marker away if one was
+/// ever written: silent and best-effort, like the staged marker's withdrawal, since a container mid-swap has nothing to
+/// be told and a marker left behind goes stale on its own. The environment and an open log are a thread's own, so
+/// the writer is handed the variables of the run it works beside, and the path of its log to open for itself.
+pub fn keep_told(
+    vars: std.sys.EnvMap,
+    container: str,
+    channel: str,
+    news: std.sync.Channel<News>,
+    log_path: str,
+) needs { ic.docker.Reach, std.sys.Clock, std.sys.Fs } {
+    let .Ok(log) = try ic.logfile.Log.append(log_path) else { return }
+    defer log.close()
+    provide { std.sys.Env.Fixed(vars.clone()) } {
+        if written_while(container, channel, news, log) { ic.docker.quiet(["exec", "$container", "rm", "-f", MARKER]) }
+    }
+}
+
+/// Whether the container ever took a marker.
+priv fn written_while(container: str, channel: str, news: std.sync.Channel<News>, log: ic.logfile.Log) -> bool
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs }
+{
+    let started_at = ic.util.now_ms()
+    let progress = Progress {}
+    let last: Option<u64> = .None
+    let wrote = false
+    while !news.is_closed() {
+        let since = last.map { move at => std.sys.Clock.now().saturating_sub(at) }
+        match next_write(progress.phase, progress.moved, since) {
+            .None => {
+                let .Ok(heard) = try news.recv() else { return wrote }
+                progress.hear(heard)
+            },
+            .Some(0) => {
+                let phase = progress.phase ?? .Download
+                progress.moved = false
+                let percent: Option<u32> = if phase == .Download { .Some(progress.percent) } else { .None }
+                if told(container, marker(channel, started_at, ic.util.now_ms(), phase, percent), log) { wrote = true }
+                last = .Some(std.sys.Clock.now())
+            },
+            .Some(left) => if news.recv_timeout(left) is .Ok(heard) { progress.hear(heard) },
+        }
+    }
+    wrote
+}
+
+/// Whether the container took the marker. One too old to hold the file, or stopped under us, just means nothing is
+/// drawn; the prepare itself is what matters and carries on.
+priv fn told(container: str, json: str, log: ic.logfile.Log) -> bool needs { ic.docker.Cli, std.sys.Fs } {
+    let script = "cat > $MARKER.tmp && mv $MARKER.tmp $MARKER"
+    (try ic.docker.capture_with_stdin(["exec", "-i", "$container", "sh", "-c", script], json, log)).is_ok()
+}
+
+/// The marker's JSON, in the contract's shape (PreparingUpdateSchema).
+pub fn marker(channel: str, started_at: u64, at: u64, phase: Phase, percent: Option<u32>) -> str {
+    let fields: Vec<(str, std.json.Value)> = [
+        ("channel", ic.json.str(channel)),
+        ("startedAt", ic.json.num(started_at)),
+        ("at", ic.json.num(at)),
+        ("phase", ic.json.str(phase.word())),
+    ]
+    if percent is .Some(done) { fields.push(("percent", ic.json.num(std.num.min<u64>(done.to_u64(), 100)))) }
+    jsonx.encode(ic.json.object(fields))
+}

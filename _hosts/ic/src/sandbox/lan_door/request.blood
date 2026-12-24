@@ -1,0 +1,331 @@
+/// WHAT OF A CLIENT'S BYTES MAY REACH THE SANDBOX: its request's head, written anew with the door's marker on it, and its
+/// body as far as that head says. No socket is in here: [[ic.sandbox.lan_door]] moves the bytes.
+///
+/// Anything that is not plainly HTTP/1.x (a bare line feed, a header name with a space in it, a folded header, both a
+/// Content-Length and a Transfer-Encoding) is refused rather than interpreted: two parsers that disagree about a request
+/// are how a header gets smuggled past one of them.
+namespace ic.sandbox.lan_door.request
+
+/// The header the daemon reads as "this request came through the door, so it is not local".
+pub const MARKER: str = "x-intentic-lan-door"
+/// The header netd puts on what arrives on the loopback port; a client of the door must never be able to send it.
+const LISTENER: str = "x-intentic-listener"
+
+/// What a request head may be: the sandbox's own proxies cap theirs near this.
+pub const HEAD_LIMIT: u64 = 65536
+/// How much longer than the client's a rewritten head may be.
+pub const ADDED: u64 = 128
+
+/// One line of a chunked body, and one of its trailers. The trailers together may be twice that.
+const SIZE_LINE: u64 = 4096
+const TRAILER_LINE: u64 = 8192
+
+/// An answer the door gives itself instead of forwarding.
+@derive(Eq, Show)
+pub struct Refusal {
+    pub status: u16
+    pub reason: str
+}
+
+fn bad(move reason: str) -> Refusal { Refusal { status: 400, reason } }
+
+/// How a request's body is framed, which is how far the door forwards what the client sends after the head.
+@derive(Copy, Eq, Show)
+pub enum Body {
+    None,
+    Length { bytes: u64 },
+    Chunked,
+}
+
+/// A request head the door will forward.
+@derive(Eq, Show)
+pub struct Request {
+    /// The rewritten head, ending in the blank line.
+    pub head: Vec<u8>
+    /// A WebSocket handshake: the connection becomes a pipe if the sandbox says so.
+    pub upgrade: bool
+    pub body: Body
+}
+
+/// Where the head ends, its blank line included, in bytes of which the first `searched` were looked at before.
+pub fn end_of_head(bytes: [u8], searched: u64) -> Option<u64> {
+    let from = std.num.min(searched.saturating_sub(3), bytes.len())
+    let at = std.bytes.find(bytes, from, bytes.len(), b"\r\n\r\n")
+    if at < bytes.len() { .Some(at + 4) } else { .None }
+}
+
+priv fn is_token_byte(b: u8) -> bool {
+    match b {
+        _ if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' => true,
+        '!' | '#' | '$' | '%' | '&' | '\'' | '*' | '+' | '-' | '.' | '^' | '_' | '`' | '|' | '~' => true,
+        _ => false,
+    }
+}
+
+priv fn is_token(bytes: [u8]) -> bool {
+    for b in bytes { if !is_token_byte(b) { return false } }
+    bytes.len() > 0
+}
+
+/// Without the blanks HTTP allows around a value, which are these two and no others.
+priv fn trimmed(bytes: [u8]) -> [u8] from { bytes } {
+    let from = 0u64
+    let to = bytes.len()
+    while from < to && (bytes[from] == ' ' || bytes[from] == '\t') { from += 1 }
+    while to > from && (bytes[to - 1] == ' ' || bytes[to - 1] == '\t') { to -= 1 }
+    bytes[from..to]
+}
+
+/// `METHOD target HTTP/1.x`, with a method that is a token, a target of visible bytes and no CONNECT, which would have
+/// the sandbox open a tunnel.
+priv fn is_request_line(line: [u8]) -> bool {
+    let one = std.bytes.find_byte(line, 0, line.len(), ' ')
+    if one == line.len() { return false }
+    let two = std.bytes.find_byte(line, one + 1, line.len(), ' ')
+    if two == line.len() { return false }
+    let target = line[one + 1..two]
+    for b in target { if b <= 0x20 || b == 0x7f { return false } }
+    let version = line[two + 1..]
+    is_token(line[..one]) && line[..one] != b"CONNECT" && target.len() > 0 && (version == b"HTTP/1.1" || version == b"HTTP/1.0")
+}
+
+/// What the headers read so far say of the connection and the body.
+struct Said {
+    upgrades: u64 = 0
+    websocket: bool = false
+    /// The client's `Connection` names an upgrade, or the header that belongs to one of HTTP/2.
+    to_upgrade: bool = false
+    to_http2: bool = false
+    length: Option<Vec<u8>> = .None
+    lengths_differ: bool = false
+    codings: u64 = 0
+    chunked: bool = false
+}
+
+/// The client's head as it will be forwarded, or the answer to give instead.
+///
+/// The client's own headers go on as they came, without its `Connection` and `Upgrade` and without any marker of ours,
+/// whatever its case. A header `Connection` names is dropped by the next proxy, so a client that named the marker there
+/// would be rid of it: the door says that header itself. A request that is no upgrade has the sandbox close after its
+/// answer, so a second one behind it finds nobody.
+pub fn rewrite(head: [u8]) -> Request fails { Refusal } {
+    if head.len() > HEAD_LIMIT { fail bad("the request head is too large") }
+    if !std.bytes.ends_with(head, b"\r\n\r\n") { fail bad("the request head does not end") }
+    let text = head[..head.len() - 4]
+    // Every line ends in CR LF and nothing else does: a parser upstream that also breaks lines at a bare LF would see a
+    // header the filtering below never did.
+    for i in 0..text.len() {
+        let bare_cr = text[i] == '\r' && !(i + 1 < text.len() && text[i + 1] == '\n')
+        let bare_lf = text[i] == '\n' && !(i > 0 && text[i - 1] == '\r')
+        if bare_cr || bare_lf || text[i] == 0 { fail bad("the request head is not plain HTTP") }
+    }
+    let at = std.bytes.find(text, 0, text.len(), b"\r\n")
+    if !is_request_line(text[..at]) { fail bad("not a request this door carries") }
+    let out: Vec<u8> = Vec.with_capacity(head.len() + ADDED)
+    out.push_bytes(text[..at])
+    out.push_bytes(b"\r\n")
+    let said = Said {}
+    while at < text.len() {
+        let from = at + 2
+        at = std.bytes.find(text, from, text.len(), b"\r\n")
+        if goes_on(text[from..at], mut said)? {
+            out.push_bytes(text[from..at])
+            out.push_bytes(b"\r\n")
+        }
+    }
+    let upgrade = said.upgrades > 0 && said.to_upgrade
+    if upgrade && (said.upgrades != 1 || !said.websocket || said.to_http2) { fail bad("only a WebSocket upgrade is carried") }
+    let body = framed(said)?
+    if upgrade && !Course.of(body).is_over() { fail bad("a WebSocket handshake carries no body") }
+    out.push_str(if upgrade { "Connection: Upgrade\r\nUpgrade: websocket\r\n" } else { "Connection: close\r\n" })
+    out.push_str("$MARKER: 1\r\n\r\n")
+    Request { head: out, upgrade, body: if upgrade { .None } else { body } }
+}
+
+/// Whether this header is forwarded. What it says is kept either way.
+priv fn goes_on(line: [u8], mut said: Said) -> bool fails { Refusal } {
+    if line.len() > 0 && (line[0] == ' ' || line[0] == '\t') { fail bad("folded headers are not carried") }
+    let colon = std.bytes.find_byte(line, 0, line.len(), ':')
+    if colon == line.len() { fail bad("a header without a colon") }
+    if !is_token(line[..colon]) { fail bad("a header name that is not a name") }
+    let value = trimmed(line[colon + 1..])
+    if is_named(line, colon, MARKER) || is_named(line, colon, LISTENER) { return false }
+    if is_named(line, colon, "connection") {
+        for word in std.text.from_utf8_lossy(value).split(",") {
+            let token = ic.util.trimmed(word)
+            if token.eq_ignore_ascii_case("upgrade") { said.to_upgrade = true }
+            if token.eq_ignore_ascii_case("http2-settings") { said.to_http2 = true }
+        }
+        return false
+    }
+    if is_named(line, colon, "upgrade") {
+        said.upgrades += 1
+        said.websocket = value.len() == 9 && std.bytes.eq_ignore_ascii_case(value, 0, 9, "websocket")
+        return false
+    }
+    if is_named(line, colon, "content-length") {
+        if said.length is .Some(first) {
+            if first[..] != value { said.lengths_differ = true }
+        } else {
+            said.length = .Some(value.to_vec())
+        }
+    }
+    if is_named(line, colon, "transfer-encoding") {
+        said.codings += 1
+        said.chunked = value.len() == 7 && std.bytes.eq_ignore_ascii_case(value, 0, 7, "chunked")
+    }
+    true
+}
+
+priv fn is_named(line: [u8], colon: u64, name: str) -> bool {
+    colon == name.len() && std.bytes.eq_ignore_ascii_case(line, 0, colon, name)
+}
+
+priv fn framed(said: Said) -> Body fails { Refusal } {
+    if said.codings > 0 {
+        if said.length is .Some { fail bad("both a Content-Length and a Transfer-Encoding make a request ambiguous") }
+        if said.codings == 1 && said.chunked { return .Chunked }
+        fail Refusal { status: 501, reason: "this door carries chunked bodies and no other transfer coding" }
+    }
+    let .Some(digits) = said.length else { return .None }
+    if said.lengths_differ { fail bad("two different Content-Lengths") }
+    // What reads as a number elsewhere, `+3` for one, need not to the next server.
+    if digits.all({ digit => std.text.is_ascii_digit(digit) }) {
+        if ic.util.number(std.text.from_utf8_lossy(digits)) is .Some(bytes) { return .Length { bytes } }
+    }
+    fail bad("a Content-Length that is not a number")
+}
+
+/// The client's body is not what its head said.
+@derive(Copy, Eq, Show)
+pub struct Unframed {}
+
+/// What a body has next, once the bytes that go on as they are have gone.
+@derive(Copy, Eq, Show)
+enum Next { Size, ChunkEnd, Trailers, Nothing }
+
+/// How far a request's body has been passed on. The bytes behind its end are never forwarded: a second request pipelined
+/// behind the first would ride on this one's head.
+@derive(Copy, Eq, Show)
+pub struct Course {
+    /// How many bytes go on before anything has to be read.
+    left: u64
+    next: Next
+    trailers: u64 = 0
+}
+
+/// The next piece of a body, at the front of what arrived: `used` bytes are done with, and the first `pass` of them go on.
+@derive(Copy, Eq, Show)
+pub struct Piece {
+    pub used: u64
+    pub pass: u64
+}
+
+pub fn Course.of(body: Body) -> Course {
+    match body {
+        .None => Course { left: 0, next: .Nothing },
+        .Length { bytes } => Course { left: bytes, next: .Nothing },
+        .Chunked => Course { left: 0, next: .Size },
+    }
+}
+
+pub fn Course.is_over(course: Course) -> bool { course.left == 0 && course.next is .Nothing }
+
+/// Takes one piece of `bytes`, of which at most `room` may go on. `.None` until there is more of either. The trailers are
+/// read and not forwarded: they are headers, and the only ones the door lets through are those it rewrote.
+pub fn Course.next(mut course: Course, bytes: [u8], room: u64) -> Option<Piece> fails { Unframed } {
+    if course.left == 0 {
+        match course.next {
+            .Nothing => return .None,
+            .Size => {
+                let .Some(line) = line_of(bytes, SIZE_LINE)? else { return .None }
+                let size = chunk_size(bytes[..line - 2])?
+                course.left = line.saturating_add(size)
+                course.next = if size == 0 { .Trailers } else { .ChunkEnd }
+            },
+            .ChunkEnd => {
+                if bytes.len() < 2 { return .None }
+                if bytes[..2] != b"\r\n" { fail Unframed {} }
+                course.left = 2
+                course.next = .Size
+            },
+            .Trailers => {
+                let .Some(line) = line_of(bytes, TRAILER_LINE)? else { return .None }
+                if line > 2 {
+                    course.trailers += line
+                    if course.trailers > 2 * TRAILER_LINE { fail Unframed {} }
+                    return .Some(Piece { used: line, pass: 0 })
+                }
+                course.left = 2
+                course.next = .Nothing
+            },
+        }
+    }
+    let count = std.num.min(std.num.min(course.left, bytes.len()), room)
+    if count == 0 { return .None }
+    course.left -= count
+    .Some(Piece { used: count, pass: count })
+}
+
+/// How long the line at the front of `bytes` is, its CR LF included, and `.None` while it is not all there.
+priv fn line_of(bytes: [u8], most: u64) -> Option<u64> fails { Unframed } {
+    let seen = std.num.min(bytes.len(), most)
+    let at = std.bytes.find_byte(bytes, 0, seen, '\n')
+    if at == seen {
+        if seen == most { fail Unframed {} }
+        return .None
+    }
+    if at == 0 || bytes[at - 1] != '\r' { fail Unframed {} }
+    .Some(at + 1)
+}
+
+/// The size a chunk's line gives: hex digits, and whatever extension follows a semicolon.
+priv fn chunk_size(line: [u8]) -> u64 fails { Unframed } {
+    for b in line { if b == '\r' || b == '\n' || b == 0 { fail Unframed {} } }
+    let digits = line[..std.bytes.find_byte(line, 0, line.len(), ';')]
+    if digits.len() == 0 || digits.len() > 16 { fail Unframed {} }
+    let size = 0u64
+    for b in digits {
+        let digit = match b {
+            _ if b >= '0' && b <= '9' => b - '0',
+            _ if b >= 'a' && b <= 'f' => b - 'a' + 10,
+            _ if b >= 'A' && b <= 'F' => b - 'A' + 10,
+            _ => fail Unframed {},
+        }
+        size = (size << 4) | digit.to_u64()
+    }
+    size
+}
+
+/// The status an answer's head gives: `HTTP/1.1 101 Switching Protocols` → 101.
+pub fn status_of(head: [u8]) -> Option<u16> {
+    let line = head[..std.bytes.find_byte(head, 0, head.len(), '\r')]
+    if !std.bytes.starts_with(line, b"HTTP/1.") { return .None }
+    let one = std.bytes.find_byte(line, 0, line.len(), ' ')
+    if one == line.len() { return .None }
+    let digits = line[one + 1..std.bytes.find_byte(line, one + 1, line.len(), ' ')]
+    if digits.len() != 3 { return .None }
+    let status = 0u16
+    for b in digits {
+        if b < '0' || b > '9' { return .None }
+        status = status * 10 + (b - '0').to_u16()
+    }
+    .Some(status)
+}
+
+/// The door's own answer: one sentence of plain text, and the end of the connection.
+pub fn answer(refusal: Refusal) -> str {
+    "HTTP/1.1 ${refusal.status} ${phrase(refusal.status)}\r\nconnection: close\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${refusal.reason.len() + 1}\r\n\r\n${refusal.reason}\n"
+}
+
+priv fn phrase(status: u16) -> str {
+    match status {
+        400 => "Bad Request",
+        408 => "Request Timeout",
+        501 => "Not Implemented",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        _ => "Error",
+    }
+}

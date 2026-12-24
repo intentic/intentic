@@ -1,0 +1,312 @@
+/// The design system's shapes as pure functions: text in, lines out, no clock and no stream. [[Screen]] draws through
+/// these, and so does intentic-machine through their twin in _devices/local-agent/src/layout.ts; both are held to
+/// _shared/sandbox-run/src/terminal-layout.fixture.json, so a person sees one layout whichever program is talking.
+/// Which shape a command draws is docs/ops/cli-output-protocol.md.
+namespace ic.ui
+
+/// The verdict a glyph carries.
+@derive(Copy, Eq, Show)
+pub enum Tone {
+    Ok,
+    Fail,
+    Warn,
+    Skip,
+}
+
+/// The column word a plain log has always used; only the failure shouts.
+priv fn Tone.plain_word(tone: Tone) -> str {
+    match tone { .Ok => "ok  ", .Fail => "FAIL", .Warn => "warn", .Skip => "skip" }
+}
+
+/// One row of a report: a verdict, the thing, and a dim half-sentence about it (empty for none).
+@derive(Eq, Show)
+pub struct Item {
+    tone: Tone
+    name: str
+    meta: str = ""
+}
+
+pub fn item(tone: Tone, name: str, meta: str) -> Item { Item { tone, name: name.clone(), meta: meta.clone() } }
+
+/// What stands for each verdict, and turns while something runs.
+@derive(Copy, Eq)
+enum Glyphs {
+    Unicode,
+    Ascii,
+}
+
+priv fn Glyphs.verdict(g: Glyphs, tone: Tone) -> str {
+    match (g, tone) {
+        (.Unicode, .Ok) => "✓",
+        (.Unicode, .Fail) => "✗",
+        (.Unicode, .Skip) => "·",
+        (.Ascii, .Ok) => "+",
+        (.Ascii, .Fail) => "x",
+        (.Ascii, .Skip) => "-",
+        (_, .Warn) => "!",
+    }
+}
+
+const TURNING: [str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+const TURNING_ASCII: [str; 4] = ["|", "/", "-", "\\"]
+
+/// The spinner as it stands at `frame`.
+fn Glyphs.spinner(g: Glyphs, frame: u64) -> str {
+    match g {
+        .Unicode => TURNING[frame % TURNING.len()].clone(),
+        .Ascii => TURNING_ASCII[frame % TURNING_ASCII.len()].clone(),
+    }
+}
+
+const DIM: str = "\u{1b}[2m"
+const BOLD: str = "\u{1b}[1m"
+const GREEN: str = "\u{1b}[32m"
+const RED: str = "\u{1b}[31m"
+const YELLOW: str = "\u{1b}[33m"
+const CYAN: str = "\u{1b}[36m"
+const RESET: str = "\u{1b}[0m"
+
+/// What every shape needs to know about the screen it is drawn on.
+@derive(Copy)
+struct Pen {
+    color: bool
+    glyphs: Glyphs
+    width: u64
+}
+
+fn Pen.paint(pen: Pen, text: str, color: str) -> str {
+    if pen.color && text.len() > 0 { "$color$text$RESET" } else { text.clone() }
+}
+
+fn Pen.glyph(pen: Pen, tone: Tone) -> str {
+    let color = match tone { .Ok => GREEN, .Fail => RED, .Warn => YELLOW, .Skip => DIM }
+    pen.paint(pen.glyphs.verdict(tone), color)
+}
+
+/// Spaces that push something `right` wide to the line's last usable column (width - 1, so nothing wraps); none when
+/// there is nothing on the right, so no line ends in padding.
+fn Pen.gap(pen: Pen, left: u64, right: u64) -> str {
+    if right == 0 { return "" }
+    spaces(std.num.max<u64>(pen.width.saturating_sub(1 + left + right), 1))
+}
+
+/// The header of a flow or a report: the title, a dim version stamp on the right, and one dim scope line.
+fn heading_lines(pen: Pen, title: str, stamp: str, scope: str) -> Vec<str> {
+    let gap = pen.gap(2 + display_width(title), display_width(stamp))
+    let lines = ["", "  ${pen.paint(title, BOLD)}$gap${pen.paint(stamp, DIM)}"].to_vec()
+    if scope.len() > 0 {
+        for part in wrap(scope, pen.width.saturating_sub(3)) { lines.push("  ${pen.paint(part, DIM)}") }
+    }
+    lines.push("")
+    lines
+}
+
+/// The scope line a flow promises when it has nothing more specific to say.
+pub fn plan_summary(steps: u64, seconds: u32) -> str {
+    let minutes = std.num.max<u64>((seconds.to_u64() + 30) / 60, 1)
+    let s = if steps == 1 { "" } else { "s" }
+    let m = if minutes == 1 { "" } else { "s" }
+    "$steps step$s, roughly $minutes minute$m."
+}
+
+/// A step or an action that has finished, with how long it took on the right. `ordinal` is set for a flow's numbered
+/// steps.
+fn settled_line(pen: Pen, tone: Tone, ordinal: Option<u64>, label: str, took: str) -> str {
+    let gap = pen.gap(5 + number_width(ordinal) + display_width(label), display_width(took))
+    "  ${pen.glyph(tone)}  ${number(pen, ordinal)}$label$gap${pen.paint(took, DIM)}"
+}
+
+/// A flow's step number and the space after it, dim. Nothing for an action.
+priv fn number(pen: Pen, ordinal: Option<u64>) -> str {
+    match ordinal { .Some(n) => "${pen.paint(right(n, 2), DIM)}  ", .None => "" }
+}
+
+priv fn number_width(ordinal: Option<u64>) -> u64 {
+    match ordinal { .Some(n) => right(n, 2).len() + 2, .None => 0 }
+}
+
+/// The one repainted line: spinner, the step's ordinal (a flow's) or none (an action's), its label, a dim detail, and
+/// the time on the right. It must never reach the last column, or the terminal wraps it and every later carriage return
+/// lands a row late; so it is one line (control characters become spaces) cut to `width - 1` cells, the detail first
+/// and then the label, and the time is dropped when not even that fits. layout.ts's liveLine draws the same.
+fn live_line(pen: Pen, spinner: str, ordinal: Option<u64>, label: str, detail: str, took: str) -> str {
+    let budget = pen.width.saturating_sub(1)
+    let lead = 4 + display_width(spinner) + number_width(ordinal)
+    let time = clean(took)
+    if lead + display_width(time) + 1 > budget { time = "" }
+    let reserved = if time.len() == 0 { 0 } else { display_width(time) + 1 }
+    let room = budget.saturating_sub(lead + reserved)
+    let shown = truncate(clean(label), room)
+    let middle = if detail.len() == 0 {
+        ""
+    } else {
+        truncate("  ·  ${clean(detail)}", room.saturating_sub(display_width(shown)))
+    }
+    let head = "  ${pen.paint(spinner, CYAN)}  ${number(pen, ordinal)}$shown${pen.paint(middle, DIM)}"
+    if time.len() == 0 { return head }
+    let pad = room.saturating_sub(display_width(shown) + display_width(middle))
+    "$head${spaces(pad)} ${pen.paint(time, DIM)}"
+}
+
+/// The end of a flow: one bold verdict and the run's whole duration.
+fn verdict_lines(pen: Pen, tone: Tone, verdict: str, took: str) -> Vec<str> {
+    let gap = pen.gap(5 + display_width(verdict), display_width(took))
+    ["", "  ${pen.glyph(tone)}  ${pen.paint(verdict, BOLD)}$gap${pen.paint(took, DIM)}"].to_vec()
+}
+
+/// The widest of the first halves, in cells.
+priv fn widest(pairs: [(str, str)]) -> u64 {
+    let most = 0
+    for pair in pairs { most = std.num.max<u64>(most, display_width(pair.0)) }
+    most
+}
+
+/// The commands a reader will want later: labels dim and aligned, the command itself in body colour so it reads as
+/// copyable, and never truncated, because a clipped command is one that cannot be pasted.
+fn footnote_lines(pen: Pen, footnotes: [(str, str)]) -> Vec<str> {
+    let column = widest(footnotes)
+    let lines: Vec<str> = []
+    for note in footnotes {
+        let heading = if lines.len() == 0 { "later " } else { "      " }
+        lines.push("     ${pen.paint("$heading ${pad_to(note.0, column)}", DIM)}   ${note.1}")
+    }
+    lines
+}
+
+/// A verdict under the running step (a check, a requirement); dim, indented under the step.
+fn row_lines(pen: Pen, tone: Tone, name: str, note: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    for part in wrap(noted(name, note), pen.width.saturating_sub(10)) {
+        let lead = if lines.len() == 0 { "        ${pen.glyph(tone)} " } else { "          " }
+        lines.push("$lead${pen.paint(part, DIM)}")
+    }
+    lines
+}
+
+priv fn noted(name: str, note: str) -> str { if note.len() == 0 { name.clone() } else { "$name — $note" } }
+
+/// The same verdict for a log: the aligned word column ic has always written, byte for byte. The separator appears only
+/// when there is something after it: " — " with nothing behind it reads as truncation.
+fn plain_row_line(tone: Tone, name: str, note: str) -> str { "  ${tone.plain_word()}  ${noted(name, note)}" }
+
+/// A report's rows: glyph, name in one aligned column, and a dim note.
+fn item_lines(pen: Pen, items: [Item]) -> Vec<str> {
+    let column = 0
+    for i in items { column = std.num.max<u64>(column, display_width(i.name)) }
+    let lines: Vec<str> = []
+    for i in items {
+        let glyph = pen.glyph(i.tone)
+        lines.push(if i.meta.len() == 0 {
+            "  $glyph  ${i.name}"
+        } else {
+            "  $glyph  ${pad_to(i.name, column)}   ${pen.paint(i.meta, DIM)}"
+        })
+    }
+    lines
+}
+
+fn plain_item_lines(items: [Item]) -> Vec<str> { [plain_row_line(i.tone, i.name, i.meta) for i in items] }
+
+/// A report's sub-heading.
+fn section_lines(pen: Pen, title: str) -> Vec<str> { ["", "     ${pen.paint(title, DIM)}"].to_vec() }
+
+fn plain_section_lines(title: str) -> Vec<str> { ["", "$title:"].to_vec() }
+
+/// Facts as key and value, keys dim in one column.
+fn field_lines(pen: Pen, fields: [(str, str)]) -> Vec<str> {
+    let column = widest(fields)
+    ["     ${pen.paint(pad_to(f.0, column), DIM)}   ${f.1}" for f in fields]
+}
+
+fn plain_field_lines(fields: [(str, str)]) -> Vec<str> { ["${f.0}: ${f.1}" for f in fields] }
+
+/// A neutral one-line outcome: an empty report, a cancelled question.
+fn quiet_line(pen: Pen, sentence: str) -> str { "  ${pen.glyph(.Skip)}  ${pen.paint(sentence, DIM)}" }
+
+/// A question: the question in bold, then what answering yes does, before the reader is asked.
+fn question_lines(pen: Pen, question: str, consequence: str) -> Vec<str> {
+    let lines = ["  ${pen.paint("?", CYAN)}  ${pen.paint(question, BOLD)}"].to_vec()
+    for paragraph in consequence.lines() {
+        for part in wrap(paragraph, pen.width.saturating_sub(6)) { lines.push("     ${pen.paint(part, DIM)}") }
+    }
+    lines
+}
+
+/// A message for a stop: what did not happen, why, and the one thing to do. [[Screen.error]] lays it out, and a plain
+/// log keeps the headline on the `error:` line its readers take the reason from.
+pub fn explain(headline: str, problem: Option<str>, fix: Option<str>) -> str {
+    let message = headline.clone()
+    if problem is .Some(why) { message.push("\n   problem: $why") }
+    if fix is .Some(what) { message.push("\n   fix:     $what") }
+    message
+}
+
+/// The stop block: a red headline, then any `problem:`/`fix:` pairs with their labels dim and their values in one
+/// column. The words are the caller's (a check's failure summary is a numbered block that is already the right
+/// information), so this only supplies the frame.
+fn stop_lines(pen: Pen, message: str) -> Vec<str> {
+    let lines = [""].to_vec()
+    let said = message.lines()
+    let first = said.get_cloned(0) ?? ""
+    for part in wrap(first, pen.width.saturating_sub(6)) {
+        let lead = if lines.len() == 1 { "  ${pen.glyph(.Fail)}  " } else { "     " }
+        lines.push("$lead${pen.paint(part, RED)}")
+    }
+    for i in 1..std.num.max<u64>(said.len(), 1) {
+        let raw = said[i].trim_end()
+        if raw.len() == 0 { lines.push(""); continue }
+        let body = raw.trim_start()
+        let indent = raw.len() - body.len()
+        if labelled(body) is .Some(pair) && indent > 0 {
+            // "problem:" is the wider label; padding to it puts both values in one column, however long the remedy, and
+            // the remedy is the only line on this screen the reader is going to act on.
+            let label = pad_to("${pair.0}:", 9)
+            let column = indent + 2 + label.len()
+            let lead = "${spaces(2 + indent)}${pen.paint(label, DIM)}"
+            for part in wrap(pair.1, pen.width.saturating_sub(column + 1)) {
+                lines.push("$lead$part")
+                lead = spaces(column)
+            }
+        } else {
+            let lead = spaces(2 + indent)
+            for part in wrap(body, pen.width.saturating_sub(indent + 4)) {
+                lines.push("$lead$part")
+                lead = spaces(5 + indent)
+            }
+        }
+    }
+    lines.push("")
+    lines
+}
+
+/// The two halves of a `problem: …` or `fix: …` line.
+priv fn labelled(body: str) -> Option<(str, str)> {
+    let .Ok(pair) = try body.split_once(": ") else { return .None }
+    let label = pair.before.trim_end()
+    if label == "problem" || label == "fix" { .Some((label, pair.after.clone())) } else { .None }
+}
+
+/// A numbered list to pick from.
+fn pick_lines(pen: Pen, items: [(str, str)]) -> Vec<str> {
+    let column = widest(items)
+    let lines: Vec<str> = []
+    for item in items {
+        let number = pen.paint(right(lines.len() + 1, 2), CYAN)
+        lines.push(if item.1.len() == 0 {
+            "  $number  ${item.0}"
+        } else {
+            "  $number  ${pad_to(item.0, column)}   ${pen.paint(item.1, DIM)}"
+        })
+    }
+    lines
+}
+
+/// A duration as a person would say it: precise while that is interesting, rounded once it is not. Counted in whole
+/// tenths and minutes, half up, as ui.ts's humanDuration counts them.
+fn human_duration(ms: u64) -> str {
+    let tenths = (ms + 50) / 100
+    if tenths < 100 { return "${tenths / 10}.${tenths % 10}s" }
+    // 9.95 s rounds up to ten, which is read in whole seconds.
+    let seconds = std.num.max<u64>(ms / 1000, 10)
+    if seconds >= 90 { "${(seconds + 30) / 60}m" } else { "${seconds}s" }
+}

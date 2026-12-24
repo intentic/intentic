@@ -1,0 +1,69 @@
+/// A line diff of two texts, for the edit a tool call made.
+namespace mobile.conversation
+
+/// Which text a line is in.
+@derive(Copy, Eq)
+enum Side {
+    Both
+    Old
+    New
+}
+
+struct DiffLine {
+    side: Side
+    text: view str
+}
+
+/// The most pairs of lines that are compared to find what two texts have in common.
+priv const PAIRS: u64 = 40_000
+
+/// The common head and tail kept as they are, the middle by longest common subsequence where it is small enough to afford,
+/// else as all of one removed and all of the other added.
+fn diff_lines(old: str, new: str) -> Vec<DiffLine> {
+    let was: Vec<view str> = std.text.lines_views(old)
+    let is_now: Vec<view str> = std.text.lines_views(new)
+    let (n, m) = (was.len(), is_now.len())
+    let head: u64 = 0
+    while head < n && head < m && was[head] == is_now[head] { head += 1 }
+    let tail: u64 = 0
+    while tail < n - head && tail < m - head && was[n - 1 - tail] == is_now[m - 1 - tail] { tail += 1 }
+    let lines: Vec<DiffLine> = []
+    for i in 0..head { lines.push(DiffLine { side: .Both, text: was[i] }) }
+    let (a, b) = (n - tail - head, m - tail - head)
+    if a > 0 && b > PAIRS / a {
+        for i in head..head + a { lines.push(DiffLine { side: .Old, text: was[i] }) }
+        for j in head..head + b { lines.push(DiffLine { side: .New, text: is_now[j] }) }
+    } else {
+        // The length of the longest common subsequence of each pair of suffixes, a row for each line of `old`.
+        let width: u64 = b + 1
+        let table: Vec<u16> = Vec.filled((a + 1) * width, 0u16)
+        for up in 1..a + 1 {
+            let i: u64 = a - up
+            for left in 1..b + 1 {
+                let j: u64 = b - left
+                table[i * width + j] = if was[head + i] == is_now[head + j] {
+                    table[(i + 1) * width + j + 1] + 1
+                } else {
+                    std.num.max(table[(i + 1) * width + j], table[i * width + j + 1])
+                }
+            }
+        }
+        let (i, j) = (0u64, 0u64)
+        while i < a || j < b {
+            if i < a && j < b && was[head + i] == is_now[head + j] {
+                lines.push(DiffLine { side: .Both, text: was[head + i] })
+                i += 1
+                j += 1
+            } else if i < a && (j == b || table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+                // What went before what came, as a diff reads.
+                lines.push(DiffLine { side: .Old, text: was[head + i] })
+                i += 1
+            } else {
+                lines.push(DiffLine { side: .New, text: is_now[head + j] })
+                j += 1
+            }
+        }
+    }
+    for i in n - tail..n { lines.push(DiffLine { side: .Both, text: was[i] }) }
+    lines
+}

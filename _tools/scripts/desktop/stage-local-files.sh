@@ -25,16 +25,22 @@ fi
 # certificate to sign it with. A package left from an earlier signed build is removed first, so an unsigned build
 # never ships a package whose signature it did not make.
 stage_explorer_menu() {
-    local crate="$ROOT/_editor/desktop-app/explorer-menu" out="$BINARIES/explorer-menu" target_dir
-    target_dir="${CARGO_TARGET_DIR:-$crate/target}"
+    local out="$BINARIES/explorer-menu"
     rm -rf "$out"
     mkdir -p "$out"
     echo "==> explorer menu DLL"
     case "$(uname -s)" in
-        MINGW* | MSYS* | CYGWIN*) cargo build --release --manifest-path "$crate/Cargo.toml" --target x86_64-pc-windows-msvc ;;
-        *) cargo xwin build --release --manifest-path "$crate/Cargo.toml" --target x86_64-pc-windows-msvc ;;
+        # Blood builds on Linux alone. The app runs here without the menu's DLL, and Tauri only wants the folder to hold
+        # a file; an installer is always built on Linux.
+        MINGW* | MSYS* | CYGWIN*)
+            echo "warning: no explorer menu DLL: it is built on Linux (WSL included), so this app has no entry in Explorer's menu." >&2
+            echo "Built on Linux only (stage-local-files.sh)." > "$out/not-built.txt"
+            return
+            ;;
     esac
-    cp "$target_dir/x86_64-pc-windows-msvc/release/intentic_explorer_menu.dll" "$out/"
+    (cd "$ROOT" && _tools/blood/build.sh windows-x64 _editor/desktop-app/explorer-menu "$out/intentic_explorer_menu.dll" --emit cdylib)
+    # The linker's import library, made beside it: the installer packs this whole folder, and nobody links against the DLL.
+    rm -f "$out/intentic_explorer_menu.lib"
     bash "$ROOT/_tools/scripts/build/sign-windows.sh" "$out/intentic_explorer_menu.dll"
     if [ -n "${WINDOWS_SIGN_TOOL:-}" ] && [ -n "${WINDOWS_SIGN_PUBLISHER:-}" ]; then
         echo "==> explorer menu package, signed for ${WINDOWS_SIGN_PUBLISHER}"

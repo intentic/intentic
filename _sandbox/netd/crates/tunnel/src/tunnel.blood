@@ -1,0 +1,126 @@
+/// The ingress tunnel's wire, as both of its ends speak it: the edge that holds a sandbox's tunnels (`_platform/ingress`)
+/// and netd that dials them (`_sandbox/netd`). A tunnel is a carrier of byte streams, one per exchange, each carrying plain
+/// HTTP/1.1 so that a body or an upgrade needs nothing of its own: a QUIC connection where the edge declares one, and two
+/// WebSockets carrying yamux beside it (`carry`), which carry every exchange while QUIC is not held, a transfer on the bulk
+/// one (`BulkRoutes`). The edge opens the streams, netd serves them.
+///
+/// All times are nanoseconds.
+namespace tunnel
+
+/// The tunnel door on the edge, versioned so a new session shape takes a new path. `/tunnel/v1`, an HTTP/2 session over two
+/// WebSocket lanes, is the edge's alone to answer now, for netd versions that predate this one.
+pub const PATH: str = "/tunnel/v2"
+
+/// The reachability grant rides this header on the tunnel's upgrade.
+pub const GRANT_HEADER: str = "x-intentic-grant"
+
+/// What the edge declares it serves besides its WebSockets, on its answer to a tunnel's upgrade and on `/health`: the tokens
+/// of `Transport`, comma-separated. An edge that names none serves none, which is every edge older than this.
+pub const TRANSPORTS_HEADER: str = "x-intentic-transports"
+
+/// The upgrade a tunnel opens with, and the one a terminal opens with wherever it rides.
+pub const WEBSOCKET_UPGRADE: str = "websocket"
+
+/// The protocol the WebSocket carries, as the manifest names it.
+pub const MUX: str = "yamux"
+
+/// The close code of a tunnel a newer one for the same sandbox and slot displaced.
+pub const DISPLACED: u16 = 4001
+
+/// The close code of a tunnel refused because another copy of the same sandbox holds it: a netd of another instance
+/// (`INSTANCE_HEADER`) whose carrier is alive. The reason names where that copy runs. A netd hearing it stands back rather
+/// than taking the sandbox back, so two containers started with one grant (from Windows and from WSL, say) stop swapping
+/// its tunnel every minute (2026-10-05). An upgrade the edge can refuse before answering it is refused with 409 and
+/// `HOLDER_HEADER` instead.
+pub const HELD_ELSEWHERE: u16 = 4009
+
+/// The close code of a held tunnel whose sandbox the platform deleted (its reachability answered 404, a deletion record):
+/// netd stops redialling, and its daemon hears the same at its next announce (410) (2026-10-05).
+pub const DELETED: u16 = 4010
+
+/// The close code of a QUIC connection the edge stopped trusting: a probe it opened went unanswered, or a request's stream
+/// did not open or answer in time while a probe failed beside it. The WebSocket, held beside it all along, carries every
+/// request while netd redials QUIC (2026-10-05: a half-dead QUIC path kept all the traffic, since QUIC outranks the socket
+/// and its own keep-alive still crossed).
+pub const DEMOTED: u16 = 4008
+
+/// netd pings this often, and both ends forget a peer silent this long: a path that died without a goodbye reports nothing
+/// else. QUIC's keep-alive and idle timeout run on the same two.
+pub const PING_EVERY: u64 = 15_000_000_000
+pub const DEAD_AFTER: u64 = 45_000_000_000
+
+/// The edge proves a QUIC carrier with a probe stream this often (the first at registration, which is when the carrier
+/// starts taking requests), and closes it with `DEMOTED` when one is not answered within `PROBE_PATIENCE`: QUIC's own
+/// keep-alive proves only that packets cross, not that streams are served (2026-10-05).
+pub const PROBE_EVERY: u64 = PING_EVERY
+pub const PROBE_PATIENCE: u64 = 10_000_000_000
+
+/// How long a netd waits for the edge to answer its QUIC hello: past the edge's slowest answer, which waits up to 5 s on the
+/// platform's existence check, with room to spare. At 5 s, as before 2026-10-05, a netd gave up on a hello the edge went on
+/// to answer and register, and that abandoned connection then outranked the socket until its idle timeout.
+pub const HELLO_PATIENCE: u64 = 15_000_000_000
+
+/// Per-stream receive window on QUIC and the legacy HTTP/2 session: the session crosses the internet, where HTTP/2's 64 KiB
+/// default starves a transfer.
+pub const STREAM_WINDOW: u64 = 1048576
+
+/// Session receive window, twice a stream's and near the bandwidth-delay product, since a larger one queues a keystroke
+/// behind a download on a slow link.
+pub const CONNECTION_WINDOW: u64 = 2 * STREAM_WINDOW
+
+/// Streams one carrier holds at once; many (a terminal, an event stream) stay open its whole life.
+pub const MAX_STREAMS: u64 = 1024
+
+/// What an edge may serve beyond HTTPS over TCP, each only because its own configuration binds it: a netd dials QUIC and an
+/// editor opens WebTransport only where the edge declared it, never to find out.
+@derive(Copy, Eq, Show)
+pub enum Transport {
+    /// The tunnel over QUIC, beside the WebSocket.
+    Quic
+    /// A browser's HTTP/3 on the same UDP port.
+    H3
+    /// A browser's WebTransport session at a sandbox's `/system/transport`, which the editor's terminals ride.
+    WebTransport
+}
+
+pub const TRANSPORTS: [Transport; 3] = [.Quic, .H3, .WebTransport]
+
+pub fn Transport.token(t: Transport) -> str {
+    match t {
+        .Quic => "quic",
+        .H3 => "h3",
+        .WebTransport => "webtransport",
+    }
+}
+
+/// The declaration's header value.
+pub fn declare(served: [Transport]) -> str {
+    let text: str = ""
+    for transport in served { text = if text == "" { transport.token() } else { "$text, ${transport.token()}" } }
+    text
+}
+
+/// What a declaration names. A token this build does not know is skipped, and no header is nothing served.
+pub fn declared(header: Option<str>) -> Vec<Transport> {
+    let served: Vec<Transport> = []
+    for token in (header ?? "").split(",") {
+        for transport in TRANSPORTS {
+            if reactor.http1.same_name(token.trim(), transport.token()) { served.push(transport) }
+        }
+    }
+    served
+}
+
+/// The sandbox a host belongs to: its leftmost label ends in `-` and twelve lower-case hex digits. Ownership is a parse,
+/// never a registry.
+pub fn host_owner_id(host: str) -> Option<str> {
+    let label: str = relay.label_of(host)
+    if label.len() < 13 { return .None }
+    let from: u64 = label.len() - 12
+    let bytes: [u8] = label
+    if bytes[from - 1] != '-' { return .None }
+    for byte in bytes[from..] {
+        if !((byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'f')) { return .None }
+    }
+    .Some(label[from..].clone())
+}

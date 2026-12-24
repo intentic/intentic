@@ -1,0 +1,191 @@
+/// THE DISK'S RECOVERY KEY AND THE BOOT MENU'S PASSWORD. An encrypted install's first boot enrolls a recovery key for the
+/// day the TPM cannot unlock the disk (a new board, changed Secure Boot settings) and keeps it in
+/// /var/lib/intentic-os-recovery/disk-recovery-key.json, root's alone, until the owner says it is written down
+/// (intentic-tpm-enroll). The boot menu's password, which a person needs only to edit a boot entry, is kept beside it
+/// (intentic-boot-password) for good. `ic os recovery show` reads both, `acknowledge` deletes the key and leaves
+/// `acknowledged` in its place, so the boot unit does not mint another.
+///
+/// Only root reads or deletes these files. The console helper redirects all output to tty1.
+///
+/// Intentic OS's own system ([[ic.os.base]]) keeps the key itself and has no boot menu. It gives the key to root, and for
+/// anyone else it writes it on the machine's own screen, so there `show` as the owner answers where to look.
+namespace ic.os.recovery
+
+const DIR: str = "/var/lib/intentic-os-recovery"
+
+/// `{"createdAt", "keys": [{"volume", "uuid", "key"}]}`, until the owner acknowledges it.
+fn key_file(paths: ic.os.Paths) -> str { paths.at("$DIR/disk-recovery-key.json") }
+
+/// Left by `acknowledge`: the owner has the key, and none is kept here.
+fn mark_file(paths: ic.os.Paths) -> str { paths.at("$DIR/acknowledged") }
+
+/// `{"user", "password", "setAt"}`: the boot menu's superuser, kept for good.
+fn menu_file(paths: ic.os.Paths) -> str { paths.at("$DIR/boot-menu.json") }
+
+priv fn refuse_an_agent() needs { std.sys.Env } fails { ic.Fail } {
+    if std.os.target() is .Linux && ic.os.screen.from_an_agent() {
+        fail ic.Fail { said: "Disk recovery is available only to the owner at the machine." }
+    }
+}
+
+priv fn require_owner() needs { bounded.Programs, std.sys.Env } fails { ic.Fail } {
+    refuse_an_agent()?
+    // A test tree gives no additional privileges.
+    if (std.sys.Env.var(ic.os.ROOT_VAR) ?? "").len() == 0 && !ic.docker.is_root() {
+        fail ic.Fail { said: "Disk recovery requires root or the local recovery console." }
+    }
+}
+
+/// The base answers from what it keeps.
+const BASE_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// What the base keeps, in the same shape. `.None` when it put the key on the machine's screen instead of answering it.
+priv fn ask_base() -> Option<std.json.Value> needs { ic.os.base.System, std.sys.Env } fails { ic.Fail } {
+    if ic.os.base.status()?.guard == "nothing" { return .Some(answer(.None, false, .None)) }
+    let said = ic.os.base.ask(.RecoveryKey, BASE_LIMIT)?
+    let .Some(key) = ic.json.text(said, "/RecoveryKey/key") else { return .None }
+    let one = ic.json.object([("volume", ic.json.str("intentic-data")), ("key", ic.json.str(key))])
+    .Some(answer(.Some(ic.json.object([("keys", ic.json.items([one]))])), false, .None))
+}
+
+/// `ic os recovery show [--json]`.
+pub fn show(json: bool) needs { ic.Device } fails { ic.Fail } {
+    let on_base = ic.os.base.here()
+    if on_base { refuse_an_agent()? } else { require_owner()? }
+    if json { ic.ui.Screen.human_to_stderr() }
+    let held: Option<std.json.Value> = if on_base { ask_base()? } else { .Some(read(ic.os.Paths.here())?) }
+    let .Some(answer) = held else {
+        return ic.ui.Screen.done("The disk's recovery key is on this machine's own screen now.")
+    }
+    if json { return ic.os.emit_json(answer) }
+    let reading = human(answer, on_base)
+    ic.ui.Screen.report("Disk recovery", .None)
+    ic.ui.Screen.note(reading.lead)
+    ic.ui.Screen.fields(reading.fields.clone())
+    for note in reading.notes { ic.ui.Screen.note(note) }
+}
+
+/// `{recoveryKeys, createdAt, acknowledged, bootMenu}` from the files.
+fn read(paths: ic.os.Paths) -> std.json.Value needs { std.sys.Fs } fails { ic.Fail } {
+    answer(read_private(key_file(paths))?, ic.files.exists(mark_file(paths)), read_private(menu_file(paths))?)
+}
+
+/// A root-only JSON file: `.None` when it is missing, a failure when it is there and cannot be read, since a key file
+/// that reads as absent would tell the owner there is nothing to write down.
+priv fn read_private(path: str) -> Option<std.json.Value> needs { std.sys.Fs } fails { ic.Fail } {
+    let text = match ic.files.read(path) {
+        .Text { text } => text,
+        .Absent => return .None,
+        .Unreadable { why } => fail ic.Fail { said: "could not read $path: $why" },
+    }
+    try { .Some(jsonx.decode<std.json.Value>(text)?) } catch {
+        e => fail ic.Fail { said: "$path is not JSON: ${e.describe(text)}" },
+    }
+}
+
+/// The answer, from what the files hold. `recoveryKeys` is empty once acknowledged, and on a machine whose disk is not
+/// encrypted, where `bootMenu` is null too.
+fn answer(key: Option<std.json.Value>, acknowledged: bool, menu: Option<std.json.Value>) -> std.json.Value {
+    let keys: Vec<std.json.Value> = []
+    let created: Option<str> = .None
+    if key is .Some(kept) {
+        for entry in ic.json.list(kept, "/keys") {
+            let .Some(one) = ic.json.text(entry, "/key") else { continue }
+            keys.push(ic.json.object([
+                ("volume", ic.json.maybe(ic.json.text(entry, "/volume"))),
+                ("uuid", ic.json.maybe(ic.json.text(entry, "/uuid"))),
+                ("key", ic.json.str(one)),
+            ]))
+        }
+        if keys.len() > 0 { created = ic.json.text(kept, "/createdAt") }
+    }
+    let shown: std.json.Value = .Null
+    if menu is .Some(kept) && ic.json.text(kept, "/password") is .Some(password) {
+        shown = ic.json.object([
+            ("user", ic.json.str(ic.json.text(kept, "/user") ?? "root")), ("password", ic.json.str(password)),
+        ])
+    }
+    ic.json.object([
+        ("acknowledged", ic.json.bool(acknowledged && keys.is_empty())),
+        ("bootMenu", shown),
+        ("createdAt", ic.json.maybe(created)),
+        ("recoveryKeys", ic.json.items(keys)),
+    ])
+}
+
+/// What a person reads: a lead sentence, the keys and the boot menu as facts (each key whole on its own line, to copy),
+/// then the sentences after them.
+@derive(Eq, Show)
+struct Reading {
+    lead: str
+    fields: Vec<(str, str)>
+    notes: Vec<str>
+}
+
+/// `keeps` is said of a machine that never forgets the key.
+fn human(answer: std.json.Value, keeps: bool) -> Reading {
+    let notes: Vec<str> = []
+    let fields: Vec<(str, str)> = []
+    for entry in ic.json.list(answer, "/recoveryKeys") {
+        fields.push(("Recovery key (${ic.json.text(entry, "/volume") ?? "?"})", ic.json.text(entry, "/key") ?? "?"))
+    }
+    let lead = if fields.len() > 0 {
+        let until = if keeps { ", and shows it again when the paper is lost" } else { " until you run `ic os recovery acknowledge`" }
+        notes.push("Write it down and keep it away from the machine. This machine keeps it$until.")
+        "The disk's recovery key, for the day this machine's TPM cannot unlock it:"
+    } else if ic.json.flag(answer, "/acknowledged") == .Some(true) {
+        "The disk's recovery key was handed over and is no longer kept on this machine."
+    } else {
+        "This machine has no saved disk recovery key."
+    }
+    if ic.json.text(answer, "/bootMenu/password") is .Some(password) {
+        fields.push(("Boot menu", "user ${ic.json.text(answer, "/bootMenu/user") ?? "root"}, password $password"))
+        notes.push("The boot menu asks for its password only to edit a boot entry or open its command line.")
+    }
+    Reading { lead, fields, notes }
+}
+
+/// `ic os recovery acknowledge`: the owner has written the key down, so this machine forgets it.
+pub fn acknowledge() needs { ic.Device } fails { ic.Fail } {
+    if ic.os.base.here() {
+        fail ic.Fail {
+            said: "This machine keeps its recovery key, for its own screen to show again when the paper is lost.",
+        }
+    }
+    require_owner()?
+    let paths = ic.os.Paths.here()
+    let said = if forget(paths)? {
+        "The disk's recovery key is no longer kept on this machine; keep the copy you wrote down safe."
+    } else if ic.files.exists(mark_file(paths)) {
+        "The disk's recovery key was handed over already; nothing is kept here."
+    } else {
+        "This machine keeps no disk recovery key; there was nothing to acknowledge."
+    }
+    ic.ui.Screen.done(said)
+}
+
+/// Leaves `acknowledged`, then overwrites and deletes the key: true when there was one. The mark goes first, so a power
+/// cut between the two leaves a key that is still shown rather than none and no mark, which the boot unit would answer
+/// with a new key.
+fn forget(paths: ic.os.Paths) -> bool needs { std.sys.Clock, std.sys.Fs } fails { ic.Fail } {
+    let key = key_file(paths)
+    // Only the key's own file is overwritten, never what a link in its place leads to.
+    let file = match move (try std.sys.Fs.open(key, .ReadWriteNoFollow)) {
+        .Ok(opened) => move opened,
+        .Err(e) => {
+            if e.kind is .NotFound { return false }
+            fail ic.Fail { said: "could not open $key to remove it: ${bounded.words(e.kind)}" }
+        },
+    }
+    defer std.sys.Fs.close_quiet(move file)
+    let stamp = jsonx.encode(ic.json.object([("acknowledgedAt", ic.json.num(ic.util.now_ms()))]))
+    ic.os.write_atomic(mark_file(paths), std.bytes.of_str("$stamp\n"), 0o600)?
+    try {
+        std.sys.Fs.write_all(file, std.Vec.filled<u8>(std.sys.Fs.size(file)?, 0))?
+        std.sys.Fs.sync(file, .Stable)?
+        std.sys.Fs.remove(key)?
+    } catch {
+        e => fail ic.Fail { said: "could not remove $key: ${bounded.words(e.kind)}" },
+    }
+    true
+}

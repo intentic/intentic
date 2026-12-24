@@ -1,0 +1,225 @@
+/// `check`: goes through what cast-win promises on this computer and prints a line for each: `PASS`, `FAIL` with what
+/// happened instead, or `SKIP` with why it was not tried. The exit code is how many failed.
+///
+/// It opens a window of its own on the monitor, types into that window alone, sets the clipboard, plays a quiet tone, and
+/// changes the monitor's mode for a few seconds; it puts all of it back. person.blood has the steps a person takes part in.
+namespace cast.win.programs
+
+const SECOND: u64 = 1_000 * MS
+
+/// What came of the checks so far.
+struct Ledger { counts: std.sync.Mutex<Counts> }
+@derive(Copy, Eq, Show)
+struct Counts { passed: u32, failed: u32, skipped: u32 }
+
+fn Ledger.new() -> Ledger {
+    Ledger { counts: std.sync.Mutex.new<Counts>(Counts { passed: 0, failed: 0, skipped: 0 }) }
+}
+
+/// Notes a check: it passed where `why` is empty.
+fn Ledger.note(l: Ledger, name: str, why: str) needs { std.sys.Stdio } {
+    let is_ok: bool = why.is_empty()
+    l.counts.with({ mut c => if is_ok { c.passed += 1 } else { c.failed += 1 } })
+    say(if is_ok { "PASS  $name" } else { "FAIL  $name: $why" })
+}
+
+fn Ledger.skip(l: Ledger, name: str, why: str) needs { std.sys.Stdio } {
+    l.counts.with({ mut c => c.skipped += 1 })
+    say("SKIP  $name: $why")
+}
+
+/// Nothing where `is_so`, else `why`.
+fn unless(is_so: bool, why: str) -> str { if is_so { "" } else { why.clone() } }
+
+fn check(args: [str]) -> u8 needs { Outside, Computer } {
+    let .Some(d) = monitor_option(args) else { return 2 }
+    let settings: cast.win.select.Settings = cast.win.select.Settings.of_environment()
+    let l: Ledger = Ledger.new()
+    say("${d.name}, ${d.width()}x${d.height()} on ${d.adapter.name}; Windows build ${cast.win.sound.Wasapi.build()}")
+    monitors(l)
+    pictures(l, d, settings)
+    encoders(l, settings)
+    sounds(l)
+    showing(l, args, d, settings)
+    let Ledger { counts } = move l
+    let c: Counts = std.sync.Mutex.into_inner(move counts)
+    say("${c.passed} passed, ${c.failed} failed, ${c.skipped} skipped")
+    std.num.min(c.failed, 100u32).to_u8()
+}
+
+// ---- what is there ----
+
+fn monitors(l: Ledger) needs { Outside, Computer } {
+    let all: Vec<cast.win.displays.Display> = cast.win.displays.all()
+    let ids: Vec<str> = [d.id.clone() for d in all]
+    let again: Vec<str> = [d.id.clone() for d in cast.win.displays.all()]
+    ids.sort()
+    again.sort()
+    l.note("the monitors keep their ids", unless(ids == again, "$ids, then $again"))
+    ids.dedup()
+    l.note("every monitor has an id of its own", unless(ids.len() == all.len(), "$ids for ${all.len()} monitors"))
+    for o in cast.win.displays.Displays.outputs() {
+        let said: str = duplicated(o)
+        l.note("${o.gdi} is duplicated", if said.starts_with("duplicated") { "" } else { said })
+    }
+}
+
+fn encoders(l: Ledger, settings: cast.win.select.Settings) needs { Outside, Computer } {
+    for a in cast.win.displays.adapters() {
+        let name: str = "the hardware encoder of ${a.name}"
+        let e: EncoderSeen = encoder_of(a, settings)
+        if !a.is_nvidia() && e.name is .None { l.skip(name, "Media Foundation offers none") } else { l.note(name, e.problem ?? "") }
+    }
+}
+
+// ---- pixels ----
+
+/// The window whose pixels are looked for: even places, as pictures are cut in even rows.
+const AT: u32 = 64
+const WIDE: u32 = 320
+const HIGH: u32 = 160
+
+/// Blocks of plain colours, another set for each `n`.
+fn blocks(n: u32) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(WIDE.to_u64() * HIGH.to_u64() * 4, 255u8)
+    for y in 0..HIGH {
+        for x in 0..WIDE {
+            let at: u64 = (y * WIDE + x).to_u64() * 4
+            let c: u32 = (x / 16 + y / 16 * 20 + n * 7) * 2_654_435 % 0xff_ffff
+            out[at] = (c & 0xff).to_u8()
+            out[at + 1] = ((c >> 8) & 0xff).to_u8()
+            out[at + 2] = ((c >> 16) & 0xff).to_u8()
+        }
+    }
+    out
+}
+
+/// How many pixels of `seen` (BGRX) are not the ones of `drawn`.
+fn unlike(seen: [u8], drawn: [u8]) -> u64 {
+    if seen.len() != drawn.len() { return drawn.len() / 4 }
+    let n: u64 = 0
+    for i in 0..seen.len() / 4 {
+        let at: u64 = i * 4
+        if seen[at] != drawn[at] || seen[at + 1] != drawn[at + 1] || seen[at + 2] != drawn[at + 2] { n += 1 }
+    }
+    n
+}
+
+/// Reads a window of its own back off the screen, by duplication and by GDI.
+fn pictures(l: Ledger, d: cast.win.displays.Display, settings: cast.win.select.Settings) needs { Outside, Computer } {
+    if d.width() < AT + WIDE || d.height() < AT + HIGH {
+        l.skip("what is on the screen is captured", "the monitor is too small")
+        return
+    }
+    let win: u64 = Stage.window_open(d.rect.left + AT.cast_signed(), d.rect.top + AT.cast_signed(), WIDE, HIGH, 0)
+    if win == 0 {
+        l.note("a window opens", "none did")
+        return
+    }
+    for by in ["duplication, in memory", "duplication, on the GPU", "GDI"] {
+        let gdi: bool = by == "GDI"
+        if settings.gdi && !gdi { continue }
+        let luid: Option<i64> = if by.ends_with("GPU") { .Some(d.adapter.luid) } else { .None }
+        provide { Alone, cast.win.place.Place.Kept, cast.win.session.Status.Kept(d.name), cast.win.gpu.Bench.On(luid) } {
+            provide { cast.win.monitor.Monitor(cast.win.monitor.Options { id: d.id.clone(), gdi }) } {
+                let how: std.Result<(), cast.capture.ScreenError> = try pixels(l, win, by, if gdi { "gdi" } else { "dxgi" })
+                cast.capture.Screen.close()
+                if how is .Err(e) { l.note("what is on the screen is captured by $by", words_of(e)) }
+            }
+        }
+    }
+    Stage.window_close(win)
+}
+
+fn pixels(l: Ledger, win: u64, by: str, via: str)
+    needs { Outside, cast.capture.Screen, cast.win.session.Status } fails { cast.capture.ScreenError } {
+    let news: std.sys.Waker = no_waker()?
+    defer news.release()
+    let drawn: Vec<u8> = blocks(1)
+    let _ = Stage.window_show(win, drawn)
+    let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
+    let is: str = cast.win.session.Status.now().via.clone()
+    l.note("the picture is made by $by", unless(is == via, "it is made by ${cast.win.session.Status.now().line("this")}"))
+    // The other ways are looked at for themselves.
+    if is != via { return }
+    let damage: cast.capture.Damage = cast.capture.Damage.new(cast.geometry.Size { w: o.area.w, h: o.area.h })
+    let rect: cast.geometry.Rect = cast.geometry.Rect { x: AT, y: AT, w: WIDE, h: HIGH }
+    let wrong: u64 = 0
+    // The window may still be on its way to the screen.
+    for _i in 0..40u32 {
+        let _ = cast.capture.Screen.pump(mut damage)?
+        let _ = damage.take_band()
+        let _ = damage.take_blocks()
+        wrong = unlike(cast.capture.Screen.copy(rect)?, drawn)
+        if wrong == 0 { break }
+        std.time.sleep(std.time.nanos(50 * MS))
+    }
+    l.note("what is on the screen is captured by $by", unless(wrong == 0, "$wrong pixels are others"))
+    // Another picture in the window: its rows are reported, and hold it.
+    let next: Vec<u8> = blocks(2)
+    let began: u64 = std.sys.Clock.now()
+    let _ = Stage.window_show(win, next)
+    let seen: cast.geometry.Band = cast.geometry.Band { y0: AT + HIGH, y1: AT }
+    while std.sys.Clock.now() - began < SECOND && (seen.y0 > AT || seen.y1 < AT + HIGH) {
+        let _ = cast.capture.Screen.pump(mut damage)?
+        if damage.damaged && damage.take_band() is .Some(b) {
+            seen = cast.geometry.Band { y0: std.num.min(seen.y0, b.y0), y1: std.num.max(seen.y1, b.y1) }
+        }
+        std.time.sleep(std.time.nanos(MS))
+    }
+    let took: f64 = ms(std.sys.Clock.now() - began)
+    let is_seen: bool = seen.y0 <= AT && seen.y1 >= AT + HIGH
+    l.note("a change is reported by $by", unless(is_seen, "rows ${seen.y0}..${seen.y1} within $took ms"))
+    let left: u64 = unlike(cast.capture.Screen.copy(rect)?, next)
+    l.note("a change is captured by $by ($took ms)", unless(left == 0, "$left pixels are others"))
+}
+
+// ---- sound ----
+
+/// The loudest sample heard within two seconds; stops early once something is.
+fn loudest(heard: cast.win.sound.Heard) -> i32
+    needs { Outside, cast.win.sound.Wasapi, cast.win.words.Words } fails { cast.audio.SoundError } {
+    provide { cast.win.sound.Source(heard, cast.win.sound.BACKLOG_MS) } {
+        cast.audio.Sound.open()?
+        let pcm: Vec<i16> = Vec.filled(cast.audio.FRAME * 2, 0i16)
+        let most: i32 = 0
+        let until: u64 = std.sys.Clock.now() + 2 * SECOND
+        while std.sys.Clock.now() < until && most < 1_000 {
+            cast.audio.Sound.read(mut pcm)?
+            for s in pcm { most = std.num.max(most, s.to_i32().abs()) }
+        }
+        cast.audio.Sound.close()
+        return most
+    }
+}
+
+fn sounds(l: Ledger) needs { Outside, Computer } {
+    let name: str = "what the computer plays is heard"
+    if cast.win.sounds.endpoints(.Render).is_empty() {
+        l.skip(name, "there is no output")
+        return
+    }
+    if Stage.play(tone()) != 0 {
+        l.skip(name, "no tone plays")
+        return
+    }
+    let own: u32 = Stage.pid()
+    heard(l, name, .Output { device: .None }, true)
+    if cast.win.sound.hears_programs() {
+        heard(l, "one program is heard", .Program { pid: own }, true)
+        heard(l, "all but one program leaves it out", .AllBut { pid: own }, false)
+        let playing: Vec<cast.win.sounds.Playing> = cast.win.sounds.playing()
+        l.note("a program that plays is listed", unless(playing.any({ p => p.pid == own && p.is_active }), "$playing"))
+    } else {
+        l.skip("one program is heard", "Windows offers it from build 19041")
+    }
+    let _ = Stage.play([])
+}
+
+fn heard(l: Ledger, name: str, what: cast.win.sound.Heard, is_loud: bool) needs { Outside, Computer } {
+    let most: std.Result<i32, cast.audio.SoundError> = try loudest(what)
+    match most {
+        .Ok(most) => l.note(name, unless((most >= 1_000) == is_loud, "the loudest sample was $most of 32767")),
+        .Err(e) => l.note(name, e.why()),
+    }
+}

@@ -1,0 +1,150 @@
+namespace netd.heads
+
+priv fn asked(target: str, pairs: Vec<(str, str)>) -> reactor.http1.Request {
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", target)
+    for (name, value) in pairs { request.headers.append(name, value) }
+    request
+}
+
+priv fn stamped(listener: netd.route.Listener, sent: Vec<(str, str)>) -> Option<str> {
+    let request: reactor.http1.Request = asked("/agents/attention", sent)
+    strip_ours(mut request.headers)
+    to_node(mut request, "/agents/attention", listener, .None)
+    value(request.headers, netd_wire.NetdHeader.Listener.name())
+}
+
+priv fn value(headers: reactor.http1.Headers, name: str) -> Option<str> { if headers.text(name) is .Some(held) { .Some(held.clone()) } else { .None } }
+
+test "a target is a path and a query, without what the client keeps to itself" {
+    assert target_of(asked("/a/b?c=1&d#there", [])) == Target { path: "/a/b", query: .Some("c=1&d") }
+    assert target_of(asked("/a/b#there?c", [])) == Target { path: "/a/b", query: .None }
+    assert target_of(asked("/a?", [])) == Target { path: "/a", query: .Some("") }
+    assert target_of(asked("/a?b?c", [])).line() == "/a?b?c"
+    assert target_of(asked("/a", [])).line() == "/a"
+}
+
+// Only netd says a request came in on the loopback port: a copy of the header from outside is gone before the request is routed, and a
+// request from any other listener reaches Node without one.
+test "only a request that arrived on loopback reaches Node marked as one" {
+    let name: str = netd_wire.NetdHeader.Listener.name()
+    assert stamped(.Loopback { tls: false }, []) == .Some(netd_wire.LOOPBACK_LISTENER)
+    assert stamped(.Loopback { tls: true }, []) == .Some(netd_wire.LOOPBACK_LISTENER)
+    assert stamped(.Tunnel, [(name.clone(), netd_wire.LOOPBACK_LISTENER)]) == .None
+    assert stamped(.Daemon, [(name.clone(), netd_wire.LOOPBACK_LISTENER)]) == .None
+    assert stamped(.Preview, []) == .None
+    assert stamped(.Parent, [(name.clone(), netd_wire.LOOPBACK_LISTENER)]) == .Some(netd_wire.PARENT_LISTENER)
+    assert stamped(.Tunnel, [(name.clone(), netd_wire.PARENT_LISTENER)]) == .None
+}
+
+// A request the LAN door forwarded arrives on the loopback port from another device: it is not marked as local.
+test "a request through the LAN door is not marked as loopback" {
+    let request: reactor.http1.Request = asked("/editor/", [(LAN_DOOR_HEADER, "1")])
+    to_node(mut request, "/editor/", .Loopback { tls: false }, .None)
+    assert !request.headers.has(netd_wire.NetdHeader.Listener.name())
+    assert request.headers.has(LAN_DOOR_HEADER)
+}
+
+// Naming the mark in `Connection` makes it hop-by-hop. The strip must not turn the request back into a local one.
+test "a LAN door mark named in Connection still counts" {
+    let request: reactor.http1.Request = asked("/system/mux", [(LAN_DOOR_HEADER, "1"), ("connection", "upgrade, x-intentic-lan-door"), ("upgrade", "websocket")])
+    assert request.is_upgrade()
+    to_node(mut request, "/system/mux", .Loopback { tls: false }, .None)
+    assert !request.headers.has(netd_wire.NetdHeader.Listener.name())
+    assert request.headers.has(LAN_DOOR_HEADER)
+    assert request.is_upgrade()
+}
+
+// A runner port is read only off a stream from the parent, and is gone from every request once read.
+test "a runner port is honoured only from the parent" {
+    let name: str = netd_wire.NetdHeader.RunnerPort.name()
+    let headers: reactor.http1.Headers = asked("/", [(name.clone(), "5173")]).headers.clone()
+    assert runner_port(.Parent, headers) == .Some(5173)
+    for listener in [netd.route.Listener.Daemon, netd.route.Listener.Preview, netd.route.Listener.Tunnel, netd.route.Listener.Loopback { tls: false }] { assert runner_port(listener, headers) == .None }
+    for bad in ["0", "x", "", "65536", "-1", "5173 5174"] { assert runner_port(.Parent, asked("/", [(name.clone(), bad.clone())]).headers) == .None }
+    strip_ours(mut headers)
+    assert headers.len() == 0
+}
+
+test "a loopback host is any name that dials this machine" {
+    for local in ["localhost", "LocalHost", "localhost.", "app.localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]", "0.0.0.0", "::", "::ffff:127.0.0.1", "[::ffff:7f00:1]", "::ffff:0.0.0.0"] {
+        assert is_loopback_host(local)
+    }
+    for remote in ["example.test", "10.0.0.5", "localhost.example.test", "2001:db8::1", "::ffff:10.0.0.5", "127.0.0.1.example.test", ""] { assert !is_loopback_host(remote) }
+}
+
+test "a runner view loses its ticket and keeps the rest" {
+    assert without_ticket("session=agent-1&ticket=abc&deflate=1") == "session=agent-1&deflate=1"
+    assert without_ticket("ticket=abc") == ""
+    assert without_ticket("ticket") == ""
+    assert without_ticket("tickets=1&&x=ticket") == "tickets=1&x=ticket"
+    assert without_ticket("") == ""
+}
+
+test "a runner's view gets there without its opener's credentials" {
+    let request: reactor.http1.Request = asked(
+        "/runner/r1/terminal?ticket=abc",
+        [("host", "app.example"), ("authorization", "Bearer x"), ("cookie", "a=b"), ("origin", "https://app.example"), ("connection", "upgrade"), ("upgrade", "websocket"), ("sec-websocket-key", "k")],
+    )
+    to_runner_view(mut request, "/terminal")
+    for gone in ["authorization", "cookie", "origin"] { assert !request.headers.has(gone) }
+    assert value(request.headers, "host") == .Some("localhost")
+    assert value(request.headers, "sec-websocket-key") == .Some("k")
+    assert request.is_upgrade() && request.target == "/terminal"
+}
+
+test "frame ancestors replace the app's own and keep the rest" {
+    assert with_ancestors("default-src 'self'; frame-ancestors 'none';img-src *", "'self' https://app.example") == "default-src 'self'; img-src *; frame-ancestors 'self' https://app.example"
+    assert with_ancestors("frame-ancestors", "'self'") == "frame-ancestors 'self'"
+    assert with_ancestors("Frame-Ancestors\t'none'", "'self'") == "frame-ancestors 'self'"
+}
+
+test "a frameable answer drops x-frame-options and sets its ancestors" {
+    let headers: reactor.http1.Headers = asked("/", [("x-frame-options", "DENY")]).headers.clone()
+    allow_framing(mut headers, ["https://app.example"])
+    assert !headers.has("x-frame-options")
+    assert value(headers, "content-security-policy") == .Some("frame-ancestors 'self' https://app.example")
+    // Every policy an app sent counts, for a browser takes them together.
+    let two: reactor.http1.Headers = asked("/", [("content-security-policy", "img-src *"), ("content-security-policy", "frame-ancestors 'none'")]).headers.clone()
+    allow_framing(mut two, [])
+    assert two.count("content-security-policy") == 2
+    assert two.value_at(0).eq(b"img-src *; frame-ancestors 'self'") && two.value_at(1).eq(b"frame-ancestors 'self'")
+}
+
+test "timing is visible only to an origin allowed by the daemon" {
+    let headers: reactor.http1.Headers = reactor.http1.Headers.new()
+    allow_timing(mut headers)
+    assert !headers.has("timing-allow-origin")
+    headers.append("access-control-allow-origin", "https://app.example")
+    allow_timing(mut headers)
+    assert value(headers, "timing-allow-origin") == .Some("https://app.example")
+}
+
+test "an upstream sees where a visitor came from, and a port forward its own name" {
+    let upstream: netd_wire.Upstream = netd_wire.Upstream { host: "127.0.0.1", port: 5173, scheme: .Https, localhost: true, frameable: false }
+    let request: reactor.http1.Request = asked("/a?b", [("host", "5173-x.preview.example"), ("origin", "https://5173-x.preview.example"), ("te", "trailers"), ("connection", "keep-alive, x-own"), ("x-own", "1")])
+    to_upstream(mut request, "/a?b", upstream, "5173-x.preview.example", "https")
+    assert value(request.headers, "host") == .Some("localhost:5173")
+    assert value(request.headers, "origin") == .Some("https://localhost:5173")
+    assert value(request.headers, "x-forwarded-host") == .Some("5173-x.preview.example")
+    assert value(request.headers, "x-forwarded-proto") == .Some("https")
+    assert !request.headers.has("x-own")
+    let named: reactor.http1.Request = asked("/", [("host", "app.example"), ("x-forwarded-proto", "http")])
+    to_upstream(mut named, "/", netd_wire.Upstream { localhost: false, ..upstream.clone() }, "app.example", "https")
+    assert value(named.headers, "host") == .Some("app.example")
+    assert value(named.headers, "x-forwarded-proto") == .Some("http")
+}
+
+test "a target that names its authority is asked for there and by its path" {
+    let request: reactor.http1.Request = asked("http://real.example/a", [("host", "other.example")])
+    to_node(mut request, target_of(request).line(), .Daemon, .Some(OUTBOX))
+    assert value(request.headers, "host") == .Some("real.example")
+    assert request.target == "/a"
+    assert value(request.headers, netd_wire.NetdHeader.Preview.name()) == .Some(OUTBOX)
+}
+
+test "what a next hop needs is there once" {
+    let request: reactor.http1.Request = asked("/x", [("content-length", "5"), ("content-length", "5")])
+    to_node(mut request, "/x", .Daemon, .None)
+    assert value(request.headers, "host") == .Some("node")
+    assert request.headers.count("content-length") == 1 && value(request.headers, "content-length") == .Some("5")
+}

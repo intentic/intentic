@@ -36,7 +36,9 @@ pub fn gather() -> Inventory {
     let data_bytes = rows
         .iter()
         .map(|row| row.bytes)
-        .try_fold(0u64, |total, bytes| bytes.map(|bytes| total + bytes))
+        .try_fold(0u64, |total, bytes| {
+            bytes.map(|bytes| total.saturating_add(bytes))
+        })
         .filter(|_| !rows.is_empty());
     let engine_here = engine::installed();
     let agent_dir = crate::sandbox::remove::machine_dir();
@@ -75,18 +77,20 @@ pub fn gather() -> Inventory {
 /// so a device whose engine is down still says what an uninstall would delete.
 fn sandbox_rows(docker_up: bool) -> Vec<SandboxRow> {
     if docker_up {
-        let mut slugs = crate::sandbox::list_slugs();
-        for entry in trash::list() {
-            if !slugs.contains(&entry.slug) {
-                slugs.push(entry.slug);
-            }
-        }
-        return rows_with_sizes(slugs, volume_sizes);
+        return rows_with_sizes(in_docker().unwrap_or_default(), volume_sizes);
     }
     recorded_slugs(&crate::logfile::intentic_home())
         .into_iter()
         .map(|slug| SandboxRow { bytes: None, slug })
         .collect()
+}
+
+/// The slugs that docker holds, the recoverable ones too, each once. None when it would not say.
+pub fn in_docker() -> Option<Vec<String>> {
+    let mut slugs = crate::sandbox::live_slugs()?;
+    let trashed = trash::listed(&slugs)?;
+    slugs.extend(trashed.into_iter().map(|entry| entry.slug));
+    Some(crate::sandbox::each_once(slugs))
 }
 
 /// Measure only when there are sandboxes to report: Docker's full disk-usage query can take its entire deadline,
@@ -247,27 +251,30 @@ pub fn folders_in(sync_json: &str) -> usize {
         .unwrap_or(0)
 }
 
-/// A keyring vault is here: its folder (keyring/src/address.ts), or a hardened one under ProgramData.
-fn passwords_here() -> bool {
-    let home = crate::sandbox::remove::machine_dir()
+/// Where the passwords this device saved are, in the home of whoever's agent it is.
+pub fn keyring_dir() -> PathBuf {
+    crate::sandbox::remove::machine_dir()
         .parent()
         .map(Path::to_path_buf)
-        .unwrap_or_else(crate::logfile::intentic_home);
-    if home.join("keyring").join("vault.json").exists() {
-        return true;
-    }
+        .unwrap_or_else(crate::logfile::intentic_home)
+        .join("keyring")
+}
+
+/// A keyring vault is here: its folder (keyring/src/address.ts), or a hardened one under ProgramData.
+fn passwords_here() -> bool {
     #[cfg(windows)]
-    {
-        if let Some(data) = std::env::var_os("ProgramData") {
-            let hardened = PathBuf::from(data).join("Intentic").join("Keyring");
-            if let Ok(entries) = std::fs::read_dir(hardened) {
-                return entries
-                    .flatten()
-                    .any(|entry| entry.file_name().to_string_lossy().ends_with(".hardened"));
-            }
+    if let Some(data) = std::env::var_os("ProgramData") {
+        let hardened = PathBuf::from(data).join("Intentic").join("Keyring");
+        let named = |entry: std::fs::DirEntry| entry.file_name().to_string_lossy().into_owned();
+        if std::fs::read_dir(hardened).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| named(entry).ends_with(".hardened"))
+        }) {
+            return true;
         }
     }
-    false
+    keyring_dir().join("vault.json").exists()
 }
 
 /// What the caches, downloads and logs take: what both outcomes delete.
@@ -281,16 +288,53 @@ fn cache_bytes() -> u64 {
 /// ic's caches and logs, and the app's cache folders.
 pub fn cache_paths() -> Vec<PathBuf> {
     let home = crate::logfile::intentic_home();
-    let mut paths: Vec<PathBuf> = crate::image_cache::cache_root().into_iter().collect();
+    let mut paths = image_caches();
     paths.extend([
         home.join("engine-cache"),
         home.join("logs"),
         home.join("records-archive"),
         home.join("ic").join("prefetch"),
         // The Docker Desktop installer `ic docker prepare` keeps across runs (prepare/fix.rs).
-        std::env::temp_dir().join("intentic-docker"),
+        temp_dir().join("intentic-docker"),
     ]);
     paths
+}
+
+/// The image cache: the whole folder at its usual place, which is Intentic's own. One that `INTENTIC_IMAGE_CACHE` puts
+/// somewhere else may be a folder with other things in it, so there only what is an image's cache counts.
+fn image_caches() -> Vec<PathBuf> {
+    match moved_image_cache() {
+        Some(root) => caches_in(&root),
+        None => crate::image_cache::cache_root().into_iter().collect(),
+    }
+}
+
+/// The folders under `root` that are an image's cache.
+fn caches_in(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .filter(|dir| dir.join("state.json").exists() || dir.join("blobs").exists())
+        .collect()
+}
+
+/// Where `INTENTIC_IMAGE_CACHE` puts the image cache.
+pub fn moved_image_cache() -> Option<PathBuf> {
+    std::env::var_os("INTENTIC_IMAGE_CACHE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+pub fn temp_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return home.join("tmp");
+    }
+    std::env::temp_dir()
 }
 
 /// What is not Intentic's and stays, named the way a person knows it.
@@ -394,6 +438,31 @@ mod tests {
             vec!["Arch", "Ubuntu"]
         );
         assert!(children_of("{}").is_empty());
+    }
+
+    #[test]
+    fn a_moved_image_cache_counts_for_what_is_in_it_of_an_image_and_nothing_beside() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "ghcr.io_intentic_sandbox_stable",
+            "half/blobs/sha256",
+            "photos/2026",
+        ] {
+            std::fs::create_dir_all(dir.path().join(name)).unwrap();
+        }
+        std::fs::write(
+            dir.path()
+                .join("ghcr.io_intentic_sandbox_stable/state.json"),
+            "{}",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "x").unwrap();
+        let mut found = caches_in(dir.path());
+        found.sort();
+        assert_eq!(
+            found,
+            ["ghcr.io_intentic_sandbox_stable", "half"].map(|name| dir.path().join(name))
+        );
     }
 
     #[test]

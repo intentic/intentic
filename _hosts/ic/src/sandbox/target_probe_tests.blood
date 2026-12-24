@@ -1,0 +1,103 @@
+namespace ic.sandbox.target_probe
+
+priv fn mount(source: str, destination: str) -> Mount {
+    Mount { source: source.clone(), destination: destination.clone(), flag: "--x" }
+}
+
+test "data rides read only env rides before the image and the scripts args after it" {
+    let probe = Probe {
+        name: "intentic-compose-abc",
+        image: "img:1",
+        script: "/opt/sandbox/dist/environment/compose-overlay.js",
+        mounts: [mount("w", "/work"), mount("h", "/history")],
+        extra: ["/key:/run/secrets/k:ro"],
+        env: ["SANDBOX_VM=1"],
+        args: ["--base", "img:1"],
+    }
+    assert argv(probe) == [
+        "run", "--rm", "--name", "intentic-compose-abc", "--network", "none", "--entrypoint", "node",
+        "-v", "w:/work:ro",
+        "-v", "h:/history:ro",
+        "-v", "/key:/run/secrets/k:ro",
+        "-e", "SANDBOX_VM=1",
+        "img:1", "/opt/sandbox/dist/environment/compose-overlay.js", "--base", "img:1",
+    ]
+}
+
+test "a dev checkout heals the baked manifests before the script runs" {
+    let probe = Probe {
+        name: "intentic-preflight-abc",
+        image: "img:1",
+        script: "/opt/sandbox/dist/state-plan.js",
+        mounts: [mount("w", "/work")],
+        extra: ["C:\\src\\intentic:/opt/sandbox/dev-checkout:ro", "/x/dist:/opt/sandbox/dist:ro"],
+        args: ["--workspace", "/work"],
+    }
+    assert argv(probe) == [
+        "run", "--rm", "--name", "intentic-preflight-abc", "--network", "none", "--entrypoint", "sh",
+        "-v", "w:/work:ro",
+        "-v", "C:\\src\\intentic:/opt/sandbox/dev-checkout:ro",
+        "-v", "/x/dist:/opt/sandbox/dist:ro",
+        "img:1",
+        "-c", r#"node /opt/sandbox/dev-checkout/_sandbox/sandbox/scripts/dev-heal-manifests.mjs >&2 || true; exec node "$@""#,
+        "probe", "/opt/sandbox/dist/state-plan.js", "--workspace", "/work",
+    ]
+    assert !mounts_dev_checkout(["/a:/opt/sandbox/dev-checkout-old:ro"])
+    assert mounts_dev_checkout(["/b:/x", "/a:/opt/sandbox/dev-checkout"])
+}
+
+test "a missing entry script is an old image and a missing import is a broken one" {
+    let script = "/opt/sandbox/dist/environment/compose-overlay.js"
+    assert predates("Error: Cannot find module '/opt/sandbox/dist/environment/compose-overlay.js'\n", script)
+    assert !predates(
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/opt/sandbox/dist/x.js' imported from /opt/sandbox/dist/environment/compose-overlay.js\n",
+        script,
+    )
+}
+
+test "the line quoted is the last that names an error and the answer the last that says anything" {
+    assert error_line("x.js:1\n  throw new TypeError('a')\nTypeError: a\n    at x\n") == .Some("TypeError: a")
+    assert error_line("nothing\n") is .None
+    assert error_line("Error: ${"é".repeat(300)}") is .Some(line) && line.ends_with("é…")
+    assert last_line("notice\n {\"a\":1} \n\n") == .Some("{\"a\":1}")
+    assert last_line(" \n") is .None
+}
+
+test "the mounts are the containers own and the contracts and a missing one stops the question" {
+    provide { std.sys.Host } {
+        let contract: Vec<Place> = []
+        for place in ic.json.list(ic.fake.shared("_shared/sandbox-run/golden/data-mounts.json"), "") {
+            contract.push(Place {
+                destination: ic.json.text(place, "/destination") ?? "",
+                planner: ic.json.text(place, "/planner") ?? "",
+                required: ic.json.flag(place, "/required") ?? false,
+            })
+        }
+        assert places() == contract
+    }
+    provide { ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("vol\n"))
+        let mounts = data_mounts("c")?
+        assert mounts.len() == 3
+        assert mounts[2] == Mount { source: "vol", destination: "/agent-auth", flag: "--auth" }
+    }
+    provide { ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("\n"))
+        assert (try data_mounts("c")).err()
+            == .Some(ic.Fail { said: "c has no mount at /work to show the image" })
+    }
+}
+
+test "a probe past its deadline is removed by its name" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker rm -f probe-a", bounded.said(""))
+        bounded.Script.on("docker run", bounded.hung())
+        let log = ic.fake.log()?
+        defer log.close()
+        let ran = run(Probe { name: "probe-a", image: "img", script: "/s.js" }, std.time.seconds(5), log)?
+        assert ran.timed_out
+        let lines = bounded.Script.lines()
+        assert lines.len() == 3
+        assert lines[0] == "docker rm -f probe-a" && lines[2] == lines[0]
+    }
+}

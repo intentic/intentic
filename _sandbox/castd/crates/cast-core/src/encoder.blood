@@ -1,0 +1,336 @@
+/// The seam between the pipeline and an H.264 encoder: x264 in software, castd's default, or the GPU's own encoder.
+/// Every one keeps castd's contract: one Annex B access unit per picture with SPS and PPS before each IDR, an IDR
+/// whenever asked, rate changes from the bitrate controller between any two pictures without a keyframe, and no
+/// reordering or lookahead (a picture's output comes back from the call that encoded it).
+///
+/// **What an encoder's package gives** is a layer of [[Encoders]] that opens its own [[Kind]] and passes every other one,
+/// and every id that is not its own, to the layer outside it; the outermost is `Encoders.Nothing`. So a program lists the
+/// encoders it has: `provide { cast.encoder.Encoders.Nothing } { provide { cast.x264.Encoder } { ... } }`. An id is made
+/// by [[Kind.id]] and says whose it is ([[owner]]). Stripes are encoded at the same time, by tasks that each hold one id:
+/// a layer takes the id's state out of its table under a lock, encodes outside it and puts the state back.
+///
+/// `--encoder` picks one: `x264` (the default), `nvenc`, `vaapi`, or `auto`, which takes the first hardware encoder that
+/// is present and passes [[self_test]] (NVENC, then VA-API), else x264. A hardware encoder that cannot open at a new size
+/// (a session limit, a size it does not take) leaves that picture to the next one of `VideoConfig.encoders` rather than to
+/// nothing.
+///
+/// An encoder says which frames it reads: 4:2:0 in memory (x264, castd's NVENC), BGRX in memory, or the platform's own
+/// surface, which a screen on the same device fills without the picture leaving the GPU (frame.blood).
+namespace cast.encoder
+
+/// The encoders there are.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    X264
+    Openh264
+    /// NVIDIA's, through the driver: CUDA on Linux, Direct3D 11 on Windows.
+    Nvenc
+    Vaapi
+    /// VA-API with the GPU's video processor making its NV12 out of a BGRX picture.
+    VaapiVpp
+    /// Media Foundation's hardware encoder.
+    MediaFoundation
+}
+
+pub fn Kind.name(k: Kind) -> str {
+    match k {
+        .X264 => "x264",
+        .Openh264 => "openh264",
+        .Nvenc => "nvenc",
+        .Vaapi | .VaapiVpp => "vaapi",
+        .MediaFoundation => "mf",
+    }
+}
+
+/// Whether it is the GPU's: one engine, so the picture is never cut into stripes for it (they would only spend its
+/// sessions), and a size it cannot open at goes to the next encoder.
+pub fn Kind.hardware(k: Kind) -> bool { k != .X264 && k != .Openh264 }
+
+priv fn Kind.ordinal(k: Kind) -> u64 {
+    match k {
+        .X264 => 1,
+        .Openh264 => 2,
+        .Nvenc => 3,
+        .Vaapi => 4,
+        .VaapiVpp => 5,
+        .MediaFoundation => 6,
+    }
+}
+
+/// The id of the encoder a layer keeps at `slot` of its table.
+pub fn Kind.id(k: Kind, slot: u64) -> u64 { (k.ordinal() << 32) | slot }
+
+/// Whether `id` was made by [[Kind.id]] of this kind.
+pub fn Kind.owns(k: Kind, id: u64) -> bool { (id >> 32) == k.ordinal() }
+
+/// The place in its layer's table an id names.
+pub fn slot_of(id: u64) -> u64 { id & 0xffff_ffff }
+
+pub struct Config {
+    pub width: u32
+    pub height: u32
+    pub fps: u32
+    pub preset: str
+    pub threads: u32
+    /// Quality, on x264's CRF scale; a hardware encoder maps it onto its own constant-quality target.
+    pub crf: f32
+    /// What it may put out, kbit/s (0 = uncapped).
+    pub max_kbps: u32
+}
+
+/// An encoder that opened.
+pub struct Opened {
+    pub id: u64
+    /// The frames it reads, the best first; the pipeline hands it the first one the screen can fill.
+    pub formats: Vec<cast.frame.Format>
+    /// Whether sliced threads make it faster (x264); a hardware encoder is one engine whatever the threads.
+    pub threaded: bool
+    /// The stream's SPS and PPS, Annex B.
+    pub headers: Vec<u8>
+}
+
+/// Quality and bitrate cap from the next picture on.
+@derive(Copy, Eq, Show)
+pub enum Rate {
+    /// Motion: a buffer of about 1.25 frames at `max_kbps` ([[vbv_buffer_kbit]]).
+    Steady { crf: f32, max_kbps: u32 }
+    /// The same with an explicit buffer, which starts full: room for one large picture (a keyframe, a page that loaded)
+    /// however little the steady buffer held.
+    Full { crf: f32, max_kbps: u32, buf_kbit: u32 }
+    /// A keyframe a slow link must carry: at most `most_kbit`, or near it for an encoder without a buffer.
+    Key { crf: f32, max_kbps: u32, most_kbit: u32 }
+    /// The next pictures are a run that sharpens what stopped moving (a paint-over burst or a refinement): `crf` is the
+    /// paint-over's, `max_kbps` its cap, and `budget_kbit` what the run's pictures may spend between them (a buffer at the
+    /// cap for each pass). Rate control that converges on a lower QP within a picture or two takes it as `Steady`;
+    /// openh264's, which moves a few steps a picture, encodes each at a QP of its own choosing instead.
+    Still { crf: f32, max_kbps: u32, budget_kbit: u32 }
+}
+
+/// Which part of a frame to encode, and how.
+@derive(Copy, Eq, Show)
+pub struct Picture {
+    /// The stripe's rows of the frame: `height` of them (the encoder's own height) from `y`, which is even.
+    pub y: u32
+    pub height: u32
+    pub ts_ms: i64
+    /// An IDR is asked for.
+    pub idr: bool
+}
+
+/// What an encoder made of one picture.
+@derive(Copy, Eq, Show)
+pub struct Encoded {
+    pub keyframe: bool
+    /// The QP the frame started at, when the encoder says one the pipeline can reason about (x264). None turns off
+    /// `cast.quality.MotionQuality`, whose model is x264's own rate control.
+    pub qp: Option<f32>
+    /// x264's "average effective CRF": the CRF the frame was encoded with plus what VBV added to its average QP.
+    pub crf_avg: f32
+}
+
+/// Why an encoder refused, in words.
+pub enum EncoderError { Refused { why: str } }
+
+pub fn EncoderError.why(e: EncoderError) -> str {
+    match e {
+        .Refused { why } => why.clone(),
+    }
+}
+
+/// The encoders a program has.
+pub shareable service Encoders {
+    /// Opens an encoder for one stripe of the picture: again at each new size, and again with other threads when it is
+    /// `threaded`.
+    fn open(kind: Kind, config: Config) -> Opened fails { EncoderError };
+    /// Sets the rate from the next picture on, until the next call.
+    fn rate(id: u64, rate: Rate);
+    /// Encodes `picture` of `frame`, appending its Annex B access unit to `out`. `still` has one byte per macroblock of the
+    /// stripe, 1 where nothing changed, which lets an encoder skip those without analysing them (one that cannot use it
+    /// ignores it); empty when nothing is known.
+    fn encode(id: u64, frame: cast.frame.Frame, picture: Picture, still: [u8], mut out: std.bytes.Bytes) -> Encoded
+        fails { EncoderError };
+    /// Whether another run of still pictures (`Rate.Still`) would sharpen what the last one left: one its budget held back.
+    /// The pipeline then sends another burst a while later, for as long as the encoder says so. An encoder whose paint-over
+    /// reaches its quality within the burst says no, the default.
+    fn sharper(_id: u64) -> bool { false }
+    fn close(id: u64);
+}
+
+/// No encoder at all: what the innermost of a program's encoders passes a kind it does not have to.
+pub layer Encoders.Nothing: Encoders {
+    fn open(kind: Kind, _config: Config) -> Opened fails { EncoderError } {
+        fail .Refused { why: "built without the `${kind.name()}` feature" }
+    }
+    fn rate(_id: u64, _rate: Rate) {}
+    fn encode(_id: u64, _frame: cast.frame.Frame, _picture: Picture, _still: [u8], mut _out: std.bytes.Bytes) -> Encoded
+        fails { EncoderError } {
+        fail .Refused { why: "no such encoder" }
+    }
+    fn close(_id: u64) {}
+}
+
+/// A VBV buffer of 1.25 frames at `max_kbps`, rounded up: x264 treats a buffer under 1.1 frames as a single-frame VBV, which
+/// may lower rows of a frame below its starting QP (MotionQuality relies on it not doing that).
+pub fn vbv_buffer_kbit(max_kbps: u32, fps: u32) -> u32 {
+    let frame: u64 = 4 * std.num.max(fps, 1u32).to_u64()
+    ((max_kbps.to_u64() * 5 + frame - 1) / frame).to_u32()
+}
+
+/// The WebCodecs codec string of an H.264 stream (`avc1.PPCCLL`: profile, constraint flags and level, in hex), read off the
+/// first SPS in Annex B `data`.
+pub fn codec_string(data: [u8]) -> Option<str> {
+    for n in cast.mp4.nals(data) {
+        if (data[n.from] & 0x1f) != 7 || n.to - n.from < 4 { continue }
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        out.push_str("avc1.")
+        for i in 1..4u64 { out.push_hex(data[n.from + i].to_u64(), 2, .Lower) }
+        return (try out.into_str()).ok()
+    }
+    .None
+}
+
+/// The NAL unit types in an Annex B access unit, in order.
+pub fn nal_types(au: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in cast.mp4.nals(au) { out.push(au[n.from] & 0x1f) }
+    out
+}
+
+/// NAL unit types as a message lists them: `[7, 8, 5]`.
+priv fn type_list(types: Vec<u8>) -> str {
+    let out: str = "["
+    for i in 0..types.len() {
+        if i > 0 { out.push(", ") }
+        out.push_u64(types[i].to_u64())
+    }
+    out.push("]")
+    out
+}
+
+/// What `--encoder` asks for.
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Auto
+    Only { kind: Kind }
+}
+
+/// Parses `--encoder` for a castd built with the hardware encoders `built`.
+pub fn Request.parse(s: str, built: Vec<Kind>) -> Request fails { EncoderError } {
+    let kind: Kind = match s {
+        "auto" => return .Auto,
+        "x264" => return .Only { kind: .X264 },
+        "nvenc" => .Nvenc,
+        "vaapi" => .Vaapi,
+        _ => fail .Refused { why: "--encoder ${s}: expected auto, x264, nvenc or vaapi" },
+    }
+    if !built.contains(kind) {
+        fail .Refused { why: "--encoder ${s}: this castd was built without the `${s}` feature" }
+    }
+    .Only { kind }
+}
+
+/// Which encoder castd runs, and what it tried on the way.
+pub struct Selected {
+    pub kind: Kind
+    /// Each hardware encoder tried and why it was passed over, for the log and /geometry.
+    pub passed_over: Vec<PassedOver>
+}
+
+pub struct PassedOver {
+    pub kind: Kind
+    pub why: str
+}
+
+/// Picks the encoder for `request`: `auto` takes the first of `hardware` that passes [[self_test]], else x264; a named one
+/// must pass it too, and is refused with the reason when it does not. x264 is never tested: it is the floor everything
+/// falls back to.
+pub fn select(request: Request, hardware: Vec<Kind>) -> Selected needs { Encoders } fails { EncoderError } {
+    let passed_over: Vec<PassedOver> = []
+    match request {
+        .Only { kind: .X264 } => {}
+        .Only { kind } => {
+            if (try self_test(kind)).err() is .Some(e) { fail .Refused { why: "--encoder ${kind.name()}: ${e.why()}" } }
+            return Selected { kind, passed_over }
+        }
+        .Auto => {
+            for kind in hardware {
+                let .Some(e) = (try self_test(kind)).err() else { return Selected { kind, passed_over } }
+                passed_over.push(PassedOver { kind, why: e.why() })
+            }
+        }
+    }
+    Selected { kind: .X264, passed_over }
+}
+
+/// Proves an encoder keeps castd's contract on this machine before castd trusts it with a window: it opens at a small size,
+/// encodes an IDR (SPS, PPS and an IDR slice, Annex B), deltas that follow at once (no reordering), a rate change that adds
+/// no keyframe, and a second IDR on demand. Pictures go in as the encoder's first format in memory; an encoder that reads
+/// native frames alone is tested by its platform, which can make them.
+pub fn self_test(kind: Kind) needs { Encoders } fails { EncoderError } {
+    let opened: Opened = Encoders.open(kind, Config {
+        width: 320,
+        height: 240,
+        fps: 60,
+        preset: "ultrafast",
+        threads: 1,
+        crf: 24.0,
+        max_kbps: 4000,
+    })?
+    let id: u64 = opened.id
+    defer Encoders.close(id)
+    let .Some(reads) = opened.formats.find({ f => f != .Native }) else {
+        fail .Refused { why: "the encoder reads only native frames, which the self-test cannot make" }
+    }
+    let au: std.bytes.Bytes = std.bytes.Bytes.new()
+    let first: Encoded = Encoders.encode(id, test_frame(reads, 0), test_picture(0, true), [], mut au)?
+    let types: Vec<u8> = nal_types(au.view_of())
+    if !starts_annex_b(au.view_of()) { fail .Refused { why: "the first access unit is not Annex B" } }
+    if !(first.keyframe && types.contains(7) && types.contains(8) && types.contains(5)) {
+        fail .Refused { why: "the first access unit is no IDR with SPS and PPS (NAL types ${type_list(types)})" }
+    }
+    for n in 1..4u32 {
+        if n == 2 { Encoders.rate(id, .Steady { crf: 28.0, max_kbps: 2000 }) }
+        au.clear()
+        let e: Encoded = Encoders.encode(id, test_frame(reads, n), test_picture(n, false), [], mut au)?
+        let types: Vec<u8> = nal_types(au.view_of())
+        if au.len() == 0 { fail .Refused { why: "picture ${n} came back empty: the encoder holds pictures back" } }
+        if e.keyframe || types.contains(5) {
+            fail .Refused { why: "picture ${n} was a keyframe nobody asked for (NAL types ${type_list(types)})" }
+        }
+    }
+    au.clear()
+    let e: Encoded = Encoders.encode(id, test_frame(reads, 4), test_picture(4, true), [], mut au)?
+    let types: Vec<u8> = nal_types(au.view_of())
+    if !(e.keyframe && types.contains(7) && types.contains(5)) {
+        fail .Refused { why: "an IDR on demand came back without SPS and an IDR slice (NAL types ${type_list(types)})" }
+    }
+    if codec_string(opened.headers) is .None { fail .Refused { why: "the encoder hands out no SPS" } }
+}
+
+priv fn starts_annex_b(au: [u8]) -> bool {
+    au.len() > 4 && au[0] == 0 && au[1] == 0 && (au[2] == 1 || (au[2] == 0 && au[3] == 1))
+}
+
+priv fn test_picture(n: u32, idr: bool) -> Picture { Picture { y: 0, height: 240, ts_ms: n.to_i64() * 16, idr } }
+
+/// The brightness of the self-test's picture `n` at `x`, `y`: a bright square that moves 8 px a frame over a grey ramp,
+/// something to code as motion.
+priv fn test_level(n: u32, x: u64, y: u64) -> u8 {
+    if (x + 320 - (8 * n.to_u64()) % 320) % 320 < 64 && y >= 40 && y < 104 { return 235 }
+    (32 + (x + y) % 160).to_u8()
+}
+
+priv fn test_frame(format: cast.frame.Format, n: u32) -> cast.frame.Frame {
+    if format == .Bgra {
+        // The same grey levels as BGRX, as a screen hands them over.
+        let p: cast.frame.Bgra = cast.frame.Bgra.new(320, 240)
+        for i in 0..p.data.len() {
+            p.data[i] = if i % 4 == 3 { 0xff } else { test_level(n, i / 4 % 320, i / 1280) }
+        }
+        return .Bgra(move p)
+    }
+    let p: cast.frame.I420 = cast.frame.I420.new(320, 240)
+    let stride: u64 = p.stride()
+    for y in 0..240u64 { for x in 0..320u64 { p.data[y * stride + x] = test_level(n, x, y) } }
+    .I420(move p)
+}

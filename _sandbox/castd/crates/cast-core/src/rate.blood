@@ -1,0 +1,415 @@
+/// Bitrate and flow control over viewers' acks. One encoder serves every viewer, so one viewer's link sets the bitrate: the
+/// one driving the window (the latest to send input), else the fastest. Taking the slowest would let a phone on a train
+/// blur the picture for the person typing. A viewer that cannot keep up with the steering one is skipped: it gets no
+/// frames until what it has drains, then a keyframe. Every time here is the clock's nanoseconds, given by the caller.
+namespace cast.rate
+
+/// The share of a track's congestion estimate the encoder is given: the rest is room for retransmissions.
+pub const TRACK_SHARE: f64 = 0.85
+
+const MS: u64 = 1_000_000
+const SECOND: u64 = 1_000_000_000
+/// How far back the standing queue looks: the least excess delay of the acks in this span (or of the last
+/// [[STANDING_SAMPLES]], whichever reaches further back) is the queue. A queue our own sending built holds every ack up for
+/// as long as it stands; a path's own spike (a relay's scheduler, Wi-Fi retrying) holds up only those it catches.
+const STANDING_SPAN: u64 = 250 * MS
+const STANDING_SAMPLES: u64 = 3
+/// How long a base (the least delay seen) stands before a new one is taken, so a path that got longer is learnt.
+const BASE_FOR: u64 = 10 * SECOND
+/// How much faster than the target (or what is being sent) the virtual link drains what was sent before
+/// ([[AckDelay.sent]]).
+const DRAIN: f64 = 1.25
+/// The windows what is being sent is counted over.
+const SENT_WINDOW: u64 = 250 * MS
+
+/// A delay in milliseconds, and when it was read.
+@derive(Copy)
+priv struct Reading { at: u64, ms: f64 }
+
+/// A viewer's send-to-ack delays on the media socket, read as how full its link is.
+///
+/// An ack's delay is the round trip, the frame's own time on the wire and whatever queue stood before it. Only the queue
+/// says the bitrate is too high, so the rest is taken off: the round trip is the least delay seen lately (the base, taken
+/// from the delays as they came), and the frame's own time is what a link carrying the bitrate's target would take with
+/// it, the frames sent before it still crossing included (a virtual link, [[AckDelay.sent]]), which is never queue however
+/// far it overestimates a faster link; it carries what the encoder puts out instead when that is more. The excess over the
+/// base alone would read a keyframe or a paint-over burst, each several frames' worth of bits on purpose, as congestion,
+/// and so every spike of a relayed path: the picture blurred more the longer it was watched.
+pub struct AckDelay {
+    /// The base: the least delay of the last [[BASE_FOR]], kept as a sliding minimum (each entry less than every one after
+    /// it, so the front is the least).
+    priv lows: std.VecDeque<Reading>
+    /// Each recent ack's delay less its frame's own time (ms, below the base on a link faster than the target): the last
+    /// [[STANDING_SAMPLES]] and those of the last [[STANDING_SPAN]].
+    priv recent: std.VecDeque<Reading>
+    /// The standing queue (ms): how far the least of the recent ones stands above the base.
+    pub queue_ms: f64
+    /// The virtual link: the bits it still held when a frame was last sent, and when.
+    priv link_bits: f64
+    priv link_at: Option<u64>
+    /// What was sent lately (kbit/s, smoothed over windows of [[SENT_WINDOW]]), and the window being counted.
+    priv sent_kbps: f64
+    priv window: Option<Window>
+}
+
+/// The bits sent since `start`.
+@derive(Copy)
+priv struct Window { start: u64, bits: f64 }
+
+pub fn AckDelay.new() -> AckDelay {
+    AckDelay {
+        lows: std.VecDeque.new(),
+        recent: std.VecDeque.new(),
+        queue_ms: 0.0,
+        link_bits: 0.0,
+        link_at: .None,
+        sent_kbps: 0.0,
+        window: .None,
+    }
+}
+
+priv fn seconds(ns: u64) -> f64 { ns.to_f64() / 1_000_000_000.0 }
+
+/// A frame of `bytes` goes out at `now` while the bitrate aims at `target_kbps`: how long it takes to cross a link carrying
+/// the target (or what is being sent, when the encoder puts out more) behind what was sent before it (ms), which its ack's
+/// delay holds without any queue.
+pub fn AckDelay.sent(mut d: AckDelay, bytes: u64, target_kbps: f64, now: u64) -> f64 {
+    let bits: f64 = bytes.to_f64() * 8.0
+    d.window = match d.window {
+        .None => .Some(Window { start: now, bits: 0.0 }),
+        .Some(w) => {
+            let counted: f64 = w.bits + bits
+            let span: u64 = now.saturating_sub(w.start)
+            if span < SENT_WINDOW { .Some(Window { start: w.start, bits: counted }) } else {
+                let kbps: f64 = counted / seconds(span) / 1000.0
+                d.sent_kbps = if d.sent_kbps == 0.0 { kbps } else { (d.sent_kbps + kbps) / 2.0 }
+                .Some(Window { start: now, bits: 0.0 })
+            }
+        }
+    }
+    // Faster than either, so what a burst left behind drains while the content presses at the cap: drained at the target
+    // alone, it stands behind every frame after a keyframe, and an encoder over its cap fills it as fast as the real
+    // queue, which it then explains away.
+    let kbps: f64 = target_kbps.max(d.sent_kbps).max(1.0)
+    if d.link_at is .Some(at) {
+        d.link_bits = (d.link_bits - seconds(now.saturating_sub(at)) * kbps * DRAIN * 1000.0).max(0.0)
+    }
+    d.link_bits += bits
+    d.link_at = .Some(now)
+    // bits / kbit/s = ms
+    d.link_bits / kbps
+}
+
+/// A frame sent `ms` ago is acked at `now`; `expect_ms` is what [[AckDelay.sent]] said its own time was.
+pub fn AckDelay.acked(mut d: AckDelay, ms: f64, expect_ms: f64, now: u64) {
+    // The base from the delays themselves: taken net of each frame's own time, a keyframe the virtual link overestimated (a
+    // link faster than the target) would set it low and every small frame after it would read as queue.
+    while d.lows.len() > 0 && last_ms(d.lows) >= ms { let _ = d.lows.pop_back() }
+    d.lows.push_back(Reading { at: now, ms })
+    while is_old(d.lows, now, BASE_FOR) { let _ = d.lows.pop_front() }
+    let base: f64 = match d.lows.front() {
+        .Some(low) => low.ms,
+        .None => ms,
+    }
+    d.recent.push_back(Reading { at: now, ms: ms - expect_ms })
+    while d.recent.len() > STANDING_SAMPLES && is_old(d.recent, now, STANDING_SPAN) { let _ = d.recent.pop_front() }
+    let least: f64 = std.f64.INFINITY
+    for i in 0..d.recent.len() { if d.recent.get(i) is .Some(r) { least = least.min(r.ms) } }
+    d.queue_ms = (least - base).max(0.0)
+}
+
+priv fn last_ms(q: std.VecDeque<Reading>) -> f64 {
+    match q.get(q.len() - 1) {
+        .Some(r) => r.ms,
+        .None => 0.0,
+    }
+}
+
+/// Whether the oldest reading is more than `span` ago.
+priv fn is_old(q: std.VecDeque<Reading>, now: u64, span: u64) -> bool {
+    match q.front() {
+        .Some(r) => now.saturating_sub(r.at) > span,
+        .None => false,
+    }
+}
+
+/// A viewer as the policy sees it.
+@derive(Copy)
+pub struct Viewer {
+    pub id: u64
+    /// Has received a keyframe since its video (re)started.
+    pub started: bool
+    /// castd's own (a recording): acks at once, so it is never a measure of anyone's link.
+    pub internal: bool
+    /// When it last sent input; 0 if never.
+    pub last_input: u64
+    pub delivered_kbps: f64
+    /// The standing queue its acks show ([[AckDelay.queue_ms]]); 0 while nothing of ours is in flight.
+    pub queue_ms: f64
+    /// How much longer its oldest unacknowledged frame has been out than its own size explains ([[AckDelay.sent]]).
+    pub backlog_age_ms: f64
+    pub rtt_ms: f64
+    /// What its pictures' video track's congestion control estimates the link carries (kbit/s), less the part copies of its
+    /// packets take while they go out twice, for a viewer whose pictures ride a track: it sends no acks, and the estimate
+    /// is the bitrate's measure instead. None otherwise.
+    pub estimate_kbps: Option<f64>
+}
+
+/// The viewer the bitrate follows: the latest to send input, else the one delivering the most (fewest queued ms on a tie).
+/// Viewers yet to start and castd's own are never it.
+pub fn steering(viewers: Vec<Viewer>) -> Option<Viewer> {
+    let best: Option<Viewer> = .None
+    for v in viewers {
+        if !v.started || v.internal { continue }
+        best = match best {
+            .Some(b) if !steers_before(v, b) => .Some(b),
+            _ => .Some(v),
+        }
+    }
+    best
+}
+
+/// Whether `v` steers rather than `b`, which was seen earlier.
+priv fn steers_before(v: Viewer, b: Viewer) -> bool {
+    if v.last_input > 0 || b.last_input > 0 { return v.last_input >= b.last_input }
+    if v.delivered_kbps != b.delivered_kbps { return v.delivered_kbps > b.delivered_kbps }
+    v.queue_ms <= b.queue_ms
+}
+
+/// How many frames may be in flight to a viewer, and for how long.
+@derive(Copy, Eq, Show)
+pub struct Backlog {
+    pub frames: u64
+    pub age_ms: f64
+}
+
+/// How much may be in flight before a viewer is behind: enough to cover one RTT plus decode, never more than about rtt +
+/// 120 ms of queue.
+pub fn backlog_limits(rtt_ms: f64, interval_ms: f64) -> Backlog {
+    let frames: u64 = std.num.min(((rtt_ms + 40.0) / interval_ms).ceil().to_u64(), 40) + 2
+    Backlog { frames: std.num.clamp(frames, 3, 40), age_ms: rtt_ms + 120.0 }
+}
+
+/// Whether a viewer with `n` frames in flight, the oldest `age_ms` old, is behind.
+pub fn behind(n: u64, age_ms: f64, rtt_ms: f64, interval_ms: f64) -> bool {
+    let most: Backlog = backlog_limits(rtt_ms, interval_ms)
+    n >= most.frames || age_ms > most.age_ms
+}
+
+/// The frames per second the capture aims at: `fps`, or while a viewer on this computer drives, its display's rate
+/// (`display_hz`, 0 when it never said) up to `local_fps`. Never below `fps`, which every viewer is served at, and a display
+/// that never said is taken at `fps`: a faster screen makes Chromium draw that much more often.
+pub fn frame_rate(fps: u32, local_fps: u32, display_hz: Option<u32>) -> u32 {
+    match display_hz {
+        .Some(hz) if hz > 0 && local_fps > fps => std.num.clamp(hz, fps, local_fps),
+        _ => fps,
+    }
+}
+
+/// Delay-based bitrate adaptation on the steering viewer's acks: back off toward the measured delivery rate when acks show
+/// queueing, probe upward slowly when the path is clear.
+pub struct RateCtl {
+    /// What the encoder may put out, kbit/s.
+    pub target: f64
+    priv max: f64
+    priv min: f64
+    priv last_eval: Option<u64>
+    priv last_cut: Option<u64>
+    priv last_raise: Option<u64>
+    /// Ramp multiplicatively until the first sign of congestion (like TCP slow start), so a session neither starts by
+    /// flooding a slow link nor crawls up on a fast one.
+    priv slow_start: bool
+    /// Delivery rate observed at the last congestion: the path's likely capacity. Infinite while unknown.
+    priv ceiling: f64
+    priv ceiling_at: Option<u64>
+    /// The viewer the estimate belongs to; another one starts over from where the bitrate stands.
+    priv following: Option<u64>
+    /// What the encoder put out lately (kbit/s), and the cumulative bytes and time it was last read at.
+    priv encoded_kbps: Option<f64>
+    priv encoded_at: Option<Output>
+    /// How much of a track's share the encoder is asked for, so that what it puts out is the share: an encoder that
+    /// overshoots its target (openh264 at its QP ceiling on content too busy for the cap) is asked for less.
+    priv track_scale: f64
+    /// The last evaluation followed a track's estimate.
+    priv tracking: bool
+    /// Since when the steering viewer's acks have been late (None: they are not now).
+    priv late_since: Option<u64>
+}
+
+/// The encoder's cumulative output at a time.
+@derive(Copy)
+priv struct Output { bytes: u64, at: u64 }
+
+/// How long a viewer's acks must stay late before the link counts as congested: two of the controller's evaluations at the
+/// least, so one reading caught by a pause on a relayed path does not cut, while a link too slow for the target (late for
+/// as long as the content presses) still does at once. Waiting out a whole pause (200 ms, then a round trip) lets a slow
+/// link's queue overflow the bottleneck's buffer meanwhile, and the resends hold pictures for half a second.
+priv fn late_for(rtt_ms: f64) -> u64 { ((rtt_ms + 20.0).max(100.0) * 1_000_000.0).to_u64() }
+
+/// Starting point for a new session's bitrate cap (kbit/s).
+const START_KBPS: f64 = 8000.0
+/// Past this far ahead of its share (ms), a track's encoder is given less until what it sent drains.
+const TRACK_QUEUE_MS: f64 = 60.0
+
+pub fn RateCtl.new(max: f64, min: f64) -> RateCtl {
+    RateCtl {
+        target: START_KBPS.min(max).max(min),
+        max,
+        min,
+        last_eval: .None,
+        last_cut: .None,
+        last_raise: .None,
+        slow_start: true,
+        ceiling: std.f64.INFINITY,
+        ceiling_at: .None,
+        following: .None,
+        encoded_kbps: .None,
+        encoded_at: .None,
+        track_scale: 1.0,
+        tracking: false,
+        late_since: .None,
+    }
+}
+
+/// The encoder's cumulative output, in bytes, as of `now`: what a track's bitrate checks its target against.
+pub fn RateCtl.note_encoded(mut rc: RateCtl, bytes: u64, now: u64) {
+    let .Some(before) = rc.encoded_at else {
+        rc.encoded_at = .Some(Output { bytes, at: now })
+        return
+    }
+    let span: f64 = seconds(now.saturating_sub(before.at))
+    if span < 0.25 { return }
+    let kbps: f64 = bytes.saturating_sub(before.bytes).to_f64() * 8.0 / 1000.0 / span
+    rc.encoded_kbps = match rc.encoded_kbps {
+        .Some(k) => .Some(k * 0.5 + kbps * 0.5),
+        .None => .Some(kbps),
+    }
+    rc.encoded_at = .Some(Output { bytes, at: now })
+}
+
+/// Moves the ceiling: the local one while a viewer on this computer drives, the network's otherwise. `open`: the target goes
+/// straight to the new ceiling (a loopback has no capacity to probe for); else it only comes down to it.
+pub fn RateCtl.set_ceiling(mut rc: RateCtl, max: f64, open: bool) {
+    rc.max = max.max(rc.min)
+    rc.target = if open { rc.max } else { rc.target.min(rc.max) }
+    rc.ceiling = std.f64.INFINITY
+    rc.slow_start = !open
+}
+
+/// Whether `span` has passed since `at`, or `at` never was.
+priv fn passed(at: Option<u64>, now: u64, span: u64) -> bool {
+    match at {
+        .Some(t) => now.saturating_sub(t) >= span,
+        .None => true,
+    }
+}
+
+/// Re-evaluates at most every 100 ms against `steer`, the steering viewer (None: nobody to follow, hold).
+pub fn RateCtl.update(mut rc: RateCtl, steer: Option<Viewer>, now: u64) {
+    if !passed(rc.last_eval, now, 100 * MS) { return }
+    rc.last_eval = .Some(now)
+    let .Some(v) = steer else {
+        rc.tracking = false
+        return
+    }
+    if rc.following != .Some(v.id) {
+        // A new viewer's link says nothing the old one's ceiling knew.
+        rc.following = .Some(v.id)
+        rc.ceiling = std.f64.INFINITY
+        rc.slow_start = true
+    }
+    match v.estimate_kbps {
+        .Some(estimate) => {
+            rc.tracking = true
+            rc.follow_track(estimate, v.queue_ms)
+        }
+        .None => {
+            rc.tracking = false
+            rc.follow_acks(v, now)
+        }
+    }
+}
+
+/// A track's congestion control (delay and loss over transport-wide feedback, with its own probing) already says what the
+/// link carries: the bitrate follows it, and what waits for the link is drained.
+priv fn RateCtl.follow_track(mut rc: RateCtl, estimate: f64, queue_ms: f64) {
+    let share: f64 = estimate * TRACK_SHARE * (if queue_ms > TRACK_QUEUE_MS { 0.7 } else { 1.0 })
+    // Only output past the share loads the link: an encoder putting out less (content that needs less, or a target it
+    // undershoots) is left its share.
+    if rc.encoded_kbps is .Some(out) && out > 0.0 {
+        if out > share * 1.05 { rc.track_scale = (rc.track_scale * share / out).max(0.3) }
+        else if out < share * 0.95 { rc.track_scale = (rc.track_scale * 1.1).min(1.0) }
+    }
+    rc.target = (share * rc.track_scale).max(rc.min).min(rc.max)
+    rc.slow_start = false
+}
+
+priv fn RateCtl.follow_acks(mut rc: RateCtl, v: Viewer, now: u64) {
+    // Late: a queue standing before the acks, or a frame out longer than the round trip and 80 ms beyond what its own size
+    // explains (AckDelay). Congested: late at two evaluations at least (`late_for`). A pause on the path holds the frames in
+    // flight and releases them together, so one reading may catch it. A link that cannot carry the target keeps them late
+    // for as long as the content presses: the flow gate (`behind`) then sends a few frames, waits for their acks and sends
+    // again, so no queue need stand, but each round's frames come back later and later.
+    let late: bool = v.queue_ms > 30.0 || v.backlog_age_ms > v.rtt_ms + 80.0
+    if !late { rc.late_since = .None } else if rc.late_since is .None { rc.late_since = .Some(now) }
+    let congested: bool = late && passed(rc.late_since, now, late_for(v.rtt_ms))
+    let clear: bool = v.queue_ms <= 15.0
+    let delivered: f64 = v.delivered_kbps
+    let pressing: bool = delivered >= rc.target * 0.5
+    // What loads the link is what the encoder puts out, which may be well over its target (openh264 at its QP ceiling), so
+    // the target is aimed under the link's measure by that much.
+    let over: f64 = match rc.encoded_kbps {
+        .Some(k) => (k / rc.target).max(1.0),
+        .None => 1.0,
+    }
+    if congested && passed(rc.last_cut, now, 300 * MS) {
+        let cut: f64 = rc.target * 0.85
+        // Delivery rate only says something about capacity when we were actually pushing near the target; congestion from
+        // one big frame on an idle screen would otherwise pin the ceiling at a few kbps.
+        if delivered > 0.0 && pressing {
+            rc.ceiling = delivered
+            cut = cut.min(delivered * 0.85 / over)
+        } else {
+            // Congested at a target the content was not pressing: the link's capacity is unknown, but it did not carry
+            // this. Recovery comes back to just under it, not past it, until the content presses again.
+            rc.ceiling = rc.ceiling.min(rc.target)
+        }
+        rc.ceiling_at = .Some(now)
+        rc.target = cut.max(rc.min)
+        rc.last_cut = .Some(now)
+        rc.slow_start = false
+        return
+    }
+    if congested || !clear { return }
+    if rc.slow_start && passed(rc.last_raise, now, 250 * MS) {
+        // Only probe upward once the content actually presses against the cap.
+        if pressing { rc.raise(rc.target * 1.5, now) }
+        return
+    }
+    if !passed(rc.last_cut, now, SECOND) { return }
+    // Paths change; forget a capacity estimate that has not been confirmed lately, once the content presses past it again
+    // (on a still screen nothing would confirm it).
+    if pressing && passed(rc.ceiling_at, now, 15 * SECOND) { rc.ceiling = std.f64.INFINITY }
+    // Recover quickly to just under the known capacity, then probe past it gently so a busy link is not driven into the
+    // queue every couple of seconds. Back up to the capacity needs no content pressing: the link carried it, and a desktop's
+    // changes come in bursts, between which a cut would otherwise stand. Past it only content pressing probes.
+    let known: bool = rc.ceiling < std.f64.INFINITY
+    let room: f64 = rc.ceiling * 0.9 / over
+    if rc.target < room && (pressing || known) && passed(rc.last_raise, now, 200 * MS) {
+        rc.raise((rc.target * 1.06 + 100.0).min(room), now)
+    } else if pressing && rc.target >= room && passed(rc.last_raise, now, 1000 * MS) {
+        rc.raise(rc.target * 1.02, now)
+    }
+}
+
+priv fn RateCtl.raise(mut rc: RateCtl, to: f64, now: u64) {
+    rc.target = to.min(rc.max)
+    rc.last_raise = .Some(now)
+}
+
+/// Whether evaluations on a still screen still move the bitrate: a track's scale climbing back to its whole share once the
+/// encoder puts out less than it. The capture loop steps it every 100 ms while so; once not, nothing changes until the next
+/// frame, whose own evaluation catches up.
+pub fn RateCtl.settling(rc: RateCtl) -> bool {
+    rc.tracking && rc.track_scale < 1.0 && (rc.encoded_kbps ?? 0.0) > 0.0
+}

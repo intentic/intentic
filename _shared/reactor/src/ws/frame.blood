@@ -1,0 +1,102 @@
+/// WebSocket frames (RFC 6455, section 5): the few bytes before each payload, and the mask over the payload.
+namespace reactor.ws
+
+/// What a message holds.
+@derive(Copy, Eq, Show)
+pub enum Kind { Text, Binary }
+
+@derive(Copy, Eq, Show)
+priv enum Opcode { Continuation, Text, Binary, Close, Ping, Pong }
+
+/// The peer broke the protocol, and this is the close code that says how.
+@derive(Copy)
+pub struct Violation { pub code: u16 }
+
+/// The bytes before a payload.
+@derive(Copy, Eq, Show)
+priv struct Head {
+    fin: bool
+    opcode: Opcode
+    masked: bool
+    key: u32
+    /// Of the payload.
+    length: u64
+    /// Of the head itself.
+    size: u64
+}
+
+/// The longest payload a control frame has.
+pub const CONTROL_BYTES: u64 = 125
+
+/// Reads a frame's head from the front of `input`, or says that it is not all there. `masked` is what this side's peer has
+/// to do: a client masks every frame and a server none.
+fn Head.read(input: [u8], masked: bool) -> Option<Head> fails { Violation } {
+    if input.len() < 2 { return .None }
+    let first: u8 = input[0]
+    let second: u8 = input[1]
+    // No extension is ever agreed on, so the three bits that belong to extensions are never set.
+    if (first & 0x70) != 0 || ((second & 0x80) != 0) != masked { fail Violation { code: 1002 } }
+    let opcode: Opcode = match first & 0x0f {
+        0 => .Continuation,
+        1 => .Text,
+        2 => .Binary,
+        8 => .Close,
+        9 => .Ping,
+        10 => .Pong,
+        _ => fail Violation { code: 1002 },
+    }
+    let fin: bool = (first & 0x80) != 0
+    let short: u64 = (second & 0x7f).to_u64()
+    if is_control(opcode) && (!fin || short > CONTROL_BYTES) { fail Violation { code: 1002 } }
+    let size: u64 = 2 + (if short == 126 { 2 } else if short == 127 { 8 } else { 0 }) + (if masked { 4 } else { 0 })
+    if input.len() < size { return .None }
+    let length: u64 = if short == 126 {
+        std.bytes.load_u16_be(input, 2).to_u64()
+    } else if short == 127 {
+        std.bytes.load_u64_be(input, 2)
+    } else {
+        short
+    }
+    // The shortest form is the only one, and the topmost bit of the longest is never set.
+    if (short == 126 && length < 126) || (short == 127 && (length < 65536 || length > std.i64.MAX.to_u64())) { fail Violation { code: 1002 } }
+    let key: u32 = if masked { std.bytes.load_u32_le(input, size - 4) } else { 0 }
+    .Some(Head { fin, opcode, masked, key, length, size })
+}
+
+priv fn is_control(o: Opcode) -> bool { o is .Close || o is .Ping || o is .Pong }
+
+/// Appends one whole frame. `key` masks it, as a client has to.
+fn write_frame(mut out: reactor.Buffer, opcode: Opcode, fin: bool, payload: [u8], key: Option<u32>) {
+    let head: [u8; 14] = [0; 14]
+    let code: u8 = match opcode {
+        .Continuation => 0,
+        .Text => 1,
+        .Binary => 2,
+        .Close => 8,
+        .Ping => 9,
+        .Pong => 10,
+    }
+    head[0] = if fin { code | 0x80 } else { code }
+    let bit: u8 = if key is .Some { 0x80 } else { 0 }
+    let length: u64 = payload.len()
+    let size: u64 = 2
+    if length < 126 {
+        head[1] = bit | length.to_u8()
+    } else if length < 65536 {
+        head[1] = bit | 126
+        head[2] = (length >> 8).to_u8()
+        head[3] = (length & 0xff).to_u8()
+        size = 4
+    } else {
+        head[1] = bit | 127
+        for i in 0..8 { head[2 + i] = ((length >> (56 - 8 * i)) & 0xff).to_u8() }
+        size = 10
+    }
+    if key is .Some(mask) {
+        for i in 0..4 { head[size + i] = ((mask >> (8 * i).to_u32()) & 0xff).to_u8() }
+        size += 4
+    }
+    out.push(head[..size])
+    out.push(payload)
+    if key is .Some(mask) { out.veil(length, mask, 0) }
+}

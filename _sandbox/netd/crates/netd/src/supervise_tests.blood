@@ -1,0 +1,332 @@
+namespace netd.supervise
+
+priv const MINUTE: u64 = netd.span.MINUTE
+
+/// A supervisor at work on a real shell: what the rest of netd does for it, in one loop.
+priv struct Stage {
+    supervisor: Supervisor
+    children: netd.children.Children
+    command: Vec<str>
+    records: netd.records.Records
+    /// Where evidence is kept, and lines are written.
+    logs: Option<str> = .None
+    node: Option<u32> = .None
+    nodes: u64 = 0
+    restarts: Restarts = Restarts.new()
+    over: Option<i32> = .None
+}
+
+priv fn stage(script: str, dir: Option<str>) -> Stage needs { netd.native.Native } fails { std.os.Errno } {
+    let container: Container = detached()
+    let logs: Option<str> = .None
+    if dir is .Some(place) {
+        container = Container { cgroup: place.clone(), holds_restarts: true, hold_check: 50 * netd.span.MILLISECOND }
+        logs = .Some("$place/logs")
+    }
+    let records: netd.records.Records = if logs is .Some(place) { netd.records.Records.in_dir(place) } else { netd.records.Records.nowhere() }
+    Stage { supervisor: Supervisor.new(container), children: netd.children.Children.open(false)?, command: ["sh", "-c", script.clone()], records, logs }
+}
+
+// No pressure read, no restart held.
+priv fn detached() -> Container { Container { cgroup: "/nowhere", holds_restarts: false } }
+
+// One turn of the loop: what the supervisor asked for, then what became of its child, then what is due.
+priv fn Stage.turn(mut s: Stage) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } {
+    while s.supervisor.next() is .Some(step) {
+        let now: u64 = std.sys.Clock.now()
+        match step {
+            .Start => s.supervisor.start(mut s.children, netd.testing.line(s.command), [], now),
+            .Node { pid } => {
+                s.node = pid
+                if pid is .Some(_) { s.nodes += 1 }
+            },
+            .Restarting => s.restarts.record(now),
+            .Gather { pid, at } => {
+                let evidence: netd.evidence.Evidence = netd.evidence.gather(pid, s.logs, at)
+                s.supervisor.gathered(mut s.children, evidence, std.sys.Clock.now())
+            },
+            .Record { line } => s.records.append(netd.records.NETD_KILLS_FILE, line, .None),
+            .Over { code } => s.over = .Some(code),
+        }
+    }
+    for ending in s.children.turn() { let _ = s.supervisor.ended(mut s.children, ending, std.sys.Clock.now()) }
+    s.supervisor.turn(mut s.children, std.sys.Clock.now())
+    let _ = netd.wait.readable([s.children.fd()], 10 * netd.span.MILLISECOND)
+}
+
+// Turns until netd would end, or `within` has passed.
+priv fn Stage.run(mut s: Stage, within: u64) -> Option<i32> needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } {
+    let until: u64 = std.sys.Clock.now() + within
+    while s.over is .None && std.sys.Clock.now() < until { s.turn() }
+    s.over
+}
+
+priv fn Stage.for_a_while(mut s: Stage, within: u64) needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } { let _ = s.run(within) }
+
+priv fn Stage.until_node(mut s: Stage, runs: bool) -> u32 needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, std.sys.Random, std.Log, netd.native.Native } {
+    let until: u64 = std.sys.Clock.now() + 10 * netd.span.SECOND
+    while (s.node is .Some(_)) != runs && std.sys.Clock.now() < until { s.turn() }
+    s.node ?? 0
+}
+
+priv fn pressure(full: str) -> str { "some avg10=$full avg60=0.00 avg300=0.00 total=1\nfull avg10=$full avg60=0.00 avg300=0.00 total=1\n" }
+
+priv fn kills(dir: str) -> Vec<str> needs { std.sys.Fs } { (netd.files.text("$dir/logs/netd-kills.jsonl") ?? "").lines() }
+
+// The number that follows `name` in a line of JSON.
+priv fn figure(line: str, name: str) -> u64 {
+    let at: u64 = (try line.find(name)).ok() ?? return 0
+    let from: u64 = at + name.len()
+    let to: u64 = from
+    while to < line.len() && std.text.is_ascii_digit(line.byte(to)) { to += 1 }
+    netd.files.count(line[from..to]) ?? 0
+}
+
+test "restarts are counted over the last ten minutes" {
+    let restarts: Restarts = Restarts.new()
+    let start: u64 = 100 * MINUTE
+    assert restarts.within_window(start) == 0 && !restarts.ever() && restarts.next_expiry(start) is .None
+    restarts.record(start)
+    restarts.record(start + MINUTE)
+    restarts.record(start + 9 * MINUTE)
+    assert restarts.within_window(start + 9 * MINUTE) == 3
+    // The window's edge still counts. A second past it does not.
+    assert restarts.within_window(start + RESTART_WINDOW) == 3
+    assert restarts.next_expiry(start + RESTART_WINDOW) == .Some(start + RESTART_WINDOW + netd.span.MILLISECOND)
+    assert restarts.within_window(start + RESTART_WINDOW + netd.span.SECOND) == 2
+    assert restarts.within_window(start + 9 * MINUTE + RESTART_WINDOW) == 1
+    assert restarts.within_window(start + 20 * MINUTE) == 0
+    assert restarts.ever()
+}
+
+test "a deliberate stop ends netd with it and a refused config is not retried" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        for (script, code) in [("exit 0", 0i32), ("exit 78", 78)] {
+            let stage: Stage = stage(script, .None)?
+            assert stage.run(5 * netd.span.SECOND) == .Some(code)
+            assert !stage.restarts.ever() && stage.nodes == 1 && stage.node is .None
+            assert stage.supervisor.due() is .None && stage.children.turn().is_empty()
+        }
+    }
+}
+
+test "a crash restarts the daemon" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("supervise-crash")
+        // Crashes on the first run, stops cleanly on the second: the second run is proof of the restart.
+        let stage: Stage = stage("if [ -e $dir/ran ]; then exit 0; fi; touch $dir/ran; exit 3", .None)?
+        assert stage.run(10 * netd.span.SECOND) == .Some(0)
+        assert stage.restarts.within_window(std.sys.Clock.now()) == 1 && stage.nodes == 2
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a stop forwards sigterm and waits for the daemon" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let stage: Stage = stage("trap 'exit 0' TERM; while :; do sleep 0.05; done", .None)?
+        let node: u32 = stage.until_node(true)
+        assert netd.testing.settles(10 * netd.span.SECOND) { netd.testing.minds_sigterm(node) }
+        stage.supervisor.stop(stage.children, std.sys.Clock.now())
+        assert stage.run(5 * netd.span.SECOND) == .Some(0)
+    }
+}
+
+// The clock of the grace is the supervisor's own, so the daemon that takes no SIGTERM is killed by telling it the time.
+test "a daemon that ignores sigterm is killed after its grace" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let stage: Stage = stage("trap '' TERM; while :; do sleep 0.05; done", .None)?
+        let node: u32 = stage.until_node(true)
+        assert netd.testing.settles(10 * netd.span.SECOND) { netd.testing.minds_sigterm(node) }
+        let now: u64 = std.sys.Clock.now()
+        stage.supervisor.stop(stage.children, now)
+        assert stage.supervisor.due() == .Some(now + STOP_GRACE)
+        stage.supervisor.turn(mut stage.children, now + STOP_GRACE - 1)
+        assert stage.run(200 * netd.span.MILLISECOND) is .None && netd.testing.runs(node)
+        stage.supervisor.turn(mut stage.children, now + STOP_GRACE)
+        // Killed while netd stops: it ends with what the kill left, and nothing is restarted.
+        assert stage.run(5 * netd.span.SECOND) == .Some(137) && !stage.restarts.ever()
+    }
+}
+
+test "a daemon that cannot be started is tried again and a stop meanwhile ends netd" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let stage: Stage = stage("", .None)?
+        stage.command = ["/nowhere/netd-test-node"]
+        stage.for_a_while(300 * netd.span.MILLISECOND)
+        assert stage.restarts.within_window(std.sys.Clock.now()) == 1 && stage.over is .None && stage.nodes == 0
+        let .Some(due) = stage.supervisor.due() else { assert false; return }
+        assert due > std.sys.Clock.now() && due < std.sys.Clock.now() + 3 * netd.span.SECOND
+        stage.supervisor.stop(stage.children, std.sys.Clock.now())
+        assert stage.run(netd.span.SECOND) == .Some(1)
+    }
+}
+
+// What a crashed Node leaves behind: a child it started in its own group outlives it, until netd reclaims the group. This one
+// ignores SIGTERM, as a runtime busy unwinding might, so only the SIGKILL after the grace ends it.
+test "a crashed daemon's process group goes with it" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("supervise-group")
+        let stage: Stage = stage("if [ -e $dir/leftover ]; then exit 0; fi; (trap '' TERM; touch $dir/ready; exec sleep 1000) & echo $$! > $dir/leftover; while [ ! -e $dir/ready ]; do sleep 0.01; done; exit 3", .None)?
+        let node: u32 = stage.until_node(true)
+        let _ = stage.until_node(false)
+        let .Some(leftover) = netd.files.whole(std.sys.Fs.read_text("$dir/leftover")?.trim()) else { assert false; return }
+        assert netd.testing.runs(leftover)
+        // The number of the group is held for as long as it is signalled.
+        assert stage.children.holds(node)
+        assert stage.run(10 * netd.span.SECOND) == .Some(0) && stage.nodes == 2
+        assert !netd.testing.runs(leftover) && !stage.children.holds(node)
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a stuck daemon is killed, written down and restarted as after a crash" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("supervise-stuck")
+        // The first run ignores SIGTERM, as a Node whose event loop is stuck does, and never ends by itself. The second stops cleanly,
+        // which is proof of the restart. No pressure file: nothing holds the restart.
+        let stage: Stage = stage("if [ -e $dir/ran ]; then exit 0; fi; touch $dir/ran; trap '' TERM; while :; do sleep 0.05; done", .Some(dir.clone()))?
+        let now: u64 = std.sys.Clock.now()
+        // A verdict on an earlier Node says nothing of this one.
+        stage.supervisor.stuck(netd.vitals.Verdict { kind: .NoHello, since: now }, now)
+        let first: u32 = stage.until_node(true)
+        stage.for_a_while(100 * netd.span.MILLISECOND)
+        assert stage.node == .Some(first)
+        assert netd.testing.settles(10 * netd.span.SECOND) { netd.testing.minds_sigterm(first) }
+
+        now = std.sys.Clock.now()
+        stage.supervisor.stuck(netd.vitals.Verdict { kind: .Stuck, since: now.saturating_sub(300 * netd.span.SECOND) }, now)
+        // A second verdict on a Node that is about to be killed changes nothing.
+        stage.supervisor.stuck(netd.vitals.Verdict { kind: .NoHello, since: now }, now)
+        assert stage.run(10 * netd.span.SECOND) == .Some(0)
+        assert stage.restarts.within_window(std.sys.Clock.now()) == 1
+        let kills: Vec<str> = kills(dir)
+        assert kills.len() == 1
+        assert kills[0].contains("\"kind\":\"stuck\",\"pid\":$first,\"silentMs\":")
+        assert figure(kills[0], "\"silentMs\":") >= 300_000 || now < 300 * netd.span.SECOND
+        assert !kills[0].contains("psi")
+        // Kept before the kill: the threads it had, beside the record. No report, since a shell asks for none.
+        let at: u64 = figure(kills[0], "\"at\":")
+        assert kills[0].contains("\"evidence\":{\"capture\":\"netd-stuck.$at.$first.json\"") && !kills[0].contains("signal")
+        assert std.sys.Fs.exists("$dir/logs/netd-stuck.$at.$first.json")?
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+// Whoever gathers is held by the volume it writes to: the kill goes ahead without it, and what it brings later changes nothing.
+test "a stuck daemon is killed though nothing could be gathered" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let supervisor: Supervisor = Supervisor.new(detached())
+        let start: u64 = std.sys.Clock.now()
+        assert supervisor.next() == .Some(.Start)
+        supervisor.start(mut children, netd.testing.line(["sleep", "1000"]), [], start)
+        let .Some(.Node { pid: .Some(node) }) = supervisor.next() else { assert false; return }
+        supervisor.stuck(netd.vitals.Verdict { kind: .Stuck, since: start }, start)
+        assert supervisor.next() is .Some(.Gather { pid, .. }) && pid == node
+        supervisor.turn(mut children, start + GATHERED_WITHIN - 1)
+        assert netd.testing.runs(node)
+        supervisor.turn(mut children, start + GATHERED_WITHIN)
+        assert netd.testing.settles(5 * netd.span.SECOND) { !netd.testing.runs(node) }
+        supervisor.gathered(mut children, netd.evidence.Evidence { state: .Some("D") }, start + GATHERED_WITHIN)
+        for ending in children.turn() { assert supervisor.ended(mut children, ending, start + GATHERED_WITHIN) }
+        assert supervisor.next() is .Some(.Record { line }) && line.evidence == .Some(netd.evidence.Evidence {}) && line.silent_ms == .Some(GATHERED_WITHIN / netd.span.MILLISECOND)
+        assert supervisor.next() == .Some(.Node { pid: .None }) && supervisor.next() == .Some(.Restarting) && supervisor.next() is .None
+    }
+}
+
+// It ended by itself while its threads were being read: that is written down as the kill it was about to be, and it is restarted.
+test "a stuck daemon that ends while it is looked at is not signalled" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let stage: Stage = stage("exec sleep 1000", .None)?
+        let node: u32 = stage.until_node(true)
+        let now: u64 = std.sys.Clock.now()
+        stage.supervisor.stuck(netd.vitals.Verdict { kind: .Stuck, since: now }, now)
+        assert stage.supervisor.next() is .Some(.Gather { .. })
+        assert netd.testing.run("kill", ["-TERM", "$node"])
+        let until: u64 = now + 10 * netd.span.SECOND
+        while !(stage.supervisor.phase is .Gathering { code: .Some(_), .. }) && std.sys.Clock.now() < until { stage.turn() }
+        // Its number is held until the evidence is in, since a report may be asked for by it.
+        assert stage.children.holds(node) && stage.node == .Some(node)
+        stage.supervisor.gathered(mut stage.children, netd.evidence.Evidence {}, std.sys.Clock.now())
+        assert stage.supervisor.next() is .Some(.Record { .. })
+        assert stage.supervisor.next() == .Some(.Node { pid: .None }) && stage.supervisor.next() == .Some(.Restarting)
+        assert !stage.children.holds(node)
+    }
+}
+
+// A crash while the sandbox stalls on memory: the restart waits until the pressure eases below 10, and the wait is written down. A
+// first start is never held, however short memory is.
+test "a restart waits while the sandbox stalls on memory" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("supervise-held")
+        netd.files.put("$dir/memory.pressure", pressure("35.00"))?
+        let stage: Stage = stage("if [ -e $dir/ran ]; then exit 0; fi; touch $dir/ran; exit 3", .Some(dir.clone()))?
+        let _ = stage.until_node(true)
+        let _ = stage.until_node(false)
+        let crashed: u64 = std.sys.Clock.now()
+        // Past the backoff (one to two seconds after a first crash), still held. And still at 15, which is below the 20 that holds but
+        // not below the 10 that releases.
+        stage.for_a_while(2_300 * netd.span.MILLISECOND)
+        netd.files.put("$dir/memory.pressure", pressure("15.00"))?
+        stage.for_a_while(300 * netd.span.MILLISECOND)
+        assert stage.node is .None && stage.over is .None && stage.nodes == 1
+
+        netd.files.put("$dir/memory.pressure", pressure("4.00"))?
+        assert stage.run(10 * netd.span.SECOND) == .Some(0)
+        let kills: Vec<str> = kills(dir)
+        assert kills.len() == 1 && kills[0].contains("\"kind\":\"restart-held\",\"heldMs\":")
+        let held: u64 = figure(kills[0], "\"heldMs\":")
+        assert held >= 500 && held <= (std.sys.Clock.now() - crashed) / netd.span.MILLISECOND
+        assert kills[0].contains("\"psi\":{\"someAvg10\":4.0,\"fullAvg10\":4.0}")
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+// The hold has a ceiling: past it the daemon starts into whatever memory is left. One not the container's own netd holds nothing.
+test "a held restart goes ahead after its ceiling" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("supervise-ceiling")
+        netd.files.put("$dir/memory.pressure", pressure("80.00"))?
+        for own in [true, false] {
+            let children: netd.children.Children = netd.children.Children.open(false)?
+            let supervisor: Supervisor = Supervisor.new(Container { cgroup: dir.clone(), holds_restarts: own, hold_at_most: 300 * netd.span.MILLISECOND, hold_check: 50 * netd.span.MILLISECOND })
+            let now: u64 = 1000 * netd.span.SECOND
+            supervisor.phase = .Waiting { until: now, may_hold: true }
+            let _ = supervisor.next()
+            supervisor.turn(mut children, now)
+            if own {
+                assert supervisor.next() is .None && supervisor.due() == .Some(now + 50 * netd.span.MILLISECOND)
+                supervisor.turn(mut children, now + 299 * netd.span.MILLISECOND)
+                assert supervisor.next() is .None
+                supervisor.turn(mut children, now + 349 * netd.span.MILLISECOND)
+                assert supervisor.next() is .Some(.Record { line }) && line.kind == .RestartHeld && line.held_ms == .Some(349)
+            }
+            assert supervisor.next() == .Some(.Start)
+        }
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "a stop while a restart is held ends netd with the crash's code" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("supervise-held-stop")
+        netd.files.put("$dir/memory.pressure", pressure("80.00"))?
+        let stage: Stage = stage("exit 3", .Some(dir.clone()))?
+        let until: u64 = std.sys.Clock.now() + 10 * netd.span.SECOND
+        while !(stage.supervisor.phase is .Holding { .. }) && std.sys.Clock.now() < until { stage.turn() }
+        stage.supervisor.stop(stage.children, std.sys.Clock.now())
+        assert stage.run(netd.span.SECOND) == .Some(3)
+        assert kills(dir).len() == 1
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+// Each start is told which one it is, which it says back in its hello.
+test "every start is told its generation" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let stage: Stage = stage("exit $$${netd_wire.GENERATION_ENV}", .None)?
+        stage.supervisor.generation = 77
+        assert stage.run(5 * netd.span.SECOND) == .Some(78)
+        assert stage.supervisor.generation == 78
+    }
+}

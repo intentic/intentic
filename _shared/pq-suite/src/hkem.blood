@@ -1,0 +1,245 @@
+/// hkem/1: public-key encryption that holds while either X25519 or ML-KEM-1024 does.
+///
+///     ikm  = ss_mlkem || ss_x25519
+///     salt = SHA-256("intentic-hkem/1\0" || ct_x25519 || pk_x25519 || SHA-256(ct_mlkem) || SHA-256(pk_mlkem) || SHA-256(context))
+///     key  = HKDF-SHA256(ikm, salt, info, 32)
+///
+/// The salt binds both ciphertexts and both receiver keys into the key, and `context` is the caller's transcript;
+/// `info` names the use. A sealed message is that key's AES-256-GCM over the plaintext with `context` as associated
+/// data. A derived key is a `Secret`: linear, so every path that holds one wipes it.
+namespace pq_suite.hkem
+
+/// The suite's name, as formats that carry it spell it.
+pub const SUITE: str = "hkem/1"
+/// A public key on the wire: X25519's 32 bytes, then ML-KEM-1024's encapsulation key.
+pub const PUBLIC_BYTES: u64 = awslc.X25519_BYTES + awslc.MLKEM1024_PUBLIC_BYTES
+/// An encapsulation on the wire: the ephemeral X25519 key, then the ML-KEM-1024 ciphertext.
+pub const ENC_BYTES: u64 = awslc.X25519_BYTES + awslc.MLKEM1024_CIPHERTEXT_BYTES
+pub const KEY_BYTES: u64 = 32
+pub const NONCE_BYTES: u64 = awslc.GCM_NONCE_BYTES
+pub const TAG_BYTES: u64 = awslc.GCM_TAG_BYTES
+
+/// A receiver's public key.
+@derive(Eq)
+pub struct PublicKey {
+    pub x25519: [u8; 32]
+    pub mlkem1024: Vec<u8>
+}
+
+/// What a sender sends for one agreement.
+@derive(Eq)
+pub struct Encapsulation {
+    pub x25519: [u8; 32]
+    pub mlkem1024: Vec<u8>
+}
+
+/// One sealed message: the agreement, the nonce, and the ciphertext with its tag at the end.
+@derive(Eq)
+pub struct Sealed {
+    pub enc: Encapsulation
+    pub nonce: [u8; 12]
+    pub ciphertext: Vec<u8>
+}
+
+/// A receiver's key pair: what it publishes, and the two secret keys it opens with. `KeyPair.wipe` ends it.
+pub linear struct KeyPair {
+    priv public: PublicKey
+    priv x25519: std.crypto.Secret<[u8; 32]>
+    priv mlkem1024: std.crypto.Secret<Vec<u8>>
+}
+
+priv fn joined(x25519: [u8; 32], kem: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(awslc.X25519_BYTES + kem.len())
+    out.push_bytes(x25519)
+    out.push_bytes(kem)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn first32(bytes: [u8]) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    let _ = std.slice.copy_bytes(mut out, bytes[0..32])
+    out
+}
+
+/// The key as one string of bytes, X25519's first.
+pub fn PublicKey.to_bytes(k: PublicKey) -> Vec<u8> { joined(k.x25519, k.mlkem1024) }
+
+/// The key a wire field's bytes stand for; `Malformed` when they are not exactly `PUBLIC_BYTES` long.
+pub fn PublicKey.from_bytes(bytes: [u8]) -> PublicKey fails { pq_suite.Error } {
+    if bytes.len() != PUBLIC_BYTES { fail .Malformed("hkem/1 public key") }
+    PublicKey { x25519: first32(bytes), mlkem1024: bytes[32..].to_vec() }
+}
+
+/// The encapsulation as one string of bytes, X25519's first.
+pub fn Encapsulation.to_bytes(e: Encapsulation) -> Vec<u8> { joined(e.x25519, e.mlkem1024) }
+
+/// The encapsulation a wire field's bytes stand for; `Malformed` when they are not exactly `ENC_BYTES` long.
+pub fn Encapsulation.from_bytes(bytes: [u8]) -> Encapsulation fails { pq_suite.Error } {
+    if bytes.len() != ENC_BYTES { fail .Malformed("hkem/1 encapsulation") }
+    Encapsulation { x25519: first32(bytes), mlkem1024: bytes[32..].to_vec() }
+}
+
+/// A fresh key pair from the operating system's randomness.
+pub fn KeyPair.generate() -> KeyPair needs { awslc.Native } fails { pq_suite.Error } {
+    let x_public: [u8; 32] = [0; 32]
+    let x_secret: [u8; 32] = [0; 32]
+    let kem_public: Vec<u8> = Vec.filled(awslc.MLKEM1024_PUBLIC_BYTES, 0)
+    let kem_secret: Vec<u8> = Vec.filled(awslc.MLKEM1024_SECRET_BYTES, 0)
+    let made = try {
+        awslc.x25519_keypair_into(mut x_public, mut x_secret)?
+        awslc.mlkem1024_keypair_into(mut kem_public, mut kem_secret)?
+        true
+    } catch { awslc.Refused { .. } => false }
+    let x25519 = std.crypto.Secret.from_mut(mut x_secret)
+    let mlkem1024 = std.crypto.Secret.from_mut(mut kem_secret)
+    if !made {
+        std.crypto.Secret.wipe(move x25519)
+        std.crypto.Secret.wipe(move mlkem1024)
+        fail .Crypto
+    }
+    KeyPair { public: PublicKey { x25519: x_public, mlkem1024: kem_public }, x25519, mlkem1024 }
+}
+
+/// A key pair from its stored parts: the X25519 secret, ML-KEM-1024's expanded decapsulation key and the public key it
+/// pairs with (AWS-LC cannot derive the encapsulation key from a raw decapsulation key, so it is kept beside it).
+/// `Malformed` when a part is the wrong length or the X25519 secret is not the public key's.
+pub fn KeyPair.from_parts(
+    x25519_secret: [u8],
+    mlkem1024_secret: [u8],
+    move public: PublicKey,
+) -> KeyPair needs { awslc.Native } fails { pq_suite.Error } {
+    if x25519_secret.len() != awslc.X25519_BYTES { fail .Malformed("hkem/1 X25519 secret") }
+    if mlkem1024_secret.len() != awslc.MLKEM1024_SECRET_BYTES { fail .Malformed("hkem/1 ML-KEM-1024 secret") }
+    let derived = try { awslc.x25519_public(x25519_secret)? } catch { awslc.Refused { .. } => fail .Crypto }
+    if derived != public.x25519 {
+        fail .Malformed("hkem/1 key pair: the X25519 secret is not the public key's")
+    }
+    let x_copy: [u8; 32] = first32(x25519_secret)
+    let kem_copy: Vec<u8> = mlkem1024_secret.to_vec()
+    KeyPair {
+        public
+        x25519: std.crypto.Secret.from_mut(mut x_copy)
+        mlkem1024: std.crypto.Secret.from_mut(mut kem_copy)
+    }
+}
+
+/// Ends the pair, its secrets overwritten.
+pub fn KeyPair.wipe(move k: KeyPair) {
+    let KeyPair { public: _, x25519, mlkem1024 } = move k
+    std.crypto.Secret.wipe(move x25519)
+    std.crypto.Secret.wipe(move mlkem1024)
+}
+
+/// The public key to publish.
+pub fn KeyPair.public_key(k: KeyPair) -> view PublicKey { k.public }
+
+/// The key a sender derived for this agreement, context and info. `Malformed` for an encapsulation of the wrong shape,
+/// `Crypto` for a low-order point. A wrong ML-KEM ciphertext yields a wrong key rather than an error; the AEAD refuses
+/// it downstream.
+pub fn KeyPair.decapsulate(
+    k: KeyPair,
+    enc: Encapsulation,
+    context: [u8],
+    info: str,
+) -> std.crypto.Secret<[u8; 32]> needs { awslc.Native } fails { pq_suite.Error } {
+    if enc.mlkem1024.len() != awslc.MLKEM1024_CIPHERTEXT_BYTES { fail .Malformed("hkem/1 ML-KEM-1024 ciphertext") }
+    let ss_kem: [u8; 32] = [0; 32]
+    let ss_x: [u8; 32] = [0; 32]
+    defer std.crypto.Wipe.wipe_in_place(mut ss_kem)
+    defer std.crypto.Wipe.wipe_in_place(mut ss_x)
+    try {
+        awslc.mlkem1024_decapsulate_into(k.mlkem1024.expose_bytes(), enc.mlkem1024, mut ss_kem)?
+        awslc.x25519_agree_into(k.x25519.expose_bytes(), enc.x25519, mut ss_x)?
+    } catch { awslc.Refused { .. } => fail .Crypto }
+    combine(ss_kem, ss_x, enc, k.public, context, info)
+}
+
+/// The plaintext of a sealed message; `Crypto` when it is not for this key, context and info, or a byte was changed.
+pub fn KeyPair.open(
+    k: KeyPair,
+    sealed: Sealed,
+    context: [u8],
+    info: str,
+) -> Vec<u8> needs { awslc.Native } fails { pq_suite.Error } {
+    let key = k.decapsulate(sealed.enc, context, info)?
+    defer std.crypto.Secret.wipe(move key)
+    try { awslc.aes256gcm_open(key.expose_bytes(), sealed.nonce, context, sealed.ciphertext)? } catch {
+        awslc.Refused { .. } => fail .Crypto
+    }
+}
+
+/// The salt: every ciphertext and receiver key the secrets came from, and the caller's context.
+pub fn salt(enc: Encapsulation, to: PublicKey, context: [u8]) -> [u8; 32] needs { awslc.Native } {
+    let bytes = std.bytes.Bytes.with_capacity(16 + 5 * 32)
+    bytes.push_str("intentic-hkem/1")
+    bytes.push_byte(0)
+    bytes.push_bytes(enc.x25519)
+    bytes.push_bytes(to.x25519)
+    bytes.push_bytes(awslc.sha256(enc.mlkem1024))
+    bytes.push_bytes(awslc.sha256(to.mlkem1024))
+    bytes.push_bytes(awslc.sha256(context))
+    awslc.sha256(bytes)
+}
+
+/// The key from both shared secrets: HKDF-SHA256 over `ss_mlkem || ss_x25519` with `salt` and `info`.
+pub fn combine(
+    ss_kem: [u8],
+    ss_x: [u8],
+    enc: Encapsulation,
+    to: PublicKey,
+    context: [u8],
+    info: str,
+) -> std.crypto.Secret<[u8; 32]> needs { awslc.Native } {
+    let ikm: [u8; 64] = [0; 64]
+    defer std.crypto.Wipe.wipe_in_place(mut ikm)
+    let _ = std.slice.copy_bytes(mut ikm[0..32], ss_kem)
+    let _ = std.slice.copy_bytes(mut ikm[32..64], ss_x)
+    let out: [u8; 32] = [0; 32]
+    // HKDF-SHA256 expands up to 8160 bytes, so 32 is refused only when the library itself is broken.
+    let filled = try { awslc.hkdf_sha256_into(ikm, salt(enc, to, context), info, mut out)?; true } catch {
+        awslc.Refused { .. } => false
+    }
+    assert filled
+    std.crypto.Secret.from_mut(mut out)
+}
+
+/// A fresh agreement to `to`: what to send, and the key both sides will hold. `Malformed` or `Crypto` for a receiver
+/// key of the wrong shape or a low-order X25519 point.
+pub fn encapsulate(
+    to: PublicKey,
+    context: [u8],
+    info: str,
+) -> (Encapsulation, std.crypto.Secret<[u8; 32]>) needs { awslc.Native } fails { pq_suite.Error } {
+    if to.mlkem1024.len() != awslc.MLKEM1024_PUBLIC_BYTES { fail .Malformed("hkem/1 ML-KEM-1024 key") }
+    let enc = Encapsulation { x25519: [0; 32], mlkem1024: Vec.filled(awslc.MLKEM1024_CIPHERTEXT_BYTES, 0) }
+    let ephemeral: [u8; 32] = [0; 32]
+    let ss_kem: [u8; 32] = [0; 32]
+    let ss_x: [u8; 32] = [0; 32]
+    defer std.crypto.Wipe.wipe_in_place(mut ephemeral)
+    defer std.crypto.Wipe.wipe_in_place(mut ss_kem)
+    defer std.crypto.Wipe.wipe_in_place(mut ss_x)
+    try {
+        awslc.x25519_keypair_into(mut enc.x25519, mut ephemeral)?
+        awslc.mlkem1024_encapsulate_into(to.mlkem1024, mut enc.mlkem1024, mut ss_kem)?
+        awslc.x25519_agree_into(ephemeral, to.x25519, mut ss_x)?
+    } catch { awslc.Refused { .. } => fail .Crypto }
+    let key = combine(ss_kem, ss_x, enc, to, context, info)
+    (enc, key)
+}
+
+/// Seals `plaintext` to `to` under a key used once, `context` as associated data.
+pub fn seal(
+    to: PublicKey,
+    plaintext: [u8],
+    context: [u8],
+    info: str,
+) -> Sealed needs { awslc.Native } fails { pq_suite.Error } {
+    let (enc, key) = encapsulate(to, context, info)?
+    defer std.crypto.Secret.wipe(move key)
+    let nonce: [u8; 12] = [0; 12]
+    let ciphertext = try {
+        awslc.random_into(mut nonce)?
+        awslc.aes256gcm_seal(key.expose_bytes(), nonce, context, plaintext)?
+    } catch { awslc.Refused { .. } => fail .Crypto }
+    Sealed { enc, nonce, ciphertext }
+}

@@ -129,18 +129,29 @@ pub fn network(slug: &str) -> String {
 }
 
 fn marker_volumes() -> Vec<String> {
-    docker::try_capture(&[
+    asked_markers().unwrap_or_default()
+}
+
+/// The marker volumes; None when docker would not list them.
+fn asked_markers() -> Option<Vec<String>> {
+    let said = docker::try_capture(&[
         "volume",
         "ls",
         "-q",
         "--filter",
         &format!("name={MARKER_PREFIX}"),
-    ])
-    .unwrap_or_default()
-    .lines()
-    .filter(|line| !line.is_empty())
-    .map(str::to_string)
-    .collect()
+    ])?;
+    Some(
+        said.lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+/// [`list`] beside the `live` sandboxes; None when docker would not list the markers.
+pub fn listed(live: &[String]) -> Option<Vec<Trashed>> {
+    Some(recoverable_in(&asked_markers()?, live))
 }
 
 /// Every recoverable sandbox, newest removal first.
@@ -468,23 +479,46 @@ pub fn purge(slug: &str) -> std::result::Result<(), String> {
 /// A sandbox deleted for good whether it runs or sits in the trash: `ic sandbox remove --now`. Its live containers go
 /// first, then everything `purge` deletes. What docker would not delete stays in the trash, due at once, so the next
 /// sweep tries again rather than leaving volumes no marker claims.
+///
+/// The marker is there before the first container goes: a run killed after that leaves volumes that no container names,
+/// and only a marker brings a sweep back to them. On a sandbox that stays it is worth nothing, and a sweep drops it.
 pub fn delete(slug: &str) -> std::result::Result<(), String> {
+    mark_due(slug);
     // A parked container holds the same volumes, and docker refuses to remove a volume any container still names.
     docker::quiet(&["rm", "-f", &crate::sandbox::parked_of(slug)]);
     for (live, _) in container_pairs(slug) {
         docker::quiet(&["rm", "-f", &live]);
     }
     if is_live(slug) {
+        // Not on a docker that did not answer: the containers may be gone, and then the marker is all there is.
+        if docker::container_exists(&crate::sandbox::container_of(slug))
+            || docker::container_exists(&crate::sandbox::parked_of(slug))
+        {
+            drop_markers(slug);
+        }
         return Err(format!(
             "docker would not remove {}, so none of {slug} was deleted",
             crate::sandbox::container_of(slug)
         ));
     }
     let deleted = discard(slug);
-    if deleted.is_err() && markers_for(slug).is_empty() {
-        mark_at(slug, now_secs().saturating_sub(GRACE_SECS));
+    if deleted.is_err() {
+        mark_due(slug);
     }
     deleted
+}
+
+/// A marker whose days are over, for a sandbox that has none.
+fn mark_due(slug: &str) {
+    if markers_for(slug).is_empty() {
+        mark_at(slug, now_secs().saturating_sub(GRACE_SECS));
+    }
+}
+
+fn drop_markers(slug: &str) {
+    for marker in markers_for(slug) {
+        docker::quiet(&["volume", "rm", &marker]);
+    }
 }
 
 fn discard(slug: &str) -> std::result::Result<(), String> {
@@ -510,11 +544,10 @@ fn discard(slug: &str) -> std::result::Result<(), String> {
             left.join(", ")
         ));
     }
-    for marker in markers_for(slug) {
-        docker::quiet(&["volume", "rm", &marker]);
-    }
-    // Its at-rest key goes with the data it encrypted, once none of it is left on this side (at_rest.rs).
+    // Its at-rest key goes with the data it encrypted, once none of it is left on this side (at_rest.rs), and before the
+    // marker: a run killed in between is finished by the next sweep.
     crate::sandbox::at_rest::forget_with_data(slug);
+    drop_markers(slug);
     Ok(())
 }
 

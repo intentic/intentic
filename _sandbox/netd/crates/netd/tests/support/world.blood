@@ -1,0 +1,235 @@
+/// Everybody around a netd, played on one loop: its Node, the servers it leads to, and the clients the tests are.
+namespace netd_it
+
+/// A test's world did something else than it was to do.
+pub struct Wrong { pub what: str }
+
+pub const SANDBOX_ID: str = "abcdef012345"
+
+/// How long anything may take that is to happen.
+pub const PATIENCE: u64 = 10 * netd.span.SECOND
+priv const STEP: u64 = 20 * netd.span.MILLISECOND
+
+/// What a server among the stand-ins is.
+@derive(Copy, Eq, Show)
+pub enum Role {
+    /// The Node behind one of the netds, by its place in `World.netds`.
+    Node { of: u64 }
+    /// Dev servers: one says what it was asked and does not want to be framed, one names the cookies it was sent, one is a runner's.
+    Upstream
+    Cookies
+    Dev
+    /// It agrees to every upgrade and sends back what it is sent, as castd and a dev server's own socket do.
+    Agreeing
+    /// The netd of a parent from before runner uplinks.
+    Older
+    /// The edge, for a netd that dials it.
+    Edge
+    /// What a computer's `intentic-remoted` serves down its uplink, `World.names[name]` in front of all it sends back.
+    Remoted { name: u64 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Who {
+    Door { role: Role }
+    Serving { role: Role }
+    /// A connection of a remoted's that was upgraded.
+    Echo { name: u64 }
+    /// Node's end of the control socket.
+    Control { of: u64 }
+    /// One of the test's own connections: plain bytes or HTTP, a WebSocket, or an uplink that carries streams.
+    Client
+    Socket
+    Far { name: u64 }
+}
+
+/// What one of the test's own connections has heard.
+pub struct Talk {
+    priv stream: reactor.Stream
+    pub response: Option<reactor.http1.Response> = .None
+    /// An answer's body, a WebSocket's binary messages, or whatever came.
+    pub bytes: std.bytes.Bytes
+    /// Those messages one by one, and the text ones.
+    pub messages: Vec<std.bytes.Bytes> = []
+    pub texts: Vec<str> = []
+    /// What came in which order: `t` for each of the text ones, `b` for each of the others.
+    pub order: str = ""
+    pub farewell: Option<(u16, str)> = .None
+    /// Its TLS handshake is done.
+    pub secured: bool = false
+    /// The answer is there whole, or nothing more comes at all.
+    pub answered: bool = false
+    pub over: bool = false
+}
+
+pub fn Talk.text(t: Talk) -> str { std.text.from_utf8_lossy(t.bytes.view_of()) }
+
+pub linear struct World {
+    pub l: reactor.Loop<Who, u64>
+    pub netds: Vec<Netd>
+    priv talks: Vec<Talk>
+    priv events: Vec<reactor.Event<Who, u64>>
+    /// What the stand-ins were asked, oldest first, until a test takes it.
+    pub seen: Vec<(Role, reactor.http1.Request)>
+    pub names: Vec<str>
+    pub edge: Edge
+    priv dirs: Vec<str>
+    /// The tmux servers of this test, each by the command that reaches it.
+    priv tmux: Vec<str>
+    priv port: u16
+}
+
+pub fn World.open() -> World needs { reactor.System, std.sys.Process } fails { reactor.Failed } {
+    let l: reactor.Loop<Who, u64> = reactor.Loop.open<Who, u64>(reactor.Config { linger: STEP })?
+    // Below the range the kernel picks from, and for each test's process a stretch of its own.
+    let port: u16 = (10_000 + std.sys.Process.pid().to_u64() * 37 % 20_000).to_u16()
+    World { l: move l, netds: [], talks: [], events: [], seen: [], names: [], edge: Edge {}, dirs: [], tmux: [], port }
+}
+
+/// Ends every netd and forgets their directories. False when one of them had to be killed.
+pub fn World.close(move w: World) -> bool needs { reactor.System, std.sys.Fs, std.sys.Process, netd_it.kernel.Kernel } {
+    let World { l, netds, dirs, tmux, .. } = move w
+    let well: bool = true
+    for one in netds { if one.pid != 0 && !netd_it.kernel.end(one.pid) { well = false } }
+    l.shut()
+    for one in tmux { let _ = ran(one, ["kill-server"]) }
+    // A netd that ended while it asked what tmux answers left the server that it asked.
+    for one in netds {
+        for entry in (try std.sys.Fs.list(one.dir)).ok() ?? [] {
+            if entry.name.starts_with("netd-answers-") { let _ = ran("tmux", ["-S", "${one.dir}/${entry.name}/s", "kill-server"]) }
+        }
+    }
+    for dir in dirs { let _ = try std.sys.Fs.remove_tree(dir) }
+    well
+}
+
+/// A directory of this test's, gone with the world. In memory where there is such a place, or on a disk for what has to be run from it.
+pub fn World.dir(mut w: World, name: str, runs: bool = false) -> str needs { std.sys.Fs, std.sys.Process } {
+    let memory: bool = !runs && ((try std.sys.Fs.exists("/dev/shm")).ok() ?? false)
+    let dir: str = "${if memory { "/dev/shm" } else { "/tmp" }}/netd-it-$name-${std.sys.Process.pid()}"
+    let _ = try std.sys.Fs.remove_tree(dir)
+    let _ = try std.sys.Fs.make_dir_all(dir)
+    w.dirs.push(dir.clone())
+    dir
+}
+
+/// A port nothing listens on.
+pub fn World.free_port(mut w: World) -> u16 needs { reactor.System } {
+    loop {
+        w.port += 1
+        let tried: Result<reactor.Listener, reactor.Failed> = try w.l.listen(.Ip { addr: std.sys.SocketAddr.localhost(w.port) }, .Client, reactor.ListenOptions {})
+        if tried is .Ok(door) {
+            w.l.stop_listening(door)
+            return w.port
+        }
+    }
+}
+
+/// One of the servers the netds lead to, on a port of its own.
+pub fn World.serve(mut w: World, role: Role) -> u16 needs { reactor.System } fails { Wrong } {
+    try {
+        let door: reactor.Listener = w.l.listen(.Ip { addr: std.sys.SocketAddr.localhost(0) }, .Door { role }, reactor.ListenOptions {})?
+        w.l.port_of(door)
+    } catch {
+        reactor.Failed { kind } => fail Wrong { what: "no port: $kind" },
+    }
+}
+
+/// The same on a Unix socket.
+pub fn World.serve_at(mut w: World, path: str, role: Role) needs { reactor.System, std.sys.Fs } fails { Wrong } {
+    let _ = try std.sys.Fs.make_dir_all((try std.path.parent(path)).ok() ?? "/")
+    let _ = try std.sys.Fs.remove(path)
+    if (try w.l.listen(.Local { path: path.clone() }, .Door { role }, reactor.ListenOptions {})) is .Err(why) { fail Wrong { what: "no socket at $path: ${why.kind}" } }
+}
+
+/// Lets everybody do what there is to do, or a moment pass.
+pub fn World.turn(mut w: World) needs { reactor.System } fails { Wrong } {
+    if (try w.l.wait(mut w.events, .Some(STEP))) is .Err(why) { fail Wrong { what: "the loop: ${why.kind}" } }
+    let came: Vec<reactor.Event<Who, u64>> = std.mem.take(mut w.events)
+    for event in move came { w.take(move event)? }
+}
+
+/// Goes on until `done` holds of the world.
+pub fn World.until(mut w: World, what: str, done: |World| -> bool, within: u64 = PATIENCE) needs { reactor.System } fails { Wrong } {
+    let limit: u64 = std.sys.Clock.now() + within
+    while !done(w) {
+        if std.sys.Clock.now() >= limit { fail Wrong { what: dbg("never came: $what") } }
+        w.turn()?
+    }
+}
+
+/// Goes on for `span` whatever comes.
+pub fn World.pass(mut w: World, span: u64) needs { reactor.System } fails { Wrong } {
+    let limit: u64 = std.sys.Clock.now() + span
+    while std.sys.Clock.now() < limit { w.turn()? }
+}
+
+priv fn World.take(mut w: World, move event: reactor.Event<Who, u64>) needs { reactor.System } fails { Wrong } {
+    match move event {
+        .Accepted { who, stream } => {
+            let role: Role = match who {
+                .Door { role } | .Serving { role } => role,
+                // netd opened a stream down an uplink.
+                .Far { name } => .Remoted { name },
+                _ => return,
+            }
+            w.l.rename(stream, .Serving { role })
+            w.l.serve_http(stream, reactor.http1.ServerOptions {})
+        },
+        .Request { who: .Serving { role }, stream, request } => {
+            // Something on this machine asks every new port for its first page, which nothing here ever asks of the edge.
+            if !(role == .Edge && request.target == "/") { w.seen.push((role, request.clone())) }
+            w.answer(role, stream, request)
+        },
+        .Readable { who: .Echo { name }, stream } => {
+            let bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+            bytes.push_str(w.names[name])
+            bytes.push_byte(':')
+            if w.l.read(stream, mut bytes) > 0 { let _ = w.l.write(stream, bytes) }
+            if w.l.is_ended(stream) { w.l.close(stream) }
+        },
+        .Opened { who: .Control { of }, .. } => w.netds[of].linked = .Some(true),
+        .Readable { who: .Control { of }, .. } => w.hear(of)?,
+        .Closed { who: .Control { of }, .. } => w.netds[of].linked = .Some(false),
+        .Response { who, stream, response } => {
+            let .Some(i) = w.talk_at(stream) else { return }
+            w.talks[i].response = .Some(response.clone())
+            if response.status != 101 { return }
+            let stands: bool = match who {
+                .Socket => w.l.open_websocket(stream, .Client, reactor.ws.Options {}),
+                .Far { .. } => tunnel.carry(mut w.l, stream, .Netd),
+                _ => true,
+            }
+            if !stands { fail Wrong { what: "the upgrade came to nothing" } }
+        },
+        .Readable { who: .Client | .Socket | .Far { .. }, stream } => {
+            let .Some(i) = w.talk_at(stream) else { return }
+            let _ = w.l.read(stream, mut w.talks[i].bytes)
+            // An answer's end is told by `Exchanged`.
+            if w.l.is_ended(stream) && (w.talks[i].response is .None || w.talks[i].status() == 101) {
+                w.talks[i].over = true
+                w.l.close(stream)
+            }
+        },
+        .Message { who: .Socket, stream, kind, bytes } => {
+            let .Some(i) = w.talk_at(stream) else { return }
+            w.talks[i].order.push(if kind is .Text { "t" } else { "b" })
+            if kind is .Text {
+                w.talks[i].texts.push(std.text.from_utf8_lossy(bytes.view_of()))
+            } else {
+                w.talks[i].bytes.push_bytes(bytes)
+                w.talks[i].messages.push(move bytes)
+            }
+        },
+        .Farewell { stream, code, reason, .. } => if w.talk_at(stream) is .Some(i) { w.talks[i].farewell = .Some((code, reason.clone())) },
+        .Secured { stream, .. } => if w.talk_at(stream) is .Some(i) { w.talks[i].secured = true },
+        .Exchanged { stream, .. } => if w.talk_at(stream) is .Some(i) { w.talks[i].answered = true },
+        .Closed { stream, .. } => if w.talk_at(stream) is .Some(i) {
+            w.talks[i].answered = true
+            w.talks[i].over = true
+        },
+        _ => (),
+    }
+}
+
+fn World.talk_at(w: World, stream: reactor.Stream) -> Option<u64> { w.talks.find_index { one => one.stream == stream } }

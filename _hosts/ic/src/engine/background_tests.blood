@@ -1,0 +1,70 @@
+namespace ic.engine.background
+
+test "a pc that never chose keeps doing what it did" {
+    assert inferred(true) is .Always
+    assert inferred(false) is .WhenOpen
+}
+
+test "a background start follows the setting and the hold" {
+    let start = QuietStart.Start { lift_closed: false }
+    // The sign-in start, with no app asking.
+    assert quiet_start(.Always, .None, false) == start
+    assert quiet_start(.WhenOpen, .None, false) is .Skip
+    assert quiet_start(.Off, .None, false) is .Skip
+    // The app open.
+    assert quiet_start(.WhenOpen, .None, true) == start
+    assert quiet_start(.Always, .None, true) == start
+    assert quiet_start(.Off, .None, true) is .Skip
+    // The app's next start lifts its own hold; nobody else's.
+    assert quiet_start(.WhenOpen, .Some(.Closed), true) == QuietStart.Start { lift_closed: true }
+    assert quiet_start(.Always, .Some(.Closed), false) is .Skip
+    assert quiet_start(.Always, .Some(.Stopped), true) is .Skip
+    assert quiet_start(.WhenOpen, .Some(.Off), true) is .Skip
+}
+
+test "a wedged keeper is started over by the next start a minute on" {
+    let minute: u64 = 60_000
+    let found: u64 = 1_000 * minute
+    // Nothing wedged: a plain start.
+    assert !start_over(.None, found)
+    // Two starters close together: the second gives the first one's keeper its time.
+    assert !start_over(.Some(found), found)
+    assert !start_over(.Some(found), found + minute - 1)
+    // The shortest and the longest wait of whatever keeps the engine up (the app's one minute, the agent's twenty).
+    assert start_over(.Some(found), found + minute)
+    assert start_over(.Some(found), found + 28 * minute)
+    // One left over from an earlier day, or from a clock since set back.
+    assert !start_over(.Some(found), found + 24 * 60 * minute)
+    assert !start_over(.Some(found), found - 5 * minute)
+}
+
+test "an engine that stays wedged is started over at every try but the first" {
+    // 2026-12-13: one PC's engine stayed down 8 hours, 30 starts every 17 minutes, each only finding the old keeper again.
+    let now: u64 = 1_000 * 60_000
+    let wedged_at: Option<u64> = .None
+    for attempt in 0..30u32 {
+        assert start_over(wedged_at, now) == (attempt > 0)
+        now += 120_000
+        wedged_at = .Some(now)
+        now += 15 * 60_000
+    }
+}
+
+test "the engine has a sign in entry only when nothing else starts it" {
+    assert engine_entry_wanted(.Always, false)
+    assert !engine_entry_wanted(.Always, true)
+    assert !engine_entry_wanted(.WhenOpen, false)
+    assert !engine_entry_wanted(.Off, false)
+}
+
+test "startup apps switch is read off its first byte" {
+    let listing = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run\r\n    IntenticEngine    REG_BINARY    030000004A8C1D7E2B5FDB01\r\n    Intentic    REG_BINARY    020000000000000000000000\r\n"
+    assert startup_disabled_in(listing, "IntenticEngine")
+    assert !startup_disabled_in(listing, "Intentic")
+    assert !startup_disabled_in(listing, "IntenticMachine")
+    assert startup_disabled_in("    Intentic    REG_BINARY    0700000000\r\n", "Intentic")
+    assert !startup_disabled_in("", "Intentic")
+    // An entry without data, and data that is none.
+    assert !startup_disabled_in("    Intentic    REG_BINARY\r\n", "Intentic")
+    assert !startup_disabled_in("    Intentic    REG_BINARY    zz\r\n", "Intentic")
+}

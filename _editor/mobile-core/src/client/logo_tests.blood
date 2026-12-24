@@ -1,0 +1,56 @@
+namespace mobile.logo
+
+/// JavaScript's `encodeURIComponent`, which the web saves a styled logo through.
+priv fn encode_uri_component(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() {
+        let byte = text.byte(i)
+        if byte < 128 && (std.text.is_ascii_alnum(byte) || std.bytes.of_str("-_.!~*'()").contains(byte)) { out.push_byte(byte) } else { out.push("%${std.text.fmt_hex_u64(byte.to_u64(), 2).upper()}") }
+    }
+    out
+}
+
+/// A styled logo as `logoStyleImage` writes it, with the robot's real paths shortened.
+priv fn styled(icon_color: str, backing: bool) -> str {
+    let square = if backing { "<rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#2b8fd9\" fill-opacity=\".14\"/>" } else { "" }
+    let color = (try icon_color.split_once(":")).ok()
+    let ink = if color is .Some(parts) { parts.after } else { "" }
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" data-intentic-logo=\"$icon_color\">\n        $square<g transform=\"translate(12 12) scale(1.666667)\" color=\"$ink\"><g fill=\"none\" stroke=\"currentColor\"><path d=\"M4 7h16v12H4z\"/></g></g>\n    </svg>"
+    "data:image/svg+xml,${encode_uri_component(svg)}"
+}
+
+test "an uploaded picture is its bytes" {
+    let webp = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA="
+    assert logo(.Some("data:image/webp;base64,$webp")) == .Some(.Picture { data: webp })
+    // One from before the cropper, wrapped as some encoders wrap base64.
+    assert logo(.Some("data:image/png;base64,iVBO\nRw0K\r\nGgo=")) == .Some(.Picture { data: "iVBORw0KGgo=" })
+}
+
+test "a styled logo is its icon and colour" {
+    let robot: Option<mobile.bridge.SandboxLogo> = .Some(.Glyph { icon: "robot", color: "#2b8fd9" })
+    assert logo(.Some(styled("robot:#2b8fd9", false))) == robot
+    // Saved before the tinted square was dropped from new logos.
+    assert logo(.Some(styled("robot:#2B8FD9", true))) == robot
+    // The same SVG unencoded, or in base64.
+    let svg = "<svg data-intentic-logo=\"robot:#2b8fd9\"></svg>"
+    assert logo(.Some("data:image/svg+xml;utf8,$svg")) == robot
+    assert logo(.Some("data:image/svg+xml;base64,${std.enc.base64_str(svg, .Standard)}")) == robot
+    assert logo(.Some(styled("sliders-h:#123abc", false))) == .Some(.Glyph { icon: "sliders-h", color: "#123abc" })
+}
+
+test "nothing the app cannot draw is a logo" {
+    assert logo(.None) is .None
+    // An SVG of the owner's own, and styled ones whose marker is damaged. Then what is not base64, or not a picture.
+    for image in [
+        "", "https://example.com/logo.png", "data:image/svg+xml,${encode_uri_component("<svg><circle r=\"4\"/></svg>")}", styled("box:red", false),
+        styled("Box:#123456", false), styled(":#123456", false), "data:image/svg+xml,%", "data:image/png;base64,***", "data:image/png,rawbytes",
+        "data:text/plain;base64,aGk=", "data:", "data:,",
+    ] { assert logo(.Some(image.clone())) is .None }
+}
+
+test "percent escapes decode and strays stay" {
+    assert percent_decoded("a%20b%3D%22c%22") == std.bytes.of_str("a b=\"c\"")
+    assert percent_decoded("100%") == std.bytes.of_str("100%")
+    assert percent_decoded("%zz%4") == std.bytes.of_str("%zz%4")
+    assert percent_decoded("%C3%A9") == std.bytes.of_str("é")
+}

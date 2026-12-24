@@ -1,0 +1,197 @@
+/// The cache into Docker: an archive both of Docker's image stores read, streamed rather than written out a second
+/// time.
+namespace ic.image_cache
+
+priv fn blob_name(digest: str) -> str { "blobs/sha256/${digits_of(digest) ?? ""}" }
+
+/// The archive's three small documents: `oci-layout`, `index.json` (what the containerd image store reads, naming the
+/// image by annotation) and `manifest.json` (what the classic store reads, naming it by its repository's tag).
+pub fn archive_documents(plan: Plan, reference: Reference) -> Vec<(str, str)> {
+    let index = ic.json.object([
+        ("schemaVersion", ic.json.num(2)),
+        ("mediaType", ic.json.str("application/vnd.oci.image.index.v1+json")),
+        ("manifests", ic.json.items([
+            ic.json.object([
+                ("mediaType", ic.json.str(plan.manifest.media_type)),
+                ("digest", ic.json.str(plan.manifest.digest)),
+                ("size", ic.json.num(plan.manifest.size)),
+                ("annotations", ic.json.object([
+                    ("io.containerd.image.name", ic.json.str(reference.full())),
+                    ("org.opencontainers.image.ref.name", ic.json.str(reference.tag)),
+                ])),
+            ]),
+        ])),
+    ])
+    let layers: Vec<str> = []
+    for layer in plan.layers { layers.push(blob_name(layer.digest)) }
+    let legacy = ic.json.items([
+        ic.json.object([
+            ("Config", ic.json.str(blob_name(plan.config.digest))),
+            ("RepoTags", ic.json.strings([reference.full()])),
+            ("Layers", ic.json.strings(layers)),
+        ]),
+    ])
+    [
+        ("oci-layout", r#"{"imageLayoutVersion":"1.0.0"}"#),
+        ("index.json", jsonx.encode(index)),
+        ("manifest.json", jsonx.encode(legacy)),
+    ]
+}
+
+/// A ustar file of this many bytes and more does not say how long it is.
+const LARGEST: u64 = 8 * 1024 * 1024 * 1024
+
+/// One ustar header. Names here are at most `blobs/sha256/<64 hex>`, well inside ustar's 100 bytes; anything it cannot
+/// hold is refused rather than written wrong.
+pub fn tar_header(name: str, size: u64, directory: bool) -> Vec<u8> fails { ic.Fail } {
+    if name.len() > 100 { fail ic.Fail { said: "$name is too long for the archive" } }
+    if size >= LARGEST { fail ic.Fail { said: "$name is too large for the archive" } }
+    let header = std.Vec.filled<u8>(512, 0)
+    put(mut header, 0, name)
+    put(mut header, 100, if directory { "0000755\0" } else { "0000644\0" })
+    put(mut header, 108, "0000000\0")
+    put(mut header, 116, "0000000\0")
+    put(mut header, 124, "${octal(size, 11)}\0")
+    put(mut header, 136, "00000000000\0")
+    put(mut header, 148, "        ")
+    put(mut header, 156, if directory { "5" } else { "0" })
+    put(mut header, 257, "ustar\0")
+    put(mut header, 263, "00")
+    let sum: u64 = 0
+    for byte in header { sum += byte.to_u64() }
+    put(mut header, 148, "${octal(sum, 6)}\0 ")
+    header
+}
+
+priv fn put(mut header: Vec<u8>, at: u64, bytes: [u8]) { for i in 0..bytes.len() { header[at + i] = bytes[i] } }
+
+/// `n` in base eight, `width` digits of it.
+priv fn octal(n: u64, width: u64) -> str {
+    let digits = ""
+    for i in 0..width { std.text.push_byte(mut digits, '0' + ((n >> (3 * (width - 1 - i))) & 7).to_u8()) }
+    digits
+}
+
+/// How much of a blob is in memory at once.
+const PIECE: u64 = 1024 * 1024
+
+/// Hands the whole archive to `out`, piece by piece, for as long as it takes them.
+pub fn write_archive(dir: str, plan: Plan, reference: Reference, out: |[u8]| -> bool)
+    needs { std.sys.Fs } fails { ic.Fail }
+{
+    for (name, text) in archive_documents(plan, reference) { entry(name, text, out)? }
+    for folder in ["blobs/", "blobs/sha256/"] { give(tar_header(folder, 0, true)?, out)? }
+    entry(blob_name(plan.manifest.digest), plan.manifest_bytes, out)?
+    stored(dir, plan.config, out)?
+    for layer in plan.layers { stored(dir, layer, out)? }
+    give(std.Vec.filled<u8>(1024, 0), out)?
+}
+
+priv fn give(bytes: [u8], out: |[u8]| -> bool) fails { ic.Fail } {
+    if !out(bytes) { fail ic.Fail { said: "could not hand the image to Docker: ${bounded.words(.BrokenPipe)}" } }
+}
+
+priv fn entry(name: str, bytes: [u8], out: |[u8]| -> bool) fails { ic.Fail } {
+    give(tar_header(name, bytes.len(), false)?, out)?
+    give(bytes, out)?
+    padded(bytes.len(), out)?
+}
+
+/// A file starts at a multiple of 512 bytes.
+priv fn padded(size: u64, out: |[u8]| -> bool) fails { ic.Fail } {
+    let over = size % 512
+    if over > 0 { give(std.Vec.filled<u8>(512 - over, 0), out)? }
+}
+
+/// One of the cache's blobs.
+priv fn stored(dir: str, blob: Descriptor, out: |[u8]| -> bool) needs { std.sys.Fs } fails { ic.Fail } {
+    let path = blob_path(dir, blob.digest)
+    let unreadable = "could not read $path"
+    let file = try { std.sys.Fs.open(path, .Read)? } catch {
+        e => fail ic.Fail { said: "$unreadable: ${bounded.words(e.kind)}" },
+    }
+    defer std.sys.Fs.close_quiet(move file)
+    let name = blob_name(blob.digest)
+    give(tar_header(name, blob.size, false)?, out)?
+    let piece = std.bytes.Bytes.with_capacity(PIECE)
+    let copied: u64 = 0
+    while true {
+        piece.clear()
+        let got = try { std.sys.Fs.read_some(file, mut piece)? } catch {
+            e => fail ic.Fail { said: "$unreadable: ${bounded.words(e.kind)}" },
+        }
+        if got == 0 { break }
+        copied += got
+        // Past its length the archive is wrong whatever follows.
+        if copied > blob.size { break }
+        give(piece, out)?
+    }
+    if copied != blob.size { fail ic.Fail { said: "$name changed size while it was being loaded" } }
+    padded(blob.size, out)?
+}
+
+/// `docker load`, fed the archive, then the tag made certain: a store that loaded the image without the name it was
+/// given (`Loaded image ID: sha256:...`) gets it from `docker tag`.
+fn load(dir: str, plan: Plan, reference: Reference, image: str, log: ic.logfile.Log)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    log.section("docker load (${reference.full()} from the prefetched cache)")
+    let (code, said, written) = fed(dir, plan, reference)?
+    log.write(said)
+    // A Docker that went away (before the load, or during it, which breaks the pipe first) is answered with its own
+    // words alone: they say which engine it was, and a setup quotes them as docker's, where a broken pipe says neither.
+    if code != .Some(0) && docker_host.refusal.unreachable(said) { fail ic.Fail { said: said.trim() } }
+    if written is .Some(why) { fail ic.Fail { said: why.clone() } }
+    if code != .Some(0) { fail ic.Fail { said: "docker load refused the downloaded image: ${said.trim()}" } }
+    if ic.docker.image_exists(image) { return }
+    let id = ""
+    for line in said.lines() {
+        if id.len() == 0 { id = (try line.trim().strip_prefix("Loaded image ID: ")).ok() ?? "" }
+    }
+    if id.len() == 0 { fail ic.Fail { said: "docker load did not say what it loaded: ${said.trim()}" } }
+    let naming = ic.docker.command(["tag", id.trim(), image.clone()])
+    let tagged = try { bounded.Programs.capture(naming, ic.docker.READ_LIMIT)? } catch {
+        e => fail ic.Fail { said: "could not run docker tag: ${e.reason()}" },
+    }
+    if !tagged.success() || !ic.docker.image_exists(image) {
+        fail ic.Fail { said: "docker loaded the image but would not name it $image: ${tagged.stderr.trim()}" }
+    }
+}
+
+/// Runs the load: how it ended, all it said, and why it did not take the archive, if it did not.
+priv fn fed(dir: str, plan: Plan, reference: Reference) -> (Option<i32>, str, Option<str>)
+    needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail }
+{
+    let child = try {
+        bounded.Programs.start(ic.docker.command(["load"]), bounded.Streams { stdin: .Writer })?
+    } catch {
+        e => fail ic.Fail { said: "could not run docker load: ${e.reason()}" },
+    }
+    defer bounded.Programs.finish(move child)
+    let out: Vec<u8> = []
+    let err: Vec<u8> = []
+    let code: Option<Option<i32>> = .None
+    let went = try write_archive(dir, plan, reference, { bytes =>
+        // What it says meanwhile is read as it comes: a child that waits for its words to be read takes no more bytes.
+        if code is .None { code = heard(mut child, std.time.nanos(0), mut out, mut err) }
+        code is .None && bounded.Programs.write(mut child, bytes)
+    })
+    bounded.Programs.close_input(mut child)
+    while code is .None { code = heard(mut child, std.time.seconds(3600), mut out, mut err) }
+    out.append_copy(err)
+    (code ?? .None, std.text.from_utf8_lossy(out), if went is .Err(e) { .Some(e.said.clone()) } else { .None })
+}
+
+/// Reads what the child says until it has nothing more to say now. Its exit code once it exited.
+priv fn heard(mut child: bounded.Running, within: std.time.Duration, mut out: Vec<u8>, mut err: Vec<u8>) -> Option<Option<i32>>
+    needs { bounded.Programs }
+{
+    loop {
+        match bounded.Programs.next(mut child, within) {
+            .Out { bytes } => out.append_copy(bytes),
+            .Err { bytes } => err.append_copy(bytes),
+            .Quiet => return .None,
+            .Exited { code } => return .Some(code),
+        }
+    }
+}

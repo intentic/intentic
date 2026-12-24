@@ -36,7 +36,7 @@ export interface DeviceLog {
     readonly mtimeMs: number;
 }
 
-// Where ic writes its logs, as ic decides it (ic: logfile.rs, log_dir): INTENTIC_LOG_DIR, else ~/.intentic/logs.
+// Where ic writes its logs, as ic decides it (ic: logfile.blood, log_dir): INTENTIC_LOG_DIR, else ~/.intentic/logs.
 export const icLogDir = (env: NodeJS.ProcessEnv = process.env, home: string = homeDir()): string => {
     const set = env["INTENTIC_LOG_DIR"];
     return set !== undefined && set !== "" ? set : join(home, STATE_DIR, "logs");

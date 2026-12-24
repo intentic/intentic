@@ -1,7 +1,7 @@
 import { DeviceScopesSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { backupFlow, backupRefusal, driveRepo, icBackupArgs } from "./sandbox-backup.js";
 
-// The argv each backup op runs is the whole interface to ic (its sandbox/backup_drive.rs, backup_kit.rs), so it is
+// The argv each backup op runs is the whole interface to ic (its sandbox/backup_drive.blood, backup_kit.blood), so it is
 // pinned here; the refusals all come before anything on the machine is read, so none of them needs an ic or a docker.
 
 const SLUG = "sandbox-850b3ad46a90";

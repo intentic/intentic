@@ -1,0 +1,187 @@
+/// Whether a sandbox still exists, asked of the platform (`GET /api/reachability/<id>`) and kept a minute. Only the
+/// platform's own deletion record refuses, and only once it has said so twice: a 404 whose body is that record
+/// (`is_deletion_record`), then the record again at least `CONFIRM_AFTER` later with no answer between that the sandbox
+/// exists. Everything else answers that it exists: a timeout, a 5xx, an unreachable platform or none configured, since
+/// reachability must not depend on the platform being up, and a 404 that is not the record, since something in front of
+/// the api answers 404 too (a misrouted hostname, a placeholder page) and one such answer used to close every tunnel the
+/// edge held with `tunnel.DELETED`, each netd then waiting an hour before it dialled again (2026-11-09). A failure is never
+/// kept, and never undoes a deletion this edge already believed: only an answer that the sandbox exists does (2026-11-24;
+/// a grant has no expiry, so a deleted sandbox's grant otherwise reattached whenever the platform was unreachable). The
+/// platform answers 404 for a deletion record alone, and 200 for an id it has no record of either way, so a platform
+/// reading a database that forgot a sandbox does not take it off the edge (api app.ts, 2026-10-02). A success's body (the
+/// lane it names) is not read: every sandbox is reached the same way, down the tunnel it dials, so existence is all that
+/// decides.
+///
+/// Nothing here asks: `known` says what is already known, and what the edge then hears from the platform goes to `heard`.
+/// Times are the loop's.
+namespace ingress.revocation
+
+/// Flattens a redial storm without much revocation delay. Asked at registration, on a miss, and for every held sandbox once
+/// its answer expires, so a deleted sandbox's tunnels close within about two of these, plus `CONFIRM_AFTER`.
+pub const KEEP_FOR: u64 = 60_000_000_000
+
+/// How long after a first deletion record the second must come to confirm it. Long enough to outlast a blip, a rolling api
+/// restart behind its proxy or a hostname route being changed, both of which take tens of seconds, and short beside what
+/// either side costs: a deletion already takes up to two minutes to reach the tunnels (`KEEP_FOR` twice), while a wrong one
+/// closes every tunnel of the sandbox and its netd waits an hour (netd's `DELETED_PACE`) before it dials again. The pass over
+/// the held sandboxes waits this long and asks again; 10 s was the other end weighed, which a restart outlasts.
+pub const CONFIRM_AFTER: u64 = 30_000_000_000
+
+/// A first deletion record nothing confirmed by now is forgotten, and the next one starts over: the held sandboxes are asked
+/// about every minute, so ten of those may fail between the two, and two blips hours apart never add up to a deletion.
+priv const DOUBT_LASTS: u64 = 600_000_000_000
+
+/// The platform is on no hot path and must not hang one.
+pub const PATIENCE: u64 = 5_000_000_000
+
+/// A deletion record is a few dozen bytes; a 404 longer than this is somebody's page and is not read to its end.
+pub const RECORD_BYTES: u64 = 4096
+
+/// The refusal the api answers a deleted sandbox today (app.ts `kit.refuse(404, "deleted sandbox")`): the api's own
+/// `{ "error": … }` shape with a text no other route of it answers and nothing in front of it writes.
+priv const DELETION_ERROR: str = "deleted sandbox"
+
+/// Past this many answers the expired ones go, and if every one is still fresh the new answer is not kept: a miss is asked
+/// for any 12 hex digits a stranger names, so ids nobody holds must not grow the map without bound.
+priv const ROOM: u64 = 10_000
+
+/// What the platform's word on a sandbox comes to.
+@derive(Copy, Eq, Show)
+pub enum Standing {
+    /// It exists, or the platform said nothing either way.
+    Exists
+    /// The platform's deletion record, heard once and not yet confirmed: treated as existing, and asked again once
+    /// `CONFIRM_AFTER` has passed, never sooner.
+    Doubted
+    /// The deletion record twice, `CONFIRM_AFTER` or more apart, with no answer between that it exists.
+    Deleted
+}
+
+@derive(Copy, Eq, Show)
+priv enum Kept {
+    /// The platform's answer, fresh for `keep_for`.
+    Answer { exists: bool, at: u64 }
+    /// A first deletion record, waiting for its confirmation.
+    Doubt { since: u64 }
+}
+
+/// What one question of the platform came to.
+@derive(Copy, Eq, Show)
+priv enum Said {
+    Exists
+    Deleted
+    /// No statement about this sandbox (a 5xx, a 404 that is not the record): neither kept nor acted on.
+    Nothing
+}
+
+pub struct Revocation {
+    priv base: str
+    priv keep_for: u64
+    pub confirm_after: u64
+    priv kept: std.SecureMap<str, Kept>
+    priv room: u64 = ROOM
+}
+
+/// `platform_url` empty turns the check off: every signed grant registers and every id exists.
+pub fn Revocation.new(platform_url: str, keep_for: u64, confirm_after: u64, key: std.crypto.SipKey) -> Revocation {
+    Revocation { base: ingress.calls.base_of(platform_url), keep_for, confirm_after, kept: std.SecureMap.with_key(key) }
+}
+
+pub fn Revocation.is_enforced(r: Revocation) -> bool { r.base != "" }
+
+/// Where the platform is asked about `id`.
+pub fn Revocation.url(r: Revocation, id: str) -> str { "${r.base}/api/reachability/$id" }
+
+/// The platform's word on this sandbox as far as it is known already, or `None` when it is to be asked.
+pub fn Revocation.known(r: Revocation, id: str, now: u64) -> Option<Standing> {
+    if !r.is_enforced() { return .Some(.Exists) }
+    match r.kept.get_cloned_str(id) {
+        .Some(.Answer { exists, at }) if now.saturating_sub(at) < r.keep_for => .Some(if exists { .Exists } else { .Deleted }),
+        // Not asked again before it could be confirmed, so a browser retrying a deleted sandbox's address costs no lookup for
+        // each retry.
+        .Some(.Doubt { since }) if now.saturating_sub(since) < r.confirm_after => .Some(.Doubted),
+        _ => .None,
+    }
+}
+
+/// Takes what came of asking the platform.
+pub fn Revocation.heard(mut r: Revocation, id: str, outcome: ingress.calls.Outcome, now: u64) -> Standing needs { ingress.log.Log } {
+    let before: Option<Kept> = r.kept.get_cloned_str(id)
+    match said(id, outcome) {
+        // Neither kept nor acted on, and a doubt stands as it was. A deletion already believed stays believed: grants never
+        // expire, so a deleted sandbox's grant would otherwise reattach for as long as the platform is down.
+        .Nothing => if before is .Some(.Answer { exists: false, .. }) { .Deleted } else { .Exists },
+        .Exists => {
+            r.keep(id, .Answer { exists: true, at: now }, now)
+            .Exists
+        },
+        .Deleted => {
+            let confirms: bool = match before {
+                .Some(.Doubt { since }) => {
+                    let waited: u64 = now.saturating_sub(since)
+                    if waited < r.confirm_after { return .Doubted }
+                    waited < DOUBT_LASTS
+                },
+                // A deletion already believed, its answer expired: the record again is a third word, not a first, so a deleted
+                // sandbox's netd redialling an hour later is refused rather than held while it is doubted anew.
+                .Some(.Answer { exists, .. }) => !exists,
+                .None => false,
+            }
+            if confirms {
+                ingress.log.info("the platform said again that this sandbox was deleted; believing it", [ingress.log.text("sandbox", id)])
+                r.keep(id, .Answer { exists: false, at: now }, now)
+                .Deleted
+            } else {
+                ingress.log.warn("the platform says this sandbox was deleted; asking again before believing it", [ingress.log.text("sandbox", id)])
+                r.keep(id, .Doubt { since: now }, now)
+                .Doubted
+            }
+        },
+    }
+}
+
+/// Keeps an entry, sweeping the expired first when the map is full, and keeping nothing new past that.
+priv fn Revocation.keep(mut r: Revocation, id: str, entry: Kept, now: u64) {
+    if r.kept.len() >= r.room && !r.kept.contains_str(id) {
+        let keep_for: u64 = r.keep_for
+        r.kept.retain { _, entry => match entry {
+            .Answer { at, .. } => now.saturating_sub(at) < keep_for,
+            .Doubt { since } => now.saturating_sub(since) < DOUBT_LASTS,
+        } }
+        if r.kept.len() >= r.room { return }
+    }
+    r.kept.insert(id.clone(), entry)
+}
+
+priv fn said(id: str, outcome: ingress.calls.Outcome) -> Said needs { ingress.log.Log } {
+    let sandbox: ingress.log.Field = ingress.log.text("sandbox", id)
+    let (status, body): (u16, [u8]) = match outcome {
+        .Failed(why) => {
+            ingress.log.warn("reachability lookup failed; assuming the sandbox exists", [ingress.log.bare("error", why), sandbox])
+            return .Nothing
+        },
+        .TimedOut => {
+            ingress.log.warn("reachability lookup timed out; assuming the sandbox exists", [sandbox])
+            return .Nothing
+        },
+        .Answered { status, body, .. } => (status, body),
+        .Headed { status, .. } => (status, b""),
+    }
+    if ingress.calls.is_success(status) { return .Exists }
+    if status != 404 {
+        ingress.log.warn("reachability lookup answered an error; assuming the sandbox exists", [ingress.log.bare("status", ingress.calls.status_line(status)), sandbox])
+        return .Nothing
+    }
+    if is_deletion_record(body) { return .Deleted }
+    ingress.log.warn("reachability lookup answered a 404 that is not the platform's deletion record; assuming the sandbox exists", [sandbox])
+    .Nothing
+}
+
+/// Whether a 404's body is the platform's own deletion record: a JSON object saying `"deleted": true`, or the refusal the
+/// api answers a deleted sandbox today, `{"error":"deleted sandbox"}`. A page, plain text, or any other JSON (the api's own
+/// `not a sandbox id` included) is not.
+pub fn is_deletion_record(body: [u8]) -> bool {
+    let .Ok(record) = (try jsonx.decode<std.json.Value>(body)) else { return false }
+    let is_deleted: bool = if record.get_view("deleted") is .Some(.Bool(said)) { said } else { false }
+    is_deleted || (if record.get_view("error") is .Some(.Str(why)) { why == DELETION_ERROR } else { false })
+}

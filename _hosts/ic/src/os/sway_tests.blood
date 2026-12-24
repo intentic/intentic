@@ -1,0 +1,107 @@
+namespace ic.os.sway
+
+test "a socket names the sway that made it" {
+    assert socket_pid("sway-ipc.1990.2412.sock") == .Some(2412)
+    assert socket_pid("sway-ipc.0.1127311.sock") == .Some(1127311)
+    for other in [
+        "sway-ipc.1990.sock", "wayland-1", "sway-ipc.x.1.sock", "sway-ipc.1.x.sock", "sway-ipc.1.99999999999.sock",
+        "sway-ipc..sock", "sway-ipc.1.2.3.sock",
+    ] {
+        assert socket_pid(other) is .None
+    }
+}
+
+test "the newest live socket is the screens and a dead one never is" {
+    let found = [
+        Candidate { path: "/a", made: std.time.Timestamp { ns: 100 }, alive: true },
+        Candidate { path: "/c", made: std.time.Timestamp { ns: 300 }, alive: false },
+        Candidate { path: "/b", made: std.time.Timestamp { ns: 200 }, alive: true },
+    ]
+    assert pick_socket(found) == .Some("/b")
+    assert pick_socket(found[1..2]) is .None
+    assert pick_socket([]) is .None
+}
+
+test "the sessions folder is searched for the sway that still runs" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Test } {
+        let dir = ic.os.tool.session_runtime_dir(ic.os.tool.uid())
+        std.sys.Fs.make_dir_all(dir)?
+        for name in ["sway-ipc.1990.100.sock", "sway-ipc.1990.200.sock", "wayland-1"] {
+            ic.files.write(ic.files.join(dir, name), "")?
+        }
+        assert socket() is .None
+        assert (try require_socket()).err().get()?.said.starts_with("The screen's session is not running right now")
+        std.sys.Fs.make_dir_all("/proc/100")?
+        ic.files.write("/proc/100/comm", "sway\n")?
+        std.sys.Fs.make_dir_all("/proc/200")?
+        ic.files.write("/proc/200/comm", "bash\n")?
+        assert socket() == .Some(ic.files.join(dir, "sway-ipc.1990.100.sock"))
+        // The session's own word for it wins while the socket is there.
+        std.sys.Env.Test.set("SWAYSOCK", "/gone")
+        assert require_socket()? == ic.files.join(dir, "sway-ipc.1990.100.sock")
+        ic.files.write("/own.sock", "")?
+        std.sys.Env.Test.set("SWAYSOCK", "/own.sock")
+        assert socket() == .Some("/own.sock")
+    }
+}
+
+/// The replies recorded from sway 1.10.1 (headless): a command taken, and a keymap xkb could not build.
+test "a refusal is said in sways own words" {
+    assert refusal_in(r#"[{"success": true}, {"success": true}]"#) is .None
+    assert refusal_in("[]") is .None
+    assert refusal_in(
+        r#"[{"success": true}, {"success": false, "parse_error": false, "error": "Failed to compile keymap: [XKB-338] Couldn't find file \"symbols/zz\" in include paths"}]"#,
+    )
+        == .Some("Failed to compile keymap: [XKB-338] Couldn't find file \"symbols/zz\" in include paths")
+    assert refusal_in(r#"[{"success": "true"}]"#) == .Some("sway refused it")
+    assert refusal_in(" not json ") == .Some("sway answered: not json")
+    assert refusal_in("{}") == .Some("sway answered: {}")
+}
+
+test "commands go to sway as one line and a refusal stops them" {
+    provide { bounded.Programs.Scripted, std.sys.MemFs } {
+        bounded.Script.on("swaymsg", bounded.said(r#"[{"success": true}]"#))
+        command("/s", ["output * scale 2", "input * repeat_rate 5"])?
+        assert bounded.Script.ran()[0].cmd.args == ["-s", "/s", "-r", "output * scale 2; input * repeat_rate 5"]
+        bounded.Script.on(
+            "swaymsg",
+            bounded.Captured { code: .Some(2), stdout: r#"[{"success": false, "error": "no"}]"# },
+        )
+        assert (try command("/s", ["x"])).err().get()?.said == "no"
+        bounded.Script.on("swaymsg", bounded.refused(1, "Unable to connect to /s"))
+        assert (try command("/s", ["x"])).err().get()?.said == "swaymsg: Unable to connect to /s"
+        bounded.Script.on("swaymsg", bounded.hung())
+        assert (try command("/s", ["x"])).err().get()?.said == "sway did not answer within 10s."
+        bounded.Script.on("swaymsg -s /s -r -t get_outputs", bounded.said("[{\"name\":\"eDP-1\"}]"))
+        assert ic.json.text(get("/s", "get_outputs")?, "/0/name") == .Some("eDP-1")
+        bounded.Script.on("swaymsg -s /s -r -t get_inputs", bounded.said("nothing"))
+        assert (try get("/s", "get_inputs")).err().get()?.said.starts_with(
+            "swaymsg -t get_inputs answered what is not JSON: ",
+        )
+    }
+}
+
+test "numbers read as people write them" {
+    for (value, written) in [(2.0f64, "2"), (1.5, "1.5"), (59.999, "59.999"), (59.9994, "59.999"), (60.0, "60"), (-0.0004, "0")] {
+        assert jsonx.encode(number(value)) == written
+    }
+}
+
+test "settings go where the session includes them" {
+    assert settings_dir(ic.os.Paths { root: "/tmp/os" }) == "/tmp/os/etc/intentic/sway.d"
+}
+
+test "an edition without a screen stops with its own exit code" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        std.sys.Fs.make_dir_all("/os/usr/lib/intentic-os")?
+        for (edition, named) in [("server", "server"), ("", "server"), ("kiosk", "kiosk")] {
+            ic.files.write("/os/usr/lib/intentic-os/release.json", "{\"edition\":\"$edition\"}")?
+            let stop = (try require_screen()).err().get()?
+            assert stop.code == NO_SCREEN
+            assert stop.said == "This machine is the $named edition of Intentic OS, which has no screen to set."
+        }
+        ic.files.write("/os/usr/lib/intentic-os/release.json", r#"{"edition":"desktop"}"#)?
+        require_screen()?
+    }
+}

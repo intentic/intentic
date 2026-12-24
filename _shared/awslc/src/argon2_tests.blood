@@ -1,0 +1,33 @@
+/// The answers RFC 7693 and RFC 9106 publish, and ones the Rust `argon2` crate gave.
+namespace awslc
+
+test "BLAKE2b is RFC 7693's abc, and whole blocks hash as their bytes" {
+    let out: [u8; 64] = [0; 64]
+    blake2b_into("abc", mut out)
+    assert std.enc.hex_str(out) == "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+}
+
+test "Argon2id is RFC 9106's test vector" {
+    let out: [u8; 32] = [0; 32]
+    argon2id_with(
+        Vec.filled(32, 1u8),
+        Vec.filled(16, 2u8),
+        Vec.filled(8, 3u8),
+        Vec.filled(12, 4u8),
+        Argon2Params { memory: 32, passes: 3, lanes: 4 },
+        mut out,
+    )?
+    assert std.enc.hex_str(out) == "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+}
+
+test "parameters outside the RFC's bounds are refused" {
+    let out: [u8; 32] = [0; 32]
+    let refused: Vec<(u32, u32, u32)> = [(7, 1, 1), (8, 0, 1), (8, 1, 0), (15, 1, 2), (0, 1, 1), (4_294_967_295, 1, 0x1ff_ffff)]
+    for (memory, passes, lanes) in refused {
+        assert (try argon2id_into("password", "somesalt", Argon2Params { memory, passes, lanes }, mut out)).is_err()
+    }
+    let least = Argon2Params { memory: 8, passes: 1, lanes: 1 }
+    assert (try argon2id_into("password", "somesal", least, mut out)).is_err()
+    assert (try argon2id_into("password", "somesalt", least, mut out[..3])).is_err()
+    argon2id_into("", "somesalt", least, mut out[..4])?
+}

@@ -1,0 +1,39 @@
+namespace cast.pulse
+
+priv fn refusal(e: Option<cast.audio.SoundError>) -> str { (e ?? .Sound { why: "it worked" }).why() }
+
+test "a library that is not there says so in the loader's words" {
+    provide { Native } {
+        assert refusal((try load("libno-such-pulse.so.0")).err())
+            == "PulseAudio is not installed (libno-such-pulse.so.0: cannot open shared object file: No such file or directory)"
+        // One that is no PulseAudio.
+        let other: str = refusal((try load("libm.so.6")).err())
+        assert other.starts_with("libm.so.6: ") && other.contains("pa_simple_new")
+        assert refusal((try load("lib\0pulse")).err()) == "PulseAudio is not installed ()"
+    }
+}
+
+test "a source is read only while it is open" {
+    provide { Native } {
+        provide { Source(Options.of("none")?) } {
+            let pcm: Vec<i16> = Vec.filled(960u64, 0i16)
+            assert refusal((try cast.audio.Sound.read(mut pcm)).err()) == "pulse read on a closed source"
+            cast.audio.Sound.close()
+            cast.audio.Sound.close()
+        }
+    }
+}
+
+test "a name with a nul byte is refused" {
+    assert refusal((try Options.of("sink\0monitor")).err()) == "--audio-source holds a NUL byte"
+    assert Options.of("sink.monitor")?.name == "castd"
+}
+
+test "the server holds what the reader asks for and eighty ms at the least" {
+    provide { Native } {
+        for (ms, ns) in [(80u32, 80_000_000u64), (0, 80_000_000), (79, 80_000_000), (95, 90_000_000), (2000, 2_000_000_000)] {
+            provide { Source(Options { source: "none", backlog_ms: ms }) } { assert cast.audio.Sound.backlog_ns() == ns }
+        }
+    }
+    assert FRAGMENT.to_u64() * fragments(4_294_967_295).to_u64() <= 4_294_967_294
+}

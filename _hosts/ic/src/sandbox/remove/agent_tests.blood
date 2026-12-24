@@ -1,0 +1,34 @@
+namespace ic.sandbox.remove
+
+const PASSWD: str = "root:x:0:0:root:/root:/bin/bash\nada:x:1000:1000::/home/ada:/bin/sh\nghost:x:1001:1001:::/bin/sh\nshort:x\n"
+
+test "a home is read off the password file" {
+    assert home_of(PASSWD, "ada") == .Some("/home/ada")
+    // No home, no such user, a line cut short.
+    assert home_of(PASSWD, "ghost") is .None
+    assert home_of(PASSWD, "ad") is .None
+    assert home_of(PASSWD, "short") is .None
+}
+
+test "under sudo the agent runs as whoever typed it with what it is told on its line" {
+    let plain = bounded.cmd("/a/intentic-machine", ["uninstall"])
+    assert as_user("ada", plain).line() == "sudo -u ada -H /a/intentic-machine uninstall"
+    let told = as_user("ada", bounded.cmd("/a/intentic-machine", ["uninstall"]).with("INTENTIC_UNINSTALL_BY", "ic"))
+    assert told.line() == "sudo -u ada -H env INTENTIC_UNINSTALL_BY=ic /a/intentic-machine uninstall"
+    assert told.env.len() == 0
+}
+
+test "the agent is the one on the path else the one its installer left" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        let name = if std.os.target() is .Windows { "intentic-machine.exe" } else { "intentic-machine" }
+        std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+        std.sys.Env.Test.set("PATH", "/bin")
+        assert machine_agent() is .None
+        std.sys.Fs.make_dir_all("/h/machine/bin")?
+        ic.files.write("/h/machine/bin/$name", "x")?
+        assert machine_agent() == .Some("/h/machine/bin/$name")
+        std.sys.Fs.make_dir_all("/bin")?
+        ic.files.write("/bin/$name", "x")?
+        assert machine_agent() == .Some("/bin/$name")
+    }
+}

@@ -1,0 +1,193 @@
+/// A netd's QUIC connection from its handshake on, as a state machine: what it hears and the time go in, and what the edge is to
+/// do comes back.
+namespace ingress.edge
+
+/// How long a hello may take once the connection stands, and how long a refusal may take to be read.
+priv const HELLO_PATIENCE: u64 = 10_000_000_000
+
+/// How long a netd told that it is held may take to say it heard.
+priv const ACKNOWLEDGED_WITHIN: u64 = 5_000_000_000
+
+/// No stream has this number.
+priv const NO_STREAM: u64 = 0xffff_ffff_ffff_ffff
+
+@derive(Copy, Eq, Show)
+priv enum Stage {
+    /// Its hello is on its way.
+    Greeting
+    /// The platform is asked whether its sandbox still exists.
+    Asked
+    /// It is told why it is not held, and the connection is closed with this code once it knows.
+    Refused { code: u64 }
+    /// It is told that it is held, and has to say that it heard, so the edge never holds a connection its netd gave up on.
+    Welcomed
+    Held
+}
+
+struct Netd {
+    remote: str
+    /// Rings at `due`.
+    timer: reactor.Timer
+    introduction: tunnel.quic.Introduction
+    /// The sandbox, once its grant was checked.
+    id: str = ""
+    /// The tunnel it is held as.
+    tunnel: u64 = 0
+    priv stage: Stage = .Greeting
+    /// When the stage has had its time.
+    priv until: u64
+    /// The words of a refusal.
+    priv reason: str = ""
+    priv probing: ingress.probing.Probing
+    priv probe: Option<tunnel.quic.Probe> = .None
+}
+
+/// What follows from what happened to a netd.
+@derive(Eq, Show)
+enum Then {
+    Nothing
+    /// The hello is whole.
+    Introduced
+    /// It knows that it is held.
+    Acknowledged
+    /// It never said that it knows.
+    Unheard
+    /// The connection is to be closed.
+    Over { code: u64, reason: str }
+    /// It answered a probe.
+    Proven
+    /// It answers no probe.
+    Demote { why: str }
+}
+
+fn Netd.new(conn: quic.Conn, remote: str, timer: reactor.Timer, now: u64) -> Netd {
+    Netd {
+        remote: remote.clone(), timer, introduction: tunnel.quic.Introduction.new(conn, NO_STREAM), until: now + HELLO_PATIENCE, probing: ingress.probing.Probing.new(now),
+    }
+}
+
+fn Netd.is_held(n: Netd) -> bool { n.stage is .Held }
+
+/// Whether `stream` is a probe's under way.
+fn Netd.asks_by(n: Netd, stream: u64) -> bool { if n.probe is .Some(probe) { probe.stream == stream } else { false } }
+
+/// When there is something to do though nothing happens.
+fn Netd.due(n: Netd) -> Option<u64> {
+    match n.stage {
+        .Asked => .None,
+        .Held => .Some(n.probing.due()),
+        _ => .Some(n.until),
+    }
+}
+
+/// Something happened to a stream of the connection.
+fn Netd.hear(mut n: Netd, mut endpoint: quic.Endpoint, conn: quic.Conn, stream: u64, change: quic.Change, now: u64) -> Then needs { quic.Native } {
+    // The first one it opens is the hello's.
+    if n.stage is .Greeting && n.introduction.stream == NO_STREAM { n.introduction = tunnel.quic.Introduction.new(conn, stream) }
+    if stream == n.introduction.stream {
+        return match n.stage {
+            .Greeting => {
+                let is_whole: Option<bool> = try n.introduction.listen(mut endpoint)
+                if is_whole == .Some(true) { n.stage = .Asked }
+                if is_whole is .Some(whole) { if whole { .Introduced } else { .Nothing } } else { .Over { code: 0, reason: "no hello" } }
+            },
+            .Refused { .. } | .Welcomed => n.go_on(mut endpoint, change, now),
+            .Asked | .Held => .Nothing,
+        }
+    }
+    if n.asks_by(stream) { return n.on_probe(mut endpoint, now) }
+    if change.opened {
+        // Every other stream is the edge's to open.
+        let _ = try endpoint.stop(conn, stream, 0)
+        let _ = try endpoint.reset(conn, stream, 0)
+    }
+    .Nothing
+}
+
+fn Netd.on_time(mut n: Netd, mut endpoint: quic.Endpoint, conn: quic.Conn, now: u64) -> Then needs { quic.Native } {
+    match n.stage {
+        .Greeting => .Over { code: 0, reason: "no hello" },
+        .Asked => .Nothing,
+        .Refused { code } => .Over { code, reason: n.reason.clone() },
+        .Welcomed => n.go_on(mut endpoint, quic.Change {}, now),
+        .Held => match n.probing.next(now) {
+            .Wait => .Nothing,
+            .Ask => n.ask(mut endpoint, conn),
+            .Demote { why } => .Demote { why },
+        },
+    }
+}
+
+/// The netd grants another stream, which a probe may be waiting for.
+fn Netd.on_room(mut n: Netd, mut endpoint: quic.Endpoint, conn: quic.Conn) -> Then needs { quic.Native } {
+    if n.stage is .Held && n.probing.is_asking() && n.probe is .None { n.ask(mut endpoint, conn) } else { .Nothing }
+}
+
+priv fn Netd.ask(mut n: Netd, mut endpoint: quic.Endpoint, conn: quic.Conn) -> Then needs { quic.Native } {
+    match (try tunnel.quic.Probe.open(mut endpoint, conn)) {
+        .Ok(probe) => {
+            n.probe = .Some(move probe)
+            .Nothing
+        },
+        // Every stream it grants is in use. One may end before the probe's time is up.
+        .Err(refusal) => if refusal == .Blocked { .Nothing } else { .Demote { why: ingress.probing.broken("$refusal") } },
+    }
+}
+
+priv fn Netd.on_probe(mut n: Netd, mut endpoint: quic.Endpoint, now: u64) -> Then needs { quic.Native } {
+    let .Some(probe) = std.mem.replace(mut n.probe, .None) else { return .Nothing }
+    let answered: std.Result<bool, str> = try { .Ok(probe.advance(mut endpoint)?) } catch {
+        tunnel.quic.Broken { why } => .Err(why.clone()),
+        refusal => .Err("$refusal"),
+    }
+    match answered {
+        .Ok(true) => {
+            n.probing.answered(now)
+            .Proven
+        },
+        .Ok(false) => {
+            n.probe = .Some(move probe)
+            .Nothing
+        },
+        .Err(why) => .Demote { why: ingress.probing.broken(why) },
+    }
+}
+
+/// After the hello was answered.
+priv fn Netd.go_on(mut n: Netd, mut endpoint: quic.Endpoint, change: quic.Change, now: u64) -> Then needs { quic.Native } {
+    let went: std.Result<Option<tunnel.quic.Answered>, quic.Refusal> = try n.introduction.advance(mut endpoint, change, now)
+    if went is .Ok(.None) { return .Nothing }
+    if n.stage is .Refused { code } { return .Over { code, reason: n.reason.clone() } }
+    if went is .Ok(.Some(.Registered)) { .Acknowledged } else { .Unheard }
+}
+
+fn Netd.refuse(mut n: Netd, mut endpoint: quic.Endpoint, hello: tunnel.quic.Hello, now: u64) -> Then needs { quic.Native } {
+    n.stage = .Refused { code: tunnel.quic.REFUSED }
+    n.reason = "refused"
+    n.until = now + HELLO_PATIENCE
+    if (try n.introduction.answer(mut endpoint, hello, now, ACKNOWLEDGED_WITHIN)).is_err() { return .Over { code: tunnel.quic.REFUSED, reason: "refused" } }
+    .Nothing
+}
+
+fn Netd.tell_held_elsewhere(mut n: Netd, mut endpoint: quic.Endpoint, holder: str, now: u64) -> Then needs { quic.Native } {
+    n.stage = .Refused { code: tunnel.HELD_ELSEWHERE.to_u64() }
+    n.reason = holder.clone()
+    n.until = now + HELLO_PATIENCE
+    if (try n.introduction.held_elsewhere(mut endpoint, holder)).is_err() { return .Over { code: tunnel.HELD_ELSEWHERE.to_u64(), reason: holder.clone() } }
+    .Nothing
+}
+
+fn Netd.welcome(mut n: Netd, mut endpoint: quic.Endpoint, now: u64) -> Then needs { quic.Native } {
+    n.stage = .Welcomed
+    n.until = now + ACKNOWLEDGED_WITHIN
+    if (try n.introduction.answer(mut endpoint, .Held, now, ACKNOWLEDGED_WITHIN)).is_err() { return .Unheard }
+    // One from before instances acknowledges nothing, and is through at once.
+    n.go_on(mut endpoint, quic.Change {}, now)
+}
+
+/// It is held, as this tunnel, and is to be probed at once.
+fn Netd.hold(mut n: Netd, number: u64, now: u64) {
+    n.tunnel = number
+    n.stage = .Held
+    n.probing = ingress.probing.Probing.new(now)
+}

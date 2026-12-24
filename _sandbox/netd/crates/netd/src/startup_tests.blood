@@ -1,0 +1,68 @@
+namespace netd.startup
+
+// Hosts read the file where browser-wire says netd writes it, which is only true of the default run directory.
+test "the vitals file is where browser wire says it is" {
+    provide { std.sys.Env.Empty } {
+        assert places(RUN_DIR).vitals == browser_wire.VITALS_FILE
+        assert places("/tmp/x").vitals == "/tmp/x/vitals.json"
+    }
+}
+
+test "a command line names node's and maybe a run directory" {
+    let .Some(plain) = parse(netd.testing.line(["--", "node", "--flag", "--", "main.js"])) else { assert false; return }
+    assert plain.run_dir == "/run/intentic" && netd.testing.texts(plain.node) == ["node", "--flag", "--", "main.js"]
+    let .Some(named) = parse(netd.testing.line(["--run-dir", "/tmp/run", "--", "node"])) else { assert false; return }
+    assert named.run_dir == "/tmp/run" && netd.testing.texts(named.node) == ["node"]
+    let misused: Vec<Vec<str>> = [[], ["--"], ["node"], ["--run-dir", "/x", "--"], ["--run-dir", "--", "node"], ["--other", "/x", "--", "node"], ["--run-dir", "/x", "y", "--", "node"], ["--run-dir", "/x", "node"]]
+    for wrong in misused { assert parse(netd.testing.line(wrong)) is .None }
+}
+
+test "an argument that is no text reaches node as it is" {
+    let raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    raw.push_byte(0xff)
+    raw.push_byte(0x20)
+    let line: Vec<std.bytes.Bytes> = netd.testing.line(["--", "node"])
+    line.push(raw.clone())
+    let .Some(found) = parse(line) else { assert false; return }
+    assert std.slice.eq(found.node[1].view_of(), raw.view_of())
+}
+
+test "only the container's own netd writes to the history volume" {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.from([("HISTORY_ROOT", "/kept")])?) } {
+        let own: Places = places(RUN_DIR)
+        assert own.own && own.logs == "/kept/logs" && own.cast == browser_wire.BROWSER_MEDIA_SOCKET_DIR && own.devices == browser_wire.DEVICE_SOCKET_DIR
+        let other: Places = places("/tmp/run")
+        assert !other.own && other.logs == "/tmp/run/logs" && other.cast == "/tmp/run/cast" && other.devices == "/tmp/run/devices" && other.feed == "/tmp/run/feed"
+        assert environment(other, "abc") == ["INTENTIC_NETD_SOCKET=/tmp/run/netd.sock", "INTENTIC_NODE_SOCKET=/tmp/run/node.sock", "INTENTIC_INSTANCE=abc"]
+    }
+}
+
+test "the run directory is its owner's alone and holds no earlier vitals" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let root: str = netd.testing.scratch("startup")
+        let run: str = "$root/a/run"
+        std.sys.Fs.make_dir_all(run)?
+        netd.files.put("$run/vitals.json", "{}")?
+        for _ in 0..2 {
+            assert prepare(run)
+            assert std.sys.Fs.stat(run)?.mode & 0o777 == 0o700
+            assert !std.sys.Fs.exists("$run/vitals.json")?
+        }
+        netd.files.put("$root/file", "")?
+        assert !prepare("$root/file")
+        assert !prepare("$root/file/run")
+        std.sys.Fs.remove_tree(root)?
+    }
+}
+
+test "every process is an instance of its own" {
+    provide { std.sys.Host } {
+        let one: str = instance_id()
+        assert one.len() == 16 && one != instance_id()
+        for i in 0..16 { assert std.text.is_ascii_hexdigit(one.byte(i)) }
+    }
+}
+
+test "an exit code past a byte is a plain failure" {
+    for (code, given) in [(0i32, 0u8), (1, 1), (78, 78), (137, 137), (255, 255), (256, 1), (-1, 1)] { assert exit_code(code) == given }
+}

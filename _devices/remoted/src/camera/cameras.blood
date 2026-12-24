@@ -1,0 +1,216 @@
+/// What a computer's cameras are made of, one implementation for each system: the cameras there are, and opening one. The
+/// rest is the same everywhere: one capture per camera shared by every reader ([[remoted.camera.filming]],
+/// [[remoted.camera.seeing]]), JPEG for a camera that sends raw frames, the frames on the wire, the controls applied all or
+/// none.
+///
+/// - Windows ([[remoted.camera.media_foundation]]): Media Foundation's video capture sources, their controls through
+///   `IAMCameraControl` and `IAMVideoProcAmp`.
+/// - Linux ([[remoted.camera.v4l]]): V4L2, `/dev/video*` that capture, mmap streaming, the user and camera control classes.
+namespace remoted.camera
+
+/// How a native format reaches remoted: JPEG the camera made (passed on as it came), or raw frames remoted encodes.
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Encoding { Mjpeg, Raw }
+
+/// A format the camera captures in natively.
+@derive(jsonx.Json, Copy, Eq, Show)
+pub struct Format {
+    pub width: u32
+    pub height: u32
+    pub fps: Rate
+    pub encoding: Encoding
+}
+
+pub fn Format.of(width: u32, height: u32, fps: f64, encoding: Encoding) -> Format {
+    Format { width, height, fps: Rate { fps }, encoding }
+}
+
+pub fn Format.area(f: Format) -> u64 { f.width.to_u64() * f.height.to_u64() }
+
+/// The same size and rate, whatever the encoding.
+pub fn Format.is_same_picture(f: Format, other: Format) -> bool {
+    f.width == other.width && f.height == other.height && (f.fps.fps - other.fps.fps).abs() < 0.01
+}
+
+/// Frames a second, written as JavaScript writes a number: a whole one bare, `30` and not `30.0`, so that what is written
+/// is the contract's bytes.
+@derive(Copy, Eq, Show)
+pub struct Rate { pub fps: f64 }
+
+impl jsonx.Json for Rate {
+    fn write(x: Rate, mut out: std.bytes.Bytes) {
+        if x.fps.floor() == x.fps && x.fps.abs() < 9.0e15 { jsonx.Json.write(x.fps.to_i64(), mut out) } else { jsonx.Json.write(x.fps, mut out) }
+    }
+    fn read(mut r: jsonx.Reader, src: [u8]) -> Rate fails { jsonx.Bad } { Rate { fps: jsonx.Json.read<f64>(mut r, src)? } }
+}
+
+/// A camera's native formats, and the one it captures in when nothing is asked (the system's current one).
+@derive(Eq, Show)
+pub struct Formats {
+    pub list: Vec<Format>
+    pub default: Option<Format> = Option.None
+}
+
+/// What the camera sees: colour, or infrared (Windows Hello's), which most uses do not want.
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Kind { Color, Infrared }
+
+/// Where it points, as far as the system says.
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Facing { Front, Back, External, Unknown }
+
+/// How a control is set.
+@derive(jsonx.Json, Copy, Eq, Show)
+@jsonx.Json(rename_all: "lowercase")
+pub enum ControlType {
+    /// An integer from min to max in steps of step.
+    Range
+    /// 0 or 1.
+    Boolean
+    /// One of `options`' values.
+    Menu
+}
+
+@derive(jsonx.Json, Eq, Show)
+pub struct Choice { pub value: i64, pub label: str }
+
+/// A control as it stands, by the id both systems' sets share (`exposure`, `white-balance`).
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Control {
+    pub id: str
+    /// In the system's words.
+    pub label: str
+    @jsonx.Json(rename: "type")
+    pub kind: ControlType
+    pub min: i64
+    pub max: i64
+    pub step: i64
+    pub default: i64
+    pub value: i64
+    /// The camera can set it itself, and whether it does now.
+    pub auto_capable: bool
+    pub auto: bool
+    @jsonx.Json(omit: true)
+    pub options: Option<Vec<Choice>> = Option.None
+    @jsonx.Json(omit: true)
+    pub unit: Option<str> = Option.None
+}
+
+/// One control's new state: a value (which turns its auto mode off), or handed back to the camera.
+@derive(Copy, Eq, Show)
+pub enum Setting { Value(i64), Auto }
+
+/// A control by its id, and what it is set to.
+@derive(Eq, Show)
+pub struct Change { pub id: str, pub to: Setting }
+
+/// One camera as the system lists it.
+@derive(Eq, Show)
+pub struct Listed {
+    /// remoted's id for it ([[camera_id]]).
+    pub id: str
+    /// In the computer's own words.
+    pub label: str
+    pub kind: Kind
+    pub facing: Facing
+    pub available: bool = true
+    pub reason: Option<str> = Option.None
+}
+
+/// Why a camera cannot be seen or driven, as the routes answer it.
+@derive(Eq, Show)
+pub enum Refused {
+    /// 404: no such camera here.
+    NoSuch { words: str }
+    /// 409: another program holds it and will not share it.
+    Busy { words: str }
+    /// 501: not on this system.
+    NotHere { words: str }
+    /// 503: it would not open (the system's camera privacy setting, a driver error).
+    Unavailable { words: str }
+}
+
+pub fn Refused.words(r: Refused) -> str {
+    match r {
+        .NoSuch { words } | .Busy { words } | .NotHere { words } | .Unavailable { words } => words.clone(),
+    }
+}
+
+pub fn Refused.status(r: Refused) -> u16 {
+    match r {
+        .NoSuch { .. } => 404,
+        .Busy { .. } => 409,
+        .NotHere { .. } => 501,
+        .Unavailable { .. } => 503,
+    }
+}
+
+/// How a frame's pixels lie.
+@derive(Copy, Eq, Show)
+pub enum Layout {
+    /// A whole JPEG the camera made (MJPEG), possibly without its Huffman tables.
+    Jpeg
+    /// YUV 4:2:2 packed Y0 U Y1 V.
+    Yuy2
+    /// YUV 4:2:0: a Y plane of `height` rows, then U and V in turn at half the width and half the height.
+    Nv12
+    /// One byte of luminance per pixel (an infrared camera's).
+    Gray
+}
+
+/// One frame as the camera handed it over. Every number in it is the driver's word.
+pub struct Image {
+    pub layout: Layout
+    pub width: u32
+    pub height: u32
+    /// Bytes from one row to the next, of either plane.
+    pub stride: u32
+    pub data: Vec<u8>
+}
+
+/// A frame and the moment it was captured, on the computer's monotonic clock.
+pub struct Shot { pub mono_ns: u64, pub image: Image }
+
+/// One system's cameras. Every call may take long (a driver, COM), a read as long as it is told. An open camera is not
+/// started: its formats and controls are read with its light off. One thread at a time uses it.
+pub shareable service Cameras {
+    fn list() -> Vec<Listed>;
+    /// By its id, for the number it has from then on.
+    fn open(id: str) -> u64 fails { Refused };
+    fn formats(camera: u64) -> Formats fails { Refused };
+    /// As they stand now.
+    fn controls(camera: u64) -> Vec<Control> fails { Refused };
+    /// `to` is within the control's limits. A value turns its automatic mode off. A failure is what the driver said.
+    fn set(camera: u64, id: str, to: Setting) -> () fails { Refused };
+    /// Starts capturing in one of its own formats, and says what it captures in.
+    fn start(camera: u64, format: Format) -> Format fails { Refused };
+    /// The next frame, waited for `patience` nanoseconds at most. A failure is the camera broken or gone: it is to be
+    /// closed, and may be opened again.
+    fn read(camera: u64, patience: u64) -> Option<Shot> fails { Refused };
+    /// Stops capturing, which puts the light off. One that is not started stays as it is.
+    fn stop(camera: u64);
+    fn close(camera: u64);
+}
+
+/// Whether remoted sees cameras on this system at all: `/info`'s `camera`.
+pub fn is_here() -> bool { remoted.audio.is_here() }
+
+/// Why this computer, on which remoted sees no camera (macOS for now), has none to open.
+pub fn not_here() -> str { "intentic-remoted sees no camera on ${remoted.audio.system()} yet" }
+
+/// A computer remoted sees no camera on.
+pub layer Unsupported: Cameras {
+    fn list() -> Vec<Listed> { [] }
+    fn open(_id: str) -> u64 fails { Refused } { fail .NotHere { words: not_here() } }
+    fn formats(_camera: u64) -> Formats fails { Refused } { fail .NotHere { words: not_here() } }
+    fn controls(_camera: u64) -> Vec<Control> fails { Refused } { fail .NotHere { words: not_here() } }
+    fn set(_camera: u64, _id: str, _to: Setting) -> () fails { Refused } { fail .NotHere { words: not_here() } }
+    fn start(_camera: u64, _format: Format) -> Format fails { Refused } { fail .NotHere { words: not_here() } }
+    fn read(_camera: u64, _patience: u64) -> Option<Shot> fails { Refused } { fail .NotHere { words: not_here() } }
+    fn stop(_camera: u64) {}
+    fn close(_camera: u64) {}
+}

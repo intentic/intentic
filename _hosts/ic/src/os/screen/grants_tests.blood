@@ -1,0 +1,158 @@
+namespace ic.os.screen
+
+/// A set of these.
+fn slugs(names: [str]) -> std.BTreeSet<str> {
+    let set = std.BTreeSet.new<str>()
+    for name in names { let _ = set.insert(name.clone()) }
+    set
+}
+
+/// Grants that name `allowed` as let draw, `trusted` among them as the owner's own apps, and deny `denied`.
+fn let_draw(allowed: [str], trusted: [str], denied: [str]) -> Grants {
+    Grants { allowed: slugs(allowed), trusted: slugs(trusted), denied: slugs(denied) }
+}
+
+fn held(text: str) -> Grants { grants_in(ic.json.parse(text)) }
+
+test "screen paths are per sandbox and never traverse" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        let paths = ic.os.Paths { root: "/tmp/os" }
+        assert directory(paths, "work")? == "/tmp/os/run/user/1990/intentic/screen/work"
+        for slug in ["../work", "/work", "work/other", "", "a..b"] {
+            assert (try directory(paths, slug)) == .Err(ic.Fail {
+                said: "\"$slug\" is not a sandbox slug; no screen directory was made.",
+            })
+        }
+        // Intentic OS's own system numbers its owner otherwise.
+        ic.fake.file("/run/os/status.sock", "")
+        assert directory(paths, "work")? == "/tmp/os/run/user/1000/intentic/screen/work"
+    }
+}
+
+test "only a desktop release has a screen" {
+    provide { ic.fake.Docker } {
+        let paths = ic.os.Paths { root: "/os" }
+        assert !ic.os.has_screen(paths)
+        for (text, screen) in [
+            (r#"{"edition":"desktop"}"#, true),
+            (r#"{"edition":"server"}"#, false),
+            ("{}", false),
+            ("broken", false),
+        ] {
+            ic.fake.file(paths.release(), text)
+            assert ic.os.has_screen(paths) == screen
+        }
+    }
+}
+
+test "every sandbox may draw unless denied and a list that cannot be read lets none" {
+    assert Grants {}.draws("work")
+    assert !Grants {}.draws("../escape")
+    for broken in ["", "\"broken\"", "[]", r#"{"denied": "work"}"#, r#"{"allowed": "work"}"#, "null"] {
+        assert !held(broken).draws("work")
+    }
+    // The file as every ic before the default wrote it: it denied nobody by name, and trusts nobody.
+    let older = held(r#"{"allowed": ["work", "../escape", 7, "lab"]}"#)
+    assert older == let_draw(["lab", "work"], [], [])
+    assert older.draws("home")
+    let denied = held(r#"{"allowed": ["work"], "denied": ["lab"]}"#)
+    assert denied.draws("work") && denied.draws("home") && !denied.draws("lab")
+    // Named both ways, the denial holds.
+    assert !held(r#"{"allowed": ["work"], "denied": ["work"], "trusted": ["work"]}"#).draws("work")
+}
+
+test "with no file every sandbox draws and one that is no list holds them all" {
+    provide { ic.fake.Docker } {
+        let paths = ic.os.Paths { root: "/os" }
+        assert grants(paths).draws("work")
+        ic.fake.file(grants_file(paths), "{\"denied\": [\"wo")
+        assert !grants(paths).draws("work")
+        ic.fake.file(grants_file(paths), "{\"denied\": [\"work\"]}")
+        assert !grants(paths).draws("work") && grants(paths).draws("home")
+    }
+}
+
+test "a trusted sandbox is one that may draw and nothing else is trusted" {
+    assert held(r#"{"allowed": ["work", "home"], "trusted": ["home"]}"#) == let_draw(["home", "work"], ["home"], [])
+    // Trusted but not allowed is not trusted; a slug that is not one trusts nobody, and a list that is not one is a file
+    // that cannot be read.
+    assert held(r#"{"allowed": ["work"], "trusted": ["home", "../work", 3]}"#) == let_draw(["work"], [], [])
+    assert held(r#"{"allowed": ["work"], "trusted": "work"}"#) == Grants { unread: true }
+    assert held(r#"{"trusted": ["work"]}"#) == Grants {}
+}
+
+test "the file written reads back and an older ic lets draw those named" {
+    let grants = let_draw(["home", "work"], ["home"], ["lab"])
+    let text = grants_text(grants)
+    assert text == "{\"allowed\":[\"home\",\"work\"],\"denied\":[\"lab\"],\"trusted\":[\"home\"]}\n"
+    assert held(text) == grants
+    // What an ic from before the tier read: `allowed` alone, the trusted sandbox among them as an ordinary one.
+    assert slugs_at(ic.fake.json(text), "/allowed") == grants.allowed
+}
+
+test "allow deny and trust change only their own sandbox" {
+    let start = let_draw(["home", "work"], ["home"], [])
+    assert granted(start, "lab", .Trusted) == let_draw(["home", "lab", "work"], ["home", "lab"], [])
+    assert granted(start, "home", .Ordinary) == let_draw(["home", "work"], [], [])
+    assert granted(start, "home", .None) == let_draw(["work"], [], ["home"])
+    assert granted(let_draw(["work"], [], ["home"]), "home", .Ordinary) == let_draw(["home", "work"], [], [])
+    // A list nobody could read starts again from the owner's word.
+    assert granted(Grants { unread: true }, "work", .None) == let_draw([], [], ["work"])
+    assert granted(start, "work", .Ordinary) == start
+}
+
+test "only a command marked as an agents is refused trust" {
+    provide { ic.fake.Docker } {
+        assert !from_an_agent()
+        for (mark, agent) in [("1", true), ("0", false), ("", false)] {
+            std.sys.Env.Test.set("INTENTIC_AGENT_COMMAND", mark)
+            assert from_an_agent() == agent
+        }
+    }
+    assert OWNER_ONLY.contains("System settings, Windows")
+}
+
+test "the owner is told what changes and when a running sandbox gets its graphics card" {
+    let none = let_draw([], [], ["work"])
+    let said = told("work", none, .Ordinary, true)
+    assert said.len() == 2
+    assert said[0].starts_with("work may show windows")
+    assert said[1].contains("graphics card once a recreate gives it one (ic sandbox update work)")
+    // Stopped, it gets the card when it next starts: its run line is built then.
+    assert told("work", none, .Ordinary, false).len() == 1
+    // Already allowed, the card was the run line's business before: not said again.
+    let ordinary = told("work", let_draw(["work"], [], []), .Trusted, true)
+    assert ordinary[0].contains("act as your own apps") && ordinary[0].contains("Ctrl+Alt+Delete")
+    assert ordinary[1].contains("keep the frame until the app showing them is started again")
+    assert ordinary.len() == 2
+    let trusted = let_draw(["work"], ["work"], [])
+    assert told("work", trusted, .Ordinary, true)[1].contains("close; opened again, they wear the frame")
+    assert told("work", trusted, .None, false)
+        == ["work may no longer show windows on this computer's screen; any it has open are closed."]
+}
+
+test "the run policy and the service agree on which runtimes take a socket" {
+    for runtime in ["runc", "crun", "runsc", "io.containerd.runc.v2", ""] { assert shares_sockets(runtime) }
+    for runtime in ["kata", "kata-qemu", "kata-fc"] { assert !shares_sockets(runtime) }
+}
+
+test "a folder that cannot be made or handed over is said by its name" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        let top = "/os/run/user/1990/intentic"
+        // Nobody is logged in: the session's own folder is not there.
+        assert (try prepare_directory(paths, "work"))
+            == .Err(ic.Fail { said: "Could not make $top: ${bounded.words(.NotFound)}." })
+        std.sys.Fs.make_dir_all("/os/run/user/1990")?
+        for (step, says) in [
+            (ic.os.kernel.Step.NotAFolder, "$top/screen must be a directory, not a link."),
+            (ic.os.kernel.Step.Secure, "Could not give $top/screen to intentic: Operation not permitted (os error 1)."),
+            (ic.os.kernel.Step.Give, "Could not give $top/screen to intentic: Operation not permitted (os error 1)."),
+            (ic.os.kernel.Step.Make, "Could not make $top/screen: Operation not permitted (os error 1)."),
+        ] {
+            ic.os.kernel.Script.refuse(step, "$top/screen", ic.os.kernel.NOT_PERMITTED)
+            assert (try prepare_directory(paths, "work")) == .Err(ic.Fail { said: says.clone() })
+        }
+        assert prepare_directory(paths, "work")? == "$top/screen/work"
+    }
+}

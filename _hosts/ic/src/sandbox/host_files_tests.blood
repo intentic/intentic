@@ -1,0 +1,147 @@
+/// THE FILES ic AND THE DAEMON SHARE across the container's edge, held to the daemon's own definitions. Each is defined
+/// on the daemon's side and only spelled again here, so a renamed file or field would otherwise go unseen until a
+/// sandbox stopped hearing what ic said, or ic stopped reading what the sandbox said. The daemon's
+/// golden/host-files.json gives each file's path and, where the daemon defines its shape, an example (its
+/// system/host-files.test.ts writes it from the daemon's documents); the contract's golden/update-outcome.json and
+/// golden/update-preparing.json are the examples of the two update markers.
+namespace ic.sandbox
+
+const HOST_FILES: str = "_sandbox/sandbox/golden/host-files.json"
+const UPDATE_OUTCOME: str = "_shared/sandbox-contract/golden/update-outcome.json"
+const UPDATE_PREPARING: str = "_shared/sandbox-contract/golden/update-preparing.json"
+
+/// The daemon's example of a file's content.
+fn example_of(entry: str) -> std.json.Value from {} needs { std.sys.Fs } {
+    let files = ic.fake.shared(HOST_FILES)
+    if ic.json.find(files, "/$entry/example") is .Some(found) { ic.fake.json(jsonx.encode(found)) } else { .Null }
+}
+
+/// The words the contract enumerates for a field of the restart intent.
+fn words(field: str) -> Vec<str> needs { std.sys.Fs } {
+    [word.as_str() ?? "" for word in ic.json.list(ic.fake.shared(HOST_FILES), "/restartIntent/$field")]
+}
+
+test "every path ic reads or writes is the one the daemon uses" {
+    provide { std.sys.SystemFs } {
+        let files = ic.fake.shared(HOST_FILES)
+        for (entry, path) in [
+            ("restartResume", ic.sandbox.resume.FILE),
+            ("updateOutcome", ic.sandbox.outcome.FILE),
+            ("updatePreparing", ic.sandbox.preparing.MARKER),
+            ("bootFailure", ic.sandbox.probation.BOOT_FAILURE_FILE),
+            ("daemonExit", ic.sandbox.probation.DAEMON_EXIT_FILE),
+            ("restartIntent", ic.sandbox.intent.FILE),
+            ("workSignal", ic.sandbox.fix.chain.WORK_SIGNAL),
+            ("sleepProbe", ic.sandbox.sleep.SLEEP_SOCKET),
+        ] { assert "$entry ${ic.json.text(files, "/$entry/path") ?? "?"}" == "$entry $path" }
+    }
+}
+
+const ACTIONS: [ic.sandbox.intent.Action; 7] = [.Restart, .Stop, .Update, .Swap, .Reshape, .Recreate, .Rebuild]
+
+/// The path, an example ic's body reproduces field for field, and below the words every writer of the file shares. The
+/// device keeper's writer is held to the same entry by its own test.
+test "the restart intent ic writes is the contracts example" {
+    provide { std.sys.SystemFs } {
+        let example = example_of("restartIntent")
+        let word = ic.json.text(example, "/action").get()?
+        let actions = [a for a in ACTIONS if a.wire() == word]
+        assert actions.len() == 1
+        let why = ic.sandbox.intent.Why {
+            reason: ic.json.text(example, "/reason").get()?,
+            checks: [check.as_str() ?? "" for check in ic.json.list(example, "/checks")],
+        }
+        let body = ic.sandbox.intent.body(
+            actions[0],
+            why,
+            ic.json.text(example, "/by").get()?,
+            ic.json.text(example, "/host").get()?,
+            ic.json.text(example, "/side").get()?,
+        )
+        let at = ic.sandbox.fix.clock.rfc3339_ms(ic.json.text(example, "/at").get()?).get()?
+        assert ic.fake.json(ic.sandbox.inside.stamp(jsonx.encode(body), at)) == example
+    }
+}
+
+test "every word ic puts in a restart intent is one the contract enumerates" {
+    provide { std.sys.SystemFs } {
+        let (initiators, actions, sides) = (words("initiators"), words("actions"), words("sides"))
+        for who in [ic.sandbox.intent.BY_IC, ic.sandbox.intent.BY_KEEPER] { assert initiators.contains(who) }
+        for action in ACTIONS { assert actions.contains(action.wire()) }
+        // Every side the platform and environment names ic can run on, as the file says it.
+        let machines: Vec<(str, Option<str>)> = [
+            ("windows", .None),
+            ("linux", .Some("macos")),
+            ("linux", .Some("linux")),
+            ("linux", .Some("archlinux")),
+            ("linux", .None),
+            ("macos", .None),
+        ]
+        for (platform, env) in machines {
+            let side = ic.sandbox.intent.side_word(platform, env)
+            assert sides.contains(side)
+        }
+    }
+}
+
+test "what ic writes is the daemons example field for field" {
+    provide { std.sys.SystemFs } {
+        let asked = example_of("restartResume")
+        let at = ic.json.count(asked, "/askedAt").get()?
+        let written = ic.sandbox.inside.stamp(jsonx.encode(ic.sandbox.resume.body(true)), at)
+        assert ic.fake.json(written) == asked
+
+        let expected = ic.fake.shared(UPDATE_OUTCOME)
+        let outcome = ic.sandbox.outcome.Outcome {
+            result: .RolledBack,
+            verb: ic.json.text(expected, "/verb").get()?,
+            from: ic.json.text(expected, "/from"),
+            to: ic.json.text(expected, "/to"),
+            reason: ic.json.text(expected, "/reason"),
+            log: ic.json.text(expected, "/log"),
+            keep_until: ic.json.count(expected, "/keepUntil"),
+        }
+        assert ic.sandbox.outcome.json_of(outcome, ic.json.count(expected, "/at").get()?) == expected
+
+        let preparing = ic.fake.shared(UPDATE_PREPARING)
+        assert ic.json.text(preparing, "/phase") == .Some("download")
+        let marker = ic.sandbox.preparing.marker(
+            ic.json.text(preparing, "/channel").get()?,
+            ic.json.count(preparing, "/startedAt").get()?,
+            ic.json.count(preparing, "/at").get()?,
+            .Download,
+            .Some(ic.json.count(preparing, "/percent").get()?.to_u32()),
+        )
+        assert ic.fake.json(marker) == preparing
+    }
+}
+
+test "what ic reads it finds in the daemons example" {
+    provide { std.sys.SystemFs } {
+        let failure = example_of("bootFailure")
+        let at = ic.json.count(failure, "/at").get()?
+        let error = ic.json.text(failure, "/error").get()?
+        assert ic.sandbox.probation.boot_failure_of(failure, at) == .Some(error[..error.find("\n") ?? 0].clone())
+        assert ic.sandbox.probation.boot_failure_of(failure, at + 1) is .None
+
+        let marker = example_of("daemonExit")
+        assert ic.sandbox.probation.daemon_started_of(marker).get()? == ic.json.count(marker, "/startedAt").get()?
+        assert ic.sandbox.probation.container_start_ticks_of(marker).get()?
+            == ic.json.count(marker, "/containerStartTicks").get()?
+
+        let signal = example_of("workSignal")
+        let turns = ic.json.count(signal, "/liveTurns").get()?.to_u32()
+        let read = ic.sandbox.fix.chain.WorkSignal.parse(jsonx.encode(signal)).get()?
+        assert read.turns(ic.json.count(signal, "/at").get()?) == .Some(turns)
+        // What the keeper's sleep decides on, read from the same example: each of them is there.
+        assert read == ic.sandbox.fix.chain.WorkSignal {
+            at: ic.json.count(signal, "/at").get()?,
+            live_turns: turns,
+            quiet_since: .Some(ic.json.count(signal, "/quietSince").get()?),
+            unattended_since: .Some(ic.json.count(signal, "/unattendedSince").get()?),
+            next_wake_at: .Some(ic.json.count(signal, "/nextWakeAt").get()?),
+            person_at: .Some(ic.json.count(signal, "/personAt").get()?),
+            worked_at: .Some(ic.json.count(signal, "/workedAt").get()?),
+        }
+    }
+}

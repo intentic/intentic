@@ -1,0 +1,90 @@
+namespace ic.sandbox.granted
+
+const PLAIN: str = "false\nnull\n[]\n[]"
+
+test "a recipe that asks for nothing new comes back byte for byte" {
+    let granted = Granted { privileged: true, named: ["--gpus=all"] }
+    for recipe in [
+        "",
+        "FROM x\nRUN y",
+        "FROM x\r\n# intentic:runtime --privileged\r\nRUN y\n\n",
+        "FROM x\n# intentic:runtime   --privileged\t--gpus=all \n# intentic:runtime \n#intentic:runtime --other\nRUN y\n",
+    ] {
+        assert granted.keep(recipe) == Kept { recipe: "$recipe" }
+    }
+}
+
+test "a privilege the sandbox never had is left out of its recipe and the rest stands" {
+    let recipe = "FROM x\n# intentic:runtime --gpus=all --privileged\n# intentic:runtime --privileged\nRUN y\n"
+    assert Granted { gpus: true }.keep(recipe) == Kept {
+        recipe: "FROM x\n# intentic:runtime --gpus=all\nRUN y\n",
+        withheld: ["--privileged"],
+    }
+    assert Granted {}.keep(recipe) == Kept { recipe: "FROM x\nRUN y\n", withheld: ["--gpus=all", "--privileged"] }
+}
+
+test "a directive written so that two readers could disagree on it is left out" {
+    // The run contract splits on what JavaScript calls a space, U+FEFF among them.
+    let kept = Granted { gpus: true }.keep("FROM x\n# intentic:runtime --gpus=all\u{FEFF}--privileged\n")
+    assert kept.recipe == "FROM x\n"
+    assert kept.withheld.len() == 1
+}
+
+test "what docker says of a container is what it was granted" {
+    let granted = started_with(
+        "false\n[\"SYS_ADMIN\",\"CAP_NET_ADMIN\"]\n[{\"PathOnHost\":\"/dev/net/tun\",\"PathInContainer\":\"/dev/net/tun\"}]\n[{\"Driver\":\"\",\"Count\":-1,\"Capabilities\":[[\"gpu\"]]}]",
+    )
+    assert granted == Granted { gpus: true, caps: ["SYS_ADMIN", "NET_ADMIN"], devices: ["/dev/net/tun"] }
+    for token in ["--gpus=all", "--cap-add=NET_ADMIN", "--device=/dev/net/tun"] { assert granted.holds(token) }
+    for token in ["--privileged", "--cap-add=ALL", "--device=/dev/sda", "--pid=host", ""] { assert !granted.holds(token) }
+    // A privileged container has every device and capability; the GPUs are asked for by themselves.
+    let whole = started_with("true\nnull\nnull\nnull")
+    for token in ["--privileged", "--cap-add=NET_ADMIN", "--device=/dev/net/tun"] { assert whole.holds(token) }
+    assert !whole.holds("--gpus=all")
+    assert started_with(PLAIN) == Granted {}
+    // An answer that is no answer grants nothing.
+    for said in ["", "true", "Error: No such object", "true\nnull"] { assert started_with(said) == Granted {} }
+}
+
+/// A container started with the pairs `given`, from an image whose own env is `own`.
+priv fn made(given: Vec<str>, own: Vec<str>) needs { bounded.Script } {
+    bounded.Script.on("docker inspect", bounded.said("$PLAIN\n"))
+    ic.fake.environment(given, own)
+}
+
+test "a gpu that was missing when it started is still the sandboxs to ask for" {
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        made(["SANDBOX_GPU=unsupported", "SANDBOX_OVERLAY_RUNTIME=--gpus=all"], ["PATH=/bin"])
+        assert of_container("c").holds("--gpus=all")
+        assert !of_container("c").holds("--privileged")
+    }
+}
+
+test "an image that says what it was granted is not believed" {
+    // `ENV SANDBOX_OVERLAY_RUNTIME=--privileged` in a recipe the sandbox wrote.
+    for name in ["SANDBOX_OVERLAY_RUNTIME", "SANDBOX_RUNTIME"] {
+        provide { ic.fake.Quiet, ic.fake.Docker } {
+            made(["A=1"], ["PATH=/bin", "$name=--privileged"])
+            assert of_container("c") == Granted {}
+        }
+    }
+    // Nor is anybody's word taken when the two cannot be told apart.
+    provide { ic.fake.Quiet, ic.fake.Docker } {
+        bounded.Script.on("docker inspect", bounded.said("$PLAIN\n"))
+        bounded.Script.on("docker inspect --format {{range", bounded.said("SANDBOX_RUNTIME=--privileged\0\n"))
+        bounded.Script.on("docker inspect --format {{.Image}}", bounded.said("sha256:build\n"))
+        bounded.Script.on("docker image inspect --format {{range", bounded.refused(1, "no such image"))
+        assert of_container("c") == Granted {}
+    }
+}
+
+test "what is left out is said with the way to give it" {
+    provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+        Kept { recipe: "FROM x\n" }.say("work")
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        Kept { recipe: "FROM x\n", withheld: ["--privileged"] }.say("work")
+        let heard = std.sys.Stdio.Capture.stderr_text()?
+        assert heard.contains("the environment of work asks for --privileged, which this sandbox was never given")
+        assert heard.contains("Environment card")
+    }
+}

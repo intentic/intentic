@@ -1,0 +1,133 @@
+/// How netd is started: its command line, its run directory, and who it is.
+namespace netd.startup
+
+pub const USAGE: str = "usage: intentic-netd [--run-dir DIR] -- NODE_COMMAND [ARGS...]"
+
+/// The exit code of a command line that means nothing.
+pub const MISUSED: u8 = 2
+
+/// netd's run directory unless `--run-dir` names another: its sockets, the config it remembers, its vitals file.
+pub const RUN_DIR: str = "/run/intentic"
+
+/// The vitals file's name in the run directory, which is browser-wire's `VITALS_FILE` under the default one.
+pub const VITALS_FILE_NAME: str = "vitals.json"
+
+pub struct Invocation {
+    pub run_dir: str
+    /// Node's command line, never empty. An argument may be no text.
+    pub node: Vec<std.bytes.Bytes>
+}
+
+/// What the program was started with, without its own name.
+pub fn arguments() -> Vec<std.bytes.Bytes> needs { std.sys.Env } {
+    let found: Vec<std.bytes.Bytes> = []
+    while std.sys.Env.arg_bytes(found.len()) is .Some(argument) { found.push(argument) }
+    found
+}
+
+/// None for a command line that is not `USAGE`. A run directory's name has to be text.
+pub fn parse(arguments: Vec<std.bytes.Bytes>) -> Option<Invocation> {
+    let split: u64 = arguments.find_index { argument => reads(argument, "--") }?
+    if split + 1 == arguments.len() { return .None }
+    let run_dir: str = match split {
+        0 => RUN_DIR,
+        2 => if reads(arguments[0], "--run-dir") { (try arguments[1].to_str()).ok()? } else { return .None },
+        _ => return .None,
+    }
+    let node: Vec<std.bytes.Bytes> = []
+    for i in split + 1..arguments.len() { node.push(arguments[i].clone()) }
+    .Some(Invocation { run_dir, node })
+}
+
+priv fn reads(argument: std.bytes.Bytes, text: str) -> bool { std.slice.eq(argument.view_of(), text) }
+
+/// Where things are in the run directory, and what only the container's own netd does. The entrypoint starts netd with the default run
+/// directory, from the `daemon` cgroup leaf it made. A test's netd names a run directory of its own, from wherever its shell runs. Only
+/// the container's writes its records to the history volume, where the daemon reads them back, holds the daemon's restarts while the
+/// sandbox stalls on memory, and, from the daemon leaf, runs the memory guard, which may kill: another netd (a test's, a developer's)
+/// writes beside its run directory and kills nothing.
+pub struct Places {
+    pub own: bool
+    /// The control socket Node's link comes in on, and the one Node serves HTTP on.
+    pub control: str
+    pub http: str
+    pub vitals: str
+    pub feed: str
+    /// The history volume, or what stands for it, and where records go.
+    pub history: str
+    pub logs: str
+    /// The windows' media daemons listen where browser-wire says, and each connected computer's remoted is served to the daemon where it
+    /// says. A test's netd looks beside its own run directory.
+    pub cast: str
+    pub devices: str
+}
+
+pub fn places(run_dir: str) -> Places needs { std.sys.Env } {
+    let own: bool = run_dir == RUN_DIR || run_dir == "$RUN_DIR/"
+    Places {
+        own,
+        control: netd.files.join(run_dir, "netd.sock"),
+        http: netd.files.join(run_dir, "node.sock"),
+        vitals: netd.files.join(run_dir, VITALS_FILE_NAME),
+        feed: netd.files.join(run_dir, "feed"),
+        history: if own { netd.records.history_root() } else { netd.files.join(run_dir, "history") },
+        logs: if own { netd.records.history_logs() } else { netd.files.join(run_dir, "logs") },
+        cast: if own { browser_wire.BROWSER_MEDIA_SOCKET_DIR } else { netd.files.join(run_dir, "cast") },
+        devices: if own { browser_wire.DEVICE_SOCKET_DIR } else { netd.files.join(run_dir, "devices") },
+    }
+}
+
+/// Makes the run directory, or takes the one there is. False when that failed, which was said.
+pub fn prepare(run_dir: str) -> bool needs { std.sys.Fs, std.Log, netd.native.Native } {
+    let refused: Option<str> = try {
+        std.sys.Fs.make_dir_all(run_dir)?
+        // Owner-only: the sockets inside carry the loopback certificate and every request unauthenticated.
+        let set: i32 = netd.native.Native.chmod(run_dir, 0o700)
+        if set < 0 { .Some(netd.native.worded(0 - set)) } else { .None }
+    } catch {
+        std.sys.IoError { kind, path } => .Some(netd.native.worded_io(std.sys.io(kind, path))),
+    }
+    if refused is .Some(why) {
+        std.Log.error("could not prepare the run directory", [.Str("error", why), .Str("dir", run_dir)])
+        return false
+    }
+    // An earlier netd's vitals say nothing of this one's daemon, and a host reading them as this one's could take a crash loop that
+    // ended with the last start for the current one: gone before anything else, and written again once there are any.
+    let _ = try std.sys.Fs.remove(netd.files.join(run_dir, VITALS_FILE_NAME))
+    true
+}
+
+/// This netd, as its tunnels present it and as its daemon announces it: an instance minted once per process, which lives as long as the
+/// container, and the machine the container's environment names.
+pub fn identity() -> tunnel.Identity needs { std.sys.Env, std.sys.Random, std.sys.Clock, std.sys.Process } {
+    tunnel.Identity.new(instance_id(), tunnel.Machine {
+        label: std.sys.Env.var("HOST_LABEL") ?? "",
+        platform: std.sys.Env.var("HOST_PLATFORM") ?? "",
+        environment: std.sys.Env.var("HOST_ENV") ?? "",
+    })
+}
+
+/// Sixteen hex digits from the kernel's randomness: unique among the copies of one sandbox, which is all it is compared against. Should
+/// the kernel refuse (it does not), the clock and the pid still tell two processes apart.
+fn instance_id() -> str needs { std.sys.Random, std.sys.Clock, std.sys.Process } {
+    let number: u64 = 0
+    if (try std.sys.Random.bytes(8)).ok() is .Some(bytes) && bytes.len() == 8 {
+        for byte in bytes { number = number << 8 | byte.to_u64() }
+    } else {
+        let now: i64 = std.sys.Clock.wall().ns
+        number = (if now < 0 { 0 } else { now.to_u64() }) ^ (std.sys.Process.pid().to_u64() << 40)
+    }
+    std.text.fmt_hex_u64(number, 16)
+}
+
+/// What Node is started with beside netd's own environment.
+pub fn environment(places: Places, instance: str) -> Vec<str> {
+    [
+        "${netd_wire.NETD_SOCKET_ENV}=${places.control}",
+        "${netd_wire.NODE_SOCKET_ENV}=${places.http}",
+        "${netd_wire.INSTANCE_ENV}=$instance",
+    ]
+}
+
+/// netd's own exit code for Node's: one that is no exit code is a plain failure.
+pub fn exit_code(code: i32) -> u8 { if code < 0 || code > 255 { 1 } else { code.to_u8() } }

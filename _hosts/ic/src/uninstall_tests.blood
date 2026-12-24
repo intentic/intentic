@@ -1,0 +1,332 @@
+namespace ic.uninstall
+
+const HOME: str = "/home/me/.intentic"
+const AGENT: str = "/home/me/.intentic/machine/bin/intentic-machine"
+
+/// A person's device with the machine agent, whose Docker lists `there` in turn and lets every sandbox but those in
+/// `stuck` be deleted.
+priv fn device(there: [str], stuck: [str]) needs { bounded.Script, std.sys.Env.TestControl, std.sys.Fs } {
+    std.sys.Env.Test.set("HOME", "/home/me")
+    std.sys.Env.Test.set("USER", "me")
+    std.sys.Env.Test.set("HOST_LABEL", "desk")
+    std.sys.Env.Test.set("TMPDIR", "/tmp")
+    for dir in ["/var/tmp", "/tmp"] { let _ = try std.sys.Fs.make_dir_all(dir) }
+    for name in ["machine/bin/intentic-machine", "machine/state.json", "keys/k", "logs/a.log", "logs/desktop-1.log", "ic/bin/ic"] {
+        ic.fake.file("$HOME/$name", "x")
+    }
+    bounded.Script.on("", bounded.said(""))
+    bounded.Script.on("id -u", bounded.said("1000"))
+    bounded.Script.on("docker version", bounded.said("linux"))
+    for names in there { bounded.Script.on("docker ps", bounded.said(names)) }
+    bounded.Script.on("docker volume inspect", bounded.refused(1, "Error: No such volume"))
+    bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+    for slug in stuck {
+        bounded.Script.on("docker rm -f intentic-sandbox-$slug", bounded.refused(1, "permission denied"))
+        bounded.Script.on(
+            "docker container inspect --format {{.Name}} intentic-sandbox-$slug",
+            bounded.said("/intentic-sandbox-$slug\n"),
+        )
+    }
+}
+
+/// The commands of a run that change something, the ones that only look left out.
+priv fn changes() -> Vec<str> needs { bounded.Script } {
+    let changing = ["docker rm", "docker volume rm", "docker network rm", "docker image rm", AGENT]
+    [line.clone() for line in bounded.Script.lines() if changing.any({ verb => line.starts_with("$verb ") })]
+}
+
+priv fn said() -> str needs { std.sys.Stdio.CaptureControl } { std.sys.Stdio.Capture.stdout_text() ?? "" }
+
+priv fn why(tried: Result<(), ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+const TWO: str = "intentic-sandbox-ab12\nintentic-sandbox-cd34\n"
+
+@target(os = "linux", os = "macos")
+test "a run that nobody watches keeps the sandboxes and what keeps them up" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([TWO], [])
+        run(Args { yes: true })?
+        assert changes().len() == 0
+        assert said().contains("Keeping your 2 sandboxes: --delete-data deletes them.")
+        assert said().contains("The Intentic app is uninstalled. Your 2 sandboxes keep running on this device.")
+        assert said().contains("A record of this uninstall is in /var/tmp/intentic-uninstall.log.")
+        for name in ["machine/state.json", "keys/k", "logs/a.log", "ic/bin/ic"] { assert ic.files.exists("$HOME/$name") }
+        assert !ic.files.exists("$HOME/logs/desktop-1.log")
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "everything goes when its deletion was named, and the record says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([TWO, TWO, TWO, ""], [])
+        run(Args { delete_data: true, confirm: .Some("2") })?
+        assert said().contains("Deleted ab12.") && said().contains("Deleted cd34.")
+        assert said().contains("Intentic is uninstalled. Nothing of it is left on this device.")
+        assert !ic.files.exists(HOME)
+        let agent = [line.clone() for line in changes() if line.starts_with(AGENT)]
+        assert agent == [
+            "$AGENT run --stop",
+            "$AGENT sync forget ab12",
+            "$AGENT sync forget cd34",
+            "$AGENT uninstall --purge --delete-data",
+        ]
+        let record = ic.files.text("/var/tmp/intentic-uninstall.log") ?? ""
+        assert record.contains("Intentic uninstall started by ") && record.contains(
+            "steps: stop, sandboxes, agent, files, ic",
+        )
+        assert record.contains(
+            "Intentic uninstall finished: Intentic is uninstalled. Nothing of it is left on this device.",
+        )
+        assert record.contains("step ic: done")
+        // The agent hears what started it.
+        for ran in bounded.Script.ran() {
+            if ran.cmd.args.len() > 0 && ran.cmd.args[0] == "uninstall" {
+                assert ran.cmd.env.any(
+                    { var => var.name == "INTENTIC_UNINSTALL_BY" && (var.value ?? "").contains("(Remove everything)") },
+                )
+            }
+        }
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a sandbox that turns up after the question is not deleted, and keeps what it needs" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let more = "${TWO}intentic-sandbox-new\n"
+        device([TWO, TWO, more], [])
+        bounded.Script.on("docker volume ls", bounded.said("intentic-workspace-new\n"))
+        bounded.Script.on("docker image ls", bounded.said("ghcr.io/intentic/sandbox:stable 1a\n"))
+        let stop = why(try run(Args { delete_data: true, confirm: .Some("2") }))
+        assert stop.contains(
+            "1. Delete 2 sandboxes\n   problem: 1 sandbox that this uninstall did not name was kept: new.\n   fix:     ic uninstall, which names it before anything is deleted",
+        )
+        assert said().contains("Deleted ab12.") && !said().contains("Deleted new.")
+        for line in changes() { assert !line.contains("new") && !line.contains("image rm") }
+        for name in ["keys/k", "logs/a.log", "ic/bin/ic"] { assert ic.files.exists("$HOME/$name") }
+        assert said().contains("Kept, so ic uninstall can finish what is listed below.")
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a volume nothing should use any more is named when it stays, and the records of the sandboxes go" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([TWO, TWO, TWO, ""], [])
+        bounded.Script.on("docker volume ls --format {{.Name}}", bounded.said("intentic-workspace-gone\nmine\n"))
+        bounded.Script.on("docker volume rm -f intentic-workspace-gone", bounded.refused(1, "volume is in use"))
+        let stop = why(try run(Args { delete_data: true, confirm: .Some("2") }))
+        assert stop.contains(
+            "1. Delete 2 sandboxes\n   problem: Docker did not delete intentic-workspace-gone.\n   fix:     ic uninstall, once nothing uses it",
+        )
+        assert !ic.files.exists("$HOME/keys/k") && ic.files.exists("$HOME/ic/bin/ic")
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a sandbox that could not be deleted keeps its key, and ic stays to finish it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([TWO], ["cd34"])
+        for slug in ["ab12", "cd34"] { ic.fake.file("$HOME/sandbox-$slug.channel", "x") }
+        let stop = why(try run(Args { delete_data: true, confirm: .Some("2") }))
+        assert stop.starts_with(
+            "Intentic is uninstalled, except for what is listed below.\n\n  1. Delete 2 sandboxes\n   problem: ",
+        )
+        assert stop.contains("cd34") && stop.contains("fix:     ic uninstall, once Docker answers")
+        assert stop.ends_with("\n\nA record of this uninstall is in /var/tmp/intentic-uninstall.log.")
+        for name in ["keys/k", "ic/bin/ic", "sandbox-cd34.channel"] { assert ic.files.exists("$HOME/$name") }
+        // The other is gone, and a run that finds no Docker any more has nothing to ask about it.
+        assert !ic.files.exists("$HOME/sandbox-ab12.channel")
+        assert (ic.files.text("/var/tmp/intentic-uninstall.log") ?? "").contains(
+            "step ic: skipped: Kept, so ic uninstall",
+        )
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "an agent that could not remove itself is there for the next try" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([""], [])
+        bounded.Script.on("$AGENT uninstall", bounded.refused(1, ""))
+        let stop = why(try run(Args { yes: true }))
+        assert stop.contains(
+            "problem: the machine agent could not remove everything of its own; what it said is above.\n   fix:     ic uninstall",
+        )
+        assert ic.files.exists("$HOME/machine/state.json") && !ic.files.exists("$HOME/keys/k")
+        // Again, with an agent that is well.
+        bounded.Script.on("$AGENT uninstall", bounded.said(""))
+        run(Args { yes: true })?
+        assert !ic.files.exists(HOME)
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "an agent from before the purge removes itself plainly" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([""], [])
+        bounded.Script.on("$AGENT uninstall --purge --delete-data", bounded.refused(252, ""))
+        run(Args { yes: true })?
+        assert said().contains(
+            "An older machine agent: its links and login entry are gone, and its files go with Intentic's.",
+        )
+        assert !ic.files.exists(HOME)
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a Docker that does not answer leaves its sandboxes and says how to finish" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([], [])
+        ic.fake.file("$HOME/sandbox-ab12.channel", "x")
+        bounded.Script.on(
+            "docker version --format {{.Server.Os}}",
+            bounded.refused(1, "Cannot connect to the Docker daemon"),
+        )
+        let stop = why(try run(Args { delete_data: true, confirm: .Some("1") }))
+        assert stop.contains(
+            "problem: Docker did not answer, so the sandboxes on this device could not be deleted.\n   fix:     start Docker, then run ic uninstall again",
+        )
+        assert ic.files.exists("$HOME/sandbox-ab12.channel") && ic.files.exists("$HOME/keys/k")
+        assert !changes().any({ line => line.starts_with("docker") })
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a wrong count and a missing answer touch nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([TWO], [])
+        assert why(try run(Args { delete_data: true, confirm: .Some("3") }))
+            .contains("--confirm names 3, and this device holds 2 sandboxes.")
+        assert why(try run(Args {})).contains("nobody is at this terminal to say what happens to your 2 sandboxes")
+        assert changes().len() == 0 && !ic.files.exists("/var/tmp/intentic-uninstall.log")
+        assert ic.files.exists("$HOME/logs/desktop-1.log")
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "removing everything is typed, and anything else calls it off" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.tty.Person.Scripted } {
+            device([TWO], [])
+            for lines in [["1", "3"], ["", "no"], ["q", ""]] {
+                for line in lines { ic.tty.Answers.types(line) }
+                run(Args {})?
+                assert said().contains("Cancelled. Nothing changed.")
+                std.sys.Stdio.Capture.clear_stdout()
+                while ic.tty.Person.ask("") is .Some(_) {}
+            }
+            assert changes().len() == 0
+            // The other row takes no typing, and deletes nothing.
+            ic.tty.Answers.types("2")
+            run(Args {})?
+            assert said().contains("Your 2 sandboxes keep running on this device.") && changes().len() == 0
+        }
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "enter keeps saved passwords" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.tty.Person.Scripted } {
+            device([""], [])
+            ic.fake.file("$HOME/keyring/vault.json", "{}")
+            ic.tty.Answers.types("")
+            run(Args {})?
+            assert said().contains("Your saved passwords stay on this device.")
+            assert ic.files.exists("$HOME/keyring/vault.json")
+            ic.tty.Answers.types("1")
+            run(Args {})?
+            assert !ic.files.exists(HOME)
+        }
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "saved passwords without an agent go with the files, and not when they cannot" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([""], [])
+        std.sys.Fs.remove_tree("$HOME/machine")?
+        ic.fake.file("$HOME/keyring/vault.json", "{}")
+        run(Args { delete_data: true, yes: true })?
+        assert said().contains("Delete your saved passwords")
+        assert !ic.files.exists(HOME) && changes().len() == 0
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a dry run says both outcomes and changes nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([TWO], [])
+        run(Args { dry_run: true })?
+        for text in ["remove everything (ic uninstall)", "Delete 2 sandboxes", "keep my sandboxes (ic uninstall --keep-sandboxes)", "Delete caches", "Nothing was changed."] {
+            assert said().contains(text)
+        }
+        std.sys.Stdio.Capture.clear_stdout()
+        run(Args { dry_run: true, ini: .Some("/tmp/i.ini") })?
+        assert said() == ""
+        let ini = std.text.from_utf8_lossy(std.sys.Fs.read("/tmp/i.ini")?).replace("\0", "")
+        assert ini.contains("sandboxes=2\r\ndeleteCount=2\r\nsandboxList=ab12, cd34\r\n")
+        assert why(try run(Args { dry_run: true, ini: .Some("/none/i.ini") })).starts_with(
+            "/none/i.ini could not be written: ",
+        )
+        assert changes().len() == 0
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a home somebody else's things are in keeps them" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([""], [])
+        std.sys.Env.Test.set("INTENTIC_HOME", "/shared")
+        for name in ["projects/a", "logs/a.log", "keys/k", "sandbox-ab12.channel", "ic/bin/ic"] { ic.fake.file("/shared/$name", "x") }
+        run(Args { yes: true })?
+        assert [entry.name.clone() for entry in ic.files.list("/shared")] == ["projects"]
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "an image cache somebody moved goes without what is beside it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        device([""], [])
+        std.sys.Env.Test.set("INTENTIC_IMAGE_CACHE", "/data")
+        ic.fake.file("/data/image/state.json", "{}")
+        ic.fake.file("/data/photos/a.jpg", "x")
+        run(Args { yes: true })?
+        assert [entry.name.clone() for entry in ic.files.list("/data")] == ["photos"]
+    }
+}
+
+test "the stop names each thing left with its own fix" {
+    let left: Vec<Left> = [
+        Left { label: "Remove the intentic engine", problem: "it stays.", fix: "ic engine remove --yes" },
+        Left { label: "Remove ic", problem: "gone.", fix: "rm" },
+    ]
+    assert stop_message("Verdict.", left)
+        == "Verdict.\n\n  1. Remove the intentic engine\n   problem: it stays.\n   fix:     ic engine remove --yes\n\n  2. Remove ic\n   problem: gone.\n   fix:     rm"
+}
+
+test "the report says what each thing is and marks the person's own" {
+    let facts = plan.Facts {
+        windows: true,
+        sandboxes: 2,
+        data_bytes: .Some(4_100_000_000),
+        passwords: true,
+        engine: true,
+        engine_bytes: .Some(9_000_000_000),
+        engine_silent: true,
+        agent: true,
+        folders: 1,
+        distros: ["Ubuntu", "Arch"],
+        cache_bytes: 1500,
+    }
+    let rows: Vec<inventory.SandboxRow> = [inventory.SandboxRow { slug: "a" }, inventory.SandboxRow { slug: "b" }]
+    let app = host.App { install: .LeftoversOnly, version: .Some("1.2") }
+    assert found_items(inventory.Inventory { facts, rows, app: .Some(app) }) == [
+        ic.ui.item(.Skip, "the Intentic app", "1.2"),
+        ic.ui.item(.Warn, "2 sandboxes", "4.1 GB · a, b"),
+        ic.ui.item(.Warn, "your saved passwords", "the keyring's vault"),
+        ic.ui.item(.Skip, "the intentic engine", "9.0 GB · does not answer, so what is in it is not known: all of it goes with everything"),
+        ic.ui.item(.Skip, "the machine agent", "syncing 1 folder"),
+        ic.ui.item(.Skip, "Intentic in WSL", "Ubuntu, Arch"),
+        ic.ui.item(.Skip, "caches and logs", "1.5 KB"),
+        ic.ui.item(.Skip, "ic", ""),
+    ]
+}

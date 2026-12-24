@@ -1,0 +1,303 @@
+/// A transcript row as the conversation list draws it: which view it goes in (`KIND_*`, mirrored by the app's `Spans.kt`) and
+/// one string with its spans, drawn the way the web's phone transcript draws the same row
+/// (`_editor/web/src/features/chat/transcript`). Interactive parts are presses over the text (`SPAN_PRESS`): a fold opens in
+/// place by `Request::Fold`, a link goes where the row's targets say. A card's answer buttons and a page's WebView are the
+/// app's; here a card is its title, its words and how it ended.
+namespace mobile.conversation
+
+pub const KIND_USER: i32 = 0
+pub const KIND_ASSISTANT: i32 = 1
+pub const KIND_NOTICE: i32 = 2
+/// A row holding a card; the app adds the card's answer buttons while it is pending.
+pub const KIND_CARD: i32 = 3
+/// A page the agent showed: the app draws it in a WebView.
+pub const KIND_PAGE: i32 = 4
+/// Something that arrived for the agent (a report, a message, a watch that fired, news of a subagent): framed, with no buttons.
+pub const KIND_BOX: i32 = 5
+/// Drawn elsewhere (on its turn's receipt, in an earlier row's block): no height at all.
+pub const KIND_HIDDEN: i32 = 6
+
+// The parts of a row a press opens or folds. A tool's part is `PART_TOOLS` plus its place among the row's calls, depth first.
+pub const PART_STEPS: u32 = 0
+pub const PART_THINKING: u32 = 1
+pub const PART_PROMPT: u32 = 2
+pub const PART_CHECKLIST: u32 = 3
+pub const PART_RECEIPT: u32 = 4
+pub const PART_ARRIVAL: u32 = 5
+pub const PART_DETAILS: u32 = 6
+pub const PART_CARD: u32 = 7
+pub const PART_NOTES: u32 = 8
+/// A grouped block's members: `PART_MEMBERS + k` opens member k's words.
+pub const PART_MEMBERS: u32 = 16
+pub const PART_TOOLS: u32 = 32
+
+/// How long a prompt stays before it folds behind its chevron, as the web clamps a long one.
+priv const PROMPT_LINES: u64 = 12
+priv const PROMPT_CHARS: u64 = 600
+priv const THINKING_CHARS: u64 = 120
+
+/// How far an opened part hangs in under the line that opened it, in dp.
+const HANG: i32 = 22
+
+/// A row as drawn: the view it goes in, and what the view draws.
+@derive(Eq)
+pub struct Drawn {
+    pub kind: i32
+    pub rendered: mobile.render.Rendered
+}
+
+fn render(row: mobile.wire.TranscriptRow, c: Context) -> Drawn needs { mobile.syntax.Colours } {
+    let b: mobile.render.Builder = mobile.render.Builder.new(c.settings.locale)
+    if c.hidden { return Drawn { kind: KIND_HIDDEN, rendered: b.finish() } }
+    let kind: i32 = body(mut b, row, c)
+    if c.receipt is .Some(r) { receipt_line(mut b, r, c) }
+    Drawn { kind, rendered: b.finish() }
+}
+
+priv fn body(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) -> i32 needs { mobile.syntax.Colours } {
+    if row.card() is .Some(kind) {
+        if row.card_of(kind) is .Some(held) { card(mut b, kind, held, c) }
+        return KIND_CARD
+    }
+    if row.page is .Some(page) {
+        titled(mut b, mobile.wire.text_in(page, "title") ?? "Page")
+        if has_words(row.text) {
+            b.block(false)
+            b.markdown(row.text)
+        }
+        return KIND_PAGE
+    }
+    if is_arrival(row) {
+        arrival(mut b, row, c)
+        return KIND_BOX
+    }
+    if row.child_news is .Some(_) {
+        news(mut b, row, c)
+        return KIND_BOX
+    }
+    if row.need_wake is .Some(need) {
+        need_wake(mut b, need)
+        return KIND_NOTICE
+    }
+    match row.role {
+        .User => {
+            if (row.errand is .Some(_) || is_sandbox(row)) && errand(mut b, row, c) { return KIND_NOTICE }
+            prompt(mut b, row, c)
+            KIND_USER
+        },
+        .Notice => {
+            if c.receipt is .None {
+                notice(mut b, row)
+                // A conversation that started fresh holds here what its fresh session was told, summary and all.
+                if has_notes(row) {
+                    b.push("\n")
+                    notes(mut b, row, c)
+                }
+            }
+            KIND_NOTICE
+        },
+        _ => {
+            answer(mut b, row, c)
+            KIND_ASSISTANT
+        },
+    }
+}
+
+/// A person's prompt: what it carried (each file a chip), what the sandbox put before it, and the words, folded behind a
+/// chevron past a screenful, then when it was sent.
+priv fn prompt(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
+    for path in row.attachments ?? [] {
+        let start: i32 = b.at()
+        let name: view str = file_name(path)
+        b.icon(if is_picture(name) { glyph.IMAGE } else { glyph.PAPERCLIP }, mobile.render.TONE_SUBTLE)
+        b.push(name)
+        goes_to(mut b, start, "file:$path")
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        b.push("\n")
+    }
+    if has_notes(row) {
+        notes(mut b, row, c)
+        b.push("\n")
+    }
+    let text: str = "${trimmed_end(row.text)}"
+    let lines: Vec<view str> = std.text.lines_views(text)
+    let long: bool = lines.len() > PROMPT_LINES || chars_to(text, PROMPT_CHARS + 1) > PROMPT_CHARS
+    let open: bool = c.pressed.is_open(PART_PROMPT)
+    if long && !open {
+        let shown: std.bytes.Bytes = std.bytes.Bytes.new()
+        for i in 0..std.num.min(lines.len(), PROMPT_LINES) {
+            if i > 0 { shown.push_str("\n") }
+            shown.push_str(lines[i])
+        }
+        b.linkified(cut(shown.into_str_lossy(), PROMPT_CHARS))
+    } else {
+        b.linkified(text)
+    }
+    if long {
+        b.push(" ")
+        let start: i32 = b.at()
+        chevron(mut b, open)
+        folds(mut b, start, PART_PROMPT)
+    }
+    if row.sent_at is .Some(sent) {
+        b.push("\n")
+        let start: i32 = b.at()
+        clock(mut b, sent.at, c.settings.clock_offset)
+        b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, 80)
+    }
+}
+
+priv fn has_notes(row: mobile.wire.TranscriptRow) -> bool { row.notes is .Some(notes) && !notes.is_empty() }
+
+/// What the sandbox put before a message: one quiet line each, opening to what the model was told.
+priv fn notes(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
+    let first = true
+    for note in row.notes ?? [] {
+        if !first { b.push("\n") }
+        first = false
+        let start: i32 = b.at()
+        b.icon(glyph.INFO_CIRCLE, mobile.render.TONE_SUBTLE)
+        b.toned(note.title, mobile.render.TONE_SUBTLE)
+        folds(mut b, start, PART_NOTES)
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        if c.pressed.is_open(PART_NOTES) {
+            b.push("\n")
+            let start: i32 = b.at()
+            b.toned(trimmed(note.text), mobile.render.TONE_MUTED)
+            b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        }
+    }
+}
+
+priv fn is_picture(name: str) -> bool {
+    let lower: str = std.text.ascii_lower_str(name)
+    for extension in [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".svg"] { if lower.ends_with(extension) { return true } }
+    false
+}
+
+/// The agent's row, in the web's order: what it thought and did (folded under one line), its checklist, its words, a note
+/// that a person wrote them, a review's findings, a background job it started, and the documents it made.
+priv fn answer(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) needs { mobile.syntax.Colours } {
+    steps(mut b, row, c)
+    if has_todos(row) && !c.unmoved {
+        b.block(false)
+        checklist(mut b, row, c)
+    }
+    if has_words(row.text) {
+        b.block(false)
+        b.markdown(row.text)
+    }
+    if row.placed == .Some(true) {
+        b.block(false)
+        let start: i32 = b.at()
+        b.icon(glyph.PENCIL, mobile.render.TONE_SUBTLE)
+        b.say(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PLACED_BY)
+        b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    }
+    if row.review is .Some(found) {
+        b.block(false)
+        review(mut b, found)
+    }
+    if row.background_job is .Some(started) {
+        b.block(false)
+        job(mut b, started, c)
+    }
+    if row.need is .Some(asked) {
+        b.block(false)
+        need(mut b, asked)
+    }
+    documents(mut b, row)
+}
+
+/// One line of the agent's reasoning: the latest paragraph's start, which is what it is thinking about now.
+fn thinking_line(mut b: mobile.render.Builder, thinking: str) {
+    let latest: str = if (try thinking.rfind("\n\n")) is .Ok(at) { "${thinking[at + 2..]}" } else { "$thinking" }
+    let start: i32 = b.at()
+    let line: str = latest.replace("\n", " ")
+    b.push(cut(trimmed(line), THINKING_CHARS))
+    b.span(start, b.at(), mobile.render.SPAN_THINKING, 0)
+}
+
+/// The whole of a reasoning, hung under the line that opened it.
+fn thinking_whole(mut b: mobile.render.Builder, thinking: str, indent: i32) {
+    b.line()
+    let start: i32 = b.at()
+    b.push(trimmed(thinking))
+    b.span(start, b.at(), mobile.render.SPAN_THINKING, 0)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.span(start, b.at(), mobile.render.SPAN_INDENT, indent)
+}
+
+/// `at` (epoch milliseconds) as the wall clock's minute, `15:45`, at the phone's offset from UTC.
+fn clock(mut b: mobile.render.Builder, at: i64, offset_minutes: i32) {
+    let of_day: i64 = (minute_of(at) + offset_minutes.to_i64()).rem_floor(24 * 60)
+    b.number(of_day / 60)
+    b.push(if of_day % 60 < 10 { ":0" } else { ":" })
+    b.number(of_day % 60)
+}
+
+/// The minute an instant is in, since the epoch.
+fn minute_of(at: i64) -> i64 { at.div_floor(60_000) }
+
+/// A span of seconds as the web says one (`formatElapsed`): its two largest units, `12m 8s`, `3h`, `2d 4h`.
+fn elapsed(mut b: mobile.render.Builder, seconds: f64) {
+    let left: i64 = if seconds > 0.0 { seconds.floor().to_i64() } else { 0 }
+    let said: u64 = 0
+    for (unit, size) in [("d", 86_400i64), ("h", 3_600), ("m", 60), ("s", 1)] {
+        let amount: i64 = left / size
+        left %= size
+        if amount == 0 {
+            if said == 0 { continue }
+            break
+        }
+        if said == 1 { b.push(" ") }
+        b.number(amount)
+        b.push(unit)
+        said += 1
+        if said == 2 { break }
+    }
+    if said == 0 { b.push("0s") }
+}
+
+/// A code-faced piece: a path, a command.
+fn mono(mut b: mobile.render.Builder, text: str) { b.styled(text, mobile.render.SPAN_MONO, 0) }
+
+/// The mark at the end of a line that opens: pointing up while it is open.
+fn chevron(mut b: mobile.render.Builder, open: bool) {
+    b.icon(if open { glyph.CHEVRON_UP } else { glyph.CHEVRON_DOWN }, mobile.render.TONE_SUBTLE)
+    b.trim_space()
+}
+
+/// The mark before a line that opens in place.
+fn opener(mut b: mobile.render.Builder, open: bool) {
+    b.icon(if open { glyph.CHEVRON_DOWN } else { glyph.CHEVRON_RIGHT }, mobile.render.TONE_SUBTLE)
+}
+
+/// Everything from `start` on opens or folds part `part`.
+fn folds(mut b: mobile.render.Builder, start: i32, part: u32) {
+    b.span(start, b.at(), mobile.render.SPAN_PRESS, mobile.render.press(mobile.render.ACT_FOLD, (part & 0xffff).to_i32()))
+}
+
+/// Everything from `start` on goes to `target`: a web address, `file:<path>`, or `agent:<id>`.
+fn goes_to(mut b: mobile.render.Builder, start: i32, move target: str) {
+    let n: i32 = b.target(move target)
+    b.span(start, b.at(), mobile.render.SPAN_PRESS, mobile.render.press(mobile.render.ACT_TARGET, n))
+}
+
+/// Everything from `start` on stands at the far edge of its line, in `tone`.
+fn far_edge(mut b: mobile.render.Builder, start: i32, tone: i32) {
+    b.span(start, b.at(), mobile.render.SPAN_END, 0)
+    b.span(start, b.at(), mobile.render.SPAN_TONE, tone)
+}
+
+fn titled(mut b: mobile.render.Builder, title: str) { b.styled(title, mobile.render.SPAN_TITLE, 0) }
+
+/// A page row's page id: the web shows it full-screen at `/agents/<id>/pages/<page_id>`, always its latest drawing.
+fn page_id_of(row: mobile.wire.TranscriptRow) -> Option<view str> {
+    mobile.wire.text_in(mobile.wire.held(row.page)?, "id")
+}
+
+/// A muted count of `n` calls, `+3 calls`, cut from a delegation's depth.
+fn more(mut b: mobile.render.Builder, hidden: i64) { b.count(mobile.words.CHAT_CHAT_TOOL_CARD_MORE, hidden) }

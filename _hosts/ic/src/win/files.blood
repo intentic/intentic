@@ -1,0 +1,160 @@
+/// What Windows knows and does with drives and the files on them that [[std.sys.Fs]] does not carry.
+///
+/// The calls are private to this file, which hands out plain values. They link on Windows alone: every one sits behind
+/// a branch on the system, and elsewhere the answer is that nothing was said or done.
+namespace ic.win
+
+pub shareable extern service Files {
+    priv fn free_space(@ptr dir: [u16], mut available: u64, mut total: u64, mut free: u64) -> i32 = "GetDiskFreeSpaceExW";
+    priv fn compressed_size(@ptr path: [u16], mut high: u32) -> u32 = "GetCompressedFileSizeW";
+    priv fn attributes(@ptr path: [u16]) -> u32 = "GetFileAttributesW";
+    priv fn create_link(@ptr at: [u16], @ptr target: [u16], flags: u32) -> u8 = "CreateSymbolicLinkW";
+    priv fn open(
+        @ptr path: [u16], access: u32, share: u32, security: u64, disposition: u32, flags: u32, template: u64,
+    ) -> u64 = "CreateFileW";
+    priv fn close(handle: u64) -> i32 = "CloseHandle";
+    priv fn open_process(access: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess";
+    priv fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess";
+    priv fn remove_directory(@ptr path: [u16]) -> i32 = "RemoveDirectoryW";
+    priv fn system_folder(@ptr mut into: [u16], units: u32) -> u32 = "GetSystemDirectoryW";
+    priv fn module_path(module: u64, @ptr mut into: [u16], units: u32) -> u32 = "GetModuleFileNameW";
+    priv fn set_last_error(code: u32) = "SetLastError";
+    priv fn last_error() -> u32 = "GetLastError";
+}
+
+/// `text` as Windows takes it: UTF-16 with a zero at its end.
+pub fn wide(text: str) -> Vec<u16> {
+    let units = std.utf16.utf8_to_utf16(text)
+    units.push(0)
+    units
+}
+
+/// The room on a drive, in bytes.
+@derive(Copy, Eq, Show)
+pub struct Room {
+    /// What this account may still write.
+    available: u64
+    total: u64
+}
+
+/// The room on the drive that holds `dir`.
+pub fn drive_room(dir: str) -> Option<Room> needs { Files } {
+    if !(std.os.target() is .Windows) { return .None }
+    let available = 0u64
+    let total = 0u64
+    let free = 0u64
+    if Files.free_space(wide(dir), mut available, mut total, mut free) == 0 { return .None }
+    .Some(Room { available, total })
+}
+
+const INVALID_FILE_SIZE: u32 = 0xffff_ffff
+
+/// What a file takes on its drive: its allocated clusters. A sparse file's length counts its holes, and this does not.
+pub fn allocated_bytes(path: str) -> Option<u64> needs { Files } {
+    if !(std.os.target() is .Windows) { return .None }
+    let high = 0u32
+    // A low word of INVALID_FILE_SIZE is also a real size, so the error is cleared first and only a set one is a
+    // failure.
+    Files.set_last_error(0)
+    let low = Files.compressed_size(wide(path), mut high)
+    if low == INVALID_FILE_SIZE && Files.last_error() != 0 { return .None }
+    .Some(high.to_u64() << 32 | low.to_u64())
+}
+
+const INVALID_ATTRIBUTES: u32 = 0xffff_ffff
+const SPARSE_FILE: u32 = 0x200
+
+/// Whether a file is sparse: one that hands the blocks a trim frees back to its drive at once.
+pub fn is_sparse(path: str) -> Option<bool> needs { Files } {
+    if !(std.os.target() is .Windows) { return .None }
+    let found = Files.attributes(wide(path))
+    if found == INVALID_ATTRIBUTES { .None } else { .Some(found & SPARSE_FILE != 0) }
+}
+
+const LINK_TO_FOLDER: u32 = 1
+/// Without it a link takes an administrator, even where developer mode allows everyone.
+const LINK_UNPRIVILEGED: u32 = 2
+
+/// Makes a symbolic link at `at` that leads to `target`. False where this account may not.
+pub fn link(target: str, at: str, folder: bool) -> bool needs { Files } {
+    if !(std.os.target() is .Windows) { return false }
+    let kind = if folder { LINK_TO_FOLDER } else { 0 }
+    Files.create_link(wide(at), wide(target), kind | LINK_UNPRIVILEGED) != 0
+}
+
+/// The longest path Windows makes, in its own units.
+const LONGEST_PATH: u64 = 32768
+
+/// Windows' folder of its own programs (`C:\Windows\System32`), as Windows says it: an environment variable is
+/// whoever's who set it.
+pub fn system_folder() -> Option<str> needs { Files } {
+    if !(std.os.target() is .Windows) { return .None }
+    let units = std.Vec.filled<u16>(LONGEST_PATH, 0)
+    let size = Files.system_folder(mut units, LONGEST_PATH.to_u32()).to_u64()
+    if size == 0 || size >= LONGEST_PATH { return .None }
+    .Some(std.utf16.utf16_to_utf8_lossy(units[..size]))
+}
+
+/// Removes a folder that has nothing in it, and leaves any other.
+pub fn remove_empty_folder(path: str) needs { Files } {
+    if std.os.target() is .Windows { let _ = Files.remove_directory(wide(path)) }
+}
+
+const GENERIC_READ: u32 = 0x8000_0000
+const GENERIC_READ_WRITE: u32 = 0xc000_0000
+const SHARE_READ: u32 = 1
+const SHARE_READ_WRITE: u32 = 3
+const OPEN_EXISTING: u32 = 3
+const INVALID_HANDLE: u64 = 0xffff_ffff_ffff_ffff
+
+/// Whether `path` opens for this process alone: nobody else has it open.
+pub fn opens_alone(path: str) -> bool needs { Files } {
+    if !(std.os.target() is .Windows) { return false }
+    let handle = Files.open(wide(path), GENERIC_READ_WRITE, 0, 0, OPEN_EXISTING, 0, 0)
+    if handle == INVALID_HANDLE { return false }
+    let _ = Files.close(handle)
+    true
+}
+
+/// A file nobody can rename or delete, nor write unless [[pin]] let them, until [[Pin.release]].
+pub linear struct Pin { handle: u64 }
+
+/// Holds the file at `path` where it is. `.None` when it could not be opened so, and anywhere but on Windows.
+pub fn pin(path: str, writable: bool) -> Option<Pin> needs { Files } {
+    if !(std.os.target() is .Windows) { return .None }
+    let share = if writable { SHARE_READ_WRITE } else { SHARE_READ }
+    let handle = Files.open(wide(path), GENERIC_READ, share, 0, OPEN_EXISTING, 0, 0)
+    if handle == INVALID_HANDLE { .None } else { .Some(Pin { handle }) }
+}
+
+pub fn Pin.release(move p: Pin) needs { Files } {
+    let Pin { handle } = move p
+    if std.os.target() is .Windows { let _ = Files.close(handle) }
+}
+
+/// Where the program that is running is.
+pub fn this_program() -> Option<str> needs { Files } {
+    if !(std.os.target() is .Windows) { return .None }
+    let units = std.Vec.filled<u16>(LONGEST_PATH, 0)
+    let size = Files.module_path(0, mut units, LONGEST_PATH.to_u32()).to_u64()
+    if size == 0 || size >= LONGEST_PATH { return .None }
+    .Some(std.utf16.utf16_to_utf8_lossy(units[..size]))
+}
+
+const QUERY_LIMITED: u32 = 0x1000
+const ERROR_INVALID_PARAMETER: u32 = 87
+/// What Windows says is the exit code of a process that has not ended.
+const STILL_ACTIVE: u32 = 259
+
+/// Whether a process with this id lives. Only a plain "there is no such process" is a no: one this account may not look
+/// at is one that is there.
+pub fn process_alive(pid: u32) -> bool needs { Files } {
+    if !(std.os.target() is .Windows) { return true }
+    Files.set_last_error(0)
+    let process = Files.open_process(QUERY_LIMITED, 0, pid)
+    if process == 0 { return Files.last_error() != ERROR_INVALID_PARAMETER }
+    let code = 0u32
+    let said = Files.exit_code(process, mut code)
+    let _ = Files.close(process)
+    said == 0 || code == STILL_ACTIVE
+}

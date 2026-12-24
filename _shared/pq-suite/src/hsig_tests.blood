@@ -1,0 +1,28 @@
+namespace pq_suite.hsig
+
+priv fn refused(domain: str) -> bool { (try signed_bytes(domain, "x")).is_err() }
+
+test "domains are lowercase words" {
+    assert signed_bytes("ticket", "x")? == std.bytes.of_str("intentic-sig/1 ticket\nx")
+    assert signed_bytes("a:b/c.d_e-9", "")? == std.bytes.of_str("intentic-sig/1 a:b/c.d_e-9\n")
+    assert refused("grant\nforged") && refused("Grant") && refused("") && refused("-grant") && refused("gr\u{e4}nt")
+    let longest = std.text.repeat("a", 100)
+    assert !refused(longest) && refused("${longest}a")
+}
+
+test "malformed inputs verify nothing" {
+    provide { awslc.Native } {
+        let sig: Vec<u8> = Vec.filled(SIG_BYTES, 0)
+        let public: Vec<u8> = Vec.filled(PUBLIC_BYTES, 0)
+        assert !verify("grant", "m", sig[1..], public)
+        assert !verify("grant", "m", sig, public[1..])
+        assert !verify("grant", "m", sig, public)
+        assert !verify("Grant", "m", sig, public)
+        let root_sig: Vec<u8> = Vec.filled(pq_suite.hsig_root.SIG_BYTES, 0)
+        let root_public: Vec<u8> = Vec.filled(pq_suite.hsig_root.PUBLIC_BYTES + 1, 0)
+        assert !pq_suite.hsig_root.verify("release", "m", root_sig[1..], root_public[1..])
+        assert !pq_suite.hsig_root.verify("release", "m", root_sig, root_public)
+        assert !pq_suite.hsig_root.verify("Release", "m", root_sig, root_public[1..])
+        assert !pq_suite.hsig_root.verify("release", "m", root_sig, root_public[1..])
+    }
+}

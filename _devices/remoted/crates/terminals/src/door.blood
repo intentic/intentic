@@ -1,0 +1,25 @@
+/// How a thread of a C shim wakes an event loop on Windows, whose loops wait for sockets and nothing else: it sends a
+/// datagram to a port of this computer that the loop watches. Any program here can send one too, and wakes a loop that
+/// finds nothing to do.
+namespace terminals
+
+/// A port on 127.0.0.1 to be watched for reading.
+pub fn open_door() -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let door: std.os.Fd = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+    let made = try std.sys.Net.set_nonblocking(door, true)
+    if made is .Err(why) {
+        std.sys.Net.close_quiet(move door)
+        fail why
+    }
+    door
+}
+
+/// Takes what was sent. This goes before what there is to do is looked at, so nothing said in between is lost.
+pub fn empty_door(door: std.os.Fd) needs { std.sys.Net } {
+    let sink: std.bytes.Bytes = std.bytes.Bytes.new()
+    // One or two lie there. With more, the loop is woken again.
+    for _ in 0..16 {
+        sink.clear()
+        if (try std.sys.Net.recv_from(door, mut sink, 16)).is_err() { return }
+    }
+}

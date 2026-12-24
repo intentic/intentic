@@ -1,0 +1,122 @@
+/// What there is to hear: every connected output and microphone, the default ones' names, and the programs that have sound on
+/// the default output.
+namespace cast.win.sounds
+
+@derive(Copy, Eq, Show)
+pub enum Flow {
+    /// An output: speakers, headphones.
+    Render
+    /// An input: a microphone.
+    Capture
+}
+
+/// What a device with no name of its own is called.
+priv fn Flow.unnamed(f: Flow) -> str {
+    match f {
+        .Render => "Speakers",
+        .Capture => "Microphone",
+    }
+}
+
+@derive(Eq, Show)
+pub struct Endpoint {
+    /// Windows' own id for it (`{0.0.1.00000000}.{…}`), stable across restarts: what [[cast.win.sound.Heard]] names a device by.
+    pub id: str
+    /// Its name (`Microphone Array (Realtek(R) Audio)`).
+    pub label: str
+    pub is_default: bool
+}
+
+/// One session of the default output that has not ended.
+@derive(Eq, Show)
+pub struct Session { pub pid: u32, pub name: str, pub is_active: bool }
+
+@derive(Eq, Show)
+pub enum Program {
+    Gone
+    /// Windows will not say (a protected process).
+    Unknown
+    Is { path: str, description: str }
+}
+
+pub shareable service Devices {
+    /// The active ones (plugged in and enabled), in Windows' order.
+    fn endpoints(flow: Flow) -> Vec<Endpoint>;
+    /// The default one's name, empty when it has none; None when there is no such device.
+    fn default_name(flow: Flow) -> Option<str>;
+    fn sessions() -> Vec<Session>;
+    fn program(pid: u32) -> Program;
+}
+
+/// The default device's own name (`Speakers (Realtek(R) Audio)`), or None when the computer has no such device.
+pub fn default_label(flow: Flow) -> Option<str> needs { Devices } {
+    match Devices.default_name(flow) {
+        .Some(name) => .Some(if name.is_empty() { flow.unnamed() } else { name }),
+        .None => .None,
+    }
+}
+
+/// Every active device of `flow`; empty when there is none.
+pub fn endpoints(flow: Flow) -> Vec<Endpoint> needs { Devices } {
+    [Endpoint { label: if e.label.is_empty() { flow.unnamed() } else { e.label.clone() }, ..e.clone() }
+        for e in Devices.endpoints(flow)]
+}
+
+/// One program with sound on the default output.
+@derive(Eq, Show)
+pub struct Playing {
+    pub pid: u32
+    /// Its executable's file name (`Teams.exe`); empty where Windows will not say.
+    pub process: str
+    /// The session's own name, else the executable's description (`Microsoft Teams`), else its file name.
+    pub display_name: str
+    /// Whether any of its sessions plays now.
+    pub is_active: bool
+}
+
+/// The programs with sound on the default output, by pid: every one that opened a stream there, playing or not. The system
+/// sounds (pid 0) are left out, and so is a program that has exited, which Windows keeps listing a while.
+pub fn playing() -> Vec<Playing> needs { Devices } {
+    let found: Vec<Playing> = []
+    for s in Devices.sessions() {
+        if s.pid == 0 { continue }
+        // `@%SystemRoot%\…,-202` is where a name is kept, not a name.
+        let name: str = if s.name.starts_with("@") { "" } else { s.name.clone() }
+        match found.find_index({ p => p.pid == s.pid }) {
+            .Some(at) => {
+                found[at].is_active = found[at].is_active || s.is_active
+                if found[at].display_name.is_empty() { found[at].display_name = name }
+            },
+            .None => found.push(Playing { pid: s.pid, process: "", display_name: name, is_active: s.is_active }),
+        }
+    }
+    found.sort_by_key({ p => p.pid })
+    let out: Vec<Playing> = []
+    for p in found {
+        let (process, described) = match Devices.program(p.pid) {
+            .Gone => continue,
+            .Unknown => ("", ""),
+            .Is { path, description } => (file_name(path), description.trim().clone()),
+        }
+        let display_name: str = if !p.display_name.is_empty() {
+            p.display_name.clone()
+        } else if !described.is_empty() {
+            described
+        } else if !process.is_empty() {
+            process.clone()
+        } else {
+            "process ${p.pid}"
+        }
+        out.push(Playing { pid: p.pid, process, display_name, is_active: p.is_active })
+    }
+    out
+}
+
+priv fn file_name(path: str) -> str {
+    let start: u64 = 0
+    for i in 0..path.len() {
+        let b: u8 = path.byte(i)
+        if b == '\\' || b == '/' { start = i + 1 }
+    }
+    path[start..path.len()].clone()
+}

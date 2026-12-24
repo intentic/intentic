@@ -1,0 +1,105 @@
+/// One monitor put together for the engine's pipeline: the encoder its tests chose, the capture that fills frames where that
+/// encoder reads them, input mapped onto the monitor's place on the virtual desktop, and the clipboard. What remoted's Windows
+/// platform and the `serve` program both run, any number of them at once.
+namespace cast.win.screen
+
+const MS: u64 = 1_000_000
+
+/// How often ups that Windows refused are tried again.
+priv const SETTLE_EVERY: u64 = 250 * MS
+/// How long letting go of what viewers hold may take at the end.
+priv const LET_GO_WITHIN: u64 = 2_000 * MS
+
+/// A monitor and how it will be sent.
+pub struct Ready {
+    pub display: cast.win.displays.Display
+    pub choice: cast.win.select.Choice
+    /// What the pipeline runs with.
+    pub video: cast.video.VideoConfig
+}
+
+/// Finds monitor `id` and picks its encoder, starting from `base` (the frame rate, the quality, the bitrate's range).
+pub fn prepare(id: str, base: cast.video.VideoConfig, settings: cast.win.select.Settings) -> Ready
+    needs {
+        cast.win.select.Tested, cast.win.displays.Displays, cast.win.gpu.Gpus, cast.win.mft.Transform, cast.nvenc.Driver,
+        cast.win.words.Words, std.sys.Clock, std.Log,
+    } fails { cast.win.bell.Failed } {
+    let found: Option<cast.win.displays.Display> = cast.win.displays.find(id)
+    let .Some(display) = found else { fail cast.win.bell.Failed { why: "no monitor $id on this computer" } }
+    let choice: cast.win.select.Choice = cast.win.select.choose(display, settings)
+    for (what, why) in choice.passed_over { std.Log.info("${display.name}: $what passed over ($why)") }
+    std.Log.info("${display.name}: encoded with ${choice.label}")
+    let video: cast.video.VideoConfig = cast.video.VideoConfig { encoders: choice.kinds.clone(), ..base.clone() }
+    // A hardware encoder is one engine, and no picture is striped for it; openh264 gets threads of its own.
+    if choice.luid is .None { video.threads = std.num.max(video.threads, 2u32) }
+    Ready { display: display.clone(), choice, video }
+}
+
+/// Shows it to `hub`'s viewers on the caller's task until the hub is stopped, and stops it when it ends for another reason.
+/// `poller` is the one `Hub.new` was given, and viewers' input comes through `input`. How the picture is made goes to
+/// [[cast.win.session.Status]].
+pub fn show(ready: Ready, settings: cast.win.select.Settings, hub: cast.hub.Hub, input: cast.input.Input,
+    mut poller: std.sys.Poller)
+    needs {
+        cast.win.duplicate.Duplication, cast.win.displays.Displays, cast.win.session.Desk, cast.win.session.Status,
+        cast.win.placeholder.Painter, cast.win.gdi.Shots, cast.win.gpu.Gpus, cast.win.helper.Helper, cast.win.words.Words,
+        cast.win.input.Keyboard, cast.win.clipboard.Board, cast.win.mft.Transform, cast.nvenc.Driver, cast.openh264.Native,
+        cast.convert.Convert, std.tasks.Tasks, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log,
+    } fails { cast.video.VideoError } {
+    let ended: std.Result<(), cast.video.VideoError> = .Ok(())
+    provide {
+        cast.win.place.Place.Kept, cast.win.clipboard.Clipboard.Live, cast.win.monitor.Viewers.Of(hub),
+        cast.win.gpu.Bench.On(ready.choice.luid), cast.encoder.Encoders.Nothing,
+    } {
+        provide { cast.win.select.OnBench, cast.openh264.Encoder } {
+            provide { cast.nvenc.TextureEncoder(settings.nvenc) } {
+                provide { cast.win.mft.Encoder(settings.mf, ready.choice.adapter), cast.win.input.Typist } {
+                    provide { cast.win.helper.Forward(ready.display.id) } {
+                        provide { cast.win.monitor.Monitor(monitor_options(ready, settings)) } {
+                            // Input that comes before the capture has found the monitor lands on it all the same.
+                            cast.win.place.Place.put(
+                                cast.win.place.Geometry.of(ready.display.rect), ready.display.scale)
+                            ended = try pipeline(ready.video, hub, input, mut poller)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ended?
+}
+
+priv fn monitor_options(ready: Ready, settings: cast.win.select.Settings) -> cast.win.monitor.Options {
+    cast.win.monitor.Options { id: ready.display.id.clone(), gdi: settings.gdi }
+}
+
+/// The pipeline, with viewers' input and the clipboard beside it.
+priv fn pipeline(video: cast.video.VideoConfig, hub: cast.hub.Hub, input: cast.input.Input, mut poller: std.sys.Poller)
+    needs {
+        cast.capture.Screen, cast.encoder.Encoders, cast.input.InputSink, cast.win.input.Owed, cast.win.clipboard.Board,
+        cast.win.clipboard.Clipboard, std.tasks.Tasks, std.sys.Clock, std.sys.Net, std.sys.Poll, std.Log,
+    } fails { cast.video.VideoError } {
+    let ends: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    let how: std.Result<(), cast.video.VideoError> = .Ok(())
+    scope {
+        let typing = fork { input.run() }
+        let copying = fork { cast.win.clipboard.run(hub) }
+        let settling = fork { settle_until(ends) }
+        how = try cast.video.run(video, hub, mut poller)
+        // The tasks beside it end with the hub, whatever ended the picture.
+        hub.stop()
+        let _ = input.shutdown(LET_GO_WITHIN)
+        ends.notify_all()
+        typing.join_ok()
+        copying.join_ok()
+        settling.join_ok()
+    }
+    ends.close()
+    how?
+}
+
+/// Tries refused ups again until `ends`, and once more then.
+priv fn settle_until(ends: std.sync.WaitFlag) needs { cast.win.input.Owed } {
+    while !ends.wait_timeout(SETTLE_EVERY) { let _ = cast.win.input.Owed.settle() }
+    let _ = cast.win.input.Owed.settle()
+}

@@ -1,0 +1,122 @@
+/// The two ends' words to each other, once each has proved who it is.
+namespace ic.sandbox.device_move
+
+/// What a move's bytes cross and what the ends of it stand on.
+bundle Crossing = {
+    awslc.Native,
+    ic.docker.Cli,
+    ic.ui.Screen,
+    std.sys.Clock,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Net,
+    std.sys.Poll,
+    std.tasks.Tasks,
+}
+
+/// An agreed connection. [[Line.close]] ends it.
+linear struct Line {
+    connection: wire.Connection
+    priv session: wire.Session
+    /// What was read before the line was handed over: the record that proved the other end is who it says.
+    priv early: Vec<wire.Record> = []
+}
+
+fn Line.of(move connection: wire.Connection, move session: wire.Session) -> Line { Line { connection, session } }
+
+/// Reads `record` first.
+fn Line.first_reads(mut line: Line, move record: wire.Record) { line.early.push(record) }
+
+fn Line.close(move line: Line) needs { std.sys.Net, std.sys.Poll } {
+    let Line { connection, session, .. } = move line
+    session.wipe()
+    connection.close()
+}
+
+/// The next record of the other end.
+fn Line.next(mut line: Line) -> wire.Record needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail } {
+    if line.early.len() > 0 {
+        let first = line.early.remove(0) ?? fail ic.Fail { said: "" }
+        return first
+    }
+    line.session.receive.next(mut line.connection)?
+}
+
+/// Seals and sends one record. A target that gives up says why and goes: when the record cannot be sent for that, its
+/// reason is this side's.
+fn Line.send(mut line: Line, kind: wire.Kind, payload: [u8])
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    let sent = try line.session.send.send(mut line.connection, kind, payload)
+    if sent is .Err(e) { fail line.given_up() ?? e.clone() }
+}
+
+fn Line.say(mut line: Line, kind: wire.Kind, what: std.json.Value)
+    needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail }
+{
+    line.send(kind, std.bytes.of_str(jsonx.encode(what)))?
+}
+
+/// The authenticated end of what this side sends.
+fn Line.end(mut line: Line) needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail } {
+    line.session.send.end(mut line.connection)?
+}
+
+/// Reads on after the source's end: it says that it has taken the verdict.
+fn Line.read_on(mut line: Line) { line.session.receive.read_on() }
+
+/// Nothing is due from the target while it is being sent to. When something has come all the same, it failed and says
+/// why, or it is gone; there is no point in sending on.
+fn Line.is_heard(mut line: Line) needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { ic.Fail } {
+    if !line.connection.is_waiting() { return }
+    if line.given_up() is .Some(stop) { fail stop.clone() }
+    fail ic.Fail { said: "the other computer went away." }
+}
+
+/// What the target gave as its reason, when it has said that it failed.
+fn Line.reason(mut line: Line) -> Option<str> needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    line.given_up().map({ move stop => stop.said })
+}
+
+/// Nothing more is said on this connection.
+fn Line.hang_up(mut line: Line) needs { std.sys.Net, std.sys.Poll } { line.connection.hang_up() }
+
+/// How long a target that has gone gets to be heard out.
+const LAST_WORD: std.time.Duration = std.time.seconds(10)
+
+/// The reason of a target that has said that it failed.
+priv fn Line.given_up(mut line: Line) -> Option<ic.Fail> needs { awslc.Native, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    if !line.connection.is_waiting() { return .None }
+    line.connection.read_wait = LAST_WORD
+    match (try line.next()) {
+        .Ok(record) => if record.kind is .Verdict && Verdict.read(record.payload) is .Failed { why } {
+            .Some(ic.Fail { said: why })
+        } else {
+            .Some(ic.Fail { said: "the other computer answered out of turn." })
+        },
+        .Err(_) => .None,
+    }
+}
+
+/// What became of the sandbox at the target.
+@derive(Eq, Show)
+enum Verdict {
+    Up { host: str },
+    Failed { why: str },
+}
+
+fn Verdict.read(payload: [u8]) -> Verdict {
+    let said = ic.json.parse(std.text.from_utf8_lossy(payload)) ?? .Null
+    if ic.json.flag(said, "/ok") == .Some(true) {
+        .Up { host: ic.json.text(said, "/host") ?? "the other computer" }
+    } else {
+        .Failed { why: ic.json.text(said, "/reason") ?? "the other computer did not say why" }
+    }
+}
+
+fn Verdict.said(verdict: Verdict) -> std.json.Value {
+    match verdict {
+        .Up { host } => ic.json.object([("ok", ic.json.bool(true)), ("host", ic.json.str(host))]),
+        .Failed { why } => ic.json.object([("ok", ic.json.bool(false)), ("reason", ic.json.str(why))]),
+    }
+}

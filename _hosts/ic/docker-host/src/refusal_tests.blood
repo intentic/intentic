@@ -1,0 +1,79 @@
+namespace docker_host.refusal
+
+// Docker's words, as the CLI prints them on the machines that produced each case.
+
+
+test "a docker desktop answering 500 is erroring" {
+    assert classify("request returned 500 Internal Server Error for API route and version http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.47/version, check if the server supports the requested API version") == Refusal.Erroring
+    assert classify("Error response from daemon: Docker Desktop is unable to start") == Refusal.Erroring
+    // Any 5xx the CLI reports, not only 500.
+    assert classify("request returned 502 Bad Gateway for API route") == Refusal.Erroring
+}
+
+test "a pipe or socket that refuses this account is denied" {
+    assert classify("error during connect: Get \"http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.51/version\": open //./pipe/dockerDesktopLinuxEngine: Access is denied.") == Refusal.Denied
+    assert classify("permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock") == Refusal.Denied
+}
+
+test "an error outranks a denial in the same words" {
+    assert classify("Error response from daemon: open /var/lib/docker/x: permission denied") == Refusal.Erroring
+}
+
+test "nothing listening and anything unrecognised read as down" {
+    assert classify("error during connect: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.") == Refusal.Down
+    assert classify("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?") == Refusal.Down
+    assert classify("") == Refusal.Down
+}
+
+test "the reading ignores case" {
+    assert classify("ACCESS IS DENIED") == Refusal.Denied
+    assert classify("500 INTERNAL SERVER ERROR") == Refusal.Erroring
+}
+
+// WHETHER ANY ENGINE WAS REACHED, read off a command's own output: the question a stopped download asks first.
+
+
+test "docker desktop gone from under a pull is unreachable" {
+    // Verbatim from the setup report a Windows PC sent on 2026-10-12, after Docker Desktop stopped mid-download.
+    assert unreachable("failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.")
+    // The same, from a CLI older than 28.
+    assert unreachable("error during connect: Head \"http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/_ping\": open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.")
+    assert unreachable(
+        "open //./pipe/docker_engine: The system cannot find the file specified."
+    )
+}
+
+test "a linux daemon that is not running is unreachable" {
+    assert unreachable("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
+    assert unreachable("failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory")
+    assert unreachable(
+        "dial unix /var/run/docker.sock: connect: connection refused"
+    )
+}
+
+test "intentic engine stopped is unreachable on its pipe and on its tls endpoint" {
+    assert unreachable("failed to connect to the docker API at npipe:////./pipe/intentic-engine.Ada; check if the path is correct and if the daemon is running: open //./pipe/intentic-engine.Ada: The system cannot find the file specified.")
+    assert unreachable("error during connect: Get \"https://127.0.0.1:2378/v1.47/images/create?fromImage=ghcr.io%2Fintentic%2Fsandbox&tag=stable\": dial tcp 127.0.0.1:2378: connectex: No connection could be made because the target machine actively refused it.")
+}
+
+test "a network that broke a download is not a missing engine" {
+    // The registry's own "connection refused" is dialled over TCP by the engine, which was reached.
+    for said in [
+        "failed to do request: Head \"https://ghcr.io/v2/intentic/sandbox/manifests/stable\": dial tcp 140.82.121.33:443: connect: connection refused",
+        "Error response from daemon: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host",
+        "read tcp 10.0.0.2:52344->140.82.121.33:443: read: connection reset by peer",
+        "error pulling image configuration: download failed after attempts=6: dial tcp: i/o timeout",
+        "unexpected EOF",
+        "",
+    ] {
+        assert !unreachable(said)
+    }
+}
+
+test "an engine that answered or refused this account was reached" {
+    assert !unreachable(
+        "error during connect: open //./pipe/docker_engine: Access is denied."
+    )
+    assert !unreachable("request returned 500 Internal Server Error for API route and version http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/v1.47/version, check if the server supports the requested API version")
+    assert !unreachable("permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock")
+}

@@ -1,0 +1,182 @@
+/// The board put together from where the daemon says each card belongs (`AgentSummary.board`): its lane, whose card it
+/// rides under, and what it asks of that card. The rules behind it are the daemon's (sandbox-contract's
+/// `models/board/places.ts`); the ones here answer only for a sandbox that sends none, and follow no change of theirs.
+namespace mobile.wire
+
+@derive(jsonx.Json, Eq, Copy)
+@jsonx.Json(rename_all: "lowercase")
+pub enum Lane {
+    Attention
+    Active
+    /// Also a lane this build does not know: drawn with the settled cards, rather than refusing the roster it came in.
+    @jsonx.Json(other: true) Finished
+}
+
+/// How the board draws a family (the web's `childFold.ts`): a child rides in the tray of the card at the top of what it
+/// rides under, and that card stands in the most urgent lane any of its riders ask for.
+@derive(Eq, Default)
+pub struct Fold {
+    /// The card each riding child is drawn under, by the child's id.
+    pub host: std.BTreeMap<str, str>
+    /// The riding children that call the reader through their host's card.
+    pub calls: std.BTreeSet<str>
+    /// The lane each host's family asks for, where its children lifted it from its own.
+    pub lane: std.BTreeMap<str, Lane>
+    /// For a card lifted into Attention: its children's newest call, which orders it there.
+    pub called_at: std.BTreeMap<str, i64>
+}
+
+/// The lane its own standing files it in.
+pub fn AgentSummary.lane(a: AgentSummary) -> Lane { if a.board is .Some(place) { place.lane } else { lane_by_rule(a) } }
+
+/// compat(daemon<1.468.0): AgentSummary.board. A port of the rules such a sandbox runs, as they stood when the phone got
+/// them: an automation's earlier runs keep cards of their own, and a session an orchestrator opened on its child's work
+/// calls the reader as that child's own would.
+priv fn lane_by_rule(a: AgentSummary) -> Lane {
+    if blocked(a) || a.status is .Awaiting | .Conflict { return .Attention }
+    // Settled from the press: a waved-away question and a land end in the lane they were pressed in.
+    if a.status is .Dismissing | .Landing { return .Finished }
+    // Each of these restarts by itself later, or is woken by the agents it started, so filing it Finished would announce as
+    // over work that resumes.
+    if a.turn_in_flight() || a.awaiting_wake == .Some(true) || a.next is .Some(_) || a.family_going() { return .Active }
+    .Finished
+}
+
+/// Activity since it was last opened, while no turn is running (a running one is news already).
+pub fn AgentSummary.unread(a: AgentSummary) -> bool {
+    !a.turn_in_flight() && a.updated_at.at > (a.seen_at ?? Millis { at: 0 }).at
+}
+
+/// The conversation that spawned this one, when one did.
+pub fn AgentSummary.parent(a: AgentSummary) -> Option<str> {
+    let .Some(by) = a.started_by else { return .None }
+    (try by.strip_prefix("agent:")).ok()
+}
+
+pub fn AgentSummary.turn_in_flight(a: AgentSummary) -> bool {
+    a.status is .Running | .Stopping | .Dismissing | .Resuming | .Landing
+}
+
+/// Producing something right now: in flight, and neither merging nor being ended by a press.
+pub fn AgentSummary.turn_working(a: AgentSummary) -> bool { a.status is .Running | .Resuming }
+
+/// Something below it is at work or will start by itself: a workflow run, or a subagent working.
+pub fn AgentSummary.family_going(a: AgentSummary) -> bool {
+    if a.script_runs is .Some(runs) && !runs.is_empty() { return true }
+    if a.subagents is .Some(count) { count.running > 0.0 } else { false }
+}
+
+pub fn AgentSummary.land_broken(a: AgentSummary) -> bool { a.land_failure is .Some(_) && !a.turn_in_flight() }
+
+/// Every armed watch is held by a job sitting at a prompt: nothing will wake it but a person.
+pub fn AgentSummary.held_by_prompt(a: AgentSummary) -> bool {
+    let .Some(watches) = a.watches else { return false }
+    if watches.is_empty() || a.turn_in_flight() { return false }
+    let .Some(jobs) = a.jobs else { return false }
+    for watch in watches {
+        let held: bool = false
+        for job in jobs {
+            if job.ended_at is .None && job.input_wait is .Some(_) && job.watch is .Some(id) && id == watch.id { held = true }
+        }
+        if !held { return false }
+    }
+    true
+}
+
+priv fn blocking_ending(a: AgentSummary) -> bool { a.status is .Error | .Interrupted | .Stopping | .Stopped }
+
+/// An ending nothing carries on (`next`): a dead end the reader owes a press. A Stop still unwinding rests here whatever
+/// waits behind it.
+priv fn dead_end(a: AgentSummary) -> bool { a.status is .Stopping || (blocking_ending(a) && a.next is .None) }
+
+priv fn blocked(a: AgentSummary) -> bool {
+    let ask: view AgentAttention = a.attention
+    ask.plan || ask.question || ask.permission || ask.capability || ask.conflict ||
+        ((ask.need == .Some(true) || ask.left_open == .Some(true)) && !(a.status is .Running)) || a.land_broken() ||
+        a.held_by_prompt() || dead_end(a)
+}
+
+pub fn AgentSummary.conflict_is_yours(a: AgentSummary) -> bool {
+    let .Some(causes) = a.conflict_causes else { return false }
+    !causes.is_empty() && causes.view_of().all { cause => cause == "workspace" }
+}
+
+priv fn only_owner_can_answer(a: AgentSummary) -> bool {
+    let ask: view AgentAttention = a.attention
+    ask.plan || ask.permission || ask.capability || ask.credential || ask.need == .Some(true) ||
+        (a.status is .Awaiting && !ask.question) ||
+        ((ask.conflict || a.status is .Conflict) && a.conflict_is_yours())
+}
+
+/// A child's stop its parent has moved past since: the family's history, no longer the reader's to answer.
+priv fn heard_by_parent(a: AgentSummary, parent_at: Millis) -> bool {
+    blocking_ending(a) && !(a.status is .Stopping) && a.next is .None && !a.attention.question && !a.attention.conflict &&
+        !a.land_broken() && a.updated_at.at < parent_at.at
+}
+
+/// compat(daemon<1.468.0): AgentSummary.board. What a child asks of its parent's card: Attention for what is the reader's
+/// to answer rather than its parent's; nothing where it keeps a card of its own, for a land owed or under way.
+priv fn asks_by_rule(a: AgentSummary, parent: AgentSummary) -> Option<Lane> {
+    if a.status is .Ready | .Landing { return .None }
+    let lane: Lane = a.lane()
+    let heard: bool = heard_by_parent(a, parent.updated_at)
+    let stopped_unheard: bool = lane is .Attention && !(parent.lane() is .Active) && !heard
+    if only_owner_can_answer(a) || stopped_unheard { return .Some(.Attention) }
+    if lane is .Finished || heard { .Some(.Finished) } else { .Some(.Active) }
+}
+
+priv fn urgency(lane: Lane) -> u8 {
+    match lane {
+        .Attention => 0,
+        .Active => 1,
+        .Finished => 2,
+    }
+}
+
+/// The card `a` rides under, by its place in the roster, and the lane it asks of it.
+priv fn ride_of(agents: [AgentSummary], places: std.BTreeMap<str, u64>, a: AgentSummary) -> Option<(u64, Lane)> {
+    // Words in its composer keep a card of its own, but for a fresh session's, which rides the work it was opened on.
+    if a.unsent_at is .Some(_) && a.fresh is .None { return .None }
+    if a.board is .Some(place) {
+        let .Some(ride) = place.rides else { return .None }
+        return .Some((places.get_cloned(ride.under)?, ride.asks))
+    }
+    let above: u64 = places.get_cloned(a.parent()?)?
+    .Some((above, asks_by_rule(a, agents[above])?))
+}
+
+pub fn fold(agents: [AgentSummary]) -> Fold {
+    let places: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    for i in 0..agents.len() { places.insert(agents[i].id.clone(), i) }
+    let all: Fold = std.Default.default<Fold>()
+    for a in agents {
+        let .Some((above, asks)) = ride_of(agents, places, a) else { continue }
+        // The card it is drawn on, walked with the path it came by so a loop in the records ends the walk.
+        let path: std.BTreeSet<str> = std.BTreeSet.new()
+        path.insert(a.id.clone())
+        path.insert(agents[above].id.clone())
+        let at: u64 = above
+        while ride_of(agents, places, agents[at]) is .Some((next, _)) {
+            if !path.insert(agents[next].id.clone()) { break }
+            at = next
+        }
+        let card: view AgentSummary = agents[at]
+        if asks is .Attention {
+            all.calls.insert(a.id.clone())
+            let called: i64 = all.called_at.get_cloned(card.id) ?? 0
+            all.called_at.insert(card.id.clone(), if a.updated_at.at > called { a.updated_at.at } else { called })
+        }
+        let lifted: Lane = all.lane.get_cloned(card.id) ?? card.lane()
+        all.lane.insert(card.id.clone(), if urgency(asks) < urgency(lifted) { asks } else { lifted })
+        all.host.insert(a.id.clone(), card.id.clone())
+    }
+    // A lane no child moved says nothing, and only a card lifted INTO Attention orders there by its children's call.
+    for id in all.lane.keys_cloned() {
+        let own: Lane = agents[places.get_cloned(id) ?? 0].lane()
+        if all.lane.get_cloned(id) == .Some(own) { all.lane.remove(id) }
+    }
+    for id in all.called_at.keys_cloned() {
+        if all.lane.get_cloned(id) != .Some(.Attention) { all.called_at.remove(id) }
+    }
+    all
+}

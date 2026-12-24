@@ -1,0 +1,90 @@
+/// `record`: one monitor sent as remoted sends it, to a viewer in this process. The stream goes to a file, and a line of JSON
+/// each second says what it cost.
+namespace cast.win.programs
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Second {
+    /// Processors this process kept busy.
+    cpu_cores: f64
+    encoder: str
+    captured: u64
+    encoded: u64
+    keyframes: u64
+    kbps: u64
+    encode_ms: f64
+    convert_ms: f64
+    via: str
+}
+
+fn record(args: [str]) -> u8 needs { Outside, Computer } {
+    let .Some(d) = monitor_option(args) else { return 2 }
+    let settings: cast.win.select.Settings = cast.win.select.Settings.of_environment()
+    provide { cast.win.session.Status.Kept(d.name) } {
+        let done: std.Result<(), cast.win.bell.Failed> = try recorded(args, d, settings)
+        if done is .Err(e) {
+            std.sys.Stdio.eprintln(e.why)
+            return 1
+        }
+    }
+    0
+}
+
+fn recorded(args: [str], d: cast.win.displays.Display, settings: cast.win.select.Settings)
+    needs { Outside, Computer, cast.win.session.Status } fails { cast.win.bell.Failed } {
+    let ready: cast.win.screen.Ready =
+        cast.win.screen.prepare(d.id, video_config(args), settings)?
+    let poller: std.sys.Poller = std.sys.Poll.open() catch { e => fail cast.win.bell.Failed { why: "no poller: ${e.kind}" } }
+    let hub: cast.hub.Hub = hub_for(mut poller, d.scale) catch { e => fail cast.win.bell.Failed { why: "no hub: ${e.kind}" } }
+    defer hub.release()
+    let input: cast.input.Input = cast.input.Input.new()
+    defer input.release()
+    let how: std.Result<(), cast.video.VideoError> = .Ok(())
+    scope {
+        let watching = fork {
+            keep(hub, number(args, "--seconds", 10), option(args, "--out") ?? "cast-win.h264")
+            hub.stop()
+        }
+        how = try cast.win.screen.show(ready, settings, hub, input, mut poller)
+        watching.join_ok()
+    }
+    if how is .Err(e) { fail cast.win.bell.Failed { why: e.why() } }
+}
+
+fn keep(hub: cast.hub.Hub, seconds: u64, file: str)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, cast.win.session.Desk, cast.win.session.Status } {
+    let opened: std.Result<std.os.Fd, std.sys.IoError> = try std.sys.Fs.open(file, .Truncate)
+    let to: std.os.Fd = match move opened {
+        .Ok(fd) => move fd,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("$file: ${e.kind}")
+            return
+        },
+    }
+    let a: Audience = Audience.new(hub)
+    let ends: u64 = std.sys.Clock.now() + seconds * 1_000 * MS
+    let tick: u64 = std.sys.Clock.now() + 1_000 * MS
+    let was: cast.hub.Counts = std.Default.default<cast.hub.Counts>()
+    let used: f64 = cast.win.session.Desk.cpu_seconds()
+    while std.sys.Clock.now() < ends && !hub.is_stopped() {
+        if a.next(hub, 50 * MS) is .Some(.Picture { bytes, .. }) {
+            let _ = (try std.sys.Fs.write_all(to, bytes)).is_ok()
+        }
+        if std.sys.Clock.now() < tick { continue }
+        tick += 1_000 * MS
+        let is: cast.hub.Counts = hub.counts.with({ mut c => c.clone() })
+        let cpu: f64 = cast.win.session.Desk.cpu_seconds()
+        let coded: u64 = std.num.max(is.encoded - was.encoded, 1u64)
+        say(jsonx.encode(Second {
+            cpu_cores: cpu - used, encoder: hub.picture().encoder, captured: is.captured - was.captured,
+            encoded: is.encoded - was.encoded, keyframes: is.keyframes - was.keyframes, kbps: (is.bytes - was.bytes) / 125,
+            encode_ms: ms((is.encode_us - was.encode_us) * 1_000 / coded),
+            convert_ms: ms((is.convert_us - was.convert_us) * 1_000 / coded),
+            via: made_by(),
+        }))
+        was = is
+        used = cpu
+    }
+    a.leave(hub)
+    let _ = (try std.sys.Fs.close(move to)).is_ok()
+}

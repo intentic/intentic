@@ -1,0 +1,258 @@
+/// The parts that are Windows' own, on Windows alone and as an ordinary user: pipes, access lists, tokens and processes.
+namespace remoted.service.windows
+
+priv bundle Tried = { Native, terminals.Native, std.sys.Clock }
+
+/// Tells each pipe what is its own until that is done. False when it takes longer than any of this should.
+priv fn turn_until(port: Port, mut a: Pipe, mut b: Pipe, is_done: |Pipe, Pipe| -> bool) -> bool needs { Tried } {
+    let until: Option<u64> = .Some(std.sys.Clock.now() + seconds(20))
+    while !is_done(a, b) {
+        a.read_on()
+        b.read_on()
+        let .Some(told) = port.wait(until) else { return false }
+        if told.key == 1 { a.hear(told) } else { b.hear(told) }
+    }
+    true
+}
+
+/// A server's end is read only once someone is at the other.
+priv fn has_joined(port: Port) -> bool needs { Tried } {
+    port.wait(.Some(std.sys.Clock.now() + seconds(20))) is .Some(word) && word.key == 1 && word.what == JOINED && word.code == 0
+}
+
+priv fn is_wine() -> bool needs { Native, std.sys.Fs } {
+    (try std.sys.Fs.exists("${(try known_folder(.System)).ok() ?? ""}\\winecfg.exe")).ok() == .Some(true)
+}
+
+test "on Windows a pipe's two ends know each other and hear each other out" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native, terminals.Native } {
+        let port: Port = Port.open()?
+        defer Port.close(move port)
+        let name: str = "\\\\.\\pipe\\intentic-remoted-test-${std.sys.Process.pid()}"
+        assert !is_served(name)
+        let server: Pipe = Pipe.serve(port, 1, name, owner_only()?, true)?
+        defer Pipe.close(move server)
+        assert is_served(name)
+        // Another that wants to be the first is told so. Wine lets it.
+        let again = try Pipe.serve(port, 9, name, owner_only()?, true)
+        let refused: bool = match move again { .Err(_) => true, .Ok(other) => { other.close(); false } }
+        assert refused || is_wine()
+        server.accept()?
+        let client: Pipe = Pipe.join(port, 2, name, 1000)?
+        defer Pipe.close(move client)
+        assert has_joined(port)
+        assert server.peer() == .Some(std.sys.Process.pid()) && client.peer() == .Some(std.sys.Process.pid())
+        // Wine names a group.
+        assert client.owner() == .Some(own_user()?) || client.owner() == .Some("S-1-5-32-544") || is_wine()
+        // More than one read or write moves, both ways at once.
+        server.most = MESSAGE_MOST
+        client.most = MESSAGE_MOST
+        let long: str = std.text.repeat("0123456789abcdef", 40_000)
+        server.send(long)
+        client.send(long)
+        client.send("{}")
+        assert turn_until(port, mut server, mut client, |a: Pipe, b: Pipe| a.inbox.len() >= long.len() + 10 && b.inbox.len() >= long.len() + 4)
+        assert server.next() == .Some(std.bytes.of_str(long)) && server.next() == .Some(std.bytes.of_str("{}")) && server.next() is .None
+        assert client.next() == .Some(std.bytes.of_str(long)) && server.unsent() == 0
+        // A message no message may be as long as ends it.
+        client.put([255, 255, 255, 255, 0])
+        assert turn_until(port, mut server, mut client, |a: Pipe, _b: Pipe| a.inbox.len() >= 5)
+        assert server.next() is .None && server.over == .Some("a message of 4294967295 bytes is too large")
+    }
+}
+
+test "on Windows the end of one side is told to the other, after what it said" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native, terminals.Native } {
+        let port: Port = Port.open()?
+        defer Port.close(move port)
+        let name: str = "\\\\.\\pipe\\intentic-remoted-test-end-${std.sys.Process.pid()}"
+        let server: Pipe = Pipe.serve(port, 1, name, owner_only()?, true)?
+        defer Pipe.close(move server)
+        server.accept()?
+        let client: Pipe = Pipe.join(port, 2, name, 1000)?
+        let is_joined: bool = has_joined(port)
+        client.send("bye")
+        // Its write is told before it goes.
+        let is_sent: bool = turn_until(port, mut server, mut client, |a: Pipe, b: Pipe| b.unsent() == 0 && !a.inbox.is_empty())
+        client.close()
+        assert is_joined && is_sent && server.next() == .Some(std.bytes.of_str("bye"))
+        let until: u64 = std.sys.Clock.now() + seconds(20)
+        while server.over is .None && std.sys.Clock.now() < until {
+            server.read_on()
+            if port.wait(.Some(until)) is .Some(told) && told.key == 1 { server.hear(told) }
+        }
+        assert server.over is .Some(_)
+    }
+}
+
+test "on Windows a word posted by a thread wakes the loop, and a time passes without one" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native } {
+        let port: Port = Port.open()?
+        defer Port.close(move port)
+        port.post(7, WORD + 3)
+        assert port.wait(.None) is .Some(told) && told.key == 7 && told.what == WORD + 3
+        let before: u64 = std.sys.Clock.now()
+        assert port.wait(.Some(before + 60_000_000)) is .None && std.sys.Clock.now() >= before + 60_000_000
+    }
+}
+
+test "on Windows a computer with one CPU is told the same, by looking" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native } {
+        let port: Port = Port.open()?
+        defer Port.close(move port)
+        port.post(7, WORD + 3)
+        port.post(8, WORD)
+        assert port.look_often(.None) is .Some(told) && told.key == 7 && told.what == WORD + 3
+        assert port.look_often(.Some(0)) is .Some(told) && told.key == 8
+        let before: u64 = std.sys.Clock.now()
+        assert port.look_often(.Some(before + 60_000_000)) is .None && std.sys.Clock.now() >= before + 60_000_000
+        let raw: u64 = port.raw
+        provide { std.tasks.PoolTasks } {
+            scope {
+                let posting = fork {
+                    std.sys.Clock.sleep(std.time.millis(50))
+                    let _ = Native.port_post(raw, 9, WORD)
+                }
+                let heard: Option<Word> = port.look_often(.Some(before + seconds(20)))
+                posting.join_ok()
+                assert heard is .Some(told) && told.key == 9
+            }
+        }
+    }
+}
+
+priv fn scratch(tag: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let dir: str = "${std.sys.Env.var("TEMP") ?? "C:\\Temp"}\\remoted-$tag-${std.sys.Process.pid()}"
+    let _ = (try std.sys.Fs.remove_tree(dir)).is_ok()
+    std.sys.Fs.create_dir(dir)?
+    dir
+}
+
+test "on Windows a secret's file is new, and a folder is one itself" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native, terminals.Native } {
+        let dir: str = scratch("rights")?
+        let secret: str = "$dir\\secret"
+        assert Native.write_new(wide(secret), wide(owner_only()?), std.bytes.of_str("abc")) == 0
+        assert std.sys.Fs.read(secret)? == std.bytes.of_str("abc") && owner_of(secret)? == own_user()?
+        // One a user put there first is not written into.
+        assert Native.write_new(wide(secret), wide(owner_only()?), std.bytes.of_str("def")) == 80
+        assert std.sys.Fs.read(secret)? == std.bytes.of_str("abc")
+        assert Native.is_real_folder(wide(dir)) == 1 && Native.is_real_folder(wide(secret)) == 0 && Native.is_real_folder(wide("$dir\\none")) == 0
+        let made: str = "$dir\\made"
+        assert Native.make_folder(wide(made), wide(owner_only()?)) == 0 && Native.make_folder(wide(made), []) == ALREADY_EXISTS
+        assert remoted.service.command_line.same_path(real_path("$dir\\made\\..\\secret") ?? "", secret) || real_path(secret) is .Some(_)
+        assert real_path("$dir\\none") is .None
+        // Told by Windows once it is gone, and not before.
+        assert Native.is_gone_within(wide(made), wide(dir), 50) == 0
+        std.sys.Fs.remove(made)?
+        assert Native.is_gone_within(wide(made), wide(dir), 5000) == 1
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "on Windows a home a user made first is refused" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native, terminals.Native } {
+        let dir: str = scratch("home")?
+        let refused = try make_home("$dir\\Intentic\\Remoted")
+        assert refused.err() is .Some(no) && no.why.contains("belongs to")
+        // Nothing was made in it.
+        assert !std.sys.Fs.exists("$dir\\Intentic")?
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "on Windows the known folders are where Windows says" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native } {
+        let system: str = known_folder(.System)?
+        assert std.text.ascii_lower_str(system) == std.text.ascii_lower_str("${known_folder(.Windows)?}\\System32")
+        assert std.sys.Fs.exists("$system\\cmd.exe")? && known_folder(.ProgramData)?.contains(":\\") && known_folder(.ProgramFiles)?.contains(":\\")
+        assert powershell_folders().len() == 3
+        assert service_home().ends_with("\\Intentic\\Remoted")
+    }
+}
+
+test "on Windows this process knows itself" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native, terminals.Native } {
+        let pid: u32 = std.sys.Process.pid()
+        let image: str = image_of(pid) ?? ""
+        assert image.ends_with(".exe") && own_user()?.starts_with("S-1-") && session_of(pid) == .Some(own_session())
+        assert check_client(pid, own_session(), [image.clone()])? == ()
+        assert (try check_client(pid, own_session() + 1, [image.clone()])).err() is .Some(no) && no.why.starts_with("it is in session ")
+        assert (try check_client(pid, own_session(), ["C:\\other.exe"])).err() == .Some(Refused { why: "it runs $image, which the service was not installed for" })
+        // No service by that name is installed here.
+        assert service_state() is .None && wait_deleted(seconds(1))
+    }
+}
+
+test "on Windows a program is run with a token, in its job, and heard to its end" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native, terminals.Native, awslc.Native, remoted.Build, remoted.log.Stderr(remoted.log.Filter.silent()) } {
+        let port: Port = Port.open()?
+        defer Port.close(move port)
+        let own: u64 = 0
+        assert Native.token_own(0, mut own) == 0
+        defer Native.close(own)
+        let token: u64 = 0
+        assert Native.token_primary(own, mut token) == 0
+        defer Native.close(token)
+        let environment: Vec<u16> = units_from(|mut out: [u16], mut used: u32| -> u32 { Native.token_environment(token, mut out, mut used) })?
+        assert remoted.service.command_line.env_block_var(environment, "path") is .Some(_)
+        let program: str = "${known_folder(.System)?}\\cmd.exe"
+        let plan: Plan = Plan { program: program.clone(), shown: "cmd.exe", line: "cmd.exe /c echo out& echo err>&2& exit 7", folder: .None }
+        let run: Run = Run.of_plan(port, 16, token, plan, environment)?
+        defer Run.close(move run)
+        run.resume()?
+        let until: u64 = std.sys.Clock.now() + seconds(40)
+        while !(run.ended is .Some(_) && run.stdout.over is .Some(_) && run.stderr.over is .Some(_)) && std.sys.Clock.now() < until {
+            run.stdout.read_on()
+            run.stderr.read_on()
+            let .Some(told) = port.wait(.Some(until)) else { break }
+            match told.key {
+                16 => { run.ended = .Some(std.sys.Clock.now()) },
+                17 => run.stdout.hear(told),
+                _ => run.stderr.hear(told),
+            }
+        }
+        let code: u32 = 0
+        assert run.ended is .Some(_) && Native.exit_code(run.process, mut code) == 0 && code == 7
+        assert std.text.from_utf8_lossy(run.stdout.inbox) == "out\r\n" && std.text.from_utf8_lossy(run.stderr.inbox).starts_with("err")
+    }
+}
+
+test "on Windows a run's end takes everything it started" {
+    if !(std.os.target() is .Windows) { return }
+    provide { std.sys.Host, Native, terminals.Native, awslc.Native, remoted.Build, remoted.log.Stderr(remoted.log.Filter.silent()) } {
+        let port: Port = Port.open()?
+        defer Port.close(move port)
+        let own: u64 = 0
+        assert Native.token_own(0, mut own) == 0
+        defer Native.close(own)
+        let program: str = "${known_folder(.System)?}\\cmd.exe"
+        // One that waits for its stdin for ever, started by another.
+        let plan: Plan = Plan { program: program.clone(), shown: "cmd.exe", line: "cmd.exe /c ping -n 60 127.0.0.1 >nul", folder: .None }
+        let token: u64 = 0
+        assert Native.token_primary(own, mut token) == 0
+        defer Native.close(token)
+        let run: Run = Run.of_plan(port, 16, token, plan, [])?
+        defer Run.close(move run)
+        run.resume()?
+        assert Native.has_ended(run.process, 300) == 0
+        run.end()
+        assert Native.has_ended(run.process, 10_000) == 1
+        // Its end is told, and so is that nobody holds its outputs any more.
+        let until: u64 = std.sys.Clock.now() + seconds(20)
+        let told: u64 = 0
+        while told != 0b111 && std.sys.Clock.now() < until {
+            if port.wait(.Some(until)) is .Some(word) { told |= if word.key == 16 { 1 } else if word.key == 17 { 2 } else { 4 } }
+        }
+        assert told == 0b111
+    }
+}

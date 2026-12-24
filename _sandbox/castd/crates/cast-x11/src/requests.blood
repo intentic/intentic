@@ -1,0 +1,285 @@
+/// The requests castd sends. One that has a reply is asked with `Connection.ask`, any other sent or checked.
+namespace cast.x11.wire
+
+/// No window, no atom, or whatever is current: zero says each of them.
+pub const NONE: u32 = 0
+pub const CURRENT_TIME: u32 = 0
+/// Any type of property.
+pub const ANY: u32 = 0
+
+// Atoms every server has.
+pub const PRIMARY: u32 = 1
+pub const ATOM: u32 = 4
+pub const INTEGER: u32 = 19
+pub const STRING: u32 = 31
+
+// What a window can be told of (`EVENT_MASK`'s bits).
+pub const KEY_PRESS_MASK: u32 = 1
+pub const KEY_RELEASE_MASK: u32 = 2
+pub const BUTTON_PRESS_MASK: u32 = 4
+pub const BUTTON_RELEASE_MASK: u32 = 8
+pub const POINTER_MOTION_MASK: u32 = 64
+pub const STRUCTURE_NOTIFY: u32 = 0x2_0000
+pub const PROPERTY_CHANGE: u32 = 0x40_0000
+
+// A window's attributes, by the bit that names each.
+pub const BACKGROUND: u32 = 2
+pub const OVERRIDE_REDIRECT: u32 = 0x200
+pub const EVENT_MASK: u32 = 0x800
+pub const CURSOR: u32 = 0x4000
+
+// A graphics context's.
+pub const FOREGROUND: u32 = 4
+pub const SUBWINDOW_MODE: u32 = 0x8000
+/// `SUBWINDOW_MODE`: drawing on a window draws over those inside it.
+pub const INCLUDE_INFERIORS: u32 = 1
+
+/// A value for the attribute its bit names.
+@derive(Copy)
+pub struct Set {
+    pub bit: u32
+    pub value: u32
+}
+
+/// The mask of `set` and its values in the order of their bits, as every request with such a list wants them.
+priv fn push_set(mut r: Request, set: [Set]) {
+    let mask: u32 = 0
+    for s in set { mask |= s.bit }
+    r.bytes.push_u32_le(mask)
+    for i in 0u32..32 {
+        for s in set {
+            if s.bit == 1u32 << i { r.bytes.push_u32_le(s.value) }
+        }
+    }
+}
+
+/// Where a window is, and its size.
+@derive(Copy)
+pub struct Place {
+    pub x: i16
+    pub y: i16
+    pub width: u16
+    pub height: u16
+}
+
+/// A child of `parent`, drawn like it (`input_only` for one that is never seen).
+pub fn create_window(id: u32, parent: u32, at: Place, input_only: bool, set: [Set]) -> Request {
+    let class: u16 = if input_only { 2 } else { 1 }
+    let r: Request = request(1, 0,
+        [id, parent, point(at.x, at.y), halves(at.width, at.height), halves(0, class), 0])
+    push_set(mut r, set)
+    r
+}
+
+pub fn change_window(window: u32, set: [Set]) -> Request {
+    let r: Request = request(2, 0, [window])
+    push_set(mut r, set)
+    r
+}
+
+pub fn get_window_attributes(window: u32) -> Request { request(3, 0, [window]) }
+pub fn destroy_window(window: u32) -> Request { request(4, 0, [window]) }
+pub fn map_window(window: u32) -> Request { request(8, 0, [window]) }
+
+/// Moves and resizes a window.
+pub fn place_window(window: u32, at: Place) -> Request {
+    request(12, 0, [window, 0xf, at.x.to_i32().to_u32(), at.y.to_i32().to_u32(), at.width.to_u32(), at.height.to_u32()])
+}
+
+pub fn get_geometry(drawable: u32) -> Request { request(14, 0, [drawable]) }
+pub fn query_tree(window: u32) -> Request { request(15, 0, [window]) }
+
+/// The atom of a name, made when there is none.
+pub fn intern_atom(name: str) -> Request {
+    let r: Request = request(16, 0, [name.len().to_u32() & 0xffff])
+    r.data(name)
+    r
+}
+
+pub fn get_atom_name(atom: u32) -> Request { request(17, 0, [atom]) }
+
+/// Sets a property to bytes, or with `append` adds them to it.
+pub fn change_property8(window: u32, property: u32, kind: u32, bytes: [u8], append: bool) -> Request {
+    let r: Request = request(18, if append { 2 } else { 0 }, [window, property, kind, 8, bytes.len().to_u32()])
+    r.data(bytes)
+    r
+}
+
+/// Sets a property to a list of numbers.
+pub fn change_property32(window: u32, property: u32, kind: u32, list: [u32]) -> Request {
+    let r: Request = request(18, 0, [window, property, kind, 32, list.len().to_u32()])
+    for v in list { r.bytes.push_u32_le(v) }
+    r
+}
+
+pub fn delete_property(window: u32, property: u32) -> Request { request(19, 0, [window, property]) }
+
+/// Up to `words` words of a property from its start, whatever its type; with `delete` it is deleted when that was all of it.
+pub fn get_property(window: u32, property: u32, words: u32, delete: bool) -> Request {
+    request(20, if delete { 1 } else { 0 }, [window, property, ANY, 0, words])
+}
+
+pub fn set_selection_owner(owner: u32, selection: u32, time: u32) -> Request { request(22, 0, [owner, selection, time]) }
+pub fn get_selection_owner(selection: u32) -> Request { request(23, 0, [selection]) }
+
+/// Asks the owner of `selection` to put it as `target` in `property` of `requestor`.
+pub fn convert_selection(requestor: u32, selection: u32, target: u32, property: u32, time: u32) -> Request {
+    request(24, 0, [requestor, selection, target, property, time])
+}
+
+/// Tells `requestor` that `property` holds what it asked for, or with `NONE` that nothing does.
+pub fn notify_selection(asked: SelectionRequest, property: u32) -> Request {
+    request(25, 0, [asked.requestor, 0, 31, asked.time, asked.requestor, asked.selection, asked.target, property, 0, 0])
+}
+
+/// Holds every other client's requests back until `ungrab_server`.
+pub fn grab_server() -> Request { request(36, 0, []) }
+pub fn ungrab_server() -> Request { request(37, 0, []) }
+pub fn query_pointer(window: u32) -> Request { request(38, 0, [window]) }
+
+/// Gives a window the keyboard; it falls back to the root window when that one is gone.
+pub fn set_input_focus(window: u32, time: u32) -> Request { request(42, 1, [window, time]) }
+pub fn get_input_focus() -> Request { request(43, 0, []) }
+
+pub fn open_font(id: u32, name: str) -> Request {
+    let r: Request = request(45, 0, [id, name.len().to_u32() & 0xffff])
+    r.data(name)
+    r
+}
+
+pub fn create_gc(id: u32, drawable: u32, set: [Set]) -> Request {
+    let r: Request = request(55, 0, [id, drawable])
+    push_set(mut r, set)
+    r
+}
+
+pub fn change_gc(gc: u32, set: [Set]) -> Request {
+    let r: Request = request(56, 0, [gc])
+    push_set(mut r, set)
+    r
+}
+
+pub fn fill(drawable: u32, gc: u32, places: [Place]) -> Request {
+    let r: Request = request(70, 0, [drawable, gc])
+    for p in places {
+        r.bytes.push_u32_le(point(p.x, p.y))
+        r.bytes.push_u32_le(halves(p.width, p.height))
+    }
+    r
+}
+
+/// The pixels of `at` in the server's own layout.
+pub fn get_image(drawable: u32, at: Place) -> Request {
+    request(73, 2, [drawable, point(at.x, at.y), halves(at.width, at.height), 0xffff_ffff])
+}
+
+/// A cursor from two glyphs of a font, black with a white edge.
+pub fn create_glyph_cursor(id: u32, font: u32, glyph: u16, mask: u16) -> Request {
+    request(94, 0, [id, font, font, halves(glyph, mask), 0, 0xffff_0000, 0xffff_ffff])
+}
+
+pub fn query_extension(name: str) -> Request {
+    let r: Request = request(98, 0, [name.len().to_u32() & 0xffff])
+    r.data(name)
+    r
+}
+
+/// Gives `keycode` the keysyms of `row`, one a level.
+pub fn change_keycode(keycode: u8, row: [u32]) -> Request {
+    let r: Request = request(100, 1, [halves(keycode.to_u16() | (row.len().to_u16() << 8), 0)])
+    for s in row { r.bytes.push_u32_le(s) }
+    r
+}
+
+pub fn get_keyboard_mapping(first: u8, count: u8) -> Request {
+    request(101, 0, [first.to_u32() | (count.to_u32() << 8)])
+}
+
+// Extensions: `major` is the code the server gave the extension.
+
+pub fn big_requests_enable(major: u8) -> Request { request(major, 0, []) }
+
+/// XFixes, XDamage and RandR name the version they were written for in the same way.
+pub fn query_version(major: u8, version: u32, minor_version: u32) -> Request { request(major, 0, [version, minor_version]) }
+
+pub fn shm_query_version(major: u8) -> Request { request(major, 0, []) }
+pub fn shm_attach(major: u8, seg: u32, shmid: i32) -> Request { request(major, 1, [seg, shmid.to_u32(), 0]) }
+
+/// Has the server write the pixels of `at` into the segment, `offset` bytes from its start.
+pub fn shm_get_image(major: u8, drawable: u32, at: Place, seg: u32, offset: u32) -> Request {
+    request(major, 4, [drawable, point(at.x, at.y), halves(at.width, at.height), 0xffff_ffff, 2, seg, offset])
+}
+
+/// Reports every rectangle drawn in `drawable` as it is drawn.
+pub fn damage_create(major: u8, id: u32, drawable: u32) -> Request { request(major, 1, [id, drawable, 0]) }
+
+// What `fixes_select_selection` reports.
+pub const NEW_OWNER: u32 = 1
+pub const OWNER_WINDOW_GONE: u32 = 2
+pub const OWNER_CLIENT_GONE: u32 = 4
+
+pub fn fixes_select_selection(major: u8, window: u32, selection: u32, mask: u32) -> Request {
+    request(major, 2, [window, selection, mask])
+}
+
+/// Reports every change of the shape the pointer wears.
+pub fn fixes_select_cursor(major: u8, window: u32) -> Request { request(major, 3, [window, 1]) }
+pub fn fixes_get_cursor(major: u8) -> Request { request(major, 25, []) }
+/// Hides the pointer for as long as this client is connected.
+pub fn fixes_hide_cursor(major: u8, window: u32) -> Request { request(major, 29, [window]) }
+
+/// One event as a device would make it: a keycode or a button in `detail`, a place for a motion.
+pub fn fake_input(major: u8, kind: u8, detail: u8, root: u32, x: i16, y: i16) -> Request {
+    request(major, 2, [halves(kind.to_u16() | (detail.to_u16() << 8), 0), 0, root, 0, 0, point(x, y), 0, 0])
+}
+
+/// The version of XInput this client speaks.
+pub fn xi_query_version(major: u8, version: u16, minor_version: u16) -> Request {
+    request(major, 47, [halves(version, minor_version)])
+}
+
+/// XInput 2's RawMotion, by the bit and by the event.
+pub const RAW_MOTION: u16 = 17
+
+/// Reports every pointer's motion, whoever it is meant for.
+pub fn xi_select_raw_motion(major: u8, root: u32) -> Request {
+    // One mask of one word, for all master devices (1).
+    request(major, 46, [root, 1, halves(1, 1), 1u32 << RAW_MOTION])
+}
+
+/// Every device and what it can do.
+pub fn xi_query_devices(major: u8) -> Request { request(major, 48, [0]) }
+
+pub fn randr_get_size_range(major: u8, root: u32) -> Request { request(major, 6, [root]) }
+
+pub fn randr_set_screen_size(major: u8, root: u32, width: u16, height: u16, width_mm: u32, height_mm: u32) -> Request {
+    request(major, 7, [root, halves(width, height), width_mm, height_mm])
+}
+
+pub fn randr_get_resources(major: u8, root: u32) -> Request { request(major, 8, [root]) }
+
+/// A mode for a screen that has no timings of its own (Xvfb's): only its size counts, and a refresh of 60 Hz.
+pub fn randr_create_mode(major: u8, root: u32, width: u16, height: u16, name: str) -> Request {
+    let clock: u64 = std.num.min(width.to_u64() * height.to_u64() * 60, 0xffff_ffff)
+    let r: Request = request(major, 16, [
+        root, 0, halves(width, height), clock.to_u32(),
+        halves(width.saturating_add(1), width.saturating_add(2)), halves(width.saturating_add(3), 0),
+        halves(height.saturating_add(1), height.saturating_add(2)),
+        halves(height.saturating_add(3), name.len().to_u16()), 0,
+    ])
+    r.data(name)
+    r
+}
+
+pub fn randr_destroy_mode(major: u8, mode: u32) -> Request { request(major, 17, [mode]) }
+pub fn randr_add_output_mode(major: u8, output: u32, mode: u32) -> Request { request(major, 18, [output, mode]) }
+pub fn randr_delete_output_mode(major: u8, output: u32, mode: u32) -> Request { request(major, 19, [output, mode]) }
+pub fn randr_get_crtc(major: u8, crtc: u32, config_time: u32) -> Request { request(major, 20, [crtc, config_time]) }
+
+/// What monitors show the screen, those that are on (RandR 1.5).
+pub fn randr_get_monitors(major: u8, root: u32) -> Request { request(major, 42, [root, 1]) }
+
+/// Shows `mode` on `output` through `crtc`, from the screen's top left corner.
+pub fn randr_set_crtc(major: u8, crtc: u32, config_time: u32, mode: u32, output: u32) -> Request {
+    request(major, 21, [crtc, CURRENT_TIME, config_time, 0, mode, 1, output])
+}

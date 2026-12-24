@@ -1,0 +1,432 @@
+/// remoted under viewers that vanish, stall and send nonsense, and under switches that go off meanwhile. What it holds
+/// afterwards is counted: descriptors, threads, programs it started, and keys and buttons held down on the display.
+namespace remoted.outside
+
+/// Numbers that look random and are the same each time.
+@derive(Copy)
+struct Dice { state: u64 }
+
+@overflow(wrap)
+fn Dice.roll(mut d: Dice, below: u64) -> u64 {
+    d.state ^= d.state << 13
+    d.state ^= d.state >> 7
+    d.state ^= d.state << 17
+    (d.state >> 8) % below
+}
+
+/// A remoted that shows an X display, with the screen seen once: what it holds from then on is what it keeps.
+fn Site.settled(mut s: Site, binary: str, display: cast.x11.Display) -> Option<Load> needs { Stage } fails { Unmet } {
+    let vars: Vec<str> = ["INTENTIC_REMOTED_SCREEN=x11:${display.name}", "INTENTIC_REMOTED_LINGER_MS=300"]
+    if s.up(binary, config(s.port, true, true, []), vars)? is .None { return .None }
+    let first: u64 = s.watch(SCREEN, false)?
+    must(s.frames(first, 1, PATIENCE), "no first frame")?
+    s.leave(first)
+    s.no_screens(5 * SECOND)?
+    s.pass(SECOND)
+    .Some(load(s.pid()))
+}
+
+/// The display's one monitor, by the name Xvfb gives it.
+const SCREEN: str = "screen-screen"
+
+/// How many threads may have been added to the pool that screens are shown on. It keeps those it once needed.
+priv const SPARE_THREADS: u64 = 3
+
+/// Lets everything end, and looks at what remoted still holds.
+fn Site.spent(mut s: Site, display: cast.x11.Display, before: Load) needs { Stage } fails { Unmet } {
+    s.stop_painting()
+    for i in 0..s.peers.len() { s.l.reset(s.peers[i].stream) }
+    s.no_screens(10 * SECOND)?
+    let after: Load = load(s.pid())
+    // A thread or a socket on its way out may take a moment.
+    for _ in 0..50 {
+        if after.files <= before.files && after.threads <= before.threads + SPARE_THREADS && after.children <= before.children { break }
+        s.pass(100 * MS)
+        after = load(s.pid())
+    }
+    std.sys.Stdio.eprintln("files ${before.files} -> ${after.files}, threads ${before.threads} -> ${after.threads}, children ${before.children} -> ${after.children}, ${before.kilobytes} -> ${after.kilobytes} kB")
+    must(after.files <= before.files && after.threads <= before.threads + SPARE_THREADS && after.children <= before.children, "remoted holds more than before")?
+    must(after.kilobytes < before.kilobytes + 64 * 1024, "remoted keeps ${after.kilobytes} kB")?
+    s.let_go(display, "at the end")?
+    must(s.told("/stats")?.encode().contains("\"viewers\":0"), "viewers are still counted: ${s.told("/stats")?.encode()}")?
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+}
+
+/// Waits until nothing is held down on the display, which hears of it a moment after remoted said so.
+fn Site.let_go(mut s: Site, display: cast.x11.Display, when: str) needs { Stage } fails { Unmet } {
+    let held: Hands = by_display(try hands(display))?
+    for _ in 0..20 {
+        if held.keys == 0 && held.state == 0 { return }
+        s.pass(50 * MS)
+        held = by_display(try hands(display))?
+    }
+    fail Unmet { why: "$when: ${held.keys} keys and the buttons and modifiers ${held.state} stayed down" }
+}
+
+/// Bytes down a stream, as they are.
+fn Site.throw(mut s: Site, bytes: [u8]) -> u64 needs { Stage } fails { Unmet } {
+    let n: u64 = s.stream(false)?
+    let _ = s.l.write(s.peers[n].stream, bytes)
+    n
+}
+
+fn upgrade(with: str) -> str {
+    "GET /media/$SCREEN?token=$with HTTP/1.1\r\nhost: remoted\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n"
+}
+
+fn Site.hold_things(mut s: Site, n: u64) needs { Stage } {
+    let _ = s.say(n, key("Shift", "ShiftLeft", .Down))
+    let _ = s.say(n, key("a", "KeyA", .Down))
+    let _ = s.say(n, mouse(.Down, 50.0, 50.0, .Some(0)))
+}
+
+/// Viewers that leave at every point of their visit, some of them with keys and a button down.
+fn Site.vanished(mut s: Site, binary: str, display: cast.x11.Display) needs { Stage } fails { Unmet } {
+    let .Some(before) = s.settled(binary, display)? else { return }
+    by_display(try s.paint(display, .Block { x: 10, y: 10 }, 60, .None))?
+    let good: str = token("media/$SCREEN", false)
+    let asks: Vec<u8> = std.bytes.of_str(upgrade(good))
+    // In the middle of the request, at every 17th byte of it.
+    let at: u64 = 0
+    while at < asks.len() {
+        let n: u64 = s.throw(asks[..at])?
+        s.turn(MS)
+        if at % 2 == 0 { s.l.reset(s.peers[n].stream) } else { s.l.close(s.peers[n].stream) }
+        at += 17
+    }
+    let dice: Dice = Dice { state: 0x5eed }
+    for i in 0..120 {
+        let n: u64 = s.knock(SCREEN, good)?
+        // From before the answer to well into the pictures.
+        s.pass(dice.roll(120) * MS)
+        if s.peers[n].status == 101 && i % 2 == 0 {
+            s.hold_things(n)
+            s.pass(dice.roll(20) * MS)
+        }
+        match i % 3 {
+            0 => s.l.reset(s.peers[n].stream),
+            1 => s.l.close(s.peers[n].stream),
+            _ => s.l.finish(s.peers[n].stream),
+        }
+        // Some visits overlap, and some find the screen stopped or stopping.
+        if i % 5 == 0 { s.pass(dice.roll(500) * MS) }
+    }
+    // The uplink itself goes, with viewers on it, and comes back.
+    for _ in 0..5 {
+        let a: u64 = s.knock(SCREEN, good)?
+        let b: u64 = s.knock(SCREEN, good)?
+        s.pass(dice.roll(200) * MS)
+        s.hold_things(a)
+        s.pass(10 * MS)
+        for uplink in std.mem.take(mut s.uplinks) { s.l.reset(uplink) }
+        must(s.until(20 * SECOND, { s => !s.uplinks.is_empty() }), "the uplink did not come back")?
+        s.l.reset(s.peers[b].stream)
+    }
+    let last: u64 = s.watch(SCREEN, false)?
+    must(s.frames(last, 5, 10 * SECOND), "no pictures after all that")?
+    s.spent(display, before)?
+}
+
+/// One that never reads holds nobody else up, and goes like any other.
+fn Site.stalled(mut s: Site, binary: str, display: cast.x11.Display) needs { Stage } fails { Unmet } {
+    let .Some(before) = s.settled(binary, display)? else { return }
+    by_display(try s.paint(display, .Bands { w: 1280, h: 720 }, 30, .None))?
+    let deaf: Vec<u64> = []
+    for _ in 0..4 {
+        let n: u64 = s.watch(SCREEN, false)?
+        s.l.hold(s.peers[n].stream, true)
+        deaf.push(n)
+    }
+    let mute: u64 = s.watch(SCREEN, false)?
+    s.peers[mute].is_acking = false
+    let good: u64 = s.watch(SCREEN, false)?
+    must(s.frames(good, 60, 10 * SECOND), "one that reads got ${s.peers[good].frames} frames beside some that do not")?
+    s.peers[good].lags = []
+    s.pass(3 * SECOND)
+    let lags: Vec<u64> = s.peers[good].lags.clone()
+    lags.sort()
+    must(lags.len() > 30 && lags[lags.len() / 2] < 500_000, "beside them its frames are late: ${percentile(lags, 0.5)}")?
+    let now: Load = load(s.pid())
+    std.sys.Stdio.eprintln("beside five that do not read: ${lags.len()} frames in 3 s, p50 ${percentile(lags, 0.5)}, ${now.kilobytes} kB")
+    must(now.kilobytes < before.kilobytes + 120 * 1024, "what is kept for them: ${now.kilobytes} kB")?
+    // Its sound switch, its box and its keys are asked for by one that hears no answer.
+    for n in deaf { s.hold_things(n) }
+    s.pass(200 * MS)
+    s.spent(display, before)?
+}
+
+/// Messages no browser sends, bytes that are no message, and requests that are none.
+fn Site.pelted(mut s: Site, binary: str, display: cast.x11.Display) needs { Stage } fails { Unmet } {
+    let .Some(before) = s.settled(binary, display)? else { return }
+    by_display(try s.paint(display, .Block { x: 10, y: 10 }, 30, .None))?
+    let good: u64 = s.watch(SCREEN, false)?
+    let long: str = "x".repeat(200_000)
+    let deep: str = "[".repeat(100_000)
+    let words: Vec<str> = [
+        "", "null", "{}", "[]", "7", "{\"type\":\"nothing\"}", "{\"type\":7}", "{\"type\":\"mouse\"}", "{", deep, long,
+        "{\"type\":\"mouse\",\"action\":\"move\",\"x\":1e308,\"y\":-1e308}", "{\"type\":\"mouse\",\"action\":\"down\",\"x\":0,\"y\":0,\"button\":255,\"buttons\":255}",
+        "{\"type\":\"mouse\",\"action\":\"move\",\"x\":1e999,\"y\":0}", "{\"type\":\"scroll\",\"x\":0,\"y\":0,\"dx\":1e300,\"dy\":-1e300}",
+        "{\"type\":\"key\",\"key\":\"$long\"}", "{\"type\":\"key\",\"key\":\"\",\"action\":\"down\"}", "{\"type\":\"key\",\"key\":\"\\u0000\"}",
+        "{\"type\":\"key\",\"key\":\"a\",\"code\":\"$long\",\"action\":\"down\"}", "{\"type\":\"text\",\"text\":\"\\ud83d\\ude00\\u0000\\u0007\"}",
+        "{\"type\":\"clipboard\",\"content\":{\"png\":\"%%%\"}}", "{\"type\":\"clipboard\",\"content\":{\"html\":\"$long\"}}",
+        "{\"type\":\"ack\",\"id\":4294967295,\"decodeMs\":-1e300}", "{\"type\":\"ack\",\"id\":0}", "{\"type\":\"copied\",\"id\":9,\"heldMs\":1e308}",
+        "{\"type\":\"resize\",\"width\":4294967295,\"height\":4294967295,\"scale\":1e300}", "{\"type\":\"resize\",\"width\":0,\"height\":0,\"scale\":0}",
+        "{\"type\":\"resize\",\"width\":1,\"height\":1,\"scale\":-1,\"hz\":4294967295}", "{\"type\":\"rtcOffer\",\"sdp\":\"$long\"}", "{\"type\":\"rtcOffer\",\"sdp\":\"v=0\\r\\nm=\\r\\n\"}",
+        "{\"type\":\"rtcClosed\"}", "{\"type\":\"keyframe\"}", "{\"type\":\"releaseAll\"}", "{\"type\":\"ping\",\"t\":1e308}",
+    ]
+    for word in words {
+        let n: u64 = s.watch(SCREEN, false)?
+        let _ = s.l.send(s.peers[n].stream, .Text, std.bytes.of_str(word))
+        let _ = s.l.send(s.peers[n].stream, .Binary, std.bytes.of_str(word))
+        s.pass(30 * MS)
+        s.leave(n)
+    }
+    // Bytes that are no WebSocket's, after an upgrade that was.
+    let dice: Dice = Dice { state: 0xbad5eed }
+    for _ in 0..40 {
+        let bytes: Vec<u8> = std.bytes.of_str(upgrade(token("media/$SCREEN", false)))
+        for _ in 0..dice.roll(3000) { bytes.push(dice.roll(256).to_u8()) }
+        let _ = s.throw(bytes)?
+        s.pass(dice.roll(15) * MS)
+    }
+    // Requests that are none, or that ask for what there is not.
+    for path in ["/media/", "/media/screen-", "/media/screen-..%2f..%2fetc", "/media/screen-%00", "/media/$SCREEN/x", "/media/${"y".repeat(6000)}", "/screenshot/", "/screenshot/screen-nope", "/media/microphone"] {
+        let a: Answer = s.call("GET", path)?
+        must(a.status >= 400 && a.status < 500, "GET $path: ${a.status}")?
+    }
+    for line in ["\r\n\r\n", "GET\r\n\r\n", "GET /media/$SCREEN HTTP/9.9\r\n\r\n", "\u{0}\u{1}\u{2}", "GET /info HTTP/1.1\r\n${"a: b\r\n".repeat(5000)}\r\n"] {
+        let _ = s.throw(std.bytes.of_str(line))?
+        s.pass(5 * MS)
+    }
+    let count: u64 = s.peers[good].frames
+    must(s.frames(good, 10, 10 * SECOND) && !s.peers[good].is_over, "one that behaves lost its picture after $count frames: ${s.farewell(good)}")?
+    s.spent(display, before)?
+}
+
+/// The screen is asked for while it stops, and the switches go off while it opens and streams.
+fn Site.switched(mut s: Site, binary: str, display: cast.x11.Display) needs { Stage } fails { Unmet } {
+    let .Some(before) = s.settled(binary, display)? else { return }
+    by_display(try s.paint(display, .Block { x: 10, y: 10 }, 60, .None))?
+    let dice: Dice = Dice { state: 0x0ff }
+    for i in 0..25 {
+        // Its linger is 300 ms.
+        let n: u64 = s.attend(SCREEN, token("media/$SCREEN", false))?
+        must(s.until(PATIENCE, { s => !s.peers[n].hellos.is_empty() || s.peers[n].is_over }) && !s.peers[n].hellos.is_empty(), "round $i, asked for while it stopped: ${s.farewell(n)}")?
+        must(s.frames(n, 1, 5 * SECOND), "round $i: no picture")?
+        s.leave(n)
+        s.pass((270 + dice.roll(80)) * MS)
+    }
+    let on: str = config(s.port, true, true, [])
+    for i in 0..12 {
+        let n: u64 = s.knock(SCREEN, token("media/$SCREEN", false))?
+        s.pass(dice.roll(150) * MS)
+        s.hold_things(n)
+        s.pass(dice.roll(50) * MS)
+        must((try s.rewrite(config(s.port, false, false, []))).is_ok(), "the configuration was not written")?
+        must(s.until(5 * SECOND, { s => s.peers[n].is_over }), "round $i: a viewer stayed with the switch off")?
+        let refused: u64 = s.attend(SCREEN, token("media/$SCREEN", false))?
+        must(s.peers[refused].status == 403, "round $i: with the switch off a viewer is answered ${s.peers[refused].status}")?
+        s.let_go(display, "round $i, with the switch off")?
+        must((try s.rewrite(on)).is_ok(), "the configuration was not written")?
+        let end: u64 = std.sys.Clock.now() + 5 * SECOND
+        while text_at(inner_at(s.told("/info")?, "allow"), "view") != "true" { must(std.sys.Clock.now() < end, "the switch did not come back on")? }
+    }
+    // Everybody out by the sandbox's word, in the middle of it.
+    let a: u64 = s.watch(SCREEN, false)?
+    let b: u64 = s.watch(SCREEN, true)?
+    s.hold_things(a)
+    let dropped: Answer = s.call("POST", "/viewers/drop")?
+    must(dropped.status == 200 && s.until(5 * SECOND, { s => s.peers[a].is_over && s.peers[b].is_over }), "a dropped viewer stayed: ${dropped.body.encode()}")?
+    s.spent(display, before)?
+}
+
+/// remoted ends in the middle of everything: nothing it started is left, and it does not take long. What it did not wait for the
+/// system ends with it, a moment later.
+fn Site.cut_off(mut s: Site, binary: str, display: cast.x11.Display) needs { Stage } fails { Unmet } {
+    let dice: Dice = Dice { state: 0xe4d }
+    for i in 0..10 {
+        let vars: Vec<str> = ["INTENTIC_REMOTED_SCREEN=x11:${display.name}"]
+        if s.up(binary, config(s.port, true, true, []), vars)? is .None { return }
+        let pid: i32 = s.pid()
+        let n: u64 = s.knock(SCREEN, token("media/$SCREEN", false))?
+        s.pass(dice.roll(400) * MS)
+        s.hold_things(n)
+        s.pass(dice.roll(30) * MS)
+        let own: Vec<str> = children(pid)
+        let since: u64 = std.sys.Clock.now()
+        must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "round $i: how it ended: ${s.how}")?
+        let took: u64 = (std.sys.Clock.now() - since) / MS
+        must(took < 3000, "round $i: its end took $took ms")?
+        for child in own { must(s.until(SECOND, { _ => !is_there("/proc/$child") }), "round $i: $child outlived it")? }
+        s.let_go(display, "round $i")?
+        s.uplinks = []
+    }
+}
+
+/// The virtual desktop is asked for by many at once, its server dies under a viewer, and remoted ends while one starts.
+fn Site.bereft(mut s: Site, binary: str) needs { Stage } fails { Unmet } {
+    let vars: Vec<str> = ["INTENTIC_REMOTED_SCREEN=virtual", "INTENTIC_REMOTED_LINGER_MS=300", "XDG_RUNTIME_DIR=${s.dir}"]
+    if s.up(binary, config(s.port, true, true, []), vars)? is .None { return }
+    let good: str = token("media/screen-virtual", false)
+    let all: Vec<u64> = [s.knock("screen-virtual", good)? for _ in 0..6]
+    must(s.until(PATIENCE, { s => s.are(all, true) }), "not everyone who asked while it started got the desktop")?
+    must(children(s.pid()).len() == 2, "one desktop is a server and a session: ${children(s.pid()).len()} programs")?
+    let owner: str = (try std.sys.Fs.read_text(s.lock()?)).ok() ?? ""
+    let server: i32 = (try std.num.parse_i32(owner.trim())).ok() ?? 0
+    must(server > 0, "the desktop has no server")?
+    shell("kill -KILL $server")?
+    must(s.until(10 * SECOND, { s => s.are(all, false) }), "a viewer stayed on a desktop that is gone")?
+    must(s.farewell(all[0]).starts_with("1011 the screen stopped: "), "what a viewer was told: ${s.farewell(all[0])}")?
+    // A new one is there for whoever comes next.
+    let next: u64 = s.watch("screen-virtual", false)?
+    must(s.frames(next, 1, PATIENCE), "no picture of the next desktop")?
+    must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "how remoted ended: ${s.how}")?
+    let dice: Dice = Dice { state: 0xde5c }
+    for i in 0..6 {
+        s.uplinks = []
+        let _ = s.up(binary, config(s.port, true, true, []), vars)?
+        let _ = s.knock("screen-virtual", good)?
+        s.pass(dice.roll(900) * MS)
+        let own: Vec<str> = children(s.pid())
+        let since: u64 = std.sys.Clock.now()
+        must(s.end(10 * SECOND) == .Some(reactor.Exit.Code(0)), "round $i: how it ended: ${s.how}")?
+        let took: u64 = (std.sys.Clock.now() - since) / MS
+        for child in own { must(s.until(SECOND, { _ => !is_there("/proc/$child") }), "round $i: $child outlived it")? }
+        must(took < 3500, "round $i: its end took $took ms")?
+        must(left_in("${s.dir}/intentic-remoted").is_empty(), "round $i: left behind: ${left_in("${s.dir}/intentic-remoted")}")?
+    }
+}
+
+/// Whether each of these viewers was greeted, or is gone.
+fn Site.are(s: Site, all: Vec<u64>, greeted: bool) -> bool {
+    for n in all { if (if greeted { s.peers[n].hellos.is_empty() } else { !s.peers[n].is_over }) { return false } }
+    true
+}
+
+/// The running desktop's lock file, which says what process its server is.
+fn Site.lock(mut s: Site) -> str needs { Stage } fails { Unmet } {
+    let running: str = text_at(inner_at(s.told("/info")?, "screen"), "running")
+    must(running.starts_with(":"), "no desktop runs")?
+    "/tmp/.X${running[1..]}-lock"
+}
+
+fn left_in(folder: str) -> Vec<str> needs { std.sys.Fs } { [entry.name.clone() for entry in (try std.sys.Fs.list(folder)).ok() ?? []] }
+
+/// Runs a line of shell and waits for it.
+fn shell(line: str) needs { Stage } fails { Unmet } {
+    let started: std.Result<std.sys.IoChild, std.sys.IoError> = try std.sys.spawn_io(std.sys.Command {
+        program: "sh", args: ["-c", line.clone()], cwd: "", stdout: .Null, stderr: .Null, timeout_ns: 0,
+    }, std.sys.SpawnOptions.piped())
+    let .Ok(child) = move started else { fail Unmet { why: "no shell" } }
+    let _ = try child.wait_within(5 * SECOND)
+    std.sys.IoChild.abort(move child)
+}
+
+/// The display stops answering, as one whose computer sleeps or whose server is stuck does: remoted goes on answering, and
+/// ends when it is told to.
+fn Site.frozen(mut s: Site, binary: str, display: cast.x11.Display) needs { Stage } fails { Unmet } {
+    let .Some(_) = s.settled(binary, display)? else { return }
+    let n: u64 = s.watch(SCREEN, false)?
+    s.hold_things(n)
+    let owner: str = (try std.sys.Fs.read_text("/tmp/.X${display.name[1..]}-lock")).ok() ?? ""
+    shell("kill -STOP ${owner.trim()}")?
+    s.pass(SECOND)
+    let since: u64 = std.sys.Clock.now()
+    let _ = s.told("/stats")?
+    let _ = s.told("/info")?
+    let took: u64 = (std.sys.Clock.now() - since) / MS
+    let again: u64 = s.knock(SCREEN, token("media/$SCREEN", true))?
+    s.pass(SECOND / 2)
+    s.leave(again)
+    let ending: u64 = std.sys.Clock.now()
+    let how: Option<reactor.Exit> = s.end(15 * SECOND)
+    let ended: u64 = (std.sys.Clock.now() - ending) / MS
+    shell("kill -CONT ${owner.trim()}")?
+    std.sys.Stdio.eprintln("with a display that is stuck: /stats and /info took $took ms, the end $ended ms")
+    must(took < 3000, "remoted did not answer for $took ms")?
+    must(how == .Some(reactor.Exit.Code(0)), "how remoted ended: $how, after $ended ms")?
+}
+
+test "viewers that vanish at every point leave nothing behind" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("vanished")?
+        defer s.shut()
+        let .Some(display) = s.display(180, 1280, 720) else { return }
+        assert seen_through(s, try s.vanished(binary, display))
+    }
+}
+
+test "viewers that never read hold nobody up" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("stalled")?
+        defer s.shut()
+        let .Some(display) = s.display(190, 1280, 720) else { return }
+        assert seen_through(s, try s.stalled(binary, display))
+    }
+}
+
+test "nonsense harms only who sends it" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("pelted")?
+        defer s.shut()
+        let .Some(display) = s.display(200, 1280, 720) else { return }
+        assert seen_through(s, try s.pelted(binary, display))
+    }
+}
+
+test "a screen is asked for while it stops, and switched off while it streams" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("switched")?
+        defer s.shut()
+        let .Some(display) = s.display(210, 1280, 720) else { return }
+        assert seen_through(s, try s.switched(binary, display))
+    }
+}
+
+test "remoted ends in the middle of everything" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("cut_off")?
+        defer s.shut()
+        let .Some(display) = s.display(220, 1280, 720) else { return }
+        assert seen_through(s, try s.cut_off(binary, display))
+    }
+}
+
+test "a virtual desktop that dies is told of and replaced, and none is left behind" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        if !has_desktops() { return }
+        let s: Site = Site.open("bereft")?
+        defer s.shut()
+        assert seen_through(s, try s.bereft(binary))
+    }
+}
+
+test "a display that is stuck stops nothing else" {
+    provide {
+        std.sys.Host, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, reactor.Native, cast.x11.Native,
+    } {
+        let .Some(binary) = program() else { return }
+        let s: Site = Site.open("frozen")?
+        defer s.shut()
+        let .Some(display) = s.display(230, 1280, 720) else { return }
+        assert seen_through(s, try s.frozen(binary, display))
+    }
+}

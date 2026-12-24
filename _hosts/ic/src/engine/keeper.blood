@@ -1,0 +1,154 @@
+/// The keeper: the process inside the distro that is the engine, started hidden from here and left running, and the
+/// wait until its daemon answers.
+namespace ic.engine.keeper
+
+/// How long an engine that was started has to answer.
+pub const START_WAIT: std.time.Duration = std.time.seconds(120)
+
+pub const PATH: str = "/usr/local/bin/intentic-engine"
+
+/// The keeper exited on purpose: another Docker engine in WSL owns docker0 (engine/rootfs/intentic-engine).
+const REFUSED: i32 = 3
+/// The keeper exited on purpose: one already runs in the distro (two starts at once, or a start while the first keeper
+/// still brings dockerd up), and the engine is on its way rather than broken.
+const ALREADY_RUNNING: i32 = 4
+/// The keeper exited on purpose: the engine's disk can only be read, and nothing on it could be started.
+const READ_ONLY: i32 = 6
+/// wsl.exe's own exit when it could not run the keeper at all, rather than a code of the keeper's: nothing reached the
+/// distro, and its log says nothing. A fresh import's first start has answered it with the distro up a moment before
+/// (right after `--set-sparse` found the new disk still held), and the same start made again comes up, so it is made
+/// once more before the install is called failed.
+const WSL_COULD_NOT_RUN: i32 = -1
+
+/// Whether the engine answers on its TLS endpoint, whatever serves its pipe.
+pub fn answers(record: ic_client.engine.EngineRecord) -> bool needs { ic.docker.Cli } {
+    let env = ic.docker.EngineEnv { pipe: .None, ..ic.engine.env_of(record) }
+    ic.docker.engine_on(.Intentic { env }, std.time.seconds(5)).up()
+}
+
+/// The port of the engine's TLS endpoint, read off its `DOCKER_HOST`.
+pub fn port_of(host: str) -> u16 {
+    let port = ic.util.number((try host.strip_prefix("tcp://127.0.0.1:")).ok() ?? "") ?? 2378
+    if port <= 65535 { port.to_u16() } else { 2378 }
+}
+
+/// Starts it hidden. It has a console of its own with no window, rather than no console: System32's wsl.exe hands the
+/// command on to the Store WSL's `C:\Program Files\WSL\wsl.exe`, and a console program started by a process with no
+/// console gets a new one, which was a window that Windows Terminal opened as a tab running the engine until somebody
+/// closed it. Closing ic's own window does not end it, and ic's Ctrl+C does not reach it.
+priv fn spawn(record: ic_client.engine.EngineRecord) -> bounded.Running
+    needs { bounded.Programs, std.sys.Env } fails { ic.Fail }
+{
+    let argv = ic.engine.wsl.keeper_argv(record.distro, port_of(record.host))
+    let asked = bounded.cmd(argv[0], argv[1..].to_vec())
+    // Not the folder ic was started in: the keeper would hold it for the days it runs (Windows refuses to delete a
+    // folder a process stands in), and one in another WSL distro (`\\wsl.localhost\…`, ic run from a WSL shell) has no
+    // path in the engine's, which wsl.exe says on the console.
+    asked.cwd = std.sys.Env.var("SystemRoot") ?? ""
+    let silent = bounded.Streams { stdin: .Nothing, stdout: .Nothing, stderr: .Nothing }
+    try { bounded.Programs.start(asked, silent)? } catch {
+        e => fail ic.Fail { said: "could not start the engine keeper: ${e.reason()}" },
+    }
+}
+
+/// How a wait on one keeper ended.
+priv enum Waited {
+    Up,
+    /// Its time passed.
+    Silent,
+    Ended { code: Option<i32> },
+}
+
+/// Starts the keeper and waits until the engine answers, at most `limit`.
+pub fn start(record: ic_client.engine.EngineRecord, limit: std.time.Duration) needs { ic.Device } fails { ic.Fail } {
+    let deadline = std.sys.Clock.now() + limit.ns.to_u64()
+    let another = false
+    let waited = watched(record, deadline, mut another)?
+    if waited is .Ended { code } && code == .Some(WSL_COULD_NOT_RUN) {
+        std.sys.Clock.sleep(std.time.seconds(2))
+        waited = watched(record, deadline, mut another)?
+    }
+    match waited {
+        .Up => (),
+        .Silent => {
+            if another { ic_client.engine.note_wedged(ic.util.now_ms()) }
+            fail ic.Fail { said: not_answering(record, limit, another) }
+        },
+        .Ended { code } => fail ic.Fail { said: why_ended(record, code) },
+    }
+}
+
+/// One keeper started, and the engine asked every two seconds until it answers, `deadline` passes, or the keeper ends.
+/// One that has ended will not bring the engine up however long this waits, except where it ended because `another` keeper
+/// runs: that leaves the wait to that one.
+priv fn watched(record: ic_client.engine.EngineRecord, deadline: u64, mut another: bool) -> Waited
+    needs { ic.Device } fails { ic.Fail }
+{
+    let keeper = spawn(record)?
+    defer bounded.Programs.let_run(move keeper)
+    // Nothing on this side is told when dockerd inside the distro answers on its port.
+    // allow(product-polling): see above, until a deadline.
+    while std.sys.Clock.now() < deadline {
+        if answers(record) { return .Up }
+        if !another && bounded.Programs.next(mut keeper, std.time.nanos(0)) is .Exited { code } {
+            if answers(record) { return .Up }
+            if code != .Some(ALREADY_RUNNING) { return .Ended { code } }
+            another = true
+        }
+        std.sys.Clock.sleep(std.time.seconds(2))
+    }
+    .Silent
+}
+
+/// The sentence for an engine that did not answer within `limit`, `another` when the keeper this start ran found one
+/// already running.
+pub fn not_answering(record: ic_client.engine.EngineRecord, limit: std.time.Duration, another: bool) -> str {
+    let within = "did not answer on ${record.host} within ${ic.util.seconds(limit)} seconds"
+    if another {
+        "the engine's keeper is already running in the ${record.distro} distro, but the engine $within — `ic engine restart` starts it over."
+    } else {
+        "the engine $within — see the log inside the ${record.distro} distro (/var/log/intentic-engine.log)."
+    }
+}
+
+/// What the keeper left behind: whose bridge it refused beside, an empty line, and the end of its log.
+const LAST_WORDS: str =
+    "cat /var/run/intentic-engine.refused 2>/dev/null; echo; tail -n 3 /var/log/intentic-engine.log 2>/dev/null"
+
+/// Why the keeper ended before the engine answered, in a person's words: the clash it refused, or the end of its log.
+priv fn why_ended(record: ic_client.engine.EngineRecord, code: Option<i32>) -> str
+    needs { bounded.Programs, std.sys.Clock }
+{
+    let asked = try ic.engine.distro.shell(record.distro, LAST_WORDS, std.time.seconds(20))
+    let said = if asked is .Ok(ran) { "${ran.stdout}\n${ran.stderr}" } else { "" }
+    if ic.engine.wsl_errors.broken_disk_attachment(said) { return reattaching_message(said) }
+    sentence(code, said)
+}
+
+/// The sentence for a keeper that ended with `code`, from what the distro said: the refusal's owner on its first line
+/// when there was one, then the log's last lines.
+fn sentence(code: Option<i32>, said: str) -> str {
+    if code == .Some(READ_ONLY) { return ic.engine.wsl_errors.read_only_disk_message() }
+    let lines: Vec<str> = [line.trim() for line in said.lines()]
+    let owner = if lines.len() > 0 { lines[0].clone() } else { "" }
+    if code == .Some(REFUSED) {
+        let at = if owner.len() > 0 { " (its bridge, docker0, is $owner)" } else { "" }
+        return "another Docker engine is running inside WSL$at. Every WSL distro shares one network, and two engines there undo each other's rules, so the intentic engine did not start beside it. Stop that engine (in its distro: sudo systemctl disable --now docker), or keep your sandboxes on it, then try again."
+    }
+    let tail: Vec<str> = []
+    for i in 1..std.num.max<u64>(lines.len(), 1) { if lines[i].len() > 0 { tail.push(lines[i].clone()) } }
+    let ended = if code is .Some(n) { "exit $n" } else { "no exit code" }
+    let end = if tail.len() > 0 { ": ${std.text.join(tail, " / ")}" } else { "" }
+    let headline = "the engine stopped as it started ($ended)$end"
+    // A WSL error whose cause is outside WSL (a network driver's) says what to do about it.
+    if ic.engine.wsl_errors.known(said) is .Some((problem, fix)) {
+        ic.ui.explain(headline, .Some(problem), .Some(fix))
+    } else {
+        headline
+    }
+}
+
+/// What to do about a disk whose attachment broke.
+pub fn reattaching_message(details: str) -> str {
+    "the intentic engine's disk cannot be read because Windows ran out of space under it, or WSL still holds a broken attachment ($details). `wsl --shutdown` re-attaches it; Docker Desktop and every other WSL distro restart too. If the drive has only a few GB free, free space before trying `ic engine restart --wsl`."
+}

@@ -1,0 +1,23 @@
+/// Ctrl+C on Windows, which has no signals to wait for. `shim/ctrl_c.c` is linked on Windows alone: every call sits behind
+/// a branch on the system, and elsewhere nothing is caught.
+namespace ic.win
+
+pub shareable extern service CtrlC {
+    priv fn arm() -> i32 = "ic_ctrl_c_arm";
+    priv fn wait(ms: u32) -> i32 = "ic_ctrl_c_wait";
+    priv fn release() = "ic_ctrl_c_release";
+}
+
+/// Catches it from here on, until [[leave_ctrl_c]] is called as often as this said true.
+pub fn catch_ctrl_c() -> bool needs { CtrlC } {
+    if !(std.os.target() is .Windows) { return false }
+    CtrlC.arm() != 0
+}
+
+/// Whether it came within so many milliseconds, or came before while nobody waited.
+pub fn ctrl_c_within(ms: u32) -> bool needs { CtrlC } {
+    if !(std.os.target() is .Windows) { return false }
+    CtrlC.wait(ms) != 0
+}
+
+pub fn leave_ctrl_c() needs { CtrlC } { if std.os.target() is .Windows { CtrlC.release() } }

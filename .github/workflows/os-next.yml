@@ -42,15 +42,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -q && sudo apt-get install -yq nix-bin musl-tools
+          sudo apt-get update -q && sudo apt-get install -yq nix-bin
           sudo usermod -aG nix-users "$USER"
           sudo install -d -o "$USER" "$OS_WORK"
-          rustup target add x86_64-unknown-linux-musl
 
       - name: ic, from this commit
         run: |
-          cargo build --release --locked --target x86_64-unknown-linux-musl --manifest-path _hosts/ic/Cargo.toml
-          echo "IC=$PWD/_hosts/ic/target/x86_64-unknown-linux-musl/release/ic" >> "$GITHUB_ENV"
+          bash _tools/scripts/build/build-ic.sh linux-x64
+          echo "IC=$PWD/_hosts/ic/dist-bin/ic-linux-amd64" >> "$GITHUB_ENV"
 
       - name: The kernel and the base
         run: OS_ONLY=inputs sg nix-users -c "_hosts/os/build.sh $OS_WORK/out"

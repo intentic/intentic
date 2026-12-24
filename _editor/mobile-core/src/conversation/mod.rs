@@ -13,7 +13,8 @@ mod steps;
 use crate::render::Rendered;
 use crate::wire::attach::{AgentTranscript, TranscriptPatch};
 use crate::wire::sandbox_words;
-use crate::wire::transcript::{Tool, TranscriptRow};
+use crate::wire::transcript::{Role, Tool, TranscriptRow};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// A row as drawn, and the row's version: renewed by every change to it, so a row rendered outside the lock is kept
@@ -25,7 +26,7 @@ struct Slot {
     /// The parts of the row a press opened or folded (`row::PART_*`): kept across the row's changes, as the web keeps
     /// a card opened while its run streams on.
     open: u128,
-    /// The calls a press opened or folded, by `steps::key`.
+    /// The calls a press opened or folded, by `steps::key`, and the parts past `open`'s bits, by their number.
     keys: Vec<u64>,
 }
 
@@ -55,6 +56,18 @@ pub fn read(rows: &std::sync::Mutex<Conversation>, index: usize) -> Option<Arc<(
 /// end to end would otherwise keep every row's text twice, here and in the app's layouts.
 const KEPT: usize = 160;
 
+/// How deep one call nests under another before its place is found no further: a row is walked by recursion.
+const NEST_LIMIT: usize = 64;
+
+/// A message this phone sent, whose row waits for the daemon's copy.
+struct Waits {
+    id: String,
+    /// The daemon had it in its queue.
+    queued: bool,
+    /// It was in the queue and is there no more: a run took it, or somebody removed it.
+    left: bool,
+}
+
 /// What one step did to the rows, in the terms a list adapter is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -81,8 +94,10 @@ pub struct Conversation {
     /// reach its own rows, not the sent one, and no row of the run stays empty.
     run_rows: usize,
     live: bool,
-    /// Message ids of rows this phone sent and shows ahead of the daemon's copy, which replaces each as it arrives.
-    pending: Vec<String>,
+    /// The rows this phone sent and shows ahead of the daemon's copy, which replaces each as it arrives.
+    pending: Vec<Waits>,
+    /// The app let the conversation go: nothing is said of it any more.
+    pub closed: bool,
 }
 
 impl Conversation {
@@ -110,28 +125,27 @@ impl Conversation {
     }
 
     /// Opens or folds part `part` of row `index` (a press on it): one of its `row::PART_*`, or past `PART_TOOLS` one of
-    /// its calls, by the place `steps` numbered it in.
+    /// its calls, by the place `steps` numbered it in. A block of reports or news has no calls: there every part from
+    /// `PART_MEMBERS` on is one of its members.
     pub fn fold(&mut self, index: usize, part: u32) -> Option<Change> {
-        if part >= row::PART_TOOLS {
-            let tools = self.rows.get(index)?.tools.as_deref().unwrap_or_default();
-            let key = steps::key_at(tools, part - row::PART_TOOLS)?;
-            let change = self.changed(index);
-            let keys = &mut self.rendered[index].keys;
-            match keys.iter().position(|held| *held == key) {
-                Some(at) => {
-                    keys.swap_remove(at);
-                }
-                None => keys.push(key),
+        let pressed = self.rows.get(index)?;
+        let key = if part >= row::PART_TOOLS && !layout::in_blocks(pressed) {
+            let tools = pressed.tools.as_deref().unwrap_or_default();
+            steps::key_at(tools, part - row::PART_TOOLS)?
+        } else if part < u128::BITS {
+            self.rendered.get_mut(index)?.open ^= 1u128 << part;
+            return self.changed(index);
+        } else {
+            u64::from(part)
+        };
+        let keys = &mut self.rendered.get_mut(index)?.keys;
+        match keys.iter().position(|held| *held == key) {
+            Some(at) => {
+                keys.swap_remove(at);
             }
-            return change;
+            None => keys.push(key),
         }
-        if part >= 128 {
-            return None;
-        }
-        let open = self.rendered.get(index)?.open ^ (1u128 << part);
-        let change = self.changed(index);
-        self.rendered[index].open = open;
-        change
+        self.changed(index)
     }
 
     /// Every row drawn again (the language or a setting every row reads changed), each keeping what was opened in it.
@@ -159,7 +173,7 @@ impl Conversation {
         let Some(slot) = self.rendered.get_mut(index) else {
             return;
         };
-        if slot.stamp != stamp {
+        if slot.stamp != stamp || slot.drawn.is_some() {
             return;
         }
         slot.drawn = Some(drawn);
@@ -168,10 +182,20 @@ impl Conversation {
             let Some(oldest) = self.kept.pop_front() else {
                 break;
             };
-            // Gone already when its row changed or went: then its stamp matches nothing.
             if let Some(slot) = self.rendered.iter_mut().find(|slot| slot.stamp == oldest) {
                 slot.drawn = None;
             }
+        }
+    }
+
+    /// Lets go of what is drawn of row `index`, which changed or goes: a row that streams in would otherwise fill the
+    /// places with what it was, and push every other row out.
+    fn forget(&mut self, index: usize) {
+        if let Some(slot) = self.rendered.get_mut(index)
+            && slot.drawn.take().is_some()
+        {
+            let stamp = slot.stamp;
+            self.kept.retain(|kept| *kept != stamp);
         }
     }
 
@@ -205,17 +229,180 @@ impl Conversation {
         self.run.as_ref().map(|(run, _)| run.as_str())
     }
 
-    /// The newest page, in place of everything held.
+    /// The newest page, in place of everything held but what this phone sent and the page does not hold yet: words a
+    /// person typed stay on screen until the daemon's copy of them comes.
     pub fn reset(&mut self, page: AgentTranscript) -> Change {
-        self.rendered = self.slots(page.messages.len());
-        self.rows = read_rows(page.messages);
-        self.from = page.from;
-        self.more = page.more;
+        self.restart(read_rows(page.messages), page.from, page.more)
+    }
+
+    fn restart(&mut self, rows: Vec<TranscriptRow>, from: u64, more: bool) -> Change {
+        self.settle(&self.come_with(&rows));
+        let waiting = self.rows.split_off(self.rows.len() - self.waiting());
+        self.rows = rows;
+        self.rows.extend(waiting);
+        self.kept.clear();
+        self.rendered = self.slots(self.rows.len());
+        self.from = from;
+        self.more = more;
         self.run = None;
         self.run_rows = 0;
         self.live = false;
-        self.pending.clear();
         Change::Reset
+    }
+
+    /// The newest page read again. Where it goes on from what is held, only what differs changes, and the older rows
+    /// above it stay, with a reader's place in them. Else it takes the place of everything, as [`Conversation::reset`].
+    pub fn renewed(&mut self, page: AgentTranscript) -> Vec<Change> {
+        let held = self.rows.len() - self.waiting();
+        let rows = read_rows(page.messages);
+        let start = page
+            .from
+            .checked_sub(self.from)
+            .and_then(|start| usize::try_from(start).ok())
+            .filter(|&start| start < held);
+        // The record was cut or written anew where it does not read the same at the place they meet.
+        let met = start.zip(rows.first()).filter(|(start, first)| {
+            let here = &self.rows[*start];
+            here.role == first.role && here.message_id == first.message_id
+        });
+        let Some((start, _)) = met else {
+            return vec![self.restart(rows, page.from, page.more)];
+        };
+        let mut changes = self.settle(&self.come_with(&rows));
+        let end = self.rows.len() - self.waiting();
+        let live_from = self
+            .run
+            .take()
+            .filter(|_| self.live)
+            .map_or(usize::MAX, |(_, start)| start);
+        self.run_rows = 0;
+        self.live = false;
+        let (before, after) = (end - start, rows.len());
+        let both = before.min(after);
+        let mut rows = rows.into_iter();
+        for (index, row) in (start..).zip(rows.by_ref().take(both)) {
+            let same = self.rows[index] == row;
+            // A row of a run cut short is drawn again as settled.
+            if same && index < live_from {
+                continue;
+            }
+            self.rows[index] = row;
+            changes.extend(self.changed(index));
+        }
+        if before > both {
+            for _ in both..before {
+                self.take(start + both);
+            }
+            changes.push(Change::Removed {
+                at: start + both,
+                count: before - both,
+            });
+        }
+        if after > both {
+            for (index, row) in (start + both..).zip(rows) {
+                self.put(index, row);
+            }
+            changes.push(Change::Inserted {
+                at: start + both,
+                count: after - both,
+            });
+        }
+        changes
+    }
+
+    /// How many rows at the end this phone sent and still waits for the daemon's copy of.
+    fn waiting(&self) -> usize {
+        self.rows
+            .iter()
+            .rev()
+            .take_while(|row| {
+                row.run.is_none() && row.message_id.as_deref().is_some_and(|id| self.awaits(id))
+            })
+            .count()
+    }
+
+    /// Whether the row this phone shows for message `id` waits for the daemon's copy.
+    pub fn awaits(&self, id: &str) -> bool {
+        self.pending.iter().any(|waits| waits.id == id)
+    }
+
+    /// The messages in the daemon's queue for this conversation, as the board now has them.
+    pub fn queue_holds(&mut self, ids: &[&str]) {
+        for waits in &mut self.pending {
+            if ids.contains(&waits.id.as_str()) {
+                waits.queued = true;
+            } else if waits.queued {
+                waits.left = true;
+            }
+        }
+    }
+
+    /// Message `id` was refused: its row goes.
+    pub fn unsent(&mut self, id: &str) -> Option<Change> {
+        self.settle(&[id.to_owned()]).pop()
+    }
+
+    /// Which of the messages waited for have come, as `rows` of the daemon's come in. Messages that wait in its queue
+    /// together go into one turn, whose first row has the first one's id and all their words: the others come under no
+    /// id of their own.
+    fn come_with(&self, rows: &[TranscriptRow]) -> Vec<String> {
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
+        let mut come: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|waits| waits.left)
+            .map(|waits| waits.id.clone())
+            .collect();
+        let held: HashSet<&str> = self
+            .rows
+            .iter()
+            .filter(|row| row.run.is_some())
+            .filter_map(|row| row.message_id.as_deref())
+            .collect();
+        for row in rows {
+            let Some(id) = row.message_id.as_deref().filter(|id| !held.contains(id)) else {
+                continue;
+            };
+            come.push(id.to_owned());
+            if row.role != Role::User {
+                continue;
+            }
+            let mut read = 0;
+            for mine in self.rows.iter().filter(|mine| mine.run.is_none()) {
+                let Some(waits) = mine
+                    .message_id
+                    .as_deref()
+                    .filter(|waits| *waits != id && self.awaits(waits))
+                else {
+                    continue;
+                };
+                if mine.text.is_empty() {
+                    if carries(row, mine) {
+                        come.push(waits.to_owned());
+                    }
+                } else if let Some(end) = after_paragraph(&row.text, &mine.text, read) {
+                    read = end;
+                    come.push(waits.to_owned());
+                }
+            }
+        }
+        come
+    }
+
+    /// Puts a row at `index`.
+    fn put(&mut self, index: usize, row: TranscriptRow) {
+        let slot = self.slot();
+        self.rows.insert(index, row);
+        self.rendered.insert(index, slot);
+    }
+
+    /// Row `index` goes, and what was drawn of it.
+    fn take(&mut self, index: usize) {
+        self.forget(index);
+        self.rows.remove(index);
+        self.rendered.remove(index);
     }
 
     /// Rows that come from no record (the fixture): held as a finished page with nothing above it.
@@ -234,7 +421,11 @@ impl Conversation {
     /// A message this phone just sent, shown at once; the daemon's own row for it takes its place when it comes.
     pub fn sent(&mut self, row: TranscriptRow) -> Change {
         if let Some(id) = &row.message_id {
-            self.pending.push(id.clone());
+            self.pending.push(Waits {
+                id: id.clone(),
+                queued: false,
+                left: false,
+            });
         }
         self.rows.push(row);
         let slot = self.slot();
@@ -245,43 +436,43 @@ impl Conversation {
         }
     }
 
-    /// Takes away the sent rows whose daemon copies are among `incoming`.
-    fn settle(&mut self, incoming: &[TranscriptRow]) -> Vec<Change> {
-        let arrived: Vec<&str> = incoming
+    /// Takes away the sent rows of the messages `ids`.
+    fn settle(&mut self, ids: &[String]) -> Vec<Change> {
+        let arrived: HashSet<&str> = ids
             .iter()
-            .filter_map(|row| row.message_id.as_deref())
-            .filter(|id| self.pending.iter().any(|pending| pending == id))
+            .map(String::as_str)
+            .filter(|id| self.awaits(id))
             .collect();
-        if arrived.is_empty() {
-            return Vec::new();
-        }
         let mut changes = Vec::new();
+        if arrived.is_empty() {
+            return changes;
+        }
         for index in (0..self.rows.len()).rev() {
             let row = &self.rows[index];
-            if row.run.is_none()
+            let here = row.run.is_none()
                 && row
                     .message_id
                     .as_deref()
-                    .is_some_and(|id| arrived.contains(&id))
-            {
-                self.rows.remove(index);
-                self.rendered.remove(index);
-                // The run's rows keep counting from its first.
-                if let Some((_, start)) = &mut self.run {
-                    if index < *start {
-                        *start -= 1;
-                    } else if index < *start + self.run_rows {
-                        self.run_rows -= 1;
-                    }
-                }
-                changes.push(Change::Removed {
-                    at: index,
-                    count: 1,
-                });
+                    .is_some_and(|id| arrived.contains(id));
+            if !here {
+                continue;
             }
+            self.take(index);
+            // The run's rows keep counting from its first.
+            if let Some((_, start)) = &mut self.run {
+                if index < *start {
+                    *start -= 1;
+                } else if index < *start + self.run_rows {
+                    self.run_rows -= 1;
+                }
+            }
+            changes.push(Change::Removed {
+                at: index,
+                count: 1,
+            });
         }
-        let arrived: Vec<String> = arrived.into_iter().map(str::to_owned).collect();
-        self.pending.retain(|id| !arrived.contains(id));
+        self.pending
+            .retain(|waits| !arrived.contains(waits.id.as_str()));
         changes
     }
 
@@ -299,38 +490,37 @@ impl Conversation {
         Change::Inserted { at: 0, count }
     }
 
-    /// A run's head: its rows so far take the place of whatever of that run the page already held (the run's rows
-    /// are the newest, so they are the tail), or follow it.
+    /// A run's head: its rows so far take the place of whatever of that run the page already held, or follow it. They
+    /// go in ahead of what this phone sent and the daemon has not taken into a run: a message sent as another turn runs
+    /// waits in its queue, and no head holds it.
     pub fn attached(&mut self, run: String, rows: Vec<TranscriptRow>) -> Vec<Change> {
-        let mut changes = self.settle(&rows);
-        let start = self
-            .rows
+        let mut changes = self.settle(&self.come_with(&rows));
+        let end = self.rows.len() - self.waiting();
+        let start = self.rows[..end]
             .iter()
             .position(|row| row.run.as_deref() == Some(run.as_str()))
-            .unwrap_or(self.rows.len());
-        let before = self.rows.len() - start;
+            .unwrap_or(end);
+        let before = end - start;
         let after = rows.len();
-        self.rows.truncate(start);
-        self.rows.extend(read_rows(rows));
+        self.rows.splice(start..end, read_rows(rows));
         // What a press opened in the run's rows stays open as the head replaces them.
-        let opened: Vec<(u128, Vec<u64>)> = self.rendered[start..]
-            .iter_mut()
-            .map(|slot| (slot.open, std::mem::take(&mut slot.keys)))
-            .collect();
-        self.rendered.truncate(start);
-        let mut slots = self.slots(self.rows.len() - start);
-        for (slot, (open, keys)) in slots.iter_mut().zip(opened) {
-            slot.open = open;
-            slot.keys = keys;
+        for index in start..end {
+            self.forget(index);
         }
-        self.rendered.extend(slots);
+        let mut slots = self.slots(after);
+        for (slot, held) in slots.iter_mut().zip(&mut self.rendered[start..end]) {
+            slot.open = held.open;
+            slot.keys = std::mem::take(&mut held.keys);
+        }
+        self.rendered.splice(start..end, slots);
         self.run = Some((run, start));
         self.run_rows = after;
         self.live = true;
-        if before.min(after) > 0 {
+        let both = before.min(after);
+        if both > 0 {
             changes.push(Change::Changed {
                 at: start,
-                count: before.min(after),
+                count: both,
             });
         }
         if after > before {
@@ -376,10 +566,11 @@ impl Conversation {
                 | TranscriptPatch::Replace { .. }
                 | TranscriptPatch::Drop { .. }
         );
-        let mut changes = if let TranscriptPatch::Append { row } = &patch {
-            self.settle(std::slice::from_ref(row))
-        } else {
-            Vec::new()
+        let mut changes = match &patch {
+            TranscriptPatch::Append { row } if row.message_id.is_some() => {
+                self.settle(&self.come_with(std::slice::from_ref(row)))
+            }
+            _ => Vec::new(),
         };
         let Some(change) = self.patch(patch) else {
             return changes;
@@ -400,55 +591,54 @@ impl Conversation {
 
     fn patch(&mut self, patch: TranscriptPatch) -> Option<Change> {
         let start = self.run.as_ref()?.1;
-        let at = |index: u64| start + index as usize;
+        let held = self.run_rows.min(self.rows.len().saturating_sub(start));
+        // The row a run's index names, if the run has it: what waits after its rows is not the run's to change.
+        let at = |index: u64| {
+            usize::try_from(index)
+                .ok()
+                .filter(|index| *index < held)
+                .map(|index| start + index)
+        };
         match patch {
             TranscriptPatch::Append { row } => {
                 // After the run's own rows, ahead of any this phone sent that wait for the daemon's copy.
-                let at = (start + self.run_rows).min(self.rows.len());
-                self.rows.insert(at, sandbox_words::read(*row));
-                let slot = self.slot();
-                self.rendered.insert(at, slot);
+                let at = start + held;
+                self.put(at, sandbox_words::read(*row));
                 self.run_rows += 1;
                 Some(Change::Inserted { at, count: 1 })
             }
             TranscriptPatch::Replace { index, row } => {
-                let index = at(index);
-                *self.rows.get_mut(index)? = sandbox_words::read(*row);
+                let index = at(index)?;
+                self.rows[index] = sandbox_words::read(*row);
                 self.changed(index)
             }
             TranscriptPatch::Drop { index } => {
-                let index = at(index);
-                if index >= self.rows.len() {
-                    return None;
-                }
-                self.rows.remove(index);
-                self.rendered.remove(index);
-                if index < start + self.run_rows {
-                    self.run_rows -= 1;
-                }
+                let index = at(index)?;
+                self.take(index);
+                self.run_rows -= 1;
                 Some(Change::Removed {
                     at: index,
                     count: 1,
                 })
             }
             TranscriptPatch::Text { index, text } => {
-                let index = at(index);
-                self.rows.get_mut(index)?.text.push_str(&text);
+                let index = at(index)?;
+                self.rows[index].text.push_str(&text);
                 self.changed(index)
             }
             TranscriptPatch::Thinking { index, text } => {
-                let index = at(index);
-                self.rows
-                    .get_mut(index)?
+                let index = at(index)?;
+                self.rows[index]
                     .thinking
                     .get_or_insert_default()
                     .push_str(&text);
                 self.changed(index)
             }
             TranscriptPatch::ToolThinking { index, id, text } => {
-                let index = at(index);
-                let tools = self.rows.get_mut(index)?.tools.as_mut()?;
-                find_tool(tools, &id)?
+                let index = at(index)?;
+                let tools = self.rows[index].tools.as_mut()?;
+                let way = way_to(tools, &id, 0)?;
+                tool_at(tools, &way)?
                     .thinking
                     .get_or_insert_default()
                     .push_str(&text);
@@ -459,9 +649,9 @@ impl Conversation {
                 tool,
                 parent,
             } => {
-                let index = at(index);
-                let tools = self.rows.get_mut(index)?.tools.get_or_insert_default();
-                upsert_tool(tools, *tool, parent.as_deref());
+                let index = at(index)?;
+                let tools = self.rows[index].tools.get_or_insert_default();
+                put_tool(tools, *tool, parent.as_deref());
                 self.changed(index)
             }
             TranscriptPatch::Other(_) => None,
@@ -469,11 +659,9 @@ impl Conversation {
     }
 
     fn changed(&mut self, index: usize) -> Option<Change> {
-        let mut slot = self.slot();
-        let held = self.rendered.get_mut(index)?;
-        slot.open = held.open;
-        slot.keys = std::mem::take(&mut held.keys);
-        *held = slot;
+        self.forget(index);
+        let stamp = self.slot().stamp;
+        self.rendered.get_mut(index)?.stamp = stamp;
         Some(Change::Changed {
             at: index,
             count: 1,
@@ -526,51 +714,67 @@ fn read_rows(rows: Vec<TranscriptRow>) -> Vec<TranscriptRow> {
     rows.into_iter().map(sandbox_words::read).collect()
 }
 
-/// The call `id` among `tools` or anywhere under them.
-fn find_tool<'a>(tools: &'a mut [Tool], id: &str) -> Option<&'a mut Tool> {
-    for tool in tools.iter_mut() {
-        if tool.id == id {
-            return Some(tool);
-        }
-        if let Some(found) = tool
-            .children
-            .as_deref_mut()
-            .and_then(|children| find_tool(children, id))
-        {
-            return Some(found);
-        }
-    }
-    None
+/// Whether `row` has every file of `mine`, which has at least one.
+fn carries(row: &TranscriptRow, mine: &TranscriptRow) -> bool {
+    let here = row.attachments.as_deref().unwrap_or_default();
+    let files = mine.attachments.as_deref().unwrap_or_default();
+    !files.is_empty() && files.iter().all(|file| here.contains(file))
 }
 
-fn holds_tool(tools: &[Tool], id: &str) -> bool {
-    tools.iter().any(|tool| {
-        tool.id == id
-            || tool
-                .children
-                .as_deref()
-                .is_some_and(|children| holds_tool(children, id))
+/// Where `part` ends in `text`, as whole paragraphs of it below the first, from byte `from` on.
+fn after_paragraph(text: &str, part: &str, from: usize) -> Option<usize> {
+    let wanted = format!("\n\n{part}");
+    text.get(from..)?
+        .match_indices(&wanted)
+        .map(|(at, found)| from + at + found.len())
+        .find(|&end| end == text.len() || text[end..].starts_with("\n\n"))
+}
+
+/// The places that lead to call `id`: its own among its parent's children last.
+fn way_to(tools: &[Tool], id: &str, depth: usize) -> Option<Vec<usize>> {
+    tools.iter().enumerate().find_map(|(at, tool)| {
+        if tool.id == id {
+            return Some(vec![at]);
+        }
+        let children = tool
+            .children
+            .as_deref()
+            .filter(|_| depth + 1 < NEST_LIMIT)?;
+        let mut way = way_to(children, id, depth + 1)?;
+        way.insert(0, at);
+        Some(way)
     })
+}
+
+/// The call at `way`.
+fn tool_at<'a>(tools: &'a mut [Tool], way: &[usize]) -> Option<&'a mut Tool> {
+    let (at, below) = way.split_first()?;
+    let tool = tools.get_mut(*at)?;
+    if below.is_empty() {
+        Some(tool)
+    } else {
+        tool_at(tool.children.as_deref_mut()?, below)
+    }
 }
 
 /// A card's latest fields: in place where it already is (keeping its children and reasoning, which a patch never
 /// carries), under `parent` when a delegation made it, or at the end.
-fn upsert_tool(tools: &mut Vec<Tool>, mut tool: Tool, parent: Option<&str>) {
-    if holds_tool(tools, &tool.id) {
-        if let Some(existing) = find_tool(tools, &tool.id) {
-            tool.children = existing.children.take();
-            tool.thinking = tool.thinking.or_else(|| existing.thinking.take());
-            *existing = tool;
+fn put_tool(tools: &mut Vec<Tool>, mut tool: Tool, parent: Option<&str>) {
+    if let Some(way) = way_to(tools, &tool.id, 0) {
+        if let Some(held) = tool_at(tools, &way) {
+            tool.children = held.children.take();
+            tool.thinking = tool.thinking.or_else(|| held.thinking.take());
+            *held = tool;
         }
         return;
     }
-    if let Some(parent) = parent.filter(|parent| holds_tool(tools, parent))
-        && let Some(parent) = find_tool(tools, parent)
-    {
-        parent.children.get_or_insert_default().push(tool);
-        return;
+    let under = parent
+        .and_then(|parent| way_to(tools, parent, 0))
+        .filter(|way| way.len() < NEST_LIMIT);
+    match under.and_then(|way| tool_at(tools, &way)) {
+        Some(parent) => parent.children.get_or_insert_default().push(tool),
+        None => tools.push(tool),
     }
-    tools.push(tool);
 }
 
 #[cfg(test)]

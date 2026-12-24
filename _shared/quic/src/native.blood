@@ -1,0 +1,168 @@
+/// The shim as Blood calls it. Every operation is private: what leaves this package is a type that cannot misuse one.
+namespace quic
+
+@repr(C) @derive(Copy)
+priv struct RawAddr { ip: [u8; 16], scope: u32, port: u16, family: u8, ecn: u8 }
+
+@repr(C) @derive(Copy)
+priv struct RawConfig {
+    idle_ns: u64
+    keep_alive_ns: u64
+    handshake_ns: u64
+    window: u64
+    stream_window: u64
+    bidi_streams: u64
+    uni_streams: u64
+    send_buffer: u64
+    stream_send_buffer: u64
+    max_udp_payload: u64
+    datagram: u64
+    congestion: u32
+    reserved: u32
+}
+
+@repr(C) @derive(Copy)
+priv struct RawState { expiry: u64, held: u64, events: u32, ids: u32 }
+
+@repr(C) @derive(Copy)
+priv struct RawEvent { kind: u32, flags: u32, stream: i64, reset_code: u64, stop_code: u64 }
+
+@repr(C) @derive(Copy)
+priv struct RawId { kind: u32, len: u32, id: [u8; 20] }
+
+@repr(C) @derive(Copy)
+priv struct RawSent { to: RawAddr, from: RawAddr, segment: u32, ecn: u32 }
+
+@repr(C) @derive(Copy)
+priv struct RawRead { len: u64, code: u64, end: u32, update: u32, held: u64 }
+
+@repr(C) @derive(Copy)
+priv struct RawEnding { code: u64, kind: u32, reason_len: u32 }
+
+@repr(C) @derive(Copy)
+priv struct RawRoute { kind: u32, dcid_len: u32, scid_len: u32, dcid: [u8; 20], scid: [u8; 20] }
+
+/// What a connection has measured and counted so far. Times are nanoseconds.
+@repr(C) pub struct Stats {
+    pub rtt: u64
+    pub min_rtt: u64
+    pub congestion_window: u64
+    pub in_flight: u64
+    pub sent_packets: u64
+    pub sent_bytes: u64
+    pub received_packets: u64
+    pub received_bytes: u64
+    pub lost_packets: u64
+    pub discarded_packets: u64
+}
+
+@repr(C) @derive(Copy)
+priv struct RawBatch { remote: RawAddr, local: RawAddr, offset: u32, len: u32, segment: u32, reserved: u32 }
+
+priv const ERR_NO_MEMORY: i64 = -2
+priv const ERR_NO_STREAM: i64 = -3
+priv const ERR_BLOCKED: i64 = -4
+priv const ERR_STREAM_STOPPED: i64 = -5
+priv const ERR_STREAM_DONE: i64 = -6
+priv const ERR_DRAINING: i64 = -7
+priv const ERR_TIMED_OUT: i64 = -8
+priv const ERR_HANDSHAKE_TIMED_OUT: i64 = -9
+priv const ERR_DROP: i64 = -10
+priv const ERR_RETRY: i64 = -11
+priv const ERR_FAILED: i64 = -12
+priv const ERR_NO_VERSION: i64 = -13
+priv const ERR_TOO_LARGE: i64 = -14
+
+priv const EVENT_CONNECTED: u32 = 1
+priv const EVENT_STREAM: u32 = 2
+priv const EVENT_DATAGRAM: u32 = 3
+priv const EVENT_STREAMS: u32 = 4
+priv const EVENT_MOVED: u32 = 5
+
+priv const ID_NEW: u32 = 1
+
+priv const ROUTE_LONG: u32 = 1
+priv const ROUTE_VERSION: u32 = 3
+
+priv const CLOSE_APPLICATION: u32 = 0
+priv const CLOSE_FAILED: u32 = 2
+
+/// Bytes of every connection id made here.
+priv const ID_BYTES: u64 = 8
+
+/// The shim. A program's root provides it: `provide { quic.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn tls_share(config: u64) = "itc_tls_config_share";
+    priv fn tls_release(config: u64) = "itc_tls_config_release";
+    priv fn tls_serves(config: u64) -> i32 = "itq_tls_serves";
+    priv fn random(mut out: [u8]) -> i32 = "itq_random";
+
+    priv fn route(packet: [u8], mut out: RawRoute) -> i32 = "itq_route";
+    priv fn admit(packet: [u8], key: [u8], from: RawAddr, now: u64) -> i32 = "itq_admit";
+    priv fn write_versions(dcid: [u8], scid: [u8], mut out: [u8]) -> i64 = "itq_write_versions";
+    priv fn write_retry(packet: [u8], key: [u8], from: RawAddr, now: u64, mut out: [u8]) -> i64 = "itq_write_retry";
+    priv fn write_refusal(packet: [u8], code: u64, mut out: [u8]) -> i64 = "itq_write_refusal";
+    priv fn write_reset(key: [u8], dcid: [u8], mut out: [u8]) -> i64 = "itq_write_reset";
+
+    priv fn client(tls: u64, name: [u8], local: RawAddr, remote: RawAddr, config: RawConfig, now: u64) -> Option<std.ffi.MutPtr<u8>> = "itq_client";
+    priv fn server(tls: u64, packet: [u8], key: [u8], local: RawAddr, remote: RawAddr, config: RawConfig, now: u64) -> Option<std.ffi.MutPtr<u8>> = "itq_server";
+    priv fn free(conn: std.ffi.MutPtr<u8>) = "itq_free";
+    priv fn live() -> u64 = "itq_live";
+
+    priv fn receive(conn: std.ffi.MutPtr<u8>, data: [u8], segment: std.ffi.CSize, local: RawAddr, remote: RawAddr, now: u64, mut state: RawState) -> i64 = "itq_receive";
+    priv fn transmit(conn: std.ffi.MutPtr<u8>, mut out: [u8], now: u64, mut sent: RawSent, mut state: RawState) -> i64 = "itq_transmit";
+    priv fn expire(conn: std.ffi.MutPtr<u8>, now: u64, mut state: RawState) -> i32 = "itq_expire";
+    priv fn close(conn: std.ffi.MutPtr<u8>, kind: u32, code: u64, reason: [u8], mut out: [u8], now: u64, mut sent: RawSent) -> i64 = "itq_close";
+    priv fn ending_of(conn: std.ffi.MutPtr<u8>, mut out: RawEnding, mut reason: [u8]) = "itq_ending_of";
+    priv fn probe_timeout(conn: std.ffi.MutPtr<u8>) -> u64 = "itq_probe_timeout";
+
+    priv fn next_event(conn: std.ffi.MutPtr<u8>, mut out: RawEvent) -> i32 = "itq_next_event";
+    priv fn next_id(conn: std.ffi.MutPtr<u8>, mut out: RawId) -> i32 = "itq_next_id";
+    priv fn alpn(conn: std.ffi.MutPtr<u8>, mut out: [u8]) -> i32 = "itq_alpn";
+    priv fn group(conn: std.ffi.MutPtr<u8>) -> i32 = "itq_group";
+    priv fn peer(conn: std.ffi.MutPtr<u8>, mut out: RawAddr) -> i32 = "itq_peer";
+    priv fn stats_of(conn: std.ffi.MutPtr<u8>, mut out: Stats) = "itq_stats_of";
+    priv fn update_keys(conn: std.ffi.MutPtr<u8>, now: u64) -> i32 = "itq_update_keys";
+
+    priv fn open(conn: std.ffi.MutPtr<u8>, unidirectional: u32) -> i64 = "itq_open";
+    priv fn writable(conn: std.ffi.MutPtr<u8>, stream: i64, pressed: u32) -> i64 = "itq_writable";
+    priv fn want_room(conn: std.ffi.MutPtr<u8>, stream: i64, pressed: u32) -> i32 = "itq_want_room";
+    priv fn write(conn: std.ffi.MutPtr<u8>, stream: i64, data: [u8], finish: u32, pressed: u32) -> i64 = "itq_write";
+    priv fn read(conn: std.ffi.MutPtr<u8>, stream: i64, mut out: [u8], mut answer: RawRead) -> i32 = "itq_read";
+    priv fn readable(conn: std.ffi.MutPtr<u8>, stream: i64, mut answer: RawRead) -> i32 = "itq_readable";
+    priv fn reset(conn: std.ffi.MutPtr<u8>, stream: i64, code: u64) -> i32 = "itq_reset";
+    priv fn stop(conn: std.ffi.MutPtr<u8>, stream: i64, code: u64) -> i32 = "itq_stop";
+    priv fn yielding(conn: std.ffi.MutPtr<u8>, stream: i64, yields: u32) -> i32 = "itq_yield";
+    priv fn datagram_send(conn: std.ffi.MutPtr<u8>, data: [u8]) -> i32 = "itq_datagram_send";
+    priv fn datagram_read(conn: std.ffi.MutPtr<u8>, mut out: [u8]) -> i64 = "itq_datagram_read";
+    priv fn datagram_room(conn: std.ffi.MutPtr<u8>) -> i64 = "itq_datagram_room";
+
+    priv fn udp_prepare(fd: i32, buffer_bytes: u32) -> i32 = "itq_udp_prepare";
+    priv fn udp_receive(fd: i32, mut buffer: [u8], mut batch: [RawBatch]) -> i32 = "itq_udp_receive";
+    priv fn udp_send(fd: i32, buffer: [u8], batch: [RawBatch], mut features: u32) -> i32 = "itq_udp_send";
+}
+
+priv const NO_ADDR: RawAddr = RawAddr { ip: [0; 16], scope: 0, port: 0, family: 0, ecn: 0 }
+priv const NO_STATE: RawState = RawState { expiry: 0, held: 0, events: 0, ids: 0 }
+priv const NO_READ: RawRead = RawRead { len: 0, code: 0, end: 0, update: 0, held: 0 }
+priv const NO_SENT: RawSent = RawSent { to: NO_ADDR, from: NO_ADDR, segment: 0, ecn: 0 }
+
+priv fn raw_addr(addr: std.sys.SocketAddr, ecn: u8) -> RawAddr {
+    match addr {
+        .V4 { ip, port } => {
+            let bytes: [u8; 16] = [0; 16]
+            let four = ip.octets()
+            for i in 0..4 { bytes[i] = four[i] }
+            RawAddr { ip: bytes, scope: 0, port, family: 4, ecn }
+        }
+        .V6 { ip, port, scope_id } => RawAddr { ip: ip.octets(), scope: scope_id, port, family: 6, ecn },
+    }
+}
+
+/// `family` is one the shim filled in; an address it never knew reads as the unspecified one.
+priv fn addr_of(raw: RawAddr) -> std.sys.SocketAddr {
+    if raw.family == 6 {
+        return .V6 { ip: std.sys.Ipv6Addr.from_octets(raw.ip), port: raw.port, scope_id: raw.scope }
+    }
+    .V4 { ip: std.sys.Ipv4Addr.from_octets([raw.ip[0], raw.ip[1], raw.ip[2], raw.ip[3]]), port: raw.port }
+}

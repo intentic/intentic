@@ -1,0 +1,18 @@
+/// A person's shells on a pseudo-terminal, each with any number of viewers: the program, the screen that is kept of it,
+/// what each viewer has yet to be sent, and the processes it started. See README.md.
+Package {
+    name: "terminals"
+    src: "src"
+    caps: [.Env, .Fs, .Net, .Process]
+    test_caps: [.Clock, .Env, .Fs, .Net, .Process]
+    deps: [Dep { name: "vt100", source: .Path { path: "../../../../_shared/vt100" } }]
+    ffi: Ffi {
+        symbols: ["itt_*"]
+        common: Link {
+            c_sources: ["shim/pty_posix.c", "shim/pty_windows.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        windows: Link { libs: ["ws2_32", "advapi32"] }
+    }
+}

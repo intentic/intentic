@@ -1,0 +1,23 @@
+/// castd's side of a viewer's peer connection: one UDP port for every viewer, each viewer's channels and video track
+/// mapped to the traffic of its media socket, and what the track says about the link. The README is the way in.
+///
+/// `cast.rtc.Host` is given datagrams, messages and times and gives datagrams and events back; the program that owns the
+/// socket drives it. The protocols are `_shared/rtc`'s.
+Package {
+    name: "cast_rtc"
+    src: "src"
+    caps: [.Net, .Clock]
+    deps: [
+        Dep { name: "awslc", source: .Path { path: "../../../../_shared/awslc" }, caps: [], allow_ffi: true }
+        Dep { name: "browser_wire", source: .Path { path: "../../../netd/crates/browser-wire" }, caps: [] }
+        Dep { name: "rtc", source: .Path { path: "../../../../_shared/rtc" }, caps: [.Net, .Clock], allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["cast_rtc_*"]
+        common: Link {
+            c_sources: ["shim/route.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+    }
+}

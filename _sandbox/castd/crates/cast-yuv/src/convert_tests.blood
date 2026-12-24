@@ -1,0 +1,101 @@
+/// libyuv's rows against `Convert.Portable`'s, which are what a build without it streams with.
+namespace cast.yuv
+
+priv fn noise(len: u64, seed: u32) -> Vec<u8> {
+    let x: u32 = seed
+    let out: Vec<u8> = Vec.filled(len, 0u8)
+    for i in 0..len {
+        x ^= x << 13
+        x ^= x >> 17
+        x ^= x << 5
+        out[i] = (x >> 11).to_u8()
+    }
+    out
+}
+
+/// A gradient with a few saturated blocks, `w` x `h` BGRX, rows padded to `stride`.
+priv fn picture(w: u64, h: u64, stride: u64) -> Vec<u8> {
+    let px: Vec<u8> = Vec.filled(stride * h, 0u8)
+    for y in 0..h {
+        for x in 0..w {
+            let i: u64 = y * stride + x * 4
+            let (b, g, r): (u64, u64, u64) = match (x / 8 + y / 8) % 4 {
+                0 => (x * 3, y * 5, (x + y) * 2),
+                1 => (255, 0, 0),
+                2 => (0, 255, 0),
+                _ => (0, 0, 255),
+            }
+            px[i] = b.to_u8()
+            px[i + 1] = g.to_u8()
+            px[i + 2] = r.to_u8()
+            px[i + 3] = 0xff
+        }
+    }
+    px
+}
+
+/// The picture of `w` x `h` in `src`, by the converter provided.
+priv fn converted(src: [u8], stride: u64, w: u64, h: u64) -> cast.frame.I420 needs { cast.convert.Convert } {
+    let p: cast.frame.I420 = cast.frame.I420.new(w.to_u32(), h.to_u32())
+    cast.convert.Convert.rows(src, stride, mut p.data, w, h)
+    p
+}
+
+/// The most a byte of brightness, and of colour, differs between two pictures of one size.
+priv fn apart(a: cast.frame.I420, b: cast.frame.I420) -> (u32, u32) {
+    let luma: u32 = 0
+    let colour: u32 = 0
+    for i in 0..a.data.len() {
+        let d: u32 = std.num.max(a.data[i], b.data[i]).to_u32() - std.num.min(a.data[i], b.data[i]).to_u32()
+        if i % a.stride() < a.width.to_u64() { luma = std.num.max(luma, d) } else { colour = std.num.max(colour, d) }
+    }
+    (luma, colour)
+}
+
+priv fn both(src: [u8], stride: u64, w: u64, h: u64) -> (u32, u32) needs { Native } {
+    let fast: cast.frame.I420 = provide { Converter } { converted(src, stride, w, h) }
+    let plain: cast.frame.I420 = provide { cast.convert.Convert.Portable } { converted(src, stride, w, h) }
+    apart(fast, plain)
+}
+
+test "the portable converter matches libyuv" {
+    provide { Native } {
+        let stride: u64 = 131 * 4 + 12
+        let (luma, colour) = both(picture(131, 77, stride), stride, 131, 77)
+        assert luma <= 1 && colour <= 2
+    }
+}
+
+test "they agree on noise of every small size" {
+    provide { Native } {
+        for w in 1..70u64 {
+            for h in 1..6u64 {
+                let stride: u64 = w * 4 + (w % 3) * 4
+                let (luma, colour) = both(noise(stride * h, (w * 100 + h).to_u32()), stride, w, h)
+                assert luma <= 1 && colour <= 2
+            }
+        }
+    }
+}
+
+test "a buffer too short is left alone" {
+    provide { Native } {
+        provide { Converter } {
+            let src: Vec<u8> = noise(64 * 4 * 8, 5)
+            let blank: cast.frame.I420 = cast.frame.I420.new(64, 8)
+            let p: cast.frame.I420 = cast.frame.I420.new(64, 8)
+            cast.convert.Convert.rows(src[..src.len() - 1], 256, mut p.data, 64, 8)
+            cast.convert.Convert.rows(src, 255, mut p.data, 64, 8)
+            cast.convert.Convert.rows(src, 256, mut p.data[..p.data.len() - 1], 64, 8)
+            cast.convert.Convert.rows(src, 256, mut p.data, 64, 9)
+            cast.convert.Convert.rows(src, 18_446_744_073_709_551_615, mut p.data, 64, 2)
+            cast.convert.Convert.rows(src, 256, mut p.data, 4_611_686_018_427_387_904, 1)
+            cast.convert.Convert.rows(src, 256, mut p.data, 0, 8)
+            cast.convert.Convert.rows([], 0, mut p.data, 64, 0)
+            assert p.data == blank.data
+            // The whole of it is written when it is long enough.
+            cast.convert.Convert.rows(src, 256, mut p.data, 64, 8)
+            assert p.data != blank.data
+        }
+    }
+}

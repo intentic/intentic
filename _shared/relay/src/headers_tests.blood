@@ -1,0 +1,63 @@
+namespace relay
+
+priv fn request(target: str, host: Option<str>) -> reactor.http1.Request {
+    let request: reactor.http1.Request = reactor.http1.Request.new("GET", target)
+    if host is .Some(name) { request.headers.append("host", name) }
+    request
+}
+
+priv fn headers(fields: Vec<(str, str)>) -> reactor.http1.Headers {
+    let headers: reactor.http1.Headers = reactor.http1.Headers.new()
+    for (name, value) in fields { headers.append(name, value) }
+    headers
+}
+
+test "the authority wins over a host field, and a plain path reads the field" {
+    assert host_of(request("https://sandbox-abcdef012345.sbx.test/x", .Some("sandbox-0123456789ab.sbx.test"))) == "sandbox-abcdef012345.sbx.test"
+    assert host_of(request("/x", .Some("preview-web-abcdef012345.sbx.test:443"))) == "preview-web-abcdef012345.sbx.test:443"
+    assert host_of(request("/x", .None)) == ""
+}
+
+// The label would be `user` otherwise, and the request routed by what its sender wrote there.
+test "a name and password in front of the host are not part of it" {
+    let host: str = host_of(request("http://user:word@sandbox-abcdef012345.sbx.test/x", .None))
+    assert host == "sandbox-abcdef012345.sbx.test"
+    assert label_of(host) == "sandbox-abcdef012345"
+}
+
+test "hop-by-hop fields and the ones connection names are dropped, and host is kept" {
+    let h: reactor.http1.Headers = headers([
+        ("connection", "keep-alive, x-private"), ("x-private", "1"), ("keep-alive", "timeout=5"), ("http2-settings", "AAMAAABkAAQAoAAAAAIAAAAA"),
+        ("transfer-encoding", "chunked"), ("host", "sandbox-abcdef012345.sbx.test"), ("set-cookie", "a=1"), ("set-cookie", "b=2"),
+    ])
+    strip_hop_by_hop(mut h)
+    assert h.len() == 3
+    assert h.has("host")
+    assert h.count("set-cookie") == 2
+}
+
+test "every connection field is read, and what it names in any case" {
+    let h: reactor.http1.Headers = headers([("connection", "X-One,"), ("x-one", "1"), ("connection", " x-TWO "), ("x-two", "2"), ("x-three", "3")])
+    strip_hop_by_hop(mut h)
+    assert h.len() == 1 && h.has("x-three")
+}
+
+test "an upgrade crosses with its own two fields said again" {
+    let crossing: reactor.http1.Headers = headers([
+        ("connection", "Upgrade, x-private"), ("upgrade", "websocket"), ("x-private", "1"), ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+    ])
+    let plain: reactor.http1.Headers = crossing.clone()
+    for_next_hop(mut crossing, true)
+    assert crossing.text("connection") == .Some("upgrade")
+    assert crossing.text("upgrade") == .Some("websocket")
+    assert crossing.has("sec-websocket-key")
+    assert !crossing.has("x-private")
+    for_next_hop(mut plain, false)
+    assert !plain.has("upgrade")
+}
+
+test "a label is the leftmost name without its port" {
+    assert label_of("sandbox-abcdef012345.sbx.test:443") == "sandbox-abcdef012345"
+    assert label_of("localhost:8080") == "localhost"
+    assert label_of("") == ""
+}

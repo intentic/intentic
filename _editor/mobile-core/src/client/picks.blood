@@ -1,0 +1,452 @@
+/// What the composer's pickers list, from what the open sandbox's daemon answers: the models by provider with the accounts that pay
+/// for them, the runners, the roles, the branches a new conversation can start from, and the `/` commands an agent publishes. The web
+/// editor is the specification for what each lists and how it is labelled.
+namespace mobile.pickers
+
+// Models (web: features/chat/models/ModelPicker.vue, models/providers/providerCatalog.ts).
+
+/// What could be read of one provider.
+@derive(Default)
+pub struct Catalog {
+    pub models: Option<mobile.wire.Models> = .None
+    pub accounts: Option<mobile.wire.AccountList> = .None
+}
+
+/// The vendor whose API key an endpoint `beside` a native sign-in is, by that sign-in (`key-providers.ts`): the sign-in, the vendor's
+/// id and its name.
+priv const KEY_VENDORS: [(str, str, str); 5] = [
+    ("claude", "anthropic", "Anthropic"),
+    ("codex", "openai", "OpenAI"),
+    ("gemini", "gemini", "Gemini"),
+    ("grok", "xai", "xAI"),
+    ("kimi", "moonshot", "Moonshot"),
+]
+
+/// The effort tiers in their order, weakest first (`EFFORT_TIER_VALUES`).
+priv const EFFORT_TIERS: [str; 7] = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+
+/// Every native provider in the contract's order, then the endpoints, then the ACP agents, each with what `catalogs` holds of it.
+pub fn model_providers(listing: mobile.wire.RunnableProviders, catalogs: std.BTreeMap<str, Catalog>) -> Vec<mobile.bridge.ModelProvider> {
+    let all: Vec<mobile.bridge.ModelProvider> = []
+    let empty: Catalog = std.Default.default<Catalog>()
+    for i in 0..mobile.wire.NATIVE_PROVIDERS.len() {
+        let (id, label) = mobile.wire.NATIVE_PROVIDERS[i]
+        let native = provider(id, label, listing.native.contains(id), read_of(catalogs, id, empty))
+        native.mark = .Some(id.clone())
+        native.ladder = .Some(ladder(id))
+        all.push(native)
+    }
+    for endpoint in listing.endpoints {
+        let keyed = provider(endpoint.id, endpoint_label(listing, endpoint.id), true, read_of(catalogs, endpoint.id, empty))
+        // A vendor's key wears and climbs as the sign-in it sits beside; any other endpoint is what it is.
+        let owner = endpoint.beside.clone().filter({ beside => is_native(beside) })
+        keyed.mark = .Some(match owner {
+            .Some(native) => native.clone()
+            .None => if endpoint.kind is .LocalModel { "cpu" } else { "server" }
+        })
+        keyed.ladder = match owner { .Some(native) => .Some(ladder(native)), .None => .None }
+        all.push(keyed)
+    }
+    for agent in listing.agents {
+        let installed = provider(agent.id, agent.label, true, empty)
+        installed.mark = .Some("sparkles")
+        all.push(installed)
+    }
+    all
+}
+
+priv fn read_of(catalogs: std.BTreeMap<str, Catalog>, id: str, empty: Catalog) -> view Catalog { catalogs.get_view(id) ?? empty }
+
+priv fn is_native(id: str) -> bool {
+    for i in 0..mobile.wire.NATIVE_PROVIDERS.len() { if mobile.wire.NATIVE_PROVIDERS[i].0 == id { return true } }
+    false
+}
+
+/// The tiers a sign-in's models climb where their row names none (`effortScale.ts` floorFor): every native one's to Extra high,
+/// Claude's on to Max, the one scale that claims it.
+priv fn ladder(native: str) -> Vec<str> {
+    let top = rank(if native == "claude" { "max" } else { "xhigh" })
+    EFFORT_TIERS[rank("low")..top + 1].to_vec()
+}
+
+/// A tier's place, weakest first; one not known here comes last.
+priv fn rank(tier: str) -> u64 {
+    for i in 0..EFFORT_TIERS.len() { if EFFORT_TIERS[i] == tier { return i } }
+    EFFORT_TIERS.len()
+}
+
+priv fn provider(id: str, label: str, runnable: bool, read: Catalog) -> mobile.bridge.ModelProvider {
+    let accounts: Vec<mobile.bridge.AccountChoice> = []
+    if read.accounts is .Some(list) { for account in list.accounts { accounts.push(account_choice(account)) } }
+    let (default_model, models): (Option<str>, Vec<mobile.bridge.ModelChoice>) = match read.models {
+        .Some(models) => (if models.default.len() > 0 { .Some(models.default.clone()) } else { .None }, model_choices(models.models))
+        .None => (.None, [])
+    }
+    mobile.bridge.ModelProvider { id: id.clone(), label: label.clone(), runnable, default_model, models, accounts }
+}
+
+/// An endpoint's name as the web says it (`providerCatalog.ts` endpointLabel): a vendor's API key under the name it arrived with, the
+/// only key beside its sign-in, is "Anthropic API key"; any other goes by its own label.
+fn endpoint_label(listing: mobile.wire.RunnableProviders, id: str) -> str {
+    for endpoint in listing.endpoints {
+        if endpoint.id != id { continue }
+        if endpoint.beside is .Some(beside) && id.starts_with(mobile.wire.ENDPOINT_PREFIX) && beside_alone(listing, beside) {
+            for i in 0..KEY_VENDORS.len() {
+                let (native, vendor, name) = KEY_VENDORS[i]
+                if native == beside && named_by_default(id[mobile.wire.ENDPOINT_PREFIX.len()..], vendor) { return "$name API key" }
+            }
+        }
+        return endpoint.label.clone()
+    }
+    id.clone()
+}
+
+/// Whether one endpoint alone sits beside `native`.
+priv fn beside_alone(listing: mobile.wire.RunnableProviders, native: str) -> bool {
+    let keys: u64 = 0
+    for endpoint in listing.endpoints { if endpoint.beside is .Some(beside) && beside == native { keys += 1 } }
+    keys == 1
+}
+
+/// Whether a key's endpoint still has the name it arrived with: the vendor's id, numbered past one taken (`anthropic`,
+/// `anthropic-2`).
+fn named_by_default(id: str, vendor: str) -> bool {
+    if id == vendor { return true }
+    let from = vendor.len() + 1
+    if id.len() <= from || !id.starts_with(vendor) || id.byte(vendor.len()) != '-' { return false }
+    all_digits(id[from..])
+}
+
+priv fn all_digits(text: str) -> bool {
+    for i in 0..text.len() { if !std.text.is_ascii_digit(text.byte(i)) { return false } }
+    true
+}
+
+/// A catalog's models as the picker lists them: labels two models share told apart, and the models that may only write helper jobs (a
+/// commit message, a title) left out, since a chat turn on one is refused.
+priv fn model_choices(models: [mobile.wire.Model]) -> Vec<mobile.bridge.ModelChoice> {
+    let labels = qualified_labels(models)
+    let all: Vec<mobile.bridge.ModelChoice> = []
+    for i in 0..models.len() {
+        let model: view mobile.wire.Model = models[i]
+        if model.helper_only is .Some(_) { continue }
+        all.push(mobile.bridge.ModelChoice {
+            id: model.id.clone()
+            label: labels[i].clone()
+            description: model.description.clone()
+            reasoning: badged(model, .Reasoning)
+            fast: badged(model, .Fast)
+            efforts: efforts(model)
+        })
+    }
+    all
+}
+
+priv fn badged(model: mobile.wire.Model, badge: mobile.wire.ModelBadge) -> bool {
+    if model.badges is .Some(badges) { badges.contains(badge) } else { false }
+}
+
+/// The tiers a model takes: those its endpoint's Reasoning field declares, weakest first, else those its catalog publishes. A field
+/// that sends no effort (`omit`) declares none, which the bridge cannot tell from "the usual".
+priv fn efforts(model: mobile.wire.Model) -> Vec<str> {
+    if model.reasoning is .Some(reasoning) {
+        if reasoning.mode is .Omit { return [] }
+        if reasoning.allowed_efforts is .Some(allowed) && allowed.len() > 0 {
+            let sorted = allowed.clone()
+            sorted.sort_by_key({ tier => rank(tier) })
+            return sorted
+        }
+    }
+    model.efforts.clone() ?? []
+}
+
+/// Each model's label, with labels several models share told apart as the web does (`qualifyCollidingLabels`): the one model whose id
+/// the label says in full keeps it, the others read as their own id humanized, and a label still shared after that gets its id in
+/// brackets.
+fn qualified_labels(models: [mobile.wire.Model]) -> Vec<str> {
+    let shared: Vec<str> = []
+    let covering: Vec<str> = []
+    for model in models {
+        shared.push(model.label.clone())
+        if label_covers_id(model.label, model.id) { covering.push(model.label.clone()) }
+    }
+    shared.sort()
+    covering.sort()
+    let renamed: Vec<str> = []
+    for model in models {
+        let keeps = held(shared, model.label) < 2 || (held(covering, model.label) == 1 && label_covers_id(model.label, model.id))
+        renamed.push(if keeps { model.label.clone() } else { humanize_model_id(model.id) })
+    }
+    let after = renamed.clone()
+    after.sort()
+    for i in 0..models.len() { if held(after, renamed[i]) > 1 { renamed[i] = "${models[i].label} (${models[i].id})" } }
+    renamed
+}
+
+/// How often `label` is in `sorted`: a daemon may list thousands of models.
+priv fn held(sorted: [str], label: str) -> u64 { bound(sorted, label, true) - bound(sorted, label, false) }
+
+/// Where the items after `label` start (`past`), or `label`'s own.
+priv fn bound(sorted: [str], label: str, past: bool) -> u64 {
+    let (low, high): (u64, u64) = (0, sorted.len())
+    while low < high {
+        let middle = low + (high - low) / 2
+        let before = sorted[middle] < label || (past && sorted[middle] == label)
+        if before { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// The words of a label, in lower case.
+priv fn label_words(label: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word: str = ""
+    for c in std.text.lower(label).chars() {
+        if std.text.is_whitespace(c) || c == '(' || c == ')' || c == '[' || c == ']' || c == ',' {
+            if word.len() > 0 { words.push(word) }
+            word = ""
+        } else {
+            word.push_char(c)
+        }
+    }
+    if word.len() > 0 { words.push(word) }
+    words
+}
+
+/// Whether a label says everything its id does: every word of the humanized id is one of the label's.
+priv fn label_covers_id(label: str, id: str) -> bool {
+    let words = label_words(label)
+    for word in label_words(humanize_model_id(id)) { if !words.contains(word) { return false } }
+    true
+}
+
+/// A model id as it reads where no catalog names it (`model-label.ts`): `claude-opus-5-5` is "Claude Opus 5.5", `gpt-5-codex` is "GPT 5
+/// Codex", a release stamp dropped.
+fn humanize_model_id(id: str) -> str {
+    let words: Vec<str> = []
+    let previous_version = false
+    let bare: str = id[..id.len() - stamp_len(id)].clone()
+    for token in bare.split("-") {
+        let version = token.len() >= 1 && token.len() <= 2 && all_digits(token)
+        if version && previous_version && words.len() > 0 {
+            let last = words.len() - 1
+            words[last] = "${words[last]}.$token"
+        } else if token.len() > 0 {
+            words.push(titled(token))
+        }
+        previous_version = version
+    }
+    std.text.join(words, " ")
+}
+
+/// How long a release stamp at the end of `id` is with its dash, `-20251001` or `-2025-10-01`; 0 for none.
+priv fn stamp_len(id: str) -> u64 {
+    for length in [8u64, 10] {
+        if id.len() <= length { continue }
+        let dash = id.len() - length - 1
+        // A `-` is never inside a character of several bytes, so both cuts fall between characters.
+        if id.byte(dash) == '-' && is_stamp(id[dash + 1..]) { return length + 1 }
+    }
+    0
+}
+
+priv fn is_stamp(tail: str) -> bool {
+    for i in 0..tail.len() {
+        let dash = tail.len() == 10 && (i == 4 || i == 7)
+        if if dash { tail.byte(i) != '-' } else { !std.text.is_ascii_digit(tail.byte(i)) } { return false }
+    }
+    true
+}
+
+priv fn titled(token: str) -> str {
+    let lower = std.text.lower(token)
+    if lower == "gpt" || lower == "oss" || lower == "api" { return std.text.upper(token) }
+    let first = std.text.scalar_len(token.byte(0))
+    "${std.text.upper(token[..first])}${token[first..]}"
+}
+
+/// An account with how full its plan is: its fullest pool that gates any model (`pool-gates.ts` bindingWindow with no model), as 0 to
+/// 1, and when that pool opens again.
+fn account_choice(account: mobile.wire.Account) -> mobile.bridge.AccountChoice {
+    let choice = mobile.bridge.AccountChoice {
+        id: account.id.clone()
+        label: account.label.clone()
+        email: account.email.clone()
+        needs_sign_in: account.needs_reauth == .Some(true)
+    }
+    let .Some(usage) = account.usage else { return choice }
+    // A reading with no pool that binds reads as empty, as the web's ring does.
+    choice.used = .Some(0.0)
+    if binding_window(usage) is .Some(window) {
+        choice.used = .Some(std.num.clamp(window.utilization / 100.0, 0.0, 1.0))
+        choice.resets_at = match window.resets_at { .Some(at) => .Some(at.millis().at.to_f64()), .None => .None }
+    }
+    choice
+}
+
+/// The fullest pool that gates any model, the first of them on a tie.
+priv fn binding_window(usage: mobile.wire.AccountUsage) -> Option<mobile.wire.WindowReading> {
+    let worst: Option<mobile.wire.WindowReading> = .None
+    usage.each_window { window =>
+        let fuller = if worst is .Some(worst) { window.utilization > worst.utilization } else { true }
+        if fuller && !window.gates.gates_nothing() { worst = .Some(window.clone()) }
+    }
+    worst
+}
+
+// Runners (web: features/chat/panel/ChatPlacementMenu.vue).
+
+/// A runner as the placement menu lists it: its name (`runnerTitle`) and its line under that.
+pub fn runner_choice(runner: mobile.wire.Runner) -> mobile.bridge.RunnerChoice {
+    let detail: str = "Offline — wake that machine to use it"
+    if runner.online {
+        detail = "Ready"
+        if runner.facts is .Some(facts) {
+            detail = "${facts.cpus} cores · load "
+            detail.push_f64_ties_even(facts.load, 2)
+        }
+        if runner.parity is .Outdated { detail.push(" · older build than this sandbox") }
+    }
+    mobile.bridge.RunnerChoice { id: runner.id.clone(), label: named(runner.label, runner.id), online: runner.online, detail: .Some(detail) }
+}
+
+/// `label` where it says something, else `id`.
+priv fn named(label: Option<str>, id: str) -> str {
+    if label is .Some(label) && mobile.conversation.has_words(label) { label.clone() } else { id.clone() }
+}
+
+// Roles (web: features/chat/roles/ChatRoleMenu.vue, models/sandbox/roles/roleBounds.ts).
+
+/// The sandbox's own roles, by name, each read-only where the access profiles holding it leave its turns only reading files and no
+/// shell (the contract's `roleBounds`).
+pub fn role_choices(listed: mobile.wire.RolesList, profiles: mobile.wire.AccessProfiles) -> Vec<mobile.bridge.RoleChoice> {
+    let all: Vec<mobile.bridge.RoleChoice> = []
+    for role in listed.roles {
+        all.push(mobile.bridge.RoleChoice {
+            id: role.id.clone()
+            label: named(role.label, role.id)
+            accounts: role.capabilities.clone()
+            read_only: is_read_only(role.id, profiles)
+        })
+    }
+    all
+}
+
+/// The ceilings of every profile holding the role, met: files at the lowest any of them allows, and no shell where any takes it away.
+/// Read-only is exactly `read` and no shell.
+fn is_read_only(role: str, profiles: mobile.wire.AccessProfiles) -> bool {
+    let lowest: Option<u8> = .None
+    let no_shell = false
+    for profile in profiles.profiles {
+        let holds = if profile.roles is .Some(roles) { roles.contains(role) } else { false }
+        if !holds { continue }
+        let .Some(tools) = profile.tools else { continue }
+        if tools.files is .Some(ceiling) && ceiling.rank() < (lowest ?? std.u8.MAX) { lowest = .Some(ceiling.rank()) }
+        no_shell = no_shell || tools.shell == .Some(false)
+    }
+    no_shell && lowest == .Some(mobile.wire.FilesCeiling.Read.rank())
+}
+
+// Branches (web: parts/workspace/scope/useBranchChoices.ts, scopeChoices.ts `branchChoices`).
+
+/// The one remote whose branches the daemon takes by their short name.
+priv const STARTABLE_REMOTE: str = "origin"
+/// Every conversation's own branch, listed as its copy rather than here.
+priv const AGENT_BRANCH_PREFIX: str = "agent/"
+
+/// One repository's branches, as read.
+pub struct Listing {
+    pub repo: str
+    pub read: mobile.wire.GitBranches
+}
+
+/// The workspace's own repository first, then the nested ones.
+pub fn repos_in_order(listed: mobile.wire.GitRepos) -> Vec<str> {
+    let all: Vec<str> = [mobile.wire.ROOT]
+    for repo in listed.repos { if repo != mobile.wire.ROOT { all.push(repo.clone()) } }
+    all
+}
+
+/// Where a branch comes among them all: newest first, a tie by its repository's place, then by name.
+priv struct Placed {
+    at: i64
+    place: u64
+    choice: mobile.bridge.BranchChoice
+}
+
+priv fn in_order(a: Placed, b: Placed) -> Ordering {
+    if a.at != b.at { return if a.at > b.at { .Less } else { .Greater } }
+    if a.place != b.place { return if a.place < b.place { .Less } else { .Greater } }
+    std.text.cmp(a.choice.branch, b.choice.branch)
+}
+
+/// Every repository's branches, newest first: its local branches and the ones only `origin` has, leaving out the branch it is on, its
+/// main line, `HEAD` and the conversations' own `agent/*` branches.
+pub fn branch_choices(listings: [Listing], changes: mobile.wire.GitChanges) -> Vec<mobile.bridge.BranchChoice> {
+    let placed: Vec<Placed> = []
+    for place in 0..listings.len() {
+        let listing: view Listing = listings[place]
+        // Left out by name: what cannot be offered, then each branch once it has been.
+        let gone: std.BTreeMap<str, ()> = std.BTreeMap.new()
+        gone.insert("HEAD", ())
+        for row in changes.repos { if row.repo == listing.repo && row.main_branch is .Some(main) { gone.insert(main.clone(), ()) } }
+        for branch in listing.read.branches { if branch.current { gone.insert(branch.name.clone(), ()) } }
+        for branch in listing.read.branches { offer(mut placed, mut gone, place, listing.repo, branch.name, branch.at.at) }
+        // A branch only a remote has is offered from `origin` alone: the daemon makes the local one from its tip.
+        for seen in listing.read.remotes { if seen.remote == STARTABLE_REMOTE { offer(mut placed, mut gone, place, listing.repo, seen.branch, seen.at.at) } }
+    }
+    placed.sort_by({ a, b => in_order(a, b) })
+    placed.map({ one => one.choice.clone() })
+}
+
+priv fn offer(mut placed: Vec<Placed>, mut gone: std.BTreeMap<str, ()>, place: u64, repo: str, name: str, at: i64) {
+    if name.starts_with(AGENT_BRANCH_PREFIX) || gone.contains(name) { return }
+    gone.insert(name.clone(), ())
+    placed.push(Placed { at, place, choice: mobile.bridge.BranchChoice { repo: repo.clone(), branch: name.clone(), at: .Some(at.to_f64()) } })
+}
+
+/// The workspace's own repository's main line, else the first one's, else the branch it is on (`composerStartFrom.ts`).
+pub fn main_line(changes: mobile.wire.GitChanges) -> Option<str> {
+    let found: u64 = 0
+    for i in 0..changes.repos.len() {
+        if changes.repos[i].repo == mobile.wire.ROOT {
+            found = i
+            break
+        }
+    }
+    let row = changes.repos.get_view(found)?
+    if row.main_branch is .Some(main) { .Some(main.clone()) } else { row.branch.clone() }
+}
+
+// Commands (web: models/conversations/commands/slashCommands.ts).
+
+/// Claude Code built-ins that mean something only in its own terminal, or are its server's plumbing.
+priv const TERMINAL_ONLY: [str; 4] = ["color", "focus", "heapdump", "workflow-launch-exec"]
+
+/// The commands the editor answers itself, aliases included (`LOCAL_COMMANDS`): the agent's own of these names give way to them, since
+/// a chat's model, title and usage are the editor's to show and change.
+priv const LOCAL_NAMES: [str; 18] = [
+    "help", "usage", "cost", "stats", "context", "model", "effort", "plan", "status", "todos",
+    "clear", "new", "reset", "rename", "copy", "stop", "config", "settings",
+]
+
+/// The agent's commands the web offers (`slashRows`): one somebody wrote (`builtin: false`) whatever it is called; otherwise none named
+/// as one the editor answers itself, nor a built-in that means something only in its terminal or is plumbing (`__…`).
+pub fn command_choices(commands: [mobile.wire.AgentCommand]) -> Vec<mobile.bridge.CommandChoice> {
+    let all: Vec<mobile.bridge.CommandChoice> = []
+    for command in commands {
+        let plumbing = command.builtin == .Some(true) && (in_list(TERMINAL_ONLY, command.name) || command.name.starts_with("__"))
+        if command.builtin != .Some(false) && (in_list(LOCAL_NAMES, command.name) || plumbing) { continue }
+        all.push(mobile.bridge.CommandChoice {
+            name: command.name.clone()
+            description: if command.description.len() > 0 { .Some(command.description.clone()) } else { .None }
+            hint: command.hint.clone().filter({ hint => hint.len() > 0 })
+        })
+    }
+    all
+}
+
+priv fn in_list(names: [str], name: str) -> bool {
+    for one in names { if one == name { return true } }
+    false
+}

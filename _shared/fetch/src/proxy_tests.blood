@@ -1,0 +1,87 @@
+namespace fetch
+
+fn through(list: str, host: str) -> bool {
+    let proxies = Proxies { through: .Some(Proxy { secure: false, host: "proxy.example.com", port: 8080, login: "" }), around: around_of(list) }
+    proxies.to(host) is .Some(_)
+}
+
+fn found(vars: [(str, str)]) -> Proxies {
+    provide { std.sys.Env.Test } {
+        for (name, value) in vars { std.sys.Env.Test.set(name, value) }
+        Proxies.of_environment()
+    }
+}
+
+fn host_of(vars: [(str, str)]) -> str { if found(vars).through is .Some(proxy) { proxy.host.clone() } else { "" } }
+
+test "a proxy's URL gives its host, its port and its login" {
+    let whole = Proxy { secure: false, host: "localhost", port: 9999, login: "user:p@ssw0rd" }
+    for url in ["http://user:p@ssw0rd@localhost:9999", "http://user:p@ssw0rd@localhost:9999/", "user:p@ssw0rd@localhost:9999", "HTTP://user:p@ssw0rd@localhost:9999/x?y#z"] {
+        assert proxy_of(url) == .Http(whole.clone())
+    }
+    assert proxy_of("localhost:9999") == .Http(Proxy { secure: false, host: "localhost", port: 9999, login: "" })
+    assert proxy_of("localhost") == .Http(Proxy { secure: false, host: "localhost", port: 80, login: "" })
+    assert proxy_of("https://localhost") == .Http(Proxy { secure: true, host: "localhost", port: 443, login: "" })
+    assert proxy_of("http://[::1]:3128") == .Http(Proxy { secure: false, host: "[::1]", port: 3128, login: "" })
+    for url in ["http://localhost:", "http://localhost:99999"] { assert proxy_of(url) == .Http(Proxy { secure: false, host: "localhost", port: 80, login: "" }) }
+}
+
+test "what is no HTTP proxy is refused" {
+    for url in [
+        "", "http://", "fakeproto://localhost", "/path", "localhost/path", "http://:80", "http://a b", "http://[::1", "http://[::1]x", "http://[nonsense]:1", "http://a\r\nb",
+        "http://user@",
+    ] {
+        assert proxy_of(url) == .Bad
+    }
+    for url in ["socks5://localhost:1080", "socks4://localhost", "socks4a://localhost", "socks://user:p@ssw0rd@localhost:9999", "socks5h://localhost"] { assert proxy_of(url) == .Socks }
+}
+
+test "a name in NO_PROXY is that host alone" {
+    let list = "localhost,127.0.0.1,api.internal.com"
+    for host in ["localhost", "LocalHost", "127.0.0.1", "api.internal.com"] { assert !through(list, host) }
+    for host in ["mylocalhost", "localhost.example.com", "127.0.0.2", "api.internal.com.evil.com", "docs.rs"] { assert through(list, host) }
+}
+
+test "a star or a dot in front stands for every subdomain" {
+    let stars = "*.internal.com,*.dev"
+    for host in ["api.internal.com", "auth.internal.com", "db.internal.com", "app.dev", "TEST.dev"] { assert !through(stars, host) }
+    for host in ["internal.com", "dev", "api.external.com", "app.prod", "docs.rs"] { assert through(stars, host) }
+    let dots = ".internal.com,.staging"
+    for host in ["api.internal.com", "auth.internal.com", "db.sub.internal.com", "app.staging", "test.staging"] { assert !through(dots, host) }
+    for host in ["internal.com", "staging", "api.external.com", "prod", "docs.rs"] { assert through(dots, host) }
+}
+
+test "a star or a dot behind stands for every host that starts so" {
+    for host in ["192.168.0.1", "192.168.1.1"] { assert !through("192.168.*", host) && !through("192.168.", host) }
+    assert through("192.168.*", "192.169.0.1")
+}
+
+test "a star alone is every host, and an empty list none" {
+    for host in ["localhost", "127.0.0.1", "github.com", "any.random.domain"] { assert !through("*", host) && !through("a,*,b", host) && through("", host) }
+    // A space is part of a name, so what follows it does not count.
+    assert through("a, localhost", "localhost")
+}
+
+test "the environment's first proxy counts, for http and https alike" {
+    assert host_of([]) == ""
+    assert host_of([("http_proxy", "low"), ("HTTP_PROXY", "high")]) == "high"
+    assert host_of([("HTTPS_PROXY", "https"), ("HTTP_PROXY", "http")]) == "https"
+    assert host_of([("all_proxy", "all"), ("HTTPS_PROXY", "https")]) == "all"
+    assert host_of([("ALL_PROXY", "not a proxy"), ("http_proxy", "http")]) == "http"
+    assert host_of([("ALL_PROXY", ""), ("http_proxy", "http")]) == "http"
+    assert host_of([("ALL_PROXY", "socks5://localhost:1080"), ("http_proxy", "http")]) == ""
+    // Windows takes the two for one variable.
+    if !(std.os.target() is .Windows) {
+        let proxies = found([("http_proxy", "proxy"), ("NO_PROXY", "here"), ("no_proxy", "there")])
+        assert proxies.to("here") is .None
+        assert proxies.to("there") is .Some(_)
+    }
+    assert found([("http_proxy", "proxy"), ("no_proxy", "there")]).to("there") is .None
+}
+
+test "a proxy is asked with CONNECT" {
+    let open = Proxy { secure: false, host: "p", port: 1, login: "" }
+    assert connect_head(open, "host.test", 80, "agent/1") == "CONNECT host.test:80 HTTP/1.1\r\nHost: host.test:80\r\nUser-Agent: agent/1\r\nProxy-Connection: Keep-Alive\r\n\r\n"
+    let locked = Proxy { secure: false, host: "p", port: 1, login: "user:p@ss" }
+    assert connect_head(locked, "[::1]", 443, "") == "CONNECT [::1]:443 HTTP/1.1\r\nHost: [::1]:443\r\nProxy-Connection: Keep-Alive\r\nProxy-Authorization: Basic dXNlcjpwQHNz\r\n\r\n"
+}

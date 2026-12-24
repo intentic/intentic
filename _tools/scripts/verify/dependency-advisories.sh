@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Known security advisories against what the lockfiles pin: pnpm-lock.yaml and every tracked Cargo.lock, read by
-# osv-scanner against OSV.dev, which carries GitHub's advisories for npm and RustSec's for crates. One pinned binary
+# Known security advisories against what is pinned: pnpm-lock.yaml, every tracked Cargo.lock and the C libraries of
+# _tools/blood/pins.env, read by osv-scanner against OSV.dev, which carries GitHub's advisories for npm, RustSec's for
+# crates, and CVEs with the commits they affect for C. One pinned binary
 # reads both kinds of lockfile as they are, so neither an install nor `cargo metadata` runs first. (2026-11-24) pnpm
 # audit plus cargo-deny was the other option: two tools, one of them compiled by `cargo install` on a cold runner,
 # and cargo-deny resolving every one of the twelve crates' metadata before it can read an advisory.
@@ -9,7 +10,7 @@
 # advisory against a pinned version is a red line in the run and a table in its step summary, never a blocked merge.
 # Exit 0 when nothing matched, 1 when something did, 2 when the scan itself could not run.
 #
-# EXCEPTIONS are osv-scanner's own: an `osv-scanner.toml` beside the lockfile it speaks for (the Tauri app's, today),
+# EXCEPTIONS are osv-scanner's own: an `osv-scanner.toml` beside the lockfile it speaks for (the C libraries' is _tools/blood/osv-scanner.toml),
 # which is also the file the OpenSSF Scorecard workflow reads. Each [[IgnoredVulns]] entry names the advisory `id`, a
 # `reason` and the date it is looked at again (`effectiveUntil`, or the older `ignoreUntil`); this script refuses an
 # entry missing either, so an exception cannot be a bare id nobody can judge.
@@ -49,6 +50,7 @@ fi
 # Every exception says why and until when.
 status=0
 while IFS= read -r config; do
+    [ -f "$config" ] || continue # deleted here, and not committed yet
     bad="$(awk '
         function judge() { if (open && (!reason || !until)) printf "%s:%d  [[IgnoredVulns]] %s needs a reason and an effectiveUntil date\n", FILENAME, line, id }
         /^\[\[IgnoredVulns\]\]/ { judge(); open = 1; line = NR; reason = 0; until = 0; id = "(no id)"; next }
@@ -66,6 +68,7 @@ done < <(git ls-files ':(glob)osv-scanner.toml' ':(glob)**/osv-scanner.toml')
 
 lockfiles=()
 while IFS= read -r lockfile; do
+    [ -f "$lockfile" ] || continue
     lockfiles+=(--lockfile "$lockfile")
 done < <(git ls-files ':(glob)pnpm-lock.yaml' ':(glob)**/pnpm-lock.yaml' ':(glob)Cargo.lock' ':(glob)**/Cargo.lock')
 if [ "${#lockfiles[@]}" -eq 0 ]; then
@@ -73,14 +76,30 @@ if [ "${#lockfiles[@]}" -eq 0 ]; then
     exit 2
 fi
 
+# The C and C++ libraries the Blood programs link, by the commit of each pinned release: OSV knows C code by commit. The
+# list is written beside their osv-scanner.toml, where osv-scanner looks for exceptions.
+c_libraries="_tools/blood/.c-libraries.json"
 report="$(mktemp)"
+trap 'rm -rf "${work:-}" "$c_libraries" "$report"' EXIT
+{
+    printf '{"results":[{"packages":['
+    sed -n 's/^\([A-Z0-9]*\)_COMMIT=\([0-9a-f]\{40\}\)$/\1 \2/p' _tools/blood/pins.env | {
+        comma=""
+        while read -r name commit; do
+            printf '%s{"package":{"name":"%s","commit":"%s"}}' "$comma" "${name,,}" "$commit"
+            comma=","
+        done
+    }
+    printf ']}]}\n'
+} >"$c_libraries"
+lockfiles+=(--lockfile "osv-scanner:$c_libraries")
+
 scan=0
 "$SCANNER" scan source --format markdown "${lockfiles[@]}" >"$report" || scan=$?
 cat "$report"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     { echo "### Dependency advisories (reported, not failed)"; echo; cat "$report"; echo; } >>"$GITHUB_STEP_SUMMARY"
 fi
-rm -f "$report"
 # osv-scanner exits 1 when it matched an advisory and 128 when it found no lockfile; anything else is the scan failing.
 case "$scan" in
     0) exit "$status" ;;

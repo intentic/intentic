@@ -1,0 +1,414 @@
+/// How connections begin, move and end, over an in-memory network.
+namespace quic
+
+test "a client and a server shake hands and echo a stream" (seed: u64) {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config {}, Weather {}, seed)?
+        defer world_free(move w)
+        assert w.client.protocol(w.at_client)? == "echo"
+        assert w.server.key_exchange(w.at_server)? == 4588
+        assert w.server.counters().accepted == 1
+        let stream = w.client.open(w.at_client, false)?
+        assert feed(mut w.client, w.at_client, stream, std.bytes.of_str("hello"), 0)? == 5
+        let back: Vec<u8> = []
+        let done = world_run(mut w, 10 * SECOND, { mut w, at_server, event =>
+            let .Stream { conn, stream, change } = event else { return false }
+            if at_server && change.readable {
+                let asked: Vec<u8> = []
+                if drain(mut w.server, conn, stream, mut asked)? == End.Finished { let _ = feed(mut w.server, conn, stream, asked, 0)? }
+            } else if change.readable {
+                let _ = drain(mut w.client, conn, stream, mut back)?
+            }
+            !at_server && change.gone
+        })?
+        assert done
+        assert std.bytes.to_str(back)? == "hello"
+        assert w.client.is_open(w.at_client)
+        assert (try w.client.readable(w.at_client, stream)).err() == .Some(Refusal.Unknown)
+    }
+}
+
+/// How the client's connection ended, within `span`.
+priv fn ending(mut w: World, span: u64, of_server: bool) -> Option<Ending> needs { Native } {
+    let found: Option<Ending> = .None
+    let _ = world_run(mut w, span, { _, at_server, event =>
+        if event is .Closed { ending, .. } && at_server == of_server {
+            found = .Some(ending.clone())
+            true
+        } else {
+            false
+        }
+    })
+    move found
+}
+
+test "a close says why, to a peer that lost the packet too" (seed: u64) {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        for by_client in [true, false] {
+            let w = joined(Limits {}, Config {}, Weather { lost: 200 }, seed)?
+            defer world_free(move w)
+            let at_client = w.at_client
+            if by_client {
+                w.client.close(at_client, 4001, b"displaced", w.now)
+                assert !w.client.is_open(at_client)
+                assert (try w.client.open(at_client, false)).err() == .Some(Refusal.Closed)
+            } else {
+                w.server.close(w.at_server, 4001, b"displaced", w.now)
+            }
+            // What the other side still says is answered with the close again until it hears it.
+            w.weather = Weather { lost: 200 }
+            let other = if by_client { w.server.open(w.at_server, true)? } else { w.client.open(at_client, true)? }
+            if by_client { w.server.finish(w.at_server, other)? } else { w.client.finish(at_client, other)? }
+            assert ending(mut w, 60 * SECOND, by_client) == .Some(Ending.Application { code: 4001, reason: "displaced" })
+            assert w.client.connections() + w.server.connections() == 0
+            assert w.client.memory() + w.server.memory() == 0
+        }
+    }
+}
+
+test "a peer that vanishes is given up after the idle time, by both" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let config = Config { idle: 45 * SECOND, keep_alive: 15 * SECOND }
+        let w = joined(Limits {}, config, Weather {}, 1)?
+        defer world_free(move w)
+        // Kept alive by their own packets for as long as those arrive.
+        assert !world_run(mut w, 200 * SECOND, { _, _, event => event is .Closed { .. } })
+        w.cut = true
+        let cut_at = w.now
+        // The idle time counts from the first thing said to the silence, which is the next keep-alive.
+        let ended: u64 = 0
+        assert world_run(mut w, 61 * SECOND, { mut w, _, event =>
+            if event is .Closed { ending, .. } {
+                assert ending == Ending.TimedOut
+                assert w.now - cut_at >= 45 * SECOND
+                ended += 1
+            }
+            ended == 2
+        })
+        assert w.client.connections() + w.server.connections() == 0
+    }
+}
+
+test "a handshake nobody answers ends in its own time" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, 1)?
+        defer world_free(move w)
+        w.cut = true
+        let conn = world_dial(mut w, "root", "localhost", Config { handshake: 5 * SECOND })?
+        let started = w.now
+        assert ending(mut w, 60 * SECOND, false) == .Some(Ending.HandshakeTimedOut)
+        assert w.now - started <= 6 * SECOND
+        assert !w.client.is_open(conn)
+    }
+}
+
+priv fn is_failure(ending: Option<Ending>, why: str) -> bool {
+    if ending is .Some(.Failed { code, reason }) { code >= 0x100 && reason.contains(why) } else { false }
+}
+
+test "a client refuses a certificate it does not trust or that is another's" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        for (shown, root, name, why) in [
+            ("server", "root", "localhost", "")
+            ("server", "root", "edge.edge.test", "")
+            ("server", "root", "127.0.0.1", "")
+            ("server", "root", "::1", "")
+            ("server", "root", "other.test", "certificate not valid for name \"other.test\"")
+            ("server", "root", "127.0.0.2", "certificate not valid for name \"127.0.0.2\"")
+            ("other", "root", "localhost", "UnknownIssuer")
+            ("other", "other", "localhost", "")
+        ] {
+            let w = world(Limits {}, Weather {}, 1)?
+            defer world_free(move w)
+            world_serve(mut w, shown, Config {})?
+            let _ = world_dial(mut w, root, name, Config {})?
+            if why == "" {
+                assert world_run(mut w, 10 * SECOND, { _, at_server, event => !at_server && event is .Connected { .. } })
+            } else {
+                let said = ending(mut w, 10 * SECOND, false)
+                assert is_failure(said, why)
+                // The server never says a word of it to its caller, and keeps nothing.
+                assert !world_run(mut w, 10 * SECOND, { _, at_server, _ => at_server })
+                assert w.server.connections() == 0
+            }
+        }
+    }
+}
+
+/// Whether a client that trusts `root` is let in.
+priv fn gets_in(mut w: World, root: str, name: str) -> bool needs { Native, awslc.tls.Native, std.sys.Fs } fails { Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let _ = world_dial(mut w, root, name, Config {})?
+    world_run(mut w, 2 * SECOND, { _, at_server, event => !at_server && event is .Connected { .. } })
+}
+
+test "a certificate is replaced in its slot while connections made with the old one go on" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, 1)?
+        defer world_free(move w)
+        let slot = identity("server")?
+        defer awslc.tls.CertificateSlot.release(move slot)
+        let all = awslc.tls.Certificates.new()
+        defer awslc.tls.Certificates.release(move all)
+        all.present(slot)
+        let shown = awslc.tls.Config.server_with(all, awslc.tls.ServerOptions { alpn: ["echo"] })?
+        defer awslc.tls.Config.release(move shown)
+        w.server.serve(shown, Config {})?
+        let old = world_dial(mut w, "root", "localhost", Config {})?
+        assert world_run(mut w, 10 * SECOND, { _, at_server, event => !at_server && event is .Connected { .. } })
+        slot.replace(identity_text("other.pem"), identity_text("other.key"))?
+        assert !gets_in(mut w, "root", "localhost")?
+        assert gets_in(mut w, "other", "localhost")?
+        let stream = w.client.open(old, true)?
+        let _ = feed(mut w.client, old, stream, std.bytes.of_str("still here"), 0)?
+        assert world_run(mut w, SECOND, { _, at_server, event => at_server && event is .Stream { .. } })
+
+        // One name's own, chosen as the client asks.
+        let first = identity("server")?
+        defer awslc.tls.CertificateSlot.release(move first)
+        all.present_for("*.edge.test", first)?
+        assert gets_in(mut w, "root", "a.edge.test")?
+        assert gets_in(mut w, "other", "localhost")?
+
+        // Nothing to show, which is an internal error to TLS, and then nobody to show it.
+        slot.clear()
+        let _ = world_dial(mut w, "other", "localhost", Config {})?
+        assert ending(mut w, 10 * SECOND, false) is .Some(.Transport { code: 0x150, .. })
+        w.server.withdraw()
+        let _ = world_dial(mut w, "other", "localhost", Config {})?
+        assert ending(mut w, 10 * SECOND, false) == .Some(Ending.Transport { code: CONNECTION_REFUSED, reason: "" })
+        // A post-quantum hello takes two packets, and each has its answer.
+        assert w.server.counters().refused == 2
+        assert w.client.is_open(old)
+    }
+}
+
+test "a client that speaks another protocol is turned away" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, 1)?
+        defer world_free(move w)
+        world_serve(mut w, "server", Config {})?
+        let trusts = client_tls("root", "gopher")?
+        defer awslc.tls.Config.release(move trusts)
+        let _ = w.client.connect(trusts, Config {}, "localhost", CLIENT_AT, SERVER_AT, w.now)?
+        // 120 is TLS's no_application_protocol.
+        assert ending(mut w, 10 * SECOND, false) is .Some(.Transport { code: 0x178, .. })
+        assert w.server.connections() == 0
+        // One that names none does not get as far as a packet.
+        let mute = awslc.tls.Config.client(awslc.tls.ClientOptions {})?
+        defer awslc.tls.Config.release(move mute)
+        let sent = w.packets
+        let _ = w.client.connect(mute, Config {}, "localhost", CLIENT_AT, SERVER_AT, w.now)?
+        assert ending(mut w, 10 * SECOND, false) is .Some(.Failed { .. })
+        assert w.packets == sent
+    }
+}
+
+test "past its limits a server asks for proof of the address, then refuses" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits { handshakes: 0, connections: 2 }, Config {}, Weather {}, 1)?
+        defer world_free(move w)
+        // A post-quantum hello takes two packets, and each has its answer.
+        assert w.server.counters().retries == 2
+        assert w.server.is_open(w.at_server)
+        let _ = world_dial(mut w, "root", "localhost", Config {})?
+        assert world_run(mut w, 10 * SECOND, { _, at_server, event => !at_server && event is .Connected { .. } })
+        let _ = world_dial(mut w, "root", "localhost", Config {})?
+        assert ending(mut w, 10 * SECOND, false) == .Some(Ending.Transport { code: CONNECTION_REFUSED, reason: "" })
+        assert w.server.connections() == 2
+        assert w.server.counters() == Counters { accepted: 2, retries: 4, refused: 2 }
+        // One that ends makes room for another.
+        w.server.close(w.at_server, 0, b"", w.now)
+        let _ = world_dial(mut w, "root", "localhost", Config {})?
+        assert world_run(mut w, 10 * SECOND, { _, at_server, event => !at_server && event is .Connected { .. } })
+    }
+}
+
+test "a proof of address is good for its address and for 15 seconds" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        for late in [false, true] {
+            let w = world(Limits { handshakes: 0 }, Weather {}, 1)?
+            defer world_free(move w)
+            world_serve(mut w, "server", Config {})?
+            let _ = world_dial(mut w, "root", "localhost", Config { handshake: 60 * SECOND })?
+            // The first packet, the answer to it, and the packet that carries the proof.
+            for _ in 0..2 {
+                let _ = world_send(mut w)
+                world_land(mut w)
+            }
+            let _ = world_send(mut w)
+            assert w.air.len() >= 1
+            for i in 0..w.air.len() { if !late { w.air[i].from = SERVER_AT.with_port(9999) } }
+            if late { w.now += 16 * SECOND }
+            world_land(mut w)
+            assert w.server.counters() == Counters { retries: 2, refused: 2 }
+            assert w.server.connections() == 0
+        }
+    }
+}
+
+test "a client whose address changes keeps its connection" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = joined(Limits {}, Config {}, Weather {}, 1)?
+        defer world_free(move w)
+        // Another connection first, so that ids other than the first are in use.
+        let _ = world_run(mut w, SECOND, { _, _, _ => false })
+        let moved_to = CLIENT_AT.with_port(50123)
+        w.client_seen_as = moved_to
+        let data = pattern(400_000, 3)
+        let stream = w.client.open(w.at_client, true)?
+        let sent = feed(mut w.client, w.at_client, stream, data, 0)?
+        let got: Vec<u8> = []
+        let moved = false
+        let done = world_run(mut w, 30 * SECOND, { mut w, at_server, event =>
+            match event {
+                .Moved { conn } => {
+                    assert at_server
+                    assert w.server.remote(conn)? == moved_to
+                    moved = true
+                    false
+                }
+                .Stream { conn, stream, change } => {
+                    if at_server { return change.readable && drain(mut w.server, conn, stream, mut got)? == End.Finished }
+                    if change.writable { sent = feed(mut w.client, conn, stream, data, sent)? }
+                    false
+                }
+                _ => false
+            }
+        })?
+        assert done
+        assert moved
+        assert got == data
+        assert w.server.remote(w.at_server)? == moved_to
+    }
+}
+
+test "an endpoint that started again tells its peers so, if it has its key" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        for same_key in [true, false] {
+            let key: [u8; 32] = [7; 32]
+            let w = joined(Limits {}, Config { idle: 20 * SECOND, keep_alive: 5 * SECOND }, Weather {}, 1)?
+            defer world_free(move w)
+            let _ = world_run(mut w, SECOND, { _, _, _ => false })
+            if same_key { key = w.server.key }
+            world_restart(mut w, key)?
+            let started = w.now
+            let ended = ending(mut w, 60 * SECOND, false)
+            if same_key {
+                assert ended == .Some(Ending.Reset)
+                assert w.now - started < 6 * SECOND
+                assert w.server.counters().resets > 0
+            } else {
+                assert ended == .Some(Ending.TimedOut)
+            }
+        }
+    }
+}
+
+/// The server's process starts again with nothing but its key and its certificate.
+priv fn world_restart(mut w: World, key: [u8; 32]) needs { Native, awslc.tls.Native, std.sys.Fs } fails { Refusal, awslc.tls.PairRefused, awslc.tls.Misconfigured } {
+    let fresh = Endpoint.with_key(Limits {}, key)?
+    let former = std.mem.replace(mut w.server, move fresh)
+    Endpoint.free(move former)
+    world_serve(mut w, "server", Config {})?
+}
+
+test "a client of an unknown version is told which are spoken" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, 1)?
+        defer world_free(move w)
+        let packet = Vec.filled(1200, 0u8)
+        let head: [u8; 16] = [0xc0, 0x1a, 0x2a, 0x3a, 0x4a, 4, 1, 2, 3, 4, 3, 5, 6, 7, 0, 0]
+        for i in 0..16 { packet[i] = head[i] }
+        let out: [u8; 1500] = [0; 1500]
+        // A client says nothing to a stranger.
+        w.server.receive(packet, 1200, CLIENT_AT, SERVER_AT, 0, w.now)
+        assert w.server.transmit(mut out, w.now) is .None
+        world_serve(mut w, "server", Config {})?
+        w.server.receive(packet, 1200, CLIENT_AT, SERVER_AT, 0, w.now)
+        let .Some(sent) = w.server.transmit(mut out, w.now) else { return assert false }
+        assert sent.bytes < 1200
+        assert sent.to == CLIENT_AT
+        // Version 0, their ids the other way round, a version nobody has and version 1.
+        assert out[0] & 0x80 != 0
+        assert out[1..14].to_vec() == [0u8, 0, 0, 0, 3, 5, 6, 7, 4, 1, 2, 3, 4]
+        assert sent.bytes == 22
+        assert out[14] & 0x0f == 0x0a
+        assert out[18..22].to_vec() == [0u8, 0, 0, 1]
+        // A shorter one would make the answer a way to send more than was received.
+        w.server.receive(packet[..1199], 1199, CLIENT_AT, SERVER_AT, 0, w.now)
+        assert w.server.transmit(mut out, w.now) is .None
+    }
+}
+
+test "a client gives a server of another version up" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, 1)?
+        defer world_free(move w)
+        let conn = world_dial(mut w, "root", "localhost", Config {})?
+        let out: [u8; 1500] = [0; 1500]
+        let .Some(_) = w.client.transmit(mut out, w.now) else { return assert false }
+        let answer: Vec<u8> = [0x80, 0, 0, 0, 0]
+        let dcid_len = out[5].to_u64()
+        let scid_len = out[6 + dcid_len].to_u64()
+        answer.push(scid_len.to_u8())
+        answer.append_copy(out[7 + dcid_len..7 + dcid_len + scid_len].to_vec())
+        answer.push(dcid_len.to_u8())
+        answer.append_copy(out[6..6 + dcid_len].to_vec())
+        answer.append_copy([0x1a, 0x2a, 0x3a, 0x4a])
+        w.client.receive(answer, answer.len(), SERVER_AT, CLIENT_AT, 0, w.now)
+        assert ending(mut w, SECOND, false) == .Some(Ending.NoVersion)
+        assert !w.client.is_open(conn)
+    }
+}
+
+test "what is said to a server before it proves its address stays below three times what it said" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, 1)?
+        defer world_free(move w)
+        world_serve(mut w, "server", Config {})?
+        let _ = world_dial(mut w, "root", "localhost", Config {})?
+        let _ = world_send(mut w)
+        let asked: u64 = 0
+        for flight in w.air { asked += flight.bytes.len() }
+        // The answers go to somebody who never asked and says nothing.
+        w.client_seen_as = CLIENT_AT.with_port(7)
+        for i in 0..w.air.len() { w.air[i].from = w.client_seen_as }
+        world_land(mut w)
+        let started = w.now
+        while w.now < started + 30 * SECOND {
+            let out: [u8; 65536] = [0; 65536]
+            while w.server.transmit(mut out, w.now) is .Some(sent) { w.server_bytes += sent.bytes }
+            let .Some(due) = w.server.next_timeout() else { break }
+            w.now = if due > w.now { due } else { w.now }
+            w.server.expire(w.now)
+        }
+        assert w.server_bytes > 0
+        assert w.server_bytes <= 3 * asked
+        assert w.server.connections() == 0
+    }
+}
+
+test "settings that make no connection are refused" {
+    provide { std.sys.Host, awslc.tls.Native, Native } {
+        let w = world(Limits {}, Weather {}, 1)?
+        defer world_free(move w)
+        let trusts = client_tls("root", "echo")?
+        defer awslc.tls.Config.release(move trusts)
+        let shown = server_tls("server", "echo")?
+        defer awslc.tls.Config.release(move shown)
+        for config in [
+            Config { largest_packet: 1199 }
+            Config { largest_packet: 9000 }
+            Config { stream_window: 2, window: 1 }
+            Config { window: NEVER }
+            Config { handshake: 0 }
+        ] {
+            assert (try w.client.connect(trusts, config, "localhost", CLIENT_AT, SERVER_AT, w.now)).err() == .Some(Refusal.Invalid)
+        }
+        assert (try w.client.connect(trusts, Config {}, "", CLIENT_AT, SERVER_AT, w.now)).err() == .Some(Refusal.Invalid)
+        assert (try w.client.connect(trusts, Config {}, "a\u{0}b", CLIENT_AT, SERVER_AT, w.now)).err() == .Some(Refusal.Invalid)
+        assert (try w.client.connect(shown, Config {}, "localhost", CLIENT_AT, SERVER_AT, w.now)).err() == .Some(Refusal.Invalid)
+        assert (try w.server.serve(trusts, Config {})).err() == .Some(Refusal.Invalid)
+        assert w.client.connections() == 0
+    }
+}

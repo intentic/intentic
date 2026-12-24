@@ -1,0 +1,175 @@
+/// INTENTIC OS: the immutable Linux that boots straight into Intentic (_hosts/README.md), and `ic os`, the one door
+/// through which anything changes it. The machine agent's tools, the desktop app, greenboot and the image's systemd
+/// units all call these verbs and read their JSON rather than bootc's, so what bootc says and how is held in one place
+/// instead of in every caller.
+///
+/// A machine is Intentic OS when its image carries `/usr/lib/intentic-os/release.json`, which the image build writes.
+/// Anywhere else every verb stops with exit code 3 and one sentence, so a caller tells "not this kind of machine" from
+/// "it failed" without reading prose. The image is Linux; on Windows the group says so, with the same code.
+namespace ic.os
+
+/// The exit code of every `ic os` verb on a machine that is not Intentic OS.
+pub const NOT_INTENTIC_OS: u8 = 3
+
+/// Prefixes every path below, so a dry run on a workstation can stand a whole OS tree up in a folder.
+pub const ROOT_VAR: str = "INTENTIC_OS_ROOT"
+
+/// Where Intentic OS keeps what `ic os` reads and writes, under one root: `/` on the machine itself.
+@derive(Eq, Show)
+pub struct Paths { root: str }
+
+/// The machine's own: `/`, or `INTENTIC_OS_ROOT` when it is set.
+pub fn Paths.here() -> Paths needs { std.sys.Env } {
+    let root = std.sys.Env.var(ROOT_VAR) ?? ""
+    Paths { root: if root.len() > 0 { root } else { "/" } }
+}
+
+/// A path of the machine's under this root.
+pub fn Paths.at(paths: Paths, absolute: str) -> str {
+    if paths.root.ends_with("/") { "${paths.root}${absolute[1..]}" } else { "${paths.root}$absolute" }
+}
+
+/// `{ "name", "edition", "version", "channel", "repository" }`, written by the image build. Its presence is what makes
+/// a machine Intentic OS.
+pub fn Paths.release(paths: Paths) -> str { paths.at("/usr/lib/intentic-os/release.json") }
+
+/// The policy's defaults, shipped in the image.
+pub fn Paths.policy_defaults(paths: Paths) -> str { paths.at("/usr/lib/intentic-os/os.json") }
+
+/// The owner's policy, which wins key by key.
+pub fn Paths.policy_owner(paths: Paths) -> str { paths.at("/etc/intentic/os.json") }
+
+/// `{ "recordedAt": <ms>, "slugs": [...] }`: the sandboxes that ran when the machine last went down in order.
+pub fn Paths.expected_running(paths: Paths) -> str { paths.at("/var/lib/intentic-os/expected-running.json") }
+
+/// This boot's health verdict (`/run` is gone at the next boot, so an old verdict never stands for a new one).
+pub fn Paths.health(paths: Paths) -> str { paths.at("/run/intentic-os/health.json") }
+
+/// Left once first-boot pairing succeeded; the pairing unit does not start again while it is there.
+pub fn Paths.paired(paths: Paths) -> str { paths.at("/var/lib/intentic-os/paired") }
+
+/// Where ostree keeps this boot's runtime state: `staged-deployment` is there while an update waits for the next boot
+/// (bootc stages through ostree, and ostree-finalize-staged.path waits on the same file).
+pub fn Paths.ostree_run(paths: Paths) -> str { paths.at("/run/ostree") }
+
+/// The kernel's power supplies, one folder each: a battery, its charger, a wireless mouse's.
+pub fn Paths.power_supplies(paths: Paths) -> str { paths.at("/sys/class/power_supply") }
+
+/// Whether this machine is Intentic OS.
+pub fn on_intentic_os() -> bool needs { std.sys.Env, std.sys.Fs } {
+    std.os.target() is .Linux && ic.files.is_file(Paths.here().release())
+}
+
+/// Why no `ic os` verb runs on this machine; `.None` on Intentic OS. The answer to it is [[NOT_INTENTIC_OS]].
+pub fn refusal() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.os.target() is .Windows {
+        return .Some("ic os manages Intentic OS, which is a Linux; there is nothing for it to manage on Windows.")
+    }
+    if on_intentic_os() { return .None }
+    let release = Paths.here().release()
+    .Some("This machine is not Intentic OS ($release is missing), so ic os has nothing to manage here.")
+}
+
+/// One line of JSON on standard output, the `--json` answer. Written there itself: a `--json` run sends every human
+/// line to standard error ([[ic.ui.Screen.human_to_stderr]]).
+pub fn emit_json(value: std.json.Value) needs { std.sys.Stdio } {
+    // allow(terminal-output): the --json answer, one line.
+    let _heard = try std.sys.Stdio.write_out("${jsonx.encode(value)}\n")
+}
+
+/// A JSON file, or `.None` when it is missing or is not JSON.
+pub fn read_json(path: str) -> Option<std.json.Value> needs { std.sys.Fs } { ic.json.parse(ic.files.text(path)?) }
+
+/// Whether this machine's edition has a screen (the desktop edition), as its release record says: the one reading of
+/// it, which the screen verbs, the screen service and the run policy's screen mount all ask.
+pub fn has_screen(paths: Paths) -> bool needs { std.sys.Fs } {
+    let .Some(release) = read_json(paths.release()) else { return false }
+    ic.json.text(release, "/edition") == .Some("desktop")
+}
+
+/// `release.json`, which [[refusal]] has already looked for.
+pub fn release(paths: Paths) -> std.json.Value needs { std.sys.Fs } fails { ic.Fail } {
+    let path = paths.release()
+    let text = match ic.files.read(path) {
+        .Text { text } => text,
+        .Absent => fail ic.Fail { said: "could not read $path: ${bounded.words(.NotFound)}" },
+        .Unreadable { why } => fail ic.Fail { said: "could not read $path: $why" },
+    }
+    try { jsonx.decode<std.json.Value>(text)? } catch {
+        e => fail ic.Fail { said: "$path is not JSON: ${e.describe(text)}" },
+    }
+}
+
+/// Writes `body` at `path` all at once, flushed to disk before it takes the name, so a reader (or a power cut) never
+/// finds half of one. Readable by everyone unless `mode` says otherwise (0600 for the screen PIN's record), since root
+/// writes files the `intentic` user reads.
+pub fn write_atomic(path: str, body: [u8], mode: u32 = 0o644) needs { std.sys.Fs } fails { ic.Fail } {
+    let dir = ic.files.parent(path) ?? ""
+    if dir.len() == 0 { fail ic.Fail { said: "$path has no folder" } }
+    if (try std.sys.Fs.make_dir_all(dir)) is .Err(e) {
+        fail ic.Fail { said: "could not make $dir: ${bounded.words(e.kind)}" }
+    }
+    try { ic.files.replace(path, body, mode)? } catch {
+        e => fail ic.Fail { said: "could not write $path: ${bounded.words(e.kind)}" },
+    }
+}
+
+/// Whether another process holds the lock on the file `path`: how the long-lived services say they run. A killed one
+/// lets its lock go at once, so a file left behind says nothing.
+pub fn held(path: str) -> bool needs { std.sys.Fs } {
+    let .Ok(file) = try std.sys.Fs.open(path, .Read) else { return false }
+    let took = try std.sys.Fs.lock(file, .ExclusiveNonBlocking)
+    std.sys.Fs.close_quiet(move file)
+    took is .Err(std.sys.IoError { kind: .WouldBlock, .. })
+}
+
+/// Takes the lock on the file `path` for as long as the answer is open, which only one process can do: what [[held]]
+/// tells the others. `what` is the service it is for, as it is named to the person.
+pub fn only_one(path: str, what: str) -> std.os.Fd needs { std.sys.Fs } fails { ic.Fail } {
+    let dir = ic.files.parent(path) ?? ""
+    if (try std.sys.Fs.make_dir_all(dir)) is .Err(e) {
+        fail ic.Fail { said: "could not make $dir: ${bounded.words(e.kind)}" }
+    }
+    let file = try { std.sys.Fs.open(path, .ReadWriteCreate)? } catch {
+        e => fail ic.Fail { said: "could not open $path: ${bounded.words(e.kind)}" },
+    }
+    let .Err(e) = try std.sys.Fs.lock(file, .ExclusiveNonBlocking) else { return move file }
+    std.sys.Fs.close_quiet(move file)
+    let why = if e.kind is .WouldBlock { "lock acquisition failed because the operation would block" } else { bounded.words(e.kind) }
+    fail ic.Fail { said: "$what is already running, or its lock is unavailable: $why." }
+}
+
+/// How long one change of a file waits for another to be done with it. A change takes no time to speak of, so what holds
+/// on longer is no change of ours, and the person's own goes ahead.
+const CHANGE_WAIT: std.time.Duration = std.time.seconds(5)
+
+/// The folder `dir` with no other run of ic changing what is in it, until [[let_go]]: two switches pressed at once both
+/// count. The lock is on the folder itself, which leaves nothing behind in it. `.None` for one that cannot be opened,
+/// which nobody changes either.
+pub fn alone_in(dir: str) -> Option<std.os.Fd> needs { std.sys.Clock, std.sys.Fs } {
+    let .Ok(folder) = try std.sys.Fs.open(dir, .Read) else { return .None }
+    let _through = try ic.util.lock_waiting(folder, CHANGE_WAIT, { => false })
+    .Some(move folder)
+}
+
+/// Lets the next run in.
+pub fn let_go(move folder: Option<std.os.Fd>) needs { std.sys.Fs } {
+    match move folder {
+        .Some(fd) => std.sys.Fs.close_quiet(move fd),
+        .None => {},
+    }
+}
+
+/// Writes what `change` answers in the place of the file `path`, or leaves it when it answers nothing. `change` reads the
+/// file itself, [[alone_in]] its folder.
+pub fn changing(path: str, change: || -> Option<str> from { change })
+    needs { std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let folder = alone_in(ic.files.parent(path) ?? "")
+    defer let_go(move folder)
+    changed(path, change())?
+}
+
+priv fn changed(path: str, body: Option<str>) needs { std.sys.Fs } fails { ic.Fail } {
+    if body is .Some(text) { write_atomic(path, std.bytes.of_str(text))? }
+}

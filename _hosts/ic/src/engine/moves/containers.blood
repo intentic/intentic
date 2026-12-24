@@ -1,0 +1,253 @@
+/// What an engine that is named says of its containers, images and volumes, and a container made again from that.
+namespace ic.engine.moves
+
+/// Whether an engine that runs Linux containers answers there.
+pub fn answers(on: ic.docker.Target) -> bool needs { ic.docker.Cli } {
+    let asked = try ic.docker.capture_on(on, ["version", "--format", "{{.Server.Os}}"], ic.docker.ENGINE_PROBE)
+    asked is .Ok(ran) && ran.success() && ran.stdout.trim() == "linux"
+}
+
+/// Runs a docker command on `on` that has to succeed.
+pub fn run_on(on: ic.docker.Target, args: [str], limit: std.time.Duration) needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_on(on, args, limit)?
+    if ran.timed_out {
+        fail ic.Fail { said: "docker ${args[0]} did not finish within ${ic.util.seconds(limit)} s." }
+    }
+    if !ran.success() { fail ic.Fail { said: "${bounded.cmd("docker", args.to_vec()).line()} failed: ${last_words(ran.stderr)}" } }
+}
+
+/// The last line docker printed that says something: what a refusal ends in.
+pub fn last_words(said: str) -> str {
+    let last = "docker said nothing"
+    for line in said.lines() { if line.trim().len() > 0 { last = line.trim() } }
+    last
+}
+
+/// Why a question got no answer.
+fn unanswered(ran: bounded.Captured) -> str {
+    if ran.timed_out { "docker did not answer in time" } else { ran.stderr.clone() }
+}
+
+/// Whether `on` has what this `inspect` asks for. An engine that does not say so has not said that it is missing.
+pub fn presence_on(on: ic.docker.Target, inspect: [str]) -> ic.docker.Presence needs { ic.docker.Cli } {
+    let ran = try { ic.docker.capture_on(on, inspect, ic.docker.READ_LIMIT)? } catch { e => return .Unknown { why: e.said } }
+    if ran.success() {
+        .Exists
+    } else if ran.stderr.ascii_lower_str().contains("no such ") {
+        .Absent
+    } else {
+        .Unknown { why: if ran.timed_out { unanswered(ran) } else { last_words(ran.stderr) } }
+    }
+}
+
+/// Removes something that may not be there. Why it stays, when it does.
+pub fn removed_on(on: ic.docker.Target, args: [str]) -> Option<str> needs { ic.docker.Cli } {
+    let ran = try { ic.docker.capture_on(on, args, ic.docker.READ_LIMIT)? } catch { e => return .Some(e.said) }
+    if ran.success() || ran.stderr.ascii_lower_str().contains("no such ") { return .None }
+    .Some(if ran.timed_out { unanswered(ran) } else { last_words(ran.stderr) })
+}
+
+/// The whole `docker inspect` of a container.
+pub fn inspect_on(on: ic.docker.Target, name: str) -> std.json.Value needs { ic.docker.Cli } fails { ic.Fail } {
+    let ran = ic.docker.capture_on(on, ["inspect", "$name"], ic.docker.READ_LIMIT)?
+    if !ran.success() { fail ic.Fail { said: "could not read $name: ${unanswered(ran)}" } }
+    let .Some(all) = ic.json.parse(ran.stdout) else { fail ic.Fail { said: "docker's answer about $name does not read" } }
+    let .Some(one) = ic.json.find(all, "/0") else { fail ic.Fail { said: "docker said nothing about $name" } }
+    one.to_owned()
+}
+
+/// What a container was given on its run line, off its inspect: docker lists the variables its image sets among them,
+/// and an environment image is built from a recipe that the sandbox can write. One of those that names an image, a
+/// privilege or a path is the sandbox's word and not this computer's.
+pub fn given_env(on: ic.docker.Target, inspected: std.json.Value) -> Vec<str> needs { ic.docker.Cli } fails { ic.Fail } {
+    given_beside(on, inspected, ic.json.text(inspected, "/Image") ?? "")?
+}
+
+/// The same, with the image named: an engine that did not run the container knows it by no other word.
+pub fn given_beside(on: ic.docker.Target, inspected: std.json.Value, image: str) -> Vec<str>
+    needs { ic.docker.Cli } fails { ic.Fail }
+{
+    let ran = ic.docker.capture_on(on, ["image", "inspect", "--format", "{{json .Config.Env}}", "$image"], ic.docker.READ_LIMIT)?
+    if !ran.success() { fail ic.Fail { said: "could not read the image $image: ${unanswered(ran)}" } }
+    let its_own = texts(ic.json.parse(ran.stdout.trim()) ?? .Null, "")
+    [pair.clone() for pair in ic.docker.env_pairs(inspected) if !its_own.contains(pair)]
+}
+
+/// What a sandbox is made again from elsewhere: what its run line gave it, with the shape in force. A live reshape
+/// changes the container without its env, which is all that a new one is made from.
+pub fn sandbox_env(on: ic.docker.Target, container: str, inspected: std.json.Value) -> Vec<str>
+    needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail }
+{
+    let given = given_env(on, inspected)?
+    let before = ic.docker.Route.target()
+    ic.docker.Route.adopt(on)
+    let live = ic.sandbox.containment.live_override(container)
+    ic.docker.Route.adopt(before)
+    if live is .Some(shape) { reshaped(given, shape) } else { given }
+}
+
+fn reshaped(given: [str], live: ic.sandbox.containment.Live) -> Vec<str> {
+    let shape = ic.shape.Shape.from_env(given).with_live(live.memory, live.cpus, live.swap())
+    let framed = ic.shape.with_swap_env(std.bytes.of_str(std.text.join(given.to_vec(), "\0")), shape.swap)
+    if live.names_caps() { framed = ic.shape.with_caps_env(framed, shape) }
+    [pair.clone() for pair in std.text.from_utf8_lossy(framed).split("\0") if pair.len() > 0]
+}
+
+/// The value `name` has among `NAME=value` pairs. `.None` for an empty one too.
+pub fn env_value(pairs: [str], name: str) -> Option<str> {
+    for pair in pairs {
+        if pair.len() > name.len() + 1 && pair.starts_with(name) && pair.byte(name.len()) == '=' {
+            return .Some(pair[name.len() + 1..].clone())
+        }
+    }
+    .None
+}
+
+/// A GPU handed to the container, or asked for in the owner's directives.
+fn uses_gpu(inspected: std.json.Value, given: [str]) -> bool {
+    ic.json.list(inspected, "/HostConfig/DeviceRequests").len() > 0
+        || (env_value(given, "SANDBOX_RUNTIME") ?? "").contains("--gpus")
+}
+
+/// Each named volume a container mounts, with where.
+pub fn named_volumes(inspected: std.json.Value) -> Vec<(str, str)> {
+    let volumes: Vec<(str, str)> = []
+    for mount in ic.json.list(inspected, "/Mounts") {
+        if ic.json.text(mount, "/Type") != .Some("volume") { continue }
+        if ic.json.text(mount, "/Name") is .Some(name) && ic.json.text(mount, "/Destination") is .Some(at) {
+            volumes.push((name, at))
+        }
+    }
+    volumes
+}
+
+/// The at-rest key a container mounts, as this machine names it. A missing one is refused while nothing is stopped yet:
+/// docker's `-v` would make a folder in its place, and neither that nor a new key reads the old stores.
+pub fn mounted_key_file(inspected: std.json.Value) -> Option<str> needs { std.sys.Fs } fails { ic.Fail } {
+    let path = ic.sandbox.at_rest.key_file(inspected)?
+    if !ic.files.is_file(path) {
+        fail ic.Fail {
+            said: "the mounted at-rest key $path is not a file. Restore the original key before moving; no replacement key can read its encrypted credentials.",
+        }
+    }
+    .Some(path)
+}
+
+/// The sandbox, created stopped on the other engine with what the reshape reads off it: what its run line gave it (the
+/// shape and the side ride there), its volumes where they were, its resolvers and labels. It never runs: its entrypoint
+/// exits. What it bound of this computer is the run contract's to bind again.
+pub fn placeholder_args(inspected: std.json.Value, given: [str], name: str, image: str) -> Vec<str> {
+    let args: Vec<str> = ["create", "--name", "$name", "--entrypoint", "true"]
+    add_labels(mut args, inspected)
+    for (volume, at) in named_volumes(inspected) { add(mut args, "-v", "$volume:$at") }
+    for pair in given { add(mut args, "-e", pair) }
+    for server in texts(inspected, "/HostConfig/Dns") { add(mut args, "--dns", server) }
+    args.push(image.clone())
+    args
+}
+
+/// A container beside a sandbox, created again from an image of itself with the options it was made with.
+fn clone_args(inspected: std.json.Value, name: str, image: str) -> Vec<str> {
+    let args: Vec<str> = ["create", "--name", "$name"]
+    add_labels(mut args, inspected)
+    if ic.json.flag(inspected, "/HostConfig/Privileged") == .Some(true) { args.push("--privileged") }
+    let policy = ic.json.text(inspected, "/HostConfig/RestartPolicy/Name") ?? ""
+    if policy.len() > 0 && policy != "no" { add(mut args, "--restart", policy) }
+    let network = ic.json.text(inspected, "/HostConfig/NetworkMode") ?? ""
+    if network.len() > 0 && network != "default" { add(mut args, "--network", network) }
+    for (volume, at) in named_volumes(inspected) { add(mut args, "-v", "$volume:$at") }
+    for pair in ic.docker.env_pairs(inspected) { add(mut args, "-e", pair) }
+    for server in texts(inspected, "/HostConfig/Dns") { add(mut args, "--dns", server) }
+    for capability in texts(inspected, "/HostConfig/CapAdd") { add(mut args, "--cap-add", capability) }
+    for host in texts(inspected, "/HostConfig/ExtraHosts") { add(mut args, "--add-host", host) }
+    for (port, bindings) in ic.json.members(inspected, "/HostConfig/PortBindings") {
+        for binding in ic.json.list(bindings, "") {
+            let ip = ic.json.text(binding, "/HostIp") ?? ""
+            let at = ic.json.text(binding, "/HostPort") ?? ""
+            let published = if ip.len() > 0 { "$ip:$at:$port" } else if at.len() > 0 { "$at:$port" } else { port.clone() }
+            add(mut args, "-p", published)
+        }
+    }
+    let dir = ic.json.text(inspected, "/Config/WorkingDir") ?? ""
+    if dir.len() > 0 { add(mut args, "--workdir", dir) }
+    let user = ic.json.text(inspected, "/Config/User") ?? ""
+    if user.len() > 0 { add(mut args, "--user", user) }
+    let entrypoint = texts(inspected, "/Config/Entrypoint")
+    if entrypoint.len() > 0 { add(mut args, "--entrypoint", entrypoint[0]) }
+    args.push(image.clone())
+    for i in 1..entrypoint.len() { args.push(entrypoint[i].clone()) }
+    args.append_move(texts(inspected, "/Config/Cmd"))
+    args
+}
+
+priv fn add(mut args: Vec<str>, flag: str, value: str) {
+    args.push(flag.clone())
+    args.push(value.clone())
+}
+
+/// The image's own labels come back with it, and saying them again changes nothing.
+priv fn add_labels(mut args: Vec<str>, inspected: std.json.Value) {
+    for (key, value) in ic.json.members(inspected, "/Config/Labels") { add(mut args, "--label", "$key=${value.as_str() ?? ""}") }
+}
+
+/// The strings of the list at `path`.
+priv fn texts(v: std.json.Value, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in ic.json.list(v, path) { if item.as_str() is .Some(text) { out.push(text) } }
+    out
+}
+
+/// The sandbox's own network on `on`, made when it is not there.
+pub fn ensure_network_on(on: ic.docker.Target, slug: str) needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail } {
+    let network = ic.sandbox.trash.network(slug)
+    if presence_on(on, ["network", "inspect", "$network"]) is .Exists { return }
+    let args: Vec<str> = ["network", "create"]
+    args.append_move(ic.sandbox.labels.here(slug, .Network))
+    args.push(network)
+    run_on(on, args, ic.docker.READ_LIMIT)?
+}
+
+/// What `docker image inspect` says of an image in this format. `.None` when it says nothing.
+priv fn of_image(on: ic.docker.Target, image: str, format: str) -> Option<str> needs { ic.docker.Cli } {
+    let asked = try ic.docker.capture_on(on, ["image", "inspect", "--format", "$format", "$image"], ic.docker.READ_LIMIT)
+    if asked is .Ok(ran) && ran.success() && ran.stdout.trim().len() > 0 { .Some(ran.stdout.trim()) } else { .None }
+}
+
+/// The same image on both engines: the same uncompressed layers, in order. Not the image id, which is the config's
+/// digest on a classic image store and the manifest's on Docker Desktop's containerd store, so one image has two ids
+/// across them.
+pub fn same_image(source: ic.docker.Target, target: ic.docker.Target, image: str) -> bool needs { ic.docker.Cli } {
+    let theirs = layers_on(source, image)
+    theirs is .Some(_) && theirs == layers_on(target, image)
+}
+
+pub fn layers_on(on: ic.docker.Target, image: str) -> Option<str> needs { ic.docker.Cli } {
+    let layers = of_image(on, image, "{{json .RootFS.Layers}}")?
+    if layers.starts_with("[") { .Some(layers) } else { .None }
+}
+
+pub fn image_id_on(on: ic.docker.Target, image: str) -> Option<str> needs { ic.docker.Cli } {
+    of_image(on, image, "{{.Id}}")
+}
+
+pub fn image_bytes(on: ic.docker.Target, image: str) -> Option<u64> needs { ic.docker.Cli } {
+    ic.util.number(of_image(on, image, "{{.Size}}")?)
+}
+
+/// The `repo@sha256:…` an image was pulled as, of its own repository. `.None` for one built or committed there, which
+/// no registry holds.
+pub fn repo_digest(on: ic.docker.Target, image: str) -> Option<str> needs { ic.docker.Cli } {
+    let ours = "${repository_of(image)}@"
+    for digest in texts(ic.json.parse(of_image(on, image, "{{json .RepoDigests}}")?)?, "") {
+        if digest.starts_with(ours) { return .Some(digest.clone()) }
+    }
+    .None
+}
+
+/// `ghcr.io/intentic/sandbox` of `ghcr.io/intentic/sandbox:latest`: the name less its tag, where a `:` before the last
+/// `/` is a registry's port.
+pub fn repository_of(image: str) -> str {
+    let name = image[..image.find("@") ?? image.len()].clone()
+    let .Ok(colon) = try name.rfind(":") else { return name.clone() }
+    if name[colon..].contains("/") { name.clone() } else { name[..colon].clone() }
+}

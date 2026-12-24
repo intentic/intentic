@@ -1,0 +1,15 @@
+/// libyuv as `cast.convert.Convert`: its SIMD rows, the fastest the processor has, picked at run time. They agree with
+/// `Convert.Portable` to a step or two.
+namespace cast.yuv
+
+/// The shim. A program's root provides it: `provide { cast.yuv.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn convert(src: [u8], src_stride: u64, mut dst: [u8], width: u64, rows: u64) -> i32 = "cast_yuv_rows";
+}
+
+/// libyuv's rows. Buffers too short for the rows asked for are left alone.
+pub layer Converter: cast.convert.Convert needs { Native } {
+    fn rows(src: [u8], src_stride: u64, mut dst: [u8], width: u64, rows: u64) {
+        let _ = Native.convert(src, src_stride, mut dst, width, rows)
+    }
+}

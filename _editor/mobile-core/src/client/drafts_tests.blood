@@ -1,0 +1,215 @@
+namespace mobile.drafts
+
+priv fn said(text: str) -> mobile.bridge.DraftWords { mobile.bridge.DraftWords { text: text.clone(), attachments: [] } }
+
+priv fn at(n: i64) -> mobile.wire.Millis { mobile.wire.Millis { at: n } }
+
+priv fn theirs(id: str, text: str, revision: u64) -> mobile.wire.ComposerDraft {
+    mobile.wire.ComposerDraft { conversation_id: id.clone(), words: mobile.wire.Words { text: text.clone() }, since: at(1), revision }
+}
+
+priv fn list(drafts: Vec<mobile.wire.ComposerDraft>, revision: u64) -> mobile.wire.ComposerDrafts {
+    mobile.wire.ComposerDrafts { drafts: drafts.clone(), revision: .Some(revision), generation: .Some(1), reactions: std.json.object().finish() }
+}
+
+/// What the composer of `agent` holds after it turned `was` into `now`.
+priv fn typed(mut kept: Kept, agent: str, was: str, now: str) -> str needs { awslc.Native } {
+    kept.edit(.Some(agent.clone()), said(was), said(now), at(5)).text
+}
+
+priv fn text(kept: Kept, agent: Option<str>) -> str { if kept.words(agent) is .Some(words) { words.text.clone() } else { "nothing" } }
+
+priv fn of(kept: Kept, id: str) -> Held { kept.of(.Some(id.clone())) ?? std.Default.default<Held>() }
+
+/// A conversation whose words the sandbox and this copy agree on.
+priv fn agreed(id: str, words: str, revision: u64) -> Kept needs { awslc.Native } {
+    let kept: Kept = std.Default.default<Kept>()
+    kept.read(list([theirs(id, words, revision)], revision))
+    kept
+}
+
+test "an edit made from older words keeps the newer ones beside it" {
+    provide { awslc.Native } {
+        let kept = agreed("c", "from the desktop", 3)
+        // The composer had not heard of them, and goes on typing before it does.
+        assert typed(mut kept, "c", "", "mine") == "from the desktop\n\nmine"
+        assert typed(mut kept, "c", "mine", "mine too") == "from the desktop\n\nmine too"
+        // Its own part sent, the rest is still unsent.
+        assert typed(mut kept, "c", "mine too", "") == "from the desktop"
+        // A box emptied from older words does not empty the newer ones.
+        assert typed(mut kept, "c", "from the", "") == "from the desktop"
+        assert typed(mut kept, "c", "from the desktop", "") == ""
+    }
+}
+
+test "files change only as the composer changed them" {
+    let after = edited(
+        mobile.bridge.DraftWords { text: "", attachments: ["a", "theirs"] },
+        mobile.bridge.DraftWords { text: "", attachments: ["a", "b"] },
+        mobile.bridge.DraftWords { text: "", attachments: ["b", "c"] },
+    )
+    assert after == mobile.bridge.DraftWords { text: "", attachments: ["theirs", "c"] }
+}
+
+test "words typed before the sandbox was read are kept beside its own" {
+    provide { awslc.Native } {
+        let kept: Kept = std.Default.default<Kept>()
+        let _ = typed(mut kept, "c", "", "typed on the train")
+        kept.read(list([theirs("c", "typed at the desk", 4)], 4))
+        let held = of(kept, "c")
+        assert held.words.text == "typed at the desk\n\ntyped on the train"
+        assert held.pending && held.revision() == .Some(4)
+        assert held.since == at(5)
+        // A copy with no edit of its own is the sandbox's.
+        let kept = agreed("c", "old", 4)
+        kept.read(list([theirs("c", "new", 5)], 5))
+        assert text(kept, .Some("c")) == "new"
+        assert !of(kept, "c").pending
+    }
+}
+
+test "a conflict keeps both and goes again from the newer" {
+    provide { awslc.Native } {
+        let kept = agreed("c", "fix", 4)
+        let _ = typed(mut kept, "c", "fix", "fix the login")
+        let sent = of(kept, "c")
+        kept.answered("c", sent, mobile.wire.DraftWritten { draft: .Some(theirs("c", "leave it", 6)), conflict: .Some(mobile.wire.True {}) })
+        let held = of(kept, "c")
+        assert held.words.text == "leave it\n\nfix the login"
+        assert held.pending && held.revision() == .Some(6)
+        // Sent from the desktop meanwhile: only words typed since are still a draft.
+        let gone = mobile.wire.DraftWritten { conflict: .Some(mobile.wire.True {}) }
+        kept.answered("c", sent, gone)
+        assert of(kept, "c").synced is .None && of(kept, "c").pending
+        let kept = agreed("c", "fix", 4)
+        kept.answered("c", sent, gone)
+        assert kept == std.Default.default<Kept>()
+    }
+}
+
+test "a write whose answer was lost is not another device's" {
+    provide { awslc.Native } {
+        let kept = agreed("c", "fix", 4)
+        let _ = typed(mut kept, "c", "fix", "fix the login")
+        kept.trying("c", "fix the login")
+        let _ = typed(mut kept, "c", "fix the login", "fix a login")
+        kept.read(list([theirs("c", "fix the login", 5)], 5))
+        let held = of(kept, "c")
+        assert held.words.text == "fix a login"
+        assert held.pending && held.revision() == .Some(5) && held.tried.is_empty()
+        // Only so many are remembered, the newest.
+        for i in 0..30 { kept.trying("c", "$i") }
+        assert of(kept, "c").tried.len() == 20 && of(kept, "c").tried[19] == "29"
+    }
+}
+
+test "an edit made while a write was out waits for the next" {
+    provide { awslc.Native } {
+        let kept: Kept = std.Default.default<Kept>()
+        let _ = typed(mut kept, "c", "", "one")
+        let sent = of(kept, "c")
+        let _ = typed(mut kept, "c", "one", "one two")
+        kept.answered("c", sent, mobile.wire.DraftWritten { draft: .Some(theirs("c", "one", 1)) })
+        assert of(kept, "c").pending
+        let sent = of(kept, "c")
+        kept.answered("c", sent, mobile.wire.DraftWritten { draft: .Some(theirs("c", "one two", 2)) })
+        assert !of(kept, "c").pending
+        assert kept.due("c", false) is .None
+        // Emptied: kept as a clear until the sandbox has let it go.
+        let _ = typed(mut kept, "c", "one two", "")
+        let sent = kept.due("c", false) ?? std.Default.default<Held>()
+        assert sent.pending && !sent.says_something() && sent.revision() == .Some(2)
+        kept.answered("c", sent, jsonx.decode<mobile.wire.DraftWritten>("{}")?)
+        assert kept == std.Default.default<Kept>()
+    }
+}
+
+test "words let go before the sandbox held them are asked nothing of it" {
+    provide { awslc.Native } {
+        let kept: Kept = std.Default.default<Kept>()
+        let _ = typed(mut kept, "c", "", "one")
+        // Its write went out, and nobody knows whether it arrived: the list says.
+        kept.trying("c", "one")
+        let _ = typed(mut kept, "c", "one", "")
+        assert kept.waiting() == ["c"]
+        assert kept.due("c", false) is .Some(_)
+        assert kept.due("c", true) is .None
+        assert kept == std.Default.default<Kept>()
+    }
+}
+
+test "a draft sent elsewhere goes and a new chat's leaves its conversation" {
+    provide { awslc.Native } {
+        let kept: Kept = std.Default.default<Kept>()
+        // Nothing typed is no draft.
+        let _ = kept.edit(.None, said(""), said(" \n"), at(5))
+        assert kept == std.Default.default<Kept>()
+        let _ = kept.edit(.None, said(""), said("plan the trip"), at(5))
+        let id = kept.new.clone() ?? ""
+        kept.read(list([theirs(id, "plan the trip", 2)], 2))
+        assert text(kept, .None) == "plan the trip"
+        // Read before the draft was written: its absence says nothing.
+        kept.read(list([], 1))
+        assert text(kept, .None) == "plan the trip"
+        // Sent from the desktop while more was typed here: that opens another conversation.
+        let _ = kept.edit(.None, said("plan the trip"), said("plan the trip by train"), at(6))
+        kept.read(list([], 2))
+        assert text(kept, .None) == "plan the trip by train"
+        let other = kept.new.clone()
+        assert other is .Some(_) && other != .Some(id)
+        // The first message takes the draft's conversation with it.
+        assert kept.sent_new(at(7)) == other
+        assert kept == std.Default.default<Kept>()
+        assert kept.sent_new(at(7)) is .None
+    }
+}
+
+test "a composer is told only of words the sandbox moved" {
+    provide { awslc.Native } {
+        let kept: Kept = std.Default.default<Kept>()
+        let _ = kept.edit(.None, said(""), said("new"), at(5))
+        kept.read(list([theirs("a", "one", 1), theirs("b", "two", 2)], 2))
+        let before = kept.boxes()
+        assert moved(before, kept.boxes()).is_empty()
+        kept.read(list([theirs("b", "three", 3)], 3))
+        assert moved(before, kept.boxes()) == [Filled { agent: .Some("b"), words: said("three") }, Filled { agent: .Some("a"), words: said("") }]
+        assert kept.boxes().contains(Filled { agent: .None, words: said("new") })
+    }
+}
+
+test "a push that names moves made here reads nothing" {
+    let drafts: Drafts = std.Default.default<Drafts>()
+    assert drafts.behind("s", .None)
+    let count = drafts.count("s")
+    assert drafts.listed(count, .Some(4))
+    assert !drafts.behind("s", .Some(4))
+    assert drafts.behind("s", .Some(5))
+    // Heard while a write is out: decided by its answer.
+    let _ = drafts.writing.insert(("s", "c"))
+    assert !drafts.behind("s", .Some(5))
+    drafts.made(count, .Some(5))
+    assert drafts.settled("s") is .None
+    drafts.writing.clear()
+    assert drafts.settled("s") == .Some(5)
+    assert !drafts.behind("s", .Some(5))
+    // A list read before one taken already is let go, and a hello starts the count again.
+    assert !drafts.listed(count, .Some(3))
+    assert !drafts.listed(count, .None)
+    assert drafts.behind("s", .None)
+    drafts.made(count, .Some(6))
+    assert drafts.behind("s", .Some(1))
+    assert drafts.count("another") is .None
+}
+
+/// What the app of a phone still on the Rust core keeps, and the other way round.
+test "the kept drafts are the document the store's migration writes" {
+    provide { awslc.Native } {
+        let older = jsonx.decode<Kept>(r#"{"drafts":{"cnv_old":{"text":"Half","since":7000,"pending":true},"n1":{"text":"Plan","since":7000,"pending":true}},"new":"n1"}"#)?
+        assert text(older, .None) == "Plan" && text(older, .Some("cnv_old")) == "Half"
+        assert older.waiting() == ["cnv_old", "n1"]
+        assert jsonx.decode<Kept>(r#"{"drafts":{},"new":null}"#)? == std.Default.default<Kept>()
+        let kept = agreed("c", "fix", 4)
+        kept.trying("c", "fix")
+        assert jsonx.encode(kept) == r#"{"drafts":{"c":{"text":"fix","since":1,"synced":{"revision":4,"text":"fix","attachments":[]},"pending":false,"tried":["fix"]}}}"#
+    }
+}

@@ -1,0 +1,137 @@
+namespace browser_wire
+
+test "a media socket speaks json both ends can read" {
+    let read: [(str, BrowserMediaClientMessage); 5] = [
+        (r#"{"type":"scroll","x":10,"y":20,"dx":0,"dy":3.5}"#, .Scroll { x: 10.0, y: 20.0, dx: 0.0, dy: 3.5 }),
+        (
+            r#"{"type":"key","key":"ą","code":"KeyA","action":"down"}"#,
+            .Key { key: "ą", code: .Some("KeyA"), action: .Some(.Down), ctrl: .None, shift: .None, alt: .None },
+        ),
+        (
+            r#"{"type":"clipboard","content":{"text":"hi"}}"#,
+            .Clipboard { content: ClipboardContent { text: .Some("hi"), html: .None, png: .None } },
+        ),
+        (r#"{"type":"ack","id":7,"decodeMs":1.5}"#, .Ack { id: 7, decode_ms: .Some(1.5) }),
+        (r#"{"type":"copied","id":7,"heldMs":2.25}"#, .Copied { id: 7, held_ms: 2.25 }),
+    ]
+    for (text, message) in read { assert jsonx.decode<BrowserMediaClientMessage>(text)? == message }
+    assert jsonx.encode(BrowserMediaClientMessage.ReleaseAll) == r#"{"type":"releaseAll"}"#
+    let written: [(BrowserMediaServerMessage, str); 5] = [
+        (
+            .Hello {
+                width: 2560,
+                height: 1600,
+                scale: 2.0,
+                codec: "avc1.42c033",
+                audio: .Some(MediaAudio { codec: "opus", sample_rate: 48000, channels: 2 }),
+                read_only: false,
+                rtc: .None,
+                local: .None,
+                track: .None,
+            },
+            r#"{"type":"hello","width":2560,"height":1600,"scale":2.0,"codec":"avc1.42c033","audio":{"codec":"opus","sampleRate":48000,"channels":2},"readOnly":false}"#,
+        ),
+        (
+            .Hello {
+                width: 1280,
+                height: 880,
+                scale: 1.0,
+                codec: "avc1.640028",
+                audio: .None,
+                read_only: false,
+                rtc: .None,
+                local: .Some(true),
+                track: .None,
+            },
+            r#"{"type":"hello","width":1280,"height":880,"scale":1.0,"codec":"avc1.640028","readOnly":false,"local":true}"#,
+        ),
+        // On the peer, when the pictures move onto its video track.
+        (
+            .Hello {
+                width: 1920,
+                height: 1080,
+                scale: 1.0,
+                codec: "avc1.42c028",
+                audio: .None,
+                read_only: true,
+                rtc: .Some(true),
+                local: .None,
+                track: .Some(true),
+            },
+            r#"{"type":"hello","width":1920,"height":1080,"scale":1.0,"codec":"avc1.42c028","readOnly":true,"rtc":true,"track":true}"#,
+        ),
+        (.Pointer { x: -3, y: 1079 }, r#"{"type":"pointer","x":-3,"y":1079}"#),
+        (
+            .Cursor { cursor: MediaCursor { css: .Some("pointer"), png: .None, hot_x: .None, hot_y: .None } },
+            r#"{"type":"cursor","cursor":{"css":"pointer"}}"#,
+        ),
+    ]
+    for (message, text) in written {
+        assert jsonx.encode(message) == text
+        assert jsonx.decode<BrowserMediaServerMessage>(text)? == message
+    }
+    let media: BrowserViewServerMessage = .Media { path: "/system/browser-media/browser-own", token: "t", expires_at: 1 }
+    assert jsonx.encode(media) == r#"{"type":"media","path":"/system/browser-media/browser-own","token":"t","expiresAt":1}"#
+}
+
+test "a fresh token rides the open media socket and its close codes are the private range" {
+    let token: BrowserMediaClientMessage = jsonx.decode<BrowserMediaClientMessage>(r#"{"type":"token","token":"e30.c2ln"}"#)?
+    assert token == .Token { token: "e30.c2ln" }
+    // 4000 to 4999: what an application may close a WebSocket with, never a code the browser or a proxy uses.
+    for (_, code) in MEDIA_CLOSE_CODES { assert code >= 4000 && code < 5000 }
+    assert MEDIA_TOKEN_GRACE_SECONDS == 600
+}
+
+test "a media peer is signalled in json both ends can read" {
+    let read: [(str, BrowserMediaClientMessage); 2] = [
+        (r#"{"type":"rtcOffer","sdp":"v=0\r\n"}"#, .RtcOffer { sdp: "v=0\r\n" }),
+        (
+            r#"{"type":"rtcCandidate","candidate":"candidate:1 1 udp 1 10.0.0.2 5000 typ host","sdpMid":"0"}"#,
+            .RtcCandidate { candidate: "candidate:1 1 udp 1 10.0.0.2 5000 typ host", sdp_mid: .Some("0") },
+        ),
+    ]
+    for (text, message) in read { assert jsonx.decode<BrowserMediaClientMessage>(text)? == message }
+    assert jsonx.encode(BrowserMediaClientMessage.RtcClose) == r#"{"type":"rtcClose"}"#
+    let answer: BrowserMediaServerMessage = .RtcAnswer { sdp: "v=0" }
+    assert jsonx.encode(answer) == r#"{"type":"rtcAnswer","sdp":"v=0"}"#
+    let closed: BrowserMediaServerMessage = .RtcClosed { reason: "ICE failed" }
+    assert jsonx.encode(closed) == r#"{"type":"rtcClosed","reason":"ICE failed"}"#
+    let hello: BrowserMediaServerMessage = jsonx.decode<BrowserMediaServerMessage>(
+        r#"{"type":"hello","width":2,"height":2,"scale":1,"codec":"avc1","readOnly":true,"rtc":true}"#,
+    )?
+    assert hello == .Hello {
+        width: 2,
+        height: 2,
+        scale: 1.0,
+        codec: "avc1",
+        audio: .None,
+        read_only: true,
+        rtc: .Some(true),
+        local: .None,
+        track: .None,
+    }
+}
+
+test "every rtc channel is its own and a chunk count fits its byte" {
+    let labels: Vec<str> = []
+    for channel in RTC_CHANNELS { labels.push(channel.label.clone()) }
+    labels.sort()
+    assert labels == ["audio", "input", "media", "pointer"]
+    // A chunk's index and count are one byte each: 255 chunks still hold an 8 MB keyframe.
+    assert 255 * (RTC_MESSAGE_MAX - MEDIA_HEADER_LEN) >= 8000000
+    assert RTC_MESSAGE_MAX <= 256 * 1024
+}
+
+test "every media kind and flag is its own" {
+    for i in 0..MEDIA_KINDS.len() {
+        for j in 0..i { assert MEDIA_KINDS[i].1 != MEDIA_KINDS[j].1 }
+    }
+    let bits: u8 = 0
+    for (_, bit) in MEDIA_FLAGS {
+        assert bits & bit == 0
+        assert bit.popcount() == 1
+        bits |= bit
+    }
+    assert bits != 0
+    assert MEDIA_HEADER_LEN == 16
+}

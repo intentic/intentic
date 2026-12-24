@@ -1,0 +1,143 @@
+/// Field sections as QPACK writes them (RFC 9204), with the static table and never a dynamic one: a peer is told that there
+/// is no room for one, so no request ever waits for another stream and nobody fills memory with names.
+namespace quic.h3
+
+/// Why a field section was not read.
+@derive(Copy, Eq, Show)
+priv enum BadSection {
+    /// It is not one, or speaks of a dynamic table.
+    Malformed
+    /// It holds more than the limit.
+    TooLarge
+}
+
+/// What the RFC counts for a field beside its text.
+priv const FIELD_BYTES: u64 = 32
+
+/// Reads a number whose first `bits` bits share a byte with something else.
+priv fn read_number(block: [u8], mut at: u64, bits: u64) -> u64 fails { BadSection } {
+    if at >= block.len() { fail BadSection.Malformed }
+    let most = (1u64 << bits) - 1
+    let number = block[at].to_u64() & most
+    at += 1
+    if number < most { return number }
+    // Four more bytes say more than any number here may be.
+    for i in 0..4 {
+        if at >= block.len() { fail BadSection.Malformed }
+        let byte = block[at].to_u64()
+        at += 1
+        number += (byte & 127) << (7 * i)
+        if byte < 128 { return number }
+    }
+    fail BadSection.Malformed
+}
+
+/// Reads a text whose length has `bits` bits in its first byte, after the bit that says whether it is Huffman's, and
+/// appends it.
+priv fn read_text(block: [u8], mut at: u64, bits: u64, most: u64, mut out: Vec<u8>) fails { BadSection } {
+    if at >= block.len() { fail BadSection.Malformed }
+    let coded = block[at] & (1u8 << bits.to_u8()) != 0
+    let length = read_number(block, mut at, bits)?
+    if length > block.len() - at { fail BadSection.Malformed }
+    let text = block[at..at + length]
+    at += length
+    if !coded {
+        if length > most { fail BadSection.TooLarge }
+        out.append_copy(text.to_vec())
+        return
+    }
+    let before = out.len()
+    if !huffman_decode(text, most, mut out) { fail if out.len() - before >= most { BadSection.TooLarge } else { BadSection.Malformed } }
+}
+
+/// The fields in `block`, whose names, values and 32 bytes for each come to `limit` at most.
+priv fn decode_fields(block: [u8], limit: u64) -> Fields fails { BadSection } {
+    let at: u64 = 0
+    let f = Fields.new()
+    // How many entries of the dynamic table it needs, and where in it to count from.
+    if read_number(block, mut at, 8)? != 0 { fail BadSection.Malformed }
+    if at >= block.len() || block[at] & 128 != 0 { fail BadSection.Malformed }
+    let _ = read_number(block, mut at, 7)?
+    let room = limit
+    while at < block.len() {
+        if room < FIELD_BYTES { fail BadSection.TooLarge }
+        room -= FIELD_BYTES
+        let first = block[at]
+        let start = f.text.len()
+        let value = start
+        if first & 0x80 != 0 {
+            // A field of the static table.
+            if first & 0x40 == 0 { fail BadSection.Malformed }
+            let index = read_number(block, mut at, 6)?
+            if index >= STATIC.len() { fail BadSection.Malformed }
+            let (known, its) = STATIC[index]
+            if known.len() + its.len() > room { fail BadSection.TooLarge }
+            f.text.append_copy(std.bytes.of_str(known))
+            value = f.text.len()
+            f.text.append_copy(std.bytes.of_str(its))
+        } else {
+            if first & 0x40 != 0 {
+                // A name of the static table, with a value of its own.
+                if first & 0x10 == 0 { fail BadSection.Malformed }
+                let index = read_number(block, mut at, 4)?
+                if index >= STATIC.len() { fail BadSection.Malformed }
+                let (known, _) = STATIC[index]
+                if known.len() > room { fail BadSection.TooLarge }
+                f.text.append_copy(std.bytes.of_str(known))
+            } else if first & 0x20 != 0 {
+                read_text(block, mut at, 3, room, mut f.text)?
+            } else {
+                fail BadSection.Malformed
+            }
+            value = f.text.len()
+            read_text(block, mut at, 7, room - (value - start), mut f.text)?
+        }
+        room -= f.text.len() - start
+        f.marks.push(Mark { name: start.to_u32(), value: value.to_u32(), end: f.text.len().to_u32() })
+    }
+    move f
+}
+
+priv fn push_number(mut out: Vec<u8>, bits: u64, flags: u8, number: u64) {
+    let most = (1u64 << bits) - 1
+    if number < most { return out.push(flags | number.to_u8()) }
+    out.push(flags | most.to_u8())
+    let rest = number - most
+    while rest >= 128 {
+        out.push((rest & 127 | 128).to_u8())
+        rest = rest >> 7
+    }
+    out.push(rest.to_u8())
+}
+
+priv fn push_text(mut out: Vec<u8>, bits: u64, flags: u8, text: [u8]) {
+    let coded = huffman_len(text)
+    if coded < text.len() {
+        push_number(mut out, bits, flags | 1u8 << bits.to_u8(), coded)
+        huffman_encode(text, mut out)
+    } else {
+        push_number(mut out, bits, flags, text.len())
+        out.append_copy(text.to_vec())
+    }
+}
+
+priv fn push_line(mut out: Vec<u8>, name: [u8], value: [u8]) {
+    let named: Option<u64> = .None
+    for i in 0..STATIC.len() {
+        let (known, its) = STATIC[i]
+        if known.len() != name.len() || !std.bytes.eq(name, known) { continue }
+        if std.bytes.eq(value, its) { return push_number(mut out, 6, 0xc0, i) }
+        if named is .None { named = .Some(i) }
+    }
+    if named is .Some(i) { push_number(mut out, 4, 0x50, i) } else { push_text(mut out, 3, 0x20, name) }
+    push_text(mut out, 7, 0, value)
+}
+
+/// Appends a field section: `status` first when it is an answer's, and no field that is a connection's own.
+priv fn encode_fields(status: Option<u16>, fields: Fields, mut out: Vec<u8>) {
+    out.append_copy([0, 0])
+    if status is .Some(code) { push_line(mut out, b":status", std.bytes.of_str("$code")) }
+    for i in 0..fields.len() {
+        if !is_of_connection(fields.name_at(i)) { push_line(mut out, fields.name_at(i), fields.value_at(i)) }
+    }
+}

@@ -1,0 +1,121 @@
+/// castd's log on stderr, in the lines and under the filter (`RUST_LOG`) of the Rust crate `tracing`, which the
+/// daemon keeps and people search: `[2026-12-23T04:30:56Z WARN  castd] what happened`.
+namespace castd
+
+/// Who the lines are from: the engine's parts name nobody.
+priv const TARGET: str = "castd"
+
+/// How much of the log is written: `info`, `off`, `warn,castd=debug`. The longest name that begins an event's own decides,
+/// and a filter that names only others silences it.
+pub struct Filter {
+    priv rules: Vec<Rule>
+    /// Only what holds this is written, `info/encoder`.
+    priv has: str = ""
+}
+
+priv struct Rule {
+    name: str
+    /// How chatty an event may be: 0 for nothing, 1 for errors alone, up to 5 for everything.
+    most: u8
+}
+
+/// A part that means nothing is left out and named in `ignored`. With none left, errors alone are written.
+pub fn Filter.parse(text: str, mut ignored: Vec<str>) -> Filter {
+    let (rules, has): (str, str) = match (try text.split_once("/")).ok() {
+        .Some(parts) => (parts.before.clone(), parts.after.clone()),
+        .None => (text.clone(), ""),
+    }
+    if has.contains("/") {
+        ignored.push(text.clone())
+        return Filter { rules: [Rule { name: "", most: 1 }] }
+    }
+    let filter: Filter = Filter { rules: [], has }
+    for part in rules.split(",") {
+        let rule: str = part.trim().clone()
+        if rule.is_empty() { continue }
+        match (try rule.split_once("=")).ok() {
+            .None => if chattiness(rule) is .Some(most) { filter.put("", most) } else { filter.put(rule, 5) },
+            .Some(sides) => if sides.after.is_empty() {
+                filter.put(sides.before, 5)
+            } else if chattiness(sides.after) is .Some(most) {
+                filter.put(sides.before, most)
+            } else {
+                ignored.push(sides.after.clone())
+            },
+        }
+    }
+    if filter.rules.is_empty() { filter.put("", 1) }
+    filter
+}
+
+priv fn Filter.put(mut f: Filter, name: str, most: u8) {
+    for rule in mut f.rules {
+        if rule.name == name {
+            rule.most = most
+            return
+        }
+    }
+    f.rules.push(Rule { name: name.clone(), most })
+}
+
+pub fn Filter.of_environment() -> Filter needs { std.sys.Env, std.sys.Stdio } {
+    let ignored: Vec<str> = []
+    let filter: Filter = Filter.parse(std.sys.Env.var("RUST_LOG") ?? "info", mut ignored)
+    for part in ignored { std.sys.Stdio.eprintln("warning: invalid logging spec '${part}', ignoring it") }
+    filter
+}
+
+pub fn Filter.allows(f: Filter, level: std.log.Level, name: str) -> bool {
+    let longest: Option<u64> = .None
+    let most: u8 = 0
+    for rule in f.rules {
+        if !name.starts_with(rule.name) { continue }
+        if longest is .Some(length) && rule.name.len() < length { continue }
+        longest = .Some(rule.name.len())
+        most = rule.most
+    }
+    rank(level) <= most
+}
+
+priv fn chattiness(name: str) -> Option<u8> {
+    match std.text.ascii_lower_str(name) {
+        "off" => .Some(0),
+        "error" => .Some(1),
+        "warn" => .Some(2),
+        "info" => .Some(3),
+        "debug" => .Some(4),
+        "trace" => .Some(5),
+        _ => .None,
+    }
+}
+
+priv fn rank(level: std.log.Level) -> u8 {
+    match level { .Error => 1, .Warn => 2, .Info => 3, .Debug => 4, .Trace => 5 }
+}
+
+priv fn named(target: str) -> str { if target.is_empty() { TARGET } else { target.clone() } }
+
+pub layer Stderr(move filter: Filter): std.Log needs { std.sys.Stdio, std.sys.Clock } {
+    fn enabled(level: std.log.Level, target: str) -> bool { filter.allows(level, named(target)) }
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        if !filter.allows(level, named(target)) || !msg.contains(filter.has) { return }
+        // A log nobody can take any more is no reason to stop.
+        let _ = (try std.sys.Stdio.write_err_bytes(line(std.sys.Clock.wall(), level, named(target), msg))).is_ok()
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}
+
+/// One record. The lines after its first are set in, so each record is known by its bracket.
+pub fn line(at: std.time.Timestamp, level: std.log.Level, target: str, message: str) -> str {
+    let name: str = match level { .Error => "ERROR", .Warn => "WARN ", .Info => "INFO ", .Debug => "DEBUG", .Trace => "TRACE" }
+    let out: str = "[${std.time.format_civil(std.time.utc(at), "%FT%T")}Z $name $target] "
+    let is_first: bool = true
+    for part in message.split("\n") {
+        if !is_first { out.push("\n    ") }
+        is_first = false
+        out.push(part)
+    }
+    out.push("\n")
+    out
+}

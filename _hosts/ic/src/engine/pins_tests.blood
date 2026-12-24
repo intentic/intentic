@@ -1,0 +1,82 @@
+namespace ic.engine.pins
+
+test "the tarball is named by the engine's version" { assert TARBALL_NAME.contains(ENGINE_VERSION) }
+
+test "cached downloads are named by their version" {
+    assert cli_zip_name() == "docker-cli-$DOCKER_CLI_VERSION.zip"
+    assert linux_tgz_name() == "docker-linux-$DOCKER_CLI_VERSION.tgz"
+    assert DOCKER_CLI_URL.contains(DOCKER_CLI_VERSION)
+    assert cached_name(DOCKER_COMPOSE_URL) == "docker-compose-linux-x86_64"
+    assert cached_name(DOCKER_BUILDX_URL).contains("v0.38.0")
+    assert cached_name(DOCKER_BUILDX_WINDOWS_URL) == "buildx-v0.38.0.windows-amd64.exe"
+}
+
+test "only a download of another version is superseded" {
+    let pinned = [
+        TARBALL_NAME,
+        ENGINED_NAME,
+        cli_zip_name(),
+        linux_tgz_name(),
+        cached_name(DOCKER_BUILDX_WINDOWS_URL),
+        cached_name(DOCKER_BUILDX_URL),
+        // Named without its version, so the one copy is replaced in place.
+        cached_name(DOCKER_COMPOSE_URL),
+    ]
+    for name in pinned { assert !superseded(name) }
+    let old = [
+        "intentic-engine-1.1.0-x86_64.tar.gz",
+        "engined-0.3.4-intentic.0-x86_64.tar.gz",
+        "docker-cli-29.5.0.zip",
+        "docker-linux-29.5.0.tgz",
+        "buildx-v0.30.0.windows-amd64.exe",
+        "buildx-v0.30.0.linux-amd64",
+    ]
+    for name in old { assert superseded(name) }
+    for name in ["lock", "notes.txt", "docker-cli-extract", "backup.zip"] { assert !superseded(name) }
+}
+
+test "the pins are the rootfs build's" {
+    provide { std.sys.SystemFs } {
+        let toml = ic.files.text("_hosts/ic/engine/pins.toml") ?? ""
+        let pins = [
+            ("engine_version", ENGINE_VERSION),
+            ("docker_tgz_sha256", DOCKER_LINUX_SHA256),
+            ("docker_cli_zip_sha256", DOCKER_CLI_SHA256),
+            ("docker_compose_url", DOCKER_COMPOSE_URL),
+            ("docker_compose_sha256", DOCKER_COMPOSE_SHA256),
+            ("docker_buildx_url", DOCKER_BUILDX_URL),
+            ("docker_buildx_sha256", DOCKER_BUILDX_SHA256),
+            ("docker_buildx_windows_url", DOCKER_BUILDX_WINDOWS_URL),
+            ("docker_buildx_windows_sha256", DOCKER_BUILDX_WINDOWS_SHA256),
+        ]
+        for (key, value) in pins { assert toml.contains("$key = \"$value\"") }
+        let alpine = ""
+        for line in toml.lines() {
+            let rest = line.strip_prefix("alpine_sha256 = \"") ?? ""
+            if rest.len() > 0 { alpine = rest.strip_suffix("\"") ?? "" }
+        }
+        assert alpine.len() == 64 && std.bytes.of_str(alpine).all({ b => std.text.is_ascii_hexdigit(b) })
+    }
+}
+
+priv fn pin(toml: str, key: str) -> str {
+    let from = toml.find("\n$key = \"") ?? 0
+    let rest = toml[from + key.len() + 5..].clone()
+    rest[..rest.find("\"") ?? 0].clone()
+}
+
+test "engined's version is its build's" {
+    provide { std.sys.SystemFs, awslc.Native } {
+        let toml = ic.files.text("_hosts/ic/engine/daemon/pins.toml") ?? ""
+        assert "${pin(toml, "kiri_version")}-intentic.${pin(toml, "revision")}" == ENGINED_VERSION
+        assert ENGINED_NAME == "engined-$ENGINED_VERSION-x86_64.tar.gz"
+        // A change of the patches is another revision.
+        let all: Vec<u8> = []
+        let dir = "_hosts/ic/engine/daemon/patches"
+        let names: Vec<str> = [entry.name.clone() for entry in ic.files.list(dir) if entry.name.ends_with(".patch")]
+        std.slice.sort(mut names)
+        assert names.len() > 0
+        for name in names { all.push_bytes(std.bytes.of_str(ic.files.text("$dir/$name") ?? "")) }
+        assert ic.util.sha256_hex(all) == pin(toml, "patches_sha256")
+    }
+}

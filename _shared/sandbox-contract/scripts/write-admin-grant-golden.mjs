@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Writes golden/admin-grant.json: an administrator grant (policy/admin/admin-grant.ts) signed both ways by a fixed
-// signing pair, so intentic-remoted's service (_devices/remoted/src/service/admin.rs) is tested against the bytes this
+// signing pair, so intentic-remoted's service (_devices/remoted/src/service/admin.blood) is tested against the bytes this
 // signer makes, its hsig/1 `sigPq` included. The post-quantum half is signed deterministically, which only a fixed vector
 // wants; every input is fixed or derived from a label, so a run writes the same file again.
 // `src/policy/tests/admin-grant.test.ts` checks the TypeScript side still reproduces it.

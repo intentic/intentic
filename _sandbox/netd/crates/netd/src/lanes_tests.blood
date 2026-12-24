@@ -1,0 +1,109 @@
+namespace netd.lanes
+
+priv fn answered(status: u16, headers: [(str, str)]) -> reactor.http1.Response {
+    let answer: reactor.http1.Response = reactor.http1.Response.new(status)
+    for (name, value) in headers { let _ = try answer.headers.set(name, value) }
+    answer
+}
+
+test "an answer other than 101 says who holds the sandbox or that it is gone" {
+    assert refusal(answered(409, [(tunnel.HOLDER_HEADER, "rog (linux)")])) == .Elsewhere { host: "rog (linux)" }
+    assert refusal(answered(409, [])) == .Elsewhere { host: "" }
+    assert refusal(answered(403, [(browser_wire.VERDICT_HEADER, "unknown-sandbox")])) == .Deleted
+    // An edge from before the verdict on this answer: a refusal like any other, redialled on the ladder.
+    assert refusal(answered(403, [])) == .Dropped { why: "the edge refused the tunnel: 403 Forbidden", proven: false }
+    assert refusal(answered(403, [(browser_wire.VERDICT_HEADER, "no-tunnel")])) is .Dropped { .. }
+    assert refusal(answered(502, [])) == .Dropped { why: "the edge refused the tunnel: 502 Bad Gateway", proven: false }
+    assert refusal(answered(404, [])) == .Dropped { why: "the edge does not serve /tunnel/v2: it predates this netd, and serves it once redeployed", proven: false }
+}
+
+test "the door dialled is this netd's whatever path node named" {
+    assert door("wss://ingress.sbx.example.test/tunnel/v1") == "wss://ingress.sbx.example.test/tunnel/v2"
+    assert door("ws://127.0.0.1:8080/tunnel/v2") == "ws://127.0.0.1:8080/tunnel/v2"
+    assert door("wss://ingress.sbx.example.test") == "wss://ingress.sbx.example.test/tunnel/v2"
+}
+
+test "the edge's close says what to do next" {
+    assert ended(.Closed { code: .Some(4001), reason: "" }, true) == .Displaced
+    assert ended(.Closed { code: .Some(4009), reason: "rog" }, true) == .Elsewhere { host: "rog" }
+    assert ended(.Closed { code: .Some(4010), reason: "" }, true) == .Deleted
+    assert ended(.Closed { code: .Some(1012), reason: "restart" }, true) == .Dropped { why: "the edge closed the tunnel (1012)", proven: true }
+    assert ended(.Closed { code: .None, reason: "" }, false) == .Dropped { why: "the edge closed the tunnel", proven: false }
+    assert ended(.Dropped { why: "the tunnel socket ended" }, true) == .Dropped { why: "the tunnel socket ended", proven: true }
+}
+
+/// The lanes of a netd and the edge they dial, on one loop.
+linear struct Bench {
+    l: reactor.Loop<netd.who.Who, netd.who.Told>
+    tls: netd.tls.Tls
+    standing: netd.standing.Standing
+    lanes: Lanes
+    edge: netd.testing.far_end.FarEnd
+    events: Vec<reactor.Event<netd.who.Who, netd.who.Told>>
+}
+
+priv fn Bench.open() -> Bench needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } fails { reactor.Failed, awslc.tls.Misconfigured } {
+    let l: reactor.Loop<netd.who.Who, netd.who.Told> = reactor.Loop.open<netd.who.Who, netd.who.Told>(reactor.Config { linger: 20 * netd.span.MILLISECOND })?
+    errdefer reactor.Loop.shut(move l)
+    let edge: netd.testing.far_end.FarEnd = netd.testing.far_end.FarEnd.open(mut l)?
+    let tls: netd.tls.Tls = netd.tls.Tls.open()?
+    Bench { l: move l, tls: move tls, standing: netd.standing.Standing.new(), lanes: Lanes.new(tunnel.Identity { instance: "netd-1" }), edge, events: [] }
+}
+
+priv fn Bench.close(move b: Bench) needs { reactor.System } {
+    let Bench { l, tls, .. } = move b
+    l.shut()
+    tls.close()
+}
+
+/// How many of the sockets carry the tunnel now.
+priv fn held(s: Lanes) -> u64 { s.carriers.fold(0u64) { sum, one => if one.registered { sum + 1 } else { sum } } }
+
+/// Runs the loop until `done`, or for ten seconds: whether it came to that.
+priv fn Bench.until(mut b: Bench, done: |Bench| -> bool) -> bool needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } fails { reactor.Failed } {
+    let limit: u64 = b.l.now() + 10 * netd.span.SECOND
+    while !done(b) {
+        if b.l.now() >= limit { return false }
+        b.lanes.turn(mut b.standing, mut b.l, mut b.tls)
+        b.l.wait(mut b.events, .Some(20 * netd.span.MILLISECOND))?
+        for event in b.events {
+            b.edge.hear(mut b.l, event)
+            match event {
+                .Response { who: .Lane { lane }, stream, response } => b.lanes.hear(mut b.standing, mut b.l, lane, stream, .Answered { response: response.clone() }),
+                .Farewell { who: .Lane { lane }, stream, code, reason } => b.lanes.hear(mut b.standing, mut b.l, lane, stream, .Farewell { code, reason: reason.clone() }),
+                .Closed { who: .Lane { lane }, stream, cause } => b.lanes.hear(mut b.standing, mut b.l, lane, stream, .Closed { cause }),
+                _ => (),
+            }
+        }
+    }
+    true
+}
+
+// A dial has a time to be answered in, and a tunnel that was answered has none: it is held for as long as its edge is there.
+test "an answered tunnel is held without a time limit and left with a word" {
+    provide { std.sys.Host, std.Log.Null, reactor.Native, awslc.Native, awslc.tls.Native, netd.native.Native } {
+        let b: Bench = Bench.open()?
+        defer b.close()
+        assert b.lanes.configure(mut b.standing, mut b.l, mut b.tls, .Some(netd_wire.TunnelConfig { url: "ws://127.0.0.1:${b.edge.port}", grant: "g", bulk: [] }))
+        let .Some(due) = b.lanes.due() else { return assert false }
+        assert due > b.l.now() && due <= b.l.now() + DIAL_PATIENCE
+        assert b.until { b => held(b.lanes) == 2 && b.edge.held.len() == 2 }?
+        assert b.lanes.due() is .None
+        b.lanes.shut(mut b.l)
+        assert b.until { b => b.edge.farewells.len() == 2 }?
+        for farewell in b.edge.farewells { assert farewell.0 == SHUTTING_DOWN.0 && farewell.1 == SHUTTING_DOWN.1 }
+        assert b.until { b => b.lanes.is_gone(b.l) }?
+    }
+}
+
+test "a tunnel its edge ends is dialled again" {
+    provide { std.sys.Host, std.Log.Null, reactor.Native, awslc.Native, awslc.tls.Native, netd.native.Native } {
+        let b: Bench = Bench.open()?
+        defer b.close()
+        assert b.lanes.configure(mut b.standing, mut b.l, mut b.tls, .Some(netd_wire.TunnelConfig { url: "ws://127.0.0.1:${b.edge.port}", grant: "g", bulk: [] }))
+        assert b.until { b => held(b.lanes) == 2 }?
+        for stream in b.edge.held.clone() { b.l.close_with(stream, 1012, "restart") }
+        assert b.until { b => held(b.lanes) == 0 }? && b.lanes.due() is .Some(_)
+        assert b.until { b => held(b.lanes) == 2 && b.edge.held.len() == 4 }?
+    }
+}

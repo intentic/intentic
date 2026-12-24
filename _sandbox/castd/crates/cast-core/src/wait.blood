@@ -1,0 +1,226 @@
+/// `GET /wait`: returns when the picture settles or changes, for agent tools that would otherwise sleep after every action
+/// and hope it was long enough.
+///
+/// - `GET /wait?quiet_ms=300`: once nothing has changed for 300 ms (the default). The quiet time counts from the request at
+///   the earliest, so what an action just did has time to show up. `idle=` is the same, an older spelling.
+/// - `GET /wait?change`: at the first change.
+/// - `region=x,y,w,h` only counts changes in that rectangle (picture pixels, to the 16-pixel block), `timeout_ms=` gives up
+///   (default 10 s), and `since=n` counts changes after an earlier `seq` (from `/wait` or a screenshot's `X-Castd-Seq`
+///   header) instead of after the request, so a change that came before the request isn't missed.
+///
+/// The answer is JSON: `changed` (anything changed since `since`), `timed_out`, `seq` (pass it as `since` later) and
+/// `waited_ms`.
+///
+/// The capture loop hears about every change anyway, whether or not anyone is watching, so it notes when each 16x16 block
+/// last changed and a wait needs no screenshots and no polling: [[Ask.look]] answers now or says until when to wait, and
+/// whoever serves the request looks again then or when the hub wakes it for a change, whichever comes first.
+namespace cast.wait
+
+const MS: u64 = 1_000_000
+const DEFAULT_IDLE_MS: u64 = 300
+const DEFAULT_TIMEOUT_MS: u64 = 10_000
+const MAX_WAIT_MS: u64 = 600_000
+
+/// A change: its sequence number (counting up from 1) and when it happened.
+@derive(Copy, Eq, Show)
+pub struct Mark {
+    pub seq: u64
+    pub at: u64
+}
+
+/// When each part of the screen last changed. Any task may read it.
+pub struct Activity { priv map: std.sync.Mutex<Map> }
+
+priv struct Map {
+    size: cast.geometry.Size
+    cols: u64
+    /// Last change of each 16x16 block, row by row.
+    blocks: Vec<Mark>
+    /// Latest change anywhere.
+    last: Mark
+    /// The latest new capture (startup or a resize), which changed everything.
+    reset: Mark
+}
+
+/// Blocks [c0, c1) of rows [r0, r1).
+@derive(Copy)
+priv struct Span { c0: u64, c1: u64, r0: u64, r1: u64 }
+
+/// The blocks covering `area`, clipped to the screen; none when it is empty there.
+priv fn Map.span(m: Map, area: cast.geometry.Area) -> Option<Span> {
+    let x1: u32 = std.num.min(area.x1, m.size.w)
+    let y1: u32 = std.num.min(area.y1, m.size.h)
+    if x1 <= area.x0 || y1 <= area.y0 { return .None }
+    .Some(Span {
+        c0: area.x0.to_u64() / 16,
+        c1: cast.capture.blocks_in(x1),
+        r0: area.y0.to_u64() / 16,
+        r1: cast.capture.blocks_in(y1),
+    })
+}
+
+priv fn area_of(r: cast.geometry.Rect) -> cast.geometry.Area {
+    cast.geometry.Area { x0: r.x, y0: r.y, x1: r.x.saturating_add(r.w), y1: r.y.saturating_add(r.h) }
+}
+
+pub fn Activity.new(now: u64) -> Activity {
+    let start: Mark = Mark { seq: 0, at: now }
+    let size: cast.geometry.Size = cast.geometry.Size { w: 0, h: 0 }
+    Activity { map: std.sync.Mutex.new<Map>(Map { size, cols: 0, blocks: [], last: start, reset: start }) }
+}
+
+pub fn Activity.release(move a: Activity) {
+    let Activity { map } = move a
+    let _ = std.sync.Mutex.into_inner(move map)
+}
+
+/// A new capture (startup or a resize): everything on screen is new.
+pub fn Activity.reset(a: Activity, size: cast.geometry.Size, now: u64) {
+    let cols: u64 = cast.capture.blocks_in(size.w)
+    a.map.with({ mut m =>
+        let mark: Mark = Mark { seq: m.last.seq + 1, at: now }
+        m.size = size
+        m.cols = cols
+        m.blocks = Vec.filled(cols * cast.capture.blocks_in(size.h), mark)
+        m.last = mark
+        m.reset = mark
+    })
+}
+
+/// Areas that changed, in picture pixels; whether any of it is on screen, so that whoever waits is woken.
+pub fn Activity.note(a: Activity, areas: Vec<cast.geometry.Area>, now: u64) -> bool {
+    a.map.with({ mut m =>
+        let mark: Mark = Mark { seq: m.last.seq + 1, at: now }
+        let any: bool = false
+        for area in areas {
+            let .Some(s) = m.span(area) else { continue }
+            for row in s.r0..s.r1 { for i in row * m.cols + s.c0..row * m.cols + s.c1 { m.blocks[i] = mark } }
+            any = true
+        }
+        if any { m.last = mark }
+        any
+    })
+}
+
+/// Sequence number of the latest change.
+pub fn Activity.seq(a: Activity) -> u64 { a.map.with({ mut m => m.last.seq }) }
+
+/// What changed last, and the latest sequence number, read together: a `seq` handed out never covers a change the answer
+/// didn't see.
+@derive(Copy, Eq, Show)
+pub struct Latest {
+    pub change: Mark
+    pub seq: u64
+}
+
+/// The latest change in `region`, or anywhere.
+pub fn Activity.latest(a: Activity, within: Option<cast.geometry.Rect>) -> Latest {
+    a.map.with({ mut m =>
+        let change: Mark = m.last
+        if within is .Some(r) {
+            change = m.reset
+            if m.span(area_of(r)) is .Some(s) {
+                for row in s.r0..s.r1 {
+                    for i in row * m.cols + s.c0..row * m.cols + s.c1 {
+                        if m.blocks[i].seq > change.seq { change = m.blocks[i] }
+                    }
+                }
+            }
+        }
+        Latest { change, seq: m.last.seq }
+    })
+}
+
+pub fn Activity.on_screen(a: Activity, r: cast.geometry.Rect) -> bool {
+    a.map.with({ mut m => m.span(area_of(r)) is .Some(_) })
+}
+
+/// A request that asks for something it cannot have: the body's `error`, sent with a 400.
+pub enum BadAsk { Ask { why: str } }
+
+pub fn BadAsk.json(b: BadAsk) -> str {
+    match b {
+        .Ask { why } => jsonx.encode(jsonx.object([("error", jsonx.to_value(why.clone()))])),
+    }
+}
+
+/// One `/wait` request.
+@derive(Copy)
+pub struct Ask {
+    priv within: Option<cast.geometry.Rect>
+    priv since: u64
+    /// Whether the first change ends it; otherwise a quiet period of `idle` does.
+    priv change: bool
+    priv idle: u64
+    priv start: u64
+    priv deadline: u64
+}
+
+/// Whether a request is over.
+@derive(Copy, Eq, Show)
+pub enum Look {
+    Done { answer: Answer }
+    /// Look again at this time, or as soon as something changes.
+    Until { at: u64 }
+}
+
+/// The answer's body.
+@derive(Copy, Eq, Show, jsonx.Json)
+pub struct Answer {
+    pub changed: bool
+    pub seq: u64
+    pub timed_out: bool
+    pub waited_ms: u64
+}
+
+/// A whole number of milliseconds under one of two names, at most [[MAX_WAIT_MS]].
+priv fn millis(first: Option<str>, second: Option<str>, name: str, default: u64) -> u64 fails { BadAsk } {
+    let given: Option<str> = if first is .Some(_) { first.clone() } else { second.clone() }
+    let .Some(text) = given else { return default }
+    let .Some(n) = (try std.num.parse_u64(text)).ok() else {
+        fail .Ask { why: "${name} must be a whole number of milliseconds" }
+    }
+    std.num.min(n, MAX_WAIT_MS)
+}
+
+/// Reads the request that came at `now`; `get` answers a query parameter by name.
+pub fn Ask.read(a: Activity, now: u64, get: |str| -> Option<str>) -> Ask fails { BadAsk } {
+    let idle: u64 = millis(get("quiet_ms"), get("idle"), "quiet_ms", DEFAULT_IDLE_MS)? * MS
+    let timeout: u64 = millis(get("timeout_ms"), get("timeout"), "timeout_ms", DEFAULT_TIMEOUT_MS)? * MS
+    let change: bool = match get("change") {
+        .Some(v) => v != "0" && v != "false",
+        .None => false,
+    }
+    let within: Option<cast.geometry.Rect> = .None
+    if get("region") is .Some(v) {
+        within = cast.geometry.Rect.parse(v)
+        let .Some(r) = within else { fail .Ask { why: "region must be x,y,w,h" } }
+        if !a.on_screen(r) { fail .Ask { why: "region is off screen" } }
+    }
+    let since: u64 = a.seq()
+    if get("since") is .Some(v) {
+        let .Some(n) = (try std.num.parse_u64(v)).ok() else {
+            fail .Ask { why: "since must be a seq from an earlier /wait or screenshot" }
+        }
+        since = n
+    }
+    Ask { within, since, change, idle, start: now, deadline: now + timeout }
+}
+
+/// Whether the request is over at `now`.
+pub fn Ask.look(q: Ask, a: Activity, now: u64) -> Look {
+    let latest: Latest = a.latest(q.within)
+    let changed: bool = latest.change.seq > q.since
+    // When it is done, if nothing else changes.
+    let done_at: u64 = if q.change { if changed { now } else { std.u64.MAX } }
+        else { std.num.max(latest.change.at, q.start) + q.idle }
+    if done_at > now && now < q.deadline { return .Until { at: std.num.min(done_at, q.deadline) } }
+    .Done {
+        answer: Answer {
+            changed,
+            seq: latest.seq,
+            timed_out: done_at > now,
+            waited_ms: now.saturating_sub(q.start) / MS,
+        },
+    }
+}

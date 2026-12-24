@@ -1,0 +1,124 @@
+namespace ic.sandbox.device_move
+
+fn plan() -> Plan {
+    Plan {
+        v: VERSION,
+        slug: "sandbox-1",
+        image: "img",
+        base_image: "img",
+        volumes: [PlanVolume { name: "intentic-work-sandbox-1", destination: "/work", docker_data: false, bytes: 10 }],
+        bytes: 10,
+        running: true,
+        key_id: .Some("abc"),
+        reachable: true,
+        ic_version: "1",
+        from: "rog",
+        arch: .Some("x86_64"),
+    }
+}
+
+test "the nix store stays behind only between known and different processors" {
+    assert !leaves_nix_behind(plan(), .Some("x86_64"))
+    assert !leaves_nix_behind(plan(), .Some("amd64"))
+    assert leaves_nix_behind(plan(), .Some("aarch64"))
+    assert leaves_nix_behind(plan(), .Some("arm64"))
+    assert !leaves_nix_behind(plan(), .None)
+    assert !leaves_nix_behind(Plan { arch: .None, ..plan() }, .Some("aarch64"))
+    assert is_nix_store("sandbox-1", "intentic-nix-sandbox-1")
+    assert !is_nix_store("sandbox-1", "intentic-work-sandbox-1")
+    assert !is_nix_store("sandbox-1", "intentic-nix-sandbox-10")
+}
+
+test "a plan round trips, reads camel case, and one from an older ic reads too" {
+    let text = jsonx.encode(plan())
+    assert text.contains(r#""baseImage":"img""#) && text.contains(r#""dockerData":false"#)
+    assert jsonx.decode<Plan>(text)? == plan()
+    // From before the architecture, the recipe and the keys were named.
+    let older = jsonx.decode<Plan>(
+        r#"{"v":1,"slug":"s","image":"i","baseImage":"i","volumes":[{"name":"v","destination":"/work","dockerData":false,"bytes":1}],"bytes":1,"running":true,"icVersion":"1","from":"rog"}"#,
+    )?
+    assert older.arch is .None && older.recipe is .None && !older.reachable
+    assert older.volumes[0].labels.len() == 0
+}
+
+test "what arrived must be what was planned" {
+    assert differs(plan(), plan()) is .None
+    assert differs(plan(), Plan { slug: "other", ..plan() }) is .Some(why) && why.contains("carries other")
+    assert differs(plan(), Plan { image: "img2", ..plan() }) is .Some(why) && why.contains("changed its image")
+    assert differs(plan(), Plan { base_digest: .Some("img@sha256:1"), ..plan() }) is .Some(why) && why.contains("pulled again")
+    assert differs(plan(), Plan { volumes: [], ..plan() }) is .Some(why) && why.contains("volumes")
+    assert differs(plan(), Plan { key_id: .Some("def"), ..plan() }) is .Some(why) && why.contains("at-rest key")
+    // A size is a measurement and not the sandbox.
+    let grown = plan()
+    grown.volumes[0].bytes = 99
+    assert differs(plan(), grown) is .None
+}
+
+test "a warm manifest says so and a cold one reads as before" {
+    let warm = Manifest {
+        v: VERSION,
+        move_id: "m",
+        plan: plan(),
+        inspect: ic.fake.json("{}"),
+        warm: .Some(Warm { last: true, base: ["intentic-work-sandbox-1"] }),
+    }
+    assert jsonx.encode(warm).contains(r#""warm":{"final":true,"base":["intentic-work-sandbox-1"]}"#)
+    let cold = jsonx.encode(Manifest { warm: .None, ..warm })
+    // A cold manifest is what an older target reads.
+    assert !cold.contains("warm") && !cold.contains("again")
+    assert jsonx.decode<Manifest>(cold)?.warm is .None
+}
+
+test "a name that docker would read as something else is no plan" {
+    assert unusable(plan()) is .None
+    let stock = Plan { image: "ghcr.io/intentic/sandbox:1.2", base_digest: .Some("ghcr.io/intentic/sandbox@sha256:ab12"), ..plan() }
+    assert unusable(stock) is .None
+    for image in ["", "-v/:/host", "img --privileged", "../x", "img\n"] {
+        assert unusable(Plan { image: image.clone(), ..plan() }) is .Some(_)
+        assert unusable(Plan { base_image: image.clone(), ..plan() }) is .Some(_)
+    }
+    assert unusable(Plan { base_digest: .Some("img"), ..plan() }) is .Some(_)
+    assert unusable(Plan { slug: "../../x", ..plan() }) is .Some(_)
+    for name in ["", "/etc", "a/b", "a:b", "-v", "../x", "a b"] {
+        let bad = plan()
+        bad.volumes[0].name = name.clone()
+        assert unusable(bad) is .Some(_)
+    }
+    let twice = plan()
+    twice.volumes.push(twice.volumes[0].clone())
+    assert unusable(twice) is .Some(_)
+    let elsewhere = plan()
+    elsewhere.volumes[0].destination = "/work:/host"
+    assert unusable(elsewhere) is .Some(_)
+}
+
+test "move ids name files safely" {
+    assert valid_move_id("a1b2-c3")
+    assert !valid_move_id("")
+    assert !valid_move_id("../x")
+    assert !valid_move_id(std.text.repeat("a", 65))
+}
+
+test "an image rides the stream only when nothing else can make it" {
+    // A stock sandbox: pulled by digest, or carried when no registry holds it.
+    assert !needs_carrying("img", "img", true, true, false)
+    assert needs_carrying("img", "img", false, false, false)
+    // An overlay: pulled, built from its recipe on a pulled base, or carried.
+    assert !needs_carrying("env", "base", true, true, false)
+    assert !needs_carrying("env", "base", true, false, true)
+    assert needs_carrying("env", "base", false, false, true)
+    assert needs_carrying("env", "base", true, false, false)
+}
+
+test "the recipe is the one the tag names" {
+    provide { awslc.Native } {
+        let recipe = "FROM ghcr.io/intentic/sandbox:1.0\nRUN true\n"
+        let image = "intentic-sandbox-env-s:${ic.util.sha256_hex(std.bytes.of_str(recipe))[..12]}"
+        assert builds(recipe, image)
+        assert !builds("FROM x\n", image)
+        assert !builds("", image)
+        assert !builds(recipe, "intentic-sandbox:dev")
+    }
+    assert overlay_tag_hash("intentic-sandbox-env-s:abcdef012345") == .Some("abcdef012345")
+    assert overlay_tag_hash("ghcr.io/intentic/sandbox:stable") is .None
+}

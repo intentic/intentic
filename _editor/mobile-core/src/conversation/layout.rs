@@ -36,7 +36,8 @@ pub struct Receipt {
 
 #[derive(Debug, Clone, Default)]
 pub struct Context {
-    /// The parts of the row a press turned from how they start (`row::PART_*`), one bit each.
+    /// The parts of the row a press turned from how they start (`row::PART_*`), one bit each. Those past the bits are in
+    /// `keys`, by their number.
     pub open: u128,
     /// The calls (and groups of calls) a press turned from how they start, by `steps::key`: by the call's id, so a call
     /// keeps its state while the row's calls stream in around it.
@@ -61,7 +62,11 @@ pub struct Context {
 
 impl Context {
     pub fn is_open(&self, part: u32) -> bool {
-        part < 128 && self.open & (1u128 << part) != 0
+        if part < u128::BITS {
+            self.open & (1u128 << part) != 0
+        } else {
+            self.toggled(u64::from(part))
+        }
     }
 
     /// Whether a press turned the call (or group) `key` from how it starts.
@@ -102,6 +107,11 @@ fn family(row: &TranscriptRow) -> u8 {
     } else {
         0
     }
+}
+
+/// Whether `row` is one that can share a block, whose members its parts then are.
+pub fn in_blocks(row: &TranscriptRow) -> bool {
+    family(row) != 0
 }
 
 /// A person's prompt (or one the app or sandbox composed for them), or another sandbox's words: where a turn starts.

@@ -1,0 +1,101 @@
+namespace netd.evidence
+
+priv fn cmdline(arguments: Vec<str>) -> std.bytes.Bytes {
+    let line: std.bytes.Bytes = std.bytes.Bytes.new()
+    for argument in arguments {
+        line.push_str(argument)
+        line.push_byte(0)
+    }
+    line
+}
+
+test "a report is asked for only of a daemon started to answer one" {
+    provide { std.sys.Host } {
+        let proc: str = "/proc/self"
+        assert report_target(cmdline(["node", "--report-on-fatalerror", "--report-directory=/h/logs", "main.js"]).view_of(), proc) == .None
+        assert report_target(cmdline(["node", "--report-on-signal", "--report-signal=SIGUSR2", "--report-directory=/h/logs", "main.js"]).view_of(), proc) == .Some(Target { signal: "SIGUSR2", number: 12, dir: "/h/logs" })
+        // Node's defaults: SIGUSR2, written in its working directory.
+        assert report_target(cmdline(["node", "--report-on-signal", "main.js"]).view_of(), proc) == .Some(Target { signal: "SIGUSR2", number: 12, dir: std.sys.Fs.read_link("/proc/self/cwd")? })
+        // A signal whose default action could end something else, or one netd does not know, is never sent.
+        assert report_target(cmdline(["node", "--report-on-signal", "--report-signal=SIGTERM"]).view_of(), proc) == .None
+        let nothing: [u8] = ""
+        assert report_target(nothing, proc) == .None
+    }
+}
+
+test "the signal is sent only to a process that catches it" {
+    // SIGUSR2 is 12: bit 11.
+    assert catches("Name:\tnode\nSigCgt:\t0000000000000800\n", 12)
+    assert !catches("Name:\tnode\nSigCgt:\t0000000000004000\n", 12)
+    assert !catches("Name:\tnode\n", 12)
+    assert !catches("SigCgt:\tnothing\n", 12) && !catches("SigCgt:\t\n", 12) && !catches("SigCgt:\t10000000000000800\n", 12)
+}
+
+test "a report is known by the pid in its name" {
+    assert is_report_of("report.20261123.225125.111.0.001.json", 111)
+    assert !is_report_of("report.20261123.225125.111.0.001.json", 11)
+    assert !is_report_of("report.20261123.225125.111.0.json", 111)
+    assert !is_report_of("netd-stuck.1.111.json", 111)
+    assert !is_report_of("report.20261123..111.0.001.json", 111)
+}
+
+test "a state is read past a command name holding parentheses" {
+    assert state_of("111 (node (main)) D 1 111 111") == .Some("D")
+}
+
+test "only the newest captures are kept" {
+    provide { std.sys.Host } {
+        let dir: str = netd.testing.scratch("evidence-prune")
+        for at in 1u32..5 { netd.files.put("$dir/netd-stuck.${at}000.7.json", "{}")? }
+        netd.files.put("$dir/netd-kills.jsonl", "")?
+        prune_captures(dir, 2)
+        let left: Vec<str> = []
+        for entry in std.sys.Fs.list(dir)? { left.push(entry.name.clone()) }
+        assert left == ["netd-kills.jsonl", "netd-stuck.3000.7.json", "netd-stuck.4000.7.json"]
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+// A shell standing in for Node: started with the report flags, it writes a report named for its own pid on SIGUSR2, as Node does
+// from a turning loop. The capture names its threads, and the report is found once it is whole.
+test "a capture is written and a report asked for and found" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("evidence-gather")
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let script: str = "trap 'printf %s \"{\\\"header\\\":{}}\" > $dir/report.20261124.000000.$$$$.0.001.json' USR2; while :; do sleep 0.05; done"
+        let pid: u32 = children.start(netd.testing.line(["sh", "-c", script, "--report-on-signal", "--report-directory=$dir"]), [])?
+        // Until the trap is set, the shell does not catch the signal and none is sent.
+        assert netd.testing.settles(5 * netd.span.SECOND) { catches(netd.files.text("/proc/$pid/status") ?? "", 12) }
+        let evidence: Evidence = gather(pid, .Some("$dir/logs"), 1_764_000_000_000)
+        children.signal(pid, netd.native.SIGKILL)
+
+        assert evidence.capture == .Some("netd-stuck.1764000000000.$pid.json")
+        let document: str = std.sys.Fs.read_text("$dir/logs/netd-stuck.1764000000000.$pid.json")?
+        assert document.starts_with("{\n  \"at\": 1764000000000,\n  \"pid\": $pid,\n  \"status\": \"Name:")
+        assert document.contains("SigCgt:") && document.contains("  \"threads\": [\n    {\n      \"tid\": $pid,\n      \"comm\": \"sh\",\n      \"state\": \"")
+        assert evidence.state is .Some(_) && evidence.signal == .Some("SIGUSR2")
+        assert evidence.report == .Some("$dir/report.20261124.000000.$pid.0.001.json")
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+// No report flag: nothing is signalled, and the capture is still kept.
+test "a daemon without the report flag gets no signal" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        let dir: str = netd.testing.scratch("evidence-plain")
+        let children: netd.children.Children = netd.children.Children.open(false)?
+        let pid: u32 = children.start(netd.testing.line(["sleep", "30"]), [])?
+        let evidence: Evidence = gather(pid, .Some(dir.clone()), 1)
+        assert netd.testing.runs(pid)
+        children.signal(pid, netd.native.SIGKILL)
+        assert evidence.capture is .Some(_) && evidence.signal is .None && evidence.report is .None
+        // Nowhere to keep it: what is known of the main thread still goes with the kill's line.
+        let bare: Evidence = gather(std.sys.Process.pid(), .None, 1)
+        assert bare.capture is .None && bare.state is .Some(_)
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "the evidence is logged with every part named" {
+    assert debug(Evidence { capture: .Some("a.json"), state: .Some("R") }) == "Evidence { capture: Some(\"a.json\"), state: Some(\"R\"), wchan: None, syscall: None, signal: None, report: None }"
+}

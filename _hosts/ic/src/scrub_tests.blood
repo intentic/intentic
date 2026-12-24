@@ -1,0 +1,86 @@
+namespace ic.scrub
+
+priv fn ada() -> Own {
+    Own {
+        homes: ["/home/ada", "C:\\Users\\Ada"],
+        users: ["ada"],
+        hosts: ["ada-laptop"],
+    }
+}
+
+priv fn scrubbed(text: str) -> str {
+    scrub_with(text, ada(), [])
+}
+
+test "the home directory becomes a tilde and anyone elses home loses its name" {
+    assert scrubbed("open /home/ada/.intentic/logs/x.log and /home/bob/x")
+        == "open ~/.intentic/logs/x.log and /home/<user>/x"
+    assert scrubbed(r"C:\Users\Ada\AppData\Local") == r"~\AppData\Local"
+    assert scrubbed(r#"{"path":"C:\\Users\\Ada\\x"}"#) == r#"{"path":"~\\x"}"#
+    assert scrubbed("/mnt/c/Users/Zoe/Docker") == "/mnt/c/Users/<user>/Docker"
+    assert scrubbed("/home/$$USER/x and /home/adam") == "/home/$$USER/x and /home/<user>"
+}
+
+test "the user and host names are replaced as whole words only" {
+    assert scrubbed("Ada on ada-laptop.local: sudo usermod -aG docker ada")
+        == "<user> on <host>.local: sudo usermod -aG docker <user>"
+    assert scrubbed("adapter canada ada-laptops") == "adapter canada <user>-laptops"
+    assert scrubbed("exit code: 125, code=1") == "exit code: 125, code=1"
+}
+
+test "emails and addresses are replaced and loopback stays" {
+    assert scrubbed("mail ada.l@example.co.uk.") == "mail <email>."
+    assert scrubbed("image@sha256:abc node@20.1.0") == "image@sha256:abc node@20.1.0"
+    assert scrubbed("dial tcp 192.168.1.20:443, then 127.0.0.1:6480 and 0.0.0.0")
+        == "dial tcp <ip>:443, then 127.0.0.1:6480 and 0.0.0.0"
+    assert scrubbed("inet6 fe80::1c2:3ff:fe4d:5e6f/64 and ::1") == "inet6 <ip>/64 and ::1"
+    assert scrubbed("2001:db8:85a3:0:0:8a2e:370:7334") == "<ip>"
+    assert scrubbed("at 12:34:56 std::io::Error v1.2.3.4") == "at 12:34:56 std::io::Error v1.2.3.4"
+}
+
+test "credentials are redacted however they are written" {
+    assert scrubbed("Authorization: Bearer abc.def-ghi_jkl") == "Authorization: <redacted>"
+    assert scrubbed("curl -H 'bearer abcdefgh1234'") == "curl -H 'bearer <redacted>'"
+    assert scrubbed("key sk-proj-abcdefgh1234 and ghp_abcdefghijkl and github_pat_11ABCDEFG")
+        == "key <redacted> and <redacted> and <redacted>"
+    assert scrubbed("CONNECT_TOKEN=abc SYNC_PAIR_TOKEN=\"x y\" OWNER_EMAIL=a@b.co")
+        == "CONNECT_TOKEN=<redacted> SYNC_PAIR_TOKEN=\"<redacted>\" OWNER_EMAIL=<redacted>"
+    assert scrubbed(r#"{"connectToken": "abc", "password":"p"}"#)
+        == r#"{"connectToken": "<redacted>", "password":"<redacted>"}"#
+    assert scrubbed(r#"{\"apiKey\":\"abc\"}"#) == r#"{\"apiKey\":\"<redacted>\"}"#
+    assert scrubbed("x-intentic-connect: Tok3n") == "x-intentic-connect: <redacted>"
+    assert scrubbed("GET /claim?token=abc&x=1") == "GET /claim?token=<redacted>&x=1"
+    assert scrubbed("https://ada:pw@git.example.com/r") == "https://<redacted>@git.example.com/r"
+}
+
+test "random looking strings go and names and digests stay" {
+    // A connect token (22 base62), a pair token (43 base64url), and one that happens to hold no digit.
+    assert scrubbed("token 4fK9qLmZ2xR7vT1bN8sWcD here") == "token <redacted> here"
+    assert scrubbed("kQ3_vZ8-mN1xR5tY7wB2cD4fG6hJ9kL0pS3uV5xZ8aC") == REDACTED
+    assert scrubbed("aBcDeFgHiJkLmNoPqRsTuV") == REDACTED
+    let kept = "HostReportInputSchema sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 Microsoft-Windows-Subsystem-Linux"
+    assert scrubbed(kept) == kept
+}
+
+test "a known secret goes wherever it appears" {
+    assert scrub_with("code AbC123xyZ90 failed", Own {}, ["AbC123xyZ90"]) == "code <redacted> failed"
+}
+
+test "common words and short names are never taken for this machine" {
+    let names = kept(
+        [
+            "sandbox",
+            "root",
+            "ab",
+            "Ada",
+            "ada",
+        ],
+        3,
+    )
+    assert names == ["Ada"]
+    assert last_segment(r"C:\Users\Ada\") == .Some("Ada")
+}
+
+test "text with no ascii is left whole" {
+    assert scrubbed("Zażółć gęślą jaźń — ada") == "Zażółć gęślą jaźń — <user>"
+}

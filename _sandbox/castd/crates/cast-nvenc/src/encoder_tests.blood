@@ -1,0 +1,271 @@
+namespace cast.nvenc
+
+priv const DEFAULTS: Settings = Settings { mode: .Floor, preset: 1, device: 0 }
+
+priv const SMALL: cast.encoder.Config = cast.encoder.Config {
+    width: 320, height: 240, fps: 60, preset: "", threads: 1, crf: 24.0, max_kbps: 4000,
+}
+
+/// What a test's driver was asked, and which of its calls fail.
+priv shareable service Script {
+    fn asked() -> Vec<str>;
+    fn fail_at(call: str);
+}
+
+/// A driver of two sessions that answers each picture with an access unit saying whether an IDR was asked for.
+priv layer FakeDriver: Driver, Script {
+    let calls: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    let failing: std.sync.Mutex<str> = std.sync.Mutex.new<str>("")
+    fn load(ordinal: i32) -> Gpu fails { cast.encoder.EncoderError } {
+        note(calls, failing, "load", "load ${ordinal}")?
+        Gpu { handle: 7, name: "Fake 4090" }
+    }
+    fn open(gpu: Gpu, setup: Setup, rate: RateControl) -> u64 fails { cast.encoder.EncoderError } {
+        note(calls, failing, "open", "open ${gpu.handle} ${setup.width}x${setup.height}@${setup.fps} p${setup.preset} ${say(rate)}")?
+        1
+    }
+    fn open_on(gpu: Gpu, device: u64, setup: Setup, rate: RateControl) -> u64 fails { cast.encoder.EncoderError } {
+        note(calls, failing, "open", "open ${gpu.handle} on ${device} ${setup.width}x${setup.height} ${say(rate)}")?
+        1
+    }
+    fn show(_session: u64, texture: u64) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "show", "show ${texture}")?
+    }
+    fn close(session: u64) { let _ = (try note(calls, failing, "close", "close ${session}")).ok() }
+    fn headers(_session: u64) -> Vec<u8> fails { cast.encoder.EncoderError } {
+        note(calls, failing, "headers", "headers")?
+        b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee".to_vec()
+    }
+    fn rate(_session: u64, rate: RateControl) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "rate", "rate ${say(rate)}")?
+    }
+    fn upload(_session: u64, data: [u8], p: Planes) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "upload", "upload ${data.len()} ${p.y} ${p.u} ${p.v} ${p.stride_y} ${p.stride_uv}")?
+    }
+    fn encode(_session: u64, shot: Shot) -> Coded fails { cast.encoder.EncoderError } {
+        note(calls, failing, "encode", "encode ${shot.frame} at ${shot.timestamp} idr ${shot.idr}")?
+        if shot.idr == 1 { Coded { size: 20, kind: 3, average_qp: 21 } } else { Coded { size: 6, kind: 0, average_qp: 30 } }
+    }
+    fn take(_session: u64, mut out: [u8]) fails { cast.encoder.EncoderError } {
+        note(calls, failing, "take", "take ${out.len()}")?
+        let unit: Vec<u8> = if out.len() == 20 {
+            b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee\x00\x00\x00\x01\x65\x88".to_vec()
+        } else {
+            b"\x00\x00\x00\x01\x41\x9a".to_vec()
+        }
+        let _ = out.copy_bytes(unit)
+    }
+    fn asked() -> Vec<str> { calls.with({ mut c => std.mem.replace(mut c, []) }) }
+    fn fail_at(call: str) { failing.with({ mut f => f = call.clone() }) }
+}
+
+priv fn note(calls: std.sync.Mutex<Vec<str>>, failing: std.sync.Mutex<str>, name: str, said: str)
+    fails { cast.encoder.EncoderError } {
+    calls.with({ mut c => c.push(said.clone()) })
+    if failing.with({ mut f => f == name }) { fail .Refused { why: "${name} refused" } }
+}
+
+priv fn say(r: RateControl) -> str {
+    "${r.average_bps}/${r.max_bps}/${r.buffer_bits} q${r.target_quality} floor ${r.floor_qp},${r.floor_intra_qp}"
+}
+
+/// The warnings a test's code logged.
+priv shareable service Warnings { fn taken() -> Vec<str>; }
+
+priv layer LogTape: std.Log, Warnings {
+    let lines: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn enabled(_level: std.log.Level, _target: str) -> bool { true }
+    fn emit(level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        lines.with({ mut l => l.push("${level.as_str()} ${msg}") })
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field])
+        -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+    fn taken() -> Vec<str> { lines.with({ mut l => std.mem.replace(mut l, []) }) }
+}
+
+priv fn picture(y: u32, ts_ms: i64, idr: bool) -> cast.encoder.Picture {
+    cast.encoder.Picture { y, height: 240, ts_ms, idr }
+}
+
+priv fn why(failure: Option<cast.encoder.EncoderError>) -> str {
+    match failure {
+        .Some(e) => e.why(),
+        .None => "it did not fail",
+    }
+}
+
+test "crf maps onto nvenc's quality scale" {
+    assert target_quality(24.0) == 24
+    assert target_quality(16.4) == 16
+    assert target_quality(0.0) == 1
+    assert target_quality(80.0) == 51
+    assert target_quality(24.5) == 25 && target_quality(std.f32.NAN) <= 1
+}
+
+test "each mode holds the cap its own way" {
+    assert rate_control(.Floor, 24.0, 4000, 84) == RateControl {
+        average_bps: 4_000_000, max_bps: 4_000_000, buffer_bits: 84_000, target_quality: 0, floor_qp: 24, floor_intra_qp: 22,
+    }
+    assert rate_control(.CqVbv, 24.0, 4000, 84) == RateControl {
+        average_bps: 0, max_bps: 4_000_000, buffer_bits: 84_000, target_quality: 24, floor_qp: 0, floor_intra_qp: 0,
+    }
+    assert rate_control(.Cq, 24.0, 4000, 84) == RateControl {
+        average_bps: 0, max_bps: 4_000_000, buffer_bits: 0, target_quality: 24, floor_qp: 0, floor_intra_qp: 0,
+    }
+    // The floors stay on the scale, and no cap is too large or too small to say in bits.
+    assert rate_control(.Floor, 1.0, 1, 1).floor_intra_qp == 1 && rate_control(.Floor, 1.0, 1, 1).max_bps == 100_000
+    let all: u32 = 0xffff_ffff
+    assert rate_control(.Floor, 1.0, all, all) == RateControl {
+        average_bps: all, max_bps: all, buffer_bits: all, target_quality: 0, floor_qp: 1, floor_intra_qp: 1,
+    }
+}
+
+test "a keyframe and a loaded page bring their own buffer" {
+    assert buffer_of(.Steady { crf: 24.0, max_kbps: 4000 }) == 84_000
+    assert buffer_of(.Still { crf: 18.0, max_kbps: 4000, budget_kbit: 9000 }) == 84_000
+    assert buffer_of(.Full { crf: 24.0, max_kbps: 4000, buf_kbit: 900 }) == 900_000
+    assert buffer_of(.Key { crf: 24.0, max_kbps: 4000, most_kbit: 0 }) == 1000
+    assert buffer_of(.Steady { crf: 24.0, max_kbps: 0 }) == 3000
+}
+
+priv fn buffer_of(rate: cast.encoder.Rate) -> u32 { rate_of(.Floor, 60, rate).buffer_bits }
+
+test "the environment says what to try" {
+    provide { std.sys.Env.Fixed(std.sys.EnvMap.empty()) } { assert Settings.of_environment() == DEFAULTS }
+    let asked: std.sys.EnvMap = std.sys.EnvMap.from([
+        ("CASTD_NVENC_RC", "cqvbv"), ("CASTD_NVENC_PRESET", "P4"), ("CASTD_CUDA_DEVICE", "2"),
+    ])?
+    provide { std.sys.Env.Fixed(asked) } {
+        assert Settings.of_environment() == Settings { mode: .CqVbv, preset: 4, device: 2 }
+    }
+    assert rate_mode(.Some("cq")) == .Cq && rate_mode(.Some("CQ")) == .Floor && rate_mode(.None) == .Floor
+    assert preset(.Some("7")) == 7 && preset(.Some("ppP2")) == 2 && preset(.Some("8")) == 1 && preset(.Some("p")) == 1
+    assert preset(.Some("44")) == 1 && preset(.Some("4 ")) == 1 && preset(.Some("")) == 1
+}
+
+test "an encoder passes castd's self-test" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, Encoder(DEFAULTS), std.Log.Null } {
+        cast.encoder.self_test(.Nvenc)?
+        assert Script.asked() == [
+            "load 0",
+            "open 7 320x240@60 p1 4000000/4000000/84000 q0 floor 24,22",
+            "headers",
+            "upload 115200 0 320 800 480 960", "encode 0 at 0 idr 1", "take 20",
+            "upload 115200 0 320 800 480 960", "encode 1 at 16 idr 0", "take 6",
+            "rate 2000000/2000000/42000 q0 floor 28,26",
+            "upload 115200 0 320 800 480 960", "encode 2 at 32 idr 0", "take 6",
+            "upload 115200 0 320 800 480 960", "encode 3 at 48 idr 0", "take 6",
+            "upload 115200 0 320 800 480 960", "encode 4 at 64 idr 1", "take 20",
+            "close 1",
+        ]
+        assert Device.name() == .Some("Fake 4090")
+    }
+}
+
+test "a rate is sent once, and again after the driver refused it" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, Encoder(DEFAULTS), LogTape } {
+        let id: u64 = cast.encoder.Encoders.open(.Nvenc, SMALL)?.id
+        let _ = Script.asked()
+        cast.encoder.Encoders.rate(id, .Steady { crf: 24.0, max_kbps: 4000 })
+        assert Script.asked() == []
+        Script.fail_at("rate")
+        cast.encoder.Encoders.rate(id, .Steady { crf: 30.0, max_kbps: 2000 })
+        assert Warnings.taken() == ["warn nvenc: rate change to CQ 30, 2000000 bit/s refused: rate refused"]
+        Script.fail_at("")
+        cast.encoder.Encoders.rate(id, .Steady { crf: 30.0, max_kbps: 2000 })
+        cast.encoder.Encoders.rate(id, .Still { crf: 30.0, max_kbps: 2000, budget_kbit: 1 })
+        assert Script.asked().len() == 2 && Warnings.taken() == []
+    }
+}
+
+test "a stripe is read from its own rows" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, Encoder(DEFAULTS), std.Log.Null } {
+        let id: u64 = cast.encoder.Encoders.open(.Nvenc, SMALL)?.id
+        let _ = Script.asked()
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        out.push_str("before")
+        let tall: cast.frame.Frame = .I420(cast.frame.I420.new(320, 480))
+        let e: cast.encoder.Encoded = cast.encoder.Encoders.encode(id, tall, picture(240, -5, false), [], mut out)?
+        assert !e.keyframe && e.qp is .None && e.crf_avg == 30.0
+        assert Script.asked() == ["upload 230400 115200 115520 116000 480 960", "encode 0 at 0 idr 0", "take 6"]
+        assert out.view_of() == b"before\x00\x00\x00\x01\x41\x9a"
+        // Rows that are not there are never read.
+        let small: str = "nvenc: the picture is smaller than the encoder"
+        assert why((try cast.encoder.Encoders.encode(id, tall, picture(242, 0, false), [], mut out)).err()) == small
+        assert why((try cast.encoder.Encoders.encode(id, tall, picture(0xffff_fffe, 0, false), [], mut out)).err()) == small
+        let narrow: cast.frame.Frame = .I420(cast.frame.I420.new(318, 240))
+        assert why((try cast.encoder.Encoders.encode(id, narrow, picture(0, 0, false), [], mut out)).err()) == small
+        assert Script.asked() == []
+    }
+}
+
+test "it takes 4:2:0 alone" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, Encoder(DEFAULTS), std.Log.Null } {
+        let id: u64 = cast.encoder.Encoders.open(.Nvenc, SMALL)?.id
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        let bgra: cast.frame.Frame = .Bgra(cast.frame.Bgra.new(320, 240))
+        assert why((try cast.encoder.Encoders.encode(id, bgra, picture(0, 0, true), [], mut out)).err())
+            == "this encoder takes I420, not BGRA"
+        let native: cast.frame.Frame = .Native(cast.frame.Native { width: 320, height: 240, handle: 0 })
+        assert why((try cast.encoder.Encoders.encode(id, native, picture(0, 0, true), [], mut out)).err())
+            == "this encoder takes I420, not a native frame"
+    }
+}
+
+test "a picture that fails leaves the stream as it was and the encoder working" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, Encoder(DEFAULTS), std.Log.Null } {
+        let id: u64 = cast.encoder.Encoders.open(.Nvenc, SMALL)?.id
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        out.push_str("before")
+        let p: cast.frame.Frame = .I420(cast.frame.I420.new(320, 240))
+        for call in ["upload", "encode", "take"] {
+            Script.fail_at(call)
+            assert why((try cast.encoder.Encoders.encode(id, p, picture(0, 0, true), [], mut out)).err()) == "${call} refused"
+            assert out.view_of() == b"before"
+        }
+        Script.fail_at("")
+        assert cast.encoder.Encoders.encode(id, p, picture(0, 0, true), [], mut out)?.keyframe && out.len() == 26
+    }
+}
+
+test "a driver that is not there is asked once" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, Encoder(Settings { device: 1, ..DEFAULTS }), std.Log.Null } {
+        Script.fail_at("load")
+        assert why((try cast.encoder.Encoders.open(.Nvenc, SMALL)).err()) == "load refused"
+        Script.fail_at("")
+        assert why((try cast.encoder.Encoders.open(.Nvenc, SMALL)).err()) == "load refused"
+        assert Script.asked() == ["load 1"] && Device.name() is .None
+    }
+}
+
+test "headers the driver keeps to itself do not stop it" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, Encoder(DEFAULTS), std.Log.Null } {
+        Script.fail_at("headers")
+        assert cast.encoder.Encoders.open(.Nvenc, SMALL)?.headers == []
+        Script.fail_at("open")
+        assert why((try cast.encoder.Encoders.open(.Nvenc, SMALL)).err()) == "open refused"
+    }
+}
+
+test "what is not its own goes to the encoders outside" {
+    provide { cast.encoder.Encoders.Nothing, FakeDriver, Encoder(DEFAULTS), std.Log.Null } {
+        assert why((try cast.encoder.Encoders.open(.Vaapi, SMALL)).err()) == "built without the `vaapi` feature"
+        let a: u64 = cast.encoder.Encoders.open(.Nvenc, SMALL)?.id
+        let b: u64 = cast.encoder.Encoders.open(.Nvenc, SMALL)?.id
+        assert a != b
+        cast.encoder.Encoders.close(a)
+        // Closed twice is closed once, and its place is used again.
+        cast.encoder.Encoders.close(a)
+        cast.encoder.Encoders.rate(a, .Steady { crf: 1.0, max_kbps: 1 })
+        let p: cast.frame.Frame = .I420(cast.frame.I420.new(320, 240))
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        assert why((try cast.encoder.Encoders.encode(a, p, picture(0, 0, true), [], mut out)).err()) == "no such encoder"
+        assert cast.encoder.Encoders.open(.Nvenc, SMALL)?.id == a && !cast.encoder.Encoders.sharper(b)
+        let closed: u64 = 0
+        for call in Script.asked() { if call.starts_with("close") { closed += 1 } }
+        assert closed == 1
+    }
+}

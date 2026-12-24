@@ -1,0 +1,84 @@
+/// The token a person's viewer opens a socket with, `?token=` on its upgrade: castd's format exactly
+/// (`_sandbox/castd/README.md`, "The token"), so the daemon mints both with one function. The daemon mints it under the
+/// uplink's media key and remoted only checks it. `s` names what it opens: `terminal/<session>`, or `media/<session>` for
+/// a screen.
+///
+/// Format: `base64url(payload) + "." + base64url(HMAC-SHA256(key, payload))`, both without padding, where `payload` is
+/// the UTF-8 JSON `{"s":…,"exp":<ms>,"ro":<bool>,"iat":<ms>}` as signed. The MAC covers the payload's bytes as sent; the
+/// JSON is parsed only after the MAC matched.
+namespace remoted.token
+
+/// What a token's subject starts with for a terminal.
+pub const TERMINAL_SUBJECT: str = "terminal/"
+
+/// What a token's subject starts with for a screen.
+pub const MEDIA_SUBJECT: str = "media/"
+
+@derive(jsonx.Json, Eq, Show)
+pub struct Claims {
+    /// What the token opens: `terminal/<session>` or `media/<session>`.
+    pub s: str
+    /// When it stops opening sockets, in milliseconds since 1970.
+    pub exp: u64
+    /// A read-only viewer: it watches, and what it types is dropped.
+    pub ro: bool = false
+    /// When it was minted, in milliseconds since 1970; 0 and left out when the minter does not say.
+    @jsonx.Json(omit: true)
+    pub iat: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Refused {
+    Malformed
+    BadSignature
+    OtherSession
+    Expired
+    /// Minted before the viewers were last dropped.
+    Dropped
+}
+
+pub fn Refused.words(why: Refused) -> str {
+    match why {
+        .Malformed => "malformed token",
+        .BadSignature => "bad token signature",
+        .OtherSession => "token is for another session",
+        .Expired => "token expired",
+        .Dropped => "token was minted before the viewers were dropped",
+    }
+}
+
+/// The media key as the configuration carries it: base64url of the key's bytes (padding optional), as the daemon makes it.
+pub fn decode_key(text: str) -> Option<Vec<u8>> {
+    let key: str = text.trim().clone()
+    let end: u64 = key.len()
+    while end > 0 && key.byte(end - 1) == '=' { end -= 1 }
+    if end == 0 { return .None }
+    (try std.enc.base64_decode_vec(std.bytes.of_str(key[0..end]), .UrlNoPad)).ok()
+}
+
+/// Mints a token over payload bytes as given: the daemon does this in TypeScript; here for tests.
+pub fn sign_payload(key: [u8], payload: [u8]) -> str needs { awslc.Native } {
+    "${std.enc.base64_str(payload, .UrlNoPad)}.${std.enc.base64_str(awslc.hmac_sha256(key, payload), .UrlNoPad)}"
+}
+
+pub fn sign(key: [u8], claims: Claims) -> str needs { awslc.Native } {
+    sign_payload(key, std.bytes.of_str(jsonx.encode(claims)))
+}
+
+/// Checks a token against the key and the subject it must open, at `now_ms`.
+pub fn verify(key: [u8], subject: str, token: str, now_ms: u64) -> Claims needs { awslc.Native } fails { Refused } {
+    let .Some(parts) = (try token.split_once(".")).ok() else { fail .Malformed }
+    let .Some(payload) = (try std.enc.base64_decode_vec(std.bytes.of_str(parts.before), .UrlNoPad)).ok() else { fail .Malformed }
+    let .Some(tag) = (try std.enc.base64_decode_vec(std.bytes.of_str(parts.after), .UrlNoPad)).ok() else { fail .Malformed }
+    if !awslc.hmac_sha256_verify(key, payload, tag) { fail .BadSignature }
+    let claims: Claims = try { jsonx.decode<Claims>(payload)? } catch { jsonx.Bad { .. } => fail .Malformed }
+    if claims.s != subject { fail .OtherSession }
+    if claims.exp <= now_ms { fail .Expired }
+    claims
+}
+
+/// Milliseconds since 1970.
+pub fn now_ms() -> u64 needs { std.sys.Clock } {
+    let ns: i64 = std.time.wall_ns()
+    if ns < 0 { 0 } else { ns.to_u64() / 1_000_000 }
+}

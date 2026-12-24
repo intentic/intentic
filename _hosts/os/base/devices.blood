@@ -50,7 +50,7 @@ pub fn devices_service() needs { Kernel } {
     for f in helpers { let _ = wait_for(f.pid); close(f.pidfd) }
     say("devices", "every device has its driver after ${now_ms()} ms")
     note_devices()
-    save_file("/run/os/devices", "", 0o644) catch { std.os.Errno { .. } => {} }
+    let _ = try save_file("/run/os/devices", "", 0o644)
     let buf = zeros(16384)
     while true {
         let n = read(events, mut buf) catch { std.os.Errno { .. } => 0 }
@@ -76,7 +76,7 @@ priv fn uevent(b: [u8]) -> Uevent {
     let from: u64 = 0
     for i in 0..b.len {
         if b[i] != 0 { continue }
-        let line = std.text.from_utf8_slice(b[from..i]) catch { std.Malformed { .. } => "" }
+        let line = std.text.from_utf8_slice(b[from..i]) ?? ""
         from = i + 1
         if line.starts_with("ACTION=") { e.action = line[7..line.len()].clone() }
         if line.starts_with("SUBSYSTEM=") { e.subsystem = line[10..line.len()].clone() }
@@ -90,7 +90,7 @@ pub fn uevent_socket() -> i32 needs { Kernel } fails { std.os.Errno } {
     let fd = socket(AF_NETLINK, SOCK_DGRAM, 15)?
     let big: [u8; 4] = [0; 4]
     put32(mut big, 0, 8_388_608)
-    set_option(fd, 1, 33, big) catch { std.os.Errno { .. } => {} }
+    let _ = try set_option(fd, 1, 33, big)
     let a: [u8; 12] = [0; 12]
     put16(mut a, 0, AF_NETLINK)
     put32(mut a, 8, 1)

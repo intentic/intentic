@@ -1,0 +1,176 @@
+namespace mobile.store
+
+priv const KEY: str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+
+test "opens what it sealed under the same name only" {
+    provide { awslc.Native } {
+        let sealer = Sealer.new(KEY)?
+        defer Sealer.wipe(move sealer)
+        let sealed = sealer.seal("platform", "session=abc")?
+        assert std.bytes.to_str(sealer.open("platform", sealed)?)? == "session=abc"
+        // A value moved under another name.
+        assert (try sealer.open("sandbox:1", sealed)).is_err()
+        // Another device's key.
+        let other = Sealer.new("HwAeAB0AHAAbABoAGQAYABcAFgAVABQAEwASABEAEAA=")?
+        defer Sealer.wipe(move other)
+        assert (try other.open("platform", sealed)).is_err()
+        // Too short to hold a nonce, and one changed bit.
+        assert (try sealer.open("platform", sealed[..11])).is_err()
+        sealed[20] = sealed[20] ^ 1
+        assert (try sealer.open("platform", sealed)).is_err()
+    }
+}
+
+/// How `key` is refused, or an empty text.
+priv fn refused(key: str) -> str {
+    let sealer = Sealer.new(key) catch { why => return why.message() }
+    Sealer.wipe(move sealer)
+    ""
+}
+
+test "takes a key of 32 bytes only" {
+    let why = "the secret key is not 32 bytes of base64"
+    assert refused("short") == why
+    assert refused("") == why
+    assert refused("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHg==") == why
+    assert refused("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g") == why
+    assert refused(KEY) == ""
+}
+
+priv fn opened(path: str, key: str) -> Store needs { Sqlite } fails { StoreError, SealError } {
+    let sealer = Sealer.new(key)?
+    Store.open(path, move sealer)?
+}
+
+/// A database of this test's own, absent as it starts.
+priv fn fresh(name: str) -> str needs { std.sys.Fs } {
+    let path = "/tmp/intentic-mobile-store-${std.perf.now_ns()}-$name.sqlite3"
+    forget(path)
+    path
+}
+
+priv fn forget(path: str) needs { std.sys.Fs } {
+    for end in ["", "-wal", "-shm"] { let _ = try std.sys.Fs.remove("$path$end") }
+}
+
+test "keeps values and secrets across opens and migrates once" {
+    provide { std.sys.Host, Sqlite, awslc.Native } {
+        let path = fresh("keeps")
+        defer forget(path)
+        {
+            let store = opened(path, KEY)?
+            defer Store.close(move store)
+            store.put("board", "[]")?
+            store.put_secret("platform", "session=abc")?
+        }
+        let store = opened(path, KEY)?
+        defer Store.close(move store)
+        assert store.get("board")? == .Some("[]")
+        assert store.get("absent")? == .None
+        assert store.secret("platform")? == .Some("session=abc")
+        store.forget_secret("platform")?
+        assert store.secret("platform")? == .None
+    }
+}
+
+test "a value changes in place, may be long or empty, and signing out leaves nothing" {
+    provide { std.sys.Host, Sqlite, awslc.Native } {
+        let path = fresh("changes")
+        defer forget(path)
+        let store = opened(path, KEY)?
+        defer Store.close(move store)
+        let long = "ą\"'\u{0}".repeat(5000)
+        for value in ["first", "", long, "'); DROP TABLE kv; --"] {
+            store.put("k'1", value)?
+            assert store.get("k'1")? == .Some(value.clone())
+            store.put_secret("", value)?
+            assert store.secret("")? == .Some(value.clone())
+        }
+        store.put_json<Vec<u64>>("list", [1, 2])?
+        assert store.get("list")? == .Some("[1,2]")
+        assert store.get_json<Vec<u64>>("list")? == .Some([1, 2])
+        // A shape an older build wrote reads as nothing.
+        assert store.get_json<bool>("list")? == .None
+        store.forget_all()?
+        assert store.get("list")? == .None
+        assert store.secret("")? == .None
+    }
+}
+
+test "a secret sealed on another device reads as signed out" {
+    provide { std.sys.Host, Sqlite, awslc.Native } {
+        let path = fresh("restored")
+        defer forget(path)
+        {
+            let store = opened(path, KEY)?
+            defer Store.close(move store)
+            store.put_secret("platform", "session=abc")?
+        }
+        let store = opened(path, "HwAeAB0AHAAbABoAGQAYABcAFgAVABQAEwASABEAEAA=")?
+        defer Store.close(move store)
+        assert store.secret("platform")? == .None
+    }
+}
+
+priv fn why_not(path: str) -> str needs { Sqlite } {
+    let sealer = Sealer.new(KEY) catch { why => return why.message() }
+    let store = Store.open(path, move sealer) catch { why => return why.message() }
+    Store.close(move store)
+    ""
+}
+
+test "a file that is no database, or cannot be opened, says why" {
+    provide { std.sys.Host, Sqlite, awslc.Native } {
+        let path = fresh("broken")
+        defer forget(path)
+        std.sys.Fs.write(path, std.bytes.of_str("This is not a database, and long enough to be read as one: ".repeat(40)))?
+        assert why_not(path) == "file is not a database"
+        assert why_not("/tmp/absent-folder/x.sqlite3") == "unable to open database file: /tmp/absent-folder/x.sqlite3"
+        assert why_not("/tmp/a\u{0}b") == "not a file name: /tmp/a\u{0}b"
+    }
+}
+
+/// A store as an app with only the first migration left it, with `rows` in it.
+fn make_older(path: str, rows: str) needs { Sqlite } fails { StoreError } {
+    let why: [u8; 512] = [0; 512]
+    let why_len: [u64; 1] = [0]
+    let connection = Sqlite.open(path, mut why, mut why_len)
+    defer Sqlite.close(connection)
+    run(connection, "${MIGRATIONS[0]} PRAGMA user_version = 1; $rows")?
+}
+
+/// The one document of a sandbox's drafts, as `client/drafts.blood` reads it.
+@derive(jsonx.Json)
+priv struct Moved {
+    drafts: std.BTreeMap<str, MovedDraft>
+    new: Option<str> = .None
+}
+
+@derive(jsonx.Json)
+priv struct MovedDraft {
+    text: str
+    since: i64
+    pending: bool
+}
+
+test "the drafts of an older app become one document for each sandbox" {
+    provide { std.sys.Host, Sqlite, awslc.Native } {
+        let path = fresh("older")
+        defer forget(path)
+        make_older(path, """
+            INSERT INTO kv VALUES ('draft:sbx_a:cnv_1', 'Half a "thought"'), ('draft:sbx_a:new', 'Plan the trip'), ('draft:sbx_a:cnv_sent', '   '),
+              ('draft:sbx_b:cnv:2', 'With a colon'), ('board:sbx_a', '[]');
+            """)?
+        let store = opened(path, KEY)?
+        defer Store.close(move store)
+        let a = store.get_json<Moved>("drafts:sbx_a")? ?? Moved { drafts: std.BTreeMap.new() }
+        let new = a.new.clone() ?? ""
+        assert a.drafts.len() == 2 && new.len() == 32
+        assert a.drafts.get_view("cnv_1") is .Some(one) && one.text == "Half a \"thought\"" && one.pending && one.since > 1_700_000_000_000
+        assert a.drafts.get_view(new) is .Some(one) && one.text == "Plan the trip"
+        let b = store.get_json<Moved>("drafts:sbx_b")? ?? Moved { drafts: std.BTreeMap.new() }
+        assert b.new is .None && b.drafts.keys_cloned() == ["cnv:2"]
+        for gone in ["draft:sbx_a:cnv_1", "draft:sbx_a:new", "draft:sbx_a:cnv_sent", "draft:sbx_b:cnv:2"] { assert store.get(gone)? is .None }
+        assert store.get("board:sbx_a")? == .Some("[]")
+    }
+}

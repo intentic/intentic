@@ -83,7 +83,7 @@ env:
   TEST_SLOTS_DIR: /ci-cache/test-slots
   TEST_TIMINGS_DIR: /ci-cache/test-timings
   TEST_SLOTS: "16"
-  # The first six slots are the gates' alone (verify-providers, verify-machine and netd-check set
+  # The first six slots are the gates' alone (verify-providers, verify-machine and blood-check set
   # TEST_SLOTS_PRIORITY=gate), so a job that gates nothing cannot leave one of them a single worker.
   # A gate's suite that would spread over three workers or more and finds less than half of them free waits up to 90 s
   # for room, holding what it got; any other job takes what is free and starts (test-memory-pool.mjs).
@@ -117,7 +117,7 @@ jobs:
       ci-desktop: ${{ steps.filter.outputs.ci-desktop }}
       desktop: ${{ steps.filter.outputs.desktop }}
       ic: ${{ steps.filter.outputs.ic }}
-      netd: ${{ steps.filter.outputs.netd }}
+      blood: ${{ steps.filter.outputs.blood }}
       images: ${{ steps.filter.outputs.images }}
       platform: ${{ steps.filter.outputs.platform }}
       local-face: ${{ steps.filter.outputs.local-face }}
@@ -1022,11 +1022,11 @@ jobs:
   # same crate. clippy compiles against real webkit2gtk, covering the Linux target; the Windows msvc target is
   # covered by that release cross-build.
   #
-  # RUST STYLE IS REPORTED, NOT FAILED, here and in ic-check, netd-check and mobile.yml. Every fmt and clippy step goes
+  # RUST STYLE IS REPORTED, NOT FAILED, here and in ic-check and mobile.yml. Every fmt and clippy step goes
   # through report-step.mjs: `cargo fmt --check` annotates the lines rustfmt would change and passes (the `autofix` job
   # writes them on main), and clippy runs without `-D warnings`, so it still fails on a compile error and on the lints
   # clippy denies by default (its `correctness` group), while its style, complexity, perf and suspicious warnings are
-  # annotated and pass. Over main's pushes 2026-10-23..11-05 fmt failed this job 3 times and netd-check once, and
+  # annotated and pass. Over main's pushes 2026-10-23..11-05 fmt failed this job 3 times and blood-check once, and
   # `-D warnings` failed ic-check once, none of them on code that was wrong.
   desktop-check:
     needs: [changes, ci-base, ci-desktop]
@@ -1055,8 +1055,8 @@ jobs:
       # other. And a build's fingerprint includes the stamped version, so jobs sharing a directory invalidate
       # each other's leaf crate and each pays a fresh LTO.
       CARGO_TARGET_DIR: /ci-cache/desktop-check-target
-      # For the Explorer menu's Windows-only crate (cargo-xwin) — the same shared MSVC splat every other cross-build uses.
-      XWIN_CACHE_DIR: /ci-cache/xwin
+      # The ic it stages is built from this checkout (stage-desktop-ic.sh), with the compiler every Blood job shares.
+      BLOOD_HOME: /ci-cache/blood
     # EACH STEP NEEDS WHAT IT READS AND NOTHING ELSE, so a failure in one does not hide the next. The launcher UI's
     # turbo step failing used to skip every cargo step after it: 21 runs in September 2026 never ran the crate's fmt,
     # clippy or tests at all, and what those would have said waited for the next push.
@@ -1105,18 +1105,11 @@ jobs:
         run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (desktop-app)" --keep-status -- cargo clippy --manifest-path _editor/desktop-app/src-tauri/Cargo.toml --all-targets
       - if: ${{ !cancelled() && steps.stage-scripts.outcome == 'success' && steps.stage-files.outcome == 'success' && steps.stage-ic.outcome == 'success' }}
         run: cargo test --manifest-path _editor/desktop-app/src-tauri/Cargo.toml
-      # "Open with Intentic" in Windows 11's own context menu (_editor/desktop-app/explorer-menu): a DLL that is ALL
-      # `#[cfg(windows)]`, so the Windows target is the only one that compiles any of it, and clippy runs there.
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (explorer-menu)" -- cargo fmt --manifest-path _editor/desktop-app/explorer-menu/Cargo.toml --all --check
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (explorer-menu)" --keep-status -- cargo xwin clippy --manifest-path _editor/desktop-app/explorer-menu/Cargo.toml --target x86_64-pc-windows-msvc
 
-  # The two shipped Rust crates that are not the desktop app: the ic host-side CLI (_hosts/ic), the binary
-  # behind the connect/recreate bootstrap shims, and the Windows launcher stub
-  # (_devices/win-launcher) the machine-side agents register at logon. Same cargo gate as the desktop crate —
-  # fmt and clippy reported as desktop-check's comment says, tests — in the same image (it bakes the rust toolchain); no webkit/tauri in
-  # either, so both are seconds off a warm registry.
+  # The Rust that stays beside the desktop app: ic for Intel Macs, which Blood cannot build for yet
+  # (_tools/scripts/build/build-ic.sh), with the crates the desktop app shares with it, and the two others the app builds
+  # by path (terminals, pq-suite). Same cargo gate as the desktop crate — fmt and clippy reported as desktop-check's
+  # comment says, tests — in the same image; no webkit/tauri in any, so all are seconds off a warm registry.
   ic-check:
     needs: [changes, ci-base, ci-desktop]
     if: ${{ !cancelled() && needs.changes.outputs.ic == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
@@ -1139,7 +1132,7 @@ jobs:
       # For the Windows half below (cargo-xwin) — the same shared MSVC splat every other cross-build uses.
       XWIN_CACHE_DIR: /ci-cache/xwin
     # Every cargo step needs the checkout and nothing else (each compiles what it reads), so each runs whatever the
-    # one before it said: a clippy finding in ic used to skip the Windows check, ic's tests and all of win-launcher.
+    # one before it said: a clippy finding in ic used to skip the Windows check and ic's tests.
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1166,46 +1159,38 @@ jobs:
         run: cargo xwin check --manifest-path _hosts/ic/Cargo.toml --target x86_64-pc-windows-msvc
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: cargo test --manifest-path _hosts/ic/Cargo.toml
-      # The launcher stub. The Windows target is not an extra here, it is the ONLY target the shipped binary is
-      # ever built for: everything this crate does past argument parsing sits behind `#[cfg(windows)]`, so the
-      # Linux fmt/clippy/test steps see the parser and nothing else. clippy on the Linux side (the crate is small
-      # enough to be clean there) and `xwin check` on the side that ships.
+      # A shell on a pseudo-terminal, as the desktop app has it (_devices/remoted/crates/terminals).
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (win-launcher)" -- cargo fmt --manifest-path _devices/win-launcher/Cargo.toml --all --check
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (terminals)" -- cargo fmt --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all --check
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (win-launcher)" --keep-status -- cargo clippy --manifest-path _devices/win-launcher/Cargo.toml --all-targets
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (terminals)" --keep-status -- cargo clippy --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all-targets
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo xwin check --manifest-path _devices/win-launcher/Cargo.toml --target x86_64-pc-windows-msvc
+        run: cargo xwin check --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all-targets --target x86_64-pc-windows-msvc
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --manifest-path _devices/win-launcher/Cargo.toml
-      # intentic-remoted, people's terminals on a connected computer, with the crate it shares with the desktop app
-      # (crates/terminals, hence `--workspace`). Its tests run the built binary against a fake sandbox uplink with real
-      # shells on real pseudo-terminals; the Windows half (ConPTY, wsl.exe) is `xwin check` here and run on a Windows PC
-      # by hand (its README).
+        run: cargo test --manifest-path _devices/remoted/crates/terminals/Cargo.toml
+      # The crypto suites' Rust port; its golden test reads the contract's golden/crypto-suites.json, the bytes the TypeScript
+      # suites make. --all-features takes in `root` (hsig-root/1, the release key's suite, which only the desktop updater
+      # builds), so its golden vector is checked here too.
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (remoted)" -- cargo fmt --manifest-path _devices/remoted/Cargo.toml --all --check
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (pq-suite)" -- cargo fmt --manifest-path _shared/pq-suite/Cargo.toml --all --check
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (remoted)" --keep-status -- cargo clippy --manifest-path _devices/remoted/Cargo.toml --workspace --all-targets
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (pq-suite)" --keep-status -- cargo clippy --manifest-path _shared/pq-suite/Cargo.toml --all-targets --all-features --locked
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo xwin check --manifest-path _devices/remoted/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --manifest-path _devices/remoted/Cargo.toml --workspace
+        run: cargo test --manifest-path _shared/pq-suite/Cargo.toml --locked --all-features
 
-  # The tunnel's two Rust ends. The sandbox's netd (_sandbox/netd) owns every port and the ingress tunnel and
-  # supervises the daemon; the edge (_platform/ingress) holds the tunnels and routes browsers down them, building the
-  # netd's tunnel crate and the relay crate both share (_shared/relay) by path. The ic gate again for all three (fmt,
-  # clippy reported as desktop-check's comment says, tests, which run the real binaries on real sockets), each from its crate's own directory
-  # because cargo reads .cargo/config.toml from where it runs, not from the manifest: that config is where the wire
-  # crate's TypeScript lands, and netd's last step refuses a control socket whose committed TypeScript is not
-  # what the Rust types emit, since Node and netd would then disagree about every frame. images-platform waits on this job, since the edge it rolls is only tested here.
-  # It ends by running the daemon's feed suite against the netd binary it built (the `netd` lane), which is why the sandbox
-  # image and the release wait on it too, and why `netd` also fires on the daemon's end of the socket (affected.mjs).
-  netd-check:
+  # Everything written in Blood (workspace.blood): netd, the edge, castd, intentic-remoted, ic, the Windows launcher, the
+  # Explorer menu entry, the phone's core and what they share. The compiler has no type check for another platform, so
+  # what is only compiled for Windows is built for it here: found by the release's own cross-build, a mistake there stops
+  # the release (2026-08-19, in the Rust ic). images-platform waits on this job, since the edge it rolls is only tested here.
+  # It ends by running the daemon's suites against the netd and intentic-remoted it built (the `netd` lane), which is why
+  # the sandbox image and the release wait on it too, and why `blood` also fires on the daemon's end of netd's socket
+  # (affected.mjs).
+  blood-check:
     needs: [changes, ci-base, ci-desktop]
-    if: ${{ !cancelled() && needs.changes.outputs.netd == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    if: ${{ !cancelled() && needs.changes.outputs.blood == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
     runs-on: [self-hosted, intentic, desktop]
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-netd-check
+      group: ${{ github.workflow }}-${{ github.ref }}-blood-check
       cancel-in-progress: true
     container:
       image: ghcr.io/intentic/ci-desktop:latest
@@ -1214,87 +1199,45 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
-      CARGO_HOME: /ci-cache/cargo
-      CARGO_TARGET_DIR: /ci-cache/netd-check-target
+      # The compiler, and the C libraries under the programs, each kept by the version it is pinned to. What Blood itself
+      # compiled stays in the checkout's .blood, which `clean: false` keeps for this runner's next run.
+      BLOOD_HOME: /ci-cache/blood
+      # One of the box's jobs (CI_HOST_JOBS), like the test runner's workers.
+      BLOOD_JOBS: "8"
+      # The Windows SDK the cross-builds link against — the same shared MSVC splat every other one uses.
+      XWIN_CACHE_DIR: /ci-cache/xwin
       # As verify-providers: a gate's share of the test memory pool.
       TEST_SLOTS_PRIORITY: gate
-    defaults:
-      run:
-        working-directory: _sandbox/netd
+    # Each step needs what it reads and nothing else, so a failure in one does not hide the next.
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           clean: false
-      # The repository's own crates are compiled afresh, for build-ic.sh's reason: every runner's checkout has the same path
-      # and shares this target directory, so what another one compiled from an older commit can be newer than a source file
-      # here, and cargo calls it current. A re-run of an old commit left its browser-wire behind that way, and the step
-      # below that compares the exported TypeScript failed on a main that was right (run 51190093640). The crates they
-      # depend on stay cached.
-      - id: own-crates
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        shell: bash
+      - id: libs
+        run: _tools/blood/libs.sh linux-x64 && _tools/blood/blood.sh pkg fetch
+      - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: node _tools/scripts/verify/report-step.mjs --title "blood lint" -- _tools/blood/blood.sh lint
+      # The TypeScript the wire packages write is held by their own tests, which write a stale file again and fail.
+      - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: _tools/blood/blood.sh test
+      - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
         run: |
-          for crate in _sandbox/netd _platform/ingress _shared/relay _shared/pq-suite _devices/remoted; do
-            own="$(cargo metadata --locked --format-version 1 --manifest-path "$GITHUB_WORKSPACE/$crate/Cargo.toml" | jq -r '.packages[] | select(.source == null) | .name')"
-            cargo clean --locked --manifest-path "$GITHUB_WORKSPACE/$crate/Cargo.toml" $(printf -- '-p %s ' $own)
-          done
-      # EACH STEP NEEDS WHAT IT READS AND NOTHING ELSE: three crates are three separate questions, and a clippy finding
-      # in netd used to skip the edge's and the relay's whole gate behind it. Every cargo step needs only the
-      # checkout; the two below that read another step's output say which.
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (netd)" -- cargo fmt --all --check
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (netd)" --keep-status -- cargo clippy --all-targets --locked
-      - id: netd-test
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --locked
-      # ts-rs writes the TypeScript while `cargo test` runs, so the diff reads that step's output: it runs whenever the
-      # tests ran at all (a failing test elsewhere still exported every binding), and not when they never started.
-      - if: ${{ !cancelled() && steps.netd-test.outcome != 'skipped' }}
-        run: git diff --exit-code -- ../../_shared/sandbox-contract/src/netd/generated
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (ingress)" -- cargo fmt --all --check
-        working-directory: _platform/ingress
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (ingress)" --keep-status -- cargo clippy --all-targets --locked
-        working-directory: _platform/ingress
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --locked
-        working-directory: _platform/ingress
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (relay)" -- cargo fmt --all --check
-        working-directory: _shared/relay
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (relay)" --keep-status -- cargo clippy --all-targets --locked
-        working-directory: _shared/relay
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --locked
-        working-directory: _shared/relay
-      # The crypto suites' Rust port, which the edge and the hosts build by path; its golden test reads the contract's
-      # golden/crypto-suites.json, the bytes the TypeScript suites make. --all-features takes in `root` (hsig-root/1, the
-      # release key's suite, which only the desktop updater builds), so its golden vector is checked here too.
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (pq-suite)" -- cargo fmt --all --check
-        working-directory: _shared/pq-suite
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (pq-suite)" --keep-status -- cargo clippy --all-targets --all-features --locked
-        working-directory: _shared/pq-suite
-      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo test --locked --all-features
-        working-directory: _shared/pq-suite
-      # THE DAEMON'S END OF THE NETD'S SOCKET, against the binary this job builds: checkout-feed-netd is the one Node
-      # suite that needs netd, and this is the one job that has it, so it runs here as the `netd` lane
-      # (requires(…, { lane: "netd" }) fails here without the binary and stands down in every other job). The debug
-      # bin links against what `cargo test` above already compiled; the install is the warm store every job uses.
-      # remote-terminal-netd also needs intentic-remoted (_devices/remoted), which shares netd's tunnel crate: a person's
-      # terminal on a connected computer, end to end through this netd, that remoted and a real shell.
+          bash _tools/scripts/build/build-ic.sh windows-x64
+          bash _tools/scripts/build/build-win-launcher.sh windows-x64
+          _tools/blood/build.sh windows-x64 _editor/desktop-app/explorer-menu "$RUNNER_TEMP/intentic_explorer_menu.dll" --emit cdylib
+      # THE DAEMON'S END OF THE NETD'S SOCKET, against the binaries built here: checkout-feed-netd needs netd, and
+      # remote-terminal-netd intentic-remoted too (a person's terminal on a connected computer, end to end through this
+      # netd, that remoted and a real shell). This is the one job that has them, so they run here as the `netd` lane
+      # (requires(…, { lane: "netd" }) fails here without the binaries and stands down in every other job).
       - id: netd-build
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: cargo build --locked -p intentic-netd && cargo build --locked --manifest-path ../../_devices/remoted/Cargo.toml
+        if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: |
+          _tools/blood/build.sh linux-x64 netd.main _sandbox/netd/dist-bin/intentic-netd
+          bash _tools/scripts/build/build-remoted.sh linux-x64 windows-x64
       - id: setup
         if: ${{ !cancelled() && steps.netd-build.outcome == 'success' }}
         uses: ./.github/actions/pnpm-setup
@@ -1302,11 +1245,8 @@ jobs:
           lockfile-drift: measure
       - if: ${{ !cancelled() && steps.netd-build.outcome == 'success' && steps.setup.outcome == 'success' }}
         run: pnpm --filter @intentic/sandbox exec suites src/git/feed/checkout-feed-netd.integration.test.ts src/hosts/remote/remote-terminal-netd.integration.test.ts
-        working-directory: .
         env:
           INTENTIC_CI_LANE: netd
-          INTENTIC_NETD_BINARY: ${{ env.CARGO_TARGET_DIR }}/debug/intentic-netd
-          INTENTIC_REMOTED_BINARY: ${{ env.CARGO_TARGET_DIR }}/debug/intentic-remoted
 
   # On-demand desktop_smoke builds release-style Linux artifacts, inspects bundle contents, then installs/launches on bare Debian.
   # Windows archives are inspected here; separate Windows jobs execute them. Real sandbox setup remains nightly.
@@ -1329,6 +1269,8 @@ jobs:
     timeout-minutes: 90
     env:
       CARGO_HOME: /ci-cache/cargo
+      # The Blood compiler and the C libraries under what it builds, kept by the versions they are pinned to.
+      BLOOD_HOME: /ci-cache/blood
       # Its own directory, not the release's: this job always builds version 0.0.0 and the release always
       # builds a new one, so sharing meant each run invalidated the other's leaf crate and paid a fresh LTO
       # for it (~4 min). Apart is how this job rebuilds only when its OWN inputs changed.
@@ -1378,6 +1320,8 @@ jobs:
     timeout-minutes: 90
     env:
       CARGO_HOME: /ci-cache/cargo
+      # The Blood compiler and the C libraries under what it builds, kept by the versions they are pinned to.
+      BLOOD_HOME: /ci-cache/blood
       # Its own target dir, for the same lock-and-fingerprint reasons desktop-verify and ic-check have theirs.
       CARGO_TARGET_DIR: /ci-cache/desktop-windows-target
       # The MSVC CRT + Windows SDK cargo-xwin splats (~1.1 GB) — on the shared volume because its default lives
@@ -1553,7 +1497,7 @@ jobs:
   # version-stamped inside release.yml (`images` there) so a released manifest's halves never skew.
   images:
     name: images (${{ matrix.arch }})
-    needs: [changes, preflight, verify-core, verify-shared, verify-machine, netd-check, release]
+    needs: [changes, preflight, verify-core, verify-shared, verify-machine, blood-check, release]
     if: |
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.before != '') && github.ref == 'refs/heads/main'
       && needs.changes.outputs.images == 'true'
@@ -1561,7 +1505,7 @@ jobs:
       && needs.verify-shared.result == 'success'
       && needs.verify-core.result == 'success'
       && needs.verify-machine.result == 'success'
-      && (needs.netd-check.result == 'success' || needs.netd-check.result == 'skipped')
+      && (needs.blood-check.result == 'success' || needs.blood-check.result == 'skipped')
       && (needs.release.outputs.version == '' && needs.release.result != 'cancelled' || needs.release.outputs.version != '' && needs.release.result != 'success')
     strategy:
       # A half that fails leaves the other to finish: its layers are the next push's warm cache.
@@ -1720,7 +1664,7 @@ jobs:
   # Require the billing/sign-in/compat end-to-end proofs (e2e-platform), append-only/replayable migrations and preflight.
   # All proof triggers must cover this deploy trigger, or a missing/skipped gate could withhold or accidentally permit production changes.
   images-platform:
-    needs: [changes, preflight, migrations, verify-shared, verify-platform, e2e-platform, netd-check]
+    needs: [changes, preflight, migrations, verify-shared, verify-platform, e2e-platform, blood-check]
     if: |
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.before != '') && github.ref == 'refs/heads/main'
       && needs.changes.outputs.platform == 'true'
@@ -1729,7 +1673,7 @@ jobs:
       && needs.verify-shared.result == 'success'
       && needs.verify-platform.result == 'success'
       && needs.e2e-platform.result == 'success'
-      && (needs.netd-check.result == 'success' || needs.netd-check.result == 'skipped')
+      && (needs.blood-check.result == 'success' || needs.blood-check.result == 'skipped')
     runs-on: [self-hosted, intentic]
     container:
       image: ghcr.io/intentic/ci-base:latest
@@ -1850,7 +1794,7 @@ jobs:
   # `!= 'failure'` the two image jobs get. Those two are allowed to be skipped; this one is not, because the
   # whole point of it is that a release cannot be cut without every provider's real CLI having been driven. A
   # gate that a skip satisfies is a gate that disappears exactly when someone disables it.
-  # verify-machine is required the same way, since it runs every pipeline. netd-check runs only when netd or
+  # verify-machine is required the same way, since it runs every pipeline. blood-check runs only when netd or
   # the daemon's end of its socket moved, so it is held to success-or-skipped, as images-platform holds it: a skip is
   # "nothing of netd's moved", while a cancel is "a newer push superseded this one", which proves nothing.
   # Preflight is required by name, for the reason `images` spells out: the verify groups no longer carry its verdict.
@@ -1859,7 +1803,7 @@ jobs:
   # verify-platform alone (verify-core subtracts web). Before this, 21 of main's pushes 2026-10-16..11-23 had
   # verify-platform as their only failing gate, and every one of those could cut a release carrying that editor.
   release:
-    needs: [preflight, verify-core, verify-shared, verify-platform, verify-providers, verify-machine, netd-check, ci-base, ci-desktop]
+    needs: [preflight, verify-core, verify-shared, verify-platform, verify-providers, verify-machine, blood-check, ci-base, ci-desktop]
     if: |
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.before != '') && github.ref == 'refs/heads/main'
       && needs.preflight.result == 'success'
@@ -1868,7 +1812,7 @@ jobs:
       && needs.verify-platform.result == 'success'
       && needs.verify-providers.result == 'success'
       && needs.verify-machine.result == 'success'
-      && (needs.netd-check.result == 'success' || needs.netd-check.result == 'skipped')
+      && (needs.blood-check.result == 'success' || needs.blood-check.result == 'skipped')
       && needs.ci-base.result != 'failure'
       && needs.ci-desktop.result != 'failure'
     concurrency:

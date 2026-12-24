@@ -1,0 +1,115 @@
+/// The board's lanes and families.
+namespace mobile.wire
+
+fn agent(id: str, status: AgentStatus) -> AgentSummary {
+    AgentSummary {
+        id: id.clone(),
+        status: status.clone(),
+        provider: "claude",
+        harness: .Native,
+        updated_at: Millis { at: 1000 },
+        attention: std.Default.default<AgentAttention>(),
+    }
+}
+
+fn placed(move card: AgentSummary, board: str) -> AgentSummary fails { jsonx.Bad } {
+    card.board = .Some(jsonx.decode<BoardPlace>(board)?)
+    card
+}
+
+test "files each status in the board lane" {
+    assert agent("a", .Running).lane() == .Active
+    assert agent("a", .Awaiting).lane() == .Attention
+    assert agent("a", .Error).lane() == .Attention
+    assert agent("a", .Landing).lane() == .Finished
+    assert agent("a", .Landed).lane() == .Finished
+    let asking: AgentSummary = agent("a", .Running)
+    asking.attention.permission = true
+    assert asking.lane() == .Attention
+}
+
+test "whatever carries it on answers its ending" {
+    let limited: AgentSummary = agent("a", .Error)
+    limited.failure_code = .Some("rate_limit")
+    assert limited.lane() == .Attention
+    limited.next = .Some(.Rerun { at: Millis { at: 5000 } })
+    assert limited.lane() == .Active
+    let held: AgentSummary = agent("b", .Error)
+    held.failure_code = .Some("sandbox-memory-low")
+    held.next = .Some(.Room)
+    assert held.lane() == .Active
+    let stopped: AgentSummary = agent("c", .Stopped)
+    stopped.next = .Some(.Send { at: Millis { at: 5000 }, count: 1 })
+    assert stopped.lane() == .Active
+    let stopping: AgentSummary = agent("d", .Stopping)
+    stopping.next = .Some(.Send { at: Millis { at: 5000 }, count: 1 })
+    assert stopping.lane() == .Attention
+    let idle: AgentSummary = agent("e", .Idle)
+    idle.next = .Some(.Land { after: "f", count: 2 })
+    assert idle.lane() == .Active
+}
+
+test "a next kind this build does not know still carries it on" {
+    let card: AgentSummary = jsonx.decode<AgentSummary>("{\"id\":\"a\",\"status\":\"error\",\"provider\":\"claude\",\"harness\":\"native\",\"updatedAt\":1000,\"attention\":{\"plan\":false,\"question\":false,\"permission\":false,\"capability\":false,\"credential\":false,\"conflict\":false},\"next\":{\"kind\":\"someday\",\"when\":1}}")?
+    assert card.next == .Some(.Other)
+    assert card.lane() == .Active
+}
+
+test "unread is activity since it was opened" {
+    let idle: AgentSummary = agent("a", .Idle)
+    assert idle.unread()
+    idle.seen_at = .Some(Millis { at: 1000 })
+    assert !idle.unread()
+    assert !agent("b", .Running).unread()
+}
+
+test "a family counts once" {
+    let child: AgentSummary = agent("c", .Awaiting)
+    child.started_by = .Some("agent:p")
+    let grandchild: AgentSummary = agent("g", .Running)
+    grandchild.started_by = .Some("agent:c")
+    grandchild.attention.plan = true
+    let folded: Fold = fold([agent("p", .Error), child, grandchild])
+    assert folded.host.get_cloned("c") == .Some("p") && folded.host.get_cloned("g") == .Some("p")
+    assert folded.calls.len() == 2
+}
+
+test "the daemon's word is drawn over the rules here" {
+    // Two runs of one automation, which no rule here stacks, and an orchestrator's review, which these would call out.
+    let folded: Fold = fold([
+        placed(agent("late", .Idle), "{\"lane\":\"finished\"}")?,
+        placed(agent("early", .Running), "{\"lane\":\"active\",\"rides\":{\"under\":\"late\",\"asks\":\"active\"}}")?,
+        placed(agent("review", .Stopped), "{\"lane\":\"attention\",\"rides\":{\"under\":\"early\",\"asks\":\"finished\"}}")?,
+    ])
+    assert folded.host.get_cloned("early") == .Some("late")
+    assert folded.host.get_cloned("review") == .Some("late")
+    assert folded.lane.get_cloned("late") == .Some(.Active)
+    assert folded.calls.is_empty()
+    // A lane from a daemon newer than this build is drawn, not refused.
+    assert placed(agent("a", .Running), "{\"lane\":\"someday\"}")?.lane() == .Finished
+}
+
+test "a card under one this reader is not shown stands alone" {
+    let alone: AgentSummary = placed(agent("c", .Error), "{\"lane\":\"attention\",\"rides\":{\"under\":\"hidden\",\"asks\":\"finished\"}}")?
+    assert alone.lane() == .Attention
+    assert fold([alone]).host.is_empty()
+}
+
+test "words in its composer keep a child's card but not a fresh session's" {
+    let rides: str = "{\"lane\":\"finished\",\"rides\":{\"under\":\"p\",\"asks\":\"finished\"}}"
+    let child: AgentSummary = placed(agent("c", .Idle), rides)?
+    child.unsent_at = .Some(Millis { at: 1 })
+    let review: AgentSummary = placed(agent("r", .Idle), rides)?
+    review.unsent_at = .Some(Millis { at: 1 })
+    review.fresh = .Some(jsonx.decode<std.json.Value>("{\"of\":\"p\",\"kind\":\"review\",\"at\":1}")?)
+    assert fold([agent("p", .Idle), child, review]).host.keys_cloned() == ["r"]
+}
+
+test "a sandbox that places no card is read by the rules here" {
+    let left: AgentSummary = agent("a", .Landed)
+    left.attention.left_open = .Some(true)
+    assert left.lane() == .Attention
+    let orchestrator: AgentSummary = agent("b", .Idle)
+    orchestrator.subagents = .Some(jsonx.decode<SubagentCount>("{\"running\":2,\"total\":3}")?)
+    assert orchestrator.lane() == .Active
+}

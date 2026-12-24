@@ -1,0 +1,21 @@
+/// x264 as an encoder of castd's pipeline, castd's default: with castd's own patches (../../patches/x264), tuned for
+/// low-latency streaming of a screen. x264 is GPL-2.0-or-later, and so is a program that links it.
+///
+/// build.sh makes the native library, which `_tools/blood/cc.sh` adds to each build.
+Package {
+    name: "cast_x264"
+    src: "src"
+    caps: [.Env]
+    deps: [Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [] }]
+    test_caps: [.Scheduler]
+    ffi: Ffi {
+        symbols: ["cast_x264_*"]
+        common: Link {
+            c_sources: ["shim/shim.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+            libs: ["cast_x264"]
+        }
+        linux: Link { libs: ["m", "pthread"] }
+    }
+}

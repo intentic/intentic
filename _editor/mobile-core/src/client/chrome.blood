@@ -1,0 +1,238 @@
+/// What a conversation's screen draws around its rows, as the web's phone conversation does: its session (the header's glyph, the
+/// session sheet's toggles, the strips over the composer), the cards that wait on a person (the dock over the composer), and what a
+/// long press on a row offers (edit, fork, rewind, read aloud).
+namespace mobile.chrome
+
+/// The failure codes whose wall stands in the conversation's own copy of the workspace (the contract's `repeatsUntilRepaired`):
+/// another model would fail the same way.
+priv const WORKSPACE_WALLS: [str; 1] = ["workspace-broken"]
+
+priv fn same(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a, b) }
+
+/// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`).
+pub fn facts(summary: mobile.wire.AgentSummary, reader: Option<str>) -> mobile.bridge.SessionFacts {
+    let default: mobile.bridge.NotifyLevel = if reader is .Some(reader) && took_part(summary, reader) { .All } else { .Nothing }
+    let jobs: Vec<mobile.bridge.SessionJob> = []
+    for job in summary.jobs ?? [] {
+        if job.ended_at is .Some(_) { continue }
+        jobs.push(mobile.bridge.SessionJob {
+            id: job.id.clone()
+            label: job.label.clone()
+            started_at: job.started_at.at.to_f64()
+            waiting_since: match job.input_wait { .Some(wait) => .Some(wait.since.at.to_f64()), .None => .None }
+            program: match job.input_wait { .Some(wait) => .Some(wait.program.clone()), .None => .None }
+        })
+    }
+    mobile.bridge.SessionFacts {
+        title: summary.title.clone()
+        status: mobile.board.status_word(summary.status)
+        writing: summary.status is .Running | .Resuming | .Landing
+        branch: summary.branch.clone()
+        archived: summary.archived_at is .Some(_)
+        reactions: mobile.board.reactions(summary, reader)
+        auto_land: summary.auto_land
+        proceed: summary.proceed_without_asking
+        auto_approve: mobile.board.auto_approve(summary)
+        notify: match reader { .Some(reader) => .Some(chosen(summary, reader) ?? default), .None => .None }
+        notify_default: default
+        diff_files: match summary.diff { .Some(diff) => .Some(diff.files.to_u32()), .None => .None }
+        diff_insertions: match summary.diff { .Some(diff) => .Some(diff.insertions.to_u32()), .None => .None }
+        diff_deletions: match summary.diff { .Some(diff) => .Some(diff.deletions.to_u32()), .None => .None }
+        jobs
+        press: press(summary)
+        way_out: way_out(summary)
+    }
+}
+
+/// A person who took part in a conversation hears everything of it unless they said otherwise.
+priv fn took_part(summary: mobile.wire.AgentSummary, reader: str) -> bool {
+    if summary.owner is .Some(owner) && same(owner.email, reader) { return true }
+    // `agent:…` and its like name what started it, not a person.
+    if summary.started_by is .Some(starter) && !starter.contains(":") && same(starter, reader) { return true }
+    for person in summary.participants ?? [] { if same(person.email, reader) { return true } }
+    false
+}
+
+priv fn chosen(summary: mobile.wire.AgentSummary, reader: str) -> Option<mobile.bridge.NotifyLevel> {
+    for choice in summary.notify ?? [] {
+        if !same(choice.email, reader) { continue }
+        return match choice.level {
+            .Asks => .Some(.Asks)
+            .Nothing => .Some(.Nothing)
+            _ => .Some(.All)
+        }
+    }
+    .None
+}
+
+/// What Continue does now, when it does anything.
+priv fn press(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.SessionPress> {
+    let .Some(.Continue { ending }) = summary.press else { return .None }
+    let ran = true
+    if ending.held is .Some(held) && held.get_view("ran") is .Some(.Bool(said)) { ran = said }
+    .Some(mobile.bridge.SessionPress {
+        reason: match ending.reason {
+            .Limit => .Limit
+            .Outage => .Outage
+            .Flagged => .Flagged
+            _ => .Stopped
+        }
+        held: ending.held is .Some(_)
+        ran
+        resets_at: match ending.resets_at { .Some(at) => .Some(at.millis().at.to_f64()), .None => .None }
+    })
+}
+
+priv fn way_out(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.WayOut> {
+    if !(summary.status is .Error) { return .None }
+    let workspace = false
+    if summary.failure_code is .Some(code) { for wall in WORKSPACE_WALLS { workspace = workspace || wall == code } }
+    let repeats = summary.failure_repeats ?? 1
+    if workspace || repeats >= 2 { .Some(mobile.bridge.WayOut { workspace, repeats }) } else { .None }
+}
+
+/// What a long press on row `index` offers. A person's message is acted on above it; anything else at the end of its turn, above the
+/// next message, a person's or another sandbox's (the web's fork cut, `ChatForkCut.vue`).
+pub fn actions_at(held: mobile.conversation.Conversation, index: u64, locale: mobile.words.Locale) -> Option<mobile.bridge.MessageActions> needs { mobile.syntax.Colours } {
+    let .Some(pressed) = held.row(index) else { return .None }
+    let count = held.len()
+    let cut = index
+    if !(pressed.role is .User) {
+        cut = count
+        for at in index + 1..count {
+            if held.row(at) is .Some(row) && (row.role is .User || mobile.conversation.from_sandbox(row)) {
+                cut = at
+                break
+            }
+        }
+    }
+    let speech: Option<str> = .None
+    if pressed.role is .Assistant && pressed.card() is .None {
+        let words = plain(pressed.text, locale)
+        if words.len() > 0 { speech = .Some(words) }
+    }
+    let above = held.first().saturating_add(cut)
+    let actions = mobile.bridge.MessageActions {
+        anchored: false
+        editable: false
+        whole: cut >= count
+        head: above == 0
+        keep: above.to_u32()
+        drops: count.saturating_sub(cut).to_u32()
+        speech
+    }
+    if held.row(cut) is .Some(target) {
+        actions.message_id = target.message_id.clone()
+        actions.anchored = target.rewind_index is .Some(_) && target.message_id is .Some(_)
+        if target.role is .User {
+            actions.message_text = .Some(target.text.clone())
+            actions.editable = target.errand is .None
+        }
+    }
+    .Some(actions)
+}
+
+/// Markdown as the words it reads as.
+priv fn plain(text: str, locale: mobile.words.Locale) -> str needs { mobile.syntax.Colours } {
+    mobile.conversation.trimmed(mobile.render.markdown(text, locale).text).to_owned()
+}
+
+/// A field of a card that says something.
+priv fn said(card: mobile.wire.Card, field: str) -> Option<str> {
+    let text = mobile.conversation.trimmed(card.text(field) ?? "")
+    if text.len() > 0 { .Some(text.to_owned()) } else { .None }
+}
+
+priv fn first_said(card: mobile.wire.Card, fields: [str]) -> Option<str> {
+    for field in fields { if said(card, field) is .Some(text) { return .Some(text) } }
+    .None
+}
+
+/// The pending card in row `index`, as the dock draws it whole; `None` for any other row.
+pub fn ask(index: u64, row: mobile.wire.TranscriptRow, locale: mobile.words.Locale) -> Option<mobile.bridge.AskCard> needs { mobile.syntax.Colours } {
+    let kind = row.card()?
+    let held: view Option<mobile.wire.Card> = row.card_of(kind)
+    let .Some(card) = held else { return .None }
+    if !card.status.is_pending() { return .None }
+    let drawn = mobile.conversation.card_row(row)?
+    let (label, body): (str, Option<str>) = match kind {
+        .Question => (match drawn.questions.get_view(0) { .Some(first) => first.question.clone(), .None => "" }, .None)
+        .Plan => plan_words(card, locale)
+        .Permission => permission_words(card)
+        _ => {
+            let title = first_said(card, ["title", "name"])
+            let words = first_said(card, ["text", "message", "reason", "why"])
+            if words == title { words = .None }
+            let body: Option<str> = match words { .Some(words) => .Some(plain(words, locale)), .None => .None }
+            (title ?? words ?? "", body)
+        }
+    }
+    let program: Option<str> = .None
+    if card.payload.get_view("program") is .Some(shown) && mobile.wire.text_in(shown, "text") is .Some(text) { program = .Some(text.to_owned()) }
+    .Some(mobile.bridge.AskCard {
+        index: index.to_u32()
+        label
+        body
+        program
+        keep_label: said(card, "keepLabel")
+        always_asks: card.payload.get_view("alwaysAsks") is .Some(.Bool(true))
+        card: drawn
+    })
+}
+
+priv fn plan_words(card: mobile.wire.Card, locale: mobile.words.Locale) -> (str, Option<str>) needs { mobile.syntax.Colours } {
+    let words = said(card, "text")
+    let opens: Option<str> = match words { .Some(words) => first_line(words), .None => .None }
+    let title: Option<str> = match said(card, "title") { .Some(title) => .Some(title), .None => opens.clone() }
+    let .Some(text) = words else { return (title ?? "", .None) }
+    // A body never repeats its title: a plan that opens on its own heading (`## Add soft deletes`) loses that line under the title it
+    // gave.
+    let body = plain(if opens is .Some(_) && opens == title { after_first_line(text) } else { text }, locale)
+    (title ?? "", if body.len() > 0 { .Some(body) } else { .None })
+}
+
+priv fn permission_words(card: mobile.wire.Card) -> (str, Option<str>) {
+    let parts: Vec<str> = []
+    for part in [first_said(card, ["explain", "description"]), said(card, "path"), said(card, "reason")] { if part is .Some(text) { parts.push(text.clone()) } }
+    let title = first_said(card, ["title", "displayName", "toolName"]) ?? ""
+    (title, if parts.len() > 0 { .Some(std.text.join(parts, "\n\n")) } else { .None })
+}
+
+/// A plan's first written line as a title: its heading marks and edges trimmed.
+priv fn first_line(words: str) -> Option<str> {
+    for line in std.text.lines_views(words) {
+        if !mobile.conversation.has_words(line) { continue }
+        let marks: u64 = 0
+        while marks < line.len() && line.byte(marks) == '#' { marks += 1 }
+        return .Some(mobile.conversation.trimmed(line[marks..]).to_owned())
+    }
+    .None
+}
+
+/// Everything after a plan's first written line.
+priv fn after_first_line(words: str) -> str {
+    let rest: Vec<str> = []
+    let begun = false
+    for line in std.text.lines_views(words) {
+        if begun { rest.push(line.to_owned()) } else { begun = mobile.conversation.has_words(line) }
+    }
+    std.text.join(rest, "\n")
+}
+
+/// A card of each kind a person answers in the dock, for the app's preview of a conversation.
+pub fn sample_asks() -> Vec<mobile.wire.TranscriptRow> {
+    jsonx.decode<Vec<mobile.wire.TranscriptRow>>(SAMPLES) ?? []
+}
+
+priv const SAMPLES: str = r###"[
+    {"role": "assistant", "text": "", "plan": {"requestId": "fixture-plan", "status": "pending",
+        "text": "## Add soft deletes\n\n1. Add a `deleted_at` column to `invoices`.\n2. Filter deleted rows in the repository.\n3. Test the restore path."}},
+    {"role": "assistant", "text": "", "permission": {"requestId": "fixture-permission", "status": "pending",
+        "toolName": "Bash", "title": "Run the invoice migration on the staging database",
+        "description": "Applies 0042_soft_deletes.sql to staging.", "alwaysLabel": "Allow for the rest of this turn",
+        "program": {"text": "psql \"$STAGING_URL\" -f migrations/0042_soft_deletes.sql", "language": "bash", "truncated": false, "spans": []}}},
+    {"role": "assistant", "text": "", "question": {"requestId": "fixture-question", "status": "pending", "questions": [
+        {"question": "Which fix should go first?", "header": "Order", "multiSelect": false, "options": [
+            {"label": "The migration (Recommended)", "description": "Nothing else lands until the column exists."},
+            {"label": "The repository filter", "description": "Only bites once rows are deleted."}]}]}}
+]"###

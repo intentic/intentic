@@ -1,0 +1,176 @@
+/// THE ROOM A BACKUP LEAVES.
+///
+/// Every backup or prune into a folder keeps a floor on the disk that folder is on:
+///
+/// - this computer's own disk (the one ic's home is on) keeps a tenth of itself free, 15 GiB at least: its sandboxes,
+///   Docker and its owner need it more than a backup does;
+/// - another drive keeps 1 GiB, so restic stops on a clean line rather than at the last byte of a USB disk.
+///
+/// A run is not started within [[START_MARGIN]] of the floor, and a running one is read every [[EVERY]] and stopped when
+/// it comes down to it; what it wrote, which no snapshot holds, is then cleared. Inside WSL the distro's own disk is a
+/// sparse virtual disk on a Windows drive that reports room the drive does not have, and the virtual disk only ever
+/// grows, so a folder on it is measured on that drive. A remote repository's room is its host's to keep.
+namespace ic.sandbox.backup_room
+
+const GIB: u64 = 1024 * 1024 * 1024
+
+/// This computer's own disk keeps this share of itself free, in percent...
+const OWN_SHARE_PERCENT: u64 = 10
+/// ...and never less than this.
+const OWN_MIN: u64 = 15 * GIB
+/// Another drive keeps only enough for restic to stop cleanly.
+const DRIVE_MIN: u64 = GIB
+/// A run that would stop at the floor almost at once is not started.
+const START_MARGIN: u64 = GIB
+/// How often a running backup's disk is read: restic writes a fast disk at hundreds of MB a second, so a run may pass
+/// the floor by about this much of it before it is stopped.
+const EVERY: std.time.Duration = std.time.seconds(2)
+
+/// The disk a folder's bytes land on: where it is mounted, and its free and whole size in bytes.
+@derive(Eq, Show)
+pub struct Room {
+    place: str
+    free: u64
+    total: u64
+}
+
+/// The least a backup leaves free on a disk of `total` bytes.
+fn floor_for(total: u64, own: bool) -> u64 {
+    if own { std.num.max<u64>(total / 100 * OWN_SHARE_PERCENT, OWN_MIN) } else { DRIVE_MIN }
+}
+
+/// Why a backup should not start on `room`, if it should not: it is already within [[START_MARGIN]] of `floor`.
+fn short_before(room: Room, floor: u64, own: bool) -> Option<str> {
+    if room.free >= std.u64.saturating_add(floor, START_MARGIN) { return .None }
+    let whose = if own { " (a tenth of this computer's disk, kept for its sandboxes and its owner)" } else { "" }
+    .Some("${room.place} has ${ic.util.human_bytes(room.free)} free, and a backup leaves at least ${ic.util.human_bytes(floor)} there$whose")
+}
+
+/// `df -Pk`'s data line read: its size and room in KiB, made bytes, and its mount point.
+fn parse_df(said: str) -> Option<Room> {
+    let lines = said.lines()
+    let fields = std.text.split_whitespace(lines.get_view(1)?)
+    if fields.len() < 6 { return .None }
+    let total: Option<u64> = try fields[1].parse_u64()
+    let free: Option<u64> = try fields[3].parse_u64()
+    .Some(Room {
+        place: std.text.join(fields.slice(5, fields.len()), " "),
+        free: std.u64.saturating_mul(free?, 1024),
+        total: std.u64.saturating_mul(total?, 1024),
+    })
+}
+
+/// Where `path`'s room is read: the path itself, or inside WSL, for a path on the distro's own virtual disk, the Windows
+/// drive that disk is kept on.
+fn measured_at(path: str, wsl: bool, windows_drive: str) -> str {
+    if wsl && !path.starts_with("/mnt/") { windows_drive.clone() } else { path.clone() }
+}
+
+/// The nearest folder at or above `path` that exists: a repository made on the first run is measured where it will be.
+fn existing(path: str) -> Option<str> needs { std.sys.Fs } {
+    let at = path.clone()
+    while !ic.files.is_dir(at) {
+        let above = ic.files.parent(at)?
+        if above.len() == 0 || above == at { return .None }
+        at = above
+    }
+    .Some(at)
+}
+
+const WINDOWS_DRIVE: str = "/mnt/c"
+
+/// The room under `path`. `.None` when the disk does not say.
+fn room_of(path: str) -> Option<Room> needs { bounded.Programs, ic.win.Files, std.sys.Fs } {
+    let at = existing(path)?
+    if std.os.target() is .Windows {
+        let room = ic.win.drive_room(at)?
+        return .Some(Room { place: root_of(at), free: room.available, total: room.total })
+    }
+    let wsl = ic.sandbox.connect.inside_wsl() && ic.files.is_dir(WINDOWS_DRIVE)
+    let df = bounded.cmd("df", ["-Pk", measured_at(at, wsl, WINDOWS_DRIVE)])
+    let ran: bounded.Captured = (try bounded.Programs.capture(df, std.time.seconds(10))).ok()?
+    if ran.success() { parse_df(ran.stdout) } else { .None }
+}
+
+/// The root of the drive a Windows path is on, `C:\` or `\\host\share\`.
+fn root_of(path: str) -> str {
+    let at = path.clone()
+    while true {
+        let .Some(above) = ic.files.parent(at) else { break }
+        if above.len() == 0 || above == at { break }
+        at = above
+    }
+    if at.ends_with("\\") { at } else { "$at\\" }
+}
+
+/// The room under a folder, the floor a backup keeps there, and whether it is this computer's own disk.
+@derive(Eq, Show)
+struct Floor {
+    room: Room
+    floor: u64
+    own: bool
+}
+
+/// `.None` when the disk does not say: then nothing is refused or watched.
+fn floor_of(folder: str, home: str) -> Option<Floor> needs { bounded.Programs, ic.win.Files, std.sys.Fs } {
+    let room = room_of(folder)?
+    let own = if room_of(home) is .Some(ours) { ours.place == room.place } else { false }
+    let floor = floor_for(room.total, own)
+    .Some(Floor { room, floor, own })
+}
+
+/// Why a backup into `folder` should not start now, if it should not.
+pub fn short_now(folder: str) -> Option<str> needs { bounded.Programs, ic.win.Files, std.sys.Env, std.sys.Fs } {
+    let at = floor_of(folder, ic.logfile.intentic_home())?
+    short_before(at.room, at.floor, at.own)
+}
+
+/// What stopped a watched run: the place and the floor it came down to.
+@derive(Eq, Show)
+pub struct Tripped {
+    place: str
+    floor: u64
+}
+
+/// Runs `work`, whose container `worker` writes into `folder`, with that folder's disk watched beside it: the worker is
+/// removed when the disk comes down to the floor, which is then what the second value says. A disk that does not say how
+/// much room it has is not watched.
+pub fn watched<T>(worker: str, folder: str, work: () -> T) -> (T, Option<Tripped>)
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Fs, std.tasks.Tasks }
+{
+    watched_each(EVERY, worker, folder, { => work() })
+}
+
+priv fn watched_each<T>(every: std.time.Duration, worker: str, folder: str, work: () -> T) -> (T, Option<Tripped>)
+    needs { ic.docker.Cli, ic.win.Files, std.sys.Fs, std.tasks.Tasks }
+{
+    let .Some(at) = floor_of(folder, ic.logfile.intentic_home()) else { return (work(), .None) }
+    let vars = std.sys.Env.snapshot()
+    let stop = std.sync.WaitFlag.new()
+    let (done, tripped) = scope {
+        let guard = fork { came_down(vars, worker, folder, at.floor, every, stop) }
+        let done = work()
+        stop.notify_all()
+        (done, std.tasks.Task.join_ok(move guard))
+    }
+    std.sync.WaitFlag.close(move stop)
+    (done, if tripped { .Some(Tripped { place: at.room.place.clone(), floor: at.floor }) } else { .None })
+}
+
+/// Reads the disk until `stop`; true when it came down to `floor` and the worker was removed for it.
+fn came_down(
+    vars: std.sys.EnvMap,
+    worker: str,
+    folder: str,
+    floor: u64,
+    every: std.time.Duration,
+    stop: std.sync.WaitFlag,
+) -> bool needs { ic.docker.Reach, ic.win.Files, std.sys.Fs } {
+    while ic.util.next_beat(stop, every) {
+        if room_of(folder) is .Some(room) && room.free < floor {
+            provide { std.sys.Env.Fixed(vars.clone()) } { ic.docker.quiet(["rm", "-f", "$worker"]) }
+            return true
+        }
+    }
+    false
+}

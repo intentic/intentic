@@ -1,0 +1,87 @@
+namespace cast.nvenc
+
+priv fn fault(step: i32, code: i32, why: str) -> RawFault {
+    let f: RawFault = no_fault()
+    f.step = step
+    f.code = code
+    let bytes: [u8] = why
+    for i in 0..bytes.len() { f.why[i] = bytes[i] }
+    f
+}
+
+test "a machine without the driver is told so" {
+    // The real shim. Where libnvidia-encode is missing, opening fails with words.
+    provide { Native, Driver.Live, std.sys.SystemFs, cast.encoder.Encoders.Nothing, Encoder(DEFAULTS), std.Log.Null } {
+        let refused: str = why((try cast.encoder.Encoders.open(.Nvenc, SMALL)).err())
+        assert !refused.contains("not found") || refused.starts_with("libnvidia-encode.so.1 not found (")
+        assert (refused == "it did not fail") == (Device.name() is .Some(_))
+    }
+}
+
+test "the shim asks for the api its header describes" {
+    provide { Native } { assert Native.api_version() == ((12 << 4) | 1) }
+}
+
+test "the shim refuses what is no session" {
+    provide { Native, Driver.Live, std.sys.SystemFs } {
+        assert why((try Driver.headers(0)).err()) == "nvEncGetSequenceParams: invalid parameter (8)"
+        assert (try Driver.upload(0, [], NOWHERE)).is_err() && (try Driver.encode(0, FIRST)).is_err()
+        let nothing: Vec<u8> = []
+        assert (try Driver.take(0, mut nothing)).is_err() && (try Driver.rate(0, NO_RATE)).is_err()
+        assert (try Driver.open(Gpu { handle: 0, name: "" }, Setup { width: 0, height: 0, fps: 0, preset: 0 }, NO_RATE)).is_err()
+        Driver.close(0)
+    }
+}
+
+priv const NOWHERE: Planes = Planes { y: 0, u: 0, v: 0, stride_y: 0, stride_uv: 0 }
+priv const FIRST: Shot = Shot { timestamp: 0, frame: 0, idr: 1 }
+priv const NO_RATE: RateControl = RateControl {
+    average_bps: 0, max_bps: 0, buffer_bits: 0, target_quality: 0, floor_qp: 0, floor_intra_qp: 0,
+}
+
+test "what loading the driver says when it fails" {
+    provide { std.sys.MemFs() } {
+        let gone: str = "libcuda.so.1: cannot open shared object file: No such file or directory"
+        assert load_refusal(fault(6, 0, gone), 0, 0xc1) == "libcuda.so.1 not found (${gone})"
+        assert load_refusal(fault(1, 0, "no"), 0, 0xc1) == "libnvidia-encode.so.1 not found (no)"
+        assert load_refusal(fault(2, 0, "undefined symbol: cuInit"), 0, 0xc1) == "undefined symbol: cuInit"
+        assert load_refusal(fault(3, 20, ""), 0, 0xc1) == "NvEncodeAPIGetMaxSupportedVersion: generic error (20)"
+        assert load_refusal(fault(4, 0xb0, ""), 0, 0xc1)
+            == "the driver's NVENC is API 11.0, castd needs 12.1: update the NVIDIA driver"
+        assert load_refusal(fault(5, 15, ""), 0, 0xc1) == "NvEncodeAPICreateInstance: invalid struct version (15)"
+        assert load_refusal(fault(7, 100, ""), 0, 0xc1) == "cuInit failed (100): no usable NVIDIA GPU"
+        assert load_refusal(fault(8, 101, ""), -3, 0xc1) == "cuDeviceGet(-3) failed (101)"
+        assert load_refusal(fault(9, 2, ""), 0, 0xc1) == "cuCtxCreate failed (2)"
+    }
+}
+
+test "a library WSL has where the loader does not look is said to be there" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all(WSL_LIBS)?
+        std.sys.Fs.write("${WSL_LIBS}/libcuda.so.1", [])?
+        assert load_refusal(fault(6, 0, "no"), 0, 0xc1)
+            == "libcuda.so.1 not found (no): it is in /usr/lib/wsl/lib, which LD_LIBRARY_PATH must name"
+        assert load_refusal(fault(1, 0, "no"), 0, 0xc1) == "libnvidia-encode.so.1 not found (no)"
+    }
+}
+
+test "what an NVENC call says when it fails" {
+    assert refusal(10, 18) == "nvEncOpenEncodeSessionEx: encoder busy (no free session: a GeForce allows a few at once) (18)"
+    assert refusal(20, 99) == "nvEncEncodePicture: error (99)"
+    assert refusal(16, ABSENT) == "the driver's NVENC has no nvEncReconfigureEncoder"
+    assert refusal(17, 0) == "nvenc: the picture is smaller than the encoder"
+}
+
+test "wsl's libraries go behind what the loader is told already" {
+    assert path_of("") == .Some("/usr/lib/wsl/lib")
+    assert path_of("/a:/b") == .Some("/a:/b:/usr/lib/wsl/lib")
+    assert path_of(":") == .Some("::/usr/lib/wsl/lib")
+    assert path_of("/usr/lib/wsl/lib") == .None
+    assert path_of("/a:/usr/lib/wsl/lib:/b") == .None && path_of("/a:/usr/lib/wsl/lib") == .None
+    assert path_of("/usr/lib/wsl/lib64") == .Some("/usr/lib/wsl/lib64:/usr/lib/wsl/lib")
+}
+
+priv fn path_of(current: str) -> Option<str> {
+    let .Some(path) = path_with_wsl_libs(current) else { return .None }
+    (try path.into_str()).ok()
+}

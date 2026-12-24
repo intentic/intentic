@@ -1,0 +1,48 @@
+namespace ic.engine.wsl_errors
+
+test "winsock out of buffers is named with its way out in any language" {
+    let (problem, fix) = known("Kod błędu: Wsl/Service/0x80072747").get()?
+    assert problem.contains("WSAENOBUFS")
+    assert fix.contains("netsh winsock reset") && fix.contains("restart")
+    assert known("Error code: Wsl/Service/0X80072747") is .Some(_)
+    assert known("failed to start daemon: x") is .None
+}
+
+test "stuck vhdx attachments are recognized whatever language wsl speaks" {
+    for said in [
+        "getpwnam(root) failed 5",
+        "getpwuid(0) failed 5",
+        "CreateProcessParseCommon: ... failed 5",
+        "I/O error, dev sdd, sector 12 op 0x0:(READ)",
+        "/dev/sdd: Can't open blockdev",
+        "I/O error, dev sdg, sector 259080 op 0x0:(READ)",
+        "UtilMount:1863: mount(/dev/sde, /distro, ext4, 0x0, discard) failed 6",
+        "Wsl/Service/CreateInstance/E_FAIL",
+        "Kod błędu: Wsl/Service/CreateInstance/E_FAIL",
+    ] {
+        assert broken_disk_attachment(said)
+        assert needs_reattaching(said)
+    }
+    for said in [
+        "Wsl/Service/WSAETIMEDOUT",
+        "getpwnam(root) failed 2",
+        "CreateProcessParseCommon: failed 2",
+        "mount(/dev/sde, /distro) failed 5",
+        "",
+    ] {
+        assert !broken_disk_attachment(said)
+    }
+}
+
+test "a disk that can only be read is attached again by the same restart" {
+    let said = read_only_disk_message()
+    assert said.contains("ic engine restart --wsl")
+    assert needs_reattaching(said)
+    assert !needs_reattaching("failed to start daemon: x")
+}
+
+test "recovery requires at least five gib of drive space" {
+    assert !enough_recovery_space(.None)
+    assert !enough_recovery_space(.Some(MIN_RECOVERY_FREE_BYTES - 1))
+    assert enough_recovery_space(.Some(MIN_RECOVERY_FREE_BYTES))
+}

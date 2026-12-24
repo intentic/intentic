@@ -1,0 +1,87 @@
+namespace netd.uplinks
+
+test "a digest is the hex sha256 Node computes" {
+    // `printf token | sha256sum`
+    provide { awslc.Native } { assert digest_of("token") == "3c469e9d6c5875d37a43f353d4f88e61fcf812c66eee3457465a40b0da4153e0" }
+}
+
+priv fn headers(pairs: Vec<(str, str)>) -> reactor.http1.Headers {
+    let held: reactor.http1.Headers = reactor.http1.Headers.new()
+    for (name, value) in pairs { held.append(name, value) }
+    held
+}
+
+test "only a bearer token is read" {
+    assert bearer(headers([])) is .None
+    assert bearer(headers([("authorization", "Bearer abc")])) == .Some("abc")
+    assert bearer(headers([("authorization", "bearer  abc ")])) == .Some("abc")
+    for bad in ["Basic abc", "Bearer ", "Bearer", "", "abc"] { assert bearer(headers([("authorization", bad.clone())])) is .None }
+}
+
+/// Whose a dial is, or the status it is refused with.
+priv fn admitted(uplinks: Uplinks, token: Option<str>, header: str, named: Option<str>) -> Result<str, u16> needs { awslc.Native, std.Log } {
+    let sent: Vec<(str, str)> = []
+    if token is .Some(text) { sent.push(("authorization", "Bearer $text")) }
+    if named is .Some(name) { sent.push((header.clone(), name.clone())) }
+    let answer: Result<str, netd.answer.Answer> = uplinks.admit(headers(sent))
+    match move answer {
+        .Ok(name) => .Ok(name),
+        .Err(refusal) => .Err(refusal.status),
+    }
+}
+
+// Two registries, two sets of names and tokens: a device's token is nothing to the runners' registry, and a runner's dial names itself
+// in its own header.
+test "a runner is admitted only by the runners' registry" {
+    provide { std.sys.Host, std.Log.Null, reactor.Native, awslc.Native, awslc.tls.Native, netd.native.Native } {
+        let l: reactor.Loop<netd.who.Who, netd.who.Told> = reactor.Loop.open<netd.who.Who, netd.who.Told>(reactor.Config {})?
+        defer l.shut()
+        let devices: Uplinks = Uplinks.new(.Device, "/nowhere")
+        let runners: Uplinks = Uplinks.new(.Runner, "")
+        devices.register(mut l, "rog", digest_of("device-token"))
+        runners.register(mut l, "r1", digest_of("runner-token"))
+        assert admitted(runners, .Some("runner-token"), browser_wire.RUNNER_HEADER, .Some("r1")) == .Ok("r1")
+        assert admitted(runners, .Some("device-token"), browser_wire.RUNNER_HEADER, .Some("rog")) == .Err(401)
+        assert admitted(devices, .Some("runner-token"), browser_wire.DEVICE_HEADER, .Some("r1")) == .Err(401)
+        assert admitted(runners, .Some("runner-token"), browser_wire.RUNNER_HEADER, .Some("r2")) == .Err(403)
+        assert runners.take_news()
+        assert runners.report() == .RunnerUplinks { uplinks: [netd_wire.RunnerUplinkState { runner: "r1", connected: false }] }
+    }
+}
+
+test "Node hears every registration whole, and a repeat changes nothing" {
+    provide { std.sys.Host, std.Log.Null, reactor.Native, awslc.Native, awslc.tls.Native, netd.native.Native } {
+        let l: reactor.Loop<netd.who.Who, netd.who.Told> = reactor.Loop.open<netd.who.Who, netd.who.Told>(reactor.Config {})?
+        defer l.shut()
+        let devices: Uplinks = Uplinks.new(.Device, "/nowhere")
+        let (rog, omen): (netd_wire.DeviceUplinkState, netd_wire.DeviceUplinkState) = (netd_wire.DeviceUplinkState { device: "rog", connected: false }, netd_wire.DeviceUplinkState { device: "omen", connected: false })
+        assert !devices.take_news()
+        devices.register(mut l, "rog", digest_of("one"))
+        assert devices.take_news() && devices.report() == .DeviceUplinks { uplinks: [rog.clone()] }
+        devices.register(mut l, "omen", digest_of("two"))
+        assert devices.take_news() && devices.report() == .DeviceUplinks { uplinks: [omen.clone(), rog.clone()] }
+        devices.register(mut l, "rog", digest_of("one"))
+        devices.register(mut l, "bad name", digest_of("three"))
+        devices.register(mut l, "short", "abc")
+        assert !devices.take_news()
+        devices.withdraw(mut l, "omen")
+        assert devices.take_news() && devices.report() == .DeviceUplinks { uplinks: [rog.clone()] }
+        devices.withdraw(mut l, "never")
+        assert !devices.take_news()
+    }
+}
+
+test "a dial is admitted by its token and refused for naming another device" {
+    provide { std.sys.Host, std.Log.Null, reactor.Native, awslc.Native, awslc.tls.Native, netd.native.Native } {
+        let l: reactor.Loop<netd.who.Who, netd.who.Told> = reactor.Loop.open<netd.who.Who, netd.who.Told>(reactor.Config {})?
+        defer l.shut()
+        let devices: Uplinks = Uplinks.new(.Device, "/nowhere")
+        devices.register(mut l, "rog", digest_of("rog-token"))
+        let header: str = browser_wire.DEVICE_HEADER
+        assert admitted(devices, .Some("rog-token"), header, .Some("rog")) == .Ok("rog")
+        assert admitted(devices, .Some("rog-token"), header, .None) == .Ok("rog")
+        assert admitted(devices, .Some("rog-token"), header, .Some("omen")) == .Err(403)
+        assert admitted(devices, .Some("guess"), header, .Some("rog")) == .Err(401)
+        assert admitted(devices, .None, header, .Some("rog")) == .Err(401)
+    }
+}

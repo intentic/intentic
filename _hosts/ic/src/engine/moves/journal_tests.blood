@@ -1,0 +1,163 @@
+namespace ic.engine.moves
+
+test "the journal reads what an older ic wrote and keeps what a newer one adds" {
+    let old = jsonx.decode<Journal>(r#"{"moving":{"pid":7,"to":"intentic","started":1,"heartbeat":2}}"#)?
+    assert old.moving.get()?.progress == .None
+    assert old.moved == []
+    let text = r#"{"moving":{"pid":7,"to":"intentic","started":1,"heartbeat":2,"from":"docker-desktop","progress":[{"slug":"a","renamed":[["x","x.moved"]],"running":["x"],"committed":[],"createdVolumes":["v"],"createdContainers":[],"volumes":["v"]}]},"moved":[],"made":[{"slug":"a","on":"intentic","name":"v","container":false}]}"#
+    let read = jsonx.decode<Journal>(text)?
+    assert read.moving.clone().get()?.progress.get()?[0].renamed == [("x", "x.moved")]
+    assert jsonx.encode(read) == text
+}
+
+test "a journal from before what a move made was written down still reads, and one with none writes none" {
+    let journal = jsonx.decode<Journal>(r#"{"moving":null,"moved":[]}"#)?
+    assert journal.made == []
+    assert !jsonx.encode(journal).contains("made")
+}
+
+test "the journal round trips with the names the desktop app reads" {
+    let journal = Journal {
+        moving: .Some(moving(7, 2)),
+        moved: [moved("a", 1, 2)],
+        made: [made("a", "intentic-history-a", false)],
+    }
+    let text = jsonx.encode(journal)
+    assert text.contains("\"removeAfter\"")
+    assert jsonx.decode<Journal>(text)? == journal
+}
+
+/// One sandbox moved from Docker Desktop to our engine.
+fn moved(slug: str, at: u64, remove_after: u64) -> Moved {
+    Moved {
+        slug: slug.clone(),
+        from: "dockerDesktop",
+        to: "intentic",
+        at,
+        containers: ["intentic-sandbox-$slug.moved"],
+        volumes: ["intentic-workspace-$slug"],
+        remove_after,
+    }
+}
+
+/// An entry as this ic writes one, with nothing done yet.
+fn moving(pid: u32, heartbeat: u64) -> Moving {
+    Moving {
+        pid,
+        to: "intentic",
+        started: 0,
+        heartbeat,
+        from: .Some("dockerDesktop"),
+        log: .Some("C:\\Users\\x\\.intentic\\logs\\move-1.log"),
+        progress: .Some([]),
+    }
+}
+
+fn made(slug: str, name: str, container: bool) -> Made {
+    Made { slug: slug.clone(), on: "intentic", name: name.clone(), container }
+}
+
+/// This account's folders on the test's own files, and no journal in them.
+fn at_home() needs { std.sys.Env.TestControl } {
+    ic.fake.home("/home/ada")
+}
+
+/// Everything the journal's tests touch.
+bundle Kept = { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Test }
+
+test "a copy is kept until its days are over or it is removed" {
+    provide { Kept } {
+        at_home()
+        assert kept_copies() == []
+        let now = ic.util.now_ms()
+        update_journal({ mut journal =>
+            journal.moved = [moved("due", 1, now), moved("kept", 1, now + 1), Moved { removed: true, ..moved("gone", 1, now + 1) }]
+        })?
+        assert kept_copies() == ["intentic-sandbox-kept.moved"]
+    }
+}
+
+test "what a cut off move made is known by its slug, engine and name" {
+    let journal = Journal { made: [made("e695", "intentic-history-e695", false)] }
+    assert made_by_a_move(journal, "e695", "intentic", "intentic-history-e695")
+    assert !made_by_a_move(journal, "e695", "dockerDesktop", "intentic-history-e695")
+    assert !made_by_a_move(journal, "other", "intentic", "intentic-history-e695")
+    assert !made_by_a_move(journal, "e695", "intentic", "intentic-workspace-e695")
+}
+
+test "an undo forgets only what it removed, and a finished move all it made" {
+    let journal = Journal {
+        made: [
+            made("a", "intentic-history-a", false),
+            made("a", "intentic-workspace-a", false),
+            made("a", "intentic-sandbox-a", true),
+            made("b", "intentic-history-b", false),
+        ],
+    }
+    forget_made(mut journal, "a", "intentic", .Some(["intentic-workspace-a", "intentic-sandbox-a"]))
+    assert [one.name.clone() for one in journal.made] == ["intentic-history-a", "intentic-history-b"]
+    forget_made(mut journal, "a", "dockerDesktop", .None)
+    assert journal.made.len() == 2
+    forget_made(mut journal, "a", "intentic", .None)
+    assert [one.name.clone() for one in journal.made] == ["intentic-history-b"]
+}
+
+test "a thing made twice stands in the journal once" {
+    provide { Kept } {
+        at_home()
+        note_made("a", .Intentic, "intentic-history-a", false)?
+        note_made("a", .Intentic, "intentic-history-a", false)?
+        assert load_journal().made == [made("a", "intentic-history-a", false)]
+    }
+}
+
+test "a move writes what it did into its entry, one record for each sandbox, and says that it lives" {
+    provide { Kept } {
+        at_home()
+        update_journal({ mut journal => journal.moving = .Some(moving(7, 0)) })?
+        std.sys.Clock.sleep(std.time.seconds(5))
+        let first = Carried { slug: "a", running: ["intentic-sandbox-a"] }
+        keep_progress(first)?
+        keep_progress(Carried { slug: "b" })?
+        // A later step of the same sandbox takes the place of its record.
+        first.created_volumes.push("intentic-workspace-a")
+        keep_progress(first)?
+        let entry = load_journal().moving.get()?
+        assert entry.progress == .Some([first, Carried { slug: "b" }])
+        assert entry.heartbeat == ic.util.now_ms()
+        std.sys.Clock.sleep(std.time.seconds(5))
+        heartbeat()
+        assert load_journal().moving.get()?.heartbeat == ic.util.now_ms()
+    }
+}
+
+test "a journal that cannot be read is not written over" {
+    provide { Kept } {
+        at_home()
+        let path = ic.files.join(ic_client.engine.dir().get()?, "moves.json")
+        std.sys.Fs.make_dir_all(path)?
+        let refused = try note_made("a", .Intentic, "v", false)
+        assert refused is .Err(e) && e.said.starts_with("could not read $path: ")
+    }
+}
+
+test "changes from two sides at once are both kept" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let total = ic.files.with_scratch({ dir => count_from_two(ic.files.join(dir, "counted")) })
+        assert total == .Some(16)
+    }
+}
+
+/// Adds one to the number in a file, eight times on each of two tasks.
+priv fn count_from_two(path: str) -> u64 needs { std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    scope {
+        let beside = fork { add_eight(path) }
+        add_eight(path)
+        std.tasks.Task.join_ok(move beside)
+    }
+    ic.util.number(ic.files.text(path) ?? "") ?? 0
+}
+
+priv fn add_eight(path: str) needs { std.sys.Clock, std.sys.Fs } {
+    for _ in 0..8 { let _ = try change_file(path, { kept => "${(ic.util.number(kept) ?? 0) + 1}" }) }
+}

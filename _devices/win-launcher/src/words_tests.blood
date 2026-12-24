@@ -1,0 +1,36 @@
+namespace launcher
+
+/// A command line as the tests write it.
+priv fn words(parts: [str]) -> Vec<std.bytes.Bytes> {
+    let out: Vec<std.bytes.Bytes> = []
+    for part in parts {
+        let word = std.bytes.Bytes.new()
+        word.push_str(part)
+        out.push(word)
+    }
+    out
+}
+
+/// Whether `given` is exactly these words.
+priv fn are(given: Vec<std.bytes.Bytes>, parts: [str]) -> bool {
+    if given.len() != parts.len() { return false }
+    for i in 0..parts.len() {
+        if !is_word(given[i], parts[i]) { return false }
+    }
+    true
+}
+
+// `ED A0 80` is how WTF-8 writes half of a surrogate pair, which a Windows file name may hold.
+test "a word that is not text reaches Win32 unchanged and a message as one replacement character" {
+    let word = std.bytes.Bytes.from_vec(b"a\xED\xA0\x80")
+    let units: Vec<u16> = [0x61, 0xD800]
+    assert wide(word) == units
+    assert shown(word) == "a\u{FFFD}"
+}
+
+test "text beyond ASCII reads the same as a word, as UTF-16 and in a message" {
+    let word = words(["żółć 🎉"])[0]
+    assert shown(word) == "żółć 🎉"
+    assert std.utf16.utf16_to_utf8_lossy(wide(word)) == "żółć 🎉"
+    assert is_word(word, "żółć 🎉") && !is_word(word, "żółć")
+}

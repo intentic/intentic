@@ -136,7 +136,7 @@ const until = async (condition: () => boolean): Promise<void> => {
 
 const REQUEST = { host: `sandbox-abcdef012345.sbx.test`, path: `/system/terminal`, query: `ticket=t&session=main` };
 
-// netd's deflated pane bytes (netd term/deflate.rs): one raw deflate stream for the socket, each message its unpacked
+// netd's deflated pane bytes (netd term/mod.blood): one raw deflate stream for the socket, each message its unpacked
 // length (4 bytes, big-endian) then the stream's bytes through a sync flush.
 const deflating = (): ((raw: string) => Promise<Uint8Array>) => {
     const stream = createDeflateRaw();

@@ -173,8 +173,8 @@ build_server() {
         cp "$REPO/_hosts/ic/dist-bin/ic-linux-$ARCH" "$HERE/bin/ic"
     else
         echo "build.sh: building ic from source (no --ic and no _hosts/ic/dist-bin/ic-linux-$ARCH)"
-        cargo build --release --manifest-path "$REPO/_hosts/ic/Cargo.toml"
-        cp "${CARGO_TARGET_DIR:-$REPO/_hosts/ic/target}/release/ic" "$HERE/bin/ic"
+        bash "$REPO/_tools/scripts/build/build-ic.sh" "linux-${ARCH/amd64/x64}"
+        cp "$REPO/_hosts/ic/dist-bin/ic-linux-$ARCH" "$HERE/bin/ic"
     fi
     chmod 0755 "$HERE/bin/ic"
     local built

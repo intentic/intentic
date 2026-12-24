@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::stream::{Incoming, Tally};
 use super::wire::{Kind, Session};
-use super::{delta, same_sandbox, say, Manifest, Plan};
+use super::{delta, quoted, refuse_unplanned, same_sandbox, say, Manifest, Plan};
 use crate::util::{bail, Fail, Result};
 
 /* THE TARGET'S READING OF THE STREAM, cold or warm (mod.rs "THE WARM MOVE"). The records and their order are checked
@@ -112,6 +112,7 @@ pub fn take<H: Hands>(
                     if let Some(reason) = same_sandbox(plan, &arrived.plan) {
                         bail!("{reason}");
                     }
+                    refuse_unplanned(plan, &arrived.inspect)?;
                     match mode {
                         None => {
                             let first = if arrived.warm.is_some() {
@@ -138,6 +139,7 @@ pub fn take<H: Hands>(
                     }
                     manifest = Some(arrived);
                 }
+                Kind::Key if manifest.is_none() => bail!("the stream is out of order."),
                 Kind::Key => match payload.split_first() {
                     Some((1, key)) => at_rest_key = Some(key.to_vec()),
                     Some((2, key)) => backup_key = Some(key.to_vec()),
@@ -153,7 +155,10 @@ pub fn take<H: Hands>(
                     open = Some(match begin["kind"].as_str() {
                         Some("volume") => {
                             let Some(volume) = planned(&name) else {
-                                bail!("the stream carries a volume ({name}) the plan never named.");
+                                bail!(
+                                    "the stream carries a volume ({}) the plan never named.",
+                                    quoted(&name, 200)
+                                );
                             };
                             if here.contains(&name) {
                                 bail!("the stream copies {name} whole a second time.");
@@ -174,7 +179,10 @@ pub fn take<H: Hands>(
                         }
                         Some(kind @ ("remove" | "delta")) if warm => {
                             let Some(volume) = planned(&name) else {
-                                bail!("the stream carries a volume ({name}) the plan never named.");
+                                bail!(
+                                    "the stream carries a volume ({}) the plan never named.",
+                                    quoted(&name, 200)
+                                );
                             };
                             if !here.contains(&name) {
                                 bail!("the stream sends changes to {name} before the volume.");
@@ -200,7 +208,10 @@ pub fn take<H: Hands>(
                             into: Incoming::start(hands.image_loader())?,
                             name,
                         },
-                        _ => bail!("the stream carries something this ic does not know ({begin})."),
+                        _ => bail!(
+                            "the stream carries something this ic does not know ({}).",
+                            quoted(&begin.to_string(), 200)
+                        ),
                     });
                 }
                 Kind::Data => match open.as_mut() {

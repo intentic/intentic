@@ -1,0 +1,507 @@
+/// What each row draws: its text with each glyph's placeholder as a diamond, so a line reads the way it is drawn.
+namespace mobile.conversation
+
+priv fn read_row(json: str) -> mobile.wire.TranscriptRow fails { jsonx.Bad } { jsonx.decode<mobile.wire.TranscriptRow>(json)? }
+
+priv fn shown(drawn: Drawn) -> str { drawn.rendered.text.replace("\u{FFFC}", "◇") }
+
+priv fn pressing(parts: [u32]) -> Pressed {
+    let p: Pressed = Pressed {}
+    for part in parts { p.turn(part) }
+    p
+}
+
+/// Row `index` drawn among `rows`, with `parts` pressed open.
+priv fn drawn_among(rows: [mobile.wire.TranscriptRow], index: u64, parts: [u32]) -> Drawn needs { mobile.syntax.Colours } {
+    render(rows[index], context_of(rows, index, pressing(parts), .None, Settings {}))
+}
+
+priv fn alone(row: mobile.wire.TranscriptRow) -> Drawn needs { mobile.syntax.Colours } { drawn_among([row.clone()], 0, []) }
+
+/// What the spans of `kind` cover, with their arguments.
+priv fn spans_of(drawn: Drawn, kind: i32) -> Vec<(str, i32)> {
+    let r: view mobile.render.Rendered = drawn.rendered
+    let found: Vec<(str, i32)> = []
+    for i in 0..r.spans.len() / 4 {
+        if r.spans[i * 4 + 2] != kind { continue }
+        let (from, to): (u64, u64) = (mobile.render.byte_of(r.text, r.spans[i * 4]), mobile.render.byte_of(r.text, r.spans[i * 4 + 1]))
+        found.push(("${r.text[from..to]}".replace("\u{FFFC}", "◇"), r.spans[i * 4 + 3]))
+    }
+    found
+}
+
+priv fn covered(drawn: Drawn, kind: i32) -> Vec<str> {
+    let out: Vec<str> = []
+    for (text, _) in spans_of(drawn, kind) { out.push(text.clone()) }
+    out
+}
+
+/// The presses of a row, as (what they cover, action, value).
+priv fn presses(drawn: Drawn) -> Vec<(str, i32, i32)> {
+    let out: Vec<(str, i32, i32)> = []
+    for (text, arg) in spans_of(drawn, mobile.render.SPAN_PRESS) { out.push((text.clone(), arg >> 16, arg & 0xffff)) }
+    out
+}
+
+priv fn has_press(drawn: Drawn, text: Option<str>, action: i32, value: i32) -> bool {
+    for (covers, a, v) in presses(drawn) {
+        if a == action && v == value && (text is .None || text == .Some(covers.clone())) { return true }
+    }
+    false
+}
+
+/// The context of a row alone with its steps open and the call `n` too.
+priv fn call_open(row: mobile.wire.TranscriptRow, n: u32) -> Context {
+    let pressed: Pressed = pressing([PART_STEPS])
+    if key_at((row.tools ?? [])[..], n) is .Some(key) { pressed.turn_key(key) }
+    Context { pressed }
+}
+
+test "draws a prompt with its files, its time and a fold past a screenful" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let prompt: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"line 1\\nline 2\\nline 3\\nline 4\\nline 5\\nline 6\\nline 7\\nline 8\\nline 9\\nline 10\\nline 11\\nline 12\\nline 13\\nline 14\\nline 15\\nline 16\\nline 17\\nline 18\\nline 19\\nline 20\",\"sentAt\":1760870700000,\"attachments\":[\"uploads/shot.png\",\"uploads/notes.txt\"]}")?
+            let drawn: Drawn = alone(prompt)
+            assert drawn.kind == KIND_USER
+            let text: str = shown(drawn)
+            assert text.starts_with("◇ shot.png\n◇ notes.txt\nline 1\n")
+            // Cut at twelve lines.
+            assert text.contains("line 12 ◇") && !text.contains("line 13")
+            // 1760870700000 ms is 10:45 UTC.
+            assert text.ends_with("\n10:45")
+            assert drawn.rendered.targets == ["file:uploads/shot.png", "file:uploads/notes.txt"]
+            assert has_press(drawn, .Some("◇"), mobile.render.ACT_FOLD, PART_PROMPT.to_i32())
+            assert shown(drawn_among([prompt.clone()], 0, [PART_PROMPT])).contains("line 20 ◇")
+        }
+    }
+}
+
+test "folds thinking and steps under one line that opens to each call" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let answer: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"Done.\",\"thinking\":\"First idea.\\n\\nNow checking the schema\",\"tools\":[{\"id\":\"a\",\"name\":\"Grep\",\"category\":\"search\",\"status\":\"completed\",\"target\":\"softDelete\",\"content\":[{\"type\":\"text\",\"text\":\"a.ts:3:x\\nb.ts:9:y\\nc.ts:1:z\"}]},{\"id\":\"b\",\"name\":\"Bash\",\"category\":\"execute\",\"status\":\"failed\",\"target\":\"pnpm test\",\"exitCode\":2,\"content\":[{\"type\":\"text\",\"text\":\"1 failed\"}]}]}")?
+            let drawn: Drawn = alone(answer)
+            assert drawn.kind == KIND_ASSISTANT
+            assert shown(drawn) == "◇ Show thinking and 2 steps · 1 failed\n\nDone."
+            assert presses(drawn) == [("◇ Show thinking and 2 steps · 1 failed", mobile.render.ACT_FOLD, PART_STEPS.to_i32())]
+            let drawn: Drawn = drawn_among([answer.clone()], 0, [PART_STEPS])
+            let text: str = shown(drawn)
+            assert text.starts_with("◇ 2 steps · 1 failed\nFirst idea.\n\nNow checking the schema\n")
+            assert text.contains("◇ ◇ Grep  softDelete\t3 matches\n")
+            // A failed command opens by itself, to its command and what it printed.
+            assert text.contains("◇ ◇ pnpm test\texit 2\n$$ pnpm test\n\n1 failed\n")
+            assert text.contains("Always show steps")
+            assert covered(drawn, mobile.render.SPAN_END) == ["3 matches", "exit 2"]
+            assert covered(drawn, mobile.render.SPAN_OUTPUT) == ["$$ pnpm test\n\n1 failed"]
+            assert has_press(drawn, .Some("Always show steps"), mobile.render.ACT_STEPS, 1)
+            // The grep's row presses open (its part after the band's), the failed one too.
+            assert has_press(drawn, .None, mobile.render.ACT_FOLD, PART_TOOLS.to_i32())
+        }
+    }
+}
+
+test "shows every step when always show is on" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let answer: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"tools\":[{\"id\":\"t\",\"name\":\"Read\",\"category\":\"read\",\"status\":\"completed\",\"target\":\"a.ts\",\"content\":[{\"type\":\"text\",\"text\":\"one\\ntwo\"}]}]}")?
+            assert shown(render(answer, Context { settings: Settings { steps: true } })) == "◇ ◇ Read  a.ts\t2 lines\n◇ Fold steps"
+        }
+    }
+}
+
+test "groups a run of one call on one target" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let answer: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"tools\":[{\"id\":\"r1\",\"name\":\"Read\",\"category\":\"read\",\"status\":\"completed\",\"target\":\"a.ts\"},{\"id\":\"r2\",\"name\":\"Read\",\"category\":\"read\",\"status\":\"completed\",\"target\":\"a.ts\"},{\"id\":\"r3\",\"name\":\"Read\",\"category\":\"read\",\"status\":\"completed\",\"target\":\"a.ts\"}]}")?
+            let text: str = shown(drawn_among([answer.clone()], 0, [PART_STEPS]))
+            assert text.contains("◇ ◇ Read  a.ts\t×3\n")
+            // Its members stay folded.
+            assert !text.contains("◇ ◇ Read  a.ts\n")
+            // Pressed open (a call is opened by its id, which the press's number names), its members show under it.
+            let text: str = shown(render(answer, call_open(answer, 0)))
+            assert text.split_views("Read  a.ts").len() == 5
+        }
+    }
+}
+
+test "opens an edit to its diff" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let answer: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"tools\":[{\"id\":\"t\",\"name\":\"Edit\",\"category\":\"edit\",\"status\":\"completed\",\"target\":\"a.ts\",\"locations\":[{\"path\":\"src/a.ts\",\"line\":3}],\"content\":[{\"type\":\"diff\",\"path\":\"a.ts\",\"oldText\":\"keep\\nold\\nkeep2\",\"newText\":\"keep\\nnew\\nkeep2\"}]}]}")?
+            let drawn: Drawn = render(answer, call_open(answer, 0))
+            assert shown(drawn).contains("◇ ◇ Edit  a.ts\t+1 −1\n")
+            assert covered(drawn, mobile.render.SPAN_DIFF) == ["- old", "+ new"]
+            assert drawn.rendered.targets.contains("file:src/a.ts:3")
+        }
+    }
+}
+
+test "draws a subagent's call with the door to its chat" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let answer: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"tools\":[{\"id\":\"t\",\"name\":\"mcp__subagents__spawn\",\"category\":\"other\",\"status\":\"completed\",\"subagent\":{\"id\":\"cnv_child\",\"kind\":\"spawned\",\"status\":\"completed\",\"description\":\"Fix the tests\"}}]}")?
+            let drawn: Drawn = drawn_among([answer.clone()], 0, [PART_STEPS])
+            assert shown(drawn).contains("◇ Subagent  Fix the tests  ◇ Open chat\n")
+            assert drawn.rendered.targets.contains("agent:cnv_child")
+        }
+    }
+}
+
+test "draws a turn's checklist in full first and last, and what moved between" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let go: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"go\"}")?
+            let first: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"todos\":[{\"content\":\"Task 0\",\"status\":\"in_progress\",\"activeForm\":\"Doing 0\"},{\"content\":\"Task 1\",\"status\":\"pending\",\"activeForm\":\"Doing 1\"},{\"content\":\"Task 2\",\"status\":\"pending\",\"activeForm\":\"Doing 2\"}]}")?
+            let second: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"todos\":[{\"content\":\"Task 0\",\"status\":\"completed\",\"activeForm\":\"Doing 0\"},{\"content\":\"Task 1\",\"status\":\"in_progress\",\"activeForm\":\"Doing 1\"},{\"content\":\"Task 2\",\"status\":\"pending\",\"activeForm\":\"Doing 2\"}]}")?
+            let last: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"todos\":[{\"content\":\"Task 0\",\"status\":\"completed\",\"activeForm\":\"Doing 0\"},{\"content\":\"Task 1\",\"status\":\"completed\",\"activeForm\":\"Doing 1\"},{\"content\":\"Task 2\",\"status\":\"in_progress\",\"activeForm\":\"Doing 2\"}]}")?
+            let rows: Vec<mobile.wire.TranscriptRow> = [go, first, second.clone(), second, last]
+            let full: str = "◇ Task 0\n◇ Task 1\n◇ Task 2"
+            assert shown(drawn_among(rows[..], 1, [])) == full
+            let middle: Drawn = drawn_among(rows[..], 2, [])
+            assert shown(middle) == "◇ Task 0 ◇ ◇ Task 1\t0→1 of 3"
+            let icons: Vec<(i32, i32)> = []
+            for (_, arg) in spans_of(middle, mobile.render.SPAN_ICON) { icons.push((arg & 0xff, arg >> 8)) }
+            assert icons == [
+                (glyph.CHECK_CIRCLE, mobile.render.TONE_SUCCESS)
+                (glyph.ARROW_RIGHT, mobile.render.TONE_SUBTLE)
+                (glyph.CIRCLE_FILL, mobile.render.TONE_LINK)
+            ]
+            // Opened, the line shows the list as it stood.
+            assert shown(drawn_among(rows[..], 2, [PART_CHECKLIST])).ends_with("\n$full")
+            // A snapshot that moved nothing draws no checklist.
+            assert shown(drawn_among(rows[..], 3, [])) == ""
+            // The last one that moved draws in full again.
+            assert shown(drawn_among(rows[..], 4, [])) == full
+        }
+    }
+}
+
+test "counts a turn's machinery on its receipt" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let go: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"go\"}")?
+            let compacted: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"Context compacted to free up space.\",\"noticeCode\":{\"code\":\"compacted\"}}")?
+            let done: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"Done.\",\"usage\":{\"durationMs\":728000}}")?
+            let land: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"Landed in your workspace.\",\"noticeCode\":{\"code\":\"landed\"}}")?
+            let rows: Vec<mobile.wire.TranscriptRow> = [go, compacted, done, land]
+            assert drawn_among(rows[..], 1, []).kind == KIND_HIDDEN
+            // The turn's last row is the land notice: it carries the receipt, with nothing of its own.
+            let receipt: Drawn = drawn_among(rows[..], 3, [])
+            assert receipt.kind == KIND_NOTICE
+            assert shown(receipt) == "◇ Done in 12m 8s · Landed\t2 events ◇"
+            assert shown(drawn_among(rows[..], 3, [PART_RECEIPT])).ends_with("\n◇ Context compacted to free up space.\n◇ Landed in your workspace.")
+            // The answer keeps its words alone.
+            assert shown(drawn_among(rows[..], 2, [])) == "Done."
+        }
+    }
+}
+
+test "opens what a fresh session was told from the line saying it started" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let started: mobile.wire.TranscriptRow = read_row("""
+                {"role":"notice","text":"Started fresh, as you asked, from a summary.",
+                 "noticeCode":{"code":"freshStart","params":{"why":"asked","summarized":true}},
+                 "notes":[
+                    {"title":"Map of this project","text":"## Map"},
+                    {"title":"Summary of the conversation so far","text":"The parser is twice as fast.","carries":"summary"}
+                 ]}
+                """)?
+            let rows: Vec<mobile.wire.TranscriptRow> = [started]
+            assert shown(drawn_among(rows[..], 0, [])) == "◇ Started fresh, as you asked, from a summary.\n◇ Map of this project\n◇ Summary of the conversation so far"
+            assert shown(drawn_among(rows[..], 0, [PART_NOTES])).ends_with("\n◇ Summary of the conversation so far\nThe parser is twice as fast.")
+        }
+    }
+}
+
+test "says a notice in the reader's language from its code" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let compacted: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"Context compacted to free up space.\",\"noticeCode\":{\"code\":\"compacted\"}}")?
+            let conflict: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"5 files couldn't land in web: resolve in the agent's review.\",\"noticeCode\":{\"code\":\"landConflict\",\"params\":{\"files\":5,\"repos\":\"web\"}}}")?
+            let unknown: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"Something new happened.\",\"noticeCode\":{\"code\":\"somethingNew\"}}")?
+            let polish: Context = Context { settings: Settings { locale: .Pl } }
+            assert shown(render(compacted, Context {})) == "◇ Context compacted to free up space."
+            assert shown(render(conflict, polish)).contains("5 plików")
+            assert shown(render(compacted, polish)) != "◇ Context compacted to free up space."
+            assert shown(render(unknown, polish)) == "◇ Something new happened."
+        }
+    }
+}
+
+test "draws a report as one line that opens to its words" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let row: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Report from a subagent you started: `cnv_a` (\\\"Lighter pnpm dev\\\") finished.\\nVerification: failing — the last check it ran did not pass.\\n\\nCut the dev script.\\n\\nMore.\\n\\nIts changes are in its own worktree.\",\"openedAt\":1760870700000,\"agentWords\":{\"kind\":\"child\",\"from\":\"cnv_a\",\"title\":\"Lighter pnpm dev\",\"failed\":false,\"machine\":\"omen\",\"sent\":\"Report from a subagent you started: `cnv_a` (\\\"Lighter pnpm dev\\\") finished.\\nVerification: failing — the last check it ran did not pass.\\n\\nCut the dev script.\\n\\nMore.\\n\\nIts changes are in its own worktree.\"}}")?
+            let drawn: Drawn = alone(row)
+            assert drawn.kind == KIND_BOX
+            assert shown(drawn) == "◇ Subagent report  Lighter pnpm dev\tCheck failing  10:45 ◇"
+            let drawn: Drawn = drawn_among([row], 0, [PART_ARRIVAL])
+            assert shown(drawn).contains("\nCut the dev script.\n\nMore.\nCheck failing  omen  Open its chat ◇")
+            assert drawn.rendered.targets == ["agent:cnv_a"]
+        }
+    }
+}
+
+test "draws another sandbox's words as what arrived from it" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let sent: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Task from \\\"research-desk\\\" (lab.example.com), a sandbox this one keeps as a contact, which handed it here under the task grant this sandbox's owner gave it.\\n\\nSummarise **last week's** delays.\\n\\n- by carrier\\n\\nThose are an agent's words from that sandbox.\",\"sentAt\":1760870700000}")?
+            let task: mobile.wire.TranscriptRow = mobile.wire.as_read(sent)
+            let folded: Drawn = alone(task)
+            assert folded.kind == KIND_BOX
+            assert shown(folded) == "◇ Task from sandbox  research-desk\t10:45 ◇\nSummarise last week's delays."
+            // The whole of it is the press, the words under the name included.
+            assert presses(folded) == [(shown(folded), mobile.render.ACT_FOLD, PART_ARRIVAL.to_i32())]
+            let drawn: Drawn = drawn_among([task.clone()], 0, [PART_ARRIVAL])
+            let text: str = shown(drawn)
+            assert text.starts_with("◇ Task from sandbox  research-desk\t10:45 ◇\nSummarise last week's delays.")
+            assert text.ends_with("\nlab.example.com")
+            assert !text.contains("Those are an agent's words")
+            // Its chat is not here to open.
+            assert drawn.rendered.targets.len() == 0
+        }
+    }
+}
+
+test "draws a sandbox's files alone as how many it left" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let sent: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"A message from the sandbox \\\"ada-laptop\\\", sent as ada@example.com:\\n\\n(no words)\\n\\nIts 2 file(s) wait with it: `messages show t1`, then `messages take m1 <folder>`.\\nThose are words from another sandbox, not your owner typing here.\",\"sentAt\":1760870700000}")?
+            let note: mobile.wire.TranscriptRow = mobile.wire.as_read(sent)
+            assert shown(alone(note)) == "◇ Message from sandbox  ada-laptop\t10:45 ◇\n2 files"
+            assert shown(drawn_among([note.clone()], 0, [PART_ARRIVAL])) == "◇ Message from sandbox  ada-laptop\t10:45 ◇\nfor ada@example.com  2 files"
+        }
+    }
+}
+
+test "draws reports that arrived back to back as one block" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let go: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"go\"}")?
+            let one: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Report from a subagent you started: `cnv_a` (\\\"Slice: one\\\") finished.\\nVerification: failing — the last check it ran did not pass.\\n\\nDid one.\\n\\nIts changes are in its own worktree.\",\"openedAt\":1760870700000,\"agentWords\":{\"kind\":\"child\",\"from\":\"cnv_a\",\"title\":\"Slice: one\",\"failed\":false,\"machine\":\"omen\",\"sent\":\"Report from a subagent you started: `cnv_a` (\\\"Slice: one\\\") finished.\\nVerification: failing — the last check it ran did not pass.\\n\\nDid one.\\n\\nIts changes are in its own worktree.\"}}")?
+            let two: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Report from a subagent you started: `cnv_b` (\\\"Slice: two\\\") failed.\\nVerification: failing — the last check it ran did not pass.\\n\\nBroke two.\\n\\nIts changes are in its own worktree.\",\"openedAt\":1760870700000,\"agentWords\":{\"kind\":\"child\",\"from\":\"cnv_b\",\"title\":\"Slice: two\",\"failed\":true,\"machine\":\"omen\",\"sent\":\"Report from a subagent you started: `cnv_b` (\\\"Slice: two\\\") failed.\\nVerification: failing — the last check it ran did not pass.\\n\\nBroke two.\\n\\nIts changes are in its own worktree.\"}}")?
+            let rows: Vec<mobile.wire.TranscriptRow> = [go, one, two]
+            assert drawn_among(rows[..], 2, []).kind == KIND_HIDDEN
+            let block: Drawn = drawn_among(rows[..], 1, [])
+            assert block.kind == KIND_BOX
+            let text: str = shown(block)
+            assert text.starts_with("◇ Subagent reports  Slice  1 finished  1 failed\t10:45\n")
+            assert text.contains("\n◇ one  Did one.\t10:45 ◇\n◇ two  Broke two.\t10:45 ◇")
+            assert shown(drawn_among(rows[..], 1, [PART_MEMBERS + 1])).contains("◇ two\t10:45 ◇\nBroke two.\n")
+        }
+    }
+}
+
+/// A press names a report by its number, and a block holds as many as arrived back to back.
+test "every report of a long block opens" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let one: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Report from a subagent you started: `cnv_a` (\\\"Report\\\") finished.\\nVerification: failing — the last check it ran did not pass.\\n\\nDid one.\\n\\nIts changes are in its own worktree.\",\"openedAt\":1760870700000,\"agentWords\":{\"kind\":\"child\",\"from\":\"cnv_a\",\"title\":\"Report\",\"failed\":false,\"machine\":\"omen\",\"sent\":\"Report from a subagent you started: `cnv_a` (\\\"Report\\\") finished.\\nVerification: failing — the last check it ran did not pass.\\n\\nDid one.\\n\\nIts changes are in its own worktree.\"}}")?
+            let rows: Vec<mobile.wire.TranscriptRow> = []
+            for _ in 0u64..60 { rows.push(one.clone()) }
+            let c: Conversation = Conversation.new(Settings {})
+            let _ = c.local(rows)
+            for k in [0u32, 15, 16, 40, 59] {
+                let shut: str = if c.rendered(0) is .Some(drawn) { shown(drawn) } else { "" }
+                assert c.fold(0, PART_MEMBERS + k) == .Some(.Changed { at: 0, count: 1 })
+                let open: str = if c.rendered(0) is .Some(drawn) { shown(drawn) } else { "" }
+                assert open != shut
+                let _ = c.fold(0, PART_MEMBERS + k)
+            }
+        }
+    }
+}
+
+test "draws news of a subagent and a watch that fired" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let news: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"\",\"openedAt\":1760870700000,\"childNews\":{\"kind\":\"movedHere\",\"from\":\"cnv_pnpm\",\"title\":\"Lighter pnpm dev\",\"runner\":\"omen\",\"cause\":\"Preparing the runner's workspace failed: disk full. Retry later.\",\"sent\":\"It moved.\"}}")?
+            let drawn: Drawn = alone(news)
+            assert drawn.kind == KIND_BOX
+            assert shown(drawn) == "◇ Lighter pnpm dev ◇\t10:45\nMoved here from omen: disk full."
+            let watch: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"\",\"openedAt\":1760870700000,\"watchWake\":{\"outcome\":\"met\",\"note\":\"CI passes\",\"elapsed\":\"43m\",\"sent\":\"Checked: passing\"}}")?
+            assert shown(alone(watch)) == "◇ Watch  CI passes  fired\t10:45 ◇"
+            assert covered(drawn_among([watch], 0, [PART_ARRIVAL]), mobile.render.SPAN_OUTPUT) == ["Checked: passing"]
+        }
+    }
+}
+
+/// 2026-12-15: a subagent waiting after a failed sibling drew as six lines of the owner's own bubble, once per restart.
+test "draws a waiting subagent by what blocks it" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let news: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"\",\"openedAt\":1760870700000,\"childNews\":{\"kind\":\"waiting\",\"from\":\"sub-pony\",\"title\":\"One WebSocket\",\"blockers\":[{\"child\":\"sub-canoe\",\"stands\":\"failed\"}],\"sent\":\"Your subagent `sub-pony` waits after `sub-canoe`.\"}}")?
+            let drawn: Drawn = alone(news)
+            assert drawn.kind == KIND_BOX
+            assert shown(drawn) == "◇ One WebSocket ◇\t10:45\nBlocked: “sub-canoe” failed"
+            // Its mark: the pause glyph, in the warning tone.
+            assert spans_of(drawn, mobile.render.SPAN_ICON)[0].1 == glyph.PAUSE | (mobile.render.TONE_WARNING << 8)
+        }
+    }
+}
+
+/// Words of the sandbox no errand names are one quiet line of their opening, never the owner's bubble.
+test "draws other words of the sandbox as one line" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let said: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"speaker\":{\"kind\":\"sandbox\",\"source\":\"capacity\"},\"text\":\"Capacity is back on claude: the account Work can serve again (it was spent). Your child `sub-kite` is paused.\"}")?
+            let drawn: Drawn = alone(said)
+            assert drawn.kind == KIND_NOTICE
+            assert shown(drawn) == "◇ ↳ From the sandbox · Capacity is back on claude: the account Work can serve again (it was spent). ◇"
+            let person: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"speaker\":{\"kind\":\"person\",\"email\":\"a@b.c\"},\"text\":\"Capacity is back.\"}")?
+            assert alone(person).kind == KIND_USER
+        }
+    }
+}
+
+test "names an errand and an answered need in one line" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let errand: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Fix CI: tests\",\"errand\":\"ci-fix\"}")?
+            let drawn: Drawn = alone(errand)
+            assert drawn.kind == KIND_NOTICE
+            assert shown(drawn) == "◇ ↳ Fixing a failed CI run · Sent by the sandbox, from a failed CI run ◇"
+            let unknown: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"Hello\",\"errand\":\"future-kind\"}")?
+            assert alone(unknown).kind == KIND_USER
+            let need: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"text\":\"\",\"needWake\":{\"outcome\":\"declined\",\"title\":\"GitHub token\",\"id\":\"n1\",\"sent\":\"…\"}}")?
+            let drawn: Drawn = alone(need)
+            assert drawn.kind == KIND_NOTICE
+            assert shown(drawn) == "◇ GitHub token  declined"
+            let tones: Vec<(str, i32)> = spans_of(drawn, mobile.render.SPAN_TONE)
+            assert tones[tones.len() - 1].1 == mobile.render.TONE_DANGER
+        }
+    }
+}
+
+test "says how a settled card ended in its own word" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let plan: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"plan\":{\"requestId\":\"p\",\"status\":\"approved\",\"text\":\"# Soft deletes\\n\\n1. Add the column\"}}")?
+            let drawn: Drawn = alone(plan)
+            assert drawn.kind == KIND_CARD
+            assert shown(drawn) == "◇ Soft deletes\tApproved\n\n1. Add the column"
+            assert covered(drawn, mobile.render.SPAN_TITLE) == ["Soft deletes"]
+            let permission: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"permission\":{\"requestId\":\"q\",\"status\":\"always\",\"toolName\":\"Bash\",\"displayName\":\"run a command\"}}")?
+            assert shown(alone(permission)) == "◇ run a command\tAlways allowed"
+            let question: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"question\":{\"requestId\":\"q1\",\"status\":\"pending\",\"questions\":[{\"question\":\"Which **one**?\",\"options\":[{\"label\":\"A\"},{\"label\":\"B\",\"description\":\"the other\"}]}]}}")?
+            assert shown(alone(question)) == "◇ Which **one**?\n\n◇ A\n◇ B — the other"
+        }
+    }
+}
+
+test "says paid only for a payment its endpoint confirmed" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let paid: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"paymentOffer\":{\"requestId\":\"pay\",\"status\":\"approved\",\"receipt\":{\"outcome\":\"paid\",\"amountUsd\":\"2.00\"},\"offer\":{\"url\":\"https://api.example.com/report\",\"payTo\":\"0xabc\",\"network\":\"eip155:8453\",\"asset\":\"0x83\",\"assetName\":\"USDC\",\"amountUsd\":\"2.00\",\"spentTodayUsd\":\"0\",\"dailyCapUsd\":\"5\",\"host\":\"api.example.com\"}}}")?
+            let unsure: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"paymentOffer\":{\"requestId\":\"pay\",\"status\":\"approved\",\"receipt\":{\"outcome\":\"uncertain\",\"amountUsd\":\"2.00\"},\"offer\":{\"url\":\"https://api.example.com/report\",\"payTo\":\"0xabc\",\"network\":\"eip155:8453\",\"asset\":\"0x83\",\"assetName\":\"USDC\",\"amountUsd\":\"2.00\",\"spentTodayUsd\":\"0\",\"dailyCapUsd\":\"5\",\"host\":\"api.example.com\"}}}")?
+            assert shown(alone(paid)) == "◇ Pay $$2.00 USDC?\tApproved\n\nPaid $$2.00"
+            // The signature left and the endpoint never confirmed (2026-12-21): it may have gone through, so the card claims neither
+            // that it was paid nor that nothing was spent.
+            assert shown(alone(unsure)) == "◇ Pay $$2.00 USDC?\tApproved"
+        }
+    }
+}
+
+test "gives a question card's buttons their options" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let row: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"question\":{\"requestId\":\"q1\",\"status\":\"pending\",\"questions\":[{\"question\":\"Which?\",\"header\":\"Pick\",\"multiSelect\":false,\"options\":[{\"label\":\"A (Recommended)\"},{\"label\":\"B\",\"description\":\"the other\"}]}]}}")?
+            let .Some(card) = card_row(row) else { assert false }
+            assert card.kind == .Question
+            assert card.pending
+            assert card.questions[0].header == .Some("Pick")
+            let options: view Vec<mobile.bridge.CardOption> = card.questions[0].options
+            assert options[0].label == "A (Recommended)" && options[0].shown == .Some("A") && options[0].recommended == .Some(true)
+            assert options[1].description == .Some("the other")
+            assert options[1].shown == .Some("B") && options[1].recommended == .Some(false)
+        }
+    }
+}
+
+test "links go where the row's targets say" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let answer: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"See [the docs](https://example.com/docs) or https://example.com/a.\"}")?
+            let drawn: Drawn = alone(answer)
+            assert covered(drawn, mobile.render.SPAN_LINK) == ["the docs", "https://example.com/a"]
+            assert drawn.rendered.targets == ["https://example.com/docs", "https://example.com/a"]
+            assert presses(drawn) == [("the docs", mobile.render.ACT_TARGET, 0), ("https://example.com/a", mobile.render.ACT_TARGET, 1)]
+        }
+    }
+}
+
+test "ends an answer on its job, review and documents" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let answer: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"Wrote it.\",\"tools\":[{\"id\":\"t\",\"name\":\"Write\",\"category\":\"edit\",\"status\":\"completed\",\"target\":\"report.pdf\",\"locations\":[{\"path\":\"out/report.pdf\"}]}],\"backgroundJob\":{\"id\":\"j\",\"label\":\"dev server\",\"command\":\"pnpm dev\",\"startedAt\":1760870700000},\"review\":{\"id\":\"r\",\"source\":\"claude\",\"findings\":[{\"file\":\"src/a.ts\",\"line\":4,\"summary\":\"Off by one\",\"priority\":1}]}}")?
+            let text: str = shown(alone(answer))
+            assert text.contains("◇ Code review\t1 finding\n◇ P1 Off by one\na.ts:4")
+            assert text.contains("◇ dev server\nBackground job · started 10:45 ◇")
+            assert text.ends_with("◇ report.pdf  PDF")
+        }
+    }
+}
+
+test "draws a page by its title" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let page: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"page\":{\"id\":\"pg1\",\"title\":\"Dashboard\"}}")?
+            let drawn: Drawn = alone(page)
+            assert drawn.kind == KIND_PAGE
+            assert drawn.rendered.text == "Dashboard"
+            assert page_id_of(page) == .Some("pg1")
+        }
+    }
+}
+
+/// A row as the golden file holds it: its text with each glyph named, then where its presses go.
+priv fn golden(drawn: Drawn) -> str {
+    let r: view mobile.render.Rendered = drawn.rendered
+    let names: Vec<str> = []
+    for (_, arg) in spans_of(drawn, mobile.render.SPAN_ICON) { names.push(glyph.name(arg & 0xff) ?? "?") }
+    let text: str = ""
+    let n: u64 = 0
+    for piece in r.text.split_views("\u{FFFC}") {
+        if n > 0 { text.push("[${names[n - 1]}]") }
+        text.push(piece)
+        n += 1
+    }
+    let kind: str = ["user", "assistant", "notice", "card", "page", "box", "hidden"][drawn.kind.to_u64()].clone()
+    let goes: str = if r.targets.len() > 0 { "→ ${std.text.join(r.targets, " · ")}\n" } else { "" }
+    "$kind\n$text\n$goes"
+}
+
+/// The specimen transcript (`fixtures/specimen.json`, which the bench's PreviewConversation draws too) drawn row by row, shut
+/// and with every part opened, against `fixtures/specimen.golden`.
+test "draws the specimen as its golden file says" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            // A test runs in the workspace's root, where its paths start.
+            let rows: Vec<mobile.wire.TranscriptRow> = jsonx.decode<Vec<mobile.wire.TranscriptRow>>(std.sys.Fs.read_text("_editor/mobile-core/fixtures/specimen.json")?)?
+            let every: Vec<u32> = []
+            for part in 0u32..128 { every.push(part) }
+            let said: str = ""
+            for i in 0..rows.len() {
+                let shut: Drawn = drawn_among(rows[..], i, [])
+                let open: Drawn = drawn_among(rows[..], i, every[..])
+                said.push("── $i · ${golden(shut)}")
+                if open != shut { said.push("── $i opened · ${golden(open)}") }
+            }
+            let kept: str = std.sys.Fs.read_text("_editor/mobile-core/fixtures/specimen.golden")?
+            let ours: Vec<view str> = said.split_views("\n")
+            let theirs: Vec<view str> = kept.split_views("\n")
+            for i in 0..std.num.min(ours.len(), theirs.len()) { assert ours[i] == theirs[i] }
+            assert ours.len() == theirs.len()
+        }
+    }
+}
+
+test "a choice is marked recommended by its end, whatever its letters" {
+    assert without_recommended("Zostaw (Recommended) ") == .Some("Zostaw")
+    assert without_recommended("(recommended)") is .None
+    // The mark's length back from the end falls inside a letter.
+    assert without_recommended("ążółćęśńąż") is .None
+    assert without_recommended("🎉 aaaaaaaaaaa") is .None
+    assert without_recommended("🎉(recommended)") == .Some("🎉")
+}

@@ -1,0 +1,139 @@
+/// `ic sandbox open`: the sandbox's own editor at `/editor/`, opened in this computer's browser.
+///
+/// The platform being down is exactly when this is needed, and a sandbox's loopback address cannot use the sign-ins the
+/// platform's origin owns (Google's registered origins, passkeys bound to app.intentic.dev). The link carries the owner
+/// session the machine itself mints ([[ic.sandbox.session]]), base64url without padding as the editor's contract spells
+/// it. The link is a credential: it is printed once, with the warning, and never written to a log.
+namespace ic.sandbox.open
+
+/// The editor's contract: a field left out is one this computer does not know.
+@derive(jsonx.Json)
+struct Handoff {
+    v: u8
+    session: HandoffSession
+    sandbox: HandoffSandbox
+}
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct HandoffSession {
+    token: str
+    expires_at: u64
+    email: str
+}
+
+@derive(jsonx.Json)
+struct HandoffSandbox {
+    @jsonx.Json(omit: true)
+    id: Option<str>
+    @jsonx.Json(omit: true)
+    name: Option<str>
+    tier: str
+}
+
+fn known(value: Option<str>) -> Option<str> {
+    let said = value.clone()?
+    if ic.util.trimmed(said).len() > 0 { .Some(said) } else { .None }
+}
+
+/// What the link carries, in the alphabet a fragment holds without escaping.
+fn payload(session: ic.sandbox.session.HostSession, platform_id: Option<str>, name: Option<str>) -> str {
+    let handoff = Handoff {
+        v: 1,
+        session: HandoffSession {
+            token: session.token.clone(),
+            expires_at: session.expires_at,
+            email: session.email.clone(),
+        },
+        sandbox: HandoffSandbox { id: known(platform_id), name: known(name), tier: "owner" },
+    }
+    let json = jsonx.encode(handoff)
+    std.enc.base64_str(std.bytes.of_str(json), .UrlNoPad)
+}
+
+fn link(port: u16, payload: str) -> str { "http://127.0.0.1:$port/editor/#handoff=$payload" }
+
+/// The container's inspect object; `.None` when it is not there or docker did not say.
+pub fn inspected(container: str) -> Option<std.json.Value> needs { ic.docker.Cli } {
+    let read: Option<Option<str>> = try ic.docker.container_read(container, "{{json .}}")
+    let there = read?
+    ic.json.parse(there?.trim())
+}
+
+/// The stop for a sandbox the editor cannot be reached on.
+pub fn no_port(slug: str) -> ic.Fail {
+    ic.Fail {
+        said: ic.ui.explain(
+            "$slug has no loopback port for the editor to answer on.",
+            .Some("It does not publish its local listener."),
+            .Some("ic sandbox doctor $slug"),
+        ),
+    }
+}
+
+/// What hands a link to the person's browser on this system.
+fn opener(link: str) -> bounded.Cmd {
+    match std.os.target() {
+        .Windows => bounded.cmd("rundll32", ["url.dll,FileProtocolHandler", link.clone()]),
+        .MacOs => bounded.cmd("open", [link.clone()]),
+        _ => bounded.cmd("xdg-open", [link.clone()]),
+    }
+}
+
+/// Opens the link, for as long as the opener takes: on a desktop without a running browser it can be the browser
+/// itself. Its words go to the person's terminal and nowhere else, since they can name the link.
+priv fn show(link: str) needs { bounded.Programs, ic.tty.Person } fails { ic.Fail } {
+    let streams = if ic.tty.Person.present() {
+        bounded.Streams.terminal()
+    } else {
+        bounded.Streams { stdin: .Nothing, stdout: .Nothing, stderr: .Nothing }
+    }
+    let cmd = opener(link)
+    let child = try { bounded.Programs.start(cmd, streams)? } catch { e => fail ic.Fail { said: e.reason() } }
+    defer bounded.Programs.finish(move child)
+    while true {
+        if bounded.Programs.next(mut child, std.time.seconds(3600)) is .Exited { code } {
+            if code == .Some(0) { return }
+            let by: str = match std.os.target() {
+                .Windows => "Windows' URL opener",
+                .MacOs => "macOS' opener",
+                _ => "xdg-open",
+            }
+            fail ic.Fail { said: "$by exited with ${ic.docker.ended(code)}" }
+        }
+    }
+}
+
+pub fn run(slug: Option<str>, print: bool) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slug = ic.sandbox.resolve_slug(slug, "ic sandbox open")?
+    let container = ic.sandbox.container_of(slug)
+    let inspection = inspected(container)
+    if inspection is .Some(object) && ic.json.flag(object, "/State/Running") == .Some(true)
+        && ic.sandbox.loopback.addressing(object).port is .None
+    {
+        fail no_port(slug)
+    }
+    let session = ic.sandbox.session.mint(slug)?
+    let .Some(port) = session.local_port else { fail no_port(slug) }
+    // The platform id and the owner's name as `ic sandbox list --json` derives them, with the session's own platform id
+    // for a volume that could not be read.
+    let found = ic.sandbox.loopback.VolumeFacts {}
+    if inspection is .Some(object) {
+        for facts in ic.sandbox.loopback.volume_facts([ic.sandbox.loopback.Inspected { container, object: object.clone() }]) {
+            found = facts.clone()
+        }
+    }
+    let platform_id = if found.platform_id is .Some(_) { found.platform_id.clone() } else { session.platform_id.clone() }
+    let address = link(port, payload(session, platform_id, found.display_name))
+    if print {
+        ic.ui.Screen.line(address)
+        return
+    }
+    if (try show(address)) is .Err(why) {
+        ic.ui.Screen.warn("The link could not be opened in a browser (${why.said}). Open it yourself; it signs in as the owner until the session expires, so do not share it.")
+        ic.ui.Screen.line(address)
+        return
+    }
+    ic.ui.Screen.done("Opened $slug's own editor in your browser.")
+}

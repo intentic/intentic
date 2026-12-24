@@ -1,0 +1,240 @@
+/// The screen, read without a script, for the agent that drives this desktop (2026-10-27).
+///
+/// @intentic/desktop-automation captured a Windows screen with an inline PowerShell script: Add-Type declaring
+/// SetProcessDpiAwarenessContext beside CopyFromScreen. That is the shape AMSI scores as screen-grabbing malware, and
+/// on both of the owner's Windows machines Defender refused it, 54 times from 10-09 to 10-26 across `screenshot`,
+/// `ui_act` and `device` ("This script contains malicious content and has been blocked by your antivirus software").
+/// This binary is already on every Windows device, signed, beside the agent, so it makes the same GDI calls itself: no
+/// script for a scanner to read. The agent asks it first and keeps the script only as the fallback for a launcher that
+/// predates this.
+///
+/// `--capture <out> [--region <x>,<y>,<width>,<height>]` writes the virtual desktop (or the region of it, in screenshot
+/// pixels from its top-left) to `<out>` as `IRAW`, little-endian u32 width and height, then 4 bytes a pixel, rows top
+/// to bottom, blue-green-red-unused: the agent encodes the PNG, which keeps an image library out of a download this
+/// small. `--frame` prints the virtual desktop as `<width> <height> <left> <top>`. All three are per-monitor DPI aware,
+/// as the script was, so a scaled monitor reads in physical pixels.
+///
+/// `--displays` (2026-12-08) prints one line a monitor, `<x> <y> <width> <height> <primary 0|1> <name>`, its bounds
+/// from the virtual desktop's top-left like the screenshot's pixels: what the agent's PowerShell read from
+/// Screen.AllScreens, which is the same EnumDisplayMonitors and GetMonitorInfo walk. Every whole-desktop screenshot
+/// asks it, so with this the screenshot hands Defender's script scanner nothing at all; the agent keeps its script for
+/// a launcher without the flag.
+namespace launcher
+
+priv const CAPTURE_USAGE: str = "usage: intentic-launch --capture <out> [--region <x>,<y>,<width>,<height>] | intentic-launch --frame | intentic-launch --displays"
+
+@derive(Copy, Eq, Show)
+pub struct Region {
+    x: i32
+    y: i32
+    width: i32
+    height: i32
+}
+
+pub enum ScreenAsk {
+    Capture { out: std.bytes.Bytes, area: Option<Region> }
+    Frame
+    Displays
+}
+
+/// Whether this command line asks for the screen rather than a launch.
+priv fn asks_for_screen(argv: Vec<std.bytes.Bytes>) -> bool {
+    argv.len() > 0 && (is_word(argv[0], "--capture") || is_word(argv[0], "--frame") || is_word(argv[0], "--displays"))
+}
+
+/// Reads the command line, without the launcher's own name, when `asks_for_screen` is true.
+pub fn ScreenAsk.parse(argv: Vec<std.bytes.Bytes>) -> ScreenAsk fails { Refused } {
+    if argv.len() == 0 { fail Refused { why: CAPTURE_USAGE } }
+    if is_word(argv[0], "--frame") {
+        if argv.len() > 1 { fail Refused { why: "--frame takes nothing more. $CAPTURE_USAGE" } }
+        return .Frame
+    }
+    if is_word(argv[0], "--displays") {
+        if argv.len() > 1 { fail Refused { why: "--displays takes nothing more. $CAPTURE_USAGE" } }
+        return .Displays
+    }
+    if !is_word(argv[0], "--capture") { fail Refused { why: CAPTURE_USAGE } }
+    if argv.len() == 1 || argv[1].is_empty() {
+        fail Refused { why: "--capture needs the file to write. $CAPTURE_USAGE" }
+    }
+    let out = argv[1].clone()
+    if argv.len() == 2 { return .Capture { out, area: .None } }
+    if argv.len() == 3 || !is_word(argv[2], "--region") {
+        fail Refused { why: "after the file only --region is understood. $CAPTURE_USAGE" }
+    }
+    let area = Region.parse(shown(argv[3]))?
+    if argv.len() > 4 { fail Refused { why: "unexpected arguments after the region. $CAPTURE_USAGE" } }
+    .Capture { out, area: .Some(area) }
+}
+
+/// Reads `<x>,<y>,<width>,<height>`.
+pub fn Region.parse(text: str) -> Region fails { Refused } {
+    let numbers: Vec<i32> = []
+    for part in text.split(",") {
+        numbers.push(try { std.num.parse_i32(part.trim())? } catch {
+            std.Malformed { .. } | std.Overflow { .. } => {
+                fail Refused { why: "--region takes four whole numbers, x,y,width,height. $CAPTURE_USAGE" }
+            }
+        })
+    }
+    if numbers.len() != 4 || numbers[2] <= 0 || numbers[3] <= 0 {
+        fail Refused { why: "--region takes x,y,width,height, with a width and height above zero. $CAPTURE_USAGE" }
+    }
+    Region { x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3] }
+}
+
+/// What comes before the pixels in the raw image file: magic, width, height.
+priv fn raw_header(width: u32, height: u32) -> std.bytes.Bytes {
+    let header = std.bytes.Bytes.new()
+    header.push_str("IRAW")
+    header.push_u32_le(width)
+    header.push_u32_le(height)
+    header
+}
+
+/// One monitor as the agent reads it: bounds from the virtual desktop's top-left, then primary, then the name last,
+/// since it is the one field that is text.
+priv fn display_line(monitor: MonitorInfo, desktop: Region) -> str {
+    let primary = monitor.flags & MONITORINFOF_PRIMARY
+    let length: u64 = 0
+    while length < monitor.device.len() && monitor.device[length] != 0 { length += 1 }
+    let name = std.utf16.utf16_to_utf8_lossy(monitor.device[..length])
+    let width = monitor.right - monitor.left
+    let height = monitor.bottom - monitor.top
+    "${monitor.left - desktop.x} ${monitor.top - desktop.y} $width $height $primary $name"
+}
+
+priv const PER_MONITOR_AWARE_V2: i64 = -4
+priv const SM_XVIRTUALSCREEN: i32 = 76
+priv const SM_YVIRTUALSCREEN: i32 = 77
+priv const SM_CXVIRTUALSCREEN: i32 = 78
+priv const SM_CYVIRTUALSCREEN: i32 = 79
+priv const SRCCOPY: u32 = 0x00CC_0020
+priv const MONITORINFOF_PRIMARY: u32 = 1
+
+/// Answers the ask, and the code this process exits with. A failure goes to stderr, which the agent carries into its
+/// own message.
+pub fn ScreenAsk.run(argv: Vec<std.bytes.Bytes>) -> u32 needs { Callbacks, Gdi, Kernel, User, std.sys.Stdio } {
+    try {
+        match ScreenAsk.parse(argv)? {
+            .Frame => {
+                let desktop = desktop()
+                print_line("${desktop.width} ${desktop.height} ${desktop.x} ${desktop.y}")
+            }
+            .Displays => {
+                let desktop = desktop()
+                for monitor in monitors() { print_line(display_line(monitor, desktop)) }
+            }
+            .Capture { out, area } => capture(out, area)?
+        }
+        0
+    } catch {
+        Refused { why } => {
+            std.sys.Stdio.eprintln(why)
+            1
+        }
+    }
+}
+
+/// Prints `line`; a caller that has gone, or none at all, is not a failure.
+priv fn print_line(line: str) needs { std.sys.Stdio } {
+    let _ = (try std.sys.Stdio.write_out("$line\n")).ok()
+}
+
+/// The virtual desktop in physical pixels. `x` and `y` are negative with a monitor left of, or above, the primary.
+priv fn desktop() -> Region needs { User } {
+    // Asked for in the program as well as in the manifest Blood embeds, because every number read from here on depends
+    // on it. It fails when the manifest has already said it.
+    let _ = User.set_dpi_awareness(PER_MONITOR_AWARE_V2)
+    Region {
+        x: User.system_metric(SM_XVIRTUALSCREEN)
+        y: User.system_metric(SM_YVIRTUALSCREEN)
+        width: User.system_metric(SM_CXVIRTUALSCREEN)
+        height: User.system_metric(SM_CYVIRTUALSCREEN)
+    }
+}
+
+/// Every monitor, in the order Windows lists them (Screen.AllScreens' order). Called after `desktop()`, which made this
+/// process per-monitor aware, so the bounds are physical pixels.
+priv fn monitors() -> Vec<MonitorInfo> needs { Callbacks, User } {
+    let listed = Monitors {}
+    let _ = User.each_monitor(0, 0, Callbacks.each_monitor(), mut listed)
+    let found: Vec<MonitorInfo> = []
+    for i in 0..listed.count.to_u64() {
+        let info = MonitorInfo {}
+        if User.monitor_info(listed.handles[i], mut info) != 0 { found.push(info) }
+    }
+    found
+}
+
+/// Called by EnumDisplayMonitors for each monitor.
+@target(os: "windows")
+@c_fn("intentic_launch_each_monitor")
+priv fn each_monitor(monitor: u64, dc: u64, clip: u64, mut found: Monitors) -> i32 {
+    let _ = (dc, clip)
+    write_down(monitor, mut found)
+}
+
+/// Adds `monitor` to those found, and answers whether there is room for another.
+priv fn write_down(monitor: u64, mut found: Monitors) -> i32 {
+    found.handles[found.count.to_u64()] = monitor
+    found.count += 1
+    if found.count.to_u64() < MAX_MONITORS { 1 } else { 0 }
+}
+
+/// Writes the desktop, or the part of it asked for, to `out` as top-down BGRX rows after their header.
+priv fn capture(out: std.bytes.Bytes, part: Option<Region>) needs { Kernel, User, Gdi } fails { Refused } {
+    let desktop = desktop()
+    let area = part ?? Region { x: 0, y: 0, ..desktop }
+    if area.width <= 0 || area.height <= 0 { fail Refused { why: "the area to capture is empty" } }
+    let screen = User.get_dc(0)
+    if screen == 0 { fail Refused { why: "could not open the screen (GetDC): is anyone signed in on this PC?" } }
+    defer User.release_dc(0, screen)
+    let memory = Gdi.create_compatible_dc(screen)
+    // A negative height: rows top to bottom, the order a PNG wants.
+    let shape = BitmapInfo { width: area.width, height: -area.height }
+    let pixels: u64 = 0
+    let section = if memory == 0 { 0 } else { Gdi.create_dib_section(memory, shape, 0, mut pixels, 0, 0) }
+    // Reverse order: the section can only be deleted once no DC has it selected.
+    defer Gdi.delete_object(section)
+    defer Gdi.delete_dc(memory)
+    if section == 0 || pixels == 0 { fail Refused { why: "could not make a bitmap the size of the screen" } }
+    let _ = Gdi.select_object(memory, section)
+    let left = desktop.x.wrapping_add(area.x)
+    let top = desktop.y.wrapping_add(area.y)
+    if Gdi.bit_blt(memory, 0, 0, area.width, area.height, screen, left, top, SRCCOPY) == 0 {
+        fail Refused {
+            why: "could not copy the screen (BitBlt): the desktop may be locked or on the secure desktop"
+        }
+    }
+    // GDI queues what it draws, and the pixels are read here behind its back.
+    let _ = Gdi.flush()
+    let header = raw_header(area.width.to_u32(), area.height.to_u32())
+    if !write_image(path_for_calls(wide(out)), header, pixels, area.width.to_u64() * area.height.to_u64() * 4) {
+        let why = last_failure()
+        fail Refused { why: "could not write ${shown(out)}: $why" }
+    }
+}
+
+/// Writes `header` and then the `bytes` bytes of memory at `pixels` as the whole of the file at `path`. False leaves
+/// why in GetLastError.
+priv fn write_image(path: [u16], header: std.bytes.Bytes, pixels: u64, bytes: u64) -> bool needs { Kernel } {
+    // Opened and cut to nothing rather than created over: CREATE_ALWAYS is refused on a file that is hidden.
+    let file = Kernel.create_file(path, GENERIC_WRITE, SHARE_ALL, .None, OPEN_ALWAYS, 0, 0)
+    if file == INVALID_HANDLE { return false }
+    let written: Option<Count> = .Some(Count {})
+    let good = Kernel.set_end_of_file(file) != 0
+        && Kernel.write_bytes(address(file), header, header.len().to_u32(), mut written, .None) != 0
+    let from: u64 = 0
+    while good && from < bytes {
+        let part = if bytes - from < WRITE_BYTES { bytes - from } else { WRITE_BYTES }
+        good = Kernel.write_memory(address(file), address(pixels + from), part.to_u32(), mut written, .None) != 0
+        from += part
+    }
+    if good { return Kernel.close(file) != 0 }
+    // Not closed: that would replace the reason, and the process ends here.
+    false
+}
+
+/// The most one WriteFile is given: a share or a slow disk may refuse a whole desktop in one call.
+priv const WRITE_BYTES: u64 = 16 * 1024 * 1024

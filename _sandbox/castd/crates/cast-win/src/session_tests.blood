@@ -1,0 +1,71 @@
+namespace cast.win.session
+
+priv fn state() -> State {
+    State {
+        session: 1,
+        console: 1,
+        remote: false,
+        connected: true,
+        locked: .Some(false),
+        input_desktop: .Some("Default"),
+        display: .On,
+        idle_ms: 0,
+    }
+}
+
+test "a refusal is explained most specific first" {
+    assert state().blocked(false) == .Unknown
+    let other: State = state()
+    other.console = 2
+    assert other.blocked(false) == .NotOnScreen
+    let off: State = state()
+    off.display = .Off
+    off.locked = .Some(true)
+    assert off.blocked(false) == .DisplayOff
+    let secure: State = state()
+    secure.input_desktop = .None
+    secure.locked = .Some(true)
+    assert secure.blocked(false) == .SecureDesktop
+    // SYSTEM sees the secure desktop: that is not what blocks it.
+    assert secure.blocked(true) == .Unknown
+    let locked: State = state()
+    locked.locked = .Some(true)
+    assert locked.blocked(false) == .Locked
+    let gone: State = state()
+    gone.connected = false
+    assert gone.blocked(false) == .NotOnScreen
+    // A Remote Desktop session is never the console's, and that is not in its way; nor is a console that is changing.
+    let remote: State = state()
+    remote.console = 2
+    remote.remote = true
+    assert remote.blocked(false) == .Unknown
+    let changing: State = state()
+    changing.console = NO_SESSION
+    assert changing.blocked(false) == .Unknown
+    let named: State = state()
+    named.input_desktop = .Some("DEFAULT")
+    assert named.blocked(false) == .Unknown
+}
+
+test "a session's state is written with its nulls and a screen's status without them" {
+    let s: State = state()
+    s.locked = .None
+    s.input_desktop = .None
+    s.idle_ms = 1234
+    assert jsonx.encode(s)
+        == "{\"session\":1,\"console\":1,\"remote\":false,\"connected\":true,\"locked\":null,\"inputDesktop\":null,\"display\":\"on\",\"idleMs\":1234}"
+    assert jsonx.encode(CaptureStatus.of("dxgi", 7)) == "{\"via\":\"dxgi\",\"since\":7}"
+    let behind: CaptureStatus = CaptureStatus.behind("placeholder", .Locked, .Some("Access is denied. (0x80070005)"), 8)
+    assert jsonx.encode(behind)
+        == "{\"via\":\"placeholder\",\"blocked\":\"locked\",\"reason\":\"The computer is locked\",\"error\":\"Access is denied. (0x80070005)\",\"since\":8}"
+}
+
+test "a status that says the same keeps when it began and takes the newer error" {
+    let held: CaptureStatus = CaptureStatus.behind("placeholder", .Locked, .Some("first"), 1)
+    assert !held.report(CaptureStatus.behind("placeholder", .Locked, .Some("second"), 9))
+    assert held.since == 1 && held.error is .Some("second")
+    assert !held.report(CaptureStatus.behind("placeholder", .Locked, .None, 10))
+    assert held.error is .Some("second")
+    assert held.report(CaptureStatus.of("dxgi", 11))
+    assert held.since == 11 && held.line("DELL") == "DELL: dxgi"
+}

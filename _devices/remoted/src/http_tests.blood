@@ -1,0 +1,28 @@
+namespace remoted.http
+
+test "a parameter is read by its exact name" {
+    assert param("token=a.b&deflate=1", "token") == .Some("a.b")
+    assert param("xtoken=a&token=b", "token") == .Some("b")
+    assert param("deflate=1", "token") is .None
+    assert param("token&token=", "token") == .Some("")
+}
+
+test "only a WebSocket's handshake is answered with its accept" {
+    let headers: reactor.http1.Headers = reactor.http1.Headers.new()
+    headers.add("connection", "keep-alive, Upgrade")?
+    headers.add("upgrade", "websocket")?
+    headers.add("sec-websocket-version", "13")?
+    headers.add("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")?
+    // RFC 6455's own example.
+    assert handshake(headers) == .Some("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    headers.set("sec-websocket-version", "8")?
+    assert handshake(headers) is .None
+}
+
+test "a path is read between its slashes, whatever form the request gives it in" {
+    assert parts("/terminal/t-1?token=a/b?c") == (["terminal", "t-1"], "token=a/b?c")
+    assert parts("///info") == (["info"], "")
+    assert parts("/") == ([""], "")
+    assert parts("/terminals/") == (["terminals", ""], "")
+    assert parts("/health#top") == (["health"], "")
+}

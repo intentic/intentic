@@ -298,12 +298,18 @@ pub fn size(bytes: u64) -> String {
         unit += 1;
     }
     if unit == 0 {
-        format!("{bytes} bytes")
-    } else if value >= 10.0 {
-        format!("{value:.0} {}", UNITS[unit])
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
+        return format!("{bytes} bytes");
     }
+    let said = if value >= 10.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.1}")
+    };
+    // What rounds to a thousand of its unit is one of the next.
+    if said == "1000" && unit < UNITS.len() - 1 {
+        return format!("1.0 {}", UNITS[unit + 1]);
+    }
+    format!("{said} {}", UNITS[unit])
 }
 
 /// "your 3 sandboxes (22 GB) and your saved passwords". Pure.
@@ -373,6 +379,21 @@ pub fn stays(facts: &Facts) -> Vec<String> {
     stays
 }
 
+/// Whether what stays is one thing, `Docker` say; the files in the synced folders are several by themselves. Pure.
+pub fn one_stays(facts: &Facts) -> bool {
+    facts.folders == 0 && facts.stays.len() == 1
+}
+
+/// The start of the sentence that says it: `Docker Desktop and WSL stay`, `Docker stays`. Empty when nothing does. Pure.
+pub fn staying(facts: &Facts) -> String {
+    let stays = stays(facts);
+    if stays.is_empty() {
+        return String::new();
+    }
+    let verb = if one_stays(facts) { "stays" } else { "stay" };
+    format!("{} {verb}", capitalize(&and_list(&stays)))
+}
+
 /// The question a yes/no asks, and what answering yes does. Pure.
 pub fn confirm_question(facts: &Facts, choice: Choice) -> (String, String) {
     match choice {
@@ -394,9 +415,9 @@ pub fn confirm_question(facts: &Facts, choice: Choice) -> (String, String) {
                     " The intentic engine stays: it also runs containers that are not Intentic's.",
                 );
             }
-            let stays = stays(facts);
-            if !stays.is_empty() {
-                consequence.push_str(&format!(" {} stay.", capitalize(&and_list(&stays))));
+            let staying = staying(facts);
+            if !staying.is_empty() {
+                consequence.push_str(&format!(" {staying}."));
             }
             (
                 "Uninstall Intentic from this device?".to_string(),
@@ -455,6 +476,12 @@ pub fn pick_question(facts: &Facts) -> (String, Vec<(String, String)>) {
     )
 }
 
+/// The row Enter takes. Removing everything asks for the number of sandboxes after it; where there are only passwords
+/// nothing stands behind it, so Enter keeps them. Pure.
+pub fn pick_default(facts: &Facts) -> usize {
+    usize::from(facts.sandboxes == 0)
+}
+
 /// The typed confirmation of a deletion: question and consequence. Pure.
 pub fn typed_question(facts: &Facts) -> (String, String) {
     let question = format!("Delete {} for good?", data_phrase(facts));
@@ -468,11 +495,9 @@ pub fn ini(facts: &Facts, sandbox_list: &str) -> String {
     let flag = |on: bool| if on { "1" } else { "0" };
     let line = |text: &str| text.replace(['\r', '\n'], " ");
     let found_sentence = format!("{}.", capitalize(&and_list(&found(facts))));
-    let stays_list = stays(facts);
-    let stays_sentence = if stays_list.is_empty() {
-        String::new()
-    } else {
-        format!("{} stay.", capitalize(&and_list(&stays_list)))
+    let stays_sentence = match staying(facts) {
+        said if said.is_empty() => said,
+        said => format!("{said}."),
     };
     [
         "[inventory]".to_string(),
@@ -530,20 +555,25 @@ pub fn capitalize(text: &str) -> String {
 
 /// The verdict a finished run settles on. Pure.
 pub fn verdict(facts: &Facts, choice: Choice, failed: usize) -> String {
-    match (choice, failed) {
-        (Choice::Everything, 0) => {
+    if choice == Choice::Everything {
+        return if failed == 0 {
             "Intentic is uninstalled. Nothing of it is left on this device.".to_string()
-        }
-        (Choice::Everything, _) => {
+        } else {
             "Intentic is uninstalled, except for what is listed below.".to_string()
-        }
-        (Choice::KeepSandboxes, _) if facts.sandboxes > 0 => format!(
-            "The Intentic app is uninstalled. Your {} keep running on this device.",
+        };
+    }
+    let app = if failed == 0 {
+        "The Intentic app is uninstalled."
+    } else {
+        "The Intentic app is uninstalled, except for what is listed below."
+    };
+    if facts.sandboxes > 0 {
+        format!(
+            "{app} Your {} keep running on this device.",
             plural(facts.sandboxes, "sandbox")
-        ),
-        (Choice::KeepSandboxes, _) => {
-            "The Intentic app is uninstalled. Your saved passwords stay on this device.".to_string()
-        }
+        )
+    } else {
+        format!("{app} Your saved passwords stay on this device.")
     }
 }
 
@@ -760,6 +790,7 @@ mod tests {
         assert_eq!(size(4_100_000_000), "4.1 GB");
         assert_eq!(size(820_000_000), "820 MB");
         assert_eq!(size(22_000_000_000), "22 GB");
+        assert_eq!(size(999_600_000), "1.0 GB");
     }
 
     #[test]
@@ -774,6 +805,18 @@ mod tests {
     }
 
     #[test]
+    fn enter_deletes_nothing_by_itself() {
+        // The number of sandboxes is typed after this row; nothing is after the one for passwords alone.
+        assert_eq!(pick_default(&device()), 0);
+        let only_passwords = Facts {
+            sandboxes: 0,
+            ..device()
+        };
+        let (_, rows) = pick_question(&only_passwords);
+        assert_eq!(rows[pick_default(&only_passwords)].0, "Keep my passwords");
+    }
+
+    #[test]
     fn the_ini_carries_the_count_and_one_line_values() {
         let text = ini(&device(), "sandbox-a (4.1 GB), sandbox-b\nrunner-c");
         assert!(text.starts_with("[inventory]\r\n"));
@@ -783,6 +826,34 @@ mod tests {
         assert!(text.contains("engineSize=18 GB\r\n"));
         assert!(text
             .contains("stays=Docker Desktop, WSL and the files in your synced folders stay.\r\n"));
+    }
+
+    #[test]
+    fn one_thing_that_stays_is_one() {
+        let docker_alone = Facts {
+            folders: 0,
+            stays: vec!["Docker".to_string()],
+            ..device()
+        };
+        assert_eq!(staying(&docker_alone), "Docker stays");
+        assert!(ini(&docker_alone, "").contains("stays=Docker stays.\r\n"));
+        let folders_alone = Facts {
+            stays: Vec::new(),
+            ..device()
+        };
+        assert_eq!(
+            staying(&folders_alone),
+            "The files in your synced folders stay"
+        );
+        assert!(ini(
+            &Facts {
+                folders: 0,
+                stays: Vec::new(),
+                ..device()
+            },
+            ""
+        )
+        .contains("stays=\r\n"));
     }
 
     #[test]
@@ -815,5 +886,8 @@ mod tests {
             verdict(&device(), Choice::KeepSandboxes, 0),
             "The Intentic app is uninstalled. Your 3 sandboxes keep running on this device."
         );
+        // Something that is listed below is not uninstalled.
+        assert!(verdict(&device(), Choice::KeepSandboxes, 1)
+            .starts_with("The Intentic app is uninstalled, except for what is listed below."));
     }
 }

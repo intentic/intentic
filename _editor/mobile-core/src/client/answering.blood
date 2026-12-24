@@ -1,0 +1,259 @@
+/// What waits on a person, and answering or landing it in any sandbox, the open one or not. The asks of waiting cards are read in the
+/// background, at most two at once, so a board of many waiting cards is not a burst of streams.
+namespace mobile
+
+fn asks_key(sandbox: str) -> str { "asks:$sandbox" }
+
+/// How many threads read asks at once.
+priv const READERS: u32 = 2
+
+/// What the board lays over the roster: waiting cards' asks, answers given here, conversations just started.
+struct Overlay {
+    /// By sandbox, then by agent.
+    kept: std.BTreeMap<str, std.BTreeMap<str, mobile.asks.Kept>> = std.BTreeMap.new()
+    /// Answers given here the roster may still show the ask of, by the ask's id.
+    answered: std.BTreeMap<str, mobile.asks.Answered> = std.BTreeMap.new()
+    started: Vec<mobile.asks.Started> = []
+    to_read: Vec<ToRead> = []
+    /// What waits in `to_read` or is being read.
+    reading: std.BTreeSet<str> = std.BTreeSet.new()
+    readers: u32 = 0
+}
+
+/// An agent whose asks are to be read, for the attention it had then.
+struct ToRead {
+    sandbox: str
+    agent: str
+    mark: str
+}
+
+fn ToRead.key(t: ToRead) -> str { "${t.sandbox}\n${t.agent}" }
+
+/// `sandbox`'s asks as last read, from the store the first time.
+priv fn Overlay.of(o: Overlay, core: Core, sandbox: str) -> std.BTreeMap<str, mobile.asks.Kept> needs { Process, mobile.store.Sqlite } {
+    if o.kept.get_cloned(sandbox) is .Some(kept) { return kept }
+    kept_json<std.BTreeMap<str, mobile.asks.Kept>>(core, asks_key(sandbox)) ?? std.BTreeMap.new()
+}
+
+/// Lays what is kept beside `sandbox`'s roster over its cards: each waiting card's ask, and the conversations this phone started that the
+/// roster does not hold yet, newest first.
+fn dress(core: Core, mut s: State, sandbox: str, agents: [mobile.wire.AgentSummary], mut cards: Vec<mobile.bridge.BoardCard>) needs { Process, mobile.store.Sqlite } {
+    let kept = s.overlay.of(core, sandbox)
+    let places: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    for i in 0..agents.len() { places.replace(agents[i].id.clone(), i) }
+    for i in 0..cards.len() {
+        if places.get_cloned(cards[i].id) is .Some(at) { cards[i].ask = mobile.asks.leading(agents[at], kept.get_cloned(cards[i].id), s.overlay.answered) }
+    }
+    s.overlay.kept.replace(sandbox.clone(), kept)
+    s.overlay.started.retain { one => one.sandbox != sandbox || !places.contains(one.agent) }
+    let front: Vec<mobile.bridge.BoardCard> = []
+    let count = s.overlay.started.len()
+    for i in 0..count {
+        let one: view mobile.asks.Started = s.overlay.started[count - 1 - i]
+        if one.sandbox == sandbox { front.push(mobile.asks.started_card(one)) }
+    }
+    if front.is_empty() { return }
+    front.append_move(std.mem.take(mut cards))
+    cards = front
+}
+
+/// The roster changed: asks no longer waiting are let go, and an agent whose plan or question flags or run moved has its asks read again,
+/// in the background.
+fn follow_asks(core: Core, mut s: State, sandbox: str, agents: [mobile.wire.AgentSummary]) needs { Tasks, Process, mobile.store.Sqlite } {
+    let before = s.overlay.of(core, sandbox)
+    let kept: std.BTreeMap<str, mobile.asks.Kept> = std.BTreeMap.new()
+    for agent in agents {
+        let .Some(now) = mobile.asks.mark(agent) else { continue }
+        let held = before.get_cloned(agent.id)
+        let fresh = if held is .Some(held) { held.mark == now } else { false }
+        if held is .Some(held) { kept.replace(agent.id.clone(), held.clone()) }
+        let one = ToRead { sandbox: sandbox.clone(), agent: agent.id.clone(), mark: now }
+        if !fresh && !s.overlay.reading.contains(one.key()) {
+            s.overlay.reading.insert(one.key())
+            s.overlay.to_read.push(one)
+        }
+    }
+    if kept.len() != before.len() { keep_json(core, asks_key(sandbox), kept) }
+    // An answer stays hidden until the roster and the asks read stop naming its request.
+    let hidden: std.BTreeMap<str, mobile.asks.Answered> = std.BTreeMap.new()
+    for (request, answered) in s.overlay.answered.entries_cloned() {
+        let still = answered.sandbox != sandbox
+        for agent in agents { if agent.id == answered.agent && mobile.asks.is_asked(agent, kept.get_cloned(agent.id), request) { still = true } }
+        if still { let _ = hidden.replace(request.clone(), answered.clone()) }
+    }
+    s.overlay.answered = hidden
+    let _ = s.overlay.kept.replace(sandbox.clone(), kept)
+    while s.overlay.readers < READERS && s.overlay.readers.to_u64() < s.overlay.to_read.len() {
+        s.overlay.readers += 1
+        Tasks.start(core, .Asks { errand: s.visit.share() })
+    }
+}
+
+/// Reads the asks that are to be read, one agent after another, until there are none.
+fn read_asks_due(core: Core, errand: mobile.net.Errand) needs { Means } {
+    loop {
+        let next: Option<ToRead> = Shared.with_mutex(core.state) { mut s => if errand.is_over() { .None } else { s.overlay.next() } }
+        let .Some(one) = next else { return }
+        let read = try read_asks(core, one.sandbox, one.agent, errand)
+        if read is .Err(why) { note("asks of ${one.agent}: ${why.message()}") }
+        Shared.with_mutex(core.state) { mut s =>
+            if !errand.is_over() {
+                s.overlay.reading.remove(one.key())
+                if read is .Ok(asks) { keep_asks(core, mut s, one.sandbox, one.agent, .Some(one.mark), asks) }
+            }
+        }
+    }
+}
+
+/// The next to read; with none, the thread that asked is done.
+priv fn Overlay.next(mut o: Overlay) -> Option<ToRead> {
+    if o.to_read.is_empty() {
+        o.readers = o.readers.saturating_sub(1)
+        return .None
+    }
+    (try o.to_read.remove(0)).ok()
+}
+
+/// Keeps `asks` as `agent`'s, read for `mark` (absent: kept while the roster still has it waiting), and says the open sandbox's board
+/// again.
+fn keep_asks(core: Core, mut s: State, sandbox: str, agent: str, mark: Option<str>, asks: Vec<mobile.asks.Waiting>) needs { Events, Process, mobile.store.Sqlite } {
+    let agents = roster(core, sandbox)
+    let now: Option<str> = .None
+    for summary in agents { if summary.id == agent { now = mobile.asks.mark(summary) } }
+    let .Some(now) = now else { return }
+    // A read the roster moved past while it ran is left for the read that move started.
+    if mark is .Some(read) && read != now { return }
+    let kept = s.overlay.of(core, sandbox)
+    let new = mobile.asks.Kept { mark: now, asks: asks.clone() }
+    let next: Option<mobile.asks.Kept> = .Some(new.clone())
+    if kept.get_cloned(agent) == next { return }
+    let _ = kept.replace(agent.clone(), new)
+    keep_json(core, asks_key(sandbox), kept)
+    let _ = s.overlay.kept.replace(sandbox.clone(), kept)
+    board_again(core, mut s, sandbox, agents)
+}
+
+/// Everything `agent` waits on a person for: its open conversation's rows when it is open here, else a read of its run.
+fn pending_asks(core: Core, sandbox: Option<str>, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let open: Option<str> = Shared.with_mutex(core.state) { mut s => s.open.clone() }
+    let sandbox: str = sandbox.clone() ?? open.clone() ?? fail .NoAddress
+    if open == .Some(sandbox.clone()) && asks_open(core, agent) is .Some(asks) { return .Asks { asks: asks.clone() } }
+    let read = read_asks(core, sandbox, agent, errand)?
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { keep_asks(core, mut s, sandbox, agent, .None, read) } }
+    .Asks { asks: read.map({ one => one.card.clone() }) }
+}
+
+/// The asks pending in `agent`'s live run, read from the head of its attach stream; with no run live, in its newest turn of the record.
+priv fn read_asks(core: Core, sandbox: str, agent: str, errand: mobile.net.Errand) -> Vec<mobile.asks.Waiting> needs { Means } fails { mobile.session.SessionError } {
+    let head = run_head(core, sandbox, agent, errand)?
+    let rows: Vec<mobile.wire.TranscriptRow> = if head is .Some(rows) { rows.clone() } else {
+        asked<mobile.wire.AgentTranscript>(core, sandbox, .Any, page_route(agent, .None, 1), errand)?.messages
+    }
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { s.wallet.saw(sandbox, rows) } }
+    provide { mobile.syntax.Colours.Of(core.grammars) } { mobile.asks.all_waiting(rows, core.locale()) }
+}
+
+/// The rows of `agent`'s live run so far, or `None` when no run is live: the head of its stream, and no more of it.
+priv fn run_head(core: Core, sandbox: str, agent: str, errand: mobile.net.Errand) -> Option<Vec<mobile.wire.TranscriptRow>> needs { Means } fails { mobile.session.SessionError } {
+    let first = daemon_any(core, sandbox, errand)?
+    let refusal: mobile.net.HttpError = match (try head_on(core, first, agent, errand)) {
+        .Ok(rows) => return rows
+        .Err(why) => why
+    }
+    if !token_refused(refusal) { fail .Http(refusal) }
+    let again = renewed(core, sandbox, first.token, errand)?
+    head_on(core, again, agent, errand) catch { why => fail .Http(why) }
+}
+
+priv fn head_on(core: Core, d: Daemon, agent: str, errand: mobile.net.Errand) -> Option<Vec<mobile.wire.TranscriptRow>> needs { fetch.Http } fails { mobile.net.HttpError } {
+    let what = d.ask(post(mobile.wire.ATTACH.path, jsonx.encode(mobile.wire.AttachTurn { conversation_id: agent.clone() })))
+    let (rows, idle): (Option<Vec<mobile.wire.TranscriptRow>>, bool) = (.None, false)
+    let streamed = try mobile.net.frames<mobile.wire.AttachFrame>(what, core.pace.stream_idle, errand, { frame =>
+        match frame {
+            .Some(.Message(.Attached { rows: head, .. })) => rows = .Some(head.clone())
+            .Some(.Thrown(why)) => idle = no_run(why)
+            _ => {}
+        }
+        // Whatever else comes first is no head: a keep-alive, or a frame this build does not read.
+        frame is .None | .Some(.Unread(_)) || (frame is .Some(.Message(message)) && !(message is .Attached { .. } | .End))
+    })
+    if rows is .Some(rows) { return .Some(rows.clone()) }
+    if idle { return .None }
+    match streamed {
+        .Ok(_) => fail .Decode("the run's stream ended before its head")
+        .Err(why) => if why is .Status { status, .. } && status == 404 { .None } else { fail why }
+    }
+}
+
+priv fn no_run(thrown: str) -> bool { if (try jsonx.decode<mobile.wire.RpcError>(thrown)) is .Ok(error) { error.code == "NOT_FOUND" } else { false } }
+
+/// Answers a card in `sandbox` (the open one when absent). The card's ask leaves its board card at once and comes back if the daemon refuses
+/// the answer. A yes on a payment takes the owner's approval from the platform first; when that does not come, nothing is sent and the card
+/// waits as it was.
+fn answer(core: Core, answer: mobile.bridge.CardAnswer, sandbox: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox: str = sandbox.clone() ?? open_sandbox(core)?
+    let request = mobile.asks.request_of(answer)
+    let approval: Option<str> = .None
+    if answer is .Offer { offer: .Payment, accept: true, .. } {
+        match payment_yes(core, sandbox, request, errand)? {
+            .Plain => {}
+            .Approved(id) => approval = .Some(id)
+            .OnTheWeb => return on_the_web()
+        }
+    }
+    let agent: Option<str> = Shared.with_mutex(core.state) { mut s => if errand.is_over() { .None } else { answering(core, mut s, sandbox, request) } }
+    let sent = try asked<mobile.wire.Accepted>(core, sandbox, .Any, post(mobile.wire.REPLY.path, jsonx.encode(mobile.outgoing.reply(answer, approval))), errand)
+    Shared.with_mutex(core.state) { mut s => if !errand.is_over() { answered(core, mut s, sandbox, request, agent, sent is .Ok(_)) } }
+    let _ = sent?
+    .Done
+}
+
+/// Marks `request` answered and says the board without its ask; the agent it was asked by, when the board knows.
+priv fn answering(core: Core, mut s: State, sandbox: str, request: str) -> Option<str> needs { Events, Process, mobile.store.Sqlite } {
+    let agents = roster(core, sandbox)
+    let kept = s.overlay.of(core, sandbox)
+    let asked: Option<str> = .None
+    for agent in agents { if asked is .None && mobile.asks.is_asked(agent, kept.get_cloned(agent.id), request) { asked = .Some(agent.id.clone()) } }
+    let agent: str = asked.clone()?
+    let _ = s.overlay.answered.replace(request.clone(), mobile.asks.Answered { sandbox: sandbox.clone(), agent })
+    board_again(core, mut s, sandbox, agents)
+    asked
+}
+
+priv fn answered(core: Core, mut s: State, sandbox: str, request: str, agent: Option<str>, taken: bool) needs { Events, Process, mobile.store.Sqlite } {
+    let .Some(agent) = agent else { return }
+    if !taken {
+        let _ = s.overlay.answered.remove(request)
+        return board_again(core, mut s, sandbox, roster(core, sandbox))
+    }
+    // Read again at the roster's next word, which names the next ask if one waits behind this.
+    let kept = s.overlay.of(core, sandbox)
+    if kept.get_cloned(agent) is .Some(held) {
+        let _ = kept.replace(agent.clone(), mobile.asks.Kept { mark: "", asks: held.asks.clone() })
+        let _ = s.overlay.kept.replace(sandbox.clone(), kept)
+    }
+}
+
+/// Lands `agent`'s work in `sandbox` (the open one when absent).
+fn land(core: Core, agent: str, sandbox: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox: str = sandbox.clone() ?? open_sandbox(core)?
+    let route = post(mobile.wire.LAND.path_with([("id", agent.clone())]), "{}")
+    let result = asked<mobile.wire.LandResult>(core, sandbox, .Any, route, errand)?
+    if result.landed { return .Done }
+    // The files that would not merge, by name: what the reader can act on.
+    let paths: Vec<str> = []
+    if result.conflicts is .Some(conflicts) { for repo in conflicts { for path in repo.paths { paths.push(path.path.clone()) } } }
+    .Failed { message: std.text.join(paths, ", "), code: .Some("LAND_REFUSED") }
+}
+
+/// A first message is starting `agent`'s conversation: its card stands on the board at once, titled from `text`.
+fn starting(core: Core, mut s: State, sandbox: str, agent: str, text: str) needs { Events, Process, mobile.store.Sqlite, std.sys.Clock } {
+    s.overlay.started.push(mobile.asks.Started { sandbox: sandbox.clone(), agent: agent.clone(), title: mobile.title.derive(text), at: now().at.to_f64() })
+    board_again(core, mut s, sandbox, roster(core, sandbox))
+}
+
+/// The send that was starting `agent`'s conversation was refused: its card goes.
+fn not_started(core: Core, mut s: State, sandbox: str, agent: str) needs { Events, Process, mobile.store.Sqlite } {
+    s.overlay.started.retain { one => one.sandbox != sandbox || one.agent != agent }
+    board_again(core, mut s, sandbox, roster(core, sandbox))
+}

@@ -1,0 +1,175 @@
+/// Why a run stopped, as a card shows it, and how it is read from what the run printed.
+namespace ic_client
+
+/// Why a run stopped: what did not happen, why, and the one thing to do. A stop that found several things in the way has
+/// one item for each.
+@derive(Default, Eq, Show, jsonx.Json, jsonx.Schema)
+@jsonx.Json(rename_all: "camelCase", default: true)
+pub struct Stop {
+    headline: str = ""
+    @jsonx.Json(omit: true)
+    problem: Option<str> = .None
+    @jsonx.Json(omit: true)
+    fix: Option<str> = .None
+    @jsonx.Json(omit: true)
+    items: Vec<StopItem> = []
+    /// The message as `ic` laid it out for a terminal, which is the plain line. It does not travel twice.
+    @jsonx.Json(skip: true)
+    message: str = ""
+}
+
+@derive(Default, Eq, Show, jsonx.Json, jsonx.Schema)
+@jsonx.Json(rename_all: "camelCase", default: true)
+pub struct StopItem {
+    name: str = ""
+    @jsonx.Json(omit: true)
+    problem: Option<str> = .None
+    @jsonx.Json(omit: true)
+    fix: Option<str> = .None
+}
+
+/// The most of a stop a card or a report carries, in characters (processReport.ts `text(600)`, installTelemetry.ts).
+const WORDS: u64 = 600
+
+/// What a line under a stop's headline is. A list's item is numbered ("1. Docker").
+priv enum Under {
+    Problem { said: str },
+    Fix { said: str },
+    Item { name: str },
+    Other,
+}
+
+priv fn under(raw: str) -> Under {
+    let line = raw.trim()
+    if line.starts_with("problem:") { return .Problem(line["problem:".len()..].trim()) }
+    if line.starts_with("fix:") { return .Fix(line["fix:".len()..].trim()) }
+    let digits = 0
+    let bytes: [u8] = line
+    while digits < bytes.len() && bytes[digits] >= '0' && bytes[digits] <= '9' { digits += 1 }
+    if digits > 0 && line[digits..].starts_with(". ") { return .Item(line[digits + 2..].trim()) }
+    .Other
+}
+
+/// The stop a message says: its first line, then the indented `problem:` and `fix:` lines under it or under each
+/// numbered item (ic's ui `explain`, checks `failure_summary`). Any other line is prose for the terminal.
+pub fn Stop.of(message: str) -> Stop {
+    let lines = message.lines()
+    let headline = if lines.len() > 0 { lines[0].trim() } else { "" }
+    let stop = Stop { headline, message: message.clone() }
+    for i in 1..lines.len() {
+        match under(lines[i]) {
+            .Problem { said } => {
+                if stop.items.len() > 0 { stop.items[stop.items.len() - 1].problem = .Some(said.clone()) }
+                else { stop.problem = .Some(said.clone()) }
+            },
+            .Fix { said } => {
+                if stop.items.len() > 0 { stop.items[stop.items.len() - 1].fix = .Some(said.clone()) }
+                else { stop.fix = .Some(said.clone()) }
+            },
+            .Item { name } => stop.items.push(StopItem { name: name.clone() }),
+            .Other => (),
+        }
+    }
+    stop
+}
+
+priv fn tell(mut lines: Vec<str>, problem: Option<str>, fix: Option<str>) {
+    if problem is .Some(said) { lines.push("problem: $said") }
+    if fix is .Some(said) { lines.push("fix:     $said") }
+}
+
+/// The stop for a card: the headline, then its problem and its fix, one per line, cut at 600 characters.
+pub fn Stop.words(s: Stop) -> str {
+    let lines: Vec<str> = [s.headline.clone()]
+    tell(mut lines, s.problem, s.fix)
+    for i in 0..s.items.len() {
+        lines.push("${i + 1}. ${s.items[i].name}")
+        tell(mut lines, s.items[i].problem, s.items[i].fix)
+    }
+    let said = std.text.join(lines, "\n")
+    if said.char_count() <= WORDS { return said }
+    "${first_chars(said, WORDS - 1)}…"
+}
+
+priv fn first_chars(text: str, count: u64) -> str {
+    let bytes: [u8] = text
+    let seen = 0
+    for i in 0..bytes.len() {
+        // A byte that is not in the middle of a character begins one.
+        if bytes[i] & 0xc0 != 0x80 {
+            if seen == count { return text[..i].clone() }
+            seen += 1
+        }
+    }
+    text.clone()
+}
+
+/// Why a run stopped, read as its lines arrive: the last stop it said, else the last thing on its stderr, which is all a
+/// script or a program that died some other way leaves.
+@derive(Eq, Show)
+pub struct StopReader {
+    priv stop: Option<Stop> = .None
+    /// The message of a plain `error:` block still being printed, by an `ic` or a script that writes no events.
+    priv open: Option<str> = .None
+    priv last: Option<str> = .None
+    priv last_out: Option<str> = .None
+}
+
+pub fn StopReader.new() -> StopReader { StopReader {} }
+
+pub fn StopReader.hear(mut r: StopReader, line: Line, stderr: bool) {
+    if line.event is .Some(.Stop(stop)) {
+        r.stop = .Some(stop.clone())
+        r.open = .None
+        return
+    }
+    // A step after a stop: the run went on after all.
+    if line.event is .Some(.Step { .. }) {
+        r.stop = .None
+        r.open = .None
+        return
+    }
+    let said = line.text.trim()
+    if !stderr {
+        // What a program is told is no last word for a person.
+        let words = line.event is .None
+            || line.event is .Some(.Note { .. })
+            || line.event is .Some(.Stage { .. })
+            || line.event is .Some(.Result { .. })
+        if words && said.len() > 0 { r.last_out = .Some(said) }
+        return
+    }
+    if said.starts_with("error:") {
+        let headline = said["error:".len()..].trim()
+        if headline.len() > 0 {
+            r.stop = .Some(Stop.of(headline))
+            r.open = .Some(headline)
+        }
+    } else if r.open is .Some(message) {
+        let listed = r.stop is .Some(stop) && stop.items.len() > 0
+        if under(said) is .Other {
+            // A blank line, and the long form under a list's item, still leave the block open.
+            if said.len() > 0 && !listed { r.open = .None }
+        } else {
+            let grown = "$message\n$said"
+            r.stop = .Some(Stop.of(grown))
+            r.open = .Some(grown)
+        }
+    }
+    if said.len() > 0 { r.last = .Some(said) }
+}
+
+pub fn StopReader.stop(r: StopReader) -> Option<Stop> { r.stop.clone() }
+
+/// The stop's words, else the last thing said on stderr.
+pub fn StopReader.why(r: StopReader) -> Option<str> {
+    if r.stop is .Some(stop) { return .Some(stop.words()) }
+    r.last.clone()
+}
+
+/// [[StopReader.why]], else the last thing said at all.
+pub fn StopReader.last_words(r: StopReader) -> Option<str> {
+    let why = r.why()
+    if why is .Some(_) { return why }
+    r.last_out.clone()
+}

@@ -1,0 +1,207 @@
+namespace mobile.pickers
+
+fn listing() -> mobile.wire.RunnableProviders needs { std.sys.Fs } fails { mobile.wire.Wrong } {
+    mobile.wire.sample<mobile.wire.RunnableProviders>("providers.json", "RunnableProvidersSchema", "two sign-ins, a key, a local model and an agent")?
+}
+
+fn accounts(label: str) -> mobile.wire.AccountList needs { std.sys.Fs } fails { mobile.wire.Wrong } {
+    mobile.wire.sample<mobile.wire.AccountList>("providers.json", "OauthAccountListSchema", label)?
+}
+
+fn models(label: str) -> mobile.wire.Models needs { std.sys.Fs } fails { mobile.wire.Wrong } {
+    mobile.wire.sample<mobile.wire.Models>("providers.json", "ModelsSchema", label)?
+}
+
+fn model(id: str, label: str) -> mobile.wire.Model { mobile.wire.Model { id: id.clone(), label: label.clone() } }
+
+test "every native provider is listed, then the endpoints, then the agents" {
+    provide { std.sys.Host } {
+        let catalogs: std.BTreeMap<str, Catalog> = std.BTreeMap.new()
+        catalogs.insert("claude", Catalog { models: .Some(models("claude's catalog")?), accounts: .Some(accounts("two accounts, one spent")?) })
+        catalogs.insert("endpoint/qwen-local", Catalog { models: .Some(models("a local model's endpoint")?) })
+        let providers = model_providers(listing()?, catalogs)
+        assert providers.map({ one => "${one.id}|${one.label}|${one.runnable}" }) == [
+            "claude|Claude Code|true"
+            "codex|Codex|false"
+            "grok|Grok|true"
+            "kimi|Kimi Code|false"
+            "gemini|Google|false"
+            "cursor|Cursor|false"
+            "devin|Devin|false"
+            "meta|Meta|false"
+            "zai|Z.ai|false"
+            "endpoint/anthropic|Anthropic API key|true"
+            "endpoint/qwen-local|Qwen 3 32B|true"
+            "goose|Goose|true"
+        ]
+        let claude: view mobile.bridge.ModelProvider = providers[0]
+        assert claude.default_model == .Some("claude-opus-5-5")
+        // The helper-only model is left out: a chat turn on it is refused.
+        assert claude.models.map({ model => model.id.clone() }) == ["claude-opus-5-5", "claude-sonnet-5"]
+        assert claude.models[1].reasoning && claude.models[1].fast
+        assert claude.models[0].reasoning && !claude.models[0].fast
+        assert claude.accounts.len() == 2
+        // A provider nothing could be read of is listed all the same, empty.
+        assert providers[1].models.len() == 0 && providers[1].accounts.len() == 0 && providers[1].default_model is .None
+        // What each model press wears, and how many rungs its ladder has where a model's row names none.
+        let worn = providers.map({ one => "${one.id}|${one.mark.clone() ?? "none"}|${match one.ladder { .Some(steps) => steps.len(), .None => 0u64 }}" })
+        assert worn[0] == "claude|claude|5"
+        assert worn[1] == "codex|codex|4"
+        assert worn[9..].to_vec() == ["endpoint/anthropic|claude|5", "endpoint/qwen-local|cpu|0", "goose|sparkles|0"]
+        assert providers[0].ladder == .Some(["low", "medium", "high", "xhigh", "max"])
+        // Two models under one label: the one whose id it covers keeps it, the other reads as its id.
+        assert providers[10].models.map({ model => "${model.label}|${std.text.join(model.efforts, " ")}" }) == ["Qwen3 32B|low high", "Qwen3 32b Nothink|"]
+    }
+}
+
+test "a key is named by its vendor only while it is the one beside its sign in" {
+    provide { std.sys.Host } {
+        let listing = listing()?
+        assert endpoint_label(listing, "endpoint/anthropic") == "Anthropic API key"
+        listing.endpoints[0].id = "endpoint/anthropic-2"
+        assert endpoint_label(listing, "endpoint/anthropic-2") == "Anthropic API key"
+        // Renamed by its owner: their name.
+        listing.endpoints[0].id = "endpoint/work-key"
+        listing.endpoints[0].label = "Work key"
+        assert endpoint_label(listing, "endpoint/work-key") == "Work key"
+        // A second key beside Claude: each by its own name.
+        listing.endpoints[0].id = "endpoint/anthropic"
+        listing.endpoints[0].label = "anthropic"
+        listing.endpoints[1].beside = .Some("claude")
+        assert endpoint_label(listing, "endpoint/anthropic") == "anthropic"
+        assert endpoint_label(listing, "endpoint/nobody") == "endpoint/nobody"
+        assert !named_by_default("anthropic-", "anthropic")
+        assert !named_by_default("anthropicx", "anthropic")
+        assert !named_by_default("anthropic-2x", "anthropic")
+    }
+}
+
+test "models that share a label are told apart" {
+    let models: Vec<mobile.wire.Model> = [
+        model("auto", "Auto")
+        model("auto-smart", "Auto")
+        model("gemini-4-hydrogen-high", "Gemini 4 Hydrogen (High)")
+        model("gemini-4-hydrogen-tiered-high", "Gemini 4 Hydrogen (High)")
+        model("x-1", "Same")
+        model("x-1", "Same")
+    ]
+    assert qualified_labels(models) == [
+        "Auto"
+        "Auto Smart"
+        "Gemini 4 Hydrogen (High)"
+        "Gemini 4 Hydrogen Tiered High"
+        "Same (x-1)"
+        "Same (x-1)"
+    ]
+}
+
+test "a model id is humanized as the contract does" {
+    assert humanize_model_id("claude-opus-5-5") == "Claude Opus 5.5"
+    assert humanize_model_id("gpt-5-codex") == "GPT 5 Codex"
+    assert humanize_model_id("claude-sonnet-4-5-20250929") == "Claude Sonnet 4.5"
+    assert humanize_model_id("gemini-2-5-flash-2025-10-01") == "Gemini 2.5 Flash"
+    assert humanize_model_id("qwen3-235b-a22b") == "Qwen3 235b A22b"
+    assert humanize_model_id("o-1-2-3") == "O 1.2.3"
+    // What a daemon may send all the same.
+    assert humanize_model_id("") == ""
+    assert humanize_model_id("--1-2-") == "1.2"
+    assert humanize_model_id("émile-20251001") == "Émile"
+    assert humanize_model_id("-20251001") == ""
+}
+
+test "an account says how full its fullest binding pool is" {
+    provide { std.sys.Host } {
+        let list = accounts("two accounts, one spent")?
+        let ada = account_choice(list.accounts[0])
+        // The weekly pool at 71.5%, not the 100% one nothing spends; its reset in milliseconds.
+        assert ada.used == .Some(0.715)
+        assert ada.resets_at == .Some(1_766_200_000_000.0)
+        assert ada.email == .Some("ada@example.com")
+        assert !ada.needs_sign_in
+        let team = account_choice(list.accounts[1])
+        assert team.used == .Some(1.0)
+        assert team.needs_sign_in
+        let cursor = account_choice(accounts("a provider that publishes no limits")?.accounts[0])
+        assert cursor.used is .None && cursor.resets_at is .None
+        // A reading whose every pool binds nothing reads as empty, with no reset to name.
+        let idle = list.accounts[0].clone()
+        let kept: Vec<mobile.wire.AllowanceGroup> = []
+        if idle.usage is .Some(.Grouped { groups, .. }) { for group in groups { if group.gates.gates_nothing() { kept.push(group.clone()) } } }
+        idle.usage = .Some(.Grouped { groups: kept, measured_at: mobile.wire.Millis { at: 0 } })
+        assert account_choice(idle).used == .Some(0.0)
+        assert account_choice(idle).resets_at is .None
+    }
+}
+
+test "an older sandbox's flat allowances read" {
+    let account = jsonx.decode<mobile.wire.Account>(r#"{"id": "claude-ada", "label": "Ada", "connectedAt": 1765000000000, "usage": {
+        "measuredAt": 1765700000000, "windows": [
+            {"kind": "five_hour", "utilization": 42, "resetsAt": 1765710000, "gates": "all"},
+            {"kind": "seven_day_opus", "utilization": 100, "gates": "none"}]}}"#)?
+    let choice = account_choice(account)
+    assert choice.used == .Some(0.42)
+    assert choice.resets_at == .Some(1_765_710_000_000.0)
+}
+
+test "a runner is named, with how it stands" {
+    provide { std.sys.Host } {
+        let list = mobile.wire.sample<mobile.wire.RunnersList>("runners.json", "RunnersListSchema", "one ready, one outdated, one asleep")?
+        assert list.runners.map({ runner => runner_choice(runner) }).map({ one => "${one.label}|${one.online}|${one.detail.clone() ?? ""}" }) == [
+            "Gaming PC|true|16 cores · load 1.38"
+            "z440|true|24 cores · load 0.50 · older build than this sandbox"
+            "omen|false|Offline — wake that machine to use it"
+        ]
+        let bare = list.runners[0].clone()
+        bare.facts = .None
+        assert runner_choice(bare).detail == .Some("Ready")
+    }
+}
+
+test "a role is read-only by the profiles holding it" {
+    provide { std.sys.Host } {
+        let listed = mobile.wire.sample<mobile.wire.RolesList>("roles.json", "RolesListSchema", "a writer, a reviewer and a card with no label")?
+        let profiles = mobile.wire.sample<mobile.wire.AccessProfiles>("roles.json", "AccessProfilesListSchema", "a read-only profile and a writer's")?
+        let roles = role_choices(listed, profiles)
+        // The reviewer is held by a read-only profile and a writer's: met, it reads and runs no shell.
+        assert roles.map({ role => "${role.id}|${role.label}|${role.read_only}" }) == ["social|Ada · Social|false", "reviewer|Reviewer|true", "ops-bot|ops-bot|false"]
+        assert roles[0].accounts == ["x-company", "reddit-work"]
+        // Without the profiles (a reader below a maintainer), nothing reads as read-only.
+        for role in role_choices(listed, std.Default.default<mobile.wire.AccessProfiles>()) { assert !role.read_only }
+        // A holder that takes files away entirely is more than read-only.
+        profiles.profiles[1].tools = .Some(mobile.wire.ToolCeiling { files: .Some(.Nothing), shell: .Some(false) })
+        assert !is_read_only("reviewer", profiles)
+    }
+}
+
+test "branches come newest first, without main lines or agents' copies" {
+    provide { std.sys.Host } {
+        let root = mobile.wire.sample<mobile.wire.GitBranches>("git.json", "GitBranchesSchema", "the workspace's own")?
+        let nested = mobile.wire.sample<mobile.wire.GitBranches>("git.json", "GitBranchesSchema", "a repository on a branch of its own")?
+        let changes = mobile.wire.sample<mobile.wire.GitChanges>("git.json", "GitChangesSchema", "two repositories, one with changes")?
+        let listings: Vec<Listing> = [Listing { repo: "root", read: root }, Listing { repo: "intentic", read: nested }]
+        // Left out: each one's main line (root's main, intentic's develop) and the branch it is on (intentic's hotfix), agent/*, origin's
+        // HEAD, and a branch only another remote has.
+        assert branch_choices(listings, changes) == [
+            mobile.bridge.BranchChoice { repo: "root", branch: "release-2", at: .Some(1_765_680_000_000.0) }
+            mobile.bridge.BranchChoice { repo: "root", branch: "feature/soft-deletes", at: .Some(1_765_650_000_000.0) }
+        ]
+        // Without the changes nothing names a main line: intentic's develop is offered then.
+        let none: mobile.wire.GitChanges = std.Default.default<mobile.wire.GitChanges>()
+        assert branch_choices(listings, none).map({ one => one.branch.clone() }).contains("develop")
+        assert main_line(changes) == .Some("main")
+        assert main_line(none) is .None
+        assert repos_in_order(mobile.wire.GitRepos { repos: ["intentic", "root"] }) == ["root", "intentic"]
+    }
+}
+
+test "the commands offered are the web's" {
+    provide { std.sys.Host } {
+        let published = mobile.wire.sample<mobile.wire.AgentCommands>("commands.json", "AgentCommandsSchema", "claude's, some for the terminal only")?
+        let offered = command_choices(published.commands)
+        // `color` and `__probe` are Claude Code's own and mean nothing here, and its `model` gives way to the editor's own `/model`; the
+        // `focus` somebody wrote stays.
+        assert offered.map({ command => command.name.clone() }) == ["review", "focus", "deploy"]
+        assert offered[2].hint == .Some("<env>")
+        assert offered[2].description == .Some("Deploy the preview")
+    }
+}

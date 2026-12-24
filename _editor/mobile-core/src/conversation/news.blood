@@ -1,0 +1,185 @@
+/// News of the agent's subagents (NoticeNews.vue, newsLines.ts): who and when, then one sentence of what became of it and
+/// why; news that arrived back to back is one block, a line per subagent opening what the agent was told.
+namespace mobile.conversation
+
+/// Worst first: a block wears the loudest tone among its lines.
+priv const RANK: [i32; 4] = [mobile.render.TONE_DANGER, mobile.render.TONE_WARNING, mobile.render.TONE_SUCCESS, mobile.render.TONE_SUBTLE]
+
+priv fn news_tone(item: mobile.wire.ChildNews) -> i32 {
+    match item.kind {
+        "movedHere" | "otherModel" | "fellBack" | "question" | "drift" | "waiting" => mobile.render.TONE_WARNING,
+        "stopped" | "notStarted" | "messageLost" | "answerLost" | "landConflict" => mobile.render.TONE_DANGER,
+        "landed" => mobile.render.TONE_SUCCESS,
+        _ => mobile.render.TONE_SUBTLE,
+    }
+}
+
+priv fn news_icon(item: mobile.wire.ChildNews) -> i32 {
+    match item.kind {
+        "movedHere" => glyph.ARROW_DOWN_LEFT,
+        "stopped" => glyph.STOP,
+        "restarted" => glyph.REFRESH,
+        "otherModel" => glyph.REPEAT,
+        "fellBack" => glyph.ARROW_DOWN,
+        "working" => glyph.PLAY,
+        "notStarted" => glyph.TIMES,
+        "allowed" | "landed" => glyph.CHECK,
+        "messageLost" | "answerLost" => glyph.LINK_BROKEN,
+        "question" => glyph.QUESTION_CIRCLE,
+        "landConflict" | "drift" => glyph.GIT_BRANCH,
+        "waiting" => glyph.PAUSE,
+        _ => glyph.INFO_CIRCLE,
+    }
+}
+
+priv fn news_name(item: mobile.wire.ChildNews) -> str { cut(item.title ?? item.from, NAME_CHARS) }
+
+/// What became of it, in a few words (newsLines.ts `newsLabel`).
+priv fn label(mut b: mobile.render.Builder, item: mobile.wire.ChildNews) {
+    match item.kind {
+        "movedHere" => b.fill(mobile.words.CHAT_NOTICE_NEWS_KIND_MOVED_HERE, .None) { b, _name => b.push(item.runner ?? "") },
+        "otherModel" => b.fill(mobile.words.CHAT_NOTICE_NEWS_KIND_OTHER_MODEL, .None) { b, _name => b.push(item.model ?? "") },
+        "fellBack" => b.fill(mobile.words.CHAT_NOTICE_NEWS_KIND_FELL_BACK, .None) { b, _name => b.push(item.model ?? "") },
+        "stopped" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_STOPPED),
+        "restarted" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_RESTARTED),
+        "working" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_WORKING),
+        "notStarted" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_NOT_STARTED),
+        "allowed" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_ALLOWED),
+        "messageLost" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_MESSAGE_LOST),
+        "answerLost" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_ANSWER_LOST),
+        "question" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_QUESTION),
+        "landed" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_LANDED),
+        "landConflict" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_LAND_CONFLICT),
+        "drift" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_DRIFT),
+        "waiting" => b.say(mobile.words.CHAT_NOTICE_NEWS_KIND_WAITING),
+        _ => b.push(item.kind),
+    }
+}
+
+/// What a cause of a move starts with, which its sentence leaves out.
+priv const PREP_FAILED: str = "Preparing the runner's workspace failed: "
+
+/// Whether a runner refused because it runs an older build.
+priv fn outdated(failure: str) -> bool {
+    if !failure.starts_with("the runner \"") { return false }
+    let .Ok(end) = try failure.find_from("\"", 12) else { return false }
+    failure[end + 1..].starts_with(" runs an older build (")
+}
+
+/// One piece of news as one sentence (newsLines.ts `newsSentence`).
+priv fn sentence(item: mobile.wire.ChildNews, locale: mobile.words.Locale) -> str {
+    let b: mobile.render.Builder = mobile.render.Builder.new(locale)
+    label(mut b, item)
+    let first: str = capital(b.finish().text)
+    if item.kind == "waiting" && item.blockers is .Some(blockers) {
+        let held: Vec<str> = []
+        for one in blockers { held.push(blocker(one, locale)) }
+        return "$first: ${std.text.join(held, "; ")}"
+    }
+    let .Some(cause) = item.cause else { return first }
+    if item.kind != "movedHere" { return "$first: ${first_sentence(cause)}" }
+    let failure: view str = if cause.starts_with(PREP_FAILED) { cause[PREP_FAILED.len()..] } else { cause }
+    if outdated(failure) {
+        return mobile.render.said(locale, mobile.words.CHAT_NOTICE_NEWS_MOVED_OUTDATED, .None) { b, _name => b.push(item.runner ?? "") }
+    }
+    "$first: ${first_sentence(failure)}"
+}
+
+/// A sibling that keeps a waiting subagent from starting, and how it stands (newsLines.ts `blockerLine`).
+priv fn blocker(one: mobile.wire.ChildBlocker, locale: mobile.words.Locale) -> str {
+    let word: mobile.words.Word = match one.stands {
+        "held" => mobile.words.CHAT_NOTICE_NEWS_BLOCKER_HELD,
+        "cancelled" => mobile.words.CHAT_NOTICE_NEWS_BLOCKER_CANCELLED,
+        "gone" => mobile.words.CHAT_NOTICE_NEWS_BLOCKER_GONE,
+        _ => mobile.words.CHAT_NOTICE_NEWS_BLOCKER_FAILED,
+    }
+    mobile.render.said(locale, word, .None) { b, _name => b.push(one.child) }
+}
+
+/// The news row `k` of a block tells.
+priv fn told_by(row: mobile.wire.TranscriptRow, c: Context, k: u64) -> Option<view mobile.wire.ChildNews> {
+    let news: view Option<mobile.wire.ChildNews> = if k == 0 { row.child_news } else { c.group[k - 1].child_news }
+    if news is .Some(item) { .Some(item) } else { .None }
+}
+
+fn news(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
+    let count: u64 = c.group.len() + 1
+    let loudest: u64 = 0
+    let rank: u64 = RANK.len()
+    // One sentence where every line says the same, else each line says its own.
+    let shared: Option<str> = .None
+    let same: bool = true
+    for k in 0..count {
+        let .Some(item) = told_by(row, c, k) else { continue }
+        for r in 0..rank {
+            if RANK[r] == news_tone(item) {
+                rank = r
+                loudest = k
+                break
+            }
+        }
+        let words: str = sentence(item, c.settings.locale)
+        if shared is .Some(first) && first != words { same = false }
+        if shared is .None { shared = .Some(words) }
+    }
+    let .Some(first) = told_by(row, c, loudest) else { return }
+    let start: i32 = b.at()
+    b.icon(news_icon(first), news_tone(first))
+    let at: i32 = b.at()
+    if count == 1 {
+        b.push(news_name(first))
+        b.push(" ")
+        chevron(mut b, c.pressed.is_open(PART_MEMBERS))
+    } else {
+        b.count(mobile.words.CHAT_NOTICE_NEWS_COUNT, count.to_i64())
+    }
+    b.span(at, b.at(), mobile.render.SPAN_BOLD, 0)
+    let last: Option<mobile.wire.Millis> = if count == 1 { row.opened_at } else { c.group[count - 2].opened_at }
+    span_of_clocks(mut b, row.opened_at, last, c)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, HEAD)
+    if count == 1 { folds(mut b, start, PART_MEMBERS) }
+    if same && shared is .Some(words) {
+        b.push("\n")
+        let at: i32 = b.at()
+        b.toned(words, mobile.render.TONE_MUTED)
+        b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
+    }
+    if count == 1 {
+        if c.pressed.is_open(PART_MEMBERS) { told(mut b, first, HANG) }
+        return
+    }
+    for k in 0..count {
+        let .Some(item) = told_by(row, c, k) else { continue }
+        let part: u32 = PART_MEMBERS + k.to_u32()
+        b.push("\n")
+        let start: i32 = b.at()
+        if !same { b.icon(glyph.CIRCLE_FILL, news_tone(item)) }
+        b.toned(news_name(item), mobile.render.TONE_CONTENT)
+        if !same {
+            b.push("  ")
+            let at: i32 = b.at()
+            label(mut b, item)
+            b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        }
+        b.push(" ")
+        chevron(mut b, c.pressed.is_open(part))
+        b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        b.span(start, b.at(), mobile.render.SPAN_INDENT, HANG)
+        folds(mut b, start, part)
+        if c.pressed.is_open(part) { told(mut b, item, HANG * 2) }
+    }
+}
+
+/// What the agent was told, under the name that opened it.
+priv fn told(mut b: mobile.render.Builder, item: mobile.wire.ChildNews, hang: i32) {
+    b.push("\n")
+    let at: i32 = b.at()
+    b.say_toned(mobile.words.CHAT_NOTICE_NEWS_TOLD, mobile.render.TONE_SUBTLE)
+    b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.span(at, b.at(), mobile.render.SPAN_INDENT, hang)
+    b.push("\n")
+    let at: i32 = b.at()
+    b.styled(trimmed(item.sent), mobile.render.SPAN_OUTPUT, 0)
+    b.span(at, b.at(), mobile.render.SPAN_INDENT, hang)
+}

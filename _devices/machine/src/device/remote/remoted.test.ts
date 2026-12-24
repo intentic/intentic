@@ -197,10 +197,10 @@ describe("which remoted is started", () => {
     });
 
     test("a from-source agent takes its checkout's build and never downloads", async () => {
-        const built = io({ localBuild: () => "/checkout/_devices/remoted/target/release/intentic-remoted" });
-        expect(await resolveRemoted(DEV_VERSION, built, TARGET)).toBe("/checkout/_devices/remoted/target/release/intentic-remoted");
+        const built = io({ localBuild: () => "/checkout/_devices/remoted/dist-bin/intentic-remoted-linux-amd64" });
+        expect(await resolveRemoted(DEV_VERSION, built, TARGET)).toBe("/checkout/_devices/remoted/dist-bin/intentic-remoted-linux-amd64");
         const none = io({ exists: () => true, versionOf: () => DEV_VERSION });
-        await expect(resolveRemoted(DEV_VERSION, none, TARGET)).rejects.toThrow(/built from source \(0\.0\.0\).*cargo build --release/);
+        await expect(resolveRemoted(DEV_VERSION, none, TARGET)).rejects.toThrow(/built from source \(0\.0\.0\).*build-remoted\.sh/);
         expect([...built.fetched, ...none.fetched]).toEqual([]);
     });
 
@@ -216,6 +216,26 @@ describe("which remoted is started", () => {
         const missing = io();
         expect(await resolveRemoted("1.400.0", missing, TARGET)).toBe(TARGET);
         expect(missing.fetched).toEqual([`1.400.0 → ${TARGET}`]);
+    });
+
+    test("asked for by several at once it is fetched once, and again after a fetch that failed", async () => {
+        const asked: PromiseWithResolvers<void>[] = [];
+        const waiting = io({
+            fetch: async () => {
+                const one = Promise.withResolvers<void>();
+                asked.push(one);
+                await one.promise;
+            },
+        });
+        const first = [resolveRemoted("1.400.0", waiting, TARGET), resolveRemoted("1.400.0", waiting, TARGET), resolveRemoted("1.400.0", waiting, TARGET)];
+        expect(asked).toHaveLength(1);
+        asked[0]?.reject(new Error("the network went away"));
+        expect((await Promise.allSettled(first)).map((one) => one.status)).toEqual(["rejected", "rejected", "rejected"]);
+
+        const again = resolveRemoted("1.400.0", waiting, TARGET);
+        expect(asked).toHaveLength(2);
+        asked[1]?.resolve();
+        expect(await again).toBe(TARGET);
     });
 
     test("a fetch that fails, or a platform with no release of it, is refused saying why", async () => {

@@ -111,7 +111,9 @@ pub struct Plan {
 impl Plan {
     /// Bytes to fetch for the whole image: what a progress bar fills towards.
     pub fn total(&self) -> u64 {
-        self.config.size + self.layers.iter().map(|layer| layer.size).sum::<u64>()
+        self.layers.iter().fold(self.config.size, |total, layer| {
+            total.saturating_add(layer.size)
+        })
     }
 }
 
@@ -144,6 +146,10 @@ fn home() -> Option<PathBuf> {
 /// Where every image's cache lives. `INTENTIC_IMAGE_CACHE` moves the root (tests, and a device whose home is the small
 /// disk); `ic uninstall` deletes it whole.
 pub fn cache_root() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(home) = crate::world::home() {
+        return Some(home.join("image-cache"));
+    }
     std::env::var_os("INTENTIC_IMAGE_CACHE")
         .filter(|root| !root.is_empty())
         .map(PathBuf::from)
@@ -155,10 +161,23 @@ pub fn dir_for(reference: &Reference) -> Option<PathBuf> {
     Some(cache_root()?.join(reference.slug()))
 }
 
+/// The 64 hex digits of a `sha256:…` digest, None for anything else. They name files in the cache and in the archive
+/// docker reads, and a registry writes them: `sha256:../../x` is a path out of both. Pure.
+fn digits_of(digest: &str) -> Option<&str> {
+    let hex = digest.strip_prefix("sha256:")?;
+    let plain = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+    (hex.len() == 64 && hex.bytes().all(plain)).then_some(hex)
+}
+
+/// Where a blob is kept. A digest that is not one never gets this far: [`plan_from`] refuses it.
 fn blob_path(dir: &Path, digest: &str) -> PathBuf {
     dir.join("blobs")
         .join("sha256")
-        .join(digest.trim_start_matches("sha256:"))
+        .join(digits_of(digest).unwrap_or("none"))
+}
+
+fn blob_name(digest: &str) -> String {
+    format!("blobs/sha256/{}", digits_of(digest).unwrap_or("none"))
 }
 
 use crate::util::sha256_hex;
@@ -233,14 +252,12 @@ impl Registry {
     }
 
     fn url(&self, kind: &str, name: &str) -> String {
-        let scheme = if self.reference.registry.starts_with("localhost") {
-            "http"
-        } else {
-            "https"
-        };
+        let registry = &self.reference.registry;
+        let here = registry == "localhost" || registry.starts_with("localhost:");
+        let scheme = if here { "http" } else { "https" };
         format!(
-            "{scheme}://{}/v2/{}/{kind}/{name}",
-            self.reference.registry, self.reference.repository
+            "{scheme}://{registry}/v2/{}/{kind}/{name}",
+            self.reference.repository
         )
     }
 
@@ -335,6 +352,10 @@ impl Registry {
 
     /// Whether the repository holds a manifest or a config of the digest `id`, believed only when its bytes match it.
     fn serves(&self, id: &str) -> Result<bool, String> {
+        // An id is part of an address here.
+        if digits_of(id).is_none() {
+            return Ok(false);
+        }
         for kind in ["manifests", "blobs"] {
             match self.document(&self.url(kind, id)) {
                 Ok(document) => return Ok(format!("sha256:{}", sha256_hex(&document.bytes)) == id),
@@ -372,6 +393,11 @@ impl Registry {
             let digest = chosen["digest"]
                 .as_str()
                 .ok_or("the index lists a manifest without a digest")?;
+            if digits_of(digest).is_none() {
+                return Err(format!(
+                    "the index lists a manifest by {digest}, which is no digest"
+                ));
+            }
             let Document {
                 bytes,
                 media_type: served_type,
@@ -391,9 +417,13 @@ impl Registry {
     /// One blob into the cache, resumed if a part is there, checked against its digest before it counts.
     fn blob(&self, dir: &Path, blob: &Descriptor, read: &AtomicU64) -> Result<(), String> {
         let path = blob_path(dir, &blob.digest);
-        if path.exists() {
-            read.store(blob.size, Ordering::Relaxed);
-            return Ok(());
+        if let Ok(held) = std::fs::metadata(&path) {
+            if held.len() == blob.size {
+                read.store(blob.size, Ordering::Relaxed);
+                return Ok(());
+            }
+            // Whatever this is, no fetch ends with it: docker would refuse the image over it every time.
+            let _ = std::fs::remove_file(&path);
         }
         let url = self.url("blobs", &blob.digest);
         let mut attempt = 0;
@@ -467,6 +497,14 @@ pub fn plan_from(bytes: &[u8], media_type: &str, digest: &str) -> Result<Plan, S
     }
     let manifest: Manifest = serde_json::from_slice(bytes)
         .map_err(|error| format!("the manifest could not be read: {error}"))?;
+    for blob in std::iter::once(&manifest.config).chain(&manifest.layers) {
+        if digits_of(&blob.digest).is_none() {
+            return Err(format!(
+                "the manifest lists a layer by {}, which is no sha256 digest",
+                blob.digest
+            ));
+        }
+    }
     Ok(Plan {
         manifest: Descriptor {
             media_type: if media_type.is_empty() {
@@ -585,7 +623,7 @@ fn fetch_all(
         counters
             .iter()
             .map(|counter| counter.load(Ordering::Relaxed))
-            .sum::<u64>()
+            .fold(0u64, u64::saturating_add)
     };
     // allow(product-polling): the download's progress, drawn once a second while layers arrive; the last worker's end wakes it at once.
     loop {
@@ -708,8 +746,26 @@ pub fn sweep(dry_run: bool) -> u64 {
     cache_root().map_or(0, |root| sweep_stale(&root, None, dry_run))
 }
 
-/// Remove every cache under `root` that nobody has written for [`STALE`] and nobody holds: a setup that stopped, was
-/// moved elsewhere, or pulled instead. Best effort, and never one that is locked. Answers the bytes given back, or in a
+/// Remove a cache whose lock is held, letting go of it. What it holds goes while nobody else can start to fill it; the
+/// folder follows once it is empty, since Windows removes no folder with an open file in it.
+fn remove_held(lock: File, dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name() == "lock" {
+            continue;
+        }
+        let path = entry.path();
+        let _ = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => std::fs::remove_dir_all(path),
+            _ => std::fs::remove_file(path),
+        };
+    }
+    drop(lock);
+    let _ = std::fs::remove_file(dir.join("lock"));
+    let _ = std::fs::remove_dir(dir);
+}
+
+/// Remove every cache of ours under `root` that nobody has written for [`STALE`] and nobody holds: a setup that stopped,
+/// was moved elsewhere, or pulled instead. Best effort, and never one that is locked. Answers the bytes given back, or in a
 /// dry run about to be.
 fn sweep_stale(root: &Path, except: Option<&Path>, dry_run: bool) -> u64 {
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -721,6 +777,10 @@ fn sweep_stale(root: &Path, except: Option<&Path>, dry_run: bool) -> u64 {
         if Some(dir.as_path()) == except || !dir.is_dir() {
             continue;
         }
+        // `INTENTIC_IMAGE_CACHE` may name a folder that holds somebody else's too: those are neither locked nor removed.
+        if !dir.join("state.json").exists() && !dir.join("lock").exists() {
+            continue;
+        }
         let touched = std::fs::metadata(dir.join("state.json"))
             .or_else(|_| std::fs::metadata(&dir))
             .and_then(|meta| meta.modified())
@@ -728,8 +788,13 @@ fn sweep_stale(root: &Path, except: Option<&Path>, dry_run: bool) -> u64 {
             .and_then(|modified| modified.elapsed().ok());
         if touched.is_some_and(|age| age > STALE) {
             if let Ok(Some(lock)) = try_lock(&dir) {
-                drop(lock);
-                freed += crate::util::reclaim(&dir, dry_run);
+                let bytes = crate::util::reclaim(&dir, true);
+                if !dry_run {
+                    remove_held(lock, &dir);
+                }
+                if dry_run || !dir.exists() {
+                    freed = bytes.saturating_add(freed);
+                }
             }
         }
     }
@@ -753,8 +818,7 @@ pub fn discard(image: &str) {
         return;
     }
     if let Ok(Some(lock)) = try_lock(&dir) {
-        drop(lock);
-        let _ = std::fs::remove_dir_all(&dir);
+        remove_held(lock, &dir);
     }
 }
 
@@ -1016,9 +1080,9 @@ pub fn load_if_cached(image: &str, log: &crate::logfile::Log) -> Cached {
         &format!("using the sandbox image downloaded ahead of time ({image})..."),
     );
     match finish_and_load(&reference, &dir, image, log) {
-        Ok(()) => {
+        Ok(lock) => {
             // The image is Docker's now; its 1.8 GB here would only be a second copy.
-            let _ = std::fs::remove_dir_all(&dir);
+            remove_held(lock, &dir);
             Cached::Loaded
         }
         Err(error) => Cached::Failed(error),
@@ -1029,12 +1093,13 @@ fn mb(bytes: u64) -> u64 {
     bytes / (1024 * 1024)
 }
 
+/// Answers the cache's lock, still held.
 fn finish_and_load(
     reference: &Reference,
     dir: &Path,
     image: &str,
     log: &crate::logfile::Log,
-) -> Result<(), String> {
+) -> Result<File, String> {
     // A prefetch still running holds the lock: watch it rather than race it, and stop trusting it if it stalls. Its end
     // (the lock let go) lets this one through at once; the look every two seconds draws its progress and judges a stall.
     let file = lock_file(dir)?;
@@ -1099,8 +1164,7 @@ fn finish_and_load(
     })?;
     crate::ui::progress("loading the downloaded image into Docker…");
     load(dir, &plan, reference, image, log)?;
-    drop(lock);
-    Ok(())
+    Ok(lock)
 }
 
 /* INTO DOCKER — an archive both of Docker's image stores read, streamed rather than written out a second time. */
@@ -1108,7 +1172,6 @@ fn finish_and_load(
 /// The archive's three small documents: `oci-layout`, `index.json` (what the containerd image store reads, naming the
 /// image by annotation) and `manifest.json` (what the classic store reads, naming it by RepoTags).
 pub fn archive_documents(plan: &Plan, reference: &Reference) -> Vec<(String, Vec<u8>)> {
-    let blob = |digest: &str| format!("blobs/sha256/{}", digest.trim_start_matches("sha256:"));
     let index = serde_json::json!({
         "schemaVersion": 2,
         "mediaType": "application/vnd.oci.image.index.v1+json",
@@ -1123,9 +1186,9 @@ pub fn archive_documents(plan: &Plan, reference: &Reference) -> Vec<(String, Vec
         }],
     });
     let legacy = serde_json::json!([{
-        "Config": blob(&plan.config.digest),
+        "Config": blob_name(&plan.config.digest),
         "RepoTags": [reference.full()],
-        "Layers": plan.layers.iter().map(|layer| blob(&layer.digest)).collect::<Vec<_>>(),
+        "Layers": plan.layers.iter().map(|layer| blob_name(&layer.digest)).collect::<Vec<_>>(),
     }]);
     vec![
         (
@@ -1201,13 +1264,9 @@ pub fn write_archive(
         out.write_all(&tar_header(directory, 0, true)?)
             .map_err(io)?;
     }
-    let manifest = format!(
-        "blobs/sha256/{}",
-        plan.manifest.digest.trim_start_matches("sha256:")
-    );
     write_entry(
         out,
-        &manifest,
+        &blob_name(&plan.manifest.digest),
         plan.manifest_bytes.len() as u64,
         &mut plan.manifest_bytes.as_slice(),
     )?;
@@ -1215,10 +1274,20 @@ pub fn write_archive(
         let path = blob_path(dir, &blob.digest);
         let mut file = File::open(&path)
             .map_err(|error| format!("could not read {}: {error}", path.display()))?;
-        let name = format!("blobs/sha256/{}", blob.digest.trim_start_matches("sha256:"));
-        write_entry(out, &name, blob.size, &mut file)?;
+        write_entry(out, &blob_name(&blob.digest), blob.size, &mut file)?;
     }
     out.write_all(&[0u8; 1024]).map_err(io)
+}
+
+/// Everything a child says on one stream, read on a thread of its own.
+fn heard(stream: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut said = Vec::new();
+        if let Some(mut stream) = stream {
+            let _ = stream.read_to_end(&mut said);
+        }
+        said
+    })
 }
 
 /// `docker load`, fed the archive, then the tag made certain: a store that loaded the image without the name it was
@@ -1242,6 +1311,8 @@ fn load(
         .spawn()
         .map_err(|error| format!("could not run docker load: {error}"))?;
     let mut stdin = child.stdin.take().ok_or("docker load took no input")?;
+    // What it says is read while it is fed: a docker that waits for its words to be read takes no more bytes.
+    let (hears_out, hears_err) = (heard(child.stdout.take()), heard(child.stderr.take()));
     let written = {
         let mut buffered = std::io::BufWriter::with_capacity(1024 * 1024, &mut stdin);
         write_archive(&mut buffered, dir, plan, reference).and_then(|()| {
@@ -1251,23 +1322,24 @@ fn load(
         })
     };
     drop(stdin);
-    let output = child
-        .wait_with_output()
+    let status = child
+        .wait()
         .map_err(|error| format!("docker load did not finish: {error}"))?;
+    let [out, err] = [hears_out, hears_err].map(|heard| heard.join().unwrap_or_default());
     let said = format!(
         "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&out),
+        String::from_utf8_lossy(&err)
     );
     log.write(said.as_bytes());
     // A Docker that went away (before the load, or during it, which breaks the pipe first) is answered with its own words
     // alone: they say which engine it was, and connect's `docker::engine_gone` quotes them as docker's, where a broken
     // pipe says neither.
-    if !output.status.success() && intentic_docker_host::refusal::unreachable(&said) {
+    if !status.success() && intentic_docker_host::refusal::unreachable(&said) {
         return Err(said.trim().to_string());
     }
     written?;
-    if !output.status.success() {
+    if !status.success() {
         return Err(format!(
             "docker load refused the downloaded image: {}",
             said.trim()
@@ -1349,24 +1421,139 @@ mod tests {
         );
     }
 
+    fn digest(of: char) -> String {
+        format!("sha256:{}", of.to_string().repeat(64))
+    }
+
+    /// The bytes of a manifest of one config and these layers, and its digest.
+    fn manifest(config: &str, layers: &[(String, u64)]) -> (Vec<u8>, String) {
+        let one = |digest: &str, size: u64| serde_json::json!({"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": digest, "size": size});
+        let bytes = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": one(config, 3),
+            "layers": layers.iter().map(|(digest, size)| one(digest, *size)).collect::<Vec<_>>(),
+        })
+        .to_string()
+        .into_bytes();
+        let digest = format!("sha256:{}", sha256_hex(&bytes));
+        (bytes, digest)
+    }
+
     fn plan() -> Plan {
-        let manifest = br#"{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:cccc","size":3},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:aaaa","size":5},{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:bbbb","size":700}]}"#;
-        let digest = format!("sha256:{}", sha256_hex(manifest));
+        let (bytes, itself) = manifest(&digest('c'), &[(digest('a'), 5), (digest('b'), 700)]);
         plan_from(
-            manifest,
+            &bytes,
             "application/vnd.oci.image.manifest.v1+json",
-            &digest,
+            &itself,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_digest_that_is_a_path_is_refused_before_it_names_a_file() {
+        for bad in [
+            "sha256:../../../../x".to_string(),
+            "sha256:aaaa".to_string(),
+            format!("sha256:{}", "A".repeat(64)),
+            "a".repeat(64),
+        ] {
+            assert_eq!(digits_of(&bad), None, "{bad}");
+            for (config, layer) in [(bad.clone(), digest('a')), (digest('c'), bad.clone())] {
+                let (bytes, itself) = manifest(&config, &[(layer, 5)]);
+                let why = plan_from(&bytes, "", &itself).unwrap_err();
+                assert!(why.contains("no sha256 digest"), "{why}");
+            }
+        }
+        let served = Served::default();
+        let reference = registry(&served);
+        served.lock().unwrap().insert(
+            "manifests/stable".to_string(),
+            serde_json::json!({"manifests": [{
+                "digest": "sha256:../../../x",
+                "platform": {"os": "linux", "architecture": platform_arch()},
+            }]})
+            .to_string()
+            .into_bytes(),
+        );
+        let why = Registry::new(&reference).resolve().unwrap_err();
+        assert!(why.contains("which is no digest"), "{why}");
+    }
+
+    #[test]
+    fn sizes_no_registry_means_do_not_overflow() {
+        let (bytes, itself) = manifest(&digest('c'), &[(digest('a'), u64::MAX)]);
+        assert_eq!(plan_from(&bytes, "", &itself).unwrap().total(), u64::MAX);
+    }
+
+    #[test]
+    fn only_this_computers_registry_is_asked_without_encryption() {
+        let url = |image| Registry::new(&Reference::parse(image).unwrap()).url("blobs", "x");
+        assert!(url("localhost:5000/a/b:c").starts_with("http://"));
+        assert!(url("localhost/a/b:c").starts_with("http://"));
+        assert!(url("localhost.example.com/a/b:c").starts_with("https://"));
+    }
+
+    #[test]
+    fn a_blob_of_the_wrong_length_is_fetched_again() {
+        let served = Served::default();
+        let reference = registry(&served);
+        let dir = tempfile::tempdir().unwrap();
+        release(&served, b"{}", &[b"a whole layer"]);
+        let plan = fetch_locked(&reference, dir.path(), &mut |_, _| {}).unwrap();
+        let layer = blob_path(dir.path(), &plan.layers[0].digest);
+        std::fs::write(&layer, "a whole").unwrap();
+        fetch_locked(&reference, dir.path(), &mut |_, _| {}).unwrap();
+        assert_eq!(std::fs::read(&layer).unwrap(), b"a whole layer");
+    }
+
+    /// Before, docker waited for its words to be read and ic for its archive to be taken.
+    #[test]
+    #[cfg(unix)]
+    fn a_docker_that_says_a_lot_first_still_gets_the_whole_archive() {
+        use crate::world::{Reply, World};
+        let world = World::new();
+        let served = Served::default();
+        let reference = registry(&served);
+        let dir = tempfile::tempdir().unwrap();
+        release(&served, b"{}", &[&vec![7u8; 400_000]]);
+        let plan = fetch_locked(&reference, dir.path(), &mut |_, _| {}).unwrap();
+        world.docker.said("image inspect", "sha256:loaded");
+        world.docker.on(
+            "load",
+            Reply::Runs(
+                "(sleep 20; kill $$) </dev/null >/dev/null 2>&1 & head -c 300000 /dev/zero </dev/null | tr '\\0' x; cat > \"$root/archive\"; kill $!; echo loaded".into(),
+            ),
+        );
+        load(dir.path(), &plan, &reference, "x", &crate::world::log()).expect("loaded");
+        let archive = std::fs::metadata(world.docker.root().join("archive")).unwrap();
+        assert!(archive.len() > 400_000);
+    }
+
+    #[test]
+    fn a_cache_goes_while_it_is_held_and_a_folder_of_somebody_elses_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = root.path().join("photos");
+        let ours = root.path().join("ghcr.io_intentic_sandbox_beta");
+        for dir in [&theirs, &ours] {
+            std::fs::create_dir_all(dir.join("blobs")).unwrap();
+        }
+        std::fs::write(theirs.join("one.jpg"), "x").unwrap();
+        std::fs::write(ours.join("state.json"), "{}").unwrap();
+        let long_ago = std::time::SystemTime::now() - STALE - Duration::from_secs(60);
+        for old in [&theirs, &ours.join("state.json")] {
+            File::open(old).unwrap().set_modified(long_ago).unwrap();
+        }
+        sweep_stale(root.path(), None, false);
+        assert!(theirs.join("one.jpg").exists() && !theirs.join("lock").exists());
+        assert!(!ours.exists());
     }
 
     /* A pull ahead of the first setup counts its bytes off docker's own lines, against the sizes the registry lists. */
     #[test]
     fn a_pull_ahead_counts_each_layer_by_its_state_and_its_size() {
-        let mut plan = plan();
-        // Real digests are 64 hex digits, and docker names a layer by the first twelve.
-        plan.layers[0].digest = format!("sha256:{}", "a".repeat(64));
-        plan.layers[1].digest = format!("sha256:{}", "b".repeat(64));
+        // Docker names a layer by the first twelve digits of its digest.
+        let plan = plan();
         let mut pulling = Pulling::of(Some(&plan));
         assert_eq!(pulling.total, 708);
         assert_eq!(pulling.bytes(), 0);
@@ -1428,8 +1615,8 @@ mod tests {
         );
         let legacy = get("manifest.json");
         assert_eq!(legacy[0]["RepoTags"][0], "ghcr.io/intentic/sandbox:stable");
-        assert_eq!(legacy[0]["Config"], "blobs/sha256/cccc");
-        assert_eq!(legacy[0]["Layers"][1], "blobs/sha256/bbbb");
+        assert_eq!(legacy[0]["Config"], blob_name(&digest('c')));
+        assert_eq!(legacy[0]["Layers"][1], blob_name(&digest('b')));
         assert_eq!(get("oci-layout")["imageLayoutVersion"], "1.0.0");
     }
 
@@ -1439,12 +1626,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let plan = plan();
         std::fs::create_dir_all(dir.path().join("blobs/sha256")).unwrap();
-        for (digest, size) in [("cccc", 3usize), ("aaaa", 5), ("bbbb", 700)] {
-            std::fs::write(
-                dir.path().join("blobs/sha256").join(digest),
-                vec![b'x'; size],
-            )
-            .unwrap();
+        for (of, size) in [('c', 3usize), ('a', 5), ('b', 700)] {
+            std::fs::write(blob_path(dir.path(), &digest(of)), vec![b'x'; size]).unwrap();
         }
         let reference = Reference::parse("ghcr.io/intentic/sandbox:stable").unwrap();
         let mut archive = Vec::new();
@@ -1468,7 +1651,7 @@ mod tests {
             "oci-layout",
             "index.json",
             "manifest.json",
-            "blobs/sha256/bbbb",
+            "blobs/sha256/bbbbbbbbbbbb",
         ] {
             assert!(text.contains(name), "{name} missing from:\n{text}");
         }
@@ -1481,7 +1664,7 @@ mod tests {
             .unwrap();
         assert!(extracted.status.success());
         assert_eq!(
-            std::fs::read(out.path().join("blobs/sha256/bbbb")).unwrap(),
+            std::fs::read(blob_path(out.path(), &digest('b'))).unwrap(),
             vec![b'x'; 700]
         );
         assert_eq!(

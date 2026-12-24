@@ -1,0 +1,50 @@
+namespace awslc
+
+test "the first PEM block of a kind is the one asked for" {
+    provide { Native } {
+        let one = self_signed(["one.test"], IssueOptions {})?
+        let two = self_signed(["two.test"], IssueOptions {})?
+        let both = "a word before\n${one.key_pem}${one.certificate_pem}${two.certificate_pem}"
+        assert pem_first(both, "CERTIFICATE")? == one.der()?
+        assert pem_first(both, "PRIVATE KEY")?.len() > 0
+        assert pem_first(both.replace("\n", "\r\n"), "CERTIFICATE")? == one.der()?
+        for nothing in ["", "words", both] {
+            assert (try pem_first(nothing, "PUBLIC KEY")).is_err()
+        }
+        let cut = std.bytes.of_str(one.certificate_pem)[0..200]
+        assert (try pem_first(cut, "CERTIFICATE")).is_err()
+        let spoiled = one.certificate_pem.replace("MII", "M!I")
+        assert (try pem_first(spoiled, "CERTIFICATE")).is_err()
+    }
+}
+
+test "a certificate says from when until when it is valid" {
+    provide { Native } {
+        for (not_before, not_after) in [(0i64, 1i64), (1_800_000_000, 1_800_086_400), (-1_000_000_000, 4_000_000_000), (157_766_400, 67_090_377_600)] {
+            for key in [KeyKind.P256, .Ed25519] {
+                let der = self_signed(["a.test"], IssueOptions { not_before, not_after, key })?.der()?
+                assert certificate_validity(der)? == Validity { not_before, not_after }
+            }
+        }
+    }
+}
+
+test "what is not a whole certificate has no dates" {
+    provide { Native } {
+        let der = self_signed(["a.test"], IssueOptions {})?.der()?
+        assert (try certificate_validity("")).is_err()
+        assert (try certificate_validity("words")).is_err()
+        for cut in [1u64, der.len() / 2, der.len() - 1] {
+            assert (try certificate_validity(der[0..cut])).is_err()
+        }
+        der.push_byte(0)
+        assert (try certificate_validity(der)).is_err()
+    }
+}
+
+test "a name too long for a certificate, or none, makes none" {
+    provide { Native } {
+        assert (try self_signed(["a".repeat(256)], IssueOptions {})).is_err()
+        assert (try self_signed([""], IssueOptions {})).is_err()
+    }
+}

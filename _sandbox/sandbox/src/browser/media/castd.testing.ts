@@ -30,7 +30,7 @@ export interface FakeCastd {
     readonly answers: Map<string, CastAnswer>;
 }
 
-// castd's own test key (_sandbox/castd/src/token.rs).
+// castd's own test key (_sandbox/castd/crates/cast-core/src/token_tests.blood).
 export const FAKE_KEY = Buffer.from("castd-test-key", "ascii");
 
 export const GEOMETRY_SCREEN: CastGeometry = {

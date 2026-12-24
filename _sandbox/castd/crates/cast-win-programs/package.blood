@@ -1,0 +1,26 @@
+/// `cast-win`, a program for looking at what cast-win does on a Windows computer; main.blood lists its commands.
+///
+/// Built with `_tools/blood/build.sh windows-x64 cast.win.programs.main <output>` from the repository's root.
+Package {
+    name: "cast_win_programs"
+    src: "src"
+    entry: "cast.win.programs.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio, .Scheduler]
+    deps: [
+        Dep { name: "browser_wire", source: .Path { path: "../../../netd/crates/browser-wire" }, caps: [] }
+        Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [.Clock, .Net, .Scheduler], allow_ffi: true }
+        Dep { name: "cast_nvenc", source: .Path { path: "../cast-nvenc" }, caps: [.Env, .Fs], allow_ffi: true }
+        Dep { name: "cast_openh264", source: .Path { path: "../cast-openh264" }, caps: [], allow_ffi: true }
+        Dep { name: "cast_win", source: .Path { path: "../cast-win" }, caps: [.Clock, .Env, .Net, .Scheduler], allow_ffi: true }
+        Dep { name: "jsonx", source: .Path { path: "../../../../_shared/jsonx" }, caps: [] }
+    ]
+    ffi: Ffi {
+        symbols: ["cwp_*"]
+        common: Link {
+            c_sources: ["shim/stage.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+        windows: Link { libs: ["user32", "gdi32", "winmm", "kernel32"] }
+    }
+}

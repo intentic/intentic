@@ -1,0 +1,90 @@
+/// The platform's calls against its schemas: the session cookie's sign-ins, the sandbox list, what it mints for a daemon.
+namespace mobile.wire
+
+test "platform calls" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("platform.json")?
+        let nobody: bool = false
+        for user in samples.checked<Option<User>>("me.get:output")? { if user.1 is .None { nobody = true } }
+        assert nobody
+        let _ = samples.checked<SignInOptions>("me.signInOptions:output")?
+        let lists: Vec<(str, SandboxList)> = samples.checked<SandboxList>("sandbox.list:output")?
+        assert lists[0].1.sandboxes[1].hosted is .Some(machine) && machine.state == .Some("asleep")
+        let _ = samples.checked<SandboxId>("sandbox.identityAssertion:input")?
+        let _ = samples.checked<MintedProof>("sandbox.identityAssertion:output")?
+        let _ = samples.checked<SandboxId>("sandbox.ownerTicket:input")?
+        let _ = samples.checked<MintedOwnerTicket>("sandbox.ownerTicket:output")?
+        let _ = samples.checked<SandboxId>("sandbox.wake:input")?
+        let _ = samples.checked<Done>("sandbox.wake:output")?
+        // The account sheet's "Recently deleted" counts what can still come back.
+        let now: f64 = iso_millis("2026-12-15T12:00:00.000Z") ?? 0.0
+        let recoverable: u64 = 0
+        for list in samples.checked<TrashList>("sandbox.trash:output")? { for deleted in list.1.sandboxes { if deleted.recoverable(now) { recoverable += 1 } } }
+        assert recoverable == 1
+        let _ = samples.checked<HandoffStart>("desktop.handoff:input")?
+        let _ = samples.checked<Handoff>("desktop.handoff:output")?
+        let _ = samples.checked<HandoffRedeem>("desktop.redeem:input")?
+        let _ = samples.checked<Redeemed>("desktop.redeem:output")?
+        let _ = samples.checked<PushDevice>("push.register:input")?
+        let _ = samples.checked<PushGrant>("push.register:output")?
+        let _ = samples.checked<PushDeviceId>("push.unregister:input")?
+        let _ = samples.checked<Done>("push.unregister:output")?
+        // A payment card's yes: the owner's wallet, and their approval of exactly one payment.
+        let _ = samples.checked<WalletNetwork>("wallet.status:input")?
+        let passkey: bool = false
+        for wallet in samples.checked<WalletStatus>("wallet.status:output")? { if wallet.1.require_passkey { passkey = true } }
+        assert passkey
+        assert samples.checked<WalletApprove>("wallet.approve:input")?[0].1.subject is .Payment { host, .. } && host == "api.example.com"
+        let _ = samples.checked<WalletApproval>("wallet.approve:output")?
+        // A reported message, cut to what the platform takes, between characters.
+        assert samples.checked<MessageReport>("me.reportMessage:input")?[0].1.reason == .Dangerous
+        let _ = samples.checked<Done>("me.reportMessage:output")?
+        let long = MessageReport.of(.Other, " a${"🦀".repeat(MESSAGE_REPORT_TEXT_MAX)}")
+        assert long.text == "a${"🦀".repeat(MESSAGE_REPORT_TEXT_MAX / 2 - 1)}"
+        // The refusal that signs the app out names its case, which a page in front of the api never does.
+        let named: bool = false
+        for refusal in samples.decoded<RpcError>("RpcError")? { if refusal.1.status == 401 && !refusal.1.code.is_empty() { named = true } }
+        assert named
+        // `/api/identity` is an ingress route, outside the procedures api.schema.json holds.
+        assert samples.decoded<PlatformIdentity>("PlatformIdentity")?[0].1.identity == "3f9c2a7e-5b1d-4e8a-9c0f-6d2b8a1e4f70"
+        samples.finish()?
+        samples.contract.platform_routes([
+            ("me.get", ME),
+            ("me.signInOptions", SIGN_IN_OPTIONS),
+            ("me.reportMessage", MESSAGE_REPORT),
+            ("sandbox.list", SANDBOX_LIST),
+            ("sandbox.identityAssertion", IDENTITY_ASSERTION),
+            ("sandbox.ownerTicket", OWNER_TICKET),
+            ("sandbox.wake", WAKE),
+            ("sandbox.trash", SANDBOX_TRASH),
+            ("desktop.handoff", DESKTOP_HANDOFF),
+            ("desktop.redeem", DESKTOP_REDEEM),
+            ("push.register", PUSH_REGISTER),
+            ("push.unregister", PUSH_UNREGISTER),
+            ("wallet.status", WALLET_STATUS),
+            ("wallet.approve", WALLET_APPROVE),
+        ])?
+    }
+}
+
+test "better auth" {
+    provide { std.sys.Host, mobile.syntax.Onig } {
+        let samples: Samples = Samples.load("auth.json")?
+        let _ = samples.checked<EmailCodeRequest>("auth.sendEmailCode:input")?
+        let _ = samples.checked<EmailCodeSignIn>("auth.signInEmailCode:input")?
+        let _ = samples.checked<GoogleSignIn>("auth.googleSignIn:input")?
+        let _ = samples.checked<OneTimeToken>("auth.verifyOneTimeToken:input")?
+        assert samples.decoded<SignedIn>("SignedIn")?[0].1.user.email_verified
+        let _ = samples.decoded<Verified>("Verified")?
+        let _ = samples.decoded<Success>("Success")?
+        let _ = samples.decoded<AuthError>("AuthError")?
+        samples.finish()?
+        samples.contract.platform_routes([
+            ("auth.sendEmailCode", SEND_EMAIL_CODE),
+            ("auth.signInEmailCode", SIGN_IN_EMAIL_CODE),
+            ("auth.googleSignIn", GOOGLE_SIGN_IN),
+            ("auth.verifyOneTimeToken", VERIFY_ONE_TIME_TOKEN),
+            ("auth.signOut", SIGN_OUT),
+        ])?
+    }
+}

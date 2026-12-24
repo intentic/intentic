@@ -1,0 +1,190 @@
+namespace ic.engine.moves
+
+/// The sandbox of these tests, as docker describes it.
+const INSPECT: str = r#"[{"Id":"c1","Name":"/intentic-sandbox-a","Image":"sha256:1","State":{"Running":true},"Config":{"Image":"ghcr.io/intentic/sandbox:stable","Env":["SANDBOX_IMAGE=ghcr.io/intentic/sandbox:stable","PATH=/bin"],"Labels":{"dev.intentic.sandbox":"a"}},"HostConfig":{},"Mounts":[{"Type":"volume","Name":"intentic-workspace-a","Destination":"/work"}]}]"#
+
+/// The sandbox as another ic left it meanwhile.
+const CHANGED: str = r#"[{"Id":"c2","Name":"/intentic-sandbox-a","Image":"sha256:1","State":{"Running":true},"Config":{},"Mounts":[]}]"#
+
+const TUNNEL: str = r#"[{"Id":"t1","State":{"Running":false},"Config":{"Image":"cloudflared"},"Mounts":[]}]"#
+
+const BOTH: Installed = Installed { docker_desktop: true, own_engine: false }
+
+/// A Windows PC whose sandbox `a`, with an old tunnel beside it, runs on Docker Desktop. Our engine runs too, and has
+/// nothing of it.
+priv fn on_docker_desktop(over: [(str, bounded.Captured)])
+    needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    ic.engine.fake.installed(ic_client.engine.EngineRecord { active: false, ..ic.engine.fake.record() })?
+    ic.engine.fake.distros(["intentic-engine"], ["intentic-engine"])
+    let inspected = "docker image inspect --format"
+    let look = "docker run --rm --network none --log-driver none -v intentic-workspace-a:/v:ro --entrypoint"
+    let answers: Vec<(str, bounded.Captured)> = [
+        ("wsl.exe -d intentic-engine", bounded.said("")),
+        ("docker version", bounded.said("linux\n")),
+        ("docker ps -a --format {{.Names}} --filter name=^intentic-sandbox-", bounded.said("intentic-sandbox-a\n")),
+        ("docker inspect intentic-sandbox-a", bounded.said(INSPECT)),
+        ("docker inspect intentic-sandbox-tunnel-a", bounded.said(TUNNEL)),
+        ("$inspected {{json .Config.Env}}", bounded.said(r#"["PATH=/bin"]"#)),
+        ("$inspected {{json .RootFS.Layers}}", bounded.said(r#"["os"]"#)),
+        ("docker volume inspect --format {{json .Labels}} intentic-workspace-a", bounded.said(r#"{"dev.intentic.sandbox":"a"}"#)),
+        ("$look du", bounded.said("1000\t/v\n")),
+        ("$look sh", bounded.said("3\nabc -\n")),
+        ("docker run --rm --name intentic-move-a-read", bounded.said(std.text.repeat("x", GNU_TAR_RECORD))),
+        ("docker run --rm -i --name intentic-move-a-write", bounded.Captured {}),
+    ]
+    for name in ["inspect intentic-dind-host-a", "volume inspect", "network inspect", "container inspect"] {
+        answers.push(("docker $name", bounded.refused(1, "Error: No such object")))
+    }
+    for verb in ["stop", "start", "rm", "rename", "commit", "volume create", "volume rm", "image rm", "network create", "create"] {
+        answers.push(("docker $verb", bounded.Captured {}))
+    }
+    // Set aside, it has its other name; so has the tunnel.
+    for name in ["sandbox", "sandbox-tunnel"] {
+        answers.push(("docker container inspect intentic-$name-a.moved", bounded.said("[]")))
+    }
+    ic.fake.script(answers, over)
+}
+
+/// The containers, volumes and images that were made, changed and removed, in their order, each with the engine.
+fn changes() -> Vec<str> needs { bounded.Script } {
+    let out: Vec<str> = []
+    for ran in bounded.Script.ran() {
+        let line = ran.cmd.line()
+        for verb in ["stop", "start", "rm", "rename", "commit", "create", "volume create", "volume rm", "image rm"] {
+            if !line.starts_with("docker $verb ") || line.contains("intentic-move-") { continue }
+            let ours = ran.cmd.env.any({ v => v.name == "DOCKER_HOST" && v.value is .Some(_) })
+            let words = [word.clone() for word in line.split(" ") if !word.starts_with("intentic-moved-")]
+            out.push("${if ours { "ours" } else { "desktop" }}: ${std.text.join(words[1..std.num.min(words.len(), 5)].to_vec(), " ")}")
+        }
+    }
+    out
+}
+
+/// The move with its own threads: a copy is watched, and a silent step says that it is alive, beside the work.
+priv fn moved_to_ours() needs { ic.Device } fails { ic.Fail } {
+    provide { std.tasks.PoolTasks } { try run_on_pc("intentic", true, BOTH) }?
+}
+
+fn why(done: Result<(), ic.Fail>) -> str { if done is .Err(e) { "${e.said}" } else { "" } }
+
+test "a move names an engine, on a Windows PC" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        if !(std.os.target() is .Windows) {
+            assert why(try run("intentic", true)).starts_with("moving sandboxes between engines is for Windows PCs: ")
+        }
+        assert why(try run_on_pc("podman", true, BOTH)) == "move to `intentic` or `docker-desktop`, not 'podman'."
+        assert bounded.Script.lines() == []
+    }
+}
+
+test "a device that is on the engine already has nothing to move" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look { mode: .Rich }) } {
+        ic.engine.fake.account()
+        run_on_pc("docker-desktop", true, BOTH)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("this device's sandboxes already run on Docker Desktop")
+        assert bounded.Script.lines() == []
+    }
+}
+
+test "a move that fails puts the sandbox back and leaves nothing on the other engine" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop([("docker create --name intentic-sandbox-a", bounded.refused(1, "no space left on device"))])?
+        let failed = why(try moved_to_ours())
+        for part in [
+            "the move to the intentic engine did not finish",
+            "no space left on device",
+            "every sandbox is back on Docker Desktop as it was, and this device still runs on it.",
+        ] {
+            assert ic.fake.part_of(failed, part) == part
+        }
+        assert std.text.join(changes(), "\n") == std.text.join([
+            "desktop: stop -t 60 intentic-sandbox-a",
+            "desktop: rm -f intentic-sandbox-a.moved",
+            "desktop: rename intentic-sandbox-a intentic-sandbox-a.moved",
+            "desktop: stop -t 60 intentic-sandbox-tunnel-a",
+            "desktop: rm -f intentic-sandbox-tunnel-a.moved",
+            "desktop: rename intentic-sandbox-tunnel-a intentic-sandbox-tunnel-a.moved",
+            "desktop: commit intentic-sandbox-tunnel-a.moved",
+            "ours: volume create --label dev.intentic.sandbox=a",
+            "ours: create --name intentic-sandbox-a --entrypoint",
+            "ours: rm -f intentic-sandbox-a.previous",
+            "ours: rm -f intentic-sandbox-a",
+            "ours: volume rm -f intentic-workspace-a",
+            "ours: volume rm -f intentic-nix-a",
+            "desktop: rename intentic-sandbox-a.moved intentic-sandbox-a",
+            "desktop: rename intentic-sandbox-tunnel-a.moved intentic-sandbox-tunnel-a",
+            "desktop: start intentic-sandbox-a",
+            "desktop: image rm",
+        ], "\n")
+        let journal = load_journal()
+        assert journal == Journal {}
+        assert !ic.engine.fake.recorded()?.active
+    }
+}
+
+/// Everything it changes is written down first, so the next ic finds it whatever becomes of this one.
+test "a move that fails at any step ends with the sandbox under its own name" {
+    for step in ["stop", "rename intentic-sandbox-a", "commit", "volume create", "run --rm --name intentic-move-a-read", "network create", "create"] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let over: Vec<(str, bounded.Captured)> = [("docker $step", bounded.refused(1, "it broke"))]
+            // Before it is set aside, a container has its own name.
+            if step == "stop" || step == "rename intentic-sandbox-a" {
+                over.push(("docker container inspect intentic-sandbox-a", bounded.said("[]")))
+            }
+            on_docker_desktop(over)?
+            let failed = why(try moved_to_ours())
+            for part in ["it broke", "every sandbox is back on Docker Desktop as it was"] { assert ic.fake.part_of(failed, part) == part }
+            let did = changes()
+            assert did.contains("desktop: start intentic-sandbox-a")
+            assert did.contains("desktop: rename intentic-sandbox-a.moved intentic-sandbox-a") == !(step == "stop" || step.starts_with("rename"))
+            assert load_journal() == Journal {}
+        }
+    }
+}
+
+test "a sandbox that another ic changed while its lock was waited for is not moved" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop([])?
+        // Asked again once the lock is held.
+        bounded.Script.on("docker inspect intentic-sandbox-a", bounded.said(CHANGED))
+        let failed = why(try moved_to_ours())
+        assert failed == "another ic run changed a meanwhile, so nothing was moved. Run the same command again."
+        assert changes() == []
+        assert load_journal() == Journal {}
+    }
+}
+
+test "a container of the same name that no move made stops the move and stays" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop([("docker container inspect intentic-sandbox-a", bounded.said("[]"))])?
+        let part = "a container named intentic-sandbox-a is on the intentic engine already, and no earlier move left it there"
+        assert ic.fake.part_of(why(try moved_to_ours()), part) == part
+        assert !changes().any({ did => did.starts_with("ours: rm -f intentic-sandbox-a") })
+    }
+}
+
+test "a sandbox that needs a graphics card, or is from before the run contract, stays where it is" {
+    let cases = [
+        (r#""PATH=/bin""#, r#""SANDBOX_RUNTIME=--gpus all""#, "a uses this device's GPU, which the intentic engine cannot pass through yet."),
+        ("SANDBOX_IMAGE=", "IMAGE=", "a predates the run contract, so it cannot be made again on another engine"),
+    ]
+    for (part, instead, said) in cases {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            on_docker_desktop([("docker inspect intentic-sandbox-a", bounded.said(INSPECT.replace(part, instead)))])?
+            assert ic.fake.part_of(why(try moved_to_ours()), said) == said
+            assert changes() == []
+        }
+    }
+}
+
+test "without a sandbox to carry the device only switches" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        on_docker_desktop([("docker ps -a --format {{.Names}} --filter name=^intentic-sandbox-", bounded.said(""))])?
+        run_on_pc("intentic", true, BOTH)?
+        assert ic.engine.fake.recorded()?.active
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("no sandbox to carry — this device now runs its sandboxes on the intentic engine")
+        assert load_journal() == Journal {}
+    }
+}

@@ -1,0 +1,15 @@
+namespace ic.docker
+
+test "a size is read in the units docker prints" {
+    let sizes: Vec<(str, u64)> = [("0B", 0), ("512kB", 512_000), ("1.5GB", 1_500_000_000), (" 2 TB ", 2_000_000_000_000)]
+    for (printed, bytes) in sizes { assert size_of(printed) == .Some(bytes) }
+    for none in ["N/A", "", "GB", "1.2.3GB", "-5GB", "1e300GB", "5 bags"] { assert size_of(none) is .None }
+}
+
+test "what a prune reclaimed is its last total" {
+    assert reclaimed("ID\tRECLAIMABLE\tSIZE\nabc\ttrue\t1.2GB\nTotal:\t11.19GB") == .Some(11_190_000_000)
+    assert reclaimed("Deleted Images:\ndeleted: sha256:1\n\nTotal reclaimed space: 512.5MB")
+        == .Some(512_500_000)
+    assert reclaimed("Total reclaimed space: 0B") == .Some(0)
+    assert reclaimed("") is .None
+}

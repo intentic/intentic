@@ -1,0 +1,74 @@
+namespace ic.sandbox.egress.events
+
+fn name_of(id: str) -> Option<str> {
+    match id {
+        "c0ffee" => .Some("/intentic-sandbox-work"),
+        "beef" => .Some("/proj-db-1"),
+        _ => .None,
+    }
+}
+
+fn event(kind: str, action: str, attributes: str) -> str {
+    "{\"Type\":\"$kind\",\"Action\":\"$action\",\"Actor\":{\"Attributes\":$attributes}}"
+}
+
+fn read(kind: str, action: str, attributes: str) -> Option<Event> {
+    event_of(event(kind, action, attributes), { id => name_of(id) })
+}
+
+test "a sandbox event settles it and any other container settles every fenced one" {
+    let work = Option.Some(Event.Sandbox { slug: "work" })
+    assert read("container", "start", "{\"name\":\"intentic-sandbox-work\"}") == work
+    assert read("network", "connect", "{\"container\":\"c0ffee\",\"name\":\"proj_default\"}") == work
+    // A sibling joining or leaving, or one already gone, changes the exclusions of whoever shares its network.
+    assert read("network", "connect", "{\"container\":\"beef\"}") == .Some(.Other)
+    assert read("network", "disconnect", "{\"container\":\"dead\"}") == .Some(.Other)
+    assert read("container", "start", "{\"name\":\"postgres\"}") == .Some(.Other)
+    // A parked copy is its sandbox; a tunnel and an event the fence does not follow are nothing of its own.
+    assert read("container", "start", "{\"name\":\"intentic-sandbox-work.previous\"}") == work
+    assert read("container", "start", "{\"name\":\"intentic-sandbox-tunnel-work\"}") == .Some(.Other)
+    assert read("container", "start", "{\"name\":\"intentic-sandbox-../up\"}") == .Some(.Other)
+    assert read("container", "die", "{\"name\":\"intentic-sandbox-work\"}") is .None
+    assert event_of("not json", { id => name_of(id) }) is .None
+
+    let fenced = ["work", "lab"]
+    assert to_settle([.Sandbox { slug: "new" }], fenced) == ["new"]
+    assert to_settle([.Sandbox { slug: "lab" }, .Other, .Other], fenced) == ["lab", "work"]
+    assert to_settle([], fenced) == []
+}
+
+test "the lines of the stream are whole however the reads cut them and one without an end is not kept" {
+    let feed = Feed {}
+    let bytes = std.bytes.of_str("{\"a\":\"\u{e9}\"}\n{}\n{")
+    // The first read ends inside a character.
+    feed.add(bytes[..7])
+    assert feed.lines == []
+    feed.add(bytes[7..])
+    assert feed.lines == ["{\"a\":\"\u{e9}\"}", "{}"]
+    let endless = Feed {}
+    for _ in 0..40 { endless.add(Vec.filled(65536, 97u8)) }
+    assert endless.pending.len() == LINE_LIMIT
+}
+
+test "the followers helper is kept reused while it runs and replaced otherwise" {
+    provide { awslc.Native } {
+        assert ic.sandbox.egress.follower.keep(.None, "sha256:a") == .Create
+        assert ic.sandbox.egress.follower.keep(.Some("true sha256:a"), "sha256:a") == .Reuse
+        assert ic.sandbox.egress.follower.keep(.Some("false sha256:a"), "sha256:a") == .Replace
+        assert ic.sandbox.egress.follower.keep(.Some("true sha256:old"), "sha256:a") == .Replace
+        // One per side of the computer, the same name every time it starts there.
+        let named = ic.sandbox.egress.follower.kept_name("windows")
+        assert named == ic.sandbox.egress.follower.kept_name("windows")
+        assert named != ic.sandbox.egress.follower.kept_name("linux/archlinux")
+        assert named.starts_with("intentic-egress-follow-")
+    }
+    let args = std.text.join(ic.sandbox.egress.helper.kept_args("intentic-egress-follow-x", "sha256:a", "windows"), " ")
+    assert args.starts_with("run -d --name intentic-egress-follow-x --restart no --network host --cap-drop ALL --cap-add NET_ADMIN")
+    assert args.contains("--pull never")
+    assert args.contains("--label dev.intentic.kind=egress-helper --label dev.intentic.side=windows")
+    assert args.ends_with("--entrypoint sleep sha256:a infinity")
+    // An exec refused because the helper went away starts it again; nft's own refusal does not.
+    assert ic.sandbox.egress.follower.helper_gone("Error response from daemon: No such container: intentic-egress-follow-x")
+    assert ic.sandbox.egress.follower.helper_gone("Error response from daemon: container abc is not running")
+    assert !ic.sandbox.egress.follower.helper_gone("Error: syntax error, unexpected newline")
+}

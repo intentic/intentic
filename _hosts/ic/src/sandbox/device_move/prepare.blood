@@ -1,0 +1,148 @@
+/// What the target does while the source still runs: everything that can fail without the sandbox stopping fails here.
+/// No sandbox of that name is here, and no other at-rest key for it; its volumes' names are free; the image is here,
+/// pulled by the digest that the source runs or built from the recipe that its tag names; and the disk has room.
+namespace ic.sandbox.device_move
+
+struct Prepared {
+    /// Neither a registry nor a recipe gave the image: the source sends it.
+    needs_image: bool
+    kept: Option<Kept>
+}
+
+/// `fresh_nix`: the Nix store does not arrive, so its bytes need no room.
+fn prepare(plan: Plan, fresh_nix: bool, log: ic.logfile.Log) -> Prepared needs { ic.Device } fails { ic.Fail } {
+    let slug = plan.slug.clone()
+    for name in [ic.sandbox.container_of(slug), ic.sandbox.parked_of(slug)] {
+        match ic.docker.container_presence(name) {
+            .Absent => (),
+            .Exists => fail ic.Fail {
+                said: "a sandbox $slug is already on this computer ($name). Remove it here first if this move is to replace it.",
+            },
+            .Unknown { why } => fail ic.Fail { said: "could not look for $name: $why" },
+        }
+    }
+    refuse_another_key(plan)?
+    let needs_image = !image_ready(plan, log)?
+    if needs_image { say(slug, "image", [("image", ic.json.str(plan.image)), ("carried", ic.json.bool(true))]) }
+    let here = [volume.name.clone() for volume in plan.volumes if is_there(volume.name)?]
+    let planned = [volume.name.clone() for volume in plan.volumes]
+    let kept = kept_copy(ic.engine.moves.load_journal(), slug, ic.util.now_ms(), planned, here)
+    if kept is .Some(copy) {
+        log.line("keeps $slug's copy from move ${copy.move_id} (${copy.volumes.len()} of its volumes): offered as the base")
+        say(slug, "base", [("volumes", ic.json.num(copy.volumes.len())), ("movedAt", ic.json.num(copy.moved.at))])
+    }
+    let helper = (try helper_image(plan)).ok()
+    for name in here {
+        // The kept copy's own wait for the source's first manifest, which takes them or lets them go.
+        if !(kept is .Some(copy) && copy.volumes.contains(name)) { free_volume(slug, name, helper)? }
+    }
+    if helper is .Some(image) { refuse_a_full_disk(plan, fresh_nix, kept, image)? }
+    Prepared { needs_image, kept }
+}
+
+/// A key is never written over another: this move has to bring the one that is here.
+priv fn refuse_another_key(plan: Plan) needs { awslc.Native, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let path = ic.sandbox.at_rest.sandbox_key(plan.slug)
+    if !ic.files.exists(path) { return }
+    let key = try { std.sys.Fs.read(path)? } catch { e => fail ic.Fail { said: "could not read $path: ${bounded.words(e.kind)}" } }
+    if ic.sandbox.at_rest.key_id_of(key) != plan.key_id {
+        fail ic.Fail {
+            said: "this computer already holds a different at-rest key for ${plan.slug} ($path), and a key is never overwritten: it may be the only one that opens something. Move it aside if it is no longer needed, then move again.",
+        }
+    }
+}
+
+/// Gets the image, or its base alone. `false` when the source has to send it.
+priv fn image_ready(plan: Plan, log: ic.logfile.Log) -> bool needs { ic.Device } fails { ic.Fail } {
+    let slug = plan.slug.clone()
+    let on = ic.docker.Route.target()
+    say(slug, "pulling", [("image", ic.json.str(plan.base_image))])
+    let base_here = match plan.base_digest {
+        .Some(digest) => ic.engine.moves.repo_digest(on, plan.base_image) == .Some(digest.clone())
+            || ic.engine.moves.pull_as(on, digest, plan.base_image, slug, log),
+        .None => ic.docker.image_exists(plan.base_image),
+    }
+    if plan.image == plan.base_image { return base_here }
+    // The same tag names the same recipe on the same base.
+    if !plan.carry_image && ic.docker.image_exists(plan.image) { return true }
+    if plan.image_digest is .Some(digest) { return ic.engine.moves.pull_as(on, digest, plan.image, slug, log) }
+    if !base_here { return false }
+    if plan.recipe is .Some(recipe) && builds(recipe, plan.image) {
+        say(slug, "building", [("image", ic.json.str(plan.image))])
+        in_scratch({ dir => try build_here(plan, recipe, ic.files.join(dir, "overlay.Dockerfile"), log) })?
+        return true
+    }
+    false
+}
+
+/// The overlay from the recipe that the source's image was built from, under the very tag it runs.
+priv fn build_here(plan: Plan, recipe: str, at: str, log: ic.logfile.Log) needs { ic.Device } fails { ic.Fail } {
+    let from = ic.sandbox.recreate.overlay_base(recipe) ?? plan.base_image.clone()
+    if from != plan.base_image && !ic.docker.image_exists(from) { ic.docker.quiet(["tag", "${plan.base_image}", "$from"]) }
+    try { ic.files.write(at, std.bytes.of_str(recipe))? } catch { e => fail ic.Fail { said: "could not write $at: ${bounded.words(e.kind)}" } }
+    ic.sandbox.recreate.build_overlay(plan.image, plan.slug, at, false, from, log)?
+}
+
+/// Frees the name of a volume that is here: one this computer kept when the sandbox moved away from it, which goes with
+/// the copy it belonged to, or an empty one. Anything else is somebody's data.
+priv fn free_volume(slug: str, volume: str, helper: Option<str>) needs { ic.docker.Cli, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    let on = ic.docker.Route.target()
+    let left_here = false
+    for moved in ic.engine.moves.load_journal().moved {
+        let ours = !moved.removed && moved.slug == slug && moved.from == ic.engine.moves.DEVICE_FROM
+        if !ours || !moved.volumes.contains(volume) { continue }
+        left_here = true
+        for container in moved.containers { let _ = ic.engine.moves.removed_on(on, ["rm", "-f", "$container"]) }
+    }
+    if !left_here {
+        let empty = if helper is .Some(image) { ic.engine.moves.volume_empty(on, volume, image) == .Some(true) } else { false }
+        if !empty {
+            fail ic.Fail {
+                said: "a volume named $volume already holds data on this computer, and no earlier move left it here. Remove or rename it, then move again.",
+            }
+        }
+    }
+    ic.engine.moves.run_on(on, ["volume", "rm", "$volume"], ic.docker.READ_LIMIT)?
+}
+
+/// Said nothing of when docker does not say how much is free.
+priv fn refuse_a_full_disk(plan: Plan, fresh_nix: bool, kept: Option<Kept>, helper: str)
+    needs { ic.docker.Cli, std.sys.Fs } fails { ic.Fail }
+{
+    let .Some(free) = free_bytes(plan.slug, helper) else { return }
+    // The kept copy's room is this move's either way: written onto, or freed before anything is copied.
+    if kept is .Some(copy) { free = free.saturating_add(held_by(copy, helper)) }
+    let needed = plan.bytes.saturating_add(ic.engine.moves.SPARE_BYTES)
+    for volume in plan.volumes {
+        if fresh_nix && is_nix_store(plan.slug, volume.name) { needed = needed.saturating_sub(volume.bytes) }
+    }
+    if free < needed {
+        fail ic.Fail {
+            said: "this computer has ${ic.engine.moves.gigabytes(free)} free where docker keeps volumes, and ${plan.slug} needs about ${ic.engine.moves.gigabytes(needed)}. Free some space, then move again.",
+        }
+    }
+}
+
+priv fn held_by(copy: Kept, helper: str) -> u64 needs { ic.docker.Cli, std.sys.Fs } {
+    if copy.moved.bytes is .Some(bytes) { return bytes }
+    let held = 0u64
+    for volume in copy.volumes {
+        held = held.saturating_add(ic.engine.moves.volume_bytes(ic.docker.Route.target(), volume, helper) ?? 0)
+    }
+    held
+}
+
+/// Free bytes where docker keeps its volumes, measured from inside a new one.
+priv fn free_bytes(slug: str, helper: str) -> Option<u64> needs { ic.docker.Cli } {
+    let on = ic.docker.Route.target()
+    let probe = free_helper(slug, "space")
+    let args = [
+        "run", "--rm", "--name", "$probe", "--network", "none", "--log-driver", "none", "-v", "$probe:/probe",
+        "--entrypoint", "df", "$helper", "-B1", "--output=avail", "/probe",
+    ]
+    let asked = try ic.docker.capture_on(on, args, std.time.seconds(120))
+    helper_gone(probe)
+    let _ = ic.engine.moves.removed_on(on, ["volume", "rm", "-f", "$probe"])
+    let .Ok(ran) = asked else { return .None }
+    if ran.success() { ic.util.number(ic.engine.moves.last_words(ran.stdout)) } else { .None }
+}

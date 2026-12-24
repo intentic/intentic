@@ -1,0 +1,131 @@
+/// `intentic-remoted service …` on Windows. Each command prints one JSON line.
+namespace remoted.service.windows
+
+priv const USAGE: str = r#"usage:
+  intentic-remoted service status
+  intentic-remoted service install --client <path of the person's intentic-remoted.exe> [--client <path>…]
+                                   [--trust <sandbox key>…] [--trust-pq <sandbox hsig/1 key>…] [--result <file>]
+  intentic-remoted service uninstall [--result <file>]
+  intentic-remoted service admin-run --status <file> [--cwd <dir>] [--grant <envelope>] -- <program> [<arg>…]
+  intentic-remoted service run          (the service manager's)
+
+install needs an administrator; uninstall too, except that the installing user's own remoted may ask the running
+service to remove itself (through its helper, so in a session it serves). Each prints one JSON line: the service's
+status (status's with the sandbox keys pinned for administrator runs, `pinnedKeys`), or {"error": …};
+--result writes the same line to a file too, for a caller whose elevated run's output does not come back (UAC).
+--trust pins a sandbox's key (base64url of its raw Ed25519 public key), added to those pinned before: an administrator
+run must carry a grant one of them signed for exactly its command.
+--trust-pq pins a sandbox's hsig/1 key (base64url of its Ed25519 key then its ML-DSA-87 key), added to those pinned
+before, and trusts its Ed25519 half as --trust does: a grant that key signs must then also carry its hsig/1 signature.
+
+admin-run needs no administrator, only the installing user's own remoted: the service's helper starts <program> with
+the signed-in person's administrator token in their session (what Yes on a UAC prompt gives), in <dir> (default: this
+process's folder), and this process passes its output on as it comes and exits with its exit code. --status gets one
+JSON line before it exits: {"ran":true,"exitCode":<n>}, or {"ran":false,"reason":…,"error":…} with exit code 125.
+--grant is the sandbox's grant for the command (its envelope's JSON), without which the helper refuses it.
+"#
+
+/// What the words after `service` ask for.
+@derive(Eq, Show)
+struct Asked {
+    clients: Vec<str> = []
+    trust: Vec<str> = []
+    trust_pq: Vec<str> = []
+    result: Option<str> = Option.None
+}
+
+/// An argument nothing here knows, or one without its value.
+@derive(Eq, Show)
+struct Unknown { arg: str }
+
+fn Asked.parse(args: [str]) -> Asked fails { Unknown } {
+    let asked: Asked = Asked {}
+    let at: u64 = 0
+    while at < args.len() {
+        if at + 1 == args.len() { fail Unknown { arg: args[at].clone() } }
+        let value: str = args[at + 1].clone()
+        match args[at] {
+            "--client" => asked.clients.push(value),
+            "--trust" => asked.trust.push(value),
+            "--trust-pq" => asked.trust_pq.push(value),
+            "--result" => { asked.result = .Some(value) },
+            other => fail Unknown { arg: other.clone() },
+        }
+        at += 2
+    }
+    asked
+}
+
+/// Why an install's arguments will not do, a sentence without its full stop.
+fn Asked.check(mut a: Asked) fails { Refused } {
+    if a.clients.is_empty() { fail Refused { why: "install takes --client" } }
+    for key in a.trust {
+        if remoted.service.grant.valid_key(key) { continue }
+        fail Refused { why: "--trust ${std.text.fmt_quoted(key)} is not a sandbox key: base64url without padding (43 characters) of a 32-byte Ed25519 public key" }
+    }
+    for key in a.trust_pq {
+        if remoted.service.grant.valid_pq_key(key) { continue }
+        fail Refused { why: "--trust-pq ${remoted.service.admin.beginning(key, 24)}… is not a sandbox's hsig/1 key: base64url without padding (3499 characters) of an Ed25519 key and an ML-DSA-87 key" }
+    }
+    // A post-quantum key trusts the key it extends: pinned together, so neither is ever pinned alone by it.
+    for pq_key in a.trust_pq {
+        if remoted.service.grant.classical_half(pq_key) is .Some(key) && !a.trust.any(|one| one == key) { a.trust.push(key) }
+    }
+}
+
+@derive(jsonx.Json)
+priv struct Wrong { error: str }
+
+/// Prints a command's one line, which `--result` gets as well.
+fn Asked.say(a: Asked, code: u32, line: str) -> u32 needs { std.sys.Fs, std.sys.Stdio } {
+    let _ = (try std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))).is_ok()
+    if a.result is .Some(path) && (try remoted.service.admin.write_line(path, line)).is_err() {
+        std.sys.Stdio.eprintln("intentic-remoted: the result could not be written to $path")
+    }
+    code
+}
+
+fn Asked.wrong(a: Asked, code: u32, why: str) -> u32 needs { std.sys.Fs, std.sys.Stdio } { a.say(code, jsonx.encode(Wrong { error: why.clone() })) }
+
+/// The exit code of `service` with these words after it.
+pub fn cli(args: [str]) -> u32 needs { Machine, std.sys.Stdio } {
+    if args.is_empty() { return usage("") }
+    let word: str = args[0].clone()
+    if word == "admin-run" { return admin_run(args[1..]) }
+    let asked: Asked = try { Asked.parse(args[1..])? } catch {
+        Unknown { arg } => return usage("unknown argument ${std.text.fmt_quoted(arg)}\n"),
+    }
+    match word {
+        "status" => asked.say(0, jsonx.encode(service_status(home(), true))),
+        "install" => asked.set_up(),
+        "uninstall" => asked.take_away(),
+        "run" => run_service(),
+        _ => usage(""),
+    }
+}
+
+priv fn usage(before: str) -> u32 needs { std.sys.Stdio } {
+    let _ = (try std.sys.Stdio.write_err_bytes(std.bytes.of_str("$before$USAGE"))).is_ok()
+    2
+}
+
+fn Asked.set_up(mut a: Asked) -> u32 needs { Machine, std.sys.Stdio } {
+    let checked = try a.check()
+    if checked.err() is .Some(no) { return a.wrong(2, no.why) }
+    if !is_elevated() { return a.wrong(3, "needs an administrator") }
+    let done = try install(Wanted { clients: a.clients.clone(), trust: a.trust.clone(), trust_pq: a.trust_pq.clone() })
+    if done.err() is .Some(no) { return a.wrong(1, no.why) }
+    a.say(0, jsonx.encode(service_status(home(), false)))
+}
+
+fn Asked.take_away(a: Asked) -> u32 needs { Machine, std.sys.Stdio } {
+    if is_elevated() {
+        let done = try uninstall()
+        if done.err() is .Some(no) { return a.wrong(1, no.why) }
+    } else {
+        // The installing user's own remoted may ask the service to remove itself through its helper.
+        let done = try uninstall_through_helper()
+        if done.err() is .Some(no) { return a.wrong(3, "needs an administrator (${no.why})") }
+    }
+    a.say(0, jsonx.encode(service_status(home(), false)))
+}

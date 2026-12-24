@@ -3,17 +3,19 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { REPLAY_ENV } from "./index.js";
 
-// Parses the Rust source of the ic host-side connect flow (_hosts/ic) and pins its env keys against the contract's
-// replay allowlist, the one place the two languages must agree.
+// Reads the source of `ic sandbox connect` and pins its env keys against the contract's replay allowlist, the one place
+// the two languages must agree.
+const source = (path: string): string => readFileSync(join(repoRoot(import.meta.url), path), "utf8");
 
-const connectSource = readFileSync(join(repoRoot(import.meta.url), "_hosts/ic/src/sandbox/connect.rs"), "utf8");
+// The env pairs `ic` frames for `sandbox run-command`: the ("KEY", value) tuples of the first list each source makes of
+// them, including the ones broken over several lines. The Rust `ic` is the one Intel Macs still get.
+const keysOf = (text: string, list: RegExp): Set<string> =>
+    new Set([...(list.exec(text)?.[1] ?? "").matchAll(/\(\s*"([A-Z_]+)"/g)].map((match) => match[1] ?? ""));
 
-// The env pairs connect.rs frames for `sandbox run-command`: the ("KEY", value) tuples of its `fresh` list (the first one in
-// the file; the test module's own come after it), including the ones rustfmt breaks over several lines.
-const rustKeys = (): Set<string> => {
-    const block = /let fresh: &\[\(&str, &str\)\] = &\[([\s\S]*?)\];/.exec(connectSource)?.[1] ?? "";
-    return new Set([...block.matchAll(/\(\s*"([A-Z_]+)"/g)].map((match) => match[1] ?? ""));
-};
+const SOURCES: readonly (readonly [string, Set<string>])[] = [
+    ["ic", keysOf(source("_hosts/ic/src/sandbox/connect/launch.blood"), /fn fresh_env\([\s\S]*?\{\n([\s\S]*?)\n\}/)],
+    ["ic for Intel Macs", keysOf(source("_hosts/ic/src/sandbox/connect.rs"), /let fresh: &\[\(&str, &str\)\] = &\[([\s\S]*?)\];/)],
+];
 
 // Capabilities that fail silently when missing; nothing here makes the sandbox refuse to start.
 const REQUIRED = [
@@ -34,11 +36,9 @@ const REQUIRED = [
     "HOST_LABEL",
 ] as const;
 
-describe("ic sandbox connect env", () => {
-    const keys = rustKeys();
-
-    // A Rust rewrite could make the extraction return nothing, passing every assertion below vacuously.
-    it("extracts a plausible env set from the Rust source", () => {
+describe.each(SOURCES)("sandbox connect env of %s", (_name, keys) => {
+    // A rewrite could make the extraction return nothing, passing every assertion below vacuously.
+    it("extracts a plausible env set from the source", () => {
         expect(keys.size).toBeGreaterThanOrEqual(REQUIRED.length);
     });
 
@@ -48,7 +48,7 @@ describe("ic sandbox connect env", () => {
 
     // A project sandbox's folder is what the sandbox is: dropped by a recreate, the daemon would seed a starter beside it.
     // The retired projects host's flag (2026-10-21) is passed no more.
-    it("passes a project sandbox's folder, broken over lines as rustfmt leaves it, and no projects host's flag", () => {
+    it("passes a project sandbox's folder and no projects host's flag", () => {
         const placement = ["AGENT_AUTH_DIR", "SANDBOX_PROJECT_DIR", "SANDBOX_PROJECTS_HOST"];
         expect(placement.map((key) => [key, keys.has(key)])).toEqual([
             ["AGENT_AUTH_DIR", true],

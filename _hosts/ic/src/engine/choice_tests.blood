@@ -1,0 +1,86 @@
+namespace ic.engine.choice
+
+test "every setup gets ours whatever the pc holds" {
+    let holding_everything = Facts {
+        preferred: .Some(.DockerDesktop),
+        docker_desktop: true,
+        own_engine: true,
+        sandboxes_here: true,
+        gpu: true,
+    }
+    for facts in [Facts {}, holding_everything] { assert for_new_setup(facts) is .Intentic }
+}
+
+test "only ic engine puts a setup on docker desktop" {
+    assert for_new_setup(Facts { forced: .Some(.DockerDesktop) }) is .DockerDesktop
+}
+
+test "sandboxes on docker desktop are moved first and never keep the pc there" {
+    let holding = Facts { docker_desktop: true, sandboxes_here: true }
+    assert for_new_setup(holding) is .Intentic
+    assert move_first(holding, .Intentic, .DockerDesktop)
+    // Already on ours, a fresh PC, or a setup forced onto Docker Desktop: nothing to carry.
+    assert !move_first(holding, .Intentic, .Intentic)
+    assert !move_first(Facts {}, .Intentic, .DockerDesktop)
+    assert !move_first(holding, .DockerDesktop, .DockerDesktop)
+}
+
+test "the docker sandboxes still run on is the persons own" {
+    assert bring_your_own(.DockerDesktop)
+    // A PC on our engine has nothing of Docker Desktop's to promise.
+    assert !bring_your_own(.Intentic)
+    assert !bring_your_own(.Native)
+}
+
+test "the move is offered only where it can go" {
+    let desktop = Facts { docker_desktop: true, sandboxes_here: true }
+    assert offer_move(desktop, .DockerDesktop)
+    assert !offer_move(desktop, .Intentic)
+    let gpu = Facts { gpu: true, ..desktop.clone() }
+    assert !offer_move(gpu, .DockerDesktop)
+    // "Not now" quiets the offer; it does not keep a setup on Docker Desktop (above).
+    assert !offer_move(Facts { preferred: .Some(.DockerDesktop), ..desktop.clone() }, .DockerDesktop)
+    assert can_move(desktop, .DockerDesktop)
+    assert !can_move(gpu, .DockerDesktop)
+    assert can_move(desktop, .Intentic)
+    assert !can_move(Facts {}, .Intentic)
+}
+
+test "what the choice is made from is read off this device" {
+    provide { ic.fake.Docker, ic.fake.Quiet } {
+        std.sys.Env.Test.set(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }, "/home/me")
+        assert facts(true) == Facts { docker_desktop: true }
+        set_preferred(.DockerDesktop)?
+        assert ic.files.text("/home/me/.intentic/engine/preference.json")
+            == .Some("{\"at\":${ic.util.now_ms()},\"engine\":\"dockerDesktop\"}")
+        ic.files.write("/home/me/.intentic/sandbox-work.channel", "stable")?
+        std.sys.Env.Test.set("IC_ENGINE", "docker-desktop")
+        assert facts(false) == Facts {
+                forced: .Some(.DockerDesktop),
+                preferred: .Some(.DockerDesktop),
+                sandboxes_here: true,
+            }
+        // Neither an engine nobody knows nor a damaged file says anything.
+        std.sys.Env.Test.set("IC_ENGINE", "podman")
+        ic.files.write("/home/me/.intentic/engine/preference.json", "{")?
+        assert facts(false) == Facts { sandboxes_here: true }
+    }
+}
+
+test "a gpu keeps a pc where it is and a moved copy of it does not" {
+    provide { ic.fake.Docker, ic.fake.Quiet } {
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-a.moved\nintentic-sandbox-b\n\nintentic-sandbox-c\n"))
+        bounded.Script.on("docker inspect", bounded.said("null A=1 "))
+        bounded.Script.on("docker inspect", bounded.said("[{\"Capabilities\":[[\"gpu\"]]}] "))
+        assert gpu_in_use()
+        // The copy a move left behind is not looked at.
+        assert bounded.Script.lines().count({ line => line.contains(".moved") }) == 0
+        assert bounded.Script.lines().len() == 3
+    }
+    provide { ic.fake.Docker, ic.fake.Quiet } {
+        bounded.Script.on("docker ps", bounded.said("intentic-sandbox-b\n"))
+        bounded.Script.on("docker inspect", bounded.said("null INTENTIC_RUN_ARGS=--gpus=all "))
+        assert gpu_in_use()
+    }
+    provide { ic.fake.Docker, ic.fake.Quiet } { assert !gpu_in_use() }
+}

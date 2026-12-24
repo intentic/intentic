@@ -1,0 +1,252 @@
+namespace ic.image_cache
+
+/// What the registry of these tests answers at an address.
+priv fn at(kind: str, name: str) -> str { "https://reg.example/v2/intentic/sandbox/$kind/$name" }
+
+priv fn stable() -> Reference { Reference { registry: "reg.example", repository: "intentic/sandbox", tag: "stable" } }
+
+/// The cache of [[stable]] for the account these tests run as.
+const CACHE: str = "/home/me/.intentic/image-cache/reg.example_intentic_sandbox_stable"
+
+priv fn at_home() needs { std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Env.Test.set(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }, "/home/me")
+    std.sys.Fs.make_dir_all("/home/me")?
+}
+
+priv fn digest(bytes: [u8]) -> str needs { awslc.Native } { "sha256:${ic.util.sha256_hex(bytes)}" }
+
+priv fn serve(kind: str, name: str, bytes: [u8]) needs { fetch.StubControl } {
+    fetch.Http.Stub.on(.Get, at(kind, name), fetch.Canned {
+        headers: [("content-type", OCI_MANIFEST), ("content-length", "${bytes.len()}")],
+        body: bytes.to_vec(),
+    })
+}
+
+/// `stable` moved onto a release of these layers, its blobs served beside those of the ones before. Answers the
+/// manifest's digest.
+priv fn release(config: str, layers: [str]) -> str needs { awslc.Native, fetch.StubControl } {
+    let listed: Vec<std.json.Value> = []
+    for layer in layers { listed.push(blob_of(layer)) }
+    let manifest = jsonx.encode(ic.json.object([
+        ("schemaVersion", ic.json.num(2)),
+        ("mediaType", ic.json.str(OCI_MANIFEST)),
+        ("config", blob_of(config)),
+        ("layers", ic.json.items(listed)),
+    ]))
+    serve("manifests", digest(manifest), manifest)
+    serve("manifests", "stable", manifest)
+    digest(manifest)
+}
+
+priv fn blob_of(bytes: [u8]) -> std.json.Value needs { awslc.Native, fetch.StubControl } {
+    serve("blobs", digest(bytes), bytes)
+    ic.json.object([
+        ("mediaType", ic.json.str("x")),
+        ("digest", ic.json.str(digest(bytes))),
+        ("size", ic.json.num(bytes.len())),
+    ])
+}
+
+/// A computer whose setup waits for weeks is asked for the image again at each new release: what the cache holds stays
+/// one release, not one per fetch.
+test "a tag that moved leaves nothing of the release before in the cache" {
+    let system = "s".repeat(50_000)
+    for week in 0..5 {
+        // Every week is a run of its own, with the files the last one left.
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            at_home()?
+            std.sys.Fs.make_dir_all(blobs_of(CACHE))?
+            // The release before, and a fetch of it cut short, as this one finds it.
+            let before = "${week}".repeat(200_000)
+            ic.files.write(blob_path(CACHE, digest(system)), system)?
+            ic.files.write(fetch.part_of(blob_path(CACHE, digest(before))), before)?
+            ic.files.write(ic.files.join(blobs_of(CACHE), "${"e".repeat(64)}.part.validator"), "x")?
+            let daemon = "${week + 1}".repeat(200_000)
+            let _ = release("{$week", [system.clone(), daemon.clone()])
+            let plan = fetch_locked(stable(), CACHE, { _, _ => () })?
+            assert complete(CACHE, plan)
+            assert (ic.util.folder_bytes(blobs_of(CACHE)) ?? 0) < 251_000
+            assert ic.files.exists(blob_path(CACHE, digest(system)))
+            assert read_state(CACHE) == .Some(State {
+                reference: "reg.example/intentic/sandbox:stable",
+                manifest_digest: plan.manifest.digest,
+                done: plan.total(),
+                total: plan.total(),
+                state: "ready",
+            })
+        }
+    }
+}
+
+/// Docker names an image by its manifest in one store and by its config in the other; both prove a release, and neither
+/// a 404 nor bytes of another digest does.
+test "a release is known by its manifest or its config whatever the tag names now" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let before = release("{\"before\":1}", ["layer"])
+        let config = digest("{\"before\":1}")
+        let _ = release("{\"now\":1}", ["layer"])
+        let registry = Registry.new(stable())
+        defer registry.release()
+        assert registry.serves(before)?
+        fetch.Http.Stub.on(.Get, at("manifests", config), fetch.Canned { status: 404 })
+        assert registry.serves(config)?
+        let own = "sha256:${"d".repeat(64)}"
+        fetch.Http.Stub.on(.Get, at("manifests", own), fetch.Canned { status: 404 })
+        fetch.Http.Stub.on(.Get, at("blobs", own), fetch.Canned { status: 404 })
+        assert !registry.serves(own)?
+        let lied = "sha256:${"f".repeat(64)}"
+        serve("manifests", lied, "something else")
+        assert !registry.serves(lied)?
+        // What is no digest is not asked for at all.
+        let asked = fetch.Http.Stub.seen().len()
+        assert !registry.serves("sha256:../../token")?
+        assert fetch.Http.Stub.seen().len() == asked
+        // No answer is no proof.
+        let nobody = Registry.new(Reference { registry: "nobody.example", repository: "x", tag: "stable" })
+        defer nobody.release()
+        assert (try nobody.serves(before)).is_err()
+    }
+}
+
+/// What was fetched ahead goes once Docker has the image another way, and abandoned caches go after two weeks; one a
+/// fetcher holds is never pulled from under it.
+test "a cache nobody will read is removed and a held one is not" {
+    provide { ic.fake.Quiet, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        std.sys.Clock.sleep(std.time.seconds(400 * 86_400))
+        let root = "/home/me/.intentic/image-cache"
+        let fresh = CACHE
+        let old = "$root/ghcr.io_intentic_sandbox_beta"
+        let held = "$root/ghcr.io_intentic_sandbox_edge"
+        for dir in [fresh.clone(), old.clone(), held.clone()] {
+            std.sys.Fs.make_dir_all("$dir/blobs/sha256")?
+            ic.files.write("$dir/state.json", "{}")?
+        }
+        let then = std.time.Timestamp { ns: std.sys.Clock.wall().ns - STALE.ns - 60_000_000_000 }
+        let now = std.sys.Clock.wall()
+        std.sys.Fs.set_times("$fresh/state.json", .At(now), .At(now))?
+        for dir in [old.clone(), held.clone()] { std.sys.Fs.set_times("$dir/state.json", .At(then), .At(then))? }
+        {
+            let holding = lock_file(held)?
+            defer std.sys.Fs.close_quiet(move holding)
+            assert taken(holding)?
+            // A dry run only counts.
+            assert sweep(true) == 2 && ic.files.exists(old)
+            sweep_around(fresh)
+            assert ic.files.exists(fresh)
+            assert !ic.files.exists(old)
+            assert ic.files.exists(held)
+            assert sweep(false) == 0
+            // Docker has it by another way: the one in use goes too, and one that is held never.
+            discard("reg.example/intentic/sandbox:stable")
+            assert !ic.files.exists(fresh)
+            discard("ghcr.io/intentic/sandbox:edge")
+            assert ic.files.exists("$held/state.json")
+        }
+        discard("ghcr.io/intentic/sandbox:edge")
+        assert !ic.files.exists(held)
+    }
+}
+
+test "a folder of somebody else's beside the caches is neither locked nor removed" {
+    provide { ic.fake.Quiet, std.sys.Env.Test, std.sys.MemFs } {
+        at_home()?
+        std.sys.Clock.sleep(std.time.seconds(400 * 86_400))
+        let root = "/home/me/.intentic/image-cache"
+        let theirs = "$root/photos"
+        std.sys.Fs.make_dir_all(theirs)?
+        ic.files.write("$theirs/holiday.jpg", "jpeg")?
+        let then = std.time.Timestamp { ns: std.sys.Clock.wall().ns - STALE.ns - 60_000_000_000 }
+        std.sys.Fs.set_times(theirs, .At(then), .At(then))?
+        std.sys.Fs.set_times("$theirs/holiday.jpg", .At(then), .At(then))?
+        assert sweep(true) == 0
+        assert sweep(false) == 0
+        assert ic.files.exists("$theirs/holiday.jpg")
+        assert !ic.files.exists("$theirs/lock")
+    }
+}
+
+test "a second fetcher finds the cache taken" {
+    provide { std.sys.MemFs } {
+        let first = lock_file("/cache")?
+        defer std.sys.Fs.close_quiet(move first)
+        assert taken(first)?
+        let second = lock_file("/cache")?
+        defer std.sys.Fs.close_quiet(move second)
+        assert !taken(second)?
+    }
+}
+
+test "a blob of another length than the manifest says is fetched again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        std.sys.Fs.make_dir_all(blobs_of(CACHE))?
+        let _ = release("{}", ["the layer"])
+        ic.files.write(blob_path(CACHE, digest("the layer")), "the lay")?
+        let _plan = fetch_locked(stable(), CACHE, { _, _ => () })?
+        assert ic.files.text(blob_path(CACHE, digest("the layer"))) == .Some("the layer")
+    }
+}
+
+test "a layer that arrives damaged is removed and ends the fetch" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        let good = digest("the layer")
+        let _ = release("{}", ["the layer"])
+        // The stub gives one answer after another: the good one is spent on nobody first.
+        let registry = Registry.new(stable())
+        defer registry.release()
+        serve("blobs", good, "the liar")
+        let _spent = registry.document(at("blobs", good))?
+        let went = try fetch_locked(stable(), CACHE, { _, _ => () })
+        let .Err(why) = went else { assert false; return }
+        assert why.said == "a layer arrived damaged ($good came back as ${digest("the liar")}); trying again starts it over"
+        assert !ic.files.exists(blob_path(CACHE, good))
+        assert read_state(CACHE).map { move s => s.state } == .Some("fetching")
+    }
+}
+
+test "a registry that asks who it is gets a token and an old token is renewed once" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        let challenge = r#"Bearer realm="https://auth.example/token",service="reg.example",scope="repository:intentic/sandbox:pull""#
+        let refused = fetch.Canned { status: 401, headers: [("www-authenticate", challenge)] }
+        fetch.Http.Stub.on(.Get, at("manifests", "stable"), refused.clone())
+        let token = "https://auth.example/token?scope=repository%3Aintentic%2Fsandbox%3Apull&service=reg.example"
+        fetch.Http.Stub.on(.Get, token, fetch.Canned { body: std.bytes.of_str("{\"token\":\"one\"}") })
+        fetch.Http.Stub.on(.Get, token, fetch.Canned { body: std.bytes.of_str("{\"access_token\":\"two\"}") })
+        let layer = digest("the layer")
+        // The layer is asked for with a token that has run out by then.
+        fetch.Http.Stub.on(.Get, at("blobs", layer), fetch.Canned { status: 401 })
+        let manifest = release("{}", ["the layer"])
+        fetch.Http.Stub.on(.Get, at("manifests", "stable"), refused)
+        let _ = release("{}", ["the layer"])
+        let _plan = fetch_locked(stable(), CACHE, { _, _ => () })?
+        assert ic.files.text(blob_path(CACHE, layer)) == .Some("the layer")
+        assert read_state(CACHE).map { move s => s.manifest_digest } == .Some(manifest)
+        let sent: Vec<str> = []
+        for seen in fetch.Http.Stub.seen() {
+            if seen.url == at("manifests", "stable") { sent.push(said_by(seen)) }
+        }
+        assert std.text.join(sent, ",") == ",Bearer one,Bearer one,Bearer two"
+    }
+}
+
+priv fn said_by(seen: fetch.Seen) -> str {
+    for (name, value) in seen.headers { if name == "Authorization" { return value.clone() } }
+    ""
+}
+
+test "with no registry what was fetched before still loads and half of it does not" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_home()?
+        let manifest = release("{}", ["the layer"])
+        let plan = fetch_locked(stable(), CACHE, { _, _ => () })?
+        // Off line from here on.
+        let away = Reference { registry: "gone.example", ..stable() }
+        assert fetch_locked(away, CACHE, { _, _ => () })? == plan
+        assert plan.manifest.digest == manifest
+        std.sys.Fs.remove(blob_path(CACHE, digest("the layer")))?
+        assert (try fetch_locked(away, CACHE, { _, _ => () })).is_err()
+    }
+}

@@ -1,0 +1,86 @@
+/// The escape sequences a screen is drawn with.
+namespace vt100
+
+fn push_move(mut out: std.bytes.Bytes, to: Pos) {
+    if to.row == 0 && to.col == 0 {
+        out.push_str("\x1b[H")
+        return
+    }
+    out.push_str("\x1b[")
+    out.push_u64(to.row + 1)
+    out.push_byte(';')
+    out.push_u64(to.col + 1)
+    out.push_byte('H')
+}
+
+/// Moves the cursor in the fewest bytes.
+fn push_step(mut out: std.bytes.Bytes, from: Pos, to: Pos) {
+    if to.row == from.row + 1 && to.col == 0 {
+        out.push_str("\r\n")
+    } else if from.row == to.row && from.col < to.col {
+        push_counted(mut out, to.col - from.col, 'C')
+    } else if to != from {
+        push_move(mut out, to)
+    }
+}
+
+fn push_erase(mut out: std.bytes.Bytes, count: u64) { push_counted(mut out, count, 'X') }
+
+priv fn push_counted(mut out: std.bytes.Bytes, count: u64, code: u8) {
+    if count == 0 { return }
+    out.push_str("\x1b[")
+    if count > 1 { out.push_u64(count) }
+    out.push_byte(code)
+}
+
+fn push_spaces(mut out: std.bytes.Bytes, count: u64) {
+    for _ in 0..count { out.push_byte(' ') }
+}
+
+/// What turns the way of drawing `from` into `to`.
+fn push_attrs(mut out: std.bytes.Bytes, to: Attrs, from: Attrs) {
+    if to == from { return }
+    if to == (Attrs {}) {
+        out.push_str("\x1b[m")
+        return
+    }
+    let first: bool = true
+    out.push_str("\x1b[")
+    if to.foreground != from.foreground { push_color(mut out, mut first, to.foreground, 30) }
+    if to.background != from.background { push_color(mut out, mut first, to.background, 40) }
+    if to.weight != from.weight {
+        push_param(mut out, mut first, match to.weight { .Normal => 22, .Bold => 1, .Dim => 2 })
+    }
+    if to.italic != from.italic { push_param(mut out, mut first, if to.italic { 3 } else { 23 }) }
+    if to.underline != from.underline { push_param(mut out, mut first, if to.underline { 4 } else { 24 }) }
+    if to.inverse != from.inverse { push_param(mut out, mut first, if to.inverse { 7 } else { 27 }) }
+    out.push_byte('m')
+}
+
+/// `base` is 30 for the foreground and 40 for the background.
+priv fn push_color(mut out: std.bytes.Bytes, mut first: bool, color: Color, base: u64) {
+    match color {
+        .Plain => push_param(mut out, mut first, base + 9),
+        .Index(i) => if i < 8 {
+            push_param(mut out, mut first, base + i.to_u64())
+        } else if i < 16 {
+            push_param(mut out, mut first, base + 52 + i.to_u64())
+        } else {
+            push_param(mut out, mut first, base + 8)
+            push_param(mut out, mut first, 5)
+            push_param(mut out, mut first, i.to_u64())
+        },
+        .Rgb(red, green, blue) => {
+            push_param(mut out, mut first, base + 8)
+            push_param(mut out, mut first, 2)
+            push_param(mut out, mut first, red.to_u64())
+            push_param(mut out, mut first, green.to_u64())
+            push_param(mut out, mut first, blue.to_u64())
+        },
+    }
+}
+
+priv fn push_param(mut out: std.bytes.Bytes, mut first: bool, value: u64) {
+    if first { first = false } else { out.push_byte(';') }
+    out.push_u64(value)
+}

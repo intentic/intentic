@@ -1,0 +1,244 @@
+namespace cast.win.helper
+
+shareable service House.Hand {
+    /// What the pipe's loop was called for, the processes and the banner did, since this was last asked.
+    fn told() -> str;
+}
+
+fn nothing_told() -> std.sync.Mutex<Vec<str>> { std.sync.Mutex.new<Vec<str>>([]) }
+
+layer House.Staged: Herald, Handover, Banner, House.Hand {
+    let p: std.sync.Mutex<Vec<str>> = nothing_told()
+    fn call() {}
+    fn open(pid: u32) -> u64 fails { cast.win.bell.Failed } {
+        if pid == 0 { fail cast.win.bell.Failed { why: "it is gone" } }
+        500 + pid.to_u64()
+    }
+    fn give(process: u64, handle: u64) -> u64 fails { cast.win.bell.Failed } {
+        p.with({ mut p => p.push("give $handle to $process") })
+        handle + 1
+    }
+    fn forget(process: u64) { p.with({ mut p => p.push("forget $process") }) }
+    fn raise(text: str) -> u64 {
+        p.with({ mut p => p.push("raise") })
+        1
+    }
+    fn lower(id: u64) { p.with({ mut p => p.push("lower") }) }
+    fn told() -> str {
+        let all: Vec<str> = []
+        p.with({ mut p => std.mem.swap(mut p, mut all) })
+        std.text.join(all, ", ")
+    }
+}
+
+/// Says one message as `caller`; why its connection ends, when it does.
+fn say(caller: u64, m: ToHelper) -> str needs { Guests } {
+    why_not(try Guests.said(caller, std.bytes.of_str(jsonx.encode(m))))
+}
+
+/// What was told, in short, waited for until `done` finds it or two seconds pass.
+fn told_until(done: |str| -> bool) -> str needs { Guests, std.sys.Clock } {
+    let all: Vec<str> = []
+    let until: u64 = std.sys.Clock.now() + 5_000 * MS
+    loop {
+        for r in Guests.replies() {
+            all.push(match r {
+                .Tell { caller, message } => "$caller $message",
+                .SecureAttention => "attention",
+            })
+        }
+        let text: str = std.text.join(all, "\n")
+        if done(text) || std.sys.Clock.now() > until { return text }
+        std.time.sleep(std.time.nanos(5 * MS))
+    }
+}
+
+fn next_job() -> Job needs { Work } fails { cast.win.bell.Failed } {
+    match Work.next() { .Some(job) => job.clone(), .None => fail cast.win.bell.Failed { why: "nothing was asked for" } }
+}
+
+fn id_of_monitor() -> str needs { cast.win.displays.Displays } { cast.win.displays.all()[0].id.clone() }
+
+fn key(client: u64, key: str, code: str, action: browser_wire.KeyAction) -> Input {
+    .Key {
+        client, key: key.clone(), code: .Some(code.clone()), id: code.clone(), action,
+        mods: Mods { ctrl: .None, shift: .None, alt: .None }, altgr: false,
+    }
+}
+
+test "a monitor is duplicated for a guest until it says it is enough" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gpu.Gpus.Staged, House.Staged, Typing,
+        std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks, std.Log.Null,
+    } {
+        provide { Guests.Served } {
+            let monitor: str = id_of_monitor()
+            Guests.joined(1, 9)?
+            scope {
+                let task = fork { work() }
+                assert why_not(try Guests.joined(2, 0)) == "it is gone"
+                cast.win.duplicate.Stage.Hand.brings([cast.geometry.Area { x0: 1, y0: 2, x1: 3, y1: 4 }])
+                assert say(1, .Open { id: 5, monitor: monitor.clone() }) == ""
+                let said: str = told_until({ t => t.contains("rects") })
+                assert said.starts_with("1 {\"t\":\"opened\",\"id\":5,\"handle\":45,\"width\":1920,\"height\":1080}\n1 {\"t\":\"status\",\"id\":5,\"status\":{\"via\":\"dxgi\",\"since\":")
+                assert said.ends_with("}}\n1 {\"t\":\"rects\",\"id\":5,\"rects\":[[1,2,3,4]]}")
+                assert cast.win.gpu.Notes.told() == "handle 44 closed" && House.Hand.told() == "give 44 to 509"
+                assert Work.is_watched()
+                // Its numbers are used once at a time.
+                assert say(1, .Open { id: 5, monitor: monitor.clone() }) == "it used a screen's number twice"
+                assert say(1, .Open { id: 6, monitor: "other" }) == ""
+                assert told_until({ t => !t.is_empty() })
+                    == "1 {\"t\":\"openFailed\",\"id\":6,\"why\":\"no monitor other here\"}"
+                assert say(1, .Close { id: 5 }) == "" && say(1, .Close { id: 77 }) == ""
+                while !cast.win.duplicate.Stage.Hand.told().ends_with("close") { std.time.sleep(std.time.nanos(MS)) }
+                assert !Work.is_watched()
+                Guests.left(1)
+                while House.Hand.told() != "forget 509" { std.time.sleep(std.time.nanos(MS)) }
+                Work.end()
+                task.join_ok()
+            }
+        }
+    }
+}
+
+test "a guest cannot have more than there is for everybody" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, House.Staged, Typing, std.sys.Clock.Live,
+        std.sys.Net.Live, std.Log.Null,
+    } {
+        provide { Guests.Served } {
+            Guests.joined(1, 9)?
+            for id in 0..MOST_LENT { assert say(1, .Open { id, monitor: "m" }) == "" }
+            assert Guests.replies().is_empty()
+            assert say(1, .Open { id: 99, monitor: "m" }) == ""
+            assert told_until({ _ => true }).contains("monitors are duplicated already")
+            // What is no message ends the connection, without a word of it in the log.
+            assert why_not(try Guests.said(1, [0x7b])) == "it said something that is no message"
+            // The process is held until the last task let go of it.
+            Guests.left(1)
+            assert House.Hand.told() == ""
+            for id in 0..MOST_LENT { Work.done(Job { caller: 1, id, turn: id + 1, monitor: "m", process: 509 }) }
+            assert House.Hand.told() == "forget 509"
+        }
+    }
+}
+
+test "a number used again is another duplication's, though the task before has not ended" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, House.Staged, Typing, std.sys.Clock.Live,
+        std.sys.Net.Live, std.Log.Null,
+    } {
+        provide { Guests.Served } {
+            Guests.joined(1, 9)?
+            assert say(1, .Open { id: 5, monitor: "m" }) == ""
+            let before: Job = next_job()?
+            assert Work.is_wanted(before)
+            assert say(1, .Close { id: 5 }) == "" && say(1, .Open { id: 5, monitor: "m" }) == ""
+            let after: Job = next_job()?
+            assert !Work.is_wanted(before) && Work.is_wanted(after)
+            Work.shown(after)
+            Work.shown(before)
+            Work.done(before)
+            assert Work.is_watched() && Work.is_wanted(after)
+            Work.done(after)
+            assert !Work.is_watched()
+            Guests.left(1)
+            assert House.Hand.told() == "forget 509"
+        }
+    }
+}
+
+test "no number a guest can say ends the helper" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, House.Staged, Typing, std.sys.Clock.Live,
+        std.sys.Net.Live, std.Log.Null,
+    } {
+        provide { Guests.Served } {
+            let monitor: str = std.text.replace(id_of_monitor(), "\\", "\\\\")
+            Guests.joined(1, 9)?
+            let some: [str; 14] = [
+                "0", "-1", "1", "255", "256", "65536", "2147483647", "-2147483648", "4294967296", "18446744073709551615", "1e308",
+                "-1.7976931348623157e308", "1e999", "5e-324",
+            ]
+            let taken: u64 = 0
+            for a in some {
+                for b in some {
+                    for event in [
+                        "{\"k\":\"mouse\",\"client\":1,\"action\":\"down\",\"x\":$a,\"y\":$b,\"button\":0,\"buttons\":1,\"mods\":{}}",
+                        "{\"k\":\"mouse\",\"client\":$a,\"action\":\"move\",\"x\":1,\"y\":1,\"button\":$b,\"buttons\":$b,\"mods\":{\"ctrl\":true}}",
+                        "{\"k\":\"scroll\",\"x\":$a,\"y\":$b,\"dx\":1.5,\"dy\":-900}",
+                        "{\"k\":\"scroll\",\"x\":1,\"y\":1,\"dx\":$a,\"dy\":$b}",
+                        "{\"k\":\"releaseAll\",\"client\":$a}",
+                    ] {
+                        let message: str = "{\"t\":\"input\",\"monitor\":\"$monitor\",\"event\":$event}"
+                        if why_not(try Guests.said(1, std.bytes.of_str(message))) == "" { taken += 1 }
+                    }
+                    let _ = Hand.told()
+                }
+            }
+            // Most are numbers a message can hold, and those were typed or let be.
+            assert taken > 300
+            Guests.left(1)
+        }
+    }
+}
+
+test "input is typed where the monitor is, Ctrl+Alt+Del is asked of the service, and nothing stays held" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, House.Staged, Typing, std.sys.Clock.Live,
+        std.sys.Net.Live, std.Log.Null,
+    } {
+        provide { Guests.Served } {
+            let monitor: str = id_of_monitor()
+            Guests.joined(1, 9)?
+            assert say(1, .Input { monitor: "other", event: key(1, "a", "KeyA", .Down) }) == "" && Hand.told() == ""
+            assert say(1, .Input { monitor: monitor.clone(), event: key(1, "a", "KeyA", .Down) }) == ""
+            assert Hand.told() == "key 65 0"
+            assert say(1, .Input { monitor: monitor.clone(), event: key(1, "Control", "ControlLeft", .Down) }) == ""
+            assert say(1, .Input { monitor: monitor.clone(), event: key(1, "Alt", "AltLeft", .Down) }) == ""
+            let _ = Hand.told()
+            assert say(1, .Input { monitor: monitor.clone(), event: key(1, "Delete", "Delete", .Down) }) == ""
+            assert say(1, .Input { monitor: monitor.clone(), event: key(1, "Delete", "Delete", .Up) }) == ""
+            assert Hand.told() == "" && told_until({ _ => true }) == "attention"
+            // A name no key has is not kept, however long it is.
+            let long: str = "x".repeat(4000)
+            assert say(1, .Input { monitor: monitor.clone(), event: key(1, long, long, .Down) }) == "" && Hand.told() == ""
+            // It hangs up with three keys down.
+            Guests.left(1)
+            assert Hand.told().split(", ").count({ t => t.starts_with("key") }) == 3
+            assert say(1, .Input { monitor: monitor.clone(), event: key(1, "a", "KeyA", .Down) }) == "" && Hand.told() == ""
+        }
+    }
+}
+
+test "the banner is on whichever desktop is not the person's own, while a guest watches" {
+    provide {
+        cast.win.duplicate.Windows.Staged, cast.win.duplicate.Words.Plain, cast.win.gpu.Gpus.Staged, House.Staged, Typing,
+        std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, std.tasks.PoolTasks, std.Log.Null,
+    } {
+        provide { Guests.Served } {
+            let own: cast.win.session.State = cast.win.duplicate.at_the_desk()
+            Guests.joined(1, 9)?
+            scope {
+                let task = fork { work() }
+                cast.win.duplicate.Stage.Hand.session(cast.win.session.State { input_desktop: .Some("Winlogon"), ..own.clone() })
+                assert say(1, .Open { id: 1, monitor: id_of_monitor() }) == ""
+                let seen: str = ""
+                while !seen.contains("raise") {
+                    seen.push(House.Hand.told())
+                    std.time.sleep(std.time.nanos(5 * MS))
+                }
+                cast.win.duplicate.Stage.Hand.session(own)
+                seen = ""
+                while !seen.contains("lower") {
+                    seen.push(House.Hand.told())
+                    std.time.sleep(std.time.nanos(5 * MS))
+                }
+                assert !seen.contains("raise")
+                Guests.left(1)
+                Work.end()
+                task.join_ok()
+            }
+        }
+    }
+}

@@ -1,0 +1,72 @@
+/// What is printed: its fields in the order of their names.
+namespace castd.bench
+
+@derive(jsonx.Json) @jsonx.Json(rename_all: "camelCase")
+struct Report {
+    audio_packets: u64
+    bytes: u64
+    clipped_frames: u64
+    first_keyframe_ms: f64
+    fps: f64
+    frames: u64
+    hello: Option<browser_wire.BrowserMediaServerMessage>
+    kbps: f64
+    keyframes: u64
+    last_copy_ms: Option<f64>
+    last_stats: Option<browser_wire.BrowserMediaServerMessage>
+    latency_ms: Latency
+    lossless_bytes: u64
+    lossless_copies: u64
+    refines: u64
+    seconds: f64
+    undrawn_frames: u64
+}
+
+/// None where no frame came.
+@derive(jsonx.Json)
+struct Latency { max: Option<f64>, mean: Option<f64>, p50: Option<f64>, p90: Option<f64>, p99: Option<f64> }
+
+fn report(settled: Settled, seen: Seen, seconds: f64) -> Report {
+    let late: Vec<f64> = seen.late.clone()
+    late.sort_by({ a, b => if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal } })
+    let sum: f64 = 0.0
+    for ms in late { sum += ms }
+    Report {
+        audio_packets: seen.audio,
+        bytes: seen.bytes,
+        clipped_frames: seen.clipped,
+        first_keyframe_ms: round(settled.first_key_ms),
+        fps: round(seen.frames.to_f64() / seconds),
+        frames: seen.frames,
+        hello: settled.hello.clone(),
+        kbps: round(seen.bytes.to_f64() * 8.0 / 1000.0 / seconds),
+        keyframes: seen.keyframes,
+        last_copy_ms: if seen.last_copy_ms is .Some(ms) { .Some(round(ms)) } else { .None },
+        last_stats: seen.stats.clone(),
+        latency_ms: Latency {
+            max: percentile(late, 1.0),
+            mean: if late.is_empty() { .None } else { .Some(round(sum / late.len().to_f64())) },
+            p50: percentile(late, 0.5),
+            p90: percentile(late, 0.9),
+            p99: percentile(late, 0.99),
+        },
+        lossless_bytes: seen.copy_bytes,
+        lossless_copies: seen.copies,
+        refines: seen.refines,
+        seconds,
+        undrawn_frames: seen.undrawn,
+    }
+}
+
+/// To a hundredth.
+fn round(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
+
+fn percentile(sorted: Vec<f64>, p: f64) -> Option<f64> {
+    if sorted.is_empty() { return .None }
+    .Some(round(sorted[((sorted.len() - 1).to_f64() * p).round().to_u64()]))
+}
+
+test "a percentile is the value at its place, to a hundredth" {
+    let late: Vec<f64> = [1.0, 2.0, 3.004, 4.006]
+    assert percentile(late, 0.5) == .Some(3.0) && percentile(late, 1.0) == .Some(4.01) && percentile([], 0.5) is .None
+}

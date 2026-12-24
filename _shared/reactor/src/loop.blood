@@ -1,0 +1,507 @@
+/// One thread's event loop: everything a program waits for, in one place.
+///
+/// The program calls `wait` and gets events; between two calls it does what they ask for, which only ever fills or empties
+/// buffers and never waits. Descriptors, epoll and the order things happen in stay in here.
+///
+/// `T` is how the program names what it waits for: an enum of its own, copied into every event about a stream, a timer or a
+/// child it gave that name. `M` is what other threads send in.
+///
+/// # The model
+///
+/// A program names what it waits for with an enum of its own. It opens a loop, calls `wait`, and matches on the events, each
+/// of which carries the name back:
+///
+///     l.listen(address, .Door, reactor.ListenOptions {})?
+///     while true {
+///         l.wait(mut events, .None)?
+///         let told = std.mem.take(mut events)
+///         for event in move told {
+///             match move event {
+///                 .Accepted { stream, .. } => { l.rename(stream, .Client); l.serve_http(stream, reactor.http1.ServerOptions {}) },
+///                 .Request { stream, request, .. } => { let _ = l.reply(stream, reactor.http1.Response.new(200), b"hello\n") },
+///                 _ => (),
+///             }
+///         }
+///     }
+///
+/// `examples/server.blood` is a whole server to copy from: HTTP of both versions, a WebSocket, a proxy, work that blocks, one
+/// loop per core and an orderly end. Its proxy is `_shared/relay`, which passes one exchange from any stream to any other.
+///
+/// **Everything is one kind of stream.** A TCP connection, a Unix socket, a named pipe, a child's output, a yamux stream, one
+/// HTTP/2 request and a QUIC stream are all a `Stream`, and it is read, written, finished, closed and reset with the same
+/// calls. Under it is a `duplex`: bytes that came, bytes to go, and how each way ended.
+///
+/// **Protocols are put on a stream, which stays the same stream.** `serve_tls`, then `serve_http`, then `accept_websocket`,
+/// then `open_mux`: each stands on what was there. Whatever stands on top is what the program reads and writes. All of them
+/// can be put on at once, without waiting for the one below to be ready:
+///
+///     .Accepted { stream, .. } => {
+///         l.serve_tls(stream, config)                                 // an `awslc.tls.Config`, one for all connections
+///         l.serve_http(stream, reactor.http1.ServerOptions {})        // its first `Request` comes after the handshake
+///     },
+///
+/// The certificate is in a slot of the `Config` and can be replaced while the server runs. `Secured` says that the handshake
+/// is done, and `alpn` and `server_name` what came of it.
+///
+/// **A full buffer is the backpressure.** Each direction of each layer holds 64 KiB unless told otherwise. When it is full
+/// the layer below stops reading, down to the socket. `write` takes what there is room for and says how much, and `Writable`
+/// comes when there is room again. A WebSocket's `send` takes a message whole or not at all. Nothing else in here queues, so
+/// a reader that stops costs at most the buffers of its own layers.
+///
+/// **`pipe` moves bytes without the program.** `pipe(from, to, fate)` sends everything `from` brings to `to`, and its end
+/// with it; `splice` does so both ways. Large pieces change hands instead of being copied. This is what a proxy does with
+/// bodies, and what follows a 101. A `from` that breaks always breaks `to`; the `fate` says whether it goes the other way as
+/// well. While there is nothing to pipe yet, because the answer is still awaited, `tie` breaks a request whose client has
+/// left.
+///
+/// **The loop never calls the program.** Events come from `wait` alone, and calls between two `wait`s only fill or empty
+/// buffers. What they brought about goes out with the next `wait`.
+///
+/// # The life of a connection
+///
+/// 1. It arrives as `Accepted` under its listener's name, or the program asks for it with `connect` or `dial` (which looks a
+///    name up). A stream that is being connected takes protocols and writes at once, and passes them on after `Opened`.
+/// 2. `rename` gives it a name that says what it is now. The name can carry what belongs with it, such as the client a
+///    connection to the server behind is answering for. It has to be small and `Copy`; what is larger goes in a `std.Map` of
+///    the program's, with the `Stream` as its key, until `Closed`.
+/// 3. `Readable` comes once for what arrived. What the program leaves with no `skip` or `read` stays, and holds the sender
+///    up.
+/// 4. An end is not a close. `is_ended` says that the other side finished, and this side may go on writing until `finish`.
+/// 5. `Closed` comes once both ways are over, or once the stream broke, and then with the cause. The input can still be read
+///    until the next `wait`. After that the handle names nothing, and calls with it do nothing.
+/// 6. A program that lets go first calls `close`, which still sends what was written, or `reset`, which drops it and tells
+///    the other side so. The handle names nothing from then on: no event about the stream comes, `Closed` included, and
+///    nothing can be read. `retire` is the gentle way for an HTTP server: the answer at hand is still given, or on HTTP/2 all
+///    that were asked for, and then `Closed` does come.
+///
+/// What surprises people:
+///
+/// - An HTTP exchange is over (`Exchanged`) when the request has been sent and the answer's body read, each to its end. A
+///   client that ignores a body never gets its connection back. `skip` it, or `close` the stream.
+/// - After `close` the loop goes on sending what was written for 30 seconds at most (`Config.flush_patience`), then gives up.
+///   `hurry` gives one stream less than that. A program that ends loses what is still to go, so it asks `is_gone` after short
+///   waits first.
+/// - A WebSocket and a named pipe cannot end one direction. `finish` on either ends both.
+/// - A peer that vanished without a word, its machine or its network gone, is noticed only by asking for it: `idle_after`,
+///   the kernel's probes (`KeepAlive` on a listener, `keepalive` on a stream that was dialled), or a WebSocket's `pings` and
+///   `dead_after`. Each ends in `Closed` with a cause.
+/// - Numbers of nanoseconds are times and spans everywhere. `now` is read once per `wait`.
+/// - A `Loop` holds the operating system's things, so it is linear: `shut` it.
+///
+/// # What blocks the loop
+///
+/// The loop serves nobody while the program works on an event, so a millisecond there is a millisecond for every connection.
+/// These calls wait and must not be made on the loop's thread: files on a disk that may be slow, a name lookup with
+/// `std.sys.Dns` (`dial` and `look_up` do theirs without waiting, and `addresses_of` is for a thread that may wait), password
+/// hashing, a database, `std.sys.Process.run`, any `_shared/fetch` call, and `Channel.send` to a channel that is full.
+/// Starting a child with the loop's own `spawn` takes about a millisecond.
+///
+/// Give them to another thread with a `Post`, the way back into the loop:
+///
+/// 1. Keep a `std.sync.Channel` of jobs, with a limit, and a thread that takes from it.
+/// 2. Put `l.post()` and the stream into the job. `try_send` it: when the channel is full, answer 503.
+/// 3. The thread sends its result with `post.send`, which never waits: it hands the message back when the mailbox is full or
+///    the loop is gone. The message comes as `Posted`. The client may have left by then, and `reply` is false.
+///
+/// Work that leaves its results in a channel of its own needs no message for each: it holds a `l.waker()`, uses it after each
+/// result, and the loop looks at the channel on `Woken`. A hundred wakes between two `wait`s are one event.
+///
+/// A thread must own its `Post`. Blood refuses to let two threads read one (its issue 971), so `share` makes another.
+///
+/// **More cores.** Open one loop per core with `ListenOptions { share_port: true }`, and the kernel deals connections out.
+/// Loops share nothing: a table all of them need is either split by key, with a `Post` to the loop that owns it, or behind a
+/// `std.sync.Mutex` held for a few instructions. `give_away` and `take_over` move a stream to another loop. Windows has no
+/// `share_port`, so there one loop accepts and gives away.
+namespace reactor
+
+/// A stream the program holds. It stays the same stream when protocols are put on it. After it has closed, the handle
+/// names nothing, and calls with it do nothing.
+@derive(Copy, Eq, Hash, Show)
+pub struct Stream { index: u32, gen: u32 }
+
+/// A stream that is none, to stand where there is none yet.
+pub fn Stream.none() -> Stream { Stream { index: 0xffff_ffff, gen: 0 } }
+
+@derive(Copy, Eq, Show)
+pub struct Listener { index: u32, gen: u32 }
+
+@derive(Copy, Eq, Show)
+pub struct Timer { index: u32, gen: u32 }
+
+/// A descriptor of the program's own that the loop looks after: a UDP socket, a device.
+@derive(Copy, Eq, Show)
+pub struct Watch { index: u32, gen: u32 }
+
+/// What a watched descriptor is waited on for.
+@derive(Copy, Eq, Show)
+pub enum Wish { Nothing, Read, Write, Both }
+
+@derive(Copy, Eq, Show)
+pub struct Child { index: u32, gen: u32 }
+
+/// How a program ended.
+@derive(Copy, Eq, Show)
+pub enum Exit {
+    Code { code: i32 }
+    /// It was ended by this signal.
+    Signal { signal: i32 }
+}
+
+/// What happened. Every event about a stream carries the name the program gave it.
+pub enum Event<T, M> {
+    /// Somebody connected to a listener, or opened a stream inside a session, which `who` names. The new stream answers to
+    /// the same name until `rename`.
+    Accepted { who: T, stream: Stream }
+    /// The connection asked for with `connect` stands.
+    Opened { who: T, stream: Stream }
+    /// More bytes are in the input, or the input ended (`is_ended`). Told once for what came, not again for what is left.
+    Readable { who: T, stream: Stream }
+    /// There is room again after a `write` that did not take everything.
+    Writable { who: T, stream: Stream }
+    /// The TLS handshake is done, and the other end is who it has to be. `alpn` and `server_name` say what was agreed.
+    Secured { who: T, stream: Stream }
+    /// TLS refused the other end, or was refused by it, and says why. `Closed` follows, with `Insecure`.
+    Refused { who: T, stream: Stream, error: awslc.tls.Error }
+    /// A client's request on a stream that serves HTTP. Its body is the stream's input, and the answer's its output.
+    Request { who: T, stream: Stream, request: http1.Request }
+    /// The answer to `ask`. Its body is the stream's input.
+    Response { who: T, stream: Stream, response: http1.Response }
+    /// Request and answer have both gone through to the end. When the connection is `reusable` it takes another.
+    Exchanged { who: T, stream: Stream, reusable: bool }
+    /// A WebSocket's message.
+    Message { who: T, stream: Stream, kind: ws.Kind, bytes: std.bytes.Bytes }
+    /// The peer of a WebSocket answered a ping.
+    Ponged { who: T, stream: Stream, payload: std.bytes.Bytes }
+    /// The peer of a WebSocket ends it, and says why (1005 when it does not). `Closed` follows.
+    Farewell { who: T, stream: Stream, code: u16, reason: str }
+    /// `pipe` is through: every byte of `stream` went to `to` and its end with them, or one of the two broke.
+    Piped { who: T, stream: Stream, to: Stream, moved: u64, cause: Option<Cause> }
+    /// A stream somebody else moves bytes for has output to take, room for input, or an end to pass on. It comes a last time
+    /// when the loop is through with the stream, and `is_carried` is false then.
+    Carry { who: T, stream: Stream }
+    /// The stream is over, broken when there is a cause. What is left of its input can be read until the next `wait`.
+    Closed { who: T, stream: Stream, cause: Option<Cause> }
+    /// The time set with `arm` has come.
+    Rang { who: T, timer: Timer }
+    /// A watched descriptor can be read or written. It is told again by every `wait` for as long as that holds.
+    Ready { who: T, watch: Watch, readable: bool, writable: bool }
+    /// A child started with `spawn` has ended. What it wrote may still be on its way through the streams.
+    Exited { who: T, child: Child, how: Exit }
+    /// This process was sent a signal `heed` asked for.
+    Signalled { who: T, signal: std.sys.Signal }
+    /// Another thread sent something.
+    Posted(M)
+    /// A thread that holds a `waker` of this loop has used it, once or many times. A `Post` may bring one along too.
+    Woken
+}
+
+/// The room and the patience a loop gives by default. A program changes what it needs otherwise.
+@derive(Copy)
+pub struct Config {
+    /// What one direction of one stream holds.
+    pub stream_bytes: u64 = STREAM_BYTES
+    /// How many messages from other threads may wait at once.
+    pub mailbox: u64 = 4096
+    /// How long a closed connection may take to pass on what was written before it is dropped.
+    pub flush_patience: u64 = 30_000_000_000
+    /// How long a connection that is closed keeps reading and throwing away, so that the last answer is not lost to a
+    /// reset while the peer is still sending.
+    pub linger: u64 = 1_000_000_000
+}
+
+/// What an entry waits to do once its stream is out of the program's hands.
+@derive(Copy, Eq, Show)
+priv enum Leaving {
+    No
+    /// Passing on what was written, then waiting a moment for the peer to end its side.
+    Closing
+    /// Told as closed. The next `wait` takes it away.
+    Dead
+}
+
+/// One stream and what the loop knows about it.
+priv linear struct Entry<T> {
+    gen: u32
+    who: T
+    pile: Vec<Pile>
+    leaving: Leaving
+    /// It is in the list of streams to run.
+    queued: bool
+    /// The connection was not there yet when the stream was made.
+    opening: bool
+    /// How much input the program has been told of.
+    told: u64
+    told_end: bool
+    /// A write found too little room.
+    short: bool
+    /// Where the input goes, when not to the program.
+    into: Option<Stream>
+    bound: bool
+    moved: u64
+    /// Whose input comes here.
+    from: Option<Stream>
+    /// The stream this one works for, and the one that works for it.
+    owner: Option<Stream>
+    servant: Option<Stream>
+    /// Give the stream up when nothing moves for this long. 0: never.
+    idle: u64
+    moved_at: u64
+    /// Give the stream up at this time whatever it does: a dial, a close.
+    limit: Option<u64>
+    /// Whoever moves this stream's bytes has been told that there is something to do.
+    carry_told: bool
+    /// The carrier had more than there was space for.
+    starved: bool
+    /// The session this stream is part of, and its place there: `mux.NOBODY` until it is opened.
+    carrier: Option<Stream>
+    flow: u32
+    dial: Vec<Dial>
+}
+
+/// A connection asked for by name.
+priv struct Dial {
+    port: u16
+    /// Still waiting for the addresses, which come as lines of `ADDRESS_LINE` bytes.
+    asking: bool
+    lines: std.bytes.Bytes
+    addresses: Vec<std.sys.SocketAddr>
+    /// The next address to try.
+    next: u64
+    by: u64
+}
+
+@derive(Copy, Eq, Show)
+priv enum DoorKind { Free, Tcp, Local, Watched, Signals, Child, Console }
+
+/// A descriptor that is no stream: what is behind it comes out as events.
+priv linear struct Door<T> {
+    gen: u32
+    who: T
+    kind: DoorKind
+    /// The descriptor, unless it is the program's own.
+    held: Vec<std.os.Fd>
+    raw: i32
+    pid: i32
+    wish: Wish
+    /// Accepting failed, for want of descriptors most likely, and is tried again at this time.
+    paused_until: u64
+    room: u64
+    /// What the pipes behind a listener on Windows are asked for with.
+    word: [u8; 16]
+}
+
+@derive(Copy)
+priv struct Clock<T> { gen: u32, who: T, live: bool }
+
+pub linear struct Loop<T, M> {
+    priv config: Config
+    priv poller: Vec<std.sys.Poller>
+    priv waker: Vec<std.sys.Waker>
+    priv mail: Vec<std.sync.Channel<M>>
+    /// The loop's own sender. A channel closes for good with its last one, and nobody may have a `Post` for a while.
+    priv open_mail: Vec<std.sync.Sink<M>>
+    priv entries: Vec<Entry<T>>
+    priv free_entries: Vec<u32>
+    priv doors: Vec<Door<T>>
+    priv free_doors: Vec<u32>
+    priv signals: Vec<std.sys.SignalWatcher>
+    priv clocks: Vec<Clock<T>>
+    priv free_clocks: Vec<u32>
+    /// When each stream has to be looked at again, and when each timer rings.
+    priv limits: std.sys.TimerHeap
+    priv rings: std.sys.TimerHeap
+    /// Streams with something to do.
+    priv queue: Vec<u32>
+    /// Streams the last `wait` told as closed or as ended.
+    priv dead: Vec<u32>
+    priv ended: Vec<u32>
+    priv carried: Vec<u32>
+    priv ready: Vec<std.sys.PollEvent>
+    /// Messages were left in the mailbox because one `wait` takes only so many.
+    priv more_mail: bool
+    /// Somebody outside may wake the loop without sending it anything.
+    priv lent_waker: bool
+    priv signs: Signs
+    /// What the program brought about between two `wait`s, told by the next.
+    priv late: Vec<Event<T, M>>
+    /// Streams whose client waits to be told to go on.
+    priv expecting: Vec<u32>
+    /// What is read lands here first, so that an idle connection owns no memory for what may come.
+    priv scratch: std.bytes.Bytes
+    /// Buffers of `READ_BYTES` that nobody uses just now.
+    priv spare: Vec<std.bytes.Bytes>
+    priv now: u64
+    /// The `date` of answers, and the second it was written in.
+    priv date: str
+    priv date_second: u64
+}
+
+/// How much one read takes at most.
+priv const READ_BYTES: u64 = 65536
+
+pub fn Loop.open<T: Copy + std.Storable, M: std.Portable>(config: Config) -> Loop<T, M> needs { System } fails { Failed } {
+    let _ = Native.ignore_sigpipe()
+    try {
+        let poller: std.sys.Poller = std.sys.Poll.open()?
+        let waker: std.sys.Waker = poller.waker(std.sys.WAKE_TOKEN)?
+        let pollers: Vec<std.sys.Poller> = [move poller]
+        let wakers: Vec<std.sys.Waker> = []
+        wakers.push(move waker)
+        let mail: Vec<std.sync.Channel<M>> = []
+        mail.push(std.sync.Channel.new<M>(config.mailbox))
+        let open_mail: Vec<std.sync.Sink<M>> = []
+        open_mail.push(mail[0].sink())
+        Loop {
+            config,
+            poller: pollers,
+            waker: wakers,
+            mail,
+            open_mail,
+            entries: [],
+            free_entries: [],
+            doors: [],
+            free_doors: [],
+            signals: [],
+            clocks: [],
+            free_clocks: [],
+            limits: std.sys.TimerHeap.new(),
+            rings: std.sys.TimerHeap.new(),
+            queue: [],
+            dead: [],
+            ended: [],
+            carried: [],
+            ready: [],
+            more_mail: false,
+            lent_waker: false,
+            signs: Signs.none(),
+            late: [],
+            expecting: [],
+            scratch: std.bytes.Bytes.new(),
+            spare: [],
+            now: std.sys.Clock.now(),
+            date: "",
+            date_second: 0,
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail Failed { kind },
+    }
+}
+
+/// Closes everything at once. Streams with something still to say should be closed and given a last `wait` first.
+pub fn Loop.shut<T: Copy + std.Storable, M: std.Portable>(move l: Loop<T, M>) needs { System } {
+    let Loop { poller, waker, mail, open_mail, entries, doors, signals, .. } = move l
+    for entry in move entries {
+        let Entry { pile, .. } = move entry
+        for left in move pile { drop_pile(move left) }
+    }
+    for door in move doors {
+        let Door { held, .. } = move door
+        for fd in move held { std.sys.Net.close_quiet(move fd) }
+    }
+    for watcher in move signals { let _ = try std.sys.Signals.close(move watcher) }
+    for held in move waker { std.sys.Waker.release(move held) }
+    for held in move poller { let _ = try std.sys.Poll.close(mut held) }
+    for held in move open_mail { std.sync.Sink.release(move held) }
+    for held in move mail { std.sync.Channel.release(move held) }
+}
+
+priv fn drop_port(move port: Port) needs { std.sys.Net, Native } {
+    let Port { fd, abort, .. } = move port
+    if abort { let _ = Native.abort_on_close(handle_of(fd)) }
+    std.sys.Net.close_quiet(move fd)
+}
+
+priv fn drop_pile(move pile: Pile) needs { std.sys.Net, Native, awslc.tls.Native } {
+    let Pile { layers: _, port, tls } = move pile
+    for session in move tls { awslc.tls.Session.free(move session) }
+    for held in move port { drop_port(move held) }
+}
+
+// The mailbox.
+
+/// Sends messages into a loop from any thread. Each thread owns the one it uses and gets it through a channel, or with the
+/// work it is given: Blood lets no thread borrow a linear struct of ours (issue 971).
+pub linear struct Post<M> {
+    priv sink: std.sync.Sink<M>
+    priv waker: std.sys.Waker
+}
+
+/// A sender for other threads. It outlives the loop: a message to a loop that is gone comes back.
+pub fn Loop.post<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>) -> Post<M> {
+    Post { sink: l.mail[0].sink(), waker: l.waker[0].share() }
+}
+
+/// Wakes this loop from another thread and says nothing more: `Woken` comes, and the program looks where it knows that
+/// something may wait, a channel of its own for one. However often it is used between two `wait`s, one `Woken` comes. It is
+/// the caller's to release.
+pub fn Loop.waker<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>) -> std.sys.Waker {
+    l.lent_waker = true
+    l.waker[0].share()
+}
+
+/// Another one, for another thread.
+pub fn Post.share<M: std.Portable>(p: Post<M>) -> Post<M> { Post { sink: p.sink.share(), waker: p.waker.share() } }
+
+pub fn Post.release<M: std.Portable>(move p: Post<M>) {
+    let Post { sink, waker } = move p
+    std.sync.Sink.release(move sink)
+    std.sys.Waker.release(move waker)
+}
+
+/// Puts `message` in the mailbox and wakes the loop. The message comes back when the mailbox is full or the loop is gone:
+/// a sender that outruns the loop has to drop something, and only it knows what.
+pub fn Post.send<M: std.Portable>(p: Post<M>, move message: M) -> Option<M> {
+    match move p.sink.try_send(move message) {
+        .Ok(_) => {
+            p.waker.wake()
+            .None
+        },
+        .Err(refused) => match move refused {
+            .Full { item } => .Some(item),
+            .Closed { item } => .Some(item),
+        },
+    }
+}
+
+// Timers.
+
+/// A timer that rings with `who`. It is set with `arm` and lives until `forget`.
+pub fn Loop.timer<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, who: T) -> Timer {
+    let index: u64 = if (try l.free_clocks.pop()).ok() is .Some(free) {
+        free.to_u64()
+    } else {
+        l.clocks.push(Clock { gen: 0, who, live: false })
+        l.clocks.len() - 1
+    }
+    l.clocks[index].who = who
+    l.clocks[index].live = true
+    Timer { index: index.to_u32(), gen: l.clocks[index].gen }
+}
+
+/// Rings once, `after` nanoseconds from now, in place of any time it was set to before.
+pub fn Loop.arm<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, timer: Timer, after: u64) {
+    if l.has_timer(timer) { l.rings.set(timer.index.to_u64(), .Some(l.now.saturating_add(after))) }
+}
+
+/// It does not ring until it is set again.
+pub fn Loop.disarm<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, timer: Timer) {
+    if l.has_timer(timer) { l.rings.set(timer.index.to_u64(), .None) }
+}
+
+pub fn Loop.forget<T: Copy + std.Storable, M: std.Portable>(mut l: Loop<T, M>, timer: Timer) {
+    if !l.has_timer(timer) { return }
+    let index: u64 = timer.index.to_u64()
+    l.rings.set(index, .None)
+    l.clocks[index].live = false
+    l.clocks[index].gen = l.clocks[index].gen.wrapping_add(1)
+    l.free_clocks.push(timer.index)
+}
+
+priv fn Loop.has_timer<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, timer: Timer) -> bool {
+    let index: u64 = timer.index.to_u64()
+    index < l.clocks.len() && l.clocks[index].live && l.clocks[index].gen == timer.gen
+}
+
+/// The loop's clock, in nanoseconds from an arbitrary point: read once per `wait`, so everything one batch of events does
+/// happens at one time.
+pub fn Loop.now<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>) -> u64 { l.now }

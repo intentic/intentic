@@ -4,7 +4,7 @@ import { RAW_ROUTE_LIST } from "./raw/raw-routes.js";
 import { hostOwnerId } from "./ingress-contract.js";
 import { tunnelBulkRoutes } from "./tunnel-bulk.js";
 
-// The shared fixture the edge reads too (the tunnel crate's bulk.rs): `bulk` is what the daemon announces, and every
+// The shared fixture the edge reads too (the tunnel crate's bulk.blood): `bulk` is what the daemon announces, and every
 // case is the lane the daemon's own router gives the request, which the edge's reading of `bulk` must match.
 // SAFETY: the fixture is this repository's own file, and both tests below fail on a key it lacks.
 const FIXTURE = JSON.parse(readFileSync(new URL("./ingress-contract.fixture.json", import.meta.url), "utf8")) as {

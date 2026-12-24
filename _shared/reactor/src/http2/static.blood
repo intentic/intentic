@@ -1,0 +1,140 @@
+/// The fields every HPACK peer knows from the start (RFC 7541, appendix A). The wire counts them from 1, and this from 0.
+namespace reactor.http2
+
+fn known_name(i: u64) -> str { STATIC[i].0 }
+fn known_value(i: u64) -> str { STATIC[i].1 }
+
+priv const STATIC: [(str, str); 61] = [
+    (":authority", ""),
+    (":method", "GET"),
+    (":method", "POST"),
+    (":path", "/"),
+    (":path", "/index.html"),
+    (":scheme", "http"),
+    (":scheme", "https"),
+    (":status", "200"),
+    (":status", "204"),
+    (":status", "206"),
+    (":status", "304"),
+    (":status", "400"),
+    (":status", "404"),
+    (":status", "500"),
+    ("accept-charset", ""),
+    ("accept-encoding", "gzip, deflate"),
+    ("accept-language", ""),
+    ("accept-ranges", ""),
+    ("accept", ""),
+    ("access-control-allow-origin", ""),
+    ("age", ""),
+    ("allow", ""),
+    ("authorization", ""),
+    ("cache-control", ""),
+    ("content-disposition", ""),
+    ("content-encoding", ""),
+    ("content-language", ""),
+    ("content-length", ""),
+    ("content-location", ""),
+    ("content-range", ""),
+    ("content-type", ""),
+    ("cookie", ""),
+    ("date", ""),
+    ("etag", ""),
+    ("expect", ""),
+    ("expires", ""),
+    ("from", ""),
+    ("host", ""),
+    ("if-match", ""),
+    ("if-modified-since", ""),
+    ("if-none-match", ""),
+    ("if-range", ""),
+    ("if-unmodified-since", ""),
+    ("last-modified", ""),
+    ("link", ""),
+    ("location", ""),
+    ("max-forwards", ""),
+    ("proxy-authenticate", ""),
+    ("proxy-authorization", ""),
+    ("range", ""),
+    ("referer", ""),
+    ("refresh", ""),
+    ("retry-after", ""),
+    ("server", ""),
+    ("set-cookie", ""),
+    ("strict-transport-security", ""),
+    ("transfer-encoding", ""),
+    ("user-agent", ""),
+    ("vary", ""),
+    ("via", ""),
+    ("www-authenticate", ""),
+]
+
+/// Where the first field of a name is in `STATIC`, by the name's `spot`. No two of the names have the same one, so a name is
+/// looked up with one comparison.
+priv const SPOTS: [u8; 128] = [
+    255, 255, 35, 255, 3, 255, 255, 50, 255, 15, 37, 255, 255, 255, 255, 255,
+    45, 255, 255, 255, 23, 17, 25, 255, 255, 255, 255, 28, 255, 49, 255, 255,
+    43, 36, 32, 255, 44, 255, 255, 255, 21, 46, 255, 255, 255, 255, 56, 40,
+    48, 255, 0, 31, 255, 19, 255, 30, 255, 255, 255, 29, 42, 255, 54, 255,
+    18, 14, 255, 255, 255, 255, 33, 255, 255, 255, 255, 255, 255, 255, 5, 255,
+    255, 59, 7, 34, 16, 255, 255, 255, 52, 41, 27, 39, 255, 53, 1, 255,
+    26, 58, 22, 255, 255, 255, 255, 255, 60, 51, 255, 255, 255, 38, 20, 255,
+    255, 255, 255, 47, 255, 255, 255, 255, 255, 255, 57, 255, 255, 255, 55, 24,
+]
+
+@inline
+priv fn spot(name: [u8]) -> u64 {
+    let length: u64 = name.len()
+    let sum: u64 = length * 13 + name[0].to_u64() * 19 + name[length - 1].to_u64() * 26 + name[length / 2].to_u64() * 50
+    (sum >> 2) & 127
+}
+
+/// The first field called `name`, if there is one.
+fn find_known(name: [u8]) -> Option<u64> {
+    if name.len() == 0 { return .None }
+    let at: u64 = SPOTS[spot(name)].to_u64()
+    if at < STATIC.len() && name.eq(STATIC[at].0) { .Some(at) } else { .None }
+}
+
+/// The field at `at` or behind it with the same name whose value is `value`.
+fn find_value(at: u64, value: [u8]) -> Option<u64> {
+    let i: u64 = at
+    // An empty value in the table stands for none, and is taken for one by nobody.
+    if value.len() == 0 { return .None }
+    while i < STATIC.len() && (i == at || STATIC[i].0 == STATIC[at].0) {
+        if value.eq(STATIC[i].1) { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Names whose values hardly ever come again on one connection, by their place in `STATIC`: to keep one would only push
+/// something useful out.
+priv const PASSING: u64 = 0x2_2fca_3910_0008
+
+/// Names whose values are somebody's secret: `authorization`, `cookie`, `proxy-authorization` and `set-cookie`.
+priv const SECRET: u64 = 0x41_0000_8040_0000
+
+fn is_passing(at: u64) -> bool { ((PASSING >> at) & 1) == 1 }
+fn is_secret(at: u64) -> bool { ((SECRET >> at) & 1) == 1 }
+
+test "every name of the table is found, and nothing else is" {
+    for i in 0..61u64 {
+        let first: u64 = find_known(known_name(i)).unwrap_or(99)
+        assert known_name(first) == known_name(i)
+        assert first <= i
+        if known_value(i) != "" { assert find_value(first, known_value(i)) == .Some(i) }
+    }
+    for name in ["", ":", "x", "cookies", ":pat", "x-forwarded-for", "Accept"] { assert find_known(name) == .None }
+    assert find_value(1, "PUT") == .None
+    let passing: Vec<str> = []
+    let secret: Vec<str> = []
+    for i in 0..61u64 {
+        if is_passing(i) { passing.push(known_name(i)) }
+        if is_secret(i) { secret.push(known_name(i)) }
+    }
+    assert secret == ["authorization", "cookie", "proxy-authorization", "set-cookie"]
+    assert passing == [
+        ":path", "age", "content-disposition", "content-length", "content-location", "content-range", "etag", "expires", "if-match",
+        "if-modified-since", "if-none-match", "if-range", "if-unmodified-since", "last-modified", "location", "range",
+    ]
+}

@@ -1,0 +1,90 @@
+/// The vectors are the ones str0m tests with, and pion before it.
+namespace rtc.h264_tests
+
+priv fn join_all(payloads: Vec<Vec<u8>>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let is_split = false
+    for payload in payloads { assert rtc.h264.join(mut out, payload, mut is_split) }
+    assert !is_split
+    out.view_of().to_vec()
+}
+
+test "a picture is cut into packets that are no longer than they may be" {
+    assert rtc.h264.split([], 5).is_empty()
+    assert rtc.h264.split([0x90, 0x90, 0x90], 0).is_empty()
+    assert rtc.h264.split([0x90, 0x90, 0x90], 5) == [[0x90, 0x90, 0x90]]
+    assert rtc.h264.split([0, 0, 1, 0x90, 0, 0, 1, 0x90], 5) == [[0x90], [0x90]]
+    // Start codes of three bytes and of four.
+    assert rtc.h264.split([0, 0, 0, 1, 0x90, 0, 0, 1, 0x91], 5) == [[0x90], [0x91]]
+    let long: [u8; 19] = [0, 0, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15]
+    let cut: Vec<Vec<u8>> = [
+        [0x1c, 0x80, 1, 2, 3], [0x1c, 0, 4, 5, 6], [0x1c, 0, 7, 8, 9], [0x1c, 0, 0x10, 0x11, 0x12], [0x1c, 0x40, 0x13, 0x14, 0x15]
+    ]
+    assert rtc.h264.split(long, 5) == cut
+    assert join_all(cut) == [0, 0, 0, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15]
+    // A delimiter says nothing the marker does not, and filler is kept.
+    assert rtc.h264.split([0x09, 0, 0], 5).is_empty()
+    assert rtc.h264.split([12, 0xff, 0x80], 5) == [[12, 0xff, 0x80]]
+}
+
+test "parameter sets go in one packet, in front of their picture" {
+    let picture: [u8; 18] = [0, 0, 0, 1, 0x67, 0, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 4]
+    assert rtc.h264.split(picture, 1500) == [[0x78, 0, 3, 0x67, 0, 1, 0, 2, 0x68, 2], [0x65, 4]]
+    // Alone, or longer than a packet, they still go (str0m drops them).
+    assert rtc.h264.split([0, 0, 1, 0x67, 1, 0, 0, 1, 0x65, 4], 1500) == [[0x67, 1], [0x65, 4]]
+    assert rtc.h264.split(picture, 8) == [[0x67, 0, 1], [0x68, 2], [0x65, 4]]
+    assert rtc.h264.split([0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2], 1500) == [[0x78, 0, 2, 0x67, 1, 0, 2, 0x68, 2]]
+}
+
+test "one packet with several units is taken apart" {
+    let sets: [u8; 26] = [
+        0x78, 0, 0x0f, 0x67, 0x42, 0xc0, 0x1f, 0x1a, 0x32, 0x35, 0x01, 0x40, 0x7a, 0x40, 0x3c, 0x22, 0x11, 0xa8, 0, 5, 0x68, 0x1a, 0x34, 0xe3
+        0xc8, 0
+    ]
+    let out = std.bytes.Bytes.new()
+    let is_split = false
+    assert rtc.h264.join(mut out, sets, mut is_split)
+    let whole: [u8; 28] = [
+        0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0x1a, 0x32, 0x35, 0x01, 0x40, 0x7a, 0x40, 0x3c, 0x22, 0x11, 0xa8, 0, 0, 0, 1, 0x68, 0x1a, 0x34, 0xe3
+        0xc8
+    ]
+    assert std.slice.eq(out, whole)
+    let out = std.bytes.Bytes.new()
+    assert !rtc.h264.join(mut out, sets[..17], mut is_split)
+    assert !rtc.h264.join(mut out, [], mut is_split)
+    assert !rtc.h264.join(mut out, [0xff, 0, 0], mut is_split)
+    // A middle without its beginning.
+    assert !rtc.h264.join(mut out, [0x1c, 0, 1], mut is_split)
+    assert rtc.h264.join(mut out, [0x09, 0x30], mut is_split) && rtc.h264.join(mut out, [0x0a], mut is_split)
+}
+
+test "whatever a picture is made of comes back" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let kinds: [u8; 5] = [0x41, 0x65, 0x67, 0x68, 0x06]
+    let picture: Vec<u8> = []
+    let max = 3 + random.pick(60)
+    for _ in 0..1 + random.pick(6) {
+        let kind = kinds[random.pick(5)]
+        let unit: Vec<u8> = [0, 0, 0, 1, kind]
+        for _ in 0..random.pick(200) { unit.push((1 + random.pick(255)).to_u8()) }
+        picture.push_bytes(unit)
+    }
+    let payloads = rtc.h264.split(picture, max)
+    for payload in payloads { assert payload.len() <= max }
+    assert join_all(payloads) == picture
+}
+
+test "no payload stops us" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let out = std.bytes.Bytes.new()
+    let is_split = false
+    for _ in 0..200 {
+        let payload: Vec<u8> = [random.pick(256).to_u8() for _ in 0..random.pick(40)]
+        if payload.len() > 1 && random.bool() { payload[0] = if random.bool() { 28 } else { 24 } }
+        let before = out.len()
+        let _ = rtc.h264.join(mut out, payload, mut is_split)
+        // No unit is shorter than the three bytes it takes to say so.
+        assert out.len() - before <= payload.len() * 4 + 4
+        for piece in rtc.h264.split(payload, random.pick(12)) { assert piece.len() > 0 && piece.len() <= payload.len() + 2 }
+    }
+}

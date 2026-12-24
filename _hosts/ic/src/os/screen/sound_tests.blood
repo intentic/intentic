@@ -1,0 +1,294 @@
+namespace ic.os.screen.sound
+
+/// The test's own idle and retry: short.
+const FAST: Timing = Timing { idle: std.time.millis(300), retry: std.time.millis(100) }
+
+test "the pipe is in each sandboxs own screen folder and never traverses" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        let paths = ic.os.Paths { root: "/tmp/os" }
+        assert pipe_path(paths, "work")? == "/tmp/os/run/user/1990/intentic/screen/work/sound"
+        for slug in ["../work", "/work", "work/other", "", "a..b"] { assert (try pipe_path(paths, slug)).is_err() }
+    }
+}
+
+test "the player plays one raw stream named after the sandbox" {
+    let argv = player_argv("work", "Work")
+    assert argv.len() == 14
+    assert std.text.join(argv[..12].to_vec(), " ")
+        == "pw-cat --playback --raw --format s16 --rate 48000 --channels 2 --latency 1024 --properties"
+    assert argv[13] == "-"
+    assert ic.fake.json(argv[12]) == ic.fake.json(
+        "{\"media.name\": \"Work\", \"application.name\": \"Work\", \"node.name\": \"intentic-sandbox-work\", \"node.description\": \"Work\"}",
+    )
+    // A name with JSON's and SPA's own punctuation in it stays inside its value.
+    let hostile = "a\" , \"node.name\": \"x\" } { = "
+    let properties = ic.fake.json(player_argv("work", hostile)[12])
+    assert ic.json.members(properties, "").filter({ one => one.0 == "media.name" }) == [("media.name", ic.json.str(hostile))]
+    assert ic.json.members(properties, "").filter({ one => one.0 == "node.name" })
+        == [("node.name", ic.json.str("intentic-sandbox-work"))]
+}
+
+test "a stream is shown under the sandboxs clean name or its slug" {
+    assert shown_as("work", .Some("Work")) == "Work"
+    assert shown_as("work", .Some("  Gaming\n PC\u{7}  ")) == "Gaming PC"
+    assert shown_as("work", .None) == "work"
+    assert shown_as("work", .Some(" \n\t")) == "work"
+    assert shown_as("work", .Some("\u{a0}Work\u{2003}")) == "Work" && shown_as("work", .Some("\u{a0}")) == "work"
+    let long = ""
+    for _ in 0..100 { long.push_char(std.text.Char(0x105)) }
+    assert shown_as("work", .Some(long)).len() == NAME_LIMIT * 2
+}
+
+test "only whole frames go on" {
+    let carry: Vec<u8> = []
+    assert whole_frames(mut carry, [1, 2, 3]).is_empty()
+    assert whole_frames(mut carry, [4, 5, 6]) == [1, 2, 3, 4]
+    assert carry == [5, 6]
+    assert whole_frames(mut carry, [7, 8]) == [5, 6, 7, 8]
+    assert carry.is_empty()
+    // 50 ms of 48 kHz 16-bit stereo.
+    assert HELD == 9600
+    assert silent(Vec.zeroed_u8(8)) && !silent([0, 0, 1, 0])
+}
+
+/// What these tests play through: real pipes and programs.
+bundle Playing = {
+    std.sys.Host,
+    std.os.Libc,
+    ic.os.kernel.Native,
+    ic.os.events.Events.Live,
+    ic.os.screen.pipes.Pipes.Live,
+}
+
+fn linux() -> bool { std.os.target() is .Linux }
+
+/// A folder of the test's own as the machine's root, with a screen folder for each of `slugs`.
+fn machine(slugs: [str]) -> ic.os.Paths needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let paths = ic.os.Paths { root: "/tmp/ic-sound-${std.sys.Clock.now()}" }
+    for slug in slugs { std.sys.Fs.make_dir_all(ic.files.join(ic.os.screen.root(paths), slug))? }
+    paths
+}
+
+fn pipe(paths: ic.os.Paths, slug: str) -> str needs { std.sys.Env, std.sys.Fs } { (try pipe_path(paths, slug)).ok() ?? "" }
+
+/// A player that appends what it is given to `out`, and writes `done` once it is told there is no more.
+fn into_file(paths: ic.os.Paths) -> How {
+    let script = "cat >> '${paths.at("/out")}'; echo done > '${paths.at("/done")}'"
+    How { player: ["sh", "-c", script], timing: FAST }
+}
+
+/// Writes into a sandbox's FIFO as its sink would.
+fn write_into(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fifo = std.sys.Fs.open(path, .ReadWrite)?
+    defer std.sys.Fs.close_quiet(move fifo)
+    std.sys.Fs.write_all(fifo, bytes)?
+}
+
+fn filled(with: u8, len: u64) -> Vec<u8> { [with for _ in 0..len] }
+
+/// Has the bridges take in what comes, for `millis` at least, or until `path` is there when it is given.
+fn plays_on(mut all: Bridges, mut hub: ic.os.events.Hub, millis: u64, path: str = "")
+    needs {
+        ic.os.events.Events,
+        ic.os.screen.pipes.Pipes,
+        ic.ui.Screen,
+        std.os.Libc,
+        std.sys.Clock,
+        std.sys.Env,
+        std.sys.Fs,
+    }
+{
+    let end = std.sys.Clock.now() + millis * 1_000_000
+    while true {
+        let now = std.sys.Clock.now()
+        if now >= end || path != "" && ic.files.exists(path) { return }
+        let wait = all.wait(now) ?? std.time.millis(20)
+        let news = ic.os.events.next(mut hub, .Some(std.time.nanos(std.num.min(wait.ns.to_u64(), 20_000_000))))
+        if news is .Ready { tag } { all.heard(mut hub, tag) }
+        all.tick(mut hub)
+    }
+}
+
+fn serving(all: Bridges) -> Vec<str> { [one.slug.clone() for one in all.pumps] }
+
+/// Keeps `live`, and names the new ones as they are.
+fn keep_named(mut all: Bridges, mut hub: ic.os.events.Hub, live: Vec<str>)
+    needs { ic.os.events.Events, ic.os.screen.pipes.Pipes, ic.ui.Screen, std.sys.Env, std.sys.Fs }
+{
+    for slug in all.keep(mut hub, live) { all.named(mut hub, slug, "Work") }
+}
+
+test "a player that reads nothing holds at most fifty milliseconds" {
+    if !linux() { return }
+    provide { Playing } {
+    provide { std.sys.Stdio.Capture, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let player = ic.os.screen.pipes.Pipes.start(bounded.cmd("sh", ["-c", "sleep 5"]))?
+        defer ic.os.screen.pipes.Pipes.end(mut player)
+        let dropped: u64 = 0
+        for _ in 0..10 { dropped += offer(player, filled(1, CHUNK)) ?? 1_000_000 }
+        assert dropped == 8 * CHUNK
+        // Room for exactly what is left of the fifty milliseconds, and for no more.
+        assert offer(player, filled(1, HELD - 2 * CHUNK + FRAME)) == .Some(HELD - 2 * CHUNK + FRAME)
+        assert offer(player, filled(1, HELD - 2 * CHUNK)) == .Some(0)
+    }
+    }
+}
+
+test "sound reaches the player behind a cushion and silence starts none" {
+    if !linux() { return }
+    provide { Playing } {
+    provide { std.sys.Stdio.Capture, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = machine(["work"])?
+        defer { let _ = try std.sys.Fs.remove_tree(paths.root) }
+        let hub = ic.os.events.Events.open()?
+        defer ic.os.events.Events.close(move hub)
+        let all = Bridges.new(paths, into_file(paths))
+        keep_named(mut all, mut hub, ["work"])
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "work")) is .Some(_)
+        write_into(pipe(paths, "work"), filled(0, 8192))?
+        plays_on(mut all, mut hub, 200)
+        assert !ic.files.exists(paths.at("/out"))
+        // A frame split across two writes arrives whole.
+        write_into(pipe(paths, "work"), filled(0x11, 4094))?
+        write_into(pipe(paths, "work"), filled(0x11, 2))?
+        // Silence for longer than `idle` ends the player: its standard input closes.
+        plays_on(mut all, mut hub, 5000, paths.at("/done"))
+        let played = std.sys.Fs.read(paths.at("/out"))?
+        assert played.len() == CUSHION + 4096
+        assert silent(played[..CUSHION])
+        assert played[CUSHION..].all({ byte => byte == 0x11 })
+        all.end(mut hub)
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "work")) is .None
+    }
+    }
+}
+
+test "only sandboxes with a live socket keep a pipe and a withdrawn one loses it at once" {
+    if !linux() { return }
+    provide { Playing } {
+    provide { std.sys.Stdio.Capture, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = machine(["home", "work", "left"])?
+        defer { let _ = try std.sys.Fs.remove_tree(paths.root) }
+        let hub = ic.os.events.Events.open()?
+        defer ic.os.events.Events.close(move hub)
+        // A FIFO a service before this one left behind is swept.
+        let left = made(ic.os.screen.directory(paths, "left")?)?
+        ic.os.screen.pipes.Pipes.close(left)
+        let all = Bridges.new(paths, into_file(paths))
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "left")) is .None
+        keep_named(mut all, mut hub, ["home", "work"])
+        assert serving(all) == ["home", "work"]
+        let kept = ic.os.screen.pipes.fifo_at(pipe(paths, "work"))
+        assert kept is .Some(_)
+        // The sound plays; withdrawn, the player is killed rather than played out.
+        write_into(pipe(paths, "home"), filled(0x22, 4096))?
+        plays_on(mut all, mut hub, 5000, paths.at("/out"))
+        let player = all.pumps[0].player.pid
+        assert player > 0
+        keep_named(mut all, mut hub, ["work"])
+        assert !ic.files.exists("/proc/$player")
+        assert !ic.files.exists(paths.at("/done"))
+        assert serving(all) == ["work"]
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "home")) is .None
+        // A sandbox still live keeps its FIFO.
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "work")) == kept
+        // A FIFO replaced under a bridge is a bridge to make again.
+        std.sys.Fs.remove(pipe(paths, "work"))?
+        keep_named(mut all, mut hub, ["work"])
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "work")) is .Some(_)
+        keep_named(mut all, mut hub, [])
+        assert serving(all).is_empty()
+        assert ic.os.screen.pipes.fifo_at(pipe(paths, "work")) is .None
+        // A slug that is not one gets nothing, and a folder that is not there gets no FIFO: said once.
+        for _ in 0..2 { keep_named(mut all, mut hub, ["../escape", "gone"]) }
+        assert serving(all).is_empty()
+        assert (std.sys.Stdio.Capture.stderr_text() ?? "") == """
+            intentic: ../escape has no sound on this screen: "../escape" is not a sandbox slug; no screen directory was made.
+            intentic: gone has no sound on this screen: Could not open ${pipe(paths, "gone")}: No such file or directory (os error 2).
+
+            """
+    }
+    }
+}
+
+test "what is not named yet is not read and a player that will not start is tried again while the pipe drains" {
+    if !linux() { return }
+    provide { Playing } {
+    provide { std.sys.Stdio.Capture, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = machine(["work"])?
+        defer { let _ = try std.sys.Fs.remove_tree(paths.root) }
+        let hub = ic.os.events.Events.open()?
+        defer ic.os.events.Events.close(move hub)
+        let all = Bridges.new(paths, How { player: ["/nonexistent/pw-cat"], timing: FAST })
+        assert all.keep(mut hub, ["work"]) == ["work"]
+        write_into(pipe(paths, "work"), filled(0x33, CHUNK))?
+        plays_on(mut all, mut hub, 50)
+        assert all.pumps[0].read_at == 0
+        all.named(mut hub, "work", "Work")
+        // More than the FIFO holds: written only if it is still read.
+        for _ in 0..8 {
+            write_into(pipe(paths, "work"), filled(0x33, CHUNK))?
+            plays_on(mut all, mut hub, 30)
+        }
+        assert serving(all) == ["work"]
+        assert !all.pumps[0].plays() && all.pumps[0].retry_at > 0
+        // Said once, however often it is tried.
+        assert (std.sys.Stdio.Capture.stderr_text() ?? "") == """
+            intentic: work's sound cannot play on this computer's speakers: No such file or directory (os error 2).
+
+            """
+        all.end(mut hub)
+    }
+    }
+}
+
+test "a player that dies is let go and started again on later sound" {
+    if !linux() { return }
+    provide { Playing } {
+    provide { std.sys.Stdio.Capture, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = machine(["work"])?
+        defer { let _ = try std.sys.Fs.remove_tree(paths.root) }
+        let hub = ic.os.events.Events.open()?
+        defer ic.os.events.Events.close(move hub)
+        // As the program itself does: a write into a pipe nobody reads is refused, not the end of it.
+        std.sys.Process.ignore_sigpipe()
+        let script = "echo >> '${paths.at("/ran")}'; exit 1"
+        let all = Bridges.new(paths, How { player: ["sh", "-c", script], timing: FAST })
+        keep_named(mut all, mut hub, ["work"])
+        for _ in 0..12 {
+            write_into(pipe(paths, "work"), filled(0x33, CHUNK))?
+            plays_on(mut all, mut hub, 50)
+        }
+        assert (std.sys.Stdio.Capture.stderr_text() ?? "") == ""
+        // Never sooner than `retry` after the last one died.
+        let ran = (ic.files.text(paths.at("/ran")) ?? "").len()
+        assert ran >= 2 && ran <= 6
+        all.end(mut hub)
+    }
+    }
+}
+
+test "a pipe kept full is read at most every ten milliseconds" {
+    if !linux() { return }
+    provide { Playing } {
+    provide { std.sys.Stdio.Capture, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = machine(["work"])?
+        defer { let _ = try std.sys.Fs.remove_tree(paths.root) }
+        let hub = ic.os.events.Events.open()?
+        defer ic.os.events.Events.close(move hub)
+        let all = Bridges.new(paths, into_file(paths))
+        keep_named(mut all, mut hub, ["work"])
+        for _ in 0..4 { write_into(pipe(paths, "work"), filled(0, CHUNK))? }
+        let reads: Vec<u64> = []
+        for _ in 0..1000 {
+            if reads.len() == 4 { break }
+            plays_on(mut all, mut hub, 1)
+            let at = all.pumps[0].read_at
+            if at > 0 && !reads.contains(at) { reads.push(at) }
+        }
+        assert reads.len() == 4
+        assert reads[3] - reads[0] >= 3 * PACE
+        all.end(mut hub)
+    }
+    }
+}

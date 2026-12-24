@@ -1,0 +1,18 @@
+namespace tunnel
+
+@derive(std.Json)
+struct Asked { host: str, canonical: Option<str> }
+
+test "the shared own-domain cases read as the contract reads them" {
+    provide { std.sys.Host } {
+        let text: str = std.sys.Fs.read_text("_shared/sandbox-contract/src/ids/own-domain.fixture.json")?
+        let cases: Vec<Asked> = std.json.decode<Vec<Asked>>(text)?
+        let own: OwnDomain = OwnDomain { domain: "dev.acme.test", sandbox_id: "abcdef012345" }
+        assert cases.len() > 10
+        for asked in cases {
+            let name: Option<str> = own.canonical(asked.host)
+            assert name == asked.canonical
+            if name is .Some(minted) { assert host_owner_id(minted) == .Some("abcdef012345") }
+        }
+    }
+}

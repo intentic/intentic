@@ -1,0 +1,105 @@
+/// What each sandbox uses, the listing's `usage`: the memory its container holds now and the bytes its volumes take on
+/// the engine's disk, which is what a move carries. The Devices page's placement board reads them to say whether a
+/// sandbox fits another computer before it is dropped there.
+///
+/// Memory is read in the exec the listing already makes into every running sandbox for its swap bounds. Volumes are
+/// slow: Docker sizes them by walking every file (`docker system df -v`, a minute to more than ten), so the listing
+/// never waits for one. It reads the last measurement of the engine's disk ([[ic.engine.disk_consumers]], the one
+/// `ic engine disk --consumers` keeps), says when it was made (`measuredAt`), and when that one is older than
+/// [[MAX_AGE_MS]] starts a new one in the background (`ic sandbox measure-usage`, hidden), which the next listing reads. A
+/// lock beside the kept file holds back a second while one runs, and for [[RETRY_MS]] after one that failed or never
+/// finished. Only the side that keeps a sandbox here starts one: on a Windows PC, ic on Windows and ic in WSL both list
+/// the one engine, and one measurement of it is enough.
+namespace ic.sandbox.usage
+
+/// A measurement older than this is made again, in the background: the machine agent's own age for what takes the disk
+/// (`CONSUMERS_STALE_MS`, host-reserve.ts). Volumes grow by builds and checkouts, over hours.
+pub const MAX_AGE_MS: u64 = 6 * 60 * 60_000
+
+/// A measurement started this long ago that has not cleared its lock failed or was cut short: the next listing may
+/// start another. Above Docker's own thirty minutes, and long enough that a disk too busy to size every volume is not
+/// kept busy half the time.
+pub const RETRY_MS: u64 = 3 * 60 * 60_000
+
+/// Whether a listing at `now` should start a measurement: none is running or failed within [[RETRY_MS]], and the kept
+/// one is missing, older than [[MAX_AGE_MS]], or from before volumes were summed.
+fn measure_due(kept: Option<ic.engine.disk_consumers.Breakdown>, lock_started: Option<u64>, now: u64) -> bool {
+    if lock_started is .Some(started) && now.saturating_sub(started) < RETRY_MS { return false }
+    match kept {
+        .None => true,
+        .Some(found) => !ic.engine.disk_consumers.fresh(found, now, MAX_AGE_MS / 60_000),
+    }
+}
+
+/// A listing row's `usage`: the memory read inside it (running rows only), and what its volumes held at the kept
+/// measurement with when that was. `.None` when there is neither.
+pub fn usage_json(slug: str, memory: Option<u64>, kept: Option<ic.engine.disk_consumers.Breakdown>)
+    -> Option<std.json.Value>
+{
+    let fields: Vec<(str, std.json.Value)> = []
+    if memory is .Some(bytes) { fields.push(("memoryBytes", ic.json.num(bytes))) }
+    if kept is .Some(found) && ic.engine.disk_consumers.volume_bytes_of(found, slug) is .Some(bytes) {
+        fields.push(("diskBytes", ic.json.num(bytes)))
+        fields.push(("measuredAt", ic.json.num(found.at)))
+    }
+    if fields.len() > 0 { .Some(ic.json.object(fields)) } else { .None }
+}
+
+/// When the lock at `path` says its measurement started: its content, else its file's age; `.None` when there is none.
+fn lock_started(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let said = ic.files.text(path)?
+    if ic.util.number(said.trim()) is .Some(started) { return .Some(started) }
+    let ns = ic.files.stat(path)?.modified.ns
+    if ns > 0 { .Some(ns.to_u64() / 1_000_000) } else { .None }
+}
+
+/// Takes the lock for a measurement starting at `now`: a stale one is cleared first, and a lock another listing took a
+/// moment ago wins. False when it is held.
+fn take_lock(path: str, now: u64) -> bool needs { std.sys.Fs } {
+    if lock_started(path) is .Some(started) && now.saturating_sub(started) >= RETRY_MS {
+        let _ = try std.sys.Fs.remove(path)
+    }
+    if ic.files.parent(path) is .Some(folder) { let _ = try std.sys.Fs.make_dir_all(folder) }
+    let taken: Option<bool> = try ic.files.place(path, std.bytes.of_str("$now"), 0o644)
+    taken ?? false
+}
+
+/// Where the program that is running is.
+priv fn this_program() -> Option<str> needs { ic.win.Files, std.os.Libc } {
+    if std.os.target() is .Windows { return ic.win.this_program() }
+    let path: Option<str> = try std.os.self_path()
+    path
+}
+
+/// `ic sandbox measure-usage`, detached from this run: no window, no console of ours, nothing of ours to hold open, so
+/// neither a person's Ctrl+C nor the machine agent's end of this listing stops it.
+priv fn start_measuring() -> bool needs { bounded.Programs, ic.win.Files, std.os.Libc, std.sys.Env } {
+    let .Some(program) = this_program() else { return false }
+    let cmd = bounded.cmd(program, ["sandbox", "measure-usage"])
+    if std.os.target() is .Windows && std.sys.Env.var("SystemRoot") is .Some(root) { cmd.cwd = root.clone() }
+    let streams = bounded.Streams { stdin: .Nothing, stdout: .Nothing, stderr: .Nothing }
+    (try bounded.Programs.leave(cmd, streams)).is_ok()
+}
+
+/// The kept measurement for a listing, after starting a new one in the background when it is due and this device keeps
+/// any sandbox of its own.
+pub fn kept_for_listing(keeps_any: bool) -> Option<ic.engine.disk_consumers.Breakdown>
+    needs { bounded.Programs, ic.win.Files, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    let kept = ic.engine.disk_consumers.kept()
+    if keeps_any && ic.engine.disk_consumers.lock_path() is .Some(lock) {
+        let now = ic.util.now_ms()
+        if measure_due(kept, lock_started(lock), now) && take_lock(lock, now) && !start_measuring() {
+            let _ = try std.sys.Fs.remove(lock)
+        }
+    }
+    kept
+}
+
+/// `ic sandbox measure-usage`: measures what takes the engine's disk, unless a measurement young enough is kept, and
+/// keeps it for the listings after. Clears the lock when it worked; one that failed leaves it, so the next try waits
+/// [[RETRY_MS]].
+pub fn measure() needs { ic.Device } fails { ic.Fail } {
+    let _ = ic.engine.disk_consumers.current(MAX_AGE_MS / 60_000, false)?
+    if ic.engine.disk_consumers.lock_path() is .Some(lock) { let _ = try std.sys.Fs.remove(lock) }
+}

@@ -1,0 +1,342 @@
+/// What a setup does as administrator, all of it behind one prompt.
+///
+/// Whoever says yes to that prompt says it to what runs next, and every program of the person's can write their
+/// folders, their environment and their PowerShell profile. So nothing of theirs is read on the other side: the whole
+/// script is on the command line of Windows' own `cmd.exe`, every program in it is named by its place in Windows'
+/// folder, and it starts by setting the variables that decide where programs and their helpers come from (`dism.exe`
+/// unpacks one into TEMP and runs it). What it does is small and fixed; what came of it is judged here, from the exit
+/// codes it leaves in a log that is held in place while it runs.
+namespace ic.prepare.administrator
+
+/// One thing to do as administrator, named as the requirement it fixes.
+@derive(Eq, Show)
+pub enum Job {
+    /// Turns on WSL2. `wsl --install --no-distribution` turns on both Windows features and installs WSL itself, without
+    /// the Ubuntu it would otherwise bring; where it fails, the two features are turned on by themselves.
+    Features,
+    /// Updates WSL's kernel and makes version 2 the default. Neither needs a restart.
+    Kernel,
+    /// Puts an account in `docker-users`. Docker's installer makes the group; made here too, the order does not matter.
+    /// The account is the one that asked: the script may run as somebody else, who said yes.
+    Group { account: str },
+}
+
+pub fn Job.id(job: Job) -> str {
+    match job { .Features => "wsl-features", .Kernel => "wsl-kernel", .Group { .. } => "docker-users" }
+}
+
+/// The job in a reader's words, while it is done.
+priv fn Job.doing(job: Job) -> str {
+    match job {
+        .Features => "installing Windows Subsystem for Linux",
+        .Kernel => "updating Windows Subsystem for Linux",
+        .Group { .. } => "letting this account use Docker",
+    }
+}
+
+/// What came of a job.
+@derive(Default, Eq, Show)
+pub struct Went {
+    started: bool = false
+    ended: bool = false
+    /// What its programs exited with, in order.
+    codes: Vec<i64> = []
+    /// What they printed.
+    said: Vec<str> = []
+    /// How much of [[said]] was there as each of them exited.
+    said_by: Vec<u64> = []
+}
+
+/// `dism` for a feature that is on once Windows restarts.
+const AFTER_RESTART: i64 = 3010
+
+/// The code the job stands at: 0 when it worked, else the one of the program that failed it. `.None` when it was cut
+/// off.
+pub fn Went.exit(went: Went, job: Job) -> Option<i64> {
+    if !went.ended || went.codes.len() == 0 { return .None }
+    let first = went.codes[0]
+    if !(job is .Features) || first == 0 { return .Some(first) }
+    if went.codes.len() < 3 { return .None }
+    for code in went.codes[1..] { if code != 0 && code != AFTER_RESTART { return .Some(code) } }
+    .Some(0)
+}
+
+/// Whether the job found the Windows features on, with nothing for a restart to finish, and could not install WSL itself.
+pub fn Went.lacks_wsl(went: Went) -> bool {
+    went.codes.len() > 0 && went.codes[0] != 0 && !went.codes.contains(AFTER_RESTART)
+}
+
+/// The words of the first of its programs that failed, else all of them.
+pub fn Went.complaint(went: Went) -> Vec<str> {
+    let from: u64 = 0
+    for i in 0..std.num.min<u64>(went.codes.len(), went.said_by.len()) {
+        if went.codes[i] != 0 && went.codes[i] != AFTER_RESTART && went.said_by[i] > from {
+            return went.said[from..went.said_by[i]].to_vec()
+        }
+        from = went.said_by[i]
+    }
+    went.said.clone()
+}
+
+/// What every line the script writes for ic begins with.
+const MARK: str = "STEP:"
+/// Its first line: the prompt was answered with yes.
+const GRANTED: str = "STEP:granted"
+
+/// One job in cmd's words. `!` is how it reads a variable, or the last exit code, at the time it gets there.
+priv fn Job.words(job: Job, system: str) -> Option<str> {
+    let step = "$MARK${job.id()}"
+    let code = "echo $step:code:!errorlevel!"
+    let work = match job {
+        .Features => {
+            let wsl = "\"$system\\wsl.exe\" --install --no-distribution"
+            let turned_on: Vec<str> = []
+            for feature in ["Microsoft-Windows-Subsystem-Linux", "VirtualMachinePlatform"] {
+                turned_on.push(
+                    "\"$system\\dism.exe\" /online /enable-feature /featurename:$feature /all /norestart&$code",
+                )
+            }
+            "$wsl&set \"c=!errorlevel!\"&echo $step:code:!c!&(if not \"!c!\"==\"0\" (${std.text.join(turned_on, "&")}))"
+        },
+        .Kernel => "\"$system\\wsl.exe\" --update&$code&\"$system\\wsl.exe\" --set-default-version 2",
+        .Group { account } => {
+            let group = "\"$system\\net.exe\" localgroup docker-users"
+            "$group /add&$group ${in_quotes(account)?} /add&$code"
+        },
+    }
+    .Some("echo $step:start&$work&echo $step:end")
+}
+
+/// `text` as one word of cmd's, between quotes. `.None` for one with a quote or a line in it, which no account and no
+/// folder has.
+fn in_quotes(text: str) -> Option<str> {
+    if std.bytes.of_str(text).any({ b => b < ' ' || b == '"' }) { return .None }
+    if !text.contains("!") { return .Some("\"$text\"") }
+    // Where a word has a `!`, cmd reads a caret before it as "take this one as it is".
+    .Some("\"${text.replace("^", "^^").replace("!", "^!")}\"")
+}
+
+/// The command line for `jobs`, everything they print going to `log`. `.None` when it cannot be written down safely.
+fn parameters(system: str, jobs: [Job], log: str) -> Option<str> {
+    let windows = system.clone()
+    if (try system.rfind("\\")) is .Ok(at) { windows = system[..at].clone() }
+    let words: Vec<str> = [
+        "echo $GRANTED",
+        "set \"SystemRoot=$windows\"",
+        "set \"windir=$windows\"",
+        "set \"PATH=$system;$windows\"",
+        "set \"TEMP=$windows\\Temp\"",
+        "set \"TMP=$windows\\Temp\"",
+        "set WSL_UTF8=1",
+        // Windows' programs say what they say in UTF-8.
+        "\"$system\\chcp.com\" 65001 >nul",
+    ]
+    for job in jobs { words.push(job.words(system)?) }
+    let line = "/d /v:on /s /c \"(${std.text.join(words, "&")})>>${in_quotes(log)?} 2>&1\""
+    // Two of these would name a variable, and cmd has no way to say otherwise on a command line.
+    if line.split("%").len() > 2 || line.len() > LONGEST { .None } else { .Some(line) }
+}
+
+/// The longest command cmd takes, less its own name.
+const LONGEST: u64 = 8000
+
+/// What `jobs` came to, out of the log. A mark may follow what a program left without an end of line.
+fn read(log: str, jobs: [Job]) -> Vec<Went> {
+    let all: Vec<Went> = [Went {} for _ in jobs]
+    let at: Option<u64> = .None
+    for line in log.lines() {
+        let (said, mark) = match (try line.split_once(MARK)) {
+            .Ok(pair) => (pair.before.clone(), pair.after.trim()),
+            .Err(_) => (line.clone(), ""),
+        }
+        if at is .Some(i) && ic.util.trimmed(said).len() > 0 { all[i].said.push(ic.util.trimmed(said)) }
+        for i in 0..jobs.len() {
+            let .Ok(what) = try mark.strip_prefix("${jobs[i].id()}:") else { continue }
+            if what == "start" { all[i].started = true; at = .Some(i) }
+            if what == "end" { all[i].ended = true; at = .None }
+            if (try what.strip_prefix("code:")) is .Ok(code) {
+                all[i].codes.push((try code.parse_i64()).ok() ?? -1)
+                all[i].said_by.push(all[i].said.len())
+            }
+        }
+    }
+    all
+}
+
+/// Where the run is, as this side of the prompt can tell.
+@derive(Eq, Show)
+enum Stage {
+    /// Nobody has answered the prompt.
+    Asking,
+    /// The answer was yes. The job at hand, and whether that one is over.
+    Running { job: Option<str>, over: bool },
+}
+
+fn stage(log: str, jobs: [Job]) -> Stage {
+    if !log.contains(GRANTED) { return .Asking }
+    let went = read(log, jobs)
+    let now: Stage = .Running { job: .None, over: false }
+    for i in 0..jobs.len() {
+        if went[i].started { now = .Running { job: .Some(jobs[i].id()), over: went[i].ended } }
+    }
+    now
+}
+
+/// How long Windows leaves its prompt up before it closes it by itself (two minutes; measured, 2:04 from the asking to
+/// the close), less a margin, so that a no in the last seconds is still a no.
+const PROMPT_LIFETIME: std.time.Duration = std.time.seconds(110)
+
+/// Whether a prompt that came back declined was one nobody answered: Windows reports both the same way, and only the
+/// clock tells them apart.
+fn unanswered(granted: bool, waited: std.time.Duration) -> bool { !granted && waited.ns >= PROMPT_LIFETIME.ns }
+
+/// Does `jobs` as administrator, telling each second whom it waits for and for how long. `what` is the work in a
+/// reader's words ("Turning on WSL2"); `listed` is for requirements that are listed, whose rows are told as well.
+///
+/// A prompt that closed itself is asked once more: the person was making coffee, or it opened behind another window,
+/// and stopping there read as if they had said no.
+pub fn run(jobs: [Job], what: str, listed: bool) -> Vec<Went> needs { ic.Device } fails { ic.prepare.fix.Trouble } {
+    let told = Told {}
+    for again in [false, true] {
+        match (try once(jobs, what, listed, mut told)) {
+            .Ok(went) => return went,
+            .Err(why) => if again || !(why is .Unanswered) { fail why },
+        }
+        ic.ui.Screen.note(
+            "Windows' permission prompt closed itself after two minutes without an answer; asking once more.",
+        )
+    }
+    fail .Unanswered
+}
+
+priv fn once(jobs: [Job], what: str, listed: bool, mut told: Told) -> Vec<Went>
+    needs { ic.Device } fails { ic.prepare.fix.Trouble }
+{
+    let ran: Option<Result<Vec<Went>, ic.prepare.fix.Trouble>> = ic.files.with_scratch { dir =>
+        let log = "$dir${if std.os.target() is .Windows { "\\" } else { "/" }}elevated.log"
+        try logged(jobs, what, listed, log, mut told)
+    }
+    let .Some(went) = move ran else { fail .Failed { why: "Windows has no temporary folder to work in." } }
+    went?
+}
+
+priv fn logged(jobs: [Job], what: str, listed: bool, log: str, mut told: Told) -> Vec<Went>
+    needs { ic.Device } fails { ic.prepare.fix.Trouble }
+{
+    let system = ic.win.system_folder() ?? r"C:\Windows\System32"
+    let line = parameters(system, jobs, log) ?? fail .Failed {
+        why: "This account's name or temporary folder has characters that cannot be passed to an administrator's command, so nothing was changed.",
+    }
+    if (try ic.files.write(log, [], 0o600)).is_err() { fail .Failed { why: "Windows' temporary folder cannot be written." } }
+    prompted("$system\\cmd.exe", line, jobs, what, listed, log, mut told)?
+}
+
+/// Asks, and watches the log while the answer and then the work are waited for.
+priv fn prompted(
+    program: str,
+    line: str,
+    jobs: [Job],
+    what: str,
+    listed: bool,
+    log: str,
+    mut told: Told,
+)
+    -> Vec<Went> needs { ic.Device } fails { ic.prepare.fix.Trouble }
+{
+    let asked = std.sys.Clock.now()
+    let ended = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move ended)
+    let answer: Result<u32, ic.win.NotElevated> = .Ok(0)
+    scope {
+        let asking = fork {
+            let answer = try ic.win.Administrator.run(program, line, log)
+            ended.notify_all()
+            answer
+        }
+        while true {
+            told.tell(stage(printed(log), jobs), asked, jobs, what, listed)
+            if ended.wait_timeout(1_000_000_000) { break }
+        }
+        answer = std.tasks.Task.join_ok(move asking)
+    }
+    let said = printed(log)
+    let granted = said.contains(GRANTED)
+    if answer is .Err(why) {
+        match why {
+            .Declined => {
+                if unanswered(granted, since(asked)) { fail .Unanswered }
+                fail .Cancelled
+            },
+            .Refused { error } => fail .Failed {
+                why: "Windows could not ask for permission (error $error), so nothing was changed. Restarting this device usually fixes that.",
+            },
+            .LogTaken => fail .Failed { why: "another program has $log open, so nothing was changed." },
+            // It ran: what it left in the log says how it went.
+            .Unknown => (),
+        }
+    }
+    read(said, jobs)
+}
+
+priv fn printed(log: str) -> str needs { std.sys.Fs } {
+    match (try std.sys.Fs.read(log)) { .Ok(bytes) => text_of(bytes), .Err(_) => "" }
+}
+
+/// The log as text. ic's own marks are plain, and what stands between two of them is one program's, which may be wsl.exe
+/// in its own encoding, and may have left no end of line before the mark.
+fn text_of(log: [u8]) -> str {
+    let text = ""
+    let from = 0u64
+    while true {
+        let mark = std.bytes.find(log, from, log.len(), std.bytes.of_str(MARK))
+        text.push(bounded.wsl_text(log[from..mark]))
+        if mark == log.len() { break }
+        from = std.bytes.find(log, mark, log.len(), b"\n")
+        text.push(std.text.from_utf8_lossy(log[mark..from]))
+    }
+    text
+}
+
+priv fn since(then: u64) -> std.time.Duration needs { std.sys.Clock } {
+    std.time.nanos(std.sys.Clock.now().saturating_sub(then))
+}
+
+/// What has been told so far: the prompt going up and its answer are said once in the log, as the trail of where the
+/// time went.
+struct Told {
+    asking: bool = false
+    running: Option<u64> = .None
+    stage: Option<str> = .None
+}
+
+fn Told.tell(mut told: Told, stage: Stage, asked: u64, jobs: [Job], what: str, listed: bool) needs { ic.Device } {
+    match stage {
+        .Asking => {
+            if !told.asking {
+                told.asking = true
+                ic.ui.Screen.note("waiting for Windows' permission prompt to be answered...")
+            }
+            let text = ic.prepare.watch.asking(since(asked))
+            let live = ic.prepare.rows.Live { needs_you: true }
+            ic.ui.Screen.live(text)
+            if listed { for job in jobs { ic.prepare.rows.state(job.id(), "running", .Some(text.clone()), live) } }
+        },
+        .Running { job, over } => {
+            if told.running is .None {
+                told.running = .Some(std.sys.Clock.now())
+                ic.ui.Screen.note("permission given; working...")
+            }
+            let at: Option<str> = .None
+            for one in jobs {
+                if listed && job == .Some(one.id()) { at = .Some("${one.doing()}${if over { ", done" } else { "" }}") }
+            }
+            if at is .Some(said) && at != told.stage {
+                ic.ui.Screen.note("$what: $said")
+                told.stage = at.clone()
+            }
+            let text = ic.prepare.watch.working(what, at, since(told.running ?? asked))
+            ic.ui.Screen.live(text)
+            if listed && !over && job is .Some(id) { ic.prepare.rows.state(id, "running", .Some(text)) }
+        },
+    }
+}

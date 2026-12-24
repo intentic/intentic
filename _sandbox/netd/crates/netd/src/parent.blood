@@ -1,0 +1,191 @@
+/// A runner's uplink to its parent sandbox (2026-11-23). A runner is another machine's sandbox container that runs a
+/// conversation's turns for a parent. Nothing can reach its netd, which publishes no port, so it dials out: one WebSocket to
+/// browser-wire's `RUNNER_UPLINK_PATH` on the parent's origin, presenting the runner's durable token and its id, then yamux, on
+/// which the parent's netd opens a stream per person's view or preview. Every stream is served here as one HTTP/1.1 connection
+/// arriving on `Listener.Parent`, routed as the loopback port is and marked `parent` to Node and castd. The runner runs without
+/// auth, so the parent's netd, its allowlist and its daemon's tickets are the only gate. This end opens nothing towards the
+/// parent (the parent's session refuses such a stream).
+///
+/// It redials at the pace its last dial set (`netd.standing.Pace`): a drop on the ladder. A displacement
+/// (`RUNNER_UPLINK_DISPLACED`, another copy of this runner took the slot) stands back a drawn minute or two. A refusal (401 or
+/// 403: the parent does not hold this token, 404: a parent older than the uplink, or `RUNNER_UPLINK_WITHDRAWN`) stands back the
+/// same, and after three in a row every 15 minutes.
+///
+/// The dial itself is `netd.dials`, which the edge's tunnel shares.
+namespace netd.parent
+
+/// A dial the parent has not answered by now is a path that carries nothing.
+pub const DIAL_PATIENCE: u64 = 30 * netd.span.SECOND
+
+/// What a socket is closed with when the parent is no longer wanted.
+pub const STOPPED: (u16, str) = (1001, "the runner stopped dialling its parent")
+
+/// Whom to dial and since when, and what has come of it.
+pub struct ParentUplink {
+    priv wanted: Option<netd_wire.ParentUplinkConfig> = .None
+    priv pace: netd.standing.Pace
+    priv connected: bool = false
+    priv reason: Option<str> = .None
+    priv dial: Option<netd.dials.Dial> = .None
+    priv began: u64 = 0
+    /// When to dial again.
+    priv again: Option<u64> = .None
+}
+
+pub fn ParentUplink.new() -> ParentUplink { ParentUplink { pace: netd.standing.Pace.new() } }
+
+/// Dials this parent from now on, or stops dialling with none. True when that is news: whatever is dialled or held is then given
+/// up, Node is told, and a wanted parent is dialled at once. The same config again changes nothing.
+pub fn ParentUplink.configure(mut u: ParentUplink, wanted: Option<netd_wire.ParentUplinkConfig>) -> bool {
+    if u.wanted == wanted { return false }
+    u.wanted = wanted.clone()
+    u.pace = netd.standing.Pace.new()
+    u.connected = false
+    u.reason = .None
+    true
+}
+
+/// The parent took the uplink. Node is to be told.
+pub fn ParentUplink.up(mut u: ParentUplink) needs { std.Log } {
+    if u.wanted is .Some(config) { std.Log.info("the uplink to the parent sandbox is up", [.Str("runner", config.runner)]) }
+    u.connected = true
+    u.reason = .None
+}
+
+/// The dial that began `lived` ago ended as `outcome`: how long to wait before the next. Node is to be told.
+pub fn ParentUplink.down(mut u: ParentUplink, outcome: netd.standing.Outcome, lived: u64) -> u64 needs { std.sys.Random, std.Log } {
+    let next: netd.standing.Next = u.pace.next(outcome, lived)
+    let reason: str = match outcome {
+        // Stood back from like another copy's refusal. Its words are the refusal's own.
+        .Elsewhere { host } => host.clone(),
+        .Displaced => "a newer uplink of this runner took its place",
+        _ => outcome.reason(),
+    }
+    if u.wanted is .Some(config) {
+        std.Log.warn("the uplink to the parent sandbox is down", [.Str("runner", config.runner), .Str("reason", reason), .Str("wait", netd.span.show(next.wait))])
+    }
+    u.connected = false
+    u.reason = .Some(reason.clone())
+    next.wait
+}
+
+/// What Node is told where the uplink stands: on every change, and when it just said hello, configured or not.
+pub fn ParentUplink.report(u: ParentUplink) -> netd_wire.ToNode {
+    .ParentUplink { connected: u.connected, reason: u.reason.clone() }
+}
+
+// A refusal that stands back like another copy's: a minute or two, then every 15 minutes after three in a row.
+priv fn refused(why: str) -> netd.standing.Outcome { .Elsewhere { host: why.clone() } }
+
+/// A dial that came to nothing, for a reason that is no refusal.
+pub fn dropped(why: str) -> netd.standing.Outcome { .Dropped { why: why.clone(), proven: false } }
+
+/// The dial had no answer within `DIAL_PATIENCE`.
+pub fn unanswered() -> netd.standing.Outcome { dropped("the parent did not answer the dial within ${netd.span.show(DIAL_PATIENCE)}") }
+
+/// Node named an address nothing can be dialled at.
+pub fn unusable(config: netd_wire.ParentUplinkConfig) -> netd.standing.Outcome { refused("the parent's address is unusable: ${config.url}") }
+
+/// What an answer other than 101 says: the parent does not hold this runner's token, or predates the uplink, each stood back from
+/// slowly. Anything else is a drop like any other.
+pub fn refusal(status: u16) -> netd.standing.Outcome {
+    let named: str = netd.dials.worded_status(status)
+    match status {
+        401 | 403 => refused("the parent refused this runner's uplink: $named"),
+        404 => refused("the parent does not serve ${browser_wire.RUNNER_UPLINK_PATH}: its netd predates runner uplinks"),
+        _ => dropped("the parent refused the uplink: $named"),
+    }
+}
+
+/// The parent closed the uplink, with a code when it gave one. `proven` when the session had carried an answered ping.
+pub fn closed(code: Option<u16>, proven: bool) -> netd.standing.Outcome {
+    match code {
+        .Some(browser_wire.RUNNER_UPLINK_DISPLACED) => .Displaced,
+        .Some(browser_wire.RUNNER_UPLINK_WITHDRAWN) => refused("the parent withdrew this runner's uplink"),
+        .Some(other) => .Dropped { why: "the parent closed the uplink ($other)", proven },
+        .None => .Dropped { why: "the parent closed the uplink", proven },
+    }
+}
+
+/// The parent's origin, whatever path Node named, as the WebSocket scheme of its own: `http(s)` becomes `ws(s)`.
+pub fn door(url: str) -> Option<str> {
+    let parts: std.text.Pair = (try url.split_once("://")).ok()?
+    let scheme: str = match std.text.ascii_lower_str(parts.before) {
+        "http" | "ws" => "ws",
+        "https" | "wss" => "wss",
+        _ => return .None,
+    }
+    let rest: [u8] = parts.after
+    let end: u64 = std.bytes.find_byte3(rest, 0, rest.len(), '/', '?', '#')
+    if end == 0 { return .None }
+    .Some("$scheme://${parts.after[..end]}${browser_wire.RUNNER_UPLINK_PATH}")
+}
+
+/// Dials this parent from now on, or none, and closes the uplink to the one before. True when Node is to be told.
+pub fn ParentUplink.point_at(mut u: ParentUplink, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls, wanted: Option<netd_wire.ParentUplinkConfig>) -> bool needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } {
+    if !u.configure(wanted) { return false }
+    if u.dial is .Some(dial) { dial.close(mut l, STOPPED.0, STOPPED.1) }
+    u.dial = .None
+    u.again = .None
+    if u.wanted is .Some(_) { u.call(mut l, mut tls) }
+    true
+}
+
+priv fn ParentUplink.call(mut u: ParentUplink, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls) needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } {
+    let .Some(config) = u.wanted.clone() else { return }
+    u.began = l.now()
+    u.again = .None
+    let .Some(url) = door(config.url) else {
+        u.over(l.now(), unusable(config))
+        return
+    }
+    let headers: Vec<(str, str)> = [("authorization", "Bearer ${config.token}"), (browser_wire.RUNNER_HEADER, config.runner.clone())]
+    let begun: Result<netd.dials.Dial, netd.dials.Unusable> = try netd.dials.begin(mut l, mut tls, url, headers, .Parent, DIAL_PATIENCE)
+    match move begun {
+        .Ok(dial) => u.dial = .Some(dial),
+        .Err(why) => u.over(l.now(), match why {
+            .Url { .. } => unusable(config),
+            .Header { name } => refused("$name is not a header value: failed to parse header value"),
+        }),
+    }
+}
+
+priv fn ParentUplink.over(mut u: ParentUplink, now: u64, outcome: netd.standing.Outcome) needs { std.sys.Random, std.Log } {
+    u.dial = .None
+    u.again = .Some(now.saturating_add(u.down(outcome, now.saturating_sub(u.began))))
+}
+
+/// What the loop says of the uplink's stream. True when Node is to be told.
+pub fn ParentUplink.hear(mut u: ParentUplink, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, stream: reactor.Stream, said: netd.dials.Said) -> bool needs { reactor.System, std.Log, netd.native.Native } {
+    // Taken out and put back: what a pattern names is a copy, and what the dial learns has to last.
+    let .Some(dial) = std.mem.take(mut u.dial) else { return false }
+    let news: Option<netd.dials.News> = dial.hear(mut l, stream, said)
+    u.dial = .Some(move dial)
+    if news is .Some(what) { u.take(l.now(), what) } else { false }
+}
+
+priv fn ParentUplink.take(mut u: ParentUplink, now: u64, news: netd.dials.News) -> bool needs { std.sys.Random, std.Log } {
+    match news {
+        .Up { .. } => u.up(),
+        .Refused { answer } => u.over(now, refusal(answer.status)),
+        .Failed { why } => u.over(now, dropped("could not dial the parent: $why")),
+        .Unanswered => u.over(now, unanswered()),
+        .Ended { how: .Closed { code, .. }, proven } => u.over(now, closed(code, proven)),
+        .Ended { how: .Dropped { why }, proven } => u.over(now, .Dropped { why: why.clone(), proven }),
+    }
+    true
+}
+
+pub fn ParentUplink.due(u: ParentUplink) -> Option<u64> { if u.dial is .Some(dial) { dial.due() } else { u.again } }
+
+/// Dials again when it is time, and gives up on an answer that takes too long. True when Node is to be told.
+pub fn ParentUplink.turn(mut u: ParentUplink, mut l: reactor.Loop<netd.who.Who, netd.who.Told>, mut tls: netd.tls.Tls) -> bool needs { reactor.System, std.sys.Env, std.sys.Fs, std.Log, netd.native.Native } {
+    if !(u.due() is .Some(at)) || l.now() < at { return false }
+    if u.dial is .Some(_) {
+        let dial: netd.dials.Dial = std.mem.take(mut u.dial) ?? return false
+        return u.take(l.now(), dial.late(mut l))
+    }
+    u.call(mut l, mut tls)
+    // Only a dial that failed at once is news.
+    u.dial is .None
+}

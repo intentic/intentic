@@ -1,0 +1,234 @@
+/// Who the app is signed in as, on the platform and on each sandbox. The platform session is Better Auth's cookie: the platform
+/// runs no bearer plugin, so the signed cookie value is the credential, kept whole. A sandbox's session is the daemon's own 30-day
+/// token, renewed with itself inside its last week, the way the web client keeps it (`sandboxSession.ts`). It is minted from the
+/// person's Google ID token where one is held, which every daemon verifies itself, or from a proof the platform vouches for (an
+/// identity assertion).
+namespace mobile.session
+
+priv const DAY: i64 = 24 * 60 * 60 * 1000
+/// A daemon session is renewed once it has less than this left: the web client's seven days.
+priv const RENEW_WITHIN: i64 = 7 * DAY
+/// How long the platform gets to say which database it reads, the web client's five seconds: a refresh waits on it.
+pub const IDENTITY_PATIENCE: u64 = 5_000_000_000
+
+pub enum SessionError {
+    Http(mobile.net.HttpError)
+    NoCookie
+    SignedOut
+    NoAddress
+    Refused(mobile.wire.SessionRefusal)
+}
+
+pub fn SessionError.message(e: SessionError) -> str {
+    match e {
+        .Http(why) => why.message()
+        .NoCookie => "the platform signed in without setting its session cookie"
+        .SignedOut => "signed out"
+        .NoAddress => "this sandbox has no address yet"
+        .Refused(why) => "the sandbox refused: ${reason(why)}"
+    }
+}
+
+priv fn reason(why: mobile.wire.SessionRefusal) -> str {
+    match why {
+        .StepUp(_) => "it requires a passkey"
+        .PlatformKeyUnknown => "it does not know the platform's key yet"
+        .EmailSignInOff => "it does not allow email sign-in for you"
+        .Unauthorized(said) => if said is .Some(refusal) { refusal.error.clone() } else { "unauthorized" }
+        .Forbidden(said) => if said is .Some(refusal) { refusal.error.clone() } else { "forbidden" }
+        .Failed(status) => "status $status"
+    }
+}
+
+/// A platform sign-in: the cookie that is the session, and whose it is.
+@derive(Eq)
+pub struct SignedInAs {
+    pub cookie: str
+    pub email: str
+    /// The account's picture as the platform keeps it (`user.image`): an address, or a data URL. Known on a sign-in only; a
+    /// session kept from before reads it with [[Platform.me]].
+    pub image: Option<str> = .None
+}
+
+/// What a daemon session is minted from.
+pub enum Proof {
+    /// A Google ID token minted for the web client id: every daemon verifies it itself, as the web client's is.
+    Google(str)
+    /// The platform's identity assertion, minted for the one call.
+    Assertion
+}
+
+/// The platform, reached at `api` (`https://api.intentic.dev`) on behalf of the web origin `web`.
+pub struct Platform {
+    pub api: str
+    pub web: str
+}
+
+/// What a call to `endpoint` asks.
+pub fn Platform.ask(p: Platform, endpoint: mobile.wire.Endpoint, move cookie: Option<str>, move body: Option<str>) -> mobile.net.Ask {
+    mobile.net.Ask {
+        url: "${p.api}${endpoint.path}"
+        method: endpoint.method
+        auth: match cookie { .Some(cookie) => .Cookie(cookie), .None => .None }
+        // Better Auth refuses a cookie-carrying POST without an Origin it trusts; the web origin is the one it does.
+        headers: [("origin", p.web.clone())]
+        body
+    }
+}
+
+/// How the platform's refusal of a call reads. Signed out only on a 401 whose body is the platform's own error, oRPC's and Better
+/// Auth's alike naming its `code`: a 401 page from something in front of the api (a proxy's sign-in wall, an outage page) stays an
+/// error like a 5xx, since signing out forgets everything the app keeps.
+pub fn refused(why: mobile.net.HttpError) -> SessionError {
+    if why is .Status { status, body } && status == 401 && mobile.net.refusal_names(body, ["code"]) { return .SignedOut }
+    .Http(why.clone())
+}
+
+priv fn Platform.call(p: Platform, endpoint: mobile.wire.Endpoint, move cookie: Option<str>, move body: Option<str>, errand: mobile.net.Errand) -> mobile.net.Told needs { fetch.Http } fails { SessionError } {
+    mobile.net.ask(p.ask(endpoint, cookie, body), errand) catch { why => fail refused(why) }
+}
+
+/// The same, its answer read.
+priv fn Platform.read<T: jsonx.Json>(p: Platform, endpoint: mobile.wire.Endpoint, move cookie: Option<str>, move body: Option<str>, errand: mobile.net.Errand) -> T needs { fetch.Http } fails { SessionError } {
+    let told = p.call(endpoint, cookie, body, errand)?
+    told.read<T>() catch { why => fail .Http(why) }
+}
+
+priv fn Platform.sign_in(p: Platform, endpoint: mobile.wire.Endpoint, move body: str, errand: mobile.net.Errand) -> SignedInAs needs { fetch.Http } fails { SessionError } {
+    let told = p.call(endpoint, .None, .Some(body), errand)?
+    let answer = told.read<mobile.wire.SignedIn>() catch { why => fail .Http(why) }
+    SignedInAs { cookie: session_cookie(told.cookies) ?? fail .NoCookie, email: answer.user.email, image: answer.user.image }
+}
+
+pub fn Platform.send_email_code(p: Platform, email: str, errand: mobile.net.Errand) needs { fetch.Http } fails { SessionError } {
+    let body = jsonx.encode(mobile.wire.EmailCodeRequest { email: email.clone(), kind: .SignIn })
+    let _ = p.read<std.json.Value>(mobile.wire.SEND_EMAIL_CODE, .None, .Some(body), errand)?
+}
+
+pub fn Platform.sign_in_email(p: Platform, email: str, code: str, errand: mobile.net.Errand) -> SignedInAs needs { fetch.Http } fails { SessionError } {
+    p.sign_in(mobile.wire.SIGN_IN_EMAIL_CODE, jsonx.encode(mobile.wire.EmailCodeSignIn { email: email.clone(), otp: code.clone() }), errand)?
+}
+
+/// Signs in with a Google ID token minted for the web client id, which the platform and every daemon accept.
+pub fn Platform.sign_in_google(p: Platform, id_token: str, errand: mobile.net.Errand) -> SignedInAs needs { fetch.Http } fails { SessionError } {
+    p.sign_in(mobile.wire.GOOGLE_SIGN_IN, jsonx.encode(mobile.wire.GoogleSignIn { id_token: id_token.clone() }), errand)?
+}
+
+/// Finishes a sign-in made in the browser: the handoff the `intentic://` link carried, spent with the PKCE verifier only this app
+/// held, for a one-time token that opens a session of its own.
+pub fn Platform.redeem(p: Platform, handoff: str, verifier: str, errand: mobile.net.Errand) -> SignedInAs needs { fetch.Http } fails { SessionError } {
+    let body = jsonx.encode(mobile.wire.HandoffRedeem { handoff: handoff.clone(), verifier: verifier.clone() })
+    let redeemed = p.read<mobile.wire.Redeemed>(mobile.wire.DESKTOP_REDEEM, .None, .Some(body), errand)?
+    let told = p.call(mobile.wire.VERIFY_ONE_TIME_TOKEN, .None, .Some(jsonx.encode(mobile.wire.OneTimeToken { token: redeemed.ott })), errand)?
+    let verified = told.read<mobile.wire.Verified>() catch { why => fail .Http(why) }
+    SignedInAs { cookie: session_cookie(told.cookies) ?? fail .NoCookie, email: verified.user.email, image: verified.user.image }
+}
+
+pub fn Platform.sign_out(p: Platform, cookie: str, errand: mobile.net.Errand) needs { fetch.Http } fails { SessionError } {
+    let _ = p.read<std.json.Value>(mobile.wire.SIGN_OUT, .Some(cookie.clone()), .Some("{}"), errand)?
+}
+
+/// Whose session `cookie` is; `None` once it has ended, which the caller acts on by forgetting everything. So only the platform's own
+/// two words for that are `None`: a 200 whose body is JSON `null`, and a 401 carrying its own error. Better Auth and the api answer
+/// 500 when their database fails, never `null`; an empty 200, a page, a body that is not a user, a 5xx or no answer at all is an
+/// error, which keeps the session and everything kept with it.
+pub fn Platform.me(p: Platform, cookie: str, errand: mobile.net.Errand) -> Option<mobile.wire.User> needs { fetch.Http } fails { SessionError } {
+    let told = p.call(mobile.wire.ME, .Some(cookie.clone()), .None, errand) catch {
+        SessionError.SignedOut => return .None
+        _ => ?
+    }
+    if told.text.len() == 0 { fail .Http(.Decode("an empty answer says nothing about the session")) }
+    told.read<Option<mobile.wire.User>>() catch { why => fail .Http(why) }
+}
+
+/// Which database the platform reads: random per database, so a different one than a kept list came from means that list's rows were
+/// not deleted, only not found. It has no session to say it under.
+pub fn Platform.ask_identity(p: Platform) -> mobile.net.Ask {
+    mobile.net.Ask { url: "${p.api}${mobile.wire.IDENTITY.path}", within: IDENTITY_PATIENCE }
+}
+
+/// What came of [[Platform.ask_identity]]; `None` when the platform cannot say.
+pub fn identity_in(answer: Result<mobile.net.Told, SessionError>) -> Option<str> {
+    let .Ok(told) = answer else { return .None }
+    let named = (try told.read<mobile.wire.PlatformIdentity>()).ok()?.identity
+    if named.len() > 0 { .Some(named) } else { .None }
+}
+
+pub fn Platform.ask_sandboxes(p: Platform, cookie: str) -> mobile.net.Ask { p.ask(mobile.wire.SANDBOX_LIST, .Some(cookie.clone()), .None) }
+
+pub fn sandboxes_in(answer: Result<mobile.net.Told, SessionError>) -> Vec<mobile.wire.SandboxSummary> fails { SessionError } {
+    match answer {
+        .Ok(told) => (told.read<mobile.wire.SandboxList>() catch { why => fail .Http(why) }).sandboxes
+        .Err(.Http(why)) => fail refused(why)
+        .Err(why) => fail why.clone()
+    }
+}
+
+/// The account's deleted sandboxes the platform still holds.
+pub fn Platform.trash(p: Platform, cookie: str, errand: mobile.net.Errand) -> Vec<mobile.wire.TrashedSandbox> needs { fetch.Http } fails { SessionError } {
+    p.read<mobile.wire.TrashList>(mobile.wire.SANDBOX_TRASH, .Some(cookie.clone()), .None, errand)?.sandboxes
+}
+
+/// Reports a message to the platform's operators.
+pub fn Platform.report_message(p: Platform, cookie: str, report: mobile.wire.MessageReport, errand: mobile.net.Errand) needs { fetch.Http } fails { SessionError } {
+    let _ = p.read<mobile.wire.Done>(mobile.wire.MESSAGE_REPORT, .Some(cookie.clone()), .Some(jsonx.encode(report)), errand)?
+}
+
+/// Asks the platform to start a hosted sandbox that is asleep.
+pub fn Platform.wake(p: Platform, cookie: str, sandbox: str, errand: mobile.net.Errand) needs { fetch.Http } fails { SessionError } {
+    let _ = p.read<std.json.Value>(mobile.wire.WAKE, .Some(cookie.clone()), .Some(jsonx.encode(mobile.wire.SandboxId { sandbox_id: sandbox.clone() })), errand)?
+}
+
+/// The owner's wallet on `network`: its ceilings, its lists, and whether an approval needs a passkey.
+pub fn Platform.wallet_status(p: Platform, cookie: str, network: str, errand: mobile.net.Errand) -> mobile.wire.WalletStatus needs { fetch.Http } fails { SessionError } {
+    p.read<mobile.wire.WalletStatus>(mobile.wire.WALLET_STATUS, .Some(cookie.clone()), .Some(jsonx.encode(mobile.wire.WalletNetwork { network: network.clone() })), errand)?
+}
+
+/// The owner's yes on one payment, made over their session: what the payment's reply carries to the daemon.
+pub fn Platform.approve(p: Platform, cookie: str, approve: mobile.wire.WalletApprove, errand: mobile.net.Errand) -> mobile.wire.WalletApproval needs { fetch.Http } fails { SessionError } {
+    p.read<mobile.wire.WalletApproval>(mobile.wire.WALLET_APPROVE, .Some(cookie.clone()), .Some(jsonx.encode(approve)), errand)?
+}
+
+/// A proof the platform vouches for, good for one call on `sandbox`'s daemon within two minutes.
+pub fn Platform.identity_assertion(p: Platform, cookie: str, sandbox: str, errand: mobile.net.Errand) -> str needs { fetch.Http } fails { SessionError } {
+    let body = jsonx.encode(mobile.wire.SandboxId { sandbox_id: sandbox.clone() })
+    p.read<mobile.wire.MintedProof>(mobile.wire.IDENTITY_ASSERTION, .Some(cookie.clone()), .Some(body), errand)?.assertion
+}
+
+/// The session `held` for `sandbox`'s daemon, while it is worth keeping: itself while it has more than a week left, renewed with
+/// itself while it is still alive. `None` when a new one has to be minted ([[Platform.mint_session]]).
+pub fn kept_session(sandbox: mobile.wire.SandboxSummary, held: Option<mobile.wire.DaemonSession>, now: mobile.wire.Millis, errand: mobile.net.Errand) -> Option<mobile.wire.DaemonSession> needs { fetch.Http } fails { SessionError } {
+    let base = sandbox.daemon_url.clone() ?? fail .NoAddress
+    let .Some(held) = held else { return .None }
+    let left = held.expires_at.at.saturating_sub(now.at)
+    if left > RENEW_WITHIN { return .Some(held.clone()) }
+    if left <= 0 { return .None }
+    (try exchange(base, held.token, .None, errand)).ok()
+}
+
+/// A fresh session on `sandbox`'s daemon, minted from `proof`.
+pub fn Platform.mint_session(p: Platform, cookie: str, sandbox: mobile.wire.SandboxSummary, proof: Proof, errand: mobile.net.Errand) -> mobile.wire.DaemonSession needs { fetch.Http } fails { SessionError } {
+    let base = sandbox.daemon_url.clone() ?? fail .NoAddress
+    let bearer = match proof {
+        .Google(token) => token.clone()
+        .Assertion => p.identity_assertion(cookie, sandbox.id, errand)?
+    }
+    exchange(base, bearer, sandbox.token, errand)?
+}
+
+/// Trades a proof (an assertion, a Google ID token, or a live session token) for a daemon session.
+priv fn exchange(base: str, proof: str, connect: Option<str>, errand: mobile.net.Errand) -> mobile.wire.DaemonSession needs { fetch.Http } fails { SessionError } {
+    let headers: Vec<(str, str)> = match connect { .Some(token) => [(mobile.wire.CONNECT_TOKEN_HEADER, token.clone())], .None => [] }
+    let what = mobile.net.Ask { url: "$base${mobile.wire.SESSION.path}", method: .Post, auth: .Bearer(proof.clone()), headers }
+    let told = mobile.net.ask(what, errand) catch {
+        mobile.net.HttpError.Status { status, body } => fail .Refused(mobile.wire.SessionRefusal.of(status, body))
+        why => fail .Http(why)
+    }
+    told.read<mobile.wire.DaemonSession>() catch { why => fail .Http(why) }
+}
+
+/// The session cookie's `name=value` among those an answer set.
+fn session_cookie(cookies: [str]) -> Option<str> {
+    for cookie in cookies { if cookie.starts_with("${mobile.wire.SESSION_COOKIE}=") { return .Some(cookie.clone()) } }
+    .None
+}

@@ -1,0 +1,171 @@
+/// A connected computer's uplink: a stand-in for `intentic-remoted` dials it as the real one does (a WebSocket that carries yamux, on
+/// which it takes the streams netd opens and serves HTTP/1.1 on each), and a person's viewer and the daemon's socket reach it through
+/// netd.
+namespace netd_it.devices
+
+/// Dials netd's uplink as remoted does. Answers with the connection, or with the status it was refused with.
+priv fn remoted(mut w: netd_it.World, port: u16, token: str, device: Option<str>, name: str) -> Result<reactor.Stream, u16> needs { reactor.System } fails { netd_it.Wrong } {
+    let place: u64 = w.names.len()
+    w.names.push(name.clone())
+    let stream: reactor.Stream = w.connect(.Ip { addr: std.sys.SocketAddr.localhost(port) }, .Far { name: place })
+    let headers: Vec<(str, str)> = [("authorization", "Bearer $token")]
+    if device is .Some(one) { headers.push((browser_wire.DEVICE_HEADER, one.clone())) }
+    w.ask_socket(stream, "127.0.0.1:$port", browser_wire.DEVICE_UPLINK_PATH, headers)?
+    let status: u16 = w.heard(stream).status()
+    if status == 101 { .Ok(stream) } else { .Err(status) }
+}
+
+/// A viewer's upgrade at `path`, with `extra` lines in its head: the open stream.
+priv fn view(mut w: netd_it.World, port: u16, path: str, extra: str) -> reactor.Stream needs { reactor.System } fails { netd_it.Wrong } {
+    let (stream, answer): (reactor.Stream, str) = w.upgrade(port, path, "Host: ${netd_it.own_host()}\r\n$extra${netd_it.UPGRADE}")?
+    if !answer.starts_with("HTTP/1.1 101") { fail netd_it.Wrong { what: "$path was answered $answer" } }
+    stream
+}
+
+/// What this remoted was asked first and nobody looked at yet: the upgrades, as `/health` is no viewer's.
+priv fn asked(mut w: netd_it.World, name: str) -> reactor.http1.Request needs { reactor.System } fails { netd_it.Wrong } {
+    w.next_seen(.Remoted { name: (w.names.find_index { one => one == name }) ?? 0 })?
+}
+
+test "an uplink is taken only for a token registered for its device" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.serving("devices-refused")?
+        let daemon: u16 = w.netds[of].daemon
+        // Nothing registered: no token opens anything.
+        assert remoted(mut w, daemon, "rog-token", .Some("rog"), "a")? == .Err(401)
+        w.register_device(of, "rog", "rog-token")?
+        w.devices_are(of, "rog down")?
+        assert remoted(mut w, daemon, "guessed", .Some("rog"), "b")? == .Err(401)
+        // The token decides, and a header naming another device than the token's is refused.
+        assert remoted(mut w, daemon, "rog-token", .Some("omen"), "c")? == .Err(403)
+        // Only an upgrade.
+        assert w.raw(daemon, "GET ${browser_wire.DEVICE_UPLINK_PATH} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer rog-token\r\nConnection: close\r\n\r\n")?.starts_with("HTTP/1.1 426")
+        // A remoted that names no device is admitted by its token alone.
+        assert remoted(mut w, daemon, "rog-token", .None, "d")? is .Ok(_)
+        w.devices_are(of, "rog up")?
+    }
+}
+
+test "a viewer is spliced down the uplink both ways" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.serving("devices-view")?
+        let (daemon, preview, loopback): (u16, u16, u16) = (w.netds[of].daemon, w.netds[of].preview, w.netds[of].loopback)
+        w.register_device(of, "rog", "rog-token")?
+        assert remoted(mut w, loopback, "rog-token", .Some("rog"), "rog")? is .Ok(_)
+        w.devices_are(of, "rog up")?
+
+        // A screen from the daemon's port, its path rewritten to remoted's and its token kept, never said to be local even when the
+        // viewer claims it.
+        let screen: reactor.Stream = view(mut w, daemon, "/system/device-media/rog/screen-0?token=a.b", "${browser_wire.MEDIA_LISTENER_HEADER}: ${browser_wire.MEDIA_LOOPBACK}\r\n")?
+        let seen: reactor.http1.Request = asked(mut w, "rog")?
+        assert seen.method == "GET" && seen.target == "/media/screen-0?token=a.b" && seen.minor == 1 && !seen.headers.has("x-intentic-listener")
+        w.say(screen, "frame")?
+        w.hears(screen, "rog:frame")?
+
+        // A terminal from the loopback port, which remoted is told is this computer's.
+        let terminal: reactor.Stream = view(mut w, loopback, "/system/device-terminal/rog/t-Abc?token=t.k&deflate=1", "")?
+        seen = asked(mut w, "rog")?
+        assert seen.target == "/terminal/t-Abc?token=t.k&deflate=1" && seen.headers.count("x-intentic-listener") == 1 && seen.headers.text("x-intentic-listener") == .Some("loopback")
+        w.say(terminal, "ls\r")?
+        w.hears(terminal, "rog:ls\r")?
+
+        // The daemon's host on the preview port, where the tunnel's streams are routed alike.
+        let other: reactor.Stream = view(mut w, preview, "/system/device-media/rog/screen-1?token=x", "")?
+        assert asked(mut w, "rog")?.target == "/media/screen-1?token=x"
+        w.say(other, "k")?
+        w.hears(other, "rog:k")?
+
+        // A Node that says hello again hears the uplinks whole.
+        let told: u64 = w.netds[of].devices().0
+        w.hello(of)?
+        w.until("the uplinks after a hello", { w => w.netds[of].devices().0 > told })?
+        assert w.netds[of].devices().1 == "rog up"
+    }
+}
+
+test "a newer uplink replaces the one before it" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.serving("devices-replace")?
+        let daemon: u16 = w.netds[of].daemon
+        w.register_device(of, "rog", "rog-token")?
+        let .Ok(first) = remoted(mut w, daemon, "rog-token", .Some("rog"), "first")? else { return assert false }
+        w.devices_are(of, "rog up")?
+        assert remoted(mut w, daemon, "rog-token", .Some("rog"), "second")? is .Ok(_)
+        w.until("the end of the first uplink", { w => w.heard(first).farewell is .Some(_) })?
+        assert (w.heard(first).farewell ?? (0, "")).0 == browser_wire.DEVICE_UPLINK_DISPLACED
+        let terminal: reactor.Stream = view(mut w, daemon, "/system/device-terminal/rog/t-1?token=x", "")?
+        assert asked(mut w, "second")?.target == "/terminal/t-1?token=x"
+        w.say(terminal, "hi")?
+        w.hears(terminal, "second:hi")?
+        w.devices_are(of, "rog up")?
+    }
+}
+
+test "a withdrawn device is dropped and refused" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.serving("devices-withdraw")?
+        let daemon: u16 = w.netds[of].daemon
+        w.register_device(of, "rog", "rog-token")?
+        let .Ok(uplink) = remoted(mut w, daemon, "rog-token", .Some("rog"), "rog")? else { return assert false }
+        w.devices_are(of, "rog up")?
+        let socket: str = "${w.netds[of].dir}/devices/rog.sock"
+        assert std.sys.Fs.exists(socket)?
+        w.tell(of, .DeviceWithdraw { device: "rog" })?
+        w.until("the end of the uplink", { w => w.heard(uplink).farewell is .Some(_) })?
+        assert (w.heard(uplink).farewell ?? (0, "")).0 == browser_wire.DEVICE_UPLINK_WITHDRAWN
+        w.devices_are(of, "")?
+        assert !std.sys.Fs.exists(socket)?
+        assert w.raw(daemon, "GET /system/device-media/rog/screen-0 HTTP/1.1\r\nHost: ${netd_it.own_host()}\r\nConnection: Upgrade, close\r\nUpgrade: websocket\r\n\r\n")?.starts_with("HTTP/1.1 502")
+        assert remoted(mut w, daemon, "rog-token", .Some("rog"), "again")? == .Err(401)
+    }
+}
+
+test "a device without an uplink or named wrongly is answered by netd" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.serving("devices-missing")?
+        let daemon: u16 = w.netds[of].daemon
+        w.register_device(of, "rog", "rog-token")?
+        w.devices_are(of, "rog down")?
+        let head: str = "HTTP/1.1\r\nHost: ${netd_it.own_host()}\r\nConnection: Upgrade, close\r\nUpgrade: websocket\r\n\r\n"
+        // Registered and not dialled, and never registered: netd's own 502, naming the device.
+        for device in ["rog", "omen"] {
+            let answer: str = w.raw(daemon, "GET /system/device-media/$device/screen-0 $head")?
+            assert answer.starts_with("HTTP/1.1 502")
+            assert answer.ends_with("the device $device has no uplink: its remote access is not running")
+        }
+        // A name that could leave a directory or a path never goes further.
+        for path in ["/system/device-media/rog", "/system/device-terminal/../t-1", "/system/device-terminal/rog/a.b"] {
+            assert w.raw(daemon, "GET $path $head")?.starts_with("HTTP/1.1 404")
+        }
+        assert w.raw(daemon, "GET /system/device-media/rog/screen-0 HTTP/1.1\r\nHost: ${netd_it.own_host()}\r\nConnection: close\r\n\r\n")?.starts_with("HTTP/1.1 426")
+    }
+}
+
+test "the daemon reaches remoted on the device's socket" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let of: u64 = w.serving("devices-socket")?
+        w.register_device(of, "rog", "rog-token")?
+        assert remoted(mut w, w.netds[of].daemon, "rog-token", .Some("rog"), "rog")? is .Ok(_)
+        w.devices_are(of, "rog up")?
+        let socket: str = "${w.netds[of].dir}/devices/rog.sock"
+        assert std.sys.Fs.stat(socket)?.mode & 0o777 == 0o600
+        // Two calls on two connections, each a stream of its own down the one uplink.
+        for _ in 0..2 {
+            let stream: reactor.Stream = w.connect(.Local { path: socket.clone() })
+            let answer: netd_it.Talk = w.ask(stream, "GET", "remoted", "/health", [])?
+            assert answer.status() == 200 && answer.text() == "remoted rog"
+        }
+    }
+}

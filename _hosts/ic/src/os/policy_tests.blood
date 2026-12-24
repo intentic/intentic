@@ -1,0 +1,283 @@
+namespace ic.os.policy
+
+/// The words of a line.
+fn argv(words: str) -> Vec<str> { [word.clone() for word in words.split_whitespace()] }
+
+/// A run line in the shape the run contract prints (_shared/sandbox-run sandboxRunArgv), with `extra` among its runtime
+/// directives.
+fn contract_line(extra: str) -> Vec<str> {
+    argv(
+        "run -d --init --restart unless-stopped --stop-timeout 30 --name intentic-sandbox-work --label dev.intentic.sandbox=work --network intentic-net-work --network-alias origin.local --add-host host.docker.internal:host-gateway --dns 1.1.1.1 --log-opt max-size=10m --log-opt max-file=3 --memory 12g --memory-swap 14g --cap-add=SYS_ADMIN $extra -p 127.0.0.1:41234:8787 -v intentic-workspace-work:/work -v intentic-history-work:/history -v intentic-docker-work:/var/lib/docker -e SANDBOX_NAME=intentic-sandbox-work -e SANDBOX_OVERLAY_RUNTIME=--privileged ghcr.io/intentic/sandbox:stable",
+    )
+}
+
+test "auto puts a privileged sandbox in a microvm and leaves the rest on runc" {
+    let auto = Policy {}
+    assert vm_runtime(contract_line("--privileged"), auto, true) is .Kata
+    assert vm_runtime(contract_line("--privileged=true"), auto, true) is .Kata
+    // Unprivileged, the word inside an env value, and an explicit false are all runc.
+    assert vm_runtime(contract_line(""), auto, true) is .Runc
+    assert vm_runtime(contract_line("--privileged=false"), auto, true) is .Runc
+    assert vm_runtime(contract_line("--device=/dev/net/tun --cap-add=NET_ADMIN"), auto, true) is .Runc
+}
+
+test "auto denies requires vm and omits the debug capability" {
+    for extra in ["--pid=host", "--net host", "--use-api-socket", "-v /run/docker.sock:/api"] {
+        assert vm_runtime(contract_line(extra), Policy {}, true) is .Refuse { .. }
+    }
+    assert vm_runtime(contract_line("--cap-add=ALL"), Policy {}, true) is .Kata
+    assert line.without_ptrace(contract_line("--cap-add=SYS_PTRACE --cap-add cap_sys_ptrace")) == contract_line("")
+    let literal = argv("run -e --cap-add=SYS_PTRACE --name demo img --cap-add SYS_PTRACE")
+    assert line.without_ptrace(literal) == literal
+}
+
+test "vm means every sandbox and container means none" {
+    assert vm_runtime(contract_line(""), Policy { isolation: .Vm }, true) is .Kata
+    let container = Policy { isolation: .Container }
+    assert vm_runtime(contract_line("--privileged"), container, true) is .Runc
+    // container never asks dockerd anything it does not need: no runtime, no warning.
+    assert vm_runtime(contract_line("--privileged"), container, false) is .Runc
+}
+
+test "a required microvm without the runtime is refused" {
+    let none = Decision.Refuse { why: "dockerd has no kata runtime" }
+    assert vm_runtime(contract_line("--privileged"), Policy {}, false) == none
+    assert vm_runtime(contract_line(""), Policy { isolation: .Vm }, false) == none
+    // Not wanted, nothing to say even without the runtime.
+    assert vm_runtime(contract_line(""), Policy {}, false) is .Runc
+}
+
+test "a microvm refusal names the incompatible flag" {
+    for (extra, says) in [
+        ("--network host", "--network host"),
+        ("--network=host", "--network host"),
+        ("--net=host", "--net host"),
+        ("--pid host", "--pid host"),
+        ("--pid=host", "--pid host"),
+        ("--ipc host", "--ipc host"),
+        ("--ipc=container:other", "--ipc container:other"),
+        ("--uts=host", "--uts host"),
+        ("-v /var/run/docker.sock:/var/run/docker.sock", "/var/run/docker.sock"),
+        ("--volume=/run/docker.sock:/run/docker.sock:ro", "/run/docker.sock"),
+        ("-v/var/run/docker.sock:/sock", "/var/run/docker.sock"),
+        ("--mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock", "/var/run/docker.sock"),
+        ("--mount=type=bind,src=/run/docker.sock,dst=/x", "/run/docker.sock"),
+        ("--use-api-socket", "--use-api-socket"),
+        // The run contract's GPU directive is always the attached spelling.
+        ("--gpus=all", "--gpus=all"),
+        ("--runtime=nvidia", "nvidia runtime"),
+        ("--runtime nvidia", "nvidia runtime"),
+        // The first blocker is the one said.
+        ("--pid host --network host", "--pid host"),
+    ] {
+        let .Refuse { why } = vm_runtime(contract_line(extra), Policy { isolation: .Vm }, true) else {
+            assert false
+            return
+        }
+        assert why.contains(says)
+    }
+}
+
+test "the sandboxs own network and volumes are no blocker" {
+    // The contract's `--network intentic-net-<slug>`, its named volumes, and a socket that is only an env value.
+    let line = contract_line("--privileged -e DOCKER_HOST=unix:///var/run/docker.sock")
+    assert vm_runtime(line, Policy {}, true) is .Kata
+}
+
+test "the runtime goes right after run and nowhere else" {
+    assert with_kata(argv("run -d --privileged --name x img")) == argv("run --runtime=kata -d --privileged --name x img")
+    // Not a run line: left exactly as it is.
+    assert with_kata(argv("create -d img")) == argv("create -d img")
+    let none: Vec<str> = []
+    assert with_kata(none) == none
+}
+
+test "default policy never exposes pairing or downgrades privileged jobs" {
+    assert !Policy {}.pair_on_lan
+    for flag in ["--privileged=1", "--privileged=True", "--privileged --privileged=false"] {
+        assert vm_runtime(contract_line(flag), Policy {}, false) is .Refuse { .. }
+    }
+    provide { std.sys.Host } {
+        let shipped = ic.fake.shared("_hosts/os-image/rootfs/usr/lib/intentic-os/os.json")
+        assert !shipped.is_null()
+        let said: Vec<str> = []
+        assert merged([("image", shipped)], mut said) == Policy {}
+        assert said.is_empty()
+    }
+}
+
+test "dockers runtime list is read by its key" {
+    assert has_kata(
+        r#"{"io.containerd.runc.v2":{"path":"runc"},"kata":{"runtimeType":"io.containerd.kata.v2"},"runc":{"path":"runc"}}"#,
+    )
+    assert !has_kata(r#"{"io.containerd.runc.v2":{"path":"runc"},"runc":{"path":"runc"}}"#)
+    assert !has_kata(r#"{"kata-qemu":{"path":"x"}}"#)
+    assert !has_kata("")
+    assert !has_kata("Cannot connect to the Docker daemon")
+}
+
+test "the owner wins key by key over the shipped defaults" {
+    let said: Vec<str> = []
+    let none: Vec<(str, std.json.Value)> = []
+    assert merged(none, mut said) == Policy {}
+    let policy = merged([
+        ("/usr/lib/intentic-os/os.json", ic.fake.json(r#"{"isolation": "vm", "pairOnLan": true, "updates": "stage"}"#)),
+        ("/etc/intentic/os.json", ic.fake.json(r#"{"pairOnLan": false}"#)),
+    ], mut said)
+    assert policy == Policy { isolation: .Vm, pair_on_lan: false, updates: .Stage }
+    let second = merged([
+        ("defaults", ic.fake.json(r#"{"isolation": "vm"}"#)),
+        ("owner", ic.fake.json(r#"{"isolation": "container", "updates": "off"}"#)),
+    ], mut said)
+    assert second == Policy { isolation: .Container, updates: .Off }
+    assert said.is_empty()
+}
+
+test "a value nobody knows is said and an unknown isolation is auto" {
+    let said: Vec<str> = []
+    let policy = merged([
+        ("defaults", ic.fake.json(r#"{"isolation": "container"}"#)),
+        ("/etc/intentic/os.json", ic.fake.json(r#"{"isolation": "microvm", "pairOnLan": "yes", "updates": "daily"}"#)),
+    ], mut said)
+    assert policy == Policy {}
+    assert said == [
+        "/etc/intentic/os.json: isolation \"microvm\" is not one of auto, vm or container; using auto.",
+        "/etc/intentic/os.json: pairOnLan \"yes\" is not true or false; kept false.",
+        "/etc/intentic/os.json: updates \"daily\" is not stage or off; kept stage.",
+    ]
+    let none: Vec<str> = []
+    assert merged([("owner", ic.fake.json(r#"["vm"]"#))], mut none) == Policy {}
+    assert none == ["owner is not a JSON object; its settings were ignored."]
+}
+
+test "the egress baseline is read only on intentic os and the owner wins" {
+    provide { ic.fake.Docker } {
+        let paths = ic.os.Paths { root: "/os" }
+        assert egress(paths)? is .None
+        ic.fake.file(paths.release(), "{}")
+        ic.fake.file(paths.policy_defaults(), r#"{"egress":{"minimum":"internet-only"}}"#)
+        ic.fake.file(paths.policy_owner(), r#"{"isolation":"vm","egress":{"neverAllow":["10.0.0.0/8"]}}"#)
+        let .Some((baseline, said)) = egress(paths)? else { assert false; return }
+        assert baseline.minimum is .InternetOnly
+        assert baseline.never_allow == ["10.0.0.0/8"]
+        assert said.is_empty()
+        // An owner's file that is no JSON closes the fence rather than opening it.
+        ic.fake.file(paths.policy_defaults(), "{}")
+        ic.fake.file(paths.policy_owner(), "{not json")
+        let .Some((held, why)) = egress(paths)? else { assert false; return }
+        assert held.minimum is .InternetOnly
+        assert why == ["/os/etc/intentic/os.json is not JSON; egress is held at internet-only until it reads."]
+    }
+}
+
+test "the files on disk are read in order and a missing one says nothing" {
+    provide { ic.fake.Docker } {
+        let paths = ic.os.Paths { root: "/os" }
+        let (none, quiet) = read(paths)
+        assert none == Policy {}
+        assert quiet.is_empty()
+        ic.fake.file(paths.policy_defaults(), r#"{"isolation":"vm","pairOnLan":true}"#)
+        ic.fake.file(paths.policy_owner(), r#"{"pairOnLan":false}"#)
+        let (policy, said) = read(paths)
+        assert policy == Policy { isolation: .Vm, pair_on_lan: false }
+        assert said.is_empty()
+        ic.fake.file(paths.policy_owner(), "{not json")
+        let (kept, why) = read(paths)
+        assert kept == Policy { isolation: .Vm, pair_on_lan: true }
+        assert why.len() == 1
+        assert why[0].starts_with("/os/etc/intentic/os.json is not JSON (")
+        assert why[0].ends_with("); its settings were ignored.")
+    }
+}
+
+test "a run asks dockerd once and says its policy once" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        let paths = ic.os.Paths.here()
+        // Off Intentic OS a line is left alone, and nothing is asked.
+        assert sandbox_run(contract_line("--privileged"))? == contract_line("--privileged")
+        assert bounded.Script.ran().is_empty()
+        ic.fake.file(paths.release(), r#"{"edition":"server"}"#)
+        ic.fake.file(paths.policy_owner(), r#"{"updates":"weekly"}"#)
+        bounded.Script.on("docker info", bounded.said(r#"{"kata":{}}"#))
+        for _ in 0..2 { assert sandbox_run(contract_line("--privileged"))? == with_kata(contract_line("--privileged")) }
+        assert bounded.Script.lines() == ["docker info --format {{json .Runtimes}}"]
+        let shown = std.sys.Stdio.Capture.stdout_text()?
+        assert shown.count("runs in a Kata microVM (isolation: auto)") == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.count("is not stage or off") == 1
+    }
+}
+
+test "a line a microvm cannot honour is not started" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        ic.fake.file(ic.os.Paths.here().release(), "{}")
+        // dockerd does not answer, so there is no telling whether it has the runtime.
+        bounded.Script.on("docker info", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        let refused = try sandbox_run(contract_line("--privileged"))
+        assert refused == .Err(ic.Fail {
+            said: "This sandbox requires a Kata microVM (isolation: auto), but dockerd has no kata runtime. Refusing to start it as a host container.",
+        })
+        // An ordinary one needs no microVM, and loses the leave to trace other processes.
+        assert sandbox_run(contract_line("--cap-add=SYS_PTRACE"))? == contract_line("")
+    }
+}
+
+test "trusting a sandbox keeps the rest of the owners file" {
+    let owner = ic.fake.json(r#"{"isolation":"vm","egress":{"mode":"open"},"trusted":["work"]}"#)
+    let both = with_trust(owner, "home", true)
+    assert both == ic.fake.json(r#"{"isolation":"vm","egress":{"mode":"open"},"trusted":["work","home"]}"#)
+    assert with_trust(both, "home", true) == both
+    assert with_trust(both, "home", false) == owner
+    assert ic.fake.part(with_trust(.Null, "home", true), "/trusted") == ic.fake.json(r#"["home"]"#)
+}
+
+test "the owner trusts one sandbox and takes it back" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let file = ic.os.Paths.here().policy_owner()
+        trust("work", true)?
+        trust("lab", true)?
+        assert trusted(ic.os.Paths.here()) == ["work", "lab"]
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("work runs on this machine's own kernel once it is made again: ic sandbox rebuild work")
+        trust("work", false)?
+        assert trusted(ic.os.Paths.here()) == ["lab"]
+        assert (try trust("../work", true)).err().get()?.said == "\"../work\" is not a sandbox slug."
+        // What the owner wrote is not lost to a file that does not read.
+        ic.fake.file(file, "{\"isolation\":\"vm\",")
+        assert (try trust("work", true)).err().get()?.said.ends_with("; it was left as it is.")
+        assert ic.files.text(file) == .Some("{\"isolation\":\"vm\",")
+        assert trusted(ic.os.Paths.here()).is_empty()
+    }
+}
+
+test "an agent trusts no sandbox and may take trust back" {
+    if !(std.os.target() is .Linux) { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file(ic.os.Paths.here().policy_owner(), r#"{"trusted":["work"]}"#)
+        std.sys.Env.Test.set("INTENTIC_AGENT_COMMAND", "1")
+        assert (try trust("lab", true)).err().get()?.said == "Only the owner, at this machine, can trust a sandbox with it."
+        trust("work", false)?
+        assert trusted(ic.os.Paths.here()).is_empty()
+    }
+}
+
+test "a trusted sandbox keeps this machines kernel unless the owner wants it so for none" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        let paths = ic.os.Paths.here()
+        ic.fake.file(paths.release(), r#"{"edition":"server"}"#)
+        // An image's own file names nobody.
+        ic.fake.file(paths.policy_defaults(), r#"{"trusted":["lab"]}"#)
+        ic.fake.file(paths.policy_owner(), r#"{"trusted":["work"]}"#)
+        bounded.Script.on("docker info", bounded.said(r#"{"kata":{}}"#))
+        assert sandbox_run(contract_line("--privileged"))? == contract_line("--privileged")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("this sandbox is trusted with this machine's own kernel (ic os trust).")
+        // dockerd is asked about microVMs for one that needs it.
+        assert bounded.Script.lines().is_empty()
+        ic.fake.file(paths.policy_owner(), r#"{"trusted":["work2"]}"#)
+        assert sandbox_run(contract_line("--privileged"))? == with_kata(contract_line("--privileged"))
+    }
+}

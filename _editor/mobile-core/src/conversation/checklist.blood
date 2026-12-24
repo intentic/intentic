@@ -1,0 +1,156 @@
+/// The agent's checklist as the web's transcript draws it (`transcript/ChatTodoList.vue`): a turn's first snapshot and its
+/// last that moved anything draw the whole list; every other one draws one line of what moved since the snapshot before it
+/// ("✓ Write it → ◐ Test it · 2→3 of 5"), which a press opens to the list as it stood.
+namespace mobile.conversation
+
+/// What a snapshot moved since the one before it (transcript.ts `deltaOf`), matched by subject. A task is its place in the
+/// snapshot after.
+struct Delta {
+    finished: Vec<u64> = []
+    started: Vec<u64> = []
+    /// Tasks the baton moved on from without finishing them.
+    parked: Vec<u64> = []
+    added: i64 = 0
+    dropped: i64 = 0
+    done_before: i64 = 0
+    done: i64 = 0
+}
+
+fn delta(before: [mobile.wire.TodoItem], after: [mobile.wire.TodoItem]) -> Delta {
+    let d: Delta = Delta {}
+    // Where each subject first stands in each snapshot.
+    let was: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    let is_now: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    for i in 0..before.len() {
+        if before[i].status is .Completed { d.done_before += 1 }
+        if !was.contains(before[i].content) { was.insert(before[i].content.clone(), i) }
+    }
+    for i in 0..after.len() {
+        let item: view mobile.wire.TodoItem = after[i]
+        if !is_now.contains(item.content) { is_now.insert(item.content.clone(), i) }
+        if item.status is .Completed { d.done += 1 }
+        let earlier: Option<u64> = was.get_cloned(item.content)
+        if earlier is .Some(at) { if before[at].status == item.status { continue } } else { d.added += 1 }
+        match item.status {
+            .Completed => d.finished.push(i),
+            .InProgress => d.started.push(i),
+            _ => (),
+        }
+    }
+    // Every subject of `before` not in `after` went; a repeated subject counts once, as the web's map holds it.
+    for subject in was.keys_cloned() { if !is_now.contains(subject) { d.dropped += 1 } }
+    if d.started.len() > 0 {
+        for item in before {
+            if !(item.status is .InProgress) { continue }
+            if is_now.get_cloned(item.content) is .Some(at) && !(after[at].status is .Completed) { d.parked.push(at) }
+        }
+    }
+    d
+}
+
+/// Whether a snapshot moved anything since the one before it: one that did not draws no line at all (transcript.ts
+/// `changedNothing`).
+fn moved(before: [mobile.wire.TodoItem], after: [mobile.wire.TodoItem]) -> bool {
+    let d: Delta = delta(before, after)
+    d.finished.len() > 0 || d.started.len() > 0 || d.added > 0 || d.dropped > 0
+}
+
+fn checklist(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
+    let .Some(todos) = row.todos else { return }
+    let .Some(before) = c.previous else {
+        list(mut b, todos, c.live)
+        return
+    }
+    let d: Delta = delta(before, todos)
+    let start: i32 = b.at()
+    if d.finished.len() > 0 {
+        b.icon(glyph.CHECK_CIRCLE, mobile.render.TONE_SUCCESS)
+        b.toned(todos[d.finished[0]].content, mobile.render.TONE_MUTED)
+        if d.finished.len() > 1 {
+            b.push(" ")
+            let at: i32 = b.at()
+            b.push("+")
+            b.number(d.finished.len().to_i64() - 1)
+            b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        }
+    }
+    if d.started.len() > 0 {
+        if d.finished.len() > 0 {
+            b.push(" ")
+            b.icon(glyph.ARROW_RIGHT, mobile.render.TONE_SUBTLE)
+        }
+        let first: view mobile.wire.TodoItem = todos[d.started[0]]
+        mark(mut b, first, c.live)
+        b.toned(words(first, c.live), mobile.render.TONE_CONTENT)
+    }
+    if d.parked.len() > 0 {
+        b.push("  ")
+        b.icon(glyph.CLOCK, mobile.render.TONE_SUBTLE)
+        let at: i32 = b.at()
+        b.fill(mobile.words.CHAT_CHAT_TODO_LIST_STILL_OPEN, .None) { b, _name => b.push(todos[d.parked[0]].content) }
+        if d.parked.len() > 1 {
+            b.push(" +")
+            b.number(d.parked.len().to_i64() - 1)
+        }
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    }
+    // Tasks entering or leaving the list mid-turn: the one change the finished/started pair cannot say.
+    if d.added > 0 || d.dropped > 0 {
+        b.push("  ")
+        let at: i32 = b.at()
+        if d.added > 0 {
+            b.push("+")
+            b.number(d.added)
+        }
+        if d.dropped > 0 {
+            b.push(if d.added > 0 { " −" } else { "−" })
+            b.number(d.dropped)
+        }
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    }
+    // The advance, pinned to the far edge: the one number worth keeping when the line is cut.
+    if d.done != d.done_before {
+        b.push("\t")
+        let at: i32 = b.at()
+        b.fill(mobile.words.CHAT_CHAT_TODO_LIST_ADVANCE, .None) { b, name =>
+            b.number(if name == "before" { d.done_before } else if name == "done" { d.done } else { todos.len().to_i64() })
+        }
+        far_edge(mut b, at, mobile.render.TONE_SUBTLE)
+    }
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    folds(mut b, start, PART_CHECKLIST)
+    if c.pressed.is_open(PART_CHECKLIST) {
+        b.push("\n")
+        list(mut b, todos, c.live)
+    }
+}
+
+/// The list in full: a row per task, its state's glyph, and three inks for three states.
+priv fn list(mut b: mobile.render.Builder, todos: [mobile.wire.TodoItem], live: bool) {
+    let start: i32 = b.at()
+    for i in 0..todos.len() {
+        if i > 0 { b.push("\n") }
+        mark(mut b, todos[i], live)
+        b.toned(words(todos[i], live), match todos[i].status {
+            .Completed => mobile.render.TONE_SUBTLE,
+            .InProgress => mobile.render.TONE_CONTENT,
+            _ => mobile.render.TONE_MUTED,
+        })
+    }
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+}
+
+/// A task's glyph.
+priv fn mark(mut b: mobile.render.Builder, todo: mobile.wire.TodoItem, live: bool) {
+    match todo.status {
+        .Completed => b.icon(glyph.CHECK_CIRCLE, mobile.render.TONE_SUCCESS),
+        .InProgress => b.icon(if live { glyph.SPINNER } else { glyph.CIRCLE_FILL }, mobile.render.TONE_LINK),
+        _ => b.icon(glyph.CIRCLE, mobile.render.TONE_SUBTLE),
+    }
+}
+
+/// The present tense only while the task is in hand in a run still streaming; a settled snapshot says the task.
+priv fn words(todo: mobile.wire.TodoItem, live: bool) -> view str {
+    if live && todo.status is .InProgress && todo.active_form is .Some(active) && active.len() > 0 { return active }
+    todo.content
+}

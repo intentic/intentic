@@ -1,0 +1,18 @@
+namespace ic.sandbox.containment
+
+test "docker dropping the bound is read off its own warning" {
+    assert swap_dropped("WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.\n")
+    assert !swap_dropped("")
+    assert ignored_line("abc").contains("ic sandbox doctor abc")
+}
+
+test "the engine is asked about swap only when the run line named no bound" {
+    provide { ic.fake.Quiet, ic.fake.Docker, ic.ui.Screen.On(ic.ui.Look {}) } {
+        bounded.Script.on("docker info --format {{.SwapLimit}}", bounded.said("false\n"))
+        after_launch("abc", ["run", "--memory-swap", "2g"], "")
+        assert bounded.Script.ran().len() == 0
+        assert std.sys.Stdio.Capture.stderr_text()?.len() == 0
+        after_launch("abc", ["run"], "")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("ignores --memory-swap")
+    }
+}

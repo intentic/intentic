@@ -1,0 +1,183 @@
+/// The one kind of byte stream everything here is made of: bytes that came, bytes to go, and how each way ended.
+///
+/// Somebody stands on each side of it. Below is the carrier: a socket, a TLS session, a stream inside yamux. It puts what
+/// arrived in `input` and takes what is to be sent from `output`. Above is the user: a protocol, or the program. It takes
+/// from `input` and puts into `output`. Neither calls the other; each does what the buffers allow and returns.
+///
+/// Both buffers have a limit, and the limit is the backpressure. A carrier stops reading what it stands on once `input` is
+/// full, and a user that finds no room in `output` waits until there is some. A slow reader at one end therefore holds up
+/// the writer at the other, and nothing in between grows.
+namespace reactor
+
+/// How one direction stands.
+@derive(Copy, Eq, Show)
+pub enum End {
+    /// More may come.
+    Open
+    /// Nothing comes after what is in the buffer.
+    Finished
+    /// It stopped before its end, and what is in the buffer may be cut short.
+    Broken { cause: Cause }
+}
+
+/// Why a stream stopped before its end.
+@derive(Copy, Eq, Show)
+pub enum Cause {
+    /// This side gave it up (`reset`, or the loop closing).
+    Cancelled
+    /// The other side gave it up, with the code its protocol carries: a TCP reset has none.
+    Reset { code: u64 }
+    /// The bytes ended where the protocol above them had promised more.
+    CutShort
+    /// Nothing moved for as long as the stream was allowed to be idle.
+    Idle
+    /// Something that has a time limit of its own (a dial, a handshake, a request's head) took longer.
+    TimedOut
+    /// Nobody listens there.
+    Refused
+    /// The name or the address leads nowhere.
+    Unreachable
+    /// The other side broke the protocol.
+    Malformed
+    /// The other side sent more than it may.
+    TooLarge
+    /// What carries this stream ended under it.
+    Uncarried
+    /// TLS could not vouch for the other side, or what it sent was no TLS.
+    Insecure
+    /// Another failure the operating system reported, by its number.
+    System { code: i32 }
+}
+
+pub struct Duplex {
+    pub input: Buffer
+    pub output: Buffer
+    /// How the input ends, after the bytes in `input`.
+    pub came: End
+    /// The user has been told of the end of the input, so what follows it may take its place.
+    pub end_seen: bool
+    /// How the output ends, after the bytes in `output`.
+    pub went: End
+    /// The carrier has taken every byte and told the other side how they end.
+    pub sent_end: bool
+    pub input_limit: u64
+    pub output_limit: u64
+}
+
+/// What one direction of one stream holds at most, unless a program says otherwise.
+pub const STREAM_BYTES: u64 = 65536
+
+pub fn Duplex.new(limit: u64 = STREAM_BYTES) -> Duplex {
+    Duplex {
+        input: Buffer.new(),
+        output: Buffer.new(),
+        came: .Open,
+        end_seen: false,
+        went: .Open,
+        sent_end: false,
+        input_limit: limit,
+        output_limit: limit,
+    }
+}
+
+// The user's side.
+
+/// How many more bytes `output` takes.
+pub fn Duplex.room(d: Duplex) -> u64 {
+    if !(d.went is .Open) || d.output.len() >= d.output_limit { 0 } else { d.output_limit - d.output.len() }
+}
+
+/// Puts as much of `bytes` into `output` as fits, and says how much that was.
+pub fn Duplex.write(mut d: Duplex, bytes: [u8]) -> u64 {
+    let count: u64 = least(bytes.len(), d.room())
+    if count > 0 { d.output.push(bytes[..count]) }
+    count
+}
+
+/// Nothing more will be written.
+pub fn Duplex.finish(mut d: Duplex) {
+    if d.went is .Open { d.went = .Finished }
+}
+
+/// Whether the input is over: nothing left to take and nothing to come.
+pub fn Duplex.is_ended(d: Duplex) -> bool { d.input.is_empty() && !(d.came is .Open) }
+
+/// Starts over for the next message on the same connection: both ways open again, nothing in either buffer.
+pub fn Duplex.reopen(mut d: Duplex) {
+    d.input.clear()
+    d.output.clear()
+    d.came = .Open
+    d.end_seen = false
+    d.went = .Open
+    d.sent_end = false
+}
+
+// The carrier's side.
+
+/// How many more bytes `input` takes.
+pub fn Duplex.space(d: Duplex) -> u64 {
+    if !(d.came is .Open) || d.input.len() >= d.input_limit { 0 } else { d.input_limit - d.input.len() }
+}
+
+/// The other side will send no more.
+pub fn Duplex.end(mut d: Duplex) {
+    if d.came is .Open { d.came = .Finished }
+}
+
+/// The carrier lost both ways at once. What had not left yet never will; what had come stays readable.
+pub fn Duplex.break_off(mut d: Duplex, cause: Cause) {
+    d.output.clear()
+    if d.came is .Open { d.came = .Broken { cause } }
+    if !d.sent_end { d.went = .Broken { cause } }
+}
+
+/// The output ends here without being whole: what is already in `output` still goes, and then the carrier says that it
+/// was cut rather than finished.
+pub fn Duplex.cut(mut d: Duplex, cause: Cause) {
+    if d.went is .Open { d.went = .Broken { cause } }
+}
+
+/// The carrier is through with this stream: whatever the user still writes goes nowhere.
+pub fn Duplex.leave(mut d: Duplex) {
+    d.output.clear()
+    if d.went is .Open { d.went = .Finished }
+    d.sent_end = true
+}
+
+/// Whether both ways are over and every byte has been handed on: nothing is left to do for this stream.
+pub fn Duplex.is_done(d: Duplex) -> bool { d.is_ended() && d.sent_end }
+
+/// Why it broke, when it did.
+pub fn Duplex.broken(d: Duplex) -> Option<Cause> {
+    if d.came is .Broken { cause } { return .Some(cause) }
+    if d.went is .Broken { cause } { return .Some(cause) }
+    .None
+}
+
+/// Gives back the memory empty buffers hold.
+pub fn Duplex.rest(mut d: Duplex) {
+    d.input.rest()
+    d.output.rest()
+}
+
+/// Moves what `from` has received to what `to` sends, as far as `to` has room, and passes the end along once every byte
+/// before it has moved. One direction of a splice.
+pub fn Duplex.pass(mut from: Duplex, mut to: Duplex) -> u64 {
+    let moved: u64 = from.input.move_to(mut to.output, to.room())
+    if from.is_ended() {
+        from.end_seen = true
+        if from.came is .Broken { cause } { to.cut(cause) } else { to.finish() }
+    }
+    moved
+}
+
+/// The same with a stream that is its own other end: an echo.
+pub fn Duplex.turn_back(mut d: Duplex) -> u64 {
+    let room: u64 = d.room()
+    let moved: u64 = Buffer.move_to(mut d.input, mut d.output, room)
+    if d.is_ended() {
+        d.end_seen = true
+        if d.came is .Broken { cause } { d.cut(cause) } else { d.finish() }
+    }
+    moved
+}

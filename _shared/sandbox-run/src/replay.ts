@@ -59,7 +59,7 @@ export const REPLAY_VARS = [
     { name: "SANDBOX_RUNTIME", role: "choice" },
     // (2026-11-05) The swap the sandbox's work may page into (SANDBOX_SWAP_ENV), replayed so `--memory-swap` is sized by it
     // and the sandbox holds its workload leaf to it. Images published before this row drop it, so `ic` also stamps it on
-    // the run line itself when the contract left it off (its shape.rs `swap_stamp`); never both, and never empty.
+    // the run line itself when the contract left it off (its shape.blood `swap_stamp`); never both, and never empty.
     { name: SANDBOX_SWAP_ENV, role: "choice" },
     // A runner's parent sandbox and pairing token, replayed since a recreate can't re-derive either.
     { name: "RUNNER_PARENT_URL", role: "identity" },

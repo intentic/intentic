@@ -1,0 +1,332 @@
+/// The desktop bar's i3bar stream (`ic os bar`). Reads fail closed to an absent block so an older `ic` is quiet.
+///
+/// The network, the sound, the battery and a staged update come from an `ic os watch` this starts and keeps
+/// ([[ic.os.watch]]), so a block changes the moment its source says so, an idle machine starts nothing for them, and a
+/// NetworkManager that takes seconds to answer holds up neither the clock nor a click. swaybar stops the whole process
+/// group (SIGSTOP) while the bar is hidden, which it is whenever the app draws the bar, and starts it again when it
+/// shows.
+///
+/// Its first block names the sandbox whose window has the keyboard, as sway attests it (security-context-v1): a trusted
+/// sandbox's windows wear no title, so the bar says whose they are. Nothing for the system's own windows.
+namespace ic.os.bar
+
+/// The sandboxes' attention counts live in each sandbox's daemon, which pushes nothing to the host. This runs only while
+/// the text bar is on screen.
+const ATTENTION_EVERY: std.time.Duration = std.time.seconds(10)
+const ATTENTION_LIMIT: std.time.Duration = std.time.seconds(20)
+/// How long until a sway is looked for again: nothing announces one.
+const SWAY_AGAIN: std.time.Duration = std.time.seconds(5)
+/// What the launcher a click starts is given.
+const OPEN_LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// The sources in this program's hub.
+const WATCH: u32 = 1
+const ATTENTION: u32 = 2
+const CLICKS: u32 = 3
+const OPENED: u32 = 4
+const SWAY: u32 = 5
+
+const PLAIN: str = "#e6e6ef"
+/// What needs the owner, and a battery running low.
+const AMBER: str = "#f2b86b"
+/// The frame of an ordinary sandbox's windows.
+const FRAME: str = "#ffca68"
+
+/// The sandbox whose window has the keyboard, and how far its owner trusts it.
+@derive(Eq, Show)
+struct Focus {
+    slug: str
+    tier: sway_ipc.Tier
+}
+
+@derive(Eq)
+struct Snapshot {
+    focus: Option<Focus> = .None
+    attention: std.json.Value = .Null
+    network: std.json.Value = .Null
+    sound: std.json.Value = .Null
+    power: std.json.Value = .Null
+    update_staged: bool = false
+    clock: str = ""
+}
+
+priv fn block(name: str, text: str, color: str) -> std.json.Value {
+    ic.json.object([
+        ("color", ic.json.str(color)),
+        ("full_text", ic.json.str(text)),
+        ("name", ic.json.str(name)),
+        ("separator", ic.json.bool(false)),
+        ("separator_block_width", ic.json.num(20)),
+    ])
+}
+
+/// The bar's blocks. Only JSON values enter; it never reads the machine or writes a protocol delimiter.
+fn blocks(s: Snapshot) -> std.json.Value {
+    let blocks: Vec<std.json.Value> = []
+    if s.focus is .Some(focus) {
+        // An ordinary sandbox's in its frames' amber; a trusted one's plain, as its windows are.
+        let color = if focus.tier is .Trusted { PLAIN } else { FRAME }
+        blocks.push(block("focus", "${focus.slug}'s window", color))
+    }
+    let needs_you = ic.json.count(s.attention, "/needsYou") ?? 0
+    if needs_you > 0 { blocks.push(block("attention", "$needs_you need you", AMBER)) }
+    let working = ic.json.count(s.attention, "/working") ?? 0
+    if working > 0 { blocks.push(block("working", "$working working", "#a6a8b6")) }
+    if ic.json.flag(s.network, "/connected") is .Some(connected) {
+        blocks.push(block("network", network_said(s.network, connected), PLAIN))
+    }
+    if ic.json.number(s.sound, "/volume") is .Some(volume) && ic.json.flag(s.sound, "/muted") is .Some(muted) {
+        blocks.push(block("sound", if muted { "Muted" } else { "Sound ${percent(volume)}%" }, PLAIN))
+    }
+    if ic.json.flag(s.power, "/battery") == .Some(true) && ic.json.number(s.power, "/percent") is .Some(level) {
+        let charging = ic.json.flag(s.power, "/charging") == .Some(true)
+        let left = percent(level)
+        let low = !charging && left <= 15
+        let source = if charging { "Charging" } else { "Battery" }
+        blocks.push(block("power", "$source $left%", if low { AMBER } else { PLAIN }))
+    }
+    if s.update_staged { blocks.push(block("update", "Update ready", "#b6a0ff")) }
+    blocks.push(block("clock", s.clock, PLAIN))
+    ic.json.items(blocks)
+}
+
+priv fn network_said(network: std.json.Value, connected: bool) -> str {
+    if !connected { return "Offline" }
+    if ic.json.text(network, "/kind") == .Some("ethernet") { return "Wired" }
+    let name = ic.json.text(network, "/name") ?? ""
+    if name.is_empty() { "Wi-Fi" } else { name }
+}
+
+/// A level as the bar shows it: whole, 0 to 100.
+priv fn percent(level: f64) -> u64 { std.num.max(0.0f64, std.num.min(100.0f64, level)).round().to_u64() }
+
+/// Where a click on the block `name` leads. The shell link carries a platform id, never a URL or command supplied by a
+/// sandbox.
+fn click_link(s: Snapshot, name: str) -> Option<str> {
+    if ["network", "sound", "power", "update"].any({ n => n == name }) { return .Some("intentic://shell?open=device") }
+    if name != "attention" { return .None }
+    for row in ic.json.list(s.attention, "/sandboxes") {
+        if (ic.json.count(row, "/needsYou") ?? 0) == 0 { continue }
+        let .Some(id) = ic.json.text(row, "/platformId") else { continue }
+        return if is_platform_id(id) { .Some("intentic://shell?open=sandbox&id=$id&at=agents") } else { .None }
+    }
+    .None
+}
+
+priv fn is_platform_id(id: str) -> bool {
+    if id.is_empty() || id.len() > 64 { return false }
+    let bytes = std.bytes.of_str(id)
+    for b in bytes { if !(std.text.is_ascii_alnum(b) || b == '-' || b == '_') { return false } }
+    true
+}
+
+/// The sandbox that owns the focused window in a tree from `GET_TREE`, by the security context sway attests. `.None` for
+/// the system's own windows, a window whose sandbox sway does not name, or a Space with no window.
+fn focus_of(tree: std.json.Value) -> Option<Focus> {
+    let window = sway_ipc.focused(tree)?
+    let tier = sway_ipc.sandbox_tier(window)?
+    let slug = ic.json.text(window, "/sandbox_app_id")?
+    if ic.sandbox.is_slug(slug) { .Some(Focus { slug, tier }) } else { .None }
+}
+
+/// Whether a sway event can move the keyboard to another window: focus itself, a window opening or closing (closing the
+/// focused one hands it on, or leaves a Space with none), a window moving away, a Space chosen.
+fn moves_focus(frame: sway_ipc.Frame) -> bool {
+    let change = ic.json.text(frame.value, "/change") ?? ""
+    if frame.kind == sway_ipc.EVENT_WORKSPACE { return change == "focus" }
+    frame.kind == sway_ipc.EVENT_WINDOW && ["focus", "new", "close", "move"].any({ c => c == change })
+}
+
+const DAYS: [str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+/// The clock's text for a moment, `Fri 12:34`, and the seconds to the next minute. A leap second or a weekday out of
+/// range is held to the edge.
+fn clock_text(t: ic.os.kernel.LocalTime) -> (str, u64) {
+    let day = DAYS[within(t.weekday, 6)]
+    let left = 60 - within(t.second, 59)
+    ("$day ${ic.util.zeros(within(t.hour, 99), 2)}:${ic.util.zeros(within(t.minute, 99), 2)}", left)
+}
+
+priv fn within(n: i32, most: u64) -> u64 { if n < 0 { 0 } else { std.num.min(n.to_u64(), most) } }
+
+/// The bar as it runs: what it shows, and when each thing it does by the clock is due.
+struct Bar {
+    now: Snapshot = Snapshot {}
+    attention_due: u64 = 0
+    clock_due: u64 = 0
+    sway_due: u64 = 0
+    /// This program, for the parts of the bar another run of it reads.
+    ic: str
+}
+
+/// This program's own file. One that an update put another in the place of is still the one the kernel runs.
+fn own_program() -> str needs { std.sys.Fs } {
+    let link: Option<str> = try std.sys.Fs.read_link("/proc/self/exe")
+    let path = link ?? ""
+    if path.is_empty() || !ic.files.exists(path) { "/proc/self/exe" } else { path }
+}
+
+/// `ic os bar`: runs for as long as swaybar reads it.
+pub fn run() needs { ic.Device } fails { ic.Fail } {
+    // stdout is swaybar's protocol: every human line (a source that cannot start) goes to stderr.
+    ic.ui.Screen.human_to_stderr()
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let bar = Bar { ic: own_program() }
+    let watch = bounded.cmd(bar.ic, ["os", "watch", "--json"])
+    ic.os.events.Events.follow(mut hub, WATCH, "ic os watch", watch, true)
+    ic.os.events.Events.input(mut hub, CLICKS)
+    say("{\"version\":1,\"click_events\":true}\n[\n[]")?
+    // One while a sway runs, else none.
+    let sway: Vec<ic.os.sway.Listening> = []
+    let ended = try turn_after_turn(mut bar, mut hub, mut sway)
+    for one in move sway { ic.os.sway.Listening.stop(move one, mut hub) }
+    ended?
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } fails { ic.Fail } {
+    // allow(terminal-output): the bar's own protocol, a line a status, which sway reads.
+    try { std.sys.Stdio.write_out("$line\n")? } catch { e => fail ic.Fail.io(e) }
+}
+
+/// Everything that happens, one at a time, each that changes the bar with a line of the whole of it.
+fn turn_after_turn(mut bar: Bar, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>)
+    needs { ic.Device } fails { ic.Fail }
+{
+    while true {
+        if bar.by_the_clock(mut hub, mut sway) { say(",${jsonx.encode(blocks(bar.now))}")? }
+        let due = std.num.min(bar.attention_due, std.num.min(bar.clock_due, bar.sway_due))
+        let now = std.sys.Clock.now()
+        let news = ic.os.events.next(mut hub, .Some(std.time.nanos(if due > now { due - now } else { 0 })))
+        if news is .Over { return }
+        if bar.heard(mut hub, mut sway, news) { say(",${jsonx.encode(blocks(bar.now))}")? }
+    }
+}
+
+/// Does what is due. True when it may have changed the bar.
+fn Bar.by_the_clock(mut bar: Bar, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>) -> bool
+    needs { ic.Device }
+{
+    let now = std.sys.Clock.now()
+    let changed = false
+    if now >= bar.clock_due {
+        // The minute turns within this many seconds; the zone is read again each time, so one changed by hand shows.
+        let time = ic.os.kernel.Kernel.local_time(ic.util.now_ms() / 1000)
+        let left: u64 = 60
+        bar.now.clock = ""
+        if time is .Some(moment) {
+            let (text, seconds) = clock_text(moment)
+            bar.now.clock = text
+            left = seconds
+        }
+        bar.clock_due = now + left * 1_000_000_000
+        changed = true
+    }
+    if now >= bar.attention_due {
+        let counts = bounded.cmd(bar.ic, ["sandbox", "attention", "--json"]).reaching(.Tree)
+        ic.os.events.Events.run(mut hub, ATTENTION, counts, ATTENTION_LIMIT)
+        // Not again before this one is done, which says when.
+        bar.attention_due = std.u64.MAX
+    }
+    if now >= bar.sway_due {
+        bar.sway_due = now + SWAY_AGAIN.ns.to_u64()
+        let there: Option<str> = if sway.is_empty() { ic.os.sway.socket() } else { .None }
+        if there is .Some(socket) && listening(mut hub, mut sway, socket) && bar.focus_now(socket) { changed = true }
+    }
+    // While sway is heard, it is what says that it went.
+    if !sway.is_empty() { bar.sway_due = std.u64.MAX }
+    changed
+}
+
+/// Starts to listen to the sway at `socket`. False when it does not answer.
+priv fn listening(mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>, socket: str) -> bool
+    needs { ic.os.events.Events, sway_ipc.Compositor }
+{
+    match (try ic.os.sway.listen(mut hub, SWAY, socket, ["window", "workspace"])) {
+        .Ok(one) => {
+            sway.push(move one)
+            true
+        },
+        .Err(_) => false,
+    }
+}
+
+/// Asks sway whose window has the keyboard. True when that changed.
+priv fn Bar.focus_now(mut bar: Bar, socket: str) -> bool needs { sway_ipc.Compositor } {
+    let focus: Option<Focus> = match (try sway_ipc.Compositor.request(socket, sway_ipc.GET_TREE, "")) {
+        .Ok(tree) => focus_of(tree),
+        .Err(_) => .None,
+    }
+    let changed = focus != bar.now.focus
+    bar.now.focus = focus
+    changed
+}
+
+/// Takes in one thing that happened. True when the bar is to be shown again.
+fn Bar.heard(mut bar: Bar, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>, news: ic.os.events.News) -> bool
+    needs { ic.Device }
+{
+    match news {
+        .Line { tag: WATCH, text } => bar.status(text),
+        .Line { tag: CLICKS, text } => {
+            bar.click(mut hub, text)
+            false
+        },
+        .Done { tag: ATTENTION, ran } => {
+            bar.now.attention = if ran.success() { ic.json.parse(ran.stdout) ?? .Null } else { .Null }
+            bar.attention_due = std.sys.Clock.now() + ATTENTION_EVERY.ns.to_u64()
+            true
+        },
+        .Ready { tag: SWAY } => bar.moved(mut hub, mut sway),
+        _ => false,
+    }
+}
+
+/// Takes a line of `ic os watch --json`.
+fn Bar.status(mut bar: Bar, line: str) -> bool {
+    let .Some(state) = ic.json.parse(line) else { return false }
+    bar.now.network = at(state, "/network")
+    bar.now.sound = at(state, "/sound")
+    bar.now.power = at(state, "/power")
+    bar.now.update_staged = ic.json.flag(state, "/updateStaged") == .Some(true)
+    true
+}
+
+priv fn at(state: std.json.Value, path: str) -> std.json.Value {
+    if ic.json.find(state, path) is .Some(found) { found.to_owned() } else { .Null }
+}
+
+/// Follows a click, one JSON object a line in an array that never ends.
+fn Bar.click(bar: Bar, mut hub: ic.os.events.Hub, line: str) needs { ic.os.events.Events } {
+    let text = line.trim()
+    while text.starts_with(",") { text = text[1..].clone() }
+    let .Some(click) = ic.json.parse(text) else { return }
+    if ic.json.count(click, "/button") != .Some(1) { return }
+    let .Some(link) = click_link(bar.now, ic.json.text(click, "/name") ?? "") else { return }
+    ic.os.events.Events.run(mut hub, OPENED, bounded.cmd("xdg-open", [link]).reaching(.Tree), OPEN_LIMIT)
+}
+
+/// Takes in what sway said. True when the keyboard went to another sandbox's window.
+fn Bar.moved(mut bar: Bar, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>) -> bool
+    needs { ic.os.events.Events, std.sys.Clock, sway_ipc.Compositor }
+{
+    let .Ok(one) = try sway.pop() else { return false }
+    let heard = one.heard()
+    let changed = heard.frames.any(moves_focus) && bar.focus_now(one.socket)
+    // Enough for any burst of a desktop's own; behind one that goes on, the hub says there is more.
+    for _ in 0..8 {
+        if !heard.more { break }
+        heard = one.heard()
+        if heard.frames.any(moves_focus) && bar.focus_now(one.socket) { changed = true }
+    }
+    if !heard.fell {
+        sway.push(move one)
+        return changed
+    }
+    // Lost with the session: say nothing of a window that may be gone.
+    ic.os.sway.Listening.stop(move one, mut hub)
+    bar.sway_due = std.sys.Clock.now() + SWAY_AGAIN.ns.to_u64()
+    let had = bar.now.focus is .Some(_)
+    bar.now.focus = .None
+    changed || had
+}

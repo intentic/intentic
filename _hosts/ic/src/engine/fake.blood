@@ -1,0 +1,120 @@
+/// What the engine's tests stand on: a Windows PC as its programs answer, with our engine on it or without. What acts on
+/// the engine is the same code on every system, so these run everywhere.
+namespace ic.engine.fake
+
+/// This account's folders, on the test's own files.
+pub fn account() needs { std.sys.Env.TestControl } {
+    std.sys.Env.Test.set("HOME", "/home/me")
+    std.sys.Env.Test.set("USERPROFILE", "/home/me")
+    std.sys.Env.Test.set("LOCALAPPDATA", "/local")
+    std.sys.Env.Test.set("USERNAME", "me")
+}
+
+/// A file with every folder above it.
+pub fn put(path: str, bytes: [u8]) needs { std.sys.Fs } fails { ic.Fail } {
+    try {
+        std.sys.Fs.make_dir_all(ic.files.parent(path) ?? "/")?
+        ic.files.write(path, bytes)?
+    } catch { e => fail ic.Fail.io(e) }
+}
+
+/// The record of an engine this account's sandboxes run on.
+pub fn record() -> ic_client.engine.EngineRecord {
+    ic_client.engine.EngineRecord {
+        engine: "intentic",
+        host: "tcp://127.0.0.1:2378",
+        cert_path: "/tls",
+        bin: "/bin",
+        version: ic.engine.pins.ENGINE_VERSION.clone(),
+        active: true,
+        distro: "intentic-engine",
+    }
+}
+
+/// An account whose engine is `record`'s. Its sign-in start is left alone, as a test engine's is.
+pub fn installed(record: ic_client.engine.EngineRecord) needs { std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    account()
+    std.sys.Env.Test.set("IC_ENGINE_AUTOSTART", "0")
+    try { record.save()? } catch { e => fail ic.Fail { said: e.why.clone() } }
+}
+
+/// What the record says now.
+pub fn recorded() -> ic_client.engine.EngineRecord needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic_client.engine.EngineRecord.load() ?? fail ic.Fail { said: "there is no record" }
+}
+
+/// `wsl.exe -l`: every distro of the account, and those that run.
+pub fn distros(all: [str], running: [str]) needs { bounded.Script } {
+    bounded.Script.on("wsl.exe -l -q", bounded.said(as_wsl_prints(all)))
+    bounded.Script.on("wsl.exe -l --running -q", bounded.said(as_wsl_prints(running)))
+}
+
+/// What is asked before anything else of wsl.exe.
+const HAS_WSL: str = "wsl.exe --status"
+
+/// A PC without WSL, where every other command of wsl.exe opens a window over the person's work: a test that runs one
+/// anyway hears that it did.
+pub fn no_wsl() needs { bounded.Script } { bounded.Script.on(HAS_WSL, bounded.refused(50, "")) }
+
+/// Every command that ran, but for the asking whether there is a WSL.
+pub fn ran() -> Vec<str> needs { bounded.Script } {
+    let lines: Vec<str> = []
+    for line in bounded.Script.lines() { if line != HAS_WSL { lines.push(line.clone()) } }
+    lines
+}
+
+/// One name a line.
+priv fn as_wsl_prints(names: [str]) -> str {
+    let out = ""
+    for name in names { out.push("$name\r\n") }
+    out
+}
+
+/// `docker` finds the engine down this often, and then up.
+pub fn answers_after(times: u64) needs { bounded.Script } {
+    for _ in 0..times { bounded.Script.on("docker version", bounded.refused(1, "connection refused")) }
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+}
+
+/// The keeper's command line.
+pub const KEEPER: str = "wsl.exe -d intentic-engine -u root --exec /usr/local/bin/intentic-engine 2378"
+
+/// The keeper runs once it is started. A test that says more of [[KEEPER]] itself is heard before this.
+pub fn keeper_runs() needs { bounded.Script } {
+    bounded.Script.on_events("wsl.exe -d intentic-engine -u root --exec /usr/local/bin/intentic-engine", [])
+}
+
+/// Everything that was done to the engine so far, in order: one word or two for each command, or the command itself where
+/// it has none. What only looks whether the engine answers, or what its keeper wrote down, is left out.
+pub fn done() -> Vec<str> needs { bounded.Script } {
+    let out: Vec<str> = []
+    for line in bounded.Script.lines() { if named(line) is .Some(step) { out.push(step) } }
+    out
+}
+
+/// [[done]], one a line.
+pub fn story() -> str needs { bounded.Script } { std.text.join(done(), "\n") }
+
+priv fn named(line: str) -> Option<str> {
+    if line.starts_with("docker version ") || line == HAS_WSL { return .None }
+    if line == "wsl.exe --terminate intentic-engine" { return .Some("terminate") }
+    if line == KEEPER { return .Some("keeper") }
+    for verb in ["docker ps", "docker info"] { if line.starts_with("$verb ") { return .Some(verb.clone()) } }
+    let .Ok(inside) = try line.strip_prefix("wsl.exe -d intentic-engine -u root --exec ") else { return .Some(line.clone()) }
+    if inside.starts_with("cat /run/intentic-engine/") { return .None }
+    let .Ok(script) = try inside.strip_prefix("sh -c ") else { return .Some(inside.clone()) }
+    let known = [
+        (ic.engine.in_order.END_IN_ORDER, "end in order"),
+        (ic.engine.in_order.HAND_OVER, "hand over"),
+        (ic.engine.daemon.READ, "read the daemon"),
+        (ic.engine.daemon.INSTALL, "put engined in"),
+    ]
+    for (whole, word) in known { if script == whole { return .Some(word.clone()) } }
+    if (try script.strip_prefix("cat > '")) is .Ok(rest) {
+        let path = (try rest.split_once(".new'")).ok()
+        if path is .Some(parts) { return .Some("write ${parts.before}") }
+    }
+    if script.contains("WORK=/tmp/intentic-engine-update") { return .Some("replace docker") }
+    if script.contains("openssl genrsa") { return .Some("make certificates") }
+    .Some(inside.clone())
+}

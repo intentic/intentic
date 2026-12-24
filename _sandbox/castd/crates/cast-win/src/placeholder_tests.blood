@@ -1,0 +1,29 @@
+namespace cast.win.placeholder
+
+/// Draws one white pixel, its alpha gone, where the box begins.
+layer Painter.Dot: Painter {
+    fn draw(mut picture: [u8], w: u32, h: u32, text: [u16], layout: Layout) {
+        let at: u64 = (layout.box.top.to_u64() * w.to_u64() + layout.box.left.to_u64()) * 4
+        for i in at..at + 3 { picture[i] = 255 }
+        picture[at + 3] = 0
+    }
+}
+
+test "the words stand on one line where they fit, and wrap from the top third where they do not" {
+    let words: str = cast.win.session.Blocked.SecureDesktop.words()
+    let wide: Layout = layout(3840, 2160, words)
+    assert wide.size == 64 && wide.is_line == 0 && wide.box.top == 720 && wide.box.left == 384 && wide.box.right == 3456
+    let short: Layout = layout(1920, 1080, "The computer is locked")
+    assert short.size == 38 && short.is_line == 1 && short.box.top == 0 && short.box.bottom == 1080
+    assert layout(64, 64, "x").size == 14
+}
+
+test "the picture is dark grey and opaque everywhere" {
+    provide { Painter.Dot } {
+        let p: Vec<u8> = picture(20, 30, "aaaaaaaaaaaaaaaaaaaa")
+        assert p.len() == 2400 && p[0..4] == b"\x26\x22\x20\xff"
+        let at: u64 = (10 * 20 + 2) * 4
+        assert p[at..at + 8] == b"\xff\xff\xff\xff\x26\x22\x20\xff"
+        assert picture(0, 5, "a").is_empty()
+    }
+}

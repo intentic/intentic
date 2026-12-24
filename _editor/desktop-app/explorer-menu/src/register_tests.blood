@@ -1,0 +1,193 @@
+/// Every way a registration goes, on the Windows of fake_machine_tests.blood.
+namespace explorer_menu
+
+priv const RELEASED: str = "$INSTALLED\\intentic-explorer-menu.msix"
+priv const APP_FILE: str = "$INSTALLED\\intentic-desktop.exe"
+priv const FOLDER_URI: str = "file:///C:/Users/me/AppData/Local/Intentic/"
+priv const MADE: str = "C:\\Temp\\intentic-explorer-menu-42.msix"
+priv const MADE_URI: str = "file:///C:/Temp/intentic-explorer-menu-42.msix"
+
+priv fn registering(move world: World, quiet: bool) -> After fails { std.NotFound } {
+    outcome_of(move world, [(APP_FILE, "app")], .Register { quiet })?
+}
+
+/// The same with a package the release signed beside the DLL.
+priv fn registering_release(move world: World, quiet: bool) -> After fails { std.NotFound } {
+    outcome_of(move world, [(APP_FILE, "app"), (RELEASED, "package")], .Register { quiet })?
+}
+
+test "Windows 10 keeps the classic entry" {
+    let after = registering(World { build: "19045" }, false)?
+    assert after.said == "Windows build 19045 has the classic menu only; its registry entry stays"
+    assert !after.went_well
+    assert after.log == "0 job failed: Windows build 19045 has the classic menu only; its registry entry stays\n"
+    assert after.calls.len() == 0
+    assert registering(World { build: "22000" }, true)?.said != after.said
+}
+
+test "nothing is done when Windows will not say what it is or where this is" {
+    for unread in ["", "22631x", "-1"] {
+        assert registering(World { build: unread.clone() }, false)?.said == "could not read the Windows build number"
+    }
+    assert registering(World { dll: "" }, false)?.said == "could not tell which folder this DLL is in"
+    let bare = outcome_of(World {}, [], .Register { quiet: false })?
+    assert bare.said == "$APP_FILE is not there"
+    assert bare.calls.len() == 0
+}
+
+test "a release's own package registers without a prompt" {
+    let after = registering_release(World {}, true)?
+    assert after.said == "the release's signed package registered for $INSTALLED"
+    assert after.went_well
+    assert after.packages == [RELEASE_NAME]
+    assert after.calls == [
+        "name $RELEASED",
+        "add ${FOLDER_URI}intentic-explorer-menu.msix $FOLDER_URI",
+        "packages Intentic.ExplorerMenu",
+    ]
+}
+
+test "a release's package takes the place of this PC's own" {
+    let after = registering_release(World { packages: [local_package(INSTALLED), older_package()] }, true)?
+    assert after.went_well
+    assert after.packages == [RELEASE_NAME]
+}
+
+test "a release's package that will not register is no reason to go without the menu" {
+    let after = registering_release(World { refused: ["add"] }, false)?
+    assert after.said == "signed on this PC and registered for $INSTALLED (version ${version_of(TEMPLATE)})"
+    assert after.packages == [local_name()]
+    assert after.log == "0 register: the release's signed package failed, signing one here: add: refused\n0 job: ${after.said}\n"
+
+    let quiet = registering_release(World { refused: ["add"], packages: [local_package(INSTALLED)] }, true)?
+    assert quiet.said == "already registered (version ${version_of(TEMPLATE)}); nothing to do"
+}
+
+test "an update that did not change the manifest asks nothing" {
+    let after = registering(World { packages: [local_package(INSTALLED)] }, false)?
+    assert after.said == "already registered (version ${version_of(TEMPLATE)}); nothing to do"
+    assert after.went_well
+    assert after.calls == ["packages Intentic.ExplorerMenu"]
+}
+
+test "the same folder in another spelling is the same folder" {
+    for spelling in ["c:\\users\\ME\\appdata\\local\\intentic", "$INSTALLED\\", "C:/Users/me/AppData/Local/Intentic"] {
+        assert registering(World { packages: [local_package(spelling)] }, true)?.said.starts_with("already registered")
+    }
+}
+
+test "a quiet install never prompts" {
+    let none = registering(World {}, true)?
+    assert none.said == "signing here needs one admin prompt, and this install is quiet; the next interactive install asks"
+    assert !none.went_well
+    assert none.calls == ["packages Intentic.ExplorerMenu"]
+    for kept in [older_package(), local_package("D:\\elsewhere"), Registered { publisher: "CN=Someone", ..local_package(INSTALLED) }] {
+        let after = registering(World { packages: [kept.clone()] }, true)?
+        assert after.said == "kept the existing registration; this install is quiet, and replacing it needs one admin prompt"
+        assert after.went_well
+        assert after.calls == ["packages Intentic.ExplorerMenu"]
+    }
+}
+
+test "a package is signed here, trusted and registered, and its key is gone" {
+    let after = registering(World { packages: [older_package()] }, false)?
+    let version = version_of(TEMPLATE)
+    assert after.said == "signed on this PC and registered for $INSTALLED (version $version)"
+    assert after.went_well
+    assert after.packages == [local_name()]
+    assert after.trusted == [OUR_CERTIFICATE]
+    assert after.left.len() == 0
+    assert after.calls == [
+        "packages Intentic.ExplorerMenu",
+        "certificate CN=Intentic Explorer Menu Intentic-ExplorerMenu-42-0",
+        "write $MADE <Identity Publisher=\"CN=Intentic Explorer Menu\" Version=\"$version\" />",
+        "sign $MADE",
+        "elevate C:\\Windows\\System32\\rundll32.exe \"$INSTALLED\\intentic_explorer_menu.dll\",TrustSigner C:\\Temp\\intentic-explorer-menu-42.cer",
+        "trusted ",
+        "name $MADE",
+        "add $MADE_URI $FOLDER_URI",
+        "packages Intentic.ExplorerMenu",
+        "remove Intentic.ExplorerMenu_1.1.1.0_neutral__local",
+        "end",
+    ]
+}
+
+test "whatever goes wrong, the key goes, the files go, and the old registration stays" {
+    for step in ["certificate", "write", "sign", "elevate", "trusted", "name"] {
+        let after = registering(World { packages: [older_package()], refused: [step.clone()] }, false)?
+        assert after.said == "$step: refused"
+        assert !after.went_well
+        assert after.packages == ["Intentic.ExplorerMenu_1.1.1.0_neutral__local"]
+        assert after.calls[after.calls.len() - 1] == "end"
+        assert after.left.len() == 0
+    }
+}
+
+test "a key that will not go is worth a line" {
+    let after = registering(World { key_stays: true }, false)?
+    assert after.went_well
+    assert after.log.starts_with("0 could not delete the signing key\n")
+}
+
+test "what the person at the prompt answers" {
+    let declined = registering(World { prompt: .Declined }, false)?
+    assert declined.said == "the admin prompt was declined; the classic entry stays"
+    let failed = registering(World { prompt: .Fails }, false)?
+    assert failed.said == "the elevated step failed (1); its reason is in this log"
+    let vain = registering(World { prompt: .AcceptedInVain }, false)?
+    assert vain.said == "the elevated step finished, but the certificate is not in Trusted People"
+    for after in [declined, failed, vain] {
+        assert !after.went_well
+        assert after.packages.len() == 0
+        assert after.left.len() == 0
+    }
+}
+
+test "a package in conflict with its own earlier registration goes in after that one goes" {
+    let after = registering(World { packages: [local_package("D:\\elsewhere"), older_package()], refused: ["add"] }, false)?
+    assert after.went_well
+    assert after.packages == [local_name()]
+    assert after.calls[6..].to_vec() == [
+        "name $MADE",
+        "add $MADE_URI $FOLDER_URI",
+        "packages Intentic.ExplorerMenu",
+        "remove ${local_name()}",
+        "add $MADE_URI $FOLDER_URI",
+        "packages Intentic.ExplorerMenu",
+        "remove Intentic.ExplorerMenu_1.1.1.0_neutral__local",
+        "end",
+    ]
+
+    let refused = registering(World { packages: [older_package()], refused: ["add"] }, false)?
+    assert refused.said == "add: refused"
+    assert refused.packages == ["Intentic.ExplorerMenu_1.1.1.0_neutral__local"]
+}
+
+test "an uninstall removes every copy and leaves the certificate" {
+    let given = World { packages: [local_package(INSTALLED), release_package()], trusted: [OUR_CERTIFICATE] }
+    let after = outcome_of(move given, [], .Unregister)?
+    assert after.said == "2 package(s) removed"
+    assert after.went_well
+    assert after.packages.len() == 0
+    assert after.trusted == [OUR_CERTIFICATE]
+
+    assert outcome_of(World {}, [], .Unregister)?.said == "0 package(s) removed"
+    let stuck = outcome_of(World { packages: [local_package(INSTALLED)], refused: ["remove"] }, [], .Unregister)?
+    assert stuck.said == "remove: refused"
+    assert !stuck.went_well
+}
+
+test "a path as the URI Windows takes" {
+    assert file_uri("C:\\Users\\Zoë\\a b%#?+.msix") == "file:///C:/Users/Zo%C3%AB/a%20b%25%23%3F%2B.msix"
+    assert file_uri("C:\\") == "file:///C:/"
+    assert file_uri("\\\\server\\share") == "file://///server/share"
+}
+
+test "a folder is what is before the last separator, and a drive's root keeps its own" {
+    assert folder_of("C:\\a\\b.dll") == "C:\\a"
+    assert folder_of("C:/a/b.dll") == "C:/a"
+    assert folder_of("C:\\b.dll") == "C:\\"
+    assert folder_of("b.dll") == ""
+    assert inside("C:\\", "x") == "C:\\x"
+    assert inside("C:\\a", "x") == "C:\\a\\x"
+}

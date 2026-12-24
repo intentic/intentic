@@ -1,0 +1,44 @@
+/// Where sandboxes are carried from and to.
+namespace ic.engine.moves
+
+/// One of the PC's engines, or one of the two daemons that ours runs ([[ic.engine.daemon]]), which keep their containers
+/// apart as two engines do. The journal names either by its id.
+@derive(Copy, Eq, Show)
+enum Place {
+    DockerDesktop,
+    /// Our engine, whichever daemon it runs.
+    Intentic,
+    Dockerd,
+    Engined,
+}
+
+fn Place.of(kind: ic.engine.Kind) -> Place { if kind is .Intentic { .Intentic } else { .DockerDesktop } }
+
+fn Place.on(daemon: ic.engine.daemon.Daemon) -> Place { if daemon is .Dockerd { .Dockerd } else { .Engined } }
+
+fn Place.parse(id: str) -> Option<Place> {
+    for place in [Place.DockerDesktop, .Intentic, .Dockerd, .Engined] { if place.id() == id { return .Some(place) } }
+    .None
+}
+
+/// The daemon it is, of the two.
+fn Place.daemon(place: Place) -> Option<ic.engine.daemon.Daemon> {
+    match place { .Dockerd => .Some(.Dockerd), .Engined => .Some(.Engined), _ => .None }
+}
+
+/// The engine it is, for a move between engines.
+fn Place.engine(place: Place) -> Option<ic.engine.Kind> {
+    match place { .DockerDesktop => .Some(.DockerDesktop), .Intentic => .Some(.Intentic), _ => .None }
+}
+
+fn Place.id(place: Place) -> str {
+    if place.daemon() is .Some(daemon) { return daemon.id() }
+    let kind: ic.engine.Kind = if place is .Intentic { .Intentic } else { .DockerDesktop }
+    kind.id()
+}
+
+fn Place.name(place: Place) -> str {
+    if place.daemon() is .Some(daemon) { return daemon.id() }
+    let kind: ic.engine.Kind = if place is .Intentic { .Intentic } else { .DockerDesktop }
+    kind.name()
+}

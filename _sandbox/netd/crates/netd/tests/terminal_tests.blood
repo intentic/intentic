@@ -1,0 +1,377 @@
+/// Terminals as a browser meets them, against a real tmux on a private server: the replay, the pane's raw bytes, one control client
+/// that every viewer shares, the exits tmux gives, the refusals and revocations Node decides, a followed log.
+namespace netd_it.terminal
+
+priv const MS: u64 = netd.span.MILLISECOND
+/// What a snapshot begins with.
+priv const RESET: str = "\x1bc"
+priv const COLOURED: str = "printf 'h\\303\\251llo \\033[31mred\\033[0m\\n'\r"
+
+/// A netd that plans terminals as the query asks and finds this test's tmux. Answers with its place and the tmux.
+priv fn started(mut w: netd_it.World, name: str) -> (u64, str) needs { netd_it.kernel.Kernel, netd.state.All, std.sys.Clock, std.tasks.Tasks } fails { netd_it.Wrong } {
+    let (tmux, path): (str, str) = w.tmux(name)?
+    let of: u64 = w.serving("term-$name", [("PATH", path)])?
+    w.netds[of].plans = .AsAsked
+    (of, tmux)
+}
+
+priv fn open(mut w: netd_it.World, of: u64, query: str) -> reactor.Stream needs { reactor.System } fails { netd_it.Wrong } {
+    let socket: reactor.Stream = w.socket(w.netds[of].daemon, "/system/terminal?$query")?
+    if w.heard(socket).status() != 101 { fail netd_it.Wrong { what: "no terminal: ${w.heard(socket).status()}" } }
+    socket
+}
+
+priv fn shows(mut w: netd_it.World, socket: reactor.Stream, text: str) needs { reactor.System } fails { netd_it.Wrong } {
+    w.until("the bytes $text", { w => w.heard(socket).text().contains(text) })?
+}
+
+priv fn says(mut w: netd_it.World, socket: reactor.Stream, message: str) needs { reactor.System } fails { netd_it.Wrong } {
+    w.until("the message $message", { w => w.heard(socket).has_said(message) })?
+}
+
+/// Until the socket was closed, whatever it says before.
+priv fn ends(mut w: netd_it.World, socket: reactor.Stream) needs { reactor.System } fails { netd_it.Wrong } {
+    w.until("the end of the socket", { w => w.heard(socket).farewell is .Some(_) || w.heard(socket).over })?
+}
+
+priv fn tell(mut w: netd_it.World, socket: reactor.Stream, message: str) needs { reactor.System } fails { netd_it.Wrong } {
+    if !w.l.send(socket, .Text, message) { fail netd_it.Wrong { what: "the socket takes no more" } }
+}
+
+priv fn type_in(mut w: netd_it.World, socket: reactor.Stream, keys: str) needs { reactor.System } fails { netd_it.Wrong } {
+    tell(mut w, socket, "{\"type\":\"input\",\"data\":${jsonx.encode(keys)}}")?
+}
+
+priv fn grid(cols: u16, rows: u16) -> str { "{\"type\":\"grid\",\"cols\":$cols,\"rows\":$rows}" }
+
+priv fn size_of(session: str) -> Vec<str> { ["display-message", "-p", "-t", "=$session:", "#{pane_width}x#{pane_height}"] }
+
+test "an attach replays the pane then streams its bytes intact" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "replay")?
+        w.session(tmux, "replay", 80, 24)?
+        let socket: reactor.Stream = open(mut w, of, "plan=tmux&session=replay&cols=80&rows=24")?
+        shows(mut w, socket, RESET)?
+        shows(mut w, socket, "\x1b[?2004h")?
+        w.forget(socket)
+        type_in(mut w, socket, COLOURED)?
+        shows(mut w, socket, "h\u{e9}llo \x1b[31mred\x1b[0m")?
+    }
+}
+
+// tmux answers some of what a pane's program asks its terminal and forwards the raw query in the pane's bytes as well, so a socket names
+// the queries its tmux answers before any byte of the pane, and the editor leaves exactly those to tmux.
+test "a socket names the queries its tmux answers before any pane byte" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let said: str = ""
+        // A netd asks its tmux once, for `PATIENCE` at most. A machine too busy to answer in that time is asked again, by another netd.
+        for name in ["answers", "answers-2", "answers-3"] {
+            let begun: u64 = std.sys.Clock.now()
+            let (of, tmux): (u64, str) = started(mut w, name)?
+            w.session(tmux, name, 80, 24)?
+            let socket: reactor.Stream = open(mut w, of, "plan=tmux&session=$name&cols=80&rows=24")?
+            w.until("anything", { w => !w.heard(socket).order.is_empty() })?
+            assert w.heard(socket).order.starts_with("t")
+            said = w.heard(socket).texts[0].clone()
+            if said.starts_with("{\"type\":\"answers\"") || std.sys.Clock.now() - begun < netd.term.answers.PATIENCE { break }
+        }
+        assert said.starts_with("{\"type\":\"answers\",\"queries\":[")
+        // Every tmux answers device attributes and the cursor position; what else it answers depends on its release.
+        assert said.contains("\"da1\"") && said.contains("\"dsr:6\"")
+    }
+}
+
+/// What the messages of a deflating socket unpack to: each a length and one piece of a single stream. `None` when they do not.
+priv fn inflated(messages: Vec<std.bytes.Bytes>) -> Option<str> {
+    let (stream, told): (std.bytes.Bytes, u64) = (std.bytes.Bytes.new(), 0)
+    for message in messages {
+        if message.len() < 4 { return .None }
+        told += std.bytes.load_u32_be(message, 0).to_u64()
+        stream.push_bytes(message.view_range(4, message.len()))
+    }
+    // An empty last block, which a stream that goes on never has.
+    stream.push_bytes(b"\x03\x00")
+    let whole: Vec<u8> = (try std.compress.deflate.inflate_raw(stream, 1 << 20)).ok()?
+    if whole.len() == told { .Some(std.text.from_utf8_lossy(whole)) } else { .None }
+}
+
+// A browser that can inflate asks with `deflate=1`: it hears so before any byte of the pane, and every binary message after is one
+// length-prefixed piece of a single deflate stream that unpacks, message by message, to the same bytes a raw socket gets, in fewer.
+test "a socket that asks for deflate hears so first and its pane bytes inflate intact" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "deflate")?
+        w.session(tmux, "deflate", 80, 24)?
+        let socket: reactor.Stream = open(mut w, of, "plan=tmux&session=deflate&cols=80&rows=24&deflate=1")?
+        w.until("anything", { w => !w.heard(socket).order.is_empty() })?
+        assert w.heard(socket).order.starts_with("t") && w.heard(socket).texts[0] == "{\"type\":\"deflate\"}"
+        type_in(mut w, socket, COLOURED)?
+        w.until("the coloured line", { w => (inflated(w.heard(socket).messages) ?? "").contains("h\u{e9}llo \x1b[31mred\x1b[0m") })?
+        // After each message the stream so far unpacks to the lengths given so far.
+        let (messages, crossed): (Vec<std.bytes.Bytes>, u64) = ([], 0)
+        for message in w.heard(socket).messages {
+            messages.push(message.clone())
+            crossed += message.len()
+            assert inflated(messages) is .Some(_)
+        }
+        assert crossed < (inflated(messages) ?? "").len()
+    }
+}
+
+test "viewers of one session share one control client" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "shared")?
+        w.session(tmux, "shared", 80, 24)?
+        let sockets: Vec<reactor.Stream> = [open(mut w, of, "plan=tmux&session=shared")?, open(mut w, of, "plan=tmux&session=shared")?]
+        for socket in sockets { shows(mut w, socket, RESET)? }
+        let clients: Vec<str> = ["list-clients", "-t", "=shared"]
+        assert (netd_it.ran(tmux, clients) ?? "").split("\n").count({ _ => true }) == 1
+
+        type_in(mut w, sockets[1], "echo SHARED''-OUTPUT\r")?
+        for socket in sockets { shows(mut w, socket, "SHARED-OUTPUT")? }
+
+        // The last viewer leaving ends the client; the session itself lives on in tmux.
+        for socket in sockets { let _ = w.hang_up(socket) }
+        w.settles(tmux, clients, "")?
+        assert (netd_it.ran(tmux, ["list-sessions", "-F", "#{session_name}"]) ?? "").contains("shared")
+    }
+}
+
+test "a shared grid is announced to every viewer and expands when the smallest leaves" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "shared-grid")?
+        w.session(tmux, "shared-grid", 120, 40)?
+        let large: reactor.Stream = open(mut w, of, "plan=tmux&session=shared-grid&cols=120&rows=40")?
+        says(mut w, large, grid(120, 40))?
+        shows(mut w, large, RESET)?
+        w.forget(large)
+        let small: reactor.Stream = open(mut w, of, "plan=tmux&session=shared-grid&cols=80&rows=24")?
+        says(mut w, small, grid(80, 24))?
+        shows(mut w, small, RESET)?
+        says(mut w, large, grid(80, 24))?
+        // The announcement can reach the browser before tmux is done with the resize.
+        w.settles(tmux, size_of("shared-grid"), "80x24")?
+        w.forget(large)
+        w.l.close_with(small, 1000, "")
+        says(mut w, large, grid(120, 40))?
+        w.settles(tmux, size_of("shared-grid"), "120x40")?
+    }
+}
+
+// An editor's window whose panel sits docked at its default height (13 rows), hidden behind the window the person reads in, must not hold
+// the pane at 13 rows there: it says it is away, at the attach and later, and only a viewer that shows the pane bounds it.
+test "a viewer out of sight never bounds the grid until it shows the pane again" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "away-grid")?
+        w.session(tmux, "away-grid", 120, 33)?
+        let shown: reactor.Stream = open(mut w, of, "plan=tmux&session=away-grid&cols=120&rows=33")?
+        says(mut w, shown, grid(120, 33))?
+        shows(mut w, shown, RESET)?
+        w.forget(shown)
+        let hidden: reactor.Stream = open(mut w, of, "plan=tmux&session=away-grid&cols=120&rows=13&away=1")?
+        says(mut w, hidden, grid(120, 33))?
+        shows(mut w, hidden, RESET)?
+        // Nothing is announced to the reader: its grid never moved.
+        w.pass(300 * MS)?
+        assert !w.heard(shown).texts.any { text => text.contains("grid") }
+        w.settles(tmux, size_of("away-grid"), "120x33")?
+
+        // Shown, the hidden window bounds the pane like any other; away again, it lets go.
+        tell(mut w, hidden, "{\"type\":\"resize\",\"cols\":120,\"rows\":13}")?
+        says(mut w, shown, grid(120, 13))?
+        w.settles(tmux, size_of("away-grid"), "120x13")?
+        w.forget(shown)
+        tell(mut w, hidden, "{\"type\":\"away\"}")?
+        says(mut w, shown, grid(120, 33))?
+        w.settles(tmux, size_of("away-grid"), "120x33")?
+    }
+}
+
+test "a resize reaches the pane" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "resize")?
+        w.session(tmux, "resize", 80, 24)?
+        let socket: reactor.Stream = open(mut w, of, "plan=tmux&session=resize&cols=100&rows=30")?
+        shows(mut w, socket, RESET)?
+        assert netd_it.ran(tmux, size_of("resize")) == .Some("100x30")
+        tell(mut w, socket, "{\"type\":\"resize\",\"cols\":120,\"rows\":40}")?
+        w.settles(tmux, size_of("resize"), "120x40")?
+    }
+}
+
+test "tmux ending the session or refusing the attach is an exit with its words" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "exits")?
+        w.session(tmux, "doomed", 80, 24)?
+        let missing: reactor.Stream = open(mut w, of, "plan=tmux&session=nowhere")?
+        ends(mut w, missing)?
+        let last: str = w.heard(missing).texts[w.heard(missing).texts.len() - 1].clone()
+        assert last.starts_with("{\"type\":\"exit\",") && last.contains("can't find session") && w.heard(missing).bytes.is_empty()
+
+        let doomed: reactor.Stream = open(mut w, of, "plan=tmux&session=doomed")?
+        shows(mut w, doomed, RESET)?
+        let _ = netd_it.ran(tmux, ["kill-session", "-t", "=doomed"])
+        ends(mut w, doomed)?
+        assert w.heard(doomed).texts[w.heard(doomed).texts.len() - 1].starts_with("{\"type\":\"exit\",\"code\":0")
+    }
+}
+
+test "Node refuses, ends and revokes what it decides" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "revoke")?
+        w.session(tmux, "kept", 80, 24)?
+        let refused: reactor.Stream = open(mut w, of, "plan=refuse")?
+        ends(mut w, refused)?
+        assert w.heard(refused).farewell == .Some((1008, "unauthorized"))
+        let over: reactor.Stream = open(mut w, of, "plan=exit")?
+        ends(mut w, over)?
+        assert w.heard(over).texts == ["{\"type\":\"exit\",\"code\":0,\"reason\":\"no such service\"}"]
+
+        let theirs: reactor.Stream = open(mut w, of, "plan=tmux&session=kept&member=gone@example.com")?
+        let mine: reactor.Stream = open(mut w, of, "plan=tmux&session=kept&member=kept@example.com")?
+        for socket in [theirs, mine] { shows(mut w, socket, RESET)? }
+        w.tell(of, .Revoke { member: .Some("gone@example.com") })?
+        ends(mut w, theirs)?
+        assert w.heard(theirs).farewell == .Some((1008, "authorization revoked"))
+        // The other member's socket still answers.
+        w.forget(mine)
+        tell(mut w, mine, "{\"type\":\"ping\"}")?
+        w.until("an answer", { w => !w.heard(mine).texts.is_empty() })?
+        assert w.heard(mine).texts == ["{\"type\":\"pong\"}"]
+    }
+}
+
+test "a service's log is followed from its first line as a terminal draws it" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, _): (u64, str) = started(mut w, "log")?
+        let log: str = "${w.netds[of].dir}/service.log"
+        std.sys.Fs.write(log, std.bytes.of_str("first\nsecond\n"))?
+        let socket: reactor.Stream = open(mut w, of, "plan=tail&path=$log")?
+        shows(mut w, socket, "second\r\n")?
+        assert w.heard(socket).text() == "first\r\nsecond\r\n"
+        w.forget(socket)
+        assert netd_it.ran("sh", ["-c", "echo third >> $log"]) is .Some(_)
+        shows(mut w, socket, "third\r\n")?
+        assert w.heard(socket).text() == "third\r\n"
+    }
+}
+
+/// The rows of a screen, each without the spaces it ends with, and as many as there are to be.
+priv fn rows_of(text: str, most: u64) -> Vec<str> {
+    let rows: Vec<str> = text.split("\n").map { row => std.text.trim_end(row).clone() }
+    rows.truncate(most)
+    while rows.len() < most { rows.push("") }
+    rows
+}
+
+test "a replay puts the pane's rows and cursor on an empty terminal" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "exact")?
+        w.session(tmux, "exact", 40, 8)?
+        let typing: reactor.Stream = open(mut w, of, "plan=tmux&session=exact&cols=40&rows=8")?
+        shows(mut w, typing, RESET)?
+        // Twelve 58-column lines through a 40-column pane: each wraps onto two rows, and most scroll into history.
+        type_in(mut w, typing, "for i in $$(seq 1 12); do printf 'line-%02d-%s\\n' $$i xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; done\r")?
+        shows(mut w, typing, "line-12-")?
+        w.pass(500 * MS)?
+
+        // A second viewer is handed the snapshot: fed to an empty terminal of the pane's size, it must draw the pane.
+        let joining: reactor.Stream = open(mut w, of, "plan=tmux&session=exact&cols=40&rows=8")?
+        shows(mut w, joining, "line-12-")?
+        w.pass(500 * MS)?
+        let terminal: vt100.Terminal = vt100.Terminal.new(8, 40, 1000)
+        terminal.write(w.heard(joining).bytes)
+        // `-J`: a line that wrapped is one line, as it is in what the terminal says it shows.
+        assert rows_of(terminal.screen.contents(), 8) == rows_of(netd_it.ran(tmux, ["capture-pane", "-p", "-J", "-t", "=exact:"]) ?? "", 8)
+        let at: vt100.Pos = terminal.screen.cursor()
+        assert netd_it.ran(tmux, ["display-message", "-p", "-t", "=exact:", "#{cursor_y} #{cursor_x}"]) == .Some("${at.row} ${at.col}")
+        // The history went under the screen, oldest first: the first line is in the scrollback, not lost.
+        assert terminal.screen.history_contents().contains("line-01-")
+    }
+}
+
+test "a tab follows its own session's windows and no other session's" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "follow")?
+        w.session(tmux, "follow", 80, 6)?
+        w.session(tmux, "elsewhere", 80, 6)?
+        let socket: reactor.Stream = open(mut w, of, "plan=tmux&session=follow")?
+        shows(mut w, socket, RESET)?
+        type_in(mut w, socket, "echo FIRST''-WINDOW\r")?
+        shows(mut w, socket, "FIRST-WINDOW")?
+        w.pass(300 * MS)?
+        w.forget(socket)
+
+        // tmux tells every control client when any session changes window; another session's is not this tab's.
+        let _ = netd_it.ran(tmux, ["new-window", "-t", "=elsewhere:", "-n", "run", "sh", "-c", "echo STRANGERS-WINDOW; sleep 30"])
+        w.pass(1500 * MS)?
+        assert w.heard(socket).bytes.is_empty()
+
+        // A job that opens its next command as a window in this session is drawn, and closing it returns the first.
+        let _ = netd_it.ran(tmux, ["new-window", "-t", "=follow:", "-n", "run", "sh", "-c", "echo SECOND''-WINDOW; sleep 30"])
+        shows(mut w, socket, "SECOND-WINDOW")?
+        assert w.heard(socket).text().contains(RESET)
+        w.forget(socket)
+        let _ = netd_it.ran(tmux, ["kill-window", "-t", "=follow:run"])
+        shows(mut w, socket, "FIRST-WINDOW")?
+    }
+}
+
+/// How many sockets a process has open. Its pipes come and go with the programs it runs.
+priv fn open_sockets(pid: i32) -> u64 needs { std.sys.Fs } {
+    let count: u64 = 0
+    for entry in (try std.sys.Fs.list("/proc/$pid/fd")).ok() ?? [] {
+        if ((try std.sys.Fs.read_link("/proc/$pid/fd/${entry.name}")).ok() ?? "").starts_with("socket:") { count += 1 }
+    }
+    count
+}
+
+// A browser that stops reading holds its own output up and nobody else's, and a revocation closes its socket all the same, though its
+// goodbye can never be read.
+test "a revocation ends endless output to a browser that never reads, and no other viewer waited for it" {
+    provide { std.sys.Host, reactor.Native, quic.Native, awslc.Native, awslc.tls.Native, netd.native.Native, std.tasks.PoolTasks, std.Log.Null, netd_it.kernel.Kernel } {
+        let w: netd_it.World = netd_it.World.open()?
+        defer { let _ = w.close() }
+        let (of, tmux): (u64, str) = started(mut w, "endless")?
+        w.session(tmux, "endless", 80, 24)?
+        let reading: reactor.Stream = open(mut w, of, "plan=tmux&session=endless&member=kept@example.com")?
+        shows(mut w, reading, RESET)?
+        let before: u64 = open_sockets(w.netds[of].pid)
+        let stuck: reactor.Stream = open(mut w, of, "plan=tmux&session=endless&member=gone@example.com")?
+        assert open_sockets(w.netds[of].pid) == before + 1
+        w.l.hold(stuck, true)
+        type_in(mut w, reading, "while :; do echo ENDLESS-OUTPUT-OF-A-PANE; done\r")?
+        for _ in 0..4 {
+            w.pass(250 * MS)?
+            w.forget(reading)
+            shows(mut w, reading, "ENDLESS-OUTPUT-OF-A-PANE")?
+        }
+        w.tell(of, .Revoke { member: .Some("gone@example.com") })?
+        w.until("the end of the socket nobody reads", { w => open_sockets(w.netds[of].pid) == before })?
+        w.forget(reading)
+        shows(mut w, reading, "ENDLESS-OUTPUT-OF-A-PANE")?
+    }
+}

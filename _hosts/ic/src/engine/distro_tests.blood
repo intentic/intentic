@@ -1,0 +1,188 @@
+namespace ic.engine.distro
+
+test "a word of a script stays one word" {
+    assert quoted("/mnt/c/Users/O'Brien") == r"'/mnt/c/Users/O'\''Brien'"
+    assert quoted("$$(reboot)") == "'$$(reboot)'"
+}
+
+test "a file goes into the distro beside the old one, and over it" {
+    provide { ic.fake.Device } {
+        bounded.Script.on("wsl.exe", bounded.said(""))
+        write("intentic-engine", "/etc/x", "words")?
+        let ran = bounded.Script.ran()
+        assert ran[0].cmd.line()
+            == "wsl.exe -d intentic-engine -u root --exec sh -c cat > '/etc/x.new' && chmod 755 '/etc/x.new' && mv -f '/etc/x.new' '/etc/x'"
+        assert ran[0].cmd.input == b"words".to_vec()
+    }
+}
+
+test "a write that fails says why, and one that hangs ends" {
+    provide { ic.fake.Device } {
+        bounded.Script.on("wsl.exe", bounded.refused(1, "read-only file system\n"))
+        bounded.Script.on("wsl.exe", bounded.hung())
+        assert (try write("d", "/etc/x", "")).err() == .Some(ic.Fail { said: "read-only file system" })
+        assert (try write("d", "/etc/x", "")).err() == .Some(ic.Fail { said: "writing into d did not finish" })
+    }
+}
+
+test "a file comes out of the distro at the second try, for its owner only" {
+    provide { ic.fake.Device } {
+        ic.engine.fake.put("/tls/old", b"")?
+        bounded.Script.on("wsl.exe -d d -u root --exec cat /etc/key.pem", bounded.refused(1, ""))
+        bounded.Script.on("wsl.exe -d d -u root --exec cat /etc/key.pem", bounded.said("the key"))
+        copy_out("d", "/etc/key.pem", "/tls/key.pem")?
+        assert ic.files.text("/tls/key.pem") == .Some("the key")
+        assert bounded.Script.lines().len() == 2
+    }
+}
+
+test "a file that does not come out leaves the one that is there" {
+    provide { ic.fake.Device } {
+        ic.engine.fake.put("/tls/key.pem", b"old")?
+        bounded.Script.on("wsl.exe", bounded.refused(1, ""))
+        assert (try copy_out("d", "/etc/key.pem", "/tls/key.pem")).err()
+            == .Some(ic.Fail { said: "copying /etc/key.pem out of d failed (wsl exited 1)." })
+        assert ic.files.text("/tls/key.pem") == .Some("old")
+    }
+}
+
+test "an import registers the distro once, from the tarball in the cache" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        ic.engine.fake.distros(["Ubuntu"], [])
+        bounded.Script.on("reg", bounded.said(""))
+        bounded.Script.on("wsl.exe --import", bounded.said(""))
+        let store = ic.engine.paths.wsl_store_for("intentic-engine") ?? ""
+        let tarball = ic.files.join(ic.engine.paths.cache_dir() ?? "", ic.engine.pins.TARBALL_NAME)
+        assert (try import("intentic-engine")).err()
+            == .Some(ic.Fail { said: "engine tarball missing at $tarball; run ic engine fetch first." })
+        ic.engine.fake.put(tarball, b"rootfs")?
+        import("intentic-engine")?
+        let asked = bounded.Script.lines().filter({ line => line.starts_with("wsl.exe --import") })
+        assert std.text.join(asked, "\n") == "wsl.exe --import intentic-engine $store $tarball --version 2"
+        ic.engine.fake.distros(["Ubuntu", "intentic-engine"], [])
+        ic.engine.fake.distros(["Ubuntu", "intentic-engine"], [])
+        import("intentic-engine")?
+        assert bounded.Script.lines().filter({ line => line.starts_with("wsl.exe --import") }).len() == 1
+    }
+}
+
+test "an import that fails says what wsl said" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.engine.fake.account()
+        ic.engine.fake.distros([], [])
+        bounded.Script.on("reg", bounded.said(""))
+        bounded.Script.on("wsl.exe --import", bounded.refused(1, "There is not enough space on the disk."))
+        ic.engine.fake.put(ic.files.join(ic.engine.paths.cache_dir() ?? "", ic.engine.pins.TARBALL_NAME), b"rootfs")?
+        assert (try import("intentic-engine")).err()
+            == .Some(ic.Fail { said: "There is not enough space on the disk." })
+    }
+}
+
+/// The engine's disk, in front of a WSL that knows another distro alone.
+priv fn forgotten() -> str needs { bounded.Script, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.account()
+    ic.engine.fake.distros(["Ubuntu"], [])
+    bounded.Script.on("reg", bounded.said(""))
+    bounded.Script.on("wsl.exe", bounded.said(""))
+    let disk = disk_of("intentic-engine") ?? ""
+    ic.engine.fake.put(disk, b"disk")?
+    disk
+}
+
+/// What wsl.exe was told, but for the questions it answers about itself.
+priv fn told() -> Vec<str> needs { bounded.Script } {
+    ic.engine.fake.ran().filter({ line => line.starts_with("wsl.exe -") && !line.starts_with("wsl.exe -l") })
+}
+
+test "a disk wsl has forgotten is taken back with what is in it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let disk = forgotten()?
+        assert forgotten_disk("intentic-engine") == .Some(disk.clone())
+        recover("intentic-engine")?
+        let lines = told()
+        assert lines.len() == 2
+        assert lines[0] == "wsl.exe --import-in-place intentic-engine $disk"
+        assert lines[1].starts_with("wsl.exe -d intentic-engine -u root --exec sh -c for made in /etc/intentic-engine/tls/* ")
+        assert ic.files.exists(disk)
+    }
+}
+
+test "a disk that was still being unpacked makes room for the import" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let _disk = forgotten()?
+        bounded.Script.on("wsl.exe -d intentic-engine", bounded.refused(3, ""))
+        recover("intentic-engine")?
+        assert told()[2] == "wsl.exe --unregister intentic-engine"
+    }
+}
+
+test "a disk nobody can read stays, and the person hears what gets them further" {
+    for (asked, ran, says) in [
+        ("wsl.exe --import-in-place", bounded.refused(1, "The disk is corrupt."), "did not take its disk back"),
+        ("wsl.exe -d intentic-engine", bounded.refused(127, "sh: not found"), "nothing in it runs: sh: not found"),
+    ] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let disk = forgotten()?
+            bounded.Script.on(asked, ran.clone())
+            let .Err(e) = try recover("intentic-engine") else { fail ic.Fail { said: "it went on" } }
+            assert e.said.contains(says) && e.said.contains(disk) && e.said.contains("ic engine remove --yes")
+            assert ic.files.exists(disk) && !told().any({ line => line.contains("--unregister") })
+        }
+    }
+}
+
+test "nothing is taken back where nothing was forgotten" {
+    // No disk, or a distro WSL lists.
+    for listed in [["Ubuntu"], ["Intentic-Engine"]] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ic.engine.fake.account()
+            ic.engine.fake.distros(listed, [])
+            if listed != ["Ubuntu"] { ic.engine.fake.put(disk_of("intentic-engine") ?? "", b"disk")? }
+            recover("intentic-engine")?
+            assert told().len() == 0
+        }
+    }
+}
+
+test "the disk of a distro wsl had forgotten goes with it, and no other" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let disk = forgotten()?
+        bounded.Script.on("wsl.exe --unregister", bounded.refused(1, "WSL is busy"))
+        bounded.Script.on("wsl.exe --unregister", bounded.refused(1, "Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND"))
+        assert (try unregister("intentic-engine")).err() == .Some(ic.Fail { said: "WSL is busy" })
+        assert ic.files.exists(disk)
+        unregister("intentic-engine")?
+        assert !ic.files.exists(disk)
+        // Again, with no disk either.
+        unregister("intentic-engine")?
+    }
+}
+
+test "only a stopped distros disk is made dense" {
+    provide { ic.fake.Device } {
+        ic.engine.fake.distros(["intentic-engine"], ["intentic-engine"])
+        make_dense("intentic-engine")?
+        assert ic.engine.fake.ran() == ["wsl.exe -l --running -q"]
+        // `wsl.exe` prints what is wrong on standard output too.
+        bounded.Script.on("wsl.exe --manage", bounded.Captured { code: .Some(1), stdout: "The disk is in use.\n" })
+        assert (try make_dense("other")).err() == .Some(ic.Fail { said: "The disk is in use." })
+    }
+}
+
+test "a distro that does not run is stopped" {
+    // wsl.exe writes its own errors on standard output.
+    for (said, stops) in [
+        ("The distribution is not running.", true),
+        ("Es gibt keine Verteilung.\r\nFehlercode: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\r\n", true),
+        ("Catastrophic failure\r\n", false),
+    ] {
+        provide { ic.fake.Device } {
+            ic.engine.fake.account()
+            bounded.Script.on("wsl.exe --terminate intentic-engine", bounded.Captured { code: .Some(1), stdout: said.clone() })
+            let stopped = try terminate()
+            assert stopped.is_ok() == stops
+            if stopped is .Err(e) { assert e.said == "Catastrophic failure" }
+        }
+    }
+}

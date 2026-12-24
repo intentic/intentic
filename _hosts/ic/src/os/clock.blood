@@ -1,0 +1,114 @@
+/// `ic os clock`: THE TIME ZONE. The clock itself is set from the network and nobody sets it by hand; the zone it is
+/// shown in is the owner's to say, since the installer gives every machine UTC. systemd's timedated keeps it, as the
+/// /etc/localtime link every program reads, and the image's polkit rule lets the `intentic` user change the zone and
+/// nothing else of the clock (rules.d/50-intentic.rules). A running program that watches that link follows at once.
+/// Either edition: a server's logs and timers read it too. On Intentic OS's own system the base keeps the zone and the
+/// clock ([[ic.os.base]]), and ic reads the zones it has out of the image's database.
+///
+/// The link is in /etc, so an OS rollback goes back to the zone of the image it goes back to, as the keyboard layout does.
+namespace ic.os.clock
+
+/// timedated answers from memory; a set rewrites one link.
+const TIMEDATECTL_LIMIT: std.time.Duration = std.time.seconds(20)
+
+/// What a machine shows its time in until someone chooses.
+const DEFAULT_ZONE: str = "UTC"
+
+/// What timedated says where there is no link: two letters round a slash, so a zone's name by its shape alone.
+const NO_ZONE: str = "n/a"
+
+/// A tz database name as ic takes it, in the contract's own words (`IntenticOsTimeZoneSchema`): up to three parts of
+/// letters, digits, `_`, `+` and `-`, the first beginning with a letter, so never a flag or a path.
+fn valid_zone(zone: str) -> bool {
+    let parts = zone.split("/")
+    parts.len() <= 3 && zone.len() > 0 && std.text.is_ascii_alpha(zone.byte(0)) && parts.all({ part => is_part(part) })
+}
+
+priv fn is_part(part: str) -> bool {
+    if part.len() == 0 || part.len() > 32 || !std.text.is_ascii_alnum(part.byte(0)) { return false }
+    for i in 0..part.len() {
+        let b = part.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '_' || b == '+' || b == '-') { return false }
+    }
+    true
+}
+
+/// The value `timedatectl show` gave a property: `Timezone=Europe/Warsaw`, `NTPSynchronized=yes`, in either order.
+priv fn property(said: str, name: str) -> Option<str> {
+    for line in said.lines() {
+        if (try line.trim().strip_prefix("$name=")) is .Ok(value) { return .Some(value) }
+    }
+    .None
+}
+
+fn status_value(said: str) -> std.json.Value {
+    let zone = property(said, "Timezone") ?? DEFAULT_ZONE
+    if zone == NO_ZONE || !valid_zone(zone) { zone = DEFAULT_ZONE }
+    ic.json.object([
+        ("synced", ic.json.bool(property(said, "NTPSynchronized") == .Some("yes"))),
+        ("timezone", ic.json.str(zone)),
+    ])
+}
+
+/// The zones `timedatectl list-timezones` printed, one a line, in its order.
+fn zones(said: str) -> Vec<str> { [line.trim() for line in said.lines() if valid_zone(line.trim())] }
+
+/// A zone's city, as a person writes it: `Buenos Aires` of `America/Argentina/Buenos_Aires`.
+fn city(zone: str) -> str {
+    let parts = zone.split("/")
+    parts[parts.len() - 1].replace("_", " ")
+}
+
+priv fn timedatectl(args: [str]) -> str needs { bounded.Programs } fails { ic.Fail } {
+    ic.os.tool.capture("timedatectl", args, TIMEDATECTL_LIMIT)?
+}
+
+priv fn read_zones() -> Vec<str> needs { bounded.Programs, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if ic.os.base.here() {
+        let file = ic.os.Paths.here().at("/usr/share/zoneinfo/tzdata.zi")
+        return match ic.files.read(file) {
+            .Text { text } => zones(std.text.join(ic.os.base.zone_names(text), "\n")),
+            .Absent => fail ic.Fail { said: "$file cannot be read: ${bounded.words(.NotFound)}" },
+            .Unreadable { why } => fail ic.Fail { said: "$file cannot be read: $why" },
+        }
+    }
+    zones(timedatectl(["list-timezones", "--no-pager"])?)
+}
+
+/// `ic os clock status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let status = if ic.os.base.here() {
+        ic.os.base.clock()
+    } else {
+        status_value(timedatectl(["show", "--property=Timezone", "--property=NTPSynchronized"])?)
+    }
+    if json { return ic.os.emit_json(status) }
+    ic.ui.Screen.done("The time zone is ${ic.json.text(status, "/timezone") ?? DEFAULT_ZONE}.")
+    if ic.json.flag(status, "/synced") != .Some(true) {
+        ic.ui.Screen.quiet("The clock is not set from the network right now.")
+    }
+}
+
+/// `ic os clock zones [--json]`.
+pub fn list(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let zones = read_zones()?
+    if json { return ic.os.emit_json(ic.json.object([("zones", ic.json.strings(zones))])) }
+    ic.ui.Screen.report("Time zones", .None)
+    ic.ui.Screen.fields([(zone.clone(), city(zone)) for zone in zones])
+}
+
+/// `ic os clock set-timezone <zone>`: one of the zones this machine knows, from now on.
+pub fn set_timezone(zone: str) needs { ic.Device } fails { ic.Fail } {
+    if !valid_zone(zone) || !read_zones()?.contains(zone) {
+        let headline = "There is no time zone called ${ic.sandbox.backup_repo.quoted(zone)}."
+        fail ic.Fail { said: ic.ui.explain(headline, .None, .Some("ic os clock zones")) }
+    }
+    if ic.os.base.here() {
+        ic.os.base.tell(.TimeZone { name: zone.clone() }, TIMEDATECTL_LIMIT)?
+    } else {
+        let _ = timedatectl(["--no-ask-password", "set-timezone", "$zone"])?
+    }
+    ic.ui.Screen.done("The time is shown in $zone now.")
+}

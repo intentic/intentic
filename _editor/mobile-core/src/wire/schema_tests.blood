@@ -1,0 +1,130 @@
+/// JSON Schema (draft 2020-12), as far as the contract's schemas go: what zod writes. `format` says what a text is for and
+/// refuses nothing.
+namespace mobile.wire
+
+priv fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    if a.as_f64() is .Some(x) { return b.as_f64() == .Some(x) }
+    jsonx.encode<std.json.Value>(a) == jsonx.encode<std.json.Value>(b)
+}
+
+priv fn is_type(v: std.json.Value, name: str) -> bool {
+    match name {
+        "null" => v.is_null(),
+        "boolean" => v.is_bool(),
+        "string" => v.is_str(),
+        "array" => v.is_array(),
+        "object" => v.is_object(),
+        "number" => v.is_number(),
+        "integer" => if v.as_f64() is .Some(x) { x == x.floor() } else { false },
+        _ => false,
+    }
+}
+
+/// The schema `#/a/b` names in `root`.
+priv fn referred(root: std.json.Value, path: str) -> Option<view std.json.Value> {
+    let at: view std.json.Value = root
+    let parts: Vec<str> = path.split("/")
+    for i in 1..parts.len() {
+        if at.get_view(parts[i]) is .Some(next) { at = next } else { return .None }
+    }
+    .Some(at)
+}
+
+priv fn matches(pattern: str, text: str) -> bool needs { mobile.syntax.Onig } {
+    let regex: u64 = mobile.syntax.Onig.compile(pattern)
+    assert regex != 0
+    let groups: [i32; 2] = [0; 2]
+    let found: bool = mobile.syntax.Onig.search(regex, text, 0, mut groups) > 0
+    mobile.syntax.Onig.free(regex)
+    found
+}
+
+/// How many of the schemas in `list` the value fits.
+priv fn fitting(root: std.json.Value, list: std.json.Value, v: std.json.Value) -> u64 needs { mobile.syntax.Onig } {
+    let n: u64 = 0
+    for i in 0..list.len() {
+        let wrong: Vec<str> = []
+        if list.at_view(i) is .Some(schema) { holds(root, schema, v, "", mut wrong) }
+        if wrong.is_empty() { n += 1 }
+    }
+    n
+}
+
+/// The value's texts and numbers against the bounds of its own kind.
+priv fn bounded(schema: std.json.Value, v: std.json.Value, at: str, mut wrong: Vec<str>) needs { mobile.syntax.Onig } {
+    if v.as_str_view() is .Some(text) {
+        let n: f64 = 0.0
+        for _ in text.chars() { n += 1.0 }
+        if number_in(schema, "minLength") is .Some(least) && n < least { wrong.push("$at is shorter than $least") }
+        if number_in(schema, "maxLength") is .Some(most) && n > most { wrong.push("$at is longer than $most") }
+        if text_in(schema, "pattern") is .Some(pattern) && !matches(pattern.to_owned(), text.to_owned()) { wrong.push("$at is not $pattern") }
+    }
+    if v.as_f64() is .Some(x) {
+        if number_in(schema, "minimum") is .Some(least) && x < least { wrong.push("$at is under $least") }
+        if number_in(schema, "maximum") is .Some(most) && x > most { wrong.push("$at is over $most") }
+        if number_in(schema, "exclusiveMinimum") is .Some(least) && x <= least { wrong.push("$at is not over $least") }
+        if number_in(schema, "exclusiveMaximum") is .Some(most) && x >= most { wrong.push("$at is not under $most") }
+    }
+}
+
+priv fn list_holds(root: std.json.Value, schema: std.json.Value, v: std.json.Value, at: str, mut wrong: Vec<str>) needs { mobile.syntax.Onig } {
+    let n: f64 = v.len().to_f64()
+    if number_in(schema, "minItems") is .Some(least) && n < least { wrong.push("$at has under $least items") }
+    if number_in(schema, "maxItems") is .Some(most) && n > most { wrong.push("$at has over $most items") }
+    let first: u64 = 0
+    if schema.get_view("prefixItems") is .Some(ahead) {
+        first = ahead.len()
+        for i in 0..first { if ahead.at_view(i) is .Some(one) && v.at_view(i) is .Some(item) { holds(root, one, item, "$at/$i", mut wrong) } }
+    }
+    let .Some(items) = schema.get_view("items") else { return }
+    for i in first..v.len() { if v.at_view(i) is .Some(item) { holds(root, items, item, "$at/$i", mut wrong) } }
+}
+
+priv fn object_holds(root: std.json.Value, schema: std.json.Value, v: std.json.Value, at: str, mut wrong: Vec<str>) needs { mobile.syntax.Onig } {
+    // Better Auth tags a field `.meta({ required: true })`, which zod copies into the schema as a `required` that is not a
+    // list; the field is in its object's own list already.
+    if schema.get_view("required") is .Some(required) {
+        for i in 0..required.len() {
+            if required.at_view(i) is .Some(key) && key.as_str_view() is .Some(key) && v.get_view(key) is .None { wrong.push("$at lacks $key") }
+        }
+    }
+    let .Object { keys, .. } = v else { return }
+    for i in 0..keys.len() {
+        let key: view str = keys[i]
+        let .Some(field) = v.get_view(key) else { continue }
+        if schema.get_view("propertyNames") is .Some(names) { holds(root, names, .Str(key.to_owned()), "$at/$key's name", mut wrong) }
+        if schema.get_view("properties") is .Some(known) && known.get_view(key) is .Some(one) {
+            holds(root, one, field, "$at/$key", mut wrong)
+        } else if schema.get_view("additionalProperties") is .Some(rest) {
+            holds(root, rest, field, "$at/$key", mut wrong)
+        }
+    }
+}
+
+/// Adds to `wrong` everything `v`, at `at` of the whole, breaks of `schema`, which stands in `root`.
+fn holds(root: std.json.Value, schema: std.json.Value, v: std.json.Value, at: str, mut wrong: Vec<str>) needs { mobile.syntax.Onig } {
+    if schema.as_bool() is .Some(any) {
+        if !any { wrong.push("$at is not a field of it") }
+        return
+    }
+    if text_in(schema, "$$ref") is .Some(path) {
+        if referred(root, path) is .Some(one) { holds(root, one, v, at, mut wrong) } else { wrong.push("there is no $path") }
+    }
+    if schema.get_view("type") is .Some(kind) {
+        let one: bool = if kind.as_str_view() is .Some(name) { is_type(v, name) } else { false }
+        for i in 0..kind.len() { if kind.at_view(i) is .Some(k) && k.as_str_view() is .Some(name) && is_type(v, name) { one = true } }
+        if !one { wrong.push("$at is not a ${jsonx.encode<std.json.Value>(kind)}") }
+    }
+    if schema.get_view("const") is .Some(only) && !same(only, v) { wrong.push("$at is not ${jsonx.encode<std.json.Value>(only)}") }
+    if schema.get_view("enum") is .Some(all) {
+        let one: bool = false
+        for i in 0..all.len() { if all.at_view(i) is .Some(each) && same(each, v) { one = true } }
+        if !one { wrong.push("$at is none of ${jsonx.encode<std.json.Value>(all)}") }
+    }
+    if schema.get_view("anyOf") is .Some(list) && fitting(root, list, v) == 0 { wrong.push("$at fits none of its forms") }
+    if schema.get_view("oneOf") is .Some(list) && fitting(root, list, v) != 1 { wrong.push("$at does not fit one of its forms") }
+    if schema.get_view("allOf") is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(one) { holds(root, one, v, at, mut wrong) } } }
+    bounded(schema, v, at, mut wrong)
+    if v.is_array() { list_holds(root, schema, v, at, mut wrong) }
+    if v.is_object() { object_holds(root, schema, v, at, mut wrong) }
+}

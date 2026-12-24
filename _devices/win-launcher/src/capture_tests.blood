@@ -1,0 +1,82 @@
+namespace launcher
+
+/// Why these words are refused as a screen ask, or "" when they are one.
+priv fn refused_screen_ask(parts: [str]) -> str {
+    try {
+        let _ = ScreenAsk.parse(words(parts))?
+        ""
+    } catch {
+        Refused { why } => why
+    }
+}
+
+/// The file and the region of a `--capture`.
+priv fn captured(parts: [str]) -> (str, Option<Region>) fails { Refused } {
+    match ScreenAsk.parse(words(parts))? {
+        .Capture { out, area } => (shown(out), area)
+        .Frame | .Displays => ("not a capture", .None)
+    }
+}
+
+test "only the screen flags are screen asks" {
+    assert asks_for_screen(words(["--capture", r"C:\t\a.raw"]))
+    assert asks_for_screen(words(["--frame"]))
+    assert asks_for_screen(words(["--displays"]))
+    assert !asks_for_screen(words(["--log", "x.log", "--", "agent", "--capture"]))
+    assert !asks_for_screen([])
+}
+
+test "takes the file and an optional region" {
+    assert captured(["--capture", r"C:\t\a.raw"])? == (r"C:\t\a.raw", .None)
+    assert captured(["--capture", "a.raw", "--region", "-10,20,300,400"])? == ("a.raw", .Some(Region { x: -10, y: 20, width: 300, height: 400 }))
+    assert captured(["--capture", "a.raw", "--region", " 1, +2 ,3,4"])? == ("a.raw", .Some(Region { x: 1, y: 2, width: 3, height: 4 }))
+    assert ScreenAsk.parse(words(["--frame"]))? is .Frame
+    assert ScreenAsk.parse(words(["--displays"]))? is .Displays
+}
+
+test "refuses what it cannot capture" {
+    assert refused_screen_ask(["--capture"]) == "--capture needs the file to write. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", ""]) == "--capture needs the file to write. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", "a.raw", "--region", "1,2,0,4"]) == "--region takes x,y,width,height, with a width and height above zero. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", "a.raw", "--region", "1,2,3"]) == "--region takes x,y,width,height, with a width and height above zero. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", "a.raw", "--region", "1,2,3,4,5"]) == "--region takes x,y,width,height, with a width and height above zero. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", "a.raw", "--region", "1,2,3,wide"]) == "--region takes four whole numbers, x,y,width,height. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", "a.raw", "--region", "1,2,3,2147483648"]) == "--region takes four whole numbers, x,y,width,height. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", "a.raw", "--region"]) == "after the file only --region is understood. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", "a.raw", "--area", "1,2,3,4"]) == "after the file only --region is understood. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--capture", "a.raw", "--region", "1,2,3,4", "more"]) == "unexpected arguments after the region. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--frame", "extra"]) == "--frame takes nothing more. $CAPTURE_USAGE"
+    assert refused_screen_ask(["--displays", "extra"]) == "--displays takes nothing more. $CAPTURE_USAGE"
+}
+
+/// A monitor as GetMonitorInfoW describes it.
+priv fn monitor(left: i32, top: i32, right: i32, bottom: i32, flags: u32, name: str) -> MonitorInfo {
+    let info = MonitorInfo { left, top, right, bottom, flags }
+    let text = units(name)
+    for i in 0..text.len() { info.device[i] = text[i] }
+    info
+}
+
+test "a monitor reads from the desktop's top-left, with its name last" {
+    // A 1920×1080 monitor left of a primary at the origin: the desktop starts at -1920, so it reads from 0.
+    let desktop = Region { x: -1920, y: 0, width: 5760, height: 2160 }
+    assert display_line(monitor(-1920, 120, 0, 1200, 0, r"\\.\DISPLAY2"), desktop) == r"0 120 1920 1080 0 \\.\DISPLAY2"
+    assert display_line(monitor(0, 0, 3840, 2160, 1, r"\\.\DISPLAY1"), desktop) == r"1920 0 3840 2160 1 \\.\DISPLAY1"
+    // A name that fills its field has no NUL after it.
+    assert display_line(monitor(-1920, 0, 0, 1, 1, "12345678901234567890123456789012"), desktop) == "0 0 1920 1 1 12345678901234567890123456789012"
+}
+
+test "the monitors Windows lists are kept in order, up to the room there is" {
+    let found = Monitors {}
+    let asked_again: u64 = 0
+    for i in 0..MAX_MONITORS {
+        if write_down(100 + i, mut found) == 1 { asked_again += 1 }
+    }
+    assert found.count == 64 && asked_again == 63
+    assert found.handles[0] == 100 && found.handles[63] == 163
+}
+
+test "the raw file starts with its magic, then the size, little-endian" {
+    let expected: Vec<u8> = b"IRAW\x02\x01\x00\x00\x01\x00\x00\x00"
+    assert raw_header(0x0102, 1).into_vec() == expected
+}

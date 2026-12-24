@@ -1,0 +1,18 @@
+namespace mobile.picture
+
+test "an uploaded picture is its bytes" {
+    let webp = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA="
+    assert source(.Some("data:image/webp;base64,$webp")) == .Data(.Some(webp))
+}
+
+test "an svg draws no picture" { assert source(.Some("data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E")) == .Data(.None) }
+
+test "a google photo is read from its address" {
+    let photo = "https://lh3.googleusercontent.com/a/ACg8ocJ=s96-c"
+    assert source(.Some(" $photo\n")) == .Address(photo)
+}
+
+test "nothing else is a picture" {
+    assert source(.None) == .Nowhere
+    for image in ["", "  ", "http://example.com/a.png", "not a url", "https://", "javascript:alert(1)"] { assert source(.Some(image.clone())) == .Nowhere }
+}

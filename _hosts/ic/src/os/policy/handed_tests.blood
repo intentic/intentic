@@ -1,0 +1,175 @@
+namespace ic.os.policy.handed
+
+fn argv(words: str) -> Vec<str> { ic.os.policy.argv(words) }
+
+const INPUT: str = "/run/intentic/input/games"
+
+/// A machine that can hand out controllers, whose /dev/ntsync is the kernel's own: root's, 0666.
+fn ready(kvm: Option<u32>) -> Machine { Machine { no_controllers: .None, kvm, ntsync: .Some(0) } }
+
+const BOTH: Wants = Wants { controllers: true, kvm: true }
+const CONTROLLERS: Wants = Wants { controllers: true, kvm: false }
+const KVM: Wants = Wants { controllers: false, kvm: true }
+
+/// The line handed out, and what was said of it.
+fn handed(argv: [str], wants: Wants, machine: Machine) -> (Vec<str>, Vec<str>) {
+    let said: Vec<str> = []
+    let line = with_devices(argv, wants, INPUT, machine, mut said)
+    (line, said)
+}
+
+test "controllers bring the input rule no mknod and the folder read only and kvm its device and group" {
+    let whole = ic.os.policy.contract_line("")
+    let (line, said) = handed(whole, BOTH, ready(.Some(36)))
+    assert said.is_empty()
+    assert line[..8].to_vec() == [
+        "run",
+        "--device-cgroup-rule=c 13:* rw",
+        "--cap-drop=MKNOD",
+        "-v",
+        "/run/intentic/input/games:/dev/input:ro",
+        "--device=/dev/ntsync",
+        "--device=/dev/kvm",
+        "--group-add=36",
+    ]
+    assert line[8..].to_vec() == whole[1..].to_vec()
+    // Each alone; a /dev/kvm root owns needs no group.
+    assert handed(argv("run img"), KVM, ready(.Some(0))).0 == argv("run --device=/dev/kvm img")
+    assert handed(argv("run img"), CONTROLLERS, ready(.None)).0 == [
+        "run",
+        "--device-cgroup-rule=c 13:* rw",
+        "--cap-drop=MKNOD",
+        "-v",
+        "/run/intentic/input/games:/dev/input:ro",
+        "--device=/dev/ntsync",
+        "img",
+    ]
+    // Nothing granted: the line as it was.
+    let none: Vec<str> = []
+    assert handed(argv("run img"), Wants {}, ready(.Some(36))) == (argv("run img"), none)
+}
+
+test "never uinput never another device and never a mknod capability with controllers" {
+    let (line, _) = handed(argv("run img"), BOTH, ready(.Some(36)))
+    let joined = std.text.join(line, " ")
+    for never in ["uinput", "--cap-add", "--privileged"] { assert !joined.contains(never) }
+    // The two devices a grant names, and nothing else from /dev.
+    assert line.filter({ word => word.starts_with("--device=") }) == ["--device=/dev/ntsync", "--device=/dev/kvm"]
+    assert line.filter({ word => word.starts_with("--device-cgroup-rule=") }).len() == 1
+}
+
+test "a privileged or microvm line gets no devices and says why" {
+    for (line, says) in [
+        ("run --privileged img", "already reaches every device"),
+        ("run --privileged=true img", "already reaches every device"),
+        ("run --runtime=kata img", "microVM"),
+        ("run --runtime kata-qemu img", "microVM"),
+    ] {
+        let (out, said) = handed(argv(line), BOTH, ready(.Some(36)))
+        assert out == argv(line)
+        assert said.len() == 1
+        assert said[0].contains(says)
+    }
+}
+
+test "controllers are withheld where a keyboard could be reached and kvm where there is none" {
+    // The machine cannot keep a keyboard out: no controllers, KVM unaffected. /dev/ntsync is no keyboard's way in, so it
+    // still comes with the grant.
+    let unconfined = Machine {
+        no_controllers: .Some("SELinux is not enforcing on this computer"),
+        kvm: .Some(36),
+        ntsync: .Some(0),
+    }
+    let (line, said) = handed(argv("run img"), BOTH, unconfined)
+    assert line == argv("run --device=/dev/ntsync --device=/dev/kvm --group-add=36 img")
+    assert said == ["This sandbox gets no game controllers: SELinux is not enforcing on this computer."]
+    // The image's own line adds CAP_MKNOD back, however spelled, or turns off SELinux's labels.
+    for own in [
+        "--cap-add=MKNOD",
+        "--cap-add mknod",
+        "--cap-add=CAP_MKNOD",
+        "--security-opt label=disable",
+        "--security-opt=label:disable",
+        // Behind a cluster that ends in a value, where the option is still docker's.
+        "-itv /x:/y --cap-add=MKNOD",
+    ] {
+        let (out, why) = handed(argv("run $own img"), CONTROLLERS, ready(.None))
+        assert out == argv("run --device=/dev/ntsync $own img")
+        assert why[0].starts_with("This sandbox gets no game controllers: its run line")
+    }
+    // Every capability added (as the run contract never does) still loses MKNOD to the drop: Docker drops what
+    // --cap-drop names from ALL.
+    let (all, quiet) = handed(argv("run --cap-add=ALL img"), CONTROLLERS, ready(.None))
+    assert quiet.is_empty()
+    assert all.contains("--cap-drop=MKNOD")
+    // No /dev/kvm on this machine.
+    let (bare, why) = handed(argv("run img"), KVM, ready(.None))
+    assert bare == argv("run img")
+    assert why[0].contains("no /dev/kvm")
+}
+
+test "ntsync comes with controllers only where the machine has it and its group once" {
+    // No /dev/ntsync (the module not loaded): the controllers still come, and the line says what is missing.
+    let (line, said) = handed(argv("run img"), CONTROLLERS, Machine {})
+    assert !line.any({ word => word.contains("ntsync") })
+    assert line.contains("--cap-drop=MKNOD")
+    assert said == ["This sandbox gets no fast Windows synchronization: ${ic.os.devices.NO_NTSYNC}"]
+    // KVM alone never brings it.
+    assert handed(argv("run img"), KVM, ready(.Some(0))).0 == argv("run --device=/dev/kvm img")
+    // A node some rule gave a group gets that group, once, even when /dev/kvm shares it.
+    let (shared, quiet) = handed(argv("run img"), BOTH, Machine { kvm: .Some(36), ntsync: .Some(36) })
+    assert quiet.is_empty()
+    assert shared[5..].to_vec() == argv("--device=/dev/ntsync --group-add=36 --device=/dev/kvm img")
+}
+
+test "devices follow the grants file for the lines own sandbox only" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        let line = argv("run --label dev.intentic.sandbox=games img")
+        // Nothing granted: untouched, and the machine is not even asked.
+        assert mount(line.clone(), paths) == line
+        ic.fake.file("/os/var/lib/intentic-os/devices-allowed.json", r#"{"controllers":[],"kvm":["games"]}"#)
+        ic.os.kernel.Script.device("/os/dev/kvm", 0)
+        assert mount(line.clone(), paths) == argv("run --device=/dev/kvm --label dev.intentic.sandbox=games img")
+        // Another sandbox's line, and a line with no sandbox label, get nothing.
+        let other = argv("run --label dev.intentic.sandbox=work img")
+        assert mount(other.clone(), paths) == other
+        assert mount(argv("run img"), paths) == argv("run img")
+        assert bounded.Script.lines().is_empty()
+    }
+}
+
+test "a grant of controllers asks dockerd once in a run and says what is in the way" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file("/os/var/lib/intentic-os/devices-allowed.json", r#"{"controllers":["games"]}"#)
+        ic.fake.file("/os/sys/fs/selinux/enforce", "1")
+        bounded.Script.on("docker info", bounded.said(r#"["name=seccomp,profile=builtin","name=selinux"]"#))
+        ic.fake.file("/proc/self/mountinfo", "90 30 0:51 / /os/run/intentic/input rw - tmpfs intentic-input rw\n")
+        let line = argv("run --label dev.intentic.sandbox=games img")
+        for _ in 0..2 {
+            let given = mount(line.clone(), paths)
+            assert given[4] == "/os/run/intentic/input/games:/dev/input:ro"
+        }
+        assert bounded.Script.lines() == ["docker info --format {{json .SecurityOptions}}"]
+        ic.fake.file("/os/sys/fs/selinux/enforce", "0")
+        assert mount(line.clone(), paths) == line
+        assert std.sys.Stdio.Capture.stderr_text()?.contains(
+            "This sandbox gets no game controllers: SELinux is not enforcing on this computer,",
+        )
+    }
+}
+
+test "mknod is read however a capability is spelled" {
+    for (capability, mknod) in [
+        ("MKNOD", true),
+        ("mknod", true),
+        ("CAP_MKNOD", true),
+        (" cap_mknod ", true),
+        ("ALL", false),
+        ("SYS_ADMIN", false),
+        ("MKNODX", false),
+    ] {
+        assert is_mknod(capability) == mknod
+    }
+}

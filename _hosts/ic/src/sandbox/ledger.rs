@@ -86,7 +86,7 @@ impl Ledger {
     pub fn noted(&self, kind: &str, at: u64, auto: bool) -> Ledger {
         let mut next = self.clone();
         let entry = next.entries.entry(kind.to_string()).or_default();
-        entry.count += 1;
+        entry.count = entry.count.saturating_add(1);
         entry.last = entry.last.max(at);
         if auto {
             entry.auto.push(at);
@@ -153,6 +153,18 @@ mod tests {
 
     const MIN: u64 = 60_000;
     const NOW: u64 = 1_791_240_330_000;
+
+    #[test]
+    fn a_count_no_ledger_reaches_does_not_overflow() {
+        let mut ledger = Ledger::default().noted(RESTART, NOW, false);
+        if let Some(entry) = ledger.entries.get_mut(RESTART) {
+            entry.count = u64::MAX;
+        }
+        assert_eq!(
+            ledger.noted(RESTART, NOW, false).entries[RESTART].count,
+            u64::MAX
+        );
+    }
 
     #[test]
     fn three_automatic_restarts_in_two_hours_stop_the_keeper_and_a_persons_never_count() {

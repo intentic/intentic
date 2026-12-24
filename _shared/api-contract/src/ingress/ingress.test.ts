@@ -195,16 +195,29 @@ describe("the route table", () => {
     });
 });
 
-// The callers that cannot import this module spell its values themselves: `ic` and the edge in Rust. Each spelling is read here, so the contract and they cannot drift apart unnoticed.
+// The callers that cannot import this module spell its values themselves: `ic` and the edge in Blood, and the Rust `ic` that Intel Macs still get.
+// Each spelling is read here, so the contract and they cannot drift apart unnoticed.
 describe("callers in other languages spell the contract's values", () => {
     const source = (path: string): string => readFileSync(join(repoRoot(import.meta.url), path), "utf8");
 
     it("`ic` sends the connect token in the contract's header", () => {
-        const sent = [...source("_hosts/ic/src/platform.rs").matchAll(/\.header\("(x-intentic-[a-z-]+)"/gu)].map((match) => match[1]);
+        const sent = [...source("_hosts/ic/src/platform.blood").matchAll(/\.headers\.push\(\("(x-intentic-[a-z-]+)"/gu)].map((match) => match[1]);
         expect(sent).toContain(CONNECT_TOKEN_HEADER);
+        const rust = [...source("_hosts/ic/src/platform.rs").matchAll(/\.header\("(x-intentic-[a-z-]+)"/gu)].map((match) => match[1]);
+        expect(rust).toContain(CONNECT_TOKEN_HEADER);
     });
 
     it("`ic` calls the contract's paths", () => {
+        const platform = source("_hosts/ic/src/platform.blood");
+        expect(platform).toContain(`"$platform_url${PLATFORM_INGRESS.setupClaim.path}"`);
+        expect(platform).toContain(`"$from_host${PLATFORM_INGRESS.farewell.path}"`);
+        expect(source("_hosts/ic/src/platform/reports.blood")).toContain(`"$platform_url${PLATFORM_INGRESS.setupReport.path}"`);
+        expect(source("_hosts/ic/src/sandbox/fix/report.blood")).toContain(`"$platform_url${PLATFORM_INGRESS.hostReportClaim.path}"`);
+        expect(source("_hosts/ic/src/sandbox/fix/report/post.blood")).toContain(`"\${report.target.platform}${PLATFORM_INGRESS.hostReport.path}"`);
+        expect(source("_hosts/ic/src/sandbox/fix/report/wakes.blood")).toContain(`"$platform${PLATFORM_INGRESS.hostWakes.path}"`);
+    });
+
+    it("the Rust `ic` calls the contract's paths", () => {
         const platform = source("_hosts/ic/src/platform.rs");
         expect(platform).toContain(`{platform_url}${PLATFORM_INGRESS.setupClaim.path}"`);
         expect(platform).toContain(`{platform_url}${PLATFORM_INGRESS.setupReport.path}"`);
@@ -215,13 +228,9 @@ describe("callers in other languages spell the contract's values", () => {
     });
 
     it("the edge asks the contract's paths", () => {
-        expect(source("_platform/ingress/src/certificate.rs")).toContain(
-            `pub const CERTIFICATE_PATH: &str = "${PLATFORM_INGRESS.edgeCertificate.path}";`,
-        );
-        expect(source("_platform/ingress/src/revocation.rs")).toContain(
-            `const REACHABILITY_PATH: &str = "${PLATFORM_INGRESS.reachability.path.replace("{sandboxId}", "")}";`,
-        );
-        expect(source("_platform/ingress/src/own_domains.rs")).toContain(`pub const DOMAINS_PATH: &str = "${PLATFORM_INGRESS.edgeDomains.path}";`);
-        expect(source("_platform/ingress/src/wakes.rs")).toContain(`pub const WAKE_PATH: &str = "${PLATFORM_INGRESS.requestWake.path}";`);
+        expect(source("_platform/ingress/src/rules/certificate.blood")).toContain(`base_of(url)}${PLATFORM_INGRESS.edgeCertificate.path}"`);
+        expect(source("_platform/ingress/src/rules/revocation.blood")).toContain(`"\${r.base}${PLATFORM_INGRESS.reachability.path.replace("{sandboxId}", "$id")}"`);
+        expect(source("_platform/ingress/src/rules/own_domains.blood")).toContain(`base_of(source.url)}${PLATFORM_INGRESS.edgeDomains.path}"`);
+        expect(source("_platform/ingress/src/rules/wakes.blood")).toContain(`"\${w.base}${PLATFORM_INGRESS.requestWake.path}"`);
     });
 });

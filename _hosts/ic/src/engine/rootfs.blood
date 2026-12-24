@@ -1,0 +1,29 @@
+/// The files ic puts into a WSL distro, held in this program: `engine/rootfs`' keeper, teardown, integration and
+/// side daemon, byte for byte. The keeper is written into the engine's distro before every start, so a fix to it reaches every installed
+/// engine with the next ic rather than with a new rootfs download.
+namespace ic.engine.rootfs
+
+/// Where the files are in this program (`shim/rootfs.c`).
+pub shareable extern service Files {
+    priv fn size(which: u32) -> u64 = "ic_rootfs_size";
+    priv fn copy(which: u32, @ptr mut into: [u8], room: u64) = "ic_rootfs_copy";
+}
+
+/// The keeper the distro runs: `dockerd` and what it needs first.
+pub fn keeper() -> str needs { Files } { file(0) }
+
+/// What a removal runs first: dockerd's bridges, routes and rules out of WSL's shared network namespace.
+pub fn teardown() -> str needs { Files } { file(1) }
+
+/// Our Docker for a distro of the person's own.
+pub fn integrate() -> str needs { Files } { file(2) }
+
+/// Runs the daemon the engine does not run, beside the one it does ([[ic.engine.beside]]).
+pub fn side() -> str needs { Files } { file(3) }
+
+priv fn file(which: u32) -> str needs { Files } {
+    let size = Files.size(which)
+    let bytes = std.Vec.filled<u8>(size, 0)
+    Files.copy(which, mut bytes, size)
+    std.text.from_utf8_lossy(bytes)
+}

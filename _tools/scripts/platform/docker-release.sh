@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release platform images from prepared job-side builds; ingress alone compiles Rust in a BuildKit stage.
+# Release platform images from prepared job-side builds; the ingress's binary alone is compiled here (--blood).
 # --prune deploys production dependencies into a temporary tree outside the repo; static web assets need no dependency tree.
 # TURBO_HASH tags identify content: reuse existing images through registry aliases. Without a hash, always build.
 # Sandbox/dind images use publish-images.sh for their release payload and registry-cache flow.
@@ -9,16 +9,16 @@ set -euo pipefail
 # REGISTRY writes below and not the local build, which has nothing to wait out.
 . "$(dirname "$0")/../lib/registry-retry.sh"
 
-APP="${1:?usage: docker-release.sh <image> [--prune] [--build-context name=dir ...]}"
+APP="${1:?usage: docker-release.sh <image> [--prune] [--blood <entry>=<name>]}"
 shift
 PRUNE=""
-# A named BuildKit context per sibling tree a Dockerfile compiles from (the ingress's Rust build takes the tunnel crate
-# from _sandbox/netd), so a context stays the app's own directory and nothing else of the repository enters it.
-context_args=()
+# A Blood program the image carries (<entry>=<name>), compiled into dist-bin/<name> before the image is built and only
+# when it is: content already released stops at the hash below.
+BLOOD=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --prune) PRUNE=1 ;;
-        --build-context) context_args+=(--build-context "${2:?--build-context takes name=dir}"); shift ;;
+        --blood) BLOOD="${2:?--blood takes entry=name}"; shift ;;
         *) echo >&2 "docker-release.sh: unknown argument $1"; exit 2 ;;
     esac
     shift
@@ -72,6 +72,10 @@ if [ -n "$PRUNE" ]; then
     pnpm --config.inject-workspace-packages=true --filter="$name" deploy --prod "$CONTEXT"
 fi
 
+if [ -n "$BLOOD" ]; then
+    bash "$(dirname "$0")/../image/build-blood.sh" "${BLOOD%%=*}" "${BLOOD#*=}" "$PWD/dist-bin"
+fi
+
 tag_args=()
 for registry in $REGISTRIES; do
     for tag in $TAGS ${TURBO_HASH:+turbo-$TURBO_HASH}; do
@@ -94,7 +98,7 @@ fi
 # --provenance=false keeps a plain manifest (not an attestation-bearing OCI index) so the hash-tag alias
 # above stays a straight retag. -f is explicit because the context may be the pruned copy elsewhere on disk, and
 # the Dockerfile read is the app's own, resolved from this directory.
-docker build --provenance=false -f Dockerfile "${build_args[@]}" "${context_args[@]}" "${tag_args[@]}" "$CONTEXT"
+docker build --provenance=false -f Dockerfile "${build_args[@]}" "${tag_args[@]}" "$CONTEXT"
 
 for registry in $REGISTRIES; do
     for tag in $TAGS ${TURBO_HASH:+turbo-$TURBO_HASH}; do

@@ -1,0 +1,225 @@
+/// `probe`: what this Windows computer offers cast-win, as JSON.
+namespace cast.win.programs
+
+@derive(jsonx.Json)
+struct AdapterSeen { name: str, vendor: str, luid: i64 }
+
+@derive(Copy, jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Times { min: f64, p50: f64, max: f64 }
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct FrameSeen { format: str, full_grab_fill_ms: Option<Times>, error: Option<str> }
+
+/// One way to capture a monitor: its frames in memory, or on the GPU.
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct CaptureSeen {
+    @jsonx.Json(omit: true) error: Option<str> = Option.None
+    @jsonx.Json(omit: true) via: Option<str> = Option.None
+    @jsonx.Json(omit: true) size: Option<Vec<u32>> = Option.None
+    @jsonx.Json(omit: true) open_ms: Option<f64> = Option.None
+    @jsonx.Json(omit: true) pumps: Option<u32> = Option.None
+    @jsonx.Json(omit: true) damaged_pumps: Option<u32> = Option.None
+    /// The PNG, or why there is none.
+    @jsonx.Json(omit: true) snapshot: Option<str> = Option.None
+    @jsonx.Json(omit: true) frame: Option<FrameSeen> = Option.None
+}
+
+@derive(jsonx.Json)
+struct MonitorSeen {
+    id: str
+    name: str
+    gdi: str
+    adapter: str
+    rect: Vec<i32>
+    scale: f64
+    primary: bool
+    cpu: CaptureSeen
+    gpu: CaptureSeen
+}
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct EncoderSeen {
+    adapter: str
+    /// Media Foundation's name for it.
+    @jsonx.Json(omit: true) name: Option<str>
+    encoder: str
+    /// Null when it passed.
+    problem: Option<str>
+    ms: f64
+}
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct ChoiceSeen { monitor: str, encoder: str, passed_over: Vec<str> }
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct SoundSeen { outputs: Vec<str>, microphones: Vec<str>, playing: Vec<str>, hears_programs: bool }
+
+@derive(jsonx.Json)
+@jsonx.Json(rename_all: "camelCase")
+struct Seen {
+    adapters: Vec<AdapterSeen>
+    monitors: Vec<MonitorSeen>
+    encoders: Vec<EncoderSeen>
+    choices: Vec<ChoiceSeen>
+    sound: SoundSeen
+    session: cast.win.session.State
+}
+
+fn probe(args: [str]) -> u8 needs { Outside, Computer } {
+    let seconds: u64 = number(args, "--seconds", 2)
+    let shots: str = option(args, "--shots") ?? "."
+    let settings: cast.win.select.Settings = cast.win.select.Settings.of_environment()
+    let displays: Vec<cast.win.displays.Display> = cast.win.displays.all()
+    let monitors: Vec<MonitorSeen> = []
+    let choices: Vec<ChoiceSeen> = []
+    for d in displays {
+        let r: cast.win.displays.Rect = d.rect
+        monitors.push(MonitorSeen {
+            id: d.id.clone(), name: d.name.clone(), gdi: d.gdi.clone(), adapter: d.adapter.name.clone(),
+            rect: [r.left, r.top, r.right, r.bottom], scale: d.scale, primary: d.primary,
+            cpu: captured(d, .None, settings, seconds, "$shots/probe-${d.id}-cpu.png"),
+            gpu: captured(d, .Some(d.adapter.luid), settings, seconds, "$shots/probe-${d.id}-gpu.png"),
+        })
+        let c: cast.win.select.Choice = cast.win.select.choose(d, settings)
+        choices.push(ChoiceSeen {
+            monitor: d.id.clone(), encoder: c.label.clone(), passed_over: ["$what: $why" for (what, why) in c.passed_over],
+        })
+    }
+    let encoders: Vec<EncoderSeen> = []
+    for a in cast.win.displays.adapters() { encoders.push(encoder_of(a, settings)) }
+    say(jsonx.encode(Seen {
+        adapters: [AdapterSeen { name: a.name.clone(), vendor: cast.win.words.hex(a.vendor), luid: a.luid }
+            for a in cast.win.displays.adapters()],
+        monitors,
+        encoders,
+        choices,
+        sound: SoundSeen {
+            outputs: [e.label.clone() for e in cast.win.sounds.endpoints(.Render)],
+            microphones: [e.label.clone() for e in cast.win.sounds.endpoints(.Capture)],
+            playing: ["${p.display_name} (${p.pid})" for p in cast.win.sounds.playing()],
+            hears_programs: cast.win.sound.hears_programs(),
+        },
+        session: cast.win.session.Desk.state(),
+    }))
+    0
+}
+
+/// The hardware encoder of an adapter, on its own GPU.
+fn encoder_of(a: cast.win.displays.Adapter, settings: cast.win.select.Settings) -> EncoderSeen
+    needs { Outside, Computer } {
+    let kind: cast.encoder.Kind = if a.is_nvidia() { .Nvenc } else { .MediaFoundation }
+    let began: u64 = std.sys.Clock.now()
+    let why: str = cast.win.select.test_on(kind, a, settings)
+    EncoderSeen {
+        adapter: a.name.clone(), name: cast.win.mft.Transform.found(a.luid), encoder: kind.name(),
+        problem: if why.is_empty() { .None } else { .Some(why) }, ms: ms(std.sys.Clock.now() - began),
+    }
+}
+
+/// Captures it for some seconds with its frames on the GPU `luid`, or in memory.
+fn captured(d: cast.win.displays.Display, luid: Option<i64>, settings: cast.win.select.Settings, seconds: u64, file: str)
+    -> CaptureSeen needs { Outside, Computer } {
+    let out: CaptureSeen = CaptureSeen {}
+    let how: std.Result<(), cast.capture.ScreenError> = .Ok(())
+    provide {
+        Alone, cast.win.place.Place.Kept, cast.win.session.Status.Kept(d.name), cast.win.gpu.Bench.On(luid),
+    } {
+        provide { cast.win.monitor.Monitor(cast.win.monitor.Options { id: d.id.clone(), gdi: settings.gdi }) } {
+            how = try watched(mut out, seconds, file)
+            cast.capture.Screen.close()
+        }
+    }
+    if how is .Err(e) { out.error = .Some(words_of(e)) }
+    out
+}
+
+/// Nobody watches.
+layer Alone: cast.win.monitor.Viewers {
+    fn scale(scale: f64) {}
+    fn cursor(cursor: browser_wire.MediaCursor) {}
+    fn pointer(x: i32, y: i32) {}
+}
+
+fn words_of(e: cast.capture.ScreenError) -> str {
+    match e {
+        .Raced { why } | .Broken { why } => why.clone(),
+    }
+}
+
+/// A waker that wakes nobody: a monitor rings its own port.
+fn no_waker() -> std.sys.Waker needs { std.sys.Poll } fails { cast.capture.ScreenError } {
+    let p: std.sys.Poller = std.sys.Poll.open() catch { e => fail .Broken { why: "no poller: ${e.kind}" } }
+    p.waker(std.sys.WAKE_TOKEN) catch { e => fail .Broken { why: "no waker: ${e.kind}" } }
+}
+
+fn watched(mut out: CaptureSeen, seconds: u64, file: str)
+    needs { Outside, cast.capture.Screen, cast.win.session.Status } fails { cast.capture.ScreenError } {
+    let news: std.sys.Waker = no_waker()?
+    defer news.release()
+    let began: u64 = std.sys.Clock.now()
+    let o: cast.capture.Opened = cast.capture.Screen.open(.None, news)?
+    out.open_ms = .Some(ms(std.sys.Clock.now() - began))
+    out.via = .Some(made_by())
+    out.size = .Some([o.area.w, o.area.h])
+    let size: cast.geometry.Size = cast.geometry.Size { w: o.area.w, h: o.area.h }
+    let damage: cast.capture.Damage = cast.capture.Damage.new(size)
+    let (pumps, damaged): (u32, u32) = (0, 0)
+    let ends: u64 = std.sys.Clock.now() + seconds * 1_000 * MS
+    while std.sys.Clock.now() < ends {
+        if cast.capture.Screen.pump(mut damage)? == .Reopen { fail .Broken { why: "it changed meanwhile" } }
+        pumps += 1
+        if damage.damaged {
+            damaged += 1
+            let _ = damage.take_band()
+            let _ = damage.take_blocks()
+        }
+        std.time.sleep(std.time.nanos(4 * MS))
+    }
+    out.pumps = .Some(pumps)
+    out.damaged_pumps = .Some(damaged)
+    let shot: cast.record.Snapshot =
+        cast.record.Snapshot { size, bgrx: cast.capture.Screen.snapshot(mut damage)?, seq: 0 }
+    let kept: std.Result<(), std.sys.IoError> = try std.sys.Fs.write(file, shot.png())
+    out.snapshot = .Some(if kept is .Err(e) { "${e.kind}: $file" } else { file.clone() })
+    let times: Vec<u64> = []
+    let how: std.Result<(), cast.capture.ScreenError> = try timed(o.formats[0], size, mut times)
+    times.sort()
+    out.frame = .Some(FrameSeen {
+        format: match o.formats[0] { .Native => "native", .I420 => "i420", .Bgra => "bgra" },
+        full_grab_fill_ms: if times.is_empty() {
+            .None
+        } else {
+            .Some(Times { min: ms(times[0]), p50: ms(times[times.len() / 2]), max: ms(times[times.len() - 1]) })
+        },
+        error: if how is .Err(e) { .Some(words_of(e)) } else { .None },
+    })
+}
+
+/// How long a whole frame takes, twenty times.
+fn timed(format: cast.frame.Format, size: cast.geometry.Size, mut times: Vec<u64>)
+    needs { cast.capture.Screen, std.sys.Clock } fails { cast.capture.ScreenError } {
+    let f: cast.frame.Frame = cast.capture.Screen.new_frame(format)?
+    let all: cast.geometry.Band = cast.geometry.Band { y0: 0, y1: size.h }
+    for _i in 0..20u32 {
+        let began: u64 = std.sys.Clock.now()
+        cast.capture.Screen.grab(all)?
+        cast.capture.Screen.fill(mut f, all, 4)?
+        times.push(std.sys.Clock.now() - began)
+        std.time.sleep(std.time.nanos(5 * MS))
+    }
+}
+
+/// What makes the picture now, and why where that is not duplication.
+fn made_by() -> str needs { cast.win.session.Status } {
+    let now: cast.win.session.CaptureStatus = cast.win.session.Status.now()
+    match now.reason {
+        .Some(why) => "${now.via} ($why)",
+        .None => now.via.clone(),
+    }
+}

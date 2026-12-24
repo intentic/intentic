@@ -1,0 +1,34 @@
+/// The package's manifest, filled in for the package that is signed on this PC (AppxManifest.xml says who else fills it).
+namespace explorer_menu
+
+/// The subject of the certificate made on this PC, and so the publisher of the package signed with it.
+priv const PUBLISHER: str = "CN=Intentic Explorer Menu"
+
+/// The version of the package made from `template`: the template's own fingerprint rather than the release's number. The
+/// same manifest keeps the same version from one update to the next, which is how a registration knows an update needs no
+/// new one (and no admin prompt), and a changed manifest gets a different one.
+priv fn version_of(template: str) -> str {
+    let hash = fnv1a(template)
+    "1.${hash >> 16}.${hash & 0xFFFF}.0"
+}
+
+priv fn filled(template: str) -> str {
+    template.replace("{PUBLISHER}", PUBLISHER).replace("{VERSION}", version_of(template))
+}
+
+@overflow(wrap)
+priv fn fnv1a(text: str) -> u32 {
+    let hash: u32 = 0x811C_9DC5
+    for i in 0..text.len() { hash = (hash ^ text.byte(i).to_u32()) * 0x0100_0193 }
+    hash
+}
+
+/// The file types a manifest offers the menu on, in the order it lists them. `Directory` and its background are not files.
+priv fn file_types(manifest: str) -> Vec<str> {
+    let types: Vec<str> = []
+    for piece in manifest.split("<desktop5:ItemType Type=\"")[1..] {
+        let kind = piece.split("\"")[0]
+        if kind.starts_with(".") { types.push(kind.clone()) }
+    }
+    types
+}

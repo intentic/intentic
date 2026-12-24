@@ -1,0 +1,85 @@
+namespace reactor
+
+test "bytes leave a buffer in the order they came" {
+    let b: Buffer = Buffer.of(b"hello")
+    b.push(b" world")
+    b.skip(6)
+    assert b.view() == b"world"
+    assert b.peek(0) == .Some('w')
+    assert b.peek(5) == .None
+    b.push(b"!")
+    assert b.range(3, 99) == b"ld!"
+    assert b.range(99, 3).len() == 0
+    b.skip(1000)
+    assert b.is_empty()
+}
+
+test "a whole buffer moves into an empty one without a copy" {
+    let from: Buffer = Buffer.of(b"0123456789")
+    let to: Buffer = Buffer.new()
+    let before: u64 = std.perf.buffer_copies()
+    assert from.move_to(mut to, 64) == 10
+    assert std.perf.buffer_copies() == before
+    assert from.is_empty() && to.view() == b"0123456789"
+    assert to.move_to(mut from, 4) == 4
+    assert from.view() == b"0123" && to.view() == b"456789"
+}
+
+test "a buffer drained and refilled for a long time does not grow" {
+    let b: Buffer = Buffer.new()
+    let chunk: Vec<u8> = Vec.filled(1000, 7)
+    for _ in 0u64..10_000 {
+        b.push(chunk)
+        b.skip(999)
+        if b.len() > 500 { b.skip(400) }
+    }
+    assert b.held() < 100_000
+}
+
+test "an idle buffer holds no memory, and a few bytes no more than they need" {
+    let b: Buffer = Buffer.of(Vec.filled<u8>(60_000, 1))
+    b.skip(59_990)
+    b.rest()
+    assert b.len() == 10 && b.held() < 100
+    b.skip(10)
+    b.rest()
+    assert b.held() == 0
+}
+
+test "a duplex takes no more than its limit, and says so" {
+    let d: Duplex = Duplex.new(8)
+    assert d.write(b"0123456789") == 8
+    assert d.room() == 0
+    assert d.write(b"x") == 0
+    d.output.skip(3)
+    assert d.write(b"abcdef") == 3
+    d.finish()
+    assert d.room() == 0 && d.write(b"late") == 0
+    assert d.output.view() == b"34567abc"
+}
+
+test "a splice stops at the room there is and carries the end after the last byte" {
+    let from: Duplex = Duplex.new(16)
+    let to: Duplex = Duplex.new(4)
+    from.input.push(b"0123456789")
+    from.end()
+    assert Duplex.pass(mut from, mut to) == 4
+    assert to.went is .Open
+    assert Duplex.pass(mut from, mut to) == 0
+    to.output.clear()
+    assert Duplex.pass(mut from, mut to) == 4
+    to.output.clear()
+    assert Duplex.pass(mut from, mut to) == 2
+    assert to.output.view() == b"89" && to.went is .Finished
+}
+
+test "a splice carries what came before a break, and then the break" {
+    let from: Duplex = Duplex.new()
+    let to: Duplex = Duplex.new()
+    from.input.push(b"half an ans")
+    from.break_off(.Reset { code: 7 })
+    let _ = Duplex.pass(mut from, mut to)
+    assert to.output.view() == b"half an ans"
+    assert to.broken() == .Some(.Reset { code: 7 })
+    assert !to.is_done()
+}

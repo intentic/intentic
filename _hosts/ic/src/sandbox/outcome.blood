@@ -1,0 +1,73 @@
+/// WHAT THE HOST LAST DID ABOUT A SANDBOX'S VERSION, told to the sandbox. The daemon cannot see the host, and after a
+/// swap that went wrong the owner is looking at whichever version ended up running: `/history/update-outcome.json` sits
+/// on the volume both containers share, so that version reads what happened to the other one (the daemon returns it as
+/// `/info` `lastUpdate`; its shape is `UpdateOutcomeSchema` in @intentic/sandbox-contract, schemas/updates.ts).
+namespace ic.sandbox.outcome
+
+pub const FILE: str = "/history/update-outcome.json"
+
+/// What happened, in the contract's words.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// The new version passed its first health check and runs; the previous one is parked until `keep_until`.
+    Updated,
+    /// The probation ended and the new version stays.
+    Kept,
+    /// The new version never came up, and the parked container was put back at once.
+    Restored,
+    /// The new version came up and then failed its probation, and the host went back by itself.
+    RolledBack,
+}
+
+pub fn Kind.wire(kind: Kind) -> str {
+    match kind {
+        .Updated => "updated",
+        .Kept => "kept",
+        .Restored => "restored",
+        .RolledBack => "rolled-back",
+    }
+}
+
+@derive(Eq, Show)
+pub struct Outcome {
+    result: Kind
+    verb: str
+    from: Option<str> = .None
+    to: Option<str> = .None
+    reason: Option<str> = .None
+    /// The log's path on this machine.
+    log: Option<str> = .None
+    keep_until: Option<u64> = .None
+}
+
+/// The file's JSON: what is empty or unknown is left out.
+pub fn json_of(outcome: Outcome, at: u64) -> std.json.Value {
+    let fields: Vec<(str, std.json.Value)> = [("result", ic.json.str(outcome.result.wire())), ("at", ic.json.num(at))]
+    for (name, value) in [
+        ("verb", outcome.verb.clone()),
+        ("from", (outcome.from ?? "").clone()),
+        ("to", (outcome.to ?? "").clone()),
+        ("reason", (outcome.reason ?? "").clone()),
+    ] {
+        if value.len() > 0 { fields.push((name.clone(), ic.json.str(value))) }
+    }
+    if outcome.log is .Some(path) { fields.push(("log", ic.json.str(path))) }
+    if outcome.keep_until is .Some(until) { fields.push(("keepUntil", ic.json.num(until))) }
+    ic.json.object(fields)
+}
+
+/// Leaves the outcome where the sandbox reads it. Best-effort by construction: the swap and its undoing are the real
+/// outcome, and a container that is stopped, wedged or too old to hold the file must not turn either into a failure. A
+/// running container gets it through a rename, so its daemon never reads half a file; a stopped one through `docker
+/// cp`, since nothing reads it until it starts.
+pub fn write(container: str, outcome: Outcome) needs { ic.docker.Cli, std.sys.Clock, std.sys.Fs } {
+    let body = jsonx.encode(json_of(outcome, ic.util.now_ms()))
+    if ic.docker.inspect(container, "{{.State.Running}}") == .Some("true") {
+        let _ = ic.docker.exec_stdin_ok(container, ["sh", "-c", "cat > $FILE.tmp && mv $FILE.tmp $FILE"], body)
+        return
+    }
+    let _ = ic.files.with_scratch { dir =>
+        let staged = ic.files.join(dir, "update-outcome.json")
+        if (try ic.files.write(staged, body)).is_ok() { ic.docker.quiet(["cp", staged, "$container:$FILE"]) }
+    }
+}

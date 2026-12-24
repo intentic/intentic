@@ -1,0 +1,87 @@
+namespace reactor.http2
+
+test "every byte has a code that leads back to it, and the tables agree" {
+    let start: u64 = 0
+    for length in 0u64..31 {
+        if COUNT[length] == 0 { continue }
+        assert START[length].to_u64() == start
+        for i in 0..COUNT[length].to_u64() {
+            let byte: u64 = IN_ORDER[start + i].to_u64()
+            assert LENGTH[byte].to_u64() == length
+            assert CODE[byte].to_u64() == FIRST[length].to_u64() + i
+        }
+        start += COUNT[length].to_u64()
+    }
+    assert start == 256
+    for byte in 0u64..256 {
+        let texts: Vec<Vec<u8>> = [[byte.to_u8()], [byte.to_u8(), 'a', byte.to_u8()], ['0', byte.to_u8()]]
+        for text in texts {
+            let code: std.bytes.Bytes = std.bytes.Bytes.new()
+            pack(text, mut code)
+            assert code.len() == packed_len(text)
+            let back: std.bytes.Bytes = std.bytes.Bytes.new()
+            assert unpack(code, mut back)
+            assert back.view_of() == text
+        }
+    }
+}
+
+test "any text comes back from its code" (seed: u64, mut t: std.Tape) {
+    let text: Vec<u8> = []
+    for _ in 0..t.pick(200) { text.push(if seed % 2 == 0 { t.draw<u8>() } else { 'a' + t.pick(26).to_u8() }) }
+    let code: std.bytes.Bytes = std.bytes.Bytes.new()
+    pack(text, mut code)
+    let back: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert unpack(code, mut back)
+    assert back.view_of() == text
+}
+
+/// The rule by the letter: one bit after another, against every code there is.
+priv fn slowly(code: [u8]) -> Option<Vec<u8>> {
+    let out: Vec<u8> = []
+    let value: u64 = 0
+    let length: u64 = 0
+    for byte in code {
+        for bit in 0u64..8 {
+            value = value * 2 + ((byte.to_u64() >> (7 - bit)) & 1)
+            length += 1
+            if length > 30 { return .None }
+            for known in 0u64..256 {
+                if LENGTH[known].to_u64() == length && CODE[known].to_u64() == value {
+                    out.push(known.to_u8())
+                    value = 0
+                    length = 0
+                    break
+                }
+            }
+        }
+    }
+    if length < 8 && value == (1u64 << length) - 1 { .Some(out) } else { .None }
+}
+
+test "bytes that are no code are refused, and no others" (seed: u64, mut t: std.Tape) {
+    let code: Vec<u8> = []
+    // Long codes begin with ones, which random bytes seldom do.
+    for _ in 0..t.pick(12) { code.push(if t.pick(2) == 0 { 255 } else { t.draw<u8>() }) }
+    if seed % 2 == 0 && code.len() > 0 { code[code.len() - 1] = code[code.len() - 1] | 7 }
+    let back: std.bytes.Bytes = std.bytes.Bytes.new()
+    let fine: bool = unpack(code, mut back)
+    match slowly(code) {
+        .Some(text) => {
+            assert fine
+            assert back.view_of() == text
+        },
+        .None => { assert !fine },
+    }
+}
+
+test "the end's own code, a whole byte of filling, and filling that is not all ones" {
+    let codes: Vec<Vec<u8>> = [[255, 255, 255, 255], [0x1f, 255], [0x18], [255]]
+    for code in codes {
+        let back: std.bytes.Bytes = std.bytes.Bytes.new()
+        assert !unpack(code, mut back)
+    }
+    let back: std.bytes.Bytes = std.bytes.Bytes.new()
+    assert unpack(b"\x1f", mut back) && unpack(b"", mut back)
+    assert back.view_of() == b"a"
+}

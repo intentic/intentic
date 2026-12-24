@@ -1,0 +1,96 @@
+/// `ic sandbox claim`, and the word a move leaves: this computer is the one that runs the sandbox.
+///
+/// One connect token can sit in containers on two computers, a stale copy on the one a sandbox moved away from beside
+/// the real one, and the edge keeps whichever dials first. So the platform names one active host per sandbox and moves
+/// it only for a copy that announces with a takeover newer than the active host's own (`active-host.ts` of the api);
+/// every other copy is told so and goes on standby (`standby.ts` of the daemon, `fix`'s `elsewhere`).
+///
+/// A takeover is a file on the sandbox's own `/history` volume, used once:
+/// `{"v":1,"at":<epoch ms>,"by":"move"|"claim","machineId":"<ic machine id>","host":"<host label>"}`. The daemon reads
+/// it at its next announce, sends it, and deletes it once an announce is accepted. `at` is the container's clock while
+/// it runs and this computer's otherwise ([[ic.sandbox.inside]]); it is compared only with an earlier takeover's.
+///
+/// While one waits the copy is never treated as on standby ([[pending]]), so neither the daemon's boot nor
+/// `ic sandbox fix` holds back the copy the person just asked to run.
+namespace ic.sandbox.takeover
+
+/// Where the word that a sandbox was taken over lives on its volume, which the daemon reads.
+pub const MARKER_PATH: str = "/history/.ic/takeover.json"
+
+/// Where a copy told it is not the active one says so. The daemon writes it and `fix` reads it.
+pub const STANDBY_PATH: str = "/history/.ic/standby.json"
+
+/// Who took a sandbox over.
+@derive(Copy, Eq, Show)
+pub enum By {
+    /// A move between computers, which made the sandbox here.
+    Move,
+    /// `ic sandbox claim`: the owner's "run it here".
+    Claim,
+}
+
+priv fn By.word(by: By) -> str {
+    match by {
+        .Move => "move",
+        .Claim => "claim",
+    }
+}
+
+/// The word itself, with the moment of writing left as [[ic.sandbox.inside.NOW]].
+priv fn body(by: By, machine: Option<str>, host: Option<str>) -> std.json.Value {
+    let said = [("v", ic.json.num(1)), ("at", ic.json.str(ic.sandbox.inside.NOW)), ("by", ic.json.str(by.word()))].to_vec()
+    for (name, value) in [("machineId", machine.clone() ?? ""), ("host", host.clone() ?? "")] {
+        let text = value.trim()
+        if !text.is_empty() { said.push((name.clone(), ic.json.str(text))) }
+    }
+    ic.json.object(said)
+}
+
+/// The computer's name a container answers to, out of its `docker inspect`: its HOST_LABEL, else its hostname.
+priv fn host_of(inspected: std.json.Value) -> Option<str> {
+    for pair in ic.docker.env_pairs(inspected) {
+        let .Ok(value) = try pair.strip_prefix("HOST_LABEL=") else { continue }
+        if !value.trim().is_empty() { return .Some(value.trim().clone()) }
+        break
+    }
+    let name = (ic.json.text(inspected, "/Config/Hostname") ?? "").trim()
+    if name.is_empty() { .None } else { .Some(name.clone()) }
+}
+
+/// Leaves word in the sandbox's history that this computer has taken it over. `inspected` is its `docker inspect`, when
+/// the caller has it.
+pub fn mark(container: str, inspected: Option<std.json.Value>, by: By)
+    needs { ic.docker.Cli, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { ic.Fail }
+{
+    let read = inspected.clone()
+    if read is .None { read = ic.docker.inspect(container, "{{json .}}").and_then({ move text => ic.json.parse(text) }) }
+    let host = read.and_then({ move value => host_of(value) })
+    if ic.sandbox.inside.write_stamped(container, MARKER_PATH, body(by, ic.sandbox.side.machine_id(), host)) is .None {
+        fail ic.Fail { said: "could not write the takeover marker into $container's history; is docker answering? Try again: ic sandbox claim" }
+    }
+}
+
+/// Whether that word waits in the container's history: a copy that has one is never on standby. Unreadable reads as
+/// none, so a docker that does not answer never licenses a start either.
+pub fn pending(container: str) -> bool needs { ic.docker.Cli, std.sys.Fs } {
+    ic.sandbox.inside.read(container, MARKER_PATH) is .Found { .. }
+}
+
+/// `ic sandbox claim [slug]`. Starts the sandbox, or restarts it when it runs, so its daemon announces the takeover now
+/// rather than at its next hourly heartbeat. The copy elsewhere hears at its own next announce that it is not the active
+/// one, and goes on standby.
+pub fn claim(slug: Option<str>) needs { ic.Device } fails { ic.Fail } {
+    ic.docker.require_daemon()?
+    let slug = ic.sandbox.resolve_slug(slug, "ic sandbox claim")?
+    let container = "${ic.sandbox.CONTAINER_PREFIX}$slug"
+    match ic.docker.container_presence(container) {
+        .Exists => (),
+        .Absent => fail ic.Fail { said: "$slug has no container on this machine to run it here; set it up or move it here first" },
+        .Unknown { why } => fail ic.Fail { said: "docker does not say whether $slug has a container on this machine: $why" },
+    }
+    ic.ui.Screen.act("Making this machine the one that runs $slug")
+    mark(container, .None, .Claim)?
+    let next: ic.sandbox.power.Power = if ic.sandbox.inside.running(container) { .Restart } else { .Start }
+    ic.sandbox.power.run(next, .Some(slug.clone()))?
+    ic.ui.Screen.note("$slug announces the takeover as it starts; any other copy of it goes on standby at its next check-in.")
+}

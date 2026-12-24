@@ -1,0 +1,349 @@
+/// The X11 protocol as bytes: the connection's setup, a request's frame, and events and errors. Little-endian, the order a
+/// client chooses for itself. Requests are made in `requests.blood`, their replies read in `replies.blood`; the socket is
+/// [[cast.x11.Connection]]'s.
+namespace cast.x11.wire
+
+/// Why something asked of the display did not come.
+@derive(Eq, Show)
+pub enum Error {
+    /// The server refused one request; the connection goes on.
+    Refused { code: u8, major: u8, minor: u16, value: u32 }
+    /// The reply is larger than the caller takes. It was read and dropped, and the connection goes on.
+    TooLong { bytes: u64 }
+    /// The connection ended, or says what X11 does not.
+    Lost { why: str }
+}
+
+/// The names of the core protocol's errors, by their code less one.
+const NAMES: [str; 17] = [
+    "Request", "Value", "Window", "Pixmap", "Atom", "Cursor", "Font", "Match", "Drawable", "Access", "Alloc", "Colormap",
+    "GContext", "IDChoice", "Name", "Length", "Implementation",
+]
+
+pub fn Error.words(e: Error) -> str {
+    match e {
+        .Refused { code, major, minor, value } => {
+            let name: str = if code >= 1 && code <= 17 { "Bad${NAMES[code.to_u64() - 1]}" } else { "error $code" }
+            "$name from request $major.$minor (value $value)"
+        }
+        .TooLong { bytes } => "a reply of $bytes bytes is more than was asked for",
+        .Lost { why } => why.clone(),
+    }
+}
+
+priv fn short(what: str) -> Error { .Lost { why: "the X server sent a short $what" } }
+
+pub fn u8_at(b: [u8], at: u64) -> u8 fails { Error } {
+    if at >= b.len() { fail short("message") }
+    b[at]
+}
+
+pub fn u16_at(b: [u8], at: u64) -> u16 fails { Error } {
+    if at + 2 > b.len() { fail short("message") }
+    b[at].to_u16() | (b[at + 1].to_u16() << 8)
+}
+
+pub fn i16_at(b: [u8], at: u64) -> i16 fails { Error } { u16_at(b, at)?.to_i16() }
+
+pub fn u32_at(b: [u8], at: u64) -> u32 fails { Error } {
+    if at + 4 > b.len() { fail short("message") }
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+/// `n` bytes from `at`.
+pub fn bytes_at(b: [u8], at: u64, n: u64) -> [u8] fails { Error } {
+    if at > b.len() || n > b.len() - at { fail short("message") }
+    b[at..at + n]
+}
+
+/// `n` numbers from `at`.
+pub fn list_at(b: [u8], at: u64, n: u64) -> Vec<u32> fails { Error } {
+    if n > b.len() / 4 { fail short("list") }
+    let from: [u8] = bytes_at(b, at, n * 4)?
+    let out: Vec<u32> = Vec.with_capacity(n)
+    for i in 0..n { out.push(u32_at(from, i * 4)?) }
+    out
+}
+
+/// How far `n` is to the next multiple of four.
+pub fn padding(n: u64) -> u64 { (4 - n % 4) % 4 }
+
+/// One request, without the length its frame needs.
+pub struct Request { pub bytes: std.bytes.Bytes }
+
+/// Request `major` with `detail` in its second byte (an extension's minor code) and `body` after its length.
+pub fn request(major: u8, detail: u8, body: [u32]) -> Request {
+    let bytes: std.bytes.Bytes = std.bytes.Bytes.with_capacity(4 + body.len() * 4)
+    bytes.push_byte(major)
+    bytes.push_byte(detail)
+    bytes.push_u16_le(0)
+    for w in body { bytes.push_u32_le(w) }
+    Request { bytes }
+}
+
+/// Two halves of a word, the first in its low bits.
+pub fn halves(first: u16, second: u16) -> u32 { first.to_u32() | (second.to_u32() << 16) }
+
+/// Two signed halves.
+pub fn point(x: i16, y: i16) -> u32 { halves(x.to_u16(), y.to_u16()) }
+
+/// Appends bytes and what brings them to a multiple of four.
+pub fn Request.data(mut r: Request, bytes: [u8]) {
+    r.bytes.push_bytes(bytes)
+    for _ in 0..padding(bytes.len()) { r.bytes.push_byte(0) }
+}
+
+/// Puts the framed request at the end of `out`: with BIG-REQUESTS' longer length where the plain one cannot say it. `most`
+/// is the largest request the server takes, in words.
+pub fn Request.frame(r: Request, most: u64, mut out: std.bytes.Bytes) fails { Error } {
+    let words: u64 = r.bytes.len() / 4
+    if words <= 0xffff && words <= most {
+        let at: u64 = out.len()
+        out.push_bytes(r.bytes.view_of())
+        out.put_u16_le(at + 2, words.to_u16())
+        return
+    }
+    if words + 1 > most { fail .TooLong { bytes: words * 4 } }
+    out.push_bytes(r.bytes.view_range(0, 4))
+    out.push_u32_le((words + 1).to_u32())
+    out.push_bytes(r.bytes.view_range(4, r.bytes.len()))
+}
+
+/// How a server lays out pixels of one depth.
+@derive(Copy, Eq, Show)
+pub struct PixelFormat {
+    pub depth: u8
+    pub bits: u8
+}
+
+/// A screen of the display.
+@derive(Copy, Eq, Show)
+pub struct Root {
+    pub root: u32
+    pub width: u16
+    pub height: u16
+    pub width_mm: u16
+    pub height_mm: u16
+    pub visual: u32
+    pub depth: u8
+}
+
+/// What the server says of itself when a client connects.
+pub struct Setup {
+    /// The ids this client gives what it makes: `id_base` with any of `id_mask`'s bits.
+    pub id_base: u32
+    pub id_mask: u32
+    /// The largest request, in words.
+    pub most_words: u64
+    /// Whether pixels are kept least significant byte first.
+    pub lsb_first: bool
+    pub min_keycode: u8
+    pub max_keycode: u8
+    pub formats: Vec<PixelFormat>
+    pub roots: Vec<Root>
+}
+
+/// The largest setup taken. A server with a hundred visuals at each depth sends a few KB.
+pub const MOST_SETUP: u64 = 262_144
+
+/// The first bytes of a connection: little-endian, protocol 11.0, and the cookie (empty for none).
+pub fn hello(name: [u8], cookie: [u8]) -> std.bytes.Bytes fails { Error } {
+    if name.len() > 0xffff || cookie.len() > 0xffff { fail .Lost { why: "the X authority entry is too long" } }
+    let r: Request = Request { bytes: std.bytes.Bytes.new() }
+    r.bytes.push_byte('l')
+    r.bytes.push_byte(0)
+    r.bytes.push_u16_le(11)
+    r.bytes.push_u16_le(0)
+    r.bytes.push_u16_le(name.len().to_u16())
+    r.bytes.push_u16_le(cookie.len().to_u16())
+    r.bytes.push_u16_le(0)
+    r.data(name)
+    r.data(cookie)
+    let Request { bytes } = move r
+    bytes
+}
+
+/// How many bytes the server's answer to `hello` has, from its first eight.
+pub fn setup_len(head: [u8]) -> u64 fails { Error } { 8 + u16_at(head, 6)?.to_u64() * 4 }
+
+/// Reads the server's answer to `hello`; its own words when it refuses.
+pub fn setup(b: [u8]) -> Setup fails { Error } {
+    let status: u8 = u8_at(b, 0)?
+    if status != 1 {
+        // 0 is a refusal, 2 asks for an exchange no server castd meets uses.
+        let len: u64 = if status == 0 { u8_at(b, 1)?.to_u64() } else { b.len().saturating_sub(8) }
+        let said: str = std.text.from_utf8_lossy(bytes_at(b, 8, std.num.min(len, b.len().saturating_sub(8)))?)
+        fail .Lost { why: "the X server refused the connection: ${said.trim_matches("\0\n ")}" }
+    }
+    let vendor: u64 = u16_at(b, 24)?.to_u64()
+    let s: Setup = Setup {
+        id_base: u32_at(b, 12)?,
+        id_mask: u32_at(b, 16)?,
+        most_words: u16_at(b, 26)?.to_u64(),
+        lsb_first: u8_at(b, 30)? == 0,
+        min_keycode: u8_at(b, 34)?,
+        max_keycode: u8_at(b, 35)?,
+        formats: [],
+        roots: [],
+    }
+    if s.id_mask < 0xffff { fail short("range of ids") }
+    if s.min_keycode < 8 || s.max_keycode < s.min_keycode { fail short("range of keycodes") }
+    let at: u64 = 40 + vendor + padding(vendor)
+    for _ in 0..u8_at(b, 29)? {
+        s.formats.push(PixelFormat { depth: u8_at(b, at)?, bits: u8_at(b, at + 1)? })
+        at += 8
+    }
+    for _ in 0..u8_at(b, 28)? {
+        s.roots.push(Root {
+            root: u32_at(b, at)?,
+            width: u16_at(b, at + 20)?,
+            height: u16_at(b, at + 22)?,
+            width_mm: u16_at(b, at + 24)?,
+            height_mm: u16_at(b, at + 26)?,
+            visual: u32_at(b, at + 32)?,
+            depth: u8_at(b, at + 38)?,
+        })
+        let depths: u8 = u8_at(b, at + 39)?
+        at += 40
+        for _ in 0..depths { at += 8 + u16_at(b, at + 2)?.to_u64() * 24 }
+    }
+    s
+}
+
+/// What the server tells a client by itself.
+@derive(Copy, Eq, Show)
+pub enum Event {
+    /// A key, a button or the pointer: `kind` is one of the `KEY_PRESS` family, `detail` the keycode or the button.
+    Input { kind: u8, detail: u8, window: u32, root_x: i16, root_y: i16, state: u16 }
+    Configured { window: u32, x: i16, y: i16, width: u16, height: u16 }
+    Destroyed { window: u32 }
+    /// A property was set, or `deleted`.
+    Property { window: u32, atom: u32, time: u32, deleted: bool }
+    /// Another client took `selection` from `owner`.
+    SelectionClear { owner: u32, selection: u32, time: u32 }
+    SelectionRequest(SelectionRequest)
+    /// The answer to a `convert_selection`; `property` is zero when there is none.
+    SelectionNotify { requestor: u32, selection: u32, target: u32, property: u32, time: u32 }
+    /// The keymap changed: `request` is 0 for the modifiers, 1 for the keys, 2 for the pointer's buttons.
+    Mapping { request: u8, first: u8, count: u8 }
+    /// An event of the extension whose major code is `major` (XInput 2's), which `kind` it is.
+    Generic { major: u8, kind: u16 }
+    /// Any other, an extension's with its own code among them: read with `damage_of` and its like.
+    Other { code: u8, bytes: [u8; 32] }
+}
+
+/// Another client asks what this one owns.
+@derive(Copy, Eq, Show)
+pub struct SelectionRequest {
+    pub owner: u32
+    pub requestor: u32
+    pub selection: u32
+    pub target: u32
+    pub property: u32
+    pub time: u32
+}
+
+pub const KEY_PRESS: u8 = 2
+pub const KEY_RELEASE: u8 = 3
+pub const BUTTON_PRESS: u8 = 4
+pub const BUTTON_RELEASE: u8 = 5
+pub const MOTION: u8 = 6
+
+/// Reads an event of at least 32 bytes.
+pub fn event(b: [u8]) -> Event fails { Error } {
+    let head: [u8] = bytes_at(b, 0, 32)?
+    // The top bit says another client sent it.
+    let code: u8 = head[0] & 0x7f
+    match code {
+        2 | 3 | 4 | 5 | 6 => .Input {
+            kind: code,
+            detail: head[1],
+            window: u32_at(head, 12)?,
+            root_x: i16_at(head, 20)?,
+            root_y: i16_at(head, 22)?,
+            state: u16_at(head, 28)?,
+        },
+        17 => .Destroyed { window: u32_at(head, 8)? },
+        22 => .Configured {
+            window: u32_at(head, 8)?,
+            x: i16_at(head, 16)?,
+            y: i16_at(head, 18)?,
+            width: u16_at(head, 20)?,
+            height: u16_at(head, 22)?,
+        },
+        28 => .Property {
+            window: u32_at(head, 4)?,
+            atom: u32_at(head, 8)?,
+            time: u32_at(head, 12)?,
+            deleted: head[16] == 1,
+        },
+        29 => .SelectionClear { time: u32_at(head, 4)?, owner: u32_at(head, 8)?, selection: u32_at(head, 12)? },
+        30 => .SelectionRequest(SelectionRequest {
+            time: u32_at(head, 4)?,
+            owner: u32_at(head, 8)?,
+            requestor: u32_at(head, 12)?,
+            selection: u32_at(head, 16)?,
+            target: u32_at(head, 20)?,
+            property: u32_at(head, 24)?,
+        }),
+        31 => .SelectionNotify {
+            time: u32_at(head, 4)?,
+            requestor: u32_at(head, 8)?,
+            selection: u32_at(head, 12)?,
+            target: u32_at(head, 16)?,
+            property: u32_at(head, 20)?,
+        },
+        34 => .Mapping { request: head[4], first: head[5], count: head[6] },
+        35 => .Generic { major: head[1], kind: u16_at(head, 8)? },
+        _ => {
+            let bytes: [u8; 32] = [0u8; 32]
+            for i in 0..32 { bytes[i] = head[i] }
+            .Other { code, bytes }
+        }
+    }
+}
+
+/// An error message as the refusal it is, and the request it is about (the low bits of its number).
+pub fn refusal(b: [u8]) -> Error fails { Error } {
+    .Refused { code: u8_at(b, 1)?, major: u8_at(b, 10)?, minor: u16_at(b, 8)?, value: u32_at(b, 4)? }
+}
+
+/// The number of the request a message is about, from its low 16 bits: the first at or after `heard`, the last one known.
+pub fn widen(low: u16, heard: u64) -> u64 { heard + (low.wrapping_sub((heard & 0xffff).to_u16())).to_u64() }
+
+/// The part of a drawable that changed, as XDamage reports it.
+@derive(Copy, Eq, Show)
+pub struct Damaged {
+    pub drawable: u32
+    pub x: i16
+    pub y: i16
+    pub width: u16
+    pub height: u16
+}
+
+/// A DamageNotify (the extension's first event).
+pub fn damage_of(b: [u8; 32]) -> Damaged fails { Error } {
+    Damaged {
+        drawable: u32_at(b, 4)?,
+        x: i16_at(b, 16)?,
+        y: i16_at(b, 18)?,
+        width: u16_at(b, 20)?,
+        height: u16_at(b, 22)?,
+    }
+}
+
+/// How a selection changed hands.
+@derive(Copy, Eq, Show)
+pub struct Owned {
+    /// 0 when another window took it, 1 when the owner's window is gone, 2 when the owner's client is.
+    pub how: u8
+    pub owner: u32
+    pub selection: u32
+    /// The server's time then.
+    pub time: u32
+}
+
+/// XFixes' SelectionNotify (the extension's first event).
+pub fn owned_of(b: [u8; 32]) -> Owned fails { Error } {
+    Owned { how: b[1], owner: u32_at(b, 8)?, selection: u32_at(b, 12)?, time: u32_at(b, 20)? }
+}

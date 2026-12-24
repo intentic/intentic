@@ -1,0 +1,325 @@
+/// The X cursor's shape and position and the two-way clipboard, on a connection and a task of their own. Setting the
+/// clipboard takes CLIPBOARD (and PRIMARY, for text). A copy on the display (any other owner) is read in every format castd
+/// carries and handed to the hub, as are the cursor and, where the server has XInput 2, the pointer's position.
+///
+/// The task blocks on its connection: it wakes for the server, for a viewer's clipboard and for the hub's end, and has a
+/// time to wake at only while something is under way.
+namespace cast.x11
+
+/// How often at most the pointer's position and its shape are asked for: a frame's time at 125 frames a second. Raw motion
+/// comes as fast as a mouse reports, up to 1000 times a second.
+priv const POINTER_EVERY: u64 = 8_000_000
+
+/// How often at most a copy is read, however fast owners follow one another.
+priv const COPY_EVERY: u64 = 20_000_000
+
+/// The largest cursor read: 1024 x 1024 pixels and a name. A larger one leaves the last in place.
+priv const MOST_CURSOR: u64 = 4 * 1024 * 1024 + 65_536
+
+/// Something to do at once, unless it was done a moment ago.
+@derive(Copy)
+priv struct Due {
+    wanted: bool
+    /// When it was done last, and how long to leave between two.
+    last: u64
+    every: u64
+}
+
+/// Whether to do it now; then it counts as done.
+priv fn is_due(mut d: Due, now: u64) -> bool {
+    if !d.wanted || now < d.last + d.every { return false }
+    d.wanted = false
+    d.last = now
+    true
+}
+
+pub struct Desktop {
+    /// Until `run` takes it.
+    priv ready: std.sync.Mutex<Option<Session>>
+}
+
+/// The task's own.
+priv struct Session {
+    priv c: Connection
+    /// Owns the selections.
+    priv window: u32
+    priv atoms: Atoms
+    priv fixes: u8
+    /// The first of XFixes' events: a selection's owner changed; the one after it: the cursor did.
+    priv owner_event: u8
+    /// XInput's code, where the server says when the pointer moves.
+    priv xinput: Option<u8>
+    /// What castd owns, and as which selections.
+    priv owned: Option<cast.clipboard.Content>
+    priv has_clipboard: bool
+    priv has_primary: bool
+    /// What the viewers were last sent or last set, so that neither side's copy comes back as a change.
+    priv last: Option<cast.clipboard.Content>
+    priv fetch: Option<Fetch>
+    priv giving: Vec<Giving>
+    priv serial: Option<u32>
+    priv cursor: Due
+    priv pointer: Due
+    priv copy: Due
+    /// How long another client may leave one step of a copy or a paste undone.
+    priv patience: u64
+}
+
+/// Connects to the display for its cursor and clipboard, and ties `clipboard` to it. With `hide_cursor` the pointer is not
+/// drawn on the display while it runs: viewers draw it themselves, and Xvfb would paint it into what castd reads. A person's
+/// own session keeps it; its server leaves it out of what is read.
+pub fn Desktop.open(display: Display, clipboard: Clipboard, hide_cursor: bool) -> Desktop
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns, std.Log } fails { cast.x11.wire.Error } {
+    let s: Session = session(display, clipboard, hide_cursor)?
+    Desktop { ready: in_place(move s) }
+}
+
+priv fn in_place(move s: Session) -> std.sync.Mutex<Option<Session>> { std.sync.Mutex.new<Option<Session>>(.Some(move s)) }
+
+priv fn session(display: Display, clipboard: Clipboard, hide_cursor: bool) -> Session
+    needs { Native, std.sys.Net, std.sys.Fs, std.sys.Poll, std.sys.Dns, std.Log } fails { cast.x11.wire.Error } {
+    let d: Session = Session {
+        c: connect(display)?,
+        window: 0,
+        atoms: Atoms {
+            clipboard: 0, targets: 0, timestamp: 0, utf8: 0, text: 0, plain: 0, plain_utf8: 0, html: 0, png: 0, incr: 0, slot: 0,
+        },
+        fixes: 0,
+        owner_event: 0,
+        xinput: .None,
+        owned: .None,
+        has_clipboard: false,
+        has_primary: false,
+        last: .None,
+        fetch: .None,
+        giving: [],
+        serial: .None,
+        cursor: Due { wanted: true, last: 0, every: POINTER_EVERY },
+        pointer: Due { wanted: false, last: 0, every: POINTER_EVERY },
+        copy: Due { wanted: false, last: 0, every: COPY_EVERY },
+        patience: PATIENCE,
+    }
+    let ready: std.Result<(), cast.x11.wire.Error> = try start_desktop(mut d, clipboard, hide_cursor)
+    if ready is .Err(e) {
+        end_session(move d)
+        fail e.clone()
+    }
+    d
+}
+
+priv fn start_desktop(mut d: Session, clipboard: Clipboard, hide_cursor: bool)
+    needs { std.sys.Net, std.sys.Poll, std.Log } fails { cast.x11.wire.Error } {
+    let .Some(fixes) = d.c.extension("XFIXES")? else { fail .Lost { why: "the X server has no XFIXES" } }
+    let _ = d.c.ask(cast.x11.wire.query_version(fixes.major, 5, 0), 32)?
+    d.fixes = fixes.major
+    d.owner_event = fixes.first_event
+    d.window = hidden_window(mut d.c)?
+    d.atoms = atoms(mut d.c)?
+    let root: u32 = d.c.root.root
+    let _ = d.c.send(cast.x11.wire.fixes_select_cursor(d.fixes, root))?
+    d.xinput = raw_motion(mut d.c)?
+    d.pointer.wanted = d.xinput is .Some(_)
+    if hide_cursor { let _ = d.c.send(cast.x11.wire.fixes_hide_cursor(d.fixes, root))? }
+    let owners: cast.x11.wire.Request =
+        cast.x11.wire.fixes_select_selection(d.fixes, root, d.atoms.clipboard, cast.x11.wire.NEW_OWNER)
+    d.c.must(owners)?
+    tie(clipboard, d.c.waker()?)
+}
+
+/// Asks for XInput 2's raw motion on the root window (every pointer's moves, whoever made them, a person at the screen or
+/// XTEST): XInput's code when the server sends it. Without it viewers do not hear where the pointer is.
+priv fn raw_motion(mut c: Connection) -> Option<u8>
+    needs { std.sys.Net, std.sys.Poll, std.Log } fails { cast.x11.wire.Error } {
+    let version: Option<Vec<u8>> = .None
+    let found: Option<cast.x11.wire.Extension> = c.extension("XInputExtension")?
+    if found is .Some(xi) { version = readable(try c.ask(cast.x11.wire.xi_query_version(xi.major, 2, 0), 32))? }
+    if found is .Some(xi) && version is .Some(v) && cast.x11.wire.u16_at(v, 8)? >= 2 {
+        let root: u32 = c.root.root
+        return if readable(try c.must(cast.x11.wire.xi_select_raw_motion(xi.major, root)))? is .Some(_) { .Some(xi.major) } else { .None }
+    }
+    std.Log.info("no XInput 2 on this display: viewers are not told where the pointer is")
+    .None
+}
+
+/// The desktop's task: runs until the hub is stopped or the display is gone. Then its connection ends, which shows the
+/// cursor again and lets the selections go.
+pub fn Desktop.run(d: Desktop, hub: cast.hub.Hub, clipboard: Clipboard)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.Log } {
+    let taken: Option<Session> = d.ready.with({ mut r => r.take() })
+    let .Some(s) = move taken else { return }
+    let done: std.Result<(), cast.x11.wire.Error> = try serve(mut s, hub, clipboard)
+    if done is .Err(e) { std.Log.error("desktop X connection: ${e.words()}") }
+    untie(clipboard)
+    end_session(move s)
+}
+
+pub fn Desktop.close(move d: Desktop) needs { std.sys.Net, std.sys.Poll } {
+    let Desktop { ready } = move d
+    if std.sync.Mutex.into_inner(move ready) is .Some(s) { end_session(move s) }
+}
+
+priv fn end_session(move s: Session) needs { std.sys.Net, std.sys.Poll } {
+    let Session { c, .. } = move s
+    c.close()
+}
+
+priv fn serve(mut d: Session, hub: cast.hub.Hub, clipboard: Clipboard)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error } {
+    hub.on_stop(d.c.waker()?)
+    while !hub.is_stopped() {
+        let (content, asks): (Option<cast.clipboard.Content>, u64) = asked_for(clipboard)
+        if content is .Some(new) {
+            own(mut d, new)?
+            answer_asks(clipboard, asks)
+        }
+        let _ = d.c.gather()?
+        while d.c.next() is .Some(event) { hear_desktop(mut d, hub, event)? }
+        let now: u64 = std.sys.Clock.now()
+        if is_due(mut d.cursor, now) { say_cursor(mut d, hub)? }
+        if is_due(mut d.pointer, now) { say_pointer(mut d, hub)? }
+        // Castd may have taken it back since.
+        if d.has_clipboard { d.copy.wanted = false }
+        if is_due(mut d.copy, now) { read_copy(mut d, now)? }
+        give_up_silent(mut d, hub, now)?
+        if d.c.has_events() { continue }
+        d.c.wait(until_next(d, now))?
+    }
+}
+
+/// How long nothing has to be done, unless something is said first.
+priv fn until_next(d: Session, now: u64) -> Option<u64> {
+    let at: Option<u64> = .None
+    for due in [d.cursor, d.pointer, d.copy] { if due.wanted { at = sooner(at, due.last + due.every) } }
+    if d.fetch is .Some(f) { at = sooner(at, std.num.min(f.until, f.end)) }
+    for g in d.giving { at = sooner(at, g.until) }
+    match at {
+        .Some(t) => .Some(t.saturating_sub(now)),
+        .None => .None,
+    }
+}
+
+priv fn sooner(at: Option<u64>, other: u64) -> Option<u64> {
+    match at {
+        .Some(t) => .Some(std.num.min(t, other)),
+        .None => .Some(other),
+    }
+}
+
+/// Takes the selections for `content`, and returns once the server has registered them.
+priv fn own(mut d: Session, content: cast.clipboard.Content)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    // Viewers have this one: another client's copy still being read is older.
+    if d.fetch.take() is .Some(f) { let _ = d.c.send(cast.x11.wire.destroy_window(f.window))? }
+    d.copy.wanted = false
+    d.last = .Some(content.clone())
+    d.owned = .Some(content.clone())
+    d.has_clipboard = true
+    let _ = d.c.send(cast.x11.wire.set_selection_owner(d.window, d.atoms.clipboard, cast.x11.wire.CURRENT_TIME))?
+    if content.text is .Some(_) {
+        d.has_primary = true
+        let _ = d.c.send(cast.x11.wire.set_selection_owner(d.window, cast.x11.wire.PRIMARY, cast.x11.wire.CURRENT_TIME))?
+    }
+    d.c.sync()?
+}
+
+priv fn hear_desktop(mut d: Session, hub: cast.hub.Hub, event: cast.x11.wire.Event)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { cast.x11.wire.Error } {
+    match event {
+        .Generic { major, kind } => if d.xinput == .Some(major) && kind == cast.x11.wire.RAW_MOTION { d.pointer.wanted = true },
+        .Other { code, bytes } => {
+            if code == d.owner_event {
+                let o: cast.x11.wire.Owned = cast.x11.wire.owned_of(bytes)?
+                if o.selection == d.atoms.clipboard && o.owner != d.window && o.owner != cast.x11.wire.NONE { d.copy.wanted = true }
+            } else if code == d.owner_event + 1 { d.cursor.wanted = true }
+        }
+        .SelectionNotify { requestor, target, property, .. } => {
+            let until: u64 = std.sys.Clock.now() + d.patience
+            let .Some(f) = d.fetch.take() else { return }
+            let mine: bool = f.window == requestor && f.target == target
+            let done: bool = mine && owner_answered(mut d.c, d.atoms, mut f, property, until)?
+            go_on(mut d, hub, move f, done, until)?
+        }
+        .Property { window, atom, deleted, .. } => {
+            let until: u64 = std.sys.Clock.now() + d.patience
+            if deleted {
+                give_on(mut d.c, mut d.giving, window, atom, until)?
+                return
+            }
+            let .Some(f) = d.fetch.take() else { return }
+            let mine: bool = f.window == window && atom == d.atoms.slot && f.pieces is .Some(_)
+            let done: bool = mine && piece_came(mut d.c, d.atoms, mut f, until)?
+            go_on(mut d, hub, move f, done, until)?
+        }
+        .SelectionRequest(asked) => answer_request(mut d.c, d.atoms, d.owned, mut d.giving, asked, std.sys.Clock.now() + d.patience)?,
+        .SelectionClear { selection, .. } => lost_selection(mut d, selection)?,
+        .Destroyed { window } => d.giving.retain({ g => g.requestor != window }),
+        _ => {}
+    }
+}
+
+/// Another client took a selection, unless castd has taken it again since: that is only seen by asking.
+priv fn lost_selection(mut d: Session, selection: u32) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let owner: u32 = cast.x11.wire.answer(d.c.ask(cast.x11.wire.get_selection_owner(selection), 32)?)?
+    if owner == d.window { return }
+    if selection == d.atoms.clipboard { d.has_clipboard = false }
+    if selection == cast.x11.wire.PRIMARY { d.has_primary = false }
+    if !d.has_clipboard && !d.has_primary { d.owned = .None }
+}
+
+/// Starts to read the copy the clipboard's owner now has; one still being read is out of date.
+priv fn read_copy(mut d: Session, now: u64) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if d.fetch.take() is .Some(f) { let _ = d.c.send(cast.x11.wire.destroy_window(f.window))? }
+    d.fetch = .Some(start_fetch(mut d.c, d.atoms, now + d.patience, now + WHOLE_COPY)?)
+}
+
+/// Keeps the copy being read; when a format is `done` with, goes on to the next, or hands over what came once none is left.
+priv fn go_on(mut d: Session, hub: cast.hub.Hub, move f: Fetch, done: bool, until: u64)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    if done && !next_format(mut d.c, d.atoms, mut f, until)? {
+        publish(mut d, hub, f.got)
+        return
+    }
+    d.fetch = .Some(move f)
+}
+
+/// Hands a copy to the hub, unless there is nothing in it that viewers do not have.
+priv fn publish(mut d: Session, hub: cast.hub.Hub, got: cast.clipboard.Content) {
+    if got.is_empty() { return }
+    if d.last is .Some(l) && l == got { return }
+    hub.clipboard_changed(got)
+    d.last = .Some(got.clone())
+}
+
+/// Gives up an owner that says nothing more, with what it gave until then, and requestors that take nothing more.
+priv fn give_up_silent(mut d: Session, hub: cast.hub.Hub, now: u64)
+    needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let silent: bool = match d.fetch {
+        .Some(f) => now >= f.until || now >= f.end,
+        .None => false,
+    }
+    if silent && d.fetch.take() is .Some(f) {
+        let _ = d.c.send(cast.x11.wire.destroy_window(f.window))?
+        publish(mut d, hub, f.got)
+    }
+    let gone: Vec<u32> = [g.requestor for g in d.giving if now >= g.until]
+    if gone.is_empty() { return }
+    d.giving.retain({ g => now < g.until })
+    for requestor in gone { stop_hearing(mut d.c, d.giving, requestor)? }
+}
+
+/// Tells viewers where the pointer is now (on the whole screen; the hub takes a crop's origin off).
+priv fn say_pointer(mut d: Session, hub: cast.hub.Hub) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let root: u32 = d.c.root.root
+    let .Some(b) = readable(try d.c.ask(cast.x11.wire.query_pointer(root), 32))? else { return }
+    let at: cast.x11.wire.Pointer = cast.x11.wire.pointer(b)?
+    hub.pointer_at(at.x.to_i32(), at.y.to_i32())
+}
+
+/// Tells viewers what shape the pointer has now, when it is another.
+priv fn say_cursor(mut d: Session, hub: cast.hub.Hub) needs { std.sys.Net, std.sys.Poll } fails { cast.x11.wire.Error } {
+    let .Some(b) = readable(try d.c.ask(cast.x11.wire.fixes_get_cursor(d.fixes), MOST_CURSOR))? else { return }
+    let image: cast.x11.wire.CursorImage = cast.x11.wire.cursor_image(b)?
+    if d.serial == .Some(image.serial) { return }
+    d.serial = .Some(image.serial)
+    hub.set_cursor(drawn(image))
+}

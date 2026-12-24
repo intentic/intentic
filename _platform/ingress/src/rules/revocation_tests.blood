@@ -1,0 +1,153 @@
+namespace ingress.revocation
+
+priv const ID: str = "abcdef012345"
+priv const SECOND: u64 = 1_000_000_000
+
+fn cache(keep_for: u64) -> Revocation { Revocation.new("http://platform.test/", keep_for, CONFIRM_AFTER, std.crypto.SipKey.from_bytes([7; 16])) }
+
+fn answer(status: u16, body: str) -> ingress.calls.Outcome { .Answered { status, body: std.bytes.of_str(body), etag: "" } }
+
+fn record() -> ingress.calls.Outcome { answer(404, "{\"error\":\"deleted sandbox\"}") }
+
+test "without a platform every sandbox exists and nobody is asked" {
+    let off: Revocation = Revocation.new("", KEEP_FOR, CONFIRM_AFTER, std.crypto.SipKey.from_bytes([7; 16]))
+    assert !off.is_enforced()
+    assert off.known(ID, 0) == .Some(.Exists)
+    assert cache(KEEP_FOR).url(ID) == "http://platform.test/api/reachability/abcdef012345"
+}
+
+test "an answer is kept a minute and then asked for again" {
+    provide { ingress.log.Log.Quiet } {
+        let r: Revocation = cache(KEEP_FOR)
+        assert r.known(ID, SECOND) == .None
+        assert r.heard(ID, answer(200, "{}"), SECOND) == .Exists
+        assert r.known(ID, 60 * SECOND) == .Some(.Exists)
+        assert r.known(ID, 61 * SECOND) == .None
+    }
+}
+
+test "one deletion record is doubted, and the same again later is believed" {
+    provide { ingress.log.Log.Quiet } {
+        let r: Revocation = cache(KEEP_FOR)
+        assert r.heard(ID, record(), SECOND) == .Doubted
+        // Not asked again before it could be confirmed.
+        assert r.known(ID, 30 * SECOND) == .Some(.Doubted)
+        assert r.known(ID, 31 * SECOND) == .None
+        assert r.heard(ID, record(), 31 * SECOND) == .Deleted
+        assert r.known(ID, 90 * SECOND) == .Some(.Deleted)
+        // Its answer expired: the record again is a third word, not a first.
+        assert r.known(ID, 91 * SECOND) == .None
+        assert r.heard(ID, record(), 3600 * SECOND) == .Deleted
+    }
+}
+
+test "a second record that comes too soon confirms nothing" {
+    provide { ingress.log.Log.Quiet } {
+        let r: Revocation = cache(KEEP_FOR)
+        assert r.heard(ID, record(), SECOND) == .Doubted
+        assert r.heard(ID, record(), 2 * SECOND) == .Doubted
+        assert r.known(ID, 31 * SECOND) == .None
+    }
+}
+
+test "an answer between two records that the sandbox exists starts over" {
+    provide { ingress.log.Log.Quiet } {
+        let r: Revocation = cache(SECOND)
+        assert r.heard(ID, record(), SECOND) == .Doubted
+        assert r.heard(ID, answer(200, ""), 40 * SECOND) == .Exists
+        assert r.heard(ID, record(), 80 * SECOND) == .Doubted
+    }
+}
+
+test "a doubt nothing confirmed in ten minutes is forgotten" {
+    provide { ingress.log.Log.Quiet } {
+        let r: Revocation = cache(KEEP_FOR)
+        assert r.heard(ID, record(), SECOND) == .Doubted
+        assert r.heard(ID, record(), 602 * SECOND) == .Doubted
+        assert r.heard(ID, record(), 640 * SECOND) == .Deleted
+    }
+}
+
+test "a failure is never kept and undoes no deletion that was believed" {
+    provide { ingress.log.Log.Quiet } {
+        let r: Revocation = cache(KEEP_FOR)
+        for failure in [
+            ingress.calls.Outcome.TimedOut, .Failed("refused"), answer(500, ""), answer(404, "<html>"), .Headed { status: 404, why: "the answer is too long" },
+        ] {
+            assert r.heard(ID, failure, SECOND) == .Exists
+            assert r.known(ID, SECOND) == .None
+        }
+        let _ = r.heard(ID, record(), SECOND)
+        // It leaves a doubt as it was.
+        assert r.heard(ID, .TimedOut, 32 * SECOND) == .Exists
+        assert r.heard(ID, record(), 40 * SECOND) == .Deleted
+        assert r.heard(ID, .TimedOut, 4000 * SECOND) == .Deleted
+        assert r.heard(ID, answer(503, ""), 4000 * SECOND) == .Deleted
+        assert r.heard(ID, answer(200, ""), 4001 * SECOND) == .Exists
+        assert r.heard(ID, .TimedOut, 8000 * SECOND) == .Exists
+    }
+}
+
+test "a success whose body did not come says as much as any" {
+    provide { ingress.log.Log.Quiet } {
+        let r: Revocation = cache(KEEP_FOR)
+        assert r.heard(ID, .Headed { status: 200, why: "late" }, SECOND) == .Exists
+        assert r.known(ID, 2 * SECOND) == .Some(.Exists)
+    }
+}
+
+fn id_of(index: u64) -> str { "00000000000$index" }
+
+test "the cache never grows past its room and sweeps the expired first" {
+    provide { ingress.log.Log.Quiet } {
+        let fresh: Revocation = cache(3600 * SECOND)
+        fresh.room = 3
+        for index in 0..5u64 { let _ = fresh.heard(id_of(index), answer(200, ""), SECOND) }
+        assert fresh.kept.len() == 3
+        // A kept id is refreshed.
+        assert fresh.heard(id_of(0), answer(200, ""), 9 * SECOND) == .Exists
+        assert fresh.kept.get_cloned_str(id_of(0)) == .Some(.Answer { exists: true, at: 9 * SECOND })
+
+        let expiring: Revocation = cache(0)
+        expiring.room = 3
+        for index in 0..5u64 { let _ = expiring.heard(id_of(index), answer(200, ""), SECOND) }
+        assert expiring.kept.len() <= 3
+        assert expiring.kept.contains_str(id_of(4))
+    }
+}
+
+// A doubt holds its place until it lapses, then makes room like an expired answer.
+test "a doubt is swept only once it lapsed" {
+    provide { ingress.log.Log.Quiet } {
+        let r: Revocation = cache(3600 * SECOND)
+        r.room = 2
+        let _ = r.heard(id_of(0), record(), SECOND)
+        let _ = r.heard(id_of(1), record(), 602 * SECOND)
+        let _ = r.heard(id_of(2), answer(200, ""), 602 * SECOND)
+        let kept: Vec<str> = r.kept.keys_view().to_vec()
+        kept.sort()
+        assert kept == [id_of(1), id_of(2)]
+    }
+}
+
+test "only the platform's own record is a deletion" {
+    for body in [
+        r#"{"error":"deleted sandbox"}"#,
+        r#"{"deleted":true}"#,
+        r#"{"error":"deleted sandbox","deleted":true}"#,
+    ] { assert is_deletion_record(body) }
+    for other in [
+        "",
+        "gone",
+        "404 Not Found",
+        "<!DOCTYPE html><html><body>Not Found</body></html>",
+        "{}",
+        r#"{"error":"not a sandbox id"}"#,
+        r#"{"error":"Not Found"}"#,
+        r#"{"deleted":"true"}"#,
+        r#"{"deleted":false,"error":"x"}"#,
+        r#"["deleted sandbox"]"#,
+        r#""deleted sandbox""#,
+        r#"{"message":"deleted sandbox"}"#,
+    ] { assert !is_deletion_record(other) }
+}

@@ -1,0 +1,138 @@
+/// The workspace's repositories and their branches, for a new conversation's "Start from": `GET /git/repos`, each
+/// repository's `GET /git/{repo}/branches`, and `GET /git/changes` for each one's main line and the Workspace tile's
+/// count of what a save would record.
+namespace mobile.wire
+
+/// The nested repositories, workspace-relative: `GitRepos`. The workspace's own (`root`) is implicit.
+pub const REPOS: Endpoint = Endpoint { method: .Get, path: "/git/repos" }
+/// One repository's branches, `{repo}` (`root` for the workspace's own): `GitBranches`.
+pub const BRANCHES: Endpoint = Endpoint { method: .Get, path: "/git/{repo}/branches" }
+/// Every repository's working changes, read here for which branch each is on, its main line and how many changes a
+/// save would record: `GitChanges`.
+pub const CHANGES: Endpoint = Endpoint { method: .Get, path: "/git/changes" }
+
+/// The workspace's own repository, in every route that names one.
+pub const ROOT: str = "root"
+
+/// `GitReposSchema`.
+@derive(jsonx.Json, Eq, Default)
+pub struct GitRepos {
+    pub repos: Vec<str>
+}
+
+/// `GitBranchesSchema`: the local branches, and the remotes' ones.
+@derive(jsonx.Json, Eq, Default)
+pub struct GitBranches {
+    pub branches: Vec<GitBranch>
+    pub remotes: Vec<RemoteBranch>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct GitBranch {
+    pub name: str
+    /// The branch the repository is on.
+    pub current: bool
+    pub ahead: f64
+    pub behind: f64
+    /// When its tip was committed.
+    pub at: Millis
+}
+
+@derive(jsonx.Json, Eq)
+pub struct RemoteBranch {
+    /// `origin/feature`.
+    pub name: str
+    pub remote: str
+    /// `feature`.
+    pub branch: str
+    pub at: Millis
+}
+
+/// `GitChangesSchema`, of which the app reads each repository's branch and main line, and how many changes a save
+/// would record.
+@derive(jsonx.Json, Eq, Default)
+pub struct GitChanges {
+    pub repos: Vec<RepoChanges>
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct RepoChanges {
+    pub repo: str
+    @jsonx.Json(omit: true) pub branch: Option<str> = .None
+    /// The branch its main line is (`main`).
+    @jsonx.Json(omit: true) pub main_branch: Option<str> = .None
+    /// The files themselves, unread here.
+    @jsonx.Json(default: true) pub conflicted: Vec<std.json.Value>
+    @jsonx.Json(default: true) pub staged: Vec<std.json.Value>
+    @jsonx.Json(default: true) pub unstaged: Vec<std.json.Value>
+    /// How many changes the daemon cut from each list above, past its budget; absent when they are complete.
+    @jsonx.Json(omit: true) pub truncated: Option<Truncated> = .None
+    /// Untracked paths that look like scratch, which a save leaves out; absent when there are none.
+    @jsonx.Json(omit: true) pub scratch: Option<Vec<ScratchPath>> = .None
+}
+
+/// `{ staged, unstaged }`: the rows cut from each side.
+@derive(jsonx.Json, Eq)
+pub struct Truncated {
+    pub staged: u64
+    pub unstaged: u64
+}
+
+/// `ScratchPathSchema`: a file, or a directory (ending in `/`) standing for everything inside it.
+@derive(jsonx.Json, Eq)
+pub struct ScratchPath {
+    /// Relative to its repository.
+    pub path: str
+    /// Why it looks like scratch (`hidden`, `byproduct`, `bulk`, …), unread here.
+    pub reason: str
+    /// How many files it holds; absent for a checkout of its own.
+    @jsonx.Json(omit: true) pub files: Option<u64> = .None
+}
+
+/// The changes a Save or Commit all would record, every repository's together: the Workspace tile's count (the web's
+/// `recordableTotal`, models/workspace/changes/scratchFolders.ts).
+pub fn GitChanges.recordable(g: GitChanges) -> u32 {
+    let total: u64 = 0
+    for repo in g.repos { total = plus(total, recordable_in(repo)) }
+    if total > std.u32.MAX.to_u64() { std.u32.MAX } else { total.to_u32() }
+}
+
+/// Counts a peer sent, added without passing the largest number.
+priv fn plus(a: u64, b: u64) -> u64 { if b > std.u64.MAX - a { std.u64.MAX } else { a + b } }
+
+/// Conflicts, the index and the unstaged rows that are not scratch, plus the rows the daemon cut, less those a scratch
+/// folder accounts for (`recordableTotal` and `truncatedRecordable`).
+priv fn recordable_in(repo: RepoChanges) -> u64 {
+    let n: u64 = repo.conflicted.len() + repo.staged.len()
+    for change in repo.unstaged { if !is_scratch(path_of(change), repo.scratch) { n += 1 } }
+    let .Some(cut) = repo.truncated else { return n }
+    plus(plus(n, cut.staged), cut.unstaged - cut_in_folders(repo, cut.unstaged))
+}
+
+/// Cut unstaged rows a scratch folder stands for: the files it holds less those listed, capped by the cut itself
+/// (`cutInFolders`, scratchFolders.ts).
+priv fn cut_in_folders(repo: RepoChanges, cut_unstaged: u64) -> u64 {
+    let .Some(scratch) = repo.scratch else { return 0 }
+    let cut: u64 = 0
+    for folder in scratch {
+        if !folder.path.ends_with("/") { continue }
+        let .Some(files) = folder.files else { continue }
+        let listed: u64 = 0
+        for change in repo.unstaged { if path_of(change).starts_with(folder.path) { listed += 1 } }
+        if files > listed { cut = plus(cut, files - listed) }
+    }
+    if cut < cut_unstaged { cut } else { cut_unstaged }
+}
+
+/// A change's path, from the row kept whole.
+priv fn path_of(change: std.json.Value) -> view str { text_in(change, "path") ?? "" }
+
+/// Whether a scratch entry covers `path`: a folder everything under it, a file only itself (the contract's `isScratch`).
+priv fn is_scratch(path: str, scratch: Option<Vec<ScratchPath>>) -> bool {
+    let .Some(entries) = scratch else { return false }
+    for entry in entries {
+        if if entry.path.ends_with("/") { path.starts_with(entry.path) } else { path == entry.path } { return true }
+    }
+    false
+}

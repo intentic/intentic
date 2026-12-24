@@ -1,0 +1,293 @@
+/// The registry, asked anonymously: the token dance every public registry does, and nothing else.
+namespace ic.image_cache
+
+/// What a registry is asked to answer a tag with: an index (several platforms) or a single manifest, in either the OCI
+/// or the Docker spelling.
+const MANIFEST_ACCEPT: str = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
+
+const OCI_MANIFEST: str = "application/vnd.oci.image.manifest.v1+json"
+
+/// One blob, as a manifest lists it.
+@derive(jsonx.Json, Eq, Show)
+@jsonx.Json(rename_all: "camelCase")
+pub struct Descriptor {
+    media_type: str
+    digest: str
+    size: u64
+}
+
+/// The image for this machine, resolved: its manifest (bytes as served, since the digest is of those bytes), and what
+/// that manifest lists.
+@derive(Eq, Show)
+pub struct Plan {
+    manifest: Descriptor
+    manifest_bytes: Vec<u8>
+    config: Descriptor
+    layers: Vec<Descriptor>
+}
+
+/// Bytes to fetch for the whole image: what a progress bar fills towards.
+pub fn Plan.total(plan: Plan) -> u64 {
+    let total = plan.config.size
+    for layer in plan.layers { total = total.saturating_add(layer.size) }
+    total
+}
+
+/// The 64 hex digits of a `sha256:…` digest, and `.None` for anything else. They name files in the cache and in the
+/// archive docker reads, and a registry writes them: `sha256:../../x` is a path out of both.
+pub fn digits_of(digest: str) -> Option<str> {
+    let hex: str = (try digest.strip_prefix("sha256:")).ok()?
+    let plain = std.bytes.of_str(hex).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' })
+    if hex.len() == 64 && plain { .Some(hex.clone()) } else { .None }
+}
+
+/// The platform a sandbox runs as on this machine: Linux, on this CPU (Docker Desktop's VM matches its host's).
+pub fn platform_arch() -> str {
+    // ic for Windows is built for x64 alone.
+    if !(std.os.target() is .Windows) && std.os.host_cpu() is .Aarch64 { "arm64" } else { "amd64" }
+}
+
+/// The `key="value"` pairs of a `WWW-Authenticate: Bearer ...` challenge.
+pub fn bearer_challenge(header: str) -> Option<Vec<(str, str)>> {
+    let rest: str = (try header.trim().strip_prefix("Bearer ")).ok()?
+    let pairs: Vec<(str, str)> = []
+    let remaining = rest.trim()
+    while remaining.len() > 0 {
+        let equals = (try remaining.find("=")).ok()?
+        let after = remaining[equals + 1..].trim_start()
+        let value = ""
+        let next = ""
+        if after.starts_with("\"") {
+            let quoted = after[1..].clone()
+            let end = (try quoted.find("\"")).ok()?
+            value = quoted[..end].clone()
+            next = quoted[end + 1..].clone()
+        } else {
+            let end = after.find(",") ?? after.len()
+            value = after[..end].clone()
+            next = after[end..].clone()
+        }
+        pairs.push((remaining[..equals].trim(), value))
+        remaining = next.trim_start()
+        while remaining.starts_with(",") { remaining = remaining[1..].trim_start() }
+    }
+    .Some(pairs)
+}
+
+/// A manifest as the registry served it: its bytes, and what the answer's headers said about them.
+struct Document {
+    bytes: Vec<u8>
+    media_type: Option<str>
+    digest: Option<str>
+}
+
+/// One registry: the pull token a 401 pointed at is fetched once and kept for every blob.
+pub struct Registry {
+    reference: Reference
+    token: std.sync.Shared<std.sync.Mutex<Option<str>>>
+    /// How long each question may take in all.
+    limits: fetch.Limits
+}
+
+/// A registry whose questions wait as long as something still arrives.
+pub fn Registry.new(reference: Reference) -> Registry {
+    let patience = fetch.Stamina {}
+    Registry {
+        reference: reference.clone(),
+        token: std.sync.Shared.new_mutex<Option<str>>(.None),
+        limits: fetch.Limits { connect: .Some(patience.connect), idle: .Some(patience.stall) },
+    }
+}
+
+pub fn Registry.release(move r: Registry) {
+    let Registry { token, .. } = move r
+    std.sync.Shared.release_mutex(move token)
+}
+
+fn Registry.url(r: Registry, kind: str, name: str) -> str {
+    let at = r.reference
+    let here = at.registry == "localhost" || at.registry.starts_with("localhost:")
+    "${if here { "http" } else { "https" }}://${at.registry}/v2/${at.repository}/$kind/$name"
+}
+
+fn Registry.auth_headers(r: Registry) -> Vec<(str, str)> {
+    let token = r.token.with_mutex { t => t.clone() }
+    if token is .Some(token) { [("Authorization", "Bearer $token")] } else { [] }
+}
+
+/// Asks the challenge's realm for a pull token.
+fn Registry.authenticate(r: Registry, challenge: str) needs { fetch.Http } fails { ic.Fail } {
+    let pairs = bearer_challenge(challenge)
+        ?? fail ic.Fail { said: "the registry asked for credentials this cannot give ($challenge)" }
+    let realm = named(pairs, "realm") ?? fail ic.Fail { said: "the registry's challenge names no realm" }
+    let query = [("scope", named(pairs, "scope") ?? "repository:${r.reference.repository}:pull")].to_vec()
+    if named(pairs, "service") is .Some(service) { query.push(("service", service)) }
+    let url = "$realm${if realm.contains("?") { "&" } else { "?" }}${fetch.form_encoded(query)}"
+    let answer = try { fetch.call(fetch.Request { url, limits: r.limits }, fetch.LARGEST_BODY)? } catch {
+        e => fail ic.Fail { said: "could not get a pull token from $realm: ${e.message()}" },
+    }
+    if !answer.head.is_success() {
+        fail ic.Fail { said: "could not get a pull token from $realm: http status: ${answer.head.status}" }
+    }
+    let said = ic.json.parse(answer.text()) ?? fail ic.Fail { said: "the pull token was not JSON" }
+    let token = ic.json.text(said, "/token") ?? ic.json.text(said, "/access_token")
+        ?? fail ic.Fail { said: "the registry's token answer had no token" }
+    r.token.with_mutex { mut t => t = .Some(token) }
+}
+
+priv fn named(pairs: [(str, str)], key: str) -> Option<str> {
+    for (name, value) in pairs { if std.text.eq_ignore_ascii_case(name, key) { return .Some(value.clone()) } }
+    .None
+}
+
+/// What a question for a small document came back with.
+enum Asked {
+    Document(Document)
+    /// The registry has nothing of that name.
+    Unknown
+}
+
+/// Gets a small document (a manifest), proving who asks once when the registry wants that.
+fn Registry.document(r: Registry, url: str) -> Asked needs { fetch.Http } fails { ic.Fail } {
+    for attempt in 0..2 {
+        let headers = r.auth_headers()
+        headers.push(("Accept", MANIFEST_ACCEPT))
+        let answer = try { fetch.call(fetch.Request { url: url.clone(), headers, limits: r.limits }, fetch.LARGEST_BODY)? } catch {
+            e => fail ic.Fail { said: "$url: ${e.message()}" },
+        }
+        let status = answer.head.status
+        if status == 401 && attempt == 0 {
+            r.authenticate(answer.head.headers.get("www-authenticate") ?? "")?
+            continue
+        }
+        if status == 404 { return .Unknown }
+        if status != 200 { fail ic.Fail { said: "$url answered $status" } }
+        return .Document(Document {
+            media_type: answer.head.headers.get("content-type"),
+            digest: answer.head.headers.get("docker-content-digest"),
+            bytes: answer.body.clone(),
+        })
+    }
+    fail ic.Fail { said: "$url refused the pull token it issued" }
+}
+
+/// [[Registry.document]], for one that has to be there.
+fn Registry.wanted(r: Registry, url: str) -> Document needs { fetch.Http } fails { ic.Fail } {
+    match r.document(url)? {
+        .Document(found) => found.clone(),
+        .Unknown => fail ic.Fail { said: "$url answered 404" },
+    }
+}
+
+/// Whether the repository holds a manifest or a config of the digest `id`, believed only when its bytes match it.
+fn Registry.serves(r: Registry, id: str) -> bool needs { awslc.Native, fetch.Http } fails { ic.Fail } {
+    // An id is part of an address here.
+    if digits_of(id) is .None { return false }
+    for kind in ["manifests", "blobs"] {
+        if r.document(r.url(kind, id))? is .Document(found) {
+            return "sha256:${ic.util.sha256_hex(found.bytes)}" == id
+        }
+    }
+    false
+}
+
+/// The manifest of this machine's platform under the reference's tag.
+fn Registry.resolve(r: Registry) -> Plan needs { awslc.Native, fetch.Http } fails { ic.Fail } {
+    let top = r.wanted(r.url("manifests", r.reference.tag))?
+    let read = ic.json.parse(std.text.from_utf8_lossy(top.bytes)) ?? fail ic.Fail { said: "the manifest was not JSON" }
+    if ic.json.has(read, "/manifests") {
+        let arch = platform_arch()
+        for entry in ic.json.list(read, "/manifests") {
+            if ic.json.text(entry, "/platform/os") != .Some("linux") { continue }
+            if ic.json.text(entry, "/platform/architecture") != .Some(arch.clone()) { continue }
+            let digest = ic.json.text(entry, "/digest")
+                ?? fail ic.Fail { said: "the index lists a manifest without a digest" }
+            if digits_of(digest) is .None { fail ic.Fail { said: "the index lists a manifest by $digest, which is no digest" } }
+            let one = r.wanted(r.url("manifests", digest))?
+            return plan_from(one.bytes, ic.json.text(entry, "/mediaType") ?? one.media_type ?? "", digest)?
+        }
+        fail ic.Fail { said: "the image has no linux/$arch build" }
+    }
+    let digest = top.digest ?? "sha256:${ic.util.sha256_hex(top.bytes)}"
+    plan_from(top.bytes, ic.json.text(read, "/mediaType") ?? top.media_type ?? "", digest)?
+}
+
+/// How a manifest lists what the image is made of.
+@derive(jsonx.Json)
+struct Manifest {
+    config: Descriptor
+    layers: Vec<Descriptor>
+}
+
+/// A manifest's own bytes, read for what it lists.
+pub fn plan_from(bytes: [u8], media_type: str, digest: str) -> Plan needs { awslc.Native } fails { ic.Fail } {
+    let actual = "sha256:${ic.util.sha256_hex(bytes)}"
+    if actual != digest {
+        fail ic.Fail { said: "the manifest does not match its digest ($digest, got $actual)" }
+    }
+    let listed = try { jsonx.decode<Manifest>(std.text.from_utf8_lossy(bytes))? } catch {
+        e => fail ic.Fail { said: "the manifest could not be read: ${e.describe(bytes)}" },
+    }
+    let blobs = listed.layers.clone()
+    blobs.push(listed.config.clone())
+    for blob in blobs {
+        if digits_of(blob.digest) is .None {
+            fail ic.Fail { said: "the manifest lists a layer by ${blob.digest}, which is no sha256 digest" }
+        }
+    }
+    Plan {
+        manifest: Descriptor {
+            media_type: if media_type.len() == 0 { OCI_MANIFEST } else { media_type.clone() },
+            digest: digest.clone(),
+            size: bytes.len(),
+        },
+        manifest_bytes: bytes.to_vec(),
+        config: listed.config,
+        layers: listed.layers,
+    }
+}
+
+/// One blob into the cache, resumed if a part is there, checked against its digest before it counts. `read` hears how
+/// much of it is on disk.
+fn Registry.blob(r: Registry, dir: str, blob: Descriptor, read: |u64| -> ())
+    needs { awslc.Native, fetch.Http, ic.ui.Screen, std.sys.Clock, std.sys.Fs } fails { ic.Fail }
+{
+    let path = blob_path(dir, blob.digest)
+    if ic.files.stat(path) is .Some(held) {
+        if held.len == blob.size {
+            read(blob.size)
+            return
+        }
+        // Whatever this is, no fetch ends with it: docker would refuse the image over it every time.
+        let _gone = try std.sys.Fs.remove(path)
+    }
+    let url = r.url("blobs", blob.digest)
+    let attempt: u64 = 0
+    // allow(product-polling): the pause between a few tries of a blob the network broke.
+    loop {
+        attempt += 1
+        let cancel = fetch.Cancel.new()
+        defer cancel.release()
+        let what = fetch.Download { url: url.clone(), headers: r.auth_headers(), into: path.clone(), content_addressed: true }
+        let went = try fetch.download(what, fetch.Stamina {}, cancel, { have, _ => read(have) })
+        let .Err(stopped) = went else { break }
+        let why = stopped.message()
+        // A long fetch outlives an anonymous token (they last minutes): one fresh token, then the blob again.
+        if why.contains("401") && attempt == 1 {
+            let _ = r.wanted(r.url("manifests", r.reference.tag))?
+            continue
+        }
+        if attempt >= 3 { fail ic.Fail { said: why } }
+        ic.ui.Screen.note("a layer download broke ($why); retrying")
+        std.sys.Clock.sleep(std.time.seconds(3 * attempt.to_i64()))
+    }
+    let actual = try { ic.engine.fetch.digest_of(path)? } catch {
+        e => fail ic.Fail { said: "could not read $path: ${bounded.words(e.kind)}" },
+    }
+    if "sha256:$actual" != blob.digest {
+        let _gone = try std.sys.Fs.remove(path)
+        fail ic.Fail {
+            said: "a layer arrived damaged (${blob.digest} came back as sha256:$actual); trying again starts it over",
+        }
+    }
+}

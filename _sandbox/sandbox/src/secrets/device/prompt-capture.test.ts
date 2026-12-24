@@ -2,7 +2,7 @@ import { commandTitle, remembersPrompt } from "./prompt-capture.js";
 import { foregroundCommand } from "./terminal-capture.js";
 
 // Which hidden prompts are worth remembering, and the words a capture is named by. netd edits the line itself (its
-// term/hidden.rs has those tests); the capture's way to the owner's computer is terminal-capture.test.ts.
+// term/hidden.blood has those tests); the capture's way to the owner's computer is terminal-capture.test.ts.
 
 describe("which prompts are remembered", () => {
     test.each(["Password:", "Password for npm:", "[sudo] password for radar:", "Enter passphrase for key '/root/.ssh/id_ed25519':", "Passwort:", "radar@build-01's password:"])(

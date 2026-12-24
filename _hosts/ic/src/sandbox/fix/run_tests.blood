@@ -1,0 +1,196 @@
+/// Whole runs of the engine on a scripted device: what it repairs, asks, reports and ends with.
+namespace ic.sandbox.fix
+
+const BOX: str = "intentic-sandbox-sandbox-0123456789ab"
+const NONE_SUCH: str = "Error response from daemon: No such container"
+const PLATFORM: str = "https://p.example"
+const WELL: str = r#"{"ready":true,"boot":{"ready":true},"announce":{"state":"registered"}}"#
+/// Up since before anybody asks how long.
+const RUNS: str = "running|false|0|false|0|2026-01-01T00:00:00Z|0|unless-stopped|0001-01-01T00:00:00Z"
+/// Stopped by nobody: no restart policy brought it back.
+const DOWN: str = "exited|false|0|false|1|2026-01-01T00:00:00Z|0|unless-stopped|2026-01-02T00:00:00Z"
+
+/// A computer with one sandbox, which reads as each of `states` in turn.
+priv fn device(states: [str], health: bounded.Captured)
+    needs { bounded.Script, fetch.StubControl, std.sys.Env.TestControl, std.sys.Fs }
+{
+    std.sys.Env.Test.set("HOME", "/home/me")
+    std.sys.Env.Test.set("PLATFORM_URL", PLATFORM)
+    ic.fake.file("/etc/hosts", "192.0.2.1 p.example\n192.0.2.1 in.example\n192.0.2.1 box.example\n")
+    bounded.Script.on("docker version", bounded.said("linux\n"))
+    bounded.Script.on("docker inspect", bounded.refused(1, NONE_SUCH))
+    bounded.Script.on("docker container inspect", bounded.refused(1, NONE_SUCH))
+    bounded.Script.on("docker ps", bounded.said("$BOX\n"))
+    for verb in ["start", "stop", "restart", "cp", "exec", "info", "events", "logs"] {
+        bounded.Script.on("docker $verb", bounded.said(""))
+    }
+    for state in states {
+        bounded.Script.on("docker inspect --format ${chain.INSPECT} $BOX", bounded.said("$state\n"))
+        let up = state.starts_with("running")
+        bounded.Script.on("docker inspect --format {{.State.Running}} $BOX", bounded.said("$up\n"))
+        let object = "[{\"Name\":\"/$BOX\",\"State\":{\"Running\":$up},\"Config\":{\"Env\":[\"CONNECT_TOKEN=t\"]}}]"
+        bounded.Script.on("docker inspect --type container $BOX", bounded.said(object))
+    }
+    bounded.Script.on("docker container inspect --format {{.Name}} $BOX", bounded.said("/$BOX\n"))
+    let env = "CONNECT_TOKEN=t\0HOST_LABEL=rog\0SANDBOX_PUBLIC_URL=https://box.example\0INGRESS_URL=https://in.example\0"
+    bounded.Script.on("docker inspect --format {{range", bounded.said(env))
+    bounded.Script.on("docker exec $BOX curl", health.clone())
+    fetch.Http.Stub.on(.Get, "$PLATFORM/health", fetch.Canned {})
+    fetch.Http.Stub.on(.Get, "https://in.example", fetch.Canned {})
+    fetch.Http.Stub.on(.Get, "https://box.example/health", fetch.Canned {})
+    fetch.Http.Stub.on(.Post, "$PLATFORM/host-report", fetch.Canned { status: 204 })
+}
+
+priv fn asked(move mode: Mode) -> Args { Args { slug: .Some(SLUG), code: .None, mode, json: true, source: .Command } }
+
+priv fn fixing(auto: bool, accept: Vec<str>) -> Args { asked(.Fix { auto, yes: false, accept: accept.clone() }) }
+
+/// The reports the platform was sent of it, as stage and outcome, each stage by its last.
+priv fn told() -> Vec<str> needs { fetch.StubControl } {
+    let said: Vec<str> = []
+    for seen in fetch.Http.Stub.seen() {
+        if !seen.url.ends_with("/host-report") { continue }
+        let body = ic.fake.json(std.text.from_utf8_lossy(seen.body))
+        let stage = "${ic.json.text(body, "/report/stage") ?? ""} ${ic.json.text(body, "/report/outcome") ?? "-"}"
+        if said.len() == 0 || said[said.len() - 1] != stage { said.push(stage) }
+    }
+    said
+}
+
+/// What was done to the sandbox itself.
+priv fn powered() -> Vec<str> needs { bounded.Script } {
+    let kept: Vec<str> = []
+    for ran in bounded.Script.lines() {
+        for verb in ["start", "stop", "restart", "rename", "rm", "run"] {
+            if ran.starts_with("docker $verb ") { kept.push(ran.clone()) }
+        }
+    }
+    kept
+}
+
+/// The stages of the progress lines a `--json` reader gets, in their order, and the outcome of the last line.
+priv fn heard() -> Vec<str> needs { std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    let lines: Vec<str> = []
+    for line in std.sys.Stdio.Capture.stdout_text()?.lines() {
+        if line.starts_with(report.MARKER) {
+            let body = ic.fake.json(line[report.MARKER.len()..].trim())
+            lines.push(ic.json.text(body, "/stage") ?? "")
+        } else {
+            lines.push(ic.json.text(ic.fake.json(line), "/report/outcome") ?? line.clone())
+        }
+    }
+    lines
+}
+
+test "a sandbox that is well is only looked at" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device([RUNS], bounded.said(WELL))
+            run(fixing(false, []))?
+            assert powered().is_empty()
+            assert heard()? == ["checking", "healthy"]
+            assert told() == ["checking -", "done healthy"]
+        }
+    }
+}
+
+test "a stopped sandbox is started unasked and every step is told" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device([DOWN, RUNS], bounded.said(WELL))
+            run(fixing(true, []))?
+            assert powered() == ["docker start $BOX"]
+            assert heard()? == ["checking", "fixing", "fixed"]
+            assert told() == ["checking -", "fixing -", "done fixed"]
+        }
+    }
+}
+
+test "a start docker refuses is said and tried once" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device([DOWN], bounded.refused(1, ""))
+            bounded.Script.on("docker start $BOX", bounded.refused(1, "no space left on device"))
+            let ended = try run(fixing(true, []))
+            assert ended is .Err(e) && e.code == 1 && e.said.len() == 0
+            assert powered() == ["docker start $BOX"]
+            assert told() == ["checking -", "fixing -", "done needs-you"]
+            let said = std.sys.Stdio.Capture.stderr_text()?
+            assert said.contains("did not work") && said.contains("no space left on device")
+            assert said.contains("ic sandbox logs $SLUG")
+        }
+    }
+}
+
+test "a docker that stops answering never ends as a sandbox that is well" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device([], bounded.said(WELL))
+            bounded.Script.on("docker inspect --format ${chain.INSPECT} $BOX", bounded.refused(1, "the engine is stuck"))
+            assert (try run(fixing(true, []))) is .Err(e) && e.code != 0
+            assert powered().is_empty()
+            // The credential for a report is in the container nobody could read, so only the reader of --json hears it.
+            assert heard()? == ["checking", "needs-you"]
+        }
+    }
+}
+
+test "a stop on purpose is undone only with a yes" {
+    // Nobody at a terminal: left alone without a yes, and with one given in advance started.
+    let worlds: Vec<(Vec<str>, u8, bool)> = [([], 3, false), (["container"], 0, true), (["daemon"], 3, false)]
+    for (accept, code, started) in worlds {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            provide { ic.fake.Threads } {
+                let after = if started { RUNS } else { DOWN }
+                device([DOWN, after], bounded.said(WELL))
+                ic.fake.file(ic.record.record_path(SLUG), "held=1\n")
+                let ended = (try run(fixing(false, accept.clone()))).err()
+                assert (if ended is .Some(e) { e.code } else { 0 }) == code
+                assert powered().len() == (if started { 1u64 } else { 0 })
+                assert std.sys.Stdio.Capture.stderr_text()?.contains("nobody could be asked") == !started
+            }
+        }
+    }
+}
+
+test "the keeper leaves a sleeping sandbox alone and a person wakes it" {
+    for auto in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            provide { ic.fake.Threads } {
+                device([DOWN, if auto { DOWN } else { RUNS }], bounded.said(WELL))
+                ic.fake.file(ic.record.record_path(SLUG), "asleep=1\n")
+                run(fixing(auto, []))?
+                assert powered().len() == (if auto { 0u64 } else { 1 })
+                assert ic.record.read(SLUG)?.asleep == auto
+                assert told()[told().len() - 1] == (if auto { "done healthy" } else { "done fixed" })
+            }
+        }
+    }
+}
+
+test "doctor changes nothing and reports nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device([DOWN], bounded.refused(1, ""))
+            let ended = try run(asked(.Doctor))
+            assert ended is .Err(e) && e.said.contains("found 1 problem — ic sandbox fix puts right what it can:")
+            assert powered().is_empty() && told().is_empty()
+            // A reader of --json gets the answer all the same.
+            assert heard()? == ["needs-you"]
+        }
+    }
+}
+
+test "a daemon that keeps crashing is not restarted over and over" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        provide { ic.fake.Threads } {
+            device([RUNS], bounded.refused(1, ""))
+            // netd restarted it seven times already, each time onto the same code.
+            bounded.Script.on("docker exec $BOX curl -sf -m 5 http://localhost:8787/system/vitals", bounded.said(r#"{"node":"restarting","restarts":7}"#))
+            let ended = try run(fixing(true, []))
+            assert ended is .Err(e) && e.code == 1
+            assert powered().is_empty()
+            assert told() == ["checking -", "done needs-you"]
+        }
+    }
+}

@@ -1,0 +1,102 @@
+/// When packets go out: spread at a tenth more than the estimate, faster behind a long queue, with padding for a probe.
+namespace rtc.pacer_tests
+
+priv const MS: u64 = 1_000_000
+priv const SECOND: u64 = 1_000_000_000
+
+fn queue(packets: u64, waited: u64) -> rtc.pacer.Queue {
+    rtc.pacer.Queue { packets, bytes: packets * 1000, waited: waited * packets, can_pad: true }
+}
+
+/// Bytes that go out from `now` on in a second, when so many packets wait. The queue never ends.
+fn sent_in_a_second(mut p: rtc.pacer.Pacer, waiting: rtc.pacer.Queue, now: u64) -> u64 {
+    let at = now
+    let bytes: u64 = 0
+    while at < now + SECOND {
+        match p.turn(waiting, at) {
+            .Send { .. } => {
+                let _ = p.sent(1000, at)
+                bytes += 1000
+            },
+            .Wait { until } => { at = std.num.max(at + 1000, until ?? now + SECOND) },
+            .Pad { .. } => { return bytes },
+        }
+    }
+    bytes
+}
+
+test "a queue goes out at a tenth more than the estimate, after a first burst of 40 ms" {
+    let pacer = rtc.pacer.Pacer.new(4e6)
+    pacer.set_estimate(4e6, 300e3, false)
+    let bytes = sent_in_a_second(mut pacer, queue(100, 0), SECOND)
+    // 550 000 a second and 22 000 at once.
+    assert bytes > 540_000 && bytes < 580_000
+    let next = sent_in_a_second(mut pacer, queue(100, 0), 2 * SECOND)
+    assert next > 540_000 && next < 556_000
+}
+
+test "a queue that waited for long goes out faster than the estimate" {
+    let pacer = rtc.pacer.Pacer.new(1e6)
+    pacer.set_estimate(1e6, 300e3, false)
+    // 1 MB that has waited 1.5 s is to be gone half a second later.
+    let bytes = sent_in_a_second(mut pacer, queue(1000, 1500 * MS), SECOND)
+    assert bytes > 1_900_000 && bytes < 2_200_000
+}
+
+test "at a high rate a burst holds no more than a socket takes" {
+    let pacer = rtc.pacer.Pacer.new(100e6)
+    pacer.set_estimate(100e6, 300e3, false)
+    let burst: u64 = 0
+    while pacer.turn(queue(1000, 0), SECOND) is .Send { .. } {
+        let _ = pacer.sent(1000, SECOND)
+        burst += 1000
+    }
+    assert burst >= 60_000 && burst <= 64_000
+}
+
+test "with nothing to send padding keeps up the least rate, and none goes out while queues grow" {
+    let empty = rtc.pacer.Queue { packets: 0, bytes: 0, waited: 0, can_pad: true }
+    for is_over in [false, true] {
+        let pacer = rtc.pacer.Pacer.new(4e6)
+        pacer.set_estimate(4e6, 300e3, is_over)
+        let now = SECOND
+        let bytes: u64 = 0
+        while now < 2 * SECOND {
+            match pacer.turn(empty, now) {
+                .Pad { bytes: more } => {
+                    let waiting = rtc.pacer.Queue { packets: 1, bytes: more, waited: 0, can_pad: true }
+                    assert pacer.turn(waiting, now) is .Send { .. }
+                    let _ = pacer.sent(more, now)
+                    bytes += more
+                },
+                .Wait { until } => { now = std.num.max(now + 1000, until ?? 2 * SECOND) },
+                .Send { .. } => { assert false },
+            }
+        }
+        if is_over { assert bytes == 0 } else { assert bytes > 36_000 && bytes < 39_000 }
+    }
+}
+
+test "a probe goes out at its own rate, filled up with padding, and says when it is done" {
+    let pacer = rtc.pacer.Pacer.new(2e6)
+    pacer.set_estimate(2e6, 300e3, false)
+    pacer.begin_probe(rtc.bwe.Probe { id: 3, rate: 12e6, why: .Initial })
+    let now = SECOND
+    let bytes: u64 = 0
+    let ended: Option<u64> = .None
+    while ended is .None && now < 2 * SECOND {
+        match pacer.turn(rtc.pacer.Queue { packets: 0, bytes: 0, waited: 0, can_pad: true }, now) {
+            .Pad { bytes: more } => {
+                assert pacer.turn(rtc.pacer.Queue { packets: 1, bytes: more, waited: 0, can_pad: true }, now) == rtc.pacer.Turn.Send { probe: .Some(3) }
+                bytes += more
+                ended = pacer.sent(more, now)
+            },
+            .Wait { until } => { now = std.num.max(now + 1000, until ?? 2 * SECOND) },
+            .Send { .. } => { assert false },
+        }
+    }
+    // 15 ms of 12 Mbit/s.
+    assert ended == .Some(3) && bytes >= 22_500 && bytes < 26_000
+    assert now - SECOND > 11 * MS && now - SECOND < 20 * MS
+    assert !pacer.is_probing()
+}

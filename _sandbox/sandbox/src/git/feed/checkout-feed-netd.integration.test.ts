@@ -17,11 +17,10 @@ import { checkoutGeneration, netdCheckoutFeed, useCheckoutFeed } from "./checkou
 // socket, and a status taken while the checkout's count stands still spawns no git.
 
 const exec = promisify(execFile);
-// INTENTIC_NETD_BINARY names a build outside the checkout's own target dir: CI's netd-check job, which builds netd
-// with cargo into a cache directory, runs this file against that binary as its `netd` lane (ci.yml). The verify jobs
-// build no Rust, so there it stands down.
-const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(repoRoot(import.meta.url), "_sandbox/netd/target/debug/intentic-netd");
-const built = requires(existsSync(NETD), `netd's debug build at ${NETD} (cargo build in _sandbox/netd)`, { lane: "netd" });
+// The netd built in the checkout, or the one INTENTIC_NETD_BINARY names. CI's blood-check job builds it and runs this
+// file as its `netd` lane (ci.yml); the verify jobs build no Blood, so there it stands down.
+const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(repoRoot(import.meta.url), "_sandbox/netd/dist-bin/intentic-netd");
+const built = requires(existsSync(NETD), `netd's build at ${NETD} (_tools/blood/build.sh linux-x64 netd.main _sandbox/netd/dist-bin/intentic-netd)`, { lane: "netd" });
 
 let runDir: string;
 let netd: ChildProcess;

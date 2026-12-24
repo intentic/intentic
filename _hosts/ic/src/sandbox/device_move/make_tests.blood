@@ -1,0 +1,58 @@
+namespace ic.sandbox.device_move
+
+test "a moved container is stamped as this machine's" {
+    let theirs = ic.fake.json(r#"{ "Config": {
+        "Env": ["CONNECT_TOKEN=t", "HOST_PLATFORM=windows", "HOST_ENV=x", "HOST_ENGINE=docker-desktop", "HOST_SANDBOX_SLUG=s", "HOST_LABEL=rog"],
+        "Labels": { "dev.intentic.side": "windows", "dev.intentic.sandbox": "s" }
+    } }"#)
+    let ours = restamped(theirs, "z440")
+    assert ic.docker.env_pairs(ours) == ["CONNECT_TOKEN=t", "HOST_LABEL=z440"]
+    assert jsonx.encode(ic.json.object(ic.json.members(ours, "/Config/Labels"))) == r#"{"dev.intentic.sandbox":"s"}"#
+    assert ic.sandbox.side.created_on_inspected(ours) is .None
+    // A computer with no name leaves the stamp out.
+    assert ic.docker.env_pairs(restamped(theirs, "")) == ["CONNECT_TOKEN=t"]
+}
+
+test "a carried record keeps what the sandbox is and not where it was" {
+    let record = carried_record(
+        "channel=beta\ncurrent=ghcr.io/intentic/sandbox:beta\ncurrent_version=1.2.3\nprevious=old\nheld=true\nstaged=x\n",
+    )
+    assert record.channel == .Some("beta")
+    assert record.current_version == .Some("1.2.3")
+    assert record.previous is .None
+    assert record.staged is .None
+    assert !record.held
+}
+
+test "a manager is ic or compose" {
+    assert Manager.named("compose") == .Some(.Compose)
+    assert Manager.named("ic") == .Some(.Ic)
+    assert Manager.named("swarm") is .None
+}
+
+test "this computer is reached at an address of its network" {
+    provide { std.sys.Net.Live } {
+        for address in reached_at(4242) {
+            assert address.ends_with(":4242")
+            assert !address.starts_with("127.")
+        }
+    }
+}
+
+test "a key that is here is kept and another one refused" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/me")
+        begin("m1", "s", "target")?
+        let (ours, other) = (Vec.filled(32, 1u8), Vec.filled(32, 2u8))
+        place_key("m1", "/home/me/keys/k", ours, "at-rest key")?
+        assert attempt_of("m1").get()?.files == ["/home/me/keys/k"]
+        // The same again, in its other spelling too.
+        place_key("m1", "/home/me/keys/k", ours, "at-rest key")?
+        place_key("m1", "/home/me/keys/k", std.bytes.of_str(std.enc.hex_str(ours)), "at-rest key")?
+        let refused = (try place_key("m1", "/home/me/keys/k", other, "at-rest key")).err().get()?
+        assert refused.said == "this computer already holds a different at-rest key for this sandbox (/home/me/keys/k); it is never overwritten."
+        assert std.sys.Fs.read("/home/me/keys/k")? == ours
+        // One that was here before is not the move's to remove.
+        assert attempt_of("m1").get()?.files.len() == 1
+    }
+}

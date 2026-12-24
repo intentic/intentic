@@ -1,0 +1,257 @@
+namespace ic.sandbox.device_move
+
+/// [[ic.fake.Device]] with tasks that run beside each other: what a section's program takes is watched meanwhile.
+bundle Arriving = {
+    awslc.Native,
+    bounded.Programs.Scripted,
+    docker_host.engine_pipe.Pipes.Unserved,
+    fetch.Http.Stub,
+    ic.docker.PullWatch.Nobody,
+    ic.docker.Route.OfRun,
+    ic.engine.relay.Server.Idle,
+    ic.engine.rootfs.Files,
+    ic.fake.Hosts,
+    ic.os.Once.OfRun,
+    ic.os.base.System.Scripted,
+    ic.os.events.Events.Scripted,
+    ic.os.kernel.Kernel.Scripted,
+    ic.os.pair.desk.Desk.Nowhere,
+    ic.os.screen.pipes.Pipes.Nowhere,
+    ic.os.screen.wayland.Display.Scripted,
+    ic.prepare.rows.Working.OfRun,
+    ic.sandbox.Asked.Plainly,
+    ic.sandbox.intent.Because.OfRun,
+    ic.sandbox.lan_door.Door.Shut,
+    ic.sandbox.lock.Locks.OfRun,
+    ic.tty.Person.Nobody,
+    ic.uninstall.System.Scripted,
+    ic.win.Administrator.Nobody,
+    ic.win.CtrlC,
+    ic.win.Files,
+    std.os.Libc,
+    std.sys.Clock.Test,
+    std.sys.Env.Test,
+    std.sys.MemFs,
+    std.sys.Net.Live,
+    std.sys.Poll.Live,
+    std.sys.Signals.Test,
+    std.sys.Stdio.Capture,
+    std.tasks.PoolTasks,
+    sway_ipc.Compositor.Scripted,
+}
+
+/// The plan of a sandbox with one volume, stopped.
+fn small() -> Plan { Plan { running: false, reachable: false, key_id: .None, ..plan() } }
+
+const WORK: str = "intentic-work-sandbox-1"
+
+fn manifest_with(warm: Option<Warm>) -> Manifest {
+    let inspect = ic.fake.json(r#"{"Config":{"Env":["SANDBOX_IMAGE=img"],"Labels":{}},"Mounts":[{"Type":"volume","Name":"intentic-work-sandbox-1","Destination":"/work"}]}"#)
+    Manifest { v: VERSION, move_id: "m1", plan: small(), inspect, warm: warm.clone() }
+}
+
+/// One record of a stream, as a test writes it down.
+struct Said {
+    kind: wire.Kind
+    what: str
+}
+
+fn one(kind: wire.Kind, what: str) -> Said { Said { kind, what: what.clone() } }
+
+/// The stream of these records.
+fn stream_of(records: [Said]) -> (Vec<u8>, wire.Session) needs { Crossing } fails { ic.Fail } {
+    let (bytes, done, target) = sent_by({ mut line => all_said(mut line, records) })?
+    if done is .Err(e) { target.wipe(); fail e.clone() }
+    (bytes, target)
+}
+
+fn all_said(mut line: Line, records: [Said]) -> Result<(), ic.Fail> needs { Crossing } {
+    for each in records {
+        let sent = if each.kind is .End { try line.end() } else { try line.send(each.kind, std.bytes.of_str(each.what)) }
+        if sent is .Err(_) { return sent.clone() }
+    }
+    .Ok(())
+}
+
+fn coming() -> Receiving { Receiving { move_id: "m1", plan: small() } }
+
+/// What a target makes of a stream: what is wrong with it, or nothing.
+fn taken(records: [Said], mut into: Receiving) -> str needs { ic.Device } fails { ic.Fail } {
+    let (bytes, target) = stream_of(records)?
+    let line = Line.of(wire.Connection.in_memory(bytes), move target)
+    let done = try into.take(mut line)
+    line.close()
+    if done is .Err(e) { e.said } else { "" }
+}
+
+/// An engine on which nothing is yet and every command goes well. A volume holds two files.
+fn an_engine() needs { bounded.Script, std.sys.Env.TestControl } {
+    ic.fake.home("/home/me")
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker volume inspect", bounded.refused(1, "Error: No such volume: x"))
+    bounded.Script.on("docker inspect --format {{.Name}}", bounded.refused(1, "Error: No such object: x"))
+    bounded.Script.on("docker ps", bounded.said(""))
+    bounded.Script.on("docker run --rm --network none --log-driver none -v $WORK:/v:ro --entrypoint sh", bounded.said("2\nabc  -\n"))
+}
+
+fn cold_stream() -> Vec<Said> {
+    [
+        one(.Manifest, jsonx.encode(manifest_with(.None))), one(.Begin, r#"{"kind":"volume","name":"intentic-work-sandbox-1"}"#),
+        one(.Data, "some bytes of a tar"), one(.Data, "and some more"), one(.Finish, r#"{"files":2,"hash":"abc"}"#), one(.End, ""),
+    ]
+}
+
+test "a cold stream makes its volume and holds it against what the source listed" {
+    provide { Arriving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        an_engine()
+        begin("m1", "sandbox-1", "target")?
+        let into = coming()
+        assert taken(cold_stream(), mut into)? == ""
+        assert into.checked == [WORK]
+        assert !into.warm && !into.again
+        assert attempt_of("m1").get()?.volumes == [WORK]
+        let ran = bounded.Script.lines()
+        let made = ran.index_of("docker volume create $WORK")?
+        assert ran[made + 1] == "docker rm -f intentic-move-sandbox-1-write"
+        assert ran[made + 3].contains("-v $WORK:/to --entrypoint tar img")
+        // What the volume holds here is another thing than there.
+        bounded.Script.on("docker run --rm --network none --log-driver none -v $WORK:/v:ro --entrypoint sh", bounded.said("3\nabc  -\n"))
+        assert taken(cold_stream(), mut coming())? == "the copy of $WORK does not match the original (2 files there, 3 here)."
+    }
+}
+
+test "a stream out of order is refused with what is wrong" {
+    provide { Arriving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        an_engine()
+        begin("m1", "sandbox-1", "target")?
+        let cold = one(.Manifest, jsonx.encode(manifest_with(.None)))
+        let warm = one(.Manifest, jsonx.encode(manifest_with(.Some(Warm {}))))
+        let last = one(.Manifest, jsonx.encode(manifest_with(.Some(Warm { last: true }))))
+        let other = one(.Manifest, jsonx.encode(Manifest { move_id: "m2", ..manifest_with(.None) }))
+        let grown = one(.Manifest, jsonx.encode(Manifest {
+            inspect: ic.fake.json(r#"{"Mounts":[{"Type":"volume","Name":"somebody-elses","Destination":"/work"}]}"#), ..manifest_with(.None)
+        }))
+        let volume = one(.Begin, r#"{"kind":"volume","name":"intentic-work-sandbox-1"}"#)
+        let done = one(.Finish, r#"{"files":2,"hash":"abc"}"#)
+        let end = one(.End, "")
+        let order = "the stream is out of order."
+        let cases: Vec<(Vec<Said>, str)> = [
+            ([end.clone()], "the stream ended without saying what it carried."),
+            ([one(.Manifest, "{")], "the manifest is not readable: "),
+            ([other], "the stream belongs to another move."),
+            ([grown], "sandbox-1's volumes changed since the move was planned."),
+            ([cold.clone(), cold.clone()], "$order"), ([volume.clone()], "$order"), ([one(.Data, "x")], "$order"), ([done.clone()], "$order"),
+            ([one(.Key, "\u{1}key")], "$order"), ([cold.clone(), one(.Key, "\u{7}key")], "the other computer sent a key of an unknown kind."),
+            ([one(.Ack, "{}")], "the source answered out of turn."), ([one(.Verdict, "{}")], "the source answered out of turn."),
+            ([cold.clone(), end.clone()], "the stream ended without $WORK."),
+            ([cold.clone(), volume.clone(), end.clone()], "$WORK: the stream ended inside a section."),
+            ([cold.clone(), volume.clone(), done.clone(), volume.clone()], "the stream copies $WORK whole a second time."),
+            ([cold.clone(), one(.Begin, r#"{"kind":"volume","name":"x"}"#)], "the stream carries a volume (x) the plan never named."),
+            ([cold.clone(), one(.Begin, r#"{"kind":"remove","name":"intentic-work-sandbox-1"}"#)], "the stream carries something this ic does not know ("),
+            ([cold.clone(), one(.Begin, r#"{"kind":"image","name":"other"}"#)], "the stream carries something this ic does not know ("),
+            ([cold.clone(), one(.Note, r#"{"abort":"the disk broke"}"#)], "the other computer gave up: the disk broke"),
+            // Changes to a volume that never arrived.
+            ([warm.clone(), one(.Begin, r#"{"kind":"delta","name":"intentic-work-sandbox-1"}"#)], "the stream sends changes to $WORK before the volume."),
+            ([warm.clone(), end.clone()], "the stream ended before the sandbox was stopped there."),
+            ([warm.clone(), volume.clone(), done.clone(), last.clone(), end.clone()], "the stream ended without the last changes to $WORK."),
+            ([warm.clone(), last.clone(), last.clone()], "$order"),
+            ([warm, volume, done, last, one(.Begin, r#"{"kind":"delta","name":"intentic-work-sandbox-1"}"#), one(.Finish, "{}")],
+                "the last changes to $WORK came without what to check them by."),
+        ]
+        for (records, why) in cases {
+            let into = coming()
+            let got = taken(records, mut into)?
+            assert got[..std.num.min(got.len(), why.len())] == why
+        }
+    }
+}
+
+test "removals out of the volume or without end remove nothing" {
+    provide { Arriving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        an_engine()
+        begin("m1", "sandbox-1", "target")?
+        let start: Vec<Said> = [
+            one(.Manifest, jsonx.encode(manifest_with(.Some(Warm {})))), one(.Begin, r#"{"kind":"volume","name":"intentic-work-sandbox-1"}"#),
+            one(.Finish, "{}"), one(.Begin, r#"{"kind":"remove","name":"intentic-work-sandbox-1"}"#),
+        ]
+        for (list, closed, why) in [
+            ("./a\0./../b\0", true, "the other computer asked to remove a path outside the volume (./../b)."),
+            ("./a\0", false, "the stream ended inside a section."),
+        ] {
+            let records = start.clone()
+            records.push(one(.Data, list))
+            records.push(if closed { one(.Finish, "{}") } else { one(.End, "") })
+            assert taken(records, mut coming())? == why
+        }
+        for line in bounded.Script.lines() { assert !line.contains("xargs") }
+    }
+}
+
+/// A copy of the sandbox that this computer kept when it moved away.
+fn a_kept_copy() -> Kept {
+    let moved = ic.engine.moves.Moved {
+        containers: ["intentic-sandbox-sandbox-1.moved"], volumes: [WORK, "intentic-old-sandbox-1"], ..left("sandbox-1", 5, .Some("m0"))
+    }
+    Kept { moved, move_id: "m0", volumes: [WORK, "intentic-old-sandbox-1"] }
+}
+
+test "a cold stream frees the kept copy and a warm one takes what it sends onto" {
+    provide { Arriving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        an_engine()
+        begin("m1", "sandbox-1", "target")?
+        let copy = a_kept_copy()
+        ic.engine.moves.update_journal({ mut journal => journal.moved.push(copy.moved.clone()) })?
+        let into = Receiving { kept: .Some(copy.clone()), ..coming() }
+        assert taken(cold_stream(), mut into)? == ""
+        let ran = [line.clone() for line in bounded.Script.lines() if line.contains(" rm ") && !line.contains("intentic-move-")]
+        assert ran == ["docker rm -f intentic-sandbox-sandbox-1.moved", "docker volume rm $WORK", "docker volume rm intentic-old-sandbox-1"]
+        assert ic.engine.moves.load_journal().moved[0].removed
+
+        // Taken as the base, it is this move's to remove from before the copy's own record is closed.
+        begin("m1", "sandbox-1", "target")?
+        bounded.Script.on("docker volume inspect $WORK", bounded.said("[]"))
+        let into = Receiving { kept: .Some(copy.clone()), ..coming() }
+        let warm = [one(.Manifest, jsonx.encode(manifest_with(.Some(Warm { base: [WORK] })))), one(.Begin, r#"{"kind":"delta","name":"intentic-work-sandbox-1"}"#), one(.Finish, "{}")]
+        assert taken(warm, mut into)?.contains("stopped before its end")
+        assert into.here == [WORK]
+        let mine = attempt_of("m1").get()?
+        assert mine.volumes == [WORK]
+        assert mine.containers == ["intentic-sandbox-sandbox-1.moved"]
+        assert mine.files == [staging_dir("m1")]
+
+        // Nobody keeps what it would send onto.
+        bounded.Script.on("docker volume inspect $WORK", bounded.refused(1, "Error: No such volume: x"))
+        let into = Receiving { kept: .Some(copy), ..coming() }
+        assert taken(warm, mut into)? == "the other computer sends changes onto $WORK, which this computer does not keep."
+    }
+}
+
+/// What a target is left with when its stream ends after `cut` bytes: how many volumes it had begun to make.
+fn cut_at(cut: u64) -> u64 needs { ic.Device, bounded.Script, std.sys.Env.TestControl } fails { ic.Fail } {
+    an_engine()
+    begin("m1", "sandbox-1", "target")?
+    let (whole, target) = stream_of(cold_stream())?
+    let line = Line.of(wire.Connection.in_memory(whole[..cut]), move target)
+    let into = coming()
+    let done = try into.take(mut line)
+    line.close()
+    assert done is .Err(_)
+    let created = if attempt_of("m1") is .Some(mine) { mine.volumes.len() } else { fail ic.Fail { said: "it wrote nothing down." } }
+    assert undone("m1", "cut") == Settled { verdict: .Failed { why: "cut" } }
+    assert attempt_of("m1") is .None
+    let lines = bounded.Script.lines()
+    assert created == 0 || lines[lines.len() - 1] == "docker volume rm -f $WORK"
+    created
+}
+
+test "a cold stream cut at any byte leaves nothing and says so" {
+    let length = provide { Arriving, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let (bytes, target) = stream_of(cold_stream())?
+        target.wipe()
+        bytes.len()
+    }
+    let made = 0u64
+    // Every stream is sealed with keys of its own, and is as long as this one.
+    for cut in 0..length { provide { Arriving, ic.ui.Screen.On(ic.ui.Look {}) } { made += cut_at(cut)? } }
+    assert made > 0
+}

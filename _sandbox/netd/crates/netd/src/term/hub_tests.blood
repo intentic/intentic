@@ -1,0 +1,253 @@
+namespace netd.term.hub
+
+const STATE: str = "2 0 0 4294967295 4294967295 1 0 0 0 0 0 0 0 0 1 0 0 23 24 80 sh"
+
+fn rows(texts: Vec<str>) -> Vec<Vec<u8>> {
+    let found: Vec<Vec<u8>> = []
+    for text in texts { found.push(std.bytes.of_str(text)) }
+    found
+}
+
+fn grid(cols: u16, rows: u16) -> netd.term.outbox.Grid { netd.term.outbox.Grid { cols, rows } }
+
+fn was_grid(cols: u16, rows: u16) -> netd.term.outbox.Taken { .Grid(grid(cols, rows)) }
+
+/// Answers what the hub asked as tmux would, its next snapshot with the pane at `pane` showing `row`.
+fn answer(mut hub: Hub, pane: str, row: str) {
+    while hub.answered < hub.expected.len() && hub.expected[hub.answered] == .Ignore { hub.reply(true, false, []) }
+    hub.reply(true, false, rows(["$$1 $pane @1"]))
+    hub.reply(true, false, rows([STATE]))
+    hub.reply(false, false, rows(["no alternate screen"]))
+    hub.reply(true, false, rows(["history", row.clone()]))
+    hub.reply(true, false, rows([row.clone()]))
+}
+
+fn output(mut hub: Hub, pane: str, text: str) { assert hub.event(.Output { pane: pane.clone(), bytes: std.bytes.of_str(text) }) is .None }
+
+fn notice(mut hub: Hub, name: str, args: str) { assert hub.event(.Notice { name: name.clone(), args: args.clone() }) is .None }
+
+fn sent(mut hub: Hub) -> str {
+    let text: str = std.text.from_utf8_lossy(hub.pending())
+    let count: u64 = hub.pending().len()
+    hub.wrote(count)
+    text
+}
+
+fn refreshed(mut hub: Hub) -> Vec<str> {
+    let found: Vec<str> = []
+    for line in sent(mut hub).split("\n") { if line.starts_with("refresh-client") { found.push(line.clone()) } }
+    found
+}
+
+fn next(mut hub: Hub, viewer: u64) -> netd.term.outbox.Taken { hub.take(viewer, std.u64.MAX) }
+
+fn taken(mut hub: Hub, viewer: u64) -> str {
+    match next(mut hub, viewer) {
+        .Grid(_) => taken(mut hub, viewer),
+        .Bytes(bytes) => std.text.from_utf8_lossy(bytes.view_of()),
+        _ => "nothing",
+    }
+}
+
+fn typed(mut hub: Hub, text: str) needs { netd.native.Native } { hub.input(text) }
+
+test "the shared grid is independent of join order and worked out again when one leaves" {
+    let hub: Hub = Hub.new(false)
+    hub.join(1, grid(80, 24), true)
+    let _ = sent(mut hub)
+    hub.join(2, grid(120, 40), true)
+    assert refreshed(mut hub).is_empty()
+    hub.leave(1)
+    assert sent(mut hub) == "refresh-client -C 120x40\n"
+}
+
+test "the shared grid tracks each viewer and is announced without repeating itself" {
+    let hub: Hub = Hub.new(false)
+    hub.join(1, grid(120, 40), true)
+    assert next(mut hub, 1) == was_grid(120, 40)
+    let _ = sent(mut hub)
+    hub.join(2, grid(80, 24), true)
+    assert hub.grid == .Some(grid(80, 24))
+    assert next(mut hub, 1) == was_grid(80, 24) && next(mut hub, 2) == was_grid(80, 24)
+    let _ = sent(mut hub)
+    hub.join(3, grid(80, 24), true)
+    assert next(mut hub, 3) == was_grid(80, 24) && next(mut hub, 1) == .Nothing && refreshed(mut hub).is_empty()
+    hub.resize(1, grid(100, 30))
+    assert sent(mut hub) == ""
+    hub.resize(2, grid(60, 35))
+    assert sent(mut hub) == "refresh-client -C 60x24\n"
+    for viewer in [1u64, 2, 3] { assert next(mut hub, viewer) == was_grid(60, 24) }
+    hub.resize(2, grid(60, 35))
+    hub.resize(99, grid(1, 1))
+    hub.resize(1, grid(0, 0))
+    assert sent(mut hub) == ""
+    hub.leave(3)
+    assert sent(mut hub) == "refresh-client -C 60x30\n"
+    hub.leave(2)
+    assert sent(mut hub) == "refresh-client -C 100x30\n" && next(mut hub, 1) == was_grid(100, 30)
+    hub.leave(1)
+    assert sent(mut hub) == "" && hub.is_empty()
+}
+
+test "a viewer out of sight bounds the grid only while nothing else has set one" {
+    let hub: Hub = Hub.new(false)
+    // The first viewer of a pane sizes it even out of sight: a session opened in a hidden tab is born at its size.
+    hub.join(1, grid(120, 13), false)
+    assert refreshed(mut hub) == ["refresh-client -C 120x13"] && next(mut hub, 1) == was_grid(120, 13)
+    // A viewer in sight takes the pane whole, however small the one out of sight is.
+    hub.join(2, grid(160, 33), true)
+    assert refreshed(mut hub) == ["refresh-client -C 160x33"] && next(mut hub, 2) == was_grid(160, 33) && next(mut hub, 1) == was_grid(160, 33)
+    // A third out of sight changes nothing.
+    hub.join(3, grid(80, 10), false)
+    assert refreshed(mut hub).is_empty() && next(mut hub, 2) == .Nothing
+    // Shown again, the hidden one bounds it like any other. Away again, it lets go.
+    hub.resize(1, grid(120, 13))
+    assert refreshed(mut hub) == ["refresh-client -C 120x13"]
+    hub.away(1)
+    assert refreshed(mut hub) == ["refresh-client -C 160x33"] && next(mut hub, 2) == was_grid(160, 33)
+    // With nobody in sight the pane stays as it was rather than shrinking to a viewer nobody is looking at.
+    hub.away(2)
+    hub.leave(2)
+    // An unknown viewer's away is nobody's.
+    hub.away(99)
+    assert sent(mut hub) == "" && hub.grid == .Some(grid(160, 33))
+}
+
+test "a joiner gets its snapshot at the cut and only what follows it" {
+    let hub: Hub = Hub.new(false)
+    hub.join(1, grid(80, 24), true)
+    let asked: str = sent(mut hub)
+    assert asked.starts_with("refresh-client -C 80x24\ndisplay-message -p -F '#{session_id}") && asked.split("\n").len() == 7
+    // Before the cut: in the capture, so never delivered on its own.
+    output(mut hub, "%3", "before")
+    answer(mut hub, "%3", "$$ ls")
+    output(mut hub, "%3", "after")
+    let bytes: str = taken(mut hub, 1)
+    assert bytes.starts_with("\x1bchistory\r\n$$ ls") && bytes.ends_with("after") && !bytes.contains("before")
+    assert next(mut hub, 1) == .Nothing
+    // A second viewer joins. The first keeps its live stream and is not redrawn.
+    hub.join(2, grid(80, 24), true)
+    output(mut hub, "%3", "meanwhile")
+    answer(mut hub, "%3", "$$ ls")
+    assert taken(mut hub, 1) == "meanwhile" && taken(mut hub, 2).starts_with("\x1bc")
+}
+
+test "keystrokes before the pane is known are sent to it in order once it is" {
+    provide { netd.native.Native } {
+        let hub: Hub = Hub.new(false)
+        hub.join(1, grid(80, 24), true)
+        hub.input("ab")
+        hub.input("")
+        hub.input("c")
+        let _ = sent(mut hub)
+        answer(mut hub, "%9", "$$ ")
+        assert sent(mut hub) == "send-keys -t %9 -H 61 62\nsend-keys -t %9 -H 63\n"
+        hub.input("\x1b".repeat(INPUT_CHUNK + 1))
+        let slices: Vec<str> = sent(mut hub).split("\n")
+        assert slices.len() == 3 && slices[1] == "send-keys -t %9 -H 1b"
+    }
+}
+
+test "what waits for a pane or for a tmux that does not read is bounded" {
+    provide { netd.native.Native } {
+        let hub: Hub = Hub.new(false)
+        hub.join(1, grid(80, 24), true)
+        for i in 0..300 { hub.input("k") }
+        assert hub.queued.len() == QUEUED_INPUTS_MOST
+        answer(mut hub, "%9", "$$ ")
+        assert hub.queued.is_empty() && hub.queued_bytes == 0
+        let paste: str = "p".repeat(8 * 1024 * 1024)
+        for i in 0..4 { hub.input(paste) }
+        let most: u64 = hub.pending().len()
+        assert most > PENDING_MOST && most < 2 * PENDING_MOST
+        hub.wrote(most - 1)
+        hub.input("k")
+        assert sent(mut hub) == "\nsend-keys -t %9 -H 6b\n"
+    }
+}
+
+test "a viewer past its mark stalls, then resyncs once drained" {
+    let hub: Hub = Hub.new(false)
+    let (slow, fast): (u64, u64) = (1, 2)
+    hub.join(slow, grid(80, 24), true)
+    hub.join(fast, grid(80, 24), true)
+    answer(mut hub, "%3", "$$ ")
+    answer(mut hub, "%3", "$$ ")
+    let _ = taken(mut hub, fast)
+    let chunk: str = "x".repeat(64 * 1024)
+    for i in 0..18 {
+        output(mut hub, "%3", chunk)
+        let _ = taken(mut hub, fast)
+    }
+    // Dropped whole at the mark, not trimmed: a partial stream would draw a torn screen.
+    assert next(mut hub, slow) == was_grid(80, 24) && next(mut hub, slow) == .Resync
+    output(mut hub, "%3", "lost")
+    hub.resync(slow)
+    output(mut hub, "%3", "in the capture")
+    answer(mut hub, "%3", "$$ caught up")
+    let bytes: str = taken(mut hub, slow)
+    assert bytes.starts_with("\x1bc") && bytes.contains("$$ caught up") && !bytes.contains("lost") && !bytes.contains("in the capture")
+    assert taken(mut hub, fast).ends_with("in the capture")
+}
+
+test "another session's window leaves this one where it is, and its own is followed" {
+    let hub: Hub = Hub.new(false)
+    hub.join(1, grid(80, 24), true)
+    notice(mut hub, "session-window-changed", "$$1 @8")
+    answer(mut hub, "%3", "$$ ")
+    let _ = taken(mut hub, 1)
+    let _ = sent(mut hub)
+    for (name, args) in [("session-window-changed", "$$2 @7"), ("session-window-changed", "$$1 @1"), ("window-pane-changed", "@1 %3"), ("window-pane-changed", "@7 %4"), ("sessions-changed", "")] {
+        notice(mut hub, name, args)
+    }
+    assert sent(mut hub) == ""
+    notice(mut hub, "session-window-changed", "$$1 @8")
+    assert sent(mut hub).starts_with("display-message")
+    // Another pane's output is never this tab's, not even that of the pane it is about to follow.
+    output(mut hub, "%4", "new window")
+    assert next(mut hub, 1) == .Nothing
+    answer(mut hub, "%4", "second window")
+    assert taken(mut hub, 1).contains("second window")
+}
+
+test "a failed attach keeps tmux's own words" {
+    let hub: Hub = Hub.new(false)
+    hub.join(1, grid(80, 24), true)
+    hub.reply(false, true, rows(["can't find session: gone"]))
+    assert hub.event(.Exit { reason: "" }) == .Some(netd.term.outbox.End { code: 0, reason: "" })
+    assert hub.attach_error() == .Some("can't find session: gone")
+}
+
+test "an alternate screen is drawn over the normal one it was opened from" {
+    let hub: Hub = Hub.new(false)
+    hub.join(1, grid(80, 24), true)
+    hub.reply(true, false, [])
+    hub.reply(true, false, rows(["$$1 %3 @1"]))
+    hub.reply(true, false, rows(["0 0 1 2 5 1 0 0 0 0 0 0 0 0 1 0 0 23 24 80 vim"]))
+    hub.reply(true, false, rows(["$$ vim"]))
+    hub.reply(true, false, rows(["the alternate screen's own history"]))
+    hub.reply(true, false, rows(["~"]))
+    assert taken(mut hub, 1) == "\x1bc$$ vim\x1b[6;3H\x1b[?1049h~\x1b[1;1H"
+}
+
+test "a reply nobody asked for, and one with nothing in it, are no trouble" {
+    let hub: Hub = Hub.new(true)
+    hub.reply(true, false, rows(["stray"]))
+    hub.join(1, grid(0, 0), true)
+    for i in 0..5 { hub.reply(true, false, []) }
+    output(mut hub, "%3", "whose?")
+    assert next(mut hub, 1) == .Nothing && hub.location is .None && hub.grid is .None
+}
+
+test "what the watch notices is told once and the keys go to the pane all the same" {
+    provide { netd.native.Native } {
+        let hub: Hub = Hub.new(true)
+        hub.join(1, grid(80, 24), true)
+        answer(mut hub, "%3", "$$ ")
+        let _ = sent(mut hub)
+        output(mut hub, "%3", "Password: ")
+        // The pane said no tty, so whether echo is off cannot be asked: nothing is kept on a guess.
+        hub.input("seen\r")
+        assert hub.entered().is_empty() && sent(mut hub) == "send-keys -t %3 -H 73 65 65 6e 0d\n"
+    }
+}

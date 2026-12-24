@@ -1,0 +1,6 @@
+/// A terminal's screen, kept from what its program writes, and the bytes that draw it into another terminal.
+Package {
+    name: "vt100"
+    src: "src"
+    caps: []
+}

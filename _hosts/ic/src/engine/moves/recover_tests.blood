@@ -1,0 +1,172 @@
+namespace ic.engine.moves
+
+test "the entry an older ic left in the middle of a move still reads and is recovered by names" {
+    // moves.json as ic 1.429.0 left it when the desktop app was quit during a copy.
+    let text = r#"{ "moving": { "pid": 70892, "to": "intentic", "started": 1763600000000, "heartbeat": 1763600420000 }, "moved": [] }"#
+    let journal = jsonx.decode<Journal>(text)?
+    let entry = journal.moving.clone().get()?
+    assert entry.pid == 70892
+    assert entry.from is .None && entry.log is .None && entry.progress is .None
+    assert journal.made == []
+    assert recovery_of(entry, .DockerDesktop) == .Legacy { from: .DockerDesktop, to: .Intentic, switched: false }
+    assert recovery_of(entry, .Intentic) == .Legacy { from: .DockerDesktop, to: .Intentic, switched: true }
+    assert recovery_of(Moving { to: "podman", ..entry }, .DockerDesktop) is .Forget
+}
+
+/// Which engine the device uses says nothing about it: both daemons are ours.
+test "a change of daemons is always taken back" {
+    for in_use in [ic.engine.Kind.Intentic, .DockerDesktop] {
+        let entry = Moving { from: .Some("dockerd"), to: "engined", ..moving(1, 1_000) }
+        assert recovery_of(entry, in_use) == .Daemons { from: .Dockerd, to: .Engined, carried: entry.progress.clone() ?? [] }
+        let back = Moving { from: .None, to: "dockerd", progress: .None, ..entry }
+        assert recovery_of(back, in_use) == .Daemons { from: .Engined, to: .Dockerd, carried: [] }
+    }
+}
+
+test "an interrupted move is undone or finished by whether the device had switched" {
+    let entry = moving(70892, 1_000)
+    let first = Carried {
+        slug: "a",
+        running: ["intentic-sandbox-a"],
+        renamed: [("intentic-sandbox-a", "intentic-sandbox-a.moved")],
+        created_volumes: ["intentic-workspace-a"],
+        volumes: ["intentic-workspace-a"],
+    }
+    let second = Carried { slug: "b", renamed: [("intentic-sandbox-b", "intentic-sandbox-b.moved")] }
+    entry.progress = .Some([first.clone(), second.clone()])
+    let both = [first.clone(), second.clone()]
+    assert recovery_of(entry, .DockerDesktop) == .Undo { from: .DockerDesktop, to: .Intentic, carried: both.to_vec() }
+    assert recovery_of(entry, .Intentic) == .Finish { from: .DockerDesktop, to: .Intentic, carried: both.to_vec() }
+    // An entry that names no `from` carries from the other engine.
+    let back = recovery_of(Moving { to: "dockerDesktop", from: .None, ..entry.clone() }, .Intentic)
+    assert back == .Undo { from: .Intentic, to: .DockerDesktop, carried: both.to_vec() }
+    // What it wrote survives the file.
+    let text = jsonx.encode(Journal { moving: .Some(entry.clone()) })
+    assert text.contains("\"createdVolumes\"")
+    assert jsonx.decode<Journal>(text)?.moving == .Some(entry.clone())
+
+    // Finished, it is written down as the move itself would have.
+    let journal = Journal { moving: .Some(entry), made: [made("a", "intentic-workspace-a", false)] }
+    record_finished(mut journal, both, .DockerDesktop, .Intentic, 5)
+    assert journal.moving is .None
+    assert journal.made == []
+    assert journal.moved.len() == 2
+    assert journal.moved[0].containers == ["intentic-sandbox-a.moved"]
+    assert journal.moved[0].remove_after == 5 + KEEP_DAYS * DAY_MS
+}
+
+test "a move back ends the record of the copies it brings to life" {
+    let journal = Journal { moved: [Moved { from: "intentic", to: "dockerDesktop", ..moved("a", 1, 9) }, moved("b", 1, 9)] }
+    record_finished(mut journal, [Carried { slug: "a" }, Carried { slug: "b" }], .DockerDesktop, .Intentic, 5)
+    assert journal.moved[0].removed
+    // b's stayed on Docker Desktop, which is not where it comes to life now.
+    assert !journal.moved[1].removed
+}
+
+/// A Windows PC in the middle of a move onto our engine: sandbox `a` set aside on Docker Desktop, its volume half
+/// across, and nothing heard of the ic that did it for an hour.
+fn cut_off() needs { bounded.Script, std.sys.Clock, std.sys.Env.TestControl, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.engine.fake.installed(ic_client.engine.EngineRecord { active: false, ..ic.engine.fake.record() })?
+    std.sys.Clock.sleep(std.time.seconds(3600))
+    let carry = Carried {
+        slug: "a",
+        running: ["intentic-sandbox-a"],
+        renamed: [("intentic-sandbox-a", "intentic-sandbox-a.moved")],
+        created_volumes: ["intentic-workspace-a"],
+        created_containers: ["intentic-sandbox-a"],
+        record: .Some("channel=stable\n"),
+    }
+    update_journal({ mut journal =>
+        journal.moving = .Some(Moving { log: .None, progress: .Some([carry.clone()]), ..moving(std.os.current_pid(), 0) })
+        journal.made = [made("a", "intentic-workspace-a", false), made("a", "intentic-sandbox-a", true)]
+    })?
+    bounded.Script.on("docker version", bounded.said("linux"))
+    bounded.Script.on("docker container inspect intentic-sandbox-a", bounded.refused(1, "Error: No such container: intentic-sandbox-a"))
+    bounded.Script.on("docker container inspect intentic-sandbox-a.moved", bounded.said("[]"))
+    for words in ["docker rename", "docker start", "docker rm", "docker volume rm"] { bounded.Script.on(words, bounded.Captured {}) }
+}
+
+/// What was done to the engines, without the looks at them and the helpers of the run that died.
+fn acts() -> Vec<str> needs { bounded.Script } {
+    [
+        line.clone() for line in bounded.Script.lines()
+        if !line.contains("intentic-move-") && !line.starts_with("docker version")
+            && !line.contains(" inspect ") && !line.starts_with("wsl.exe") && !line.starts_with("docker exec")
+    ]
+}
+
+test "a move that was cut off is undone: what it made goes, and the sandbox has its name and runs" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off()?
+        assert recover(false)?
+        assert acts() == [
+            "docker rm -f intentic-sandbox-a",
+            "docker volume rm -f intentic-workspace-a",
+            "docker rename intentic-sandbox-a.moved intentic-sandbox-a",
+            "docker start intentic-sandbox-a",
+        ]
+        let journal = load_journal()
+        assert journal.moving is .None
+        assert journal.made == []
+        assert ic.record.read("a")?.channel == .Some("stable")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(
+            "intentic: A move between engines on this device was interrupted (it has not said it was alive for ${ic_client.engine.STALE_HEARTBEAT_MS / 60_000} minutes) — rolled back: every sandbox it had begun is back on Docker Desktop. Log: ",
+        )
+        // Undone, there is nothing to undo.
+        assert !recover(true)?
+    }
+}
+
+test "a sandbox whose copy may still run on the other engine is not started beside it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off()?
+        bounded.Script.on("docker rm -f intentic-sandbox-a", bounded.refused(1, "Error response from daemon: device busy"))
+        bounded.Script.on("docker inspect --format {{.State.Running}} intentic-sandbox-a", bounded.said("true\n"))
+        assert recover(false)?
+        assert !acts().contains("docker start intentic-sandbox-a")
+        let journal = load_journal()
+        assert journal.moving is .None
+        // What stays there is still written down, for the next move or the cleanup.
+        assert journal.made == [made("a", "intentic-sandbox-a", true)]
+        assert std.sys.Stdio.Capture.stderr_text()?.contains(
+            "did not start intentic-sandbox-a again: its copy on the intentic engine would not go and may still run",
+        )
+    }
+}
+
+test "a move stays interrupted until every container has its name back" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off()?
+        bounded.Script.on("docker rename intentic-sandbox-a.moved", bounded.refused(1, "the daemon is shutting down"))
+        let failed = try recover(false)
+        assert failed is .Err(e) && e.said.starts_with("could not give intentic-sandbox-a its name back: ")
+        // This process lives on, and the move is still nobody's.
+        assert state() is .Interrupted
+        bounded.Script.on("docker rename intentic-sandbox-a.moved", bounded.Captured {})
+        assert recover(false)?
+        assert state() is .None
+    }
+}
+
+test "only one ic undoes a move" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        cut_off()?
+        let entry = load_journal().moving.get()?
+        assert take_over(entry)?
+        assert state() is .Running
+        assert !take_over(entry)?
+        // A move that runs is left alone, and refused to one who asks to end it.
+        assert !recover(false)?
+        let refused = try recover(true)
+        assert refused is .Err(e) && e.said.starts_with("a move between engines is running on this device (ic process ")
+        assert acts() == []
+    }
+}
+
+test "abort says when there is nothing to undo" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look { mode: .Rich }) } {
+        ic.engine.fake.account()
+        abort()?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("no move between engines was interrupted on this device")
+    }
+}

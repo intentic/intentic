@@ -1,0 +1,31 @@
+/// castd: one browser window's picture, sound and input, served on a Unix socket. The engine is cast-core, the media socket
+/// and the control endpoints cast-server, the X display cast-x11; this package is the program that wires them.
+Package {
+    name: "castd"
+    src: "src"
+    entry: "castd.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    deps: [
+        Dep { name: "awslc", source: .Path { path: "../../_shared/awslc" }, allow_ffi: true }
+        Dep { name: "browser_wire", source: .Path { path: "../netd/crates/browser-wire" } }
+        Dep { name: "cast_core", source: .Path { path: "crates/cast-core" }, allow_ffi: true }
+        Dep { name: "cast_nvenc", source: .Path { path: "crates/cast-nvenc" }, allow_ffi: true }
+        Dep { name: "cast_opus", source: .Path { path: "crates/cast-opus" }, allow_ffi: true }
+        Dep { name: "cast_pulse", source: .Path { path: "crates/cast-pulse" }, allow_ffi: true }
+        Dep { name: "cast_rtc", source: .Path { path: "crates/cast-rtc" }, caps: [.Net, .Clock], allow_ffi: true }
+        Dep { name: "cast_server", source: .Path { path: "crates/cast-server" }, caps: [.Net, .Clock, .Random, .Fs, .Scheduler], allow_ffi: true }
+        Dep { name: "cast_vaapi", source: .Path { path: "crates/cast-vaapi" }, allow_ffi: true }
+        Dep { name: "cast_x11", source: .Path { path: "crates/cast-x11" }, caps: [.Net, .Fs, .Env, .Clock], allow_ffi: true }
+        Dep { name: "cast_x264", source: .Path { path: "crates/cast-x264" }, caps: [.Env], allow_ffi: true }
+        Dep { name: "cast_yuv", source: .Path { path: "crates/cast-yuv" }, allow_ffi: true }
+        Dep { name: "reactor", source: .Path { path: "../../_shared/reactor" }, caps: [.Net, .Clock, .Random], allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["castd_*"]
+        common: Link {
+            c_sources: ["shim/shim.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-O2"]
+        }
+    }
+}

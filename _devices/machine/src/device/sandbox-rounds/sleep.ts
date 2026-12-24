@@ -11,7 +11,7 @@ import { type IcRun, lastLine, type Rounds, startRounds } from "./ic-rounds.js";
  * Poke links as each wake JSON line arrives, before ic exits; also redial sleepers started elsewhere to bypass retry backoff. */
 
 // How long a sandbox goes unneeded before it sleeps, unless machine.json says otherwise; 0 there is never. One nothing
-// has run in since it started sleeps after half of it (ic sleep.rs idle_limit, 2026-11-29).
+// has run in since it started sleeps after half of it (ic sleep.blood idle_limit, 2026-11-29).
 export const DEFAULT_SLEEP_MINUTES = 30;
 
 export const sleepMinutesOf = (config: MachineConfig): number => {

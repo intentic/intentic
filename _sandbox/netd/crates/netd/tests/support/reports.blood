@@ -1,0 +1,85 @@
+/// What a netd reported of its uplinks and tunnels, and the words a Node steers them with.
+namespace netd_it
+
+/// The device uplinks it last reported, each as `rog up` or `rog down`, and how many times it did.
+pub fn Netd.devices(n: Netd) -> (u64, str) {
+    let (times, held): (u64, str) = (0, "never")
+    for one in n.told {
+        if one is .DeviceUplinks { uplinks } {
+            times += 1
+            held = std.text.join(uplinks.map { state => word(state.device, state.connected) }, ", ")
+        }
+    }
+    (times, held)
+}
+
+/// The same of the runners'.
+pub fn Netd.runners(n: Netd) -> (u64, str) {
+    let (times, held): (u64, str) = (0, "never")
+    for one in n.told {
+        if one is .RunnerUplinks { uplinks } {
+            times += 1
+            held = std.text.join(uplinks.map { state => word(state.runner, state.connected) }, ", ")
+        }
+    }
+    (times, held)
+}
+
+priv fn word(name: str, connected: bool) -> str { "$name ${if connected { "up" } else { "down" }}" }
+
+/// How often it told where its own uplink to a parent stands, whether it stood by the last report, and why it did not.
+pub fn Netd.parent(n: Netd) -> (u64, bool, str) {
+    let (times, up, why): (u64, bool, str) = (0, false, "")
+    for one in n.told {
+        if one is .ParentUplink { connected, reason } {
+            times += 1
+            up = connected
+            why = (reason ?? "").clone()
+        }
+    }
+    (times, up, why)
+}
+
+/// The last it said of its tunnel.
+pub fn Netd.tunnel(n: Netd) -> Option<bool> {
+    let held: Option<bool> = .None
+    for one in n.told { if one is .Tunnel { connected, .. } { held = .Some(connected) } }
+    held
+}
+
+pub fn World.devices_are(mut w: World, of: u64, wanted: str) needs { reactor.System } fails { Wrong } {
+    w.until("the devices $wanted", { w => w.netds[of].devices().1 == wanted })?
+}
+
+pub fn World.runners_are(mut w: World, of: u64, wanted: str) needs { reactor.System } fails { Wrong } {
+    w.until("the runners $wanted", { w => w.netds[of].runners().1 == wanted })?
+}
+
+/// Waits for the runner's own report of its uplink, for a reason that has `why` in it.
+pub fn World.uplink_is(mut w: World, of: u64, connected: bool, why: str) needs { reactor.System } fails { Wrong } {
+    w.until("connected=$connected for $why", { w => {
+        let (times, up, said): (u64, bool, str) = w.netds[of].parent()
+        times > 0 && up == connected && said.contains(why)
+    } })?
+}
+
+/// Lets a computer hold an uplink, and waits until netd knows of it: a dial sent the moment the frame is written can be there first.
+pub fn World.register_device(mut w: World, of: u64, device: str, token: str) needs { reactor.System, awslc.Native } fails { Wrong } {
+    w.tell(of, .DeviceUplink { device: device.clone(), token_sha256: netd.uplinks.digest_of(token) })?
+    w.until("$device registered", { w => w.netds[of].devices().1.contains("$device ") })?
+}
+
+pub fn World.register_runner(mut w: World, of: u64, runner: str, token: str) needs { reactor.System, awslc.Native } fails { Wrong } {
+    w.tell(of, .RunnerUplink { runner: runner.clone(), token_sha256: netd.uplinks.digest_of(token) })?
+    w.until("$runner registered", { w => w.netds[of].runners().1.contains("$runner ") })?
+}
+
+/// Has a runner's netd dial the parent on `port`.
+pub fn World.dial_parent(mut w: World, of: u64, port: u16, runner: str, token: str) needs { reactor.System } fails { Wrong } {
+    w.tell(of, .ParentUplink { uplink: .Some(netd_wire.ParentUplinkConfig { url: "http://127.0.0.1:$port/", runner: runner.clone(), token: token.clone() }) })?
+}
+
+/// Has a netd dial the edge at `url`, for these transfers.
+pub fn World.dial_edge(mut w: World, of: u64, url: str, grant: str, bulk: Vec<str>) needs { reactor.System } fails { Wrong } {
+    w.tell(of, .Tunnel { tunnel: .Some(netd_wire.TunnelConfig { url: url.clone(), grant: grant.clone(), bulk: bulk.clone() }), superseded: .None })?
+}

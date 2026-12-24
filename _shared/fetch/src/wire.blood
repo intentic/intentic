@@ -1,0 +1,252 @@
+/// HTTP/1.1 as bytes: the head of an answer, how its body is cut, and the pieces of one that is chunked (RFC 9112).
+namespace fetch
+
+/// The most header lines an answer may have.
+const MOST_HEADERS: u64 = 128
+/// The longest line between two chunks, extensions included.
+const LONGEST_CHUNK_LINE: u64 = 4096
+/// The most a chunked body may say after its last chunk.
+const LONGEST_TRAILER: u64 = 16_384
+
+struct Status {
+    code: u16
+    /// HTTP/1.0, which closes after an answer and knows no chunks.
+    old: bool
+    headers: Headers
+}
+
+/// How a body ends.
+@derive(Copy, Eq, Show)
+enum Framing {
+    None
+    /// So many bytes are still to come.
+    Length(u64)
+    /// With its last chunk (`Chunks`).
+    Chunked
+    /// With the connection.
+    Close
+}
+
+/// The end of the head `bytes` start with: the place after its empty line. `from` is how much of it was looked at before.
+fn head_end(bytes: [u8], from: u64) -> Option<u64> {
+    let at = from.saturating_sub(2)
+    while at < bytes.len {
+        if bytes[at] == 10 {
+            if at + 1 < bytes.len && bytes[at + 1] == 10 { return .Some(at + 2) }
+            if at + 2 < bytes.len && bytes[at + 1] == 13 && bytes[at + 2] == 10 { return .Some(at + 3) }
+        }
+        at += 1
+    }
+    .None
+}
+
+/// Reads a whole head, its empty line included.
+fn read_head(bytes: [u8]) -> Status fails { Error } {
+    let at: u64 = 0
+    let first = next_line(bytes, mut at)
+    let (code, old) = status_line(first)?
+    let headers = Headers {}
+    loop {
+        let line = next_line(bytes, mut at)
+        if line.len == 0 { break }
+        if headers.lines.len() == MOST_HEADERS { fail Error.Protocol("http parse resulted in too many headers") }
+        headers.lines.push(header_line(line)?)
+    }
+    Status { code, old, headers }
+}
+
+/// The bytes up to the next line's end, without it.
+fn next_line(bytes: [u8], mut at: u64) -> [u8] from { bytes } {
+    let start = at
+    let end = bytes.len
+    for i in start..bytes.len {
+        if bytes[i] == 10 {
+            end = i
+            break
+        }
+    }
+    at = std.num.min(end + 1, bytes.len)
+    if end > start && bytes[end - 1] == 13 { bytes[start..end - 1] } else { bytes[start..end] }
+}
+
+fn status_line(line: [u8]) -> (u16, bool) fails { Error } {
+    let version = "HTTP/1."
+    if line.len < 12 || !std.bytes.eq(line[0..7], version) { fail Error.Protocol("http parse fail: invalid HTTP version") }
+    if (line[7] != '0' && line[7] != '1') || line[8] != ' ' { fail Error.Protocol("http parse fail: invalid HTTP version") }
+    let code: u16 = 0
+    for i in 9..12 {
+        if !std.text.is_ascii_digit(line[i]) { fail Error.Protocol("http parse fail: invalid response status") }
+        code = code * 10 + (line[i] - '0').to_u16()
+    }
+    if code < 100 || (line.len > 12 && line[12] != ' ') { fail Error.Protocol("http parse fail: invalid response status") }
+    (code, line[7] == '0')
+}
+
+fn header_line(line: [u8]) -> Header fails { Error } {
+    let colon: u64 = 0
+    while colon < line.len && is_token(line[colon]) { colon += 1 }
+    if colon == 0 || colon == line.len || line[colon] != ':' { fail Error.Protocol("http parse fail: invalid header name") }
+    let start = colon + 1
+    let end = line.len
+    while start < end && is_blank(line[start]) { start += 1 }
+    while end > start && is_blank(line[end - 1]) { end -= 1 }
+    for i in start..end {
+        if (line[i] < 0x20 && line[i] != 9) || line[i] == 0x7f { fail Error.Protocol("http parse fail: invalid header value") }
+    }
+    let name = std.bytes.to_str(line[0..colon]) catch { std.Malformed => fail Error.Protocol("http parse fail: invalid header name") }
+    Header { name, value: line[start..end].to_vec() }
+}
+
+fn is_blank(byte: u8) -> bool { byte == ' ' || byte == 9 }
+
+/// How the body of the answer to a `method` ends (RFC 9112, section 6.3).
+fn framing_of(method: Method, status: Status) -> Framing fails { Error } {
+    let length = content_length(status.headers)?
+    let chunked = !status.old && status.headers.lists("transfer-encoding", "chunked")
+    let code = status.code
+    if method is .Head || code < 200 || code == 204 || code == 304 { return .None }
+    // Both would let two readers see two different bodies; the chunks are what counts.
+    if chunked { return .Chunked }
+    if length is .Some(length) { return .Length(length) }
+    // A redirect that says nothing of a body has none, though the letter of the law says it ends with the connection.
+    if code >= 300 && code < 400 { return .None }
+    .Close
+}
+
+/// `Content-Length`, which may stand there twice only to say the same.
+fn content_length(headers: Headers) -> Option<u64> fails { Error } {
+    let found: Option<u64> = .None
+    for line in headers.lines {
+        if !std.text.eq_ignore_ascii_case(line.name, "content-length") { continue }
+        let text = visible(line.value) ?? ""
+        for part in text.split(",") {
+            let length = digits(part.trim()) ?? fail Error.Protocol("content-length header not a number")
+            if found is .Some(before) && before != length { fail Error.Protocol("conflicting content-length headers") }
+            found = .Some(length)
+        }
+    }
+    found
+}
+
+/// A number of digits alone: no sign, no space.
+fn digits(text: str) -> Option<u64> {
+    if text.len() == 0 || text.len() > 20 { return .None }
+    for i in 0..text.len() {
+        if !std.text.is_ascii_digit(text.byte(i)) { return .None }
+    }
+    (try std.num.parse_u64(text)).ok()
+}
+
+@derive(Copy, Eq, Show)
+enum ChunkPhase {
+    /// In the line that says how long the next chunk is.
+    Size
+    /// In what may follow the size.
+    Extension
+    Data
+    /// At the line's end after a chunk.
+    DataEnd
+    /// After the last chunk, at the start of a line.
+    Trailer
+    TrailerLine
+    Done
+}
+
+/// A chunked body as it is read.
+@derive(Copy, Eq, Show)
+struct Chunks {
+    phase: ChunkPhase = .Size
+    /// The size being read, or the bytes left of the chunk.
+    left: u64 = 0
+    /// Of the current line; of the whole trailer after the last chunk.
+    line: u64 = 0
+    digits: u64 = 0
+    /// The last byte was a carriage return, so this one has to be a line feed.
+    returned: bool = false
+}
+
+/// Takes what it can of `bytes` and puts at most `limit` bytes of the body behind `out`. Answers how much of `bytes` it is
+/// done with.
+fn Chunks.take(mut chunks: Chunks, bytes: [u8], mut out: std.bytes.Bytes, limit: u64) -> u64 fails { Error } {
+    let at: u64 = 0
+    let room = limit
+    while at < bytes.len && !(chunks.phase is .Done) {
+        if chunks.phase is .Data {
+            let take = std.num.min(std.num.min(chunks.left, bytes.len - at), room)
+            if take == 0 { break }
+            out.push_bytes(bytes[at..at + take])
+            at += take
+            room -= take
+            chunks.left -= take
+            if chunks.left == 0 { chunks.phase = .DataEnd }
+            continue
+        }
+        chunks.step(bytes[at])?
+        at += 1
+    }
+    at
+}
+
+fn Chunks.step(mut chunks: Chunks, byte: u8) fails { Error } {
+    chunks.line += 1
+    if chunks.returned {
+        if byte != 10 { fail Error.Protocol("chunk expected crlf as next character") }
+        chunks.returned = false
+        chunks.end_line()
+        return
+    }
+    let returns = byte == 13
+    match chunks.phase {
+        .Size => {
+            if hex_digit(byte) is .Some(digit) {
+                if chunks.digits == 16 { fail Error.Protocol("chunk length cannot be read as a number") }
+                chunks.digits += 1
+                chunks.left = (chunks.left << 4) | digit
+            } else if chunks.digits > 0 && (returns || byte == ';' || is_blank(byte)) {
+                chunks.returned = returns
+                if !returns { chunks.phase = .Extension }
+            } else {
+                fail Error.Protocol("chunk length cannot be read as a number")
+            }
+        },
+        .Extension => {
+            if chunks.line > LONGEST_CHUNK_LINE { fail Error.Protocol("a chunk's extension without an end") }
+            if byte == 10 { fail Error.Protocol("chunk expected crlf as next character") }
+            chunks.returned = returns
+        },
+        .DataEnd => {
+            if !returns { fail Error.Protocol("chunk expected crlf as next character") }
+            chunks.returned = true
+        },
+        .Trailer | .TrailerLine => {
+            if chunks.line > LONGEST_TRAILER { fail Error.Protocol("a trailer without an end") }
+            if byte == 10 { fail Error.Protocol("chunk expected crlf as next character") }
+            chunks.returned = returns
+            if !returns { chunks.phase = .TrailerLine }
+        },
+        .Data | .Done => {},
+    }
+}
+
+fn Chunks.end_line(mut chunks: Chunks) {
+    match chunks.phase {
+        .Size | .Extension => {
+            chunks.phase = if chunks.left == 0 { .Trailer } else { .Data }
+            chunks.line = 0
+        },
+        .DataEnd => {
+            chunks.phase = .Size
+            chunks.digits = 0
+            chunks.line = 0
+        },
+        .Trailer => { chunks.phase = .Done },
+        .TrailerLine => { chunks.phase = .Trailer },
+        .Data | .Done => {},
+    }
+}
+
+fn hex_digit(byte: u8) -> Option<u64> {
+    if std.text.is_ascii_digit(byte) { return .Some((byte - '0').to_u64()) }
+    let small = std.text.ascii_lower(byte)
+    if small >= 'a' && small <= 'f' { .Some((small - 'a').to_u64() + 10) } else { .None }
+}

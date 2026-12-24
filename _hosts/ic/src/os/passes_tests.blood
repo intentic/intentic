@@ -1,0 +1,39 @@
+namespace ic.os.passes
+
+/// How long a wait is, in seconds, and none for no wait.
+fn seconds(wait: Option<std.time.Duration>) -> i64 { if wait is .Some(d) { d.ns / 1_000_000_000 } else { 0 } }
+
+test "a pass that saw everything waits to be asked and one that did not comes again ever later" {
+    assert next_try(0) == .None
+    let waits: Vec<i64> = [seconds(next_try(misses)) for misses in 1..8]
+    assert waits == [10, 20, 40, 80, 160, 300, 300]
+    assert seconds(next_try(1_000_000)) == 300
+}
+
+test "what was asked for before a pass starts is one pass" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let asks = std.sync.Channel.unbounded<()>()
+        defer asks.release()
+        ask(asks)
+        ask(asks)
+        ask(asks)
+        assert asked(asks, .None)
+        assert asks.len() == 0
+        // Nobody asks: the time given goes by, and a pass is due all the same.
+        assert asked(asks, .Some(std.time.millis(1)))
+        asks.close()
+        assert !asked(asks, .None)
+        assert !asked(asks, .Some(std.time.millis(1)))
+    }
+}
+
+test "a sentence is said again only once a pass went without it" {
+    provide { ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let told = Told.new()
+        for said in [["a", "a"], ["a", "b"], ["b", "b"], ["a", "b"]] {
+            for what in said { told.warn(what) }
+            told.turn()
+        }
+        assert std.sys.Stdio.Capture.stderr_text()? == "intentic: a\nintentic: b\nintentic: a\n"
+    }
+}

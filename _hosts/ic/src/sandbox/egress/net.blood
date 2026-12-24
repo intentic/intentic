@@ -1,0 +1,127 @@
+/// ADDRESSES AND PREFIXES as the rules write them, and the ranges `internet-only` refuses.
+namespace ic.sandbox.egress.facts
+
+/// One address or prefix of one family, spelled the way nftables takes it: a prefix with its host bits cleared.
+@derive(Eq, Show)
+pub struct Net {
+    v6: bool
+    text: str
+    /// The address in its low bits, an IPv4 one in `lo` alone, and how many of its bits count: 32 or 128 for one
+    /// address.
+    hi: u64
+    lo: u64
+    bits: u32
+}
+
+/// An address (`10.0.0.5`, `fd00::1`) or a prefix (`10.0.0.0/8`); `.None` for anything else.
+pub fn Net.parse(value: str) -> Option<Net> {
+    let given = ic.util.trimmed(value)
+    let slash = given.find("/") ?? given.len()
+    let ip = (try std.sys.IpAddr.parse(given[..slash])).ok()?
+    let whole: u32 = if ip is .V6(_) { 128 } else { 32 }
+    let bits = whole
+    if slash < given.len() {
+        let length = ic.util.number(given[slash + 1..])?
+        if length > whole.to_u64() { return .None }
+        bits = length.to_u32()
+    }
+    match ip {
+        .V4(four) => {
+            let lo = four.bits().to_u64() & low_mask(bits, 32)
+            let shown = std.sys.Ipv4Addr.from_bits(lo.to_u32()).text()
+            .Some(Net { v6: false, text: spelled(shown, bits, whole), hi: 0, lo, bits })
+        },
+        .V6(six) => {
+            let hi = six.hi & low_mask(std.num.min(bits, 64), 64)
+            let lo = if bits > 64 { six.lo & low_mask(bits - 64, 64) } else { 0 }
+            let shown = (std.sys.Ipv6Addr { hi, lo }).text()
+            .Some(Net { v6: true, text: spelled(shown, bits, whole), hi, lo, bits })
+        },
+    }
+}
+
+priv fn spelled(address: str, bits: u32, whole: u32) -> str { if bits == whole { "$address" } else { "$address/$bits" } }
+
+/// The first `bits` of a word that is `width` wide, set.
+priv fn low_mask(bits: u32, width: u32) -> u64 {
+    if bits == 0 { return 0 }
+    let all = if width == 64 { u64.MAX } else { (1u64 << width) - 1 }
+    all & (all << (width - bits))
+}
+
+/// Whether this address, or the first address of this prefix, lies in `range`.
+pub fn Net.within(net: Net, range: Net) -> bool {
+    if net.v6 != range.v6 { return false }
+    if !range.v6 { return net.lo & low_mask(range.bits, 32) == range.lo }
+    let hi = net.hi & low_mask(std.num.min(range.bits, 64), 64)
+    let lo = if range.bits > 64 { net.lo & low_mask(range.bits - 64, 64) } else { 0 }
+    hi == range.hi && lo == range.lo
+}
+
+/// Whether `range` holds all of this address or prefix.
+pub fn Net.inside(net: Net, range: Net) -> bool { net.bits >= range.bits && net.within(range) }
+
+/// The nets with every one another of them already holds left out: nftables refuses overlapping intervals in one set.
+pub fn minimal(nets: [Net]) -> Vec<Net> {
+    let kept: Vec<Net> = []
+    for i in 0..nets.len() {
+        let held = false
+        for other in 0..nets.len() {
+            if other != i && nets[i].inside(nets[other]) && (nets[i] != nets[other] || other < i) { held = true; break }
+        }
+        if !held { kept.push(nets[i].clone()) }
+    }
+    kept
+}
+
+/// Adds each of `nets` that is not in `into` yet.
+pub fn push_unique(mut into: Vec<Net>, nets: [Net]) { for net in nets { if !into.contains(net) { into.push(net.clone()) } } }
+
+priv fn family(net: Net) -> u32 { if net.v6 { 6 } else { 4 } }
+
+/// Sorted by family and text, each once.
+pub fn in_order(move nets: Vec<Net>) -> Vec<Net> {
+    nets.sort_by({ a, b => family(a).cmp(family(b)).then(a.text.cmp(b.text)) })
+    let once: Vec<Net> = []
+    for net in nets { if once.len() == 0 || once[once.len() - 1] != net { once.push(net.clone()) } }
+    once
+}
+
+/// The ranges `internet-only` refuses: the contract's EGRESS_PRIVATE_V4/V6, which a test holds to its golden.
+pub const PRIVATE_V4: [str; 14] = [
+    "0.0.0.0/8",
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.0.0.0/24",
+    "192.0.2.0/24",
+    "192.168.0.0/16",
+    "198.18.0.0/15",
+    "198.51.100.0/24",
+    "203.0.113.0/24",
+    "224.0.0.0/4",
+    "240.0.0.0/4",
+]
+pub const PRIVATE_V6: [str; 8] = [
+    "::/128",
+    "::1/128",
+    "::ffff:0:0/96",
+    "64:ff9b:1::/48",
+    "fc00::/7",
+    "fe80::/10",
+    "fec0::/10",
+    "ff00::/8",
+]
+
+/// Whether an address lies in a range `internet-only` refuses.
+pub fn is_private(net: Net) -> bool { private_ranges().any({ range => net.within(range) }) }
+
+/// Those ranges in the contract's own spelling, which is not always the one [[Net.parse]] gives.
+pub fn private_ranges() -> Vec<Net> {
+    let all: Vec<Net> = []
+    for range in PRIVATE_V4 { if Net.parse(range) is .Some(net) { all.push(Net { text: "$range", ..net }) } }
+    for range in PRIVATE_V6 { if Net.parse(range) is .Some(net) { all.push(Net { text: "$range", ..net }) } }
+    all
+}

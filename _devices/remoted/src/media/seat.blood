@@ -1,0 +1,154 @@
+/// Finding the person's graphical session from outside it. remoted is started by the machine agent, often as a systemd
+/// service or at boot, with neither `DISPLAY` nor `XAUTHORITY` in its environment: the session's own processes carry both
+/// (and `WAYLAND_DISPLAY` on a Wayland session), and a process of the same user may read another's environment. Root reads
+/// every user's, which is how an agent running as root finds the seat's session.
+namespace remoted.media.seat
+
+pub bundle System = { remoted.media.desk.Native, std.sys.Fs, std.sys.Process }
+
+/// What a session's processes say about where it draws.
+@derive(Eq, Show)
+pub struct Found {
+    /// The X display (`:0`), the session's own on X11, Xwayland's on Wayland.
+    pub display: Option<str> = .None
+    /// The cookie file that display takes.
+    pub authority: Option<str> = .None
+    /// The Wayland socket's name (`wayland-0`) on a Wayland session.
+    pub wayland: Option<str> = .None
+    /// The session's own word for itself: `x11`, `wayland`, `tty`.
+    pub kind: Option<str> = .None
+    /// The desktop (`XDG_CURRENT_DESKTOP`): `GNOME`, `KDE`, `XFCE`.
+    pub desktop: Option<str> = .None
+    pub runtime_dir: Option<str> = .None
+    pub bus: Option<str> = .None
+    pub uid: u32 = 0
+    /// How many of the session's processes said the same: the most said wins.
+    pub votes: u64 = 0
+}
+
+pub fn Found.is_wayland(f: Found) -> bool { f.wayland is .Some(_) || f.kind == .Some("wayland") }
+
+/// A process's environment is 128 KiB as a rule, and a few MiB at the most.
+priv const ENVIRONMENT_MOST: u64 = 8 * 1024 * 1024
+
+/// The most sessions told apart. A computer has a handful.
+priv const SESSIONS_MOST: u64 = 256
+
+/// The session most of the readable processes belong to, leaving out displays in `skip` (a virtual desktop remoted started
+/// itself). Processes of this user only, unless remoted runs as root, which looks at everyone's and prefers a session on a
+/// seat's display.
+pub fn find(skip: [str]) -> Option<Found> needs { System } {
+    let own: u32 = remoted.media.desk.own_uid()
+    let own_pid: str = "${std.sys.Process.pid()}"
+    let tally: Vec<Found> = []
+    for entry in (try std.sys.Fs.list("/proc")).ok()? {
+        if !is_number(entry.name) || entry.name == own_pid { continue }
+        let .Some(uid) = remoted.media.desk.owner_of("/proc/${entry.name}") else { continue }
+        if own != 0 && uid != own { continue }
+        let read: std.Result<std.bytes.Bytes, std.sys.IoError> =
+            try std.sys.Fs.read_regular_bounded("/proc/${entry.name}/environ", ENVIRONMENT_MOST)
+        let .Ok(bytes) = move read else { continue }
+        count(mut tally, parse(bytes), uid, skip)
+    }
+    let best: Found = busiest(tally, { display => display_exists(display) })?
+    if best.authority is .None { best.authority = default_authority(best) }
+    .Some(best)
+}
+
+priv fn is_number(name: str) -> bool {
+    for i in 0..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { return false } }
+    !name.is_empty()
+}
+
+/// Notes what one process says. The first that names a thing is as good as any: they all inherited the session's.
+fn count(mut tally: Vec<Found>, said: Found, uid: u32, skip: [str]) {
+    if said.display is .None && said.wayland is .None { return }
+    if said.display is .Some(display) { for one in skip { if one == display { return } } }
+    let at: Option<u64> = .None
+    for i in 0..tally.len() {
+        if tally[i].display == said.display && tally[i].wayland == said.wayland && tally[i].uid == uid { at = .Some(i) }
+    }
+    let .Some(i) = at else {
+        if tally.len() < SESSIONS_MOST { tally.push(Found { uid, votes: 1, ..said.clone() }) }
+        return
+    }
+    tally[i].votes += 1
+    if tally[i].authority is .None { tally[i].authority = said.authority.clone() }
+    if tally[i].kind is .None { tally[i].kind = said.kind.clone() }
+    if tally[i].desktop is .None { tally[i].desktop = said.desktop.clone() }
+    if tally[i].runtime_dir is .None { tally[i].runtime_dir = said.runtime_dir.clone() }
+    if tally[i].bus is .None { tally[i].bus = said.bus.clone() }
+}
+
+/// The session the person is in: the busiest of those whose display is there. A seat's display (:0) wins a tie over a
+/// nested or a remote one, and else the one met first.
+fn busiest(tally: [Found], is_there: |str| -> bool) -> Option<Found> {
+    let best: Option<Found> = .None
+    for one in tally {
+        if one.wayland is .None && one.display is .Some(display) && !is_there(display) { continue }
+        let is_better: bool = match best {
+            .None => true,
+            .Some(held) => one.votes > held.votes || (one.votes == held.votes && is_seat(one) && !is_seat(held)),
+        }
+        if is_better { best = .Some(one.clone()) }
+    }
+    best
+}
+
+priv fn is_seat(one: Found) -> bool { one.display == .Some(":0") }
+
+/// Where a session's cookie file is when its processes do not say: GDM's, then the home's.
+priv fn default_authority(found: Found) -> Option<str> needs { std.sys.Fs } {
+    let gdm: str = "${found.runtime_dir ?? "/run/user/${found.uid}"}/gdm/Xauthority"
+    if is_there(gdm) { return .Some(gdm) }
+    let home: str = "${home_of(found.uid)?}/.Xauthority"
+    if is_there(home) { .Some(home) } else { .None }
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exists(path)).ok() ?? false }
+
+/// A user's home, from the password database.
+pub fn home_of(uid: u32) -> Option<str> needs { std.sys.Fs } {
+    let read: std.Result<std.bytes.Bytes, std.sys.IoError> = try std.sys.Fs.read_regular_bounded("/etc/passwd", ENVIRONMENT_MOST)
+    let .Ok(bytes) = move read else { return .None }
+    home_in(std.text.from_utf8_lossy(bytes), uid)
+}
+
+fn home_in(passwd: str, uid: u32) -> Option<str> {
+    for line in passwd.lines() {
+        let fields: Vec<str> = line.split(":")
+        if fields.len() > 5 && fields[2] == "$uid" { return .Some(fields[5].clone()) }
+    }
+    .None
+}
+
+/// Whether a local display's socket is there.
+pub fn display_exists(display: str) -> bool needs { std.sys.Fs } {
+    let .Some(at) = cast.x11.local_display(display) else { return false }
+    is_there("/tmp/.X11-unix/X${at.number}")
+}
+
+/// What a process's environment block (`NAME=value`, each ending in a NUL) says of its session. An empty value says nothing.
+pub fn parse(bytes: [u8]) -> Found {
+    let found: Found = Found {}
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end: u64 = std.bytes.find_byte(bytes, at, bytes.len(), 0)
+        let equals: u64 = std.bytes.find_byte(bytes, at, end, '=')
+        if equals + 1 < end { note(mut found, bytes[at..equals], bytes[equals + 1..end]) }
+        at = end + 1
+    }
+    found
+}
+
+priv fn note(mut found: Found, name: [u8], bytes: [u8]) {
+    let is_known: bool = name.eq(b"DISPLAY") || name.eq(b"XAUTHORITY") || name.eq(b"WAYLAND_DISPLAY") || name.starts_with(b"XDG_")
+        || name.eq(b"DBUS_SESSION_BUS_ADDRESS")
+    if !is_known { return }
+    let .Ok(text) = try std.text.from_utf8_slice(bytes) else { return }
+    let value: Option<str> = .Some(text)
+    if name.eq(b"DISPLAY") { found.display = value } else if name.eq(b"XAUTHORITY") { found.authority = value }
+    else if name.eq(b"WAYLAND_DISPLAY") { found.wayland = value } else if name.eq(b"XDG_SESSION_TYPE") { found.kind = value }
+    else if name.eq(b"XDG_CURRENT_DESKTOP") { found.desktop = value } else if name.eq(b"XDG_RUNTIME_DIR") { found.runtime_dir = value }
+    else if name.eq(b"DBUS_SESSION_BUS_ADDRESS") { found.bus = value }
+}

@@ -1,0 +1,168 @@
+/// What `ic os screen status` answers, and the service's record that it answers from.
+namespace ic.os.screen
+
+/// One row per sandbox on the machine: whether it may draw (`allowed`), whether they trust it with their own apps, the
+/// devices they hand it ([[ic.os.devices]], so System settings' one read of them shows those switches too), and whether it
+/// has a live socket now, which `socket` answers.
+fn rows(
+    seen: [ic.sandbox.listing.Seen],
+    grants: Grants,
+    devices: ic.os.devices.Grants,
+    socket: |str| -> bool from { socket },
+) -> Vec<std.json.Value> {
+    let rows: Vec<std.json.Value> = []
+    for one in seen {
+        let allowed = grants.draws(one.slug)
+        rows.push(
+            ic.json.object([
+                ("slug", ic.json.str(one.slug)),
+                ("allowed", ic.json.bool(allowed)),
+                ("trusted", ic.json.bool(grants.trusted.contains(one.slug))),
+                ("controllers", ic.json.bool(devices.controllers.contains(one.slug))),
+                ("kvm", ic.json.bool(devices.kvm.contains(one.slug))),
+                ("socket", ic.json.bool(one.running && allowed && socket(one.slug))),
+            ]),
+        )
+    }
+    rows
+}
+
+fn body(reason: Option<str>, rows: [std.json.Value]) -> std.json.Value {
+    ic.json.object([
+        ("available", ic.json.bool(reason is .None)),
+        ("reason", ic.json.maybe(reason)),
+        ("sandboxes", ic.json.items(rows)),
+    ])
+}
+
+/// The status with the screen's share of graphics memory ([[ic.os.devices.gpu_memory]]): `gpuMemory` beside `sandboxes`,
+/// and on each row the sandbox's cap and use per region, null for one not held to a cap now (it does not draw, or does
+/// not run).
+fn with_gpu_memory(value: std.json.Value, memory: ic.os.devices.gpu_memory.Report) -> std.json.Value {
+    let rows: Vec<std.json.Value> = []
+    for row in ic.json.list(value, "/sandboxes") {
+        let part = std.json.Value.Null
+        for (slug, held) in memory.capped {
+            if ic.json.text(row, "/slug") == .Some(slug.clone()) { part = held.clone() }
+        }
+        let fields = ic.json.members(row, "")
+        fields.push(("gpuMemory", part))
+        rows.push(ic.json.object(fields))
+    }
+    ic.json.object([
+        ("available", ic.json.bool(ic.json.flag(value, "/available") == .Some(true))),
+        ("reason", ic.json.maybe(ic.json.text(value, "/reason"))),
+        ("sandboxes", ic.json.items(rows)),
+        ("gpuMemory", memory.memory.clone()),
+    ])
+}
+
+/// The graphics memory part of the status in words: what the screen keeps of each region and what a drawing sandbox may
+/// hold there, or why it keeps none, then each capped sandbox's use.
+fn memory_lines(value: std.json.Value) -> Vec<str> {
+    if ic.json.flag(value, "/gpuMemory/available") != .Some(true) {
+        return if ic.json.text(value, "/gpuMemory/reason") is .Some(why) { [why] } else { [] }
+    }
+    let said: Vec<str> = []
+    for part in ic.json.list(value, "/gpuMemory/regions") {
+        let .Some(capacity) = ic.json.count(part, "/capacity") else { continue }
+        let .Some(reserve) = ic.json.count(part, "/reserve") else { continue }
+        let kept = ic.os.devices.gpu_memory.size(reserve)
+        let whole = ic.os.devices.gpu_memory.size(capacity)
+        let left = ic.os.devices.gpu_memory.size(capacity.saturating_sub(reserve))
+        let name = ic.json.text(part, "/region") ?? "?"
+        said.push(
+            "Graphics memory kept for the screen: $kept of $whole ($name), ${size_at(part, "/used", "nothing")} in use there now; a sandbox that draws may hold $left of it.",
+        )
+    }
+    for row in ic.json.list(value, "/sandboxes") {
+        let slug = ic.json.text(row, "/slug") ?? "?"
+        for part in ic.json.list(row, "/gpuMemory") {
+            let name = ic.json.text(part, "/region") ?? "?"
+            said.push(
+                "$slug holds ${size_at(part, "/used", "none")} of graphics memory ($name), at most ${size_at(part, "/max", "all of it (no cap now)")}.",
+            )
+        }
+    }
+    said
+}
+
+priv fn size_at(part: std.json.Value, path: str, unsaid: str) -> str {
+    if ic.json.count(part, path) is .Some(bytes) { ic.os.devices.gpu_memory.size(bytes) } else { unsaid.clone() }
+}
+
+fn status_file(paths: ic.os.Paths) -> str needs { std.sys.Env, std.sys.Fs } { ic.files.join(root(paths), "status.json") }
+
+fn record(paths: ic.os.Paths, body: std.json.Value) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.os.write_atomic(status_file(paths), std.bytes.of_str("${jsonx.encode(body)}\n"))?
+}
+
+fn lock_file(paths: ic.os.Paths) -> str needs { std.sys.Env, std.sys.Fs } { ic.files.join(root(paths), "serve.lock") }
+
+/// Whether the service runs, by its lock: a liveness check for callers outside sway's environment too. A killed server
+/// releases it immediately; a leftover socket file alone must never claim the screen is available.
+fn serving(paths: ic.os.Paths) -> bool needs { std.sys.Env, std.sys.Fs } { ic.os.held(lock_file(paths)) }
+
+const NOT_RUNNING: str = "The screen service is not running."
+
+/// `ic os screen status [--json]`: `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers",
+/// "kvm", "socket", "gpuMemory"}], "gpuMemory"}` (the contract's IntenticOsScreenStatusSchema), every sandbox on this
+/// machine whether it may draw or not, so System settings can offer the switches for each, and the graphics memory the
+/// screen keeps with each drawing sandbox's cap.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let paths = ic.os.Paths.here()
+    let seen: Vec<ic.sandbox.listing.Seen> = []
+    let unseen: Option<str> = .None
+    try { seen = ic.sandbox.listing.seen()? } catch { e => unseen = .Some(e.said) }
+    let value = status_of(paths, seen, unseen)
+    if json { ic.os.emit_json(value) } else { say_status(value, grants(paths)) }
+}
+
+/// The status, given the sandboxes here, or why they could not be listed.
+fn status_of(paths: ic.os.Paths, seen: [ic.sandbox.listing.Seen], unseen: Option<str>) -> std.json.Value
+    needs { ic.os.screen.wayland.Display, std.sys.Env, std.sys.Fs }
+{
+    let recorded = ic.os.read_json(status_file(paths)) ?? .Null
+    let reason: Option<str> = ic.json.text(recorded, "/reason")
+    if unseen is .Some(_) {
+        reason = unseen.clone()
+    } else if !serving(paths) {
+        // Why it stopped, where it said so.
+        if ic.json.flag(recorded, "/available") != .Some(false) || reason is .None { reason = .Some(NOT_RUNNING.clone()) }
+    }
+    let registered: Vec<str> = []
+    for row in ic.json.list(recorded, "/sandboxes") {
+        if ic.json.flag(row, "/socket") == .Some(true) && ic.json.text(row, "/slug") is .Some(slug) { registered.push(slug) }
+    }
+    let rows = rows(seen, grants(paths), ic.os.devices.grants(paths), { slug =>
+        reason is .None && registered.contains(slug) && stands(paths, slug)
+    })
+    with_gpu_memory(body(reason, rows), ic.os.devices.gpu_memory.report(paths))
+}
+
+/// Whether the socket of a sandbox is in its place.
+fn stands(paths: ic.os.Paths, slug: str) -> bool needs { ic.os.screen.wayland.Display, std.sys.Env, std.sys.Fs } {
+    let .Ok(dir) = try directory(paths, slug) else { return false }
+    ic.os.screen.wayland.Display.stands(dir)
+}
+
+fn say_status(value: std.json.Value, grants: Grants) needs { ic.ui.Screen } {
+    if ic.json.text(value, "/reason") is .Some(reason) { ic.ui.Screen.note(reason) }
+    for line in memory_lines(value) { ic.ui.Screen.note(line) }
+    let denied = std.text.join(grants.denied.to_vec_cloned(), ", ")
+    ic.ui.Screen.note(
+        if grants.unread {
+            "The list of sandboxes that may show windows here could not be read, so none may. Allowing or denying one starts it again."
+        } else if grants.denied.is_empty() {
+            "Every sandbox may show windows on this screen."
+        } else {
+            "Every sandbox may show windows on this screen but $denied."
+        },
+    )
+    if !grants.trusted.is_empty() {
+        let trusted = std.text.join(grants.trusted.to_vec_cloned(), ", ")
+        ic.ui.Screen.note("Their windows act as your own apps: $trusted.")
+    }
+}

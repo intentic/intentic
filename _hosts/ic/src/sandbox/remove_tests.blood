@@ -1,0 +1,191 @@
+namespace ic.sandbox.remove
+
+test "the removal notice is tried again only when another try could land" {
+    assert farewell_again(.Unreached)
+    for status in [502u16, 429u16, 500u16] { assert farewell_again(.Status { status }) }
+    for status in [401u16, 404u16] { assert !farewell_again(.Status { status }) }
+}
+
+test "a permanent delete is confirmed by the name of one or the count of several" {
+    assert typed_name(["work"]) == "work"
+    assert typed_name(["a", "b", "c"]) == "3"
+    assert question(["a", "b", "c"], true, false).0 == "Delete 3 sandboxes for good? Type 3 to confirm."
+    let (asked, consequence) = question(["work"], true, false)
+    assert asked == "Delete work for good?"
+    assert consequence.contains("cannot be undone")
+}
+
+test "a removal says it is recoverable and never uses the word delete for itself" {
+    let (asked, consequence) = question(["a", "b"], false, false)
+    assert asked == "Remove 2 sandboxes?"
+    assert consequence.contains("kept for ${ic.sandbox.trash.GRACE_DAYS} days")
+    assert question(["a"], false, true).1.contains("machine agent is disconnected")
+    // Named twice, it is removed once.
+    assert question(ic.sandbox.each_once(["work", "work"]), false, false).0 == "Remove work?"
+}
+
+test "a name is removed only when something of it is here" {
+    let asked = 0u64
+    assert named_as(true, false, false, { => asked += 1; true }) == .Here
+    assert named_as(false, true, true, { => asked += 1; true }) == .Here
+    // In the trash and no --now: already removed, never removed again (which would restart its clock).
+    assert named_as(false, true, false, { => asked += 1; true }) == .AlreadyRemoved
+    // The volumes are asked about only when nothing else decides.
+    assert asked == 0
+    assert named_as(false, false, false, { => true }) == .Here
+    assert named_as(false, false, false, { => false }) == .Unknown
+}
+
+test "a removal of names this device does not have stops and names them" {
+    let stop = unknown_names(["sandbox-typo"])
+    assert stop.starts_with("Nothing was removed.")
+    assert stop.contains("there is no sandbox named sandbox-typo on this device.")
+    assert stop.contains("ic sandbox list")
+    assert !stop.contains("There is no sandbox on this device")
+}
+
+test "a removal docker refused is counted as not removed and says why" {
+    let failed = [("sandbox-aaa", "docker would not rename intentic-sandbox-sandbox-aaa")]
+    let stop = removal_stop(failed, false)
+    assert stop.starts_with("1 sandbox could not be removed: sandbox-aaa.")
+    assert stop.contains("docker would not rename intentic-sandbox-sandbox-aaa.")
+    assert stop.contains("ic sandbox remove sandbox-aaa runs it again")
+    let deleted = removal_stop(failed, true)
+    assert deleted.starts_with("1 sandbox could not be deleted: sandbox-aaa.")
+    assert deleted.contains("ic sandbox remove sandbox-aaa --now")
+}
+
+/// A docker that lists `there` in turn and, when `stays`, keeps the container of `work` whatever is asked of it. It is
+/// connected to a platform. `volumes` is whether every volume asked about is there.
+priv fn docker_with(there: [str], stays: bool, volumes: bool = false)
+    needs { bounded.Script, fetch.StubControl, std.sys.Env.TestControl }
+{
+    std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+    std.sys.Env.Test.set("HOME", "/home/ada")
+    std.sys.Env.Test.set("TMPDIR", "/tmp")
+    std.sys.Env.Test.set("HOST_LABEL", "desk")
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker version", bounded.said("linux"))
+    for names in there { bounded.Script.on("docker ps", bounded.said(names)) }
+    let volume = if volumes { bounded.said("[]") } else { bounded.refused(1, "Error: No such volume") }
+    bounded.Script.on("docker volume inspect", volume)
+    bounded.Script.on("docker container inspect", bounded.refused(1, "Error: No such container: x"))
+    if stays { bounded.Script.on("docker container inspect --format {{.Name}} $WORK", bounded.said("/$WORK\n")) }
+    bounded.Script.on("docker inspect", bounded.said("CONNECT_TOKEN=tok\0PLATFORM_URL=https://api.example\0"))
+    fetch.Http.Stub.on(.Post, "https://api.example/sandbox/farewell", fetch.Canned { status: 204 })
+}
+
+const WORK: str = "intentic-sandbox-work"
+
+priv fn why<T>(tried: Result<T, ic.Fail>) -> str { if tried is .Err(e) { e.said.clone() } else { "" } }
+
+/// The commands that change something, in order.
+priv fn changes() -> Vec<str> needs { bounded.Script } {
+    let done: Vec<str> = []
+    for line in bounded.Script.lines() {
+        for verb in ["docker stop", "docker rename", "docker rm", "docker volume rm", "docker volume create", "docker network rm"] {
+            if line.starts_with(verb) { done.push(line.clone()) }
+        }
+    }
+    done
+}
+
+test "a removal tells the platform before it moves anything and deletes no data" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_with(["$WORK\n", "$WORK\n", "$WORK\n", ""], true)
+        assert why(try run_typed(Args { slugs: ["work"], yes: true }, .None)) == ""
+        assert fetch.Http.Stub.seen().len() == 1
+        assert !changes().any({ line => line.starts_with("docker volume rm intentic-workspace") })
+        assert changes().contains("docker rename $WORK intentic-trash-work")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("1 sandbox removed.")
+    }
+}
+
+test "a permanent delete is never answered by yes" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_with(["$WORK\n"], false)
+        assert why(try run_typed(Args { slugs: ["work"], yes: true, now: true }, .None)).contains("--confirm work")
+        assert why(try run_typed(Args { slugs: ["work"], yes: true, now: true }, .Some("other"))).contains("not work")
+        assert changes() == []
+        assert fetch.Http.Stub.seen().len() == 0
+        // ic's own callers, whose removal deletes nothing of a person's.
+        run(Args { slugs: ["work"], yes: true, now: true })?
+        assert changes().contains("docker volume rm intentic-workspace-work")
+    }
+}
+
+test "a permanent delete that was killed is finished by running it again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // Its containers were gone when the first run died, and its marker was there.
+        docker_with([""], false)
+        std.sys.Clock.sleep(std.time.seconds(30 * 24 * 60 * 60))
+        bounded.Script.on("docker volume ls -q", bounded.said("${ic.sandbox.trash.marker_name("work", 1)}\n"))
+        assert why(try run_typed(Args { slugs: ["work"], now: true }, .None)) == ""
+        assert changes().contains("docker volume rm intentic-workspace-work")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Deleted 1 sandbox past the 7-day recovery window: work.")
+    }
+}
+
+test "a refused removal keeps what the sandboxes share and fails" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_with(["$WORK\n"], true, true)
+        bounded.Script.on("docker rename", bounded.refused(1, "Error"))
+        let ended = why(try run_typed(Args { slugs: ["work"], yes: true, agent_auth: true }, .None))
+        assert ended.contains("1 sandbox could not be removed: work.")
+        assert !changes().any({ line => line.starts_with("docker volume rm intentic-dev-agent-auth") })
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("removed.")
+    }
+}
+
+test "a name that is not here removes nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_with(["$WORK\n"], true)
+        assert why(try run_typed(Args { slugs: ["typo"], yes: true, agent_auth: true }, .None)).contains("no sandbox named typo")
+        assert changes() == []
+    }
+}
+
+/// It was said that there is no sandbox on this device, to somebody whose Docker was not running.
+test "an engine that does not answer is not an empty device" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_with([], true)
+        bounded.Script.on("docker ps", bounded.refused(1, "Cannot connect to the Docker daemon"))
+        bounded.Script.on("docker version", bounded.refused(1, "Cannot connect to the Docker daemon at unix:///var/run/docker.sock"))
+        assert why(try run_typed(Args { slugs: [], all: true, yes: true }, .None)).contains("Docker")
+        assert !why(try run_typed(Args { slugs: ["work"], yes: true }, .None)).contains("no sandbox named")
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("no sandbox on this device")
+        assert changes() == []
+    }
+}
+
+test "the shared logins go only when they are asked for" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_with([""], false, true)
+        run_typed(Args { slugs: [], all: true, yes: true }, .None)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Kept the shared dev agent-auth volume")
+        assert changes() == []
+        let key = ic.sandbox.at_rest.shared_key("intentic-dev-agent-auth")
+        ic.sandbox.at_rest.place(key, "k")?
+        run_typed(Args { slugs: [], all: true, yes: true, agent_auth: true }, .None)?
+        assert std.text.join(changes(), "|") == "docker volume rm intentic-dev-agent-auth"
+        // The key goes with what it encrypted, and only then.
+        assert !ic.files.exists(key)
+    }
+}
+
+test "the last sandbox to go disconnects the machine agent and a permanent delete takes its records" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        docker_with(["$WORK\n", "$WORK\n", "$WORK\n", ""], false)
+        bounded.Script.on("id -u", bounded.said("1000\n"))
+        std.sys.Fs.make_dir_all("/h/machine/bin")?
+        std.sys.Fs.make_dir_all("/h/machine/restore/a")?
+        for file in ["bin/intentic-machine", "audit.jsonl", "config.json"] { ic.files.replace("/h/machine/$file", "x")? }
+        bounded.Script.on("/h/machine/bin/intentic-machine", bounded.said(""))
+        run_typed(Args { slugs: [], all: true, now: true }, .Some("work"))?
+        let agent = bounded.Script.lines().filter({ line => line.contains("intentic-machine ") })
+        assert agent == ["/h/machine/bin/intentic-machine sync forget work", "/h/machine/bin/intentic-machine uninstall"]
+        assert !ic.files.exists("/h/machine/restore") && !ic.files.exists("/h/machine/audit.jsonl")
+        assert ic.files.exists("/h/machine/config.json")
+    }
+}

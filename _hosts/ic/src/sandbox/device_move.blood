@@ -1,0 +1,20 @@
+/// A sandbox moved between two of the owner's computers, over one encrypted stream.
+namespace ic.sandbox.device_move
+
+pub struct OutArgs {
+    slug: str
+    move_id: str
+    plan_only: bool
+    peer: Option<str>
+    connect: Vec<str>
+    listen: bool
+    when_idle: bool
+}
+
+pub struct InArgs {
+    slug: str
+    move_id: str
+    plan: Option<str>
+    peer: Option<str>
+    manager: str
+}

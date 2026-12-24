@@ -3,7 +3,7 @@ pub mod policy;
 pub mod render;
 pub mod status;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::io::BufRead as _;
 use std::time::Duration;
 
@@ -55,96 +55,171 @@ pub fn baseline() -> (Baseline, Vec<String>) {
         return on_os;
     }
     let path = crate::logfile::intentic_home().join("egress.json");
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return (Baseline::default(), Vec::new());
-    };
     let name = path.display().to_string();
+    let tightest = |why: String| {
+        let baseline = Baseline {
+            minimum: Profile::InternetOnly,
+            never_allow: Vec::new(),
+        };
+        let said = format!("{name} {why}; every sandbox is held at internet-only until it reads.");
+        (baseline, vec![said])
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return (Baseline::default(), Vec::new());
+        }
+        Err(err) => return tightest(format!("could not be read ({err})")),
+    };
     match serde_json::from_str::<Value>(&text) {
         Ok(value) => policy::baseline_over(Baseline::default(), &name, &value),
-        Err(_) => (
-            Baseline {
-                minimum: Profile::InternetOnly,
-                never_allow: Vec::new(),
-            },
-            vec![format!(
-                "{name} is not JSON; every sandbox is held at internet-only until it reads."
-            )],
-        ),
+        Err(_) => tightest("is not JSON".to_string()),
     }
 }
 
 /* ---- What docker says ---- */
 
-/// One container's inspect object, None when docker has no such container (or did not answer).
-fn inspect_container(name: &str) -> Option<Value> {
+/// One container's inspect object, None when docker says it has no such container.
+fn inspect_container(name: &str) -> Result<Option<Value>> {
     let ran = docker::capture_bounded(
         &["inspect", "--type", "container", name],
         docker::READ_LIMIT,
-    )
-    .ok()?;
-    let parsed: Value = serde_json::from_str(&ran.stdout).ok()?;
-    parsed.as_array()?.first().cloned()
+    )?;
+    match docker::presence_of(ran.code, ran.timed_out, &ran.stderr) {
+        docker::Presence::Absent => return Ok(None),
+        docker::Presence::Unknown(why) => bail!("{why}"),
+        docker::Presence::Exists => {}
+    }
+    match objects(&ran.stdout).into_iter().next() {
+        Some(inspected) => Ok(Some(inspected)),
+        None => bail!("docker's answer about it did not read"),
+    }
 }
 
-/// The networks named, each docker knows; a missing one is left out.
-fn inspect_networks(names: &[String]) -> Vec<Network> {
-    if names.is_empty() {
-        return Vec::new();
-    }
+/// The list `docker inspect` prints, empty when it is none. Pure.
+fn objects(stdout: &str) -> Vec<Value> {
+    serde_json::from_str(stdout).unwrap_or_default()
+}
+
+/// The networks named, each docker knows; one it says it has not is left out.
+fn inspect_networks(names: &[String]) -> Result<Vec<Network>> {
     let mut args: Vec<&str> = vec!["network", "inspect"];
     args.extend(names.iter().map(String::as_str));
-    docker::capture_bounded(&args, docker::READ_LIMIT)
-        .ok()
-        .and_then(|ran| serde_json::from_str::<Value>(&ran.stdout).ok())
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default()
-        .iter()
-        .map(facts::network)
-        .collect()
+    let ran = docker::capture_bounded(&args, docker::READ_LIMIT)?;
+    let found: Vec<Network> = objects(&ran.stdout).iter().map(facts::network).collect();
+    for name in names {
+        if found.iter().any(|network| network.name == *name) || no_such_network(&ran.stderr, name) {
+            continue;
+        }
+        let why = if ran.timed_out {
+            format!(
+                "docker did not answer within {} seconds",
+                docker::READ_LIMIT.as_secs()
+            )
+        } else {
+            first_line(&ran.stderr).to_string()
+        };
+        let why = if why.is_empty() {
+            why
+        } else {
+            format!(": {why}")
+        };
+        bail!("docker did not describe the network {name}{why}");
+    }
+    Ok(found)
+}
+
+/// Whether docker's own words are that it has no network of this name: `network <name> not found`, or an older one's
+/// `No such network: <name>`. Pure.
+fn no_such_network(stderr: &str, name: &str) -> bool {
+    stderr.lines().map(str::trim).any(|line| {
+        line.ends_with(&format!("network {name} not found"))
+            || line.ends_with(&format!("No such network: {name}"))
+    })
 }
 
 /// What one sandbox's fence is read from.
+#[derive(Default)]
 struct Seen {
     slug: String,
+    /// Docker's own object, None when it has no such container.
     inspected: Option<Value>,
     container: Option<Container>,
     networks: Vec<Network>,
+    /// Docker did not say, and why: none of the above is then an answer. A sandbox read as gone because an engine was
+    /// busy would have its rules taken out while it runs.
+    unsure: Option<String>,
 }
 
-fn see(slug: &str) -> Seen {
-    let inspected = inspect_container(&container_of(slug));
+impl Seen {
+    fn running(&self) -> bool {
+        self.container
+            .as_ref()
+            .is_some_and(|container| container.running)
+    }
+}
+
+/// What docker says of `slug`. `before` is the shared networks ic fenced it on: with no container (removed, or between
+/// Compose's remove and create) they stay fenced (facts.rs `fence`). One that is gone is left out by docker, and its
+/// fence with it.
+fn see(slug: &str, before: &[String]) -> Seen {
+    let inspected = match inspect_container(&container_of(slug)) {
+        Ok(inspected) => inspected,
+        Err(err) => {
+            return Seen {
+                slug: slug.to_string(),
+                unsure: Some(format!("docker did not say what it runs as: {}", err.0)),
+                ..Seen::default()
+            }
+        }
+    };
     let container = inspected.as_ref().map(facts::container);
     let mut names: Vec<String> = container
         .iter()
-        .flat_map(|container| {
-            container
-                .attachments
-                .iter()
-                .map(|attachment| attachment.network.clone())
-        })
+        .flat_map(|container| &container.attachments)
+        .map(|attachment| attachment.network.clone())
         .collect();
     let own = crate::sandbox::trash::network(slug);
     if !names.contains(&own) {
         names.push(own);
     }
-    // No container (removed, or between Compose's remove and create): the shared networks ic fenced it on before, so
-    // they stay fenced (facts.rs `fence`). One that is gone is left out by docker, and its fence with it.
     if container.is_none() {
-        for name in status::read_applied(slug)
-            .map(|applied| applied.fenced_networks)
-            .unwrap_or_default()
-        {
-            if !names.contains(&name) {
-                names.push(name);
+        for name in before {
+            if !names.contains(name) {
+                names.push(name.clone());
             }
         }
     }
+    let (networks, unsure) = match inspect_networks(&names) {
+        Ok(networks) => (networks, None),
+        Err(err) => (Vec::new(), Some(err.0)),
+    };
     Seen {
         slug: slug.to_string(),
-        networks: inspect_networks(&names),
+        networks,
         inspected,
         container,
+        unsure,
     }
+}
+
+/// How long docker may have taken not to answer and still be asked again.
+const ASK_AGAIN: Duration = Duration::from_secs(5);
+
+/// [`see`]. A docker that would not say, and said so at once, may only be busy: it is asked again before a sandbox is
+/// closed over it.
+fn look(slug: &str, before: &[String]) -> Seen {
+    let since = std::time::Instant::now();
+    let mut seen = see(slug, before);
+    // allow(product-polling): the pause before the second and the third try.
+    for _ in 0..2 {
+        if seen.unsure.is_none() || since.elapsed() > ASK_AGAIN {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        seen = see(slug, before);
+    }
+    seen
 }
 
 /// Whether another side of this computer keeps the sandbox (side.rs): its policy is that side's, and so are its rules.
@@ -158,7 +233,7 @@ fn kept_elsewhere(seen: &Seen) -> Option<side::Side> {
 /* ---- The helper ---- */
 
 /// What a helper run came to.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum Helper {
     Ran(String),
     /// The engine cannot take rules: said for the status.
@@ -167,9 +242,27 @@ enum Helper {
     Failed(String),
 }
 
+/// A run that ended badly for a reason its caller may know what to do about.
+#[derive(Debug)]
+struct Refused {
+    /// Docker's words, and the sentence a status gives them.
+    said: String,
+    why: String,
+    /// It was ended at the limit: what it was doing may or may not have been done.
+    late: bool,
+}
+
+/// The images a helper may be started from, in the order to try them.
+#[derive(Default)]
+struct Images {
+    all: Vec<String>,
+    /// Docker was asked which images its sandboxes run and did not say, so none here is no proof that it has none.
+    silent: bool,
+}
+
 /// The images the helper may start from: `IC_EGRESS_IMAGE` first, then the images the engine's sandboxes run, which the
 /// engine already holds (nothing is ever pulled: an engine may reach no registry).
-fn helper_images(preferred: &[String]) -> Vec<String> {
+fn helper_images(preferred: &[String]) -> Images {
     let mut images: Vec<String> = Vec::new();
     let mut push = |image: String| {
         if !image.is_empty() && !images.contains(&image) {
@@ -182,14 +275,14 @@ fn helper_images(preferred: &[String]) -> Vec<String> {
     for image in preferred {
         push(image.clone());
     }
-    if let Some(names) = docker::ps_names(true, &format!("^{CONTAINER_PREFIX}")) {
-        for name in names.iter().take(8) {
-            if let Some(image) = docker::inspect(name, "{{.Image}}") {
-                push(image);
-            }
-        }
+    let names = docker::ps_names(true, &format!("^{CONTAINER_PREFIX}"));
+    for name in names.iter().flatten().take(8) {
+        push(docker::inspect(name, "{{.Image}}").unwrap_or_default());
     }
-    images
+    Images {
+        all: images,
+        silent: names.is_none(),
+    }
 }
 
 /// The `docker run` that starts the helper: the host's network, NET_ADMIN and nothing else, as root, never pulled. Pure.
@@ -240,51 +333,107 @@ fn kernel_cannot(stderr: &str) -> bool {
         || lower.contains("address family not supported")
 }
 
-fn run_helper(images: &[String], entrypoint: &str, args: &[&str], input: &[u8]) -> Helper {
-    if images.is_empty() {
+/// Runs `docker <args>` with `input` on its stdin and says what came of it. An `Err` is docker's own words for the
+/// caller to read: a missing program is one image's lack, not a refusal of the rules.
+fn asked(args: &[&str], input: &[u8], late: &str) -> std::result::Result<Helper, Refused> {
+    let ran = match intentic_bounded::capture_with_input(
+        docker::command(args),
+        input,
+        HELPER_LIMIT,
+        intentic_bounded::Reach::Child,
+    ) {
+        Ok(ran) => ran,
+        Err(err) => {
+            return Ok(Helper::Failed(format!("docker could not be run: {err}")));
+        }
+    };
+    if ran.timed_out {
+        return Err(Refused {
+            said: String::new(),
+            why: format!("{late} did not finish within {}s", HELPER_LIMIT.as_secs()),
+            late: true,
+        });
+    }
+    if ran.success() {
+        return Ok(Helper::Ran(ran.stdout));
+    }
+    let said = ran.stderr.trim().to_string();
+    if !missing_program(&said) && kernel_cannot(&said) {
+        return Ok(Helper::Unsupported(format!(
+            "this engine's kernel cannot take nftables rules ({}): run sandboxes on an engine whose kernel has nf_tables",
+            first_line(&said)
+        )));
+    }
+    Err(Refused {
+        why: format!("nft refused the rules: {}", first_lines(&said)),
+        said,
+        late: false,
+    })
+}
+
+/// How many names one helper is tried under. A process of the same number on the other side of the computer, or one
+/// that was killed, may hold the first.
+const NAMES: usize = 3;
+
+/// One helper from one image; None when the image has no such program.
+fn run_from(
+    image: &str,
+    attempt: usize,
+    entrypoint: &str,
+    args: &[&str],
+    input: &[u8],
+) -> Option<Helper> {
+    let mut why = String::new();
+    for again in 0..NAMES {
+        let more = match again {
+            0 => String::new(),
+            again => format!("-{again}"),
+        };
+        let name = format!("intentic-egress-{}-{attempt}{more}", std::process::id());
+        let argv = helper_args(&name, entrypoint, image, args);
+        let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let refused = match asked(&refs, input, "the helper that puts the rules in") {
+            Ok(came) => return Some(came),
+            Err(refused) => refused,
+        };
+        if refused.late {
+            docker::quiet(&["rm", "-f", &name]);
+            return Some(Helper::Failed(refused.why));
+        }
+        if missing_program(&refused.said) {
+            return None;
+        }
+        why = refused.why;
+        if !name_still_taken(&refused.said) {
+            break;
+        }
+    }
+    Some(Helper::Failed(why))
+}
+
+/// Runs `entrypoint` in a helper from the first of `images` that has it.
+fn run_helper(images: &Images, entrypoint: &str, args: &[&str], input: &[u8]) -> Helper {
+    if images.all.is_empty() {
+        // An engine that did not say is not one that has none: read as unsupported, it would leave a sandbox unfenced.
+        if images.silent {
+            return Helper::Failed(
+                "docker did not say which images it has to put the rules in with".to_string(),
+            );
+        }
         return Helper::Unsupported(
             "no image on this engine to put the rules in with: the rules go in from a sandbox's own image, and none is here yet".to_string(),
         );
     }
-    for (attempt, image) in images.iter().enumerate() {
-        let name = format!("intentic-egress-{}-{attempt}", std::process::id());
-        let argv = helper_args(&name, entrypoint, image, args);
-        let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-        let ran = intentic_bounded::capture_with_input(
-            docker::command(&refs),
-            input,
-            HELPER_LIMIT,
-            intentic_bounded::Reach::Child,
-        );
-        let ran = match ran {
-            Ok(ran) => ran,
-            Err(err) => return Helper::Failed(format!("docker could not be run: {err}")),
-        };
-        if ran.timed_out {
-            docker::quiet(&["rm", "-f", &name]);
-            return Helper::Failed(format!(
-                "the helper that puts the rules in did not finish within {}s",
-                HELPER_LIMIT.as_secs()
-            ));
-        }
-        if ran.code == Some(0) {
-            return Helper::Ran(ran.stdout);
-        }
-        let said = ran.stderr.trim().to_string();
-        if missing_program(&said) {
-            continue;
-        }
-        if kernel_cannot(&said) {
-            return Helper::Unsupported(format!(
-                "this engine's kernel cannot take nftables rules ({}): run sandboxes on an engine whose kernel has nf_tables",
-                first_line(&said)
-            ));
-        }
-        return Helper::Failed(format!("nft refused the rules: {}", first_lines(&said)));
-    }
-    Helper::Unsupported(
-        "no image on this engine has nft: update the sandbox (its newer images carry nftables), or name one that does in IC_EGRESS_IMAGE".to_string(),
-    )
+    images
+        .all
+        .iter()
+        .enumerate()
+        .find_map(|(attempt, image)| run_from(image, attempt, entrypoint, args, input))
+        .unwrap_or_else(|| {
+            Helper::Unsupported(
+                "no image on this engine has nft: update the sandbox (its newer images carry nftables), or name one that does in IC_EGRESS_IMAGE".to_string(),
+            )
+        })
 }
 
 fn first_line(text: &str) -> &str {
@@ -300,11 +449,22 @@ fn first_lines(text: &str) -> String {
         .join(" / ")
 }
 
+/// The table as a read found it.
+#[derive(Debug, Default)]
+enum Table {
+    /// The engine's host has none.
+    Absent,
+    Held(Value),
+    /// It is there and did not read, or nobody asked.
+    #[default]
+    Unknown,
+}
+
 /// What the engine's host says before anything is changed: the resolvers docker forwards to, and the table as it is.
 #[derive(Debug, Default)]
 struct Engine {
     resolvers: Vec<Net>,
-    table: Option<Value>,
+    table: Table,
 }
 
 /// The read the helper does: the host's resolv.conf (docker's own resolver forwards to these, from the container's
@@ -314,7 +474,20 @@ command -v nft >/dev/null 2>&1 || { echo 'nft: executable file not found' >&2; e
 nft list tables inet >/dev/null || exit 3; \
 if nft list tables inet | grep -qx 'table inet intentic_egress'; then nft -j list table inet intentic_egress; else echo '{}'; fi";
 
-fn read_engine(images: &[String]) -> std::result::Result<Engine, Helper> {
+/// The last line of the rules handed to [`WRITE_SCRIPT`].
+const END: &str = "# whole";
+
+/// What [`WRITE_SCRIPT`] says once nft took the rules.
+const TAKEN: &str = "applied";
+
+/// The write the helper does. To nft, rules cut off at the end of a line are rules, and the first lines of ours take
+/// the old chains out: only what arrived to its last line is handed on.
+const WRITE_SCRIPT: &str = "command -v nft >/dev/null 2>&1 || { echo 'nft: executable file not found' >&2; exit 127; }; \
+rules=$(cat); case $rules in *'# whole') ;; *) echo 'they did not arrive whole' >&2; exit 1 ;; esac; \
+printf '%s\\n' \"$rules\" | nft -f - && echo applied";
+
+/// Reads the engine's host; the failure is a [`Helper`] that is not `Ran`.
+fn read_engine(images: &Images) -> std::result::Result<Engine, Helper> {
     match run_helper(images, "sh", &["-c", READ_SCRIPT], b"") {
         Helper::Ran(out) => Ok(engine_of(&out)),
         other => Err(other),
@@ -324,45 +497,63 @@ fn read_engine(images: &[String]) -> std::result::Result<Engine, Helper> {
 /// The read's output taken apart. Pure.
 fn engine_of(out: &str) -> Engine {
     let (resolv, table) = out.split_once(MARK).unwrap_or(("", out));
-    let table = serde_json::from_str::<Value>(table.trim())
-        .ok()
-        .filter(|table| table.get("nftables").is_some());
+    let table = match serde_json::from_str::<Value>(table.trim()) {
+        Err(_) => Table::Unknown,
+        Ok(table) if table.get("nftables").is_some() => Table::Held(table),
+        Ok(_) => Table::Absent,
+    };
     Engine {
         resolvers: facts::resolvers(resolv),
         table,
     }
 }
 
-fn apply_script(images: &[String], script: &str) -> Helper {
-    run_helper(images, "nft", &["-f", "-"], script.as_bytes())
+fn whole(script: &str) -> String {
+    format!("{script}{END}\n")
+}
+
+/// What a write came to. One that ended well and did not say that nft took the rules put none in. Pure.
+fn taken(came: Helper) -> Helper {
+    match came {
+        Helper::Ran(out) if out.trim() != TAKEN => Helper::Failed(
+            "the helper that puts the rules in ended without a word of them".to_string(),
+        ),
+        came => came,
+    }
+}
+
+/// Puts the rules in through a one-shot helper.
+fn apply_script(images: &Images, script: &str) -> Helper {
+    taken(run_helper(
+        images,
+        "sh",
+        &["-c", WRITE_SCRIPT],
+        whole(script).as_bytes(),
+    ))
 }
 
 /* ---- Deciding ---- */
 
 /// Each hostname entry as the host resolved it: what the status lists as `resolved`.
 type Resolved = Vec<(String, Vec<String>)>;
-/// One change for the table, with the sandbox it is for (empty for a stale sweep) and what it resolved.
-type Pending = (String, Change, Resolved);
-
-/// One sandbox's outcome, as its status will say it.
-#[derive(Clone, Debug, PartialEq)]
-struct Outcome {
-    state: &'static str,
-    reason: Option<String>,
-    matched: Option<&'static str>,
-    resolved: Vec<(String, Vec<String>)>,
-}
 
 /// What to do for one sandbox, before the engine is touched.
 #[derive(Clone, Debug, PartialEq)]
 enum Plan {
     /// Nothing to fence: open, or a network of its own with no traffic.
     Off,
-    Fence(Box<render::Sandbox>, Vec<(String, Vec<String>)>),
+    Fence {
+        sandbox: Box<render::Sandbox>,
+        resolved: Resolved,
+        /// The neverAllow's hostnames, to keep for a time they do not resolve.
+        never_resolved: Resolved,
+    },
     /// Rules cannot be drawn yet (no container, no address): kept, not failed.
     Pending(String),
     /// Rules can never be drawn for it as it runs.
     Cannot(String),
+    /// Docker did not say what there is to fence.
+    Unsure(String),
 }
 
 /// Resolve a hostname on the host, bounded: a resolver that hangs costs at most a few seconds, and an unresolved name
@@ -390,69 +581,104 @@ fn resolve(name: &str) -> Vec<Net> {
     found
 }
 
-/// One sandbox's plan, from its held policy, the baseline and what docker said. `resolve` answers a hostname. Pure
-/// but for `resolve`.
-fn plan(
-    seen_slug: &str,
-    held: Option<&Policy>,
-    baseline: &Baseline,
-    container: Option<&Container>,
-    networks: &[Network],
-    engine_resolvers: &[Net],
-    resolve: &dyn Fn(&str) -> Vec<Net>,
-) -> Plan {
-    let held = held.cloned().unwrap_or_else(Policy::open);
-    if policy::effective_profile(&held, baseline) == Profile::Open {
-        return Plan::Off;
-    }
-    if container.is_some_and(|container| container.network_mode == "none") {
-        return Plan::Off;
-    }
-    let fence = match facts::fence(seen_slug, container, networks) {
-        Ok(fence) => fence,
-        Err(NoFence::NotYet(why)) => {
-            return if container.is_some_and(|container| container.running) {
-                Plan::Cannot(why)
-            } else {
-                Plan::Pending(why)
-            }
-        }
-        Err(NoFence::Never(why)) => return Plan::Cannot(why),
-    };
-    let mut resolved: Vec<(String, Vec<String>)> = Vec::new();
-    let mut nets_of = |to: &str, record: bool| -> (Vec<Net>, bool) {
+fn texts(nets: &[Net]) -> Vec<String> {
+    nets.iter().map(|net| net.text.clone()).collect()
+}
+
+/// The machine's neverAllow in addresses: a hostname that does not resolve refuses what it last resolved to.
+#[derive(Default)]
+struct Never {
+    nets: Vec<Net>,
+    host: bool,
+    resolved: Resolved,
+}
+
+fn never(entries: &[String], before: &Resolved, resolve: &dyn Fn(&str) -> Vec<Net>) -> Never {
+    let mut all = Never::default();
+    for to in entries {
         match policy::destination_kind(to) {
-            Some(Kind::Host) => (Vec::new(), true),
-            Some(Kind::V4) | Some(Kind::V6) => (Net::parse(to).into_iter().collect(), false),
+            Some(Kind::Host) => all.host = true,
+            Some(Kind::V4 | Kind::V6) => all.nets.extend(Net::parse(to)),
             Some(Kind::Name) => {
-                let found = resolve(to);
-                if record && !resolved.iter().any(|(seen, _)| seen == to) {
-                    resolved.push((
-                        to.to_string(),
-                        found.iter().map(|net| net.text.clone()).collect(),
+                let mut found = resolve(to);
+                if found.is_empty() {
+                    found = before
+                        .iter()
+                        .filter(|(last, _)| last == to)
+                        .flat_map(|(_, addresses)| addresses)
+                        .filter_map(|address| Net::parse(address))
+                        .collect();
+                    let said = if found.is_empty() {
+                        "it refuses nothing until it does"
+                    } else {
+                        "what it last resolved to stays refused"
+                    };
+                    ui::warn(&format!(
+                        "the machine's neverAllow names {to}, which did not resolve on the host: {said}."
                     ));
                 }
-                (found, false)
+                if !found.is_empty() {
+                    all.resolved.push((to.clone(), texts(&found)));
+                }
+                all.nets.extend(found);
             }
-            None => (Vec::new(), false),
+            None => {}
         }
-    };
-    let mut never: Vec<Net> = Vec::new();
-    let mut never_host = false;
-    for to in &baseline.never_allow {
-        let (nets, host) = nets_of(to, false);
-        never.extend(nets);
-        never_host |= host;
     }
+    all
+}
+
+/// One sandbox's plan, from its held policy, the baseline, what docker said, and the resolvers its engine's host names.
+/// `before` is what the neverAllow's hostnames last resolved to. `resolve` answers a hostname.
+fn plan(
+    seen: &Seen,
+    held: Option<&Policy>,
+    baseline: &Baseline,
+    engine_resolvers: &[Net],
+    before: &Resolved,
+    resolve: &dyn Fn(&str) -> Vec<Net>,
+) -> Plan {
+    if !needs_rules(held, baseline) {
+        return Plan::Off;
+    }
+    if let Some(why) = &seen.unsure {
+        return Plan::Unsure(why.clone());
+    }
+    let container = seen.container.as_ref();
+    if container.is_some_and(|container| {
+        let off = |on: &facts::Attachment| on.addresses.is_empty();
+        container.network_mode == "none" && container.attachments.iter().all(off)
+    }) {
+        return Plan::Off;
+    }
+    let fence = match facts::fence(&seen.slug, container, &seen.networks) {
+        Ok(fence) => fence,
+        Err(NoFence::NotYet(why)) if !seen.running() => return Plan::Pending(why),
+        Err(NoFence::NotYet(why) | NoFence::Never(why)) => return Plan::Cannot(why),
+    };
+    let refused = never(&baseline.never_allow, before, resolve);
+    let mut resolved: Resolved = Vec::new();
+    let held = held.cloned().unwrap_or_else(Policy::open);
     let ways: Vec<Way> = policy::canonical(&held)
         .allow
         .iter()
         .map(|entry| {
-            let (nets, host) = nets_of(&entry.to, true);
+            let kind = policy::destination_kind(&entry.to);
+            let nets = match kind {
+                Some(Kind::V4 | Kind::V6) => Net::parse(&entry.to).into_iter().collect(),
+                Some(Kind::Name) => {
+                    let found = resolve(&entry.to);
+                    if !resolved.iter().any(|(seen, _)| *seen == entry.to) {
+                        resolved.push((entry.to.clone(), texts(&found)));
+                    }
+                    found
+                }
+                Some(Kind::Host) | None => Vec::new(),
+            };
             Way {
                 to: entry.to.clone(),
                 nets,
-                host,
+                host: kind == Some(Kind::Host),
                 ports: entry.ports.clone(),
                 protocol: entry.protocol,
             }
@@ -465,20 +691,69 @@ fn plan(
     resolvers.retain(facts::is_private);
     resolvers.sort();
     resolvers.dedup();
-    Plan::Fence(
-        Box::new(render::Sandbox {
-            slug: seen_slug.to_string(),
+    Plan::Fence {
+        sandbox: Box::new(render::Sandbox {
+            slug: seen.slug.clone(),
             fence,
-            never,
-            never_host,
+            never: refused.nets,
+            never_host: refused.host,
             resolvers,
             ways,
         }),
         resolved,
-    )
+        never_resolved: refused.resolved,
+    }
 }
 
 /* ---- Applying ---- */
+
+/// One sandbox's outcome, as its status will say it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Outcome {
+    state: &'static str,
+    reason: Option<String>,
+    matched: Option<&'static str>,
+    resolved: Resolved,
+    /// Nothing of it is in the table any more.
+    cleared: bool,
+    /// The rules it had stand, and so does what was said of them.
+    stands: bool,
+}
+
+/// One sandbox on its way through.
+struct Case {
+    seen: Seen,
+    held: Option<Policy>,
+    /// What ic did for it last.
+    last: Option<Applied>,
+    id: String,
+    outcome: Outcome,
+    fenced_networks: Vec<String>,
+    never_resolved: Resolved,
+}
+
+/// One change for the table, and the case it is for: a stale sweep's is for none.
+struct Pending {
+    case: Option<usize>,
+    change: Change,
+}
+
+/// The policy the sandbox's record holds. A record that does not read holds one nobody knows: the tightest there is.
+fn held_of(slug: &str) -> Option<Policy> {
+    match record::read(slug) {
+        Ok(record) => record.egress,
+        Err(err) => {
+            ui::warn(&format!(
+                "{slug} is held at internet-only, with no way through, until its record reads: {}",
+                err.0
+            ));
+            Some(Policy {
+                profile: Profile::InternetOnly,
+                allow: Vec::new(),
+            })
+        }
+    }
+}
 
 /// Settle the rules of `slugs` (every sandbox this side keeps when None), and say what came of each. Never stops a
 /// flow: a sandbox whose rules cannot go in is failed closed here, and the caller's own work goes on.
@@ -500,293 +775,327 @@ fn settle_closing(
     for sentence in said {
         ui::warn(&sentence);
     }
-    let all = crate::sandbox::live_slugs();
-    let scope: Vec<String> = match slugs {
+    let scope = match slugs {
         Some(slugs) => slugs.to_vec(),
-        None => all.clone().unwrap_or_default(),
+        None => crate::sandbox::live_slugs().unwrap_or_else(status::remembered),
     };
-    let mut statuses = HashMap::new();
-    // Only a sandbox whose policy fences it, or that ic put rules in for before, costs anything: a machine where
-    // nobody set a policy asks the engine nothing.
-    let mut seen: Vec<(Seen, Option<Policy>)> = Vec::new();
-    for slug in &scope {
-        let held = record::read(slug).ok().and_then(|record| record.egress);
-        if !needs_rules(held.as_ref(), &baseline) && status::read_applied(slug).is_none() {
-            continue;
-        }
-        let found = see(slug);
-        if kept_elsewhere(&found).is_some() {
-            continue;
-        }
-        seen.push((found, held));
+    let mut cases = cases(&scope, &baseline);
+    if cases.is_empty() {
+        return HashMap::new();
     }
-    if seen.is_empty() {
-        return statuses;
-    }
-    let images: Vec<String> = seen
-        .iter()
-        .filter_map(|(found, _)| {
-            found
-                .container
-                .as_ref()
-                .map(|container| container.image.clone())
-        })
-        .collect();
-    let fast = follower.is_some();
-    let mut via = match follower {
-        Some(follower) => Via::Kept(follower),
-        None => Via::Once(helper_images(&images)),
+    let (engine, not_read, mut via) = match follower {
+        Some(follower) => {
+            let engine = Engine {
+                resolvers: follower.resolvers.clone(),
+                table: Table::Unknown,
+            };
+            (engine, None, Via::Kept(follower))
+        }
+        None => {
+            let containers = cases.iter().filter_map(|case| case.seen.container.as_ref());
+            let preferred: Vec<String> = containers.map(|box_| box_.image.clone()).collect();
+            let images = helper_images(&preferred);
+            let (engine, not_read) = match read_engine(&images) {
+                Ok(engine) => (engine, None),
+                Err(why) => (Engine::default(), Some(why)),
+            };
+            (engine, not_read, Via::Once(images))
+        }
     };
-    let engine = match &mut via {
-        Via::Kept(follower) => Ok(Engine {
-            resolvers: follower.resolvers.clone(),
-            table: None,
-        }),
-        Via::Once(images) => read_engine(images),
-    };
-    let (engine, unsupported, failed) = match engine {
-        Ok(engine) => (engine, None, None),
-        Err(Helper::Unsupported(why)) => (Engine::default(), Some(why), None),
-        Err(Helper::Failed(why)) => (Engine::default(), None, Some(why)),
-        Err(Helper::Ran(_)) => unreachable!("a read that ran is Ok"),
-    };
-    let mut outcomes: Vec<(String, Outcome)> = Vec::new();
-    let mut changes: Vec<Pending> = Vec::new();
-    let mut fenced_on: HashMap<String, Vec<String>> = HashMap::new();
-    // What the table holds: read, or (fast) what ic remembers having put in.
-    let in_table: BTreeSet<String> = match &engine.table {
-        Some(table) => status::ids_in(table),
-        None if fast => seen
+    // What the table holds: read, or, when it was not, what ic remembers having put in.
+    let in_table: Vec<String> = match &engine.table {
+        Table::Held(table) => status::ids_in(table).into_iter().collect(),
+        Table::Absent => Vec::new(),
+        Table::Unknown => cases
             .iter()
-            .filter(|(found, _)| status::read_applied(&found.slug).is_some())
-            .map(|(found, _)| render::id(&found.slug))
+            .filter(|case| case.last.is_some())
+            .map(|case| case.id.clone())
             .collect(),
-        None => BTreeSet::new(),
     };
-    for (found, held) in &seen {
-        let planned = plan(
-            &found.slug,
-            held.as_ref(),
-            &baseline,
-            found.container.as_ref(),
-            &found.networks,
-            &engine.resolvers,
-            &resolve,
-        );
-        let id = render::id(&found.slug);
-        let matched = |sandbox: &render::Sandbox| Some(sandbox.fence.matched.word());
-        match planned {
-            Plan::Off => {
-                if in_table.contains(&id) {
-                    changes.push((found.slug.clone(), Change::Remove(id), Vec::new()));
-                }
-                outcomes.push((found.slug.clone(), outcome("off", None, None, Vec::new())));
-            }
-            Plan::Pending(why) => {
-                // Addresses a stopped container held may be another's by now: what was put in for them goes.
-                if in_table.contains(&id) {
-                    changes.push((String::new(), Change::Remove(id), Vec::new()));
-                }
-                outcomes.push((
-                    found.slug.clone(),
-                    outcome("pending", Some(why), None, Vec::new()),
-                ));
-            }
-            Plan::Cannot(why) => {
-                outcomes.push((
-                    found.slug.clone(),
-                    outcome(
-                        "failed",
-                        Some(format!("the fence cannot be drawn: {why}")),
-                        None,
-                        Vec::new(),
-                    ),
-                ));
-            }
-            Plan::Fence(sandbox, resolved) => {
-                fenced_on.insert(found.slug.clone(), sandbox.fence.networks.clone());
-                if let Some(why) = &unsupported {
-                    outcomes.push((
-                        found.slug.clone(),
-                        outcome(
-                            "unsupported",
-                            Some(why.clone()),
-                            matched(&sandbox),
-                            resolved,
-                        ),
-                    ));
-                } else if let Some(why) = &failed {
-                    outcomes.push((
-                        found.slug.clone(),
-                        outcome("failed", Some(why.clone()), matched(&sandbox), resolved),
-                    ));
-                } else {
-                    changes.push((found.slug.clone(), Change::Fence(*sandbox), resolved));
-                }
-            }
-        }
+    let mut changes: Vec<Pending> = Vec::new();
+    for (index, case) in cases.iter_mut().enumerate() {
+        let there = not_read.is_none() && in_table.contains(&case.id);
+        let change = decide(case, &baseline, &engine.resolvers, not_read.as_ref(), there);
+        changes.extend(change.map(|change| Pending {
+            case: Some(index),
+            change,
+        }));
     }
-    // Chains of sandboxes no longer on this engine go too, whichever side put them in (only when docker answered, and
-    // never on the fast path, which did not read the table).
-    if let (Some(all), false) = (&all, fast) {
-        let known: BTreeSet<String> = all.iter().map(|slug| render::id(slug)).collect();
-        for stale in in_table.iter().filter(|id| !known.contains(*id)) {
-            changes.push((String::new(), Change::Remove(stale.clone()), Vec::new()));
-        }
+    if matches!(engine.table, Table::Held(_)) {
+        changes.extend(swept(&cases, &in_table));
     }
-    if unsupported.is_none() && failed.is_none() && !changes.is_empty() {
-        outcomes.extend(apply(&mut via, &changes, (!fast).then_some(&in_table)));
+    if !changes.is_empty() {
+        apply(&mut via, &mut cases, &changes);
     }
-    let now = crate::sandbox::now_ms();
-    for (found, held) in &seen {
-        let Some((_, outcome)) = outcomes.iter().find(|(slug, _)| *slug == found.slug) else {
-            continue;
-        };
-        let advisory = found.container.as_ref().map(facts::advisory);
-        let fenced_running = close
-            && outcome.state == "failed"
-            && found
-                .container
-                .as_ref()
-                .is_some_and(|container| container.running);
-        let mut outcome = outcome.clone();
-        if fenced_running {
-            outcome.reason = Some(fail_closed(
-                &found.slug,
-                outcome
-                    .reason
-                    .as_deref()
-                    .unwrap_or("its rules could not be put in"),
-            ));
-        }
-        let held_policy = held.clone().unwrap_or_else(Policy::open);
-        let blocked = engine
-            .table
-            .as_ref()
-            .map(|table| status::blocked(table, &found.slug, now))
-            .or_else(|| status::read_applied(&found.slug).map(|applied| applied.blocked))
-            .unwrap_or_default();
-        let applied = Applied {
-            revision: policy::revision(held.as_ref()),
-            effective: policy::effective_profile(&held_policy, &baseline)
-                .word()
-                .to_string(),
-            never_allow: baseline.never_allow.clone(),
-            state: outcome.state.to_string(),
-            reason: outcome.reason.clone(),
-            matched: outcome.matched.map(str::to_string),
-            advisory,
-            applied_at: (outcome.state == "enforced").then_some(now),
-            resolved: outcome.resolved.clone(),
-            blocked,
-            fenced_networks: fenced_on.get(&found.slug).cloned().unwrap_or_default(),
-        };
-        // Open, or a sandbox with no container left to fence: nothing of it is in the table any more.
-        if outcome.state == "off" || (outcome.state == "pending" && found.inspected.is_none()) {
-            status::forget_applied(&found.slug);
-        } else {
-            status::write_applied(&found.slug, &applied);
-        }
-        let shown = status::assemble(held.as_ref(), &baseline, Some(&applied), advisory);
-        if found
-            .container
-            .as_ref()
-            .is_some_and(|container| container.running)
-            && outcome.state != "off"
-        {
-            write_inside(&found.slug, &shown);
-        }
-        statuses.insert(found.slug.clone(), shown);
-    }
-    statuses
+    cases
+        .into_iter()
+        .map(|case| {
+            (
+                case.seen.slug.clone(),
+                finish(case, &baseline, &engine, close),
+            )
+        })
+        .collect()
 }
 
-fn outcome(
-    state: &'static str,
-    reason: Option<String>,
-    matched: Option<&'static str>,
-    resolved: Vec<(String, Vec<String>)>,
-) -> Outcome {
-    Outcome {
-        state,
-        reason,
-        matched,
-        resolved,
+/// Those of `slugs` there is anything to do for. Only a sandbox whose policy fences it, or that ic put rules in for
+/// before, costs anything: a machine where nobody set a policy asks the engine nothing.
+fn cases(slugs: &[String], baseline: &Baseline) -> Vec<Case> {
+    let mut all = Vec::new();
+    for slug in slugs {
+        let held = held_of(slug);
+        let last = status::read_applied(slug);
+        if !needs_rules(held.as_ref(), baseline) && last.is_none() {
+            continue;
+        }
+        let before = last.as_ref().map(|last| last.fenced_networks.as_slice());
+        let seen = look(slug, before.unwrap_or_default());
+        if kept_elsewhere(&seen).is_some() {
+            continue;
+        }
+        all.push(Case {
+            seen,
+            held,
+            last,
+            id: render::id(slug),
+            outcome: Outcome::default(),
+            fenced_networks: Vec::new(),
+            never_resolved: Vec::new(),
+        });
     }
+    all
+}
+
+/// Plans one case: writes down its outcome, and answers the change that will decide it otherwise. `there` says whether
+/// the table was read and holds its chains.
+fn decide(
+    case: &mut Case,
+    baseline: &Baseline,
+    resolvers: &[Net],
+    not_read: Option<&Helper>,
+    there: bool,
+) -> Option<Change> {
+    let before = case.last.as_ref().map(|last| last.never_resolved.clone());
+    // An engine that cannot take rules holds none. One that failed to answer may, and they are remembered until it does.
+    let unread = matches!(not_read, Some(Helper::Failed(_) | Helper::Ran(_)));
+    let planned = plan(
+        &case.seen,
+        case.held.as_ref(),
+        baseline,
+        resolvers,
+        &before.unwrap_or_default(),
+        &resolve,
+    );
+    match planned {
+        Plan::Off => {
+            case.outcome = Outcome {
+                state: "off",
+                cleared: !unread,
+                ..Outcome::default()
+            };
+            there.then(|| Change::Remove(case.id.clone()))
+        }
+        Plan::Pending(why) => {
+            // Addresses a stopped container held may be another's by now: what was put in for them goes.
+            case.outcome = Outcome {
+                state: "pending",
+                reason: Some(why),
+                cleared: !unread,
+                ..Outcome::default()
+            };
+            there.then(|| Change::Remove(case.id.clone()))
+        }
+        Plan::Cannot(why) => {
+            case.outcome = Outcome {
+                state: "failed",
+                reason: Some(format!("the fence cannot be drawn: {why}")),
+                ..Outcome::default()
+            };
+            None
+        }
+        Plan::Unsure(why) => {
+            // What is in the table fences it still, if it was put in for this policy.
+            let stands = there && stood_for(case, baseline);
+            if stands {
+                ui::warn(&format!("{} keeps the rules it has: {why}", case.seen.slug));
+            }
+            case.outcome = Outcome {
+                state: "failed",
+                reason: Some(why),
+                stands,
+                ..Outcome::default()
+            };
+            None
+        }
+        Plan::Fence {
+            sandbox,
+            resolved,
+            never_resolved,
+        } => {
+            case.fenced_networks = sandbox.fence.networks.clone();
+            case.never_resolved = never_resolved;
+            case.outcome = Outcome {
+                matched: Some(sandbox.fence.matched.word()),
+                resolved,
+                ..Outcome::default()
+            };
+            match not_read {
+                None => return Some(Change::Fence(*sandbox)),
+                Some(why) => case.outcome.came(why),
+            }
+            None
+        }
+    }
+}
+
+impl Outcome {
+    /// What came of the rules that were to fence it.
+    fn came(&mut self, came: &Helper) {
+        let (state, reason) = match came {
+            Helper::Ran(_) => ("enforced", None),
+            Helper::Unsupported(why) => ("unsupported", Some(why.clone())),
+            Helper::Failed(why) => ("failed", Some(why.clone())),
+        };
+        self.state = state;
+        self.reason = reason;
+    }
+}
+
+/// Whether the rules ic put in last are this policy's, under this baseline, and went in.
+fn stood_for(case: &Case, baseline: &Baseline) -> bool {
+    let held = case.held.as_ref();
+    let effective = effective(held, baseline);
+    case.last.as_ref().is_some_and(|last| {
+        last.state == "enforced"
+            && last.holds_for(&policy::revision(held), effective, &baseline.never_allow)
+    })
+}
+
+fn effective(held: Option<&Policy>, baseline: &Baseline) -> Profile {
+    policy::effective_profile(&held.cloned().unwrap_or_else(Policy::open), baseline)
+}
+
+/// Chains of sandboxes no longer on this engine go too, whichever side put them in. Docker is asked which are on it
+/// only after the table was read: one that another ic made and fenced in between is on both. A sandbox this side
+/// remembers is not swept, since Compose removes a container before it makes the next one; the round settles it.
+fn swept(cases: &[Case], in_table: &[String]) -> Vec<Pending> {
+    let mut known: Vec<String> = cases.iter().map(|case| case.id.clone()).collect();
+    if in_table.iter().all(|id| known.contains(id)) {
+        return Vec::new();
+    }
+    let Some(live) = crate::sandbox::live_slugs() else {
+        return Vec::new();
+    };
+    known.extend(
+        live.iter()
+            .chain(&status::remembered())
+            .map(|slug| render::id(slug)),
+    );
+    in_table
+        .iter()
+        .filter(|id| !known.contains(id))
+        .map(|id| Pending {
+            case: None,
+            change: Change::Remove(id.clone()),
+        })
+        .collect()
 }
 
 /// Put the changes in, in one transaction; when it is refused, each sandbox's alone, so one sandbox's refusal fails
-/// only that sandbox. The table goes once nothing is left in it.
-fn apply(
-    via: &mut Via,
-    changes: &[Pending],
-    in_table: Option<&BTreeSet<String>>,
-) -> Vec<(String, Outcome)> {
-    // The table is only dropped by a call that read it: a fast one does not know what other sides put in.
-    let mut remaining: BTreeSet<String> = in_table.cloned().unwrap_or_default();
-    for (_, change, _) in changes {
-        match change {
-            Change::Fence(sandbox) => {
-                remaining.insert(render::id(&sandbox.slug));
-            }
-            Change::Remove(id) => {
-                remaining.remove(id);
-            }
-        }
-    }
+/// only that sandbox.
+fn apply(via: &mut Via, cases: &mut [Case], changes: &[Pending]) {
     let all: Vec<Change> = changes
         .iter()
-        .map(|(_, change, _)| change.clone())
+        .map(|pending| pending.change.clone())
         .collect();
-    let drop_table = in_table.is_some() && remaining.is_empty();
-    let whole = via.nft(&render::transaction(&all, drop_table));
-    let mut outcomes = Vec::new();
-    let mut said =
-        |slug: &str, change: &Change, resolved: &[(String, Vec<String>)], result: &Helper| {
-            if slug.is_empty() {
-                return;
-            }
-            let (state, reason) = match (change, result) {
-                (Change::Remove(_), Helper::Ran(_)) => ("off", None),
-                (Change::Fence(_), Helper::Ran(_)) => ("enforced", None),
-                (_, Helper::Unsupported(why)) => ("unsupported", Some(why.clone())),
-                (_, Helper::Failed(why)) => ("failed", Some(why.clone())),
-            };
-            let matched = match change {
-                Change::Fence(sandbox) => Some(sandbox.fence.matched.word()),
-                Change::Remove(_) => None,
-            };
-            outcomes.push((
-                slug.to_string(),
-                outcome(state, reason, matched, resolved.to_vec()),
-            ));
+    let whole = via.nft(&render::transaction(&all));
+    let alone = matches!(whole, Helper::Failed(_)) && changes.len() > 1;
+    for pending in changes {
+        let came = if alone {
+            via.nft(&render::transaction(std::slice::from_ref(&pending.change)))
+        } else {
+            whole.clone()
         };
-    if matches!(whole, Helper::Failed(_)) && changes.len() > 1 {
-        for (slug, change, resolved) in changes {
-            let alone = via.nft(&render::transaction(std::slice::from_ref(change), false));
-            said(slug, change, resolved, &alone);
+        let Some(index) = pending.case else { continue };
+        let outcome = &mut cases[index].outcome;
+        if matches!(pending.change, Change::Fence(_)) {
+            outcome.came(&came);
         }
-    } else {
-        for (slug, change, resolved) in changes {
-            said(slug, change, resolved, &whole);
+        if !matches!(came, Helper::Ran(_)) {
+            outcome.cleared = false;
         }
     }
-    outcomes
 }
+
+/// Closes what failed, keeps what was done, and tells the sandbox. Answers its status.
+fn finish(mut case: Case, baseline: &Baseline, engine: &Engine, close: bool) -> Value {
+    let slug = case.seen.slug.clone();
+    let held = case.held.as_ref();
+    let advisory = case.seen.container.as_ref().map(facts::advisory);
+    if case.outcome.stands {
+        return status::assemble(held, baseline, case.last.as_ref(), advisory);
+    }
+    // A sandbox docker said nothing of may be another side's, unless this one holds something of it.
+    let may_run = case.seen.running()
+        || (case.seen.unsure.is_some() && (held.is_some() || case.last.is_some()));
+    if close && case.outcome.state == "failed" && may_run {
+        let why = case.outcome.reason.take();
+        let why = why.as_deref().unwrap_or("its rules could not be put in");
+        case.outcome.reason = Some(fail_closed(&slug, why));
+    }
+    let now = crate::sandbox::now_ms();
+    let blocked = match &engine.table {
+        Table::Held(table) => status::blocked(table, &slug, now),
+        _ => case.last.map(|last| last.blocked).unwrap_or_default(),
+    };
+    let outcome = case.outcome;
+    let applied = Applied {
+        revision: policy::revision(held),
+        effective: effective(held, baseline).word().to_string(),
+        never_allow: baseline.never_allow.clone(),
+        state: outcome.state.to_string(),
+        reason: outcome.reason,
+        matched: outcome.matched.map(str::to_string),
+        advisory,
+        applied_at: (outcome.state == "enforced").then_some(now),
+        resolved: outcome.resolved,
+        blocked,
+        fenced_networks: case.fenced_networks,
+        never_resolved: case.never_resolved,
+    };
+    // Open, or a sandbox with no container left to fence: once nothing of it is in the table there is nothing to keep.
+    let gone =
+        outcome.state == "off" || (outcome.state == "pending" && case.seen.inspected.is_none());
+    if gone && outcome.cleared {
+        status::forget_applied(&slug);
+    } else {
+        status::write_applied(&slug, &applied);
+    }
+    let shown = status::assemble(held, baseline, Some(&applied), advisory);
+    if case.seen.running() {
+        write_inside(&slug, &shown);
+    }
+    shown
+}
+
+/// How long a stop may take to be done, `docker stop`'s own ten seconds of patience in it.
+const STOP_LIMIT: Duration = Duration::from_secs(60);
 
 /// FAIL CLOSED: stop a sandbox whose rules could not go in, saying why in its restart intent, and hold it stopped so
 /// nothing starts it again unfenced behind the owner's back. Returns the reason its status gives.
 fn fail_closed(slug: &str, why: &str) -> String {
     let container = container_of(slug);
-    let reason = format!(
-        "{why}. Its egress policy fences it, so it was stopped rather than left running unfenced; start it again once the cause is fixed (ic sandbox start {slug})."
-    );
     intent::leave(
         &container,
         Action::Stop,
         &format!("the egress fence could not be put in: {why}"),
     );
-    docker::quiet(&["stop", &container]);
+    let _ = docker::capture_bounded(&["stop", &container], STOP_LIMIT);
+    let mut running = still_running(&container);
+    if running.is_some() {
+        let _ = docker::capture_bounded(&["kill", &container], STOP_LIMIT);
+        running = still_running(&container);
+    }
     if let Ok(saved) = record::read(slug) {
         let _ = record::write(
             slug,
@@ -796,29 +1105,71 @@ fn fail_closed(slug: &str, why: &str) -> String {
             },
         );
     }
+    if let Some(said) = running {
+        let reason = format!(
+            "{why}. Its egress policy fences it, and it could not be stopped ({said}): it may be running unfenced. Stop it with docker stop {container}."
+        );
+        ui::warn(&format!("{slug} may be running unfenced: {reason}"));
+        return reason;
+    }
+    let reason = format!(
+        "{why}. Its egress policy fences it, so it was stopped rather than left running unfenced; start it again once the cause is fixed (ic sandbox start {slug})."
+    );
     ui::warn(&format!("{slug} was stopped: {reason}"));
     reason
 }
 
+/// What says that it runs, None once docker says that it does not.
+fn still_running(container: &str) -> Option<String> {
+    match docker::container_read(container, "{{.State.Running}}") {
+        Ok(Some(said)) if said.trim() != "false" => Some("docker still has it running".to_string()),
+        Ok(_) => None,
+        Err(why) => Some(why),
+    }
+}
+
 /// The status, inside the sandbox, for its daemon and agents to read: a report, which the sandbox changing changes no
-/// rule. Best-effort.
+/// rule. Best effort and bounded: what answers in there is the sandbox's own, and must not hold up the next one's rules.
 fn write_inside(slug: &str, shown: &Value) {
     let script = format!(
         "mkdir -p /run/intentic && cat > {STATUS_FILE}.tmp && mv {STATUS_FILE}.tmp {STATUS_FILE}"
     );
-    docker::exec_stdin_ok(
-        &container_of(slug),
-        &["sh", "-c", &script],
+    let _ = intentic_bounded::capture_with_input(
+        docker::command(&["exec", "-i", &container_of(slug), "sh", "-c", &script]),
         shown.to_string().as_bytes(),
+        docker::READ_LIMIT,
+        intentic_bounded::Reach::Child,
     );
+}
+
+/// Settles those of `slugs` no flow of ic's holds: one that is held is left to that flow, which settles its rules when
+/// it is done. A lock that cannot be had at all is no reason to leave a sandbox unfenced.
+fn settle_free(slugs: &[String], follower: Option<&mut Follower>) {
+    let mut holds = Vec::new();
+    let mut free: Vec<String> = Vec::new();
+    for slug in slugs {
+        match lock::hold(slug, Wait::Skip) {
+            Ok(Some(held)) => {
+                holds.push(held);
+                free.push(slug.clone());
+            }
+            Ok(None) => {}
+            Err(err) => {
+                ui::warn(&format!("{slug}'s lock could not be taken: {}", err.0));
+                free.push(slug.clone());
+            }
+        }
+    }
+    if !free.is_empty() {
+        settle_closing(Some(&free), true, follower);
+    }
 }
 
 /* ---- Lifecycle ---- */
 
 /// Whether a held policy fences under this baseline. Pure.
 fn needs_rules(held: Option<&Policy>, baseline: &Baseline) -> bool {
-    let held = held.cloned().unwrap_or_else(Policy::open);
-    policy::effective_profile(&held, baseline) != Profile::Open
+    effective(held, baseline) != Profile::Open
 }
 
 /// After a start, restart, recreate or setup ic performed: the sandbox's rules, synchronously, when it has a policy
@@ -846,35 +1197,31 @@ pub fn after_start_of(slug: Option<&str>) {
 pub fn drop_table() {
     let images = helper_images(&[]);
     if let Ok(engine) = read_engine(&images) {
-        if engine.table.is_some() {
-            let _ = apply_script(&images, &render::transaction(&[], true));
+        if !matches!(engine.table, Table::Absent) {
+            let _ = apply_script(&images, &render::without_table());
         }
     }
 }
 
-/// A sandbox removed: its chains and sets go, and what ic remembered of them. The table goes with the last.
+/// A sandbox removed: its chains and sets go, and what ic remembered of them. What an engine that does not answer may
+/// still hold is remembered, and the watch's round takes it out.
 pub fn forget(slug: &str) {
     if status::read_applied(slug).is_none() {
         return;
     }
     let images = helper_images(&[]);
-    let in_table = match read_engine(&images) {
-        Ok(engine) => engine
-            .table
-            .as_ref()
-            .map(status::ids_in)
-            .unwrap_or_default(),
-        // Remembered still: the watch's round takes it out once the engine answers.
-        Err(_) => return,
+    let Ok(engine) = read_engine(&images) else {
+        return;
     };
     let id = render::id(slug);
-    if in_table.contains(&id) {
-        let done = apply(
-            &mut Via::Once(images.clone()),
-            &[(slug.to_string(), Change::Remove(id), Vec::new())],
-            Some(&in_table),
-        );
-        if done.iter().any(|(_, outcome)| outcome.state != "off") {
+    let there = match &engine.table {
+        Table::Absent => false,
+        Table::Unknown => true,
+        Table::Held(table) => status::ids_in(table).contains(&id),
+    };
+    if there {
+        let done = apply_script(&images, &render::transaction(&[Change::Remove(id)]));
+        if !matches!(done, Helper::Ran(_)) {
             return;
         }
     }
@@ -882,13 +1229,12 @@ pub fn forget(slug: &str) {
 }
 
 /// The watch's round (the machine agent runs `ic sandbox watch` every minute): every rule reasserted, the counters
-/// read, each sandbox's status written into it. What fails is failed closed and said. A sandbox some flow of ic's
-/// holds is left to that flow, which settles its rules when it is done.
+/// read, each sandbox's status written into it. What fails is failed closed and said. With none named it is every
+/// sandbox here and every one ic put rules in for that is gone since, so its rules go with it.
 pub fn round(slug: Option<&str>) {
     let slugs: Vec<String> = match slug {
         Some(slug) => vec![slug.to_string()],
         None => {
-            // And every sandbox ic put rules in for that is gone since, so its rules go with it.
             let mut slugs = crate::sandbox::list_slugs();
             for remembered in status::remembered() {
                 if !slugs.contains(&remembered) {
@@ -898,19 +1244,7 @@ pub fn round(slug: Option<&str>) {
             slugs
         }
     };
-    let mut free: Vec<String> = Vec::new();
-    let mut holds = Vec::new();
-    for slug in slugs {
-        if let Ok(Some(held)) = lock::hold(&slug, Wait::Skip) {
-            holds.push(held);
-            free.push(slug);
-        }
-    }
-    if !free.is_empty() {
-        settle(Some(&free));
-    }
-    // With no sandbox left to fence, rules of sandboxes gone from this engine still go (settle's stale sweep).
-    drop(holds);
+    settle_free(&slugs, None);
 }
 
 /// A listing row's status: what the record holds, the baseline and what ic last did, with the container's own
@@ -937,7 +1271,18 @@ pub fn set(slug: &str, policy_json: &str, as_json: bool) -> Result<()> {
     let asked = policy::canonical(&asked);
     docker::require_daemon()?;
     let _held = lock::hold_for_person(slug)?;
-    let found = see(slug);
+    let before = status::read_applied(slug).map(|last| last.fenced_networks);
+    let found = see(slug, &before.unwrap_or_default());
+    if let Some(why) = &found.unsure {
+        bail!(
+            "{}",
+            ui::explain(
+                &format!("{slug}'s egress policy was left as it is."),
+                Some(why),
+                Some("set the policy again once docker answers."),
+            )
+        );
+    }
     if found.inspected.is_none() && !docker::container_exists(&crate::sandbox::parked_of(slug)) {
         bail!("{}", crate::sandbox::missing(slug));
     }
@@ -959,10 +1304,7 @@ pub fn set(slug: &str, policy_json: &str, as_json: bool) -> Result<()> {
     }
     let saved = record::read(slug)?;
     let previous = saved.egress.clone();
-    let running = found
-        .container
-        .as_ref()
-        .is_some_and(|container| container.running);
+    let running = found.running();
     // The record holds it while the rules go in, so the round that puts them in reads it; put back if they do not.
     record::write(
         slug,
@@ -1062,14 +1404,22 @@ pub fn show(slug: &str, as_json: bool) -> Result<()> {
             .as_ref()
             .is_some_and(|applied| applied.state == "enforced")
     {
-        if let Ok(engine) = read_engine(&helper_images(&[])) {
-            if let (Some(table), Some(applied)) = (engine.table.as_ref(), applied.as_mut()) {
-                applied.blocked = status::blocked(table, slug, crate::sandbox::now_ms());
+        if let Ok(Engine {
+            table: Table::Held(table),
+            ..
+        }) = read_engine(&helper_images(&[]))
+        {
+            // Read again: a round may have written it while the engine was asked.
+            applied = status::read_applied(slug);
+            if let Some(applied) = applied.as_mut() {
+                applied.blocked = status::blocked(&table, slug, crate::sandbox::now_ms());
                 status::write_applied(slug, applied);
             }
         }
     }
     let advisory = inspect_container(&container_of(slug))
+        .ok()
+        .flatten()
         .map(|inspected| facts::advisory(&facts::container(&inspected)));
     let shown = status::assemble(held.as_ref(), &baseline, applied.as_ref(), advisory);
     if as_json {
@@ -1101,7 +1451,7 @@ pub fn show(slug: &str, as_json: bool) -> Result<()> {
 
 /// A one-shot helper per transaction (every flow, the watch), or the follower's kept one.
 enum Via<'a> {
-    Once(Vec<String>),
+    Once(Images),
     Kept(&'a mut Follower),
 }
 
@@ -1213,37 +1563,27 @@ fn helper_gone(stderr: &str) -> bool {
 }
 
 impl Follower {
-    /// The kept helper up, from the first image that has nft, and the host's resolvers read through it.
-    fn start() -> std::result::Result<Follower, Helper> {
+    /// The kept helper up, from the first image that has nft, and the host's resolvers read through it. The failure is
+    /// the reason it could not be.
+    fn start(images: &Images) -> Result<Follower> {
         let side = side::here().wire();
         let name = kept_name(&side);
-        let images = helper_images(&[]);
         let existing = docker::inspect(&name, "{{.State.Running}} {{.Image}}").map(|said| {
             let (running, image) = said.split_once(' ').unwrap_or((said.as_str(), ""));
             (running == "true", image.to_string())
         });
-        let mut last = Helper::Unsupported(
-            "no image on this engine has nft: update the sandbox, or name one that does in IC_EGRESS_IMAGE".to_string(),
-        );
-        for image in &images {
-            match keep(
-                existing
-                    .as_ref()
-                    .map(|(running, have)| (*running, have.as_str())),
-                image,
-            ) {
-                Keep::Reuse => {}
-                Keep::Replace | Keep::Create => {
-                    docker::quiet(&["rm", "-f", &name]);
-                    let args = kept_args(&name, image, &side);
-                    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-                    if let Err(err) = docker::capture(&refs) {
-                        last = Helper::Failed(format!(
-                            "the follower's helper did not start: {}",
-                            err.0
-                        ));
-                        continue;
-                    }
+        let mut last = "no image on this engine has nft: update the sandbox, or name one that does in IC_EGRESS_IMAGE".to_string();
+        for image in &images.all {
+            let have = existing
+                .as_ref()
+                .map(|(running, have)| (*running, have.as_str()));
+            if keep(have, image) != Keep::Reuse {
+                docker::quiet(&["rm", "-f", &name]);
+                let args = kept_args(&name, image, &side);
+                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                if let Err(err) = docker::capture(&refs) {
+                    last = format!("the follower's helper did not start: {}", err.0);
+                    continue;
                 }
             }
             let mut follower = Follower {
@@ -1252,58 +1592,31 @@ impl Follower {
                 resolvers: Vec::new(),
             };
             match follower.exec(&["sh", "-c", READ_SCRIPT], b"") {
-                Helper::Ran(out) => {
+                Ok(Helper::Ran(out)) => {
                     follower.resolvers = engine_of(&out).resolvers;
                     return Ok(follower);
                 }
-                // This image has no nft: the next one.
-                Helper::Failed(why)
-                    if missing_program(&why) || why.contains("executable file not found") =>
-                {
+                Ok(Helper::Unsupported(why) | Helper::Failed(why)) => {
                     docker::quiet(&["rm", "-f", &name]);
+                    bail!("{why}");
                 }
-                other => {
+                Err(refused) => {
                     docker::quiet(&["rm", "-f", &name]);
-                    return Err(other);
+                    // An image without nft leaves it to the next one.
+                    if !missing_program(&refused.said) {
+                        bail!("{}", refused.why);
+                    }
                 }
             }
         }
-        Err(last)
+        bail!("{last}")
     }
 
     /// `docker exec -i <helper> <argv>` with `input` on its stdin, bounded.
-    fn exec(&mut self, argv: &[&str], input: &[u8]) -> Helper {
+    fn exec(&self, argv: &[&str], input: &[u8]) -> std::result::Result<Helper, Refused> {
         let mut args: Vec<&str> = vec!["exec", "-i", &self.name];
         args.extend_from_slice(argv);
-        let ran = match intentic_bounded::capture_with_input(
-            docker::command(&args),
-            input,
-            HELPER_LIMIT,
-            intentic_bounded::Reach::Child,
-        ) {
-            Ok(ran) => ran,
-            Err(err) => return Helper::Failed(format!("docker could not be run: {err}")),
-        };
-        if ran.timed_out {
-            return Helper::Failed(format!(
-                "nft did not finish within {}s",
-                HELPER_LIMIT.as_secs()
-            ));
-        }
-        if ran.code == Some(0) {
-            return Helper::Ran(ran.stdout);
-        }
-        let said = ran.stderr.trim().to_string();
-        if kernel_cannot(&said) {
-            return Helper::Unsupported(format!(
-                "this engine's kernel cannot take nftables rules ({}): run sandboxes on an engine whose kernel has nf_tables",
-                first_line(&said)
-            ));
-        }
-        if missing_program(&said) {
-            return Helper::Failed(format!("executable file not found: {}", first_line(&said)));
-        }
-        Helper::Failed(format!("nft refused the rules: {}", first_lines(&said)))
+        asked(&args, input, "nft")
     }
 
     /// One transaction through the kept helper. A helper someone removed or stopped is started again; while docker is
@@ -1312,13 +1625,23 @@ impl Follower {
     /// way, as a watch round's does (2026-10-27: a `docker rm -f` of the helper mid-follow made the restart race the
     /// removal, and the follower stopped a sandbox whose rules were still in the kernel).
     fn nft(&mut self, script: &str) -> Helper {
-        let first = self.exec(&["nft", "-f", "-"], script.as_bytes());
-        let gone = matches!(&first, Helper::Failed(why) if helper_gone(why));
-        if !gone {
-            return first;
-        }
-        if self.restart() {
-            return self.exec(&["nft", "-f", "-"], script.as_bytes());
+        for again in [false, true] {
+            let refused = match self.exec(&["sh", "-c", WRITE_SCRIPT], whole(script).as_bytes()) {
+                Ok(came) => return taken(came),
+                Err(refused) => refused,
+            };
+            if missing_program(&refused.said) {
+                return Helper::Failed(format!(
+                    "executable file not found: {}",
+                    first_line(&refused.said)
+                ));
+            }
+            if !helper_gone(&refused.said) {
+                return Helper::Failed(refused.why);
+            }
+            if again || !self.restart() {
+                break;
+            }
         }
         ui::warn("the follower's helper could not be started again: this change goes through a one-shot helper");
         apply_script(&helper_images(std::slice::from_ref(&self.image)), script)
@@ -1342,7 +1665,7 @@ impl Follower {
 
     /// The helper's resolvers read again (a laptop that changed networks has other ones).
     fn refresh(&mut self) {
-        if let Helper::Ran(out) = self.exec(&["sh", "-c", READ_SCRIPT], b"") {
+        if let Ok(Helper::Ran(out)) = self.exec(&["sh", "-c", READ_SCRIPT], b"") {
             self.resolvers = engine_of(&out).resolvers;
         }
     }
@@ -1417,15 +1740,16 @@ const RESOLVERS_EVERY: Duration = Duration::from_secs(600);
 /// The kept helper, started; an engine that cannot run one ends `--follow`. Its image is a sandbox's, so on an engine
 /// with no sandbox yet there is none to start and nothing to fence: None, and it is asked again when one starts.
 fn follower_if_any() -> Result<Option<Follower>> {
-    if helper_images(&[]).is_empty() {
+    let images = helper_images(&[]);
+    if images.all.is_empty() {
+        if images.silent {
+            bail!("--follow could not start its helper: docker did not say which sandboxes it has");
+        }
         return Ok(None);
     }
-    match Follower::start() {
+    match Follower::start(&images) {
         Ok(follower) => Ok(Some(follower)),
-        Err(Helper::Unsupported(why)) | Err(Helper::Failed(why)) => {
-            bail!("--follow could not start its helper: {why}")
-        }
-        Err(Helper::Ran(_)) => unreachable!("a start that ran is Ok"),
+        Err(err) => bail!("--follow could not start its helper: {}", err.0),
     }
 }
 
@@ -1439,9 +1763,6 @@ fn follower_if_any() -> Result<Option<Follower>> {
 /// minute for weeks on such a machine.
 pub fn follow() -> Result<()> {
     docker::require_daemon()?;
-    // Everything as it stands first (the full round: read, sweep, apply), then every change docker reports.
-    settle(None);
-    let mut follower = follower_if_any()?;
     let mut command = docker::command(&[
         "events",
         "--filter",
@@ -1460,25 +1781,34 @@ pub fn follow() -> Result<()> {
     command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
+    // Listened to before anything is settled: a sandbox that starts meanwhile waits in the channel rather than unfenced.
     let mut child = match command.spawn() {
         Ok(child) => child,
-        Err(err) => {
-            if let Some(follower) = follower {
-                follower.end();
-            }
-            bail!("could not run docker events: {err}");
-        }
+        Err(err) => bail!("could not run docker events: {err}"),
     };
     let stdout = child.stdout.take().expect("stdout was piped");
     let (send, lines) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
-        for line in std::io::BufReader::new(stdout).lines() {
+        for line in std::io::BufReader::new(stdout).split(b'\n') {
             let Ok(line) = line else { break };
-            if send.send(line).is_err() {
+            if send
+                .send(String::from_utf8_lossy(&line).into_owned())
+                .is_err()
+            {
                 break;
             }
         }
     });
+    // Everything as it stands first (the full round: read, sweep, apply), then every change docker reports.
+    settle(None);
+    let mut follower = match follower_if_any() {
+        Ok(follower) => follower,
+        Err(err) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err);
+        }
+    };
     if follower.is_some() {
         ui::note("following docker's events: every sandbox start is fenced as it happens.");
     } else {
@@ -1529,19 +1859,7 @@ pub fn follow() -> Result<()> {
             resolvers_at = std::time::Instant::now();
         }
         let wanted = to_settle(&events, &status::remembered());
-        // A flow of ic's holds a sandbox: it settles the rules itself when it is done.
-        let mut holds = Vec::new();
-        let mut free: Vec<String> = Vec::new();
-        for slug in wanted {
-            if let Ok(Some(held)) = lock::hold(&slug, Wait::Skip) {
-                holds.push(held);
-                free.push(slug);
-            }
-        }
-        if !free.is_empty() {
-            settle_closing(Some(&free), true, Some(follower));
-        }
-        drop(holds);
+        settle_free(&wanted, Some(follower));
     }
     let _ = child.wait();
     if let Some(follower) = follower {
@@ -1549,6 +1867,9 @@ pub fn follow() -> Result<()> {
     }
     bail!("docker's event stream ended (the engine stopped?): run `ic sandbox egress --follow` again once it is back.")
 }
+
+#[cfg(test)]
+mod settle_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1581,6 +1902,7 @@ mod tests {
             ours_for: Some(slug.into()),
             labelled: true,
             members: vec![],
+            bridge: None,
         }
     }
 
@@ -1592,38 +1914,32 @@ mod tests {
         }
     }
 
+    /// What docker said of `work`: this container, on these networks.
+    fn seen(container: Container, networks: Vec<Network>) -> Seen {
+        Seen {
+            slug: "work".into(),
+            container: Some(container),
+            networks,
+            ..Seen::default()
+        }
+    }
+
+    fn planned(seen: &Seen, held: Option<&Policy>, baseline: &Baseline) -> Plan {
+        plan(seen, held, baseline, &[], &Vec::new(), &nas)
+    }
+
     #[test]
     fn open_plans_nothing_and_the_baseline_minimum_fences_anyway() {
-        let container = running_on("intentic-workspace-work", "172.20.0.2");
-        let networks = [own_network("work")];
-        assert_eq!(
-            plan(
-                "work",
-                None,
-                &Baseline::default(),
-                Some(&container),
-                &networks,
-                &[],
-                &nas
-            ),
-            Plan::Off
+        let seen = seen(
+            running_on("intentic-workspace-work", "172.20.0.2"),
+            vec![own_network("work")],
         );
+        assert_eq!(planned(&seen, None, &Baseline::default()), Plan::Off);
         let lifted = Baseline {
             minimum: Profile::InternetOnly,
             never_allow: vec![],
         };
-        assert!(matches!(
-            plan(
-                "work",
-                None,
-                &lifted,
-                Some(&container),
-                &networks,
-                &[],
-                &nas
-            ),
-            Plan::Fence(..)
-        ));
+        assert!(matches!(planned(&seen, None, &lifted), Plan::Fence { .. }));
     }
 
     #[test]
@@ -1637,17 +1953,18 @@ mod tests {
             never_allow: vec!["host".into(), "10.0.0.0/8".into()],
         };
         let resolvers = [Net::parse("192.168.1.1").unwrap()];
-        let Plan::Fence(sandbox, resolved) = plan(
-            "work",
-            Some(&fenced(
-                r#"[{"to":"nas.lan","ports":[445]},{"to":"gone.lan"},{"to":"host"}]"#,
-            )),
+        let held = fenced(r#"[{"to":"nas.lan","ports":[445]},{"to":"gone.lan"},{"to":"host"}]"#);
+        let Plan::Fence {
+            sandbox, resolved, ..
+        } = plan(
+            &seen(container, vec![own_network("work")]),
+            Some(&held),
             &baseline,
-            Some(&container),
-            &[own_network("work")],
             &resolvers,
+            &Vec::new(),
             &nas,
-        ) else {
+        )
+        else {
             panic!("not fenced");
         };
         assert_eq!(sandbox.resolvers, resolvers.to_vec());
@@ -1664,57 +1981,82 @@ mod tests {
     }
 
     #[test]
+    fn a_name_the_machine_never_allows_refuses_what_it_last_resolved_to_while_it_does_not_resolve()
+    {
+        let seen = seen(
+            running_on("intentic-workspace-work", "172.20.0.2"),
+            vec![own_network("work")],
+        );
+        let refused = |name: &str, before: &Resolved| {
+            let baseline = Baseline {
+                minimum: Profile::InternetOnly,
+                never_allow: vec![name.to_string()],
+            };
+            match plan(&seen, None, &baseline, &[], before, &nas) {
+                Plan::Fence {
+                    sandbox,
+                    never_resolved,
+                    ..
+                } => (texts(&sandbox.never), never_resolved),
+                other => panic!("{other:?}"),
+            }
+        };
+        let keeps = |name: &str, address: &str| vec![(name.to_string(), vec![address.to_string()])];
+        assert_eq!(
+            refused("nas.lan", &keeps("nas.lan", "192.168.1.9")),
+            (
+                vec!["192.168.1.20".to_string()],
+                keeps("nas.lan", "192.168.1.20")
+            )
+        );
+        let last = keeps("gone.lan", "192.168.1.9");
+        assert_eq!(
+            refused("gone.lan", &last),
+            (vec!["192.168.1.9".to_string()], last.clone())
+        );
+        assert_eq!(refused("other.lan", &last), (vec![], vec![]));
+    }
+
+    #[test]
     fn a_running_sandbox_that_cannot_be_matched_fails_and_a_stopped_one_waits() {
         let policy = fenced("[]");
+        let of = |container: Container| {
+            planned(
+                &seen(container, vec![]),
+                Some(&policy),
+                &Baseline::default(),
+            )
+        };
         let host = Container {
             network_mode: "host".into(),
             ..running_on("host", "10.0.0.1")
         };
-        assert!(matches!(
-            plan(
-                "work",
-                Some(&policy),
-                &Baseline::default(),
-                Some(&host),
-                &[],
-                &[],
-                &nas
-            ),
-            Plan::Cannot(_)
-        ));
+        assert!(matches!(of(host), Plan::Cannot(_)));
         let stopped = Container {
             running: false,
             attachments: vec![],
             ..running_on("proj_default", "10.0.0.1")
         };
-        assert!(matches!(
-            plan(
-                "work",
-                Some(&policy),
-                &Baseline::default(),
-                Some(&stopped),
-                &[],
-                &[],
-                &nas
-            ),
-            Plan::Pending(_)
-        ));
+        assert!(matches!(of(stopped), Plan::Pending(_)));
         let isolated = Container {
-            network_mode: "none".into(),
             attachments: vec![],
             ..running_on("none", "10.0.0.1")
         };
+        assert_eq!(of(isolated), Plan::Off);
+        // Made without a network and connected to one since: it has traffic, and is fenced.
+        let joined = Container {
+            network_mode: "none".into(),
+            ..running_on("proj_default", "10.0.0.1")
+        };
+        assert!(matches!(of(joined), Plan::Fence { .. }));
+        let unsure = Seen {
+            slug: "work".into(),
+            unsure: Some("docker did not answer".into()),
+            ..Seen::default()
+        };
         assert_eq!(
-            plan(
-                "work",
-                Some(&policy),
-                &Baseline::default(),
-                Some(&isolated),
-                &[],
-                &[],
-                &nas
-            ),
-            Plan::Off
+            planned(&unsure, Some(&policy), &Baseline::default()),
+            Plan::Unsure("docker did not answer".into())
         );
     }
 
@@ -1736,10 +2078,17 @@ mod tests {
     fn the_read_splits_the_hosts_resolvers_from_the_table() {
         let engine = engine_of("nameserver 192.168.65.7\n@@ic-egress@@\n{\"nftables\":[{\"chain\":{\"name\":\"sbx_abcdefabcdef_input\"}}]}\n");
         assert_eq!(engine.resolvers, vec![Net::parse("192.168.65.7").unwrap()]);
-        assert_eq!(status::ids_in(engine.table.as_ref().unwrap()).len(), 1);
-        assert!(engine_of("nameserver 1.1.1.1\n@@ic-egress@@\n{}\n")
-            .table
-            .is_none());
+        let Table::Held(table) = engine.table else {
+            panic!("{engine:?}");
+        };
+        assert_eq!(status::ids_in(&table).len(), 1);
+        let none = engine_of("nameserver 1.1.1.1\n@@ic-egress@@\n{}\n");
+        assert!(matches!(none.table, Table::Absent));
+        // A table that did not read is not one that is not there.
+        for torn in ["{\"nftables\":[", ""] {
+            let engine = engine_of(&format!("@@ic-egress@@\n{torn}"));
+            assert!(matches!(engine.table, Table::Unknown), "{torn}");
+        }
     }
 
     #[test]

@@ -280,8 +280,7 @@ fn held_by_checkout(code: Option<i32>, stdout: &str) -> Option<String> {
             .lines()
             .map(str::trim)
             .rfind(|line| !line.is_empty())
-            .unwrap_or("its dev checkout asked")
-            .to_string()
+            .map_or("its dev checkout asked".to_string(), crate::util::visible)
     })
 }
 
@@ -1377,6 +1376,8 @@ mod tests {
             held_by_checkout(Some(75), ""),
             Some("its dev checkout asked".to_string())
         );
+        let why = held_by_checkout(Some(75), "its image\u{1b}[2J lacks x").unwrap();
+        assert!(!why.contains('\u{1b}'), "{why:?}");
         // A checkout that says sleep, fails, or never answered: it sleeps as before.
         for code in [Some(0), Some(1), Some(2), None] {
             assert_eq!(

@@ -1,0 +1,67 @@
+namespace ic.engine.moves
+
+const BY_DIGEST: str = "ghcr.io/intentic/sandbox@sha256:1"
+/// What another repository and its own call it.
+const KNOWN: str = r#"["ghcr.io/other/sandbox@sha256:2","ghcr.io/intentic/sandbox@sha256:1"]"#
+const BY_NAME: str = "ghcr.io/intentic/sandbox:stable"
+
+/// The commands that carried the image, which its source knows as `digests` and with the layers `[1]`, and which has the
+/// layers `there` on the other engine once it was pulled.
+priv fn carried(digests: str, there: str, pulled: bounded.Captured) -> str needs { Copying, bounded.Script } fails { ic.Fail } {
+    bounded.Script.on("docker image inspect --format {{json .RepoDigests}}", bounded.said(digests))
+    for layers in ["[1]", "$there"] { bounded.Script.on("docker image inspect --format {{json .RootFS.Layers}}", bounded.said(layers)) }
+    bounded.Script.on("docker image inspect --format {{.Size}}", bounded.said("1024"))
+    bounded.Script.on("docker pull", pulled.clone())
+    bounded.Script.on("docker save", bounded.said(std.text.repeat("x", TAR_BLOCK)))
+    for words in ["docker load", "docker tag"] { bounded.Script.on(words, bounded.Captured {}) }
+    let ends = Ends { source: .DockerDesktop, target: .Inherited, from: .DockerDesktop, to: .Intentic }
+    let log = ic.fake.log()?
+    let done = try carry_images(ends, [BY_NAME], "a", log)
+    log.close()
+    done?
+    std.text.join([line.clone() for line in bounded.Script.lines() if !line.contains(" inspect ")], "\n")
+}
+
+test "an image is pulled as the source pulled it, and sent when that gives no or another image" {
+    let (pull, tag) = ("docker pull -q $BY_DIGEST", "docker tag $BY_DIGEST $BY_NAME")
+    let (save, load) = ("docker save $BY_NAME", "docker load -q")
+    // What the source says it was pulled as, the layers there after a pull (`[1]` here), the pull, and what is run.
+    let cases = [
+        (KNOWN, "[1]", bounded.Captured {}, "$pull\n$tag"),
+        (KNOWN, "[2]", bounded.Captured {}, "$pull\n$tag\n$save\n$load"),
+        (KNOWN, "[1]", bounded.refused(1, "denied"), "$pull\n$save\n$load"),
+        ("[]", "[1]", bounded.Captured {}, "$save\n$load"),
+    ]
+    for (digests, there, pulled, expected) in cases {
+        provide { ic.fake.Docker, ic.fake.Quiet, ic.ui.Screen.On(ic.ui.Look {}) } {
+            assert (provide { std.tasks.PoolTasks } { try carried(digests, there, pulled) }?) == expected
+        }
+    }
+}
+
+/// Waits until the move has said three times that it is alive.
+priv fn heard_beats() -> bool needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let until = std.sys.Clock.now() + 20_000_000_000
+    let (heard, last) = (0u32, 0u64)
+    while heard < 3 && std.sys.Clock.now() < until {
+        let now = last_beat()
+        if now != last { heard += 1; last = now }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    heard == 3
+}
+
+priv fn last_beat() -> u64 needs { std.sys.Env, std.sys.Fs } {
+    if load_journal().moving is .Some(entry) { entry.heartbeat } else { 0 }
+}
+
+test "a long silent step keeps the heartbeat fresh, and no beat lands after it" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Live, std.tasks.PoolTasks } {
+        at_home()
+        update_journal({ mut journal => journal.moving = .Some(moving(1, 0)) })?
+        assert beating(std.time.millis(20), { => heard_beats() })
+        let last = last_beat()
+        std.sys.Clock.sleep(std.time.millis(80))
+        assert last_beat() == last
+    }
+}

@@ -1,0 +1,77 @@
+/// Files read on a thread of their own (`netd.native`'s `read_apart`): a process that waits for memory can hold whoever reads its
+/// `/proc` for as long as it waits, and nothing here may wait with it.
+namespace netd.apart
+
+pub struct Apart {
+    /// Below 0 once closed.
+    priv pipe: i32
+    priv expected: u64
+    priv held: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// Begins to read the files at `paths`, at most `limit` bytes of each.
+pub fn begin(paths: Vec<str>, limit: i32) -> Apart needs { netd.native.Native } fails { std.os.Errno } {
+    let spec: std.bytes.Bytes = std.bytes.Bytes.new()
+    for path in paths {
+        spec.push_str(path)
+        spec.push_byte(0)
+    }
+    let pipe: i32 = netd.native.Native.read_apart(spec.view_of(), limit)
+    if pipe < 0 { fail std.os.Errno { code: 0 - pipe } }
+    Apart { pipe, expected: paths.len() }
+}
+
+/// The descriptor that is readable whenever `turn` has something to do.
+pub fn Apart.fd(a: Apart) -> i32 { a.pipe }
+
+/// Takes what has been read so far. All of it once every file is, each as its bytes or none when it could not be read: then the
+/// descriptor is closed.
+pub fn Apart.turn(mut a: Apart) -> Option<Vec<Option<std.bytes.Bytes>>> needs { std.sys.Fs } {
+    if a.pipe < 0 { return .None }
+    let over: bool = false
+    let fd: std.os.Fd = std.os.from_raw(a.pipe)
+    try {
+        while std.sys.Fs.read_some(fd, mut a.held)? > 0 {}
+        over = true
+    } catch {
+        std.sys.IoError { kind, .. } => over = !(kind is .WouldBlock),
+    }
+    let _ = std.os.into_raw(move fd)
+    if !over { return .None }
+    a.close()
+    .Some(a.read())
+}
+
+/// Lets the reading go, however far it is.
+pub fn Apart.close(mut a: Apart) needs { std.sys.Fs } {
+    if a.pipe < 0 { return }
+    std.sys.close_quiet(std.os.from_raw(a.pipe))
+    a.pipe = -1
+}
+
+// What came through the pipe: for each file its length, or a negative number, and that many bytes. A reader that ended early
+// leaves the files after that unread.
+priv fn Apart.read(a: Apart) -> Vec<Option<std.bytes.Bytes>> {
+    let found: Vec<Option<std.bytes.Bytes>> = []
+    let at: std.bytes.Reader = std.bytes.Reader.new(a.held.view_of())
+    while found.len() < a.expected {
+        let bytes: Option<std.bytes.Bytes> = .None
+        if at.i32_le() is .Some(size) && size >= 0 && at.take(size.to_u64()) is .Some(content) { bytes = .Some(std.bytes.Bytes.from_vec(content.to_vec())) }
+        found.push(bytes)
+    }
+    found
+}
+
+/// The files at `paths`, or none when they were not all read by `until`. For a thread that may wait.
+pub fn read(paths: Vec<str>, limit: i32, until: u64) -> Option<Vec<Option<std.bytes.Bytes>>> needs { std.sys.Fs, std.sys.Poll, std.sys.Clock, netd.native.Native } {
+    let reading: Apart = (try begin(paths, limit)).ok()?
+    loop {
+        if reading.turn() is .Some(found) { return .Some(found) }
+        let left: u64 = netd.wait.left(until)
+        if left == 0 {
+            reading.close()
+            return .None
+        }
+        let _ = netd.wait.readable([reading.fd()], left)
+    }
+}

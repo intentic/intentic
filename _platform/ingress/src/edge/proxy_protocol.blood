@@ -1,0 +1,66 @@
+/// The PROXY protocol header a TCP passthrough puts before the connection it hands on (v1 text or v2 binary): the only
+/// place the browser's own address survives, since the socket's peer is the proxy. Read to its exact end, so the TLS
+/// handshake that follows starts on its first byte.
+namespace ingress.proxy_protocol
+
+priv const V2_SIGNATURE: [u8; 12] = b"\r\n\r\n\x00\r\nQUIT\n"
+
+/// A v1 line is at most 107 bytes, its CRLF included.
+priv const V1_MOST: u64 = 107
+
+/// What the bytes a connection opened with say so far.
+@derive(Eq, Show)
+pub enum Read {
+    /// The header is not whole yet.
+    More
+    /// The header takes `bytes`, which may be more than are here: the rest of a long one says nothing more and is only to
+    /// be passed over. `source` is where the connection came from, or `None` for a header that names no one (v1
+    /// `UNKNOWN`, v2 `LOCAL`, a family other than TCP over IPv4 or IPv6), where the socket's own peer stands.
+    Header { source: Option<std.sys.SocketAddr>, bytes: u64 }
+    Invalid(str)
+}
+
+pub fn read(input: [u8]) -> Read {
+    if input.starts_with(b"PROXY ") { return read_v1(input) }
+    if input.len() < 6 { return .More }
+    if input.len() < 12 && V2_SIGNATURE[..].starts_with(input) { return .More }
+    if !input.starts_with(V2_SIGNATURE) { return .Invalid("the connection opens with no PROXY header") }
+    if input.len() < 16 { return .More }
+    let command: u8 = input[12]
+    if command >> 4 != 2 { return .Invalid("a PROXY v2 header of another version") }
+    let whole: u64 = 16 + std.bytes.load_u16_be(input, 14).to_u64()
+    if command & 15 == 0 { return .Header { source: .None, bytes: whole } }
+    let addresses: u64 = match input[13] {
+        0x11 => 12,
+        0x21 => 36,
+        _ => return .Header { source: .None, bytes: whole },
+    }
+    if whole < 16 + addresses { return .Header { source: .None, bytes: whole } }
+    if input.len() < 16 + addresses { return .More }
+    let rest: [u8] = input[16..16 + addresses]
+    let source: std.sys.SocketAddr = if addresses == 12 {
+        std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(std.bytes.load_u32_be(rest, 0)), std.bytes.load_u16_be(rest, 8))
+    } else {
+        std.sys.SocketAddr.v6(std.sys.Ipv6Addr { hi: std.bytes.load_u64_be(rest, 0), lo: std.bytes.load_u64_be(rest, 8) }, std.bytes.load_u16_be(rest, 32))
+    }
+    .Header { source: .Some(source), bytes: whole }
+}
+
+priv fn read_v1(input: [u8]) -> Read {
+    let end: u64 = 6
+    while end < input.len() && !(input[end] == '\n' && input[end - 1] == '\r') {
+        end += 1
+        if end + 1 > V1_MOST { return .Invalid("a PROXY v1 line longer than the protocol allows") }
+    }
+    if end == input.len() { return .More }
+    let line: str = match (try std.bytes.to_str(input[..end - 1])) {
+        .Ok(text) => text.clone(),
+        .Err(_) => return .Invalid("a PROXY v1 line that is not text"),
+    }
+    let fields: Vec<str> = line.split(" ")
+    if fields[1] == "UNKNOWN" { return .Header { source: .None, bytes: end + 1 } }
+    if fields.len() != 6 || (fields[1] != "TCP4" && fields[1] != "TCP6") { return .Invalid("a PROXY v1 line of no known shape") }
+    let .Ok(ip) = (try std.sys.IpAddr.parse(fields[2])) else { return .Invalid("a PROXY v1 source that is not an address") }
+    let .Ok(port) = ingress.config.port_number(fields[4]) else { return .Invalid("a PROXY v1 source port that is not a port") }
+    .Header { source: .Some(std.sys.SocketAddr.from_ip(ip, port)), bytes: end + 1 }
+}

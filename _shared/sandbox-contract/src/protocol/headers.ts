@@ -11,7 +11,7 @@ export const UNDERTAKING_HEADER = "x-intentic-undertaking";
 
 // The header a sandbox's connect token travels in: the platform's routes a sandbox calls as itself
 // (api-contract's PLATFORM_INGRESS) and the daemon's own gate, which takes the token from `ic` and the owner's
-// browser. `ic` spells it in Rust; api-contract's ingress test holds that spelling to this value.
+// browser. `ic` spells it itself; api-contract's ingress test holds that spelling to this value.
 export const CONNECT_TOKEN_HEADER = "x-intentic-connect";
 
 // The header an extension's backend and its processes present their per-extension token in, checked against the

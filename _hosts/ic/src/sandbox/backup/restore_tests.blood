@@ -1,0 +1,227 @@
+namespace ic.sandbox.backup
+
+/// What the lines before a restore say of a snapshot that carries no at-rest key.
+const NO_KEY: str = "$NO_SEALED_KEY\n"
+
+/// [[sandbox_whose_restic]], with a repository of `sandbox-a`'s and its key on this machine.
+priv fn kept_here(runs: [bounded.Captured])
+    needs { bounded.Script, std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError }
+{
+    sandbox_whose_restic(runs)?
+    std.sys.Fs.make_dir_all("/h/backups/sandbox-a/repo")?
+    ic.files.write("/h/backups/sandbox-a/repo/config", "{}")?
+    ic.files.write("/h/keys/backup-sandbox-a.key", "0123")?
+}
+
+priv fn into_itself() -> Restore {
+    Restore {
+        slug: "sandbox-a",
+        snapshot: "abcdef01",
+        to: .None,
+        into: .Some("sandbox-a"),
+        yes: true,
+        repo: .None,
+        key_file: .None,
+        create: false,
+        json: false,
+    }
+}
+
+/// The commands that touch the sandbox, and the restores, in order.
+priv fn steps() -> Vec<str> needs { bounded.Script } {
+    let done: Vec<str> = []
+    for line in bounded.Script.lines() {
+        if line == "docker stop $HERE" || line == "docker start $HERE" { done.push(line.clone()) }
+        if line.contains("restic restore") { done.push("restore") }
+    }
+    done
+}
+
+test "a restore writes over a stopped sandbox and starts it again" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept_here([bounded.said(NO_KEY), bounded.said("")])?
+        restore(into_itself())?
+        assert steps() == ["docker stop $HERE", "restore", "docker start $HERE"]
+        let last = scripts()[1]
+        assert last.starts_with("restic restore 'abcdef01' --exclude '${ic.sandbox.backup_seal.SEALED_DIR}' --target / && ")
+        // Its own credential stores come back with it.
+        assert !last.contains(AUTH_SRC)
+        let line = ""
+        for one in bounded.Script.lines() { if one.contains("restic restore") { line = one.clone() } }
+        assert line.contains(" -v intentic-workspace-sandbox-a:/src/work ")
+        assert line.contains(" -v intentic-history-sandbox-a:/src/history ")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("sandbox-a's snapshot abcdef01 is restored into sandbox-a, which is starting again.")
+    }
+}
+
+/// `docker stop` was asked for and its answer not looked at, so a daemon that ran on had its database replaced under it.
+test "a sandbox that could not be stopped is not written over" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept_here([bounded.said(NO_KEY)])?
+        bounded.Script.on("docker stop", bounded.refused(1, "Error response from daemon: cannot stop"))
+        assert why(try restore(into_itself())).contains("Nothing was restored: sandbox-a could not be stopped.")
+        assert steps() == ["docker stop $HERE"]
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        // Not running all the same: nothing writes, so the files go in.
+        kept_here([bounded.said(NO_KEY), bounded.said("")])?
+        bounded.Script.on("docker stop", bounded.refused(1, "Error response from daemon"))
+        bounded.Script.on("docker inspect --format {{.State.Running}} $HERE", bounded.said("false\n"))
+        bounded.Script.on("docker inspect --format {{.State.Running}}", bounded.said("false\n"))
+        let _either_way = try restore(into_itself())
+        assert steps().len() >= 1
+    }
+}
+
+test "a restore that did not finish starts the sandbox again and says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept_here([bounded.said(NO_KEY), bounded.refused(1, "Fatal: unexpected EOF")])?
+        let said = why(try restore(into_itself()))
+        assert said.contains("The restore into sandbox-a did not finish.")
+        assert said.contains("sandbox-a was started again as it was left. restic's log is ")
+        assert steps() == ["docker stop $HERE", "restore", "docker start $HERE"]
+    }
+}
+
+/// `docker start`'s answer was not looked at, and "which is starting again" was said of a sandbox that stayed down.
+test "a sandbox that does not start after its restore is said" {
+    for restored in [true, false] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            kept_here([bounded.said(NO_KEY), if restored { bounded.said("") } else { bounded.refused(1, "Fatal") }])?
+            bounded.Script.on("docker start", bounded.refused(1, "Error response from daemon: port is taken"))
+            let said = why(try restore(into_itself()))
+            assert said.contains("ic sandbox start sandbox-a")
+            assert said.contains("is restored into sandbox-a, but it did not start again") == restored
+            assert !std.sys.Stdio.Capture.stdout_text()?.contains("which is starting again")
+        }
+    }
+}
+
+test "a snapshot that could not be read for its key is not restored without one" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept_here([bounded.refused(1, "Fatal: unable to open repository")])?
+        assert why(try restore(into_itself())).contains("could not be read to see whether it carries its at-rest key")
+        assert steps() == []
+    }
+}
+
+/// The answer to a run over a snapshot that carries `key` sealed under the test's backup password.
+priv fn carrying(key: str) -> bounded.Captured needs { awslc.Native } fails { ic.Fail } {
+    let password = ic.sandbox.backup_seal.password_of("0123")
+    bounded.said("${jsonx.encode(ic.sandbox.backup_seal.seal(password, key)?)}\n")
+}
+
+test "another sandboxs credentials come with their key or not at all" {
+    // Without the key: `sandbox-b` keeps its own stores, and the person is told before and after.
+    let b = "intentic-sandbox-sandbox-b"
+    let inspect = "docker inspect --format"
+    let into_b = Restore { slug: "sandbox-a", snapshot: "abcdef01", to: .None, into: .Some("sandbox-b"), yes: true, repo: .None, key_file: .None, create: false, json: false }
+    for carried in [false, true] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            let key = "0f".repeat(32)
+            kept_here([if carried { carrying(key)? } else { bounded.said(NO_KEY) }, bounded.said("")])?
+            let own = "/h/keys/at-rest-sandbox-b.key"
+            ic.files.write(own, "1e".repeat(32))?
+            for (words, answer) in [
+                ("docker container inspect --format {{.Name}} $b", "/$b\n"),
+                ("$inspect ${ic.docker.mount_source_format("/work")} $b", "work-b\n"),
+                ("$inspect ${ic.docker.mount_source_format("/history")} $b", "history-b\n"),
+                ("$inspect ${ic.docker.mount_source_format(ic.sandbox.at_rest.KEY_MOUNT)} $b", "$own\n"),
+                ("$inspect {{json .}} $b", "{\"HostConfig\":{\"Binds\":[\"$own:${ic.sandbox.at_rest.KEY_MOUNT}:ro\"]}}\n"),
+            ] { bounded.Script.on(words, bounded.said(answer)) }
+            let ended = try restore(into_b)
+            if carried {
+                // Given as the previous key first, before any file is written.
+                assert ic.files.text(ic.sandbox.at_rest.previous_key("sandbox-b")) == .Some(key.clone())
+                assert ic.files.text(own) == .Some("1e".repeat(32))
+                if ended is .Err(_) { assert steps() == [] }
+            } else {
+                assert ended.is_ok()
+                assert scripts()[1].contains("--exclude '$AUTH_SRC'")
+                assert std.sys.Stdio.Capture.stdout_text()?.contains("sandbox-a's stored credentials are left out: ")
+            }
+            assert !bounded.Script.lines().any({ line => line.contains(key) })
+        }
+    }
+}
+
+test "a sandboxs own lost key comes back before its files do" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let key = "0f".repeat(32)
+        kept_here([carrying(key)?, bounded.said("")])?
+        let ended = try restore(into_itself())
+        assert ic.files.text("/h/keys/at-rest-sandbox-a.key") == .Some(key)
+        if ended is .Err(_) { assert steps() == [] }
+    }
+}
+
+test "the credentials sentence says what becomes of them" {
+    assert credentials_sentence(.AsIs, "a", "b") == ""
+    assert credentials_sentence(.Exclude, "a", "b")
+        == " a's stored credentials are left out: they are encrypted with a's own key, which this backup does not carry, and b keeps its own."
+    assert credentials_sentence(.Previous, "a", "b").contains("is given to b as its previous key, and b re-encrypts them")
+    assert credentials_sentence(.Mount, "a", "a").contains("a is restarted once first to mount it.")
+}
+
+test "the files go into a folder by its whole path" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept_here([bounded.said("")])?
+        let args = into_itself()
+        args.into = .None
+        args.to = .Some("/out/here")
+        restore(args)?
+        assert ic.files.is_dir("/out/here")
+        let lines = bounded.Script.lines()
+        let whole = ic.files.absolute("/out/here")?
+        assert lines.any({ line => line.contains(" -v $whole:/out ") })
+        assert steps() == ["restore"]
+        assert scripts()[0].starts_with("restic restore 'abcdef01' --exclude '${ic.sandbox.backup_seal.SEALED_DIR}' --target /out")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("are in $whole (src/work and src/history).")
+    }
+}
+
+test "a restore that cannot begin says what to add and asks docker for nothing" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept_here([])?
+        let nowhere = into_itself()
+        nowhere.into = .None
+        assert why(try restore(nowhere)).contains("add --to <folder>, or --into <sandbox>.")
+        let unknown = into_itself()
+        unknown.slug = "sandbox-z"
+        assert why(try restore(unknown)).contains("--key-file <the backup key file>")
+        let elsewhere = into_itself()
+        elsewhere.repo = .Some("/usb/none")
+        assert why(try restore(elsewhere)).contains("there are no backups of sandbox-a at /usb/none.")
+        let absent = into_itself()
+        absent.into = .Some("sandbox-q")
+        assert why(try restore(absent)).contains("there is no sandbox named sandbox-q on this device")
+        let unasked = into_itself()
+        unasked.yes = false
+        bounded.Script.on("docker run", bounded.said(NO_KEY))
+        let _refused = try restore(unasked)
+        assert steps() == []
+    }
+}
+
+test "a snapshot from before definitions makes no sandbox and says so to a program" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        kept_here([bounded.said("$NO_DEFINITION\n")])?
+        let args = into_itself()
+        args.into = .None
+        args.create = true
+        args.json = true
+        assert why(try restore(args)).contains("carries no definition of the sandbox")
+        let told = std.sys.Stdio.Capture.stdout_text()?.lines()
+        assert told[0] == r#"{"phase":"opening","slug":"sandbox-a"}"#
+        assert ic.json.text(ic.fake.json(told[1]), "/result") == .Some("failed")
+    }
+}
+
+test "a restore reads the backups of the slug as it is given" {
+    let held = ["work", "sandbox-ab12"]
+    assert backup_source("sandbox-x", held, .None) == "sandbox-x"
+    assert backup_source("work", held, .None) == "work"
+    assert backup_source("ab12", held, .None) == "sandbox-ab12"
+    assert backup_source("cd34", held, .None) == "cd34"
+    assert backup_source("cd34", held, .Some("sandbox-cd34")) == "sandbox-cd34"
+}

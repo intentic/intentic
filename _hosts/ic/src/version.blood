@@ -1,0 +1,6 @@
+namespace ic
+
+/// What this binary reports it is. A release writes its number here before it builds; without that the `0.0.0` sentinel
+/// stands, which is what an unreleased build should say: a release that stops writing it says 0.0.0 forever rather than
+/// a wrong number.
+pub const VERSION: str = "0.0.0"

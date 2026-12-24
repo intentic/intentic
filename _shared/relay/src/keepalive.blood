@@ -1,0 +1,10 @@
+/// Finding out that a TCP peer is gone. A laptop that slept, a phone that changed networks or a machine that lost power says
+/// no goodbye, and a connection with nothing to send never learns of it: a spliced WebSocket to one was kept, with its
+/// buffers and the connection behind it, for as long as the process ran. TCP's own probe asks instead, at the cost of one
+/// empty segment every two minutes on a connection that carries nothing.
+namespace relay
+
+/// Asked after two minutes of nothing, then every thirty seconds, and gone after six without an answer: five minutes in all,
+/// which a train tunnel or a short nap outlasts. For `reactor.ListenOptions.keepalive`, which every connection accepted
+/// there inherits, or `reactor.Loop.keepalive` on a connection of one's own.
+pub const WATCHED: reactor.KeepAlive = reactor.KeepAlive { idle_s: 120, every_s: 30, count: 6 }

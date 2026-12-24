@@ -1,0 +1,37 @@
+/// How a browser is spoken to, whichever door it came by. The one place that knows which versions of HTTP are served.
+namespace ingress.front
+
+/// What TLS offers a client, most wanted first. Without TLS a client's first bytes say which it speaks.
+pub const SPOKEN: [str; 2] = ["h2", "http/1.1"]
+
+/// A connection that has not finished its request's head by now is a slow client or a probe, never a browser.
+pub const HEAD_PATIENCE: u64 = 30_000_000_000
+
+/// Requests a browser has under way at once: event streams and attaches stay open for a page's whole life.
+priv const BROWSER_STREAMS: u64 = 1024
+
+/// A browser's uploads cross the internet too: HTTP/2's own 64 KiB would hold one to a trickle.
+priv const BROWSER_STREAM_WINDOW: u64 = 1048576
+priv const BROWSER_CONNECTION_WINDOW: u64 = 2097152
+
+/// An HTTP/2 connection that said nothing for this long is asked whether its browser is still there, and ended when no answer
+/// comes in time. The kernel's own probe (`relay.WATCHED`) stops at the platform's proxy, which holds the socket the edge sees;
+/// a ping crosses it. A page open in a browser holds an event stream that speaks more often than this, so what is asked is
+/// mostly a connection nobody uses.
+priv const BROWSER_ASKED_AFTER: u64 = 120_000_000_000
+priv const BROWSER_ANSWERS_WITHIN: u64 = 30_000_000_000
+
+/// Serves HTTP on a connection, plain or inside TLS.
+pub fn serve_browser(mut l: reactor.Loop<ingress.Who, ingress.Told>, stream: reactor.Stream) {
+    l.serve_any_http(stream, reactor.http1.ServerOptions { head_patience: HEAD_PATIENCE }, reactor.http2.ServerOptions {
+        streams: BROWSER_STREAMS,
+        window: BROWSER_STREAM_WINDOW,
+        memory: BROWSER_CONNECTION_WINDOW,
+        head_patience: HEAD_PATIENCE,
+        ask_after: BROWSER_ASKED_AFTER,
+        answer_within: BROWSER_ANSWERS_WITHIN,
+    })
+}
+
+/// The connection an exchange came by, which is where its peer is known.
+pub fn connection_of(l: reactor.Loop<ingress.Who, ingress.Told>, stream: reactor.Stream) -> reactor.Stream { l.connection_of(stream) }

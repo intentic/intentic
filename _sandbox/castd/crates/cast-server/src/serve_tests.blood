@@ -1,0 +1,128 @@
+/// The server on a byte stream that is no socket at all, as a stream inside a device's own connection is: the test carries
+/// the bytes, in place of what brings them.
+namespace cast.server
+
+/// Gives a stream of nobody's to the server with `said` on it, and answers what the server has said within a moment: up
+/// to two seconds, and once it has said something, until it has been quiet for a fifth of one. A loaded computer may take
+/// longer than a tenth of a second between the upgrade and the first frame (2026-12-23).
+priv fn carried(path: str, name: str) -> str needs { Serving, std.sys.Fs, std.sys.Process } fails { reactor.Failed, std.sys.IoError } {
+    let Stage { l, server, scene, desk, poller, dir, path: socket } = Stage.open(name, false)?
+    let stream: reactor.Stream = l.outside(.Client)
+    l.serve_http(stream, http())
+    let _ = l.carry_in(stream, std.bytes.of_str(path))
+    let events: Vec<reactor.Event<Who, ()>> = []
+    let heard: std.bytes.Bytes = std.bytes.Bytes.new()
+    let quiet: u64 = 0
+    for _ in 0..400u64 {
+        if heard.len() > 0 && quiet >= 40 { break }
+        let _ = server.settle(mut l, scene, desk)
+        if (try l.wait(mut events, .Some(5 * MS))).is_err() { break }
+        let told: Vec<reactor.Event<Who, ()>> = std.mem.take(mut events)
+        for event in move told {
+            match move event {
+                .Woken => server.look(mut l, scene),
+                .Carry { .. } => {},
+                other => server.on(mut l, scene, desk, move other),
+            }
+        }
+        let out: u64 = l.carry_out(stream).len()
+        quiet = if out == 0 { quiet + 1 } else { 0 }
+        heard.push_bytes(l.carry_out(stream))
+        l.carried(stream, out)
+    }
+    heard.push_str("|viewers ${scene.hub.viewers()}")
+    Stage { l: move l, server: move server, scene: move scene, desk, poller: move poller, dir, path: socket }.close()?
+    heard.into_str_lossy()
+}
+
+/// A viewer's request for the media socket.
+priv fn upgrade(token: str) -> str {
+    "GET ${browser_wire.BROWSER_MEDIA_PATH}/$SESSION?token=$token HTTP/1.1\r\nhost: castd\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n"
+}
+
+test "a control request is answered on any stream" {
+    provide { Ground } {
+        let answer: str = carried("GET /health HTTP/1.1\r\nhost: castd\r\nconnection: close\r\n\r\n", "health")?
+        assert answer.starts_with("HTTP/1.1 200") && body_of(answer).starts_with("{\"height\":0,\"ok\":true,\"session\":\"$SESSION\"")
+    }
+}
+
+test "a viewer upgrades on any stream and hears hello first" {
+    provide { Ground } {
+        let answer: str = carried(upgrade(a_token(true)), "upgrade")?
+        assert answer.starts_with("HTTP/1.1 101") && answer.ends_with("|viewers 1")
+        // The first frame: whole, text, of a length in two bytes more, and then the message.
+        let frames: str = body_of(answer)
+        let first: [u8] = frames
+        assert first[0] == 0x81 || first[0] == 0xef
+        let at: u64 = (try frames.find("{")).ok() ?? 0
+        let to: u64 = (try frames.find("}")).ok() ?? 0
+        let hello: str = frames[at..to].clone()
+        assert hello.contains("\"type\":\"hello\"") && hello.contains("\"scale\":1.5") && hello.contains("\"readOnly\":true")
+        // A token for another session is refused before any upgrade.
+        let other: str = cast.token.sign(KEY, cast.token.Claims { s: "another", exp: now_ms() + 600_000, ro: false, iat: now_ms() })
+        let refused: str = carried(upgrade(other), "foreign")?
+        assert refused.starts_with("HTTP/1.1 403") && refused.ends_with("|viewers 0")
+    }
+}
+
+/// A masked text frame, as a viewer sends one of less than 126 bytes. A key of zeros leaves the text as it is.
+priv fn frame_of(text: str) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_byte(0x81)
+    out.push_byte(0x80 | text.len().to_u8())
+    for _ in 0..4 { out.push_byte(0) }
+    out.push_str(text)
+    out
+}
+
+test "a stream that is a WebSocket already waits for its screen, and what it said meanwhile counts then" {
+    provide { Ground } {
+        let Stage { l, server, scene, desk, poller, dir, path: socket } = Stage.open("seated", false)?
+        let stream: reactor.Stream = l.outside(.Client)
+        assert l.open_websocket(stream, .Server, reactor.ws.Options { message_bytes: cast.media.MESSAGE_MAX })
+        l.hold(stream, true)
+        let _ = l.carry_in(stream, frame_of("{\"type\":\"video\",\"visible\":true}"))
+        let _ = l.carry_in(stream, frame_of("{\"type\":\"text\",\"text\":\"hi\"}"))
+        let events: Vec<reactor.Event<Who, ()>> = []
+        let early: u64 = 0
+        let viewer: u64 = 0
+        let heard: std.bytes.Bytes = std.bytes.Bytes.new()
+        for round in 0..20u64 {
+            if round == 5 {
+                viewer = server.viewers.seat(mut l, scene, stream, false, now_ms() + 600_000, cast.media.Reach.asked(false, Query.of("/")))
+                l.hold(stream, false)
+            }
+            let _ = server.settle(mut l, scene, desk)
+            if (try l.wait(mut events, .Some(5 * MS))).is_err() { break }
+            for event in move std.mem.take(mut events) {
+                if event is .Message { .. } && viewer == 0 { early += 1 }
+                match move event {
+                    .Woken => server.look(mut l, scene),
+                    .Carry { .. } => {},
+                    other => server.on(mut l, scene, desk, move other),
+                }
+            }
+            let out: u64 = l.carry_out(stream).len()
+            heard.push_bytes(l.carry_out(stream))
+            l.carried(stream, out)
+        }
+        let viewers: u64 = scene.hub.viewers()
+        let is_there: bool = server.viewers.has(stream)
+        let typed = typed_on(scene)
+        Stage { l: move l, server: move server, scene: move scene, desk, poller: move poller, dir, path: socket }.close()?
+        assert early == 0 && viewers == 1 && is_there && viewer > 0
+        assert heard.into_str_lossy().contains("\"type\":\"hello\"")
+        assert typed.contains("text hi")
+    }
+}
+
+/// What the viewers' input came to.
+priv fn typed_on(scene: cast.media.Scene) -> Vec<str> needs { cast.input.InputSink, Typed, std.tasks.Tasks } {
+    scope {
+        let input = fork { scene.input.run() }
+        let _ = scene.input.shutdown(1000 * MS)
+        input.join_ok()
+    }
+    Typed.all()
+}

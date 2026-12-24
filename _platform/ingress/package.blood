@@ -1,0 +1,22 @@
+/// The edge every sandbox hostname points at: holds the tunnels sandboxes dial, routes each browser request down the one
+/// its Host names, and hands a request to the edge machine that holds the tunnel when this one does not. The README says
+/// more.
+///
+///     _tools/blood/build.sh linux-x64-musl ingress.main intentic-ingress      # the program, from the workspace root
+Package {
+    name: "ingress"
+    src: "src"
+    caps: [.Net, .Env, .Stdio, .Process, .Random, .Clock, .Tty, .Fs, .Scheduler]
+    entry: "ingress.main"
+    deps: [
+        Dep { name: "reactor", source: .Path { path: "../../_shared/reactor" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "relay", source: .Path { path: "../../_shared/relay" }, allow_ffi: true, caps: [.Net] },
+        Dep { name: "tunnel", source: .Path { path: "../../_sandbox/netd/crates/tunnel" }, allow_ffi: true, caps: [.Net, .Clock] },
+        Dep { name: "quic", source: .Path { path: "../../_shared/quic" }, allow_ffi: true, caps: [.Net, .Clock] },
+        Dep { name: "awslc", source: .Path { path: "../../_shared/awslc" }, allow_ffi: true },
+        Dep { name: "pq_suite", source: .Path { path: "../../_shared/pq-suite" }, allow_ffi: true },
+        Dep { name: "jsonx", source: .Path { path: "../../_shared/jsonx" } },
+        Dep { name: "browser_wire", source: .Path { path: "../../_sandbox/netd/crates/browser-wire" } },
+    ]
+    test_deps: [Dep { name: "toml", source: .Blood }]
+}

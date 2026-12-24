@@ -1,0 +1,197 @@
+/// The conversations the app has open. Each has a lock of its own, which the list's threads read rows under while a thread that
+/// follows the conversation's run changes them.
+namespace mobile.conversation
+
+/// What the thread that follows a conversation is to look at.
+pub struct Wanted {
+    /// The agent's run as the board last saw it, or as a send started it. It starts as an unnamed one: the board knows whether a run
+    /// is going, and until it says, an attach is worth one try.
+    pub run: Option<str> = .Some("")
+    /// Moves with each word about the run.
+    pub version: u64 = 0
+    /// The rows may lack a run nobody here followed: the newest page is read again.
+    pub stale: bool = false
+    /// No session was held for its sandbox when it last looked: it waits for one.
+    pub shut: bool = false
+}
+
+/// A hold on one open conversation.
+pub struct Room {
+    pub agent: str
+    pub rows: std.sync.Shared<std.sync.Mutex<Conversation>>
+    pub wanted: std.sync.Shared<std.sync.Mutex<Wanted>>
+    /// Ends the thread that follows it, and has it look again.
+    pub errand: mobile.net.Errand
+}
+
+pub fn Room.share(room: Room) -> Room {
+    Room { agent: room.agent.clone(), rows: room.rows.share(), wanted: room.wanted.share(), errand: room.errand.share() }
+}
+
+pub fn Room.release(move room: Room) {
+    let Room { rows, wanted, errand, .. } = move room
+    std.sync.Shared.release_mutex(move rows)
+    std.sync.Shared.release_mutex(move wanted)
+    errand.release()
+}
+
+/// A word about its run: the same one said again counts, since a send says it.
+priv fn Room.runs(room: Room, run: Option<str>) {
+    std.sync.Shared.with_mutex(room.wanted) { mut wanted => wanted.hears(run) }
+    room.errand.ring()
+}
+
+priv fn Wanted.hears(mut w: Wanted, run: Option<str>) {
+    w.run = run.clone()
+    w.version += 1
+}
+
+/// The newest page is read again before anything else.
+priv fn Room.missed(room: Room) {
+    std.sync.Shared.with_mutex(room.wanted) { mut wanted => wanted.stale = true }
+    room.errand.ring()
+}
+
+pub struct Rooms {
+    /// A handful at most: a screen has one open, and another under it.
+    open: Vec<Room>
+    settings: Settings
+    /// The last of the app's calls to open or close each conversation. Every call runs on a thread of its own, so one can come after the
+    /// next: a screen that closed must not take away the rows of the one opened after it.
+    last_call: std.BTreeMap<str, i32>
+}
+
+pub fn Rooms.new(settings: Settings) -> Rooms { Rooms { open: [], settings, last_call: std.BTreeMap.new() } }
+
+/// The app's `call` is about to open or close `agent`'s conversation.
+pub fn Rooms.called(mut r: Rooms, agent: str, call: i32) { let _ = r.last_call.insert(agent.clone(), call) }
+
+/// Whether a call after `call` opens or closes `agent`'s conversation.
+pub fn Rooms.is_overtaken(r: Rooms, agent: str, call: i32) -> bool { if r.last_call.get_cloned(agent) is .Some(last) { last != call } else { false } }
+
+pub fn Rooms.locale(r: Rooms) -> mobile.words.Locale { r.settings.locale }
+
+/// `agent`'s rows, where its conversation is open. The caller releases them. One that a trap left half changed is not open:
+/// the app opens it again.
+pub fn Rooms.find(r: Rooms, agent: str) -> Option<std.sync.Shared<std.sync.Mutex<Conversation>>> {
+    let all: [Room] = r.open.view_linear()
+    for i in 0..all.len() { if all[i].agent == agent && sound(all[i]) { return .Some(all[i].rows.share()) } }
+    .None
+}
+
+priv fn sound(room: Room) -> bool { !std.sync.Shared.with(room.rows, { held => held.is_poisoned() }) }
+
+/// Opens `agent`'s conversation with no rows, in place of one that is open. The caller releases what it gets.
+pub fn Rooms.open(mut r: Rooms, agent: str) -> Room {
+    r.close(agent)
+    let room = Room {
+        agent: agent.clone()
+        rows: std.sync.Shared.new_mutex(Conversation.new(r.settings))
+        wanted: std.sync.Shared.new_mutex(Wanted {})
+        errand: mobile.net.Errand.new()
+    }
+    let mine = room.share()
+    r.open.push(move room)
+    mine
+}
+
+/// Lets `agent`'s rows go. A thread that follows them finds them closed.
+pub fn Rooms.close(mut r: Rooms, agent: str) {
+    for i in 0..r.open.len() {
+        if r.open.view_linear()[i].agent != agent { continue }
+        if r.open.try_remove(i) is .Some(room) { let_go(move room) }
+        return
+    }
+}
+
+pub fn Rooms.close_all(mut r: Rooms) { while r.open.try_pop() is .Some(room) { let_go(move room) } }
+
+pub fn Rooms.release(move r: Rooms) {
+    r.close_all()
+    let Rooms { open, .. } = move r
+    open.drain_with { move room => let_go(move room) }
+}
+
+priv fn let_go(move room: Room) {
+    room.errand.end()
+    if sound(room) { std.sync.Shared.with_mutex(room.rows) { mut held => held.closed = true } }
+    Room.release(move room)
+}
+
+/// A send started `run` in `agent`'s conversation: it is attached to now rather than when the board says so.
+pub fn Rooms.started(r: Rooms, agent: str, run: str) {
+    let all: [Room] = r.open.view_linear()
+    for i in 0..all.len() { if all[i].agent == agent { all[i].runs(.Some(run.clone())) } }
+}
+
+/// Tells each conversation its agent's run as the board now sees it.
+pub fn Rooms.follow_board(r: Rooms, agents: [mobile.wire.AgentSummary]) {
+    let all: [Room] = r.open.view_linear()
+    for i in 0..all.len() {
+        for agent in agents {
+            if agent.id != all[i].agent { continue }
+            if sound(all[i]) {
+                let queued: Vec<str> = []
+                if agent.queue is .Some(queue) { for message in queue.items { queued.push(message.id.clone()) } }
+                std.sync.Shared.with_mutex(all[i].rows) { mut held => held.queue_holds(queued) }
+            }
+            if agent.run != all[i].run_wanted() { all[i].runs(agent.run) }
+        }
+    }
+}
+
+priv fn Room.run_wanted(room: Room) -> Option<str> { std.sync.Shared.with_mutex(room.wanted) { mut wanted => wanted.run.clone() } }
+
+/// Has each look again at what it waits for: a daemon that is known now, a network that is back.
+pub fn Rooms.ring(r: Rooms) {
+    let all: [Room] = r.open.view_linear()
+    for i in 0..all.len() { all[i].errand.ring() }
+}
+
+/// A session is held for their sandbox now. That is news only to those that wait for one: to one whose call failed it may be the
+/// session that call minted, and was refused with as well.
+pub fn Rooms.let_in(r: Rooms) {
+    let all: [Room] = r.open.view_linear()
+    for i in 0..all.len() {
+        let shut: bool = std.sync.Shared.with_mutex(all[i].wanted) { mut wanted => std.mem.replace(mut wanted.shut, false) }
+        if shut { all[i].errand.ring() }
+    }
+}
+
+/// Runs may have come and gone with nobody following: each reads its newest page again.
+pub fn Rooms.missed(r: Rooms) {
+    let all: [Room] = r.open.view_linear()
+    for i in 0..all.len() { all[i].missed() }
+}
+
+/// Ends every thread that follows a conversation, whatever it waits for on the network, and answers a hold on each for the threads that
+/// follow them from here, their pages to be read again. The rows stay as they are.
+pub fn Rooms.follow_afresh(mut r: Rooms) -> Vec<Room> {
+    let mine: Vec<Room> = []
+    let before: Vec<Room> = std.mem.replace(mut r.open, [])
+    before.drain_with { move room =>
+        let Room { agent, rows, wanted, errand } = move room
+        errand.end()
+        errand.release()
+        let room = Room { agent, rows, wanted, errand: mobile.net.Errand.new() }
+        room.missed()
+        mine.push(room.share())
+        r.open.push(move room)
+    }
+    mine
+}
+
+/// What every row reads from now on. Answers a hold on each conversation that is open, for the caller to set the same on it
+/// and release: a conversation may be busy, and the list must not wait for it.
+pub fn Rooms.set(mut r: Rooms, settings: Settings) -> Vec<Room> {
+    r.settings = settings
+    r.all()
+}
+
+/// A hold on each conversation that is open.
+pub fn Rooms.all(r: Rooms) -> Vec<Room> {
+    let held: Vec<Room> = []
+    let all: [Room] = r.open.view_linear()
+    for i in 0..all.len() { if sound(all[i]) { held.push(all[i].share()) } }
+    held
+}

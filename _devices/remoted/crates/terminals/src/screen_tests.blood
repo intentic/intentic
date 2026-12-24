@@ -1,0 +1,65 @@
+namespace terminals.screen
+
+/// What an xterm shows after `bytes`: the snapshot's proof is that a fresh terminal fed it shows the same.
+priv fn shown(cols: u16, rows: u16, bytes: [u8]) -> vt100.Terminal {
+    let viewer: vt100.Terminal = vt100.Terminal.new(rows, cols, 100)
+    viewer.write(bytes)
+    viewer
+}
+
+priv fn feed(mut s: Screen, text: str) -> (str, str) {
+    let sent: std.bytes.Bytes = std.bytes.Bytes.new()
+    let replies: std.bytes.Bytes = s.output(text, mut sent)
+    (std.bytes.Bytes.into_str_lossy(move sent), std.bytes.Bytes.into_str_lossy(move replies))
+}
+
+test "a snapshot draws a fresh terminal into the same screen and cursor" {
+    let screen: Screen = Screen.new(40, 5)
+    let (sent, _): (str, str) = feed(mut screen, "first\r\n\x1b[31mred\x1b[0m line\r\n$ ech")
+    assert sent == "first\r\n\x1b[31mred\x1b[0m line\r\n$ ech"
+    let viewer: vt100.Terminal = shown(40, 5, screen.snapshot())
+    assert viewer.screen.contents() == "first\nred line\n$ ech"
+    assert viewer.screen.cursor() == vt100.Pos { row: 2, col: 5 }
+}
+
+test "a snapshot carries the history into the viewer's scrollback" {
+    let screen: Screen = Screen.new(20, 3)
+    for line in 0..10 { let _ = feed(mut screen, "line ${line}\r\n") }
+    let viewer: vt100.Terminal = shown(20, 3, screen.snapshot())
+    assert viewer.screen.contents() == "line 8\nline 9"
+    assert viewer.screen.history_len() >= 8
+    assert viewer.screen.history_contents().starts_with("line 0\nline 1\n")
+}
+
+test "the alternate screen is drawn as the alternate screen" {
+    let screen: Screen = Screen.new(20, 3)
+    let _ = feed(mut screen, "prompt$ vim\r\n\x1b[?1049h\x1b[H~ editing")
+    let viewer: vt100.Terminal = shown(20, 3, screen.snapshot())
+    assert viewer.screen.is_alternate()
+    assert viewer.screen.contents() == "~ editing"
+}
+
+test "the cursor position and status queries are answered here and kept from viewers" {
+    let screen: Screen = Screen.new(80, 24)
+    let (sent, replies): (str, str) = feed(mut screen, "ab\x1b[6ncd\x1b[5n")
+    assert sent == "abcd"
+    assert replies == "\x1b[1;3R\x1b[0n"
+}
+
+test "a query cut between two reads is still taken out and anything else passes" {
+    let filter: QueryFilter = QueryFilter {}
+    for (given, passes) in [
+        ("x\x1b[", "x"), ("6ny", "y"), ("\x1b", ""), ("[31m", "\x1b[31m"), ("\x1b[6", ""), ("0n", "\x1b[60n"),
+        ("\x1b\x1b[5n", "\x1b"), ("\x1b[\x1b[6nz", "\x1b[z"),
+    ] {
+        let sent: std.bytes.Bytes = std.bytes.Bytes.new()
+        filter.strip(given, mut sent)
+        assert std.bytes.Bytes.into_str_lossy(move sent) == passes
+    }
+}
+
+test "the title the program set is kept" {
+    let screen: Screen = Screen.new(80, 24)
+    let _ = feed(mut screen, "\x1b]2;build: running\x07")
+    assert screen.title() == .Some("build: running")
+}

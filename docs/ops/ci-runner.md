@@ -5,7 +5,7 @@ Our own runners do the CI jobs that need a warm disk or the machine itself. GitH
 | Where | Jobs | Why |
 | --- | --- | --- |
 | GitHub's runners | `changes`, `preflight`, the verify lanes, the images, the CI images, a release's plan, images, agents and `publish`, CodeQL | They start well from nothing, or mostly move files to and from GitHub. The repository is public, so they are free, and twenty run at once. |
-| The fleet | Every cargo and desktop build, browser and Postgres tests, the privileged suites, the platform deploy, nightlies | A cold cargo build takes twenty minutes, a warm one two. |
+| The fleet | Every native and desktop build, browser and Postgres tests, the privileged suites, the platform deploy, nightlies | A cold cargo or Blood build takes twenty minutes, a warm one two. |
 
 The fleet is eight runners on omen, in WSL2. Six carry `intentic,desktop`. The two `-light-` ones carry only `intentic-light` and run `autofix`, which must push before main moves on.
 

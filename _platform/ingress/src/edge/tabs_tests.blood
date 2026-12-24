@@ -1,0 +1,125 @@
+/// A browser that speaks HTTP/3 to the edge, as far as this suite needs one: it writes its heads literally, and reads the bytes of
+/// each stream as they are. The scenarios run against browsers' own implementations as well, from outside.
+namespace ingress.edge
+
+linear struct Tab {
+    wire: tunnel.Wire
+    conn: quic.Conn
+    is_ready: bool = false
+    /// What came on each stream, and which of them are over.
+    heard: std.Map<u64, Vec<u8>>
+    over: std.Map<u64, quic.End>
+    ending: Option<quic.Ending> = .None
+}
+
+fn Tab.hear(mut t: Tab, mut l: reactor.Loop<Actor, u64>) needs { Theatre } {
+    while t.wire.poll(mut l) is .Some(event) {
+        match event {
+            .Connected { conn } => {
+                t.is_ready = true
+                // The control stream, and settings that say nothing.
+                let _ = try t.open(true, [0, 4, 0], false)
+                t.conn = conn
+            },
+            .Stream { conn, stream, change } => if change.readable {
+                let got: Vec<u8> = t.heard.get_cloned(stream) ?? []
+                loop {
+                    let block: Vec<u8> = Vec.zeroed_u8(65536)
+                    let .Ok(read) = (try t.wire.endpoint.read(conn, stream, mut block)) else { break }
+                    got.push_bytes(block[..read.bytes])
+                    if read.end != .Open { t.over.insert(stream, read.end) }
+                    if read.bytes == 0 || read.end != .Open { break }
+                }
+                t.heard.insert(stream, got)
+            },
+            .Closed { ending, .. } => t.ending = .Some(ending.clone()),
+            _ => (),
+        }
+    }
+}
+
+fn Tab.open(mut t: Tab, unidirectional: bool, bytes: [u8], last: bool) -> u64 needs { quic.Native } fails { quic.Refusal } {
+    let stream: u64 = t.wire.endpoint.open(t.conn, unidirectional)?
+    t.say(stream, bytes, last)?
+    stream
+}
+
+fn Tab.say(mut t: Tab, stream: u64, bytes: [u8], last: bool) needs { quic.Native } fails { quic.Refusal } {
+    let _ = t.wire.endpoint.write(t.conn, stream, bytes)?
+    if last { t.wire.endpoint.finish(t.conn, stream)? }
+}
+
+/// Wants no more of an answer.
+fn Tab.cancel(mut t: Tab, stream: u64) needs { quic.Native } fails { quic.Refusal } { t.wire.endpoint.stop(t.conn, stream, 0x10c)? }
+
+fn Tab.leave(mut t: Tab, now: u64) needs { quic.Native } { t.wire.endpoint.close(t.conn, 0x100, "", now) }
+
+/// Everything heard on a stream, as text.
+fn Tab.text(t: Tab, stream: u64) -> str { std.text.from_utf8_lossy(t.heard.get_cloned(stream) ?? []) }
+
+/// A length of two bytes at most.
+priv fn push_length(mut out: Vec<u8>, length: u64) {
+    if length < 64 {
+        out.push(length.to_u8())
+    } else {
+        out.push((0x40 | (length >> 8)).to_u8())
+        out.push((length & 0xff).to_u8())
+    }
+}
+
+/// A number behind a prefix of `bits` bits.
+priv fn push_prefixed(mut out: Vec<u8>, flags: u8, bits: u64, number: u64) {
+    let most: u64 = (1u64 << bits) - 1
+    if number < most {
+        out.push(flags | number.to_u8())
+    } else {
+        out.push(flags | most.to_u8())
+        out.push((number - most).to_u8())
+    }
+}
+
+/// A HEADERS frame, no name or value of which is longer than 127 bytes.
+fn head_frame(fields: [(str, str)]) -> Vec<u8> {
+    let block: Vec<u8> = [0, 0]
+    for (name, value) in fields {
+        push_prefixed(mut block, 0x20, 3, name.len())
+        block.push_bytes(name)
+        push_prefixed(mut block, 0, 7, value.len())
+        block.push_bytes(value)
+    }
+    let frame: Vec<u8> = [1]
+    push_length(mut frame, block.len())
+    frame.push_bytes(block)
+    frame
+}
+
+/// Dials the edge as a browser.
+fn Scene.browse(mut s: Scene) -> u64 needs { Theatre } fails { reactor.Failed, Unopened, quic.Refusal, awslc.tls.Misconfigured } { s.browse_at("ingress.$ZONE", 0)? }
+
+/// Dials the edge by `name`, as a browser that trusts one of the certificates issued here and no other.
+fn Scene.browse_at(mut s: Scene, name: str, trusted: u64) -> u64 needs { Theatre } fails { reactor.Failed, Unopened, quic.Refusal, awslc.tls.Misconfigured } {
+    let at: u64 = s.tabs.len()
+    let Dialled { wire, conn } = dialled(mut s.l, .Tab { at }, s.issued[trusted], quic.h3.ALPN, s.udp, name)?
+    s.tabs.push(Tab { wire: move wire, conn, heard: std.Map.new(), over: std.Map.new() })
+    s.until("the handshake") { s => s.tabs[at].is_ready }?
+    at
+}
+
+/// Asks over HTTP/3, and answers the stream.
+fn Scene.ask_over(mut s: Scene, at: u64, method: str, host: str, target: str, body: [u8]) -> u64 needs { Theatre } fails { quic.Refusal } {
+    let bytes: Vec<u8> = head_frame([(":method", method.clone()), (":scheme", "https"), (":authority", host.clone()), (":path", target.clone())])
+    if body.len() > 0 {
+        bytes.push(0)
+        push_length(mut bytes, body.len())
+        bytes.push_bytes(body)
+    }
+    s.tabs[at].open(false, bytes, true)?
+}
+
+/// The status 200, as the first field of an answer names it.
+priv const OK: [u8; 5] = [1, 0, 0, 0, 0xd9]
+
+fn Scene.is_ok(s: Scene, at: u64, stream: u64) -> bool {
+    let heard: Vec<u8> = s.tabs[at].heard.get_cloned(stream) ?? []
+    heard.len() > 5 && heard[0] == OK[0] && (heard[4] == OK[4] || heard[5] == OK[4])
+}

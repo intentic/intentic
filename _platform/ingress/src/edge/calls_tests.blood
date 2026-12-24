@@ -1,0 +1,22 @@
+namespace ingress.calls
+
+test "a url names a server and what is asked of it" {
+    assert read_url("https://api.test/a/b?x=1") == .Some((Origin { is_secure: true, host: "api.test", port: 443 }, "/a/b?x=1"))
+    assert read_url("http://api.test:3000") == .Some((Origin { is_secure: false, host: "api.test", port: 3000 }, "/"))
+    assert read_url("http://[fdaa::1]:8081/x") == .Some((Origin { is_secure: false, host: "fdaa::1", port: 8081 }, "/x"))
+    assert read_url("http://[fdaa::1]/x") == .Some((Origin { is_secure: false, host: "fdaa::1", port: 80 }, "/x"))
+    for wrong in ["", "api.test", "ftp://api.test/", "http://", "http://:80/", "http://api.test:port/", "http://api.test:70000/"] { assert read_url(wrong) == .None }
+}
+
+test "a server is named as a host field names it" {
+    assert Origin { is_secure: true, host: "api.test", port: 443 }.authority() == "api.test"
+    assert Origin { is_secure: false, host: "api.test", port: 443 }.authority() == "api.test:443"
+    assert Origin { is_secure: false, host: "fdaa::1", port: 80 }.authority() == "[fdaa::1]"
+    assert base_of("https://api.test//") == "https://api.test"
+    assert base_of("") == ""
+}
+
+test "a status is written with its words" {
+    assert status_line(404) == "404 Not Found"
+    assert status_line(599) == "599 <unknown status code>"
+}

@@ -1,0 +1,308 @@
+namespace reactor
+
+/// Two ends of one connection in one loop, both speaking the same protocol.
+priv fn mux_pair(mut l: Loop<Who, u64>, socket: bool) -> (Stream, Stream) needs { System } fails { Failed } {
+    let (server, client): (Stream, Stream) = connected(mut l)?
+    if socket {
+        let _ = l.open_websocket(server, .Server, ws.Options { as_bytes: true })
+        let _ = l.open_websocket(client, .Client, ws.Options { as_bytes: true })
+    }
+    let _ = l.open_mux(server, .Server, mux.Options {})
+    let _ = l.open_mux(client, .Client, mux.Options {})
+    (server, client)
+}
+
+test "a WebSocket from the request to the farewell" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 20_000_000 })?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = connected(mut l)?
+        l.serve_http(server, http1.ServerOptions {})
+        l.speak_http(client, http1.Limits {})
+        let request: http1.Request = http1.Request.new("GET", "/ws")
+        request.headers.add("host", "h")?
+        assert l.ask_websocket(client, mut request)
+        let events: Vec<Event<Who, u64>> = []
+        let heard: Vec<str> = []
+        let closed: u64 = 0
+        while closed < 2 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in std.mem.take(mut events) {
+                match move event {
+                    .Request { stream, request: asked, .. } => {
+                        assert l.accept_websocket(stream, asked, .Some("v1"), ws.Options {})
+                        // Before the client knows that it has a WebSocket.
+                        assert l.send(stream, .Text, b"welcome")
+                    },
+                    .Response { stream, response, .. } => {
+                        assert ws.agrees(request, response)
+                        assert response.headers.text("sec-websocket-protocol") == .Some("v1")
+                        assert l.open_websocket(stream, .Client, ws.Options {})
+                        assert l.send(stream, .Binary, b"echo this")
+                        l.ping(stream, b"42")
+                    },
+                    .Message { who, stream, bytes, .. } => {
+                        heard.push("$who ${bytes.to_str()?}")
+                        if who == .Server { l.close_with(stream, 4001, "enough") }
+                    },
+                    .Ponged { payload, .. } => { assert payload.view_of() == b"42" },
+                    .Farewell { who, code, reason, .. } => heard.push("$who $code $reason"),
+                    .Closed { cause, .. } => {
+                        assert cause == .None
+                        closed += 1
+                    },
+                    _ => (),
+                }
+            }
+            // The server let go of its end, so only the client hears that it closed.
+            if heard.len() == 3 && closed == 1 { closed = 2 }
+        }
+        assert heard == ["Who.Client welcome", "Who.Server echo this", "Who.Client 4001 enough"]
+    }
+}
+
+test "a request that is no handshake is told so and nothing else" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let b: Bench = Bench.open()?
+        defer b.shut()
+        b.say("GET / HTTP/1.1\r\nHost: h\r\n\r\n")
+        while b.got.len() == 0 {
+            assert b.turn()?
+            for event in std.mem.take(mut b.events) {
+                if move event is .Request { stream, request, .. } { assert !b.l.accept_websocket(stream, request, .None, ws.Options {}) }
+            }
+        }
+        assert b.got.view_of().starts_with(b"HTTP/1.1 426 Upgrade Required\r\nupgrade: websocket\r\ncontent-length: 0\r\n")
+    }
+}
+
+/// Twenty streams at once, each asking and getting its own answer..
+test "many streams over one WebSocket each keep to themselves" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let (_, client): (Stream, Stream) = mux_pair(mut l, true)?
+        let ours: Vec<Stream> = []
+        for i in 0..20u64 {
+            let .Some(stream) = l.open_stream(client, .Back) else { assert false }
+            assert l.write(stream, Vec.filled(1000 + i, i.to_u8())) == 1000 + i
+            l.finish(stream)
+            ours.push(stream)
+        }
+        assert l.stream_count(client) == 20
+        let events: Vec<Event<Who, u64>> = []
+        let done: u64 = 0
+        while done < 20 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                match event {
+                    .Accepted { who, stream } => {
+                        assert who == .Server
+                        l.rename(stream, .Input)
+                        l.pipe(stream, stream, .Shared)
+                    },
+                    .Closed { who: .Back, stream, cause } => {
+                        assert cause == .None
+                        done += 1
+                    },
+                    .Readable { who: .Back, stream } => if l.input(stream).len() > 0 {
+                        let i: u64 = l.input(stream)[0].to_u64()
+                        assert stream == ours[i]
+                        if l.input(stream).len() == 1000 + i {
+                            for byte in l.input(stream) { assert byte.to_u64() == i }
+                            l.skip(stream, 1000 + i)
+                        }
+                    },
+                    _ => (),
+                }
+            }
+        }
+        assert l.stream_count(client) == 0
+    }
+}
+
+test "a stream nobody reads fills its own window, and the ones beside it go on" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let (_, client): (Stream, Stream) = mux_pair(mut l, false)?
+        let .Some(stuck) = l.open_stream(client, .Errors) else { assert false }
+        let .Some(busy) = l.open_stream(client, .Back) else { assert false }
+        let block: Vec<u8> = Vec.filled(65536, 1u8)
+        let events: Vec<Event<Who, u64>> = []
+        let accepted: Vec<Stream> = []
+        let sent: u64 = 0
+        let passed: u64 = 0
+        for _ in 0..20_000 {
+            sent += l.write(stuck, block)
+            let _ = l.write(busy, block)
+            l.wait(mut events, PATIENCE)?
+            for event in events {
+                match event {
+                    .Accepted { stream, .. } => {
+                        l.rename(stream, if accepted.len() == 0 { .Input } else { .Output })
+                        accepted.push(stream)
+                    },
+                    .Readable { who: .Output, stream } => {
+                        let there: u64 = l.input(stream).len()
+                        passed += there
+                        l.skip(stream, there)
+                    },
+                    _ => (),
+                }
+            }
+            if passed > 20_000_000 { break }
+        }
+        assert passed > 20_000_000
+        // One window on the way, and what the sender's own buffer holds.
+        assert l.input(accepted[0]).len() == mux.CREDIT
+        assert sent <= mux.CREDIT + STREAM_BYTES
+        assert l.room(stuck) == 0
+    }
+}
+
+test "one stream broken off is one stream, and a session that ends takes them all" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let (server, client): (Stream, Stream) = mux_pair(mut l, true)?
+        let .Some(first) = l.open_stream(client, .Back) else { assert false }
+        let .Some(second) = l.open_stream(client, .Input) else { assert false }
+        let _ = l.write(first, b"1")
+        let _ = l.write(second, b"2")
+        let events: Vec<Event<Who, u64>> = []
+        let theirs: Vec<Stream> = []
+        while theirs.len() < 2 {
+            l.wait(mut events, PATIENCE)?
+            for event in events { if event is .Accepted { stream, .. } { theirs.push(stream) } }
+        }
+        l.reset(first)
+        let broken: bool = false
+        while !broken {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events {
+                if event is .Closed { stream, cause, .. } {
+                    assert stream == theirs[0]
+                    assert cause == .Some(.Reset { code: 0 })
+                    broken = true
+                }
+            }
+        }
+        assert l.is_open(second) && l.is_open(theirs[1])
+        assert l.stream_count(client) == 1
+
+        l.close(server)
+        let causes: Vec<(Stream, Option<Cause>)> = []
+        while causes.len() < 3 {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in events { if event is .Closed { stream, cause, .. } { causes.push((stream, cause)) } }
+        }
+        for (stream, cause) in causes { assert cause == if stream == client { .None } else { .Some(.Uncarried) } }
+        assert l.open_stream(client, .Back) == .None
+    }
+}
+
+test "HTTP over a stream inside a session, as over a connection of its own" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let (_, client): (Stream, Stream) = mux_pair(mut l, true)?
+        let .Some(ours) = l.open_stream(client, .Back) else { assert false }
+        l.speak_http(ours, http1.Limits {})
+        assert l.ask(ours, http1.Request.new("GET", "/deep"))
+        let events: Vec<Event<Who, u64>> = []
+        let body: std.bytes.Bytes = std.bytes.Bytes.new()
+        let over: bool = false
+        while !over {
+            l.wait(mut events, PATIENCE)?
+            assert events.len() > 0
+            for event in std.mem.take(mut events) {
+                match move event {
+                    .Accepted { stream, .. } => l.serve_http(stream, http1.ServerOptions {}),
+                    .Request { stream, request, .. } => { assert l.reply(stream, http1.Response.new(200), request.target) },
+                    .Readable { who: .Back, stream } => { let _ = l.read(stream, mut body) },
+                    .Exchanged { who: .Back, reusable, .. } => {
+                        assert reusable
+                        over = true
+                    },
+                    _ => (),
+                }
+            }
+        }
+        assert body.view_of() == b"/deep"
+    }
+}
+
+// Nobody sends the sender anything meanwhile, so nothing but its own writes can remind it of the streams that wait.
+test "many streams with more to send than the connection takes at once all get through" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        for socket in [false, true] {
+            let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+            defer l.shut()
+            let (_, client): (Stream, Stream) = mux_pair(mut l, socket)?
+            // A frame each, so that the ones that fill the connection are through and do not come back to it.
+            let bytes: Vec<u8> = Vec.filled(16384, 5u8)
+            for _ in 0..40 {
+                let .Some(stream) = l.open_stream(client, .Back) else { assert false }
+                assert l.write(stream, bytes) == bytes.len()
+                l.finish(stream)
+            }
+            let received: u64 = 0
+            let ended: u64 = 0
+            let events: Vec<Event<Who, u64>> = []
+            while ended < 40 {
+                l.wait(mut events, PATIENCE)?
+                assert events.len() > 0
+                for event in events {
+                    if event is .Readable { who: .Server, stream } {
+                        let there: u64 = l.input(stream).len()
+                        received += there
+                        l.skip(stream, there)
+                        // It is not closed, which would be an answer.
+                        if l.is_ended(stream) { ended += 1 }
+                    }
+                }
+            }
+            assert received == 40 * bytes.len()
+        }
+    }
+}
+
+/// The head of a yamux frame: 0 carries bytes, 1 gives room. A flag of 1 opens the stream.
+priv fn yamux_head(kind: u8, flag: u8, id: u8, value: u32) -> [u8; 12] {
+    [0, kind, 0, flag, 0, 0, 0, id, (value >> 24).to_u8(), ((value >> 16) & 255).to_u8(), ((value >> 8) & 255).to_u8(), (value & 255).to_u8()]
+}
+
+test "whoever waits for room in a session gets it, though those before it in the line have no more use for any" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config {})?
+        defer l.shut()
+        let carrier: Stream = l.outside(.Us)
+        assert l.open_mux(carrier, .Server, mux.Options {})
+        for i in 0u8..120 { assert l.carry_in(carrier, yamux_head(0, 1, 2 * i + 1, 0)) == 12 }
+        let events: Vec<Event<Who, u64>> = []
+        let opened: u64 = 0
+        let sent: u64 = 0
+        // All together are three times what the carrier takes at once. Each stays open.
+        for _ in 0..200 {
+            l.wait(mut events, .Some(0))?
+            for event in events {
+                if event is .Accepted { stream, .. } {
+                    assert l.write(stream, Vec.filled(1500, 1u8)) == 1500
+                    opened += 1
+                }
+            }
+            let there: u64 = l.carry_out(carrier).len()
+            // The carrier is full for the first time. Every one of them is given room by name, which has it send out of its turn.
+            if sent < 65536 && sent + there >= 65536 { for i in 0u8..120 { assert l.carry_in(carrier, yamux_head(1, 0, 2 * i + 1, 1000)) == 12 } }
+            if there > 0 { l.carried(carrier, there) }
+            sent += there
+        }
+        assert opened == 120
+        assert sent >= 120 * 1512
+    }
+}

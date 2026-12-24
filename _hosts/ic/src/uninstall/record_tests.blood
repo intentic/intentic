@@ -1,0 +1,216 @@
+namespace ic.uninstall.record
+
+fn steps_of_a_run() -> Vec<ic.uninstall.plan.Planned> {
+    let steps: Vec<ic.uninstall.plan.Step> = [.Stop, .Sandboxes, .Agent, .Files, .Ic]
+    [ic.uninstall.plan.Planned { step, label: "" } for step in steps]
+}
+
+fn powershell() -> Parent {
+    Parent { pid: 4312, name: "powershell.exe", above: ["WindowsTerminal.exe", "explorer.exe"] }
+}
+
+fn of_args(from: Option<str>, asked: bool, terminal: bool) -> Origin {
+    origin(from, false, .None, asked, ["uninstall", "--yes"], terminal)
+}
+
+/// 2026-12-08T19:42:03.120Z.
+const STARTED: u64 = 1_796_758_923_120
+
+test "the hook says whether a person answered its page" {
+    assert of_args(.Some("page"), false, true) == .Page
+    assert of_args(.Some("silent"), false, false) == .Unattended { how: "silent" }
+    assert of_args(.Some("silent"), false, false).kind() == "installer-silent"
+    assert of_args(.Some("passive"), false, false).kind() == "installer-passive"
+}
+
+test "a terminal is told apart from a script" {
+    assert of_args(.None, true, true) == .Terminal
+    let script = of_args(.None, false, false)
+    assert script.kind() == "script"
+    assert script == .Flags { command: "ic uninstall --yes", terminal: false }
+    assert of_args(.None, false, true).kind() == "terminal-flags"
+    // A word the hook does not use is no claim about a page.
+    assert of_args(.Some("sometimes"), false, false).kind() == "script"
+}
+
+test "a nested run keeps the line it was started with" {
+    let outer = "the Intentic uninstaller's page (Remove everything)"
+    let nested = origin(.Some("page"), true, .Some(outer.clone()), false, [], false)
+    assert nested.kind() == "nested"
+    assert by_line(nested, .Everything, .None) == outer
+    let unsaid = origin(.None, true, .Some("  "), false, [], false)
+    assert by_line(unsaid, .Everything, .None) == "ic uninstall in Windows, for this WSL distro (Remove everything)"
+}
+
+test "the line says what started it and with which choice" {
+    let parent: Option<Parent> = .Some(powershell())
+    assert by_line(.Page, .Everything, parent) == "the Intentic uninstaller's page (Remove everything)"
+    assert by_line(.Unattended { how: "silent" }, .KeepSandboxes, .None)
+        == "the Intentic uninstaller, run silent (/S) with no page answered (Keep my sandboxes)"
+    assert by_line(.Unattended { how: "passive" }, .KeepSandboxes, .None)
+        == "the Intentic uninstaller, run passive (/P) with no page answered (Keep my sandboxes)"
+    assert by_line(.Terminal, .Everything, parent)
+        == "ic uninstall, answered at a terminal (Remove everything), started from powershell.exe"
+    let command = "ic uninstall --delete-data --confirm 3"
+    assert by_line(.Flags { command: command.clone(), terminal: false }, .Everything, .None)
+        == "ic uninstall --delete-data --confirm 3 with no terminal, as a script runs it (Remove everything)"
+    assert by_line(.Flags { command: command.clone(), terminal: true }, .Everything, parent)
+        == "ic uninstall --delete-data --confirm 3 at a terminal, with nothing asked (Remove everything), started from powershell.exe"
+}
+
+test "the started entry holds when, what and who" {
+    let record = Record {
+        started: STARTED,
+        version: "1.402.0",
+        choice: .Everything,
+        origin: .Page,
+        command: r"C:\Users\a\AppData\Local\Intentic\intentic-ic.exe uninstall --without-app --yes --delete-data --confirm 3",
+        user: .Some("a"),
+        parent: .Some(Parent { pid: 912, name: "Au_.exe" }),
+        planned: [one.step.id() for one in steps_of_a_run()],
+    }
+    assert record.started_text() == std.text.join([
+        "Intentic uninstall started by the Intentic uninstaller's page (Remove everything).",
+        "when: 2026-12-08T19:42:03.120Z",
+        "ic: 1.402.0",
+        "choice: everything",
+        "started by: installer-page (the Intentic uninstaller's page (Remove everything))",
+        "terminal: no",
+        r"command: C:\Users\a\AppData\Local\Intentic\intentic-ic.exe uninstall --without-app --yes --delete-data --confirm 3",
+        "user: a",
+        "parent: Au_.exe (pid 912)",
+        "steps: stop, sandboxes, agent, files, ic",
+    ], "\n")
+}
+
+test "the finished entry says how each step ended" {
+    let record = Record {
+        started: STARTED,
+        version: "1.402.0",
+        choice: .Everything,
+        origin: .Terminal,
+        command: "ic uninstall",
+        terminal: true,
+        parent: .Some(Parent { command: .Some("powershell -NoLogo"), ..powershell() }),
+    }
+    let started = record.started_text()
+    assert started.contains(
+        "\nparent: powershell.exe (pid 4312), under WindowsTerminal.exe < explorer.exe\nparent command: powershell -NoLogo\n",
+    )
+    assert !started.contains("user:") && started.contains("\nterminal: yes\n")
+    record.step(.Stop, .Done { note: .None })
+    record.step(.Sandboxes, .Done { note: .Some("Deleted 3.") })
+    record.step(.Agent, .Left { problem: "the machine agent could not remove itself.", fix: "ic uninstall" })
+    record.step(.Ic, .Skipped { why: "Kept." })
+    assert record.finished_text(STARTED + 300_000, "Intentic is uninstalled, except for what is listed below.")
+        == std.text.join([
+        "Intentic uninstall finished: Intentic is uninstalled, except for what is listed below.",
+        "when: 2026-12-08T19:47:03.120Z",
+        "started: 2026-12-08T19:42:03.120Z",
+        "ic: 1.402.0",
+        "choice: everything",
+        "started by: terminal (ic uninstall, answered at a terminal (Remove everything), started from powershell.exe)",
+        "step stop: done",
+        "step sandboxes: done: Deleted 3.",
+        "step agent: left: the machine agent could not remove itself. (fix: ic uninstall)",
+        "step ic: skipped: Kept.",
+    ], "\n")
+}
+
+test "the file is one no step deletes, and entries add up" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        // The files step sweeps the temp folder's `intentic-elevated-*` and `intentic-docker`.
+        assert FILE_NAME == "intentic-uninstall.log"
+        for path in file_places() { assert !path.starts_with(ic.logfile.intentic_home()) }
+        std.sys.Fs.make_dir_all("/var/tmp")?
+        assert append("/var/tmp/x.log", "first\nline")
+        assert append("/var/tmp/x.log", "second")
+        assert ic.files.text("/var/tmp/x.log") == .Some("first\nline\n\nsecond\n\n")
+    }
+}
+
+test "a record is not written through what somebody else put in its place" {
+    provide { std.sys.Host } {
+        let went = ic.files.with_scratch { dir =>
+            let kept = ic.files.join(dir, "kept")
+            let _ = try ic.files.write(kept, std.bytes.of_str("theirs"))
+            let planted = ic.files.join(dir, "record.log")
+            if (try std.sys.Fs.symlink(kept, planted)).is_err() { return true }
+            let folder = ic.files.join(dir, "folder")
+            let _ = try std.sys.Fs.make_dir_all(folder)
+            !append(planted, "x") && !append(folder, "x") && ic.files.text(kept) == .Some("theirs")
+        }
+        assert went == .Some(true)
+    }
+}
+
+@target(os = "linux", os = "macos")
+test "a record goes to the temp folder when the system's log takes nothing, and to none when that refuses too" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("TMPDIR", "/tmp")
+        std.sys.Fs.make_dir_all("/tmp")?
+        assert write("entry", false, 1) == .Some(.File { path: "/tmp/intentic-uninstall.log" })
+        std.sys.Fs.make_dir_all("/var/tmp")?
+        assert write("entry", false, 1) == .Some(.File { path: "/var/tmp/intentic-uninstall.log" })
+        std.sys.Fs.remove("/var/tmp/intentic-uninstall.log")?
+        std.sys.Fs.make_dir_all("/var/tmp/intentic-uninstall.log")?
+        std.sys.Fs.remove("/tmp/intentic-uninstall.log")?
+        std.sys.Fs.make_dir_all("/tmp/intentic-uninstall.log")?
+        assert write("entry", false, 1) == .None
+    }
+}
+
+test "the run names where its record went" {
+    assert where_sentence([.EventLog, .EventLog])
+        == "A record of this uninstall is in the Windows Application event log (source Intentic)."
+    assert where_sentence([.Syslog, .File { path: "/var/tmp/intentic-uninstall.log" }])
+        == "A record of this uninstall is in the system log as intentic-uninstall (journalctl -t intentic-uninstall) and /var/tmp/intentic-uninstall.log."
+    assert where_sentence([.UnifiedLog]) == "A record of this uninstall is in the system log as intentic-uninstall."
+    assert where_sentence([]).starts_with("No record")
+}
+
+test "a syslog entry is one line with its tag" {
+    assert syslog_message("Intentic uninstall started by x.\nic: 1", false, 42)
+        == "<14>intentic-uninstall[42]: Intentic uninstall started by x. | ic: 1"
+    assert syslog_message("a", true, 1).starts_with("<12>")
+}
+
+test "ancestry walks up as far as processes are still there" {
+    let table: Vec<(u32, u32, str)> = [(30, 20, "bash"), (20, 10, "sshd"), (10, 7, "sshd"), (1, 0, "systemd")]
+    let chain = ancestry(30, { pid => found_in(table, pid) })
+    assert [one.1.clone() for one in chain] == ["bash", "sshd", "sshd"]
+    let parent = parent_from(chain, { _ => .Some("-bash ") }) ?? powershell()
+    assert parent == Parent { pid: 30, name: "bash", command: .Some("-bash"), above: ["sshd", "sshd"] }
+    // A parent that is gone ends the walk; init is the last there is; a loop ends it too.
+    assert ancestry(99, { pid => found_in(table, pid) }).len() == 0
+    assert ancestry(1, { pid => found_in(table, pid) }) == [(1, "systemd")]
+    assert ancestry(5, { _ => .Some((5, "x")) }).len() == 1
+    assert parent_from([], { _ => .None }) is .None
+}
+
+test "a proc stat line gives its parent and name" {
+    assert proc_stat("4312 (tmux: server) S 1 4312 4312 0 -1") == .Some((1, "tmux: server"))
+    assert proc_stat("7 (a (b) c) R 3 1") == .Some((3, "a (b) c"))
+    assert proc_stat("garbage") is .None
+}
+
+test "ps says what started a process" {
+    provide { ic.fake.Device } {
+        bounded.Script.on(
+            "ps -A",
+            bounded.said("  1     0 /sbin/launchd\n 40     1 /Applications/My Terminal.app/Contents/term\n 50    40 -zsh\n 60    50 /usr/local/bin/ic\n"),
+        )
+        bounded.Script.on("ps -o args= -p 50", bounded.said("-zsh -l\n"))
+        assert parent_by_ps(60)
+            == .Some(Parent { pid: 50, name: "-zsh", command: .Some("-zsh -l"), above: ["term", "launchd"] })
+        assert parent_by_ps(61) is .None
+    }
+}
+
+test "WSLENV gains the line and keeps what it had" {
+    assert wslenv(.None) == "INTENTIC_UNINSTALL_BY/u"
+    assert wslenv(.Some("USERPROFILE/p")) == "USERPROFILE/p:INTENTIC_UNINSTALL_BY/u"
+    assert wslenv(.Some(":USERPROFILE/p:")) == "USERPROFILE/p:INTENTIC_UNINSTALL_BY/u"
+    assert wslenv(.Some("INTENTIC_UNINSTALL_BY/u:X")) == "INTENTIC_UNINSTALL_BY/u:X"
+}

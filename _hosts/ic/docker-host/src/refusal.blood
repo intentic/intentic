@@ -1,0 +1,63 @@
+/// Which kind of refusal docker's own words describe.
+namespace docker_host.refusal
+
+/// Why the engine did not answer, read off what the docker CLI printed.
+@derive(Copy, Eq, Show)
+pub enum Refusal {
+    /// Something answered, with an error: the 500 a Docker Desktop answers forever once its VM went away. An engine
+    /// that exists and is broken, which no start fixes.
+    Erroring,
+    /// The engine is up and turned this account away: Windows' "Access is denied" on its pipe, or a Unix socket this
+    /// user may not open. A group membership, never a longer wait.
+    Denied,
+    /// Nothing is listening, or the words were not recognised: the reading whose fix (start it) is the safe one to try.
+    Down,
+}
+
+/// Classify a refusal. An answer with an error in it outranks the rest: a pipe that answered 500 is an engine that
+/// exists, whatever else the message says.
+pub fn classify(said: str) -> Refusal {
+    let lower = said.ascii_lower_str()
+    if says_any(lower, ["500 internal server error", "error response from daemon", "request returned 5"]) {
+        return .Erroring
+    }
+    if says_any(lower, ["access is denied", "permission denied"]) { return .Denied }
+    .Down
+}
+
+priv fn says_any(lower: str, words: Vec<str>) -> bool {
+    for phrase in words { if lower.contains(phrase) { return true } }
+    false
+}
+
+/// Whether docker's words say it reached no engine at all: nothing behind the pipe or socket it was pointed at (Docker
+/// Desktop quit, Intentic's engine's distro stopped, a daemon that is not running).
+///
+/// [[classify]] reads words already known to be a refusal and calls anything it does not recognise down. This one reads
+/// the output of any command (a pull, a load) and says yes only to the words a missing engine leaves, because a
+/// download that broke on the network must never be answered with "start Docker". An engine that answered, with an
+/// error or by turning this account away, was reached, whatever else the words say.
+pub fn unreachable(said: str) -> bool {
+    if classify(said) != .Down { return false }
+    let lower = said.ascii_lower_str()
+    let nothing_there = says_any(lower, [
+        // Docker 28 and later, on every platform: "failed to connect to the docker API at npipe:////./pipe/
+        // dockerDesktopLinuxEngine; check if the path is correct and if the daemon is running: open …".
+        "failed to connect to the docker api",
+        // Before 28, on a socket or TCP: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the
+        // docker daemon running?"
+        "cannot connect to the docker daemon",
+        "is the docker daemon running",
+        // Before 28, on Windows: "error during connect: … open //./pipe/docker_engine: The system cannot find the file
+        // specified.", and the same prefix for a TLS endpoint nothing listens on ("… actively refused it.").
+        "error during connect",
+    ])
+    if nothing_there { return true }
+    // A named pipe with nothing serving it: Docker Desktop's (`dockerDesktopLinuxEngine`, `docker_engine`) or the relay
+    // of Intentic's engine.
+    if lower.contains("/pipe/") && lower.contains("cannot find the file specified") { return true }
+    // The engine's own socket refused or gone. Only the CLI dials a Unix socket; a registry is always dialled over TCP,
+    // so its "connection refused" never reads as this.
+    says_any(lower, ["dial unix", "docker.sock"])
+        && says_any(lower, ["connection refused", "no such file or directory"])
+}

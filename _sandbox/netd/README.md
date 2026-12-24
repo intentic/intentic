@@ -18,20 +18,19 @@ flowchart LR
 - One netd per run directory. A daemon started by hand beside the sandbox's own must pass `--run-dir`.
 - An older netd closes the control link on a frame kind it does not know. Node sends a new kind only to a netd that has shown it understands it.
 - The tunnel is the only way in, so netd never gives up on it for long.
-- Edit the wire types in Rust, never in the generated TypeScript.
+- Edit the wire types in Blood, never in the generated TypeScript.
 
 ## Key files
 
-- [crates/netd/src/route.rs](crates/netd/src/route.rs): which side answers a request.
-- [crates/netd/src/supervise.rs](crates/netd/src/supervise.rs): runs and restarts Node.
-- [crates/netd/src/tunnel.rs](crates/netd/src/tunnel.rs): the ingress tunnel.
-- [crates/netd/src/term/mod.rs](crates/netd/src/term/mod.rs): terminal sockets.
-- [crates/netd/src/memguard/mod.rs](crates/netd/src/memguard/mod.rs): the memory guard.
-- [crates/netd-wire/src/lib.rs](crates/netd-wire/src/lib.rs): the control socket's frames.
+- [crates/netd](crates/netd): the program. Its README maps the source.
+- [crates/tunnel](crates/tunnel): the ingress tunnel's wire, which the edge shares.
+- [crates/netd-wire](crates/netd-wire): the control socket's frames.
+- [crates/browser-wire](crates/browser-wire): what a browser sees of it.
 
 ## Commands
 
 ```sh
-(cd _sandbox/netd && cargo test)          # also rewrites the contract's generated files
+eval "$(_tools/blood/setup.sh)"
+for package in netd netd/tests tunnel netd-wire browser-wire; do blood test _sandbox/netd/crates/$package; done
 bash _tools/scripts/image/build-netd.sh   # the binary for the sandbox image
 ```

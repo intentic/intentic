@@ -109,8 +109,10 @@ interface RawAnswer {
 const send = async (url: URL, probe: HttpProbe, request: typeof nodeRequest): Promise<RawAnswer> => {
     const answer = await request(url, {
         method: probe.method ?? "GET",
+        // GitHub's API answers 403 to a request without a User-Agent, whatever its token, which read as a refused one.
         headers: {
             accept: "application/json",
+            "user-agent": "intentic-sandbox",
             ...probe.headers,
             ...(probe.body === undefined ? {} : { "content-type": "application/json" }),
         },

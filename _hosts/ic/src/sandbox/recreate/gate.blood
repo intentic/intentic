@@ -1,0 +1,31 @@
+/// THE SWAP GATE. A checkout rebuild the Sandbox page started names a file here (INTENTIC_SWAP_GATE, set by the
+/// daemon's `dev-rebuild` line): while it exists, a dev recreate holds with its images built and its container
+/// untouched, so the owner (or the sandbox, at a quiet moment) decides when the restart happens. The two marks
+/// are read back off the rebuild's log by the page (dev-rebuild-log.ts in the sandbox contract): holding, and let
+/// through. Past the second the container is being replaced, and the rebuild may no longer be cancelled. No variable,
+/// no gate: `ic sandbox dev` typed by hand swaps at once.
+namespace ic.sandbox.recreate
+
+const SWAP_GATE_ENV: str = "INTENTIC_SWAP_GATE"
+const SWAP_GATE_POLL: std.time.Duration = std.time.seconds(2)
+const SWAP_GATE_WAITING: str = "@intentic-rebuild-waiting"
+const SWAP_GATE_THROUGH: str = "@intentic-rebuild-swap"
+
+/// The gate's path as the line handed it: a `~/` that arrived quoted, and so unexpanded, is the home it means.
+fn swap_gate_path(raw: str, home: Option<str>) -> str {
+    if home is .Some(folder) && (try raw.strip_prefix("~/")) is .Ok(rest) { ic.files.join(folder, rest) } else { raw.clone() }
+}
+
+/// Holds while the gate's file exists, saying so once, then says the swap is let through.
+fn hold_at_swap_gate() needs { ic.ui.Screen, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let named = std.sys.Env.var(SWAP_GATE_ENV) ?? ""
+    if named.len() == 0 { return }
+    let gate = swap_gate_path(named, std.sys.Env.var("HOME"))
+    if ic.files.exists(gate) {
+        ic.ui.Screen.line(SWAP_GATE_WAITING)
+        // allow(product-polling): dev-only (a checkout rebuild the Sandbox page started); the gate is a file the daemon
+        // removes, and ic has no file watch of its own, so it is looked at every SWAP_GATE_POLL.
+        while ic.files.exists(gate) { std.sys.Clock.sleep(SWAP_GATE_POLL) }
+    }
+    ic.ui.Screen.line(SWAP_GATE_THROUGH)
+}

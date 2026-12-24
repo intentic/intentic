@@ -1,0 +1,244 @@
+/// One image's cache: its blobs by digest, `state.json` for whoever watches it fill, and the lock of whoever fills it.
+namespace ic.image_cache
+
+/// Blobs fetched at once. Docker's own pull uses three; a fourth helps a CDN that is slower per connection than the
+/// line is, and more just splits the same bandwidth thinner.
+const PARALLEL: u64 = 4
+
+/// A cache nobody has touched for this long is from a setup that was given up on: swept by the next prefetch or
+/// connect.
+const STALE: std.time.Duration = std.time.seconds(14 * 24 * 60 * 60)
+
+priv fn blobs_of(dir: str) -> str { ic.files.join(ic.files.join(dir, "blobs"), "sha256") }
+
+/// Where a blob is kept. A digest that is not one ([[digits_of]]) never gets this far: [[plan_from]] refuses it.
+fn blob_path(dir: str, digest: str) -> str { ic.files.join(blobs_of(dir), digits_of(digest) ?? "none") }
+
+/// Written beside its place and renamed into it, so that whoever watches never reads half of it.
+fn write_state(dir: str, state: State) needs { std.sys.Fs } {
+    let staged = ic.files.join(dir, "state.json.tmp")
+    if (try ic.files.write(staged, jsonx.encode(state))).is_ok() {
+        let _best_effort = try std.sys.Fs.rename(staged, ic.files.join(dir, "state.json"))
+    }
+}
+
+/// The cache's lock file, open. The lock on it is the OS's own, let go when the file is closed or its process dies.
+fn lock_file(dir: str) -> std.os.Fd needs { std.sys.Fs } fails { ic.Fail } {
+    try { std.sys.Fs.make_dir_all(dir)? } catch {
+        e => fail ic.Fail { said: "could not create $dir: ${bounded.words(e.kind)}" },
+    }
+    try { std.sys.Fs.open(ic.files.join(dir, "lock"), .ReadWriteCreate)? } catch {
+        e => fail ic.Fail { said: "could not open the cache's lock: ${bounded.words(e.kind)}" },
+    }
+}
+
+fn no_lock(e: std.sys.IoError) -> ic.Fail { ic.Fail { said: "could not lock the cache: ${bounded.words(e.kind)}" } }
+
+/// Takes the lock on `file` if nobody has it.
+fn taken(file: std.os.Fd) -> bool needs { std.sys.Fs } fails { ic.Fail } {
+    match (try std.sys.Fs.lock(file, .ExclusiveNonBlocking)) {
+        .Ok(_) => true,
+        .Err(e) => if e.kind is .WouldBlock { false } else { fail no_lock(e) },
+    }
+}
+
+/// How far each blob is, for the task that draws it, and how the fetch goes for the ones that do it.
+struct Progress {
+    /// Bytes on disk of each blob, in the order they are fetched.
+    read: Vec<u64>
+    /// The next blob nobody has taken yet.
+    next: u64 = 0
+    failure: Option<str> = .None
+}
+
+fn Progress.done(p: Progress) -> u64 {
+    let done: u64 = 0
+    for read in p.read { done = done.saturating_add(read) }
+    done
+}
+
+/// The next blob to fetch, unless there is none or another one failed.
+fn Progress.take(mut p: Progress) -> Option<u64> {
+    if p.failure is .Some(_) || p.next >= p.read.len() { return .None }
+    p.next += 1
+    .Some(p.next - 1)
+}
+
+priv fn arrived(progress: std.sync.Mutex<Progress>, at: u64, have: u64) { progress.with { mut p => p.read[at] = have } }
+
+/// What a fetch stands on.
+pub bundle Fetching = { awslc.Native, fetch.Http, ic.ui.Screen, std.sys.Clock, std.sys.Fs, std.tasks.Tasks }
+
+/// Fetches everything `plan` lists that the cache does not hold yet, [[PARALLEL]] at a time. `on_read(done, total)`
+/// hears of it about once a second. The caller holds the lock.
+fn fetch_all(registry: Registry, dir: str, plan: Plan, on_read: |u64, u64| -> ())
+    needs { Fetching } fails { ic.Fail }
+{
+    try { std.sys.Fs.make_dir_all(blobs_of(dir))? } catch {
+        e => fail ic.Fail { said: "could not create the cache: ${bounded.words(e.kind)}" },
+    }
+    try { ic.files.write(blob_path(dir, plan.manifest.digest), plan.manifest_bytes)? } catch {
+        e => fail ic.Fail { said: "could not write the manifest: ${bounded.words(e.kind)}" },
+    }
+    let blobs = plan.layers.clone()
+    blobs.push(plan.config.clone())
+    // Largest first, so the long poles start early and the last minute is not one 400 MB layer on one connection.
+    blobs.sort_by({ a, b => b.size.cmp(a.size) })
+    let read: Vec<u64> = []
+    for blob in blobs { read.push(std.num.min(fetch.on_disk(blob_path(dir, blob.digest)), blob.size)) }
+    let progress = std.sync.Mutex.new(Progress { read })
+    defer { let _ = std.sync.Mutex.into_inner(move progress) }
+    let total = plan.total()
+    let ended = std.sync.WaitFlag.new()
+    defer ended.close()
+    scope {
+        let work = fork {
+            defer ended.notify_all()
+            std.tasks.par_for(std.Vec.filled<u64>(PARALLEL, 0), { _ => fetch_next(registry, dir, blobs, progress) })
+        }
+        defer std.tasks.Task.join_ok(move work)
+        loop {
+            on_read(std.num.min(progress.with({ p => p.done() }), total), total)
+            if ended.wait_timeout(1_000_000_000) { break }
+        }
+    }
+    let failure = progress.with { p => p.failure.clone() }
+    if failure is .Some(why) { fail ic.Fail { said: why } }
+    on_read(total, total)
+}
+
+/// Fetches blobs one after another until none is left.
+fn fetch_next(registry: Registry, dir: str, blobs: [Descriptor], progress: std.sync.Mutex<Progress>)
+    needs { awslc.Native, fetch.Http, ic.ui.Screen, std.sys.Clock, std.sys.Fs }
+{
+    loop {
+        let .Some(at) = progress.with({ mut p => p.take() }) else { return }
+        let went = try registry.blob(dir, blobs[at], { have => arrived(progress, at, have) })
+        if went is .Err(e) { progress.with { mut p => if p.failure is .None { p.failure = .Some(e.said.clone()) } } }
+    }
+}
+
+/// Whether every blob `plan` lists is in the cache.
+fn complete(dir: str, plan: Plan) -> bool needs { std.sys.Fs } {
+    for layer in plan.layers { if !ic.files.exists(blob_path(dir, layer.digest)) { return false } }
+    ic.files.exists(blob_path(dir, plan.config.digest))
+}
+
+/// The plan the cache already holds, from its own state and manifest blob: what a load uses when the registry cannot be
+/// reached any more (the device is offline now, the fetch was finished before).
+fn cached_plan(dir: str) -> Option<Plan> needs { awslc.Native, std.sys.Fs } {
+    let state = read_state(dir)?
+    let bytes = (try std.sys.Fs.read(blob_path(dir, state.manifest_digest))).ok()?
+    (try plan_from(bytes, "", state.manifest_digest)).ok()
+}
+
+/// Removes every blob, whole or part way, that `plan` does not list: the tag moved after they were fetched,
+/// `state.json` names the new manifest by now, and nothing reads them again. A layer both releases share stays. The
+/// caller holds the lock.
+fn drop_unlisted(dir: str, plan: Plan) needs { std.sys.Fs } {
+    let listed: Vec<str> = []
+    for blob in plan.layers { listed.push(digits_of(blob.digest) ?? "") }
+    listed.push(digits_of(plan.manifest.digest) ?? "")
+    listed.push(digits_of(plan.config.digest) ?? "")
+    let blobs = blobs_of(dir)
+    for entry in ic.files.list(blobs) {
+        if !listed.contains(fetch.whole_of(entry.name)) {
+            let _best_effort = try std.sys.Fs.remove(ic.files.join(blobs, entry.name))
+        }
+    }
+}
+
+/// Resolves and fetches, with the lock held, keeping `state.json` current.
+fn fetch_locked(reference: Reference, dir: str, on_read: |u64, u64| -> ()) -> Plan
+    needs { Fetching } fails { ic.Fail }
+{
+    let registry = Registry.new(reference)
+    defer registry.release()
+    let plan = match (try registry.resolve()) {
+        .Ok(plan) => plan.clone(),
+        .Err(e) => {
+            // Out of reach now, and everything was fetched before.
+            if cached_plan(dir) is .Some(plan) && complete(dir, plan) { return plan.clone() }
+            fail e
+        },
+    }
+    let state = State {
+        reference: reference.full(),
+        manifest_digest: plan.manifest.digest.clone(),
+        done: 0,
+        total: plan.total(),
+        state: "fetching",
+    }
+    write_state(dir, state)
+    drop_unlisted(dir, plan)
+    let written: Option<u64> = .None
+    fetch_all(registry, dir, plan, { done, total =>
+        on_read(done, total)
+        if beat(mut written, 1_000_000_000) {
+            state.done = done
+            write_state(dir, state)
+        }
+    })?
+    state.done = state.total
+    state.state = "ready"
+    write_state(dir, state)
+    plan
+}
+
+/// True once `every` nanoseconds have passed since it last was, and the first time.
+fn beat(mut last: Option<u64>, every: u64) -> bool needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if last is .Some(then) && now.saturating_sub(then) < every { return false }
+    last = .Some(now)
+    true
+}
+
+/// Removes a cache whose lock is held, letting go of it. What it holds goes while nobody else can start to fill it; the
+/// folder follows once it is empty, since Windows removes no folder with an open file in it.
+fn removed(move lock: std.os.Fd, dir: str) needs { std.sys.Fs } {
+    for entry in ic.files.list(dir) {
+        if entry.name == "lock" { continue }
+        let _bytes = ic.util.reclaim(ic.files.join(dir, entry.name), false)
+    }
+    std.sys.Fs.close_quiet(move lock)
+    let _lock = try std.sys.Fs.remove(ic.files.join(dir, "lock"))
+    let _folder = try std.sys.Fs.remove(dir)
+}
+
+/// Removes every cache of ours under `root` but `except` that nobody has written for [[STALE]] and nobody holds: a setup that
+/// stopped, was moved elsewhere, or pulled instead. Best effort. Answers the bytes given back, or in a dry run about to
+/// be.
+fn sweep_stale(root: str, except: Option<str>, dry_run: bool) -> u64 needs { std.sys.Clock, std.sys.Fs } {
+    let freed: u64 = 0
+    for entry in ic.files.list(root) {
+        let dir = ic.files.join(root, entry.name)
+        if except == .Some(dir.clone()) || !ic.files.is_dir(dir) { continue }
+        // Only a cache of ours, which holds `state.json` or its lock: `INTENTIC_IMAGE_CACHE` may name a folder that holds
+        // somebody else's too, and those are neither locked nor removed (2026-12-23).
+        if !ic.files.exists(ic.files.join(dir, "state.json")) && !ic.files.exists(ic.files.join(dir, "lock")) { continue }
+        let stat = ic.files.stat(ic.files.join(dir, "state.json"))
+        if stat is .None { stat = ic.files.stat(dir) }
+        let .Some(touched) = stat else { continue }
+        let now = std.sys.Clock.wall()
+        if touched.modified > now || std.time.between(touched.modified, now).ns <= STALE.ns { continue }
+        let .Ok(lock) = try lock_file(dir) else { continue }
+        if !((try taken(lock)).ok() ?? false) {
+            std.sys.Fs.close_quiet(move lock)
+            continue
+        }
+        let bytes = ic.util.folder_bytes(dir) ?? 0
+        if dry_run {
+            std.sys.Fs.close_quiet(move lock)
+        } else {
+            removed(move lock, dir)
+            if ic.files.exists(dir) { bytes = 0 }
+        }
+        freed = freed.saturating_add(bytes)
+    }
+    freed
+}
+
+/// [[sweep_stale]] for the caches beside `dir`, the one in use.
+fn sweep_around(dir: str) needs { std.sys.Clock, std.sys.Fs } {
+    if ic.files.parent(dir) is .Some(root) { let _ = sweep_stale(root, .Some(dir.clone()), false) }
+}

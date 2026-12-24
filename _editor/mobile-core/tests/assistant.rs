@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -40,8 +40,10 @@ fn sample(file: &str, schema: &str) -> Value {
 
 fn until(events: &Receiver<Event>, wanted: impl Fn(&Event) -> bool) -> Event {
     let mut seen = Vec::new();
+    let end = Instant::now() + Duration::from_secs(20);
     loop {
-        let Ok(event) = events.recv_timeout(Duration::from_secs(10)) else {
+        let left = end.saturating_duration_since(Instant::now());
+        let Ok(event) = events.recv_timeout(left) else {
             panic!("the event never came; there came {seen:#?}");
         };
         if wanted(&event) {
@@ -237,15 +239,6 @@ async fn an_assistant_is_all_they_have_and_the_app_is_told() {
         .expect(1)
         .mount(&server)
         .await;
-    let page = json!({
-        "messages": [
-            {"role": "user", "text": "Hello", "run": "r1"},
-            {"role": "assistant", "text": "Hello. What can I do?", "run": "r1"},
-        ],
-        "from": 0,
-        "more": false,
-    });
-    get(&server, &format!("/agents/{HOME}/transcript"), &page).await;
     let sent = core.call(Request::Send {
         agent: Some(HOME.into()),
         text: "Hello".into(),
@@ -257,6 +250,19 @@ async fn an_assistant_is_all_they_have_and_the_app_is_told() {
         &events,
         |event| matches!(event, Event::Reply { id, outcome: Outcome::Sent { queued: false, .. } } if *id == sent),
     );
+    // The daemon puts the message's own id on its row.
+    let asked = server.received_requests().await.unwrap();
+    let said = asked.iter().find(|asked| asked.url.path() == "/agent");
+    let message: Value = said.unwrap().body_json().unwrap();
+    let page = json!({
+        "messages": [
+            {"role": "user", "text": "Hello", "messageId": message["messageId"], "run": "r1"},
+            {"role": "assistant", "text": "Hello. What can I do?", "run": "r1"},
+        ],
+        "from": 0,
+        "more": false,
+    });
+    get(&server, &format!("/agents/{HOME}/transcript"), &page).await;
     until(
         &events,
         |event| matches!(event, Event::Rows { agent, count: 2, .. } if agent == HOME),

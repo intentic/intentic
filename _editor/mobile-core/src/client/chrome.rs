@@ -4,29 +4,26 @@
 //! kept roster and the open conversation's rows; changes go to the daemon, and a change that answers with the
 //! conversation's card is kept in the roster at once, so the sheet opened again says it before the next frame does.
 
-use super::conversations::{page_key, row_change};
-use super::{Client, board_key, failed, session_key};
+use super::conversations::{page_key, page_path};
+use super::daemon::Way;
+use super::{Client, failed};
 use crate::bridge::{
-    AskCard, AutoApproveMark, CardReaction, CardRowKind, EndingKind, Event, ForkFiles, ForkOf,
+    AskCard, AutoApproveMark, CardReaction, CardRowKind, EndingKind, ForkFiles, ForkOf,
     MessageActions, NotifyLevel, Outcome, Request, SessionFacts, SessionJob, SessionPress, WayOut,
 };
-use crate::conversation::{Change, Conversation, layout};
-use crate::net::{Auth, HttpError};
+use crate::conversation::{Conversation, layout};
+use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::act::{MessageReceipt, SEND, SendMessage};
 use crate::wire::agents::{self, AgentPress, AgentStatus, AgentSummary, EndingReason};
-use crate::wire::attach::{AgentTranscript, TRANSCRIPT, transcript_query};
+use crate::wire::attach::AgentTranscript;
 use crate::wire::lenient::True;
-use crate::wire::session::DaemonSession;
 use crate::wire::session_acts::{
     AUTO_LAND, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentStopJob, CARD, DISCARD,
     GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REWIND, RewindResult, RewindTurn, SETTINGS,
     STOP_JOB, SettingsRules,
 };
 use crate::wire::transcript::{Role, TranscriptRow};
-
-/// How many of the person's turns the page read again after a rewind holds, as the first read's.
-const PAGE_TURNS: u32 = 10;
 
 /// What Continue says to a daemon from before `continues`, which takes the words instead (the web's `CONTINUATIONS`).
 const CONTINUATION: &str = "Continue";
@@ -94,26 +91,12 @@ impl Client {
         }
     }
 
-    async fn roster(&self) -> Option<(String, Vec<AgentSummary>)> {
-        let sandbox = self.state.lock().await.open.clone()?;
-        let agents: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(&sandbox)))
-            .unwrap_or_default();
-        Some((sandbox, agents))
-    }
-
     /// Who this reader is to the open sandbox: the daemon session's verified address, else the platform's.
     async fn reader(&self, sandbox: &str) -> Option<String> {
-        let session: Option<DaemonSession> = self.stored(|store| {
-            Ok(store
-                .secret(&session_key(sandbox))?
-                .and_then(|json| serde_json::from_str(&json).ok()))
-        });
-        match session {
+        match self.held_session(sandbox) {
             Some(session) => Some(session.email),
             None => self
-                .state
-                .lock()
+                .state()
                 .await
                 .platform
                 .as_ref()
@@ -123,23 +106,13 @@ impl Client {
 
     /// From the roster as it last came; an agent it does not hold (an archived one) is asked for by itself.
     async fn session_facts(&self, agent: &str) -> Option<SessionFacts> {
-        let (sandbox, agents) = self.roster().await?;
-        let summary = match agents.into_iter().find(|summary| summary.id == agent) {
+        let sandbox = self.open_sandbox().await.ok()?;
+        let mut agents = self.roster(&sandbox).into_iter();
+        let summary = match agents.find(|summary| summary.id == agent) {
             Some(summary) => summary,
             None => {
-                let (base, token) = self.daemon(&sandbox).await?;
-                let url = format!("{base}{}", CARD.path_with(&[("id", agent)]));
-                self.http
-                    .json::<AgentSummary>(
-                        reqwest::Method::GET,
-                        &url,
-                        Auth::Bearer(&token),
-                        &[],
-                        None::<&()>,
-                    )
-                    .await
-                    .ok()?
-                    .value
+                let path = CARD.path_with(&[("id", agent)]);
+                self.get(&sandbox, Way::Held, &path).await.ok()?
             }
         };
         let reader = self.reader(&sandbox).await;
@@ -147,40 +120,13 @@ impl Client {
     }
 
     async fn session_defaults(&self) -> Outcome {
-        let answers = async {
-            let sandbox = self.state.lock().await.open.clone()?;
-            self.daemon(&sandbox).await
-        }
-        .await;
-        let Some((base, token)) = answers else {
-            return Outcome::SessionDefaults {
-                lands_by_default: false,
-                proceeds_by_default: false,
-            };
-        };
-        let (settings_url, guardrails_url) = (
-            format!("{base}{}", SETTINGS.path),
-            format!("{base}{}", GUARDRAILS.path),
-        );
         let (settings, guardrails) = tokio::join!(
-            self.http.json::<SettingsRules>(
-                reqwest::Method::GET,
-                &settings_url,
-                Auth::Bearer(&token),
-                &[],
-                None::<&()>,
-            ),
-            self.http.json::<GuardrailsView>(
-                reqwest::Method::GET,
-                &guardrails_url,
-                Auth::Bearer(&token),
-                &[],
-                None::<&()>,
-            ),
+            self.read_open::<SettingsRules>(SETTINGS.path),
+            self.read_open::<GuardrailsView>(GUARDRAILS.path),
         );
         Outcome::SessionDefaults {
-            lands_by_default: settings.is_ok_and(|answer| answer.value.lands_by_default()),
-            proceeds_by_default: guardrails.is_ok_and(|answer| answer.value.proceeds_by_default()),
+            lands_by_default: settings.is_ok_and(|settings| settings.lands_by_default()),
+            proceeds_by_default: guardrails.is_ok_and(|rules| rules.proceeds_by_default()),
         }
     }
 
@@ -200,14 +146,10 @@ impl Client {
     }
 
     fn keep_summary(&'static self, sandbox: &str, summary: AgentSummary) {
-        let mut agents: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(sandbox)))
-            .unwrap_or_default();
-        match agents.iter_mut().find(|kept| kept.id == summary.id) {
-            Some(kept) => *kept = summary,
-            None => return,
-        }
-        self.board_changed(sandbox, &agents);
+        self.board_moved(sandbox, |agents| {
+            let held = agents.iter_mut().find(|held| held.id == summary.id);
+            held.map(|held| *held = summary).is_some()
+        });
     }
 
     async fn discard(&'static self, agent: String) -> Result<(), SessionError> {
@@ -217,11 +159,10 @@ impl Client {
             .call(&sandbox, &path, &AgentId { id: agent.clone() })
             .await?;
         // Gone from the daemon: gone from the board now, rather than at the next frame.
-        let mut agents: Vec<AgentSummary> = self
-            .stored(|store| store.get_json(&board_key(&sandbox)))
-            .unwrap_or_default();
-        agents.retain(|kept| kept.id != agent);
-        self.board_changed(&sandbox, &agents);
+        self.board_moved(&sandbox, |agents| {
+            agents.retain(|held| held.id != agent);
+            true
+        });
         Ok(())
     }
 
@@ -242,7 +183,7 @@ impl Client {
         let message = SendMessage {
             prompt: CONTINUATION.to_owned(),
             conversation_id: Some(agent.clone()),
-            message_id: Some(super::act::uuid()),
+            message_id: Some(super::act::uuid()?),
             continues: Some(True),
             ..SendMessage::default()
         };
@@ -294,40 +235,17 @@ impl Client {
         };
         let _: RewindResult = self.call(&sandbox, REWIND.path, &turn).await?;
         // The record lost its tail: its newest page again, in place of everything held.
-        let (base, token) = self.daemon(&sandbox).await.ok_or(SessionError::NoAddress)?;
-        let url = format!(
-            "{base}{}{}",
-            TRANSCRIPT.path_with(&[("id", &agent)]),
-            transcript_query(None, Some(PAGE_TURNS))
-        );
-        let page = self
-            .http
-            .json::<AgentTranscript>(
-                reqwest::Method::GET,
-                &url,
-                Auth::Bearer(&token),
-                &[],
-                None::<&()>,
-            )
+        let page: AgentTranscript = self
+            .get(&sandbox, Way::Held, &page_path(&agent, None))
             .await?;
-        self.stored(|store| store.put_json(&page_key(&sandbox, &agent), &page.value));
+        self.stored(|store| store.put_json(&page_key(&sandbox, &agent), &page));
         if let Some(rows) = rows
             && let Ok(mut held) = rows.lock()
         {
-            let change = held.reset(page.value);
-            self.say_held(&agent, &held, change);
+            let change = held.reset(page);
+            self.say_rows(&agent, &held, change);
         }
         Ok(())
-    }
-
-    fn say_held(&self, agent: &str, held: &crate::conversation::Conversation, change: Change) {
-        self.emit(Event::Rows {
-            agent: agent.to_owned(),
-            count: held.len() as u32,
-            change: row_change(change),
-            live: held.live(),
-            more: held.more(),
-        });
     }
 
     fn fixture_asks(&self, agent: &str) {
@@ -339,7 +257,7 @@ impl Client {
         };
         for row in sample_asks() {
             let change = held.sent(row);
-            self.say_held(agent, &held, change);
+            self.say_rows(agent, &held, change);
         }
     }
 }

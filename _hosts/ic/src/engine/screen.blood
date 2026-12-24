@@ -1,0 +1,57 @@
+/// THE OWNER'S WINDOWS SCREEN IN EVERY SANDBOX, so that a sandbox's apps open as native windows by default and the
+/// picture in a Browsers tab is the fallback. WSL gives each distro of an account WSLg: a Wayland server whose windows
+/// Windows shows among its own, on the taskbar and on Alt+Tab. The engine's distro has one too, so its folder is
+/// mounted read-only where Intentic OS mounts a sandbox's screen ([[ic.os.policy]]), and `on-screen` in the sandbox
+/// opens an app there without knowing which of the two it draws on: no picture is encoded, and nothing is installed on
+/// Windows.
+///
+/// - The FOLDER, not the socket: WSLg makes a new socket when its compositor starts again, and a container's bind of the
+///   old one would be of a file that is gone.
+/// - Only WAYLAND, never WSLg's X display (`/mnt/wslg/.X11-unix`). A Wayland client sees its own windows and nothing
+///   else; every client of an X display can read every other's keys and picture, and every sandbox shares this one.
+/// - Its SOUND never through WSLg's Pulse socket, which carries the PC's microphone too and takes orders from anyone who
+///   reaches it. Each sandbox gets a folder of its own, in which the engine's keeper makes a FIFO and plays what comes
+///   out of it (rootfs/intentic-engine, "SOUND FROM SANDBOX WINDOWS"), as Intentic OS does.
+/// - A PC without WSLg (`guiApplications=false`) mounts an empty folder, and the sandbox's apps open in a Browsers tab
+///   as they do on any computer that is neither this nor Intentic OS. A runner never gets it: nobody opens an app on
+///   one.
+/// - `INTENTIC_SCREEN=off` in the environment of the ic that makes or updates a sandbox leaves the mount out.
+namespace ic.engine.screen
+
+/// Where a sandbox finds its owner's screen (`wayland-0` in it), on Intentic OS and here.
+const SCREEN: str = "/run/intentic/screen"
+
+/// Where it finds the FIFO its windows' sound goes into; on Intentic OS that is in the screen folder itself.
+const SOUND: str = "/run/intentic/screen-sound"
+
+/// WSLg's folder as our engine's distro has it, and a WSL distro's own dockerd its own.
+const WSLG: str = "/mnt/wslg/runtime-dir"
+
+/// The same folder as Docker Desktop's engine reaches it (WSLg's own container notes name the path). Written from those
+/// notes: no PC of ours ran it.
+const WSLG_DOCKER_DESKTOP: str = "/run/desktop/mnt/host/wslg/runtime-dir"
+
+/// The mounts for one sandbox on `engine`, whose own Linux side has WSLg or not (`wslg_here` counts for a native engine
+/// alone: a WSL distro's).
+fn mounts(engine: ic.engine.Kind, wslg_here: bool, slug: str) -> Vec<str> {
+    match engine {
+        .Intentic => ["-v", "$WSLG:$SCREEN:ro", "-v", "/run/intentic-engine/sound/$slug:$SOUND:ro"],
+        .DockerDesktop => ["-v", "$WSLG_DOCKER_DESKTOP:$SCREEN:ro"],
+        .Native => if wslg_here { ["-v", "$WSLG:$SCREEN:ro"] } else { [] },
+    }
+}
+
+/// The options that put the owner's Windows screen in a sandbox's run line; none on any other computer, for a runner,
+/// or where it is turned off. Stamped afresh on every run, as the engine's other mounts are ([[ic.engine.run_stamps]]).
+pub fn mount_args(slug: str) -> Vec<str> needs { ic.docker.Route, std.sys.Env, std.sys.Fs } {
+    let off = (std.sys.Env.var("INTENTIC_SCREEN") ?? "").trim() == "off"
+    if off || ic.runner.is_runner(slug) || !ic.sandbox.is_slug(slug) { return [] }
+    let engine = if std.os.target() is .Windows && ic.docker.intentic_engine_in_use() {
+        ic.engine.Kind.Intentic
+    } else if ic.engine.host_disk.served_by_windows_engine() {
+        ic.engine.Kind.Intentic
+    } else {
+        ic.engine.in_use()
+    }
+    mounts(engine, ic.files.is_dir(WSLG), slug)
+}

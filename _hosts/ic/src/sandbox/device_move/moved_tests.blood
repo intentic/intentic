@@ -1,0 +1,50 @@
+namespace ic.sandbox.device_move
+
+priv fn copy(slug: str, at: u64) -> ic.engine.moves.Moved {
+    ic.engine.moves.Moved {
+        volumes: ["intentic-work-$slug"],
+        remove_after: at + 1000,
+        name: .Some("$slug name"),
+        bytes: .Some(42),
+        ..left(slug, at, .Some("m-$slug"))
+    }
+}
+
+test "the copies kept after moving away are listed newest first within their days" {
+    let moved: Vec<ic.engine.moves.Moved> = [
+        ic.engine.moves.Moved { name: .None, bytes: .None, to: "", ..copy("older", 50) },
+        copy("translations", 200),
+        ic.engine.moves.Moved { removed: true, ..copy("gone", 300) },
+        // This computer's own sandbox on its other engine, and none that moved away.
+        ic.engine.moves.Moved { from: "dockerDesktop", ..copy("engine", 250) },
+        // Past its days.
+        copy("expired", 0),
+        // Its volume was removed by hand.
+        copy("vanished", 220),
+    ]
+    let here = ["intentic-work-older", "intentic-work-translations", "intentic-work-gone", "intentic-work-engine", "intentic-work-expired"]
+    let rows = moved_away(ic.engine.moves.Journal { moved }, 1001, here)
+    assert [jsonx.encode(row) for row in rows] == [
+        "{\"slug\":\"translations\",\"name\":\"translations name\",\"to\":\"z440\",\"movedAt\":200,\"keepUntil\":1200,\"diskBytes\":42}",
+        "{\"slug\":\"older\",\"movedAt\":50,\"keepUntil\":1050}",
+    ]
+}
+
+test "the list is a line of json or a line for each copy" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/me")
+        bounded.Script.on("docker version", bounded.said("linux\n"))
+        bounded.Script.on("docker volume ls", bounded.said("intentic-work-a\nother\n"))
+        list_moved_away(true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "{\"movedAway\":[]}\n"
+        let now = ic.util.now_ms()
+        ic.engine.moves.update_journal({ mut journal =>
+            journal.moved.push(ic.engine.moves.Moved { remove_after: now + ic.engine.moves.DAY_MS + 5, ..copy("a", now) })
+        })?
+        list_moved_away(false)?
+        assert std.sys.Stdio.Capture.stdout_text()?.ends_with("a name → z440 (kept 1 more day)\n")
+        // An engine that does not say what it has has not said that nothing is kept.
+        bounded.Script.on("docker volume ls", bounded.refused(1, "Cannot connect"))
+        assert (try list_moved_away(true)).err().get()?.said.contains("Cannot connect")
+    }
+}

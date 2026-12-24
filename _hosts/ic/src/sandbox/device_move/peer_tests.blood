@@ -1,0 +1,22 @@
+namespace ic.sandbox.device_move
+
+test "a key is handed only to a move that waits for it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.home("/home/me")
+        let keys = wire.make_keys()?
+        defer keys.wipe()
+        let key = wire.encode_key(wire.public_half(keys))
+        assert (try hand_peer("s", "m1", key)).err().get()?.said == "no move m1 of s is waiting on this computer."
+        begin("m1", "s", "target")?
+        assert peer_key("m1") is .None
+        assert (try hand_peer("t", "m1", key)) is .Err(_)
+        assert (try hand_peer("s", "../m1", key)) is .Err(_)
+        assert (try hand_peer("s", "m1", "nonsense")).err().get()?.said == "that is not a move key."
+        // The key of an ic from before the keys that a recording cannot open later.
+        let old = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
+        assert (try hand_peer("s", "m1", old)).err().get()?.said == wire.CLASSICAL_PEER
+        assert peer_key("m1") is .None
+        hand_peer("s", "m1", " $key\n")?
+        assert wire.encode_key(peer_key("m1").get()?) == key
+    }
+}

@@ -9,11 +9,12 @@
 //! moved (a workspace path, a ref, a runtime domain). Reads asked for within half a second go as one round. What was
 //! read is kept per sandbox, so a cold start says the last counts with the board.
 
-use super::Client;
+use super::daemon::Reads;
+use super::{Client, State};
 use crate::bridge::{
     BarCounts, BoardCard, BoardLane, Event, NeedsKind, NeedsRow, Outcome, WhenAway,
 };
-use crate::net::{Auth, HttpError};
+use crate::net::HttpError;
 use crate::session::SessionError;
 use crate::wire::agents::{AGENTS, AgentsList};
 use crate::wire::counts::{
@@ -79,6 +80,9 @@ struct Kept {
 #[derive(Default)]
 pub(super) struct Tally {
     sandbox: Option<String>,
+    /// Moves with each sandbox the counts are made for: a round begun for another one, or for this one before it was
+    /// left and opened again, puts nothing here.
+    turn: u64,
     tier: Option<MemberTier>,
     kept: Kept,
     said: Option<BarCounts>,
@@ -281,13 +285,6 @@ enum Found {
     Held(u32),
 }
 
-/// The open sandbox's daemon, for one round.
-struct Daemon<'a> {
-    http: &'a crate::net::Http,
-    base: String,
-    token: String,
-}
-
 /// What a round reads: the bits asked for, for whom, and what the daemon's hello said it serves.
 struct Round {
     wanted: u32,
@@ -297,25 +294,12 @@ struct Round {
     judges: bool,
 }
 
-impl Daemon<'_> {
-    async fn get<O: DeserializeOwned>(&self, path: &str) -> Result<O, HttpError> {
-        self.http
-            .json::<O>(
-                reqwest::Method::GET,
-                &format!("{}{path}", self.base),
-                Auth::Bearer(&self.token),
-                &[],
-                None::<&()>,
-            )
-            .await
-            .map(|answer| answer.value)
-    }
-
+impl Reads<'_> {
     /// A read this reader's tier is refused reads as `refused`; any other failure as nothing.
     async fn read<O: DeserializeOwned>(&self, path: &str, refused: O) -> Option<O> {
         match self.get::<O>(path).await {
             Ok(answer) => Some(answer),
-            Err(HttpError::Status { status: 403, .. }) => Some(refused),
+            Err(SessionError::Http(HttpError::Status { status: 403, .. })) => Some(refused),
             Err(error) => {
                 log::info!("count {path}: {error}");
                 None
@@ -324,22 +308,33 @@ impl Daemon<'_> {
     }
 }
 
+/// Puts what a round found in the counts.
+fn keep(kept: &mut Kept, found: Vec<Option<Found>>) {
+    for found in found.into_iter().flatten() {
+        match found {
+            Found::Workspace(files) => kept.workspace = Some(files),
+            Found::Messages(waiting) => kept.messages = Some(waiting),
+            Found::Panels { shown, running } => {
+                kept.run_shown = shown;
+                kept.panels_running = running;
+            }
+            Found::Devices(up) => kept.devices_running = up,
+            Found::Needs(rows) => kept.rows = rows,
+            Found::Settings(when_away) => kept.when_away = when_away,
+            Found::Hosts(live) => kept.live = Some(live),
+            Found::Held(held) => kept.held = held,
+        }
+    }
+}
+
 impl Client {
     /// `sandbox` is opening: its kept counts are said at once, and read again once its link says hello.
-    pub(super) async fn counts_for(&self, sandbox: &str) {
-        let tier = {
-            let state = self.state.lock().await;
-            let listed: Vec<crate::wire::platform::SandboxSummary> = if state.sandboxes.is_empty() {
-                self.stored(|store| store.get_json(super::SANDBOXES))
-                    .unwrap_or_default()
-            } else {
-                state.sandboxes.clone()
-            };
-            listed
-                .iter()
-                .find(|summary| summary.id == sandbox)
-                .map(|summary| summary.tier())
-        };
+    pub(super) fn counts_for(&self, state: &State, sandbox: &str) {
+        let tier = state
+            .sandboxes
+            .iter()
+            .find(|summary| summary.id == sandbox)
+            .map(|summary| summary.tier());
         let kept: Kept = self
             .stored(|store| store.get_json(&counts_key(sandbox)))
             .unwrap_or_default();
@@ -348,6 +343,7 @@ impl Client {
                 tally.tier = tier;
             } else {
                 *tally = Tally {
+                    turn: tally.turn + 1,
                     sandbox: Some(sandbox.to_owned()),
                     tier,
                     kept,
@@ -410,11 +406,11 @@ impl Client {
                 return;
             }
             tally.pending |= stale;
-            !std::mem::replace(&mut tally.reading, true)
+            (!std::mem::replace(&mut tally.reading, true)).then_some(tally.turn)
         };
-        if start {
+        if let Some(turn) = start {
             let sandbox = sandbox.to_owned();
-            tokio::spawn(async move { self.settle_and_count(sandbox).await });
+            self.spawn(async move { self.settle_and_count(sandbox, turn).await });
         }
     }
 
@@ -443,80 +439,48 @@ impl Client {
         }
     }
 
-    /// A round of reads, once the frames after the one that asked have come. Reads asked for while it ran start the
-    /// next round when it is done.
-    async fn settle_and_count(&'static self, sandbox: String) {
-        tokio::time::sleep(SETTLE).await;
-        let visible = self.state.lock().await.visible;
-        let daemon = self.daemon(&sandbox).await;
-        let round = {
-            let Ok(mut tally) = self.tally.lock() else {
-                return;
+    /// Rounds of reads, each once the frames after the one that asked have come, until none is asked for.
+    async fn settle_and_count(&'static self, sandbox: String, turn: u64) {
+        // allow(product-polling): each round answers a frame of the sandbox's stream, after a pause that lets the frames
+        // beside it come; with none waiting it ends
+        loop {
+            tokio::time::sleep(SETTLE).await;
+            let visible = self.state().await.visible == Some(true);
+            let ready = visible && self.daemon(&sandbox).await.is_some();
+            let round = {
+                let Ok(mut tally) = self.tally.lock() else {
+                    return;
+                };
+                if tally.turn != turn {
+                    return;
+                }
+                if !ready || tally.pending == 0 {
+                    // Left pending for the app's return (`counts_in_sight`) or the link's next hello.
+                    tally.reading = false;
+                    return;
+                }
+                let wanted = std::mem::take(&mut tally.pending);
+                Round {
+                    wanted,
+                    tier: tally.tier.clone(),
+                    tasks: tally.tasks,
+                    threads: tally.threads,
+                    judges: tally.judges,
+                }
             };
-            let ours = tally.sandbox.as_deref() == Some(sandbox.as_str());
-            if !ours || !visible || daemon.is_none() || tally.pending == 0 {
-                // Left pending for the app's return (`counts_in_sight`) or the link's next hello.
-                tally.reading = false;
-                if !ours {
-                    tally.pending = 0;
-                }
-                return;
-            }
-            let wanted = std::mem::take(&mut tally.pending);
-            Round {
-                wanted,
-                tier: tally.tier.clone(),
-                tasks: tally.tasks,
-                threads: tally.threads,
-                judges: tally.judges,
-            }
-        };
-        let Some((base, token)) = daemon else {
-            return;
-        };
-        let found = self
-            .count_round(
-                Daemon {
-                    http: &self.http,
-                    base,
-                    token,
-                },
-                &sandbox,
-                round,
-            )
-            .await;
-        self.counted(&sandbox, |kept| {
-            for found in found.into_iter().flatten() {
-                match found {
-                    Found::Workspace(files) => kept.workspace = Some(files),
-                    Found::Messages(waiting) => kept.messages = Some(waiting),
-                    Found::Panels { shown, running } => {
-                        kept.run_shown = shown;
-                        kept.panels_running = running;
-                    }
-                    Found::Devices(up) => kept.devices_running = up,
-                    Found::Needs(rows) => kept.rows = rows,
-                    Found::Settings(when_away) => kept.when_away = when_away,
-                    Found::Hosts(live) => kept.live = Some(live),
-                    Found::Held(held) => kept.held = held,
-                }
-            }
-        });
-        let again = match self.tally.lock() {
-            Ok(mut tally) => {
-                tally.reading = false;
-                std::mem::take(&mut tally.pending)
-            }
-            Err(_) => 0,
-        };
-        self.counts_stale(&sandbox, again);
+            let reads = Reads {
+                client: self,
+                sandbox: sandbox.clone(),
+            };
+            let found = self.count_round(reads, round).await;
+            self.counted_in(&sandbox, Some(turn), |kept| keep(kept, found));
+        }
     }
 
     /// One round: each wanted read this reader's tier is shown, at once.
     async fn count_round(
         &self,
-        daemon: Daemon<'_>,
-        sandbox: &str,
+        daemon: Reads<'_>,
         Round {
             wanted,
             tier,
@@ -605,16 +569,22 @@ impl Client {
             }));
         }
         let found = join_all(round).await;
-        log::debug!("counted {sandbox}: {} reads", found.len());
+        log::debug!("counted {}: {} reads", daemon.sandbox, found.len());
         found
     }
 
     /// Changes the open sandbox's kept counts and says them when the bar's numbers moved.
     fn counted(&self, sandbox: &str, change: impl FnOnce(&mut Kept)) {
+        self.counted_in(sandbox, None, change);
+    }
+
+    /// The same, where the counts are still those of `turn`.
+    fn counted_in(&self, sandbox: &str, turn: Option<u64>, change: impl FnOnce(&mut Kept)) {
         let Ok(mut tally) = self.tally.lock() else {
             return;
         };
-        if tally.sandbox.as_deref() != Some(sandbox) {
+        if tally.sandbox.as_deref() != Some(sandbox) || turn.is_some_and(|turn| turn != tally.turn)
+        {
             return;
         }
         let before = tally.kept.clone();
@@ -682,7 +652,10 @@ impl Client {
 
     pub(super) fn forget_counts(&self) {
         if let Ok(mut tally) = self.tally.lock() {
-            *tally = Tally::default();
+            *tally = Tally {
+                turn: tally.turn + 1,
+                ..Tally::default()
+            };
         }
     }
 }

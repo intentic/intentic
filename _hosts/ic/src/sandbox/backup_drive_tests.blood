@@ -1,0 +1,145 @@
+namespace ic.sandbox.backup_drive
+
+priv fn taken(snapshot: str, bytes: Option<u64>) -> ic.sandbox.backup.Taken {
+    ic.sandbox.backup.Taken { snapshot: snapshot.clone(), bytes, container: "" }
+}
+
+test "a drive backup lives under its own folder on the drive" {
+    if std.os.target() is .Windows { return }
+    assert drive_repo("/mnt/usb", "sandbox-abc") == "/mnt/usb/intentic-backups/sandbox-abc/repo"
+}
+
+test "the index says whose backup it is and no secret" {
+    let who = Identity { name: .Some("Work"), platform_id: .Some("cm1") }
+    let index = index_body("sandbox-abc", who, "wsl:archlinux", 42, taken("1a2b3c4d", .Some(10)))
+    assert jsonx.encode(index) == r#"{"at":42,"bytes":10,"format":"intentic-backup-index/1","icVersion":"@V@","name":"Work","platformId":"cm1","sandboxId":null,"side":"wsl:archlinux","slug":"sandbox-abc","snapshot":"1a2b3c4d"}"#.replace("@V@", ic.VERSION)
+    for (name, _) in ic.json.members(index, "") { assert !name.ascii_lower_str().contains("key") }
+}
+
+test "a found backup says whether its key and sandbox are here" {
+    let index = index_body("s", Identity {}, "linux", 1, taken("x", .None))
+    let row = found_row(index, true, false).get()?
+    assert ic.json.flag(row, "/keyHere") == .Some(true)
+    assert ic.json.flag(row, "/sandboxHere") == .Some(false)
+    for other in [
+        r#"{"format":"other","slug":"s"}"#,
+        r#"{"format":"intentic-backup-index/1","slug":""}"#,
+        r#"{"format":"intentic-backup-index/1","slug":"../../x"}"#,
+        r#"{"format":"intentic-backup-index/1"}"#,
+        "[]",
+    ] {
+        assert found_row(ic.fake.json(other), true, true) is .None
+    }
+}
+
+test "all takes every sandbox but runners and another sides once each" {
+    assert all_targets(["a", "runner-x", "b", "a", "theirs"], { slug => slug == "theirs" }) == ["a", "b"]
+}
+
+test "progress reads restics status line" {
+    let status = ic.fake.json(r#"{"message_type":"status","percent_done":0.5,"bytes_done":5,"total_bytes":10}"#)
+    assert jsonx.encode(progress_line("s", status))
+        == r#"{"bytesDone":5,"bytesTotal":10,"percent":0.5,"phase":"backing-up","slug":"s"}"#
+    // A whole number is a share too, written as every ic writes one.
+    assert jsonx.encode(progress_line("s", ic.fake.json(r#"{"percent_done":1}"#)))
+        == r#"{"bytesDone":null,"bytesTotal":null,"percent":1.0,"phase":"backing-up","slug":"s"}"#
+}
+
+test "what an index says does not drive the terminal" {
+    assert ic.util.visible("Wo\u{1b}[2Jrk\n\u{9b}1m ą") == "Wo[2Jrk1m ą"
+}
+
+const SUMMARY: str = r#"{"message_type":"status","percent_done":0.5,"bytes_done":5,"total_bytes":10}
+{"message_type":"summary","snapshot_id":"1234abcd5678","total_bytes_processed":77}
+"#
+
+/// `sandbox-a` running on a docker whose restic backs it up, and a drive at `/usb`.
+priv fn drive_here() needs { bounded.Script, std.sys.Clock, std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Env.Test.set("INTENTIC_HOME", "/h")
+    std.sys.Env.Test.set("HOME", "/home/ada")
+    std.sys.Clock.sleep(std.time.seconds(10))
+    for dir in ["/usb", "/h"] { std.sys.Fs.make_dir_all(dir)? }
+    bounded.Script.on("docker", bounded.said(""))
+    bounded.Script.on("docker version", bounded.said("linux"))
+    bounded.Script.on("docker ps", bounded.said("intentic-sandbox-sandbox-a\n"))
+    bounded.Script.on("docker volume inspect", bounded.said("[]"))
+    bounded.Script.on("docker container inspect", bounded.said("[]"))
+    bounded.Script.on("docker inspect", bounded.said("vol\n"))
+    bounded.Script.on("id -u", bounded.said("1000\n"))
+    bounded.Script.on("id -g", bounded.said("1000\n"))
+    bounded.Script.on("docker run", bounded.said(SUMMARY))
+}
+
+priv fn restic_runs() -> Vec<str> needs { bounded.Script } {
+    let scripts: Vec<str> = []
+    for ran in bounded.Script.ran() {
+        let args = ran.cmd.args
+        if args.len() > 1 && args[0] == "run" { scripts.push(args[args.len() - 1].clone()) }
+    }
+    scripts
+}
+
+test "a drive backup leaves an index and its own stamp and no daily one" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        drive_here()?
+        run_to(.Some("sandbox-a"), false, "/usb", true)?
+        let lines: Vec<str> = [line.clone() for line in std.sys.Stdio.Capture.stdout_text()?.lines()]
+        assert lines[lines.len() - 1]
+            == r#"{"repo":"/usb/intentic-backups/sandbox-a/repo","result":"done","slug":"sandbox-a","snapshot":"1234abcd"}"#
+        assert lines.any({ line => line.contains("\"percent\":0.5") })
+        let written = ic.files.text("/usb/intentic-backups/sandbox-a/sandbox.json") ?? ""
+        assert written.ends_with("}\n")
+        let index = ic.fake.json(written)
+        assert ic.json.count(index, "/bytes") == .Some(77)
+        assert ic.files.exists("/h/backups/sandbox-a/last-drive-backup")
+        assert !ic.files.exists("/h/backups/sandbox-a/last-full-backup")
+        let runs = restic_runs()
+        assert runs.len() == 3
+        assert runs[0].starts_with("if [ -f /repo/config ]")
+        assert runs[1].contains("restic backup --json --host 'sandbox-a'") && runs[1].contains("--tag 'drive'")
+        assert runs[2].starts_with("restic forget ")
+        std.sys.Stdio.Capture.clear_stdout()
+        list_in("/usb", true)?
+        let row = ic.fake.json(std.sys.Stdio.Capture.stdout_text()?)
+        assert ic.json.flag(row, "/keyHere") == .Some(true) && ic.json.text(row, "/slug") == .Some("sandbox-a")
+    }
+}
+
+test "a drive backup that fails keeps the one before it" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        drive_here()?
+        bounded.Script.on("docker run", bounded.refused(1, "Fatal: no space left on device"))
+        let ended = try run_to(.Some("sandbox-a"), false, "/usb", true)
+        assert ended.is_err()
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"result\":\"failed\"")
+        assert !restic_runs().any({ line => line.contains("restic forget") })
+        assert !ic.files.exists("/usb/intentic-backups/sandbox-a/sandbox.json")
+    }
+}
+
+test "a drive that is not plugged in is not made" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        drive_here()?
+        let ended = try run_to(.Some("sandbox-a"), false, "/media/usb", true)
+        assert (if ended is .Err(e) { e.said.clone() } else { "" }).contains("/media/usb does not exist")
+        assert !ic.files.exists("/media/usb")
+    }
+}
+
+/// restic writes there as root and then gives every file in it to this user.
+test "a link on the drive is not followed" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        drive_here()?
+        for dir in ["/usb/intentic-backups", "/etc/things"] { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.Fs.symlink("/etc/things", "/usb/intentic-backups/sandbox-a")?
+        let ended = try run_to(.Some("sandbox-a"), false, "/usb", true)
+        assert ended.is_err()
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("it is a link or a file")
+        assert restic_runs().len() == 0
+        assert !ic.files.exists("/etc/things/repo")
+    }
+}

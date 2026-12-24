@@ -1,0 +1,64 @@
+/// What keeps a peer from having more work done for it than it does itself.
+namespace reactor.http2
+
+/// So many of something at once, and so many a second after that.
+@derive(Copy)
+pub struct Allowance { left: u64, most: u64, per_second: u64, at: u64 }
+
+fn Allowance.new(most: u64, per_second: u64, now: u64) -> Allowance { Allowance { left: most, most, per_second, at: now } }
+
+/// Takes `cost` out of it. False when there is not that much.
+fn Allowance.spend(mut a: Allowance, cost: u64, now: u64) -> bool {
+    let seconds: u64 = now.saturating_sub(a.at) / 1_000_000_000
+    if seconds > 0 {
+        a.at += seconds * 1_000_000_000
+        a.earn(seconds.saturating_mul(a.per_second))
+    }
+    if a.left < cost { return false }
+    a.left -= cost
+    true
+}
+
+/// The peer did something useful, which may bring a little of the other kind with it.
+@inline
+fn Allowance.earn(mut a: Allowance, count: u64) { a.left = least(a.most, a.left.saturating_add(count)) }
+
+/// The last few streams something was true of.
+pub struct Recent { ids: Vec<u32>, next: u64, most: u64 }
+
+fn Recent.new(most: u64) -> Recent { Recent { ids: [], next: 0, most } }
+
+fn Recent.add(mut r: Recent, id: u32) {
+    if r.ids.len() < r.most {
+        r.ids.push(id)
+    } else {
+        r.ids[r.next] = id
+        r.next = (r.next + 1) % r.most
+    }
+}
+
+fn Recent.has(r: Recent, id: u32) -> bool {
+    for one in r.ids { if one == id { return true } }
+    false
+}
+
+test "an allowance runs out, and comes back with time" {
+    let a: Allowance = Allowance.new(10, 2, 5)
+    for _ in 0..5 { assert a.spend(2, 100) }
+    assert !a.spend(1, 999_999_999)
+    assert a.spend(2, 1_000_000_005)
+    assert !a.spend(1, 1_999_999_999)
+    a.earn(1)
+    assert a.spend(1, 1_999_999_999)
+    assert a.spend(10, 3_000_000_000_000)
+    assert !a.spend(1, 3_000_000_000_000)
+    a.earn(100)
+    assert a.left == 10
+    assert !a.spend(11, std.u64.MAX)
+}
+
+test "the last few are remembered, and no more" {
+    let r: Recent = Recent.new(3)
+    for id in 1u32..6 { r.add(id) }
+    assert !r.has(1) && !r.has(2) && r.has(3) && r.has(4) && r.has(5) && !r.has(6)
+}

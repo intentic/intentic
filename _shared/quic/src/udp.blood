@@ -1,0 +1,86 @@
+/// Moves an endpoint's packets over a UDP socket the caller opened, bound and made non-blocking: many datagrams a call,
+/// cut and joined by the kernel where it can.
+namespace quic
+
+/// One read of the socket: this many datagrams or runs of them, each with room for the longest run.
+priv const READS: u64 = 16
+priv const RUN_BYTES: u64 = 65536
+/// Batches for one write of it.
+priv const WRITES: u64 = 16
+
+priv const CUTS: u32 = 1
+
+pub struct Udp {
+    priv features: u32
+    /// The port the socket is bound to. The kernel tells a datagram's address and not its port.
+    priv port: u16
+    priv inbox: std.bytes.Bytes
+    priv arrived: Vec<RawBatch>
+    priv outbox: std.bytes.Bytes
+    /// What is in `outbox` and has not left: from `left` on.
+    priv leaving: Vec<RawBatch>
+    priv left: u64
+}
+
+/// Sets `socket` up for QUIC: no fragments, congestion marks, the address each datagram came to, runs where the kernel has
+/// them, and buffers for `buffer_bytes` as far as the system lets anybody.
+pub fn Udp.new(socket: std.os.Fd, buffer_bytes: u32) -> Udp needs { Native, std.sys.Net } fails { std.sys.IoError } {
+    let port = std.sys.Net.local_port(socket)?
+    let features = Native.udp_prepare(socket.borrow().raw_fd(), buffer_bytes)
+    let none = RawBatch { remote: NO_ADDR, local: NO_ADDR, offset: 0, len: 0, segment: 0, reserved: 0 }
+    Udp {
+        features: if features < 0 { 0 } else { features.to_u32() }
+        port
+        inbox: std.bytes.Bytes.zeroed(READS * RUN_BYTES)
+        arrived: Vec.filled(READS, none)
+        outbox: std.bytes.Bytes.zeroed(WRITES * RUN_BYTES)
+        leaving: []
+        left: 0
+    }
+}
+
+/// Reads once and gives the endpoint what came. Answers whether there may be more to read.
+pub fn Udp.receive(mut u: Udp, socket: std.os.Fd, mut e: Endpoint, now: u64) -> bool needs { Native } {
+    let got = Native.udp_receive(socket.borrow().raw_fd(), mut u.inbox.slice_mut(0, READS * RUN_BYTES), mut u.arrived.view_of_mut())
+    if got < 0 { return false }
+    for i in 0..got.to_u64() {
+        let one = u.arrived[i]
+        let from = one.offset.to_u64()
+        let to = addr_of(one.local).with_port(u.port)
+        let data = u.inbox.view_range(from, from + one.len.to_u64())
+        e.receive(data, one.segment.to_u64(), addr_of(one.remote), to, one.remote.ecn, now)
+    }
+    true
+}
+
+/// Sends what the endpoint has to send. Answers false when the socket takes no more now: the rest waits here, and the
+/// next call, once the socket can be written, goes on with it.
+pub fn Udp.send(mut u: Udp, socket: std.os.Fd, mut e: Endpoint, now: u64) -> bool needs { Native } {
+    loop {
+        if u.left == u.leaving.len() {
+            u.leaving.clear()
+            u.left = 0
+            for i in 0..WRITES {
+                let at = i * RUN_BYTES
+                let .Some(sent) = e.transmit(mut u.outbox.slice_mut(at, at + RUN_BYTES), now) else { break }
+                u.leaving.push(RawBatch {
+                    remote: raw_addr(sent.to, sent.ecn)
+                    local: raw_addr(sent.from, 0)
+                    offset: at.to_u32()
+                    len: sent.bytes.to_u32()
+                    segment: sent.segment.to_u32()
+                    reserved: 0
+                })
+            }
+            if u.leaving.len() == 0 { return true }
+        }
+        let waiting = u.leaving.view_of()[u.left..]
+        let left = Native.udp_send(socket.borrow().raw_fd(), u.outbox.view_of(), waiting, mut u.features)
+        // A batch the shim refuses is one it will always refuse.
+        if left < 0 { u.left = u.leaving.len() } else { u.left += left.to_u64() }
+        if left >= 0 && u.left < u.leaving.len() { return false }
+    }
+}
+
+/// Whether the kernel cuts one buffer into datagrams for this socket.
+pub fn Udp.cuts(u: Udp) -> bool { u.features & CUTS != 0 }

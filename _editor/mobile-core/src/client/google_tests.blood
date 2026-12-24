@@ -1,0 +1,77 @@
+/// Sandboxes that take only the person's own Google token.
+namespace mobile
+
+/// A Google ID token as Google shapes one, good for the next hour; `nonce` tells two apart.
+fn a_google_token(email: str, nonce: str) -> str needs { std.sys.Clock } {
+    let claims = "{\"iss\":\"https://accounts.google.com\",\"email\":\"$email\",\"exp\":${now().at / 1000 + 3600},\"nonce\":\"$nonce\"}"
+    "${std.enc.base64_str(std.bytes.of_str(r#"{"alg":"RS256","typ":"JWT"}"#), .UrlNoPad)}.${std.enc.base64_str(std.bytes.of_str(claims), .UrlNoPad)}.signature"
+}
+
+test "opens sandboxes bound to Google with the person's Google token" {
+    provide { Props.Real } {
+        let first = a_google_token("ada@example.com", "first")
+        let fresh = a_google_token("ada@example.com", "fresh")
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_bound", "sbx_rebound"])
+            for id in ["sbx_bound", "sbx_rebound"] {
+                s.daemon(id, [])
+                s.fake.on("POST", "/$id/system/session", refusal(500, ""))
+            }
+            // The first daemon takes the sign-in's own token.
+            s.fake.holding("POST", "/sbx_bound/system/session", "Bearer $first", json(a_session("bound-token")))
+            // The second refuses that token as dead, refuses the assertion as Google's to answer, and takes a fresh token.
+            s.fake.holding("POST", "/sbx_rebound/system/session", "Bearer $first", refusal(401, r#"{"error":"unauthorized"}"#))
+            s.fake.holding("POST", "/sbx_rebound/system/session", "Bearer ia1.proof", refusal(403, r#"{"error":"forbidden","reason":"email-sign-in-off"}"#))
+            s.fake.holding("POST", "/sbx_rebound/system/session", "Bearer $fresh", json(a_session("rebound-token")))
+
+            let _ = s.begin(.SignInWithGoogle { id_token: first.clone() })
+            s.link("sbx_bound", .Live)
+            assert s.fake.count("/rpc/sandbox/identity-assertion") == 0
+            let _ = s.begin(.OpenSandbox { sandbox: "sbx_rebound" })
+            let _ = s.until("the ask for a token") { event => event is .GoogleTokenWanted }
+            let _ = s.begin(.GoogleToken { id_token: .Some(fresh.clone()) })
+            s.link("sbx_rebound", .Live)
+            // Asked for once: by the second sandbox, after its daemon refused the first token.
+            assert s.fake.count("/rpc/sandbox/identity-assertion") == 1
+            assert s.fake.asked("/sbx_rebound/agents")[0].header("authorization") == "Bearer rebound-token"
+
+            let _ = s.begin(.SignOut)
+            let _ = s.until("the end of the session") { event => event is .Session { state: .SignedOut } }
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a phone that has no Google token to give says so, and is not asked again" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1"])
+            s.daemon("sbx_1", [])
+            s.fake.on("POST", "/sbx_1/system/session", refusal(403, r#"{"error":"forbidden","reason":"email-sign-in-off"}"#))
+            let _ = s.begin(.SignInWithGoogle { id_token: "not-a-jwt" })
+            let _ = s.until("the ask for a token") { event => event is .GoogleTokenWanted }
+            let _ = s.begin(.GoogleToken { id_token: .None })
+            let ended = s.until("why not") { event => event is .Link { state: .Refused { .. } | .SignInRequired, .. } }
+            assert ended is .Link { .. }
+            let _ = s.begin(.OpenSandbox { sandbox: "sbx_1" })
+            let again = s.until("why not, again") { event => event is .GoogleTokenWanted | .Link { state: .Refused { .. } | .SignInRequired, .. } }
+            assert !(again is .GoogleTokenWanted)
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+priv fn jwt(claims: str) -> str { "${std.enc.base64_str(std.bytes.of_str("{}"), .UrlNoPad)}.${std.enc.base64_str(std.bytes.of_str(claims), .UrlNoPad)}.sig" }
+
+test "reads a token's life and owner, or keeps nothing" {
+    let read = mobile.session.GoogleToken.of(jwt(r#"{"exp":2000000000,"email":"Ada@Example.com"}"#))
+    assert read is .Some(read) && read.expires_at.at == 2_000_000_000_000 && read.email == "ada@example.com"
+    assert read is .Some(read) && read.usable(mobile.wire.Millis { at: 1_999_999_000_000 }) && !read.usable(mobile.wire.Millis { at: 1_999_999_950_000 })
+    for unreadable in ["google-id-token", jwt(r#"{"email":"ada@example.com"}"#), jwt(r#"{"exp":2000000000}"#), "a.!!!.c", ""] { assert mobile.session.GoogleToken.of(unreadable) is .None }
+}

@@ -1,0 +1,116 @@
+/// A person who has their assistant in a sandbox and nothing else: the app is told so, keeps it for the next start, and follows when that
+/// changes.
+namespace mobile
+
+priv const HOME: str = "home-1k2x9qf0c81d4e"
+
+/// The platform and the shared sandbox's daemon, which says `person` of the reader and `home` of their assistant.
+priv fn Stage.serves(s: Stage, listed: Vec<str>, tier: mobile.wire.MemberTier, person: str, home: str, agents: str) {
+    let rows: Vec<mobile.wire.SandboxSummary> = []
+    for id in listed {
+        let row = s.sandbox(id)
+        let theirs: mobile.wire.MemberTier = if id == "sbx_shared" { tier.clone() } else { .Owner }
+        row.tier = .Some(theirs.clone())
+        row.role = .Some(theirs)
+        rows.push(row)
+    }
+    s.fake.on("GET", "/rpc/sandbox/list", listing(rows))
+    s.daemon("sbx_shared", [])
+    s.fake.on("GET", "/sbx_shared/agents", json("{\"agents\":$agents,\"rev\":1,\"held\":[]}"))
+    s.fake.on("GET", "/sbx_shared/members/self", json(person))
+    s.fake.on("GET", "/sbx_shared/agents/home", json(home))
+    // The stream ends after its first word, so the link comes back at once, as it does when the daemon cuts a person's streams over a change of access.
+    s.fake.on("GET", "/sbx_shared/events", streamed([HEARTBEAT]))
+}
+
+/// The shared sandbox's row, once it says `access`.
+priv fn Stage.access(s: Stage, access: mobile.bridge.SandboxAccess) -> mobile.bridge.SandboxRow needs { std.sys.Clock, Process } {
+    loop {
+        let event = s.until("the access") { event => event is .Sandboxes { .. } }
+        if event is .Sandboxes { sandboxes, .. } { for row in sandboxes { if row.id == "sbx_shared" && row.access == .Some(access.clone()) { return row.clone() } } }
+    }
+}
+
+priv fn their_assistant(opened: bool) -> mobile.bridge.SandboxAccess { .Assistant { conversation: HOME, opened } }
+
+test "an assistant is all they have and the app is told" {
+    provide { Props.Real } {
+        let store = "/tmp/intentic-mobile-assistant-${std.sys.Clock.wall().ns}"
+        let person = sample_of("members", "MemberSelfSchema", "their assistant")
+        let writer = sample_of("members", "MemberSelfSchema", "a writer")
+        let unopened = sample_of("members", "HomeConversationSchema", "nobody")
+        let opened = sample_of("members", "HomeConversationSchema", "opened")
+        let card = jsonx.encode(jsonx.decode<std.json.Value>(opened)?.get_view("agent"))
+        let s = Stage.open(store, Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_shared", "sbx_own"])
+            s.daemon("sbx_own", [])
+            s.serves(["sbx_shared", "sbx_own"], .Guest, person, unopened, "[]")
+
+            // Signed in: the sandbox itself says this is all they have there, and where.
+            let _ = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
+            assert s.access(their_assistant(false)).role == "guest"
+
+            // Nothing said yet: the daemon holds no such conversation, and the app is told it is empty rather than waiting.
+            let _ = s.begin(.OpenConversation { agent: HOME })
+            let _ = s.until("the empty conversation") { event => event is .Rows { agent, count: 0, .. } && agent == HOME }
+
+            // The first message opens it, which the daemon allows only as a copy of its own.
+            s.fake.on("POST", "/sbx_shared/agent", json(r#"{"delivered":"started","run":"r1"}"#))
+            assert s.call(saying(.Some(HOME), "Hello")) == .Sent { agent: HOME, queued: false }
+            let said = jsonx.decode<std.json.Value>(s.fake.expect("/sbx_shared/agent", 1).body) ?? .Null
+            assert mobile.wire.text_in(said, "conversationId") == .Some(HOME)
+            assert mobile.wire.text_in(said, "prompt") == .Some("Hello")
+            assert said.get_view("isolated") is .Some(isolated) && isolated.as_bool() == .Some(true)
+            let id = mobile.wire.text_in(said, "messageId") ?? ""
+            s.fake.on("GET", "/sbx_shared/agents/$HOME/transcript", json("{\"messages\":[{\"role\":\"user\",\"text\":\"Hello\",\"messageId\":\"$id\",\"run\":\"r1\"},{\"role\":\"assistant\",\"text\":\"Hello. What can I do?\",\"run\":\"r1\"}],\"from\":0,\"more\":false}"))
+            let _ = s.until("the answer's row") { event => event is .Rows { agent, count: 2, .. } && agent == HOME }
+
+            // The app's screen made again (a new look, a rotation) asks for the conversation it still has: the rows once more.
+            let _ = s.begin(.OpenConversation { agent: HOME })
+            let _ = s.until("the rows once more") { event => event is .Rows { agent, count: 2, change: .Reset, .. } && agent == HOME }
+
+            // Once its card is on the roster the row says so.
+            s.serves(["sbx_shared", "sbx_own"], .Guest, person, opened, "[$card]")
+            let _ = s.access(their_assistant(true))
+            s.finish(move hands)
+        }
+        s.close()
+
+        // The start after, with nothing answering: the right shell from the first word.
+        let s = Stage.open(store, Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            let first = s.until("the kept sandboxes") { event => event is .Sandboxes { .. } }
+            assert first is .Sandboxes { open, .. } && open == .Some("sbx_shared")
+            if first is .Sandboxes { sandboxes, .. } {
+                assert sandboxes.len() == 2
+                assert sandboxes[0].access == .Some(their_assistant(true))
+                // The owner's own is never in question.
+                assert sandboxes[1].access is .None
+            }
+
+            // Given the rest of the sandbox: their role follows, and so does the shell.
+            s.platform(["sbx_shared", "sbx_own"])
+            s.daemon("sbx_own", [])
+            s.serves(["sbx_shared", "sbx_own"], .Writer, writer, opened, "[]")
+            // This server is not where the last one was, and the boot may have asked for the list before it had an answer.
+            let _ = s.begin(.RefreshSandboxes)
+            let _ = s.access(.Full)
+            let _ = s.begin(.RefreshSandboxes)
+            let _ = s.until("the new role") { event => event is .Sandboxes { sandboxes, .. } && sandboxes[0].role == "writer" }
+
+            // And taken out of it: the daemon knows them and lets them in no more, the platform lists it no more, and the app goes on to the sandbox
+            // they still have.
+            s.serves(["sbx_own"], .Writer, writer, opened, "[]")
+            s.fake.on("GET", "/sbx_shared/events", refusal(403, r#"{"error":"not a member of this sandbox"}"#))
+            let _ = s.until("the refusal") { event => event is .Link { sandbox, state: .Refused { .. } } && sandbox == "sbx_shared" }
+            let _ = s.until("the other sandbox") { event => event is .Sandboxes { sandboxes, open } && open == .Some("sbx_own") && sandboxes.len() == 1 }
+            s.link("sbx_own", .Live)
+            s.finish(move hands)
+        }
+        s.close()
+        std.sys.Fs.remove(store)?
+    }
+}

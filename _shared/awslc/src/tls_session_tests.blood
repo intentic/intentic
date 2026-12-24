@@ -1,0 +1,305 @@
+/// What a session does with bytes: any size of piece, bounds on what waits, and every way a peer can end or break it.
+namespace awslc.tls
+
+/// Two ends with the handshake done.
+priv fn connected(most: Version) -> Pair needs { awslc.Native, Native, std.test.Asserts } fails { awslc.Refused, PairRefused, Misconfigured } {
+    let issued = localhost()?
+    let ends = pair(
+        Config.client(ClientOptions { most, alpn: ["http/1.1"], ..trusting(issued) })?,
+        server_of(issued)?,
+        "localhost",
+    )?
+    let _ = ends.shake()
+    ends
+}
+
+/// Bytes that are not all alike, so one lost or out of order shows.
+priv fn pattern(len: u64) -> Vec<u8> {
+    let state: u32 = 1
+    Vec.from_fn(len) { _ =>
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345)
+        (state >> 24).to_u8()
+    }
+}
+
+test "the server's first protocol the client offers is chosen, and none in common is refused" {
+    provide { awslc.Native, Native } {
+        let issued = localhost()?
+        let cases: Vec<(Vec<str>, Option<str>)> = [
+            (["http/1.1", "h2"], .Some("h2")),
+            (["http/1.1"], .Some("http/1.1")),
+            ([], .None),
+        ]
+        for (alpn, chosen) in cases {
+            let ends = pair(Config.client(ClientOptions { alpn: alpn.clone(), ..trusting(issued) })?, server_of(issued)?, "localhost")?
+            defer Pair.free(move ends)
+            assert ends.shake() == (.None, .None)
+            assert ends.client.alpn() == chosen && ends.server.alpn() == chosen
+            assert ends.server.server_name() == .Some("localhost")
+        }
+        let ends = pair(Config.client(ClientOptions { alpn: ["imap"], ..trusting(issued) })?, server_of(issued)?, "localhost")?
+        defer Pair.free(move ends)
+        assert ends.shake().0 == .Some(.Alert(120))
+    }
+}
+
+test "a byte at a time is enough, for the handshake and what follows" {
+    provide { awslc.Native, Native } {
+        for most in [Version.Tls12, .Tls13] {
+            let issued = localhost()?
+            let ends = pair(Config.client(ClientOptions { most, ..trusting(issued) })?, server_of(issued)?, "localhost")?
+            defer Pair.free(move ends)
+            let wire = std.bytes.Bytes.new()
+            loop {
+                let _ = ends.client.step()?
+                let _ = ends.server.step()?
+                wire.clear()
+                if ends.client.drain(mut wire) > 0 {
+                    for i in 0..wire.len() {
+                        assert ends.server.feed(wire.view_of()[i..i + 1]) == 1
+                        let _ = ends.server.step()?
+                    }
+                    continue
+                }
+                if ends.server.drain(mut wire) == 0 { break }
+                for i in 0..wire.len() {
+                    assert ends.client.feed(wire.view_of()[i..i + 1]) == 1
+                    let _ = ends.client.step()?
+                }
+            }
+            assert ends.client.is_established() && ends.server.is_established()
+            let sent = pattern(3000)
+            assert ends.client.write(sent)? == 3000
+            wire.clear()
+            let _ = ends.client.drain(mut wire)
+            let heard = std.bytes.Bytes.new()
+            for i in 0..wire.len() {
+                assert ends.server.feed(wire.view_of()[i..i + 1]) == 1
+                let _ = ends.server.read(mut heard, 1)?
+            }
+            while ends.server.read(mut heard, 7)? > 0 {}
+            assert std.bytes.eq(heard, sent)
+        }
+    }
+}
+
+test "megabytes go both ways at once, whole, and little waits inside" {
+    provide { awslc.Native, Native } {
+        for most in [Version.Tls12, .Tls13] {
+            let ends = connected(most)?
+            defer Pair.free(move ends)
+            let up = pattern(5_000_000)
+            let down = pattern(3_000_001)
+            let up_sent: u64 = 0
+            let down_sent: u64 = 0
+            let up_heard = std.bytes.Bytes.new()
+            let down_heard = std.bytes.Bytes.new()
+            // What is on its way each way: a caller's own buffer, for what the other end had no room for.
+            let to_server = std.bytes.Bytes.new()
+            let to_client = std.bytes.Bytes.new()
+            while up_heard.len() < up.len() || down_heard.len() < down.len() {
+                up_sent += ends.client.write(up[up_sent..])?
+                down_sent += ends.server.write(down[down_sent..])?
+                assert ends.client.pending() < 100_000 && ends.server.pending() < 100_000
+                if to_server.len() == 0 { let _ = ends.client.drain(mut to_server) }
+                if to_client.len() == 0 { let _ = ends.server.drain(mut to_client) }
+                to_server.consume(ends.server.feed(to_server))
+                to_client.consume(ends.client.feed(to_client))
+                let _ = ends.server.read(mut up_heard, 50_000)?
+                let _ = ends.client.read(mut down_heard, 1_000_000)?
+            }
+            assert std.bytes.eq(up_heard, up) && std.bytes.eq(down_heard, down)
+        }
+    }
+}
+
+test "a peer that sends without being read is stopped, and one that is not sent to stops us" {
+    provide { awslc.Native, Native } {
+        let ends = connected(.Tls13)?
+        defer Pair.free(move ends)
+        let much = pattern(1_000_000)
+        // Nobody drains the client: it seals about its limit and no more.
+        let sealed: u64 = 0
+        for _ in 0..100 { sealed += ends.client.write(much)? }
+        assert sealed < 100_000 && ends.client.pending() < 100_000
+
+        // Nobody reads the server: it takes its limit, says it is full, and loses nothing.
+        let wire = std.bytes.Bytes.new()
+        let taken: u64 = 0
+        for _ in 0..100 {
+            let _ = ends.client.drain(mut wire)
+            let took = ends.server.feed(wire)
+            wire.consume(took)
+            taken += took
+            sealed += ends.client.write(much[sealed..])?
+        }
+        assert taken == 65_536 && ends.server.room() == 0
+        assert ends.server.feed(wire) == 0
+        let heard = std.bytes.Bytes.new()
+        while heard.len() < sealed {
+            let _ = ends.server.read(mut heard, 1_000_000)?
+            wire.consume(ends.server.feed(wire))
+            if wire.len() == 0 { let _ = ends.client.drain(mut wire) }
+        }
+        assert std.bytes.eq(heard, much[..sealed])
+    }
+}
+
+test "nothing is taken before the handshake is done, and nothing after goodbye" {
+    provide { awslc.Native, Native } {
+        let issued = localhost()?
+        let early = pair(Config.client(trusting(issued))?, server_of(issued)?, "localhost")?
+        defer Pair.free(move early)
+        assert early.client.write("too soon")? == 0
+        let heard = std.bytes.Bytes.new()
+        assert early.client.read(mut heard, 10)? == 0
+        assert early.client.group() == .None
+
+        let ends = connected(.Tls13)?
+        defer Pair.free(move ends)
+        ends.client.close_notify()
+        ends.client.close_notify()
+        assert (try ends.client.write("too late")).err() == .Some(.Closed)
+        // The other way is still open.
+        assert ends.server.write("answer")? == 6
+        let _ = ends.exchange()
+        assert ends.client.read(mut heard, 100)? == 6
+        assert ends.server.read(mut heard, 100)? == 0 && ends.server.peer_closed()
+        assert !ends.client.peer_closed()
+    }
+}
+
+test "goodbye is told apart from a connection that was cut" {
+    provide { awslc.Native, Native } {
+        for most in [Version.Tls12, .Tls13] {
+            for says_goodbye in [true, false] {
+                let ends = connected(most)?
+                defer Pair.free(move ends)
+                assert ends.server.write("last words")? == 10
+                if says_goodbye { ends.server.close_notify() }
+                let _ = ends.exchange()
+                ends.client.end_of_input()
+                let heard = std.bytes.Bytes.new()
+                assert ends.client.read(mut heard, 4)? == 4
+                assert !ends.client.peer_closed()
+                assert ends.client.read(mut heard, 100)? == 6
+                let after = try ends.client.read(mut heard, 100)
+                if says_goodbye {
+                    assert after == .Ok(0) && ends.client.peer_closed()
+                } else {
+                    assert after == .Err(.Truncated) && !ends.client.peer_closed()
+                }
+                assert heard.to_str()? == "last words"
+            }
+        }
+    }
+}
+
+test "a handshake cut short is truncated, wherever it is cut" {
+    provide { awslc.Native, Native } {
+        let issued = localhost()?
+        let ends = pair(Config.client(trusting(issued))?, server_of(issued)?, "localhost")?
+        defer Pair.free(move ends)
+        let _ = ends.client.step()?
+        let _ = ends.exchange()
+        let _ = ends.server.step()?
+        let flight = std.bytes.Bytes.new()
+        let _ = ends.server.drain(mut flight)
+        for cut in [0u64, 1, 5, 6, 100, flight.len() - 1] {
+            let again = pair(Config.client(trusting(issued))?, server_of(issued)?, "localhost")?
+            defer Pair.free(move again)
+            let _ = again.client.step()?
+            let _ = again.exchange()
+            let _ = again.server.step()?
+            let part = std.bytes.Bytes.new()
+            let _ = again.server.drain(mut part)
+            let _ = again.client.feed(part.view_of()[..std.num.min(cut, part.len() - 1)])
+            again.client.end_of_input()
+            assert (try again.client.step()).err() == .Some(.Truncated)
+            // Said again the same, however often it is asked.
+            assert (try again.client.step()).err() == .Some(.Truncated)
+        }
+    }
+}
+
+test "a changed byte anywhere in a record is refused, and the sender hears it" {
+    provide { awslc.Native, Native } {
+        for most in [Version.Tls12, .Tls13] {
+            for at in [0u64, 1, 3, 5, 9, 20, 30] {
+                let ends = connected(most)?
+                defer Pair.free(move ends)
+                assert ends.client.write("0123456789")? == 10
+                let wire = std.bytes.Bytes.new()
+                let _ = ends.client.drain(mut wire)
+                wire.set(at, wire.byte(at) ^ 0x40)
+                let _ = ends.server.feed(wire)
+                ends.server.end_of_input()
+                let heard = std.bytes.Bytes.new()
+                let failed = (try ends.server.read(mut heard, 100)).err()
+                assert failed is .Some(_) && heard.len() == 0
+                if at >= 5 { assert failed == .Some(.Protocol("DECRYPTION_FAILED_OR_BAD_RECORD_MAC")) }
+                // Over is over.
+                assert ends.server.feed(pattern(1_000_000)) == 1_000_000
+                assert (try ends.server.write("x")).err() == failed
+                if at >= 5 {
+                    let _ = ends.exchange()
+                    assert (try ends.client.read(mut heard, 100)).err() == .Some(.Alert(20))
+                }
+            }
+        }
+    }
+}
+
+test "what is not TLS at all is refused" {
+    provide { awslc.Native, Native } {
+        let issued = localhost()?
+        let config = server_of(issued)?
+        defer Config.release(move config)
+        let plain = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        let session = Session.accept(config)
+        defer Session.free(move session)
+        let _ = session.feed(plain)
+        assert (try session.step()).err() == .Some(.Protocol("HTTP_REQUEST"))
+        assert Error.Protocol("HTTP_REQUEST").message() == "the TLS peer broke the protocol: HTTP_REQUEST"
+    }
+}
+
+/// Every step of a real conversation with one byte or length spoiled by a seed: a failure is fine, a trap is not, and a
+/// client that was lied to never hands out what the server did not say.
+test "a spoiled conversation ends in an error and never in a crash" (seed: u64) {
+    provide { awslc.Native, Native } {
+        let issued = localhost()?
+        let most: Version = if seed % 2 == 0 { .Tls12 } else { .Tls13 }
+        let ends = pair(Config.client(ClientOptions { most, ..trusting(issued) })?, server_of(issued)?, "localhost")?
+        defer Pair.free(move ends)
+        let spoil_flight = seed / 2 % 6
+        let place = seed / 12
+        let flight: u64 = 0
+        let heard = std.bytes.Bytes.new()
+        let wire = std.bytes.Bytes.new()
+        for _ in 0..20 {
+            let _ = try ends.client.step()
+            let _ = try ends.server.step()
+            let _ = try ends.server.write("the truth")
+            let _ = try ends.client.read(mut heard, 1000)
+            let _ = try ends.server.read(mut heard, 1000)
+            for from_client in [true, false] {
+                wire.clear()
+                let len = if from_client { ends.client.drain(mut wire) } else { ends.server.drain(mut wire) }
+                if len == 0 { continue }
+                if flight == spoil_flight {
+                    let at = place % len
+                    match place / len % 3 {
+                        0 => wire.set(at, wire.byte(at) ^ (1u8 << (place % 8).to_u8())),
+                        1 => wire.truncate(at),
+                        _ => wire.push_bytes(pattern(place % 40_000)),
+                    }
+                }
+                flight += 1
+                let _ = if from_client { ends.server.feed(wire) } else { ends.client.feed(wire) }
+            }
+        }
+        let said = heard.to_str()?
+        assert said.replace("the truth", "") == ""
+    }
+}

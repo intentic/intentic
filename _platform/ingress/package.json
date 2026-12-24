@@ -2,8 +2,8 @@
     "name": "@intentic/ingress",
     "version": "0.0.0",
     "private": true,
-    "description": "The edge every sandbox is reached through: a Rust crate; this manifest only gives turbo its release task",
+    "description": "The edge every sandbox is reached through: a Blood package; this manifest only gives turbo its release task",
     "scripts": {
-        "docker:release": "bash ../../_tools/scripts/platform/docker-release.sh ingress --build-context tunnel=../../_sandbox/netd/crates/tunnel --build-context browser-wire=../../_sandbox/netd/crates/browser-wire --build-context relay=../../_shared/relay --build-context pq-suite=../../_shared/pq-suite"
+        "docker:release": "bash ../../_tools/scripts/platform/docker-release.sh ingress --blood ingress.main=intentic-ingress"
     }
 }

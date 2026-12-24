@@ -1,0 +1,279 @@
+/// What moves left behind, removed when its days are up.
+namespace ic.engine.moves
+
+/// Which source an image was built from, and ours.
+pub const IMAGE_SOURCE_LABEL: str = "org.opencontainers.image.source"
+pub const INTENTIC_SOURCE: str = "https://github.com/intentic/intentic"
+pub const SANDBOX_REPOSITORY: str = "ghcr.io/intentic/sandbox"
+
+/// Which copies a round removes.
+@derive(Copy, Eq, Show)
+enum Due {
+    /// Those whose days are up.
+    Expired,
+    All,
+    /// Those that a move to another computer left here, whatever their days.
+    Device,
+}
+
+/// `ic engine cleanup [--now]`: removes the copies a move left behind whose days are up, or all of them with `now`.
+pub fn cleanup(now: bool) needs { ic.Device } fails { ic.Fail } {
+    cleanup_of(if now { .All } else { .Expired }, std.os.target() is .Windows)?
+}
+
+/// Removes the copies that moves to another computer left on this one, whatever their days, while this machine's disk
+/// is short: each is a whole sandbox kept only so that moving it back sends just the changes. Without it a move back is
+/// a full copy, not a lost sandbox, which went on running on the computer it moved to.
+pub fn release_device_copies() needs { ic.Device } fails { ic.Fail } {
+    cleanup_of(.Device, std.os.target() is .Windows)?
+}
+
+/// `pc`: a Windows PC, which alone has two engines to move between. Anywhere else the only copies left behind are a
+/// device move's, on this machine's own docker.
+fn cleanup_of(due: Due, pc: bool) needs { ic.Device } fails { ic.Fail } {
+    let journal = load_journal()
+    // An interrupted move holds this off too: what it set aside may have the names of the copies that are due.
+    if journal.moving is .Some(_) { return }
+    let now = ic.util.now_ms()
+    let told = Told {}
+    if pc { clear_made(journal, mut told) }
+    let removed: Vec<(str, u64)> = []
+    if pc { for daemon in [ic.engine.daemon.Daemon.Dockerd, .Engined] { removed.append_move(clear_daemon(daemon, journal, due, now, mut told)) } }
+    for moved in journal.moved {
+        if !is_due(moved, due, now) || !pc && moved.from != DEVICE_FROM { continue }
+        if left_on_daemon(moved) is .Some(_) { continue }
+        let .Some(engine) = holder_of(moved) else { continue }
+        if (try remove_copy(engine, moved)) is .Err(e) {
+            ic.ui.Screen.note("the copy of ${moved.slug} stays for now: ${e.said}")
+            continue
+        }
+        told.start()
+        ic.ui.Screen.quiet(if moved.from == DEVICE_FROM {
+            "removed the copy of ${moved.slug} this device kept after it moved to ${moved.to}."
+        } else {
+            "removed the copy of ${moved.slug} that ${called(moved.from)} kept after it moved."
+        })
+        removed.push((moved.slug.clone(), moved.at))
+    }
+    if pc { for kind in left_engines(journal, due, now) { tidy_engine(kind, due is .All, mut told) } }
+    if removed.len() > 0 {
+        update_journal({ mut journal => mark_removed(mut journal, removed) })?
+    }
+    if told.started { ic.ui.Screen.done("cleaned up") }
+}
+
+fn is_due(moved: Moved, due: Due, now: u64) -> bool {
+    if moved.removed { return false }
+    match due { .All => true, .Expired => moved.remove_after <= now, .Device => moved.from == DEVICE_FROM }
+}
+
+fn mark_removed(mut journal: Journal, removed: [(str, u64)]) {
+    for moved in mut journal.moved {
+        for one in removed { if one.0 == moved.slug && one.1 == moved.at { moved.removed = true } }
+    }
+}
+
+/// Whether this round has said yet that it removes anything.
+@derive(Copy)
+struct Told { started: bool = false }
+
+priv fn Told.start(mut told: Told) needs { ic.ui.Screen } {
+    if !told.started { ic.ui.Screen.act("clean up moved copies") }
+    told.started = true
+}
+
+/// What a person calls the place a copy was left on.
+priv fn called(id: str) -> str { if Place.parse(id) is .Some(place) { place.name() } else { ic.engine.Kind.Native.name() } }
+
+/// The daemon of our engine that a copy was left on ([[change_daemon]]).
+priv fn left_on_daemon(moved: Moved) -> Option<ic.engine.daemon.Daemon> { Place.parse(moved.from)?.daemon() }
+
+priv fn runs_now(daemon: ic.engine.daemon.Daemon) -> bool needs { ic.Device } {
+    (try ic.engine.updating.daemon()) is .Ok(now) && now.daemon == daemon
+}
+
+/// Removes the copies in `due` that a change of daemons left on `daemon`, with the images and the build cache that only
+/// they had a use for. Answers which are gone.
+priv fn clear_daemon(daemon: ic.engine.daemon.Daemon, journal: Journal, due: Due, now: u64, mut told: Told) -> Vec<(str, u64)>
+    needs { ic.Device }
+{
+    let kept: Vec<Moved> = [
+        moved.clone() for moved in journal.moved if is_due(moved, due, now) && left_on_daemon(moved) == .Some(daemon)
+    ]
+    let gone: Vec<(str, u64)> = []
+    if kept.is_empty() { return gone }
+    if (try clear_from(daemon, kept, mut gone, mut told)) is .Err(e) {
+        ic.ui.Screen.note("the copies ${daemon.id()} kept are not all removed yet: ${e.said}")
+    }
+    gone
+}
+
+priv fn clear_from(daemon: ic.engine.daemon.Daemon, kept: [Moved], mut gone: Vec<(str, u64)>, mut told: Told)
+    needs { ic.Device } fails { ic.Fail }
+{
+    let env = ic.engine.reach() ?? fail ic.Fail { said: "the intentic engine is not installed" }
+    let engine: ic.docker.Target = .Intentic { env }
+    // An engine that is down is left down: another day does as well. One that only rests, since this device's sandboxes
+    // are on Docker Desktop, is woken for it.
+    let elsewhere = !(active() is .Intentic)
+    if !answers(engine) && !(elsewhere && reachable(.Intentic) is .Some(_)) {
+        fail ic.Fail { said: "the engine is not running" }
+    }
+    defer { if elsewhere { let _ = try ic.engine.rest(RESTING) } }
+    if ic.engine.updating.daemon()?.daemon == daemon { return remove_copies(engine, daemon, kept, mut gone, mut told) }
+    let beside = ic.engine.beside.open(daemon)?
+    defer beside.close()
+    remove_copies(beside.target, daemon, kept, mut gone, mut told)
+    if (try leftovers(beside.target, daemon.id(), true, true)) is .Err(e) {
+        ic.ui.Screen.note("${daemon.id()}'s unused images stay: ${e.said}")
+    }
+    let _ = try ic.docker.capture_on(beside.target, ["builder", "prune", "-af"], std.time.seconds(600))
+}
+
+priv fn remove_copies(
+    on: ic.docker.Target, daemon: ic.engine.daemon.Daemon, kept: [Moved], mut gone: Vec<(str, u64)>, mut told: Told,
+) needs { ic.docker.Cli, ic.ui.Screen } {
+    for moved in kept {
+        if (try remove_copy(on, moved)) is .Err(e) {
+            ic.ui.Screen.note("the copy of ${moved.slug} stays for now: ${e.said}")
+            continue
+        }
+        told.start()
+        ic.ui.Screen.quiet("removed the copy of ${moved.slug} that ${daemon.id()} kept.")
+        gone.push((moved.slug.clone(), moved.at))
+    }
+}
+
+/// The engine a copy is on. Ours is started for it, and rests again after; Docker Desktop is used only while it answers.
+/// `.None` when it cannot be reached now, and the copy waits for the next round.
+fn holder_of(moved: Moved) -> Option<ic.docker.Target> needs { ic.Device } {
+    let on = if moved.from == DEVICE_FROM { moved.engine.clone() ?? "" } else { moved.from.clone() }
+    match ic.engine.Kind.parse(on) {
+        .Some(.Intentic) => reachable(.Intentic),
+        .Some(.DockerDesktop) => reachable(.DockerDesktop),
+        // This machine's own docker, or an entry from before a device's copy named its engine.
+        _ => if moved.from == DEVICE_FROM && answers(ic.docker.Route.target()) { .Some(ic.docker.Route.target()) } else { .None },
+    }
+}
+
+/// Removes a copy. It fails when a container or a volume of it stays: the entry is the only thing that knows of them.
+priv fn remove_copy(on: ic.docker.Target, moved: Moved) needs { ic.docker.Cli } fails { ic.Fail } {
+    for name in moved.containers {
+        if removed_on(on, ["rm", "-f", "$name"]) is .Some(why) { fail ic.Fail { said: "$name would not go: $why" } }
+    }
+    if moved.from != DEVICE_FROM { remove_parked(on, moved.slug)? }
+    for volume in moved.volumes {
+        if removed_on(on, ["volume", "rm", "$volume"]) is .Some(why) { fail ic.Fail { said: "$volume would not go: $why" } }
+    }
+    for image in moved.images { let _ = removed_on(on, ["image", "rm", "$image"]) }
+}
+
+/// Removes the version that was parked for a rollback when the sandbox moved away from `on`: with the sandbox gone from
+/// there it has nothing to go back to, and it holds the volumes.
+priv fn remove_parked(on: ic.docker.Target, slug: str) needs { ic.docker.Cli } fails { ic.Fail } {
+    if !(presence_on(on, ["container", "inspect", "${ic.sandbox.container_of(slug)}"]) is .Absent) { return }
+    let parked = ic.sandbox.parked_of(slug)
+    if removed_on(on, ["rm", "-f", "$parked"]) is .Some(why) { fail ic.Fail { said: "$parked would not go: $why" } }
+}
+
+/// Removes the containers a move made on the other engine and could not take away again, because that engine did not
+/// answer then: when it starts, it starts them, and the sandbox runs twice. Only an engine that answers is asked: what
+/// is on one that is down does not run. The volumes stay for the next move to replace.
+priv fn clear_made(journal: Journal, mut told: Told) needs { ic.Device } {
+    for made in journal.made {
+        if !made.container { continue }
+        let .Some(place) = Place.parse(made.on) else { continue }
+        let on: Option<ic.docker.Target> = if place is .DockerDesktop {
+            .Some(.DockerDesktop)
+        } else {
+            if ic.engine.reach() is .Some(env) { .Some(.Intentic { env }) } else { .None }
+        }
+        let .Some(target) = on else { continue }
+        // What is on the daemon that the engine does not run is not running either.
+        if place.daemon() is .Some(daemon) && !runs_now(daemon) { continue }
+        if !answers(target) { continue }
+        let there = presence_on(target, ["container", "inspect", "${made.name}"]) is .Exists
+        if removed_on(target, ["rm", "-f", "${made.name}"]) is .Some(_) { continue }
+        if there {
+            told.start()
+            ic.ui.Screen.quiet("removed ${made.name}, which a move that did not finish left on ${place.name()}.")
+        }
+        let _ = try update_journal({ mut journal =>
+            forget_made(mut journal, made.slug, made.on, .Some([made.name.clone()]))
+        })
+    }
+}
+
+/// The engines that copies were left on, those whose copies went on an earlier round too, so that an image or a helper
+/// that would not go then is tried again.
+priv fn left_engines(journal: Journal, due: Due, now: u64) -> Vec<ic.engine.Kind> {
+    let kinds: Vec<ic.engine.Kind> = []
+    for kind in [ic.engine.Kind.DockerDesktop, ic.engine.Kind.Intentic] {
+        if journal.moved.any({ moved => moved.from == kind.id() && (due is .All || moved.remove_after <= now) }) {
+            kinds.push(kind)
+        }
+    }
+    kinds
+}
+
+/// ic's own leftovers on an engine that a move left.
+priv fn tidy_engine(kind: ic.engine.Kind, now: bool, mut told: Told) needs { ic.Device } {
+    let .Some(engine) = reachable(kind) else { return }
+    let left = kind != active()
+    match (try leftovers(engine, kind.id(), left, now)) {
+        .Ok((images, helpers)) => if images > 0 || helpers > 0 {
+            told.start()
+            ic.ui.Screen.quiet("removed $images unused Intentic image(s) and $helpers stopped Intentic helper container(s) left on ${kind.name()}.")
+        },
+        .Err(e) => ic.ui.Screen.note("could not clean up all Intentic leftovers on ${kind.name()}: ${e.said}"),
+    }
+    if kind is .Intentic && left { let _ = try ic.engine.rest(RESTING) }
+}
+
+/// Why our engine rests after a move away from it.
+const RESTING: str = "not in use since this device's sandboxes moved to Docker Desktop"
+
+/// Whether an ic helper container is stopped and its sandbox no longer exists on this engine.
+pub fn stale_helper(kind: str, state: str, sandbox: Option<str>, present: Vec<str>) -> bool {
+    if kind != "egress-helper" || state == "running" || state == "restarting" || state == "paused" { return false }
+    if sandbox is .Some(slug) { !present.contains(slug) } else { present.is_empty() }
+}
+
+const HELPER_FORMAT: str =
+    "{{.Names}}\t{{.ID}}\t{{.State}}\t{{.Label \"dev.intentic.kind\"}}\t{{.Label \"dev.intentic.sandbox\"}}"
+
+/// Removes the stopped egress helpers whose sandbox is gone and, on the engine `id` that this device's sandboxes left, ic's own
+/// images that nothing there uses ([[ic.sandbox.superseded.sweep_left]]): the engine in use has its own tidy, which
+/// knows its sandboxes' rollback targets and staged builds. Never a volume. Answers how many images and helpers went.
+fn leftovers(on: ic.docker.Target, id: str, left: bool, now: bool) -> (u64, u64) needs { ic.Device } fails { ic.Fail } {
+    let listed = ic.docker.capture_on(on, ["ps", "-a", "--no-trunc", "--format", "$HELPER_FORMAT"], ic.docker.READ_LIMIT)?
+    if !listed.success() { fail ic.Fail { said: unanswered(listed).trim() } }
+    let rows: Vec<Vec<str>> = []
+    for line in listed.stdout.lines() { if line.len() > 0 { rows.push([field.clone() for field in line.split("\t")]) } }
+    let sandboxes: Vec<str> = []
+    let names: Vec<str> = []
+    for row in rows {
+        names.append_move([name.clone() for name in row[0].split(",")])
+        let slug = at(row, 4)
+        if slug.len() > 0 && (at(row, 3) == "sandbox" || is_sandbox_name(row[0])) { sandboxes.push(slug) }
+    }
+    let helpers = 0u64
+    for row in rows {
+        let slug = at(row, 4)
+        let of: Option<str> = if slug.len() > 0 { .Some(slug) } else { .None }
+        if stale_helper(at(row, 3), at(row, 2), of, sandboxes)
+            && (try run_on(on, ["container", "rm", at(row, 1)], ic.docker.READ_LIMIT)).is_ok()
+        {
+            helpers += 1
+        }
+    }
+    if !left { return (0, helpers) }
+    (ic.sandbox.superseded.sweep_left(on, id, names, now)?.len(), helpers)
+}
+
+priv fn at(row: [str], i: u64) -> str { if i < row.len() { row[i].clone() } else { "" } }
+
+priv fn is_sandbox_name(name: str) -> bool {
+    name.starts_with(ic.sandbox.CONTAINER_PREFIX) && !name.starts_with(ic.sandbox.TUNNEL_PREFIX)
+        && !name.ends_with(ic.sandbox.MOVED_SUFFIX) && !name.ends_with(ic.sandbox.PARKED_SUFFIX)
+}

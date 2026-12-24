@@ -1,0 +1,162 @@
+/// The owner's guard on preview hosts (2026-10-27): whether a request to a host it covers may reach its upstream. The policy is
+/// Node's, pushed in the listen config (`PreviewGuard`): which hosts need a pass, the key a pass is signed under and the cookie
+/// it rides in. netd only checks it, on every request and without asking Node: a pass is an expiry and an HMAC over it, so
+/// checking one costs a hash, and Node ends every pass at once by replacing the key.
+namespace netd.guard
+
+/// What the guard makes of one request to a host it covers.
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    /// A pass that verifies, the probe, or a CORS preflight: relayed as it would be without a guard.
+    Open
+    /// The pass's exchange: handed back for Node to turn into a cookie.
+    Exchange
+    /// A navigation with no pass: handed back for Node's page, which says how to get one.
+    SignIn
+    /// Anything else with no pass (a fetch, an asset, a WebSocket): answered 401 here.
+    Refused
+}
+
+/// The one format a pass has. Another prefix is another format this build does not know, and fails.
+priv const VERSION: str = "v1."
+
+/// What a refused request reads. A fetch or a socket has no page to show, so this is what its network panel says.
+priv const REFUSED: str = "this address is open to the sandbox's members only: open it from Intentic, which signs this browser in to it, then reload"
+
+/// RFC 9110 has a 401 name its scheme. No browser prompts for one it does not know, so this never raises a login dialog.
+priv const CHALLENGE: str = "IntenticPreviewPass realm=\"preview\""
+
+/// Whether the guard covers this host: a panel's preview or a forwarded port, as the owner chose. The outbox (`public-`) and
+/// every other name are never covered.
+pub fn covers(guard: netd_wire.PreviewGuard, host: str, sandbox_id: Option<str>) -> bool {
+    (guard.panels && netd.route.panel_from_host(host, sandbox_id) is .Some(_)) || (guard.ports && netd.route.port_slot_from_host(host, sandbox_id) is .Some(_))
+}
+
+/// The verdict on one request to a covered host, `now` in seconds since the epoch. Every copy of the pass's cookie is taken off
+/// the request whatever the verdict, so the upstream never sees one, and the app's own cookies ride on untouched.
+pub fn judge(guard: netd_wire.PreviewGuard, probe_path: str, method: str, path: str, mut headers: reactor.http1.Headers, now: u64) -> Verdict needs { awslc.Native } {
+    let passed: bool = take_pass(guard, mut headers, now)
+    // The probe carries no content and the editor reads it from another origin with no credentials.
+    if path == probe_path { return .Open }
+    // GET alone: a HEAD (a link checker's) must not spend the one-time ticket the link carries.
+    if path == guard.pass_path && method == "GET" { return .Exchange }
+    if passed { return .Open }
+    // A preflight never carries credentials (Fetch, CORS-preflight fetch), so the app's own CORS answers it.
+    if method == "OPTIONS" && headers.has("origin") && headers.has("access-control-request-method") { return .Open }
+    if is_navigation(method, headers) { return .SignIn }
+    .Refused
+}
+
+/// Seconds since the epoch, the clock a pass's expiry is read against.
+pub fn now() -> u64 needs { std.sys.Clock } {
+    let at: i64 = std.sys.Clock.wall().ns
+    if at < 0 { 0 } else { at.to_u64() / netd.span.SECOND }
+}
+
+/// The 401 netd answers a covered host's request with when it carries no pass and is no navigation. A fetch from another origin
+/// may read it, so the app's console says why rather than reporting a bare CORS failure. The body is this one sentence and
+/// nothing of the sandbox's.
+pub fn refused(headers: reactor.http1.Headers) -> netd.answer.Answer {
+    let answer: netd.answer.Answer = netd.answer.Answer.new(401)
+    answer.put("content-type", "text/plain; charset=utf-8")
+    answer.put("cache-control", "no-store")
+    answer.put("www-authenticate", CHALLENGE)
+    answer.body.push_str(REFUSED)
+    if headers.get("origin") is .Some(origin) {
+        answer.put("access-control-allow-origin", origin)
+        answer.put("access-control-allow-credentials", "true")
+        answer.put("vary", "origin")
+    }
+    answer
+}
+
+/// Takes every `Set-Cookie` naming the pass's cookie off an upstream's answer: the app on a covered host may not replace the pass
+/// it was reached with.
+pub fn keep_pass(mut headers: reactor.http1.Headers, cookie: str) {
+    let kept: Vec<Vec<u8>> = []
+    let found: bool = false
+    for i in 0..headers.len() {
+        if headers.name_at(i) != b"set-cookie" { continue }
+        let value: [u8] = headers.value_at(i)
+        if names(value, cookie) { found = true } else { kept.push(value.to_vec()) }
+    }
+    if !found { return }
+    headers.remove("set-cookie")
+    for value in kept { headers.append(b"set-cookie", value) }
+}
+
+priv fn names(set_cookie: [u8], cookie: str) -> bool {
+    let end: u64 = std.bytes.find_byte2(set_cookie, 0, set_cookie.len(), ';', '=')
+    let wanted: [u8] = cookie
+    set_cookie[..end].trim_ascii() == wanted
+}
+
+// Whether the request carries a pass that verifies now. Copies of the cookie are removed and the rest of the `Cookie` header is
+// written back as one. A request carrying none is left exactly as it came.
+priv fn take_pass(guard: netd_wire.PreviewGuard, mut headers: reactor.http1.Headers, now: u64) -> bool needs { awslc.Native } {
+    let passed: bool = false
+    let found: bool = false
+    let kept: std.bytes.Bytes = std.bytes.Bytes.new()
+    let cookie: [u8] = guard.cookie
+    for i in 0..headers.len() {
+        if headers.name_at(i) != b"cookie" { continue }
+        let value: [u8] = headers.value_at(i)
+        let at: u64 = 0
+        while at < value.len() {
+            let end: u64 = std.bytes.find_byte(value, at, value.len(), ';')
+            let pair: [u8] = value[at..end].trim_ascii()
+            at = end + 1
+            if pair.len() == 0 { continue }
+            let equals: u64 = std.bytes.find_byte(pair, 0, pair.len(), '=')
+            if pair[..equals].trim_ascii() == cookie {
+                found = true
+                let held: [u8] = if equals < pair.len() { pair[equals + 1..].trim_ascii() } else { pair[..0] }
+                if verifies(guard.key, held, now) { passed = true }
+            } else {
+                if kept.len() > 0 { kept.push_str("; ") }
+                kept.push_bytes(pair)
+            }
+        }
+    }
+    if found {
+        headers.remove("cookie")
+        if kept.len() > 0 { headers.append(b"cookie", kept.view_of()) }
+    }
+    passed
+}
+
+// `v1.<expiry>.<signature>`, unexpired, signed under the key.
+priv fn verifies(key: str, value: [u8], now: u64) -> bool needs { awslc.Native } {
+    // RFC 6265 lets a cookie's value arrive wrapped in quotes.
+    let quoted: bool = value.len() >= 2 && value[0] == '"' && value[value.len() - 1] == '"'
+    let pass: [u8] = if quoted { value[1..value.len() - 1] } else { value }
+    let .Some(dot) = pass.rfind_byte('.') else { return false }
+    let signed: [u8] = pass[..dot]
+    if !signed.starts_with(VERSION) { return false }
+    let expiry: u64 = 0
+    if signed.len() == VERSION.len() { return false }
+    for i in VERSION.len()..signed.len() {
+        if !std.text.is_ascii_digit(signed[i]) { return false }
+        let digit: u64 = (signed[i] - '0').to_u64()
+        if expiry > (std.u64.MAX - digit) / 10 { return false }
+        expiry = expiry * 10 + digit
+    }
+    expiry > now && awslc.same(sign(key, signed), pass[dot + 1..])
+}
+
+/// The signature over `message` under `key`: HMAC-SHA256, unpadded base64url, as the daemon writes it.
+pub fn sign(key: str, message: [u8]) -> str needs { awslc.Native } {
+    let tag: [u8; 32] = awslc.hmac_sha256(key, message)
+    std.enc.base64_str(tag[..], .UrlNoPad)
+}
+
+// A document load, which has a page to show: what Fetch Metadata says, or for a client that sends none, a GET that asks for
+// HTML.
+priv fn is_navigation(method: str, headers: reactor.http1.Headers) -> bool {
+    if method != "GET" && method != "HEAD" { return false }
+    if headers.get("sec-fetch-mode") is .Some(mode) { return mode == b"navigate" }
+    match headers.get("accept") {
+        .Some(accept) => accept.is_ascii() && std.bytes.find(accept, 0, accept.len(), b"text/html") < accept.len(),
+        .None => false,
+    }
+}

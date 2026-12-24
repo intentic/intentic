@@ -1,0 +1,361 @@
+/// One reading of an engine's disk, how short it is, and what is cleared at each level.
+namespace ic.engine.disk
+
+const MIB: u64 = 1024 * 1024
+
+/// Under this share of the disk left to write, it is low: the sandboxes' own watch says low at the same share of their
+/// history volume, which on this engine is this disk (`_sandbox/sandbox/src/system/resources/storage/disk-pressure.ts`).
+const LOW_BELOW_PERCENT: u64 = 10
+/// Under this share, critical: one more big build or pull from full.
+const CRITICAL_BELOW_PERCENT: u64 = 5
+/// The ballast the keeper holds back: this share of the disk, within the two bounds below. Big enough that giving it
+/// back lets a database checkpoint, git finish a pack and the sandboxes' reapers start; small enough not to matter on
+/// a disk with room.
+const BALLAST_PERCENT: u64 = 2
+const BALLAST_MIN_MIB: u64 = 2 * 1024
+const BALLAST_MAX_MIB: u64 = 10 * 1024
+/// Where the keeper keeps it: on the engine's own disk, outside Docker's data root, so nothing Docker does counts it.
+const BALLAST_PATH: str = "/var/lib/intentic-engine/ballast"
+/// Docker's data root in the distro (the keeper's `--data-root`).
+const DATA_ROOT: str = "/var/lib/docker"
+
+/// What the distro is asked: the data root's `df` line, then the ballast's size in bytes (0 when there is none).
+fn disk_script() -> str { "df -Pk $DATA_ROOT | tail -n 1; stat -c %s $BALLAST_PATH 2>/dev/null || echo 0" }
+
+/// Docker Desktop's own WSL distro, which mounts its data disk (docker_data.vhdx, [[ic.engine.host_disk]]) here.
+const DOCKER_DESKTOP_DISTRO: str = "docker-desktop"
+const DOCKER_DESKTOP_DATA_ROOT: str = "/mnt/docker-desktop-disk"
+
+/// The same reading of Docker Desktop's data disk, in its distro's busybox: `/var/lib/docker` where an older Docker
+/// Desktop has no such mount, and no ballast (0), which is the intentic engine's keeper's alone.
+fn docker_desktop_disk_script() -> str {
+    "d=$DOCKER_DESKTOP_DATA_ROOT; [ -d \"$$d\" ] || d=$DATA_ROOT; df -Pk \"$$d\" | tail -n 1; echo 0"
+}
+
+/// One reading of the engine's disk.
+@derive(Eq, Show)
+pub struct Reading {
+    total_bytes: u64
+    /// What a process that is not root may still write (df's Available): where a database in a container stops.
+    available_bytes: u64
+    /// Free blocks, root's reserve included.
+    free_bytes: u64
+    /// The keeper's ballast, held back until the disk is all but full; 0 when there is none.
+    ballast_bytes: u64 = 0
+    /// The unadjusted guest `df` values, kept for the machine agent's diagnostics.
+    disk_total_bytes: u64
+    disk_available_bytes: u64
+    /// The drive's room under the VHDX is less than the guest's, or the drive's own level is the worse one.
+    limited_by_drive: bool = false
+    /// Whose disk this is.
+    engine: ic.engine.Kind = ic.engine.Kind.Intentic
+    /// The Windows drive under the VHDX, `(free, total)`, when it was read: its own level counts ([[level]]).
+    drive: Option<(u64, u64)> = .None
+}
+
+/// `df -Pk` (1024-blocks, used, available) and the ballast's bytes, as [[disk_script]] prints them.
+fn parse_reading(said: str) -> Option<Reading> {
+    let lines = [line.trim() for line in said.lines() if line.trim().len() > 0]
+    for line in lines {
+        let fields = line.split_whitespace()
+        if fields.len() < 6 { continue }
+        let .Some(total) = ic.util.number(fields[1]) else { continue }
+        let .Some(used) = ic.util.number(fields[2]) else { continue }
+        let .Some(available) = ic.util.number(fields[3]) else { continue }
+        if total == 0 { return .None }
+        return .Some(Reading {
+            total_bytes: total.saturating_mul(1024),
+            available_bytes: available.saturating_mul(1024),
+            free_bytes: total.saturating_sub(used).saturating_mul(1024),
+            ballast_bytes: ic.util.number(lines[lines.len() - 1]) ?? 0,
+            disk_total_bytes: total.saturating_mul(1024),
+            disk_available_bytes: available.saturating_mul(1024),
+        })
+    }
+    .None
+}
+
+/// A guest reading capped by the Windows drive under its VHDX ([[ic.engine.host_disk.effective]]), with the drive's own
+/// numbers kept for its level.
+fn capped(reading: Reading, host: Option<ic.engine.host_disk.HostDisk>) -> Reading {
+    let room = ic.engine.host_disk.effective(reading.disk_total_bytes, reading.disk_available_bytes, host)
+    let drive: Option<(u64, u64)> = .None
+    let limited = room.limited_by_drive
+    if host is .Some(disk) {
+        drive = .Some((disk.free_bytes, disk.total_bytes))
+        if level_of(disk.total_bytes, disk.free_bytes) > level_of(room.total, room.available) { limited = true }
+    }
+    Reading {
+        total_bytes: room.total,
+        available_bytes: room.available,
+        limited_by_drive: limited,
+        drive,
+        ..reading.clone()
+    }
+}
+
+/// How short the disk is, the least first.
+@derive(Copy, Eq, Ord, Show)
+pub enum Level {
+    Ok,
+    Low,
+    Critical,
+    /// Less left than the ballast holds: writes are about to fail, and the ballast is given back.
+    Full,
+}
+
+pub fn Level.id(level: Level) -> str {
+    match level { .Ok => "ok", .Low => "low", .Critical => "critical", .Full => "full" }
+}
+
+/// The ballast for a disk of `total` bytes: [[BALLAST_PERCENT]] of it, within its bounds.
+fn ballast_bytes(total: u64) -> u64 {
+    std.num.clamp<u64>(total / 100 * BALLAST_PERCENT, BALLAST_MIN_MIB * MIB, BALLAST_MAX_MIB * MIB)
+}
+
+/// Where each level begins, in bytes left to write. `full` is the ballast's own size, never above `critical`, so the
+/// ballast is given back only when less than it is left: given back earlier it is spent before the disk is full.
+@derive(Copy, Eq, Show)
+pub struct Lines {
+    low: u64
+    critical: u64
+    full: u64
+    /// The keeper makes the ballast only with this much left, so that holding it back still leaves the disk `ok`.
+    ballast_room: u64
+}
+
+fn lines_of(total: u64) -> Lines {
+    let low = total / 100 * LOW_BELOW_PERCENT
+    let critical = total / 100 * CRITICAL_BELOW_PERCENT
+    let ballast = ballast_bytes(total)
+    Lines { low, critical, full: std.num.min(ballast, critical), ballast_room: low + ballast }
+}
+
+/// The engine's own virtual disk's level, off the guest's `df` alone: neither capped by the drive under it nor the
+/// drive's own (`diskLevel`).
+fn disk_level(reading: Reading) -> Level { level_of(reading.disk_total_bytes, reading.disk_available_bytes) }
+
+/// The disk's level, and the Windows drive's under it when that was read: the worse of the two.
+fn level(reading: Reading) -> Level {
+    let disk = level_of(reading.total_bytes, reading.available_bytes)
+    let .Some((free, total)) = reading.drive else { return disk }
+    worse(disk, level_of(total, free))
+}
+
+priv fn worse(a: Level, b: Level) -> Level { if b > a { b } else { a } }
+
+/// The level of `left` bytes on a disk of `total`, against [[lines_of]].
+fn level_of(total: u64, left: u64) -> Level {
+    let lines = lines_of(total)
+    if left < lines.full {
+        .Full
+    } else if left < lines.critical {
+        .Critical
+    } else if left < lines.low {
+        .Low
+    } else {
+        .Ok
+    }
+}
+
+/// One thing relief clears. None of them is anybody's data: build cache is rebuilt by the next build that wants it, a
+/// dangling image has no name left to run it by, and the ballast was held back for this moment.
+@derive(Copy, Eq, Show)
+pub enum Relief {
+    Ballast,
+    /// `all`: every cache record no build is using, not only the dangling ones.
+    BuildCache { all: bool },
+    DanglingImages,
+}
+
+fn Relief.what(relief: Relief) -> str {
+    match relief {
+        .Ballast => "ballast",
+        .BuildCache { all } => if all { "build cache" } else { "dangling build cache" },
+        .DanglingImages => "dangling images",
+    }
+}
+
+/// The docker command that clears it; `.None` for the ballast, which is a file in the distro.
+fn Relief.docker_args(relief: Relief) -> Option<Vec<str>> {
+    match relief {
+        .Ballast => .None,
+        .BuildCache { all } =>
+            .Some(if all { ["builder", "prune", "-a", "-f"] } else { ["builder", "prune", "-f"] }),
+        .DanglingImages => .Some(["image", "prune", "-f"]),
+    }
+}
+
+/// What relief clears at a level, in order. At `full` the ballast goes first, so the prunes (which write as they go) and
+/// every database on the disk have room at once.
+fn relief_for(level: Level, ballast: u64) -> Vec<Relief> {
+    match level {
+        .Ok => [],
+        .Low => [.BuildCache { all: false }, .DanglingImages],
+        .Critical => [.BuildCache { all: true }, .DanglingImages],
+        .Full => if ballast > 0 {
+            [.Ballast, .BuildCache { all: true }, .DanglingImages]
+        } else {
+            [.BuildCache { all: true }, .DanglingImages]
+        },
+    }
+}
+
+/// The level relief clears at: the reading's own, or `at_least` where that is worse (`--relieve-level`, the machine
+/// agent's when the drive is under its reserve).
+fn relief_level(before: Reading, at_least: Option<Level>) -> Level {
+    let own = level(before)
+    if at_least is .Some(given) { worse(own, given) } else { own }
+}
+
+/// What one relief step did.
+@derive(Eq, Show)
+pub enum Done {
+    Cleared { relief: Relief, bytes: u64 },
+    Failed { relief: Relief, why: str },
+}
+
+/// What the engine's disk is, as far as this side can tell.
+@derive(Eq, Show)
+pub enum Seen {
+    Measured { reading: Reading },
+    /// This PC's sandboxes run on an engine whose disk ic does not read (a Linux host's own Docker: its disk is the
+    /// host's, which the sandboxes' own disk watch reads directly).
+    NotOurs { kind: ic.engine.Kind },
+    /// The engine's distro is not running: nothing writes to its disk, and reading it would start it.
+    Stopped { kind: ic.engine.Kind },
+    Unreadable { kind: ic.engine.Kind, why: str },
+}
+
+/// What a trim came to: fstrim's own line, or why the disk was not trimmed.
+@derive(Eq, Show)
+pub enum Trimmed {
+    Said { line: str },
+    Not { why: str },
+}
+
+/// What a trim came to, from its exit and its output: fstrim's own line (`/: 12.3 GiB (13207024640 bytes) trimmed`), or
+/// why not. A run cut short at `limit` has no exit code and says nothing.
+fn trim_said(ran: bounded.Captured, limit: std.time.Duration) -> Trimmed {
+    if ran.success() { return .Said { line: last_line(ran.stdout) ?? "trimmed" } }
+    if last_line(ran.stderr) is .Some(why) { return .Not { why } }
+    if last_line(ran.stdout) is .Some(why) { return .Not { why } }
+    let why = if ran.code is .Some(code) && code != -1 {
+        "fstrim ended with $code and said nothing"
+    } else {
+        "fstrim did not finish within ${ic.util.seconds(limit) / 60} minutes"
+    }
+    .Not { why }
+}
+
+/// The last line that says something, trimmed.
+fn last_line(text: str) -> Option<str> {
+    let last: Option<str> = .None
+    for line in text.lines() { if line.trim().len() > 0 { last = .Some(line.trim()) } }
+    last
+}
+
+/// The keeper-side numbers in one document, for `--json`: its fields, for what else the answer carries beside them.
+fn reading_json(
+    reading: Reading,
+    at: u64,
+    host: Option<ic.engine.host_disk.HostDisk>,
+) -> Vec<(str, std.json.Value)> {
+    let lines = lines_of(reading.total_bytes)
+    let answer: Vec<(str, std.json.Value)> = [
+        ("engine", ic.json.str(reading.engine.id())),
+        ("state", ic.json.str("measured")),
+        ("level", ic.json.str(level(reading).id())),
+        ("diskLevel", ic.json.str(disk_level(reading).id())),
+        ("totalBytes", ic.json.num(reading.total_bytes)),
+        ("availableBytes", ic.json.num(reading.available_bytes)),
+        ("diskTotalBytes", ic.json.num(reading.disk_total_bytes)),
+        ("diskAvailableBytes", ic.json.num(reading.disk_available_bytes)),
+        ("limitedBy", ic.json.str(if reading.limited_by_drive { "drive" } else { "disk" })),
+        ("freeBytes", ic.json.num(reading.free_bytes)),
+        ("ballastBytes", ic.json.num(reading.ballast_bytes)),
+        ("lines", ic.json.object([
+            ("low", ic.json.num(lines.low)),
+            ("critical", ic.json.num(lines.critical)),
+            ("full", ic.json.num(lines.full)),
+            ("ballastRoom", ic.json.num(lines.ballast_room)),
+        ])),
+        ("measuredAt", ic.json.num(at)),
+    ]
+    if host is .Some(disk) {
+        let under: Vec<(str, std.json.Value)> = [
+            ("drive", ic.json.str(disk.drive)),
+            ("freeBytes", ic.json.num(disk.free_bytes)),
+            ("totalBytes", ic.json.num(disk.total_bytes)),
+            ("backingPath", ic.json.str(disk.backing_path)),
+            ("backingBytes", ic.json.num(disk.backing_bytes)),
+        ]
+        if disk.sparse is .Some(sparse) { under.push(("sparse", ic.json.bool(sparse))) }
+        answer.push(("host", ic.json.object(under)))
+    }
+    answer
+}
+
+/// The `--json` answer for a disk that was not measured.
+fn unmeasured_json(seen: Seen) -> std.json.Value {
+    let (kind, state, reason) = match seen {
+        .Measured { reading } => return ic.json.object(reading_json(reading, 0, .None)),
+        .NotOurs { kind } =>
+            (kind, "notOurs", "this PC's sandboxes run on ${kind.name()}, whose disk ic does not watch."),
+        .Stopped { kind } =>
+            (kind, "stopped", "${kind.name()} is not running, so nothing is writing to its disk."),
+        .Unreadable { kind, why } => (kind, "unreadable", why.clone()),
+    }
+    ic.json.object([
+        ("engine", ic.json.str(kind.id())),
+        ("state", ic.json.str(state)),
+        ("reason", ic.json.str(reason)),
+    ])
+}
+
+/// Relief's outcome in the answer: what went, what would not, and the level it cleared at.
+fn relief_json(done: [Done], before: Reading, at: Level) -> Vec<(str, std.json.Value)> {
+    let relieved: Vec<std.json.Value> = []
+    let failed: Vec<std.json.Value> = []
+    for step in done {
+        match step {
+            .Cleared { relief, bytes } =>
+                relieved.push(ic.json.object([("what", ic.json.str(relief.what())), ("bytes", ic.json.num(bytes))])),
+            .Failed { relief, why } =>
+                failed.push(ic.json.object([("what", ic.json.str(relief.what())), ("reason", ic.json.str(why))])),
+        }
+    }
+    [
+        ("relieved", ic.json.items(relieved)),
+        ("failed", ic.json.items(failed)),
+        ("reliefLevel", ic.json.str(at.id())),
+        ("before", ic.json.object([
+            ("level", ic.json.str(level(before).id())),
+            ("availableBytes", ic.json.num(before.available_bytes)),
+        ])),
+    ]
+}
+
+/// A trim's outcome in the answer: `{"ok": true, "said": …}` or `{"ok": false, "reason": …}`.
+fn trim_json(trimmed: Trimmed) -> std.json.Value {
+    match trimmed {
+        .Said { line } => ic.json.object([("ok", ic.json.bool(true)), ("said", ic.json.str(line))]),
+        .Not { why } => ic.json.object([("ok", ic.json.bool(false)), ("reason", ic.json.str(why))]),
+    }
+}
+
+/// A count of bytes as a person reads it, in decimal units as Docker prints them: `462.0 GB`.
+fn human(bytes: u64) -> str {
+    let units = ["KB", "MB", "GB", "TB"]
+    if bytes < 1000 { return "$bytes B" }
+    let value = bytes.to_f64() / 1000.0
+    let unit = 0u64
+    while value >= 1000.0 && unit < units.len() - 1 { value /= 1000.0; unit += 1 }
+    "${std.text.fmt_f64_fixed_ties_even(value, 1)} ${units[unit]}"
+}
+
+/// The disk in one sentence: how much is left to write, of how much.
+fn sentence(reading: Reading) -> str {
+    let percent = reading.available_bytes.saturating_mul(100) / std.num.max(reading.total_bytes, 1)
+    "${human(reading.available_bytes)} of ${human(reading.total_bytes)} left to write ($percent%)"
+}

@@ -1,0 +1,200 @@
+/// TLS ended here behind a passthrough that names the browser in a PROXY header, and what becomes of clients that say nothing.
+namespace ingress.edge
+
+/// Connects to the `Secure` door as a browser does, `proxied` before the handshake.
+priv fn Scene.secured(mut s: Scene, proxied: str) -> reactor.Stream needs { Theatre } fails { awslc.tls.Misconfigured } {
+    let roots: Vec<Vec<u8>> = [std.bytes.of_str(s.issued[0].certificate_pem)]
+    let trusts: awslc.tls.Config = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: ["http/1.1"], bundled_roots: false, extra_roots: move roots })?
+    defer trusts.release()
+    let stream: reactor.Stream = s.l.connect(here(s.secure), .Caller { at: s.callers.len() }, 5 * SECOND)
+    let _ = s.l.write(stream, proxied)
+    s.l.speak_tls(stream, trusts, host_of(ID), 30 * SECOND)?
+    stream
+}
+
+priv const PROXIED: str = "PROXY TCP4 203.0.113.7 127.0.0.1 51234 443\r\n"
+
+/// An edge that forwards to a neighbour holding the sandbox, with TLS of its own.
+priv fn ending_tls(is_proxied: bool) -> Scene needs { Theatre } fails { reactor.Failed, Unopened, awslc.Refused } {
+    let around: Around = among_others([([ID], true)])?
+    let options: Options = alone()
+    options.discovery = around.discovery()
+    let s: Scene = around.open(move options)?
+    errdefer s.shut()
+    s.with_certificate(is_proxied)?
+    s.until("the holder to be known") { s => s.e.cluster.remote_count() == 1 }?
+    move s
+}
+
+test "a browser reaches a tunnel over the edge's own TLS, upgrades included" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = ending_tls(true)?
+        defer s.shut()
+        let _ = s.dial(ID, "served")?
+        let plain: reactor.Stream = s.secured(PROXIED)?
+        let at: u64 = s.call_on(plain, asking("GET", host_of(ID), "/health", []), [])
+        assert s.answer_within(at, 0)?.body == "served ${host_of(ID)}/health"
+        let terminal: reactor.Stream = s.secured(PROXIED)?
+        let upgraded: u64 = s.call_on(terminal, asking("GET", host_of(ID), "/ws", [("connection", "Upgrade"), ("upgrade", "echo")]), [])
+        s.until("the upgrade") { s => s.callers[upgraded].status != 0 }?
+        assert s.is_echoed(upgraded)?
+        assert s.e.sources.len() == 1
+        s.l.reset(terminal)
+        s.until("nothing to be left") { s => s.e.sources.len() == 0 && s.e.exchanges.len() == 0 }?
+    } }
+}
+
+test "the PROXY header names the browser, and a connection without one is dropped" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = ending_tls(true)?
+        defer s.shut()
+        for (proxied, from) in [(PROXIED, "203.0.113.7"), ("PROXY TCP6 ::ffff:203.0.113.8 ::1 51234 443\r\n", "203.0.113.8"), ("PROXY UNKNOWN\r\n", "127.0.0.1")] {
+            let stream: reactor.Stream = s.secured(proxied)?
+            let at: u64 = s.call_on(stream, asking("GET", host_of(ID), "/", [("connection", "close")]), [])
+            assert s.answer_within(at, 0)?.field("x-seen-from") == from
+        }
+        let bare: reactor.Stream = s.secured("")?
+        let dropped: u64 = s.call_on(bare, asking("GET", host_of(ID), "/", []), [])
+        assert s.answer_within(dropped, 0)?.status == 0
+        s.settle()?
+        assert s.e.sources.len() == 0
+        let direct: Scene = ending_tls(false)?
+        defer direct.shut()
+        let stream: reactor.Stream = direct.secured("")?
+        let at: u64 = direct.call_on(stream, asking("GET", host_of(ID), "/", []), [])
+        assert direct.answer_within(at, 0)?.field("x-seen-from") == "127.0.0.1"
+    } }
+}
+
+// A machine asked for more connections than it can hold by clients that say nothing gives each of them up in its time.
+test "a client that says nothing is let go: before the header, the handshake, the head or the rest of a message" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = ending_tls(true)?
+        defer s.shut()
+        let said: Vec<(u16, str, u64)> = [
+            (s.secure, "", 10),
+            (s.secure, "PROXY TCP4 203.0", 10),
+            (s.secure, PROXIED, 10),
+            (s.port, "", 30),
+            (s.port, "GET / HTTP/1.1\r\nHost: x\r\nX-Slow: ", 30),
+            (s.internal, "", 30),
+            (s.internal, "POST /internal/v1/holds HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\n{", 75),
+        ]
+        for (port, words, seconds) in said {
+            let at: u64 = s.callers.len()
+            let stream: reactor.Stream = s.l.connect(here(port), .Caller { at }, 5 * SECOND)
+            s.callers.push(Caller { stream, owed: [], headers: reactor.http1.Headers.new() })
+            let _ = s.l.write(stream, words)
+            s.settle()?
+            s.pass((seconds - 1) * SECOND)?
+            assert !s.callers[at].is_over && !s.l.is_ended(stream)
+            s.pass(2 * SECOND)?
+            s.until("the connection to be let go") { s => s.callers[at].is_over || s.l.is_ended(stream) }?
+            s.l.reset(stream)
+        }
+        assert s.e.sources.len() == 0 && s.e.hearing.len() == 0
+    } }
+}
+
+// A browser that loses its network says nothing more, and its connection would be held for as long as the kernel likes.
+test "the kernel asks after the far end of an idle connection" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let stream: reactor.Stream = s.l.connect(here(s.port), .Caller { at: 0 }, 5 * SECOND)
+        let at: u64 = s.call_on(stream, asking("GET", host_of(ID), "/", []), [])
+        assert s.answer_within(at, 0)?.status == 502
+        let kept: reactor.Stream = s.l.connect(here(s.port), .Caller { at: 1 }, 5 * SECOND)
+        s.callers.push(Caller { stream: kept, owed: [], headers: reactor.http1.Headers.new() })
+        s.settle()?
+        // Column six of the edge's end is a keepalive timer's: "02:" and when it rings.
+        let local: str = ":${hex16(s.port)}"
+        let table: str = std.sys.Fs.read_text("/proc/self/net/tcp")?
+        let found: bool = false
+        for line in table.split("\n") {
+            let fields: Vec<str> = [field.clone() for field in line.split(" ") if field.len() > 0]
+            if fields.len() > 5 && fields[1].lower().ends_with(local) && fields[3] == "01" && fields[5].starts_with("02:") { found = true }
+        }
+        assert found
+    } }
+}
+
+/// The certificate the edge shows the next browser, by the one of these that lets the handshake through: none at all when it is
+/// neither.
+priv fn Scene.shown(mut s: Scene, candidates: [awslc.Issued]) -> Option<u64> needs { Theatre } fails { reactor.Failed, Unopened, awslc.tls.Misconfigured } {
+    for i in 0..candidates.len() {
+        s.issued = [awslc.Issued { certificate_pem: candidates[i].certificate_pem.clone(), key_pem: candidates[i].key_pem.clone() }]
+        let stream: reactor.Stream = s.secured("")?
+        let at: u64 = s.call_on(stream, asking("GET", "ingress.$ZONE", "/health", []), [])
+        if s.answer_within(at, 0)?.status == 200 { return .Some(i) }
+    }
+    .None
+}
+
+priv fn issued() -> awslc.Issued needs { awslc.Native } fails { awslc.Refused } { awslc.self_signed(["*.$ZONE", ZONE], awslc.IssueOptions {})? }
+
+priv fn pair_of(issued: awslc.Issued) -> ingress.certificate.Pair { ingress.certificate.Pair { chain: issued.certificate_pem.clone(), key: issued.key_pem.clone() } }
+
+test "a renewed certificate reaches the next connection, and with none at all there is no handshake" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let both: Vec<awslc.Issued> = [issued()?, issued()?]
+        s.e.terminate(.Files { chain: "/nowhere/chain.pem", key: "/nowhere/key.pem" }, .None, false)?
+        s.secure = s.e.listen(.Secure, std.sys.SocketAddr.localhost(0))?
+        assert s.shown(both)? == .None
+        s.e.on_told(.Read(.Ok(pair_of(both[0]))))
+        assert s.shown(both)? == .Some(0)
+        // A pair whose key is not its certificate's is refused, and the edge keeps showing what it had.
+        s.e.on_told(.Read(.Ok(ingress.certificate.Pair { chain: both[1].certificate_pem.clone(), key: both[0].key_pem.clone() })))
+        assert s.shown(both)? == .Some(0)
+        s.e.on_told(.Read(.Ok(pair_of(both[1]))))
+        assert s.shown(both)? == .Some(1)
+    } }
+}
+
+test "a PEM pair on disk is shown, and one that comes later is found" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let place: str = "/tmp/ingress-pair-${std.enc.hex_str(std.sys.Random.bytes(8)?)}"
+        std.sys.Fs.create_dir_mode(place, 0o700)?
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let s: Scene = scene(alone())?
+        defer s.shut()
+        let both: Vec<awslc.Issued> = [issued()?]
+        s.e.terminate(.Files { chain: "$place/chain.pem", key: "$place/key.pem" }, .None, false)?
+        s.secure = s.e.listen(.Secure, std.sys.SocketAddr.localhost(0))?
+        assert s.shown(both)? == .None
+        std.sys.Fs.write("$place/chain.pem", std.bytes.of_str(both[0].certificate_pem))?
+        std.sys.Fs.write("$place/key.pem", std.bytes.of_str(both[0].key_pem))?
+        // Asked again within a minute.
+        s.pass(61 * SECOND)?
+        assert s.shown(both)? == .Some(0)
+    } }
+}
+
+test "the platform's certificate is shown and kept on disk, and the kept one is shown while the platform is away" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let place: str = "/tmp/ingress-kept-${std.enc.hex_str(std.sys.Random.bytes(8)?)}"
+        defer { let _ = try std.sys.Fs.remove_tree(place) }
+        let both: Vec<awslc.Issued> = [issued()?, issued()?]
+        let around: Around = among_others([])?
+        let pair: ingress.certificate.Pair = pair_of(both[1])
+        around.platform.answers.insert("/api/ingress/certificate", (200, "{\"certificate\":${jsonx.encode(pair.chain)},\"privateKey\":${jsonx.encode(pair.key)}}"))
+        let url: str = around.platform.url.clone()
+        let cache: ingress.certificate.Cache = ingress.certificate.Cache.new("$place/certificate.json", url)
+        let s: Scene = around.open(alone())?
+        defer s.shut()
+        cache.store(pair_of(both[0]))?
+        s.platform.silent_at = .Some("/")
+        s.e.terminate(.Platform { url: url.clone(), token: "edge-token" }, .Some(cache.clone()), false)?
+        s.secure = s.e.listen(.Secure, std.sys.SocketAddr.localhost(0))?
+        assert s.shown(both)? == .Some(0)
+        s.platform.silent_at = .None
+        s.pass(90 * SECOND)?
+        assert s.shown(both)? == .Some(1)
+        assert s.platform.asked[0].authorization == "Bearer edge-token"
+        assert cache.read(wall_s())? == .Some(pair)
+    } }
+}
+
+priv fn hex16(number: u16) -> str { std.enc.hex_str([(number >> 8).to_u8(), (number & 0xff).to_u8()]) }

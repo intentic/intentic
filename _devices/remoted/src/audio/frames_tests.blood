@@ -1,0 +1,42 @@
+namespace remoted.audio.frames
+
+/// A frame's payload as text, once its length and type are what they should be.
+priv fn json_of(frame: [u8], kind: u8) -> str {
+    assert frame.len() >= 5
+    // The length counts the type and the payload.
+    assert std.bytes.load_u32_le(frame, 0) == (frame.len() - 4).to_u32() && frame[4] == kind
+    std.text.from_utf8_lossy(frame[5..])
+}
+
+// schemas/device-audio.ts DEVICE_AUDIO_TEST_VECTOR, byte for byte.
+test "the contract's test vector is reproduced byte for byte" {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    hello(Hello { channels: 1, source: "output", label: "Speakers", clock: Clock { mono_ns: "1000000000", wall_ms: 1_764_590_400_000 } }, mut out)
+    // As `JSON.stringify(DEVICE_AUDIO_TEST_VECTOR.hello)` writes it: the schema's key order, integers bare.
+    assert json_of(out, HELLO) == r#"{"v":1,"codec":"opus","sampleRate":48000,"channels":1,"frameMs":20,"source":"output","label":"Speakers","clock":{"monoNs":"1000000000","wallMs":1764590400000}}"#
+    out.clear()
+    audio(7, 1_000_000_000, [0xf8u8, 0xff, 0xfe], mut out)
+    assert std.enc.hex_str(out) == "1400000002070000000000000000ca9a3b00000000f8fffe"
+    out.clear()
+    tick(2_000_000_000, mut out)
+    assert std.enc.hex_str(out) == "09000000030094357700000000"
+    out.clear()
+    end(End { reason: .Revoked }, mut out)
+    assert json_of(out, END) == r#"{"reason":"revoked"}"#
+}
+
+test "events and ends say the contract's words" {
+    for (said, words) in [
+        (Event.Paused, r#"{"kind":"paused"}"#),
+        (Event.Resumed, r#"{"kind":"resumed"}"#),
+        (Event.Overrun { dropped_ms: 40 }, r#"{"kind":"overrun","droppedMs":40}"#),
+        (Event.DeviceChanged { label: "Headphones" }, r#"{"kind":"device-changed","label":"Headphones"}"#),
+    ] {
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        event(said, mut out)
+        assert json_of(out, EVENT) == words
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    end(End { reason: .Error, message: .Some("gone") }, mut out)
+    assert json_of(out, END) == r#"{"reason":"error","message":"gone"}"#
+}

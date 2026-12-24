@@ -1,0 +1,147 @@
+/// Another sandbox's words, read off a row the record holds as the prompt it was (sandbox-contract
+/// `events/arrivals/sandbox-words.ts`, whose header says why the record keeps it so): a contact's task, a follow-up to one, or a
+/// note queued into a running conversation. An agent over there wrote them, so the row is drawn as what arrived, never as
+/// the owner's own message. `golden/sandbox-words.json` holds this reader to the web's answers.
+namespace mobile.wire
+
+/// Whom an opening line names after the sandbox.
+@derive(Copy, Eq)
+enum Named {
+    /// An address in brackets.
+    Address
+    /// The person the sandbox acted for.
+    Person
+    Nobody
+}
+
+/// One opening line a prompt can have: `before`, the sandbox's name, `after`, whom it names, `close`.
+struct Opening {
+    sent: str
+    before: str
+    after: str
+    named: Named
+    close: str
+    /// Nothing follows `close` on the line.
+    whole: bool = true
+}
+
+priv const OPENINGS: [Opening; 8] = [
+    Opening {
+        sent: "task",
+        before: "Task from \"",
+        after: "\" (",
+        named: .Address,
+        close: "), a sandbox this one keeps as a contact, which handed it here ",
+        whole: false,
+    },
+    Opening {
+        sent: "task",
+        before: "Task from the sandbox \"",
+        after: "\", where an agent working for ",
+        named: .Person,
+        close: " handed it here as them",
+        whole: false,
+    },
+    Opening {
+        sent: "task",
+        before: "Task from the linked sandbox \"",
+        after: "\"",
+        named: .Nobody,
+        close: ": another of your owner's sandboxes, which handed it here over a link",
+        whole: false,
+    },
+    Opening { sent: "followUp", before: "Follow-up from the contact \"", after: "\" (", named: .Address, close: "):" },
+    Opening { sent: "followUp", before: "Follow-up from the sandbox \"", after: "\", acting for ", named: .Person, close: ":" },
+    Opening { sent: "followUp", before: "Follow-up from the sandbox \"", after: "\", for ", named: .Person, close: ":" },
+    Opening { sent: "followUp", before: "Follow-up from the linked sandbox \"", after: "\"", named: .Nobody, close: ":" },
+    Opening { sent: "note", before: "A message from the sandbox \"", after: "\", sent as ", named: .Person, close: ":" },
+]
+
+/// The longest opening line that is read: a name, an address and the words around them.
+priv const LINE_MAX: u64 = 4096
+
+/// The sandbox's name and whom the line names (empty for nobody), if `line` opens this way. A name may hold the words that
+/// follow it, so the last place they fit ends it.
+priv fn opened(o: Opening, line: str) -> Option<(str, str)> {
+    if !line.starts_with(o.before) { return .None }
+    let from: u64 = o.before.len()
+    let at: u64 = line.len()
+    while at > from {
+        at -= 1
+        if !line.matches_at(at, o.after) { continue }
+        let start: u64 = at + o.after.len()
+        let end: u64 = start
+        if o.whole {
+            if !line.ends_with(o.close) || line.len() - o.close.len() < start { continue }
+            end = line.len() - o.close.len()
+        } else {
+            let .Ok(found) = try line.find_from(o.close, start) else { continue }
+            end = found
+        }
+        let named: str = line[start..end]
+        let fits: bool = match o.named {
+            .Address => !named.is_empty() && !named.contains("(") && !named.contains(")"),
+            .Person => !named.is_empty() && !has_space(named),
+            .Nobody => named.is_empty(),
+        }
+        if fits && at > from { return .Some((line[from..at].clone(), named.clone())) }
+    }
+    .None
+}
+
+priv fn has_space(text: str) -> bool {
+    for c in text.chars() { if std.text.is_whitespace(c) { return true } }
+    false
+}
+
+/// How many files a note left waiting in Messages, off the line before its last.
+priv fn files_waiting(prompt: str) -> Option<u64> {
+    let .Ok(last) = try prompt.rfind("\n") else { return .None }
+    let before: u64 = prompt[..last].rfind("\n") ?? 0
+    let line: view str = if before == 0 && !prompt.starts_with("\n") { prompt[..last] } else { prompt[before + 1..last] }
+    if !line.starts_with("Its ") { return .None }
+    let .Ok(end) = try line.find(" file(s) wait with it: ") else { return .None }
+    if end < 4 { return .None }
+    (try line[4..end].parse_u64()).ok()
+}
+
+/// Which other sandbox's words a stored prompt is; `None` for every other prompt.
+pub fn words_of(prompt: str) -> Option<AgentWords> {
+    let end: u64 = prompt.find("\n") ?? prompt.len()
+    if end > LINE_MAX { return .None }
+    let line: str = prompt[..end].clone()
+    for o in OPENINGS {
+        let .Some((label, named)) = opened(o, line) else { continue }
+        let address: Option<str> = if o.named is .Address { .Some(named.clone()) } else { .None }
+        return .Some(AgentWords {
+            kind: "peer",
+            from: address.clone() ?? label.clone(),
+            title: .Some(label),
+            sandbox: .Some(SandboxSender {
+                sent: o.sent.clone(),
+                address,
+                person: if o.named is .Person { .Some(named) } else { .None },
+                files: if o.sent == "note" { files_waiting(prompt) } else { .None },
+            }),
+            sent: prompt.clone(),
+        })
+    }
+    .None
+}
+
+/// `row` as a reader draws it: another sandbox's words as a notice that keeps its place, its moment and the point the chat
+/// can go back to above it. A row a signed-in person or this sandbox itself spoke, and every other row, stays.
+pub fn as_read(move row: TranscriptRow) -> TranscriptRow {
+    if !(row.role is .User) || row.speaker is .Some(.Person { .. }) | .Some(.Sandbox { .. }) { return row }
+    let .Some(words) = words_of(row.text) else { return row }
+    let task: bool = words.sandbox is .Some(sandbox) && sandbox.sent == "task"
+    let from: str = words.title.clone() ?? words.from.clone()
+    row.role = .Notice
+    row.text = "${if task { "Task" } else { "Message" }} from the sandbox \"$from\"."
+    if row.sent_at is .Some(at) { row.opened_at = .Some(at) }
+    row.sent_at = .None
+    row.speaker = .None
+    row.errand = .None
+    row.agent_words = .Some(words)
+    row
+}

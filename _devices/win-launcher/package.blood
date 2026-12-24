@@ -1,0 +1,80 @@
+/// `intentic-launch.exe`: starts an intentic agent on Windows with no console window and its output going to a log
+/// file. See README.md.
+///
+/// Every C symbol the program calls is listed, so a new Win32 call shows up here as well as in src/win32.blood. `bcopy`
+/// is for the tests alone: it shows them a structure as the bytes Windows would read.
+Package {
+    name: "win-launcher"
+    src: "src"
+    entry: "launcher.main"
+    caps: [.Env, .Stdio]
+    ffi: Ffi {
+        symbols: [
+            "AssignProcessToJobObject",
+            "AttachConsole",
+            "BitBlt",
+            "CloseHandle",
+            "CreateCompatibleDC",
+            "CreateDIBSection",
+            "CreateDirectoryW",
+            "CreateFileW",
+            "CreateJobObjectW",
+            "CreateProcessW",
+            "DeleteDC",
+            "DeleteObject",
+            "DeleteProcThreadAttributeList",
+            "DuplicateHandle",
+            "EnumDisplayMonitors",
+            "EnumWindows",
+            "ExitProcess",
+            "FormatMessageW",
+            "FreeConsole",
+            "GdiFlush",
+            "GenerateConsoleCtrlEvent",
+            "GetClassNameW",
+            "GetConsoleProcessList",
+            "GetCurrentProcess",
+            "GetDC",
+            "GetExitCodeProcess",
+            "GetFileAttributesW",
+            "GetFileSizeEx",
+            "GetFullPathNameW",
+            "GetLastError",
+            "GetModuleFileNameW",
+            "GetMonitorInfoW",
+            "GetProcessHeap",
+            "GetSystemDirectoryW",
+            "GetSystemMetrics",
+            "GetWindowThreadProcessId",
+            "GetWindowsDirectoryW",
+            "HeapAlloc",
+            "InitializeProcThreadAttributeList",
+            "MoveFileExW",
+            "ReleaseDC",
+            "ResumeThread",
+            "RtlMoveMemory",
+            "SelectObject",
+            "SetConsoleCtrlHandler",
+            "SetEndOfFile",
+            "SetErrorMode",
+            "SetFileInformationByHandle",
+            "SetInformationJobObject",
+            "SetProcessDpiAwarenessContext",
+            "Sleep",
+            "TerminateProcess",
+            "UpdateProcThreadAttribute",
+            "WaitForSingleObject",
+            "WriteFile",
+            "bcopy",
+            "intentic_launch_each_monitor",
+            "intentic_launch_each_window",
+            "intentic_launch_given_error_mode",
+            "intentic_launch_ignore_break",
+        ]
+        windows: Link {
+            c_sources: ["win/start.c"]
+            c_flags: ["-Wall", "-Wextra", "-Werror"]
+            libs: ["user32", "gdi32"]
+        }
+    }
+}

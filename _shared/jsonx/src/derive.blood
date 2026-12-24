@@ -1,0 +1,403 @@
+/// The deriver of [[Json]]: it writes the two functions a person would, with [[Reader]] and `jsonx.internal` for the work.
+namespace jsonx
+
+/// The names the written code calls, and its parameters.
+priv struct Names {
+    priv s: std.meta.Schema
+    priv r: std.meta.Expr
+    priv src: std.meta.Expr
+    priv x: std.meta.Expr
+    priv out: std.meta.Expr
+    priv o: std.meta.Expr
+    priv open_ty: std.meta.Ty
+    priv mark_ty: std.meta.Ty
+    priv bool_ty: std.meta.Ty
+}
+
+@budget(max_steps: 40000000)
+priv fn derive_json(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let plan: Plan = plan_of(s)?
+    let b: std.meta.Builder = std.meta.builder(s)
+    let open: std.meta.Def = std.meta.declared_use(s, "jsonx.Open")?
+    let mark: std.meta.Def = std.meta.declared_use(s, "jsonx.Mark")?
+    let n: Names = Names {
+        s: s.clone()
+        r: std.meta.param(mut b, 0)
+        src: std.meta.param(mut b, 1)
+        x: std.meta.param(mut b, 0)
+        out: std.meta.param(mut b, 1)
+        o: std.meta.local(mut b, "o")
+        open_ty: std.meta.named_ty(mut b, open)
+        mark_ty: std.meta.named_ty(mut b, mark)
+        bool_ty: std.meta.push_ty(mut b, .Bool)
+    }
+    let read: std.meta.Expr = read_of(mut b, n, plan)?
+    let write: std.meta.Expr = write_of(mut b, n, plan)?
+    std.meta.emit(b, [
+        std.meta.ImplFn { name: "read", overflow: .Default, body: read },
+        std.meta.ImplFn { name: "write", overflow: .Default, body: write },
+    ])
+}
+
+// ── Calls ───────────────────────────────────────────────────────────────────────────────────
+
+priv fn call(mut b: std.meta.Builder, n: Names, path: str, types: Vec<std.meta.Ty>, args: Vec<std.meta.CallArg>) -> std.meta.Expr fails { std.meta.Refused } {
+    let callee: std.meta.Def = std.meta.declared_use(n.s, "jsonx.$path")?
+    std.meta.push_expr(mut b, .Call { callee, type_args: types.clone(), has_member: false, member: "", args: args.clone() })
+}
+
+/// A call on the reader, which comes first and moves, then the text.
+priv fn ask(mut b: std.meta.Builder, n: Names, path: str, types: Vec<std.meta.Ty>, more: Vec<std.meta.CallArg>) -> std.meta.Expr fails { std.meta.Refused } {
+    let args: Vec<std.meta.CallArg> = [std.meta.inout_arg(n.r), std.meta.read_arg(n.src)]
+    args.append_copy(more)
+    pass_on(mut b, call(mut b, n, path, types, args)?)
+}
+
+priv fn pass_on(mut b: std.meta.Builder, value: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Propagate { value })
+}
+
+priv fn read_ty(mut b: std.meta.Builder, n: Names, ty: std.meta.Ty) -> std.meta.Expr {
+    let value: std.meta.Expr = std.meta.trait_call_typed(mut b, n.s.trait_def, "read", [ty], [std.meta.inout_arg(n.r), std.meta.read_arg(n.src)])
+    pass_on(mut b, value)
+}
+
+priv fn text(mut b: std.meta.Builder, value: str) -> std.meta.CallArg {
+    std.meta.read_arg(std.meta.str_lit(mut b, value))
+}
+
+priv fn move_arg(value: std.meta.Expr) -> std.meta.CallArg {
+    std.meta.CallArg { convention: .Move, value }
+}
+
+priv fn fails_with(mut b: std.meta.Builder, n: Names, path: str) -> std.meta.Expr fails { std.meta.Refused } {
+    let value: std.meta.Expr = call(mut b, n, path, [], [std.meta.read_arg(n.r)])?
+    std.meta.push_expr(mut b, .Fail { value })
+}
+
+priv fn option_of(mut b: std.meta.Builder, n: Names, ty: std.meta.Ty) -> std.meta.Ty fails { std.meta.Refused } {
+    let def: std.meta.Def = std.meta.declared_use(n.s, "std.Option")?
+    std.meta.push_ty(mut b, .Named { def, args: [ty] })
+}
+
+// ── Reading ─────────────────────────────────────────────────────────────────────────────────
+
+priv fn read_of(mut b: std.meta.Builder, n: Names, plan: Plan) -> std.meta.Expr fails { std.meta.Refused } {
+    match plan.shape {
+        .Transparent(slot) => {
+            let value: std.meta.Expr = read_ty(mut b, n, slot.ty)
+            std.meta.quote_record(mut b, n.s.target, [std.meta.FieldInit { name: slot.name.clone(), value }])
+        },
+        .Struct(slots) => {
+            let open: std.meta.Expr = ask(mut b, n, "Reader.open", [], [])?
+            let body: std.meta.Expr = read_fields(mut b, n, slots, "", "", plan.strict)?
+            std.meta.let_expr(mut b, "o", n.open_ty, open, body)
+        },
+        .Enum { tagging, cases } => read_enum(mut b, n, tagging, cases, plan.strict)?,
+    }
+}
+
+/// Reads the fields of the object or list `o`, up to its end, into the target or its variant `case`. `tag` is the enum's
+/// tag in the same object.
+priv fn read_fields(mut b: std.meta.Builder, n: Names, slots: Vec<Slot>, case: str, tag: str, strict: bool) -> std.meta.Expr fails { std.meta.Refused } {
+    let steps: Vec<std.meta.Step> = []
+    let flat: bool = flattened(slots)
+    let option: std.meta.Def = std.meta.declared_use(n.s, "std.Option")?
+    for i in 0..slots.len() {
+        if slots[i].skip || slots[i].flatten { continue }
+        let ty: std.meta.Ty = option_of(mut b, n, slots[i].ty)?
+        steps.push(.Let { name: "v$i", ty, value: quote { $option.None {} } })
+    }
+    let list: std.meta.Expr = if flat { fails_with(mut b, n, "internal.no_list")? } else { read_list(mut b, n, slots)? }
+    let object: std.meta.Expr = read_object(mut b, n, slots, tag, strict)?
+    let o: std.meta.Expr = n.o
+    steps.push(.Do { expr: quote { if $o.list { $list } else { $object } } })
+    let inits: Vec<std.meta.FieldInit> = []
+    for i in 0..slots.len() {
+        if slots[i].flatten {
+            let hidden: Vec<str> = if tag == "" { [] } else { [tag.clone()] }
+            for slot in slots {
+                if !slot.flatten && !slot.skip { hidden.append_cloned(slot.names) }
+            }
+            read_flattened(mut b, n, slots[i], i, hidden, mut steps)?
+        }
+    }
+    for i in 0..slots.len() {
+        if slots[i].skip && slots[i].literal is .Some(_) { continue }
+        let value: std.meta.Expr = settled(mut b, n, slots[i], i)?
+        inits.push(std.meta.FieldInit { name: slots[i].name.clone(), value })
+    }
+    let made: std.meta.Expr = if case == "" {
+        std.meta.quote_record(mut b, n.s.target, inits)
+    } else {
+        variant_of(mut b, n, case, inits)
+    }
+    std.meta.seq(mut b, steps, made)
+}
+
+priv fn variant_of(mut b: std.meta.Builder, n: Names, case: str, fields: Vec<std.meta.FieldInit>) -> std.meta.Expr {
+    if fields.len() == 1 && fields[0].name == "0" { return std.meta.positional_variant(mut b, n.s.target, case, fields) }
+    std.meta.push_expr(mut b, .EnumInit { ty: n.s.target, type_args: [], variant: case.clone(), fields: fields.clone() })
+}
+
+priv fn read_list(mut b: std.meta.Builder, n: Names, slots: Vec<Slot>) -> std.meta.Expr fails { std.meta.Refused } {
+    let steps: Vec<std.meta.Step> = []
+    steps.push(.Let { name: "more", ty: n.bool_ty, value: quote { true } })
+    for i in 0..slots.len() {
+        if slots[i].skip { continue }
+        let args: Vec<std.meta.CallArg> = [
+            std.meta.inout_arg(n.o),
+            std.meta.inout_arg(std.meta.local(mut b, "v$i")),
+            std.meta.inout_arg(std.meta.local(mut b, "more")),
+        ]
+        steps.push(.Do { expr: ask(mut b, n, "internal.item", [slots[i].ty], args)? })
+    }
+    let more: std.meta.Expr = std.meta.local(mut b, "more")
+    let end: std.meta.Expr = ask(mut b, n, "Reader.end_list", [], [std.meta.inout_arg(n.o)])?
+    std.meta.seq(mut b, steps, quote { if $more { $end } })
+}
+
+priv fn read_object(mut b: std.meta.Builder, n: Names, slots: Vec<Slot>, tag: str, strict: bool) -> std.meta.Expr fails { std.meta.Refused } {
+    // With a flattened field serde keeps what it does not know for it, and checks it.
+    let rest: std.meta.Expr = if strict {
+        fails_with(mut b, n, "internal.unknown_field")?
+    } else {
+        ask(mut b, n, if flattened(slots) { "Reader.skip_checked" } else { "Reader.skip" }, [], [])?
+    }
+    for k in 0..slots.len() {
+        let i: u64 = slots.len() - 1 - k
+        if slots[i].skip || slots[i].flatten { continue }
+        let slot: std.meta.CallArg = std.meta.inout_arg(std.meta.local(mut b, "v$i"))
+        let take: std.meta.Expr = ask(mut b, n, "internal.field", [slots[i].ty], [slot, text(mut b, slots[i].wire)])?
+        let hit: std.meta.Expr = named(mut b, n, slots[i].names, .None)?
+        rest = std.meta.if_expr(mut b, hit, take, rest)
+    }
+    let next: std.meta.Expr = if tag == "" {
+        ask(mut b, n, "Reader.next", [], [std.meta.inout_arg(n.o)])?
+    } else {
+        ask(mut b, n, "Reader.next_tagged", [], [std.meta.inout_arg(n.o), text(mut b, tag)])?
+    }
+    quote { while $next { $rest } }
+}
+
+/// Whether the key, or with `index` the variant name, read last is one of `names`.
+priv fn named(mut b: std.meta.Builder, n: Names, names: Vec<str>, index: Option<u64>) -> std.meta.Expr fails { std.meta.Refused } {
+    let hit: Option<std.meta.Expr> = .None
+    for name in names {
+        let args: Vec<std.meta.CallArg> = [std.meta.read_arg(n.r), std.meta.read_arg(n.src), text(mut b, name)]
+        let one: std.meta.Expr = match index {
+            .Some(i) => {
+                args.push(std.meta.read_arg(std.meta.u64_lit(mut b, i)))
+                call(mut b, n, "Reader.is_variant", [], args)?
+            },
+            .None => call(mut b, n, "Reader.is", [], args)?,
+        }
+        hit = .Some(match hit {
+            .Some(before) => quote { $before || $one },
+            .None => one,
+        })
+    }
+    hit ?? quote { false }
+}
+
+/// Reads the flattened field from the object just read, with `hidden` out of its sight.
+priv fn read_flattened(mut b: std.meta.Builder, n: Names, slot: Slot, i: u64, hidden: Vec<str>, mut steps: Vec<std.meta.Step>) fails { std.meta.Refused } {
+    let keys: Vec<std.meta.ListItem> = []
+    for key in hidden { keys.push(.Value { expr: std.meta.str_lit(mut b, key) }) }
+    let list: std.meta.Expr = std.meta.push_expr(mut b, .List { items: keys, clause: .None })
+    let strs: std.meta.Ty = std.meta.push_ty(mut b, .Str)
+    let vec: std.meta.Def = std.meta.declared_use(n.s, "std.Vec")?
+    let strs_ty: std.meta.Ty = std.meta.push_ty(mut b, .Named { def: vec, args: [strs] })
+    steps.push(.Let { name: "own", ty: strs_ty, value: list })
+    let own: std.meta.Expr = std.meta.local(mut b, "own")
+    let enter: std.meta.Expr = call(mut b, n, "Reader.flatten", [], [std.meta.inout_arg(n.r), std.meta.read_arg(n.o), std.meta.read_arg(own)])?
+    steps.push(.Let { name: "after", ty: n.mark_ty, value: enter })
+    let value: std.meta.Expr = match slot.option {
+        // serde takes `None` for an inner value that cannot be read.
+        .Some(inner) => {
+            let option: std.meta.Def = std.meta.declared_use(n.s, "std.Option")?
+            let read: std.meta.Expr = read_ty(mut b, n, inner)
+            quote { try { $option.Some { value: $read } } catch { _ => $option.None {} } }
+        },
+        .None => read_ty(mut b, n, slot.ty),
+    }
+    steps.push(.Let { name: "v$i", ty: slot.ty, value })
+    let after: std.meta.Expr = std.meta.local(mut b, "after")
+    steps.push(.Do { expr: call(mut b, n, "Reader.back", [], [std.meta.inout_arg(n.r), std.meta.read_arg(after)])? })
+}
+
+/// The field's value once the object is read: what was there, or what stands in for it.
+priv fn settled(mut b: std.meta.Builder, n: Names, slot: Slot, i: u64) -> std.meta.Expr fails { std.meta.Refused } {
+    let v: std.meta.Expr = std.meta.local(mut b, "v$i")
+    if slot.flatten { return quote { move $v } }
+    if slot.skip {
+        let default: std.meta.Def = std.meta.declared_use(n.s, "std.Default")?
+        return std.meta.trait_call_typed(mut b, default, "default", [slot.ty], [])
+    }
+    if slot.literal is .Some(l) {
+        let lit: std.meta.Expr = std.meta.push_expr(mut b, .Lit { lit: l.clone() })
+        let option: std.meta.Def = std.meta.declared_use(n.s, "std.Option")?
+        return quote { match move $v { $option.Some { value: given } => given, $option.None => $lit } }
+    }
+    if slot.omit || slot.defaulted {
+        return call(mut b, n, "internal.need_default", [slot.ty], [move_arg(v)])?
+    }
+    let name: std.meta.CallArg = text(mut b, slot.wire)
+    let value: std.meta.Expr = match slot.option {
+        .Some(inner) => call(mut b, n, "internal.need_option", [inner], [std.meta.read_arg(n.r), std.meta.read_arg(n.o), move_arg(v), name])?,
+        .None => call(mut b, n, "internal.need", [slot.ty], [std.meta.read_arg(n.r), move_arg(v), name])?,
+    }
+    pass_on(mut b, value)
+}
+
+priv fn read_enum(mut b: std.meta.Builder, n: Names, tagging: Tagging, cases: Vec<Case>, strict: bool) -> std.meta.Expr fails { std.meta.Refused } {
+    let last: u64 = cases.len()
+    let fallback: Option<std.meta.Expr> = .None
+    if last > 0 && cases[last - 1].untagged {
+        last -= 1
+        fallback = .Some(read_alone(mut b, n, cases[last], strict, true)?)
+    }
+    let read: std.meta.Expr = match tagging {
+        .External => read_external(mut b, n, cases, last, strict)?,
+        .Internal(tag) => read_internal(mut b, n, tag, cases, last, strict)?,
+        .Adjacent { tag, content } => read_adjacent(mut b, n, tag, content, cases, last, strict)?,
+        .Untagged => {
+            let none: std.meta.Expr = fails_with(mut b, n, "internal.unknown_variant")?
+            for k in 0..last { none = first_of(mut b, n, read_alone(mut b, n, cases[last - 1 - k], strict, true)?, none)? }
+            none
+        },
+    }
+    if fallback is .Some(other) { read = first_of(mut b, n, read, other)? } else if !(tagging is .Untagged) { return read }
+    // The value is checked whole first, so that a try which fails says nothing about its JSON.
+    let keep: std.meta.Expr = ask(mut b, n, "Reader.keep", [], [])?
+    let before: std.meta.Expr = std.meta.local(mut b, "before")
+    let start: std.meta.Expr = call(mut b, n, "Reader.mark", [], [std.meta.read_arg(n.r)])?
+    let release: std.meta.Expr = call(mut b, n, "Reader.release", [], [std.meta.inout_arg(n.r), std.meta.read_arg(before)])?
+    let self_ty: std.meta.Ty = std.meta.named_ty(mut b, n.s.target)
+    let found: std.meta.Expr = std.meta.local(mut b, "found")
+    std.meta.seq(mut b, [
+        .Let { name: "before", ty: n.mark_ty, value: keep },
+        .Let { name: "start", ty: n.mark_ty, value: start },
+        .Let { name: "found", ty: self_ty, value: read },
+        .Do { expr: release },
+    ], quote { move $found })
+}
+
+/// `one`, or from the same place `other` when it fails.
+priv fn first_of(mut b: std.meta.Builder, n: Names, one: std.meta.Expr, other: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
+    let start: std.meta.Expr = std.meta.local(mut b, "start")
+    let back: std.meta.Expr = call(mut b, n, "Reader.back", [], [std.meta.inout_arg(n.r), std.meta.read_arg(start)])?
+    quote { try { $one } catch { _ => { $back; $other } } }
+}
+
+/// A variant written as nothing but its fields or its value. Where no name says which variant it is (`bare`), serde takes
+/// neither a list for the fields nor `{}` for `null`.
+priv fn read_alone(mut b: std.meta.Builder, n: Names, case: Case, strict: bool, bare: bool) -> std.meta.Expr fails { std.meta.Refused } {
+    match case.shape {
+        .Unit => {
+            let null: std.meta.Expr = ask(mut b, n, if bare { "Reader.null" } else { "Reader.unit" }, [], [])?
+            let made: std.meta.Expr = variant_of(mut b, n, case.name, [])
+            quote { $null; $made }
+        },
+        .Newtype => {
+            let value: std.meta.Expr = read_ty(mut b, n, case.slots[0].ty)
+            variant_of(mut b, n, case.name, [std.meta.FieldInit { name: case.slots[0].name.clone(), value }])
+        },
+        .Fields => {
+            let open: std.meta.Expr = ask(mut b, n, if bare { "Reader.open_object" } else { "Reader.open" }, [], [])?
+            let body: std.meta.Expr = read_fields(mut b, n, case.slots, case.name, "", strict)?
+            std.meta.let_expr(mut b, "o", n.open_ty, open, body)
+        },
+    }
+}
+
+/// `then` under the name of the `i`th case, else `rest`.
+priv fn on_case(mut b: std.meta.Builder, n: Names, cases: Vec<Case>, i: u64, then: std.meta.Expr, rest: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
+    if cases[i].other { return then }
+    let hit: std.meta.Expr = named(mut b, n, cases[i].names, .Some(i))?
+    std.meta.if_expr(mut b, hit, then, rest)
+}
+
+priv fn read_internal(mut b: std.meta.Builder, n: Names, tag: str, cases: Vec<Case>, last: u64, strict: bool) -> std.meta.Expr fails { std.meta.Refused } {
+    let rest: std.meta.Expr = fails_with(mut b, n, "internal.unknown_variant")?
+    for k in 0..last {
+        let i: u64 = last - 1 - k
+        let body: std.meta.Expr = match cases[i].shape {
+            .Unit => {
+                let end: std.meta.Expr = ask(mut b, n, "Reader.end_unit", [], [std.meta.inout_arg(n.o), text(mut b, tag)])?
+                let made: std.meta.Expr = variant_of(mut b, n, cases[i].name, [])
+                quote { $end; $made }
+            },
+            .Fields => read_fields(mut b, n, cases[i].slots, cases[i].name, tag, strict)?,
+            .Newtype => {
+                let enter: std.meta.Expr = call(mut b, n, "Reader.untag", [], [std.meta.inout_arg(n.r), std.meta.read_arg(n.o), text(mut b, tag)])?
+                let value: std.meta.Expr = read_ty(mut b, n, cases[i].slots[0].ty)
+                let inner: std.meta.Expr = std.meta.local(mut b, "inner")
+                let leave: std.meta.Expr = ask(mut b, n, "Reader.retag", [], [std.meta.read_arg(n.o)])?
+                let made: std.meta.Expr = variant_of(mut b, n, cases[i].name, [std.meta.FieldInit { name: cases[i].slots[0].name.clone(), value: quote { move $inner } }])
+                std.meta.seq(mut b, [
+                    .Do { expr: enter },
+                    .Let { name: "inner", ty: cases[i].slots[0].ty, value },
+                    .Do { expr: leave },
+                ], made)
+            },
+        }
+        rest = on_case(mut b, n, cases, i, body, rest)?
+    }
+    let open: std.meta.Expr = ask(mut b, n, "Reader.open_tagged", [], [text(mut b, tag)])?
+    std.meta.let_expr(mut b, "o", n.open_ty, open, rest)
+}
+
+priv fn read_external(mut b: std.meta.Builder, n: Names, cases: Vec<Case>, last: u64, strict: bool) -> std.meta.Expr fails { std.meta.Refused } {
+    let alone: std.meta.Expr = std.meta.local(mut b, "alone")
+    let self_ty: std.meta.Ty = std.meta.named_ty(mut b, n.s.target)
+    let rest: std.meta.Expr = fails_with(mut b, n, "internal.unknown_variant")?
+    for k in 0..last {
+        let i: u64 = last - 1 - k
+        let end: std.meta.Expr = ask(mut b, n, "Reader.end_variant", [], [std.meta.read_arg(std.meta.bool_lit(mut b, cases[i].shape is .Unit))])?
+        let body: std.meta.Expr = if cases[i].shape is .Unit {
+            let made: std.meta.Expr = variant_of(mut b, n, cases[i].name, [])
+            quote { if !$alone { $end }; $made }
+        } else {
+            let none: std.meta.Expr = fails_with(mut b, n, "internal.no_content")?
+            let value: std.meta.Expr = read_alone(mut b, n, cases[i], strict, false)?
+            let made: std.meta.Expr = std.meta.local(mut b, "made")
+            std.meta.seq(mut b, [
+                .Do { expr: quote { if $alone { $none } } },
+                .Let { name: "made", ty: self_ty, value },
+                .Do { expr: end },
+            ], quote { move $made })
+        }
+        rest = on_case(mut b, n, cases, i, body, rest)?
+    }
+    let name: std.meta.Expr = ask(mut b, n, "Reader.variant", [], [])?
+    std.meta.let_expr(mut b, "alone", n.bool_ty, name, rest)
+}
+
+priv fn read_adjacent(mut b: std.meta.Builder, n: Names, tag: str, content: str, cases: Vec<Case>, last: u64, strict: bool) -> std.meta.Expr fails { std.meta.Refused } {
+    let found: std.meta.Expr = std.meta.local(mut b, "place")
+    let self_ty: std.meta.Ty = std.meta.named_ty(mut b, n.s.target)
+    let rest: std.meta.Expr = fails_with(mut b, n, "internal.unknown_variant")?
+    for k in 0..last {
+        let i: u64 = last - 1 - k
+        let value: std.meta.Expr = read_alone(mut b, n, cases[i], strict, true)?
+        let body: std.meta.Expr = if cases[i].shape is .Unit {
+            let made: std.meta.Expr = variant_of(mut b, n, cases[i].name, [])
+            quote { if $found.content { $value } else { $made } }
+        } else {
+            let none: std.meta.Expr = fails_with(mut b, n, "internal.no_content")?
+            quote { if $found.content { $value } else { $none } }
+        }
+        rest = on_case(mut b, n, cases, i, body, rest)?
+    }
+    let open: std.meta.Expr = ask(mut b, n, "Reader.open_adjacent", [], [text(mut b, tag), text(mut b, content), std.meta.read_arg(std.meta.bool_lit(mut b, strict))])?
+    let close: std.meta.Expr = call(mut b, n, "Reader.end_adjacent", [], [std.meta.inout_arg(n.r), std.meta.read_arg(found)])?
+    let made: std.meta.Expr = std.meta.local(mut b, "made")
+    let adjacent: std.meta.Def = std.meta.declared_use(n.s, "jsonx.Adjacent")?
+    let adjacent_ty: std.meta.Ty = std.meta.named_ty(mut b, adjacent)
+    std.meta.seq(mut b, [
+        .Let { name: "place", ty: adjacent_ty, value: open },
+        .Let { name: "made", ty: self_ty, value: rest },
+        .Do { expr: close },
+    ], quote { move $made })
+}

@@ -1,0 +1,97 @@
+/// Who may stay on a window's media socket: the daemon dropping every viewer (a member's access revoked) or only the read-write
+/// ones (a desktop's control handed back), the tokens minted before a drop opening nothing after it, and a socket whose newest
+/// token expired long ago closed unless the viewer sent a fresh one on it.
+namespace cast.server
+
+/// The layers every test here stands on.
+pub layer Ground = {
+    std.sys.Host, reactor.Native, awslc.tls.Native, awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native, std.tasks.PoolTasks,
+    std.Log.Null, Keys,
+}
+
+/// How a viewer's socket is after so long.
+fn end_of(mut c: cast.client.MediaClient, within: u64) -> str needs { reactor.System } {
+    let _ = ended_with(mut c, within)
+    if c.farewell is .Some((code, why)) { "ended $code $why" } else if c.is_closed { "broken" } else { "open" }
+}
+
+fn entry(path: str, token: str) -> str needs { reactor.System } { if opens(path, token) { "opens" } else { "refused" } }
+
+fn everyone_dropped(path: str) -> Vec<str> needs { reactor.System, awslc.Native } fails { cast.client.ClientError } {
+    let (later, issued): (u64, u64) = (now_ms() + 600_000, now_ms())
+    let (driving, watching): (str, str) = (token(false, later, issued), token(true, later, issued))
+    let a: cast.client.MediaClient = watch(path, driving)?
+    defer cast.client.MediaClient.close(move a)
+    let b: cast.client.MediaClient = watch(path, watching)?
+    defer cast.client.MediaClient.close(move b)
+    // One minted the moment before the drop, one the moment its answer is here.
+    let last: str = token(false, later, now_ms())
+    let seen: Vec<str> = [body_of(ask(path, "POST", "/viewers/drop?reason=access%20revoked"))]
+    let first: str = token(false, later, now_ms())
+    seen.push(end_of(mut a, 5000 * MS))
+    seen.push(end_of(mut b, 5000 * MS))
+    // Whatever was handed out before the drop is dead, however long it had left.
+    for old in [driving, watching, last] { seen.push(entry(path, old)) }
+    let fresh: cast.client.MediaClient = watch(path, first)?
+    defer cast.client.MediaClient.close(move fresh)
+    seen.push(end_of(mut fresh, 300 * MS))
+    seen
+}
+
+test "a drop ends every viewer, and the tokens minted before it open nothing" {
+    provide { Ground } {
+        assert same(watched(.EveryoneDropped, "all", false)?, [
+            "{\"dropped\":2,\"ok\":true}", "ended 4001 access revoked", "ended 4001 access revoked", "refused", "refused", "refused", "open",
+            "exit 7",
+        ])
+    }
+}
+
+fn drivers_dropped(path: str) -> Vec<str> needs { reactor.System, awslc.Native } fails { cast.client.ClientError } {
+    let (later, issued): (u64, u64) = (now_ms() + 600_000, now_ms())
+    let (driving, watching): (str, str) = (token(false, later, issued), token(true, later, issued))
+    let a: cast.client.MediaClient = watch(path, driving)?
+    defer cast.client.MediaClient.close(move a)
+    let b: cast.client.MediaClient = watch(path, watching)?
+    defer cast.client.MediaClient.close(move b)
+    let last: str = token(false, later, now_ms())
+    let said: str = body_of(ask(path, "POST", "/viewers/drop?read_write=1"))
+    let first: str = token(false, later, now_ms())
+    let seen: Vec<str> = [said, end_of(mut a, 5000 * MS), end_of(mut b, 300 * MS)]
+    // The old driving tokens no longer drive; the old watching one still watches, and a driving one minted since drives.
+    for one in [driving, last, watching, first] { seen.push(entry(path, one)) }
+    seen
+}
+
+test "a read-write drop leaves the watchers and their tokens alone" {
+    provide { Ground } {
+        assert same(watched(.DriversDropped, "rw", false)?, [
+            "{\"dropped\":1,\"ok\":true}", "ended 4001 the daemon dropped this window's viewers", "open", "refused", "refused", "opens", "opens",
+            "exit 7",
+        ])
+    }
+}
+
+fn lapsed(path: str, hub: cast.hub.Hub) -> Vec<str> needs { reactor.System, awslc.Native } fails { cast.client.ClientError } {
+    // A fifth of a second stands in for browser-wire's ten minutes.
+    hub.state.with({ mut state => state.token_grace_ms = 200 })
+    let soon: u64 = now_ms() + 300
+    let stale: cast.client.MediaClient = watch(path, token(false, soon, now_ms()))?
+    defer cast.client.MediaClient.close(move stale)
+    let kept: cast.client.MediaClient = watch(path, token(false, soon, now_ms()))?
+    defer cast.client.MediaClient.close(move kept)
+    let _ = kept.send(.Token { token: a_token(false) })
+    // A token for other access refreshes nothing: it is the viewer's to dial again with.
+    let other: cast.client.MediaClient = watch(path, token(false, soon, now_ms()))?
+    defer cast.client.MediaClient.close(move other)
+    let _ = other.send(.Token { token: a_token(true) })
+    // Past the expiry and the grace, with the ticker's half second on top.
+    [end_of(mut stale, 3000 * MS), end_of(mut other, 1000 * MS), end_of(mut kept, 500 * MS)]
+}
+
+test "a socket whose token expired long ago closes unless a fresh one came on it" {
+    provide { Ground } {
+        let seen: Vec<str> = watched(.Lapsed, "lapse", false)?
+        assert seen[0].starts_with("ended 4002 ") && seen[1].starts_with("ended 4002 ") && seen[2] == "open"
+    }
+}
